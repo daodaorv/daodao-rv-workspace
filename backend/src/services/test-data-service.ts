@@ -33,7 +33,7 @@ function delegateName(modelName: string) {
 }
 
 function quoteIdent(value: string) {
-  return `"${value.replaceAll('"', '""')}"`
+  return `\`${value.replaceAll('`', '``')}\``
 }
 
 function escapeSqlLiteral(value: string) {
@@ -41,7 +41,7 @@ function escapeSqlLiteral(value: string) {
 }
 
 function escapeLikeFragment(value: string) {
-  return value.replaceAll('\\', '\\\\').replaceAll('%', '\\%').replaceAll('_', '\\_')
+  return value.replaceAll('!', '!!').replaceAll('%', '!%').replaceAll('_', '!_')
 }
 
 function sqlLikePattern(value: string) {
@@ -51,14 +51,14 @@ function sqlLikePattern(value: string) {
 function buildStringFieldConditions(columnName: string) {
   const column = quoteIdent(columnName)
   return [
-    ...STRING_PREFIX_MARKERS.map((marker) => `${column} LIKE ${sqlLikePattern(`${escapeLikeFragment(marker)}%`)} ESCAPE '\\'`),
-    ...STRING_CONTAINS_MARKERS.map((marker) => `${column} LIKE ${sqlLikePattern(`%${escapeLikeFragment(marker)}%`)} ESCAPE '\\'`)
+    ...STRING_PREFIX_MARKERS.map((marker) => `${column} LIKE ${sqlLikePattern(`${escapeLikeFragment(marker)}%`)} ESCAPE '!'`),
+    ...STRING_CONTAINS_MARKERS.map((marker) => `${column} LIKE ${sqlLikePattern(`%${escapeLikeFragment(marker)}%`)} ESCAPE '!'`)
   ]
 }
 
 function buildJsonFieldConditions(columnName: string) {
   const column = quoteIdent(columnName)
-  return JSON_CONTAINS_MARKERS.map((marker) => `${column}::text LIKE ${sqlLikePattern(`%${escapeLikeFragment(marker)}%`)} ESCAPE '\\'`)
+  return JSON_CONTAINS_MARKERS.map((marker) => `CAST(${column} AS CHAR) LIKE ${sqlLikePattern(`%${escapeLikeFragment(marker)}%`)} ESCAPE '!'`)
 }
 
 function buildDeleteWhereSql(model: (typeof Prisma.dmmf.datamodel.models)[number]) {
@@ -71,12 +71,7 @@ function buildDeleteWhereSql(model: (typeof Prisma.dmmf.datamodel.models)[number
 
     const columnName = field.dbName ?? field.name
     if (field.type === 'String') {
-      if (field.isList) {
-        const elementConditions = buildStringFieldConditions('marked_value').join(' OR ')
-        conditions.push(`EXISTS (SELECT 1 FROM unnest(${quoteIdent(columnName)}) AS marked_values(marked_value) WHERE ${elementConditions})`)
-      } else {
-        conditions.push(...buildStringFieldConditions(columnName))
-      }
+      conditions.push(...buildStringFieldConditions(columnName))
     } else if (field.type === 'Json') {
       conditions.push(...buildJsonFieldConditions(columnName))
     }
@@ -202,14 +197,14 @@ export async function clearManualVerificationData(prisma: PrismaClient): Promise
       const parent = modelByName.get('CommissionPlan')
       const parentCondition = parent ? buildDeleteWhereSql(parent) : ''
       if (parentCondition) {
-        whereSql = `(${whereSql}) OR "planId" IN (SELECT "id" FROM "CommissionPlan" WHERE ${parentCondition})`
+        whereSql = `(${whereSql}) OR \`planId\` IN (SELECT \`id\` FROM \`CommissionPlan\` WHERE ${parentCondition})`
       }
     }
     if (modelName === 'CooperationPartnerRole') {
       const parent = modelByName.get('CooperationPartner')
       const parentCondition = parent ? buildDeleteWhereSql(parent) : ''
       if (parentCondition) {
-        whereSql = `(${whereSql}) OR "partnerId" IN (SELECT "id" FROM "CooperationPartner" WHERE ${parentCondition})`
+        whereSql = `(${whereSql}) OR \`partnerId\` IN (SELECT \`id\` FROM \`CooperationPartner\` WHERE ${parentCondition})`
       }
     }
     if (!whereSql) {
@@ -224,7 +219,7 @@ export async function clearManualVerificationData(prisma: PrismaClient): Promise
     } catch (error) {
       // 双向可空关系会让拓扑排序出现环；先删除其他标记子记录，再重试父记录。
       // 只重试外键约束，绝不扩大删除条件或关闭数据库约束。
-      if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2010' || String(error.meta?.code) !== '23503') throw error
+      if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2010' || String(error.meta?.code) !== '1451') throw error
       deferredModels.push(modelName)
       dependencyError = error
       continue
@@ -241,13 +236,13 @@ export async function clearManualVerificationData(prisma: PrismaClient): Promise
   }
 
   await prisma.$executeRawUnsafe(
-    `UPDATE "ContentPage"
-     SET "description" = NULL,
-         "status" = 'draft',
-         "publishedVersionNo" = NULL,
-         "publishedAt" = NULL,
-         "updatedAt" = CURRENT_TIMESTAMP
-     WHERE "description" LIKE '%[TEST]%' OR "title" LIKE '%[TEST]%'`
+    `UPDATE \`ContentPage\`
+     SET \`description\` = NULL,
+         \`status\` = 'draft',
+         \`publishedVersionNo\` = NULL,
+         \`publishedAt\` = NULL,
+         \`updatedAt\` = CURRENT_TIMESTAMP(3)
+     WHERE \`description\` LIKE '%[TEST]%' OR \`title\` LIKE '%[TEST]%'`
   )
 
   return {

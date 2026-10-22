@@ -84,6 +84,7 @@ import { registerLocationRoutes } from './routes/v1/location.js'
 import { registerMembershipRoutes } from './routes/v1/membership.js'
 import { registerNotificationRoutes } from './routes/v1/notifications.js'
 import { registerOrderRoutes } from './routes/v1/orders.js'
+import { registerCustomerValueFeeRoutes } from './routes/v1/value-fees.js'
 import { registerPaymentRoutes } from './routes/v1/payments.js'
 import { registerRatingRoutes } from './routes/v1/ratings.js'
 import { registerRuleRoutes } from './routes/v1/rules.js'
@@ -197,6 +198,7 @@ export async function buildApp(config: AppConfig) {
     await registerLocationRoutes(instance)
     await registerRatingRoutes(instance)
     await registerOrderRoutes(instance)
+    await registerCustomerValueFeeRoutes(instance)
     await registerPaymentRoutes(instance)
     await registerUploadRoutes(instance)
     await registerMediaUploadSessionRoutes(instance)

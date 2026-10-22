@@ -162,12 +162,12 @@ export async function deleteAssetStorage(db: PrismaClient, assetId: string) {
 
 /**
  * Lock the asset row while checking references and deleting storage/DB state.
- * PostgreSQL foreign-key inserts acquire a key-share lock, so a concurrent
+ * InnoDB foreign-key inserts acquire a shared record lock, so a concurrent
  * business transaction cannot create a new reference after this lock is taken.
  */
 export async function deleteAssetAndStorage(db: PrismaClient, assetId: string) {
   return db.$transaction(async tx => {
-    await tx.$queryRaw`SELECT "id" FROM "FileAsset" WHERE "id" = ${assetId} FOR UPDATE`
+    await tx.$queryRaw`SELECT \`id\` FROM \`FileAsset\` WHERE \`id\` = ${assetId} FOR UPDATE`
     const asset = await tx.fileAsset.findUnique({ where: { id: assetId } })
     if (!asset) throw new Error('媒体资产不存在')
     await assertAssetDeletable(tx as unknown as PrismaClient, assetId)

@@ -96,9 +96,9 @@ async function resetTourFixture() {
 async function cleanupAdminTourOperationArtifacts() {
   await prisma.adminAuditLog.deleteMany({ where: { module: 'tour' } }).catch(() => undefined)
   await prisma
-    .$executeRawUnsafe(`DELETE FROM "TourBookingRefund" WHERE "orderNo" = '${REFUND_BOOKING_ORDER_NO}'`)
+    .$executeRawUnsafe(`DELETE FROM \`TourBookingRefund\` WHERE \`orderNo\` = '${REFUND_BOOKING_ORDER_NO}'`)
     .catch(() => undefined)
-  await prisma.$executeRawUnsafe(`DELETE FROM "TourBatchCalendar" WHERE "batchId" = '${BATCH_ID}'`).catch(() => undefined)
+  await prisma.$executeRawUnsafe(`DELETE FROM \`TourBatchCalendar\` WHERE \`batchId\` = '${BATCH_ID}'`).catch(() => undefined)
   await prisma.tourBookingPayment.deleteMany({ where: { orderNo: REFUND_BOOKING_ORDER_NO } }).catch(() => undefined)
   await prisma.tourBooking.deleteMany({ where: { orderNo: REFUND_BOOKING_ORDER_NO } }).catch(() => undefined)
 }

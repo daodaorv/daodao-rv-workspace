@@ -40,3 +40,11 @@ export function updateValueFee(id: string, version: number, draft: Parameters<ty
 export function disableValueFee(id: string, version: number, reason: string) {
   return request<ValueFeeItem>(`/admin/v1/value-fees/${encodeURIComponent(id)}/disable`, { method: 'POST', body: JSON.stringify({ version, reason }) })
 }
+
+export function enableValueFee(id: string, version: number, reason = '重新启用增值费用') {
+  return request<ValueFeeItem>(`/admin/v1/value-fees/${encodeURIComponent(id)}/enable`, { method: 'POST', body: JSON.stringify({ version, reason }) })
+}
+
+export function deleteValueFee(id: string, version: number) {
+  return request<{ deleted: boolean }>(`/admin/v1/value-fees/${encodeURIComponent(id)}`, { method: 'DELETE', body: JSON.stringify({ version }) })
+}

@@ -8,7 +8,7 @@ const isolatedEnv = {
   ADMIN_CONSOLE_E2E_EXTERNAL_BACKEND: '1',
   ADMIN_CONSOLE_E2E_API_BASE_URL: 'http://127.0.0.1:3119/api',
   ADMIN_CONSOLE_E2E_BACKEND_PORT: '3119',
-  TEST_DATABASE_URL: 'postgresql://daodao:secret@127.0.0.1:5432/daodao_test_run_abc123',
+  TEST_DATABASE_URL: 'mysql://daodao:secret@127.0.0.1:3306/daodao_test_run_abc123',
   ISOLATED_TEST_TOKEN: 'isolated-token'
 }
 
@@ -41,6 +41,6 @@ test('rejects the development backend even when the runner marker is present', (
 test('rejects a preserved or non-run test database', () => {
   assert.throws(() => resolveAdminE2ETarget({
     ...isolatedEnv,
-    TEST_DATABASE_URL: 'postgresql://daodao:secret@127.0.0.1:5432/daodao_test'
+    TEST_DATABASE_URL: 'mysql://daodao:secret@127.0.0.1:3306/daodao_test'
   }), /temporary database/)
 })

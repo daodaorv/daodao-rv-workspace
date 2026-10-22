@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify'
+import { insensitiveWhere } from '../lib/mysql-search.js'
 import type { Prisma } from '@prisma/client'
 import { z } from 'zod'
 import { success } from '../lib/response.js'
@@ -74,11 +75,11 @@ export async function registerAdminConversationRoutes(app: FastifyInstance) {
       ...(query.channel ? { customerIdentity: { channel: query.channel } } : {}),
       ...(query.keyword ? {
         OR: [
-          { subject: { contains: query.keyword, mode: 'insensitive' } },
-          { customerIdentity: { displayName: { contains: query.keyword, mode: 'insensitive' } } },
+          await insensitiveWhere(app.prisma, 'Conversation', ['subject'], query.keyword),
+          { customerIdentity: await insensitiveWhere(app.prisma, 'CustomerIdentity', ['displayName'], query.keyword) },
           { customerIdentity: { phone: { contains: query.keyword } } },
-          { linkedOrder: { orderNo: { contains: query.keyword, mode: 'insensitive' } } },
-          { messages: { some: { content: { contains: query.keyword, mode: 'insensitive' } } } }
+          { linkedOrder: await insensitiveWhere(app.prisma, 'Order', ['orderNo'], query.keyword) },
+          { messages: { some: await insensitiveWhere(app.prisma, 'ConversationMessage', ['content'], query.keyword) } }
         ]
       } : {})
     }

@@ -1,3 +1,4 @@
+import { acquireTransactionLock } from '../../lib/transaction-lock.js'
 import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import type { FastifyInstance } from 'fastify'
@@ -91,7 +92,7 @@ export async function registerCooperationPartnerServiceRoutes(app: FastifyInstan
     const normalizedServices = normalizeCooperationServiceCodes(legacyServices).sort()
     const id = `cs-${body.requestId}`
     return success(await app.prisma.$transaction(async tx => {
-      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${id}))::text`
+      await acquireTransactionLock(tx, id)
       const existing = await tx.cooperationServiceOrder.findUnique({ where: { id } })
       if (existing) {
         const same = existing.partnerId === partner.id && existing.createdById === request.user.sub && existing.source === 'partner' &&

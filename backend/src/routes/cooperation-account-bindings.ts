@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify'
+import { insensitiveWhere } from '../lib/mysql-search.js'
 import { Prisma } from '@prisma/client'
 import { z } from 'zod'
 import { success } from '../lib/response.js'
@@ -24,7 +25,7 @@ export async function registerCooperationAccountBindingRoutes(app: FastifyInstan
   app.get(base + '/account-options', { preHandler: [app.authenticate] }, async request => {
     const { id } = await authorize(app, request)
     const query = z.object({ keyword: z.string().trim().max(100).default(''), page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(100).default(20) }).parse(request.query)
-    const where: Prisma.AccountWhereInput = query.keyword ? { OR: [{ nickname: { contains: query.keyword, mode: 'insensitive' } }, { phone: { contains: query.keyword } }, { id: query.keyword }] } : {}
+    const where: Prisma.AccountWhereInput = query.keyword ? { OR: [await insensitiveWhere(app.prisma, 'Account', ['nickname'], query.keyword), { phone: { contains: query.keyword } }, { id: query.keyword }] } : {}
     const [accounts, total] = await Promise.all([
       app.prisma.account.findMany({ where, select: { ...accountSelect, cooperationPartnerAccountBinding: { select: { partnerId: true } } }, orderBy: { id: 'asc' }, skip: (query.page - 1) * query.pageSize, take: query.pageSize }),
       app.prisma.account.count({ where })
@@ -45,7 +46,7 @@ export async function registerCooperationAccountBindingRoutes(app: FastifyInstan
     try {
       return success(await app.prisma.$transaction(async tx => {
         // Stable account row locks serialize competing partners, including new bindings.
-        await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "Account" WHERE "id" IN (${Prisma.join(ids)}) ORDER BY "id" FOR UPDATE`)
+        await tx.$queryRaw(Prisma.sql`SELECT \`id\` FROM \`Account\` WHERE \`id\` IN (${Prisma.join(ids)}) ORDER BY \`id\` FOR UPDATE`)
         if (await tx.account.count({ where: { id: { in: ids } } }) !== ids.length) throw createHttpError(400, '所选账号不存在')
         const existing = await tx.cooperationPartnerAccountBinding.findMany({ where: { accountId: { in: ids } } })
         if (existing.some(row => row.partnerId !== id)) throw createHttpError(409, '所选账号已绑定其他合作方')
@@ -67,7 +68,7 @@ export async function registerCooperationAccountBindingRoutes(app: FastifyInstan
       const { id, bindingId } = await authorize(app, request)
       const body = method === 'PATCH' ? z.object({ status: z.enum(['active', 'inactive']) }).strict().parse(request.body) : null
       return success(await app.prisma.$transaction(async tx => {
-        const rows = await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "CooperationPartnerAccountBinding" WHERE "id" = ${bindingId!} AND "partnerId" = ${id} FOR UPDATE`
+        const rows = await tx.$queryRaw<Array<{ id: string }>>`SELECT \`id\` FROM \`CooperationPartnerAccountBinding\` WHERE \`id\` = ${bindingId!} AND \`partnerId\` = ${id} FOR UPDATE`
         if (!rows.length) throw createHttpError(404, '登录账号绑定不存在')
         const before = await tx.cooperationPartnerAccountBinding.findUniqueOrThrow({ where: { id: bindingId! } })
         if (body?.status === 'active') {

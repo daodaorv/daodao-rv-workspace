@@ -1,3 +1,4 @@
+import { acquireTransactionLock } from '../lib/transaction-lock.js'
 import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
@@ -93,7 +94,7 @@ export async function registerCooperationServiceOrderRoutes(app: FastifyInstance
       const id = 'cs-' + body.requestId
       try {
         return success(await app.prisma.$transaction(async tx => {
-          await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${id}))::text`
+          await acquireTransactionLock(tx, id)
           const existing = await tx.cooperationServiceOrder.findUnique({ where: { id }, include: { workOrder: { select: { id: true, workOrderNo: true, status: true, serviceCode: true, acceptanceSnapshot: true } } } })
           if (existing) return { ...existing, workOrderId: existing.workOrder?.id ?? null, workOrderNo: existing.workOrder?.workOrderNo ?? null, workOrderStatus: existing.workOrder?.status ?? null, workOrderServiceCode: existing.workOrder?.serviceCode ?? null, acceptanceSnapshot: existing.workOrder?.acceptanceSnapshot ?? null }
 
@@ -155,7 +156,7 @@ export async function registerCooperationServiceOrderRoutes(app: FastifyInstance
     const input = { ...body, orderType: body.orderType ?? null, orderId: body.orderId ?? null, vehicleId: body.vehicleId ?? null, settlementDirection: body.orderType ? (body.orderType === 'platform' ? 'payable' : 'receivable') : null, externalOrderNo: body.externalOrderNo || null, services: normalizeCooperationServiceCodes(legacyServices).sort(), expectedStartAt: new Date(body.expectedStartAt), expectedEndAt: body.expectedEndAt ? new Date(body.expectedEndAt) : null }
     try {
       return success(await app.prisma.$transaction(async tx => {
-        await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${id}))::text`
+        await acquireTransactionLock(tx, id)
         const existing = await tx.cooperationServiceOrder.findUnique({ where: { id } })
         if (existing) {
           const savedPayer = existing.payer as { kind: string; partnerId?: string; name: string }
@@ -166,7 +167,7 @@ export async function registerCooperationServiceOrderRoutes(app: FastifyInstance
         }
         // 与合作方暂停操作使用同一行锁，阻止审核并发时继续录入新业务。
         const partyIds = [...new Set([body.partnerId, ...(payer.kind === 'partner' ? [payer.partnerId] : [])])].sort()
-        for (const partyId of partyIds) await tx.$queryRaw`SELECT "id" FROM "CooperationPartner" WHERE "id" = ${partyId} FOR UPDATE`
+        for (const partyId of partyIds) await tx.$queryRaw`SELECT \`id\` FROM \`CooperationPartner\` WHERE \`id\` = ${partyId} FOR UPDATE`
         const partners = await tx.cooperationPartner.findMany({ where: { id: { in: partyIds }, status: 'active', OR: [{ storeScopeMode: 'all_stores' }, { stores: { some: { storeId: body.storeId } } }] } })
         if (partners.length !== partyIds.length) throw createHttpError(400, '合作方或付款方不在该门店的有效授权范围')
         const partner = partners.find(item => item.id === body.partnerId)!
@@ -209,7 +210,7 @@ export async function registerCooperationServiceOrderRoutes(app: FastifyInstance
     const parsed = z.object({ expectedVersion: z.number().int().positive(), status: z.enum(['rejected', 'withdrawn']), reason: z.string().trim().min(5).max(1000) }).strict().safeParse(request.body)
     if (!parsed.success) throw createHttpError(400, '请填写当前版本及至少5字的处理原因')
     return success(await app.prisma.$transaction(async tx => {
-      await tx.$queryRaw`SELECT "id" FROM "CooperationServiceOrder" WHERE "id" = ${id} FOR UPDATE`
+      await tx.$queryRaw`SELECT \`id\` FROM \`CooperationServiceOrder\` WHERE \`id\` = ${id} FOR UPDATE`
       const order = await tx.cooperationServiceOrder.findUnique({ where: { id } })
       if (!order || (scope.type !== 'platform' && order.storeId !== scope.storeId)) throw createHttpError(404, '服务单不存在')
       if (order.status !== 'pending' || order.version !== parsed.data.expectedVersion) throw createHttpError(409, '服务单状态或版本已变化，请刷新')

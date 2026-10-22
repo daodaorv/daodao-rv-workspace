@@ -19,7 +19,7 @@ async function login(phone: string) {
 async function cleanup() {
   await prisma.adminAuditLog.deleteMany({ where: {
     module: 'customer_service',
-    OR: [{ targetId: { in: [CONVERSATION_ID, IDENTITY_ID] } }, { metadata: { path: ['conversationId'], equals: CONVERSATION_ID } }]
+    OR: [{ targetId: { in: [CONVERSATION_ID, IDENTITY_ID] } }, { metadata: { path: "$.conversationId", equals: CONVERSATION_ID } }]
   } })
   await prisma.conversation.deleteMany({ where: { id: CONVERSATION_ID } })
   await prisma.customerIdentity.deleteMany({ where: { id: IDENTITY_ID } })
@@ -106,7 +106,7 @@ describe('unified reception conversation contract', () => {
     expect(blockedReply.statusCode).toBe(409)
 
     const auditActions = (await prisma.adminAuditLog.findMany({
-      where: { OR: [{ targetId: CONVERSATION_ID }, { metadata: { path: ['conversationId'], equals: CONVERSATION_ID } }] },
+      where: { OR: [{ targetId: CONVERSATION_ID }, { metadata: { path: "$.conversationId", equals: CONVERSATION_ID } }] },
       select: { action: true }
     })).map((item) => item.action)
     expect(auditActions).toEqual(expect.arrayContaining(['conversation.reply', 'conversation.close', 'inquiry.update']))

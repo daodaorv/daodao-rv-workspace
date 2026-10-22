@@ -29,23 +29,23 @@ function asJson(value: Prisma.InputJsonValue) {
 }
 
 async function resetPublicSchema() {
-  const tables = await prisma.$queryRaw<Array<{ tablename: string }>>`
-    SELECT tablename
-    FROM pg_tables
-    WHERE schemaname = 'public'
-      AND tablename <> '_prisma_migrations'
-    ORDER BY tablename ASC
+  // The guard above permits only this run's isolated database. Keep session changes
+  // on one connection and restore them even when a delete fails.
+  const tables = await prisma.$queryRaw<Array<{ tableName: string }>>`
+    SELECT TABLE_NAME AS tableName FROM information_schema.TABLES
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_TYPE = 'BASE TABLE'
+      AND TABLE_NAME <> '_prisma_migrations'
   `
-
-  if (tables.length === 0) {
-    return
-  }
-
-  const quotedTables = tables
-    .map(({ tablename }) => `"public"."${tablename.replaceAll('"', '""')}"`)
-    .join(', ')
-
-  await prisma.$executeRawUnsafe(`TRUNCATE TABLE ${quotedTables} RESTART IDENTITY CASCADE`)
+  await prisma.$transaction(async tx => {
+    await tx.$executeRawUnsafe('SET FOREIGN_KEY_CHECKS = 0')
+    try {
+      for (const { tableName } of tables) {
+        await tx.$executeRawUnsafe(`DELETE FROM \`${tableName.replaceAll('`', '``')}\``)
+      }
+    } finally {
+      await tx.$executeRawUnsafe('SET FOREIGN_KEY_CHECKS = 1')
+    }
+  }, { timeout: 60000 })
 }
 
 async function seedSystemRolePermissions() {

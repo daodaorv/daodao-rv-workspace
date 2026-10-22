@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildValueFeeQuery, normalizeValueFeeDraft, pricingUnitLabel } from '../src/modules/value-fees/value-fee-page-logic'
+import { buildValueFeeQuery, normalizeValueFeeDraft, pricingUnitLabel, feeTypeLabel, valueFeePriceLabel } from '../src/modules/value-fees/value-fee-page-logic'
 
 describe('增值费用中心页面契约', () => {
   it('omits empty filters and preserves structured scope', () => {
@@ -8,10 +8,26 @@ describe('增值费用中心页面契约', () => {
   })
 
   it('uses Chinese labels for every supported pricing unit', () => {
-    expect(pricingUnitLabel('per_order')).toBe('每单')
-    expect(pricingUnitLabel('per_day')).toBe('每天')
-    expect(pricingUnitLabel('per_km')).toBe('每公里')
-    expect(pricingUnitLabel('per_person')).toBe('每人')
-    expect(pricingUnitLabel('fixed')).toBe('固定金额')
+    expect(pricingUnitLabel('per_order')).toBe('元/单')
+    expect(pricingUnitLabel('per_day')).toBe('元/日')
+    expect(pricingUnitLabel('per_km')).toBe('元/公里')
+    expect(pricingUnitLabel('per_person')).toBe('元/人')
+    expect(pricingUnitLabel('fixed')).toBe('元/次')
+  })
+
+  it('shows Chinese fee categories without rewriting stored codes', () => {
+    expect(feeTypeLabel('cross_city_return')).toBe('异地还车费')
+    expect(feeTypeLabel('insurance')).toBe('保险费')
+    expect(feeTypeLabel('unclassified')).toBe('待确认类型（unclassified）')
+    expect(normalizeValueFeeDraft({ name: '异地还车费', businessLine: 'rental', feeType: 'cross_city_return', pricingUnit: 'per_order', priceYuan: 50, scopeType: 'platform', scope: {} }).feeType).toBe('cross_city_return')
+  })
+
+  it('summarizes optional daily caps and never applies them to other units', () => {
+    expect(valueFeePriceLabel({ priceCents: 5000, pricingUnit: 'per_day', maxDays: 5 })).toBe('50元/日，5日封顶（最高250元）')
+    expect(valueFeePriceLabel({ priceCents: 125, pricingUnit: 'per_day', maxDays: null })).toBe('1.25元/日，不封顶')
+    expect(valueFeePriceLabel({ priceCents: 5000, pricingUnit: 'per_order', maxDays: 5 })).toBe('50元/单')
+    const common = { name: '费用', businessLine: 'rental', feeType: 'service', priceYuan: 50, scopeType: 'platform', scope: {}, maxDays: 5 }
+    expect(normalizeValueFeeDraft({ ...common, pricingUnit: 'per_order' }).maxDays).toBeNull()
+    expect(normalizeValueFeeDraft({ ...common, pricingUnit: 'per_day' }).maxDays).toBe(5)
   })
 })

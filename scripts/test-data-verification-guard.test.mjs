@@ -4,7 +4,7 @@ import test from 'node:test'
 
 import { assertTestDataVerificationTarget, verifyTestDataBackendIdentity } from './test-data-verification-guard.mjs'
 
-const temporaryUrl = 'postgresql://tester:secret@127.0.0.1:5432/daodao_test_run_guard123'
+const temporaryUrl = 'mysql://tester:secret@127.0.0.1:3306/daodao_test_run_guard123'
 const valid = {
   TEST_API_BASE_URL: 'http://127.0.0.1:3119/api',
   TEST_DATABASE_URL: temporaryUrl,
@@ -45,7 +45,7 @@ test('legacy verifier rejects a preserved target before login', () => {
     env: {
       ...process.env,
       TEST_API_BASE_URL: 'http://127.0.0.1:1/api',
-      TEST_DATABASE_URL: 'postgresql://tester:secret@127.0.0.1:5432/daodao_test',
+      TEST_DATABASE_URL: 'mysql://tester:secret@127.0.0.1:3306/daodao_test',
       ISOLATED_TEST_TOKEN: 'run-token'
     },
     timeout: 5_000

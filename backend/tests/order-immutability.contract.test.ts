@@ -38,15 +38,12 @@ type ConstraintRow = {
   sourceColumns: string[]
   targetTable: string
   targetColumns: string[]
-  validated: boolean
 }
 
 type IndexRow = {
   indexName: string
-  columns: string[]
-  valid: boolean
-  ready: boolean
-  unique: boolean
+  columns: string
+  nonUnique: number
 }
 
 async function cleanupFixtures() {
@@ -398,85 +395,44 @@ describe('order immutability database contract', () => {
 
   it('defines all order-protecting foreign keys as ON DELETE RESTRICT', async () => {
     const rows = await prisma.$queryRaw<ConstraintRow[]>`
-      SELECT
-        constraint_row.conname AS "constraintName",
-        constraint_row.confdeltype::text AS "deleteAction",
-        source_table.relname AS "sourceTable",
-        target_table.relname AS "targetTable",
-        constraint_row.convalidated AS validated,
-        ARRAY(
-          SELECT source_attribute.attname
-          FROM unnest(constraint_row.conkey) WITH ORDINALITY AS key_row(attnum, position)
-          INNER JOIN pg_attribute AS source_attribute
-            ON source_attribute.attrelid = constraint_row.conrelid
-           AND source_attribute.attnum = key_row.attnum
-          ORDER BY key_row.position
-        ) AS "sourceColumns",
-        ARRAY(
-          SELECT target_attribute.attname
-          FROM unnest(constraint_row.confkey) WITH ORDINALITY AS key_row(attnum, position)
-          INNER JOIN pg_attribute AS target_attribute
-            ON target_attribute.attrelid = constraint_row.confrelid
-           AND target_attribute.attnum = key_row.attnum
-          ORDER BY key_row.position
-        ) AS "targetColumns"
-      FROM pg_constraint AS constraint_row
-      INNER JOIN pg_namespace AS namespace_row
-        ON namespace_row.oid = constraint_row.connamespace
-      INNER JOIN pg_class AS source_table
-        ON source_table.oid = constraint_row.conrelid
-      INNER JOIN pg_class AS target_table
-        ON target_table.oid = constraint_row.confrelid
-      WHERE namespace_row.nspname = current_schema()
-        AND constraint_row.contype = 'f'
+      SELECT k.CONSTRAINT_NAME AS constraintName, r.DELETE_RULE AS deleteAction,
+        k.TABLE_NAME AS sourceTable, k.REFERENCED_TABLE_NAME AS targetTable,
+        JSON_ARRAYAGG(k.COLUMN_NAME) AS sourceColumns,
+        JSON_ARRAYAGG(k.REFERENCED_COLUMN_NAME) AS targetColumns
+      FROM information_schema.KEY_COLUMN_USAGE k
+      JOIN information_schema.REFERENTIAL_CONSTRAINTS r
+        ON r.CONSTRAINT_SCHEMA = k.CONSTRAINT_SCHEMA AND r.CONSTRAINT_NAME = k.CONSTRAINT_NAME
+      WHERE k.CONSTRAINT_SCHEMA = DATABASE() AND k.REFERENCED_TABLE_NAME IS NOT NULL
+      GROUP BY k.CONSTRAINT_NAME, r.DELETE_RULE, k.TABLE_NAME, k.REFERENCED_TABLE_NAME
     `
-    const constraintsByName = new Map(rows.map((row) => [row.constraintName, row]))
+    const constraintsByName = new Map(rows.map((row) => [row.constraintName, { ...row, sourceTable: row.sourceTable.toLowerCase(), targetTable: row.targetTable.toLowerCase() }]))
 
     for (const expected of TARGET_FOREIGN_KEYS) {
       expect.soft(constraintsByName.get(expected.name), expected.name).toMatchObject({
-        deleteAction: 'r',
-        sourceTable: expected.sourceTable,
+        deleteAction: 'RESTRICT',
+        sourceTable: expected.sourceTable.toLowerCase(),
         sourceColumns: [expected.sourceColumn],
-        targetTable: expected.targetTable,
-        targetColumns: ['id'],
-        validated: true
+        targetTable: expected.targetTable.toLowerCase(),
+        targetColumns: ['id']
       })
     }
   })
 
   it('defines indexes for customer-hidden and archived order scans', async () => {
     const rows = await prisma.$queryRaw<IndexRow[]>`
-      SELECT
-        index_table.relname AS "indexName",
-        index_row.indisvalid AS valid,
-        index_row.indisready AS ready,
-        index_row.indisunique AS unique,
-        ARRAY(
-          SELECT table_attribute.attname
-          FROM unnest(index_row.indkey::smallint[]) WITH ORDINALITY AS key_row(attnum, position)
-          INNER JOIN pg_attribute AS table_attribute
-            ON table_attribute.attrelid = index_row.indrelid
-           AND table_attribute.attnum = key_row.attnum
-          ORDER BY key_row.position
-        ) AS columns
-      FROM pg_index AS index_row
-      INNER JOIN pg_class AS index_table
-        ON index_table.oid = index_row.indexrelid
-      INNER JOIN pg_class AS source_table
-        ON source_table.oid = index_row.indrelid
-      INNER JOIN pg_namespace AS namespace_row
-        ON namespace_row.oid = source_table.relnamespace
-      WHERE namespace_row.nspname = current_schema()
-        AND source_table.relname = 'Order'
+      SELECT INDEX_NAME AS indexName,
+        GROUP_CONCAT(COLUMN_NAME ORDER BY SEQ_IN_INDEX SEPARATOR ',') AS columns,
+        MAX(NON_UNIQUE) AS nonUnique
+      FROM information_schema.STATISTICS
+      WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'Order'
+      GROUP BY INDEX_NAME
     `
-    const indexesByName = new Map(rows.map((row) => [row.indexName, row]))
+    const indexesByName = new Map(rows.map((row) => [row.indexName, { ...row, nonUnique: Number(row.nonUnique) }]))
 
     for (const [indexName, columns] of TARGET_INDEXES) {
       expect.soft(indexesByName.get(indexName), indexName).toMatchObject({
-        columns,
-        valid: true,
-        ready: true,
-        unique: false
+        columns: columns.join(','),
+        nonUnique: 1
       })
     }
   })

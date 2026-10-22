@@ -51,10 +51,10 @@ function requireIsolatedDatabaseName(databaseUrl, label) {
   try {
     parsed = new URL(databaseUrl)
   } catch {
-    throw new Error(`${label} must be a valid PostgreSQL URL for this test run`)
+    throw new Error(`${label} must be a valid MySQL URL for this test run`)
   }
   const databaseName = decodeURIComponent(parsed.pathname.slice(1))
-  if (!['postgres:', 'postgresql:'].includes(parsed.protocol) || !/^daodao_test_run_[a-zA-Z0-9_-]+$/.test(databaseName)) {
+  if (parsed.protocol !== 'mysql:' || !['127.0.0.1', 'localhost'].includes(parsed.hostname) || !/^daodao_test_run_[a-zA-Z0-9_-]+$/.test(databaseName)) {
     throw new Error(`${label} must target a daodao_test_run_* database`)
   }
   return databaseName
@@ -74,7 +74,7 @@ async function assertIsolatedSmokeTarget(baseUrl) {
   if (
     target.protocol !== 'http:' ||
     !['127.0.0.1', 'localhost'].includes(target.hostname) ||
-    !target.port || target.port === '3001' ||
+    !target.port || ['3001', '3201'].includes(target.port) ||
     target.pathname !== '/api' || target.search || target.hash || target.username || target.password
   ) {
     throw new Error('VITE_API_BASE_URL must target an independent loopback test backend /api')

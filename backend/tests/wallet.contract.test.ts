@@ -27,9 +27,9 @@ async function login(phone: string) {
 }
 
 async function cleanupWalletArtifacts(accountId: string) {
-  await prisma.$executeRawUnsafe(`DELETE FROM "WalletFreezeLedger" WHERE "accountId" = '${accountId}'`).catch(() => undefined)
-  await prisma.$executeRawUnsafe(`DELETE FROM "WalletWithdrawal" WHERE "accountId" = '${accountId}'`).catch(() => undefined)
-  await prisma.$executeRawUnsafe(`DELETE FROM "WalletTransaction" WHERE "accountId" = '${accountId}'`).catch(() => undefined)
+  await prisma.$executeRawUnsafe(`DELETE FROM \`WalletFreezeLedger\` WHERE \`accountId\` = '${accountId}'`).catch(() => undefined)
+  await prisma.$executeRawUnsafe(`DELETE FROM \`WalletWithdrawal\` WHERE \`accountId\` = '${accountId}'`).catch(() => undefined)
+  await prisma.$executeRawUnsafe(`DELETE FROM \`WalletTransaction\` WHERE \`accountId\` = '${accountId}'`).catch(() => undefined)
 }
 
 async function resetWalletBalance(accountId: string, balance = 500000) {
@@ -152,12 +152,12 @@ describe('wallet contract', () => {
 
   it('includes manual wallet freezes in summary and blocks withdrawals above available balance', async () => {
     await prisma.$executeRawUnsafe(`
-      INSERT INTO "WalletFreezeLedger" (
-        "id", "freezeNo", "accountId", "freezeType", "status", "amount", "remainingAmount",
-        "reason", "operatedById", "createdAt", "updatedAt"
+      INSERT INTO \`WalletFreezeLedger\` (
+        \`id\`, \`freezeNo\`, \`accountId\`, \`freezeType\`, \`status\`, \`amount\`, \`remainingAmount\`,
+        \`reason\`, \`operatedById\`, \`createdAt\`, \`updatedAt\`
       ) VALUES (
         'wallet_contract_manual_freeze', 'WFCONTRACT001', '${customerAccountId}', 'risk_review', 'active',
-        490000, 490000, 'contract manual freeze', '${customerAccountId}', NOW(), NOW()
+        490000, 490000, 'contract manual freeze', '${customerAccountId}', NOW(3), NOW(3)
       )
     `)
 

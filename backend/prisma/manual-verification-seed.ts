@@ -4991,27 +4991,7 @@ async function seedSystemAndMarketingOperationalData(
 
   for (const page of contentPages) {
     await prisma.$executeRawUnsafe(
-      `INSERT INTO "ContentPage" ("key", "title", "channel", "description", "status", "publishedVersionNo", "publishedAt", "createdById", "updatedById", "createdAt", "updatedAt")
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
-       ON CONFLICT ("key") DO UPDATE SET
-         "title" = EXCLUDED."title",
-         "channel" = EXCLUDED."channel",
-         "description" = EXCLUDED."description",
-         "status" = EXCLUDED."status",
-         "publishedVersionNo" = EXCLUDED."publishedVersionNo",
-         "publishedAt" = EXCLUDED."publishedAt",
-         "createdById" = EXCLUDED."createdById",
-         "updatedById" = EXCLUDED."updatedById",
-         "updatedAt" = CURRENT_TIMESTAMP`,
-      page.key,
-      page.title,
-      page.channel,
-      page.description,
-      page.status,
-      page.publishedVersionNo,
-      page.publishedAt,
-      page.createdById,
-      page.updatedById
+      "INSERT INTO `ContentPage` (`key`, `title`, `channel`, `description`, `status`, `publishedVersionNo`, `publishedAt`, `createdById`, `updatedById`, `createdAt`, `updatedAt`)\n       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP(3), CURRENT_TIMESTAMP(3))\n       ON DUPLICATE KEY UPDATE\n         `title` = VALUES(`title`),\n         `channel` = VALUES(`channel`),\n         `description` = VALUES(`description`),\n         `status` = VALUES(`status`),\n         `publishedVersionNo` = VALUES(`publishedVersionNo`),\n         `publishedAt` = VALUES(`publishedAt`),\n         `createdById` = VALUES(`createdById`),\n         `updatedById` = VALUES(`updatedById`),\n         `updatedAt` = CURRENT_TIMESTAMP(3)", page.key, page.title, page.channel, page.description, page.status, page.publishedVersionNo, page.publishedAt, page.createdById, page.updatedById
     )
   }
 
@@ -5326,26 +5306,7 @@ async function seedSystemAndMarketingOperationalData(
 
   for (const version of contentPageVersions) {
     await prisma.$executeRawUnsafe(
-      `INSERT INTO "ContentPageVersion" ("id", "pageKey", "versionNo", "status", "sourceVersionNo", "snapshot", "remark", "createdById", "createdAt")
-       VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, $9)
-       ON CONFLICT ("id") DO UPDATE SET
-         "pageKey" = EXCLUDED."pageKey",
-         "versionNo" = EXCLUDED."versionNo",
-         "status" = EXCLUDED."status",
-         "sourceVersionNo" = EXCLUDED."sourceVersionNo",
-         "snapshot" = EXCLUDED."snapshot",
-         "remark" = EXCLUDED."remark",
-         "createdById" = EXCLUDED."createdById",
-         "createdAt" = EXCLUDED."createdAt"`,
-      version.id,
-      version.pageKey,
-      version.versionNo,
-      version.status,
-      version.sourceVersionNo,
-      JSON.stringify(version.snapshot),
-      version.remark,
-      version.createdById,
-      version.createdAt
+      "INSERT INTO `ContentPageVersion` (`id`, `pageKey`, `versionNo`, `status`, `sourceVersionNo`, `snapshot`, `remark`, `createdById`, `createdAt`)\n       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)\n       ON DUPLICATE KEY UPDATE\n         `pageKey` = VALUES(`pageKey`),\n         `versionNo` = VALUES(`versionNo`),\n         `status` = VALUES(`status`),\n         `sourceVersionNo` = VALUES(`sourceVersionNo`),\n         `snapshot` = VALUES(`snapshot`),\n         `remark` = VALUES(`remark`),\n         `createdById` = VALUES(`createdById`),\n         `createdAt` = VALUES(`createdAt`)", version.id, version.pageKey, version.versionNo, version.status, version.sourceVersionNo, JSON.stringify(version.snapshot), version.remark, version.createdById, version.createdAt
     )
   }
 
@@ -5414,24 +5375,7 @@ async function seedSystemAndMarketingOperationalData(
 
   for (const publication of contentPagePublications) {
     await prisma.$executeRawUnsafe(
-      `INSERT INTO "ContentPagePublication" ("id", "pageKey", "versionId", "versionNo", "status", "publishedById", "publishedAt", "metadata")
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb)
-       ON CONFLICT ("pageKey") DO UPDATE SET
-         "id" = EXCLUDED."id",
-         "versionId" = EXCLUDED."versionId",
-         "versionNo" = EXCLUDED."versionNo",
-         "status" = EXCLUDED."status",
-         "publishedById" = EXCLUDED."publishedById",
-         "publishedAt" = EXCLUDED."publishedAt",
-         "metadata" = EXCLUDED."metadata"`,
-      publication.id,
-      publication.pageKey,
-      publication.versionId,
-      publication.versionNo,
-      publication.status,
-      publication.publishedById,
-      publication.publishedAt,
-      JSON.stringify(publication.metadata)
+      "INSERT INTO `ContentPagePublication` (`id`, `pageKey`, `versionId`, `versionNo`, `status`, `publishedById`, `publishedAt`, `metadata`)\n       VALUES (?, ?, ?, ?, ?, ?, ?, ?)\n       ON DUPLICATE KEY UPDATE\n         `id` = VALUES(`id`),\n         `versionId` = VALUES(`versionId`),\n         `versionNo` = VALUES(`versionNo`),\n         `status` = VALUES(`status`),\n         `publishedById` = VALUES(`publishedById`),\n         `publishedAt` = VALUES(`publishedAt`),\n         `metadata` = VALUES(`metadata`)", publication.id, publication.pageKey, publication.versionId, publication.versionNo, publication.status, publication.publishedById, publication.publishedAt, JSON.stringify(publication.metadata)
     )
   }
 

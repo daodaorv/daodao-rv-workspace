@@ -19,7 +19,7 @@ export async function cancelExpiredRentalOrders(prisma: PrismaClient, now = new 
   let refundsCreated = 0
   for (const candidate of candidates) {
     const result = await prisma.$transaction(async tx => {
-      await tx.$queryRaw`SELECT "id" FROM "Order" WHERE "id" = ${candidate.id} FOR UPDATE`
+      await tx.$queryRaw`SELECT \`id\` FROM \`Order\` WHERE \`id\` = ${candidate.id} FOR UPDATE`
       const order = await tx.order.findUnique({ where: { id: candidate.id } })
       if (!order || !order.paymentDeadline || order.paymentDeadline > now || !['pending', 'paid', 'confirmed'].includes(order.status) || !['pending', 'confirmed'].includes(order.inventoryDecisionStatus)) return 'skipped'
       const payments = await tx.payment.findMany({ where: { orderId: order.id, status: 'success' }, include: { refunds: true } })

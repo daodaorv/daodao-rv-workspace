@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { FastifyInstance } from 'fastify'
+import { insensitiveWhere } from '../lib/mysql-search.js'
 import { Prisma } from '@prisma/client'
 import { z } from 'zod'
 import { success } from '../lib/response.js'
@@ -62,7 +63,7 @@ export async function registerAdminServiceWorkOrderRoutes(app: FastifyInstance) 
     const scope = await platformOrStore(app, request)
     const query = z.object({ status: z.string().trim().optional(), serviceType: z.string().trim().optional(), serviceCode: z.string().trim().optional(), sourceType: z.string().trim().optional(), storeId: z.string().trim().min(1).optional(), sourceNo: z.string().trim().min(1).max(120).optional(), page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(100).default(20) }).parse(request.query)
     if (scope.type === 'store' && query.storeId && query.storeId !== scope.storeId) throw createHttpError(403, '只能查询所属门店工单')
-    const where: Prisma.ServiceWorkOrderWhereInput = { ...(query.storeId ? { storeId: query.storeId } : {}), ...(query.sourceNo ? { OR: [{ sourceNo: { contains: query.sourceNo, mode: 'insensitive' } }, { workOrderNo: { contains: query.sourceNo, mode: 'insensitive' } }] } : {}), ...(query.status ? { status: query.status } : {}), ...(query.serviceCode || query.serviceType ? { serviceCode: query.serviceCode ?? query.serviceType } : {}), ...(query.sourceType ? { sourceType: query.sourceType } : {}), ...(scope.type === 'store' && scope.storeId ? { storeId: scope.storeId } : {}) }
+    const where: Prisma.ServiceWorkOrderWhereInput = { ...(query.storeId ? { storeId: query.storeId } : {}), ...(query.sourceNo ? await insensitiveWhere(app.prisma, 'ServiceWorkOrder', ['sourceNo', 'workOrderNo'], query.sourceNo) : {}), ...(query.status ? { status: query.status } : {}), ...(query.serviceCode || query.serviceType ? { serviceCode: query.serviceCode ?? query.serviceType } : {}), ...(query.sourceType ? { sourceType: query.sourceType } : {}), ...(scope.type === 'store' && scope.storeId ? { storeId: scope.storeId } : {}) }
     const [items, total] = await Promise.all([app.prisma.serviceWorkOrder.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip: (query.page - 1) * query.pageSize, take: query.pageSize, include: { fulfillmentTasks: { select: { id: true, taskNo: true, status: true, taskType: true } } } }), app.prisma.serviceWorkOrder.count({ where })])
     return success({ items, total, page: query.page, pageSize: query.pageSize })
   })
@@ -133,7 +134,7 @@ export async function registerAdminServiceWorkOrderRoutes(app: FastifyInstance) 
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
     const body = z.object({ note: z.string().trim().min(2).max(500).default('服务工单验收通过') }).strict().parse(request.body)
     const result = await app.prisma.$transaction(async tx => {
-      await tx.$queryRaw`SELECT "id" FROM "ServiceWorkOrder" WHERE "id" = ${id} FOR UPDATE`
+      await tx.$queryRaw`SELECT \`id\` FROM \`ServiceWorkOrder\` WHERE \`id\` = ${id} FOR UPDATE`
       const workOrder = await tx.serviceWorkOrder.findFirst({ where: { id, ...(scope.type === 'store' && scope.storeId ? { storeId: scope.storeId } : {}) } })
       if (!workOrder) throw createHttpError(404, '服务工单不存在')
       if (workOrder.status === 'completed') return workOrder
@@ -164,7 +165,7 @@ export async function registerAdminServiceWorkOrderRoutes(app: FastifyInstance) 
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
     const body = z.object({ note: z.string().trim().min(2).max(500) }).strict().parse(request.body)
     const updated = await app.prisma.$transaction(async tx => {
-      await tx.$queryRaw`SELECT "id" FROM "ServiceWorkOrder" WHERE "id" = ${id} FOR UPDATE`
+      await tx.$queryRaw`SELECT \`id\` FROM \`ServiceWorkOrder\` WHERE \`id\` = ${id} FOR UPDATE`
       const workOrder = await tx.serviceWorkOrder.findFirst({ where: { id, ...(scope.type === 'store' && scope.storeId ? { storeId: scope.storeId } : {}) } })
       if (!workOrder) throw createHttpError(404, '服务工单不存在')
       if (workOrder.status === 'returned_for_rework') return workOrder
@@ -182,7 +183,7 @@ export async function registerAdminServiceWorkOrderRoutes(app: FastifyInstance) 
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
     const body = z.object({ executorDirectoryId: z.string().min(1), assigneeId: z.string().min(1).optional() }).strict().parse(request.body)
     const result = await app.prisma.$transaction(async tx => {
-      await tx.$queryRaw`SELECT "id" FROM "ServiceWorkOrder" WHERE "id" = ${id} FOR UPDATE`
+      await tx.$queryRaw`SELECT \`id\` FROM \`ServiceWorkOrder\` WHERE \`id\` = ${id} FOR UPDATE`
       const workOrder = await tx.serviceWorkOrder.findFirst({ where: { id, ...(scope.type === 'store' && scope.storeId ? { storeId: scope.storeId } : {}) } })
       if (!workOrder) throw createHttpError(404, '服务工单不存在')
       if (!['draft', 'published', 'returned_for_rework'].includes(workOrder.status)) throw createHttpError(409, '当前状态不能重新指派')
@@ -203,7 +204,7 @@ export async function registerAdminServiceWorkOrderRoutes(app: FastifyInstance) 
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
     const body = z.object({ note: z.string().trim().min(2).max(500) }).strict().parse(request.body)
     return success(await app.prisma.$transaction(async tx => {
-      await tx.$queryRaw`SELECT "id" FROM "ServiceWorkOrder" WHERE "id" = ${id} FOR UPDATE`
+      await tx.$queryRaw`SELECT \`id\` FROM \`ServiceWorkOrder\` WHERE \`id\` = ${id} FOR UPDATE`
       const workOrder = await tx.serviceWorkOrder.findFirst({ where: { id, ...(scope.type === 'store' && scope.storeId ? { storeId: scope.storeId } : {}) } })
       if (!workOrder) throw createHttpError(404, '服务工单不存在')
       if (['completed', 'cancelled'].includes(workOrder.status)) throw createHttpError(409, '当前工单不能取消')

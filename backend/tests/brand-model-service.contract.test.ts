@@ -13,7 +13,7 @@ it('creates one reusable profile under concurrent intake and preserves it when a
       prisma.$transaction(tx => resolveBrandModel(tx, { ...input, brand: ` ${brand} ` }))
     ])
     expect(first.id).toBe(second.id)
-    const reused = await prisma.$transaction(tx => resolveBrandModel(tx, { ...input, seats: 4, beds: 3, images: [] }))
+    const reused = await prisma.$transaction(tx => resolveBrandModel(tx, { ...input, brand: brand.toUpperCase(), seats: 4, beds: 3, images: [] }))
     expect(reused).toMatchObject({ id: first.id, seats: 6, beds: 5, images: input.images })
     expect(await prisma.brandModelProfile.count({ where: { brand } })).toBe(1)
   } finally {

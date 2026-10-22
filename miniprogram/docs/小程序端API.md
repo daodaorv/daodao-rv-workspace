@@ -55,6 +55,19 @@
 
 统一字典位于 `types/vehicle-types.ts`。公开车辆及订单车辆返回中文 `type` 与稳定 `typeCode`；停放套餐 `vehicleType` 为标准编码（旧名称兼容归一），按字典显示中文。筛选值使用编码；旧值无法明确归类时显示待完善。完整定义见[跨端共享业务定义](../../跨端共享业务定义.md)。
 
+## 公开车辆列表与库存动作（2026-10-19）
+
+车辆公开入口统一使用新后端 `/api/v1/vehicles`，公开编号格式为 `vehicle-{车辆内部编号}`，不把 PC 内部数字主键直接作为小程序契约。
+
+- `GET /api/v1/vehicles?storeId=<门店ID>&startDate=YYYY-MM-DD&endDate=YYYY-MM-DD&page=1&pageSize=20`：只返回已发布、资产有效、运营可用且日期区间无运营日历冲突的车辆；响应 `data.list[]` 包含 `id/name/image/images/gallery/equipment/features/services/richContent/specifications/insurance/storeId/storeName/brandName/modelName/rentalPricing`，并返回 `total/page/pageSize`。
+- `GET /api/v1/vehicles/{publicCode}`：读取同一公开档案的详情；未发布、下线、资产停用或运营不可用的车辆按不存在处理。
+- `POST /api/v1/vehicles/{publicCode}/favorite`：当前登录客户切换收藏状态，响应 `data.vehicleId` 和 `data.favorited`；只能操作本人身份可见的公开车辆。
+- `GET /api/v1/vehicles/favorites?page=1&pageSize=20`：读取当前登录客户收藏的公开车辆列表。
+- `POST /api/v1/vehicles/lock`：提交 `{vehicleId:'vehicle-5',orderNo,startDate,endDate}`，按运营日历和有效库存锁定检查后创建 15 分钟库存锁；响应 `data.lockId/expiresAt`。`vehicleId` 同时接受公开编号和数字 ID，但小程序必须优先传公开编号。
+- `POST /api/v1/vehicles/unlock`：提交 `{lockId}`，仅锁定所属客户可以释放仍有效的锁；响应 `data.unlocked/unlockedAt`。
+
+以上接口要求客户登录，统一成功响应 `code=0`；失败不代表可以绕过库存、订单或支付规则。后端随机临时库 HTTP 闭环已验证列表、详情、收藏切换和库存锁定/释放；微信开发者工具、真实客户登录和真机页面仍需单独验收。
+
 ## 静态停放套餐（2026-09-14）
 
 `GET /api/v1/hosting/static-parking/plans` 返回 `data.plans[]`：`id/name/parkingType/vehicleType/months/packageFee/benefits`。金额单位分，周期 1/3/12 个月。
@@ -191,17 +204,19 @@
 
 `POST /api/v1/orders/calculate-price` 与 `POST /api/v1/orders` 在既有 `vehicleId`、`pickupStoreId`、`returnStoreId`、`pickupTime`、`returnTime`、`insuranceType`、`couponId` 等字段外，支持：
 
-- `insurancePlanName`：保险方案展示名称，可选
+- `insurancePlanId`：保险费用目录 ID，可选；必须对应当前生效的 `rental_insurance` 目录
+- `insurancePlanName`：保险方案展示名称，可选；服务端以费用目录名称为准，客户端名称不会覆盖目录事实
 - `additionalServices[]`：附加服务明细，可选，最多 10 条
 - `additionalServices[].id`：附加服务 ID，必填
-- `additionalServices[].name`：附加服务名称，必填
+- `additionalServices[].name`：附加服务名称，可选，仅用于端侧展示；服务端以费用目录名称为准
 - `additionalServices[].quantity`：数量，默认 1
 - `additionalServices[].perDay`：是否按租赁天数计费
 - `additionalServices[].unit`：端侧单位，可选；`天` 会被后端按按天计费处理
 - 取还车日期可以继续作为页面表单状态保存，但提交价格试算和订单时必须转换为 `pickupTime`、`returnTime`，后端不再接受单独的 `pickupDate`、`returnDate` 价格试算参数。
 - 订单创建联系人统一使用 `contactInfo: { name, phone, idCard?, driverLicense? }`；不再提交扁平联系人参数。订单详情中的联系人字段是已冻结的订单快照，继续返回。
 - 标准租赁订单详情联系人字段统一为 `contactName`、`contactPhone`，不再返回或读取 `pickupContactName`、`pickupContactPhone`。
-- `additionalServices[].price`：单价，单位元
+- `additionalServices[].price`：历史客户端字段，服务端不作为价格事实；实际单价由 `value_fee` 中当前生效的 `rental_service` 目录决定
+- 附加服务目录停用、过期或不存在时，试算和创建均拒绝；服务端会重新计算单价、总价、保险费、服务费和订单总额
 
 ### 响应字段
 
@@ -816,6 +831,8 @@
 
 PC 管理端客户增值费用统一由 `ValueFee` 目录维护，包含租车保险/服务费/异地还车费及营地、旅游附加服务。小程序端继续读取后端返回的费用目录和订单冻结快照，不维护费用价格；优惠券、分润规则、售后成本、静态停放套餐、会员套餐不并入该目录。
 
+2026-10-22：普通租赁附加服务及普通/特惠保险支持按日收费封顶，`maxDays=null` 表示不封顶，正整数表示最多收费天数；50 元/日、5 日封顶，超过 5 日仍为 250 元。以服务端报价和新订单冻结金额为准，不能用客户端固定日价乘全部天数覆盖报价。旧订单不追溯修改，续租不新增保险或附加服务收费项。
+
 # 2026-09-30 合作服务统一工单字段续增
 
 合作方服务目录接口只返回当前合作方拥有、有效期内且客户可见的服务项目。合作预约历史输入 `pickup`/`return` 仅作为兼容值，服务端保存的统一服务编码为 `handover`；新客户端应直接提交 `handover`。
@@ -871,3 +888,31 @@ PC 管理端客户增值费用统一由 `ValueFee` 目录维护，包含租车�
 `POST /api/v1/hosting/old-car/apply` 不再接收驾驶证或车辆照片 URL。小程序先为驾驶证创建 `driver-license` 私有草稿上传会话、为车辆照片创建 `gallery` 私有草稿上传会话，再提交 `licenseAssetId`、`photoAssetIds` 及两个会话 ID。后端校验当前账号、会话用途/状态、私有 OSS 存储和资产数量，并在申请事务中迁移稳定 key、写入 `FileAssetReference`。
 
 申请刷新和预览只保存资产 ID，通过带登录态的 `/api/v1/media-assets/:id/content` 获取内容；不把永久公开 URL 写入托管申请。旧 `licenseImage/photos`、旧本地文件和旧对象不迁移、不兼容。真实 OSS 桶、微信开发者工具和真机读取仍需独立验收。
+
+# 新后端车辆迁移通道（2026-10-19）
+
+小程序配置 `VITE_NEXT_API_BASE_URL=http://127.0.0.1:3811` 后，仅以下已完成契约适配的入口切换到新后端：手机号/密码登录、车辆列表、车辆详情、收藏/取消收藏、收藏列表、库存锁定和库存释放。请求路径由请求层补充 `/api` 前缀，实际调用新后端 `/api/v1/...`。
+
+未配置该变量时，上述入口继续使用原 `VITE_API_BASE_URL` 和旧 `/v1/...` 路径；其他小程序业务不会被隐式切换。开发 H5 可在当前 PowerShell 会话中执行 `$env:VITE_NEXT_API_BASE_URL='http://127.0.0.1:3811'; npm.cmd run build:h5 --prefix miniprogram`，验收结束后执行 `Remove-Item Env:VITE_NEXT_API_BASE_URL` 回到旧链路。该配置不包含账号、密码或令牌，不得写入提交的 `.env`。
+
+# 新后端营地、旅游与众筹迁移通道（2026-10-19）
+
+在同一会话配置 `VITE_NEXT_API_BASE_URL=http://127.0.0.1:3811` 后，营地和旅游的列表/详情/团期读取，以及众筹车型和项目的列表/详情读取，会通过共享请求路由补充 `/api` 前缀，分别调用新后端 `/api/v1/campsites`、`/api/v1/tours` 和 `/api/v1/crowdfunding`。这些入口仍使用客户登录令牌；未登录时不把 401 当作空数据。
+
+本次只完成可对齐的读取契约和旧链路回退；营地/旅游下单、支付、取消，众筹参与、份额交易、收益和提现仍保留旧链路，直到补齐 `idempotencyKey`、`amountSnapshot`、`serviceDate`、风险确认和钱包字段适配。未配置该变量时，读取入口继续调用旧 `/v1/...` 路径；验收结束后移除当前 PowerShell 会话变量即可回滚到旧链路。新后端当前列表参数和费用字段仍需按各自业务接口逐入口做临时库 HTTP 和微信运行时验收。
+
+旅游基础报名例外：当没有保险和附加服务时，页面会补充 `serviceDate`、`amountSnapshot` 和稳定 `idempotencyKey`，并可调用新后端 `/api/v1/tours/bookings`；含保险或附加服务的报名仍走旧链路，直到完成统一费用目录映射。新后端订单响应中的 `id`/`totalAmount` 会在请求层归一化为 `orderId`/`totalPrice`。
+
+营地基础预订例外：当没有保险和附加服务时，页面会补充 `amountSnapshot`、入住/退房日期和稳定 `idempotencyKey`，并可调用新后端 `/api/v1/campsites/bookings`；含保险或附加服务的预订仍走旧链路。新后端订单响应中的 `id`/`totalAmount` 会在请求层归一化为 `orderId`/`totalPrice`。移除 `VITE_NEXT_API_BASE_URL` 即回退旧营地创建接口。
+
+众筹基础认购例外：显式配置 `VITE_NEXT_API_BASE_URL` 且完成项目返回的 `crowdfunding-risk-v1` 风险揭示、适当性确认和固定确认文本时，页面生成稳定 `clientRequestId` 并调用新后端 `/api/v1/crowdfunding/participate`。未完成风险确认或移除该变量时继续调用旧 `/v1/crowdfunding/participate`；份额挂牌/交易、收益和提现仍未切换。
+
+静态停放读取例外：显式配置 `VITE_NEXT_API_BASE_URL` 时，套餐和本人申请读取调用新后端 `/api/v1/hosting/static-parking/plans`、`/applications`，并在小程序请求层归一化套餐、车辆和状态字段；续费、支付和支付凭证仍调用旧链路。移除该变量即可回退旧读取接口。
+
+静态停放续费报价：显式配置 `VITE_NEXT_API_BASE_URL` 时，小程序可调用 `POST /api/v1/hosting/static-parking/applications/{id}/renewal-quote` 获取当前客户本人有效申请的续费报价，请求体为 `{endDate:string,amountSnapshot:number}`。新结束日期必须晚于原结束日期，金额必须与当前有效套餐价格一致，且不能与车辆运营日历已有约束重叠；接口只返回 `status=quote` 和 `paymentStatus=unpaid` 的报价，不写入续费记录、不创建支付单、不扣款。金额或日期不一致返回错误。续费确认、支付和支付凭证仍调用旧链路，移除 `VITE_NEXT_API_BASE_URL` 即回退旧读取与续费路径。
+
+静态停放续费意向：报价确认后，显式配置 `VITE_NEXT_API_BASE_URL` 时调用 `POST /api/v1/hosting/static-parking/applications/{id}/renewal-intent`，请求头必须携带不超过 120 字符的 `idempotency-key`，请求体同报价接口。接口创建 `created/unpaid` 续费意向、冻结独立金额快照并写入车辆运营日历约束；相同申请和幂等键重复提交返回同一意向。该模式当前只提交待支付意向，不执行余额扣款、微信/支付宝支付或支付凭证生成；未配置新后端时继续使用旧续费流程。
+
+基础租赁迁移：显式配置 `VITE_NEXT_API_BASE_URL` 时，租赁价格试算调用新后端 `/api/v1/orders/calculate-price`；创建订单只有在请求同时具备服务端价格版本 `priceVersion`、服务端金额 `totalAmount` 和稳定 `idempotencyKey` 时调用 `/api/v1/orders`。复杂费用、缺少价格版本或缺少幂等键时保留旧链路，不把客户端金额作为最终事实源。新后端订单响应会归一化为小程序的 `id/orderNo/totalAmount/actualAmount` 字段；支付和真实支付渠道仍按既有边界处理。
+
+基础租赁读取：显式配置新后端时，登录用户订单列表和订单详情分别读取 `/api/v1/orders` 与 `/api/v1/orders/{orderNo}`；若依的 `rows/total/pageNum/pageSize` 响应会归一化为小程序的 `orders/list/pagination`。移除该变量即回退原订单读取接口。

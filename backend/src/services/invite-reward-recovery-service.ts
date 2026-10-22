@@ -32,7 +32,7 @@ export async function recoverInviteRewardForRefund(tx: Prisma.TransactionClient,
   if (!ledger) return { status: 'none', recoveredAmountCents: 0 }
 
   // Serialize all refund references for this reward before checking idempotency.
-  await tx.$queryRaw`SELECT "id" FROM "InviteRewardLedger" WHERE "id" = ${ledger.id} FOR UPDATE`
+  await tx.$queryRaw`SELECT \`id\` FROM \`InviteRewardLedger\` WHERE \`id\` = ${ledger.id} FOR UPDATE`
 
   const existing = await tx.inviteRewardRecovery.findUnique({
     where: { rewardLedgerId_refundReference: { rewardLedgerId: ledger.id, refundReference: input.refundReference } }
@@ -76,7 +76,7 @@ export async function recoverInviteRewardForRefund(tx: Prisma.TransactionClient,
 
   if (recoverable === 0) return { status: recovery.status, recoveredAmountCents: 0, recoveryId: recovery.id }
 
-  await tx.$queryRaw`SELECT "id" FROM "Account" WHERE "id" = ${ledger.inviterAccountId} FOR UPDATE`
+  await tx.$queryRaw`SELECT \`id\` FROM \`Account\` WHERE \`id\` = ${ledger.inviterAccountId} FOR UPDATE`
   const account = await tx.account.findUniqueOrThrow({ where: { id: ledger.inviterAccountId }, select: { balance: true } })
   if (account.balance < recoverable) return { status: recovery.status, recoveredAmountCents: 0, recoveryId: recovery.id }
 
@@ -101,11 +101,11 @@ export async function recoverInviteRewardForRefund(tx: Prisma.TransactionClient,
 }
 
 export async function retryInviteRewardRecovery(tx: Prisma.TransactionClient, recoveryId: string, actorId: string) {
-  await tx.$queryRaw`SELECT "id" FROM "InviteRewardRecovery" WHERE "id" = ${recoveryId} FOR UPDATE`
+  await tx.$queryRaw`SELECT \`id\` FROM \`InviteRewardRecovery\` WHERE \`id\` = ${recoveryId} FOR UPDATE`
   const recovery = await tx.inviteRewardRecovery.findUnique({ where: { id: recoveryId }, include: { rewardLedger: true } })
   if (!recovery) throw new Error('奖励追回记录不存在')
   if (recovery.status === 'recovered') return recovery
-  await tx.$queryRaw`SELECT "id" FROM "Account" WHERE "id" = ${recovery.rewardLedger.inviterAccountId} FOR UPDATE`
+  await tx.$queryRaw`SELECT \`id\` FROM \`Account\` WHERE \`id\` = ${recovery.rewardLedger.inviterAccountId} FOR UPDATE`
   const account = await tx.account.findUniqueOrThrow({ where: { id: recovery.rewardLedger.inviterAccountId }, select: { balance: true } })
   const amount = recovery.recoverableAmountCents - recovery.recoveredAmountCents
   if (account.balance < amount) return recovery

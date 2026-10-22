@@ -332,6 +332,7 @@ import { onLoad, onShow } from '@dcloudio/uni-app';
 import { storeToRefs } from 'pinia';
 import RentDatePicker from '@/components/business/RentDatePicker.vue';
 import {
+  calculateCampsitePrice,
   createCampsiteBooking,
   getCampsiteDetail,
   type CampsiteBookingParams,
@@ -340,6 +341,8 @@ import {
 import { requireLogin, isLoggedIn, buildRedirectUrl } from '@/utils/auth';
 import { useContactStore } from '@/stores/contact';
 import { buildCampsiteOrderCache, getCampsiteOrderCacheKey } from '@/utils/campsite';
+import { NEXT_API_BASE_URL } from '@/config/api';
+import { getNextValueFees } from '@/api/value-fees';
 
 // 获取路由参数
 const campsiteId = ref('');
@@ -428,6 +431,7 @@ const contactSheetVisible = ref(false);
 const contactLoading = ref(false);
 
 const submitting = ref(false);
+const idempotencyKey = ref('');
 
 // 是否同意协议
 const agreed = ref(false);
@@ -497,6 +501,7 @@ const additionalServices = ref([
 
 // 已选择的优惠券
 const selectedCoupon = ref<any | null>(null);
+const serverQuote = ref<{ baseAmount: number; insuranceFee: number; servicesFee: number; totalPrice: number } | null>(null);
 
 // 计算入住天数
 const nights = computed(() => {
@@ -516,7 +521,7 @@ const nights = computed(() => {
 
 // 价格计算
 const siteFee = computed(() => {
-  return selectedSiteType.value.price * nights.value;
+  return serverQuote.value ? Math.max(serverQuote.value.baseAmount - cleaningFee.value, 0) : selectedSiteType.value.price * nights.value;
 });
 
 const cleaningFee = ref(50);
@@ -526,6 +531,7 @@ const selectedInsurancePlan = computed(() => {
 });
 
 const totalInsuranceFee = computed(() => {
+  if (serverQuote.value) return serverQuote.value.insuranceFee;
   const plan = selectedInsurancePlan.value;
   if (!plan) return 0;
   return plan.perPerson ? plan.price * bookingForm.value.guests : plan.price;
@@ -538,6 +544,7 @@ const insurancePriceLabel = computed(() => {
 });
 
 const servicesFee = computed(() => {
+  if (serverQuote.value) return serverQuote.value.servicesFee;
   return additionalServices.value.reduce((total, service) => {
     if (!service.selected) return total;
     return total + (service.perPerson ? service.price * bookingForm.value.guests : service.price);
@@ -553,8 +560,32 @@ const servicesPriceLabel = computed(() => {
 });
 
 const totalPrice = computed(() => {
-  return siteFee.value + cleaningFee.value + totalInsuranceFee.value + servicesFee.value;
+  return serverQuote.value?.totalPrice ?? (siteFee.value + cleaningFee.value + totalInsuranceFee.value + servicesFee.value);
 });
+
+const refreshServerQuote = async () => {
+  if (!bookingForm.value.checkInDate || !bookingForm.value.checkOutDate || nights.value <= 0 || !campsiteId.value) {
+    serverQuote.value = null;
+    return;
+  }
+  const services = additionalServices.value.filter(service => service.selected).map(service => ({
+    id: service.id, name: service.name, quantity: service.perPerson ? bookingForm.value.guests : 1, price: service.price
+  }));
+  const response = await calculateCampsitePrice({
+    campsiteId: campsiteId.value, siteTypeId: selectedSiteType.value.id || siteTypeId.value,
+    checkInDate: bookingForm.value.checkInDate, checkOutDate: bookingForm.value.checkOutDate,
+    guests: bookingForm.value.guests, contactName: '', contactPhone: '',
+    insurancePlanId: selectedInsurancePlan.value?.id, additionalServices: services
+  });
+  if (response.code === 0 && response.data && typeof response.data.totalPrice === 'number') {
+    serverQuote.value = {
+      baseAmount: Number(response.data.baseAmount || 0), insuranceFee: Number(response.data.insuranceFee || 0),
+      servicesFee: Number(response.data.servicesFee || 0), totalPrice: Number(response.data.totalPrice || 0)
+    };
+  } else {
+    serverQuote.value = null;
+  }
+};
 
 const couponDiscount = computed(() => {
   if (!selectedCoupon.value) return 0;
@@ -716,6 +747,12 @@ watch(contactList, () => {
   tryPrefillFromContacts();
 });
 
+watch(
+  [() => bookingForm.value.checkInDate, () => bookingForm.value.checkOutDate, () => bookingForm.value.guests, () => selectedInsurance.value, additionalServices],
+  () => { void refreshServerQuote(); },
+  { deep: true }
+);
+
 const selectInsurance = (index: number) => {
   if (index < 0 || index >= insurancePlans.value.length) {
     return;
@@ -751,6 +788,16 @@ const loadBookingData = async () => {
       address: campsiteDetail.address
     };
     selectedSiteType.value = siteType;
+    if (NEXT_API_BASE_URL) {
+      const [insuranceCatalog, serviceCatalog] = await Promise.all([
+        getNextValueFees('campsite_insurance'),
+        getNextValueFees('campsite_service')
+      ]);
+      if (insuranceCatalog.code === 0 && serviceCatalog.code === 0) {
+        insurancePlans.value = insuranceCatalog.data.map((fee) => ({ id: String(fee.id), name: fee.name, price: Number(fee.price), perPerson: fee.pricingUnit === 'per_person' }));
+        additionalServices.value = serviceCatalog.data.map((fee) => ({ id: String(fee.id), name: fee.name, price: Number(fee.price), description: '以当前生效费用目录为准', perPerson: fee.pricingUnit === 'per_person', selected: false }));
+      }
+    }
 
   } catch (error) {
     logger.error('加载预订数据失败:', error);
@@ -912,6 +959,10 @@ const submitBooking = async () => {
   try {
     uni.showLoading({ title: '提交中...' });
 
+    if (!idempotencyKey.value) {
+      idempotencyKey.value = `campsite-${campsiteId.value}-${siteTypeId.value}-${bookingForm.value.checkInDate}-${bookingForm.value.checkOutDate}-${Date.now()}`;
+    }
+
     const payload: CampsiteBookingParams = {
       campsiteId: campsiteInfo.value.id || campsiteId.value,
       siteTypeId: selectedSiteType.value.id || siteTypeId.value,
@@ -934,7 +985,9 @@ const submitBooking = async () => {
           quantity: service.perPerson ? bookingForm.value.guests : 1,
           perPerson: service.perPerson,
           price: service.price
-        }))
+        })),
+      amountSnapshot: payablePrice.value,
+      idempotencyKey: idempotencyKey.value
     };
 
     const response = await createCampsiteBooking(payload);

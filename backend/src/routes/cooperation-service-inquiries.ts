@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { Prisma } from '@prisma/client'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
+import { insensitiveWhere } from '../lib/mysql-search.js'
 import { z } from 'zod'
 import { success } from '../lib/response.js'
 import { createHttpError, getAdminDataScope } from './admin-helpers.js'
@@ -79,7 +80,7 @@ export async function registerAdminCooperationInquiryRoutes(app: FastifyInstance
   app.get('/v1/cooperation/service-inquiries', { preHandler: [app.authenticate] }, async request => {
     await requirePlatform(app, request)
     const query = listSchema.parse(request.query)
-    const where: Prisma.CooperationServiceInquiryWhereInput = { ...(query.status ? { status: query.status } : {}), ...(query.storeId ? { storeIds: { array_contains: [query.storeId] } } : {}), ...(query.sourceNo ? { inquiryNo: { contains: query.sourceNo, mode: 'insensitive' } } : {}) }
+    const where: Prisma.CooperationServiceInquiryWhereInput = { ...(query.status ? { status: query.status } : {}), ...(query.storeId ? { storeIds: { array_contains: [query.storeId] } } : {}), ...(query.sourceNo ? await insensitiveWhere(app.prisma, 'CooperationServiceInquiry', ['inquiryNo'], query.sourceNo) : {}) }
     const [items, total] = await Promise.all([
       app.prisma.cooperationServiceInquiry.findMany({ where, skip: (query.page - 1) * query.pageSize, take: query.pageSize, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], include: { responses: { include: { partner: { select: { id: true, name: true, partnerNo: true } } }, orderBy: { createdAt: 'asc' } } } }),
       app.prisma.cooperationServiceInquiry.count({ where }),
@@ -123,7 +124,7 @@ export async function registerAdminCooperationInquiryRoutes(app: FastifyInstance
     const { id } = paramsSchema.parse(request.params)
     const body = z.object({ responseId: z.string().min(1), reason: z.string().trim().min(2).max(1000) }).strict().parse(request.body)
     return success(await app.prisma.$transaction(async tx => {
-      await tx.$queryRaw`SELECT "id" FROM "CooperationServiceInquiry" WHERE "id" = ${id} FOR UPDATE`
+      await tx.$queryRaw`SELECT \`id\` FROM \`CooperationServiceInquiry\` WHERE \`id\` = ${id} FOR UPDATE`
       const inquiry = await tx.cooperationServiceInquiry.findUnique({ where: { id } })
       if (!inquiry) throw createHttpError(404, '询价单不存在')
       if (inquiry.status === 'awarded' && (inquiry.selectionSnapshot as Record<string, unknown>).responseId === body.responseId) return inquiry
@@ -163,7 +164,7 @@ export async function registerAdminCooperationInquiryRoutes(app: FastifyInstance
   app.get('/v1/cooperation/procurement-orders', { preHandler: [app.authenticate] }, async request => {
     await requirePlatform(app, request)
     const query = z.object({ status: z.enum(['pending_fulfillment', 'in_progress', 'pending_acceptance', 'returned_for_rework', 'completed', 'cancelled']).optional(), page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(100).default(20), storeId: z.string().trim().min(1).optional(), sourceNo: z.string().trim().min(1).max(120).optional() }).parse(request.query)
-    const where: Prisma.CooperationProcurementOrderWhereInput = { ...(query.status ? { status: query.status } : {}), ...(query.storeId ? { storeIds: { array_contains: [query.storeId] } } : {}), ...(query.sourceNo ? { OR: [{ procurementNo: { contains: query.sourceNo, mode: 'insensitive' } }, { inquiry: { inquiryNo: { contains: query.sourceNo, mode: 'insensitive' } } }] } : {}) }
+    const where: Prisma.CooperationProcurementOrderWhereInput = { ...(query.status ? { status: query.status } : {}), ...(query.storeId ? { storeIds: { array_contains: [query.storeId] } } : {}), ...(query.sourceNo ? { OR: [await insensitiveWhere(app.prisma, 'CooperationProcurementOrder', ['procurementNo'], query.sourceNo), { inquiry: await insensitiveWhere(app.prisma, 'CooperationServiceInquiry', ['inquiryNo'], query.sourceNo) }] } : {}) }
     const [items, total] = await Promise.all([
       app.prisma.cooperationProcurementOrder.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip: (query.page - 1) * query.pageSize, take: query.pageSize, include: { partner: { select: { id: true, name: true, partnerNo: true } }, workOrder: { select: { id: true, workOrderNo: true, status: true } } } }),
       app.prisma.cooperationProcurementOrder.count({ where }),
@@ -176,7 +177,7 @@ export async function registerAdminCooperationInquiryRoutes(app: FastifyInstance
     const { id } = paramsSchema.parse(request.params)
     const body = z.object({ note: z.string().trim().min(2).max(1000).default('已验收供应商履约') }).strict().parse(request.body)
     return success(await app.prisma.$transaction(async tx => {
-      await tx.$queryRaw`SELECT "id" FROM "CooperationProcurementOrder" WHERE "id" = ${id} FOR UPDATE`
+      await tx.$queryRaw`SELECT \`id\` FROM \`CooperationProcurementOrder\` WHERE \`id\` = ${id} FOR UPDATE`
       const order = await tx.cooperationProcurementOrder.findUnique({ where: { id } })
       if (!order) throw createHttpError(404, '采购履约单不存在')
       if (order.status === 'completed') return order
@@ -201,7 +202,7 @@ export async function registerAdminCooperationInquiryRoutes(app: FastifyInstance
     const { id } = paramsSchema.parse(request.params)
     const body = z.object({ note: z.string().trim().min(2).max(1000) }).strict().parse(request.body)
     return success(await app.prisma.$transaction(async tx => {
-      await tx.$queryRaw`SELECT "id" FROM "CooperationProcurementOrder" WHERE "id" = ${id} FOR UPDATE`
+      await tx.$queryRaw`SELECT \`id\` FROM \`CooperationProcurementOrder\` WHERE \`id\` = ${id} FOR UPDATE`
       const order = await tx.cooperationProcurementOrder.findUnique({ where: { id } })
       if (!order) throw createHttpError(404, '采购履约单不存在')
       if (order.status === 'returned_for_rework') return order
@@ -221,7 +222,7 @@ export async function registerAdminCooperationInquiryRoutes(app: FastifyInstance
     const { id } = paramsSchema.parse(request.params)
     const body = z.object({ reason: z.string().trim().min(2).max(1000) }).strict().parse(request.body)
     return success(await app.prisma.$transaction(async tx => {
-      await tx.$queryRaw`SELECT "id" FROM "CooperationServiceInquiry" WHERE "id" = ${id} FOR UPDATE`
+      await tx.$queryRaw`SELECT \`id\` FROM \`CooperationServiceInquiry\` WHERE \`id\` = ${id} FOR UPDATE`
       const inquiry = await tx.cooperationServiceInquiry.findUnique({ where: { id } })
       if (!inquiry) throw createHttpError(404, '询价单不存在')
       if (inquiry.status === 'cancelled') return inquiry
@@ -251,7 +252,7 @@ export async function registerPartnerCooperationInquiryRoutes(app: FastifyInstan
     const { id } = paramsSchema.parse(request.params)
     const body = replySchema.parse(request.body)
     return success(await app.prisma.$transaction(async tx => {
-      await tx.$queryRaw`SELECT "id" FROM "CooperationServiceInquiry" WHERE "id" = ${id} FOR UPDATE`
+      await tx.$queryRaw`SELECT \`id\` FROM \`CooperationServiceInquiry\` WHERE \`id\` = ${id} FOR UPDATE`
       const invitation = await tx.cooperationServiceInquiryResponse.findUnique({ where: { inquiryId_partnerId: { inquiryId: id, partnerId: partner.id } }, include: { inquiry: true } })
       if (!invitation) throw createHttpError(404, '询价单不存在或未邀请当前合作方')
       const inquiry = invitation.inquiry
@@ -292,7 +293,7 @@ export async function registerPartnerCooperationInquiryRoutes(app: FastifyInstan
     const { id } = paramsSchema.parse(request.params)
     const body = z.object({ completionNote: z.string().trim().min(2).max(5000), evidenceAssetIds: z.array(z.string().trim().min(1).max(200)).min(1).max(50) }).strict().parse(request.body)
     return success(await app.prisma.$transaction(async tx => {
-      await tx.$queryRaw`SELECT "id" FROM "CooperationProcurementOrder" WHERE "id" = ${id} FOR UPDATE`
+      await tx.$queryRaw`SELECT \`id\` FROM \`CooperationProcurementOrder\` WHERE \`id\` = ${id} FOR UPDATE`
       const order = await tx.cooperationProcurementOrder.findFirst({ where: { id, partnerId: partner.id } })
       if (!order) throw createHttpError(404, '采购履约单不存在或不属于当前合作方')
       if (!['pending_fulfillment', 'in_progress', 'returned_for_rework'].includes(order.status)) {

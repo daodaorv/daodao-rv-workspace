@@ -11,8 +11,11 @@ function cli(script, scenario = 'ok') {
     import { EventEmitter } from 'node:events';
     const scenario = ${JSON.stringify(scenario)};
     const readFile = fs.readFileSync;
-    fs.readFileSync = (file, ...args) => String(file).replaceAll('\\\\', '/').endsWith('/daodaorv/.env')
-      ? 'BACKEND_PORT="3201" # fixture host port' : readFile(file, ...args);
+    fs.readFileSync = (file, ...args) => String(file).replaceAll('\\\\', '/').endsWith('/backend/.env')
+      ? 'DATABASE_URL=mysql://fixture:fixture@127.0.0.1:3306/daodao_dev'
+      : String(file).replaceAll('\\\\', '/').endsWith('/daodaorv/.env')
+        ? 'BACKEND_PORT="3201" # fixture host port' : readFile(file, ...args);
+    delete process.env.DATABASE_URL;
     if (scenario === 'root-env') delete process.env.BACKEND_PORT;
     if (scenario === 'override') process.env.BACKEND_PORT = '4217';
     if (scenario === 'invalid-port') process.env.BACKEND_PORT = '0';
@@ -80,13 +83,13 @@ test('startup injects host PORT and aligned Vite API, probes ready before succes
   assert.match(r.output, /已就绪/)
 })
 
-for (const scenario of ['docker-fail', 'postgres-down', 'pending', 'migration-error', 'backend-fail', 'vite-fail', 'spawn-error', 'http-fail', 'existing']) {
+for (const scenario of ['pending', 'migration-error', 'backend-fail', 'vite-fail', 'spawn-error', 'http-fail', 'existing']) {
   test(`startup fails closed for ${scenario}`, () => {
     const r = cli('start-dev-all.mjs', scenario)
     assert.notEqual(r.status, 0, r.output)
     assert.doesNotMatch(r.output, /已就绪|已请求启动/)
     assert.ok(!r.events.some(e => e.args?.includes('deploy')))
-    if (['docker-fail', 'postgres-down', 'pending', 'migration-error', 'existing'].includes(scenario)) {
+    if (['pending', 'migration-error', 'existing'].includes(scenario)) {
       assert.ok(!r.events.some(e => e.args?.includes('watch')))
     }
     if (scenario === 'pending') assert.match(r.output, /迁移.*审查|审查.*迁移/)
@@ -94,10 +97,11 @@ for (const scenario of ['docker-fail', 'postgres-down', 'pending', 'migration-er
   })
 }
 
-test('startup never mutates containers or deploys migrations', () => {
+test('startup does not invoke Docker or deploy migrations', () => {
   const r = cli('start-dev-all.mjs')
   assert.ok(!r.events.some(e => e.args?.some(a => ['deploy', 'up', 'restart', 'start'].includes(a))), r.output)
   assert.ok(r.events.some(e => e.args?.includes('status')))
+  assert.ok(!r.events.some(e => e.args?.includes('scripts/docker-compose.mjs')))
 })
 
 test('root env port drives host processes when shell has no BACKEND_PORT', () => {
@@ -133,7 +137,7 @@ test('status probes configured host port', () => {
   assert.ok(r.events.some(e => e.url === 'http://127.0.0.1:3201/ready'))
 })
 
-for (const scenario of ['docker-fail', 'pending', 'http-fail']) {
+for (const scenario of ['pending', 'http-fail']) {
   test(`status exits nonzero for ${scenario}`, () => {
     const r = cli('dev-status.mjs', scenario)
     assert.notEqual(r.status, 0, r.output)

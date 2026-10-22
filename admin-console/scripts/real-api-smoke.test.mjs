@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process'
 import { createServer } from 'node:http'
 
 const databaseName = 'daodao_test_run_pcsmoke123'
-const testDatabaseUrl = `postgresql://tester:secret@127.0.0.1:5432/${databaseName}?schema=public`
+const testDatabaseUrl = `mysql://tester:secret@127.0.0.1:3307/${databaseName}`
 const isolatedToken = 'isolated-pcsmoke123'
 
 async function withBackend(identity, run) {
@@ -66,7 +66,8 @@ test('rejects preserved database, mismatched local database and development back
     const cases = [
       { TEST_DATABASE_URL: testDatabaseUrl.replace(databaseName, 'daodao_dev') },
       { DATABASE_URL: testDatabaseUrl.replace(databaseName, 'daodao_dev') },
-      { VITE_API_BASE_URL: 'http://127.0.0.1:3001/api' }
+      { VITE_API_BASE_URL: 'http://127.0.0.1:3001/api' },
+      { VITE_API_BASE_URL: 'http://127.0.0.1:3201/api' }
     ]
     for (const overrides of cases) {
       requests.length = 0

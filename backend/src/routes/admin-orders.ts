@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify'
+import { insensitiveWhere } from '../lib/mysql-search.js'
 import { Prisma } from '@prisma/client'
 import { customAlphabet } from 'nanoid'
 import { z } from 'zod'
@@ -162,7 +163,7 @@ function normalizeAdminOrderStatusFilter(value: string | undefined) {
   return [normalized]
 }
 
-function buildAdminOrderBaseWhere(query: ReturnType<typeof parseAdminListOrdersQuery>): Prisma.OrderWhereInput {
+async function buildAdminOrderBaseWhere(app: FastifyInstance, query: ReturnType<typeof parseAdminListOrdersQuery>): Promise<Prisma.OrderWhereInput> {
   const filters: Prisma.OrderWhereInput[] = []
 
   if (query.archiveStatus === 'active') {
@@ -172,21 +173,17 @@ function buildAdminOrderBaseWhere(query: ReturnType<typeof parseAdminListOrdersQ
   }
 
   if (query.keyword) {
-    const keywordFilter = {
-      contains: query.keyword,
-      mode: 'insensitive' as const
-    }
+    const [orders, vehicles, stores] = await Promise.all([
+      insensitiveWhere(app.prisma, 'Order', ['orderNo', 'contactName', 'contactPhone'], query.keyword),
+      insensitiveWhere(app.prisma, 'Vehicle', ['name', 'brand', 'model', 'licensePlate'], query.keyword),
+      insensitiveWhere(app.prisma, 'Store', ['name'], query.keyword)
+    ])
     filters.push({
       OR: [
-        { orderNo: keywordFilter },
-        { contactName: keywordFilter },
-        { contactPhone: keywordFilter },
-        { vehicle: { name: keywordFilter } },
-        { vehicle: { brand: keywordFilter } },
-        { vehicle: { model: keywordFilter } },
-        { vehicle: { licensePlate: keywordFilter } },
-        { pickupStore: { name: keywordFilter } },
-        { returnStore: { name: keywordFilter } }
+        orders,
+        { vehicle: vehicles },
+        { pickupStore: stores },
+        { returnStore: stores }
       ]
     })
   }
@@ -436,7 +433,11 @@ function calculateRentalAdditionalServicesFee(additionalServices: RentalAddition
 function calculateAdminOrderPrice(order: AdminOrderWithRelations) {
   const rentalDays = getRentalDays(order.pickupTime, order.returnTime)
   const insuranceType = normalizeInsuranceType(order.insuranceType)
-  const insuranceFee = (insuranceType ? (INSURANCE_FEE_CENTS_PER_DAY[insuranceType] ?? 0) : 0) * rentalDays
+  const frozenPricing = order.pricingSnapshot && typeof order.pricingSnapshot === 'object' && !Array.isArray(order.pricingSnapshot)
+    ? order.pricingSnapshot as { valueFees?: { insurance?: { amountCents: number } | null } }
+    : null
+  const insuranceFee = frozenPricing?.valueFees?.insurance?.amountCents
+    ?? (insuranceType ? (INSURANCE_FEE_CENTS_PER_DAY[insuranceType] ?? 0) : 0) * rentalDays
   const additionalServices = normalizeStoredRentalAdditionalServices(order.additionalServices)
   const serviceFee = order.serviceFee > 0 ? order.serviceFee : calculateRentalAdditionalServicesFee(additionalServices)
   const rentalFee = Math.max(0, order.totalAmount - insuranceFee - serviceFee)
@@ -612,7 +613,7 @@ export async function registerAdminOrderRoutes(app: FastifyInstance) {
     ensurePcAdminUser(request)
     const query = parseAdminListOrdersQuery(request.query)
     const scope = await getAdminDataScope(app, request)
-    const baseWhere = applyAdminOrderDataScope(buildAdminOrderBaseWhere(query), scope)
+    const baseWhere = applyAdminOrderDataScope(await buildAdminOrderBaseWhere(app, query), scope)
     const where = buildAdminOrderListWhere(baseWhere, query.status)
     const skip = (query.page - 1) * query.pageSize
     const evaluatedAt = new Date()
@@ -1239,7 +1240,7 @@ export async function registerAdminOrderRoutes(app: FastifyInstance) {
     const nextStatus = body.action === 'approve' ? 'confirmed' : 'cancelled'
     const decisionResult = await app.prisma.$transaction(async (tx) => {
       if (body.action === 'approve') {
-        await tx.$queryRaw`SELECT "id" FROM "Vehicle" WHERE "id" = ${order.vehicleId} FOR UPDATE`
+        await tx.$queryRaw`SELECT \`id\` FROM \`Vehicle\` WHERE \`id\` = ${order.vehicleId} FOR UPDATE`
         const conflictingLock = await tx.vehicleLock.findFirst({
           where: {
             vehicleId: order.vehicleId,

@@ -1,3 +1,4 @@
+import { acquireTransactionLock } from '../../lib/transaction-lock.js'
 import { richContentSchema, normalizeRichContent } from '../../lib/rich-content.js'
 import { createHash } from 'node:crypto'
 import { customAlphabet } from 'nanoid'
@@ -448,7 +449,7 @@ export async function registerCommunityRoutes(app: FastifyInstance) {
       : null
     const result: { post: CommunityPostWithAuthor; jobId: string | null } = await prisma.$transaction(async tx => {
       if (operationKey) {
-        await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${operationKey}))::text`
+        await acquireTransactionLock(tx, operationKey)
         const existingJob = await tx.mediaPromotionJob.findUnique({ where: { operationKey } })
         if (existingJob) {
           if (existingJob.actorId !== request.user.sub || existingJob.requestHash !== requestHash) throw createHttpError(409, '媒体晋升操作键已绑定不同的发布参数')

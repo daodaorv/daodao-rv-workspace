@@ -1,3 +1,4 @@
+import { acquireTransactionLock } from '../lib/transaction-lock.js'
 import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
@@ -74,7 +75,7 @@ export async function registerCooperationManagementRoutes(app: FastifyInstance) 
     const body = z.object({ items: z.array(capabilitySchema).min(1).max(100).refine(items => new Set(items.map(item => item.serviceCode)).size === items.length, '服务项目不能重复') }).strict().parse(request.body)
     return success(await app.prisma.$transaction(async tx => {
       // 同一主体的批次串行执行，同时与档案范围调整保持一致。
-      await tx.$queryRaw`SELECT "id" FROM "CooperationPartner" WHERE "id" = ${id} FOR UPDATE`
+      await tx.$queryRaw`SELECT \`id\` FROM \`CooperationPartner\` WHERE \`id\` = ${id} FOR UPDATE`
       const partner = await tx.cooperationPartner.findUnique({ where: { id }, include: { stores: true } })
       if (!partner) throw createHttpError(404, '合作方不存在')
       const items = []
@@ -105,7 +106,7 @@ export async function registerCooperationManagementRoutes(app: FastifyInstance) 
     const { id, capabilityId } = z.object({ id: z.string().min(1), capabilityId: z.string().min(1) }).parse(request.params)
     const body = z.object({ status: z.enum(['active', 'inactive']) }).strict().parse(request.body)
     return success(await app.prisma.$transaction(async tx => {
-      await tx.$queryRaw`SELECT "id" FROM "CooperationPartner" WHERE "id" = ${id} FOR UPDATE`
+      await tx.$queryRaw`SELECT \`id\` FROM \`CooperationPartner\` WHERE \`id\` = ${id} FOR UPDATE`
       const result = await tx.cooperationPartnerServiceCapability.updateMany({ where: { id: capabilityId, partnerId: id }, data: body })
       if (!result.count) throw createHttpError(404, '服务能力不存在')
       return tx.cooperationPartnerServiceCapability.findUniqueOrThrow({ where: { id: capabilityId }, include: { serviceCatalogItem: true } })
@@ -115,7 +116,7 @@ export async function registerCooperationManagementRoutes(app: FastifyInstance) 
     await platformOnly(app, request)
     const { id, capabilityId } = z.object({ id: z.string().min(1), capabilityId: z.string().min(1) }).parse(request.params)
     return success(await app.prisma.$transaction(async tx => {
-      await tx.$queryRaw`SELECT "id" FROM "CooperationPartner" WHERE "id" = ${id} FOR UPDATE`
+      await tx.$queryRaw`SELECT \`id\` FROM \`CooperationPartner\` WHERE \`id\` = ${id} FOR UPDATE`
       const result = await tx.cooperationPartnerServiceCapability.deleteMany({ where: { id: capabilityId, partnerId: id } })
       if (!result.count) throw createHttpError(404, '服务能力不存在')
       return { deleted: true }
@@ -151,7 +152,7 @@ export async function registerCooperationManagementRoutes(app: FastifyInstance) 
     const { id, quoteId } = z.object({ id: z.string().min(1), quoteId: z.string().min(1) }).parse(request.params)
     const body = quoteReviewSchema.parse(request.body)
     return success(await app.prisma.$transaction(async tx => {
-      await tx.$queryRaw`SELECT "id" FROM "CooperationPartnerServiceQuote" WHERE "id" = ${quoteId} FOR UPDATE`
+      await tx.$queryRaw`SELECT \`id\` FROM \`CooperationPartnerServiceQuote\` WHERE \`id\` = ${quoteId} FOR UPDATE`
       const quote = await tx.cooperationPartnerServiceQuote.findFirst({ where: { id: quoteId, partnerId: id }, include: { serviceCatalogItem: true } })
       if (!quote) throw createHttpError(404, '合作方报价不存在')
       if (quote.status === 'approved' && body.decision === 'approve') return quote
@@ -306,7 +307,7 @@ export async function registerCooperationManagementRoutes(app: FastifyInstance) 
       const binding = await tx.cooperationResourceBinding.findFirst({ where: { id: bindingId, partnerId: id, resourceType: 'vehicle', relationRole: 'vehicle_source', status: 'active' } })
       if (!binding) throw createHttpError(404, '有效车辆来源关系不存在')
       // 与车辆库来源写入共用车辆行锁，等待后重新核对当前来源；条款入口不可建立或换绑来源。
-      await tx.$queryRaw`SELECT "id" FROM "Vehicle" WHERE "id" = ${binding.resourceId} FOR UPDATE`
+      await tx.$queryRaw`SELECT \`id\` FROM \`Vehicle\` WHERE \`id\` = ${binding.resourceId} FOR UPDATE`
       const currentBinding = await tx.cooperationResourceBinding.findFirst({ where: { id: bindingId, partnerId: id, status: 'active' } })
       if (!currentBinding) throw createHttpError(409, '来源关系已变更，请刷新重试')
       const vehicle = await tx.vehicle.findUnique({ where: { id: binding.resourceId }, select: { sourceType: true, sourceOwnerId: true } })
@@ -355,7 +356,7 @@ export async function registerCooperationManagementRoutes(app: FastifyInstance) 
     await validateStores(app,storeIds)
     const saved=await app.prisma.$transaction(async tx=>{
       const id='cp-'+requestId
-      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${id}))::text`
+      await acquireTransactionLock(tx, id)
       const existing=await tx.cooperationPartner.findUnique({where:{id},include:{stores:true}})
       if(existing){
         const same=existing.createdById===request.user.sub&&Object.entries(data).every(([key,value])=>existing[key as keyof typeof data]===value)&&isDeepStrictEqual(existing.stores.map(s=>s.storeId).sort(),[...storeIds].sort())
@@ -373,7 +374,7 @@ export async function registerCooperationManagementRoutes(app: FastifyInstance) 
     await platformOnly(app, request)
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
     await app.prisma.$transaction(async tx => {
-      await tx.$queryRaw`SELECT "id" FROM "CooperationPartner" WHERE "id" = ${id} FOR UPDATE`
+      await tx.$queryRaw`SELECT \`id\` FROM \`CooperationPartner\` WHERE \`id\` = ${id} FOR UPDATE`
       const partner = await tx.cooperationPartner.findUnique({ where: { id }, include: { stores: true } })
       if (!partner) throw createHttpError(404, '合作方不存在')
       if (!['draft', 'rejected'].includes(partner.status)) throw createHttpError(409, '仅草稿或驳回合作方可删除，请使用停用或终止')
@@ -415,7 +416,7 @@ export async function registerCooperationManagementRoutes(app: FastifyInstance) 
     if (data.storeScopeMode === 'selected_stores' && storeIds.length === 0) throw createHttpError(400, '请选择至少一个适用门店')
     await validateStores(app,storeIds)
     return success(payload(await app.prisma.$transaction(async tx=>{
-      await tx.$queryRaw`SELECT "id" FROM "CooperationPartner" WHERE "id" = ${id} FOR UPDATE`
+      await tx.$queryRaw`SELECT \`id\` FROM \`CooperationPartner\` WHERE \`id\` = ${id} FOR UPDATE`
       const record=await tx.cooperationPartner.findUnique({where:{id},include:{stores:true}})
       if(!record)throw createHttpError(404,'合作方不存在')
       if(record.version!==expectedVersion)throw createHttpError(409,'合作方资料已更新，请刷新后重试')
@@ -432,7 +433,7 @@ export async function registerCooperationManagementRoutes(app: FastifyInstance) 
     const body=z.object({expectedVersion:z.number().int().positive(),status:z.enum(['pending','active','rejected','paused','terminated']),reason:z.string().trim().min(5).max(1000)}).strict().safeParse(request.body)
     if(!body.success)throw createHttpError(400,'请指定状态、版本并说明至少5字的原因')
     return success(payload(await app.prisma.$transaction(async tx=>{
-      await tx.$queryRaw`SELECT "id" FROM "CooperationPartner" WHERE "id" = ${id} FOR UPDATE`
+      await tx.$queryRaw`SELECT \`id\` FROM \`CooperationPartner\` WHERE \`id\` = ${id} FOR UPDATE`
       const record=await tx.cooperationPartner.findUnique({where:{id},include:{stores:true}})
       if(!record)throw createHttpError(404,'合作方不存在')
       if(record.version!==body.data.expectedVersion||!partnerTransitions[record.status]?.includes(body.data.status))throw createHttpError(409,'合作方状态或版本已变化，不允许本次转换')
@@ -458,7 +459,7 @@ export async function registerCooperationManagementRoutes(app: FastifyInstance) 
     if(parties.length!==partnerIds.length)throw createHttpError(400,'分润主体须为平台或有效合作方')
     const configSnapshot={...config,partySnapshots:config.revenueShare.map(p=>p.partyId==='platform'?{partyId:'platform',name:'平台',entityName:'平台'}:{partyId:p.partyId,name:parties.find(party=>party.id===p.partyId)!.name,entityName:parties.find(party=>party.id===p.partyId)!.entityName})}
     return success(await app.prisma.$transaction(async tx=>{
-      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${'cooperation-rule:'+config.businessType}))::text`
+      await acquireTransactionLock(tx, 'cooperation-rule:'+config.businessType)
       const latest=await tx.cooperationBusinessRule.findFirst({where:{businessType:config.businessType},orderBy:{version:'desc'}})
       if(latest?.status==='draft'&&latest.createdById===request.user.sub&&latest.name===name&&isDeepStrictEqual(latest.config,configSnapshot))return latest
       const saved=await tx.cooperationBusinessRule.create({data:{name,businessType:config.businessType,version:(latest?.version??0)+1,config:configSnapshot as Prisma.InputJsonValue,createdById:request.user.sub}})
@@ -472,13 +473,13 @@ export async function registerCooperationManagementRoutes(app: FastifyInstance) 
     const body=z.object({reason:z.string().trim().min(5).max(1000)}).strict().safeParse(request.body)
     if(!body.success)throw createHttpError(400,'请说明批准原因，至少5字')
     return success(await app.prisma.$transaction(async tx=>{
-      await tx.$queryRaw`SELECT "id" FROM "CooperationBusinessRule" WHERE "id" = ${id} FOR UPDATE`
+      await tx.$queryRaw`SELECT \`id\` FROM \`CooperationBusinessRule\` WHERE \`id\` = ${id} FOR UPDATE`
       const rule=await tx.cooperationBusinessRule.findUnique({where:{id}})
       if(!rule)throw createHttpError(404,'规则版本不存在')
       if(rule.status==='approved')return rule
       const config=rule.config as {revenueShare:Array<{partyId:string}>}
       const ids=config.revenueShare.map(p=>p.partyId).filter(id=>id!=='platform').sort()
-      for(const partnerId of ids)await tx.$queryRaw`SELECT "id" FROM "CooperationPartner" WHERE "id" = ${partnerId} FOR UPDATE`
+      for(const partnerId of ids)await tx.$queryRaw`SELECT \`id\` FROM \`CooperationPartner\` WHERE \`id\` = ${partnerId} FOR UPDATE`
       if(await tx.cooperationPartner.count({where:{id:{in:ids},status:'active'}})!==ids.length)throw createHttpError(409,'分润主体已暂停或终止，请建立更正规则')
       const saved=await tx.cooperationBusinessRule.update({where:{id},data:{status:'approved',approvedAt:new Date(),approvedById:request.user.sub}})
       await tx.adminAuditLog.create({data:{module:'cooperation',action:'cooperation.rule.approve',actorId:request.user.sub,targetType:'cooperation_rule',targetId:id,reason:body.data.reason,after:{version:saved.version,status:saved.status}}})

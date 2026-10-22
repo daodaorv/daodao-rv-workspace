@@ -1,3 +1,4 @@
+import { acquireTransactionLock } from '../lib/transaction-lock.js'
 import { randomBytes } from 'node:crypto'
 import type { Prisma } from '@prisma/client'
 import { prisma } from '../lib/prisma.js'
@@ -36,7 +37,7 @@ export async function createUnifiedBusinessPayment(input: {
   if (!Number.isInteger(input.amount) || input.amount <= 0) throw paymentError('支付金额无效', 400)
   const gateway = await prepareOnlinePayment(input.provider, input.authCode)
   const payment = await prisma.$transaction(async tx => {
-    await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtextextended(${`business_payment:${input.businessType}:${input.businessId}`}, 0))`
+    await acquireTransactionLock(tx, `business_payment:${input.businessType}:${input.businessId}`)
     const existing = await tx.businessOnlinePayment.findFirst({ where: { businessType: input.businessType, businessId: input.businessId, status: { in: ['pending', 'success'] } }, orderBy: { createdAt: 'desc' } })
     if (existing) {
       const metadata = existing.paymentParams as Prisma.JsonObject | null
@@ -60,8 +61,8 @@ export async function createUnifiedBusinessPayment(input: {
 /** Called by the shared channel callback after signature verification. It is safe to call repeatedly. */
 export async function settleUnifiedBusinessPayment(notice: PaymentNotice) {
   return prisma.$transaction(async tx => {
-    await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtextextended(${`${notice.provider}:${notice.transactionId}`}, 0))`
-    await tx.$queryRaw`SELECT "id" FROM "BusinessOnlinePayment" WHERE "paymentNo" = ${notice.paymentNo} FOR UPDATE`
+    await acquireTransactionLock(tx, `${notice.provider}:${notice.transactionId}`)
+    await tx.$queryRaw`SELECT \`id\` FROM \`BusinessOnlinePayment\` WHERE \`paymentNo\` = ${notice.paymentNo} FOR UPDATE`
     const payment = await tx.businessOnlinePayment.findUnique({ where: { paymentNo: notice.paymentNo } })
     if (!payment) return false
     if (payment.provider !== notice.provider || payment.amount !== notice.amount) throw paymentError('支付通知与业务支付单不匹配', 409)
@@ -74,7 +75,7 @@ export async function settleUnifiedBusinessPayment(notice: PaymentNotice) {
     if (payment.status !== 'pending') throw paymentError('支付单状态不可入账', 409)
     const used = await tx.financialPostingLedger.findUnique({ where: { idempotencyKey: `online_payment:${notice.provider}:${notice.transactionId}` } })
     if (used) throw paymentError('渠道交易已用于其他支付单', 409)
-    await tx.$queryRaw`SELECT "id" FROM "Account" WHERE "id" = ${payment.accountId} FOR UPDATE`
+    await tx.$queryRaw`SELECT \`id\` FROM \`Account\` WHERE \`id\` = ${payment.accountId} FOR UPDATE`
     await tx.businessOnlinePayment.update({ where: { id: payment.id }, data: { status: 'success', channelTransactionId: notice.transactionId, paidAt: notice.paidAt, paymentParams: { ...metadata, transactionId: notice.transactionId } } })
     if (payment.businessType === 'membership') {
       const order = await tx.membershipOrder.findUniqueOrThrow({ where: { id: payment.businessId }, include: { package: { include: { packageBenefits: { include: { benefit: true } } } } } })
@@ -116,7 +117,7 @@ export async function settleUnifiedBusinessPayment(notice: PaymentNotice) {
 export async function createUnifiedBusinessRefundRequest(input: { paymentNo: string; accountId: string; amount: number; reason: string; idempotencyKey: string }) {
   if (!Number.isSafeInteger(input.amount) || input.amount <= 0) throw paymentError('退款金额必须为正整数分')
   return prisma.$transaction(async tx => {
-    await tx.$queryRaw`SELECT "id" FROM "BusinessOnlinePayment" WHERE "paymentNo" = ${input.paymentNo} FOR UPDATE`
+    await tx.$queryRaw`SELECT \`id\` FROM \`BusinessOnlinePayment\` WHERE \`paymentNo\` = ${input.paymentNo} FOR UPDATE`
     const payment = await tx.businessOnlinePayment.findUnique({ where: { paymentNo: input.paymentNo } })
     if (!payment || payment.accountId !== input.accountId || payment.status !== 'success') throw paymentError('支付单不存在或尚未支付', 409)
     const existing = await tx.businessOnlineRefund.findUnique({ where: { idempotencyKey: input.idempotencyKey } })
@@ -126,7 +127,7 @@ export async function createUnifiedBusinessRefundRequest(input: { paymentNo: str
     }
     const reserved = await tx.businessOnlineRefund.aggregate({ where: { paymentId: payment.id, status: { notIn: ['REJECTED', 'CLOSED'] } }, _sum: { amount: true } })
     if (input.amount > payment.amount - (reserved._sum.amount ?? 0)) throw paymentError('退款金额超过可退金额', 409)
-    await tx.$queryRaw`SELECT "id" FROM "Account" WHERE "id" = ${payment.accountId} FOR UPDATE`
+    await tx.$queryRaw`SELECT \`id\` FROM \`Account\` WHERE \`id\` = ${payment.accountId} FOR UPDATE`
     const metadata: Record<string, unknown> = {}
     if (payment.businessType === 'wallet') {
       const availability = await getWalletAvailability(tx, payment.accountId)
@@ -148,7 +149,7 @@ export async function createUnifiedBusinessRefundRequest(input: { paymentNo: str
 
 export async function reviewUnifiedBusinessRefund(input: { refundNo: string; approved: boolean; reviewerId: string; remark?: string }) {
   const result = await prisma.$transaction(async tx => {
-    await tx.$queryRaw`SELECT "id" FROM "BusinessOnlineRefund" WHERE "refundNo" = ${input.refundNo} FOR UPDATE`
+    await tx.$queryRaw`SELECT \`id\` FROM \`BusinessOnlineRefund\` WHERE \`refundNo\` = ${input.refundNo} FOR UPDATE`
     const refund = await tx.businessOnlineRefund.findUnique({ where: { refundNo: input.refundNo } })
     if (!refund || refund.status !== 'PENDING_REVIEW') throw paymentError('退款申请不存在或已审核', 409)
     const metadata = refund.metadata as Prisma.JsonObject ?? {}
@@ -180,14 +181,14 @@ export async function submitUnifiedBusinessRefund(input: { refundNo: string }) {
 
 export async function settleUnifiedBusinessRefund(notice: RefundNotice) {
   return prisma.$transaction(async tx => {
-    await tx.$queryRaw`SELECT "id" FROM "BusinessOnlineRefund" WHERE "refundNo" = ${notice.refundNo} FOR UPDATE`
+    await tx.$queryRaw`SELECT \`id\` FROM \`BusinessOnlineRefund\` WHERE \`refundNo\` = ${notice.refundNo} FOR UPDATE`
     const refund = await tx.businessOnlineRefund.findUnique({ where: { refundNo: notice.refundNo }, include: { payment: true } })
     if (!refund) return false
     if (refund.provider !== notice.provider || refund.payment.paymentNo !== notice.paymentNo || refund.amount !== notice.amount) throw paymentError('退款通知与原退款单不匹配', 409)
     if (refund.status === 'SUCCEEDED') return true
     if (!['SUBMITTING', 'PROCESSING', 'APPROVED'].includes(refund.status)) throw paymentError('退款单状态不可入账', 409)
-    await tx.$queryRaw`SELECT "id" FROM "BusinessOnlinePayment" WHERE "id" = ${refund.paymentId} FOR UPDATE`
-    await tx.$queryRaw`SELECT "id" FROM "Account" WHERE "id" = ${refund.accountId} FOR UPDATE`
+    await tx.$queryRaw`SELECT \`id\` FROM \`BusinessOnlinePayment\` WHERE \`id\` = ${refund.paymentId} FOR UPDATE`
+    await tx.$queryRaw`SELECT \`id\` FROM \`Account\` WHERE \`id\` = ${refund.accountId} FOR UPDATE`
     const reservation = refund.metadata as Prisma.JsonObject ?? {}
     if (notice.totalAmount !== undefined && notice.totalAmount !== refund.payment.amount) throw paymentError('退款通知原支付金额不匹配', 409)
     await tx.businessOnlineRefund.update({ where: { id: refund.id }, data: { status: notice.status === 'SUCCESS' ? 'SUCCEEDED' : notice.status, channelRefundNo: notice.channelRefundNo, notifyReceivedAt: new Date(), ...(notice.status === 'SUCCESS' ? { succeededAt: notice.succeededAt ?? new Date() } : {}) } })

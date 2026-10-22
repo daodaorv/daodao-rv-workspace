@@ -32,12 +32,12 @@ async function login(phone: string) {
 }
 
 async function cleanupCrowdfundingArtifacts() {
-  await prisma.$executeRawUnsafe('DELETE FROM "CrowdfundingSelfUseBooking"').catch(() => undefined)
-  await prisma.$executeRawUnsafe('DELETE FROM "CrowdfundingIncomeWithdrawal"').catch(() => undefined)
-  await prisma.$executeRawUnsafe('DELETE FROM "CrowdfundingIncomeRecord"').catch(() => undefined)
-  await prisma.$executeRawUnsafe('DELETE FROM "CrowdfundingShareListing"').catch(() => undefined)
-  await prisma.$executeRawUnsafe('DELETE FROM "CrowdfundingSubscription"').catch(() => undefined)
-  await prisma.$executeRawUnsafe('DELETE FROM "CrowdfundingProject"').catch(() => undefined)
+  await prisma.$executeRawUnsafe("DELETE FROM `CrowdfundingSelfUseBooking`").catch(() => undefined)
+  await prisma.$executeRawUnsafe("DELETE FROM `CrowdfundingIncomeWithdrawal`").catch(() => undefined)
+  await prisma.$executeRawUnsafe("DELETE FROM `CrowdfundingIncomeRecord`").catch(() => undefined)
+  await prisma.$executeRawUnsafe("DELETE FROM `CrowdfundingShareListing`").catch(() => undefined)
+  await prisma.$executeRawUnsafe("DELETE FROM `CrowdfundingSubscription`").catch(() => undefined)
+  await prisma.$executeRawUnsafe("DELETE FROM `CrowdfundingProject`").catch(() => undefined)
   if (customerAccountId && buyerAccountId) {
     await prisma.walletWithdrawal.deleteMany({
       where: {

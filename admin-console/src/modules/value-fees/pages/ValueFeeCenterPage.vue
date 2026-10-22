@@ -30,11 +30,11 @@
       <el-table-column prop="code" label="编码" min-width="180" />
       <el-table-column label="费用名称" min-width="190"><template #default="{ row }"><strong>{{ row.name }}</strong><small class="muted">{{ row.description }}</small></template></el-table-column>
       <el-table-column label="业务线" width="110"><template #default="{ row }">{{ businessLineLabel(row.businessLine) }}</template></el-table-column>
-      <el-table-column label="计费方式" width="120"><template #default="{ row }">{{ pricingUnitLabel(row.pricingUnit) }}</template></el-table-column>
-      <el-table-column label="现价" width="120"><template #default="{ row }">￥{{ (row.priceCents / 100).toFixed(2) }}</template></el-table-column>
+      <el-table-column label="计价单位" width="110"><template #default="{ row }">{{ pricingUnitLabel(row.pricingUnit) }}</template></el-table-column>
+      <el-table-column label="现价 / 收费上限" min-width="250"><template #default="{ row }">{{ valueFeePriceLabel(row) }}</template></el-table-column>
       <el-table-column label="适用范围" min-width="180"><template #default="{ row }">{{ scopeLabel(row) }}</template></el-table-column>
       <el-table-column label="状态" width="90"><template #default="{ row }"><el-tag :type="row.status === 'active' ? 'success' : 'info'">{{ row.status === 'active' ? '启用' : '停用' }}</el-tag></template></el-table-column>
-      <el-table-column label="操作" width="150"><template #default="{ row }"><el-button link type="primary" @click="openEdit(row)">编辑</el-button><el-button v-if="row.status === 'active'" link type="danger" @click="disable(row)">停用</el-button></template></el-table-column>
+      <el-table-column label="操作" width="230" fixed="right"><template #default="{ row }"><el-button link type="primary" @click="openEdit(row)">编辑</el-button><el-button v-if="row.status === 'active'" link type="danger" @click="disable(row)">停用</el-button><el-button v-else link type="success" @click="enable(row)">启用</el-button><el-button v-if="auth.hasPermission('value-fees.delete')" link type="danger" :loading="deletingId === row.id" :disabled="Boolean(deletingId)" @click="remove(row)">删除</el-button></template></el-table-column>
     </el-table>
     <el-pagination v-model:current-page="filters.page" v-model:page-size="filters.pageSize" layout="total, prev, pager, next, sizes" :total="total" @current-change="load" @size-change="load" />
 
@@ -43,12 +43,13 @@
         <el-form-item label="费用编码"><el-input v-model="draft.code" disabled placeholder="保存时自动生成" /></el-form-item>
         <el-form-item label="费用名称" required><el-input v-model="draft.name" /></el-form-item>
         <el-form-item label="业务线" required><el-select v-model="draft.businessLine"><el-option label="租车" value="rental" /><el-option label="营地" value="campsite" /><el-option label="旅游" value="tour" /><el-option label="合作服务" value="cooperation" /><el-option label="托管" value="hosting" /></el-select></el-form-item>
-        <el-form-item label="费用类型" required><el-input v-model="draft.feeType" placeholder="如 insurance / store_service" /></el-form-item>
-        <el-form-item label="计费方式" required><el-select v-model="draft.pricingUnit"><el-option v-for="(label, value) in pricingUnitLabels" :key="value" :label="label" :value="value" /></el-select></el-form-item>
+        <el-form-item label="费用类型" required><el-select v-model="draft.feeType" placeholder="请选择费用类型"><el-option v-if="!feeTypeLabels[draft.feeType]" :label="feeTypeLabel(draft.feeType)" :value="draft.feeType" /><el-option v-for="(label, value) in feeTypeLabels" :key="value" :label="label" :value="value" /></el-select></el-form-item>
+        <el-form-item label="计价单位" required><el-select v-model="draft.pricingUnit" @change="onPricingUnitChange"><el-option v-for="(label, value) in pricingUnitLabels" :key="value" :label="label" :value="value" /></el-select></el-form-item>
         <el-form-item label="费用金额" required><el-input-number v-model="draft.priceYuan" :min="0" :precision="2" /></el-form-item>
         <el-form-item label="适用范围"><el-select v-model="draft.scopeType"><el-option label="全平台" value="platform" /><el-option label="指定门店" value="store" /><el-option label="指定资源" value="resource" /></el-select></el-form-item>
         <el-form-item v-if="draft.scopeType === 'store'" label="门店 ID"><el-input v-model="storeIdsText" placeholder="多个门店 ID 用逗号分隔" /></el-form-item>
-        <el-form-item v-if="draft.pricingUnit === 'per_day'" label="最长天数"><el-input-number v-model="draft.maxDays" :min="1" /></el-form-item>
+        <el-form-item v-if="draft.pricingUnit === 'per_day'" label="收费封顶天数"><el-input-number v-model="draft.maxDays" :min="1" :max="365" :precision="0" aria-label="收费封顶天数" placeholder="不填写则不封顶" /><span class="muted">可选，1–365 日；仅限制收费天数，不限制使用天数。</span></el-form-item>
+        <el-form-item label="收费预览"><span>{{ valueFeePriceLabel({ priceCents: Math.round(draft.priceYuan * 100), pricingUnit: draft.pricingUnit, maxDays: draft.maxDays ?? null }) }}</span></el-form-item>
         <el-form-item label="必选"><el-switch v-model="draft.required" /></el-form-item>
         <el-form-item label="默认选中"><el-switch v-model="draft.defaultSelected" /></el-form-item>
         <el-form-item label="费用说明"><el-input v-model="draft.description" type="textarea" :rows="4" /></el-form-item>
@@ -61,8 +62,9 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { createValueFee, disableValueFee, fetchValueFees, updateValueFee, type ValueFeeItem } from '@/api/value-fees'
-import { pricingUnitLabel, pricingUnitLabels } from '../value-fee-page-logic'
+import { createValueFee, deleteValueFee, disableValueFee, enableValueFee, fetchValueFees, updateValueFee, type ValueFeeItem } from '@/api/value-fees'
+import { useAuthStore } from '@/stores/auth'
+import { feeTypeLabel, feeTypeLabels, pricingUnitLabel, pricingUnitLabels, valueFeePriceLabel } from '../value-fee-page-logic'
 
 const items = ref<ValueFeeItem[]>([])
 const total = ref(0)
@@ -74,6 +76,9 @@ const editing = ref<ValueFeeItem | null>(null)
 const filters = reactive({ keyword: '', businessLine: 'all', status: 'active', page: 1, pageSize: 20 })
 const draft = reactive({ code: '', name: '', businessLine: 'rental', feeType: 'additional_service', pricingUnit: 'per_order', priceYuan: 0, scopeType: 'platform', scope: {} as Record<string, unknown>, description: '', required: false, defaultSelected: false, maxDays: null as number | null, sort: 0 })
 const storeIdsText = ref('')
+const auth = useAuthStore()
+const deletingId = ref('')
+function onPricingUnitChange(value: string) { if (value !== 'per_day') draft.maxDays = null }
 
 const businessLineLabel = (value: string) => ({ rental: '租车', campsite: '营地', tour: '旅游', cooperation: '合作服务', hosting: '托管' }[value] || value)
 const scopeLabel = (row: ValueFeeItem) => row.scopeType === 'platform' ? '全平台' : row.scopeType === 'store' ? `指定门店 ${(row.scope.storeIds as string[] | undefined)?.length || 0} 个` : '指定资源'
@@ -84,6 +89,20 @@ function openCreate() { editing.value = null; resetDraft(); drawerVisible.value 
 function openEdit(row: ValueFeeItem) { editing.value = row; resetDraft(row); drawerVisible.value = true }
 async function save() { saving.value = true; try { const scope = draft.scopeType === 'store' ? { storeIds: storeIdsText.value.split(',').map(value => value.trim()).filter(Boolean) } : draft.scope; const payload = { ...draft, scope, priceYuan: Number(draft.priceYuan) }; const result = editing.value ? await updateValueFee(editing.value.id, editing.value.version, payload) : await createValueFee(payload); ElMessage.success(editing.value ? '增值费用已更新' : '增值费用已创建'); drawerVisible.value = false; await load(); return result } catch (error) { ElMessage.error(error instanceof Error ? error.message : '保存失败') } finally { saving.value = false } }
 async function disable(row: ValueFeeItem) { try { await ElMessageBox.confirm(`停用“${row.name}”后，新订单不可再选择，历史快照不受影响。`, '确认停用', { type: 'warning' }); await disableValueFee(row.id, row.version, '统一增值费用中心停用'); ElMessage.success('费用已停用'); await load() } catch (error) { if (error !== 'cancel' && error !== 'close') ElMessage.error(error instanceof Error ? error.message : '停用失败') } }
+async function enable(row: ValueFeeItem) { try { await enableValueFee(row.id, row.version); ElMessage.success('费用已启用'); await load() } catch (error) { ElMessage.error(error instanceof Error ? error.message : '启用失败') } }
+async function remove(row: ValueFeeItem) {
+  if (!auth.hasPermission('value-fees.delete') || deletingId.value) return
+  deletingId.value = row.id
+  try {
+    await ElMessageBox.confirm(`确认删除“${row.name}”？删除后无法恢复；正在使用的费用不能删除，历史订单费用快照不会改变。`, '删除增值费用', { type: 'warning', confirmButtonText: '确认删除', cancelButtonText: '取消' })
+    await deleteValueFee(row.id, row.version)
+    ElMessage.success('费用已删除')
+    if (items.value.length === 1 && filters.page > 1) filters.page -= 1
+    await load()
+  } catch (error) {
+    if (error !== 'cancel' && error !== 'close') ElMessage.error(error instanceof Error ? error.message : '删除失败')
+  } finally { deletingId.value = '' }
+}
 onMounted(load)
 </script>
 

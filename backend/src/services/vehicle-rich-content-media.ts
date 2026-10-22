@@ -76,7 +76,7 @@ export async function saveVehicleRichContentMedia<T>(input: {
     return await input.app.prisma.$transaction(async tx => {
       try {
         // Lock sessions in deterministic order until business save and OSS compensation finish.
-        for (const id of ids) await tx.$queryRaw`SELECT "id" FROM "MediaUploadSession" WHERE "id" = ${id} FOR UPDATE`
+        for (const id of ids) await tx.$queryRaw`SELECT \`id\` FROM \`MediaUploadSession\` WHERE \`id\` = ${id} FOR UPDATE`
         const sessions = await tx.mediaUploadSession.findMany({
           where: { id: { in: ids } },
           include: { assets: true }

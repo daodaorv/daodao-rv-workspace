@@ -7,12 +7,12 @@ export async function releaseExpiredSalesReservations(prisma: PrismaClient, now 
   let requiresReview = await prisma.vehicleSalesReservation.count({ where: { status: 'active', expiresAt: { lte: now }, order: { OR: [{ paidAmountCents: { gt: 0 } }, { refundedAmountCents: { gt: 0 } }, { status: { notIn: ['draft', 'pending_payment', 'cancelled'] } }] } } })
   for (const candidate of candidates) {
     const result = await prisma.$transaction(async tx => {
-      await tx.$queryRaw`SELECT "id" FROM "SalesTransactionOrder" WHERE "id" = ${candidate.orderId} FOR UPDATE`
+      await tx.$queryRaw`SELECT \`id\` FROM \`SalesTransactionOrder\` WHERE \`id\` = ${candidate.orderId} FOR UPDATE`
       const order = await tx.salesTransactionOrder.findUnique({ where: { id: candidate.orderId } })
       const reservation = await tx.vehicleSalesReservation.findUnique({ where: { id: candidate.id } })
       if (!order || !reservation || reservation.status !== 'active' || reservation.expiresAt > now) return 'skipped'
       if (order.paidAmountCents || order.refundedAmountCents || !['draft', 'pending_payment', 'cancelled'].includes(order.status)) return 'review'
-      await tx.$queryRaw`SELECT "id" FROM "Vehicle" WHERE "id" = ${reservation.vehicleId} FOR UPDATE`
+      await tx.$queryRaw`SELECT \`id\` FROM \`Vehicle\` WHERE \`id\` = ${reservation.vehicleId} FOR UPDATE`
       await tx.vehicleSalesReservation.update({ where: { id: reservation.id }, data: { status: 'released', releasedAt: now } })
       if (reservation.listingId) await tx.salesListing.updateMany({ where: { id: reservation.listingId, status: 'reserved' }, data: { status: 'off_shelf' } })
       await tx.adminAuditLog.create({ data: { module: 'sales_order', action: 'sales_order.vehicle.expire', actorId: 'system', targetType: 'sales_transaction_order', targetId: order.id, reason: '未收款销售占用超时释放', after: { reservationId: reservation.id, releasedAt: now.toISOString() } } })

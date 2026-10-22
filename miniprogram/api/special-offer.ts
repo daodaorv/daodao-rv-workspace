@@ -44,6 +44,13 @@ interface SpecialOfferOrderResult {
   expireTime: string
 }
 
+export async function calculateSpecialOfferQuote(payload: Pick<SpecialOfferOrderPayload, 'offerId' | 'pickupDate' | 'pickupTime' | 'insuranceType' | 'selectedServices' | 'couponCode'>) {
+  const response = await request<{ packageFee: number; insuranceFee: number; serviceFee: number; discount: number; totalAmount: number }>({
+    url: '/v1/special-offers/calculate-price', method: 'POST', data: payload
+  })
+  return response.data
+}
+
 interface SpecialOfferListResponse {
   list: unknown[]
   pagination?: {

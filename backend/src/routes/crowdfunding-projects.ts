@@ -380,7 +380,7 @@ export async function registerAdminCrowdfundingProjectRoutes(app: FastifyInstanc
     })
     try {
       const result = await app.prisma.$transaction(async tx => {
-        await tx.$queryRaw`SELECT "id" FROM "CrowdfundingModel" WHERE "id" = ${id} FOR UPDATE`
+        await tx.$queryRaw`SELECT \`id\` FROM \`CrowdfundingModel\` WHERE \`id\` = ${id} FOR UPDATE`
         const current = await tx.crowdfundingModel.findUniqueOrThrow({ where: { id }, select: { thumbnail: true, images: true } })
         const images = Array.isArray(current.images) ? current.images.filter((item): item is string => typeof item === 'string') : []
         const nextImages = purpose === 'cover' ? images : [...images, uploaded.url].slice(-8)

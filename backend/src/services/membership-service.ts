@@ -7,7 +7,7 @@ import type {
   MembershipPackageBenefit,
   PrismaClient
 } from '@prisma/client'
-import type { Prisma } from '@prisma/client'
+import { Prisma } from '@prisma/client'
 import { createBusinessHttpError } from '../lib/http-error.js'
 
 type MembershipBenefitRecord = MembershipBenefit & {
@@ -241,20 +241,18 @@ export async function getPublicMembershipBenefits(prisma: PrismaClient) {
 }
 
 export async function getAdminMembershipBenefits(prisma: PrismaClient, options?: { status?: string; type?: string; keyword?: string }) {
+  const keywordMatches = options?.keyword
+    ? await prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+        SELECT id FROM MembershipBenefit
+        WHERE LOWER(id) LIKE LOWER(${`%${options.keyword}%`}) OR LOWER(name) LIKE LOWER(${`%${options.keyword}%`})
+          OR LOWER(description) LIKE LOWER(${`%${options.keyword}%`}) OR LOWER(value) LIKE LOWER(${`%${options.keyword}%`})
+      `)
+    : null
   const where = {
     ...(options?.status === 'active' ? { active: true } : {}),
     ...(options?.status === 'inactive' ? { active: false } : {}),
     ...(options?.type ? { type: options.type } : {}),
-    ...(options?.keyword
-      ? {
-          OR: [
-            { id: { contains: options.keyword } },
-            { name: { contains: options.keyword } },
-            { description: { contains: options.keyword } },
-            { value: { contains: options.keyword } }
-          ]
-        }
-      : {})
+    ...(keywordMatches ? { id: { in: keywordMatches.map(row => row.id) } } : {})
   }
 
   const benefits = await prisma.membershipBenefit.findMany({
@@ -292,18 +290,17 @@ export async function getAdminMembershipPackages(
   prisma: PrismaClient,
   options?: { status?: string; keyword?: string }
 ) {
+  const keywordMatches = options?.keyword
+    ? await prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+        SELECT id FROM MembershipPackage
+        WHERE LOWER(id) LIKE LOWER(${`%${options.keyword}%`}) OR LOWER(name) LIKE LOWER(${`%${options.keyword}%`})
+          OR LOWER(autoRenewDescription) LIKE LOWER(${`%${options.keyword}%`})
+      `)
+    : null
   const where = {
     ...(options?.status === 'active' ? { active: true } : {}),
     ...(options?.status === 'inactive' ? { active: false } : {}),
-    ...(options?.keyword
-      ? {
-          OR: [
-            { id: { contains: options.keyword } },
-            { name: { contains: options.keyword } },
-            { autoRenewDescription: { contains: options.keyword } }
-          ]
-        }
-      : {})
+    ...(keywordMatches ? { id: { in: keywordMatches.map(row => row.id) } } : {})
   }
 
   const packages = await prisma.membershipPackage.findMany({
@@ -475,12 +472,16 @@ export async function getAdminMembershipUserEntitlements(prisma: PrismaClient, k
     throw createMembershipLedgerError(400, 'keyword is required')
   }
 
+  const nicknameMatches = await prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+    SELECT id FROM Account WHERE LOWER(nickname) LIKE LOWER(${`%${normalizedKeyword}%`})
+  `)
+
   const account = await prisma.account.findFirst({
     where: {
       OR: [
         { id: normalizedKeyword },
         { phone: normalizedKeyword },
-        { nickname: { contains: normalizedKeyword } }
+        { id: { in: nicknameMatches.map(row => row.id) } }
       ]
     },
     select: {
@@ -840,7 +841,7 @@ function toAdminMembershipOrderPayload(row: AdminMembershipOrderRow) {
     orderTypeText: getMembershipOrderTypeText(row.orderType),
     paymentMethod: row.paymentMethod,
     amount: row.amount,
-    autoRenew: row.autoRenew,
+    autoRenew: Boolean(row.autoRenew),
     status: row.status,
     statusText: row.statusText || membershipStatusText(row.status),
     paidAt: toIsoString(row.paidAt),
@@ -936,17 +937,16 @@ function buildOrderListWhere(options: AdminMembershipOrderListOptions) {
 
   if (options.status) {
     values.push(options.status)
-    where.push(`o."status" = $${values.length}`)
+    where.push(`o.\`status\` = ?`)
   }
   if (options.orderType) {
     values.push(options.orderType)
-    where.push(`o."orderType" = $${values.length}`)
+    where.push(`o.\`orderType\` = ?`)
   }
   const keyword = options.keyword?.trim()
   if (keyword) {
-    values.push(`%${keyword}%`)
-    const index = values.length
-    where.push(`(o."orderNo" ILIKE $${index} OR a."phone" ILIKE $${index} OR a."nickname" ILIKE $${index})`)
+    values.push(`%${keyword}%`, `%${keyword}%`, `%${keyword}%`)
+    where.push(`(LOWER(o.\`orderNo\`) LIKE LOWER(?) OR LOWER(a.\`phone\`) LIKE LOWER(?) OR LOWER(a.\`nickname\`) LIKE LOWER(?))`)
   }
 
   return {
@@ -961,13 +961,12 @@ function buildRefundListWhere(options: AdminMembershipRefundListOptions) {
 
   if (options.status) {
     values.push(options.status)
-    where.push(`r."status" = $${values.length}`)
+    where.push(`r.\`status\` = ?`)
   }
   const keyword = options.keyword?.trim()
   if (keyword) {
-    values.push(`%${keyword}%`)
-    const index = values.length
-    where.push(`(r."refundNo" ILIKE $${index} OR r."orderNo" ILIKE $${index} OR a."phone" ILIKE $${index} OR a."nickname" ILIKE $${index})`)
+    values.push(`%${keyword}%`, `%${keyword}%`, `%${keyword}%`, `%${keyword}%`)
+    where.push(`(LOWER(r.\`refundNo\`) LIKE LOWER(?) OR LOWER(r.\`orderNo\`) LIKE LOWER(?) OR LOWER(a.\`phone\`) LIKE LOWER(?) OR LOWER(a.\`nickname\`) LIKE LOWER(?))`)
   }
 
   return {
@@ -982,17 +981,16 @@ function buildGrowthLedgerWhere(options: AdminMembershipGrowthLedgerListOptions)
 
   if (options.accountId) {
     values.push(options.accountId)
-    where.push(`g."accountId" = $${values.length}`)
+    where.push(`g.\`accountId\` = ?`)
   }
   if (options.eventType) {
     values.push(options.eventType)
-    where.push(`g."eventType" = $${values.length}`)
+    where.push(`g.\`eventType\` = ?`)
   }
   const keyword = options.keyword?.trim()
   if (keyword) {
-    values.push(`%${keyword}%`)
-    const index = values.length
-    where.push(`(a."phone" ILIKE $${index} OR a."nickname" ILIKE $${index} OR g."reason" ILIKE $${index} OR COALESCE(g."sourceId", '') ILIKE $${index})`)
+    values.push(`%${keyword}%`, `%${keyword}%`, `%${keyword}%`, `%${keyword}%`)
+    where.push(`(LOWER(a.\`phone\`) LIKE LOWER(?) OR LOWER(a.\`nickname\`) LIKE LOWER(?) OR LOWER(g.\`reason\`) LIKE LOWER(?) OR LOWER(COALESCE(g.\`sourceId\`, '')) LIKE LOWER(?))`)
   }
 
   return {
@@ -1003,29 +1001,14 @@ function buildGrowthLedgerWhere(options: AdminMembershipGrowthLedgerListOptions)
 
 async function findMembershipOrderByNo(prisma: PrismaClient, orderNo: string) {
   const rows = await prisma.$queryRawUnsafe<AdminMembershipOrderRow[]>(
-    `SELECT o.*, a."id" AS "accountIdValue", a."phone" AS "accountPhone", a."nickname" AS "accountNickname", avatarAsset."url" AS "accountAvatar", a."status" AS "accountStatus", p."name" AS "packageName", p."durationMonths" AS "packageDurationMonths"
-     FROM "MembershipOrder" o
-     JOIN "Account" a ON a."id" = o."accountId"
-     LEFT JOIN "FileAsset" avatarAsset ON avatarAsset."id" = a."avatarAssetId"
-     JOIN "MembershipPackage" p ON p."id" = o."packageId"
-     WHERE o."orderNo" = $1
-     LIMIT 1`,
-    orderNo
+    "SELECT o.*, a.`id` AS `accountIdValue`, a.`phone` AS `accountPhone`, a.`nickname` AS `accountNickname`, avatarAsset.`url` AS `accountAvatar`, a.`status` AS `accountStatus`, p.`name` AS `packageName`, p.`durationMonths` AS `packageDurationMonths`\n     FROM `MembershipOrder` o\n     JOIN `Account` a ON a.`id` = o.`accountId`\n     LEFT JOIN `FileAsset` avatarAsset ON avatarAsset.`id` = a.`avatarAssetId`\n     JOIN `MembershipPackage` p ON p.`id` = o.`packageId`\n     WHERE o.`orderNo` = ?\n     LIMIT 1", orderNo
   )
   return rows[0] ?? null
 }
 
 async function findMembershipRefundById(prisma: PrismaClient, refundId: string) {
   const rows = await prisma.$queryRawUnsafe<AdminMembershipRefundRow[]>(
-    `SELECT r.*, o."packageId" AS "orderPackageId", p."name" AS "orderPackageName", o."paymentMethod" AS "orderPaymentMethod", a."phone" AS "accountPhone", a."nickname" AS "accountNickname", reviewer."phone" AS "reviewerPhone", reviewer."nickname" AS "reviewerNickname"
-     FROM "MembershipRefund" r
-     JOIN "MembershipOrder" o ON o."id" = r."orderId"
-     JOIN "MembershipPackage" p ON p."id" = o."packageId"
-     JOIN "Account" a ON a."id" = r."accountId"
-     LEFT JOIN "Account" reviewer ON reviewer."id" = r."reviewedById"
-     WHERE r."id" = $1
-     LIMIT 1`,
-    refundId
+    "SELECT r.*, o.`packageId` AS `orderPackageId`, p.`name` AS `orderPackageName`, o.`paymentMethod` AS `orderPaymentMethod`, a.`phone` AS `accountPhone`, a.`nickname` AS `accountNickname`, reviewer.`phone` AS `reviewerPhone`, reviewer.`nickname` AS `reviewerNickname`\n     FROM `MembershipRefund` r\n     JOIN `MembershipOrder` o ON o.`id` = r.`orderId`\n     JOIN `MembershipPackage` p ON p.`id` = o.`packageId`\n     JOIN `Account` a ON a.`id` = r.`accountId`\n     LEFT JOIN `Account` reviewer ON reviewer.`id` = r.`reviewedById`\n     WHERE r.`id` = ?\n     LIMIT 1", refundId
   )
   return rows[0] ?? null
 }
@@ -1047,9 +1030,9 @@ export async function recordMembershipOrder(
 ) {
   const status = input.activated ? 'active' : 'pending'
   await prisma.$executeRaw`
-    INSERT INTO "MembershipOrder" ("id", "orderNo", "accountId", "packageId", "orderType", "paymentMethod", "amount", "autoRenew", "status", "statusText", "paidAt", "activatedAt", "source", "createdAt", "updatedAt")
+    INSERT INTO \`MembershipOrder\` (\`id\`, \`orderNo\`, \`accountId\`, \`packageId\`, \`orderType\`, \`paymentMethod\`, \`amount\`, \`autoRenew\`, \`status\`, \`statusText\`, \`paidAt\`, \`activatedAt\`, \`source\`, \`createdAt\`, \`updatedAt\`)
     VALUES (${input.orderId}, ${input.orderNo}, ${input.accountId}, ${input.packageId}, ${input.orderType}, ${input.paymentMethod}, ${input.amount}, ${input.autoRenew}, ${status}, ${membershipStatusText(status)}, ${input.activated ? input.occurredAt : null}, ${input.activated ? input.occurredAt : null}, 'miniprogram', ${input.occurredAt}, ${input.occurredAt})
-    ON CONFLICT ("orderNo") DO NOTHING
+    ON DUPLICATE KEY UPDATE \`orderNo\` = \`orderNo\`
   `
 }
 
@@ -1057,22 +1040,22 @@ export async function listAdminMembershipOrders(prisma: PrismaClient, options: A
   const where = buildOrderListWhere(options)
   const offset = (options.page - 1) * options.pageSize
   const totalRows = await prisma.$queryRawUnsafe<Array<{ count: bigint }>>(
-    `SELECT COUNT(*)::bigint AS count
-     FROM "MembershipOrder" o
-     JOIN "Account" a ON a."id" = o."accountId"
-     JOIN "MembershipPackage" p ON p."id" = o."packageId"
+    `SELECT COUNT(*) AS count
+     FROM \`MembershipOrder\` o
+     JOIN \`Account\` a ON a.\`id\` = o.\`accountId\`
+     JOIN \`MembershipPackage\` p ON p.\`id\` = o.\`packageId\`
      ${where.clause}`,
     ...where.values
   )
   const rows = await prisma.$queryRawUnsafe<AdminMembershipOrderRow[]>(
-    `SELECT o.*, a."id" AS "accountIdValue", a."phone" AS "accountPhone", a."nickname" AS "accountNickname", avatarAsset."url" AS "accountAvatar", a."status" AS "accountStatus", p."name" AS "packageName", p."durationMonths" AS "packageDurationMonths"
-     FROM "MembershipOrder" o
-     JOIN "Account" a ON a."id" = o."accountId"
-     LEFT JOIN "FileAsset" avatarAsset ON avatarAsset."id" = a."avatarAssetId"
-     JOIN "MembershipPackage" p ON p."id" = o."packageId"
+    `SELECT o.*, a.\`id\` AS \`accountIdValue\`, a.\`phone\` AS \`accountPhone\`, a.\`nickname\` AS \`accountNickname\`, avatarAsset.\`url\` AS \`accountAvatar\`, a.\`status\` AS \`accountStatus\`, p.\`name\` AS \`packageName\`, p.\`durationMonths\` AS \`packageDurationMonths\`
+     FROM \`MembershipOrder\` o
+     JOIN \`Account\` a ON a.\`id\` = o.\`accountId\`
+     LEFT JOIN \`FileAsset\` avatarAsset ON avatarAsset.\`id\` = a.\`avatarAssetId\`
+     JOIN \`MembershipPackage\` p ON p.\`id\` = o.\`packageId\`
      ${where.clause}
-     ORDER BY o."createdAt" DESC, o."id" ASC
-     LIMIT $${where.values.length + 1} OFFSET $${where.values.length + 2}`,
+     ORDER BY o.\`createdAt\` DESC, o.\`id\` ASC
+     LIMIT ? OFFSET ?`,
     ...where.values,
     options.pageSize,
     offset
@@ -1100,12 +1083,12 @@ export async function createAdminMembershipRefund(
     throw createMembershipLedgerError(409, '退款金额不能超过会员订单实付金额')
   }
 
-  const created = await prisma.$queryRaw<Array<{ id: string }>>`
-    INSERT INTO "MembershipRefund" ("id", "refundNo", "orderId", "orderNo", "accountId", "amount", "reason", "status", "statusText", "createdAt", "updatedAt")
-    VALUES (${`membership_refund_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`}, ${input.refundNo}, ${order.id}, ${order.orderNo}, ${order.accountId}, ${input.amount}, ${input.reason}, 'pending', ${membershipRefundStatusText('pending')}, NOW(), NOW())
-    RETURNING "id"
+  const createdId = `membership_refund_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
+  await prisma.$executeRaw`
+    INSERT INTO \`MembershipRefund\` (\`id\`, \`refundNo\`, \`orderId\`, \`orderNo\`, \`accountId\`, \`amount\`, \`reason\`, \`status\`, \`statusText\`, \`createdAt\`, \`updatedAt\`)
+    VALUES (${createdId}, ${input.refundNo}, ${order.id}, ${order.orderNo}, ${order.accountId}, ${input.amount}, ${input.reason}, 'pending', ${membershipRefundStatusText('pending')}, NOW(3), NOW(3))
   `
-  const refund = await findMembershipRefundById(prisma, created[0].id)
+  const refund = await findMembershipRefundById(prisma, createdId)
   if (!refund) {
     throw createMembershipLedgerError(500, '会员退款申请创建失败')
   }
@@ -1116,24 +1099,24 @@ export async function listAdminMembershipRefunds(prisma: PrismaClient, options: 
   const where = buildRefundListWhere(options)
   const offset = (options.page - 1) * options.pageSize
   const totalRows = await prisma.$queryRawUnsafe<Array<{ count: bigint }>>(
-    `SELECT COUNT(*)::bigint AS count
-     FROM "MembershipRefund" r
-     JOIN "MembershipOrder" o ON o."id" = r."orderId"
-     JOIN "MembershipPackage" p ON p."id" = o."packageId"
-     JOIN "Account" a ON a."id" = r."accountId"
+    `SELECT COUNT(*) AS count
+     FROM \`MembershipRefund\` r
+     JOIN \`MembershipOrder\` o ON o.\`id\` = r.\`orderId\`
+     JOIN \`MembershipPackage\` p ON p.\`id\` = o.\`packageId\`
+     JOIN \`Account\` a ON a.\`id\` = r.\`accountId\`
      ${where.clause}`,
     ...where.values
   )
   const rows = await prisma.$queryRawUnsafe<AdminMembershipRefundRow[]>(
-    `SELECT r.*, o."packageId" AS "orderPackageId", p."name" AS "orderPackageName", o."paymentMethod" AS "orderPaymentMethod", a."phone" AS "accountPhone", a."nickname" AS "accountNickname", reviewer."phone" AS "reviewerPhone", reviewer."nickname" AS "reviewerNickname"
-     FROM "MembershipRefund" r
-     JOIN "MembershipOrder" o ON o."id" = r."orderId"
-     JOIN "MembershipPackage" p ON p."id" = o."packageId"
-     JOIN "Account" a ON a."id" = r."accountId"
-     LEFT JOIN "Account" reviewer ON reviewer."id" = r."reviewedById"
+    `SELECT r.*, o.\`packageId\` AS \`orderPackageId\`, p.\`name\` AS \`orderPackageName\`, o.\`paymentMethod\` AS \`orderPaymentMethod\`, a.\`phone\` AS \`accountPhone\`, a.\`nickname\` AS \`accountNickname\`, reviewer.\`phone\` AS \`reviewerPhone\`, reviewer.\`nickname\` AS \`reviewerNickname\`
+     FROM \`MembershipRefund\` r
+     JOIN \`MembershipOrder\` o ON o.\`id\` = r.\`orderId\`
+     JOIN \`MembershipPackage\` p ON p.\`id\` = o.\`packageId\`
+     JOIN \`Account\` a ON a.\`id\` = r.\`accountId\`
+     LEFT JOIN \`Account\` reviewer ON reviewer.\`id\` = r.\`reviewedById\`
      ${where.clause}
-     ORDER BY r."createdAt" DESC, r."id" ASC
-     LIMIT $${where.values.length + 1} OFFSET $${where.values.length + 2}`,
+     ORDER BY r.\`createdAt\` DESC, r.\`id\` ASC
+     LIMIT ? OFFSET ?`,
     ...where.values,
     options.pageSize,
     offset
@@ -1161,16 +1144,16 @@ export async function reviewAdminMembershipRefund(
   const status = input.action === 'approve' ? 'approved' : 'rejected'
   await prisma.$transaction(async (tx) => {
     await tx.$executeRaw`
-      UPDATE "MembershipRefund"
-      SET "status" = ${status}, "statusText" = ${membershipRefundStatusText(status)}, "reviewRemark" = ${input.remark ?? null}, "reviewedAt" = NOW(), "reviewedById" = ${input.reviewerId}, "updatedAt" = NOW()
-      WHERE "id" = ${input.refundId}
+      UPDATE \`MembershipRefund\`
+      SET \`status\` = ${status}, \`statusText\` = ${membershipRefundStatusText(status)}, \`reviewRemark\` = ${input.remark ?? null}, \`reviewedAt\` = NOW(3), \`reviewedById\` = ${input.reviewerId}, \`updatedAt\` = NOW(3)
+      WHERE \`id\` = ${input.refundId}
     `
 
     if (input.action === 'approve') {
       await tx.$executeRaw`
-        UPDATE "MembershipOrder"
-        SET "status" = 'refunded', "statusText" = ${membershipStatusText('refunded')}, "refundedAt" = NOW(), "updatedAt" = NOW()
-        WHERE "id" = ${existing.orderId}
+        UPDATE \`MembershipOrder\`
+        SET \`status\` = 'refunded', \`statusText\` = ${membershipStatusText('refunded')}, \`refundedAt\` = NOW(3), \`updatedAt\` = NOW(3)
+        WHERE \`id\` = ${existing.orderId}
       `
     }
   })
@@ -1189,20 +1172,20 @@ export async function listAdminMembershipGrowthLedgers(
   const where = buildGrowthLedgerWhere(options)
   const offset = (options.page - 1) * options.pageSize
   const totalRows = await prisma.$queryRawUnsafe<Array<{ count: bigint }>>(
-    `SELECT COUNT(*)::bigint AS count
-     FROM "MembershipGrowthLedger" g
-     JOIN "Account" a ON a."id" = g."accountId"
+    `SELECT COUNT(*) AS count
+     FROM \`MembershipGrowthLedger\` g
+     JOIN \`Account\` a ON a.\`id\` = g.\`accountId\`
      ${where.clause}`,
     ...where.values
   )
   const rows = await prisma.$queryRawUnsafe<AdminMembershipGrowthLedgerRow[]>(
-    `SELECT g.*, a."phone" AS "accountPhone", a."nickname" AS "accountNickname", operator."phone" AS "operatorPhone", operator."nickname" AS "operatorNickname"
-     FROM "MembershipGrowthLedger" g
-     JOIN "Account" a ON a."id" = g."accountId"
-     LEFT JOIN "Account" operator ON operator."id" = g."operatorId"
+    `SELECT g.*, a.\`phone\` AS \`accountPhone\`, a.\`nickname\` AS \`accountNickname\`, operator.\`phone\` AS \`operatorPhone\`, operator.\`nickname\` AS \`operatorNickname\`
+     FROM \`MembershipGrowthLedger\` g
+     JOIN \`Account\` a ON a.\`id\` = g.\`accountId\`
+     LEFT JOIN \`Account\` operator ON operator.\`id\` = g.\`operatorId\`
      ${where.clause}
-     ORDER BY g."createdAt" DESC, g."id" ASC
-     LIMIT $${where.values.length + 1} OFFSET $${where.values.length + 2}`,
+     ORDER BY g.\`createdAt\` DESC, g.\`id\` ASC
+     LIMIT ? OFFSET ?`,
     ...where.values,
     options.pageSize,
     offset
@@ -1228,10 +1211,10 @@ export async function adjustAdminMembershipGrowth(
   }
 
   const lastRows = await prisma.$queryRaw<Array<{ balanceAfter: number }>>`
-    SELECT "balanceAfter"
-    FROM "MembershipGrowthLedger"
-    WHERE "accountId" = ${input.accountId}
-    ORDER BY "createdAt" DESC, "id" DESC
+    SELECT \`balanceAfter\`
+    FROM \`MembershipGrowthLedger\`
+    WHERE \`accountId\` = ${input.accountId}
+    ORDER BY \`createdAt\` DESC, \`id\` DESC
     LIMIT 1
   `
   const balanceAfter = Number(lastRows[0]?.balanceAfter ?? 0) + input.points
@@ -1239,19 +1222,13 @@ export async function adjustAdminMembershipGrowth(
     throw createMembershipLedgerError(409, '成长值余额不足，不能调整为负数')
   }
 
-  const created = await prisma.$queryRaw<Array<{ id: string }>>`
-    INSERT INTO "MembershipGrowthLedger" ("id", "accountId", "eventType", "sourceType", "sourceId", "points", "balanceAfter", "reason", "operatorId", "createdAt", "updatedAt")
-    VALUES (${`membership_growth_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`}, ${input.accountId}, 'manual_adjust', 'admin_adjustment', ${input.sourceId ?? null}, ${input.points}, ${balanceAfter}, ${input.reason}, ${input.operatorId}, NOW(), NOW())
-    RETURNING "id"
+  const createdId = `membership_growth_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
+  await prisma.$executeRaw`
+    INSERT INTO \`MembershipGrowthLedger\` (\`id\`, \`accountId\`, \`eventType\`, \`sourceType\`, \`sourceId\`, \`points\`, \`balanceAfter\`, \`reason\`, \`operatorId\`, \`createdAt\`, \`updatedAt\`)
+    VALUES (${createdId}, ${input.accountId}, 'manual_adjust', 'admin_adjustment', ${input.sourceId ?? null}, ${input.points}, ${balanceAfter}, ${input.reason}, ${input.operatorId}, NOW(3), NOW(3))
   `
   const rows = await prisma.$queryRawUnsafe<AdminMembershipGrowthLedgerRow[]>(
-    `SELECT g.*, a."phone" AS "accountPhone", a."nickname" AS "accountNickname", operator."phone" AS "operatorPhone", operator."nickname" AS "operatorNickname"
-     FROM "MembershipGrowthLedger" g
-     JOIN "Account" a ON a."id" = g."accountId"
-     LEFT JOIN "Account" operator ON operator."id" = g."operatorId"
-     WHERE g."id" = $1
-     LIMIT 1`,
-    created[0].id
+    "SELECT g.*, a.`phone` AS `accountPhone`, a.`nickname` AS `accountNickname`, operator.`phone` AS `operatorPhone`, operator.`nickname` AS `operatorNickname`\n     FROM `MembershipGrowthLedger` g\n     JOIN `Account` a ON a.`id` = g.`accountId`\n     LEFT JOIN `Account` operator ON operator.`id` = g.`operatorId`\n     WHERE g.`id` = ?\n     LIMIT 1", createdId
   )
   const row = rows[0]
   if (!row) {

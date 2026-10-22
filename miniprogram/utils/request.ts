@@ -81,6 +81,13 @@ function isMissingCurrentAccountResponse(statusCode: number, body: ResponseData<
 }
 
 export function request<T = unknown>(options: RequestOptions): Promise<ResponseData<T>> {
+	return requestAtBase(API_BASE_URL, options)
+}
+
+/**
+ * 请求指定后端基地址。迁移中的业务可显式选择新后端，默认请求链路不变。
+ */
+export function requestAtBase<T = unknown>(baseUrl: string, options: RequestOptions): Promise<ResponseData<T>> {
   const method = options.method ?? 'GET'
   const header = withAuthHeader(options.header)
   const data = omitUndefinedFields(options.data)
@@ -102,7 +109,7 @@ export function request<T = unknown>(options: RequestOptions): Promise<ResponseD
     }
 
     uni.request({
-      url: `${API_BASE_URL}${options.url}`,
+      url: `${baseUrl}${options.url}`,
       method,
       data,
       header,
@@ -168,8 +175,16 @@ export function get<T = unknown>(url: string, data?: RequestData) {
   return request<T>({ url, method: 'GET', data })
 }
 
+export function getAtBase<T = unknown>(baseUrl: string, url: string, data?: RequestData) {
+	return requestAtBase<T>(baseUrl, { url, method: 'GET', data })
+}
+
 export function post<T = unknown>(url: string, data?: RequestData) {
   return request<T>({ url, method: 'POST', data })
+}
+
+export function postAtBase<T = unknown>(baseUrl: string, url: string, data?: RequestData) {
+	return requestAtBase<T>(baseUrl, { url, method: 'POST', data })
 }
 
 export function put<T = unknown>(url: string, data?: RequestData) {

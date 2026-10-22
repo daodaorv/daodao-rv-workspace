@@ -86,8 +86,8 @@ async function cleanupAftersaleFixture() {
       select: { id: true }
     })
   ])
-  await prisma.$executeRawUnsafe('DELETE FROM "FinancialPostingLedger" WHERE "orderNo" = $1', ORDER_NO).catch(() => undefined)
-  await prisma.$executeRawUnsafe('DELETE FROM "ChannelCallbackJob" WHERE "relatedType" IN ($1, $2)', 'order_incident_resolution_ledger', 'order_incident_vendor_settlement_ledger').catch(() => undefined)
+  await prisma.$executeRawUnsafe("DELETE FROM `FinancialPostingLedger` WHERE `orderNo` = ?", ORDER_NO).catch(() => undefined)
+  await prisma.$executeRawUnsafe("DELETE FROM `ChannelCallbackJob` WHERE `relatedType` IN (?, ?)", 'order_incident_resolution_ledger', 'order_incident_vendor_settlement_ledger').catch(() => undefined)
   await prisma.walletTransaction.deleteMany({
     where: {
       relatedType: {
@@ -118,7 +118,7 @@ async function cleanupAftersaleFixture() {
     }
   })
   try {
-    await prisma.$executeRawUnsafe('DELETE FROM "OrderIncidentVendorSettlementLedger" WHERE "orderNo" = $1', ORDER_NO)
+    await prisma.$executeRawUnsafe("DELETE FROM `OrderIncidentVendorSettlementLedger` WHERE `orderNo` = ?", ORDER_NO)
   } catch (error) {
     if (!(error instanceof Error) || !error.message.includes('OrderIncidentVendorSettlementLedger')) {
       throw error
@@ -131,7 +131,7 @@ async function cleanupAftersaleFixture() {
     }
   })
   try {
-    await prisma.$executeRawUnsafe('DELETE FROM "OrderIncidentExpenseReview" WHERE "orderNo" = $1', ORDER_NO)
+    await prisma.$executeRawUnsafe("DELETE FROM `OrderIncidentExpenseReview` WHERE `orderNo` = ?", ORDER_NO)
   } catch (error) {
     if (!(error instanceof Error) || !error.message.includes('OrderIncidentExpenseReview')) {
       throw error
@@ -238,9 +238,7 @@ async function cleanupAftersaleFixture() {
 
 async function getFinancialPostings(relatedType: string, relatedId: string) {
   return prisma.$queryRawUnsafe<FinancialPostingRow[]>(
-    'SELECT "postingType", "direction", "status", "amount", "accountId", "orderNo", "relatedType", "relatedId", "channel", "channelTransactionNo", "idempotencyKey", "debitAccountCode", "debitAccountName", "creditAccountCode", "creditAccountName" FROM "FinancialPostingLedger" WHERE "relatedType" = $1 AND "relatedId" = $2 ORDER BY "createdAt" ASC',
-    relatedType,
-    relatedId
+    "SELECT `postingType`, `direction`, `status`, `amount`, `accountId`, `orderNo`, `relatedType`, `relatedId`, `channel`, `channelTransactionNo`, `idempotencyKey`, `debitAccountCode`, `debitAccountName`, `creditAccountCode`, `creditAccountName` FROM `FinancialPostingLedger` WHERE `relatedType` = ? AND `relatedId` = ? ORDER BY `createdAt` ASC", relatedType, relatedId
   )
 }
 
@@ -841,7 +839,7 @@ describe('admin order aftersale contract', () => {
     const linkedRows = await prisma.$queryRawUnsafe<Array<{
       followUpTaskId: string | null
       operationRecordId: string | null
-    }>>(`SELECT "followUpTaskId", "operationRecordId" FROM "OrderIncidentReport" WHERE "id" = '${incidentId}'`)
+    }>>(`SELECT \`followUpTaskId\`, \`operationRecordId\` FROM \`OrderIncidentReport\` WHERE \`id\` = '${incidentId}'`)
     expect(linkedRows[0]?.followUpTaskId).toBe(responsePayload.data.followUpTask.id)
     expect(linkedRows[0]?.operationRecordId).toBe(responsePayload.data.operationRecord.id)
 
@@ -997,7 +995,7 @@ describe('admin order aftersale contract', () => {
       compensationAmount: number
       deductGuaranteeAmount: number
       status: string
-    }>>(`SELECT "claimAmount", "approvedClaimAmount", "compensationAmount", "deductGuaranteeAmount", "status" FROM "OrderIncidentResolutionLedger" WHERE "id" = '${resolutionId}'`)
+    }>>(`SELECT \`claimAmount\`, \`approvedClaimAmount\`, \`compensationAmount\`, \`deductGuaranteeAmount\`, \`status\` FROM \`OrderIncidentResolutionLedger\` WHERE \`id\` = '${resolutionId}'`)
     expect(storedRows[0]).toMatchObject({
       claimAmount: 150000,
       approvedClaimAmount: 120000,
@@ -1452,7 +1450,7 @@ describe('admin order aftersale contract', () => {
       amount: number
       taxAmount: number
       status: string
-    }>>(`SELECT "amount", "taxAmount", "status" FROM "OrderIncidentExpenseReview" WHERE "id" = '${expenseId}'`)
+    }>>(`SELECT \`amount\`, \`taxAmount\`, \`status\` FROM \`OrderIncidentExpenseReview\` WHERE \`id\` = '${expenseId}'`)
     expect(storedRows[0]).toMatchObject({
       amount: 98000,
       taxAmount: 5880,
@@ -1785,7 +1783,7 @@ describe('admin order aftersale contract', () => {
       payableAmount: number
       taxAmount: number
       status: string
-    }>>(`SELECT "payableAmount", "taxAmount", "status" FROM "OrderIncidentVendorSettlementLedger" WHERE "id" = '${settlementId}'`)
+    }>>(`SELECT \`payableAmount\`, \`taxAmount\`, \`status\` FROM \`OrderIncidentVendorSettlementLedger\` WHERE \`id\` = '${settlementId}'`)
     expect(storedRows[0]).toMatchObject({
       payableAmount: 128000,
       taxAmount: 7680,

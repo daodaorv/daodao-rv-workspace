@@ -1,5 +1,61 @@
 # 本地环境与验证
 
+## 2026-10-21 当前开发流程：本地 MySQL + 本地 Node.js
+
+PC 管理端由 Vite 运行，后端由本机 `tsx watch` 运行，数据库使用 Windows 本地 MySQL 8.4。日常开发和隔离测试均不需要 Docker Desktop。以下历史章节中的“Docker 唯一流程”“修改后必须重建镜像”和 PostgreSQL 连接要求已被本节取代。
+
+| 组件 | 本机地址 / 配置 |
+| --- | --- |
+| PC 管理端 | `http://127.0.0.1:5175` |
+| Node.js 后端 | `http://127.0.0.1:3201`，API 前缀 `/api` |
+| MySQL | 本机服务 `DaodaoMySQL`，当前监听 `127.0.0.1:3307`，版本 8.4 |
+| 开发数据库 | MySQL `daodao_dev`，连接保存在未纳入版本控制的 `backend/.env` |
+| 管理端连接 | `admin-console/.env` 的 `VITE_API_BASE_URL=http://127.0.0.1:3201/api` |
+
+`3201` 现在由本地 Node.js 直接监听。Windows 的 3001 保留端口限制仍适用，无需将开发服务迁回 3001。其他项目已有的 `daodao_rv_dev`、`daodao_rv_next_dev` 不属于本次改造范围。
+
+### 启动与状态
+
+```powershell
+Set-Location -LiteralPath (git rev-parse --show-toplevel)
+Get-Service DaodaoMySQL
+npm.cmd run dev:status
+npm.cmd run dev:all
+```
+
+`dev:all` 和 `dev:refresh` 均先只读确认 MySQL 连接及迁移状态，再启动本地后端和 PC 管理端。存在待迁移、连接失败或目标端口已有服务时会明确停止；启动器不会自动迁移、播种、清表或覆盖旧进程。后端和管理端也可以分别使用 `npm.cmd run dev:backend`、`npm.cmd run dev:admin` 启动。环境变量示例见根目录及 `backend/.env.example`，真实账号配置只放本机私有 `.env`。
+
+### 数据库迁移与原库恢复点
+
+Prisma 当前 provider 为 `mysql`。原 PostgreSQL 的 200 条迁移完整归档到 `backend/prisma/postgresql-migrations`；MySQL 使用独立基线及业务约束迁移，不能把旧 PostgreSQL SQL 对 MySQL 重放。新迁移需先在临时库验证，再审查开发库影响并按需备份后执行 `npm.cmd --prefix backend run prisma:deploy`。
+
+一次性转换工具为 `node backend/scripts/import-postgres-development.mjs`：默认只读预检和备份；`--apply` 仅允许向本地空的 MySQL `daodao_dev` 导入；`--verify` 只读比对源/目标。工具生成 PostgreSQL dump、源 JSON 和迁移校验结果，保存在被忽略的 `backend/storage/db-backups/mysql-conversion-*`。源 PostgreSQL 容器、卷和镜像保留作为恢复来源，旧后端容器停止后由本地后端接管端口。恢复旧 PostgreSQL 后端必须使用改造前的代码版本和原 PostgreSQL schema，当前 MySQL 后端不能直接连旧库。
+
+### 自动验证
+
+```powershell
+npm.cmd run lint
+npm.cmd run typecheck
+npm.cmd test
+npm.cmd --prefix admin-console run build
+```
+
+根级 `npm test` 包含运行脚本门禁、后端、三端单元测试及隔离 HTTP。所有可写自动化通过 MySQL 创建本次 `daodao_test_run_*` 临时库，测试后精确删除并查询确认；禁止指向开发库播种或执行可写测试。HTTP 测试使用独立动态端口，写入前核对 `/ready/identity` 的临时库身份，拒绝开发端口 3001、3201。PC 浏览器、小程序真实契约和移动端探针统一由 `npm.cmd run test:isolated-http` 编排。
+
+Docker Compose 文件和原发布入口继续留档，但原 PostgreSQL Compose 拓扑不适用于当前 MySQL 工作区。当前开发验收不执行 `docker:up`；生产数据库与发布方式转换需单独实施和验收。小程序及移动管理端产物仍由 HBuilderX 生成，真机与第三方验收独立记录。
+
+### 2026-10-21 交付验收结果
+
+- `npm.cmd run lint`、`npm.cmd run typecheck`、PC `build`、`prisma generate` 均退出 0。
+- 根 `npm.cmd test` 完整退出 0：后端 181 文件/963 项，PC 单元 124 文件/850 项，运行脚本门禁 78 项；其余端测试与隔离 HTTP 也完成，真实 Chromium 页面 26 项全部通过。完整本机日志在忽略目录 `.codex-dev-logs/local-mysql-final-test.log`；此为本地证据，不代表 GitHub Actions 或生产验收。
+- MySQL 专项在单独临时库验证 200 个 JSON 字段、中文长文本、二进制唯一性、条件唯一约束、36 个 CHECK、8 个触发器及事务回滚；退出 0，并查询确认该次临时库已删除。日志 `.codex-dev-logs/local-mysql-schema-verification.log`。
+- 开发数据恢复点 `backend/storage/db-backups/mysql-conversion-2026-10-21T14-11-00-680Z`：182 表、314 行逐行哈希一致，278 个外键关系通过。恢复点包含 PostgreSQL dump、源 JSON 和 `verification.json`，不得提交版本库。开发库不执行测试 seed/reset。
+- `dev:all` 已实际启动本机 Node/Vite；`dev:status` 确认后端 3201、PC 5175 均 HTTP 200，MySQL 8.4.9、迁移同步。3201 的监听者为本机 Node，不是 Docker 端口转发。
+- 索引 MCP 先前超时并留下索引工作进程；核对身份后仅停止该索引工作进程，以同一 `ocbi index --host codex` 增量刷新成功，再用 MCP `index_status` 确认当前分支 `codex/合作商相关` ready（32,186 chunks）。第三方 uview `u-scroll-list/other.js` 解析跳过，不影响本批业务代码定位。
+- 原 PostgreSQL 开发后端保持停止，数据库容器、卷和镜像保留作为恢复来源；本次没有推送、发布或转换生产数据库。现存 GitHub 工作流仍为旧 PostgreSQL 验证/发布拓扑，不适用于当前 MySQL 分支，后续启用前需单独转换验收，不得把本地通过当作远端 CI 已通过。
+
+## 历史环境记录（2026-10-21 前，非当前启动指令）
+
 ## 2026-10-16 合作与服务验收运行边界
 
 合作与服务本地验收必须使用本批实际后端端口和隔离测试编排器：开发容器内部后端仍为 `3001`，当前宿主机约定为 `3201`；写入型后端契约测试和 `test:isolated-http` 只允许使用本次创建的 `daodao_test_run_*` 临时库，不得写入 `daodao_dev`。启动前先运行 `npm.cmd run dev:status`，确认 Docker、数据库、迁移和 `/ready` 均通过；Docker 不可用时应停止并报告阻断，不应把前端单元测试结果当作端到端验收。

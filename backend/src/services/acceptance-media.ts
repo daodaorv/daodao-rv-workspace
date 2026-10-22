@@ -18,7 +18,7 @@ export async function saveAcceptancePhoto(app: FastifyInstance, request: Fastify
   if (!valid || part.file.truncated) throw createHttpError(400, '照片内容无效或超过5MB')
   const kind = paper ? acceptancePaperKind(taskId) : acceptanceMediaKind(taskId)
   await app.prisma.$transaction(async tx => {
-      await tx.$queryRaw`SELECT "id" FROM "FulfillmentTask" WHERE "id" = ${taskId} FOR UPDATE`
+      await tx.$queryRaw`SELECT \`id\` FROM \`FulfillmentTask\` WHERE \`id\` = ${taskId} FOR UPDATE`
       const task = await tx.fulfillmentTask.findUniqueOrThrow({ where: { id: taskId } })
       if (!['pending', 'accepted', 'in_progress'].includes(task.status)) throw createHttpError(409, '任务已结束，不能上传验收照片')
       const acceptance = await tx.vehicleAcceptance.findUnique({ where: { taskId }, select: { status: true } })

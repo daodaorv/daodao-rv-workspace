@@ -1,6 +1,7 @@
 import { createBusinessHttpError } from '../lib/http-error.js'
 import { vehicleTypeSchema } from '../lib/vehicle-type-schema.js'
 import type { FastifyInstance } from 'fastify'
+import { insensitiveWhere } from '../lib/mysql-search.js'
 import { z } from 'zod'
 import type { Prisma } from '@prisma/client'
 import { success } from '../lib/response.js'
@@ -486,7 +487,7 @@ function toBindingPayload(
   }
 }
 
-function buildBindingWhere(query: z.infer<typeof listBindingsQuerySchema>) {
+async function buildBindingWhere(app: FastifyInstance, query: z.infer<typeof listBindingsQuerySchema>) {
   const where: Prisma.HostingVehicleBindingWhereInput = {}
 
   if (query.status && query.status !== 'all') {
@@ -495,12 +496,9 @@ function buildBindingWhere(query: z.infer<typeof listBindingsQuerySchema>) {
 
   if (query.keyword) {
     where.OR = [
-      { plateNumber: { contains: query.keyword, mode: 'insensitive' } },
-      { contractNo: { contains: query.keyword, mode: 'insensitive' } },
-      { account: { phone: { contains: query.keyword, mode: 'insensitive' } } },
-      { account: { nickname: { contains: query.keyword, mode: 'insensitive' } } },
-      { vehicle: { name: { contains: query.keyword, mode: 'insensitive' } } },
-      { vehicle: { licensePlate: { contains: query.keyword, mode: 'insensitive' } } },
+      await insensitiveWhere(app.prisma, 'HostingVehicleBinding', ['plateNumber', 'contractNo'], query.keyword),
+      { account: await insensitiveWhere(app.prisma, 'Account', ['phone', 'nickname'], query.keyword) },
+      { vehicle: await insensitiveWhere(app.prisma, 'Vehicle', ['name', 'licensePlate'], query.keyword) },
     ]
   }
 
@@ -793,8 +791,8 @@ export async function registerAdminHostingOperationsRoutes(app: FastifyInstance)
       ensurePcAdminUser(request)
       const query = listBindingsQuerySchema.parse(request.query)
       const skip = (query.page - 1) * query.pageSize
-      const where = buildBindingWhere(query)
-      const summaryWhere = buildBindingWhere({
+      const where = await buildBindingWhere(app, query)
+      const summaryWhere = await buildBindingWhere(app, {
         ...query,
         status: 'all'
       })

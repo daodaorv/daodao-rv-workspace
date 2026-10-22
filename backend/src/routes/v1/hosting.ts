@@ -1,3 +1,4 @@
+import { acquireTransactionLock } from '../../lib/transaction-lock.js'
 import { createBusinessHttpError } from '../../lib/http-error.js'
 import { addStaticParkingMonths } from '../../lib/static-parking-months.js'
 import type { FastifyInstance } from 'fastify'
@@ -246,14 +247,14 @@ export async function registerHostingRoutes(app: FastifyInstance) {
       return success({ renewal, paymentNo: payment.paymentNo, paymentParams: payment.paymentParams })
     }
     const renewal = await app.prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtextextended(${`static_parking_renewal:${idempotencyKey}`}, 0))`
+      await acquireTransactionLock(tx, `static_parking_renewal:${idempotencyKey}`)
       const existing = await tx.staticParkingRenewal.findUnique({ where: { idempotencyKey } })
       if (existing) {
         if (existing.applicationId !== id || existing.months !== body.months || existing.amount !== body.confirmedAmount) throw createBusinessHttpError(409, '幂等键已用于其他续费请求')
         return existing
       }
-      await tx.$queryRaw`SELECT "id" FROM "Account" WHERE "id" = ${req.user.sub} FOR UPDATE`
-      await tx.$queryRaw`SELECT "id" FROM "StaticParkingApplication" WHERE "id" = ${id} FOR UPDATE`
+      await tx.$queryRaw`SELECT \`id\` FROM \`Account\` WHERE \`id\` = ${req.user.sub} FOR UPDATE`
+      await tx.$queryRaw`SELECT \`id\` FROM \`StaticParkingApplication\` WHERE \`id\` = ${id} FOR UPDATE`
       const application = await tx.staticParkingApplication.findFirst({ where: { id, accountId: req.user.sub }, include: { plan: true } })
       if (!application) throw createBusinessHttpError(404, '申请不存在')
       if (!['APPROVED', 'ACTIVE'].includes(application.status) || application.paymentStatus !== 'PAID') throw createBusinessHttpError(409, '申请当前状态不可续费')

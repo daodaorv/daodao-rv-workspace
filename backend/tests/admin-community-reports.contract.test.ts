@@ -28,7 +28,7 @@ async function login(phone: string, password = 'Passw0rd!') {
 
 async function cleanupCommunityReportFixture() {
   try {
-    await prisma.$executeRawUnsafe('DELETE FROM "CommunityReport" WHERE "targetId" = $1 OR "targetId" = $2', TEST_COMMENT_ID, TEST_POST_ID)
+    await prisma.$executeRawUnsafe("DELETE FROM `CommunityReport` WHERE `targetId` = ? OR `targetId` = ?", TEST_COMMENT_ID, TEST_POST_ID)
   } catch {
     // The table is introduced by this node; red tests should still reach missing endpoint failures.
   }

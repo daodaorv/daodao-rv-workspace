@@ -310,6 +310,7 @@ export interface PriceDetail {
   additionalServices?: OrderAdditionalService[]
   depositAmount: number
   totalAmount: number
+  priceVersion?: string
   actualAmount?: number
   couponDiscount?: number
   crossStoreReturnFee?: number

@@ -101,10 +101,9 @@ async function cleanupMembershipFixture() {
     }
   })
   await prisma.$executeRawUnsafe(
-    'DELETE FROM "MembershipRefund" WHERE "orderId" IN (SELECT "id" FROM "MembershipOrder" WHERE "packageId" = $1)',
-    TEST_PACKAGE_ID
+    "DELETE FROM `MembershipRefund` WHERE `orderId` IN (SELECT `id` FROM `MembershipOrder` WHERE `packageId` = ?)", TEST_PACKAGE_ID
   ).catch(() => undefined)
-  await prisma.$executeRawUnsafe('DELETE FROM "MembershipOrder" WHERE "packageId" = $1', TEST_PACKAGE_ID).catch(
+  await prisma.$executeRawUnsafe("DELETE FROM `MembershipOrder` WHERE `packageId` = ?", TEST_PACKAGE_ID).catch(
     () => undefined
   )
   await prisma.membershipPackage.deleteMany({

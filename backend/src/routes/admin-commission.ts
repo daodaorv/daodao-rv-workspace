@@ -1,3 +1,4 @@
+import { acquireTransactionLock } from '../lib/transaction-lock.js'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { readExcludedCommissionFees } from '../services/commission-fee-snapshot.js'
 import { loadPlatformCommissionBalances } from '../services/platform-commission-balance.js'
@@ -162,7 +163,7 @@ export async function registerAdminCommissionRoutes(app: FastifyInstance) {
     validateParticipants(plan.participants)
     await validateParticipantParties(app, plan.participants)
     const approved = await app.prisma.$transaction(async tx => {
-      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`commission-plan:${plan.businessType}`}))::text`
+      await acquireTransactionLock(tx, `commission-plan:${plan.businessType}`)
       const now = new Date()
       const activePlans = await tx.commissionPlan.findMany({
         where: {
@@ -252,15 +253,15 @@ export async function registerAdminCommissionRoutes(app: FastifyInstance) {
     await platformOnly(app, request)
     const body = z.object({ allocationIds: z.array(z.string().min(1)).min(1).max(500), periodFrom: z.string().datetime().optional(), periodTo: z.string().datetime().optional() }).strict().parse(request.body)
     const result = await app.prisma.$transaction(async tx => {
-      await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "CommissionAllocation" WHERE "id" IN (${Prisma.join(body.allocationIds)}) ORDER BY "id" FOR UPDATE`)
+      await tx.$queryRaw(Prisma.sql`SELECT \`id\` FROM \`CommissionAllocation\` WHERE \`id\` IN (${Prisma.join(body.allocationIds)}) ORDER BY \`id\` FOR UPDATE`)
       const allocations = await tx.commissionAllocation.findMany({ where: { id: { in: body.allocationIds } }, orderBy: { id: 'asc' } })
       if (allocations.length !== body.allocationIds.length || allocations.length === 0) throw createHttpError(409, '存在不存在的分润记录')
       const first = allocations[0]!
       if (first.partyId === 'platform' || first.partyRole === 'platform') throw createHttpError(409, '平台经营分录不能生成结算单')
       if (allocations.some(item => item.status !== 'approved' || item.settlementBatchId || item.partyId !== first.partyId || item.partyRole !== first.partyRole || item.amountCents <= item.adjustmentCents)) throw createHttpError(409, '分润记录状态、主体或可结算金额不一致')
        const totalCents = allocations.reduce((sum, item) => sum + Math.max(0, item.amountCents - item.adjustmentCents), 0)
-       await tx.$queryRaw`SELECT "id" FROM "CooperationPartner" WHERE "id" = ${first.partyId} FOR SHARE`
-       await tx.$queryRaw`SELECT "id" FROM "CooperationSettlementAccount" WHERE "partnerId" = ${first.partyId} ORDER BY "id" FOR SHARE`
+       await tx.$queryRaw`SELECT \`id\` FROM \`CooperationPartner\` WHERE \`id\` = ${first.partyId} FOR SHARE`
+       await tx.$queryRaw`SELECT \`id\` FROM \`CooperationSettlementAccount\` WHERE \`partnerId\` = ${first.partyId} ORDER BY \`id\` FOR SHARE`
        const partner = await tx.cooperationPartner.findUnique({ where: { id: first.partyId }, select: { id: true, status: true, settlementAccounts: { where: { status: 'active', isDefault: true, accountType: 'bank' }, take: 1, select: { id: true, accountName: true, accountNumber: true, bankName: true } } } })
        const bank = partner?.settlementAccounts[0]
        if (partner && (partner.status !== 'active' || !bank?.accountName.trim() || !bank.accountNumber.trim() || !bank.bankName?.trim())) throw createHttpError(409, '合作方未启用或尚未配置有效的默认银行结算账户')
@@ -319,15 +320,15 @@ export async function registerAdminCommissionRoutes(app: FastifyInstance) {
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
     const body = z.object({ paymentReference: z.string().trim().min(3).max(120), paymentProofAssetIds: z.array(z.string().min(1)).max(10).default([]) }).strict().parse(request.body)
     const result = await app.prisma.$transaction(async tx => {
-      await tx.$queryRaw`SELECT "id" FROM "CommissionSettlementBatch" WHERE "id" = ${id} FOR UPDATE`
-      await tx.$queryRaw`SELECT "id" FROM "CommissionAllocation" WHERE "settlementBatchId" = ${id} ORDER BY "id" FOR UPDATE`
+      await tx.$queryRaw`SELECT \`id\` FROM \`CommissionSettlementBatch\` WHERE \`id\` = ${id} FOR UPDATE`
+      await tx.$queryRaw`SELECT \`id\` FROM \`CommissionAllocation\` WHERE \`settlementBatchId\` = ${id} ORDER BY \`id\` FOR UPDATE`
       const batch = await tx.commissionSettlementBatch.findUnique({ where: { id }, include: { allocations: true } })
       if (!batch || batch.status !== 'approved') throw createHttpError(409, '结算单不存在或未复核')
       if (batch.partyId === 'platform' || batch.partyRole === 'platform') throw createHttpError(409, '平台经营分录仅用于内部核算，不能付款')
       if (!batch.allocations.length || batch.allocations.some(item => item.status !== 'approved' || item.settledAt || item.partyId !== batch.partyId || item.partyRole !== batch.partyRole || item.amountCents <= item.adjustmentCents)) throw createHttpError(409, '结算单明细状态、主体或金额异常')
       const payableTotal = batch.allocations.reduce((sum, item) => sum + Math.max(0, item.amountCents - item.adjustmentCents), 0)
       if (payableTotal <= 0 || payableTotal !== batch.totalCents) throw createHttpError(409, '结算单金额与当前明细不一致，请重新生成结算单')
-      await tx.$queryRaw`SELECT "id" FROM "CooperationPartner" WHERE "id" = ${batch.partyId} FOR SHARE`
+      await tx.$queryRaw`SELECT \`id\` FROM \`CooperationPartner\` WHERE \`id\` = ${batch.partyId} FOR SHARE`
       const partner = await tx.cooperationPartner.findUnique({ where: { id: batch.partyId }, select: { id: true, status: true } })
       if (partner && body.paymentProofAssetIds.length === 0) throw createHttpError(400, '银行付款必须提供至少一个付款凭证')
       if (body.paymentProofAssetIds.length > 0) {
@@ -336,13 +337,13 @@ export async function registerAdminCommissionRoutes(app: FastifyInstance) {
       }
       if (partner || batch.settlementAccountId) {
         if (!partner || partner.status !== 'active' || !batch.settlementAccountId) throw createHttpError(409, '合作方未启用或结算单未绑定银行结算账户，请重新生成结算单')
-        await tx.$queryRaw`SELECT "id" FROM "CooperationSettlementAccount" WHERE "id" = ${batch.settlementAccountId} FOR SHARE`
+        await tx.$queryRaw`SELECT \`id\` FROM \`CooperationSettlementAccount\` WHERE \`id\` = ${batch.settlementAccountId} FOR SHARE`
         const bank = await tx.cooperationSettlementAccount.findFirst({ where: { id: batch.settlementAccountId, partnerId: batch.partyId, status: 'active', accountType: 'bank' } })
         if (!bank?.accountName.trim() || !bank.accountNumber.trim() || !bank.bankName?.trim()) throw createHttpError(409, '银行结算账户无效、已停用或不属于当前合作方')
       }
       if (!partner) {
         const accountId = batch.partyId
-        const account = (await tx.$queryRaw<Array<{ id: string; balance: number }>>`SELECT "id", "balance" FROM "Account" WHERE "id" = ${accountId} FOR UPDATE`)[0]
+        const account = (await tx.$queryRaw<Array<{ id: string; balance: number }>>`SELECT \`id\`, \`balance\` FROM \`Account\` WHERE \`id\` = ${accountId} FOR UPDATE`)[0]
         if (!account) throw createHttpError(409, '收款账号不存在')
         let balance = account.balance
         for (const allocation of batch.allocations) {
@@ -394,7 +395,7 @@ export async function registerAdminCommissionRoutes(app: FastifyInstance) {
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
     const result = await app.prisma.$transaction(async tx => {
       // Serialize settlement with other settlements and refund adjustments.
-      await tx.$queryRaw`SELECT "id" FROM "CommissionAllocation" WHERE "id" = ${id} FOR UPDATE`
+      await tx.$queryRaw`SELECT \`id\` FROM \`CommissionAllocation\` WHERE \`id\` = ${id} FOR UPDATE`
       const allocation = await tx.commissionAllocation.findUnique({ where: { id } })
       if (!allocation || allocation.status !== 'approved') throw createHttpError(409, '分润记录未审核、待调整复核或已结算')
       if (allocation.partyId === 'platform' || allocation.partyRole === 'platform') throw createHttpError(409, '平台经营分录仅用于内部核算，不能结算入钱包')

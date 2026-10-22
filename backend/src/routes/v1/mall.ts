@@ -1,3 +1,4 @@
+import { acquireTransactionLock } from '../../lib/transaction-lock.js'
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { Prisma } from '@prisma/client'
@@ -103,7 +104,7 @@ export async function registerMallRoutes(app: FastifyInstance) {
     const body = parsed.data
     const requestDigest = mallRequestDigest({ listingId: body.listingId, slotId: body.slotId, leadId: body.leadId ?? null, storeId: body.storeId ?? null, contact: body.contact })
     const appointment = await app.prisma.$transaction(async tx => {
-      await tx.$queryRaw`SELECT true AS locked FROM pg_advisory_xact_lock(hashtextextended(${`mall-booking:${request.user.sub}:${body.idempotencyKey}`}, 0))`
+      await acquireTransactionLock(tx, `mall-booking:${request.user.sub}:${body.idempotencyKey}`)
       const existing = await tx.vehicleViewingAppointment.findUnique({ where: { accountId_idempotencyKey: { accountId: request.user.sub, idempotencyKey: body.idempotencyKey } } })
       if (existing) {
         if (existing.requestDigest !== requestDigest) throw createHttpError(409, '该预约请求标识已用于其他内容，请重新提交')
@@ -118,7 +119,7 @@ export async function registerMallRoutes(app: FastifyInstance) {
       if (existingLead && ['won', 'lost'].includes(existingLead.status)) throw createHttpError(409, '该销售线索已结束，请重新发起咨询')
       // Serialize overlapping requests across every listing at the same store.
       const resource = `mall-viewing:${listing.storeId ?? listing.id}`
-      await tx.$queryRaw`SELECT true AS locked FROM pg_advisory_xact_lock(hashtextextended(${resource}, 0))`
+      await acquireTransactionLock(tx, resource)
       const current = await tx.salesListing.findFirst({ where: { id: listing.id, status: 'published', storeId: listing.storeId }, select: { id: true } })
       if (!current) throw createHttpError(409, '车源状态已变化，请刷新后重新预约')
       const { store, slot } = await validateViewingSlot(tx, body.slotId, listing.id)
@@ -150,7 +151,7 @@ export async function registerMallRoutes(app: FastifyInstance) {
     const application = await app.prisma.$transaction(async tx => {
       if (body.storeId && !await tx.store.findUnique({ where: { id: body.storeId }, select: { id: true } })) throw createHttpError(400, '意向门店不存在')
       if (body.vehicleId) {
-        await tx.$queryRaw`SELECT true AS locked FROM pg_advisory_xact_lock(hashtextextended(${`mall-sell:${request.user.sub}:${body.vehicleId}`}, 0))`
+        await acquireTransactionLock(tx, `mall-sell:${request.user.sub}:${body.vehicleId}`)
         const vehicle = await tx.vehicle.findUnique({ where: { id: body.vehicleId }, select: { id: true, storeId: true } })
         if (!vehicle) throw createHttpError(400, '提交的车辆不存在')
         if (body.storeId && vehicle.storeId !== body.storeId) throw createHttpError(400, '意向门店必须与车辆所在门店一致')
@@ -194,7 +195,7 @@ export async function registerMallRoutes(app: FastifyInstance) {
     if (imageAssetIds.length >= 20) throw createHttpError(400, '卖车资料最多上传20张图片')
     try {
       await app.prisma.$transaction(async tx => {
-        await tx.$queryRaw`SELECT "id" FROM "VehicleSaleApplication" WHERE "id" = ${id} FOR UPDATE`
+        await tx.$queryRaw`SELECT \`id\` FROM \`VehicleSaleApplication\` WHERE \`id\` = ${id} FOR UPDATE`
         const current = await tx.vehicleSaleApplication.findFirst({ where: { id, accountId: request.user.sub }, select: { imageAssetIds: true } })
         if (!current) throw createHttpError(404, '卖车申请不存在')
         const currentIds = Array.isArray(current.imageAssetIds) ? current.imageAssetIds.filter((item): item is string => typeof item === 'string') : []

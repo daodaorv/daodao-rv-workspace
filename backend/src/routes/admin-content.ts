@@ -339,7 +339,6 @@ const contentAssetUploadQuerySchema = z.object({
   pageKey: pageKeySchema,
   purpose: z.enum(['cover', 'gallery', 'detail', 'video']).default('gallery')
 })
-let ensureTablesPromise: Promise<void> | null = null
 
 function createId(prefix: string) {
   return `${prefix}_${randomUUID().replaceAll('-', '')}`
@@ -549,133 +548,43 @@ async function writeContentAuditLog(app: FastifyInstance, request: FastifyReques
   })
 }
 export async function ensureContentDecorationTables(app: FastifyInstance) {
-  if (!ensureTablesPromise) {
-    ensureTablesPromise = (async () => {
-      await app.prisma.$executeRawUnsafe(`
-        CREATE TABLE IF NOT EXISTS "ContentPage" (
-          "key" TEXT NOT NULL,
-          "title" TEXT NOT NULL,
-          "channel" TEXT NOT NULL DEFAULT 'miniprogram',
-          "description" TEXT,
-          "status" TEXT NOT NULL DEFAULT 'draft',
-          "publishedVersionNo" INTEGER,
-          "publishedAt" TIMESTAMP(3),
-          "createdById" TEXT,
-          "updatedById" TEXT,
-          "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-          "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-          CONSTRAINT "ContentPage_pkey" PRIMARY KEY ("key")
-        )
-      `)
-      await app.prisma.$executeRawUnsafe(`
-        CREATE TABLE IF NOT EXISTS "ContentPageBlock" (
-          "pageKey" TEXT NOT NULL,
-          "blockId" TEXT NOT NULL,
-          "type" TEXT NOT NULL,
-          "title" TEXT NOT NULL DEFAULT '',
-          "sort" INTEGER NOT NULL DEFAULT 0,
-          "enabled" BOOLEAN NOT NULL DEFAULT true,
-          "config" JSONB NOT NULL DEFAULT '{}',
-          "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-          "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-          CONSTRAINT "ContentPageBlock_pkey" PRIMARY KEY ("pageKey", "blockId"),
-          CONSTRAINT "ContentPageBlock_pageKey_fkey" FOREIGN KEY ("pageKey") REFERENCES "ContentPage"("key") ON DELETE CASCADE ON UPDATE CASCADE
-        )
-      `)
-      await app.prisma.$executeRawUnsafe(`
-        CREATE TABLE IF NOT EXISTS "ContentPageVersion" (
-          "id" TEXT NOT NULL,
-          "pageKey" TEXT NOT NULL,
-          "versionNo" INTEGER NOT NULL,
-          "status" TEXT NOT NULL DEFAULT 'published',
-          "sourceVersionNo" INTEGER,
-          "snapshot" JSONB NOT NULL,
-          "remark" TEXT,
-          "createdById" TEXT,
-          "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-          CONSTRAINT "ContentPageVersion_pkey" PRIMARY KEY ("id"),
-          CONSTRAINT "ContentPageVersion_pageKey_fkey" FOREIGN KEY ("pageKey") REFERENCES "ContentPage"("key") ON DELETE CASCADE ON UPDATE CASCADE
-        )
-      `)
-      await app.prisma.$executeRawUnsafe(`
-        CREATE TABLE IF NOT EXISTS "ContentPagePublication" (
-          "id" TEXT NOT NULL,
-          "pageKey" TEXT NOT NULL,
-          "versionId" TEXT,
-          "versionNo" INTEGER,
-          "status" TEXT NOT NULL DEFAULT 'published',
-          "publishedById" TEXT,
-          "publishedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-          "metadata" JSONB,
-          CONSTRAINT "ContentPagePublication_pkey" PRIMARY KEY ("id"),
-          CONSTRAINT "ContentPagePublication_pageKey_key" UNIQUE ("pageKey"),
-          CONSTRAINT "ContentPagePublication_pageKey_fkey" FOREIGN KEY ("pageKey") REFERENCES "ContentPage"("key") ON DELETE CASCADE ON UPDATE CASCADE
-        )
-      `)
-      await app.prisma.$executeRawUnsafe('CREATE INDEX IF NOT EXISTS "ContentPage_channel_status_idx" ON "ContentPage"("channel", "status")')
-      await app.prisma.$executeRawUnsafe('CREATE INDEX IF NOT EXISTS "ContentPage_status_updatedAt_idx" ON "ContentPage"("status", "updatedAt")')
-      await app.prisma.$executeRawUnsafe('CREATE INDEX IF NOT EXISTS "ContentPageBlock_pageKey_sort_idx" ON "ContentPageBlock"("pageKey", "sort")')
-      await app.prisma.$executeRawUnsafe('CREATE INDEX IF NOT EXISTS "ContentPageBlock_type_enabled_idx" ON "ContentPageBlock"("type", "enabled")')
-      await app.prisma.$executeRawUnsafe('CREATE UNIQUE INDEX IF NOT EXISTS "ContentPageVersion_pageKey_versionNo_key" ON "ContentPageVersion"("pageKey", "versionNo")')
-      await app.prisma.$executeRawUnsafe('CREATE INDEX IF NOT EXISTS "ContentPageVersion_pageKey_createdAt_idx" ON "ContentPageVersion"("pageKey", "createdAt")')
-      await app.prisma.$executeRawUnsafe('CREATE INDEX IF NOT EXISTS "ContentPagePublication_status_publishedAt_idx" ON "ContentPagePublication"("status", "publishedAt")')
-    })()
-  }
-  await ensureTablesPromise
   await ensureManagedContentPagesData(app)
 }
 
 async function findPage(client: RawClient, pageKey: string) {
   const rows = await client.$queryRawUnsafe<ContentPageRow[]>(
-    `SELECT "key", "title", "channel", "description", "status", "publishedVersionNo", "publishedAt", "createdById", "updatedById", "createdAt", "updatedAt"
-       FROM "ContentPage" WHERE "key" = $1 LIMIT 1`,
-    pageKey
+    "SELECT `key`, `title`, `channel`, `description`, `status`, `publishedVersionNo`, `publishedAt`, `createdById`, `updatedById`, `createdAt`, `updatedAt`\n       FROM `ContentPage` WHERE `key` = ? LIMIT 1", pageKey
   )
   return rows[0] ?? null
 }
 async function findPageBlocks(client: RawClient, pageKey: string) {
-  return client.$queryRawUnsafe<ContentPageBlockRow[]>(
-    `SELECT "pageKey", "blockId", "type", "title", "sort", "enabled", "config", "createdAt", "updatedAt"
-       FROM "ContentPageBlock" WHERE "pageKey" = $1 ORDER BY "sort" ASC, "createdAt" ASC`,
-    pageKey
+  const rows = await client.$queryRawUnsafe<ContentPageBlockRow[]>(
+    "SELECT `pageKey`, `blockId`, `type`, `title`, `sort`, `enabled`, `config`, `createdAt`, `updatedAt`\n       FROM `ContentPageBlock` WHERE `pageKey` = ? ORDER BY `sort` ASC, `createdAt` ASC", pageKey
   )
+  return rows.map(row => ({ ...row, enabled: Boolean(row.enabled) }))
 }
 async function findPageVersions(client: RawClient, pageKey: string) {
   return client.$queryRawUnsafe<ContentPageVersionRow[]>(
-    `SELECT "id", "pageKey", "versionNo", "status", "sourceVersionNo", "snapshot", "remark", "createdById", "createdAt"
-       FROM "ContentPageVersion" WHERE "pageKey" = $1 ORDER BY "versionNo" DESC`,
-    pageKey
+    "SELECT `id`, `pageKey`, `versionNo`, `status`, `sourceVersionNo`, `snapshot`, `remark`, `createdById`, `createdAt`\n       FROM `ContentPageVersion` WHERE `pageKey` = ? ORDER BY `versionNo` DESC", pageKey
   )
 }
 async function findPageVersion(client: RawClient, pageKey: string, versionNo: number) {
   const rows = await client.$queryRawUnsafe<ContentPageVersionRow[]>(
-    `SELECT "id", "pageKey", "versionNo", "status", "sourceVersionNo", "snapshot", "remark", "createdById", "createdAt"
-       FROM "ContentPageVersion" WHERE "pageKey" = $1 AND "versionNo" = $2 LIMIT 1`,
-    pageKey,
-    versionNo
+    "SELECT `id`, `pageKey`, `versionNo`, `status`, `sourceVersionNo`, `snapshot`, `remark`, `createdById`, `createdAt`\n       FROM `ContentPageVersion` WHERE `pageKey` = ? AND `versionNo` = ? LIMIT 1", pageKey, versionNo
   )
   return rows[0] ?? null
 }
 async function getNextVersionNo(client: RawClient, pageKey: string) {
   const rows = await client.$queryRawUnsafe<Array<{ nextVersionNo: number }>>(
-    'SELECT COALESCE(MAX("versionNo"), 0) + 1 AS "nextVersionNo" FROM "ContentPageVersion" WHERE "pageKey" = $1',
-    pageKey
+    "SELECT COALESCE(MAX(`versionNo`), 0) + 1 AS `nextVersionNo` FROM `ContentPageVersion` WHERE `pageKey` = ?", pageKey
   )
   return Number(rows[0]?.nextVersionNo ?? 1)
 }
 async function replaceDraftBlocks(client: RawClient, pageKey: string, blocks: NormalizedContentBlock[]) {
-  await client.$executeRawUnsafe('DELETE FROM "ContentPageBlock" WHERE "pageKey" = $1', pageKey)
+  await client.$executeRawUnsafe("DELETE FROM `ContentPageBlock` WHERE `pageKey` = ?", pageKey)
   for (const block of blocks) {
     await client.$executeRawUnsafe(
-      `INSERT INTO "ContentPageBlock" ("pageKey", "blockId", "type", "title", "sort", "enabled", "config", "createdAt", "updatedAt")
-       VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
-      pageKey,
-      block.id,
-      block.type,
-      block.title,
-      block.sort,
-      block.enabled,
-      JSON.stringify(block.config)
+      "INSERT INTO `ContentPageBlock` (`pageKey`, `blockId`, `type`, `title`, `sort`, `enabled`, `config`, `createdAt`, `updatedAt`)\n       VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP(3), CURRENT_TIMESTAMP(3))", pageKey, block.id, block.type, block.title, block.sort, block.enabled, JSON.stringify(block.config)
     )
   }
 }
@@ -683,10 +592,7 @@ async function saveDraftBlocks(app: FastifyInstance, pageKey: string, blocks: No
   await app.prisma.$transaction(async (transaction) => {
     await replaceDraftBlocks(transaction, pageKey, blocks)
     await transaction.$executeRawUnsafe(
-      'UPDATE "ContentPage" SET "status" = $1, "updatedById" = $2, "updatedAt" = CURRENT_TIMESTAMP WHERE "key" = $3',
-      'draft',
-      actorId,
-      pageKey
+      "UPDATE `ContentPage` SET `status` = ?, `updatedById` = ?, `updatedAt` = CURRENT_TIMESTAMP(3) WHERE `key` = ?", 'draft', actorId, pageKey
     )
   })
 }
@@ -701,28 +607,16 @@ async function publishBlocks(app: FastifyInstance, page: ContentPageRow, blocks:
     const publicationId = createId('content_publication')
     const snapshot = buildSnapshot(page, blocks)
     await transaction.$executeRawUnsafe(
-      'UPDATE "ContentPageVersion" SET "status" = $1 WHERE "pageKey" = $2 AND "status" = $3',
-      'archived', page.key, 'published'
+      "UPDATE `ContentPageVersion` SET `status` = ? WHERE `pageKey` = ? AND `status` = ?", 'archived', page.key, 'published'
     )
     await transaction.$executeRawUnsafe(
-      `INSERT INTO "ContentPageVersion" ("id", "pageKey", "versionNo", "status", "sourceVersionNo", "snapshot", "remark", "createdById", "createdAt")
-       VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, CURRENT_TIMESTAMP)`,
-      versionId, page.key, nextVersionNo, 'published', input.sourceVersionNo ?? null,
-      JSON.stringify(snapshot), normalizeNullableString(input.remark), input.actorId
+      "INSERT INTO `ContentPageVersion` (`id`, `pageKey`, `versionNo`, `status`, `sourceVersionNo`, `snapshot`, `remark`, `createdById`, `createdAt`)\n       VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP(3))", versionId, page.key, nextVersionNo, 'published', input.sourceVersionNo ?? null, JSON.stringify(snapshot), normalizeNullableString(input.remark), input.actorId
     )
     await transaction.$executeRawUnsafe(
-      `UPDATE "ContentPage" SET "status" = $1, "publishedVersionNo" = $2, "publishedAt" = CURRENT_TIMESTAMP,
-         "updatedById" = $3, "updatedAt" = CURRENT_TIMESTAMP WHERE "key" = $4`,
-      'published', nextVersionNo, input.actorId, page.key
+      "UPDATE `ContentPage` SET `status` = ?, `publishedVersionNo` = ?, `publishedAt` = CURRENT_TIMESTAMP(3),\n         `updatedById` = ?, `updatedAt` = CURRENT_TIMESTAMP(3) WHERE `key` = ?", 'published', nextVersionNo, input.actorId, page.key
     )
     await transaction.$executeRawUnsafe(
-      `INSERT INTO "ContentPagePublication" ("id", "pageKey", "versionId", "versionNo", "status", "publishedById", "publishedAt", "metadata")
-       VALUES ($1, $2, $3, $4, $5, $6, CURRENT_TIMESTAMP, $7::jsonb)
-       ON CONFLICT ("pageKey") DO UPDATE SET
-         "versionId" = EXCLUDED."versionId", "versionNo" = EXCLUDED."versionNo", "status" = EXCLUDED."status",
-         "publishedById" = EXCLUDED."publishedById", "publishedAt" = EXCLUDED."publishedAt", "metadata" = EXCLUDED."metadata"`,
-      publicationId, page.key, versionId, nextVersionNo, 'published', input.actorId,
-      JSON.stringify({ sourceVersionNo: input.sourceVersionNo ?? null })
+      "INSERT INTO `ContentPagePublication` (`id`, `pageKey`, `versionId`, `versionNo`, `status`, `publishedById`, `publishedAt`, `metadata`)\n       VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP(3), ?)\n       ON DUPLICATE KEY UPDATE\n         `versionId` = VALUES(`versionId`), `versionNo` = VALUES(`versionNo`), `status` = VALUES(`status`),\n         `publishedById` = VALUES(`publishedById`), `publishedAt` = VALUES(`publishedAt`), `metadata` = VALUES(`metadata`)", publicationId, page.key, versionId, nextVersionNo, 'published', input.actorId, JSON.stringify({ sourceVersionNo: input.sourceVersionNo ?? null })
     )
     const updatedPage = await findPage(transaction, page.key)
     if (!updatedPage) throw new Error('content page not found after publish')
@@ -733,14 +627,7 @@ async function publishBlocks(app: FastifyInstance, page: ContentPageRow, blocks:
 async function ensureManagedContentPagesData(app: FastifyInstance) {
   for (const page of managedContentPageDefinitions) {
     await app.prisma.$executeRawUnsafe(
-      `INSERT INTO "ContentPage" ("key", "title", "channel", "description", "status", "createdAt", "updatedAt")
-       VALUES ($1, $2, $3, $4, $5, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
-       ON CONFLICT ("key") DO NOTHING`,
-      page.key,
-      page.title,
-      page.channel,
-      normalizeNullableString(page.description),
-      'draft'
+      "INSERT INTO `ContentPage` (`key`, `title`, `channel`, `description`, `status`, `createdAt`, `updatedAt`)\n       VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP(3), CURRENT_TIMESTAMP(3))\n       ON DUPLICATE KEY UPDATE `key` = `key`", page.key, page.title, page.channel, normalizeNullableString(page.description), 'draft'
     )
     const existingBlocks = await findPageBlocks(app.prisma, page.key)
     if (existingBlocks.length > 0 || page.blocks.length === 0) {
@@ -827,26 +714,26 @@ export async function registerAdminContentRoutes(app: FastifyInstance) {
     const values: unknown[] = []
     if (query.channel) {
       values.push(query.channel)
-      clauses.push(`"channel" = $${values.length}`)
+      clauses.push('`channel` = ?')
     }
     if (query.status) {
       values.push(query.status)
-      clauses.push(`"status" = $${values.length}`)
+      clauses.push('`status` = ?')
     }
     if (query.keyword) {
-      values.push(`%${query.keyword}%`)
-      clauses.push(`("key" ILIKE $${values.length} OR "title" ILIKE $${values.length})`)
+      values.push(`%${query.keyword}%`, `%${query.keyword}%`)
+      clauses.push('(LOWER(`key`) LIKE LOWER(?) OR LOWER(`title`) LIKE LOWER(?))')
     }
     const whereSql = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : ''
     const countRows = await app.prisma.$queryRawUnsafe<Array<{ total: bigint }>>(
-      `SELECT COUNT(*) AS "total" FROM "ContentPage" ${whereSql}`,
+      `SELECT COUNT(*) AS \`total\` FROM \`ContentPage\` ${whereSql}`,
       ...values
     )
     const total = Number(countRows[0]?.total ?? 0)
     const skip = (query.page - 1) * query.pageSize
     const pages = await app.prisma.$queryRawUnsafe<ContentPageRow[]>(
-      `SELECT "key", "title", "channel", "description", "status", "publishedVersionNo", "publishedAt", "createdById", "updatedById", "createdAt", "updatedAt"
-         FROM "ContentPage" ${whereSql} ORDER BY "updatedAt" DESC, "createdAt" DESC LIMIT $${values.length + 1} OFFSET $${values.length + 2}`,
+      `SELECT \`key\`, \`title\`, \`channel\`, \`description\`, \`status\`, \`publishedVersionNo\`, \`publishedAt\`, \`createdById\`, \`updatedById\`, \`createdAt\`, \`updatedAt\`
+         FROM \`ContentPage\` ${whereSql} ORDER BY \`updatedAt\` DESC, \`createdAt\` DESC LIMIT ? OFFSET ?`,
       ...values,
       query.pageSize,
       skip
@@ -862,11 +749,7 @@ export async function registerAdminContentRoutes(app: FastifyInstance) {
     const body = createPageSchema.parse(request.body)
     const actorId = request.user.sub
     await app.prisma.$executeRawUnsafe(
-      `INSERT INTO "ContentPage" ("key", "title", "channel", "description", "status", "createdById", "updatedById", "createdAt", "updatedAt")
-       VALUES ($1, $2, $3, $4, $5, $6, $6, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
-       ON CONFLICT ("key") DO UPDATE SET "title" = EXCLUDED."title", "channel" = EXCLUDED."channel",
-         "description" = EXCLUDED."description", "updatedById" = EXCLUDED."updatedById", "updatedAt" = CURRENT_TIMESTAMP`,
-      body.key, body.title, body.channel, normalizeNullableString(body.description), 'draft', actorId
+      "INSERT INTO `ContentPage` (`key`, `title`, `channel`, `description`, `status`, `createdById`, `updatedById`, `createdAt`, `updatedAt`)\n       VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP(3), CURRENT_TIMESTAMP(3))\n       ON DUPLICATE KEY UPDATE `title` = VALUES(`title`), `channel` = VALUES(`channel`),\n         `description` = VALUES(`description`), `updatedById` = VALUES(`updatedById`), `updatedAt` = CURRENT_TIMESTAMP(3)", body.key, body.title, body.channel, normalizeNullableString(body.description), 'draft', actorId, actorId
     )
     const payload = await loadPagePayload(app, body.key)
     await writeContentAuditLog(app, request, {
@@ -998,12 +881,10 @@ export async function registerAdminContentRoutes(app: FastifyInstance) {
     if (!before) return reply.status(404).send({ code: 404, message: 'content page not found', data: null })
     await app.prisma.$transaction(async (transaction) => {
       await transaction.$executeRawUnsafe(
-        'UPDATE "ContentPage" SET "status" = $1, "updatedById" = $2, "updatedAt" = CURRENT_TIMESTAMP WHERE "key" = $3',
-        'offline', request.user.sub, pageKey
+        "UPDATE `ContentPage` SET `status` = ?, `updatedById` = ?, `updatedAt` = CURRENT_TIMESTAMP(3) WHERE `key` = ?", 'offline', request.user.sub, pageKey
       )
       await transaction.$executeRawUnsafe(
-        'UPDATE "ContentPagePublication" SET "status" = $1, "publishedById" = $2, "publishedAt" = CURRENT_TIMESTAMP WHERE "pageKey" = $3',
-        'offline', request.user.sub, pageKey
+        "UPDATE `ContentPagePublication` SET `status` = ?, `publishedById` = ?, `publishedAt` = CURRENT_TIMESTAMP(3) WHERE `pageKey` = ?", 'offline', request.user.sub, pageKey
       )
     })
     const payload = await loadPagePayload(app, pageKey)
@@ -1025,12 +906,10 @@ export async function registerAdminContentRoutes(app: FastifyInstance) {
     if (!before) return reply.status(404).send({ code: 404, message: 'content page not found', data: null })
     await app.prisma.$transaction(async (transaction) => {
       await transaction.$executeRawUnsafe(
-        'UPDATE "ContentPage" SET "status" = $1, "updatedById" = $2, "updatedAt" = CURRENT_TIMESTAMP WHERE "key" = $3',
-        'archived', request.user.sub, pageKey
+        "UPDATE `ContentPage` SET `status` = ?, `updatedById` = ?, `updatedAt` = CURRENT_TIMESTAMP(3) WHERE `key` = ?", 'archived', request.user.sub, pageKey
       )
       await transaction.$executeRawUnsafe(
-        'UPDATE "ContentPagePublication" SET "status" = $1, "publishedById" = $2, "publishedAt" = CURRENT_TIMESTAMP WHERE "pageKey" = $3',
-        'archived', request.user.sub, pageKey
+        "UPDATE `ContentPagePublication` SET `status` = ?, `publishedById` = ?, `publishedAt` = CURRENT_TIMESTAMP(3) WHERE `pageKey` = ?", 'archived', request.user.sub, pageKey
       )
     })
     const payload = await loadPagePayload(app, pageKey)

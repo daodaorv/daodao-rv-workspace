@@ -27,7 +27,7 @@ function view(bill:CooperationBill) {
   return {...bill,...cooperationBillTotals(bill)}
 }
 async function lockedBill(tx:Prisma.TransactionClient,id:string,scope:Prisma.CooperationBillWhereInput){
-  await tx.$queryRaw`SELECT "id" FROM "CooperationBill" WHERE "id"=${id} FOR UPDATE`
+  await tx.$queryRaw`SELECT \`id\` FROM \`CooperationBill\` WHERE \`id\`=${id} FOR UPDATE`
   const bill=await tx.cooperationBill.findFirst({where:{AND:[scope,{id}]}})
   if(!bill)throw createHttpError(404,'账单不存在或无权访问')
   return bill
@@ -81,7 +81,7 @@ export async function registerCooperationFinanceRoutes(app:FastifyInstance){
     const scope=await scopeFor(app,request)
     const body=parse(z.object({serviceId:z.string().min(1).max(100),expectedVersion:version,checkedReconciliation:z.literal(true)}).strict(),request.body)
     return success(await app.prisma.$transaction(async tx=>{
-      await tx.$queryRaw`SELECT "id" FROM "CooperationServiceOrder" WHERE "id"=${body.serviceId} FOR UPDATE`
+      await tx.$queryRaw`SELECT \`id\` FROM \`CooperationServiceOrder\` WHERE \`id\`=${body.serviceId} FOR UPDATE`
       const service=await tx.cooperationServiceOrder.findFirst({where:{...scope,id:body.serviceId},include:{parking:true,tasks:{include:{acceptance:{select:{id:true,version:true,status:true,contentHash:true}}}},bill:true}})
       if(!service)throw createHttpError(404,'服务单不存在')
       if(service.bill)return view(service.bill)

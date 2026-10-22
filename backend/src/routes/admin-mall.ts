@@ -84,7 +84,7 @@ export async function registerAdminMallRoutes(app: FastifyInstance) {
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
     const body = z.object({ storeId: z.string().trim().min(1).optional(), evaluation: z.record(z.unknown()).default({}), reason: z.string().trim().min(1).max(300) }).strict().parse(request.body)
     const mandate = await app.prisma.$transaction(async tx => {
-      await tx.$queryRaw`SELECT "id" FROM "VehicleSaleApplication" WHERE "id" = ${id} FOR UPDATE`
+      await tx.$queryRaw`SELECT \`id\` FROM \`VehicleSaleApplication\` WHERE \`id\` = ${id} FOR UPDATE`
       const application = await tx.vehicleSaleApplication.findUnique({ where: { id } })
       if (!application) throw createHttpError(404, '卖车申请不存在')
       const existing = await tx.consignmentMandate.findUnique({ where: { applicationId: id } })
@@ -120,7 +120,7 @@ export async function registerAdminMallRoutes(app: FastifyInstance) {
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
     const body = z.object({ status: z.enum(['submitted', 'evaluating', 'pending_authorization', 'authorized', 'vehicle_linked', 'listed', 'sold', 'settlement_pending', 'settled', 'rejected', 'cancelled']), authorization: z.record(z.unknown()).optional(), message: z.string().trim().min(1).max(300) }).strict().parse(request.body)
     const updated = await app.prisma.$transaction(async tx => {
-    await tx.$queryRaw`SELECT "id" FROM "ConsignmentMandate" WHERE "id" = ${id} FOR UPDATE`
+    await tx.$queryRaw`SELECT \`id\` FROM \`ConsignmentMandate\` WHERE \`id\` = ${id} FOR UPDATE`
     const current = await tx.consignmentMandate.findUnique({ where: { id } })
     if (!current) throw createHttpError(404, '寄售委托不存在')
     const allowed: Record<string, string[]> = { submitted: ['evaluating', 'rejected'], evaluating: ['pending_authorization', 'rejected'], pending_authorization: ['authorized', 'rejected'], authorized: ['vehicle_linked', 'cancelled'], vehicle_linked: [], listed: [], sold: ['settlement_pending'], settlement_pending: [], settled: [], rejected: [], cancelled: [] }
@@ -155,7 +155,7 @@ export async function registerAdminMallRoutes(app: FastifyInstance) {
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
     const body = z.object({ mileage: z.number().int().nonnegative().optional(), conditionGrade: z.string().trim().min(1).max(40), estimatedValueCents: z.number().int().positive().optional(), findings: z.string().trim().min(1).max(1000), reason: z.string().trim().min(1).max(300) }).strict().parse(request.body)
     const updated = await app.prisma.$transaction(async tx => {
-      await tx.$queryRaw`SELECT "id" FROM "ConsignmentMandate" WHERE "id" = ${id} FOR UPDATE`
+      await tx.$queryRaw`SELECT \`id\` FROM \`ConsignmentMandate\` WHERE \`id\` = ${id} FOR UPDATE`
       const mandate = await tx.consignmentMandate.findUnique({ where: { id }, select: { id: true, status: true, evaluation: true } })
       if (!mandate) throw createHttpError(404, '寄售委托不存在')
       if (!['submitted', 'evaluating'].includes(mandate.status)) throw createHttpError(409, '当前委托状态不允许更新评估')
@@ -172,7 +172,7 @@ export async function registerAdminMallRoutes(app: FastifyInstance) {
     const body = z.object({ reason: z.string().trim().min(1).max(300), commissionCents: z.number().int().nonnegative().optional(), commissionPercentBps: z.number().int().min(0).max(10000).optional(), expenseCents: z.number().int().nonnegative().default(0), minimumOwnerCents: z.number().int().nonnegative().optional() }).strict().parse(request.body)
     if (body.commissionCents !== undefined && body.commissionPercentBps !== undefined) throw createHttpError(400, '固定佣金与比例佣金只能选择一种')
     const result = await app.prisma.$transaction(async tx => {
-      await tx.$queryRaw`SELECT "id" FROM "ConsignmentMandate" WHERE "id" = ${id} FOR UPDATE`
+      await tx.$queryRaw`SELECT \`id\` FROM \`ConsignmentMandate\` WHERE \`id\` = ${id} FOR UPDATE`
       const mandate = await tx.consignmentMandate.findUnique({ where: { id } })
       if (!mandate || !['sold', 'settlement_pending'].includes(mandate.status)) throw createHttpError(409, '寄售委托尚未达到可结算状态')
       const currentSettlement = mandate.settlement as Record<string, unknown> | null
@@ -197,7 +197,7 @@ export async function registerAdminMallRoutes(app: FastifyInstance) {
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
     const body = z.object({ approved: z.boolean(), reason: z.string().trim().min(1).max(300) }).strict().parse(request.body)
     const updated = await app.prisma.$transaction(async tx => {
-      await tx.$queryRaw`SELECT "id" FROM "ConsignmentMandate" WHERE "id" = ${id} FOR UPDATE`
+      await tx.$queryRaw`SELECT \`id\` FROM \`ConsignmentMandate\` WHERE \`id\` = ${id} FOR UPDATE`
       const mandate = await tx.consignmentMandate.findUnique({ where: { id } })
       const settlement = mandate?.settlement as Record<string, unknown> | undefined
       if (!mandate || mandate.status !== 'settlement_pending' || settlement?.status !== 'pending_review') throw createHttpError(409, '寄售结算不存在或已复核')
@@ -224,7 +224,7 @@ export async function registerAdminMallRoutes(app: FastifyInstance) {
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
     const body = z.object({ paymentReference: z.string().trim().min(3).max(120), paymentProofAssetId: z.string().trim().min(1), reason: z.string().trim().min(1).max(300) }).strict().parse(request.body)
     const updated = await app.prisma.$transaction(async tx => {
-      await tx.$queryRaw`SELECT "id" FROM "ConsignmentMandate" WHERE "id" = ${id} FOR UPDATE`
+      await tx.$queryRaw`SELECT \`id\` FROM \`ConsignmentMandate\` WHERE \`id\` = ${id} FOR UPDATE`
       const mandate = await tx.consignmentMandate.findUnique({ where: { id } })
       const settlement = mandate?.settlement as Record<string, unknown> | undefined
       if (!mandate || mandate.status !== 'settlement_pending' || settlement?.status !== 'approved') throw createHttpError(409, '寄售结算尚未复核通过或已登记付款')
@@ -255,7 +255,7 @@ export async function registerAdminMallRoutes(app: FastifyInstance) {
     if (scope.type === 'store') body.storeId = scope.storeId!
     const listing = await app.prisma.$transaction(async tx => {
       if (body.brandModelProfileId) {
-        await tx.$queryRaw`SELECT "id" FROM "BrandModelProfile" WHERE "id" = ${body.brandModelProfileId} FOR SHARE`
+        await tx.$queryRaw`SELECT \`id\` FROM \`BrandModelProfile\` WHERE \`id\` = ${body.brandModelProfileId} FOR SHARE`
       }
       if (body.listingType === 'new_preorder' && !body.brandModelProfileId) throw createHttpError(400, '车型预售必须选择已有车型资料')
       if (body.brandModelProfileId && !await tx.brandModelProfile.findUnique({ where: { id: body.brandModelProfileId } })) throw createHttpError(400, '车型资料不存在')
@@ -268,7 +268,7 @@ export async function registerAdminMallRoutes(app: FastifyInstance) {
       if (body.storeId && !await tx.store.findUnique({ where: { id: body.storeId } })) throw createHttpError(400, '门店不存在')
       if (body.sourceType === 'consignment') {
         if (body.listingType !== 'used' || !body.consignmentMandateId) throw createHttpError(400, '寄售来源必须是二手车并关联授权委托')
-        await tx.$queryRaw`SELECT "id" FROM "ConsignmentMandate" WHERE "id" = ${body.consignmentMandateId} FOR UPDATE`
+        await tx.$queryRaw`SELECT \`id\` FROM \`ConsignmentMandate\` WHERE \`id\` = ${body.consignmentMandateId} FOR UPDATE`
         const mandate = await tx.consignmentMandate.findUnique({ where: { id: body.consignmentMandateId } })
         if (!mandate || mandate.status !== 'vehicle_linked') throw createHttpError(409, '寄售委托未完成授权及车辆建档')
         if (mandate.vehicleId !== body.vehicleId || mandate.storeId !== (body.storeId ?? null)) throw createHttpError(400, '寄售车源车辆或门店与委托不一致')
@@ -289,7 +289,7 @@ export async function registerAdminMallRoutes(app: FastifyInstance) {
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
     const body = z.object({ status: z.enum(statuses), message: z.string().trim().min(1).max(300) }).strict().parse(request.body)
     const updated = await app.prisma.$transaction(async tx => {
-    await tx.$queryRaw`SELECT "id" FROM "SalesListing" WHERE "id" = ${id} FOR UPDATE`
+    await tx.$queryRaw`SELECT \`id\` FROM \`SalesListing\` WHERE \`id\` = ${id} FOR UPDATE`
     const item = await tx.salesListing.findUnique({ where: { id }, include: { currentQuote: true } })
     if (!item) throw createHttpError(404, '商城车源不存在')
     await ensureAdminActionPermission(app, request, body.status === 'approved' || (item.status === 'pending_review' && body.status === 'draft') ? 'mall.listings.review' : ['published', 'off_shelf'].includes(body.status) ? 'mall.listings.publish' : 'mall.listings.edit')
@@ -303,7 +303,7 @@ export async function registerAdminMallRoutes(app: FastifyInstance) {
     if (body.status === 'published') {
       if (item.sourceType === 'consignment') {
         if (!item.consignmentMandateId) throw createHttpError(409, '寄售车源缺少授权委托')
-        await tx.$queryRaw`SELECT "id" FROM "ConsignmentMandate" WHERE "id" = ${item.consignmentMandateId} FOR UPDATE`
+        await tx.$queryRaw`SELECT \`id\` FROM \`ConsignmentMandate\` WHERE \`id\` = ${item.consignmentMandateId} FOR UPDATE`
         const mandate = await tx.consignmentMandate.findUnique({ where: { id: item.consignmentMandateId } })
         if (!mandate || !['vehicle_linked', 'listed'].includes(mandate.status) || mandate.vehicleId !== item.vehicleId || mandate.storeId !== item.storeId) throw createHttpError(409, '寄售委托状态或车辆门店关系已变化')
         const authorization = mandate.authorization as Record<string, unknown>
@@ -328,7 +328,7 @@ export async function registerAdminMallRoutes(app: FastifyInstance) {
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
     const body = z.object({ title: z.string().trim().min(1).max(120), media: z.array(z.string().trim().min(1)).max(30).optional(), publicSnapshot: z.record(z.unknown()).optional(), quoteId: z.string().trim().min(1).optional(), expectedVersion: z.coerce.date(), reason: z.string().trim().min(1).max(300) }).strict().parse(request.body)
     const revision = await app.prisma.$transaction(async tx => {
-      await tx.$queryRaw`SELECT "id" FROM "SalesListing" WHERE "id" = ${id} FOR UPDATE`
+      await tx.$queryRaw`SELECT \`id\` FROM \`SalesListing\` WHERE \`id\` = ${id} FOR UPDATE`
       const listing = await tx.salesListing.findUnique({ where: { id }, include: { currentQuote: true } })
       if (!listing) throw createHttpError(404, '商城车源不存在')
       if (listing.updatedAt.getTime() !== body.expectedVersion.getTime()) throw createHttpError(409, '车源已被其他人员修改，请刷新后重试')
@@ -349,7 +349,7 @@ export async function registerAdminMallRoutes(app: FastifyInstance) {
     const params = z.object({ id: z.string().min(1), revisionId: z.string().min(1) }).parse(request.params)
     const body = z.object({ decision: z.enum(['approved', 'rejected']), reason: z.string().trim().min(1).max(300) }).strict().parse(request.body)
     const revision = await app.prisma.$transaction(async tx => {
-      await tx.$queryRaw`SELECT "id" FROM "SalesListing" WHERE "id" = ${params.id} FOR UPDATE`
+      await tx.$queryRaw`SELECT \`id\` FROM \`SalesListing\` WHERE \`id\` = ${params.id} FOR UPDATE`
       const current = await tx.salesListingRevision.findUnique({ where: { id: params.revisionId } })
       if (!current || current.listingId !== params.id || current.status !== 'pending_review') throw createHttpError(409, '展示资料版本不存在或已处理')
       if (current.createdById === request.user.sub) throw createHttpError(403, '展示资料提交人与审核人必须不同')
@@ -367,7 +367,7 @@ export async function registerAdminMallRoutes(app: FastifyInstance) {
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
     const body = z.object({ revisionId: z.string().min(1), reason: z.string().trim().min(1).max(300) }).strict().parse(request.body)
     const result = await app.prisma.$transaction(async tx => {
-      await tx.$queryRaw`SELECT "id" FROM "SalesListing" WHERE "id" = ${id} FOR UPDATE`
+      await tx.$queryRaw`SELECT \`id\` FROM \`SalesListing\` WHERE \`id\` = ${id} FOR UPDATE`
       const listing = await tx.salesListing.findUnique({ where: { id } })
       const revision = await tx.salesListingRevision.findUnique({ where: { id: body.revisionId }, include: { quote: true } })
       if (!listing || !revision || revision.listingId !== id || revision.status !== 'approved') throw createHttpError(409, '只有已审核通过的展示版本可以发布')
@@ -375,7 +375,7 @@ export async function registerAdminMallRoutes(app: FastifyInstance) {
       if (revision.quote.listingId !== id || revision.quote.amountCents <= 0 || (revision.quote.validUntil && revision.quote.validUntil <= new Date())) throw createHttpError(409, '报价无效或已过期')
       if (listing.sourceType === 'consignment') {
         if (!listing.consignmentMandateId) throw createHttpError(409, '寄售车源缺少授权委托')
-        await tx.$queryRaw`SELECT "id" FROM "ConsignmentMandate" WHERE "id" = ${listing.consignmentMandateId} FOR UPDATE`
+        await tx.$queryRaw`SELECT \`id\` FROM \`ConsignmentMandate\` WHERE \`id\` = ${listing.consignmentMandateId} FOR UPDATE`
         const mandate = await tx.consignmentMandate.findUnique({ where: { id: listing.consignmentMandateId } })
         const authorization = mandate?.authorization as Record<string, unknown> | undefined
         if (!mandate || !['vehicle_linked', 'listed'].includes(mandate.status) || mandate.vehicleId !== listing.vehicleId || mandate.storeId !== listing.storeId || !authorization?.reviewedById || typeof authorization.validUntil !== 'string' || !Number.isFinite(Date.parse(authorization.validUntil)) || Date.parse(authorization.validUntil) <= Date.now()) throw createHttpError(409, '寄售授权或车辆门店关系无效')
@@ -393,7 +393,7 @@ export async function registerAdminMallRoutes(app: FastifyInstance) {
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
     const body = z.object({ title: z.string().trim().min(1).max(120).optional(), media: z.array(z.string().trim().min(1)).max(30).optional(), publicSnapshot: z.record(z.unknown()).optional(), updatedAt: z.coerce.date(), reason: z.string().trim().min(1).max(300) }).strict().parse(request.body)
     const result = await app.prisma.$transaction(async tx => {
-      await tx.$queryRaw`SELECT "id" FROM "SalesListing" WHERE "id" = ${id} FOR UPDATE`
+      await tx.$queryRaw`SELECT \`id\` FROM \`SalesListing\` WHERE \`id\` = ${id} FOR UPDATE`
       const current = await tx.salesListing.findUnique({ where: { id } })
       if (!current) throw createHttpError(404, '商城车源不存在')
       if (!['draft', 'off_shelf'].includes(current.status)) throw createHttpError(409, '请先下架车源再编辑资料，已锁定或成交资料不能修改')
@@ -411,7 +411,7 @@ export async function registerAdminMallRoutes(app: FastifyInstance) {
     if ((body.depositCents ?? 0) > body.amountCents) throw createHttpError(400, '定金不能超过报价')
     if (body.validUntil && body.validUntil <= new Date()) throw createHttpError(400, '报价有效期必须晚于当前时间')
     const quote = await app.prisma.$transaction(async tx => {
-      await tx.$queryRaw`SELECT "id" FROM "SalesListing" WHERE "id" = ${id} FOR UPDATE`
+      await tx.$queryRaw`SELECT \`id\` FROM \`SalesListing\` WHERE \`id\` = ${id} FOR UPDATE`
       const listing = await tx.salesListing.findUnique({ where: { id } })
       if (!listing) throw createHttpError(404, '商城车源不存在')
       if (!['draft', 'off_shelf', 'published'].includes(listing.status)) throw createHttpError(409, '已锁定或成交车源不能修改报价')

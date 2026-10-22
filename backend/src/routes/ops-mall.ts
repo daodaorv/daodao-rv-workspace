@@ -1,3 +1,4 @@
+import { acquireTransactionLock } from '../lib/transaction-lock.js'
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { success } from '../lib/response.js'
@@ -59,8 +60,8 @@ export async function registerOpsMallRoutes(app: FastifyInstance) {
     if (!parsed.success) throw createHttpError(400, '请填写到店结果与核验说明')
     const body = parsed.data
     const result = await app.prisma.$transaction(async tx => {
-      await tx.$queryRaw`SELECT true AS locked FROM pg_advisory_xact_lock(hashtextextended(${`mall-viewing:${account.adminStoreId}`}, 0))`
-      await tx.$queryRaw`SELECT "id" FROM "VehicleViewingAppointment" WHERE "id" = ${id} FOR UPDATE`
+      await acquireTransactionLock(tx, `mall-viewing:${account.adminStoreId}`)
+      await tx.$queryRaw`SELECT \`id\` FROM \`VehicleViewingAppointment\` WHERE \`id\` = ${id} FOR UPDATE`
       const appointment = await tx.vehicleViewingAppointment.findFirst({ where: { id, storeId: account.adminStoreId!, lead: { assigneeId: request.user.sub } } })
       if (!appointment) throw createHttpError(404, '本人看车任务不存在')
       if (appointment.updatedAt.getTime() !== body.expectedVersion.getTime()) throw createHttpError(409, '任务已变化，请刷新后重试')

@@ -76,9 +76,9 @@ async function cleanupEntitlementFixture() {
       ]
     }
   }).catch(() => undefined)
-  await prisma.$executeRawUnsafe('DELETE FROM "MembershipGrowthLedger" WHERE "accountId" = $1 OR "sourceId" LIKE $2', customerId || '__missing__', 'DDR41%').catch(() => undefined)
-  await prisma.$executeRawUnsafe('DELETE FROM "MembershipRefund" WHERE "orderNo" LIKE $1 OR "refundNo" LIKE $2', 'MB%', 'MRF%').catch(() => undefined)
-  await prisma.$executeRawUnsafe('DELETE FROM "MembershipOrder" WHERE "accountId" = $1 OR "orderNo" LIKE $2', customerId || '__missing__', 'MB%').catch(() => undefined)
+  await prisma.$executeRawUnsafe("DELETE FROM `MembershipGrowthLedger` WHERE `accountId` = ? OR `sourceId` LIKE ?", customerId || '__missing__', 'DDR41%').catch(() => undefined)
+  await prisma.$executeRawUnsafe("DELETE FROM `MembershipRefund` WHERE `orderNo` LIKE ? OR `refundNo` LIKE ?", 'MB%', 'MRF%').catch(() => undefined)
+  await prisma.$executeRawUnsafe("DELETE FROM `MembershipOrder` WHERE `accountId` = ? OR `orderNo` LIKE ?", customerId || '__missing__', 'MB%').catch(() => undefined)
 
   await prisma.membershipEntitlementEvent.deleteMany({
     where: {

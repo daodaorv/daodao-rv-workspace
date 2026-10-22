@@ -4,7 +4,6 @@ import { createApp } from "../src/app.js";
 let app: Awaited<ReturnType<typeof createApp>>;
 
 beforeAll(async () => {
-  process.env.DATABASE_URL ??= "postgresql://daodao:daodao_dev_password@127.0.0.1:5432/daodao_dev?schema=public";
   process.env.JWT_SECRET ??= "test-jwt-secret-123456";
   process.env.REFRESH_TOKEN_SECRET ??= "test-refresh-secret-123456";
   app = await createApp();

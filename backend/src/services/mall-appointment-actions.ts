@@ -1,3 +1,4 @@
+import { acquireTransactionLock } from '../lib/transaction-lock.js'
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { success } from '../lib/response.js'
@@ -18,8 +19,8 @@ export async function registerMallAppointmentActions(app: FastifyInstance) {
         if (!initial) throw createHttpError(404, '看车预约不存在')
         if (scope.type === 'store' && (!scope.storeId || initial.storeId !== scope.storeId)) throw createHttpError(403, '不能操作其他门店预约')
         if (!initial.storeId) throw createHttpError(409, '历史预约尚未核验门店，请先核对关联')
-        await tx.$queryRaw`SELECT true AS locked FROM pg_advisory_xact_lock(hashtextextended(${`mall-viewing:${initial.storeId}`}, 0))`
-        await tx.$queryRaw`SELECT "id" FROM "VehicleViewingAppointment" WHERE "id" = ${id} FOR UPDATE`
+        await acquireTransactionLock(tx, `mall-viewing:${initial.storeId}`)
+        await tx.$queryRaw`SELECT \`id\` FROM \`VehicleViewingAppointment\` WHERE \`id\` = ${id} FOR UPDATE`
         const appointment = await tx.vehicleViewingAppointment.findUniqueOrThrow({ where: { id } })
         if (appointment.storeId !== initial.storeId) throw createHttpError(409, '预约门店已变化，请刷新后重试')
         if (appointment.updatedAt.getTime() !== body.expectedVersion.getTime()) throw createHttpError(409, '预约已被其他人员修改，请刷新后重试')

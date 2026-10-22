@@ -723,7 +723,7 @@ async function updateTaskStatusForActor(
   const now = new Date()
 
   const updatedTask = await prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT "id" FROM "FulfillmentTask" WHERE "id" = ${task.id} FOR UPDATE`
+    await tx.$queryRaw`SELECT \`id\` FROM \`FulfillmentTask\` WHERE \`id\` = ${task.id} FOR UPDATE`
     const currentTask = await tx.fulfillmentTask.findUniqueOrThrow({ where: { id: task.id } })
     if (currentTask.status !== task.status || currentTask.assigneeId !== task.assigneeId) throw createHttpError(409, '任务已更新，请刷新后重试')
     if (body.status === 'completed') {

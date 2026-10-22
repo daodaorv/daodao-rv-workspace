@@ -171,6 +171,7 @@ export const permissionCatalog: SystemPermissionCatalogItem[] = [
   { actionCode: 'value-fees.create', moduleCode: 'value-fees', label: '增值费用新增', dataScopeType: 'platform', riskLevel: 'high' },
   { actionCode: 'value-fees.update', moduleCode: 'value-fees', label: '增值费用编辑', dataScopeType: 'platform', riskLevel: 'high' },
   { actionCode: 'value-fees.disable', moduleCode: 'value-fees', label: '增值费用停用', dataScopeType: 'platform', riskLevel: 'high', requiresSecondConfirm: true },
+  { actionCode: 'value-fees.delete', moduleCode: 'value-fees', label: '增值费用删除', dataScopeType: 'platform', riskLevel: 'high', requiresSecondConfirm: true },
   { actionCode: 'special-offer.products.manage', moduleCode: 'special-offer', label: '特惠租车配置', dataScopeType: 'platform' },
   { actionCode: 'marketing.share_invite.manage', moduleCode: 'marketing', label: '分享推广管理', dataScopeType: 'platform' },
   { actionCode: 'notifications.manage', moduleCode: 'notifications', label: '通知中心管理', dataScopeType: 'platform' },

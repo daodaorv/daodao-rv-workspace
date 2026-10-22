@@ -1,3 +1,4 @@
+import { acquireTransactionLock } from '../lib/transaction-lock.js'
 import type { Prisma, PrismaClient } from '@prisma/client'
 import { createHttpError } from '../routes/admin-helpers.js'
 
@@ -6,7 +7,7 @@ export async function createMallInquiry(prisma: PrismaClient, input: { accountId
 }
 
 export async function createMallInquiryInTransaction(tx: Prisma.TransactionClient, input: { accountId: string; listingId?: string; message?: string }) {
-    await tx.$queryRaw`SELECT true AS locked FROM pg_advisory_xact_lock(hashtextextended(${`mall-customer:${input.accountId}`}, 0))`
+    await acquireTransactionLock(tx, `mall-customer:${input.accountId}`)
     const account = await tx.account.findUnique({ where: { id: input.accountId }, select: { id: true, nickname: true, status: true } })
     if (!account || account.status !== 'active') throw createHttpError(403, '客户账号不存在或不可用')
     const listing = input.listingId ? await tx.salesListing.findFirst({ where: { id: input.listingId, status: 'published' }, select: { id: true, title: true } }) : null

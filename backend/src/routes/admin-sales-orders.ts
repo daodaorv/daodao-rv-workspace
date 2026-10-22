@@ -52,7 +52,7 @@ export async function registerAdminSalesOrderRoutes(app: FastifyInstance) {
     const body = parseCreate(request.body)
     const order = await app.prisma.$transaction(async tx => {
       if (body.brandModelProfileId) {
-        await tx.$queryRaw`SELECT "id" FROM "BrandModelProfile" WHERE "id" = ${body.brandModelProfileId} FOR SHARE`
+        await tx.$queryRaw`SELECT \`id\` FROM \`BrandModelProfile\` WHERE \`id\` = ${body.brandModelProfileId} FOR SHARE`
         const profile = await tx.brandModelProfile.findUnique({ where: { id: body.brandModelProfileId }, select: { id: true } })
         if (!profile) throw createHttpError(400, '品牌车型资料不存在')
       }
@@ -64,8 +64,8 @@ export async function registerAdminSalesOrderRoutes(app: FastifyInstance) {
       let resolvedQuoteId = body.quoteId
       if (body.businessType === 'consignment_sale') {
         if (!body.listingId || !body.consignmentMandateId) throw createHttpError(400, '寄售成交必须关联上架车源及授权委托')
-        await tx.$queryRaw`SELECT "id" FROM "SalesListing" WHERE "id" = ${body.listingId} FOR UPDATE`
-        await tx.$queryRaw`SELECT "id" FROM "ConsignmentMandate" WHERE "id" = ${body.consignmentMandateId} FOR UPDATE`
+        await tx.$queryRaw`SELECT \`id\` FROM \`SalesListing\` WHERE \`id\` = ${body.listingId} FOR UPDATE`
+        await tx.$queryRaw`SELECT \`id\` FROM \`ConsignmentMandate\` WHERE \`id\` = ${body.consignmentMandateId} FOR UPDATE`
         const mandate = await tx.consignmentMandate.findUnique({ where: { id: body.consignmentMandateId } })
         if (!mandate || mandate.status !== 'listed' || mandate.vehicleId !== body.resourceId) throw createHttpError(409, '寄售委托状态或车辆关系不满足成交条件')
         if (mandate.ownerAccountId === body.buyerAccountId) throw createHttpError(400, '寄售车主不能同时作为买方创建成交订单')
@@ -134,7 +134,7 @@ export async function registerAdminSalesOrderRoutes(app: FastifyInstance) {
     const allowed: Record<string, string[]> = { draft: ['pending_payment', 'cancelled'], pending_payment: ['cancelled'], paid: [], delivered: [], completed: [], cancelled: [], refunded: [] }
     const eventOnlyStatuses = new Set(['paid', 'delivered', 'completed', 'refunded'])
     const result = await app.prisma.$transaction(async tx => {
-      await tx.$queryRaw`SELECT "id" FROM "SalesTransactionOrder" WHERE "id" = ${id} OR "orderNo" = ${id} ORDER BY "id" FOR UPDATE`
+      await tx.$queryRaw`SELECT \`id\` FROM \`SalesTransactionOrder\` WHERE \`id\` = ${id} OR \`orderNo\` = ${id} ORDER BY \`id\` FOR UPDATE`
       const order = await tx.salesTransactionOrder.findFirst({ where: { OR: [{ id }, { orderNo: id }] } })
       if (!order) throw createHttpError(404, '销售交易订单不存在')
       if (eventOnlyStatuses.has(body.status)) throw createHttpError(409, `“${body.status}”必须由对应支付、交付或退款业务事件产生，不能通过通用状态接口登记`)
@@ -148,7 +148,7 @@ export async function registerAdminSalesOrderRoutes(app: FastifyInstance) {
       const updatedCount = await tx.salesTransactionOrder.updateMany({ where: { id: order.id, status: order.status }, data })
       if (updatedCount.count !== 1) throw createHttpError(409, '销售订单已被其他操作更新，请刷新后重试')
       if (body.status === 'cancelled') {
-        if (order.vehicleId) await tx.$queryRaw`SELECT "id" FROM "Vehicle" WHERE "id" = ${order.vehicleId} FOR UPDATE`
+        if (order.vehicleId) await tx.$queryRaw`SELECT \`id\` FROM \`Vehicle\` WHERE \`id\` = ${order.vehicleId} FOR UPDATE`
         const releasedAt = new Date()
         const released = await tx.vehicleSalesReservation.updateMany({ where: { orderId: order.id, status: 'active' }, data: { status: 'released', releasedAt } })
         if (order.listingId) await tx.salesListing.updateMany({ where: { id: order.listingId, status: 'reserved' }, data: { status: 'off_shelf' } })
@@ -164,12 +164,12 @@ export async function registerAdminSalesOrderRoutes(app: FastifyInstance) {
     await platformOnly(app, request)
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
     const reservation = await app.prisma.$transaction(async tx => {
-      await tx.$queryRaw`SELECT "id" FROM "SalesTransactionOrder" WHERE "id" = ${id} FOR UPDATE`
+      await tx.$queryRaw`SELECT \`id\` FROM \`SalesTransactionOrder\` WHERE \`id\` = ${id} FOR UPDATE`
       const order = await tx.salesTransactionOrder.findUnique({ where: { id } })
       if (!order) throw createHttpError(404, '销售交易订单不存在')
       if (!['draft', 'pending_payment', 'paid'].includes(order.status)) throw createHttpError(409, '当前订单不能锁车')
       if (!order.vehicleId) throw createHttpError(409, '请先关联真实交付车辆，车型预售不能占用实车')
-      await tx.$queryRaw`SELECT "id" FROM "Vehicle" WHERE "id" = ${order.vehicleId} FOR UPDATE`
+      await tx.$queryRaw`SELECT \`id\` FROM \`Vehicle\` WHERE \`id\` = ${order.vehicleId} FOR UPDATE`
       const existing = await tx.vehicleSalesReservation.findFirst({ where: { vehicleId: order.vehicleId, status: { in: ['active', 'sold'] } } })
       if (existing) {
         if (existing.orderId === order.id) return existing
@@ -186,7 +186,7 @@ export async function registerAdminSalesOrderRoutes(app: FastifyInstance) {
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
     const body = z.object({ vehicleId: z.string().trim().min(1), reason: z.string().trim().min(1).max(300) }).strict().parse(request.body)
     const result = await app.prisma.$transaction(async tx => {
-      await tx.$queryRaw`SELECT "id" FROM "SalesTransactionOrder" WHERE "id" = ${id} FOR UPDATE`
+      await tx.$queryRaw`SELECT \`id\` FROM \`SalesTransactionOrder\` WHERE \`id\` = ${id} FOR UPDATE`
       const order = await tx.salesTransactionOrder.findUnique({ where: { id } })
       if (!order) throw createHttpError(404, '销售交易订单不存在')
       if (order.saleMode !== 'preorder' || order.businessType !== 'new_vehicle_sale' || !['draft', 'pending_payment', 'paid'].includes(order.status)) throw createHttpError(409, '当前订单不允许关联预售交付车辆')
@@ -194,7 +194,7 @@ export async function registerAdminSalesOrderRoutes(app: FastifyInstance) {
         if (order.vehicleId === body.vehicleId) return order
         throw createHttpError(409, '订单已关联实车，变更车辆需单独审核')
       }
-      await tx.$queryRaw`SELECT "id" FROM "Vehicle" WHERE "id" = ${body.vehicleId} FOR UPDATE`
+      await tx.$queryRaw`SELECT \`id\` FROM \`Vehicle\` WHERE \`id\` = ${body.vehicleId} FOR UPDATE`
       const vehicle = await tx.vehicle.findUnique({ where: { id: body.vehicleId }, include: { store: true } })
       if (!vehicle) throw createHttpError(400, '请关联有效的交付车辆')
       if (!order.brandModelProfileId || vehicle.brandModelProfileId !== order.brandModelProfileId) throw createHttpError(400, '交付车辆与预售车型资料不一致')
@@ -214,7 +214,7 @@ export async function registerAdminSalesOrderRoutes(app: FastifyInstance) {
     const body = z.object({ reference: z.string().trim().min(3).max(120), amountCents: z.number().int().positive(), evidence: z.record(z.unknown()).default({}) }).strict().parse(request.body)
     assertVinFreeJson(body.evidence)
     const result = await app.prisma.$transaction(async tx => {
-      await tx.$queryRaw`SELECT "id" FROM "SalesTransactionOrder" WHERE "id" = ${id} OR "orderNo" = ${id} ORDER BY "id" FOR UPDATE`
+      await tx.$queryRaw`SELECT \`id\` FROM \`SalesTransactionOrder\` WHERE \`id\` = ${id} OR \`orderNo\` = ${id} ORDER BY \`id\` FOR UPDATE`
       const order = await tx.salesTransactionOrder.findFirst({ where: { OR: [{ id }, { orderNo: id }] } })
       if (!order) throw createHttpError(404, '销售交易订单不存在')
       if (!['pending_payment', 'paid'].includes(order.status)) throw createHttpError(409, '销售订单当前不可登记支付')
@@ -235,8 +235,8 @@ export async function registerAdminSalesOrderRoutes(app: FastifyInstance) {
     assertVinFreeJson(body.evidence)
     const result = await app.prisma.$transaction(async tx => {
       const linkedOrder = await tx.salesTransactionOrder.findFirst({ where: { OR: [{ id }, { orderNo: id }] }, select: { consignmentMandateId: true } })
-      if (linkedOrder?.consignmentMandateId) await tx.$queryRaw`SELECT "id" FROM "ConsignmentMandate" WHERE "id" = ${linkedOrder.consignmentMandateId} FOR UPDATE`
-      await tx.$queryRaw`SELECT "id" FROM "SalesTransactionOrder" WHERE "id" = ${id} OR "orderNo" = ${id} ORDER BY "id" FOR UPDATE`
+      if (linkedOrder?.consignmentMandateId) await tx.$queryRaw`SELECT \`id\` FROM \`ConsignmentMandate\` WHERE \`id\` = ${linkedOrder.consignmentMandateId} FOR UPDATE`
+      await tx.$queryRaw`SELECT \`id\` FROM \`SalesTransactionOrder\` WHERE \`id\` = ${id} OR \`orderNo\` = ${id} ORDER BY \`id\` FOR UPDATE`
       const order = await tx.salesTransactionOrder.findFirst({ where: { OR: [{ id }, { orderNo: id }] } })
       if (!order) throw createHttpError(404, '销售交易订单不存在')
       if (!['pending_payment', 'paid', 'delivered', 'completed'].includes(order.status) || order.paidAmountCents <= 0) throw createHttpError(409, '销售订单当前不可登记退款')
@@ -288,7 +288,7 @@ export async function registerAdminSalesOrderRoutes(app: FastifyInstance) {
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
     const body = z.object({ reference: z.string().trim().min(3).max(120), assetIds: z.array(z.string().trim().min(1)).min(1).max(10), transferredAt: z.coerce.date(), remark: z.string().trim().min(1).max(500) }).strict().parse(request.body)
     const result = await app.prisma.$transaction(async tx => {
-      await tx.$queryRaw`SELECT "id" FROM "SalesTransactionOrder" WHERE "id" = ${id} OR "orderNo" = ${id} ORDER BY "id" FOR UPDATE`
+      await tx.$queryRaw`SELECT \`id\` FROM \`SalesTransactionOrder\` WHERE \`id\` = ${id} OR \`orderNo\` = ${id} ORDER BY \`id\` FOR UPDATE`
       const order = await tx.salesTransactionOrder.findFirst({ where: { OR: [{ id }, { orderNo: id }] } })
       if (!order) throw createHttpError(404, '销售交易订单不存在')
       if (!['used_vehicle_sale', 'consignment_sale'].includes(order.businessType)) throw createHttpError(409, '当前销售类型无需登记过户凭证')
@@ -316,7 +316,7 @@ export async function registerAdminSalesOrderRoutes(app: FastifyInstance) {
     const body = z.object({ reference: z.string().trim().min(3).max(120), evidence: z.record(z.unknown()).default({}) }).strict().parse(request.body)
     assertVinFreeJson(body.evidence)
     const result = await app.prisma.$transaction(async tx => {
-      await tx.$queryRaw`SELECT "id" FROM "SalesTransactionOrder" WHERE "id" = ${id} OR "orderNo" = ${id} ORDER BY "id" FOR UPDATE`
+      await tx.$queryRaw`SELECT \`id\` FROM \`SalesTransactionOrder\` WHERE \`id\` = ${id} OR \`orderNo\` = ${id} ORDER BY \`id\` FOR UPDATE`
       const order = await tx.salesTransactionOrder.findFirst({ where: { OR: [{ id }, { orderNo: id }] } })
       if (!order) throw createHttpError(404, '销售交易订单不存在')
       if (order.status !== 'paid' || order.paidAmountCents <= order.refundedAmountCents) throw createHttpError(409, '订单必须在已支付且未全额退款后才能登记交付')
@@ -325,7 +325,7 @@ export async function registerAdminSalesOrderRoutes(app: FastifyInstance) {
         if (!transfer) throw createHttpError(409, '二手车或寄售订单必须先完成过户凭证复核后才能登记交付')
       }
       if (order.vehicleId) {
-        await tx.$queryRaw`SELECT "id" FROM "Vehicle" WHERE "id" = ${order.vehicleId} FOR UPDATE`
+        await tx.$queryRaw`SELECT \`id\` FROM \`Vehicle\` WHERE \`id\` = ${order.vehicleId} FOR UPDATE`
         const reservation = await tx.vehicleSalesReservation.findFirst({ where: { vehicleId: order.vehicleId, status: { in: ['active', 'sold'] } } })
         if (reservation && reservation.orderId !== order.id) throw createHttpError(409, '车辆已被其他销售订单占用，不能登记交付')
         if (order.listingId && !reservation) throw createHttpError(409, '请先锁定交付车辆再登记交付')
@@ -333,7 +333,7 @@ export async function registerAdminSalesOrderRoutes(app: FastifyInstance) {
       } else if (order.saleMode === 'preorder') throw createHttpError(409, '预售订单必须先关联真实交付车辆')
       if (order.listingId) await tx.salesListing.updateMany({ where: { id: order.listingId, status: 'reserved' }, data: { status: 'delivered' } })
       if (order.consignmentMandateId) {
-        await tx.$queryRaw`SELECT "id" FROM "ConsignmentMandate" WHERE "id" = ${order.consignmentMandateId} FOR UPDATE`
+        await tx.$queryRaw`SELECT \`id\` FROM \`ConsignmentMandate\` WHERE \`id\` = ${order.consignmentMandateId} FOR UPDATE`
         const changed = await tx.consignmentMandate.updateMany({ where: { id: order.consignmentMandateId, status: 'listed', vehicleId: order.vehicleId }, data: { status: 'sold' } })
         if (changed.count !== 1) throw createHttpError(409, '寄售委托状态已变化，请复核后交付')
       }
@@ -350,7 +350,7 @@ export async function registerAdminSalesOrderRoutes(app: FastifyInstance) {
     const body = z.object({ reference: z.string().trim().min(3).max(120), evidence: z.record(z.unknown()).default({}) }).strict().parse(request.body)
     assertVinFreeJson(body.evidence)
     const result = await app.prisma.$transaction(async tx => {
-      await tx.$queryRaw`SELECT "id" FROM "SalesTransactionOrder" WHERE "id" = ${id} OR "orderNo" = ${id} ORDER BY "id" FOR UPDATE`
+      await tx.$queryRaw`SELECT \`id\` FROM \`SalesTransactionOrder\` WHERE \`id\` = ${id} OR \`orderNo\` = ${id} ORDER BY \`id\` FOR UPDATE`
       const order = await tx.salesTransactionOrder.findFirst({ where: { OR: [{ id }, { orderNo: id }] } })
       if (!order) throw createHttpError(404, '销售交易订单不存在')
       if (order.status !== 'delivered') throw createHttpError(409, '订单必须先完成交付登记')

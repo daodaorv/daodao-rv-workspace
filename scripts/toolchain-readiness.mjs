@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { findDocker, findCompose, runSync } from './docker-utils.mjs'
+import { migrationStatus } from './dev-runtime-config.mjs'
 import { parseSimpleEnvSource } from './docker-backend.lib.mjs'
 import {
   getDefaultHBuilderXCandidates,
@@ -30,21 +30,9 @@ function loadWorkspaceEnv() {
   }
 }
 
-try {
-  const docker = findDocker()
-  const version = runSync(docker, ['--version'])
-  add('docker_cli', version.status === 0 ? 'ready' : 'blocked', version.stdout.trim() || version.stderr.trim())
-} catch (error) {
-  add('docker_cli', 'blocked', error.message)
-}
-
-try {
-  const compose = findCompose()
-  const version = runSync(compose.command, [...compose.prefixArgs, 'version'])
-  add('docker_compose', version.status === 0 ? 'ready' : 'blocked', version.stdout.trim() || version.stderr.trim())
-} catch (error) {
-  add('docker_compose', 'blocked', error.message)
-}
+add('node', 'ready', process.version)
+const database = migrationStatus(root)
+add('local_mysql', database.ok ? 'ready' : 'blocked', database.output)
 
 if (process.platform === 'win32') {
   const hbuilderx = resolveWindowsToolPath({

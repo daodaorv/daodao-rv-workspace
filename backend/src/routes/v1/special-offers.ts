@@ -23,10 +23,13 @@ import {
   parsePickupDateTime
 } from '../../services/special-offer-service.js'
 import { findActiveValueFeeByCode } from '../../services/value-fee-service.js'
+import { buildRentalValueFeeCharge, type RentalValueFeeCharge } from '../../services/rental-value-fee-pricing.js'
+import { createBusinessHttpError } from '../../lib/http-error.js'
 import { centsToYuan } from '../../services/wallet-service.js'
 import { resolveActiveCommissionPlan } from '../../services/commission-plan-service.js'
 import { resolveResourceAttribution } from '../../services/cooperation-attribution-service.js'
 import { resolveDistributionChannel } from '../../services/distribution-channel-service.js'
+import { listCustomerValueFeeOptions, quoteCustomerValueFees, type CustomerFeeSelection } from '../../services/customer-value-fee-service.js'
 
 const orderNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 6)
 
@@ -48,6 +51,8 @@ const calculatePriceSchema = z.object({
   pickupTime: z.string().trim().optional(),
   insuranceType: z.string().trim().optional(),
   selectedServices: z.array(z.string().trim().min(1)).max(10).optional(),
+  feeSelections: z.array(z.object({ feeId: z.string().min(1), version: z.coerce.number().int().min(1), quantity: z.coerce.number().int().min(1).max(100).optional() })).max(50).optional(),
+  quoteVersion: z.string().trim().length(64).optional(),
   couponCode: z.string().trim().optional(),
   contactInfo: z
     .object({
@@ -65,6 +70,8 @@ const createSpecialOfferOrderSchema = z.object({
   pickupTime: z.string().trim().optional(),
   insuranceType: z.string().trim().optional(),
   selectedServices: z.array(z.string().trim().min(1)).max(10).optional(),
+  feeSelections: z.array(z.object({ feeId: z.string().min(1), version: z.coerce.number().int().min(1), quantity: z.coerce.number().int().min(1).max(100).optional() })).max(50).optional(),
+  quoteVersion: z.string().trim().length(64).optional(),
   couponCode: z.string().trim().optional(),
   channelCode: z.string().trim().optional(),
   remarks: z.string().trim().optional(),
@@ -113,12 +120,17 @@ function toAmountPayload(price: ReturnType<typeof calculateSpecialOfferPrice>) {
   }
 }
 
-async function resolveSpecialOfferInsuranceRate(insuranceType?: string) {
+async function resolveSpecialOfferInsuranceRate(insuranceType: string | undefined, rentalDays: number, db: Prisma.TransactionClient | typeof prisma = prisma) {
   const normalized = normalizeInsuranceType(insuranceType)
   if (!normalized) return undefined
-  const fee = await findActiveValueFeeByCode(prisma, `rental-insurance-${normalized}`, 'rental')
+  const fee = await findActiveValueFeeByCode(db, `rental-insurance-${normalized}`, 'rental')
   if (!fee) throw new Error(`保险费用未在增值费用中心配置：${normalized}`)
-  return fee.priceCents
+  return buildRentalValueFeeCharge(fee, rentalDays)
+}
+
+async function resolveSpecialOfferCustomerFees(db: Prisma.TransactionClient | typeof prisma, selections: CustomerFeeSelection[], offer: { vehicleId: string; pickupStoreId: string; rentalDays: number }) {
+  const fees = await listCustomerValueFeeOptions(db, { businessLine: 'rental', scene: 'special-offer', storeId: offer.pickupStoreId, resourceType: 'vehicle', resourceId: offer.vehicleId })
+  return quoteCustomerValueFees({ businessLine: 'rental', scene: 'special-offer', storeId: offer.pickupStoreId, resourceType: 'vehicle', resourceId: offer.vehicleId, fees, measures: { days: offer.rentalDays }, selections })
 }
 
 async function resolveSpecialOfferCoupon(
@@ -205,19 +217,23 @@ export async function registerSpecialOfferRoutes(app: FastifyInstance) {
       return reply.status(409).send({ code: 409, message: availability?.message ?? '该日期已无可用名额', data: null })
     }
 
-    let insuranceFeePerDayCents: number | undefined
+    let dynamicFeeQuote: Awaited<ReturnType<typeof resolveSpecialOfferCustomerFees>> | undefined
+    let insuranceCharge: RentalValueFeeCharge | undefined
     try {
-      insuranceFeePerDayCents = await resolveSpecialOfferInsuranceRate(body.insuranceType)
+      if (body.feeSelections) dynamicFeeQuote = await resolveSpecialOfferCustomerFees(prisma, body.feeSelections, offer)
+      const selectedInsurance = dynamicFeeQuote?.items.find(item => item.feeType.toLowerCase().includes('insurance'))
+      insuranceCharge = selectedInsurance ? { feeId: selectedInsurance.feeId, code: selectedInsurance.code, version: selectedInsurance.version, pricingUnit: selectedInsurance.pricingUnit, priceCents: selectedInsurance.priceCents, maxDays: selectedInsurance.maxDays, rentalDays: offer.rentalDays, billableDays: selectedInsurance.pricingUnit === 'per_day' ? Math.min(offer.rentalDays, selectedInsurance.maxDays ?? offer.rentalDays) : null, quantity: selectedInsurance.quantity, amountCents: selectedInsurance.amountCents } : await resolveSpecialOfferInsuranceRate(body.insuranceType, offer.rentalDays)
+      if (body.quoteVersion && body.quoteVersion !== dynamicFeeQuote?.quoteVersion) return reply.status(409).send({ code: 409, message: '费用配置已变化，请重新确认报价', data: null })
     } catch (error) {
       return reply.status(400).send({ code: 400, message: error instanceof Error ? error.message : '保险费用未配置', data: null })
     }
-    const basePrice = calculateSpecialOfferPrice(offer, body.insuranceType, 0, insuranceFeePerDayCents)
+    const basePrice = calculateSpecialOfferPrice(offer, dynamicFeeQuote ? (insuranceCharge ? 'basic' : undefined) : body.insuranceType, 0, insuranceCharge?.priceCents, insuranceCharge?.amountCents)
     const couponResolution = await resolveSpecialOfferCoupon(request.user.sub, body.couponCode, basePrice.originalAmountCents)
     if (couponResolution && 'error' in couponResolution) {
       return reply.status(400).send({ code: 400, message: couponResolution.error, data: null })
     }
 
-    const price = calculateSpecialOfferPrice(offer, body.insuranceType, couponResolution?.discountCents ?? 0, insuranceFeePerDayCents)
+    const price = calculateSpecialOfferPrice(offer, dynamicFeeQuote ? (insuranceCharge ? 'basic' : undefined) : body.insuranceType, couponResolution?.discountCents ?? 0, insuranceCharge?.priceCents, insuranceCharge?.amountCents)
 
     return success({
       ...toAmountPayload(price),
@@ -225,6 +241,7 @@ export async function registerSpecialOfferRoutes(app: FastifyInstance) {
       rentalDays: offer.rentalDays,
       returnTime: addDays(pickupTime, offer.rentalDays).toISOString(),
       ...(couponResolution ? { coupon: toCouponPayload(couponResolution.coupon, couponResolution.discountCents) } : {})
+      ,valueFees: dynamicFeeQuote?.items ?? [], quoteVersion: dynamicFeeQuote?.quoteVersion ?? null
     })
   })
 
@@ -262,22 +279,29 @@ export async function registerSpecialOfferRoutes(app: FastifyInstance) {
     }
 
     const returnTime = addDays(pickupTime, offer.rentalDays)
-    let insuranceFeePerDayCents: number | undefined
+    let dynamicFeeQuote: Awaited<ReturnType<typeof resolveSpecialOfferCustomerFees>> | undefined
+    let insuranceCharge: RentalValueFeeCharge | undefined
     try {
-      insuranceFeePerDayCents = await resolveSpecialOfferInsuranceRate(body.insuranceType)
+      if (body.feeSelections) dynamicFeeQuote = await resolveSpecialOfferCustomerFees(prisma, body.feeSelections, offer)
+      const selectedInsurance = dynamicFeeQuote?.items.find(item => item.feeType.toLowerCase().includes('insurance'))
+      insuranceCharge = selectedInsurance ? { feeId: selectedInsurance.feeId, code: selectedInsurance.code, version: selectedInsurance.version, pricingUnit: selectedInsurance.pricingUnit, priceCents: selectedInsurance.priceCents, maxDays: selectedInsurance.maxDays, rentalDays: offer.rentalDays, billableDays: selectedInsurance.pricingUnit === 'per_day' ? Math.min(offer.rentalDays, selectedInsurance.maxDays ?? offer.rentalDays) : null, quantity: selectedInsurance.quantity, amountCents: selectedInsurance.amountCents } : await resolveSpecialOfferInsuranceRate(body.insuranceType, offer.rentalDays)
     } catch (error) {
       return reply.status(400).send({ code: 400, message: error instanceof Error ? error.message : '保险费用未配置', data: null })
     }
-    const basePrice = calculateSpecialOfferPrice(offer, body.insuranceType, 0, insuranceFeePerDayCents)
+    const basePrice = calculateSpecialOfferPrice(offer, dynamicFeeQuote ? (insuranceCharge ? 'basic' : undefined) : body.insuranceType, 0, insuranceCharge?.priceCents, insuranceCharge?.amountCents)
     const couponResolution = await resolveSpecialOfferCoupon(request.user.sub, body.couponCode, basePrice.originalAmountCents)
     if (couponResolution && 'error' in couponResolution) {
       return reply.status(400).send({ code: 400, message: couponResolution.error, data: null })
     }
 
-    const price = calculateSpecialOfferPrice(offer, body.insuranceType, couponResolution?.discountCents ?? 0, insuranceFeePerDayCents)
+    const price = calculateSpecialOfferPrice(offer, dynamicFeeQuote ? (insuranceCharge ? 'basic' : undefined) : body.insuranceType, couponResolution?.discountCents ?? 0, insuranceCharge?.priceCents, insuranceCharge?.amountCents)
 
     const createdOrder = await prisma.$transaction(async (tx) => {
-      const pricingSnapshot = await loadVehicleRentalQuote(tx, { vehicleId: offer.vehicleId, pickupTime, returnTime })
+      const frozenDynamic = body.feeSelections ? await resolveSpecialOfferCustomerFees(tx, body.feeSelections, offer) : undefined
+      const frozenInsurance = frozenDynamic?.items.find(item => item.feeType.toLowerCase().includes('insurance')) ?? await resolveSpecialOfferInsuranceRate(body.insuranceType, offer.rentalDays, tx)
+      if (body.feeSelections ? frozenDynamic?.quoteVersion !== dynamicFeeQuote?.quoteVersion : JSON.stringify(frozenInsurance) !== JSON.stringify(insuranceCharge)) throw createBusinessHttpError(409, '保险费用规则已变化，请重新确认报价')
+      const rentalPricing = await loadVehicleRentalQuote(tx, { vehicleId: offer.vehicleId, pickupTime, returnTime })
+      const pricingSnapshot = { ...rentalPricing, valueFees: frozenDynamic?.items ?? { insurance: insuranceCharge ?? null }, quoteVersion: frozenDynamic?.quoteVersion ?? body.quoteVersion ?? null }
       const orderNo = generateOrderNo()
       const commissionFeeItems = [
         { id: 'special_offer_package', feeType: 'rental_fee', name: '特惠套餐费用', amountCents: price.packageFeeCents - price.discountCents },

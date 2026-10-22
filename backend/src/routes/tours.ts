@@ -597,7 +597,7 @@ export async function registerAdminTourRoutes(app: FastifyInstance) {
     let updated
     try {
       updated = await app.prisma.$transaction(async tx => {
-        await tx.$queryRaw`SELECT "id" FROM "Tour" WHERE "id" = ${id} FOR UPDATE`
+        await tx.$queryRaw`SELECT \`id\` FROM \`Tour\` WHERE \`id\` = ${id} FOR UPDATE`
         const current = await tx.tour.findUniqueOrThrow({ where: { id } })
         const nextImages = insertImage(pickImages(current.images), uploaded.url)
         const saved = await tx.tour.update({
@@ -902,7 +902,7 @@ export async function registerAdminTourRoutes(app: FastifyInstance) {
     }
 
     const updated = await app.prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT "id" FROM "TourBookingRefund" WHERE "id" = ${refund.id} FOR UPDATE`
+      await tx.$queryRaw`SELECT \`id\` FROM \`TourBookingRefund\` WHERE \`id\` = ${refund.id} FOR UPDATE`
       const locked = await tx.tourBookingRefund.findUnique({ where: { id: refund.id }, include: { booking: { select: { id: true, orderNo: true, actualAmount: true, commissionFeeSnapshot: true } } } })
       if (!locked || locked.status !== 'pending') throw createHttpError(409, '退款申请已审核，不能重复处理')
       const next = await tx.tourBookingRefund.update({ where: { id: refund.id }, data: { status: body.action === 'approve' ? 'succeeded' : 'rejected', reviewRemark: body.remark ?? null, reviewedAt: new Date(), reviewedById: request.user.sub } })

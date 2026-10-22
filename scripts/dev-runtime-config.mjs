@@ -30,6 +30,14 @@ export function readCommand(command, args, cwd) {
 }
 
 export function migrationStatus(root) {
+  let configured
+  try {
+    const file = parseEnv(readFileSync(path.join(root, 'backend/.env'), 'utf8'))
+    configured = new URL(process.env.DATABASE_URL ?? file.DATABASE_URL)
+    if (configured.protocol !== 'mysql:' || !['localhost', '127.0.0.1', '[::1]'].includes(configured.hostname) || decodeURIComponent(configured.pathname) !== '/daodao_dev') throw new Error('invalid local target')
+  } catch {
+    return { ok: false, output: '请在 backend/.env 配置本地 MySQL daodao_dev 数据库连接。连接信息不会打印。' }
+  }
   const result = readCommand(process.execPath, [
     'node_modules/prisma/build/index.js', 'migrate', 'status', '--schema', 'prisma/schema.prisma'
   ], path.join(root, 'backend'))

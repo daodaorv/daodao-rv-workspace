@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { readRuntimeConfig, readCommand, migrationStatus, probe } from './dev-runtime-config.mjs'
+import { readRuntimeConfig, migrationStatus, probe } from './dev-runtime-config.mjs'
 
 const rootPath = fileURLToPath(new URL('..', import.meta.url))
 const children = []
@@ -45,13 +45,6 @@ async function waitReady(url, timeoutMs) {
 
 try {
   const config = readRuntimeConfig(rootPath)
-  if (!readCommand('docker', ['info', '--format', '{{.ServerVersion}}'], rootPath).ok) {
-    throw new Error('Docker 不可用，请先检查 Docker Desktop 和 Linux 引擎。')
-  }
-  const postgres = readCommand(process.execPath, ['scripts/docker-compose.mjs', 'ps', '--status', 'running', '--services', 'postgres'], rootPath)
-  if (!postgres.ok || !postgres.output.split(/\s+/).includes('postgres')) {
-    throw new Error('PostgreSQL 容器未运行，请先检查本地数据库服务；本启动器不会启动或重启容器。')
-  }
   const migration = migrationStatus(rootPath)
   if (!migration.ok) throw new Error(migration.output)
   if ((await probe(config.readyUrl)).ok || (await probe(config.adminUrl)).ok) {

@@ -5,4 +5,6 @@ if (process.env.VITEST || process.env.NODE_ENV === 'test') {
   assertTestDataMutationAllowed()
 }
 
-export const prisma = new PrismaClient()
+// Preserve PostgreSQL's READ COMMITTED contract: a read after acquiring a
+// transaction lock must observe the preceding holder's committed writes.
+export const prisma = new PrismaClient({ transactionOptions: { isolationLevel: 'ReadCommitted' } })

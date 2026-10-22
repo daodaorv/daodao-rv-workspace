@@ -80,7 +80,7 @@ export async function registerVehicleOperatingAssignmentRoutes(app: FastifyInsta
     const body = assignmentInput.parse(request.body)
     try {
       const saved = await app.prisma.$transaction(async tx => {
-        await tx.$queryRaw`SELECT "id" FROM "Vehicle" WHERE "id" = ${body.vehicleId} FOR UPDATE`
+        await tx.$queryRaw`SELECT \`id\` FROM \`Vehicle\` WHERE \`id\` = ${body.vehicleId} FOR UPDATE`
         const vehicle = await tx.vehicle.findUnique({ where: { id: body.vehicleId }, select: { id: true } })
         if (!vehicle) throw createHttpError(404, '车辆不存在')
         const partner = await tx.cooperationPartner.findFirst({ where: { id: body.partnerId, status: 'active', AND: [{ roles: { some: { role: 'agency', status: 'active' } } }, { roles: { some: { role: 'operator', status: 'active' } } }] }, select: { id: true } })
@@ -104,7 +104,7 @@ export async function registerVehicleOperatingAssignmentRoutes(app: FastifyInsta
     const saved = await app.prisma.$transaction(async tx => {
       const current = await tx.vehicleOperatingAssignment.findUnique({ where: { id }, select: { vehicleId: true, endedAt: true } })
       if (!current || current.endedAt) throw createHttpError(409, '经营分配不存在或已结束')
-      await tx.$queryRaw`SELECT "id" FROM "Vehicle" WHERE "id" = ${current.vehicleId} FOR UPDATE`
+      await tx.$queryRaw`SELECT \`id\` FROM \`Vehicle\` WHERE \`id\` = ${current.vehicleId} FOR UPDATE`
       const partner = await tx.cooperationPartner.findFirst({ where: { id: body.partnerId, status: 'active', AND: [{ roles: { some: { role: 'agency', status: 'active' } } }, { roles: { some: { role: 'operator', status: 'active' } } }] }, select: { id: true } })
       if (!partner) throw createHttpError(400, '经营代理商不存在或未登记代理商、代运营身份')
       await tx.vehicleOperatingAssignment.update({ where: { id }, data: { endedAt: new Date(), endedById: request.user.sub, endReason: '转配：' + body.reason } })
@@ -121,7 +121,7 @@ export async function registerVehicleOperatingAssignmentRoutes(app: FastifyInsta
     const updated = await app.prisma.$transaction(async tx => {
       const current = await tx.vehicleOperatingAssignment.findUnique({ where: { id } })
       if (!current || current.endedAt) throw createHttpError(409, '经营分配不存在或已结束')
-      await tx.$queryRaw`SELECT "id" FROM "Vehicle" WHERE "id" = ${current.vehicleId} FOR UPDATE`
+      await tx.$queryRaw`SELECT \`id\` FROM \`Vehicle\` WHERE \`id\` = ${current.vehicleId} FOR UPDATE`
       const result = await tx.vehicleOperatingAssignment.updateMany({ where: { id, endedAt: null }, data: { endedAt: new Date(), endedById: request.user.sub, endReason: reason } })
       if (!result.count) throw createHttpError(409, '经营分配已变更，请刷新重试')
       return tx.vehicleOperatingAssignment.findUniqueOrThrow({ where: { id } })

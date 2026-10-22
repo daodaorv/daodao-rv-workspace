@@ -8,7 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 
 import { assertTestDataMutationAllowed } from '../backend/src/lib/test-data-mutation-guard.js'
 
-const TEST_DATABASE_URL = 'postgresql://tester:secret@127.0.0.1:5432/daodao_test?schema=public'
+const TEST_DATABASE_URL = 'mysql://tester:secret@127.0.0.1:3306/daodao_test'
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const node = process.execPath
 const tsxCli = path.join(root, 'backend/node_modules/tsx/dist/cli.cjs')
@@ -20,7 +20,7 @@ function runUnsafeMutationScript(entry, { env = {}, nodeArgs = [] } = {}) {
     env: {
       ...process.env,
       NODE_ENV: 'test',
-      DATABASE_URL: 'postgresql://tester:secret@127.0.0.1:1/daodao_dev?schema=public',
+      DATABASE_URL: 'mysql://tester:secret@127.0.0.1:1/daodao_dev',
       npm_execpath: node,
       TEST_DATABASE_URL: '',
       ALLOW_TEST_DATA_MUTATION: 'true',
@@ -66,7 +66,7 @@ test('rejects test data mutation for a non-test database', () => {
   assert.throws(
     () => assertTestDataMutationAllowed({
       NODE_ENV: 'test',
-      DATABASE_URL: 'postgresql://tester:secret@127.0.0.1:5432/daodao_dev?schema=public',
+      DATABASE_URL: 'mysql://tester:secret@127.0.0.1:3306/daodao_dev',
       ALLOW_TEST_DATA_MUTATION: 'true'
     }),
     /\*_test_run_\* database/
@@ -109,7 +109,7 @@ test('allows mutation in a uniquely named temporary test database', () => {
   assert.equal(
     assertTestDataMutationAllowed({
       NODE_ENV: 'test',
-      DATABASE_URL: 'postgresql://tester:secret@127.0.0.1:5432/daodao_test_run_run-abc123',
+      DATABASE_URL: 'mysql://tester:secret@127.0.0.1:3306/daodao_test_run_run-abc123',
       ALLOW_TEST_DATA_MUTATION: 'true'
     }).databaseName,
     'daodao_test_run_run-abc123'
@@ -124,7 +124,7 @@ for (const entry of ['backend/prisma/seed.ts', 'backend/prisma/manual-verificati
       env: {
         ...process.env,
         NODE_ENV: 'test',
-        DATABASE_URL: 'postgresql://tester:secret@127.0.0.1:1/daodao_dev?schema=public',
+        DATABASE_URL: 'mysql://tester:secret@127.0.0.1:1/daodao_dev',
         ALLOW_TEST_DATA_MUTATION: 'true'
       },
       timeout: 10_000
@@ -163,7 +163,7 @@ test('hosting cleanup recognizes a canonical-equivalent direct-run path', () => 
     env: {
       ...process.env,
       NODE_ENV: 'test',
-      DATABASE_URL: 'postgresql://tester:secret@127.0.0.1:1/daodao_dev?schema=public',
+      DATABASE_URL: 'mysql://tester:secret@127.0.0.1:1/daodao_dev',
       TEST_DATABASE_URL: '',
       ALLOW_TEST_DATA_MUTATION: 'true'
     },
@@ -203,7 +203,7 @@ export async function resolve(specifier, context, nextResolve) {
     const control = runUnsafeMutationScript('scripts/reset-test-database.mjs', {
       env: {
         EXTERNAL_COMMAND_MARKER: marker,
-        TEST_DATABASE_URL: 'postgresql://tester:secret@127.0.0.1:5432/daodao_test_run_guard123?schema=public'
+        TEST_DATABASE_URL: 'mysql://tester:secret@127.0.0.1:3306/daodao_test_run_guard123'
       },
       nodeArgs: loaderArgs
     })

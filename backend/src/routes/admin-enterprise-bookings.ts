@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify'
+import { insensitiveWhere } from '../lib/mysql-search.js'
 import { z } from 'zod'
 import { success } from '../lib/response.js'
 import {
@@ -100,20 +101,13 @@ async function resolveRequestAccountId(app: FastifyInstance, accountId?: string)
   return fallback.id
 }
 
-function buildEnterpriseBookingWhere(query: z.infer<typeof listEnterpriseBookingQuerySchema>) {
+async function buildEnterpriseBookingWhere(app: FastifyInstance, query: z.infer<typeof listEnterpriseBookingQuerySchema>) {
   return {
     ...(query.status && query.status !== 'all' ? { status: query.status } : {}),
     ...(query.businessScenario && query.businessScenario !== 'all' ? { businessScenario: query.businessScenario } : {}),
     ...(query.settlementStatus && query.settlementStatus !== 'all' ? { settlementStatus: query.settlementStatus } : {}),
     ...(query.keyword
-      ? {
-          OR: [
-            { requestNo: { contains: query.keyword, mode: 'insensitive' as const } },
-            { companyName: { contains: query.keyword, mode: 'insensitive' as const } },
-            { contactName: { contains: query.keyword, mode: 'insensitive' as const } },
-            { contactPhone: { contains: query.keyword, mode: 'insensitive' as const } }
-          ]
-        }
+      ? await insensitiveWhere(app.prisma, 'EnterpriseBookingRequest', ['requestNo', 'companyName', 'contactName', 'contactPhone'], query.keyword)
       : {})
   }
 }
@@ -122,7 +116,7 @@ export async function registerAdminEnterpriseBookingRoutes(app: FastifyInstance)
   app.get('/v1/enterprise-bookings', { preHandler: [app.authenticate] }, async (request) => {
     ensurePcAdminUser(request)
     const query = listEnterpriseBookingQuerySchema.parse(request.query)
-    const where = buildEnterpriseBookingWhere(query)
+    const where = await buildEnterpriseBookingWhere(app, query)
     const skip = (query.page - 1) * query.pageSize
 
     const [total, requests, grouped] = await Promise.all([

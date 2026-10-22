@@ -303,7 +303,7 @@ export async function promoteDraftAssets(input: PromoteDraftAssetsInput) {
     // same row, so a preselected expired draft cannot delete objects while a
     // promotion is in flight.
     await runTransaction(input.prisma, async tx => {
-      if (typeof tx.$queryRaw === 'function') await tx.$queryRaw`SELECT "id" FROM "MediaUploadSession" WHERE "id" = ${input.sessionId} FOR UPDATE`
+      if (typeof tx.$queryRaw === 'function') await tx.$queryRaw`SELECT \`id\` FROM \`MediaUploadSession\` WHERE \`id\` = ${input.sessionId} FOR UPDATE`
       const latest = await tx.mediaUploadSession.findUnique({ where: { id: input.sessionId } })
       if (!latest || latest.createdBy !== input.actorId || latest.expiresAt.getTime() <= Date.now()) throw new MediaUploadSessionError(409, '上传会话已被其他请求处理')
       if (latest.status === 'promoting' && latest.ownerType === input.ownerType && latest.ownerId === input.ownerId) throw new MediaUploadPromotionInFlight()
@@ -318,7 +318,7 @@ export async function promoteDraftAssets(input: PromoteDraftAssetsInput) {
       moved.push({ sourceKey: plan.sourceKey, targetKey: plan.targetKey, mimeType: plan.asset.mimeType })
     }
     const result = await runTransaction(input.prisma, async tx => {
-      if (typeof tx.$queryRaw === 'function') await tx.$queryRaw`SELECT "id" FROM "MediaUploadSession" WHERE "id" = ${input.sessionId} FOR UPDATE`
+      if (typeof tx.$queryRaw === 'function') await tx.$queryRaw`SELECT \`id\` FROM \`MediaUploadSession\` WHERE \`id\` = ${input.sessionId} FOR UPDATE`
       const latest = await tx.mediaUploadSession.findUnique({ where: { id: input.sessionId }, include: { assets: true } })
       if (!latest || latest.createdBy !== input.actorId || latest.status !== 'promoting') throw new MediaUploadSessionError(409, '上传会话已被其他请求处理')
       if ((latest.ownerType && latest.ownerType !== input.ownerType) || (latest.ownerId && latest.ownerId !== input.ownerId)) throw new MediaUploadSessionError(409, '上传会话业务实体已被其他请求占用')
@@ -352,7 +352,7 @@ export async function promoteDraftAssets(input: PromoteDraftAssetsInput) {
     } else if (promotionClaimed) {
       try {
         await runTransaction(input.prisma, async tx => {
-          if (typeof tx.$queryRaw === 'function') await tx.$queryRaw`SELECT "id" FROM "MediaUploadSession" WHERE "id" = ${input.sessionId} FOR UPDATE`
+          if (typeof tx.$queryRaw === 'function') await tx.$queryRaw`SELECT \`id\` FROM \`MediaUploadSession\` WHERE \`id\` = ${input.sessionId} FOR UPDATE`
           const latest = await tx.mediaUploadSession.findUnique({ where: { id: input.sessionId } })
           if (latest?.status === 'promoting') await tx.mediaUploadSession.update({ where: { id: input.sessionId }, data: { status: 'draft', ownerType: null, ownerId: null } })
         })
@@ -398,7 +398,7 @@ export async function cleanupExpiredMediaUploadSessions(
   const result: MediaSessionCleanupResult = { inspected: sessions.length, cleanedAssets: 0, cleanedSessions: 0, retryable: 0, dryRun, failed: [] }
   for (const session of sessions) {
     const cleanSession = async (db: any) => {
-      if (typeof db.$queryRaw === 'function') await db.$queryRaw`SELECT "id" FROM "MediaUploadSession" WHERE "id" = ${session.id} FOR UPDATE`
+      if (typeof db.$queryRaw === 'function') await db.$queryRaw`SELECT \`id\` FROM \`MediaUploadSession\` WHERE \`id\` = ${session.id} FOR UPDATE`
       const latest = typeof db.mediaUploadSession.findUnique === 'function'
         ? await db.mediaUploadSession.findUnique({ where: { id: session.id } })
         : session
@@ -415,7 +415,7 @@ export async function cleanupExpiredMediaUploadSessions(
           if (activeJobs.some((job: { plan?: unknown }) => Array.isArray(job.plan) && job.plan.some((plan: { sessionId?: unknown }) => plan.sessionId === latest.id))) return
         }
       }
-      if (typeof db.$queryRaw === 'function') await db.$queryRaw`SELECT "id" FROM "FileAsset" WHERE "uploadSessionId" = ${session.id} FOR UPDATE`
+      if (typeof db.$queryRaw === 'function') await db.$queryRaw`SELECT \`id\` FROM \`FileAsset\` WHERE \`uploadSessionId\` = ${session.id} FOR UPDATE`
       const assets = await db.fileAsset.findMany({ where: { uploadSessionId: session.id }, select: { id: true, objectKey: true, filename: true } })
       let sessionFailed = false
       let hasReferencedAssets = false

@@ -59,7 +59,7 @@ export function registerSupplierRecoveryRoutes(app: FastifyInstance, authorize: 
     if (new Date(body.receivedAt).getTime() > Date.now()) throw createHttpError(400, '到账时间不能晚于当前时间')
     try {
       return success(await app.prisma.$transaction(async tx => {
-        await tx.$queryRaw`SELECT "id" FROM "SupplierSettlement" WHERE "id" = ${id} FOR UPDATE`
+        await tx.$queryRaw`SELECT \`id\` FROM \`SupplierSettlement\` WHERE \`id\` = ${id} FOR UPDATE`
         const existing = await tx.supplierSettlementRecovery.findUnique({ where: { settlementId_reference: { settlementId: id, reference: body.reference } } })
         if (existing) {
           if (existing.status === 'reversed') throw createHttpError(409, '该流水对应记录已冲正，请使用新的可追溯登记编号')
@@ -83,7 +83,7 @@ export function registerSupplierRecoveryRoutes(app: FastifyInstance, authorize: 
     const { id, recoveryId } = params.extend({ recoveryId: z.string().min(1) }).parse(request.params)
     const body = z.object({ reason: z.string().trim().min(1).max(1000) }).strict().parse(request.body)
     return success(await app.prisma.$transaction(async tx => {
-      await tx.$queryRaw`SELECT "id" FROM "SupplierSettlement" WHERE "id" = ${id} FOR UPDATE`
+      await tx.$queryRaw`SELECT \`id\` FROM \`SupplierSettlement\` WHERE \`id\` = ${id} FOR UPDATE`
       const recovery = await tx.supplierSettlementRecovery.findFirst({ where: { id: recoveryId, settlementId: id } })
       if (!recovery) throw createHttpError(404, '退回款记录不存在')
       if (recovery.status !== 'approved') throw createHttpError(409, '仅已核销记录可冲正，不能重复冲正')
@@ -97,7 +97,7 @@ export function registerSupplierRecoveryRoutes(app: FastifyInstance, authorize: 
     const { id, recoveryId } = params.extend({ recoveryId: z.string().min(1) }).parse(request.params)
     const body = z.object({ approved: z.boolean(), reason: z.string().trim().min(1).max(1000) }).strict().parse(request.body)
     return success(await app.prisma.$transaction(async tx => {
-      await tx.$queryRaw`SELECT "id" FROM "SupplierSettlement" WHERE "id" = ${id} FOR UPDATE`
+      await tx.$queryRaw`SELECT \`id\` FROM \`SupplierSettlement\` WHERE \`id\` = ${id} FOR UPDATE`
       const recovery = await tx.supplierSettlementRecovery.findFirst({ where: { id: recoveryId, settlementId: id } })
       if (!recovery) throw createHttpError(404, '退回款记录不存在')
       if (recovery.status !== 'pending') throw createHttpError(409, '退回款记录已复核')

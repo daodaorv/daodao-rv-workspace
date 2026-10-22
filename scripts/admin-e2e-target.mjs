@@ -1,4 +1,4 @@
-const TEMPORARY_DATABASE_PREFIX = 'daodao_test_run_'
+import { assertSafeIsolatedDatabaseName } from './isolated-http-test.lib.mjs'
 
 function readDatabaseName(databaseUrl) {
   let parsed
@@ -6,6 +6,9 @@ function readDatabaseName(databaseUrl) {
     parsed = new URL(databaseUrl)
   } catch {
     throw new Error('PC E2E TEST_DATABASE_URL must be a valid URL')
+  }
+  if (parsed.protocol !== 'mysql:' || !['localhost', '127.0.0.1', '[::1]'].includes(parsed.hostname)) {
+    throw new Error('PC E2E requires a local MySQL temporary database')
   }
   return decodeURIComponent(parsed.pathname.split('/').filter(Boolean).at(-1) ?? '')
 }
@@ -27,19 +30,19 @@ export function resolveAdminE2ETarget(sourceEnv = process.env) {
   } catch {
     throw new Error('PC E2E API target must be a valid URL')
   }
-  if (!['http:', 'https:'].includes(parsed.protocol) || parsed.port === '3001') {
+  if (!['http:', 'https:'].includes(parsed.protocol) || !['localhost', '127.0.0.1', '[::1]'].includes(parsed.hostname) || ['3001', '3201', sourceEnv.BACKEND_PORT].includes(parsed.port)) {
     throw new Error('PC E2E cannot target the development backend')
   }
   if (!apiBaseUrl.endsWith('/api')) throw new Error('PC E2E API target must end with /api')
 
   const backendPort = Number(sourceEnv.ADMIN_CONSOLE_E2E_BACKEND_PORT ?? parsed.port)
-  if (!Number.isInteger(backendPort) || backendPort <= 0 || backendPort === 3001) {
+  if (!Number.isInteger(backendPort) || backendPort <= 0 || backendPort > 65535 || String(backendPort) !== parsed.port || ['3001', '3201', sourceEnv.BACKEND_PORT].includes(String(backendPort))) {
     throw new Error('PC E2E backend port must be an isolated non-development port')
   }
 
   const databaseUrl = String(sourceEnv.TEST_DATABASE_URL ?? '')
   const databaseName = readDatabaseName(databaseUrl)
-  if (!databaseName.startsWith(TEMPORARY_DATABASE_PREFIX)) {
+  try { assertSafeIsolatedDatabaseName(databaseName) } catch {
     throw new Error('PC E2E must target a registered temporary database')
   }
   if (!sourceEnv.ISOLATED_TEST_TOKEN) {

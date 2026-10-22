@@ -10,8 +10,13 @@ import { get, post } from '@/utils/request'
 import { logger } from '@/utils/logger'
 import { API_BASE_URL } from '@/config/api'
 import { uploadAssetResult, type UploadAssetResult } from '@/api/upload'
+import { NEXT_API_BASE_URL } from '@/config/api'
+import { nextApiRequest } from '@/utils/next-api-routing'
+import { buildFeeSelections } from '@/utils/value-fee-contract'
+import { buildNextRentalCreatePayload, canUseNextRentalCreate, normalizeNextRentalList, normalizeNextRentalOrder, normalizeNextRentalPrice } from '@/utils/rental-next-adapter'
 
 const MAX_ORDER_LIST_LIMIT = 50
+type RentalNextPayload = Record<string, unknown>
 
 type OrderListQuery = {
   status?: string
@@ -49,11 +54,17 @@ function normalizeOrderListResponse(payload: OrderListResponse): OrderListRespon
 
 export function calculatePrice(data: CalculatePriceParams) {
   logger.debug('计算订单价格', data)
-  return post<PriceDetail>('/v1/orders/calculate-price', data).then((response) => response.data)
+  const call = NEXT_API_BASE_URL ? nextApiRequest<RentalNextPayload>({ url: '/v1/orders/calculate-price', method: 'POST', data }) : post<PriceDetail>('/v1/orders/calculate-price', data)
+  return call.then((response) => NEXT_API_BASE_URL ? normalizeNextRentalPrice(response.data as RentalNextPayload) : response.data as PriceDetail)
 }
+
+export { buildFeeSelections }
 
 export function createOrder(data: CreateOrderParams) {
   logger.debug('创建订单', data)
+  if (NEXT_API_BASE_URL && canUseNextRentalCreate(data)) {
+    return nextApiRequest<RentalNextPayload>({ url: '/v1/orders', method: 'POST', data: buildNextRentalCreatePayload(data, Number(data.totalAmount), String(data.priceVersion), String(data.idempotencyKey)) }).then(response => normalizeNextRentalOrder(response.data as RentalNextPayload))
+  }
   return post<OrderRecord>('/v1/orders', data).then((response) => response.data)
 }
 
@@ -64,6 +75,9 @@ export function getOrders(params?: OrderListQuery) {
 export function getUserOrders(params?: OrderListQuery) {
   const normalizedParams = normalizeOrderListParams(params)
   logger.debug('获取用户订单列表', normalizedParams)
+  if (NEXT_API_BASE_URL) {
+    return nextApiRequest<RentalNextPayload>({ url: '/v1/orders', method: 'GET', data: normalizedParams }).then(response => normalizeNextRentalList(response.data as RentalNextPayload))
+  }
   return get<OrderListResponse>('/v1/orders', normalizedParams).then((response) => normalizeOrderListResponse(response.data))
 }
 
@@ -74,6 +88,9 @@ export function getOrderStatusList() {
 
 export function getOrderDetail(orderIdOrOrderNo: string) {
   logger.debug('获取订单详情', { orderIdOrOrderNo })
+  if (NEXT_API_BASE_URL) {
+    return nextApiRequest<RentalNextPayload>({ url: `/v1/orders/${encodeURIComponent(orderIdOrOrderNo)}`, method: 'GET' }).then(response => normalizeNextRentalOrder(response.data as RentalNextPayload))
+  }
   return get<OrderRecord>(`/v1/orders/${orderIdOrOrderNo}`).then((response) => response.data)
 }
 

@@ -277,7 +277,7 @@ export async function registerOpsServiceWorkOrderRoutes(app: FastifyInstance) {
       await requireExecutorDirectory(app, request.user.sub, { ...workOrder, serviceType: workOrder.serviceCode ?? workOrder.serviceType });
       if (workOrder.status !== "returned_for_rework") throw createHttpError(409, "只有退回整改工单可以重新接单");
       await app.prisma.$transaction(async tx => {
-        await tx.$queryRaw`SELECT "id" FROM "ServiceWorkOrder" WHERE "id" = ${id} FOR UPDATE`;
+        await tx.$queryRaw`SELECT \`id\` FROM \`ServiceWorkOrder\` WHERE \`id\` = ${id} FOR UPDATE`;
         const row = await tx.serviceWorkOrder.updateMany({
           where: { id, executorDirectoryId: workOrder.executorDirectoryId, status: "returned_for_rework", OR: [{ assigneeId: null }, { assigneeId: request.user.sub }] },
           data: { status: "accepted", assigneeId: request.user.sub, acceptedAt: new Date(), acceptedById: request.user.sub },

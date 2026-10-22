@@ -1,3 +1,4 @@
+import { acquireTransactionLock } from '../lib/transaction-lock.js'
 import { randomBytes } from 'node:crypto'
 import type { Prisma } from '@prisma/client'
 import { prisma } from '../lib/prisma.js'
@@ -13,7 +14,7 @@ export type PaymentBusiness = 'order' | 'campsite' | 'tour'
 const businessTables = { order: 'Order', campsite: 'CampsiteBooking', tour: 'TourBooking' } as const
 type Tx = Prisma.TransactionClient
 export async function lockPaymentBusiness(tx: Tx, business: PaymentBusiness, id: string, requirePending = false) {
-  const rows = await tx.$queryRawUnsafe<{ id: string; status: string }[]>(`SELECT "id", "status" FROM "${businessTables[business]}" WHERE "id" = $1 FOR UPDATE`, id)
+  const rows = await tx.$queryRawUnsafe<{ id: string; status: string }[]>(`SELECT \`id\`, \`status\` FROM \`${businessTables[business]}\` WHERE \`id\` = ? FOR UPDATE`, id)
   if (requirePending && rows[0]?.status !== (business === 'order' ? 'pending' : 'pending_payment')) {
     throw paymentError('当前订单状态不可支付', 409)
   }
@@ -116,7 +117,7 @@ export async function createOnlinePayment(input: {
 export async function settleOnlinePayment(notice: PaymentNotice) {
   return prisma.$transaction(async (tx) => {
     // Serialize reuse of a channel transaction across every business table.
-    await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtextextended(${`${notice.provider}:${notice.transactionId}`}, 0))`
+    await acquireTransactionLock(tx, `${notice.provider}:${notice.transactionId}`)
     const rental = await tx.payment.findUnique({ where: { paymentNo: notice.paymentNo } })
     const campsite = rental ? null : await tx.campsiteBookingPayment.findUnique({ where: { paymentNo: notice.paymentNo } })
     const tour = rental || campsite ? null : await tx.tourBookingPayment.findUnique({ where: { paymentNo: notice.paymentNo } })
@@ -176,7 +177,7 @@ export async function settleOnlinePayment(notice: PaymentNotice) {
 
 export async function settleOnlineRefund(notice: RefundNotice) {
   return prisma.$transaction(async tx => {
-    await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtextextended(${`refund:${notice.provider}:${notice.refundNo}`}, 0))`
+    await acquireTransactionLock(tx, `refund:${notice.provider}:${notice.refundNo}`)
     const refund = await tx.paymentRefund.findUnique({ where: { refundNo: notice.refundNo }, include: { payment: true, order: true } })
     if (!refund) throw paymentError('退款单不存在', 404)
     if (refund.payment.paymentMethod !== notice.provider || refund.paymentNo !== notice.paymentNo || refund.amount !== notice.amount) throw paymentError('退款通知与退款单不匹配', 409)

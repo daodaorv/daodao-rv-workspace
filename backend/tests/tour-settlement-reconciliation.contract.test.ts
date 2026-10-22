@@ -4,7 +4,10 @@ import { calculateCommissionAllocations } from '../src/services/commission-calcu
 
 describe('旅游结算台账契约', () => {
   it('keeps supplier cost private while commission uses only commissionable fees', async () => {
-    const tx: any = { supplierSettlement: { createMany: vi.fn().mockResolvedValue({ count: 1 }) } }
+    const tx: any = {
+      $executeRaw: vi.fn().mockResolvedValue(1),
+      supplierSettlement: { createMany: vi.fn().mockResolvedValue({ count: 1 }) }
+    }
     const result = calculateCommissionAllocations({ feeItems: [
       { id: 'adult', feeType: 'adult_fee', name: '成人费', amountCents: 10000, excludeFromCommission: false },
       { id: 'insurance', feeType: 'insurance_fee', name: '保险费', amountCents: 2000, excludeFromCommission: true }
