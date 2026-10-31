@@ -6,7 +6,6 @@ import { prisma } from '../../lib/prisma.js'
 import { success } from '../../lib/response.js'
 import { settleFirstOrderInviteReward } from '../../services/invite-reward-service.js'
 import { applyWalletOrderPayment, centsToYuan, yuanToCents } from '../../services/wallet-service.js'
-import { settleOrderCommission } from '../../services/commission-settlement-service.js'
 import { matchesMediaObjectKey } from '../../lib/media-key.js'
 import { resolveOssConfig } from '../../services/oss-config-service.js'
 
@@ -259,8 +258,6 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
               status: orderResult.order.status === 'confirmed' ? 'confirmed' : 'paid'
             }
           })
-
-          await settleOrderCommission(tx, orderResult.order, createdPayment.paidAt ?? new Date())
 
           await settleFirstOrderInviteReward(tx, {
             invitedAccountId: orderResult.order.accountId,

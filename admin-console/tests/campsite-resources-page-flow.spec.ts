@@ -12,7 +12,6 @@ import {
   createCampsiteResourceForm,
   createCampsiteSiteTypeForm,
   evaluateCampsiteResourcesLoad,
-  getSupplierSummaryLabel,
   normalizeCampsiteCalendarItemsPayload,
   normalizeCampsiteDetailPayload,
   normalizeCampsiteResourceFilter,
@@ -34,9 +33,6 @@ describe('campsite resources page flow', () => {
           id: ' campsite_001 ',
           cityId: ' 330100 ',
           cityName: ' 杭州 ',
-          supplierType: ' agency ',
-          supplierName: ' 湖旅营地运营 ',
-          supplierProductName: ' 千岛湖营位套餐 ',
           name: ' 千岛湖房车营地 ',
           type: ' lake ',
           minPrice: 280,
@@ -59,12 +55,6 @@ describe('campsite resources page flow', () => {
         id: 'campsite_001',
         cityId: '330100',
         cityName: '杭州',
-        supplierType: 'agency',
-        supplierName: '湖旅营地运营',
-        supplierContactName: '',
-        supplierContactPhone: '',
-        supplierProductName: '千岛湖营位套餐',
-        supplierProductCode: '',
         name: '千岛湖房车营地',
         type: 'lake',
         minPrice: 280,
@@ -81,12 +71,6 @@ describe('campsite resources page flow', () => {
 
     const detail = normalizeCampsiteDetailPayload({
       id: 'campsite_001',
-      supplierType: ' partner ',
-      supplierName: ' 营地合作商 ',
-      supplierContactName: ' 王经理 ',
-      supplierContactPhone: ' 13800000000 ',
-      supplierProductName: ' 湖景露营位 ',
-      supplierProductCode: ' CAMP-LAKE-001 ',
       name: '千岛湖房车营地',
       minPrice: 280,
       isHot: true,
@@ -109,9 +93,6 @@ describe('campsite resources page flow', () => {
     })
 
     expect(detail.tags).toEqual(['湖景'])
-    expect(detail.supplierType).toBe('partner')
-    expect(detail.supplierName).toBe('营地合作商')
-    expect(detail.supplierProductCode).toBe('CAMP-LAKE-001')
     expect(detail.facilities).toEqual([{ name: '补给站', icon: 'shop' }])
     expect(detail.siteTypes[0]).toMatchObject({
       id: 'site_001',
@@ -124,12 +105,6 @@ describe('campsite resources page flow', () => {
   it('builds campsite resource and site type edit forms', () => {
     const detail = normalizeCampsiteDetailPayload({
       id: 'campsite_001',
-      supplierType: ' agency ',
-      supplierName: ' 湖旅营地运营 ',
-      supplierContactName: ' 张主管 ',
-      supplierContactPhone: ' 13900000000 ',
-      supplierProductName: ' 湖景营位套餐 ',
-      supplierProductCode: ' CAMP-SET-01 ',
       minPrice: 280,
       isHot: true,
       status: 'active',
@@ -143,12 +118,6 @@ describe('campsite resources page flow', () => {
     })
 
     expect(createCampsiteResourceForm(detail)).toMatchObject({
-      supplierType: 'agency',
-      supplierName: '湖旅营地运营',
-      supplierContactName: '张主管',
-      supplierContactPhone: '13900000000',
-      supplierProductName: '湖景营位套餐',
-      supplierProductCode: 'CAMP-SET-01',
       minPrice: 280,
       isHot: true,
       status: 'active',
@@ -184,12 +153,6 @@ describe('campsite resources page flow', () => {
         activeCampsiteId: '',
         campsiteId: ' campsite_001 ',
         form: {
-          supplierType: ' other ',
-          supplierName: ' 第三方营地供应商 ',
-          supplierContactName: ' 李经理 ',
-          supplierContactPhone: ' 13700000000 ',
-          supplierProductName: ' 亲子营位 ',
-          supplierProductCode: ' CAMP-KID-001 ',
           minPrice: 299,
           isHot: false,
           status: 'inactive',
@@ -206,12 +169,6 @@ describe('campsite resources page flow', () => {
       campsiteId: 'campsite_001',
       payload: {
         campsiteId: 'campsite_001',
-        supplierType: 'other',
-        supplierName: '第三方营地供应商',
-        supplierContactName: '李经理',
-        supplierContactPhone: '13700000000',
-        supplierProductName: '亲子营位',
-        supplierProductCode: 'CAMP-KID-001',
         minPrice: 299,
         isHot: false,
         status: 'inactive',
@@ -260,11 +217,6 @@ describe('campsite resources page flow', () => {
         status: 'inactive'
       }
     })
-  })
-
-  it('builds supplier summary labels for campsite resources', () => {
-    expect(getSupplierSummaryLabel('agency', '湖旅营地运营', '湖景营位套餐')).toBe('代理供应 / 湖旅营地运营 / 湖景营位套餐')
-    expect(getSupplierSummaryLabel('other', '', '')).toBe('其他供应商')
   })
 
   it('builds guarded campsite image and calendar operation plans', () => {

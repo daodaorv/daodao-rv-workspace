@@ -28,21 +28,15 @@ describe('tour api', () => {
     )
   })
 
-  it('creates a tour and loads supplier lines through admin endpoints', async () => {
-    const { createAdminTour, fetchAdminTourSuppliers, saveAdminTourSupplierLine } = await import('@/api/tour')
+  it('creates a tour through admin endpoints', async () => {
+    const { createAdminTour } = await import('@/api/tour')
     fetchMock
       .mockResolvedValueOnce(createSuccessPayload({ id: 'tour_new', title: '川西深度游', batches: [] }))
-      .mockResolvedValueOnce(createSuccessPayload([]))
-      .mockResolvedValueOnce(createSuccessPayload({ id: 'line_1', role: 'guide' }))
 
     await createAdminTour({ title: '川西深度游', destination: '川西', coverImage: 'https://media.example.com/tour.jpg', images: ['https://media.example.com/tour.jpg'], days: 5, minPeople: 2, maxPeople: 12, pricePerPerson: 3980, childPrice: 1990 })
-    await fetchAdminTourSuppliers('tour_new')
-    await saveAdminTourSupplierLine({ tourId: 'tour_new', supplierProductId: 'product_1', role: 'guide' })
 
     expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/tours')
     expect(fetchMock.mock.calls[0]?.[1]?.method).toBe('POST')
-    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/tours/tour_new/suppliers')
-    expect(fetchMock.mock.calls[2]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/tours/tour_new/suppliers')
   })
 
   it('requests tour resources and filtered booking list against admin endpoints', async () => {
@@ -310,12 +304,6 @@ describe('tour api', () => {
     await fetchAdminTourDetail(' tour/1 ')
     await updateAdminTourProfile({
       tourId: ' tour/1 ',
-      supplierType: ' agency ',
-      supplierName: ' 西南旅行代理 ',
-      supplierContactName: ' 赵经理 ',
-      supplierContactPhone: ' 13600000000 ',
-      supplierProductName: ' 稻城暑期团 ',
-      supplierProductCode: ' TOUR-DC-001 ',
       pricePerPerson: 5199,
       childPrice: 2599,
       minPeople: 4,

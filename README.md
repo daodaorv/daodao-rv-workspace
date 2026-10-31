@@ -2,7 +2,7 @@
 
 更新日期：2026-10-21
 
-当前本地开发使用 Windows MySQL 8.4 + Node.js 后端，PC 管理端继续使用 `5175`，本地后端直接监听 `3201`。运行 `npm.cmd run dev:status` 检查环境，使用 `npm.cmd run dev:all` 启动；日常开发及隔离测试不再依赖 Docker。迁移、数据恢复点和验证入口见[本地环境与验证](docs/development-environment.md)。原 PostgreSQL Compose 文件仅保留作历史恢复/部署参考，不能直接启动当前 MySQL 后端。
+当前本地开发使用 Windows MySQL 8.4 + Node.js 后端，PC 管理端使用 `5183`，本地后端监听 `39217`，MySQL 监听 `13307`。运行 `npm.cmd run dev:status` 检查环境，使用 `npm.cmd run dev:all` 启动；日常开发及隔离测试不再依赖 Docker。迁移、数据恢复点和验证入口见[本地环境与验证](docs/development-environment.md)。原 PostgreSQL Compose 文件仅保留作历史恢复/部署参考，不能直接启动当前 MySQL 后端。
 
 本仓库是 `miniprogram`、`backend`、`admin-console`、`mobile-admin` 四端同步开发与验证工作区。当前事实以源码、运行结果和下方结果文档为准；仍保留的历史计划、规格与验收记录用于追溯，不作为现行接口事实源。
 

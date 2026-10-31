@@ -12,7 +12,6 @@ import {
   createTourBatchForm,
   createTourResourceForm,
   evaluateTourResourcesLoad,
-  getSupplierSummaryLabel,
   normalizeTourCalendarItemsPayload,
   normalizeTourDetailPayload,
   normalizeTourResourceFilter,
@@ -32,9 +31,6 @@ describe('tour resources page flow', () => {
       normalizeTourResourceListPayload([
         {
           id: ' tour_001 ',
-          supplierType: ' partner ',
-          supplierName: ' 高原旅行社 ',
-          supplierProductName: ' 稻城深度游产品 ',
           title: ' 稻城亚丁房车深度游 ',
           destination: ' 四川稻城 ',
           days: 7,
@@ -56,12 +52,6 @@ describe('tour resources page flow', () => {
     ).toEqual([
       {
         id: 'tour_001',
-        supplierType: 'partner',
-        supplierName: '高原旅行社',
-        supplierContactName: '',
-        supplierContactPhone: '',
-        supplierProductName: '稻城深度游产品',
-        supplierProductCode: '',
         title: '稻城亚丁房车深度游',
         destination: '四川稻城',
         days: 7,
@@ -81,12 +71,6 @@ describe('tour resources page flow', () => {
 
     const detail = normalizeTourDetailPayload({
       id: 'tour_001',
-      supplierType: ' agency ',
-      supplierName: ' 西南旅行代理 ',
-      supplierContactName: ' 赵经理 ',
-      supplierContactPhone: ' 13600000000 ',
-      supplierProductName: ' 稻城暑期团 ',
-      supplierProductCode: ' TOUR-DC-001 ',
       title: '稻城亚丁房车深度游',
       minPrice: 4980,
       pricePerPerson: 4980,
@@ -113,9 +97,6 @@ describe('tour resources page flow', () => {
     })
 
     expect(detail.tags).toEqual(['摄影'])
-    expect(detail.supplierType).toBe('agency')
-    expect(detail.supplierName).toBe('西南旅行代理')
-    expect(detail.supplierProductCode).toBe('TOUR-DC-001')
     expect(detail.priceIncludes).toEqual(['领队'])
     expect(detail.cancellationPolicy).toEqual([{ condition: '出发前 24 小时', result: '人工审核退款' }])
     expect(detail.batches[0]).toMatchObject({
@@ -152,12 +133,6 @@ describe('tour resources page flow', () => {
     })
 
     expect(createTourResourceForm(detail)).toMatchObject({
-      supplierType: 'partner',
-      supplierName: '稻城合作社',
-      supplierContactName: '陈经理',
-      supplierContactPhone: '13500000000',
-      supplierProductName: '稻城高原摄影线',
-      supplierProductCode: 'TOUR-HL-01',
       pricePerPerson: 4980,
       childPrice: 2490,
       minPeople: 5,
@@ -207,12 +182,6 @@ describe('tour resources page flow', () => {
         activeTourId: '',
         tourId: ' tour_001 ',
         form: {
-          supplierType: ' other ',
-          supplierName: ' 第三方路线供应商 ',
-          supplierContactName: ' 周经理 ',
-          supplierContactPhone: ' 13400000000 ',
-          supplierProductName: ' 稻城亲子体验团 ',
-          supplierProductCode: ' TOUR-KID-02 ',
           pricePerPerson: 5199,
           childPrice: 2599,
           minPeople: 4,
@@ -232,12 +201,6 @@ describe('tour resources page flow', () => {
       tourId: 'tour_001',
       payload: {
         tourId: 'tour_001',
-        supplierType: 'other',
-        supplierName: '第三方路线供应商',
-        supplierContactName: '周经理',
-        supplierContactPhone: '13400000000',
-        supplierProductName: '稻城亲子体验团',
-        supplierProductCode: 'TOUR-KID-02',
         pricePerPerson: 5199,
         childPrice: 2599,
         minPeople: 4,
@@ -424,8 +387,4 @@ describe('tour resources page flow', () => {
     ).toEqual({ status: 'invalid', message: '库存不能低于当前已报名人数' })
   })
 
-  it('builds supplier summary labels for tour resources', () => {
-    expect(getSupplierSummaryLabel('partner', '高原旅行社', '稻城深度游产品')).toBe('合作供应 / 高原旅行社 / 稻城深度游产品')
-    expect(getSupplierSummaryLabel('other', '', '')).toBe('其他供应商')
-  })
 })

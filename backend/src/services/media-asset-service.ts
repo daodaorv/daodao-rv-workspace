@@ -103,7 +103,6 @@ const MEDIA_ENTITY_DOMAINS: Record<string, string> = {
   content_page: 'content-pages',
   help_article: 'help',
   rental_rule: 'rental-rules',
-  crowdfunding_project: 'crowdfunding',
   special_offer: 'special-offers',
   media_asset: 'media-library',
   hosting_owner_car_application: 'hosting'

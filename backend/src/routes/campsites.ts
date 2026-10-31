@@ -11,7 +11,6 @@ import {
   toAdminCampsitePayload
 } from '../services/campsite-service.js'
 import { createAdminAuditLog } from './admin-system.js'
-import { applyCommissionRefundAdjustment } from '../services/commission-settlement-service.js'
 import { recoverInviteRewardForRefund } from '../services/invite-reward-recovery-service.js'
 import { createHttpError } from './admin-helpers.js'
 import { persistMultipartUpload } from '../lib/upload-asset.js'
@@ -38,8 +37,6 @@ const cancellationPolicySchema = z.object({
   result: z.string().trim().min(1).max(120)
 })
 
-const supplierTypeSchema = z.enum(['direct', 'agency', 'partner', 'other'])
-
 async function syncCampsiteImageReferences(prisma: Prisma.TransactionClient | PrismaClient, campsiteId: string, images: string[], coverImage: string) {
   const urls = [...new Set([...images, coverImage])]
   const assets = await prisma.fileAsset.findMany({ where: { url: { in: urls } }, select: { id: true, url: true } })
@@ -52,12 +49,6 @@ async function syncCampsiteImageReferences(prisma: Prisma.TransactionClient | Pr
 }
 
 const updateCampsiteSchema = z.object({
-  supplierType: supplierTypeSchema.optional(),
-  supplierName: z.string().trim().max(120).nullable().optional(),
-  supplierContactName: z.string().trim().max(80).nullable().optional(),
-  supplierContactPhone: z.string().trim().max(40).nullable().optional(),
-  supplierProductName: z.string().trim().max(120).nullable().optional(),
-  supplierProductCode: z.string().trim().max(80).nullable().optional(),
   name: z.string().trim().min(1).max(80).optional(),
   type: z.string().trim().min(1).max(40).optional(),
   address: z.string().trim().min(1).max(200).optional(),
@@ -225,16 +216,6 @@ function toCampsiteRefundPayload(refund: {
     reviewedAt: refund.reviewedAt?.toISOString() ?? null,
     createdAt: refund.createdAt.toISOString()
   }
-}
-
-function commissionableRefundCents(snapshot: unknown, refundCents: number) {
-  const items = snapshot && typeof snapshot === 'object' && Array.isArray((snapshot as { feeItems?: unknown }).feeItems)
-    ? (snapshot as { feeItems: Array<{ amountCents?: unknown; excludeFromCommission?: unknown }> }).feeItems
-    : Array.isArray(snapshot) ? snapshot as Array<{ amountCents?: unknown; excludeFromCommission?: unknown }> : []
-  const total = items.reduce((sum, item) => sum + Math.max(0, Number(item.amountCents ?? 0)), 0)
-  if (total <= 0) return refundCents
-  const commissionable = items.reduce((sum, item) => sum + (item.excludeFromCommission === true ? 0 : Math.max(0, Number(item.amountCents ?? 0))), 0)
-  return Math.min(refundCents, Math.floor(refundCents * commissionable / total))
 }
 
 export async function registerAdminCampsiteRoutes(app: FastifyInstance) {
@@ -444,12 +425,6 @@ export async function registerAdminCampsiteRoutes(app: FastifyInstance) {
     const updated = await app.prisma.campsite.update({
       where: { id },
       data: {
-        ...(body.supplierType !== undefined ? { supplierType: body.supplierType } : {}),
-        ...(body.supplierName !== undefined ? { supplierName: body.supplierName || null } : {}),
-        ...(body.supplierContactName !== undefined ? { supplierContactName: body.supplierContactName || null } : {}),
-        ...(body.supplierContactPhone !== undefined ? { supplierContactPhone: body.supplierContactPhone || null } : {}),
-        ...(body.supplierProductName !== undefined ? { supplierProductName: body.supplierProductName || null } : {}),
-        ...(body.supplierProductCode !== undefined ? { supplierProductCode: body.supplierProductCode || null } : {}),
         ...(body.name !== undefined ? { name: body.name } : {}),
         ...(body.type !== undefined ? { type: body.type } : {}),
         ...(body.address !== undefined ? { address: body.address } : {}),
@@ -871,7 +846,7 @@ export async function registerAdminCampsiteRoutes(app: FastifyInstance) {
 
     const { refundNo } = request.params as { refundNo: string }
     const body = reviewRefundSchema.parse(request.body)
-    const refund = await app.prisma.campsiteBookingRefund.findUnique({ where: { refundNo }, include: { booking: { select: { id: true, orderNo: true, actualAmount: true, commissionFeeSnapshot: true } } } })
+    const refund = await app.prisma.campsiteBookingRefund.findUnique({ where: { refundNo }, include: { booking: { select: { id: true, orderNo: true, actualAmount: true } } } })
     if (!refund) {
       return reply.status(404).send({ code: 404, message: '退款申请不存在', data: null })
     }
@@ -882,11 +857,10 @@ export async function registerAdminCampsiteRoutes(app: FastifyInstance) {
 
     const updated = await app.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT \`id\` FROM \`CampsiteBookingRefund\` WHERE \`id\` = ${refund.id} FOR UPDATE`
-      const locked = await tx.campsiteBookingRefund.findUnique({ where: { id: refund.id }, include: { booking: { select: { id: true, orderNo: true, actualAmount: true, commissionFeeSnapshot: true } } } })
+      const locked = await tx.campsiteBookingRefund.findUnique({ where: { id: refund.id }, include: { booking: { select: { id: true, orderNo: true, actualAmount: true } } } })
       if (!locked || locked.status !== 'pending') throw createHttpError(409, '退款申请已审核，不能重复处理')
       const next = await tx.campsiteBookingRefund.update({ where: { id: refund.id }, data: { status: body.action === 'approve' ? 'succeeded' : 'rejected', reviewRemark: body.remark ?? null, reviewedAt: new Date(), reviewedById: request.user.sub } })
       if (body.action === 'approve') {
-        await applyCommissionRefundAdjustment(tx, locked.booking.id, locked.refundNo, locked.amount, request.user.sub, commissionableRefundCents(locked.booking.commissionFeeSnapshot, locked.amount))
         await recoverInviteRewardForRefund(tx, { orderType: 'campsite', orderId: locked.booking.id, orderNo: locked.booking.orderNo, refundReference: locked.refundNo, refundAmountCents: locked.amount, paidAmountCents: locked.booking.actualAmount, actorId: request.user.sub })
       }
       return next

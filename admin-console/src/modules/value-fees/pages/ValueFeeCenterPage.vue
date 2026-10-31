@@ -13,7 +13,6 @@
           <el-option label="租车" value="rental" />
           <el-option label="营地" value="campsite" />
           <el-option label="旅游" value="tour" />
-          <el-option label="合作服务" value="cooperation" />
           <el-option label="托管" value="hosting" />
         </el-select>
         <el-select v-model="filters.status" placeholder="状态" @change="load">
@@ -80,7 +79,7 @@ const auth = useAuthStore()
 const deletingId = ref('')
 function onPricingUnitChange(value: string) { if (value !== 'per_day') draft.maxDays = null }
 
-const businessLineLabel = (value: string) => ({ rental: '租车', campsite: '营地', tour: '旅游', cooperation: '合作服务', hosting: '托管' }[value] || value)
+const businessLineLabel = (value: string) => ({ rental: '租车', campsite: '营地', tour: '旅游', hosting: '托管' }[value] || value)
 const scopeLabel = (row: ValueFeeItem) => row.scopeType === 'platform' ? '全平台' : row.scopeType === 'store' ? `指定门店 ${(row.scope.storeIds as string[] | undefined)?.length || 0} 个` : '指定资源'
 
 async function load() { loading.value = true; errorMessage.value = ''; try { const result = await fetchValueFees(filters); items.value = result.items; total.value = result.pagination.total } catch (error) { errorMessage.value = error instanceof Error ? error.message : '费用加载失败' } finally { loading.value = false } }

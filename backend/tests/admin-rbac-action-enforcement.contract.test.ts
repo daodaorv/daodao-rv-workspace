@@ -222,10 +222,11 @@ describe('admin rbac backend action enforcement contract', () => {
       .toBe('orders.detail')
   })
 
-  it('maps commission and service executor routes to their dedicated permissions', () => {
-    expect(findSystemRoleDefinition('finance_admin')?.defaultPermissions).toContain('commission.manage')
-    expect(resolveAdminActionCode('GET', '/api/admin/v1/commission/allocations')).toBe('commission.manage')
-    expect(resolveAdminActionCode('GET', '/api/admin/v1/cooperation/service-executors')).toBe('cooperation.partners.manage')
+  it('does not expose removed commission or cooperation routes', () => {
+    expect(permissionCatalog.some(item => item.actionCode === 'commission.manage')).toBe(false)
+    expect(findSystemRoleDefinition('finance_admin')?.defaultPermissions).not.toContain('commission.manage')
+    expect(resolveAdminActionCode('GET', '/api/admin/v1/commission/allocations')).toBeNull()
+    expect(resolveAdminActionCode('GET', '/api/admin/v1/cooperation/service-executors')).toBeNull()
   })
 
   it('blocks archive before business lookup with denial audit and reaches 404 once granted', async () => {

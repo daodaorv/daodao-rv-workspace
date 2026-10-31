@@ -5,20 +5,7 @@ type PermissionSet = ReadonlySet<string>
 
 const CAMPSITE_RESOURCE_ACTION_CODE = 'campsite.resources.manage'
 
-export const RESOURCE_SUPPLIER_TYPE_OPTIONS = [
-  { value: 'direct', label: '直营供应' },
-  { value: 'agency', label: '代理供应' },
-  { value: 'partner', label: '合作供应' },
-  { value: 'other', label: '其他供应商' }
-] as const
-
 export type CampsiteResourceForm = {
-  supplierType: string
-  supplierName: string
-  supplierContactName: string
-  supplierContactPhone: string
-  supplierProductName: string
-  supplierProductCode: string
   minPrice: number
   isHot: boolean
   status: 'active' | 'inactive'
@@ -71,18 +58,6 @@ function isRecord(value: unknown): value is UnsafeRecord {
 
 function normalizeString(value: unknown) {
   return typeof value === 'string' ? value.trim() : ''
-}
-
-export function normalizeSupplierType(value: unknown) {
-  const normalized = normalizeString(value)
-  return ['agency', 'partner', 'other'].includes(normalized) ? normalized : 'direct'
-}
-
-export function getSupplierSummaryLabel(value: unknown, name: unknown, productName: unknown) {
-  const supplierName = normalizeString(name)
-  const supplierProductName = normalizeString(productName)
-  const typeLabel = RESOURCE_SUPPLIER_TYPE_OPTIONS.find((item) => item.value === normalizeSupplierType(value))?.label ?? '直营供应'
-  return [typeLabel, supplierName, supplierProductName].filter(Boolean).join(' / ') || '--'
 }
 
 function normalizeNumber(value: unknown) {
@@ -182,12 +157,6 @@ export function normalizeCampsiteResourcePayload(value: unknown): AdminCampsiteR
     id: normalizeString(source.id),
     cityId: normalizeString(source.cityId),
     cityName: normalizeString(source.cityName),
-    supplierType: normalizeSupplierType(source.supplierType),
-    supplierName: normalizeString(source.supplierName),
-    supplierContactName: normalizeString(source.supplierContactName),
-    supplierContactPhone: normalizeString(source.supplierContactPhone),
-    supplierProductName: normalizeString(source.supplierProductName),
-    supplierProductCode: normalizeString(source.supplierProductCode),
     name: normalizeString(source.name),
     type: normalizeString(source.type),
     minPrice: normalizeNumber(source.minPrice),
@@ -255,12 +224,6 @@ export function createCampsiteResourceForm(campsite: AdminCampsiteDetailPayload 
   const detail = campsite ? normalizeCampsiteDetailPayload(campsite) : null
 
   return {
-    supplierType: normalizeSupplierType(detail?.supplierType),
-    supplierName: detail?.supplierName ?? '',
-    supplierContactName: detail?.supplierContactName ?? '',
-    supplierContactPhone: detail?.supplierContactPhone ?? '',
-    supplierProductName: detail?.supplierProductName ?? '',
-    supplierProductCode: detail?.supplierProductCode ?? '',
     minPrice: detail?.minPrice ?? 0,
     isHot: detail?.isHot ?? false,
     status: normalizeStatus(detail?.status),
@@ -371,12 +334,6 @@ export function buildCampsiteProfileUpdatePlan(options: {
 
   const payload: UpdateAdminCampsiteProfileParams = {
     campsiteId,
-    supplierType: normalizeSupplierType(options.form.supplierType),
-    supplierName: normalizeString(options.form.supplierName) || null,
-    supplierContactName: normalizeString(options.form.supplierContactName) || null,
-    supplierContactPhone: normalizeString(options.form.supplierContactPhone) || null,
-    supplierProductName: normalizeString(options.form.supplierProductName) || null,
-    supplierProductCode: normalizeString(options.form.supplierProductCode) || null,
     minPrice: normalizeNumber(options.form.minPrice),
     isHot: Boolean(options.form.isHot),
     status: normalizeStatus(options.form.status),

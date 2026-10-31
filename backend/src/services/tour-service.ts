@@ -8,10 +8,6 @@ import type {
   TourFeeCatalogItem
 } from '@prisma/client'
 import { centsToYuan, yuanToCents } from './hosting-service.js'
-import { resolveResourceAttribution } from './cooperation-attribution-service.js'
-import { resolveActiveCommissionPlan } from './commission-plan-service.js'
-import { resolveDistributionChannel } from './distribution-channel-service.js'
-import { snapshotSupplierCostRules } from './supplier-cost-settlement-service.js'
 
 const tourOrderNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 6)
 const tourPaymentNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 6)
@@ -339,8 +335,7 @@ export function toTourDetailPayload(
       description: item.description ?? '',
       feeType: item.feeType,
       pricingUnit: item.pricingUnit,
-      price: centsToYuan(item.priceCents),
-      excludeFromCommission: item.excludeFromCommission
+       price: centsToYuan(item.priceCents)
     }))
   }
 }
@@ -449,12 +444,6 @@ export function toAdminTourPayload(
 
   return {
     id: tour.id,
-    supplierType: tour.supplierType,
-    supplierName: tour.supplierName ?? '',
-    supplierContactName: tour.supplierContactName ?? '',
-    supplierContactPhone: tour.supplierContactPhone ?? '',
-    supplierProductName: tour.supplierProductName ?? '',
-    supplierProductCode: tour.supplierProductCode ?? '',
     title: tour.title,
     destination: tour.destination,
     days: tour.days,
@@ -591,7 +580,6 @@ export async function createTourBooking(
     contactId?: string
     insurancePlanId?: string
     insurancePlanName?: string
-    channelCode?: string
     additionalServices?: Array<{
       id: string
       name: string
@@ -656,17 +644,6 @@ export async function createTourBooking(
   })
 
   const selectedInsurance = tour.feeItems.find(item => isTourFeeActiveAt(item) && item.feeType === 'insurance_fee' && (item.code === input.insurancePlanId || item.id === input.insurancePlanId))
-  const commissionFeeItems = [
-    { id: 'adult_fee', feeType: 'adult_fee', name: '成人费用', amountCents: amounts.adultFee, excludeFromCommission: tour.feeItems.some(item => item.feeType === 'adult_fee' && item.excludeFromCommission) },
-    { id: 'child_fee', feeType: 'child_fee', name: '儿童费用', amountCents: amounts.childFee, excludeFromCommission: tour.feeItems.some(item => item.feeType === 'child_fee' && item.excludeFromCommission) },
-    { id: 'insurance_fee', feeType: 'insurance_fee', name: selectedInsurance?.name ?? input.insurancePlanName ?? '保险费', amountCents: amounts.insuranceFee, excludeFromCommission: selectedInsurance?.excludeFromCommission ?? false },
-    ...pricedAdditionalServices.map((item) => {
-      const catalogItem = tour.feeItems.find(fee => isTourFeeActiveAt(fee) && fee.feeType === 'services_fee' && (fee.code === item.id || fee.id === item.id))
-      return { id: item.id, feeType: 'services_fee', name: item.name, amountCents: yuanToCents(item.price) * item.quantity, excludeFromCommission: catalogItem?.excludeFromCommission ?? false }
-    })
-  ]
-  const commissionPlan = await resolveActiveCommissionPlan(tx, 'tour', commissionFeeItems, 'tour', tour.id)
-  const supplierCostSnapshot = await snapshotSupplierCostRules(tx, 'tour', tour.id)
   const booking = await tx.tourBooking.create({
     data: {
       orderNo: generateTourOrderNo(),
@@ -694,11 +671,6 @@ export async function createTourBooking(
       couponDiscount: amounts.couponDiscount,
       totalAmount: amounts.totalAmount,
       actualAmount: amounts.actualAmount,
-      commissionPlanId: commissionPlan?.planId ?? null,
-      commissionPlanVersion: commissionPlan?.planVersion ?? null,
-      ...(commissionPlan ? { commissionFeeSnapshot: commissionPlan.feeSnapshot } : {}),
-      supplierCostSnapshot: supplierCostSnapshot as unknown as Prisma.InputJsonValue,
-      attributionSnapshot: (await (async () => { const snapshot = await resolveResourceAttribution(tx, 'tour', tour.id); const channel = await resolveDistributionChannel(tx, input.channelCode); if (channel) snapshot.partners.push({ partnerId: channel.partnerId, relationRole: 'distributor', basisPoints: channel.basisPoints, config: { channelCode: channel.code, channelId: channel.id } }); return snapshot })()) as unknown as Prisma.InputJsonValue,
       status: 'pending_payment',
       paymentDeadline: new Date(Date.now() + 15 * 60 * 1000)
     },

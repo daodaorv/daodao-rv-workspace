@@ -12,7 +12,6 @@ import { calculateDailyRentalRedemption } from '../../services/daily-rental-coup
 import { prisma } from '../../lib/prisma.js'
 import { success } from '../../lib/response.js'
 import { ensureAdminActionPermission } from '../admin-helpers.js'
-import { resolveActiveCommissionPlan } from '../../services/commission-plan-service.js'
 import { resolveResourceAttribution } from '../../services/cooperation-attribution-service.js'
 import { resolveDistributionChannel } from '../../services/distribution-channel-service.js'
 import { findActiveValueFeeByCode } from '../../services/value-fee-service.js'
@@ -1904,9 +1903,6 @@ export async function registerOrderRoutes(app: FastifyInstance) {
           amountCents: yuanToCents(service.totalPrice)
         }))
       ]
-      const commissionPlan = await resolveActiveCommissionPlan(tx, 'vehicle_rental', [
-        ...commissionFeeItems
-      ], 'vehicle', body.vehicleId)
       const attributionSnapshot = await resolveResourceAttribution(tx, 'vehicle', body.vehicleId)
       const channel = await resolveDistributionChannel(tx, body.channelCode)
       if (channel) attributionSnapshot.partners.push({ partnerId: channel.partnerId, relationRole: 'distributor', basisPoints: channel.basisPoints, config: { channelCode: channel.code, channelId: channel.id } })
@@ -1934,12 +1930,9 @@ export async function registerOrderRoutes(app: FastifyInstance) {
           contactName,
           contactPhone,
           contactIdCard: contact.idCard || null,
-          contactDriverLicense: contact.driverLicense || null
-          ,commissionPlanId: commissionPlan?.planId ?? null,
-          commissionPlanVersion: commissionPlan?.planVersion ?? null,
-          // Keep the fee-item audit snapshot even when no active plan exists; a missing plan
-          // must prevent allocation, but must not make the original pricing basis unrecoverable.
-          commissionFeeSnapshot: commissionPlan?.feeSnapshot ?? commissionFeeItems,
+          contactDriverLicense: contact.driverLicense || null,
+          // Keep the fee-item audit snapshot as part of the order pricing record.
+          commissionFeeSnapshot: commissionFeeItems,
           attributionSnapshot: attributionSnapshot as unknown as Prisma.InputJsonValue
         }
       })

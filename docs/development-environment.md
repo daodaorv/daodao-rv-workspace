@@ -6,11 +6,11 @@ PC 管理端由 Vite 运行，后端由本机 `tsx watch` 运行，数据库使�
 
 | 组件 | 本机地址 / 配置 |
 | --- | --- |
-| PC 管理端 | `http://127.0.0.1:5175` |
-| Node.js 后端 | `http://127.0.0.1:3201`，API 前缀 `/api` |
-| MySQL | 本机服务 `DaodaoMySQL`，当前监听 `127.0.0.1:3307`，版本 8.4 |
+| PC 管理端 | `http://127.0.0.1:5183` |
+| Node.js 后端 | `http://127.0.0.1:39217`，API 前缀 `/api` |
+| MySQL | 本机服务 `DaodaoMySQL`，当前监听 `127.0.0.1:13307`，版本 8.4 |
 | 开发数据库 | MySQL `daodao_dev`，连接保存在未纳入版本控制的 `backend/.env` |
-| 管理端连接 | `admin-console/.env` 的 `VITE_API_BASE_URL=http://127.0.0.1:3201/api` |
+| 管理端连接 | `admin-console/.env` 的 `VITE_API_BASE_URL=http://127.0.0.1:39217/api` |
 
 `3201` 现在由本地 Node.js 直接监听。Windows 的 3001 保留端口限制仍适用，无需将开发服务迁回 3001。其他项目已有的 `daodao_rv_dev`、`daodao_rv_next_dev` 不属于本次改造范围。
 

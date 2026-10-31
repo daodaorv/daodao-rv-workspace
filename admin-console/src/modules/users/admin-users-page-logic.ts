@@ -110,7 +110,6 @@ function normalizeSummary(value: unknown): AdminUserSummary {
     walletTransactionCount: normalizeNumber(source.walletTransactionCount),
     walletWithdrawalCount: normalizeNumber(source.walletWithdrawalCount),
     hostingVehicleCount: normalizeNumber(source.hostingVehicleCount),
-    crowdfundingSubscriptionCount: normalizeNumber(source.crowdfundingSubscriptionCount)
   }
 }
 
@@ -267,7 +266,6 @@ export function normalizeAdminUserDetailPayload(value: unknown): AdminUserDetail
       : undefined,
     coupons: normalizeRecordArray(source.coupons),
     hostingBindings: normalizeRecordArray(source.hostingBindings),
-    crowdfundingSubscriptions: normalizeRecordArray(source.crowdfundingSubscriptions),
     assetOverview: normalizeAssetOverview(source.assetOverview),
     walletTransactions: normalizeRecordArray(source.walletTransactions),
     walletFreezeLedgers: Array.isArray(source.walletFreezeLedgers)

@@ -1,5 +1,4 @@
 import type { AdminBookingAdditionalService, AdminBookingInsurancePlan } from './shared'
-import type { AdminResourceSupplierType } from './vehicles'
 
 export type AdminCampsiteType = 'lake' | 'forest' | 'desert' | 'grassland' | (string & {})
 
@@ -23,12 +22,6 @@ export interface AdminCampsiteRecord {
   id: string
   cityId: string
   cityName: string
-  supplierType?: AdminResourceSupplierType
-  supplierName?: string
-  supplierContactName?: string
-  supplierContactPhone?: string
-  supplierProductName?: string
-  supplierProductCode?: string
   name: string
   type: AdminCampsiteType
   minPrice: number
@@ -90,12 +83,6 @@ export interface AdminCampsiteListQuery {
 
 export interface UpdateAdminCampsiteProfileParams {
   campsiteId: string
-  supplierType?: AdminResourceSupplierType
-  supplierName?: string | null
-  supplierContactName?: string | null
-  supplierContactPhone?: string | null
-  supplierProductName?: string | null
-  supplierProductCode?: string | null
   minPrice?: number
   isHot?: boolean
   status?: 'active' | 'inactive'

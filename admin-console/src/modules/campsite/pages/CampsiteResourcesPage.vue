@@ -18,9 +18,9 @@
     </section>
 
     <el-alert v-if="errorMessage" type="error" :closable="false" :title="errorMessage" />
-    <el-alert type="info" :closable="false" title="客户增值费用（保险、服务费、异地还车费等）统一在增值费用中心维护；本页面的分润收费项仅用于财务分润规则。">
+    <el-alert type="info" :closable="false" title="营地资源仅维护营地、营位、库存与预订基础资料；平台财务在财务中心统一处理。">
       <template #default>
-        <el-button link type="primary" @click="router.push('/value-fees')">进入增值费用中心</el-button>
+        <el-button link type="primary" @click="router.push('/finance')">进入财务中心</el-button>
       </template>
     </el-alert>
 
@@ -38,12 +38,6 @@
         <template #default="{ row }">
           ¥{{ row.minPrice }}
           <small class="muted">营位 {{ row.siteTypeCount }} / 库存 {{ row.totalStock }}</small>
-        </template>
-      </el-table-column>
-      <el-table-column label="供应商 / 产品" min-width="220">
-        <template #default="{ row }">
-          {{ getSupplierSummaryLabel(row.supplierType, row.supplierName, row.supplierProductName) }}
-          <small class="muted">{{ row.supplierContactName || '--' }} / {{ row.supplierContactPhone || '--' }}</small>
         </template>
       </el-table-column>
       <el-table-column label="热度" min-width="110">
@@ -69,28 +63,6 @@
     <el-drawer v-model="detailVisible" size="680px" title="营地资源配置">
       <div v-if="selectedCampsite" class="drawer-body">
         <el-form label-position="top" class="edit-form">
-          <div class="form-grid">
-            <el-form-item label="供应类型">
-              <el-select v-model="resourceForm.supplierType">
-                <el-option v-for="option in RESOURCE_SUPPLIER_TYPE_OPTIONS" :key="option.value" :label="option.label" :value="option.value" />
-              </el-select>
-            </el-form-item>
-            <el-form-item label="供应商名称">
-              <el-input v-model="resourceForm.supplierName" />
-            </el-form-item>
-            <el-form-item label="联系人">
-              <el-input v-model="resourceForm.supplierContactName" />
-            </el-form-item>
-            <el-form-item label="联系电话">
-              <el-input v-model="resourceForm.supplierContactPhone" />
-            </el-form-item>
-            <el-form-item label="供应产品">
-              <el-input v-model="resourceForm.supplierProductName" />
-            </el-form-item>
-            <el-form-item label="产品编码">
-              <el-input v-model="resourceForm.supplierProductCode" />
-            </el-form-item>
-          </div>
           <el-form-item label="起价">
             <el-input-number v-model="resourceForm.minPrice" :min="0" :step="10" />
           </el-form-item>
@@ -121,15 +93,6 @@
           <el-form-item label="取消规则">
             <el-input v-model="resourceForm.cancellationPolicyText" type="textarea" :rows="4" placeholder="条件|结果" />
           </el-form-item>
-          <el-divider content-position="left">分润收费项</el-divider>
-          <el-alert v-if="commissionRuleError" type="error" :closable="false" :title="commissionRuleError" />
-          <el-alert v-if="commissionEnabled" type="info" :closable="false" title="未勾选的收费项默认参与分润；仅勾选‘不参与分润’的项目会从分润基数排除。" />
-          <div v-if="commissionEnabled" class="commission-fee-rules">
-            <div v-for="rule in commissionFeeRules" :key="rule.feeType" class="commission-fee-rule">
-              <span>{{ rule.label }}</span>
-              <el-checkbox v-model="rule.excludeFromCommission" :disabled="commissionRuleSaving" @change="saveCommissionFeeRule(rule)">不参与分润</el-checkbox>
-            </div>
-          </div>
           <div class="drawer-actions">
             <el-button @click="detailVisible = false">关闭</el-button>
             <el-button type="primary" :loading="activeCampsiteId === selectedCampsite.id" @click="saveProfile">
@@ -280,7 +243,6 @@ import {
 import type { AdminCampsiteDetailPayload, AdminCampsiteRecord, AdminCampsiteSiteTypeRecord } from '@/api/types/campsites'
 import { useAuthStore } from '@/stores/auth'
 import { useRouter } from 'vue-router'
-import { listCommissionFeeRules, saveCommissionFeeRule as saveCommissionFeeRuleApi, type CommissionFeeRule } from '@/api/commission'
 import {
   buildCampsiteCalendarLoadPlan,
   buildCampsiteCalendarSavePlan,
@@ -294,12 +256,10 @@ import {
   createCampsiteResourceForm,
   createCampsiteSiteTypeForm,
   evaluateCampsiteResourcesLoad,
-  getSupplierSummaryLabel,
   normalizeCampsiteDetailPayload,
   normalizeCampsiteResourceFilter,
   normalizeCampsiteResourceListPayload,
-  normalizeCampsiteSiteTypePayload,
-  RESOURCE_SUPPLIER_TYPE_OPTIONS
+  normalizeCampsiteSiteTypePayload
 } from '../campsite-resources-page-logic'
 
 const authStore = useAuthStore()
@@ -324,11 +284,6 @@ const siteTypeForm = ref(createCampsiteSiteTypeForm(null))
 const imageForm = ref(createCampsiteImageForm())
 const calendarForm = ref(createCampsiteCalendarEditorForm([]))
 const canManageResources = authStore.hasPermission('campsite.resources.manage')
-const commissionEnabled = import.meta.env.VITE_COMMISSION_MANAGEMENT_ENABLED === 'true'
-const commissionRuleSaving = ref(false)
-const commissionRuleError = ref('')
-const commissionFeeRules = ref<Array<CommissionFeeRule & { label: string }>>([])
-const campsiteFeeLabels: Record<string, string> = { site_fee: '营位费', cleaning_fee: '整理服务费', insurance_fee: '保险费', services_fee: '附加服务费' }
 
 function openCreateCampsite() {
   createForm.value = { name: '', type: '房车营地', address: '', latitude: 0, longitude: 0, coverImage: '', minPrice: 0, description: '', status: 'inactive' }
@@ -392,35 +347,11 @@ async function loadDetail(campsite: AdminCampsiteRecord) {
     siteTypeForm.value = createCampsiteSiteTypeForm(selectedSiteType.value)
     imageForm.value = createCampsiteImageForm()
     calendarForm.value = createCampsiteCalendarEditorForm([])
-    commissionRuleError.value = ''
-    commissionFeeRules.value = commissionEnabled ? Object.entries(campsiteFeeLabels).map(([feeType, label]) => ({ id: '', resourceType: 'campsite', resourceId: detail.id, feeType, excludeFromCommission: false, version: 0, status: 'active', label })) : []
-    if (commissionEnabled) {
-      try {
-        const savedRules = await listCommissionFeeRules('campsite', detail.id)
-        commissionFeeRules.value = commissionFeeRules.value.map(rule => ({ ...rule, ...(savedRules.find(item => item.feeType === rule.feeType) ?? {}) }))
-      } catch (error) {
-        commissionRuleError.value = error instanceof Error ? error.message : '分润收费项规则加载失败'
-      }
-    }
     detailVisible.value = true
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '营地详情加载失败'
   } finally {
     activeCampsiteId.value = ''
-  }
-}
-
-async function saveCommissionFeeRule(rule: CommissionFeeRule & { label: string }) {
-  if (!selectedCampsite.value || commissionRuleSaving.value) return
-  commissionRuleSaving.value = true
-  commissionRuleError.value = ''
-  try {
-    const saved = await saveCommissionFeeRuleApi({ resourceType: 'campsite', resourceId: selectedCampsite.value.id, feeType: rule.feeType, excludeFromCommission: rule.excludeFromCommission, ...(rule.version ? { expectedVersion: rule.version } : {}) })
-    Object.assign(rule, saved)
-  } catch (error) {
-    commissionRuleError.value = error instanceof Error ? error.message : '分润收费项规则保存失败'
-  } finally {
-    commissionRuleSaving.value = false
   }
 }
 

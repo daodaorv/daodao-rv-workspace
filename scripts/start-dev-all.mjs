@@ -56,7 +56,7 @@ try {
     cwd: path.join(rootPath, 'backend'), env: { ...process.env, PORT: config.port }
   })
   await waitReady(config.readyUrl, config.readyTimeoutMs)
-  start('PC 管理端', ['node_modules/vite/bin/vite.js', '--host', '0.0.0.0', '--port', '5175', '--strictPort'], {
+  start('PC 管理端', ['node_modules/vite/bin/vite.js', '--host', '0.0.0.0', '--port', '5183', '--strictPort'], {
     cwd: path.join(rootPath, 'admin-console'), env: { ...process.env, VITE_API_BASE_URL: config.apiBaseUrl }
   })
   await waitReady(config.adminUrl, config.readyTimeoutMs)

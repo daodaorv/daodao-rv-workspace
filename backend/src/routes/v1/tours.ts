@@ -13,8 +13,6 @@ import {
   resolveCatalogServiceItems
 } from '../../services/tour-service.js'
 import { applyWalletTourBookingPayment, centsToYuan, yuanToCents } from '../../services/wallet-service.js'
-import { settleOrderCommission } from '../../services/commission-settlement-service.js'
-import { createProductSupplierSettlements } from '../../services/supplier-cost-settlement-service.js'
 
 const listToursQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
@@ -470,7 +468,6 @@ export async function registerTourRoutes(app: FastifyInstance) {
           emergencyPhone: body.emergencyPhone,
           remark: body.remark,
           couponId: body.couponId,
-          channelCode: body.channelCode,
           contactId: body.contactId,
           insurancePlanId: body.insurancePlanId,
           insurancePlanName: body.insurancePlanName,
@@ -632,17 +629,6 @@ export async function registerTourRoutes(app: FastifyInstance) {
             data: {
               status: 'paid'
             }
-          })
-
-          await settleOrderCommission(tx, result.booking, createdPayment.paidAt ?? new Date())
-          await createProductSupplierSettlements(tx, {
-            resourceType: 'tour',
-            resourceId: result.booking.tourId,
-            sourceType: 'tour',
-            sourceId: result.booking.id,
-            sourceNo: result.booking.orderNo,
-            createdById: result.booking.accountId,
-            supplierCostSnapshot: result.booking.supplierCostSnapshot
           })
 
           return createdPayment

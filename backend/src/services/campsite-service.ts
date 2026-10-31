@@ -9,10 +9,6 @@ import type {
 } from '@prisma/client'
 import { getCouponAvailability } from './coupon-service.js'
 import { centsToYuan, yuanToCents } from './hosting-service.js'
-import { resolveResourceAttribution } from './cooperation-attribution-service.js'
-import { resolveActiveCommissionPlan } from './commission-plan-service.js'
-import { resolveDistributionChannel } from './distribution-channel-service.js'
-import { snapshotSupplierCostRules } from './supplier-cost-settlement-service.js'
 
 const campsiteOrderNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 6)
 const campsitePaymentNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 6)
@@ -390,12 +386,6 @@ export function toAdminCampsitePayload(
     id: campsite.id,
     cityId: campsite.cityId,
     cityName: campsite.city?.name ?? '',
-    supplierType: campsite.supplierType,
-    supplierName: campsite.supplierName ?? '',
-    supplierContactName: campsite.supplierContactName ?? '',
-    supplierContactPhone: campsite.supplierContactPhone ?? '',
-    supplierProductName: campsite.supplierProductName ?? '',
-    supplierProductCode: campsite.supplierProductCode ?? '',
     name: campsite.name,
     type: campsite.type,
     minPrice: centsToYuan(campsite.minPrice),
@@ -551,7 +541,6 @@ export async function createCampsiteBooking(
     contactId?: string
     insurancePlanId?: string
     insurancePlanName?: string
-    channelCode?: string
     additionalServices?: Array<{
       id: string
       name: string
@@ -658,17 +647,6 @@ export async function createCampsiteBooking(
   }
 
   const actualAmount = Math.max(0, totalAmount - couponDiscount)
-  const attributionSnapshot = await resolveResourceAttribution(tx, 'campsite', campsite.id)
-  const channel = await resolveDistributionChannel(tx, input.channelCode)
-  if (channel) attributionSnapshot.partners.push({ partnerId: channel.partnerId, relationRole: 'distributor', basisPoints: channel.basisPoints, config: { channelCode: channel.code, channelId: channel.id } })
-  const commissionPlan = await resolveActiveCommissionPlan(tx, 'campsite', [
-    { id: 'site_fee', feeType: 'site_fee', name: '营位费', amountCents: siteFee },
-    { id: 'cleaning_fee', feeType: 'cleaning_fee', name: '整理服务费', amountCents: CLEANING_FEE_CENTS },
-    { id: 'insurance_fee', feeType: 'insurance_fee', name: '保险费', amountCents: insuranceFee },
-    { id: 'services_fee', feeType: 'services_fee', name: '附加服务费', amountCents: servicesFee }
-  ], 'campsite', campsite.id)
-  const supplierCostSnapshot = await snapshotSupplierCostRules(tx, 'campsite', campsite.id)
-
   return tx.campsiteBooking.create({
     data: {
       orderNo: generateCampsiteOrderNo(),
@@ -694,11 +672,6 @@ export async function createCampsiteBooking(
       couponDiscount,
       totalAmount,
       actualAmount,
-      commissionPlanId: commissionPlan?.planId ?? null,
-      commissionPlanVersion: commissionPlan?.planVersion ?? null,
-      ...(commissionPlan ? { commissionFeeSnapshot: commissionPlan.feeSnapshot } : {}),
-      supplierCostSnapshot: supplierCostSnapshot as unknown as Prisma.InputJsonValue,
-      attributionSnapshot: attributionSnapshot as unknown as Prisma.InputJsonValue,
       status: 'pending_payment',
       paymentDeadline: new Date(Date.now() + 15 * 60 * 1000)
     },

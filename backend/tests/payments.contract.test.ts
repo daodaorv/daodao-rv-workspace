@@ -459,7 +459,7 @@ describe('payments contract', () => {
       payload: {
         orderNo: createdOrder.orderNo,
         assetIds: [await createTransferProofAsset(createdOrder.id)],
-        orderType: 'crowdfunding',
+        orderType: 'removed_domain',
         projectId: 'project-navigation-only',
         remark: 'navigation metadata must not be part of submission'
       }

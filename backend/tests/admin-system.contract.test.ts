@@ -1010,7 +1010,6 @@ describe('admin system rbac audit contract', () => {
       missing: {}
     })
     expect(domainByKey.get('telematics')?.checks.telematicsEventSamples).toBeGreaterThanOrEqual(1)
-    expect(domainByKey.get('crowdfunding')).toMatchObject({ label: '众筹业务', ready: true })
     expect(domainByKey.get('enterpriseBookings')).toMatchObject({
       label: '企业团建',
       ready: true,

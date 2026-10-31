@@ -1,3 +1,11 @@
+## 2026-10-31 · v2026.10.31-local-test-startup-and-credential-readiness
+
+- 配置：补齐本机 MySQL 8.4、OSS、腾讯地图、阿里云短信、君子签沙箱及支付宝本地私有密钥路径；真实值只写入被 Git 忽略的 `.env` 与 `backend/storage/payment-keys`，未提交任何凭据。微信支付因附件缺少可用商户私钥、平台公钥文件和明确 API v3 密钥，保持未启用。
+- 文档：新增 `docs/本地测试启动指南.md`，统一记录 MySQL/后端/PC/小程序/移动管理端启动、迁移、验证、第三方配置和故障处理命令；当前流程以本地 MySQL + Node.js 为准，不使用旧 PostgreSQL Compose。
+- 代码/验证：执行 `npm.cmd run sync:vehicle-types` 修复四端房车类型字典漂移；`npm.cmd run lint`、`npm.cmd run typecheck`、`npm.cmd --prefix admin-console run build` 通过；后端 `/ready`、PC `5183` 和迁移只读检查通过。
+- 兼容边界：本批不执行生产支付、短信发送、合同签署、OSS 批量删除、微信开发者工具上传或真机验收；文档中的真实第三方配置只用于本机受控测试。
+- 回滚：删除本地私有 `.env` 中新增配置和 `backend/storage/payment-keys` 密钥文件即可回退环境配置；源码和数据库无需回滚。
+
 ## 2026-10-14 · v2026.10.14-pc-smoke-isolated-target-guard
 
 - 代码/API：PC 真实 API smoke 在首次登录或写入前要求本次 `daodao_test_run_*` 数据库、匹配的 `DATABASE_URL`、隔离令牌和显式独立本机后端 URL；通过 `/ready/identity` 核对实际数据库身份，拒绝开发端口和身份不符目标。业务接口不变。
@@ -1600,3 +1608,22 @@
 - 文档：更新根 `AGENTS.md`、`README.md`、`docs/development-environment.md`、`docs/项目现状总览.md`、`docs/文档索引.md`、`docs/项目治理台账-2026-10-14.md`；实施计划留档，不作为当前运行事实源。
 - 专业协作：前阶段数据库/运行时/测试工具 Agent 分工实施；最终 `local_mysql_final_review`（Code Reviewer）只读审查锁、隔离、启动和搜索，采纳搜索回归发现；`mysql_membership_fix`、`mysql_search_fix`（Backend Architect）分别修复会员和非会员搜索，Codex 独立整合、数据校验及全量验收。未采纳建议：无；生产发布不在本批范围。
 - 兼容与回滚：API 和权限契约不变；原库、Docker 卷/镜像及文件副本保留。恢复旧链路需使用改造前代码和 PostgreSQL schema，不能把当前 MySQL 后端直接连旧库。宽泛搜索暂以匹配 ID 中间集组合原筛选，大数据量性能待另行验收。生产数据库迁移、真实支付/电子签/微信及真机不在本批授权范围。
+## 2026-10-27 · v2026.10.27-business-domain-hard-reset-design (设计中，未实施)
+
+- 设计：确认采用六大业务域（房车租赁、营地预订、旅行、新车销售、二手车销售、配件）与平台中心分离的架构；用户选择一次性清除供应商/合作方、当前通用分润、众筹及跨域门店/车辆关联。
+- 文档：新增 `docs/superpowers/specs/2026-10-27-business-domain-hard-reset-design.md`，记录数据库删除范围、业务域边界、迁移顺序、验收标准和未确认的数据归档边界。
+- 状态：仅完成分析和设计，未修改代码、schema、数据库或运行接口；设计文档获确认后才进入实施计划。
+
+## 2026-10-27 · v2026.10.27-business-domain-hard-reset-task1-progress (实施中)
+
+- 代码/API：移除后端众筹、合作方、合作服务、供应商结算和通用分润的路由注册与权限目录；PC 管理端导航、营地/旅行资源和租赁车辆页面不再暴露供应商资料或通用分润配置。
+- 契约：营地与旅行管理端类型、表单、更新请求和相关测试删除供应商字段；营地与旅行不再提供供应商产品关联客户端封装。
+- 验证：PC 定向测试 3 个文件、15 项通过；PC typecheck 通过；后端 typecheck 通过。后端写入型定向测试因本机 MySQL 用户无权创建 `daodao_test_run_*` 临时库（1044）而未执行。
+- 边界：Prisma schema、数据库清理迁移、后端旅行/支付服务中的旧供应商与分润调用、其他客户端孤儿模块仍在后续 Task 1 清理范围内；本条不宣称业务域重构完成。
+# v2026.10.27-business-domain-hard-reset-next
+
+- 变更文档：`docs/superpowers/specs/2026-10-27-business-domain-hard-reset-design.md`、`docs/superpowers/plans/2026-10-27-business-domain-hard-reset.md`、本进度账本。
+- 代码/schema：删除众筹 Prisma 模型、账户关系、正式/手工验证 seed、后端众筹运行入口、PC 众筹 API/类型/页面和对应测试；同步收口旅行/营地供应商、合作方和通用分润字段及调用。
+- 影响范围：仅静态代码、schema 和测试契约；登录态修复、PC `5183`、后端 `39217`、MySQL `13307` 配置未改；未执行数据库迁移。
+- 验证：backend/admin-console typecheck、Prisma schema validate、`git diff --check` 已通过；写入型后端测试仍受 MySQL 临时库创建权限（1044）阻断。
+- 兼容/回滚：当前项目未正式运营，按一次性清除设计不保留旧众筹/供应商兼容入口；数据库删除迁移必须在剩余 schema 引用清理并核对目标库后执行。

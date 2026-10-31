@@ -14,30 +14,17 @@ import authPlugin from './plugins/auth.js'
 import prismaPlugin from './plugins/prisma.js'
 import responsePlugin from './plugins/response.js'
 import { registerAdminActionPermissionHook } from './routes/admin-action-permissions.js'
-import { registerAdminCrowdfundingProjectRoutes } from './routes/crowdfunding-projects.js'
 import { registerAdminCampsiteRoutes } from './routes/campsites.js'
 import { registerAdminCommunityRoutes } from './routes/admin-community.js'
 import { registerAdminContentRoutes } from './routes/admin-content.js'
 import { registerAdminMediaLibraryRoutes } from './routes/admin-media-library.js'
 import { registerAdminCouponRoutes } from './routes/admin-coupons.js'
 import { registerAdminEnterpriseBookingRoutes } from './routes/admin-enterprise-bookings.js'
-import { registerCooperationManagementRoutes } from './routes/cooperation-management.js'
-import { registerCooperationAccountBindingRoutes } from './routes/cooperation-account-bindings.js'
-import { registerVehicleOperatingAssignmentReadRoutes, registerVehicleOperatingAssignmentRoutes } from './routes/vehicle-operating-assignments.js'
-import { registerAdminCooperationInquiryRoutes, registerPartnerCooperationInquiryRoutes } from './routes/cooperation-service-inquiries.js'
-import { registerCooperationServiceOrderRoutes } from './routes/cooperation-service-orders.js'
-import { registerCooperationParkingRoutes } from './routes/cooperation-parking.js'
-import { registerCooperationFinanceRoutes } from './routes/cooperation-finance.js'
-import { registerAdminCommissionRoutes } from './routes/admin-commission.js'
 import { registerAdminSalesOrderRoutes } from './routes/admin-sales-orders.js'
 import { registerAdminMallRoutes } from './routes/admin-mall.js'
-import { registerCooperationPartnerServiceRoutes } from './routes/v1/cooperation-partner-services.js'
 import { registerAdminServiceWorkOrderRoutes } from './routes/admin-service-work-orders.js'
 import { registerOpsServiceWorkOrderRoutes } from './routes/ops-service-work-orders.js'
 import { registerOpsMallRoutes } from './routes/ops-mall.js'
-import { registerAdminServiceExecutorRoutes } from './routes/admin-service-executors.js'
-import { registerAdminServiceCatalogRoutes } from './routes/admin-service-catalog.js'
-import { registerAdminSupplierSettlementRoutes } from './routes/admin-supplier-settlements.js'
 import { registerAdminFinanceRoutes } from './routes/admin-finance.js'
 import { registerAdminHelpRoutes } from './routes/admin-help.js'
 import { registerAdminConversationRoutes } from './routes/admin-conversations.js'
@@ -75,7 +62,6 @@ import { registerAddressRoutes } from './routes/v1/addresses.js'
 import { registerCommunityRoutes } from './routes/v1/community.js'
 import { registerContentRoutes } from './routes/v1/content.js'
 import { registerCouponRoutes } from './routes/v1/coupons.js'
-import { registerCrowdfundingRoutes } from './routes/v1/crowdfunding.js'
 import { registerEnterpriseBookingRoutes } from './routes/v1/enterprise-bookings.js'
 import { registerHostingRoutes } from './routes/v1/hosting.js'
 import { registerHelpRoutes } from './routes/v1/help.js'
@@ -167,7 +153,6 @@ export async function buildApp(config: AppConfig) {
   await registerElectronicContractCallback(app)
 
   const registerV1Routes = async (instance: FastifyInstance) => {
-    await registerCooperationParkingRoutes(instance, 'customer')
     await registerCustomerAcceptanceRoutes(instance)
     await registerAuthRoutes(instance, { refreshTokenTtlDays: config.refreshTokenTtlDays })
     await registerPublishedAgreementRoutes(instance)
@@ -184,7 +169,6 @@ export async function buildApp(config: AppConfig) {
     await registerMallRoutes(instance)
     await registerMembershipRoutes(instance)
     await registerHostingRoutes(instance)
-    await registerCrowdfundingRoutes(instance)
     await registerEnterpriseBookingRoutes(instance)
     await registerCampsiteRoutes(instance)
     await registerTourRoutes(instance)
@@ -208,9 +192,6 @@ export async function buildApp(config: AppConfig) {
 
   const registerV1RoutesPlugin: FastifyPluginAsync = async (instance) => {
     await registerV1Routes(instance)
-    await registerVehicleOperatingAssignmentReadRoutes(instance)
-    await registerCooperationPartnerServiceRoutes(instance)
-    await registerPartnerCooperationInquiryRoutes(instance)
   }
 
   const registerAdminRoutesPlugin: FastifyPluginAsync = async (instance) => {
@@ -225,22 +206,10 @@ export async function buildApp(config: AppConfig) {
     await registerAdminOrderRoutes(instance)
     await registerAdminOrderAftersaleRoutes(instance)
     await registerAdminFinanceRoutes(instance)
-    await registerAdminCrowdfundingProjectRoutes(instance)
     await registerAdminEnterpriseBookingRoutes(instance)
-    await registerCooperationManagementRoutes(instance)
-    await registerCooperationAccountBindingRoutes(instance)
-    await registerVehicleOperatingAssignmentRoutes(instance)
-    await registerAdminCooperationInquiryRoutes(instance)
-    await registerCooperationServiceOrderRoutes(instance)
-    await registerCooperationParkingRoutes(instance, 'admin')
-    await registerCooperationFinanceRoutes(instance)
-    await registerAdminCommissionRoutes(instance)
     await registerAdminSalesOrderRoutes(instance)
     await registerAdminMallRoutes(instance)
     await registerAdminServiceWorkOrderRoutes(instance)
-    await registerAdminServiceExecutorRoutes(instance)
-    await registerAdminServiceCatalogRoutes(instance)
-    await registerAdminSupplierSettlementRoutes(instance)
     await registerAdminCampsiteRoutes(instance)
     await registerAdminCommunityRoutes(instance)
     await registerAdminContentRoutes(instance)
@@ -266,7 +235,6 @@ export async function buildApp(config: AppConfig) {
   }
 
   const registerOpsRoutesPlugin: FastifyPluginAsync = async (instance) => {
-    await registerCooperationParkingRoutes(instance, 'ops')
     await registerElectronicContractOpsRoutes(instance)
     await registerOpsFulfillmentRoutes(instance)
     await registerOpsServiceWorkOrderRoutes(instance)

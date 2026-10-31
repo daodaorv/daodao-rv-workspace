@@ -19,7 +19,6 @@ export interface AdminUserSummary {
   walletTransactionCount: number
   walletWithdrawalCount?: number
   hostingVehicleCount?: number
-  crowdfundingSubscriptionCount?: number
 }
 
 export type AdminInviteRelationStatus = 'active' | 'frozen' | 'cleared'
@@ -129,7 +128,6 @@ export interface AdminUserDetailPayload extends AdminUserRecord {
   walletFreezeLedgers?: AdminUserWalletFreezeLedgerRecord[]
   coupons?: Array<Record<string, unknown>>
   hostingBindings?: Array<Record<string, unknown>>
-  crowdfundingSubscriptions?: Array<Record<string, unknown>>
   invite?: AdminUserInvitePayload
 }
 
@@ -243,7 +241,6 @@ export interface AdminUserExportRow {
   walletTransactionCount: number
   walletWithdrawalCount: number
   hostingVehicleCount: number
-  crowdfundingSubscriptionCount: number
   createdAt: string
   updatedAt?: string
 }

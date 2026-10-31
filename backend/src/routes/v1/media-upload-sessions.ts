@@ -26,7 +26,7 @@ const PRIVATE_DIRECT_DOMAINS = new Set(['users', 'vehicle-documents', 'finance',
 const SESSION_ENTITY_DOMAINS: Record<string, string> = {
   community_post: 'community', rating: 'ratings', vehicle_model: 'vehicle-models', vehicle: 'vehicles',
   campsite: 'campsites', tour: 'tours', store: 'stores', content_page: 'content-pages', help_article: 'help',
-  rental_rule: 'rental-rules', crowdfunding_project: 'crowdfunding', special_offer: 'special-offers', media_asset: 'media-library', hosting_owner_car_application: 'hosting'
+  rental_rule: 'rental-rules', special_offer: 'special-offers', media_asset: 'media-library', hosting_owner_car_application: 'hosting'
 }
 
 export async function registerMediaUploadSessionRoutes(app: FastifyInstance) {

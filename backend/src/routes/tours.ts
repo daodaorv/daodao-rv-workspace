@@ -10,7 +10,6 @@ import {
   toAdminTourPayload
 } from '../services/tour-service.js'
 import { createAdminAuditLog } from './admin-system.js'
-import { applyCommissionRefundAdjustment } from '../services/commission-settlement-service.js'
 import { recoverInviteRewardForRefund } from '../services/invite-reward-recovery-service.js'
 import { createHttpError } from './admin-helpers.js'
 import { persistMultipartUpload } from '../lib/upload-asset.js'
@@ -33,15 +32,7 @@ const cancellationPolicySchema = z.object({
   result: z.string().trim().min(1).max(120)
 })
 
-const supplierTypeSchema = z.enum(['direct', 'agency', 'partner', 'other'])
-
 const updateTourSchema = z.object({
-  supplierType: supplierTypeSchema.optional(),
-  supplierName: z.string().trim().max(120).nullable().optional(),
-  supplierContactName: z.string().trim().max(80).nullable().optional(),
-  supplierContactPhone: z.string().trim().max(40).nullable().optional(),
-  supplierProductName: z.string().trim().max(120).nullable().optional(),
-  supplierProductCode: z.string().trim().max(80).nullable().optional(),
   pricePerPerson: z.coerce.number().min(0).optional(),
   childPrice: z.coerce.number().min(0).optional(),
   minPeople: z.coerce.number().int().min(1).optional(),
@@ -76,17 +67,6 @@ const createTourSchema = z.object({
   cancellationPolicy: z.array(cancellationPolicySchema).max(20).default([]),
   status: z.enum(['active', 'inactive']).default('inactive')
 }).strict()
-
-const tourSupplierLineSchema = z.object({
-  supplierProductId: z.string().trim().min(1),
-  role: z.string().trim().min(1).max(60),
-  costRule: z.record(z.unknown()).default({}),
-  basisPoints: z.number().int().min(0).max(10000).nullable().optional(),
-  effectiveFrom: z.string().datetime({ offset: true }).nullable().optional(),
-  effectiveTo: z.string().datetime({ offset: true }).nullable().optional(),
-  status: z.enum(['active', 'inactive']).default('active')
-}).strict()
-
 
 const updateTourBatchSchema = z.object({
   departureDate: z.string().trim().optional(),
@@ -227,16 +207,6 @@ async function syncTourImageReferences(prisma: Prisma.TransactionClient | Prisma
   if (data.length) await prisma.fileAssetReference.createMany({ data, skipDuplicates: true })
 }
 
-function commissionableRefundCents(snapshot: unknown, refundCents: number) {
-  const items = snapshot && typeof snapshot === 'object' && Array.isArray((snapshot as { feeItems?: unknown }).feeItems)
-    ? (snapshot as { feeItems: Array<{ amountCents?: unknown; excludeFromCommission?: unknown }> }).feeItems
-    : Array.isArray(snapshot) ? snapshot as Array<{ amountCents?: unknown; excludeFromCommission?: unknown }> : []
-  const total = items.reduce((sum, item) => sum + Math.max(0, Number(item.amountCents ?? 0)), 0)
-  if (total <= 0) return refundCents
-  const commissionable = items.reduce((sum, item) => sum + (item.excludeFromCommission === true ? 0 : Math.max(0, Number(item.amountCents ?? 0))), 0)
-  return Math.min(refundCents, Math.floor(refundCents * commissionable / total))
-}
-
 function parseDepartureDate(value: string) {
   const date = new Date(`${value}T09:00:00+08:00`)
   return Number.isNaN(date.getTime()) ? null : date
@@ -278,41 +248,11 @@ export async function registerAdminTourRoutes(app: FastifyInstance) {
     return success(toAdminTourDetailPayload(created as Parameters<typeof toAdminTourDetailPayload>[0]))
   })
 
-  app.get('/v1/tours/:id/suppliers', { preHandler: [app.authenticate] }, async (request, reply) => {
-    if (request.user.userType !== 'pc_admin') return reply.status(403).send({ code: 403, message: 'pc admin permission required', data: null })
-    const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
-    return success(await app.prisma.tourSupplierLine.findMany({ where: { tourId: id }, include: { supplierProduct: { include: { partner: { select: { id: true, partnerNo: true, name: true } } } } }, orderBy: { createdAt: 'asc' } }))
-  })
-
   const migratedTourFees = async (_request: FastifyRequest, reply: FastifyReply) => {
     return reply.status(410).send({ code: 410, message: '旅游费用已迁移到增值费用中心', data: null })
   }
   app.all('/v1/tours/:id/fees', { preHandler: [app.authenticate] }, migratedTourFees)
   app.all('/v1/tours/:id/fees/:feeId', { preHandler: [app.authenticate] }, migratedTourFees)
-
-  app.post('/v1/tours/:id/suppliers', { preHandler: [app.authenticate] }, async (request, reply) => {
-    if (request.user.userType !== 'pc_admin') return reply.status(403).send({ code: 403, message: 'pc admin permission required', data: null })
-    const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
-    const body = tourSupplierLineSchema.parse(request.body)
-    const tour = await app.prisma.tour.findUnique({ where: { id }, select: { id: true } })
-    if (!tour) return reply.status(404).send({ code: 404, message: 'tour not found', data: null })
-    const product = await app.prisma.cooperationSupplierProduct.findUnique({ where: { id: body.supplierProductId }, select: { id: true, businessType: true, status: true } })
-    if (!product || product.businessType !== 'tour' || product.status !== 'active') return reply.status(400).send({ code: 400, message: '供应产品不存在、未启用或不适用于旅游', data: null })
-    if (body.effectiveFrom && body.effectiveTo && new Date(body.effectiveFrom) > new Date(body.effectiveTo)) return reply.status(400).send({ code: 400, message: '供应关系生效时间不能晚于失效时间', data: null })
-    return success(await app.prisma.tourSupplierLine.upsert({
-      where: { tourId_supplierProductId_role: { tourId: id, supplierProductId: body.supplierProductId, role: body.role } },
-      create: { tourId: id, supplierProductId: body.supplierProductId, role: body.role, costRule: body.costRule as Prisma.InputJsonValue, basisPoints: body.basisPoints ?? null, effectiveFrom: body.effectiveFrom ? new Date(body.effectiveFrom) : null, effectiveTo: body.effectiveTo ? new Date(body.effectiveTo) : null, status: body.status },
-      update: { costRule: body.costRule as Prisma.InputJsonValue, basisPoints: body.basisPoints ?? null, effectiveFrom: body.effectiveFrom ? new Date(body.effectiveFrom) : null, effectiveTo: body.effectiveTo ? new Date(body.effectiveTo) : null, status: body.status }
-    }))
-  })
-
-  app.delete('/v1/tours/:id/suppliers/:lineId', { preHandler: [app.authenticate] }, async (request, reply) => {
-    if (request.user.userType !== 'pc_admin') return reply.status(403).send({ code: 403, message: 'pc admin permission required', data: null })
-    const { id, lineId } = z.object({ id: z.string().min(1), lineId: z.string().min(1) }).parse(request.params)
-    const line = await app.prisma.tourSupplierLine.findFirst({ where: { id: lineId, tourId: id } })
-    if (!line) return reply.status(404).send({ code: 404, message: '供应关系不存在', data: null })
-    return success(await app.prisma.tourSupplierLine.update({ where: { id: lineId }, data: { status: 'inactive' } }))
-  })
 
   app.get('/v1/tours', { preHandler: [app.authenticate] }, async (request, reply) => {
     if (request.user.userType !== 'pc_admin') {
@@ -451,12 +391,6 @@ export async function registerAdminTourRoutes(app: FastifyInstance) {
     const updated = await app.prisma.tour.update({
       where: { id },
       data: {
-        ...(body.supplierType !== undefined ? { supplierType: body.supplierType } : {}),
-        ...(body.supplierName !== undefined ? { supplierName: body.supplierName || null } : {}),
-        ...(body.supplierContactName !== undefined ? { supplierContactName: body.supplierContactName || null } : {}),
-        ...(body.supplierContactPhone !== undefined ? { supplierContactPhone: body.supplierContactPhone || null } : {}),
-        ...(body.supplierProductName !== undefined ? { supplierProductName: body.supplierProductName || null } : {}),
-        ...(body.supplierProductCode !== undefined ? { supplierProductCode: body.supplierProductCode || null } : {}),
         ...(body.pricePerPerson !== undefined ? { pricePerPerson: yuanToCents(body.pricePerPerson) } : {}),
         ...(body.childPrice !== undefined ? { childPrice: yuanToCents(body.childPrice) } : {}),
         ...(body.minPeople !== undefined ? { minPeople: body.minPeople } : {}),
@@ -892,7 +826,7 @@ export async function registerAdminTourRoutes(app: FastifyInstance) {
 
     const { refundNo } = request.params as { refundNo: string }
     const body = reviewRefundSchema.parse(request.body)
-    const refund = await app.prisma.tourBookingRefund.findUnique({ where: { refundNo }, include: { booking: { select: { id: true, orderNo: true, actualAmount: true, commissionFeeSnapshot: true } } } })
+    const refund = await app.prisma.tourBookingRefund.findUnique({ where: { refundNo }, include: { booking: { select: { id: true, orderNo: true, actualAmount: true } } } })
     if (!refund) {
       return reply.status(404).send({ code: 404, message: '退款申请不存在', data: null })
     }
@@ -903,11 +837,10 @@ export async function registerAdminTourRoutes(app: FastifyInstance) {
 
     const updated = await app.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT \`id\` FROM \`TourBookingRefund\` WHERE \`id\` = ${refund.id} FOR UPDATE`
-      const locked = await tx.tourBookingRefund.findUnique({ where: { id: refund.id }, include: { booking: { select: { id: true, orderNo: true, actualAmount: true, commissionFeeSnapshot: true } } } })
+      const locked = await tx.tourBookingRefund.findUnique({ where: { id: refund.id }, include: { booking: { select: { id: true, orderNo: true, actualAmount: true } } } })
       if (!locked || locked.status !== 'pending') throw createHttpError(409, '退款申请已审核，不能重复处理')
       const next = await tx.tourBookingRefund.update({ where: { id: refund.id }, data: { status: body.action === 'approve' ? 'succeeded' : 'rejected', reviewRemark: body.remark ?? null, reviewedAt: new Date(), reviewedById: request.user.sub } })
       if (body.action === 'approve') {
-        await applyCommissionRefundAdjustment(tx, locked.booking.id, locked.refundNo, locked.amount, request.user.sub, commissionableRefundCents(locked.booking.commissionFeeSnapshot, locked.amount))
         await recoverInviteRewardForRefund(tx, { orderType: 'tour', orderId: locked.booking.id, orderNo: locked.booking.orderNo, refundReference: locked.refundNo, refundAmountCents: locked.amount, paidAmountCents: locked.booking.actualAmount, actorId: request.user.sub })
       }
       return next

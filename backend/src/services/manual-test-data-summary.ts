@@ -114,17 +114,6 @@ const MANUAL_VERIFICATION_DOMAIN_REQUIREMENTS: ManualVerificationDomainRequireme
     }
   },
   {
-    key: 'crowdfunding',
-    label: '众筹业务',
-    minimum: {
-      crowdfundingProjects: 4,
-      crowdfundingSubscriptions: 5,
-      crowdfundingShareListings: 3,
-      crowdfundingIncomeRecords: 3,
-      crowdfundingIncomeWithdrawals: 1
-    }
-  },
-  {
     key: 'campsiteTour',
     label: '营地与旅游',
     minimum: {
@@ -255,11 +244,6 @@ export async function getManualVerificationSummary(prisma: PrismaClient): Promis
     hostingOwnerCarApplications,
     hostingVehicleBindings,
     hostingVerifyTasks,
-    crowdfundingProjects,
-    crowdfundingSubscriptions,
-    crowdfundingShareListings,
-    crowdfundingIncomeRecords,
-    crowdfundingIncomeWithdrawals,
     campsiteBookings,
     campsitePayments,
     campsiteRefunds,
@@ -374,11 +358,6 @@ export async function getManualVerificationSummary(prisma: PrismaClient): Promis
     prisma.hostingOwnerCarApplication.count({ where: { applicationNo: { startsWith: 'TEST-HOC-' } } }),
     prisma.hostingVehicleBinding.count({ where: { contractNo: { startsWith: 'TEST-HOST-CONTRACT-' } } }),
     prisma.fulfillmentTask.count({ where: { taskNo: 'TEST-TASK-014', taskType: 'hosting_verify' } }),
-    prisma.crowdfundingProject.count({ where: { projectNo: { startsWith: 'TEST-CF-' } } }),
-    prisma.crowdfundingSubscription.count({ where: { subscriptionNo: { startsWith: 'TEST-CFS-' } } }),
-    prisma.crowdfundingShareListing.count({ where: { listingNo: { startsWith: 'TEST-CFL-' } } }),
-    prisma.crowdfundingIncomeRecord.count({ where: { incomeNo: { startsWith: 'TEST-CFI-' } } }),
-    prisma.crowdfundingIncomeWithdrawal.count({ where: { withdrawalNo: { startsWith: 'TEST-CFW-' } } }),
     prisma.campsiteBooking.count({ where: { orderNo: { startsWith: 'TEST-CAMP-ORDER-' } } }),
     prisma.campsiteBookingPayment.count({ where: { paymentNo: { startsWith: 'TEST-CAMP-PAY-' } } }),
     prisma.campsiteBookingRefund.count({ where: { refundNo: { startsWith: 'TEST-CAMP-REFUND-' } } }),
@@ -504,13 +483,6 @@ export async function getManualVerificationSummary(prisma: PrismaClient): Promis
       hostingOwnerCarApplications,
       hostingVehicleBindings,
       hostingVerifyTasks
-    }),
-    createDomainSummary(getDomainRequirement('crowdfunding'), {
-      crowdfundingProjects,
-      crowdfundingSubscriptions,
-      crowdfundingShareListings,
-      crowdfundingIncomeRecords,
-      crowdfundingIncomeWithdrawals
     }),
     createDomainSummary(getDomainRequirement('campsiteTour'), {
       campsiteBookings,

@@ -1,6 +1,4 @@
 import type { RouteRecordRaw } from 'vue-router'
-import { cooperationManagementEnabled } from '../config/business-features'
-
 export const routes: RouteRecordRaw[] = [
   {
     path: '/login',
@@ -14,23 +12,11 @@ export const routes: RouteRecordRaw[] = [
     path: '/',
     component: () => import('@/layouts/AppShell.vue'),
     children: [
-      { path: 'finance/settlements', name: 'settlement-center', component: () => import('@/modules/finance/pages/SettlementCenterPage.vue'), meta: { requiresAuth: true, moduleCode: 'finance', actionCode: 'finance.view', anyActionCodes: ['finance.view', 'cooperation.finance.view', 'commission.manage'], dataScopeType: 'store_or_above' } },
+      { path: 'finance/settlements', name: 'settlement-center', component: () => import('@/modules/finance/pages/SettlementCenterPage.vue'), meta: { requiresAuth: true, moduleCode: 'finance', actionCode: 'finance.view', dataScopeType: 'store_or_above' } },
       { path: 'mall', name: 'mall', component: () => import('@/modules/finance/pages/SalesOrdersPage.vue'), meta: { requiresAuth: true, moduleCode: 'mall', actionCode: 'finance.view', anyActionCodes: ['finance.view', 'mall.listings.view', 'mall.leads.manage', 'mall.appointments.manage', 'mall.consignments.view'], dataScopeType: 'store_or_above' } },
       { path: 'value-fees', name: 'value-fees', component: () => import('@/modules/value-fees/pages/ValueFeeCenterPage.vue'), meta: { requiresAuth: true, moduleCode: 'value-fees', actionCode: 'value-fees.view', dataScopeType: 'platform' } },
-      { path:'partner/earnings',name:'partner-earnings',component:()=>import('@/modules/cooperation/PartnerEarningsPage.vue'),meta:{requiresAuth:true,moduleCode:'commission',actionCode:'commission.earnings.self',dataScopeType:'self'} },
-      { path:'partner/service-inquiries',name:'partner-service-inquiries',component:()=>import('@/modules/cooperation/PartnerServiceInquiriesPage.vue'),meta:{requiresAuth:true,businessFeature:'cooperation',moduleCode:'cooperation',actionCode:'cooperation.inquiries.self',dataScopeType:'self'} },
-      { path:'partner/vehicles',name:'partner-vehicles',component:()=>import('@/modules/cooperation/PartnerVehiclesPage.vue'),meta:{requiresAuth:true,businessFeature:'cooperation',moduleCode:'cooperation',actionCode:'cooperation.vehicles.self',dataScopeType:'self'} },
-      { path:'finance/cooperation',name:'cooperation-finance',redirect: { path: '/finance/settlements', query: { tab: 'receivables' } },meta:{requiresAuth:true,moduleCode:'finance',actionCode:'cooperation.finance.view',dataScopeType:'store_or_above'} },
-      { path:'finance/commission',name:'commission-settlement',redirect: { path: '/finance/settlements', query: { tab: 'commission' } },meta:{requiresAuth:true,moduleCode:'finance',actionCode:'commission.manage',dataScopeType:'platform'} },
-      { path:'finance/commission-statements',name:'commission-statements',redirect: { path: '/finance/settlements', query: { tab: 'commission', panel: 'statements' } },meta:{requiresAuth:true,moduleCode:'finance',actionCode:'commission.manage',dataScopeType:'platform'} },
       { path:'finance/sales-orders',name:'sales-orders',redirect: '/mall',meta:{requiresAuth:true,moduleCode:'finance',actionCode:'finance.view',dataScopeType:'platform'} },
-      { path: 'cooperation/partners', name: 'cooperation-partners', component: () => import('@/modules/cooperation/CooperationPartnersPage.vue'), meta: { requiresAuth:true,businessFeature:'cooperation',moduleCode:'cooperation',actionCode:'cooperation.partners.manage',dataScopeType:'platform' } },
-      { path: 'cooperation/channel-codes', name: 'cooperation-channel-codes', component: () => import('@/modules/cooperation/DistributionChannelCodesPage.vue'), meta: { requiresAuth:true,businessFeature:'cooperation',moduleCode:'cooperation',actionCode:'cooperation.partners.manage',dataScopeType:'platform' } },
       { path: 'media/library', name: 'media-library', component: () => import('@/modules/media/MediaLibraryPage.vue'), meta: { requiresAuth:true,moduleCode:'content',actionCode:'content.page_decoration.manage',dataScopeType:'platform' } },
-      { path: 'cooperation/service-center', name: 'cooperation-service-center', component: () => import('@/modules/cooperation/ServiceCenterPage.vue'), meta: { requiresAuth:true,moduleCode:'fulfillment',actionCode:'fulfillment.dispatch',anyActionCodes:['fulfillment.dispatch', ...(cooperationManagementEnabled ? ['cooperation.services.manage'] : [])],dataScopeType:'store_or_above' } },
-      { path: 'cooperation/service-catalog', name: 'cooperation-service-catalog', component: () => import('@/modules/cooperation/ServiceCatalogPage.vue'), meta: { requiresAuth:true,moduleCode:'cooperation',actionCode:'cooperation.services.manage',dataScopeType:'platform' } },
-      { path: 'cooperation/service-executors', name: 'cooperation-service-executors', component: () => import('@/modules/cooperation/ServiceExecutorsPage.vue'), meta: { requiresAuth:true,moduleCode:'cooperation',actionCode:'cooperation.partners.manage',dataScopeType:'platform' } },
-      { path: 'cooperation/rules', name: 'cooperation-rules', component: () => import('@/modules/cooperation/CooperationRulesPage.vue'), meta: { requiresAuth:true,businessFeature:'cooperation',moduleCode:'cooperation',actionCode:'cooperation.rules.manage',dataScopeType:'platform' } },
       {
         path: '',
         name: 'dashboard',
@@ -51,17 +37,6 @@ export const routes: RouteRecordRaw[] = [
           moduleCode: 'stores',
           actionCode: 'stores.view',
           dataScopeType: 'store_or_above'
-        }
-      },
-      {
-        path: 'hosting/crowdfunding',
-        name: 'crowdfunding-projects',
-        component: () => import('@/modules/crowdfunding/pages/CrowdfundingProjectReviewPage.vue'),
-        meta: {
-          requiresAuth: true,
-          moduleCode: 'hosting',
-          actionCode: 'crowdfunding.operations.manage',
-          dataScopeType: 'platform'
         }
       },
       {

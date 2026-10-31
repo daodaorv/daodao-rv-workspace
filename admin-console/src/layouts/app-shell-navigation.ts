@@ -1,5 +1,3 @@
-import { cooperationManagementEnabled as cooperationEnabled } from '../config/business-features'
-
 export interface AppShellMenuItem {
   to: string
   label: string
@@ -14,8 +12,6 @@ export interface AppShellMenuGroup {
   helper: string
   items: AppShellMenuItem[]
 }
-
-const commissionEnabled = import.meta.env.VITE_COMMISSION_MANAGEMENT_ENABLED !== 'false'
 
 // 唯一菜单定义：按当前业务事实源归属。
 export const menuGroups: AppShellMenuGroup[] = [
@@ -47,12 +43,6 @@ export const menuGroups: AppShellMenuGroup[] = [
     { to: '/hosting/owner-car-applications', label: '自有车托管', helper: '申请审核', actionCode: 'hosting.owner_car.review' },
     { to: '/hosting/operations', label: '托管运营', helper: '车辆合同与收益', actionCode: 'hosting.operations.manage' },
     { to: '/hosting/static-parking', label: '静态停放托管', helper: '车型套餐与申请审核', actionCode: 'hosting.operations.manage' },
-    { to: '/hosting/crowdfunding', label: '众筹运营', helper: '托管车辆项目、认购与份额', actionCode: 'crowdfunding.operations.manage' },
-  ] },
-  { key: 'cooperation-services', label: '合作与服务', helper: '合作方、服务目录、服务订单与履约', items: [
-    ...(cooperationEnabled ? [{ to: '/cooperation/partners', label: '合作方档案', helper: '主体身份、资源关联、结算账户和服务能力', actionCode: 'cooperation.partners.manage' }] : []),
-    { to: '/cooperation/service-catalog', label: '平台服务项目目录', helper: '服务标准、适用业务线与固定套餐', actionCode: 'cooperation.services.manage' },
-    { to: '/cooperation/service-center', label: '服务履约中心', helper: '采购询价、采购履约、预约与整备维修工单', actionCode: 'fulfillment.dispatch', anyActionCodes: ['fulfillment.dispatch', ...(cooperationEnabled ? ['cooperation.services.manage'] : [])] },
   ] },
   { key: 'vehicles', label: '车辆资源', helper: '车型模板与车辆资源状态', items: [
     { to: '/brand-models', label: '品牌库', helper: '品牌型号资料与录入参考', actionCode: 'vehicles.manage' },
@@ -63,8 +53,8 @@ export const menuGroups: AppShellMenuGroup[] = [
   { key: 'stores', label: '门店网络', helper: '城市、门店与服务网络', items: [
     { to: '/stores', label: '城市门店', helper: '门店与资源配置', actionCode: 'stores.view' },
   ] },
-  { key: 'finance', label: '财务资金', helper: '收付款、分润、供应商应付与审核', items: [
-    { to: '/finance/settlements', label: '对账与结算中心', helper: '合作应收、分润方案与结算、供应商应付分账处理', actionCode: 'finance.view', anyActionCodes: ['finance.view', ...(cooperationEnabled ? ['cooperation.finance.view'] : []), ...(commissionEnabled ? ['commission.manage'] : [])] },
+  { key: 'finance', label: '财务资金', helper: '收付款、对账与审核', items: [
+    { to: '/finance/settlements', label: '对账与结算中心', helper: '平台收付款、对账与基础结算', actionCode: 'finance.view' },
     { to: '/finance', label: '财务中心', helper: '支付单与流水', actionCode: 'finance.view' },
     { to: '/orders/review', label: '支付审核', helper: '跨业务凭证审核', actionCode: 'payment.review' },
     { to: '/wallet/withdrawals', label: '提现审核', helper: '钱包资金流', actionCode: 'wallet.withdrawals.view' },
@@ -94,11 +84,6 @@ export const menuGroups: AppShellMenuGroup[] = [
     { to: '/system/contract-center', label: '合同与协议中心', helper: '模板、签署记录与电子签对接', actionCode: 'system.settings.manage' },
     { to: '/system/roles', label: '角色权限', helper: '动作权限配置', actionCode: 'system.roles.manage' },
     { to: '/system/audit-logs', label: '审计日志', helper: '敏感操作追踪', actionCode: 'system.audit.view' },
-  ] },
-  { key: 'partner-workbench', label: '合作方工作台', helper: '本人收益与结算进度', items: [
-    ...(cooperationEnabled ? [{ to: '/partner/service-inquiries', label: '我的询价', helper: '仅查看受邀采购需求并回复本人报价', actionCode: 'cooperation.inquiries.self' }] : []),
-    ...(cooperationEnabled ? [{ to: '/partner/vehicles', label: '我的车辆', helper: '查看本人作为来源方或经营方的车辆', actionCode: 'cooperation.vehicles.self' }] : []),
-    { to: '/partner/earnings', label: '我的分润', helper: '仅查看本人分润、调整和结算状态', actionCode: 'commission.earnings.self' },
   ] },
 ].filter(group => group.items.length > 0)
 

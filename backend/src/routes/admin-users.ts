@@ -163,16 +163,14 @@ async function getUserSummary(app: FastifyInstance, accountId: string) {
     contactCount,
     walletTransactionCount,
     walletWithdrawalCount,
-    hostingVehicleCount,
-    crowdfundingSubscriptionCount
+    hostingVehicleCount
   ] = await Promise.all([
     app.prisma.order.count({ where: { accountId } }),
     app.prisma.userCoupon.count({ where: { accountId } }),
     app.prisma.contact.count({ where: { accountId } }),
     app.prisma.walletTransaction.count({ where: { accountId } }),
     app.prisma.walletWithdrawal.count({ where: { accountId } }),
-    app.prisma.hostingVehicleBinding.count({ where: { accountId } }),
-    app.prisma.crowdfundingSubscription.count({ where: { accountId } })
+    app.prisma.hostingVehicleBinding.count({ where: { accountId } })
   ])
 
   return {
@@ -181,8 +179,7 @@ async function getUserSummary(app: FastifyInstance, accountId: string) {
     contactCount,
     walletTransactionCount,
     walletWithdrawalCount,
-    hostingVehicleCount,
-    crowdfundingSubscriptionCount
+    hostingVehicleCount
   }
 }
 
@@ -506,7 +503,6 @@ function buildUserExportCsv(rows: Array<Record<string, unknown>>) {
     'walletTransactionCount',
     'walletWithdrawalCount',
     'hostingVehicleCount',
-    'crowdfundingSubscriptionCount',
     'createdAt',
     'updatedAt'
   ]
@@ -601,7 +597,6 @@ export async function registerAdminUserRoutes(app: FastifyInstance) {
           walletTransactionCount: summary.walletTransactionCount,
           walletWithdrawalCount: summary.walletWithdrawalCount,
           hostingVehicleCount: summary.hostingVehicleCount,
-          crowdfundingSubscriptionCount: summary.crowdfundingSubscriptionCount,
           createdAt: user.createdAt.toISOString(),
           updatedAt: user.updatedAt.toISOString()
         }
@@ -654,7 +649,7 @@ export async function registerAdminUserRoutes(app: FastifyInstance) {
     const { id } = request.params as { id: string }
     const user = await findUserOrThrow(app, id)
 
-    const [contacts, recentOrders, walletSummary, walletFreezeLedgers, coupons, hostingBindings, crowdfundingSubscriptions] = await Promise.all([
+    const [contacts, recentOrders, walletSummary, walletFreezeLedgers, coupons, hostingBindings] = await Promise.all([
       app.prisma.contact.findMany({
         where: { accountId: id },
         orderBy: [{ isDefault: 'desc' }, { updatedAt: 'desc' }],
@@ -696,12 +691,6 @@ export async function registerAdminUserRoutes(app: FastifyInstance) {
       app.prisma.hostingVehicleBinding.findMany({
         where: { accountId: id },
         include: { vehicle: true },
-        orderBy: [{ createdAt: 'desc' }],
-        take: 10
-      }),
-      app.prisma.crowdfundingSubscription.findMany({
-        where: { accountId: id },
-        include: { project: true },
         orderBy: [{ createdAt: 'desc' }],
         take: 10
       })
@@ -752,15 +741,6 @@ export async function registerAdminUserRoutes(app: FastifyInstance) {
         insuranceStatus: binding.insuranceStatus,
         nextMaintenanceAt: toIsoString(binding.nextMaintenanceAt)
       })),
-      crowdfundingSubscriptions: crowdfundingSubscriptions.map((subscription) => ({
-        id: subscription.id,
-        projectId: subscription.projectId,
-        projectName: subscription.project.title,
-        projectStatus: subscription.project.status,
-        shareCount: subscription.shareCount,
-        amount: centsToYuan(subscription.amount),
-        createdAt: subscription.createdAt.toISOString()
-      }))
     })
   })
 

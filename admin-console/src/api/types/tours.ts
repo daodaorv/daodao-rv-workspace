@@ -1,5 +1,4 @@
 import type { AdminBookingAdditionalService, AdminBookingInsurancePlan } from './shared'
-import type { AdminResourceSupplierType } from './vehicles'
 
 export type AdminTourBatchStatus = 'recruiting' | 'confirmed' | 'departed' | 'completed' | (string & {})
 
@@ -20,12 +19,6 @@ export type AdminTourRefundStatus = 'pending' | 'succeeded' | 'rejected' | (stri
 
 export interface AdminTourRecord {
   id: string
-  supplierType?: AdminResourceSupplierType
-  supplierName?: string
-  supplierContactName?: string
-  supplierContactPhone?: string
-  supplierProductName?: string
-  supplierProductCode?: string
   title: string
   destination: string
   days: number
@@ -93,8 +86,6 @@ export interface AdminTourFeeItem {
   description?: string | null
   pricingUnit: 'per_person' | 'per_child' | 'per_order' | 'fixed' | string
   priceCents: number
-  supplierProductId?: string | null
-  excludeFromCommission: boolean
   status: string
   effectiveFrom?: string | null
   effectiveTo?: string | null
@@ -120,37 +111,8 @@ export interface CreateAdminTourParams {
   status?: 'active' | 'inactive'
 }
 
-export interface AdminTourSupplierLine {
-  id: string
-  tourId: string
-  supplierProductId: string
-  role: string
-  basisPoints: number | null
-  status: string
-  supplierProduct?: {
-    id: string
-    code: string
-    name: string
-    partner?: { id: string; partnerNo: string; name: string }
-  }
-}
-
-export interface CreateAdminTourSupplierLineParams {
-  tourId: string
-  supplierProductId: string
-  role: string
-  costRule?: Record<string, unknown>
-  basisPoints?: number | null
-}
-
 export interface UpdateAdminTourProfileParams {
   tourId: string
-  supplierType?: AdminResourceSupplierType
-  supplierName?: string | null
-  supplierContactName?: string | null
-  supplierContactPhone?: string | null
-  supplierProductName?: string | null
-  supplierProductCode?: string | null
   pricePerPerson?: number
   childPrice?: number
   minPeople?: number

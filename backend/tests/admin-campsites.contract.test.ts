@@ -32,12 +32,6 @@ async function resetCampsiteFixture() {
   await prisma.campsite.update({
     where: { id: CAMPSITE_ID },
     data: {
-      supplierType: 'direct',
-      supplierName: '道道自营营地资源中心',
-      supplierContactName: '营地运营经理',
-      supplierContactPhone: '13888880001',
-      supplierProductName: '千岛湖湖景标准营位',
-      supplierProductCode: 'CAMP-QDH-STD',
       name: '千岛湖房车营地',
       type: 'lake',
       address: '浙江省杭州市淳安县千岛湖镇环湖路 88 号',
@@ -195,9 +189,6 @@ describe('admin campsites contract', () => {
         expect.objectContaining({
           id: CAMPSITE_ID,
           name: '千岛湖房车营地',
-          supplierType: 'direct',
-          supplierName: '道道自营营地资源中心',
-          supplierProductName: '千岛湖湖景标准营位',
           minPrice: 280,
           status: 'active',
           siteTypeCount: expect.any(Number),
@@ -222,12 +213,6 @@ describe('admin campsites contract', () => {
       code: 0,
       data: {
         id: CAMPSITE_ID,
-        supplierType: 'direct',
-        supplierName: '道道自营营地资源中心',
-        supplierContactName: '营地运营经理',
-        supplierContactPhone: '13888880001',
-        supplierProductName: '千岛湖湖景标准营位',
-        supplierProductCode: 'CAMP-QDH-STD',
         minPrice: 280,
         features: expect.arrayContaining(['湖景']),
         facilities: expect.arrayContaining([expect.objectContaining({ name: '淋浴间' })]),
@@ -242,12 +227,6 @@ describe('admin campsites contract', () => {
         authorization: `Bearer ${adminToken}`
       },
       payload: {
-        supplierType: 'partner',
-        supplierName: '千岛湖文旅合作营地',
-        supplierContactName: '王营地',
-        supplierContactPhone: '13900001234',
-        supplierProductName: '亲子露营双车位套餐',
-        supplierProductCode: 'CAMP-QDH-FAM',
         minPrice: 299,
         isHot: false,
         announcement: 'Admin updated announcement',
@@ -264,12 +243,6 @@ describe('admin campsites contract', () => {
       code: 0,
       data: {
         id: CAMPSITE_ID,
-        supplierType: 'partner',
-        supplierName: '千岛湖文旅合作营地',
-        supplierContactName: '王营地',
-        supplierContactPhone: '13900001234',
-        supplierProductName: '亲子露营双车位套餐',
-        supplierProductCode: 'CAMP-QDH-FAM',
         minPrice: 299,
         isHot: false,
         announcement: 'Admin updated announcement',

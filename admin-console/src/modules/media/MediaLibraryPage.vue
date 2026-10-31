@@ -22,7 +22,7 @@ import { testOssConnection } from '@/api/media-library'
 import MediaPromotionPanel from './MediaPromotionPanel.vue'
 const promotionsVisible=ref(false)
 const router = useRouter()
-const mediaDomains=['media-library','vehicle-models','vehicles','campsites','tours','community','ratings','content-pages','help','rental-rules','stores','crowdfunding','special-offers','mall','users','fulfillment','service-work-orders','vehicle-acceptance','static-parking','finance','payments','aftersale','contracts','vehicle-documents']
+const mediaDomains=['media-library','vehicle-models','vehicles','campsites','tours','community','ratings','content-pages','help','rental-rules','stores','special-offers','mall','users','fulfillment','service-work-orders','vehicle-acceptance','static-parking','finance','payments','aftersale','contracts','vehicle-documents']
 const mediaPurposes=['gallery','cover','detail','location','video','avatar','identity','driver-license','business-license','evidence','paper','transfer-proof','authorization','settlement','invoice','archive','attachment','photo','check-in','custody','check-out','template','signed']
 const keyword=ref(''), folderId=ref(''), domain=ref(''), entityId=ref(''), purpose=ref(''), visibility=ref<'public'|'private'|''>(''), folders=ref<MediaAssetFolder[]>([]), directoryPrefix=ref(''), directoryFolders=ref<Array<{name:string;path:string;count:number}>>([]), loading=ref(false), error=ref(''), items=ref<MediaAsset[]>([]), fileInput=ref<HTMLInputElement|null>(null), folderInput=ref<HTMLInputElement|null>(null)
 const ossVisible=ref(false), ossConfigured=ref<boolean|undefined>(), ossObjects=ref<Array<{key:string;size:number;lastModified?:string}>>([])

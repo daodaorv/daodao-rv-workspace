@@ -9,7 +9,7 @@ import {
   normalizeRequiredStringParam,
   normalizeReviewActionParam
 } from './params'
-import type { AddAdminTourImageParams, AdminTourBatchCalendarItem, AdminTourBatchCalendarPayload, AdminTourBatchCalendarQuery, AdminTourBookingListPayload, AdminTourBookingListQuery, AdminTourBookingRefundPayload, AdminTourListQuery, AdminTourCancellationPolicy, AdminTourDetailPayload, CreateAdminTourBookingRefundParams, DeleteAdminTourImageParams, ReorderAdminTourImagesParams, ReviewAdminTourRefundParams, UpdateAdminTourBatchParams, UpdateAdminTourBatchCalendarParams, UpdateAdminTourBookingStatusParams, UpdateAdminTourBookingStatusResult, UpdateAdminTourProfileParams, AdminTourRecord, CreateAdminTourParams, AdminTourSupplierLine, CreateAdminTourSupplierLineParams } from './types/tours'
+import type { AddAdminTourImageParams, AdminTourBatchCalendarItem, AdminTourBatchCalendarPayload, AdminTourBatchCalendarQuery, AdminTourBookingListPayload, AdminTourBookingListQuery, AdminTourBookingRefundPayload, AdminTourListQuery, AdminTourCancellationPolicy, AdminTourDetailPayload, CreateAdminTourBookingRefundParams, DeleteAdminTourImageParams, ReorderAdminTourImagesParams, ReviewAdminTourRefundParams, UpdateAdminTourBatchParams, UpdateAdminTourBatchCalendarParams, UpdateAdminTourBookingStatusParams, UpdateAdminTourBookingStatusResult, UpdateAdminTourProfileParams, AdminTourRecord, CreateAdminTourParams } from './types/tours'
 
 function buildTourQuery(params?: AdminTourListQuery) {
   const query = new URLSearchParams()
@@ -129,13 +129,6 @@ function normalizeCancellationPolicyArrayBody(value: unknown): AdminTourCancella
     : undefined
 }
 
-function appendOptionalNullableStringBody(body: Record<string, unknown>, key: string, value: unknown) {
-  if (value === undefined) {
-    return
-  }
-  body[key] = normalizeOptionalStringParam(value) ?? null
-}
-
 function normalizeDepartureDateBody(value: unknown) {
   const normalized = normalizeOptionalStringParam(value)
   return normalized && /^\d{4}-\d{2}-\d{2}$/.test(normalized) ? normalized : undefined
@@ -149,18 +142,6 @@ export function createAdminTour(data: CreateAdminTourParams) {
   return request<AdminTourDetailPayload>('/admin/v1/tours', { method: 'POST', body: JSON.stringify(data) })
 }
 
-export function fetchAdminTourSuppliers(tourId: string) {
-  return request<AdminTourSupplierLine[]>(`/admin/v1/tours/${encodeRequiredPathParam(tourId, 'tourId')}/suppliers`)
-}
-
-export function saveAdminTourSupplierLine(data: CreateAdminTourSupplierLineParams) {
-  return request<AdminTourSupplierLine>(`/admin/v1/tours/${encodeRequiredPathParam(data.tourId, 'tourId')}/suppliers`, { method: 'POST', body: JSON.stringify({ supplierProductId: data.supplierProductId, role: data.role, costRule: data.costRule ?? {}, basisPoints: data.basisPoints ?? null }) })
-}
-
-export function removeAdminTourSupplierLine(tourId: string, lineId: string) {
-  return request<AdminTourSupplierLine>(`/admin/v1/tours/${encodeRequiredPathParam(tourId, 'tourId')}/suppliers/${encodeRequiredPathParam(lineId, 'lineId')}`, { method: 'DELETE' })
-}
-
 export function fetchAdminTourDetail(tourId: string) {
   return request<AdminTourDetailPayload>(`/admin/v1/tours/${encodeRequiredPathParam(tourId, 'tourId')}`)
 }
@@ -168,13 +149,6 @@ export function fetchAdminTourDetail(tourId: string) {
 export function updateAdminTourProfile(data: UpdateAdminTourProfileParams) {
   const input = data as Partial<UpdateAdminTourProfileParams> | null | undefined
   const body: Partial<Omit<UpdateAdminTourProfileParams, 'tourId'>> = {}
-
-  appendOptionalNullableStringBody(body as Record<string, unknown>, 'supplierType', input?.supplierType)
-  appendOptionalNullableStringBody(body as Record<string, unknown>, 'supplierName', input?.supplierName)
-  appendOptionalNullableStringBody(body as Record<string, unknown>, 'supplierContactName', input?.supplierContactName)
-  appendOptionalNullableStringBody(body as Record<string, unknown>, 'supplierContactPhone', input?.supplierContactPhone)
-  appendOptionalNullableStringBody(body as Record<string, unknown>, 'supplierProductName', input?.supplierProductName)
-  appendOptionalNullableStringBody(body as Record<string, unknown>, 'supplierProductCode', input?.supplierProductCode)
 
   if (typeof input?.pricePerPerson === 'number' && Number.isFinite(input.pricePerPerson) && input.pricePerPerson >= 0) {
     body.pricePerPerson = input.pricePerPerson

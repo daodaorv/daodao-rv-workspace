@@ -1,6 +1,6 @@
 export const MEDIA_DOMAINS = [
   'media-library', 'vehicle-models', 'vehicles', 'campsites', 'tours', 'community', 'ratings',
-  'content-pages', 'help', 'rental-rules', 'stores', 'crowdfunding', 'special-offers',
+  'content-pages', 'help', 'rental-rules', 'stores', 'special-offers',
   'mall', 'users', 'fulfillment', 'service-work-orders', 'vehicle-acceptance', 'static-parking',
   'finance', 'payments', 'aftersale', 'contracts', 'vehicle-documents', 'hosting', 'cooperation-procurement-orders'
 ] as const
@@ -29,7 +29,6 @@ const MEDIA_PURPOSE_POLICY: Record<MediaDomain, readonly MediaPurpose[]> = {
   help: ['cover', 'gallery', 'detail', 'video'],
   'rental-rules': ['gallery', 'detail', 'video'],
   stores: ['cover', 'gallery', 'location'],
-  crowdfunding: ['cover', 'gallery', 'detail', 'video'],
   'special-offers': ['cover', 'gallery', 'detail', 'video'],
   mall: ['cover', 'gallery', 'detail', 'video', 'authorization', 'transfer-proof', 'settlement', 'attachment'],
   users: ['avatar', 'identity', 'driver-license', 'business-license'],

@@ -580,15 +580,6 @@
         </div>
         <label class="full">后台备注<el-input v-model="profileForm.adminNotes" type="textarea" :rows="3" /></label>
         <label class="full">变更原因<el-input v-model="profileForm.reason" /></label>
-        <div v-if="commissionEnabled" class="full structured-field">
-          <span class="structured-field__label">分润收费项</span>
-          <el-alert type="info" :closable="false" title="未勾选的收费项默认参与分润；仅勾选‘不参与分润’的项目会从分润基数排除。" />
-          <el-alert v-if="commissionRuleError" type="error" :closable="false" :title="commissionRuleError" />
-          <div v-for="rule in commissionFeeRules" :key="rule.feeType" class="commission-fee-rule">
-            <span>{{ rule.label }}</span>
-            <el-checkbox v-model="rule.excludeFromCommission" :disabled="commissionRuleSaving" @change="saveVehicleCommissionFeeRule(rule)">不参与分润</el-checkbox>
-          </div>
-        </div>
         </div>
       </div>
       <div class="drawer-actions">
@@ -982,7 +973,6 @@ import {
   ElTag
 } from 'element-plus'
 import { fetchCities, fetchStores } from '@/api/store'
-import { listCommissionFeeRules, saveCommissionFeeRule as saveCommissionFeeRuleApi, type CommissionFeeRule } from '@/api/commission'
 import {
   createAdminVehicle,
 
@@ -1153,14 +1143,9 @@ const profileStructuredDraft = computed({
   set: (value: Record<string, any>) => { const { features, fuelType, transmission, ...parameters } = value; profileForm.value.fuelType = typeof fuelType === 'string' ? fuelType : ''; profileForm.value.transmission = typeof transmission === 'string' ? transmission : ''; profileForm.value.featuresText = Array.isArray(features) ? features.join('\n') : ''; profileForm.value.parametersText = JSON.stringify(parameters) }
 })
 const profileDescriptionUploading = ref(false)
-const commissionEnabled = import.meta.env.VITE_COMMISSION_MANAGEMENT_ENABLED === 'true'
-const commissionRuleSaving = ref(false)
-const commissionRuleError = ref('')
-const commissionFeeRules = ref<Array<CommissionFeeRule & { label: string }>>([])
-const vehicleFeeLabels: Record<string, string> = { rental_fee: '租赁费', service_fee: '服务费', insurance_fee: '保险费', cleaning_fee: '整备清洁费', repair_fee: '维修费' }
 interface IntakeProfile { id: string; brand: string; model: string; vehicleType: string; seats: number; beds: number; transmission: string; fuelType: string; description: string; richContent?: unknown; images: string[]; features: string[]; parameters?: Record<string, unknown>; dimensions?: { lengthMm?: number; widthMm?: number; heightMm?: number }; status: string }
 const intakeProfiles = ref<IntakeProfile[]>([])
-const sourceOwners = ref<Array<{ id: string; type: 'hosting' | 'agency' | 'partner'; label: string }>>([])
+const sourceOwners = ref<Array<{ id: string; type: 'hosting' | 'agency'; label: string }>>([])
 const intakeProfilesLoading = ref(false)
 const intakeUploading = ref(false)
 let intakeSearchVersion = 0
@@ -1846,7 +1831,7 @@ async function loadStoreOptions() {
 
 async function loadSourceOwners() {
   try {
-    const result = await request<{ owners: Array<{ id: string; type: 'hosting' | 'agency' | 'partner'; label: string }> }>('/admin/v1/vehicles/source-owners')
+    const result = await request<{ owners: Array<{ id: string; type: 'hosting' | 'agency'; label: string }> }>('/admin/v1/vehicles/source-owners')
     sourceOwners.value = result.owners
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '来源主体加载失败'
@@ -1881,35 +1866,10 @@ function openProfile(vehicle: AdminVehicleRecord) {
   profileImageList.value = normalizeImageList(profileForm.value.imagesText)
   syncProfileFeatureState()
   profileStoreSelection.value = buildStoreSelection(profileForm.value.storeId)
-  commissionRuleError.value = ''
-  commissionFeeRules.value = commissionEnabled ? Object.entries(vehicleFeeLabels).map(([feeType, label]) => ({ id: '', resourceType: 'vehicle', resourceId: vehicle.id, feeType, excludeFromCommission: false, version: 0, status: 'active', label })) : []
   profileVisible.value = true
-  if (commissionEnabled) void loadVehicleCommissionFeeRules(vehicle.id)
 
 }
 
-async function loadVehicleCommissionFeeRules(vehicleId: string) {
-  try {
-    const savedRules = await listCommissionFeeRules('vehicle', vehicleId)
-    commissionFeeRules.value = commissionFeeRules.value.map(rule => ({ ...rule, ...(savedRules.find(item => item.feeType === rule.feeType) ?? {}) }))
-  } catch (error) {
-    commissionRuleError.value = error instanceof Error ? error.message : '分润收费项规则加载失败'
-  }
-}
-
-async function saveVehicleCommissionFeeRule(rule: CommissionFeeRule & { label: string }) {
-  if (!selectedVehicle.value || commissionRuleSaving.value) return
-  commissionRuleSaving.value = true
-  commissionRuleError.value = ''
-  try {
-    const saved = await saveCommissionFeeRuleApi({ resourceType: 'vehicle', resourceId: selectedVehicle.value.id, feeType: rule.feeType, excludeFromCommission: rule.excludeFromCommission, ...(rule.version ? { expectedVersion: rule.version } : {}) })
-    Object.assign(rule, saved)
-  } catch (error) {
-    commissionRuleError.value = error instanceof Error ? error.message : '分润收费项规则保存失败'
-  } finally {
-    commissionRuleSaving.value = false
-  }
-}
 
 function syncVehicleStatusForm(vehicle: AdminVehicleRecord) {
   const recommended = vehicleStatusRecommendation.value

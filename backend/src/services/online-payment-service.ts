@@ -4,9 +4,6 @@ import type { Prisma } from '@prisma/client'
 import { prisma } from '../lib/prisma.js'
 import { createFinancialPosting } from './financial-posting-service.js'
 import { settleFirstOrderInviteReward } from './invite-reward-service.js'
-import { settleOrderCommission } from './commission-settlement-service.js'
-import { createProductSupplierSettlements } from './supplier-cost-settlement-service.js'
-import { applyCommissionRefundAdjustment } from './commission-settlement-service.js'
 import { recoverInviteRewardForRefund } from './invite-reward-recovery-service.js'
 import { paymentError, prepareOnlinePayment, queryOnlinePayment, type PaymentNotice, type PaymentProvider, type RefundNotice } from './online-payment-gateway.js'
 
@@ -158,18 +155,13 @@ export async function settleOnlinePayment(notice: PaymentNotice) {
     if (business === 'order') {
       const nextStatus = target.status === 'confirmed' ? 'confirmed' : 'paid'
       await tx.order.update({ where: { id: businessId }, data: { status: nextStatus } })
-      await settleOrderCommission(tx, target, notice.paidAt)
       await tx.orderStatusLog.create({ data: { orderId: businessId, status: nextStatus, message: nextStatus === 'confirmed' ? '在线支付到账，库存已确认' : '在线支付到账，待库存确认' } })
       await settleFirstOrderInviteReward(tx, { invitedAccountId: target.accountId, orderId: businessId, orderNo: target.orderNo, settledAt: notice.paidAt })
     } else if (business === 'campsite') {
       await tx.campsiteBooking.update({ where: { id: businessId }, data: { status: 'paid' } })
-      await settleOrderCommission(tx, target, notice.paidAt)
-      await createProductSupplierSettlements(tx, { resourceType: 'campsite', resourceId: (target as { campsiteId: string }).campsiteId, sourceType: 'campsite', sourceId: businessId, sourceNo: target.orderNo, createdById: target.accountId, supplierCostSnapshot: (target as { supplierCostSnapshot?: unknown }).supplierCostSnapshot })
       await settleFirstOrderInviteReward(tx, { invitedAccountId: target.accountId, orderId: businessId, orderNo: target.orderNo, settledAt: notice.paidAt })
     } else {
       await tx.tourBooking.update({ where: { id: businessId }, data: { status: 'paid' } })
-      await settleOrderCommission(tx, target, notice.paidAt)
-      await createProductSupplierSettlements(tx, { resourceType: 'tour', resourceId: (target as { tourId: string }).tourId, sourceType: 'tour', sourceId: businessId, sourceNo: target.orderNo, createdById: target.accountId, supplierCostSnapshot: (target as { supplierCostSnapshot?: unknown }).supplierCostSnapshot })
       await settleFirstOrderInviteReward(tx, { invitedAccountId: target.accountId, orderId: businessId, orderNo: target.orderNo, settledAt: notice.paidAt })
     }
   }, { timeout: 4500, maxWait: 1000 })
@@ -185,10 +177,9 @@ export async function settleOnlineRefund(notice: RefundNotice) {
     if (notice.status !== 'SUCCESS') return tx.paymentRefund.update({ where: { id: refund.id }, data: { status: notice.status === 'PROCESSING' ? 'processing' : 'failed', provider: notice.provider, channelRefundNo: notice.channelRefundNo ?? null, channelStatus: notice.status, notifyReceivedAt: new Date() } })
     const refundedAmount = await tx.paymentRefund.aggregate({ where: { paymentId: refund.paymentId, status: { in: ['succeeded', 'processing'] } }, _sum: { amount: true } })
     const fullyRefunded = (refundedAmount._sum.amount ?? 0) >= refund.payment.amount
-    await applyCommissionRefundAdjustment(tx, refund.orderId, refund.id, refund.amount, refund.reviewedById || refund.accountId, refund.commissionableAmount ?? refund.amount)
     await recoverInviteRewardForRefund(tx, { orderType: 'rental', orderId: refund.orderId, orderNo: refund.orderNo, refundReference: refund.refundNo, refundAmountCents: refund.amount, paidAmountCents: refund.payment.amount, actorId: refund.reviewedById || refund.accountId })
     await tx.order.update({ where: { id: refund.orderId }, data: { status: fullyRefunded ? 'refunded' : 'paid' } })
     await createFinancialPosting(tx, { postingType: 'refund_channel', direction: 'outbound', amount: refund.amount, accountId: refund.accountId, orderId: refund.orderId, orderNo: refund.orderNo, relatedType: 'payment_refund', relatedId: refund.id, channel: notice.provider, channelTransactionNo: notice.channelRefundNo, idempotencyKey: `payment_refund:${refund.id}:posted`, description: `渠道原路退款 ${refund.refundNo}`, postedAt: notice.succeededAt ?? new Date() })
-    return tx.paymentRefund.update({ where: { id: refund.id }, data: { status: 'succeeded', provider: notice.provider, channelRefundNo: notice.channelRefundNo ?? null, channelStatus: 'SUCCESS', succeededAt: notice.succeededAt ?? new Date(), notifyReceivedAt: new Date(), commissionReviewStatus: 'applied' } })
+    return tx.paymentRefund.update({ where: { id: refund.id }, data: { status: 'succeeded', provider: notice.provider, channelRefundNo: notice.channelRefundNo ?? null, channelStatus: 'SUCCESS', succeededAt: notice.succeededAt ?? new Date(), notifyReceivedAt: new Date() } })
   }, { timeout: 4500, maxWait: 1000 })
 }

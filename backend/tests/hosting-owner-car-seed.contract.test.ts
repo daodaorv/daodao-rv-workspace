@@ -110,7 +110,6 @@ describe('owner-car hosting seed fixtures', () => {
         'dashboard.view',
         'campsite.bookings.view',
         'tour.bookings.view',
-        'crowdfunding.operations.manage',
         'hosting.purchase.review',
         'hosting.owner_car.review',
         'payment.review',

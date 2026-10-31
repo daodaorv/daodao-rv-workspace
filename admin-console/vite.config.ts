@@ -10,7 +10,7 @@ export default defineConfig({
     }
   },
   server: {
-    port: 5175,
+    port: 5183,
     host: '0.0.0.0'
   },
   build: {

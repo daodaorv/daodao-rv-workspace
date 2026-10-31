@@ -15,10 +15,6 @@ describe('admin console routes', () => {
     expect(childRoutes).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
-          name: 'crowdfunding-projects',
-          path: 'hosting/crowdfunding'
-        }),
-        expect.objectContaining({
           name: 'campsite-bookings',
           path: 'campsite/bookings'
         }),

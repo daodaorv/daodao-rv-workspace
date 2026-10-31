@@ -3,7 +3,9 @@
     <section class="login-card">
       <p class="login-kicker">PC 管理端</p>
       <h1>登录运营控制台</h1>
-      <p class="login-subtitle">当前为首期骨架，后续将接入真实 RBAC 与后端认证。</p>
+      <p class="login-subtitle">使用平台账号登录运营控制台。</p>
+
+      <p v-if="errorMessage" class="login-error" role="alert">{{ errorMessage }}</p>
 
       <form class="login-form" @submit.prevent="handleSubmit">
         <label>
@@ -23,18 +25,24 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { useSessionStore } from '../stores/session'
+import { useAuthStore } from '@/stores/auth'
 
 const route = useRoute()
 const router = useRouter()
-const session = useSessionStore()
+const authStore = useAuthStore()
 
 const phone = ref('13800138000')
 const password = ref('Passw0rd!')
+const errorMessage = ref('')
 
-function handleSubmit() {
-  session.signIn(`stub-token-${phone.value}`, '平台管理员')
-  const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : '/dashboard'
-  router.push(redirect)
+async function handleSubmit() {
+  errorMessage.value = ''
+  try {
+    await authStore.login({ phone: phone.value, password: password.value })
+    const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : '/dashboard'
+    await router.push(redirect)
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '登录失败，请稍后重试'
+  }
 }
 </script>

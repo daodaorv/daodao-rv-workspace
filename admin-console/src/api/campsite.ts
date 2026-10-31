@@ -138,13 +138,6 @@ function normalizeCancellationPolicyArrayBody(value: unknown) {
     : undefined
 }
 
-function appendOptionalNullableStringBody(body: Record<string, unknown>, key: string, value: unknown) {
-  if (value === undefined) {
-    return
-  }
-  body[key] = normalizeOptionalStringParam(value) ?? null
-}
-
 export function fetchAdminCampsites(params?: AdminCampsiteListQuery) {
   return request<AdminCampsiteRecord[]>(`/admin/v1/campsites${buildCampsiteQuery(params)}`)
 }
@@ -160,13 +153,6 @@ export function fetchAdminCampsiteDetail(campsiteId: string) {
 export function updateAdminCampsiteProfile(data: UpdateAdminCampsiteProfileParams) {
   const input = data as Partial<UpdateAdminCampsiteProfileParams> | null | undefined
   const body: Partial<Omit<UpdateAdminCampsiteProfileParams, 'campsiteId'>> = {}
-
-  appendOptionalNullableStringBody(body as Record<string, unknown>, 'supplierType', input?.supplierType)
-  appendOptionalNullableStringBody(body as Record<string, unknown>, 'supplierName', input?.supplierName)
-  appendOptionalNullableStringBody(body as Record<string, unknown>, 'supplierContactName', input?.supplierContactName)
-  appendOptionalNullableStringBody(body as Record<string, unknown>, 'supplierContactPhone', input?.supplierContactPhone)
-  appendOptionalNullableStringBody(body as Record<string, unknown>, 'supplierProductName', input?.supplierProductName)
-  appendOptionalNullableStringBody(body as Record<string, unknown>, 'supplierProductCode', input?.supplierProductCode)
 
   if (typeof input?.minPrice === 'number' && Number.isFinite(input.minPrice) && input.minPrice >= 0) {
     body.minPrice = input.minPrice

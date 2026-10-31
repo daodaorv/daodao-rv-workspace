@@ -16,7 +16,7 @@
         <el-button @click="loadResources">刷新</el-button>
       </div>
     </section>
-    <el-alert class="resource-scope" type="info" :closable="false" title="此处维护面向游客销售的旅游产品、价格、图片和团期；供应商成本请在合作方供应产品目录维护并随订单冻结。" />
+    <el-alert class="resource-scope" type="info" :closable="false" title="此处仅维护旅行产品、价格、图片和团期；营地预订资源与旅行产品完全独立。" />
 
     <el-alert v-if="errorMessage" type="error" :closable="false" :title="errorMessage" />
 
@@ -58,12 +58,6 @@
           <small class="muted">订单 {{ row.bookingCount }}</small>
         </template>
       </el-table-column>
-      <el-table-column label="供应商 / 产品" min-width="220">
-        <template #default="{ row }">
-          {{ getSupplierSummaryLabel(row.supplierType, row.supplierName, row.supplierProductName) }}
-          <small class="muted">{{ row.supplierContactName || '--' }} / {{ row.supplierContactPhone || '--' }}</small>
-        </template>
-      </el-table-column>
       <el-table-column label="热度" min-width="100">
         <template #default="{ row }">
           <el-tag :type="row.isHot ? 'danger' : 'info'">{{ row.isHot ? '热门' : '普通' }}</el-tag>
@@ -84,17 +78,6 @@
     <el-drawer v-model="detailVisible" size="720px" title="旅游路线配置">
       <div v-if="selectedTour" class="drawer-body">
         <el-form label-position="top" class="edit-form">
-          <div class="form-grid">
-            <el-form-item label="供应类型">
-              <el-select v-model="resourceForm.supplierType">
-                <el-option v-for="option in TOUR_SUPPLIER_TYPE_OPTIONS" :key="option.value" :label="option.label" :value="option.value" />
-              </el-select>
-            </el-form-item>
-            <el-form-item label="历史供应信息" class="legacy-supplier-fields">
-              <el-alert type="warning" :closable="false" title="旧版手工供应商字段仅作历史展示，新配置请在下方选择合作方供应产品。" />
-              <div class="legacy-supplier-summary">{{ resourceForm.supplierName || '未记录供应商' }} · {{ resourceForm.supplierProductName || '未记录供应产品' }}{{ resourceForm.supplierProductCode ? `（${resourceForm.supplierProductCode}）` : '' }}</div>
-            </el-form-item>
-          </div>
           <div class="form-grid">
             <el-form-item label="成人价">
               <el-input-number v-model="resourceForm.pricePerPerson" :min="0" :step="100" />
@@ -139,15 +122,6 @@
           <el-divider content-position="left">保险与附加服务</el-divider>
           <el-alert type="info" :closable="false" title="保险与附加服务已统一迁移到增值费用中心；本页面只显示已关联费用。" />
           <el-button link type="primary" @click="router.push('/value-fees')">进入增值费用中心</el-button>
-          <el-divider content-position="left">分润收费项</el-divider>
-          <el-alert v-if="commissionRuleError" type="error" :closable="false" :title="commissionRuleError" />
-          <el-alert v-if="commissionEnabled" type="info" :closable="false" title="未勾选的收费项默认参与分润；仅勾选‘不参与分润’的项目会从分润基数排除。" />
-          <div v-if="commissionEnabled" class="commission-fee-rules">
-            <div v-for="rule in commissionFeeRules" :key="rule.feeType" class="commission-fee-rule">
-              <span>{{ rule.label }}</span>
-              <el-checkbox v-model="rule.excludeFromCommission" :disabled="commissionRuleSaving" @change="saveCommissionFeeRule(rule)">不参与分润</el-checkbox>
-            </div>
-          </div>
           <div class="drawer-actions">
             <el-button @click="detailVisible = false">关闭</el-button>
             <el-button type="primary" :loading="activeTourId === selectedTour.id" @click="saveProfile">
@@ -156,30 +130,6 @@
           </div>
         </el-form>
 
-        <section class="supplier-lines">
-          <el-divider content-position="left">供应方与供应产品</el-divider>
-          <el-alert type="info" :closable="false" title="供应方必须来自合作方供应产品目录，不能手工填写名称或编码。" />
-          <div class="supplier-line-editor">
-            <el-select v-model="supplierPartnerId" filterable placeholder="选择合作方" @change="loadSupplierProducts">
-              <el-option v-for="partner in supplierPartners" :key="partner.id" :label="`${partner.name}（${partner.partnerNo}）`" :value="partner.id" />
-            </el-select>
-            <el-select v-model="supplierProductId" filterable placeholder="选择供应产品">
-              <el-option v-for="product in supplierProducts" :key="product.id" :label="`${product.name}（${product.code}）`" :value="product.id" />
-            </el-select>
-            <el-select v-model="supplierRole" placeholder="供应角色">
-              <el-option label="营地供应" value="campsite" />
-              <el-option label="车辆供应" value="vehicle" />
-              <el-option label="其他服务" value="service" />
-            </el-select>
-            <el-button type="primary" :disabled="!supplierProductId" @click="saveSupplierLine">添加供应方</el-button>
-          </div>
-          <el-table :data="supplierLines" size="small" empty-text="暂无供应方">
-            <el-table-column label="合作方"><template #default="{ row }">{{ row.supplierProduct?.partner?.name || '--' }}</template></el-table-column>
-            <el-table-column label="供应产品"><template #default="{ row }">{{ row.supplierProduct?.name || row.supplierProductId }}</template></el-table-column>
-            <el-table-column prop="role" label="角色" />
-            <el-table-column label="操作"><template #default="{ row }"><el-button link type="danger" @click="removeSupplierLine(row.id)">停用</el-button></template></el-table-column>
-          </el-table>
-        </section>
 
         <section class="batches">
           <el-alert type="info" :closable="false" title="图片、团期日历价库存、路线保存会写入后台审计日志，可在系统审计中按 tour 模块追踪。" />
@@ -310,9 +260,6 @@ import {
   fetchAdminTourBatchCalendar,
   fetchAdminTourDetail,
   fetchAdminTours,
-  fetchAdminTourSuppliers,
-  saveAdminTourSupplierLine,
-  removeAdminTourSupplierLine,
   reorderAdminTourImages,
   updateAdminTourBatch,
   updateAdminTourBatchCalendar,
@@ -320,9 +267,7 @@ import {
   createAdminTour
 } from '@/api/tour'
 import type { AdminTourBatchRecord, AdminTourDetailPayload, AdminTourRecord } from '@/api/types/tours'
-import { listPartners, listPartnerSupplierProducts, type CooperationSupplierProduct } from '@/api/cooperation'
 import { useAuthStore } from '@/stores/auth'
-import { listCommissionFeeRules, saveCommissionFeeRule as saveCommissionFeeRuleApi, type CommissionFeeRule } from '@/api/commission'
 import { listMediaAssets, type MediaAsset } from '@/api/media-library'
 import { formatAmount } from '@/modules/orders/order-utils'
 import {
@@ -338,12 +283,10 @@ import {
   createTourImageForm,
   createTourResourceForm,
   evaluateTourResourcesLoad,
-  getSupplierSummaryLabel,
   normalizeTourBatchPayload,
   normalizeTourDetailPayload,
   normalizeTourResourceFilter,
-  normalizeTourResourceListPayload,
-  TOUR_SUPPLIER_TYPE_OPTIONS
+  normalizeTourResourceListPayload
 } from '../tour-resources-page-logic'
 
 const authStore = useAuthStore()
@@ -359,12 +302,6 @@ const activeBatchId = ref('')
 const activeImageKey = ref('')
 const activeCalendarBatchId = ref('')
 const selectedTour = ref<AdminTourDetailPayload | null>(null)
-const supplierLines = ref<Awaited<ReturnType<typeof fetchAdminTourSuppliers>>>([])
-const supplierPartners = ref<Array<{ id: string; name: string; partnerNo: string }>>([])
-const supplierProducts = ref<CooperationSupplierProduct[]>([])
-const supplierPartnerId = ref('')
-const supplierProductId = ref('')
-const supplierRole = ref('service')
 const mediaAssets = ref<MediaAsset[]>([])
 const createVisible = ref(false)
 const creating = ref(false)
@@ -375,11 +312,6 @@ const batchForm = ref(createTourBatchForm(null))
 const imageForm = ref(createTourImageForm())
 const calendarForm = ref(createTourCalendarEditorForm([]))
 const canManageResources = authStore.hasPermission('tour.resources.manage')
-const commissionEnabled = import.meta.env.VITE_COMMISSION_MANAGEMENT_ENABLED === 'true'
-const commissionRuleSaving = ref(false)
-const commissionRuleError = ref('')
-const commissionFeeRules = ref<Array<CommissionFeeRule & { label: string }>>([])
-const tourFeeLabels: Record<string, string> = { adult_fee: '成人费用', child_fee: '儿童费用', services_fee: '附加服务费', insurance_fee: '保险费' }
 
 function showPlanMessage(plan: { status: string; message?: string }) {
   if (plan.status === 'forbidden' || plan.status === 'invalid') {
@@ -434,55 +366,12 @@ async function loadDetail(tour: AdminTourRecord) {
     batchForm.value = createTourBatchForm(selectedBatch.value)
     imageForm.value = createTourImageForm()
     calendarForm.value = createTourCalendarEditorForm([])
-    supplierLines.value = await fetchAdminTourSuppliers(detail.id)
     mediaAssets.value = (await listMediaAssets({ kind: 'media-library', page: 1, pageSize: 50 })).items.filter(item => item.mimeType.startsWith('image/'))
-    const partnerPayload = await listPartners('', 1)
-    supplierPartners.value = partnerPayload.items.filter((item) => item.status === 'active').map((item) => ({ id: item.id, name: item.name, partnerNo: item.partnerNo }))
-    supplierPartnerId.value = ''
-    supplierProductId.value = ''
-    supplierProducts.value = []
-    commissionRuleError.value = ''
-    commissionFeeRules.value = commissionEnabled ? Object.entries(tourFeeLabels).map(([feeType, label]) => ({ id: '', resourceType: 'tour', resourceId: detail.id, feeType, excludeFromCommission: false, version: 0, status: 'active', label })) : []
-    if (commissionEnabled) {
-      try {
-        const savedRules = await listCommissionFeeRules('tour', detail.id)
-        commissionFeeRules.value = commissionFeeRules.value.map(rule => ({ ...rule, ...(savedRules.find(item => item.feeType === rule.feeType) ?? {}) }))
-      } catch (error) {
-        commissionRuleError.value = error instanceof Error ? error.message : '分润收费项规则加载失败'
-      }
-    }
     detailVisible.value = true
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '旅游详情加载失败'
   } finally {
     activeTourId.value = ''
-  }
-}
-
-async function loadSupplierProducts() {
-  supplierProductId.value = ''
-  supplierProducts.value = supplierPartnerId.value ? await listPartnerSupplierProducts(supplierPartnerId.value, '', 'active') : []
-}
-
-async function saveSupplierLine() {
-  if (!selectedTour.value || !supplierProductId.value) return
-  try {
-    await saveAdminTourSupplierLine({ tourId: selectedTour.value.id, supplierProductId: supplierProductId.value, role: supplierRole.value })
-    supplierLines.value = await fetchAdminTourSuppliers(selectedTour.value.id)
-    ElMessage.success('供应方已添加')
-  } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : '供应方添加失败'
-  }
-}
-
-async function removeSupplierLine(lineId: string) {
-  if (!selectedTour.value) return
-  try {
-    await removeAdminTourSupplierLine(selectedTour.value.id, lineId)
-    supplierLines.value = await fetchAdminTourSuppliers(selectedTour.value.id)
-    ElMessage.success('供应关系已停用')
-  } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : '供应关系停用失败'
   }
 }
 
@@ -514,19 +403,6 @@ async function createTour() {
   }
 }
 
-async function saveCommissionFeeRule(rule: CommissionFeeRule & { label: string }) {
-  if (!selectedTour.value || commissionRuleSaving.value) return
-  commissionRuleSaving.value = true
-  commissionRuleError.value = ''
-  try {
-    const saved = await saveCommissionFeeRuleApi({ resourceType: 'tour', resourceId: selectedTour.value.id, feeType: rule.feeType, excludeFromCommission: rule.excludeFromCommission, ...(rule.version ? { expectedVersion: rule.version } : {}) })
-    Object.assign(rule, saved)
-  } catch (error) {
-    commissionRuleError.value = error instanceof Error ? error.message : '分润收费项规则保存失败'
-  } finally {
-    commissionRuleSaving.value = false
-  }
-}
 
 async function saveProfile() {
   const plan = buildTourProfileUpdatePlan({

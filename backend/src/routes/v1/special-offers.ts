@@ -26,7 +26,6 @@ import { findActiveValueFeeByCode } from '../../services/value-fee-service.js'
 import { buildRentalValueFeeCharge, type RentalValueFeeCharge } from '../../services/rental-value-fee-pricing.js'
 import { createBusinessHttpError } from '../../lib/http-error.js'
 import { centsToYuan } from '../../services/wallet-service.js'
-import { resolveActiveCommissionPlan } from '../../services/commission-plan-service.js'
 import { resolveResourceAttribution } from '../../services/cooperation-attribution-service.js'
 import { resolveDistributionChannel } from '../../services/distribution-channel-service.js'
 import { listCustomerValueFeeOptions, quoteCustomerValueFees, type CustomerFeeSelection } from '../../services/customer-value-fee-service.js'
@@ -308,9 +307,6 @@ export async function registerSpecialOfferRoutes(app: FastifyInstance) {
         ...(price.insuranceFeeCents > 0 ? [{ id: 'special_offer_insurance', feeType: 'insurance_fee', name: '保险费用', amountCents: price.insuranceFeeCents }] : []),
         ...(price.serviceFeeCents > 0 ? [{ id: 'special_offer_service', feeType: 'service_fee', name: '附加服务', amountCents: price.serviceFeeCents }] : []),
       ]
-      const commissionPlan = await resolveActiveCommissionPlan(tx, 'vehicle_rental', [
-        ...commissionFeeItems
-      ], 'vehicle', offer.vehicleId)
       const attributionSnapshot = await resolveResourceAttribution(tx, 'vehicle', offer.vehicleId)
       const channel = await resolveDistributionChannel(tx, body.channelCode)
       if (channel) attributionSnapshot.partners.push({ partnerId: channel.partnerId, relationRole: 'distributor', basisPoints: channel.basisPoints, config: { channelCode: channel.code, channelId: channel.id } })
@@ -334,10 +330,8 @@ export async function registerSpecialOfferRoutes(app: FastifyInstance) {
           contactName: body.contactInfo.name,
           contactPhone: body.contactInfo.phone,
           contactIdCard: body.contactInfo.idCard || null,
-          contactDriverLicense: body.contactInfo.driverLicense || null
-          ,commissionPlanId: commissionPlan?.planId ?? null,
-          commissionPlanVersion: commissionPlan?.planVersion ?? null,
-          commissionFeeSnapshot: commissionPlan?.feeSnapshot ?? commissionFeeItems,
+          contactDriverLicense: body.contactInfo.driverLicense || null,
+          commissionFeeSnapshot: commissionFeeItems,
           attributionSnapshot: attributionSnapshot as unknown as Prisma.InputJsonValue
         }
       })

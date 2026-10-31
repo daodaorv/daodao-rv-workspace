@@ -1489,75 +1489,6 @@ async function seedOwnerCarVerificationFixtures(accounts: {
   })
 }
 
-async function seedCrowdfundingModels() {
-  const models = [
-    {
-      id: 'crowd_model_v90_family',
-      name: '上汽大通生活家 V90',
-      brand: '上汽大通',
-      thumbnail: 'https://example.com/crowdfunding/model-v90-cover.jpg',
-      images: asJson([
-        'https://example.com/crowdfunding/model-v90-cover.jpg',
-        'https://example.com/crowdfunding/model-v90-gallery-1.jpg'
-      ]),
-      purchasePrice: 329_800_00,
-      suggestedShares: 10,
-      suggestedPricePerShare: 3298_00,
-      estimatedMonthlyIncome: 6800_00,
-      estimatedAnnualReturn: 12.8,
-      description: '适合家庭周末与长线轻奢出行场景的热门众筹车型。',
-      specifications: asJson({
-        seats: 6,
-        length: 5990,
-        width: 2450,
-        height: 3190,
-        capacity: 6,
-        fuelType: '柴油',
-        transmission: '自动挡'
-      }),
-      isRecommended: true,
-      sort: 1,
-      status: 'active'
-    },
-    {
-      id: 'crowd_model_euroc_tour',
-      name: '依维柯欧胜 C 型房车',
-      brand: '依维柯',
-      thumbnail: 'https://example.com/crowdfunding/model-euroc-cover.jpg',
-      images: asJson([
-        'https://example.com/crowdfunding/model-euroc-cover.jpg',
-        'https://example.com/crowdfunding/model-euroc-gallery-1.jpg'
-      ]),
-      purchasePrice: 368_000_00,
-      suggestedShares: 12,
-      suggestedPricePerShare: 3067_00,
-      estimatedMonthlyIncome: 7600_00,
-      estimatedAnnualReturn: 13.6,
-      description: '适合营地联营和节假日高频出游路线的众筹车型。',
-      specifications: asJson({
-        seats: 6,
-        length: 5995,
-        width: 2450,
-        height: 3150,
-        capacity: 6,
-        fuelType: '柴油',
-        transmission: '自动挡'
-      }),
-      isRecommended: true,
-      sort: 2,
-      status: 'active'
-    }
-  ]
-
-  for (const model of models) {
-    await prisma.crowdfundingModel.upsert({
-      where: { id: model.id },
-      update: model,
-      create: model
-    })
-  }
-}
-
 async function seedCampsites() {
   const campsites = [
     {
@@ -2507,7 +2438,6 @@ async function main() {
     pcAdminId: pcAdmin.id,
     mobileAdminId: mobileAdmin.id
   })
-  await seedCrowdfundingModels()
   await seedRentalRules()
   await seedSpecialOffers()
   await seedMembershipContent()

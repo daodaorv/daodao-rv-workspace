@@ -15,7 +15,7 @@ export function readRuntimeConfig(root, env = process.env) {
   const backendUrl = `http://127.0.0.1:${port}`
   const readyTimeoutMs = Number(env.DEV_READY_TIMEOUT_MS ?? 60000)
   if (!Number.isFinite(readyTimeoutMs) || readyTimeoutMs <= 0) throw new Error('DEV_READY_TIMEOUT_MS 必须为正数')
-  return { port, backendUrl, readyUrl: `${backendUrl}/ready`, apiBaseUrl: `${backendUrl}/api`, adminUrl: 'http://127.0.0.1:5175/', readyTimeoutMs }
+  return { port, backendUrl, readyUrl: `${backendUrl}/ready`, apiBaseUrl: `${backendUrl}/api`, adminUrl: 'http://127.0.0.1:5183/', readyTimeoutMs }
 }
 
 export function readCommand(command, args, cwd) {

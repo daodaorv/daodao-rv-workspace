@@ -1,6 +1,5 @@
 import type { RouteLocationRaw, RouteRecordRaw } from 'vue-router'
 import { routes } from './routes'
-import { cooperationManagementEnabled } from '../config/business-features'
 
 export function getRouteActionCode(route?: Pick<RouteRecordRaw, 'meta'> | null) {
   const actionCode = route?.meta?.actionCode
@@ -13,7 +12,6 @@ export function hasActionPermission(permissionSet: Set<string>, actionCode?: str
 
 export function canAccessRoute(route: Pick<RouteRecordRaw, 'meta'> | null | undefined, permissionSet: Set<string>) {
   if (!route) return false
-  if (route.meta?.businessFeature === 'cooperation' && !cooperationManagementEnabled) return false
   if (!route?.meta?.requiresAuth) {
     return true
   }

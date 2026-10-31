@@ -1,12 +1,15 @@
+// @ts-nocheck
 export {};
-declare module 'vue' {
+
+; declare module 'vue' {
 	export interface GlobalComponents { }
 	export interface GlobalDirectives { }
 }
-declare global {
+; declare global {
 	var __VLS_PROPS_FALLBACK: Record<string, unknown>;
 
 	const __VLS_directiveBindingRestFields: { instance: null, oldValue: null, modifiers: any, dir: any };
+	const __VLS_unref: typeof import('vue').unref;
 	const __VLS_placeholder: any;
 	const __VLS_intrinsics: globalThis.JSX.IntrinsicElements;
 
@@ -16,7 +19,7 @@ declare global {
 	type __VLS_IsAny<T> = 0 extends 1 & T ? true : false;
 	type __VLS_PickNotAny<A, B> = __VLS_IsAny<A> extends true ? B : A;
 	type __VLS_SpreadMerge<A, B> = Omit<A, keyof B> & B;
-	type __VLS_WithComponent<N0 extends string, LocalComponents, Self, N1 extends string, N2 extends string = N1, N3 extends string = N1> =
+	type __VLS_WithComponent<N0 extends string, LocalComponents, Self, N1 extends string, N2 extends string, N3 extends string> =
 		N1 extends keyof LocalComponents ? { [K in N0]: LocalComponents[N1] } :
 		N2 extends keyof LocalComponents ? { [K in N0]: LocalComponents[N2] } :
 		N3 extends keyof LocalComponents ? { [K in N0]: LocalComponents[N3] } :
@@ -90,7 +93,7 @@ declare global {
 			(...args: T[K] extends (...args: infer P) => any ? P : T[K] extends null ? any[] : never) => any;
 	}>;
 	type __VLS_ResolveEmits<
-		_Comp,
+		Comp,
 		Emits,
 		TypeEmits = {},
 		NormalizedEmits = __VLS_NormalizeEmits<Emits> extends infer E ? string extends keyof E ? {} : E : never,
@@ -98,7 +101,12 @@ declare global {
 	type __VLS_ResolveDirectives<T> = {
 		[K in keyof T & string as `v${Capitalize<K>}`]: T[K];
 	};
-	type __VLS_PrettifyGlobal<T> = (T extends any ? { [K in keyof T]: T[K]; } : { [K in keyof T as K]: T[K]; }) & {};
+	type __VLS_PrettifyGlobal<T> = { [K in keyof T as K]: T[K]; } & {};
+	type __VLS_WithDefaultsGlobal<P, D> = {
+		[K in keyof P as K extends keyof D ? K : never]-?: P[K];
+	} & {
+		[K in keyof P as K extends keyof D ? never : K]: P[K];
+	};
 	type __VLS_UseTemplateRef<T> = Readonly<import('vue').ShallowRef<T | null>>;
 	type __VLS_ProxyRefs<T> = import('vue').ShallowUnwrapRef<T>;
 
@@ -131,53 +139,4 @@ declare global {
 	function __VLS_asFunctionalElement<T>(tag: T, endTag?: T): (attrs: T & Record<string, unknown>) => void;
 	function __VLS_asFunctionalSlot<S>(slot: S): S extends () => infer R ? (props: {}) => R : NonNullable<S>;
 	function __VLS_tryAsConstant<const T>(t: T): T;
-
-	// uni-app 全局类型声明
-	const uni: any;
-
-	// uni-app 全局 API
-	function getCurrentPages(): any[];
-
-	// Vue 3 编译器宏（仅在 <script setup> 中可用）
-	const defineProps: <T = any>(props?: T) => T;
-	const defineEmits: <T = any>(emits?: T) => T;
-	const defineExpose: <T = any>(exposed?: T) => void;
-	const withDefaults: <T, D>(props: T, defaults: D) => T & D;
-}
-
-// 声明 vue 和 pinia 模块（uni-app 内置）
-declare module 'vue' {
-	export function ref<T>(value: T): any;
-	export function computed<T>(getter: () => T): any;
-	export function watch(...args: any[]): any;
-	export function onMounted(fn: () => void): void;
-	export function onUnmounted(fn: () => void): void;
-	export function nextTick(fn?: () => void): Promise<void>;
-	export function reactive<T extends object>(target: T): any;
-	export function readonly<T>(target: T): any;
-	export function watchEffect(effect: () => void): any;
-	export function provide(key: string | symbol, value: any): void;
-	export function inject<T>(key: string | symbol, defaultValue?: T): T;
-	export interface GlobalComponents { }
-	export interface GlobalDirectives { }
-}
-
-declare module 'pinia' {
-	export function defineStore(id: string, setup: () => any): any;
-	export function createPinia(): any;
-	export function storeToRefs(store: any): any;
-}
-
-// uni-app 生命周期和 API 扩展
-declare module '@dcloudio/uni-app' {
-	export function onLoad(callback: (options?: any) => void): void;
-	export function onShow(callback: () => void): void;
-	export function onHide(callback: () => void): void;
-	export function onReady(callback: () => void): void;
-	export function onUnload(callback: () => void): void;
-	export function onPullDownRefresh(callback: () => void): void;
-	export function onReachBottom(callback: () => void): void;
-	export function onShareAppMessage(callback: (options?: any) => any): void;
-	export function onShareTimeline(callback: (options?: any) => any): void;
-	export function onPageScroll(callback: (options?: any) => void): void;
 }
