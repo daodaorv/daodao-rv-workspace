@@ -28,6 +28,9 @@ backend/dist/
 .vscode/
 .idea/
 
+# WorkBuddy local memory
+.workbuddy-ai/
+
 # Local analysis, browser sessions and IDE state
 .codegraph/
 .gitnexus/
