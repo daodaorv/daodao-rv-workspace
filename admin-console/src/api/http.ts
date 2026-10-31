@@ -1,7 +1,7 @@
 import type { ApiResponse } from './types/shared'
 const trimTrailingSlash = (value: string) => value.replace(/\/+$/, '')
 // 默认连接宿主机 Node.js 开发后端；也可通过 VITE_API_BASE_URL 显式指定。
-const API_BASE_URL = trimTrailingSlash(import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:3201/api')
+const API_BASE_URL = trimTrailingSlash(import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:39217/api')
 function getAuthToken() {
   try {
     const parsed = JSON.parse(localStorage.getItem('daodao-admin-auth') || 'null') as {
@@ -63,14 +63,23 @@ function notifyAuthExpired() {
   localStorage.removeItem('daodao-admin-auth')
   if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(AUTH_EXPIRED_EVENT))
 }
+function isPublicAuthRequest(url: string) {
+  try {
+    const pathname = new URL(url).pathname
+    return pathname.endsWith('/v1/auth/login') || pathname.endsWith('/v1/auth/login-with-code') || pathname.endsWith('/v1/auth/send-code') || pathname.endsWith('/v1/auth/register') || pathname.endsWith('/v1/auth/refresh-token')
+  } catch {
+    return false
+  }
+}
 async function fetchWithAuth(url: string, init: RequestInit) {
+  const publicAuthRequest = isPublicAuthRequest(url)
   const send = (token: string) => {
     const headers = new Headers(init.headers || {})
     if (token) headers.set('authorization', `Bearer ${token}`)
     return fetch(url, { ...init, headers })
   }
-  let response = await send(getAuthToken())
-  if (response.status === 401) {
+  let response = await send(publicAuthRequest ? '' : getAuthToken())
+  if (!publicAuthRequest && response.status === 401) {
     try {
       if (getStoredSession()) response = await send(await refreshAccessToken())
     } catch {

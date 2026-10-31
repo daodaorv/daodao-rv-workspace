@@ -136,6 +136,16 @@ describe('http request', () => {
     await expect(request('/v1/orders/order-1')).rejects.toThrow('invalid status')
   })
 
+  it('does not treat a failed login request as an expired authenticated session', async () => {
+    const { request } = await import('@/api/http')
+    localStorage.setItem('daodao-admin-auth', JSON.stringify({ token: 'expired', refreshToken: 'refresh-1', profile: null }))
+    fetchMock.mockResolvedValueOnce(createResponse({ code: 401, message: 'phone or password invalid', data: null }, { ok: false, status: 401 }))
+
+    await expect(request('/v1/auth/login', { method: 'POST', body: JSON.stringify({ phone: '13900000000', password: 'wrong' }) })).rejects.toThrow('phone or password invalid')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(localStorage.getItem('daodao-admin-auth')).not.toBeNull()
+  })
+
   it('refreshes an expired access token and retries the original request', async () => {
     const { request } = await import('@/api/http')
     localStorage.setItem('daodao-admin-auth', JSON.stringify({ token: 'expired', refreshToken: 'refresh-1', profile: null }))
