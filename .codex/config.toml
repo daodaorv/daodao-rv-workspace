@@ -1,0 +1,18 @@
+# 项目级配置：只保留本项目需要的生命周期校验。
+[[hooks.Stop]]
+matcher = ""
+
+[[hooks.Stop.hooks]]
+type = "command"
+command = "node .codex/hooks/stop-verify.mjs"
+timeout = 3
+statusMessage = "运行项目最终校验"
+
+[[hooks.PreToolUse]]
+matcher = "^Bash$"
+
+[[hooks.PreToolUse.hooks]]
+type = "command"
+command = "node .codex/hooks/pre-commit-verify.mjs"
+timeout = 3
+statusMessage = "检查提交前验证"

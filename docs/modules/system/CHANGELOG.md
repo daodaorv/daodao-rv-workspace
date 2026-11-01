@@ -1,3 +1,11 @@
+## 2026-11-01 · v2026.11.01-local-resource-inventory
+
+- 文档：更新 `docs/项目治理基线与清理计划.md` 12.2 和 `docs/development-environment.md`，清除把历史 Docker、双数据库与备份快照当作当前存量的表述。
+- 核验：`git rev-parse --show-toplevel` 确认项目根；本机 MySQL 元数据只读查询仅有业务库 `daodao_dev`（184 表）及系统库，无 `daodao_test`、Next 历史库或临时测试库。`Get-Command docker`、常见安装/数据路径及服务检查未发现 Docker，无法枚举引擎资源；历史备份目录不存在。未发现可精确删除的无效运行资源，未执行资源删除。
+- 协作：DevOps Automator 负责只读复核 Docker 依赖和恢复边界；Codex 独立查询 MySQL 元数据并整合文档。采纳历史状态不可替代当前存量、备份不可用时不能承诺恢复的结论，无未采纳建议。
+- 代码/schema/API：均无变更；不运行业务测试或数据库写入。验证使用 `git diff --check` 与定向文档核对，不以旧测试记录代表本次通过。
+- 兼容/回滚：仅文档更新，可按 Git 恢复本批文档差异；当前业务库、私有文件、现行与历史迁移均未删除。未验证其他主机或非标准位置的 Docker 数据，无提交、推送或生产操作。
+
 ## 2026-11-01 · v2026.11.01-independent-unused-files-cleanup
 
 - 范围/文档：继续原全面清理中的独立冗余候选批次；更新 `docs/项目治理基线与清理计划.md` 的已删除状态和本记录，不新增计划，不改变前一 Next 退役批次语义。

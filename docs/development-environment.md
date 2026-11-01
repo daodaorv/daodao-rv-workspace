@@ -12,7 +12,7 @@ PC 管理端由 Vite 运行，后端由本机 `tsx watch` 运行，数据库使�
 | 开发数据库 | MySQL `daodao_dev`，连接保存在未纳入版本控制的 `backend/.env` |
 | 管理端连接 | `admin-console/.env` 的 `VITE_API_BASE_URL=http://127.0.0.1:39217/api` |
 
-2026-11-01 实测后端 `39217/ready` 与 PC `5183` 均返回 200；后端端口可由根 `.env` 或当前 shell 的 `BACKEND_PORT` 覆盖，以 `dev:status` 实际输出为准。`3201/5175/3307` 是旧环境记录，不能当作当前地址。独立 Next 体系已按用户选择退役；本批未删除或迁移其历史数据库 `daodao_rv_next_dev`，该库不属于现有四端启动器范围。
+2026-11-01 实测后端 `39217/ready` 与 PC `5183` 均返回 200；后端端口可由根 `.env` 或当前 shell 的 `BACKEND_PORT` 覆盖，以 `dev:status` 实际输出为准。`3201/5175/3307` 是旧环境记录，不能当作当前地址。独立 Next 体系已按用户选择退役；同日资源核验时，本机 MySQL 除系统库外仅有 `daodao_dev`，历史库 `daodao_rv_next_dev`、`daodao_test` 和临时测试库均不存在，本次未执行删库。
 
 ### 启动与状态
 
@@ -29,7 +29,7 @@ npm.cmd run dev:all
 
 Prisma 当前 provider 为 `mysql`。原 PostgreSQL 的 200 条迁移完整归档到 `backend/prisma/postgresql-migrations`；MySQL 使用独立基线及业务约束迁移，不能把旧 PostgreSQL SQL 对 MySQL 重放。新迁移需先在临时库验证，再审查开发库影响并按需备份后执行 `npm.cmd --prefix backend run prisma:deploy`。
 
-一次性转换工具为 `node backend/scripts/import-postgres-development.mjs`：默认只读预检和备份；`--apply` 仅允许向本地空的 MySQL `daodao_dev` 导入；`--verify` 只读比对源/目标。工具生成 PostgreSQL dump、源 JSON 和迁移校验结果，保存在被忽略的 `backend/storage/db-backups/mysql-conversion-*`。源 PostgreSQL 容器、卷和镜像保留作为恢复来源，旧后端容器停止后由本地后端接管端口。恢复旧 PostgreSQL 后端必须使用改造前的代码版本和原 PostgreSQL schema，当前 MySQL 后端不能直接连旧库。
+一次性转换工具为 `node backend/scripts/import-postgres-development.mjs`：默认只读预检和备份；`--apply` 仅允许向本地空的 MySQL `daodao_dev` 导入；`--verify` 只读比对源/目标。工具生成 PostgreSQL dump、源 JSON 和迁移校验结果，保存路径为被忽略的 `backend/storage/db-backups/mysql-conversion-*`。2026-10-21 曾保留源 PostgreSQL 容器、卷和镜像作为恢复来源；2026-11-01 本机未发现 Docker CLI、常见安装/数据目录或 Docker 服务，且 `backend/storage/db-backups` 不存在，无法确认该历史恢复点当前可用。恢复前须重新定位并验证真实备份，不能直接按历史记录操作。恢复旧 PostgreSQL 后端必须使用改造前的代码版本和原 PostgreSQL schema，当前 MySQL 后端不能直接连旧库。
 
 ### 自动验证
 
