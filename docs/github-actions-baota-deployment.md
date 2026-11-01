@@ -2,6 +2,16 @@
 
 本文件是 PC 管理端、后端与数据库表结构的唯一发布操作说明。小程序和移动管理端小程序仍独立提交微信平台。
 
+## 当前适用边界（2026-11-01 复核）
+
+| 工作流 | 当前数据库服务 | 本次确认范围 |
+| --- | --- | --- |
+| `quality-gate.yml` | MySQL 8.4 | 源码配置已转换；本次未触发远端运行 |
+| `unified-reception-test.yml` | MySQL 8.4 | 源码配置已转换；本次未触发远端运行 |
+| `deploy-production.yml` | PostgreSQL 16 | 与当前 MySQL Prisma provider 不一致，发布链路尚未完成转换验收 |
+
+下文自动发布、服务器、备份和公网验收是原发布流程及历史结果，不代表当前 MySQL 源码已具备发布条件。本次未修改工作流、推送代码或操作生产环境；重新启用发布前须单独核对数据库、镜像、迁移与回滚方案。
+
 ## 体检新增发布门禁（2026-10-02）
 
 - 四端发布必须输出同一 commit、同一发布编号和四端健康结果；任一 H5 切换失败时，工作流必须明确整体失败并执行已验证的联合回滚或进入人工恢复，不得把“后端/PC 成功、H5 失败”标记为整体成功。
@@ -51,7 +61,7 @@ GitHub `production` Environment 保存 `DEPLOY_HOST`、`DEPLOY_PORT`、`DEPLOY_U
 
 ## 独立测试库：绝不使用生产连接
 
-每次 Actions 创建 runner 内的临时 PostgreSQL 16 服务，初始 `daodao_dev` 仅提供本机数据库连接。后端测试由 `scripts/run-backend-tests.mjs`、跨端真实 API 测试由 `scripts/run-isolated-http-tests.mjs` 各自按次创建 `daodao_test_run_*` 数据库，在其中迁移、seed、测试并尝试精确回收。工作流不使用固定测试库或生产 Secret，也不对初始库运行写入型测试。
+两个验证工作流创建 runner 内的 MySQL 8.4 服务，发布工作流仍配置 PostgreSQL 16；不得把三者混称为同一数据库拓扑。初始 `daodao_dev` 仅提供 runner 内的本机数据库连接。后端测试由 `scripts/run-backend-tests.mjs`、跨端真实 API 测试由 `scripts/run-isolated-http-tests.mjs` 各自按次创建 `daodao_test_run_*` 数据库，在其中迁移、seed、测试并尝试精确回收。工作流不使用固定测试库或生产 Secret，也不对初始库运行写入型测试。
 
 真实 API 编排器启动独立后端并在写入前通过 `/ready/identity` 核对数据库；PC 浏览器、移动管理端和小程序合同检查共用该运行的隔离目标。质量门禁与发布前验证显式安装 Playwright Chromium。发布工作流独立运行完整根级测试和 PC 覆盖率检查；GitHub Actions 的质量门禁与发布仍为并行工作流，生产迁移/恢复边界另按本文件的备份与发布章节核验。
 

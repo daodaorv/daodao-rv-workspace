@@ -125,11 +125,10 @@
 
 <script>
 import { getCities } from '@/api/store'
-import { NEXT_API_BASE_URL } from '@/config/api'
+
 import {
   createHostingUploadSession,
   downloadHostingAsset,
-  createNextStructuredHostingApplication,
   getStoreList,
   submitOldCarApplication,
   uploadHostingAsset
@@ -398,17 +397,7 @@ export default {
       uni.showLoading({ title: '提交中...' })
 
       try {
-        const result = NEXT_API_BASE_URL
-          ? await createNextStructuredHostingApplication({
-            applicationType: 'old_car',
-            ownerName: payload.ownerName,
-            phone: payload.phone,
-            cityId: payload.cityId,
-            storeId: payload.storeId,
-            licenseAssetId: payload.licenseAssetId,
-            photoAssetIds: payload.photoAssetIds
-          })
-          : await submitOldCarApplication(payload)
+        const result = await submitOldCarApplication(payload)
         uni.removeStorageSync('hosting_old_car_media_draft')
         uni.hideLoading()
         uni.showModal({

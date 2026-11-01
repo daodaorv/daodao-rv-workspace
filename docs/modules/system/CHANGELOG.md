@@ -1,3 +1,31 @@
+## 2026-11-01 · v2026.11.01-independent-unused-files-cleanup
+
+- 范围/文档：继续原全面清理中的独立冗余候选批次；更新 `docs/项目治理基线与清理计划.md` 的已删除状态和本记录，不新增计划，不改变前一 Next 退役批次语义。
+- 代码：删除 21 个无现行消费者的文件：后端 `src/server.ts`、`src/lib/password.ts`、`src/lib/rich-content-search.ts` 共 3 个；PC `src/layouts/AppLayout.vue`、`src/stores/session.ts` 及 `src/views/{Dashboard,Login,Orders,Users,Vehicles}View.vue` 共 7 个；小程序 `pages/order/list.vue.backup`、`pages/order/composables/usePriceCalculation.ts`、`pages/auth/composables/{usePlatformLogin,useSmsCode}.ts`、`types/trusteeship.ts`、`api/notification.ts`、`components/base/{ConfirmDialog,ErrorBoundary}.vue` 共 8 个；小程序旧 `test-api.js`、`test-user-api.js`、`test-vehicle-api.js` 共 3 个。`eslint.config.mjs` 移除 `usePlatformLogin` 专用例外一行。
+- 不变边界：现有 `index.ts` 启动、`lib/auth.ts` 密码实现、实际富文本能力、当前 AppShell/modules 路由、服务端报价和平台通知继续保留；无 schema/API 或业务行为修改，无数据库迁移/删库/写入。未清六域活调用、认证或财务流程。
+- 验证：Codex 最终根 `npm.cmd run lint` 通过（844 文件、0 阻断、1 条存量警告）、`npm.cmd run typecheck` 退出 0、PC build 退出 0（仍有大于 500kB chunk 提示）。Frontend Developer 本批小程序 `npm test`：UI/unit 158 项和报价 2 项通过，真实 HTTP 按隔离门禁跳过；PC `login-view-auth` 与 router 专项 5/5。未变更移动端；未重跑此前失败的根后端/PC 全量，未运行 HBuilderX、真实 HTTP、数据库写入、支付或生产验收。
+- 协作：后端主责 Agent（`/root/backend_audit`）负责 3 个后端文件的入口/消费者复核和删除；Frontend Developer 负责 PC 7 个及小程序 11 个文件的引用复核、删除和端侧专项；Codex 负责 ESLint 例外清理、整合和最终根门禁；Technical Writer 负责治理结果与本记录。采纳无消费者且无行为变化的精准删除结论，无未采纳建议。独立 Code Reviewer（`/root/cleanup_review`）终审未发现新增 P1/P2 必须修项，核对 9 个 API、5 页、动态入口、21 个删除候选和 113 个文档相对链接；独立运行请求路由 9/9 与 `git diff --check` 均通过。此审查不解除此前全量业务测试失败或外部验收边界。
+- 保留与回滚：保留 migration、法律/合同材料、唯一验收记录、规格生成源/受控副本、第三方组件及未确认唯一价值的派生资产；其余候选和六域/开发库清理仍需单独核对范围。按 Git 恢复本批 21 个文件及 ESLint 一行即可回滚，无数据库回滚；不覆盖用户 AGENTS 修改或未跟踪技能。本批未提交、推送或部署。
+- 计数：本批 21 个文件独立于 Next 目录 164 个条目（161 普通文件和 3 gitlink）、Next 专属 adapter/测试 14 个及退役计划 2 个；全次删除共 201 个版本控制条目，不能统称 201 个业务代码文件。
+
+## 2026-11-01 · v2026.11.01-next-retirement
+
+- 授权与范围：用户明确选择删除独立 `backend-next`、`admin-console-next` 体系，保留现有后端、PC、移动管理端和小程序；同步移除小程序专属配置、后端选择、响应适配和测试，不新增业务或替换现有四端。
+- 文档：更新 README、索引、现状、环境、治理、跨端契约、小程序 API 及增值费用设计；Next 模块 CHANGELOG 承接两份 10-18 专属计划的唯一决议与验收边界后删除原计划，保留原版本验收与演进记录。现行文档不再提供 Next 启动、配置切换或源码补建任务。
+- 代码/schema/API：两套 Next 目录已移入 Windows 回收站（161 个普通文件、3 个 gitlink），路径检查均已不存在；端侧清理见本批实际差异。本批不修改数据库 schema，不执行迁移、删库或开发数据清理。六域业务残留、认证修复、其他冗余候选和生产发布另批处理。
+- 验证：根 `npm.cmd run lint`（864 文件、0 阻断、1 条存量警告）、`npm.cmd run typecheck`（backend/admin/mobile）及 PC build 均通过。小程序 `npm.cmd --prefix miniprogram test`：UI/unit 158 项、报价 2 项通过，真实 HTTP 按隔离门禁跳过；包含强制遗留 Next 环境变量仍使用现行 API 的 9 项回归，Codex 独立复跑该专项 9/9。静态续费/媒体与上述路由专项合跑 21/21，store/value-fees 专项 5/5；移动端 `test:unit` 200/200；5 个受影响 Vue SFC 脚本/模板编译及目标 ESLint 通过。修改后 Markdown 相对文件链接与 `git diff --check` 通过。未重跑此前失败的根后端/PC 全量；上一条审计的后端 131 项和 PC 148 项失败属于退役前基线，仍未解决。未运行 HBuilderX、真实 HTTP、数据库写入、支付或生产验收。
+- 协作：Codex 负责目录删除、独立路由专项复跑与最终验收；Frontend Developer 负责端代码及专属测试清理；Technical Writer 负责当前文档依赖收口与历史证据承接；Software Architect 只读核对后端/数据库保留边界及 API 语义，独立终审无必须修项。采纳现行 API 请求语义和遗留环境变量回归建议，未恢复退役体系以满足历史测试。
+- 兼容/回滚：可从回收站恢复目录，或按 Git 恢复同批目录、gitlink、客户端与配置差异；空 gitlink 的主体源码仍须其原来源可获取，不能承诺仅恢复目录即恢复运行。数据库未变更，不以恢复旧配置作为继续调用退役服务的操作指令。无提交、推送、部署或第三方操作。
+
+## 2026-11-01 · v2026.11.01-project-audit-doc-corrections
+
+- 文档：更新 `README.md`、`docs/文档索引.md`、`docs/项目现状总览.md`、`docs/development-environment.md`、`docs/github-actions-baota-deployment.md`、`docs/项目治理基线与清理计划.md` 及本记录；现行端口统一为后端 39217、PC 5183、MySQL 13307，服务名核实为 MySQL；区分 MySQL 验证工作流与 PostgreSQL 发布工作流，历史记录不再作为当前操作指令。
+- 分析：记录六域退役的活调用/schema/客户端残留、Next 空 gitlink 与 `.gitmodules` 缺口、认证状态检查差异、测试入口遗漏和独立冗余候选。本批未删除业务代码、模型或数据，未修复认证/发布行为，未把历史 Next 验证当成本次通过。
+- 验证：根 `npm.cmd run lint`、`npm.cmd run typecheck`、`npm.cmd run test:runtime`（78/78）、`npm.cmd run dev:status` 和 PC build 通过；PC 全量 690 通过/148 失败；移动端 200 项单元通过，工具链因 powershell.exe ENOENT 失败；小程序 168 项通过，真实 HTTP 明确跳过。根 `npm.cmd test` 在后端 832 通过/131 失败后退出 1，未继续后续客户端/隔离 HTTP 阶段；该次临时库已回收，退出后精确元数据查询剩余 0。开发库只读查询 184 张表，其中34张名称匹配退役领域，未作删除。
+- 协作：Software Architect 审后端/数据库/架构，Frontend Developer 审三端调用与候选，Technical Writer 审文档；Codex 独立核对源码、运行、元数据与 GitHub。采纳退役残留成组清理和动态引用反证，不采纳恢复退役路由满足旧测试或机械删模型/整目录。无下级 Agent 代替最终验收。
+- 文档验收：`git diff --check` 通过，七份文档 104 个相对文件链接无缺失目标；Technical Writer 终审通过。未验证全部锚点或外部 URL。
+- 兼容/回滚：仅文档变动，业务代码/schema/API 不变；恢复本批七份文件的文档改动即可。保留用户原 `AGENTS.md` 修改与未跟踪 `.codex/skills/`。未推送、合并、部署、触发 Actions 或执行真实第三方操作；代码退役和开发库迁移执行仍待范围确认。
+
 ## 2026-10-31 · v2026.10.31-local-test-startup-and-credential-readiness
 
 - 配置：补齐本机 MySQL 8.4、OSS、腾讯地图、阿里云短信、君子签沙箱及支付宝本地私有密钥路径；真实值只写入被 Git 忽略的 `.env` 与 `backend/storage/payment-keys`，未提交任何凭据。微信支付因附件缺少可用商户私钥、平台公钥文件和明确 API v3 密钥，保持未启用。

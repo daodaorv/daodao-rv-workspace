@@ -57,7 +57,7 @@
 
 ## 公开车辆列表与库存动作（2026-10-19）
 
-车辆公开入口统一使用新后端 `/api/v1/vehicles`，公开编号格式为 `vehicle-{车辆内部编号}`，不把 PC 内部数字主键直接作为小程序契约。
+车辆列表和详情通过当前 `VITE_API_BASE_URL` 调用 `/v1/vehicles` 与 `/v1/vehicles/:id`；车辆编号使用当前后端返回值，不依赖已退役 Next 体系的编号转换。
 
 - `GET /api/v1/vehicles?storeId=<门店ID>&startDate=YYYY-MM-DD&endDate=YYYY-MM-DD&page=1&pageSize=20`：只返回已发布、资产有效、运营可用且日期区间无运营日历冲突的车辆；响应 `data.list[]` 包含 `id/name/image/images/gallery/equipment/features/services/richContent/specifications/insurance/storeId/storeName/brandName/modelName/rentalPricing`，并返回 `total/page/pageSize`。
 - `GET /api/v1/vehicles/{publicCode}`：读取同一公开档案的详情；未发布、下线、资产停用或运营不可用的车辆按不存在处理。
@@ -889,30 +889,8 @@ PC 管理端客户增值费用统一由 `ValueFee` 目录维护，包含租车�
 
 申请刷新和预览只保存资产 ID，通过带登录态的 `/api/v1/media-assets/:id/content` 获取内容；不把永久公开 URL 写入托管申请。旧 `licenseImage/photos`、旧本地文件和旧对象不迁移、不兼容。真实 OSS 桶、微信开发者工具和真机读取仍需独立验收。
 
-# 新后端车辆迁移通道（2026-10-19）
+# 2026-11-01 独立 Next 迁移通道退役
 
-小程序配置 `VITE_NEXT_API_BASE_URL=http://127.0.0.1:3811` 后，仅以下已完成契约适配的入口切换到新后端：手机号/密码登录、车辆列表、车辆详情、收藏/取消收藏、收藏列表、库存锁定和库存释放。请求路径由请求层补充 `/api` 前缀，实际调用新后端 `/api/v1/...`。
+按用户选择删除独立 Next 后端、PC 管理端及小程序专属适配。小程序统一使用 `VITE_API_BASE_URL` 和现有四端接口，不再配置 `VITE_NEXT_API_BASE_URL`，不再按编号、费用字段或请求完整度切换独立后端。租赁、营地、旅游、托管及静态停放等现有业务能力以当前后端契约为准；本批不因此新增支付或业务能力，也不删除数据库。
 
-未配置该变量时，上述入口继续使用原 `VITE_API_BASE_URL` 和旧 `/v1/...` 路径；其他小程序业务不会被隐式切换。开发 H5 可在当前 PowerShell 会话中执行 `$env:VITE_NEXT_API_BASE_URL='http://127.0.0.1:3811'; npm.cmd run build:h5 --prefix miniprogram`，验收结束后执行 `Remove-Item Env:VITE_NEXT_API_BASE_URL` 回到旧链路。该配置不包含账号、密码或令牌，不得写入提交的 `.env`。
-
-# 新后端营地、旅游与众筹迁移通道（2026-10-19）
-
-在同一会话配置 `VITE_NEXT_API_BASE_URL=http://127.0.0.1:3811` 后，营地和旅游的列表/详情/团期读取，以及众筹车型和项目的列表/详情读取，会通过共享请求路由补充 `/api` 前缀，分别调用新后端 `/api/v1/campsites`、`/api/v1/tours` 和 `/api/v1/crowdfunding`。这些入口仍使用客户登录令牌；未登录时不把 401 当作空数据。
-
-本次只完成可对齐的读取契约和旧链路回退；营地/旅游下单、支付、取消，众筹参与、份额交易、收益和提现仍保留旧链路，直到补齐 `idempotencyKey`、`amountSnapshot`、`serviceDate`、风险确认和钱包字段适配。未配置该变量时，读取入口继续调用旧 `/v1/...` 路径；验收结束后移除当前 PowerShell 会话变量即可回滚到旧链路。新后端当前列表参数和费用字段仍需按各自业务接口逐入口做临时库 HTTP 和微信运行时验收。
-
-旅游基础报名例外：当没有保险和附加服务时，页面会补充 `serviceDate`、`amountSnapshot` 和稳定 `idempotencyKey`，并可调用新后端 `/api/v1/tours/bookings`；含保险或附加服务的报名仍走旧链路，直到完成统一费用目录映射。新后端订单响应中的 `id`/`totalAmount` 会在请求层归一化为 `orderId`/`totalPrice`。
-
-营地基础预订例外：当没有保险和附加服务时，页面会补充 `amountSnapshot`、入住/退房日期和稳定 `idempotencyKey`，并可调用新后端 `/api/v1/campsites/bookings`；含保险或附加服务的预订仍走旧链路。新后端订单响应中的 `id`/`totalAmount` 会在请求层归一化为 `orderId`/`totalPrice`。移除 `VITE_NEXT_API_BASE_URL` 即回退旧营地创建接口。
-
-众筹基础认购例外：显式配置 `VITE_NEXT_API_BASE_URL` 且完成项目返回的 `crowdfunding-risk-v1` 风险揭示、适当性确认和固定确认文本时，页面生成稳定 `clientRequestId` 并调用新后端 `/api/v1/crowdfunding/participate`。未完成风险确认或移除该变量时继续调用旧 `/v1/crowdfunding/participate`；份额挂牌/交易、收益和提现仍未切换。
-
-静态停放读取例外：显式配置 `VITE_NEXT_API_BASE_URL` 时，套餐和本人申请读取调用新后端 `/api/v1/hosting/static-parking/plans`、`/applications`，并在小程序请求层归一化套餐、车辆和状态字段；续费、支付和支付凭证仍调用旧链路。移除该变量即可回退旧读取接口。
-
-静态停放续费报价：显式配置 `VITE_NEXT_API_BASE_URL` 时，小程序可调用 `POST /api/v1/hosting/static-parking/applications/{id}/renewal-quote` 获取当前客户本人有效申请的续费报价，请求体为 `{endDate:string,amountSnapshot:number}`。新结束日期必须晚于原结束日期，金额必须与当前有效套餐价格一致，且不能与车辆运营日历已有约束重叠；接口只返回 `status=quote` 和 `paymentStatus=unpaid` 的报价，不写入续费记录、不创建支付单、不扣款。金额或日期不一致返回错误。续费确认、支付和支付凭证仍调用旧链路，移除 `VITE_NEXT_API_BASE_URL` 即回退旧读取与续费路径。
-
-静态停放续费意向：报价确认后，显式配置 `VITE_NEXT_API_BASE_URL` 时调用 `POST /api/v1/hosting/static-parking/applications/{id}/renewal-intent`，请求头必须携带不超过 120 字符的 `idempotency-key`，请求体同报价接口。接口创建 `created/unpaid` 续费意向、冻结独立金额快照并写入车辆运营日历约束；相同申请和幂等键重复提交返回同一意向。该模式当前只提交待支付意向，不执行余额扣款、微信/支付宝支付或支付凭证生成；未配置新后端时继续使用旧续费流程。
-
-基础租赁迁移：显式配置 `VITE_NEXT_API_BASE_URL` 时，租赁价格试算调用新后端 `/api/v1/orders/calculate-price`；创建订单只有在请求同时具备服务端价格版本 `priceVersion`、服务端金额 `totalAmount` 和稳定 `idempotencyKey` 时调用 `/api/v1/orders`。复杂费用、缺少价格版本或缺少幂等键时保留旧链路，不把客户端金额作为最终事实源。新后端订单响应会归一化为小程序的 `id/orderNo/totalAmount/actualAmount` 字段；支付和真实支付渠道仍按既有边界处理。
-
-基础租赁读取：显式配置新后端时，登录用户订单列表和订单详情分别读取 `/api/v1/orders` 与 `/api/v1/orders/{orderNo}`；若依的 `rows/total/pageNum/pageSize` 响应会归一化为小程序的 `orders/list/pagination`。移除该变量即回退原订单读取接口。
+原 2026-10-19 迁移通道、续费意向及若依响应适配的历史证据见 [Next 模块历史记录](../../docs/modules/platform-next/CHANGELOG.md)，不作为现行操作说明。

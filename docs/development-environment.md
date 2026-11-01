@@ -1,6 +1,6 @@
 # 本地环境与验证
 
-## 2026-10-21 当前开发流程：本地 MySQL + 本地 Node.js
+## 当前开发流程：本地 MySQL + 本地 Node.js（2026-11-01 复核）
 
 PC 管理端由 Vite 运行，后端由本机 `tsx watch` 运行，数据库使用 Windows 本地 MySQL 8.4。日常开发和隔离测试均不需要 Docker Desktop。以下历史章节中的“Docker 唯一流程”“修改后必须重建镜像”和 PostgreSQL 连接要求已被本节取代。
 
@@ -8,17 +8,17 @@ PC 管理端由 Vite 运行，后端由本机 `tsx watch` 运行，数据库使�
 | --- | --- |
 | PC 管理端 | `http://127.0.0.1:5183` |
 | Node.js 后端 | `http://127.0.0.1:39217`，API 前缀 `/api` |
-| MySQL | 本机服务 `DaodaoMySQL`，当前监听 `127.0.0.1:13307`，版本 8.4 |
+| MySQL | 本机服务 `MySQL`，当前监听 `127.0.0.1:13307`，版本 8.4 |
 | 开发数据库 | MySQL `daodao_dev`，连接保存在未纳入版本控制的 `backend/.env` |
 | 管理端连接 | `admin-console/.env` 的 `VITE_API_BASE_URL=http://127.0.0.1:39217/api` |
 
-`3201` 现在由本地 Node.js 直接监听。Windows 的 3001 保留端口限制仍适用，无需将开发服务迁回 3001。其他项目已有的 `daodao_rv_dev`、`daodao_rv_next_dev` 不属于本次改造范围。
+2026-11-01 实测后端 `39217/ready` 与 PC `5183` 均返回 200；后端端口可由根 `.env` 或当前 shell 的 `BACKEND_PORT` 覆盖，以 `dev:status` 实际输出为准。`3201/5175/3307` 是旧环境记录，不能当作当前地址。独立 Next 体系已按用户选择退役；本批未删除或迁移其历史数据库 `daodao_rv_next_dev`，该库不属于现有四端启动器范围。
 
 ### 启动与状态
 
 ```powershell
 Set-Location -LiteralPath (git rev-parse --show-toplevel)
-Get-Service DaodaoMySQL
+Get-Service MySQL
 npm.cmd run dev:status
 npm.cmd run dev:all
 ```
@@ -42,7 +42,7 @@ npm.cmd --prefix admin-console run build
 
 根级 `npm test` 包含运行脚本门禁、后端、三端单元测试及隔离 HTTP。所有可写自动化通过 MySQL 创建本次 `daodao_test_run_*` 临时库，测试后精确删除并查询确认；禁止指向开发库播种或执行可写测试。HTTP 测试使用独立动态端口，写入前核对 `/ready/identity` 的临时库身份，拒绝开发端口 3001、3201。PC 浏览器、小程序真实契约和移动端探针统一由 `npm.cmd run test:isolated-http` 编排。
 
-Docker Compose 文件和原发布入口继续留档，但原 PostgreSQL Compose 拓扑不适用于当前 MySQL 工作区。当前开发验收不执行 `docker:up`；生产数据库与发布方式转换需单独实施和验收。小程序及移动管理端产物仍由 HBuilderX 生成，真机与第三方验收独立记录。
+Docker Compose 文件和原发布入口继续留档，但原 PostgreSQL Compose 拓扑不适用于当前 MySQL 工作区。当前开发验收不执行 `docker:up`；`quality-gate.yml`、`unified-reception-test.yml` 已使用 MySQL，`deploy-production.yml` 仍使用 PostgreSQL，不能用于证明当前 MySQL 发布链路通过。生产数据库与发布方式转换需单独实施和验收。小程序及移动管理端产物仍由 HBuilderX 生成，真机与第三方验收独立记录。
 
 ### 2026-10-21 交付验收结果
 
@@ -60,7 +60,7 @@ Docker Compose 文件和原发布入口继续留档，但原 PostgreSQL Compose 
 
 合作与服务本地验收必须使用本批实际后端端口和隔离测试编排器：开发容器内部后端仍为 `3001`，当前宿主机约定为 `3201`；写入型后端契约测试和 `test:isolated-http` 只允许使用本次创建的 `daodao_test_run_*` 临时库，不得写入 `daodao_dev`。启动前先运行 `npm.cmd run dev:status`，确认 Docker、数据库、迁移和 `/ready` 均通过；Docker 不可用时应停止并报告阻断，不应把前端单元测试结果当作端到端验收。
 
-## Docker Desktop 启动、重建与调用（当前唯一流程）
+## Docker Desktop 启动、重建与调用（历史 PostgreSQL 流程）
 
 ### 先确认 Docker Desktop 和 Linux 引擎
 
@@ -74,7 +74,7 @@ docker compose version
 
 `docker version` 必须同时出现 `Client` 和 `Server`，`docker context show` 必须是 `desktop-linux`。如果 Docker CLI 存在但只有 Client，或出现 `dockerDesktopLinuxEngine` pipe 不存在，说明 Docker Desktop 尚未完全启动，不是“没有安装”。打开 Docker Desktop，等待 Engine running 后再重试；必要时执行 `docker context use desktop-linux`。不要切换到 `default` 上下文绕过错误，也不要使用 `docker compose down -v`。
 
-### 后端修改后的强制重建命令
+### 后端修改后的强制重建命令（历史，不适用于当前 MySQL 后端）
 
 只要修改了 `backend/src`、`backend/prisma`、`backend/Dockerfile`、后端依赖、迁移或后端运行配置，必须执行：
 
@@ -141,7 +141,7 @@ Set-Location -LiteralPath $repoRoot
 
 `git rev-parse` 不能从仓库外自动发现项目。若终端位于仓库外，先通过文件管理器或开发工具打开当前工作副本并在该目录启动终端；不要把旧机器的盘符或目录名复制为操作目标。
 
-## 当前数据库政策（2026-10-12 复核）
+## 历史数据库政策（2026-10-12，当时使用 PostgreSQL）
 
 当前 PostgreSQL 实例仅保留开发库 `daodao_dev`（另有系统库 `postgres`）。不得对 `daodao_dev` 执行 seed、reset、可写契约测试或测试迁移。`npm --prefix backend test` 现在每次创建并清理带 `daodao_test_run_` 前缀的临时库；真实 HTTP 验收使用 `npm run test:isolated-http`，由同一编排器选择可绑定的本机端口启动测试后端并核验其实际数据库身份。该流程不会触碰 `daodao_dev`。未通过隔离编排器时，小程序 `test:contract` 只跳过真实 HTTP 套件；即使单独以真实 HTTP 模式调用，也必须在任何 seed 前用隔离令牌向目标后端 `/ready/identity` 核对本次临时库，身份不一致即拒绝。历史 `daodao_test` 已删除，旧的固定测试库命令不得恢复或重用。
 

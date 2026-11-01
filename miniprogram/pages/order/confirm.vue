@@ -474,7 +474,7 @@ import { onLoad, onShow } from '@dcloudio/uni-app';
 import { storeToRefs } from 'pinia';
 import { requireLogin, isLoggedIn, buildRedirectUrl } from '@/utils/auth';
 import { calculatePrice, createOrder } from '@/api/order';
-import { NEXT_API_BASE_URL } from '@/config/api';
+
 import type { PriceDetail } from '@/types/order';
 import { useContactStore } from '@/stores/contact';
 import { getRentalRules } from '@/api/rules';
@@ -724,7 +724,6 @@ const serverPriceDetail = ref<PriceDetail | null>(null);
 const quoteLoading = ref(false);
 let quoteRequestId = 0;
 const quotedAmounts = computed(() => getRentalQuoteAmounts(serverPriceDetail.value));
-const orderIdempotencyKey = ref('');
 
 // 计算租赁天数
 const rentalDays = computed(() => {
@@ -863,7 +862,6 @@ watch(() => isSpecialOffer.value, (val) => {
 watch(contactList, () => {
 	tryPrefillFromContacts();
 });
-
 
 const formatPhone = (phone?: string) => {
 	if (!phone) return '无手机号';
@@ -1561,17 +1559,6 @@ const handleSubmit = async () => {
 			},
 			remarks: `租车人：${renterInfo.name}，电话：${renterInfo.phone}`
 		};
-		if (NEXT_API_BASE_URL) {
-			if (!serverPriceDetail.value?.priceVersion || !Number.isFinite(Number(serverPriceDetail.value.totalAmount))) {
-				throw new Error('订单价格版本缺失，请重新试算');
-			}
-			orderIdempotencyKey.value ||= `rental-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-			Object.assign(orderParams, {
-				totalAmount: serverPriceDetail.value.totalAmount,
-				priceVersion: serverPriceDetail.value.priceVersion,
-				idempotencyKey: orderIdempotencyKey.value
-			});
-		}
 
 		if (!orderParams.pickupStoreId || !orderParams.returnStoreId) {
 			throw new Error('门店信息缺失，请返回重新选择门店');
@@ -1885,10 +1872,10 @@ const handleSubmit = async () => {
 	gap: 16rpx;
 	position: relative;
 	padding-bottom: 32rpx;
-	
+
 	&:last-child {
 		padding-bottom: 0;
-		
+
 		.timeline-dot::after {
 			display: none;
 		}
@@ -1904,7 +1891,7 @@ const handleSubmit = async () => {
 	position: relative;
 	flex-shrink: 0;
 	margin-top: 4rpx;
-	
+
 	&::after {
 		content: '';
 		position: absolute;
@@ -2013,13 +2000,13 @@ const handleSubmit = async () => {
 	border-radius: $uni-radius-sm;
 	background-color: #FFFFFF;
 	transition: all 0.3s ease;
-	
+
 	&.selected {
 		border-color: transparent;
 		background: linear-gradient(white, white) padding-box,
 		            linear-gradient(135deg, #FF9F29 0%, #FFB84D 100%) border-box;
 		box-shadow: 0 4rpx 16rpx rgba(255, 159, 41, 0.15);
-		
+
 		.insurance-name {
 			color: #FF9F29;
 		}
@@ -2092,7 +2079,7 @@ const handleSubmit = async () => {
 	gap: 16rpx;
 	padding: 20rpx 0;
 	border-bottom: 1rpx solid #F5F5F5;
-	
+
 	&:last-child {
 		border-bottom: none;
 	}
@@ -2529,7 +2516,7 @@ const handleSubmit = async () => {
 	font-size: 28rpx;
 	font-weight: bold;
 	border: none;
-	
+
 	&::after {
 		border: none;
 	}
@@ -2603,7 +2590,7 @@ const handleSubmit = async () => {
 	font-size: 28rpx;
 	font-weight: bold;
 	border: none;
-	
+
 	&::after {
 		border: none;
 	}
@@ -2659,22 +2646,22 @@ const handleSubmit = async () => {
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
-	
+
 	&.discount {
 		.detail-value {
 			color: #F44336;
 		}
 	}
-	
+
 	&.total {
 		padding-top: 16rpx;
 		border-top: 1rpx solid #E0E0E0;
-		
+
 		.detail-label {
 			font-size: 32rpx;
 			font-weight: bold;
 		}
-		
+
 		.detail-value {
 			font-size: 36rpx;
 			font-weight: bold;
@@ -2730,12 +2717,12 @@ const handleSubmit = async () => {
 	display: flex;
 	align-items: baseline;
 	color: $uni-color-primary;
-	
+
 	.currency {
 		font-size: 24rpx;
 		font-weight: bold;
 	}
-	
+
 	.price {
 		font-size: 40rpx;
 		font-weight: bold;
@@ -2755,11 +2742,11 @@ const handleSubmit = async () => {
 	font-weight: bold;
 	box-shadow: 0 8rpx 24rpx rgba(255, 159, 41, 0.35);
 	transition: all 0.3s ease;
-	
+
 	&::after {
 		border: none;
 	}
-	
+
 	&:active {
 		transform: scale(0.98);
 		box-shadow: 0 4rpx 16rpx rgba(255, 159, 41, 0.3);

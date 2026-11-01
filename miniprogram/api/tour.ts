@@ -1,7 +1,5 @@
 import { request, type ResponseData } from '@/utils/request'
-import { nextApiRequest } from '@/utils/next-api-routing'
-import { NEXT_API_BASE_URL } from '@/config/api'
-import { buildNextTourBookingPayload, canUseNextTourBooking, normalizeNextTourBooking } from '@/utils/tour-next-adapter'
+
 import {
   normalizeTourDetail,
   normalizeTourListResponse
@@ -283,7 +281,7 @@ export interface TourPaymentResult {
 }
 
 export const getTourList = (params: TourListParams): Promise<ResponseData<TourListResponse>> =>
-  nextApiRequest({
+  request({
     url: '/v1/tours',
     method: 'GET',
     data: params
@@ -293,7 +291,7 @@ export const getTourList = (params: TourListParams): Promise<ResponseData<TourLi
   }))
 
 export const getTourDetail = (id: string): Promise<ResponseData<TourDetail>> =>
-  nextApiRequest({
+  request({
     url: `/v1/tours/${id}`,
     method: 'GET'
   }).then((response) => ({
@@ -302,7 +300,7 @@ export const getTourDetail = (id: string): Promise<ResponseData<TourDetail>> =>
   }))
 
 export const getTourBatches = (tourId: string): Promise<ResponseData<TourBatch[]>> =>
-  nextApiRequest({
+  request({
     url: `/v1/tours/${tourId}/batches`,
     method: 'GET'
   })
@@ -310,69 +308,42 @@ export const getTourBatches = (tourId: string): Promise<ResponseData<TourBatch[]
 export const calculateTourPrice = (
   params: TourPriceCalculateParams
 ): Promise<ResponseData<TourPriceCalculateResponse>> =>
-  (NEXT_API_BASE_URL && params.serviceDate && (!params.insurancePlanId || /^\d+$/.test(params.insurancePlanId)) &&
-    (params.additionalServices || []).every((item) => /^\d+$/.test(item.id) && item.quantity > 0)
-    ? nextApiRequest({
-        url: '/v1/tours/calculate-price', method: 'POST', data: {
-          productId: params.tourId, serviceDate: params.serviceDate, adults: params.adults, children: params.children,
-          insurancePlanId: params.insurancePlanId, additionalServices: params.additionalServices
-        }
-      }).then((response) => ({ ...response, data: {
-        adultFee: params.adults * Number(response.data.unitPrice || 0),
-        childFee: params.children * Number(response.data.unitPrice || 0),
-        insuranceFee: Number(response.data.insuranceFee || 0),
-        servicesFee: Number(response.data.servicesFee || 0),
-        totalPrice: Number(response.data.totalPrice || 0),
-        breakdown: []
-      } }))
-    : request({ url: '/v1/tours/calculate-price', method: 'POST', data: params }))
+  request({ url: '/v1/tours/calculate-price', method: 'POST', data: params })
 
 export const checkTourAvailability = (
   params: TourAvailabilityCheckParams
 ): Promise<ResponseData<TourAvailabilityCheckResponse>> =>
-  NEXT_API_BASE_URL && params.serviceDate && Number.isInteger(params.adults) && Number.isInteger(params.children)
-    ? nextApiRequest({
-        url: '/v1/tours/check-availability', method: 'POST', data: {
-          productId: params.tourId, serviceDate: params.serviceDate, adults: params.adults, children: params.children
-        }
-      })
-    : request({ url: '/v1/tours/check-availability', method: 'POST', data: params })
+  request({ url: '/v1/tours/check-availability', method: 'POST', data: params })
 
 export const createTourBooking = (
   params: TourBookingParams
 ): Promise<ResponseData<TourBookingResponse>> => {
-  const useNext = Boolean(NEXT_API_BASE_URL && canUseNextTourBooking(params))
-  const call = useNext ? nextApiRequest : request
-  return call<TourBookingResponse>({
+  return request<TourBookingResponse>({
     url: '/v1/tours/bookings',
     method: 'POST',
-    data: useNext ? buildNextTourBookingPayload(params) : params
+    data: params
   }).then((response) => ({
     ...response,
-    data: useNext
-      ? normalizeNextTourBooking(response.data as unknown as Record<string, unknown>) as unknown as TourBookingResponse
-      : response.data
+    data: response.data
   }))
 }
 
 export const getTourBookingDetail = (
   orderNo: string
 ): Promise<ResponseData<TourBookingDetail>> =>
-  (NEXT_API_BASE_URL ? nextApiRequest : request)({
+  request({
     url: `/v1/tours/bookings/${orderNo}`,
     method: 'GET'
   }).then((response) => ({
     ...response,
-    data: NEXT_API_BASE_URL
-      ? normalizeNextTourBooking(response.data as unknown as Record<string, unknown>) as unknown as TourBookingDetail
-      : response.data as unknown as TourBookingDetail
+    data: response.data as unknown as TourBookingDetail
   }))
 
 export const cancelTourBooking = (
   orderNo: string,
   reason?: string
 ): Promise<ResponseData<TourCancelResult>> =>
-  (NEXT_API_BASE_URL ? nextApiRequest : request)({
+  request({
     url: `/v1/tours/bookings/${orderNo}/cancel`,
     method: 'POST',
     data: {
@@ -384,7 +355,7 @@ export const createTourPayment = (
   orderNo: string,
   params: TourPaymentParams
 ): Promise<ResponseData<TourPaymentResult>> =>
-  (NEXT_API_BASE_URL ? nextApiRequest : request)({
+  request({
     url: `/v1/tours/bookings/${orderNo}/payments`,
     method: 'POST',
     data: params
@@ -393,7 +364,7 @@ export const createTourPayment = (
 export const getTourPaymentStatus = (
   paymentNo: string
 ): Promise<ResponseData<TourPaymentResult>> =>
-  (NEXT_API_BASE_URL ? nextApiRequest : request)({
+  request({
     url: `/v1/tours/payments/${paymentNo}/status`,
     method: 'GET'
   })

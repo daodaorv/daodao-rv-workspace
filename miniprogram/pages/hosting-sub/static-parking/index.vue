@@ -40,7 +40,7 @@
         <text v-if="!renewalOptions.length" class="note">当前没有可续费的上架套餐</text>
         <text v-if="renewalSelection" class="price">本次续费 {{renewalSelection.months}} 个月：{{money(renewalSelection.packageFee)}} 元</text>
         <radio-group class="options" @change="changeRenewalMethod"><label><radio value="balance" :checked="renewalMethod==='balance'" />余额支付</label><label v-if="nativePayment"><radio :value="nativePayment" :checked="renewalMethod===nativePayment" />{{nativePayment==='wechat'?'微信支付':'支付宝支付'}}</label></radio-group>
-        <button :disabled="busy || !renewalSelection" @tap="confirmRenewal(item)">{{NEXT_API_BASE_URL?'确认续费报价':'确认续费金额并支付'}}</button>
+        <button :disabled="busy || !renewalSelection" @tap="confirmRenewal(item)">确认续费金额并支付</button>
       </view>
       <button v-if="item.vehicle" @tap="viewRecords(item.vehicle.id)">查看维护与事件记录</button>
     </view>
@@ -52,9 +52,9 @@ import { computed, ref } from 'vue'
 import { VEHICLE_TYPE_OPTIONS, normalizeVehicleType, getVehicleTypeLabel } from '@/types/vehicle-types'
 import { onShow } from '@dcloudio/uni-app'
 import { get, post } from '@/utils/request'
-import { NEXT_API_BASE_URL } from '@/config/api'
-import { getStaticParkingApplications, getStaticParkingPlans, getStaticParkingRenewalOptions, getNextStaticParkingRenewalQuote, createNextStaticParkingRenewalIntent, renewStaticParking } from '@/api/hosting'
-import { buildNextStaticParkingRenewalInput } from '@/utils/static-parking-next-adapter'
+
+import { getStaticParkingApplications, getStaticParkingPlans, getStaticParkingRenewalOptions, renewStaticParking } from '@/api/hosting'
+
 import type { StaticParkingApplication as Application, StaticParkingMonths, StaticParkingPaymentMethod, StaticParkingPlan as Plan } from '@/api/hosting'
 type StoreOption={id:string;name:string;cityName:string;address:string;phone:string;businessHours:string;distanceKm:number|null}
 const cities=ref<{id:string;name:string}[]>([]),cityId=ref(''),storeId=ref(''),stores=ref<StoreOption[]>([]),storeLoading=ref(false),locating=ref(false),locationMessage=ref('')
@@ -165,25 +165,7 @@ async function confirmRenewal(item: Application) {
     if (!confirmed) return
     const key = renewalKey.value || `static-parking-${Date.now()}-${Math.random().toString(36).slice(2)}`
     renewalKey.value = key
-    if (NEXT_API_BASE_URL) {
-      const quoteInput = buildNextStaticParkingRenewalInput(item.endAt, choice.months, fresh.packageFee)
-      if (!quoteInput) throw new Error('当前申请缺少有效到期日，无法完成续费报价核验')
-      const quote = await getNextStaticParkingRenewalQuote(item.id, quoteInput.endDate, quoteInput.amountSnapshot)
-      if (quote.status !== 'quote' || quote.paymentStatus !== 'unpaid' || quote.amountSnapshot !== fresh.packageFee) {
-        throw new Error('新后端续费报价与当前套餐不一致，请刷新后重试')
-      }
-    }
-    if (NEXT_API_BASE_URL) {
-      const quoteInput = buildNextStaticParkingRenewalInput(item.endAt, choice.months, fresh.packageFee)
-      if (!quoteInput) throw new Error('当前申请缺少有效到期日，无法创建续费意向')
-      const intent = await createNextStaticParkingRenewalIntent(item.id, quoteInput.endDate, quoteInput.amountSnapshot, key)
-      if (intent.status !== 'created' || intent.paymentStatus !== 'unpaid') throw new Error('续费意向状态异常，请刷新后重试')
-      await load()
-      renewingId.value = ''
-      renewalKey.value = ''
-      uni.showToast({ title: '续费意向已提交，待支付', icon: 'none' })
-      return
-    }
+
     if (method !== 'balance' && method !== nativePayment) throw new Error('请在对应小程序内使用在线支付')
     const authCode = method === 'balance' ? undefined : await getPaymentAuthCode(method)
     const result = await renewStaticParking(item.id, choice.months as StaticParkingMonths, method, fresh.packageFee, key, authCode)

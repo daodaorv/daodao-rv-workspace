@@ -341,8 +341,6 @@ import {
 import { requireLogin, isLoggedIn, buildRedirectUrl } from '@/utils/auth';
 import { useContactStore } from '@/stores/contact';
 import { buildCampsiteOrderCache, getCampsiteOrderCacheKey } from '@/utils/campsite';
-import { NEXT_API_BASE_URL } from '@/config/api';
-import { getNextValueFees } from '@/api/value-fees';
 
 // 获取路由参数
 const campsiteId = ref('');
@@ -788,16 +786,6 @@ const loadBookingData = async () => {
       address: campsiteDetail.address
     };
     selectedSiteType.value = siteType;
-    if (NEXT_API_BASE_URL) {
-      const [insuranceCatalog, serviceCatalog] = await Promise.all([
-        getNextValueFees('campsite_insurance'),
-        getNextValueFees('campsite_service')
-      ]);
-      if (insuranceCatalog.code === 0 && serviceCatalog.code === 0) {
-        insurancePlans.value = insuranceCatalog.data.map((fee) => ({ id: String(fee.id), name: fee.name, price: Number(fee.price), perPerson: fee.pricingUnit === 'per_person' }));
-        additionalServices.value = serviceCatalog.data.map((fee) => ({ id: String(fee.id), name: fee.name, price: Number(fee.price), description: '以当前生效费用目录为准', perPerson: fee.pricingUnit === 'per_person', selected: false }));
-      }
-    }
 
   } catch (error) {
     logger.error('加载预订数据失败:', error);

@@ -2,8 +2,7 @@
  * 认证相关API接口
  */
 
-import { NEXT_API_BASE_URL } from '@/config/api'
-import { get, post, postAtBase, put } from '@/utils/request'
+import { get, post, put } from '@/utils/request'
 import { logger } from '@/utils/logger'
 import type { LoginResponse, UserInfo } from '@/types/user'
 
@@ -101,9 +100,7 @@ export function register(data: RegisterParams): Promise<LoginResponse> {
  */
 export function login(params: LoginParams): Promise<LoginResponse> {
 	logger.debug('密码登录', params)
-	const request = NEXT_API_BASE_URL
-		? postAtBase<LoginResponse>(NEXT_API_BASE_URL, '/api/v1/auth/login', params)
-		: post<LoginResponse>('/v1/auth/login', params)
+	const request = post<LoginResponse>('/v1/auth/login', params)
 	return request.then((response) => handleLoginResponse(response.data))
 }
 

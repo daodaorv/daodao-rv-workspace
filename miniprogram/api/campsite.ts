@@ -1,19 +1,11 @@
 /**
  * 营地预订相关API
  */
-
 import {
   normalizeCampsiteDetail,
   normalizeCampsiteListResponse
 } from '@/utils/campsite';
 import { request, type ResponseData } from '@/utils/request';
-import { nextApiRequest } from '@/utils/next-api-routing';
-import { NEXT_API_BASE_URL } from '@/config/api';
-import {
-  buildNextCampsiteBookingPayload,
-  canUseNextCampsiteBooking,
-  normalizeNextCampsiteBooking
-} from '@/utils/campsite-next-adapter';
 
 /**
  * 营地列表查询参数
@@ -256,7 +248,7 @@ export interface CampsiteCancelResult {
  * @param params 查询参数
  */
 export const getCampsiteList = (params: CampsiteListParams): Promise<ResponseData<CampsiteListResponse>> => {
-  return nextApiRequest({
+  return request({
     url: '/v1/campsites',
     method: 'GET',
     data: params
@@ -271,7 +263,7 @@ export const getCampsiteList = (params: CampsiteListParams): Promise<ResponseDat
  * @param id 营地ID
  */
 export const getCampsiteDetail = (id: string): Promise<ResponseData<CampsiteDetail>> => {
-  return nextApiRequest({
+  return request({
     url: `/v1/campsites/${id}`,
     method: 'GET'
   }).then((response) => ({
@@ -281,15 +273,8 @@ export const getCampsiteDetail = (id: string): Promise<ResponseData<CampsiteDeta
 };
 
 export const calculateCampsitePrice = (params: CampsiteBookingParams): Promise<ResponseData<Record<string, unknown>>> => {
-  const eligible = Boolean(NEXT_API_BASE_URL && params.checkInDate && params.checkOutDate &&
-    (!params.insurancePlanId || /^\d+$/.test(params.insurancePlanId)) &&
-    (params.additionalServices || []).every((item) => /^\d+$/.test(item.id) && item.quantity > 0));
-  const call = eligible ? nextApiRequest : request;
-  return call<Record<string, unknown>>({
-    url: '/v1/campsites/calculate-price', method: 'POST', data: eligible ? {
-      campsiteId: params.campsiteId, checkInDate: params.checkInDate, checkOutDate: params.checkOutDate,
-      guests: params.guests, insurancePlanId: params.insurancePlanId, additionalServices: params.additionalServices
-    } : params
+  return request<Record<string, unknown>>({
+    url: '/v1/campsites/calculate-price', method: 'POST', data: params
   });
 };
 
@@ -298,36 +283,28 @@ export const calculateCampsitePrice = (params: CampsiteBookingParams): Promise<R
  * @param params 预订参数
  */
 export const createCampsiteBooking = (params: CampsiteBookingParams): Promise<ResponseData<CampsiteBookingResponse>> => {
-  const useNext = Boolean(NEXT_API_BASE_URL && canUseNextCampsiteBooking(params));
-  const call = useNext ? nextApiRequest : request;
-  return call<CampsiteBookingResponse>({
+  return request<CampsiteBookingResponse>({
     url: '/v1/campsites/bookings',
     method: 'POST',
-    data: useNext ? buildNextCampsiteBookingPayload(params) : params
+    data: params
   }).then((response) => ({
     ...response,
-    data: useNext
-      ? normalizeNextCampsiteBooking(response.data as unknown as Record<string, unknown>) as unknown as CampsiteBookingResponse
-      : response.data
+    data: response.data
   }));
 };
 
 export const getCampsiteBookingDetail = (orderNo: string): Promise<CampsiteBookingDetail> => {
-  const call = NEXT_API_BASE_URL ? nextApiRequest : request;
-  return call<CampsiteBookingDetail>({
+  return request<CampsiteBookingDetail>({
     url: `/v1/campsites/bookings/${orderNo}`,
     method: 'GET'
-  }).then((response) => NEXT_API_BASE_URL
-    ? normalizeNextCampsiteBooking(response.data as unknown as Record<string, unknown>) as unknown as CampsiteBookingDetail
-    : response.data);
+  }).then((response) => response.data);
 };
 
 export const createCampsitePayment = (
   orderNo: string,
   params: CampsitePaymentParams
 ): Promise<CampsitePaymentResult> => {
-  const call = NEXT_API_BASE_URL ? nextApiRequest : request;
-  return call<CampsitePaymentResult>({
+  return request<CampsitePaymentResult>({
     url: `/v1/campsites/bookings/${orderNo}/payments`,
     method: 'POST',
     data: params
@@ -335,16 +312,14 @@ export const createCampsitePayment = (
 };
 
 export const getCampsitePaymentStatus = (paymentNo: string): Promise<CampsitePaymentResult> => {
-  const call = NEXT_API_BASE_URL ? nextApiRequest : request;
-  return call<CampsitePaymentResult>({
+  return request<CampsitePaymentResult>({
     url: `/v1/campsites/payments/${paymentNo}/status`,
     method: 'GET'
   }).then((response) => response.data);
 };
 
 export const cancelCampsiteBooking = (orderNo: string, reason?: string): Promise<CampsiteCancelResult> => {
-  const call = NEXT_API_BASE_URL ? nextApiRequest : request;
-  return call<CampsiteCancelResult>({
+  return request<CampsiteCancelResult>({
     url: `/v1/campsites/bookings/${orderNo}/cancel`,
     method: 'POST',
     data: {

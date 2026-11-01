@@ -1,10 +1,8 @@
 import { get, post, request } from '@/utils/request'
 import { API_BASE_URL } from '@/config/api'
-import { NEXT_API_BASE_URL } from '@/config/api'
-import { nextApiGet, nextApiPost } from '@/utils/next-api-routing'
-import { normalizeNextStaticParkingApplications, normalizeNextStaticParkingPlans } from '@/utils/static-parking-next-adapter'
+
 import { normalizeVehicleType } from '@/types/vehicle-types'
-import { buildNextHostingStructuredApplicationPayload, normalizeNextHostingApplication, normalizeNextHostingVehicle } from '@/utils/hosting-next-adapter'
+
 import {
   buildHostingWithdrawPayload,
   normalizeHostingIncomeDetailPayload,
@@ -51,9 +49,7 @@ export const submitOldCarApplication = (data: OldCarApplicationData) => {
 export async function createHostingUploadSession(
   purpose: 'driver-license' | 'gallery'
 ): Promise<HostingUploadSession> {
-  if (NEXT_API_BASE_URL) {
-    return { sessionId: `next-hosting-${purpose}`, expiresAt: new Date(Date.now() + 15 * 60 * 1000).toISOString(), status: 'active' }
-  }
+
   const response = await post<HostingUploadSession>('/v1/media-upload-sessions', {
     domain: 'hosting',
     purpose,
@@ -71,9 +67,7 @@ export async function uploadHostingAsset(filePath: string, sessionId: string): P
     const header: Record<string, string> = {}
     if (typeof token === 'string' && token) header.Authorization = `Bearer ${token}`
 
-    const uploadUrl = NEXT_API_BASE_URL
-      ? `${NEXT_API_BASE_URL}/api/v1/hosting/media`
-      : `${API_BASE_URL}/v1/media-upload-sessions/${encodeURIComponent(sessionId)}/assets`
+    const uploadUrl = `${API_BASE_URL}/v1/media-upload-sessions/${encodeURIComponent(sessionId)}/assets`
     uni.uploadFile({
       url: uploadUrl,
       filePath,
@@ -107,9 +101,7 @@ export async function downloadHostingAsset(assetId: string): Promise<string> {
     const header: Record<string, string> = {}
     if (typeof token === 'string' && token) header.Authorization = `Bearer ${token}`
     uni.downloadFile({
-      url: NEXT_API_BASE_URL
-        ? `${NEXT_API_BASE_URL}/api/v1/hosting/media/${encodeURIComponent(assetId)}`
-        : `${API_BASE_URL}/v1/media-assets/${encodeURIComponent(assetId)}/content`,
+      url: `${API_BASE_URL}/v1/media-assets/${encodeURIComponent(assetId)}/content`,
       header,
       success: (res) => {
         if (res.statusCode >= 200 && res.statusCode < 300 && res.tempFilePath) {
@@ -139,9 +131,7 @@ export type StaticParkingRenewalResult = StaticParkingRenewal | {
 }
 
 export const getStaticParkingPlans = () =>
-  (NEXT_API_BASE_URL
-    ? nextApiGet<{ plans: Array<Record<string, unknown>> }>('/v1/hosting/static-parking/plans').then(response => normalizeNextStaticParkingPlans(response.data?.plans))
-    : get<{ plans: StaticParkingPlan[] }>('/v1/hosting/static-parking/plans').then(response => response.data?.plans ?? []))
+  get<{ plans: StaticParkingPlan[] }>('/v1/hosting/static-parking/plans').then(response => response.data?.plans ?? [])
 
 export type StaticParkingApplicationsPage = {
   applications: StaticParkingApplication[]
@@ -149,56 +139,7 @@ export type StaticParkingApplicationsPage = {
 }
 
 export const getStaticParkingApplications = (page = 1) =>
-  (NEXT_API_BASE_URL
-    ? nextApiGet<{ applications: Array<Record<string, unknown>> }>('/v1/hosting/static-parking/applications', { page, pageSize: 20 }).then(response => normalizeNextStaticParkingApplications(response.data?.applications))
-    : get<StaticParkingApplicationsPage>('/v1/hosting/static-parking/applications', { page, pageSize: 20 }).then(response => response.data))
-
-export type StaticParkingRenewalQuote = {
-  applicationId: string
-  startDate: string
-  endDate: string
-  amountSnapshot: number
-  status: 'quote'
-  paymentStatus: 'unpaid'
-}
-export type StaticParkingRenewalIntent = StaticParkingRenewalQuote & { id: string; status: 'created'; paymentStatus: 'unpaid' }
-
-/** 新后端续费金额校验；仅返回意向报价，不创建支付或扣款记录。 */
-export const getNextStaticParkingRenewalQuote = (
-  applicationId: string,
-  endDate: string,
-  amountSnapshot: number
-) => nextApiPost<StaticParkingRenewalQuote>(
-  `/v1/hosting/static-parking/applications/${encodeURIComponent(applicationId)}/renewal-quote`,
-  { endDate, amountSnapshot }
-).then(response => response.data)
-
-export const createNextStaticParkingRenewalIntent = (
-  applicationId: string,
-  endDate: string,
-  amountSnapshot: number,
-  idempotencyKey: string
-) => nextApiPost<StaticParkingRenewalIntent>(
-  `/v1/hosting/static-parking/applications/${encodeURIComponent(applicationId)}/renewal-intent`,
-  { endDate, amountSnapshot },
-  { 'idempotency-key': idempotencyKey }
-).then(response => response.data)
-
-/** 新后端结构化托管申请读取；媒体上传迁移完成前不自动替换旧车申请提交入口。 */
-export const getNextHostingApplications = () => nextApiGet<unknown[]>('/v1/hosting/applications').then(response =>
-  Array.isArray(response.data) ? response.data.map(normalizeNextHostingApplication) : [])
-
-export const getNextHostingApplication = (applicationId: string) => nextApiGet<unknown>(
-  `/v1/hosting/applications/${encodeURIComponent(applicationId)}`
-).then(response => normalizeNextHostingApplication(response.data))
-
-export const getNextHostingApplicationVehicles = (applicationId: string) => nextApiGet<unknown[]>(
-  `/v1/hosting/applications/${encodeURIComponent(applicationId)}/vehicles`
-).then(response => Array.isArray(response.data) ? response.data.map(normalizeNextHostingVehicle) : [])
-
-export const createNextStructuredHostingApplication = (input: Parameters<typeof buildNextHostingStructuredApplicationPayload>[0]) =>
-  nextApiPost<unknown>('/v1/hosting/applications/structured', buildNextHostingStructuredApplicationPayload(input))
-    .then(response => normalizeNextHostingApplication(response.data))
+  get<StaticParkingApplicationsPage>('/v1/hosting/static-parking/applications', { page, pageSize: 20 }).then(response => response.data)
 
 export function getStaticParkingRenewalOptions(application: Pick<StaticParkingApplication, 'plan'>, plans: StaticParkingPlan[]) {
   return plans.filter(plan =>
@@ -222,7 +163,6 @@ export const renewStaticParking = (
 export const submitNewCarApplication = (data: NewCarApplicationPayload) => {
   return post<HostingPurchaseApplication>('/v1/hosting/new-car/apply', data).then((response) => response.data)
 }
-
 
 export const getIncomeDetail = (params: IncomeDetailParams): Promise<HostingIncomeDetailPayload> => {
   return get('/v1/hosting/income/detail', params).then((response) =>
@@ -264,10 +204,6 @@ export default {
   submitOldCarApplication,
   getStaticParkingPlans,
   getStaticParkingApplications,
-  getNextHostingApplications,
-  getNextHostingApplication,
-  getNextHostingApplicationVehicles,
-  createNextStructuredHostingApplication,
   renewStaticParking,
   submitNewCarApplication,
   getIncomeDetail,

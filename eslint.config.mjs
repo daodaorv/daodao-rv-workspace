@@ -69,7 +69,6 @@ export default [
     // uni-app removes inactive return branches before compilation; lint sees both branches.
     files: [
       'miniprogram/api/auth.ts',
-      'miniprogram/pages/auth/composables/usePlatformLogin.ts',
       'miniprogram/utils/system.ts'
     ],
     rules: { 'no-unreachable': 'off' }
