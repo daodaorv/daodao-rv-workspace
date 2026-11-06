@@ -241,6 +241,8 @@ export interface OrderRecord {
   } | null
   insuranceFee?: number
   serviceFee?: number
+  feeItems?: Array<{ feeId?: string; name: string; group?: string | null; amountCents?: number; amount?: number; quantity?: number; quantityUnit?: string | null; participatesInCommission?: boolean | null; commissionExclusionReason?: string | null }>
+  feeGroups?: Record<string, unknown[]>
   crossStoreReturnFee?: number
   crossStoreReturnDistanceKm?: number
   pricingSnapshot?: {

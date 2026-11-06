@@ -8,6 +8,7 @@ import {
   toEnterpriseBookingRequestPayload,
   yuanToCents
 } from '../../services/enterprise-booking-service.js'
+import { createWalletTransaction, getWalletAvailability } from '../../services/wallet-service.js'
 
 const createEnterpriseBookingSchema = z.object({
   companyName: z.string().trim().min(2).max(120),
@@ -144,5 +145,28 @@ export async function registerEnterpriseBookingRoutes(app: FastifyInstance) {
     })
 
     return success(toEnterpriseBookingRequestPayload(requestRecord))
+  })
+
+  app.post('/v1/enterprise-master-orders/:id/pay-wallet', { preHandler: [app.authenticate] }, async (request) => {
+    const { id } = z.object({ id: z.string().trim().min(1) }).parse(request.params)
+    const result = await app.prisma.$transaction(async tx => {
+      const master = await tx.enterpriseMasterOrder.findUnique({ where: { id } })
+      if (!master || master.accountId !== request.user.sub) throw createBusinessHttpError(404, '企业主订单不存在')
+      if (!['quoted', 'pending_payment'].includes(master.status) || master.actualAmount <= 0) throw createBusinessHttpError(409, '企业主订单当前不可支付')
+      const availability = await getWalletAvailability(tx, master.accountId)
+      if (!availability || availability.availableBalance < master.actualAmount) throw createBusinessHttpError(409, '余额不足')
+      const updated = await tx.enterpriseMasterOrder.update({ where: { id }, data: { status: 'paid', paymentStatus: 'paid', paidAmount: master.actualAmount } })
+      await tx.account.update({ where: { id: master.accountId }, data: { balance: { decrement: master.actualAmount } } })
+      await createWalletTransaction(tx, { accountId: master.accountId, type: 'EXPENSE', source: 'ORDER_PAYMENT', status: 'success', amount: master.actualAmount, balanceAfter: availability.balance - master.actualAmount, description: `企业主订单 ${master.masterOrderNo} 余额支付`, relatedType: 'enterprise_master_order', relatedId: master.id })
+      return updated
+    })
+    return success({ masterOrderNo: result.masterOrderNo, status: result.status, amount: result.paidAmount / 100 })
+  })
+
+  app.get('/v1/enterprise-master-orders/:id', { preHandler: [app.authenticate] }, async (request) => {
+    const { id } = z.object({ id: z.string().trim().min(1) }).parse(request.params)
+    const master = await app.prisma.enterpriseMasterOrder.findUnique({ where: { id }, include: { subOrders: { orderBy: { subOrderNo: 'asc' } }, invoices: { orderBy: { createdAt: 'desc' }, take: 1 }, guaranteeLedgers: { orderBy: { createdAt: 'asc' } } } })
+    if (!master || master.accountId !== request.user.sub) throw createBusinessHttpError(404, '企业主订单不存在')
+    return success(master)
   })
 }

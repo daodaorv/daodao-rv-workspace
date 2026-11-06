@@ -2091,7 +2091,7 @@ async function main() {
 
   await resetPublicSchema()
   await prisma.valueFee.createMany({
-    data: [
+    data: ([
       ['basic', '基础险', 5000],
       ['standard', '标准险', 8000],
       ['full', '全险', 12000],
@@ -2104,21 +2104,24 @@ async function main() {
       description: '测试环境默认租车保险目录项',
       businessLine: 'rental',
       feeType: 'insurance',
+      quantityUnit: null,
       pricingUnit: 'per_day',
       priceCents: Number(priceCents),
+      maxQuantity: null,
+      excludeFromCommission: false,
       scopeType: 'platform',
       scope: {},
       sourceType: 'seed',
       sourceId: `rental.insurance.${code}`
-    })).concat([
+    })) as Prisma.ValueFeeCreateManyInput[]).concat([
       {
-        id: 'fee_hosting_service', code: 'hosting-service-fee', name: '托管服务费', description: '测试环境默认托管服务费', businessLine: 'hosting', feeType: 'service', pricingUnit: 'per_order', priceCents: 30000, scopeType: 'platform', scope: {}, sourceType: 'seed', sourceId: 'hosting.service'
+        id: 'fee_hosting_service', code: 'hosting-service-fee', name: '托管服务费', description: '测试环境默认托管服务费', businessLine: 'hosting', feeType: 'service', quantityUnit: null, pricingUnit: 'per_order', priceCents: 30000, maxQuantity: null, excludeFromCommission: null, scopeType: 'platform', scope: {}, sourceType: 'seed', sourceId: 'hosting.service'
       },
       {
-        id: 'fee_hosting_cross_city', code: 'hosting-cross-city-fee', name: '托管异地还车费', description: '测试环境默认托管异地还车费', businessLine: 'hosting', feeType: 'cross_city_return', pricingUnit: 'fixed', priceCents: 0, scopeType: 'platform', scope: {}, sourceType: 'seed', sourceId: 'hosting.cross_city'
+        id: 'fee_hosting_cross_city', code: 'hosting-cross-city-fee', name: '托管异地还车费', description: '测试环境默认托管异地还车费', businessLine: 'hosting', feeType: 'cross_city_return', quantityUnit: null, pricingUnit: 'fixed', priceCents: 0, maxQuantity: null, excludeFromCommission: null, scopeType: 'platform', scope: {}, sourceType: 'seed', sourceId: 'hosting.cross_city'
       },
       {
-        id: 'fee_rental_service_gps_navigation', code: 'rental-service-gps-navigation', name: 'GPS导航', description: '测试环境默认租车附加服务', businessLine: 'rental', feeType: 'service', pricingUnit: 'per_day', priceCents: 2000, scopeType: 'platform', scope: {}, sourceType: 'seed', sourceId: 'rental.service.gps_navigation'
+        id: 'fee_rental_service_gps_navigation', code: 'rental-service-gps-navigation', name: 'GPS导航', description: '测试环境默认租车附加服务', businessLine: 'rental', feeType: 'service', quantityUnit: null, pricingUnit: 'per_day', priceCents: 2000, maxQuantity: null, excludeFromCommission: true, scopeType: 'platform', scope: {}, sourceType: 'seed', sourceId: 'rental.service.gps_navigation'
       }
     ])
   })

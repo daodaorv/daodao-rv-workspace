@@ -84,7 +84,7 @@ const baseUrl = (
   process.env.MINIPROGRAM_TEST_BASE_URL ||
   process.env.VITE_API_BASE_URL ||
   env.VITE_API_BASE_URL ||
-  'http://127.0.0.1:3001/api'
+  'http://127.0.0.1:39217/api'
 ).replace(/\/+$/, '')
 
 let url

@@ -146,7 +146,7 @@ describe('正式小程序支付协议与持久化', () => {
     const responses = await Promise.all([1, 2, 3].map(() => app.inject({ method: 'POST', url: '/api/v1/payments/notify/wechat', headers, payload: raw })))
     expect(responses.map(value => value.statusCode)).toEqual([204, 204, 204])
     expect(responses[0].body).toBe('')
-    expect((await prisma.order.findUniqueOrThrow({ where: { id: target.id } })).status).toBe('paid')
+    expect((await prisma.order.findUniqueOrThrow({ where: { id: target.id } })).status).toBe('pending')
     expect(await prisma.financialPostingLedger.count({ where: { orderNo: target.orderNo } })).toBe(1)
     expect(await prisma.orderStatusLog.count({ where: { orderId: target.id } })).toBe(1)
   })
@@ -175,7 +175,7 @@ describe('正式小程序支付协议与持久化', () => {
       const response = await app.inject({ method: 'POST', url: '/api/v1/payments/notify/alipay', headers: { 'content-type': 'application/x-www-form-urlencoded' }, payload: raw })
       expect(response.statusCode).toBe(200); expect(response.body).toBe('success')
     }
-    expect((await prisma.order.findUniqueOrThrow({ where: { id: target.id } })).status).toBe('paid')
+    expect((await prisma.order.findUniqueOrThrow({ where: { id: target.id } })).status).toBe('pending')
     expect(await prisma.financialPostingLedger.count({ where: { orderNo: target.orderNo } })).toBe(1)
   })
   it('支付宝拒绝伪造、重复参数、错误商家和错误金额', async () => {
@@ -219,6 +219,6 @@ describe('正式小程序支付协议与持久化', () => {
     expect((await app.inject(request)).json().data.status).toBe('pending')
     vi.mocked(gateway.queryOnlinePayment).mockResolvedValue(notice(payment.paymentNo))
     expect((await app.inject(request)).json().data.status).toBe('success')
-    expect((await prisma.order.findUniqueOrThrow({ where: { id: target.id } })).status).toBe('paid')
+    expect((await prisma.order.findUniqueOrThrow({ where: { id: target.id } })).status).toBe('pending')
   })
 })

@@ -68,7 +68,7 @@ import { logger } from '@/utils/logger';
 
 <style lang="scss">
 	/* 按照 uview-plus 官方文档要求，第一行导入 uview-plus 样式 */
-	@import "uview-plus/index.scss";
+	@import "@/uni_modules/uview-plus/index.scss";
 
 	// 设置整个项目的背景色（与 uni.scss 中 $uni-bg-color 保持一致）
 	page {

@@ -5,7 +5,7 @@ import { z } from 'zod'
 import { prisma } from '../../lib/prisma.js'
 import { success } from '../../lib/response.js'
 import { settleFirstOrderInviteReward } from '../../services/invite-reward-service.js'
-import { applyWalletOrderPayment, centsToYuan, yuanToCents } from '../../services/wallet-service.js'
+import { applyWalletOrderPayment, centsToYuan, refundWalletOrderPayment, yuanToCents } from '../../services/wallet-service.js'
 import { matchesMediaObjectKey } from '../../lib/media-key.js'
 import { resolveOssConfig } from '../../services/oss-config-service.js'
 
@@ -155,11 +155,9 @@ async function assertPaymentAccess(
 
 function resolvePaymentRequest(body: z.infer<typeof createPaymentSchema>) {
   if (Array.isArray(body.splitPayment) && body.splitPayment.length > 1) {
-    return {
-      ok: false as const,
-      statusCode: 400,
-      message: '当前 MVP 暂不支持组合支付，请选择单一支付方式'
-    }
+    const items = body.splitPayment.map(item => ({ method: normalizePaymentMethod(item.method), amountCents: yuanToCents(item.amount) }))
+    if (items.length !== 2 || items.some(item => !item.method) || !items.some(item => item.method === 'balance') || !items.some(item => item.method === 'wechat' || item.method === 'alipay')) return { ok: false as const, statusCode: 400, message: '组合支付必须为余额加微信或支付宝' }
+    return { ok: true as const, split: items as Array<{ method: 'balance' | 'wechat' | 'alipay'; amountCents: number }>, paymentMethod: items[0].method!, amountCents: items.reduce((sum, item) => sum + item.amountCents, 0) }
   }
 
   const splitItem = body.splitPayment?.[0]
@@ -224,12 +222,34 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
       return reply.status(400).send({ code: 400, message: '支付金额必须与订单应付金额一致', data: null })
     }
 
+    if ('split' in resolvedPayment && resolvedPayment.split) {
+      const walletPart = resolvedPayment.split.find(item => item.method === 'balance')!
+      const channelPart = resolvedPayment.split.find(item => item.method !== 'balance')!
+      let walletDeducted = false
+      try {
+        await prisma.$transaction(async tx => {
+          await lockPaymentBusiness(tx, 'order', orderResult.order.id)
+          if (await tx.payment.findFirst({ where: { orderId: orderResult.order.id, status: { in: ['pending', 'success'] } } })) throw new Error('已有支付单处理中，请先确认原支付结果')
+          await applyWalletOrderPayment(tx, { accountId: orderResult.order.accountId, orderId: orderResult.order.id, orderNo: orderResult.order.orderNo, amount: walletPart.amountCents })
+          await tx.payment.create({ data: { paymentNo: generatePaymentNo(), orderId: orderResult.order.id, orderNo: orderResult.order.orderNo, paymentMethod: 'balance', amount: walletPart.amountCents, status: 'success', paidAt: new Date() } })
+        })
+        walletDeducted = true
+        const onlinePayment = await createOnlinePayment({ business: 'order', businessId: orderResult.order.id, accountId: request.user.sub, provider: channelPart.method as 'wechat' | 'alipay', authCode: body.authCode, amountCents: channelPart.amountCents })
+        return success({ balanceAmount: centsToYuan(walletPart.amountCents), channelPayment: toPaymentPayload(onlinePayment) })
+      } catch (error) {
+        if (walletDeducted) await prisma.$transaction(async tx => {
+          await tx.payment.updateMany({ where: { orderId: orderResult.order.id, paymentMethod: 'balance', status: 'success', amount: walletPart.amountCents }, data: { status: 'refunded' } })
+          await refundWalletOrderPayment(tx, { accountId: orderResult.order.accountId, orderId: orderResult.order.id, orderNo: orderResult.order.orderNo, amount: walletPart.amountCents })
+        }).catch(() => undefined)
+        return reply.status(400).send({ code: 400, message: error instanceof Error ? error.message : '组合支付失败', data: null })
+      }
+    }
     if (resolvedPayment.paymentMethod === 'balance') {
       let payment
 
       try {
         payment = await prisma.$transaction(async (tx) => {
-          await lockPaymentBusiness(tx, 'order', orderResult.order.id, true)
+          await lockPaymentBusiness(tx, 'order', orderResult.order.id)
           const activePayment = await tx.payment.findFirst({ where: { orderId: orderResult.order.id, status: { in: ['pending', 'success'] } } })
           if (activePayment) throw new Error('已有支付单处理中，请先确认原支付结果')
 
@@ -258,6 +278,10 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
               status: orderResult.order.status === 'confirmed' ? 'confirmed' : 'paid'
             }
           })
+          if (orderResult.order.status === 'confirmed') {
+            const existingLock = await tx.vehicleLock.findFirst({ where: { orderNo: orderResult.order.orderNo, vehicleId: orderResult.order.vehicleId, releasedAt: null } })
+            if (!existingLock) await tx.vehicleLock.create({ data: { vehicleId: orderResult.order.vehicleId, accountId: orderResult.order.accountId, orderNo: orderResult.order.orderNo, startDate: orderResult.order.pickupTime, endDate: orderResult.order.returnTime, expiresAt: orderResult.order.returnTime, lockType: 'customer_order', reason: '余额支付成功且库存已确认锁定' } })
+          }
 
           await settleFirstOrderInviteReward(tx, {
             invitedAccountId: orderResult.order.accountId,
@@ -399,19 +423,10 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
         }
       })
 
-      if (orderResult.order.status !== 'paid') {
-        await tx.order.update({
-          where: { id: orderResult.order.id },
-          data: {
-            status: 'paid'
-          }
-        })
-      }
-
       await tx.orderStatusLog.create({
         data: {
           orderId: orderResult.order.id,
-          status: 'paid',
+          status: orderResult.order.status,
           message: '已提交转账凭证，待后台审核'
         }
       })

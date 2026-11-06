@@ -44,6 +44,39 @@ function normalizeOptionalNumber(value: unknown) {
   return typeof value === 'number' && Number.isFinite(value) ? value : undefined
 }
 
+function dimensionsToMeters(value: unknown) {
+  if (!isRecord(value)) return {}
+  return {
+    lengthMm: normalizeOptionalNumber(value.lengthMm) !== undefined ? Number(value.lengthMm) / 1000 : undefined,
+    widthMm: normalizeOptionalNumber(value.widthMm) !== undefined ? Number(value.widthMm) / 1000 : undefined,
+    heightMm: normalizeOptionalNumber(value.heightMm) !== undefined ? Number(value.heightMm) / 1000 : undefined
+  }
+}
+
+function dimensionsToMillimeters(value: unknown) {
+  if (!isRecord(value)) return {}
+  return {
+    lengthMm: normalizeOptionalNumber(value.lengthMm) !== undefined ? Math.round(Number(value.lengthMm) * 1000) : undefined,
+    widthMm: normalizeOptionalNumber(value.widthMm) !== undefined ? Math.round(Number(value.widthMm) * 1000) : undefined,
+    heightMm: normalizeOptionalNumber(value.heightMm) !== undefined ? Math.round(Number(value.heightMm) * 1000) : undefined
+  }
+}
+
+function parametersToMillimeters(value: Record<string, unknown>) {
+  const next = { ...value }
+  if (Array.isArray(next.berths)) {
+    next.berths = next.berths.map((item) => {
+      if (!isRecord(item)) return item
+      return {
+        ...item,
+        lengthMm: normalizeOptionalNumber(item.lengthMm) !== undefined ? (Number(item.lengthMm) > 10 ? Math.round(Number(item.lengthMm)) : Math.round(Number(item.lengthMm) * 1000)) : item.lengthMm,
+        widthMm: normalizeOptionalNumber(item.widthMm) !== undefined ? (Number(item.widthMm) > 10 ? Math.round(Number(item.widthMm)) : Math.round(Number(item.widthMm) * 1000)) : item.widthMm
+      }
+    })
+  }
+  return next
+}
+
 function normalizePositiveInteger(value: unknown, fallback: number) {
   return Number.isInteger(value) && (value as number) > 0 ? (value as number) : fallback
 }
@@ -228,11 +261,7 @@ export function normalizeAdminVehiclePayload(value: unknown): AdminVehicleRecord
     images: Array.isArray(source.images) ? source.images : [],
     features: Array.isArray(source.features) ? source.features : [],
     parameters: isRecord(source.parameters) ? source.parameters : {},
-    dimensions: isRecord(source.dimensions) ? {
-      lengthMm: normalizeNumber(source.dimensions.lengthMm) || undefined,
-      widthMm: normalizeNumber(source.dimensions.widthMm) || undefined,
-      heightMm: normalizeNumber(source.dimensions.heightMm) || undefined
-    } : {},
+    dimensions: dimensionsToMeters(source.dimensions),
     tags: Array.isArray(source.tags) ? source.tags : [],
     licensePlate: normalizeString(source.licensePlate) || null,
     businessForms: Array.isArray(source.businessForms) ? source.businessForms.filter((v): v is string => typeof v === 'string') : [],
@@ -817,7 +846,7 @@ export function buildVehicleProfileForm(vehicle: AdminVehicleRecord | undefined)
     imagesText: normalizeStringArray(vehicle?.images).join('\n'),
     featuresText: normalizeStringArray(vehicle?.features).join('\n'),
     parametersText: vehicle && vehicle.parameters ? JSON.stringify(vehicle.parameters, null, 2) : '',
-    dimensions: vehicle?.dimensions ?? {},
+    dimensions: dimensionsToMeters(vehicle?.dimensions),
     tagsText: normalizeStringArray(vehicle?.tags).join('\n'),
     licensePlate: vehicle?.licensePlate ?? '',
     businessForms: vehicle?.businessForms ?? [],
@@ -872,8 +901,8 @@ export function buildVehicleCreatePlan(options: {
     transmission: options.form.transmission, fuelType: options.form.fuelType,
     richContent: htmlToRichContentDocument(options.form.description),
     images: [...options.form.images], features: [...options.form.features],
-    parameters: paramResult.value,
-        dimensions: options.form.dimensions,
+    parameters: parametersToMillimeters(paramResult.value),
+        dimensions: dimensionsToMillimeters(options.form.dimensions),
     storeId,
     status: normalizeString(options.form.status) || 'offline',
     licensePlate,
@@ -939,8 +968,8 @@ export function buildVehicleProfileUpdatePlan(options: {
     image: normalizeString(options.form.image),
     images: linesToStrings(options.form.imagesText),
     features: linesToStrings(options.form.featuresText),
-    parameters: paramResult.value,
-    dimensions: options.form.dimensions,
+    parameters: parametersToMillimeters(paramResult.value),
+    dimensions: dimensionsToMillimeters(options.form.dimensions),
     tags: linesToStrings(options.form.tagsText),
     licensePlate: normalizeString(options.form.licensePlate),
     businessForms: options.form.businessForms,

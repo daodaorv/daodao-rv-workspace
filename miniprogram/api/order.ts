@@ -78,6 +78,10 @@ export function getOrderStatusList() {
   return get<OrderStatus[]>('/v1/orders/statuses').then((response) => response.data)
 }
 
+export function getOrderGuarantees(orderId: string) {
+  return get<{ items: Array<Record<string, unknown>> }>(`/v1/orders/${encodeURIComponent(orderId)}/guarantees`).then((response) => response.data)
+}
+
 export function getOrderDetail(orderIdOrOrderNo: string) {
   logger.debug('获取订单详情', { orderIdOrOrderNo })
 
@@ -149,6 +153,23 @@ export function calculateRenewal(orderId: string, days: number) {
 export function createRenewal(orderId: string, days: number) {
   logger.debug('提交续租申请', { orderId, days })
   return post<RenewalCreateResult>(`/v1/orders/${orderId}/renewal`, { days }).then((response) => response.data)
+}
+
+export function payRenewalByWallet(extensionId: string) {
+  logger.debug('余额支付续租费用', { extensionId })
+  return post<{ extensionId: string; status: string; returnTime: string; amount: number }>(`/v1/orders/${extensionId}/renewal/pay-wallet`, {}).then((response) => response.data)
+}
+
+export function getIncidentTopUps(orderId: string) {
+  return get<{ items: Array<{ id: string; topUpNo: string; amount: number; reason: string; status: string; expiresAt: string | null; paidAt: string | null }> }>(`/v1/orders/${orderId}/incident-top-ups`).then((response) => response.data)
+}
+
+export function payIncidentTopUpByWallet(topUpId: string) {
+  return post<{ topUpNo: string; status: string; amount: number; paidAt: string | null }>(`/v1/orders/incident-top-ups/${topUpId}/pay-wallet`, {}).then((response) => response.data)
+}
+
+export function payIncidentTopUpOnline(topUpId: string, provider: 'wechat' | 'alipay', authCode: string) {
+  return post<{ paymentNo: string; provider: string; amount: number; paymentParams: Record<string, unknown> | null }>(`/v1/orders/incident-top-ups/${topUpId}/pay-online`, { provider, authCode }).then((response) => response.data)
 }
 
 export function createIncidentReport(orderId: string, data: {

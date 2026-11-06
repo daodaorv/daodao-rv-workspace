@@ -154,7 +154,6 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import dayjs from 'dayjs'
 import { onLoad, onPullDownRefresh, onShow } from '@dcloudio/uni-app'
 import { getIncomeDetail, withdrawIncome } from '@/api/hosting'
 import { BUSINESS } from '@/constants/business'
@@ -269,8 +268,10 @@ function formatDateTime(value?: string) {
     return '--'
   }
 
-  const parsed = dayjs(value)
-  return parsed.isValid() ? parsed.format('YYYY-MM-DD HH:mm') : value
+  const parsed = new Date(value)
+  if (Number.isNaN(parsed.getTime())) return value
+  const pad = (item: number) => String(item).padStart(2, '0')
+  return `${parsed.getFullYear()}-${pad(parsed.getMonth() + 1)}-${pad(parsed.getDate())} ${pad(parsed.getHours())}:${pad(parsed.getMinutes())}`
 }
 
 function showToast(title: string) {

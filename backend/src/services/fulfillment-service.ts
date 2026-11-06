@@ -4,6 +4,7 @@ import type { Prisma, PrismaClient } from '@prisma/client'
 import { finalizeDailyRentalCoupon } from './coupon-service.js'
 import { resolveOssConfig } from './oss-config-service.js'
 import { matchesMediaObjectKey } from '../lib/media-key.js'
+import { createWalletTransaction } from './wallet-service.js'
 
 export type FulfillmentTaskNextStatus = 'accepted' | 'in_progress' | 'completed' | 'cancelled'
 export type FulfillmentOperatorSource = 'admin_console' | 'mobile_admin' | 'system'
@@ -84,6 +85,7 @@ export type FulfillmentTaskForAssetIntake = {
 type OrderForFulfillmentTask = {
   id: string
   orderNo: string
+  accountId: string
   status: string
   vehicleId: string
   returnTime: Date
@@ -331,7 +333,7 @@ async function createOrReuseOrderTask(
   tx: Prisma.TransactionClient,
   input: {
     orderId: string
-    taskType: 'return' | 'cleaning'
+    taskType: 'return' | 'cleaning' | 'repair'
     dueAt: Date
     assigneeId?: string | null
     operatorId?: string | null
@@ -389,6 +391,17 @@ async function createOrReuseOrderTask(
   })
 
   return task
+}
+
+async function releaseRentalGuaranteeAfterClean(tx: Prisma.TransactionClient, orderId: string, orderNo: string, accountId: string) {
+  const guarantee = await tx.orderGuaranteeLedger.findFirst({ where: { orderId, guaranteeType: 'rental_deposit', status: 'frozen' }, orderBy: { createdAt: 'desc' } })
+  if (!guarantee || guarantee.frozenAmount <= guarantee.deductedAmount) return
+  const freeze = await tx.walletFreezeLedger.findFirst({ where: { accountId, relatedType: 'order_guarantee_ledger', relatedId: guarantee.id, status: 'active' }, orderBy: { createdAt: 'desc' } })
+  const amount = guarantee.frozenAmount - guarantee.deductedAmount
+  await tx.orderGuaranteeLedger.update({ where: { id: guarantee.id }, data: { status: 'released', releasedAmount: { increment: amount }, operatedAt: new Date(), operationRemark: '无损坏无异常，还车验收完成立即释放' } })
+  if (freeze) await tx.walletFreezeLedger.update({ where: { id: freeze.id }, data: { status: 'released', remainingAmount: 0, releasedAmount: { increment: amount }, releaseReason: '无损坏无异常，还车验收完成立即释放', operatedAt: new Date() } })
+  const account = await tx.account.update({ where: { id: accountId }, data: { balance: { increment: amount } }, select: { balance: true } })
+  await createWalletTransaction(tx, { accountId, type: 'INCOME', source: 'REFUND', status: 'success', amount, balanceAfter: account.balance, description: `订单 ${orderNo} 车辆保证金释放`, relatedType: 'order_guarantee_ledger', relatedId: guarantee.id })
 }
 
 export function buildFulfillmentCompletionMetrics(completionResult?: FulfillmentCompletionResultForWrite) {
@@ -683,6 +696,22 @@ export async function syncFulfillmentOrderAfterTaskCompletion(
   }
 
   if (orderTask.taskType === 'return' && orderTask.order.status !== 'completed') {
+    const issueReports = Array.isArray(completionResult?.issueReports) ? completionResult.issueReports : []
+    const damages = completionResult?.metrics && typeof completionResult.metrics === 'object' && Array.isArray((completionResult.metrics as Record<string, unknown>).damages)
+      ? (completionResult.metrics as Record<string, unknown>).damages as unknown[]
+      : []
+    const hasDamage = damages.length > 0 || issueReports.some(item => typeof item === 'object' && item !== null && ((item as Record<string, unknown>).type === 'damage' || (item as Record<string, unknown>).category === 'damage'))
+    const hasException = hasDamage || issueReports.length > 0
+    if (hasException) {
+      await tx.order.update({ where: { id: orderTask.order.id }, data: { status: 'suspended' } })
+      await createOrderStatusLog(tx, orderTask.order.id, 'suspended', hasDamage ? '还车验收发现车损，订单挂起等待维修和异常费用处理' : '还车验收存在其他异常，订单挂起等待处理')
+      await tx.vehicle.update({ where: { id: orderTask.order.vehicleId }, data: { status: hasDamage ? 'maintenance' : 'available' } })
+      if (hasDamage) {
+        await createOrReuseOrderTask(tx, { orderId: orderTask.order.id, taskType: 'repair', dueAt: new Date(), assigneeId: orderTask.assigneeId, operatorId: orderTask.createdById ?? orderTask.assigneeId ?? null, note: '还车验收发现车损，进入维修处理' })
+      }
+      return
+    }
+    await releaseRentalGuaranteeAfterClean(tx, orderTask.order.id, orderTask.order.orderNo, orderTask.order.accountId)
     await tx.order.update({
       where: { id: orderTask.order.id },
       data: {

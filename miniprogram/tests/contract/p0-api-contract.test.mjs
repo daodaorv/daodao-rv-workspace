@@ -513,7 +513,7 @@ test('miniprogram P0 real API contract stays aligned with backend', async (t) =>
       assert.ok(service, 'seeded GPS service must exist')
       const writeFee = async (fee, changes) => {
         const current = await requestJson(`/admin/v1/value-fees/${fee.id}`, { headers: adminHeaders })
-        const fields = ['code', 'name', 'description', 'businessLine', 'feeType', 'pricingUnit', 'priceCents', 'scopeType', 'scope', 'required', 'defaultSelected', 'sort', 'maxDays']
+        const fields = ['code', 'name', 'description', 'businessLine', 'feeType', 'group', 'quantityUnit', 'pricingUnit', 'priceCents', 'scopeType', 'scope', 'required', 'defaultSelected', 'sort', 'maxQuantity', 'participatesInCommission', 'commissionExclusionReason', 'maxDays']
         const body = Object.fromEntries(fields.map(key => [key, fee[key]]))
         return requestJson(`/admin/v1/value-fees/${fee.id}`, {
           method: 'PATCH', headers: adminHeaders,

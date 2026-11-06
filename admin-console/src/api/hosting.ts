@@ -9,6 +9,19 @@ import {
 } from './params'
 import type { HostingOwnerCarApplicationListPayload, HostingOwnerCarApplicationListQuery, HostingIncomeLedgerPayload, HostingIncomeLedgerQuery, HostingPurchaseApplicationListPayload, HostingPurchaseApplicationListQuery, HostingVehicleBindingListPayload, HostingVehicleBindingListQuery, ReviewHostingOwnerCarApplicationParams, ReviewHostingOwnerCarApplicationResult, ReviewHostingPurchaseApplicationParams, ReviewHostingPurchaseApplicationResult, SubmitHostingVehicleBindingParams, HostingVehicleBindingRecord } from './types/hosting'
 
+export type HostingCostCharge = { id: string; chargeNo: string; ownerId: string; vehicleId: string; costType: string; amount: number; reason: string; status: string; paidAt: string | null; createdAt: string }
+
+export function fetchHostingCostCharges(params: { status?: string; ownerId?: string } = {}) {
+  const query = new URLSearchParams()
+  if (params.status) query.set('status', params.status)
+  if (params.ownerId) query.set('ownerId', params.ownerId)
+  return request<{ items: HostingCostCharge[] }>(`/v1/hosting/cost-charges${query.toString() ? `?${query.toString()}` : ''}`)
+}
+
+export function payHostingCostChargeByWallet(id: string) {
+  return request<{ chargeNo: string; status: string; amount: number }>(`/v1/hosting/cost-charges/${encodeRequiredPathParam(id, 'id')}/pay-wallet`, { method: 'POST', body: '{}' })
+}
+
 function buildApplicationQuery(
   params?:
     | HostingPurchaseApplicationListQuery

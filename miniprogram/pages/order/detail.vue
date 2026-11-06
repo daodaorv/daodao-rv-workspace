@@ -170,6 +170,10 @@
 
 						<!-- 房车订单费用明细 -->
 						<template v-else>
+							<template v-if="order.feeItems && order.feeItems.length">
+								<view v-for="item in order.feeItems" :key="item.feeId || item.name" class="fee-item"><text class="fee-name"><text v-if="item.feeType || item.group" class="fee-group-label">{{ formatFeeGroup(item.feeType || item.group) }} · </text>{{ item.name }}<text v-if="item.quantity && item.quantity > 1"> ×{{ item.quantity }}</text></text><text class="fee-amount">¥{{ Number(item.amount ?? ((item.amountCents || 0) / 100)).toFixed(2) }}</text></view>
+							</template>
+							<template v-else>
 							<view class="fee-item">
 								<text class="fee-name">车辆租金 ({{ duration }}天)</text>
 								<text class="fee-amount">¥{{ order.rentalFee || 0 }}</text>
@@ -182,6 +186,7 @@
 								<text class="fee-name">附加服务费{{ additionalServicesLabel ? ' - ' + additionalServicesLabel : '' }}</text>
 								<text class="fee-amount">¥{{ order.serviceFee || 0 }}</text>
 							</view>
+							</template>
 						</template>
 
 						<!-- 优惠减免（通用） -->
@@ -192,7 +197,7 @@
 						<view class="divider"></view>
 						<view class="total-row">
 							<text class="total-label">实付金额</text>
-							<text class="total-amount">¥{{ order.totalAmount }}</text>
+							<text class="total-amount">¥{{ order.actualAmount }}</text>
 						</view>
 					</view>
 				</view>
@@ -207,6 +212,8 @@
 						<view v-if="order.paymentReconciliation?.refundAmount > 0" class="info-item"><text class="label">待退款</text><text class="value">¥{{ order.paymentReconciliation.refundAmount }}</text></view>
 					</view>
 				</view>
+				<view v-if="order.orderType === 'vehicle' && order.guarantees" class="detail-card"><view class="card-header"><text class="card-title">车辆保证金</text></view><view v-for="item in order.guarantees" :key="item.guaranteeType" class="info-item"><text class="label">{{ item.guaranteeType === 'rental_deposit' ? '车辆保证金' : '违章保证金' }}</text><text class="value">{{ item.status === 'frozen' ? '已支付' : '待支付' }} ¥{{ item.amount }}</text></view></view>
+				<view v-if="order.incidentTopUps?.length" class="detail-card"><view class="card-header"><text class="card-title">异常补款</text></view><view v-for="item in order.incidentTopUps" :key="item.id" class="info-item"><view><text class="label">{{ item.reason }}</text><text class="value">¥{{ item.amount }} · {{ item.status === 'paid' ? '已支付' : '待支付' }}</text></view><button v-if="item.status === 'pending'" class="status-btn primary" @tap="payIncidentTopUp(item)">余额支付</button></view></view>
 
 				<!-- 订单信息 -->
 				<view class="detail-card info-card">
@@ -263,7 +270,7 @@ import { onLoad, onShow } from '@dcloudio/uni-app';
 import dayjs from 'dayjs';
 import { cancelCampsiteBooking, getCampsiteBookingDetail } from '@/api/campsite';
 import { cancelTourBooking, getTourBookingDetail } from '@/api/tour';
-import { getOrderDetail, cancelOrder as cancelOrderApi } from '@/api/order';
+import { getOrderDetail, getOrderGuarantees, getIncidentTopUps, payIncidentTopUpByWallet, cancelOrder as cancelOrderApi } from '@/api/order';
 import { getStatusConfig, canPayOrder, canCancelOrder } from '@/utils/orderStatus';
 import { buildTransferProofRetryUrl, getTransferProofReviewSummary } from './payment-review';
 import { buildAftersaleSummaryCard, buildAftersaleTimelineCard } from './aftersale-summary';
@@ -291,7 +298,7 @@ const order = ref<any>({
 	returnStoreName: '深圳宝安店',
 	rentalFee: 1200,
 	insuranceFee: 0,
-	serviceFee: 160,
+	serviceFee: 0,
 	insurancePlan: null,
 	insurancePlanName: '',
 	additionalServices: [],
@@ -326,6 +333,16 @@ const normalizeAdditionalServices = (value: any) => {
 		.filter((item) => item.id && item.name && item.quantity > 0);
 };
 
+const rentalFeeGroupLabels: Record<string, string> = {
+	basic_service: '门店服务',
+	protection_service: '保障服务',
+	value_added_service: '增值服务',
+	other_service: '其他服务',
+	accessory_package: '附属产品包'
+};
+
+const formatFeeGroup = (group: unknown) => rentalFeeGroupLabels[String(group)] || '其他费用';
+
 const applyOrderPayload = (orderData: any) => {
 	const isCampsiteOrder = orderData.orderType === 'campsite';
 	const isTourOrder = orderData.orderType === 'tour';
@@ -347,7 +364,7 @@ const applyOrderPayload = (orderData: any) => {
 			discountAmount: Number(orderData.tourFeeDetails.couponDiscount || 0)
 		};
 	} else {
-		const serviceFee = Number(orderData.serviceFee ?? 160);
+		const serviceFee = Number(orderData.serviceFee ?? 0);
 		const discountAmount = (orderData.totalAmount || 0) - (orderData.actualAmount || 0);
 		feeDetails = {
 			rentalFee: Number(orderData.rentalFee ?? ((orderData.totalAmount || 0) - serviceFee)),
@@ -386,6 +403,10 @@ const applyOrderPayload = (orderData: any) => {
 		insurancePlan: orderData.insurancePlan ?? null,
 		insurancePlanName: orderData.insurancePlanName || orderData.insurancePlan?.name || '',
 		additionalServices: normalizeAdditionalServices(orderData.additionalServices),
+			feeItems: Array.isArray(orderData.feeItems) ? orderData.feeItems : [],
+			feeGroups: orderData.feeGroups && typeof orderData.feeGroups === 'object' ? orderData.feeGroups : {},
+		guarantees: orderData.guarantees ?? null,
+		incidentTopUps: [],
 		transferProofSubmitted: Boolean(orderData.transferProofSubmitted),
 		latestTransferProofReviewStatus: orderData.latestTransferProofReviewStatus ?? null,
 		latestTransferProofReviewRemark: orderData.latestTransferProofReviewRemark ?? null,
@@ -417,8 +438,23 @@ const fetchAndApplyOrderDetail = async (orderIdOrOrderNo: string) => {
 	}
 
 	applyOrderPayload(orderData);
+	if (routeOrderType.value === 'vehicle') {
+		try { order.value.guarantees = (await getOrderGuarantees(orderData.id)).items } catch { order.value.guarantees = [] }
+		try { order.value.incidentTopUps = (await getIncidentTopUps(orderData.id)).items } catch { order.value.incidentTopUps = [] }
+	}
 	logger.debug('成功加载订单详情', { orderIdOrOrderNo, order: order.value });
 };
+
+const payIncidentTopUp = async (item: any) => {
+	try {
+		await payIncidentTopUpByWallet(item.id)
+		uni.showToast({ title: '补款成功', icon: 'success' })
+		if (currentOrderId.value) await fetchAndApplyOrderDetail(currentOrderId.value)
+	} catch (error) {
+		logger.error('异常补款支付失败', error)
+		uni.showToast({ title: '补款支付失败', icon: 'none' })
+	}
+}
 
 onLoad(async (options: any) => {
 	const sys = uni.getSystemInfoSync();

@@ -38,6 +38,7 @@ export function buildIsolatedHttpEnvironment(sourceEnv = process.env, runId = ra
     env: {
       ...isolated.env,
       PORT: String(port),
+      CORS_ALLOWED_ORIGINS: `http://127.0.0.1:${process.env.ADMIN_CONSOLE_E2E_FRONTEND_PORT ?? 5180}`,
       TEST_DATABASE_URL: isolated.env.DATABASE_URL,
       PUBLIC_BASE_URL: `http://127.0.0.1:${port}`,
       MINIPROGRAM_REQUIRE_REAL_API: '1',
@@ -263,7 +264,9 @@ async function main() {
       ossServer = await startIsolatedOssServer(root, ossPort, isolated.env.OSS_BUCKET)
       server = spawn(node, [tsx, 'src/index.ts'], { cwd: backend, env: isolated.env, stdio: 'inherit' })
       await waitForBackend(`http://127.0.0.1:${isolated.env.PORT}`, isolated.env.ISOLATED_TEST_TOKEN, isolated.databaseName)
-      if (suites.pc) await runChild(node, [path.join(root, 'admin-console/node_modules/playwright/cli.js'), 'test', '--project=chromium'], {
+      const pcArgs = [path.join(root, 'admin-console/node_modules/playwright/cli.js'), 'test', '--project=chromium']
+      if (process.env.ADMIN_CONSOLE_E2E_GREP?.trim()) pcArgs.push('--grep', process.env.ADMIN_CONSOLE_E2E_GREP.trim())
+      if (suites.pc) await runChild(node, pcArgs, {
         cwd: path.join(root, 'admin-console'),
         env: buildAdminE2EEnvironment(isolated)
       })

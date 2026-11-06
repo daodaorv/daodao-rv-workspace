@@ -634,78 +634,29 @@ const licenseFields: Array<{ type: LicenseSide; label: string; placeholder: stri
 ] ;
 
 // 保险方案
-const insurancePlans = ref([
-	{
-		code: 'basic',
-		name: '基础险',
-		price: 50,
-		description: '第三者责任险,保障第三方人身和财产损失'
-	},
-	{
-		code: 'standard',
-		name: '标准险',
-		price: 80,
-		description: '基础险+车辆损失险(80%赔付),更全面的保障'
-	},
-	{
-		code: 'comprehensive',
-		name: '全险',
-		price: 120,
-		description: '标准险+车辆损失险(100%赔付)+驾意险,无忧出行'
-	}
-]);
+const insurancePlans = ref<Array<{ code: string; name: string; price: number; description: string }>>([]);
 
 const selectedInsurance = ref(0); // 默认选择基础险
 
 // 附加服务
-const additionalServices = ref([
-	{
-		id: 'gps_navigation',
-		name: 'GPS导航',
-		price: 20,
-		unit: '天',
-		selected: false,
-		description: '便携导航设备，支持最新地图与离线路线兜底。'
-	},
-	{
-		id: 'child_seat',
-		name: '儿童安全座椅',
-		price: 30,
-		unit: '天',
-		selected: false,
-		description: '适合 9-18kg 儿童使用的认证安全座椅，配备快速锁扣。'
-	},
-	{
-		id: 'vehicle_wifi',
-		name: '车载WiFi',
-		price: 15,
-		unit: '天',
-		selected: false,
-		description: '车载 Wi-Fi 热点，最多支持 5 台设备同时连接。'
-	},
-	{
-		id: 'cross_city_return',
-		name: '异地还车',
-		price: 500,
-		unit: '次',
-		selected: false,
-		description: '支持在其他城市还车，并由门店安排车辆调度。'
-	}
-]);
+const additionalServices = ref<Array<{ id: string; name: string; price: number; unit: string; selected: boolean; description: string; feeType?: string }>>([]);
 
 const loadCustomerFeeOptions = async () => {
 	feeCatalogError.value = '';
 	try {
 		const response = await getCustomerValueFees('rental', 'rental', { storeId: orderData.value.pickupStoreId || undefined, resourceType: 'vehicle', resourceId: orderData.value.vehicleId || undefined });
 		customerFeeOptions.value = response.data;
-		const insurance = response.data.filter(item => item.feeType.toLowerCase().includes('insurance'));
-		const services = response.data.filter(item => !item.feeType.toLowerCase().includes('insurance'));
+		// 费用主板块使用中文 feeType；保险方案必须按费用编码识别，不能再依赖旧的英文 feeType。
+		const insurance = response.data.filter(item => item.code.startsWith('rental-insurance-'));
+		const services = response.data.filter(item => !item.code.startsWith('rental-insurance-'));
 		if (insurance.length) {
 			insurancePlans.value = insurance.map(item => ({ code: item.feeId, name: item.name, price: item.price || 0, description: item.description || '' }));
 			selectedInsurance.value = Math.max(0, insurance.findIndex(item => item.defaultSelected || item.required));
 		}
-		additionalServices.value = services.map(item => ({ id: item.feeId, name: item.name, price: item.price || 0, unit: item.pricingUnit === 'per_day' ? '天' : item.pricingUnit === 'per_night' ? '晚' : item.pricingUnit === 'per_person' ? '人' : '次', selected: item.defaultSelected || item.required, description: item.description || '' }));
+		additionalServices.value = services.map(item => ({ id: item.feeId, name: item.name, price: item.price || 0, unit: item.unitLabel || (item.pricingUnit === 'per_day' ? '天' : item.pricingUnit === 'per_night' ? '晚' : item.pricingUnit === 'per_person' ? '人' : '次'), selected: item.defaultSelected || item.required, description: item.description || '', feeType: item.feeType }));
 	} catch (error) {
+		insurancePlans.value = [];
+		additionalServices.value = [];
 		feeCatalogError.value = '费用目录加载失败，请稍后重试';
 		logger.warn(feeCatalogError.value, error);
 	}
@@ -1016,6 +967,12 @@ const uploadLicenseFile = async (type: LicenseSide, localPath: string) => {
 		uni.showToast({ title: '上传成功', icon: 'success' });
 	} catch (error) {
 		logger.error('上传驾驶证失败', error);
+		const requestError = error as { code?: number; statusCode?: number };
+		if (requestError.code === 401 || requestError.statusCode === 401) {
+			licensePreview.value[type] = '';
+			requireLogin(redirectUrl.value);
+			return;
+		}
 		uni.showToast({ title: '上传失败，请重试', icon: 'none' });
 	} finally {
 		licenseUploading.value[type] = false;
@@ -1290,8 +1247,8 @@ const loadSpecialOfferData = async (offerId: string) => {
 
 		orderData.value.vehicleId = detail.vehicle.id || '';
 		orderData.value.vehicleName = detail.vehicle.name || '待确认车型';
-		orderData.value.vehicleType = getVehicleTypeLabel(detail.vehicle.vehicleType || detail.vehicle.typeCode);
-		orderData.value.vehicleImage = resolveVehicleImageUrl(detail.vehicle.image || detail.vehicle.images?.[0]);
+		orderData.value.vehicleType = getVehicleTypeLabel(detail.vehicle.vehicleType || detail.vehicle.typeCode || detail.vehicle.type);
+		orderData.value.vehicleImage = resolveVehicleImageUrl(detail.vehicle.images?.[0] || detail.vehicle.image);
 		orderData.value.seats = detail.vehicle.seats || 0;
 		orderData.value.beds = detail.vehicle.beds || 0;
 		orderData.value.dailyPrice = detail.packagePrice;
@@ -1344,8 +1301,8 @@ const setupOrderPage = async (options: any) => {
 
 			// 更新车辆信息
 			orderData.value.vehicleName = vehicle.name;
-			orderData.value.vehicleType = getVehicleTypeLabel(vehicle.vehicleType || vehicle.typeCode);
-			orderData.value.vehicleImage = resolveVehicleImageUrl(vehicle.image || vehicle.images?.[0]);
+			orderData.value.vehicleType = getVehicleTypeLabel(vehicle.vehicleType || vehicle.typeCode || vehicle.type);
+			orderData.value.vehicleImage = resolveVehicleImageUrl(vehicle.images?.[0] || vehicle.image);
 			orderData.value.seats = vehicle.seats;
 			orderData.value.beds = vehicle.beds;
 			orderData.value.dailyPrice = vehicle.rentalPricing?.finalDailyPrice ?? vehicle.price;
@@ -1412,12 +1369,14 @@ onLoad(async (options: any) => {
 	}
 	await setupOrderPage(cachedRouteParams);
 	await loadCustomerFeeOptions();
+	await refreshServerPrice();
 });
 
 onShow(async () => {
 	if (!pageReady.value && cachedRouteParams && isLoggedIn()) {
 		await setupOrderPage(cachedRouteParams);
 			await loadCustomerFeeOptions();
+			await refreshServerPrice();
 	}
 });
 

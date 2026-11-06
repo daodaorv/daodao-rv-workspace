@@ -518,7 +518,12 @@
         <label>业务形态<el-checkbox-group v-model="profileForm.businessForms"><el-checkbox v-for="item in businessForms" :key="item.value" :value="item.value">{{ item.label }}</el-checkbox></el-checkbox-group></label>
         <VehicleSourceFields :form="profileForm" :owners="sourceOwners" />
         <label>运营证号<el-input v-model="profileForm.operationCertificateNo" /></label>
-        <label>保险状态<el-input v-model="profileForm.insuranceStatus" /></label>
+        <label>保险状态
+          <el-select v-model="profileForm.insuranceStatus" clearable placeholder="请选择保险状态">
+            <el-option label="在保" value="insured" />
+            <el-option label="未投保" value="uninsured" />
+          </el-select>
+        </label>
         <label>保险到期<el-date-picker v-model="profileForm.insuranceExpireAt" type="date" value-format="YYYY-MM-DD" /></label>
         <label>年检到期<el-date-picker v-model="profileForm.inspectionExpireAt" type="date" value-format="YYYY-MM-DD" /></label>
         <label>下次维保<el-date-picker v-model="profileForm.nextMaintenanceAt" type="date" value-format="YYYY-MM-DD" /></label>
@@ -561,9 +566,9 @@
         </label>
         <VehicleStructuredFields v-model="profileStructuredDraft" :draft-key="selectedVehicle?.id" class="full" />
         <div class="full dimensions-grid">
-          <label>车长（毫米）<el-input-number v-model="profileForm.dimensions.lengthMm" :min="0" :controls="false" /></label>
-          <label>车宽（毫米）<el-input-number v-model="profileForm.dimensions.widthMm" :min="0" :controls="false" /></label>
-          <label>车高（毫米）<el-input-number v-model="profileForm.dimensions.heightMm" :min="0" :controls="false" /></label>
+          <label>车长（米）<el-input-number v-model="profileForm.dimensions.lengthMm" :min="0" :precision="3" :controls="false" /></label>
+          <label>车宽（米）<el-input-number v-model="profileForm.dimensions.widthMm" :min="0" :precision="3" :controls="false" /></label>
+          <label>车高（米）<el-input-number v-model="profileForm.dimensions.heightMm" :min="0" :precision="3" :controls="false" /></label>
         </div>
         <div class="full structured-field">
           <span class="structured-field__label">标签</span>

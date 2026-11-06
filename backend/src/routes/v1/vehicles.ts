@@ -249,6 +249,16 @@ export async function registerVehicleRoutes(app: FastifyInstance) {
     }
 
     const summary = toVehicleListItem(vehicle)
+    const reviewWhere = { type: 'VEHICLE', targetId: vehicle.id, status: 'PUBLISHED' }
+    const [vehicleReviewAggregate, vehicleReviews] = await Promise.all([
+      prisma.ratingReview.aggregate({ where: reviewWhere, _count: { _all: true }, _avg: { rating: true } }),
+      prisma.ratingReview.findMany({
+        where: reviewWhere,
+        orderBy: { createdAt: 'desc' },
+        take: 10,
+        include: { account: { select: { nickname: true, avatarAsset: { select: { url: true } } } } }
+      })
+    ])
 
     return success({
       ...summary,
@@ -276,12 +286,20 @@ export async function registerVehicleRoutes(app: FastifyInstance) {
         { id: 'pickup', name: '门店交付', price: 0, description: '按预约时间到店取车' },
         { id: 'support', name: '客服支持', price: 0, description: '订单周期内在线支持' }
       ],
-      rating: vehicle.rating,
+      rating: vehicleReviewAggregate._avg.rating ?? vehicle.rating,
       ratingInfo: {
-        average: vehicle.rating,
-        count: vehicle.reviewCount
+        average: vehicleReviewAggregate._avg.rating ?? vehicle.rating,
+        count: vehicleReviewAggregate._count._all
       },
-      reviews: [],
+      reviews: vehicleReviews.map((review) => ({
+        id: review.id,
+        userName: review.account.nickname || '用户',
+        userAvatar: review.account.avatarAsset?.url ?? '',
+        rating: review.rating,
+        content: review.content,
+        date: review.createdAt.toISOString().slice(0, 10),
+        images: Array.isArray(review.images) ? review.images : []
+      })),
       announcement: '库存锁定 15 分钟，支持订单创建前价格确认。'
     })
   })

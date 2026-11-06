@@ -512,6 +512,19 @@ describe('orders contract', () => {
       const adminDetail = await app.inject({ method: 'GET', url: `/api/admin/v1/orders/${id}`, headers: { authorization: `Bearer ${adminToken}` } })
       expect(adminDetail.statusCode).toBe(200)
       expect(adminDetail.json().data.insuranceFee).toBe(50)
+      await prisma.order.update({ where: { id }, data: { pricingSnapshot: { valueFees: { insurance: { amountCents: 5000, pricingUnit: 'per_day' }, services: [{ name: '历史服务', amountCents: 2000 }] } } } })
+      const legacyDetail = await app.inject({ method: 'GET', url: `/api/v1/orders/${id}`, headers: { authorization: `Bearer ${accessToken}` } })
+      expect(legacyDetail.statusCode).toBe(200)
+      expect(legacyDetail.json().data.feeItems).toEqual(expect.arrayContaining([
+        expect.objectContaining({ feeType: 'insurance', amountCents: 5000 }),
+        expect.objectContaining({ name: '历史服务', amountCents: 2000 })
+      ]))
+      const legacyAdminDetail = await app.inject({ method: 'GET', url: `/api/admin/v1/orders/${id}`, headers: { authorization: `Bearer ${adminToken}` } })
+      expect(legacyAdminDetail.statusCode).toBe(200)
+      expect(legacyAdminDetail.json().data.feeItems).toEqual(expect.arrayContaining([
+        expect.objectContaining({ feeType: 'insurance', amountCents: 5000 }),
+        expect.objectContaining({ name: '历史服务', amountCents: 2000 })
+      ]))
     } finally {
       await prisma.valueFee.update({ where: { id: insurance.id }, data: { priceCents: insurance.priceCents, maxDays: insurance.maxDays } })
       await prisma.valueFee.update({ where: { id: service.id }, data: { priceCents: service.priceCents, maxDays: service.maxDays } })
@@ -936,7 +949,7 @@ describe('orders contract', () => {
     }
   })
 
-  it('creates an order, creates a vehicle lock, and returns list/detail/status dictionaries', async () => {
+  it('creates an unpaid unconfirmed order without a vehicle lock and returns list/detail/status dictionaries', async () => {
     const createdOrder = await createPendingOrder()
 
     const lock = await prisma.vehicleLock.findFirst({
@@ -947,10 +960,7 @@ describe('orders contract', () => {
       }
     })
 
-    expect(lock).toMatchObject({
-      vehicleId: 'vehicle_001',
-      orderNo: createdOrder.orderNo
-    })
+    expect(lock).toBeNull()
 
     const listResponse = await app.inject({
       method: 'GET',
@@ -1324,7 +1334,7 @@ describe('orders contract', () => {
     expect(beforeSnapshot.paymentRefunds).toHaveLength(1)
     expect(beforeSnapshot.orderStatusLogs.length).toBeGreaterThan(0)
     expect(beforeSnapshot.fulfillmentTasks).toHaveLength(1)
-    expect(beforeSnapshot.vehicleLocks).toHaveLength(1)
+    expect(beforeSnapshot.vehicleLocks).toHaveLength(0)
 
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const hideResponse = await app.inject({
@@ -1676,7 +1686,7 @@ describe('orders contract', () => {
       }
     })
 
-    expect(releasedLock?.releasedAt).toBeTruthy()
+    expect(releasedLock).toBeNull()
 
     const payment = await prisma.payment.create({
       data: {

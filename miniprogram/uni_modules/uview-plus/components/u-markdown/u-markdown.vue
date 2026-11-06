@@ -91,7 +91,7 @@ export default {
         return result;
       });
     },
-
+    
     addSemanticClasses(html) {
       const supportedTags = 'h1|h2|h3|h4|h5|h6|p|a|ul|ol|li|blockquote|pre|code|table|thead|tbody|tr|th|td|img|hr';
       return html.replace(new RegExp(`<(${supportedTags})(\\s[^>]*)?>`, 'gi'), (match, tag, attributes = '') => {
@@ -102,7 +102,7 @@ export default {
         return `<${tag} class="${semanticClass}"${attributes}>`;
       });
     },
-    
+
     // 应用主题样式
     applyTheme(html) {
       // 可以根据theme属性添加不同的样式类

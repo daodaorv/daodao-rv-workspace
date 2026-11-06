@@ -34,7 +34,7 @@ async function confirmDelete() {
 }
 beforeEach(() => {
   failure = ''
-  records = [{ id: 'fee-1', code: 'custom-fee', name: '测试日费', businessLine: 'rental', feeType: 'cross_city_return', pricingUnit: 'per_day', priceCents: 5000, maxDays: 5, description: null, scopeType: 'platform', scope: {}, required: false, defaultSelected: false, sort: 0, version: 2, status: 'active', createdAt: '', updatedAt: '' }]
+  records = [{ id: 'fee-1', code: 'custom-fee', name: '测试日费', businessLine: 'rental', feeType: 'cross_city_return', quantityUnit: null, maxQuantity: null, excludeFromCommission: true,  pricingUnit: 'per_day', priceCents: 5000, maxDays: 5, description: null, scopeType: 'platform', scope: {}, required: false, defaultSelected: false, sort: 0, version: 2, status: 'active', createdAt: '', updatedAt: '' }]
   api.request.mockReset().mockImplementation(async (path: string, init?: RequestInit) => {
     if (init?.method === 'DELETE') { if (failure) throw new Error(failure); records = []; return { deleted: true } }
     if (init?.method === 'PATCH') { Object.assign(records[0], JSON.parse(String(init.body))); return records[0] }

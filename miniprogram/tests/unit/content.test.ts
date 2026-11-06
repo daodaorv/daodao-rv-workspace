@@ -53,7 +53,7 @@ test('content api reads homepage banners and notices from unified page decoratio
   installUniRequestMock((options) => {
     requestCount += 1
     assert.equal(options.method, 'GET')
-    assert.equal(options.url, 'http://127.0.0.1:3001/api/v1/content/pages/home')
+    assert.equal(options.url, 'http://127.0.0.1:39217/api/v1/content/pages/home')
     options.success?.({
       statusCode: 200,
       header: {},
@@ -124,7 +124,7 @@ test('content api reads homepage banners and notices from unified page decoratio
 
 test('content api maps coupon, membership, community, hosting, and promotion page decorations', async () => {
   const fixtureByUrl: Record<string, unknown> = {
-    'http://127.0.0.1:3001/api/v1/content/pages/coupon_mall': {
+    'http://127.0.0.1:39217/api/v1/content/pages/coupon_mall': {
       pageKey: 'coupon_mall',
       blocks: [
         {
@@ -140,7 +140,7 @@ test('content api maps coupon, membership, community, hosting, and promotion pag
         }
       ]
     },
-    'http://127.0.0.1:3001/api/v1/content/pages/membership': {
+    'http://127.0.0.1:39217/api/v1/content/pages/membership': {
       pageKey: 'membership',
       blocks: [
         {
@@ -156,7 +156,7 @@ test('content api maps coupon, membership, community, hosting, and promotion pag
         }
       ]
     },
-    'http://127.0.0.1:3001/api/v1/content/pages/community': {
+    'http://127.0.0.1:39217/api/v1/content/pages/community': {
       pageKey: 'community',
       blocks: [
         {
@@ -187,7 +187,7 @@ test('content api maps coupon, membership, community, hosting, and promotion pag
         }
       ]
     },
-    'http://127.0.0.1:3001/api/v1/content/pages/hosting': {
+    'http://127.0.0.1:39217/api/v1/content/pages/hosting': {
       pageKey: 'hosting',
       blocks: [
         {
@@ -215,7 +215,7 @@ test('content api maps coupon, membership, community, hosting, and promotion pag
         }
       ]
     },
-    'http://127.0.0.1:3001/api/v1/content/pages/promotion_center': {
+    'http://127.0.0.1:39217/api/v1/content/pages/promotion_center': {
       pageKey: 'promotion_center',
       blocks: [
         {
@@ -330,7 +330,7 @@ test('content api rejects blank page keys before requesting backend', async () =
 
 test('hosting decoration falls back to an empty decoration when the backend page is unavailable', async () => {
   installUniRequestMock((options) => {
-    if (options.method === 'POST' && options.url === 'http://127.0.0.1:3001/api/v1/logs/error') {
+    if (options.method === 'POST' && options.url === 'http://127.0.0.1:39217/api/v1/logs/error') {
       options.success?.({
         statusCode: 204,
         header: {},
@@ -340,7 +340,7 @@ test('hosting decoration falls back to an empty decoration when the backend page
     }
 
     assert.equal(options.method, 'GET')
-    assert.equal(options.url, 'http://127.0.0.1:3001/api/v1/content/pages/hosting')
+    assert.equal(options.url, 'http://127.0.0.1:39217/api/v1/content/pages/hosting')
     options.success?.({
       statusCode: 404,
       header: {},
@@ -360,7 +360,7 @@ test('hosting decoration falls back to an empty decoration when the backend page
 
 test('content api rewrites placeholder page decoration images to local fallbacks', async () => {
   installUniRequestMock((options) => {
-    assert.equal(options.url, 'http://127.0.0.1:3001/api/v1/content/pages/community')
+    assert.equal(options.url, 'http://127.0.0.1:39217/api/v1/content/pages/community')
     options.success?.({
       statusCode: 200,
       header: {},

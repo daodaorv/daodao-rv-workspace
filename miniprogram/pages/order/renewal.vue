@@ -54,7 +54,7 @@
 import { logger } from '@/utils/logger';
 import { ref, computed } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
-import { calculateRenewal, createRenewal, orderApi } from '@/api/order'
+import { calculateRenewal, createRenewal, payRenewalByWallet, orderApi } from '@/api/order'
 
 interface RenewalInfo {
   orderId?: string
@@ -144,10 +144,11 @@ const goToPayment = async () => {
     submitting.value = true
     uni.showLoading({ title: '提交中...' })
     const result = await createRenewal(orderInfo.value.orderId, days.value)
+    const paid = await payRenewalByWallet(result.extensionId)
     uni.hideLoading()
     uni.showModal({
-      title: '续租申请已提交',
-      content: `已生成续租申请 ${result.extensionNo}，新的还车时间为 ${formatDateTime(result.newReturnTime)}。`,
+      title: '续租支付成功',
+      content: `已支付续租费用 ¥${paid.amount}，新的还车时间为 ${formatDateTime(paid.returnTime)}。`,
       showCancel: false,
       success: () => {
         uni.navigateBack()

@@ -49,7 +49,7 @@ test('logger.error reports sanitized error payload through shared request bounda
   let reportPayload: Record<string, unknown> | undefined
 
   installUniRequestMock((options) => {
-    assert.equal(options.url, 'http://127.0.0.1:3001/api/v1/logs/error')
+    assert.equal(options.url, 'http://127.0.0.1:39217/api/v1/logs/error')
     assert.equal(options.method, 'POST')
     assert.equal(options.header?.Authorization, 'Bearer logger-token')
     assert.equal(options.header?.['Content-Type'], 'application/json')

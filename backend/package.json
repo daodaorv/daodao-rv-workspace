@@ -11,6 +11,7 @@
     "typecheck": "tsc --noEmit",
     "test": "node ../scripts/run-backend-tests.mjs",
     "test:watch": "node ../scripts/run-backend-tests.mjs --watch",
+    "test:rental-rules": "vitest run --config vitest.rental-unit.config.ts",
     "test:contract": "node ../scripts/run-backend-tests.mjs tests/contracts.spec.ts tests/admin-community.contract.test.ts tests/admin-community-reports.contract.test.ts tests/admin-content-operations.contract.test.ts tests/admin-help.contract.test.ts tests/admin-notifications.contract.test.ts tests/admin-membership.contract.test.ts tests/admin-membership-entitlements.contract.test.ts tests/campsite.contract.test.ts tests/tour.contract.test.ts tests/admin-campsites.contract.test.ts tests/admin-tours.contract.test.ts tests/admin-data-scope.contract.test.ts tests/ratings.contract.test.ts tests/special-offers.contract.test.ts tests/location.contract.test.ts",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",

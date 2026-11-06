@@ -316,6 +316,13 @@ export async function applyWalletOrderPayment(
   }
 }
 
+export async function refundWalletOrderPayment(tx: Prisma.TransactionClient, input: { accountId: string; orderId: string; orderNo: string; amount: number }) {
+  const account = await tx.account.findUniqueOrThrow({ where: { id: input.accountId }, select: { balance: true } })
+  const balanceAfter = account.balance + input.amount
+  await tx.account.update({ where: { id: input.accountId }, data: { balance: balanceAfter } })
+  await createWalletTransaction(tx, { accountId: input.accountId, type: 'INCOME', source: 'REFUND', status: 'success', amount: input.amount, balanceAfter, description: `订单 ${input.orderNo} 组合支付失败退回余额`, relatedType: 'order', relatedId: input.orderId })
+}
+
 export async function applyWalletCampsiteBookingPayment(
   tx: Prisma.TransactionClient,
   input: {

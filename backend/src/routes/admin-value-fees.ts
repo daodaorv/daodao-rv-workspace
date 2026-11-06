@@ -1,8 +1,9 @@
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { success } from '../lib/response.js'
-import { buildPagination, createHttpError, ensureAdminActionPermission, ensurePcAdminUser } from './admin-helpers.js'
-import { assertValueFeeVersion, listValueFees, normalizeValueFeeCode, toValueFeePayload, validateValueFeeRules, valueFeeBaseSchema, valueFeeCreateSchema } from '../services/value-fee-service.js'
+import { buildPagination, createHttpError, ensureAdminActionPermission, ensurePcAdminUser, getAdminAuthorizationContext } from './admin-helpers.js'
+import { assertValueFeeVersion, isAdminValueFeeApplicable, listValueFees, toValueFeePayload } from '../services/value-fee-service.js'
+import { createValueFee, disableValueFee, enableValueFee, listUnconfiguredRentalFees, updateValueFee } from '../services/value-fee-admin-service.js'
 
 const listQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
@@ -13,27 +14,29 @@ const listQuerySchema = z.object({
   pricingUnit: z.string().trim().optional()
 })
 
-const updateSchema = valueFeeBaseSchema.extend({
-  version: z.number().int().positive()
-}).superRefine(validateValueFeeRules)
-
-async function uniqueCode(app: FastifyInstance, requested: string | undefined, name: string, businessLine: string) {
-  const base = normalizeValueFeeCode(requested, name, businessLine)
-  let code = base
-  let suffix = 2
-  while (await app.prisma.valueFee.findUnique({ where: { code }, select: { id: true } })) {
-    code = `${base}-${suffix++}`
-  }
-  return code
-}
 
 export async function registerAdminValueFeeRoutes(app: FastifyInstance) {
+  async function ensureFeeScope(request: any, id: string) {
+    const context = await getAdminAuthorizationContext(app, request)
+    const current = await app.prisma.valueFee.findUnique({ where: { id }, select: { scopeType: true, scope: true } })
+    if (!current) throw createHttpError(404, '增值费用不存在')
+    if (!isAdminValueFeeApplicable(current, { scopeType: context.dataScope.type, storeId: context.dataScope.storeId })) throw createHttpError(403, '无权操作其他数据范围的费用')
+  }
   app.get('/v1/value-fees', { preHandler: [app.authenticate] }, async request => {
     ensurePcAdminUser(request)
     await ensureAdminActionPermission(app, request, 'value-fees.view')
     const query = listQuerySchema.parse(request.query)
     const result = await listValueFees(app.prisma, query)
-    return success({ items: result.items, pagination: buildPagination({ page: result.page, pageSize: result.pageSize, total: result.total }) })
+    const context = await getAdminAuthorizationContext(app, request)
+    const items = result.items.filter(item => isAdminValueFeeApplicable(item, { scopeType: context.dataScope.type, storeId: context.dataScope.storeId }))
+    return success({ items, pagination: buildPagination({ page: result.page, pageSize: result.pageSize, total: items.length }) })
+  })
+  app.get('/v1/value-fees/rental/pending-config', { preHandler: [app.authenticate] }, async request => {
+    ensurePcAdminUser(request)
+    await ensureAdminActionPermission(app, request, 'value-fees.view')
+    const context = await getAdminAuthorizationContext(app, request)
+    const items = (await listUnconfiguredRentalFees(app.prisma)).filter(item => isAdminValueFeeApplicable(item, { scopeType: context.dataScope.type, storeId: context.dataScope.storeId }))
+    return success({ items, total: items.length })
   })
 
   app.get('/v1/value-fees/:id', { preHandler: [app.authenticate] }, async request => {
@@ -48,72 +51,40 @@ export async function registerAdminValueFeeRoutes(app: FastifyInstance) {
   app.post('/v1/value-fees', { preHandler: [app.authenticate] }, async request => {
     ensurePcAdminUser(request)
     await ensureAdminActionPermission(app, request, 'value-fees.create')
-    const body = valueFeeCreateSchema.parse(request.body)
-    const code = await uniqueCode(app, body.code, body.name, body.businessLine)
-    const created = await app.prisma.valueFee.create({ data: { ...body, scope: body.scope as never, code, updatedById: request.user.sub, createdById: request.user.sub } })
-    await app.prisma.adminAuditLog.create({ data: { module: 'value-fees', action: 'value-fees.create', actorId: request.user.sub, targetType: 'value_fee', targetId: created.id, after: created as never } })
-    return success(toValueFeePayload(created))
+    return success(await createValueFee(app.prisma, { body: request.body, actorId: request.user.sub }))
   })
 
   app.patch('/v1/value-fees/:id', { preHandler: [app.authenticate] }, async request => {
     ensurePcAdminUser(request)
     await ensureAdminActionPermission(app, request, 'value-fees.update')
     const { id } = z.object({ id: z.string().trim().min(1) }).parse(request.params)
-    const body = updateSchema.parse(request.body)
-    const { version: _version, code: requestedCode, ...data } = body
-    const updated = await app.prisma.$transaction(async tx => {
-      const current = await tx.valueFee.findUnique({ where: { id } })
-      if (!current) throw createHttpError(404, '增值费用不存在')
-      assertValueFeeVersion(current, body.version)
-      const result = await tx.valueFee.updateMany({ where: { id, version: body.version }, data: { ...data, scope: data.scope as never, ...(requestedCode ? { code: requestedCode } : {}), version: { increment: 1 }, updatedById: request.user.sub } })
-      if (result.count !== 1) throw createHttpError(409, '费用配置已更新，请刷新后重试')
-      const saved = await tx.valueFee.findUniqueOrThrow({ where: { id } })
-      await tx.adminAuditLog.create({ data: { module: 'value-fees', action: 'value-fees.update', actorId: request.user.sub, targetType: 'value_fee', targetId: id, before: current as never, after: saved as never } })
-      return saved
-    })
-    return success(toValueFeePayload(updated))
+    await ensureFeeScope(request, id)
+    return success(await updateValueFee(app.prisma, { id, body: request.body, actorId: request.user.sub }))
   })
 
   app.post('/v1/value-fees/:id/disable', { preHandler: [app.authenticate] }, async request => {
     ensurePcAdminUser(request)
     await ensureAdminActionPermission(app, request, 'value-fees.disable')
     const { id } = z.object({ id: z.string().trim().min(1) }).parse(request.params)
+    await ensureFeeScope(request, id)
     const body = z.object({ version: z.number().int().positive(), reason: z.string().trim().min(1).max(500) }).strict().parse(request.body)
-    const updated = await app.prisma.$transaction(async tx => {
-      const current = await tx.valueFee.findUnique({ where: { id } })
-      if (!current) throw createHttpError(404, '增值费用不存在')
-      assertValueFeeVersion(current, body.version)
-      const result = await tx.valueFee.updateMany({ where: { id, version: body.version }, data: { status: 'inactive', version: { increment: 1 }, updatedById: request.user.sub } })
-      if (result.count !== 1) throw createHttpError(409, '费用配置已更新，请刷新后重试')
-      const saved = await tx.valueFee.findUniqueOrThrow({ where: { id } })
-      await tx.adminAuditLog.create({ data: { module: 'value-fees', action: 'value-fees.disable', actorId: request.user.sub, targetType: 'value_fee', targetId: id, reason: body.reason, before: current as never, after: saved as never } })
-      return saved
-    })
-    return success(toValueFeePayload(updated))
+    return success(await disableValueFee(app.prisma, { id, ...body, actorId: request.user.sub }))
   })
 
   app.post('/v1/value-fees/:id/enable', { preHandler: [app.authenticate] }, async request => {
     ensurePcAdminUser(request)
     await ensureAdminActionPermission(app, request, 'value-fees.update')
     const { id } = z.object({ id: z.string().trim().min(1) }).parse(request.params)
+    await ensureFeeScope(request, id)
     const body = z.object({ version: z.number().int().positive(), reason: z.string().trim().min(1).max(500).optional() }).strict().parse(request.body)
-    const updated = await app.prisma.$transaction(async tx => {
-      const current = await tx.valueFee.findUnique({ where: { id } })
-      if (!current) throw createHttpError(404, '增值费用不存在')
-      assertValueFeeVersion(current, body.version)
-      const result = await tx.valueFee.updateMany({ where: { id, version: body.version }, data: { status: 'active', version: { increment: 1 }, updatedById: request.user.sub } })
-      if (result.count !== 1) throw createHttpError(409, '费用配置已更新，请刷新后重试')
-      const saved = await tx.valueFee.findUniqueOrThrow({ where: { id } })
-      await tx.adminAuditLog.create({ data: { module: 'value-fees', action: 'value-fees.enable', actorId: request.user.sub, targetType: 'value_fee', targetId: id, reason: body.reason ?? '重新启用增值费用', before: current as never, after: saved as never } })
-      return saved
-    })
-    return success(toValueFeePayload(updated))
+    return success(await enableValueFee(app.prisma, { id, ...body, actorId: request.user.sub }))
   })
 
   app.delete('/v1/value-fees/:id', { preHandler: [app.authenticate] }, async request => {
     ensurePcAdminUser(request)
     await ensureAdminActionPermission(app, request, 'value-fees.delete')
     const { id } = z.object({ id: z.string().trim().min(1) }).parse(request.params)
+    await ensureFeeScope(request, id)
     const body = z.object({ version: z.number().int().positive() }).strict().parse(request.body)
     await app.prisma.$transaction(async tx => {
       const current = await tx.valueFee.findUnique({ where: { id } })

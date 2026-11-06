@@ -23,6 +23,10 @@ export function put(url, data) {
   return request(url, { method: 'PUT', data })
 }
 
+export function patch(url, data) {
+  return request(url, { method: 'PATCH', data })
+}
+
 export function del(url, data) {
   return request(url, { method: 'DELETE', data })
 }

@@ -11,13 +11,14 @@ export function pricingUnitLabel(value: string) {
 }
 
 export const feeTypeLabels: Record<string, string> = {
-  insurance: '保险费',
-  service: '服务费',
-  store_service: '门店服务费',
-  additional_service: '附加服务费',
-  cross_city_return: '异地还车费',
-  cross_store_return: '跨门店还车费'
+  basic_service: '门店服务',
+  protection_service: '保障服务',
+  value_added_service: '增值服务',
+  other_service: '其他服务'
 }
+export const rentalFeeGroupLabels = {
+  basic_service: '门店服务', protection_service: '保障服务', value_added_service: '增值服务', other_service: '其他服务', accessory_package: '附属产品包'
+} as const
 
 export function feeTypeLabel(value: string) {
   return feeTypeLabels[value] || `待确认类型（${value}）`
@@ -41,11 +42,14 @@ export function buildValueFeeQuery(input: { keyword?: string; businessLine?: str
   return encoded ? `?${encoded}` : ''
 }
 
-export function normalizeValueFeeDraft(input: { name: string; businessLine: string; feeType: string; pricingUnit: string; priceYuan: number; scopeType: string; scope: Record<string, unknown>; description?: string; required?: boolean; defaultSelected?: boolean; maxDays?: number | null; sort?: number }) {
+export function normalizeValueFeeDraft(input: { name: string; businessLine: string; feeType: string; quantityUnit?: string | null; maxQuantity?: number | null; excludeFromCommission?: boolean | null; pricingUnit: string; priceYuan: number; scopeType: string; scope: Record<string, unknown>; description?: string; required?: boolean; defaultSelected?: boolean; maxDays?: number | null; sort?: number }) {
   return {
     name: input.name.trim(),
     businessLine: input.businessLine,
     feeType: input.feeType.trim(),
+    quantityUnit: input.businessLine === 'rental' ? input.quantityUnit ?? null : null,
+    maxQuantity: input.businessLine === 'rental' ? input.maxQuantity ?? null : null,
+    excludeFromCommission: input.businessLine === 'rental' ? input.excludeFromCommission ?? null : null,
     pricingUnit: input.pricingUnit,
     priceCents: Math.round(Number(input.priceYuan) * 100),
     scopeType: input.scopeType,

@@ -4,14 +4,54 @@ import { z } from 'zod'
 import { createHttpError } from '../routes/admin-helpers.js'
 
 export const pricingUnits = ['per_order', 'per_day', 'per_km', 'per_person', 'fixed'] as const
+export const rentalQuantityUnits = ['item', 'set'] as const
+
+export function isAdminValueFeeApplicable(
+  fee: { scopeType: string; scope: unknown },
+  context: { scopeType: 'platform' | 'store'; storeId?: string | null; resourceType?: string; resourceId?: string }
+) {
+  if (context.scopeType === 'platform') return true
+  const scope = fee.scope && typeof fee.scope === 'object' && !Array.isArray(fee.scope) ? fee.scope as Record<string, unknown> : {}
+  if (fee.scopeType === 'platform') return true
+  if (fee.scopeType === 'store') return Boolean(context.storeId && Array.isArray(scope.storeIds) && scope.storeIds.includes(context.storeId))
+  if (fee.scopeType === 'resource') {
+    const ids = Array.isArray(scope.resourceIds) ? scope.resourceIds : scope.resourceId ? [scope.resourceId] : []
+    return Boolean(context.resourceType && context.resourceId && scope.resourceType === context.resourceType && ids.includes(context.resourceId))
+  }
+  return false
+}
+
+export function assertAdminValueFeeApplicable(
+  fee: { scopeType: string; scope: unknown },
+  context: { scopeType: 'platform' | 'store'; storeId?: string | null; resourceType?: string; resourceId?: string }
+) {
+  if (!isAdminValueFeeApplicable(fee, context)) throw createHttpError(403, '无权操作其他数据范围的费用')
+}
+
+export function isRentalFeeConfigured(value: Pick<ValueFee, 'businessLine' | 'feeType' | 'excludeFromCommission'>) {
+  if (value.businessLine !== 'rental') return true
+  if (!value.feeType || value.excludeFromCommission === null || value.excludeFromCommission === undefined) return false
+  return value.excludeFromCommission !== null && value.excludeFromCommission !== undefined
+}
+
+export function getRentalFeeConfigurationIssues(value: Pick<ValueFee, 'businessLine' | 'feeType' | 'excludeFromCommission'>) {
+  if (value.businessLine !== 'rental') return [] as string[]
+  const issues: string[] = []
+  if (!value.feeType) issues.push('缺少费用类型')
+  if (value.excludeFromCommission === null || value.excludeFromCommission === undefined) issues.push('未配置是否参与分润')
+  return issues
+}
 export const valueFeeBaseSchema = z.object({
   code: z.string().trim().min(1).max(80).optional(),
   name: z.string().trim().min(1).max(100),
   description: z.string().trim().max(1000).default(''),
   businessLine: z.enum(['rental', 'campsite', 'tour', 'cooperation', 'hosting']),
   feeType: z.string().trim().min(1).max(80),
+  quantityUnit: z.enum(rentalQuantityUnits).nullable().optional(),
   pricingUnit: z.enum(pricingUnits),
   priceCents: z.number().int().nonnegative().max(2147483647),
+  maxQuantity: z.number().int().positive().max(1000).nullable().optional(),
+  excludeFromCommission: z.boolean().nullable().optional(),
   scopeType: z.enum(['platform', 'store', 'resource']).default('platform'),
   scope: z.record(z.unknown()).default({}),
   required: z.boolean().default(false),
@@ -21,6 +61,18 @@ export const valueFeeBaseSchema = z.object({
 }).strict()
 
 export function validateValueFeeRules(value: z.infer<typeof valueFeeBaseSchema>, ctx: z.RefinementCtx) {
+  if (value.businessLine === 'rental') {
+    if (!value.feeType) ctx.addIssue({ code: 'custom', path: ['feeType'], message: '租赁费用必须选择费用类型' })
+    if (value.excludeFromCommission === undefined || value.excludeFromCommission === null) {
+      ctx.addIssue({ code: 'custom', path: ['excludeFromCommission'], message: '租赁费用必须配置是否参与分润' })
+    }
+    if (value.maxQuantity !== null && value.maxQuantity !== undefined && !value.quantityUnit) {
+      ctx.addIssue({ code: 'custom', path: ['quantityUnit'], message: '设置数量上限时必须选择件或套' })
+    }
+    if (value.quantityUnit && value.pricingUnit === 'per_order' && value.maxQuantity !== null && value.maxQuantity !== undefined) {
+      ctx.addIssue({ code: 'custom', path: ['maxQuantity'], message: '每单费用不能设置多件/多套数量上限' })
+    }
+  }
   if (value.scopeType === 'store' && !Array.isArray(value.scope.storeIds)) {
     ctx.addIssue({ code: 'custom', path: ['scope', 'storeIds'], message: '门店范围必须选择至少一个门店' })
   }
@@ -52,9 +104,10 @@ export function normalizeValueFeeCode(code: string | undefined, name: string, bu
   return [prefix, normalized].filter(Boolean).join('-') || 'value-fee'
 }
 
-export function toValueFeePayload(item: Pick<ValueFee, 'id' | 'code' | 'name' | 'description' | 'businessLine' | 'feeType' | 'pricingUnit' | 'priceCents' | 'scopeType' | 'scope' | 'required' | 'defaultSelected' | 'maxDays' | 'sourceType' | 'sourceId' | 'version' | 'status' | 'createdAt' | 'updatedAt'>) {
+export function toValueFeePayload(item: Pick<ValueFee, 'id' | 'code' | 'name' | 'description' | 'businessLine' | 'feeType' | 'quantityUnit' | 'pricingUnit' | 'priceCents' | 'maxQuantity' | 'excludeFromCommission' | 'scopeType' | 'scope' | 'required' | 'defaultSelected' | 'maxDays' | 'sourceType' | 'sourceId' | 'version' | 'status' | 'createdAt' | 'updatedAt'>) {
+  const payload = item
   return {
-    ...item,
+    ...payload,
     createdAt: item.createdAt.toISOString(),
     updatedAt: item.updatedAt.toISOString()
   }

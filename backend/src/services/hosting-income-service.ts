@@ -44,6 +44,7 @@ type HostingIncomeOrderRecord = Prisma.OrderGetPayload<{
     vehicleId: true
     totalAmount: true
     actualAmount: true
+    commissionFeeSnapshot: true
     pickupTime: true
     returnTime: true
     status: true
@@ -297,6 +298,7 @@ async function listHostingIncomeOrders(
       vehicleId: true,
       totalAmount: true,
       actualAmount: true,
+    commissionFeeSnapshot: true,
       pickupTime: true,
       returnTime: true,
       status: true,
@@ -320,14 +322,15 @@ function buildHostingIncomeMetrics(orders: HostingIncomeOrderRecord[]) {
   const vehicleMap = new Map<string, { totalIncome: number; todayIncome: number; monthIncome: number }>()
 
   for (const order of orders) {
-    totalIncome += order.actualAmount
+    const netIncome = calculateHostingNetIncome(order)
+    totalIncome += netIncome
 
     if (isTodayPendingOrder(order, now)) {
-      todayPending += order.actualAmount
+      todayPending += netIncome
     }
 
     if (isCurrentMonth(order.pickupTime, now)) {
-      monthEstimate += order.actualAmount
+      monthEstimate += netIncome
     }
 
     const current = vehicleMap.get(order.vehicleId) ?? {
@@ -336,14 +339,14 @@ function buildHostingIncomeMetrics(orders: HostingIncomeOrderRecord[]) {
       monthIncome: 0
     }
 
-    current.totalIncome += order.actualAmount
+    current.totalIncome += netIncome
 
     if (isTodayPendingOrder(order, now)) {
-      current.todayIncome += order.actualAmount
+      current.todayIncome += netIncome
     }
 
     if (isCurrentMonth(order.pickupTime, now)) {
-      current.monthIncome += order.actualAmount
+      current.monthIncome += netIncome
     }
 
     vehicleMap.set(order.vehicleId, current)
@@ -355,6 +358,17 @@ function buildHostingIncomeMetrics(orders: HostingIncomeOrderRecord[]) {
     monthEstimate,
     vehicleMap
   }
+}
+
+function calculateHostingNetIncome(order: Pick<HostingIncomeOrderRecord, 'actualAmount' | 'commissionFeeSnapshot'>) {
+  const snapshot: unknown = order.commissionFeeSnapshot
+  if (!Array.isArray(snapshot) || snapshot.length === 0) return order.actualAmount
+  const excluded = snapshot.reduce<number>((sum, item: unknown) => {
+    if (!item || typeof item !== 'object') return sum
+    const row = item as { amountCents?: unknown; excludeFromCommission?: unknown }
+    return row.excludeFromCommission === true && typeof row.amountCents === 'number' ? sum + row.amountCents : sum
+  }, 0)
+  return Math.max(0, order.actualAmount - excluded)
 }
 
 export async function getHostingIncomeSummary(

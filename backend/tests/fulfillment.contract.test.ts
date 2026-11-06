@@ -179,6 +179,14 @@ async function createPaidOrder() {
     }
   })
 
+  // 交车节点的生产前置：车辆保证金和违章保证金均已冻结。
+  await prisma.orderGuaranteeLedger.createMany({
+    data: [
+      { guaranteeNo: `FGV-${randomUUID()}`, orderId, orderNo, accountId: customerAccountId, guaranteeType: 'rental_deposit', status: 'frozen', amount: 10000, frozenAmount: 10000, reason: '履约契约测试保证金' },
+      { guaranteeNo: `FGT-${randomUUID()}`, orderId, orderNo, accountId: customerAccountId, guaranteeType: 'violation_deposit', status: 'frozen', amount: 10000, frozenAmount: 10000, reason: '履约契约测试保证金' }
+    ]
+  })
+
   return {
     orderId,
     orderNo
@@ -192,14 +200,14 @@ async function createConfirmedOrder() {
     await tx.order.update({
       where: { id: paidOrder.orderId },
       data: {
-        status: 'confirmed'
+        status: 'ready'
       }
     })
 
     await tx.orderStatusLog.create({
       data: {
         orderId: paidOrder.orderId,
-        status: 'confirmed',
+        status: 'ready',
         message: 'fulfillment contract fixture confirmed the paid order'
       }
     })
@@ -423,6 +431,8 @@ async function cleanupTestOrders() {
         }
       }
     })
+
+    await tx.orderGuaranteeLedger.deleteMany({ where: { orderId: { in: orderIds } } })
 
     await tx.payment.deleteMany({
       where: {
@@ -1036,7 +1046,7 @@ describe('fulfillment contract', () => {
       code: 0,
       data: {
         orderNo,
-        status: 'confirmed',
+        status: 'ready',
         vehicleId: 'vehicle_001',
         assigneeId: mobileAdminId,
         fulfillmentTaskId: expect.any(String),

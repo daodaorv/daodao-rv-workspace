@@ -9,6 +9,7 @@ import { syncFulfillmentOrderAfterTaskCompletion, writeFulfillmentTaskCompletion
 import { createHttpError, getAdminDataScope } from './admin-helpers.js'
 import { acceptanceAssetIds, acceptanceContentHash, acceptanceContentSchema, acceptanceReadiness, emptyAcceptanceContent } from '../services/vehicle-acceptance-content.js'
 import { completeCooperationParkingAcceptance, isCooperationParkingTask } from '../services/cooperation-parking.js'
+import { refundWalletOrderPayment } from '../services/wallet-service.js'
 
 const saveSchema = z.object({ expectedVersion: z.number().int().min(0), content: acceptanceContentSchema }).strict()
 const openStatuses = ['pending', 'accepted', 'in_progress']
@@ -383,6 +384,21 @@ export async function registerCustomerAcceptanceRoutes(app: FastifyInstance) {
       if (record.status === 'disputed') return { status: record.status, version: record.version }
       await tx.vehicleAcceptance.update({ where: { id: record.id }, data: { status: 'disputed', updatedById: request.user.sub } })
       await tx.fulfillmentTaskLog.create({ data: { taskId, action: 'acceptance_refused', operatorId: request.user.sub, note: body.data.reason, metadata: { acceptanceId: record.id, version: record.version, contentHash: record.contentHash } } })
+      if (task.taskType === 'pickup' && task.orderId) {
+        await tx.order.update({ where: { id: task.orderId }, data: { status: 'cancelled', inventoryDecisionStatus: 'rejected', inventoryDecisionReason: `用户拒绝提车：${body.data.reason}`, inventoryDecisionAt: new Date() } })
+        const order = await tx.order.findUniqueOrThrow({ where: { id: task.orderId } })
+        await tx.vehicleLock.updateMany({ where: { orderNo: order.orderNo, releasedAt: null }, data: { releasedAt: new Date() } })
+        const payments = await tx.payment.findMany({ where: { orderId: order.id, status: 'success' }, include: { refunds: true } })
+        for (const payment of payments) {
+          const reserved = payment.refunds.filter(refund => ['pending', 'approved', 'processing', 'succeeded'].includes(refund.status)).reduce((sum, refund) => sum + refund.amount, 0)
+          const amount = Math.max(0, payment.amount - reserved)
+          if (amount > 0 && payment.paymentMethod === 'balance') {
+            await refundWalletOrderPayment(tx, { accountId: order.accountId, orderId: order.id, orderNo: order.orderNo, amount })
+            await tx.payment.update({ where: { id: payment.id }, data: { status: 'refunded' } })
+          } else if (amount > 0) await tx.paymentRefund.create({ data: { refundNo: `RF${Date.now()}-${payment.id.slice(-8)}`, paymentId: payment.id, paymentNo: payment.paymentNo, orderId: order.id, orderNo: order.orderNo, accountId: order.accountId, amount, reason: `用户拒绝提车：${body.data.reason}`, status: 'pending' } })
+        }
+        await tx.orderStatusLog.create({ data: { orderId: order.id, status: 'cancelled', message: `用户拒绝提车，订单取消并原路退款：${body.data.reason}` } })
+      }
       return { status: 'disputed', version: record.version }
     }))
   })

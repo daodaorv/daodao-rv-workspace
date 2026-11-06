@@ -153,6 +153,10 @@ function toIncidentResolutionPayload(resolution: IncidentResolutionWithRelations
     deductGuaranteeAmount: centsToYuan(resolution.deductGuaranteeAmount),
     resolution: resolution.resolution,
     negotiationSummary: resolution.negotiationSummary ?? '',
+    agreementSignedAt: toIsoString(resolution.agreementSignedAt),
+    agreementSignedById: resolution.agreementSignedById,
+    agreementAssetIds: normalizeJsonArray(resolution.agreementAssetIds),
+    agreementDueAt: toIsoString(resolution.agreementDueAt),
     assetIds: normalizeJsonArray(resolution.attachments),
     status: resolution.status,
     settledAt: toIsoString(resolution.settledAt),
@@ -259,7 +263,8 @@ export function registerAftersalePostV1OrdersIncidentsByIdResolutionRoute(app: F
         attachments: normalizeStringArray(body.assetIds) ?? [],
         status: body.status,
         operatedAt: new Date(),
-        operatedById: request.user.sub
+        operatedById: request.user.sub,
+        agreementDueAt: new Date(Date.now() + 24 * 60 * 60 * 1000)
         },
         include: incidentResolutionInclude
       })
@@ -301,6 +306,18 @@ export function registerAftersalePostV1OrdersIncidentsByIdResolutionRoute(app: F
   })
 }
 
+export function registerAftersalePostV1OrdersIncidentsResolutionAgreementRoute(app: FastifyInstance) {
+  app.post('/v1/orders/incidents/resolutions/:id/agreement/sign', { preHandler: [app.authenticate] }, async (request) => {
+    const { id } = z.object({ id: z.string().trim().min(1) }).parse(request.params)
+    const body = z.object({ assetIds: z.array(z.string().trim().min(1)).default([]) }).strict().parse(request.body ?? {})
+    const existing = await app.prisma.orderIncidentResolutionLedger.findUnique({ where: { id }, select: { id: true, accountId: true, status: true, agreementSignedAt: true } })
+    if (!existing || existing.accountId !== request.user.sub) throw createHttpError(404, '异常订单处理协议不存在')
+    if (existing.status === 'settled') throw createHttpError(409, '异常订单已结算')
+    const signed = await app.prisma.orderIncidentResolutionLedger.update({ where: { id }, data: { agreementSignedAt: existing.agreementSignedAt ?? new Date(), agreementSignedById: request.user.sub, agreementAssetIds: body.assetIds } })
+    return success({ id: signed.id, agreementSignedAt: signed.agreementSignedAt?.toISOString() ?? null, agreementSignedById: signed.agreementSignedById, agreementAssetIds: body.assetIds })
+  })
+}
+
 export function registerAftersalePatchV1OrdersIncidentsResolutionsByIdStatusRoute(app: FastifyInstance) {
 
 
@@ -333,6 +350,9 @@ export function registerAftersalePatchV1OrdersIncidentsResolutionsByIdStatusRout
       }
 
       if (body.status === 'settled') {
+        if (!locked.agreementSignedAt || locked.agreementSignedById !== locked.accountId) {
+          throw createHttpError(409, '用户尚未签署异常订单处理协议，不能结算或扣除保证金')
+        }
         let currentBalance: number | null = null
 
         if (locked.compensationType === 'wallet_credit' && locked.compensationAmount > 0) {

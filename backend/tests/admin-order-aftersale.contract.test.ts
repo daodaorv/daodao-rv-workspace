@@ -5,6 +5,7 @@ import { signChannelCallbackPayload } from '../src/services/channel-callback-ser
 
 let app: Awaited<ReturnType<typeof createApp>>
 let adminToken = ''
+let customerToken = ''
 let customerId = ''
 let mobileAdminId = ''
 let orderId = ''
@@ -339,7 +340,7 @@ beforeAll(async () => {
 
   customerId = customer.id
   mobileAdminId = mobileAdmin.id
-  adminToken = await login('13900000000')
+  ;[adminToken, customerToken] = await Promise.all([login('13900000000'), login('13800000000')])
 })
 
 beforeEach(async () => {
@@ -1031,6 +1032,16 @@ describe('admin order aftersale contract', () => {
         pagination: expect.any(Object)
       }
     })
+
+    const agreementResponse = await app.inject({
+      method: 'POST',
+      url: `/api/v1/orders/incidents/resolutions/${encodeURIComponent(resolutionId)}/agreement/sign`,
+      headers: {
+        authorization: `Bearer ${customerToken}`
+      },
+      payload: { assetIds: [] }
+    })
+    expect(agreementResponse.statusCode).toBe(200)
 
     const settleResponse = await app.inject({
       method: 'PATCH',

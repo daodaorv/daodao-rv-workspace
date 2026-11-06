@@ -75,6 +75,7 @@ export const menuGroups: AppShellMenuGroup[] = [
     { to: '/content/rental-rules', label: '租车须知', helper: '文档配置', actionCode: 'content.rental_rules' },
     { to: '/content/help', label: '帮助文章', helper: '分类与协议', actionCode: 'content.help_articles.manage' },
     { to: '/community/posts', label: '社区审核', helper: '帖子审核与精选', actionCode: 'community.posts.review' },
+    { to: '/ratings', label: '评价审核', helper: '车辆、营地与旅行路线评价', actionCode: 'content.ratings.review' },
     { to: '/community/reports', label: '评论举报', helper: '评论治理与举报处理', actionCode: 'community.reports.handle' },
     { to: '/community/operations', label: '社区运营', helper: '话题与推荐位', actionCode: 'community.operations.manage' },
   ] },

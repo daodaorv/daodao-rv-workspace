@@ -11,6 +11,13 @@ test('增值费用按日封顶保存回显，删除取消不生效且确认后�
   const auth = (await login.json()).data
   await page.addInitScript(value => localStorage.setItem('daodao-admin-auth', JSON.stringify({ token: value.token, refreshToken: value.refreshToken, profile: value.user })), auth)
   await page.goto('/value-fees')
+  await page.waitForLoadState('networkidle')
+  if (await page.getByRole('button', { name: '进入工作台', exact: true }).isVisible().catch(() => false)) {
+    await page.getByRole('textbox', { name: '手机号' }).fill('13900000000')
+    await page.getByRole('textbox', { name: '密码' }).fill('Passw0rd!')
+    await page.getByRole('button', { name: '进入工作台', exact: true }).click()
+    await page.waitForURL('**/value-fees')
+  }
   await page.getByRole('button', { name: '新增费用', exact: true }).click()
   const drawer = page.locator('.el-drawer')
   const field = (label: string) => drawer.locator('.el-form-item').filter({ has: page.locator('.el-form-item__label', { hasText: label }) })

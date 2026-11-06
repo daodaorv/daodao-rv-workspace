@@ -16,6 +16,7 @@ import responsePlugin from './plugins/response.js'
 import { registerAdminActionPermissionHook } from './routes/admin-action-permissions.js'
 import { registerAdminCampsiteRoutes } from './routes/campsites.js'
 import { registerAdminCommunityRoutes } from './routes/admin-community.js'
+import { registerAdminRatingRoutes } from './routes/admin-ratings.js'
 import { registerAdminContentRoutes } from './routes/admin-content.js'
 import { registerAdminMediaLibraryRoutes } from './routes/admin-media-library.js'
 import { registerAdminCouponRoutes } from './routes/admin-coupons.js'
@@ -38,6 +39,7 @@ import { registerJunziqianReadinessRoutes } from './routes/junziqian-readiness.j
 import { registerElectronicContractAdminRoutes, registerElectronicContractUserRoutes, registerElectronicContractCallback, registerElectronicContractOpsRoutes } from './routes/electronic-contracts.js'
 import { registerAdminOrderRoutes } from './routes/admin-orders.js'
 import { registerAdminOrderAftersaleRoutes } from './routes/admin-order-aftersale.js'
+import { registerAftersalePostV1OrdersIncidentsResolutionAgreementRoute } from './routes/aftersale/resolutions.js'
 import { registerAdminStoreRoutes } from './routes/admin-stores.js'
 import { registerAdminUserRoutes } from './routes/admin-users.js'
 import { registerAdminVehicleRoutes } from './routes/admin-vehicles.js'
@@ -45,6 +47,7 @@ import { registerAdminBrandModelRoutes } from './routes/admin-brand-models.js'
 import { registerAdminVehicleCostRoutes } from './routes/admin-vehicle-costs.js'
 import { registerAdminRentalPricingRoutes } from './routes/admin-rental-pricing.js'
 import { registerAdminValueFeeRoutes } from './routes/admin-value-fees.js'
+import { registerOpsValueFeeRoutes } from './routes/ops-value-fees.js'
 import { registerHealthRoutes } from './routes/health.js'
 import { registerCustomerAcceptanceRoutes } from './routes/vehicle-acceptance.js'
 import { registerAdminHostingOwnerCarApplicationRoutes } from './routes/hosting-owner-car-applications.js'
@@ -182,6 +185,7 @@ export async function buildApp(config: AppConfig) {
     await registerLocationRoutes(instance)
     await registerRatingRoutes(instance)
     await registerOrderRoutes(instance)
+    registerAftersalePostV1OrdersIncidentsResolutionAgreementRoute(instance)
     await registerCustomerValueFeeRoutes(instance)
     await registerPaymentRoutes(instance)
     await registerUploadRoutes(instance)
@@ -212,6 +216,7 @@ export async function buildApp(config: AppConfig) {
     await registerAdminServiceWorkOrderRoutes(instance)
     await registerAdminCampsiteRoutes(instance)
     await registerAdminCommunityRoutes(instance)
+    await registerAdminRatingRoutes(instance)
     await registerAdminContentRoutes(instance)
     await registerAdminMediaLibraryRoutes(instance)
     await registerAdminCouponRoutes(instance)
@@ -239,6 +244,7 @@ export async function buildApp(config: AppConfig) {
     await registerOpsFulfillmentRoutes(instance)
     await registerOpsServiceWorkOrderRoutes(instance)
     await registerOpsMallRoutes(instance)
+    await registerOpsValueFeeRoutes(instance)
     await registerStaffStaticParkingCustody(instance)
   }
 

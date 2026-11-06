@@ -10,6 +10,7 @@ import { centsToYuan, createHttpError, ensurePcAdminUser, getAdminDataScope } fr
 import type { AdminDataScopeContext } from './admin-helpers.js'
 import { createAdminAuditLog } from './admin-system.js'
 import { calculateOrderPricingReconciliation } from '../services/order-pricing-reconciliation.js'
+import { normalizeHistoricalRentalFeeItems } from '../services/rental-value-fee-pricing.js'
 
 const adjustOrderAmountSchema = z.object({
   actualAmount: z.coerce.number().nonnegative().optional(),
@@ -153,7 +154,7 @@ function normalizeAdminOrderStatusFilter(value: string | undefined) {
   }
 
   if (normalized === 'pickup') {
-    return ['confirmed', 'ready']
+    return ['ready']
   }
 
   if (normalized === 'return') {
@@ -469,6 +470,15 @@ function toAdminOrderPayload(order: AdminOrderWithRelations) {
   const latestReturnTask = order.fulfillmentTasks.find((task) => task.taskType === 'return') ?? null
   const statusName = ORDER_STATUS_DEFINITIONS.find((item) => item.code === order.status)?.name ?? order.status
   const additionalServices = normalizeStoredRentalAdditionalServices(order.additionalServices)
+  const snapshotValueFees = order.pricingSnapshot && typeof order.pricingSnapshot === 'object' && !Array.isArray(order.pricingSnapshot)
+    ? (order.pricingSnapshot as { valueFees?: unknown }).valueFees
+    : undefined
+  const feeItems = normalizeHistoricalRentalFeeItems(snapshotValueFees)
+  const feeGroups = feeItems.reduce<Record<string, Array<Record<string, unknown>>>>((groups, item) => {
+    const group = typeof item.feeType === 'string' && item.feeType.trim() ? item.feeType : 'unclassified'
+    ;(groups[group] ||= []).push(item)
+    return groups
+  }, {})
   const price = calculateAdminOrderPrice(order)
   const insurancePlanId = normalizeInsuranceType(order.insuranceType) || order.insuranceType || null
   const insurancePlanName = getInsurancePlanName(order.insuranceType, order.insurancePlanName)
@@ -526,6 +536,8 @@ function toAdminOrderPayload(order: AdminOrderWithRelations) {
     insurancePlanName: insurancePlanName || null,
     insurancePlan,
     additionalServices,
+    feeItems,
+    feeGroups,
     couponId: order.couponId ?? '',
     remarks: order.remarks ?? '',
     rentalFee: centsToYuan(price.rentalFee),
@@ -629,7 +641,7 @@ export async function registerAdminOrderRoutes(app: FastifyInstance) {
     }
     const overdueWhere: Prisma.OrderWhereInput = {
       OR: [
-        { status: { in: ['confirmed', 'ready'] }, pickupTime: { lt: evaluatedAt } },
+        { status: 'ready', pickupTime: { lt: evaluatedAt } },
         { status: 'in_use', returnTime: { lt: evaluatedAt } }
       ]
     }
@@ -714,7 +726,7 @@ export async function registerAdminOrderRoutes(app: FastifyInstance) {
       }),
       app.prisma.order.findMany({
         where: extendAdminOrderWhere(baseWhere, {
-          status: { in: ['confirmed', 'ready'] },
+          status: 'ready',
           pickupTime: { lt: evaluatedAt }
         }),
         select: {
@@ -1025,7 +1037,7 @@ export async function registerAdminOrderRoutes(app: FastifyInstance) {
     if (!order) {
       throw createHttpError(404, '订单不存在')
     }
-    if (!['pending', 'paid', 'confirmed', 'ready'].includes(order.status)) {
+    if (!['pending', 'ready'].includes(order.status)) {
       throw createHttpError(409, '当前订单状态不可取消')
     }
 
@@ -1112,7 +1124,7 @@ export async function registerAdminOrderRoutes(app: FastifyInstance) {
     const nextActualAmount = body.actualAmount !== undefined
       ? yuanToCents(body.actualAmount)
       : Math.max(nextTotalAmount - yuanToCents(body.couponDiscount ?? 0), 0)
-    if (!['pending', 'paid', 'confirmed'].includes(order.status)) {
+    if (!['pending', 'ready'].includes(order.status)) {
       throw createHttpError(409, '当前订单状态不可改价')
     }
     if (order.actualAmount === nextActualAmount && order.totalAmount === nextTotalAmount) {
@@ -1219,7 +1231,7 @@ export async function registerAdminOrderRoutes(app: FastifyInstance) {
       throw createHttpError(404, 'order not found')
     }
 
-    if (order.inventoryDecisionStatus !== 'pending' || ['cancelled', 'completed', 'refunded'].includes(order.status)) {
+    if (order.inventoryDecisionStatus !== 'pending' || ['cancelled', 'completed'].includes(order.status)) {
       throw createHttpError(409, '订单库存确认状态已结束，不可重复处理')
     }
 
@@ -1237,9 +1249,10 @@ export async function registerAdminOrderRoutes(app: FastifyInstance) {
       }
     })
 
-    const nextStatus = body.action === 'approve' ? 'confirmed' : 'cancelled'
+    const nextStatus = body.action === 'approve' ? (successfulPayment ? 'ready' : 'pending') : 'cancelled'
     const decisionResult = await app.prisma.$transaction(async (tx) => {
       if (body.action === 'approve') {
+        if (successfulPayment) {
         await tx.$queryRaw`SELECT \`id\` FROM \`Vehicle\` WHERE \`id\` = ${order.vehicleId} FOR UPDATE`
         const conflictingLock = await tx.vehicleLock.findFirst({
           where: {
@@ -1266,6 +1279,7 @@ export async function registerAdminOrderRoutes(app: FastifyInstance) {
               reason: '库存确认锁定'
             }
           })
+        }
         }
       }
       const result = await tx.order.update({
@@ -1294,7 +1308,7 @@ export async function registerAdminOrderRoutes(app: FastifyInstance) {
       let pickupTaskCreated = false
       let cancelledPickupTaskCount = 0
 
-      if (nextStatus === 'confirmed' && successfulPayment) {
+      if (nextStatus === 'ready' && successfulPayment) {
         const pickupTaskResult = await createOrReusePickupTaskForOrder(tx, {
           orderId: order.id,
           pickupTime: order.pickupTime,
@@ -1395,6 +1409,25 @@ export async function registerAdminOrderRoutes(app: FastifyInstance) {
     })
   })
 
+  app.post('/v1/orders/:id/restore-pending-payment', { preHandler: [app.authenticate] }, async (request) => {
+    ensurePcAdminUser(request)
+    const { id } = request.params as { id: string }
+    const body = z.object({ reason: z.string().trim().min(1).max(300) }).parse(request.body)
+    const restored = await app.prisma.$transaction(async tx => {
+      const order = await tx.order.findFirst({ where: { OR: [{ id }, { orderNo: id }] } })
+      if (!order) throw createHttpError(404, '订单不存在')
+      if (order.inventoryDecisionStatus !== 'rejected' || order.status !== 'cancelled') throw createHttpError(409, '仅可恢复被拒绝且未进入退款流程的订单')
+      const paid = await tx.payment.findFirst({ where: { orderId: order.id, status: 'success' } })
+      const refunds = await tx.paymentRefund.findFirst({ where: { orderId: order.id, status: { in: ['pending', 'approved', 'processing', 'succeeded'] } } })
+      if (paid || refunds) throw createHttpError(409, '已支付或已进入退款流程的拒绝订单不可恢复')
+      const saved = await tx.order.update({ where: { id: order.id }, data: { status: 'pending', inventoryDecisionStatus: 'pending', inventoryDecisionReason: body.reason, inventoryDecisionAt: null, inventoryDecisionById: null, paymentDeadline: new Date(Date.now() + 30 * 60 * 1000) } })
+      await tx.orderStatusLog.create({ data: { orderId: order.id, status: 'pending', message: `订单经审核恢复为待支付：${body.reason}` } })
+      return saved
+    })
+    await createAdminAuditLog(app, { module: 'orders', action: 'orders.decision.restore', actorId: request.user.sub, actorPhone: request.user.phone, actorName: request.user.phone, targetType: 'order', targetId: restored.id, reason: body.reason, before: { status: 'cancelled' }, after: { status: restored.status, inventoryDecisionStatus: restored.inventoryDecisionStatus } })
+    return success({ id: restored.id, orderNo: restored.orderNo, status: restored.status, inventoryDecisionStatus: restored.inventoryDecisionStatus, paymentDeadline: restored.paymentDeadline?.toISOString() ?? null })
+  })
+
   app.put('/v1/orders/:id/fulfillment-assignment', { preHandler: [app.authenticate] }, async (request) => {
     ensurePcAdminUser(request)
     const { id } = request.params as { id: string }
@@ -1414,7 +1447,7 @@ export async function registerAdminOrderRoutes(app: FastifyInstance) {
         throw createHttpError(404, '订单不存在')
       }
 
-      if (!['confirmed', 'ready'].includes(order.status)) {
+      if (order.status !== 'ready') {
         throw createHttpError(409, '只有已确认或待取车订单可以指派执行车辆和人员')
       }
 

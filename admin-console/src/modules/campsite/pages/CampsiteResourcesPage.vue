@@ -21,6 +21,7 @@
     <el-alert type="info" :closable="false" title="营地资源仅维护营地、营位、库存与预订基础资料；平台财务在财务中心统一处理。">
       <template #default>
         <el-button link type="primary" @click="router.push('/finance')">进入财务中心</el-button>
+        <el-button link type="primary" @click="router.push('/value-fees')">进入费用中心</el-button>
       </template>
     </el-alert>
 

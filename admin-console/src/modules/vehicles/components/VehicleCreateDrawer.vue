@@ -18,9 +18,9 @@
         <label>座位数<el-input-number v-model="form.seats" :min="1" :precision="0" /></label>
         <label>卧位数<el-input-number v-model="form.beds" :min="0" :precision="0" /></label>
         <VehicleStructuredFields v-model="structuredDraft" :draft-key="form.brandModelProfileId" />
-        <label>车长(mm)<el-input-number v-model="form.dimensions.lengthMm" :min="0" :controls="false" placeholder="毫米" /></label>
-        <label>车宽(mm)<el-input-number v-model="form.dimensions.widthMm" :min="0" :controls="false" placeholder="毫米" /></label>
-        <label>车高(mm)<el-input-number v-model="form.dimensions.heightMm" :min="0" :controls="false" placeholder="毫米" /></label>
+        <label>车长（米）<el-input-number v-model="form.dimensions.lengthMm" :min="0" :controls="false" placeholder="米" /></label>
+        <label>车宽（米）<el-input-number v-model="form.dimensions.widthMm" :min="0" :controls="false" placeholder="米" /></label>
+        <label>车高（米）<el-input-number v-model="form.dimensions.heightMm" :min="0" :controls="false" placeholder="米" /></label>
         <label class="full">车辆详情
           <RichContentEditor v-model="form.description" :visible="visible" :draft-key="mediaDraftKey" :disabled="Boolean(activeId)" :upload="uploadDraftDetailMedia" @uploading="editorUploading = $event" />
         </label>

@@ -48,7 +48,7 @@ const LOCAL_API_OFFLINE_COOLDOWN_MS = 5000
 let localApiOfflineUntil = 0
 
 function isLocalApiUrl() {
-  return /^https?:\/\/(127\.0\.0\.1|localhost):3001\/api\b/.test(API_BASE_URL)
+  return /^https?:\/\/(127\.0\.0\.1|localhost):39217\/api\b/.test(API_BASE_URL)
 }
 
 function isLocalApiOffline() {
@@ -94,7 +94,7 @@ export function request<T = unknown>(options: RequestOptions): Promise<ResponseD
   return new Promise((resolve, reject) => {
     if (isLocalApiOffline()) {
       reject(
-        createRequestError('本地后端未启动，请先启动 127.0.0.1:3001', {
+        createRequestError('本地后端未启动，请先启动 127.0.0.1:39217', {
           isNetworkUnavailable: true
         })
       )

@@ -9,8 +9,8 @@ import { createWalletTransaction, generateWalletFreezeNo, getWalletAvailability 
 import { createFinancialPosting } from './financial-posting-service.js'
 
 /** Business payment types intentionally exclude modules that are only reserved for future integration. */
-export type UnifiedBusinessType = 'membership' | 'wallet' | 'static_parking' | 'static_parking_renewal'
-export const unifiedBusinessPaymentTypes = ['membership', 'wallet', 'static_parking', 'static_parking_renewal'] as const
+export type UnifiedBusinessType = 'membership' | 'wallet' | 'static_parking' | 'static_parking_renewal' | 'incident_top_up' | 'order_guarantee' | 'enterprise_master' | 'enterprise_guarantee'
+export const unifiedBusinessPaymentTypes = ['membership', 'wallet', 'static_parking', 'static_parking_renewal', 'incident_top_up', 'order_guarantee', 'enterprise_master', 'enterprise_guarantee'] as const
 
 type Tx = Prisma.TransactionClient
 
@@ -96,6 +96,24 @@ export async function settleUnifiedBusinessPayment(notice: PaymentNotice) {
         await tx.account.update({ where: { id: payment.accountId }, data: { balance: { increment: payment.amount } } })
         await createWalletTransaction(tx, { accountId: payment.accountId, type: 'INCOME', source: 'RECHARGE', status: 'success', amount: payment.amount, balanceAfter, description: `在线充值 ¥${(payment.amount / 100).toFixed(2)}`, relatedType: 'business_online_payment', relatedId: payment.id })
       }
+    } else if (payment.businessType === 'enterprise_master') {
+      const master = await tx.enterpriseMasterOrder.findUniqueOrThrow({ where: { id: payment.businessId } })
+      if (master.accountId !== payment.accountId || !['quoted', 'pending_payment'].includes(master.status) || master.actualAmount !== payment.amount) throw paymentError('企业主订单状态或金额已变化，请财务核查', 409)
+      await tx.enterpriseMasterOrder.update({ where: { id: master.id }, data: { status: 'paid', paymentStatus: 'paid', paidAmount: payment.amount } })
+    } else if (payment.businessType === 'order_guarantee') {
+      const guarantee = await tx.orderGuaranteeLedger.findUniqueOrThrow({ where: { id: payment.businessId } })
+      if (guarantee.accountId !== payment.accountId || guarantee.status !== 'pending' || guarantee.amount !== payment.amount) throw paymentError('保证金支付状态或金额已变化，请财务核查', 409)
+      await tx.orderGuaranteeLedger.update({ where: { id: guarantee.id }, data: { status: 'frozen', frozenAmount: guarantee.amount, operatedAt: notice.paidAt } })
+    } else if (payment.businessType === 'enterprise_guarantee') {
+      const guarantee = await tx.enterpriseGuaranteeLedger.findUniqueOrThrow({ where: { id: payment.businessId } })
+      if (guarantee.accountId !== payment.accountId || guarantee.status !== 'pending' || guarantee.amount !== payment.amount) throw paymentError('企业保证金支付状态或金额已变化，请财务核查', 409)
+      await tx.enterpriseGuaranteeLedger.update({ where: { id: guarantee.id }, data: { status: 'frozen', frozenAmount: guarantee.amount, operatedAt: notice.paidAt } })
+    } else if (payment.businessType === 'incident_top_up') {
+      const topUp = await tx.orderIncidentTopUp.findUniqueOrThrow({ where: { id: payment.businessId } })
+      if (topUp.accountId !== payment.accountId || topUp.status !== 'pending' || topUp.amount !== payment.amount) throw paymentError('补款单状态或金额已变化，请财务核查', 409)
+      await tx.orderIncidentTopUp.update({ where: { id: topUp.id }, data: { status: 'paid', paidAt: notice.paidAt } })
+      const pending = await tx.orderIncidentTopUp.count({ where: { resolutionId: topUp.resolutionId, status: 'pending' } })
+      if (pending === 0) await tx.orderIncidentResolutionLedger.update({ where: { id: topUp.resolutionId }, data: { status: 'settled', settledAt: notice.paidAt } })
     } else if (payment.businessType === 'static_parking' || payment.businessType === 'static_parking_renewal') {
       const applicationId = payment.businessType === 'static_parking' ? payment.businessId : (await tx.staticParkingRenewal.findUniqueOrThrow({ where: { id: payment.businessId } })).applicationId
       if (payment.businessType === 'static_parking_renewal') await tx.staticParkingRenewal.update({ where: { id: payment.businessId }, data: { status: 'PAID' } })
