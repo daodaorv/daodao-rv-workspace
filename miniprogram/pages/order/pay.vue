@@ -115,8 +115,8 @@
       </view>
 
       <view class="hint-box">
-        <text>当前 MVP 支持余额、渠道支付与线下转账：</text>
-        <text>余额支付需全额覆盖，渠道支付会创建真实支付单，线下转账需上传凭证等待审核。</text>
+        <text>余额可与微信或支付宝组合支付，系统将优先扣除余额。</text>
+        <text>线下转账需上传凭证，审核通过后更新订单状态。</text>
       </view>
     </view>
 
@@ -136,7 +136,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onUnmounted, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import {
   createCampsitePayment,
@@ -177,6 +177,8 @@ const userBalance = ref(0)
 const pageReady = ref(false)
 const redirectUrl = ref('/pages/order/pay')
 const submitting = ref(false)
+let pageDisposed = false
+let completionNavigationPending = false
 
 const countdownMinutes = ref(15)
 const countdownSeconds = ref(0)
@@ -200,13 +202,13 @@ const isCampsiteOrder = computed(() => orderType.value === 'campsite')
 const isTourOrder = computed(() => orderType.value === 'tour')
 const allowsBankTransfer = computed(() => !isCampsiteOrder.value && !isTourOrder.value)
 
-const canUseBalance = computed(() => userBalance.value >= orderAmount.value && orderAmount.value > 0)
+const canUseBalance = computed(() => userBalance.value > 0 && orderAmount.value > 0)
 
 const deductionAmount = computed(() => {
   if (!useBalance.value || !canUseBalance.value) {
     return 0
   }
-  return orderAmount.value
+  return Math.min(userBalance.value, orderAmount.value)
 })
 
 const isBalanceCovered = computed(() => deductionAmount.value >= orderAmount.value && orderAmount.value > 0)
@@ -272,7 +274,7 @@ const toggleBalance = (event: any) => {
 
   if (nextValue && !canUseBalance.value) {
     uni.showToast({
-      title: '当前余额不足，MVP 仅支持全额余额支付',
+      title: '当前余额不足，无法使用余额支付',
       icon: 'none'
     })
     useBalance.value = false
@@ -280,7 +282,7 @@ const toggleBalance = (event: any) => {
   }
 
   useBalance.value = nextValue
-  if (useBalance.value) {
+  if (useBalance.value && isBalanceCovered.value) {
     selectedPayment.value = ''
   } else if (!selectedPayment.value) {
     selectedPayment.value = defaultPayment
@@ -405,6 +407,8 @@ const doPayment = async (paymentData: CreatePaymentParams): Promise<PayResult> =
 }
 
 const handlePaymentSuccess = async (result: PayResult) => {
+	if (pageDisposed || completionNavigationPending) return
+	completionNavigationPending = true
   clearCountdown(result.orderNo)
   uni.showToast({
     title: '支付成功',
@@ -413,6 +417,7 @@ const handlePaymentSuccess = async (result: PayResult) => {
   })
 
   setTimeout(() => {
+		if (pageDisposed) return
     uni.redirectTo({
       url: `/pages/order/detail?orderNo=${result.orderNo}&orderType=${orderType.value}`
     })
@@ -420,6 +425,8 @@ const handlePaymentSuccess = async (result: PayResult) => {
 }
 
 const handlePaymentPending = async (result: PayResult) => {
+	if (pageDisposed || completionNavigationPending) return
+	completionNavigationPending = true
   uni.showToast({
     title: '支付单已创建，请到订单详情刷新状态',
     icon: 'none',
@@ -427,6 +434,7 @@ const handlePaymentPending = async (result: PayResult) => {
   })
 
   setTimeout(() => {
+		if (pageDisposed) return
     uni.redirectTo({
       url: `/pages/order/detail?orderNo=${result.orderNo}&orderType=${orderType.value}`
     })
@@ -510,7 +518,7 @@ const handlePay = async () => {
 
   if (useBalance.value && !canUseBalance.value) {
     uni.showToast({
-      title: '当前余额不足，MVP 仅支持全额余额支付',
+      title: '当前余额不足，无法使用余额支付',
       icon: 'none'
     })
     useBalance.value = false
@@ -532,7 +540,13 @@ const handlePay = async () => {
       orderId: orderId.value,
       orderNo: orderNo.value,
       paymentMethod: isBalanceCovered.value ? 'balance' : (selectedPayment.value as ExternalPaymentMethod),
-      amount: orderAmount.value
+      amount: orderAmount.value,
+      splitPayment: useBalance.value && !isBalanceCovered.value
+        ? [
+            { method: 'balance', amount: deductionAmount.value },
+            { method: selectedPayment.value as ExternalPaymentMethod, amount: Number((orderAmount.value - deductionAmount.value).toFixed(2)) }
+          ]
+        : undefined
     }
 
     uni.showLoading({ title: '支付处理中...' })
@@ -592,6 +606,8 @@ const setupPayPage = (options: Record<string, any>) => {
 
 onLoad((options: Record<string, any>) => {
   cachedRouteParams = options || {}
+  pageDisposed = false
+  completionNavigationPending = false
   pageReady.value = false
 
   if (!ensureAuth(cachedRouteParams)) {
@@ -610,6 +626,10 @@ onShow(() => {
   if (isLoggedIn()) {
     void loadPageData()
   }
+})
+
+onUnmounted(() => {
+	pageDisposed = true
 })
 </script>
 

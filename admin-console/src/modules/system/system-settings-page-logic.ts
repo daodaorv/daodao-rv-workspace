@@ -1,4 +1,3 @@
-import type { AdminStoreCrossStoreReturnRules, AdminStoreServiceFeeRule } from '@/api/types/stores'
 import type { SystemAlipaySettings, SystemContractSettings, SystemMapSettings, SystemNotificationSettings, SystemOssSettings, SystemPaymentSettings, SystemSettingRecord, SystemSettingsCategory, SystemSettingsPayload, SystemTelematicsSettings, SystemTestDataActionParams, SystemStoreFeeSettings, SystemWechatSettings, UpdateSystemSettingParams } from '@/api/types/system'
 
 type CategoryConfigMap = {
@@ -141,17 +140,12 @@ function normalizeCategory(value: unknown): SystemSettingsCategory | '' {
 
 function normalizeMapConfig(value: unknown): SystemMapSettings {
   const input = isRecord(value) ? value : {}
-
-  return {
-    provider: text(input.provider) === 'amap' ? 'amap' : 'tencent',
-    geocodeEnabled: booleanValue(input.geocodeEnabled, true),
-    webServiceKey: text(input.webServiceKey),
-    javascriptApiKey: text(input.javascriptApiKey),
-    securityJsCode: text(input.securityJsCode),
-    tencentSignatureEnabled: booleanValue(input.tencentSignatureEnabled),
-    tencentWebServiceSk: text(input.tencentWebServiceSk),
-    regionHint: text(input.regionHint) || '中国'
-  }
+  return { keys: Array.isArray(input.keys) ? input.keys.filter(isRecord).map((key) => ({
+    id: text(key.id) || undefined,
+    name: text(key.name),
+    key: text(key.key),
+    enabled: booleanValue(key.enabled, true)
+  })) : [] }
 }
 
 function normalizePaymentConfig(value: unknown): SystemPaymentSettings {
@@ -170,47 +164,9 @@ function normalizePaymentConfig(value: unknown): SystemPaymentSettings {
   }
 }
 
-function normalizeStoreFeeRule(value: unknown): AdminStoreServiceFeeRule {
-  const input = isRecord(value) ? value : {}
-
-  return {
-    code: text(input.code),
-    name: text(input.name),
-    amount: numberValue(input.amount, 0),
-    unit: text(input.unit),
-    enabled: booleanValue(input.enabled, true),
-    description: text(input.description)
-  }
-}
-
-function normalizeCrossStoreReturnRules(value: unknown): AdminStoreCrossStoreReturnRules {
-  const input = isRecord(value) ? value : {}
-
-  return {
-    enabled: booleanValue(input.enabled),
-    pricingMode: text(input.pricingMode) || 'fixed',
-    baseFee: numberValue(input.baseFee, 0),
-    perKmFee: numberValue(input.perKmFee, 0),
-    freeDistanceKm: numberValue(input.freeDistanceKm, 0),
-    description: text(input.description)
-  }
-}
-
 function normalizeStoreFeeConfig(value: unknown): SystemStoreFeeSettings {
   const input = isRecord(value) ? value : {}
-  const serviceFeeRules = Array.isArray(input.serviceFeeRules)
-    ? input.serviceFeeRules
-        .filter(isRecord)
-        .map(normalizeStoreFeeRule)
-        .filter((item) => item.code && item.name && item.unit)
-    : []
-
-  return {
-    enabled: booleanValue(input.enabled, true),
-    serviceFeeRules,
-    crossStoreReturnRules: normalizeCrossStoreReturnRules(input.crossStoreReturnRules),
-    description: text(input.description)
-  }
+  return { perKmFeeCents: numberValue(input.perKmFeeCents, 0) }
 }
 
 function normalizeWechatConfig(value: unknown): SystemWechatSettings {
@@ -222,9 +178,17 @@ function normalizeWechatConfig(value: unknown): SystemWechatSettings {
     appSecret: text(input.appSecret),
     mchId: text(input.mchId),
     apiV3Key: text(input.apiV3Key),
-    certSerialNo: text(input.certSerialNo),
-    notifyUrl: text(input.notifyUrl),
-    refundNotifyUrl: text(input.refundNotifyUrl)
+    callbackOrigin: text(input.callbackOrigin),
+    publicKeyId: text(input.publicKeyId),
+    merchantCert: isRecord(input.merchantCert)
+      ? { fileName: text(input.merchantCert.fileName), uploadedAt: text(input.merchantCert.uploadedAt), serialNo: text(input.merchantCert.serialNo) }
+      : null,
+    merchantKey: isRecord(input.merchantKey)
+      ? { fileName: text(input.merchantKey.fileName), uploadedAt: text(input.merchantKey.uploadedAt) }
+      : null,
+    wechatPublicKey: isRecord(input.wechatPublicKey)
+      ? { fileName: text(input.wechatPublicKey.fileName), uploadedAt: text(input.wechatPublicKey.uploadedAt) }
+      : null
   }
 }
 
@@ -337,8 +301,8 @@ function createDefaultRecord<C extends SystemSettingsCategory>(category: C): Sys
   const labels: Record<SystemSettingsCategory, { label: string; description: string; sensitiveFields: string[] }> = {
     map: {
       label: '地图服务',
-      description: '门店地址解析与小程序逆地理编码统一走后端代理',
-      sensitiveFields: ['webServiceKey', 'securityJsCode', 'tencentWebServiceSk']
+      description: '腾讯地图 Key 池供 PC 地图与后端地址解析、逆地理编码及路线服务使用',
+      sensitiveFields: ['keys']
     },
     payment: {
       label: '支付中心',
@@ -346,14 +310,14 @@ function createDefaultRecord<C extends SystemSettingsCategory>(category: C): Sys
       sensitiveFields: ['bankAccountNo']
     },
     store_fee: {
-      label: '门店费用',
-      description: '门店服务费、异地还车费用等全国通用增值费用配置',
+      label: '异地还车费用',
+      description: '按地图驾车路线距离及系统每公里单价计费',
       sensitiveFields: []
     },
     wechat: {
       label: '微信配置',
-      description: '微信支付与微信开放平台运行时参数',
-      sensitiveFields: ['apiV3Key']
+      description: '小程序微信支付 APIv3 参数与证书',
+      sensitiveFields: ['apiV3Key', 'appSecret']
     },
     alipay: {
       label: '支付宝配置',

@@ -57,7 +57,9 @@ function cli(script, scenario = 'ok') {
     globalThis.fetch = async (url) => {
       record({url: String(url)});
       await new Promise(r => setImmediate(r));
-      if (${JSON.stringify(script)} === 'start-dev-all.mjs' && !seen.has(url) && scenario !== 'existing') {
+      const isBackend = String(url).endsWith('/ready');
+      const alreadyRunning = scenario === 'existing' || (scenario === 'backend-running' && isBackend) || (scenario === 'admin-running' && !isBackend);
+      if (${JSON.stringify(script)} === 'start-dev-all.mjs' && !seen.has(url) && !alreadyRunning) {
         seen.add(url); throw new Error('not started');
       }
       if (scenario === 'cancel') return {ok: false, status: 503};
@@ -83,17 +85,31 @@ test('startup injects host PORT and aligned Vite API, probes ready before succes
   assert.match(r.output, /已就绪/)
 })
 
-for (const scenario of ['pending', 'migration-error', 'backend-fail', 'vite-fail', 'spawn-error', 'http-fail', 'existing']) {
+for (const scenario of ['pending', 'migration-error', 'backend-fail', 'vite-fail', 'spawn-error', 'http-fail']) {
   test(`startup fails closed for ${scenario}`, () => {
     const r = cli('start-dev-all.mjs', scenario)
     assert.notEqual(r.status, 0, r.output)
     assert.doesNotMatch(r.output, /已就绪|已请求启动/)
     assert.ok(!r.events.some(e => e.args?.includes('deploy')))
-    if (['pending', 'migration-error', 'existing'].includes(scenario)) {
+    if (['pending', 'migration-error'].includes(scenario)) {
       assert.ok(!r.events.some(e => e.args?.includes('watch')))
     }
     if (scenario === 'pending') assert.match(r.output, /迁移.*审查|审查.*迁移/)
     if (scenario === 'vite-fail') assert.ok(r.events.some(e => e.killed?.includes('watch')))
+  })
+}
+
+for (const [scenario, expectedWatch, expectedVite] of [
+  ['existing', false, false],
+  ['backend-running', false, true],
+  ['admin-running', true, false]
+]) {
+  test(`startup reuses healthy services for ${scenario}`, () => {
+    const r = cli('start-dev-all.mjs', scenario)
+    assert.equal(r.status, 0, r.output)
+    assert.equal(r.events.some(e => e.args?.includes('watch')), expectedWatch)
+    assert.equal(r.events.some(e => e.args?.some(a => a.includes('vite.js'))), expectedVite)
+    assert.match(r.output, /已就绪/)
   })
 }
 

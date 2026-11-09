@@ -3,7 +3,7 @@ import type { FastifyInstance } from 'fastify'
 import type { Prisma } from '@prisma/client'
 import { z } from 'zod'
 import { success } from '../lib/response.js'
-import { createHttpError, ensurePcAdminUser } from './admin-helpers.js'
+import { createHttpError, ensureAdminActionPermission, getAdminDataScope } from './admin-helpers.js'
 import { createAdminAuditLog } from './admin-system.js'
 import {
   adjustAdminMembershipGrowth,
@@ -85,14 +85,25 @@ const adjustGrowthSchema = z.object({
   reason: z.string().trim().min(1).max(200),
   sourceId: z.string().trim().optional()
 })
+const entitlementTargetShape = {
+  accountId: z.string().trim().min(1).max(191).optional(),
+  expectedVersion: z.number().int().min(0).optional(),
+  idempotencyKey: z.string().trim().min(1).max(191).optional()
+}
+const validateEntitlementTarget = (body: { accountId?: string; expectedVersion?: number; idempotencyKey?: string }, context: z.RefinementCtx) => {
+  const supplied = [body.accountId, body.expectedVersion, body.idempotencyKey].filter(value => value !== undefined).length
+  if (supplied !== 0 && supplied !== 3) context.addIssue({ code: z.ZodIssueCode.custom, message: '请完整提供目标账号、权益版本和幂等键' })
+}
 const entitlementConsumeSchema = z.object({
+  ...entitlementTargetShape,
   quantity: z.coerce.number().int().min(1),
   reason: z.string().trim().min(1).max(120)
-})
+}).superRefine(validateEntitlementTarget)
 
 const entitlementActionSchema = z.object({
+  ...entitlementTargetShape,
   reason: z.string().trim().min(1).max(120)
-})
+}).superRefine(validateEntitlementTarget)
 
 const updatePackageSchema = z
   .object({
@@ -188,13 +199,13 @@ async function ensureBenefitIdsExist(app: FastifyInstance, benefitIds: string[])
 export async function registerAdminMembershipRoutes(app: FastifyInstance) {
 
   app.get('/v1/membership/orders', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+    await ensureAdminActionPermission(app, request, 'membership.view')
     const query = listOrdersQuerySchema.parse(request.query)
     return success(await listAdminMembershipOrders(app.prisma, query))
   })
 
   app.get('/v1/membership/refunds', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+    await ensureAdminActionPermission(app, request, 'membership.view')
     const query = listRefundsQuerySchema.parse(request.query)
     const limit = query.page * query.pageSize
     const legacy = await listAdminMembershipRefunds(app.prisma, { ...query, page: 1, pageSize: limit })
@@ -208,7 +219,7 @@ export async function registerAdminMembershipRoutes(app: FastifyInstance) {
   })
 
   app.post('/v1/membership/refunds', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+    await ensureAdminActionPermission(app, request, 'membership.refunds.create')
     const body = createRefundSchema.parse(request.body)
     const order = await app.prisma.membershipOrder.findUnique({ where: { orderNo: body.orderNo } })
     if (!order) throw createHttpError(404, '会员订单不存在')
@@ -241,7 +252,7 @@ export async function registerAdminMembershipRoutes(app: FastifyInstance) {
   })
 
   app.patch('/v1/membership/refunds/:id/review', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+    await ensureAdminActionPermission(app, request, 'membership.refunds.review')
     const { id } = request.params as { id: string }
     const body = reviewRefundSchema.parse(request.body)
     const channelRefund = await app.prisma.businessOnlineRefund.findFirst({ where: { id, businessType: 'membership' } })
@@ -269,13 +280,13 @@ export async function registerAdminMembershipRoutes(app: FastifyInstance) {
   })
 
   app.get('/v1/membership/growth-ledgers', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+    await ensureAdminActionPermission(app, request, 'membership.view')
     const query = listGrowthLedgersQuerySchema.parse(request.query)
     return success(await listAdminMembershipGrowthLedgers(app.prisma, query))
   })
 
   app.post('/v1/membership/growth-ledgers/adjust', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+    await ensureAdminActionPermission(app, request, 'membership.growth.adjust')
     const body = adjustGrowthSchema.parse(request.body)
     const payload = await adjustAdminMembershipGrowth(app.prisma, {
       accountId: body.accountId,
@@ -302,7 +313,7 @@ export async function registerAdminMembershipRoutes(app: FastifyInstance) {
     return success(payload)
   })
   app.get('/v1/membership/packages', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+    await ensureAdminActionPermission(app, request, 'membership.view')
     const query = listPackagesQuerySchema.parse(request.query)
     const packages = await getAdminMembershipPackages(app.prisma, {
       status: query.status,
@@ -315,7 +326,7 @@ export async function registerAdminMembershipRoutes(app: FastifyInstance) {
   })
 
   app.post('/v1/membership/packages', { preHandler: [app.authenticate] }, async request => {
-    ensurePcAdminUser(request)
+    await ensureAdminActionPermission(app, request, 'membership.packages.manage')
     const body = createPackageSchema.parse(request.body)
     const benefitIds = await ensureBenefitIdsExist(app, body.benefitIds)
     const created = await app.prisma.membershipPackage.create({
@@ -340,7 +351,7 @@ export async function registerAdminMembershipRoutes(app: FastifyInstance) {
   })
 
   app.patch('/v1/membership/packages/:id', { preHandler: [app.authenticate] }, async (request, reply) => {
-    ensurePcAdminUser(request)
+    await ensureAdminActionPermission(app, request, 'membership.packages.manage')
     const { id } = request.params as { id: string }
     const body = updatePackageSchema.parse(request.body)
     const existing = await findMembershipPackageById(app.prisma, id)
@@ -411,7 +422,7 @@ export async function registerAdminMembershipRoutes(app: FastifyInstance) {
   })
 
   app.get('/v1/membership/benefits', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+    await ensureAdminActionPermission(app, request, 'membership.view')
     const query = listBenefitsQuerySchema.parse(request.query)
     const benefits = await getAdminMembershipBenefits(app.prisma, {
       status: query.status,
@@ -425,7 +436,7 @@ export async function registerAdminMembershipRoutes(app: FastifyInstance) {
   })
 
   app.post('/v1/membership/benefits', { preHandler: [app.authenticate] }, async request => {
-    ensurePcAdminUser(request)
+    await ensureAdminActionPermission(app, request, 'membership.benefits.manage')
     const body = createBenefitSchema.parse(request.body)
     const created = await app.prisma.membershipBenefit.create({
       data: { id: body.id ?? `membership_benefit_${Date.now()}`, name: body.name, description: body.description, icon: body.icon, type: body.type, value: body.value, grantQuantity: body.grantQuantity, validityDays: body.validityDays, active: body.active, sort: body.sort },
@@ -437,7 +448,7 @@ export async function registerAdminMembershipRoutes(app: FastifyInstance) {
   })
 
   app.get('/v1/membership/user-entitlements', { preHandler: [app.authenticate] }, async (request, reply) => {
-    ensurePcAdminUser(request)
+    await ensureAdminActionPermission(app, request, 'membership.entitlements.view')
     const query = userEntitlementsQuerySchema.parse(request.query)
     const payload = await getAdminMembershipUserEntitlements(app.prisma, query.keyword)
 
@@ -449,10 +460,12 @@ export async function registerAdminMembershipRoutes(app: FastifyInstance) {
   })
 
   app.post('/v1/membership/entitlements/:id/consume', { preHandler: [app.authenticate] }, async (request, reply) => {
-    ensurePcAdminUser(request)
+    await ensureAdminActionPermission(app, request, 'membership.entitlements.consume')
     const { id } = request.params as { id: string }
     const body = entitlementConsumeSchema.parse(request.body)
+    if ((await getAdminDataScope(app, request)).type !== 'platform') throw createHttpError(403, '当前数据范围不允许操作会员资产')
     const payload = await consumeMembershipEntitlement(app.prisma, id, {
+      accountId: body.accountId, expectedVersion: body.expectedVersion, idempotencyKey: body.idempotencyKey,
       quantity: body.quantity,
       reason: body.reason,
       operatorId: request.user.sub
@@ -479,10 +492,12 @@ export async function registerAdminMembershipRoutes(app: FastifyInstance) {
   })
 
   app.post('/v1/membership/entitlements/:id/freeze', { preHandler: [app.authenticate] }, async (request, reply) => {
-    ensurePcAdminUser(request)
+    await ensureAdminActionPermission(app, request, 'membership.entitlements.freeze')
     const { id } = request.params as { id: string }
     const body = entitlementActionSchema.parse(request.body)
+    if ((await getAdminDataScope(app, request)).type !== 'platform') throw createHttpError(403, '当前数据范围不允许操作会员资产')
     const payload = await freezeMembershipEntitlement(app.prisma, id, {
+      accountId: body.accountId, expectedVersion: body.expectedVersion, idempotencyKey: body.idempotencyKey,
       reason: body.reason,
       operatorId: request.user.sub
     })
@@ -507,10 +522,12 @@ export async function registerAdminMembershipRoutes(app: FastifyInstance) {
   })
 
   app.post('/v1/membership/entitlements/:id/revoke', { preHandler: [app.authenticate] }, async (request, reply) => {
-    ensurePcAdminUser(request)
+    await ensureAdminActionPermission(app, request, 'membership.entitlements.revoke')
     const { id } = request.params as { id: string }
     const body = entitlementActionSchema.parse(request.body)
+    if ((await getAdminDataScope(app, request)).type !== 'platform') throw createHttpError(403, '当前数据范围不允许操作会员资产')
     const payload = await revokeMembershipEntitlement(app.prisma, id, {
+      accountId: body.accountId, expectedVersion: body.expectedVersion, idempotencyKey: body.idempotencyKey,
       reason: body.reason,
       operatorId: request.user.sub
     })
@@ -534,7 +551,7 @@ export async function registerAdminMembershipRoutes(app: FastifyInstance) {
     return success(payload)
   })
   app.patch('/v1/membership/benefits/:id', { preHandler: [app.authenticate] }, async (request, reply) => {
-    ensurePcAdminUser(request)
+    await ensureAdminActionPermission(app, request, 'membership.benefits.manage')
     const { id } = request.params as { id: string }
     const body = updateBenefitSchema.parse(request.body)
     const existing = await app.prisma.membershipBenefit.findUnique({

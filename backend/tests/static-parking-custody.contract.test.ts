@@ -31,7 +31,6 @@ beforeAll(async () => {
     model: '测试车型',
     vehicleType: 'rv',
     status: 'available',
-    rentalBasePriceCents: 0,
     seats: 4,
     beds: 2,
     transmission: 'automatic',

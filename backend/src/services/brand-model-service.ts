@@ -19,7 +19,7 @@ export interface BrandModelInput {
   dimensions?: { lengthMm?: number; widthMm?: number; heightMm?: number }
 }
 
-/** Copy reusable data only: never copy ownership, costs or rental prices. */
+/** Reuse the brand model profile for vehicle specifications. Rental price remains on that profile. */
 export async function resolveBrandModel(tx: Prisma.TransactionClient, input: BrandModelInput) {
   const brand = input.brand.normalize('NFKC').trim(), model = input.model.normalize('NFKC').trim()
   if (!brand || !model) throw createHttpError(400, '品牌和型号不能为空')

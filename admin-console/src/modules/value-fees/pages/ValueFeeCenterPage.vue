@@ -4,7 +4,7 @@
       <div>
         <p class="eyebrow">费用与增值</p>
         <h2>增值费用中心</h2>
-        <p class="muted">所有客户增值费用在此维护；优惠券、分润、售后成本和产品套餐保持独立。</p>
+        <p class="muted">维护保障、增值及其他服务费用。门店服务费在门店管理配置，异地还车费在系统配置维护。</p>
       </div>
       <div class="toolbar__actions">
         <el-input v-model="filters.keyword" clearable placeholder="费用名称 / 编码" @keyup.enter="load" />

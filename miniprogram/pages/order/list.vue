@@ -136,6 +136,7 @@ import { buildTransferProofRetryUrl, getTransferProofReviewSummary } from './pay
 const statusList = [
 	{ label: '全部', value: 'all' },
 	{ label: '待付款', value: 'pending' },
+	{ label: '已支付', value: 'paid' },
 	{ label: '待取车', value: 'ready' },
 	{ label: '租赁中', value: 'in_use' },
 	{ label: '已完成', value: 'completed' },
@@ -156,6 +157,7 @@ const page = ref(1);
 const pageSize = 20;
 const hasMore = ref(true);
 let cachedRouteParams: Record<string, any> | null = null;
+let firstShowSeen = false;
 
 onMounted(() => {
 	const sys = uni.getSystemInfoSync();
@@ -479,10 +481,13 @@ onLoad(async (options: any) => {
 
 // 页面显示时检查登录状态（从登录页返回时）
 onShow(() => {
-	if (!pageReady.value && isLoggedIn()) {
-		pageReady.value = true;
-		loadOrders();
+	if (!firstShowSeen) {
+		firstShowSeen = true;
+		return;
 	}
+	if (!isLoggedIn()) return;
+	pageReady.value = true;
+	void loadOrders();
 });
 </script>
 

@@ -8,6 +8,12 @@ let customerAccountId = ''
 let accessToken = ''
 let adminToken = ''
 
+async function createOcrToken(name = '张三') {
+  const ids = await Promise.all(['front', 'back'].map(async side => (await prisma.fileAsset.create({ data: { kind: 'image', url: `https://example.com/${side}-${randomUUID()}.jpg`, path: `${side}-${randomUUID()}.jpg`, filename: `${side}.jpg`, mimeType: 'image/jpeg', size: 100, uploadedBy: customerAccountId, storageProvider: 'oss', objectKey: `private/users/${customerAccountId}/driver-license/${side}-${randomUUID()}.jpg` } })).id))
+  const session = await prisma.driverLicenseOcrSession.create({ data: { accountId: customerAccountId, frontAssetId: ids[0]!, backAssetId: ids[1]!, licenseNo: '330102199001011234', name, carClass: 'C1', validTo: new Date('2030-12-31T00:00:00.000Z'), expiresAt: new Date(Date.now() + 600000) } })
+  return session.id
+}
+
 async function login(phone: string) {
   const response = await app.inject({
     method: 'POST',
@@ -119,12 +125,14 @@ async function createPendingOrder() {
       pickupTime: '2026-04-20 10:00:00',
       returnTime: '2026-04-22 10:00:00',
       insuranceType: 'basic',
+      insurancePlanName: '测试租赁基础险',
+      additionalServices: [{ id: 'gps_navigation', name: 'GPS导航', quantity: 1, perDay: true, price: 20 }],
       remarks: 'payments contract order',
       contactInfo: {
         name: '张三',
         phone: '13800000000',
         idCard: '330102199001011234',
-        driverLicense: 'DL-PAYMENTS-001'
+        ocrToken: await createOcrToken()
       }
     }
   })
@@ -174,6 +182,15 @@ beforeAll(async () => {
   app = await createApp()
   await app.ready()
 
+  const rentalVehicles = await prisma.vehicle.findMany({ where: { businessForms: { array_contains: ['rental'] } }, include: { store: true, brandModelProfile: true } })
+  const cityIds = [...new Set(rentalVehicles.map(vehicle => vehicle.store.cityId))]
+  const cityModels = [...new Map(rentalVehicles.map(vehicle => [`${vehicle.store.cityId}:${vehicle.brandModelProfileId}`, { cityId: vehicle.store.cityId, brandModelProfileId: vehicle.brandModelProfileId! }])).values()]
+  const shared = { active: true, reason: '支付隔离测试', createdById: 'test' }
+  await prisma.vehicleRentalPriceRule.create({ data: { id: 'payments-time', name: '支付时段', kind: 'time_factor', factorBasisPoints: 10000, amountCents: null, startDate: '2026-01-01', endDate: '2028-12-31', ...shared } })
+  await prisma.vehicleRentalPriceRule.create({ data: { id: 'payments-city', name: '支付城市', kind: 'city_factor', factorBasisPoints: 10000, amountCents: null, startDate: null, endDate: null, ...shared, targets: { create: cityIds.map((cityId, index) => ({ id: `payments-city-target-${index}`, targetKey: `payments-city-${index}`, cityId })) } } })
+  await prisma.vehicleRentalPriceRule.create({ data: { id: 'payments-add', name: '支付车型调整', kind: 'city_add', factorBasisPoints: null, amountCents: 0, startDate: '2026-01-01', endDate: '2028-12-31', ...shared, targets: { create: cityModels.map((target, index) => ({ id: `payments-add-target-${index}`, targetKey: `payments-add-${index}`, ...target })) } } })
+  await prisma.vehicleRentalPriceRule.create({ data: { id: 'payments-vehicle', name: '支付车辆差额', kind: 'vehicle_add', factorBasisPoints: null, amountCents: 0, startDate: '2026-01-01', endDate: '2028-12-31', ...shared, targets: { create: rentalVehicles.map((vehicle, index) => ({ id: `payments-vehicle-target-${index}`, targetKey: `payments-vehicle-${index}`, vehicleId: vehicle.id })) } } })
+
   const account = await prisma.account.findUnique({
     where: { phone: '13800000000' }
   })
@@ -183,6 +200,7 @@ beforeAll(async () => {
   }
 
   customerAccountId = account.id
+  await prisma.vehicle.updateMany({ where: { businessForms: { array_contains: ['rental'] } }, data: { parameters: { licenseTypes: ['C1'] } } })
   accessToken = await login('13800000000')
   adminToken = await login('13900000000')
 })
@@ -212,12 +230,12 @@ it('confirms inventory before payment without requiring a successful payment', a
   expect(decisionResponse.statusCode).toBe(200)
   expect(decisionResponse.json()).toMatchObject({
     code: 0,
-    data: { orderNo: createdOrder.orderNo, action: 'approve', status: 'confirmed' }
+    data: { orderNo: createdOrder.orderNo, action: 'approve', status: 'pending' }
   })
 
   const order = await prisma.order.findUniqueOrThrow({ where: { id: createdOrder.id } })
   expect(order.inventoryDecisionStatus).toBe('confirmed')
-  expect(order.status).toBe('confirmed')
+  expect(order.status).toBe('pending')
 })
 
 describe('payments contract', () => {
@@ -414,7 +432,7 @@ describe('payments contract', () => {
       data: {
         orderNo: createdOrder.orderNo,
         status: {
-          code: 'paid'
+          code: 'pending'
         },
         paymentSummary: {
           paymentMethod: 'bank_transfer',
@@ -618,7 +636,7 @@ describe('payments contract', () => {
       data: {
         orderNo: createdOrder.orderNo,
         action: 'approve',
-        status: 'confirmed',
+        status: 'ready',
         fulfillmentTaskCreated: true,
         fulfillmentTaskId: expect.any(String),
         fulfillmentTaskNo: expect.any(String)
@@ -653,7 +671,7 @@ describe('payments contract', () => {
         code: 'pending'
       },
       orderStatus: {
-        code: 'confirmed'
+        code: 'ready'
       }
     })
   })
@@ -731,7 +749,7 @@ describe('payments contract', () => {
       data: {
         orderNo: createdOrder.orderNo,
         action: 'approve',
-        status: 'confirmed',
+        status: 'ready',
         fulfillmentTaskCreated: false,
         fulfillmentTaskId: existingTask.id,
         fulfillmentTaskNo: existingTask.taskNo
@@ -767,7 +785,7 @@ describe('payments contract', () => {
         code: 'pending'
       },
       orderStatus: {
-        code: 'confirmed'
+        code: 'ready'
       }
     })
   })
@@ -802,7 +820,7 @@ describe('payments contract', () => {
     expect(decisionResponse.statusCode).toBe(200)
     expect(decisionResponse.json()).toMatchObject({
       code: 0,
-      data: { orderNo: createdOrder.orderNo, action: 'approve', status: 'confirmed' }
+      data: { orderNo: createdOrder.orderNo, action: 'approve', status: 'pending' }
     })
 
     const taskListResponse = await app.inject({
@@ -927,7 +945,7 @@ describe('payments contract', () => {
       code: 0,
       data: {
         orderNo: createdOrder.orderNo,
-        status: 'confirmed',
+        status: 'ready',
         fulfillmentTaskCreated: true,
         fulfillmentTaskId: expect.any(String),
         fulfillmentTaskNo: expect.any(String)

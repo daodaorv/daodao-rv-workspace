@@ -57,7 +57,7 @@ model Account {
   inviteRelationUpdatedById               String? @db.LongText
   createdAt                               DateTime                              @default(now())
   updatedAt                               DateTime                              @updatedAt
-  driverLicense                           DriverLicense?
+  driverLicenseOcrSessions                DriverLicenseOcrSession[]
   sessions                                Session[]
   favorites                               VehicleFavorite[]
   vehicleLocks                            VehicleLock[]
@@ -82,6 +82,7 @@ model Account {
   reviewedWalletWithdrawals               WalletWithdrawal[]                    @relation("WalletWithdrawalReviewer")
   walletTransfers                         WalletTransfer[]                      @relation("WalletTransferAccount")
   paymentRefunds                          PaymentRefund[]                       @relation("PaymentRefundApplicant")
+  rentalBenefitRefunds                    RentalBenefitRefund[]
   reviewedPaymentRefunds                  PaymentRefund[]                       @relation("PaymentRefundReviewer")
   businessOnlinePayments                  BusinessOnlinePayment[]               @relation("BusinessOnlinePaymentAccount")
   businessOnlineRefunds                   BusinessOnlineRefund[]                @relation("BusinessOnlineRefundAccount")
@@ -246,6 +247,23 @@ model SystemConfig {
   updatedAt   DateTime @updatedAt
 
   @@index([updatedAt])
+}
+
+model MapKey {
+  id                  String    @id @default(cuid())
+  name                String
+  key                 String    @unique
+  enabled             Boolean   @default(true)
+  status              String    @default("unhealthy")
+  consecutiveFailures Int       @default(0)
+  errorType           String?
+  notifiedErrorType   String?
+  lastCheckedAt       DateTime?
+  lastErrorAt         DateTime?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  @@index([enabled, status])
 }
 
 model FinancialPostingLedger {
@@ -437,6 +455,8 @@ model MembershipEntitlement {
   totalQuantity     Int                          @default(1)
   remainingQuantity Int                          @default(0)
   usedQuantity      Int                          @default(0)
+  reservedQuantity  Int                          @default(0)
+  version           Int                          @default(0)
   validFrom         DateTime                     @default(now())
   expiresAt         DateTime?
   issuedAt          DateTime                     @default(now())
@@ -463,6 +483,10 @@ model MembershipEntitlementEvent {
   reason          String @db.LongText
   operatorId      String?
   metadata        Json?
+  businessType    String? @db.VarChar(64)
+  businessId      String? @db.VarChar(191)
+  idempotencyKey  String? @db.VarChar(191)
+  expectedVersion Int?
   createdAt       DateTime              @default(now())
   entitlement     MembershipEntitlement @relation(fields: [entitlementId], references: [id], onDelete: Cascade)
   operator        Account?              @relation("MembershipEntitlementEventOperator", fields: [operatorId], references: [id], onDelete: SetNull)
@@ -470,6 +494,8 @@ model MembershipEntitlementEvent {
   @@index([entitlementId, createdAt])
   @@index([action, createdAt])
   @@index([operatorId, createdAt])
+  @@unique([entitlementId, idempotencyKey], map: "membership_entitlement_event_idempotency_key")
+  @@index([entitlementId, businessType, businessId], map: "membership_entitlement_event_business_idx")
 }
 
 model MembershipOrder {
@@ -588,16 +614,20 @@ model Session {
   account          Account   @relation(fields: [accountId], references: [id], onDelete: Cascade)
 }
 
-model DriverLicense {
-  id         String   @id @default(cuid())
-  accountId  String   @unique
-  licenseNo  String? @db.LongText
-  frontImage String? @db.LongText
-  backImage  String? @db.LongText
-  status     String   @default("pending")
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
-  account    Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+model DriverLicenseOcrSession {
+  id           String   @id @default(cuid())
+  accountId    String
+  frontAssetId String
+  backAssetId  String
+  licenseNo    String   @db.LongText
+  name         String   @db.LongText
+  carClass     String   @db.LongText
+  validTo      DateTime
+  expiresAt    DateTime
+  createdAt    DateTime @default(now())
+  account      Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@index([accountId, expiresAt])
 }
 
 model City {
@@ -973,6 +1003,7 @@ model Store {
   serviceCapabilities             Json?
   serviceFeeRules                 Json?
   crossStoreReturnRules           Json?
+  rentalServiceFeeCents           Int                             @default(0)
   notificationReceivers           Json?
   defaultAssignees                Json?
   status                          String                          @default("active")
@@ -1076,7 +1107,6 @@ model Vehicle {
   brand                   String @db.LongText
   model                   String @db.LongText
   status                  String
-  rentalBasePriceCents    Int
   seats                   Int
   beds                    Int
   transmission            String @db.LongText
@@ -1137,6 +1167,7 @@ model BrandModelProfile {
   brand          String
   model          String
   vehicleType    String
+  rentalBasePriceCents Int @default(0)
   images         Json
   seats          Int       @default(0)
   beds           Int       @default(0)
@@ -1441,6 +1472,7 @@ model VehicleLock {
 model Order {
   pricingSnapshot           Json?
   vehicleCostSnapshot       Json?
+  cancellationSettlement    OrderCancellationSettlement?
   id                        String                                @id @default(cuid())
   orderNo                   String                                @unique
   accountId                 String
@@ -1473,6 +1505,7 @@ model Order {
   contactPhone              String @db.LongText
   contactIdCard             String? @db.LongText
   contactDriverLicense      String? @db.LongText
+  driverLicenseSnapshot     Json?
   customerHiddenAt          DateTime?
   archivedAt                DateTime?
   archivedById              String? @db.LongText
@@ -1498,9 +1531,64 @@ model Order {
   incidentExpenseReviews    OrderIncidentExpenseReview[]
   incidentVendorSettlements OrderIncidentVendorSettlementLedger[]
   conversations             Conversation[]
+  benefitRefunds             RentalBenefitRefund[]
 
   @@index([accountId, customerHiddenAt, createdAt])
   @@index([archivedAt, createdAt])
+}
+
+model OrderCancellationSettlement {
+  id                         String   @id @default(cuid())
+  orderId                    String   @unique
+  cancelledAt                DateTime
+  actorId                    String
+  reason                     String   @db.LongText
+  depositAmount              Int      @default(0)
+  rateRefundableFeeAmount    Int      @default(0)
+  discountAmount             Int      @default(0)
+  cashPaidAmount             Int      @default(0)
+  lossBasisPoints            Int
+  lossAmount                 Int      @default(0)
+  netPaidAmount              Int      @default(0)
+  reservedRefundAmount       Int      @default(0)
+  initialRefundAmount        Int      @default(0)
+  cashRefundAmount           Int      @default(0)
+  benefitRefundAmount        Int      @default(0)
+  benefitRefundStatus        String   @default("pending")
+  cashRefundStatus           String   @default("pending")
+  settlementStatus           String   @default("pending")
+  idempotencyKey             String   @unique
+  createdAt                  DateTime @default(now())
+  updatedAt                  DateTime @updatedAt
+  order                      Order    @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  benefitRefunds             RentalBenefitRefund[]
+  paymentRefunds             PaymentRefund[]
+
+  @@index([cancelledAt])
+}
+
+model RentalBenefitRefund {
+  id              String   @id @default(cuid())
+  settlementId    String
+  orderId         String
+  accountId       String
+  benefitType     String
+  sourceId        String?
+  amount          Int      @default(0)
+  quantity        Int      @default(0)
+  status          String   @default("pending")
+  idempotencyKey  String   @unique
+  errorMessage    String?  @db.LongText
+  completedAt     DateTime?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  settlement      OrderCancellationSettlement @relation(fields: [settlementId], references: [id], onDelete: Restrict)
+  order           Order   @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  account         Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@index([orderId, createdAt])
+  @@index([settlementId, status])
+  @@index([accountId, benefitType, createdAt])
 }
 
 model SalesTransactionOrder {
@@ -2179,6 +2267,7 @@ model PaymentRefund {
   reviewedAt             DateTime?
   reviewedById           String?
   walletTransactionId    String?            @unique
+  settlementId           String?
   createdAt              DateTime           @default(now())
   updatedAt              DateTime           @updatedAt
   payment                Payment            @relation(fields: [paymentId], references: [id], onDelete: Cascade)
@@ -2186,6 +2275,7 @@ model PaymentRefund {
   account                Account            @relation("PaymentRefundApplicant", fields: [accountId], references: [id], onDelete: Cascade)
   reviewer               Account?           @relation("PaymentRefundReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
   walletTransaction      WalletTransaction? @relation("PaymentRefundWalletTransaction", fields: [walletTransactionId], references: [id], onDelete: SetNull)
+  settlement             OrderCancellationSettlement? @relation(fields: [settlementId], references: [id], onDelete: SetNull)
 
   @@index([paymentId, createdAt])
   @@index([orderId, createdAt])
@@ -3178,9 +3268,6 @@ model Contact {
   name               String @db.LongText
   phone              String @db.LongText
   idCard             String? @db.LongText
-  driverLicenseNo    String @db.LongText
-  driverLicenseFront String @db.LongText
-  driverLicenseBack  String @db.LongText
   isDefault          Boolean  @default(false)
   status             String   @default("active")
   createdAt          DateTime @default(now())
@@ -4239,13 +4326,12 @@ model VehicleRentalPriceRule {
   id          String   @id @default(cuid())
   name        String @db.LongText
   kind        String
-  amountCents Int
-  priority    Int      @default(0)
+  factorBasisPoints Int?
+  amountCents Int?
   version     Int      @default(1)
-  startDate   String
-  endDate     String
-  cityId      String?
-  vehicleIds  Json @default("[]")
+  startDate   String?
+  endDate     String?
+  targets     VehicleRentalPriceRuleTarget[]
   active      Boolean  @default(true)
   reason      String @db.LongText
   createdById String @db.LongText
@@ -4253,10 +4339,43 @@ model VehicleRentalPriceRule {
   updatedAt   DateTime @updatedAt
 
   @@index([kind, active, startDate, endDate])
-  @@index([cityId, active])
+}
+
+model VehicleRentalPriceRuleTarget {
+  id          String @id @default(cuid())
+  ruleId      String
+  targetKey   String @db.VarChar(191)
+  cityId      String?
+  storeId     String?
+  brandModelProfileId String?
+  vehicleId   String?
+  rule        VehicleRentalPriceRule @relation(fields: [ruleId], references: [id], onDelete: Cascade, map: "VPriceTarget_rule_fk")
+
+  @@unique([ruleId, targetKey], map: "VPriceTarget_unique")
+  @@index([ruleId], map: "VPriceTarget_rule_idx")
+}
+
+model RentalCalendarMarker {
+  id          String   @id @default(cuid())
+  startDate   String
+  endDate     String
+  name        String
+  note        String?  @db.LongText
+  createdById String   @db.LongText
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([startDate, endDate])
 }
 
 // 事务内锁定此行，替代 PostgreSQL transaction advisory lock。
 model RuntimeLock {
   key String @id @db.VarChar(191)
+}
+
+// Annual provider snapshot. Missing years remain unknown to consumers.
+model HolidayCalendarYear {
+  year      Int      @id
+  items     Json
+  fetchedAt DateTime @default(now())
 }

@@ -2,7 +2,8 @@ import type { FastifyInstance } from 'fastify'
 import type { Contact, Prisma } from '@prisma/client'
 import { z } from 'zod'
 import { success } from '../lib/response.js'
-import { buildPagination, centsToYuan, createHttpError, ensureAdminActionPermission, ensurePcAdminUser, toIsoString } from './admin-helpers.js'
+import { buildPagination, centsToYuan, createHttpError, ensureAdminActionPermission, ensurePcAdminUser, getAdminDataScope, toIsoString } from './admin-helpers.js'
+import { getAdminUserMembershipSummary } from '../services/membership-service.js'
 import { createAdminAuditLog } from './admin-system.js'
 import {
   createWalletTransaction,
@@ -21,13 +22,13 @@ const listUsersQuerySchema = z.object({
   pageSize: z.coerce.number().int().min(1).max(50).default(20)
 })
 
-const exportUsersQuerySchema = listUsersQuerySchema.extend({
-  pageSize: z.coerce.number().int().min(1).max(1000).default(500)
+const membershipSummaryQuerySchema = z.object({
+  eventPage: z.coerce.number().int().min(1).max(100000).default(1),
+  eventPageSize: z.coerce.number().int().min(1).max(50).default(20)
 })
 
-const reviewDriverLicenseSchema = z.object({
-  action: z.enum(['approve', 'reject']),
-  remark: z.string().trim().max(200).optional()
+const exportUsersQuerySchema = listUsersQuerySchema.extend({
+  pageSize: z.coerce.number().int().min(1).max(1000).default(500)
 })
 
 const updateAccountStatusSchema = z.object({
@@ -65,17 +66,12 @@ const walletFreezeActionSchema = z.object({
 })
 
 const userInclude = {
-  driverLicense: true,
   avatarAsset: true
 } satisfies Prisma.AccountInclude
 
 type UserWithRelations = Prisma.AccountGetPayload<{
   include: typeof userInclude
 }>
-
-type SensitivePayloadOptions = {
-  revealSensitive?: boolean
-}
 
 const walletFreezeLedgerInclude = {
   operator: {
@@ -91,7 +87,6 @@ type WalletFreezeLedgerWithOperator = Prisma.WalletFreezeLedgerGetPayload<{
   include: typeof walletFreezeLedgerInclude
 }>
 
-const SENSITIVE_HIDDEN_TEXT = '已隐藏'
 const USER_RISK_BLOCK_SECOND_CONFIRM_TEXT = '确认阻断用户下单'
 
 function maskIdentifier(value: string | null | undefined, visibleStart = 3, visibleEnd = 4) {
@@ -112,10 +107,6 @@ function maskIdentifier(value: string | null | undefined, visibleStart = 3, visi
 
 function maskIdCard(value: string | null | undefined) {
   return maskIdentifier(value, 6, 4)
-}
-
-function maskSensitiveUrl(value: string | null | undefined) {
-  return value?.trim() ? SENSITIVE_HIDDEN_TEXT : ''
 }
 
 function buildUserWhere(query: z.infer<typeof listUsersQuerySchema>) {
@@ -335,34 +326,12 @@ async function getUserAssetAggregation(app: FastifyInstance, user: UserWithRelat
   }
 }
 
-function toDriverLicensePayload(driverLicense: UserWithRelations['driverLicense'], options: SensitivePayloadOptions = {}) {
-  if (!driverLicense) {
-    return null
-  }
-
-  const revealSensitive = options.revealSensitive === true
-
-  return {
-    id: driverLicense.id,
-    licenseNo: revealSensitive ? driverLicense.licenseNo : maskIdentifier(driverLicense.licenseNo),
-    frontImage: revealSensitive ? driverLicense.frontImage : maskSensitiveUrl(driverLicense.frontImage),
-    backImage: revealSensitive ? driverLicense.backImage : maskSensitiveUrl(driverLicense.backImage),
-    status: driverLicense.status,
-    sensitiveMasked: !revealSensitive,
-    createdAt: driverLicense.createdAt.toISOString(),
-    updatedAt: driverLicense.updatedAt.toISOString()
-  }
-}
-
 function toContactPrivacyPayload(contact: Contact) {
   return {
     id: contact.id,
     name: contact.name,
     phone: contact.phone,
     idCard: maskIdCard(contact.idCard),
-    driverLicenseNo: maskIdentifier(contact.driverLicenseNo),
-    driverLicenseFront: maskSensitiveUrl(contact.driverLicenseFront),
-    driverLicenseBack: maskSensitiveUrl(contact.driverLicenseBack),
     sensitiveMasked: true,
     isDefault: contact.isDefault,
     status: contact.status
@@ -470,7 +439,6 @@ async function toUserListItem(app: FastifyInstance, user: UserWithRelations) {
     inviteRelationRemark: user.inviteRelationRemark ?? null,
     inviteRelationUpdatedAt: toIsoString(user.inviteRelationUpdatedAt),
     inviteRelationUpdatedById: user.inviteRelationUpdatedById ?? null,
-    driverLicense: toDriverLicensePayload(user.driverLicense),
     summary: await getUserSummary(app, user.id),
     createdAt: user.createdAt.toISOString(),
     updatedAt: user.updatedAt.toISOString()
@@ -496,7 +464,6 @@ function buildUserExportCsv(rows: Array<Record<string, unknown>>) {
     'memberTagName',
     'memberEndsAt',
     'inviteCode',
-    'driverLicenseStatus',
     'orderCount',
     'couponCount',
     'contactCount',
@@ -590,7 +557,6 @@ export async function registerAdminUserRoutes(app: FastifyInstance) {
           memberTagName: user.memberTagName ?? '',
           memberEndsAt: toIsoString(user.memberEndsAt) ?? '',
           inviteCode: user.inviteCode ?? '',
-          driverLicenseStatus: user.driverLicense?.status ?? 'missing',
           orderCount: summary.orderCount,
           couponCount: summary.couponCount,
           contactCount: summary.contactCount,
@@ -642,6 +608,19 @@ export async function registerAdminUserRoutes(app: FastifyInstance) {
       rows,
       csvText: buildUserExportCsv(rows)
     })
+  })
+
+  app.get('/v1/users/:id/membership-summary', { preHandler: [app.authenticate] }, async (request) => {
+    await ensureAdminActionPermission(app, request, 'membership.entitlements.view')
+    const scope = await getAdminDataScope(app, request)
+    // Membership assets belong to a platform account, with no store ownership field.
+    // A historical store order does not grant access to that account's global assets.
+    if (scope.type !== 'platform') throw createHttpError(403, '当前数据范围不允许查看会员资产')
+    const { id } = z.object({ id: z.string().trim().min(1).max(191) }).parse(request.params)
+    const query = membershipSummaryQuerySchema.parse(request.query)
+    const payload = await getAdminUserMembershipSummary(app.prisma, id, query)
+    if (!payload) throw createHttpError(404, '用户不存在')
+    return success(payload)
   })
 
   app.get('/v1/users/:id', { preHandler: [app.authenticate] }, async (request) => {
@@ -1064,47 +1043,6 @@ export async function registerAdminUserRoutes(app: FastifyInstance) {
     return success({
       ...toWalletFreezeLedgerPayload(result.freeze),
       walletTransaction: toWalletTransactionPayload(result.walletTransaction)
-    })
-  })
-
-  app.post('/v1/users/:id/driver-license/review', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
-    const { id } = request.params as { id: string }
-    const body = reviewDriverLicenseSchema.parse(request.body)
-    await findUserOrThrow(app, id)
-
-    const license = await app.prisma.driverLicense.findUnique({
-      where: { accountId: id }
-    })
-
-    if (!license) {
-      throw createHttpError(404, 'driver license not found')
-    }
-
-    const status = body.action === 'approve' ? 'approved' : 'rejected'
-    const updated = await app.prisma.driverLicense.update({
-      where: { accountId: id },
-      data: { status }
-    })
-    const payload = toDriverLicensePayload(updated)
-
-    await createAdminAuditLog(app, {
-      module: 'users',
-      action: 'users.driver_license.review',
-      actorId: request.user.sub,
-      targetType: 'driver_license',
-      targetId: id,
-      reason: body.remark,
-      before: toDriverLicensePayload(license) as Prisma.InputJsonValue,
-      after: payload as Prisma.InputJsonValue,
-      metadata: { action: body.action } as Prisma.InputJsonValue
-    })
-
-    return success({
-      accountId: id,
-      action: body.action,
-      remark: body.remark ?? null,
-      driverLicense: payload
     })
   })
 

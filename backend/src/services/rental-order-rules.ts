@@ -34,6 +34,75 @@ export function isRentalDeadlineExpired(deadlineMs: number, nowMs: number): bool
   return nowMs >= deadlineMs
 }
 
+export type RentalCancellationFeeItem = {
+  id: string
+  category: 'deposit' | 'rate_refundable'
+  amountCents: number
+}
+
+export type RentalCancellationBenefitItem = {
+  benefitType: string
+  sourceId?: string | null
+  amountCents?: number
+  quantity?: number
+}
+
+export function buildRentalCancellationFeeItems(input: {
+  commissionFeeSnapshot: unknown
+  depositAmountCents: number
+  couponDiscountCents?: number
+}) : RentalCancellationFeeItem[] {
+  if (!Number.isSafeInteger(input.depositAmountCents) || input.depositAmountCents < 0) throw new Error('无效的押金金额')
+  const rawItems = Array.isArray(input.commissionFeeSnapshot) ? input.commissionFeeSnapshot : []
+  const items = rawItems.flatMap((raw, index) => {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return []
+    const item = raw as Record<string, unknown>
+    const amountCents = Number(item.amountCents ?? 0)
+    if (!Number.isSafeInteger(amountCents) || amountCents < 0) return []
+    const id = typeof item.id === 'string' && item.id ? item.id : `fee_${index}`
+    return [{ id, category: 'rate_refundable' as const, amountCents }]
+  })
+  const discount = Math.max(0, Math.min(input.couponDiscountCents ?? 0, items.find(item => item.id === 'rental_fee')?.amountCents ?? 0))
+  const adjusted = items.map(item => item.id === 'rental_fee' ? { ...item, amountCents: item.amountCents - discount } : item)
+  return [{ id: 'deposit', category: 'deposit', amountCents: input.depositAmountCents }, ...adjusted]
+}
+
+export function calculateRentalCancellationSettlement(input: {
+  pickupTime: Date
+  now: Date
+  feeItems: RentalCancellationFeeItem[]
+  paidAmountCents: number
+  benefits?: RentalCancellationBenefitItem[]
+}) {
+  if (!(input.pickupTime instanceof Date) || Number.isNaN(input.pickupTime.getTime())) throw new Error('无效的取车时间')
+  if (!(input.now instanceof Date) || Number.isNaN(input.now.getTime())) throw new Error('无效的取消时间')
+  if (!Number.isSafeInteger(input.paidAmountCents) || input.paidAmountCents < 0) throw new Error('无效的已支付金额')
+  if (!Array.isArray(input.feeItems) || input.feeItems.some(item => !item.id || !['deposit', 'rate_refundable'].includes(item.category) || !Number.isSafeInteger(item.amountCents) || item.amountCents < 0)) throw new Error('无效的订单费用项')
+  const hours = (input.pickupTime.getTime() - input.now.getTime()) / 3_600_000
+  const lossRate = hours >= 120 ? 0.3 : hours >= 72 ? 0.4 : hours >= 24 ? 0.7 : 1
+  const refundableRate = 1 - lossRate
+  const depositAmountCents = input.feeItems.filter(item => item.category === 'deposit').reduce((sum, item) => sum + item.amountCents, 0)
+  const rateRefundableFeeAmountCents = input.feeItems.filter(item => item.category === 'rate_refundable').reduce((sum, item) => sum + item.amountCents, 0)
+  const lossAmountCents = Math.round(rateRefundableFeeAmountCents * lossRate)
+  const feeRefunds = input.feeItems.map(item => ({
+    id: item.id,
+    amountCents: item.category === 'deposit' ? item.amountCents : Math.round(item.amountCents * refundableRate)
+  })).filter(item => item.amountCents > 0)
+  const benefitRefundAmountCents = (input.benefits ?? []).reduce((sum, item) => sum + (item.amountCents ?? 0), 0)
+  const calculatedCashRefundCents = depositAmountCents + feeRefunds.filter(item => input.feeItems.find(fee => fee.id === item.id)?.category === 'rate_refundable').reduce((sum, item) => sum + item.amountCents, 0)
+  return {
+    lossRate,
+    refundableRate,
+    depositAmountCents,
+    rateRefundableFeeAmountCents,
+    lossAmountCents,
+    feeRefunds,
+    benefitRefunds: input.benefits ?? [],
+    benefitRefundAmountCents,
+    cashRefundAmountCents: Math.min(input.paidAmountCents, calculatedCashRefundCents)
+  }
+}
+
 export function allocateRentalGuaranteeDeduction(
   requestedAmount: number,
   guarantees: Array<{ guaranteeType: 'rental_deposit' | 'violation_deposit'; availableAmount: number }>

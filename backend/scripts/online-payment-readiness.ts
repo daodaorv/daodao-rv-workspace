@@ -6,20 +6,20 @@ import { getSystemSettingPayload } from '../src/services/system-settings-service
 let blocked = false
 try {
   const { config } = await getSystemSettingPayload(prisma, 'payment')
-  if (!config.enabled || config.channelMode !== 'direct') {
-    console.log('blocked 在线支付总开关未开启或通道模式不是 direct')
-    blocked = true
-  }
   for (const provider of ['wechat', 'alipay'] as const) {
     try {
       const settings = provider === 'wechat' ? await wechatConfig() : await alipayConfig()
       if (!settings.enabled) throw new Error('渠道未启用')
-      const url = new URL(settings.notifyUrl)
+      if (provider === 'alipay' && (!config.enabled || config.channelMode !== 'direct')) throw new Error('支付宝在线支付总开关未开启')
+      const callbackUrl = 'callbackOrigin' in settings
+        ? new URL('/api/v1/payments/notify/wechat', settings.callbackOrigin).toString()
+        : settings.notifyUrl
+      const url = new URL(callbackUrl)
       if (url.protocol !== 'https:' || url.pathname !== `/api/v1/payments/notify/${provider}` || url.search || url.hash) throw new Error('回调地址不是规定的 HTTPS 地址')
       if ('apiV3Key' in settings) {
         if (Buffer.byteLength(settings.apiV3Key) !== 32) throw new Error('APIv3 密钥须为 32 字节')
         createPrivateKey(settings.privateKey); createPublicKey(settings.publicKey)
-        if (!process.env.WECHAT_MINIPROGRAM_APP_SECRET) throw new Error('缺少微信小程序 AppSecret')
+        if (!settings.appSecret) throw new Error('缺少微信小程序 AppSecret')
       }
       console.log(`ready ${provider} 本地配置可读取（尚未调用真实渠道）`)
     } catch {

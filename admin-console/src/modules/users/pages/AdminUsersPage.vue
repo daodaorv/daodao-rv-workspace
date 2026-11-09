@@ -3,7 +3,7 @@
     <section class="toolbar">
       <div>
         <p class="eyebrow">用户中心</p>
-        <h2>账号与驾驶证审核</h2>
+        <h2>用户账号与风险管理</h2>
       </div>
       <div class="toolbar__actions">
         <el-input v-model="keyword" clearable placeholder="手机号 / 昵称" @keyup.enter="loadUsers" />
@@ -50,13 +50,6 @@
           </div>
         </template>
       </el-table-column>
-      <el-table-column label="驾驶证" min-width="120">
-        <template #default="{ row }">
-          <el-tag :type="row.driverLicense?.status === 'approved' ? 'success' : 'warning'">
-            {{ row.driverLicense?.status || 'missing' }}
-          </el-tag>
-        </template>
-      </el-table-column>
       <el-table-column label="业务摘要" min-width="220">
         <template #default="{ row }">
           订单 {{ row.summary.orderCount }} / 券 {{ row.summary.couponCount }} / 流水 {{ row.summary.walletTransactionCount }}
@@ -65,12 +58,6 @@
       <el-table-column label="操作" min-width="240">
         <template #default="{ row }">
           <el-button link type="primary" @click="showDetail(row)">详情</el-button>
-          <el-button link type="success" :loading="activeUserId === row.id" @click="handleDriverLicense(row, 'approve')">
-            通过驾照
-          </el-button>
-          <el-button link type="danger" :loading="activeUserId === row.id" @click="handleDriverLicense(row, 'reject')">
-            驳回驾照
-          </el-button>
           <el-button link :loading="activeUserId === row.id" @click="handleStatus(row, row.status === 'active' ? 'frozen' : 'active')">
             {{ row.status === 'active' ? '冻结' : '恢复' }}
           </el-button>
@@ -81,7 +68,7 @@
       </el-table-column>
     </el-table>
 
-    <el-drawer v-model="detailVisible" size="560px" title="用户详情">
+    <el-drawer v-model="detailVisible" size="min(560px, 100vw)" title="用户详情">
       <div v-if="selectedUserDetail" class="detail-panel">
         <section class="detail-section detail-section--header">
           <div class="detail-header">
@@ -94,6 +81,7 @@
             </div>
           </div>
         </section>
+        <UserMembershipPanel v-if="detailVisible" :key="selectedUserDetail.id" :account-id="selectedUserDetail.id" />
         <section v-for="section in detailSections" :key="section.key" class="detail-section">
           <h4>{{ section.title }}</h4>
           <div v-if="section.key === 'overview'" class="overview-grid">
@@ -267,8 +255,9 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import UserMembershipPanel from '../components/UserMembershipPanel.vue'
 import { ElAlert, ElButton, ElDialog, ElDrawer, ElForm, ElFormItem, ElInput, ElMessage, ElMessageBox, ElOption, ElRadioButton, ElRadioGroup, ElSelect, ElTable, ElTableColumn, ElTag } from 'element-plus'
-import { createAdminUserWalletFreeze, deductAdminUserWalletFreeze, exportAdminUsers, fetchAdminUserDetail, fetchAdminUsers, releaseAdminUserWalletFreeze, reviewAdminUserDriverLicense, updateAdminUserInviteRelation, updateAdminUserRisk, updateAdminUserStatus } from '@/api/users'
+import { createAdminUserWalletFreeze, deductAdminUserWalletFreeze, exportAdminUsers, fetchAdminUserDetail, fetchAdminUsers, releaseAdminUserWalletFreeze, updateAdminUserInviteRelation, updateAdminUserRisk, updateAdminUserStatus } from '@/api/users'
 import type { AdminInviteRelationAction, AdminUserRecord, AdminUserRiskLevel, AdminUserWalletFreezeLedgerRecord } from '@/api/types/users'
 import {
   buildAdminUserExportPlan,
@@ -279,7 +268,6 @@ import {
   buildAdminUserWalletFreezeDeductPlan,
   buildAdminUserWalletFreezeReleasePlan,
   buildUserDetailSections,
-  buildDriverLicenseReviewPlan,
   evaluateAdminUserLoad,
   normalizeAdminUserDetailPayload,
   normalizeAdminUserListPayload,
@@ -465,25 +453,6 @@ function formatDetailRow(row: unknown) {
   }
 
   return JSON.stringify(row, null, 2)
-}
-
-async function handleDriverLicense(user: AdminUserRecord, action: 'approve' | 'reject') {
-  const plan = buildDriverLicenseReviewPlan({ activeUserId: activeUserId.value, user, action })
-  if (plan.status !== 'ready') {
-    errorMessage.value = '驾驶证当前不可审核'
-    return
-  }
-
-  activeUserId.value = plan.accountId
-  try {
-    await reviewAdminUserDriverLicense({ accountId: plan.accountId, action: plan.action })
-    ElMessage.success('驾驶证审核已提交')
-    await loadUsers()
-  } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : '驾驶证审核失败'
-  } finally {
-    activeUserId.value = ''
-  }
 }
 
 async function handleStatus(user: AdminUserRecord, status: 'active' | 'frozen') {

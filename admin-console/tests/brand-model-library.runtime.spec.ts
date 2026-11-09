@@ -13,7 +13,7 @@ vi.mock('@/api/vehicles', () => ({
 }))
 
 type Profile = {
-  id: string; brand: string; model: string; vehicleType: string; images: string[];
+  id: string; brand: string; model: string; vehicleType: string; rentalBasePriceCents: number; images: string[];
   seats: number; beds: number; dimensions: Record<string, number>; fuelType: string;
   transmission: string; features: string[]; parameters: Record<string, unknown>;
   richContent: null; status: string;
@@ -23,7 +23,7 @@ const secondImage = 'https://media.test/front.png'
 const thirdImage = 'https://media.test/rear.png'
 function profile(id = 'model-1', images = [firstImage, secondImage, thirdImage]): Profile {
   return {
-    id, brand: '测试品牌', model: id, vehicleType: 'motorhome_c', images,
+    id, brand: '测试品牌', model: id, vehicleType: 'motorhome_c', rentalBasePriceCents: 68000, images,
     seats: 4, beds: 2, dimensions: {}, fuelType: '柴油', transmission: '自动',
     features: [], parameters: {}, richContent: null, status: 'active'
   }
@@ -144,6 +144,7 @@ describe('品牌库图片与删除运行时流程', () => {
     button('保存', host).click()
     await vi.waitFor(() => expect(host.querySelector('.brand-model-editor-page')).toBeNull())
     expect(JSON.parse(String(requestCalls('PATCH')[0]?.[1]?.body)).images).toEqual([secondImage, firstImage, thirdImage])
+    expect(JSON.parse(String(requestCalls('PATCH')[0]?.[1]?.body)).rentalBasePriceCents).toBe(68000)
     await vi.waitFor(() => expect(host.querySelector('.el-table__body img')?.getAttribute('src')).toBe(secondImage))
     await openEditor()
     expect(cards().map(card => card.querySelector('img')?.getAttribute('src'))).toEqual([secondImage, firstImage, thirdImage])

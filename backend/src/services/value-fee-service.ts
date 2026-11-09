@@ -89,8 +89,6 @@ export const valueFeeCreateSchema = valueFeeBaseSchema.superRefine(validateValue
 export type ValueFeeCreateInput = z.infer<typeof valueFeeCreateSchema>
 
 const codeAliases: Record<string, string> = {
-  门店服务费: 'store-service',
-  异地还车费: 'cross-store-return',
   保险费: 'insurance',
   附加服务费: 'additional-service',
   整理服务费: 'cleaning-service',

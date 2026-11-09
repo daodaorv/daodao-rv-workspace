@@ -32,6 +32,14 @@
 					</view>
 				</view>
 
+				<view v-if="refundSummaryCard" class="detail-card refund-summary-card">
+					<view class="card-header"><text class="card-title">退款进度</text></view>
+					<view class="fee-item"><text class="fee-name">退款总额</text><text class="fee-amount">¥{{ refundSummaryCard.totalAmount }}</text></view>
+					<view class="fee-item"><text class="fee-name">状态</text><text class="fee-amount">{{ refundSummaryCard.statusText }}</text></view>
+					<view v-if="refundSummaryCard.settlement" class="fee-item"><text class="fee-name">押金退款</text><text class="fee-amount">¥{{ refundSummaryCard.settlement.depositAmount }}</text></view>
+					<view v-if="refundSummaryCard.settlement" class="fee-item"><text class="fee-name">优惠权益返还</text><text class="fee-amount">¥{{ refundSummaryCard.settlement.benefitRefundAmount }}</text></view>
+				</view>
+
 				<view
 					v-if="paymentReviewSummary"
 					class="detail-card payment-review-card"
@@ -170,20 +178,22 @@
 
 						<!-- 房车订单费用明细 -->
 						<template v-else>
+							<view class="fee-item"><text class="fee-name">车辆租金 ({{ duration }}天)</text><text class="fee-amount">¥{{ Number(order.rentalFee || 0).toFixed(2) }}</text></view>
 							<template v-if="order.feeItems && order.feeItems.length">
-								<view v-for="item in order.feeItems" :key="item.feeId || item.name" class="fee-item"><text class="fee-name"><text v-if="item.feeType || item.group" class="fee-group-label">{{ formatFeeGroup(item.feeType || item.group) }} · </text>{{ item.name }}<text v-if="item.quantity && item.quantity > 1"> ×{{ item.quantity }}</text></text><text class="fee-amount">¥{{ Number(item.amount ?? ((item.amountCents || 0) / 100)).toFixed(2) }}</text></view>
+								<view v-for="group in rentalFeeGroups" :key="group.name" class="fee-group">
+									<view class="fee-group-heading"><text>{{ group.name }}</text><text>¥{{ group.total.toFixed(2) }}</text></view>
+									<view v-for="item in group.items" :key="item.feeId || item.name" class="fee-item"><text class="fee-name">{{ item.name }}<text v-if="item.quantity && item.quantity > 1"> ×{{ item.quantity }}</text></text><text class="fee-amount">¥{{ feeItemAmount(item).toFixed(2) }}</text></view>
+								</view>
 							</template>
 							<template v-else>
-							<view class="fee-item">
-								<text class="fee-name">车辆租金 ({{ duration }}天)</text>
-								<text class="fee-amount">¥{{ order.rentalFee || 0 }}</text>
-							</view>
+							<view v-if="order.storeServiceFee > 0" class="fee-item"><text class="fee-name">门店服务 · 门店服务费</text><text class="fee-amount">¥{{ Number(order.storeServiceFee).toFixed(2) }}</text></view>
+							<view v-if="order.crossStoreReturnFee > 0" class="fee-item"><text class="fee-name">门店服务 · 异地还车费</text><text class="fee-amount">¥{{ Number(order.crossStoreReturnFee).toFixed(2) }}</text></view>
 							<view class="fee-item" v-if="order.insuranceFee > 0">
-								<text class="fee-name">保险费用{{ insurancePlanLabel ? ' - ' + insurancePlanLabel : '' }}</text>
+								<text class="fee-name">保障服务 · {{ insurancePlanLabel || '保险费用' }}</text>
 								<text class="fee-amount">¥{{ order.insuranceFee || 0 }}</text>
 							</view>
 							<view class="fee-item" v-if="order.serviceFee > 0">
-								<text class="fee-name">附加服务费{{ additionalServicesLabel ? ' - ' + additionalServicesLabel : '' }}</text>
+								<text class="fee-name">增值服务 · {{ additionalServicesLabel || '服务费用' }}</text>
 								<text class="fee-amount">¥{{ order.serviceFee || 0 }}</text>
 							</view>
 							</template>
@@ -212,7 +222,7 @@
 						<view v-if="order.paymentReconciliation?.refundAmount > 0" class="info-item"><text class="label">待退款</text><text class="value">¥{{ order.paymentReconciliation.refundAmount }}</text></view>
 					</view>
 				</view>
-				<view v-if="order.orderType === 'vehicle' && order.guarantees" class="detail-card"><view class="card-header"><text class="card-title">车辆保证金</text></view><view v-for="item in order.guarantees" :key="item.guaranteeType" class="info-item"><text class="label">{{ item.guaranteeType === 'rental_deposit' ? '车辆保证金' : '违章保证金' }}</text><text class="value">{{ item.status === 'frozen' ? '已支付' : '待支付' }} ¥{{ item.amount }}</text></view></view>
+				<view v-if="order.orderType === 'vehicle' && order.guarantees" class="detail-card"><view class="card-header"><text class="card-title">车辆保证金</text></view><view v-for="item in order.guarantees" :key="item.guaranteeType" class="info-item"><text class="label">{{ item.guaranteeType === 'rental_deposit' ? '车辆保证金' : '违章保证金' }}</text><text class="value">{{ item.status === 'waived' ? '会员资格已减免' : item.status === 'frozen' ? '已支付' : '待支付' }} ¥{{ item.amount }}</text></view></view>
 				<view v-if="order.incidentTopUps?.length" class="detail-card"><view class="card-header"><text class="card-title">异常补款</text></view><view v-for="item in order.incidentTopUps" :key="item.id" class="info-item"><view><text class="label">{{ item.reason }}</text><text class="value">¥{{ item.amount }} · {{ item.status === 'paid' ? '已支付' : '待支付' }}</text></view><button v-if="item.status === 'pending'" class="status-btn primary" @tap="payIncidentTopUp(item)">余额支付</button></view></view>
 
 				<!-- 订单信息 -->
@@ -271,6 +281,7 @@ import dayjs from 'dayjs';
 import { cancelCampsiteBooking, getCampsiteBookingDetail } from '@/api/campsite';
 import { cancelTourBooking, getTourBookingDetail } from '@/api/tour';
 import { getOrderDetail, getOrderGuarantees, getIncidentTopUps, payIncidentTopUpByWallet, cancelOrder as cancelOrderApi } from '@/api/order';
+import { getPaymentStatus } from '@/api/payment';
 import { getStatusConfig, canPayOrder, canCancelOrder } from '@/utils/orderStatus';
 import { buildTransferProofRetryUrl, getTransferProofReviewSummary } from './payment-review';
 import { buildAftersaleSummaryCard, buildAftersaleTimelineCard } from './aftersale-summary';
@@ -308,6 +319,7 @@ const order = ref<any>({
 	contactName: '张三',
 	contactPhone: '13800138000',
 	paymentSummary: null,
+	refundSummary: null,
 	transferProofSubmitted: false,
 	latestTransferProofReviewStatus: null,
 	latestTransferProofReviewRemark: null,
@@ -334,6 +346,10 @@ const normalizeAdditionalServices = (value: any) => {
 };
 
 const rentalFeeGroupLabels: Record<string, string> = {
+	'门店服务': '门店服务',
+	'保障服务': '保障服务',
+	'增值服务': '增值服务',
+	'其他服务': '其他服务',
 	basic_service: '门店服务',
 	protection_service: '保障服务',
 	value_added_service: '增值服务',
@@ -342,6 +358,15 @@ const rentalFeeGroupLabels: Record<string, string> = {
 };
 
 const formatFeeGroup = (group: unknown) => rentalFeeGroupLabels[String(group)] || '其他费用';
+const feeItemAmount = (item: any) => Number(item.amount ?? ((item.amountCents || 0) / 100));
+const rentalFeeGroups = computed(() => {
+	const groups = ['门店服务', '保障服务', '增值服务', '其他服务'];
+	const items = Array.isArray(order.value.feeItems) ? order.value.feeItems : [];
+	return groups.map(name => {
+		const matched = items.filter((item: any) => formatFeeGroup(item.feeType || item.group) === name);
+		return { name, items: matched, total: matched.reduce((sum: number, item: any) => sum + feeItemAmount(item), 0) };
+	}).filter(group => group.items.length);
+});
 
 const applyOrderPayload = (orderData: any) => {
 	const isCampsiteOrder = orderData.orderType === 'campsite';
@@ -400,6 +425,7 @@ const applyOrderPayload = (orderData: any) => {
 		contactPhone: orderData.contactPhone || '未知',
 		vehicleId: orderData.vehicle?.id || '',
 		paymentSummary: orderData.paymentSummary ?? null,
+		refundSummary: orderData.refundSummary ?? null,
 		insurancePlan: orderData.insurancePlan ?? null,
 		insurancePlanName: orderData.insurancePlanName || orderData.insurancePlan?.name || '',
 		additionalServices: normalizeAdditionalServices(orderData.additionalServices),
@@ -426,12 +452,24 @@ const applyOrderPayload = (orderData: any) => {
 };
 
 const fetchAndApplyOrderDetail = async (orderIdOrOrderNo: string) => {
-	const orderData: any =
+	let orderData: any =
 		routeOrderType.value === 'campsite'
 			? await getCampsiteBookingDetail(orderIdOrOrderNo)
 			: routeOrderType.value === 'tour'
 				? (await getTourBookingDetail(orderIdOrOrderNo)).data
 				: await getOrderDetail(orderIdOrOrderNo);
+	const orderStatus = typeof orderData?.status === 'string' ? orderData.status : orderData?.status?.code;
+	if (routeOrderType.value === 'vehicle' && orderStatus === 'pending') {
+		const payment = orderData.paymentSummary;
+		if (payment?.paymentStatus === 'pending' && ['wechat', 'alipay'].includes(payment.paymentMethod) && payment.paymentNo) {
+			try {
+				const latestPayment = await getPaymentStatus(payment.paymentNo);
+				if (latestPayment.status === 'success') orderData = await getOrderDetail(orderIdOrOrderNo);
+			} catch (error) {
+				logger.error('在线支付查单暂不可用', error);
+			}
+		}
+	}
 
 	if (!orderData?.id || !orderData?.orderNo || !orderData?.status) {
 		throw new Error('订单数据不完整');
@@ -527,6 +565,19 @@ const duration = computed(() => {
 
 const canCancel = computed(() => canCancelOrder(order.value.status));
 const canPay = computed(() => canPayOrder(order.value.status));
+const refundSummaryCard = computed(() => {
+	const summary = order.value.refundSummary;
+	if (!summary || !summary.items?.length) return null;
+	const statusText: Record<string, string> = { pending: '待审核', approved: '已审核', processing: '退款处理中', succeeded: '已退款', failed: '退款失败', rejected: '已驳回' };
+	return {
+		totalAmount: Number(summary.totalAmount || 0).toFixed(2),
+		statusText: statusText[summary.latestStatus || ''] || '处理中',
+		settlement: summary.settlement ? {
+			depositAmount: Number(summary.settlement.depositAmount || 0).toFixed(2),
+			benefitRefundAmount: Number(summary.settlement.benefitRefundAmount || 0).toFixed(2)
+		} : null
+	};
+});
 const showStatusActions = computed(() => canCancel.value || canPay.value);
 const paymentReviewSummary = computed(() => getTransferProofReviewSummary(order.value));
 const paymentReviewStatusText = computed(() => {

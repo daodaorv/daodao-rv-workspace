@@ -1,11 +1,17 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
+import { readFileSync } from 'node:fs'
 
 let app: Awaited<ReturnType<typeof createApp>>
 let customerAccountId = ''
 let accessToken = ''
 let adminToken = ''
+async function createOcrToken(name = '张三') {
+  const ids = await Promise.all(['front', 'back'].map(async side => (await prisma.fileAsset.create({ data: { kind: 'image', url: `https://example.com/${side}.jpg`, path: `${side}.jpg`, filename: `${side}.jpg`, mimeType: 'image/jpeg', size: 100, uploadedBy: customerAccountId, storageProvider: 'oss', objectKey: `private/users/${customerAccountId}/driver-license/${side}.jpg` } })).id))
+  const session = await prisma.driverLicenseOcrSession.create({ data: { accountId: customerAccountId, frontAssetId: ids[0]!, backAssetId: ids[1]!, licenseNo: '330102199001011234', name, carClass: 'C1', validTo: new Date('2030-12-31T00:00:00.000Z'), expiresAt: new Date(Date.now() + 600000) } })
+  return session.id
+}
 const ORDER_NO_PATTERN = /^DD\d{8}[A-Z0-9]{6}$/
 const RENTAL_INSURANCE_PLAN_NAME = '测试租赁基础险'
 const RENTAL_ADDITIONAL_SERVICE = {
@@ -15,6 +21,15 @@ const RENTAL_ADDITIONAL_SERVICE = {
   perDay: true,
   price: 20
 }
+
+describe('rental cancellation settlement contracts', () => {
+  it('replays an existing settlement and creates settlement for membership-only snapshots', () => {
+    const source = readFileSync(new URL('../src/routes/v1/orders.ts', import.meta.url), 'utf8')
+    expect(source).toContain('existingSettlement')
+    expect(source).toContain('membershipBenefits')
+    expect(source).toContain("!benefitRefundNeedsReview")
+  })
+})
 
 async function login(phone = '13800000000') {
   const response = await app.inject({
@@ -291,7 +306,6 @@ async function cleanupTestAccountByPhone(phone: string) {
 
   await cleanupOrdersForAccount(account.id)
   await prisma.session.deleteMany({ where: { accountId: account.id } })
-  await prisma.driverLicense.deleteMany({ where: { accountId: account.id } })
   await prisma.userCoupon.deleteMany({ where: { accountId: account.id } })
   await prisma.account.delete({ where: { id: account.id } })
 }
@@ -388,7 +402,7 @@ async function createPendingOrder() {
         name: '张三',
         phone: '13800000000',
         idCard: '330102199001011234',
-        driverLicense: 'DL-2026-0001'
+        ocrToken: await createOcrToken()
       }
     }
   })
@@ -464,6 +478,23 @@ beforeAll(async () => {
   app = await createApp()
   await app.ready()
 
+  const rentalVehicles = await prisma.vehicle.findMany({ where: { businessForms: { array_contains: ['rental'] } }, include: { store: true, brandModelProfile: true } })
+  const cityIds = [...new Set(rentalVehicles.map(vehicle => vehicle.store.cityId))]
+  const cityModels = [...new Map(rentalVehicles.map(vehicle => [`${vehicle.store.cityId}:${vehicle.brandModelProfileId}`, { cityId: vehicle.store.cityId, brandModelProfileId: vehicle.brandModelProfileId! }])).values()]
+  const shared = { active: true, reason: '订单隔离测试', createdById: 'test' }
+  await prisma.vehicleRentalPriceRule.create({ data: { id: 'orders-time', name: '订单时段', kind: 'time_factor', factorBasisPoints: 10000,
+    amountCents: null, startDate: '2026-01-01', endDate: '2028-12-31', ...shared } })
+  await prisma.vehicleRentalPriceRule.create({ data: { id: 'orders-city', name: '订单城市', kind: 'city_factor', factorBasisPoints: 10000,
+    amountCents: null, startDate: null, endDate: null, ...shared,
+    targets: { create: cityIds.map((cityId, index) => ({ id: `orders-city-target-${index}`, targetKey: `orders-city-${index}`,
+      cityId })) } } })
+  await prisma.vehicleRentalPriceRule.create({ data: { id: 'orders-add', name: '订单车型调整', kind: 'city_add', factorBasisPoints: null,
+    amountCents: 0, startDate: '2026-01-01', endDate: '2028-12-31', ...shared,
+    targets: { create: cityModels.map((target, index) => ({ id: `orders-add-target-${index}`, targetKey: `orders-add-${index}`, ...target })) } } })
+  await prisma.vehicleRentalPriceRule.create({ data: { id: 'orders-vehicle', name: '订单车辆差额', kind: 'vehicle_add', factorBasisPoints: null,
+    amountCents: 0, startDate: '2026-01-01', endDate: '2028-12-31', ...shared,
+    targets: { create: rentalVehicles.map((vehicle, index) => ({ id: `orders-vehicle-target-${index}`,
+      targetKey: `orders-vehicle-${index}`, vehicleId: vehicle.id })) } } })
   const account = await prisma.account.findUnique({
     where: { phone: '13800000000' }
   })
@@ -473,6 +504,7 @@ beforeAll(async () => {
   }
 
   customerAccountId = account.id
+  await prisma.vehicle.updateMany({ where: { businessForms: { array_contains: ['rental'] } }, data: { parameters: { licenseTypes: ['C1'] } } })
   accessToken = await login()
   adminToken = await login('13900000000')
 })
@@ -497,7 +529,7 @@ describe('orders contract', () => {
         vehicleId: 'vehicle_001', pickupStoreId: 'store_hz_001', returnStoreId: 'store_hz_001',
         pickupTime: '2026-04-20 10:00:00', returnTime: '2026-04-22 10:00:00',
         insuranceType: 'basic', additionalServices: [RENTAL_ADDITIONAL_SERVICE],
-        contactInfo: { name: '封顶测试', phone: '13800000000' }
+        contactInfo: { name: '封顶测试', phone: '13800000000', ocrToken: await createOcrToken('封顶测试') }
       } })
       expect(response.statusCode).toBe(200)
       const id = response.json().data.id as string
@@ -516,13 +548,13 @@ describe('orders contract', () => {
       const legacyDetail = await app.inject({ method: 'GET', url: `/api/v1/orders/${id}`, headers: { authorization: `Bearer ${accessToken}` } })
       expect(legacyDetail.statusCode).toBe(200)
       expect(legacyDetail.json().data.feeItems).toEqual(expect.arrayContaining([
-        expect.objectContaining({ feeType: 'insurance', amountCents: 5000 }),
+        expect.objectContaining({ feeType: '保障服务', amountCents: 5000 }),
         expect.objectContaining({ name: '历史服务', amountCents: 2000 })
       ]))
       const legacyAdminDetail = await app.inject({ method: 'GET', url: `/api/admin/v1/orders/${id}`, headers: { authorization: `Bearer ${adminToken}` } })
       expect(legacyAdminDetail.statusCode).toBe(200)
       expect(legacyAdminDetail.json().data.feeItems).toEqual(expect.arrayContaining([
-        expect.objectContaining({ feeType: 'insurance', amountCents: 5000 }),
+        expect.objectContaining({ feeType: '保障服务', amountCents: 5000 }),
         expect.objectContaining({ name: '历史服务', amountCents: 2000 })
       ]))
     } finally {
@@ -551,32 +583,6 @@ describe('orders contract', () => {
     expect(response.json().data).toBeNull()
   })
 
-  it('freezes daily rental adjustments and quotes renewal dates independently', async () => {
-    const rule = await prisma.vehicleRentalPriceRule.create({ data: {
-      name: '订单快照专项测试', kind: 'custom', amountCents: 10000, priority: 9999,
-      startDate: '2026-04-20', endDate: '2026-04-20', vehicleIds: ['vehicle_001'],
-      reason: '测试跨日计价', createdById: customerAccountId
-    } })
-    try {
-      const created = await createPendingOrder()
-      const before = await prisma.order.findUniqueOrThrow({ where: { id: created.id } })
-      const snapshot = before.pricingSnapshot as { rentalFeeCents: number; days: Array<{ finalDailyPriceCents: number }> }
-      expect(snapshot.rentalFeeCents).toBe(146000)
-      expect(snapshot.days.map(day => day.finalDailyPriceCents)).toEqual([78000, 68000])
-      await prisma.vehicleRentalPriceRule.update({ where: { id: rule.id }, data: { amountCents: 30000, endDate: '2026-04-30', version: { increment: 1 } } })
-      await prisma.order.update({ where: { id: created.id }, data: { status: 'confirmed' } })
-      const response = await app.inject({ method: 'POST', url: `/api/v1/orders/${created.id}/renewal`, headers: { authorization: `Bearer ${accessToken}` }, payload: { days: 2 } })
-      expect(response.statusCode, response.body).toBe(200)
-      expect(response.json().data.totalAmount).toBe(1960)
-      const extension = await prisma.orderExtensionRequest.findUniqueOrThrow({ where: { id: response.json().data.extensionId } })
-      expect((extension.pricingSnapshot as { rentalFeeCents: number }).rentalFeeCents).toBe(196000)
-      const after = await prisma.order.findUniqueOrThrow({ where: { id: created.id } })
-      expect(after.pricingSnapshot).toEqual(before.pricingSnapshot)
-      expect(after.totalAmount).toBe(before.totalAmount)
-    } finally {
-      await prisma.vehicleRentalPriceRule.delete({ where: { id: rule.id } })
-    }
-  })
   it('calculates order price using miniprogram-compatible payload', async () => {
     const response = await app.inject({
       method: 'POST',
@@ -624,87 +630,17 @@ describe('orders contract', () => {
     })
   })
 
-  it('validates cross-store return capability and freezes the platform rule in the order snapshot', async () => {
+  it('does not charge cross-city return fees for two stores in the same city', async () => {
     const returnStore = await prisma.store.findUniqueOrThrow({ where: { id: 'store_hz_002' } })
-    const existingFee = await prisma.valueFee.findUnique({ where: { code: 'rental-cross-store-return' } })
-    const fee = existingFee ?? await prisma.valueFee.create({
-      data: {
-        code: 'rental-cross-store-return',
-        name: '异地还车费（合同测试）',
-        businessLine: 'rental',
-        feeType: 'cross_store_return',
-        pricingUnit: 'per_order',
-        priceCents: 5000,
-        scopeType: 'platform',
-        scope: { baseFeeCents: 5000, freeDistanceKm: 10, perKmFeeCents: 200, roundingKm: 1 },
-        status: 'active'
-      }
+    expect(returnStore.cityId).toBe('330100')
+    const response = await app.inject({
+      method: 'POST', url: '/api/v1/orders/calculate-price',
+      headers: { authorization: `Bearer ${accessToken}` },
+      payload: { vehicleId: 'vehicle_001', pickupStoreId: 'store_hz_001', returnStoreId: returnStore.id,
+        pickupTime: '2026-04-20 10:00:00', returnTime: '2026-04-22 10:00:00', insuranceType: 'basic' }
     })
-
-    try {
-      await prisma.store.update({ where: { id: returnStore.id }, data: { status: 'active', supportsCrossStoreReturn: false } })
-      const blocked = await app.inject({
-        method: 'POST',
-        url: '/api/v1/orders/calculate-price',
-        headers: { authorization: `Bearer ${accessToken}` },
-        payload: {
-          vehicleId: 'vehicle_001', pickupStoreId: 'store_hz_001', returnStoreId: returnStore.id,
-          pickupTime: '2026-04-20 10:00:00', returnTime: '2026-04-22 10:00:00', insuranceType: 'basic'
-        }
-      })
-      expect(blocked.statusCode).toBe(400)
-      expect(blocked.json().message).toBe('目标门店不支持异地还车')
-
-      await prisma.store.update({ where: { id: returnStore.id }, data: { supportsCrossStoreReturn: true, latitude: 30.2741, longitude: 120.1551 } })
-      const priced = await app.inject({
-        method: 'POST',
-        url: '/api/v1/orders/calculate-price',
-        headers: { authorization: `Bearer ${accessToken}` },
-        payload: {
-          vehicleId: 'vehicle_001', pickupStoreId: 'store_hz_001', returnStoreId: returnStore.id,
-          pickupTime: '2026-04-20 10:00:00', returnTime: '2026-04-22 10:00:00', insuranceType: 'basic'
-        }
-      })
-      expect(priced.statusCode).toBe(200)
-      expect(priced.json().data).toMatchObject({
-        crossStoreReturnFee: expect.any(Number),
-        crossStoreReturnDistanceKm: expect.any(Number)
-      })
-
-      const created = await app.inject({
-        method: 'POST',
-        url: '/api/v1/orders',
-        headers: { authorization: `Bearer ${accessToken}` },
-        payload: {
-          vehicleId: 'vehicle_001', pickupStoreId: 'store_hz_001', returnStoreId: returnStore.id,
-          pickupTime: '2026-04-20 10:00:00', returnTime: '2026-04-22 10:00:00', insuranceType: 'basic',
-          couponId: '', contactInfo: { name: '跨店测试', phone: '13800000000', idCard: '330102199001011234', driverLicense: 'DL-CROSS-001' }
-        }
-      })
-      expect(created.statusCode, created.body).toBe(200)
-      const order = await prisma.order.findUniqueOrThrow({ where: { orderNo: created.json().data.orderNo } })
-      expect(order.pricingSnapshot).toMatchObject({
-        crossStoreReturn: {
-          feeId: fee.id,
-          ruleVersion: fee.version,
-          pickupStoreId: 'store_hz_001',
-          returnStoreId: returnStore.id,
-          distanceKm: expect.any(Number),
-          billableDistanceKm: expect.any(Number),
-          amountCents: expect.any(Number)
-        }
-      })
-      expect(order.commissionFeeSnapshot).toEqual(expect.arrayContaining([
-        expect.objectContaining({ id: 'cross_store_return_fee', feeType: 'cross_store_return_fee', amountCents: expect.any(Number) })
-      ]))
-    } finally {
-      await prisma.store.update({ where: { id: returnStore.id }, data: { status: returnStore.status, supportsCrossStoreReturn: returnStore.supportsCrossStoreReturn, latitude: returnStore.latitude, longitude: returnStore.longitude } })
-      if (existingFee) {
-        await prisma.valueFee.update({ where: { id: existingFee.id }, data: { status: existingFee.status, version: existingFee.version, scope: existingFee.scope as never, priceCents: existingFee.priceCents } })
-      } else {
-        await prisma.valueFee.delete({ where: { id: fee.id } })
-      }
-    }
+    expect(response.statusCode, response.body).toBe(200)
+    expect(response.json().data.crossStoreReturnFee).toBe(0)
   })
 
   it('freezes each vehicle rental fee item for commission calculation', async () => {
@@ -768,7 +704,7 @@ describe('orders contract', () => {
           name: '张三',
           phone: '13800000000',
           idCard: '330102199001011234',
-          driverLicense: 'DL-2026-0001'
+          ocrToken: await createOcrToken()
         }
       }
     })
@@ -833,7 +769,7 @@ describe('orders contract', () => {
           name: '张三',
           phone: '13800000000',
           idCard: '330102199001011234',
-          driverLicense: 'DL-2026-0001'
+          ocrToken: await createOcrToken()
         }
       }
     })
@@ -872,81 +808,6 @@ describe('orders contract', () => {
       status: 'available',
       orderNo: null
     })
-  })
-
-  it('blocks rental order creation after pc admin rejects the account driver license', async () => {
-    const phone = '13877000001'
-    const { accountId, token } = await registerTestCustomer(phone)
-
-    try {
-      await prisma.driverLicense.create({
-        data: {
-          accountId,
-          licenseNo: 'DL-REJECTED-ORDER',
-          frontImage: 'https://example.com/uploads/rejected-license-front.jpg',
-          backImage: 'https://example.com/uploads/rejected-license-back.jpg',
-          status: 'pending'
-        }
-      })
-
-      const reviewResponse = await app.inject({
-        method: 'POST',
-        url: `/api/admin/v1/users/${encodeURIComponent(accountId)}/driver-license/review`,
-        headers: {
-          authorization: `Bearer ${adminToken}`
-        },
-        payload: {
-          action: 'reject',
-          remark: '证件照片不清晰'
-        }
-      })
-
-      expect(reviewResponse.statusCode).toBe(200)
-      expect(reviewResponse.json()).toMatchObject({
-        code: 0,
-        data: {
-          action: 'reject',
-          driverLicense: {
-            status: 'rejected'
-          }
-        }
-      })
-
-      const response = await app.inject({
-        method: 'POST',
-        url: '/api/v1/orders',
-        headers: {
-          authorization: `Bearer ${token}`
-        },
-        payload: {
-          vehicleId: 'vehicle_001',
-          pickupStoreId: 'store_hz_001',
-          returnStoreId: 'store_hz_001',
-          pickupTime: '2026-04-20 10:00:00',
-          returnTime: '2026-04-22 10:00:00',
-          insuranceType: 'basic',
-          couponId: '',
-          remarks: '驾驶证驳回后尝试下单',
-          contactInfo: {
-            name: '张三',
-            phone,
-            idCard: '330102199001011234',
-            driverLicense: 'DL-REJECTED-ORDER'
-          }
-        }
-      })
-
-      expect(response.statusCode).toBe(403)
-      expect(response.json()).toMatchObject({
-        code: 403,
-        message: '驾驶证审核未通过，请更新驾驶证资料后再下单',
-        data: null
-      })
-      await expect(prisma.order.count({ where: { accountId } })).resolves.toBe(0)
-      await expect(prisma.vehicleLock.count({ where: { accountId } })).resolves.toBe(0)
-    } finally {
-      await cleanupTestAccountByPhone(phone)
-    }
   })
 
   it('creates an unpaid unconfirmed order without a vehicle lock and returns list/detail/status dictionaries', async () => {

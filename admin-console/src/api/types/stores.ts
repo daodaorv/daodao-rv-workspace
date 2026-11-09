@@ -14,6 +14,7 @@ export interface StoreItem {
   storeType?: 'direct' | 'agency' | 'partner' | (string & {})
   ownerPartnerId?: string | null
   ownerPartner?: AdminStoreOwnerPartner | null
+  rentalServiceFeeCents?: number | null
   supportsCrossStoreReturn?: boolean
   name: string
   address: string
@@ -76,24 +77,6 @@ export interface AdminStoreServiceCapability {
   description?: string
 }
 
-export interface AdminStoreServiceFeeRule {
-  code: string
-  name: string
-  amount: number
-  unit: string
-  enabled: boolean
-  description?: string
-}
-
-export interface AdminStoreCrossStoreReturnRules {
-  enabled: boolean
-  pricingMode: string
-  baseFee: number
-  perKmFee: number
-  freeDistanceKm: number
-  description?: string
-}
-
 export interface AdminStoreNotificationReceiver {
   accountId?: string
   name: string
@@ -139,8 +122,6 @@ export interface AdminStoreRecord extends StoreItem {
   reviewCount: number
   serviceArea: AdminStoreServiceArea
   serviceCapabilities: AdminStoreServiceCapability[]
-  serviceFeeRules: AdminStoreServiceFeeRule[]
-  crossStoreReturnRules: AdminStoreCrossStoreReturnRules
   notificationReceivers: AdminStoreNotificationReceiver[]
   defaultAssignees: AdminStoreDefaultAssignee[]
   auditLogs: AdminStoreAuditLog[]
@@ -183,6 +164,7 @@ export interface CreateAdminStoreParams extends Omit<UpdateAdminStoreConfigurati
   cityId: string
   storeType?: 'direct' | 'agency' | 'partner' | (string & {})
   ownerPartnerId?: string | null
+  rentalServiceFeeCents?: number | null
   supportsCrossStoreReturn?: boolean
   name: string
   address: string
@@ -210,6 +192,7 @@ export interface UpdateAdminStoreProfileParams {
   cityId?: string
   storeType?: 'direct' | 'agency' | 'partner' | (string & {})
   ownerPartnerId?: string | null
+  rentalServiceFeeCents?: number | null
   supportsCrossStoreReturn?: boolean
   name?: string
   address?: string

@@ -1,4 +1,4 @@
-import type { AdminStoreAuditLog, AdminStoreListPayload, AdminStoreRecord, AdminStoreCrossStoreReturnRules, AdminStoreDefaultAssignee, AdminStoreNotificationReceiver, AdminStoreServiceArea, AdminStoreServiceCapability, AdminStoreServiceFeeRule, AdminStoreSummary, CityItem, CreateAdminStoreParams, UpdateAdminCityParams, StoreItem, UpdateAdminStoreConfigurationParams, UpdateAdminStoreProfileParams, UpdateAdminStoreStatusParams } from '@/api/types/stores'
+import type { AdminStoreAuditLog, AdminStoreListPayload, AdminStoreRecord, AdminStoreDefaultAssignee, AdminStoreNotificationReceiver, AdminStoreServiceArea, AdminStoreServiceCapability, AdminStoreSummary, CityItem, CreateAdminStoreParams, UpdateAdminCityParams, StoreItem, UpdateAdminStoreConfigurationParams, UpdateAdminStoreProfileParams, UpdateAdminStoreStatusParams } from '@/api/types/stores'
 import type { PaginationPayload } from '@/api/types/shared'
 
 type UnsafeRecord = Record<string, unknown>
@@ -51,6 +51,7 @@ export type AdminStoreTableRowDisplay = StoreTableRowDisplay & {
 export type AdminStoreProfileForm = {
   storeType: string
   ownerPartnerId?: string | null
+  rentalServiceFeeYuan?: number | null
   supportsCrossStoreReturn?: boolean
   address: string
   phone: string
@@ -277,40 +278,6 @@ function normalizeServiceCapabilities(value: unknown): AdminStoreServiceCapabili
   })
 }
 
-function normalizeServiceFeeRules(value: unknown): AdminStoreServiceFeeRule[] {
-  return normalizeObjectArray(value, (item) => {
-    const code = normalizeString(item.code)
-    const name = normalizeString(item.name)
-    const unit = normalizeString(item.unit)
-    const amount = normalizeNonNegativeNumber(item.amount)
-    if (!code || !name || !unit || normalizeNumber(item.amount) < 0) {
-      return null
-    }
-
-    return {
-      code,
-      name,
-      amount,
-      unit,
-      enabled: normalizeBoolean(item.enabled, true),
-      description: normalizeString(item.description)
-    }
-  })
-}
-
-function normalizeCrossStoreReturnRules(value: unknown): AdminStoreCrossStoreReturnRules {
-  const source = isPlainRecord(value) ? value : {}
-
-  return {
-    enabled: normalizeBoolean(source.enabled),
-    pricingMode: normalizeString(source.pricingMode) || 'fixed',
-    baseFee: normalizeNonNegativeNumber(source.baseFee),
-    perKmFee: normalizeNonNegativeNumber(source.perKmFee),
-    freeDistanceKm: normalizeNonNegativeNumber(source.freeDistanceKm),
-    description: normalizeString(source.description)
-  }
-}
-
 function normalizeServiceArea(value: unknown): AdminStoreServiceArea {
   const source = isPlainRecord(value) ? value : {}
 
@@ -385,8 +352,6 @@ export function normalizeAdminStoreConfiguration(value: unknown) {
   return {
     mallViewingCapacity: typeof source.mallViewingCapacity === 'number' && Number.isInteger(source.mallViewingCapacity) && source.mallViewingCapacity >= 1 && source.mallViewingCapacity <= 50 ? source.mallViewingCapacity : 1,
     serviceCapabilities: normalizeServiceCapabilities(source.serviceCapabilities),
-    serviceFeeRules: normalizeServiceFeeRules(source.serviceFeeRules),
-    crossStoreReturnRules: normalizeCrossStoreReturnRules(source.crossStoreReturnRules),
     notificationReceivers: normalizeNotificationReceivers(source.notificationReceivers),
     defaultAssignees: normalizeDefaultAssignees(source.defaultAssignees)
   }
@@ -488,6 +453,7 @@ export function normalizeStorePayload(item: unknown): StoreItem {
     storeType: normalizeStoreType(source.storeType),
     ...(Object.prototype.hasOwnProperty.call(source, 'ownerPartnerId') ? { ownerPartnerId: typeof source.ownerPartnerId === 'string' ? source.ownerPartnerId : null } : {}),
     ...(Object.prototype.hasOwnProperty.call(source, 'supportsCrossStoreReturn') ? { supportsCrossStoreReturn: normalizeBoolean(source.supportsCrossStoreReturn) } : {}),
+    ...(Object.prototype.hasOwnProperty.call(source, 'rentalServiceFeeCents') ? { rentalServiceFeeCents: typeof source.rentalServiceFeeCents === 'number' ? source.rentalServiceFeeCents : null } : {}),
     name: normalizeString(source.name),
     address: normalizeString(source.address),
     phone: normalizeString(source.phone),
@@ -682,6 +648,7 @@ export function createAdminStoreConfigurationSummaryDisplay(store: AdminStoreRec
 export function createAdminStoreProfileForm(store: AdminStoreRecord | null | undefined): AdminStoreProfileForm {
   if (!store) {
     return {
+      rentalServiceFeeYuan: null,
       address: '',
       storeType: 'direct',
       phone: '',
@@ -703,6 +670,7 @@ export function createAdminStoreProfileForm(store: AdminStoreRecord | null | und
   const services = normalizedStore.services ?? []
 
   return {
+    rentalServiceFeeYuan: normalizedStore.rentalServiceFeeCents == null ? null : normalizedStore.rentalServiceFeeCents / 100,
     address: normalizedStore.address,
     storeType: normalizeStoreType(normalizedStore.storeType),
     ...(Object.prototype.hasOwnProperty.call(normalizedStore, 'ownerPartnerId') ? { ownerPartnerId: normalizedStore.ownerPartnerId ?? null } : {}),
@@ -723,40 +691,11 @@ export function createAdminStoreProfileForm(store: AdminStoreRecord | null | und
 
 export function createSystemStoreFeeSummaryDisplay(storeFee: unknown): SystemStoreFeeSummaryDisplay {
   const normalized = isPlainRecord(storeFee) ? storeFee : {}
-  const enabled = normalizeBoolean(normalized.enabled, true)
-  const unitLabels: Record<string, string> = {
-    per_order: '单',
-    per_day: '天',
-    per_km: '公里',
-    per_person: '人'
-  }
-  const serviceFeeRules = Array.isArray(normalized.serviceFeeRules)
-    ? normalized.serviceFeeRules
-        .filter(isPlainRecord)
-        .filter((item) => normalizeBoolean(item.enabled, true))
-        .map((item) => {
-          const unit = normalizeString(item.unit) || 'per_order'
-          const amount = `${normalizeNumber(item.amount)}元`
-          const price = unit === 'fixed' ? `${amount}（固定金额）` : `${amount}/${unitLabels[unit] || (/[\u4e00-\u9fff]/.test(unit) ? unit : '其他单位')}`
-          return `${normalizeString(item.name) || normalizeString(item.code)} ${price}`
-        })
-        .filter(Boolean)
-    : []
-  const crossStoreReturnRules = isPlainRecord(normalized.crossStoreReturnRules) ? normalized.crossStoreReturnRules : {}
-  const pricingMode = normalizeString(crossStoreReturnRules.pricingMode) || 'fixed'
-  const crossStoreReturnText = !enabled || !normalizeBoolean(crossStoreReturnRules.enabled)
-    ? '未启用'
-    : pricingMode === 'distance'
-      ? `按距离计费：基础费 ${normalizeNumber(crossStoreReturnRules.baseFee)}元，前 ${normalizeNumber(crossStoreReturnRules.freeDistanceKm)}公里免费，超出部分 ${normalizeNumber(crossStoreReturnRules.perKmFee)}元/公里`
-      : pricingMode === 'fixed'
-        ? `固定金额：${normalizeNumber(crossStoreReturnRules.baseFee)}元`
-        : '其他计费方式，请到增值费用中心核对'
-
   return {
-    enabledText: enabled ? '启用' : '停用',
-    serviceFeeText: enabled && serviceFeeRules.length ? serviceFeeRules.join(' / ') : '暂无启用费用',
-    crossStoreReturnText,
-    description: normalizeString(normalized.description)
+    enabledText: '系统配置',
+    serviceFeeText: '按取车门店配置收取',
+    crossStoreReturnText: `${normalizeNumber(normalized.perKmFeeCents) / 100}元/公里`,
+    description: '使用地图驾车路线距离计算，默认不参与所有分润和优惠'
   }
 }
 
@@ -847,6 +786,7 @@ export function buildAdminStoreUpdatePlan(options: {
 
   const payload: UpdateAdminStoreProfileParams = {
     storeId,
+    ...(Object.prototype.hasOwnProperty.call(form, 'rentalServiceFeeYuan') ? { rentalServiceFeeCents: typeof form.rentalServiceFeeYuan === 'number' ? Math.round(form.rentalServiceFeeYuan * 100) : null } : {}),
     storeType: normalizeStoreType(form.storeType),
     ...(Object.prototype.hasOwnProperty.call(form, 'ownerPartnerId') ? { ownerPartnerId: typeof form.ownerPartnerId === 'string' && form.ownerPartnerId ? form.ownerPartnerId : null } : {}),
     ...(Object.prototype.hasOwnProperty.call(form, 'supportsCrossStoreReturn') ? { supportsCrossStoreReturn: normalizeBoolean(form.supportsCrossStoreReturn) } : {}),
@@ -919,6 +859,7 @@ export function buildAdminStoreCreatePlan(options: {
 
   const payload: CreateAdminStoreParams = {
     cityId,
+    ...(Object.prototype.hasOwnProperty.call(form, 'rentalServiceFeeYuan') ? { rentalServiceFeeCents: typeof form.rentalServiceFeeYuan === 'number' ? Math.round(form.rentalServiceFeeYuan * 100) : null } : {}),
     storeType: normalizeStoreType(form.storeType),
     ...(Object.prototype.hasOwnProperty.call(form, 'ownerPartnerId') ? { ownerPartnerId: typeof form.ownerPartnerId === 'string' && form.ownerPartnerId ? form.ownerPartnerId : null } : {}),
     ...(Object.prototype.hasOwnProperty.call(form, 'supportsCrossStoreReturn') ? { supportsCrossStoreReturn: normalizeBoolean(form.supportsCrossStoreReturn) } : {}),

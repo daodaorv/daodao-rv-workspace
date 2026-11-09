@@ -84,51 +84,49 @@
             </div>
             <small>{{ formatUpdatedMeta(mapSetting.updatedAt, mapSetting.updatedById) }}</small>
           </header>
+          <div class="map-pool-summary">
+            <span>健康 {{ mapHealth.availableCount }} 个 · 异常 {{ mapHealth.keys.filter((key) => key.enabled && key.status === 'unhealthy').length }} 个</span>
+            <span>PC 地图、地址解析、逆地理编码和驾车路线共用此 Key 池</span>
+            <el-button type="primary" @click="openMapKeyEditor()">添加 Key</el-button>
+          </div>
+          <el-alert v-if="mapHealth.keys.length && !mapHealth.availableCount" title="全部地图 Key 不可用，请检查腾讯控制台与系统通知" type="error" :closable="false" />
+          <el-alert v-else-if="mapHealth.keys.some((key) => key.enabled && ['invalid', 'permission', 'rate_limit'].includes(key.errorType || ''))" title="部分地图 Key 无效、权限不足或调用受限，请检查下方状态与系统通知" type="warning" :closable="false" />
+          <div class="map-key-table-wrap">
+            <table class="map-key-table" aria-label="腾讯地图 Key 状态">
+              <thead><tr><th>名称</th><th>Key</th><th>状态</th><th>连续失败</th><th>最近检测</th><th>错误类型</th><th>操作</th></tr></thead>
+              <tbody>
+                <tr v-for="key in mapHealth.keys" :key="key.id">
+                  <td>{{ key.name }}</td><td>{{ key.maskedKey }}</td>
+                  <td><el-tag :type="!key.enabled ? 'info' : key.status === 'healthy' ? 'success' : 'danger'">{{ !key.enabled ? '停用' : key.status === 'healthy' ? '健康' : '异常' }}</el-tag></td>
+                  <td>{{ key.consecutiveFailures }}/5</td><td>{{ key.lastCheckedAt || '尚未检测' }}</td><td>{{ mapErrorLabel(key.errorType) }}</td>
+                  <td class="map-key-table__actions"><el-button link type="primary" @click="openMapKeyEditor(key.id)">编辑</el-button><el-button link type="danger" @click="removeMapKey(key.id)">删除</el-button></td>
+                </tr>
+                <tr v-if="!mapHealth.keys.length"><td colspan="7" class="map-key-table__empty">尚未配置腾讯地图 Key</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="muted">请求随机选择健康 Key，失败后尝试其他健康 Key。请在腾讯控制台启用所需能力，并将 WebService 域名白名单留空；此处不配置签名或 SK。</p>
+          <div class="settings-card__footer"><el-button :loading="loadingMapHealth" @click="loadMapHealth">刷新状态</el-button></div>
+        </section>
+        <el-dialog v-model="mapKeyDialogVisible" :title="mapEditingId ? '编辑腾讯地图 Key' : '添加腾讯地图 Key'" width="500px">
+          <el-form-item label="名称"><el-input v-model="mapKeyDraft.name" maxlength="60" placeholder="例如：备用 Key 1" /></el-form-item>
+          <el-form-item label="Key"><el-input v-model="mapKeyDraft.key" type="password" show-password :placeholder="mapEditingId ? '留空表示不修改 Key' : '请输入腾讯地图 Key'" /></el-form-item>
+          <el-form-item label="启用"><el-switch v-model="mapKeyDraft.enabled" /></el-form-item>
+          <el-form-item label="变更原因"><el-input v-model="mapDialogReason" type="textarea" :rows="3" maxlength="200" placeholder="请填写本次地图 Key 变更原因" /></el-form-item>
+          <p v-if="mapDialogError" class="form-error">{{ mapDialogError }}</p>
+          <template #footer><el-button @click="mapKeyDialogVisible = false">取消</el-button><el-button type="primary" :loading="savingCategory === 'map'" @click="saveMapKey">保存并检测</el-button></template>
+        </el-dialog>
+      </el-tab-pane>
 
+      <el-tab-pane label="异地还车费用" name="store_fee">
+        <section class="settings-card">
+          <header class="settings-card__header"><div><h3>异地还车收费规则</h3><p>用户开启异地还车且取还车城市不同时，按地图驾车路线距离计算。</p></div><small>{{ formatUpdatedMeta(storeFeeSetting.updatedAt, storeFeeSetting.updatedById) }}</small></header>
           <div class="form-grid">
-            <el-form-item label="服务商">
-              <el-select v-model="mapConfig.provider">
-                <el-option label="高德地图（历史配置）" value="amap" />
-                <el-option label="腾讯地图" value="tencent" />
-              </el-select>
-              <small class="muted">选择腾讯地图并填写对应 Key；历史配置不会自动覆盖。</small>
-            </el-form-item>
-            <el-form-item label="默认区域提示">
-              <el-input v-model="mapConfig.regionHint" placeholder="如：杭州 / 中国" />
-            </el-form-item>
-            <el-form-item label="WebService Key" class="form-grid__full">
-              <el-input v-model="mapConfig.webServiceKey" type="password" show-password placeholder="请输入地图服务 WebService Key" />
-            </el-form-item>
-            <el-form-item label="JavaScript API Key" class="form-grid__full">
-              <el-input v-model="mapConfig.javascriptApiKey" type="password" show-password placeholder="用于 PC 门店地图预览，域名白名单限制" />
-              <small class="muted">这是浏览器 JavaScript API GL 专用 Key，与 WebService Key 分开配置。该接口不支持 sig/SK 签名，请在腾讯地图控制台配置域名白名单。</small>
-            </el-form-item>
-            <el-form-item label="安全密钥" class="form-grid__full">
-              <el-input v-model="mapConfig.securityJsCode" type="password" show-password placeholder="仅用于历史高德安全参数" />
-            </el-form-item>
-            <el-form-item label="腾讯 WebService 签名校验" class="form-grid__full">
-              <el-switch v-model="mapConfig.tencentSignatureEnabled" />
-              <small class="muted">开启后由后端按腾讯 WebService 规则生成 sig；SK 仅保存在服务端，不会下发浏览器。</small>
-            </el-form-item>
-            <el-form-item label="腾讯 WebService SK" class="form-grid__full">
-              <el-input v-model="mapConfig.tencentWebServiceSk" type="password" show-password placeholder="腾讯地图控制台 WebService 签名密钥" />
-            </el-form-item>
-            <el-form-item label="启用地址解析" class="form-grid__full">
-              <el-switch v-model="mapConfig.geocodeEnabled" />
-            </el-form-item>
+            <el-form-item label="每公里单价"><el-input-number v-model="crossReturnPriceYuan" :min="0" :precision="2" :step="0.1" aria-label="异地还车每公里单价" /><span class="muted">元／公里</span></el-form-item>
+            <el-form-item label="距离来源"><span>地图驾车路线距离，复用地图服务配置</span></el-form-item>
+            <el-form-item label="分润与优惠" class="form-grid__full"><span>默认不参与所有分润和优惠</span></el-form-item>
           </div>
-
-          <div class="settings-card__footer">
-            <el-input
-              v-model="reasonByCategory.map"
-              type="textarea"
-              :rows="2"
-              placeholder="请填写本次变更原因，例如：切换高德地图服务并补充门店地址解析 Key"
-            />
-            <el-button type="primary" :loading="savingCategory === 'map'" @click="saveCategory('map', mapConfig)">
-              保存地图配置
-            </el-button>
-          </div>
+          <div class="settings-card__footer"><el-input v-model="reasonByCategory.store_fee" type="textarea" :rows="2" placeholder="请填写本次费用配置变更原因" /><el-button type="primary" :loading="savingCategory === 'store_fee'" @click="saveCategory('store_fee', storeFeeConfig)">保存费用配置</el-button></div>
         </section>
       </el-tab-pane>
 
@@ -193,38 +191,47 @@
           </header>
 
           <div class="form-grid">
-            <el-form-item label="启用微信">
-              <el-switch v-model="wechatConfig.enabled" />
+            <el-form-item label="启用微信支付"><el-switch v-model="wechatConfig.enabled" /></el-form-item>
+            <el-form-item label="商户号"><el-input v-model="wechatConfig.mchId" placeholder="微信支付商户号" /></el-form-item>
+            <el-form-item label="小程序 AppID"><el-input v-model="wechatConfig.appId" placeholder="用户端小程序 AppID" /></el-form-item>
+            <el-form-item label="小程序 AppSecret"><el-input v-model="wechatConfig.appSecret" type="password" show-password placeholder="用于换取付款人 OpenID" /></el-form-item>
+            <el-form-item label="APIv3 密钥" class="form-grid__full">
+              <el-input v-model="wechatConfig.apiV3Key" type="password" show-password placeholder="商户平台设置的 32 位 APIv3 密钥" />
+              <small class="muted">用于解密支付和退款通知；旧版 APIv2 支付密钥不能代填。</small>
             </el-form-item>
-            <el-form-item label="应用 AppId">
-              <el-input v-model="wechatConfig.appId" placeholder="请输入微信 AppId" />
+            <el-form-item label="公网回调域名" class="form-grid__full">
+              <el-input v-model="wechatConfig.callbackOrigin" placeholder="https://pay.example.com" />
+              <small class="muted">填写公网 HTTPS 域名即可，支付、退款和转账通知路径由系统生成。</small>
             </el-form-item>
-            <el-form-item label="小程序 AppSecret">
-              <el-input v-model="wechatConfig.appSecret" type="password" show-password placeholder="用于服务端 wx.login 换取用户身份" />
-            </el-form-item>
-            <el-form-item label="商户号">
-              <el-input v-model="wechatConfig.mchId" placeholder="请输入微信商户号" />
-            </el-form-item>
-            <el-form-item label="证书序列号">
-              <el-input v-model="wechatConfig.certSerialNo" placeholder="请输入证书序列号" />
-            </el-form-item>
-            <el-form-item label="API V3 Key" class="form-grid__full">
-              <el-input v-model="wechatConfig.apiV3Key" type="password" show-password placeholder="请输入 API V3 Key" />
-            </el-form-item>
-            <el-form-item label="回调地址" class="form-grid__full">
-              <el-input v-model="wechatConfig.notifyUrl" placeholder="请输入微信支付回调地址" />
-            </el-form-item>
-            <el-form-item label="退款回调地址" class="form-grid__full">
-              <el-input v-model="wechatConfig.refundNotifyUrl" placeholder="请输入微信退款回调地址" />
-              <small class="muted">微信退款结果通知：/api/v1/refunds/notify/wechat</small>
+            <el-form-item label="微信支付公钥 ID" class="form-grid__full">
+              <el-input v-model="wechatConfig.publicKeyId" placeholder="PUB_KEY_ID_ 开头，来自微信支付商户平台" />
             </el-form-item>
           </div>
-
+          <section class="wechat-materials" aria-label="微信支付证书和公钥">
+            <h4>上传 PEM 文件</h4>
+            <p class="muted">商户 API 证书和私钥必须配套；证书序列号由系统读取，无需手填。微信支付公钥用于验证接口应答和回调。</p>
+            <div class="wechat-file-grid">
+              <label>商户 API 证书 apiclient_cert.pem
+                <input type="file" accept=".pem" @change="onWechatFileChange($event, 'merchantCert')" />
+                <small>{{ wechatFiles.merchantCert?.name || wechatConfig.merchantCert?.fileName || '未上传' }}</small>
+              </label>
+              <label>商户 API 私钥 apiclient_key.pem
+                <input type="file" accept=".pem" @change="onWechatFileChange($event, 'merchantKey')" />
+                <small>{{ wechatFiles.merchantKey?.name || wechatConfig.merchantKey?.fileName || '未上传' }}</small>
+              </label>
+              <label>微信支付公钥 pub_key.pem
+                <input type="file" accept=".pem" @change="onWechatFileChange($event, 'wechatPublicKey')" />
+                <small>{{ wechatFiles.wechatPublicKey?.name || wechatConfig.wechatPublicKey?.fileName || '未上传' }}</small>
+              </label>
+            </div>
+            <small v-if="wechatConfig.merchantCert" class="muted">已读取商户证书序列号：{{ wechatConfig.merchantCert.serialNo }}</small>
+          </section>
           <div class="settings-card__footer">
-            <el-input v-model="reasonByCategory.wechat" type="textarea" :rows="2" placeholder="请填写微信配置变更原因" />
-            <el-button type="primary" :loading="savingCategory === 'wechat'" @click="saveCategory('wechat', wechatConfig)">
-              保存微信配置
-            </el-button>
+            <el-input v-model="wechatReason" type="textarea" :rows="2" placeholder="请填写本次配置变更原因" />
+            <el-alert v-if="wechatError" type="error" :closable="false" :title="wechatError" />
+            <el-button type="primary" :loading="savingWechat" @click="saveWechat">保存微信支付配置</el-button>
+            <el-button :loading="checkingWechat" @click="checkWechat">检测微信连接</el-button>
+            <small class="muted">保存后检测；使用微信支付官方测试接口，不创建订单或扣款。</small>
           </div>
         </section>
       </el-tab-pane>
@@ -463,11 +470,12 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import {
   ElAlert,
   ElButton,
+  ElDialog,
   ElFormItem,
   ElInput,
   ElMessage,
@@ -479,8 +487,8 @@ import {
   ElTag,
   ElTabs
 } from 'element-plus'
-import { clearSystemTestData, fetchSystemSettings, seedSystemTestData, updateSystemSetting } from '@/api/system'
-import type { SystemAlipaySettings, SystemMapSettings, SystemNotificationSettings, SystemOssSettings, SystemPaymentSettings, SystemTelematicsSettings, SystemSettingsCategory, SystemWechatSettings } from '@/api/types/system'
+import { checkWechatConnection, clearSystemTestData, fetchMapKeyHealth, fetchSystemSettings, saveWechatConnection, seedSystemTestData, updateSystemSetting } from '@/api/system'
+import type { MapKeyHealthPayload, SystemAlipaySettings, SystemMapSettings, SystemNotificationSettings, SystemOssSettings, SystemPaymentSettings, SystemTelematicsSettings, SystemSettingsCategory, SystemWechatSettings } from '@/api/types/system'
 import {
   buildSystemSettingsSavePlan,
   buildSystemTestDataActionPlan,
@@ -494,7 +502,7 @@ const loading = ref(false)
 
 const errorMessage = ref('')
 const route = useRoute()
-const activeTab = ref<SystemSettingsCategory>(route.query.tab === 'oss' ? String(route.query.tab) as SystemSettingsCategory : 'map')
+const activeTab = ref<SystemSettingsCategory>(['oss', 'store_fee'].includes(String(route.query.tab)) ? String(route.query.tab) as SystemSettingsCategory : 'map')
 const savingCategory = ref('')
 const runningTestDataAction = ref('')
 const testDataReason = ref('')
@@ -502,6 +510,7 @@ const testDataResultMessage = ref('')
 const testDataDomainSummaries = ref<SystemTestDataDomainReadiness[]>([])
 
 const mapSetting = ref(normalizeSystemSettingsPayload({}).map)
+const storeFeeSetting = ref(normalizeSystemSettingsPayload({}).store_fee)
 const paymentSetting = ref(normalizeSystemSettingsPayload({}).payment)
 const wechatSetting = ref(normalizeSystemSettingsPayload({}).wechat)
 const alipaySetting = ref(normalizeSystemSettingsPayload({}).alipay)
@@ -510,8 +519,24 @@ const ossSetting = ref(normalizeSystemSettingsPayload({}).oss)
 const telematicsSetting = ref(normalizeSystemSettingsPayload({}).telematics)
 
 const mapConfig = reactive<SystemMapSettings>({ ...mapSetting.value.config })
+const mapHealth = ref<MapKeyHealthPayload>({ keys: [], availableCount: 0 })
+const loadingMapHealth = ref(false)
+const mapKeyDialogVisible = ref(false)
+const mapEditingId = ref<string | null>(null)
+const mapKeyDraft = reactive({ name: '', key: '', enabled: true })
+const mapDialogReason = ref('')
+const mapDialogError = ref('')
+const storeFeeConfig = reactive({ ...storeFeeSetting.value.config })
+const crossReturnPriceYuan = computed({ get: () => storeFeeConfig.perKmFeeCents / 100, set: (value: number) => { storeFeeConfig.perKmFeeCents = Math.round(value * 100) } })
 const paymentConfig = reactive<SystemPaymentSettings>({ ...paymentSetting.value.config })
 const wechatConfig = reactive<SystemWechatSettings>({ ...wechatSetting.value.config })
+const wechatFiles = reactive<{ merchantCert: File | null; merchantKey: File | null; wechatPublicKey: File | null }>({
+  merchantCert: null, merchantKey: null, wechatPublicKey: null
+})
+const wechatReason = ref('')
+const wechatError = ref('')
+const savingWechat = ref(false)
+const checkingWechat = ref(false)
 const alipayConfig = reactive<SystemAlipaySettings>({ ...alipaySetting.value.config })
 const notificationConfig = reactive<SystemNotificationSettings>({ ...notificationSetting.value.config })
 const ossConfig = reactive<SystemOssSettings>({ ...ossSetting.value.config })
@@ -529,6 +554,74 @@ const reasonByCategory = reactive<Record<SystemSettingsCategory, string>>({
   telematics: ''
 })
 
+function onWechatFileChange(event: Event, name: 'merchantCert' | 'merchantKey' | 'wechatPublicKey') {
+  wechatFiles[name] = (event.target as HTMLInputElement).files?.[0] ?? null
+  wechatError.value = ''
+}
+
+async function saveWechat() {
+  const reason = wechatReason.value.trim()
+  const apiV3Key = wechatConfig.apiV3Key.trim()
+  const appSecret = wechatConfig.appSecret.trim()
+  const hasMerchantPair = Boolean(wechatFiles.merchantCert) === Boolean(wechatFiles.merchantKey)
+  if (!reason) { wechatError.value = '请填写变更原因'; return }
+  if (!hasMerchantPair) { wechatError.value = '商户 API 证书与私钥必须一起上传'; return }
+  if (!wechatConfig.merchantCert && !wechatFiles.merchantCert) { wechatError.value = '请选择商户 API 证书和私钥'; return }
+  if (!wechatConfig.wechatPublicKey && !wechatFiles.wechatPublicKey) { wechatError.value = '请选择微信支付公钥'; return }
+  if (apiV3Key !== '[REDACTED]' && !/^[A-Za-z0-9]{32}$/.test(apiV3Key)) {
+    wechatError.value = 'APIv3 密钥须为 32 位字母或数字'
+    return
+  }
+  if (!appSecret) { wechatError.value = '请填写小程序 AppSecret'; return }
+  if (!/^PUB_KEY_ID_[A-Za-z0-9]+$/.test(wechatConfig.publicKeyId.trim())) {
+    wechatError.value = '请填写正确的微信支付公钥 ID'
+    return
+  }
+  savingWechat.value = true
+  wechatError.value = ''
+  try {
+    await saveWechatConnection({
+      enabled: wechatConfig.enabled,
+      appId: wechatConfig.appId,
+      appSecret,
+      mchId: wechatConfig.mchId,
+      apiV3Key,
+      callbackOrigin: wechatConfig.callbackOrigin,
+      publicKeyId: wechatConfig.publicKeyId,
+      merchantCert: wechatFiles.merchantCert,
+      merchantKey: wechatFiles.merchantKey,
+      wechatPublicKey: wechatFiles.wechatPublicKey,
+      reason
+    })
+    wechatReason.value = ''
+    wechatFiles.merchantCert = null
+    wechatFiles.merchantKey = null
+    wechatFiles.wechatPublicKey = null
+    await loadSettings()
+    ElMessage.success('微信支付配置已保存')
+  } catch (error) {
+    wechatError.value = error instanceof Error ? error.message : '微信支付配置保存失败'
+  } finally {
+    savingWechat.value = false
+  }
+}
+
+async function checkWechat() {
+  checkingWechat.value = true
+  wechatError.value = ''
+  try {
+    const result = await checkWechatConnection()
+    if (!result.available) {
+      throw new Error(result.message || '微信连接检测失败')
+    }
+    ElMessage.success('微信支付签名、加密和验签连接检测通过')
+  } catch (error) {
+    wechatError.value = error instanceof Error ? error.message : '微信连接检测失败'
+  } finally {
+    checkingWechat.value = false
+  }
+}
+
 function assignConfig<T extends Record<string, unknown>>(target: T, source: T) {
   for (const key of Object.keys(target) as Array<keyof T>) {
     if (Object.prototype.hasOwnProperty.call(source, key)) {
@@ -540,13 +633,15 @@ function assignConfig<T extends Record<string, unknown>>(target: T, source: T) {
 function applyNormalizedSettings(payload: unknown) {
   const normalized = normalizeSystemSettingsPayload(payload)
   mapSetting.value = normalized.map
+  storeFeeSetting.value = normalized.store_fee
+  Object.assign(storeFeeConfig, normalized.store_fee.config)
   paymentSetting.value = normalized.payment
   wechatSetting.value = normalized.wechat
   alipaySetting.value = normalized.alipay
   notificationSetting.value = normalized.notification
   ossSetting.value = normalized.oss
   telematicsSetting.value = normalized.telematics
-  assignConfig(mapConfig as Record<string, unknown>, { ...normalized.map.config })
+  mapConfig.keys = normalized.map.config.keys
   assignConfig(paymentConfig as Record<string, unknown>, { ...normalized.payment.config })
   assignConfig(wechatConfig as Record<string, unknown>, { ...normalized.wechat.config })
   assignConfig(alipayConfig as Record<string, unknown>, { ...normalized.alipay.config })
@@ -561,11 +656,80 @@ async function loadSettings() {
 
   try {
     applyNormalizedSettings(await fetchSystemSettings())
+    await loadMapHealth()
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '系统配置加载失败'
   } finally {
     loading.value = false
   }
+}
+
+async function loadMapHealth() {
+  loadingMapHealth.value = true
+  try {
+    mapHealth.value = await fetchMapKeyHealth()
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '地图 Key 状态加载失败'
+  } finally {
+    loadingMapHealth.value = false
+  }
+}
+
+function mapErrorLabel(value: MapKeyHealthPayload['keys'][number]['errorType']) {
+  return ({ invalid: 'Key 无效', rate_limit: '调用受限', permission: '权限不足', network: '网络错误', upstream: '服务异常' } as Record<string, string>)[value || ''] || '—'
+}
+
+function openMapKeyEditor(id?: string) {
+  const existing = id ? mapConfig.keys.find((key) => key.id === id) : undefined
+  mapEditingId.value = id || null
+  mapKeyDraft.name = existing?.name || ''
+  mapKeyDraft.key = ''
+  mapKeyDraft.enabled = existing?.enabled ?? true
+  mapDialogReason.value = ''
+  mapDialogError.value = ''
+  mapKeyDialogVisible.value = true
+}
+
+async function persistMapKeys(keys: SystemMapSettings['keys']) {
+  const reason = mapDialogReason.value.trim()
+  if (!reason) {
+    mapDialogError.value = '请填写本次地图 Key 变更原因'
+    return false
+  }
+  savingCategory.value = 'map'
+  errorMessage.value = ''
+  try {
+    await updateSystemSetting({ category: 'map', config: { keys }, reason })
+    mapDialogReason.value = ''
+    mapDialogError.value = ''
+    await loadSettings()
+    ElMessage.success('地图 Key 配置已保存并检测')
+    return true
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '地图 Key 配置保存失败'
+    return false
+  } finally {
+    savingCategory.value = ''
+  }
+}
+
+async function saveMapKey() {
+  const name = mapKeyDraft.name.trim()
+  const key = mapKeyDraft.key.trim()
+  if (!name || (!mapEditingId.value && !key)) {
+    mapDialogError.value = '请填写 Key 名称和 Key 值'
+    return
+  }
+  const existing = mapConfig.keys.find((item) => item.id === mapEditingId.value)
+  const next = { id: mapEditingId.value || undefined, name, key: key || existing?.key || '', enabled: mapKeyDraft.enabled }
+  const keys = mapEditingId.value
+    ? mapConfig.keys.map((item) => item.id === mapEditingId.value ? next : item)
+    : [...mapConfig.keys, next]
+  if (await persistMapKeys(keys)) mapKeyDialogVisible.value = false
+}
+
+async function removeMapKey(id: string) {
+  await persistMapKeys(mapConfig.keys.filter((key) => key.id !== id))
 }
 
 function formatUpdatedMeta(updatedAt?: string | null, updatedById?: string | null) {
@@ -700,6 +864,24 @@ onMounted(loadSettings)
   color: rgba(22, 33, 47, 0.56);
 }
 
+.map-pool-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 14px;
+  border-radius: 8px;
+  background: #f2f7f5;
+}
+
+.map-pool-summary .el-button { margin-left: auto; }
+.map-key-table-wrap { overflow-x: auto; }
+.map-key-table { width: 100%; border-collapse: collapse; min-width: 760px; text-align: left; }
+.map-key-table th, .map-key-table td { padding: 12px 10px; border-bottom: 1px solid var(--dd-line); font-size: 13px; }
+.map-key-table th { color: rgba(22, 33, 47, 0.65); font-weight: 600; }
+.map-key-table__actions { white-space: nowrap; }
+.map-key-table__empty { color: rgba(22, 33, 47, 0.55); text-align: center; }
+
 .form-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -709,6 +891,21 @@ onMounted(loadSettings)
 .form-grid__full {
   grid-column: 1 / -1;
 }
+
+.wechat-materials { display: grid; gap: 12px; padding: 16px; border: 1px solid var(--dd-line); border-radius: 10px; }
+.wechat-materials__heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.wechat-materials__heading h4, .wechat-materials__heading p { margin: 0 0 6px; }
+.wechat-materials__list { display: grid; gap: 8px; }
+.wechat-materials__row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-top: 1px solid var(--dd-line); }
+.wechat-materials__row div { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+.wechat-materials__row span, .wechat-materials__row small { color: var(--el-text-color-secondary); }
+.wechat-material-form { display: grid; gap: 10px; }
+.wechat-material-form input[type="file"] { max-width: 100%; }
+.wechat-file-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; }
+.wechat-file-grid label { display: grid; gap: 8px; padding: 14px; border: 1px solid var(--dd-line); border-radius: 8px; }
+.wechat-file-grid input[type="file"] { max-width: 100%; }
+.wechat-file-grid small { color: var(--el-text-color-secondary); overflow-wrap: anywhere; }
+@media (max-width: 680px) { .wechat-materials__heading { display: grid; } }
 
 .settings-card__footer {
   grid-template-columns: minmax(0, 1fr) auto;

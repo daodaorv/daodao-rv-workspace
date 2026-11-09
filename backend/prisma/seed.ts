@@ -968,9 +968,6 @@ async function seedContacts(accountId: string) {
       name: '张三',
       phone: '13800000000',
       idCard: '330102199001011234',
-      driverLicenseNo: 'DL-SEED-001',
-      driverLicenseFront: 'https://example.com/uploads/contact-license-front.jpg',
-      driverLicenseBack: 'https://example.com/uploads/contact-license-back.jpg',
       isDefault: true,
       status: 'active'
     }
@@ -2103,7 +2100,7 @@ async function main() {
       name: String(name),
       description: '测试环境默认租车保险目录项',
       businessLine: 'rental',
-      feeType: 'insurance',
+      feeType: '保障服务',
       quantityUnit: null,
       pricingUnit: 'per_day',
       priceCents: Number(priceCents),
@@ -2306,6 +2303,8 @@ async function main() {
     }
   })
 
+  await prisma.brandModelProfile.upsert({ where: { id: 'seed-brand-price-1' }, update: { rentalBasePriceCents: 68000 }, create: { id: 'seed-brand-price-1', brand: '依维柯', model: '欧胜 C 型', vehicleType: 'motorhome_c', rentalBasePriceCents: 68000, images: [], features: [] } })
+
   await prisma.vehicle.upsert({
     where: { id: 'vehicle_001' },
     update: {
@@ -2315,7 +2314,7 @@ async function main() {
       model: '欧胜 C 型',
       vehicleType: 'motorhome_c',
       status: 'available',
-      rentalBasePriceCents: 68_000,
+      brandModelProfileId: 'seed-brand-price-1',
       seats: 6,
       beds: 4,
       transmission: 'automatic',
@@ -2345,7 +2344,7 @@ async function main() {
       model: '欧胜 C 型',
       vehicleType: 'motorhome_c',
       status: 'available',
-      rentalBasePriceCents: 68_000,
+      brandModelProfileId: 'seed-brand-price-1',
       seats: 6,
       beds: 4,
       transmission: 'automatic',
@@ -2369,6 +2368,8 @@ async function main() {
     }
   })
 
+  await prisma.brandModelProfile.upsert({ where: { id: 'seed-brand-price-2' }, update: { rentalBasePriceCents: 72000 }, create: { id: 'seed-brand-price-2', brand: '上汽大通', model: '生活家 V90', vehicleType: '', rentalBasePriceCents: 72000, images: [], features: [] } })
+
   await prisma.vehicle.upsert({
     where: { id: 'vehicle_002' },
     update: {
@@ -2378,7 +2379,7 @@ async function main() {
       model: '生活家 V90',
       vehicleType: '',
       status: 'available',
-      rentalBasePriceCents: 72_000,
+      brandModelProfileId: 'seed-brand-price-2',
       seats: 6,
       beds: 4,
       transmission: 'automatic',
@@ -2408,7 +2409,7 @@ async function main() {
       model: '生活家 V90',
       vehicleType: '',
       status: 'available',
-      rentalBasePriceCents: 72_000,
+      brandModelProfileId: 'seed-brand-price-2',
       seats: 6,
       beds: 4,
       transmission: 'automatic',

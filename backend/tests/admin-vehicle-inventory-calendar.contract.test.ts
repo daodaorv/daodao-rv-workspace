@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
-
 const TEST_VEHICLE_IDS = [
   'vehicle_inventory_calendar_a',
   'vehicle_inventory_calendar_b',
@@ -143,7 +142,6 @@ async function seedInventoryCalendarFixtures() {
         model: 'Calendar A',
         vehicleType: 'motorhome',
         status: 'available',
-        rentalBasePriceCents: 68000,
         seats: 4,
         beds: 2,
         transmission: 'automatic',
@@ -163,7 +161,6 @@ async function seedInventoryCalendarFixtures() {
         model: 'Calendar B',
         vehicleType: 'motorhome',
         status: 'available',
-        rentalBasePriceCents: 72000,
         seats: 6,
         beds: 4,
         transmission: 'automatic',
@@ -183,7 +180,6 @@ async function seedInventoryCalendarFixtures() {
         model: 'Calendar C',
         vehicleType: 'motorhome',
         status: 'available',
-        rentalBasePriceCents: 80000,
         seats: 4,
         beds: 2,
         transmission: 'automatic',

@@ -327,24 +327,6 @@ describe('store list page flow guards', () => {
                   description: ' 支持到店取车 '
                 }
               ],
-              serviceFeeRules: [
-                {
-                  code: ' basic_service ',
-                  name: ' 基础服务费 ',
-                  amount: 99,
-                  unit: ' per_order ',
-                  enabled: true,
-                  description: ' 取还车交付 '
-                }
-              ],
-              crossStoreReturnRules: {
-                enabled: true,
-                pricingMode: ' distance ',
-                baseFee: 200,
-                perKmFee: 3,
-                freeDistanceKm: 30,
-                description: ' \u5f02\u5e97\u8fd8\u8f66\u6309\u91cc\u7a0b\u89c4\u5219\u8ba1\u8d39 '
-              },
               notificationReceivers: [
                 {
                   name: ' 门店值班 ',
@@ -400,24 +382,6 @@ describe('store list page flow guards', () => {
               description: '支持到店取车'
             }
           ],
-          serviceFeeRules: [
-            {
-              code: 'basic_service',
-              name: '基础服务费',
-              amount: 99,
-              unit: 'per_order',
-              enabled: true,
-              description: '取还车交付'
-            }
-          ],
-          crossStoreReturnRules: {
-            enabled: true,
-            pricingMode: 'distance',
-            baseFee: 200,
-            perKmFee: 3,
-            freeDistanceKm: 30,
-            description: '\u5f02\u5e97\u8fd8\u8f66\u6309\u91cc\u7a0b\u89c4\u5219\u8ba1\u8d39'
-          },
           notificationReceivers: [
             {
               name: '门店值班',
@@ -471,24 +435,6 @@ describe('store list page flow guards', () => {
           description: '仅提供咨询'
         }
       ],
-      serviceFeeRules: [
-        {
-          code: 'basic_service',
-          name: '基础服务费',
-          amount: 88,
-          unit: 'per_order',
-          enabled: true,
-          description: '取还车交付'
-        }
-      ],
-      crossStoreReturnRules: {
-        enabled: true,
-        pricingMode: 'fixed',
-        baseFee: 180,
-        perKmFee: 0,
-        freeDistanceKm: 20,
-        description: '\u5f02\u5e97\u8fd8\u8f66\u6309\u56fa\u5b9a\u89c4\u5219\u8ba1\u8d39'
-      },
       summary: {
         vehicleCount: 6,
         pickupOrderCount: 1,
@@ -507,6 +453,7 @@ describe('store list page flow guards', () => {
       pickupOrderCount: 1
     })
     expect(createAdminStoreProfileForm(store)).toEqual({
+      rentalServiceFeeYuan: null,
       address: '科技园',
       storeType: 'agency',
       phone: '0755-200000',
@@ -548,58 +495,11 @@ describe('store list page flow guards', () => {
       notificationReceivers: [],
       defaultAssignees: []
     })
-    expect(
-      createSystemStoreFeeSummaryDisplay({
-        enabled: true,
-        serviceFeeRules: [
-          {
-            code: 'basic_service',
-            name: '基础服务费',
-            amount: 88,
-            unit: 'per_order'
-          }
-        ],
-        crossStoreReturnRules: {
-          enabled: true,
-          pricingMode: 'fixed',
-          baseFee: 180,
-          freeDistanceKm: 20
-        },
-        description: '全国统一费用'
-      })
-    ).toEqual({
-      enabledText: '启用',
-      serviceFeeText: '基础服务费 88元/单',
-      crossStoreReturnText: '固定金额：180元',
-      description: '全国统一费用'
-    })
-    expect(createSystemStoreFeeSummaryDisplay({
-      enabled: true,
-      serviceFeeRules: [
-        { name: '门店服务费', amount: 150, unit: 'per_order', enabled: true },
-        { name: '停用费用', amount: 20, unit: 'per_day', enabled: false },
-        { name: '打包费', amount: 30, unit: 'fixed', enabled: true }
-      ],
-      crossStoreReturnRules: { enabled: true, pricingMode: 'distance', baseFee: 30, freeDistanceKm: 10, perKmFee: 2 }
-    })).toMatchObject({
-      serviceFeeText: '门店服务费 150元/单 / 打包费 30元（固定金额）',
-      crossStoreReturnText: '按距离计费：基础费 30元，前 10公里免费，超出部分 2元/公里'
-    })
-    expect(createSystemStoreFeeSummaryDisplay({
-      enabled: false,
-      serviceFeeRules: [{ name: '门店服务费', amount: 150, unit: 'per_order' }],
-      crossStoreReturnRules: { enabled: true, pricingMode: 'distance' }
-    })).toMatchObject({
-      enabledText: '停用',
-      serviceFeeText: '暂无启用费用',
-      crossStoreReturnText: '未启用'
-    })
-    expect(createSystemStoreFeeSummaryDisplay({
-      serviceFeeRules: [{ name: '历史费用', amount: 12, unit: 'legacy_unit' }],
-      crossStoreReturnRules: { enabled: true, pricingMode: 'legacy_mode' }
-    })).toMatchObject({
-      serviceFeeText: '历史费用 12元/其他单位',
-      crossStoreReturnText: '其他计费方式，请到增值费用中心核对'
+    expect(createSystemStoreFeeSummaryDisplay({ perKmFeeCents: 350 })).toEqual({
+      enabledText: '系统配置',
+      serviceFeeText: '按取车门店配置收取',
+      crossStoreReturnText: '3.5元/公里',
+      description: '使用地图驾车路线距离计算，默认不参与所有分润和优惠'
     })
   })
 
@@ -679,31 +579,6 @@ describe('store list page flow guards', () => {
             enabled: true
           }
         ],
-        serviceFeeRules: [
-          {
-            code: ' basic_service ',
-            name: ' 基础服务费 ',
-            amount: 99,
-            unit: ' per_order ',
-            enabled: true,
-            description: ' 取还车交付 '
-          },
-          {
-            code: 'bad_fee',
-            name: '负数费用',
-            amount: -1,
-            unit: 'per_order',
-            enabled: true
-          }
-        ],
-        crossStoreReturnRules: {
-          enabled: true,
-          pricingMode: ' distance ',
-          baseFee: 200,
-          perKmFee: -2,
-          freeDistanceKm: 30,
-          description: ' \u5f02\u5e97\u8fd8\u8f66\u6309\u91cc\u7a0b\u89c4\u5219\u8ba1\u8d39 '
-        },
         notificationReceivers: [
           {
             name: ' 门店值班 ',
@@ -731,24 +606,6 @@ describe('store list page flow guards', () => {
           description: '支持到店取车'
         }
       ],
-      serviceFeeRules: [
-        {
-          code: 'basic_service',
-          name: '基础服务费',
-          amount: 99,
-          unit: 'per_order',
-          enabled: true,
-          description: '取还车交付'
-        }
-      ],
-      crossStoreReturnRules: {
-        enabled: true,
-        pricingMode: 'distance',
-        baseFee: 200,
-        perKmFee: 0,
-        freeDistanceKm: 30,
-        description: '\u5f02\u5e97\u8fd8\u8f66\u6309\u91cc\u7a0b\u89c4\u5219\u8ba1\u8d39'
-      },
       notificationReceivers: [
         {
           accountId: '',

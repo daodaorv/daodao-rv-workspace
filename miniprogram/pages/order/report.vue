@@ -160,7 +160,7 @@ const chooseLocation = () => {
     success: async (res) => {
       currentLocation.value = { latitude: res.latitude, longitude: res.longitude }
 
-      // 优先使用配置的后端代理，未配置时回落到腾讯地图 WebService。
+      // 地址解析统一由后端地图代理完成。
       try {
         const address = await reverseGeocodeLocation(res.latitude, res.longitude)
 

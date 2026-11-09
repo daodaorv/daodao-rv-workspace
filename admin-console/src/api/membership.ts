@@ -3,7 +3,8 @@ import {
   appendOptionalStringParam,
   buildQueryString,
   encodeRequiredPathParam,
-  normalizeOptionalStringParam
+  normalizeOptionalStringParam,
+  normalizeRequiredStringParam
 } from './params'
 import type { AdjustAdminMembershipGrowthParams, AdminMembershipBenefitListPayload, AdminMembershipBenefitListQuery, AdminMembershipBenefitRecord, AdminMembershipEntitlementActionParams, AdminMembershipEntitlementConsumeParams, AdminMembershipEntitlementRecord, AdminMembershipGrowthLedgerListPayload, AdminMembershipGrowthLedgerListQuery, AdminMembershipOrderListPayload, AdminMembershipOrderListQuery, AdminMembershipPackageListPayload, AdminMembershipPackageListQuery, AdminMembershipPackageRecord, AdminMembershipRefundListPayload, AdminMembershipRefundListQuery, AdminMembershipUserEntitlementsPayload, AdminMembershipUserEntitlementsQuery, CreateAdminMembershipRefundParams, CreateAdminMembershipBenefitParams, CreateAdminMembershipPackageParams, ReviewAdminMembershipRefundParams, UpdateAdminMembershipBenefitParams, UpdateAdminMembershipPackageParams } from './types/membership'
 
@@ -214,6 +215,13 @@ function buildBenefitUpdatePayload(params: UpdateAdminMembershipBenefitParams) {
   return payload
 }
 
+function buildEntitlementTarget(input: Record<string, unknown>) {
+  const supplied = [input.accountId, input.expectedVersion, input.idempotencyKey].filter(value => value !== undefined).length
+  if (supplied === 0) return {}
+  if (supplied !== 3 || !Number.isInteger(input.expectedVersion) || Number(input.expectedVersion) < 0) throw new TypeError('accountId, expectedVersion and idempotencyKey are required together')
+  return { accountId: normalizeRequiredStringParam(input.accountId, 'accountId'), expectedVersion: Number(input.expectedVersion), idempotencyKey: normalizeRequiredStringParam(input.idempotencyKey, 'idempotencyKey') }
+}
+
 function buildConsumePayload(params: AdminMembershipEntitlementConsumeParams) {
   const input = params && typeof params === 'object' ? (params as unknown as Record<string, unknown>) : {}
   const quantity = normalizeOptionalPositiveInteger(input.quantity)
@@ -222,6 +230,7 @@ function buildConsumePayload(params: AdminMembershipEntitlementConsumeParams) {
   }
 
   return {
+    ...buildEntitlementTarget(input),
     quantity,
     reason: normalizeRequiredReason(input.reason)
   }
@@ -230,6 +239,7 @@ function buildConsumePayload(params: AdminMembershipEntitlementConsumeParams) {
 function buildEntitlementActionPayload(params: AdminMembershipEntitlementActionParams) {
   const input = params && typeof params === 'object' ? (params as unknown as Record<string, unknown>) : {}
   return {
+    ...buildEntitlementTarget(input),
     reason: normalizeRequiredReason(input.reason)
   }
 }

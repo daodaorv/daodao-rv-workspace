@@ -159,12 +159,15 @@ export interface AdminMembershipUserEntitlementsPayload {
   entitlements: AdminMembershipEntitlementRecord[]
 }
 
-export interface AdminMembershipEntitlementConsumeParams {
+export interface AdminMembershipEntitlementConsumeParams extends AdminMembershipEntitlementActionParams {
   quantity: number
   reason: string
 }
 
 export interface AdminMembershipEntitlementActionParams {
+  accountId?: string
+  expectedVersion?: number
+  idempotencyKey?: string
   reason: string
 }
 

@@ -6,6 +6,11 @@ let app: Awaited<ReturnType<typeof createApp>>
 let accessToken = ''
 let customerAccountId = ''
 let adminToken = ''
+async function createOcrToken(name = '张三') {
+  const ids = await Promise.all(['front', 'back'].map(async side => (await prisma.fileAsset.create({ data: { kind: 'image', url: `https://example.com/${side}.jpg`, path: `${side}.jpg`, filename: `${side}.jpg`, mimeType: 'image/jpeg', size: 100, uploadedBy: customerAccountId, storageProvider: 'oss', objectKey: `private/users/${customerAccountId}/driver-license/${side}.jpg` } })).id))
+  const session = await prisma.driverLicenseOcrSession.create({ data: { accountId: customerAccountId, frontAssetId: ids[0]!, backAssetId: ids[1]!, licenseNo: '330102199001011234', name, carClass: 'C1', validTo: new Date('2030-12-31T00:00:00.000Z'), expiresAt: new Date(Date.now() + 600000) } })
+  return session.id
+}
 
 const SPECIAL_OFFER_COUPON_ID = 'coupon_special_offer_contract_50'
 
@@ -141,7 +146,6 @@ async function cleanupTestAccountByPhone(phone: string) {
 
   await cleanupSpecialOfferOrders(account.id)
   await prisma.session.deleteMany({ where: { accountId: account.id } })
-  await prisma.driverLicense.deleteMany({ where: { accountId: account.id } })
   await prisma.userCoupon.deleteMany({ where: { accountId: account.id } })
   await prisma.account.delete({ where: { id: account.id } })
 }
@@ -195,6 +199,7 @@ beforeAll(async () => {
   }
 
   customerAccountId = account.id
+  await prisma.vehicle.updateMany({ where: { businessForms: { array_contains: ['rental'] } }, data: { parameters: { licenseTypes: ['C1'] } } })
   accessToken = await login()
   adminToken = await login('13900000000')
 })
@@ -222,7 +227,7 @@ describe('special offers contract', () => {
       const quote = await app.inject({ method: 'POST', url: '/api/v1/special-offers/calculate-price', headers: { authorization: `Bearer ${accessToken}` }, payload: input })
       expect(quote.statusCode).toBe(200)
       expect(quote.json().data.insuranceFee).toBe(50)
-      const created = await app.inject({ method: 'POST', url: '/api/v1/special-offers/orders', headers: { authorization: `Bearer ${accessToken}` }, payload: { ...input, contactInfo: { name: '封顶测试', phone: '13800000000' } } })
+      const created = await app.inject({ method: 'POST', url: '/api/v1/special-offers/orders', headers: { authorization: `Bearer ${accessToken}` }, payload: { ...input, contactInfo: { name: '封顶测试', phone: '13800000000', ocrToken: await createOcrToken('封顶测试') } } })
       expect(created.statusCode).toBe(200)
       expect(created.json().data.amount.insuranceFee).toBe(50)
       const stored = await prisma.order.findUniqueOrThrow({ where: { id: created.json().data.orderId } })
@@ -367,7 +372,7 @@ describe('special offers contract', () => {
           name: '张三',
           phone: '13800000000',
           idCard: '330102199001011234',
-          driverLicense: 'DL-SPECIAL-0001'
+          ocrToken: await createOcrToken()
         }
       }
     })
@@ -461,7 +466,7 @@ describe('special offers contract', () => {
           name: '张三',
           phone: '13800000000',
           idCard: '330102199001011234',
-          driverLicense: 'DL-SPECIAL-0001'
+          ocrToken: await createOcrToken()
         }
       }
     })
@@ -502,88 +507,6 @@ describe('special offers contract', () => {
       status: 'available',
       orderNo: null
     })
-  })
-
-  it('blocks special-offer order creation after pc admin rejects the account driver license', async () => {
-    const phone = '13877000002'
-    const { accountId, token } = await registerTestCustomer(phone)
-
-    try {
-      await prisma.driverLicense.create({
-        data: {
-          accountId,
-          licenseNo: 'DL-REJECTED-SPECIAL',
-          frontImage: 'https://example.com/uploads/rejected-special-front.jpg',
-          backImage: 'https://example.com/uploads/rejected-special-back.jpg',
-          status: 'pending'
-        }
-      })
-
-      const reviewResponse = await app.inject({
-        method: 'POST',
-        url: `/api/admin/v1/users/${encodeURIComponent(accountId)}/driver-license/review`,
-        headers: {
-          authorization: `Bearer ${adminToken}`
-        },
-        payload: {
-          action: 'reject',
-          remark: '证件信息与本人不符'
-        }
-      })
-
-      expect(reviewResponse.statusCode).toBe(200)
-      expect(reviewResponse.json()).toMatchObject({
-        code: 0,
-        data: {
-          action: 'reject',
-          driverLicense: {
-            status: 'rejected'
-          }
-        }
-      })
-
-      const createResponse = await app.inject({
-        method: 'POST',
-        url: '/api/v1/special-offers/orders',
-        headers: {
-          authorization: `Bearer ${token}`
-        },
-        payload: {
-          offerId: 'offer_hz_qdh_3d',
-          pickupDate: '2026-05-22',
-          pickupTime: '09:00',
-          insuranceType: 'standard',
-          selectedServices: [],
-          couponCode: '',
-          contactInfo: {
-            name: '张三',
-            phone,
-            idCard: '330102199001011234',
-            driverLicense: 'DL-REJECTED-SPECIAL'
-          }
-        }
-      })
-
-      expect(createResponse.statusCode).toBe(403)
-      expect(createResponse.json()).toMatchObject({
-        code: 403,
-        message: '驾驶证审核未通过，请更新驾驶证资料后再下单',
-        data: null
-      })
-      await expect(
-        prisma.order.count({
-          where: {
-            accountId,
-            remarks: {
-              contains: '[special-offer]'
-            }
-          }
-        })
-      ).resolves.toBe(0)
-      await expect(prisma.vehicleLock.count({ where: { accountId } })).resolves.toBe(0)
-    } finally {
-      await cleanupTestAccountByPhone(phone)
-    }
   })
 
   it('applies special-offer coupons in cents and marks the user coupon used after order creation', async () => {
@@ -639,7 +562,7 @@ describe('special offers contract', () => {
           name: '张三',
           phone: '13800000000',
           idCard: '330102199001011234',
-          driverLicense: 'DL-SPECIAL-0001'
+          ocrToken: await createOcrToken()
         }
       }
     })

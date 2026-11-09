@@ -89,7 +89,9 @@ export function request<T = unknown>(options: RequestOptions): Promise<ResponseD
     header['Content-Type'] = 'application/json'
   }
 
-  logger.logRequest(method, options.url, data)
+  const containsDriverLicense = options.url === '/v1/driver-license/ocr' ||
+    ((options.url === '/v1/orders' || options.url.includes('/special-offers/')) && method === 'POST')
+  logger.logRequest(method, options.url, containsDriverLicense ? { redacted: true } : data)
 
   return new Promise((resolve, reject) => {
     if (isLocalApiOffline()) {
@@ -107,7 +109,7 @@ export function request<T = unknown>(options: RequestOptions): Promise<ResponseD
       data,
       header,
       success: (res: UniRequestResponse<unknown>) => {
-        logger.logResponse(method, options.url, res.statusCode, res.data)
+        logger.logResponse(method, options.url, res.statusCode, containsDriverLicense ? { redacted: true } : res.data)
 
         const rawBody = res.data
         if (!rawBody || typeof rawBody !== 'object') {

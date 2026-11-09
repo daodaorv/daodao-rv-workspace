@@ -2,7 +2,7 @@
  * 钱包相关API接口
  */
 
-import { get, post } from '@/utils/request'
+import { get, post, request } from '@/utils/request'
 import { logger } from '@/utils/logger'
 
 export type WalletTransactionType = 'INCOME' | 'EXPENSE'
@@ -108,6 +108,8 @@ export async function requestWechatMerchantTransfer(input: { packageInfo: string
 export interface RechargeParams {
   amount: number
   paymentMethod: 'wechat' | 'alipay' | 'bank_transfer'
+  idempotencyKey?: string
+  authCode?: string
 }
 
 export interface RechargeResult {
@@ -115,11 +117,14 @@ export interface RechargeResult {
   amount: number
   balanceAfter: number
   paymentMethod: string
+  paymentNo?: string
+  paymentParams?: Record<string, unknown> | null
 }
 
 export function rechargeWallet(params: RechargeParams): Promise<RechargeResult> {
   logger.debug('余额充值', params)
-  return post<RechargeResult>('/v1/wallet/recharge', params).then((response) => response.data)
+  const { idempotencyKey, ...body } = params
+  return request<RechargeResult>({ url: '/v1/wallet/recharge', method: 'POST', data: body, header: idempotencyKey ? { 'idempotency-key': idempotencyKey } : undefined }).then((response) => response.data)
 }
 
 export const getWalletBalance = getWalletSummary

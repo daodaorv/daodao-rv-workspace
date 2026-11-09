@@ -5,10 +5,10 @@ import {
   buildQueryString,
   encodeRequiredPathParam,
   normalizeOptionalStringParam,
-  normalizeRequiredStringParam,
-  normalizeReviewActionParam
+  normalizeRequiredStringParam
 } from './params'
-import type { AdminUserWalletFreezeActionParams, AdminUserWalletFreezeActionResult, AdminUserExportPayload, AdminUserDetailPayload, AdminInviteRelationAction, AdminUserListPayload, AdminUserListQuery, AdminUserRiskLevel, CreateAdminUserWalletFreezeParams, ReviewAdminUserDriverLicenseParams, ReviewAdminUserDriverLicenseResult, UpdateAdminUserInviteRelationParams, UpdateAdminUserInviteRelationResult, UpdateAdminUserRiskParams, UpdateAdminUserRiskResult, UpdateAdminUserStatusParams, UpdateAdminUserStatusResult } from './types/users'
+import type { AdminUserWalletFreezeActionParams, AdminUserWalletFreezeActionResult, AdminUserExportPayload, AdminUserDetailPayload, AdminInviteRelationAction, AdminUserListPayload, AdminUserListQuery, AdminUserRiskLevel, CreateAdminUserWalletFreezeParams, UpdateAdminUserInviteRelationParams, UpdateAdminUserInviteRelationResult, UpdateAdminUserRiskParams, UpdateAdminUserRiskResult, UpdateAdminUserStatusParams, UpdateAdminUserStatusResult } from './types/users'
+import type { AdminUserMembershipSummaryPayload, AdminUserMembershipSummaryQuery } from './types/users'
 
 function buildUserQuery(params?: AdminUserListQuery) {
   const query = new URLSearchParams()
@@ -91,24 +91,16 @@ export function fetchAdminUserDetail(accountId: string) {
   return request<AdminUserDetailPayload>(`/admin/v1/users/${encodeRequiredPathParam(accountId, 'accountId')}`)
 }
 
-export function reviewAdminUserDriverLicense(data: ReviewAdminUserDriverLicenseParams) {
-  const input = data as Partial<ReviewAdminUserDriverLicenseParams> | null | undefined
-  const remark = normalizeOptionalStringParam(input?.remark)
-  const body: { action: string; remark?: string } = {
-    action: normalizeReviewActionParam(input?.action)
+export function fetchAdminUserMembershipSummary(accountId: string, params: AdminUserMembershipSummaryQuery = {}) {
+  const id = encodeRequiredPathParam(accountId, 'accountId')
+  const query = new URLSearchParams()
+  for (const [key, maximum] of [['eventPage', 100000], ['eventPageSize', 50]] as const) {
+    const value = params[key]
+    if (value === undefined) continue
+    if (!Number.isInteger(value) || value < 1 || value > maximum) throw new TypeError(`${key} must be a positive integer no greater than ${maximum}`)
+    query.set(key, String(value))
   }
-
-  if (remark) {
-    body.remark = remark
-  }
-
-  return request<ReviewAdminUserDriverLicenseResult>(
-    `/admin/v1/users/${encodeRequiredPathParam(input?.accountId, 'accountId')}/driver-license/review`,
-    {
-      method: 'POST',
-      body: JSON.stringify(body)
-    }
-  )
+  return request<AdminUserMembershipSummaryPayload>(`/admin/v1/users/${id}/membership-summary${buildQueryString(query)}`)
 }
 
 export function updateAdminUserStatus(data: UpdateAdminUserStatusParams) {

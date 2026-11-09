@@ -7,7 +7,6 @@ import {
   buildAdminUserWalletFreezeDeductPlan,
   buildAdminUserWalletFreezeReleasePlan,
   buildAdminUserInviteRelationPlan,
-  buildDriverLicenseReviewPlan,
   buildUserDetailSections,
   evaluateAdminUserLoad,
   normalizeAdminUserDetailPayload,
@@ -39,12 +38,6 @@ describe('admin users page flow', () => {
               riskTags: [' late_return ', '', 'late_return', 'deposit_issue'],
               riskRemark: ' Needs deposit pre-check ',
               balance: 100,
-              driverLicense: {
-                status: ' pending ',
-                licenseNo: ' DL-****-001 ',
-                frontImage: ' 已隐藏 ',
-                sensitiveMasked: true
-              },
               summary: {
                 orderCount: 1,
                 couponCount: 2,
@@ -72,12 +65,6 @@ describe('admin users page flow', () => {
           riskLevel: 'watch',
           riskTags: ['late_return', 'deposit_issue'],
           riskRemark: 'Needs deposit pre-check',
-          driverLicense: {
-            status: 'pending',
-            licenseNo: 'DL-****-001',
-            frontImage: '已隐藏',
-            sensitiveMasked: true
-          }
         }
       ],
       pagination: {
@@ -89,7 +76,7 @@ describe('admin users page flow', () => {
     })
   })
 
-  it('builds review and status action plans', () => {
+  it('builds status and risk action plans', () => {
     const user = normalizeAdminUserListPayload(
       {
         users: [
@@ -100,7 +87,6 @@ describe('admin users page flow', () => {
             userType: 'customer',
             status: 'active',
             balance: 100,
-            driverLicense: { status: 'pending' },
             summary: {},
             createdAt: '2026-05-04T00:00:00.000Z'
           }
@@ -109,11 +95,6 @@ describe('admin users page flow', () => {
       { current: 1, pageSize: 20, total: 0, pages: 0 }
     ).users[0]
 
-    expect(buildDriverLicenseReviewPlan({ activeUserId: '', user, action: 'approve' })).toEqual({
-      status: 'ready',
-      accountId: 'user-1',
-      action: 'approve'
-    })
     expect(buildAdminUserStatusPlan({ activeUserId: '', user, status: 'frozen' })).toEqual({
       status: 'ready',
       accountId: 'user-1',
@@ -140,7 +121,6 @@ describe('admin users page flow', () => {
         reason: 'manual risk review'
       }
     })
-    expect(buildDriverLicenseReviewPlan({ activeUserId: 'user-1', user, action: 'reject' })).toEqual({ status: 'busy' })
     expect(
       buildAdminUserRiskUpdatePlan({
         activeUserId: '',

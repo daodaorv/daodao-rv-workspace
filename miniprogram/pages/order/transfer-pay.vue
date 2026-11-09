@@ -170,10 +170,10 @@ const orderTypeText = computed(() => {
   return orderType.value === 'crowdfunding' ? '众筹托管' : '车辆租赁'
 })
 
-const uploadedCount = computed(() => uploadList.value.filter((item) => item.url).length)
+const uploadedCount = computed(() => uploadList.value.filter((item) => item.assetId).length)
 
 const hasApprovedReview = computed(() => reviewSummary.value?.kind === 'approved')
-const canSubmit = computed(() => uploadedCount.value > 0 && !submitting.value && !hasApprovedReview.value)
+const canSubmit = computed(() => uploadedCount.value > 0 && !uploadList.value.some((item) => item.uploading) && !submitting.value && !hasApprovedReview.value)
 const submitButtonText = computed(() => {
   if (hasApprovedReview.value) {
     return '已审核通过'
@@ -242,6 +242,7 @@ const chooseImage = (index: number) => {
 }
 
 const uploadImage = async (index: number, localPath: string) => {
+  uploadList.value[index].assetId = ''
   uploadList.value[index].uploading = true
   uni.showLoading({ title: '上传中...' })
 

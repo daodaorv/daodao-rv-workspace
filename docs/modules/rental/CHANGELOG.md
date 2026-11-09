@@ -1,5 +1,106 @@
 # 房车租赁模块版本记录
 
+## 2026-11-09 · v2026.11.09-cancellation-refund-rule-engine
+
+- 变更文件：`backend/src/services/rental-order-rules.ts`、`backend/src/routes/v1/orders.ts`、`backend/src/routes/admin-orders.ts`、`backend/tests/rental-order-rules.test.ts`、本 CHANGELOG。
+- 代码/API：新增取车前取消阶梯损失金计算，按优惠前车辆租金计算；用户端和 PC 管理端取消入口支持已支付/待取车订单，并按成功支付流水拆分创建待审核退款单；不产生任何重新出租冲抵或新旧订单关联。
+- 验证：`npm.cmd --prefix backend exec vitest run tests/rental-order-rules.test.ts --config vitest.config.ts` 19 项通过；`npm.cmd run lint`、`npm.cmd run typecheck` 已执行完成；全量订单契约测试迁移阶段耗时较长，结果需单独复核。
+- 兼容/回滚：退款渠道仍由既有财务审核和渠道回调完成；未执行真实退款。回滚需同时恢复取消入口、退款单创建和规则函数，不得删除已产生的财务流水。
+
+## 2026-11-09 · v2026.11.09-refund-summary-cross-end
+
+- 变更文件：`backend/src/routes/v1/orders.ts`、`miniprogram/pages/order/detail.vue`、`miniprogram/types/order.ts`、`admin-console/src/api/types/orders.ts`、`admin-console/src/modules/orders/pages/OrderDetailPage.vue`。
+- 代码/API：订单详情增加退款汇总与逐笔退款状态；小程序和 PC 管理端展示退款总额、已退款、处理中及退款单明细；退款状态不改变原订单履约终态。
+- 验证：管理端 `vue-tsc --noEmit` 通过；小程序 H5 构建完成；定向 `git diff --check` 通过。
+- 兼容/回滚：新增字段为可选展示字段，旧客户端可忽略；真实渠道退款和真机展示仍需验收。
+
+## 2026-11-09 · v2026.11.09-cancellation-refund-contract-boundary
+
+- 变更文档：`docs/contracts/叨叨房车租赁合同模板.md`、`docs/modules/rental/业务全景与交付基线.md`、`docs/modules/rental/微信支付后订单流转核验.md`、本 CHANGELOG。
+- 合同/业务规则：修订合同第六条第 2 款，删除重新出租后冲抵原订单损失金规则；取消损失金以优惠前车辆租金为基数；退款完成后原订单终止，后续同车或同租期租赁必须作为独立订单。
+- 代码/API：本批次仅更新合同与结果文档，未修改业务代码、数据库、API、历史已签合同或生产数据。
+- 验证：执行 `git diff --check`；代码行为、真实渠道退款和历史合同适用性待后续批次验证。
+- 兼容/回滚：新签合同使用 v1.4；已签历史合同和归档记录不变。回滚文档变更即可，不应回滚已存在的支付/退款事实。
+
+## 2026-11-09 · v2026.11.09-payment-flow-audit
+
+- 变更文档：`docs/modules/rental/微信支付后流程官方依据.md`、`docs/modules/rental/微信支付后订单流转核验.md`、本 CHANGELOG。
+- 代码/API：小程序订单列表返回页面时重新读取订单，并提供“已支付”筛选；租赁订单详情遇到待支付的在线支付单时向服务端查单，查到成功后重新读取订单详情。后端 API、数据库及资金处理规则未变。
+- 验证：根级 lint、typecheck 与小程序 H5 构建结果以交付报告为准；真实微信支付、退款及小程序模拟器表现未通过本批代码重复发起交易验证。
+- 兼容/回滚：回退小程序列表与详情的刷新逻辑即可。改价/超时的微信关单、已付款取消退款、库存确认并发和 T+1 对账仍需按确认后的资金规则修复，不能把页面刷新视为资金闭环。
+
+## 2026-11-09 · v2026.11.09-online-payment-order-status
+
+- 变更文档：本 CHANGELOG。
+- 代码/API：微信或支付宝在线付款成功且库存尚待确认时，租赁订单进入已有的 `paid` 状态；库存确认后仍进入 `ready`。已付款待库存确认的订单继续适用付款后 4 小时未确认库存的取消退款规则。接口和数据库结构不变。
+- 开发库：经核对 ¥1.00 微信支付单成功入账且无退款，订单 `DD20261108MX7OYH` 从错误的 `pending` 补正为 `paid`，并记录状态日志；未重新发起支付。旧 ¥2,748.00 支付单仍标记失败，微信查单因本地配置的商户私钥文件缺失未完成。
+- 验证：微信回调和服务端查单的定向契约断言已更新；实际测试、lint、typecheck 结果以本次交付报告为准。两端重新打开页面的显示仍需验收。
+- 兼容/回滚：回退代码需同时恢复已付款待库存确认的状态处理；开发库补正的订单状态应仅在核验支付事实后修改，不应盲目回退为待付款。
+
+## 2026-11-08 · v2026.11.08-driver-license-validity-formats
+
+- 变更文档：`docs/contract-sync.md`、`miniprogram/docs/小程序端API.md`、本 CHANGELOG。
+- 代码/API：后端解析微信驾驶证 `valid_to` 的单日、日期区间和“长期”格式，并有限接受真实微信响应中“长期”后的 1–3 位数字识别噪声；校验真实日历日期。小程序将长期有效显示为“有效期：长期”。失败诊断仅记录格式形态，不记录证件原文。API 请求字段和数据库结构未改。
+- 验证：OCR 有效期及资格定向单测 4 项通过；微信开发者工具同一张已上传证件重试 OCR，返回识别成功并显示 C1、有效期长期。姓名比对因页面姓名为空仍提示核对。完整 lint、typecheck 以本次交付结果为准。
+- 兼容/回滚：长期有效在现有日期字段内部以 `9999-12-31` 表示；若回滚解析逻辑，该类型将再次被拒绝。12123 电子证照实时核验尚未接入。
+
+## 2026-11-08 · v2026.11.08-driver-license-ocr-dev-migration
+
+- 变更文档：本 CHANGELOG；代码、schema 与 API 无新增改动。
+- 开发库：已将 `20261108000500_driver_license_ocr_order_snapshot` 应用于本地 `daodao_dev`，迁移前确认仅此一条待执行；迁移后 `prisma migrate status` 显示同步。
+- 验证：`npm run dev:status` 显示后端和 PC 管理端均为 HTTP 200、数据库迁移同步；PC 用户中心刷新后错误提示消失，用户列表和用户详情均正常读取。
+- 兼容/回滚：该迁移删除开发阶段旧驾驶证审核表和联系人驾驶证字段；未单独备份旧开发资料，回退需恢复旧 schema 并重新建立开发资料。
+
+## 2026-11-08 · v2026.11.08-driver-license-ocr
+
+- 变更文档：`docs/contract-sync.md`、`跨端共享业务定义.md`、`miniprogram/docs/小程序端API.md`、本 CHANGELOG。
+- 代码/schema/API：微信驾驶证 OCR 服务端接口、短时一次性凭据、普通及特惠租赁下单校验与订单快照；小程序移除手填证号及租车常用联系人；PC 用户中心移除账号级驾驶证审核，订单详情显示脱敏快照及授权证件照片。数据库新增 OCR 会话及订单快照，删除旧驾驶证审核表与通用联系人驾驶证字段。
+- 验证：根级 `npm run lint`、`npm run typecheck` 通过；小程序 H5 构建、UI 166 项及请求日志定向 6 项通过；PC 用户与订单定向 18 项通过；隔离 MySQL 全部 25 个迁移通过，用户/联系人 12 项及普通/特惠订单 26 项契约测试通过，OCR 资格单测 3 项通过。微信真机、真实微信 OCR 与开发库迁移未验证。
+- 兼容/回滚：开发阶段直接删除旧审核和长期驾驶证资料；迁移不恢复已删除开发数据。回滚需同时恢复数据库、四端代码与接口契约，不能只回退页面。
+
+## 2026-11-08 · v2026.11.08-driver-license-private-preview
+
+- 变更文档：本 CHANGELOG。
+- 代码：订单确认页的私有驾驶证图片预览在下载前保持空地址，仅在 `downloadPrivateAsset` 成功返回本地路径后渲染；下载失败时不把私有资产 ID 当作图片 URL。无 API 或数据库结构变化。
+- 验证：小程序 H5 构建及根级 lint 通过；根级 typecheck 结果见交付报告。微信开发者工具 MCP 客户端授权尚待完成，`routeDone` 的路由事件未能读取，真机和微信模拟器未完成复现验收。
+- 回滚：回退订单确认页预览赋值即可；不影响已上传的私有图片记录。
+
+## 2026-11-07 · v2026.11.07-holiday-calendar-monthly-refresh
+
+- 变更文档：`docs/development-environment.md`、`miniprogram/docs/小程序端API.md`、本 CHANGELOG。
+- 代码/API：小程序租车与营地共用日历、旅行团期和 PC 营地/线路日期提示仅标记实际取得的节假日和补班，不显示未取得年份的占位提示；后端从每年 9 月起检查下一年度数据，已有数据按中国时间自然月刷新。接口内部 `unknown` 状态保留用于区分缺失数据，订单价格和数据库结构不变。
+- 验证：后端节假日纯单测 4/4、小程序节假日单测 4/4、PC 节假日单测 2/2、两端构建、根级 lint/typecheck、`git diff --check` 通过；微信开发者工具视觉效果仍需核对。
+- 兼容/回滚：无数据变更；回滚组件展示和年度刷新策略即可。
+
+## 2026-11-07 · v2026.11.07-rental-calendar-18-months
+
+- 变更文档：`miniprogram/docs/小程序端API.md`、本 CHANGELOG；租车与营地共用选日历从当前月起展示 18 个月。
+- 代码/API：小程序按自然年拆分节假日日期范围请求，再合并逐日标记；后端接口、数据库结构、租赁计价和日期选择规则未改。
+- 验证：小程序节假日单测 4/4、H5 构建、根级 lint/typecheck 及 `git diff --check` 通过；微信开发者工具真机滚动性能仍需人工核对。
+- 兼容/回滚：无数据变更；恢复 `RentDatePicker` 月份数量与节假日请求方式即可。
+
+
+## 2026-11-07 · v2026.11.07-holiday-calendar-unknown-display
+
+- 变更文档：本 CHANGELOG；小程序租车与营地共用日期弹层明确显示已同步月份无节假日、未公布年份及对应日期格的“待公布”。
+- 代码/API：`RentDatePicker` 增加近期节假日提示与刷新入口，每次打开时重新读取；并发请求以最新结果为准。后端公开节假日 API、价格规则及订单计算未改。
+- 验证：小程序节假日单测 3/3、H5 构建、根级 lint/typecheck、`git diff --check` 通过；微信开发者工具模拟器已显示近期元旦提示与 2027 年清明节日期标记。真实手机仍需核对。
+- 兼容/回滚：无数据变更；回滚该组件展示逻辑即可。
+
+## 2026-11-07 · v2026.11.07-holiday-calendar-display
+
+- 变更文档：`docs/contract-sync.md`、`miniprogram/docs/小程序端API.md`、本 CHANGELOG；租车选日复用后端年度节假日数据，区分假期、补班和未同步年份。
+- 代码/schema/API：小程序 `RentDatePicker` 增加逐日标签；后端新增 `HolidayCalendarYear` 年度快照及 `GET /api/v1/holidays`、管理员同步入口。`vehicle-rental-pricing-service` 与价格规则未改。
+- 验证：根级 `npm.cmd run lint`、`npm.cmd run typecheck` 通过；小程序节假日单测 3/3 与 H5 构建通过；开发接口显示 2026-10-01 国庆节、2026-10-10 补班及 2027 年未知。微信开发者工具真机效果仍需人工核对。
+- 兼容/回滚：新增表仅存开发环境年度数据；回滚需同步撤销读写接口、前端标签与该表，既有订单金额不受影响。
+
+## 2026-11-07 · v2026.11.07-booking-date-layout
+
+- 变更文档：本 CHANGELOG；小程序首页 `BookingForm` 的取还车时间改为日期单独一行、星期与时间同一行，左右等宽并保留中间租期标识。
+- 代码/API：仅调整小程序模板与响应式样式；日期选择、计费、后端接口和数据结构未变。
+- 验证：以本次交付报告中的实际命令和结果为准；仍需在微信开发者工具中核对不同设备宽度的视觉效果。
+- 兼容/回滚：无数据兼容需求；回滚此组件的模板和样式即可。
+
 ## 2026-11-04 · v2026.11.04-rental-payment-worker-regression
 
 - 在线支付回调与订单超时 worker 的租赁时限、足额支付、库存确认和延迟回调逻辑完成定向回归。
@@ -795,3 +896,15 @@
 ## 2026-11-05 费用中心最终模型
 - ValueFee 已统一为 feeType 与 excludeFromCommission，删除 group 和 commissionExclusionReason。
 - 开发库已重建并应用最终迁移。
+# 2026-11-09 · v2026.11.09-rental-cancellation-settlement
+
+- 退款规则：押金全额退款；优惠券、会员权益及其他平台优惠按订单冻结快照原路返还；计费租金、附加服务费、门店服务费、保险及其他非押金费用按取消标准等比例退款。
+- 代码/API：新增取消结算费用分类、权益返还台账和幂等键；用户端与管理端取消统一创建结算记录及现金退款单；删除重新出租冲抵字段和重复优惠券退款回调路径。
+- 验证：Prisma schema validate、Prisma Client generate、后端 typecheck、租赁规则单元测试 19/19 通过。完整数据库迁移、四端构建、真实支付渠道和真机退款仍需后续验证。
+- 兼容边界：历史签署合同不回写；未正式运营阶段直接删除旧重新出租结算字段，不保留兼容入口；不执行生产数据操作。
+# 2026-11-10 · v2026.11.10-task7-cancellation-benefit-review
+
+- 代码/API：取消返还按订单快照状态区分预占释放与已核销返还；已有取消结算按订单幂等回放；会员权益返还失败进入 `needs_manual_review` 并阻止现金退款单创建；会员权益-only 取消也创建结算记录；管理端补齐优惠券返还台账。
+- 验证：`rental-order-rules` 隔离测试 19/19 通过；后端 typecheck 通过；取消路由合同断言覆盖 settlement 回放、会员快照和人工复核现金保护。
+- 兼容/回滚：不修改金额规则、准驾规则或支付渠道；回滚限于本批取消结算代码与测试，保留已有资金/权益台账。
+

@@ -48,6 +48,7 @@
       <el-table-column label="凭证" min-width="140">
         <template #default="{ row }">
           {{ row.transferProofCount || row.paymentSummary?.proofCount || 0 }} 张
+          <el-button v-if="row.transferProofCount || row.paymentSummary?.proofCount" link type="primary" @click="openProofs(row)">查看凭证</el-button>
         </template>
       </el-table-column>
       <el-table-column label="最新凭证时间" min-width="170">
@@ -80,15 +81,33 @@
         </template>
       </el-table-column>
     </el-table>
+    <el-dialog v-model="proofDialogVisible" title="转账凭证资料" width="720px" destroy-on-close>
+      <div v-loading="proofLoading">
+        <el-alert v-if="proofError" type="error" :closable="false" :title="proofError" />
+        <template v-else-if="proofDetail?.transferProofs?.length">
+          <section v-for="proof in proofDetail.transferProofs" :key="proof.id" class="proof-card">
+            <p>提交时间：{{ formatDateTime(proof.createdAt) }}</p>
+            <p>用户备注：{{ proof.remark || '无' }}</p>
+            <p>审核状态：{{ proof.reviewStatus === 'approved' ? '已通过' : proof.reviewStatus === 'rejected' ? '已驳回' : '待审核' }}</p>
+            <p v-if="proof.reviewRemark">审核备注：{{ proof.reviewRemark }}</p>
+            <div class="proof-images">
+              <PrivateProofImage v-for="assetId in proof.assetIds || []" :key="assetId" :asset-id="assetId" />
+            </div>
+          </section>
+        </template>
+        <el-empty v-else-if="!proofLoading" description="当前订单暂无转账凭证" />
+      </div>
+    </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { ElAlert, ElButton, ElMessage, ElMessageBox, ElTable, ElTableColumn, ElTag } from 'element-plus'
-import { fetchOrders, reviewTransferProof } from '@/api/order'
+import { ElAlert, ElButton, ElDialog, ElEmpty, ElMessage, ElMessageBox, ElTable, ElTableColumn, ElTag } from 'element-plus'
+import { fetchOrderDetail, fetchOrders, reviewTransferProof } from '@/api/order'
 import type { OrderRecord } from '@/api/types/orders'
+import PrivateProofImage from '../components/PrivateProofImage.vue'
 import { buildReviewFollowUp } from '../review-follow-up'
 import {
   buildOrderReviewActionPlan,
@@ -113,6 +132,24 @@ const loading = ref(false)
 const errorMessage = ref('')
 const actionReviewKey = ref('')
 const actionType = ref<'approve' | 'reject' | ''>('')
+const proofDialogVisible = ref(false)
+const proofLoading = ref(false)
+const proofError = ref('')
+const proofDetail = ref<OrderRecord | null>(null)
+
+async function openProofs(order: OrderRecord) {
+  proofDialogVisible.value = true
+  proofLoading.value = true
+  proofError.value = ''
+  proofDetail.value = null
+  try {
+    proofDetail.value = await fetchOrderDetail(order.orderNo)
+  } catch (error) {
+    proofError.value = error instanceof Error ? error.message : '凭证资料加载失败'
+  } finally {
+    proofLoading.value = false
+  }
+}
 
 const reviewOrders = computed(() =>
   orders.value.filter((order) => {
@@ -376,4 +413,7 @@ onMounted(() => {
   font-size: 12px;
   color: rgba(22, 33, 47, 0.56);
 }
+.proof-card { padding: 16px 0; border-bottom: 1px solid var(--dd-line); }
+.proof-card p { margin: 4px 0; }
+.proof-images { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-top: 12px; }
 </style>

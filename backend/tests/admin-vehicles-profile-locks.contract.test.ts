@@ -71,7 +71,6 @@ async function resetVehicleFixtures() {
         model: '欧胜 C 型',
         vehicleType: 'motorhome_c',
         status: 'available',
-        rentalBasePriceCents: 68_000,
         seats: 6,
         beds: 4,
         transmission: 'automatic',
@@ -251,7 +250,7 @@ describe('admin vehicle profile, locks and operation records contract', () => {
     const response = await app.inject({
       method: 'PATCH', url: '/api/admin/v1/vehicles/vehicle_001/profile',
       headers: { authorization: `Bearer ${adminToken}` },
-      payload: { rentalBasePriceCents: 69000, reason: '测试仅修改价格' }
+      payload: { seats: 5, reason: '测试仅修改座位数' }
     })
 
     expect(response.statusCode).toBe(200)

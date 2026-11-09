@@ -25,7 +25,7 @@ export type CustomerFeeMeasures = {
 }
 
 export function isRentalInsuranceFee(fee: { code: string; feeType: string }) {
-  return fee.code.startsWith('rental-insurance-')
+  return fee.feeType === '保障服务'
 }
 
 export function isCompleteRentalFee(fee: CustomerValueFeeRecord) {

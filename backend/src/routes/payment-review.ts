@@ -1,3 +1,4 @@
+import { transitionRentalMembershipBenefits } from '../services/rental-membership-benefit-service.js'
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { prisma } from '../lib/prisma.js'
@@ -59,8 +60,8 @@ export async function registerAdminPaymentReviewRoutes(app: FastifyInstance) {
       return reply.status(409).send({ code: 409, message: 'order status does not allow payment proof approval', data: null })
     }
 
-    if (body.action === 'reject' && order.status !== 'paid') {
-      return reply.status(409).send({ code: 409, message: 'only paid orders can reject transfer proof review', data: null })
+    if (body.action === 'reject' && !['pending', 'paid'].includes(order.status)) {
+      return reply.status(409).send({ code: 409, message: 'order status does not allow payment proof rejection', data: null })
     }
 
     const reviewedAt = new Date()
@@ -109,6 +110,7 @@ export async function registerAdminPaymentReviewRoutes(app: FastifyInstance) {
         })
       }
 
+      await transitionRentalMembershipBenefits(tx, order.id, body.action === 'approve' ? 'consume' : 'release')
       if (body.action === 'approve') {
         await settleFirstOrderInviteReward(tx, {
           invitedAccountId: order.accountId,

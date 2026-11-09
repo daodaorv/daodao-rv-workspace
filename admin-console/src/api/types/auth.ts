@@ -13,9 +13,6 @@ export interface UserProfile {
   gender: number
   realName?: string | null
   idCard?: string | null
-  driverLicenseNo?: string | null
-  driverLicenseFront?: string | null
-  driverLicenseBack?: string | null
   roles: UserRole[]
   permissions: string[]
 }

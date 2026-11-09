@@ -15,8 +15,8 @@ describe('统一房车业务分类', () => {
     expect(getVehicleTypeLabel('motorhome')).toBe('自行式房车（待完善）')
     expect(getVehicleTypeLabel('unrecognized')).toBe('房车类型待完善')
   })
-  it('编辑未分类车辆的价格时不猜测车型', () => {
-    const vehicle = buildVehicleProfileUpdatePlan({ activeVehicleId: '', vehicleId: 'existing', form: { ...buildVehicleProfileForm(undefined), vehicleType: 'trailer', rentalBasePrice: 700 } })
+  it('编辑未分类车辆时不猜测车型', () => {
+    const vehicle = buildVehicleProfileUpdatePlan({ activeVehicleId: '', vehicleId: 'existing', form: { ...buildVehicleProfileForm(undefined), vehicleType: 'trailer' } })
     expect(vehicle.status).toBe('ready')
     if (vehicle.status === 'ready') expect(vehicle.payload).not.toHaveProperty('vehicleType')
   })

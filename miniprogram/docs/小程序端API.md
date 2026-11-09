@@ -1,5 +1,22 @@
 # 小程序端 API
 
+## 租赁驾驶证 OCR（2026-11-08）
+
+- 驾驶证识别：`POST /api/v1/driver-license/ocr` 接收 `{ frontAssetId, backAssetId }`，返回 `{ ocrToken, name, maskedNumber, carClass, validTo }`。由后端读取当前账号私有图片并调用微信接口；正反面均须小于 2 MB。`validTo` 为 `YYYY-MM-DD` 或 `长期`。该接口识别实体证件照片；12123 电子驾驶证截图不能凭 OCR 证明证件实时有效，当前页面尚无电子证照核验入口。
+- 普通租赁和特惠租赁订单创建须在 `contactInfo` 传入本次 `ocrToken`，不传手填证号或常用租车人 ID。凭据 15 分钟内单次有效；姓名、租期有效期和已配置车辆准驾车型由后端复核。OCR 失败可重拍，接口不可用或额度耗尽通知管理员。
+
+## 车辆逐日价格（2026-11-08）
+
+`GET /api/v1/vehicles` 的 `startDate` 和 `GET /api/v1/vehicles/:id?startDate=YYYY-MM-DD` 决定展示日价；未传日期时使用中国时区当天。返回的 `price` 为元或 `null`，`priceUnavailable=true` 表示该日缺少已启用的必要价格规则，小程序不展示 0 元或品牌基础价，并阻止提交该日期订单。`GET /api/v1/vehicles/:id/pricing-calendar?startDate=YYYY-MM-DD&endDate=YYYY-MM-DD` 返回逐日 `days[]`，含 `date`、`price` 与 `priceUnavailable`。订单最终价格始终由后端重新计算并冻结。
+
+聚美节假日同步仅提供日期提示，不自动修改时段系数 T 或客户报价；管理员保存并启用 T 策略后，新报价即时使用该策略。未来 18 个月覆盖检查只提示缺口。
+
+## 节假日日历（2026-11-07）
+
+`GET /api/v1/holidays?startDate=YYYY-MM-DD&endDate=YYYY-MM-DD` 返回 `data.days[]`，每项包含 `date`、`kind`（`holiday`、`makeup_workday`、`weekend`、`workday`、`unknown`）、可选 `holidayName`、`remark`；`data.yearStatuses[]` 表示年度是否已同步。租车及营地选日、旅游团期仅用于日期提示，不据此前端改价。`unknown` 表示该年节假日数据尚未取得，不能视作普通工作日。聚美凭据只由后端使用。
+
+租车与营地共用选日历展示当前月起 18 个月；前端将所需日期按自然年拆成多个查询，再合并逐日展示，避免单次请求超过后端日期范围上限。未取得节假日数据的年份只显示普通日期，不显示“待公布”等占位提示，也不以其他年份的数据填充。
+
 本文只记录当前端侧契约和已核实的业务补充。2026-04-17 以前的 Mock/待开发 API 快照已于 2026-10-11 移除；历史变更可从 Git 记录查询。遇到差异时，以后端实际注册路由、小程序调用方和契约测试为准，并同步修正文档。
 
 ## 合作方登录成员与个人资金边界（2026-10-17）
@@ -107,7 +124,7 @@
 - `GET /api/v1/location/geocode?address=<string>&city=<string?>`
 - 小程序默认通过 `VITE_MAP_REVERSE_GEOCODE_PROXY_URL=/v1/location/reverse-geocode` 访问后端代理，不再把腾讯 WebService Key 暴露给客户端。
 - PC 管理端新增门店时通过 `location/geocode` 按门店地址生成经纬度；前端只接收后端代理返回的 `result.location.lat/lng`。
-- 后端生产环境需配置 `TENCENT_MAP_WEBSERVICE_KEY`；未配置时返回 `503`。
+- 地图 Key 由 PC「系统配置 → 地图服务」录入同一 Key 池；没有可用 Key 时后端返回 `503`。首页取车城市识别和异常上报地址解析都使用后端代理。
 
 ## 2026-05-18 DDR-22 页面装修统一配置说明
 
@@ -154,21 +171,13 @@
 - `POST /api/v1/campsites/bookings`
 - `POST /api/v1/tours/bookings`
 
-### 驾驶证驳回拦截范围
-
-- `POST /api/v1/orders`
-- `POST /api/v1/special-offers/orders`
-
 ### 当前规则
 
 - PC 管理端用户风险等级为 `blocked` 时，后端在创建订单/预订前返回 403。
-- PC 管理端通过 `/api/admin/v1/users/:id/driver-license/review` 驳回驾驶证后，后端在普通租赁和特惠套餐订单创建前返回 403。
 - PC 管理端将用户风险等级从非 `blocked` 调整为 `blocked` 时，后端要求独立高风险权限 `users.risk.block` 和固定确认语 `确认阻断用户下单`；错误确认语不会改变用户风险等级。
 - 用户风险返回文案：`账号已被限制下单，请联系客服处理`。
-- 驾驶证驳回返回文案：`驾驶证审核未通过，请更新驾驶证资料后再下单`。
 - 拦截必须发生在订单/预订落库、车辆锁创建、优惠券消耗和名额占用之前。
 - `watch`、`restricted` 当前只作为运营观察/限制标记，不自动改变订单状态。
-- 驾驶证 `pending`、`missing` 暂保持现有流程；后续如需强制准入，需先补齐运营规则、真机资料采集和验收口径。
 
 ### 拦截响应
 
@@ -184,8 +193,7 @@
 
 本节记录管理端用户资料脱敏对小程序侧的影响边界；小程序 `/api/v1/*` 用户自有资料接口不因此新增管理端字段。
 
-- PC 管理端 `/api/admin/v1/users` 和 `/api/admin/v1/users/:id` 默认对驾驶证号、驾驶证图片 URL、联系人身份证号和联系人驾驶证资料做脱敏返回。
-- 用户导出只返回 `driverLicenseStatus` 与运营汇总字段，不输出身份证、驾驶证号、驾驶证图片或银行卡等敏感原文。
+- 用户导出不输出身份证、驾驶证号、驾驶证图片或银行卡等敏感原文。
 - 小程序端继续通过自身用户资料、联系人和订单接口提交真实业务资料；不消费 PC 管理端的脱敏字段，也不能通过小程序端读取管理端原始证件资料。
 - 后续如确需在管理端查看原始证件图片或原始证件号，应单独设计高风险权限、二次确认和审计留痕，不从小程序 API 边界绕开。
 
@@ -213,7 +221,7 @@
 - `additionalServices[].perDay`：是否按租赁天数计费
 - `additionalServices[].unit`：端侧单位，可选；`天` 会被后端按按天计费处理
 - 取还车日期可以继续作为页面表单状态保存，但提交价格试算和订单时必须转换为 `pickupTime`、`returnTime`，后端不再接受单独的 `pickupDate`、`returnDate` 价格试算参数。
-- 订单创建联系人统一使用 `contactInfo: { name, phone, idCard?, driverLicense? }`；不再提交扁平联系人参数。订单详情中的联系人字段是已冻结的订单快照，继续返回。
+- 订单创建联系人统一使用 `contactInfo: { name, phone, idCard?, ocrToken }`；不再提交扁平联系人参数。订单详情中的联系人字段是已冻结的订单快照，继续返回。
 - 标准租赁订单详情联系人字段统一为 `contactName`、`contactPhone`，不再返回或读取 `pickupContactName`、`pickupContactPhone`。
 - `additionalServices[].price`：历史客户端字段，服务端不作为价格事实；实际单价由 `value_fee` 中当前生效的 `rental_service` 目录决定
 - 附加服务目录停用、过期或不存在时，试算和创建均拒绝；服务端会重新计算单价、总价、保险费、服务费和订单总额
@@ -348,7 +356,7 @@
 - 常用联系人页与编辑页已改为真实接口读写。
 - 个人中心收货地址页使用账号隔离的真实地址簿接口；地址字段为 `name`、`phone`、`province`、`city`、`district`、`detail`、可选 `tag` 和 `isDefault`，首条地址自动成为默认地址。
 - 地址详情、更新和删除只允许当前登录账号访问；设置默认地址由后端事务保持单一默认，删除默认地址会自动提升剩余地址。
-- 联系人编辑页驾驶证正反面已改为先调用上传接口，再保存联系人资料。
+- 通用联系人供营地等预订使用，不保存驾驶证资料；租赁订单不再使用常用联系人。
 - PC 管理端现已提供 `/content/rental-rules` 作为最小规则配置入口。
 
 ### 历史冲突收口

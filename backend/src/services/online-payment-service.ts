@@ -1,3 +1,5 @@
+import { assertRentalMembershipPayable, transitionRentalMembershipBenefits } from './rental-membership-benefit-service.js'
+import { BusinessHttpError } from '../lib/http-error.js'
 import { acquireTransactionLock } from '../lib/transaction-lock.js'
 import { randomBytes } from 'node:crypto'
 import type { Prisma } from '@prisma/client'
@@ -63,6 +65,7 @@ export async function createOnlinePayment(input: {
     if (input.business === 'order' && business.paymentDeadline && business.paymentDeadline.getTime() <= Date.now()) {
       throw paymentError('订单支付期限已过，请重新联系运营人员', 409)
     }
+    if (input.business === 'order') assertRentalMembershipPayable((business as { pricingSnapshot: Prisma.JsonValue | null }).pricingSnapshot)
     const amount = input.amountCents ?? business.actualAmount
     if (amount <= 0 || amount > business.actualAmount) throw paymentError('在线支付金额无效', 400)
     const where = { status: { in: ['pending', 'success'] }, paymentMethod: { in: ['wechat', 'alipay'] } }
@@ -141,11 +144,31 @@ export async function settleOnlinePayment(notice: PaymentNotice) {
     const duplicate = await tx.financialPostingLedger.findUnique({ where: { idempotencyKey: `online_payment:${notice.provider}:${notice.transactionId}` } })
     if (duplicate) throw paymentError('渠道交易已用于其他支付单', 409)
     const target = await getBusiness(tx, business, businessId)
-    const reviewRequired = business === 'order'
-      ? target.status !== 'pending' || target.actualAmount !== notice.amount
-      : target.status !== 'pending_payment' || target.actualAmount !== notice.amount
     await updatePayment(tx, business, fresh.id, { status: 'success', paidAt: notice.paidAt,
-      paymentParams: { ...metadata, transactionId: notice.transactionId, reviewRequired } })
+      paymentParams: { ...metadata, transactionId: notice.transactionId } })
+    let reviewRequired: boolean
+    if (business === 'order') {
+      const successfulPayments = await tx.payment.findMany({ where: { orderId: businessId, status: 'success' }, select: { id: true, amount: true } })
+      const refunds = await tx.paymentRefund.findMany({
+        where: { paymentId: { in: successfulPayments.map(item => item.id) }, status: { in: ['pending', 'approved', 'processing', 'succeeded'] } },
+        select: { amount: true, status: true }
+      })
+      const netPaid = successfulPayments.reduce((sum, item) => sum + item.amount, 0) -
+        refunds.filter(item => item.status === 'succeeded').reduce((sum, item) => sum + item.amount, 0)
+      reviewRequired = !['pending', 'confirmed'].includes(target.status) || netPaid !== target.actualAmount ||
+        refunds.some(item => item.status !== 'succeeded')
+    } else {
+      reviewRequired = target.status !== 'pending_payment' || target.actualAmount !== notice.amount
+    }
+    if (business === 'order' && !reviewRequired) {
+      try {
+        await transitionRentalMembershipBenefits(tx, businessId, 'consume')
+      } catch (error) {
+        if (!(error instanceof BusinessHttpError)) throw error
+        reviewRequired = true
+      }
+    }
+    await updatePayment(tx, business, fresh.id, { paymentParams: { ...metadata, transactionId: notice.transactionId, reviewRequired } })
     await createFinancialPosting(tx, {
       postingType: 'online_payment', direction: 'inbound', status: reviewRequired ? 'pending_review' : 'posted',
       amount: notice.amount, accountId: target.accountId, orderId: rental?.orderId, orderNo: target.orderNo,
@@ -155,7 +178,7 @@ export async function settleOnlinePayment(notice: PaymentNotice) {
     })
     if (reviewRequired) return // Never revive a cancelled/closed order on a late payment.
     if (business === 'order') {
-      const nextStatus = (target as { inventoryDecisionStatus?: string }).inventoryDecisionStatus === 'confirmed' ? 'ready' : 'pending'
+      const nextStatus = (target as { inventoryDecisionStatus?: string }).inventoryDecisionStatus === 'confirmed' ? 'ready' : 'paid'
       await tx.order.update({ where: { id: businessId }, data: { status: nextStatus } })
       if (nextStatus === 'ready') {
         const rentalTarget = target as { vehicleId: string; pickupTime: Date; returnTime: Date; accountId: string; orderNo: string }
@@ -180,12 +203,14 @@ export async function settleOnlineRefund(notice: RefundNotice) {
     const refund = await tx.paymentRefund.findUnique({ where: { refundNo: notice.refundNo }, include: { payment: true, order: true } })
     if (!refund) throw paymentError('退款单不存在', 404)
     if (refund.payment.paymentMethod !== notice.provider || refund.paymentNo !== notice.paymentNo || refund.amount !== notice.amount) throw paymentError('退款通知与退款单不匹配', 409)
-    if (refund.status === 'succeeded' && refund.channelStatus === 'SUCCESS') return refund
+    if (refund.status === 'succeeded') {
+      if (notice.status === 'SUCCESS' && refund.channelRefundNo && notice.channelRefundNo && refund.channelRefundNo !== notice.channelRefundNo) {
+        throw paymentError('退款渠道流水号冲突', 409)
+      }
+      return refund
+    }
     if (notice.status !== 'SUCCESS') return tx.paymentRefund.update({ where: { id: refund.id }, data: { status: notice.status === 'PROCESSING' ? 'processing' : 'failed', provider: notice.provider, channelRefundNo: notice.channelRefundNo ?? null, channelStatus: notice.status, notifyReceivedAt: new Date() } })
-    const refundedAmount = await tx.paymentRefund.aggregate({ where: { paymentId: refund.paymentId, status: { in: ['succeeded', 'processing'] } }, _sum: { amount: true } })
-    const fullyRefunded = (refundedAmount._sum.amount ?? 0) >= refund.payment.amount
     await recoverInviteRewardForRefund(tx, { orderType: 'rental', orderId: refund.orderId, orderNo: refund.orderNo, refundReference: refund.refundNo, refundAmountCents: refund.amount, paidAmountCents: refund.payment.amount, actorId: refund.reviewedById || refund.accountId })
-    await tx.order.update({ where: { id: refund.orderId }, data: { status: fullyRefunded ? 'cancelled' : refund.order.status } })
     await createFinancialPosting(tx, { postingType: 'refund_channel', direction: 'outbound', amount: refund.amount, accountId: refund.accountId, orderId: refund.orderId, orderNo: refund.orderNo, relatedType: 'payment_refund', relatedId: refund.id, channel: notice.provider, channelTransactionNo: notice.channelRefundNo, idempotencyKey: `payment_refund:${refund.id}:posted`, description: `渠道原路退款 ${refund.refundNo}`, postedAt: notice.succeededAt ?? new Date() })
     return tx.paymentRefund.update({ where: { id: refund.id }, data: { status: 'succeeded', provider: notice.provider, channelRefundNo: notice.channelRefundNo ?? null, channelStatus: 'SUCCESS', succeededAt: notice.succeededAt ?? new Date(), notifyReceivedAt: new Date() } })
   }, { timeout: 4500, maxWait: 1000 })

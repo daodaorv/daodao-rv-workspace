@@ -9,7 +9,6 @@
           </view>
           <text class="phone">{{ contact.phone }}</text>
           <text class="id-card">身份证 {{ maskIdCard(contact.idCard) }}</text>
-          <text class="license">驾驶证 {{ maskLicense(contact.driverLicenseNo) }}</text>
         </view>
         <view class="actions">
           <view class="action-btn edit" @tap="handleEdit(contact)">
@@ -137,11 +136,7 @@ const maskIdCard = (idCard: string) => {
   return idCard.replace(/^(.{4})(?:\d+)(.{4})$/, '$1******$2')
 }
 
-const maskLicense = (license: string) => {
-  if (!license) return ''
-  if (license.length <= 4) return '****'
-  return `${license.slice(0, 3)}****${license.slice(-2)}`
-}
+
 </script>
 
 <style scoped lang="scss">

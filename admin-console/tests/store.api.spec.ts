@@ -56,10 +56,10 @@ describe('store api', () => {
     await fetchStores()
     await fetchStores(123 as any)
 
-    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3201/api/v1/stores?cityId=city%2F1')
-    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3201/api/v1/stores')
-    expect(fetchMock.mock.calls[2]?.[0]).toBe('http://127.0.0.1:3201/api/v1/stores')
-    expect(fetchMock.mock.calls[3]?.[0]).toBe('http://127.0.0.1:3201/api/v1/stores')
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:39217/api/v1/stores?cityId=city%2F1')
+    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:39217/api/v1/stores')
+    expect(fetchMock.mock.calls[2]?.[0]).toBe('http://127.0.0.1:39217/api/v1/stores')
+    expect(fetchMock.mock.calls[3]?.[0]).toBe('http://127.0.0.1:39217/api/v1/stores')
 
     const headers = new Headers(fetchMock.mock.calls[0]?.[1]?.headers)
     expect(headers.get('authorization')).toBe('Bearer token-store')
@@ -85,7 +85,7 @@ describe('store api', () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      'http://127.0.0.1:3201/api/admin/v1/stores?keyword=%E8%A5%BF%E6%B9%96&page=2&pageSize=10'
+      'http://127.0.0.1:39217/api/admin/v1/stores?keyword=%E8%A5%BF%E6%B9%96&page=2&pageSize=10'
     )
     expect(new Headers(fetchMock.mock.calls[0]?.[1]?.headers).get('authorization')).toBe('Bearer token-store')
   })
@@ -109,8 +109,8 @@ describe('store api', () => {
       services: [' 取还车 ', ' 托管核验 ']
     })
 
-    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/stores/store%2F1')
-    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/stores/store%2F1')
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:39217/api/admin/v1/stores/store%2F1')
+    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:39217/api/admin/v1/stores/store%2F1')
     expect(fetchMock.mock.calls[1]?.[1]?.method).toBe('PATCH')
     expect(fetchMock.mock.calls[1]?.[1]?.body).toBe(
       JSON.stringify({
@@ -158,10 +158,10 @@ describe('store api', () => {
       reason: ' initial setup '
     } as any)
 
-    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/stores/cities')
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:39217/api/admin/v1/stores/cities')
     expect(fetchMock.mock.calls[0]?.[1]?.method).toBe('POST')
     expect(fetchMock.mock.calls[0]?.[1]?.body).toBe(JSON.stringify({ name: 'Test City' }))
-    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/stores')
+    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:39217/api/admin/v1/stores')
     expect(fetchMock.mock.calls[1]?.[1]?.method).toBe('POST')
     expect(fetchMock.mock.calls[1]?.[1]?.body).toBe(
       JSON.stringify({
@@ -254,7 +254,7 @@ describe('store api', () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      'http://127.0.0.1:3201/api/v1/location/geocode?address=%E6%B5%99%E6%B1%9F%E7%9C%81%E6%9D%AD%E5%B7%9E%E5%B8%82%E8%A5%BF%E6%B9%96%E5%8C%BA%E6%96%87%E4%B8%89%E8%B7%AF+123+%E5%8F%B7&city=%E6%9D%AD%E5%B7%9E'
+      'http://127.0.0.1:39217/api/v1/location/geocode?address=%E6%B5%99%E6%B1%9F%E7%9C%81%E6%9D%AD%E5%B7%9E%E5%B8%82%E8%A5%BF%E6%B9%96%E5%8C%BA%E6%96%87%E4%B8%89%E8%B7%AF+123+%E5%8F%B7&city=%E6%9D%AD%E5%B7%9E'
     )
   })
 
@@ -271,10 +271,10 @@ describe('store api', () => {
     })
     await deleteAdminCity(' city/1 ')
 
-    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/stores/cities/city%2F1')
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:39217/api/admin/v1/stores/cities/city%2F1')
     expect(fetchMock.mock.calls[0]?.[1]?.method).toBe('PATCH')
     expect(fetchMock.mock.calls[0]?.[1]?.body).toBe(JSON.stringify({ name: 'Renamed City' }))
-    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/stores/cities/city%2F1')
+    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:39217/api/admin/v1/stores/cities/city%2F1')
     expect(fetchMock.mock.calls[1]?.[1]?.method).toBe('DELETE')
   })
 
@@ -302,7 +302,7 @@ describe('store api', () => {
       reason: ' renovation '
     } as any)
 
-    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/stores/store-1')
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:39217/api/admin/v1/stores/store-1')
     expect(fetchMock.mock.calls[0]?.[1]?.method).toBe('PATCH')
     expect(fetchMock.mock.calls[0]?.[1]?.body).toBe(
         JSON.stringify({
@@ -316,7 +316,7 @@ describe('store api', () => {
         reason: 'scope update'
       })
     )
-    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/stores/store-1/status')
+    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:39217/api/admin/v1/stores/store-1/status')
     expect(fetchMock.mock.calls[1]?.[1]?.method).toBe('PATCH')
     expect(fetchMock.mock.calls[1]?.[1]?.body).toBe(JSON.stringify({ status: 'disabled', reason: 'renovation' }))
   })
@@ -327,19 +327,7 @@ describe('store api', () => {
     fetchMock
       .mockResolvedValueOnce(
         createSuccessPayload({
-          storeFee: {
-            enabled: true,
-            serviceFeeRules: [],
-            crossStoreReturnRules: {
-              enabled: true,
-              pricingMode: 'fixed',
-              baseFee: 180,
-              perKmFee: 0,
-              freeDistanceKm: 20,
-              description: '全国统一'
-            },
-            description: '全国统一门店费用'
-          },
+          storeFee: { perKmFeeCents: 300 },
           notificationAccounts: [],
           assignees: [],
           channelOptions: [],
@@ -385,8 +373,8 @@ describe('store api', () => {
     })
 
     expect(fetchMock).toHaveBeenCalledTimes(2)
-    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/stores/configuration-options')
-    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/stores/store%2F1/configuration')
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:39217/api/admin/v1/stores/configuration-options')
+    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:39217/api/admin/v1/stores/store%2F1/configuration')
     expect(fetchMock.mock.calls[1]?.[1]?.method).toBe('PATCH')
     expect(fetchMock.mock.calls[1]?.[1]?.body).toBe(
       JSON.stringify({

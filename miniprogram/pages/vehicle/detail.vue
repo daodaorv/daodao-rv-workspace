@@ -42,9 +42,9 @@
 					
 					<view class="price-row">
 						<view class="price-left">
-							<text class="currency">¥</text>
-							<text class="price">{{ vehicle.price }}</text>
-							<text class="unit">/日均</text>
+							<text v-if="!vehicle.priceUnavailable" class="currency">¥</text>
+							<text class="price">{{ vehicle.priceUnavailable ? '价格待配置' : vehicle.price }}</text>
+							<text v-if="!vehicle.priceUnavailable" class="unit">/日</text>
 						</view>
 						<view class="rating-right">
 							<u-icon name="star-fill" size="14" color="#FFB400"></u-icon>
@@ -219,7 +219,8 @@ const createDefaultVehicle = () => ({
 	beds: 4,
 	transmission: '自动挡',
 	specificationRows: [],
-	price: 680,
+	price: 0,
+	priceUnavailable: true,
 		tags: [],
 	rating: 0,
 		reviewCount: 0,
@@ -290,7 +291,8 @@ const applyVehiclePayload = (payload: unknown) => {
 		seats: pickNumber(payload.seats, vehicle.value.seats),
 		beds: pickNumber(payload.beds ?? payload.sleepCapacity, vehicle.value.beds),
 		transmission: trimString(payload.transmission) || trimString(specifications.transmission) || vehicle.value.transmission,
-		price: pickNumber(payload.price ?? payload.rentalPricing?.finalDailyPrice ?? payload.basePrice, vehicle.value.price),
+		price: pickNumber(payload.price ?? payload.rentalPricing?.finalDailyPrice, 0),
+		priceUnavailable: payload.priceUnavailable === true || (payload.price == null && payload.rentalPricing?.finalDailyPrice == null),
 		tags: pickStringArray(payload.tags, []),
 		rating: pickNumber(ratingInfo.average ?? payload.rating, vehicle.value.rating),
 		reviewCount: pickNumber(ratingInfo.count ?? payload.reviewCount, 0),
@@ -326,7 +328,7 @@ const hydrateVehicleFromStorage = (selectedVehicle: unknown) => {
 	const selectedName = trimString(selectedVehicle.name);
 	const selectedPrice = typeof selectedVehicle.price === 'number' ? selectedVehicle.price : Number(selectedVehicle.price);
 
-	if (!selectedId || !selectedName || !Number.isFinite(selectedPrice)) {
+	if (!selectedId || !selectedName) {
 		return false;
 	}
 
@@ -334,7 +336,8 @@ const hydrateVehicleFromStorage = (selectedVehicle: unknown) => {
 		...selectedVehicle,
 		id: selectedId,
 		name: selectedName,
-		price: selectedPrice
+		price: Number.isFinite(selectedPrice) ? selectedPrice : 0,
+		priceUnavailable: selectedVehicle.priceUnavailable === true || !Number.isFinite(selectedPrice)
 	});
 	return true;
 };
@@ -353,7 +356,7 @@ const {
 	getShareContent
 } = useShare({
 	title: `【叨叨房车】${vehicle.value.name}`,
-	desc: `日均¥${vehicle.value.price}起，${vehicle.value.type}，${vehicle.value.seats}座${vehicle.value.beds}卧`,
+		desc: `${vehicle.value.priceUnavailable ? '日租价格待配置' : `日租¥${vehicle.value.price}`}，${vehicle.value.type}，${vehicle.value.seats}座${vehicle.value.beds}卧`,
 	imageUrl: vehicleImages.value[0],
 	path: '/pages/vehicle/detail',
 	scene: ShareScene.VEHICLE,
@@ -392,7 +395,9 @@ const loadVehicleDetailFlow = async (options: Record<string, any>) => {
 	}
 
 	try {
-		const vehicleData = await getVehicleDetail(targetVehicleId);
+		const searchParams = isObjectRecord(selectedVehicle) && isObjectRecord(selectedVehicle.searchParams) ? selectedVehicle.searchParams : {};
+		const startDate = trimString(searchParams.pickupDate);
+		const vehicleData = await getVehicleDetail(targetVehicleId, startDate || undefined);
 		applyVehiclePayload(vehicleData);
 		logger.debug('加载车辆详情(真实接口)', {
 			id: vehicle.value.id,
@@ -408,6 +413,7 @@ const loadVehicleDetailFlow = async (options: Record<string, any>) => {
 	}
 
 	if (hasStorageVehicle) {
+		vehicle.value.priceUnavailable = true;
 		uni.showToast({
 			title: '车辆详情更新失败，已展示缓存信息',
 			icon: 'none',
@@ -462,9 +468,9 @@ const goBack = () => {
 };
 
 const handleBook = () => {
-	if (!vehicle.value.id || !vehicle.value.name || pageLoadError.value) {
+	if (!vehicle.value.id || !vehicle.value.name || pageLoadError.value || vehicle.value.priceUnavailable) {
 		uni.showToast({
-			title: pageLoadError.value || '车辆信息不完整，请返回重试',
+			title: pageLoadError.value || (vehicle.value.priceUnavailable ? '该日期价格未配置，请重新选择' : '车辆信息不完整，请返回重试'),
 			icon: 'none',
 			duration: 2000
 		});

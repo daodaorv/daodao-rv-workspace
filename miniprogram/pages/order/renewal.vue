@@ -30,7 +30,7 @@
     <view class="card price-section">
       <view class="price-row">
         <text class="label">续租日均价</text>
-        <text class="value">￥{{ orderInfo.dailyPrice }}</text>
+        <text class="value">{{ orderInfo.dailyPrice > 0 ? `￥${orderInfo.dailyPrice}` : '待试算' }}</text>
       </view>
       <view v-if="quoteError" class="tip quote-error">{{ quoteError }}</view>
       <view class="price-row total">
@@ -175,7 +175,7 @@ const loadOrderInfo = async (orderId?: string) => {
         orderNo: payload.orderNo,
         returnTime: payload.returnTime,
         pickupTime: payload.pickupTime,
-        dailyPrice: resolveDailyPrice(payload),
+        dailyPrice: 0,
         storePhone: payload.pickupStore?.phone || payload.returnStore?.phone
       }
       await refreshRenewalQuote()
@@ -186,32 +186,6 @@ const loadOrderInfo = async (orderId?: string) => {
   } finally {
     uni.hideLoading()
   }
-}
-
-const resolveDailyPrice = (payload: any) => {
-  if (typeof payload?.rentalPricing?.finalDailyPrice === 'number') {
-    return payload.rentalPricing.finalDailyPrice
-  }
-  if (typeof payload?.vehicle?.rentalPricing?.finalDailyPrice === 'number') {
-    return payload.vehicle.rentalPricing.finalDailyPrice
-  }
-  if (typeof payload?.amount?.dailyPrice === 'number') {
-    return payload.amount.dailyPrice
-  }
-  const pickup = payload?.pickupTime ? new Date(payload.pickupTime).getTime() : 0
-  const dropoff = payload?.returnTime ? new Date(payload.returnTime).getTime() : 0
-  const days =
-    pickup && dropoff && dropoff > pickup
-      ? Math.max(1, Math.round((dropoff - pickup) / (24 * 60 * 60 * 1000)))
-      : 1
-  const base =
-    payload?.vehicleFee ||
-    payload?.amount?.totalAmount ||
-    payload?.actualAmount ||
-    payload?.totalAmount ||
-    0
-  if (!base) return 0
-  return Number((base / days).toFixed(2))
 }
 
 onLoad((options: Record<string, any>) => {
@@ -232,11 +206,9 @@ onLoad((options: Record<string, any>) => {
     orderNo: options.orderNo || '',
     returnTime: decodeValue(options.returnTime),
     pickupTime: decodeValue(options.pickupTime),
-    dailyPrice: Number(options.dailyPrice) || 0
+    dailyPrice: 0
   }
-  if (!orderInfo.value.returnTime || !orderInfo.value.dailyPrice) {
-    loadOrderInfo(orderInfo.value.orderId || orderInfo.value.orderNo)
-  }
+  void loadOrderInfo(orderInfo.value.orderId || orderInfo.value.orderNo)
 })
 
 const formatDateTime = (value?: string) => {

@@ -1,7 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
-
 let app: Awaited<ReturnType<typeof createApp>>
 let adminToken = ''
 let customerId = ''
@@ -309,7 +308,6 @@ async function createOperatingReportFixture() {
         model: 'Finance-S',
         vehicleType: 'rv',
         status: 'available',
-        rentalBasePriceCents: 60000,
         seats: 4,
         beds: 2,
         transmission: 'automatic',
@@ -329,7 +327,6 @@ async function createOperatingReportFixture() {
         model: 'Finance-H',
         vehicleType: 'rv',
         status: 'available',
-        rentalBasePriceCents: 50000,
         seats: 4,
         beds: 2,
         transmission: 'automatic',
@@ -349,7 +346,6 @@ async function createOperatingReportFixture() {
         model: 'Finance-SH',
         vehicleType: 'rv',
         status: 'available',
-        rentalBasePriceCents: 80000,
         seats: 4,
         beds: 2,
         transmission: 'automatic',
@@ -2056,6 +2052,43 @@ describe('admin finance contract', () => {
       code: 409,
       data: null
     })
+  })
+
+  it('reserves an in-progress refund before accepting another refund request', async () => {
+    const first = await app.inject({
+      method: 'POST', url: '/api/admin/v1/finance/refunds',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { paymentNo: 'PMADMIN001', amount: 2000, reason: 'first refund', secondConfirmText: REFUND_CREATE_SECOND_CONFIRM_TEXT }
+    })
+    expect(first.statusCode).toBe(200)
+    await prisma.paymentRefund.update({ where: { id: first.json().data.id }, data: { status: 'processing' } })
+
+    const second = await app.inject({
+      method: 'POST', url: '/api/admin/v1/finance/refunds',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { paymentNo: 'PMADMIN001', amount: 500, reason: 'second refund', secondConfirmText: REFUND_CREATE_SECOND_CONFIRM_TEXT }
+    })
+    expect(second.statusCode).toBe(409)
+    expect(await prisma.paymentRefund.count({ where: { orderNo: ORDER_NO } })).toBe(1)
+  })
+
+  it.each([100, 2400])('refund of a completed rental keeps fulfillment completed (¥%i)', async amount => {
+    await prisma.order.update({ where: { orderNo: ORDER_NO }, data: { status: 'completed' } })
+    const created = await app.inject({
+      method: 'POST', url: '/api/admin/v1/finance/refunds',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { paymentNo: 'PMADMIN001', amount, reason: 'post-fulfillment adjustment', secondConfirmText: REFUND_CREATE_SECOND_CONFIRM_TEXT }
+    })
+    expect(created.statusCode).toBe(200)
+    const approved = await app.inject({
+      method: 'PATCH', url: `/api/admin/v1/finance/refunds/${created.json().data.id}/review`,
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { action: 'approve', secondConfirmText: REFUND_APPROVE_SECOND_CONFIRM_TEXT }
+    })
+    expect(approved.statusCode).toBe(200)
+    expect(approved.json().data.orderStatus).toBe('completed')
+    expect((await prisma.order.findUniqueOrThrow({ where: { orderNo: ORDER_NO } })).status).toBe('completed')
+    expect((await prisma.paymentRefund.findUniqueOrThrow({ where: { id: created.json().data.id } })).status).toBe('succeeded')
   })
 
   it('exports reconciliation rows for payments, refunds, and wallet transactions', async () => {

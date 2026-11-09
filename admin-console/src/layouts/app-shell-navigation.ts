@@ -46,6 +46,7 @@ export const menuGroups: AppShellMenuGroup[] = [
   ] },
   { key: 'vehicles', label: '车辆资源', helper: '车型模板与车辆资源状态', items: [
     { to: '/brand-models', label: '品牌库', helper: '品牌型号资料与录入参考', actionCode: 'vehicles.manage' },
+    { to: '/vehicle-pricing', label: '车辆价格策略', helper: '手动时段规则与逐日挂牌价', actionCode: 'vehicles.manage' },
     { to: '/vehicle-models', label: '车型库', helper: '车辆分类字典', actionCode: 'vehicles.manage' },
     { to: '/vehicles', label: '车辆库', helper: '车辆台账、资源状态与锁定', actionCode: 'vehicles.manage' },
     { to: '/vehicle-calendar', label: '车辆使用日历', helper: '订单占用、调拨、整备和利用率', actionCode: 'vehicles.manage' },
@@ -61,7 +62,7 @@ export const menuGroups: AppShellMenuGroup[] = [
   ] },
   { key: 'users-membership', label: '用户与会员', helper: '账号、驾照与会员权益', items: [
     { to: '/users', label: '用户中心', helper: '账号与驾照审核', actionCode: 'users.manage' },
-    { to: '/membership/packages', label: '会员中心', helper: '套餐与权益', actionCode: 'membership.packages.manage' },
+    { to: '/membership/packages', label: '会员中心', helper: '套餐与权益', actionCode: 'membership.view' },
   ] },
   { key: 'marketing', label: '营销与通知', helper: '优惠券、推广与消息触达', items: [
     { to: '/coupons', label: '优惠券中心', helper: '模板与库存', actionCode: 'coupon.templates.view' },

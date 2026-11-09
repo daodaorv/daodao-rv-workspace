@@ -15,7 +15,7 @@ import { refundInclude, toRefundPayload, writeFinanceAuditLog, sendError } from 
 
 const refundNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 6)
 
-const ACTIVE_REFUND_STATUSES = ['pending', 'succeeded'] as const
+const ACTIVE_REFUND_STATUSES = ['pending', 'approved', 'processing', 'succeeded'] as const
 
 const FINANCE_REFUND_CREATE_SECOND_CONFIRM_TEXT = '确认创建退款单'
 
@@ -181,6 +181,14 @@ export function registerFinancePostV1FinanceRefundsRoute(app: FastifyInstance) {
       }
 
       const refund = await app.prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT \`id\` FROM \`Payment\` WHERE \`id\` = ${payment.id} FOR UPDATE`
+        const remainingUnderLock = await getRemainingRefundableAmount(tx, {
+          paymentId: payment.id,
+          paymentAmount: payment.amount
+        })
+        if (amount > remainingUnderLock) {
+          throw createHttpError(409, 'refund amount exceeds remaining refundable amount')
+        }
         const created = await tx.paymentRefund.create({
           data: {
             refundNo: generateRefundNo(),
@@ -324,19 +332,7 @@ export function registerFinancePatchV1FinanceRefundsByIdReviewRoute(app: Fastify
           amount: lockedRefund.amount
         })
 
-        const refundedAmount = await tx.paymentRefund.aggregate({
-          where: {
-            paymentId: lockedRefund.paymentId,
-            status: { in: ['pending', 'succeeded'] }
-          },
-          _sum: { amount: true }
-        })
-        const fullyRefunded = (refundedAmount._sum.amount ?? 0) >= lockedRefund.payment.amount
-        await tx.order.update({
-          where: { id: lockedRefund.orderId },
-          data: { status: fullyRefunded ? 'refunded' : 'paid' }
-        })
-        if (fullyRefunded) {
+        if (lockedRefund.order.status === 'cancelled') {
           const dailyCoupon = lockedRefund.order.couponId
             ? await tx.coupon.findUnique({ where: { id: lockedRefund.order.couponId }, select: { couponKind: true, unit: true } })
             : null
@@ -361,10 +357,8 @@ export function registerFinancePatchV1FinanceRefundsByIdReviewRoute(app: Fastify
         await tx.orderStatusLog.create({
           data: {
             orderId: lockedRefund.orderId,
-            status: fullyRefunded ? 'refunded' : 'paid',
-            message: fullyRefunded
-              ? `Payment refund ${lockedRefund.refundNo} approved`
-              : `Payment partial refund ${lockedRefund.refundNo} approved`
+            status: lockedRefund.order.status,
+            message: `退款 ${lockedRefund.refundNo} 已审核完成，订单履约状态不变`
           }
         })
 

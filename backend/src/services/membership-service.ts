@@ -9,6 +9,7 @@ import type {
 } from '@prisma/client'
 import { Prisma } from '@prisma/client'
 import { createBusinessHttpError } from '../lib/http-error.js'
+import { administerMembershipEntitlement, getMembershipEntitlementTypeMetadata, restoreMembershipEntitlement, releaseMembershipEntitlement } from './membership-entitlement-service.js'
 
 type MembershipBenefitRecord = MembershipBenefit & {
   _count?: {
@@ -157,6 +158,10 @@ function mapEntitlementEventPayload(event: MembershipEntitlementEvent) {
     afterRemaining: event.afterRemaining ?? null,
     reason: event.reason,
     operatorId: event.operatorId ?? null,
+    businessType: event.businessType ?? null,
+    businessId: event.businessId ?? null,
+    idempotencyKey: event.idempotencyKey ?? null,
+    expectedVersion: event.expectedVersion ?? null,
     createdAt: event.createdAt.toISOString()
   }
 }
@@ -180,6 +185,9 @@ function mapEntitlementPayload(entitlement: MembershipEntitlementRecord) {
     totalQuantity: entitlement.totalQuantity,
     remainingQuantity: entitlement.remainingQuantity,
     usedQuantity: entitlement.usedQuantity,
+    reservedQuantity: entitlement.reservedQuantity,
+    version: entitlement.version,
+    typeMetadata: getMembershipEntitlementTypeMetadata(entitlement.benefit.type),
     validFrom: entitlement.validFrom.toISOString(),
     expiresAt: toIsoString(entitlement.expiresAt),
     issuedAt: entitlement.issuedAt.toISOString(),
@@ -447,22 +455,7 @@ export async function expireActiveMembershipEntitlements(prisma: PrismaClient, a
   })
 
   for (const entitlement of expiredEntitlements) {
-    await prisma.membershipEntitlement.update({
-      where: { id: entitlement.id },
-      data: {
-        status: 'expired',
-        remainingQuantity: 0,
-        events: {
-          create: {
-            action: 'expire',
-            quantity: entitlement.remainingQuantity,
-            beforeRemaining: entitlement.remainingQuantity,
-            afterRemaining: 0,
-            reason: '权益已过期'
-          }
-        }
-      }
-    })
+    await administerMembershipEntitlement(prisma, entitlement.id, 'expire', { reason: '权益已过期' })
   }
 }
 
@@ -543,78 +536,107 @@ export async function getAdminMembershipUserEntitlements(prisma: PrismaClient, k
   }
 }
 
+/** User details must resolve the path account exactly, never via the operational keyword search. */
+export async function getAdminUserMembershipSummary(
+  prisma: PrismaClient,
+  accountId: string,
+  input: { eventPage: number; eventPageSize: number }
+) {
+  const account = await prisma.account.findUnique({
+    where: { id: accountId },
+    include: { avatarAsset: { select: { url: true } }, memberPackage: { include: { packageBenefits: { include: { benefit: true } } } } }
+  })
+  if (!account) return null
+  const pagination = (total: number) => ({ current: input.eventPage, pageSize: input.eventPageSize, total,
+    pages: total === 0 ? 0 : Math.ceil(total / input.eventPageSize) })
+  const accountPayload = { id: account.id, phone: account.phone, nickname: account.nickname,
+    avatar: account.avatarAsset?.url ?? '', status: account.status }
+  const emptySummary = { activeCount: 0, expiringCount: 0, expiredCount: 0, frozenCount: 0, reservedCount: 0, abnormalCount: 0 }
+  if (!account.memberTagName && !account.memberPackageId) {
+    return { account: accountPayload, membership: null, summary: emptySummary, entitlements: [], recentEvents: [], eventsPagination: pagination(0) }
+  }
+  await expireActiveMembershipEntitlements(prisma, account.id)
+  const eventOrder = [{ createdAt: 'desc' as const }, { id: 'asc' as const }]
+  const [entitlements, events, eventTotal] = await Promise.all([
+    prisma.membershipEntitlement.findMany({
+      where: { accountId: account.id },
+      orderBy: [{ issuedAt: 'desc' }, { createdAt: 'desc' }, { id: 'asc' }],
+      include: { benefit: true, package: true, events: { orderBy: eventOrder, take: 20 } }
+    }),
+    prisma.membershipEntitlementEvent.findMany({
+      where: { entitlement: { accountId: account.id } }, orderBy: eventOrder,
+      skip: (input.eventPage - 1) * input.eventPageSize, take: input.eventPageSize,
+      include: { entitlement: { select: { benefitId: true, benefit: { select: { name: true, type: true } } } } }
+    }),
+    prisma.membershipEntitlementEvent.count({ where: { entitlement: { accountId: account.id } } })
+  ])
+  const summary = { ...emptySummary }
+  const now = Date.now()
+  const expiringBefore = now + 7 * 24 * 60 * 60 * 1000
+  const knownStatuses = new Set(['active', 'reserved', 'consumed', 'frozen', 'revoked', 'expired'])
+  for (const row of entitlements) {
+    const expired = row.status === 'expired' || (row.expiresAt !== null && row.expiresAt.getTime() <= now)
+    const available = ['active', 'reserved'].includes(row.status) && !expired && row.validFrom.getTime() <= now && row.remainingQuantity > 0
+    if (available) summary.activeCount += 1
+    if (available && row.expiresAt && row.expiresAt.getTime() <= expiringBefore) summary.expiringCount += 1
+    if (expired) summary.expiredCount += 1
+    if (row.status === 'frozen' || row.status === 'reserved') summary.frozenCount += 1
+    if (row.status === 'reserved') summary.reservedCount += 1
+    if (!knownStatuses.has(row.status) || row.remainingQuantity < 0 || row.reservedQuantity < 0 || row.usedQuantity < 0 ||
+      row.remainingQuantity + row.reservedQuantity + row.usedQuantity > row.totalQuantity) summary.abnormalCount += 1
+  }
+  return {
+    account: accountPayload,
+    membership: { ...buildMembershipInfo(account, account.memberPackage), packageId: account.memberPackageId,
+      packageName: account.memberPackage?.name ?? null },
+    summary,
+    entitlements: entitlements.map(mapEntitlementPayload),
+    recentEvents: events.map(event => ({ ...mapEntitlementEventPayload(event), entitlementId: event.entitlementId,
+      benefitId: event.entitlement.benefitId, benefitName: event.entitlement.benefit.name, benefitType: event.entitlement.benefit.type })),
+    eventsPagination: pagination(eventTotal)
+  }
+}
+
 export async function consumeMembershipEntitlement(
   prisma: PrismaClient,
   entitlementId: string,
-  input: { quantity: number; reason: string; operatorId: string }
+  input: { quantity: number; reason: string; operatorId: string; accountId?: string; expectedVersion?: number; idempotencyKey?: string }
 ) {
-  const entitlement = await prisma.membershipEntitlement.findUnique({ where: { id: entitlementId } })
-  if (!entitlement) {
-    return null
-  }
-  if (entitlement.status !== 'active') {
-    throw createMembershipLedgerError(400, '会员权益当前不可核销')
-  }
-  if (entitlement.remainingQuantity < input.quantity) {
-    throw createMembershipLedgerError(400, '会员权益剩余次数不足')
-  }
-
-  const afterRemaining = entitlement.remainingQuantity - input.quantity
-  const updatedStatus = afterRemaining === 0 ? 'consumed' : 'active'
-  await prisma.membershipEntitlement.update({
-    where: { id: entitlementId },
-    data: {
-      status: updatedStatus,
-      remainingQuantity: afterRemaining,
-      usedQuantity: {
-        increment: input.quantity
-      },
-      events: {
-        create: {
-          action: 'consume',
-          quantity: input.quantity,
-          beforeRemaining: entitlement.remainingQuantity,
-          afterRemaining,
-          reason: input.reason,
-          operatorId: input.operatorId
-        }
-      }
-    }
-  })
-
+  const entitlement = await administerMembershipEntitlement(prisma, entitlementId, 'manual_consume', input)
+  if (!entitlement) return null
   const updated = await includeMembershipEntitlementPayload(prisma, entitlementId)
   return updated ? mapEntitlementPayload(updated) : null
+}
+
+export async function restoreMembershipEntitlementForRentalCancellation(
+  prisma: Prisma.TransactionClient,
+  input: { entitlementId: string; quantity: number; reason: string; operatorId: string; orderId: string; state?: 'reserved' | 'consumed' }
+) {
+  if (!Number.isSafeInteger(input.quantity) || input.quantity <= 0) throw createMembershipLedgerError(400, '会员权益返还数量无效')
+  const entitlement = await prisma.membershipEntitlement.findUnique({ where: { id: input.entitlementId } })
+  if (!entitlement || entitlement.status === 'revoked') throw createMembershipLedgerError(409, '会员权益不可返还')
+  const operation = input.state === 'reserved' ? releaseMembershipEntitlement : restoreMembershipEntitlement
+  await operation(prisma, {
+    entitlementId: input.entitlementId,
+    quantity: input.quantity,
+    accountId: entitlement.accountId,
+    businessType: 'rental_order',
+    businessId: input.orderId,
+    idempotencyKey: `rental:${input.orderId}:restore:${input.entitlementId}`,
+    expectedVersion: entitlement.version,
+    operatorId: input.operatorId,
+    reason: input.reason
+  })
+  return 1
 }
 
 export async function freezeMembershipEntitlement(
   prisma: PrismaClient,
   entitlementId: string,
-  input: { reason: string; operatorId: string }
+  input: { reason: string; operatorId: string; accountId?: string; expectedVersion?: number; idempotencyKey?: string }
 ) {
-  const entitlement = await prisma.membershipEntitlement.findUnique({ where: { id: entitlementId } })
-  if (!entitlement) {
-    return null
-  }
-  if (entitlement.status === 'revoked' || entitlement.status === 'expired') {
-    throw createMembershipLedgerError(400, '会员权益当前不可冻结')
-  }
-
-  await prisma.membershipEntitlement.update({
-    where: { id: entitlementId },
-    data: {
-      status: 'frozen',
-      events: {
-        create: {
-          action: 'freeze',
-          beforeRemaining: entitlement.remainingQuantity,
-          afterRemaining: entitlement.remainingQuantity,
-          reason: input.reason,
-          operatorId: input.operatorId
-        }
-      }
-    }
-  })
-
+  const entitlement = await administerMembershipEntitlement(prisma, entitlementId, 'freeze', input)
+  if (!entitlement) return null
   const updated = await includeMembershipEntitlementPayload(prisma, entitlementId)
   return updated ? mapEntitlementPayload(updated) : null
 }
@@ -622,31 +644,10 @@ export async function freezeMembershipEntitlement(
 export async function revokeMembershipEntitlement(
   prisma: PrismaClient,
   entitlementId: string,
-  input: { reason: string; operatorId: string }
+  input: { reason: string; operatorId: string; accountId?: string; expectedVersion?: number; idempotencyKey?: string }
 ) {
-  const entitlement = await prisma.membershipEntitlement.findUnique({ where: { id: entitlementId } })
-  if (!entitlement) {
-    return null
-  }
-
-  await prisma.membershipEntitlement.update({
-    where: { id: entitlementId },
-    data: {
-      status: 'revoked',
-      remainingQuantity: 0,
-      events: {
-        create: {
-          action: 'revoke',
-          quantity: entitlement.remainingQuantity,
-          beforeRemaining: entitlement.remainingQuantity,
-          afterRemaining: 0,
-          reason: input.reason,
-          operatorId: input.operatorId
-        }
-      }
-    }
-  })
-
+  const entitlement = await administerMembershipEntitlement(prisma, entitlementId, 'revoke', input)
+  if (!entitlement) return null
   const updated = await includeMembershipEntitlementPayload(prisma, entitlementId)
   return updated ? mapEntitlementPayload(updated) : null
 }

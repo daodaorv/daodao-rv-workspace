@@ -106,7 +106,6 @@ function normalizeSummary(value: unknown): AdminUserSummary {
   return {
     orderCount: normalizeNumber(source.orderCount),
     couponCount: normalizeNumber(source.couponCount),
-    contactCount: normalizeNumber(source.contactCount),
     walletTransactionCount: normalizeNumber(source.walletTransactionCount),
     walletWithdrawalCount: normalizeNumber(source.walletWithdrawalCount),
     hostingVehicleCount: normalizeNumber(source.hostingVehicleCount),
@@ -200,18 +199,6 @@ function normalizeInvitePayload(value: unknown) {
 
 export function normalizeAdminUserPayload(value: unknown): AdminUserRecord {
   const source = isRecord(value) ? value : {}
-  const driverLicense = isRecord(source.driverLicense)
-    ? {
-        id: normalizeString(source.driverLicense.id),
-        licenseNo: normalizeString(source.driverLicense.licenseNo),
-        frontImage: normalizeString(source.driverLicense.frontImage),
-        backImage: normalizeString(source.driverLicense.backImage),
-        status: normalizeString(source.driverLicense.status),
-        sensitiveMasked: Boolean(source.driverLicense.sensitiveMasked),
-        createdAt: normalizeString(source.driverLicense.createdAt),
-        updatedAt: normalizeString(source.driverLicense.updatedAt)
-      }
-    : null
 
   return {
     id: normalizeString(source.id),
@@ -232,7 +219,6 @@ export function normalizeAdminUserPayload(value: unknown): AdminUserRecord {
     inviteRelationStatus: normalizeString(source.inviteRelationStatus),
     referredById: normalizeString(source.referredById) || null,
     referredAt: normalizeString(source.referredAt) || null,
-    driverLicense,
     summary: normalizeSummary(source.summary),
     createdAt: normalizeString(source.createdAt),
     updatedAt: normalizeString(source.updatedAt)
@@ -252,7 +238,6 @@ export function normalizeAdminUserDetailPayload(value: unknown): AdminUserDetail
 
   return {
     ...normalizeAdminUserPayload(source),
-    contacts: normalizeRecordArray(source.contacts),
     recentOrders: normalizeRecordArray(source.recentOrders),
     wallet: isRecord(source.wallet)
       ? {
@@ -359,31 +344,6 @@ function isRiskLevel(value: string): value is AdminUserRiskLevel {
 
 function isInviteRelationAction(value: string): value is AdminInviteRelationAction {
   return ['freeze', 'clear', 'restore', 'rebind'].includes(value)
-}
-
-export function buildDriverLicenseReviewPlan(options: {
-  activeUserId: string
-  user: AdminUserRecord | undefined
-  action: 'approve' | 'reject'
-}) {
-  if (options.activeUserId) {
-    return { status: 'busy' } as const
-  }
-
-  const accountId = options.user?.id.trim() ?? ''
-  if (!accountId) {
-    return { status: 'invalid', message: 'missing user id' } as const
-  }
-
-  if (options.user?.driverLicense?.status !== 'pending') {
-    return { status: 'not_reviewable', message: 'driver license is not pending' } as const
-  }
-
-  return {
-    status: 'ready',
-    accountId,
-    action: options.action
-  } as const
 }
 
 export function buildAdminUserRiskUpdatePlan(options: {

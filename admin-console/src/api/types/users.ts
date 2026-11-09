@@ -1,21 +1,50 @@
 import type { UserRole } from './auth'
 import type { PaginationPayload } from './shared'
+import type { AdminMembershipEntitlementAccountSummary, AdminMembershipEntitlementEventRecord, AdminMembershipEntitlementMembershipSummary, AdminMembershipEntitlementRecord } from './membership'
 
-export interface AdminDriverLicenseRecord {
-  id: string
-  licenseNo?: string | null
-  frontImage?: string | null
-  backImage?: string | null
-  status: string
-  sensitiveMasked?: boolean
-  createdAt?: string
-  updatedAt?: string
+export interface AdminUserMembershipSummaryQuery {
+  eventPage?: number
+  eventPageSize?: number
+}
+
+export interface AdminUserMembershipSummaryPayload {
+  account: AdminMembershipEntitlementAccountSummary
+  membership: AdminMembershipEntitlementMembershipSummary | null
+  summary: {
+    activeCount: number
+    expiringCount: number
+    expiredCount: number
+    frozenCount: number
+    reservedCount: number
+    abnormalCount: number
+  }
+  entitlements: Array<AdminMembershipEntitlementRecord & {
+    version: number
+    reservedQuantity: number
+    typeMetadata: {
+      consumer: string
+      quantityUnit: string
+      reservation: string
+      restoration: string
+      monetaryEffect: string
+    } | null
+  }>
+  recentEvents: Array<AdminMembershipEntitlementEventRecord & {
+    entitlementId: string
+    benefitId: string
+    benefitName: string
+    benefitType: string
+    businessType: string | null
+    businessId: string | null
+    idempotencyKey: string | null
+    expectedVersion: number | null
+  }>
+  eventsPagination: PaginationPayload
 }
 
 export interface AdminUserSummary {
   orderCount: number
   couponCount: number
-  contactCount: number
   walletTransactionCount: number
   walletWithdrawalCount?: number
   hostingVehicleCount?: number
@@ -72,7 +101,6 @@ export interface AdminUserRecord {
   inviteRelationStatus?: AdminInviteRelationStatus | (string & {})
   referredById?: string | null
   referredAt?: string | null
-  driverLicense?: AdminDriverLicenseRecord | null
   summary: AdminUserSummary
   createdAt: string
   updatedAt?: string
@@ -115,7 +143,6 @@ export interface AdminUserWalletFreezeLedgerRecord {
 }
 
 export interface AdminUserDetailPayload extends AdminUserRecord {
-  contacts?: Array<Record<string, unknown>>
   recentOrders?: Array<Record<string, unknown>>
   wallet?: {
     balance: number
@@ -129,19 +156,6 @@ export interface AdminUserDetailPayload extends AdminUserRecord {
   coupons?: Array<Record<string, unknown>>
   hostingBindings?: Array<Record<string, unknown>>
   invite?: AdminUserInvitePayload
-}
-
-export interface ReviewAdminUserDriverLicenseParams {
-  accountId: string
-  action: 'approve' | 'reject'
-  remark?: string
-}
-
-export interface ReviewAdminUserDriverLicenseResult {
-  accountId: string
-  action: 'approve' | 'reject'
-  remark?: string | null
-  driverLicense: AdminDriverLicenseRecord | null
 }
 
 export interface UpdateAdminUserStatusParams {
@@ -234,10 +248,8 @@ export interface AdminUserExportRow {
   memberTagName?: string | null
   memberEndsAt?: string | null
   inviteCode?: string | null
-  driverLicenseStatus: string
   orderCount: number
   couponCount: number
-  contactCount: number
   walletTransactionCount: number
   walletWithdrawalCount: number
   hostingVehicleCount: number

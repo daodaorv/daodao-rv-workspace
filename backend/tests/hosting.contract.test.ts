@@ -905,10 +905,14 @@ describe('hosting contract', () => {
     expect(missingVehicle.statusCode).toBe(409)
     expect(missingVehicle.json().message).toContain('车辆库')
     expect(await prisma.vehicle.findUnique({ where: { id: masterVehicleId } })).toBeNull()
+    const brandProfile = await prisma.brandModelProfile.create({ data: {
+      brand: '托管契约测试品牌', model: 'V90', vehicleType: 'motorhome_c', rentalBasePriceCents: 68000,
+      images: [], features: []
+    } })
     const masterResponse = await app.inject({ method: 'POST', url: '/api/admin/v1/vehicles',
       headers: { authorization: `Bearer ${adminToken}` }, payload: {
         name: '独立托管车辆', brand: '托管契约测试品牌', model: 'V90', vehicleType: 'motorhome_c',
-        rentalBasePriceCents: 68000, businessForms: ['consignment_sale'], storeId: 'store_hz_001',
+        brandModelProfileId: brandProfile.id, businessForms: ['consignment_sale'], storeId: 'store_hz_001',
         licensePlate: 'ZJ-HOC-09', seats: 4, beds: 2, status: 'available',
         images: ['https://example.com/vehicle-master.jpg'], features: ['独立配置'], reason: '托管验收前车辆入库'
       } })
@@ -1043,7 +1047,7 @@ describe('hosting contract', () => {
     expect(onboardedVehicle).toMatchObject({
       id: masterVehicleId, name: '独立托管车辆', brand: '托管契约测试品牌', model: 'V90',
       vehicleType: 'motorhome_c', seats: 4, beds: 2,
-      businessForms: ['consignment_sale', 'hosting'], rentalBasePriceCents: 68000,
+      businessForms: ['consignment_sale', 'hosting'], brandModelProfileId: brandProfile.id,
       images: ['https://example.com/vehicle-master.jpg'], features: ['独立配置'],
       licensePlate: 'ZJ-HOC-09', sourceType: 'hosting', status: 'available', storeId: 'store_hz_001'
     })

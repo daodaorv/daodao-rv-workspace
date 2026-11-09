@@ -1,3 +1,4 @@
+import { assertRentalMembershipPayable, transitionRentalMembershipBenefits } from '../../services/rental-membership-benefit-service.js'
 import { createOnlinePayment, clientPaymentParams, lockPaymentBusiness, refreshOnlinePayment } from '../../services/online-payment-service.js'
 import { customAlphabet } from 'nanoid'
 import type { FastifyInstance } from 'fastify'
@@ -230,6 +231,7 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
         await prisma.$transaction(async tx => {
           await lockPaymentBusiness(tx, 'order', orderResult.order.id)
           if (await tx.payment.findFirst({ where: { orderId: orderResult.order.id, status: { in: ['pending', 'success'] } } })) throw new Error('已有支付单处理中，请先确认原支付结果')
+          assertRentalMembershipPayable(orderResult.order.pricingSnapshot)
           await applyWalletOrderPayment(tx, { accountId: orderResult.order.accountId, orderId: orderResult.order.id, orderNo: orderResult.order.orderNo, amount: walletPart.amountCents })
           await tx.payment.create({ data: { paymentNo: generatePaymentNo(), orderId: orderResult.order.id, orderNo: orderResult.order.orderNo, paymentMethod: 'balance', amount: walletPart.amountCents, status: 'success', paidAt: new Date() } })
         })
@@ -272,6 +274,7 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
             }
           })
 
+          await transitionRentalMembershipBenefits(tx, orderResult.order.id, 'consume')
           await tx.order.update({
             where: { id: orderResult.order.id },
             data: {

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { isRentalInsuranceFee, quoteCustomerValueFees, type CustomerValueFeeRecord } from '../src/services/customer-value-fee-service.js'
 
 const fees: CustomerValueFeeRecord[] = [
-  { id: 'fee_insurance', version: 2, code: 'rental-insurance-basic', name: '安心保障', description: '', businessLine: 'rental', feeType: 'protection_service', excludeFromCommission: false, pricingUnit: 'per_day', priceCents: 5000, scopeType: 'platform', scope: {}, required: false, defaultSelected: false, sort: 1, maxDays: 3, status: 'active', effectiveFrom: null, effectiveTo: null },
+  { id: 'fee_insurance', version: 2, code: 'rental-insurance-basic', name: '安心保障', description: '', businessLine: 'rental', feeType: '保障服务', excludeFromCommission: false, pricingUnit: 'per_day', priceCents: 5000, scopeType: 'platform', scope: {}, required: false, defaultSelected: false, sort: 1, maxDays: 3, status: 'active', effectiveFrom: null, effectiveTo: null },
   { id: 'fee_service', version: 1, code: 'child-seat', name: '儿童座椅', description: '', businessLine: 'rental', feeType: 'other_service', excludeFromCommission: true, pricingUnit: 'fixed', priceCents: 1200, scopeType: 'platform', scope: {}, required: false, defaultSelected: true, sort: 2, maxDays: null, status: 'active', effectiveFrom: null, effectiveTo: null }
 ]
 
@@ -21,11 +21,10 @@ describe('customer value fee resolver', () => {
     expect(() => quoteCustomerValueFees({ fees: [{ ...fees[0], required: true }], businessLine: 'rental', scene: 'rental', measures: { days: 1 }, selections: [] })).toThrow(/必选费用/)
   })
 
-  it('identifies insurance by stable code instead of the display fee type and enforces single selection', () => {
-    expect(isRentalInsuranceFee({ code: 'rental-insurance-basic', feeType: 'protection_service' })).toBe(true)
-    expect(isRentalInsuranceFee({ code: 'insurance_fee', feeType: 'protection_service' })).toBe(false)
-    expect(isRentalInsuranceFee({ code: 'rental-roadside-protection', feeType: 'protection_service' })).toBe(false)
-    const secondInsurance = { ...fees[0], id: 'fee_insurance_2', version: 1, code: 'rental-insurance-plus', name: '升级保障' }
+  it('identifies insurance by the protection service fee type and enforces single selection', () => {
+    expect(isRentalInsuranceFee({ code: 'custom-basic-cover', feeType: '保障服务' })).toBe(true)
+    expect(isRentalInsuranceFee({ code: 'rental-insurance-basic', feeType: '其他服务' })).toBe(false)
+    const secondInsurance = { ...fees[0], id: 'fee_insurance_2', version: 1, code: 'custom-plus-cover', name: '升级保障' }
     expect(() => quoteCustomerValueFees({ fees: [...fees, secondInsurance], businessLine: 'rental', scene: 'rental', measures: { days: 1 }, selections: [{ feeId: fees[0].id, version: 2 }, { feeId: secondInsurance.id, version: 1 }] })).toThrow(/只能选择一项/)
   })
 

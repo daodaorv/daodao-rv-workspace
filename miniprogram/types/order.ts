@@ -47,6 +47,32 @@ export interface PaymentSummary {
   reviewRemark?: string | null
 }
 
+export interface RefundSummaryItem {
+	refundNo: string;
+	amount: number;
+	status: string;
+	reason: string;
+	createdAt: string;
+	succeededAt: string | null;
+}
+
+export interface RefundSummary {
+	totalAmount: number;
+	succeededAmount: number;
+	processingAmount: number;
+	latestStatus: string | null;
+	items: RefundSummaryItem[];
+	settlement?: {
+		depositAmount: number;
+		rateRefundableFeeAmount: number;
+		cashRefundAmount: number;
+		benefitRefundAmount: number;
+		benefitRefundStatus: string;
+		cashRefundStatus: string;
+		settlementStatus: string;
+	} | null;
+}
+
 export interface TransferProofRecord {
   id: string
   paymentId?: string | null
@@ -268,6 +294,7 @@ export interface OrderRecord {
   contactDriverLicense?: string
   isRated?: boolean
   paymentSummary?: PaymentSummary | null
+	refundSummary?: RefundSummary
   transferProofSubmitted?: boolean
   transferProofCount?: number
   latestTransferProofSubmittedAt?: string | null
@@ -288,7 +315,22 @@ export interface OrderAdditionalService {
   totalPrice: number
 }
 
+export interface RentalMembershipBenefitSelection {
+  entitlementId: string
+  quantity: 1
+  expectedVersion: number
+}
+export interface RentalMembershipBenefitOption extends RentalMembershipBenefitSelection {
+  benefitId: string
+  benefitName: string
+  benefitType: 'DEPOSIT_WAIVER'
+  expiresAt: string | null
+  effect: { kind: 'rental_deposit_waiver'; guaranteeType: 'rental_deposit' }
+}
+
 export interface CalculatePriceParams extends Record<string, unknown> {
+  benefitSelection?: RentalMembershipBenefitSelection[]
+  isDifferentLocation?: boolean
   vehicleId: string
   pickupStoreId?: string
   returnStoreId?: string
@@ -301,6 +343,10 @@ export interface CalculatePriceParams extends Record<string, unknown> {
 }
 
 export interface PriceDetail {
+  availableMembershipBenefits?: RentalMembershipBenefitOption[]
+  selectedMembershipBenefits?: RentalMembershipBenefitOption[]
+  storeServiceFee?: number
+  valueFees?: Array<{ feeId: string; feeType: string; name: string; amountCents: number }>
   rentalFee: number
   insuranceFee: number
   serviceFee: number
@@ -323,10 +369,12 @@ export interface ContactInfo {
   name: string
   phone: string
   idCard?: string
-  driverLicense?: string
+  ocrToken: string
 }
 
 export interface CreateOrderParams extends Record<string, unknown> {
+  benefitSelection?: RentalMembershipBenefitSelection[]
+  isDifferentLocation?: boolean
   vehicleId: string
   pickupStoreId: string
   returnStoreId: string

@@ -57,9 +57,11 @@
         <text class="date-block__label">取车时间</text>
         <view class="date-block__main">
           <text class="date-block__date">{{ formatDisplayDate(pickupDate) }}</text>
-          <text class="date-block__week">{{ formatWeekday(pickupDate) }}</text>
         </view>
-        <text class="date-block__time">{{ pickupTime }}</text>
+        <view class="date-block__detail">
+          <text class="date-block__week">{{ formatWeekday(pickupDate) }}</text>
+          <text class="date-block__time">{{ pickupTime }}</text>
+        </view>
       </view>
 
       <view class="duration-box">
@@ -72,9 +74,11 @@
         <text class="date-block__label">还车时间</text>
         <view class="date-block__main">
           <text class="date-block__date">{{ formatDisplayDate(returnDate) }}</text>
-          <text class="date-block__week">{{ formatWeekday(returnDate) }}</text>
         </view>
-        <text class="date-block__time">{{ returnTime }}</text>
+        <view class="date-block__detail">
+          <text class="date-block__week">{{ formatWeekday(returnDate) }}</text>
+          <text class="date-block__time">{{ returnTime }}</text>
+        </view>
       </view>
     </view>
 
@@ -746,15 +750,16 @@ defineExpose({
 
 .date-row {
   display: flex;
-  align-items: center;
-  gap: 16rpx;
+  align-items: flex-start;
+  gap: 8rpx;
   margin-bottom: 36rpx;
 }
 
 .date-block {
   display: flex;
-  flex: 0 0 30%;
+  flex: 1;
   flex-direction: column;
+  min-width: 0;
 }
 
 .date-block--right {
@@ -770,8 +775,16 @@ defineExpose({
 
 .date-block__main {
   display: flex;
-  align-items: baseline;
+  min-width: 0;
+}
+
+.date-block__detail {
+  display: flex;
+  align-items: center;
   gap: 8rpx;
+  min-width: 0;
+  margin-top: 6rpx;
+  white-space: nowrap;
 }
 
 .date-block__date {
@@ -779,6 +792,7 @@ defineExpose({
   font-weight: 700;
   color: $uni-text-color;
   font-family: 'DIN Alternate', sans-serif;
+  white-space: nowrap;
 }
 
 .date-block__week,
@@ -787,15 +801,13 @@ defineExpose({
   color: $uni-text-color-secondary;
 }
 
-.date-block__time {
-  margin-top: 6rpx;
-}
-
 .duration-box {
   display: flex;
-  flex: 1;
+  flex: 0 0 96rpx;
   align-items: center;
-  gap: 8rpx;
+  gap: 4rpx;
+  margin-top: 40rpx;
+  min-width: 0;
 }
 
 .duration-box__line {
@@ -806,7 +818,7 @@ defineExpose({
 
 .duration-box__badge {
   flex-shrink: 0;
-  padding: 6rpx 18rpx;
+  padding: 6rpx 10rpx;
   border-radius: 999rpx;
   background: $uni-bg-color;
   font-size: 22rpx;

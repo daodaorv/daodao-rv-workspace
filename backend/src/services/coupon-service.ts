@@ -305,6 +305,18 @@ export async function releaseDailyRentalCoupon(tx: Prisma.TransactionClient, inp
   return result.count
 }
 
+export async function releaseCouponForCancelledOrder(tx: Prisma.TransactionClient, input: { orderId: string; couponId: string; days?: number }) {
+  const coupon = await tx.coupon.findUnique({ where: { id: input.couponId }, select: { couponKind: true, unit: true } })
+  if (coupon?.couponKind === 'daily_rental_day' && coupon.unit === 'day') {
+    return releaseDailyRentalCoupon(tx, { orderId: input.orderId, days: input.days ?? 0 })
+  }
+  const updated = await tx.userCoupon.updateMany({
+    where: { orderId: input.orderId, couponId: input.couponId, status: 'used' },
+    data: { status: 'available', usedAt: null, orderId: null, orderNo: null }
+  })
+  return updated.count
+}
+
 export async function finalizeDailyRentalCoupon(tx: Prisma.TransactionClient, input: { orderId: string; days: number }) {
   if (!Number.isSafeInteger(input.days) || input.days <= 0) throw new Error('日租抵用券核销天数无效')
   const updated = await tx.userCoupon.updateMany({

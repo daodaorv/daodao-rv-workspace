@@ -22,7 +22,7 @@ interface SpecialOfferOrderPayload {
     name: string
     phone: string
     idCard?: string
-    driverLicense?: string
+    ocrToken: string
   }
 }
 

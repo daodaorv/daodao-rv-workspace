@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+const apiBaseUrl = (import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:39217/api').replace(/\/+$/, '')
 const fetchMock = vi.fn<typeof fetch>()
 
 vi.stubGlobal('fetch', fetchMock)
@@ -54,7 +55,7 @@ describe('admin vehicles api', () => {
     } as any)
 
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      'http://127.0.0.1:3201/api/admin/v1/vehicles?keyword=rv&cityId=330100&storeId=store_hz_001&page=1&pageSize=20'
+      `${apiBaseUrl}/admin/v1/vehicles?keyword=rv&cityId=330100&storeId=store_hz_001&page=1&pageSize=20`
     )
     expect(new Headers(fetchMock.mock.calls[0]?.[1]?.headers).get('authorization')).toBe('Bearer token-vehicles')
   })
@@ -73,9 +74,9 @@ describe('admin vehicles api', () => {
       reason: ' inspection '
     })
 
-    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/vehicles/vehicle%2F1')
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(`${apiBaseUrl}/admin/v1/vehicles/vehicle%2F1`)
     expect(fetchMock.mock.calls[1]?.[0]).toBe(
-      'http://127.0.0.1:3201/api/admin/v1/vehicles/vehicle%2F1/status'
+      `${apiBaseUrl}/admin/v1/vehicles/vehicle%2F1/status`
     )
     expect(fetchMock.mock.calls[1]?.[1]?.method).toBe('PATCH')
     expect(fetchMock.mock.calls[1]?.[1]?.body).toBe(JSON.stringify({ status: 'maintenance', reason: 'inspection' }))
@@ -116,7 +117,7 @@ describe('admin vehicles api', () => {
     } as any)
 
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      'http://127.0.0.1:3201/api/admin/v1/vehicles/inventory-calendar?startDate=2026-09-10&endDate=2026-09-12&storeId=store_hz_001'
+      `${apiBaseUrl}/admin/v1/vehicles/inventory-calendar?startDate=2026-09-10&endDate=2026-09-12&storeId=store_hz_001`
     )
   })
 
@@ -137,6 +138,7 @@ describe('admin vehicles api', () => {
     await updateAdminVehicleProfile({
       vehicleId: ' vehicle/1 ',
       storeId: ' store_hz_002 ',
+      brand: '错误品牌', model: '错误型号', vehicleType: 'motorhome_a',
       sourceType: ' partner ',
       licensePlate: ' 浙A-RV901 ',
       vin: ' LDDRV202605050001 ',
@@ -174,13 +176,12 @@ describe('admin vehicles api', () => {
       assetIds: [' asset-vehicle-1 ', '', 'asset-vehicle-1']
     } as any)
 
-    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/vehicles/vehicle%2F1/profile')
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(`${apiBaseUrl}/admin/v1/vehicles/vehicle%2F1/profile`)
     expect(fetchMock.mock.calls[0]?.[1]?.method).toBe('PATCH')
     expect(JSON.parse(fetchMock.mock.calls[0]?.[1]?.body as string)).toEqual({
       storeId: 'store_hz_002',
       sourceType: 'partner',
       licensePlate: '浙A-RV901',
-      rentalBasePriceCents: 68000,
       insuranceExpireAt: '2026-12-31T00:00:00.000Z',
       telematicsProvider: 'iot_vendor',
       telematicsDeviceId: 'IMEI-860000000000001',
@@ -188,7 +189,11 @@ describe('admin vehicles api', () => {
       telematicsActivatedAt: '2026-05-30T09:00:00.000Z',
       reason: 'profile update'
     })
-    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/vehicles/vehicle%2F1/locks')
+    expect(JSON.parse(fetchMock.mock.calls[0]?.[1]?.body as string)).not.toHaveProperty('rentalBasePriceCents')
+    for (const field of ['brand', 'model', 'vehicleType']) {
+      expect(JSON.parse(fetchMock.mock.calls[0]?.[1]?.body as string)).not.toHaveProperty(field)
+    }
+    expect(fetchMock.mock.calls[1]?.[0]).toBe(`${apiBaseUrl}/admin/v1/vehicles/vehicle%2F1/locks`)
     expect(JSON.parse(fetchMock.mock.calls[1]?.[1]?.body as string)).toEqual({
       lockType: 'manual_unavailable',
       startDate: '2026-08-10T00:00:00.000Z',
@@ -196,11 +201,11 @@ describe('admin vehicles api', () => {
       reason: 'inspection'
     })
     expect(fetchMock.mock.calls[2]?.[0]).toBe(
-      'http://127.0.0.1:3201/api/admin/v1/vehicles/vehicle%2F1/locks/lock%2F1/release'
+      `${apiBaseUrl}/admin/v1/vehicles/vehicle%2F1/locks/lock%2F1/release`
     )
     expect(JSON.parse(fetchMock.mock.calls[2]?.[1]?.body as string)).toEqual({ reason: 'done' })
     expect(fetchMock.mock.calls[3]?.[0]).toBe(
-      'http://127.0.0.1:3201/api/admin/v1/vehicles/vehicle%2F1/operation-records'
+      `${apiBaseUrl}/admin/v1/vehicles/vehicle%2F1/operation-records`
     )
     expect(JSON.parse(fetchMock.mock.calls[3]?.[1]?.body as string)).toEqual({
       recordType: 'maintenance',
@@ -235,10 +240,10 @@ describe('admin vehicles api', () => {
     } as any)
     await uploadAdminVehicleAsset(new File(['cover'], 'cover.png', { type: 'image/png' }))
 
-    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/vehicles')
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(`${apiBaseUrl}/admin/v1/vehicles`)
     expect(JSON.parse(fetchMock.mock.calls[0]?.[1]?.body as string)).toEqual({
       brandModelProfileId: 'profile/1',
-      vehicleType: 'motorhome_c', rentalBasePriceCents: 68025, businessForms: ['rental', 'hosting'],
+      vehicleType: 'motorhome_c', businessForms: ['rental', 'hosting'],
       storeId: 'store_hz_001',
       status: 'available',
       licensePlate: '浙A-RV777',
@@ -249,7 +254,8 @@ describe('admin vehicles api', () => {
       telematicsBindingStatus: 'pending',
       reason: 'create vehicle'
     })
-    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/vehicles/assets/upload')
+    expect(JSON.parse(fetchMock.mock.calls[0]?.[1]?.body as string)).not.toHaveProperty('rentalBasePriceCents')
+    expect(fetchMock.mock.calls[1]?.[0]).toBe(`${apiBaseUrl}/admin/v1/vehicles/assets/upload`)
     expect(fetchMock.mock.calls[1]?.[1]?.method).toBe('POST')
     expect(fetchMock.mock.calls[1]?.[1]?.body).toBeInstanceOf(FormData)
     expect(new Headers(fetchMock.mock.calls[1]?.[1]?.headers).get('content-type')).toBeNull()
@@ -262,7 +268,7 @@ describe('admin vehicles api', () => {
       .mockResolvedValueOnce(createSuccessPayload({ id: 'vehicle/1' }))
 
     await createAdminVehicle({
-      name: '详情测试车', brand: '道道', model: 'C 型', vehicleType: 'motorhome_c', rentalBasePriceCents: 68000,
+      name: '详情测试车', brand: '道道', model: 'C 型', vehicleType: 'motorhome_c', brandModelProfileId: 'model-1',
       businessForms: ['rental'], storeId: 'store/1', licensePlate: '浙A-RV001', vin: 'VIN-001', reason: 'create detail',
       richContent: richContentFixture,
       description: '旧 description 不应进入请求体',
@@ -299,15 +305,15 @@ describe('admin vehicles api', () => {
     const videoSession = await createVehicleMediaUploadSession('vehicles', 'video')
     const uploaded = await uploadVehicleDraftMedia(imageSession.sessionId, new File(['image'], 'detail.png', { type: 'image/png' }))
 
-    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3201/api/v1/media-upload-sessions')
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(`${apiBaseUrl}/v1/media-upload-sessions`)
     expect(JSON.parse(fetchMock.mock.calls[0]?.[1]?.body as string)).toEqual({
       domain: 'vehicle-models', purpose: 'detail', visibility: 'public', ttlMinutes: 1440
     })
-    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3201/api/v1/media-upload-sessions')
+    expect(fetchMock.mock.calls[1]?.[0]).toBe(`${apiBaseUrl}/v1/media-upload-sessions`)
     expect(JSON.parse(fetchMock.mock.calls[1]?.[1]?.body as string)).toEqual({
       domain: 'vehicles', purpose: 'video', visibility: 'public', ttlMinutes: 1440
     })
-    expect(fetchMock.mock.calls[2]?.[0]).toBe('http://127.0.0.1:3201/api/v1/media-upload-sessions/session-detail/assets')
+    expect(fetchMock.mock.calls[2]?.[0]).toBe(`${apiBaseUrl}/v1/media-upload-sessions/session-detail/assets`)
     expect(fetchMock.mock.calls[2]?.[1]?.method).toBe('POST')
     expect(fetchMock.mock.calls[2]?.[1]?.body).toBeInstanceOf(FormData)
     expect(uploaded).toEqual({ assetId: 'asset-detail-image', url: 'https://media.example.com/detail.png', sessionId: 'session-detail' })
@@ -338,7 +344,7 @@ describe('admin vehicles api', () => {
     } as any)
 
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      'http://127.0.0.1:3201/api/admin/v1/vehicles/vehicle%2F1/transfers'
+      `${apiBaseUrl}/admin/v1/vehicles/vehicle%2F1/transfers`
     )
     expect(fetchMock.mock.calls[0]?.[1]?.method).toBe('POST')
     expect(JSON.parse(fetchMock.mock.calls[0]?.[1]?.body as string)).toEqual({
@@ -348,7 +354,7 @@ describe('admin vehicles api', () => {
       reason: 'seasonal transfer'
     })
     expect(fetchMock.mock.calls[1]?.[0]).toBe(
-      'http://127.0.0.1:3201/api/admin/v1/vehicles/vehicle%2F1/retire'
+      `${apiBaseUrl}/admin/v1/vehicles/vehicle%2F1/retire`
     )
     expect(fetchMock.mock.calls[1]?.[1]?.method).toBe('POST')
     expect(JSON.parse(fetchMock.mock.calls[1]?.[1]?.body as string)).toEqual({
@@ -368,7 +374,7 @@ describe('admin vehicles api', () => {
 
     expect(result).toEqual({ assetId: 'asset-operation-1', mimeType: 'image/jpeg' })
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      'http://127.0.0.1:3201/api/admin/v1/vehicles/vehicle%2F1/operation-assets/upload'
+      `${apiBaseUrl}/admin/v1/vehicles/vehicle%2F1/operation-assets/upload`
     )
     expect(fetchMock.mock.calls[0]?.[1]?.method).toBe('POST')
     expect(fetchMock.mock.calls[0]?.[1]?.body).toBeInstanceOf(FormData)
@@ -383,7 +389,7 @@ describe('admin vehicles api', () => {
       .mockResolvedValueOnce(createSuccessPayload({ id: 'vehicle/1' }))
 
     await createAdminVehicle({
-      name: '测试车辆', brand: '品牌', model: '型号', vehicleType: 'motorhome_c', rentalBasePriceCents: 68000, businessForms: ['rental'],
+      name: '测试车辆', brand: '品牌', model: '型号', vehicleType: 'motorhome_c', brandModelProfileId: 'model-1', businessForms: ['rental'],
       storeId: ' store_hz_001 ',
       licensePlate: ' 浙A-RV888 ',
       vin: ' LDDRV202605050888 ',

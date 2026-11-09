@@ -32,7 +32,7 @@ export function normalizeHistoricalRentalFeeItems(value: unknown): Array<Record<
   const record = value as Record<string, unknown>
   if (Array.isArray(record.items)) return record.items.filter(item => item && typeof item === 'object') as Array<Record<string, unknown>>
   const items: Array<Record<string, unknown>> = []
-  if (record.insurance && typeof record.insurance === 'object') items.push({ ...(record.insurance as Record<string, unknown>), feeType: 'insurance' })
+  if (record.insurance && typeof record.insurance === 'object') items.push({ ...(record.insurance as Record<string, unknown>), feeType: '保障服务' })
   if (Array.isArray(record.services)) items.push(...record.services.filter(item => item && typeof item === 'object') as Array<Record<string, unknown>>)
   return items
 }

@@ -241,9 +241,18 @@ function handleRecharge() {
 
       try {
         uni.showLoading({ title: '充值中...' })
-        await rechargeWallet({ amount, paymentMethod: 'wechat' })
+        const authCode = await new Promise<string>((resolve, reject) => {
+          uni.login({ provider: 'weixin', success: (result: any) => result.code ? resolve(result.code) : reject(new Error('获取支付授权失败')), fail: () => reject(new Error('获取支付授权失败，请重试')) })
+        })
+        const idempotencyKey = `wallet-recharge-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
+        const payment = await rechargeWallet({ amount, paymentMethod: 'wechat', authCode, idempotencyKey })
+        if (payment.paymentParams) {
+          await new Promise<void>((resolve, reject) => {
+            uni.requestPayment({ ...(payment.paymentParams as any), success: () => resolve(), fail: (error: any) => reject(new Error(error?.errMsg || '充值支付未完成')) })
+          })
+        }
         uni.hideLoading()
-        uni.showToast({ title: '充值成功', icon: 'success' })
+        uni.showToast({ title: '充值支付已提交', icon: 'success' })
         await loadWalletPage()
       } catch (error) {
         uni.hideLoading()

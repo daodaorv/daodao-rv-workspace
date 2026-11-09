@@ -67,6 +67,25 @@
           :status-tag-type="summaryStatusTagType"
           :status-name="summaryStatusName"
         />
+        <section v-if="detail.driverLicenseSnapshot" class="detail-section">
+          <div class="section-header">
+            <h3>本次租车人驾驶证</h3>
+            <el-button v-if="hasDriverLicensePhotos" size="small" @click="driverLicensePhotosVisible = !driverLicensePhotosVisible">
+              {{ driverLicensePhotosVisible ? '收起证件照片' : '授权查看证件照片' }}
+            </el-button>
+          </div>
+          <el-descriptions :column="2" border>
+            <el-descriptions-item label="姓名">{{ detail.driverLicenseSnapshot.name || '--' }}</el-descriptions-item>
+            <el-descriptions-item label="驾驶证号">{{ maskedDriverLicenseNo }}</el-descriptions-item>
+            <el-descriptions-item label="准驾车型">{{ detail.driverLicenseSnapshot.carClass || '--' }}</el-descriptions-item>
+            <el-descriptions-item label="有效期">{{ detail.driverLicenseSnapshot.validTo || '--' }}</el-descriptions-item>
+            <el-descriptions-item label="识别时间" :span="2">{{ formatDateTime(detail.driverLicenseSnapshot.verifiedAt) }}</el-descriptions-item>
+          </el-descriptions>
+          <div v-if="driverLicensePhotosVisible" class="proof-images driver-license-photos">
+            <PrivateAssetImage v-if="detail.driverLicenseSnapshot.frontAssetId" :asset-id="detail.driverLicenseSnapshot.frontAssetId" alt="驾驶证正面" />
+            <PrivateAssetImage v-if="detail.driverLicenseSnapshot.backAssetId" :asset-id="detail.driverLicenseSnapshot.backAssetId" alt="驾驶证反面" />
+          </div>
+        </section>
         <!-- 订单摘要组件继续展示归档时间、归档原因和归档人，字段契约由 OrderSummaryPanel 负责。 -->
 
         <section v-if="detail.aftersaleSummary" class="detail-section">
@@ -84,6 +103,28 @@
             <el-descriptions-item label="保证金">{{ detail.aftersaleSummary.guarantees.total }}</el-descriptions-item>
             <el-descriptions-item label="供应商结算">{{ detail.aftersaleSummary.vendorSettlements.total }}</el-descriptions-item>
           </el-descriptions>
+        </section>
+
+        <section v-if="detail.refundSummary?.items?.length" class="detail-section">
+          <div class="section-header">
+            <h3>退款摘要</h3>
+            <el-tag type="warning">{{ getRefundStatusName(detail.refundSummary.latestStatus) }}</el-tag>
+          </div>
+          <el-descriptions :column="3" border>
+            <el-descriptions-item label="退款总额">{{ formatAmount(detail.refundSummary.totalAmount) }}</el-descriptions-item>
+            <el-descriptions-item label="已退款">{{ formatAmount(detail.refundSummary.succeededAmount) }}</el-descriptions-item>
+            <el-descriptions-item label="处理中">{{ formatAmount(detail.refundSummary.processingAmount) }}</el-descriptions-item>
+            <el-descriptions-item v-if="detail.refundSummary.settlement" label="押金退款">{{ formatAmount(detail.refundSummary.settlement.depositAmount) }}</el-descriptions-item>
+            <el-descriptions-item v-if="detail.refundSummary.settlement" label="优惠权益返还">{{ formatAmount(detail.refundSummary.settlement.benefitRefundAmount) }}</el-descriptions-item>
+            <el-descriptions-item v-if="detail.refundSummary.settlement" label="结算状态">{{ detail.refundSummary.settlement.settlementStatus }}</el-descriptions-item>
+          </el-descriptions>
+          <el-table :data="detail.refundSummary.items" size="small" class="mt-3">
+            <el-table-column prop="refundNo" label="退款单号" min-width="180" />
+            <el-table-column label="金额" width="110"><template #default="scope">{{ formatAmount(scope.row.amount) }}</template></el-table-column>
+            <el-table-column label="状态" width="110"><template #default="scope">{{ getRefundStatusName(scope.row.status) }}</template></el-table-column>
+            <el-table-column prop="reason" label="原因" min-width="180" />
+            <el-table-column label="创建时间" width="180"><template #default="scope">{{ formatDateTime(scope.row.createdAt) }}</template></el-table-column>
+          </el-table>
         </section>
 
         <section class="detail-section">
@@ -757,6 +798,14 @@ const route = useRoute()
 const router = useRouter()
 
 const detail = ref<OrderRecord | null>(null)
+const driverLicensePhotosVisible = ref(false)
+const hasDriverLicensePhotos = computed(() => Boolean(detail.value?.driverLicenseSnapshot?.frontAssetId || detail.value?.driverLicenseSnapshot?.backAssetId))
+const maskedDriverLicenseNo = computed(() => {
+  const value = detail.value?.driverLicenseSnapshot?.licenseNo || ''
+  if (!value) return '--'
+  if (value.includes('*')) return value
+  return value.length <= 4 ? '****' : `${value.slice(0, 2)}****${value.slice(-2)}`
+})
 const summaryFormatAmount = (value: unknown) => formatAmount(typeof value === 'number' ? value : undefined)
 const summaryFormatDateTime = (value: unknown) => formatDateTime(typeof value === 'string' ? value : undefined)
 const summaryStatusTagType = (value: string | Pick<OrderRecord, 'status'>) => getOrderStatusTagType(value) ?? 'info'
@@ -892,6 +941,18 @@ function getPaymentStatusName(paymentStatus?: string, transferProofSubmitted?: b
       cancelled: '支付取消'
     }[paymentStatus || ''] || '暂无支付记录'
   )
+}
+
+function getRefundStatusName(status?: string | null) {
+  const names: Record<string, string> = {
+    pending: '待审核',
+    approved: '已审核',
+    processing: '退款处理中',
+    succeeded: '已退款',
+    failed: '退款失败',
+    rejected: '已驳回'
+  }
+  return names[status || ''] || '无退款'
 }
 
 function getPaymentStatusTagType(paymentStatus?: string, transferProofSubmitted?: boolean) {
@@ -1516,6 +1577,7 @@ async function loadDetail(options: { force?: boolean } = {}) {
     }
 
     detail.value = nextDetail
+    driverLicensePhotosVisible.value = false
     await loadFulfillmentPanel()
   } catch (error) {
     if (loadSequence !== detailLoadSequence) {
@@ -2222,6 +2284,14 @@ watch(
   display: flex;
   flex-wrap: wrap;
   gap: 12px;
+}
+
+.driver-license-photos {
+  margin-top: 16px;
+}
+
+.driver-license-photos :deep(.private-asset-image) {
+  width: min(100%, 200px);
 }
 
 .proof-image {

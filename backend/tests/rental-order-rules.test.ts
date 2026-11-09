@@ -1,7 +1,42 @@
 import { describe, expect, it } from 'vitest'
-import { allocateRentalGuaranteeDeduction, canLockRentalInventory, getRentalDeadline, isRentalDeadlineExpired } from '../src/services/rental-order-rules.js'
+import { allocateRentalGuaranteeDeduction, calculateRentalCancellationSettlement, canLockRentalInventory, getRentalDeadline, isRentalDeadlineExpired } from '../src/services/rental-order-rules.js'
 
 describe('租赁库存和支付双条件', () => {
+  it('押金全退、优惠后费用按比例退款，优惠权益独立返还', () => {
+    expect(calculateRentalCancellationSettlement({
+      pickupTime: new Date('2026-12-10T12:00:00.000Z'),
+      now: new Date('2026-12-04T11:00:00.000Z'),
+      feeItems: [
+        { id: 'deposit', category: 'deposit', amountCents: 20000 },
+        { id: 'rental', category: 'rate_refundable', amountCents: 80000 },
+        { id: 'insurance', category: 'rate_refundable', amountCents: 10000 }
+      ],
+      paidAmountCents: 110000,
+      benefits: [{ benefitType: 'coupon', sourceId: 'coupon-1', amountCents: 20000, quantity: 1 }]
+    })).toMatchObject({ lossRate: 0.3, refundableRate: 0.7, depositAmountCents: 20000, lossAmountCents: 27000, benefitRefundAmountCents: 20000, cashRefundAmountCents: 83000 })
+  })
+
+  it.each([
+    [120, 0.3],
+    [72, 0.4],
+    [24, 0.7],
+    [23.999, 1]
+  ])('取消时剩余 %s 小时使用包含边界的合同比例', (hours, lossRate) => {
+    const now = new Date('2026-12-04T12:00:00.000Z')
+    const pickupTime = new Date(now.getTime() + hours * 3_600_000)
+    expect(calculateRentalCancellationSettlement({ pickupTime, now, feeItems: [{ id: 'rental', category: 'rate_refundable', amountCents: 100000 }], paidAmountCents: 100000 }).lossRate).toBe(lossRate)
+  })
+
+  it.each([
+    [120, 0.3],
+    [72, 0.4],
+    [24, 0.7]
+  ])('合同边界 %s 小时按对应阶梯', (hours, lossRate) => {
+    const pickupTime = new Date('2026-12-10T12:00:00.000Z')
+    const now = new Date(pickupTime.getTime() - hours * 3_600_000)
+    expect(calculateRentalCancellationSettlement({ pickupTime, now, feeItems: [{ id: 'rental', category: 'rate_refundable', amountCents: 100000 }], paidAmountCents: 100000 }).lossRate).toBe(lossRate)
+  })
+
   it('必须确认库存、支付成功且足额才锁定', () => {
     for (const inventoryDecisionStatus of ['pending', 'confirmed', 'rejected', 'change_review'] as const) {
       for (const paymentStatus of ['unpaid', 'paid', 'refund_pending', 'refunded'] as const) {

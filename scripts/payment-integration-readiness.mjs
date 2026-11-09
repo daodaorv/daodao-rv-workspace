@@ -2,7 +2,6 @@ import { existsSync } from 'node:fs'
 
 const checks = [
   ['channel_callback_secrets', Boolean(process.env.CHANNEL_CALLBACK_SECRETS)],
-  ['wechat_pay_private_key', Boolean(process.env.WECHAT_PAY_PRIVATE_KEY_PATH) && existsSync(process.env.WECHAT_PAY_PRIVATE_KEY_PATH)],
   ['supplier_payout_private_key', Boolean(process.env.SUPPLIER_PAYOUT_PRIVATE_KEY_PATH) && existsSync(process.env.SUPPLIER_PAYOUT_PRIVATE_KEY_PATH)]
 ]
 

@@ -229,8 +229,58 @@ export function updateSystemSetting(data: UpdateSystemSettingParams) {
   )
 }
 
+export function saveWechatConnection(input: {
+  enabled: boolean
+  appId: string
+  appSecret: string
+  mchId: string
+  apiV3Key: string
+  callbackOrigin: string
+  publicKeyId: string
+  merchantCert?: File | null
+  merchantKey?: File | null
+  wechatPublicKey?: File | null
+  reason: string
+}) {
+  const form = new FormData()
+  for (const name of ['appId', 'appSecret', 'mchId', 'apiV3Key', 'callbackOrigin', 'publicKeyId', 'reason'] as const) {
+    form.append(name, input[name].trim())
+  }
+  form.append('enabled', String(input.enabled))
+  for (const name of ['merchantCert', 'merchantKey', 'wechatPublicKey'] as const) {
+    const file = input[name]
+    if (file) {
+      if (!file.name.toLowerCase().endsWith('.pem')) throw new TypeError('请选择 PEM 文件')
+      form.append(name, file)
+    }
+  }
+  return request('/admin/v1/system/settings/wechat/connection', { method: 'POST', body: form })
+}
+
+export function checkWechatConnection() {
+  return request<{ available: boolean; checkedAt: string; message?: string }>('/admin/v1/system/settings/wechat/connection/check', { method: 'POST' })
+}
+
 export function fetchMapClientConfig() {
-  return request<{ provider: 'amap' | 'tencent'; javascriptApiKey: string }>('/admin/v1/system/settings/map/client-config')
+  return request<{ keys: Array<{ id: string; key: string }> }>('/admin/v1/system/settings/map/client-config')
+}
+
+export function fetchMapKeyHealth() {
+  return request<import('./types/system').MapKeyHealthPayload>('/admin/v1/system/settings/map/health')
+}
+
+export function reportMapClientFailure(keyId: string, errorType: 'network' | 'invalid' | 'permission' | 'rate_limit' | 'upstream' = 'network') {
+  return request('/admin/v1/system/settings/map/client-failure', {
+    method: 'POST',
+    body: JSON.stringify({ keyId, errorType })
+  })
+}
+
+export function reportMapClientSuccess(keyId: string) {
+  return request('/admin/v1/system/settings/map/client-success', {
+    method: 'POST',
+    body: JSON.stringify({ keyId })
+  })
 }
 
 export function seedSystemTestData(data: SystemTestDataActionParams) {

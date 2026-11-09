@@ -57,7 +57,7 @@ export function calculatePrice(data: CalculatePriceParams) {
 export { buildFeeSelections }
 
 export function createOrder(data: CreateOrderParams) {
-  logger.debug('创建订单', data)
+  logger.debug('创建订单', { vehicleId: data.vehicleId })
 
   return post<OrderRecord>('/v1/orders', data).then((response) => response.data)
 }

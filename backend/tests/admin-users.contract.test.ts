@@ -62,22 +62,6 @@ async function resetCustomerState() {
     }
   })
 
-  await prisma.driverLicense.upsert({
-    where: { accountId: customerId },
-    update: {
-      licenseNo: 'DL-ADMIN-USER-001',
-      frontImage: 'https://example.com/uploads/admin-user-license-front.jpg',
-      backImage: 'https://example.com/uploads/admin-user-license-back.jpg',
-      status: 'pending'
-    },
-    create: {
-      accountId: customerId,
-      licenseNo: 'DL-ADMIN-USER-001',
-      frontImage: 'https://example.com/uploads/admin-user-license-front.jpg',
-      backImage: 'https://example.com/uploads/admin-user-license-back.jpg',
-      status: 'pending'
-    }
-  })
 }
 
 beforeAll(async () => {
@@ -124,7 +108,7 @@ describe('admin users contract', () => {
     expect(response.statusCode).toBe(401)
   })
 
-  it('lists users with driver-license and business summaries', async () => {
+  it('lists users with account risk and business summaries', async () => {
     const response = await app.inject({
       method: 'GET',
       url: '/api/admin/v1/users?userType=customer&keyword=13800000000&page=1&pageSize=10',
@@ -148,13 +132,6 @@ describe('admin users contract', () => {
             riskTags: [],
             riskRemark: null,
             balance: expect.any(Number),
-            driverLicense: expect.objectContaining({
-              licenseNo: 'DL-**********-001',
-              frontImage: '已隐藏',
-              backImage: '已隐藏',
-              status: 'pending',
-              sensitiveMasked: true
-            }),
             summary: expect.objectContaining({
               orderCount: expect.any(Number),
               couponCount: expect.any(Number),
@@ -173,9 +150,10 @@ describe('admin users contract', () => {
     })
     expect(JSON.stringify(response.json().data)).not.toContain('DL-ADMIN-USER-001')
     expect(JSON.stringify(response.json().data)).not.toContain('admin-user-license-front.jpg')
+    expect(response.json().data.users[0]).not.toHaveProperty('driverLicense')
   })
 
-  it('returns user detail and reviews the driver license', async () => {
+  it('returns user detail without persistent driver-license review', async () => {
     await prisma.walletTransaction.create({
       data: {
         accountId: customerId,
@@ -232,13 +210,6 @@ describe('admin users contract', () => {
         phone: '13800000000',
         riskLevel: 'normal',
         riskTags: [],
-        driverLicense: expect.objectContaining({
-          licenseNo: 'DL-**********-001',
-          frontImage: '已隐藏',
-          backImage: '已隐藏',
-          status: 'pending',
-          sensitiveMasked: true
-        }),
         assetOverview: expect.objectContaining({
           walletTransactionCount: expect.any(Number),
           inviteRewardLedgerCount: expect.any(Number),
@@ -290,65 +261,14 @@ describe('admin users contract', () => {
       expect.arrayContaining([
         expect.objectContaining({
           idCard: '330102********1234',
-          driverLicenseNo: 'DL-****-001',
-          driverLicenseFront: '已隐藏',
-          driverLicenseBack: '已隐藏',
           sensitiveMasked: true
         })
       ])
     )
-    expect(JSON.stringify(detailPayload.data)).not.toContain('DL-ADMIN-USER-001')
     expect(JSON.stringify(detailPayload.data)).not.toContain('330102199001011234')
-    expect(JSON.stringify(detailPayload.data)).not.toContain('DL-SEED-001')
-    expect(JSON.stringify(detailPayload.data)).not.toContain('admin-user-license-front.jpg')
-    expect(JSON.stringify(detailPayload.data)).not.toContain('contact-license-front.jpg')
+    expect(detailPayload.data).not.toHaveProperty('driverLicense')
+    expect(detailPayload.data.contacts[0]).not.toHaveProperty('driverLicenseNo')
 
-    const reviewResponse = await app.inject({
-      method: 'POST',
-      url: `/api/admin/v1/users/${encodeURIComponent(customerId)}/driver-license/review`,
-      headers: {
-        authorization: `Bearer ${adminToken}`
-      },
-      payload: {
-        action: 'approve',
-        remark: 'verified in admin contract test'
-      }
-    })
-
-    expect(reviewResponse.statusCode).toBe(200)
-    expect(reviewResponse.json()).toMatchObject({
-      code: 0,
-      data: {
-        accountId: customerId,
-        action: 'approve',
-        driverLicense: {
-          status: 'approved'
-        }
-      }
-    })
-
-    const license = await prisma.driverLicense.findUnique({
-      where: { accountId: customerId }
-    })
-    expect(license?.status).toBe('approved')
-
-    const auditLog = await prisma.adminAuditLog.findFirst({
-      where: {
-        module: 'users',
-        action: 'users.driver_license.review',
-        targetType: 'driver_license',
-        targetId: customerId
-      },
-      orderBy: { createdAt: 'desc' }
-    })
-
-    expect(auditLog).toMatchObject({
-      actorId: expect.any(String),
-      reason: 'verified in admin contract test'
-    })
-    expect(auditLog?.after).toMatchObject({
-      status: 'approved'
-    })
   })
 
   it('freezes and restores a user account status', async () => {
@@ -961,7 +881,6 @@ describe('admin users contract', () => {
             riskLevel: 'watch',
             riskTagsText: 'late_return,deposit_issue',
             riskRemark: 'Needs export follow-up',
-            driverLicenseStatus: 'pending',
             orderCount: expect.any(Number),
             walletTransactionCount: expect.any(Number)
           })

@@ -21,7 +21,7 @@ describe('rental value fee frozen charges', () => {
   it('expands legacy valueFees snapshots without recalculating or inventing a group', () => {
     const insurance = { amountCents: 8000, pricingUnit: 'per_day' }
     expect(normalizeHistoricalRentalFeeItems({ insurance, services: [{ name: '清洁服务', amountCents: 2000 }] })).toEqual([
-      { ...insurance, feeType: 'insurance' },
+      { ...insurance, feeType: '保障服务' },
       { name: '清洁服务', amountCents: 2000 }
     ])
     expect(normalizeHistoricalRentalFeeItems({ items: [{ name: '新快照', amountCents: 100 }] })).toEqual([{ name: '新快照', amountCents: 100 }])

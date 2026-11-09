@@ -1102,15 +1102,27 @@ describe('admin orders contract', () => {
         status: 'pending'
       }
     })
-    await app.prisma.transferProof.create({
+    const submittedProof = await app.prisma.transferProof.create({
       data: {
         paymentId: payment.id,
         orderNo: pending.orderNo,
-        assetIds: [],
+        assetIds: ['submitted-proof-asset'],
+        remark: '柜台转账回单',
         reviewStatus: 'pending',
         createdAt: new Date('2026-07-05T08:00:00.000Z')
       }
     })
+    const proofDetailResponse = await app.inject({
+      method: 'GET',
+      url: `/api/admin/v1/orders/${pending.orderNo}`,
+      headers: { authorization: `Bearer ${adminToken}` }
+    })
+    expect(proofDetailResponse.statusCode).toBe(200)
+    expect(proofDetailResponse.json().data.transferProofs).toContainEqual(expect.objectContaining({
+      id: submittedProof.id,
+      assetIds: ['submitted-proof-asset'],
+      remark: '柜台转账回单'
+    }))
     await app.prisma.orderIncidentReport.create({
       data: {
         orderId: aftersale.id,

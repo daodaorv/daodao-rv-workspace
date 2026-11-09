@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { readFileSync } from 'node:fs'
 import {
   buildSystemSettingsSavePlan,
   buildSystemTestDataActionPlan,
@@ -7,6 +8,13 @@ import {
 } from '@/modules/system/system-settings-page-logic'
 
 describe('system settings page flow', () => {
+  it('keeps map key change reason inside the key action dialog', () => {
+    const source = readFileSync('src/modules/system/pages/SystemSettingsPage.vue', 'utf8')
+    const dialog = source.match(/<el-dialog v-model="mapKeyDialogVisible"[\s\S]*?<\/el-dialog>/)?.[0] || ''
+    expect(dialog).toContain('v-model="mapDialogReason"')
+    expect(dialog).toContain('mapDialogError')
+    expect(source).not.toContain('class="settings-card__footer"><el-input v-model="reasonByCategory.map"')
+  })
   it('builds guarded system test data action plans', () => {
     expect(buildSystemTestDataActionPlan({ runningAction: 'seed', action: 'clear', reason: 'x' })).toEqual({
       status: 'busy'
@@ -155,14 +163,8 @@ describe('system settings page flow', () => {
           category: 'map',
           label: '地图服务',
           description: '地址解析',
-          sensitiveFields: ['webServiceKey'],
-          config: {
-            provider: 'tencent',
-            geocodeEnabled: true,
-            webServiceKey: 'key',
-            securityJsCode: '',
-            regionHint: '杭州'
-        }
+          sensitiveFields: ['keys'],
+          config: { keys: [{ id: 'key-1', name: '主 Key', key: '[REDACTED]', enabled: true }] }
       },
       {
         category: 'telematics',
@@ -209,11 +211,7 @@ describe('system settings page flow', () => {
     ]
   })
 
-    expect(normalized.map.config).toMatchObject({
-      provider: 'tencent',
-      geocodeEnabled: true,
-      regionHint: '杭州'
-    })
+    expect(normalized.map.config).toEqual({ keys: [{ id: 'key-1', name: '主 Key', key: '[REDACTED]', enabled: true }] })
     expect(normalized.notification.config).toMatchObject({
       smsEnabled: true,
       smsProvider: 'prod_sms',
@@ -271,17 +269,16 @@ describe('system settings page flow', () => {
     })
   })
 
-  it('normalizes payment and refund callback URLs for both channels', () => {
+  it('normalizes one WeChat callback origin and Alipay callback URLs', () => {
     const normalized = normalizeSystemSettingsPayload({
       settings: [
-        { category: 'wechat', config: { notifyUrl: ' https://example.com/wechat ', refundNotifyUrl: ' https://example.com/wechat-refund ' } },
+        { category: 'wechat', config: { callbackOrigin: ' https://example.com ' } },
         { category: 'alipay', config: { notifyUrl: ' https://example.com/alipay ', refundNotifyUrl: ' https://example.com/alipay-refund ' } }
       ]
     })
 
     expect(normalized.wechat.config).toMatchObject({
-      notifyUrl: 'https://example.com/wechat',
-      refundNotifyUrl: 'https://example.com/wechat-refund'
+      callbackOrigin: 'https://example.com'
     })
     expect(normalized.alipay.config).toMatchObject({
       notifyUrl: 'https://example.com/alipay',

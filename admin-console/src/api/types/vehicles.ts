@@ -353,10 +353,6 @@ export interface UpdateAdminVehicleProfileParams {
   vehicleId: string
   storeId?: string
   name?: string
-  brand?: string
-  model?: string
-  vehicleType?: string
-  rentalBasePriceCents?: number
   seats?: number
   beds?: number
   transmission?: string
@@ -438,14 +434,13 @@ export interface RetireAdminVehicleResult {
   operationRecord: AdminVehicleOperationRecord
 }
 
-export interface CreateAdminVehicleParams extends Omit<UpdateAdminVehicleProfileParams, 'vehicleId' | 'rentalBasePriceCents'> {
+export interface CreateAdminVehicleParams extends Omit<UpdateAdminVehicleProfileParams, 'vehicleId'> {
   mediaUploadSessionIds?: string[]
   name: string
   brand: string
   model: string
   vehicleType: string
-  rentalBasePriceCents: number
-  brandModelProfileId?: string
+  brandModelProfileId: string
   storeId: string
   licensePlate: string
   status?: 'available' | 'locked' | 'maintenance' | 'offline' | 'in_use' | 'cleaning' | string

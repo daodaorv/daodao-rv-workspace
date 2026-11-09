@@ -98,9 +98,9 @@ async function platformIdentityLogin(app: FastifyInstance, channel: 'wechat' | '
     try {
       result = await app.prisma.$transaction(async (tx) => {
     const existing = await tx.customerIdentity.findUnique({ where: { channel_externalId: { channel, externalId } } })
-    let account = existing?.accountId ? await tx.account.findUnique({ where: { id: existing.accountId }, include: { driverLicense: true } }) : null
+    let account = existing?.accountId ? await tx.account.findUnique({ where: { id: existing.accountId } }) : null
     const isNewUser = !account
-    if (!account) account = await tx.account.create({ data: { phone: profile.phone?.trim() || `${channel}_${createHash('sha256').update(externalId).digest('hex').slice(0, 24)}`, passwordHash: await hashPassword(randomUUID()), nickname: profile.displayName || (channel === 'wechat' ? '微信用户' : '支付宝用户'), userType: 'customer', roles: [{ id: 1, code: 'normal', name: '普通用户', type: 'customer' }] }, include: { driverLicense: true, avatarAsset: true } })
+    if (!account) account = await tx.account.create({ data: { phone: profile.phone?.trim() || `${channel}_${createHash('sha256').update(externalId).digest('hex').slice(0, 24)}`, passwordHash: await hashPassword(randomUUID()), nickname: profile.displayName || (channel === 'wechat' ? '微信用户' : '支付宝用户'), userType: 'customer', roles: [{ id: 1, code: 'normal', name: '普通用户', type: 'customer' }] }, include: { avatarAsset: true } })
     if (!account) throw new Error('平台账号创建失败')
     await tx.customerIdentity.upsert({ where: { channel_externalId: { channel, externalId } }, create: { channel, externalId, accountId: account.id, displayName: profile.displayName, phone: profile.phone, metadata: { provider: channel, ...profile.metadata } }, update: { accountId: account.id, displayName: profile.displayName, phone: profile.phone, metadata: { provider: channel, ...profile.metadata } } })
     return { accountId: account.id, isNewUser }
@@ -112,7 +112,7 @@ async function platformIdentityLogin(app: FastifyInstance, channel: 'wechat' | '
   }
   if (!result) throw new Error('平台账号登录事务未完成')
   const { isNewUser } = result
-  const account = await app.prisma.account.findUnique({ where: { id: result.accountId }, include: { driverLicense: true, avatarAsset: true } })
+  const account = await app.prisma.account.findUnique({ where: { id: result.accountId }, include: { avatarAsset: true } })
   if (!account) throw new Error('平台账号不存在')
   if (account.status !== 'active' || account.userType !== 'customer') {
     throw Object.assign(new Error('该账号无法使用平台客户登录'), { statusCode: 403 })
@@ -284,8 +284,8 @@ export async function registerAuthRoutes(app: FastifyInstance, options: { refres
   app.post('/v1/auth/wechat-login', async (request, reply) => {
     const body = platformLoginSchema.parse(request.body)
     const { config } = await getSystemSettingPayload(prisma, 'wechat')
-    const appId = process.env.WECHAT_MINIPROGRAM_APP_ID?.trim() || config.appId?.trim()
-    const secret = process.env.WECHAT_MINIPROGRAM_APP_SECRET?.trim() || config.appSecret?.trim()
+    const appId = config.appId?.trim()
+    const secret = config.appSecret?.trim()
     if (!appId || !secret) return reply.status(503).send({ code: 503, message: '微信小程序 AppID/AppSecret 未配置', data: null })
     const query = new URLSearchParams({ appid: appId, secret, js_code: body.code, grant_type: 'authorization_code' })
     const upstream = await fetchWechatJson<{ openid?: string; unionid?: string; errcode?: number; errmsg?: string }>(request, 'code2session', `https://api.weixin.qq.com/sns/jscode2session?${query}`, { signal: AbortSignal.timeout(10000) })
@@ -298,8 +298,8 @@ export async function registerAuthRoutes(app: FastifyInstance, options: { refres
   app.post('/v1/auth/wechat-phone', { preHandler: [app.authenticate] }, async (request, reply) => {
     const body = z.object({ code: z.string().trim().min(1) }).parse(request.body)
     const { config } = await getSystemSettingPayload(prisma, 'wechat')
-    const appId = process.env.WECHAT_MINIPROGRAM_APP_ID?.trim() || config.appId?.trim()
-    const secret = process.env.WECHAT_MINIPROGRAM_APP_SECRET?.trim() || config.appSecret?.trim()
+    const appId = config.appId?.trim()
+    const secret = config.appSecret?.trim()
     if (!appId || !secret) return reply.status(503).send({ code: 503, message: '微信小程序 AppID/AppSecret 未配置', data: null })
     const tokenUpstream = await fetchWechatJson<{ access_token?: string; errcode?: number; errmsg?: string }>(request, 'access-token', `https://api.weixin.qq.com/cgi-bin/token?grant_type=client_credential&appid=${encodeURIComponent(appId)}&secret=${encodeURIComponent(secret)}`, { signal: AbortSignal.timeout(10000) })
     if ('error' in tokenUpstream) return reply.status(tokenUpstream.error === 'unavailable' ? 503 : 502).send({ code: tokenUpstream.error === 'unavailable' ? 503 : 502, message: tokenUpstream.error === 'unavailable' ? '微信服务暂时不可达，请稍后重试' : '微信授权响应无效，请稍后重试', data: null })
@@ -322,8 +322,8 @@ export async function registerAuthRoutes(app: FastifyInstance, options: { refres
   app.post('/v1/auth/bind-wechat-identity', { preHandler: [app.authenticate] }, async (request, reply) => {
     const body = bindWechatIdentitySchema.parse(request.body)
     const { config: identityConfig } = await getSystemSettingPayload(prisma, 'wechat')
-    const appId = process.env.WECHAT_MINIPROGRAM_APP_ID?.trim() || identityConfig.appId?.trim()
-    const query = new URLSearchParams({ appid: appId || '', secret: process.env.WECHAT_MINIPROGRAM_APP_SECRET?.trim() ?? '', js_code: body.code, grant_type: 'authorization_code' })
+    const appId = identityConfig.appId?.trim()
+    const query = new URLSearchParams({ appid: appId || '', secret: identityConfig.appSecret?.trim() ?? '', js_code: body.code, grant_type: 'authorization_code' })
     if (!query.get('secret')) return reply.status(503).send({ code: 503, message: '微信小程序 AppSecret 未配置', data: null })
     const response = await fetch(`https://api.weixin.qq.com/sns/jscode2session?${query}`, { signal: AbortSignal.timeout(10000) })
     const data = await response.json() as { openid?: string; unionid?: string; errcode?: number; errmsg?: string }

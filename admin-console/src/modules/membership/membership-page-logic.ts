@@ -537,3 +537,14 @@ export function buildAdminMembershipGrowthAdjustmentPlan(options: {
   const payload: AdjustAdminMembershipGrowthParams = { accountId, points, reason }
   return { status: 'ready', payload } as const
 }
+
+/** Filter the account ledger already loaded by the operator. This is not a global server search. */
+export function filterMembershipEntitlements(records: AdminMembershipEntitlementRecord[], filters: { status: string; type: string; onlyExpiring: boolean }, now = Date.now()) {
+  return records.filter(record => {
+    if (filters.status !== 'all' && record.status !== filters.status) return false
+    if (filters.type !== 'all' && record.benefitType !== filters.type) return false
+    if (!filters.onlyExpiring) return true
+    const expires = record.expiresAt ? new Date(record.expiresAt).getTime() : NaN
+    return ['active', 'reserved'].includes(record.status) && expires > now && expires <= now + 7 * 86400000
+  })
+}

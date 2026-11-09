@@ -1,8 +1,10 @@
+import { transitionRentalMembershipBenefits } from './rental-membership-benefit-service.js'
 import type { FastifyInstance } from 'fastify'
 import type { PrismaClient } from '@prisma/client'
 import { customAlphabet } from 'nanoid'
 import { createWalletTransaction } from './wallet-service.js'
 import { allocateRentalGuaranteeDeduction } from './rental-order-rules.js'
+import { resolvePendingRentalPayments } from './online-payment-closure-service.js'
 
 const refundNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 8)
 const topUpNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 8)
@@ -10,7 +12,7 @@ const topUpNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 8
 export async function cancelExpiredRentalOrders(prisma: PrismaClient, now = new Date()) {
   const candidates = await prisma.order.findMany({
     where: {
-      status: 'pending',
+      status: { in: ['pending', 'paid'] },
       inventoryDecisionStatus: { in: ['pending', 'confirmed'] }
     },
     select: { id: true },
@@ -20,10 +22,17 @@ export async function cancelExpiredRentalOrders(prisma: PrismaClient, now = new 
   let cancelled = 0
   let refundsCreated = 0
   for (const candidate of candidates) {
+    try {
+      await resolvePendingRentalPayments(prisma, candidate.id)
+    } catch {
+      // Channel uncertainty must not cancel an order or permit a second payment.
+      continue
+    }
     const result = await prisma.$transaction(async tx => {
       await tx.$queryRaw`SELECT \`id\` FROM \`Order\` WHERE \`id\` = ${candidate.id} FOR UPDATE`
       const order = await tx.order.findUnique({ where: { id: candidate.id } })
-      if (!order || order.status !== 'pending' || !['pending', 'confirmed'].includes(order.inventoryDecisionStatus)) return 'skipped'
+      if (!order || !['pending', 'paid'].includes(order.status) || !['pending', 'confirmed'].includes(order.inventoryDecisionStatus)) return 'skipped'
+      if (await tx.payment.count({ where: { orderId: order.id, status: 'pending', paymentMethod: { in: ['wechat', 'alipay'] } } })) return 'skipped'
       const payments = await tx.payment.findMany({ where: { orderId: order.id, status: 'success' }, include: { refunds: true } })
       const completedRefunds = payments.reduce((sum, payment) => sum + payment.refunds.filter(refund => refund.status === 'succeeded').reduce((total, refund) => total + refund.amount, 0), 0)
       const netPaid = payments.reduce((sum, payment) => sum + payment.amount, 0) - completedRefunds
@@ -34,11 +43,12 @@ export async function cancelExpiredRentalOrders(prisma: PrismaClient, now = new 
       if (!deadline || deadline > now) return 'skipped'
       const timeoutReason = fullyPaid ? '支付成功后4小时内未确认库存，订单自动取消并原路退款' : '订单创建后30分钟内未完成支付，订单自动取消'
       await tx.order.update({ where: { id: order.id }, data: { status: 'cancelled', inventoryDecisionStatus: 'rejected', inventoryDecisionReason: timeoutReason, inventoryDecisionAt: now } })
+      await transitionRentalMembershipBenefits(tx, order.id, 'release')
       await tx.vehicleLock.updateMany({ where: { orderNo: order.orderNo, releasedAt: null }, data: { releasedAt: now } })
       await tx.payment.updateMany({ where: { orderId: order.id, status: 'pending' }, data: { status: 'failed' } })
       let refundCreated = false
       for (const payment of payments) {
-        const reservedRefund = payment.refunds.filter(refund => ['pending', 'approved', 'succeeded'].includes(refund.status)).reduce((sum, refund) => sum + refund.amount, 0)
+        const reservedRefund = payment.refunds.filter(refund => ['pending', 'approved', 'processing', 'succeeded'].includes(refund.status)).reduce((sum, refund) => sum + refund.amount, 0)
         const refundableAmount = Math.max(0, payment.amount - reservedRefund)
         if (refundableAmount > 0) {
           await tx.paymentRefund.create({ data: { refundNo: `RF${Date.now()}${refundNoAlphabet()}`, paymentId: payment.id, paymentNo: payment.paymentNo, orderId: order.id, orderNo: order.orderNo, accountId: order.accountId, amount: refundableAmount, reason: timeoutReason, status: 'pending' } })

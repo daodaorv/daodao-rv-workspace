@@ -40,6 +40,32 @@ export interface PaymentSummary {
   reviewRemark?: string | null
 }
 
+export interface RefundSummaryItem {
+  refundNo: string
+  amount: number
+  status: string
+  reason: string
+  createdAt: string
+  succeededAt: string | null
+}
+
+export interface RefundSummary {
+  totalAmount: number
+  succeededAmount: number
+  processingAmount: number
+  latestStatus: string | null
+  items: RefundSummaryItem[]
+  settlement?: {
+    depositAmount: number
+    rateRefundableFeeAmount: number
+    cashRefundAmount: number
+    benefitRefundAmount: number
+    benefitRefundStatus: string
+    cashRefundStatus: string
+    settlementStatus: string
+  } | null
+}
+
 export interface OrderInsurancePlan {
   id: string
   name: string
@@ -104,16 +130,34 @@ export interface OrderRecord {
   insurancePlanName?: string | null
   insurancePlan?: OrderInsurancePlan | null
   additionalServices?: OrderAdditionalService[]
+  feeItems?: Array<{ feeId?: string; name: string; feeType?: string; amountCents?: number; amount?: number; quantity?: number }>
   couponId?: string
   remarks?: string
   rentalFee?: number
   insuranceFee?: number
+  storeServiceFee?: number
+  crossStoreReturnFee?: number
+  pricingSnapshot?: {
+    baseFees?: {
+      storeServiceFee?: { storeId?: string; amountCents: number; excludeFromCommission: boolean } | null
+      crossStoreReturn?: { distanceKm: number; perKmFeeCents: number; amountCents: number; provider?: string; pickupStoreId?: string; returnStoreId?: string; excludeFromCommission: boolean } | null
+    }
+  }
   serviceFee?: number
   depositAmount?: number
   totalAmount: number
   actualAmount: number
   contactName?: string
   contactPhone?: string
+  driverLicenseSnapshot?: {
+    name: string
+    licenseNo: string
+    carClass: string
+    validTo: string
+    frontAssetId: string
+    backAssetId: string
+    verifiedAt: string
+  } | null
   createdAt: string
   updatedAt?: string
   archivedAt?: string | null
@@ -124,6 +168,7 @@ export interface OrderRecord {
     canUnarchive: boolean
   }
   paymentSummary?: PaymentSummary | null
+  refundSummary?: RefundSummary
   transferProofSubmitted?: boolean
   transferProofCount?: number
   latestTransferProofSubmittedAt?: string | null

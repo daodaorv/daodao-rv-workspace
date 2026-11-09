@@ -11,6 +11,11 @@ import type { AdminDataScopeContext } from './admin-helpers.js'
 import { createAdminAuditLog } from './admin-system.js'
 import { calculateOrderPricingReconciliation } from '../services/order-pricing-reconciliation.js'
 import { normalizeHistoricalRentalFeeItems } from '../services/rental-value-fee-pricing.js'
+import { maskLicenseNo } from '../services/driver-license-ocr.js'
+import { resolvePendingRentalPayments } from '../services/online-payment-closure-service.js'
+import { buildRentalCancellationFeeItems, calculateRentalCancellationSettlement } from '../services/rental-order-rules.js'
+import { releaseCouponForCancelledOrder } from '../services/coupon-service.js'
+import { restoreMembershipEntitlementForRentalCancellation } from '../services/membership-service.js'
 
 const adjustOrderAmountSchema = z.object({
   actualAmount: z.coerce.number().nonnegative().optional(),
@@ -451,7 +456,7 @@ function calculateAdminOrderPrice(order: AdminOrderWithRelations) {
   }
 }
 
-function toAdminOrderPayload(order: AdminOrderWithRelations) {
+function toAdminOrderPayload(order: AdminOrderWithRelations, includeProofs = false) {
   const latestPayment = order.payments[0] ?? null
   const successfulPaymentCents = order.payments
     .filter((payment) => payment.status === 'success')
@@ -557,6 +562,10 @@ function toAdminOrderPayload(order: AdminOrderWithRelations) {
     },
     contactName: order.contactName,
     contactPhone: order.contactPhone,
+    ...(includeProofs && order.driverLicenseSnapshot && typeof order.driverLicenseSnapshot === 'object' && !Array.isArray(order.driverLicenseSnapshot) ? { driverLicenseSnapshot: (() => {
+      const snapshot = order.driverLicenseSnapshot as Record<string, unknown>
+      return { name: snapshot.name, licenseNo: typeof snapshot.licenseNo === 'string' ? maskLicenseNo(snapshot.licenseNo) : '', carClass: snapshot.carClass, validTo: snapshot.validTo, verifiedAt: snapshot.verifiedAt, frontAssetId: snapshot.frontAssetId, backAssetId: snapshot.backAssetId }
+    })() } : {}),
     createdAt: order.createdAt.toISOString(),
     updatedAt: order.updatedAt.toISOString(),
     archivedAt: order.archivedAt?.toISOString() ?? null,
@@ -576,6 +585,18 @@ function toAdminOrderPayload(order: AdminOrderWithRelations) {
           reviewRemark: latestPayment.proofs[0]?.reviewRemark ?? null
         }
       : null,
+    ...(includeProofs ? { transferProofs: order.payments.flatMap((payment) => payment.proofs.map((proof) => ({
+      id: proof.id,
+      paymentId: payment.id,
+      orderNo: proof.orderNo,
+      assetIds: Array.isArray(proof.assetIds) ? proof.assetIds.filter((id): id is string => typeof id === 'string') : [],
+      remark: proof.remark,
+      reviewStatus: proof.reviewStatus,
+      reviewRemark: proof.reviewRemark,
+      reviewedAt: proof.reviewedAt?.toISOString() ?? null,
+      reviewedById: proof.reviewedById,
+      createdAt: proof.createdAt.toISOString()
+    }))) } : {}),
     fulfillmentSummary: {
       latestTaskId: latestTask?.id ?? null,
       latestTaskNo: latestTask?.taskNo ?? null,
@@ -863,7 +884,7 @@ export async function registerAdminOrderRoutes(app: FastifyInstance) {
       throw createHttpError(404, '订单不存在')
     }
 
-    return success(toAdminOrderPayload(order as AdminOrderWithRelations))
+    return success(toAdminOrderPayload(order as AdminOrderWithRelations, true))
   })
 
   app.post('/v1/orders/:id/archive', { preHandler: [app.authenticate] }, async (request) => {
@@ -1032,16 +1053,67 @@ export async function registerAdminOrderRoutes(app: FastifyInstance) {
     const order = await app.prisma.order.findFirst({
       where: {
         OR: [{ id }, { orderNo: id }]
-      }
+      },
+      include: { payments: { where: { status: 'success' }, orderBy: { createdAt: 'asc' } } }
     })
     if (!order) {
       throw createHttpError(404, '订单不存在')
     }
-    if (!['pending', 'ready'].includes(order.status)) {
+    const existingSettlement = await app.prisma.orderCancellationSettlement.findUnique({ where: { orderId: order.id }, include: { benefitRefunds: true, paymentRefunds: true } })
+    if (existingSettlement) return { order: { id: order.id, status: 'cancelled' }, settlement: existingSettlement }
+    if (!['pending', 'paid', 'confirmed', 'ready'].includes(order.status)) {
       throw createHttpError(409, '当前订单状态不可取消')
     }
 
     await app.prisma.$transaction(async (tx) => {
+      const snapshot = order.pricingSnapshot && typeof order.pricingSnapshot === 'object' && !Array.isArray(order.pricingSnapshot)
+        ? order.pricingSnapshot as { couponDiscount?: number; couponDiscountCents?: number }
+        : null
+      const paymentRefundableAmounts = await Promise.all(order.payments.map(async payment => {
+        const reserved = await tx.paymentRefund.aggregate({
+          where: { paymentId: payment.id, status: { in: ['pending', 'approved', 'processing', 'succeeded'] } },
+          _sum: { amount: true }
+        })
+        return { payment, amount: Math.max(0, payment.amount - (reserved._sum.amount ?? 0)) }
+      }))
+      const paidAmountCents = paymentRefundableAmounts.reduce((sum, item) => sum + item.amount, 0)
+      const cancellation = paidAmountCents > 0 || Boolean(order.couponId) || Boolean(snapshot && Array.isArray((order.pricingSnapshot as { membershipBenefits?: unknown[] }).membershipBenefits) && (order.pricingSnapshot as { membershipBenefits: unknown[] }).membershipBenefits.length)
+        ? calculateRentalCancellationSettlement({
+            pickupTime: order.pickupTime,
+            now: new Date(),
+            feeItems: buildRentalCancellationFeeItems({
+              commissionFeeSnapshot: order.commissionFeeSnapshot,
+              depositAmountCents: DEFAULT_DEPOSIT_CENTS,
+              couponDiscountCents: snapshot?.couponDiscountCents ?? snapshot?.couponDiscount
+            }),
+            paidAmountCents
+          })
+        : null
+      const settlement = cancellation
+        ? await tx.orderCancellationSettlement.create({
+            data: {
+              orderId: order.id,
+              cancelledAt: new Date(),
+              actorId: request.user.sub,
+              reason: body.reason || '管理端取消租赁订单',
+              depositAmount: cancellation.depositAmountCents,
+              rateRefundableFeeAmount: cancellation.rateRefundableFeeAmountCents,
+              discountAmount: snapshot?.couponDiscountCents ?? snapshot?.couponDiscount ?? 0,
+              cashPaidAmount: paidAmountCents,
+              lossBasisPoints: Math.round(cancellation.lossRate * 10000),
+              lossAmount: cancellation.lossAmountCents,
+              netPaidAmount: paidAmountCents,
+              reservedRefundAmount: cancellation.cashRefundAmountCents,
+              initialRefundAmount: cancellation.cashRefundAmountCents,
+              cashRefundAmount: cancellation.cashRefundAmountCents,
+              benefitRefundAmount: cancellation.benefitRefundAmountCents,
+              benefitRefundStatus: order.couponId ? 'completed' : 'none',
+              cashRefundStatus: cancellation.cashRefundAmountCents > 0 ? 'pending' : 'completed',
+              settlementStatus: cancellation.cashRefundAmountCents > 0 ? 'pending' : 'completed',
+              idempotencyKey: `rental-cancel:${order.id}`
+            }
+          })
+        : null
       await tx.order.update({
         where: { id: order.id },
         data: { status: 'cancelled' }
@@ -1067,6 +1139,55 @@ export async function registerAdminOrderRoutes(app: FastifyInstance) {
           message: body.reason ? `订单已取消：${body.reason}` : '订单已取消'
         }
       })
+      if (order.couponId) {
+        const frozenPricing = order.pricingSnapshot as { dailyRentalRedeemedDays?: number } | null
+        await releaseCouponForCancelledOrder(tx, { orderId: order.id, couponId: order.couponId, days: frozenPricing?.dailyRentalRedeemedDays ?? 0 })
+        if (settlement) await tx.rentalBenefitRefund.create({ data: { settlementId: settlement.id, orderId: order.id, accountId: order.accountId, benefitType: 'coupon', sourceId: order.couponId, amount: cancellation?.benefitRefundAmountCents ?? 0, quantity: frozenPricing?.dailyRentalRedeemedDays ?? 0, status: 'completed', idempotencyKey: `rental-benefit-refund:${order.id}:coupon`, completedAt: new Date() } })
+      }
+      const membershipBenefits = order.pricingSnapshot && typeof order.pricingSnapshot === 'object' && !Array.isArray(order.pricingSnapshot) && Array.isArray((order.pricingSnapshot as { membershipBenefits?: unknown[] }).membershipBenefits)
+        ? (order.pricingSnapshot as { membershipBenefits: Array<{ entitlementId?: string; quantity?: number; amountCents?: number; state?: 'reserved' | 'consumed' | 'released' }> }).membershipBenefits
+        : []
+      let benefitRefundNeedsReview = false
+      for (const benefit of membershipBenefits) {
+        if (!benefit.entitlementId || !benefit.quantity) continue
+        if (benefit.state === 'released') continue
+        if (!settlement) continue
+        const idempotencyKey = `rental-benefit-refund:${order.id}:membership:${benefit.entitlementId}`
+        try {
+          await restoreMembershipEntitlementForRentalCancellation(tx, { entitlementId: benefit.entitlementId, quantity: benefit.quantity, state: benefit.state, reason: '租赁订单取消返还会员权益', operatorId: request.user.sub, orderId: order.id })
+          benefit.state = 'released'
+          await tx.rentalBenefitRefund.create({ data: { settlementId: settlement.id, orderId: order.id, accountId: order.accountId, benefitType: 'membership_entitlement', sourceId: benefit.entitlementId, amount: benefit.amountCents ?? 0, quantity: benefit.quantity, status: 'completed', idempotencyKey, completedAt: new Date() } })
+        } catch (error) {
+          benefitRefundNeedsReview = true
+          await tx.rentalBenefitRefund.create({ data: { settlementId: settlement.id, orderId: order.id, accountId: order.accountId, benefitType: 'membership_entitlement', sourceId: benefit.entitlementId, amount: benefit.amountCents ?? 0, quantity: benefit.quantity, status: 'needs_manual_review', errorMessage: error instanceof Error ? error.message : String(error), idempotencyKey } })
+          await tx.orderCancellationSettlement.update({ where: { id: settlement.id }, data: { benefitRefundStatus: 'needs_manual_review', settlementStatus: 'needs_manual_review' } })
+        }
+      }
+      if (membershipBenefits.length) await tx.order.update({ where: { id: order.id }, data: { pricingSnapshot: { ...(order.pricingSnapshot as object), membershipBenefits } } })
+      if (benefitRefundNeedsReview && settlement) await tx.orderCancellationSettlement.update({ where: { id: settlement.id }, data: { cashRefundStatus: 'needs_manual_review' } })
+      if (cancellation && cancellation.cashRefundAmountCents > 0 && !benefitRefundNeedsReview) {
+        let remainingRefund = cancellation.cashRefundAmountCents
+        for (const item of paymentRefundableAmounts) {
+          if (remainingRefund <= 0) break
+          const payment = item.payment
+          const amount = Math.min(item.amount, remainingRefund)
+          await tx.paymentRefund.create({
+            data: {
+              refundNo: `RF${Date.now()}${refundNoAlphabet()}`,
+              paymentId: payment.id,
+              paymentNo: payment.paymentNo,
+              orderId: order.id,
+              orderNo: order.orderNo,
+              accountId: order.accountId,
+              amount,
+              settlementId: settlement?.id,
+              reason: body.reason || '管理端取消租赁订单退款',
+              status: 'pending'
+            }
+          })
+          remainingRefund -= amount
+        }
+      }
     })
 
     await createAdminAuditLog(app, {
@@ -1131,10 +1252,21 @@ export async function registerAdminOrderRoutes(app: FastifyInstance) {
       throw createHttpError(409, 'order amount is unchanged')
     }
 
+    await resolvePendingRentalPayments(app.prisma, order.id)
+
     const updated = await app.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT \`id\` FROM \`Order\` WHERE \`id\` = ${order.id} FOR UPDATE`
+      const currentOrder = await tx.order.findUniqueOrThrow({ where: { id: order.id } })
+      if (currentOrder.status !== order.status || currentOrder.pricingVersion !== order.pricingVersion ||
+          currentOrder.actualAmount !== order.actualAmount || currentOrder.totalAmount !== order.totalAmount) {
+        throw createHttpError(409, '订单状态或金额已变化，请刷新后重新改价')
+      }
+      if (await tx.payment.count({ where: { orderId: order.id, status: 'pending', paymentMethod: { in: ['wechat', 'alipay'] } } })) {
+        throw createHttpError(409, '在线支付仍待确认，不能改价')
+      }
       const [payments, refunds] = await Promise.all([
         tx.payment.findMany({ where: { orderId: order.id, status: 'success' }, select: { amount: true } }),
-        tx.paymentRefund.findMany({ where: { orderId: order.id, status: { in: ['pending', 'approved', 'succeeded'] } }, select: { amount: true } })
+        tx.paymentRefund.findMany({ where: { orderId: order.id, status: { in: ['pending', 'approved', 'processing', 'succeeded'] } }, select: { amount: true } })
       ])
       const reconciliation = calculateOrderPricingReconciliation({
         currentPayableCents: nextActualAmount,
@@ -1147,7 +1279,7 @@ export async function registerAdminOrderRoutes(app: FastifyInstance) {
         data: { totalAmount: nextTotalAmount, actualAmount: nextActualAmount, pricingVersion: { increment: 1 } }
       })
       await tx.payment.updateMany({
-        where: { orderId: order.id, status: 'pending' },
+        where: { orderId: order.id, status: 'pending', paymentMethod: { notIn: ['wechat', 'alipay'] } },
         data: { status: 'failed' }
       })
       const successfulPayment = await tx.payment.findFirst({
@@ -1682,3 +1814,4 @@ export async function registerAdminOrderRoutes(app: FastifyInstance) {
     })
   })
 }
+

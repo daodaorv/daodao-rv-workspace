@@ -53,7 +53,7 @@ describe('mall public contracts', () => {
   it('validates sell applications against real vehicles and prevents duplicate pending submissions', async () => {
     const account = await app.prisma.account.findUniqueOrThrow({ where: { phone: '13900000000' } })
     const store = await app.prisma.store.findFirstOrThrow()
-    const vehicle = await app.prisma.vehicle.create({ data: { id: `mall-sell-${randomUUID()}`, storeId: store.id, name: '测试卖车车辆', brand: '测试品牌', model: '测试车型', status: 'available', rentalBasePriceCents: 10000, seats: 4, beds: 2, transmission: 'automatic', fuelType: 'diesel', image: '', images: [], features: [], tags: [], businessForms: ['new_vehicle_sale'], sourceType: 'self_operated' } })
+    const vehicle = await app.prisma.vehicle.create({ data: { id: `mall-sell-${randomUUID()}`, storeId: store.id, name: '测试卖车车辆', brand: '测试品牌', model: '测试车型', status: 'available', seats: 4, beds: 2, transmission: 'automatic', fuelType: 'diesel', image: '', images: [], features: [], tags: [], businessForms: ['new_vehicle_sale'], sourceType: 'self_operated' } })
     const headers = { authorization: `Bearer ${token}` }
     const base = { vehicleId: vehicle.id, contact: { name: '卖车客户' }, vehicleInfo: { condition: '良好' } }
     const missing = await app.inject({ method: 'POST', url: '/api/v1/mall/sell-applications', headers, payload: { ...base, vehicleId: 'missing-vehicle' } })
@@ -88,7 +88,7 @@ describe('mall public contracts', () => {
   it('creates at most one traceable consignment mandate from a sell application', async () => {
     const account = await app.prisma.account.findUniqueOrThrow({ where: { phone: '13900000000' } })
     const store = await app.prisma.store.findFirstOrThrow()
-    const vehicle = await app.prisma.vehicle.create({ data: { id: `mall-mandate-${randomUUID()}`, storeId: store.id, name: '测试寄售车辆', brand: '测试品牌', model: '测试车型', status: 'available', rentalBasePriceCents: 10000, seats: 4, beds: 2, transmission: 'automatic', fuelType: 'diesel', image: '', images: [], features: [], tags: [], businessForms: ['used_vehicle_sale'], sourceType: 'self_operated' } })
+    const vehicle = await app.prisma.vehicle.create({ data: { id: `mall-mandate-${randomUUID()}`, storeId: store.id, name: '测试寄售车辆', brand: '测试品牌', model: '测试车型', status: 'available', seats: 4, beds: 2, transmission: 'automatic', fuelType: 'diesel', image: '', images: [], features: [], tags: [], businessForms: ['used_vehicle_sale'], sourceType: 'self_operated' } })
     const application = await app.prisma.vehicleSaleApplication.create({ data: { accountId: account.id, vehicleId: vehicle.id, storeId: store.id, contact: {}, vehicleInfo: {}, imageAssetIds: [] } })
     const headers = { authorization: `Bearer ${token}` }
     try {

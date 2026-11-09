@@ -16,12 +16,6 @@ export interface Contact {
   phone: string
   /** 身份证号 */
   idCard: string
-  /** 驾驶证号 */
-  driverLicenseNo: string
-  /** 驾驶证正面照片 */
-  driverLicenseFront: string
-  /** 驾驶证反面照片 */
-  driverLicenseBack: string
   /** 是否为默认联系人 */
   isDefault: boolean
   /** 状态 */
@@ -42,12 +36,6 @@ export interface CreateContactParams extends Record<string, unknown> {
   phone: string
   /** 身份证号 */
   idCard: string
-  /** 驾驶证号 */
-  driverLicenseNo: string
-  /** 驾驶证正面照片 */
-  driverLicenseFront: string
-  /** 驾驶证反面照片 */
-  driverLicenseBack: string
   /** 是否设为默认 */
   isDefault?: boolean
 }
@@ -62,12 +50,6 @@ export interface UpdateContactParams extends Record<string, unknown> {
   phone?: string
   /** 身份证号 */
   idCard?: string
-  /** 驾驶证号 */
-  driverLicenseNo?: string
-  /** 驾驶证正面照片 */
-  driverLicenseFront?: string
-  /** 驾驶证反面照片 */
-  driverLicenseBack?: string
   /** 是否设为默认 */
   isDefault?: boolean
 }

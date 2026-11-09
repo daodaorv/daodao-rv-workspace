@@ -65,6 +65,10 @@ afterAll(async () => {
 
 describe('independent vehicle intake contract', () => {
   it('creates a vehicle without a catalog and preserves public privacy and audit records', async () => {
+    const profile = await prisma.brandModelProfile.create({ data: {
+      brand: '合同测试独立品牌', model: 'V90 Plus', vehicleType: 'motorhome_c', rentalBasePriceCents: 68000,
+      images: [], features: []
+    } })
     const createVehicleResponse = await app.inject({
       method: 'POST',
       url: '/api/admin/v1/vehicles',
@@ -73,7 +77,7 @@ describe('independent vehicle intake contract', () => {
       },
       payload: {
         name: '合同测试车型', brand: '合同测试独立品牌', model: 'V90 Plus',
-        vehicleType: 'motorhome_c', rentalBasePriceCents: 68000, businessForms: ['rental'],
+        vehicleType: 'motorhome_c', brandModelProfileId: profile.id, businessForms: ['rental'],
         storeId: 'store_hz_001',
         status: 'available',
         licensePlate: '浙A-RV777',
@@ -151,6 +155,10 @@ describe('independent vehicle intake contract', () => {
 
   it('persists and echoes structured rich content on vehicle create', async () => {
     const richDescription = richText('<p>测试富文本描述 <strong>加粗</strong></p>')
+    const profile = await prisma.brandModelProfile.create({ data: {
+      brand: '合同测试独立品牌', model: 'V90 Desc', vehicleType: 'motorhome_c', rentalBasePriceCents: 50000,
+      images: [], features: []
+    } })
 
     const createResponse = await app.inject({
       method: 'POST',
@@ -158,7 +166,7 @@ describe('independent vehicle intake contract', () => {
       headers: { authorization: `Bearer ${adminToken}` },
       payload: {
         name: '描述持久化测试', brand: '合同测试独立品牌', model: 'V90 Desc',
-        vehicleType: 'motorhome_c', rentalBasePriceCents: 50000, businessForms: ['rental'],
+        vehicleType: 'motorhome_c', brandModelProfileId: profile.id, businessForms: ['rental'],
         storeId: 'store_hz_001', status: 'available',
         licensePlate: '浙A-RV777',
         sourceType: 'self_operated', richContent: richDescription, reason: 'description persistence test'
@@ -188,13 +196,17 @@ describe('independent vehicle intake contract', () => {
   })
 
   it('returns empty description when vehicle has none, without retaining stale cache', async () => {
+    const profile = await prisma.brandModelProfile.create({ data: {
+      brand: '合同测试独立品牌', model: 'V90 Empty', vehicleType: 'motorhome_c', rentalBasePriceCents: 50000,
+      images: [], features: []
+    } })
     const createResponse = await app.inject({
       method: 'POST',
       url: '/api/admin/v1/vehicles',
       headers: { authorization: `Bearer ${adminToken}` },
       payload: {
         name: '空描述测试', brand: '合同测试独立品牌', model: 'V90 Empty',
-        vehicleType: 'motorhome_c', rentalBasePriceCents: 50000, businessForms: ['rental'],
+        vehicleType: 'motorhome_c', brandModelProfileId: profile.id, businessForms: ['rental'],
         storeId: 'store_hz_001', status: 'available',
         licensePlate: '浙A-RV777',
         sourceType: 'self_operated', richContent: richText(''), reason: 'empty description test'
@@ -225,7 +237,7 @@ describe('independent vehicle intake contract', () => {
       headers: { authorization: `Bearer ${adminToken}` },
       payload: {
         brand: '合同测试独立品牌', model: '隔离测试型号',
-        vehicleType: 'motorhome_c', seats: 4, beds: 2,
+        vehicleType: 'motorhome_c', seats: 4, beds: 2, rentalBasePriceCents: 50000,
         richContent: profileDescription, status: 'active'
       }
     })
@@ -239,7 +251,7 @@ describe('independent vehicle intake contract', () => {
       headers: { authorization: `Bearer ${adminToken}` },
       payload: {
         name: '隔离测试车辆', brand: '合同测试独立品牌', model: '隔离测试型号',
-        vehicleType: 'motorhome_c', rentalBasePriceCents: 50000, businessForms: ['rental'],
+        vehicleType: 'motorhome_c', businessForms: ['rental'],
         storeId: 'store_hz_001', status: 'available',
         licensePlate: '浙A-RV777',
         sourceType: 'self_operated', brandModelProfileId: profileId,

@@ -129,6 +129,12 @@ export const routes: RouteRecordRaw[] = [
         meta: { requiresAuth: true, moduleCode: 'vehicles', actionCode: 'vehicles.manage', dataScopeType: 'store_or_above' }
       },
       {
+        path: 'vehicle-pricing',
+        name: 'admin-vehicle-pricing',
+        component: () => import('@/modules/vehicles/pages/VehiclePricingStrategyPage.vue'),
+        meta: { requiresAuth: true, moduleCode: 'vehicles', actionCode: 'vehicles.manage', dataScopeType: 'platform' }
+      },
+      {
         path: 'vehicle-models',
         name: 'admin-vehicle-models',
         component: () => import('@/modules/vehicles/pages/VehicleTypeLibraryPage.vue'),
@@ -201,7 +207,7 @@ export const routes: RouteRecordRaw[] = [
         meta: {
           requiresAuth: true,
           moduleCode: 'membership',
-          actionCode: 'membership.packages.manage',
+          actionCode: 'membership.view',
           dataScopeType: 'platform'
         }
       },

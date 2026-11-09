@@ -143,7 +143,7 @@
           </el-form-item>
           <el-form-item label="异地还车">
             <el-checkbox v-model="editForm.supportsCrossStoreReturn">支持作为异地还车门店</el-checkbox>
-            <small class="field-hint">费用规则由增值费用中心全国统一配置，门店这里只维护是否参与门店候选范围。</small>
+            <small class="field-hint">这里只维护门店是否进入异地还车候选范围；费用按系统级规则自动计算。</small>
           </el-form-item>
           <el-form-item label="地址">
             <el-input v-model="editForm.address">
@@ -243,24 +243,9 @@
             </div>
           </el-form-item>
           <section class="summary-card">
-            <header class="summary-card__header">
-              <div>
-                <h3>系统统一费用</h3>
-                <p>门店服务费与异地还车费用由系统统一配置，全国门店共用。</p>
-              </div>
-              <div>
-                <small>{{ storeFeeSummary.enabledText }}</small>
-                <el-button link type="primary" @click="router.push('/value-fees')">进入增值费用中心</el-button>
-                <el-button link @click="loadStoreConfigurationOptions">刷新摘要</el-button>
-              </div>
-            </header>
-            <el-descriptions :column="2" border size="small">
-              <el-descriptions-item label="门店服务费">{{ storeFeeSummary.serviceFeeText }}</el-descriptions-item>
-              <el-descriptions-item label="异地还车费用">{{ storeFeeSummary.crossStoreReturnText }}</el-descriptions-item>
-              <el-descriptions-item label="费用说明" :span="2">
-                {{ storeFeeSummary.description || '暂无说明' }}
-              </el-descriptions-item>
-            </el-descriptions>
+            <header class="summary-card__header"><div><h3>租赁收费设置</h3><p>租赁订单按取车门店的配置自动计入门店服务费。</p></div></header>
+            <el-form-item label="门店服务费"><el-input-number v-model="editForm.rentalServiceFeeYuan" :min="0" :precision="2" :step="10" placeholder="请填写金额" aria-label="门店服务费" /><span class="muted">元／单；填写 0 表示免收</span></el-form-item>
+            <p class="field-hint">默认不参与所有分润和优惠。</p>
           </section>
 
           <section class="sub-section">
@@ -370,7 +355,7 @@
             <el-button @click="editorVisible = false">关闭</el-button>
             <el-button v-if="createVisible" type="primary" :loading="activeStoreId === 'creating'" @click="saveCreatedStore">创建门店</el-button>
             <el-button v-if="!createVisible && selectedStoreDetail" type="primary" :loading="activeStoreId === selectedStoreDetail.id" @click="saveStoreProfile">
-              保存基础资料
+              保存资料与收费
             </el-button>
             <el-button v-if="!createVisible && selectedStoreDetail" type="primary" :loading="activeStoreId === selectedStoreDetail.id" @click="saveStoreConfiguration">
               保存运营配置
@@ -396,8 +381,8 @@
     <el-drawer v-model="storeVehicleEditVisible" size="520px" title="编辑门店车辆">
       <el-form label-position="top">
         <el-form-item label="车辆名称"><el-input v-model="storeVehicleEditForm.name" /></el-form-item>
-        <el-form-item label="品牌"><el-input v-model="storeVehicleEditForm.brand" /></el-form-item>
-        <el-form-item label="型号"><el-input v-model="storeVehicleEditForm.model" /></el-form-item>
+        <el-form-item label="品牌"><el-input :model-value="storeVehicleEditForm.brand" readonly /></el-form-item>
+        <el-form-item label="型号"><el-input :model-value="storeVehicleEditForm.model" readonly /></el-form-item>
         <el-form-item label="车牌"><el-input v-model="storeVehicleEditForm.licensePlate" /></el-form-item>
         <el-form-item label="初始里程（公里）"><el-input-number v-model="storeVehicleEditForm.mileage" :min="0" :precision="0" /></el-form-item>
         <el-form-item label="状态"><el-select v-model="storeVehicleEditForm.status"><el-option label="可租" value="available" /><el-option label="下线" value="offline" /><el-option label="维修" value="maintenance" /><el-option label="清洁" value="cleaning" /><el-option label="锁定" value="locked" /></el-select></el-form-item>
@@ -456,7 +441,7 @@ import {
   updateAdminStoreStatus,
   uploadAdminStoreImage
 } from '@/api/store'
-import { fetchMapClientConfig } from '@/api/system'
+import { fetchMapClientConfig, reportMapClientFailure, reportMapClientSuccess } from '@/api/system'
 import { fetchAdminVehicles, updateAdminVehicleProfile, updateAdminVehicleStatus } from '@/api/vehicles'
 import type { AdminStoreConfigurationOptionsPayload, AdminStoreOwnerPartnerOption, AdminStoreRecord, CityItem, LocationGeocodePayload } from '@/api/types/stores'
 import {
@@ -473,7 +458,6 @@ import {
   createAdminStoreProfileForm,
   createAdminStoreTableRowDisplay,
   createCityCardDisplay,
-  createSystemStoreFeeSummaryDisplay,
   evaluateStoreListLoad,
   getStoreTypeLabel,
   normalizeAdminStoreListPayload,
@@ -507,6 +491,8 @@ let renderSequence = 0
 let storeMap: any = null
 let storeMapMarker: any = null
 let mapScriptPromise: Promise<void> | null = null
+let loadedMapScriptKey = ''
+let mapScriptElement: HTMLScriptElement | null = null
 const storeConfigurationOptions = ref<AdminStoreConfigurationOptionsPayload | null>(null)
 const selectedStoreDetail = ref<AdminStoreRecord | null>(null)
 const storeImagePurpose = ref<'cover' | 'gallery' | 'location'>('gallery')
@@ -531,7 +517,6 @@ const cityCards = computed(() =>
     display: createCityCardDisplay(city)
   }))
 )
-const storeFeeSummary = computed(() => createSystemStoreFeeSummaryDisplay(storeConfigurationOptions.value?.storeFee))
 const notificationAccountOptions = computed(() => storeConfigurationOptions.value?.notificationAccounts ?? [])
 const assigneeOptions = computed(() => storeConfigurationOptions.value?.assignees ?? [])
 const channelOptions = computed(() => storeConfigurationOptions.value?.channelOptions ?? [])
@@ -591,7 +576,7 @@ async function saveStoreVehicleEdit() {
   if (!form.id) return
   storeVehicleEditSaving.value = true
   try {
-    await updateAdminVehicleProfile({ vehicleId: form.id, name: form.name, brand: form.brand, model: form.model, licensePlate: form.licensePlate, mileage: form.mileage, insuranceStatus: form.insured, insuranceExpireAt: form.insuranceExpireAt, telematicsBindingStatus: form.telematicsBindingStatus })
+    await updateAdminVehicleProfile({ vehicleId: form.id, name: form.name, licensePlate: form.licensePlate, mileage: form.mileage, insuranceStatus: form.insured, insuranceExpireAt: form.insuranceExpireAt, telematicsBindingStatus: form.telematicsBindingStatus })
     await updateAdminVehicleStatus({ vehicleId: form.id, status: form.status })
     storeVehicleEditVisible.value = false
     if (storeVehiclesStoreId.value) await openStoreVehicles({ id: storeVehiclesStoreId.value, name: '' })
@@ -765,21 +750,31 @@ function disposeStoreMap() {
 onBeforeUnmount(disposeStoreMap)
 
 function loadTencentMapScript(key: string) {
-  if ((window as any).TMap) return Promise.resolve()
+  if ((window as any).TMap && loadedMapScriptKey === key) return Promise.resolve()
   if (mapScriptPromise) return mapScriptPromise
+  mapScriptElement?.remove()
+  ;(window as any).TMap = undefined
   mapScriptPromise = new Promise((resolve, reject) => {
     const script = document.createElement('script')
+    mapScriptElement = script
     script.src = `https://map.qq.com/api/gljs?v=1.exp&key=${encodeURIComponent(key)}`
+    let settled = false
     const fail = () => {
+      if (settled) return
+      settled = true
       clearTimeout(timer)
       script.remove()
       mapScriptPromise = null
-      reject(new Error('腾讯地图加载失败，请检查网络和系统配置中的浏览器 Key 后重试'))
+      reject(new Error('腾讯地图脚本加载失败'))
     }
     const timer = setTimeout(fail, 15000)
     script.onload = () => {
       clearTimeout(timer)
       if (!(window as any).TMap) { fail(); return }
+      if (settled) return
+      settled = true
+      loadedMapScriptKey = key
+      mapScriptPromise = null
       resolve()
     }
     script.onerror = fail
@@ -788,23 +783,60 @@ function loadTencentMapScript(key: string) {
   return mapScriptPromise
 }
 
+function waitForMapTiles(map: any) {
+  return new Promise<void>((resolve, reject) => {
+    let finished = false
+    const timer = setTimeout(() => {
+      if (finished) return
+      finished = true
+      reject(new Error('腾讯地图瓦片加载超时'))
+    }, 10000)
+    map.on('tilesloaded', () => {
+      if (finished) return
+      finished = true
+      clearTimeout(timer)
+      resolve()
+    })
+  })
+}
+
 async function renderStoreMap(form: { latitude: number; longitude: number }) {
   if (!editorVisible.value || !hasCoordinates(form) || !mapContainer.value) return
   const sequence = ++renderSequence
   const generation = mapGeneration
   mapError.value = ''
   try {
-    const config = await fetchMapClientConfig()
-    if (config.provider !== 'tencent' || !config.javascriptApiKey) {
-      throw new Error('请先在系统配置中填写腾讯地图 JavaScript API Key')
-    }
-    await loadTencentMapScript(config.javascriptApiKey)
     await nextTick()
     if (sequence !== renderSequence || generation !== mapGeneration || !editorVisible.value || !mapContainer.value) return
-    const TMap = (window as any).TMap
-    const center = new TMap.LatLng(form.latitude, form.longitude)
     if (!storeMap) {
-      storeMap = new TMap.Map(mapContainer.value, { center, zoom: 16 })
+      const config = await fetchMapClientConfig()
+      if (!config.keys.length) throw new Error('请先在系统配置中添加可用的腾讯地图 Key')
+      for (const candidate of config.keys) {
+        if (sequence !== renderSequence || generation !== mapGeneration || !editorVisible.value || !mapContainer.value) return
+        try {
+          await loadTencentMapScript(candidate.key)
+          const TMap = (window as any).TMap
+          const center = new TMap.LatLng(form.latitude, form.longitude)
+          const candidateMap = new TMap.Map(mapContainer.value, { center, zoom: 16 })
+          try {
+            await waitForMapTiles(candidateMap)
+          } catch (error) {
+            candidateMap.destroy()
+            throw error
+          }
+          if (sequence !== renderSequence || generation !== mapGeneration || !editorVisible.value || !mapContainer.value) {
+            candidateMap.destroy()
+            return
+          }
+          storeMap = candidateMap
+          void reportMapClientSuccess(candidate.id).catch(() => undefined)
+          break
+        } catch {
+          await reportMapClientFailure(candidate.id, 'network').catch(() => undefined)
+        }
+      }
+      if (!storeMap) throw new Error('地图暂不可用，门店地址仍可手动填写')
+      const TMap = (window as any).TMap
       storeMap.on('click', (event: any) => {
         if (!editorVisible.value || locatingTarget.value || activeStoreId.value) return
         const location = event.latLng
@@ -820,9 +852,10 @@ async function renderStoreMap(form: { latitude: number; longitude: number }) {
         coordinateSource.value = '坐标来源：人工选点'
         storeMapMarker?.setGeometries([{ id: 'store', position: new TMap.LatLng(next.latitude, next.longitude) }])
       })
-    } else {
-      storeMap.setCenter(center)
     }
+    const TMap = (window as any).TMap
+    const center = new TMap.LatLng(form.latitude, form.longitude)
+    storeMap.setCenter(center)
     storeMapMarker?.setMap(null)
     storeMapMarker = new TMap.MultiMarker({ map: storeMap, geometries: [{ id: 'store', position: center }] })
   } catch (error) {

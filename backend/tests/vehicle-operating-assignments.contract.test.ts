@@ -62,7 +62,7 @@ beforeAll(async () => {
     fixtureVehicleIds.push(id)
     await prisma.vehicle.create({ data: {
       id, name: `来源分页${String(index).padStart(2, '0')}`, storeId: template.storeId,
-      brand: template.brand, model: template.model, status: 'available', rentalBasePriceCents: 10000,
+      brand: template.brand, model: template.model, status: 'available',
       seats: 4, beds: 2, transmission: 'automatic', fuelType: 'diesel', image: '', images: [], features: [], tags: [],
       sourceType: index === 25 ? 'self_operated' : index === 26 ? 'hosting' : index % 2 ? 'agency' : 'partner',
       sourceOwnerId: index === 27 ? accountId : index === 25 ? null : agencyOneId

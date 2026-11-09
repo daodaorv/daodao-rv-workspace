@@ -35,6 +35,7 @@ import { registerAdminMembershipRoutes } from './routes/admin-membership.js'
 import { registerAdminNotificationRoutes } from './routes/admin-notifications.js'
 import { registerAdminSpecialOfferRoutes } from './routes/admin-special-offers.js'
 import { registerAdminSystemRoutes } from './routes/admin-system.js'
+import { registerAdminHolidayRoutes } from './routes/admin-holidays.js'
 import { registerJunziqianReadinessRoutes } from './routes/junziqian-readiness.js'
 import { registerElectronicContractAdminRoutes, registerElectronicContractUserRoutes, registerElectronicContractCallback, registerElectronicContractOpsRoutes } from './routes/electronic-contracts.js'
 import { registerAdminOrderRoutes } from './routes/admin-orders.js'
@@ -61,6 +62,7 @@ import { registerAdminWalletWithdrawalRoutes } from './routes/wallet-withdrawals
 import { registerAuthRoutes } from './routes/v1/auth.js'
 import { registerCampsiteRoutes } from './routes/v1/campsites.js'
 import { registerContactRoutes } from './routes/v1/contacts.js'
+import { registerDriverLicenseOcrRoutes } from './routes/v1/driver-license-ocr.js'
 import { registerAddressRoutes } from './routes/v1/addresses.js'
 import { registerCommunityRoutes } from './routes/v1/community.js'
 import { registerContentRoutes } from './routes/v1/content.js'
@@ -80,6 +82,7 @@ import { registerRuleRoutes } from './routes/v1/rules.js'
 import { registerShareRoutes } from './routes/v1/share.js'
 import { registerSpecialOfferRoutes } from './routes/v1/special-offers.js'
 import { registerStoreRoutes } from './routes/v1/stores.js'
+import { registerHolidayRoutes } from './routes/v1/holidays.js'
 import { registerTourRoutes } from './routes/v1/tours.js'
 import { registerUploadRoutes } from './routes/v1/upload.js'
 import { registerMediaUploadSessionRoutes } from './routes/v1/media-upload-sessions.js'
@@ -162,8 +165,10 @@ export async function buildApp(config: AppConfig) {
     await registerElectronicContractUserRoutes(instance)
     await registerUserRoutes(instance)
     await registerStoreRoutes(instance)
+    await registerHolidayRoutes(instance)
     await registerRuleRoutes(instance)
     await registerContactRoutes(instance)
+    await registerDriverLicenseOcrRoutes(instance)
     await registerAddressRoutes(instance)
     await registerVehicleRoutes(instance)
     await registerCouponRoutes(instance)
@@ -227,6 +232,7 @@ export async function buildApp(config: AppConfig) {
     await registerAdminMembershipRoutes(instance)
     await registerAdminSpecialOfferRoutes(instance)
     await registerAdminSystemRoutes(instance)
+    await registerAdminHolidayRoutes(instance)
     await registerJunziqianReadinessRoutes(instance)
     await registerElectronicContractAdminRoutes(instance)
     await registerAdminTourRoutes(instance)

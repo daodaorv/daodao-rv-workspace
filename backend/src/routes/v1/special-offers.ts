@@ -7,6 +7,7 @@ import { z } from 'zod'
 import { prisma } from '../../lib/prisma.js'
 import { success } from '../../lib/response.js'
 import { evaluateAccountOrderCreationRisk } from '../../services/account-risk-service.js'
+import { requireDriverLicenseOcr } from '../../services/driver-license-ocr.js'
 import { getCouponAvailability } from '../../services/coupon-service.js'
 import {
   addDays,
@@ -58,7 +59,6 @@ const calculatePriceSchema = z.object({
       name: z.string().trim().min(1),
       phone: z.string().trim().min(1),
       idCard: z.string().trim().optional(),
-      driverLicense: z.string().trim().optional()
     })
     .optional()
 })
@@ -78,7 +78,7 @@ const createSpecialOfferOrderSchema = z.object({
     name: z.string().trim().min(1),
     phone: z.string().trim().min(1),
     idCard: z.string().trim().optional(),
-    driverLicense: z.string().trim().optional()
+    ocrToken: z.string().trim().min(1)
   })
 })
 
@@ -246,9 +246,7 @@ export async function registerSpecialOfferRoutes(app: FastifyInstance) {
 
   app.post('/v1/special-offers/orders', { preHandler: [app.authenticate] }, async (request, reply) => {
     const body = createSpecialOfferOrderSchema.parse(request.body)
-    const riskGate = await evaluateAccountOrderCreationRisk(prisma, request.user.sub, {
-      blockRejectedDriverLicense: true
-    })
+    const riskGate = await evaluateAccountOrderCreationRisk(prisma, request.user.sub)
     if (!riskGate.allowed) {
       return reply.status(riskGate.statusCode).send({
         code: riskGate.statusCode,
@@ -278,6 +276,9 @@ export async function registerSpecialOfferRoutes(app: FastifyInstance) {
     }
 
     const returnTime = addDays(pickupTime, offer.rentalDays)
+    const vehicleForLicense = await prisma.vehicle.findUnique({ where: { id: offer.vehicleId }, include: { brandModelProfile: true } })
+    if (!vehicleForLicense) return reply.status(404).send({ code: 404, message: '车辆不存在', data: null })
+    const license = await requireDriverLicenseOcr(prisma, { accountId: request.user.sub, ocrToken: body.contactInfo.ocrToken, renterName: body.contactInfo.name, returnTime, parameters: vehicleForLicense.parameters ?? vehicleForLicense.brandModelProfile?.parameters })
     let dynamicFeeQuote: Awaited<ReturnType<typeof resolveSpecialOfferCustomerFees>> | undefined
     let insuranceCharge: RentalValueFeeCharge | undefined
     try {
@@ -330,11 +331,18 @@ export async function registerSpecialOfferRoutes(app: FastifyInstance) {
           contactName: body.contactInfo.name,
           contactPhone: body.contactInfo.phone,
           contactIdCard: body.contactInfo.idCard || null,
-          contactDriverLicense: body.contactInfo.driverLicense || null,
+          contactDriverLicense: license.licenseNo,
+          driverLicenseSnapshot: { name: license.name, licenseNo: license.licenseNo, carClass: license.carClass, validTo: license.validTo.toISOString(), frontAssetId: license.frontAssetId, backAssetId: license.backAssetId, verifiedAt: license.createdAt.toISOString() },
           commissionFeeSnapshot: commissionFeeItems,
           attributionSnapshot: attributionSnapshot as unknown as Prisma.InputJsonValue
         }
       })
+      const consumed = await tx.driverLicenseOcrSession.deleteMany({ where: { id: license.id, accountId: request.user.sub } })
+      if (consumed.count !== 1) throw createBusinessHttpError(409, '驾驶证识别结果已用于其他订单，请重新识别')
+      await tx.fileAssetReference.createMany({ data: [
+        { assetId: license.frontAssetId, ownerType: 'order', ownerId: order.id, field: 'driverLicenseFront', purpose: 'driver-license', visibility: 'private' },
+        { assetId: license.backAssetId, ownerType: 'order', ownerId: order.id, field: 'driverLicenseBack', purpose: 'driver-license', visibility: 'private' }
+      ] })
 
       await tx.orderStatusLog.create({
         data: {

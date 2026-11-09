@@ -47,9 +47,6 @@ describe('auth store', () => {
       gender: 0,
       realName: '张三',
       idCard: null,
-      driverLicenseNo: null,
-      driverLicenseFront: null,
-      driverLicenseBack: null,
       roles: [{ id: 1, code: 'pc_admin', name: '平台管理员', type: 'admin' }],
       permissions: ['dashboard.view', 'system.roles.manage']
     })
@@ -120,9 +117,6 @@ describe('auth store', () => {
         gender: 0,
         realName: '张三',
         idCard: null,
-        driverLicenseNo: null,
-        driverLicenseFront: null,
-        driverLicenseBack: null,
         roles: [{ id: 1, code: 'pc_admin', name: '平台管理员', type: 'admin' }],
         permissions: []
       }

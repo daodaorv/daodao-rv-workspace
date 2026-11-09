@@ -5,7 +5,6 @@ type AccountOrderRiskGate =
       allowed: true
       riskLevel: string
       riskTags: string[]
-      driverLicenseStatus?: string
     }
   | {
       allowed: false
@@ -13,12 +12,7 @@ type AccountOrderRiskGate =
       message: string
       riskLevel?: string
       riskTags?: string[]
-      driverLicenseStatus?: string
     }
-
-type AccountOrderRiskOptions = {
-  blockRejectedDriverLicense?: boolean
-}
 
 function normalizeRiskTags(value: unknown) {
   if (!Array.isArray(value)) {
@@ -38,19 +32,13 @@ function normalizeRiskTags(value: unknown) {
 export async function evaluateAccountOrderCreationRisk(
   prisma: PrismaClient,
   accountId: string,
-  options: AccountOrderRiskOptions = {}
 ): Promise<AccountOrderRiskGate> {
   const account = await prisma.account.findUnique({
     where: { id: accountId },
     select: {
       status: true,
       riskLevel: true,
-      riskTags: true,
-      driverLicense: {
-        select: {
-          status: true
-        }
-      }
+      riskTags: true
     }
   })
 
@@ -64,7 +52,6 @@ export async function evaluateAccountOrderCreationRisk(
 
   const riskLevel = account.riskLevel || 'normal'
   const riskTags = normalizeRiskTags(account.riskTags)
-  const driverLicenseStatus = account.driverLicense?.status ?? 'missing'
 
   if (account.status !== 'active') {
     return {
@@ -72,8 +59,7 @@ export async function evaluateAccountOrderCreationRisk(
       statusCode: 403,
       message: '账号当前不可下单，请联系客服处理',
       riskLevel,
-      riskTags,
-      driverLicenseStatus
+      riskTags
     }
   }
 
@@ -83,26 +69,13 @@ export async function evaluateAccountOrderCreationRisk(
       statusCode: 403,
       message: '账号已被限制下单，请联系客服处理',
       riskLevel,
-      riskTags,
-      driverLicenseStatus
-    }
-  }
-
-  if (options.blockRejectedDriverLicense && driverLicenseStatus === 'rejected') {
-    return {
-      allowed: false,
-      statusCode: 403,
-      message: '驾驶证审核未通过，请更新驾驶证资料后再下单',
-      riskLevel,
-      riskTags,
-      driverLicenseStatus
+      riskTags
     }
   }
 
   return {
     allowed: true,
     riskLevel,
-    riskTags,
-    driverLicenseStatus
+    riskTags
   }
 }

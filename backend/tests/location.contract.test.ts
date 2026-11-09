@@ -3,7 +3,7 @@ import { prisma } from '../src/lib/prisma.js'
 import { createApp } from '../src/app.js'
 
 describe('location contract', () => {
-  const originalTencentKey = process.env.TENCENT_MAP_WEBSERVICE_KEY
+  let originalMapKeys: Array<{ id: string; name: string; key: string; enabled: boolean; status: string; consecutiveFailures: number }> = []
   let originalSystemSettings: Array<{ category: string; value: unknown; updatedById: string | null }> = []
 
   async function restoreSystemSettingFixtures() {
@@ -27,6 +27,7 @@ describe('location contract', () => {
   }
 
   beforeAll(async () => {
+    originalMapKeys = await prisma.mapKey.findMany({ select: { id: true, name: true, key: true, enabled: true, status: true, consecutiveFailures: true } })
     originalSystemSettings = await prisma.systemConfig.findMany({
       where: {
         category: {
@@ -42,7 +43,8 @@ describe('location contract', () => {
   })
 
   beforeEach(async () => {
-    process.env.TENCENT_MAP_WEBSERVICE_KEY = 'test-map-key'
+    await prisma.mapKey.deleteMany()
+    await prisma.mapKey.create({ data: { name: '测试 Key', key: 'test-map-key', status: 'healthy' } })
     await restoreSystemSettingFixtures()
     await prisma.systemConfig.deleteMany({
       where: { category: 'map' }
@@ -50,42 +52,26 @@ describe('location contract', () => {
   })
 
   afterEach(async () => {
+    await prisma.mapKey.deleteMany()
+    for (const row of originalMapKeys) await prisma.mapKey.create({ data: row })
     await restoreSystemSettingFixtures()
-    if (originalTencentKey === undefined) {
-      delete process.env.TENCENT_MAP_WEBSERVICE_KEY
-    } else {
-      process.env.TENCENT_MAP_WEBSERVICE_KEY = originalTencentKey
-    }
     vi.unstubAllGlobals()
   })
 
   afterAll(async () => {
+    await prisma.mapKey.deleteMany()
+    for (const row of originalMapKeys) await prisma.mapKey.create({ data: row })
     await restoreSystemSettingFixtures()
   })
 
   it('proxies reverse geocode requests through the Tencent backend proxy', async () => {
-    await prisma.systemConfig.create({
-      data: {
-        category: 'map',
-        value: {
-          provider: 'tencent',
-          geocodeEnabled: true,
-          webServiceKey: 'test-map-key',
-          javascriptApiKey: '',
-          securityJsCode: '',
-          regionHint: '中国',
-          tencentSignatureEnabled: true,
-          tencentWebServiceSk: 'test-sk'
-        }
-      }
-    })
     const fetchMock = vi.fn(async (input: string | URL | Request) => {
       const url = new URL(String(input))
       expect(url.origin + url.pathname).toBe('https://apis.map.qq.com/ws/geocoder/v1/')
       expect(url.searchParams.get('location')).toBe('30.25,120.16')
       expect(url.searchParams.get('key')).toBe('test-map-key')
       expect(url.searchParams.get('get_poi')).toBe('0')
-      expect(url.searchParams.get('sig')).toBe('3d55d8163ca88e64e7e9b8819855aff8')
+      expect(url.searchParams.get('sig')).toBeNull()
 
       return new Response(
         JSON.stringify({
@@ -122,28 +108,13 @@ describe('location contract', () => {
   })
 
   it('proxies address geocode requests for admin store coordinate generation through Tencent', async () => {
-    await prisma.systemConfig.create({
-      data: {
-        category: 'map',
-        value: {
-          provider: 'tencent',
-          geocodeEnabled: true,
-          webServiceKey: 'test-map-key',
-          javascriptApiKey: '',
-          securityJsCode: '',
-          regionHint: '中国',
-          tencentSignatureEnabled: true,
-          tencentWebServiceSk: 'test-sk'
-        }
-      }
-    })
     const fetchMock = vi.fn(async (input: string | URL | Request) => {
       const url = new URL(String(input))
       expect(url.origin + url.pathname).toBe('https://apis.map.qq.com/ws/geocoder/v1/')
       expect(url.searchParams.get('address')).toBe('浙江省杭州市西湖区文三路 123 号')
       expect(url.searchParams.get('region')).toBe('杭州')
       expect(url.searchParams.get('key')).toBe('test-map-key')
-      expect(url.searchParams.get('sig')).toBe('b02c2fe7fdec8999b154d9e7a6f48dfa')
+      expect(url.searchParams.get('sig')).toBeNull()
 
       return new Response(
         JSON.stringify({

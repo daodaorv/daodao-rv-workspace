@@ -20,9 +20,9 @@
 			<view class="header-row">
 				<text class="title">{{ displayName }}</text>
 				<view class="price-box">
-					<text class="currency">¥</text>
+					<text v-if="displayPrice !== '待配置'" class="currency">¥</text>
 					<text class="amount">{{ displayPrice }}</text>
-					<text class="unit">/日</text>
+					<text v-if="displayPrice !== '待配置'" class="unit">/日</text>
 				</view>
 			</view>
 
@@ -67,6 +67,7 @@ export interface VehicleCardData {
 	beds?: number
 	transmission?: string
 	price?: number | string
+	priceUnavailable?: boolean
 	tags?: string[]
 	brand?: string
 	// 兼容字段
@@ -113,8 +114,9 @@ const seatBedText = computed(() => {
 const displayTransmission = computed(() => props.data.transmission || '自动/手动')
 
 const displayPrice = computed(() => {
-	const p = props.data.price || props.data.rentalPricing?.finalDailyPrice || props.data.pricePerDay;
-	return Number(p).toFixed(0) || '--';
+	if (props.data.priceUnavailable) return '待配置'
+	const p = props.data.price ?? props.data.rentalPricing?.finalDailyPrice ?? props.data.pricePerDay
+	return p == null || !Number.isFinite(Number(p)) ? '待配置' : Number(p).toFixed(0)
 })
 
 const displayTags = computed(() => {

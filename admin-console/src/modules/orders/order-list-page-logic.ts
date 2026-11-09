@@ -832,12 +832,29 @@ export function normalizeOrderRecord(value: unknown): OrderRecord | null {
     remarks: normalizeString(value.remarks),
     rentalFee: normalizeNumber(value.rentalFee),
     insuranceFee: normalizeNumber(value.insuranceFee),
+    ...(Object.prototype.hasOwnProperty.call(value, 'storeServiceFee') ? { storeServiceFee: normalizeNumber(value.storeServiceFee) } : {}),
+    ...(Object.prototype.hasOwnProperty.call(value, 'crossStoreReturnFee') ? { crossStoreReturnFee: normalizeNumber(value.crossStoreReturnFee) } : {}),
+    ...(isPlainRecord(value.pricingSnapshot) && isPlainRecord(value.pricingSnapshot.baseFees) ? { pricingSnapshot: {
+      baseFees: isPlainRecord(value.pricingSnapshot.baseFees) ? {
+        storeServiceFee: isPlainRecord(value.pricingSnapshot.baseFees.storeServiceFee) ? { storeId: normalizeString(value.pricingSnapshot.baseFees.storeServiceFee.storeId), amountCents: normalizeNumber(value.pricingSnapshot.baseFees.storeServiceFee.amountCents), excludeFromCommission: Boolean(value.pricingSnapshot.baseFees.storeServiceFee.excludeFromCommission) } : null,
+        crossStoreReturn: isPlainRecord(value.pricingSnapshot.baseFees.crossStoreReturn) ? { distanceKm: normalizeNumber(value.pricingSnapshot.baseFees.crossStoreReturn.distanceKm), perKmFeeCents: normalizeNumber(value.pricingSnapshot.baseFees.crossStoreReturn.perKmFeeCents), amountCents: normalizeNumber(value.pricingSnapshot.baseFees.crossStoreReturn.amountCents), provider: normalizeString(value.pricingSnapshot.baseFees.crossStoreReturn.provider), pickupStoreId: normalizeString(value.pricingSnapshot.baseFees.crossStoreReturn.pickupStoreId), returnStoreId: normalizeString(value.pricingSnapshot.baseFees.crossStoreReturn.returnStoreId), excludeFromCommission: Boolean(value.pricingSnapshot.baseFees.crossStoreReturn.excludeFromCommission) } : null
+      } : undefined
+    } } : {}),
     serviceFee: normalizeNumber(value.serviceFee),
     depositAmount: normalizeNumber(value.depositAmount),
     totalAmount: normalizeNumber(value.totalAmount),
     actualAmount: normalizeNumber(value.actualAmount),
     contactName: normalizeString(value.contactName),
     contactPhone: normalizeString(value.contactPhone),
+    ...(isPlainRecord(value.driverLicenseSnapshot) ? { driverLicenseSnapshot: {
+      name: normalizeString(value.driverLicenseSnapshot.name),
+      licenseNo: normalizeString(value.driverLicenseSnapshot.licenseNo),
+      carClass: normalizeString(value.driverLicenseSnapshot.carClass),
+      validTo: normalizeString(value.driverLicenseSnapshot.validTo),
+      frontAssetId: normalizeString(value.driverLicenseSnapshot.frontAssetId),
+      backAssetId: normalizeString(value.driverLicenseSnapshot.backAssetId),
+      verifiedAt: normalizeString(value.driverLicenseSnapshot.verifiedAt)
+    } } : {}),
     createdAt: normalizeString(value.createdAt),
     updatedAt: normalizeString(value.updatedAt),
     archivedAt: normalizeNullableString(value.archivedAt),
