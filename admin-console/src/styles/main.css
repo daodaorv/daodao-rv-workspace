@@ -56,6 +56,46 @@ textarea:focus-visible,
   outline-offset: 2px;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@media (forced-colors: active) {
+  *, *::before, *::after { forced-color-adjust: auto; }
+  button, .el-button, .el-tag, .el-input__wrapper, .el-select__wrapper { border: 1px solid ButtonText; }
+}
+
+/* 管理端表格统一在窄屏保持可读，不强行挤压列内容。 */
+.page .el-table__body-wrapper,
+.page .el-table__header-wrapper {
+  overflow-x: auto;
+}
+.page .el-table {
+  min-width: 680px;
+}
+@media (max-width: 720px) {
+  .page .toolbar,
+  .page .page-toolbar,
+  .page .filter-bar,
+  .page .header-actions {
+    flex-wrap: wrap;
+    width: 100%;
+  }
+  .page .toolbar > *,
+  .page .page-toolbar > *,
+  .page .filter-bar > * {
+    max-width: 100%;
+  }
+  .page .el-table {
+    min-width: 620px;
+  }
+}
+
 .app-shell {
   min-height: 100vh;
 }

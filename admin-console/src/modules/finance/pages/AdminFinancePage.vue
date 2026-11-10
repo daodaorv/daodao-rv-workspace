@@ -1,5 +1,5 @@
 <template>
-  <div class="page">
+  <div class="page finance-page">
     <section class="toolbar">
       <div>
         <p class="eyebrow">财务中心</p>
@@ -15,10 +15,10 @@
         <el-table v-loading="loading" :data="payments" row-key="id" border empty-text="暂无支付单">
           <el-table-column prop="paymentNo" label="支付单" min-width="150" />
           <el-table-column prop="orderNo" label="订单" min-width="150" />
-          <el-table-column prop="paymentMethod" label="方式" min-width="110" />
+          <el-table-column label="方式" min-width="110"><template #default="{ row }">{{ paymentMethodText(row.paymentMethod) }}</template></el-table-column>
           <el-table-column label="状态" min-width="100">
             <template #default="{ row }">
-              <el-tag :type="getStatusTagType(row.status)">{{ row.status || '--' }}</el-tag>
+              <el-tag :type="getStatusTagType(row.status)">{{ statusText(row.status) }}</el-tag>
             </template>
           </el-table-column>
           <el-table-column label="金额" min-width="100">
@@ -53,7 +53,7 @@
           </el-table-column>
           <el-table-column label="状态" min-width="110">
             <template #default="{ row }">
-              <el-tag :type="getStatusTagType(row.status)">{{ row.status || '--' }}</el-tag>
+              <el-tag :type="getStatusTagType(row.status)">{{ statusText(row.status) }}</el-tag>
             </template>
           </el-table-column>
           <el-table-column prop="reason" label="原因" min-width="220" />
@@ -95,7 +95,7 @@
           </el-table-column>
           <el-table-column label="状态" min-width="120">
             <template #default="{ row }">
-              <el-tag :type="getStatusTagType(row.status)">{{ row.status || '--' }}</el-tag>
+              <el-tag :type="getStatusTagType(row.status)">{{ statusText(row.status) }}</el-tag>
             </template>
           </el-table-column>
           <el-table-column label="总金额" min-width="110">
@@ -151,7 +151,7 @@
           </el-table-column>
           <el-table-column label="状态" min-width="110">
             <template #default="{ row }">
-              <el-tag :type="getStatusTagType(row.rewardStatus)">{{ row.rewardStatus || '--' }}</el-tag>
+              <el-tag :type="getStatusTagType(row.rewardStatus)">{{ statusText(row.rewardStatus) }}</el-tag>
             </template>
           </el-table-column>
           <el-table-column prop="rewardType" label="类型" min-width="100" />
@@ -180,9 +180,9 @@
           <span class="muted">充值与冲正都会写入钱包流水并记录审计；冲正请在原充值流水行点击。</span>
         </div>
         <el-table v-loading="loading" :data="transactions" row-key="id" border empty-text="暂无钱包流水">
-          <el-table-column prop="type" label="类型" min-width="100" />
-          <el-table-column prop="source" label="来源" min-width="150" />
-          <el-table-column prop="status" label="状态" min-width="100" />
+          <el-table-column label="类型" min-width="100"><template #default="{ row }">{{ transactionTypeText(row.type) }}</template></el-table-column>
+          <el-table-column label="来源" min-width="150"><template #default="{ row }">{{ sourceText(row.source) }}</template></el-table-column>
+          <el-table-column label="状态" min-width="100"><template #default="{ row }">{{ statusText(row.status) }}</template></el-table-column>
           <el-table-column label="金额" min-width="100">
             <template #default="{ row }">{{ formatAmount(row.amount) }}</template>
           </el-table-column>
@@ -1620,6 +1620,22 @@ function formatPaymentChannel(channel: string) {
   return labels[channel] ?? (channel || '--')
 }
 
+function paymentMethodText(value?: string) {
+  return ({ balance: '钱包余额', wechat: '微信支付', alipay: '支付宝', bank_transfer: '银行转账', manual_review: '人工审核' } as Record<string, string>)[String(value)] || '其他方式'
+}
+
+function transactionTypeText(value?: string) {
+  return ({ INCOME: '收入', EXPENSE: '支出' } as Record<string, string>)[String(value)] || '其他流水'
+}
+
+function sourceText(value?: string) {
+  return ({ RECHARGE: '钱包充值', RECHARGE_ADMIN: '后台充值', RECHARGE_REFUND: '充值退款', RECHARGE_REVERSAL: '充值冲正', ORDER_PAYMENT: '订单支付', COMMISSION: '分润入账', INVITE_REWARD: '邀请奖励', INVITE_REWARD_RECOVERY: '邀请奖励追回', WITHDRAW: '钱包提现' } as Record<string, string>)[String(value)] || '其他来源'
+}
+
+function statusText(value?: string) {
+  return ({ success: '成功', succeeded: '已成功', failed: '失败', pending: '待处理', approved: '已同意', rejected: '已拒绝', processing: '处理中', submitting: '提交中', frozen: '冻结中', released: '已释放', deducted: '已扣减', partially_deducted: '部分扣减', cancelled: '已取消', pending_review: '待审核', resolved: '已处理', closed: '已关闭', abnormal: '异常' } as Record<string, string>)[String(value)] || (value ? `未知状态（${value}）` : '--')
+}
+
 function formatIncidentReportType(reportType: string) {
   const labels: Record<string, string> = {
     accident: '事故',
@@ -1699,6 +1715,23 @@ onMounted(loadAll)
 .form-grid {
   display: grid;
   gap: 16px;
+}
+
+.finance-page { min-width: 0; overflow-x: hidden; }
+.finance-page :deep(.el-tabs__content) { min-width: 0; overflow: visible; }
+.finance-page :deep(.el-table) { width: 100%; }
+
+@media (max-width: 900px) {
+  .finance-page .toolbar { grid-template-columns: 1fr; }
+  .finance-page .toolbar > .el-button { width: 100%; }
+  .finance-page :deep(.el-table) { min-width: 760px; }
+  .finance-page :deep(.el-tabs__content) { overflow-x: auto; }
+  .finance-page .summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 560px) {
+  .finance-page .summary-grid { grid-template-columns: 1fr; }
+  .finance-page .export-panel, .finance-page .diff-controls { grid-template-columns: 1fr; }
 }
 
 .toolbar {

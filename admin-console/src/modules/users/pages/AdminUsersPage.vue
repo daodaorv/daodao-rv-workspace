@@ -30,7 +30,7 @@
       <el-table-column prop="userType" label="类型" min-width="110" />
       <el-table-column label="状态" min-width="100">
         <template #default="{ row }">
-          <el-tag :type="row.status === 'active' ? 'success' : 'warning'">{{ row.status }}</el-tag>
+          <el-tag :type="row.status === 'active' ? 'success' : 'warning'">{{ accountStatusLabel(row.status) }}</el-tag>
         </template>
       </el-table-column>
       <el-table-column label="业务摘要" min-width="220">
@@ -54,7 +54,7 @@
           <div class="detail-header">
             <div>
               <h3>{{ selectedUserDetail.nickname || selectedUserDetail.phone }}</h3>
-              <p>{{ selectedUserDetail.phone }} / {{ selectedUserDetail.status }}</p>
+              <p>{{ selectedUserDetail.phone }} / {{ accountStatusLabel(selectedUserDetail.status) }}</p>
             </div>
             <div class="detail-header__actions">
               <el-button type="success" :disabled="Boolean(activeUserId)" @click="openRechargeDialog">钱包充值</el-button>
@@ -82,7 +82,7 @@
             <article v-for="freeze in section.rows" :key="String(freeze.id || freeze.freezeNo || freeze.relatedId)" class="freeze-card">
               <div class="freeze-card__header">
                 <strong>{{ freeze.freezeNo || freeze.id }}</strong>
-                <el-tag :type="freeze.status === 'active' ? 'warning' : 'info'">{{ freeze.status }}</el-tag>
+                <el-tag :type="freeze.status === 'active' ? 'warning' : 'info'">{{ accountStatusLabel(freeze.status) }}</el-tag>
               </div>
               <p>{{ getFreezeTypeLabel(freeze.freezeType) }} / {{ freeze.reason || '无原因' }}</p>
               <p>金额 {{ freeze.amount }}，剩余 {{ freeze.remainingAmount }}，已扣减 {{ freeze.deductedAmount || 0 }}，已释放 {{ freeze.releasedAmount || 0 }}</p>
@@ -114,7 +114,7 @@
               <div>
                 <span class="muted">邀请关系状态</span>
                 <el-tag :type="getInviteRelationTagType(selectedUserDetail.invite.relation?.status)">
-                  {{ selectedUserDetail.invite.relation?.status || 'unknown' }}
+                  {{ accountStatusLabel(selectedUserDetail.invite.relation?.status) }}
                 </el-tag>
               </div>
               <div>
@@ -272,6 +272,7 @@ const statusFilter = ref('all')
 const loading = ref(false)
 const exporting = ref(false)
 const errorMessage = ref('')
+const accountStatusLabel = (status?: string | null) => ({ active: '正常', disabled: '已停用', frozen: '已冻结', pending: '待处理' } as Record<string, string>)[status || ''] || (status ? `未知状态（${status}）` : '未设置')
 const activeUserId = ref('')
 const detailVisible = ref(false)
 const selectedUserDetail = ref<ReturnType<typeof normalizeAdminUserDetailPayload> | null>(null)

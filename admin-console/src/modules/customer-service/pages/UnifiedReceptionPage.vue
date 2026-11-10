@@ -55,7 +55,7 @@
             </el-form>
           </section>
 
-          <section class="context-card"><p class="eyebrow">关联订单</p><template v-if="selectedConversation.linkedOrder"><h3>{{ selectedConversation.linkedOrder.orderNo }}</h3><dl><dt>状态</dt><dd>{{ selectedConversation.linkedOrder.status }}</dd><dt>联系人</dt><dd>{{ selectedConversation.linkedOrder.contactName }}</dd><dt>电话</dt><dd>{{ selectedConversation.linkedOrder.contactPhone }}</dd></dl><router-link :to="`/orders/${selectedConversation.linkedOrder.orderNo}`"><el-button type="primary" link>查看订单详情</el-button></router-link></template><el-empty v-else :image-size="56" description="暂未关联订单" /></section>
+          <section class="context-card"><p class="eyebrow">关联订单</p><template v-if="selectedConversation.linkedOrder"><h3>{{ selectedConversation.linkedOrder.orderNo }}</h3><dl><dt>状态</dt><dd>{{ orderStatusLabel(selectedConversation.linkedOrder.status) }}</dd><dt>联系人</dt><dd>{{ selectedConversation.linkedOrder.contactName }}</dd><dt>电话</dt><dd>{{ selectedConversation.linkedOrder.contactPhone }}</dd></dl><router-link :to="`/orders/${selectedConversation.linkedOrder.orderNo}`"><el-button type="primary" link>查看订单详情</el-button></router-link></template><el-empty v-else :image-size="56" description="暂未关联订单" /></section>
         </template>
       </aside>
     </main>
@@ -79,6 +79,7 @@ let listRevision = 0
 let detailRevision = 0
 let stopPolling: (() => void) | undefined
 const requestedId = () => typeof route.query.conversation === 'string' ? route.query.conversation : ''
+const orderStatusLabel = (status: string) => ({ pending: '待处理', pending_payment: '待支付', paid: '已支付', confirmed: '已确认', in_progress: '进行中', completed: '已完成', cancelled: '已取消', refunded: '已退款' } as Record<string, string>)[status] || (status ? `未知状态（${status}）` : '未设置')
 
 const conversations = ref<AdminConversationRecord[]>([])
 const selectedConversation = ref<AdminConversationRecord | null>(null)
@@ -221,4 +222,5 @@ onBeforeUnmount(() => { disposed = true; ++listRevision; ++detailRevision; stopP
 dl { display: grid; grid-template-columns: 72px 1fr; gap: 8px; margin: 14px 0; font-size: 13px; }dt { color: #7a8695; }dd { margin: 0; }.breakable { word-break: break-all; }
 .field-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }.field-grid :deep(.el-date-editor) { width: 100%; }.form-actions { display: flex; justify-content: flex-end; gap: 8px; }
 @media (max-width: 1180px) { .inbox-shell { grid-template-columns: 260px minmax(420px, 1fr); }.context-panel { grid-column: 1 / -1; max-height: 420px; border-top: 1px solid var(--dd-line); display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }.reception-page { height: auto; }.message-panel { min-height: 680px; } }
+@media (max-width: 760px) { .page-header { align-items: stretch; flex-direction: column; padding: 14px; }.header-actions { width: 100%; }.inbox-shell { display: flex; flex-direction: column; }.conversation-panel { max-height: 300px; border-right: 0; border-bottom: 1px solid var(--dd-line); }.message-panel { min-height: 520px; border-right: 0; }.context-panel { display: flex; max-height: none; border-top: 1px solid var(--dd-line); }.context-card { min-width: 0; }.field-grid { grid-template-columns: 1fr; } }
 </style>

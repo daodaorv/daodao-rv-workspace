@@ -48,7 +48,7 @@
       </el-table-column>
       <el-table-column label="状态" min-width="100">
         <template #default="{ row }">
-          <el-tag :type="row.status === 'active' ? 'success' : 'info'">{{ row.status || '--' }}</el-tag>
+          <el-tag :type="row.status === 'active' ? 'success' : 'info'">{{ resourceStatusLabel(row.status) }}</el-tag>
         </template>
       </el-table-column>
       <el-table-column label="预订" min-width="100">
@@ -271,6 +271,7 @@ const router = useRouter()
 const resources = ref<AdminCampsiteRecord[]>([])
 const keyword = ref('')
 const statusFilter = ref('all')
+const resourceStatusLabel = (status?: string) => ({ active: '上架', inactive: '下架', draft: '草稿', archived: '已归档' } as Record<string, string>)[status || ''] || (status ? `未知状态（${status}）` : '--')
 const loading = ref(false)
 const errorMessage = ref('')
 const detailVisible = ref(false)

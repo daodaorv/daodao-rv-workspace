@@ -578,6 +578,9 @@ function handleLogout() {
 
   .nav {
     overflow: visible;
+    max-height: 48vh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
     padding-right: 0;
   }
 
