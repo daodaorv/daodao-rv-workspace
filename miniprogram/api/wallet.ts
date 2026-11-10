@@ -127,4 +127,16 @@ export function rechargeWallet(params: RechargeParams): Promise<RechargeResult> 
   return request<RechargeResult>({ url: '/v1/wallet/recharge', method: 'POST', data: body, header: idempotencyKey ? { 'idempotency-key': idempotencyKey } : undefined }).then((response) => response.data)
 }
 
+export interface RechargeStatusResult {
+  paymentNo: string
+  status: 'pending' | 'success' | string
+  amount: number
+  balance: number
+  paidAt?: string | null
+}
+
+export function getWalletRechargeStatus(paymentNo: string): Promise<RechargeStatusResult> {
+  return get<RechargeStatusResult>(`/v1/wallet/recharge/${encodeURIComponent(paymentNo)}/status`).then((response) => response.data)
+}
+
 export const getWalletBalance = getWalletSummary

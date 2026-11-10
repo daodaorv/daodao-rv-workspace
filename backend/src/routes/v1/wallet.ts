@@ -7,7 +7,7 @@ import {
   centsToYuan,
   yuanToCents
 } from '../../services/wallet-service.js'
-import { createUnifiedBusinessPayment } from '../../services/unified-business-payment-service.js'
+import { createUnifiedBusinessPayment, refreshUnifiedWalletPayment } from '../../services/unified-business-payment-service.js'
 import { refreshWalletWechatTransfer } from '../../services/wechat-transfer-service.js'
 import { wechatConfig } from '../../services/online-payment-gateway.js'
 
@@ -56,6 +56,22 @@ export async function registerWalletRoutes(app: FastifyInstance) {
       return reply.status(400).send({ code: 400, message, data: null })
     }
 
+  })
+
+  app.get('/v1/wallet/recharge/:paymentNo/status', { preHandler: [app.authenticate] }, async (request, reply) => {
+    const { paymentNo } = request.params as { paymentNo: string }
+    const payment = await app.prisma.businessOnlinePayment.findUnique({ where: { paymentNo } })
+    if (!payment || payment.accountId !== request.user.sub || payment.businessType !== 'wallet') {
+      return reply.status(404).send({ code: 404, message: '充值支付单不存在', data: null })
+    }
+    try {
+      await refreshUnifiedWalletPayment(payment)
+      const latest = await app.prisma.businessOnlinePayment.findUniqueOrThrow({ where: { id: payment.id } })
+      const wallet = await app.prisma.account.findUniqueOrThrow({ where: { id: payment.accountId }, select: { balance: true } })
+      return success({ paymentNo: latest.paymentNo, status: latest.status, amount: centsToYuan(latest.amount), balance: centsToYuan(wallet.balance), paidAt: latest.paidAt?.toISOString() ?? null })
+    } catch (error) {
+      return reply.status(409).send({ code: 409, message: error instanceof Error ? error.message : '充值状态查询失败', data: null })
+    }
   })
 
   app.post('/v1/wallet/withdraw', { preHandler: [app.authenticate] }, async (request, reply) => {

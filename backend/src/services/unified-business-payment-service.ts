@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto'
 import type { Prisma } from '@prisma/client'
 import { prisma } from '../lib/prisma.js'
 import { addStaticParkingMonths } from '../lib/static-parking-months.js'
-import { paymentError, prepareOnlinePayment, submitOnlineRefund, type PaymentNotice, type PaymentProvider, type RefundNotice } from './online-payment-gateway.js'
+import { paymentError, prepareOnlinePayment, queryOnlinePayment, submitOnlineRefund, type PaymentNotice, type PaymentProvider, type RefundNotice } from './online-payment-gateway.js'
 import { issueMembershipEntitlementsForPackage } from './membership-service.js'
 import { createWalletTransaction, generateWalletFreezeNo, getWalletAvailability } from './wallet-service.js'
 import { createFinancialPosting } from './financial-posting-service.js'
@@ -130,6 +130,14 @@ export async function settleUnifiedBusinessPayment(notice: PaymentNotice) {
     await createFinancialPosting(tx, { postingType: 'online_payment', direction: 'inbound', amount: payment.amount, accountId: payment.accountId, relatedType: `${payment.businessType}_payment`, relatedId: payment.id, channel: notice.provider, channelTransactionNo: notice.transactionId, idempotencyKey: `online_payment:${notice.provider}:${notice.transactionId}`, description: '在线支付到账', postedAt: notice.paidAt })
     return true
   }, { timeout: 5000, maxWait: 1000 })
+}
+
+/** 主动回查钱包充值渠道状态，覆盖真实支付回调延迟或回调丢失场景。 */
+export async function refreshUnifiedWalletPayment(payment: { paymentNo: string; accountId: string; businessType: string; provider: string; status: string }) {
+  if (payment.businessType !== 'wallet' || payment.status === 'success') return
+  const notice = await queryOnlinePayment(payment.provider as PaymentProvider, payment.paymentNo)
+  if (!notice) return
+  await settleUnifiedBusinessPayment(notice)
 }
 
 export async function createUnifiedBusinessRefundRequest(input: { paymentNo: string; accountId: string; amount: number; reason: string; idempotencyKey: string }) {

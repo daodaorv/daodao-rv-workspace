@@ -60,6 +60,43 @@ export async function reconcileOnlinePayments(
   return { scanned: payments.length, queried }
 }
 
+/** 补偿统一业务支付（钱包充值、会员购买等），避免只扫描旧 Payment 表导致业务款项长期不入账。 */
+export async function reconcileUnifiedBusinessPayments(
+  prisma: PrismaClient,
+  now = new Date(),
+  paymentSchedule = new Map<string, PaymentPoll>(),
+  onError: (message: string) => void = () => undefined
+) {
+  const payments = await prisma.businessOnlinePayment.findMany({
+    where: { status: 'pending', provider: { in: ['wechat', 'alipay'] }, createdAt: { gte: new Date(now.getTime() - PAYMENT_LOOKBACK_MS) } },
+    select: { id: true, paymentNo: true, provider: true }, orderBy: { createdAt: 'desc' }, take: PAYMENT_SCAN_LIMIT
+  })
+  const activeIds = new Set(payments.map(payment => `unified:${payment.id}`))
+  for (const id of paymentSchedule.keys()) if (id.startsWith('unified:') && !activeIds.has(id)) paymentSchedule.delete(id)
+  let queried = 0
+  for (const payment of payments) {
+    if (queried >= PAYMENT_QUERY_LIMIT) break
+    const key = `unified:${payment.id}`
+    const previous = paymentSchedule.get(key)
+    if (previous && previous.nextAt > now.getTime()) continue
+    const attempts = previous?.attempts ?? 0
+    paymentSchedule.set(key, { attempts: attempts + 1, nextAt: now.getTime() + nextPaymentPollDelayMs(attempts) })
+    queried++
+    try {
+      const notice = await queryOnlinePayment(payment.provider as PaymentProvider, payment.paymentNo)
+      if (notice) {
+        const { settleUnifiedBusinessPayment } = await import('./unified-business-payment-service.js')
+        await settleUnifiedBusinessPayment(notice)
+        paymentSchedule.delete(key)
+      }
+    } catch {
+      paymentSchedule.set(key, { attempts: attempts + 1, nextAt: now.getTime() + Math.max(5 * 60_000, nextPaymentPollDelayMs(attempts)) })
+      onError(`统一业务支付单 ${payment.paymentNo} 查单暂不可用，将按退避间隔重试`)
+    }
+  }
+  return { scanned: payments.length, queried }
+}
+
 export async function reconcileOnlineRefunds(
   prisma: PrismaClient,
   now = new Date(),
@@ -99,6 +136,7 @@ export function startOnlinePaymentReconciliationWorker(app: FastifyInstance) {
     busy = true
     try {
       await reconcileOnlinePayments(app.prisma, new Date(), schedule, message => app.log.warn(message))
+      await reconcileUnifiedBusinessPayments(app.prisma, new Date(), schedule, message => app.log.warn(message))
       await reconcileOnlineRefunds(app.prisma, new Date(), message => app.log.warn(message))
     } catch {
       app.log.warn('在线支付与退款补偿检查失败，将在下一周期重试')

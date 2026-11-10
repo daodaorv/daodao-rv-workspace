@@ -148,6 +148,7 @@ import { onPullDownRefresh, onShow } from '@dcloudio/uni-app'
 import { BUSINESS } from '@/constants/business'
 import { bindWechatIdentity } from '@/api/auth'
 import {
+  getWalletRechargeStatus,
   getWalletSummary,
   getWalletTransactions,
   withdrawWallet,
@@ -250,6 +251,13 @@ function handleRecharge() {
           await new Promise<void>((resolve, reject) => {
             uni.requestPayment({ ...(payment.paymentParams as any), success: () => resolve(), fail: (error: any) => reject(new Error(error?.errMsg || '充值支付未完成')) })
           })
+        }
+        if (payment.paymentNo) {
+          for (let attempt = 0; attempt < 6; attempt += 1) {
+            const status = await getWalletRechargeStatus(payment.paymentNo)
+            if (status.status === 'success') break
+            await new Promise((resolve) => setTimeout(resolve, 1000))
+          }
         }
         uni.hideLoading()
         uni.showToast({ title: '充值支付已提交', icon: 'success' })
