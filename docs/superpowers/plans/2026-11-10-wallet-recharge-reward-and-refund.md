@@ -1,4 +1,4 @@
-# 钱包充值奖励、分润提现与充值退款 Implementation Plan
+# 钱包充值奖励、分润提现与充值退款 Implementation Plan（方案 A 修订版）
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -9,6 +9,8 @@
 **Tech Stack:** Node.js/Fastify、Prisma/MySQL、Vue 3/Element Plus、微信/支付宝支付退款接口、Vitest/隔离 MySQL `daodao_test_run_*`。
 
 **Spec:** 本计划依据已确认的方案 A：本金优先消费、充值奖励后消费；充值本金不可提现；充值奖励不可提现且充值退款时回收；分润余额可提现；所有文案统一使用“充值退款”。
+
+**Execution status (2026-11-10):** 数据模型、统一资金服务、部分支付/消费/提现接入、基础奖励方案页和钱包分类展示已完成并已推送；本计划剩余任务必须以真实 API、隔离数据库和四端可见行为验收，不得仅以代码存在视为完成。
 
 ## Global Constraints
 
@@ -72,7 +74,7 @@ API 契约与小程序/PC/移动管理端页面
 - Produces canonical terms: `充值本金余额`、`充值奖励余额`、`可提现分润余额`、`充值退款`、`订单退款`、`后台充值冲正`。
 - Produces fixed copy for recharge, reward, wallet, withdrawal and refund pages.
 
-- [ ] **Step 1: Write the rule document** with examples: 1000+300 no consumption; 1000+300 consumes 900; principal exhausted; all balance consumed.
+- [x] **Step 1: Write the rule document** with examples: 1000+300 no consumption; 1000+300 consumes 900; principal exhausted; all balance consumed.
 - [ ] **Step 2: Replace every user-facing “充值退出” occurrence** with “充值退款”, including docs, API descriptions, UI labels, audit text and error messages.
 - [ ] **Step 3: Record the contract boundary** that post-consumption refund is allowed only for remaining eligible principal; consumed amount is excluded and bonus is reclaimed.
 - [ ] **Step 4: Update finance/users changelogs** with version, schema/API/UI impact, verification and rollback notes.
@@ -91,11 +93,11 @@ API 契约与小程序/PC/移动管理端页面
 - Produces campaign model with threshold, fixed/percentage bonus, cap, active window, stacking policy and refund/consumption policy.
 - Produces `calculateWalletFundingSummary(accountId)` returning total, principal, bonus, commission, refundablePrincipal and withdrawableCommission in cents.
 
-- [ ] **Step 1: Add schema models and indexes** for recharge campaigns, recharge campaign snapshots/claims, funding lots and funding movements; retain `Account.balance` only as derived total during migration.
-- [ ] **Step 2: Add migration/backfill** that classifies existing wallet income as principal unless it is a known commission source; do not infer historical bonus amounts.
-- [ ] **Step 2a: Add a one-time backfill/reconciliation command** that creates historical principal lots and movements, maps only explicitly known commission sources to `commission`, and fails closed on unexplained totals; verify `Account.balance = principal + bonus + commission` before enabling new writes.
-- [ ] **Step 3: Implement campaign matching** with one campaign per recharge, fixed or percentage reward, maximum reward cap, validity window and immutable snapshot.
-- [ ] **Step 4: Implement funding summary and reconciliation assertions** so total balance equals remaining principal + remaining bonus + remaining commission.
+- [x] **Step 1: Add schema models and indexes** for recharge campaigns, recharge campaign snapshots/claims, funding lots and funding movements; retain `Account.balance` only as derived total during migration.
+- [x] **Step 2: Add migration/backfill** that classifies existing wallet income as principal unless it is a known commission source; do not infer historical bonus amounts.
+- [x] **Step 2a: Add a one-time backfill/reconciliation command** that creates historical principal lots and movements, maps only explicitly known commission sources to `commission`, and fails closed on unexplained totals; verify `Account.balance = principal + bonus + commission` before enabling new writes.
+- [x] **Step 3: Implement campaign matching** with one campaign per recharge, fixed or percentage reward, maximum reward cap, validity window and immutable snapshot.
+- [x] **Step 4: Implement funding summary and reconciliation assertions** so total balance equals remaining principal + remaining bonus + remaining commission.
 - [ ] **Step 4a: Inventory and replace every direct `Account.balance` write** in payment settlement, admin recharge, commission/reward, rental/campsite/tour/hosting/guarantee flows, withdrawal reservation and transfer-failure return.
 - [ ] **Step 5: Add service-level tests** for campaign selection, duplicate idempotency, expired campaigns, caps and historical rows without bonus metadata.
 
@@ -115,7 +117,7 @@ API 契约与小程序/PC/移动管理端页面
 - Recharge status response includes principal amount, bonus amount, total credited amount and campaign snapshot.
 
 - [ ] **Step 1: Add failing tests** for WeChat/Alipay success, callback retry, status polling retry and campaign snapshot immutability.
-- [ ] **Step 2: Implement settlement** so channel payment amount is principal only; bonus is platform-issued ledger credit, never channel refund cash.
+- [x] **Step 2: Implement settlement** so channel payment amount is principal only; bonus is platform-issued ledger credit, never channel refund cash.
 - [ ] **Step 3: Keep unified reconciliation worker coverage** for pending wallet payments and ensure repeated callbacks do not duplicate either lot.
 - [ ] **Step 4: Update mini-program recharge UI** to show “实付本金 / 充值奖励 / 到账总额 / 规则详情” before payment confirmation.
 - [ ] **Step 5: Verify** payment success writes balance, wallet transaction, funding lots, campaign snapshot and financial posting atomically.
@@ -155,7 +157,7 @@ API 契约与小程序/PC/移动管理端页面
 - Withdrawal validation uses only withdrawable commission lots and returns source details.
 
 - [ ] **Step 1: Add failing tests** proving recharge principal/bonus cannot be withdrawn and commission can be withdrawn.
-- [ ] **Step 2: Route existing invite/commission wallet credits through commission funding lots** without duplicating existing wallet transactions.
+- [x] **Step 2: Route existing invite/commission wallet credits through commission funding lots** without duplicating existing wallet transactions.
 - [ ] **Step 3: Update withdrawal availability, reservation, approval, rejection and transfer failure refund** to operate on commission lots.
 - [ ] **Step 4: Add user-facing explanation** of withdrawable amount and source.
 - [ ] **Step 5: Add PC withdrawal table columns** for user, amount, available source and source detail; preserve audit trail.
@@ -196,7 +198,7 @@ API 契约与小程序/PC/移动管理端页面
 - Refund review shows original principal, consumed principal, refundable principal, bonus reclaim and channel refund amount.
 
 - [ ] **Step 1: Add API contract tests** for campaign lifecycle, overlap rejection and published snapshot immutability.
-- [ ] **Step 2: Add PC campaign configuration page** with fixed/percentage reward, caps, validity, consumption and refund policy fields.
+- [x] **Step 2: Add PC campaign configuration page** with fixed/percentage reward, caps, validity, consumption and refund policy fields.
 - [ ] **Step 3: Add wallet funding classification columns** to finance/user wallet tables.
 - [ ] **Step 4: Add wallet refund review table** with approve/reject and channel status.
 - [ ] **Step 5: Add audit logging and permission codes** for campaign management and wallet refund review; do not grant them to mobile admin.
@@ -228,6 +230,14 @@ API 契约与小程序/PC/移动管理端页面
 - [ ] **Step 4: Run `npm.cmd run dev:status` and verify backend/admin 200 plus migration synchronized.
 - [ ] **Step 5: Run `git diff --check`, review changed contracts and prepare one delivery changelog entry.
 - [ ] **Step 6: Only after acceptance, commit and push; production migration/payment-channel testing remains separately authorized.
+
+## 实施顺序与确认边界
+
+1. 先完成剩余后端直接余额写入审计和支付合同测试修正；没有通过前，不继续扩展页面。
+2. 再完成充值退款申请、退款预览、重复提交和渠道成功/失败释放；这是方案 A 的核心闭环。
+3. 再完成 PC 充值奖励运营台的重叠校验、快照锁定、权限和退款审核台账。
+4. 最后同步小程序充值退款页面、合同/规则文案、四端 API 类型，并执行真实入口验收。
+5. 提交/推送属于实施完成后的交付动作，必须以用户已授权为前提；生产迁移和真实支付渠道退款仍不包含在本计划授权内。
 
 ## Acceptance Scenarios
 

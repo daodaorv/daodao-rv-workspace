@@ -5,6 +5,7 @@ import { z } from "zod";
 import { success } from "../../lib/response.js";
 import { createFinancialPosting } from "../../services/financial-posting-service.js";
 import { createWalletTransaction, generateWalletFreezeNo, getWalletAvailability, yuanToCents } from "../../services/wallet-service.js";
+import { consumeWalletFunds } from "../../services/wallet-funding-service.js";
 import { buildPagination, centsToYuan, createHttpError, ensurePcAdminUser, toIsoString } from ".././admin-helpers.js";
 import { accountSelect, writeFinanceAuditLog, sendError } from './shared.js'
 
@@ -338,25 +339,8 @@ export function registerFinancePatchV1FinanceGuaranteesByIdActionRoute(app: Fast
 
         let walletTransaction: Awaited<ReturnType<typeof createWalletTransaction>> | null = null
         if (body.action === 'deduct') {
-          const account = await tx.account.findUnique({
-            where: { id: existing.accountId },
-            select: { balance: true }
-          })
-          if (!account) {
-            throw createHttpError(404, 'user not found')
-          }
-          if (account.balance < amount) {
-            throw createHttpError(409, 'wallet balance is lower than guarantee deduction amount')
-          }
-          const balanceAfter = account.balance - amount
-          await tx.account.update({
-            where: { id: existing.accountId },
-            data: {
-              balance: {
-                decrement: amount
-              }
-            }
-          })
+          const consumed = await consumeWalletFunds(tx, { accountId: existing.accountId, amount, relatedType: 'order_guarantee_ledger', relatedId: existing.id, description: `Guarantee deduction ${existing.guaranteeNo}` })
+          const balanceAfter = consumed.balanceAfter
           walletTransaction = await createWalletTransaction(tx, {
             accountId: existing.accountId,
             type: 'EXPENSE',

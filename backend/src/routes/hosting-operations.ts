@@ -10,6 +10,7 @@ import { parkingStaffScope } from './static-parking-custody.js'
 import { reviewUnifiedBusinessRefund } from '../services/unified-business-payment-service.js'
 import { createWalletTransaction } from '../services/wallet-service.js'
 import { getWalletAvailability } from '../services/wallet-service.js'
+import { consumeWalletFunds, creditWalletFunding } from '../services/wallet-funding-service.js'
 
 const EXCLUDED_HOSTING_INCOME_ORDER_STATUSES = ['pending_payment', 'cancelled', 'deleted'] as const
 const OPEN_HOSTING_ORDER_STATUSES = ['pending', 'paid', 'confirmed', 'ready', 'in_use'] as const
@@ -1051,8 +1052,9 @@ export async function registerAdminHostingOperationsRoutes(app: FastifyInstance)
         return row.participatesInCommission === false && typeof row.amountCents === 'number' ? sum + row.amountCents : sum
       }, 0) : 0
       const amount = Math.max(0, order.actualAmount - excluded)
-      const updated = await tx.account.update({ where: { id: binding.accountId }, data: { balance: { increment: amount } }, select: { balance: true } })
-      await createWalletTransaction(tx, { accountId: binding.accountId, type: 'INCOME', source: 'COMMISSION', status: 'success', amount, balanceAfter: updated.balance, description: `托管订单 ${order.orderNo} 逐单收益结算`, relatedType: 'hosting_order_income', relatedId: order.id })
+      await creditWalletFunding(tx, { accountId: binding.accountId, fundingType: 'commission', amount, sourceType: 'hosting_order_income', sourceId: order.id, refundable: false, withdrawable: true, description: `托管订单 ${order.orderNo} 逐单收益结算`, relatedType: 'hosting_order_income', relatedId: order.id })
+      const summary = await getWalletAvailability(tx, binding.accountId)
+      await createWalletTransaction(tx, { accountId: binding.accountId, type: 'INCOME', source: 'COMMISSION', status: 'success', amount, balanceAfter: summary?.balance ?? amount, description: `托管订单 ${order.orderNo} 逐单收益结算`, relatedType: 'hosting_order_income', relatedId: order.id })
       return { id: order.id, amount, accountId: binding.accountId }
     })
     return reply.send(success({ ...result, amount: centsToYuan(result.amount) }))
@@ -1107,8 +1109,8 @@ export async function registerAdminHostingOperationsRoutes(app: FastifyInstance)
       const availability = await getWalletAvailability(tx, charge.ownerId)
       if (!availability || availability.availableBalance < charge.amount) throw createBusinessHttpError(409, '车主余额不足')
       const updated = await tx.hostingCostCharge.update({ where: { id }, data: { status: 'paid', paidAt: new Date() } })
-      await tx.account.update({ where: { id: charge.ownerId }, data: { balance: { decrement: charge.amount } } })
-      await createWalletTransaction(tx, { accountId: charge.ownerId, type: 'EXPENSE', source: 'HOSTING_COST', status: 'success', amount: charge.amount, balanceAfter: availability.balance - charge.amount, description: `托管成本 ${charge.chargeNo}`, relatedType: 'hosting_cost_charge', relatedId: charge.id })
+      const consumed = await consumeWalletFunds(tx, { accountId: charge.ownerId, amount: charge.amount, relatedType: 'hosting_cost_charge', relatedId: charge.id, description: `托管成本 ${charge.chargeNo}` })
+      await createWalletTransaction(tx, { accountId: charge.ownerId, type: 'EXPENSE', source: 'HOSTING_COST', status: 'success', amount: charge.amount, balanceAfter: consumed.balanceAfter, description: `托管成本 ${charge.chargeNo}`, relatedType: 'hosting_cost_charge', relatedId: charge.id })
       return updated
     })
     return reply.send(success({ chargeNo: result.chargeNo, status: result.status, amount: centsToYuan(result.amount), paidAt: result.paidAt?.toISOString() ?? null }))

@@ -266,13 +266,15 @@ export async function settleUnifiedBusinessRefund(notice: RefundNotice) {
           const nextMetadata = { ...lotMetadata }
           delete nextMetadata.refundReservedAmount
           delete nextMetadata.refundReservationId
-          await tx.walletFundingLot.update({ where: { id: lot.id }, data: { remainingAmount: { decrement: reservedAmount }, status: 'depleted', metadata: nextMetadata } })
+          const nextRemaining = lot.remainingAmount - reservedAmount
+          await tx.walletFundingLot.update({ where: { id: lot.id }, data: { remainingAmount: { decrement: reservedAmount }, status: nextRemaining <= 0 ? 'depleted' : 'active', metadata: nextMetadata } })
           await tx.walletFundingMovement.create({ data: { accountId: refund.accountId, lotId: lot.id, movementType: 'refund', amount: -reservedAmount, relatedType: 'business_online_refund', relatedId: refund.id, description: '充值本金原路退款' } })
         }
-        await reclaimWalletBonus(tx, { accountId: refund.accountId, relatedType: 'business_online_refund', relatedId: refund.id, description: '充值退款回收剩余充值奖励' })
+        const reclaimedBonus = await reclaimWalletBonus(tx, { accountId: refund.accountId, relatedType: 'business_online_refund', relatedId: refund.id, description: '充值退款回收剩余充值奖励' })
         await tx.account.update({ where: { id: refund.accountId }, data: { balance: { decrement: refund.amount } } })
         await tx.walletFreezeLedger.update({ where: { id: freeze.id }, data: { status: 'deducted', remainingAmount: 0, deductedAmount: refund.amount, deductReason: '充值渠道退款成功' } })
-        await createWalletTransaction(tx, { accountId: refund.accountId, type: 'EXPENSE', source: 'RECHARGE_REFUND', status: 'success', amount: refund.amount, balanceAfter: account.balance - refund.amount, description: '充值原路退款', relatedType: 'business_online_refund', relatedId: refund.id })
+        const balanceAfter = account.balance - refund.amount - reclaimedBonus
+        await createWalletTransaction(tx, { accountId: refund.accountId, type: 'EXPENSE', source: 'RECHARGE_REFUND', status: 'success', amount: refund.amount + reclaimedBonus, balanceAfter, description: '充值原路退款（本金原路退款，奖励回收）', relatedType: 'business_online_refund', relatedId: refund.id })
       } else if (refund.businessType === 'membership') {
         const order = await tx.membershipOrder.findUniqueOrThrow({ where: { id: refund.businessId } })
         const total = await tx.businessOnlineRefund.aggregate({ where: { paymentId: refund.paymentId, status: 'SUCCEEDED' }, _sum: { amount: true } })

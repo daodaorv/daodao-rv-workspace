@@ -1,7 +1,7 @@
 import { customAlphabet } from 'nanoid'
 import type { Prisma, WalletTransaction, WalletWithdrawal } from '@prisma/client'
 import { prisma } from '../lib/prisma.js'
-import { calculateWalletFundingSummary, consumeWalletFunds, withdrawWalletCommission, creditWalletFunding, FUNDING_TYPES } from './wallet-funding-service.js'
+import { calculateWalletFundingSummary, consumeWalletFunds, withdrawWalletCommission, creditWalletFunding, reverseWalletFundingSource, FUNDING_TYPES } from './wallet-funding-service.js'
 
 const withdrawalNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 6)
 const freezeNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 6)
@@ -673,9 +673,9 @@ export async function adminWalletRechargeReversal(tx: Prisma.TransactionClient, 
   }
   await tx.$queryRaw`SELECT id FROM Account WHERE id = ${original.accountId} FOR UPDATE`
   const account = await tx.account.findUnique({ where: { id: original.accountId }, select: { balance: true } })
-  if (!account || account.balance < original.amount) throw new Error('账户余额不足，不能冲正充值')
-  const balanceAfter = account.balance - original.amount
-  await tx.account.update({ where: { id: original.accountId }, data: { balance: balanceAfter } })
+  if (!account) throw new Error('用户不存在')
+  const funding = await reverseWalletFundingSource(tx, { accountId: original.accountId, sourceId: original.relatedId ?? original.id, amount: original.amount, relatedType: 'wallet_recharge_reversal', relatedId: original.id, description: input.reason })
+  const balanceAfter = funding.balance
   return createWalletTransaction(tx, { accountId: original.accountId, type: 'EXPENSE', source: 'RECHARGE_REVERSAL', status: 'success', amount: original.amount,
     balanceAfter, description: input.reason, relatedType: 'wallet_recharge_reversal', relatedId: original.id })
 }

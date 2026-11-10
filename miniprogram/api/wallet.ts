@@ -162,4 +162,17 @@ export function previewWalletRechargeRefund(paymentNo: string): Promise<WalletRe
   return get<WalletRechargeRefundPreview>(`/v1/business-payments/wallet-recharge-refund-preview/${encodeURIComponent(paymentNo)}`).then((response) => response.data)
 }
 
+export interface WalletRechargeRefundRequest {
+  refundNo: string
+  paymentNo: string
+  amount: number
+  reason: string
+  status: string
+}
+
+export function requestWalletRechargeRefund(paymentNo: string, reason: string): Promise<WalletRechargeRefundRequest> {
+  const idempotencyKey = `wallet-recharge-refund-${paymentNo}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+  return request<WalletRechargeRefundRequest>({ url: '/v1/business-payments/refunds', method: 'POST', data: { paymentNo, reason }, header: { 'idempotency-key': idempotencyKey } }).then((response) => response.data)
+}
+
 export const getWalletBalance = getWalletSummary

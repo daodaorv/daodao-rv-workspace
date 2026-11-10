@@ -30,6 +30,7 @@
       <view class="balance-actions">
         <button class="action-btn primary" @tap="handleRecharge">充值</button>
         <button class="action-btn" :loading="submittingWithdrawal" @tap="showWithdrawDialog">申请提现</button>
+        <button class="action-btn" @tap="applyRechargeRefund">充值退款</button>
       </view>
 
       <text class="balance-tip">余额可用于订单支付、营地预订等场景。</text>
@@ -160,6 +161,8 @@ import {
   getWalletTransfer,
   requestWechatMerchantTransfer,
   rechargeWallet,
+  previewWalletRechargeRefund,
+  requestWalletRechargeRefund,
   type WalletSummary,
   type WalletTransaction,
   type WalletWithdrawalAccountType
@@ -277,6 +280,34 @@ function handleRecharge() {
       }
     }
   })
+}
+
+async function applyRechargeRefund() {
+  const input = await new Promise<string | null>((resolve) => {
+    uni.showModal({ title: '充值退款', editable: true, placeholderText: '请输入原充值支付单号', success: (result) => resolve(result.confirm ? (result.content || '').trim() : null), fail: () => resolve(null) })
+  })
+  if (!input) return
+  try {
+    uni.showLoading({ title: '核算退款金额...' })
+    const preview = await previewWalletRechargeRefund(input)
+    uni.hideLoading()
+    if (preview.blockedReason && preview.channelRefundAmount <= 0 && preview.bonusToReclaim <= 0) {
+      showToast(preview.blockedReason)
+      return
+    }
+    const confirmed = await new Promise<boolean>((resolve) => {
+      uni.showModal({ title: '确认充值退款', content: `原路退款本金 ¥${preview.channelRefundAmount.toFixed(2)}，回收充值奖励 ¥${preview.bonusToReclaim.toFixed(2)}。已消费金额不重复退款。`, success: (result) => resolve(result.confirm), fail: () => resolve(false) })
+    })
+    if (!confirmed) return
+    uni.showLoading({ title: '提交退款申请...' })
+    await requestWalletRechargeRefund(input, '用户申请充值退款')
+    uni.hideLoading()
+    showToast('充值退款申请已提交，等待审核')
+    await loadWalletPage()
+  } catch (error) {
+    uni.hideLoading()
+    showToast(error instanceof Error ? error.message : '充值退款申请失败')
+  }
 }
 
 function showWithdrawDialog() {

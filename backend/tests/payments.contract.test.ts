@@ -352,7 +352,7 @@ describe('payments contract', () => {
       code: 0,
       message: 'success',
       data: {
-        balance: 3540,
+        balance: 5000 - createdOrder.actualAmount,
         totalExpense: createdOrder.actualAmount
       }
     })

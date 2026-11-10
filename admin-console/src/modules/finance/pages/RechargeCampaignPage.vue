@@ -1,36 +1,40 @@
 <template>
-  <div class="page">
-    <section class="toolbar">
-      <div><p class="eyebrow">钱包资金</p><h2>充值奖励方案</h2><p class="muted">配置充值本金、奖励额度和生效时间；已生效方案只影响新充值。</p></div>
-      <div class="toolbar__actions"><el-button type="primary" @click="openCreate">新增方案</el-button><el-button @click="load">刷新</el-button></div>
-    </section>
-    <el-table v-loading="loading" :data="rows" border>
-      <el-table-column prop="name" label="方案" min-width="180" />
-      <el-table-column label="门槛" width="120"><template #default="{ row }">¥{{ (row.thresholdAmount / 100).toFixed(2) }}</template></el-table-column>
-      <el-table-column label="奖励" width="120"><template #default="{ row }">{{ row.rewardType === 'percentage' ? `${row.rewardAmount}%` : `¥${(row.rewardAmount / 100).toFixed(2)}` }}</template></el-table-column>
-      <el-table-column prop="status" label="状态" width="110" />
-      <el-table-column label="操作" width="220"><template #default="{ row }"><el-button link @click="setStatus(row, row.status === 'published' ? 'paused' : 'published')">{{ row.status === 'published' ? '暂停' : '发布' }}</el-button><el-button link type="info" @click="setStatus(row, 'ended')">结束</el-button></template></el-table-column>
-    </el-table>
-    <el-dialog v-model="visible" title="新增充值奖励方案" width="520px">
-      <el-form label-width="110px"><el-form-item label="方案名称"><el-input v-model="form.name" /></el-form-item><el-form-item label="充值门槛（元）"><el-input-number v-model="form.threshold" :min="1" :precision="2" /></el-form-item><el-form-item label="奖励类型"><el-select v-model="form.rewardType"><el-option label="固定金额" value="fixed" /><el-option label="百分比" value="percentage" /></el-select></el-form-item><el-form-item label="奖励值"><el-input-number v-model="form.reward" :min="0.01" :precision="2" /></el-form-item><el-form-item label="开始时间"><el-date-picker v-model="form.startsAt" type="datetime" /></el-form-item></el-form>
-      <template #footer><el-button @click="visible = false">取消</el-button><el-button type="primary" :loading="saving" @click="create">保存</el-button></template>
-    </el-dialog>
+  <div class="page recharge-campaign-page">
+    <section class="toolbar"><div><p class="eyebrow">钱包运营</p><h2>充值奖励与资金台账</h2><p class="muted">奖励方案只影响发布后的新充值；已成功充值的方案快照不可修改。</p></div><div class="toolbar__actions"><el-button v-if="activeTab === 'campaigns' && canManage" type="primary" @click="openCreate">新增方案</el-button><el-button :loading="loading" @click="loadActive">刷新</el-button></div></section>
+    <el-alert v-if="errorMessage" type="error" :closable="false" :title="errorMessage" class="mb-12" />
+    <el-tabs v-model="activeTab" @tab-change="loadActive">
+      <el-tab-pane label="充值奖励方案" name="campaigns"><el-table v-loading="loading" :data="rows" border empty-text="暂无充值奖励方案"><el-table-column prop="name" label="方案" min-width="180" /><el-table-column label="门槛" width="120"><template #default="{ row }">{{ money(row.thresholdAmount) }}</template></el-table-column><el-table-column label="奖励" width="120"><template #default="{ row }">{{ row.rewardType === 'percentage' ? `${row.rewardAmount}%` : money(row.rewardAmount) }}</template></el-table-column><el-table-column label="生效时间" min-width="180"><template #default="{ row }">{{ formatDate(row.startsAt) }}<span v-if="row.endsAt"> 至 {{ formatDate(row.endsAt) }}</span></template></el-table-column><el-table-column label="状态" width="110"><template #default="{ row }"><el-tag :type="statusType(row.status)">{{ statusText(row.status) }}</el-tag></template></el-table-column><el-table-column label="操作" width="220" fixed="right"><template #default="{ row }"><el-button v-if="canManage && ['draft','paused'].includes(row.status)" link @click="setStatus(row, 'published')">发布</el-button><el-button v-if="canManage && row.status === 'published'" link type="warning" @click="setStatus(row, 'paused')">暂停</el-button><el-button v-if="canManage && ['published','paused'].includes(row.status)" link type="info" @click="setStatus(row, 'ended')">结束</el-button><span v-if="row.status === 'published'" class="muted">已锁定快照</span></template></el-table-column></el-table></el-tab-pane>
+      <el-tab-pane label="钱包资金台账" name="ledger"><el-form inline class="filters"><el-select v-model="ledgerFilter" clearable placeholder="资金分类" @change="loadLedger"><el-option label="充值本金" value="recharge_principal" /><el-option label="充值奖励" value="recharge_bonus" /><el-option label="分润" value="commission" /></el-select><el-input v-model="accountFilter" clearable placeholder="用户账号 ID" @keyup.enter="loadLedger" /><el-button @click="loadLedger">查询</el-button></el-form><el-table v-loading="loading" :data="ledgerRows" border empty-text="暂无钱包资金流水"><el-table-column prop="createdAt" label="时间" min-width="170" /><el-table-column prop="type" label="流水类型" width="120" /><el-table-column label="资金分类" width="130"><template #default="{ row }">{{ fundingText(row) }}</template></el-table-column><el-table-column prop="source" label="来源" min-width="150" /><el-table-column label="金额" width="120"><template #default="{ row }">{{ money(row.amount) }}</template></el-table-column><el-table-column label="余额" width="120"><template #default="{ row }">{{ money(row.balanceAfter) }}</template></el-table-column><el-table-column prop="relatedId" label="关联业务" min-width="180" /><el-table-column prop="description" label="说明" min-width="220" /></el-table></el-tab-pane>
+      <el-tab-pane label="充值退款台账" name="refunds"><el-alert title="此处仅展示充值退款记录；租赁、营地和旅游订单退款仍在各自订单退款台账中处理。" type="info" :closable="false" class="mb-12" /><el-form inline class="filters"><el-select v-model="refundStatus" clearable placeholder="退款状态" @change="loadRefunds"><el-option label="待审核" value="pending" /><el-option label="处理中" value="processing" /><el-option label="已成功" value="succeeded" /><el-option label="已驳回" value="rejected" /></el-select><el-input v-model="refundPaymentNo" clearable placeholder="原充值支付单号" @keyup.enter="loadRefunds" /><el-button @click="loadRefunds">查询</el-button></el-form><el-table v-loading="loading" :data="refundRows" border empty-text="暂无充值退款记录"><el-table-column prop="refundNo" label="退款单号" min-width="170" /><el-table-column prop="paymentNo" label="原充值支付单" min-width="170" /><el-table-column label="原路退款本金" width="130"><template #default="{ row }">{{ money(row.amount) }}</template></el-table-column><el-table-column label="类型" width="130"><template #default>充值退款</template></el-table-column><el-table-column prop="status" label="状态" width="110" /><el-table-column prop="reason" label="原因" min-width="220" /><el-table-column prop="createdAt" label="申请时间" min-width="170" /></el-table></el-tab-pane>
+    </el-tabs>
+    <el-dialog v-model="visible" title="新增充值奖励方案" width="520px" :close-on-click-modal="false"><el-form label-width="110px"><el-form-item label="方案名称" required><el-input v-model="form.name" maxlength="80" /></el-form-item><el-form-item label="充值门槛（元）" required><el-input-number v-model="form.threshold" :min="0.01" :precision="2" /></el-form-item><el-form-item label="奖励类型" required><el-select v-model="form.rewardType"><el-option label="固定金额" value="fixed" /><el-option label="百分比" value="percentage" /></el-select></el-form-item><el-form-item :label="form.rewardType === 'percentage' ? '奖励比例（%）' : '奖励金额（元）'" required><el-input-number v-model="form.reward" :min="0.01" :max="form.rewardType === 'percentage' ? 100 : undefined" :precision="2" /></el-form-item><el-form-item label="开始时间" required><el-date-picker v-model="form.startsAt" type="datetime" value-format="YYYY-MM-DDTHH:mm:ssZ" /></el-form-item><el-alert title="发布后不能修改门槛、奖励和生效时间；如需调整请新建方案。" type="warning" :closable="false" /></el-form><template #footer><el-button @click="visible = false">取消</el-button><el-button type="primary" :loading="saving" :disabled="!canManage" @click="create">保存草稿</el-button></template></el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
+import { ElMessage } from 'element-plus'
+import { useAuthStore } from '@/stores/auth'
+import { fetchAdminFinanceRefunds, fetchAdminWalletTransactions } from '@/api/finance'
+import type { AdminFinanceRefundRecord, AdminWalletTransactionRecord } from '@/api/types/finance'
 import { request } from '@/api/http'
-
-type Campaign = { id: string; name: string; thresholdAmount: number; rewardType: string; rewardAmount: number; status: string }
-const rows = ref<Campaign[]>([])
-const loading = ref(false)
-const saving = ref(false)
-const visible = ref(false)
-const form = reactive({ name: '', threshold: 1000, rewardType: 'fixed', reward: 300, startsAt: new Date() })
-async function load() { loading.value = true; try { rows.value = await request<Campaign[]>('/admin/v1/finance/wallet-recharge-campaigns') } finally { loading.value = false } }
-function openCreate() { Object.assign(form, { name: '', threshold: 1000, rewardType: 'fixed', reward: 300, startsAt: new Date() }); visible.value = true }
-async function create() { saving.value = true; try { await request('/admin/v1/finance/wallet-recharge-campaigns', { method: 'POST', body: JSON.stringify({ name: form.name, thresholdCents: Math.round(form.threshold * 100), rewardType: form.rewardType, rewardCents: form.rewardType === 'fixed' ? Math.round(form.reward * 100) : form.reward, startsAt: form.startsAt.toISOString() }) }); visible.value = false; await load() } finally { saving.value = false } }
-async function setStatus(row: Campaign, status: string) { await request(`/admin/v1/finance/wallet-recharge-campaigns/${row.id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) }); await load() }
-onMounted(load)
+type Campaign = { id: string; name: string; thresholdAmount: number; rewardType: string; rewardAmount: number; status: string; startsAt?: string; endsAt?: string | null }
+const auth = useAuthStore(), canManage = computed(() => auth.hasPermission('finance.wallet_campaigns.manage') || auth.hasPermission('finance.view'))
+const activeTab = ref('campaigns'), loading = ref(false), saving = ref(false), visible = ref(false), errorMessage = ref('')
+const rows = ref<Campaign[]>([]), ledgerRows = ref<AdminWalletTransactionRecord[]>([]), refundRows = ref<AdminFinanceRefundRecord[]>([]), ledgerFilter = ref(''), accountFilter = ref(''), refundStatus = ref(''), refundPaymentNo = ref('')
+const form = reactive({ name: '', threshold: 1000, rewardType: 'fixed', reward: 300, startsAt: new Date().toISOString() })
+const money = (cents: number | null | undefined) => `¥${(Number(cents || 0) / 100).toFixed(2)}`
+const formatDate = (value?: string | null) => value ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : '--'
+const statusText = (value: string) => ({ draft: '草稿', published: '已发布', paused: '已暂停', ended: '已结束' }[value] || value)
+const statusType = (value: string) => value === 'published' ? 'success' : value === 'ended' ? 'info' : value === 'paused' ? 'warning' : ''
+const fundingText = (row: AdminWalletTransactionRecord) => ({ recharge_principal: '充值本金', recharge_bonus: '充值奖励', commission: '分润' }[String((row as unknown as { fundingType?: string }).fundingType || row.source)] || '其他资金')
+async function loadCampaigns() { rows.value = await request<Campaign[]>('/admin/v1/finance/wallet-recharge-campaigns') }
+async function loadLedger() { ledgerRows.value = (await fetchAdminWalletTransactions({ source: ledgerFilter.value || undefined, accountId: accountFilter.value || undefined, page: 1, pageSize: 100 })).transactions }
+async function loadRefunds() { refundRows.value = (await fetchAdminFinanceRefunds({ status: refundStatus.value || undefined, paymentNo: refundPaymentNo.value || undefined, page: 1, pageSize: 100 })).refunds.filter(row => /充值/.test(row.reason || '') || String(row.payment?.['businessType'] || '') === 'wallet_recharge') }
+async function loadActive() { loading.value = true; errorMessage.value = ''; try { if (activeTab.value === 'campaigns') await loadCampaigns(); else if (activeTab.value === 'ledger') await loadLedger(); else await loadRefunds() } catch (error) { errorMessage.value = error instanceof Error ? error.message : '钱包运营台账加载失败' } finally { loading.value = false } }
+function openCreate() { Object.assign(form, { name: '', threshold: 1000, rewardType: 'fixed', reward: 300, startsAt: new Date().toISOString() }); visible.value = true }
+async function create() { const name = form.name.trim(); if (!name) return ElMessage.warning('请填写方案名称'); const thresholdCents = Math.round(form.threshold * 100); const rewardCents = form.rewardType === 'fixed' ? Math.round(form.reward * 100) : form.reward; if (rows.value.some(row => row.status === 'published' && row.thresholdAmount === thresholdCents && row.rewardType === form.rewardType && row.rewardAmount === rewardCents)) return ElMessage.warning('已存在相同的生效方案，请勿重复创建'); saving.value = true; try { await request('/admin/v1/finance/wallet-recharge-campaigns', { method: 'POST', body: JSON.stringify({ name, thresholdCents, rewardType: form.rewardType, rewardCents, startsAt: new Date(form.startsAt).toISOString() }) }); visible.value = false; ElMessage.success('充值奖励方案已保存为草稿'); await loadCampaigns() } catch (error) { ElMessage.error(error instanceof Error ? error.message : '方案保存失败') } finally { saving.value = false } }
+async function setStatus(row: Campaign, status: string) { if (row.status === 'published' && status === 'ended') return ElMessage.warning('已发布方案请先暂停后再结束'); try { await request(`/admin/v1/finance/wallet-recharge-campaigns/${encodeURIComponent(row.id)}/status`, { method: 'PATCH', body: JSON.stringify({ status }) }); ElMessage.success(`方案已${statusText(status)}`); await loadCampaigns() } catch (error) { ElMessage.error(error instanceof Error ? error.message : '方案状态更新失败') } }
+onMounted(loadActive)
 </script>
+<style scoped>.mb-12{margin-bottom:12px}.filters{margin:14px 0}.toolbar__actions{display:flex;gap:8px;align-items:center}</style>

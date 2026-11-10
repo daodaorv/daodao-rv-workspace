@@ -115,10 +115,10 @@ export async function prepareOnlinePayment(provider: PaymentProvider, authCode?:
   provider: PaymentProvider; appId: string; merchantId: string; payerId: string
   create(paymentNo: string, amount: number): Promise<Record<string, string>>
 }> {
-  if (!authCode) throw paymentError('请在对应小程序内重新授权支付')
   if (provider === 'wechat') {
     const config = await wechatConfig()
     if (!config.enabled) throw paymentError('微信支付尚未开通', 503)
+    if (!authCode) throw paymentError('请在对应小程序内重新授权支付')
     const notifyUrl = httpsCallback(new URL('/api/v1/payments/notify/wechat', config.callbackOrigin).toString(), provider)
     const query = new URLSearchParams({ appid: config.appId, secret: config.appSecret, js_code: authCode, grant_type: 'authorization_code' })
     const response = await fetch(`https://api.weixin.qq.com/sns/jscode2session?${query}`, { signal: AbortSignal.timeout(10000) })
@@ -143,6 +143,7 @@ export async function prepareOnlinePayment(provider: PaymentProvider, authCode?:
   if (!payment.enabled || payment.channelMode !== 'direct') throw paymentError('在线支付尚未开通，请选择其他支付方式', 503)
   const config = await alipayConfig()
   if (!config.enabled) throw paymentError('支付宝支付尚未开通', 503)
+  if (!authCode) throw paymentError('请在对应小程序内重新授权支付')
   const notifyUrl = httpsCallback(config.notifyUrl, provider)
   const identity = await config.sdk.exec('alipay.system.oauth.token', { grantType: 'authorization_code', code: authCode }, { validateSign: true })
   const payerId = identity.openId || identity.userId
