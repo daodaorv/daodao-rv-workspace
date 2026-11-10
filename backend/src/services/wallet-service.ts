@@ -681,20 +681,18 @@ export async function adminWalletRechargeReversal(tx: Prisma.TransactionClient, 
   await tx.$queryRaw`SELECT id FROM WalletTransaction WHERE id = ${input.transactionId} FOR UPDATE`
   const original = await tx.walletTransaction.findUnique({ where: { id: input.transactionId } })
   if (!original || !['RECHARGE', 'RECHARGE_ADMIN'].includes(original.source) || original.status !== 'success') throw new Error('原充值流水不存在或不可冲正')
-  const existing = await tx.walletTransaction.findFirst({ where: { accountId: original.accountId, relatedType: 'wallet_recharge_reversal', relatedId: input.idempotencyKey } })
+  const existing = await tx.walletTransaction.findFirst({ where: { accountId: original.accountId, relatedType: 'wallet_recharge_reversal', relatedId: original.id, source: 'RECHARGE_REVERSAL', status: 'success' } })
   if (existing) {
     if (existing.amount !== original.amount || existing.description !== input.reason) throw new Error('幂等键已用于其他冲正操作')
     return existing
   }
-  const prior = await tx.walletTransaction.findFirst({ where: { accountId: original.accountId, source: 'RECHARGE_REVERSAL', relatedType: 'wallet_recharge_reversal', status: 'success' } })
-  if (prior) throw new Error('该充值已冲正，不能重复处理')
   await tx.$queryRaw`SELECT id FROM Account WHERE id = ${original.accountId} FOR UPDATE`
   const account = await tx.account.findUnique({ where: { id: original.accountId }, select: { balance: true } })
   if (!account || account.balance < original.amount) throw new Error('账户余额不足，不能冲正充值')
   const balanceAfter = account.balance - original.amount
   await tx.account.update({ where: { id: original.accountId }, data: { balance: balanceAfter } })
   return createWalletTransaction(tx, { accountId: original.accountId, type: 'EXPENSE', source: 'RECHARGE_REVERSAL', status: 'success', amount: original.amount,
-    balanceAfter, description: input.reason, relatedType: 'wallet_recharge_reversal', relatedId: input.idempotencyKey })
+    balanceAfter, description: input.reason, relatedType: 'wallet_recharge_reversal', relatedId: original.id })
 }
 
 export async function applyWalletPaymentRefund(
