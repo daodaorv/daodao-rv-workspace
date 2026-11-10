@@ -180,15 +180,16 @@ export async function getWalletAvailability(tx: WalletClient, accountId: string)
 
   const pendingWithdrawalCents = pendingWithdrawalAmount._sum.amount ?? 0
 
+  const reconciledBalance = funding.balance === account.balance ? account.balance : Math.max(funding.balance, account.balance)
   return {
-    balance: funding.balance || account.balance,
+    balance: reconciledBalance,
     principalBalance: funding.principal,
     bonusBalance: funding.bonus,
     commissionBalance: funding.commission,
     withdrawableCommission: Math.max(funding.withdrawableCommission - manualFrozenAmount - pendingWithdrawalCents, 0),
     pendingWithdrawalAmount: pendingWithdrawalCents,
     manualFrozenAmount,
-    availableBalance: Math.max((funding.balance || account.balance) - manualFrozenAmount, 0),
+    availableBalance: Math.max(reconciledBalance - manualFrozenAmount, 0),
     frozenAmount: pendingWithdrawalCents + manualFrozenAmount
   }
 }

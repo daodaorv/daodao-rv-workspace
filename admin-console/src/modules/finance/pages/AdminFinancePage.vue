@@ -1257,11 +1257,11 @@ async function reviewRefund(row: AdminFinanceRefundRecord, action: 'approve' | '
   let confirmed = false
   try {
     await ElMessageBox.confirm(
-      `该操作会${isApprove ? '通过' : '驳回'}退款单 ${row.refundNo || row.id || '-'}，金额 ${row.amount || 0} 元。请确认退款审核材料已复核。`,
-      `${isApprove ? '通过' : '驳回'}退款审核二次确认`,
+      `该操作会${isApprove ? '同意' : '拒绝'}退款单 ${row.refundNo || row.id || '-'}，金额 ${row.amount || 0} 元。请确认退款审核材料已复核。`,
+      `${isApprove ? '同意退款' : '拒绝退款'}二次确认`,
       {
         type: 'warning',
-        confirmButtonText: isApprove ? '确认通过' : '确认驳回',
+        confirmButtonText: isApprove ? '同意退款' : '拒绝退款',
         cancelButtonText: '取消'
       }
     )
@@ -1287,7 +1287,7 @@ async function reviewRefund(row: AdminFinanceRefundRecord, action: 'approve' | '
   refundSubmitting.value = true
   try {
     await reviewAdminFinanceRefund(plan.payload)
-    ElMessage.success(isApprove ? '退款已通过' : '退款已驳回')
+    ElMessage.success(isApprove ? '已同意退款' : '已拒绝退款')
     await loadAll()
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : '退款审核失败')

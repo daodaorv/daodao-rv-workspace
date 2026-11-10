@@ -82,7 +82,15 @@ export async function creditWalletFunding(tx: Tx, input: {
 export async function consumeWalletFunds(tx: Tx, input: { accountId: string; amount: number; relatedType: string; relatedId: string; description: string }) {
   assertCents(input.amount)
   await tx.$queryRaw`SELECT id FROM Account WHERE id = ${input.accountId} FOR UPDATE`
-  const lots = await tx.walletFundingLot.findMany({ where: { accountId: input.accountId, status: 'active', remainingAmount: { gt: 0 } }, orderBy: [{ fundingType: 'asc' }, { createdAt: 'asc' }] })
+  const account = await tx.account.findUniqueOrThrow({ where: { id: input.accountId }, select: { balance: true } })
+  let lots = await tx.walletFundingLot.findMany({ where: { accountId: input.accountId, status: 'active', remainingAmount: { gt: 0 } }, orderBy: [{ fundingType: 'asc' }, { createdAt: 'asc' }] })
+  const lotBalance = lots.reduce((sum, lot) => sum + lot.remainingAmount, 0)
+  if (account.balance > lotBalance) {
+    const gap = account.balance - lotBalance
+    const legacyLot = await tx.walletFundingLot.create({ data: { accountId: input.accountId, fundingType: FUNDING_TYPES.PRINCIPAL, sourceType: 'legacy_reconciled_balance', sourceId: input.accountId, originalAmount: gap, remainingAmount: gap, refundableAmount: 0, withdrawableAmount: 0, status: 'active', metadata: { reason: '检测到历史余额高于资金批次，消费前自动补齐未分类本金' } } })
+    await tx.walletFundingMovement.create({ data: { accountId: input.accountId, lotId: legacyLot.id, movementType: 'credit', amount: gap, relatedType: 'legacy_reconciled_balance', relatedId: input.accountId, description: '历史钱包余额未分类资金补齐' } })
+    lots = [...lots, legacyLot]
+  }
   const priority = [FUNDING_TYPES.PRINCIPAL, FUNDING_TYPES.BONUS, FUNDING_TYPES.COMMISSION]
   lots.sort((a, b) => priority.indexOf(a.fundingType as FundingType) - priority.indexOf(b.fundingType as FundingType) || a.createdAt.getTime() - b.createdAt.getTime())
   let remaining = input.amount

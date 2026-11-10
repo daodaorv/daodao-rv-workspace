@@ -164,11 +164,25 @@ export function registerFinancePostV1FinanceRefundsRoute(app: FastifyInstance) {
         }
       })
 
+      const unifiedPayment = await app.prisma.businessOnlinePayment.findUnique({ where: { paymentNo: body.paymentNo }, select: { businessType: true } })
+      if (unifiedPayment?.businessType === 'wallet') {
+        throw createHttpError(409, '该笔是钱包充值退款，请在用户中心审核，审核通过后系统会自动提交原路退款；无需在财务中心重复创建退款单')
+      }
+
       if (!payment) {
         throw createHttpError(404, 'payment not found')
       }
       if (payment.status !== 'success') {
-        throw createHttpError(409, 'only successful payments can be refunded')
+        throw createHttpError(409, '只有已支付成功的支付单才能退款')
+      }
+
+      const existingOpenRefund = await app.prisma.paymentRefund.findFirst({
+        where: { paymentId: payment.id, status: { in: ['pending', 'approved', 'submitting', 'processing'] } },
+        include: refundInclude,
+        orderBy: { createdAt: 'desc' }
+      })
+      if (existingOpenRefund && existingOpenRefund.amount === amount) {
+        return success(toRefundPayload(existingOpenRefund))
       }
 
       const remainingAmount = await getRemainingRefundableAmount(app.prisma, {
@@ -177,7 +191,9 @@ export function registerFinancePostV1FinanceRefundsRoute(app: FastifyInstance) {
       })
 
       if (amount > remainingAmount) {
-        throw createHttpError(409, 'refund amount exceeds remaining refundable amount')
+        throw createHttpError(409, existingOpenRefund
+          ? `该支付单已有退款单 ${existingOpenRefund.refundNo} 处理中，请勿重复创建`
+          : '退款金额超过该支付单剩余可退款金额，请勿重复提交退款')
       }
 
       const refund = await app.prisma.$transaction(async (tx) => {
@@ -187,7 +203,10 @@ export function registerFinancePostV1FinanceRefundsRoute(app: FastifyInstance) {
           paymentAmount: payment.amount
         })
         if (amount > remainingUnderLock) {
-          throw createHttpError(409, 'refund amount exceeds remaining refundable amount')
+          const lockedExisting = await tx.paymentRefund.findFirst({ where: { paymentId: payment.id, status: { in: ['pending', 'approved', 'submitting', 'processing'] } }, orderBy: { createdAt: 'desc' }, select: { refundNo: true } })
+          throw createHttpError(409, lockedExisting
+            ? `该支付单已有退款单 ${lockedExisting.refundNo} 处理中，请勿重复创建`
+            : '退款金额超过该支付单剩余可退款金额，请勿重复提交退款')
         }
         const created = await tx.paymentRefund.create({
           data: {
