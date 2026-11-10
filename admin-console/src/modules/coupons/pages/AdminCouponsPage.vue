@@ -66,7 +66,7 @@
       <el-table-column label="状态" width="110">
         <template #default="{ row }">
           <el-tag :type="row.status === 'active' ? 'success' : row.status === 'paused' ? 'warning' : 'info'">
-            {{ row.statusText || row.status }}
+            {{ row.statusText || couponStatusLabel(row.status) }}
           </el-tag>
         </template>
       </el-table-column>
@@ -221,6 +221,7 @@ const coupons = ref<AdminCouponRecord[]>([])
 const keyword = ref('')
 const categoryFilter = ref('all')
 const statusFilter = ref('all')
+const couponStatusLabel = (status?: string | null) => ({ draft: '草稿', pending: '待发布', active: '已发布', paused: '已暂停', inactive: '已停用', archived: '已归档', voided: '已作废' } as Record<string, string>)[status || ''] || (status ? `未知状态（${status}）` : '未设置')
 const lifecycleReason = ref('')
 const loading = ref(false)
 const errorMessage = ref('')

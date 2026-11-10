@@ -44,7 +44,7 @@
         <template v-if="selectedConversation">
           <section class="context-card"><p class="eyebrow">客户来源</p><h3>{{ selectedConversation.customerIdentity.displayName || '访客' }}</h3><dl><dt>来源</dt><dd>{{ channelLabel(selectedConversation.customerIdentity.channel) }}</dd><dt>手机号</dt><dd>{{ selectedConversation.customerIdentity.phone || selectedConversation.customerIdentity.account?.phone || '--' }}</dd><dt>身份标识</dt><dd class="breakable">{{ selectedConversation.customerIdentity.externalId }}</dd></dl></section>
 
-          <section class="context-card inquiry-card"><div class="card-heading"><div><p class="eyebrow">Inquiry</p><h3>咨询需求</h3></div><el-tag>{{ inquiryDraft.status === 'confirmed' ? '已确认' : inquiryDraft.status === 'cancelled' ? '已取消' : '收集中' }}</el-tag></div>
+          <section class="context-card inquiry-card"><div class="card-heading"><div><p class="eyebrow">咨询需求</p><h3>咨询需求</h3></div><el-tag>{{ inquiryDraft.status === 'confirmed' ? '已确认' : inquiryDraft.status === 'cancelled' ? '已取消' : '收集中' }}</el-tag></div>
             <el-form label-position="top">
               <el-form-item label="类型"><el-select v-model="inquiryDraft.type"><el-option label="租车咨询" value="rental" /><el-option label="营地咨询" value="campsite" /><el-option label="旅游咨询" value="tour" /><el-option label="其他" value="general" /></el-select></el-form-item>
               <el-form-item label="摘要"><el-input v-model="inquiryDraft.summary" type="textarea" :rows="2" /></el-form-item>

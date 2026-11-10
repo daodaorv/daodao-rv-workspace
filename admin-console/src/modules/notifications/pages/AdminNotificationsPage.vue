@@ -166,7 +166,7 @@
               </label>
               <label class="field">
                 <span>渠道</span>
-                <el-input v-model="sendDraft.channel" clearable placeholder="in_app" />
+                <el-input v-model="sendDraft.channel" clearable placeholder="站内通知" />
               </label>
             </div>
             <label class="field">
