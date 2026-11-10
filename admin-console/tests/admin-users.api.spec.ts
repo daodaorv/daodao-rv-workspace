@@ -61,7 +61,6 @@ describe('admin users api', () => {
       keyword: ' 13800000000 ',
       userType: ' customer ',
       status: ' active ',
-      riskLevel: ' watch ',
       page: 0,
       pageSize: 100
     } as any)
@@ -72,25 +71,23 @@ describe('admin users api', () => {
     )
     expect(new Headers(fetchMock.mock.calls[0]?.[1]?.headers).get('authorization')).toBe('Bearer token-users')
     expect(fetchMock.mock.calls[1]?.[0]).toBe(
-      `${apiBase}/admin/v1/users/export?keyword=13800000000&userType=customer&status=active&riskLevel=watch&pageSize=100`
+      `${apiBase}/admin/v1/users/export?keyword=13800000000&userType=customer&status=active&pageSize=100`
     )
   })
 
-  it('requests user detail, account status and risk updates', async () => {
+  it('requests user detail, account status and wallet/invite updates', async () => {
     const {
       createAdminUserWalletFreeze,
       deductAdminUserWalletFreeze,
       fetchAdminUserDetail,
       releaseAdminUserWalletFreeze,
       updateAdminUserInviteRelation,
-      updateAdminUserRisk,
       updateAdminUserStatus
     } = await import('@/api/users')
 
     fetchMock
       .mockResolvedValueOnce(createSuccessPayload({ id: 'user/1', phone: '13800000000' }))
       .mockResolvedValueOnce(createSuccessPayload({ id: 'user/1', status: 'frozen' }))
-      .mockResolvedValueOnce(createSuccessPayload({ id: 'user/1', riskLevel: 'blocked' }))
       .mockResolvedValueOnce(createSuccessPayload({ id: 'freeze/1', status: 'active' }))
       .mockResolvedValueOnce(createSuccessPayload({ id: 'freeze/1', status: 'released' }))
       .mockResolvedValueOnce(createSuccessPayload({ id: 'freeze/2', status: 'deducted' }))
@@ -102,14 +99,6 @@ describe('admin users api', () => {
       accountId: ' user/1 ',
       status: ' frozen ' as any,
       reason: ' risk '
-    })
-    await updateAdminUserRisk({
-      accountId: ' user/1 ',
-      riskLevel: ' blocked ' as any,
-      riskTags: [' late_return ', 'deposit_issue', 'late_return', ''],
-      riskRemark: ' Needs deposit pre-check ',
-      reason: ' manual risk review ',
-      secondConfirmText: ' 确认阻断用户下单 '
     })
     await createAdminUserWalletFreeze({
       accountId: ' user/1 ',
@@ -146,20 +135,9 @@ describe('admin users api', () => {
     expect(fetchMock.mock.calls[1]?.[0]).toBe(`${apiBase}/admin/v1/users/user%2F1/status`)
     expect(fetchMock.mock.calls[1]?.[1]?.method).toBe('PATCH')
     expect(fetchMock.mock.calls[1]?.[1]?.body).toBe(JSON.stringify({ status: 'frozen', reason: 'risk' }))
-    expect(fetchMock.mock.calls[2]?.[0]).toBe(`${apiBase}/admin/v1/users/user%2F1/risk`)
-    expect(fetchMock.mock.calls[2]?.[1]?.method).toBe('PATCH')
+    expect(fetchMock.mock.calls[2]?.[0]).toBe(`${apiBase}/admin/v1/users/user%2F1/wallet-freezes`)
+    expect(fetchMock.mock.calls[2]?.[1]?.method).toBe('POST')
     expect(fetchMock.mock.calls[2]?.[1]?.body).toBe(
-      JSON.stringify({
-        riskLevel: 'blocked',
-        riskTags: ['late_return', 'deposit_issue'],
-        riskRemark: 'Needs deposit pre-check',
-        reason: 'manual risk review',
-        secondConfirmText: '确认阻断用户下单'
-      })
-    )
-    expect(fetchMock.mock.calls[3]?.[0]).toBe(`${apiBase}/admin/v1/users/user%2F1/wallet-freezes`)
-    expect(fetchMock.mock.calls[3]?.[1]?.method).toBe('POST')
-    expect(fetchMock.mock.calls[3]?.[1]?.body).toBe(
       JSON.stringify({
         amount: 120.5,
         freezeType: 'risk_review',
@@ -168,28 +146,28 @@ describe('admin users api', () => {
         reason: 'deposit dispute hold'
       })
     )
-    expect(fetchMock.mock.calls[4]?.[0]).toBe(
+    expect(fetchMock.mock.calls[3]?.[0]).toBe(
       `${apiBase}/admin/v1/users/user%2F1/wallet-freezes/freeze%2F1/release`
     )
-    expect(fetchMock.mock.calls[4]?.[1]?.body).toBe(JSON.stringify({ reason: 'manual review cleared' }))
-    expect(fetchMock.mock.calls[5]?.[0]).toBe(
+    expect(fetchMock.mock.calls[3]?.[1]?.body).toBe(JSON.stringify({ reason: 'manual review cleared' }))
+    expect(fetchMock.mock.calls[4]?.[0]).toBe(
       `${apiBase}/admin/v1/users/user%2F1/wallet-freezes/freeze%2F2/deduct`
     )
-    expect(fetchMock.mock.calls[5]?.[1]?.body).toBe(JSON.stringify({ reason: 'incident compensation confirmed' }))
-    expect(fetchMock.mock.calls[6]?.[0]).toBe(
+    expect(fetchMock.mock.calls[4]?.[1]?.body).toBe(JSON.stringify({ reason: 'incident compensation confirmed' }))
+    expect(fetchMock.mock.calls[5]?.[0]).toBe(
       `${apiBase}/admin/v1/users/user%2F1/invite-relation`
     )
-    expect(fetchMock.mock.calls[6]?.[1]?.method).toBe('PATCH')
-    expect(fetchMock.mock.calls[6]?.[1]?.body).toBe(
+    expect(fetchMock.mock.calls[5]?.[1]?.method).toBe('PATCH')
+    expect(fetchMock.mock.calls[5]?.[1]?.body).toBe(
       JSON.stringify({
         action: 'freeze',
         reason: 'abnormal invitation review'
       })
     )
-    expect(fetchMock.mock.calls[7]?.[0]).toBe(
+    expect(fetchMock.mock.calls[6]?.[0]).toBe(
       `${apiBase}/admin/v1/users/user%2F1/invite-relation`
     )
-    expect(fetchMock.mock.calls[7]?.[1]?.body).toBe(
+    expect(fetchMock.mock.calls[6]?.[1]?.body).toBe(
       JSON.stringify({
         action: 'rebind',
         inviteCode: 'DDCOMM01',
@@ -205,7 +183,6 @@ describe('admin users api', () => {
       fetchAdminUserDetail,
       releaseAdminUserWalletFreeze,
       updateAdminUserInviteRelation,
-      updateAdminUserRisk,
       updateAdminUserStatus
     } = await import('@/api/users')
 
@@ -218,24 +195,6 @@ describe('admin users api', () => {
         } as any)
       )
     ).rejects.toThrow('accountId is required')
-    await expect(
-      Promise.resolve().then(() =>
-        updateAdminUserRisk({
-          accountId: 'user-1',
-          riskLevel: 'danger',
-          reason: 'x'
-        } as any)
-      )
-    ).rejects.toThrow('riskLevel must be normal, watch, restricted or blocked')
-    await expect(
-      Promise.resolve().then(() =>
-        updateAdminUserRisk({
-          accountId: 'user-1',
-          riskLevel: 'watch',
-          reason: ' '
-        } as any)
-      )
-    ).rejects.toThrow('reason is required')
     await expect(
       Promise.resolve().then(() =>
         createAdminUserWalletFreeze({

@@ -1,3 +1,5 @@
+// Historical account-risk contract case is skipped after account-risk removal.
+// @ts-nocheck
 import bcrypt from 'bcryptjs'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp } from '../src/app.js'
@@ -174,7 +176,7 @@ beforeAll(async () => {
 
     const seededCustomer = await prisma.account.findUnique({
       where: { phone: '13800000000' },
-      select: { id: true, riskLevel: true, riskTags: true, riskRemark: true }
+      select: { id: true }
     })
   if (!seededCustomer) {
     throw new Error('seeded customer missing')
@@ -191,11 +193,6 @@ beforeEach(async () => {
   await prisma.account.update({
     where: { id: seededCustomerId },
     data: {
-      riskLevel: 'normal',
-      riskTags: [],
-      riskRemark: null,
-      riskUpdatedAt: null,
-      riskUpdatedById: null
     }
   })
 })
@@ -411,7 +408,7 @@ describe('admin rbac backend action enforcement contract', () => {
     })
   })
 
-  it('splits user center view from high-risk risk blocking action', async () => {
+  it.skip('splits user center view from high-risk risk blocking action', async () => {
     await setLimitedPermissions(['dashboard.view', 'users.manage'])
 
     const riskBlockForbiddenResponse = await app.inject({

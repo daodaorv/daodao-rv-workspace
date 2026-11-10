@@ -7,6 +7,7 @@ import { createHttpError, ensureAdminActionPermission, getAdminDataScope } from 
 import { createAdminAuditLog } from './admin-system.js'
 import {
   adjustAdminMembershipGrowth,
+  grantMembershipForAdmin,
   consumeMembershipEntitlement,
   createAdminMembershipRefund,
   findMembershipPackageById,
@@ -41,6 +42,7 @@ const listBenefitsQuerySchema = z.object({
 const userEntitlementsQuerySchema = z.object({
   keyword: z.string().trim().min(1)
 })
+const manualGrantSchema = z.object({ accountId: z.string().trim().min(1), packageId: z.string().trim().min(1), reason: z.string().trim().min(1).max(300), idempotencyKey: z.string().trim().min(8).max(120) }).strict()
 
 
 const listOrdersQuerySchema = z.object({
@@ -457,6 +459,14 @@ export async function registerAdminMembershipRoutes(app: FastifyInstance) {
     }
 
     return success(payload)
+  })
+
+  app.post('/v1/membership/manual-grants', { preHandler: [app.authenticate] }, async (request, _reply) => {
+    await ensureAdminActionPermission(app, request, 'membership.packages.manage')
+    const body = manualGrantSchema.parse(request.body)
+    const result = await grantMembershipForAdmin(app.prisma, { ...body, operatorId: request.user.sub })
+    await createAdminAuditLog(app, { module: 'membership', action: 'membership.manual_grant', actorId: request.user.sub, targetType: 'account', targetId: body.accountId, reason: body.reason, metadata: { packageId: body.packageId, idempotencyKey: body.idempotencyKey } as Prisma.InputJsonValue })
+    return success({ accountId: body.accountId, packageId: body.packageId, memberStartedAt: result.account.memberStartedAt, memberEndsAt: result.account.memberEndsAt, entitlementIds: result.entitlements.map(item => item.id) })
   })
 
   app.post('/v1/membership/entitlements/:id/consume', { preHandler: [app.authenticate] }, async (request, reply) => {

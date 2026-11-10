@@ -8,7 +8,7 @@ import {
   normalizeRequiredStringParam,
   normalizeReviewActionParam
 } from './params'
-import type { ActionAdminFinanceGuaranteeParams, CreateAdminFinanceChannelReconciliationAdjustmentParams, CreateAdminFinanceChannelReconciliationDiffParams, AdminFinanceInviteRewardListPayload, AdminFinanceChannelReconciliationAdjustmentPayload, AdminFinanceChannelReconciliationDiffPayload, AdminFinanceInviteRewardListQuery, AdminFinanceGuaranteeListPayload, AdminFinanceGuaranteeListQuery, AdminFinanceGuaranteeRecord, AdminFinanceOperatingReportPayload, AdminFinanceOperatingReportQuery, AdminFinancePaymentDetailPayload, AdminFinancePaymentListPayload, AdminFinancePaymentListQuery, AdminFinanceReconciliationExportPayload, AdminFinanceReconciliationExportQuery, AdminFinanceReconciliationFileDownloadPayload, AdminFinanceRefundRecord, AdminFinanceRefundListPayload, AdminFinanceRefundListQuery, ReviewAdminFinanceChannelReconciliationDifferenceParams, AdminFinanceChannelReconciliationDifferenceReviewPayload, AdminWalletTransactionListPayload, AdminWalletTransactionListQuery, CreateAdminFinanceGuaranteeParams, CreateAdminFinanceRefundParams, ReviewAdminFinanceRefundParams, SettleAdminFinanceInviteRewardParams } from './types/finance'
+import type { ActionAdminFinanceGuaranteeParams, CreateAdminFinanceChannelReconciliationAdjustmentParams, CreateAdminFinanceChannelReconciliationDiffParams, AdminFinanceInviteRewardListPayload, AdminFinanceChannelReconciliationAdjustmentPayload, AdminFinanceChannelReconciliationDiffPayload, AdminFinanceInviteRewardListQuery, AdminFinanceGuaranteeListPayload, AdminFinanceGuaranteeListQuery, AdminFinanceGuaranteeRecord, AdminFinanceOperatingReportPayload, AdminFinanceOperatingReportQuery, AdminFinancePaymentDetailPayload, AdminFinancePaymentListPayload, AdminFinancePaymentListQuery, AdminFinanceReconciliationExportPayload, AdminFinanceReconciliationExportQuery, AdminFinanceReconciliationFileDownloadPayload, AdminFinanceRefundRecord, AdminFinanceRefundListPayload, AdminFinanceRefundListQuery, ReviewAdminFinanceChannelReconciliationDifferenceParams, AdminFinanceChannelReconciliationDifferenceReviewPayload, AdminWalletTransactionListPayload, AdminWalletTransactionListQuery, CreateAdminFinanceGuaranteeParams, CreateAdminFinanceRefundParams, ReviewAdminFinanceRefundParams, SettleAdminFinanceInviteRewardParams, CreateAdminWalletRechargeParams, CreateAdminWalletReversalParams, AdminWalletAdjustmentResult } from './types/finance'
 import type { AdminInviteRewardRecord } from './types/marketing'
 
 function buildPaymentQuery(params?: AdminFinancePaymentListQuery) {
@@ -270,6 +270,23 @@ export function fetchAdminWalletTransactions(params?: AdminWalletTransactionList
   return request<AdminWalletTransactionListPayload>(
     `/admin/v1/finance/wallet-transactions${buildWalletTransactionQuery(params)}`
   )
+}
+
+export function createAdminWalletRecharge(data: CreateAdminWalletRechargeParams) {
+  const input = data as Partial<CreateAdminWalletRechargeParams> | null | undefined
+  const amount = normalizePositiveAmount(input?.amount)
+  return request<AdminWalletAdjustmentResult>('/admin/v1/finance/wallet/recharges', { method: 'POST', body: JSON.stringify({
+    accountId: normalizeRequiredStringParam(input?.accountId, 'accountId'), amount,
+    reason: normalizeRequiredStringParam(input?.reason, 'reason'), idempotencyKey: normalizeRequiredStringParam(input?.idempotencyKey, 'idempotencyKey')
+  }) })
+}
+
+export function createAdminWalletReversal(data: CreateAdminWalletReversalParams) {
+  const input = data as Partial<CreateAdminWalletReversalParams> | null | undefined
+  return request<AdminWalletAdjustmentResult>('/admin/v1/finance/wallet/reversals', { method: 'POST', body: JSON.stringify({
+    transactionId: normalizeRequiredStringParam(input?.transactionId, 'transactionId'),
+    reason: normalizeRequiredStringParam(input?.reason, 'reason'), idempotencyKey: normalizeRequiredStringParam(input?.idempotencyKey, 'idempotencyKey')
+  }) })
 }
 
 export function exportAdminFinanceReconciliation(params?: AdminFinanceReconciliationExportQuery) {

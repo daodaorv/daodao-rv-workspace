@@ -23,3 +23,10 @@
 - 验证：admin-console API 测试、前端类型检查；后端创建 schema 与 Prisma 关系写入已接入。
 - 兼容边界：既有套餐/权益 PATCH 编辑和会员订单、退款、权益核销流程保持不变。
 - 回滚：移除新增 POST 接口和新增表单，不影响既有记录。
+# 会员中心模块变更记录
+
+## 2026-11-10：管理员手工授予会员
+
+- 新增 `POST /api/admin/v1/membership/manual-grants`，按套餐为指定账号开通会员并发放套餐权益。
+- 使用 `membership.packages.manage` 权限、原因和幂等键；不创建伪造支付订单，来源统一为 `admin_manual`，并写入审计日志。
+- 重复幂等请求返回原授予结果，不重复发放权益。

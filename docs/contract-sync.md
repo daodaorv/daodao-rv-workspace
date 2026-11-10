@@ -1214,6 +1214,8 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
 
 ### 4.32 2026-05-29 用户风险下单闸门第一版
 
+> 历史记录：2026-11-10 已按开发阶段直接调整原则删除本节所述用户账号风险字段、服务和下单闸门。当前账号限制统一使用 `Account.status`；本历史记录仅用于追溯，不构成现行契约。
+
 本轮继续推进“生产财务与风险闭环”，把 PC 管理端已有用户风险等级接入用户侧创建订单/预订入口：
 
 - 后端新增 `evaluateAccountOrderCreationRisk`，统一读取 `Account.status`、`riskLevel` 和 `riskTags`。

@@ -175,6 +175,10 @@
       </el-tab-pane>
 
       <el-tab-pane label="钱包流水">
+        <div class="wallet-adjustment-toolbar">
+          <el-button v-if="canRunFinanceAction('finance.wallet.adjust')" type="primary" @click="openWalletRecharge">人工充值</el-button>
+          <span class="muted">充值与冲正都会写入钱包流水并记录审计；冲正请在原充值流水行点击。</span>
+        </div>
         <el-table v-loading="loading" :data="transactions" row-key="id" border empty-text="暂无钱包流水">
           <el-table-column prop="type" label="类型" min-width="100" />
           <el-table-column prop="source" label="来源" min-width="150" />
@@ -186,6 +190,9 @@
             <template #default="{ row }">{{ formatAmount(row.balanceAfter) }}</template>
           </el-table-column>
           <el-table-column prop="description" label="说明" min-width="240" />
+          <el-table-column label="操作" fixed="right" min-width="100">
+            <template #default="{ row }"><el-button v-if="canRunFinanceAction('finance.wallet.adjust') && ['RECHARGE','RECHARGE_ADMIN'].includes(row.source) && row.status === 'success'" link type="warning" @click="reverseWalletTransaction(row)">冲正</el-button></template>
+          </el-table-column>
           <el-table-column label="用户" min-width="150">
             <template #default="{ row }">{{ getRecordText(row.account, 'phone') }}</template>
           </el-table-column>
@@ -725,6 +732,10 @@
         <el-button type="primary" :loading="inviteRewardSubmitting" @click="submitInviteRewardSettlement">确认结算</el-button>
       </template>
     </el-dialog>
+    <el-dialog v-model="walletRechargeDialogVisible" title="人工钱包充值" width="420px">
+      <div class="form-grid"><el-input v-model="walletRechargeForm.accountId" placeholder="用户账号 ID" /><el-input-number v-model="walletRechargeForm.amount" :min="0.01" :precision="2" :step="10" /><el-input v-model="walletRechargeForm.reason" type="textarea" :rows="3" placeholder="充值原因" /></div>
+      <template #footer><el-button @click="walletRechargeDialogVisible = false">取消</el-button><el-button type="primary" :loading="walletAdjustmentSubmitting" @click="submitWalletRecharge">确认充值</el-button></template>
+    </el-dialog>
   </div>
 </template>
 
@@ -765,6 +776,8 @@ import {
   fetchAdminFinancePayments,
   fetchAdminFinanceRefunds,
   fetchAdminWalletTransactions,
+  createAdminWalletRecharge,
+  createAdminWalletReversal,
   reviewAdminFinanceChannelReconciliationDifference,
   reviewAdminFinanceRefund,
   settleAdminFinanceInviteReward
@@ -821,6 +834,9 @@ const refundSubmitting = ref(false)
 const guaranteeSubmitting = ref(false)
 const guaranteeActionSubmitting = ref(false)
 const inviteRewardSubmitting = ref(false)
+const walletAdjustmentSubmitting = ref(false)
+const walletRechargeDialogVisible = ref(false)
+const walletRechargeForm = ref({ accountId: '', amount: 0, reason: '' })
 const exporting = ref(false)
 const channelDiffSubmitting = ref(false)
 const channelDiffReviewingId = ref('')
@@ -951,6 +967,26 @@ const guaranteeActionTitle = computed(() =>
 
 function canRunFinanceAction(actionCode: string) {
   return authStore.hasPermission(actionCode)
+}
+
+function openWalletRecharge() { walletRechargeForm.value = { accountId: '', amount: 0, reason: '后台人工钱包充值' }; walletRechargeDialogVisible.value = true }
+async function submitWalletRecharge() {
+  if (!canRunFinanceAction('finance.wallet.adjust')) return
+  if (!walletRechargeForm.value.accountId.trim() || walletRechargeForm.value.amount <= 0 || !walletRechargeForm.value.reason.trim()) { ElMessage.warning('请填写用户、正数金额和充值原因'); return }
+  walletAdjustmentSubmitting.value = true
+  try { await createAdminWalletRecharge({ ...walletRechargeForm.value, idempotencyKey: crypto.randomUUID() }); ElMessage.success('钱包充值已入账'); walletRechargeDialogVisible.value = false; await loadAll() }
+  catch (error) { errorMessage.value = error instanceof Error ? error.message : '钱包充值失败' }
+  finally { walletAdjustmentSubmitting.value = false }
+}
+async function reverseWalletTransaction(row: AdminWalletTransactionRecord) {
+  const reason = globalThis.prompt('请输入充值冲正原因', '充值误入账冲正')
+  if (!reason?.trim()) return
+  try { await ElMessageBox.confirm('将冲正 ' + formatAmount(row.amount) + '，并从用户 ' + (getRecordText(row.account, 'phone') || row.accountId) + ' 余额扣回，是否继续？', '确认充值冲正', { type: 'warning', confirmButtonText: '确认冲正', cancelButtonText: '取消' }) }
+  catch { return }
+  walletAdjustmentSubmitting.value = true
+  try { await createAdminWalletReversal({ transactionId: row.id, reason: reason.trim(), idempotencyKey: crypto.randomUUID() }); ElMessage.success('充值冲正已完成'); await loadAll() }
+  catch (error) { errorMessage.value = error instanceof Error ? error.message : '充值冲正失败' }
+  finally { walletAdjustmentSubmitting.value = false }
 }
 
 function getFinancePlanWarning(plan: { status: string; message?: string }, fallback: string) {

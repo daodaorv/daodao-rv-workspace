@@ -2,7 +2,6 @@ import { createOnlinePayment, clientPaymentParams, lockPaymentBusiness, refreshO
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { success } from '../../lib/response.js'
-import { evaluateAccountOrderCreationRisk } from '../../services/account-risk-service.js'
 import {
   calculateTourBookingAmounts,
   createTourBooking,
@@ -445,14 +444,6 @@ export async function registerTourRoutes(app: FastifyInstance) {
   app.post('/v1/tours/bookings', { preHandler: [app.authenticate], config: { rateLimit: { max: 60, timeWindow: '1 minute' } } }, async (request, reply) => {
     try {
       const body = createBookingSchema.parse(request.body)
-      const riskGate = await evaluateAccountOrderCreationRisk(app.prisma, request.user.sub)
-      if (!riskGate.allowed) {
-        return reply.status(riskGate.statusCode).send({
-          code: riskGate.statusCode,
-          message: riskGate.message,
-          data: null
-        })
-      }
 
       const booking = await app.prisma.$transaction((tx) =>
         createTourBooking(tx, {

@@ -2,7 +2,6 @@ import { createBusinessHttpError } from '../../lib/http-error.js'
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { success } from '../../lib/response.js'
-import { evaluateAccountOrderCreationRisk } from '../../services/account-risk-service.js'
 import {
   generateEnterpriseBookingRequestNo,
   toEnterpriseBookingRequestPayload,
@@ -93,10 +92,6 @@ export async function registerEnterpriseBookingRoutes(app: FastifyInstance) {
 
   app.post('/v1/enterprise-bookings', { preHandler: [app.authenticate] }, async (request, reply) => {
     const body = createEnterpriseBookingSchema.parse(request.body)
-    const riskGate = await evaluateAccountOrderCreationRisk(app.prisma, request.user.sub)
-    if (!riskGate.allowed) {
-      return reply.status(riskGate.statusCode).send({ code: riskGate.statusCode, message: riskGate.message, data: null })
-    }
 
     const startTime = parseDateTime(body.startTime)
     const endTime = parseDateTime(body.endTime)
@@ -132,11 +127,7 @@ export async function registerEnterpriseBookingRoutes(app: FastifyInstance) {
         creditRequired: body.creditRequired ?? false,
         creditStatus: body.creditRequired ? 'pending' : 'not_required',
         settlementMethod: body.settlementMethod ?? 'offline_bank_transfer',
-        metadata: {
-          source: 'miniprogram',
-          riskLevel: riskGate.riskLevel,
-          riskTags: riskGate.riskTags
-        }
+        metadata: { source: 'miniprogram' }
       },
       include: {
         pickupStore: { select: { id: true, name: true, cityId: true } },

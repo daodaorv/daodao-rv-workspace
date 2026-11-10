@@ -584,6 +584,10 @@ export interface AdminWalletTransactionListPayload {
   pagination: PaginationPayload
 }
 
+export interface AdminWalletAdjustmentResult extends AdminWalletTransactionRecord {}
+export interface CreateAdminWalletRechargeParams { accountId: string; amount: number; reason: string; idempotencyKey: string }
+export interface CreateAdminWalletReversalParams { transactionId: string; reason: string; idempotencyKey: string }
+
 export interface AdminWalletTransactionListQuery {
   type?: string
   status?: string

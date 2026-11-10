@@ -30,11 +30,6 @@ model Account {
   adminOrganizationId                     String?
   adminStore                              Store?                                @relation("AccountAdminStoreBinding", fields: [adminStoreId], references: [id], onDelete: SetNull)
   balance                                 Int                                   @default(0)
-  riskLevel                               String                                @default("normal")
-  riskTags                                Json                                  @default("[]")
-  riskRemark                              String? @db.LongText
-  riskUpdatedAt                           DateTime?
-  riskUpdatedById                         String? @db.LongText
   memberTagName                           String? @db.LongText
   memberStartedAt                         DateTime?
   memberEndsAt                            DateTime?
@@ -127,7 +122,6 @@ model Account {
   @@index([referredById, createdAt])
   @@index([referredById, inviteRelationStatus, createdAt])
   @@index([inviteRelationStatus, inviteRelationUpdatedAt])
-  @@index([riskLevel, riskUpdatedAt])
   @@index([adminStoreId])
   @@index([adminOrganizationId])
 }

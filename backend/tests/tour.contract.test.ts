@@ -69,11 +69,6 @@ async function resetCustomerBalance(balance = TOUR_TEST_BALANCE) {
     data: {
       balance,
       status: 'active',
-      riskLevel: 'normal',
-      riskTags: [],
-      riskRemark: null,
-      riskUpdatedAt: null,
-      riskUpdatedById: null
     }
   })
 }
@@ -135,10 +130,6 @@ describe('tour contract', () => {
     const customer = await prisma.account.update({
       where: { phone: CONTACT_PHONE },
       data: {
-        riskLevel: 'blocked',
-        riskTags: ['blacklist'],
-        riskRemark: '旅游报名风控拦截',
-        riskUpdatedAt: new Date()
       },
       select: {
         id: true

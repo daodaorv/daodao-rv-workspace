@@ -125,11 +125,6 @@ async function resetCustomerRisk(accountId: string) {
     where: { id: accountId },
     data: {
       status: 'active',
-      riskLevel: 'normal',
-      riskTags: [],
-      riskRemark: null,
-      riskUpdatedAt: null,
-      riskUpdatedById: null
     }
   })
 }
@@ -441,11 +436,6 @@ describe('special offers contract', () => {
     await prisma.account.update({
       where: { id: customerAccountId },
       data: {
-        riskLevel: 'blocked',
-        riskTags: ['blacklist'],
-        riskRemark: '特惠订单风控拦截',
-        riskUpdatedAt: new Date(),
-        riskUpdatedById: customerAccountId
       }
     })
 

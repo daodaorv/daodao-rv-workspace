@@ -84,11 +84,6 @@ export interface AdminUserRecord {
   avatar?: string
   userType: string
   status: string
-  riskLevel: AdminUserRiskLevel
-  riskTags: string[]
-  riskRemark?: string | null
-  riskUpdatedAt?: string | null
-  riskUpdatedById?: string | null
   roles?: UserRole[]
   balance: number
   member?: {
@@ -110,7 +105,6 @@ export interface AdminUserListQuery {
   keyword?: string
   userType?: string
   status?: string
-  riskLevel?: AdminUserRiskLevel | string
   page?: number
   pageSize?: number
 }
@@ -173,29 +167,6 @@ export interface UpdateAdminUserStatusResult {
   updatedAt?: string
 }
 
-export type AdminUserRiskLevel = 'normal' | 'watch' | 'restricted' | 'blocked'
-
-export interface UpdateAdminUserRiskParams {
-  accountId: string
-  riskLevel: AdminUserRiskLevel
-  riskTags?: string[]
-  riskRemark?: string | null
-  reason: string
-  secondConfirmText?: string
-}
-
-export interface UpdateAdminUserRiskResult {
-  id: string
-  phone?: string
-  userType?: string
-  riskLevel: AdminUserRiskLevel
-  riskTags: string[]
-  riskRemark?: string | null
-  riskUpdatedAt?: string | null
-  riskUpdatedById?: string | null
-  reason?: string | null
-  updatedAt?: string
-}
 
 export interface UpdateAdminUserInviteRelationParams {
   accountId: string
@@ -241,9 +212,6 @@ export interface AdminUserExportRow {
   nickname: string
   userType: string
   status: string
-  riskLevel: AdminUserRiskLevel
-  riskTagsText: string
-  riskRemark?: string | null
   balance: number
   memberTagName?: string | null
   memberEndsAt?: string | null
@@ -263,7 +231,6 @@ export interface AdminUserExportPayload {
   summary: {
     total: number
     statuses: Record<string, number>
-    riskLevels: Record<string, number>
   }
   rows: AdminUserExportRow[]
   csvText: string

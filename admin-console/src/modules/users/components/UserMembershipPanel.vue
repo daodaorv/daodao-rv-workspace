@@ -1,6 +1,6 @@
 <template>
   <section class="membership-panel" aria-label="会员与权益">
-    <div class="panel-heading"><h3>会员与权益</h3><el-button v-if="canView" :disabled="loading || busy" @click="load(1)">刷新会员信息</el-button></div>
+    <div class="panel-heading"><h3>会员与权益</h3><div class="entitlement-actions"><el-button v-if="canGrant" type="primary" :disabled="loading || busy" @click="openGrant">后台授予会员</el-button><el-button v-if="canView" :disabled="loading || busy" @click="load(1)">刷新会员信息</el-button></div></div>
     <el-alert v-if="!canView" title="暂无会员权益查看权限" type="info" :closable="false" />
     <div v-else-if="loading" aria-busy="true" aria-label="正在加载会员信息"><el-skeleton :rows="5" animated /></div>
     <div v-else-if="error" role="alert"><el-alert :title="error" type="error" :closable="false" /><el-button @click="load(page)">重试</el-button></div>
@@ -51,6 +51,11 @@
       </template>
       <template #footer><el-button :disabled="busy" @click="dialog = false">取消</el-button><el-button :type="action === 'revoke' ? 'danger' : 'primary'" :loading="busy" @click="submit">确认{{ actionLabel }}</el-button></template>
     </el-dialog>
+    <el-dialog v-model="grantDialog" append-to-body width="min(440px, calc(100vw - 24px))" title="后台授予会员" :close-on-click-modal="!busy" :close-on-press-escape="!busy">
+      <el-form label-position="top"><el-form-item label="会员套餐 ID"><el-input v-model="grantPackageId" placeholder="请输入已配置的会员套餐 ID" :disabled="busy" /></el-form-item><el-form-item label="授予原因"><el-input v-model="grantReason" type="textarea" :maxlength="300" :disabled="busy" /></el-form-item></el-form>
+      <el-alert v-if="grantError" :title="grantError" type="error" :closable="false" />
+      <template #footer><el-button :disabled="busy" @click="grantDialog = false">取消</el-button><el-button type="primary" :loading="busy" @click="submitGrant">确认授予</el-button></template>
+    </el-dialog>
   </section>
 </template>
 
@@ -59,7 +64,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { ElAlert, ElButton, ElDialog, ElForm, ElFormItem, ElInput, ElInputNumber, ElMessage, ElMessageBox, ElSkeleton, ElTag } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
 import { fetchAdminUserMembershipSummary } from '@/api/users'
-import { consumeAdminMembershipEntitlement, freezeAdminMembershipEntitlement, revokeAdminMembershipEntitlement } from '@/api/membership'
+import { consumeAdminMembershipEntitlement, freezeAdminMembershipEntitlement, grantAdminMembership, revokeAdminMembershipEntitlement } from '@/api/membership'
 import type { AdminUserMembershipSummaryPayload } from '@/api/types/users'
 
 const props = defineProps<{ accountId: string }>()
@@ -67,6 +72,7 @@ type Right = AdminUserMembershipSummaryPayload['entitlements'][number]
 type Action = 'consume' | 'freeze' | 'revoke'
 const auth = useAuthStore()
 const canView = computed(() => auth.hasPermission('membership.entitlements.view'))
+const canGrant = computed(() => auth.hasPermission('membership.packages.manage'))
 const can = (action: Action) => canView.value && auth.hasPermission(`membership.entitlements.${action}`)
 const actions = [{ key: 'consume', label: '消耗' }, { key: 'freeze', label: '冻结' }, { key: 'revoke', label: '撤销' }] as const
 const visibleActions = computed(() => actions.filter(item => can(item.key)))
@@ -81,6 +87,10 @@ const action = ref<Action>('consume')
 const quantity = ref(1)
 const reason = ref('')
 const actionError = ref('')
+const grantDialog = ref(false)
+const grantPackageId = ref('')
+const grantReason = ref('后台人工授予会员')
+const grantError = ref('')
 let key = ''
 let requestVersion = 0
 let disposed = false
@@ -116,6 +126,14 @@ function open(right: Right, operation: Action) {
   if (!can(operation) || busy.value || !available(right, operation)) return
   target.value = right; action.value = operation; quantity.value = 1; reason.value = ''; actionError.value = ''
   key = crypto.randomUUID(); dialog.value = true
+}
+function openGrant() { if (!canGrant.value) return; grantPackageId.value = ''; grantReason.value = '后台人工授予会员'; grantError.value = ''; grantDialog.value = true }
+async function submitGrant() {
+  if (!grantPackageId.value.trim() || !grantReason.value.trim()) { grantError.value = '请填写套餐 ID 和授予原因'; return }
+  busy.value = true; grantError.value = ''
+  try { await grantAdminMembership({ accountId: props.accountId, packageId: grantPackageId.value, reason: grantReason.value, idempotencyKey: crypto.randomUUID() }); grantDialog.value = false; ElMessage.success('会员已授予'); await load(1) }
+  catch (failure) { grantError.value = failure instanceof Error ? failure.message : '会员授予失败' }
+  finally { busy.value = false }
 }
 async function submit() {
   if (busy.value || !target.value || !can(action.value) || !available(target.value, action.value)) return

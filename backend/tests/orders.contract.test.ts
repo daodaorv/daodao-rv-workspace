@@ -281,11 +281,6 @@ async function cleanupOrdersForAccount(accountId: string) {
     where: { id: accountId },
     data: {
       status: 'active',
-      riskLevel: 'normal',
-      riskTags: [],
-      riskRemark: null,
-      riskUpdatedAt: null,
-      riskUpdatedById: null
     }
   })
 
@@ -742,11 +737,6 @@ describe('orders contract', () => {
     await prisma.account.update({
       where: { id: customerAccountId },
       data: {
-        riskLevel: 'blocked',
-        riskTags: ['blacklist', 'chargeback'],
-        riskRemark: '订单风控黑名单',
-        riskUpdatedAt: new Date(),
-        riskUpdatedById: customerAccountId
       }
     })
 

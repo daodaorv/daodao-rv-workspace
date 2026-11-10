@@ -1,7 +1,5 @@
-import type { AdminUserDetailPayload, AdminInviteRelationAction, AdminUserListPayload, AdminUserRecord, AdminUserRiskLevel, UpdateAdminUserInviteRelationParams, AdminUserWalletFreezeActionParams, AdminUserWalletFreezeLedgerRecord, AdminUserSummary, CreateAdminUserWalletFreezeParams, UpdateAdminUserRiskParams } from '@/api/types/users'
+import type { AdminUserDetailPayload, AdminInviteRelationAction, AdminUserListPayload, AdminUserRecord, UpdateAdminUserInviteRelationParams, AdminUserWalletFreezeActionParams, AdminUserWalletFreezeLedgerRecord, AdminUserSummary, CreateAdminUserWalletFreezeParams } from '@/api/types/users'
 import type { PaginationPayload } from '@/api/types/shared'
-
-export const USER_RISK_BLOCK_SECOND_CONFIRM_TEXT = '确认阻断用户下单'
 
 type UnsafeRecord = Record<string, unknown>
 
@@ -23,38 +21,6 @@ function normalizePositiveInteger(value: unknown, fallback: number) {
 
 function normalizeNonNegativeInteger(value: unknown, fallback: number) {
   return Number.isInteger(value) && (value as number) >= 0 ? (value as number) : fallback
-}
-
-function normalizeStringArray(value: unknown) {
-  const values = Array.isArray(value)
-    ? value
-    : typeof value === 'string'
-      ? value.split(/[\n,，]/)
-      : []
-  const result: string[] = []
-  const seen = new Set<string>()
-
-  for (const item of values) {
-    const normalized = normalizeString(item)
-    if (!normalized || seen.has(normalized)) {
-      continue
-    }
-
-    seen.add(normalized)
-    result.push(normalized)
-    if (result.length >= 10) {
-      break
-    }
-  }
-
-  return result
-}
-
-function normalizeRiskLevel(value: unknown): AdminUserRiskLevel {
-  const normalized = normalizeString(value)
-  return ['normal', 'watch', 'restricted', 'blocked'].includes(normalized)
-    ? normalized as AdminUserRiskLevel
-    : 'normal'
 }
 
 export function evaluateAdminUserLoad(state: { loading: boolean }) {
@@ -90,7 +56,6 @@ export function buildAdminUserExportPlan(input: {
     keyword: cleanFilter(input.filters.keyword),
     userType: cleanFilter(input.filters.userType),
     status: cleanFilter(input.filters.status),
-    riskLevel: cleanFilter(input.filters.riskLevel),
     pageSize: positiveInteger(input.filters.pageSize)
   }
 
@@ -207,11 +172,6 @@ export function normalizeAdminUserPayload(value: unknown): AdminUserRecord {
     avatar: normalizeString(source.avatar),
     userType: normalizeString(source.userType),
     status: normalizeString(source.status),
-    riskLevel: normalizeRiskLevel(source.riskLevel),
-    riskTags: normalizeStringArray(source.riskTags),
-    riskRemark: normalizeString(source.riskRemark) || null,
-    riskUpdatedAt: normalizeString(source.riskUpdatedAt) || null,
-    riskUpdatedById: normalizeString(source.riskUpdatedById) || null,
     roles: Array.isArray(source.roles) ? source.roles as AdminUserRecord['roles'] : [],
     balance: normalizeNumber(source.balance),
     member: isRecord(source.member) ? source.member as AdminUserRecord['member'] : undefined,
@@ -338,67 +298,8 @@ export function normalizeAdminUserListPayload(
   }
 }
 
-function isRiskLevel(value: string): value is AdminUserRiskLevel {
-  return ['normal', 'watch', 'restricted', 'blocked'].includes(value)
-}
-
 function isInviteRelationAction(value: string): value is AdminInviteRelationAction {
   return ['freeze', 'clear', 'restore', 'rebind'].includes(value)
-}
-
-export function buildAdminUserRiskUpdatePlan(options: {
-  activeUserId: string
-  user: AdminUserRecord | undefined
-  form: {
-    riskLevel: unknown
-    riskTags?: unknown
-    riskRemark?: unknown
-    reason?: unknown
-    secondConfirmText?: unknown
-  }
-}) {
-  if (options.activeUserId) {
-    return { status: 'busy' } as const
-  }
-
-  const accountId = options.user?.id.trim() ?? ''
-  if (!accountId) {
-    return { status: 'invalid', reason: 'missing_user_id' } as const
-  }
-
-  const riskLevel = normalizeString(options.form.riskLevel)
-  if (!isRiskLevel(riskLevel)) {
-    return { status: 'invalid', reason: 'invalid_risk_level' } as const
-  }
-
-  const reason = normalizeString(options.form.reason)
-  if (!reason) {
-    return { status: 'invalid', reason: 'missing_reason' } as const
-  }
-
-  const riskRemark = normalizeString(options.form.riskRemark)
-  const secondConfirmText = normalizeString(options.form.secondConfirmText)
-  const currentRiskLevel = options.user?.riskLevel ?? 'normal'
-  const isBlockingOrderCreation = riskLevel === 'blocked' && currentRiskLevel !== 'blocked'
-  if (isBlockingOrderCreation && secondConfirmText !== USER_RISK_BLOCK_SECOND_CONFIRM_TEXT) {
-    return { status: 'invalid', reason: 'missing_second_confirm' } as const
-  }
-
-  const payload: UpdateAdminUserRiskParams = {
-    accountId,
-    riskLevel,
-    riskTags: normalizeStringArray(options.form.riskTags),
-    riskRemark,
-    reason
-  }
-  if (isBlockingOrderCreation) {
-    payload.secondConfirmText = secondConfirmText
-  }
-
-  return {
-    status: 'ready',
-    payload
-  } as const
 }
 
 export function buildAdminUserStatusPlan(options: {

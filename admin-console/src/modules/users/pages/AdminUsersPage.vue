@@ -3,7 +3,7 @@
     <section class="toolbar">
       <div>
         <p class="eyebrow">用户中心</p>
-        <h2>用户账号与风险管理</h2>
+        <h2>用户账号管理</h2>
       </div>
       <div class="toolbar__actions">
         <el-input v-model="keyword" clearable placeholder="手机号 / 昵称" @keyup.enter="loadUsers" />
@@ -12,13 +12,6 @@
           <el-option label="正常" value="active" />
           <el-option label="冻结" value="frozen" />
           <el-option label="停用" value="disabled" />
-        </el-select>
-        <el-select v-model="riskLevelFilter" placeholder="风险" @change="loadUsers">
-          <el-option label="全部风险" value="all" />
-          <el-option label="正常" value="normal" />
-          <el-option label="关注" value="watch" />
-          <el-option label="限制" value="restricted" />
-          <el-option label="阻断" value="blocked" />
         </el-select>
         <el-button :loading="exporting" @click="handleExport">导出</el-button>
         <el-button type="primary" @click="loadUsers">刷新</el-button>
@@ -40,16 +33,6 @@
           <el-tag :type="row.status === 'active' ? 'success' : 'warning'">{{ row.status }}</el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="风险" min-width="190">
-        <template #default="{ row }">
-          <div class="risk-cell">
-            <el-tag :type="getRiskTagType(row.riskLevel)">{{ getRiskLabel(row.riskLevel) }}</el-tag>
-            <div v-if="row.riskTags?.length" class="risk-cell__tags">
-              <el-tag v-for="tag in row.riskTags" :key="tag" size="small" type="info">{{ tag }}</el-tag>
-            </div>
-          </div>
-        </template>
-      </el-table-column>
       <el-table-column label="业务摘要" min-width="220">
         <template #default="{ row }">
           订单 {{ row.summary.orderCount }} / 券 {{ row.summary.couponCount }} / 流水 {{ row.summary.walletTransactionCount }}
@@ -61,9 +44,6 @@
           <el-button link :loading="activeUserId === row.id" @click="handleStatus(row, row.status === 'active' ? 'frozen' : 'active')">
             {{ row.status === 'active' ? '冻结' : '恢复' }}
           </el-button>
-          <el-button link type="warning" :loading="activeUserId === row.id" @click="openRiskDialog(row)">
-            风险标记
-          </el-button>
         </template>
       </el-table-column>
     </el-table>
@@ -74,7 +54,7 @@
           <div class="detail-header">
             <div>
               <h3>{{ selectedUserDetail.nickname || selectedUserDetail.phone }}</h3>
-              <p>{{ selectedUserDetail.phone }} / {{ selectedUserDetail.status }} / {{ getRiskLabel(selectedUserDetail.riskLevel) }}</p>
+              <p>{{ selectedUserDetail.phone }} / {{ selectedUserDetail.status }}</p>
             </div>
             <div class="detail-header__actions">
               <el-button type="warning" :disabled="Boolean(activeUserId)" @click="openFreezeDialog">新增冻结</el-button>
@@ -156,32 +136,6 @@
       </div>
     </el-drawer>
 
-    <el-dialog v-model="riskVisible" width="520px" title="用户风险标记">
-      <el-form label-width="88px">
-        <el-form-item label="风险等级">
-          <el-radio-group v-model="riskForm.riskLevel">
-            <el-radio-button label="normal">正常</el-radio-button>
-            <el-radio-button label="watch">关注</el-radio-button>
-            <el-radio-button label="restricted">限制</el-radio-button>
-            <el-radio-button label="blocked">阻断</el-radio-button>
-          </el-radio-group>
-        </el-form-item>
-        <el-form-item label="风险标签">
-          <el-input v-model="riskForm.riskTags" placeholder="多个标签用逗号分隔" />
-        </el-form-item>
-        <el-form-item label="备注">
-          <el-input v-model="riskForm.riskRemark" type="textarea" :rows="3" maxlength="300" show-word-limit />
-        </el-form-item>
-        <el-form-item label="原因">
-          <el-input v-model="riskForm.reason" type="textarea" :rows="2" maxlength="200" show-word-limit />
-        </el-form-item>
-      </el-form>
-      <template #footer>
-        <el-button @click="riskVisible = false">取消</el-button>
-        <el-button type="primary" :loading="Boolean(activeUserId)" @click="submitRiskUpdate">保存</el-button>
-      </template>
-    </el-dialog>
-
     <el-dialog v-model="freezeVisible" width="560px" title="钱包冻结">
       <el-form label-width="100px">
         <el-form-item label="冻结金额">
@@ -256,13 +210,12 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import UserMembershipPanel from '../components/UserMembershipPanel.vue'
-import { ElAlert, ElButton, ElDialog, ElDrawer, ElForm, ElFormItem, ElInput, ElMessage, ElMessageBox, ElOption, ElRadioButton, ElRadioGroup, ElSelect, ElTable, ElTableColumn, ElTag } from 'element-plus'
-import { createAdminUserWalletFreeze, deductAdminUserWalletFreeze, exportAdminUsers, fetchAdminUserDetail, fetchAdminUsers, releaseAdminUserWalletFreeze, updateAdminUserInviteRelation, updateAdminUserRisk, updateAdminUserStatus } from '@/api/users'
-import type { AdminInviteRelationAction, AdminUserRecord, AdminUserRiskLevel, AdminUserWalletFreezeLedgerRecord } from '@/api/types/users'
+import { ElAlert, ElButton, ElDialog, ElDrawer, ElForm, ElFormItem, ElInput, ElMessage, ElOption, ElRadioButton, ElRadioGroup, ElSelect, ElTable, ElTableColumn, ElTag } from 'element-plus'
+import { createAdminUserWalletFreeze, deductAdminUserWalletFreeze, exportAdminUsers, fetchAdminUserDetail, fetchAdminUsers, releaseAdminUserWalletFreeze, updateAdminUserInviteRelation, updateAdminUserStatus } from '@/api/users'
+import type { AdminInviteRelationAction, AdminUserRecord, AdminUserWalletFreezeLedgerRecord } from '@/api/types/users'
 import {
   buildAdminUserExportPlan,
   buildAdminUserInviteRelationPlan,
-  buildAdminUserRiskUpdatePlan,
   buildAdminUserStatusPlan,
   buildAdminUserWalletFreezeCreatePlan,
   buildAdminUserWalletFreezeDeductPlan,
@@ -271,14 +224,12 @@ import {
   evaluateAdminUserLoad,
   normalizeAdminUserDetailPayload,
   normalizeAdminUserListPayload,
-  normalizeAdminUserStatusFilter,
-  USER_RISK_BLOCK_SECOND_CONFIRM_TEXT
+  normalizeAdminUserStatusFilter
 } from '../admin-users-page-logic'
 
 const users = ref<AdminUserRecord[]>([])
 const keyword = ref('')
 const statusFilter = ref('all')
-const riskLevelFilter = ref('all')
 const loading = ref(false)
 const exporting = ref(false)
 const errorMessage = ref('')
@@ -298,15 +249,6 @@ const freezeActionVisible = ref(false)
 const freezeActionMode = ref<'release' | 'deduct'>('release')
 const freezeActionTarget = ref<AdminUserWalletFreezeLedgerRecord | null>(null)
 const freezeActionReason = ref('')
-const riskVisible = ref(false)
-const riskUser = ref<AdminUserRecord>()
-const riskForm = ref({
-  riskLevel: 'normal' as AdminUserRiskLevel,
-  riskTags: '',
-  riskRemark: '',
-  reason: '',
-  secondConfirmText: ''
-})
 const inviteRelationVisible = ref(false)
 const inviteRelationForm = ref({
   action: 'freeze' as AdminInviteRelationAction,
@@ -315,27 +257,6 @@ const inviteRelationForm = ref({
   reason: ''
 })
 const pagination = ref({ current: 1, pageSize: 20, total: 0, pages: 0 })
-
-const riskLabels: Record<AdminUserRiskLevel, string> = {
-  normal: '正常',
-  watch: '关注',
-  restricted: '限制',
-  blocked: '阻断'
-}
-
-function getRiskLabel(level: AdminUserRiskLevel) {
-  return riskLabels[level] ?? level
-}
-
-function getRiskTagType(level: AdminUserRiskLevel) {
-  if (level === 'normal') {
-    return 'success'
-  }
-  if (level === 'watch') {
-    return 'warning'
-  }
-  return 'danger'
-}
 
 function getInviteRelationTagType(status: unknown) {
   if (status === 'active') {
@@ -373,7 +294,6 @@ async function loadUsers() {
       keyword: keyword.value,
       userType: 'customer',
       status: normalizeAdminUserStatusFilter(statusFilter.value),
-      riskLevel: riskLevelFilter.value,
       page: 1,
       pageSize: pagination.value.pageSize
     })
@@ -406,7 +326,6 @@ async function handleExport() {
       keyword: keyword.value,
       userType: 'customer',
       status: statusFilter.value,
-      riskLevel: riskLevelFilter.value,
       pageSize: 500
     }
   })
@@ -572,18 +491,6 @@ async function submitFreezeCreate() {
   }
 }
 
-function openRiskDialog(user: AdminUserRecord) {
-  riskUser.value = user
-  riskForm.value = {
-    riskLevel: user.riskLevel || 'normal',
-    riskTags: user.riskTags?.join(', ') ?? '',
-    riskRemark: user.riskRemark ?? '',
-    reason: '',
-    secondConfirmText: ''
-  }
-  riskVisible.value = true
-}
-
 function openInviteRelationDialog(action: AdminInviteRelationAction) {
   inviteRelationForm.value = {
     action,
@@ -622,51 +529,6 @@ async function submitInviteRelationUpdate() {
     await loadUsers()
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '邀请关系更新失败'
-  } finally {
-    activeUserId.value = ''
-  }
-}
-
-async function submitRiskUpdate() {
-  if (riskForm.value.riskLevel === 'blocked' && riskUser.value?.riskLevel !== 'blocked') {
-    const confirmed = await ElMessageBox.confirm(
-      '阻断后用户将无法创建普通租赁、特惠套餐、营地和旅游订单/预订。请确认是否继续。',
-      '高风险操作确认',
-      {
-        confirmButtonText: '确认阻断',
-        cancelButtonText: '取消',
-        type: 'warning'
-      }
-    ).then(() => true).catch(() => false)
-    riskForm.value.secondConfirmText = confirmed ? USER_RISK_BLOCK_SECOND_CONFIRM_TEXT : ''
-  } else {
-    riskForm.value.secondConfirmText = ''
-  }
-
-  const plan = buildAdminUserRiskUpdatePlan({
-    activeUserId: activeUserId.value,
-    user: riskUser.value,
-    form: riskForm.value
-  })
-
-  if (plan.status !== 'ready') {
-    errorMessage.value =
-      plan.status === 'busy'
-        ? '当前已有用户操作执行中'
-        : plan.reason === 'missing_second_confirm'
-          ? '阻断用户下单二次确认未完成'
-          : '请补全风险等级和调整原因'
-    return
-  }
-
-  activeUserId.value = plan.payload.accountId
-  try {
-    await updateAdminUserRisk(plan.payload)
-    ElMessage.success('风险标记已更新')
-    riskVisible.value = false
-    await loadUsers()
-  } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : '风险标记更新失败'
   } finally {
     activeUserId.value = ''
   }

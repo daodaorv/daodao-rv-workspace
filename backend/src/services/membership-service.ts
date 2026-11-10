@@ -438,6 +438,25 @@ export async function issueMembershipEntitlementsForPackage(
   return created
 }
 
+export async function grantMembershipForAdmin(
+  prisma: PrismaClient,
+  input: { accountId: string; packageId: string; reason: string; idempotencyKey: string; operatorId: string }
+) {
+  return prisma.$transaction(async tx => {
+    const account = await tx.account.findUnique({ where: { id: input.accountId } })
+    if (!account) throw createMembershipLedgerError(404, '会员账号不存在')
+    const membershipPackage = await tx.membershipPackage.findUnique({ where: { id: input.packageId }, include: { packageBenefits: { include: { benefit: true } } } })
+    if (!membershipPackage) throw createMembershipLedgerError(404, '会员套餐不存在')
+    const existing = await tx.membershipEntitlement.findFirst({ where: { accountId: input.accountId, sourceType: 'admin_manual', sourceId: input.idempotencyKey } })
+    if (existing) return { account, membershipPackage, entitlements: await tx.membershipEntitlement.findMany({ where: { accountId: input.accountId, sourceType: 'admin_manual', sourceId: input.idempotencyKey } }) }
+    const validFrom = new Date()
+    const memberEndsAt = addMonths(validFrom, membershipPackage.durationMonths)
+    const updatedAccount = await tx.account.update({ where: { id: input.accountId }, data: { memberPackageId: membershipPackage.id, memberStartedAt: validFrom, memberEndsAt, memberAutoRenew: false, memberTagName: membershipPackage.name } })
+    const entitlements = await issueMembershipEntitlementsForPackage(tx, { accountId: input.accountId, membershipPackage, sourceType: 'admin_manual', sourceId: input.idempotencyKey, reason: input.reason, validFrom })
+    return { account: updatedAccount, membershipPackage, entitlements }
+  })
+}
+
 export async function expireActiveMembershipEntitlements(prisma: PrismaClient, accountId: string) {
   const now = new Date()
   const expiredEntitlements = await prisma.membershipEntitlement.findMany({

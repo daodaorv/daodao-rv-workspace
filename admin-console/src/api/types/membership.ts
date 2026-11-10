@@ -310,3 +310,10 @@ export interface AdjustAdminMembershipGrowthParams {
   reason: string
   sourceId?: string
 }
+
+export interface GrantAdminMembershipParams {
+  accountId: string
+  packageId: string
+  reason: string
+  idempotencyKey: string
+}

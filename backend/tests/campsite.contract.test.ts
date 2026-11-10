@@ -46,11 +46,6 @@ async function cleanupCampsiteArtifacts() {
     data: {
       balance: 1000_00,
       status: 'active',
-      riskLevel: 'normal',
-      riskTags: [],
-      riskRemark: null,
-      riskUpdatedAt: null,
-      riskUpdatedById: null
     }
   }).catch(() => undefined)
 }
@@ -150,11 +145,6 @@ describe('campsite contract', () => {
     await prisma.account.update({
       where: { id: customerId },
       data: {
-        riskLevel: 'blocked',
-        riskTags: ['blacklist'],
-        riskRemark: '营地预订风控拦截',
-        riskUpdatedAt: new Date(),
-        riskUpdatedById: customerId
       }
     })
 

@@ -44,11 +44,6 @@ async function cleanupEnterpriseFixtures() {
       where: { id: customerId },
       data: {
         status: 'active',
-        riskLevel: 'normal',
-        riskTags: [],
-        riskRemark: null,
-        riskUpdatedAt: null,
-        riskUpdatedById: null
       }
     }).catch(() => undefined)
   }
@@ -146,11 +141,6 @@ describe('enterprise booking request contract', () => {
     await prisma.account.update({
       where: { id: customerId },
       data: {
-        riskLevel: 'blocked',
-        riskTags: ['enterprise_blacklist'],
-        riskRemark: '企业需求风控拦截',
-        riskUpdatedAt: new Date(),
-        riskUpdatedById: customerId
       }
     })
 

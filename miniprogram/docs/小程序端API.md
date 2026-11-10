@@ -160,11 +160,10 @@
   - `admin-console/tests/content.api.spec.ts`
   - `backend/tests/admin-content-operations.contract.test.ts`
 
-## 2026-05-29 用户风险与驾驶资格下单闸门说明
+## 2026-05-29 驾驶资格下单闸门说明
 
 本节为用户侧创建订单/预订的风险拦截事实源；若与较早章节冲突，以本节和当前代码为准。
 
-### 用户风险拦截范围
 
 - `POST /api/v1/orders`
 - `POST /api/v1/special-offers/orders`
@@ -173,9 +172,6 @@
 
 ### 当前规则
 
-- PC 管理端用户风险等级为 `blocked` 时，后端在创建订单/预订前返回 403。
-- PC 管理端将用户风险等级从非 `blocked` 调整为 `blocked` 时，后端要求独立高风险权限 `users.risk.block` 和固定确认语 `确认阻断用户下单`；错误确认语不会改变用户风险等级。
-- 用户风险返回文案：`账号已被限制下单，请联系客服处理`。
 - 拦截必须发生在订单/预订落库、车辆锁创建、优惠券消耗和名额占用之前。
 - `watch`、`restricted` 当前只作为运营观察/限制标记，不自动改变订单状态。
 
@@ -304,7 +300,6 @@
 - 准备度状态：`not_required`、`pending`、`ready`、`blocked`
 - 小程序页面锚点：`pages/business/enterprise/booking.vue`
 - 服务入口锚点：`components/business/ServiceGrid.vue` 的“企业团建”
-- 用户账号风险等级为 `blocked` 时，后端在需求落库前返回 403 `账号已被限制下单，请联系客服处理`
 - 当前接口只表示需求提交、运营审核和合同/发票/授信/对公结算准备度，不代表真实合同签署、发票开具、授信审批、银行到账、对公结算或电子签章已完成。
 
 ### 当前验证

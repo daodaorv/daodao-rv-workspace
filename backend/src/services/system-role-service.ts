@@ -80,14 +80,6 @@ export const permissionCatalog: SystemPermissionCatalogItem[] = [
   { actionCode: 'payment.review', moduleCode: 'orders', label: '线下支付审核', dataScopeType: 'store_or_above' },
   { actionCode: 'users.manage', moduleCode: 'users', label: '用户中心管理', dataScopeType: 'platform' },
   {
-    actionCode: 'users.risk.block',
-    moduleCode: 'users',
-    label: '阻断用户下单',
-    dataScopeType: 'platform',
-    riskLevel: 'high',
-    requiresSecondConfirm: true
-  },
-  {
     actionCode: 'vehicles.manage',
     moduleCode: 'vehicles',
     label: '车辆台账管理 / 上下架',
@@ -96,6 +88,7 @@ export const permissionCatalog: SystemPermissionCatalogItem[] = [
     requiresSecondConfirm: true
   },
   { actionCode: 'finance.view', moduleCode: 'finance', label: '财务中心查看', dataScopeType: 'platform' },
+  { actionCode: 'finance.wallet.adjust', moduleCode: 'finance', label: '钱包充值与冲正', dataScopeType: 'platform', riskLevel: 'high', requiresSecondConfirm: true },
   {
     actionCode: 'finance.refunds.create',
     moduleCode: 'finance',
@@ -258,6 +251,7 @@ export const roleDefinitions: SystemRoleDefinition[] = [
     description: '支付单、退款、钱包与对账处理角色',
     defaultPermissions: [
       'finance.view',
+      'finance.wallet.adjust',
       'finance.refunds.create',
       'finance.refunds.review',
       'finance.guarantees.manage',

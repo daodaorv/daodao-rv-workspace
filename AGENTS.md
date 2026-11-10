@@ -1,5 +1,11 @@
 # AGENTS.md
 
+## 硬规则（最高优先，与下文冲突时以此为准）
+- 新建分支一律以 `codex/` 开头。
+- 所有用户可见的 UI 文案（四端页面、按钮、提示、报错、通知模板）必须是中文；代码标识符、日志、接口字段名不受此限。
+- 交付前验证顺序：`npm run lint` → `npm run typecheck` → `npm run build --prefix admin-console`；涉及后端/契约/数据库时再跑 `npm test`，或直接 `npm run check:full`。任一步失败不得交付，并报告失败命令和原因。
+- 小程序、移动管理端由 HBuilderX 出包，命令行不构建；改动这两端时在交付报告里写明“需在 HBuilderX 中人工编译验证”。
+
 This workspace is an active four-end implementation repository, not a documentation-only repo.
 
 ## 2026-10-21 当前本地开发入口
