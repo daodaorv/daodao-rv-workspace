@@ -130,18 +130,15 @@
             </div>
           </div>
           <div v-else-if="section.key === 'wallet'" class="wallet-transaction-list">
-            <article v-for="transaction in section.rows" :key="String(transaction.id)" class="wallet-transaction-card">
-              <div class="wallet-transaction-card__header">
-                <strong>{{ getWalletTransactionSourceLabel(transaction.source) }}</strong>
-                <el-tag :type="transaction.type === 'INCOME' ? 'success' : 'warning'">
-                  {{ transaction.type === 'INCOME' ? '收入' : '支出' }} ¥{{ formatWalletAmount(transaction.amount) }}
-                </el-tag>
-              </div>
-              <p>{{ transaction.description || '钱包余额变动' }}</p>
-              <p class="muted">余额结余 ¥{{ formatWalletAmount(transaction.balanceAfter) }} · {{ formatWalletTransactionStatus(transaction.status) }}</p>
-              <p v-if="transaction.relatedType || transaction.relatedId" class="muted">关联{{ getRelatedTypeLabel(transaction.relatedType) }}：{{ transaction.relatedId || '未记录' }}</p>
-              <small class="muted">{{ formatWalletTransactionDate(transaction.createdAt) }}</small>
-            </article>
+            <el-table :data="section.rows" row-key="id" border size="small" empty-text="暂无钱包流水">
+              <el-table-column label="时间" min-width="150"><template #default="{ row }">{{ formatWalletTransactionDate(row.createdAt) }}</template></el-table-column>
+              <el-table-column label="类型" width="82"><template #default="{ row }"><el-tag :type="row.type === 'INCOME' ? 'success' : 'warning'">{{ row.type === 'INCOME' ? '收入' : '支出' }}</el-tag></template></el-table-column>
+              <el-table-column label="来源" min-width="110"><template #default="{ row }">{{ getWalletTransactionSourceLabel(row.source) }}</template></el-table-column>
+              <el-table-column label="金额" width="100" align="right"><template #default="{ row }">¥{{ formatWalletAmount(row.amount) }}</template></el-table-column>
+              <el-table-column label="余额" width="100" align="right"><template #default="{ row }">¥{{ formatWalletAmount(row.balanceAfter) }}</template></el-table-column>
+              <el-table-column label="状态" width="86"><template #default="{ row }">{{ formatWalletTransactionStatus(row.status) }}</template></el-table-column>
+              <el-table-column label="说明 / 关联" min-width="220"><template #default="{ row }"><div>{{ row.description || '-' }}</div><small v-if="row.relatedType || row.relatedId" class="muted">{{ getRelatedTypeLabel(row.relatedType) }}：{{ row.relatedId || '-' }}</small></template></el-table-column>
+            </el-table>
           </div>
           <div v-else-if="section.rows.length" class="detail-list">
             <pre v-for="(row, index) in section.rows" :key="index">{{ formatDetailRow(row) }}</pre>
