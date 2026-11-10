@@ -104,9 +104,15 @@ async function resetWalletBalance(accountId: string, balance = 500000) {
     where: { id: accountId },
     data: { balance }
   })
+  if (balance > 0) {
+    const lot = await prisma.walletFundingLot.create({ data: { accountId, fundingType: 'commission', sourceType: 'payments_contract_fixture', sourceId: `fixture-${Date.now()}-${Math.random()}`, originalAmount: balance, remainingAmount: balance, refundableAmount: 0, withdrawableAmount: balance, status: 'active' } })
+    await prisma.walletFundingMovement.create({ data: { accountId, lotId: lot.id, movementType: 'credit', amount: balance, relatedType: 'payments_contract_fixture', relatedId: lot.id, description: '支付合同测试资金' } })
+  }
 }
 
 async function cleanupWalletArtifacts(accountId: string) {
+  await prisma.walletFundingMovement.deleteMany({ where: { accountId } }).catch(() => undefined)
+  await prisma.walletFundingLot.deleteMany({ where: { accountId } }).catch(() => undefined)
   await prisma.$executeRawUnsafe(`DELETE FROM \`WalletWithdrawal\` WHERE \`accountId\` = '${accountId}'`).catch(() => undefined)
   await prisma.$executeRawUnsafe(`DELETE FROM \`WalletTransaction\` WHERE \`accountId\` = '${accountId}'`).catch(() => undefined)
 }

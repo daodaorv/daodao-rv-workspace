@@ -185,7 +185,7 @@ export async function getWalletAvailability(tx: WalletClient, accountId: string)
     principalBalance: funding.principal,
     bonusBalance: funding.bonus,
     commissionBalance: funding.commission,
-    withdrawableCommission: funding.withdrawableCommission,
+    withdrawableCommission: Math.max(funding.withdrawableCommission - manualFrozenAmount - pendingWithdrawalCents, 0),
     pendingWithdrawalAmount: pendingWithdrawalCents,
     manualFrozenAmount,
     availableBalance: Math.max((funding.balance || account.balance) - manualFrozenAmount, 0),
