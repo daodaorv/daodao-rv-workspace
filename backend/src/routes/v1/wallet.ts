@@ -16,6 +16,7 @@ const listWalletTransactionsQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(50).default(20)
 })
+const listWalletRechargesQuerySchema = z.object({ page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(50).default(20) })
 
 const createWalletWithdrawSchema = z.object({
   amount: z.number().positive(),
@@ -30,6 +31,23 @@ const createWalletRechargeSchema = z.object({
 })
 
 export async function registerWalletRoutes(app: FastifyInstance) {
+  app.get('/v1/wallet/recharges', { preHandler: [app.authenticate] }, async (request) => {
+    const query = listWalletRechargesQuerySchema.parse(request.query)
+    const where = { accountId: request.user.sub, businessType: 'wallet' }
+    const [total, payments] = await Promise.all([
+      app.prisma.businessOnlinePayment.count({ where }),
+      app.prisma.businessOnlinePayment.findMany({ where, include: { refunds: { orderBy: { createdAt: 'desc' } }, rechargeCampaignClaim: true }, orderBy: { createdAt: 'desc' }, skip: (query.page - 1) * query.pageSize, take: query.pageSize })
+    ])
+    const items = await Promise.all(payments.map(async (payment) => {
+      const lots = await app.prisma.walletFundingLot.findMany({ where: { accountId: request.user.sub, sourceType: 'wallet_recharge', sourceId: payment.id } })
+      const principal = lots.filter((lot) => lot.fundingType === 'recharge_principal')
+      const bonus = lots.filter((lot) => lot.fundingType === 'recharge_bonus')
+      const refund = payment.refunds[0]
+      return { paymentNo: payment.paymentNo, status: payment.status, amount: centsToYuan(payment.amount), principalAmount: centsToYuan(payment.amount), bonusAmount: centsToYuan(payment.rechargeCampaignClaim?.bonusAmount ?? bonus.reduce((sum, lot) => sum + lot.originalAmount, 0)), consumedPrincipal: centsToYuan(principal.reduce((sum, lot) => sum + lot.consumedAmount, 0)), refundablePrincipal: centsToYuan(principal.reduce((sum, lot) => sum + lot.refundableAmount, 0)), refundStatus: refund?.status ?? null, refundNo: refund?.refundNo ?? null, paidAt: payment.paidAt?.toISOString() ?? null, createdAt: payment.createdAt.toISOString() }
+    }))
+    return success({ items, total, page: query.page, pageSize: query.pageSize, hasMore: query.page * query.pageSize < total })
+  })
+
   app.get('/v1/wallet/transactions', { preHandler: [app.authenticate] }, async (request) => {
     const query = listWalletTransactionsQuerySchema.parse(request.query)
     const payload = await getWalletTransactions({

@@ -157,11 +157,19 @@ export function toRefundPayload(refund: PaymentRefundWithRelations) {
 }
 
 export function toWalletTransactionPayload(transaction: WalletTransactionWithAccount) {
+  const fundingType = transaction.source === 'RECHARGE_BONUS' || transaction.source === 'WALLET_RECHARGE_BONUS'
+    ? 'recharge_bonus'
+    : ['COMMISSION', 'INVITE_REWARD', 'HOSTING_INCOME'].includes(transaction.source)
+      ? 'commission'
+      : ['RECHARGE', 'RECHARGE_ADMIN', 'RECHARGE_REVERSAL', 'RECHARGE_REFUND'].includes(transaction.source)
+        ? 'recharge_principal'
+        : null
   return {
     id: transaction.id,
     accountId: transaction.accountId,
     type: transaction.type,
     source: transaction.source,
+    fundingType,
     status: transaction.status,
     amount: centsToYuan(transaction.amount),
     balanceAfter: centsToYuan(transaction.balanceAfter),

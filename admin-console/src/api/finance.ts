@@ -35,6 +35,7 @@ function buildWalletTransactionQuery(params?: AdminWalletTransactionListQuery) {
     appendOptionalStringParam(query, 'type', input.type, { omitValues: ['all'] })
     appendOptionalStringParam(query, 'status', input.status, { omitValues: ['all'] })
     appendOptionalStringParam(query, 'source', input.source, { omitValues: ['all'] })
+    appendOptionalStringParam(query, 'fundingType', input.fundingType, { omitValues: ['all'] })
     appendOptionalStringParam(query, 'accountId', input.accountId)
     appendOptionalPositiveIntegerParam(query, 'page', input.page)
     appendOptionalPositiveIntegerParam(query, 'pageSize', input.pageSize)

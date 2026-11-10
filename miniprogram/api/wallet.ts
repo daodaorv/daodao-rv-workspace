@@ -170,6 +170,24 @@ export interface WalletRechargeRefundRequest {
   status: string
 }
 
+export interface WalletRechargeRecord {
+  paymentNo: string
+  status: string
+  amount: number
+  principalAmount: number
+  bonusAmount: number
+  consumedPrincipal: number
+  refundablePrincipal: number
+  refundStatus?: string | null
+  refundNo?: string | null
+  paidAt?: string | null
+  createdAt: string
+}
+
+export function getWalletRecharges(params: { page?: number; pageSize?: number } = {}) {
+  return get<{ items: WalletRechargeRecord[]; total: number; page: number; pageSize: number; hasMore: boolean }>('/v1/wallet/recharges', { page: params.page ?? 1, pageSize: params.pageSize ?? 20 }).then((response) => response.data)
+}
+
 export function requestWalletRechargeRefund(paymentNo: string, reason: string): Promise<WalletRechargeRefundRequest> {
   const idempotencyKey = `wallet-recharge-refund-${paymentNo}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
   return request<WalletRechargeRefundRequest>({ url: '/v1/business-payments/refunds', method: 'POST', data: { paymentNo, reason }, header: { 'idempotency-key': idempotencyKey } }).then((response) => response.data)

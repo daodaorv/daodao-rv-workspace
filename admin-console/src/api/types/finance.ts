@@ -592,6 +592,7 @@ export interface AdminWalletTransactionListQuery {
   type?: string
   status?: string
   source?: string
+  fundingType?: 'recharge_principal' | 'recharge_bonus' | 'commission'
   accountId?: string
   page?: number
   pageSize?: number

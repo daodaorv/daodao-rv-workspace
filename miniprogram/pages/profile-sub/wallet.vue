@@ -52,6 +52,16 @@
       </view>
     </view>
 
+    <view class="recharge-section">
+      <view class="section-header"><view><text class="title">充值记录</text><text class="section-tip">本金退款与奖励回收状态</text></view></view>
+      <view v-if="recharges.length === 0" class="empty-state"><text class="empty-text">暂无充值记录</text></view>
+      <view v-for="item in recharges" :key="item.paymentNo" class="recharge-item">
+        <view><text class="type-text">充值 ¥{{ item.amount.toFixed(2) }}</text><text class="type-desc">本金 ¥{{ item.principalAmount.toFixed(2) }} · 奖励 ¥{{ item.bonusAmount.toFixed(2) }}</text><text class="type-desc">可退款本金 ¥{{ item.refundablePrincipal.toFixed(2) }} · 已消费本金 ¥{{ item.consumedPrincipal.toFixed(2) }}</text></view>
+        <button v-if="item.status === 'success' && !item.refundStatus && item.refundablePrincipal > 0" class="mini-refund-btn" @tap="applyRechargeRefundFor(item.paymentNo)">申请退款</button>
+        <text v-else class="type-desc">{{ item.refundStatus ? `退款状态：${item.refundStatus}` : item.status === 'success' ? '无可退款本金' : '待支付' }}</text>
+      </view>
+    </view>
+
     <view class="transactions-section">
       <view class="section-header">
         <view>
@@ -160,6 +170,7 @@ import {
   withdrawWallet,
   getWalletTransfer,
   requestWechatMerchantTransfer,
+  getWalletRecharges,
   rechargeWallet,
   previewWalletRechargeRefund,
   requestWalletRechargeRefund,
@@ -188,6 +199,7 @@ const walletInfo = ref<WalletSummary>({
   totalExpense: 0
 })
 const transactions = ref<WalletTransaction[]>([])
+const recharges = ref<Awaited<ReturnType<typeof getWalletRecharges>>['items']>([])
 const pageLoading = ref(false)
 const submittingWithdrawal = ref(false)
 const showWithdrawPopup = ref(false)
@@ -221,16 +233,18 @@ async function loadWalletPage() {
   pageLoading.value = true
 
   try {
-    const [summary, transactionPayload] = await Promise.all([
+    const [summary, transactionPayload, rechargePayload] = await Promise.all([
       getWalletSummary(),
       getWalletTransactions({
         page: 1,
         pageSize: 20
-      })
+      }),
+      getWalletRecharges({ page: 1, pageSize: 20 })
     ])
 
     walletInfo.value = summary
     transactions.value = Array.isArray(transactionPayload.list) ? transactionPayload.list : []
+    recharges.value = Array.isArray(rechargePayload.items) ? rechargePayload.items : []
   } catch (error) {
     showToast(error instanceof Error ? error.message : '钱包数据加载失败')
   } finally {
@@ -282,11 +296,19 @@ function handleRecharge() {
   })
 }
 
+async function applyRechargeRefundFor(paymentNo: string) {
+  await submitRechargeRefund(paymentNo)
+}
+
 async function applyRechargeRefund() {
   const input = await new Promise<string | null>((resolve) => {
     uni.showModal({ title: '充值退款', editable: true, placeholderText: '请输入原充值支付单号', success: (result) => resolve(result.confirm ? (result.content || '').trim() : null), fail: () => resolve(null) })
   })
   if (!input) return
+  await submitRechargeRefund(input)
+}
+
+async function submitRechargeRefund(input: string) {
   try {
     uni.showLoading({ title: '核算退款金额...' })
     const preview = await previewWalletRechargeRefund(input)
@@ -501,12 +523,17 @@ onPullDownRefresh(() => {
 }
 
 .quick-links,
-.transactions-section {
+.transactions-section,
+.recharge-section {
   margin: $uni-spacing-md;
   padding: $uni-spacing-md;
   border-radius: $uni-radius-md;
   background-color: #ffffff;
 }
+
+.recharge-item { display:flex; align-items:center; justify-content:space-between; gap:$uni-spacing-md; padding:$uni-spacing-md 0; border-bottom:2rpx solid $uni-border-color-light; }
+.recharge-item:last-child { border-bottom:none; }
+.mini-refund-btn { margin:0; padding:10rpx 18rpx; border:2rpx solid $uni-color-primary; border-radius:$uni-radius-btn; color:$uni-color-primary; background:#fff; font-size:24rpx; }
 
 .quick-links {
   padding: 0 $uni-spacing-md;
