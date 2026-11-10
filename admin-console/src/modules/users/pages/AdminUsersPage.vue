@@ -57,6 +57,7 @@
               <p>{{ selectedUserDetail.phone }} / {{ selectedUserDetail.status }}</p>
             </div>
             <div class="detail-header__actions">
+              <el-button type="success" :disabled="Boolean(activeUserId)" @click="openRechargeDialog">钱包充值</el-button>
               <el-button type="warning" :disabled="Boolean(activeUserId)" @click="openFreezeDialog">新增冻结</el-button>
             </div>
           </div>
@@ -73,9 +74,9 @@
                 <strong>{{ freeze.freezeNo || freeze.id }}</strong>
                 <el-tag :type="freeze.status === 'active' ? 'warning' : 'info'">{{ freeze.status }}</el-tag>
               </div>
-              <p>{{ freeze.freezeType }} / {{ freeze.reason || '无原因' }}</p>
+              <p>{{ getFreezeTypeLabel(freeze.freezeType) }} / {{ freeze.reason || '无原因' }}</p>
               <p>金额 {{ freeze.amount }}，剩余 {{ freeze.remainingAmount }}，已扣减 {{ freeze.deductedAmount || 0 }}，已释放 {{ freeze.releasedAmount || 0 }}</p>
-              <p v-if="freeze.relatedType || freeze.relatedId" class="muted">关联 {{ freeze.relatedType || '-' }} / {{ freeze.relatedId || '-' }}</p>
+              <p v-if="freeze.relatedType || freeze.relatedId" class="muted">关联{{ getRelatedTypeLabel(freeze.relatedType) }}：{{ freeze.relatedId || '未记录' }}</p>
               <div class="freeze-card__actions">
                 <el-button
                   v-if="freeze.status === 'active'"
@@ -142,14 +143,19 @@
           <el-input v-model="freezeForm.amount" placeholder="例如 120.5" />
         </el-form-item>
         <el-form-item label="冻结类型">
-          <el-input v-model="freezeForm.freezeType" placeholder="risk_review / incident_compensation" />
+          <el-select v-model="freezeForm.freezeType" style="width: 100%">
+            <el-option v-for="item in freezeTypeOptions" :key="item.value" :label="item.label" :value="item.value" />
+          </el-select>
         </el-form-item>
         <el-form-item label="关联类型">
-          <el-input v-model="freezeForm.relatedType" placeholder="order / order_incident" />
+          <el-select v-model="freezeForm.relatedType" style="width: 100%">
+            <el-option v-for="item in relatedTypeOptions" :key="item.value" :label="item.label" :value="item.value" />
+          </el-select>
         </el-form-item>
         <el-form-item label="关联ID">
-          <el-input v-model="freezeForm.relatedId" placeholder="可选" />
+          <el-input v-model="freezeForm.relatedId" :disabled="!freezeForm.relatedType" placeholder="选择关联类型后填写订单/业务记录 ID" />
         </el-form-item>
+        <p class="muted freeze-help">关联类型用于说明冻结对应的业务记录，关联 ID 是该记录的唯一标识；系统订单保证金、异常补款等场景会自动创建冻结，人工冻结仅用于特殊复核。</p>
         <el-form-item label="原因">
           <el-input v-model="freezeForm.reason" type="textarea" :rows="3" maxlength="300" show-word-limit />
         </el-form-item>
@@ -204,12 +210,18 @@
         <el-button type="primary" :loading="Boolean(activeUserId)" @click="submitInviteRelationUpdate">确认</el-button>
       </template>
     </el-dialog>
+    <el-dialog v-model="rechargeVisible" width="460px" title="用户钱包充值">
+      <el-form label-width="90px"><el-form-item label="充值金额"><el-input-number v-model="rechargeForm.amount" :min="0.01" :precision="2" :step="10" /></el-form-item><el-form-item label="充值原因"><el-input v-model="rechargeForm.reason" type="textarea" maxlength="300" show-word-limit /></el-form-item></el-form>
+      <p class="muted">充值会立即写入用户钱包余额、钱包流水和管理员审计记录。</p>
+      <template #footer><el-button @click="rechargeVisible = false">取消</el-button><el-button type="primary" :loading="Boolean(activeUserId)" @click="submitRecharge">确认充值</el-button></template>
+    </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import UserMembershipPanel from '../components/UserMembershipPanel.vue'
+import { createAdminWalletRecharge } from '@/api/finance'
 import { ElAlert, ElButton, ElDialog, ElDrawer, ElForm, ElFormItem, ElInput, ElMessage, ElOption, ElRadioButton, ElRadioGroup, ElSelect, ElTable, ElTableColumn, ElTag } from 'element-plus'
 import { createAdminUserWalletFreeze, deductAdminUserWalletFreeze, exportAdminUsers, fetchAdminUserDetail, fetchAdminUsers, releaseAdminUserWalletFreeze, updateAdminUserInviteRelation, updateAdminUserStatus } from '@/api/users'
 import type { AdminInviteRelationAction, AdminUserRecord, AdminUserWalletFreezeLedgerRecord } from '@/api/types/users'
@@ -238,6 +250,8 @@ const detailVisible = ref(false)
 const selectedUserDetail = ref<ReturnType<typeof normalizeAdminUserDetailPayload> | null>(null)
 const detailSections = computed(() => selectedUserDetail.value ? buildUserDetailSections(selectedUserDetail.value) : [])
 const freezeVisible = ref(false)
+const rechargeVisible = ref(false)
+const rechargeForm = ref({ amount: 0, reason: '后台人工钱包充值' })
 const freezeForm = ref({
   amount: '',
   freezeType: 'risk_review',
@@ -245,6 +259,20 @@ const freezeForm = ref({
   relatedId: '',
   reason: ''
 })
+const freezeTypeOptions = [
+  { value: 'risk_review', label: '人工复核暂扣' },
+  { value: 'incident_compensation', label: '异常赔付暂扣' },
+  { value: 'order_guarantee', label: '订单保证金' },
+  { value: 'enterprise_vehicle', label: '企业车辆保证金' },
+  { value: 'enterprise_traffic', label: '企业违章保证金' }
+]
+const relatedTypeOptions = [
+  { value: '', label: '无业务关联（人工冻结）' },
+  { value: 'order', label: '租赁订单' },
+  { value: 'order_incident', label: '订单异常' },
+  { value: 'order_guarantee_ledger', label: '订单保证金台账' },
+  { value: 'enterprise_guarantee_ledger', label: '企业保证金台账' }
+]
 const freezeActionVisible = ref(false)
 const freezeActionMode = ref<'release' | 'deduct'>('release')
 const freezeActionTarget = ref<AdminUserWalletFreezeLedgerRecord | null>(null)
@@ -269,6 +297,14 @@ function getInviteRelationTagType(status: unknown) {
     return 'info'
   }
   return 'danger'
+}
+
+function getFreezeTypeLabel(value: unknown) {
+  return ({ risk_review: '人工复核暂扣', incident_compensation: '异常赔付暂扣', order_guarantee: '订单保证金', enterprise_vehicle: '企业车辆保证金', enterprise_traffic: '企业违章保证金' } as Record<string, string>)[String(value)] || '其他冻结'
+}
+
+function getRelatedTypeLabel(value: unknown) {
+  return ({ order: '租赁订单', order_incident: '订单异常', order_guarantee_ledger: '订单保证金台账', enterprise_guarantee_ledger: '企业保证金台账' } as Record<string, string>)[String(value)] || '业务记录'
 }
 
 function getInviteRelationActionLabel(action: AdminInviteRelationAction) {
@@ -401,6 +437,31 @@ function openFreezeDialog() {
     reason: ''
   }
   freezeVisible.value = true
+}
+
+function openRechargeDialog() {
+  rechargeForm.value = { amount: 0, reason: '后台人工钱包充值' }
+  rechargeVisible.value = true
+}
+
+async function submitRecharge() {
+  const accountId = selectedUserDetail.value?.id ?? ''
+  if (!accountId || rechargeForm.value.amount <= 0 || !rechargeForm.value.reason.trim()) {
+    errorMessage.value = '请填写正数充值金额和充值原因'
+    return
+  }
+  activeUserId.value = accountId
+  try {
+    await createAdminWalletRecharge({ accountId, amount: rechargeForm.value.amount, reason: rechargeForm.value.reason, idempotencyKey: crypto.randomUUID() })
+    ElMessage.success('钱包充值已入账')
+    rechargeVisible.value = false
+    await refreshSelectedUserDetail()
+    await loadUsers()
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '钱包充值失败'
+  } finally {
+    activeUserId.value = ''
+  }
 }
 
 function openFreezeActionDialog(freeze: AdminUserWalletFreezeLedgerRecord, mode: 'release' | 'deduct') {

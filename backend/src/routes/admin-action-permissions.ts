@@ -58,7 +58,6 @@ const adminActionRules: AdminActionRule[] = [
   { methods: ['POST'], pattern: /^\/v1\/finance\/reconciliation\/channel-differences\/[^/]+\/adjustment$/, actionCode: 'finance.reconciliation.adjust' },
   { methods: ['GET'], pattern: /^\/v1\/finance\/reconciliation\/files\/[^/]+\/download$/, actionCode: 'finance.reconciliation.export' },
   { methods: ['POST'], pattern: /^\/v1\/finance\/wallet\/(?:recharges|reversals)$/, actionCode: 'finance.wallet.adjust' },
-  { methods: ['POST'], pattern: /^\/v1\/finance\/wallet\/(?:recharges|reversals)$/, actionCode: 'finance.wallet.adjust' },
   { pattern: /^\/v1\/finance(?:\/.*)?$/, actionCode: 'finance.view' },
   { methods: ['POST'], pattern: /^\/v1\/wallet\/withdrawals\/[^/]+\/review$/, actionCode: 'wallet.withdrawals.review' },
   { methods: ['POST'], pattern: /^\/v1\/wallet\/withdrawals\/[^/]+\/transfer$/, actionCode: 'wallet.withdrawals.review' },

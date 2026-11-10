@@ -52,7 +52,7 @@
       <template #footer><el-button :disabled="busy" @click="dialog = false">取消</el-button><el-button :type="action === 'revoke' ? 'danger' : 'primary'" :loading="busy" @click="submit">确认{{ actionLabel }}</el-button></template>
     </el-dialog>
     <el-dialog v-model="grantDialog" append-to-body width="min(440px, calc(100vw - 24px))" title="后台授予会员" :close-on-click-modal="!busy" :close-on-press-escape="!busy">
-      <el-form label-position="top"><el-form-item label="会员套餐 ID"><el-input v-model="grantPackageId" placeholder="请输入已配置的会员套餐 ID" :disabled="busy" /></el-form-item><el-form-item label="授予原因"><el-input v-model="grantReason" type="textarea" :maxlength="300" :disabled="busy" /></el-form-item></el-form>
+      <el-form label-position="top"><el-form-item label="会员套餐"><el-select v-model="grantPackageId" placeholder="选择已配置的会员套餐" style="width: 100%" :disabled="busy"><el-option v-for="item in grantPackages" :key="item.id" :label="`${item.name}（¥${(item.price / 100).toFixed(2)} / ${item.durationMonths}个月）`" :value="item.id" /></el-select></el-form-item><el-form-item label="授予原因"><el-input v-model="grantReason" type="textarea" :maxlength="300" :disabled="busy" /></el-form-item></el-form>
       <el-alert v-if="grantError" :title="grantError" type="error" :closable="false" />
       <template #footer><el-button :disabled="busy" @click="grantDialog = false">取消</el-button><el-button type="primary" :loading="busy" @click="submitGrant">确认授予</el-button></template>
     </el-dialog>
@@ -64,8 +64,9 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { ElAlert, ElButton, ElDialog, ElForm, ElFormItem, ElInput, ElInputNumber, ElMessage, ElMessageBox, ElSkeleton, ElTag } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
 import { fetchAdminUserMembershipSummary } from '@/api/users'
-import { consumeAdminMembershipEntitlement, freezeAdminMembershipEntitlement, grantAdminMembership, revokeAdminMembershipEntitlement } from '@/api/membership'
+import { consumeAdminMembershipEntitlement, fetchAdminMembershipPackages, freezeAdminMembershipEntitlement, grantAdminMembership, revokeAdminMembershipEntitlement } from '@/api/membership'
 import type { AdminUserMembershipSummaryPayload } from '@/api/types/users'
+import type { AdminMembershipPackageRecord } from '@/api/types/membership'
 
 const props = defineProps<{ accountId: string }>()
 type Right = AdminUserMembershipSummaryPayload['entitlements'][number]
@@ -89,6 +90,7 @@ const reason = ref('')
 const actionError = ref('')
 const grantDialog = ref(false)
 const grantPackageId = ref('')
+const grantPackages = ref<AdminMembershipPackageRecord[]>([])
 const grantReason = ref('后台人工授予会员')
 const grantError = ref('')
 let key = ''
@@ -127,7 +129,7 @@ function open(right: Right, operation: Action) {
   target.value = right; action.value = operation; quantity.value = 1; reason.value = ''; actionError.value = ''
   key = crypto.randomUUID(); dialog.value = true
 }
-function openGrant() { if (!canGrant.value) return; grantPackageId.value = ''; grantReason.value = '后台人工授予会员'; grantError.value = ''; grantDialog.value = true }
+async function openGrant() { if (!canGrant.value) return; grantError.value = ''; try { const result = await fetchAdminMembershipPackages({ status: 'active' }); grantPackages.value = result.packages ?? []; grantPackageId.value = grantPackages.value[0]?.id ?? ''; grantReason.value = '后台人工授予会员'; grantDialog.value = true } catch (failure) { grantError.value = failure instanceof Error ? failure.message : '会员套餐加载失败' } }
 async function submitGrant() {
   if (!grantPackageId.value.trim() || !grantReason.value.trim()) { grantError.value = '请填写套餐 ID 和授予原因'; return }
   busy.value = true; grantError.value = ''
