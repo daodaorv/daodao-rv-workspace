@@ -1,17 +1,26 @@
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { success } from '../../lib/response.js'
-import { createUnifiedBusinessRefundRequest, reviewUnifiedBusinessRefund } from '../../services/unified-business-payment-service.js'
+import { createUnifiedBusinessRefundRequest, previewWalletRechargeRefund, reviewUnifiedBusinessRefund } from '../../services/unified-business-payment-service.js'
 
-const refundSchema = z.object({ paymentNo: z.string().trim().min(1), amount: z.number().positive(), reason: z.string().trim().min(1).max(300) })
+const refundSchema = z.object({ paymentNo: z.string().trim().min(1), amount: z.number().positive().optional(), reason: z.string().trim().min(1).max(300) })
 
 export async function registerBusinessPaymentRoutes(app: FastifyInstance) {
+  app.get('/v1/business-payments/wallet-recharge-refund-preview/:paymentNo', { preHandler: [app.authenticate] }, async (request, reply) => {
+    try {
+      const { paymentNo } = z.object({ paymentNo: z.string().trim().min(1) }).parse(request.params)
+      return success(await previewWalletRechargeRefund({ paymentNo, accountId: request.user.sub }))
+    } catch (error) {
+      return reply.status(409).send({ code: 409, message: error instanceof Error ? error.message : '充值退款预览失败', data: null })
+    }
+  })
+
   app.post('/v1/business-payments/refunds', { preHandler: [app.authenticate] }, async (request, reply) => {
     try {
       const body = refundSchema.parse(request.body)
       const idempotencyKey = String(request.headers['idempotency-key'] ?? '').trim()
       if (!idempotencyKey || idempotencyKey.length > 120) return reply.status(400).send({ code: 400, message: '请提供有效的幂等键', data: null })
-      const refund = await createUnifiedBusinessRefundRequest({ paymentNo: body.paymentNo, accountId: request.user.sub, amount: Math.round(body.amount * 100), reason: body.reason, idempotencyKey })
+      const refund = await createUnifiedBusinessRefundRequest({ paymentNo: body.paymentNo, accountId: request.user.sub, amount: body.amount === undefined ? undefined : Math.round(body.amount * 100), reason: body.reason, idempotencyKey })
       return success(refund)
     } catch (error) {
       const message = error instanceof Error ? error.message : '退款申请失败'

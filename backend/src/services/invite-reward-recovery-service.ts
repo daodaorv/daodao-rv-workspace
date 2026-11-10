@@ -1,5 +1,6 @@
 import type { Prisma } from '@prisma/client'
 import { createWalletTransaction } from './wallet-service.js'
+import { consumeWalletCommission } from './wallet-funding-service.js'
 
 type RecoveryInput = {
   orderType: string
@@ -76,12 +77,13 @@ export async function recoverInviteRewardForRefund(tx: Prisma.TransactionClient,
 
   if (recoverable === 0) return { status: recovery.status, recoveredAmountCents: 0, recoveryId: recovery.id }
 
-  await tx.$queryRaw`SELECT \`id\` FROM \`Account\` WHERE \`id\` = ${ledger.inviterAccountId} FOR UPDATE`
   const account = await tx.account.findUniqueOrThrow({ where: { id: ledger.inviterAccountId }, select: { balance: true } })
-  if (account.balance < recoverable) return { status: recovery.status, recoveredAmountCents: 0, recoveryId: recovery.id }
-
+  try {
+    await consumeWalletCommission(tx, { accountId: ledger.inviterAccountId, amount: recoverable, relatedType: 'invite_reward_recovery', relatedId: recovery.id, description: `订单 ${input.orderNo} 退款追回邀请奖励` })
+  } catch {
+    return { status: recovery.status, recoveredAmountCents: 0, recoveryId: recovery.id }
+  }
   const balanceAfter = account.balance - recoverable
-  await tx.account.update({ where: { id: ledger.inviterAccountId }, data: { balance: { decrement: recoverable } } })
   const transaction = await createWalletTransaction(tx, {
     accountId: ledger.inviterAccountId,
     type: 'EXPENSE',
@@ -105,12 +107,14 @@ export async function retryInviteRewardRecovery(tx: Prisma.TransactionClient, re
   const recovery = await tx.inviteRewardRecovery.findUnique({ where: { id: recoveryId }, include: { rewardLedger: true } })
   if (!recovery) throw new Error('奖励追回记录不存在')
   if (recovery.status === 'recovered') return recovery
-  await tx.$queryRaw`SELECT \`id\` FROM \`Account\` WHERE \`id\` = ${recovery.rewardLedger.inviterAccountId} FOR UPDATE`
-  const account = await tx.account.findUniqueOrThrow({ where: { id: recovery.rewardLedger.inviterAccountId }, select: { balance: true } })
   const amount = recovery.recoverableAmountCents - recovery.recoveredAmountCents
-  if (account.balance < amount) return recovery
+  const account = await tx.account.findUniqueOrThrow({ where: { id: recovery.rewardLedger.inviterAccountId }, select: { balance: true } })
+  try {
+    await consumeWalletCommission(tx, { accountId: recovery.rewardLedger.inviterAccountId, amount, relatedType: 'invite_reward_recovery', relatedId: recovery.id, description: `订单 ${recovery.orderNo} 退款追回邀请奖励` })
+  } catch {
+    return recovery
+  }
   const balanceAfter = account.balance - amount
-  await tx.account.update({ where: { id: recovery.rewardLedger.inviterAccountId }, data: { balance: { decrement: amount } } })
   const transaction = await createWalletTransaction(tx, { accountId: recovery.rewardLedger.inviterAccountId, type: 'EXPENSE', source: 'INVITE_REWARD_RECOVERY', status: 'success', amount, balanceAfter, description: `订单 ${recovery.orderNo} 退款追回邀请奖励`, relatedType: 'invite_reward_recovery', relatedId: recovery.id })
   return tx.inviteRewardRecovery.update({ where: { id: recovery.id }, data: { recoveredAmountCents: recovery.recoverableAmountCents, status: 'recovered', walletTransactionId: transaction.id, reviewedById: actorId, recoveredAt: new Date() } })
 }

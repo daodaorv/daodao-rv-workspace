@@ -26,6 +26,7 @@ import {
   toHostingVehicleDetailPayload,
   toHostingVehicleSummaryPayload
 } from '../../services/hosting-income-service.js'
+import { consumeWalletFunds } from '../../services/wallet-funding-service.js'
 import { createWalletWithdrawalRequest } from '../../services/wallet-service.js'
 import { createUnifiedBusinessPayment } from '../../services/unified-business-payment-service.js'
 import { createUnifiedBusinessRefundRequest } from '../../services/unified-business-payment-service.js'
@@ -203,11 +204,10 @@ export async function registerHostingRoutes(app: FastifyInstance) {
       if (application.paymentStatus === 'PAID') return application
       const claimed = await tx.staticParkingApplication.updateMany({ where: { id, accountId: req.user.sub, status: 'APPROVED', paymentStatus: 'UNPAID' }, data: { paymentStatus: 'PAID' } })
       if (!claimed.count) throw fail('申请尚未审核通过或已支付')
-      const debited = await tx.account.updateMany({ where: { id: req.user.sub, balance: { gte: application.totalFee } }, data: { balance: { decrement: application.totalFee } } })
-      if (!debited.count) throw fail('余额不足，请先充值')
-      const account = await tx.account.findUniqueOrThrow({ where: { id: req.user.sub } })
+      let consumed
+      try { consumed = await consumeWalletFunds(tx, { accountId: req.user.sub, amount: application.totalFee, relatedType: 'static_parking_payment', relatedId: id, description: '静态停放套餐支付' }) } catch { throw fail('余额不足，请先充值') }
       const payment = await tx.staticParkingPayment.create({ data: { applicationId: id, amount: application.totalFee, status: 'PAID', transactionNo: `BAL-${crypto.randomUUID()}` } })
-      await tx.walletTransaction.create({ data: { accountId: req.user.sub, type: 'expense', source: 'static_parking', status: 'completed', amount: -application.totalFee, balanceAfter: account.balance, description: '静态停放套餐支付', relatedType: 'static_parking_payment', relatedId: payment.id } })
+      await tx.walletTransaction.create({ data: { accountId: req.user.sub, type: 'expense', source: 'static_parking', status: 'completed', amount: application.totalFee, balanceAfter: consumed.balanceAfter, description: '静态停放套餐支付', relatedType: 'static_parking_payment', relatedId: payment.id } })
       return tx.staticParkingApplication.findUniqueOrThrow({ where: { id } })
     }))
   })
@@ -262,12 +262,11 @@ export async function registerHostingRoutes(app: FastifyInstance) {
       if (!currentPlan) throw createBusinessHttpError(409, '当前续费周期暂无上架套餐')
       const amount = currentPlan.packageFee
       if (body.confirmedAmount !== amount) throw createBusinessHttpError(409, '套餐价格已更新，请重新确认金额')
-      const debited = await tx.account.updateMany({ where: { id: req.user.sub, balance: { gte: amount } }, data: { balance: { decrement: amount } } })
-      if (!debited.count) throw createBusinessHttpError(409, '余额不足，请先充值')
-      const account = await tx.account.findUniqueOrThrow({ where: { id: req.user.sub } })
+      let consumed
+      try { consumed = await consumeWalletFunds(tx, { accountId: req.user.sub, amount, relatedType: 'static_parking_renewal', relatedId: idempotencyKey, description: '静态停放续费' }) } catch { throw createBusinessHttpError(409, '余额不足，请先充值') }
       const created = await tx.staticParkingRenewal.create({ data: { applicationId: application.id, months: body.months, amount, status: 'PAID', idempotencyKey } })
       await tx.staticParkingPayment.create({ data: { applicationId: application.id, amount, status: 'PAID', transactionNo: `BAL-RENEW-${created.id}` } })
-      await tx.walletTransaction.create({ data: { accountId: req.user.sub, type: 'expense', source: 'static_parking', status: 'completed', amount: -amount, balanceAfter: account.balance, description: '静态停放续费', relatedType: 'static_parking_renewal', relatedId: created.id } })
+      await tx.walletTransaction.create({ data: { accountId: req.user.sub, type: 'expense', source: 'static_parking', status: 'completed', amount, balanceAfter: consumed.balanceAfter, description: '静态停放续费', relatedType: 'static_parking_renewal', relatedId: created.id } })
       if (application.endAt) {
         const next = addStaticParkingMonths(application.endAt, body.months)
         await tx.staticParkingApplication.update({ where: { id }, data: { endAt: next, nextRenewalAt: next } })

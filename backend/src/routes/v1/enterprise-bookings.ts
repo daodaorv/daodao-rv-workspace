@@ -8,6 +8,7 @@ import {
   yuanToCents
 } from '../../services/enterprise-booking-service.js'
 import { createWalletTransaction, getWalletAvailability } from '../../services/wallet-service.js'
+import { consumeWalletFunds } from '../../services/wallet-funding-service.js'
 
 const createEnterpriseBookingSchema = z.object({
   companyName: z.string().trim().min(2).max(120),
@@ -147,8 +148,8 @@ export async function registerEnterpriseBookingRoutes(app: FastifyInstance) {
       const availability = await getWalletAvailability(tx, master.accountId)
       if (!availability || availability.availableBalance < master.actualAmount) throw createBusinessHttpError(409, '余额不足')
       const updated = await tx.enterpriseMasterOrder.update({ where: { id }, data: { status: 'paid', paymentStatus: 'paid', paidAmount: master.actualAmount } })
-      await tx.account.update({ where: { id: master.accountId }, data: { balance: { decrement: master.actualAmount } } })
-      await createWalletTransaction(tx, { accountId: master.accountId, type: 'EXPENSE', source: 'ORDER_PAYMENT', status: 'success', amount: master.actualAmount, balanceAfter: availability.balance - master.actualAmount, description: `企业主订单 ${master.masterOrderNo} 余额支付`, relatedType: 'enterprise_master_order', relatedId: master.id })
+      const consumed = await consumeWalletFunds(tx, { accountId: master.accountId, amount: master.actualAmount, relatedType: 'enterprise_master_order', relatedId: master.id, description: `企业主订单 ${master.masterOrderNo} 余额支付` })
+      await createWalletTransaction(tx, { accountId: master.accountId, type: 'EXPENSE', source: 'ORDER_PAYMENT', status: 'success', amount: master.actualAmount, balanceAfter: consumed.balanceAfter, description: `企业主订单 ${master.masterOrderNo} 余额支付`, relatedType: 'enterprise_master_order', relatedId: master.id })
       return updated
     })
     return success({ masterOrderNo: result.masterOrderNo, status: result.status, amount: result.paidAmount / 100 })

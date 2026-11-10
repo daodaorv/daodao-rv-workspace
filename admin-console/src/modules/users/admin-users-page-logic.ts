@@ -202,6 +202,10 @@ export function normalizeAdminUserDetailPayload(value: unknown): AdminUserDetail
     wallet: isRecord(source.wallet)
       ? {
           balance: normalizeNumber(source.wallet.balance),
+          principalBalance: normalizeNumber(source.wallet.principalBalance),
+          bonusBalance: normalizeNumber(source.wallet.bonusBalance),
+          commissionBalance: normalizeNumber(source.wallet.commissionBalance),
+          withdrawableCommission: normalizeNumber(source.wallet.withdrawableCommission),
           frozenAmount: normalizeNumber(source.wallet.frozenAmount),
           manualFrozenAmount: normalizeNumber(source.wallet.manualFrozenAmount),
           availableBalance: normalizeNumber(source.wallet.availableBalance),

@@ -3,6 +3,7 @@ import type { FastifyInstance } from 'fastify'
 import type { PrismaClient } from '@prisma/client'
 import { customAlphabet } from 'nanoid'
 import { createWalletTransaction } from './wallet-service.js'
+import { creditWalletFunding, FUNDING_TYPES } from './wallet-funding-service.js'
 import { allocateRentalGuaranteeDeduction } from './rental-order-rules.js'
 import { resolvePendingRentalPayments } from './online-payment-closure-service.js'
 
@@ -108,7 +109,8 @@ export async function releaseExpiredViolationGuarantees(prisma: PrismaClient, no
       const freeze = await tx.walletFreezeLedger.findFirst({ where: { accountId: candidate.accountId, relatedType: 'order_guarantee_ledger', relatedId: guarantee.id, status: 'active' }, orderBy: { createdAt: 'desc' } })
       if (freeze) await tx.walletFreezeLedger.update({ where: { id: freeze.id }, data: { status: 'released', remainingAmount: 0, releasedAmount: { increment: amount }, releaseReason: '违章核查期满30个自然日自动释放', operatedAt: now } })
       await tx.orderGuaranteeLedger.update({ where: { id: guarantee.id }, data: { status: 'released', releasedAmount: { increment: amount }, operatedAt: now, operationRemark: '违章核查期满30个自然日自动释放' } })
-      const account = await tx.account.update({ where: { id: candidate.accountId }, data: { balance: { increment: amount } }, select: { balance: true } })
+      await creditWalletFunding(tx, { accountId: candidate.accountId, fundingType: FUNDING_TYPES.PRINCIPAL, amount, sourceType: 'order_guarantee_release', sourceId: guarantee.id, refundable: false, description: `订单 ${candidate.orderNo} 违章保证金30日释放`, relatedType: 'order_guarantee_ledger', relatedId: guarantee.id })
+      const account = await tx.account.findUniqueOrThrow({ where: { id: candidate.accountId }, select: { balance: true } })
       await createWalletTransaction(tx, { accountId: candidate.accountId, type: 'INCOME', source: 'REFUND', status: 'success', amount, balanceAfter: account.balance, description: `订单 ${candidate.orderNo} 违章保证金30日释放`, relatedType: 'order_guarantee_ledger', relatedId: guarantee.id })
       return true
     })

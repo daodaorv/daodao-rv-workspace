@@ -12,6 +12,7 @@ import {
   toWalletTransactionPayload,
   yuanToCents
 } from '../services/wallet-service.js'
+import { consumeWalletFunds } from '../services/wallet-funding-service.js'
 
 const listUsersQuerySchema = z.object({
   keyword: z.string().trim().optional(),
@@ -916,16 +917,8 @@ export async function registerAdminUserRoutes(app: FastifyInstance) {
       }
 
       const before = toWalletFreezeLedgerPayload(existing)
-      const balanceAfter = account.balance - existing.remainingAmount
-
-      await tx.account.update({
-        where: { id },
-        data: {
-          balance: {
-            decrement: existing.remainingAmount
-          }
-        }
-      })
+      const consumed = await consumeWalletFunds(tx, { accountId: id, amount: existing.remainingAmount, relatedType: 'wallet_freeze', relatedId: existing.id, description: existing.reason })
+      const balanceAfter = consumed.balanceAfter
 
       const updated = await tx.walletFreezeLedger.update({
         where: { id: freezeId },

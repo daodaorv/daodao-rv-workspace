@@ -71,6 +71,9 @@ model Account {
   communityReports                        CommunityReport[]                     @relation("CommunityReportReporter")
   handledCommunityReports                 CommunityReport[]                     @relation("CommunityReportHandler")
   walletTransactions                      WalletTransaction[]
+  walletFundingLots                       WalletFundingLot[]                    @relation("WalletFundingLotAccount")
+  walletFundingMovements                  WalletFundingMovement[]               @relation("WalletFundingMovementAccount")
+  rechargeCampaignClaims                  WalletRechargeCampaignClaim[]         @relation("WalletRechargeCampaignClaimAccount")
   walletFreezeLedgers                     WalletFreezeLedger[]                  @relation("WalletFreezeLedgerAccount")
   operatedWalletFreezeLedgers             WalletFreezeLedger[]                  @relation("WalletFreezeLedgerOperator")
   walletWithdrawals                       WalletWithdrawal[]                    @relation("WalletWithdrawalApplicant")
@@ -464,7 +467,7 @@ model MembershipEntitlement {
   @@index([accountId, status, expiresAt])
   @@index([benefitId, status])
   @@index([packageId, issuedAt])
-  @@index([sourceType, sourceId])
+  @@index([sourceType, sourceId(length: 191)])
 }
 
 model MembershipEntitlementEvent {
@@ -560,7 +563,7 @@ model MembershipGrowthLedger {
 
   @@index([accountId, createdAt])
   @@index([eventType, createdAt])
-  @@index([sourceType, sourceId])
+  @@index([sourceType, sourceId(length: 191)])
   @@index([operatorId, createdAt])
 }
 
@@ -2208,6 +2211,88 @@ model WalletTransaction {
   @@index([accountId, type, createdAt])
 }
 
+model WalletRechargeCampaign {
+  id                 String   @id @default(cuid())
+  name               String   @db.LongText
+  status             String   @default("draft")
+  thresholdAmount    Int
+  rewardType         String
+  rewardAmount       Int
+  rewardCap          Int?
+  startsAt           DateTime
+  endsAt             DateTime?
+  allowStacking      Boolean  @default(false)
+  consumptionPolicy  String   @default("principal_first")
+  refundPolicy       String   @default("principal_only_bonus_reclaim")
+  createdById        String?  @db.LongText
+  approvedById       String?  @db.LongText
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+  claims             WalletRechargeCampaignClaim[]
+
+  @@index([status, startsAt, endsAt])
+}
+
+model WalletRechargeCampaignClaim {
+  id                 String   @id @default(cuid())
+  campaignId         String
+  accountId          String
+  paymentId          String?
+  principalAmount    Int
+  bonusAmount        Int
+  campaignSnapshot   Json
+  createdAt          DateTime @default(now())
+  campaign            WalletRechargeCampaign @relation(fields: [campaignId], references: [id], onDelete: Restrict)
+  account             Account @relation("WalletRechargeCampaignClaimAccount", fields: [accountId], references: [id], onDelete: Restrict)
+  payment             BusinessOnlinePayment? @relation(fields: [paymentId], references: [id], onDelete: SetNull)
+  fundingLots         WalletFundingLot[]
+
+  @@unique([paymentId])
+  @@index([accountId, createdAt])
+}
+
+model WalletFundingLot {
+  id                 String   @id @default(cuid())
+  accountId          String
+  fundingType        String
+  sourceType         String
+  sourceId           String   @db.LongText
+  originalAmount     Int
+  remainingAmount    Int
+  consumedAmount     Int      @default(0)
+  refundableAmount   Int      @default(0)
+  withdrawableAmount Int      @default(0)
+  status             String   @default("active")
+  campaignClaimId    String?
+  metadata           Json?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+  account            Account @relation("WalletFundingLotAccount", fields: [accountId], references: [id], onDelete: Restrict)
+  campaignClaim      WalletRechargeCampaignClaim? @relation(fields: [campaignClaimId], references: [id], onDelete: SetNull)
+  movements          WalletFundingMovement[]
+
+  @@index([accountId, fundingType, status, createdAt])
+  @@index([sourceType, sourceId(length: 191)])
+}
+
+model WalletFundingMovement {
+  id          String   @id @default(cuid())
+  accountId   String
+  lotId       String
+  movementType String
+  amount      Int
+  relatedType String? @db.LongText
+  relatedId   String? @db.LongText
+  description String   @db.LongText
+  createdAt   DateTime @default(now())
+  account   Account @relation("WalletFundingMovementAccount", fields: [accountId], references: [id], onDelete: Restrict)
+  lot       WalletFundingLot @relation(fields: [lotId], references: [id], onDelete: Restrict)
+
+  @@index([accountId, createdAt])
+  @@index([lotId, movementType, createdAt])
+  @@index([relatedType(length: 191), relatedId(length: 191)])
+}
+
 model WalletFreezeLedger {
   id              String    @id @default(cuid())
   freezeNo        String    @unique
@@ -2297,6 +2382,7 @@ model BusinessOnlinePayment {
   updatedAt            DateTime               @updatedAt
   account              Account                @relation("BusinessOnlinePaymentAccount", fields: [accountId], references: [id], onDelete: Restrict)
   refunds              BusinessOnlineRefund[]
+  rechargeCampaignClaim WalletRechargeCampaignClaim?
 
   @@index([businessType, businessId, createdAt])
   @@index([accountId, createdAt])

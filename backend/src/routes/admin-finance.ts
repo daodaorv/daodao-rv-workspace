@@ -8,6 +8,7 @@ import { registerFinanceGetV1FinanceWalletTransactionsRoute } from './finance/wa
 import { registerFinanceWalletAdjustmentRoutes } from './finance/wallet-adjustments.js'
 import { registerFinanceGetV1FinanceReconciliationExportRoute, registerFinancePostV1FinanceReconciliationChannelDiffsRoute, registerFinancePatchV1FinanceReconciliationChannelDifferencesByIdReviewRoute, registerFinancePostV1FinanceReconciliationChannelDifferencesByIdAdjustmentRoute, registerFinanceGetV1FinanceReconciliationFilesByIdDownloadRoute } from './finance/reconciliation.js'
 import { registerFinancePostV1FinanceChannelCallbackJobsByIdRetryRoute } from './finance/channel-callbacks.js'
+import { registerRechargeCampaignRoutes } from './finance/recharge-campaigns.js'
 
 export async function registerAdminFinanceRoutes(app: FastifyInstance) {
   registerFinanceGetV1FinanceOperatingReportRoute(app)
@@ -32,4 +33,5 @@ export async function registerAdminFinanceRoutes(app: FastifyInstance) {
   registerFinancePostV1FinanceReconciliationChannelDifferencesByIdAdjustmentRoute(app)
   registerFinanceGetV1FinanceReconciliationFilesByIdDownloadRoute(app)
   registerFinancePostV1FinanceChannelCallbackJobsByIdRetryRoute(app)
+  registerRechargeCampaignRoutes(app)
 }

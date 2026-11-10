@@ -63,6 +63,16 @@
           </div>
         </section>
         <UserMembershipPanel v-if="detailVisible" :key="selectedUserDetail.id" :account-id="selectedUserDetail.id" />
+        <section v-if="selectedUserDetail.wallet" class="detail-section wallet-funding-summary">
+          <h4>钱包资金分类</h4>
+          <div class="overview-grid">
+            <span>总余额 ¥{{ formatWalletAmount(selectedUserDetail.wallet.balance) }}</span>
+            <span>充值本金 ¥{{ formatWalletAmount(selectedUserDetail.wallet.principalBalance) }}（不可提现）</span>
+            <span>充值奖励 ¥{{ formatWalletAmount(selectedUserDetail.wallet.bonusBalance) }}（不可提现）</span>
+            <span>分润余额 ¥{{ formatWalletAmount(selectedUserDetail.wallet.commissionBalance) }}</span>
+            <span>可提现分润 ¥{{ formatWalletAmount(selectedUserDetail.wallet.withdrawableCommission) }}</span>
+          </div>
+        </section>
         <section v-for="section in detailSections" :key="section.key" class="detail-section">
           <h4>{{ section.title }}</h4>
           <div v-if="section.key === 'overview'" class="overview-grid">

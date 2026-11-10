@@ -50,7 +50,11 @@ export async function registerWalletRoutes(app: FastifyInstance) {
 
     try {
       const payment = await createUnifiedBusinessPayment({ businessType: 'wallet', businessId: `wallet-recharge-${request.user.sub}-${idempotencyKey}`, accountId: request.user.sub, provider: body.paymentMethod, amount: amountCents, authCode: body.authCode ?? '' })
-      return success({ paymentNo: payment.paymentNo, amount: centsToYuan(amountCents), paymentMethod: body.paymentMethod, paymentParams: payment.paymentParams })
+      const stored = await app.prisma.businessOnlinePayment.findUnique({ where: { id: payment.id }, select: { paymentParams: true } })
+      const params = stored?.paymentParams && typeof stored.paymentParams === 'object' && !Array.isArray(stored.paymentParams) ? stored.paymentParams as Record<string, unknown> : {}
+      const campaign = params.rechargeCampaignSnapshot && typeof params.rechargeCampaignSnapshot === 'object' ? params.rechargeCampaignSnapshot as Record<string, unknown> : null
+      const bonusCents = campaign && typeof campaign.rewardCents === 'number' ? campaign.rewardCents : 0
+      return success({ paymentNo: payment.paymentNo, amount: centsToYuan(amountCents), principalAmount: centsToYuan(amountCents), bonusAmount: centsToYuan(bonusCents), creditedAmount: centsToYuan(amountCents + bonusCents), rechargeCampaign: campaign, paymentMethod: body.paymentMethod, paymentParams: payment.paymentParams })
     } catch (error) {
       const message = error instanceof Error ? error.message : '充值支付下单失败'
       return reply.status(400).send({ code: 400, message, data: null })

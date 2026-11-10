@@ -140,6 +140,10 @@ export interface AdminUserDetailPayload extends AdminUserRecord {
   recentOrders?: Array<Record<string, unknown>>
   wallet?: {
     balance: number
+    principalBalance: number
+    bonusBalance: number
+    commissionBalance: number
+    withdrawableCommission: number
     frozenAmount: number
     manualFrozenAmount?: number
     availableBalance?: number

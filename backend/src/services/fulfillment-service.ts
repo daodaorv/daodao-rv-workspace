@@ -5,6 +5,7 @@ import { finalizeDailyRentalCoupon } from './coupon-service.js'
 import { resolveOssConfig } from './oss-config-service.js'
 import { matchesMediaObjectKey } from '../lib/media-key.js'
 import { createWalletTransaction } from './wallet-service.js'
+import { creditWalletFunding, FUNDING_TYPES } from './wallet-funding-service.js'
 
 export type FulfillmentTaskNextStatus = 'accepted' | 'in_progress' | 'completed' | 'cancelled'
 export type FulfillmentOperatorSource = 'admin_console' | 'mobile_admin' | 'system'
@@ -400,7 +401,8 @@ async function releaseRentalGuaranteeAfterClean(tx: Prisma.TransactionClient, or
   const amount = guarantee.frozenAmount - guarantee.deductedAmount
   await tx.orderGuaranteeLedger.update({ where: { id: guarantee.id }, data: { status: 'released', releasedAmount: { increment: amount }, operatedAt: new Date(), operationRemark: '无损坏无异常，还车验收完成立即释放' } })
   if (freeze) await tx.walletFreezeLedger.update({ where: { id: freeze.id }, data: { status: 'released', remainingAmount: 0, releasedAmount: { increment: amount }, releaseReason: '无损坏无异常，还车验收完成立即释放', operatedAt: new Date() } })
-  const account = await tx.account.update({ where: { id: accountId }, data: { balance: { increment: amount } }, select: { balance: true } })
+  await creditWalletFunding(tx, { accountId, fundingType: FUNDING_TYPES.PRINCIPAL, amount, sourceType: 'order_guarantee_release', sourceId: guarantee.id, refundable: false, description: `订单 ${orderNo} 车辆保证金释放`, relatedType: 'order_guarantee_ledger', relatedId: guarantee.id })
+  const account = await tx.account.findUniqueOrThrow({ where: { id: accountId }, select: { balance: true } })
   await createWalletTransaction(tx, { accountId, type: 'INCOME', source: 'REFUND', status: 'success', amount, balanceAfter: account.balance, description: `订单 ${orderNo} 车辆保证金释放`, relatedType: 'order_guarantee_ledger', relatedId: guarantee.id })
 }
 

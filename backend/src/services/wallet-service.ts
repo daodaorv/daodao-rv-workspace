@@ -1,6 +1,7 @@
 import { customAlphabet } from 'nanoid'
 import type { Prisma, WalletTransaction, WalletWithdrawal } from '@prisma/client'
 import { prisma } from '../lib/prisma.js'
+import { calculateWalletFundingSummary, consumeWalletFunds, withdrawWalletCommission, creditWalletFunding, FUNDING_TYPES } from './wallet-funding-service.js'
 
 const withdrawalNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 6)
 const freezeNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 6)
@@ -151,7 +152,7 @@ export async function getActiveWalletFreezeAmount(tx: WalletClient, accountId: s
 }
 
 export async function getWalletAvailability(tx: WalletClient, accountId: string) {
-  const [account, pendingWithdrawalAmount, manualFrozenAmount] = await Promise.all([
+  const [account, pendingWithdrawalAmount, manualFrozenAmount, funding] = await Promise.all([
     tx.account.findUnique({
       where: { id: accountId },
       select: {
@@ -169,7 +170,8 @@ export async function getWalletAvailability(tx: WalletClient, accountId: string)
         amount: true
       }
     }),
-    getActiveWalletFreezeAmount(tx, accountId)
+    getActiveWalletFreezeAmount(tx, accountId),
+    calculateWalletFundingSummary(tx as Prisma.TransactionClient, accountId)
   ])
 
   if (!account) {
@@ -179,10 +181,14 @@ export async function getWalletAvailability(tx: WalletClient, accountId: string)
   const pendingWithdrawalCents = pendingWithdrawalAmount._sum.amount ?? 0
 
   return {
-    balance: account.balance,
+    balance: funding.balance || account.balance,
+    principalBalance: funding.principal,
+    bonusBalance: funding.bonus,
+    commissionBalance: funding.commission,
+    withdrawableCommission: funding.withdrawableCommission,
     pendingWithdrawalAmount: pendingWithdrawalCents,
     manualFrozenAmount,
-    availableBalance: Math.max(account.balance - manualFrozenAmount, 0),
+    availableBalance: Math.max((funding.balance || account.balance) - manualFrozenAmount, 0),
     frozenAmount: pendingWithdrawalCents + manualFrozenAmount
   }
 }
@@ -220,6 +226,10 @@ export async function getWalletSummary(accountId: string) {
 
   return {
     balance: centsToYuan(availability.balance),
+    principalBalance: centsToYuan(availability.principalBalance ?? 0),
+    bonusBalance: centsToYuan(availability.bonusBalance ?? 0),
+    commissionBalance: centsToYuan(availability.commissionBalance ?? 0),
+    withdrawableCommission: centsToYuan(availability.withdrawableCommission ?? 0),
     frozenAmount: centsToYuan(availability.frozenAmount),
     manualFrozenAmount: centsToYuan(availability.manualFrozenAmount),
     availableBalance: centsToYuan(availability.availableBalance),
@@ -288,16 +298,14 @@ export async function applyWalletOrderPayment(
     throw new Error('钱包余额不足')
   }
 
-  const balanceAfter = account.balance - input.amount
-
-  await tx.account.update({
-    where: { id: input.accountId },
-    data: {
-      balance: {
-        decrement: input.amount
-      }
-    }
+  const consumed = await consumeWalletFunds(tx, {
+    accountId: input.accountId,
+    amount: input.amount,
+    relatedType: 'order',
+    relatedId: input.orderId,
+    description: `订单 ${input.orderNo} 余额支付`
   })
+  const balanceAfter = consumed.balanceAfter
 
   await createWalletTransaction(tx, {
     accountId: input.accountId,
@@ -317,9 +325,8 @@ export async function applyWalletOrderPayment(
 }
 
 export async function refundWalletOrderPayment(tx: Prisma.TransactionClient, input: { accountId: string; orderId: string; orderNo: string; amount: number }) {
-  const account = await tx.account.findUniqueOrThrow({ where: { id: input.accountId }, select: { balance: true } })
-  const balanceAfter = account.balance + input.amount
-  await tx.account.update({ where: { id: input.accountId }, data: { balance: balanceAfter } })
+  await creditWalletFunding(tx, { accountId: input.accountId, fundingType: FUNDING_TYPES.PRINCIPAL, amount: input.amount, sourceType: 'order_refund', sourceId: input.orderId, refundable: false, description: `订单 ${input.orderNo} 组合支付失败退回余额`, relatedType: 'order', relatedId: input.orderId })
+  const balanceAfter = (await tx.account.findUniqueOrThrow({ where: { id: input.accountId }, select: { balance: true } })).balance
   await createWalletTransaction(tx, { accountId: input.accountId, type: 'INCOME', source: 'REFUND', status: 'success', amount: input.amount, balanceAfter, description: `订单 ${input.orderNo} 组合支付失败退回余额`, relatedType: 'order', relatedId: input.orderId })
 }
 
@@ -348,16 +355,14 @@ export async function applyWalletCampsiteBookingPayment(
     throw new Error('钱包余额不足')
   }
 
-  const balanceAfter = account.balance - input.amount
-
-  await tx.account.update({
-    where: { id: input.accountId },
-    data: {
-      balance: {
-        decrement: input.amount
-      }
-    }
+  const consumed = await consumeWalletFunds(tx, {
+    accountId: input.accountId,
+    amount: input.amount,
+    relatedType: 'campsite_booking',
+    relatedId: input.bookingId,
+    description: `营地预订 ${input.orderNo} 余额支付`
   })
+  const balanceAfter = consumed.balanceAfter
 
   await createWalletTransaction(tx, {
     accountId: input.accountId,
@@ -401,16 +406,14 @@ export async function applyWalletTourBookingPayment(
     throw new Error('钱包余额不足')
   }
 
-  const balanceAfter = account.balance - input.amount
-
-  await tx.account.update({
-    where: { id: input.accountId },
-    data: {
-      balance: {
-        decrement: input.amount
-      }
-    }
+  const consumed = await consumeWalletFunds(tx, {
+    accountId: input.accountId,
+    amount: input.amount,
+    relatedType: 'tour_booking',
+    relatedId: input.bookingId,
+    description: `旅游报名 ${input.orderNo} 余额支付`
   })
+  const balanceAfter = consumed.balanceAfter
 
   await createWalletTransaction(tx, {
     accountId: input.accountId,
@@ -444,7 +447,7 @@ export async function createWalletWithdrawalRequest(
         balance: availability.balance
       }
     : null
-  const availableBalance = availability?.availableBalance ?? 0
+  const availableBalance = availability?.withdrawableCommission ?? 0
 
   if (!account) {
     throw new Error('用户不存在')
@@ -458,16 +461,14 @@ export async function createWalletWithdrawalRequest(
     throw new Error('可提现余额不足')
   }
 
-  const balanceAfter = account.balance - input.amount
-
-  await tx.account.update({
-    where: { id: input.accountId },
-    data: {
-      balance: {
-        decrement: input.amount
-      }
-    }
+  const consumed = await withdrawWalletCommission(tx, {
+    accountId: input.accountId,
+    amount: input.amount,
+    relatedType: 'wallet_withdrawal',
+    relatedId: input.accountId,
+    description: '钱包分润提现申请'
   })
+  const balanceAfter = consumed.balanceAfter
 
   const withdrawal = await tx.walletWithdrawal.create({
     data: {
@@ -487,7 +488,7 @@ export async function createWalletWithdrawalRequest(
     status: 'pending',
     amount: input.amount,
     balanceAfter,
-    description: '钱包提现申请',
+    description: '钱包分润提现申请',
     relatedType: 'wallet_withdrawal',
     relatedId: withdrawal.id
   })
@@ -574,16 +575,8 @@ export async function rejectWalletWithdrawal(
   }
 
   const reviewedAt = new Date()
-  const balanceAfter = account.balance + withdrawal.amount
-
-  await tx.account.update({
-    where: { id: withdrawal.accountId },
-    data: {
-      balance: {
-        increment: withdrawal.amount
-      }
-    }
-  })
+  await creditWalletFunding(tx, { accountId: withdrawal.accountId, fundingType: FUNDING_TYPES.COMMISSION, amount: withdrawal.amount, sourceType: 'wallet_withdrawal_reversal', sourceId: withdrawal.id, refundable: false, withdrawable: true, description: '提现驳回恢复可提现分润', relatedType: 'wallet_withdrawal', relatedId: withdrawal.id })
+  const balanceAfter = (await tx.account.findUniqueOrThrow({ where: { id: withdrawal.accountId }, select: { balance: true } })).balance
 
   const updatedWithdrawal = await tx.walletWithdrawal.update({
     where: { id: input.withdrawalId },
@@ -630,17 +623,9 @@ export async function createWalletRecharge(
     paymentMethod: string
   }
 ) {
-  const account = await tx.account.findUniqueOrThrow({
-    where: { id: input.accountId },
-    select: { balance: true }
-  })
-
-  const balanceAfter = account.balance + input.amount
-
-  await tx.account.update({
-    where: { id: input.accountId },
-    data: { balance: balanceAfter }
-  })
+  const rechargeId = `RC${Date.now()}`
+  await creditWalletFunding(tx, { accountId: input.accountId, fundingType: FUNDING_TYPES.PRINCIPAL, amount: input.amount, sourceType: 'wallet_recharge', sourceId: rechargeId, refundable: true, description: `余额充值 ¥${centsToYuan(input.amount)}`, relatedType: 'recharge', relatedId: rechargeId })
+  const balanceAfter = (await tx.account.findUniqueOrThrow({ where: { id: input.accountId }, select: { balance: true } })).balance
 
   const transaction = await createWalletTransaction(tx, {
     accountId: input.accountId,
@@ -651,7 +636,7 @@ export async function createWalletRecharge(
     balanceAfter,
     description: `余额充值 ¥${centsToYuan(input.amount)}`,
     relatedType: 'recharge',
-    relatedId: `RC${Date.now()}`
+    relatedId: rechargeId
   })
 
   return {
@@ -671,8 +656,8 @@ export async function adminWalletRecharge(tx: Prisma.TransactionClient, input: {
   }
   const account = await tx.account.findUnique({ where: { id: input.accountId }, select: { balance: true } })
   if (!account) throw new Error('用户不存在')
-  const balanceAfter = account.balance + input.amount
-  await tx.account.update({ where: { id: input.accountId }, data: { balance: balanceAfter } })
+  await creditWalletFunding(tx, { accountId: input.accountId, fundingType: FUNDING_TYPES.PRINCIPAL, amount: input.amount, sourceType: 'wallet_admin_recharge', sourceId: input.idempotencyKey, refundable: true, description: input.reason, relatedType: 'wallet_admin_recharge', relatedId: input.idempotencyKey })
+  const balanceAfter = (await tx.account.findUniqueOrThrow({ where: { id: input.accountId }, select: { balance: true } })).balance
   return createWalletTransaction(tx, { accountId: input.accountId, type: 'INCOME', source: 'RECHARGE_ADMIN', status: 'success', amount: input.amount,
     balanceAfter, description: input.reason, relatedType: 'wallet_admin_recharge', relatedId: input.idempotencyKey })
 }
@@ -714,16 +699,8 @@ export async function applyWalletPaymentRefund(
     throw new Error('account not found')
   }
 
-  const balanceAfter = account.balance + input.amount
-
-  await tx.account.update({
-    where: { id: input.accountId },
-    data: {
-      balance: {
-        increment: input.amount
-      }
-    }
-  })
+  await creditWalletFunding(tx, { accountId: input.accountId, fundingType: FUNDING_TYPES.PRINCIPAL, amount: input.amount, sourceType: 'payment_refund', sourceId: input.refundId, refundable: false, description: `Order ${input.orderNo} refund ${input.refundNo}`, relatedType: 'payment_refund', relatedId: input.refundId })
+  const balanceAfter = (await tx.account.findUniqueOrThrow({ where: { id: input.accountId }, select: { balance: true } })).balance
 
   const transaction = await createWalletTransaction(tx, {
     accountId: input.accountId,
@@ -761,16 +738,8 @@ export async function applyWalletInviteRewardSettlement(
     throw new Error('account not found')
   }
 
-  const balanceAfter = account.balance + input.amount
-
-  await tx.account.update({
-    where: { id: input.accountId },
-    data: {
-      balance: {
-        increment: input.amount
-      }
-    }
-  })
+  await creditWalletFunding(tx, { accountId: input.accountId, fundingType: FUNDING_TYPES.COMMISSION, amount: input.amount, sourceType: 'invite_reward', sourceId: input.rewardId, refundable: false, withdrawable: true, description: `Invite reward ${input.rewardSource}`, relatedType: 'invite_reward_ledger', relatedId: input.rewardId })
+  const balanceAfter = (await tx.account.findUniqueOrThrow({ where: { id: input.accountId }, select: { balance: true } })).balance
 
   const transaction = await createWalletTransaction(tx, {
     accountId: input.accountId,

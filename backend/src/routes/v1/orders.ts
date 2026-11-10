@@ -24,6 +24,7 @@ import { resolveOssConfig } from '../../services/oss-config-service.js'
 import { isRentalInsuranceFee, listCustomerValueFeeOptions, quoteCustomerValueFees, type CustomerFeeSelection } from '../../services/customer-value-fee-service.js'
 import { createFinancialPosting } from '../../services/financial-posting-service.js'
 import { createWalletTransaction, generateWalletFreezeNo, getWalletAvailability } from '../../services/wallet-service.js'
+import { consumeWalletFunds } from '../../services/wallet-funding-service.js'
 import { createUnifiedBusinessPayment } from '../../services/unified-business-payment-service.js'
 import { buildRentalCancellationFeeItems, calculateRentalCancellationSettlement } from '../../services/rental-order-rules.js'
 import { restoreMembershipEntitlementForRentalCancellation } from '../../services/membership-service.js'
@@ -1708,8 +1709,8 @@ export async function registerOrderRoutes(app: FastifyInstance) {
       if (!availability || availability.availableBalance < amount) throw createHttpError(409, '余额不足')
       const ledger = await tx.orderGuaranteeLedger.create({ data: { guaranteeNo: `G${Date.now()}${guaranteeNo()}`, orderId: order.id, orderNo: order.orderNo, accountId: order.accountId, guaranteeType: body.guaranteeType, status: 'frozen', amount, frozenAmount: amount, reason: '用户订单详情余额支付保证金', operatedAt: new Date(), operatedById: request.user.sub } })
       const freeze = await tx.walletFreezeLedger.create({ data: { freezeNo: generateWalletFreezeNo(), accountId: order.accountId, freezeType: body.guaranteeType, status: 'active', amount, remainingAmount: amount, reason: `订单 ${order.orderNo} 保证金`, relatedType: 'order_guarantee_ledger', relatedId: ledger.id, operatedAt: new Date(), operatedById: request.user.sub } })
-      await tx.account.update({ where: { id: order.accountId }, data: { balance: { decrement: amount } } })
-      await createWalletTransaction(tx, { accountId: order.accountId, type: 'EXPENSE', source: 'ORDER_PAYMENT', status: 'success', amount, balanceAfter: availability.balance - amount, description: `订单 ${order.orderNo} 保证金冻结`, relatedType: 'order_guarantee_ledger', relatedId: ledger.id })
+      const consumed = await consumeWalletFunds(tx, { accountId: order.accountId, amount, relatedType: 'order_guarantee_ledger', relatedId: ledger.id, description: `订单 ${order.orderNo} 保证金冻结` })
+      await createWalletTransaction(tx, { accountId: order.accountId, type: 'EXPENSE', source: 'ORDER_PAYMENT', status: 'success', amount, balanceAfter: consumed.balanceAfter, description: `订单 ${order.orderNo} 保证金冻结`, relatedType: 'order_guarantee_ledger', relatedId: ledger.id })
       await createFinancialPosting(tx, { postingType: 'guarantee_freeze', direction: 'freeze', amount, accountId: order.accountId, orderId: order.id, orderNo: order.orderNo, relatedType: 'order_guarantee_ledger', relatedId: ledger.id, channel: 'wallet_freeze', channelTransactionNo: freeze.freezeNo, idempotencyKey: `order_guarantee_ledger:${ledger.id}:freeze`, description: `订单 ${order.orderNo} 保证金冻结` })
       return ledger
     })
@@ -1752,8 +1753,8 @@ export async function registerOrderRoutes(app: FastifyInstance) {
       const availability = await getWalletAvailability(tx, request.user.sub)
       if (!availability || availability.availableBalance < topUp.amount) throw createHttpError(409, '余额不足')
       const paid = await tx.orderIncidentTopUp.update({ where: { id }, data: { status: 'paid', paidAt: new Date() } })
-      await tx.account.update({ where: { id: request.user.sub }, data: { balance: { decrement: topUp.amount } } })
-      await createWalletTransaction(tx, { accountId: request.user.sub, type: 'EXPENSE', source: 'ORDER_PAYMENT', status: 'success', amount: topUp.amount, balanceAfter: availability.balance - topUp.amount, description: `异常补款 ${topUp.topUpNo}`, relatedType: 'order_incident_top_up', relatedId: topUp.id })
+      const consumed = await consumeWalletFunds(tx, { accountId: request.user.sub, amount: topUp.amount, relatedType: 'order_incident_top_up', relatedId: topUp.id, description: `异常补款 ${topUp.topUpNo}` })
+      await createWalletTransaction(tx, { accountId: request.user.sub, type: 'EXPENSE', source: 'ORDER_PAYMENT', status: 'success', amount: topUp.amount, balanceAfter: consumed.balanceAfter, description: `异常补款 ${topUp.topUpNo}`, relatedType: 'order_incident_top_up', relatedId: topUp.id })
       const pending = await tx.orderIncidentTopUp.count({ where: { resolutionId: topUp.resolutionId, status: 'pending' } })
       if (pending === 0) await tx.orderIncidentResolutionLedger.update({ where: { id: topUp.resolutionId }, data: { status: 'settled', settledAt: new Date() } })
       return paid
@@ -2633,8 +2634,8 @@ export async function registerOrderRoutes(app: FastifyInstance) {
       const availability = await getWalletAvailability(tx, locked.order.accountId)
       if (!availability || availability.availableBalance < locked.totalAmount) throw createBusinessHttpError(409, '余额不足')
       const updated = await tx.orderExtensionRequest.update({ where: { id: locked.id }, data: { status: 'paid' }, include: { order: { select: { id: true, orderNo: true, accountId: true, returnTime: true } } } })
-      await tx.account.update({ where: { id: locked.order.accountId }, data: { balance: { decrement: locked.totalAmount } } })
-      await createWalletTransaction(tx, { accountId: locked.order.accountId, type: 'EXPENSE', source: 'ORDER_PAYMENT', status: 'success', amount: locked.totalAmount, balanceAfter: availability.balance - locked.totalAmount, description: `订单 ${locked.order.orderNo} 续租支付`, relatedType: 'order_extension_request', relatedId: locked.id })
+      const consumed = await consumeWalletFunds(tx, { accountId: locked.order.accountId, amount: locked.totalAmount, relatedType: 'order_extension_request', relatedId: locked.id, description: `订单 ${locked.order.orderNo} 续租支付` })
+      await createWalletTransaction(tx, { accountId: locked.order.accountId, type: 'EXPENSE', source: 'ORDER_PAYMENT', status: 'success', amount: locked.totalAmount, balanceAfter: consumed.balanceAfter, description: `订单 ${locked.order.orderNo} 续租支付`, relatedType: 'order_extension_request', relatedId: locked.id })
       await tx.order.update({ where: { id: locked.order.id }, data: { returnTime: locked.newReturnTime } })
       await tx.orderStatusLog.create({ data: { orderId: locked.order.id, status: locked.order.status, message: `续租支付成功，还车时间更新为 ${locked.newReturnTime.toISOString()}` } })
       return updated

@@ -5,8 +5,10 @@ import { prisma } from '../lib/prisma.js'
 import { addStaticParkingMonths } from '../lib/static-parking-months.js'
 import { paymentError, prepareOnlinePayment, queryOnlinePayment, submitOnlineRefund, type PaymentNotice, type PaymentProvider, type RefundNotice } from './online-payment-gateway.js'
 import { issueMembershipEntitlementsForPackage } from './membership-service.js'
-import { createWalletTransaction, generateWalletFreezeNo, getWalletAvailability } from './wallet-service.js'
+import { createWalletTransaction, generateWalletFreezeNo } from './wallet-service.js'
 import { createFinancialPosting } from './financial-posting-service.js'
+import { selectRechargeCampaign } from './wallet-recharge-campaign-service.js'
+import { creditWalletFunding, FUNDING_TYPES, reserveWalletRechargeFunding, reclaimWalletBonus } from './wallet-funding-service.js'
 
 /** Business payment types intentionally exclude modules that are only reserved for future integration. */
 export type UnifiedBusinessType = 'membership' | 'wallet' | 'static_parking' | 'static_parking_renewal' | 'incident_top_up' | 'order_guarantee' | 'enterprise_master' | 'enterprise_guarantee'
@@ -44,10 +46,11 @@ export async function createUnifiedBusinessPayment(input: {
       if (existing.accountId !== input.accountId || existing.provider !== input.provider || existing.amount !== input.amount || metadata?.payerId !== gateway.payerId || metadata?.appId !== gateway.appId || metadata?.merchantId !== gateway.merchantId) throw paymentError('已有支付单处理中，请先确认原支付结果', 409)
       return existing
     }
+    const rechargeCampaign = input.businessType === 'wallet' ? await selectRechargeCampaign(tx, input.amount) : null
     return tx.businessOnlinePayment.create({ data: {
       paymentNo: generateBusinessPaymentNo(), businessType: input.businessType, businessId: input.businessId,
       accountId: input.accountId, provider: input.provider, amount: input.amount, status: 'pending',
-      paymentParams: { ...(input.metadata as Prisma.InputJsonObject ?? {}), mode: 'online', appId: gateway.appId, merchantId: gateway.merchantId, payerId: gateway.payerId }
+      paymentParams: { ...(input.metadata as Prisma.InputJsonObject ?? {}), mode: 'online', appId: gateway.appId, merchantId: gateway.merchantId, payerId: gateway.payerId, ...(rechargeCampaign ? { rechargeCampaignSnapshot: rechargeCampaign.snapshot } : {}) }
     } })
   })
   if (payment.status === 'success') return { ...payment, paymentParams: null }
@@ -89,11 +92,14 @@ export async function settleUnifiedBusinessPayment(notice: PaymentNotice) {
       await tx.businessOnlinePayment.update({ where: { id: payment.id }, data: { paymentParams: { ...metadata, transactionId: notice.transactionId, membershipBefore: { memberTagName: account.memberTagName, memberStartedAt: account.memberStartedAt?.toISOString() ?? null, memberEndsAt: account.memberEndsAt?.toISOString() ?? null, memberPackageId: account.memberPackageId, memberAutoRenew: account.memberAutoRenew }, membershipValidFrom: base.toISOString(), membershipValidUntil: end.toISOString() } } })
       await issueMembershipEntitlementsForPackage(tx, { accountId: order.accountId, membershipPackage: order.package, sourceType: order.orderType === 'renew' ? 'membership_renew' : 'membership_purchase', sourceId: order.orderNo, reason: '在线支付成功发放会员权益', validFrom: notice.paidAt })
     } else if (payment.businessType === 'wallet') {
-      const account = await tx.account.findUniqueOrThrow({ where: { id: payment.accountId }, select: { balance: true } })
       const existing = await tx.walletTransaction.findFirst({ where: { relatedType: 'business_online_payment', relatedId: payment.id } })
       if (!existing) {
-        const balanceAfter = account.balance + payment.amount
-        await tx.account.update({ where: { id: payment.accountId }, data: { balance: { increment: payment.amount } } })
+        const snapshot = metadata?.rechargeCampaignSnapshot as Prisma.JsonObject | undefined
+        const claim = snapshot?.id ? await tx.walletRechargeCampaignClaim.create({ data: { campaignId: String(snapshot.id), accountId: payment.accountId, paymentId: payment.id, principalAmount: payment.amount, bonusAmount: Number(snapshot.rewardCents ?? 0), campaignSnapshot: snapshot } }) : null
+        await creditWalletFunding(tx, { accountId: payment.accountId, fundingType: FUNDING_TYPES.PRINCIPAL, amount: payment.amount, sourceType: 'wallet_recharge', sourceId: payment.id, refundable: true, description: `在线充值本金 ¥${(payment.amount / 100).toFixed(2)}`, relatedType: 'business_online_payment', relatedId: payment.id })
+        if (claim && claim.bonusAmount > 0) await creditWalletFunding(tx, { accountId: payment.accountId, fundingType: FUNDING_TYPES.BONUS, amount: claim.bonusAmount, sourceType: 'wallet_recharge_bonus', sourceId: claim.id, campaignClaimId: claim.id, refundable: false, description: `充值奖励 ¥${(claim.bonusAmount / 100).toFixed(2)}`, relatedType: 'business_online_payment', relatedId: payment.id })
+        const account = await tx.account.findUniqueOrThrow({ where: { id: payment.accountId }, select: { balance: true } })
+        const balanceAfter = account.balance
         await createWalletTransaction(tx, { accountId: payment.accountId, type: 'INCOME', source: 'RECHARGE', status: 'success', amount: payment.amount, balanceAfter, description: `在线充值 ¥${(payment.amount / 100).toFixed(2)}`, relatedType: 'business_online_payment', relatedId: payment.id })
       }
     } else if (payment.businessType === 'enterprise_master') {
@@ -140,26 +146,29 @@ export async function refreshUnifiedWalletPayment(payment: { paymentNo: string; 
   await settleUnifiedBusinessPayment(notice)
 }
 
-export async function createUnifiedBusinessRefundRequest(input: { paymentNo: string; accountId: string; amount: number; reason: string; idempotencyKey: string }) {
-  if (!Number.isSafeInteger(input.amount) || input.amount <= 0) throw paymentError('退款金额必须为正整数分')
+export async function createUnifiedBusinessRefundRequest(input: { paymentNo: string; accountId: string; amount?: number; reason: string; idempotencyKey: string }) {
   return prisma.$transaction(async tx => {
     await tx.$queryRaw`SELECT \`id\` FROM \`BusinessOnlinePayment\` WHERE \`paymentNo\` = ${input.paymentNo} FOR UPDATE`
     const payment = await tx.businessOnlinePayment.findUnique({ where: { paymentNo: input.paymentNo } })
     if (!payment || payment.accountId !== input.accountId || payment.status !== 'success') throw paymentError('支付单不存在或尚未支付', 409)
     const existing = await tx.businessOnlineRefund.findUnique({ where: { idempotencyKey: input.idempotencyKey } })
     if (existing) {
-      if (existing.paymentId !== payment.id || existing.accountId !== input.accountId || existing.amount !== input.amount || existing.reason !== input.reason) throw paymentError('幂等键已用于其他退款申请', 409)
+      if (existing.paymentId !== payment.id || existing.accountId !== input.accountId || (input.amount !== undefined && existing.amount !== input.amount) || existing.reason !== input.reason) throw paymentError('幂等键已用于其他退款申请', 409)
       return existing
     }
+    const requestedAmount = input.amount
     const reserved = await tx.businessOnlineRefund.aggregate({ where: { paymentId: payment.id, status: { notIn: ['REJECTED', 'CLOSED'] } }, _sum: { amount: true } })
-    if (input.amount > payment.amount - (reserved._sum.amount ?? 0)) throw paymentError('退款金额超过可退金额', 409)
+    if (payment.businessType !== 'wallet' && (!Number.isSafeInteger(requestedAmount) || requestedAmount! <= 0)) throw paymentError('退款金额必须为正整数分')
+    if (requestedAmount !== undefined && requestedAmount > payment.amount - (reserved._sum.amount ?? 0)) throw paymentError('退款金额超过可退金额', 409)
     await tx.$queryRaw`SELECT \`id\` FROM \`Account\` WHERE \`id\` = ${payment.accountId} FOR UPDATE`
     const metadata: Record<string, unknown> = {}
+    let refundAmount = requestedAmount ?? 0
     if (payment.businessType === 'wallet') {
-      const availability = await getWalletAvailability(tx, payment.accountId)
-      if (!availability || availability.availableBalance < input.amount) throw paymentError('充值余额已使用或冻结，不能直接原路退款', 409)
-      const freeze = await tx.walletFreezeLedger.create({ data: { freezeNo: generateWalletFreezeNo(), accountId: payment.accountId, freezeType: 'recharge_refund', amount: input.amount, remainingAmount: input.amount, reason: input.reason, relatedType: 'business_online_refund', relatedId: input.idempotencyKey } })
+      const reservation = await reserveWalletRechargeFunding(tx, { accountId: payment.accountId, paymentId: payment.id, relatedType: 'business_online_refund', relatedId: input.idempotencyKey, description: '充值退款预留本金' })
+      refundAmount = reservation.amount
+      const freeze = await tx.walletFreezeLedger.create({ data: { freezeNo: generateWalletFreezeNo(), accountId: payment.accountId, freezeType: 'recharge_refund', amount: refundAmount, remainingAmount: refundAmount, reason: input.reason, relatedType: 'business_online_refund', relatedId: input.idempotencyKey } })
       metadata.walletFreezeId = freeze.id
+      metadata.fundingLotIds = reservation.lotIds
     } else if (payment.businessType === 'membership') {
       const order = await tx.membershipOrder.findUniqueOrThrow({ where: { id: payment.businessId } })
       const entitlements = await tx.membershipEntitlement.findMany({ where: { accountId: payment.accountId, sourceId: order.orderNo } })
@@ -169,8 +178,19 @@ export async function createUnifiedBusinessRefundRequest(input: { paymentNo: str
       metadata.entitlementIds = entitlements.filter(row => row.status === 'active').map(row => row.id)
       await tx.membershipEntitlement.updateMany({ where: { id: { in: metadata.entitlementIds as string[] } }, data: { status: 'frozen' } })
     }
-    return tx.businessOnlineRefund.create({ data: { refundNo: generateBusinessPaymentNo('BR'), paymentId: payment.id, businessType: payment.businessType, businessId: payment.businessId, accountId: payment.accountId, provider: payment.provider, amount: input.amount, reason: input.reason, idempotencyKey: input.idempotencyKey, metadata: metadata as Prisma.InputJsonObject, status: 'PENDING_REVIEW' } })
+    return tx.businessOnlineRefund.create({ data: { refundNo: generateBusinessPaymentNo('BR'), paymentId: payment.id, businessType: payment.businessType, businessId: payment.businessId, accountId: payment.accountId, provider: payment.provider, amount: refundAmount, reason: input.reason, idempotencyKey: input.idempotencyKey, metadata: metadata as Prisma.InputJsonObject, status: 'PENDING_REVIEW' } })
   })
+}
+
+export async function previewWalletRechargeRefund(input: { paymentNo: string; accountId: string }) {
+  const payment = await prisma.businessOnlinePayment.findUnique({ where: { paymentNo: input.paymentNo } })
+  if (!payment || payment.accountId !== input.accountId || payment.businessType !== 'wallet' || payment.status !== 'success') throw paymentError('充值支付单不存在或尚未支付', 409)
+  const lots = await prisma.walletFundingLot.findMany({ where: { accountId: input.accountId, sourceType: 'wallet_recharge', sourceId: payment.id, fundingType: 'recharge_principal', status: 'active' } })
+  const refundablePrincipal = lots.reduce((sum, lot) => sum + lot.refundableAmount, 0)
+  const claim = await prisma.walletRechargeCampaignClaim.findUnique({ where: { paymentId: payment.id } })
+  const bonusLots = claim ? await prisma.walletFundingLot.findMany({ where: { campaignClaimId: claim.id, fundingType: 'recharge_bonus', status: 'active' } }) : []
+  const bonusToReclaim = bonusLots.reduce((sum, lot) => sum + lot.remainingAmount, 0)
+  return { paymentNo: payment.paymentNo, refundablePrincipal: refundablePrincipal / 100, bonusToReclaim: bonusToReclaim / 100, channelRefundAmount: refundablePrincipal / 100, walletDeduction: (refundablePrincipal + bonusToReclaim) / 100, blockedReason: refundablePrincipal > 0 ? null : '该充值本金已消费或已退款' }
 }
 
 export async function reviewUnifiedBusinessRefund(input: { refundNo: string; approved: boolean; reviewerId: string; remark?: string }) {
@@ -189,6 +209,19 @@ export async function reviewUnifiedBusinessRefund(input: { refundNo: string; app
 
 async function releaseRefundReservation(tx: Tx, accountId: string, metadata: Prisma.JsonObject) {
   if (typeof metadata.walletFreezeId === 'string') await tx.walletFreezeLedger.updateMany({ where: { id: metadata.walletFreezeId, accountId, status: 'active' }, data: { status: 'released', remainingAmount: 0, releaseReason: '原路退款未执行，释放预留余额' } })
+  if (Array.isArray(metadata.fundingLotIds)) {
+    for (const lotId of metadata.fundingLotIds.filter((id): id is string => typeof id === 'string')) {
+      const lot = await tx.walletFundingLot.findFirst({ where: { id: lotId, accountId, status: 'reserved' } })
+      if (!lot) continue
+      const lotMetadata = (lot.metadata as Prisma.JsonObject | null) ?? {}
+      const reservedAmount = typeof lotMetadata.refundReservedAmount === 'number' ? lotMetadata.refundReservedAmount : 0
+      const nextMetadata = { ...lotMetadata }
+      delete nextMetadata.refundReservedAmount
+      delete nextMetadata.refundReservationId
+      await tx.walletFundingLot.update({ where: { id: lot.id }, data: { status: 'active', refundableAmount: { increment: reservedAmount }, metadata: nextMetadata } })
+      await tx.walletFundingMovement.create({ data: { accountId, lotId: lot.id, movementType: 'release_refund', amount: reservedAmount, relatedType: 'business_online_refund', relatedId: String(metadata.walletFreezeId ?? lot.id), description: '充值退款未执行，释放本金预留' } })
+    }
+  }
   if (Array.isArray(metadata.entitlementIds)) await tx.membershipEntitlement.updateMany({ where: { id: { in: metadata.entitlementIds.filter((id): id is string => typeof id === 'string') }, accountId, status: 'frozen' }, data: { status: 'active' } })
 }
 
@@ -224,6 +257,19 @@ export async function settleUnifiedBusinessRefund(notice: RefundNotice) {
         const account = await tx.account.findUniqueOrThrow({ where: { id: refund.accountId } })
         const freeze = typeof reservation.walletFreezeId === 'string' ? await tx.walletFreezeLedger.findUnique({ where: { id: reservation.walletFreezeId } }) : null
         if (!freeze || freeze.status !== 'active' || freeze.remainingAmount !== refund.amount || account.balance < refund.amount) throw paymentError('退款预留余额不匹配，需财务核查', 409)
+        const lotIds = Array.isArray(reservation.fundingLotIds) ? reservation.fundingLotIds.filter((id): id is string => typeof id === 'string') : []
+        for (const lotId of lotIds) {
+          const lot = await tx.walletFundingLot.findUnique({ where: { id: lotId } })
+          if (!lot || lot.accountId !== refund.accountId || lot.status !== 'reserved') throw paymentError('充值资金批次预留不匹配，需财务核查', 409)
+          const lotMetadata = (lot.metadata as Prisma.JsonObject | null) ?? {}
+          const reservedAmount = typeof lotMetadata.refundReservedAmount === 'number' ? lotMetadata.refundReservedAmount : 0
+          const nextMetadata = { ...lotMetadata }
+          delete nextMetadata.refundReservedAmount
+          delete nextMetadata.refundReservationId
+          await tx.walletFundingLot.update({ where: { id: lot.id }, data: { remainingAmount: { decrement: reservedAmount }, status: 'depleted', metadata: nextMetadata } })
+          await tx.walletFundingMovement.create({ data: { accountId: refund.accountId, lotId: lot.id, movementType: 'refund', amount: -reservedAmount, relatedType: 'business_online_refund', relatedId: refund.id, description: '充值本金原路退款' } })
+        }
+        await reclaimWalletBonus(tx, { accountId: refund.accountId, relatedType: 'business_online_refund', relatedId: refund.id, description: '充值退款回收剩余充值奖励' })
         await tx.account.update({ where: { id: refund.accountId }, data: { balance: { decrement: refund.amount } } })
         await tx.walletFreezeLedger.update({ where: { id: freeze.id }, data: { status: 'deducted', remainingAmount: 0, deductedAmount: refund.amount, deductReason: '充值渠道退款成功' } })
         await createWalletTransaction(tx, { accountId: refund.accountId, type: 'EXPENSE', source: 'RECHARGE_REFUND', status: 'success', amount: refund.amount, balanceAfter: account.balance - refund.amount, description: '充值原路退款', relatedType: 'business_online_refund', relatedId: refund.id })
