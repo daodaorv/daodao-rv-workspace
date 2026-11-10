@@ -12,6 +12,7 @@ import { createAdminAuditLog } from './admin-system.js'
 import { customAlphabet } from 'nanoid'
 import { createUnifiedBusinessPayment } from '../services/unified-business-payment-service.js'
 import { createWalletTransaction, generateWalletFreezeNo, getWalletAvailability } from '../services/wallet-service.js'
+import { consumeWalletFunds } from '../services/wallet-funding-service.js'
 
 const enterpriseOrderNo = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 10)
 const enterpriseGuaranteeNo = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 12)
@@ -405,8 +406,8 @@ export async function registerAdminEnterpriseBookingRoutes(app: FastifyInstance)
       if (!availability || availability.availableBalance < guarantee.amount) throw createHttpError(409, '企业账户余额不足')
       const frozen = await tx.enterpriseGuaranteeLedger.update({ where: { id }, data: { status: 'frozen', frozenAmount: guarantee.amount, operatedAt: new Date(), operatedById: request.user.sub } })
       const freeze = await tx.walletFreezeLedger.create({ data: { freezeNo: generateWalletFreezeNo(), accountId: guarantee.accountId, freezeType: `enterprise_${guarantee.guaranteeType}`, status: 'active', amount: guarantee.amount, remainingAmount: guarantee.amount, reason: `企业主订单共享${guarantee.guaranteeType === 'vehicle' ? '车辆' : '违章'}保证金`, relatedType: 'enterprise_guarantee_ledger', relatedId: guarantee.id, operatedAt: new Date(), operatedById: request.user.sub } })
-      await tx.account.update({ where: { id: guarantee.accountId }, data: { balance: { decrement: guarantee.amount } } })
-      await createWalletTransaction(tx, { accountId: guarantee.accountId, type: 'EXPENSE', source: 'ORDER_PAYMENT', status: 'success', amount: guarantee.amount, balanceAfter: availability.balance - guarantee.amount, description: `企业共享保证金 ${guarantee.guaranteeNo}`, relatedType: 'enterprise_guarantee_ledger', relatedId: guarantee.id })
+      const consumed = await consumeWalletFunds(tx, { accountId: guarantee.accountId, amount: guarantee.amount, relatedType: 'enterprise_guarantee_ledger', relatedId: guarantee.id, description: `企业共享保证金 ${guarantee.guaranteeNo}` })
+      await createWalletTransaction(tx, { accountId: guarantee.accountId, type: 'EXPENSE', source: 'ORDER_PAYMENT', status: 'success', amount: guarantee.amount, balanceAfter: consumed.balanceAfter, description: `企业共享保证金 ${guarantee.guaranteeNo}`, relatedType: 'enterprise_guarantee_ledger', relatedId: guarantee.id })
       return { ...frozen, freezeNo: freeze.freezeNo }
     })
     return success({ guaranteeNo: result.guaranteeNo, status: result.status, amount: centsToYuan(result.amount), freezeNo: 'freezeNo' in result ? result.freezeNo : null })
