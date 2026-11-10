@@ -448,6 +448,7 @@ async function submitRecharge() {
   const accountId = selectedUserDetail.value?.id ?? ''
   if (!accountId || rechargeForm.value.amount <= 0 || !rechargeForm.value.reason.trim()) {
     errorMessage.value = '请填写正数充值金额和充值原因'
+    ElMessage.warning('请填写正数充值金额和充值原因')
     return
   }
   activeUserId.value = accountId
@@ -458,7 +459,9 @@ async function submitRecharge() {
     await refreshSelectedUserDetail()
     await loadUsers()
   } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : '钱包充值失败'
+    const message = error instanceof Error ? error.message : '钱包充值失败'
+    errorMessage.value = message
+    ElMessage.error(message)
   } finally {
     activeUserId.value = ''
   }
