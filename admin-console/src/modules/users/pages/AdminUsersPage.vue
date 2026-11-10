@@ -129,6 +129,20 @@
               <pre v-for="account in selectedUserDetail.invite.invitedAccounts" :key="String(account.id)">{{ formatDetailRow(account) }}</pre>
             </div>
           </div>
+          <div v-else-if="section.key === 'wallet'" class="wallet-transaction-list">
+            <article v-for="transaction in section.rows" :key="String(transaction.id)" class="wallet-transaction-card">
+              <div class="wallet-transaction-card__header">
+                <strong>{{ getWalletTransactionSourceLabel(transaction.source) }}</strong>
+                <el-tag :type="transaction.type === 'INCOME' ? 'success' : 'warning'">
+                  {{ transaction.type === 'INCOME' ? '收入' : '支出' }} ¥{{ formatWalletAmount(transaction.amount) }}
+                </el-tag>
+              </div>
+              <p>{{ transaction.description || '钱包余额变动' }}</p>
+              <p class="muted">余额结余 ¥{{ formatWalletAmount(transaction.balanceAfter) }} · {{ formatWalletTransactionStatus(transaction.status) }}</p>
+              <p v-if="transaction.relatedType || transaction.relatedId" class="muted">关联{{ getRelatedTypeLabel(transaction.relatedType) }}：{{ transaction.relatedId || '未记录' }}</p>
+              <small class="muted">{{ formatWalletTransactionDate(transaction.createdAt) }}</small>
+            </article>
+          </div>
           <div v-else-if="section.rows.length" class="detail-list">
             <pre v-for="(row, index) in section.rows" :key="index">{{ formatDetailRow(row) }}</pre>
           </div>
@@ -304,7 +318,25 @@ function getFreezeTypeLabel(value: unknown) {
 }
 
 function getRelatedTypeLabel(value: unknown) {
-  return ({ order: '租赁订单', order_incident: '订单异常', order_guarantee_ledger: '订单保证金台账', enterprise_guarantee_ledger: '企业保证金台账' } as Record<string, string>)[String(value)] || '业务记录'
+  return ({ order: '租赁订单', order_incident: '订单异常', order_guarantee_ledger: '订单保证金台账', enterprise_guarantee_ledger: '企业保证金台账', business_online_payment: '在线支付单', business_online_refund: '在线退款单', wallet_admin_recharge: '后台充值', wallet_recharge_reversal: '充值冲正', wallet_withdrawal: '钱包提现' } as Record<string, string>)[String(value)] || '业务记录'
+}
+
+function getWalletTransactionSourceLabel(value: unknown) {
+  return ({ RECHARGE: '钱包充值', RECHARGE_ADMIN: '后台充值', RECHARGE_REFUND: '充值退款', REFUND: '业务退款', ORDER_PAYMENT: '订单支付', COMMISSION: '分润入账', INVITE_REWARD: '邀请奖励', INVITE_REWARD_RECOVERY: '邀请奖励追回', WITHDRAW: '钱包提现', WITHDRAWAL: '钱包提现' } as Record<string, string>)[String(value).trim().toUpperCase()] || '钱包流水'
+}
+
+function formatWalletTransactionStatus(value: unknown) {
+  return ({ success: '已完成', completed: '已完成', pending: '处理中', processing: '处理中', failed: '失败' } as Record<string, string>)[String(value).trim().toLowerCase()] || '状态未知'
+}
+
+function formatWalletAmount(value: unknown) {
+  const amount = Number(value)
+  return Number.isFinite(amount) ? amount.toFixed(2) : '0.00'
+}
+
+function formatWalletTransactionDate(value: unknown) {
+  const date = new Date(String(value))
+  return Number.isFinite(date.getTime()) ? date.toLocaleString('zh-CN', { hour12: false }) : '时间未知'
 }
 
 function getInviteRelationActionLabel(action: AdminInviteRelationAction) {
@@ -708,6 +740,27 @@ onMounted(loadUsers)
 .freeze-list {
   display: grid;
   gap: 10px;
+}
+
+.wallet-transaction-list {
+  display: grid;
+  gap: 10px;
+}
+
+.wallet-transaction-card {
+  display: grid;
+  gap: 6px;
+  padding: 12px;
+  border: 1px solid rgba(22, 33, 47, 0.08);
+  border-radius: 8px;
+  background: rgba(22, 33, 47, 0.02);
+}
+
+.wallet-transaction-card__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 
 .freeze-card {
