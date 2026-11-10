@@ -138,6 +138,7 @@
               <el-table-column label="余额" width="100" align="right"><template #default="{ row }">¥{{ formatWalletAmount(row.balanceAfter) }}</template></el-table-column>
               <el-table-column label="状态" width="86"><template #default="{ row }">{{ formatWalletTransactionStatus(row.status) }}</template></el-table-column>
               <el-table-column label="说明 / 关联" min-width="220"><template #default="{ row }"><div>{{ row.description || '-' }}</div><small v-if="row.relatedType || row.relatedId" class="muted">{{ getRelatedTypeLabel(row.relatedType) }}：{{ row.relatedId || '-' }}</small></template></el-table-column>
+              <el-table-column label="操作" width="90"><template #default="{ row }"><el-button v-if="canReverseWalletTransaction(row)" link type="warning" @click="openWalletReversalDialog(row)">冲正</el-button></template></el-table-column>
             </el-table>
           </div>
           <div v-else-if="section.rows.length" class="detail-list">
@@ -226,13 +227,18 @@
       <p class="muted">充值会立即写入用户钱包余额、钱包流水和管理员审计记录。</p>
       <template #footer><el-button @click="rechargeVisible = false">取消</el-button><el-button type="primary" :loading="Boolean(activeUserId)" @click="submitRecharge">确认充值</el-button></template>
     </el-dialog>
+    <el-dialog v-model="reversalVisible" width="460px" title="钱包充值冲正">
+      <p>将对原充值流水执行等额冲正，生成独立的支出流水。不能冲正已冲正或余额不足的充值。</p>
+      <el-form label-width="90px"><el-form-item label="原充值流水"><el-input :model-value="String(reversalTarget?.id || '')" disabled /></el-form-item><el-form-item label="冲正原因"><el-input v-model="reversalReason" type="textarea" maxlength="300" show-word-limit /></el-form-item></el-form>
+      <template #footer><el-button @click="reversalVisible = false">取消</el-button><el-button type="warning" :loading="Boolean(activeUserId)" @click="submitWalletReversal">确认冲正</el-button></template>
+    </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import UserMembershipPanel from '../components/UserMembershipPanel.vue'
-import { createAdminWalletRecharge } from '@/api/finance'
+import { createAdminWalletRecharge, createAdminWalletReversal } from '@/api/finance'
 import { ElAlert, ElButton, ElDialog, ElDrawer, ElForm, ElFormItem, ElInput, ElMessage, ElOption, ElRadioButton, ElRadioGroup, ElSelect, ElTable, ElTableColumn, ElTag } from 'element-plus'
 import { createAdminUserWalletFreeze, deductAdminUserWalletFreeze, exportAdminUsers, fetchAdminUserDetail, fetchAdminUsers, releaseAdminUserWalletFreeze, updateAdminUserInviteRelation, updateAdminUserStatus } from '@/api/users'
 import type { AdminInviteRelationAction, AdminUserRecord, AdminUserWalletFreezeLedgerRecord } from '@/api/types/users'
@@ -263,6 +269,9 @@ const detailSections = computed(() => selectedUserDetail.value ? buildUserDetail
 const freezeVisible = ref(false)
 const rechargeVisible = ref(false)
 const rechargeForm = ref({ amount: 0, reason: '后台人工钱包充值' })
+const reversalVisible = ref(false)
+const reversalTarget = ref<Record<string, unknown> | null>(null)
+const reversalReason = ref('充错金额，执行钱包充值冲正')
 const freezeForm = ref({
   amount: '',
   freezeType: 'risk_review',
@@ -471,6 +480,39 @@ function openFreezeDialog() {
 function openRechargeDialog() {
   rechargeForm.value = { amount: 0, reason: '后台人工钱包充值' }
   rechargeVisible.value = true
+}
+
+function canReverseWalletTransaction(transaction: Record<string, unknown>) {
+  return transaction.type === 'INCOME' && ['RECHARGE', 'RECHARGE_ADMIN'].includes(String(transaction.source).trim().toUpperCase()) && transaction.status === 'success' && Boolean(transaction.id)
+}
+
+function openWalletReversalDialog(transaction: Record<string, unknown>) {
+  reversalTarget.value = transaction
+  reversalReason.value = '充错金额，执行钱包充值冲正'
+  reversalVisible.value = true
+}
+
+async function submitWalletReversal() {
+  const accountId = selectedUserDetail.value?.id ?? ''
+  const transactionId = typeof reversalTarget.value?.id === 'string' ? reversalTarget.value.id : ''
+  if (!accountId || !transactionId || !reversalReason.value.trim()) {
+    ElMessage.warning('请填写冲正原因')
+    return
+  }
+  activeUserId.value = accountId
+  try {
+    await createAdminWalletReversal({ transactionId, reason: reversalReason.value, idempotencyKey: crypto.randomUUID() })
+    ElMessage.success('钱包充值已冲正')
+    reversalVisible.value = false
+    await refreshSelectedUserDetail()
+    await loadUsers()
+  } catch (error) {
+    const message = error instanceof Error ? error.message : '钱包冲正失败'
+    errorMessage.value = message
+    ElMessage.error(message)
+  } finally {
+    activeUserId.value = ''
+  }
 }
 
 async function submitRecharge() {
