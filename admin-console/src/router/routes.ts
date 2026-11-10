@@ -189,6 +189,12 @@ export const routes: RouteRecordRaw[] = [
           dataScopeType: 'platform'
         }
       },
+      {
+        path: 'finance/recharge-campaigns',
+        name: 'finance-recharge-campaigns',
+        component: () => import('@/modules/finance/pages/RechargeCampaignPage.vue'),
+        meta: { requiresAuth: true, moduleCode: 'finance', actionCode: 'finance.view', dataScopeType: 'platform' }
+      },
         {
           path: 'coupons',
           name: 'admin-coupons',

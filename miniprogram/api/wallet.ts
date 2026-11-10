@@ -11,6 +11,10 @@ export type WalletWithdrawalAccountType = 'wechat' | 'alipay' | 'bank'
 
 export interface WalletSummary {
   balance: number
+  principalBalance: number
+  bonusBalance: number
+  commissionBalance: number
+  withdrawableCommission: number
   frozenAmount: number
   totalIncome: number
   totalExpense: number
@@ -119,6 +123,10 @@ export interface RechargeResult {
   paymentMethod: string
   paymentNo?: string
   paymentParams?: Record<string, unknown> | null
+  principalAmount?: number
+  bonusAmount?: number
+  creditedAmount?: number
+  rechargeCampaign?: Record<string, unknown> | null
 }
 
 export function rechargeWallet(params: RechargeParams): Promise<RechargeResult> {
@@ -133,10 +141,25 @@ export interface RechargeStatusResult {
   amount: number
   balance: number
   paidAt?: string | null
+  principalAmount?: number
+  bonusAmount?: number
 }
 
 export function getWalletRechargeStatus(paymentNo: string): Promise<RechargeStatusResult> {
   return get<RechargeStatusResult>(`/v1/wallet/recharge/${encodeURIComponent(paymentNo)}/status`).then((response) => response.data)
+}
+
+export interface WalletRechargeRefundPreview {
+  paymentNo: string
+  refundablePrincipal: number
+  bonusToReclaim: number
+  channelRefundAmount: number
+  walletDeduction: number
+  blockedReason: string | null
+}
+
+export function previewWalletRechargeRefund(paymentNo: string): Promise<WalletRechargeRefundPreview> {
+  return get<WalletRechargeRefundPreview>(`/v1/business-payments/wallet-recharge-refund-preview/${encodeURIComponent(paymentNo)}`).then((response) => response.data)
 }
 
 export const getWalletBalance = getWalletSummary

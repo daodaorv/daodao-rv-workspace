@@ -21,6 +21,11 @@
           <text class="stat-value">¥{{ walletInfo.totalExpense.toFixed(2) }}</text>
         </view>
       </view>
+      <view class="funding-breakdown">
+        <view><text>充值本金</text><text>¥{{ walletInfo.principalBalance.toFixed(2) }}</text></view>
+        <view><text>充值奖励</text><text>¥{{ walletInfo.bonusBalance.toFixed(2) }}</text></view>
+        <view><text>可提现分润</text><text>¥{{ walletInfo.withdrawableCommission.toFixed(2) }}</text></view>
+      </view>
 
       <view class="balance-actions">
         <button class="action-btn primary" @tap="handleRecharge">充值</button>
@@ -101,7 +106,7 @@
         <text class="dialog-title">提交提现申请</text>
 
         <view class="withdraw-info">
-          <text class="info-text">可提现余额：¥{{ walletInfo.balance.toFixed(2) }}</text>
+          <text class="info-text">可提现分润：¥{{ walletInfo.withdrawableCommission.toFixed(2) }}</text>
           <text class="info-tip">单次最低提现 {{ minWithdrawAmount }} 元，审核通过后预计 T+1 到账</text>
         </view>
 
@@ -171,6 +176,10 @@ import {
 
 const walletInfo = ref<WalletSummary>({
   balance: 0,
+  principalBalance: 0,
+  bonusBalance: 0,
+  commissionBalance: 0,
+  withdrawableCommission: 0,
   frozenAmount: 0,
   totalIncome: 0,
   totalExpense: 0
