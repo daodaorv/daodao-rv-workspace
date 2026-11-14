@@ -3,6 +3,7 @@ import { afterAll, beforeAll, afterEach, describe, expect, it, vi } from 'vitest
 import { randomUUID } from 'node:crypto'
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
+import { setPaymentPassword } from '../src/services/payment-password-service.js'
 
 let app: Awaited<ReturnType<typeof createApp>>
 let customerToken = ''
@@ -11,6 +12,7 @@ let mobileAdminToken = ''
 let adminId = ''
 let mobileAdminId = ''
 let customerAccountId = ''
+let originalPaymentConfig: { value: unknown } | null = null
 
 const TEST_ORDER_REMARK = 'fulfillment-contract-test'
 const VALID_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64')
@@ -119,7 +121,13 @@ async function createTransferProofAsset(orderId: string) {
   return asset.id
 }
 
+async function createDriverLicenseOcrToken() {
+  const assets = await Promise.all(['front', 'back'].map(side => prisma.fileAsset.create({ data: { kind: 'image', url: '', path: `fulfillment-${side}.jpg`, filename: `${side}.jpg`, mimeType: 'image/jpeg', size: 1, uploadedBy: customerAccountId, storageProvider: 'oss', objectKey: `private/users/${customerAccountId}/driver-license/${randomUUID()}-${side}.jpg` } })))
+  return (await prisma.driverLicenseOcrSession.create({ data: { accountId: customerAccountId, frontAssetId: assets[0]!.id, backAssetId: assets[1]!.id, licenseNo: 'DL-FULFILLMENT-001', name: '履约联系人', carClass: 'C1', validTo: new Date('2035-12-31T00:00:00.000Z'), expiresAt: new Date(Date.now() + 600000) } })).id
+}
+
 async function createPaidOrder() {
+  const ocrToken = await createDriverLicenseOcrToken()
   const createResponse = await app.inject({
     method: 'POST',
     url: '/api/v1/orders',
@@ -130,20 +138,22 @@ async function createPaidOrder() {
       vehicleId: 'vehicle_001',
       pickupStoreId: 'store_hz_001',
       returnStoreId: 'store_hz_001',
-      pickupTime: formatDate(5, '10'),
-      returnTime: formatDate(7, '10'),
+      pickupTime: formatDate(1, '10'),
+      returnTime: formatDate(3, '10'),
       insuranceType: 'basic',
+      rentalNoticeVersion: '2026.04.17',
+      rentalNoticeAccepted: true,
       remarks: TEST_ORDER_REMARK,
       contactInfo: {
         name: '履约联系人',
         phone: '13800000000',
         idCard: '330102199001011234',
-        driverLicense: 'DL-FULFILLMENT-001'
+        ocrToken
       }
     }
   })
 
-  expect(createResponse.statusCode).toBe(200)
+  expect(createResponse.statusCode, createResponse.body).toBe(200)
   const createdPayload = createResponse.json()
   expect(createdPayload.code).toBe(0)
 
@@ -154,6 +164,11 @@ async function createPaidOrder() {
   expect(orderId).toBeTruthy()
   expect(orderNo).toBeTruthy()
   expect(typeof actualAmount).toBe('number')
+  const storedOrder = await prisma.order.findUniqueOrThrow({ where: { id: orderId } })
+  expect({ status: storedOrder.status, inventoryDecisionStatus: storedOrder.inventoryDecisionStatus, paymentDeadline: storedOrder.paymentDeadline }, createResponse.body).toMatchObject({
+    status: 'pending',
+    inventoryDecisionStatus: expect.stringMatching(/^(pending|confirmed)$/)
+  })
 
   const paymentResponse = await app.inject({
     method: 'POST',
@@ -165,11 +180,12 @@ async function createPaidOrder() {
       orderId,
       orderNo,
       paymentMethod: 'balance',
-      amount: actualAmount
+      amount: actualAmount,
+      paymentPassword: '123456'
     }
   })
 
-  expect(paymentResponse.statusCode).toBe(200)
+  expect(paymentResponse.statusCode, paymentResponse.body).toBe(200)
   expect(paymentResponse.json()).toMatchObject({
     code: 0,
     data: {
@@ -182,9 +198,16 @@ async function createPaidOrder() {
   // 交车节点的生产前置：车辆保证金和违章保证金均已冻结。
   await prisma.orderGuaranteeLedger.createMany({
     data: [
-      { guaranteeNo: `FGV-${randomUUID()}`, orderId, orderNo, accountId: customerAccountId, guaranteeType: 'rental_deposit', status: 'frozen', amount: 10000, frozenAmount: 10000, reason: '履约契约测试保证金' },
-      { guaranteeNo: `FGT-${randomUUID()}`, orderId, orderNo, accountId: customerAccountId, guaranteeType: 'violation_deposit', status: 'frozen', amount: 10000, frozenAmount: 10000, reason: '履约契约测试保证金' }
+      { guaranteeNo: `FGV-${randomUUID()}`, orderId, orderNo, accountId: customerAccountId, guaranteeType: 'rental_deposit', status: 'frozen', amount: 1000000, frozenAmount: 1000000, reason: '履约契约测试保证金' },
+      { guaranteeNo: `FGT-${randomUUID()}`, orderId, orderNo, accountId: customerAccountId, guaranteeType: 'violation_deposit', status: 'frozen', amount: 500000, frozenAmount: 500000, reason: '履约契约测试保证金' }
     ]
+  })
+  const guaranteeLedgers = await prisma.orderGuaranteeLedger.findMany({ where: { orderId }, orderBy: { guaranteeType: 'asc' } })
+  await prisma.businessOnlinePayment.createMany({
+    data: guaranteeLedgers.map((ledger) => ({
+      paymentNo: `FGP-${randomUUID()}`, businessType: 'order_guarantee', businessId: ledger.id,
+      accountId: customerAccountId, provider: 'wechat', amount: ledger.amount, status: 'success'
+    }))
   })
 
   return {
@@ -209,6 +232,15 @@ async function createConfirmedOrder() {
         orderId: paidOrder.orderId,
         status: 'ready',
         message: 'fulfillment contract fixture confirmed the paid order'
+      }
+    })
+
+    const order = await tx.order.findUniqueOrThrow({ where: { id: paidOrder.orderId } })
+    await tx.electronicContract.create({
+      data: {
+        businessType: 'rental', businessId: order.id, accountId: order.accountId, storeId: order.pickupStoreId,
+        templateId: 'rental-pdf-v1', version: 1, title: '履约测试租赁主合同', html: '{}',
+        contentHash: `fulfillment-${order.id}`, signers: [], status: 'signed', createdBy: mobileAdminId
       }
     })
   })
@@ -249,6 +281,7 @@ async function createConfirmedOrderWithPickupTask() {
 }
 
 async function createPendingTransferProofOrder() {
+  const ocrToken = await createDriverLicenseOcrToken()
   const createResponse = await app.inject({
     method: 'POST',
     url: '/api/v1/orders',
@@ -259,15 +292,17 @@ async function createPendingTransferProofOrder() {
       vehicleId: 'vehicle_001',
       pickupStoreId: 'store_hz_001',
       returnStoreId: 'store_hz_001',
-      pickupTime: formatDate(5, '10'),
-      returnTime: formatDate(7, '10'),
+      pickupTime: formatDate(1, '10'),
+      returnTime: formatDate(3, '10'),
       insuranceType: 'basic',
+      rentalNoticeVersion: '2026.04.17',
+      rentalNoticeAccepted: true,
       remarks: TEST_ORDER_REMARK,
       contactInfo: {
         name: '履约联系人',
         phone: '13800000000',
         idCard: '330102199001011234',
-        driverLicense: 'DL-FULFILLMENT-TRANSFER-001'
+        ocrToken
       }
     }
   })
@@ -293,7 +328,7 @@ async function createPendingTransferProofOrder() {
     }
   })
 
-  expect(transferProofResponse.statusCode).toBe(200)
+  expect(transferProofResponse.statusCode, transferProofResponse.body).toBe(200)
   expect(transferProofResponse.json()).toMatchObject({
     code: 0,
     data: {
@@ -318,11 +353,12 @@ async function createPendingWithdrawal(amount = 100) {
     payload: {
       amount,
       accountType: 'wechat',
-      accountInfo: 'wechat-13800000000'
+      accountInfo: 'wechat-13800000000',
+      paymentPassword: '123456'
     }
   })
 
-  expect(response.statusCode).toBe(200)
+  expect(response.statusCode, response.body).toBe(200)
   expect(response.json()).toMatchObject({
     code: 0,
     data: {
@@ -424,6 +460,10 @@ async function cleanupTestOrders() {
       }
     })
 
+    const contracts = await tx.electronicContract.findMany({ where: { businessType: 'rental', businessId: { in: orderIds } }, select: { id: true } })
+    await tx.electronicContractEvent.deleteMany({ where: { contractId: { in: contracts.map(contract => contract.id) } } })
+    await tx.electronicContract.deleteMany({ where: { id: { in: contracts.map(contract => contract.id) } } })
+
     await tx.transferProof.deleteMany({
       where: {
         orderNo: {
@@ -474,15 +514,21 @@ async function cleanupTestOrders() {
 }
 
 async function cleanupWalletArtifacts(accountId: string) {
+  await prisma.walletFundingMovement.deleteMany({ where: { accountId } }).catch(() => undefined)
+  await prisma.walletFundingLot.deleteMany({ where: { accountId } }).catch(() => undefined)
   await prisma.$executeRawUnsafe(`DELETE FROM \`WalletWithdrawal\` WHERE \`accountId\` = '${accountId}'`).catch(() => undefined)
   await prisma.$executeRawUnsafe(`DELETE FROM \`WalletTransaction\` WHERE \`accountId\` = '${accountId}'`).catch(() => undefined)
 }
 
-async function resetWalletBalance(accountId: string, balance = 500000) {
+async function resetWalletBalance(accountId: string, balance = 5000000) {
   await prisma.account.update({
     where: { id: accountId },
     data: { balance }
   })
+  if (balance > 0) {
+    const lot = await prisma.walletFundingLot.create({ data: { accountId, fundingType: 'commission', sourceType: 'fulfillment_contract_fixture', sourceId: `fixture-${Date.now()}-${Math.random()}`, originalAmount: balance, remainingAmount: balance, refundableAmount: 0, withdrawableAmount: balance, status: 'active' } })
+    await prisma.walletFundingMovement.create({ data: { accountId, lotId: lot.id, movementType: 'credit', amount: balance, relatedType: 'fulfillment_contract_fixture', relatedId: lot.id, description: '履约合同测试可提现分润' } })
+  }
 }
 
 async function getOpsWorkbenchData() {
@@ -566,6 +612,7 @@ beforeAll(async () => {
   vi.stubEnv('UNIFIED_ACCEPTANCE_ENABLED', 'false')
   app = await createApp()
   await app.ready()
+  await prisma.vehicleRentalPriceRule.deleteMany({ where: { OR: [{ id: { startsWith: 'orders-' } }, { id: { startsWith: 'payments-' } }, { id: { startsWith: 'fulfillment-' } }, { id: { startsWith: 'pub-' } }] } })
 
   const customer = await prisma.account.findUnique({
     where: { phone: '13800000000' }
@@ -590,6 +637,30 @@ beforeAll(async () => {
   customerAccountId = customer.id
   adminId = admin.id
   mobileAdminId = mobileAdmin.id
+  await setPaymentPassword(prisma, customerAccountId, '123456', customer.paymentPasswordHash ? '123456' : undefined)
+  originalPaymentConfig = await prisma.systemConfig.findUnique({ where: { category: 'payment' }, select: { value: true } })
+  await prisma.systemConfig.upsert({ where: { category: 'payment' }, create: { category: 'payment', value: { enabled: true, bankAccountName: '履约测试收款户', bankAccountNo: 'FULFILLMENT-TEST', bankName: '测试银行' } }, update: { value: { enabled: true, bankAccountName: '履约测试收款户', bankAccountNo: 'FULFILLMENT-TEST', bankName: '测试银行' } } })
+  const vehicle = await prisma.vehicle.findUniqueOrThrow({ where: { id: 'vehicle_001' }, include: { store: true } })
+  const sharedRule = { active: true, reason: '履约契约测试价格', createdById: admin.id }
+  await prisma.vehicleRentalPriceRule.create({ data: {
+    id: 'fulfillment-time', name: '履约时段', kind: 'time_factor', factorBasisPoints: 10000, amountCents: null,
+    startDate: '2026-01-01', endDate: '2028-12-31', ...sharedRule
+  } })
+  await prisma.vehicleRentalPriceRule.create({ data: {
+    id: 'fulfillment-city', name: '履约城市', kind: 'city_factor', factorBasisPoints: 10000, amountCents: null,
+    startDate: null, endDate: null, ...sharedRule,
+    targets: { create: { id: 'fulfillment-city-target', targetKey: 'fulfillment-city', cityId: vehicle.store.cityId } }
+  } })
+  await prisma.vehicleRentalPriceRule.create({ data: {
+    id: 'fulfillment-add', name: '履约车型', kind: 'city_add', factorBasisPoints: null, amountCents: 0,
+    startDate: '2026-01-01', endDate: '2028-12-31', ...sharedRule,
+    targets: { create: { id: 'fulfillment-add-target', targetKey: 'fulfillment-add', cityId: vehicle.store.cityId, brandModelProfileId: vehicle.brandModelProfileId } }
+  } })
+  await prisma.vehicleRentalPriceRule.create({ data: {
+    id: 'fulfillment-vehicle', name: '履约车辆', kind: 'vehicle_add', factorBasisPoints: null, amountCents: 0,
+    startDate: '2026-01-01', endDate: '2028-12-31', ...sharedRule,
+    targets: { create: { id: 'fulfillment-vehicle-target', targetKey: 'fulfillment-vehicle', vehicleId: vehicle.id } }
+  } })
   customerToken = await login('13800000000')
   adminToken = await login('13900000000')
   mobileAdminToken = await login('13700000000')
@@ -609,6 +680,9 @@ afterAll(async () => {
   await cleanupTestOrders()
   await cleanupWalletArtifacts(customerAccountId)
   await resetWalletBalance(customerAccountId)
+  await prisma.vehicleRentalPriceRule.deleteMany({ where: { id: { in: ['fulfillment-time', 'fulfillment-city', 'fulfillment-add', 'fulfillment-vehicle'] } } })
+  if (originalPaymentConfig) await prisma.systemConfig.update({ where: { category: 'payment' }, data: { value: originalPaymentConfig.value as any } })
+  else await prisma.systemConfig.deleteMany({ where: { category: 'payment' } })
   await app.close()
 })
 
@@ -755,7 +829,7 @@ describe('fulfillment contract', () => {
       }
     })
 
-    expect(completeTaskResponse.statusCode).toBe(200)
+    expect(completeTaskResponse.statusCode, completeTaskResponse.body).toBe(200)
 
     const completedWorkbench = await getOpsWorkbenchData()
     const completedTask = completedWorkbench.recentTasks.find((task) => task.id === createdTaskId)
@@ -916,7 +990,7 @@ describe('fulfillment contract', () => {
       }
     })
 
-    expect(completeTaskResponse.statusCode).toBe(200)
+    expect(completeTaskResponse.statusCode, completeTaskResponse.body).toBe(200)
 
     const completedWorkbench = await getAdminWorkbenchData()
     const completedTask = completedWorkbench.recentTasks.find((task) => task.id === taskId)

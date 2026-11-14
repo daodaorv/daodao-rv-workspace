@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
+import bcrypt from 'bcryptjs'
 
 let app: Awaited<ReturnType<typeof createApp>>
 let customerAccountId = ''
@@ -55,7 +56,8 @@ async function createWithdrawal(amount = 100) {
     payload: {
       amount,
       accountType: 'wechat',
-      accountInfo: 'wechat-13800000000'
+      accountInfo: 'wechat-13800000000',
+      paymentPassword: '123456'
     }
   })
 
@@ -101,6 +103,7 @@ beforeAll(async () => {
 beforeEach(async () => {
   await cleanupWalletArtifacts(customerAccountId)
   await resetWalletBalance(customerAccountId)
+  await prisma.account.update({ where: { id: customerAccountId }, data: { paymentPasswordHash: await bcrypt.hash('123456', 4), paymentPasswordFailedAttempts: 0, paymentPasswordLockedUntil: null } })
 })
 
 afterAll(async () => {

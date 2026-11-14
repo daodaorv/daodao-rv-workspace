@@ -1,4 +1,4 @@
-import { assertRentalMembershipPayable, transitionRentalMembershipBenefits } from './rental-membership-benefit-service.js'
+import { assertRentalPrimaryPaymentAllowed, progressRentalPayment } from './rental-payment-progression-service.js'
 import { BusinessHttpError } from '../lib/http-error.js'
 import { acquireTransactionLock } from '../lib/transaction-lock.js'
 import { randomBytes } from 'node:crypto'
@@ -60,14 +60,20 @@ export async function createOnlinePayment(input: {
     await lockPaymentBusiness(tx, input.business, input.businessId)
     const business = await getBusiness(tx, input.business, input.businessId)
     if (business.accountId !== input.accountId) throw paymentError('仅订单本人可以发起在线支付', 403)
-    const allowedOrderStatuses = input.business === 'order' ? ['pending', 'confirmed'] : ['pending_payment']
+    const allowedOrderStatuses = input.business === 'order' ? ['pending'] : ['pending_payment']
     if (!allowedOrderStatuses.includes(business.status)) throw paymentError('当前订单不可支付', 409)
     if (input.business === 'order' && business.paymentDeadline && business.paymentDeadline.getTime() <= Date.now()) {
       throw paymentError('订单支付期限已过，请重新联系运营人员', 409)
     }
-    if (input.business === 'order') assertRentalMembershipPayable((business as { pricingSnapshot: Prisma.JsonValue | null }).pricingSnapshot)
+    if (input.business === 'order') await assertRentalPrimaryPaymentAllowed(tx, input.businessId)
     const amount = input.amountCents ?? business.actualAmount
     if (amount <= 0 || amount > business.actualAmount) throw paymentError('在线支付金额无效', 400)
+    if (input.business === 'order') {
+      const otherPayments = await tx.payment.findMany({ where: { orderId: business.id, status: { in: ['pending', 'success'] }, paymentMethod: { notIn: ['wechat', 'alipay'] } } })
+      if (otherPayments.some(item => item.status === 'pending' || item.paymentMethod !== 'balance')) throw paymentError('已有其他支付单处理中，请先确认原支付结果', 409)
+      const walletPaid = otherPayments.reduce((sum, item) => sum + item.amount, 0)
+      if (amount + walletPaid !== business.actualAmount) throw paymentError('支付金额与订单剩余应付金额不一致', 409)
+    }
     const where = { status: { in: ['pending', 'success'] }, paymentMethod: { in: ['wechat', 'alipay'] } }
     const existing = input.business === 'order'
       ? await tx.payment.findFirst({ where: { ...where, orderId: business.id }, orderBy: { createdAt: 'desc' } })
@@ -117,7 +123,7 @@ export async function createOnlinePayment(input: {
 }
 
 export async function settleOnlinePayment(notice: PaymentNotice) {
-  return prisma.$transaction(async (tx) => {
+  const receipt = await prisma.$transaction(async (tx) => {
     // Serialize reuse of a channel transaction across every business table.
     await acquireTransactionLock(tx, `${notice.provider}:${notice.transactionId}`)
     const rental = await tx.payment.findUnique({ where: { paymentNo: notice.paymentNo } })
@@ -138,6 +144,9 @@ export async function settleOnlinePayment(notice: PaymentNotice) {
     }
     if (fresh.status === 'success') {
       if (metadata.transactionId !== notice.transactionId) throw paymentError('支付渠道交易号冲突', 409)
+      if (business === 'order') {
+        return { orderId: businessId, paymentId: fresh.id }
+      }
       return
     }
     if (fresh.status !== 'pending') throw paymentError('支付单状态不可入账', 409)
@@ -148,25 +157,11 @@ export async function settleOnlinePayment(notice: PaymentNotice) {
       paymentParams: { ...metadata, transactionId: notice.transactionId } })
     let reviewRequired: boolean
     if (business === 'order') {
-      const successfulPayments = await tx.payment.findMany({ where: { orderId: businessId, status: 'success' }, select: { id: true, amount: true } })
-      const refunds = await tx.paymentRefund.findMany({
-        where: { paymentId: { in: successfulPayments.map(item => item.id) }, status: { in: ['pending', 'approved', 'processing', 'succeeded'] } },
-        select: { amount: true, status: true }
-      })
-      const netPaid = successfulPayments.reduce((sum, item) => sum + item.amount, 0) -
-        refunds.filter(item => item.status === 'succeeded').reduce((sum, item) => sum + item.amount, 0)
-      reviewRequired = !['pending', 'confirmed'].includes(target.status) || netPaid !== target.actualAmount ||
-        refunds.some(item => item.status !== 'succeeded')
+      // Commit authenticated channel receipt before attempting rental fulfillment.
+      // Until a separate atomic progression succeeds, finance must review it.
+      reviewRequired = true
     } else {
       reviewRequired = target.status !== 'pending_payment' || target.actualAmount !== notice.amount
-    }
-    if (business === 'order' && !reviewRequired) {
-      try {
-        await transitionRentalMembershipBenefits(tx, businessId, 'consume')
-      } catch (error) {
-        if (!(error instanceof BusinessHttpError)) throw error
-        reviewRequired = true
-      }
     }
     await updatePayment(tx, business, fresh.id, { paymentParams: { ...metadata, transactionId: notice.transactionId, reviewRequired } })
     await createFinancialPosting(tx, {
@@ -176,18 +171,9 @@ export async function settleOnlinePayment(notice: PaymentNotice) {
       idempotencyKey: `online_payment:${notice.provider}:${notice.transactionId}`,
       description: reviewRequired ? '订单状态或金额已变化，渠道已收款，需财务核查退款' : '小程序在线支付到账', postedAt: notice.paidAt
     })
+    if (business === 'order') return { orderId: businessId, paymentId: fresh.id }
     if (reviewRequired) return // Never revive a cancelled/closed order on a late payment.
-    if (business === 'order') {
-      const nextStatus = (target as { inventoryDecisionStatus?: string }).inventoryDecisionStatus === 'confirmed' ? 'ready' : 'paid'
-      await tx.order.update({ where: { id: businessId }, data: { status: nextStatus } })
-      if (nextStatus === 'ready') {
-        const rentalTarget = target as { vehicleId: string; pickupTime: Date; returnTime: Date; accountId: string; orderNo: string }
-        const existingLock = await tx.vehicleLock.findFirst({ where: { orderNo: rentalTarget.orderNo, vehicleId: rentalTarget.vehicleId, releasedAt: null } })
-        if (!existingLock) await tx.vehicleLock.create({ data: { vehicleId: rentalTarget.vehicleId, accountId: rentalTarget.accountId, orderNo: rentalTarget.orderNo, startDate: rentalTarget.pickupTime, endDate: rentalTarget.returnTime, expiresAt: rentalTarget.returnTime, lockType: 'customer_order', reason: '支付成功且库存已确认锁定' } })
-      }
-      await tx.orderStatusLog.create({ data: { orderId: businessId, status: nextStatus, message: nextStatus === 'ready' ? '在线支付到账，库存已确认并锁定' : '在线支付到账，待库存确认' } })
-      await settleFirstOrderInviteReward(tx, { invitedAccountId: target.accountId, orderId: businessId, orderNo: target.orderNo, settledAt: notice.paidAt })
-    } else if (business === 'campsite') {
+    if (business === 'campsite') {
       await tx.campsiteBooking.update({ where: { id: businessId }, data: { status: 'paid' } })
       await settleFirstOrderInviteReward(tx, { invitedAccountId: target.accountId, orderId: businessId, orderNo: target.orderNo, settledAt: notice.paidAt })
     } else {
@@ -195,13 +181,35 @@ export async function settleOnlinePayment(notice: PaymentNotice) {
       await settleFirstOrderInviteReward(tx, { invitedAccountId: target.accountId, orderId: businessId, orderNo: target.orderNo, settledAt: notice.paidAt })
     }
   }, { timeout: 4500, maxWait: 1000 })
+  if (receipt) await reconcileRentalReceipt(receipt.orderId, receipt.paymentId, notice)
+}
+
+async function reconcileRentalReceipt(orderId: string, paymentId: string, notice: PaymentNotice) {
+  // A failure rolls back all status/lock/task/benefit changes. The preceding
+  // receipt transaction stays durable with reviewRequired and pending_review.
+  try {
+    return await prisma.$transaction(async tx => {
+      const result = await progressRentalPayment(tx, orderId)
+      if (!result.eligible) return false
+      const payment = await tx.payment.findUniqueOrThrow({ where: { id: paymentId } })
+      await tx.payment.update({ where: { id: paymentId }, data: { paymentParams: { ...(payment.paymentParams as Prisma.JsonObject), reviewRequired: false } } })
+      await tx.financialPostingLedger.updateMany({ where: { idempotencyKey: `online_payment:${notice.provider}:${notice.transactionId}` }, data: { status: 'posted', description: '小程序在线支付到账' } })
+      return true
+    }, { timeout: 4500, maxWait: 1000 })
+  } catch (error) {
+    if (!(error instanceof BusinessHttpError)) throw error
+    return false
+  }
 }
 
 export async function settleOnlineRefund(notice: RefundNotice) {
   return prisma.$transaction(async tx => {
     await acquireTransactionLock(tx, `refund:${notice.provider}:${notice.refundNo}`)
-    const refund = await tx.paymentRefund.findUnique({ where: { refundNo: notice.refundNo }, include: { payment: true, order: true } })
-    if (!refund) throw paymentError('退款单不存在', 404)
+    const reference = await tx.paymentRefund.findUnique({ where: { refundNo: notice.refundNo }, select: { orderId: true, paymentId: true } })
+    if (!reference) throw paymentError('退款单不存在', 404)
+    await lockPaymentBusiness(tx, 'order', reference.orderId)
+    await tx.$queryRawUnsafe('SELECT id FROM Payment WHERE id = ? FOR UPDATE', reference.paymentId)
+    const refund = await tx.paymentRefund.findUniqueOrThrow({ where: { refundNo: notice.refundNo }, include: { payment: true, order: true } })
     if (refund.payment.paymentMethod !== notice.provider || refund.paymentNo !== notice.paymentNo || refund.amount !== notice.amount) throw paymentError('退款通知与退款单不匹配', 409)
     if (refund.status === 'succeeded') {
       if (notice.status === 'SUCCESS' && refund.channelRefundNo && notice.channelRefundNo && refund.channelRefundNo !== notice.channelRefundNo) {

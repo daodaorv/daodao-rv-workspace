@@ -1314,4 +1314,35 @@ describe('admin orders contract', () => {
       dueAt: '2026-01-01T08:00:00.000Z'
     })
   })
+
+  it('enforces the current rental amount-adjustment stage matrix', async () => {
+    const pending = await createArchiveOrderFixture({ status: 'pending' })
+    const pendingResponse = await app.inject({
+      method: 'PATCH',
+      url: `/api/admin/v1/orders/${pending.id}/amount`,
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { actualAmount: 9000, reason: '待支付阶段调整' }
+    })
+    expect(pendingResponse.statusCode, pendingResponse.body).toBe(200)
+
+    const paid = await createArchiveOrderFixture({ status: 'paid' })
+    const paidResponse = await app.inject({
+      method: 'PATCH',
+      url: `/api/admin/v1/orders/${paid.id}/amount`,
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { actualAmount: 8800, reason: '已支付阶段调整并原路核算差额' }
+    })
+    expect(paidResponse.statusCode, paidResponse.body).toBe(200)
+
+    for (const status of ['ready', 'in_use', 'completed', 'cancelled']) {
+      const order = await createArchiveOrderFixture({ status })
+      const response = await app.inject({
+        method: 'PATCH',
+        url: `/api/admin/v1/orders/${order.id}/amount`,
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: { actualAmount: 9000, reason: `${status} 阶段不允许改价` }
+      })
+      expect(response.statusCode, `${status}: ${response.body}`).toBe(409)
+    }
+  })
 })

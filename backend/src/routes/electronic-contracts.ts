@@ -1,3 +1,5 @@
+import { acquireTransactionLock } from '../lib/transaction-lock.js'
+import { guaranteeAmountFromSnapshot } from '../services/rental-guarantee-service.js'
 import { readPdfTemplates, buildPdfParameters } from '../services/contract-template-registry.js'
 import { z } from 'zod'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
@@ -14,6 +16,28 @@ const signerSchema = z.object({ accountId: z.string().min(1), fullName: z.string
 const createSchema = z.object({ businessType: z.enum(['rental', 'hosting', 'new_vehicle_sale', 'used_vehicle_sale', 'consignment']), businessId: z.string().min(1),
   templateId: z.string().trim().min(1).max(120), version: z.number().int().min(1).max(1000), templateVersion: z.number().int().min(1).max(10000),
   fields: z.record(z.string().max(8000)), signers: z.array(signerSchema).min(2).max(6) }).strict()
+
+const rentalLessor = { fullName: '深圳市叨叨网络科技有限公司', creditCode: '91440300MA5GU5657U' }
+
+function rentalGuaranteeFields(snapshot: Prisma.JsonValue | null) {
+  const vehicle = guaranteeAmountFromSnapshot(snapshot, 'rental_deposit')
+  const violation = guaranteeAmountFromSnapshot(snapshot, 'violation_deposit')
+  if (vehicle === null || violation === null) throw createHttpError(409, '订单保证金快照不完整，请先核查订单')
+  return { vehicleDepositAmount: (vehicle / 100).toFixed(2), violationDepositAmount: (violation / 100).toFixed(2) }
+}
+
+function rentalTenantIdentity(order: { contactName: string; contactDriverLicense: string | null; driverLicenseSnapshot: Prisma.JsonValue | null }) {
+  const snapshot = order.driverLicenseSnapshot
+  if (!snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot) || typeof snapshot.name !== 'string' || typeof snapshot.licenseNo !== 'string' || typeof snapshot.verifiedAt !== 'string') {
+    throw createHttpError(409, '订单缺少服务端驾驶证识别记录，请先核查驾驶证资料')
+  }
+  const number = snapshot.licenseNo.trim().toUpperCase()
+  if (snapshot.name.trim() !== order.contactName.trim() || order.contactDriverLicense?.trim().toUpperCase() !== number) {
+    throw createHttpError(409, '驾驶证识别姓名或证号与承租人不一致，请先核查')
+  }
+  if (!/^\d{17}[\dX]$/.test(number)) throw createHttpError(409, '当前签署平台不支持该驾驶证号格式，请联系管理员核查证件')
+  return number
+}
 
 async function authorized(app: FastifyInstance, req: FastifyRequest, admin: boolean) {
   const { id } = req.params as { id: string }
@@ -58,9 +82,10 @@ export async function registerElectronicContractAdminRoutes(app: FastifyInstance
       }).format(value)
       const rentalPeriod = `${formatRentalTime(order.pickupTime)} 至 ${formatRentalTime(order.returnTime)}（北京时间）`
       fixedFields = { orderNo: order.orderNo, payableAmount: (order.actualAmount / 100).toFixed(2), renterName: order.contactName,
-        renterIdentity: order.contactIdCard || '', plateNumber: order.vehicle.licensePlate || '', rentalPeriod }
+        renterIdentity: rentalTenantIdentity(order), plateNumber: order.vehicle.licensePlate || '', rentalPeriod,
+        ...rentalGuaranteeFields(order.pricingSnapshot) }
       const customer = body.signers.find(s => s.accountId === accountId)
-      if (!order.contactIdCard || customer?.identityCard !== order.contactIdCard || customer.fullName !== order.contactName || customer.mobile !== order.contactPhone) throw createHttpError(400, '签署人须与订单实际承租人一致，请先核验订单联系人')
+      if (customer?.identityCard !== fixedFields.renterIdentity || customer.fullName !== order.contactName || customer.mobile !== order.contactPhone) throw createHttpError(400, '签署人须与订单实际承租人一致，请先核验订单联系人')
     } else if (body.businessType === 'hosting') {
       const binding = await app.prisma.hostingVehicleBinding.findUnique({ where: { id: body.businessId }, include: { vehicle: true } })
       if (!binding) throw createHttpError(400, '托管车辆绑定不存在')
@@ -93,6 +118,9 @@ export async function registerElectronicContractAdminRoutes(app: FastifyInstance
     const person = body.signers.find(s => s.identityType === 1)!
     const enterprise = body.signers.find(s => s.identityType >= 11)!
     const rental = body.businessType === 'rental'
+    if (rental && (enterprise.fullName !== rentalLessor.fullName || enterprise.identityCard !== rentalLessor.creditCode)) {
+      throw createHttpError(400, '出租方签署身份必须与平台公司一致')
+    }
     const ownerFlow = body.businessType === 'hosting' || body.businessType === 'consignment'
     const expectedPersonRole = rental ? '承租方签署处' : ownerFlow ? '委托人签署处' : '买方签署处'
     const expectedEnterpriseRole = rental ? '出租方签署处' : ownerFlow ? '运营方签署处' : '卖方签署处'
@@ -194,6 +222,56 @@ export async function registerElectronicContractCallback(app: FastifyInstance) {
 }
 
 export async function registerElectronicContractOpsRoutes(app: FastifyInstance) {
+  const lessorName = '深圳市叨叨网络科技有限公司'
+  const lessorCreditCode = '91440300MA5GU5657U'
+  const taskCreateSchema = z.object({ send: z.boolean().default(true) }).strict()
+
+  app.post('/v1/tasks/:id/electronic-contracts', { preHandler: [app.authenticate] }, async req => {
+    if (req.user.userType !== 'mobile_admin') throw createHttpError(403, '需要现场员工权限')
+    const task = await app.prisma.fulfillmentTask.findFirst({ where: { id: (req.params as { id: string }).id, assigneeId: req.user.sub }, include: { order: { include: { vehicle: true } } } })
+    if (!task || !task.order) throw createHttpError(404, '任务不存在或未分配给当前员工')
+    if (!['pending', 'accepted', 'in_progress'].includes(task.status) || task.order.status !== 'ready') throw createHttpError(409, '当前任务或订单状态不能发起租赁合同')
+    if (task.taskType !== 'pickup') throw createHttpError(409, '只有取车任务可以发起租赁主合同')
+    const body = taskCreateSchema.parse(req.body)
+    const published = (await readPdfTemplates(app.prisma))
+      .filter(item => item.businessType === 'rental' && item.status === 'published' && item.providerTemplateNo && contractTemplates.some(def => def.id === item.id && def.businessType === 'rental'))
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || b.version - a.version)[0]
+    if (!published) throw createHttpError(409, '请先发布并绑定租赁合同PDF模板')
+    const template = contractTemplates.find(item => item.id === published.id)!
+    const order = task.order
+    const configuredEmail = process.env.JUNZIQIAN_ORGANIZATION_EMAIL?.trim()
+    if (!configuredEmail || !z.string().email().safeParse(configuredEmail).success) throw createHttpError(409, '合同企业签署邮箱尚未配置')
+    if (!order.contactName.trim() || !/^1\d{10}$/.test(order.contactPhone)) throw createHttpError(409, '请先核验并完善订单承租人身份资料')
+    const tenantIdentity = rentalTenantIdentity(order)
+    const signers = [
+      { accountId: order.accountId, fullName: order.contactName, identityType: 1 as const, identityCard: tenantIdentity, mobile: order.contactPhone, searchKey: '承租方签署处' },
+      { accountId: req.user.sub, fullName: lessorName, identityType: 11 as const, identityCard: lessorCreditCode, email: configuredEmail, searchKey: '出租方签署处' }
+    ]
+    const customer = signers.find(signer => signer.accountId === order.accountId)
+    const formatTime = (value: Date) => new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).format(value)
+    if (!customer || customer.identityCard !== tenantIdentity || customer.fullName !== order.contactName || customer.mobile !== order.contactPhone) throw createHttpError(400, '签署人须与订单实际承租人一致，请先核验订单联系人')
+    const enterprise = signers.find(signer => signer.identityType >= 11)
+    if (!enterprise || enterprise.accountId !== req.user.sub || enterprise.searchKey !== '出租方签署处' || customer.searchKey !== '承租方签署处' || !enterprise.email) throw createHttpError(400, '合同签署角色或现场经办人资料不完整')
+    const fixed = { orderNo: order.orderNo, payableAmount: (order.actualAmount / 100).toFixed(2), renterName: order.contactName, renterIdentity: tenantIdentity, plateNumber: order.vehicle.licensePlate || '', rentalPeriod: `${formatTime(order.pickupTime)} 至 ${formatTime(order.returnTime)}（北京时间）`, ...rentalGuaranteeFields(order.pricingSnapshot) }
+    const templateParams = buildPdfParameters(template, { ...fixed, lessorName: enterprise.fullName, lessorCreditCode: enterprise.identityCard, tenantName: fixed.renterName, tenantIdentity: fixed.renterIdentity, vehiclePlateNumber: fixed.plateNumber, businessId: order.id })
+    const pdfPayload = JSON.stringify({ format: 'pdf', templateNo: published.providerTemplateNo, templateVersion: published.version, fileAssetId: published.fileAssetId, fileHash: published.fileHash, templateParams })
+    const contentHash = contractHash(pdfPayload + JSON.stringify(signers))
+    const record = await app.prisma.$transaction(async tx => {
+      await acquireTransactionLock(tx, 'rental-contract:' + order.id)
+      const [current] = await tx.$queryRaw<Array<{ status: string }>>`SELECT status FROM \`Order\` WHERE id = ${order.id} FOR UPDATE`
+      if (current?.status !== 'ready') throw createHttpError(409, '订单状态已变化，请刷新任务')
+      const currentTask = await tx.fulfillmentTask.findUnique({ where: { id: task.id } })
+      if (!currentTask || currentTask.assigneeId !== req.user.sub || currentTask.taskType !== 'pickup' || !['pending', 'accepted', 'in_progress'].includes(currentTask.status)) {
+        throw createHttpError(409, '任务已更新，请刷新后重新发起合同')
+      }
+      const prior = await tx.electronicContract.findFirst({ where: { businessType: 'rental', businessId: order.id }, orderBy: [{ createdAt: 'desc' }, { version: 'desc' }] })
+      if (prior && !['refused', 'voided'].includes(prior.status)) return prior
+      const key = { businessType: 'rental', businessId: order.id, templateId: published.id, version: (prior?.version ?? 0) + 1 }
+      return tx.electronicContract.create({ data: { ...key, accountId: order.accountId, storeId: order.pickupStoreId, title: template.title, html: pdfPayload, contentHash, signers: signers as unknown as Prisma.InputJsonValue, createdBy: req.user.sub, events: { create: { eventKey: 'created:' + crypto.randomUUID(), kind: 'created:' + req.user.sub, processed: true } } } })
+    })
+    return success(body.send ? await sendContract(app.prisma, record.id) : contractSummary(record))
+  })
+
   app.get('/v1/tasks/:id/electronic-contracts', { preHandler: [app.authenticate] }, async req => {
     if (req.user.userType !== 'mobile_admin') throw createHttpError(403, '需要现场员工权限')
     const task = await app.prisma.fulfillmentTask.findFirst({ where: { id: (req.params as { id: string }).id, assigneeId: req.user.sub } })

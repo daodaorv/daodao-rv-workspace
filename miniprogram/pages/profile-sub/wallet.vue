@@ -321,8 +321,10 @@ async function submitRechargeRefund(input: string) {
       uni.showModal({ title: '确认充值退款', content: `原路退款本金 ¥${preview.channelRefundAmount.toFixed(2)}，回收充值奖励 ¥${preview.bonusToReclaim.toFixed(2)}。已消费金额不重复退款。`, success: (result) => resolve(result.confirm), fail: () => resolve(false) })
     })
     if (!confirmed) return
+    const paymentPassword = await askPaymentPassword()
+    if (!paymentPassword) return
     uni.showLoading({ title: '提交退款申请...' })
-    await requestWalletRechargeRefund(input, '用户申请充值退款')
+    await requestWalletRechargeRefund(input, '用户申请充值退款', paymentPassword)
     uni.hideLoading()
     showToast('充值退款申请已提交，等待审核')
     await loadWalletPage()
@@ -330,6 +332,12 @@ async function submitRechargeRefund(input: string) {
     uni.hideLoading()
     showToast(error instanceof Error ? error.message : '充值退款申请失败')
   }
+}
+
+function askPaymentPassword() {
+  return new Promise<string | null>((resolve) => {
+    uni.showModal({ title: '输入支付密码', editable: true, placeholderText: '请输入6位数字支付密码', success: result => resolve(result.confirm ? (result.content || '').trim() : null), fail: () => resolve(null) })
+  })
 }
 
 function showWithdrawDialog() {
@@ -362,10 +370,13 @@ async function confirmWithdraw() {
       if (!loginResult.code) throw new Error('微信身份授权失败，请重试')
       await bindWechatIdentity(loginResult.code)
     }
+    const paymentPassword = await askPaymentPassword()
+    if (!paymentPassword) return
     const result = await withdrawWallet({
       amount: Number(withdrawAmount.value),
       accountType: selectedAccountType.value,
-      accountInfo: withdrawAccountInfo.value.trim()
+      accountInfo: withdrawAccountInfo.value.trim(),
+      paymentPassword
     })
 
     pendingWithdrawalNo.value = result.withdrawalNo

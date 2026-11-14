@@ -152,12 +152,12 @@ export function getStaticParkingRenewalOptions(application: Pick<StaticParkingAp
 
 export const renewStaticParking = (
   applicationId: string, months: StaticParkingMonths, method: StaticParkingPaymentMethod,
-  confirmedAmount: number, idempotencyKey: string, authCode?: string
+  confirmedAmount: number, idempotencyKey: string, authCode?: string, paymentPassword?: string
 ) => request<StaticParkingRenewalResult>({
   url: `/v1/hosting/static-parking/${encodeURIComponent(applicationId)}/renew`,
   method: 'POST',
   header: { 'idempotency-key': idempotencyKey },
-  data: { months, method, confirmedAmount, ...(authCode ? { authCode } : {}) }
+  data: { months, method, confirmedAmount, ...(authCode ? { authCode } : {}), ...(paymentPassword ? { paymentPassword } : {}) }
 }).then(response => response.data)
 
 export const submitNewCarApplication = (data: NewCarApplicationPayload) => {

@@ -424,7 +424,8 @@ export function buildHostingWithdrawPayload(input: Partial<HostingWithdrawForm>)
     amount: Number.isFinite(parsedAmount) ? parsedAmount : 0,
     method: method === 'alipay' || method === 'bank' ? method : 'wechat',
     account: trimString(input.account),
-    accountName: trimString(input.accountName)
+    accountName: trimString(input.accountName),
+    paymentPassword: trimString(input.paymentPassword)
   }
 }
 

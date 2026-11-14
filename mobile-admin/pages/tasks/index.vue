@@ -53,6 +53,7 @@
 
       <view class="task-actions">
         <button class="ghost-btn" size="mini" @click="showElectronicContracts(row.task)">合同状态</button>
+        <button v-if="row.task.taskType === 'pickup'" class="ghost-btn" size="mini" :disabled="isBusy(row.task)" @click="startElectronicContract(row.task)">发起租赁合同</button>
         <button class="ghost-btn" size="mini" @click="toggleExpand(row.task)">
           {{ isExpanded(row.task) ? '收起详情' : '查看详情' }}
         </button>
@@ -193,7 +194,7 @@ import VehicleAcceptanceDraft from '../../components/VehicleAcceptanceDraft.vue'
 const unifiedAcceptanceEnabled = import.meta.env?.VITE_UNIFIED_ACCEPTANCE_ENABLED === 'true'
 import { computed, ref } from 'vue'
 import { onPullDownRefresh, onShow } from '@dcloudio/uni-app'
-import { API_BASE_URL, get } from '@/utils/request'
+import { API_BASE_URL, get, post } from '@/utils/request'
 
 async function showElectronicContracts(task) {
   try {
@@ -202,6 +203,15 @@ async function showElectronicContracts(task) {
     const labels = { draft: '准备中', sending: '发起中', uncertain: '待核实', pending: '待签署', signed: '已签待保全', preserved: '已保全', refused: '已拒签', voided: '已作废' }
     uni.showModal({ title: '合同状态', content: records.length ? records.map(item => `${item.title}：${labels[item.status] || '待核实'}`).join('\n') : '该订单暂无电子合同。合同签署不代表现场交接完成。', showCancel: false })
   } catch { uni.showToast({ title: '无法读取合同状态', icon: 'none' }) }
+}
+
+async function startElectronicContract(task) {
+  try {
+    const response = await post(`/ops/v1/tasks/${encodeURIComponent(task.id)}/electronic-contracts`, { send: true })
+    uni.showToast({ title: response?.data?.status === 'pending' ? '合同已发起' : '合同已创建', icon: 'success' })
+  } catch (error) {
+    uni.showToast({ title: error?.message || '合同发起失败', icon: 'none' })
+  }
 }
 import {
   fetchOpsTasks,

@@ -5,6 +5,7 @@ import { createOssClient, isOssConfigUsable, resolveOssConfig } from './oss-conf
 import { readOssAssetContent } from './media-asset-service.js'
 import { buildMediaObjectKey } from '../lib/media-key.js'
 import { matchesMediaObjectKey } from '../lib/media-key.js'
+import { cancelRentalOrder } from './rental-order-cancellation-service.js'
 
 export const contractHash = (value: string | Uint8Array) => createHash('sha256').update(value).digest('hex')
 export function matchesContractTemplateAssetKey(objectKey: string | null | undefined, templateId: string, version: number, pathPrefix = '') {
@@ -40,6 +41,19 @@ export function contractSummary(record: ElectronicContract) {
   return { id: record.id, businessType: record.businessType, businessId: record.businessId, templateId: record.templateId,
     version: record.version, title: record.title, contentHash: record.contentHash, status: record.status,
     archiveStatus: record.archiveStatus, createdAt: record.createdAt, updatedAt: record.updatedAt }
+}
+
+/** Provider-confirmed refusal is the only contract event that cancels a rental order. */
+export async function cancelRentalOrderAfterContractRefusal(db: PrismaClient, orderId: string, contractId: string) {
+  const latest = await db.electronicContract.findFirst({ where: { businessType: 'rental', businessId: orderId }, orderBy: [{ createdAt: 'desc' }, { version: 'desc' }] })
+  if (!latest || latest.id !== contractId || latest.status !== 'refused') return false
+  try {
+    const result = await cancelRentalOrder(db, { orderId, actorId: 'system', reason: '用户明确拒签租赁主合同', source: 'contract_refusal' })
+    return result.created
+  } catch (error) {
+    if (error && typeof error === 'object' && 'statusCode' in error && (error as { statusCode?: number }).statusCode === 409) return false
+    throw error
+  }
 }
 
 export async function sendContract(db: PrismaClient, id: string, client = new JunziqianClient(junziqianConfigFromEnv())) {
@@ -147,6 +161,7 @@ export async function syncContract(db: PrismaClient, id: string, client = new Ju
       return contractSummary(record)
     }
     await db.electronicContract.update({ where: { id }, data: { status } })
+    if (status === 'refused' && record.businessType === 'rental') await cancelRentalOrderAfterContractRefusal(db, record.businessId, record.id)
     if (status === 'preserved' && record.archiveStatus !== 'archived') {
       try {
         const signer = (record.signers as unknown as JunziqianSigner[])[0]!

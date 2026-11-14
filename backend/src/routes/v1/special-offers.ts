@@ -29,6 +29,7 @@ import { centsToYuan } from '../../services/wallet-service.js'
 import { resolveResourceAttribution } from '../../services/cooperation-attribution-service.js'
 import { resolveDistributionChannel } from '../../services/distribution-channel-service.js'
 import { listCustomerValueFeeOptions, quoteCustomerValueFees, type CustomerFeeSelection } from '../../services/customer-value-fee-service.js'
+import { buildRentalGuaranteeSnapshot, resolveRentalGuaranteeConfig } from '../../services/rental-guarantee-service.js'
 
 const orderNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 6)
 
@@ -195,6 +196,7 @@ export async function registerSpecialOfferRoutes(app: FastifyInstance) {
 
   app.post('/v1/special-offers/calculate-price', { preHandler: [app.authenticate] }, async (request, reply) => {
     const body = calculatePriceSchema.parse(request.body)
+    const guaranteeConfig = await resolveRentalGuaranteeConfig(prisma)
     const offer = await findPublicSpecialOfferById(prisma, body.offerId)
 
     if (!offer) {
@@ -239,7 +241,9 @@ export async function registerSpecialOfferRoutes(app: FastifyInstance) {
       rentalDays: offer.rentalDays,
       returnTime: addDays(pickupTime, offer.rentalDays).toISOString(),
       ...(couponResolution ? { coupon: toCouponPayload(couponResolution.coupon, couponResolution.discountCents) } : {})
-      ,valueFees: dynamicFeeQuote?.items ?? [], quoteVersion: dynamicFeeQuote?.quoteVersion ?? null
+      ,valueFees: dynamicFeeQuote?.items ?? [], quoteVersion: dynamicFeeQuote?.quoteVersion ?? null,
+      vehicleDepositAmount: centsToYuan(guaranteeConfig.vehicleDepositCents),
+      violationDepositAmount: centsToYuan(guaranteeConfig.violationDepositCents)
     })
   })
 
@@ -286,13 +290,16 @@ export async function registerSpecialOfferRoutes(app: FastifyInstance) {
     }
 
     const price = calculateSpecialOfferPrice(offer, dynamicFeeQuote ? (insuranceCharge ? 'basic' : undefined) : body.insuranceType, couponResolution?.discountCents ?? 0, insuranceCharge?.priceCents, insuranceCharge?.amountCents)
+    const guaranteeConfig = await resolveRentalGuaranteeConfig(prisma)
 
     const createdOrder = await prisma.$transaction(async (tx) => {
       const frozenDynamic = body.feeSelections ? await resolveSpecialOfferCustomerFees(tx, body.feeSelections, offer) : undefined
       const frozenInsurance = frozenDynamic?.items.find(item => item.feeType.toLowerCase().includes('insurance')) ?? await resolveSpecialOfferInsuranceRate(body.insuranceType, offer.rentalDays, tx)
       if (body.feeSelections ? frozenDynamic?.quoteVersion !== dynamicFeeQuote?.quoteVersion : JSON.stringify(frozenInsurance) !== JSON.stringify(insuranceCharge)) throw createBusinessHttpError(409, '保险费用规则已变化，请重新确认报价')
       const rentalPricing = await loadVehicleRentalQuote(tx, { vehicleId: offer.vehicleId, pickupTime, returnTime })
-      const pricingSnapshot = { ...rentalPricing, valueFees: frozenDynamic?.items ?? { insurance: insuranceCharge ?? null }, quoteVersion: frozenDynamic?.quoteVersion ?? body.quoteVersion ?? null }
+      const frozenGuaranteeConfig = await resolveRentalGuaranteeConfig(tx)
+      if (frozenGuaranteeConfig.vehicleDepositCents !== guaranteeConfig.vehicleDepositCents || frozenGuaranteeConfig.violationDepositCents !== guaranteeConfig.violationDepositCents) throw createBusinessHttpError(409, '保证金配置已变化，请重新确认报价')
+      const pricingSnapshot = { ...rentalPricing, guarantees: buildRentalGuaranteeSnapshot(frozenGuaranteeConfig), valueFees: frozenDynamic?.items ?? { insurance: insuranceCharge ?? null }, quoteVersion: frozenDynamic?.quoteVersion ?? body.quoteVersion ?? null }
       const orderNo = generateOrderNo()
       const commissionFeeItems = [
         { id: 'special_offer_package', feeType: 'rental_fee', name: '特惠套餐费用', amountCents: price.packageFeeCents - price.discountCents },

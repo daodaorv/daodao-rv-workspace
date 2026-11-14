@@ -1,6 +1,6 @@
 import type { FulfillmentTaskQuery } from '@/api/types/fulfillment'
 import type { OrderRecord } from '@/api/types/orders'
-import { canArchiveOrder, canCancelOrder, canUnarchiveOrder } from './order-utils'
+import { canArchiveOrder, canCancelOrder, canUnarchiveOrder, getOrderStatusName } from './order-utils'
 import { getOrderListRowId, normalizeOrderRecord } from './order-list-page-logic'
 
 export type OrderDetailAction = 'cancel' | 'archive' | 'unarchive'
@@ -81,17 +81,6 @@ export function createOrderDetailActionCoordinator() {
   }
 }
 
-const ORDER_LIFECYCLE_LABELS: Record<string, string> = {
-  pending: '待支付',
-  paid: '已支付',
-  confirmed: '已确认',
-  ready: '待取车',
-  in_use: '使用中',
-  completed: '已完成',
-  cancelled: '已取消',
-  refunded: '已退款'
-}
-
 const ORDER_LIFECYCLE_HELPERS: Record<string, Pick<OrderLifecycleStep, 'nextLabel' | 'helper' | 'severity'>> = {
   pending: {
     nextLabel: '等待用户完成支付',
@@ -115,7 +104,17 @@ const ORDER_LIFECYCLE_HELPERS: Record<string, Pick<OrderLifecycleStep, 'nextLabe
   },
   in_use: {
     nextLabel: '办理还车回收验车',
-    helper: '用户用车中如有事故、故障、救援、违章或争议，先走售后异常；还车验车将完成订单，进入终态后由运营按需归档。',
+    helper: '用户用车中如有事故、故障、救援、违章或争议，先走售后异常；还车验车后存在未结清补款时进入异常费用待补款，结清后完成订单，进入终态后由运营按需归档。',
+    severity: 'warning'
+  },
+  suspended: {
+    nextLabel: '处理履约异常',
+    helper: '履约已暂停，请先处理异常单，再按审核结果恢复履约或办理结算。',
+    severity: 'warning'
+  },
+  settled_pending_payment: {
+    nextLabel: '等待异常补款结清',
+    helper: '还车结算已确认，未结清补款前不得完成订单；异常补款通过独立补款单处理。',
     severity: 'warning'
   },
   completed: {
@@ -198,11 +197,7 @@ export function getOrderDetailStatusCode(detail: OrderRecord | null | undefined)
 
 export function buildOrderLifecycleStep(detail: OrderRecord | null | undefined): OrderLifecycleStep {
   const currentStatus = getOrderDetailStatusCode(detail)
-  const currentLabel =
-    (typeof detail?.status === 'object' && typeof detail.status.name === 'string' && detail.status.name.trim()) ||
-    ORDER_LIFECYCLE_LABELS[currentStatus] ||
-    currentStatus ||
-    '--'
+  const currentLabel = currentStatus ? getOrderStatusName(currentStatus) : '--'
 
   if (!currentStatus) {
     return {
@@ -227,7 +222,7 @@ export function buildOrderLifecycleStep(detail: OrderRecord | null | undefined):
   return {
     currentStatus,
     currentLabel,
-    ...(ORDER_LIFECYCLE_HELPERS[currentStatus] ?? {
+    ...(Object.prototype.hasOwnProperty.call(ORDER_LIFECYCLE_HELPERS, currentStatus) ? ORDER_LIFECYCLE_HELPERS[currentStatus] : {
       nextLabel: '按业务单据推进',
       helper: '当前状态没有可直接推进的租赁主流程节点，请查看支付、现场执行或售后记录。',
       severity: 'info'

@@ -11,6 +11,7 @@ import { reviewUnifiedBusinessRefund } from '../services/unified-business-paymen
 import { createWalletTransaction } from '../services/wallet-service.js'
 import { getWalletAvailability } from '../services/wallet-service.js'
 import { consumeWalletFunds, creditWalletFunding } from '../services/wallet-funding-service.js'
+import { verifyPaymentPassword } from '../services/payment-password-service.js'
 
 const EXCLUDED_HOSTING_INCOME_ORDER_STATUSES = ['pending_payment', 'cancelled', 'deleted'] as const
 const OPEN_HOSTING_ORDER_STATUSES = ['pending', 'paid', 'confirmed', 'ready', 'in_use'] as const
@@ -1101,6 +1102,8 @@ export async function registerAdminHostingOperationsRoutes(app: FastifyInstance)
 
   app.post('/v1/hosting/cost-charges/:id/pay-wallet', { preHandler: [app.authenticate] }, async (request, reply) => {
     const { id } = z.object({ id: z.string().trim().min(1) }).parse(request.params)
+    const body = z.object({ paymentPassword: z.string() }).strict().parse(request.body)
+    await verifyPaymentPassword(app.prisma, request.user.sub, body.paymentPassword)
     const result = await app.prisma.$transaction(async tx => {
       const charge = await tx.hostingCostCharge.findUnique({ where: { id } })
       if (!charge) throw createBusinessHttpError(404, '托管成本收款单不存在')

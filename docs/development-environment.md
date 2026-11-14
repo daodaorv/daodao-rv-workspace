@@ -1,5 +1,13 @@
 # 本地环境与验证
 
+## 2026-11-11 本机 MySQL 恢复结果
+
+- 本机重新部署官方签名 Oracle MySQL 8.4.13，监听 `127.0.0.1:13307`，沿用项目现有私有连接配置。
+- 从 `backend/storage/db-backups/daodao_dev-before-migration-20261110-070116.sql` 恢复到独立新目录；恢复时 194 表、534 行。旧数据目录及 SQL 备份保留，未执行开发库自动播种或重置。
+- 恢复后审查并显式执行 `npm.cmd --prefix backend run prisma:deploy`，7 条待迁移均应用成功；本次备份恢复不是自动测试。
+- 当前以隐藏后台进程运行，尚未注册 Windows 系统服务或设置开机自启。手工启动入口 `C:/Users/luck/AppData/Local/daodaorv-mysql/start-mysql.ps1`，正常停止入口为同目录 `stop-mysql.ps1`。该目录私有凭证不得提交仓库。
+- 自动化测试仍仅使用按次创建并清理的 `daodao_test_run_*` 临时库；开发库不可用作测试库。系统服务注册需管理员环境，不能把当前进程运行描述成系统服务已完成部署。
+
 ## 当前开发流程：本地 MySQL + 本地 Node.js（2026-11-01 复核）
 
 PC 管理端由 Vite 运行，后端由本机 `tsx watch` 运行，数据库使用 Windows 本地 MySQL 8.4。日常开发和隔离测试均不需要 Docker Desktop。以下历史章节中的“Docker 唯一流程”“修改后必须重建镜像”和 PostgreSQL 连接要求已被本节取代。

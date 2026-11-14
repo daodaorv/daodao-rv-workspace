@@ -7,7 +7,6 @@ export const MEMBERSHIP_ENTITLEMENT_TYPES = {
   DISCOUNT: { consumer: 'rental_pricing', quantityUnit: '次/订单', reservation: 'supported', restoration: 'original_quantity', monetaryEffect: 'rental_discount' },
   COUPON: { consumer: 'coupon_service', quantityUnit: '张/单位', reservation: 'supported', restoration: 'original_quantity', monetaryEffect: 'coupon_service' },
   FREE_SERVICE: { consumer: 'additional_service_selector', quantityUnit: '次', reservation: 'supported', restoration: 'original_quantity', monetaryEffect: 'none' },
-  DEPOSIT_WAIVER: { consumer: 'deposit_calculator', quantityUnit: '次/订单', reservation: 'supported', restoration: 'original_quantity', monetaryEffect: 'none' },
   PRIORITY_BOOKING: { consumer: 'booking_rules', quantityUnit: '次/订单', reservation: 'business_confirmation', restoration: 'original_quantity', monetaryEffect: 'none' },
   DEDICATED_SUPPORT: { consumer: 'support_assignment', quantityUnit: '次或资格', reservation: 'business_confirmation', restoration: 'manual_review', monetaryEffect: 'none' }
 } as const

@@ -74,6 +74,7 @@
           <el-table-column prop="approvedClaimAmount" label="核赔金额" min-width="110" />
           <el-table-column prop="compensationType" label="赔付方式" min-width="120" />
           <el-table-column prop="compensationAmount" label="赔付金额" min-width="110" />
+          <el-table-column prop="deductGuaranteeAmount" label="拟扣保证金" min-width="120" />
           <el-table-column label="渠道回调" min-width="260">
             <template #default="{ row }">
               <div class="channel-status">
@@ -93,7 +94,7 @@
               <el-button link type="primary" @click="openAftersaleDetail('resolution', row)">详情</el-button>
               <el-button link type="primary" @click="openOrderDetail(row.orderNo)">订单详情</el-button>
               <el-button link type="primary" :disabled="isResolutionClosed(row) || !canRunAftersaleAction('orders.aftersale.resolutions.manage')" :loading="activeId === row.id" @click="handleResolutionStatus(row, 'confirmed')">确认</el-button>
-              <el-button link type="success" :disabled="isResolutionClosed(row) || !canRunAftersaleAction('orders.aftersale.resolutions.manage')" :loading="activeId === row.id" @click="handleResolutionStatus(row, 'settled')">结清</el-button>
+              <el-button link type="success" :disabled="isResolutionClosed(row) || !canRunAftersaleAction('orders.aftersale.resolutions.manage')" :loading="activeId === row.id" @click="handleResolutionStatus(row, 'settled')">确认执行</el-button>
               <el-button link type="warning" :disabled="isResolutionClosed(row) || row.claimStatus === 'not_required' || !canRunAftersaleAction('orders.aftersale.claim_callbacks.submit')" :loading="activeId === row.id" @click="openResolutionClaimCallbackDrawer(row)">理赔回调</el-button>
               <el-button link type="danger" :disabled="isResolutionClosed(row) || !canRunAftersaleAction('orders.aftersale.resolutions.manage')" :loading="activeId === row.id" @click="handleResolutionStatus(row, 'cancelled')">取消</el-button>
             </template>

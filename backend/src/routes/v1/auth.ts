@@ -15,6 +15,7 @@ import { createHash, randomInt, randomUUID } from 'node:crypto'
 import { alipayConfig } from '../../services/online-payment-gateway.js'
 import { getSystemSettingPayload } from '../../services/system-settings-service.js'
 import { prisma } from '../../lib/prisma.js'
+import { setPaymentPassword } from '../../services/payment-password-service.js'
 
 const inviteAlphabet = customAlphabet('ABCDEFGHJKLMNPQRSTUVWXYZ23456789', 8)
 
@@ -46,6 +47,8 @@ const resetPasswordSchema = z.object({
   code: z.string().min(4),
   password: z.string().min(6)
 })
+const paymentPasswordSchema = z.object({ oldPassword: z.string().optional(), newPassword: z.string() }).strict()
+const paymentPasswordResetSchema = z.object({ phone: z.string().min(11), code: z.string().min(4), newPassword: z.string() }).strict()
 
 const platformLoginSchema = z.object({
   code: z.string().min(1)
@@ -278,6 +281,29 @@ export async function registerAuthRoutes(app: FastifyInstance, options: { refres
       }
     })
 
+    return success({ success: true })
+  })
+
+  app.post('/v1/auth/payment-password', { preHandler: [app.authenticate] }, async (request) => {
+    const body = paymentPasswordSchema.parse(request.body)
+    try {
+      await setPaymentPassword(app.prisma, request.user.sub, body.newPassword, body.oldPassword)
+    } catch (error) {
+      throw Object.assign(new Error(error instanceof Error ? error.message : '支付密码设置失败'), { statusCode: 409 })
+    }
+    return success({ success: true })
+  })
+
+  app.post('/v1/auth/payment-password/reset', async (request, reply) => {
+    const body = paymentPasswordResetSchema.parse(request.body)
+    if (!consumeVerificationCode(body.phone, body.code, 'payment-password-reset')) return reply.status(400).send({ code: 400, message: '验证码无效或已过期', data: null })
+    const account = await findAccountByPhone(body.phone)
+    if (!account) return reply.status(404).send({ code: 404, message: '账号不存在', data: null })
+    try {
+      await setPaymentPassword(app.prisma, account.id, body.newPassword)
+    } catch (error) {
+      throw Object.assign(new Error(error instanceof Error ? error.message : '支付密码设置失败'), { statusCode: 409 })
+    }
     return success({ success: true })
   })
 

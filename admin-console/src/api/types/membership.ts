@@ -1,6 +1,6 @@
 import type { PaginationPayload } from './shared'
 
-export type AdminMembershipBenefitType = 'DISCOUNT' | 'COUPON' | 'FREE_SERVICE' | 'PRIORITY_BOOKING' | 'DEPOSIT_WAIVER' | 'DEDICATED_SUPPORT' | (string & {})
+export type AdminMembershipBenefitType = 'DISCOUNT' | 'COUPON' | 'FREE_SERVICE' | 'PRIORITY_BOOKING' | 'DEDICATED_SUPPORT' | (string & {})
 
 export interface AdminMembershipBenefitRecord {
   id: string
@@ -32,7 +32,7 @@ export interface UpdateAdminMembershipBenefitParams {
   name?: string
   description?: string
   icon?: string
-  type?: 'DISCOUNT' | 'COUPON' | 'FREE_SERVICE' | 'PRIORITY_BOOKING' | 'DEPOSIT_WAIVER' | 'DEDICATED_SUPPORT'
+  type?: 'DISCOUNT' | 'COUPON' | 'FREE_SERVICE' | 'PRIORITY_BOOKING' | 'DEDICATED_SUPPORT'
   value?: string
   grantQuantity?: number
   validityDays?: number

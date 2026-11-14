@@ -1,5 +1,13 @@
 # 房车租赁模块版本记录
 
+## 2026-11-11 · v2026.11.11-lifecycle-remediation（实施中）
+
+- 计划：`docs/superpowers/plans/2026-11-11-rental-lifecycle-remediation.md`；结果跟踪：本目录 `整改验收矩阵.md`；Task 1 已实施并经独立规格/质量审查，后续任务及最终验收仍在进行。
+- Task 1 代码/契约：四端统一 `pending/paid/confirmed/ready/in_use/suspended/settled_pending_payment/completed/cancelled/refunded` 与中文名称；未知状态关闭支付/取消，修复小程序使用中订单的续租和异常入口。无 schema 变更。
+- 证据：契约同步测试 2 项、小程序状态及真实模板渲染测试 3 项、PC 订单逻辑测试 63 项通过；中间根级 lint、typecheck 通过。最终 build、全量测试、浏览器和 HBuilderX 验证尚未完成，不代表整批已交付。
+- 边界：`confirmed` 活跃写入由支付推进任务继续收敛；保证金与异常补款的父订单门禁留待对应任务落实。未进行真实渠道收付或自动化写开发库。
+- 回滚：成组回退状态唯一源、同步副本及其调用方；不回退或覆盖其他已有工作树修改，不涉及资金记录删除。
+
 ## 2026-11-09 · v2026.11.09-cancellation-refund-rule-engine
 
 - 变更文件：`backend/src/services/rental-order-rules.ts`、`backend/src/routes/v1/orders.ts`、`backend/src/routes/admin-orders.ts`、`backend/tests/rental-order-rules.test.ts`、本 CHANGELOG。
@@ -908,3 +916,77 @@
 - 验证：`rental-order-rules` 隔离测试 19/19 通过；后端 typecheck 通过；取消路由合同断言覆盖 settlement 回放、会员快照和人工复核现金保护。
 - 兼容/回滚：不修改金额规则、准驾规则或支付渠道；回滚限于本批取消结算代码与测试，保留已有资金/权益台账。
 
+# 2026-11-10 · Grokbot报告一手证据核对
+
+- 新增 `Grokbot报告与房车租赁流程一手证据核对.md`。
+- 记录 Grokbot URL 当前需登录且指定路径 404，无法取得报告正文；未将不可访问内容当作已核对事实。
+- 基于源码、现有租赁结果文档和迁移/测试边界整理可复核问题基线、已证实/不成立/待确认分类、解决方向和遗漏项。
+- 验证：只读源码/文档核对；未修改业务代码、schema、迁移或测试，未执行写入型测试、支付渠道、真机或生产操作。
+- 回滚：删除本次新增结果文档及本 changelog 条目即可，不影响业务运行。
+## 2026-11-12 — Task 5 续租流程修正（进行中）
+
+- 文档：更新 `.superpowers/sdd/rental-remediation/progress.md` 的 Task 5 状态。
+- 代码：续租申请先进入待审核；管理端确认后才进入待支付；确认时校验订单状态、原还车时间、车辆档期冲突；钱包支付成功后才延长订单还车时间并同步车辆锁；小程序改为提交申请后等待门店确认。
+- 验证：`npm.cmd --prefix backend run typecheck` 通过；`npm.cmd run test:ui --prefix miniprogram` 166/166 通过；后端隔离测试因本地 MySQL `127.0.0.1:13307` 未启动未执行。
+- 兼容边界：现有旧续租记录若为 `approved`，需要后续数据核查；本批未执行数据库迁移、测试库写入或生产操作。Task 5 尚未完成独立审查。
+
+## 2026-11-12 — Task 6 支付密码基础能力（进行中）
+
+- 代码：新增支付密码哈希、失败次数和锁定字段及迁移；新增设置、短信验证码重置接口；小程序支付密码页改为调用真实接口，移除假成功定时器。
+- 验证：Prisma Client 重新生成成功；`npm.cmd --prefix backend run typecheck` 通过；尚未执行数据库迁移和写入型测试。
+- 未完成：余额支付、充值退款、提现、续租支付和异常补款尚未统一接入支付密码校验；短信渠道真实送达和隔离数据库验证待后续完成。
+
+## 2026-11-12 — Task 6 敏感余额操作接入（进行中）
+
+- 代码：充值退款、分润提现、续租余额支付、异常补款余额支付统一要求 `paymentPassword`；小程序钱包和异常补款页面增加输入支付密码，微信/支付宝支付不增加平台密码校验。
+- 验证：后端 typecheck 通过；小程序 UI 166/166 通过；Task 5 管理端续租合同测试 14/14 通过；`npm.cmd --prefix backend test -- tests/payment-password.unit.test.ts` 在隔离 `daodao_test_run_*` 数据库上 2/2 通过。
+- 未完成：其他业务线余额支付调用方仍需逐项核对；短信真实送达、密码错误锁定的隔离数据库测试和完整支付敏感操作回归待后续完成。
+- 追加：静态停放余额支付/续费、企业主订单余额支付、托管成本余额支付也已在后端接入同一支付密码校验；在线支付仍不校验平台支付密码。
+
+## 2026-11-12 — Task 6 调用方回归补齐（进行中）
+
+- 代码/API：普通租赁订单余额及余额+微信/支付宝组合支付、营地余额支付、旅游余额支付、托管收益提现补充支付密码校验；企业主订单、静态停放支付/续费和托管收益页面补齐密码输入与请求字段。
+- 验证：`npm.cmd --prefix backend run typecheck` 通过；静态停放续费 API/页面专项测试 8/8 通过；`git diff --check` 通过。
+- 兼容边界：微信/支付宝渠道支付不要求平台支付密码；PC/移动管理端管理员代付不套用户密码；HBuilderX、真实短信送达、HTTP 隔离回归和浏览器/真机验收仍待完成。
+
+## 2026-11-13 — Task 6 短信重置与并发锁定补齐（进行中）
+
+- 代码/API：小程序支付密码页新增短信验证码发送与重置闭环；`sendCode` 支持 `payment-password-reset`；支付密码错误次数更新改为按当前失败次数条件更新，避免并发请求覆盖计数。
+- 验证：`npm.cmd --prefix backend run typecheck`、`npm.cmd run lint`、`npm.cmd run test:ui --prefix miniprogram`（166/166）通过。
+- 未完成：全入口 HTTP/契约拒绝与通过回归、真实短信渠道送达、并发锁定专门测试、HBuilderX 和最终独立审查。
+
+## 2026-11-13 — 隔离后端测试迁移阻塞修复
+
+- 环境：清理 3 个被中断后遗留的 `daodao_test_run_*` 测试库；这些库的 `_prisma_migrations` 中基线迁移处于已开始未完成状态，导致后续部署重复等待。
+- 验证：重新创建隔离库后完整应用 33 个迁移并完成 seed；`tests/payment-password.unit.test.ts` 2/2 通过；`tests/rental-payment-progression.contract.test.ts` 24/24 通过；测试库由仓库编排器完成清理。
+- 边界：未修改 `daodao_dev`、迁移文件或生产数据；基线迁移包含大量外键变更，首次执行需等待完成，不应在中途终止。
+
+## 2026-11-13 — Task 6 HTTP 回归收口
+
+- 验证：`rental-payment-progression.contract.test.ts` 24/24；`payments.contract.test.ts` 16/16；`campsite.contract.test.ts` 3/3；`tour.contract.test.ts` 2/2；`hosting.contract.test.ts` 8/8；全部使用隔离 `daodao_test_run_*` 数据库并完成清理。
+- 测试夹具：为余额支付/提现账户补充支付密码和资金来源；为保证金交车用例补充已签署租赁合同，满足 Task 4 交车门禁。
+- 状态：Task 6 的代码与隔离回归范围完成；真实短信送达、HBuilderX 编译和真机/浏览器验收仍属于最终整体验收边界。下一顺序进入 Task 7 异常结算预审。
+
+## 2026-11-13 — Task 7 异常结算安全边界修正（进行中）
+
+- 代码/API：异常协议超过 24 小时未签署时仅生成系统提醒，不再自动写入签署时间、扣保证金、生成补款或结算；管理员确认结算不再强制用户签署，并校验扣款不超过已确认责任金额上限；保证金扣减改写入独立 `OrderGuaranteeLedger`，不再改动用户钱包余额或 `WalletFreezeLedger`。
+- 验证：`npm.cmd --prefix backend test -- admin-order-aftersale.contract.test.ts` 使用新建隔离 `daodao_test_run_*` 数据库通过 14/14；`npm.cmd --prefix backend run typecheck` 通过。
+- 兼容边界：钱包补偿仍按既有钱包流水处理；本批尚未完成保证金不足时的补款幂等、订单完成/归档门禁、管理员/小程序确认状态 UI、HBuilderX 和真实渠道验收。
+- 回滚说明：本批仅修改异常结算服务、路由及契约断言，未修改生产数据；如需回退，应同时恢复超时 worker 与异常结算路由的同一版本，避免台账与钱包路径混用。
+
+### 追加进展
+
+- 保证金不足时，管理员确认会按可用保证金扣减并生成待支付补款；存在待补款时订单转为 `settled_pending_payment`。
+- 还车完成和订单归档均增加未支付补款门禁；后端类型检查及异常售后隔离契约 14/14 通过。
+- 钱包补款和微信/支付宝补款回调在全部补款支付完成后，会将异常结算标记为已结算，并把仍处于 `settled_pending_payment` 的原订单推进为 `completed`。
+- 全量门禁：`npm.cmd run lint`、`npm.cmd run typecheck`、`npm.cmd run build --prefix admin-console` 均通过。
+- 驾驶证核验边界调整：系统仅要求存在当前用户的 OCR 识别会话并校验姓名、有效期；车辆准驾类型与系统参数匹配改由人工核验，不再因缺少或不匹配 `licenseTypes` 配置阻断下单。
+- 回归修正：钱包契约 fixture 已补充 6 位支付密码，提现相关用例在隔离 MySQL 上恢复为 5/5；微信转账单测 mock 已补齐 `$queryRaw` 事务接口。
+
+## 2026-11-14 — Task 10 须知版本留痕（进行中）
+
+- 代码/API：订单创建现在要求提交当前车辆租车须知版本并明确同意；后端拒绝空须知、过期版本和未同意请求，并在订单保存 `rentalNoticeVersion`、`rentalNoticeAcceptedAt`、`rentalNoticeAcceptedById`。
+- 小程序：确认页将当前须知版本和同意标记随订单创建请求提交。
+- 数据库：新增 MySQL migration `20261114000100_order_rental_notice_acceptance`。
+- 验证：`npm.cmd run lint`、`npm.cmd run typecheck`、`npm.cmd --prefix backend run prisma:generate` 通过。
+- 未完成：现有订单创建契约 fixture 仍需批量补齐须知字段；须知留痕专项 HTTP 测试、HBuilderX、响应式和最终全量门禁待完成。

@@ -59,7 +59,7 @@ it('启用策略立即报价和下单，规则修改即时生效，聚美日历�
   const created = await app.inject({ method: 'POST', url: '/api/v1/orders', headers: auth, payload: {
     vehicleId, pickupStoreId: 'store_hz_001', returnStoreId: 'store_hz_001',
     pickupTime: '2026-11-20 10:00:00', returnTime: '2026-11-21 10:00:00',
-    insuranceType: 'basic', additionalServices: [], contactInfo: {
+    insuranceType: 'basic', additionalServices: [], rentalNoticeVersion: '2026.04.17', rentalNoticeAccepted: true, contactInfo: {
       name: '价格策略测试', phone: '13800000000', idCard: '330102199001011234', driverLicense: 'DL-2026-0001'
     }
   } })

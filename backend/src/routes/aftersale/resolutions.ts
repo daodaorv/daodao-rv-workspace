@@ -241,6 +241,10 @@ export function registerAftersalePostV1OrdersIncidentsByIdResolutionRoute(app: F
     const { id } = request.params as { id: string }
     const body = createIncidentResolutionSchema.parse(request.body)
     const incident = await findIncidentOrThrow(app, id)
+    const responsibilityCap = body.approvedClaimAmount > 0 ? body.approvedClaimAmount : body.claimAmount
+    if (body.deductGuaranteeAmount > responsibilityCap) {
+      throw createHttpError(409, '保证金扣除金额超过已确认责任金额上限')
+    }
 
     const created = await app.prisma.$transaction(async tx => {
       const created = await tx.orderIncidentResolutionLedger.create({
@@ -350,8 +354,9 @@ export function registerAftersalePatchV1OrdersIncidentsResolutionsByIdStatusRout
       }
 
       if (body.status === 'settled') {
-        if (!locked.agreementSignedAt || locked.agreementSignedById !== locked.accountId) {
-          throw createHttpError(409, '用户尚未签署异常订单处理协议，不能结算或扣除保证金')
+        const responsibilityCap = locked.approvedClaimAmount > 0 ? locked.approvedClaimAmount : locked.claimAmount
+        if (locked.deductGuaranteeAmount > responsibilityCap) {
+          throw createHttpError(409, '保证金扣除金额超过已确认责任金额上限')
         }
         let currentBalance: number | null = null
 
@@ -409,77 +414,22 @@ export function registerAftersalePatchV1OrdersIncidentsResolutionsByIdStatusRout
               status: {
                 notIn: CLOSED_GUARANTEE_LEDGER_STATUSES as unknown as string[]
               },
-              frozenAmount: {
-                gte: locked.deductGuaranteeAmount
-              }
             },
             orderBy: [{ createdAt: 'desc' }, { id: 'desc' }]
           })
           if (!guarantee) {
-            throw createHttpError(409, 'active guarantee ledger is not enough for incident deduction')
+            throw createHttpError(409, '不存在可扣减的保证金独立台账')
           }
-          const walletFreeze = await tx.walletFreezeLedger.findFirst({
-            where: {
-              accountId: locked.accountId,
-              relatedType: 'order_guarantee_ledger',
-              relatedId: guarantee.id
-            }
-          })
-          if (!walletFreeze || walletFreeze.remainingAmount < locked.deductGuaranteeAmount) {
-            throw createHttpError(409, 'active guarantee wallet freeze is not enough for incident deduction')
-          }
-          if (currentBalance === null) {
-            const account = await tx.account.findUnique({
-              where: { id: locked.accountId },
-              select: { balance: true }
-            })
-            if (!account) {
-              throw createHttpError(404, 'user not found')
-            }
-            currentBalance = account.balance
-          }
-          if (currentBalance < locked.deductGuaranteeAmount) {
-            throw createHttpError(409, 'wallet balance is lower than incident guarantee deduction amount')
-          }
-          currentBalance -= locked.deductGuaranteeAmount
-          await tx.account.update({
-            where: { id: locked.accountId },
-            data: {
-              balance: currentBalance
-            }
-          })
-          const transaction = await createWalletTransaction(tx, {
-            accountId: locked.accountId,
-            type: 'EXPENSE',
-            source: 'GUARANTEE_DEDUCTION',
-            status: 'success',
-            amount: locked.deductGuaranteeAmount,
-            balanceAfter: currentBalance,
-            description: `Incident guarantee deduction ${locked.resolutionNo}`,
-            relatedType: 'order_guarantee_ledger',
-            relatedId: guarantee.id
-          })
-          const nextFrozenAmount = guarantee.frozenAmount - locked.deductGuaranteeAmount
-          const nextDeductedAmount = guarantee.deductedAmount + locked.deductGuaranteeAmount
+          const deductionAmount = Math.min(guarantee.frozenAmount, locked.deductGuaranteeAmount)
+          let totalDeduction = deductionAmount
+          const nextFrozenAmount = guarantee.frozenAmount - deductionAmount
           await tx.orderGuaranteeLedger.update({
             where: { id: guarantee.id },
             data: {
               status: nextFrozenAmount > 0 ? 'partially_deducted' : 'deducted',
               frozenAmount: nextFrozenAmount,
-              deductedAmount: nextDeductedAmount,
+              deductedAmount: guarantee.deductedAmount + deductionAmount,
               operationRemark: body.remark ?? null,
-              operatedAt: new Date(),
-              operatedById: request.user.sub
-            }
-          })
-          const nextFreezeRemainingAmount = walletFreeze.remainingAmount - locked.deductGuaranteeAmount
-          await tx.walletFreezeLedger.update({
-            where: { id: walletFreeze.id },
-            data: {
-              status: nextFreezeRemainingAmount > 0 ? 'active' : 'deducted',
-              remainingAmount: nextFreezeRemainingAmount,
-              deductedAmount: walletFreeze.deductedAmount + locked.deductGuaranteeAmount,
-              deductReason: body.remark ?? null,
               operatedAt: new Date(),
               operatedById: request.user.sub
             }
@@ -487,31 +437,52 @@ export function registerAftersalePatchV1OrdersIncidentsResolutionsByIdStatusRout
           await createFinancialPosting(tx, {
             postingType: 'guarantee_deduct',
             direction: 'outbound',
-            amount: locked.deductGuaranteeAmount,
+            amount: deductionAmount,
             accountId: locked.accountId,
             orderId: locked.orderId,
             orderNo: locked.orderNo,
             relatedType: 'order_guarantee_ledger',
             relatedId: guarantee.id,
-            channel: 'wallet',
-            channelTransactionNo: transaction.id,
+            channel: 'guarantee_ledger',
             idempotencyKey: `order_incident_resolution_ledger:${locked.id}:guarantee_deduct:${guarantee.id}`,
             description: `Incident guarantee deduction ${locked.resolutionNo}`,
             metadata: {
               resolutionNo: locked.resolutionNo,
               guaranteeNo: guarantee.guaranteeNo,
-              walletTransactionId: transaction.id,
-              walletFreezeLedgerId: walletFreeze.id
+              guaranteeLedgerId: guarantee.id
             } as Prisma.InputJsonValue
           })
+          const remainingGuaranteeAmount = locked.deductGuaranteeAmount - totalDeduction
+          if (remainingGuaranteeAmount > 0) {
+            const secondGuarantee = await tx.orderGuaranteeLedger.findFirst({ where: { orderId: locked.orderId, accountId: locked.accountId, id: { not: guarantee.id }, status: { notIn: CLOSED_GUARANTEE_LEDGER_STATUSES as unknown as string[] }, frozenAmount: { gt: 0 } }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] })
+            if (secondGuarantee) {
+              const secondDeduction = Math.min(secondGuarantee.frozenAmount, remainingGuaranteeAmount)
+              const secondFrozen = secondGuarantee.frozenAmount - secondDeduction
+              totalDeduction += secondDeduction
+              await tx.orderGuaranteeLedger.update({ where: { id: secondGuarantee.id }, data: { status: secondFrozen > 0 ? 'partially_deducted' : 'deducted', frozenAmount: secondFrozen, deductedAmount: secondGuarantee.deductedAmount + secondDeduction, operationRemark: body.remark ?? null, operatedAt: new Date(), operatedById: request.user.sub } })
+              await createFinancialPosting(tx, { postingType: 'guarantee_deduct', direction: 'outbound', amount: secondDeduction, accountId: locked.accountId, orderId: locked.orderId, orderNo: locked.orderNo, relatedType: 'order_guarantee_ledger', relatedId: secondGuarantee.id, channel: 'guarantee_ledger', idempotencyKey: `order_incident_resolution_ledger:${locked.id}:guarantee_deduct:${secondGuarantee.id}`, description: `Incident guarantee deduction ${locked.resolutionNo}`, metadata: { resolutionNo: locked.resolutionNo, guaranteeNo: secondGuarantee.guaranteeNo, guaranteeLedgerId: secondGuarantee.id } as Prisma.InputJsonValue })
+            }
+          }
+          const topUpAmount = locked.deductGuaranteeAmount - totalDeduction
+          if (topUpAmount > 0) {
+            const existingTopUp = await tx.orderIncidentTopUp.findFirst({ where: { resolutionId: locked.id, status: { in: ['pending', 'paid'] } } })
+            if (!existingTopUp) {
+              await tx.orderIncidentTopUp.create({ data: { topUpNo: `TU${Date.now()}${customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 6)()}`, orderId: locked.orderId, resolutionId: locked.id, orderNo: locked.orderNo, accountId: locked.accountId, amount: topUpAmount, reason: `异常结算保证金不足，需补款 ${centsToYuan(topUpAmount)} 元`, evidence: [], status: 'pending', expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000) } })
+            }
+          }
         }
       }
 
+      const pendingTopUps = await tx.orderIncidentTopUp.count({ where: { resolutionId: id, status: 'pending' } })
+      if (pendingTopUps > 0) {
+        await tx.order.update({ where: { id: locked.orderId }, data: { status: 'settled_pending_payment' } })
+        await tx.orderStatusLog.create({ data: { orderId: locked.orderId, status: 'settled_pending_payment', message: `异常结算 ${locked.resolutionNo} 已扣除可用保证金，待补款 ${pendingTopUps} 笔` } })
+      }
       return tx.orderIncidentResolutionLedger.update({
         where: { id },
         data: {
-          status: body.status,
-          settledAt: body.status === 'settled' ? new Date() : locked.settledAt,
+          status: body.status === 'settled' && pendingTopUps > 0 ? 'confirmed' : body.status,
+          settledAt: body.status === 'settled' && pendingTopUps === 0 ? new Date() : locked.settledAt,
           operatedAt: new Date(),
           operatedById: request.user.sub
         },

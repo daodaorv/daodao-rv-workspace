@@ -27,6 +27,7 @@ import {
   toHostingVehicleSummaryPayload
 } from '../../services/hosting-income-service.js'
 import { consumeWalletFunds } from '../../services/wallet-funding-service.js'
+import { verifyPaymentPassword } from '../../services/payment-password-service.js'
 import { createWalletWithdrawalRequest } from '../../services/wallet-service.js'
 import { createUnifiedBusinessPayment } from '../../services/unified-business-payment-service.js'
 import { createUnifiedBusinessRefundRequest } from '../../services/unified-business-payment-service.js'
@@ -80,7 +81,8 @@ const hostingWithdrawSchema = z.object({
   amount: z.number().positive(),
   method: z.enum(['wechat', 'alipay', 'bank']),
   account: z.string().trim().min(1).max(100),
-  accountName: z.string().trim().min(1).max(40)
+  accountName: z.string().trim().min(1).max(40),
+  paymentPassword: z.string()
 })
 
 function sendError(reply: { status: (code: number) => { send: (payload: unknown) => unknown } }, statusCode: number, message: string) {
@@ -189,7 +191,8 @@ export async function registerHostingRoutes(app: FastifyInstance) {
   })
   app.post('/v1/hosting/static-parking/:id/pay', { preHandler: [app.authenticate] }, async (req) => {
     const { id } = z.object({ id: z.string() }).parse(req.params)
-    const body = z.object({ method: z.enum(['balance', 'wechat', 'alipay']), authCode: z.string().trim().optional() }).parse(req.body)
+    const body = z.object({ method: z.enum(['balance', 'wechat', 'alipay']), authCode: z.string().trim().optional(), paymentPassword: z.string().optional() }).parse(req.body)
+    if (body.method === 'balance') await verifyPaymentPassword(app.prisma, req.user.sub, body.paymentPassword ?? '')
     if (body.method === 'wechat' || body.method === 'alipay') {
       const application = await app.prisma.staticParkingApplication.findFirst({ where: { id, accountId: req.user.sub } })
       if (!application) throw createBusinessHttpError(404, '申请不存在')
@@ -218,8 +221,10 @@ export async function registerHostingRoutes(app: FastifyInstance) {
       months: z.union([z.literal(1), z.literal(3), z.literal(12)]),
       confirmedAmount: z.number().int().positive(),
       method: z.enum(['balance', 'wechat', 'alipay']).default('balance'),
-      authCode: z.string().trim().optional()
+      authCode: z.string().trim().optional(),
+      paymentPassword: z.string().optional()
     }).parse(req.body)
+    if (body.method === 'balance') await verifyPaymentPassword(app.prisma, req.user.sub, body.paymentPassword ?? '')
     const idempotencyKey = String(req.headers['idempotency-key'] ?? '').trim()
     if (!idempotencyKey || idempotencyKey.length > 120) return sendError(reply, 400, '请提供有效的幂等键')
     const previous = await app.prisma.staticParkingRenewal.findUnique({ where: { idempotencyKey } })
@@ -590,6 +595,7 @@ export async function registerHostingRoutes(app: FastifyInstance) {
   app.post('/v1/hosting/withdraw', { preHandler: [app.authenticate] }, async (request, reply) => {
     try {
       const body = hostingWithdrawSchema.parse(request.body)
+      await verifyPaymentPassword(app.prisma, request.user.sub, body.paymentPassword)
       const withdrawal = await app.prisma.$transaction((tx) =>
         createWalletWithdrawalRequest(tx, {
           accountId: request.user.sub,

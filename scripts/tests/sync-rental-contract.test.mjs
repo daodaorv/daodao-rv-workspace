@@ -13,10 +13,15 @@ test('rental contract publishes separate state axes and five unique Chinese fee 
   const source = await readFile(sourceUrl, 'utf8')
   const js = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 } }).outputText
   const contract = await import(`data:text/javascript;base64,${Buffer.from(js).toString('base64')}`)
-  assert.deepEqual(contract.rentalLifecycleStatuses, ['pending', 'ready', 'in_use', 'suspended', 'settled_pending_payment', 'completed', 'cancelled'])
+  assert.deepEqual(contract.rentalLifecycleStatuses, ['pending', 'paid', 'confirmed', 'ready', 'in_use', 'suspended', 'settled_pending_payment', 'completed', 'cancelled', 'refunded'])
+  assert.equal(contract.rentalLifecycleLabels.suspended, '还车异常处理中')
+  assert.equal(contract.rentalLifecycleLabels.settled_pending_payment, '异常费用待补款')
+  assert.deepEqual(contract.buildRentalLifecycleStatusPayload('suspended'), { code: 'suspended', name: '还车异常处理中' })
+  assert.deepEqual(contract.buildRentalLifecycleStatusPayload('future'), { code: 'future', name: '未知状态' })
+  assert.deepEqual(contract.buildRentalLifecycleStatusPayload('toString'), { code: 'toString', name: '未知状态' })
   assert.deepEqual(contract.rentalInventoryDecisionStatuses, ['pending', 'confirmed', 'rejected', 'change_review'])
   assert.deepEqual(contract.rentalPaymentStatuses, ['unpaid', 'paid', 'refund_pending', 'refunded'])
-  assert.deepEqual(Object.values(contract.rentalFeeGroupLabels), ['基本服务', '保障服务', '增值服务', '其他服务', '附属产品包'])
+  assert.deepEqual(Object.values(contract.rentalFeeGroupLabels), ['门店服务', '保障服务', '增值服务', '其他服务', '附属产品包'])
   assert.equal(new Set(Object.keys(contract.rentalFeeGroupLabels)).size, 5)
 })
 

@@ -27,6 +27,14 @@ beforeAll(async () => {
   originalVehicleStatus = (await prisma.vehicle.findUniqueOrThrow({ where: { id: 'vehicle_001' } })).status
   const order = await prisma.order.create({ data: { orderNo: prefix, accountId: customer.id, vehicleId: 'vehicle_001', pickupStoreId: 'store_hz_001', returnStoreId: 'store_hz_001', pickupTime: new Date(), returnTime: new Date(Date.now() + 86400000), status: 'ready', totalAmount: 0, actualAmount: 0, contactName: '测试验收', contactPhone: '13800000000' } })
   orderId = order.id
+  await prisma.order.update({ where: { id: orderId }, data: { pricingSnapshot: { guarantees: { vehicleDepositCents: 1000000, violationDepositCents: 500000 } } } })
+  await prisma.orderGuaranteeLedger.createMany({ data: [
+    { guaranteeNo: `${prefix}-G1`, orderId, orderNo: prefix, accountId: customer.id, guaranteeType: 'rental_deposit', status: 'frozen', amount: 1000000, frozenAmount: 1000000, reason: '验收测试保证金' },
+    { guaranteeNo: `${prefix}-G2`, orderId, orderNo: prefix, accountId: customer.id, guaranteeType: 'violation_deposit', status: 'frozen', amount: 500000, frozenAmount: 500000, reason: '验收测试保证金' }
+  ] })
+  const guarantees = await prisma.orderGuaranteeLedger.findMany({ where: { orderId } })
+  await prisma.businessOnlinePayment.createMany({ data: guarantees.map((item) => ({ paymentNo: `${prefix}-${item.guaranteeType}`, businessType: 'order_guarantee', businessId: item.id, accountId: customer.id, provider: 'wechat', amount: item.amount, status: 'success' })) })
+  await prisma.electronicContract.create({ data: { businessType: 'rental', businessId: orderId, accountId: customer.id, storeId: 'store_hz_001', templateId: 'rental-pdf-v1', version: 1, title: '验收测试租赁主合同', html: '{}', contentHash: `${prefix}-contract`, signers: [], status: 'signed', createdBy: ops.id } })
   const task = await prisma.fulfillmentTask.create({ data: { taskNo: `${prefix}-1`, orderId, taskType: 'pickup', status: 'pending', assigneeId: ops.id } })
   taskId = task.id
   const other = await prisma.fulfillmentTask.create({ data: { taskNo: `${prefix}-2`, orderId, taskType: 'pickup', status: 'pending' } })
@@ -206,7 +214,7 @@ describe('订单驱动统一验收草稿', () => {
   it('纸签上传不完成订单，独立复核后与员工线上签名共同完成且不会重复推进', async () => {
     await prisma.order.update({where:{id:orderId},data:{status:'ready'}})
     const ops=await prisma.account.findUniqueOrThrow({where:{phone:'13700000000'}})
-    await prisma.fulfillmentTask.update({where:{id:unassignedTaskId},data:{assigneeId:ops.id}})
+    await prisma.fulfillmentTask.update({where:{id:unassignedTaskId},data:{assigneeId:ops.id,status:'pending'}})
     const url=`/api/admin/v1/fulfillment/tasks/${unassignedTaskId}/acceptance`
     const opsUrl=`/api/ops/v1/tasks/${unassignedTaskId}/acceptance`
     const opsHeaders={authorization:`Bearer ${opsToken}`}

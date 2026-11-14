@@ -159,6 +159,7 @@ export interface TourPriceCalculateParams extends Record<string, unknown> {
 export interface PriceBreakdownItem {
   name: string
   amount: number
+  paymentPassword?: string
   description: string
 }
 

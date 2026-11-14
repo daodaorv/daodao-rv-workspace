@@ -90,7 +90,7 @@ export async function syncAssetToOss(db: PrismaClient, assetId: string) {
   return db.fileAsset.update({ where: { id: assetId }, data: { objectKey: key, storageProvider: 'oss', mirrorStatus: 'synced', path: key, url: `${config.mediaBaseUrl}/${key}` } })
 }
 
-type MediaReferenceDb = Pick<PrismaClient, 'fileAssetReference' | 'supplierSettlementRecovery' | 'supplierSettlement' | 'settlementBatch' | 'transferProof' | 'commissionSettlementBatch' | 'cooperationBillRequest' | 'cooperationSupplierProduct' | 'vehicleAcceptancePaper' | 'orderIncidentResolutionLedger' | 'orderIncidentExpenseReview' | 'orderIncidentVendorSettlementLedger' | 'vehicleSaleApplication' | 'salesTransactionFinancialEvent'>
+type MediaReferenceDb = Pick<PrismaClient, 'fileAssetReference' | 'supplierSettlementRecovery' | 'supplierSettlement' | 'settlementBatch' | 'transferProof' | 'commissionSettlementBatch' | 'cooperationBillRequest' | 'cooperationSupplierProduct' | 'orderIncidentResolutionLedger' | 'orderIncidentExpenseReview' | 'orderIncidentVendorSettlementLedger' | 'vehicleSaleApplication' | 'salesTransactionFinancialEvent'>
 
 function containsAssetId(value: unknown, assetId: string): boolean {
   if (value === assetId) return true
@@ -110,7 +110,6 @@ async function findStructuredReference(db: MediaReferenceDb, assetId: string) {
     { model: 'commissionSettlementBatch', fields: ['paymentProofAssetIds'], label: '分润结算批次' },
     { model: 'cooperationBillRequest', fields: ['assetIds'], label: '合作财务凭证' },
     { model: 'cooperationSupplierProduct', fields: ['assetIds'], label: '供应商产品凭证' },
-    { model: 'vehicleAcceptancePaper', fields: ['assetIds'], label: '验收纸质凭证' },
     { model: 'orderIncidentResolutionLedger', fields: ['attachments'], label: '售后结算附件' },
     { model: 'orderIncidentExpenseReview', fields: ['attachments', 'taxValidationAttachments'], label: '售后费用凭证' },
     { model: 'orderIncidentVendorSettlementLedger', fields: ['attachments', 'paymentProofAttachments'], label: '供应商付款凭证' },

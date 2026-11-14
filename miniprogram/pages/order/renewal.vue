@@ -39,13 +39,13 @@
       </view>
       <view class="tip">
         <u-icon name="info" color="#FF9F29" size="14"></u-icon>
-        <text>支付成功后系统将自动确认续租，如无法续租将自动退款</text>
+        <text>提交后由门店人工核查档期并确认，确认后才可支付；确认后30分钟未支付申请自动作废</text>
       </view>
     </view>
 
     <view class="bottom-actions">
       <button class="ghost-btn" @tap="contactStore">联系门店</button>
-      <button class="primary-btn" @tap="goToPayment" :loading="submitting">立即支付续租费用</button>
+      <button class="primary-btn" @tap="goToPayment" :loading="submitting">提交续租申请</button>
     </view>
   </view>
 </template>
@@ -54,7 +54,7 @@
 import { logger } from '@/utils/logger';
 import { ref, computed } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
-import { calculateRenewal, createRenewal, payRenewalByWallet, orderApi } from '@/api/order'
+import { calculateRenewal, createRenewal, orderApi } from '@/api/order'
 
 interface RenewalInfo {
   orderId?: string
@@ -143,12 +143,11 @@ const goToPayment = async () => {
   try {
     submitting.value = true
     uni.showLoading({ title: '提交中...' })
-    const result = await createRenewal(orderInfo.value.orderId, days.value)
-    const paid = await payRenewalByWallet(result.extensionId)
+    await createRenewal(orderInfo.value.orderId, days.value)
     uni.hideLoading()
     uni.showModal({
-      title: '续租支付成功',
-      content: `已支付续租费用 ¥${paid.amount}，新的还车时间为 ${formatDateTime(paid.returnTime)}。`,
+      title: '续租申请已提交',
+      content: '门店确认档期后，订单详情会显示待支付状态。请在确认后30分钟内完成支付。',
       showCancel: false,
       success: () => {
         uni.navigateBack()

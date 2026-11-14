@@ -166,7 +166,7 @@ function normalizePaymentConfig(value: unknown): SystemPaymentSettings {
 
 function normalizeStoreFeeConfig(value: unknown): SystemStoreFeeSettings {
   const input = isRecord(value) ? value : {}
-  return { perKmFeeCents: numberValue(input.perKmFeeCents, 0) }
+  return { perKmFeeCents: numberValue(input.perKmFeeCents, 0), vehicleDepositCents: numberValue(input.vehicleDepositCents, 1000000), violationDepositCents: numberValue(input.violationDepositCents, 500000) }
 }
 
 function normalizeWechatConfig(value: unknown): SystemWechatSettings {
@@ -310,8 +310,8 @@ function createDefaultRecord<C extends SystemSettingsCategory>(category: C): Sys
       sensitiveFields: ['bankAccountNo']
     },
     store_fee: {
-      label: '异地还车费用',
-      description: '按地图驾车路线距离及系统每公里单价计费',
+      label: '租赁费用配置',
+      description: '车辆保证金、违章保证金与异地还车费用；变更只影响新建订单',
       sensitiveFields: []
     },
     wechat: {

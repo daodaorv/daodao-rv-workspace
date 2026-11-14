@@ -8,6 +8,8 @@
  * 4. 修改共享枚举值时必须同步更新跨端文档与相关接口契约
  */
 
+import { rentalLifecycleLabels } from './rental-contract'
+
 // ============================================
 // 订单相关枚举
 // ============================================
@@ -26,6 +28,8 @@ export enum OrderStatus {
   READY = 'ready',
   /** 使用中 */
   IN_USE = 'in_use',
+  SUSPENDED = 'suspended',
+  SETTLED_PENDING_PAYMENT = 'settled_pending_payment',
   /** 已完成 */
   COMPLETED = 'completed',
   /** 已取消 */
@@ -38,14 +42,16 @@ export enum OrderStatus {
  * 订单状态映射
  */
 export const ORDER_STATUS_MAP = {
-  [OrderStatus.PENDING]: { code: 'pending', name: '待支付', color: '#E6A23C' },
-  [OrderStatus.PAID]: { code: 'paid', name: '已支付', color: '#409EFF' },
-  [OrderStatus.CONFIRMED]: { code: 'confirmed', name: '已确认', color: '#409EFF' },
-  [OrderStatus.READY]: { code: 'ready', name: '待取车', color: '#409EFF' },
-  [OrderStatus.IN_USE]: { code: 'in_use', name: '使用中', color: '#67C23A' },
-  [OrderStatus.COMPLETED]: { code: 'completed', name: '已完成', color: '#909399' },
-  [OrderStatus.CANCELLED]: { code: 'cancelled', name: '已取消', color: '#909399' },
-  [OrderStatus.REFUNDED]: { code: 'refunded', name: '已退款', color: '#F56C6C' }
+  [OrderStatus.PENDING]: { code: 'pending', name: rentalLifecycleLabels.pending, color: '#E6A23C' },
+  [OrderStatus.PAID]: { code: 'paid', name: rentalLifecycleLabels.paid, color: '#409EFF' },
+  [OrderStatus.CONFIRMED]: { code: 'confirmed', name: rentalLifecycleLabels.confirmed, color: '#409EFF' },
+  [OrderStatus.READY]: { code: 'ready', name: rentalLifecycleLabels.ready, color: '#409EFF' },
+  [OrderStatus.IN_USE]: { code: 'in_use', name: rentalLifecycleLabels.in_use, color: '#67C23A' },
+  [OrderStatus.SUSPENDED]: { code: 'suspended', name: rentalLifecycleLabels.suspended, color: '#E6A23C' },
+  [OrderStatus.SETTLED_PENDING_PAYMENT]: { code: 'settled_pending_payment', name: rentalLifecycleLabels.settled_pending_payment, color: '#E6A23C' },
+  [OrderStatus.COMPLETED]: { code: 'completed', name: rentalLifecycleLabels.completed, color: '#909399' },
+  [OrderStatus.CANCELLED]: { code: 'cancelled', name: rentalLifecycleLabels.cancelled, color: '#909399' },
+  [OrderStatus.REFUNDED]: { code: 'refunded', name: rentalLifecycleLabels.refunded, color: '#F56C6C' }
 } as const
 
 /**

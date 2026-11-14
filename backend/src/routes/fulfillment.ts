@@ -726,11 +726,6 @@ async function updateTaskStatusForActor(
     await tx.$queryRaw`SELECT \`id\` FROM \`FulfillmentTask\` WHERE \`id\` = ${task.id} FOR UPDATE`
     const currentTask = await tx.fulfillmentTask.findUniqueOrThrow({ where: { id: task.id } })
     if (currentTask.status !== task.status || currentTask.assigneeId !== task.assigneeId) throw createHttpError(409, '任务已更新，请刷新后重试')
-    if (body.status === 'completed' && currentTask.taskType === 'pickup' && currentTask.orderId) {
-      const guaranteeTypes = await tx.orderGuaranteeLedger.findMany({ where: { orderId: currentTask.orderId, guaranteeType: { in: ['rental_deposit', 'violation_deposit'] }, status: 'frozen' }, select: { guaranteeType: true } })
-      const frozenTypes = new Set(guaranteeTypes.map(item => item.guaranteeType))
-      if (!frozenTypes.has('rental_deposit') || !frozenTypes.has('violation_deposit')) throw createHttpError(409, '车辆保证金和违章保证金必须全部支付完成后才能交车')
-    }
     if (body.status === 'completed') {
       const currentAcceptance = await tx.vehicleAcceptance.findUnique({ where: { taskId: task.id } })
       if (requiresUnifiedAcceptance && !currentAcceptance) throw createHttpError(409, '本订单节点必须完成统一验收')

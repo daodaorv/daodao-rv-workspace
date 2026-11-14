@@ -315,21 +315,7 @@ export interface OrderAdditionalService {
   totalPrice: number
 }
 
-export interface RentalMembershipBenefitSelection {
-  entitlementId: string
-  quantity: 1
-  expectedVersion: number
-}
-export interface RentalMembershipBenefitOption extends RentalMembershipBenefitSelection {
-  benefitId: string
-  benefitName: string
-  benefitType: 'DEPOSIT_WAIVER'
-  expiresAt: string | null
-  effect: { kind: 'rental_deposit_waiver'; guaranteeType: 'rental_deposit' }
-}
-
 export interface CalculatePriceParams extends Record<string, unknown> {
-  benefitSelection?: RentalMembershipBenefitSelection[]
   isDifferentLocation?: boolean
   vehicleId: string
   pickupStoreId?: string
@@ -343,8 +329,6 @@ export interface CalculatePriceParams extends Record<string, unknown> {
 }
 
 export interface PriceDetail {
-  availableMembershipBenefits?: RentalMembershipBenefitOption[]
-  selectedMembershipBenefits?: RentalMembershipBenefitOption[]
   storeServiceFee?: number
   valueFees?: Array<{ feeId: string; feeType: string; name: string; amountCents: number }>
   rentalFee: number
@@ -357,6 +341,8 @@ export interface PriceDetail {
   } | null
   additionalServices?: OrderAdditionalService[]
   depositAmount: number
+  vehicleDepositAmount?: number
+  violationDepositAmount?: number
   totalAmount: number
   priceVersion?: string
   actualAmount?: number
@@ -373,7 +359,8 @@ export interface ContactInfo {
 }
 
 export interface CreateOrderParams extends Record<string, unknown> {
-  benefitSelection?: RentalMembershipBenefitSelection[]
+  rentalNoticeVersion: string
+  rentalNoticeAccepted: true
   isDifferentLocation?: boolean
   vehicleId: string
   pickupStoreId: string

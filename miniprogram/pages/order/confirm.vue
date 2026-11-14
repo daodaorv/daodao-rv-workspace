@@ -315,13 +315,6 @@
 				</view>
 			</view>
 
-			<view v-if="!isSpecialOffer && availableMembershipBenefits.length" class="section">
-                <view class="section-title">会员权益</view>
-                <view v-for="benefit in availableMembershipBenefits" :key="benefit.entitlementId" class="coupon-row" @tap="toggleMembershipBenefit(benefit)">
-                    <text>{{ benefit.benefitName }}（1 次）</text><u-icon :name="selectedMembershipBenefit?.entitlementId === benefit.entitlementId ? 'checkbox-mark' : 'checkbox'" size="22" color="#FF9F29" />
-                </view>
-                <view class="savings-tip"><text>减免车辆保证金，支付成功后使用资格；不抵扣租金或折算现金。</text></view>
-            </view>
 			<!-- 优惠券（特惠套餐不支持） -->
 			<view v-if="!isSpecialOffer" class="section coupon-section" @tap="selectCoupon">
 				<view class="coupon-row">
@@ -354,8 +347,16 @@
 						<text class="detail-label">优惠券抵扣</text>
 						<text class="detail-value">-¥{{ couponDiscount }}</text>
 					</view>
+					<view v-if="Number(serverPriceDetail?.vehicleDepositAmount ?? 0) > 0" class="detail-row">
+						<text class="detail-label">车辆保证金</text>
+						<text class="detail-value">¥{{ Number(serverPriceDetail?.vehicleDepositAmount ?? 0).toFixed(2) }}</text>
+					</view>
+					<view v-if="Number(serverPriceDetail?.violationDepositAmount ?? 0) > 0" class="detail-row">
+						<text class="detail-label">违章保证金</text>
+						<text class="detail-value">¥{{ Number(serverPriceDetail?.violationDepositAmount ?? 0).toFixed(2) }}</text>
+					</view>
 					<view class="detail-row total">
-						<text class="detail-label">合计</text>
+						<text class="detail-label">租赁费用合计（不含保证金）</text>
 						<text class="detail-value">¥{{ totalPrice }}</text>
 					</view>
 				</view>
@@ -444,7 +445,7 @@ import { onLoad, onShow } from '@dcloudio/uni-app';
 import { requireLogin, isLoggedIn, buildRedirectUrl } from '@/utils/auth';
 import { calculatePrice, createOrder } from '@/api/order';
 
-import type { PriceDetail, RentalMembershipBenefitOption } from '@/types/order';
+import type { PriceDetail } from '@/types/order';
 import { getRentalRules } from '@/api/rules';
 import type { RentalRuleResponse } from '@/api/rules';
 import { uploadDriverLicenseImage } from '@/api/upload';
@@ -641,13 +642,6 @@ const loadCustomerFeeOptions = async () => {
 
 // 优惠券
 const selectedCoupon = ref<any>(null);
-const availableMembershipBenefits = ref<RentalMembershipBenefitOption[]>([]);
-const selectedMembershipBenefit = ref<RentalMembershipBenefitOption | null>(null);
-const membershipBenefitSelection = computed(() => selectedMembershipBenefit.value ? [{ entitlementId: selectedMembershipBenefit.value.entitlementId, quantity: 1 as const, expectedVersion: selectedMembershipBenefit.value.expectedVersion }] : []);
-const toggleMembershipBenefit = (benefit: RentalMembershipBenefitOption) => {
-    if (isSubmitting.value) return;
-    selectedMembershipBenefit.value = selectedMembershipBenefit.value?.entitlementId === benefit.entitlementId ? null : benefit;
-};
 
 // 详情弹窗
 const detailPopup = ref({
@@ -970,12 +964,10 @@ const refreshServerPrice = async () => {
 			insuranceType: insurancePlans.value[selectedInsurance.value]?.code || '',
 			insurancePlanName: insurancePlans.value[selectedInsurance.value]?.name || '',
 			additionalServices: selectedAdditionalServices.value,
-			benefitSelection: membershipBenefitSelection.value,
 			couponId: selectedCoupon.value?.id || ''
 		});
 		if (requestId !== quoteRequestId) return;
 		serverPriceDetail.value = quote;
-        availableMembershipBenefits.value = quote.availableMembershipBenefits ?? [];
 		if (serverPriceDetail.value) serverPriceDetail.value.priceVersion = String((serverPriceDetail.value as any).priceVersion || '');
 		customerFeeQuoteVersion.value = String((serverPriceDetail.value as any).quoteVersion || '');
 	} catch (error) {
@@ -1294,6 +1286,8 @@ const handleSubmit = async () => {
 
 		// 构建订单数据（使用后端 API 要求的参数名称）
 		const orderParams = {
+			rentalNoticeVersion: rentalNotice.value.version,
+			rentalNoticeAccepted: true as const,
 			vehicleId: orderData.value.vehicleId,
 			pickupStoreId,
 			returnStoreId,
@@ -1305,7 +1299,6 @@ const handleSubmit = async () => {
 			insuranceType: insurancePlans.value[selectedInsurance.value]?.code || '',
 			insurancePlanName: insurancePlans.value[selectedInsurance.value]?.name || '',
 			additionalServices: selectedAdditionalServices.value,
-			benefitSelection: membershipBenefitSelection.value,
 			couponId: selectedCoupon.value?.id || '',
 			contactInfo: {
 				name: renterInfo.name,

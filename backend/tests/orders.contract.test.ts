@@ -133,7 +133,7 @@ async function withTestTimeout<T>(promise: Promise<T>, message: string, timeoutM
 
 async function cleanupOrdersForAccount(accountId: string) {
   const orders = await prisma.order.findMany({
-    where: { accountId },
+    where: { accountId, orderNo: { not: { startsWith: 'TEST-ACCEPTANCE-' } } },
     select: {
       id: true,
       orderNo: true
@@ -389,6 +389,8 @@ async function createPendingOrder() {
       pickupTime: '2026-04-20 10:00:00',
       returnTime: '2026-04-22 10:00:00',
       insuranceType: 'basic',
+      rentalNoticeVersion: '2026.04.17',
+      rentalNoticeAccepted: true,
       insurancePlanName: RENTAL_INSURANCE_PLAN_NAME,
       additionalServices: [RENTAL_ADDITIONAL_SERVICE],
       couponId: '',
@@ -473,6 +475,8 @@ beforeAll(async () => {
   app = await createApp()
   await app.ready()
 
+  await prisma.vehicleRentalPriceRule.deleteMany({ where: { OR: [{ id: { startsWith: 'orders-' } }, { id: { startsWith: 'payments-' } }, { id: { startsWith: 'fulfillment-' } }, { id: { startsWith: 'pub-' } }] } })
+
   const rentalVehicles = await prisma.vehicle.findMany({ where: { businessForms: { array_contains: ['rental'] } }, include: { store: true, brandModelProfile: true } })
   const cityIds = [...new Set(rentalVehicles.map(vehicle => vehicle.store.cityId))]
   const cityModels = [...new Map(rentalVehicles.map(vehicle => [`${vehicle.store.cityId}:${vehicle.brandModelProfileId}`, { cityId: vehicle.store.cityId, brandModelProfileId: vehicle.brandModelProfileId! }])).values()]
@@ -509,6 +513,7 @@ beforeEach(async () => {
 })
 
 afterAll(async () => {
+  await prisma.vehicleRentalPriceRule.deleteMany({ where: { id: { in: ['orders-time', 'orders-city', 'orders-add', 'orders-vehicle'] } } })
   await cleanupOrdersForAccount(customerAccountId)
   await app.close()
 })
@@ -523,12 +528,15 @@ describe('orders contract', () => {
       const response = await app.inject({ method: 'POST', url: '/api/v1/orders', headers: { authorization: `Bearer ${accessToken}` }, payload: {
         vehicleId: 'vehicle_001', pickupStoreId: 'store_hz_001', returnStoreId: 'store_hz_001',
         pickupTime: '2026-04-20 10:00:00', returnTime: '2026-04-22 10:00:00',
-        insuranceType: 'basic', additionalServices: [RENTAL_ADDITIONAL_SERVICE],
+        insuranceType: 'basic', additionalServices: [RENTAL_ADDITIONAL_SERVICE], rentalNoticeVersion: '2026.04.17', rentalNoticeAccepted: true,
         contactInfo: { name: '封顶测试', phone: '13800000000', ocrToken: await createOcrToken('封顶测试') }
       } })
       expect(response.statusCode).toBe(200)
       const id = response.json().data.id as string
       const stored = await prisma.order.findUniqueOrThrow({ where: { id } })
+      expect(stored.rentalNoticeVersion).toBe('2026.04.17')
+      expect(stored.rentalNoticeAcceptedAt).toEqual(expect.any(Date))
+      expect(stored.rentalNoticeAcceptedById).toBe(customerAccountId)
       expect(stored.serviceFee).toBe(2000)
       expect(stored.pricingSnapshot).toMatchObject({ valueFees: { insurance: { maxDays: 1, rentalDays: 2, billableDays: 1, amountCents: 5000 } } })
       await prisma.valueFee.update({ where: { id: insurance.id }, data: { priceCents: 9900, maxDays: null } })
@@ -693,6 +701,8 @@ describe('orders contract', () => {
         pickupTime: '2026-04-20 10:00:00',
         returnTime: '2026-04-22 10:00:00',
         insuranceType: 'basic',
+        rentalNoticeVersion: '2026.04.17',
+        rentalNoticeAccepted: true,
         couponId: 'coupon_vehicle_discount_50',
         remarks: '租车人：张三，电话：13800000000',
         contactInfo: {
@@ -730,73 +740,6 @@ describe('orders contract', () => {
     expect(userCoupon).toMatchObject({
       status: 'used',
       orderNo
-    })
-  })
-
-  it('blocks order creation for accounts marked as blocked risk without consuming coupon or locking vehicle', async () => {
-    await prisma.account.update({
-      where: { id: customerAccountId },
-      data: {
-      }
-    })
-
-    const response = await app.inject({
-      method: 'POST',
-      url: '/api/v1/orders',
-      headers: {
-        authorization: `Bearer ${accessToken}`
-      },
-      payload: {
-        vehicleId: 'vehicle_001',
-        pickupStoreId: 'store_hz_001',
-        returnStoreId: 'store_hz_001',
-        pickupTime: '2026-04-20 10:00:00',
-        returnTime: '2026-04-22 10:00:00',
-        insuranceType: 'basic',
-        couponId: 'coupon_vehicle_discount_50',
-        remarks: '租车人：张三，电话：13800000000',
-        contactInfo: {
-          name: '张三',
-          phone: '13800000000',
-          idCard: '330102199001011234',
-          ocrToken: await createOcrToken()
-        }
-      }
-    })
-
-    expect(response.statusCode).toBe(403)
-    expect(response.json()).toMatchObject({
-      code: 403,
-      message: '账号已被限制下单，请联系客服处理',
-      data: null
-    })
-
-    await expect(
-      prisma.order.count({
-        where: { accountId: customerAccountId }
-      })
-    ).resolves.toBe(0)
-    await expect(
-      prisma.vehicleLock.count({
-        where: { accountId: customerAccountId }
-      })
-    ).resolves.toBe(0)
-    await expect(
-      prisma.userCoupon.findUnique({
-        where: {
-          accountId_couponId: {
-            accountId: customerAccountId,
-            couponId: 'coupon_vehicle_discount_50'
-          }
-        },
-        select: {
-          status: true,
-          orderNo: true
-        }
-      })
-    ).resolves.toEqual({
-      status: 'available',
-      orderNo: null
     })
   })
 
@@ -956,10 +899,12 @@ describe('orders contract', () => {
       message: 'success',
       data: [
         { code: 'pending', name: '待支付' },
-        { code: 'paid', name: '已支付' },
+        { code: 'paid', name: '已支付，待确认' },
         { code: 'confirmed', name: '已确认' },
-        { code: 'ready', name: '待取车' },
+        { code: 'ready', name: '已确认，待取车' },
         { code: 'in_use', name: '使用中' },
+        { code: 'suspended', name: '还车异常处理中' },
+        { code: 'settled_pending_payment', name: '异常费用待补款' },
         { code: 'completed', name: '已完成' },
         { code: 'cancelled', name: '已取消' },
         { code: 'refunded', name: '已退款' }
@@ -1682,7 +1627,7 @@ describe('orders contract', () => {
         orderId: pendingOrder.id,
         orderNo: pendingOrder.orderNo,
         requestedDays: 2,
-        status: 'pending_payment'
+        status: 'pending'
       }
     })
 

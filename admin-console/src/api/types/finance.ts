@@ -186,6 +186,24 @@ export interface AdminFinanceGuaranteeRecord {
   order?: Record<string, unknown>
   customer?: Record<string, unknown>
   operator?: Record<string, unknown> | null
+  refunds: AdminFinanceGuaranteeRefundRecord[]
+}
+
+export interface AdminFinanceGuaranteeRefundRecord {
+  id: string
+  refundNo: string
+  paymentNo: string
+  provider: string
+  amount: number
+  reason: string
+  status: string
+  reviewedAt?: string | null
+  reviewedById?: string | null
+  channelRefundNo?: string | null
+  failureMessage?: string | null
+  submittedAt?: string | null
+  succeededAt?: string | null
+  createdAt: string
 }
 
 export interface AdminFinanceGuaranteeListPayload {
@@ -200,14 +218,6 @@ export interface AdminFinanceGuaranteeListQuery {
   accountId?: string
   page?: number
   pageSize?: number
-}
-
-export interface CreateAdminFinanceGuaranteeParams {
-  orderNo: string
-  guaranteeType: AdminFinanceGuaranteeType
-  amount: number
-  reason: string
-  secondConfirmText: string
 }
 
 export interface ActionAdminFinanceGuaranteeParams {

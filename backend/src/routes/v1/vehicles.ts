@@ -4,6 +4,7 @@ import type { Prisma } from '@prisma/client'
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { prisma } from '../../lib/prisma.js'
+import { createBusinessHttpError } from '../../lib/http-error.js'
 import { success } from '../../lib/response.js'
 import { normalizeRichContent } from '../../lib/rich-content.js'
 import { chinaDate, loadActiveRentalPriceRules, quoteVehicleRental, type RentalPriceRule } from '../../services/vehicle-rental-pricing-service.js'
@@ -181,8 +182,9 @@ function buildVehicleWhere(input: z.infer<typeof listQuerySchema>) {
   return where
 }
 
-async function ensureVehicleLockable(vehicleId: string, startDate: Date, endDate: Date) {
-  const vehicle = await prisma.vehicle.findUnique({
+async function ensureVehicleLockable(tx: Prisma.TransactionClient, vehicleId: string, startDate: Date, endDate: Date) {
+  await tx.$queryRaw`SELECT \`id\` FROM \`Vehicle\` WHERE \`id\` = ${vehicleId} FOR UPDATE`
+  const vehicle = await tx.vehicle.findUnique({
     where: { id: vehicleId }
   })
 
@@ -198,7 +200,7 @@ async function ensureVehicleLockable(vehicleId: string, startDate: Date, endDate
     return { ok: false as const, statusCode: 409, message: '车辆当前不可锁定' }
   }
 
-  const activeLock = await prisma.vehicleLock.findFirst({
+  const activeLock = await tx.vehicleLock.findFirst({
     where: {
       vehicleId,
       releasedAt: null,
@@ -452,20 +454,19 @@ export async function registerVehicleRoutes(app: FastifyInstance) {
       return reply.status(400).send({ code: 400, message: '锁定时间范围无效', data: null })
     }
 
-    const lockable = await ensureVehicleLockable(body.vehicleId, startDate, endDate)
-    if (!lockable.ok) {
-      return reply.status(lockable.statusCode).send({ code: lockable.statusCode, message: lockable.message, data: null })
-    }
-
-    const lock = await prisma.vehicleLock.create({
-      data: {
-        vehicleId: body.vehicleId,
-        accountId: request.user.sub,
-        orderNo: body.orderNo,
-        startDate,
-        endDate,
-        expiresAt: new Date(Date.now() + 15 * 60 * 1000)
+    const lock = await prisma.$transaction(async tx => {
+      if (body.orderNo) {
+        await tx.$queryRaw`SELECT \`id\` FROM \`Order\` WHERE \`orderNo\` = ${body.orderNo} FOR UPDATE`
+        const order = await tx.order.findUnique({ where: { orderNo: body.orderNo } })
+        if (!order || order.accountId !== request.user.sub || order.vehicleId !== body.vehicleId) throw createBusinessHttpError(403, '无权锁定该订单车辆')
+        if (order.status !== 'pending') throw createBusinessHttpError(409, '当前订单状态不可临时锁定车辆')
       }
+      const lockable = await ensureVehicleLockable(tx, body.vehicleId, startDate, endDate)
+      if (!lockable.ok) throw createBusinessHttpError(lockable.statusCode, lockable.message)
+      return tx.vehicleLock.create({ data: {
+        vehicleId: body.vehicleId, accountId: request.user.sub, orderNo: body.orderNo,
+        startDate, endDate, expiresAt: new Date(Date.now() + 15 * 60 * 1000), lockType: 'customer_temporary'
+      } })
     })
 
     return success(
@@ -479,22 +480,23 @@ export async function registerVehicleRoutes(app: FastifyInstance) {
 
   app.post('/v1/vehicles/unlock', { preHandler: [app.authenticate] }, async (request, reply) => {
     const body = unlockBodySchema.parse(request.body)
-    const lock = await prisma.vehicleLock.findFirst({
+    const reference = await prisma.vehicleLock.findFirst({
       where: {
         id: body.lockId,
         accountId: request.user.sub
       }
     })
 
-    if (!lock) {
+    if (!reference) {
       return reply.status(404).send({ code: 404, message: '库存锁不存在', data: null })
     }
 
-    const unlocked = await prisma.vehicleLock.update({
-      where: { id: lock.id },
-      data: {
-        releasedAt: new Date()
-      }
+    const unlocked = await prisma.$transaction(async tx => {
+      if (reference.orderNo) await tx.$queryRaw`SELECT \`id\` FROM \`Order\` WHERE \`orderNo\` = ${reference.orderNo} FOR UPDATE`
+      await tx.$queryRaw`SELECT \`id\` FROM \`Vehicle\` WHERE \`id\` = ${reference.vehicleId} FOR UPDATE`
+      const lock = await tx.vehicleLock.findUniqueOrThrow({ where: { id: reference.id } })
+      if (lock.accountId !== request.user.sub || lock.lockType !== 'customer_temporary') throw createBusinessHttpError(409, '正式订单库存锁不可在此释放')
+      return tx.vehicleLock.update({ where: { id: lock.id }, data: { releasedAt: new Date() } })
     })
 
     return success(

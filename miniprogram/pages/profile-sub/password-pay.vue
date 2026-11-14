@@ -1,6 +1,13 @@
 <template>
   <view class="password-page">
     <view class="tips">支付密码用于余额支付、提现等敏感操作，请设置6位数字密码。</view>
+    <view class="reset-box">
+      <text class="reset-title">忘记支付密码？短信重置</text>
+      <u-input v-model="resetForm.phone" placeholder="手机号" type="number" />
+      <view class="code-row"><u-input v-model="resetForm.code" placeholder="验证码" type="number" /><button size="mini" :disabled="resetSending" @tap="sendResetCode">获取验证码</button></view>
+      <u-input v-model="resetForm.newPassword" placeholder="新的6位数字密码" type="password" maxlength="6" />
+      <button class="reset-btn" :loading="resetting" @tap="handleReset">短信重置支付密码</button>
+    </view>
     <view class="form-box">
       <u-form ref="formRef" :model="formData" :rules="rules">
         <u-form-item label="当前密码" prop="oldPassword" required>
@@ -23,9 +30,14 @@
 
 <script setup lang="ts">
 import { ref } from 'vue'
+import { resetPaymentPassword, sendCode, setPaymentPassword } from '@/api/auth'
+import { logger } from '@/utils/logger'
 
 const formRef = ref<any>(null)
 const submitting = ref(false)
+const resetSending = ref(false)
+const resetting = ref(false)
+const resetForm = ref({ phone: '', code: '', newPassword: '' })
 const formData = ref({
   oldPassword: '',
   newPassword: '',
@@ -60,14 +72,27 @@ const rules = {
 const handleSubmit = () => {
   formRef.value.validate().then(() => {
     submitting.value = true
-    setTimeout(() => {
+    return setPaymentPassword({ oldPassword: formData.value.oldPassword || undefined, newPassword: formData.value.newPassword }).then(() => {
       submitting.value = false
       uni.showToast({ title: '设置成功', icon: 'success' })
       setTimeout(() => uni.navigateBack(), 1500)
-    }, 1000)
+    }).catch((error) => {
+      logger.error('设置支付密码失败', error)
+      uni.showToast({ title: error instanceof Error ? error.message : '设置失败', icon: 'none' })
+    }).finally(() => { submitting.value = false })
   }).catch(() => {
     uni.showToast({ title: '请完善信息', icon: 'none' })
   })
+}
+const sendResetCode = async () => {
+  if (!/^1[3-9]\d{9}$/.test(resetForm.value.phone)) return uni.showToast({ title: '请输入正确手机号', icon: 'none' })
+  resetSending.value = true
+  try { await sendCode(resetForm.value.phone, 'payment-password-reset'); uni.showToast({ title: '验证码已发送', icon: 'success' }) } catch (error) { uni.showToast({ title: error instanceof Error ? error.message : '发送失败', icon: 'none' }) } finally { resetSending.value = false }
+}
+const handleReset = async () => {
+  if (!/^1[3-9]\d{9}$/.test(resetForm.value.phone) || !resetForm.value.code || !numberPattern.test(resetForm.value.newPassword)) return uni.showToast({ title: '请填写手机号、验证码和6位新密码', icon: 'none' })
+  resetting.value = true
+  try { await resetPaymentPassword(resetForm.value); uni.showToast({ title: '重置成功，请使用新密码', icon: 'success' }); resetForm.value = { phone: '', code: '', newPassword: '' } } catch (error) { uni.showToast({ title: error instanceof Error ? error.message : '重置失败', icon: 'none' }) } finally { resetting.value = false }
 }
 </script>
 

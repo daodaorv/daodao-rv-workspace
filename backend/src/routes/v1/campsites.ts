@@ -10,6 +10,7 @@ import {
   toCampsiteListItemPayload
 } from '../../services/campsite-service.js'
 import { applyWalletCampsiteBookingPayment, centsToYuan, yuanToCents } from '../../services/wallet-service.js'
+import { verifyPaymentPassword } from '../../services/payment-password-service.js'
 
 const listCampsitesQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
@@ -57,7 +58,8 @@ const cancelBookingSchema = z.object({
 const createPaymentSchema = z.object({
   authCode: z.string().trim().min(1).max(512).optional(),
   paymentMethod: z.string().trim().min(1),
-  amount: z.coerce.number().positive()
+  amount: z.coerce.number().positive(),
+  paymentPassword: z.string().optional()
 })
 
 function isAdminUser(request: { user: { userType: string } }) {
@@ -362,6 +364,7 @@ export async function registerCampsiteRoutes(app: FastifyInstance) {
     }
 
     if (paymentMethod === 'balance') {
+      await verifyPaymentPassword(app.prisma, request.user.sub, body.paymentPassword ?? '')
       try {
         const payment = await app.prisma.$transaction(async (tx) => {
           await lockPaymentBusiness(tx, 'campsite', result.booking.id, true)

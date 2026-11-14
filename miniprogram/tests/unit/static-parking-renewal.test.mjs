@@ -62,11 +62,11 @@ test('renewal API sends the confirmed package amount with a stable idempotency h
   installRequests(options => {
     assert.match(options.url, /\/v1\/hosting\/static-parking\/application-1\/renew$/)
     assert.equal(options.method, 'POST')
-    assert.deepEqual(options.data, { months: 3, method: 'balance', confirmedAmount: 250000 })
+    assert.deepEqual(options.data, { months: 3, method: 'balance', confirmedAmount: 250000, paymentPassword: '123456' })
     assert.equal(options.header['idempotency-key'], 'renew-once-1')
     respond(options, { id: 'renewal-1', months: 3, amount: 250000, status: 'PAID' })
   })
-  const result = await hosting.renewStaticParking('application-1', 3, 'balance', 250000, 'renew-once-1')
+  const result = await hosting.renewStaticParking('application-1', 3, 'balance', 250000, 'renew-once-1', undefined, '123456')
   assert.equal(result.amount, 250000)
 })
 
@@ -177,7 +177,7 @@ test('page confirms the current package total, renews once, and reloads applicat
     if (options.url.endsWith('/static-parking/plans')) return respond(options, { plans: [plans[1]] })
     if (options.url.endsWith('/static-parking/application-1/renew')) {
       renewalPosts += 1
-      assert.deepEqual(options.data, { months: 3, method: 'balance', confirmedAmount: 250000 })
+      assert.deepEqual(options.data, { months: 3, method: 'balance', confirmedAmount: 250000, paymentPassword: '123456' })
       assert.ok(options.header['idempotency-key'])
       return respond(options, { id: 'renewal-1', months: 3, amount: 250000, status: 'PAID' })
     }
@@ -189,7 +189,8 @@ test('page confirms the current package total, renews once, and reloads applicat
     }
     assert.fail(`Unexpected request: ${options.url}`)
   })
-  globalThis.uni.showModal = options => { confirmation = options.content; options.success({ confirm: true }) }
+  let modalCount = 0
+  globalThis.uni.showModal = options => { if (options.content) confirmation = options.content; modalCount += 1; options.success({ confirm: true, content: modalCount === 2 ? '123456' : '' }) }
   globalThis.uni.showToast = () => {}
   await page.beginRenew(application)
   await page.confirmRenewal(application)

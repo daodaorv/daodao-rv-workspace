@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
 }))
 vi.mock('../src/lib/prisma.js', () => ({ prisma: {
   $transaction: (fn: (tx: unknown) => unknown) => fn({
+    $queryRaw: vi.fn().mockResolvedValue([]),
     walletTransfer: { findUnique: mocks.find, updateMany: mocks.claim, findUniqueOrThrow: mocks.read },
     account: { update: mocks.account }, walletWithdrawal: { update: mocks.withdrawal },
     walletTransaction: { create: mocks.ledger }

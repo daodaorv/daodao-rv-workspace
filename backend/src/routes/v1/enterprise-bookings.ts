@@ -9,6 +9,7 @@ import {
 } from '../../services/enterprise-booking-service.js'
 import { createWalletTransaction, getWalletAvailability } from '../../services/wallet-service.js'
 import { consumeWalletFunds } from '../../services/wallet-funding-service.js'
+import { verifyPaymentPassword } from '../../services/payment-password-service.js'
 
 const createEnterpriseBookingSchema = z.object({
   companyName: z.string().trim().min(2).max(120),
@@ -141,6 +142,8 @@ export async function registerEnterpriseBookingRoutes(app: FastifyInstance) {
 
   app.post('/v1/enterprise-master-orders/:id/pay-wallet', { preHandler: [app.authenticate] }, async (request) => {
     const { id } = z.object({ id: z.string().trim().min(1) }).parse(request.params)
+    const body = z.object({ paymentPassword: z.string() }).strict().parse(request.body)
+    await verifyPaymentPassword(app.prisma, request.user.sub, body.paymentPassword)
     const result = await app.prisma.$transaction(async tx => {
       const master = await tx.enterpriseMasterOrder.findUnique({ where: { id } })
       if (!master || master.accountId !== request.user.sub) throw createBusinessHttpError(404, '企业主订单不存在')

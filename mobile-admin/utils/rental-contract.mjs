@@ -1,8 +1,28 @@
 // 自动同步自 miniprogram/types/rental-contract.ts，请勿手工修改。
 // 房车租赁跨端契约唯一源；管理端与后端副本由 scripts/sync-rental-contract.mjs 生成。
 export const rentalLifecycleStatuses = [
-    'pending', 'ready', 'in_use', 'suspended', 'settled_pending_payment', 'completed', 'cancelled'
+    'pending', 'paid', 'confirmed', 'ready', 'in_use', 'suspended', 'settled_pending_payment', 'completed', 'cancelled', 'refunded'
 ];
+export const rentalLifecycleLabels = {
+    pending: '待支付',
+    paid: '已支付，待确认',
+    confirmed: '已确认',
+    ready: '已确认，待取车',
+    in_use: '使用中',
+    suspended: '还车异常处理中',
+    settled_pending_payment: '异常费用待补款',
+    completed: '已完成',
+    cancelled: '已取消',
+    refunded: '已退款'
+};
+export function buildRentalLifecycleStatusPayload(status) {
+    return {
+        code: status,
+        name: Object.prototype.hasOwnProperty.call(rentalLifecycleLabels, status)
+            ? rentalLifecycleLabels[status]
+            : '未知状态'
+    };
+}
 export const rentalInventoryDecisionStatuses = ['pending', 'confirmed', 'rejected', 'change_review'];
 export const rentalPaymentStatuses = ['unpaid', 'paid', 'refund_pending', 'refunded'];
 export const rentalFeeGroupLabels = {

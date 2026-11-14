@@ -43,28 +43,28 @@
         <view class="info-row">
           <text class="label">收款户名</text>
           <view class="value-box">
-            <text class="value">叨叨房车租赁有限公司</text>
-            <text class="link" @tap="copyText('叨叨房车租赁有限公司')">复制</text>
+            <text class="value">{{ recipient?.bankAccountName || '暂未配置' }}</text>
+            <text v-if="recipient?.enabled" class="link" @tap="copyText(recipient.bankAccountName)">复制</text>
           </view>
         </view>
         <view class="info-row">
           <text class="label">收款账号</text>
           <view class="value-box">
-            <text class="value">6228 4800 1234 5678 901</text>
-            <text class="link" @tap="copyText('6228480012345678901')">复制</text>
+            <text class="value">{{ recipient?.bankAccountNo || '暂未配置' }}</text>
+            <text v-if="recipient?.enabled" class="link" @tap="copyText(recipient.bankAccountNo)">复制</text>
           </view>
         </view>
         <view class="info-row">
           <text class="label">开户银行</text>
           <view class="value-box">
-            <text class="value">中国工商银行北京分行</text>
-            <text class="link" @tap="copyText('中国工商银行北京分行')">复制</text>
+            <text class="value">{{ recipient?.bankName || '暂未配置' }}</text>
+            <text v-if="recipient?.enabled" class="link" @tap="copyText(recipient.bankName)">复制</text>
           </view>
         </view>
       </view>
       <view class="notice-box">
         <u-icon name="warning" size="16" color="#FF9F29"></u-icon>
-        <text>请按订单金额转账，并在备注中填写订单号 {{ orderNo }}</text>
+        <text>{{ recipient?.enabled ? `请按订单金额转账，并在备注中填写订单号 ${orderNo}` : '平台暂未配置转账收款账户，请选择其他支付方式' }}</text>
       </view>
     </view>
 
@@ -124,7 +124,7 @@
       <view class="section-title">提交流程</view>
       <text class="tip-item">1. 先上传最新凭证图片，再提交审核。</text>
       <text class="tip-item">2. 提交后可在订单详情页查看审核状态与审核意见。</text>
-      <text class="tip-item">3. 审核通过只确认资金，订单会进入已支付待平台确认。</text>
+      <text class="tip-item">3. 资金审核与库存确认完成后，订单进入待取车。</text>
     </view>
 
     <view class="bottom-bar">
@@ -145,7 +145,7 @@
 import { computed, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import { getOrderDetail } from '@/api/order'
-import { uploadTransferProof } from '@/api/payment'
+import { getTransferRecipient, uploadTransferProof, type TransferRecipient } from '@/api/payment'
 import { uploadAssetResult } from '@/api/upload'
 import { logger } from '@/utils/logger'
 import { API_BASE_URL } from '@/config/api'
@@ -160,6 +160,7 @@ const projectId = ref('')
 const remark = ref('')
 const submitting = ref(false)
 const reviewSummary = ref<TransferProofReviewSummary | null>(null)
+const recipient = ref<TransferRecipient | null>(null)
 
 const maxUploadCount = 3
 const uploadList = ref<Array<{ url: string; assetId: string; uploading: boolean }>>([
@@ -173,7 +174,7 @@ const orderTypeText = computed(() => {
 const uploadedCount = computed(() => uploadList.value.filter((item) => item.assetId).length)
 
 const hasApprovedReview = computed(() => reviewSummary.value?.kind === 'approved')
-const canSubmit = computed(() => uploadedCount.value > 0 && !uploadList.value.some((item) => item.uploading) && !submitting.value && !hasApprovedReview.value)
+const canSubmit = computed(() => Boolean(recipient.value?.enabled) && uploadedCount.value > 0 && !uploadList.value.some((item) => item.uploading) && !submitting.value && !hasApprovedReview.value)
 const submitButtonText = computed(() => {
   if (hasApprovedReview.value) {
     return '已审核通过'
@@ -383,6 +384,7 @@ const handleSubmit = async () => {
 }
 
 onLoad((options: Record<string, any>) => {
+  void getTransferRecipient().then(value => { recipient.value = value }).catch(error => { logger.error('加载转账收款账户失败', error) })
   orderNo.value = options.orderNo || ''
   orderAmount.value = Number(options.amount || 0)
   orderType.value = options.orderType === 'crowdfunding' ? 'crowdfunding' : 'rental'

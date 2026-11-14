@@ -118,10 +118,12 @@
         </el-dialog>
       </el-tab-pane>
 
-      <el-tab-pane label="异地还车费用" name="store_fee">
+      <el-tab-pane label="租赁费用配置" name="store_fee">
         <section class="settings-card">
-          <header class="settings-card__header"><div><h3>异地还车收费规则</h3><p>用户开启异地还车且取还车城市不同时，按地图驾车路线距离计算。</p></div><small>{{ formatUpdatedMeta(storeFeeSetting.updatedAt, storeFeeSetting.updatedById) }}</small></header>
+          <header class="settings-card__header"><div><h3>租赁费用配置</h3><p>车辆保证金和违章保证金为全局固定金额，同时收取；异地还车费继续按地图驾车距离计算。配置变更只影响新建订单，已创建订单保留原快照。</p></div><small>{{ formatUpdatedMeta(storeFeeSetting.updatedAt, storeFeeSetting.updatedById) }}</small></header>
           <div class="form-grid">
+            <el-form-item label="车辆保证金"><el-input-number v-model="vehicleDepositYuan" :min="0" :precision="2" :step="100" aria-label="车辆保证金" /><span class="muted">元／单</span></el-form-item>
+            <el-form-item label="违章保证金"><el-input-number v-model="violationDepositYuan" :min="0" :precision="2" :step="100" aria-label="违章保证金" /><span class="muted">元／单</span></el-form-item>
             <el-form-item label="每公里单价"><el-input-number v-model="crossReturnPriceYuan" :min="0" :precision="2" :step="0.1" aria-label="异地还车每公里单价" /><span class="muted">元／公里</span></el-form-item>
             <el-form-item label="距离来源"><span>地图驾车路线距离，复用地图服务配置</span></el-form-item>
             <el-form-item label="分润与优惠" class="form-grid__full"><span>默认不参与所有分润和优惠</span></el-form-item>
@@ -528,6 +530,8 @@ const mapDialogReason = ref('')
 const mapDialogError = ref('')
 const storeFeeConfig = reactive({ ...storeFeeSetting.value.config })
 const crossReturnPriceYuan = computed({ get: () => storeFeeConfig.perKmFeeCents / 100, set: (value: number) => { storeFeeConfig.perKmFeeCents = Math.round(value * 100) } })
+const vehicleDepositYuan = computed({ get: () => storeFeeConfig.vehicleDepositCents / 100, set: (value: number) => { storeFeeConfig.vehicleDepositCents = Math.round(value * 100) } })
+const violationDepositYuan = computed({ get: () => storeFeeConfig.violationDepositCents / 100, set: (value: number) => { storeFeeConfig.violationDepositCents = Math.round(value * 100) } })
 const paymentConfig = reactive<SystemPaymentSettings>({ ...paymentSetting.value.config })
 const wechatConfig = reactive<SystemWechatSettings>({ ...wechatSetting.value.config })
 const wechatFiles = reactive<{ merchantCert: File | null; merchantKey: File | null; wechatPublicKey: File | null }>({

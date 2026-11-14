@@ -167,6 +167,8 @@ export interface SystemPaymentSettings {
 
 export interface SystemStoreFeeSettings {
   perKmFeeCents: number
+  vehicleDepositCents: number
+  violationDepositCents: number
 }
 
 export interface SystemWechatSettings {

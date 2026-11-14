@@ -130,7 +130,7 @@ import dayjs from 'dayjs';
 import { onLoad, onShow } from '@dcloudio/uni-app';
 import { getUserOrders, cancelOrder, hideOrder, unhideOrder } from '@/api/order';
 import { requireLogin, isLoggedIn, buildRedirectUrl } from '@/utils/auth';
-import { getStatusColor, getStatusName, normalizeStatus, canPayOrder, isOrderInProgress } from '@/utils/orderStatus';
+import { getStatusColor, getStatusName, normalizeStatus, canPayOrder, canCancelOrder, isOrderInProgress } from '@/utils/orderStatus';
 import { buildTransferProofRetryUrl, getTransferProofReviewSummary } from './payment-review';
 
 const statusList = [
@@ -202,7 +202,7 @@ const loadOrders = async (append = false) => {
 				vehicleName: order.vehicle?.name || '未知车辆',
 				vehicleImage: order.vehicle?.images?.[0] || '/static/logo.png',
 				status: typeof order.status === 'string' ? order.status : order.status?.code,
-				statusText: typeof order.status === 'string' ? getStatusName(order.status) : order.status?.name,
+				statusText: getStatusName(typeof order.status === 'string' ? order.status : order.status?.code),
 				pickupTime: order.pickupTime || order.startDate,
 				returnTime: order.returnTime || order.endDate,
 				pickupStoreName: order.pickupStore?.name || '未知门店',
@@ -278,7 +278,7 @@ const getOrderActions = (order: any) => {
 		return actions;
 	}
 
-	if (paymentReviewSummary?.actionText) {
+	if (paymentReviewSummary?.actionText && canPayOrder(status)) {
 		return [
 			{ text: '取消订单', primary: false, code: 'cancel' },
 			{ text: paymentReviewSummary.actionText, primary: true, code: 'retry_transfer' }
@@ -339,12 +339,14 @@ const handleAction = (action: any, order: any) => {
 
 // 去支付
 const handlePay = (order: any) => {
+	if (!canPayOrder(order.status)) return;
 	uni.navigateTo({
 		url: `/pages/order/pay?orderNo=${order.orderNo}&amount=${order.totalAmount}`
 	});
 };
 
 const handleRetryTransfer = (order: any) => {
+	if (!canPayOrder(order.status)) return;
 	uni.navigateTo({
 		url: buildTransferProofRetryUrl(order)
 	});
@@ -352,6 +354,7 @@ const handleRetryTransfer = (order: any) => {
 
 // 取消订单
 const handleCancel = async (order: any) => {
+	if (!canCancelOrder(order.status)) return;
 	try {
 		const res = await uni.showModal({
 			title: '确认取消',
@@ -360,7 +363,7 @@ const handleCancel = async (order: any) => {
 			cancelText: '我再想想'
 		});
 
-		if (res.confirm) {
+		if (res.confirm && canCancelOrder(order.status)) {
 			await cancelOrder(order.id);
 			uni.showToast({ title: '订单已取消', icon: 'success' });
 
@@ -389,6 +392,7 @@ const handleContact = (order: any) => {
 
 // 续租
 const handleRenew = (order: any) => {
+	if (!isOrderInProgress(order.status)) return;
 	uni.navigateTo({
 		url: `/pages/order/renewal?orderNo=${order.orderNo}`
 	});
@@ -396,6 +400,7 @@ const handleRenew = (order: any) => {
 
 // 车辆异常
 const handleReport = (order: any) => {
+	if (!isOrderInProgress(order.status)) return;
 	uni.navigateTo({
 		url: `/pages/order/report?orderId=${order.id}&orderNo=${order.orderNo}`
 	});

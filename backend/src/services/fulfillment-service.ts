@@ -4,8 +4,8 @@ import type { Prisma, PrismaClient } from '@prisma/client'
 import { finalizeDailyRentalCoupon } from './coupon-service.js'
 import { resolveOssConfig } from './oss-config-service.js'
 import { matchesMediaObjectKey } from '../lib/media-key.js'
-import { createWalletTransaction } from './wallet-service.js'
-import { creditWalletFunding, FUNDING_TYPES } from './wallet-funding-service.js'
+import { queueOrderGuaranteeRefund } from './unified-business-payment-service.js'
+import { guaranteeAmountFromSnapshot, RENTAL_GUARANTEE_TYPES } from './rental-guarantee-service.js'
 
 export type FulfillmentTaskNextStatus = 'accepted' | 'in_progress' | 'completed' | 'cancelled'
 export type FulfillmentOperatorSource = 'admin_console' | 'mobile_admin' | 'system'
@@ -396,14 +396,10 @@ async function createOrReuseOrderTask(
 
 async function releaseRentalGuaranteeAfterClean(tx: Prisma.TransactionClient, orderId: string, orderNo: string, accountId: string) {
   const guarantee = await tx.orderGuaranteeLedger.findFirst({ where: { orderId, guaranteeType: 'rental_deposit', status: 'frozen' }, orderBy: { createdAt: 'desc' } })
-  if (!guarantee || guarantee.frozenAmount <= guarantee.deductedAmount) return
-  const freeze = await tx.walletFreezeLedger.findFirst({ where: { accountId, relatedType: 'order_guarantee_ledger', relatedId: guarantee.id, status: 'active' }, orderBy: { createdAt: 'desc' } })
-  const amount = guarantee.frozenAmount - guarantee.deductedAmount
-  await tx.orderGuaranteeLedger.update({ where: { id: guarantee.id }, data: { status: 'released', releasedAmount: { increment: amount }, operatedAt: new Date(), operationRemark: '无损坏无异常，还车验收完成立即释放' } })
-  if (freeze) await tx.walletFreezeLedger.update({ where: { id: freeze.id }, data: { status: 'released', remainingAmount: 0, releasedAmount: { increment: amount }, releaseReason: '无损坏无异常，还车验收完成立即释放', operatedAt: new Date() } })
-  await creditWalletFunding(tx, { accountId, fundingType: FUNDING_TYPES.PRINCIPAL, amount, sourceType: 'order_guarantee_release', sourceId: guarantee.id, refundable: false, description: `订单 ${orderNo} 车辆保证金释放`, relatedType: 'order_guarantee_ledger', relatedId: guarantee.id })
-  const account = await tx.account.findUniqueOrThrow({ where: { id: accountId }, select: { balance: true } })
-  await createWalletTransaction(tx, { accountId, type: 'INCOME', source: 'REFUND', status: 'success', amount, balanceAfter: account.balance, description: `订单 ${orderNo} 车辆保证金释放`, relatedType: 'order_guarantee_ledger', relatedId: guarantee.id })
+  if (!guarantee || guarantee.frozenAmount <= 0) return
+  const amount = guarantee.frozenAmount
+  const refund = await queueOrderGuaranteeRefund(tx, { guaranteeId: guarantee.id, accountId, amount, reason: `订单 ${orderNo} 车辆保证金原路退款` })
+  await tx.orderGuaranteeLedger.update({ where: { id: guarantee.id }, data: { status: refund ? 'refund_pending' : 'manual_refund_review', operatedAt: new Date(), operationRemark: refund ? '无损坏无异常，已创建原支付渠道退款待审核' : '未找到原支付单，需财务人工核查退款' } })
 }
 
 export function buildFulfillmentCompletionMetrics(completionResult?: FulfillmentCompletionResultForWrite) {
@@ -672,6 +668,27 @@ export async function syncFulfillmentOrderAfterTaskCompletion(
   const orderTask = requireOrderBackedTask(task)
 
   if (orderTask.taskType === 'pickup' && orderTask.order.status !== 'in_use') {
+    const order = orderTask.order
+    const current = await tx.$queryRaw<Array<{ status: string }>>`SELECT status FROM \`Order\` WHERE id = ${order.id} FOR UPDATE`
+    if (current[0]?.status !== 'ready') throw createServiceError(409, '订单当前不处于待取车状态，不能交车')
+    const contract = await tx.electronicContract.findFirst({ where: { businessType: 'rental', businessId: order.id, status: { in: ['signed', 'preserved'] } }, orderBy: { version: 'desc' } })
+    if (!contract) throw createServiceError(409, '租赁主合同尚未完成签署，不能交车')
+    const frozenLedgers = await tx.orderGuaranteeLedger.findMany({
+      where: { orderId: order.id, accountId: order.accountId, guaranteeType: { in: [...RENTAL_GUARANTEE_TYPES] }, status: 'frozen' }
+    })
+    const receipts = await tx.businessOnlinePayment.findMany({
+      where: { businessType: 'order_guarantee', businessId: { in: frozenLedgers.map(row => row.id) }, accountId: order.accountId, status: 'success', provider: { in: ['wechat', 'alipay'] } },
+      select: { businessId: true, amount: true }
+    })
+    for (const type of RENTAL_GUARANTEE_TYPES) {
+      const required = guaranteeAmountFromSnapshot(order.pricingSnapshot ?? null, type)
+      if (required === null) throw createServiceError(409, '订单缺少保证金快照，请先核查订单')
+      const paid = frozenLedgers.some(row => row.guaranteeType === type && row.amount === required && row.frozenAmount === required &&
+        receipts.some(receipt => receipt.businessId === row.id && receipt.amount === required))
+      if (required > 0 && !paid) {
+        throw createServiceError(409, '车辆保证金和违章保证金必须全部足额支付后才能交车')
+      }
+    }
     await tx.order.update({
       where: { id: orderTask.order.id },
       data: {
@@ -711,6 +728,14 @@ export async function syncFulfillmentOrderAfterTaskCompletion(
       if (hasDamage) {
         await createOrReuseOrderTask(tx, { orderId: orderTask.order.id, taskType: 'repair', dueAt: new Date(), assigneeId: orderTask.assigneeId, operatorId: orderTask.createdById ?? orderTask.assigneeId ?? null, note: '还车验收发现车损，进入维修处理' })
       }
+      return
+    }
+    const pendingIncidentTopUps = await tx.orderIncidentTopUp.count({
+      where: { orderId: orderTask.order.id, status: 'pending' }
+    })
+    if (pendingIncidentTopUps > 0) {
+      await tx.order.update({ where: { id: orderTask.order.id }, data: { status: 'settled_pending_payment' } })
+      await createOrderStatusLog(tx, orderTask.order.id, 'settled_pending_payment', '异常补款尚未付清，订单保持待补款状态，不能完成')
       return
     }
     await releaseRentalGuaranteeAfterClean(tx, orderTask.order.id, orderTask.order.orderNo, orderTask.order.accountId)

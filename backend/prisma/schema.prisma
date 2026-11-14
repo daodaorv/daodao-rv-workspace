@@ -19,6 +19,9 @@ model Account {
   id                                      String                                @id @default(cuid())
   phone                                   String                                @unique
   passwordHash                            String @db.LongText
+  paymentPasswordHash                    String? @db.LongText
+  paymentPasswordFailedAttempts          Int @default(0)
+  paymentPasswordLockedUntil             DateTime?
   nickname                                String @db.LongText
   avatarAssetId                           String?                               @unique
   avatarAsset                             FileAsset?                            @relation("AccountAvatar", fields: [avatarAssetId], references: [id], onDelete: SetNull)
@@ -1498,6 +1501,9 @@ model Order {
   serviceFee                Int                                   @default(0)
   couponId                  String? @db.LongText
   remarks                   String? @db.LongText
+  rentalNoticeVersion      String? @db.VarChar(40)
+  rentalNoticeAcceptedAt   DateTime?
+  rentalNoticeAcceptedById String? @db.LongText
   contactName               String @db.LongText
   contactPhone              String @db.LongText
   contactIdCard             String? @db.LongText
@@ -3240,28 +3246,6 @@ model VehicleAcceptanceSignature {
   @@unique([acceptanceId, version, role])
 }
 
-model VehicleAcceptancePaper {
-  id               String                       @id @default(cuid())
-  acceptanceId     String
-  version          Int
-  contentHash      String @db.LongText
-  roles            Json
-  assetIds         Json
-  signedAt         DateTime
-  originalLocation String @db.LongText
-  pageCount        Int
-  status           String                       @default("pending")
-  submittedById    String @db.LongText
-  reviewedById     String? @db.LongText
-  reviewNote       String? @db.LongText
-  reviewedAt       DateTime?
-  createdAt        DateTime                     @default(now())
-  acceptance       VehicleAcceptance            @relation(fields: [acceptanceId], references: [id], onDelete: Restrict)
-  signatures       VehicleAcceptanceSignature[]
-
-  @@index([acceptanceId, version, status])
-}
-
 model FileAsset {
   id              String               @id @default(cuid())
   kind            String
@@ -4459,3 +4443,24 @@ model HolidayCalendarYear {
   items     Json
   fetchedAt DateTime @default(now())
 }
+model VehicleAcceptancePaper {
+  id               String                       @id @default(cuid())
+  acceptanceId     String
+  version          Int
+  contentHash      String @db.LongText
+  roles            Json
+  assetIds         Json
+  signedAt         DateTime
+  originalLocation String @db.LongText
+  pageCount        Int
+  status           String                       @default("pending")
+  submittedById    String @db.LongText
+  reviewedById     String? @db.LongText
+  reviewNote       String? @db.LongText
+  reviewedAt       DateTime?
+  createdAt        DateTime                     @default(now())
+  acceptance       VehicleAcceptance            @relation(fields: [acceptanceId], references: [id], onDelete: Restrict)
+  signatures       VehicleAcceptanceSignature[]
+  @@index([acceptanceId, version, status])
+}
+

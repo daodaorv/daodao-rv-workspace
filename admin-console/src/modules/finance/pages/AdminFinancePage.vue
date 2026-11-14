@@ -84,10 +84,31 @@
       </el-tab-pane>
 
       <el-tab-pane label="保证金台账">
-        <section class="tab-actions">
-          <el-button type="primary" :disabled="!canRunFinanceAction('finance.guarantees.manage')" @click="openGuaranteeDialog()">新增保证金</el-button>
-        </section>
         <el-table v-loading="loading" :data="guarantees" row-key="id" border empty-text="暂无保证金台账">
+          <el-table-column type="expand" width="46">
+            <template #default="{ row }">
+              <div class="guarantee-refund-panel">
+                <div class="guarantee-refund-title">原支付渠道退款记录</div>
+                <el-empty v-if="!row.refunds.length" description="暂无原路退款记录" :image-size="48" />
+                <div v-for="refund in row.refunds" :key="refund.id" class="guarantee-refund-row">
+                  <div class="guarantee-refund-meta">
+                    <strong>{{ refund.refundNo }}</strong>
+                    <span>支付单 {{ refund.paymentNo }}</span>
+                    <span>{{ refund.provider === 'wechat' ? '微信支付' : refund.provider === 'alipay' ? '支付宝' : '其他渠道' }}</span>
+                    <span>{{ formatAmount(refund.amount) }}</span>
+                    <el-tag size="small" :type="getStatusTagType(refund.status)">{{ statusText(refund.status) }}</el-tag>
+                  </div>
+                  <div class="guarantee-refund-reason">原因：{{ refund.reason || '--' }}</div>
+                  <div v-if="refund.failureMessage" class="guarantee-refund-reason">处理说明：{{ refund.failureMessage }}</div>
+                  <div class="guarantee-refund-actions">
+                    <el-button v-if="refund.status === 'PENDING_REVIEW'" size="small" type="primary" @click="reviewGuaranteeRefund(row, refund, 'approve')">同意原路退款</el-button>
+                    <el-button v-if="refund.status === 'PENDING_REVIEW'" size="small" type="danger" @click="reviewGuaranteeRefund(row, refund, 'reject')">拒绝并填写原因</el-button>
+                    <el-button v-if="['PROCESSING', 'SUBMITTING', 'ABNORMAL'].includes(refund.status)" size="small" @click="refreshGuaranteeRefund(row, refund)">查询渠道状态</el-button>
+                  </div>
+                </div>
+              </div>
+            </template>
+          </el-table-column>
           <el-table-column prop="guaranteeNo" label="台账号" min-width="160" />
           <el-table-column prop="orderNo" label="订单" min-width="150" />
           <el-table-column label="类型" min-width="130">
@@ -113,26 +134,6 @@
           <el-table-column prop="reason" label="原因" min-width="220" />
           <el-table-column label="用户" min-width="150">
             <template #default="{ row }">{{ getRecordText(row.customer, 'phone') }}</template>
-          </el-table-column>
-          <el-table-column label="操作" fixed="right" min-width="190">
-            <template #default="{ row }">
-              <el-button
-                size="small"
-                type="success"
-                :disabled="!isGuaranteeActionable(row) || !canRunFinanceAction('finance.guarantees.manage')"
-                @click="openGuaranteeActionDialog(row, 'release')"
-              >
-                释放
-              </el-button>
-              <el-button
-                size="small"
-                type="warning"
-                :disabled="!isGuaranteeActionable(row) || !canRunFinanceAction('finance.guarantees.manage')"
-                @click="openGuaranteeActionDialog(row, 'deduct')"
-              >
-                扣减
-              </el-button>
-            </template>
           </el-table-column>
         </el-table>
       </el-tab-pane>
@@ -687,40 +688,6 @@
       </template>
     </el-dialog>
 
-    <el-dialog v-model="guaranteeDialogVisible" title="新增保证金台账" width="460px">
-      <div class="form-grid">
-        <el-input v-model="guaranteeForm.orderNo" placeholder="订单号" />
-        <el-select v-model="guaranteeForm.guaranteeType" placeholder="保证金类型">
-          <el-option label="租车押金" value="rental_deposit" />
-          <el-option label="违章保证金" value="violation_deposit" />
-        </el-select>
-        <el-input-number v-model="guaranteeForm.amount" :min="0" :precision="2" :step="100" />
-        <el-input v-model="guaranteeForm.reason" type="textarea" :rows="3" placeholder="冻结原因" />
-      </div>
-      <template #footer>
-        <el-button @click="guaranteeDialogVisible = false">取消</el-button>
-        <el-button type="primary" :loading="guaranteeSubmitting" @click="submitGuarantee">提交</el-button>
-      </template>
-    </el-dialog>
-
-    <el-dialog v-model="guaranteeActionDialogVisible" :title="guaranteeActionTitle" width="420px">
-      <div class="form-grid">
-        <el-input :model-value="selectedGuarantee?.guaranteeNo || ''" readonly placeholder="台账号" />
-        <el-input-number
-          v-model="guaranteeActionForm.amount"
-          :min="0"
-          :max="selectedGuarantee?.frozenAmount || undefined"
-          :precision="2"
-          :step="100"
-        />
-        <el-input v-model="guaranteeActionForm.remark" type="textarea" :rows="3" placeholder="操作备注" />
-      </div>
-      <template #footer>
-        <el-button @click="guaranteeActionDialogVisible = false">取消</el-button>
-        <el-button type="primary" :loading="guaranteeActionSubmitting" @click="submitGuaranteeAction">确认</el-button>
-      </template>
-    </el-dialog>
-
     <el-dialog v-model="inviteRewardDialogVisible" title="邀请奖励结算" width="420px">
       <div class="form-grid">
         <el-input :model-value="selectedInviteReward?.id || ''" readonly placeholder="奖励记录" />
@@ -762,15 +729,14 @@ import {
   ElTag
 } from 'element-plus'
 import {
-  actionAdminFinanceGuarantee,
   createAdminFinanceChannelReconciliationAdjustment,
   createAdminFinanceChannelReconciliationDiff,
-  createAdminFinanceGuarantee,
   createAdminFinanceRefund,
   downloadAdminFinanceReconciliationFile,
   exportAdminFinanceReconciliation,
   fetchAdminFinanceOperatingReport,
   fetchAdminFinanceGuarantees,
+  refreshAdminFinanceGuaranteeRefund,
   fetchAdminFinanceInviteRewards,
   fetchAdminFinancePaymentDetail,
   fetchAdminFinancePayments,
@@ -779,15 +745,14 @@ import {
   createAdminWalletRecharge,
   createAdminWalletReversal,
   reviewAdminFinanceChannelReconciliationDifference,
+  reviewAdminFinanceGuaranteeRefund,
   reviewAdminFinanceRefund,
   settleAdminFinanceInviteReward
 } from '@/api/finance'
-import type { AdminFinanceGuaranteeAction, AdminFinanceGuaranteeRecord, AdminFinanceGuaranteeType, AdminFinanceChannelReconciliationDiffPayload, AdminFinanceChannelReconciliationDifference, AdminFinanceOperatingReportPayload, AdminFinancePaymentDetailPayload, AdminFinancePaymentRecord, AdminFinanceReconciliationExportPayload, AdminFinanceReconciliationRow, AdminFinanceRefundRecord, AdminWalletTransactionRecord } from '@/api/types/finance'
+import type { AdminFinanceGuaranteeRecord, AdminFinanceGuaranteeRefundRecord, AdminFinanceChannelReconciliationDiffPayload, AdminFinanceChannelReconciliationDifference, AdminFinanceOperatingReportPayload, AdminFinancePaymentDetailPayload, AdminFinancePaymentRecord, AdminFinanceReconciliationExportPayload, AdminFinanceReconciliationRow, AdminFinanceRefundRecord, AdminWalletTransactionRecord } from '@/api/types/finance'
 import type { AdminInviteRewardRecord } from '@/api/types/marketing'
 import { useAuthStore } from '@/stores/auth'
 import {
-  buildFinanceGuaranteeActionPlan,
-  buildFinanceGuaranteeCreatePlan,
   buildFinanceInviteRewardSettlementPlan,
   buildFinanceOperatingReportQueryPlan,
   buildFinanceRefundCreatePlan,
@@ -799,9 +764,6 @@ import {
   FINANCE_REFUND_CREATE_SECOND_CONFIRM_TEXT,
   FINANCE_REFUND_APPROVE_SECOND_CONFIRM_TEXT,
   FINANCE_REFUND_REJECT_SECOND_CONFIRM_TEXT,
-  FINANCE_GUARANTEE_CREATE_SECOND_CONFIRM_TEXT,
-  FINANCE_GUARANTEE_DEDUCT_SECOND_CONFIRM_TEXT,
-  FINANCE_GUARANTEE_RELEASE_SECOND_CONFIRM_TEXT,
   buildReconciliationExportPlan,
   evaluateFinanceLoad,
   normalizeFinanceGuaranteeListPayload,
@@ -827,12 +789,8 @@ const channelDiffResult = ref<AdminFinanceChannelReconciliationDiffPayload | nul
 const loading = ref(false)
 const detailDrawerVisible = ref(false)
 const refundDialogVisible = ref(false)
-const guaranteeDialogVisible = ref(false)
-const guaranteeActionDialogVisible = ref(false)
 const inviteRewardDialogVisible = ref(false)
 const refundSubmitting = ref(false)
-const guaranteeSubmitting = ref(false)
-const guaranteeActionSubmitting = ref(false)
 const inviteRewardSubmitting = ref(false)
 const walletAdjustmentSubmitting = ref(false)
 const walletRechargeDialogVisible = ref(false)
@@ -928,31 +886,8 @@ const emptyOperatingReport: AdminFinanceOperatingReportPayload = {
 const operatingReport = ref<AdminFinanceOperatingReportPayload>(normalizeFinanceOperatingReportPayload(emptyOperatingReport))
 const refundForm = ref<{ paymentNo: string; amount: number; reason: string; feeItems: Array<{ id: string; feeType: string; name: string; orderAmount: number; refundAmount: number; excludeFromCommission: boolean }> }>({ paymentNo: '', amount: 0, reason: '', feeItems: [] })
 const refundFeeTotal = computed(() => refundForm.value.feeItems.reduce((sum, item) => sum + Number(item.refundAmount || 0), 0))
-const guaranteeForm = ref<{
-  orderNo: string
-  guaranteeType: AdminFinanceGuaranteeType
-  amount: number
-  reason: string
-}>({
-  orderNo: '',
-  guaranteeType: 'rental_deposit',
-  amount: 0,
-  reason: ''
-})
-const selectedGuarantee = ref<AdminFinanceGuaranteeRecord | null>(null)
 const selectedInviteReward = ref<AdminInviteRewardRecord | null>(null)
 const inviteRewardSettleReason = ref('')
-const guaranteeActionForm = ref<{
-  id: string
-  action: AdminFinanceGuaranteeAction
-  amount: number
-  remark: string
-}>({
-  id: '',
-  action: 'release',
-  amount: 0,
-  remark: ''
-})
 const exportFilters = ref({ from: '', to: '', status: 'all', paymentMethod: 'all' })
 const channelDiffForm = ref({
   provider: 'balance',
@@ -960,10 +895,6 @@ const channelDiffForm = ref({
   channelStatementCsv: ''
 })
 const operatingReportFilters = ref(createDefaultOperatingReportFilters())
-
-const guaranteeActionTitle = computed(() =>
-  guaranteeActionForm.value.action === 'deduct' ? '扣减保证金' : '释放保证金'
-)
 
 function canRunFinanceAction(actionCode: string) {
   return authStore.hasPermission(actionCode)
@@ -1005,6 +936,46 @@ function createDefaultOperatingReportFilters() {
     to,
     cityId: 'all',
     storeId: 'all'
+  }
+}
+
+async function reviewGuaranteeRefund(row: AdminFinanceGuaranteeRecord, refund: AdminFinanceGuaranteeRefundRecord, action: 'approve' | 'reject') {
+  let remark = action === 'approve' ? '财务确认保证金原路退款' : ''
+  if (action === 'reject') {
+    try {
+      const result = await ElMessageBox.prompt('请输入拒绝原因', '拒绝保证金退款', {
+        inputPattern: /\\S+/,
+        inputErrorMessage: '拒绝原因不能为空',
+        confirmButtonText: '确认拒绝',
+        cancelButtonText: '取消'
+      })
+      remark = result.value.trim()
+    } catch {
+      return
+    }
+  } else {
+    try {
+      await ElMessageBox.confirm(`确认同意保证金退款 ${formatAmount(refund.amount)}？`, '同意原路退款', { confirmButtonText: '同意退款', cancelButtonText: '取消', type: 'warning' })
+    } catch {
+      return
+    }
+  }
+  try {
+    await reviewAdminFinanceGuaranteeRefund({ guaranteeId: row.id, refundNo: refund.refundNo, action, remark })
+    ElMessage.success(action === 'approve' ? '已同意原路退款' : '已拒绝保证金退款')
+    await loadAll()
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '保证金退款审核失败')
+  }
+}
+
+async function refreshGuaranteeRefund(row: AdminFinanceGuaranteeRecord, refund: AdminFinanceGuaranteeRefundRecord) {
+  try {
+    await refreshAdminFinanceGuaranteeRefund({ guaranteeId: row.id, refundNo: refund.refundNo })
+    ElMessage.success('渠道退款状态已刷新')
+    await loadAll()
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '渠道退款状态查询失败')
   }
 }
 
@@ -1106,21 +1077,6 @@ function normalizeRefundFeeItems(snapshot: unknown) {
   })
 }
 
-function openGuaranteeDialog(orderNo = '') {
-  if (!canRunFinanceAction('finance.guarantees.manage')) {
-    ElMessage.warning('缺少保证金操作权限')
-    return
-  }
-
-  guaranteeForm.value = {
-    orderNo,
-    guaranteeType: 'rental_deposit',
-    amount: 0,
-    reason: ''
-  }
-  guaranteeDialogVisible.value = true
-}
-
 async function submitRefund() {
   if (refundForm.value.feeItems.length && Math.abs(refundFeeTotal.value - Number(refundForm.value.amount || 0)) > 0.001) {
     ElMessage.warning('收费项退款合计必须等于退款金额')
@@ -1178,60 +1134,6 @@ async function submitRefund() {
     ElMessage.error(error instanceof Error ? error.message : '退款单创建失败')
   } finally {
     refundSubmitting.value = false
-  }
-}
-
-async function submitGuarantee() {
-  const basePlan = buildFinanceGuaranteeCreatePlan({
-    loading: guaranteeSubmitting.value,
-    ...guaranteeForm.value,
-    secondConfirmText: FINANCE_GUARANTEE_CREATE_SECOND_CONFIRM_TEXT,
-    permissionSet: authStore.permissionSet
-  })
-
-  if (basePlan.status !== 'ready') {
-    ElMessage.warning(getFinancePlanWarning(basePlan, '请填写完整保证金信息'))
-    return
-  }
-
-  let confirmed = false
-  try {
-    await ElMessageBox.confirm(
-      `该操作会冻结用户钱包余额 ${guaranteeForm.value.amount || 0} 元。请确认订单 ${guaranteeForm.value.orderNo || '-'} 的保证金冻结依据已核对。`,
-      '冻结保证金二次确认',
-      {
-        type: 'warning',
-        confirmButtonText: '确认冻结',
-        cancelButtonText: '取消'
-      }
-    )
-    confirmed = true
-  } catch {
-    return
-  }
-
-  const plan = buildFinanceGuaranteeCreatePlan({
-    loading: guaranteeSubmitting.value,
-    ...guaranteeForm.value,
-    secondConfirmText: confirmed ? FINANCE_GUARANTEE_CREATE_SECOND_CONFIRM_TEXT : '',
-    permissionSet: authStore.permissionSet
-  })
-
-  if (plan.status !== 'ready') {
-    ElMessage.warning(getFinancePlanWarning(plan, '请填写完整保证金信息'))
-    return
-  }
-
-  guaranteeSubmitting.value = true
-  try {
-    await createAdminFinanceGuarantee(plan.payload)
-    guaranteeDialogVisible.value = false
-    ElMessage.success('保证金台账已创建')
-    await loadAll()
-  } catch (error) {
-    ElMessage.error(error instanceof Error ? error.message : '保证金台账创建失败')
-  } finally {
-    guaranteeSubmitting.value = false
   }
 }
 
@@ -1296,26 +1198,6 @@ async function reviewRefund(row: AdminFinanceRefundRecord, action: 'approve' | '
   }
 }
 
-function isGuaranteeActionable(row: AdminFinanceGuaranteeRecord) {
-  return row.frozenAmount > 0 && !['released', 'deducted', 'cancelled'].includes(row.status)
-}
-
-function openGuaranteeActionDialog(row: AdminFinanceGuaranteeRecord, action: AdminFinanceGuaranteeAction) {
-  if (!canRunFinanceAction('finance.guarantees.manage')) {
-    ElMessage.warning('缺少保证金操作权限')
-    return
-  }
-
-  selectedGuarantee.value = row
-  guaranteeActionForm.value = {
-    id: row.id,
-    action,
-    amount: row.frozenAmount,
-    remark: ''
-  }
-  guaranteeActionDialogVisible.value = true
-}
-
 function isInviteRewardSettleable(row: AdminInviteRewardRecord) {
   return buildFinanceInviteRewardSettlementPlan({
     loading: false,
@@ -1359,67 +1241,6 @@ async function submitInviteRewardSettlement() {
     ElMessage.error(error instanceof Error ? error.message : '邀请奖励结算失败')
   } finally {
     inviteRewardSubmitting.value = false
-  }
-}
-
-async function submitGuaranteeAction() {
-  const action = guaranteeActionForm.value.action
-  const isDeduct = action === 'deduct'
-  const expectedSecondConfirmText = isDeduct
-    ? FINANCE_GUARANTEE_DEDUCT_SECOND_CONFIRM_TEXT
-    : FINANCE_GUARANTEE_RELEASE_SECOND_CONFIRM_TEXT
-  const basePlan = buildFinanceGuaranteeActionPlan({
-    loading: guaranteeActionSubmitting.value,
-    guarantee: selectedGuarantee.value,
-    ...guaranteeActionForm.value,
-    secondConfirmText: expectedSecondConfirmText,
-    permissionSet: authStore.permissionSet
-  })
-
-  if (basePlan.status !== 'ready') {
-    ElMessage.warning(getFinancePlanWarning(basePlan, '当前保证金台账不可操作'))
-    return
-  }
-
-  let confirmed = false
-  try {
-    await ElMessageBox.confirm(
-      `该操作会${isDeduct ? '扣减' : '释放'}保证金 ${guaranteeActionForm.value.amount || 0} 元。请确认台账 ${selectedGuarantee.value?.guaranteeNo || selectedGuarantee.value?.id || '-'} 已完成复核。`,
-      `${isDeduct ? '扣减' : '释放'}保证金二次确认`,
-      {
-        type: 'warning',
-        confirmButtonText: isDeduct ? '确认扣减' : '确认释放',
-        cancelButtonText: '取消'
-      }
-    )
-    confirmed = true
-  } catch {
-    return
-  }
-
-  const plan = buildFinanceGuaranteeActionPlan({
-    loading: guaranteeActionSubmitting.value,
-    guarantee: selectedGuarantee.value,
-    ...guaranteeActionForm.value,
-    secondConfirmText: confirmed ? expectedSecondConfirmText : '',
-    permissionSet: authStore.permissionSet
-  })
-
-  if (plan.status !== 'ready') {
-    ElMessage.warning(getFinancePlanWarning(plan, '当前保证金台账不可操作'))
-    return
-  }
-
-  guaranteeActionSubmitting.value = true
-  try {
-    await actionAdminFinanceGuarantee(plan.payload)
-    guaranteeActionDialogVisible.value = false
-    ElMessage.success(plan.payload.action === 'deduct' ? '保证金已扣减' : '保证金已释放')
-    await loadAll()
-  } catch (error) {
-    ElMessage.error(error instanceof Error ? error.message : '保证金操作失败')
-  } finally {
-    guaranteeActionSubmitting.value = false
   }
 }
 
@@ -1720,6 +1541,12 @@ onMounted(loadAll)
 .finance-page { min-width: 0; overflow-x: hidden; }
 .finance-page :deep(.el-tabs__content) { min-width: 0; overflow: visible; }
 .finance-page :deep(.el-table) { width: 100%; }
+.guarantee-refund-panel { display: grid; gap: 10px; padding: 12px 18px; background: #f8fafc; }
+.guarantee-refund-title { font-weight: 600; color: #1f2937; }
+.guarantee-refund-row { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid #e5e7eb; border-radius: 8px; background: #fff; }
+.guarantee-refund-meta, .guarantee-refund-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.guarantee-refund-meta { color: #4b5563; font-size: 13px; }
+.guarantee-refund-reason { color: #6b7280; font-size: 13px; }
 
 @media (max-width: 900px) {
   .finance-page .toolbar { grid-template-columns: 1fr; }

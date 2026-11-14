@@ -105,6 +105,18 @@
           </el-descriptions>
         </section>
 
+        <section class="detail-section">
+          <div class="section-header">
+            <h3>保证金明细</h3>
+            <span class="section-copy">保证金不使用钱包余额，按订单快照通过微信或支付宝处理。</span>
+          </div>
+          <el-descriptions :column="3" border>
+            <el-descriptions-item label="车辆保证金">{{ formatAmount(detail.vehicleDepositAmount ?? detail.paymentReconciliation?.depositAmount ?? 0) }}</el-descriptions-item>
+            <el-descriptions-item label="违章保证金">{{ formatAmount(detail.violationDepositAmount ?? detail.paymentReconciliation?.violationDepositAmount ?? 0) }}</el-descriptions-item>
+            <el-descriptions-item label="快照状态">{{ detail.guaranteeSnapshotStatus ?? '待核查' }}</el-descriptions-item>
+          </el-descriptions>
+        </section>
+
         <section v-if="detail.refundSummary?.items?.length" class="detail-section">
           <div class="section-header">
             <h3>退款摘要</h3>

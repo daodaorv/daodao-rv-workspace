@@ -150,6 +150,8 @@ async function createPendingOrderForInvited() {
       pickupTime: '2026-06-20 10:00:00',
       returnTime: '2026-06-22 10:00:00',
       insuranceType: 'basic',
+      rentalNoticeVersion: '2026.04.17',
+      rentalNoticeAccepted: true,
       couponId: '',
       remarks: 'invite first order settlement contract',
       contactInfo: {

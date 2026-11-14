@@ -94,7 +94,6 @@
             <el-option label="优惠券" value="COUPON" />
             <el-option label="免费服务" value="FREE_SERVICE" />
             <el-option label="优先预约" value="PRIORITY_BOOKING" />
-            <el-option label="押金减免" value="DEPOSIT_WAIVER" />
             <el-option label="专属客服" value="DEDICATED_SUPPORT" />
           </el-select>
           <el-select v-model="benefitStatusFilter" placeholder="状态" @change="loadMembershipData">
@@ -500,7 +499,6 @@
             <el-option label="优惠券" value="COUPON" />
             <el-option label="免费服务" value="FREE_SERVICE" />
             <el-option label="优先预约" value="PRIORITY_BOOKING" />
-            <el-option label="押金减免" value="DEPOSIT_WAIVER" />
             <el-option label="专属客服" value="DEDICATED_SUPPORT" />
           </el-select>
         </el-form-item>
@@ -690,7 +688,6 @@ const benefitTypeMap: Record<string, string> = {
   COUPON: '优惠券',
   FREE_SERVICE: '免费服务',
   PRIORITY_BOOKING: '优先预约',
-  DEPOSIT_WAIVER: '押金减免',
   DEDICATED_SUPPORT: '专属客服'
 }
 

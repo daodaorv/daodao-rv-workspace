@@ -99,7 +99,7 @@ let disposed = false
 const actionLabel = computed(() => actions.find(item => item.key === action.value)!.label)
 const statusLabel = (status: string) => ({ active: '可用', reserved: '业务预占', consumed: '已用完', frozen: '已冻结', revoked: '已撤销', expired: '已过期', needs_manual_review: '待人工复核' })[status] || '状态异常'
 const eventLabel = (event: string) => ({ issue: '发放', reserve: '预占', consume: '消耗', release: '释放', restore: '返还', freeze: '冻结', revoke: '撤销', expire: '过期' })[event] || '权益变更'
-const typeLabel = (type: string) => ({ DISCOUNT: '租金折扣', COUPON: '优惠券', FREE_SERVICE: '免费服务', DEPOSIT_WAIVER: '押金减免', PRIORITY_BOOKING: '优先预约', DEDICATED_SUPPORT: '专属客服' })[type] || '其他权益'
+const typeLabel = (type: string) => ({ DISCOUNT: '租金折扣', COUPON: '优惠券', FREE_SERVICE: '免费服务', PRIORITY_BOOKING: '优先预约', DEDICATED_SUPPORT: '专属客服' })[type] || '其他权益'
 function formatDate(value?: string | null) { return value ? new Date(value).toLocaleDateString('zh-CN') : '长期有效' }
 function available(right: Right, operation: Action) {
   if (right.accountId !== props.accountId || !Number.isInteger(right.version)) return false

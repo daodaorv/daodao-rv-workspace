@@ -90,27 +90,34 @@ export function registerAftersalePostV1OrdersRenewalsByIdReviewRoute(app: Fastif
     const { id } = request.params as { id: string }
     const body = reviewRenewalSchema.parse(request.body)
     const renewal = await findRenewalOrThrow(app, id)
-    const nextStatus = body.action === 'approve' ? 'approved' : 'rejected'
+    const nextStatus = body.action === 'approve' ? 'pending_payment' : 'rejected'
 
-    if (!['pending_payment', 'pending', 'submitted'].includes(renewal.status)) {
+    if (!['pending', 'submitted'].includes(renewal.status)) {
       throw createHttpError(409, 'renewal is not reviewable')
     }
 
     const updated = await app.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM \`Order\` WHERE id = ${renewal.orderId} FOR UPDATE`
+      const currentOrder = await tx.order.findUnique({ where: { id: renewal.orderId }, select: { id: true, status: true, vehicleId: true, returnTime: true, orderNo: true } })
+      if (!currentOrder || !['ready', 'in_use'].includes(currentOrder.status) || currentOrder.returnTime.getTime() !== renewal.originalReturnTime.getTime()) {
+        throw createHttpError(409, '订单状态或还车时间已变化，请重新核对续租申请')
+      }
+      const overlapping = await tx.order.findFirst({
+        where: {
+          vehicleId: currentOrder.vehicleId,
+          id: { not: renewal.orderId },
+          status: { notIn: ['cancelled', 'refunded', 'completed'] },
+          pickupTime: { lt: renewal.newReturnTime },
+          returnTime: { gt: renewal.originalReturnTime }
+        },
+        select: { id: true }
+      })
+      if (overlapping) throw createHttpError(409, '续租区间与后续订单冲突，无法确认')
       const updatedRenewal = await tx.orderExtensionRequest.update({
         where: { id },
         data: { status: nextStatus },
         include: renewalInclude
       })
-
-      if (body.action === 'approve') {
-        await tx.order.update({
-          where: { id: renewal.orderId },
-          data: {
-            returnTime: renewal.newReturnTime
-          }
-        })
-      }
 
       await tx.orderStatusLog.create({
         data: {
@@ -118,8 +125,8 @@ export function registerAftersalePostV1OrdersRenewalsByIdReviewRoute(app: Fastif
           status: renewal.order.status,
           message:
             body.action === 'approve'
-              ? `Renewal ${renewal.extensionNo} approved${body.remark ? `: ${body.remark}` : ''}`
-              : `Renewal ${renewal.extensionNo} rejected${body.remark ? `: ${body.remark}` : ''}`
+              ? `续租申请 ${renewal.extensionNo} 已确认，等待用户在30分钟内支付${body.remark ? `：${body.remark}` : ''}`
+              : `续租申请 ${renewal.extensionNo} 已驳回${body.remark ? `：${body.remark}` : ''}`
         }
       })
 
@@ -139,7 +146,7 @@ export function registerAftersalePostV1OrdersRenewalsByIdReviewRoute(app: Fastif
       } as Prisma.InputJsonValue,
       after: {
         status: updated.status,
-        orderReturnTime: body.action === 'approve' ? renewal.newReturnTime.toISOString() : renewal.order.returnTime.toISOString()
+        orderReturnTime: renewal.order.returnTime.toISOString()
       } as Prisma.InputJsonValue,
       metadata: {
         action: body.action,

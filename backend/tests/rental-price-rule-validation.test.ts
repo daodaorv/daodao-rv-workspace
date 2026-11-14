@@ -3,12 +3,12 @@ import { rentalPriceRuleSchema } from '../src/routes/admin-rental-pricing.js'
 import { resolveAdminActionCode } from '../src/routes/admin-action-permissions.js'
 
 const rule = { name: '国庆调价', kind: 'time_factor', factorBasisPoints: 12000, amountCents: null,
-  startDate: '2026-10-01', endDate: '2026-10-07', cityId: null, brandModelProfileId: null, vehicleId: null,
+  startDate: '2026-10-01', endDate: '2026-10-07', targets: [],
   active: true, reason: '国庆价格' }
 
 it('拒绝无效日期、逆序范围与不匹配的费用对象', () => {
   expect(rentalPriceRuleSchema.safeParse(rule).success).toBe(true)
-  for (const change of [{ startDate: '2026-02-30' }, { endDate: '2026-09-30' }, { kind: 'city' }, { cityId: 'city-1' }]) {
+  for (const change of [{ startDate: '2026-02-30' }, { endDate: '2026-09-30' }, { kind: 'city' }, { targets: [{ cityId: 'city-1', storeId: null, brandModelProfileId: null, vehicleId: null }] }]) {
     expect(rentalPriceRuleSchema.safeParse({ ...rule, ...change }).success).toBe(false)
   }
 })

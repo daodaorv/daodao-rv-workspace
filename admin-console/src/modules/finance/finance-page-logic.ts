@@ -196,6 +196,16 @@ function normalizeGuaranteePayload(value: unknown): AdminFinanceGuaranteeRecord 
     order: normalizeRecord(source.order),
     customer: normalizeRecord(source.customer),
     operator: isRecord(source.operator) ? source.operator : null
+    , refunds: Array.isArray(source.refunds) ? source.refunds.map((item) => {
+      const refund = isRecord(item) ? item : {}
+      return {
+        id: normalizeString(refund.id), refundNo: normalizeString(refund.refundNo), paymentNo: normalizeString(refund.paymentNo),
+        provider: normalizeString(refund.provider), amount: normalizeNumber(refund.amount), reason: normalizeString(refund.reason),
+        status: normalizeString(refund.status), reviewedAt: normalizeString(refund.reviewedAt), reviewedById: normalizeString(refund.reviewedById),
+        channelRefundNo: normalizeString(refund.channelRefundNo), failureMessage: normalizeString(refund.failureMessage),
+        submittedAt: normalizeString(refund.submittedAt), succeededAt: normalizeString(refund.succeededAt), createdAt: normalizeString(refund.createdAt)
+      }
+    }).filter((item) => Boolean(item.id)) : []
   }
 }
 

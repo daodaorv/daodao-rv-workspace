@@ -113,6 +113,9 @@ export interface OrderRecord {
     depositAmount: number
     violationDepositAmount: number
   }
+  vehicleDepositAmount?: number
+  violationDepositAmount?: number
+  guaranteeSnapshotStatus?: string
   vehicleId?: string
   vehicleName?: string
   vehicleBrand?: string

@@ -804,7 +804,7 @@ describe('order detail page flow guards', () => {
       )
     ).toEqual({
       currentStatus: 'paid',
-      currentLabel: '已支付',
+      currentLabel: '已支付，待确认',
       nextLabel: '确认订单并生成取车交付记录',
       helper: '请先核实车辆库存；库存确认与用户支付相互独立，确认后再衔接取车交付记录。',
       severity: 'primary'

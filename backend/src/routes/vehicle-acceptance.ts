@@ -345,8 +345,7 @@ export async function registerCustomerAcceptanceRoutes(app: FastifyInstance) {
     const record = await app.prisma.vehicleAcceptance.findUnique({ where: { taskId } })
     if (!record || !['awaiting_signatures', 'completed', 'disputed'].includes(record.status)) throw createHttpError(404, '验收单尚未开放确认')
     const signed = await app.prisma.vehicleAcceptanceSignature.count({ where: { acceptanceId: record.id, version: record.version, role: 'customer' } }) > 0
-    const paperEvidence = await app.prisma.vehicleAcceptancePaper.findMany({ where: { acceptanceId: record.id, version: record.version, status: 'approved' }, select: { id: true, assetIds: true, signedAt: true, pageCount: true, roles: true } })
-    return success({ taskNo: task.taskNo, action: task.taskType, orderId: task.orderId, version: record.version, contentHash: record.contentHash, content: record.content, status: record.status, signed, paperEvidence })
+    return success({ taskNo: task.taskNo, action: task.taskType, orderId: task.orderId, version: record.version, contentHash: record.contentHash, content: record.content, status: record.status, signed })
   })
   app.get('/v1/vehicle-acceptances/:taskId/paper/:paperId/photos/:assetId', { preHandler: [app.authenticate] }, async (request, reply) => {
     const { taskId, paperId, assetId } = z.object({ taskId: z.string().min(1), paperId: z.string().min(1), assetId: z.string().min(1) }).parse(request.params)

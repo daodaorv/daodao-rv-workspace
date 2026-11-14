@@ -37,6 +37,7 @@ export interface WithdrawParams extends Record<string, unknown> {
   amount: number
   accountType: WalletWithdrawalAccountType
   accountInfo: string
+  paymentPassword: string
 }
 
 export interface WalletTransactionsPayload {
@@ -188,9 +189,9 @@ export function getWalletRecharges(params: { page?: number; pageSize?: number } 
   return get<{ items: WalletRechargeRecord[]; total: number; page: number; pageSize: number; hasMore: boolean }>('/v1/wallet/recharges', { page: params.page ?? 1, pageSize: params.pageSize ?? 20 }).then((response) => response.data)
 }
 
-export function requestWalletRechargeRefund(paymentNo: string, reason: string): Promise<WalletRechargeRefundRequest> {
+export function requestWalletRechargeRefund(paymentNo: string, reason: string, paymentPassword: string): Promise<WalletRechargeRefundRequest> {
   const idempotencyKey = `wallet-recharge-refund-${paymentNo}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
-  return request<WalletRechargeRefundRequest>({ url: '/v1/business-payments/refunds', method: 'POST', data: { paymentNo, reason }, header: { 'idempotency-key': idempotencyKey } }).then((response) => response.data)
+  return request<WalletRechargeRefundRequest>({ url: '/v1/business-payments/refunds', method: 'POST', data: { paymentNo, reason, paymentPassword }, header: { 'idempotency-key': idempotencyKey } }).then((response) => response.data)
 }
 
 export const getWalletBalance = getWalletSummary

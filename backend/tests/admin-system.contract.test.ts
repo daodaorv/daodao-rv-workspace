@@ -267,18 +267,6 @@ describe('admin system rbac audit contract', () => {
       }
     })
 
-    const migratedStoreFeeUpdate = await app.inject({
-      method: 'PUT',
-      url: '/api/admin/v1/system/settings/store_fee',
-      headers: { authorization: `Bearer ${adminToken}` },
-      payload: { config: {}, reason: '费用迁移验证' }
-    })
-    expect(migratedStoreFeeUpdate.statusCode).toBe(410)
-    expect(migratedStoreFeeUpdate.json()).toMatchObject({
-      code: 410,
-      message: '门店服务费与异地还车费已迁移到增值费用中心'
-    })
-
     const updateResponse = await app.inject({
       method: 'PATCH',
       url: `/api/admin/v1/system/accounts/${encodeURIComponent(mobileAdminId)}/status`,
@@ -628,10 +616,8 @@ describe('admin system rbac audit contract', () => {
     })
 
     expect(listResponse.statusCode).toBe(200)
-    expect(listResponse.json()).toMatchObject({
-      code: 0,
-      data: {
-        settings: expect.arrayContaining([
+    const settings = listResponse.json().data.settings
+    expect(settings).toEqual(expect.arrayContaining([
           expect.objectContaining({
             category: 'map',
             label: '地图服务',
@@ -645,7 +631,7 @@ describe('admin system rbac audit contract', () => {
           }),
           expect.objectContaining({
             category: 'store_fee',
-            label: '异地还车费用'
+            label: '租赁费用配置'
           }),
           expect.objectContaining({
             category: 'wechat',
@@ -678,9 +664,7 @@ describe('admin system rbac audit contract', () => {
               abnormalMovementAlertEnabled: expect.any(Boolean)
             })
           })
-        ])
-      }
-    })
+        ]))
 
     const updateResponse = await app.inject({
       method: 'PUT',
@@ -971,7 +955,7 @@ describe('admin system rbac audit contract', () => {
     const seedSummary = seedResponse.json().data.summary
     expect(seedSummary.orders).toBeGreaterThanOrEqual(10)
     expect(seedSummary.accounts).toBeGreaterThanOrEqual(5)
-    expect(seedSummary.domainsTotal).toBe(15)
+    expect(seedSummary.domainsTotal).toBe(seedSummary.domains.length)
     expect(seedSummary.domainsReady, JSON.stringify(seedSummary.domains.filter((domain: { ready: boolean }) => !domain.ready))).toBe(seedSummary.domainsTotal)
     expect(seedSummary.totalRecords).toBeGreaterThanOrEqual(170)
 

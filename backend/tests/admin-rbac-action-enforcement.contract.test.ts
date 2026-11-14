@@ -487,19 +487,23 @@ describe('admin rbac backend action enforcement contract', () => {
     expectActionForbidden(refundCreateResponse)
 
     const guaranteeResponse = await app.inject({
-      method: 'POST',
-      url: '/api/admin/v1/finance/guarantees',
+      method: 'PATCH',
+      url: '/api/admin/v1/finance/guarantees/MISSING_GUARANTEE/refunds/MISSING_REFUND/review',
       headers: {
         authorization: `Bearer ${limitedToken}`
       },
       payload: {
-        orderNo: 'MISSING_ORDER_FOR_PERMISSION_TEST',
-        guaranteeType: 'rental_deposit',
-        amount: 1,
-        reason: '权限测试保证金'
+        action: 'reject',
+        remark: '权限测试保证金'
       }
     })
     expectActionForbidden(guaranteeResponse)
+    const refreshGuaranteeResponse = await app.inject({
+      method: 'POST',
+      url: '/api/admin/v1/finance/guarantees/MISSING_GUARANTEE/refunds/MISSING_REFUND/refresh',
+      headers: { authorization: `Bearer ${limitedToken}` }
+    })
+    expectActionForbidden(refreshGuaranteeResponse)
 
     const reconciliationResponse = await app.inject({
       method: 'GET',
@@ -529,6 +533,61 @@ describe('admin rbac backend action enforcement contract', () => {
     expect(businessValidationResponse.json().message).not.toBe('admin action permission required')
   })
 
+  it('limits finance guarantee lists and refund reviews to the administrator order stores', async () => {
+    await setLimitedPermissions(['dashboard.view', 'finance.view', 'finance.guarantees.manage'])
+    const order = await prisma.order.findUniqueOrThrow({ where: { id: seededOrderId } })
+    const guarantee = await prisma.orderGuaranteeLedger.create({
+      data: {
+        guaranteeNo: 'RBAC_FINANCE_GUARANTEE', orderId: order.id, orderNo: order.orderNo,
+        accountId: order.accountId, guaranteeType: 'rental_deposit', amount: 100,
+        frozenAmount: 100, status: 'refund_pending', reason: '保证金范围测试'
+      }
+    })
+    const payment = await prisma.businessOnlinePayment.create({
+      data: {
+        paymentNo: 'RBAC_FINANCE_PAYMENT', businessType: 'order_guarantee', businessId: guarantee.id,
+        accountId: order.accountId, provider: 'wechat', amount: 100, status: 'success'
+      }
+    })
+    const refund = await prisma.businessOnlineRefund.create({
+      data: {
+        refundNo: 'RBAC_FINANCE_REFUND', paymentId: payment.id, businessType: 'order_guarantee',
+        businessId: guarantee.id, accountId: order.accountId, provider: 'wechat', amount: 100,
+        reason: '保证金范围测试', idempotencyKey: 'rbac-finance-guarantee'
+      }
+    })
+    try {
+      const headers = { authorization: `Bearer ${limitedToken}` }
+      const list = { method: 'GET' as const, url: `/api/admin/v1/finance/guarantees?orderNo=${order.orderNo}`, headers }
+      const review = {
+        method: 'PATCH' as const,
+        url: `/api/admin/v1/finance/guarantees/${guarantee.id}/refunds/${refund.refundNo}/review`,
+        headers,
+        payload: { action: 'reject', remark: '保证金范围测试' }
+      }
+      await prisma.account.update({ where: { phone: LIMITED_PHONE }, data: { adminStoreId: 'store_hz_002' } })
+      const deniedList = await app.inject(list)
+      expect(deniedList.statusCode).toBe(200)
+      expect(deniedList.json().data.guarantees).toEqual([])
+      expect((await app.inject(review)).statusCode).toBe(404)
+      expect((await app.inject({ method: 'POST', url: review.url.replace(/\/review$/, '/refresh'), headers })).statusCode).toBe(404)
+      expect((await prisma.businessOnlineRefund.findUniqueOrThrow({ where: { id: refund.id } })).status).toBe('PENDING_REVIEW')
+
+      await prisma.account.update({ where: { phone: LIMITED_PHONE }, data: { adminStoreId: order.returnStoreId } })
+      const allowedList = await app.inject(list)
+      expect(allowedList.statusCode).toBe(200)
+      expect(allowedList.json().data.guarantees).toEqual([
+        expect.objectContaining({ id: guarantee.id, refunds: [expect.objectContaining({ refundNo: refund.refundNo })] })
+      ])
+      expect((await app.inject(review)).statusCode).toBe(200)
+    } finally {
+      await prisma.account.update({ where: { phone: LIMITED_PHONE }, data: { adminStoreId: null } })
+      await prisma.businessOnlineRefund.delete({ where: { id: refund.id } })
+      await prisma.businessOnlinePayment.delete({ where: { id: payment.id } })
+      await prisma.orderGuaranteeLedger.delete({ where: { id: guarantee.id } })
+    }
+  })
+
   it('returns admin order detail with miniprogram-compatible fee breakdown', async () => {
     await setLimitedPermissions(['dashboard.view', 'orders.view', 'orders.detail'])
 
@@ -548,7 +607,7 @@ describe('admin rbac backend action enforcement contract', () => {
         rentalFee: 2300,
         insuranceFee: 100,
         serviceFee: 0,
-        depositAmount: 2000,
+        depositAmount: 0,
         insurancePlanId: 'basic',
         insurancePlanName: '基础险',
         insurancePlan: {

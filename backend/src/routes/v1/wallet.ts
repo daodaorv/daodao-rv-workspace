@@ -10,6 +10,7 @@ import {
 import { createUnifiedBusinessPayment, refreshUnifiedWalletPayment } from '../../services/unified-business-payment-service.js'
 import { refreshWalletWechatTransfer } from '../../services/wechat-transfer-service.js'
 import { wechatConfig } from '../../services/online-payment-gateway.js'
+import { verifyPaymentPassword } from '../../services/payment-password-service.js'
 
 const listWalletTransactionsQuerySchema = z.object({
   type: z.enum(['INCOME', 'EXPENSE']).optional(),
@@ -21,7 +22,8 @@ const listWalletRechargesQuerySchema = z.object({ page: z.coerce.number().int().
 const createWalletWithdrawSchema = z.object({
   amount: z.number().positive(),
   accountType: z.enum(['wechat', 'alipay', 'bank']),
-  accountInfo: z.string().trim().min(1).max(100)
+  accountInfo: z.string().trim().min(1).max(100),
+  paymentPassword: z.string()
 })
 
 const createWalletRechargeSchema = z.object({
@@ -101,6 +103,7 @@ export async function registerWalletRoutes(app: FastifyInstance) {
     const amountCents = yuanToCents(body.amount)
 
     try {
+      await verifyPaymentPassword(app.prisma, request.user.sub, body.paymentPassword)
       const withdrawal = await app.prisma.$transaction((tx) =>
         createWalletWithdrawalRequest(tx, {
           accountId: request.user.sub,

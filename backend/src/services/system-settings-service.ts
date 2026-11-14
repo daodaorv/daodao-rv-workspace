@@ -21,7 +21,11 @@ const paymentSettingsSchema = z.object({
   reviewNotice: z.string().trim().max(300).default('')
 })
 
-const storeFeeSettingsSchema = z.object({ perKmFeeCents: z.number().int().nonnegative().default(0) }).strict()
+const storeFeeSettingsSchema = z.object({
+  perKmFeeCents: z.number().int().nonnegative().default(0),
+  vehicleDepositCents: z.number().int().nonnegative().default(1000000),
+  violationDepositCents: z.number().int().nonnegative().default(500000)
+}).strict()
 
 const wechatSettingsSchema = z.object({
   enabled: z.boolean().default(false),
@@ -170,8 +174,8 @@ const systemSettingDefinitions: {
   },
   store_fee: {
     category: 'store_fee',
-    label: '异地还车费用',
-    description: '跨城市还车按地图驾车距离与每公里单价计费',
+    label: '租赁费用配置',
+    description: '车辆保证金、违章保证金与跨城市还车费用配置；变更只影响新建订单',
     sensitiveFields: [],
     schema: storeFeeSettingsSchema
   },

@@ -8,15 +8,6 @@ import { resolveRolePermissions } from './system-role-service.js'
 
 const MAX_IMAGE_BYTES = 2 * 1024 * 1024
 const OCR_TTL_MS = 15 * 60 * 1000
-const permittedLicenseRequirements: Record<string, readonly string[]> = {
-  A1: ['A1', 'B1', 'B2', 'C1', 'C2'],
-  A2: ['A2', 'B1', 'B2', 'C1', 'C2', 'C6'],
-  B1: ['B1', 'C1', 'C2'],
-  B2: ['B2', 'C1', 'C2'],
-  C1: ['C1', 'C2'],
-  C2: ['C2'],
-  C6: ['C6']
-}
 let tokenCache: { appId: string; token: string; expiresAt: number } | null = null
 
 export function maskLicenseNo(value: string) {
@@ -132,9 +123,4 @@ export async function requireDriverLicenseOcr(db: PrismaClient, input: { account
 export function validateDriverLicenseEligibility(license: { name: string; carClass: string; validTo: Date }, input: { renterName: string; returnTime: Date; parameters: unknown }) {
   if (license.name.replace(/\s/g, '') !== input.renterName.replace(/\s/g, '')) throw createBusinessHttpError(422, '租车人姓名与驾驶证不一致，请核对或重拍')
   if (license.validTo < input.returnTime) throw createBusinessHttpError(422, '驾驶证有效期不足以覆盖租期，请更换证件')
-  const params = input.parameters && typeof input.parameters === 'object' && !Array.isArray(input.parameters) ? input.parameters as { licenseTypes?: unknown } : {}
-  const required = Array.isArray(params.licenseTypes) ? params.licenseTypes.filter((item): item is string => typeof item === 'string') : []
-  if (!required.length) throw createBusinessHttpError(422, '车辆准驾要求尚未配置，请联系管理员')
-  const permitted = permittedLicenseRequirements[license.carClass]
-  if (!permitted || !required.some(item => permitted.includes(item))) throw createBusinessHttpError(422, '驾驶证准驾车型不符合车辆要求，请更换车辆')
 }

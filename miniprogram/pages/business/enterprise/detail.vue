@@ -55,8 +55,10 @@ async function load() {
 }
 async function payByWallet() {
   if (!order.value || paying.value) return
+  const password = await new Promise<string>((resolve) => uni.showModal({ title: '输入支付密码', editable: true, placeholderText: '请输入6位数字支付密码', success: result => resolve(result.confirm ? String(result.content || '').trim() : '') }))
+  if (!/^\d{6}$/.test(password)) { if (password) uni.showToast({ title: '请输入6位数字支付密码', icon: 'none' }); return }
   paying.value = true
-  try { await payEnterpriseMasterOrderByWallet(order.value.id); uni.showToast({ title: '支付成功', icon: 'success' }); await load() } catch (error) { uni.showToast({ title: error instanceof Error ? error.message : '支付失败', icon: 'none' }) } finally { paying.value = false }
+  try { await payEnterpriseMasterOrderByWallet(order.value.id, password); uni.showToast({ title: '支付成功', icon: 'success' }); await load() } catch (error) { uni.showToast({ title: error instanceof Error ? error.message : '支付失败', icon: 'none' }) } finally { paying.value = false }
 }
 onLoad((query) => { orderId.value = String(query?.id || ''); if (!requireLogin(buildRedirectUrl(`/pages/business/enterprise/detail?id=${orderId.value}`))) return; load() })
 </script>

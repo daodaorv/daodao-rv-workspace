@@ -894,13 +894,13 @@ async function ensureStoreExists(app: FastifyInstance, storeId: string) {
 }
 
 async function ensureNoActiveLockOverlap(
-  app: FastifyInstance,
+  tx: Prisma.TransactionClient,
   vehicleId: string,
   startDate: Date,
   endDate: Date,
   excludeLockId?: string
 ) {
-  const activeLock = await app.prisma.vehicleLock.findFirst({
+  const activeLock = await tx.vehicleLock.findFirst({
     where: {
       id: excludeLockId ? { not: excludeLockId } : undefined,
       vehicleId,
@@ -2230,9 +2230,10 @@ export async function registerAdminVehicleRoutes(app: FastifyInstance) {
       throw createHttpError(400, 'manual lock date range is invalid')
     }
 
-    await ensureNoActiveLockOverlap(app, id, startDate, endDate)
-
-    const lock = await app.prisma.vehicleLock.create({
+    const lock = await app.prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT \`id\` FROM \`Vehicle\` WHERE \`id\` = ${id} FOR UPDATE`
+      await ensureNoActiveLockOverlap(tx, id, startDate, endDate)
+      return tx.vehicleLock.create({
       data: {
         vehicleId: id,
         accountId: request.user.sub,
@@ -2244,6 +2245,7 @@ export async function registerAdminVehicleRoutes(app: FastifyInstance) {
         reason: body.reason,
         createdById: request.user.sub
       }
+      })
     })
 
     await createVehicleAuditLog(app, request, {

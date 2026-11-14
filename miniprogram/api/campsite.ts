@@ -225,6 +225,7 @@ export interface CampsitePaymentParams extends Record<string, unknown> {
   authCode?: string
   paymentMethod: string;
   amount: number;
+  paymentPassword?: string;
 }
 
 export interface CampsitePaymentResult {

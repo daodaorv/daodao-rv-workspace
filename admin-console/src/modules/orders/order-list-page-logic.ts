@@ -628,6 +628,12 @@ export function getOrderNextStepText(order: OrderRecord) {
   if (status === 'in_use') {
     return '办理还车回收、损伤和费用确认'
   }
+  if (status === 'suspended') {
+    return '履约已暂停，请处理异常后确认后续履约或结算'
+  }
+  if (status === 'settled_pending_payment') {
+    return '等待异常补款结清后完成订单'
+  }
   if (status === 'completed') {
     return '订单已完成，可按需归档并保留交易、资金与履约凭证'
   }

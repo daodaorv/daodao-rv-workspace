@@ -346,11 +346,14 @@ async function submitWithdraw() {
   submittingWithdrawal.value = true
 
   try {
+    const paymentPassword = await new Promise<string>(resolve => uni.showModal({ title: '输入支付密码', editable: true, placeholderText: '请输入6位数字支付密码', success: result => resolve(result.confirm ? String(result.content || '').trim() : '') }))
+    if (!/^\d{6}$/.test(paymentPassword)) { if (paymentPassword) showToast('请输入6位数字支付密码'); return }
     await withdrawIncome({
       amount: Number(withdrawForm.value.amount),
       method: withdrawForm.value.method,
       account: withdrawForm.value.account,
-      accountName: withdrawForm.value.accountName
+      accountName: withdrawForm.value.accountName,
+      paymentPassword
     })
 
     uni.showToast({

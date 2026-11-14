@@ -11,6 +11,7 @@ export interface CreatePaymentParams {
   paymentMethod: string
   amount: number
   splitPayment?: Array<{ method: string; amount: number }>
+  paymentPassword?: string
 }
 
 export interface CreatePaymentResult {
@@ -72,4 +73,15 @@ export function getWalletBalance() {
 
 export function uploadTransferProof(data: TransferProofParams) {
   return post<TransferProofResult>('/v1/payments/transfer-proof', data).then((response) => response.data)
+}
+
+export interface TransferRecipient {
+  enabled: boolean
+  bankAccountName: string
+  bankAccountNo: string
+  bankName: string
+}
+
+export function getTransferRecipient() {
+  return get<TransferRecipient>('/v1/payments/transfer-recipient').then(response => response.data)
 }

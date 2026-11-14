@@ -208,6 +208,7 @@ export interface WithdrawData extends Record<string, unknown> {
   method: 'wechat' | 'alipay' | 'bank'
   account: string
   accountName: string
+  paymentPassword: string
 }
 
 export interface HostingWithdrawForm extends Record<string, unknown> {

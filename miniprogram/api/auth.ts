@@ -82,9 +82,13 @@ function handleLoginResponse(responseData: LoginResponse): LoginResponse {
 /**
  * 发送验证码
  */
-export function sendCode(phone: string, type: 'login' | 'register' | 'bind' | 'reset_password' = 'login') {
+export function sendCode(phone: string, type: 'login' | 'register' | 'bind' | 'reset_password' | 'payment-password-reset' = 'login') {
 	logger.debug('发送验证码', { phone, type })
 	return post('/v1/auth/send-code', { phone, type })
+}
+
+export function resetPaymentPassword(data: { phone: string; code: string; newPassword: string }) {
+	return post('/v1/auth/payment-password/reset', data)
 }
 
 /**
@@ -196,6 +200,10 @@ export function bindPhone(params: BindPhoneParams): Promise<{ success: boolean }
 export function resetPassword(params: ResetPasswordParams): Promise<{ success: boolean }> {
 	logger.debug('重置登录密码', { phone: params.phone })
 	return post<{ success: boolean }>('/v1/auth/reset-password', params).then((response) => response.data)
+}
+
+export function setPaymentPassword(params: { oldPassword?: string; newPassword: string }): Promise<{ success: boolean }> {
+	return post<{ success: boolean }>('/v1/auth/payment-password', params).then((response) => response.data)
 }
 
 /**

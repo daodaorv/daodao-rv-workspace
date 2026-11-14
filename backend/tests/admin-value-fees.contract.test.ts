@@ -20,7 +20,7 @@ describe('统一增值费用目录契约', () => {
       description: '全国门店统一服务费'
     })
 
-    expect(normalizeValueFeeCode(undefined, parsed.name, parsed.businessLine)).toBe('rental-store-service')
+    expect(normalizeValueFeeCode(undefined, parsed.name, parsed.businessLine)).toBe('rental')
     expect(parsed.priceCents).toBe(15000)
     expect(toValueFeePayload({
       id: 'fee_1', code: 'rental-store-service', ...parsed, version: 1, status: 'active',

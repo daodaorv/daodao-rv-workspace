@@ -149,7 +149,7 @@ import {
   getTourPaymentStatus
 } from '@/api/tour'
 import { getOrderDetail } from '@/api/order'
-import { createPayment, getPaymentStatus, getWalletBalance, type CreatePaymentParams } from '@/api/payment'
+import { createPayment, getPaymentStatus, getTransferRecipient, getWalletBalance, type CreatePaymentParams } from '@/api/payment'
 import { requireLogin, isLoggedIn, buildRedirectUrl } from '@/utils/auth'
 import { logger } from '@/utils/logger'
 import { buildTransferPayUrl } from '@/utils/paymentReview'
@@ -200,7 +200,8 @@ defaultPayment = 'alipay'
 const selectedPayment = ref<SelectedPaymentMethod>(defaultPayment)
 const isCampsiteOrder = computed(() => orderType.value === 'campsite')
 const isTourOrder = computed(() => orderType.value === 'tour')
-const allowsBankTransfer = computed(() => !isCampsiteOrder.value && !isTourOrder.value)
+const transferEnabled = ref(false)
+const allowsBankTransfer = computed(() => transferEnabled.value && !isCampsiteOrder.value && !isTourOrder.value)
 
 const canUseBalance = computed(() => userBalance.value > 0 && orderAmount.value > 0)
 
@@ -290,6 +291,7 @@ const toggleBalance = (event: any) => {
 }
 
 const selectPayment = (paymentMethod: ExternalPaymentMethod) => {
+  if (paymentMethod === 'bank_transfer' && !allowsBankTransfer.value) return
   if (isBalanceCovered.value) {
     return
   }
@@ -348,13 +350,15 @@ const doPayment = async (paymentData: CreatePaymentParams): Promise<PayResult> =
     ? await createCampsitePayment(paymentData.orderNo || orderNo.value, {
         paymentMethod: paymentData.paymentMethod,
         amount: paymentData.amount,
-        authCode: paymentData.authCode
+        authCode: paymentData.authCode,
+        paymentPassword: paymentData.paymentPassword
       })
     : isTourOrder.value
       ? (await createTourPayment(paymentData.orderNo || orderNo.value, {
           paymentMethod: paymentData.paymentMethod as 'balance' | 'wechat' | 'alipay',
           amount: paymentData.amount,
-          authCode: paymentData.authCode
+          authCode: paymentData.authCode,
+          paymentPassword: paymentData.paymentPassword
         })).data
       : await createPayment(paymentData)
   const resolvedOrderNo = response.orderNo || paymentData.orderNo || orderNo.value
@@ -477,7 +481,10 @@ const loadPageData = async () => {
     return
   }
 
-  await Promise.all([loadOrderSummary(orderNo.value), loadWalletBalance()])
+  await Promise.all([loadOrderSummary(orderNo.value), loadWalletBalance(), getTransferRecipient().then(recipient => {
+    transferEnabled.value = recipient.enabled
+  }).catch(error => { transferEnabled.value = false; logger.error('加载转账配置失败', error) })])
+  if (!allowsBankTransfer.value && selectedPayment.value === 'bank_transfer') selectedPayment.value = defaultPayment
 }
 
 const handlePay = async () => {
@@ -491,6 +498,10 @@ const handlePay = async () => {
   }
 
   if (!isBalanceCovered.value && selectedPayment.value === 'bank_transfer') {
+    if (!allowsBankTransfer.value) {
+      uni.showToast({ title: '转账收款暂不可用，请选择其他支付方式', icon: 'none' })
+      return
+    }
     if (!orderNo.value) {
       uni.showToast({
         title: '缺少订单编号，请稍后重试',
@@ -536,11 +547,17 @@ const handlePay = async () => {
   submitting.value = true
 
   try {
+    let paymentPassword = ''
+    if (useBalance.value) {
+      paymentPassword = await new Promise<string>(resolve => uni.showModal({ title: '输入支付密码', editable: true, placeholderText: '请输入6位数字支付密码', success: result => resolve(result.confirm ? String(result.content || '').trim() : '') }))
+      if (!/^\d{6}$/.test(paymentPassword)) { if (paymentPassword) uni.showToast({ title: '请输入6位数字支付密码', icon: 'none' }); return }
+    }
     const paymentData: CreatePaymentParams = {
       orderId: orderId.value,
       orderNo: orderNo.value,
       paymentMethod: isBalanceCovered.value ? 'balance' : (selectedPayment.value as ExternalPaymentMethod),
       amount: orderAmount.value,
+      paymentPassword: useBalance.value ? paymentPassword : undefined,
       splitPayment: useBalance.value && !isBalanceCovered.value
         ? [
             { method: 'balance', amount: deductionAmount.value },

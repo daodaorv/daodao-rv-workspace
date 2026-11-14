@@ -8,7 +8,7 @@ import {
   normalizeRequiredStringParam,
   normalizeReviewActionParam
 } from './params'
-import type { ActionAdminFinanceGuaranteeParams, CreateAdminFinanceChannelReconciliationAdjustmentParams, CreateAdminFinanceChannelReconciliationDiffParams, AdminFinanceInviteRewardListPayload, AdminFinanceChannelReconciliationAdjustmentPayload, AdminFinanceChannelReconciliationDiffPayload, AdminFinanceInviteRewardListQuery, AdminFinanceGuaranteeListPayload, AdminFinanceGuaranteeListQuery, AdminFinanceGuaranteeRecord, AdminFinanceOperatingReportPayload, AdminFinanceOperatingReportQuery, AdminFinancePaymentDetailPayload, AdminFinancePaymentListPayload, AdminFinancePaymentListQuery, AdminFinanceReconciliationExportPayload, AdminFinanceReconciliationExportQuery, AdminFinanceReconciliationFileDownloadPayload, AdminFinanceRefundRecord, AdminFinanceRefundListPayload, AdminFinanceRefundListQuery, ReviewAdminFinanceChannelReconciliationDifferenceParams, AdminFinanceChannelReconciliationDifferenceReviewPayload, AdminWalletTransactionListPayload, AdminWalletTransactionListQuery, CreateAdminFinanceGuaranteeParams, CreateAdminFinanceRefundParams, ReviewAdminFinanceRefundParams, SettleAdminFinanceInviteRewardParams, CreateAdminWalletRechargeParams, CreateAdminWalletReversalParams, AdminWalletAdjustmentResult } from './types/finance'
+import type { ActionAdminFinanceGuaranteeParams, CreateAdminFinanceChannelReconciliationAdjustmentParams, CreateAdminFinanceChannelReconciliationDiffParams, AdminFinanceInviteRewardListPayload, AdminFinanceChannelReconciliationAdjustmentPayload, AdminFinanceChannelReconciliationDiffPayload, AdminFinanceInviteRewardListQuery, AdminFinanceGuaranteeListPayload, AdminFinanceGuaranteeListQuery, AdminFinanceGuaranteeRecord, AdminFinanceOperatingReportPayload, AdminFinanceOperatingReportQuery, AdminFinancePaymentDetailPayload, AdminFinancePaymentListPayload, AdminFinancePaymentListQuery, AdminFinanceReconciliationExportPayload, AdminFinanceReconciliationExportQuery, AdminFinanceReconciliationFileDownloadPayload, AdminFinanceRefundRecord, AdminFinanceRefundListPayload, AdminFinanceRefundListQuery, ReviewAdminFinanceChannelReconciliationDifferenceParams, AdminFinanceChannelReconciliationDifferenceReviewPayload, AdminWalletTransactionListPayload, AdminWalletTransactionListQuery, CreateAdminFinanceRefundParams, ReviewAdminFinanceRefundParams, SettleAdminFinanceInviteRewardParams, CreateAdminWalletRechargeParams, CreateAdminWalletReversalParams, AdminWalletAdjustmentResult } from './types/finance'
 import type { AdminInviteRewardRecord } from './types/marketing'
 
 function buildPaymentQuery(params?: AdminFinancePaymentListQuery) {
@@ -129,14 +129,6 @@ function normalizePositiveAmount(value: unknown) {
   return amount
 }
 
-function normalizeGuaranteeTypeParam(value: unknown) {
-  const normalized = normalizeRequiredStringParam(value, 'guaranteeType')
-  if (normalized !== 'rental_deposit' && normalized !== 'violation_deposit') {
-    throw new TypeError('guaranteeType must be rental_deposit or violation_deposit')
-  }
-  return normalized
-}
-
 function normalizeGuaranteeActionParam(value: unknown) {
   const normalized = normalizeRequiredStringParam(value, 'action')
   if (normalized !== 'release' && normalized !== 'deduct') {
@@ -171,6 +163,18 @@ export function fetchAdminFinanceGuarantees(params?: AdminFinanceGuaranteeListQu
   return request<AdminFinanceGuaranteeListPayload>(`/admin/v1/finance/guarantees${buildGuaranteeQuery(params)}`)
 }
 
+export function reviewAdminFinanceGuaranteeRefund(input: { guaranteeId: string; refundNo: string; action: 'approve' | 'reject'; remark?: string }) {
+  const remark = input.remark?.trim() || undefined
+  if (input.action === 'reject' && !remark) throw new TypeError('拒绝保证金退款必须填写原因')
+  return request(`/admin/v1/finance/guarantees/${encodeRequiredPathParam(input.guaranteeId, 'guaranteeId')}/refunds/${encodeRequiredPathParam(input.refundNo, 'refundNo')}/review`, {
+    method: 'PATCH', body: JSON.stringify({ action: input.action, ...(remark ? { remark } : {}) })
+  })
+}
+
+export function refreshAdminFinanceGuaranteeRefund(input: { guaranteeId: string; refundNo: string }) {
+  return request(`/admin/v1/finance/guarantees/${encodeRequiredPathParam(input.guaranteeId, 'guaranteeId')}/refunds/${encodeRequiredPathParam(input.refundNo, 'refundNo')}/refresh`, { method: 'POST', body: '{}' })
+}
+
 export function fetchAdminFinanceInviteRewards(params?: AdminFinanceInviteRewardListQuery) {
   return request<AdminFinanceInviteRewardListPayload>(
     `/admin/v1/finance/invite-rewards${buildInviteRewardQuery(params)}`
@@ -188,22 +192,6 @@ export async function createAdminFinanceRefund(data: CreateAdminFinanceRefundPar
   }
 
   return request<AdminFinanceRefundRecord>('/admin/v1/finance/refunds', {
-    method: 'POST',
-    body: JSON.stringify(payload)
-  })
-}
-
-export async function createAdminFinanceGuarantee(data: CreateAdminFinanceGuaranteeParams) {
-  const input = data as Partial<CreateAdminFinanceGuaranteeParams> | null | undefined
-  const payload = {
-    orderNo: normalizeRequiredStringParam(input?.orderNo, 'orderNo'),
-    guaranteeType: normalizeGuaranteeTypeParam(input?.guaranteeType),
-    amount: normalizePositiveAmount(input?.amount),
-    reason: normalizeRequiredStringParam(input?.reason, 'reason'),
-    secondConfirmText: normalizeRequiredStringParam(input?.secondConfirmText, 'secondConfirmText')
-  }
-
-  return request<AdminFinanceGuaranteeRecord>('/admin/v1/finance/guarantees', {
     method: 'POST',
     body: JSON.stringify(payload)
   })

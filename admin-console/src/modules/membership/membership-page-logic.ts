@@ -73,7 +73,6 @@ const membershipBenefitTypes = [
   'COUPON',
   'FREE_SERVICE',
   'PRIORITY_BOOKING',
-  'DEPOSIT_WAIVER',
   'DEDICATED_SUPPORT'
 ] as const
 

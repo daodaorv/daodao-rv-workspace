@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify'
 import { registerFinanceGetV1FinanceOperatingReportRoute } from './finance/operating-report.js'
 import { registerFinanceGetV1FinancePaymentsRoute, registerFinanceGetV1FinancePaymentsByIdOrNoRoute } from './finance/payments.js'
 import { registerFinanceGetV1FinanceRefundsRoute, registerFinancePostV1FinanceRefundsRoute, registerFinancePatchV1FinanceRefundsByIdReviewRoute, registerFinancePostV1FinanceRefundsByIdQueryRoute } from './finance/refunds.js'
-import { registerFinanceGetV1FinanceGuaranteesRoute, registerFinancePostV1FinanceGuaranteesRoute, registerFinancePatchV1FinanceGuaranteesByIdActionRoute } from './finance/guarantees.js'
+import { registerFinanceGuaranteeRoutes } from './finance/guarantees.js'
 import { registerFinanceGetV1FinanceInviteRewardsRoute, registerFinancePostV1FinanceInviteRewardsByIdSettleRoute, registerFinanceGetV1FinanceInviteRewardRecoveriesRoute, registerFinancePostV1FinanceInviteRewardRecoveriesByIdRecoverRoute } from './finance/invite-rewards.js'
 import { registerFinanceGetV1FinanceWalletTransactionsRoute } from './finance/wallet-transactions.js'
 import { registerFinanceWalletAdjustmentRoutes } from './finance/wallet-adjustments.js'
@@ -15,14 +15,12 @@ export async function registerAdminFinanceRoutes(app: FastifyInstance) {
   registerFinanceGetV1FinancePaymentsRoute(app)
   registerFinanceGetV1FinancePaymentsByIdOrNoRoute(app)
   registerFinanceGetV1FinanceRefundsRoute(app)
-  registerFinanceGetV1FinanceGuaranteesRoute(app)
+  registerFinanceGuaranteeRoutes(app)
   registerFinanceGetV1FinanceInviteRewardsRoute(app)
   registerFinancePostV1FinanceRefundsRoute(app)
-  registerFinancePostV1FinanceGuaranteesRoute(app)
   registerFinancePostV1FinanceInviteRewardsByIdSettleRoute(app)
   registerFinancePatchV1FinanceRefundsByIdReviewRoute(app)
   registerFinancePostV1FinanceRefundsByIdQueryRoute(app)
-  registerFinancePatchV1FinanceGuaranteesByIdActionRoute(app)
   registerFinanceGetV1FinanceInviteRewardRecoveriesRoute(app)
   registerFinancePostV1FinanceInviteRewardRecoveriesByIdRecoverRoute(app)
   registerFinanceGetV1FinanceWalletTransactionsRoute(app)

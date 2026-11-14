@@ -296,7 +296,7 @@ async function createAftersaleFixture() {
       newReturnTime: new Date('2026-05-14T10:00:00.000Z'),
       dailyPrice: 120000,
       totalAmount: 240000,
-      status: 'pending_payment'
+      status: 'pending'
     }
   })
 
@@ -360,7 +360,7 @@ describe('admin order aftersale contract', () => {
   it('lists renewal requests and approves one into the order timeline', async () => {
     const listResponse = await app.inject({
       method: 'GET',
-      url: '/api/admin/v1/orders/renewals?status=pending_payment&page=1&pageSize=10',
+      url: '/api/admin/v1/orders/renewals?status=pending&page=1&pageSize=10',
       headers: {
         authorization: `Bearer ${adminToken}`
       }
@@ -375,7 +375,7 @@ describe('admin order aftersale contract', () => {
             id: renewalId,
             orderId,
             orderNo: ORDER_NO,
-            status: 'pending_payment',
+            status: 'pending',
             requestedDays: 2,
             customer: expect.objectContaining({
               id: customerId
@@ -407,7 +407,7 @@ describe('admin order aftersale contract', () => {
       data: {
         id: renewalId,
         action: 'approve',
-        status: 'approved',
+        status: 'pending_payment',
         orderNo: ORDER_NO
       }
     })
@@ -415,7 +415,7 @@ describe('admin order aftersale contract', () => {
     const order = await prisma.order.findUnique({
       where: { id: orderId }
     })
-    expect(order?.returnTime.toISOString()).toBe('2026-05-14T10:00:00.000Z')
+    expect(order?.returnTime.toISOString()).toBe('2026-05-12T10:00:00.000Z')
 
     const auditLog = await prisma.adminAuditLog.findFirst({
       where: {
@@ -432,10 +432,10 @@ describe('admin order aftersale contract', () => {
       reason: 'renewal accepted'
     })
     expect(auditLog?.before).toMatchObject({
-      status: 'pending_payment'
+      status: 'pending'
     })
     expect(auditLog?.after).toMatchObject({
-      status: 'approved'
+      status: 'pending_payment'
     })
   })
 
@@ -1070,7 +1070,7 @@ describe('admin order aftersale contract', () => {
       where: { id: customerId },
       select: { balance: true }
     })
-    expect(accountAfter.balance).toBe(accountBefore.balance + 30000 - 20000)
+    expect(accountAfter.balance).toBe(accountBefore.balance + 30000)
 
     const walletTransactions = await prisma.walletTransaction.findMany({
       where: {
@@ -1089,15 +1089,6 @@ describe('admin order aftersale contract', () => {
         amount: 30000,
         relatedType: 'order_incident_resolution_ledger',
         relatedId: resolutionId
-      }),
-      expect.objectContaining({
-        accountId: customerId,
-        type: 'EXPENSE',
-        source: 'GUARANTEE_DEDUCTION',
-        status: 'success',
-        amount: 20000,
-        relatedType: 'order_guarantee_ledger',
-        relatedId: guarantee.id
       })
     ])
 
@@ -1134,8 +1125,8 @@ describe('admin order aftersale contract', () => {
         amount: 20000,
         accountId: customerId,
         orderNo: ORDER_NO,
-        channel: 'wallet',
-        channelTransactionNo: walletTransactions[1].id,
+        channel: 'guarantee_ledger',
+        channelTransactionNo: null,
         idempotencyKey: `order_incident_resolution_ledger:${resolutionId}:guarantee_deduct:${guarantee.id}`
       })
     ])

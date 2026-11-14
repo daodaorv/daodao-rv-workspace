@@ -437,7 +437,8 @@ test('buildHostingWithdrawPayload trims account fields and keeps the hosting pag
       amount: 100,
       method: 'wechat',
       account: 'wxid-hosting-001',
-      accountName: '张三'
+      accountName: '张三',
+      paymentPassword: ''
     }
   )
 })
