@@ -1,4 +1,5 @@
 import type { OrderRecord } from '@/api/types/orders'
+import { buildRentalLifecycleStatusPayload } from '@/shared/rental-contract'
 
 export type OrderStatusTagType = 'primary' | 'success' | 'warning' | 'info' | 'danger'
 
@@ -25,21 +26,14 @@ export function getOrderStatusCode(order: Pick<OrderRecord, 'status'> | string) 
 }
 
 export function getOrderStatusName(order: Pick<OrderRecord, 'status'> | string) {
-  if (typeof order === 'string') {
-    return order
-  }
-
-  if (typeof order.status === 'string') {
-    return order.status
-  }
-
-  return order.status?.name || ''
+  const code = getOrderStatusCode(order)
+  return buildRentalLifecycleStatusPayload(code).name
 }
 
 export function getOrderStatusTagType(order: Pick<OrderRecord, 'status'> | string): OrderStatusTagType | undefined {
   const statusCode = getOrderStatusCode(order)
 
-  if (['pending', 'paid', 'confirmed'].includes(statusCode)) {
+  if (['pending', 'paid', 'confirmed', 'suspended', 'settled_pending_payment'].includes(statusCode)) {
     return 'warning'
   }
 

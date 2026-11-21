@@ -2,9 +2,6 @@ import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { prisma } from '../../lib/prisma.js'
 import { success } from '../../lib/response.js'
-import { createBusinessHttpError } from '../../lib/http-error.js'
-import { matchesMediaObjectKey } from '../../lib/media-key.js'
-import { resolveOssConfig } from '../../services/oss-config-service.js'
 
 const phoneSchema = z.string().trim().regex(/^1\d{10}$/, '手机号格式不正确')
 const idCardSchema = z.string().trim().max(32).optional()
@@ -13,9 +10,6 @@ const createContactSchema = z.object({
   name: z.string().trim().min(1).max(30),
   phone: phoneSchema,
   idCard: idCardSchema,
-  driverLicenseNo: z.string().trim().min(6).max(20),
-  driverLicenseFront: z.string().trim().min(1).refine((value) => !/^https?:\/\//iu.test(value), '驾驶证正面必须使用私有媒体资产编号'),
-  driverLicenseBack: z.string().trim().min(1).refine((value) => !/^https?:\/\//iu.test(value), '驾驶证反面必须使用私有媒体资产编号'),
   isDefault: z.boolean().optional()
 })
 
@@ -24,9 +18,6 @@ const updateContactSchema = z.object({
   name: z.string().trim().min(1).max(30).optional(),
   phone: phoneSchema.optional(),
   idCard: idCardSchema,
-  driverLicenseNo: z.string().trim().min(6).max(20).optional(),
-  driverLicenseFront: z.string().trim().min(1).refine((value) => !/^https?:\/\//iu.test(value), '驾驶证正面必须使用私有媒体资产编号').optional(),
-  driverLicenseBack: z.string().trim().min(1).refine((value) => !/^https?:\/\//iu.test(value), '驾驶证反面必须使用私有媒体资产编号').optional(),
   isDefault: z.boolean().optional()
 })
 
@@ -34,49 +25,11 @@ function toOptionalString(value: string | null | undefined) {
   return value?.trim() ? value.trim() : null
 }
 
-function toAssetId(value: string | null | undefined) {
-  const normalized = value?.trim() ?? ''
-  return /^https?:\/\//iu.test(normalized) ? '' : normalized
-}
-
-async function assertPrivateDriverLicenseAssets(tx: any, accountId: string, assetIds: readonly string[]) {
-  const ids = [...new Set(assetIds.map((value) => value.trim()).filter(Boolean))]
-  if (!ids.length) throw createBusinessHttpError(400, '驾驶证照片必须使用私有媒体资产')
-  const assets = await tx.fileAsset.findMany({
-    where: {
-      id: { in: ids },
-      uploadedBy: accountId,
-      storageProvider: 'oss',
-      objectKey: { not: null },
-      mimeType: { startsWith: 'image/' }
-    },
-    select: { id: true, objectKey: true }
-  })
-  const config = await resolveOssConfig(tx)
-  if (assets.length !== ids.length || assets.some((asset: { objectKey: string | null }) => !matchesMediaObjectKey(asset.objectKey, { domain: 'users', entityId: accountId, purpose: 'driver-license', visibility: 'private' }, config.pathPrefix))) throw createBusinessHttpError(400, '驾驶证照片无效，必须使用当前账号上传的私有 OSS 资产')
-  return ids
-}
-
-async function bindContactDriverLicenseAssets(tx: any, accountId: string, contactId: string, frontAssetId: string, backAssetId: string) {
-  await assertPrivateDriverLicenseAssets(tx, accountId, [frontAssetId, backAssetId])
-  await tx.fileAssetReference.deleteMany({ where: { ownerType: 'contact', ownerId: contactId, field: { in: ['driverLicenseFront', 'driverLicenseBack'] } } })
-  await tx.fileAssetReference.createMany({
-    data: [
-      { assetId: frontAssetId.trim(), ownerType: 'contact', ownerId: contactId, field: 'driverLicenseFront', purpose: 'driver-license', visibility: 'private', sort: 0 },
-      { assetId: backAssetId.trim(), ownerType: 'contact', ownerId: contactId, field: 'driverLicenseBack', purpose: 'driver-license', visibility: 'private', sort: 1 }
-    ],
-    skipDuplicates: true
-  })
-}
-
 function toContactPayload(contact: {
   id: string
   name: string
   phone: string
   idCard: string | null
-  driverLicenseNo: string
-  driverLicenseFront: string
-  driverLicenseBack: string
   isDefault: boolean
   status: string
   createdAt: Date
@@ -87,9 +40,6 @@ function toContactPayload(contact: {
     name: contact.name,
     phone: contact.phone,
     idCard: contact.idCard ?? '',
-    driverLicenseNo: contact.driverLicenseNo,
-    driverLicenseFront: toAssetId(contact.driverLicenseFront),
-    driverLicenseBack: toAssetId(contact.driverLicenseBack),
     isDefault: contact.isDefault,
     status: contact.status,
     createdAt: contact.createdAt.toISOString(),
@@ -149,13 +99,9 @@ export async function registerContactRoutes(app: FastifyInstance) {
           name: body.name.trim(),
           phone: body.phone.trim(),
           idCard: toOptionalString(body.idCard),
-          driverLicenseNo: body.driverLicenseNo.trim(),
-          driverLicenseFront: body.driverLicenseFront.trim(),
-          driverLicenseBack: body.driverLicenseBack.trim(),
           isDefault: nextIsDefault
         }
       })
-      await bindContactDriverLicenseAssets(tx, request.user.sub, contact.id, body.driverLicenseFront, body.driverLicenseBack)
       return contact
     })
 
@@ -198,13 +144,9 @@ export async function registerContactRoutes(app: FastifyInstance) {
           name: body.name?.trim() ?? existing.name,
           phone: body.phone?.trim() ?? existing.phone,
           idCard: typeof body.idCard === 'undefined' ? existing.idCard : toOptionalString(body.idCard),
-          driverLicenseNo: body.driverLicenseNo?.trim() ?? existing.driverLicenseNo,
-          driverLicenseFront: body.driverLicenseFront?.trim() ?? existing.driverLicenseFront,
-          driverLicenseBack: body.driverLicenseBack?.trim() ?? existing.driverLicenseBack,
           isDefault: nextIsDefault
         }
       })
-      await bindContactDriverLicenseAssets(tx, request.user.sub, contact.id, contact.driverLicenseFront, contact.driverLicenseBack)
       return contact
     })
 

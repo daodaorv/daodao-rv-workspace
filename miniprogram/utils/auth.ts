@@ -8,6 +8,9 @@ import type { UserInfo } from '@/types/user'
 import { logger } from './logger'
 import { clearStoredAuthSession } from './auth-session'
 
+let loginNavigationPending = false
+let loginSuccessHandled = false
+
 /**
  * 检查是否已登录
  */
@@ -89,6 +92,8 @@ export function requireLogin(redirectUrl?: string): boolean {
 	if (isLoggedIn()) {
 		return true
 	}
+	if (loginNavigationPending) return false
+	loginNavigationPending = true
 
 	// 保存当前页面路径，登录成功后返回
 	const pages = getCurrentPages()
@@ -102,6 +107,7 @@ export function requireLogin(redirectUrl?: string): boolean {
 	uni.navigateTo({
 		url: `/pages/auth/login?redirect=${encodeURIComponent(redirect)}`,
 		fail: () => {
+			loginNavigationPending = false
 			// 如果跳转失败（可能已经在登录页），显示提示
 			uni.showToast({
 				title: '请先登录',
@@ -109,6 +115,7 @@ export function requireLogin(redirectUrl?: string): boolean {
 			})
 		}
 	})
+	setTimeout(() => { loginNavigationPending = false }, 3000)
 
 	return false
 }
@@ -223,13 +230,18 @@ export function getRedirectUrl(): string {
  * 登录成功后的跳转处理
  */
 export function handleLoginSuccess(): void {
+	if (loginSuccessHandled) return
+	loginSuccessHandled = true
+	loginNavigationPending = false
 	const redirectUrl = getRedirectUrl()
+	const finish = () => { setTimeout(() => { loginSuccessHandled = false }, 1200) }
 
 	// 如果重定向URL是登录页或注册页，跳转到首页
 	if (redirectUrl.includes('/pages/auth/')) {
 		uni.switchTab({
 			url: '/pages/index/index'
 		})
+		finish()
 		return
 	}
 
@@ -256,6 +268,7 @@ export function handleLoginSuccess(): void {
 				}
 			}
 		})
+		finish()
 	} else {
 		// 没有上一页，跳转到重定向URL或首页
 		if (redirectUrl && redirectUrl !== '/pages/index/index') {
@@ -272,6 +285,7 @@ export function handleLoginSuccess(): void {
 				url: '/pages/index/index'
 			})
 		}
+		finish()
 	}
 }
 

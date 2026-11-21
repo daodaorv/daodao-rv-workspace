@@ -15,6 +15,8 @@ import { createHash, randomInt, randomUUID } from 'node:crypto'
 import { alipayConfig } from '../../services/online-payment-gateway.js'
 import { getSystemSettingPayload } from '../../services/system-settings-service.js'
 import { prisma } from '../../lib/prisma.js'
+import { resetPaymentPassword, setPaymentPassword } from '../../services/payment-password-service.js'
+import { sendPaymentPasswordResetSms } from '../../services/notification-service.js'
 
 const inviteAlphabet = customAlphabet('ABCDEFGHJKLMNPQRSTUVWXYZ23456789', 8)
 
@@ -46,6 +48,8 @@ const resetPasswordSchema = z.object({
   code: z.string().min(4),
   password: z.string().min(6)
 })
+const paymentPasswordSchema = z.object({ oldPassword: z.string().optional(), newPassword: z.string() }).strict()
+const paymentPasswordResetSchema = z.object({ phone: z.string().min(11), code: z.string().min(4), newPassword: z.string() }).strict()
 
 const platformLoginSchema = z.object({
   code: z.string().min(1)
@@ -98,9 +102,9 @@ async function platformIdentityLogin(app: FastifyInstance, channel: 'wechat' | '
     try {
       result = await app.prisma.$transaction(async (tx) => {
     const existing = await tx.customerIdentity.findUnique({ where: { channel_externalId: { channel, externalId } } })
-    let account = existing?.accountId ? await tx.account.findUnique({ where: { id: existing.accountId }, include: { driverLicense: true } }) : null
+    let account = existing?.accountId ? await tx.account.findUnique({ where: { id: existing.accountId } }) : null
     const isNewUser = !account
-    if (!account) account = await tx.account.create({ data: { phone: profile.phone?.trim() || `${channel}_${createHash('sha256').update(externalId).digest('hex').slice(0, 24)}`, passwordHash: await hashPassword(randomUUID()), nickname: profile.displayName || (channel === 'wechat' ? '微信用户' : '支付宝用户'), userType: 'customer', roles: [{ id: 1, code: 'normal', name: '普通用户', type: 'customer' }] }, include: { driverLicense: true, avatarAsset: true } })
+    if (!account) account = await tx.account.create({ data: { phone: profile.phone?.trim() || `${channel}_${createHash('sha256').update(externalId).digest('hex').slice(0, 24)}`, passwordHash: await hashPassword(randomUUID()), nickname: profile.displayName || (channel === 'wechat' ? '微信用户' : '支付宝用户'), userType: 'customer', roles: [{ id: 1, code: 'normal', name: '普通用户', type: 'customer' }] }, include: { avatarAsset: true } })
     if (!account) throw new Error('平台账号创建失败')
     await tx.customerIdentity.upsert({ where: { channel_externalId: { channel, externalId } }, create: { channel, externalId, accountId: account.id, displayName: profile.displayName, phone: profile.phone, metadata: { provider: channel, ...profile.metadata } }, update: { accountId: account.id, displayName: profile.displayName, phone: profile.phone, metadata: { provider: channel, ...profile.metadata } } })
     return { accountId: account.id, isNewUser }
@@ -112,7 +116,7 @@ async function platformIdentityLogin(app: FastifyInstance, channel: 'wechat' | '
   }
   if (!result) throw new Error('平台账号登录事务未完成')
   const { isNewUser } = result
-  const account = await app.prisma.account.findUnique({ where: { id: result.accountId }, include: { driverLicense: true, avatarAsset: true } })
+  const account = await app.prisma.account.findUnique({ where: { id: result.accountId }, include: { avatarAsset: true } })
   if (!account) throw new Error('平台账号不存在')
   if (account.status !== 'active' || account.userType !== 'customer') {
     throw Object.assign(new Error('该账号无法使用平台客户登录'), { statusCode: 403 })
@@ -182,6 +186,16 @@ export async function registerAuthRoutes(app: FastifyInstance, options: { refres
   app.post('/v1/auth/send-code', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (request) => {
     const body = sendCodeSchema.parse(request.body)
     const challenge = issueVerificationCode(body.phone, body.type ?? 'login')
+    if (body.type === 'payment-password-reset' && process.env.NODE_ENV !== 'test') {
+      const key = `${body.phone}:${body.type}`
+      const issued = verificationChallenges.get(key)
+      try {
+        await sendPaymentPasswordResetSms(app.prisma, body.phone, challenge.code)
+      } catch {
+        if (verificationChallenges.get(key) === issued) verificationChallenges.delete(key)
+        throw Object.assign(new Error('支付密码重置短信发送失败，请稍后重试'), { statusCode: 503 })
+      }
+    }
     return success({ codeId: challenge.codeId, expireIn: 300, success: true, ...(process.env.NODE_ENV === 'test' ? { code: challenge.code } : {}) })
   })
 
@@ -281,11 +295,34 @@ export async function registerAuthRoutes(app: FastifyInstance, options: { refres
     return success({ success: true })
   })
 
+  app.post('/v1/auth/payment-password', { preHandler: [app.authenticate] }, async (request) => {
+    const body = paymentPasswordSchema.parse(request.body)
+    try {
+      await setPaymentPassword(app.prisma, request.user.sub, body.newPassword, body.oldPassword)
+    } catch (error) {
+      throw Object.assign(new Error(error instanceof Error ? error.message : '支付密码设置失败'), { statusCode: 409 })
+    }
+    return success({ success: true })
+  })
+
+  app.post('/v1/auth/payment-password/reset', async (request, reply) => {
+    const body = paymentPasswordResetSchema.parse(request.body)
+    if (!consumeVerificationCode(body.phone, body.code, 'payment-password-reset')) return reply.status(400).send({ code: 400, message: '验证码无效或已过期', data: null })
+    const account = await findAccountByPhone(body.phone)
+    if (!account) return reply.status(404).send({ code: 404, message: '账号不存在', data: null })
+    try {
+      await resetPaymentPassword(app.prisma, account.id, body.newPassword)
+    } catch (error) {
+      throw Object.assign(new Error(error instanceof Error ? error.message : '支付密码设置失败'), { statusCode: 409 })
+    }
+    return success({ success: true })
+  })
+
   app.post('/v1/auth/wechat-login', async (request, reply) => {
     const body = platformLoginSchema.parse(request.body)
     const { config } = await getSystemSettingPayload(prisma, 'wechat')
-    const appId = process.env.WECHAT_MINIPROGRAM_APP_ID?.trim() || config.appId?.trim()
-    const secret = process.env.WECHAT_MINIPROGRAM_APP_SECRET?.trim() || config.appSecret?.trim()
+    const appId = config.appId?.trim()
+    const secret = config.appSecret?.trim()
     if (!appId || !secret) return reply.status(503).send({ code: 503, message: '微信小程序 AppID/AppSecret 未配置', data: null })
     const query = new URLSearchParams({ appid: appId, secret, js_code: body.code, grant_type: 'authorization_code' })
     const upstream = await fetchWechatJson<{ openid?: string; unionid?: string; errcode?: number; errmsg?: string }>(request, 'code2session', `https://api.weixin.qq.com/sns/jscode2session?${query}`, { signal: AbortSignal.timeout(10000) })
@@ -298,8 +335,8 @@ export async function registerAuthRoutes(app: FastifyInstance, options: { refres
   app.post('/v1/auth/wechat-phone', { preHandler: [app.authenticate] }, async (request, reply) => {
     const body = z.object({ code: z.string().trim().min(1) }).parse(request.body)
     const { config } = await getSystemSettingPayload(prisma, 'wechat')
-    const appId = process.env.WECHAT_MINIPROGRAM_APP_ID?.trim() || config.appId?.trim()
-    const secret = process.env.WECHAT_MINIPROGRAM_APP_SECRET?.trim() || config.appSecret?.trim()
+    const appId = config.appId?.trim()
+    const secret = config.appSecret?.trim()
     if (!appId || !secret) return reply.status(503).send({ code: 503, message: '微信小程序 AppID/AppSecret 未配置', data: null })
     const tokenUpstream = await fetchWechatJson<{ access_token?: string; errcode?: number; errmsg?: string }>(request, 'access-token', `https://api.weixin.qq.com/cgi-bin/token?grant_type=client_credential&appid=${encodeURIComponent(appId)}&secret=${encodeURIComponent(secret)}`, { signal: AbortSignal.timeout(10000) })
     if ('error' in tokenUpstream) return reply.status(tokenUpstream.error === 'unavailable' ? 503 : 502).send({ code: tokenUpstream.error === 'unavailable' ? 503 : 502, message: tokenUpstream.error === 'unavailable' ? '微信服务暂时不可达，请稍后重试' : '微信授权响应无效，请稍后重试', data: null })
@@ -322,8 +359,8 @@ export async function registerAuthRoutes(app: FastifyInstance, options: { refres
   app.post('/v1/auth/bind-wechat-identity', { preHandler: [app.authenticate] }, async (request, reply) => {
     const body = bindWechatIdentitySchema.parse(request.body)
     const { config: identityConfig } = await getSystemSettingPayload(prisma, 'wechat')
-    const appId = process.env.WECHAT_MINIPROGRAM_APP_ID?.trim() || identityConfig.appId?.trim()
-    const query = new URLSearchParams({ appid: appId || '', secret: process.env.WECHAT_MINIPROGRAM_APP_SECRET?.trim() ?? '', js_code: body.code, grant_type: 'authorization_code' })
+    const appId = identityConfig.appId?.trim()
+    const query = new URLSearchParams({ appid: appId || '', secret: identityConfig.appSecret?.trim() ?? '', js_code: body.code, grant_type: 'authorization_code' })
     if (!query.get('secret')) return reply.status(503).send({ code: 503, message: '微信小程序 AppSecret 未配置', data: null })
     const response = await fetch(`https://api.weixin.qq.com/sns/jscode2session?${query}`, { signal: AbortSignal.timeout(10000) })
     const data = await response.json() as { openid?: string; unionid?: string; errcode?: number; errmsg?: string }

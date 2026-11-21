@@ -96,7 +96,6 @@ async function ensureCrossStoreVehicleFixture() {
       model: 'HZ2',
       vehicleType: 'rv',
       status: 'available',
-      rentalBasePriceCents: 88000,
       seats: 4,
       beds: 2,
       transmission: 'auto',

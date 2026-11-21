@@ -136,7 +136,7 @@ const uploadSessionId = ref('')
 
 let routeParams: Record<string, string | undefined> = {}
 
-type CommunityDraftForm = Omit<CreatePostParams, 'richContent'> & { content: string }
+type CommunityDraftForm = Pick<CreatePostParams, 'type' | 'title' | 'images' | 'imageAssetIds' | 'tags' | 'location' | 'relatedProduct'> & { content: string }
 
 const formData = ref<CommunityDraftForm>({
   type: PostType.GUIDE,

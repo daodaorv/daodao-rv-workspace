@@ -447,6 +447,18 @@
 					}
 				},
 				{
+					"path": "enterprise/booking",
+					"style": {
+						"navigationBarTitleText": "企业用车"
+					}
+				},
+				{
+					"path": "enterprise/detail",
+					"style": {
+						"navigationBarTitleText": "企业订单详情"
+					}
+				},
+				{
 					"path": "campsite/booking",
 					"style": {
 						"navigationBarTitleText": "预订营位"
@@ -469,13 +481,6 @@
 					"path": "tour/booking",
 					"style": {
 						"navigationBarTitleText": "预订线路"
-					}
-				},
-				{
-					"path": "enterprise/booking",
-					"style": {
-						"navigationBarTitleText": "企业团建需求",
-						"enablePullDownRefresh": true
 					}
 				},
 				{

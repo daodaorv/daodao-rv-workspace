@@ -1,6 +1,12 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
+import {
+  reserveMembershipEntitlement,
+  consumeMembershipEntitlement as consumeBusinessEntitlement,
+  releaseMembershipEntitlement,
+  restoreMembershipEntitlement
+} from '../src/services/membership-entitlement-service.js'
 
 let app: Awaited<ReturnType<typeof createApp>>
 let adminToken = ''
@@ -235,6 +241,126 @@ afterAll(async () => {
 })
 
 describe('admin membership entitlement ledger contract', () => {
+  it.each(['consume', 'freeze', 'revoke'] as const)('validates account/version/key and makes scoped admin %s retries idempotent', async action => {
+    const entitlement = await createBusinessEntitlement()
+    const url = `/api/admin/v1/membership/entitlements/${entitlement.id}/${action}`
+    const headers = { authorization: `Bearer ${adminToken}` }
+    const body = { accountId: customerId, expectedVersion: 0, idempotencyKey: `scoped-${action}`, reason: '用户详情操作', ...(action === 'consume' ? { quantity: 1 } : {}) }
+    expect((await app.inject({ method: 'POST', url, headers, payload: { ...body, accountId: 'other-account' } })).statusCode).toBe(403)
+    expect((await app.inject({ method: 'POST', url, headers, payload: { reason: body.reason, expectedVersion: 0, quantity: 1 } })).statusCode).toBe(400)
+    expect((await app.inject({ method: 'POST', url, headers, payload: body })).statusCode).toBe(200)
+    expect((await app.inject({ method: 'POST', url, headers, payload: body })).statusCode).toBe(200)
+    expect((await app.inject({ method: 'POST', url, headers, payload: { ...body, reason: '不同原因' } })).statusCode).toBe(409)
+    expect((await app.inject({ method: 'POST', url, headers, payload: { ...body, idempotencyKey: 'different-key' } })).statusCode).toBe(409)
+    expect(await prisma.membershipEntitlementEvent.count({ where: { entitlementId: entitlement.id } })).toBe(1)
+    expect((await prisma.membershipEntitlement.findUniqueOrThrow({ where: { id: entitlement.id } })).version).toBe(1)
+  })
+
+  async function createBusinessEntitlement(benefitId = TEST_BENEFIT_IDS[2], quantity = 2) {
+    return prisma.membershipEntitlement.create({ data: {
+      accountId: customerId, benefitId, sourceType: 'contract_test', reason: '业务权益测试',
+      totalQuantity: quantity, remainingQuantity: quantity,
+      validFrom: new Date(Date.now() - 1000), expiresAt: new Date(Date.now() + 86400000)
+    } })
+  }
+
+  function operation(entitlementId: string, key: string, expectedVersion = 0, businessId = 'rental-test-1') {
+    return { entitlementId, quantity: 1, businessType: 'rental_order', businessId,
+      idempotencyKey: key, expectedVersion, reason: '业务状态测试', operatorId: customerId }
+  }
+
+  it('serializes reservations, replays matching keys, and rejects stale or reused requests without events', async () => {
+    const entitlement = await createBusinessEntitlement()
+    const request = operation(entitlement.id, 'reserve-one')
+    const attempts = await Promise.allSettled([
+      reserveMembershipEntitlement(prisma, request),
+      reserveMembershipEntitlement(prisma, operation(entitlement.id, 'reserve-two'))
+    ])
+    expect(attempts.filter(item => item.status === 'fulfilled')).toHaveLength(1)
+    const winner = attempts[0].status === 'fulfilled' ? request : operation(entitlement.id, 'reserve-two')
+    await expect(reserveMembershipEntitlement(prisma, winner)).resolves.toMatchObject({
+      remainingQuantity: 1, reservedQuantity: 1, version: 1, status: 'reserved'
+    })
+    await expect(reserveMembershipEntitlement(prisma, { ...winner, quantity: 2 })).rejects.toMatchObject({ statusCode: 409 })
+    await expect(reserveMembershipEntitlement(prisma, operation(entitlement.id, 'stale'))).rejects.toMatchObject({ statusCode: 409 })
+    expect(await prisma.membershipEntitlementEvent.count({ where: { entitlementId: entitlement.id } })).toBe(1)
+  })
+
+  it('consumes and restores only the same business reservation with atomic counters and idempotent events', async () => {
+    const entitlement = await createBusinessEntitlement()
+    await reserveMembershipEntitlement(prisma, operation(entitlement.id, 'reserve'))
+    await expect(consumeBusinessEntitlement(prisma, operation(entitlement.id, 'wrong-source', 1, 'other-order')))
+      .rejects.toMatchObject({ statusCode: 409 })
+    await expect(consumeBusinessEntitlement(prisma, operation(entitlement.id, 'consume', 1))).resolves.toMatchObject({
+      remainingQuantity: 1, reservedQuantity: 0, usedQuantity: 1, status: 'active', version: 2
+    })
+    await expect(restoreMembershipEntitlement(prisma, operation(entitlement.id, 'wrong-restore', 2, 'other-order')))
+      .rejects.toMatchObject({ statusCode: 409 })
+    const restore = operation(entitlement.id, 'restore', 2)
+    await restoreMembershipEntitlement(prisma, restore)
+    await restoreMembershipEntitlement(prisma, restore)
+    expect(await prisma.membershipEntitlement.findUniqueOrThrow({ where: { id: entitlement.id } })).toMatchObject({
+      remainingQuantity: 2, reservedQuantity: 0, usedQuantity: 0, status: 'active', version: 3
+    })
+    const events = await prisma.membershipEntitlementEvent.findMany({ where: { entitlementId: entitlement.id }, orderBy: { createdAt: 'asc' } })
+    expect(events.map(event => event.action)).toEqual(['reserve', 'consume', 'restore'])
+    expect(events.every(event => event.businessType === 'rental_order' && event.businessId === 'rental-test-1')).toBe(true)
+    await expect(restoreMembershipEntitlement(prisma, operation(entitlement.id, 'over-restore', 3)))
+      .rejects.toMatchObject({ statusCode: 409 })
+  })
+
+  it('releases reservations without spending rights and rejects consuming an unreserved right', async () => {
+    const entitlement = await createBusinessEntitlement()
+    await expect(consumeBusinessEntitlement(prisma, operation(entitlement.id, 'unreserved'))).rejects.toMatchObject({ statusCode: 409 })
+    await reserveMembershipEntitlement(prisma, operation(entitlement.id, 'reserve'))
+    const release = operation(entitlement.id, 'release', 1)
+    await releaseMembershipEntitlement(prisma, release)
+    await releaseMembershipEntitlement(prisma, release)
+    expect(await prisma.membershipEntitlement.findUniqueOrThrow({ where: { id: entitlement.id } })).toMatchObject({
+      remainingQuantity: 2, reservedQuantity: 0, usedQuantity: 0, version: 2, status: 'active'
+    })
+    await expect(releaseMembershipEntitlement(prisma, operation(entitlement.id, 'over-release', 2))).rejects.toMatchObject({ statusCode: 409 })
+  })
+
+  it('rejects expiry, invalid quantities, account mismatch and invalid states without partial writes', async () => {
+    const entitlement = await createBusinessEntitlement()
+    await expect(reserveMembershipEntitlement(prisma, { ...operation(entitlement.id, 'invalid'), quantity: 0 }))
+      .rejects.toMatchObject({ statusCode: 400 })
+    await expect(reserveMembershipEntitlement(prisma, { ...operation(entitlement.id, 'account'), accountId: 'other-user' }))
+      .rejects.toMatchObject({ statusCode: 403 })
+    for (const status of ['frozen', 'revoked', 'expired', 'consumed']) {
+      await prisma.membershipEntitlement.update({ where: { id: entitlement.id }, data: { status } })
+      await expect(reserveMembershipEntitlement(prisma, operation(entitlement.id, status))).rejects.toMatchObject({ statusCode: 409 })
+    }
+    await prisma.membershipEntitlement.update({ where: { id: entitlement.id }, data: { status: 'active', expiresAt: new Date(Date.now() - 1000) } })
+    await expect(reserveMembershipEntitlement(prisma, operation(entitlement.id, 'expired-time'))).rejects.toMatchObject({ statusCode: 409 })
+    expect(await prisma.membershipEntitlementEvent.count({ where: { entitlementId: entitlement.id } })).toBe(0)
+  })
+
+  it('keeps support restoration in manual review and requires confirmation for business-defined reservations', async () => {
+    const entitlement = await createBusinessEntitlement(TEST_BENEFIT_IDS[5], 1)
+    await expect(reserveMembershipEntitlement(prisma, operation(entitlement.id, 'unconfirmed'))).rejects.toMatchObject({ statusCode: 409 })
+    await reserveMembershipEntitlement(prisma, { ...operation(entitlement.id, 'reserve'), reservationConfirmed: true })
+    await consumeBusinessEntitlement(prisma, operation(entitlement.id, 'consume', 1))
+    await expect(restoreMembershipEntitlement(prisma, operation(entitlement.id, 'restore', 2)))
+      .rejects.toMatchObject({ statusCode: 409, message: '该权益返还需要人工复核' })
+    expect(await prisma.membershipEntitlement.findUniqueOrThrow({ where: { id: entitlement.id } })).toMatchObject({ usedQuantity: 1, remainingQuantity: 0 })
+  })
+
+  it('prevents concurrent manual consumption from overspending and records its separate source', async () => {
+    const entitlement = await createBusinessEntitlement(TEST_BENEFIT_IDS[2], 1)
+    const responses = await Promise.all([1, 2].map(() => app.inject({ method: 'POST',
+      url: `/api/admin/v1/membership/entitlements/${entitlement.id}/consume`,
+      headers: { authorization: `Bearer ${adminToken}` }, payload: { quantity: 1, reason: '并发手工核销' } })))
+    expect(responses.filter(response => response.statusCode === 200)).toHaveLength(1)
+    expect(await prisma.membershipEntitlement.findUniqueOrThrow({ where: { id: entitlement.id } })).toMatchObject({
+      remainingQuantity: 0, usedQuantity: 1, reservedQuantity: 0, version: 1
+    })
+    const events = await prisma.membershipEntitlementEvent.findMany({ where: { entitlementId: entitlement.id } })
+    expect(events).toHaveLength(1)
+    expect(events[0]).toMatchObject({ action: 'consume', businessType: 'manual_admin' })
+  })
+
   it('issues user entitlement ledger and records consume freeze revoke events', async () => {
     const purchaseResponse = await app.inject({
       method: 'POST',

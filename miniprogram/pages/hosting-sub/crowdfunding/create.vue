@@ -132,7 +132,7 @@ onLoad((options) => {
 async function loadModel() {
   try {
     const payload = await getCrowdfundingModelDetail(modelId.value)
-    model.value = normalizeCrowdfundingModelSummary(payload.data as Record<string, unknown>)
+    model.value = normalizeCrowdfundingModelSummary(payload.data)
     if (!form.value.pricePerShare) {
       form.value.pricePerShare = String(model.value.suggestedPricePerShare)
     }

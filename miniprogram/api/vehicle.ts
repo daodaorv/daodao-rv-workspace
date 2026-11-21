@@ -43,8 +43,14 @@ export function getVehicles(params: {
 /**
  * 获取房车详情
  */
-export function getVehicleDetail(id: string) {
-    return get<any>(`/v1/vehicles/${id}`).then((response) => response.data);
+export function getVehicleDetail(id: string, startDate?: string) {
+    return get<any>(`/v1/vehicles/${id}`, startDate ? { startDate } : undefined).then((response) => response.data);
+}
+
+export function getVehiclePricingCalendar(id: string, startDate: string, endDate: string) {
+    return get<{ days: Array<{ date: string; price: number | null; priceUnavailable: boolean }> }>(
+        `/v1/vehicles/${id}/pricing-calendar`, { startDate, endDate }
+    ).then((response) => response.data);
 }
 
 /**
@@ -84,6 +90,7 @@ export function unlockVehicle(lockId: string) {
 export const vehicleApi = {
     getVehicles,
     getVehicleDetail,
+    getVehiclePricingCalendar,
     favoriteVehicle,
     getFavoriteVehicles,
     lockVehicle,

@@ -65,7 +65,7 @@ export function sanitizeHtml(html: string): string {
     ]);
     const attrs = String(rawAttrs).replace(
       /\s+([:\w-]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g,
-      (attribute, name, doubleValue, singleValue, bareValue) => {
+      (_attribute, name, doubleValue, singleValue, bareValue) => {
         const normalizedName = String(name).toLowerCase();
         const value = doubleValue ?? singleValue ?? bareValue ?? '';
         if (!allowedAttrs.has(normalizedName) || DANGEROUS_ATTR_PATTERNS.some(pattern => pattern.test(`${normalizedName}=${value}`))) {

@@ -4,6 +4,7 @@ vi.mock('../src/services/oss-config-service.js', () => import('./fixtures/oss-co
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
 import { memoryOss } from './fixtures/oss-config-mock.js'
+import { hashPassword } from '../src/lib/auth.js'
 
 let app: Awaited<ReturnType<typeof createApp>>
 let accessToken = ''
@@ -111,6 +112,10 @@ async function cleanupHostingArtifacts() {
       balance: 500_000
     }
   })
+  await prisma.walletFundingMovement.deleteMany({ where: { accountId: customerAccountId } }).catch(() => undefined)
+  await prisma.walletFundingLot.deleteMany({ where: { accountId: customerAccountId } }).catch(() => undefined)
+  const lot = await prisma.walletFundingLot.create({ data: { accountId: customerAccountId, fundingType: 'commission', sourceType: 'hosting_contract_fixture', sourceId: `hosting-${Date.now()}`, originalAmount: 500_000, remainingAmount: 500_000, refundableAmount: 0, withdrawableAmount: 500_000, status: 'active' } })
+  await prisma.walletFundingMovement.create({ data: { accountId: customerAccountId, lotId: lot.id, movementType: 'credit', amount: 500_000, relatedType: 'hosting_contract_fixture', relatedId: lot.id, description: '托管合同测试分润资金' } })
 
   const orders = await prisma.order.findMany({
     where: {
@@ -349,6 +354,7 @@ beforeAll(async () => {
   }
 
   customerAccountId = customer.id
+  await prisma.account.update({ where: { id: customerAccountId }, data: { paymentPasswordHash: await hashPassword('123456'), paymentPasswordFailedAttempts: 0, paymentPasswordLockedUntil: null } })
   mobileAdminId = mobileAdmin.id
   accessToken = await login('13800000000')
   adminToken = await login('13900000000')
@@ -905,10 +911,14 @@ describe('hosting contract', () => {
     expect(missingVehicle.statusCode).toBe(409)
     expect(missingVehicle.json().message).toContain('车辆库')
     expect(await prisma.vehicle.findUnique({ where: { id: masterVehicleId } })).toBeNull()
+    const brandProfile = await prisma.brandModelProfile.create({ data: {
+      brand: '托管契约测试品牌', model: 'V90', vehicleType: 'motorhome_c', rentalBasePriceCents: 68000,
+      images: [], features: []
+    } })
     const masterResponse = await app.inject({ method: 'POST', url: '/api/admin/v1/vehicles',
       headers: { authorization: `Bearer ${adminToken}` }, payload: {
         name: '独立托管车辆', brand: '托管契约测试品牌', model: 'V90', vehicleType: 'motorhome_c',
-        rentalBasePriceCents: 68000, businessForms: ['consignment_sale'], storeId: 'store_hz_001',
+        brandModelProfileId: brandProfile.id, businessForms: ['consignment_sale'], storeId: 'store_hz_001',
         licensePlate: 'ZJ-HOC-09', seats: 4, beds: 2, status: 'available',
         images: ['https://example.com/vehicle-master.jpg'], features: ['独立配置'], reason: '托管验收前车辆入库'
       } })
@@ -1043,7 +1053,7 @@ describe('hosting contract', () => {
     expect(onboardedVehicle).toMatchObject({
       id: masterVehicleId, name: '独立托管车辆', brand: '托管契约测试品牌', model: 'V90',
       vehicleType: 'motorhome_c', seats: 4, beds: 2,
-      businessForms: ['consignment_sale', 'hosting'], rentalBasePriceCents: 68000,
+      businessForms: ['consignment_sale', 'hosting'], brandModelProfileId: brandProfile.id,
       images: ['https://example.com/vehicle-master.jpg'], features: ['独立配置'],
       licensePlate: 'ZJ-HOC-09', sourceType: 'hosting', status: 'available', storeId: 'store_hz_001'
     })
@@ -1232,7 +1242,8 @@ describe('hosting contract', () => {
       payload: {
         amount: 100,
         accountType: 'wechat',
-        accountInfo: 'hosting-income-detail-wechat'
+        accountInfo: 'hosting-income-detail-wechat',
+        paymentPassword: '123456'
       }
     })
 
@@ -1299,7 +1310,8 @@ describe('hosting contract', () => {
         amount: 100,
         method: 'wechat',
         account: 'hosting-wechat-13800000000',
-        accountName: 'hosting owner'
+        accountName: 'hosting owner',
+        paymentPassword: '123456'
       }
     })
 

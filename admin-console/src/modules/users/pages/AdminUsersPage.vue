@@ -3,7 +3,7 @@
     <section class="toolbar">
       <div>
         <p class="eyebrow">用户中心</p>
-        <h2>账号与驾驶证审核</h2>
+        <h2>用户账号管理</h2>
       </div>
       <div class="toolbar__actions">
         <el-input v-model="keyword" clearable placeholder="手机号 / 昵称" @keyup.enter="loadUsers" />
@@ -12,13 +12,6 @@
           <el-option label="正常" value="active" />
           <el-option label="冻结" value="frozen" />
           <el-option label="停用" value="disabled" />
-        </el-select>
-        <el-select v-model="riskLevelFilter" placeholder="风险" @change="loadUsers">
-          <el-option label="全部风险" value="all" />
-          <el-option label="正常" value="normal" />
-          <el-option label="关注" value="watch" />
-          <el-option label="限制" value="restricted" />
-          <el-option label="阻断" value="blocked" />
         </el-select>
         <el-button :loading="exporting" @click="handleExport">导出</el-button>
         <el-button type="primary" @click="loadUsers">刷新</el-button>
@@ -37,24 +30,7 @@
       <el-table-column prop="userType" label="类型" min-width="110" />
       <el-table-column label="状态" min-width="100">
         <template #default="{ row }">
-          <el-tag :type="row.status === 'active' ? 'success' : 'warning'">{{ row.status }}</el-tag>
-        </template>
-      </el-table-column>
-      <el-table-column label="风险" min-width="190">
-        <template #default="{ row }">
-          <div class="risk-cell">
-            <el-tag :type="getRiskTagType(row.riskLevel)">{{ getRiskLabel(row.riskLevel) }}</el-tag>
-            <div v-if="row.riskTags?.length" class="risk-cell__tags">
-              <el-tag v-for="tag in row.riskTags" :key="tag" size="small" type="info">{{ tag }}</el-tag>
-            </div>
-          </div>
-        </template>
-      </el-table-column>
-      <el-table-column label="驾驶证" min-width="120">
-        <template #default="{ row }">
-          <el-tag :type="row.driverLicense?.status === 'approved' ? 'success' : 'warning'">
-            {{ row.driverLicense?.status || 'missing' }}
-          </el-tag>
+          <el-tag :type="row.status === 'active' ? 'success' : 'warning'">{{ accountStatusLabel(row.status) }}</el-tag>
         </template>
       </el-table-column>
       <el-table-column label="业务摘要" min-width="220">
@@ -65,33 +41,36 @@
       <el-table-column label="操作" min-width="240">
         <template #default="{ row }">
           <el-button link type="primary" @click="showDetail(row)">详情</el-button>
-          <el-button link type="success" :loading="activeUserId === row.id" @click="handleDriverLicense(row, 'approve')">
-            通过驾照
-          </el-button>
-          <el-button link type="danger" :loading="activeUserId === row.id" @click="handleDriverLicense(row, 'reject')">
-            驳回驾照
-          </el-button>
           <el-button link :loading="activeUserId === row.id" @click="handleStatus(row, row.status === 'active' ? 'frozen' : 'active')">
             {{ row.status === 'active' ? '冻结' : '恢复' }}
-          </el-button>
-          <el-button link type="warning" :loading="activeUserId === row.id" @click="openRiskDialog(row)">
-            风险标记
           </el-button>
         </template>
       </el-table-column>
     </el-table>
 
-    <el-drawer v-model="detailVisible" size="560px" title="用户详情">
+    <el-drawer v-model="detailVisible" size="min(560px, 100vw)" title="用户详情">
       <div v-if="selectedUserDetail" class="detail-panel">
         <section class="detail-section detail-section--header">
           <div class="detail-header">
             <div>
               <h3>{{ selectedUserDetail.nickname || selectedUserDetail.phone }}</h3>
-              <p>{{ selectedUserDetail.phone }} / {{ selectedUserDetail.status }} / {{ getRiskLabel(selectedUserDetail.riskLevel) }}</p>
+              <p>{{ selectedUserDetail.phone }} / {{ accountStatusLabel(selectedUserDetail.status) }}</p>
             </div>
             <div class="detail-header__actions">
+              <el-button type="success" :disabled="Boolean(activeUserId)" @click="openRechargeDialog">钱包充值</el-button>
               <el-button type="warning" :disabled="Boolean(activeUserId)" @click="openFreezeDialog">新增冻结</el-button>
             </div>
+          </div>
+        </section>
+        <UserMembershipPanel v-if="detailVisible" :key="selectedUserDetail.id" :account-id="selectedUserDetail.id" />
+        <section v-if="selectedUserDetail.wallet" class="detail-section wallet-funding-summary">
+          <h4>钱包资金分类</h4>
+          <div class="overview-grid">
+            <span>总余额 ¥{{ formatWalletAmount(selectedUserDetail.wallet.balance) }}</span>
+            <span>充值本金 ¥{{ formatWalletAmount(selectedUserDetail.wallet.principalBalance) }}（不可提现）</span>
+            <span>充值奖励 ¥{{ formatWalletAmount(selectedUserDetail.wallet.bonusBalance) }}（不可提现）</span>
+            <span>分润余额 ¥{{ formatWalletAmount(selectedUserDetail.wallet.commissionBalance) }}</span>
+            <span>可提现分润 ¥{{ formatWalletAmount(selectedUserDetail.wallet.withdrawableCommission) }}</span>
           </div>
         </section>
         <section v-for="section in detailSections" :key="section.key" class="detail-section">
@@ -103,11 +82,11 @@
             <article v-for="freeze in section.rows" :key="String(freeze.id || freeze.freezeNo || freeze.relatedId)" class="freeze-card">
               <div class="freeze-card__header">
                 <strong>{{ freeze.freezeNo || freeze.id }}</strong>
-                <el-tag :type="freeze.status === 'active' ? 'warning' : 'info'">{{ freeze.status }}</el-tag>
+                <el-tag :type="freeze.status === 'active' ? 'warning' : 'info'">{{ accountStatusLabel(freeze.status) }}</el-tag>
               </div>
-              <p>{{ freeze.freezeType }} / {{ freeze.reason || '无原因' }}</p>
+              <p>{{ getFreezeTypeLabel(freeze.freezeType) }} / {{ freeze.reason || '无原因' }}</p>
               <p>金额 {{ freeze.amount }}，剩余 {{ freeze.remainingAmount }}，已扣减 {{ freeze.deductedAmount || 0 }}，已释放 {{ freeze.releasedAmount || 0 }}</p>
-              <p v-if="freeze.relatedType || freeze.relatedId" class="muted">关联 {{ freeze.relatedType || '-' }} / {{ freeze.relatedId || '-' }}</p>
+              <p v-if="freeze.relatedType || freeze.relatedId" class="muted">关联{{ getRelatedTypeLabel(freeze.relatedType) }}：{{ freeze.relatedId || '未记录' }}</p>
               <div class="freeze-card__actions">
                 <el-button
                   v-if="freeze.status === 'active'"
@@ -135,7 +114,7 @@
               <div>
                 <span class="muted">邀请关系状态</span>
                 <el-tag :type="getInviteRelationTagType(selectedUserDetail.invite.relation?.status)">
-                  {{ selectedUserDetail.invite.relation?.status || 'unknown' }}
+                  {{ accountStatusLabel(selectedUserDetail.invite.relation?.status) }}
                 </el-tag>
               </div>
               <div>
@@ -160,6 +139,18 @@
               <pre v-for="account in selectedUserDetail.invite.invitedAccounts" :key="String(account.id)">{{ formatDetailRow(account) }}</pre>
             </div>
           </div>
+          <div v-else-if="section.key === 'wallet'" class="wallet-transaction-list">
+            <el-table :data="section.rows" row-key="id" border size="small" empty-text="暂无钱包流水">
+              <el-table-column label="时间" min-width="150"><template #default="{ row }">{{ formatWalletTransactionDate(row.createdAt) }}</template></el-table-column>
+              <el-table-column label="类型" width="82"><template #default="{ row }"><el-tag :type="row.type === 'INCOME' ? 'success' : 'warning'">{{ row.type === 'INCOME' ? '收入' : '支出' }}</el-tag></template></el-table-column>
+              <el-table-column label="来源" min-width="110"><template #default="{ row }">{{ getWalletTransactionSourceLabel(row.source) }}</template></el-table-column>
+              <el-table-column label="金额" width="100" align="right"><template #default="{ row }">¥{{ formatWalletAmount(row.amount) }}</template></el-table-column>
+              <el-table-column label="余额" width="100" align="right"><template #default="{ row }">¥{{ formatWalletAmount(row.balanceAfter) }}</template></el-table-column>
+              <el-table-column label="状态" width="86"><template #default="{ row }">{{ formatWalletTransactionStatus(row.status) }}</template></el-table-column>
+              <el-table-column label="说明 / 关联" min-width="220"><template #default="{ row }"><div>{{ row.description || '-' }}</div><small v-if="row.relatedType || row.relatedId" class="muted">{{ getRelatedTypeLabel(row.relatedType) }}：{{ row.relatedId || '-' }}</small></template></el-table-column>
+              <el-table-column label="操作" width="90"><template #default="{ row }"><el-button v-if="canReverseWalletTransaction(row)" link type="warning" @click="openWalletReversalDialog(row)">冲正</el-button></template></el-table-column>
+            </el-table>
+          </div>
           <div v-else-if="section.rows.length" class="detail-list">
             <pre v-for="(row, index) in section.rows" :key="index">{{ formatDetailRow(row) }}</pre>
           </div>
@@ -168,46 +159,25 @@
       </div>
     </el-drawer>
 
-    <el-dialog v-model="riskVisible" width="520px" title="用户风险标记">
-      <el-form label-width="88px">
-        <el-form-item label="风险等级">
-          <el-radio-group v-model="riskForm.riskLevel">
-            <el-radio-button label="normal">正常</el-radio-button>
-            <el-radio-button label="watch">关注</el-radio-button>
-            <el-radio-button label="restricted">限制</el-radio-button>
-            <el-radio-button label="blocked">阻断</el-radio-button>
-          </el-radio-group>
-        </el-form-item>
-        <el-form-item label="风险标签">
-          <el-input v-model="riskForm.riskTags" placeholder="多个标签用逗号分隔" />
-        </el-form-item>
-        <el-form-item label="备注">
-          <el-input v-model="riskForm.riskRemark" type="textarea" :rows="3" maxlength="300" show-word-limit />
-        </el-form-item>
-        <el-form-item label="原因">
-          <el-input v-model="riskForm.reason" type="textarea" :rows="2" maxlength="200" show-word-limit />
-        </el-form-item>
-      </el-form>
-      <template #footer>
-        <el-button @click="riskVisible = false">取消</el-button>
-        <el-button type="primary" :loading="Boolean(activeUserId)" @click="submitRiskUpdate">保存</el-button>
-      </template>
-    </el-dialog>
-
     <el-dialog v-model="freezeVisible" width="560px" title="钱包冻结">
       <el-form label-width="100px">
         <el-form-item label="冻结金额">
           <el-input v-model="freezeForm.amount" placeholder="例如 120.5" />
         </el-form-item>
         <el-form-item label="冻结类型">
-          <el-input v-model="freezeForm.freezeType" placeholder="risk_review / incident_compensation" />
+          <el-select v-model="freezeForm.freezeType" style="width: 100%">
+            <el-option v-for="item in freezeTypeOptions" :key="item.value" :label="item.label" :value="item.value" />
+          </el-select>
         </el-form-item>
         <el-form-item label="关联类型">
-          <el-input v-model="freezeForm.relatedType" placeholder="order / order_incident" />
+          <el-select v-model="freezeForm.relatedType" style="width: 100%">
+            <el-option v-for="item in relatedTypeOptions" :key="item.value" :label="item.label" :value="item.value" />
+          </el-select>
         </el-form-item>
         <el-form-item label="关联ID">
-          <el-input v-model="freezeForm.relatedId" placeholder="可选" />
+          <el-input v-model="freezeForm.relatedId" :disabled="!freezeForm.relatedType" placeholder="选择关联类型后填写订单/业务记录 ID" />
         </el-form-item>
+        <p class="muted freeze-help">关联类型用于说明冻结对应的业务记录，关联 ID 是该记录的唯一标识；系统订单保证金、异常补款等场景会自动创建冻结，人工冻结仅用于特殊复核。</p>
         <el-form-item label="原因">
           <el-input v-model="freezeForm.reason" type="textarea" :rows="3" maxlength="300" show-word-limit />
         </el-form-item>
@@ -262,43 +232,57 @@
         <el-button type="primary" :loading="Boolean(activeUserId)" @click="submitInviteRelationUpdate">确认</el-button>
       </template>
     </el-dialog>
+    <el-dialog v-model="rechargeVisible" width="460px" title="用户钱包充值">
+      <el-form label-width="90px"><el-form-item label="充值金额"><el-input-number v-model="rechargeForm.amount" :min="0.01" :precision="2" :step="10" /></el-form-item><el-form-item label="充值原因"><el-input v-model="rechargeForm.reason" type="textarea" maxlength="300" show-word-limit /></el-form-item></el-form>
+      <p class="muted">充值会立即写入用户钱包余额、钱包流水和管理员审计记录。</p>
+      <template #footer><el-button @click="rechargeVisible = false">取消</el-button><el-button type="primary" :loading="Boolean(activeUserId)" @click="submitRecharge">确认充值</el-button></template>
+    </el-dialog>
+    <el-dialog v-model="reversalVisible" width="460px" title="钱包充值冲正">
+      <p>将对原充值流水执行等额冲正，生成独立的支出流水。不能冲正已冲正或余额不足的充值。</p>
+      <el-form label-width="90px"><el-form-item label="原充值流水"><el-input :model-value="String(reversalTarget?.id || '')" disabled /></el-form-item><el-form-item label="冲正原因"><el-input v-model="reversalReason" type="textarea" maxlength="300" show-word-limit /></el-form-item></el-form>
+      <template #footer><el-button @click="reversalVisible = false">取消</el-button><el-button type="warning" :loading="Boolean(activeUserId)" @click="submitWalletReversal">确认冲正</el-button></template>
+    </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { ElAlert, ElButton, ElDialog, ElDrawer, ElForm, ElFormItem, ElInput, ElMessage, ElMessageBox, ElOption, ElRadioButton, ElRadioGroup, ElSelect, ElTable, ElTableColumn, ElTag } from 'element-plus'
-import { createAdminUserWalletFreeze, deductAdminUserWalletFreeze, exportAdminUsers, fetchAdminUserDetail, fetchAdminUsers, releaseAdminUserWalletFreeze, reviewAdminUserDriverLicense, updateAdminUserInviteRelation, updateAdminUserRisk, updateAdminUserStatus } from '@/api/users'
-import type { AdminInviteRelationAction, AdminUserRecord, AdminUserRiskLevel, AdminUserWalletFreezeLedgerRecord } from '@/api/types/users'
+import UserMembershipPanel from '../components/UserMembershipPanel.vue'
+import { createAdminWalletRecharge, createAdminWalletReversal } from '@/api/finance'
+import { ElAlert, ElButton, ElDialog, ElDrawer, ElForm, ElFormItem, ElInput, ElMessage, ElOption, ElRadioButton, ElRadioGroup, ElSelect, ElTable, ElTableColumn, ElTag } from 'element-plus'
+import { createAdminUserWalletFreeze, deductAdminUserWalletFreeze, exportAdminUsers, fetchAdminUserDetail, fetchAdminUsers, releaseAdminUserWalletFreeze, updateAdminUserInviteRelation, updateAdminUserStatus } from '@/api/users'
+import type { AdminInviteRelationAction, AdminUserRecord, AdminUserWalletFreezeLedgerRecord } from '@/api/types/users'
 import {
   buildAdminUserExportPlan,
   buildAdminUserInviteRelationPlan,
-  buildAdminUserRiskUpdatePlan,
   buildAdminUserStatusPlan,
   buildAdminUserWalletFreezeCreatePlan,
   buildAdminUserWalletFreezeDeductPlan,
   buildAdminUserWalletFreezeReleasePlan,
   buildUserDetailSections,
-  buildDriverLicenseReviewPlan,
   evaluateAdminUserLoad,
   normalizeAdminUserDetailPayload,
   normalizeAdminUserListPayload,
-  normalizeAdminUserStatusFilter,
-  USER_RISK_BLOCK_SECOND_CONFIRM_TEXT
+  normalizeAdminUserStatusFilter
 } from '../admin-users-page-logic'
 
 const users = ref<AdminUserRecord[]>([])
 const keyword = ref('')
 const statusFilter = ref('all')
-const riskLevelFilter = ref('all')
 const loading = ref(false)
 const exporting = ref(false)
 const errorMessage = ref('')
+const accountStatusLabel = (status?: string | null) => ({ active: '正常', disabled: '已停用', frozen: '已冻结', pending: '待处理' } as Record<string, string>)[status || ''] || (status ? `未知状态（${status}）` : '未设置')
 const activeUserId = ref('')
 const detailVisible = ref(false)
 const selectedUserDetail = ref<ReturnType<typeof normalizeAdminUserDetailPayload> | null>(null)
 const detailSections = computed(() => selectedUserDetail.value ? buildUserDetailSections(selectedUserDetail.value) : [])
 const freezeVisible = ref(false)
+const rechargeVisible = ref(false)
+const rechargeForm = ref({ amount: 0, reason: '后台人工钱包充值' })
+const reversalVisible = ref(false)
+const reversalTarget = ref<Record<string, unknown> | null>(null)
+const reversalReason = ref('充错金额，执行钱包充值冲正')
 const freezeForm = ref({
   amount: '',
   freezeType: 'risk_review',
@@ -306,19 +290,24 @@ const freezeForm = ref({
   relatedId: '',
   reason: ''
 })
+const freezeTypeOptions = [
+  { value: 'risk_review', label: '人工复核暂扣' },
+  { value: 'incident_compensation', label: '异常赔付暂扣' },
+  { value: 'order_guarantee', label: '订单保证金' },
+  { value: 'enterprise_vehicle', label: '企业车辆保证金' },
+  { value: 'enterprise_traffic', label: '企业违章保证金' }
+]
+const relatedTypeOptions = [
+  { value: '', label: '无业务关联（人工冻结）' },
+  { value: 'order', label: '租赁订单' },
+  { value: 'order_incident', label: '订单异常' },
+  { value: 'order_guarantee_ledger', label: '订单保证金台账' },
+  { value: 'enterprise_guarantee_ledger', label: '企业保证金台账' }
+]
 const freezeActionVisible = ref(false)
 const freezeActionMode = ref<'release' | 'deduct'>('release')
 const freezeActionTarget = ref<AdminUserWalletFreezeLedgerRecord | null>(null)
 const freezeActionReason = ref('')
-const riskVisible = ref(false)
-const riskUser = ref<AdminUserRecord>()
-const riskForm = ref({
-  riskLevel: 'normal' as AdminUserRiskLevel,
-  riskTags: '',
-  riskRemark: '',
-  reason: '',
-  secondConfirmText: ''
-})
 const inviteRelationVisible = ref(false)
 const inviteRelationForm = ref({
   action: 'freeze' as AdminInviteRelationAction,
@@ -327,27 +316,6 @@ const inviteRelationForm = ref({
   reason: ''
 })
 const pagination = ref({ current: 1, pageSize: 20, total: 0, pages: 0 })
-
-const riskLabels: Record<AdminUserRiskLevel, string> = {
-  normal: '正常',
-  watch: '关注',
-  restricted: '限制',
-  blocked: '阻断'
-}
-
-function getRiskLabel(level: AdminUserRiskLevel) {
-  return riskLabels[level] ?? level
-}
-
-function getRiskTagType(level: AdminUserRiskLevel) {
-  if (level === 'normal') {
-    return 'success'
-  }
-  if (level === 'watch') {
-    return 'warning'
-  }
-  return 'danger'
-}
 
 function getInviteRelationTagType(status: unknown) {
   if (status === 'active') {
@@ -360,6 +328,32 @@ function getInviteRelationTagType(status: unknown) {
     return 'info'
   }
   return 'danger'
+}
+
+function getFreezeTypeLabel(value: unknown) {
+  return ({ risk_review: '人工复核暂扣', incident_compensation: '异常赔付暂扣', order_guarantee: '订单保证金', enterprise_vehicle: '企业车辆保证金', enterprise_traffic: '企业违章保证金' } as Record<string, string>)[String(value)] || '其他冻结'
+}
+
+function getRelatedTypeLabel(value: unknown) {
+  return ({ order: '租赁订单', order_incident: '订单异常', order_guarantee_ledger: '订单保证金台账', enterprise_guarantee_ledger: '企业保证金台账', business_online_payment: '在线支付单', business_online_refund: '在线退款单', wallet_admin_recharge: '后台充值', wallet_recharge_reversal: '充值冲正', wallet_withdrawal: '钱包提现' } as Record<string, string>)[String(value)] || '业务记录'
+}
+
+function getWalletTransactionSourceLabel(value: unknown) {
+  return ({ RECHARGE: '钱包充值', RECHARGE_ADMIN: '后台充值', RECHARGE_REFUND: '充值退款', REFUND: '业务退款', ORDER_PAYMENT: '订单支付', COMMISSION: '分润入账', INVITE_REWARD: '邀请奖励', INVITE_REWARD_RECOVERY: '邀请奖励追回', WITHDRAW: '钱包提现', WITHDRAWAL: '钱包提现' } as Record<string, string>)[String(value).trim().toUpperCase()] || '钱包流水'
+}
+
+function formatWalletTransactionStatus(value: unknown) {
+  return ({ success: '已完成', completed: '已完成', pending: '处理中', processing: '处理中', failed: '失败' } as Record<string, string>)[String(value).trim().toLowerCase()] || '状态未知'
+}
+
+function formatWalletAmount(value: unknown) {
+  const amount = Number(value)
+  return Number.isFinite(amount) ? amount.toFixed(2) : '0.00'
+}
+
+function formatWalletTransactionDate(value: unknown) {
+  const date = new Date(String(value))
+  return Number.isFinite(date.getTime()) ? date.toLocaleString('zh-CN', { hour12: false }) : '时间未知'
 }
 
 function getInviteRelationActionLabel(action: AdminInviteRelationAction) {
@@ -385,7 +379,6 @@ async function loadUsers() {
       keyword: keyword.value,
       userType: 'customer',
       status: normalizeAdminUserStatusFilter(statusFilter.value),
-      riskLevel: riskLevelFilter.value,
       page: 1,
       pageSize: pagination.value.pageSize
     })
@@ -418,7 +411,6 @@ async function handleExport() {
       keyword: keyword.value,
       userType: 'customer',
       status: statusFilter.value,
-      riskLevel: riskLevelFilter.value,
       pageSize: 500
     }
   })
@@ -467,25 +459,6 @@ function formatDetailRow(row: unknown) {
   return JSON.stringify(row, null, 2)
 }
 
-async function handleDriverLicense(user: AdminUserRecord, action: 'approve' | 'reject') {
-  const plan = buildDriverLicenseReviewPlan({ activeUserId: activeUserId.value, user, action })
-  if (plan.status !== 'ready') {
-    errorMessage.value = '驾驶证当前不可审核'
-    return
-  }
-
-  activeUserId.value = plan.accountId
-  try {
-    await reviewAdminUserDriverLicense({ accountId: plan.accountId, action: plan.action })
-    ElMessage.success('驾驶证审核已提交')
-    await loadUsers()
-  } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : '驾驶证审核失败'
-  } finally {
-    activeUserId.value = ''
-  }
-}
-
 async function handleStatus(user: AdminUserRecord, status: 'active' | 'frozen') {
   const plan = buildAdminUserStatusPlan({ activeUserId: activeUserId.value, user, status })
   if (plan.status !== 'ready') {
@@ -513,6 +486,67 @@ function openFreezeDialog() {
     reason: ''
   }
   freezeVisible.value = true
+}
+
+function openRechargeDialog() {
+  rechargeForm.value = { amount: 0, reason: '后台人工钱包充值' }
+  rechargeVisible.value = true
+}
+
+function canReverseWalletTransaction(transaction: Record<string, unknown>) {
+  return transaction.type === 'INCOME' && ['RECHARGE', 'RECHARGE_ADMIN'].includes(String(transaction.source).trim().toUpperCase()) && transaction.status === 'success' && Boolean(transaction.id)
+}
+
+function openWalletReversalDialog(transaction: Record<string, unknown>) {
+  reversalTarget.value = transaction
+  reversalReason.value = '充错金额，执行钱包充值冲正'
+  reversalVisible.value = true
+}
+
+async function submitWalletReversal() {
+  const accountId = selectedUserDetail.value?.id ?? ''
+  const transactionId = typeof reversalTarget.value?.id === 'string' ? reversalTarget.value.id : ''
+  if (!accountId || !transactionId || !reversalReason.value.trim()) {
+    ElMessage.warning('请填写冲正原因')
+    return
+  }
+  activeUserId.value = accountId
+  try {
+    await createAdminWalletReversal({ transactionId, reason: reversalReason.value, idempotencyKey: crypto.randomUUID() })
+    ElMessage.success('钱包充值已冲正')
+    reversalVisible.value = false
+    await refreshSelectedUserDetail()
+    await loadUsers()
+  } catch (error) {
+    const message = error instanceof Error ? error.message : '钱包冲正失败'
+    errorMessage.value = message
+    ElMessage.error(message)
+  } finally {
+    activeUserId.value = ''
+  }
+}
+
+async function submitRecharge() {
+  const accountId = selectedUserDetail.value?.id ?? ''
+  if (!accountId || rechargeForm.value.amount <= 0 || !rechargeForm.value.reason.trim()) {
+    errorMessage.value = '请填写正数充值金额和充值原因'
+    ElMessage.warning('请填写正数充值金额和充值原因')
+    return
+  }
+  activeUserId.value = accountId
+  try {
+    await createAdminWalletRecharge({ accountId, amount: rechargeForm.value.amount, reason: rechargeForm.value.reason, idempotencyKey: crypto.randomUUID() })
+    ElMessage.success('钱包充值已入账')
+    rechargeVisible.value = false
+    await refreshSelectedUserDetail()
+    await loadUsers()
+  } catch (error) {
+    const message = error instanceof Error ? error.message : '钱包充值失败'
+    errorMessage.value = message
+    ElMessage.error(message)
+  } finally {
+    activeUserId.value = ''
+  }
 }
 
 function openFreezeActionDialog(freeze: AdminUserWalletFreezeLedgerRecord, mode: 'release' | 'deduct') {
@@ -603,18 +637,6 @@ async function submitFreezeCreate() {
   }
 }
 
-function openRiskDialog(user: AdminUserRecord) {
-  riskUser.value = user
-  riskForm.value = {
-    riskLevel: user.riskLevel || 'normal',
-    riskTags: user.riskTags?.join(', ') ?? '',
-    riskRemark: user.riskRemark ?? '',
-    reason: '',
-    secondConfirmText: ''
-  }
-  riskVisible.value = true
-}
-
 function openInviteRelationDialog(action: AdminInviteRelationAction) {
   inviteRelationForm.value = {
     action,
@@ -653,51 +675,6 @@ async function submitInviteRelationUpdate() {
     await loadUsers()
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '邀请关系更新失败'
-  } finally {
-    activeUserId.value = ''
-  }
-}
-
-async function submitRiskUpdate() {
-  if (riskForm.value.riskLevel === 'blocked' && riskUser.value?.riskLevel !== 'blocked') {
-    const confirmed = await ElMessageBox.confirm(
-      '阻断后用户将无法创建普通租赁、特惠套餐、营地和旅游订单/预订。请确认是否继续。',
-      '高风险操作确认',
-      {
-        confirmButtonText: '确认阻断',
-        cancelButtonText: '取消',
-        type: 'warning'
-      }
-    ).then(() => true).catch(() => false)
-    riskForm.value.secondConfirmText = confirmed ? USER_RISK_BLOCK_SECOND_CONFIRM_TEXT : ''
-  } else {
-    riskForm.value.secondConfirmText = ''
-  }
-
-  const plan = buildAdminUserRiskUpdatePlan({
-    activeUserId: activeUserId.value,
-    user: riskUser.value,
-    form: riskForm.value
-  })
-
-  if (plan.status !== 'ready') {
-    errorMessage.value =
-      plan.status === 'busy'
-        ? '当前已有用户操作执行中'
-        : plan.reason === 'missing_second_confirm'
-          ? '阻断用户下单二次确认未完成'
-          : '请补全风险等级和调整原因'
-    return
-  }
-
-  activeUserId.value = plan.payload.accountId
-  try {
-    await updateAdminUserRisk(plan.payload)
-    ElMessage.success('风险标记已更新')
-    riskVisible.value = false
-    await loadUsers()
-  } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : '风险标记更新失败'
   } finally {
     activeUserId.value = ''
   }
@@ -813,6 +790,27 @@ onMounted(loadUsers)
 .freeze-list {
   display: grid;
   gap: 10px;
+}
+
+.wallet-transaction-list {
+  display: grid;
+  gap: 10px;
+}
+
+.wallet-transaction-card {
+  display: grid;
+  gap: 6px;
+  padding: 12px;
+  border: 1px solid rgba(22, 33, 47, 0.08);
+  border-radius: 8px;
+  background: rgba(22, 33, 47, 0.02);
+}
+
+.wallet-transaction-card__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 
 .freeze-card {

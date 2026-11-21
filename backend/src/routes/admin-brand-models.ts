@@ -15,6 +15,7 @@ const profileSchema = z.object({
   brand: z.string().trim().min(1).max(80),
   model: z.string().trim().min(1).max(120),
   vehicleType: vehicleTypeSchema,
+  rentalBasePriceCents: z.number().int().min(0).max(2147483647),
   images: z.array(z.string().trim()).max(5, '车辆主轮播图最多 5 张').default([]),
   seats: z.coerce.number().int().min(0).default(0),
   beds: z.coerce.number().int().min(0).default(0),
@@ -164,14 +165,16 @@ export async function registerAdminBrandModelRoutes(app: FastifyInstance) {
     if (rows.length < 2) throw createHttpError(400, 'CSV 至少需要表头和一行数据')
     if (rows.length > MAX_IMPORT_ROWS + 1) throw createHttpError(413, '导入数据不能超过 10000 行')
     const headers = rows[0]
-    const required = ['品牌', '型号', '车型']
+    const required = ['品牌', '型号', '车型', '日租基础价（元/日）']
     for (const key of required) if (!headers.includes(key)) throw createHttpError(400, `CSV 缺少列：${key}`)
     const result = { created: 0, updated: 0, errors: [] as Array<{ row: number; message: string }> }
     for (let index = 1; index < rows.length; index += 1) {
       const values = rows[index]; const record = Object.fromEntries(headers.map((key, i) => [key, values[i] ?? '']))
       try {
+        if (!record['日租基础价（元/日）']?.trim()) throw new Error('请填写日租基础价')
         const parsed = profileSchema.parse({
           brand: record['品牌'], model: record['型号'], vehicleType: record['车型'],
+          rentalBasePriceCents: Math.round(Number(record['日租基础价（元/日）']) * 100),
           images: record['图片'] ? record['图片'].split('|').map(value => value.trim()).filter(Boolean) : [],
           seats: record['座位数'] || 0, beds: record['卧位数'] || 0,
           fuelType: record['燃料类型'] || '', transmission: record['变速箱'] || '',

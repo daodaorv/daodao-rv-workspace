@@ -97,11 +97,13 @@ const titleMap: Record<string, { title: string; section: string }> = {
   'tour-bookings': { title: '旅游订单工作台', section: '旅游订单' },
   'tour-resources': { title: '可售旅游产品与团期', section: '营地与旅游' },
   'enterprise-bookings': { title: '企业租车与团建需求', section: '企业服务' },
+  'enterprise-master-orders': { title: '企业主订单', section: '企业服务' },
   stores: { title: '城市门店', section: '门店网络' },
-  'admin-users': { title: '用户与驾驶证审核', section: '用户中心' },
+  'admin-users': { title: '用户账号与风险管理', section: '用户中心' },
   'admin-vehicle-models': { title: '车型库', section: '车辆资源' },
   'admin-vehicles': { title: '车辆库', section: '车辆资源' },
   'admin-vehicle-calendar': { title: '车辆使用日历', section: '车辆资源' },
+  'admin-vehicle-pricing': { title: '车辆价格策略', section: '车辆资源' },
   orders: { title: '租赁订单处理台', section: '租赁运营' },
   'admin-aftersale': { title: '续租与异常单', section: '订单售后' },
   'admin-finance': { title: '支付单与钱包流水', section: '财务资金' },
@@ -119,6 +121,7 @@ const titleMap: Record<string, { title: string; section: string }> = {
   'hosting-purchase-applications': { title: '托管购车申请审核台', section: '托管中心' },
   'hosting-owner-car-applications': { title: '自有车托管申请审核台', section: '托管中心' },
   'hosting-operations': { title: '托管运营台账', section: '托管中心' },
+  'hosting-cost-charges': { title: '托管成本收款', section: '托管中心' },
   'hosting-static-parking': { title: '静态停放托管', section: '托管中心' },
   'content-home': { title: '小程序页面装修', section: '内容配置' },
   'content-rental-rules': { title: '租车须知配置', section: '内容配置' },
@@ -575,6 +578,9 @@ function handleLogout() {
 
   .nav {
     overflow: visible;
+    max-height: 48vh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
     padding-right: 0;
   }
 

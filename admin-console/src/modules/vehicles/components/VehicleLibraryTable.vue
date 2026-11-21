@@ -4,8 +4,8 @@
     <el-table-column label="门店" min-width="160"><template #default="{ row }">{{ row.store.name }}</template></el-table-column>
     <el-table-column label="来源" min-width="130"><template #default="{ row }">{{ getVehicleSourceTypeLabel(row.sourceType) }}</template></el-table-column>
     <el-table-column label="证照" min-width="220"><template #default="{ row }"><span>{{ row.operationCertificateNo || '未录入运营证' }}</span><small class="muted">保险 {{ row.insuranceStatus || '-' }} / 年检 {{ row.inspectionExpireAt || '-' }}</small></template></el-table-column>
-    <el-table-column label="日租价" min-width="100"><template #default="{ row }">¥{{ (row.rentalBasePriceCents / 100).toFixed(2) }}</template></el-table-column>
-    <el-table-column label="状态" min-width="100"><template #default="{ row }"><el-tag :type="row.status === 'available' ? 'success' : 'warning'">{{ row.status }}</el-tag></template></el-table-column>
+    <el-table-column label="品牌型号日租基础价" min-width="130"><template #default="{ row }">¥{{ (row.rentalBasePriceCents / 100).toFixed(2) }}</template></el-table-column>
+    <el-table-column label="状态" min-width="100"><template #default="{ row }"><el-tag :type="row.status === 'available' ? 'success' : 'warning'">{{ vehicleStatusLabel(row.status) }}</el-tag></template></el-table-column>
     <el-table-column label="车联网" min-width="190"><template #default="{ row }"><el-tag :type="row.summary.telematicsReadiness.ready ? 'success' : 'warning'">{{ row.summary.telematicsReadiness.ready ? '设备就绪' : '待联调' }}</el-tag><small class="muted">{{ row.telematicsProvider || '未选服务商' }} / {{ row.telematicsDeviceId || '未绑定设备' }}</small></template></el-table-column>
     <el-table-column label="摘要" min-width="210"><template #default="{ row }"><div>锁定 {{ row.summary.activeLockCount }} / 订单 {{ row.summary.orderCount }} / 托管 {{ row.summary.hostingBindingCount }}</div><small class="muted">里程 {{ row.summary.latestMileage === null ? '暂无' : `${row.summary.latestMileage} 公里` }}<template v-if="row.summary.riskAlerts.length"> / 提示 {{ row.summary.riskAlerts.length }}</template></small></template></el-table-column>
     <el-table-column label="操作" min-width="220" fixed="right"><template #default="{ row }"><el-button link type="primary" @click="$emit('detail', row)">详情</el-button><el-button link type="primary" @click="$emit('profile', row)">资料</el-button><el-button link type="warning" :loading="activeVehicleId === row.id" @click="$emit('operations', row)">运营处置</el-button></template></el-table-column>
@@ -15,6 +15,7 @@
 <script setup lang="ts">
 import type { AdminVehicleRecord } from '@/api/types/vehicles'
 import { getVehicleSourceTypeLabel } from '../admin-vehicles-page-logic'
+const vehicleStatusLabel = (status?: string | null) => ({ available: '可用', rented: '租用中', maintenance: '维修中', locked: '已锁定', inactive: '已停用' } as Record<string, string>)[status || ''] || (status ? `未知状态（${status}）` : '未设置')
 
 defineProps<{ vehicles: AdminVehicleRecord[]; loading: boolean; activeVehicleId: string }>()
 defineEmits<{ detail: [vehicle: AdminVehicleRecord]; profile: [vehicle: AdminVehicleRecord]; operations: [vehicle: AdminVehicleRecord] }>()

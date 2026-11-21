@@ -104,7 +104,7 @@ onLoad((options) => {
 async function loadProject() {
   try {
     const payload = await getCrowdfundingProjectDetail(projectId.value)
-    project.value = normalizeCrowdfundingProject(payload.data as Record<string, unknown>)
+    project.value = normalizeCrowdfundingProject(payload.data)
   } catch (error) {
     logger.error('加载众筹项目详情失败', error)
     uni.showToast({

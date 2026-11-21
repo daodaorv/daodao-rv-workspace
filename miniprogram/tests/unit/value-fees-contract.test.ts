@@ -1,6 +1,14 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { normalizeValueFeeOptions, buildFeeSelections } from '../../utils/value-fee-contract.ts'
+import { getRentalFeeGroup, rentalFeeGroupsForDisplay } from '../../pages/order/rental-fee-display.ts'
+
+test('maps rental fee types into visible Chinese groups without dropping unknown fees', () => {
+  const feeTypes = ['basic_service', '保障服务', 'value_added_service', 'future_fee_type', '__proto__', undefined]
+  assert.deepEqual(feeTypes.map(getRentalFeeGroup), [
+    ...rentalFeeGroupsForDisplay, '其他服务', '其他服务'
+  ])
+})
 
 test('normalizes customer fee catalog without using a client price as authority', () => {
   const options = normalizeValueFeeOptions([

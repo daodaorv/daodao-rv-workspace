@@ -282,6 +282,9 @@ function normalizeResolutionPayload(value: unknown): AdminIncidentResolutionReco
   return {
     id: normalizeString(source.id),
     resolutionNo: normalizeString(source.resolutionNo),
+    agreementDueAt: normalizeString(source.agreementDueAt) || null,
+    agreementSignedAt: normalizeString(source.agreementSignedAt) || null,
+    hasIssuedTopUp: source.hasIssuedTopUp === true,
     incidentId: normalizeString(source.incidentId),
     reportNo: normalizeString(source.reportNo),
     orderId: normalizeString(source.orderId),
@@ -542,7 +545,8 @@ function getSummaryStatusText(
     return ''
   }
 
-  return `${labels[key] ?? key} ${source[key]} 笔`
+  const label = Object.prototype.hasOwnProperty.call(labels, key) ? labels[key] : '状态待核查'
+  return `${label} ${source[key]} 笔`
 }
 
 export function getIncidentCollaborationSummaryText(incident: AdminIncidentRecord | undefined) {
@@ -588,6 +592,15 @@ export function getIncidentCollaborationSummaryText(incident: AdminIncidentRecor
   }
 
   return [resolutionParts.join('/'), expenseParts.join('/'), settlementParts.join('/')].join('；')
+}
+
+export function isResolutionAgreementOverdue(
+  resolution: Pick<AdminIncidentResolutionRecord, 'status' | 'agreementSignedAt' | 'agreementDueAt' | 'hasIssuedTopUp'>,
+  now = Date.now()
+) {
+  return ['draft', 'confirmed'].includes(resolution.status) &&
+    !resolution.hasIssuedTopUp && !resolution.agreementSignedAt && Boolean(resolution.agreementDueAt) &&
+    Date.parse(resolution.agreementDueAt ?? '') <= now
 }
 
 export function normalizeIncidentResolutionListPayload(
@@ -695,6 +708,10 @@ export function normalizeIncidentReconciliationExportPayload(
   }
 }
 
+export function isRenewalReviewable(status?: string) {
+  return status === 'pending' || status === 'submitted'
+}
+
 export function buildRenewalReviewPlan(options: {
   activeId: string
   renewal: AdminRenewalRecord | undefined
@@ -716,11 +733,11 @@ export function buildRenewalReviewPlan(options: {
 
   const renewalId = options.renewal?.id.trim() ?? ''
   if (!renewalId) {
-    return { status: 'invalid', message: 'missing renewal id' } as const
+    return { status: 'invalid', message: '缺少续租申请编号' } as const
   }
 
-  if (!['pending_payment', 'pending', 'submitted'].includes(options.renewal?.status ?? '')) {
-    return { status: 'not_reviewable', message: 'renewal is not reviewable' } as const
+  if (!isRenewalReviewable(options.renewal?.status)) {
+    return { status: 'not_reviewable', message: '当前续租状态不可审核' } as const
   }
 
   return {
@@ -751,11 +768,18 @@ export function buildIncidentStatusPlan(options: {
 
   const incidentId = options.incident?.id.trim() ?? ''
   if (!incidentId) {
-    return { status: 'invalid', message: 'missing incident id' } as const
+    return { status: 'invalid', message: '缺少异常单编号' } as const
+  }
+
+  if (!isIncidentStatusKnown(options.incident?.status)) {
+    return { status: 'invalid', message: '异常单状态待核查，无法变更' } as const
+  }
+  if (!canChangeIncidentStatus(options.incident?.status)) {
+    return { status: 'invalid', message: '异常单已关闭或已驳回，无法变更状态' } as const
   }
 
   if (options.incident?.status === options.status) {
-    return { status: 'not_changed', message: 'status is unchanged' } as const
+    return { status: 'not_changed', message: '状态未变更' } as const
   }
 
   return {
@@ -767,6 +791,12 @@ export function buildIncidentStatusPlan(options: {
 
 const INCIDENT_TASK_TYPES = new Set(['incident_followup', 'repair', 'cleaning', 'maintenance', 'inspection'])
 const INCIDENT_STATUSES = new Set(['reported', 'processing', 'resolved', 'closed', 'rejected'])
+export function isIncidentStatusKnown(status?: string | null) {
+  return INCIDENT_STATUSES.has(status ?? '')
+}
+export function canChangeIncidentStatus(status?: string | null) {
+  return isIncidentStatusKnown(status) && status !== 'closed' && status !== 'rejected'
+}
 const INCIDENT_REPORT_TYPES = new Set(['accident', 'breakdown', 'rescue', 'violation', 'dispute'])
 const INCIDENT_CREATE_STATUSES = new Set(['reported', 'processing'])
 const VEHICLE_STATUSES = new Set(['available', 'locked', 'maintenance', 'offline', 'in_use', 'cleaning'])
@@ -781,6 +811,10 @@ const INCIDENT_EXPENSE_TYPES = new Set(['repair_invoice', 'repair_quote', 'clean
 const TAX_VALIDATION_STATUSES = new Set(['unchecked', 'valid', 'invalid', 'not_applicable'])
 const VENDOR_SETTLEMENT_STATUSES = new Set(['pending', 'confirmed', 'paid', 'cancelled'])
 const CLOSED_VENDOR_SETTLEMENT_STATUSES = new Set(['paid', 'cancelled'])
+
+export function canChangeIncidentVendorSettlementStatus(status: unknown) {
+  return status === 'pending' || status === 'confirmed'
+}
 
 function pickSupported(value: unknown, supported: Set<string>, fallback: string) {
   const normalized = normalizeString(value)
@@ -1002,7 +1036,7 @@ function buildOperationRecordPlan(value: unknown) {
   if (!title) {
     return {
       status: 'invalid',
-      message: 'operation record title is required'
+      message: '请输入操作记录标题'
     } as const
   }
 
@@ -1057,7 +1091,11 @@ export function buildIncidentWorkOrderPlan(options: {
 
   const incidentId = options.incident?.id.trim() ?? ''
   if (!incidentId) {
-    return { status: 'invalid', message: 'missing incident id' } as const
+    return { status: 'invalid', message: '缺少异常单编号' } as const
+  }
+
+  if (!canChangeIncidentStatus(options.incident?.status)) {
+    return { status: 'invalid', message: '当前异常单状态不允许派发工单' } as const
   }
 
   const operationRecordPlan = buildOperationRecordPlan(options.form.operationRecord)
@@ -1109,12 +1147,12 @@ export function buildIncidentResolutionCreatePlan(options: {
 
   const incidentId = options.incident?.id.trim() ?? ''
   if (!incidentId) {
-    return { status: 'invalid', message: 'missing incident id' } as const
+    return { status: 'invalid', message: '缺少异常单编号' } as const
   }
 
   const resolution = normalizeString(options.form.resolution)
   if (!resolution) {
-    return { status: 'invalid', message: 'resolution is required' } as const
+    return { status: 'invalid', message: '请填写处理方案' } as const
   }
 
   const payload: CreateAdminIncidentResolutionParams = {
@@ -1143,6 +1181,10 @@ export function buildIncidentResolutionCreatePlan(options: {
   } as const
 }
 
+export function isIncidentResolutionMutable(status?: string | null) {
+  return status === 'draft' || status === 'confirmed'
+}
+
 export function buildIncidentResolutionStatusPlan(options: {
   activeId: string
   resolution: AdminIncidentResolutionRecord | undefined
@@ -1165,15 +1207,21 @@ export function buildIncidentResolutionStatusPlan(options: {
 
   const resolutionId = options.resolution?.id.trim() ?? ''
   if (!resolutionId) {
-    return { status: 'invalid', message: 'missing resolution id' } as const
+    return { status: 'invalid', message: '缺少异常结算单编号' } as const
   }
 
   if (CLOSED_RESOLUTION_STATUSES.has(options.resolution?.status ?? '')) {
-    return { status: 'closed', message: 'resolution ledger is closed' } as const
+    return { status: 'closed', message: '异常结算单已关闭' } as const
+  }
+  if (!isIncidentResolutionMutable(options.resolution?.status)) {
+    return { status: 'invalid', message: '异常结算状态待核查，无法变更' } as const
+  }
+  if (options.resolution?.hasIssuedTopUp) {
+    return { status: 'closed', message: '异常结算已执行，请在补款单处理后查看结算结果' } as const
   }
 
   if (options.resolution?.status === options.status) {
-    return { status: 'not_changed', message: 'status is unchanged' } as const
+    return { status: 'not_changed', message: '状态未变更' } as const
   }
 
   const payload: UpdateAdminIncidentResolutionStatusParams = {
@@ -1211,20 +1259,24 @@ export function buildIncidentResolutionClaimCallbackPlan(options: {
 
   const resolutionId = options.resolution?.id.trim() ?? ''
   if (!resolutionId) {
-    return { status: 'invalid', message: 'missing resolution id' } as const
+    return { status: 'invalid', message: '缺少异常结算单编号' } as const
   }
 
   const resolution = options.resolution
   if (!resolution) {
-    return { status: 'invalid', message: 'missing resolution id' } as const
+    return { status: 'invalid', message: '缺少异常结算单编号' } as const
   }
 
   if (CLOSED_RESOLUTION_STATUSES.has(resolution.status ?? '')) {
-    return { status: 'closed', message: 'resolution is closed' } as const
+    return { status: 'closed', message: '异常结算单已关闭' } as const
+  }
+
+  if (!isIncidentResolutionMutable(resolution.status)) {
+    return { status: 'invalid', message: '异常结算状态待核查，无法登记理赔回调' } as const
   }
 
   if (resolution.claimStatus === 'not_required' || resolution.claimAmount <= 0) {
-    return { status: 'not_claimable', message: 'resolution does not require insurance claim' } as const
+    return { status: 'not_claimable', message: '此异常结算单无需保险理赔' } as const
   }
 
   if (
@@ -1232,21 +1284,21 @@ export function buildIncidentResolutionClaimCallbackPlan(options: {
     !Number.isFinite(options.form.approvedClaimAmount) ||
     options.form.approvedClaimAmount < 0
   ) {
-    return { status: 'invalid', message: 'approved claim amount must be non-negative' } as const
+    return { status: 'invalid', message: '核定理赔金额不得为负数' } as const
   }
 
   if (options.form.approvedClaimAmount > resolution.claimAmount) {
-    return { status: 'invalid', message: 'approved claim amount cannot exceed claim amount' } as const
+    return { status: 'invalid', message: '核定理赔金额不能超过申请金额' } as const
   }
 
   const channel = normalizeString(options.form.channel)
   if (!channel) {
-    return { status: 'invalid', message: 'callback channel is required' } as const
+    return { status: 'invalid', message: '请输入回调渠道' } as const
   }
 
   const channelTransactionNo = normalizeString(options.form.channelTransactionNo)
   if (!channelTransactionNo) {
-    return { status: 'invalid', message: 'callback transaction no is required' } as const
+    return { status: 'invalid', message: '请输入渠道交易单号' } as const
   }
 
   const payload: SubmitAdminIncidentResolutionClaimCallbackParams = {
@@ -1294,16 +1346,16 @@ export function buildIncidentExpenseCreatePlan(options: {
 
   const incidentId = options.incident?.id.trim() ?? ''
   if (!incidentId) {
-    return { status: 'invalid', message: 'missing incident id' } as const
+    return { status: 'invalid', message: '缺少异常单编号' } as const
   }
 
   const vendorName = normalizeString(options.form.vendorName)
   if (!vendorName) {
-    return { status: 'invalid', message: 'vendor name is required' } as const
+    return { status: 'invalid', message: '请输入供应商名称' } as const
   }
 
   if (typeof options.form.amount !== 'number' || !Number.isFinite(options.form.amount) || options.form.amount <= 0) {
-    return { status: 'invalid', message: 'amount must be positive' } as const
+    return { status: 'invalid', message: '金额必须大于零' } as const
   }
 
   const payload: CreateAdminIncidentExpenseParams = {
@@ -1351,11 +1403,11 @@ export function buildIncidentExpenseReviewPlan(options: {
 
   const expenseId = options.expense?.id.trim() ?? ''
   if (!expenseId) {
-    return { status: 'invalid', message: 'missing expense id' } as const
+    return { status: 'invalid', message: '缺少费用凭证编号' } as const
   }
 
   if (options.expense?.status !== 'pending') {
-    return { status: 'not_reviewable', message: 'expense is not pending' } as const
+    return { status: 'not_reviewable', message: '只有待审核的费用凭证可审核' } as const
   }
 
   const payload: ReviewAdminIncidentExpenseParams = {
@@ -1395,16 +1447,16 @@ export function buildIncidentExpenseTaxValidationPlan(options: {
 
   const expenseId = options.expense?.id.trim() ?? ''
   if (!expenseId) {
-    return { status: 'invalid', message: 'missing expense id' } as const
+    return { status: 'invalid', message: '缺少费用凭证编号' } as const
   }
 
   if (options.expense?.status !== 'approved') {
-    return { status: 'not_reviewable', message: 'expense is not approved' } as const
+    return { status: 'not_reviewable', message: '费用凭证尚未审核通过' } as const
   }
 
   const status = pickSupported(options.status, TAX_VALIDATION_STATUSES, 'unchecked') as UpdateAdminIncidentExpenseTaxValidationParams['status']
   if (status === 'valid' && !normalizeString(options.expense?.invoiceNo)) {
-    return { status: 'invalid', message: 'invoice number is required' } as const
+    return { status: 'invalid', message: '请输入发票号码' } as const
   }
 
   const payload: UpdateAdminIncidentExpenseTaxValidationParams = {
@@ -1446,15 +1498,15 @@ export function buildIncidentVendorSettlementCreatePlan(options: {
 
   const expenseId = options.expense?.id.trim() ?? ''
   if (!expenseId) {
-    return { status: 'invalid', message: 'missing expense id' } as const
+    return { status: 'invalid', message: '缺少费用凭证编号' } as const
   }
 
   if (options.expense?.status !== 'approved') {
-    return { status: 'not_reviewable', message: 'expense is not approved' } as const
+    return { status: 'not_reviewable', message: '费用凭证尚未审核通过' } as const
   }
 
   if (typeof options.form.payableAmount !== 'number' || !Number.isFinite(options.form.payableAmount) || options.form.payableAmount <= 0) {
-    return { status: 'invalid', message: 'payable amount must be positive' } as const
+    return { status: 'invalid', message: '应付金额必须大于零' } as const
   }
 
   const payload: CreateAdminIncidentVendorSettlementParams = {
@@ -1503,15 +1555,19 @@ export function buildIncidentVendorSettlementStatusPlan(options: {
 
   const settlementId = options.settlement?.id.trim() ?? ''
   if (!settlementId) {
-    return { status: 'invalid', message: 'missing settlement id' } as const
+    return { status: 'invalid', message: '缺少供应商结算单编号' } as const
   }
 
   if (CLOSED_VENDOR_SETTLEMENT_STATUSES.has(options.settlement?.status ?? '')) {
-    return { status: 'closed', message: 'vendor settlement is closed' } as const
+    return { status: 'closed', message: '供应商结算单已关闭' } as const
+  }
+
+  if (!canChangeIncidentVendorSettlementStatus(options.settlement?.status)) {
+    return { status: 'unknown_status', message: '供应商结算状态待核查，无法变更' } as const
   }
 
   if (options.settlement?.status === options.status) {
-    return { status: 'not_changed', message: 'status is unchanged' } as const
+    return { status: 'not_changed', message: '供应商结算状态未变更' } as const
   }
 
   const payload: UpdateAdminIncidentVendorSettlementStatusParams = {
@@ -1549,33 +1605,33 @@ export function buildIncidentVendorSettlementPaymentProofPlan(options: {
 
   const settlementId = options.settlement?.id.trim() ?? ''
   if (!settlementId) {
-    return { status: 'invalid', message: 'missing settlement id' } as const
+    return { status: 'invalid', message: '缺少供应商结算单编号' } as const
   }
 
   if (CLOSED_VENDOR_SETTLEMENT_STATUSES.has(options.settlement?.status ?? '')) {
-    return { status: 'closed', message: 'vendor settlement is closed' } as const
+    return { status: 'closed', message: '供应商结算单已关闭' } as const
   }
 
   if (options.settlement?.status !== 'confirmed') {
-    return { status: 'not_payable', message: 'vendor settlement is not confirmed' } as const
+    return { status: 'not_payable', message: '供应商结算单尚未确认，无法登记付款' } as const
   }
 
   if (typeof options.form.paidAmount !== 'number' || !Number.isFinite(options.form.paidAmount) || options.form.paidAmount <= 0) {
-    return { status: 'invalid', message: 'paid amount must be positive' } as const
+    return { status: 'invalid', message: '实付金额必须大于零' } as const
   }
 
   if (options.form.paidAmount > options.settlement.payableAmount) {
-    return { status: 'invalid', message: 'paid amount cannot exceed payable amount' } as const
+    return { status: 'invalid', message: '实付金额不能超过应付金额' } as const
   }
 
   const paymentMethod = normalizeString(options.form.paymentMethod)
   if (!paymentMethod) {
-    return { status: 'invalid', message: 'payment method is required' } as const
+    return { status: 'invalid', message: '请选择付款方式' } as const
   }
 
   const paymentReferenceNo = normalizeString(options.form.paymentReferenceNo)
   if (!paymentReferenceNo) {
-    return { status: 'invalid', message: 'payment reference no is required' } as const
+    return { status: 'invalid', message: '请输入付款凭证编号' } as const
   }
 
   const payload: UpdateAdminIncidentVendorSettlementPaymentProofParams = {
@@ -1620,12 +1676,12 @@ export function buildIncidentVendorSettlementPaymentCallbackPlan(options: {
 
   const channel = normalizeString(options.form.channel)
   if (!channel) {
-    return { status: 'invalid', message: 'callback channel is required' } as const
+    return { status: 'invalid', message: '请输入回调渠道' } as const
   }
 
   const channelTransactionNo = normalizeString(options.form.channelTransactionNo)
   if (!channelTransactionNo) {
-    return { status: 'invalid', message: 'callback transaction no is required' } as const
+    return { status: 'invalid', message: '请输入渠道交易单号' } as const
   }
 
   const payload: SubmitAdminIncidentVendorSettlementPaymentCallbackParams = {

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const fetchMock = vi.fn<typeof fetch>()
+const apiBase = import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:3201/api'
 
 vi.stubGlobal('fetch', fetchMock)
 
@@ -17,6 +18,15 @@ function createSuccessPayload<T>(data: T) {
 }
 
 describe('admin users api', () => {
+  it('requests an exact-account membership summary with bounded event pagination', async () => {
+    const { fetchAdminUserMembershipSummary } = await import('@/api/users')
+    fetchMock.mockResolvedValue(createSuccessPayload({ account: { id: 'user/1' }, membership: null, entitlements: [], recentEvents: [] }))
+    await fetchAdminUserMembershipSummary(' user/1 ', { eventPage: 2, eventPageSize: 10 })
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(`${apiBase}/admin/v1/users/user%2F1/membership-summary?eventPage=2&eventPageSize=10`)
+    expect(() => fetchAdminUserMembershipSummary('  ')).toThrow('accountId')
+    expect(() => fetchAdminUserMembershipSummary('user', { eventPageSize: 51 })).toThrow('eventPageSize')
+  })
+
   beforeEach(() => {
     fetchMock.mockReset()
     localStorage.clear()
@@ -51,44 +61,33 @@ describe('admin users api', () => {
       keyword: ' 13800000000 ',
       userType: ' customer ',
       status: ' active ',
-      riskLevel: ' watch ',
       page: 0,
       pageSize: 100
     } as any)
 
     expect(fetchMock).toHaveBeenCalledTimes(2)
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      'http://127.0.0.1:3201/api/admin/v1/users?keyword=13800000000&userType=customer&page=2&pageSize=10'
+      `${apiBase}/admin/v1/users?keyword=13800000000&userType=customer&page=2&pageSize=10`
     )
     expect(new Headers(fetchMock.mock.calls[0]?.[1]?.headers).get('authorization')).toBe('Bearer token-users')
     expect(fetchMock.mock.calls[1]?.[0]).toBe(
-      'http://127.0.0.1:3201/api/admin/v1/users/export?keyword=13800000000&userType=customer&status=active&riskLevel=watch&pageSize=100'
+      `${apiBase}/admin/v1/users/export?keyword=13800000000&userType=customer&status=active&pageSize=100`
     )
   })
 
-  it('requests user detail, driver-license review, account status and risk updates', async () => {
+  it('requests user detail, account status and wallet/invite updates', async () => {
     const {
       createAdminUserWalletFreeze,
       deductAdminUserWalletFreeze,
       fetchAdminUserDetail,
       releaseAdminUserWalletFreeze,
-      reviewAdminUserDriverLicense,
       updateAdminUserInviteRelation,
-      updateAdminUserRisk,
       updateAdminUserStatus
     } = await import('@/api/users')
 
     fetchMock
       .mockResolvedValueOnce(createSuccessPayload({ id: 'user/1', phone: '13800000000' }))
-      .mockResolvedValueOnce(
-        createSuccessPayload({
-          accountId: 'user/1',
-          action: 'approve',
-          driverLicense: { status: 'approved' }
-        })
-      )
       .mockResolvedValueOnce(createSuccessPayload({ id: 'user/1', status: 'frozen' }))
-      .mockResolvedValueOnce(createSuccessPayload({ id: 'user/1', riskLevel: 'blocked' }))
       .mockResolvedValueOnce(createSuccessPayload({ id: 'freeze/1', status: 'active' }))
       .mockResolvedValueOnce(createSuccessPayload({ id: 'freeze/1', status: 'released' }))
       .mockResolvedValueOnce(createSuccessPayload({ id: 'freeze/2', status: 'deducted' }))
@@ -96,23 +95,10 @@ describe('admin users api', () => {
       .mockResolvedValueOnce(createSuccessPayload({ accountId: 'user/1', status: 'active' }))
 
     await fetchAdminUserDetail(' user/1 ')
-    await reviewAdminUserDriverLicense({
-      accountId: ' user/1 ',
-      action: ' approve ' as any,
-      remark: ' verified '
-    })
     await updateAdminUserStatus({
       accountId: ' user/1 ',
       status: ' frozen ' as any,
       reason: ' risk '
-    })
-    await updateAdminUserRisk({
-      accountId: ' user/1 ',
-      riskLevel: ' blocked ' as any,
-      riskTags: [' late_return ', 'deposit_issue', 'late_return', ''],
-      riskRemark: ' Needs deposit pre-check ',
-      reason: ' manual risk review ',
-      secondConfirmText: ' 确认阻断用户下单 '
     })
     await createAdminUserWalletFreeze({
       accountId: ' user/1 ',
@@ -145,29 +131,13 @@ describe('admin users api', () => {
       reason: ' manual referrer correction '
     })
 
-    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/users/user%2F1')
-    expect(fetchMock.mock.calls[1]?.[0]).toBe(
-      'http://127.0.0.1:3201/api/admin/v1/users/user%2F1/driver-license/review'
-    )
-    expect(fetchMock.mock.calls[1]?.[1]?.method).toBe('POST')
-    expect(fetchMock.mock.calls[1]?.[1]?.body).toBe(JSON.stringify({ action: 'approve', remark: 'verified' }))
-    expect(fetchMock.mock.calls[2]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/users/user%2F1/status')
-    expect(fetchMock.mock.calls[2]?.[1]?.method).toBe('PATCH')
-    expect(fetchMock.mock.calls[2]?.[1]?.body).toBe(JSON.stringify({ status: 'frozen', reason: 'risk' }))
-    expect(fetchMock.mock.calls[3]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/users/user%2F1/risk')
-    expect(fetchMock.mock.calls[3]?.[1]?.method).toBe('PATCH')
-    expect(fetchMock.mock.calls[3]?.[1]?.body).toBe(
-      JSON.stringify({
-        riskLevel: 'blocked',
-        riskTags: ['late_return', 'deposit_issue'],
-        riskRemark: 'Needs deposit pre-check',
-        reason: 'manual risk review',
-        secondConfirmText: '确认阻断用户下单'
-      })
-    )
-    expect(fetchMock.mock.calls[4]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/users/user%2F1/wallet-freezes')
-    expect(fetchMock.mock.calls[4]?.[1]?.method).toBe('POST')
-    expect(fetchMock.mock.calls[4]?.[1]?.body).toBe(
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(`${apiBase}/admin/v1/users/user%2F1`)
+    expect(fetchMock.mock.calls[1]?.[0]).toBe(`${apiBase}/admin/v1/users/user%2F1/status`)
+    expect(fetchMock.mock.calls[1]?.[1]?.method).toBe('PATCH')
+    expect(fetchMock.mock.calls[1]?.[1]?.body).toBe(JSON.stringify({ status: 'frozen', reason: 'risk' }))
+    expect(fetchMock.mock.calls[2]?.[0]).toBe(`${apiBase}/admin/v1/users/user%2F1/wallet-freezes`)
+    expect(fetchMock.mock.calls[2]?.[1]?.method).toBe('POST')
+    expect(fetchMock.mock.calls[2]?.[1]?.body).toBe(
       JSON.stringify({
         amount: 120.5,
         freezeType: 'risk_review',
@@ -176,28 +146,28 @@ describe('admin users api', () => {
         reason: 'deposit dispute hold'
       })
     )
+    expect(fetchMock.mock.calls[3]?.[0]).toBe(
+      `${apiBase}/admin/v1/users/user%2F1/wallet-freezes/freeze%2F1/release`
+    )
+    expect(fetchMock.mock.calls[3]?.[1]?.body).toBe(JSON.stringify({ reason: 'manual review cleared' }))
+    expect(fetchMock.mock.calls[4]?.[0]).toBe(
+      `${apiBase}/admin/v1/users/user%2F1/wallet-freezes/freeze%2F2/deduct`
+    )
+    expect(fetchMock.mock.calls[4]?.[1]?.body).toBe(JSON.stringify({ reason: 'incident compensation confirmed' }))
     expect(fetchMock.mock.calls[5]?.[0]).toBe(
-      'http://127.0.0.1:3201/api/admin/v1/users/user%2F1/wallet-freezes/freeze%2F1/release'
+      `${apiBase}/admin/v1/users/user%2F1/invite-relation`
     )
-    expect(fetchMock.mock.calls[5]?.[1]?.body).toBe(JSON.stringify({ reason: 'manual review cleared' }))
-    expect(fetchMock.mock.calls[6]?.[0]).toBe(
-      'http://127.0.0.1:3201/api/admin/v1/users/user%2F1/wallet-freezes/freeze%2F2/deduct'
-    )
-    expect(fetchMock.mock.calls[6]?.[1]?.body).toBe(JSON.stringify({ reason: 'incident compensation confirmed' }))
-    expect(fetchMock.mock.calls[7]?.[0]).toBe(
-      'http://127.0.0.1:3201/api/admin/v1/users/user%2F1/invite-relation'
-    )
-    expect(fetchMock.mock.calls[7]?.[1]?.method).toBe('PATCH')
-    expect(fetchMock.mock.calls[7]?.[1]?.body).toBe(
+    expect(fetchMock.mock.calls[5]?.[1]?.method).toBe('PATCH')
+    expect(fetchMock.mock.calls[5]?.[1]?.body).toBe(
       JSON.stringify({
         action: 'freeze',
         reason: 'abnormal invitation review'
       })
     )
-    expect(fetchMock.mock.calls[8]?.[0]).toBe(
-      'http://127.0.0.1:3201/api/admin/v1/users/user%2F1/invite-relation'
+    expect(fetchMock.mock.calls[6]?.[0]).toBe(
+      `${apiBase}/admin/v1/users/user%2F1/invite-relation`
     )
-    expect(fetchMock.mock.calls[8]?.[1]?.body).toBe(
+    expect(fetchMock.mock.calls[6]?.[1]?.body).toBe(
       JSON.stringify({
         action: 'rebind',
         inviteCode: 'DDCOMM01',
@@ -212,21 +182,11 @@ describe('admin users api', () => {
       deductAdminUserWalletFreeze,
       fetchAdminUserDetail,
       releaseAdminUserWalletFreeze,
-      reviewAdminUserDriverLicense,
       updateAdminUserInviteRelation,
-      updateAdminUserRisk,
       updateAdminUserStatus
     } = await import('@/api/users')
 
     await expect(Promise.resolve().then(() => fetchAdminUserDetail('  '))).rejects.toThrow('accountId is required')
-    await expect(
-      Promise.resolve().then(() =>
-        reviewAdminUserDriverLicense({
-          accountId: 'user-1',
-          action: 'pause'
-        } as any)
-      )
-    ).rejects.toThrow('action must be approve or reject')
     await expect(
       Promise.resolve().then(() =>
         updateAdminUserStatus({
@@ -235,24 +195,6 @@ describe('admin users api', () => {
         } as any)
       )
     ).rejects.toThrow('accountId is required')
-    await expect(
-      Promise.resolve().then(() =>
-        updateAdminUserRisk({
-          accountId: 'user-1',
-          riskLevel: 'danger',
-          reason: 'x'
-        } as any)
-      )
-    ).rejects.toThrow('riskLevel must be normal, watch, restricted or blocked')
-    await expect(
-      Promise.resolve().then(() =>
-        updateAdminUserRisk({
-          accountId: 'user-1',
-          riskLevel: 'watch',
-          reason: ' '
-        } as any)
-      )
-    ).rejects.toThrow('reason is required')
     await expect(
       Promise.resolve().then(() =>
         createAdminUserWalletFreeze({

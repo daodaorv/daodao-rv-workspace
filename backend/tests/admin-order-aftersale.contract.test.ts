@@ -1,10 +1,14 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
 import { signChannelCallbackPayload } from '../src/services/channel-callback-service.js'
+import { autoSettleExpiredIncidentResolutions, cancelExpiredRenewalRequests } from '../src/services/order-timeout-worker.js'
+import { hashPassword } from '../src/lib/auth.js'
+import * as financialPostingService from '../src/services/financial-posting-service.js'
 
 let app: Awaited<ReturnType<typeof createApp>>
 let adminToken = ''
+let customerToken = ''
 let customerId = ''
 let mobileAdminId = ''
 let orderId = ''
@@ -49,7 +53,7 @@ async function login(phone: string, password = 'Passw0rd!') {
 
 async function cleanupAftersaleFixture() {
   const orders = await prisma.order.findMany({
-    where: { orderNo: ORDER_NO },
+    where: { orderNo: { in: [ORDER_NO, `${ORDER_NO}-COMPENSATION`] } },
     select: { id: true, orderNo: true }
   })
 
@@ -146,6 +150,8 @@ async function cleanupAftersaleFixture() {
       }
     }
   })
+  await prisma.rentalAdditionalCharge.deleteMany({ where: { order: { orderNo: ORDER_NO } } })
+  await prisma.orderIncidentTopUp.deleteMany({ where: { orderNo: ORDER_NO } })
   await prisma.orderIncidentResolutionLedger.deleteMany({
     where: { orderNo: ORDER_NO }
   })
@@ -295,7 +301,7 @@ async function createAftersaleFixture() {
       newReturnTime: new Date('2026-05-14T10:00:00.000Z'),
       dailyPrice: 120000,
       totalAmount: 240000,
-      status: 'pending_payment'
+      status: 'pending'
     }
   })
 
@@ -339,7 +345,7 @@ beforeAll(async () => {
 
   customerId = customer.id
   mobileAdminId = mobileAdmin.id
-  adminToken = await login('13900000000')
+  ;[adminToken, customerToken] = await Promise.all([login('13900000000'), login('13800000000')])
 })
 
 beforeEach(async () => {
@@ -356,10 +362,265 @@ afterAll(async () => {
 })
 
 describe('admin order aftersale contract', () => {
+  it('blocks unknown and terminal incident statuses and does not create duplicate work on concurrent same-state requests', async () => {
+    const headers = { authorization: `Bearer ${adminToken}` }
+    const setProcessing = () => app.inject({ method: 'PATCH', url: `/api/admin/v1/orders/incidents/${incidentId}/status`, headers,
+      payload: { status: 'processing', createTask: true, taskType: 'incident_followup', assigneeId: mobileAdminId } })
+    for (const status of ['future_status', 'closed', 'rejected']) {
+      await prisma.orderIncidentReport.update({ where: { id: incidentId }, data: { status } })
+      expect((await setProcessing()).statusCode).toBe(409)
+      expect(await prisma.fulfillmentTask.count({ where: { orderId } })).toBe(0)
+      expect(await prisma.serviceWorkOrder.count({ where: { sourceType: 'order_incident_report', sourceId: incidentId } })).toBe(0)
+      expect((await prisma.orderIncidentReport.findUniqueOrThrow({ where: { id: incidentId } })).status).toBe(status)
+    }
+    await prisma.orderIncidentReport.update({ where: { id: incidentId }, data: { status: 'reported' } })
+    const results = await Promise.all([setProcessing(), setProcessing()])
+    expect(results.map(result => result.statusCode).sort()).toEqual([200, 409])
+    expect(await prisma.fulfillmentTask.count({ where: { orderId, taskType: 'incident_followup' } })).toBe(1)
+    expect((await prisma.orderIncidentReport.findUniqueOrThrow({ where: { id: incidentId } })).status).toBe('processing')
+  })
+
+  it('rejects manual insurance registration for closed, unknown, or non-claimable resolutions', async () => {
+    const headers = { authorization: `Bearer ${adminToken}` }
+    const created = await app.inject({ method: 'POST', url: `/api/admin/v1/orders/incidents/${incidentId}/resolution`, headers,
+      payload: { responsibility: 'platform', claimStatus: 'submitted', claimAmount: 100, resolution: '人工理赔门禁测试', status: 'confirmed' } })
+    expect(created.statusCode, created.body).toBe(200)
+    const id = created.json().data.id as string
+    for (const [index, state] of [
+      { status: 'settled', claimStatus: 'submitted', claimAmount: 10000 },
+      { status: 'cancelled', claimStatus: 'submitted', claimAmount: 10000 },
+      { status: 'future_status', claimStatus: 'submitted', claimAmount: 10000 },
+      { status: 'confirmed', claimStatus: 'not_required', claimAmount: 10000 },
+      { status: 'confirmed', claimStatus: 'submitted', claimAmount: 0 }
+    ].entries()) {
+      await prisma.orderIncidentResolutionLedger.update({ where: { id }, data: state })
+      const response = await app.inject({ method: 'POST', url: `/api/admin/v1/orders/incidents/resolutions/${id}/claim-callback`, headers,
+        payload: { channel: 'mock_insurer', channelTransactionNo: `BLOCK-CLAIM-${index}`, claimStatus: 'approved', approvedClaimAmount: 0 } })
+      expect(response.statusCode, response.body).toBe(409)
+      expect(await prisma.orderIncidentResolutionLedger.findUniqueOrThrow({ where: { id } })).toMatchObject({ ...state, approvedClaimAmount: 0 })
+    }
+    expect(await getFinancialPostings('order_incident_resolution_ledger', id)).toHaveLength(0)
+  })
+
+  it('rejects every resolution decision when the persisted status is unrecognized', async () => {
+    const headers = { authorization: `Bearer ${adminToken}` }
+    const created = await app.inject({ method: 'POST', url: `/api/admin/v1/orders/incidents/${incidentId}/resolution`, headers,
+      payload: { responsibility: 'platform', compensationType: 'wallet_credit', compensationAmount: 30, resolution: '未知状态门禁测试', status: 'confirmed' } })
+    expect(created.statusCode, created.body).toBe(200)
+    const id = created.json().data.id as string
+    await prisma.orderIncidentResolutionLedger.update({ where: { id }, data: { status: 'future_status' } })
+    const account = () => prisma.account.findUniqueOrThrow({ where: { id: customerId }, select: { balance: true } })
+    const before = await account()
+    for (const status of ['confirmed', 'settled', 'cancelled']) {
+      const response = await app.inject({ method: 'PATCH', url: `/api/admin/v1/orders/incidents/resolutions/${id}/status`, headers, payload: { status } })
+      expect(response.statusCode, response.body).toBe(409)
+    }
+    expect(await account()).toEqual(before)
+    expect(await prisma.orderIncidentResolutionLedger.findUniqueOrThrow({ where: { id } })).toMatchObject({ status: 'future_status', settledAt: null })
+    expect(await prisma.walletTransaction.count({ where: { relatedId: id } })).toBe(0)
+    expect(await getFinancialPostings('order_incident_resolution_ledger', id)).toHaveLength(0)
+  })
+
+  it('protects correction history and rejects corrections before settlement', async () => {
+    const headers = { authorization: `Bearer ${adminToken}` }
+    const created = await app.inject({ method: 'POST', url: `/api/admin/v1/orders/incidents/${incidentId}/resolution`, headers, payload: { responsibility: 'customer', resolution: '测试更正路由门禁', status: 'confirmed' } })
+    expect(created.statusCode, created.body).toBe(200)
+    const id = created.json().data.id
+    const url = `/api/admin/v1/orders/incidents/resolutions/${id}/corrections`
+    const payload = { amountCents: 100, reason: '核对更正门禁', idempotencyKey: 'test-correction' }
+    expect((await app.inject({ url })).statusCode).toBe(401)
+    const customerHeaders = { authorization: `Bearer ${customerToken}` }
+    expect((await app.inject({ url, headers: customerHeaders })).statusCode).toBe(403)
+    expect((await app.inject({ method: 'POST', url, headers: customerHeaders, payload })).statusCode).toBe(403)
+    expect((await app.inject({ method: 'POST', url, headers, payload: { ...payload, amountCents: 1.1 } })).statusCode).toBe(400)
+    expect((await app.inject({ method: 'POST', url, headers, payload })).statusCode).toBe(409)
+    const lineUrl = `${url}/wrong-correction/lines/wrong-line`
+    expect((await app.inject({ method: 'PATCH', url: `${lineUrl}/review`, headers, payload: { action: 'reject', remark: ' ' } })).statusCode).toBe(400)
+    expect((await app.inject({ method: 'PATCH', url: `${lineUrl}/review`, headers, payload: { action: 'approve' } })).statusCode).toBe(404)
+    expect((await app.inject({ method: 'POST', url: `${lineUrl}/refresh`, headers })).statusCode).toBe(404)
+    const history = await app.inject({ url, headers })
+    expect(history.statusCode, history.body).toBe(200)
+    expect(history.json().data).toEqual({ items: [], pagination: { current: 1, pageSize: 20, total: 0, pages: 0 } })
+  })
+  it('expires only the renewal at 30 minutes even when two timeout workers race', async () => {
+    const approvedAt = new Date()
+    await prisma.orderExtensionRequest.update({
+      where: { id: renewalId },
+      data: { status: 'pending_payment', updatedAt: approvedAt }
+    })
+    const before = await prisma.order.findUniqueOrThrow({ where: { id: orderId } })
+    const locksBefore = await prisma.vehicleLock.findMany({ where: { orderNo: before.orderNo }, orderBy: { id: 'asc' } })
+    const tasksBefore = await prisma.fulfillmentTask.findMany({ where: { orderId }, orderBy: { id: 'asc' } })
+    const deadline = new Date(approvedAt.getTime() + 30 * 60_000)
+    await cancelExpiredRenewalRequests(prisma, new Date(deadline.getTime() - 1))
+    expect(await prisma.orderExtensionRequest.findUnique({ where: { id: renewalId } })).toMatchObject({ status: 'pending_payment' })
+    await Promise.all([cancelExpiredRenewalRequests(prisma, deadline), cancelExpiredRenewalRequests(prisma, deadline)])
+    expect(await prisma.orderExtensionRequest.findUnique({ where: { id: renewalId } })).toMatchObject({ status: 'cancelled' })
+    expect(await prisma.order.findUniqueOrThrow({ where: { id: orderId } })).toEqual(before)
+    expect(await prisma.vehicleLock.findMany({ where: { orderNo: before.orderNo }, orderBy: { id: 'asc' } })).toEqual(locksBefore)
+    expect(await prisma.fulfillmentTask.findMany({ where: { orderId }, orderBy: { id: 'asc' } })).toEqual(tasksBefore)
+    expect(await prisma.orderStatusLog.count({ where: { orderId, message: { contains: '超过30分钟未支付' } } })).toBe(1)
+  })
+
+  it('rejects a new inventory conflict, then charges once and extends the same vehicle and return task', async () => {
+    const order = await prisma.order.findUniqueOrThrow({ where: { id: orderId } })
+    const renewal = await prisma.orderExtensionRequest.update({
+      where: { id: renewalId }, data: { status: 'pending_payment' }
+    })
+    const previousPassword = await prisma.account.findUniqueOrThrow({
+      where: { id: customerId },
+      select: { paymentPasswordHash: true, paymentPasswordFailedAttempts: true, paymentPasswordLockedUntil: true }
+    })
+    const scope = { relatedType: 'order_extension_request', relatedId: renewal.id }
+    const lot = await prisma.walletFundingLot.create({ data: {
+      accountId: customerId, fundingType: 'commission', sourceType: 'renewal_fixture',
+      sourceId: renewal.id, originalAmount: renewal.totalAmount, remainingAmount: renewal.totalAmount,
+      refundableAmount: 0, withdrawableAmount: renewal.totalAmount, status: 'active'
+    } })
+    try {
+      await prisma.account.update({ where: { id: customerId }, data: {
+        paymentPasswordHash: await hashPassword('123456'), paymentPasswordFailedAttempts: 0, paymentPasswordLockedUntil: null
+      } })
+      const dueAt = order.returnTime
+      const returnTask = await prisma.fulfillmentTask.create({ data: {
+        taskNo: 'RETURN-' + renewal.id, orderId, taskType: 'return', status: 'pending', dueAt
+      } })
+      const activeExpiry = new Date(Date.now() + 600_000)
+      const lock = await prisma.vehicleLock.create({ data: {
+        vehicleId: order.vehicleId, accountId: customerId, orderNo: order.orderNo,
+        startDate: order.pickupTime, endDate: dueAt, expiresAt: activeExpiry, lockType: 'customer_order'
+      } })
+      const conflict = await prisma.vehicleLock.create({ data: {
+        vehicleId: order.vehicleId, accountId: customerId,
+        startDate: dueAt, endDate: renewal.newReturnTime, expiresAt: activeExpiry, lockType: 'customer_temporary'
+      } })
+      const pay = () => app.inject({
+        method: 'POST', url: `/api/v1/orders/${renewal.id}/renewal/pay-wallet`,
+        headers: { authorization: `Bearer ${customerToken}` }, payload: { paymentPassword: '123456' }
+      })
+      try {
+        expect((await pay()).statusCode).toBe(409)
+        expect(await prisma.walletTransaction.count({ where: scope })).toBe(0)
+        await prisma.vehicleLock.delete({ where: { id: conflict.id } })
+        const overlappingOrder = await prisma.order.create({ data: {
+          orderNo: 'RENEWAL-CONFLICT-' + renewal.id, accountId: customerId, vehicleId: order.vehicleId,
+          pickupStoreId: order.pickupStoreId, returnStoreId: order.returnStoreId,
+          pickupTime: dueAt, returnTime: renewal.newReturnTime, status: 'paid',
+          totalAmount: renewal.totalAmount, actualAmount: renewal.totalAmount,
+          contactName: '续租档期冲突测试', contactPhone: '13800000000'
+        } })
+        try {
+          const conflictResponse = await pay()
+          expect(conflictResponse.statusCode, conflictResponse.body).toBe(409)
+          expect(conflictResponse.json().message).toContain('后续订单冲突')
+          expect(await prisma.walletTransaction.count({ where: scope })).toBe(0)
+        } finally {
+          await prisma.order.delete({ where: { id: overlappingOrder.id } })
+        }
+        const balanceBefore = await prisma.account.findUniqueOrThrow({ where: { id: customerId }, select: { balance: true } })
+        for (const [payload, code] of [[{}, 400], [{ paymentPassword: '654321' }, 409]] as const) {
+          const rejected = await app.inject({ method: 'POST', url: `/api/v1/orders/${renewal.id}/renewal/pay-wallet`, headers: { authorization: `Bearer ${customerToken}` }, payload })
+          expect(rejected.statusCode, rejected.body).toBe(code)
+          if (code === 409) expect(rejected.json().message).toContain('支付密码不正确')
+        }
+        expect(await prisma.walletTransaction.count({ where: scope })).toBe(0)
+        expect(await prisma.account.findUniqueOrThrow({ where: { id: customerId }, select: { balance: true } })).toEqual(balanceBefore)
+        expect(await prisma.orderExtensionRequest.findUniqueOrThrow({ where: { id: renewal.id } })).toMatchObject({ status: 'pending_payment' })
+        const responses = await Promise.all([pay(), pay()])
+        for (const response of responses) expect(response.statusCode, response.body).toBe(200)
+        expect(await prisma.walletTransaction.count({ where: scope })).toBe(1)
+        expect(await prisma.order.findUnique({ where: { id: orderId } })).toMatchObject({
+          vehicleId: order.vehicleId, status: 'in_use', returnTime: renewal.newReturnTime
+        })
+        expect(await prisma.vehicleLock.findUnique({ where: { id: lock.id } })).toMatchObject({ endDate: renewal.newReturnTime })
+        expect(await prisma.fulfillmentTask.findUnique({ where: { id: returnTask.id } })).toMatchObject({ dueAt: renewal.newReturnTime })
+      } finally {
+        await prisma.vehicleLock.deleteMany({ where: { id: { in: [lock.id, conflict.id] } } })
+      }
+    } finally {
+      await prisma.walletFundingMovement.deleteMany({ where: { lotId: lot.id } })
+      await prisma.walletFundingLot.delete({ where: { id: lot.id } })
+      await prisma.account.update({ where: { id: customerId }, data: previousPassword })
+    }
+  })
+
+  it.each(['already reviewed', 'ended order', 'changed return time'] as const)(
+    'rejects renewal review without writes for %s', async (scenario) => {
+      if (scenario === 'already reviewed') {
+        await prisma.orderExtensionRequest.update({ where: { id: renewalId }, data: { status: 'pending_payment' } })
+      } else if (scenario === 'ended order') {
+        await prisma.order.update({ where: { id: orderId }, data: { status: 'completed' } })
+      } else {
+        const order = await prisma.order.findUniqueOrThrow({ where: { id: orderId } })
+        await prisma.order.update({ where: { id: orderId }, data: { returnTime: new Date(order.returnTime.getTime() + 60_000) } })
+      }
+      const snapshot = () => Promise.all([
+        prisma.order.findUniqueOrThrow({ where: { id: orderId } }),
+        prisma.orderExtensionRequest.findUniqueOrThrow({ where: { id: renewalId } }),
+        prisma.orderStatusLog.findMany({ where: { orderId }, orderBy: { id: 'asc' } }),
+        prisma.adminAuditLog.findMany({ where: { targetId: renewalId }, orderBy: { id: 'asc' } })
+      ])
+      const before = await snapshot()
+      for (const action of ['approve', 'reject']) {
+        const response = await app.inject({
+          method: 'POST', url: `/api/admin/v1/orders/renewals/${renewalId}/review`,
+          headers: { authorization: `Bearer ${adminToken}` }, payload: { action, remark: '状态已变化' }
+        })
+        expect(response.statusCode, response.body).toBe(409)
+        expect(response.json().message).toBe(scenario === 'already reviewed'
+          ? '续租申请已审核，请刷新后查看'
+          : '订单状态或还车时间已变化，请重新核对续租申请')
+        expect(await snapshot()).toEqual(before)
+      }
+    }
+  )
+
   it('lists renewal requests and approves one into the order timeline', async () => {
+    const renewalFixture = await prisma.orderExtensionRequest.findUniqueOrThrow({ where: { id: renewalId }, include: { order: { include: { vehicle: true } } } })
+    const vehicle = renewalFixture.order.vehicle
+    const start = new Date('2036-05-12T10:00:00Z')
+    const end = new Date('2036-05-14T10:00:00Z')
+    await prisma.order.update({ where: { id: orderId }, data: { returnTime: start } })
+    await prisma.orderExtensionRequest.update({ where: { id: renewalId }, data: { originalReturnTime: start, newReturnTime: end } })
+    const shared = { active: true, reason: '续租审核报价测试', createdById: 'test', startDate: '2036-05-12', endDate: '2036-05-13' }
+    const replacementId = 'renewal-confirmation-replacement'
+    const vehicleRuleId = 'renewal-confirmation-vehicle'
+    await prisma.vehicleRentalPriceRule.create({ data: {
+      ...shared, id: replacementId, name: '续租门店价', kind: 'replacement', amountCents: 88000,
+      targets: { create: { targetKey: replacementId, storeId: vehicle.storeId, brandModelProfileId: vehicle.brandModelProfileId! } }
+    } })
+    await prisma.vehicleRentalPriceRule.create({ data: {
+      ...shared, id: vehicleRuleId, name: '续租车辆差额', kind: 'vehicle_add', amountCents: 10000,
+      targets: { create: { targetKey: vehicleRuleId, vehicleId: vehicle.id } }
+    } })
+    try {
+    const headers = { authorization: `Bearer ${customerToken}` }
+    const before = await prisma.order.findUniqueOrThrow({ where: { id: orderId } })
+    const requested = await app.inject({
+      method: 'POST', url: `/api/v1/orders/${orderId}/renewal`, headers, payload: { days: 2 }
+    })
+    expect(requested.statusCode, requested.body).toBe(200)
+    const { extensionId } = requested.json().data
+    expect(await prisma.orderExtensionRequest.findUniqueOrThrow({ where: { id: extensionId } })).toMatchObject({ status: 'pending' })
+    const customerDetail = () => app.inject({ method: 'GET', url: `/api/v1/orders/${orderId}`, headers })
+    const beforeApproval = await customerDetail()
+    expect(beforeApproval.statusCode, beforeApproval.body).toBe(200)
+    expect(beforeApproval.json().data.aftersaleSummary.renewals.payable).toBeNull()
+
+    const payment = await app.inject({
+      method: 'POST', url: `/api/v1/orders/${extensionId}/renewal/pay-wallet`, headers,
+      payload: { paymentPassword: '123456' }
+    })
+    expect(payment.statusCode).toBe(409)
+    expect(payment.json()).toMatchObject({ message: '续租尚未得到管理端确认' })
+    expect(await prisma.walletTransaction.count({ where: { relatedType: 'order_extension_request', relatedId: extensionId } })).toBe(0)
+    expect(await prisma.order.findUniqueOrThrow({ where: { id: orderId } })).toMatchObject({
+      status: before.status, returnTime: before.returnTime, actualAmount: before.actualAmount
+    })
+
     const listResponse = await app.inject({
       method: 'GET',
-      url: '/api/admin/v1/orders/renewals?status=pending_payment&page=1&pageSize=10',
+      url: '/api/admin/v1/orders/renewals?status=pending&page=1&pageSize=10',
       headers: {
         authorization: `Bearer ${adminToken}`
       }
@@ -374,7 +635,7 @@ describe('admin order aftersale contract', () => {
             id: renewalId,
             orderId,
             orderNo: ORDER_NO,
-            status: 'pending_payment',
+            status: 'pending',
             requestedDays: 2,
             customer: expect.objectContaining({
               id: customerId
@@ -388,7 +649,7 @@ describe('admin order aftersale contract', () => {
       }
     })
 
-    const reviewResponse = await app.inject({
+    const review = () => app.inject({
       method: 'POST',
       url: `/api/admin/v1/orders/renewals/${encodeURIComponent(renewalId)}/review`,
       headers: {
@@ -400,23 +661,35 @@ describe('admin order aftersale contract', () => {
       }
     })
 
-    expect(reviewResponse.statusCode).toBe(200)
+    const reviews = await Promise.all([review(), review()])
+    expect(reviews.map(response => response.statusCode).sort()).toEqual([200, 409])
+    expect(reviews.find(response => response.statusCode === 409)?.json().message).toBe('续租申请已审核，请刷新后查看')
+    const reviewResponse = reviews.find(response => response.statusCode === 200)!
     expect(reviewResponse.json()).toMatchObject({
       code: 0,
       data: {
         id: renewalId,
         action: 'approve',
-        status: 'approved',
-        orderNo: ORDER_NO
+        status: 'pending_payment',
+        orderNo: ORDER_NO,
+        dailyPrice: 980,
+        totalAmount: 1960
       }
     })
 
     const order = await prisma.order.findUnique({
       where: { id: orderId }
     })
-    expect(order?.returnTime.toISOString()).toBe('2026-05-14T10:00:00.000Z')
+    expect(order?.returnTime).toEqual(start)
+    expect(await prisma.orderExtensionRequest.findUnique({ where: { id: renewalId } })).toMatchObject({
+      dailyPrice: 98000, totalAmount: 196000, pricingSnapshot: { rentalFeeCents: 196000 }
+    })
+    const approved = await prisma.orderExtensionRequest.findUniqueOrThrow({ where: { id: renewalId } })
+    const afterApproval = await customerDetail()
+    expect(afterApproval.statusCode, afterApproval.body).toBe(200)
+    expect(afterApproval.json().data.aftersaleSummary.renewals.payable).toEqual({ id: renewalId, totalAmount: 1960, paymentDeadline: new Date(approved.updatedAt.getTime() + 30 * 60 * 1000).toISOString() })
 
-    const auditLog = await prisma.adminAuditLog.findFirst({
+    const auditLogs = await prisma.adminAuditLog.findMany({
       where: {
         module: 'orders',
         action: 'orders.renewal.review',
@@ -425,17 +698,24 @@ describe('admin order aftersale contract', () => {
       },
       orderBy: { createdAt: 'desc' }
     })
+    expect(auditLogs).toHaveLength(1)
+    const [auditLog] = auditLogs
+    expect(await prisma.orderStatusLog.count({ where: { orderId, message: { contains: `续租申请 ${approved.extensionNo} 已确认` } } })).toBe(1)
 
     expect(auditLog).toMatchObject({
       actorId: expect.any(String),
       reason: 'renewal accepted'
     })
     expect(auditLog?.before).toMatchObject({
-      status: 'pending_payment'
+      status: 'pending'
     })
     expect(auditLog?.after).toMatchObject({
-      status: 'approved'
+      status: 'pending_payment'
     })
+    } finally {
+      await prisma.vehicleRentalPriceRuleTarget.deleteMany({ where: { targetKey: { in: [replacementId, vehicleRuleId] } } })
+      await prisma.vehicleRentalPriceRule.deleteMany({ where: { id: { in: [replacementId, vehicleRuleId] } } })
+    }
   })
 
   it('lets pc admin create an incident report for an existing order', async () => {
@@ -893,6 +1173,208 @@ describe('admin order aftersale contract', () => {
     })
   })
 
+  it('requires confirmation and debits once for an existing rental charge after return', async () => {
+    const order = await prisma.order.findUniqueOrThrow({ where: { id: orderId } })
+    const adminHeaders = { authorization: `Bearer ${adminToken}` }
+    const customerHeaders = { authorization: `Bearer ${customerToken}` }
+    const createCharge = () => app.inject({
+      method: 'POST', url: `/api/admin/v1/orders/${orderId}/additional-charges`,
+      headers: adminHeaders, payload: { amountCents: 100, reason: '已发生的车辆清洁费用' }
+    })
+    for (const status of ['pending', 'paid', 'ready', 'completed', 'cancelled']) {
+      await prisma.order.update({ where: { id: orderId }, data: { status } })
+      expect((await createCharge()).statusCode).toBe(409)
+    }
+    await prisma.order.update({ where: { id: orderId }, data: { status: 'in_use' } })
+    const created = await createCharge()
+    expect(created.statusCode, created.body).toBe(200)
+    const chargeId = created.json().data.id
+    await prisma.order.update({ where: { id: orderId }, data: { status: 'completed' } })
+    const archive = await app.inject({
+      method: 'POST', url: `/api/admin/v1/orders/${orderId}/archive`,
+      headers: adminHeaders, payload: { reason: '验证附加费用归档门禁' }
+    })
+    expect(archive.statusCode, archive.body).toBe(409)
+    expect(archive.json().message).toContain('附加费用尚未结清')
+    const listCharges = () => app.inject({
+      method: 'GET', url: `/api/v1/orders/${orderId}/additional-charges`, headers: customerHeaders
+    })
+    const beforePayment = await listCharges()
+    expect(beforePayment.statusCode, beforePayment.body).toBe(200)
+    expect(beforePayment.json().data).toContainEqual(expect.objectContaining({ id: chargeId, amount: 100, status: 'pending_confirmation' }))
+    const url = `/api/v1/orders/additional-charges/${chargeId}`
+    const pay = () => app.inject({
+      method: 'POST', url: url + '/pay-wallet', headers: customerHeaders, payload: { paymentPassword: '123456' }
+    })
+    expect((await pay()).statusCode).toBe(409)
+    const priorPassword = await prisma.account.findUniqueOrThrow({
+      where: { id: customerId },
+      select: { paymentPasswordHash: true, paymentPasswordFailedAttempts: true, paymentPasswordLockedUntil: true }
+    })
+    const scope = { relatedType: 'rental_additional_charge', relatedId: chargeId }
+    const lot = await prisma.walletFundingLot.create({ data: {
+      accountId: customerId, fundingType: 'commission', sourceType: 'additional_charge_fixture', sourceId: chargeId,
+      originalAmount: 100, remainingAmount: 100, refundableAmount: 0, withdrawableAmount: 100, status: 'active'
+    } })
+    try {
+      await prisma.account.update({ where: { id: customerId }, data: {
+        paymentPasswordHash: await hashPassword('123456'), paymentPasswordFailedAttempts: 0, paymentPasswordLockedUntil: null
+      } })
+      const confirmed = await app.inject({ method: 'POST', url: url + '/confirm', headers: customerHeaders })
+      expect(confirmed.statusCode, confirmed.body).toBe(200)
+      for (const result of await Promise.all([pay(), pay()])) expect(result.statusCode, result.body).toBe(200)
+      expect(await prisma.walletTransaction.count({ where: scope })).toBe(1)
+      const afterPayment = await listCharges()
+      expect(afterPayment.statusCode, afterPayment.body).toBe(200)
+      expect(afterPayment.json().data).toContainEqual(expect.objectContaining({ id: chargeId, amount: 100, status: 'paid' }))
+      expect(await prisma.rentalAdditionalCharge.findUnique({ where: { id: chargeId } })).toMatchObject({
+        amount: 100, confirmedById: customerId, status: 'paid'
+      })
+      expect(await prisma.order.findUnique({ where: { id: orderId } })).toMatchObject({
+        totalAmount: order.totalAmount, actualAmount: order.actualAmount, status: 'completed'
+      })
+    } finally {
+      await prisma.walletTransaction.deleteMany({ where: scope })
+      await prisma.walletFundingMovement.deleteMany({ where: { lotId: lot.id } })
+      await prisma.walletFundingLot.delete({ where: { id: lot.id } })
+      await prisma.account.update({ where: { id: customerId }, data: priorPassword })
+      await prisma.order.update({ where: { id: orderId }, data: { status: order.status } })
+    }
+  })
+
+  it('executes only one original settlement across concurrent drafts of the same incident', async () => {
+    const headers = { authorization: `Bearer ${adminToken}` }
+    const create = () => app.inject({ method: 'POST', url: `/api/admin/v1/orders/incidents/${incidentId}/resolution`, headers,
+      payload: { responsibility: 'platform', compensationType: 'wallet_credit', compensationAmount: 30, resolution: '同一异常重复赔付验证', status: 'confirmed' } })
+    const drafts = await Promise.all([create(), create()])
+    for (const response of drafts) expect(response.statusCode, response.body).toBe(200)
+    const ids = drafts.map(response => response.json().data.id as string)
+    const { balance } = await prisma.account.findUniqueOrThrow({ where: { id: customerId }, select: { balance: true } })
+    const settlements = await Promise.all(ids.map(id => app.inject({ method: 'PATCH', url: `/api/admin/v1/orders/incidents/resolutions/${id}/status`, headers, payload: { status: 'settled', remark: '执行原结算' } })))
+    expect(settlements.map(response => response.statusCode).sort()).toEqual([200, 409])
+    expect((await create()).statusCode).toBe(409)
+    expect(await prisma.orderIncidentResolutionLedger.count({ where: { incidentId } })).toBe(2)
+    expect(await prisma.walletTransaction.count({ where: { relatedId: { in: ids }, source: 'INCIDENT_COMPENSATION' } })).toBe(1)
+    expect(await prisma.account.findUniqueOrThrow({ where: { id: customerId }, select: { balance: true } })).toEqual({ balance: balance + 3000 })
+  })
+
+  it('credits both incident compensations for concurrent settlements on different rentals of one account', async () => {
+    const { id: _originalId, ...order } = await prisma.order.findUniqueOrThrow({ where: { id: orderId } })
+    const other = await prisma.order.create({ data: {
+      orderNo: `${ORDER_NO}-COMPENSATION`, accountId: customerId, vehicleId: order.vehicleId,
+      pickupStoreId: order.pickupStoreId, returnStoreId: order.returnStoreId, pickupTime: order.pickupTime,
+      returnTime: order.returnTime, status: 'in_use', totalAmount: order.totalAmount, actualAmount: order.actualAmount,
+      insuranceType: order.insuranceType, contactName: order.contactName, contactPhone: order.contactPhone,
+      contactIdCard: order.contactIdCard, contactDriverLicense: order.contactDriverLicense
+    } })
+    const otherIncident = await prisma.orderIncidentReport.create({ data: { orderId: other.id, reportNo: 'IR-COMPENSATION-OTHER', reportType: 'breakdown', description: '并发赔付测试', imageUrls: [], contactPhone: '13800000000', address: '测试门店', status: 'reported' } })
+    const headers = { authorization: `Bearer ${adminToken}` }
+    const requests = await Promise.all([incidentId, otherIncident.id].map(id => app.inject({
+      method: 'POST', url: `/api/admin/v1/orders/incidents/${id}/resolution`, headers,
+      payload: { responsibility: 'platform', compensationType: 'wallet_credit', compensationAmount: 30, resolution: '并发钱包赔付', status: 'confirmed' }
+    })))
+    for (const response of requests) expect(response.statusCode, response.body).toBe(200)
+    const ids = requests.map(response => response.json().data.id as string)
+    const { balance } = await prisma.account.findUniqueOrThrow({ where: { id: customerId }, select: { balance: true } })
+    const settlements = await Promise.all(ids.map(id => app.inject({ method: 'PATCH', url: `/api/admin/v1/orders/incidents/resolutions/${id}/status`, headers, payload: { status: 'settled', remark: '并发钱包赔付' } })))
+    for (const response of settlements) expect(response.statusCode, response.body).toBe(200)
+    expect(await prisma.account.findUniqueOrThrow({ where: { id: customerId }, select: { balance: true } })).toEqual({ balance: balance + 6000 })
+    const entries = await prisma.walletTransaction.findMany({ where: { relatedId: { in: ids }, source: 'INCIDENT_COMPENSATION' }, orderBy: { balanceAfter: 'asc' } })
+    expect(entries.map(entry => [entry.amount, entry.balanceAfter])).toEqual([[3000, balance + 3000], [3000, balance + 6000]])
+  })
+
+  it('deducts both deposits and issues only one shortfall request under concurrent settlement', async () => {
+    const created = await app.inject({
+      method: 'POST', url: `/api/admin/v1/orders/incidents/${incidentId}/resolution`,
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: {
+        responsibility: 'customer', claimStatus: 'submitted', claimAmount: 1500, approvedClaimAmount: 1200,
+        compensationType: 'wallet_credit', compensationAmount: 0, deductGuaranteeAmount: 900,
+        resolution: '双保证金不足并发验证', negotiationSummary: '等待用户补款', assetIds: [], status: 'confirmed'
+      }
+    })
+    expect(created.statusCode, created.body).toBe(200)
+    const resolutionId = created.json().data.id
+    await prisma.orderGuaranteeLedger.createMany({ data: [
+      { guaranteeNo: 'GD-AFTERSALE-VEHICLE', guaranteeType: 'rental_deposit', amount: 30000, frozenAmount: 30000 },
+      { guaranteeNo: 'GD-AFTERSALE-VIOLATION', guaranteeType: 'violation_deposit', amount: 20000, frozenAmount: 20000 }
+    ].map(deposit => ({ ...deposit, orderId, orderNo: ORDER_NO, accountId: customerId, status: 'frozen', reason: '并发结算测试' })) })
+    const now = new Date()
+    const resolution = await prisma.orderIncidentResolutionLedger.update({
+      where: { id: resolutionId }, data: { agreementDueAt: now }
+    })
+    await Promise.all([
+      autoSettleExpiredIncidentResolutions(prisma, now),
+      autoSettleExpiredIncidentResolutions(prisma, now)
+    ])
+    const reminderLogs = await prisma.orderStatusLog.findMany({ where: { orderId, message: { contains: `${resolution.resolutionNo} 已超过24小时未签署` } }, select: { status: true } })
+    const currentOrder = await prisma.order.findUniqueOrThrow({ where: { id: orderId }, select: { status: true } })
+    expect(currentOrder.status).not.toBe('settled_pending_payment')
+    expect(reminderLogs).toEqual([{ status: currentOrder.status }])
+    const reminders = await prisma.notificationMessage.findMany({ where: { id: `incident-overdue-${resolutionId}` } })
+    expect(reminders).toHaveLength(1)
+    expect(reminders[0]).toMatchObject({ storeId: 'store_hz_001', recipientAccountId: null, type: 'rental_incident_agreement_overdue', metadata: { orderNo: ORDER_NO, resolutionId } })
+    const adminMessages = await app.inject({ url: `/api/admin/v1/notifications/messages?type=rental_incident_agreement_overdue&keyword=${encodeURIComponent(resolution.resolutionNo)}`, headers: { authorization: `Bearer ${adminToken}` } })
+    expect(adminMessages.statusCode, adminMessages.body).toBe(200)
+    expect(adminMessages.json().data.messages).toEqual([expect.objectContaining({ id: reminders[0]!.id, title: '异常协议逾期待处理', storeId: 'store_hz_001' })])
+    expect(await prisma.orderGuaranteeLedger.count({ where: { orderId, status: 'frozen' } })).toBe(2)
+    expect(await prisma.orderIncidentTopUp.count({ where: { resolutionId } })).toBe(0)
+    expect(await prisma.orderIncidentResolutionLedger.findUniqueOrThrow({ where: { id: resolutionId } })).toMatchObject({ status: 'confirmed', settledAt: null })
+    const settle = (deductGuaranteeAmount = 1000, remark = '按确认责任调整拟扣金额') => app.inject({
+      method: 'PATCH', url: `/api/admin/v1/orders/incidents/resolutions/${resolutionId}/status`,
+      headers: { authorization: `Bearer ${adminToken}` }, payload: { status: 'settled', deductGuaranteeAmount, remark }
+    })
+    expect((await settle(1201)).statusCode).toBe(409)
+    expect((await settle(1000, '')).statusCode).toBe(400)
+    expect(await prisma.orderGuaranteeLedger.count({ where: { orderId, status: 'frozen' } })).toBe(2)
+    const results = await Promise.all([settle(), settle()])
+    expect(results.map(result => result.statusCode).sort(), results.map(result => result.body).join('\n')).toEqual([200, 409])
+    expect(results.find(result => result.statusCode === 200)?.json().data.hasIssuedTopUp).toBe(true)
+    expect(await prisma.orderGuaranteeLedger.findMany({
+      where: { orderId }, orderBy: { guaranteeType: 'asc' },
+      select: { deductedAmount: true, frozenAmount: true, status: true }
+    })).toEqual([
+      { deductedAmount: 30000, frozenAmount: 0, status: 'deducted' },
+      { deductedAmount: 20000, frozenAmount: 0, status: 'deducted' }
+    ])
+    expect(await prisma.orderIncidentTopUp.findMany({ where: { resolutionId }, select: { amount: true, status: true } }))
+      .toEqual([{ amount: 50000, status: 'pending' }])
+    expect(await prisma.notificationMessage.findMany({
+      where: { recipientAccountId: customerId, type: 'rental_incident_settlement', metadata: { path: '$.resolutionId', equals: resolutionId } },
+      select: { channel: true, status: true, title: true }
+    })).toEqual([{ channel: 'in_app', status: 'sent', title: '异常结算待补款' }])
+    expect(await prisma.order.findUnique({ where: { id: orderId } })).toMatchObject({ status: 'settled_pending_payment' })
+    expect(await prisma.orderIncidentResolutionLedger.findUnique({ where: { id: resolutionId } })).toMatchObject({
+      status: 'confirmed', settledAt: null
+    })
+    const archive = await app.inject({
+      method: 'POST', url: `/api/admin/v1/orders/${orderId}/archive`,
+      headers: { authorization: `Bearer ${adminToken}` }, payload: { reason: '验证异常补款归档门禁' }
+    })
+    expect(archive.statusCode, archive.body).toBe(409)
+    expect(await prisma.order.findUniqueOrThrow({ where: { id: orderId } })).toMatchObject({ archivedAt: null })
+    await prisma.order.update({ where: { id: orderId }, data: { status: 'completed' } })
+    const archiveWithPendingDebt = await app.inject({
+      method: 'POST', url: `/api/admin/v1/orders/${orderId}/archive`,
+      headers: { authorization: `Bearer ${adminToken}` }, payload: { reason: '验证已完成订单仍不可带欠款归档' }
+    })
+    expect(archiveWithPendingDebt.statusCode, archiveWithPendingDebt.body).toBe(409)
+    expect(archiveWithPendingDebt.json().message).toContain('异常补款尚未付清')
+    expect(await prisma.order.findUniqueOrThrow({ where: { id: orderId } })).toMatchObject({ archivedAt: null })
+    await prisma.order.update({ where: { id: orderId }, data: { status: 'settled_pending_payment' } })
+    await prisma.orderIncidentTopUp.updateMany({ where: { resolutionId }, data: { status: 'expired' } })
+    expect((await settle()).statusCode).toBe(409)
+    expect(await prisma.orderIncidentTopUp.findMany({ where: { resolutionId }, select: { status: true } }))
+      .toEqual([{ status: 'expired' }])
+    await prisma.order.update({ where: { id: orderId }, data: { status: 'completed' } })
+    const archiveWithExpiredDebt = await app.inject({
+      method: 'POST', url: `/api/admin/v1/orders/${orderId}/archive`,
+      headers: { authorization: `Bearer ${adminToken}` }, payload: { reason: '验证过期欠款仍阻止归档' }
+    })
+    expect(archiveWithExpiredDebt.statusCode).toBe(409)
+    expect(archiveWithExpiredDebt.json().message).toContain('异常补款尚未付清')
+  })
+
   it('settles incident resolution ledgers with wallet compensation and guarantee deduction postings', async () => {
     const refundCountBefore = await prisma.paymentRefund.count({
       where: { orderNo: ORDER_NO }
@@ -934,7 +1416,7 @@ describe('admin order aftersale contract', () => {
       }
     })
 
-    const createResponse = await app.inject({
+    const resolutionWrite = {
       method: 'POST',
       url: `/api/admin/v1/orders/incidents/${encodeURIComponent(incidentId)}/resolution`,
       headers: {
@@ -953,7 +1435,13 @@ describe('admin order aftersale contract', () => {
         assetIds: [],
         status: 'confirmed'
       }
-    })
+    } as const
+    const countBefore = await prisma.orderIncidentResolutionLedger.count({ where: { incidentId } })
+    const aboveCap = await app.inject({ ...resolutionWrite, payload: { ...resolutionWrite.payload, deductGuaranteeAmount: 1200.01 } })
+    expect(aboveCap.statusCode, aboveCap.body).toBe(409)
+    expect(aboveCap.json().message).toBe('保证金扣除金额超过已确认责任金额上限')
+    expect(await prisma.orderIncidentResolutionLedger.count({ where: { incidentId } })).toBe(countBefore)
+    const createResponse = await app.inject(resolutionWrite)
 
     expect(createResponse.statusCode).toBe(200)
     const createdPayload = createResponse.json()
@@ -1032,6 +1520,17 @@ describe('admin order aftersale contract', () => {
       }
     })
 
+    const agreementResponse = await app.inject({
+      method: 'POST',
+      url: `/api/v1/orders/incidents/resolutions/${encodeURIComponent(resolutionId)}/agreement/sign`,
+      headers: {
+        authorization: `Bearer ${customerToken}`
+      },
+      payload: { assetIds: [] }
+    })
+    expect(agreementResponse.statusCode).toBe(404)
+    await expect(prisma.orderIncidentResolutionLedger.findUnique({ where: { id: resolutionId } })).resolves.toMatchObject({ agreementSignedAt: null })
+
     const settleResponse = await app.inject({
       method: 'PATCH',
       url: `/api/admin/v1/orders/incidents/resolutions/${encodeURIComponent(resolutionId)}/status`,
@@ -1059,7 +1558,7 @@ describe('admin order aftersale contract', () => {
       where: { id: customerId },
       select: { balance: true }
     })
-    expect(accountAfter.balance).toBe(accountBefore.balance + 30000 - 20000)
+    expect(accountAfter.balance).toBe(accountBefore.balance + 30000)
 
     const walletTransactions = await prisma.walletTransaction.findMany({
       where: {
@@ -1076,17 +1575,9 @@ describe('admin order aftersale contract', () => {
         source: 'INCIDENT_COMPENSATION',
         status: 'success',
         amount: 30000,
+        description: expect.stringMatching(/^租赁异常赔付 \S+$/),
         relatedType: 'order_incident_resolution_ledger',
         relatedId: resolutionId
-      }),
-      expect.objectContaining({
-        accountId: customerId,
-        type: 'EXPENSE',
-        source: 'GUARANTEE_DEDUCTION',
-        status: 'success',
-        amount: 20000,
-        relatedType: 'order_guarantee_ledger',
-        relatedId: guarantee.id
       })
     ])
 
@@ -1123,8 +1614,8 @@ describe('admin order aftersale contract', () => {
         amount: 20000,
         accountId: customerId,
         orderNo: ORDER_NO,
-        channel: 'wallet',
-        channelTransactionNo: walletTransactions[1].id,
+        channel: 'guarantee_ledger',
+        channelTransactionNo: null,
         idempotencyKey: `order_incident_resolution_ledger:${resolutionId}:guarantee_deduct:${guarantee.id}`
       })
     ])
@@ -1559,6 +2050,40 @@ describe('admin order aftersale contract', () => {
     })
   })
 
+  it('allows exactly one concurrent incident expense decision and audits only the winner without posting', async () => {
+    const headers = { authorization: `Bearer ${adminToken}` }
+    const created = await app.inject({
+      method: 'POST',
+      url: `/api/admin/v1/orders/incidents/${encodeURIComponent(incidentId)}/expenses`,
+      headers,
+      payload: { expenseType: 'repair_invoice', vendorName: 'Concurrent review vendor', amount: 120, assetIds: [] }
+    })
+    expect(created.statusCode).toBe(200)
+    const id = created.json().data.id as string
+    const where = { orderNo: ORDER_NO }
+    const financeCounts = () => Promise.all([
+      prisma.financialPostingLedger.count({ where }),
+      prisma.paymentRefund.count({ where }),
+      prisma.orderGuaranteeLedger.count({ where })
+    ])
+    const before = await financeCounts()
+    const actions = ['approve', 'reject'] as const
+    const results = await Promise.all(actions.map(action => app.inject({
+      method: 'PATCH', url: `/api/admin/v1/orders/incidents/expenses/${encodeURIComponent(id)}/review`, headers,
+      payload: { action, remark: `concurrent ${action}` }
+    })))
+    expect(results.map(result => result.statusCode).sort()).toEqual([200, 409])
+    const winner = actions[results.findIndex(result => result.statusCode === 200)]
+    const status = winner === 'approve' ? 'approved' : 'rejected'
+    await expect(prisma.orderIncidentExpenseReview.findUniqueOrThrow({ where: { id } })).resolves.toMatchObject({
+      status, reviewRemark: `concurrent ${winner}`
+    })
+    await expect(prisma.adminAuditLog.findMany({ where: { action: 'orders.incident.expense.review', targetId: id } })).resolves.toEqual([
+      expect.objectContaining({ before: { status: 'pending' }, after: { status }, reason: `concurrent ${winner}`, metadata: expect.objectContaining({ action: winner }) })
+    ])
+    await expect(financeCounts()).resolves.toEqual(before)
+  })
+
   it('updates incident expense tax invoice validation without finance side effects', async () => {
     const createExpenseResponse = await app.inject({
       method: 'POST',
@@ -1827,7 +2352,7 @@ describe('admin order aftersale contract', () => {
       }
     })
 
-    const confirmResponse = await app.inject({
+    const confirmSettlement = () => app.inject({
       method: 'PATCH',
       url: `/api/admin/v1/orders/incidents/vendor-settlements/${encodeURIComponent(settlementId)}/status`,
       headers: {
@@ -1838,6 +2363,13 @@ describe('admin order aftersale contract', () => {
         remark: 'finance confirmed payable'
       }
     })
+    await prisma.orderIncidentVendorSettlementLedger.update({ where: { id: settlementId }, data: { status: 'future_status' } })
+    expect((await confirmSettlement()).statusCode).toBe(409)
+    expect((await prisma.orderIncidentVendorSettlementLedger.findUniqueOrThrow({ where: { id: settlementId } })).status).toBe('future_status')
+    await prisma.orderIncidentVendorSettlementLedger.update({ where: { id: settlementId }, data: { status: 'pending' } })
+    const confirmations = await Promise.all([confirmSettlement(), confirmSettlement()])
+    expect(confirmations.map(result => result.statusCode).sort()).toEqual([200, 409])
+    const confirmResponse = confirmations.find(result => result.statusCode === 200)!
     expect(confirmResponse.statusCode).toBe(200)
     expect(confirmResponse.json()).toMatchObject({
       code: 0,
@@ -2020,7 +2552,7 @@ describe('admin order aftersale contract', () => {
     })
     expect(overpayResponse.statusCode).toBe(409)
 
-    const paymentProofResponse = await app.inject({
+    const registerPaymentProof = () => app.inject({
       method: 'PATCH',
       url: `/api/admin/v1/orders/incidents/vendor-settlements/${encodeURIComponent(confirmedSettlementId)}/payment-proof`,
       headers: {
@@ -2034,6 +2566,9 @@ describe('admin order aftersale contract', () => {
         paymentRemark: ' offline bank payment completed '
       }
     })
+    const proofResults = await Promise.all([registerPaymentProof(), registerPaymentProof()])
+    expect(proofResults.map(result => result.statusCode).sort()).toEqual([200, 409])
+    const paymentProofResponse = proofResults.find(result => result.statusCode === 200)!
     expect(paymentProofResponse.statusCode).toBe(200)
     expect(paymentProofResponse.json()).toMatchObject({
       code: 0,
@@ -2391,6 +2926,19 @@ describe('admin order aftersale contract', () => {
     })
     expect(retryJob.nextRetryAt).toBeInstanceOf(Date)
 
+    const failedRetry = await app.inject({
+      method: 'POST',
+      url: `/api/admin/v1/finance/channel-callback-jobs/${retryJob.id}/retry`,
+      headers: { authorization: `Bearer ${adminToken}` }
+    })
+    expect(failedRetry.statusCode).toBe(409)
+    const failedJob = await prisma.channelCallbackJob.findUniqueOrThrow({ where: { id: retryJob.id } })
+    expect(failedJob).toMatchObject({ processingStatus: 'retry_scheduled', retryCount: 2, signatureStatus: 'verified' })
+    expect(failedJob.nextRetryAt!.getTime()).toBeGreaterThan(retryJob.nextRetryAt!.getTime())
+    expect(failedJob.errorMessage).toBeTruthy()
+    expect(await prisma.orderIncidentVendorSettlementLedger.findUniqueOrThrow({ where: { id: pendingSettlementId } })).toMatchObject({ status: 'pending' })
+    expect(await prisma.financialPostingLedger.count({ where: { postingType: 'vendor_payment', channelTransactionNo: 'PROD-BANK-RETRY-001' } })).toBe(0)
+
     const validPayload = signedChannelPayload({
       channel: 'prod_bank',
       channelTransactionNo: 'PROD-BANK-PAY-20260509001',
@@ -2404,6 +2952,24 @@ describe('admin order aftersale contract', () => {
         bankSerialNo: 'PROD-BANK-PAY-20260509001'
       }
     })
+    const postingFailure = vi.spyOn(financialPostingService, 'createFinancialPosting')
+      .mockRejectedValueOnce(new Error('隔离测试：资金台账写入失败'))
+    try {
+      const failedPosting = await app.inject({
+        method: 'POST',
+        url: `/api/admin/v1/orders/incidents/vendor-settlements/${encodeURIComponent(confirmedSettlementId)}/production-payment-callback`,
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: validPayload
+      })
+      expect(failedPosting.statusCode).toBe(500)
+      expect(postingFailure).toHaveBeenCalledTimes(1)
+    } finally {
+      postingFailure.mockRestore()
+    }
+    expect(await prisma.orderIncidentVendorSettlementLedger.findUniqueOrThrow({ where: { id: confirmedSettlementId } })).toMatchObject({ status: 'confirmed', paidAmount: null })
+    expect(await prisma.financialPostingLedger.count({ where: { postingType: 'vendor_payment', channelTransactionNo: validPayload.channelTransactionNo } })).toBe(0)
+    expect(await prisma.channelCallbackJob.findFirstOrThrow({ where: { businessType: 'vendor_payment', channelTransactionNo: validPayload.channelTransactionNo } })).toMatchObject({ processingStatus: 'retry_scheduled', retryCount: 1 })
+
     const callbackResponse = await app.inject({
       method: 'POST',
       url: `/api/admin/v1/orders/incidents/vendor-settlements/${encodeURIComponent(confirmedSettlementId)}/production-payment-callback`,

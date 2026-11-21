@@ -1,3 +1,31 @@
+## 2026-11-08 · v2026.11.08-dev-partial-start
+
+- 变更文档：`docs/development-environment.md`、本 CHANGELOG。
+- 代码/API：`dev:all` / `dev:refresh` 复用已健康运行的后端或 PC 管理端，只启动缺失服务；两端均运行时成功返回。数据库与业务 API 不变。
+- 验证：启动器测试 18/18 通过；本机 `dev:status` 两端 200、迁移同步，`dev:all` 在两端已运行时退出 0。
+- 兼容/回滚：只影响本地启动脚本；回退 `scripts/start-dev-all.mjs` 后，可使用 `dev:admin` 单独启动 PC。
+
+## 2026-11-07 · v2026.11.07-holiday-next-year-availability
+
+- 变更文档：`docs/contract-sync.md`、`docs/development-environment.md`、本 CHANGELOG；修正“仅 12 月查次年”的错误同步条件。
+- 代码/schema/API：节假日 worker 启动及每日检查当年与次年，未公布年份仍保持 `unknown`；聚美已返回 2027 年数据后，年度快照和公开日期接口正常显示元旦。本批无新迁移、无租赁计价调整。
+- 验证：带 `year=2027` 的聚美请求返回 7 条 2027 年数据，本地公开接口返回 2027-01-01 至 03“元旦”；后端节假日定向测试 4/4、根级 lint/typecheck、小程序 H5 构建通过。
+- 兼容/回滚：开发库 `HolidayCalendarYear` 已保存 2027 年快照；若回滚同步策略，现有快照仍可读取，无需更改订单数据。
+
+## 2026-11-07 · v2026.11.07-holiday-calendar-source
+
+- 变更文档：`docs/contract-sync.md`、`docs/development-environment.md`、`miniprogram/docs/小程序端API.md`、本 CHANGELOG；聚美年度节假日数据由后端统一获取并保存在 `HolidayCalendarYear`。
+- 代码/schema/API：后端读取私有 `JUMEI_HOLIDAY_APPCODE`，本初版在 12 月开始检查次年；同日后续版本已改为全年检查当年和次年。平台管理员可同步指定年份；失败保留已有快照，无数据年份返回 `unknown`。PC 车辆库存与不可售日历、营地与旅游日历价编辑显示日期提示；移动管理端当前没有对应业务月历。
+- 验证：后端节假日纯单测 3/3、PC 定向测试 14/14，根级 lint/typecheck、PC 与小程序 H5 构建通过；`daodao_dev` 已应用 `20261107000200_holiday_calendar_year`，`dev:status` 显示服务均 200、迁移同步；PC 库存日历实测显示国庆节与补班。供应商后续年度公告和微信真机仍需复核。
+- 兼容/回滚：开发环境新增单表，未改租赁计价；回滚须撤销 worker、路由、前端消费和该表，凭据保留在忽略的本机环境文件中。
+
+## 2026-11-06 · v2026.11.06-tencent-map-key-pool
+
+- 文档：更新 `docs/腾讯地图与PC门店选址.md`、`docs/contract-sync.md`、`miniprogram/docs/小程序端API.md`、`docs/development-environment.md` 和本记录，明确单一腾讯 Key 池、域名白名单留空、随机调度与真实服务验收边界。
+- 代码/schema/API：新增 `MapKey` 表及迁移 `20261106000200_map_key_pool`；系统配置改为 Key 池录入与状态展示，删除旧高德、独立浏览器 Key 和签名配置；后端地址解析、逆地理编码、驾车路线统一使用 Key 池，PC 门店地图逐 Key 加载并回报结果，小程序首页城市识别改为后端代理，移除固定 Key 和坐标范围伪城市。`backend/.env.example` 与第三方环境凭证 readiness 脚本移除旧地图环境变量检查。
+- 验证：根级 `npm run lint` 通过（0 阻断、1 条存量警告），`npm run typecheck` 通过；PC 定向 31 项、小程序 source-hygiene 22 项、后端隔离 MapKey 合同 4 项及 location/route 合同 4 项通过；小程序 H5 构建通过。隔离测试由 `daodao_test_run_*` 执行并在退出时精确清理。`daodao_dev` 已执行本次及此前待执行的门店费两项迁移，`dev:status` 显示后端与 PC 均 200、迁移同步。
+- 边界/回滚：当前无真实 Key 录入验证；腾讯控制台产品权限、免费额度及真实浏览器 SDK 换 Key、微信真机仍待验收。迁移新增表并未清理开发订单数据；源码可按本批差异恢复，数据库回滚需先停用新 Key 池调用并审查 `MapKey` 表内容，不自动执行破坏性回滚。未提交、推送或部署。
+
 ## 2026-11-01 · v2026.11.01-local-resource-inventory
 
 - 文档：更新 `docs/项目治理基线与清理计划.md` 12.2 和 `docs/development-environment.md`，清除把历史 Docker、双数据库与备份快照当作当前存量的表述。
@@ -1663,3 +1691,17 @@
 - 影响范围：仅静态代码、schema 和测试契约；登录态修复、PC `5183`、后端 `39217`、MySQL `13307` 配置未改；未执行数据库迁移。
 - 验证：backend/admin-console typecheck、Prisma schema validate、`git diff --check` 已通过；写入型后端测试仍受 MySQL 临时库创建权限（1044）阻断。
 - 兼容/回滚：当前项目未正式运营，按一次性清除设计不保留旧众筹/供应商兼容入口；数据库删除迁移必须在剩余 schema 引用清理并核对目标库后执行。
+## 2026-11-10 · v2026.11.10-pc-admin-wallet-permission
+
+- 代码/schema：新增迁移 `20261110000100_restore_pc_admin_wallet_permission`，针对已存在但权限快照过期的 `pc_admin` 角色补齐 `finance.wallet.adjust`，并写入管理员审计快照。
+- 业务影响：平台管理员可执行用户钱包后台充值与冲正；其他角色权限不变，仍需显式财务权限。
+- 验证：迁移应用、平台管理员钱包充值接口和管理端权限显示需在本地开发库及隔离测试库分别核验。
+- 回滚：先撤销平台管理员钱包操作权限并保留审计记录，再按审查后的迁移回滚；不删除钱包流水或审计数据。
+
+# 2026-11-11 · system-local-mysql-recovery
+
+- 文档：`docs/development-environment.md` 增加本机恢复结果和进程启动/停止入口。
+- 环境/数据：官方 MySQL 8.4.13 独立新目录，恢复 11月10日备份；7条已审查迁移应用成功，原配置、备份及旧目录保留。
+- 验证：项目 Prisma 连接成功，开发库迁移 deploy 退出0；临时测试库完整迁移成功并开始真实集成回归。Windows 服务注册/开机自启未完成；没有修改生产环境。
+- 回滚：停止本次独立进程，使用保留的原始备份和目录恢复；不得以删除数据目录代替回滚。
+

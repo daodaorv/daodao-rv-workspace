@@ -1,8 +1,8 @@
 <template>
     <FullPagePanel :model-value="visible" @update:model-value="$emit('update:visible', $event)" title="新增车辆">
       <div class="form-grid single">
-        <h3 class="full">基础资料</h3><label class="full">调用品牌资料（选填）
-          <el-select v-model="form.brandModelProfileId" filterable remote clearable :remote-method="emitSearchProfiles" :loading="profilesLoading" placeholder="输入品牌或型号查询；也可直接填写下方资料" @change="$emit('applyProfile', $event)">
+        <h3 class="full">基础资料</h3><label class="full">品牌型号（必选，日租基础价由品牌型号统一设置）
+          <el-select v-model="form.brandModelProfileId" filterable remote clearable :remote-method="emitSearchProfiles" :loading="profilesLoading" placeholder="请选择已维护日租基础价的品牌型号" @change="$emit('applyProfile', $event)">
             <el-option v-for="profile in profiles" :key="profile.id" :value="profile.id" :label="`${profile.brand} ${profile.model}`" />
           </el-select>
         </label>
@@ -14,13 +14,12 @@
             <el-option v-for="item in vehicleTypes" :key="item.value" :label="item.label" :value="item.value" />
           </el-select>
         </label>
-        <label>租赁基础价（元/日）<el-input-number v-model="form.rentalBasePrice" :min="0" :precision="2" /></label>
         <label>座位数<el-input-number v-model="form.seats" :min="1" :precision="0" /></label>
         <label>卧位数<el-input-number v-model="form.beds" :min="0" :precision="0" /></label>
         <VehicleStructuredFields v-model="structuredDraft" :draft-key="form.brandModelProfileId" />
-        <label>车长(mm)<el-input-number v-model="form.dimensions.lengthMm" :min="0" :controls="false" placeholder="毫米" /></label>
-        <label>车宽(mm)<el-input-number v-model="form.dimensions.widthMm" :min="0" :controls="false" placeholder="毫米" /></label>
-        <label>车高(mm)<el-input-number v-model="form.dimensions.heightMm" :min="0" :controls="false" placeholder="毫米" /></label>
+        <label>车长（米）<el-input-number v-model="form.dimensions.lengthMm" :min="0" :controls="false" placeholder="米" /></label>
+        <label>车宽（米）<el-input-number v-model="form.dimensions.widthMm" :min="0" :controls="false" placeholder="米" /></label>
+        <label>车高（米）<el-input-number v-model="form.dimensions.heightMm" :min="0" :controls="false" placeholder="米" /></label>
         <label class="full">车辆详情
           <RichContentEditor v-model="form.description" :visible="visible" :draft-key="mediaDraftKey" :disabled="Boolean(activeId)" :upload="uploadDraftDetailMedia" @uploading="editorUploading = $event" />
         </label>

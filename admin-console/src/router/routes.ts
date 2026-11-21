@@ -95,6 +95,12 @@ export const routes: RouteRecordRaw[] = [
         }
       },
       {
+        path: 'enterprise/master-orders',
+        name: 'enterprise-master-orders',
+        component: () => import('@/modules/enterprise/pages/EnterpriseMasterOrdersPage.vue'),
+        meta: { requiresAuth: true, moduleCode: 'enterprise', actionCode: 'enterprise.bookings.manage', dataScopeType: 'platform' }
+      },
+      {
         path: 'orders',
         name: 'orders',
         component: () => import('@/modules/orders/pages/OrderListPage.vue'),
@@ -121,6 +127,12 @@ export const routes: RouteRecordRaw[] = [
         name: 'admin-brand-models',
         component: () => import('@/modules/vehicles/pages/BrandModelLibraryPage.vue'),
         meta: { requiresAuth: true, moduleCode: 'vehicles', actionCode: 'vehicles.manage', dataScopeType: 'store_or_above' }
+      },
+      {
+        path: 'vehicle-pricing',
+        name: 'admin-vehicle-pricing',
+        component: () => import('@/modules/vehicles/pages/VehiclePricingStrategyPage.vue'),
+        meta: { requiresAuth: true, moduleCode: 'vehicles', actionCode: 'vehicles.manage', dataScopeType: 'platform' }
       },
       {
         path: 'vehicle-models',
@@ -177,6 +189,12 @@ export const routes: RouteRecordRaw[] = [
           dataScopeType: 'platform'
         }
       },
+      {
+        path: 'finance/recharge-campaigns',
+        name: 'finance-recharge-campaigns',
+        component: () => import('@/modules/finance/pages/RechargeCampaignPage.vue'),
+        meta: { requiresAuth: true, moduleCode: 'finance', actionCode: 'finance.view', dataScopeType: 'platform' }
+      },
         {
           path: 'coupons',
           name: 'admin-coupons',
@@ -195,7 +213,7 @@ export const routes: RouteRecordRaw[] = [
         meta: {
           requiresAuth: true,
           moduleCode: 'membership',
-          actionCode: 'membership.packages.manage',
+          actionCode: 'membership.view',
           dataScopeType: 'platform'
         }
       },
@@ -233,6 +251,12 @@ export const routes: RouteRecordRaw[] = [
         }
       },
         {
+        path: 'ratings',
+        name: 'ratings-moderation',
+        component: () => import('@/modules/ratings/pages/RatingModerationPage.vue'),
+        meta: { requiresAuth: true, moduleCode: 'content', actionCode: 'content.ratings.review', dataScopeType: 'platform' }
+      },
+      {
           path: 'community/posts',
           name: 'community-posts',
           component: () => import('@/modules/community/pages/CommunityPostsPage.vue'),
@@ -336,6 +360,12 @@ export const routes: RouteRecordRaw[] = [
           actionCode: 'hosting.operations.manage',
           dataScopeType: 'platform'
         }
+      },
+      {
+        path: 'hosting/cost-charges',
+        name: 'hosting-cost-charges',
+        component: () => import('@/modules/hosting/pages/HostingCostChargesPage.vue'),
+        meta: { requiresAuth: true, moduleCode: 'hosting', actionCode: 'hosting.operations.manage', dataScopeType: 'platform' }
       },
       {
         path: 'customer-service/reception',

@@ -1,7 +1,5 @@
 {
   "pages": [
-    { "path": "pages/mall/appointments", "style": { "navigationBarTitleText": "看车接待" } },
-    { "path": "pages/mall/deliveries", "style": { "navigationBarTitleText": "销售交付" } },
     {
       "path": "pages/login/index",
       "style": {
@@ -9,6 +7,8 @@
         "navigationStyle": "custom"
       }
     },
+    { "path": "pages/mall/appointments", "style": { "navigationBarTitleText": "看车接待" } },
+    { "path": "pages/mall/deliveries", "style": { "navigationBarTitleText": "销售交付" } },
     {
       "path": "pages/workbench/index",
       "style": {
@@ -40,12 +40,24 @@
       "style": { "navigationBarTitleText": "静态托管现场" }
     },
     {
+      "path": "pages/hosting/cost-charges",
+      "style": { "navigationBarTitleText": "托管成本收款" }
+    },
+    {
       "path": "pages/cooperation/index",
       "style": { "navigationBarTitleText": "合作车辆现场服务" }
     },
     {
       "path": "pages/service-work-orders/index",
       "style": { "navigationBarTitleText": "整备与维修工单" }
+    },
+    {
+      "path": "pages/value-fees/index",
+      "style": { "navigationBarTitleText": "费用中心" }
+    },
+    {
+      "path": "pages/enterprise-orders/index",
+      "style": { "navigationBarTitleText": "企业租赁订单" }
     }
   ],
   "tabBar": {

@@ -33,10 +33,23 @@ try {
     assert.equal(await page.locator('h1').textContent(), format === 'a4' ? '车辆交接验收单' : '车辆交接清单（摘要）')
     assert.equal(await page.locator('img').count(), format === 'a4' ? 6 : 0)
     assert.equal(await page.locator('script').count(), 0)
+    const pageSize = await page.evaluate(() => {
+      const rule = Array.from(document.styleSheets[0].cssRules).find(r => r instanceof CSSPageRule) as CSSPageRule | undefined
+      return rule?.style.getPropertyValue('size')
+    })
+    assert.equal(pageSize, format === 'a4' ? 'a4' : 'auto')
     assert.equal(await page.evaluate(() => Array.from(document.images).every(i => i.complete && i.naturalWidth > 0)), true)
     assert.equal(await page.evaluate(() => document.body.scrollWidth <= document.body.clientWidth + 2), true)
     await page.screenshot({ path: path.join(output, `${format}.png`), fullPage: true })
+    const pdfPath = path.join(output, format + '.pdf')
+    if (format === 'a4') {
+      await page.pdf({ path: pdfPath, preferCSSPageSize: true, printBackground: true })
+    } else {
+      await page.setViewportSize({ width: 272, height: 1000 })
+      const contentHeight = await page.locator('body').evaluate(body => Math.ceil(body.getBoundingClientRect().bottom))
+      await page.pdf({ path: pdfPath, width: '80mm', height: (contentHeight + 40) + 'px', printBackground: true })
+    }
   }
-  console.log(`A4及80mm真实浏览器布局检查通过；截图：${output}`)
-  console.log('未验证实体打印、PDF分页及纸质签署效力。')
+  console.log(`A4及80mm真实浏览器布局检查通过；截图与 PDF：${output}`)
+  console.log('未验证实体打印及纸质签署效力。')
 } finally { await browser.close() }

@@ -3,6 +3,9 @@ export interface CustomerValueFeeOption {
   code: string
   name: string
   feeType: string
+  quantityUnit?: 'item' | 'set' | null
+  maxQuantity?: number | null
+  excludeFromCommission?: boolean | null
   pricingUnit: string
   version: number
   required: boolean
@@ -18,6 +21,9 @@ export function normalizeValueFeeOptions(input: Array<Record<string, unknown>>):
     code: String(fee.code ?? ''),
     name: String(fee.name ?? ''),
     feeType: String(fee.feeType ?? ''),
+    ...(fee.quantityUnit == null ? {} : { quantityUnit: fee.quantityUnit === 'set' ? 'set' as const : 'item' as const }),
+    ...(fee.maxQuantity == null ? {} : { maxQuantity: Number(fee.maxQuantity) }),
+    ...(fee.excludeFromCommission == null ? {} : { excludeFromCommission: Boolean(fee.excludeFromCommission) }),
     pricingUnit: String(fee.pricingUnit ?? 'per_order'),
     version: Number(fee.version ?? 1),
     required: Boolean(fee.required),

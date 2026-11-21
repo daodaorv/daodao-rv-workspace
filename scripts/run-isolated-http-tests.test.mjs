@@ -77,16 +77,18 @@ test('rejects the development HTTP target and malformed API targets', () => {
 
 test('passes one isolated backend identity to the PC E2E runner', () => {
   const isolated = buildIsolatedHttpEnvironment({
-    DATABASE_URL: 'mysql://daodao:secret@127.0.0.1:3306/daodao_dev'
+    DATABASE_URL: 'mysql://daodao:secret@127.0.0.1:3306/daodao_dev',
+    ADMIN_CONSOLE_E2E_FRONTEND_PORT: '5187'
   }, 'run-pc123', 3119)
 
-  const env = buildAdminE2EEnvironment(isolated, 5180)
+  const env = buildAdminE2EEnvironment(isolated)
 
   assert.equal(env.ADMIN_CONSOLE_E2E_ISOLATED, '1')
   assert.equal(env.ADMIN_CONSOLE_E2E_EXTERNAL_BACKEND, '1')
   assert.equal(env.ADMIN_CONSOLE_E2E_API_BASE_URL, 'http://127.0.0.1:3119/api')
   assert.equal(env.ADMIN_CONSOLE_E2E_BACKEND_PORT, '3119')
-  assert.equal(env.ADMIN_CONSOLE_E2E_FRONTEND_PORT, '5180')
+  assert.equal(env.ADMIN_CONSOLE_E2E_FRONTEND_PORT, '5187')
+  assert.equal(isolated.env.CORS_ALLOWED_ORIGINS, `http://127.0.0.1:${env.ADMIN_CONSOLE_E2E_FRONTEND_PORT}`)
   assert.equal(env.VITE_COOPERATION_MANAGEMENT_ENABLED, 'true')
   assert.equal(env.VITE_COMMISSION_MANAGEMENT_ENABLED, 'true')
   assert.match(env.TEST_DATABASE_URL, /daodao_test_run_run-pc123$/)

@@ -8,6 +8,10 @@ import { success } from '../lib/response.js'
 import { centsToYuan } from '../services/hosting-service.js'
 import { parkingStaffScope } from './static-parking-custody.js'
 import { reviewUnifiedBusinessRefund } from '../services/unified-business-payment-service.js'
+import { createWalletTransaction } from '../services/wallet-service.js'
+import { getWalletAvailability } from '../services/wallet-service.js'
+import { consumeWalletFunds, creditWalletFunding } from '../services/wallet-funding-service.js'
+import { verifyPaymentPassword } from '../services/payment-password-service.js'
 
 const EXCLUDED_HOSTING_INCOME_ORDER_STATUSES = ['pending_payment', 'cancelled', 'deleted'] as const
 const OPEN_HOSTING_ORDER_STATUSES = ['pending', 'paid', 'confirmed', 'ready', 'in_use'] as const
@@ -1030,6 +1034,89 @@ export async function registerAdminHostingOperationsRoutes(app: FastifyInstance)
       const message = error instanceof Error ? error.message : 'failed to load hosting income ledger'
       return sendError(reply, mapBindingErrorStatus(message), message)
     }
+  })
+
+  app.post('/v1/hosting/income-ledger/:orderId/settle', { preHandler: [app.authenticate] }, async (request, reply) => {
+    const { orderId } = z.object({ orderId: z.string().trim().min(1) }).parse(request.params)
+    const result = await app.prisma.$transaction(async tx => {
+      const order = await tx.order.findUnique({ where: { id: orderId }, select: { id: true, orderNo: true, actualAmount: true, commissionFeeSnapshot: true, vehicleId: true, status: true } })
+      if (!order || !['completed', 'settled', 'settled_pending_payment'].includes(order.status)) throw createBusinessHttpError(404, '可结算的租赁订单不存在')
+      const binding = await tx.hostingVehicleBinding.findFirst({ where: { vehicleId: order.vehicleId, status: 'active' }, select: { accountId: true, incomePayoutPaused: true } })
+      if (!binding) throw createBusinessHttpError(409, '车辆当前没有有效托管关系')
+      if (binding.incomePayoutPaused) throw createBusinessHttpError(409, '该托管车辆收益付款已暂停')
+      const existing = await tx.walletTransaction.findFirst({ where: { relatedType: 'hosting_order_income', relatedId: order.id }, select: { id: true, amount: true, accountId: true } })
+      if (existing) return existing
+      const snapshot: unknown = order.commissionFeeSnapshot
+      const excluded = Array.isArray(snapshot) ? snapshot.reduce<number>((sum, item) => {
+        if (!item || typeof item !== 'object') return sum
+        const row = item as { amountCents?: unknown; participatesInCommission?: unknown }
+        return row.participatesInCommission === false && typeof row.amountCents === 'number' ? sum + row.amountCents : sum
+      }, 0) : 0
+      const amount = Math.max(0, order.actualAmount - excluded)
+      await creditWalletFunding(tx, { accountId: binding.accountId, fundingType: 'commission', amount, sourceType: 'hosting_order_income', sourceId: order.id, refundable: false, withdrawable: true, description: `托管订单 ${order.orderNo} 逐单收益结算`, relatedType: 'hosting_order_income', relatedId: order.id })
+      const summary = await getWalletAvailability(tx, binding.accountId)
+      await createWalletTransaction(tx, { accountId: binding.accountId, type: 'INCOME', source: 'COMMISSION', status: 'success', amount, balanceAfter: summary?.balance ?? amount, description: `托管订单 ${order.orderNo} 逐单收益结算`, relatedType: 'hosting_order_income', relatedId: order.id })
+      return { id: order.id, amount, accountId: binding.accountId }
+    })
+    return reply.send(success({ ...result, amount: centsToYuan(result.amount) }))
+  })
+
+  app.post('/v1/hosting/bindings/:id/income-payout-pause', { preHandler: [app.authenticate] }, async (request, reply) => {
+    const { id } = z.object({ id: z.string().trim().min(1) }).parse(request.params)
+    const body = z.object({ paused: z.boolean(), reason: z.string().trim().min(1).max(500) }).strict().parse(request.body)
+    const binding = await app.prisma.hostingVehicleBinding.update({ where: { id }, data: { incomePayoutPaused: body.paused } })
+    return reply.send(success({ id: binding.id, incomePayoutPaused: binding.incomePayoutPaused, reason: body.reason }))
+  })
+
+  app.post('/v1/hosting/bindings/:id/terminate', { preHandler: [app.authenticate] }, async (request, reply) => {
+    const { id } = z.object({ id: z.string().trim().min(1) }).parse(request.params)
+    const body = z.object({ reason: z.string().trim().min(1).max(1000) }).strict().parse(request.body)
+    const result = await app.prisma.$transaction(async tx => {
+      const binding = await tx.hostingVehicleBinding.findUnique({ where: { id } })
+      if (!binding) throw createBusinessHttpError(404, '托管车辆绑定不存在')
+      const openOrder = await tx.order.findFirst({ where: { vehicleId: binding.vehicleId, status: { notIn: ['completed', 'cancelled', 'refunded', 'deleted'] }, returnTime: { gt: new Date() } }, select: { id: true, orderNo: true } })
+      if (openOrder) throw createBusinessHttpError(409, `存在未结束租赁订单 ${openOrder.orderNo}`)
+      const unpaidCost = await tx.hostingCostCharge.findFirst({ where: { bindingId: id, status: { not: 'paid' } }, select: { chargeNo: true } })
+      if (unpaidCost) throw createBusinessHttpError(409, `存在未结清托管成本单 ${unpaidCost.chargeNo}`)
+      return tx.hostingVehicleBinding.update({ where: { id }, data: { status: 'terminated', contractStatus: 'terminated', incomePayoutPaused: true, location: body.reason } })
+    })
+    return reply.send(success({ id: result.id, status: result.status, contractStatus: result.contractStatus, reason: body.reason }))
+  })
+
+  app.post('/v1/hosting/bindings/:id/cost-charges', { preHandler: [app.authenticate] }, async (request, reply) => {
+    const { id } = z.object({ id: z.string().trim().min(1) }).parse(request.params)
+    const body = z.object({ costType: z.string().trim().min(1).max(80), amount: z.number().positive(), reason: z.string().trim().min(1).max(1000), orderId: z.string().trim().optional() }).strict().parse(request.body)
+    const result = await app.prisma.$transaction(async tx => {
+      const binding = await tx.hostingVehicleBinding.findUnique({ where: { id }, select: { id: true, accountId: true, vehicleId: true } })
+      if (!binding) throw createBusinessHttpError(404, '托管车辆绑定不存在')
+      return tx.hostingCostCharge.create({ data: { chargeNo: `HC${Date.now()}${Math.random().toString(36).slice(2, 10).toUpperCase()}`, bindingId: binding.id, ownerId: binding.accountId, vehicleId: binding.vehicleId, orderId: body.orderId, costType: body.costType, amount: Math.round(body.amount * 100), reason: body.reason } })
+    })
+    return reply.send(success({ id: result.id, chargeNo: result.chargeNo, status: result.status, amount: centsToYuan(result.amount), reason: result.reason }))
+  })
+
+  app.get('/v1/hosting/cost-charges', { preHandler: [app.authenticate] }, async (request, reply) => {
+    const query = z.object({ ownerId: z.string().trim().optional(), status: z.string().trim().optional() }).parse(request.query)
+    const items = await app.prisma.hostingCostCharge.findMany({ where: { ...(query.ownerId ? { ownerId: query.ownerId } : {}), ...(query.status ? { status: query.status } : {}) }, orderBy: { createdAt: 'desc' } })
+    return reply.send(success({ items: items.map(item => ({ ...item, amount: centsToYuan(item.amount) })) }))
+  })
+
+  app.post('/v1/hosting/cost-charges/:id/pay-wallet', { preHandler: [app.authenticate] }, async (request, reply) => {
+    const { id } = z.object({ id: z.string().trim().min(1) }).parse(request.params)
+    const body = z.object({ paymentPassword: z.string() }).strict().parse(request.body)
+    await verifyPaymentPassword(app.prisma, request.user.sub, body.paymentPassword)
+    const result = await app.prisma.$transaction(async tx => {
+      const charge = await tx.hostingCostCharge.findUnique({ where: { id } })
+      if (!charge) throw createBusinessHttpError(404, '托管成本收款单不存在')
+      if (charge.status === 'paid') return charge
+      if (charge.status !== 'pending') throw createBusinessHttpError(409, '托管成本收款单当前不可支付')
+      const availability = await getWalletAvailability(tx, charge.ownerId)
+      if (!availability || availability.availableBalance < charge.amount) throw createBusinessHttpError(409, '车主余额不足')
+      const updated = await tx.hostingCostCharge.update({ where: { id }, data: { status: 'paid', paidAt: new Date() } })
+      const consumed = await consumeWalletFunds(tx, { accountId: charge.ownerId, amount: charge.amount, relatedType: 'hosting_cost_charge', relatedId: charge.id, description: `托管成本 ${charge.chargeNo}` })
+      await createWalletTransaction(tx, { accountId: charge.ownerId, type: 'EXPENSE', source: 'HOSTING_COST', status: 'success', amount: charge.amount, balanceAfter: consumed.balanceAfter, description: `托管成本 ${charge.chargeNo}`, relatedType: 'hosting_cost_charge', relatedId: charge.id })
+      return updated
+    })
+    return reply.send(success({ chargeNo: result.chargeNo, status: result.status, amount: centsToYuan(result.amount), paidAt: result.paidAt?.toISOString() ?? null }))
   })
 }
 

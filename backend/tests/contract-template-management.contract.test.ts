@@ -20,23 +20,34 @@ it('拒绝未授权和伪PDF，发布不可改绑，创建引用发布版本并�
  expect((await upload('rental-pdf-v1','not a pdf')).statusCode).toBe(400)
  const uploaded=await upload('rental-pdf-v1');expect(uploaded.statusCode).toBe(200);assets.push(uploaded.json().data.fileAssetId)
  const again=await upload('rental-pdf-v1');if(again.statusCode===200)assets.push(again.json().data.fileAssetId);expect(again.statusCode).toBe(409)
- const publish=(providerTemplateNo:string)=>app.inject({method:'POST',url:'/api/admin/v1/system/contract-templates/publish',headers:headers(),payload:{id:'rental-pdf-v1',version,providerTemplateNo,confirmed:true}})
+ const publish=(providerTemplateNo:string,legalReviewReference?:string,id='rental-pdf-v1')=>app.inject({method:'POST',url:'/api/admin/v1/system/contract-templates/publish',headers:headers(),payload:{id,version,providerTemplateNo,confirmed:true,legalReviewReference}})
  expect((await publish('')).statusCode).toBe(400)
- expect((await publish('REMOTE-PDF-9220')).statusCode).toBe(200)
- expect((await publish('REMOTE-PDF-9220')).statusCode).toBe(200)
- expect((await publish('CHANGED')).statusCode).toBe(409)
+ expect((await publish('REMOTE-PDF-9220')).statusCode).toBe(400)
+ expect((await publish('REMOTE-PDF-9220','  ')).statusCode).toBe(400)
+ expect((await publish('REMOTE-PDF-9220','LEGAL-TEST-9220')).statusCode).toBe(200)
+ expect((await publish('REMOTE-PDF-9220','LEGAL-TEST-9220')).statusCode).toBe(200)
+ expect((await publish('REMOTE-PDF-9220','OTHER-REFERENCE')).statusCode).toBe(409)
+ expect((await publish('CHANGED','LEGAL-TEST-9220')).statusCode).toBe(409)
+ const listing=await app.inject({url:'/api/admin/v1/system/contract-templates',headers:headers()})
+ expect(listing.json().data.templates).toContainEqual(expect.objectContaining({id:'rental-pdf-v1',version,status:'published',publishedBy:adminId,legalReviewReference:'LEGAL-TEST-9220'}))
  const v=await prisma.vehicle.findFirstOrThrow({where:{licensePlate:{not:null}}})
  const owner=await prisma.account.findUniqueOrThrow({where:{phone:'13800000000'}})
- const order=await prisma.order.create({data:{orderNo:'PDF-'+crypto.randomUUID(),accountId:owner.id,vehicleId:v.id,pickupStoreId:v.storeId,returnStoreId:v.storeId,pickupTime:new Date(),returnTime:new Date(Date.now()+86400000),status:'pending_payment',totalAmount:100,actualAmount:100,contactName:'测试承租人',contactPhone:owner.phone!,contactIdCard:'PDF-IDENTITY'}});orders.push(order.id)
- const body={businessType:'rental',businessId:order.id,templateId:'rental-pdf-v1',templateVersion:version,version:1,fields:{tenantName:'伪造姓名',fuel:'90'},signers:[{accountId:owner.id,fullName:order.contactName,identityType:1,identityCard:'PDF-IDENTITY',mobile:owner.phone,searchKey:'承租方签署处'},{accountId:adminId,fullName:'测试企业',identityType:12,identityCard:'PDF-COMPANY',email:'pdf@example.test',searchKey:'出租方签署处'}]}
+ const driverLicense = '330102199001011234'
+ const lessorName = '深圳市叨叨网络科技有限公司'
+ const lessorCreditCode = '91440300MA5GU5657U'
+ const order=await prisma.order.create({data:{orderNo:'PDF-'+crypto.randomUUID(),accountId:owner.id,vehicleId:v.id,pickupStoreId:v.storeId,returnStoreId:v.storeId,pickupTime:new Date(),returnTime:new Date(Date.now()+86400000),status:'pending_payment',totalAmount:100,actualAmount:100,contactName:'测试承租人',contactPhone:owner.phone!,contactDriverLicense:driverLicense,driverLicenseSnapshot:{name:'测试承租人',licenseNo:driverLicense,verifiedAt:new Date().toISOString()},pricingSnapshot:{guarantees:{vehicleDepositCents:1000000,violationDepositCents:500000}}}});orders.push(order.id)
+ const body={businessType:'rental',businessId:order.id,templateId:'rental-pdf-v1',templateVersion:version,version:1,fields:{tenantName:'伪造姓名',fuel:'90'},signers:[{accountId:owner.id,fullName:order.contactName,identityType:1,identityCard:driverLicense,mobile:owner.phone,searchKey:'承租方签署处'},{accountId:adminId,fullName:lessorName,identityType:12,identityCard:lessorCreditCode,email:'pdf@example.test',searchKey:'出租方签署处'}]}
  const create=()=>app.inject({method:'POST',url:'/api/admin/v1/electronic-contracts',headers:headers(),payload:body})
- const created=await create();expect(created.statusCode).toBe(200);contracts.push(created.json().data.id)
+ const created=await create();expect(created.statusCode, created.body).toBe(200);contracts.push(created.json().data.id)
  const record=await prisma.electronicContract.findUniqueOrThrow({where:{id:contracts[0]}}),frozen=JSON.parse(record.html)
  const format=(value:Date)=>new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}).format(value)
- expect(frozen.templateNo).toBe('REMOTE-PDF-9220');expect(frozen.templateVersion).toBe(version);expect(frozen.templateParams).toEqual({orderNo:order.orderNo,tenantName:order.contactName,tenantIdentity:'PDF-IDENTITY',vehiclePlateNumber:v.licensePlate,rentalPeriod:`${format(order.pickupTime)} 至 ${format(order.returnTime)}（北京时间）`})
+ expect(frozen.templateNo).toBe('REMOTE-PDF-9220');expect(frozen.templateVersion).toBe(version);expect(frozen.templateParams).toEqual({orderNo:order.orderNo,tenantName:order.contactName,tenantIdentity:driverLicense,lessorName,lessorCreditCode,payableAmount:'1.00',vehicleDepositAmount:'10000.00',violationDepositAmount:'5000.00',vehiclePlateNumber:v.licensePlate,rentalPeriod:`${format(order.pickupTime)} 至 ${format(order.returnTime)}（北京时间）`})
  expect((await create()).json().data.id).toBe(record.id)
  const file=await app.inject({url:`/api/admin/v1/system/contract-templates/file?id=rental-pdf-v1&version=${version}`,headers:headers()});expect(file.statusCode).toBe(200);expect(file.rawPayload.equals((await memoryOss.get((await prisma.fileAsset.findUniqueOrThrow({where:{id:assets[0]}})).objectKey!)).content)).toBe(true)
  body.templateVersion=version-1;expect((await create()).statusCode).toBe(409)
+ const incident=await upload('rental-incident-pdf-v1');expect(incident.statusCode).toBe(200);assets.push(incident.json().data.fileAssetId)
+ expect((await publish('REMOTE-INCIDENT',undefined,'rental-incident-pdf-v1')).statusCode).toBe(400)
+ expect((await publish('REMOTE-INCIDENT','LEGAL-INCIDENT-TEST','rental-incident-pdf-v1')).statusCode).toBe(200)
 })
 
 it('阅读协议只公开已发布PDF，电子签模板禁止匿名访问',async()=>{

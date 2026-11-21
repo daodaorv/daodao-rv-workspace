@@ -28,6 +28,14 @@ describe('admin finance api', () => {
     localStorage.setItem('daodao-admin-auth', JSON.stringify({ token: 'token-finance' }))
   })
 
+  it('requests channel refund status with a bodyless POST and an encoded refund ID', async () => {
+    const { queryAdminFinanceRefund } = await import('@/api/finance')
+    fetchMock.mockResolvedValueOnce(createSuccessPayload({ id: 'refund/1', status: 'succeeded' }))
+    await expect(queryAdminFinanceRefund(' refund/1 ')).resolves.toMatchObject({ status: 'succeeded' })
+    expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/\/finance\/refunds\/refund%2F1\/query$/), expect.objectContaining({ method: 'POST' }))
+    expect(fetchMock.mock.calls[0][1]?.body).toBeUndefined()
+  })
+
   it('requests payment and wallet ledgers with sanitized query params', async () => {
     const { fetchAdminFinancePayments, fetchAdminWalletTransactions } = await import('@/api/finance')
 
@@ -328,20 +336,9 @@ describe('admin finance api', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
-  it('creates and actions guarantees with normalized json bodies', async () => {
-    const { actionAdminFinanceGuarantee, createAdminFinanceGuarantee } = await import('@/api/finance')
-
-    fetchMock
-      .mockResolvedValueOnce(createSuccessPayload({ id: 'guarantee-1', guaranteeNo: 'GD1', status: 'frozen' }))
-      .mockResolvedValueOnce(createSuccessPayload({ id: 'guarantee-1', action: 'release', status: 'released' }))
-
-    await createAdminFinanceGuarantee({
-      orderNo: ' DD1 ',
-      guaranteeType: ' rental_deposit ',
-      amount: 3000,
-      reason: ' deposit freeze ',
-      secondConfirmText: ' 确认冻结保证金 '
-    } as any)
+  it('sends guarantee actions with normalized JSON bodies', async () => {
+    const { actionAdminFinanceGuarantee } = await import('@/api/finance')
+    fetchMock.mockResolvedValueOnce(createSuccessPayload({ id: 'guarantee-1', status: 'released' }))
 
     await actionAdminFinanceGuarantee({
       id: ' guarantee/1 ',
@@ -351,20 +348,11 @@ describe('admin finance api', () => {
       secondConfirmText: ' 确认释放保证金 '
     } as any)
 
-    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/finance/guarantees')
-    expect(fetchMock.mock.calls[0]?.[1]?.method).toBe('POST')
-    expect(JSON.parse(fetchMock.mock.calls[0]?.[1]?.body as string)).toEqual({
-      orderNo: 'DD1',
-      guaranteeType: 'rental_deposit',
-      amount: 3000,
-      reason: 'deposit freeze',
-      secondConfirmText: '确认冻结保证金'
-    })
-    expect(fetchMock.mock.calls[1]?.[0]).toBe(
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(
       'http://127.0.0.1:3201/api/admin/v1/finance/guarantees/guarantee%2F1/action'
     )
-    expect(fetchMock.mock.calls[1]?.[1]?.method).toBe('PATCH')
-    expect(JSON.parse(fetchMock.mock.calls[1]?.[1]?.body as string)).toEqual({
+    expect(fetchMock.mock.calls[0]?.[1]?.method).toBe('PATCH')
+    expect(JSON.parse(fetchMock.mock.calls[0]?.[1]?.body as string)).toEqual({
       action: 'release',
       amount: 1000,
       remark: 'release part',
@@ -373,44 +361,8 @@ describe('admin finance api', () => {
   })
 
   it('rejects malformed guarantee params before sending a request', async () => {
-    const { actionAdminFinanceGuarantee, createAdminFinanceGuarantee } = await import('@/api/finance')
+    const { actionAdminFinanceGuarantee } = await import('@/api/finance')
 
-    await expect(
-      createAdminFinanceGuarantee({
-        orderNo: '',
-        guaranteeType: 'rental_deposit',
-        amount: 10,
-        reason: 'x',
-        secondConfirmText: '确认冻结保证金'
-      } as any)
-    ).rejects.toThrow()
-    await expect(
-      createAdminFinanceGuarantee({
-        orderNo: 'DD1',
-        guaranteeType: 'unknown',
-        amount: 10,
-        reason: 'x',
-        secondConfirmText: '确认冻结保证金'
-      } as any)
-    ).rejects.toThrow()
-    await expect(
-      createAdminFinanceGuarantee({
-        orderNo: 'DD1',
-        guaranteeType: 'rental_deposit',
-        amount: 0,
-        reason: 'x',
-        secondConfirmText: '确认冻结保证金'
-      } as any)
-    ).rejects.toThrow()
-    await expect(
-      createAdminFinanceGuarantee({
-        orderNo: 'DD1',
-        guaranteeType: 'rental_deposit',
-        amount: 10,
-        reason: 'x',
-        secondConfirmText: ''
-      } as any)
-    ).rejects.toThrow()
     await expect(
       actionAdminFinanceGuarantee({
         id: 'guarantee-1',

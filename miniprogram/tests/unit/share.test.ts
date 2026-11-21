@@ -6,7 +6,7 @@ import { runInNewContext } from 'node:vm'
 
 import { shareApi } from '../../api/share.ts'
 
-const originalUni = globalThis.uni
+const originalUni: unknown = Reflect.get(globalThis, 'uni')
 
 function createPosterFlow(loggedIn: boolean, failure?: unknown) {
   const redirects: string[] = []
@@ -82,7 +82,7 @@ type RequestOptions = {
 
 function installUniRequestMock(handler: (options: RequestOptions) => void) {
   const storage = new Map<string, unknown>()
-  globalThis.uni = {
+  Reflect.set(globalThis, 'uni', {
     getStorageSync(key: string) {
       return storage.get(key)
     },
@@ -98,16 +98,16 @@ function installUniRequestMock(handler: (options: RequestOptions) => void) {
     showToast() {
       return undefined
     }
-  } as typeof globalThis.uni
+  })
 }
 
 test.after(() => {
-  globalThis.uni = originalUni
+  Reflect.set(globalThis, 'uni', originalUni)
 })
 
 test('shareApi.previewCommission returns normalized preview when backend provides values', async () => {
   installUniRequestMock((options) => {
-    assert.equal(options.url, 'http://127.0.0.1:3001/api/v1/share/commission/preview')
+    assert.equal(options.url, 'http://127.0.0.1:39217/api/v1/share/commission/preview')
     assert.equal(options.method, 'POST')
     options.success?.({
       statusCode: 200,
@@ -169,7 +169,7 @@ test('shareApi.previewCommission hides an explicitly unconfigured commission pla
 
 test('shareApi.getMyCommissionEarnings forwards business and accounting-period filters', async () => {
   installUniRequestMock((options) => {
-    assert.equal(options.url, 'http://127.0.0.1:3001/api/v1/commission/my-earnings?page=1&pageSize=20&businessType=vehicle_rental&from=2026-01-01T00%3A00%3A00.000Z&to=2026-01-31T23%3A59%3A59.999Z')
+    assert.equal(options.url, 'http://127.0.0.1:39217/api/v1/commission/my-earnings?page=1&pageSize=20&businessType=vehicle_rental&from=2026-01-01T00%3A00%3A00.000Z&to=2026-01-31T23%3A59%3A59.999Z')
     options.success?.({ statusCode: 200, header: {}, data: { code: 0, message: 'success', data: { items: [], total: 0, page: 1, pageSize: 20, summary: { amountCents: 0, adjustmentCents: 0, payableCents: 0 }, settlements: [], withdrawals: [] } } })
   })
   const result = await shareApi.getMyCommissionEarnings({ page: 1, pageSize: 20, businessType: 'vehicle_rental', from: '2026-01-01T00:00:00.000Z', to: '2026-01-31T23:59:59.999Z' })
@@ -252,7 +252,7 @@ test('shareApi.getInviteRecords and getInviteStats normalize mixed backend paylo
 
 test('shareApi.generatePoster returns backend poster url instead of local placeholder images', async () => {
   installUniRequestMock((options) => {
-    assert.equal(options.url, 'http://127.0.0.1:3001/api/v1/share/poster')
+    assert.equal(options.url, 'http://127.0.0.1:39217/api/v1/share/poster')
     assert.equal(options.method, 'POST')
     assert.deepEqual(options.data, {
       scene: 'vehicle',
@@ -271,8 +271,8 @@ test('shareApi.generatePoster returns backend poster url instead of local placeh
         code: 0,
         message: 'success',
         data: {
-          poster_url: 'http://127.0.0.1:3001/uploads/generated/share-poster-vehicle-001.png',
-          mini_program_code_url: 'http://127.0.0.1:3001/uploads/generated/mini-program-code-vehicle-001.png'
+          poster_url: 'http://127.0.0.1:39217/uploads/generated/share-poster-vehicle-001.png',
+          mini_program_code_url: 'http://127.0.0.1:39217/uploads/generated/mini-program-code-vehicle-001.png'
         }
       }
     })
@@ -290,14 +290,14 @@ test('shareApi.generatePoster returns backend poster url instead of local placeh
   })
 
   assert.deepEqual(response.data, {
-    url: 'http://127.0.0.1:3001/uploads/generated/share-poster-vehicle-001.png',
-    miniProgramCodeUrl: 'http://127.0.0.1:3001/uploads/generated/mini-program-code-vehicle-001.png'
+    url: 'http://127.0.0.1:39217/uploads/generated/share-poster-vehicle-001.png',
+    miniProgramCodeUrl: 'http://127.0.0.1:39217/uploads/generated/mini-program-code-vehicle-001.png'
   })
 })
 
 test('shareApi.getShareRankings normalizes ranking payload and current user rank', async () => {
   installUniRequestMock((options) => {
-    assert.equal(options.url, 'http://127.0.0.1:3001/api/v1/share/rankings')
+    assert.equal(options.url, 'http://127.0.0.1:39217/api/v1/share/rankings')
     assert.equal(options.method, 'GET')
     assert.deepEqual(options.data, { page: 1, pageSize: 10 })
     options.success?.({

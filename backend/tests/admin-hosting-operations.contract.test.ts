@@ -259,6 +259,7 @@ beforeEach(async () => {
 
 afterAll(async () => {
   await cleanupHostingOpsFixtures()
+  await prisma.vehicle.deleteMany({ where: { id: { in: ['hosting-summary-active', 'hosting-summary-paused'] } } })
   await app.close()
 })
 
@@ -454,6 +455,11 @@ describe('admin hosting operations contract', () => {
   })
 
   it('returns asset operation summary from real bindings, contracts and income orders', async () => {
+    await prisma.vehicle.createMany({ data: ['hosting-summary-active', 'hosting-summary-paused'].map(id => ({
+      id, storeId: 'store_hz_001', name: id, brand: '测试品牌', model: '测试车型',
+      status: 'available', seats: 4, beds: 2, transmission: '自动', fuelType: '柴油',
+      image: '', images: [], features: [], tags: []
+    })) })
     const now = new Date()
     const contractEndDate = new Date(now)
     contractEndDate.setDate(contractEndDate.getDate() + 10)
@@ -464,7 +470,7 @@ describe('admin hosting operations contract', () => {
     incomeEnd.setDate(incomeEnd.getDate() + 2)
 
     await createAdminBindingDirect({
-      vehicleId: 'vehicle_002',
+      vehicleId: 'hosting-summary-active',
       status: 'active',
       plateNumber: '沪A-OPS1',
       insuranceStatus: 'valid through 2026-12-31',
@@ -479,7 +485,7 @@ describe('admin hosting operations contract', () => {
     })
     await createAdminBindingDirect({
       accountId: alternateCustomerId,
-      vehicleId: 'vehicle_001',
+      vehicleId: 'hosting-summary-paused',
       status: 'paused',
       plateNumber: '沪A-OPS2',
       insuranceStatus: null,
@@ -494,7 +500,7 @@ describe('admin hosting operations contract', () => {
     })
     await createIncomeOrder({
       orderNo: `${ORDER_NO_PREFIX}${Date.now()}D`,
-      vehicleId: 'vehicle_002',
+      vehicleId: 'hosting-summary-active',
       status: 'completed',
       actualAmount: 90_000,
       pickupTime: incomeStart,
@@ -502,7 +508,7 @@ describe('admin hosting operations contract', () => {
     })
     await createIncomeOrder({
       orderNo: `${ORDER_NO_PREFIX}${Date.now()}E`,
-      vehicleId: 'vehicle_001',
+      vehicleId: 'hosting-summary-paused',
       status: 'completed',
       actualAmount: 30_000,
       pickupTime: incomeStart,
@@ -537,17 +543,17 @@ describe('admin hosting operations contract', () => {
           averageIncomePerActiveVehicle: 1200,
           assetRiskRecords: expect.arrayContaining([
             expect.objectContaining({
-              vehicleId: 'vehicle_002',
+              vehicleId: 'hosting-summary-active',
               riskType: 'contract_expiring_soon',
               riskLevel: 'warning'
             }),
             expect.objectContaining({
-              vehicleId: 'vehicle_002',
+              vehicleId: 'hosting-summary-active',
               riskType: 'maintenance_due_soon',
               riskLevel: 'warning'
             }),
             expect.objectContaining({
-              vehicleId: 'vehicle_001',
+              vehicleId: 'hosting-summary-paused',
               riskType: 'contract_missing',
               riskLevel: 'warning'
             })

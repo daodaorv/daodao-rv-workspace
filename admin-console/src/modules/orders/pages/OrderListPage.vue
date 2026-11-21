@@ -167,7 +167,7 @@
               >
                 取消
               </el-button>
-              <el-tooltip v-if="canArchiveOrder(row)" content="归档订单" placement="top">
+              <el-tooltip v-if="canArchiveOrder(row)" content="归档订单" placement="top" :trigger-keys="[]">
                 <el-button
                   class="archive-action-button"
                   link
@@ -179,7 +179,7 @@
                   <span>归档</span>
                 </el-button>
               </el-tooltip>
-              <el-tooltip v-if="canUnarchiveOrder(row)" content="恢复订单" placement="top">
+              <el-tooltip v-if="canUnarchiveOrder(row)" content="恢复订单" placement="top" :trigger-keys="[]">
                 <el-button
                   class="archive-action-button"
                   link
@@ -240,6 +240,7 @@ import {
   buildOrderListRequestQuery,
   createOrderListLoadTracker,
   getOrderNextStepText,
+  getOrderListPaymentStatusText,
   getOrderPrimaryActionLabel,
   normalizeOrderArchiveStatus,
   normalizeOrderListPagination,
@@ -411,17 +412,7 @@ function isOrderActionBusy(order: OrderRecord) {
 }
 
 function formatPaymentText(order: OrderRecord) {
-  const paymentStatus = order.paymentSummary?.paymentStatus
-  if (paymentStatus === 'success') {
-    return '已确认收款'
-  }
-  if (order.paymentSummary?.reviewStatus === 'pending') {
-    return '凭证待审核'
-  }
-  if (paymentStatus) {
-    return paymentStatus
-  }
-  return `总额 ${formatAmount(order.totalAmount)}`
+  return getOrderListPaymentStatusText(order.paymentSummary) || `总额 ${formatAmount(order.totalAmount)}`
 }
 
 async function handleCancel(order: OrderRecord) {
@@ -452,7 +443,7 @@ async function handleCancel(order: OrderRecord) {
 
   busyOrderId.value = actionPlan.orderId
   try {
-    await cancelOrder(actionPlan.orderId, 'PC 管理端取消订单')
+    await cancelOrder(actionPlan.orderId, '管理端取消租赁订单')
     ElMessage.success('订单已取消')
     await loadOrders()
   } catch (error) {
@@ -572,6 +563,7 @@ onMounted(() => {
 <style scoped>
 .order-workbench {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
 }
 
@@ -584,6 +576,7 @@ onMounted(() => {
 
 .page-title {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
@@ -610,21 +603,26 @@ onMounted(() => {
 
 .keyword-input {
   width: 260px;
+  max-width: 100%;
 }
 
 .archive-filter {
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+}
+
+.table-panel {
+  min-width: 0;
 }
 
 .status-tabs {
   display: grid;
-  grid-template-columns: repeat(7, minmax(120px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 120px), 1fr));
   gap: 8px;
 }
 
 .operations-overview {
   display: grid;
-  grid-template-columns: repeat(6, minmax(130px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 130px), 1fr));
   gap: 8px;
 }
 
@@ -786,14 +784,6 @@ onMounted(() => {
 }
 
 @media (max-width: 1280px) {
-  .status-tabs {
-    grid-template-columns: repeat(4, minmax(120px, 1fr));
-  }
-
-  .operations-overview {
-    grid-template-columns: repeat(3, minmax(130px, 1fr));
-  }
-
   .risk-list {
     grid-template-columns: 1fr;
   }

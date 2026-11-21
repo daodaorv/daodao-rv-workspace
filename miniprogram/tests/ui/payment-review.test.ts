@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { normalizeTransferRecipient } from '../../utils/transfer-recipient.ts'
 
 import {
   buildTransferProofRetryUrl,
@@ -89,4 +90,11 @@ test('approved transfer proof keeps canonical approval summary', () => {
   assert.equal(summary.description, '订单已完成支付审核，等待平台确认订单后再衔接取车。')
   assert.equal(summary.remark, '到账确认')
   assert.equal(summary.actionText, null)
+})
+test('only explicit, complete transfer configuration enables bank transfer', () => {
+  const recipient = { enabled: true, bankAccountName: ' 测试收款人 ', bankAccountNo: '00123', bankName: '测试银行' }
+  assert.deepEqual(normalizeTransferRecipient(recipient), { ...recipient, bankAccountName: '测试收款人' })
+  for (const unavailable of [null, { ...recipient, enabled: false }, { ...recipient, enabled: 'true' }, { ...recipient, bankName: ' ' }]) {
+    assert.deepEqual(normalizeTransferRecipient(unavailable), { enabled: false, bankAccountName: '', bankAccountNo: '', bankName: '' })
+  }
 })

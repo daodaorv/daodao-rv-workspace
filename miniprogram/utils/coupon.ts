@@ -1,5 +1,12 @@
 type LooseRecord = Record<string, unknown>
 
+export function getApplicableRentalCouponDays(rentalDays: number, usableDays?: number | null, remainingUnits?: number | null) {
+  const eligibleDays = usableDays ?? remainingUnits ?? 0
+  return Number.isFinite(rentalDays) && Number.isFinite(eligibleDays)
+    ? Math.max(0, Math.floor(Math.min(rentalDays, eligibleDays)))
+    : 0
+}
+
 export type CouponType = 'discount' | 'rate' | 'daily' | 'service' | 'special'
 export type CouponStatus = 'available' | 'used' | 'expired'
 export type CouponKind = 'amount_discount' | 'daily_rental_day' | string

@@ -5,6 +5,7 @@ import { memoryOss } from './fixtures/oss-config-mock.js'
 import { afterAll, beforeAll, expect, it } from 'vitest'
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
+import { hashPassword } from '../src/lib/auth.js'
 
 let app: Awaited<ReturnType<typeof createApp>>
 const key = randomUUID(), ownerId = `owner-${key}`, workerId = `worker-${key}`, nearId = `near-${key}`, farId = `far-${key}`, offId = `off-${key}`, planId = `plan-${key}`
@@ -21,6 +22,7 @@ beforeAll(async () => {
   }
   for (const [id, userType] of [[ownerId, 'customer'], [workerId, 'mobile_admin']]) await prisma.account.create({ data: { id, phone: id, passwordHash: 'unused', nickname: id, roles: [], userType, balance: 1000000, ...(id === workerId ? { adminStoreId: nearId } : {}) } })
   owner = app.jwt.sign({ sub: ownerId, phone: ownerId, userType: 'customer', roles: [] })
+  await prisma.account.update({ where: { id: ownerId }, data: { paymentPasswordHash: await hashPassword('123456') } })
   worker = app.jwt.sign({ sub: workerId, phone: workerId, userType: 'mobile_admin', roles: [] })
   libraryVehicleId = `static-library-${key}`
   await prisma.vehicle.create({ data: {
@@ -31,7 +33,6 @@ beforeAll(async () => {
     model: '测试车型',
     vehicleType: 'rv',
     status: 'available',
-    rentalBasePriceCents: 0,
     seats: 4,
     beds: 2,
     transmission: 'automatic',
@@ -54,6 +55,8 @@ afterAll(async () => {
   await prisma.staticParkingVehicle.deleteMany({ where: { application: { accountId: ownerId } } })
   await prisma.staticParkingApplication.deleteMany({ where: { accountId: ownerId } })
   await prisma.walletTransaction.deleteMany({ where: { accountId: ownerId } })
+  await prisma.walletFundingMovement.deleteMany({ where: { accountId: ownerId } })
+  await prisma.walletFundingLot.deleteMany({ where: { accountId: ownerId } })
   await prisma.adminAuditLog.deleteMany({ where: { targetId: { in: [applicationId, vehicleId, ...recordIds] } } })
   await prisma.account.deleteMany({ where: { id: { in: [ownerId, workerId] } } })
   await prisma.vehicle.deleteMany({ where: { id: libraryVehicleId } })
@@ -85,14 +88,15 @@ it('enforces assignment, verified media and paid intake without making a rental 
   expect((await app.inject({ method: 'POST', url: `${pc}/${applicationId}/assign`, headers: headers(admin), payload: { assigneeId: workerId } })).statusCode).toBe(200)
   const intake = { vehicleId: libraryVehicleId, licensePlate: '测B12345', vehicleName: '测试房车', mileage: 123, signerName: '车主', description: '车身无新增损伤，水电及设备正常', mediaIds: ['unknown'] }
   expect((await app.inject({ method: 'POST', url: `${ops}/${applicationId}/intake`, headers: headers(worker), payload: intake })).statusCode).toBe(409)
-  expect((await app.inject({ method: 'POST', url: `${api}/${applicationId}/pay`, headers: headers(owner), payload: { method: 'balance' } })).statusCode).toBe(200)
+  const payment = await app.inject({ method: 'POST', url: `${api}/${applicationId}/pay`, headers: headers(owner), payload: { method: 'balance', paymentPassword: '123456' } })
+  expect(payment.statusCode, payment.body).toBe(200)
   expect((await app.inject({ method: 'POST', url: `${ops}/${applicationId}/intake`, headers: headers(worker), payload: intake })).statusCode).toBe(400)
   expect((await prisma.staticParkingApplication.findUniqueOrThrow({ where: { id: applicationId } })).status).toBe('APPROVED')
   const image = await upload('image/png', Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==', 'base64'))
   expect(image.statusCode).toBe(200)
   const fake = await upload('image/png', Buffer.from('<html>not an image</html>'))
   expect(fake.statusCode).toBe(400)
-  const prepaidRenewal = await app.inject({ method: 'POST', url: `${api}/${applicationId}/renew`, headers: { ...headers(owner), 'idempotency-key': `before-intake-${key}` }, payload: { months: 3, confirmedAmount: 179400, method: 'balance' } })
+  const prepaidRenewal = await app.inject({ method: 'POST', url: `${api}/${applicationId}/renew`, headers: { ...headers(owner), 'idempotency-key': `before-intake-${key}` }, payload: { months: 3, confirmedAmount: 179400, method: 'balance', paymentPassword: '123456' } })
   expect(prepaidRenewal.statusCode).toBe(200)
   const result = await app.inject({ method: 'POST', url: `${ops}/${applicationId}/intake`, headers: headers(worker), payload: { ...intake, mediaIds: [image.json().data.id] } })
   expect(result.statusCode).toBe(200)

@@ -47,6 +47,32 @@ export interface PaymentSummary {
   reviewRemark?: string | null
 }
 
+export interface RefundSummaryItem {
+	refundNo: string;
+	amount: number;
+	status: string;
+	reason: string;
+	createdAt: string;
+	succeededAt: string | null;
+}
+
+export interface RefundSummary {
+	totalAmount: number;
+	succeededAmount: number;
+	processingAmount: number;
+	latestStatus: string | null;
+	items: RefundSummaryItem[];
+	settlement?: {
+		depositAmount: number;
+		rateRefundableFeeAmount: number;
+		cashRefundAmount: number;
+		benefitRefundAmount: number;
+		benefitRefundStatus: string;
+		cashRefundStatus: string;
+		settlementStatus: string;
+	} | null;
+}
+
 export interface TransferProofRecord {
   id: string
   paymentId?: string | null
@@ -61,6 +87,7 @@ export interface TransferProofRecord {
 }
 
 export interface OrderAftersaleRenewalSummary {
+  payable?: { id: string; totalAmount: number; paymentDeadline: string } | null
   total: number
   pendingCount: number
   approvedCount: number
@@ -241,6 +268,8 @@ export interface OrderRecord {
   } | null
   insuranceFee?: number
   serviceFee?: number
+  feeItems?: Array<{ feeId?: string; name: string; group?: string | null; amountCents?: number; amount?: number; quantity?: number; quantityUnit?: string | null; participatesInCommission?: boolean | null; commissionExclusionReason?: string | null }>
+  feeGroups?: Record<string, unknown[]>
   crossStoreReturnFee?: number
   crossStoreReturnDistanceKm?: number
   pricingSnapshot?: {
@@ -266,6 +295,7 @@ export interface OrderRecord {
   contactDriverLicense?: string
   isRated?: boolean
   paymentSummary?: PaymentSummary | null
+	refundSummary?: RefundSummary
   transferProofSubmitted?: boolean
   transferProofCount?: number
   latestTransferProofSubmittedAt?: string | null
@@ -287,6 +317,7 @@ export interface OrderAdditionalService {
 }
 
 export interface CalculatePriceParams extends Record<string, unknown> {
+  isDifferentLocation?: boolean
   vehicleId: string
   pickupStoreId?: string
   returnStoreId?: string
@@ -299,6 +330,8 @@ export interface CalculatePriceParams extends Record<string, unknown> {
 }
 
 export interface PriceDetail {
+  storeServiceFee?: number
+  valueFees?: Array<{ feeId: string; feeType: string; name: string; amountCents: number }>
   rentalFee: number
   insuranceFee: number
   serviceFee: number
@@ -309,6 +342,8 @@ export interface PriceDetail {
   } | null
   additionalServices?: OrderAdditionalService[]
   depositAmount: number
+  vehicleDepositAmount?: number
+  violationDepositAmount?: number
   totalAmount: number
   priceVersion?: string
   actualAmount?: number
@@ -321,10 +356,13 @@ export interface ContactInfo {
   name: string
   phone: string
   idCard?: string
-  driverLicense?: string
+  ocrToken: string
 }
 
 export interface CreateOrderParams extends Record<string, unknown> {
+  rentalNoticeVersion: string
+  rentalNoticeAccepted: true
+  isDifferentLocation?: boolean
   vehicleId: string
   pickupStoreId: string
   returnStoreId: string

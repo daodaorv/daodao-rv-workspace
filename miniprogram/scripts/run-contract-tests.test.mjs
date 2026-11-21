@@ -6,7 +6,7 @@ import { assertIsolatedContractEnvironment, verifyIsolatedBackendIdentity } from
 test('real HTTP contracts require an explicit isolated test database and target URL', () => {
   assert.throws(
     () => assertIsolatedContractEnvironment({
-      baseUrl: 'http://127.0.0.1:3001/api',
+      baseUrl: 'http://127.0.0.1:39217/api',
       testDatabaseUrl: '',
       requireRealApi: true
     }),
@@ -32,7 +32,7 @@ test('real HTTP contracts accept a uniquely named temporary test database', () =
 
 test('non-real contract runs keep the existing skip-friendly behavior', () => {
   assert.doesNotThrow(() => assertIsolatedContractEnvironment({
-    baseUrl: 'http://127.0.0.1:3001/api',
+    baseUrl: 'http://127.0.0.1:39217/api',
     testDatabaseUrl: '',
     requireRealApi: false
   }))

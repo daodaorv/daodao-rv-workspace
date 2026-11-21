@@ -21,6 +21,7 @@
     <el-alert type="info" :closable="false" title="营地资源仅维护营地、营位、库存与预订基础资料；平台财务在财务中心统一处理。">
       <template #default>
         <el-button link type="primary" @click="router.push('/finance')">进入财务中心</el-button>
+        <el-button link type="primary" @click="router.push('/value-fees')">进入费用中心</el-button>
       </template>
     </el-alert>
 
@@ -47,7 +48,7 @@
       </el-table-column>
       <el-table-column label="状态" min-width="100">
         <template #default="{ row }">
-          <el-tag :type="row.status === 'active' ? 'success' : 'info'">{{ row.status || '--' }}</el-tag>
+          <el-tag :type="row.status === 'active' ? 'success' : 'info'">{{ resourceStatusLabel(row.status) }}</el-tag>
         </template>
       </el-table-column>
       <el-table-column label="预订" min-width="100">
@@ -175,12 +176,13 @@
             <h3>日历价 / 库存日历</h3>
             <div class="form-grid">
               <el-form-item label="开始日期">
-                <el-input v-model="calendarForm.startDate" placeholder="2026-06-01" />
+                <el-date-picker v-model="calendarForm.startDate" type="date" value-format="YYYY-MM-DD" placeholder="选择开始日期" />
               </el-form-item>
               <el-form-item label="结束日期">
-                <el-input v-model="calendarForm.endDate" placeholder="2026-06-30" />
+                <el-date-picker v-model="calendarForm.endDate" type="date" value-format="YYYY-MM-DD" placeholder="选择结束日期" />
               </el-form-item>
             </div>
+            <HolidayRangeHint :start-date="calendarForm.startDate" :end-date="calendarForm.endDate" />
             <el-form-item label="日历行">
               <el-input v-model="calendarForm.rowsText" type="textarea" :rows="6" placeholder="日期|价格|库存|available/closed|备注" />
             </el-form-item>
@@ -211,9 +213,11 @@
 
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
+import HolidayRangeHint from '@/components/HolidayRangeHint.vue'
 import {
   ElAlert,
   ElButton,
+  ElDatePicker,
   ElDrawer,
   ElForm,
   ElFormItem,
@@ -267,6 +271,7 @@ const router = useRouter()
 const resources = ref<AdminCampsiteRecord[]>([])
 const keyword = ref('')
 const statusFilter = ref('all')
+const resourceStatusLabel = (status?: string) => ({ active: '上架', inactive: '下架', draft: '草稿', archived: '已归档' } as Record<string, string>)[status || ''] || (status ? `未知状态（${status}）` : '--')
 const loading = ref(false)
 const errorMessage = ref('')
 const detailVisible = ref(false)

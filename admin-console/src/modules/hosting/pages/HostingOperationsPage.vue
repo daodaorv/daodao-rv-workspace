@@ -3,7 +3,7 @@
   <div v-else class="page">
     <section class="page__hero">
       <div>
-        <p class="eyebrow">HOSTING OPERATIONS</p>
+        <p class="eyebrow">托管运营</p>
         <h2>{{ isStaticParking ? '静态停放托管台账' : '托管运营台账' }}</h2>
         <p v-if="isStaticParking" class="mode-note">车主只停不运营，含 24h 监控、月度清洁、电瓶养护、水电补给及会员权益</p>
       </div>

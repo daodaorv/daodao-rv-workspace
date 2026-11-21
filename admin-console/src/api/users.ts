@@ -5,10 +5,10 @@ import {
   buildQueryString,
   encodeRequiredPathParam,
   normalizeOptionalStringParam,
-  normalizeRequiredStringParam,
-  normalizeReviewActionParam
+  normalizeRequiredStringParam
 } from './params'
-import type { AdminUserWalletFreezeActionParams, AdminUserWalletFreezeActionResult, AdminUserExportPayload, AdminUserDetailPayload, AdminInviteRelationAction, AdminUserListPayload, AdminUserListQuery, AdminUserRiskLevel, CreateAdminUserWalletFreezeParams, ReviewAdminUserDriverLicenseParams, ReviewAdminUserDriverLicenseResult, UpdateAdminUserInviteRelationParams, UpdateAdminUserInviteRelationResult, UpdateAdminUserRiskParams, UpdateAdminUserRiskResult, UpdateAdminUserStatusParams, UpdateAdminUserStatusResult } from './types/users'
+import type { AdminUserWalletFreezeActionParams, AdminUserWalletFreezeActionResult, AdminUserExportPayload, AdminUserDetailPayload, AdminInviteRelationAction, AdminUserListPayload, AdminUserListQuery, CreateAdminUserWalletFreezeParams, UpdateAdminUserInviteRelationParams, UpdateAdminUserInviteRelationResult, UpdateAdminUserStatusParams, UpdateAdminUserStatusResult } from './types/users'
+import type { AdminUserMembershipSummaryPayload, AdminUserMembershipSummaryQuery } from './types/users'
 
 function buildUserQuery(params?: AdminUserListQuery) {
   const query = new URLSearchParams()
@@ -18,7 +18,6 @@ function buildUserQuery(params?: AdminUserListQuery) {
     appendOptionalStringParam(query, 'keyword', input.keyword)
     appendOptionalStringParam(query, 'userType', input.userType, { omitValues: ['all'] })
     appendOptionalStringParam(query, 'status', input.status, { omitValues: ['all'] })
-    appendOptionalStringParam(query, 'riskLevel', input.riskLevel, { omitValues: ['all'] })
     appendOptionalPositiveIntegerParam(query, 'page', input.page)
     appendOptionalPositiveIntegerParam(query, 'pageSize', input.pageSize)
   }
@@ -26,14 +25,6 @@ function buildUserQuery(params?: AdminUserListQuery) {
   return buildQueryString(query)
 }
 
-function normalizeRiskLevelParam(value: unknown): AdminUserRiskLevel {
-  const normalized = normalizeRequiredStringParam(value, 'riskLevel')
-  if (!['normal', 'watch', 'restricted', 'blocked'].includes(normalized)) {
-    throw new TypeError('riskLevel must be normal, watch, restricted or blocked')
-  }
-
-  return normalized as AdminUserRiskLevel
-}
 
 function normalizeInviteRelationActionParam(value: unknown): AdminInviteRelationAction {
   const normalized = normalizeRequiredStringParam(value, 'action')
@@ -44,29 +35,6 @@ function normalizeInviteRelationActionParam(value: unknown): AdminInviteRelation
   return normalized as AdminInviteRelationAction
 }
 
-function normalizeStringArrayParam(value: unknown) {
-  if (!Array.isArray(value)) {
-    return []
-  }
-
-  const result: string[] = []
-  const seen = new Set<string>()
-
-  for (const item of value) {
-    const normalized = normalizeOptionalStringParam(item)
-    if (!normalized || seen.has(normalized)) {
-      continue
-    }
-
-    seen.add(normalized)
-    result.push(normalized)
-    if (result.length >= 10) {
-      break
-    }
-  }
-
-  return result
-}
 
 function normalizePositiveAmountParam(value: unknown) {
   const normalized = typeof value === 'string' ? value.trim() : value
@@ -91,24 +59,16 @@ export function fetchAdminUserDetail(accountId: string) {
   return request<AdminUserDetailPayload>(`/admin/v1/users/${encodeRequiredPathParam(accountId, 'accountId')}`)
 }
 
-export function reviewAdminUserDriverLicense(data: ReviewAdminUserDriverLicenseParams) {
-  const input = data as Partial<ReviewAdminUserDriverLicenseParams> | null | undefined
-  const remark = normalizeOptionalStringParam(input?.remark)
-  const body: { action: string; remark?: string } = {
-    action: normalizeReviewActionParam(input?.action)
+export function fetchAdminUserMembershipSummary(accountId: string, params: AdminUserMembershipSummaryQuery = {}) {
+  const id = encodeRequiredPathParam(accountId, 'accountId')
+  const query = new URLSearchParams()
+  for (const [key, maximum] of [['eventPage', 100000], ['eventPageSize', 50]] as const) {
+    const value = params[key]
+    if (value === undefined) continue
+    if (!Number.isInteger(value) || value < 1 || value > maximum) throw new TypeError(`${key} must be a positive integer no greater than ${maximum}`)
+    query.set(key, String(value))
   }
-
-  if (remark) {
-    body.remark = remark
-  }
-
-  return request<ReviewAdminUserDriverLicenseResult>(
-    `/admin/v1/users/${encodeRequiredPathParam(input?.accountId, 'accountId')}/driver-license/review`,
-    {
-      method: 'POST',
-      body: JSON.stringify(body)
-    }
-  )
+  return request<AdminUserMembershipSummaryPayload>(`/admin/v1/users/${id}/membership-summary${buildQueryString(query)}`)
 }
 
 export function updateAdminUserStatus(data: UpdateAdminUserStatusParams) {
@@ -124,38 +84,6 @@ export function updateAdminUserStatus(data: UpdateAdminUserStatusParams) {
 
   return request<UpdateAdminUserStatusResult>(
     `/admin/v1/users/${encodeRequiredPathParam(input?.accountId, 'accountId')}/status`,
-    {
-      method: 'PATCH',
-      body: JSON.stringify(body)
-    }
-  )
-}
-
-export function updateAdminUserRisk(data: UpdateAdminUserRiskParams) {
-  const input = data as Partial<UpdateAdminUserRiskParams> | null | undefined
-  const riskRemark = normalizeOptionalStringParam(input?.riskRemark)
-  const body: {
-    riskLevel: AdminUserRiskLevel
-    riskTags: string[]
-    riskRemark?: string
-    reason?: string
-    secondConfirmText?: string
-  } = {
-    riskLevel: normalizeRiskLevelParam(input?.riskLevel),
-    riskTags: normalizeStringArrayParam(input?.riskTags)
-  }
-
-  if (riskRemark) {
-    body.riskRemark = riskRemark
-  }
-  body.reason = normalizeRequiredStringParam(input?.reason, 'reason')
-  const secondConfirmText = normalizeOptionalStringParam(input?.secondConfirmText)
-  if (secondConfirmText) {
-    body.secondConfirmText = secondConfirmText
-  }
-
-  return request<UpdateAdminUserRiskResult>(
-    `/admin/v1/users/${encodeRequiredPathParam(input?.accountId, 'accountId')}/risk`,
     {
       method: 'PATCH',
       body: JSON.stringify(body)

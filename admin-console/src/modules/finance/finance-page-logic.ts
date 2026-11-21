@@ -1,4 +1,52 @@
 import type { AdminFinanceGuaranteeListPayload, AdminFinanceGuaranteeRecord, AdminFinanceInviteRewardListPayload, AdminFinanceChannelReconciliationDiffPayload, AdminFinanceChannelReconciliationDifference, AdminFinanceOperatingReportChannelSettlementRecord, AdminFinanceOperatingReportCityRecord, AdminFinanceOperatingReportIncidentTypeRecord, AdminFinanceOperatingReportOwnerIncomeRecord, AdminFinanceOperatingReportPayload, AdminFinanceOperatingReportStore, AdminFinanceOperatingReportTaxReadiness, AdminFinancePaymentDetailPayload, AdminFinancePaymentListPayload, AdminFinancePaymentRecord, AdminFinanceReconciliationExportPayload, AdminFinanceReconciliationRow, AdminFinanceRefundListPayload, AdminFinanceRefundRecord, AdminWalletTransactionListPayload, AdminWalletTransactionRecord } from '@/api/types/finance'
+
+const reconciliationCategoryLabels = new Map([['payment', '支付单'], ['refund', '退款单'], ['wallet_transaction', '钱包流水'], ['financial_posting', '总账分录']])
+const reconciliationSourceLabels = new Map([
+  ['balance', '钱包余额'], ['wechat', '微信支付'], ['alipay', '支付宝'], ['bank_transfer', '银行转账'],
+  ['manual_review', '人工审核'], ['refund', '退款'], ['recharge', '钱包充值'], ['recharge_admin', '后台充值'],
+  ['recharge_refund', '充值退款'], ['recharge_reversal', '充值冲正'], ['order_payment', '订单支付'],
+  ['incident_compensation', '异常钱包赔付'], ['commission', '分润入账'], ['invite_reward', '邀请奖励'], ['invite_reward_recovery', '邀请奖励追回'], ['withdraw', '钱包提现'],
+  ['insurance_channel', '保险渠道'], ['wallet', '钱包'], ['manual', '人工处理']
+])
+const reconciliationPostingLabels = new Map([
+  ['refund_wallet', '钱包退款'], ['refund_channel', '渠道退款'], ['guarantee_freeze', '保证金冻结'],
+  ['guarantee_deduct', '保证金扣减'], ['guarantee_release', '保证金释放'], ['incident_wallet_compensation', '异常钱包赔付'],
+  ['insurance_claim', '保险理赔'], ['vendor_payment', '供应商付款'], ['invite_reward_settlement', '邀请奖励结算'],
+  ['channel_reconciliation_adjustment', '渠道对账调整']
+])
+const reconciliationDifferenceLabels = new Map([
+  ['duplicate_channel_transaction', '渠道交易重复'], ['amount_mismatch', '金额不一致'],
+  ['internal_missing', '内部缺少交易'], ['channel_missing', '渠道缺少交易']
+])
+
+export function getReconciliationDifferenceText(value?: string) {
+  return reconciliationDifferenceLabels.get(value?.trim().toLowerCase() ?? '') ?? '差异类型待核查'
+}
+
+export function getReconciliationCategoryText(value?: string) {
+  return reconciliationCategoryLabels.get(value?.trim().toLowerCase() ?? '') ?? '类别待核查'
+}
+
+export function getReconciliationSourceText(value?: string) {
+  return reconciliationSourceLabels.get(value?.trim().toLowerCase() ?? '') ?? '渠道待核查'
+}
+
+export function getInviteRewardSourceText(value?: string) {
+  switch (value?.trim().toLowerCase()) {
+    case 'register': return '注册奖励'
+    case 'first_order_completed': return '首单完成奖励'
+    default: return '来源待核查'
+  }
+}
+
+export function getFinanceWalletSourceText(value?: string) {
+  return reconciliationSourceLabels.get(value?.trim().toLowerCase() ?? '') ?? '来源待核查'
+}
+
+export function getReconciliationPostingText(value?: string) {
+  const code = value?.trim().toLowerCase()
+  return code ? reconciliationPostingLabels.get(code) ?? '总账类型待核查' : '—'
+}
 import type { AdminInviteRewardRecord, AdminShareInviteAccount } from '@/api/types/marketing'
 import type { PaginationPayload } from '@/api/types/shared'
 
@@ -140,6 +188,7 @@ function normalizeFinanceRefundPayload(value: unknown): AdminFinanceRefundRecord
     amount: normalizeNumber(source.amount),
     reason: normalizeString(source.reason),
     status: normalizeString(source.status),
+    provider: normalizeString(source.provider) || null,
     reviewRemark: normalizeString(source.reviewRemark),
     reviewedAt: normalizeString(source.reviewedAt),
     createdAt: normalizeString(source.createdAt),
@@ -150,6 +199,10 @@ function normalizeFinanceRefundPayload(value: unknown): AdminFinanceRefundRecord
     reviewer: isRecord(source.reviewer) ? source.reviewer : null,
     walletTransaction: isRecord(source.walletTransaction) ? source.walletTransaction : null
   }
+}
+
+export function canQueryFinanceRefund(refund: AdminFinanceRefundRecord) {
+  return Boolean(refund.id) && ['wechat', 'alipay'].includes(refund.provider ?? '') && ['processing', 'failed'].includes(refund.status)
 }
 
 function normalizeWalletTransactionPayload(value: unknown): AdminWalletTransactionRecord {
@@ -196,6 +249,16 @@ function normalizeGuaranteePayload(value: unknown): AdminFinanceGuaranteeRecord 
     order: normalizeRecord(source.order),
     customer: normalizeRecord(source.customer),
     operator: isRecord(source.operator) ? source.operator : null
+    , refunds: Array.isArray(source.refunds) ? source.refunds.map((item) => {
+      const refund = isRecord(item) ? item : {}
+      return {
+        id: normalizeString(refund.id), refundNo: normalizeString(refund.refundNo), paymentNo: normalizeString(refund.paymentNo),
+        provider: normalizeString(refund.provider), amount: normalizeNumber(refund.amount), reason: normalizeString(refund.reason),
+        status: normalizeString(refund.status), reviewedAt: normalizeString(refund.reviewedAt), reviewedById: normalizeString(refund.reviewedById),
+        channelRefundNo: normalizeString(refund.channelRefundNo), failureMessage: normalizeString(refund.failureMessage),
+        submittedAt: normalizeString(refund.submittedAt), succeededAt: normalizeString(refund.succeededAt), createdAt: normalizeString(refund.createdAt)
+      }
+    }).filter((item) => Boolean(item.id)) : []
   }
 }
 

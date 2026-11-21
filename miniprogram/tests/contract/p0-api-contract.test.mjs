@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { withIsolatedFixture } from './isolated-fixture.mjs'
 
 const baseUrl = process.env.MINIPROGRAM_TEST_BASE_URL
 
@@ -188,7 +189,23 @@ async function cleanupPendingWithdrawals(adminHeaders) {
   }
 }
 
-async function createOrder(headers, offsetDays, remark, driverLicense = 'DL-MP-CONTRACT-001') {
+async function createOrder(headers, offsetDays, remark) {
+  const returnTime = formatDate(offsetDays + 2, '10')
+  const fixture = await withIsolatedFixture(baseUrl, async tx => {
+    const account = await tx.account.findUniqueOrThrow({ where: { phone: '13800000000' } })
+    const notice = await tx.rentalRuleDocument.findUniqueOrThrow({ where: { productType: 'vehicle' } })
+    const assets = await Promise.all(['front', 'back'].map(side => tx.fileAsset.create({ data: {
+      kind: 'image', url: '', path: side + '.png', filename: side + '.png', mimeType: 'image/png',
+      size: VALID_PNG.length, uploadedBy: account.id, storageProvider: 'oss',
+      objectKey: 'private/users/' + account.id + '/driver-license/' + crypto.randomUUID() + '.png'
+    } })))
+    const session = await tx.driverLicenseOcrSession.create({ data: {
+      accountId: account.id, name: '张三', licenseNo: '330102199001011234', carClass: 'C1',
+      frontAssetId: assets[0].id, backAssetId: assets[1].id,
+      validTo: new Date(new Date(returnTime).getTime() + 86400000), expiresAt: new Date(Date.now() + 600000)
+    } })
+    return { ocrToken: session.id, rentalNoticeVersion: notice.version }
+  })
   const payload = await requestJson('/v1/orders', {
     method: 'POST',
     headers,
@@ -197,7 +214,9 @@ async function createOrder(headers, offsetDays, remark, driverLicense = 'DL-MP-C
       pickupStoreId: 'store_hz_001',
       returnStoreId: 'store_hz_001',
       pickupTime: formatDate(offsetDays, '10'),
-      returnTime: formatDate(offsetDays + 2, '10'),
+      returnTime,
+      rentalNoticeVersion: fixture.rentalNoticeVersion,
+      rentalNoticeAccepted: true,
       insuranceType: 'basic',
       insurancePlanName: RENTAL_INSURANCE_PLAN_NAME,
       additionalServices: [RENTAL_ADDITIONAL_SERVICE],
@@ -206,7 +225,7 @@ async function createOrder(headers, offsetDays, remark, driverLicense = 'DL-MP-C
         name: '张三',
         phone: '13800000000',
         idCard: '330102199001011234',
-        driverLicense
+        ocrToken: fixture.ocrToken
       }
     })
   })
@@ -312,7 +331,8 @@ test('miniprogram P0 real API contract stays aligned with backend', async (t) =>
       assert.equal(typeof vehicle.image, 'string')
       assert.ok(Array.isArray(vehicle.images))
       assert.ok(Array.isArray(vehicle.features))
-      assert.equal(typeof vehicle.rentalPricing?.finalDailyPrice, 'number')
+      assert.equal(vehicle.priceUnavailable, true)
+      assert.equal(vehicle.rentalPricing, null)
       assert.equal(typeof vehicle.storeId, 'string')
       assert.equal(typeof vehicle.storeName, 'string')
 
@@ -347,12 +367,22 @@ test('miniprogram P0 real API contract stays aligned with backend', async (t) =>
       })
       assert.equal(favoriteOffPayload.data.favorited, false)
 
-      const lockPayload = await requestJson('/v1/vehicles/lock', {
+      await assert.rejects(requestJson('/v1/vehicles/lock', {
         method: 'POST',
         headers,
         body: JSON.stringify({
           vehicleId: 'vehicle_001',
           orderNo: 'MINIPROGRAM_CONTRACT_LOCK',
+          startDate: '2026-04-20',
+          endDate: '2026-04-22'
+        })
+      }), /无权锁定该订单车辆/)
+
+      const lockPayload = await requestJson('/v1/vehicles/lock', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          vehicleId: 'vehicle_001',
           startDate: '2026-04-20',
           endDate: '2026-04-22'
         })
@@ -370,6 +400,19 @@ test('miniprogram P0 real API contract stays aligned with backend', async (t) =>
     })
 
     await t.test('orders keep canonical status objects and list/detail fields used by miniprogram pages', async () => {
+      await withIsolatedFixture(baseUrl, async tx => {
+        const vehicle = await tx.vehicle.findUniqueOrThrow({ where: { id: 'vehicle_001' } })
+        assert.ok(vehicle.brandModelProfileId)
+        const defaults = { active: true, reason: '小程序租赁契约', createdById: 'test' }
+        await tx.vehicleRentalPriceRule.create({ data: {
+          ...defaults, name: '小程序测试门店价', kind: 'replacement', amountCents: 68000,
+          targets: { create: { targetKey: 'mini-p0-store', storeId: vehicle.storeId, brandModelProfileId: vehicle.brandModelProfileId } }
+        } })
+        await tx.vehicleRentalPriceRule.create({ data: {
+          ...defaults, name: '小程序测试车辆差额', kind: 'vehicle_add', amountCents: 0,
+          targets: { create: { targetKey: 'mini-p0-vehicle', vehicleId: vehicle.id } }
+        } })
+      })
       const pricePayload = await requestJson('/v1/orders/calculate-price', {
         method: 'POST',
         headers,
@@ -458,7 +501,7 @@ test('miniprogram P0 real API contract stays aligned with backend', async (t) =>
       })
       assert.equal(readyDetailPayload.data.status.code, 'pending')
 
-      const cancelableOrder = await createOrder(headers, 9, 'miniprogram contract cancel order', 'DL-MP-CONTRACT-002')
+      const cancelableOrder = await createOrder(headers, 9, 'miniprogram contract cancel order')
 
       const cancelPayload = await requestJson(`/v1/orders/${cancelableOrder.id}/cancel`, {
         method: 'POST',
@@ -513,8 +556,8 @@ test('miniprogram P0 real API contract stays aligned with backend', async (t) =>
       assert.ok(service, 'seeded GPS service must exist')
       const writeFee = async (fee, changes) => {
         const current = await requestJson(`/admin/v1/value-fees/${fee.id}`, { headers: adminHeaders })
-        const fields = ['code', 'name', 'description', 'businessLine', 'feeType', 'pricingUnit', 'priceCents', 'scopeType', 'scope', 'required', 'defaultSelected', 'sort', 'maxDays']
-        const body = Object.fromEntries(fields.map(key => [key, fee[key]]))
+        const fields = ['code', 'name', 'description', 'businessLine', 'feeType', 'quantityUnit', 'pricingUnit', 'priceCents', 'scopeType', 'scope', 'required', 'defaultSelected', 'sort', 'maxQuantity', 'excludeFromCommission', 'maxDays']
+        const body = Object.fromEntries(fields.map(key => [key, key === 'description' ? fee[key] ?? '' : fee[key]]))
         return requestJson(`/admin/v1/value-fees/${fee.id}`, {
           method: 'PATCH', headers: adminHeaders,
           body: JSON.stringify({ ...body, ...changes, version: current.data.version })
@@ -549,6 +592,24 @@ test('miniprogram P0 real API contract stays aligned with backend', async (t) =>
     })
 
     await t.test('payments, transfer proof, and uploads keep the P0 transaction chain aligned', async () => {
+      await withIsolatedFixture(baseUrl, async tx => {
+        const payment = { enabled: true, bankAccountName: '测试收款户名', bankAccountNo: 'TEST-ACCOUNT', bankName: '测试银行' }
+        await tx.systemConfig.upsert({
+          where: { category: 'payment' },
+          create: { category: 'payment', value: payment },
+          update: { value: payment }
+        })
+        const account = await tx.account.findUniqueOrThrow({ where: { phone: '13800000000' } })
+        const amount = 500000
+        const lot = await tx.walletFundingLot.create({ data: {
+          accountId: account.id, fundingType: 'commission', sourceType: 'mini_contract_fixture', sourceId: crypto.randomUUID(),
+          originalAmount: amount, remainingAmount: amount, withdrawableAmount: amount
+        } })
+        await tx.walletFundingMovement.create({ data: {
+          accountId: account.id, lotId: lot.id, movementType: 'credit', amount, description: '小程序契约测试可提现分润'
+        } })
+        await tx.account.update({ where: { id: account.id }, data: { balance: { increment: amount } } })
+      })
       const uploadAvatarUrl = await uploadAsset(
         '/v1/upload/avatar',
         headers,
@@ -587,13 +648,20 @@ test('miniprogram P0 real API contract stays aligned with backend', async (t) =>
       assert.ok(Array.isArray(walletTransactionsPayload.data.list))
       assert.equal(typeof walletTransactionsPayload.data.total, 'number')
 
+      const paymentPassword = '482615'
+      await requestJson('/v1/auth/payment-password', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ newPassword: paymentPassword })
+      })
       const withdrawalPayload = await requestJson('/v1/wallet/withdraw', {
         method: 'POST',
         headers,
         body: JSON.stringify({
           amount: 100,
           accountType: 'wechat',
-          accountInfo: 'wechat-13800000000'
+          accountInfo: 'wechat-13800000000',
+          paymentPassword
         })
       })
       assert.equal(typeof withdrawalPayload.data.id, 'string')
@@ -654,7 +722,7 @@ test('miniprogram P0 real API contract stays aligned with backend', async (t) =>
         )
       )
 
-      const balanceOrder = await createOrder(headers, 13, 'miniprogram contract balance payment', 'DL-MP-CONTRACT-003')
+      const balanceOrder = await createOrder(headers, 13, 'miniprogram contract balance payment')
       const balancePaymentPayload = await requestJson('/v1/payments', {
         method: 'POST',
         headers,
@@ -662,6 +730,7 @@ test('miniprogram P0 real API contract stays aligned with backend', async (t) =>
           orderId: balanceOrder.id,
           orderNo: balanceOrder.orderNo,
           paymentMethod: 'balance',
+          paymentPassword,
           amount: balanceOrder.actualAmount
         })
       })
@@ -681,7 +750,7 @@ test('miniprogram P0 real API contract stays aligned with backend', async (t) =>
       assert.equal(paidDetailPayload.data.status.code, 'paid')
       assert.equal(paidDetailPayload.data.paymentSummary.paymentStatus, 'success')
 
-      const channelOrder = await createOrder(headers, 17, 'miniprogram contract channel payment', 'DL-MP-CONTRACT-004')
+      const channelOrder = await createOrder(headers, 17, 'miniprogram contract channel payment')
       const channelPaymentPayload = await requestJsonAllowFailure('/v1/payments', {
         method: 'POST',
         headers,
@@ -699,7 +768,7 @@ test('miniprogram P0 real API contract stays aligned with backend', async (t) =>
         assert.equal(channelPaymentPayload.payload.code, 0)
       }
 
-      const proofOrder = await createOrder(headers, 21, 'miniprogram contract transfer proof', 'DL-MP-CONTRACT-005')
+      const proofOrder = await createOrder(headers, 21, 'miniprogram contract transfer proof')
       const uploadedProofUrl = await uploadAsset(
         `/v1/payments/transfer-proof/upload?orderNo=${encodeURIComponent(proofOrder.orderNo)}`,
         headers,
@@ -724,7 +793,7 @@ test('miniprogram P0 real API contract stays aligned with backend', async (t) =>
       const proofDetailPayload = await requestJson(`/v1/orders/${proofOrder.orderNo}`, {
         headers
       })
-      assert.equal(proofDetailPayload.data.status.code, 'paid')
+      assert.equal(proofDetailPayload.data.status.code, 'pending')
       assert.equal(proofDetailPayload.data.transferProofSubmitted, true)
       assert.equal(proofDetailPayload.data.paymentSummary.paymentMethod, 'bank_transfer')
       assert.equal(proofDetailPayload.data.paymentSummary.paymentStatus, 'pending')
@@ -765,12 +834,12 @@ test('miniprogram P0 real API contract stays aligned with backend', async (t) =>
           action: 'approve'
         })
       })
-      assert.equal(confirmProofOrderPayload.data.status, 'confirmed')
+      assert.equal(confirmProofOrderPayload.data.status, 'ready')
       assert.equal(confirmProofOrderPayload.data.fulfillmentTaskCreated, true)
       assert.equal(typeof confirmProofOrderPayload.data.fulfillmentTaskId, 'string')
       assert.equal(typeof confirmProofOrderPayload.data.fulfillmentTaskNo, 'string')
 
-      const rejectedProofOrder = await createOrder(headers, 25, 'miniprogram contract rejected transfer proof', 'DL-MP-CONTRACT-006')
+      const rejectedProofOrder = await createOrder(headers, 25, 'miniprogram contract rejected transfer proof')
       const rejectedProofUrl = await uploadAsset(
         `/v1/payments/transfer-proof/upload?orderNo=${encodeURIComponent(rejectedProofOrder.orderNo)}`,
         headers,
@@ -833,7 +902,7 @@ test('miniprogram P0 real API contract stays aligned with backend', async (t) =>
       const resubmittedProofDetailPayload = await requestJson(`/v1/orders/${rejectedProofOrder.orderNo}`, {
         headers
       })
-      assert.equal(resubmittedProofDetailPayload.data.status.code, 'paid')
+      assert.equal(resubmittedProofDetailPayload.data.status.code, 'pending')
       assert.equal(resubmittedProofDetailPayload.data.paymentSummary.paymentStatus, 'pending')
       assert.equal(resubmittedProofDetailPayload.data.paymentSummary.reviewStatus, 'pending')
       assert.equal(resubmittedProofDetailPayload.data.latestTransferProofReviewStatus, 'pending')
@@ -875,7 +944,7 @@ test('miniprogram P0 real API contract stays aligned with backend', async (t) =>
           action: 'approve'
         })
       })
-      assert.equal(confirmResubmittedProofOrderPayload.data.status, 'confirmed')
+      assert.equal(confirmResubmittedProofOrderPayload.data.status, 'ready')
       assert.equal(confirmResubmittedProofOrderPayload.data.fulfillmentTaskCreated, true)
       assert.equal(typeof confirmResubmittedProofOrderPayload.data.fulfillmentTaskId, 'string')
     })

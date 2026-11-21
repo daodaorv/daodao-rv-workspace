@@ -1,9 +1,36 @@
 import { describe, expect, it } from 'vitest'
 import { buildTestApp } from './helpers/test-app.js'
 import { prisma } from '../src/lib/prisma.js'
-import { hashPassword } from '../src/lib/auth.js'
+import { hashPassword, verifyPassword } from '../src/lib/auth.js'
 
 describe('auth contract', () => {
+  it('consumes a payment password reset code once and unlocks the account', async () => {
+    const app = await buildTestApp()
+    const phone = '13800000000'
+    const account = await prisma.account.findFirstOrThrow({ where: { phone } })
+    const { paymentPasswordHash, paymentPasswordFailedAttempts, paymentPasswordLockedUntil } = account
+    try {
+      await prisma.account.update({ where: { id: account.id }, data: {
+        paymentPasswordHash: await hashPassword('123456'),
+        paymentPasswordLockedUntil: new Date(Date.now() + 60_000)
+      } })
+      const challenge = await app.inject({ method: 'POST', url: '/api/v1/auth/send-code', payload: { phone, type: 'payment-password-reset' } })
+      expect(challenge.statusCode).toBe(200)
+      const payload = { phone, code: challenge.json().data.code, newPassword: '654321' }
+      const reset = () => app.inject({ method: 'POST', url: '/api/v1/auth/payment-password/reset', payload })
+      expect((await reset()).statusCode).toBe(200)
+      expect((await reset()).statusCode).toBe(400)
+      const updated = await prisma.account.findUniqueOrThrow({ where: { id: account.id } })
+      expect(updated.paymentPasswordLockedUntil).toBeNull()
+      expect(updated.paymentPasswordFailedAttempts).toBe(0)
+      expect(updated.paymentPasswordHash).toBeTruthy()
+      await expect(verifyPassword('654321', updated.paymentPasswordHash!)).resolves.toBe(true)
+      await expect(verifyPassword('123456', updated.paymentPasswordHash!)).resolves.toBe(false)
+    } finally {
+      await prisma.account.update({ where: { id: account.id }, data: { paymentPasswordHash, paymentPasswordFailedAttempts, paymentPasswordLockedUntil } })
+      await app.close()
+    }
+  })
   it.each(['/v1/auth/login', '/api/v1/auth/login'])('rejects missing login fields on %s without a server error', async (url) => {
     const app = await buildTestApp()
     try {

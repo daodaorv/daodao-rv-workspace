@@ -16,10 +16,10 @@ describe('增值费用中心页面契约', () => {
   })
 
   it('shows Chinese fee categories without rewriting stored codes', () => {
-    expect(feeTypeLabel('cross_city_return')).toBe('异地还车费')
-    expect(feeTypeLabel('insurance')).toBe('保险费')
+    expect(feeTypeLabel('protection_service')).toBe('保障服务')
+    expect(feeTypeLabel('basic_service')).toBe('门店服务')
     expect(feeTypeLabel('unclassified')).toBe('待确认类型（unclassified）')
-    expect(normalizeValueFeeDraft({ name: '异地还车费', businessLine: 'rental', feeType: 'cross_city_return', pricingUnit: 'per_order', priceYuan: 50, scopeType: 'platform', scope: {} }).feeType).toBe('cross_city_return')
+    expect(normalizeValueFeeDraft({ name: '保障服务', businessLine: 'rental', feeType: 'protection_service', pricingUnit: 'per_order', priceYuan: 50, scopeType: 'platform', scope: {} }).feeType).toBe('protection_service')
   })
 
   it('summarizes optional daily caps and never applies them to other units', () => {

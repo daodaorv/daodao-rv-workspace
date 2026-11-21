@@ -8,12 +8,12 @@ import { routes } from '../src/router/routes'
 afterEach(() => { vi.unstubAllGlobals(); localStorage.clear() })
 
 describe('合作方受限收益工作台', () => {
-  it('只向本人收益权限展示合作方菜单和路由', () => {
+  it('已下线的 PC 合作方收益入口不随权限重新出现', () => {
     expect(buildAuthorizedMenuGroups(new Set()).some(group => group.key === 'partner-workbench')).toBe(false)
     const groups = buildAuthorizedMenuGroups(new Set(['commission.earnings.self']))
-    expect(groups.find(group => group.key === 'partner-workbench')?.items.map(item => item.to)).toEqual(['/partner/earnings'])
+    expect(groups.flatMap(group => group.items.map(item => item.to))).not.toContain('/partner/earnings')
     const route = routes.flatMap(item => item.children ?? []).find(item => item.name === 'partner-earnings')
-    expect(route?.meta?.actionCode).toBe('commission.earnings.self')
+    expect(route).toBeUndefined()
   })
 
   it('列表和导出只能发送筛选条件，不能指定其他合作方', async () => {

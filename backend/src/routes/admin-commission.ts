@@ -8,6 +8,7 @@ import { success } from '../lib/response.js'
 import { createHttpError, getAdminDataScope } from './admin-helpers.js'
 import { calculateCommissionAllocations, type CommissionFeeItem, type CommissionParticipant } from '../services/commission-calculation.js'
 import { createWalletTransaction } from '../services/wallet-service.js'
+import { creditWalletFunding, FUNDING_TYPES } from '../services/wallet-funding-service.js'
 import { isCommissionFeeTypeAllowed, listCommissionFeeCatalog } from '../services/commission-fee-catalog.js'
 import { randomUUID } from 'node:crypto'
 import { persistMultipartUpload } from '../lib/upload-asset.js'
@@ -409,7 +410,8 @@ export async function registerAdminCommissionRoutes(app: FastifyInstance) {
       if (existing) return tx.commissionAllocation.findUniqueOrThrow({ where: { id } })
       const account = await tx.account.findUnique({ where: { id: accountId }, select: { id: true, balance: true } })
       if (!account) throw createHttpError(409, '收款账号不存在')
-      const updated = await tx.account.update({ where: { id: account.id }, data: { balance: { increment: payableCents } }, select: { balance: true } })
+      await creditWalletFunding(tx, { accountId: account.id, fundingType: FUNDING_TYPES.COMMISSION, amount: payableCents, sourceType: 'commission_allocation', sourceId: allocation.id, refundable: false, withdrawable: true, description: '订单分润结算入钱包', relatedType: 'commission_allocation', relatedId: allocation.id })
+      const updated = await tx.account.findUniqueOrThrow({ where: { id: account.id }, select: { balance: true } })
       await createWalletTransaction(tx, { accountId: account.id, type: 'INCOME', source: 'commission', status: 'success', amount: payableCents, balanceAfter: updated.balance, description: '订单分润结算入钱包', relatedType: 'commission_allocation', relatedId: allocation.id })
       return tx.commissionAllocation.update({ where: { id }, data: { status: 'settled', settledAt: new Date() } })
     })

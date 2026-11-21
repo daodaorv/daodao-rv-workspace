@@ -125,6 +125,12 @@ export function adjustAdminOrderAmount(orderIdOrOrderNo: string, data: { actualA
   })
 }
 
+export function createRentalAdditionalCharge(orderId: string, data: { amountCents: number; reason: string }) {
+  return request<{ id: string; status: string }>(`/admin/v1/orders/${encodeRequiredPathParam(orderId, 'orderId')}/additional-charges`, {
+    method: 'POST', body: JSON.stringify(data)
+  })
+}
+
 export function assignOrderFulfillment(data: AssignOrderFulfillmentParams) {
   const input = data as Partial<AssignOrderFulfillmentParams> | null | undefined
   const dueAt = normalizeOptionalStringParam(input?.dueAt)

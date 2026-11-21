@@ -1,15 +1,22 @@
+import { lockRentalOrder, progressRentalPayment } from '../services/rental-payment-progression-service.js'
 import type { FastifyInstance } from 'fastify'
+import { buildRentalLifecycleStatusPayload, rentalLifecycleLabels, rentalLifecycleStatuses } from '../lib/rental-contract.js'
 import { insensitiveWhere } from '../lib/mysql-search.js'
 import { Prisma } from '@prisma/client'
 import { customAlphabet } from 'nanoid'
 import { z } from 'zod'
 import { success } from '../lib/response.js'
-import { cancelOpenPickupTasksForOrder, createOrReusePickupTaskForOrder } from '../services/order-fulfillment-service.js'
+import { createOrReusePickupTaskForOrder } from '../services/order-fulfillment-service.js'
 import { yuanToCents } from '../services/wallet-service.js'
 import { centsToYuan, createHttpError, ensurePcAdminUser, getAdminDataScope } from './admin-helpers.js'
 import type { AdminDataScopeContext } from './admin-helpers.js'
 import { createAdminAuditLog } from './admin-system.js'
 import { calculateOrderPricingReconciliation } from '../services/order-pricing-reconciliation.js'
+import { normalizeHistoricalRentalFeeItems } from '../services/rental-value-fee-pricing.js'
+import { maskLicenseNo } from '../services/driver-license-ocr.js'
+import { resolvePendingRentalPayments } from '../services/online-payment-closure-service.js'
+import { guaranteeAmountFromSnapshot, RENTAL_GUARANTEE_TYPES } from '../services/rental-guarantee-service.js'
+import { cancelRentalOrder, cancelRentalOrderInTransaction } from '../services/rental-order-cancellation-service.js'
 
 const adjustOrderAmountSchema = z.object({
   actualAmount: z.coerce.number().nonnegative().optional(),
@@ -54,16 +61,7 @@ type AdminOrderArchiveSnapshot = Prisma.OrderGetPayload<{
   select: typeof orderArchiveSelect
 }>
 
-const ORDER_STATUS_DEFINITIONS = [
-  { code: 'pending', name: '待付款' },
-  { code: 'paid', name: '已付款' },
-  { code: 'confirmed', name: '待取车' },
-  { code: 'ready', name: '待取车' },
-  { code: 'in_use', name: '待还车' },
-  { code: 'completed', name: '已完成' },
-  { code: 'cancelled', name: '已取消' },
-  { code: 'refunded', name: '已退款' }
-]
+const ORDER_STATUS_DEFINITIONS = rentalLifecycleStatuses.map((code) => ({ code, name: rentalLifecycleLabels[code] }))
 const ADMIN_ORDER_SUMMARY_STATUSES = ORDER_STATUS_DEFINITIONS.map((item) => item.code)
 
 const adminListOrdersSchema = z.object({
@@ -106,7 +104,6 @@ const INSURANCE_PLAN_NAMES: Record<string, string> = {
   premium: '高级险'
 }
 
-const DEFAULT_DEPOSIT_CENTS = 200000
 const refundNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 8)
 
 type RentalAdditionalService = {
@@ -446,11 +443,11 @@ function calculateAdminOrderPrice(order: AdminOrderWithRelations) {
     rentalFee,
     insuranceFee,
     serviceFee,
-    depositAmount: DEFAULT_DEPOSIT_CENTS
+    depositAmount: guaranteeAmountFromSnapshot(order.pricingSnapshot, 'rental_deposit') ?? 0
   }
 }
 
-function toAdminOrderPayload(order: AdminOrderWithRelations) {
+function toAdminOrderPayload(order: AdminOrderWithRelations, includeProofs = false) {
   const latestPayment = order.payments[0] ?? null
   const successfulPaymentCents = order.payments
     .filter((payment) => payment.status === 'success')
@@ -462,13 +459,23 @@ function toAdminOrderPayload(order: AdminOrderWithRelations) {
     currentPayableCents: order.actualAmount,
     successfulPaymentCents,
     successfulRefundCents,
-    depositCents: DEFAULT_DEPOSIT_CENTS
+    depositCents: guaranteeAmountFromSnapshot(order.pricingSnapshot, 'rental_deposit') ?? 0,
+    violationDepositCents: guaranteeAmountFromSnapshot(order.pricingSnapshot, 'violation_deposit') ?? 0
   })
   const latestTask = order.fulfillmentTasks[0] ?? null
   const latestPickupTask = order.fulfillmentTasks.find((task) => task.taskType === 'pickup') ?? null
   const latestReturnTask = order.fulfillmentTasks.find((task) => task.taskType === 'return') ?? null
-  const statusName = ORDER_STATUS_DEFINITIONS.find((item) => item.code === order.status)?.name ?? order.status
+  const statusName = buildRentalLifecycleStatusPayload(order.status).name
   const additionalServices = normalizeStoredRentalAdditionalServices(order.additionalServices)
+  const snapshotValueFees = order.pricingSnapshot && typeof order.pricingSnapshot === 'object' && !Array.isArray(order.pricingSnapshot)
+    ? (order.pricingSnapshot as { valueFees?: unknown }).valueFees
+    : undefined
+  const feeItems = normalizeHistoricalRentalFeeItems(snapshotValueFees)
+  const feeGroups = feeItems.reduce<Record<string, Array<Record<string, unknown>>>>((groups, item) => {
+    const group = typeof item.feeType === 'string' && item.feeType.trim() ? item.feeType : 'unclassified'
+    ;(groups[group] ||= []).push(item)
+    return groups
+  }, {})
   const price = calculateAdminOrderPrice(order)
   const insurancePlanId = normalizeInsuranceType(order.insuranceType) || order.insuranceType || null
   const insurancePlanName = getInsurancePlanName(order.insuranceType, order.insurancePlanName)
@@ -526,12 +533,17 @@ function toAdminOrderPayload(order: AdminOrderWithRelations) {
     insurancePlanName: insurancePlanName || null,
     insurancePlan,
     additionalServices,
+    feeItems,
+    feeGroups,
     couponId: order.couponId ?? '',
     remarks: order.remarks ?? '',
     rentalFee: centsToYuan(price.rentalFee),
     insuranceFee: centsToYuan(price.insuranceFee),
     serviceFee: centsToYuan(price.serviceFee),
     depositAmount: centsToYuan(price.depositAmount),
+    vehicleDepositAmount: centsToYuan(guaranteeAmountFromSnapshot(order.pricingSnapshot, 'rental_deposit') ?? 0),
+    violationDepositAmount: centsToYuan(guaranteeAmountFromSnapshot(order.pricingSnapshot, 'violation_deposit') ?? 0),
+    guaranteeSnapshotStatus: guaranteeAmountFromSnapshot(order.pricingSnapshot, 'rental_deposit') === null || guaranteeAmountFromSnapshot(order.pricingSnapshot, 'violation_deposit') === null ? '待核查' : '已锁定',
     totalAmount: centsToYuan(order.totalAmount),
     actualAmount: centsToYuan(order.actualAmount),
     paymentReconciliation: {
@@ -545,6 +557,10 @@ function toAdminOrderPayload(order: AdminOrderWithRelations) {
     },
     contactName: order.contactName,
     contactPhone: order.contactPhone,
+    ...(includeProofs && order.driverLicenseSnapshot && typeof order.driverLicenseSnapshot === 'object' && !Array.isArray(order.driverLicenseSnapshot) ? { driverLicenseSnapshot: (() => {
+      const snapshot = order.driverLicenseSnapshot as Record<string, unknown>
+      return { name: snapshot.name, licenseNo: typeof snapshot.licenseNo === 'string' ? maskLicenseNo(snapshot.licenseNo) : '', carClass: snapshot.carClass, validTo: snapshot.validTo, verifiedAt: snapshot.verifiedAt, frontAssetId: snapshot.frontAssetId, backAssetId: snapshot.backAssetId }
+    })() } : {}),
     createdAt: order.createdAt.toISOString(),
     updatedAt: order.updatedAt.toISOString(),
     archivedAt: order.archivedAt?.toISOString() ?? null,
@@ -564,6 +580,18 @@ function toAdminOrderPayload(order: AdminOrderWithRelations) {
           reviewRemark: latestPayment.proofs[0]?.reviewRemark ?? null
         }
       : null,
+    ...(includeProofs ? { transferProofs: order.payments.flatMap((payment) => payment.proofs.map((proof) => ({
+      id: proof.id,
+      paymentId: payment.id,
+      orderNo: proof.orderNo,
+      assetIds: Array.isArray(proof.assetIds) ? proof.assetIds.filter((id): id is string => typeof id === 'string') : [],
+      remark: proof.remark,
+      reviewStatus: proof.reviewStatus,
+      reviewRemark: proof.reviewRemark,
+      reviewedAt: proof.reviewedAt?.toISOString() ?? null,
+      reviewedById: proof.reviewedById,
+      createdAt: proof.createdAt.toISOString()
+    }))) } : {}),
     fulfillmentSummary: {
       latestTaskId: latestTask?.id ?? null,
       latestTaskNo: latestTask?.taskNo ?? null,
@@ -629,7 +657,7 @@ export async function registerAdminOrderRoutes(app: FastifyInstance) {
     }
     const overdueWhere: Prisma.OrderWhereInput = {
       OR: [
-        { status: { in: ['confirmed', 'ready'] }, pickupTime: { lt: evaluatedAt } },
+        { status: 'ready', pickupTime: { lt: evaluatedAt } },
         { status: 'in_use', returnTime: { lt: evaluatedAt } }
       ]
     }
@@ -714,7 +742,7 @@ export async function registerAdminOrderRoutes(app: FastifyInstance) {
       }),
       app.prisma.order.findMany({
         where: extendAdminOrderWhere(baseWhere, {
-          status: { in: ['confirmed', 'ready'] },
+          status: 'ready',
           pickupTime: { lt: evaluatedAt }
         }),
         select: {
@@ -815,10 +843,11 @@ export async function registerAdminOrderRoutes(app: FastifyInstance) {
   app.get('/v1/orders/:id', { preHandler: [app.authenticate] }, async (request) => {
     ensurePcAdminUser(request)
     const { id } = request.params as { id: string }
+    const scope = await getAdminDataScope(app, request)
     const order = await app.prisma.order.findFirst({
-      where: {
+      where: applyAdminOrderDataScope({
         OR: [{ id }, { orderNo: id }]
-      },
+      }, scope),
       include: {
         vehicle: true,
         pickupStore: true,
@@ -832,8 +861,10 @@ export async function registerAdminOrderRoutes(app: FastifyInstance) {
           },
         },
         refunds: {
-          select: { amount: true, status: true }
+          select: { refundNo: true, amount: true, status: true, reason: true, createdAt: true, succeededAt: true },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }]
         },
+        cancellationSettlement: { select: { depositAmount: true, rateRefundableFeeAmount: true, cashRefundAmount: true, benefitRefundAmount: true, benefitRefundStatus: true, cashRefundStatus: true, settlementStatus: true } },
         fulfillmentTasks: {
           include: {
             assignee: true
@@ -851,7 +882,56 @@ export async function registerAdminOrderRoutes(app: FastifyInstance) {
       throw createHttpError(404, '订单不存在')
     }
 
-    return success(toAdminOrderPayload(order as AdminOrderWithRelations))
+    const canViewLedger = scope.type === 'platform' || scope.storeId === order.pickupStoreId
+    const additionalCharges = canViewLedger
+      ? await app.prisma.rentalAdditionalCharge.findMany({
+        where: { orderId: order.id }, orderBy: { createdAt: 'desc' },
+        select: { id: true, amount: true, reason: true, status: true, confirmedAt: true, paidAt: true }
+      })
+      : []
+    const ledgers = canViewLedger ? await app.prisma.orderGuaranteeLedger.findMany({
+      where: { orderId: order.id, accountId: order.accountId }
+    }) : []
+    const [guaranteePayments, outstandingTopUps] = canViewLedger ? await Promise.all([
+      app.prisma.businessOnlinePayment.findMany({
+        where: { accountId: order.accountId, businessType: 'order_guarantee', businessId: { in: ledgers.map(row => row.id) }, status: 'success' },
+        select: { businessId: true, amount: true }
+      }),
+      app.prisma.orderIncidentTopUp.aggregate({
+        where: { orderId: order.id, status: { in: ['pending', 'expired'] } }, _sum: { amount: true }
+      })
+    ]) : [[], null] as const
+    const guaranteeDetails = canViewLedger ? RENTAL_GUARANTEE_TYPES.map(guaranteeType => {
+      const rows = ledgers.filter(row => row.guaranteeType === guaranteeType)
+      const ledgerIds = new Set(rows.map(row => row.id))
+      const required = guaranteeAmountFromSnapshot(order.pricingSnapshot, guaranteeType)
+      const paid = guaranteePayments.reduce((sum, payment) => sum + (ledgerIds.has(payment.businessId) ? payment.amount : 0), 0)
+      return {
+        guaranteeType,
+        requiredAmount: required === null ? null : centsToYuan(required),
+        paidAmount: centsToYuan(paid),
+        frozenAmount: centsToYuan(rows.reduce((sum, row) => sum + row.frozenAmount, 0)),
+        releasedAmount: centsToYuan(rows.reduce((sum, row) => sum + row.releasedAmount, 0)),
+        deductedAmount: centsToYuan(rows.reduce((sum, row) => sum + row.deductedAmount, 0)),
+        outstandingAmount: required === null ? null : centsToYuan(['pending', 'paid', 'confirmed', 'ready'].includes(order.status) ? Math.max(0, required - paid) : 0)
+      }
+    }) : []
+    const refundSummary = canViewLedger ? {
+      totalAmount: centsToYuan(order.refunds.reduce((sum, refund) => sum + refund.amount, 0)),
+      succeededAmount: centsToYuan(order.refunds.reduce((sum, refund) => sum + (refund.status === 'succeeded' ? refund.amount : 0), 0)),
+      processingAmount: centsToYuan(order.refunds.reduce((sum, refund) => sum + (['pending', 'approved', 'processing'].includes(refund.status) ? refund.amount : 0), 0)),
+      latestStatus: order.refunds[0]?.status ?? null,
+      items: order.refunds.map(refund => ({ ...refund, amount: centsToYuan(refund.amount), createdAt: refund.createdAt.toISOString(), succeededAt: refund.succeededAt?.toISOString() ?? null })),
+      settlement: order.cancellationSettlement ? {
+        ...order.cancellationSettlement,
+        depositAmount: centsToYuan(order.cancellationSettlement.depositAmount),
+        rateRefundableFeeAmount: centsToYuan(order.cancellationSettlement.rateRefundableFeeAmount),
+        cashRefundAmount: centsToYuan(order.cancellationSettlement.cashRefundAmount),
+        benefitRefundAmount: centsToYuan(order.cancellationSettlement.benefitRefundAmount)
+      } : null
+    } : undefined
+    return success({ ...toAdminOrderPayload(order as AdminOrderWithRelations, true), additionalCharges, guaranteeDetails, refundSummary,
+      outstandingIncidentTopUpAmount: outstandingTopUps ? centsToYuan(outstandingTopUps._sum.amount ?? 0) : null })
   })
 
   app.post('/v1/orders/:id/archive', { preHandler: [app.authenticate] }, async (request) => {
@@ -872,6 +952,16 @@ export async function registerAdminOrderRoutes(app: FastifyInstance) {
       if (!adminArchivableOrderStatusSet.has(order.status)) {
         throw createHttpError(409, '当前订单状态不可归档')
       }
+      const pendingIncidentTopUps = await tx.orderIncidentTopUp.count({ where: { orderId: order.id, status: { in: ['pending', 'expired'] } } })
+      if (pendingIncidentTopUps > 0) {
+        throw createHttpError(409, '异常补款尚未付清，订单不能归档')
+      }
+      const openAdditionalCharges = await tx.rentalAdditionalCharge.count({
+        where: { orderId: order.id, status: { in: ['pending_confirmation', 'pending_payment'] } }
+      })
+      if (openAdditionalCharges > 0) {
+        throw createHttpError(409, '附加费用尚未结清，订单不能归档')
+      }
       if (order.archivedAt) {
         return order
       }
@@ -884,7 +974,9 @@ export async function registerAdminOrderRoutes(app: FastifyInstance) {
             {
               id: order.id,
               status: order.status,
-              archivedAt: null
+              archivedAt: null,
+              incidentTopUps: { none: { status: { in: ['pending', 'expired'] } } },
+              rentalAdditionalCharges: { none: { status: { in: ['pending_confirmation', 'pending_payment'] } } }
             }
           ]
         },
@@ -1016,71 +1108,22 @@ export async function registerAdminOrderRoutes(app: FastifyInstance) {
     ensurePcAdminUser(request)
     const { id } = request.params as { id: string }
     const body = z.object({ reason: z.string().trim().max(300).optional() }).parse(request.body ?? {})
+    const scope = await getAdminDataScope(app, request)
 
     const order = await app.prisma.order.findFirst({
-      where: {
+      where: applyAdminOrderDataScope({
         OR: [{ id }, { orderNo: id }]
-      }
+      }, scope),
+      select: { id: true, orderNo: true }
     })
     if (!order) {
       throw createHttpError(404, '订单不存在')
     }
-    if (!['pending', 'paid', 'confirmed', 'ready'].includes(order.status)) {
-      throw createHttpError(409, '当前订单状态不可取消')
-    }
-
-    await app.prisma.$transaction(async (tx) => {
-      await tx.order.update({
-        where: { id: order.id },
-        data: { status: 'cancelled' }
-      })
-      await tx.vehicleLock.updateMany({
-        where: {
-          orderNo: order.orderNo,
-          releasedAt: null
-        },
-        data: {
-          releasedAt: new Date()
-        }
-      })
-      await cancelOpenPickupTasksForOrder(tx, {
-        orderId: order.id,
-        operatorId: request.user.sub,
-        note: body.reason || 'admin cancel order'
-      })
-      await tx.orderStatusLog.create({
-        data: {
-          orderId: order.id,
-          status: 'cancelled',
-          message: body.reason ? `订单已取消：${body.reason}` : '订单已取消'
-        }
-      })
+    const unifiedCancellation = await cancelRentalOrder(app.prisma, {
+      orderId: order.id, actorId: request.user.sub, reason: body.reason || '管理端取消租赁订单', source: 'admin',
+      ...(scope.type === 'platform' ? {} : { adminStoreId: scope.storeId ?? null })
     })
-
-    await createAdminAuditLog(app, {
-      module: 'orders',
-      action: 'orders.cancel',
-      actorId: request.user.sub,
-      actorPhone: request.user.phone,
-      actorName: request.user.phone,
-      targetType: 'order',
-      targetId: order.id,
-      reason: body.reason ?? null,
-      before: {
-        orderNo: order.orderNo,
-        status: order.status
-      },
-      after: {
-        orderNo: order.orderNo,
-        status: 'cancelled'
-      }
-    })
-
-    return success({
-      success: true,
-      orderNo: order.orderNo,
-      status: 'cancelled'
-    })
+    return success({ success: true, orderNo: order.orderNo, status: unifiedCancellation.order.status })
   })
 
   app.delete('/v1/orders/:id', { preHandler: [app.authenticate] }, async (_request, reply) => {
@@ -1093,14 +1136,33 @@ export async function registerAdminOrderRoutes(app: FastifyInstance) {
     })
   })
 
+  app.post('/v1/orders/:id/additional-charges', { preHandler: [app.authenticate] }, async request => {
+    ensurePcAdminUser(request)
+    const { id } = request.params as { id: string }
+    const body = z.object({ amountCents: z.number().int().positive().max(2147483647), reason: z.string().trim().min(5).max(500) }).strict().parse(request.body)
+    const scope = await getAdminDataScope(app, request)
+    return success(await app.prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT id FROM \`Order\` WHERE id = ${id} FOR UPDATE`
+      const order = await tx.order.findUnique({ where: { id } })
+      if (!order || (scope.type !== 'platform' && (!scope.storeId || order.pickupStoreId !== scope.storeId))) {
+        throw createHttpError(404, '租赁订单不存在')
+      }
+      if (order.status !== 'in_use') throw createHttpError(409, '仅使用中的订单可新增实际附加费用')
+      return tx.rentalAdditionalCharge.create({ data: {
+        orderId: order.id, amount: body.amountCents, reason: body.reason, createdById: request.user.sub
+      } })
+    }))
+  })
+
   app.patch('/v1/orders/:id/amount', { preHandler: [app.authenticate] }, async (request) => {
     ensurePcAdminUser(request)
     const { id } = request.params as { id: string }
     const body = adjustOrderAmountSchema.parse(request.body)
+    const scope = await getAdminDataScope(app, request)
     const order = await app.prisma.order.findFirst({
-      where: {
+      where: applyAdminOrderDataScope({
         OR: [{ id }, { orderNo: id }]
-      }
+      }, scope)
     })
     if (!order) {
       throw createHttpError(404, 'order not found')
@@ -1112,51 +1174,69 @@ export async function registerAdminOrderRoutes(app: FastifyInstance) {
     const nextActualAmount = body.actualAmount !== undefined
       ? yuanToCents(body.actualAmount)
       : Math.max(nextTotalAmount - yuanToCents(body.couponDiscount ?? 0), 0)
-    if (!['pending', 'paid', 'confirmed'].includes(order.status)) {
+    if (!['pending', 'paid'].includes(order.status) || order.inventoryDecisionStatus === 'rejected') {
       throw createHttpError(409, '当前订单状态不可改价')
     }
     if (order.actualAmount === nextActualAmount && order.totalAmount === nextTotalAmount) {
       throw createHttpError(409, 'order amount is unchanged')
     }
 
+    await resolvePendingRentalPayments(app.prisma, order.id)
+
     const updated = await app.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT \`id\` FROM \`Order\` WHERE \`id\` = ${order.id} FOR UPDATE`
+      const currentOrder = await tx.order.findFirst({ where: applyAdminOrderDataScope({ id: order.id }, scope) })
+      if (!currentOrder) throw createHttpError(404, '订单不存在')
+      if (currentOrder.status !== order.status || currentOrder.inventoryDecisionStatus !== order.inventoryDecisionStatus ||
+          currentOrder.pricingVersion !== order.pricingVersion ||
+          currentOrder.actualAmount !== order.actualAmount || currentOrder.totalAmount !== order.totalAmount) {
+        throw createHttpError(409, '订单状态或金额已变化，请刷新后重新改价')
+      }
+      if (await tx.payment.count({ where: { orderId: order.id, status: 'pending', paymentMethod: { in: ['wechat', 'alipay'] } } })) {
+        throw createHttpError(409, '在线支付仍待确认，不能改价')
+      }
       const [payments, refunds] = await Promise.all([
-        tx.payment.findMany({ where: { orderId: order.id, status: 'success' }, select: { amount: true } }),
-        tx.paymentRefund.findMany({ where: { orderId: order.id, status: { in: ['pending', 'approved', 'succeeded'] } }, select: { amount: true } })
+        tx.payment.findMany({ where: { orderId: order.id, status: 'success' }, select: { id: true, paymentNo: true, amount: true }, orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }] }),
+        tx.paymentRefund.findMany({ where: { orderId: order.id, status: { in: ['pending', 'approved', 'processing', 'succeeded'] } }, select: { paymentId: true, amount: true, status: true } })
       ])
+      if (refunds.some(refund => refund.status !== 'succeeded')) throw createHttpError(409, '订单退款尚未处理完成，暂不能改价')
       const reconciliation = calculateOrderPricingReconciliation({
         currentPayableCents: nextActualAmount,
         successfulPaymentCents: payments.reduce((sum, payment) => sum + payment.amount, 0),
         successfulRefundCents: refunds.reduce((sum, refund) => sum + refund.amount, 0),
-        depositCents: DEFAULT_DEPOSIT_CENTS
+        depositCents: guaranteeAmountFromSnapshot(currentOrder.pricingSnapshot, 'rental_deposit') ?? 0,
+        violationDepositCents: guaranteeAmountFromSnapshot(currentOrder.pricingSnapshot, 'violation_deposit') ?? 0
       })
       const result = await tx.order.update({
         where: { id: order.id },
         data: { totalAmount: nextTotalAmount, actualAmount: nextActualAmount, pricingVersion: { increment: 1 } }
       })
       await tx.payment.updateMany({
-        where: { orderId: order.id, status: 'pending' },
+        where: { orderId: order.id, status: 'pending', paymentMethod: { notIn: ['wechat', 'alipay'] } },
         data: { status: 'failed' }
       })
-      const successfulPayment = await tx.payment.findFirst({
-        where: { orderId: order.id, status: 'success' },
-        orderBy: { updatedAt: 'desc' }
-      })
-      if (reconciliation.refundCents > 0 && successfulPayment) {
+      let remainingRefund = reconciliation.refundCents
+      for (const payment of payments) {
+        if (!remainingRefund) break
+        const alreadyRefunded = refunds.reduce((sum, refund) => sum + (refund.paymentId === payment.id ? refund.amount : 0), 0)
+        const amount = Math.min(remainingRefund, Math.max(0, payment.amount - alreadyRefunded))
+        if (!amount) continue
         await tx.paymentRefund.create({
           data: {
             refundNo: `RF${Date.now()}${refundNoAlphabet()}`,
-            paymentId: successfulPayment.id,
-            paymentNo: successfulPayment.paymentNo,
+            paymentId: payment.id,
+            paymentNo: payment.paymentNo,
             orderId: order.id,
             orderNo: order.orderNo,
             accountId: order.accountId,
-            amount: reconciliation.refundCents,
+            amount,
             reason: `订单改价退款：${body.reason}`,
             status: 'pending'
           }
         })
+        remainingRefund -= amount
       }
+      if (remainingRefund) throw createHttpError(409, '原支付记录的可退金额不足，改价未保存')
       await tx.orderStatusLog.create({
         data: {
           orderId: order.id,
@@ -1208,18 +1288,19 @@ export async function registerAdminOrderRoutes(app: FastifyInstance) {
     ensurePcAdminUser(request)
     const { id } = request.params as { id: string }
     const body = orderDecisionSchema.parse(request.body)
+    const scope = await getAdminDataScope(app, request)
 
     const order = await app.prisma.order.findFirst({
-      where: {
+      where: applyAdminOrderDataScope({
         OR: [{ id }, { orderNo: id }]
-      }
+      }, scope)
     })
 
     if (!order) {
       throw createHttpError(404, 'order not found')
     }
 
-    if (order.inventoryDecisionStatus !== 'pending' || ['cancelled', 'completed', 'refunded'].includes(order.status)) {
+    if (order.inventoryDecisionStatus !== 'pending' || !['pending', 'paid', 'confirmed'].includes(order.status)) {
       throw createHttpError(409, '订单库存确认状态已结束，不可重复处理')
     }
 
@@ -1227,134 +1308,37 @@ export async function registerAdminOrderRoutes(app: FastifyInstance) {
       throw createHttpError(400, 'reject reason is required')
     }
 
-    const successfulPayment = await app.prisma.payment.findFirst({
-      where: {
-        orderId: order.id,
-        status: 'success'
-      },
-      orderBy: {
-        updatedAt: 'desc'
-      }
-    })
-
-    const nextStatus = body.action === 'approve' ? 'confirmed' : 'cancelled'
+    const orderId = order.id
     const decisionResult = await app.prisma.$transaction(async (tx) => {
-      if (body.action === 'approve') {
-        await tx.$queryRaw`SELECT \`id\` FROM \`Vehicle\` WHERE \`id\` = ${order.vehicleId} FOR UPDATE`
-        const conflictingLock = await tx.vehicleLock.findFirst({
-          where: {
-            vehicleId: order.vehicleId,
-            releasedAt: null,
-            expiresAt: { gt: new Date() },
-            startDate: { lte: order.returnTime },
-            endDate: { gte: order.pickupTime },
-            NOT: { orderNo: order.orderNo }
-          }
-        })
-        if (conflictingLock) throw createHttpError(409, '车辆库存已被其他订单锁定')
-        const ownLock = await tx.vehicleLock.findFirst({ where: { orderNo: order.orderNo, vehicleId: order.vehicleId, releasedAt: null } })
-        if (!ownLock) {
-          await tx.vehicleLock.create({
-            data: {
-              vehicleId: order.vehicleId,
-              accountId: order.accountId,
-              orderNo: order.orderNo,
-              startDate: order.pickupTime,
-              endDate: order.returnTime,
-              expiresAt: order.returnTime,
-              lockType: 'customer_order',
-              reason: '库存确认锁定'
-            }
-          })
-        }
+      const order = await lockRentalOrder(tx, orderId)
+      if (scope.type !== 'platform' && (!scope.storeId || ![order.pickupStoreId, order.returnStoreId].includes(scope.storeId))) {
+        throw createHttpError(404, '订单不存在')
       }
-      const result = await tx.order.update({
+      if (order.inventoryDecisionStatus !== 'pending' || !['pending', 'paid', 'confirmed'].includes(order.status)) throw createHttpError(409, '订单库存确认状态已结束，不可重复处理')
+      if (body.action === 'reject') {
+        const cancelled = await cancelRentalOrderInTransaction(tx, {
+          orderId: order.id, actorId: request.user.sub, reason: body.reason ?? '无库存', source: 'inventory_refusal'
+        })
+        return { order: cancelled.order, pickupTask: null, pickupTaskCreated: false, cancelledPickupTaskCount: cancelled.cancelledPickupTaskCount ?? 0 }
+      }
+
+      await tx.order.update({
         where: { id: order.id },
         data: {
-          status: nextStatus,
-          inventoryDecisionStatus: body.action === 'approve' ? 'confirmed' : 'rejected',
+          inventoryDecisionStatus: 'confirmed',
           inventoryDecisionReason: body.reason ?? null,
           inventoryDecisionAt: new Date(),
           inventoryDecisionById: request.user.sub
         }
       })
-
-      await tx.orderStatusLog.create({
-        data: {
-          orderId: order.id,
-          status: nextStatus,
-          message:
-            body.action === 'approve'
-              ? '订单已确认，系统已生成或衔接取车交付记录'
-              : `订单已拒绝${body.reason ? `：${body.reason}` : ''}`
-        }
-      })
-
-      let pickupTask: { id: string; taskNo: string } | null = null
-      let pickupTaskCreated = false
-      let cancelledPickupTaskCount = 0
-
-      if (nextStatus === 'confirmed' && successfulPayment) {
-        const pickupTaskResult = await createOrReusePickupTaskForOrder(tx, {
-          orderId: order.id,
-          pickupTime: order.pickupTime,
-          operatorId: request.user.sub,
-          note: 'pickup handoff record auto-created after order confirmation'
-        })
-        pickupTask = {
-          id: pickupTaskResult.task.id,
-          taskNo: pickupTaskResult.task.taskNo
-        }
-        pickupTaskCreated = pickupTaskResult.created
-      }
-
-      if (nextStatus === 'cancelled') {
-        await tx.vehicleLock.updateMany({ where: { orderNo: order.orderNo, releasedAt: null }, data: { releasedAt: new Date() } })
-        if (successfulPayment) {
-          const existingRefund = await tx.paymentRefund.aggregate({
-            where: { paymentId: successfulPayment.id, status: { in: ['pending', 'approved', 'succeeded'] } },
-            _sum: { amount: true }
-          })
-          const refundableCents = Math.max(0, successfulPayment.amount - (existingRefund._sum.amount ?? 0))
-          if (refundableCents > 0) {
-            await tx.paymentRefund.create({
-              data: {
-                refundNo: `RF${Date.now()}${refundNoAlphabet()}`,
-                paymentId: successfulPayment.id,
-                paymentNo: successfulPayment.paymentNo,
-                orderId: order.id,
-                orderNo: order.orderNo,
-                accountId: order.accountId,
-                amount: refundableCents,
-                reason: `订单库存拒绝退款：${body.reason ?? '无库存'}`,
-                status: 'pending'
-              }
-            })
-          }
-        }
-        await tx.vehicleLock.updateMany({
-          where: {
-            orderNo: order.orderNo,
-            releasedAt: null
-          },
-          data: {
-            releasedAt: new Date()
-          }
-        })
-
-        const cancelledPickupTasks = await cancelOpenPickupTasksForOrder(tx, {
-          orderId: order.id,
-          operatorId: request.user.sub,
-          note: body.reason ?? 'order rejected by operations'
-        })
-        cancelledPickupTaskCount = cancelledPickupTasks.count
-      }
-
+      await tx.orderStatusLog.create({ data: { orderId: order.id, status: order.status, message: '库存审核已通过，资金确认完成后进入待取车' } })
+      const progression = await progressRentalPayment(tx, order.id, request.user.sub)
+      if (progression.fullyPaid && !progression.eligible) throw createHttpError(409, progression.reason ?? '订单暂不可进入待取车')
       return {
-        order: result,
-        pickupTask,
-        pickupTaskCreated,
-        cancelledPickupTaskCount
+        order: progression.order,
+        pickupTask: progression.pickupTask,
+        pickupTaskCreated: progression.pickupTaskCreated,
+        cancelledPickupTaskCount: 0
       }
     })
 
@@ -1399,23 +1383,19 @@ export async function registerAdminOrderRoutes(app: FastifyInstance) {
     ensurePcAdminUser(request)
     const { id } = request.params as { id: string }
     const body = orderFulfillmentAssignmentSchema.parse(request.body)
+    const scope = await getAdminDataScope(app, request)
 
     const assignmentResult = await app.prisma.$transaction(async (tx) => {
-      const order = await tx.order.findFirst({
-        where: {
-          OR: [{ id }, { orderNo: id }]
-        },
-        include: {
-          vehicle: true
-        }
-      })
+      const [lockedOrder] = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT id FROM \`Order\` WHERE id = ${id} OR orderNo = ${id} ORDER BY (id = ${id}) DESC LIMIT 1 FOR UPDATE`
+      const order = lockedOrder && await tx.order.findFirst({ where: applyAdminOrderDataScope({ id: lockedOrder.id }, scope), include: { vehicle: true } })
 
       if (!order) {
         throw createHttpError(404, '订单不存在')
       }
 
-      if (!['confirmed', 'ready'].includes(order.status)) {
-        throw createHttpError(409, '只有已确认或待取车订单可以指派执行车辆和人员')
+      if (order.status !== 'ready') {
+        throw createHttpError(409, '只有待取车订单可以指派执行车辆和人员')
       }
 
       const [vehicle, assignee] = await Promise.all([
@@ -1649,3 +1629,4 @@ export async function registerAdminOrderRoutes(app: FastifyInstance) {
     })
   })
 }
+

@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto'
+import { hashPassword } from '../src/lib/auth.js'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
@@ -137,32 +139,16 @@ async function seedFirstOrderRule(input?: { rewardType?: 'cash' | 'coupon'; coup
 }
 
 async function createPendingOrderForInvited() {
-  const response = await app.inject({
-    method: 'POST',
-    url: '/api/v1/orders',
-    headers: {
-      authorization: `Bearer ${customerToken}`
-    },
-    payload: {
-      vehicleId: 'vehicle_001',
-      pickupStoreId: 'store_hz_001',
-      returnStoreId: 'store_hz_001',
-      pickupTime: '2026-06-20 10:00:00',
-      returnTime: '2026-06-22 10:00:00',
-      insuranceType: 'basic',
-      couponId: '',
-      remarks: 'invite first order settlement contract',
-      contactInfo: {
-        name: 'Invitee',
-        phone: '13600000000',
-        idCard: '330102199001011236',
-        driverLicense: 'DL-2026-INVITE'
-      }
+  const order = await prisma.order.create({
+    data: {
+      orderNo: `TEST-INVITE-${randomUUID()}`, accountId: invitedAccountId, vehicleId: 'vehicle_001',
+      pickupStoreId: 'store_hz_001', returnStoreId: 'store_hz_001',
+      pickupTime: new Date('2037-06-20T02:00:00Z'), returnTime: new Date('2037-06-22T02:00:00Z'),
+      status: 'pending', inventoryDecisionStatus: 'pending', totalAmount: 136000, actualAmount: 136000,
+      contactName: '邀请奖励测试客户', contactPhone: '13600000000'
     }
   })
-
-  expect(response.statusCode).toBe(200)
-  return response.json().data as { id: string; orderNo: string; actualAmount: number }
+  return { id: order.id, orderNo: order.orderNo, actualAmount: order.actualAmount / 100 }
 }
 
 async function payOrderWithBalance(order: { id: string; actualAmount: number }) {
@@ -175,7 +161,8 @@ async function payOrderWithBalance(order: { id: string; actualAmount: number }) 
     payload: {
       orderId: order.id,
       paymentMethod: 'balance',
-      amount: order.actualAmount
+      amount: order.actualAmount,
+      paymentPassword: '123456'
     }
   })
 
@@ -198,6 +185,10 @@ beforeAll(async () => {
 
   inviterAccountId = inviter.id
   invitedAccountId = invited.id
+  await prisma.account.update({
+    where: { id: invitedAccountId },
+    data: { paymentPasswordHash: await hashPassword('123456'), paymentPasswordFailedAttempts: 0, paymentPasswordLockedUntil: null }
+  })
   adminToken = await login('13900000000')
   customerToken = await login('13600000000')
 })

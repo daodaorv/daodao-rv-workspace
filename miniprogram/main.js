@@ -21,7 +21,8 @@ app.$mount()
 
 // #ifdef VUE3
 import { createSSRApp } from 'vue'
-import uviewPlus from 'uview-plus'
+// HBuilderX 微信编译器不解析裸 npm 包名；项目安装脚本已将 uview-plus 同步到 uni_modules。
+import uviewPlus from './uni_modules/uview-plus/index.js'
 export function createApp() {
   const app = createSSRApp(App)
   app.use(pinia)

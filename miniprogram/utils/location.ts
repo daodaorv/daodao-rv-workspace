@@ -9,13 +9,13 @@
  */
 
 import { logger } from './logger'
+import { reverseGeocodeLocation } from '@/config/map'
 
 // 门店接口
 interface Store {
 	id: string;
 	name: string;
 	distance?: number;
-	[key: string]: unknown;
 }
 
 // 定位结果接口
@@ -418,47 +418,8 @@ export async function getUserLocation(options?: {
  * 逆地理编码（根据坐标判断城市）
  */
 export async function reverseGeocode(lat: number, lng: number): Promise<string> {
-	// Mock：根据坐标范围判断城市
-	if (lat >= 39.5 && lat <= 40.5 && lng >= 116 && lng <= 117) {
-		return '北京';
-	} else if (lat >= 30.9 && lat <= 31.5 && lng >= 121 && lng <= 122) {
-		return '上海';
-	} else if (lat >= 22 && lat <= 23 && lng >= 113.5 && lng <= 114.5) {
-		return '深圳';
-	} else if (lat >= 30.3 && lat <= 31 && lng >= 103.5 && lng <= 104.5) {
-		return '成都';
-	} else if (lat >= 22.8 && lat <= 23.5 && lng >= 113 && lng <= 113.5) {
-		return '广州';
-	} else if (lat >= 30 && lat <= 30.5 && lng >= 120 && lng <= 120.5) {
-		return '杭州';
-	} else if (lat >= 29.3 && lat <= 29.8 && lng >= 106.3 && lng <= 106.8) {
-		return '重庆';
-	} else if (lat >= 34 && lat <= 34.5 && lng >= 108.5 && lng <= 109.2) {
-		return '西安';
-	} else if (lat >= 30.3 && lat <= 30.8 && lng >= 114 && lng <= 114.5) {
-		return '武汉';
-	} else if (lat >= 28 && lat <= 28.5 && lng >= 112.5 && lng <= 113.2) {
-		return '长沙';
-	} else if (lat >= 31.8 && lat <= 32.3 && lng >= 118.5 && lng <= 119) {
-		return '南京';
-	} else if (lat >= 31 && lat <= 31.5 && lng >= 120.3 && lng <= 120.8) {
-		return '苏州';
-	} else if (lat >= 39 && lat <= 39.5 && lng >= 117 && lng <= 117.5) {
-		return '天津';
-	} else if (lat >= 35.8 && lat <= 36.3 && lng >= 120 && lng <= 120.6) {
-		return '青岛';
-	} else if (lat >= 24.3 && lat <= 24.7 && lng >= 117.8 && lng <= 118.3) {
-		return '厦门';
-	} else if (lat >= 24.8 && lat <= 25.3 && lng >= 102.5 && lng <= 103) {
-		return '昆明';
-	} else if (lat >= 18 && lat <= 18.5 && lng >= 109.3 && lng <= 109.8) {
-		return '三亚';
-	} else if (lat >= 19.8 && lat <= 20.3 && lng >= 110 && lng <= 110.5) {
-		return '海口';
-	}
-
-	// 默认返回北京
-	return '北京';
+	const location = await reverseGeocodeLocation(lat, lng)
+	return location?.city || ''
 }
 
 /**
@@ -496,10 +457,10 @@ function toRad(degrees: number): number {
 /**
  * 按距离排序门店
  */
-export function sortStoresByDistance(
-	stores: Store[] | null | undefined,
+export function sortStoresByDistance<T extends Store>(
+	stores: readonly T[] | null | undefined,
 	userLocation: { lat: number; lng: number } | null | undefined
-): Store[] {
+): Array<T & { distance: number }> {
 	if (!Array.isArray(stores) || stores.length === 0 || !userLocation) {
 		return [];
 	}
@@ -524,7 +485,7 @@ export function sortStoresByDistance(
 /**
  * 按名称排序门店
  */
-export function sortStoresByName(stores: Store[]): Store[] {
+export function sortStoresByName<T extends Store>(stores: readonly T[]): T[] {
 	if (!Array.isArray(stores) || stores.length === 0) {
 		return [];
 	}
@@ -535,10 +496,10 @@ export function sortStoresByName(stores: Store[]): Store[] {
 /**
  * 查找最近的门店
  */
-export function findNearestStore(
-	stores: Store[] | null | undefined,
+export function findNearestStore<T extends Store>(
+	stores: readonly T[] | null | undefined,
 	userLocation: { lat: number; lng: number } | null | undefined
-): Store | null {
+): (T & { distance: number }) | null {
 	const sorted = sortStoresByDistance(stores, userLocation);
 	return sorted.length > 0 ? sorted[0] : null;
 }

@@ -165,7 +165,7 @@ test('createHostingTaskCardDisplay normalizes hosting task summary fields for re
 
   assert.equal(display.taskId, 'task-1')
   assert.equal(display.taskNo, 'TK001')
-  assert.equal(display.taskTypeName, 'custom_hosting_type')
+  assert.equal(display.taskTypeName, '任务类型待核查')
   assert.equal(display.applicationNo, 'HSU001')
   assert.equal(display.orderNo, 'DD001')
   assert.equal(display.vehicleName, 'Roadvan')

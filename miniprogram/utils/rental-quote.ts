@@ -1,5 +1,5 @@
 type RentalQuote = { rentalFee?: number; insuranceFee?: number; serviceFee?: number; couponDiscount?: number; totalAmount?: number; actualAmount?: number }
-type SpecialOfferQuote = { packageFee: number; insuranceFee: number; serviceFee: number; discount: number; totalAmount: number }
+type SpecialOfferQuote = { packageFee: number; insuranceFee: number; serviceFee: number; discount: number; totalAmount: number; vehicleDepositAmount?: number; violationDepositAmount?: number }
 
 export function getRentalQuoteAmounts(quote: RentalQuote | null) {
   return {
@@ -14,5 +14,6 @@ export function getRentalQuoteAmounts(quote: RentalQuote | null) {
 export function normalizeSpecialOfferQuote(quote: SpecialOfferQuote) {
   return { rentalFee: quote.packageFee, insuranceFee: quote.insuranceFee, serviceFee: quote.serviceFee,
     couponDiscount: quote.discount, actualAmount: quote.totalAmount,
-    totalAmount: quote.packageFee + quote.insuranceFee + quote.serviceFee, depositAmount: 0 }
+    totalAmount: quote.packageFee + quote.insuranceFee + quote.serviceFee, depositAmount: quote.vehicleDepositAmount ?? 0,
+    vehicleDepositAmount: quote.vehicleDepositAmount, violationDepositAmount: quote.violationDepositAmount }
 }

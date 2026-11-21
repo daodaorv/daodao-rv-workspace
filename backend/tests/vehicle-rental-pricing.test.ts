@@ -1,37 +1,74 @@
-import { expect, it } from 'vitest'
-import { quoteVehicleRental, type RentalPriceAdjustment } from '../src/services/vehicle-rental-pricing-service.js'
+import { expect, it, vi } from 'vitest'
+import { loadActiveRentalPriceRules, loadVehicleRentalQuote, quoteVehicleRental, type RentalPriceRule } from '../src/services/vehicle-rental-pricing-service.js'
 
-const input = { vehicleId: 'car-1', cityId: 'city-1', basePriceCents: 68000,
-  pickupTime: new Date('2026-09-30T16:00:00Z'), returnTime: new Date('2026-10-02T16:00:00Z') }
-const rule = (overrides: Partial<RentalPriceAdjustment> = {}): RentalPriceAdjustment => ({
-  id: 'city-rule', version: 1, kind: 'city', amountCents: 5000, priority: 1,
-  startDate: '2026-10-01', endDate: '2026-10-31', cityId: 'city-1', vehicleIds: [], ...overrides
+const day = new Date('2026-10-01T02:00:00Z')
+const nextDay = new Date('2026-10-02T02:00:00Z')
+const input = { vehicleId: 'car-1', brandModelProfileId: 'model-1', cityId: 'city-1', storeId: 'store-1', cityName: '深圳市', basePriceCents: 160000, pickupTime: day, returnTime: nextDay }
+function rule(kind: RentalPriceRule['kind'], overrides: Partial<RentalPriceRule> = {}): RentalPriceRule {
+  return { id: kind, version: 1, kind, factorBasisPoints: null, amountCents: null, startDate: '2026-10-01', endDate: '2026-10-30',
+    cityId: null, brandModelProfileId: null, vehicleId: null, ...overrides }
+}
+const standardRules = [
+  rule('city_factor', { cityId: 'city-1', factorBasisPoints: 9500, startDate: null, endDate: null }),
+  rule('time_factor', { factorBasisPoints: 12000 }),
+  rule('city_add', { cityId: 'city-1', brandModelProfileId: 'model-1', amountCents: -10000 }),
+  rule('vehicle_add', { vehicleId: 'car-1', amountCents: 0 })
+]
+
+it('普通分支按 B+C×T+A+V 计算并得到 x99 价格', () => {
+  const quote = quoteVehicleRental({ ...input, rules: standardRules })
+  expect(quote.days[0].finalDailyPriceCents).toBe(159900)
+  expect(quote.days[0].branch).toBe('standard')
 })
 
-it('按中国日期逐日叠加三类金额，跨季节日分别计价', () => {
-  const quote = quoteVehicleRental({ ...input, adjustments: [rule(),
-    rule({ id: 'season', kind: 'season', amountCents: 12000, endDate: '2026-10-01' }),
-    rule({ id: 'custom', kind: 'custom', amountCents: -3000, vehicleIds: ['car-1'] }),
-    rule({ id: 'other', kind: 'custom', amountCents: 100000, vehicleIds: ['car-2'] })] })
-  expect(quote.days.map(day => [day.date, day.finalDailyPriceCents])).toEqual([['2026-10-01', 82000], ['2026-10-02', 70000]])
-  expect(quote.rentalFeeCents).toBe(152000)
+it('百位四舍五入边界 1649/1650', () => {
+  const rules = standardRules.map(item => ({ ...item }))
+  rules[0].factorBasisPoints = 10000
+  rules[1].factorBasisPoints = 10000
+  rules[2].amountCents = 0
+  expect(quoteVehicleRental({ ...input, basePriceCents: 164900, rules }).days[0].finalDailyPriceCents).toBe(159900)
+  expect(quoteVehicleRental({ ...input, basePriceCents: 165000, rules }).days[0].finalDailyPriceCents).toBe(169900)
 })
 
-it('同类别只选择最高优先级，并拒绝并列冲突', () => {
-  expect(quoteVehicleRental({ ...input, adjustments: [rule(), rule({ id: 'override', priority: 2, amountCents: 1000 })] }).rentalFeeCents).toBe(138000)
-  expect(() => quoteVehicleRental({ ...input, adjustments: [rule(), rule({ id: 'conflict' })] })).toThrow('相同优先级')
+it('特殊替换价只加一次车辆差额，城市带市后缀仍强制特殊分支', () => {
+  const replacement = rule('replacement', { storeId: 'store-1', brandModelProfileId: 'model-1', amountCents: 159900 })
+  const vehicle = rule('vehicle_add', { vehicleId: 'car-1', amountCents: 20000 })
+  expect(quoteVehicleRental({ ...input, cityName: '乌鲁木齐市', rules: [...standardRules.filter(item => item.kind !== 'vehicle_add'), replacement, vehicle] }).days[0].finalDailyPriceCents).toBe(179900)
+  expect(() => quoteVehicleRental({ ...input, cityName: '乌鲁木齐市', rules: standardRules })).toThrow('未配置车辆日租价格')
 })
 
-it('返回的明细复制规则数值，随后修改配置不会改变既有报价', () => {
-  const adjustment = rule()
-  const quote = quoteVehicleRental({ ...input, adjustments: [adjustment] })
-  adjustment.amountCents = 99999
-  expect(quote.days[0].adjustments[0].amountCents).toBe(5000)
-  expect(quote.rentalFeeCents).toBe(146000)
+it('R 只作用于指定门店，同城其他门店不匹配', () => {
+  const replacement = rule('replacement', { storeId: 'store-1', brandModelProfileId: 'model-1', amountCents: 99900 })
+  expect(quoteVehicleRental({ ...input, rules: [...standardRules, replacement] }).days[0].finalDailyPriceCents).toBe(99900)
+  expect(quoteVehicleRental({ ...input, storeId: 'store-2', rules: [...standardRules, replacement] }).days[0].finalDailyPriceCents).toBe(159900)
 })
 
-it('不足整天按一个计费周期，拒绝负租金和逆序租期', () => {
-  expect(quoteVehicleRental({ ...input, returnTime: new Date('2026-09-30T17:00:00Z'), adjustments: [] }).rentalDays).toBe(1)
-  expect(() => quoteVehicleRental({ ...input, adjustments: [rule({ amountCents: -70000 })] })).toThrow('最终租金')
-  expect(() => quoteVehicleRental({ ...input, returnTime: input.pickupTime, adjustments: [] })).toThrow('结束时间')
+it('缺少必要日期规则拒绝报价，节假日参考数据不自动补价', () => {
+  expect(() => quoteVehicleRental({ ...input, rules: standardRules.filter(item => item.kind !== 'time_factor') })).toThrow('未配置车辆日租价格')
+})
+
+it('续租使用原订单冻结日价，不查询新规则', async () => {
+  const findUnique = vi.fn().mockResolvedValue({ id: 'car-1', businessForms: [], store: { cityId: 'city-1', city: { name: '深圳市' } },
+    brandModelProfile: { id: 'model-1', status: 'inactive', rentalBasePriceCents: 200000 } })
+  const findMany = vi.fn()
+  const quote = await loadVehicleRentalQuote({ vehicle: { findUnique }, vehicleRentalPriceRule: { findMany } } as never,
+    { vehicleId: 'car-1', pickupTime: day, returnTime: nextDay, frozenBasePriceCents: 160000, frozenDailyPriceCents: 159900 })
+  expect(quote.days[0].finalDailyPriceCents).toBe(159900)
+  expect(findMany).not.toHaveBeenCalled()
+})
+
+it('公开报价读取当前启用规则，聚美参考日历变化不影响报价', async () => {
+  const groups = standardRules.map(item => ({ ...item, targets: item.kind === 'time_factor' ? [] : [{
+    id: item.id, cityId: item.cityId, storeId: item.storeId ?? null,
+    brandModelProfileId: item.brandModelProfileId, vehicleId: item.vehicleId
+  }] }))
+  const tx = { vehicleRentalPriceRule: { findMany: vi.fn().mockResolvedValue(groups) },
+    holidayCalendarYear: { findUnique: vi.fn().mockResolvedValue({ items: [{ holiday: '国庆节' }] }) } }
+  const before = quoteVehicleRental({ ...input, rules: await loadActiveRentalPriceRules(tx as never) }).rentalFeeCents
+  groups[1].factorBasisPoints = 15000
+  tx.holidayCalendarYear.findUnique.mockResolvedValue({ items: [{ holiday: '国庆节', begin: '20261001', end: '20261008' }] })
+  const after = quoteVehicleRental({ ...input, rules: await loadActiveRentalPriceRules(tx as never) }).rentalFeeCents
+  expect(after).not.toBe(before)
+  expect(tx.vehicleRentalPriceRule.findMany).toHaveBeenCalledTimes(2)
+  expect(tx.holidayCalendarYear.findUnique).not.toHaveBeenCalled()
 })

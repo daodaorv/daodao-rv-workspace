@@ -72,7 +72,7 @@
             <view class="comment-body">
               <view class="comment-user-row">
                 <text class="username">{{ comment.userName }}</text>
-                <view class="like-action" @click="likeComment(comment.id)">
+                <view class="like-action" @click="likeComment()">
                   <u-icon
                     :name="comment.isLiked ? 'heart-fill' : 'heart'"
                     size="14"
@@ -182,7 +182,7 @@ function createEmptyPost(): CommunityPost {
     userAvatar: '',
     type: PostType.GUIDE,
     title: '',
-    content: '',
+    richContent: null,
     images: [],
     tags: [],
     location: '',

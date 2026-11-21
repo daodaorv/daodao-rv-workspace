@@ -225,10 +225,18 @@ test('map reverse geocode key is not hardcoded in the order report page', () => 
   assert.doesNotMatch(reportSource, /XOUBZ-[A-Z0-9-]+/)
   assert.doesNotMatch(reportSource, /GQZBZ-[A-Z0-9-]+/)
   assert.match(reportSource, /reverseGeocodeLocation/)
-  assert.match(mapConfigSource, /TENCENT_MAP_H5_KEY/)
+  assert.doesNotMatch(mapConfigSource, /TENCENT_MAP_H5_KEY|TENCENT_MAP_WEBSERVICE_KEY/)
+  assert.doesNotMatch(mapConfigSource, /GQZBZ-[A-Z0-9-]+/)
   assert.match(mapConfigSource, /MAP_REVERSE_GEOCODE_PROXY_URL/)
   assert.match(mapConfigSource, /\/v1\/location\/reverse-geocode/)
   assert.doesNotMatch(mapConfigSource, /https:\/\/apis\.map\.qq\.com\/ws\/geocoder\/v1\//)
+})
+
+test('booking location resolves the city through the backend map proxy', () => {
+  const locationSource = readSource('utils/location.ts')
+  assert.match(locationSource, /reverseGeocodeLocation/)
+  assert.doesNotMatch(locationSource, /Mock：根据坐标范围判断城市/)
+  assert.doesNotMatch(locationSource, /默认返回北京/)
 })
 
 test('share poster and ranking flows do not keep mock success fallbacks', () => {

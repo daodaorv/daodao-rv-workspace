@@ -99,13 +99,9 @@ export async function authorizePrivateMediaAssetRead(app: FastifyInstance, reque
   }
 
   const usersReferenceAccess = await Promise.all(privateReferences.filter((reference: any) => reference.ownerType === 'users' && reference.ownerId === request.user.sub).map((reference: any) => tryCheck(async () => {
-    const account = await app.prisma.account.findUnique({ where: { id: request.user.sub }, select: { avatarAssetId: true, driverLicense: { select: { frontImage: true, backImage: true } } } })
+    const account = await app.prisma.account.findUnique({ where: { id: request.user.sub }, select: { avatarAssetId: true } })
     if (!account) return false
-    const actualField = reference.field === 'avatarAssetId'
-      ? account.avatarAssetId === asset.id && reference.purpose === 'avatar'
-      : (reference.field === 'driverLicenseFront' || reference.field === 'driverLicenseBack')
-        && (reference.field === 'driverLicenseFront' ? account.driverLicense?.frontImage : account.driverLicense?.backImage) === asset.id
-        && reference.purpose === 'driver-license'
+    const actualField = reference.field === 'avatarAssetId' && account.avatarAssetId === asset.id && reference.purpose === 'avatar'
     if (!actualField) return false
     const config = await resolveOssConfig(app.prisma)
     return matchesMediaObjectKey(asset.objectKey, { domain: 'users', entityId: request.user.sub, purpose: reference.purpose as any, visibility: 'private' }, config.pathPrefix)
@@ -239,11 +235,20 @@ export async function authorizePrivateMediaAssetRead(app: FastifyInstance, reque
       await ensureAdminStoreScope(app, request as any, scope, { actionCode: 'fulfillment.dispatch', targetType: 'fulfillment_task', targetId: task.id, storeId: storeId ?? null, organizationId })
       return true
     })),
-    ...privateReferences.filter((reference: any) => reference.ownerType === 'contact').map((reference: any) => tryCheck(async () => {
+    ...privateReferences.filter((reference: any) => reference.ownerType === 'order').map((reference: any) => tryCheck(async () => {
       if (!['driverLicenseFront', 'driverLicenseBack'].includes(reference.field) || reference.purpose !== 'driver-license') return false
-      const contact = await app.prisma.contact.findFirst({ where: { id: reference.ownerId, accountId: request.user.sub }, select: { accountId: true, driverLicenseFront: true, driverLicenseBack: true } })
+      const order = await app.prisma.order.findUnique({ where: { id: reference.ownerId }, select: { accountId: true, pickupStoreId: true, pickupStore: { select: { cityId: true } }, driverLicenseSnapshot: true } })
+      if (!order || !order.driverLicenseSnapshot || typeof order.driverLicenseSnapshot !== 'object' || Array.isArray(order.driverLicenseSnapshot)) return false
+      const snapshot = order.driverLicenseSnapshot as Record<string, unknown>
+      if (snapshot[reference.field === 'driverLicenseFront' ? 'frontAssetId' : 'backAssetId'] !== asset.id) return false
       const config = await resolveOssConfig(app.prisma)
-      return Boolean(contact && (reference.field === 'driverLicenseFront' ? contact.driverLicenseFront : contact.driverLicenseBack) === asset.id && matchesMediaObjectKey(asset.objectKey, { domain: 'users', entityId: contact.accountId, purpose: 'driver-license', visibility: 'private' }, config.pathPrefix))
+      if (!matchesMediaObjectKey(asset.objectKey, { domain: 'users', entityId: order.accountId, purpose: 'driver-license', visibility: 'private' }, config.pathPrefix)) return false
+      if (order.accountId === request.user.sub) return true
+      if (request.user.userType !== 'pc_admin' && request.user.userType !== 'mobile_admin') return false
+      await ensureAdminActionPermission(app, request as any, 'orders.view')
+      const scope = await getAdminDataScope(app, request as any)
+      await ensureAdminStoreScope(app, request as any, scope, { actionCode: 'orders.view', targetType: 'order', targetId: reference.ownerId, storeId: order.pickupStoreId, organizationId: order.pickupStore.cityId })
+      return true
     })),
     ...privateReferences.filter((reference: any) => reference.ownerType === 'cooperation_procurement_order').map((reference: any) => tryCheck(async () => {
       if (reference.field !== 'completionEvidence' || reference.purpose !== 'completion-evidence') return false
@@ -300,9 +305,8 @@ export async function registerMediaAssetRoutes(app: FastifyInstance) {
     if (!orderId) return reply.status(404).send({ code: 404, message: '转账凭证目录无效', data: null })
     const order = await app.prisma.order.findUnique({ where: { id: orderId }, select: { id: true, orderNo: true, pickupStoreId: true } })
     if (!order) return reply.status(404).send({ code: 404, message: '转账订单不存在', data: null })
-    const proof = await app.prisma.transferProof.findFirst({ where: { orderNo: order.orderNo }, orderBy: { createdAt: 'desc' }, select: { assetIds: true } })
-    const proofAssetIds = Array.isArray(proof?.assetIds) ? proof.assetIds : []
-    if (!proofAssetIds.includes(asset.id)) return reply.status(404).send({ code: 404, message: '转账凭证资产未绑定订单', data: null })
+    const proofs = await app.prisma.transferProof.findMany({ where: { orderNo: order.orderNo }, select: { assetIds: true } })
+    if (!proofs.some(proof => Array.isArray(proof.assetIds) && proof.assetIds.includes(asset.id))) return reply.status(404).send({ code: 404, message: '转账凭证资产未绑定订单', data: null })
     const scope = await getAdminDataScope(app, request)
     await ensureAdminStoreScope(app, request, scope, { actionCode: 'payment.review', targetType: 'order', targetId: order.id, storeId: order.pickupStoreId, organizationId: null })
     const config = await resolveOssConfig(app.prisma)

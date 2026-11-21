@@ -3,9 +3,10 @@ import {
   appendOptionalStringParam,
   buildQueryString,
   encodeRequiredPathParam,
-  normalizeOptionalStringParam
+  normalizeOptionalStringParam,
+  normalizeRequiredStringParam
 } from './params'
-import type { AdjustAdminMembershipGrowthParams, AdminMembershipBenefitListPayload, AdminMembershipBenefitListQuery, AdminMembershipBenefitRecord, AdminMembershipEntitlementActionParams, AdminMembershipEntitlementConsumeParams, AdminMembershipEntitlementRecord, AdminMembershipGrowthLedgerListPayload, AdminMembershipGrowthLedgerListQuery, AdminMembershipOrderListPayload, AdminMembershipOrderListQuery, AdminMembershipPackageListPayload, AdminMembershipPackageListQuery, AdminMembershipPackageRecord, AdminMembershipRefundListPayload, AdminMembershipRefundListQuery, AdminMembershipUserEntitlementsPayload, AdminMembershipUserEntitlementsQuery, CreateAdminMembershipRefundParams, CreateAdminMembershipBenefitParams, CreateAdminMembershipPackageParams, ReviewAdminMembershipRefundParams, UpdateAdminMembershipBenefitParams, UpdateAdminMembershipPackageParams } from './types/membership'
+import type { AdjustAdminMembershipGrowthParams, AdminMembershipBenefitListPayload, AdminMembershipBenefitListQuery, AdminMembershipBenefitRecord, AdminMembershipEntitlementActionParams, AdminMembershipEntitlementConsumeParams, AdminMembershipEntitlementRecord, AdminMembershipGrowthLedgerListPayload, AdminMembershipGrowthLedgerListQuery, AdminMembershipOrderListPayload, AdminMembershipOrderListQuery, AdminMembershipPackageListPayload, AdminMembershipPackageListQuery, AdminMembershipPackageRecord, AdminMembershipRefundListPayload, AdminMembershipRefundListQuery, AdminMembershipUserEntitlementsPayload, AdminMembershipUserEntitlementsQuery, CreateAdminMembershipRefundParams, CreateAdminMembershipBenefitParams, CreateAdminMembershipPackageParams, ReviewAdminMembershipRefundParams, UpdateAdminMembershipBenefitParams, UpdateAdminMembershipPackageParams, GrantAdminMembershipParams } from './types/membership'
 
 function assertHasPatchFields(payload: Record<string, unknown>, fieldName: string) {
   if (Object.keys(payload).length === 0) {
@@ -214,6 +215,13 @@ function buildBenefitUpdatePayload(params: UpdateAdminMembershipBenefitParams) {
   return payload
 }
 
+function buildEntitlementTarget(input: Record<string, unknown>) {
+  const supplied = [input.accountId, input.expectedVersion, input.idempotencyKey].filter(value => value !== undefined).length
+  if (supplied === 0) return {}
+  if (supplied !== 3 || !Number.isInteger(input.expectedVersion) || Number(input.expectedVersion) < 0) throw new TypeError('accountId, expectedVersion and idempotencyKey are required together')
+  return { accountId: normalizeRequiredStringParam(input.accountId, 'accountId'), expectedVersion: Number(input.expectedVersion), idempotencyKey: normalizeRequiredStringParam(input.idempotencyKey, 'idempotencyKey') }
+}
+
 function buildConsumePayload(params: AdminMembershipEntitlementConsumeParams) {
   const input = params && typeof params === 'object' ? (params as unknown as Record<string, unknown>) : {}
   const quantity = normalizeOptionalPositiveInteger(input.quantity)
@@ -222,6 +230,7 @@ function buildConsumePayload(params: AdminMembershipEntitlementConsumeParams) {
   }
 
   return {
+    ...buildEntitlementTarget(input),
     quantity,
     reason: normalizeRequiredReason(input.reason)
   }
@@ -230,6 +239,7 @@ function buildConsumePayload(params: AdminMembershipEntitlementConsumeParams) {
 function buildEntitlementActionPayload(params: AdminMembershipEntitlementActionParams) {
   const input = params && typeof params === 'object' ? (params as unknown as Record<string, unknown>) : {}
   return {
+    ...buildEntitlementTarget(input),
     reason: normalizeRequiredReason(input.reason)
   }
 }
@@ -312,6 +322,17 @@ export function fetchAdminMembershipUserEntitlements(params: AdminMembershipUser
   return request<AdminMembershipUserEntitlementsPayload>(
     `/admin/v1/membership/user-entitlements${buildUserEntitlementsQuery(params)}`
   )
+}
+
+export function grantAdminMembership(params: GrantAdminMembershipParams) {
+  const accountId = normalizeRequiredStringParam(params.accountId, 'accountId')
+  const packageId = normalizeRequiredStringParam(params.packageId, 'packageId')
+  const reason = normalizeRequiredStringParam(params.reason, 'reason')
+  if (!accountId || !packageId || !reason) throw new TypeError('会员授予参数不完整')
+  return request<{ accountId: string; packageId: string; memberStartedAt: string; memberEndsAt: string; entitlementIds: string[] }>('/admin/v1/membership/manual-grants', {
+    method: 'POST',
+    body: JSON.stringify({ accountId, packageId, reason, idempotencyKey: normalizeRequiredStringParam(params.idempotencyKey, 'idempotencyKey') || crypto.randomUUID() })
+  })
 }
 
 export function consumeAdminMembershipEntitlement(

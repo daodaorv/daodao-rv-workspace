@@ -115,8 +115,8 @@
       </view>
 
       <view class="hint-box">
-        <text>当前 MVP 支持余额、渠道支付与线下转账：</text>
-        <text>余额支付需全额覆盖，渠道支付会创建真实支付单，线下转账需上传凭证等待审核。</text>
+        <text>余额可与微信或支付宝组合支付，系统将优先扣除余额。</text>
+        <text>线下转账需上传凭证，审核通过后更新订单状态。</text>
       </view>
     </view>
 
@@ -132,12 +132,16 @@
         {{ payButtonText }}
       </button>
     </view>
+    <PaymentPasswordPrompt ref="paymentPasswordPrompt" />
   </view>
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onUnmounted, ref } from 'vue'
+import PaymentPasswordPrompt from '../../components/PaymentPasswordPrompt.vue'
+const paymentPasswordPrompt = ref<InstanceType<typeof PaymentPasswordPrompt> | null>(null)
 import { onLoad, onShow } from '@dcloudio/uni-app'
+import { getNativePaymentProvider, getPaymentAuthCode } from '@/utils/native-payment'
 import {
   createCampsitePayment,
   getCampsiteBookingDetail,
@@ -149,7 +153,7 @@ import {
   getTourPaymentStatus
 } from '@/api/tour'
 import { getOrderDetail } from '@/api/order'
-import { createPayment, getPaymentStatus, getWalletBalance, type CreatePaymentParams } from '@/api/payment'
+import { createPayment, getPaymentStatus, getTransferRecipient, getWalletBalance, type CreatePaymentParams } from '@/api/payment'
 import { requireLogin, isLoggedIn, buildRedirectUrl } from '@/utils/auth'
 import { logger } from '@/utils/logger'
 import { buildTransferPayUrl } from '@/utils/paymentReview'
@@ -177,6 +181,8 @@ const userBalance = ref(0)
 const pageReady = ref(false)
 const redirectUrl = ref('/pages/order/pay')
 const submitting = ref(false)
+let pageDisposed = false
+let completionNavigationPending = false
 
 const countdownMinutes = ref(15)
 const countdownSeconds = ref(0)
@@ -184,29 +190,21 @@ const COUNTDOWN_STORAGE_KEY = 'payment_countdown_'
 
 let cachedRouteParams: Record<string, any> | null = null
 const useBalance = ref(false)
-let nativePayment: 'wechat' | 'alipay' | '' = ''
-// #ifdef MP-WEIXIN
-nativePayment = 'wechat'
-// #endif
-// #ifdef MP-ALIPAY
-nativePayment = 'alipay'
-// #endif
-let defaultPayment: SelectedPaymentMethod = nativePayment
-// #ifdef MP-ALIPAY
-defaultPayment = 'alipay'
-// #endif
+const nativePayment = getNativePaymentProvider()
+const defaultPayment: SelectedPaymentMethod = nativePayment
 const selectedPayment = ref<SelectedPaymentMethod>(defaultPayment)
 const isCampsiteOrder = computed(() => orderType.value === 'campsite')
 const isTourOrder = computed(() => orderType.value === 'tour')
-const allowsBankTransfer = computed(() => !isCampsiteOrder.value && !isTourOrder.value)
+const transferEnabled = ref(false)
+const allowsBankTransfer = computed(() => transferEnabled.value && !isCampsiteOrder.value && !isTourOrder.value)
 
-const canUseBalance = computed(() => userBalance.value >= orderAmount.value && orderAmount.value > 0)
+const canUseBalance = computed(() => userBalance.value > 0 && orderAmount.value > 0)
 
 const deductionAmount = computed(() => {
   if (!useBalance.value || !canUseBalance.value) {
     return 0
   }
-  return orderAmount.value
+  return Math.min(userBalance.value, orderAmount.value)
 })
 
 const isBalanceCovered = computed(() => deductionAmount.value >= orderAmount.value && orderAmount.value > 0)
@@ -272,7 +270,7 @@ const toggleBalance = (event: any) => {
 
   if (nextValue && !canUseBalance.value) {
     uni.showToast({
-      title: '当前余额不足，MVP 仅支持全额余额支付',
+      title: '当前余额不足，无法使用余额支付',
       icon: 'none'
     })
     useBalance.value = false
@@ -280,7 +278,7 @@ const toggleBalance = (event: any) => {
   }
 
   useBalance.value = nextValue
-  if (useBalance.value) {
+  if (useBalance.value && isBalanceCovered.value) {
     selectedPayment.value = ''
   } else if (!selectedPayment.value) {
     selectedPayment.value = defaultPayment
@@ -288,6 +286,7 @@ const toggleBalance = (event: any) => {
 }
 
 const selectPayment = (paymentMethod: ExternalPaymentMethod) => {
+  if (paymentMethod === 'bank_transfer' && !allowsBankTransfer.value) return
   if (isBalanceCovered.value) {
     return
   }
@@ -334,29 +333,25 @@ const queryPaymentStatus = async (paymentNo: string) => {
 const doPayment = async (paymentData: CreatePaymentParams): Promise<PayResult> => {
   if (paymentData.paymentMethod === 'wechat' || paymentData.paymentMethod === 'alipay') {
     if (paymentData.paymentMethod !== nativePayment) throw new Error('请在对应小程序内使用在线支付')
-    paymentData.authCode = await new Promise<string>((resolve, reject) => {
-      uni.login({
-        provider: paymentData.paymentMethod === 'wechat' ? 'weixin' : 'alipay',
-        success: (result: any) => result.code ? resolve(result.code) : reject(new Error('获取支付授权失败')),
-        fail: () => reject(new Error('获取支付授权失败，请重试'))
-      })
-    })
+    paymentData.authCode = await getPaymentAuthCode(paymentData.paymentMethod)
   }
   const response = isCampsiteOrder.value
     ? await createCampsitePayment(paymentData.orderNo || orderNo.value, {
         paymentMethod: paymentData.paymentMethod,
         amount: paymentData.amount,
-        authCode: paymentData.authCode
+        authCode: paymentData.authCode,
+        paymentPassword: paymentData.paymentPassword
       })
     : isTourOrder.value
       ? (await createTourPayment(paymentData.orderNo || orderNo.value, {
           paymentMethod: paymentData.paymentMethod as 'balance' | 'wechat' | 'alipay',
           amount: paymentData.amount,
-          authCode: paymentData.authCode
+          authCode: paymentData.authCode,
+          paymentPassword: paymentData.paymentPassword
         })).data
       : await createPayment(paymentData)
   const resolvedOrderNo = response.orderNo || paymentData.orderNo || orderNo.value
-  const resolvedPaymentMethod = response.paymentMethod || response.method || paymentData.paymentMethod
+  const resolvedPaymentMethod = response.paymentMethod || ('method' in response ? response.method : undefined) || paymentData.paymentMethod
   const resolvedAmount = Number(response.amount ?? paymentData.amount)
 
   if (response.status === 'success') {
@@ -392,7 +387,7 @@ const doPayment = async (paymentData: CreatePaymentParams): Promise<PayResult> =
       latestStatus.paymentNo,
       latestStatus.orderNo,
       Number(latestStatus.amount ?? resolvedAmount),
-      latestStatus.paymentMethod || latestStatus.method || resolvedPaymentMethod,
+      latestStatus.paymentMethod || ('method' in latestStatus ? latestStatus.method : undefined) || resolvedPaymentMethod,
       latestStatus.paidAt
     )
   }
@@ -405,6 +400,8 @@ const doPayment = async (paymentData: CreatePaymentParams): Promise<PayResult> =
 }
 
 const handlePaymentSuccess = async (result: PayResult) => {
+	if (pageDisposed || completionNavigationPending) return
+	completionNavigationPending = true
   clearCountdown(result.orderNo)
   uni.showToast({
     title: '支付成功',
@@ -413,6 +410,7 @@ const handlePaymentSuccess = async (result: PayResult) => {
   })
 
   setTimeout(() => {
+		if (pageDisposed) return
     uni.redirectTo({
       url: `/pages/order/detail?orderNo=${result.orderNo}&orderType=${orderType.value}`
     })
@@ -420,6 +418,8 @@ const handlePaymentSuccess = async (result: PayResult) => {
 }
 
 const handlePaymentPending = async (result: PayResult) => {
+	if (pageDisposed || completionNavigationPending) return
+	completionNavigationPending = true
   uni.showToast({
     title: '支付单已创建，请到订单详情刷新状态',
     icon: 'none',
@@ -427,6 +427,7 @@ const handlePaymentPending = async (result: PayResult) => {
   })
 
   setTimeout(() => {
+		if (pageDisposed) return
     uni.redirectTo({
       url: `/pages/order/detail?orderNo=${result.orderNo}&orderType=${orderType.value}`
     })
@@ -469,7 +470,10 @@ const loadPageData = async () => {
     return
   }
 
-  await Promise.all([loadOrderSummary(orderNo.value), loadWalletBalance()])
+  await Promise.all([loadOrderSummary(orderNo.value), loadWalletBalance(), getTransferRecipient().then(recipient => {
+    transferEnabled.value = recipient.enabled
+  }).catch(error => { transferEnabled.value = false; logger.error('加载转账配置失败', error) })])
+  if (!allowsBankTransfer.value && selectedPayment.value === 'bank_transfer') selectedPayment.value = defaultPayment
 }
 
 const handlePay = async () => {
@@ -483,6 +487,10 @@ const handlePay = async () => {
   }
 
   if (!isBalanceCovered.value && selectedPayment.value === 'bank_transfer') {
+    if (!allowsBankTransfer.value) {
+      uni.showToast({ title: '转账收款暂不可用，请选择其他支付方式', icon: 'none' })
+      return
+    }
     if (!orderNo.value) {
       uni.showToast({
         title: '缺少订单编号，请稍后重试',
@@ -510,7 +518,7 @@ const handlePay = async () => {
 
   if (useBalance.value && !canUseBalance.value) {
     uni.showToast({
-      title: '当前余额不足，MVP 仅支持全额余额支付',
+      title: '当前余额不足，无法使用余额支付',
       icon: 'none'
     })
     useBalance.value = false
@@ -528,11 +536,23 @@ const handlePay = async () => {
   submitting.value = true
 
   try {
+    let paymentPassword = ''
+    if (useBalance.value) {
+      paymentPassword = (await paymentPasswordPrompt.value?.ask()) ?? ''
+      if (!/^\d{6}$/.test(paymentPassword)) { if (paymentPassword) uni.showToast({ title: '请输入6位数字支付密码', icon: 'none' }); return }
+    }
     const paymentData: CreatePaymentParams = {
       orderId: orderId.value,
       orderNo: orderNo.value,
       paymentMethod: isBalanceCovered.value ? 'balance' : (selectedPayment.value as ExternalPaymentMethod),
-      amount: orderAmount.value
+      amount: orderAmount.value,
+      paymentPassword: useBalance.value ? paymentPassword : undefined,
+      splitPayment: useBalance.value && !isBalanceCovered.value
+        ? [
+            { method: 'balance', amount: deductionAmount.value },
+            { method: selectedPayment.value as ExternalPaymentMethod, amount: Number((orderAmount.value - deductionAmount.value).toFixed(2)) }
+          ]
+        : undefined
     }
 
     uni.showLoading({ title: '支付处理中...' })
@@ -590,8 +610,10 @@ const setupPayPage = (options: Record<string, any>) => {
   pageReady.value = true
 }
 
-onLoad((options: Record<string, any>) => {
+onLoad((options = {}) => {
   cachedRouteParams = options || {}
+  pageDisposed = false
+  completionNavigationPending = false
   pageReady.value = false
 
   if (!ensureAuth(cachedRouteParams)) {
@@ -610,6 +632,10 @@ onShow(() => {
   if (isLoggedIn()) {
     void loadPageData()
   }
+})
+
+onUnmounted(() => {
+	pageDisposed = true
 })
 </script>
 

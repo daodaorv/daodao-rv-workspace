@@ -16,9 +16,9 @@
       <view class="form-row">
         <text class="label">续租天数</text>
         <view class="number-input">
-          <button class="num-btn" @tap="changeDays(-1)" :disabled="days <= 1">-</button>
+          <button class="num-btn" :tabindex="days <= 1 ? -1 : 0" @tap="changeDays(-1)" @keydown.enter.prevent="changeDays(-1)" :disabled="days <= 1">-</button>
           <text class="num-value">{{ days }}</text>
-          <button class="num-btn" @tap="changeDays(1)" :disabled="days >= 30">+</button>
+          <button class="num-btn" :tabindex="days >= 30 ? -1 : 0" @tap="changeDays(1)" @keydown.enter.prevent="changeDays(1)" :disabled="days >= 30">+</button>
         </view>
       </view>
       <view class="form-row">
@@ -30,7 +30,7 @@
     <view class="card price-section">
       <view class="price-row">
         <text class="label">续租日均价</text>
-        <text class="value">￥{{ orderInfo.dailyPrice }}</text>
+        <text class="value">{{ orderInfo.dailyPrice > 0 ? `￥${orderInfo.dailyPrice}` : '待试算' }}</text>
       </view>
       <view v-if="quoteError" class="tip quote-error">{{ quoteError }}</view>
       <view class="price-row total">
@@ -39,13 +39,13 @@
       </view>
       <view class="tip">
         <u-icon name="info" color="#FF9F29" size="14"></u-icon>
-        <text>支付成功后系统将自动确认续租，如无法续租将自动退款</text>
+        <text>提交后由门店人工核查档期并确认，确认后才可支付；确认后30分钟未支付申请自动作废</text>
       </view>
     </view>
 
     <view class="bottom-actions">
       <button class="ghost-btn" @tap="contactStore">联系门店</button>
-      <button class="primary-btn" @tap="goToPayment" :loading="submitting">立即支付续租费用</button>
+      <button class="primary-btn" tabindex="0" @tap="goToPayment" @keydown.enter.prevent="goToPayment" :loading="submitting">提交续租申请</button>
     </view>
   </view>
 </template>
@@ -125,6 +125,7 @@ const contactStore = () => {
 }
 
 const goToPayment = async () => {
+  if (submitting.value) return
   if (!orderInfo.value.orderId && !orderInfo.value.orderNo) {
     uni.showToast({ title: '缺少订单信息', icon: 'none' })
     return
@@ -143,11 +144,11 @@ const goToPayment = async () => {
   try {
     submitting.value = true
     uni.showLoading({ title: '提交中...' })
-    const result = await createRenewal(orderInfo.value.orderId, days.value)
+    await createRenewal(orderInfo.value.orderId, days.value)
     uni.hideLoading()
     uni.showModal({
       title: '续租申请已提交',
-      content: `已生成续租申请 ${result.extensionNo}，新的还车时间为 ${formatDateTime(result.newReturnTime)}。`,
+      content: '门店确认档期后，订单详情会显示待支付状态。请在确认后30分钟内完成支付。',
       showCancel: false,
       success: () => {
         uni.navigateBack()
@@ -174,7 +175,7 @@ const loadOrderInfo = async (orderId?: string) => {
         orderNo: payload.orderNo,
         returnTime: payload.returnTime,
         pickupTime: payload.pickupTime,
-        dailyPrice: resolveDailyPrice(payload),
+        dailyPrice: 0,
         storePhone: payload.pickupStore?.phone || payload.returnStore?.phone
       }
       await refreshRenewalQuote()
@@ -187,33 +188,7 @@ const loadOrderInfo = async (orderId?: string) => {
   }
 }
 
-const resolveDailyPrice = (payload: any) => {
-  if (typeof payload?.rentalPricing?.finalDailyPrice === 'number') {
-    return payload.rentalPricing.finalDailyPrice
-  }
-  if (typeof payload?.vehicle?.rentalPricing?.finalDailyPrice === 'number') {
-    return payload.vehicle.rentalPricing.finalDailyPrice
-  }
-  if (typeof payload?.amount?.dailyPrice === 'number') {
-    return payload.amount.dailyPrice
-  }
-  const pickup = payload?.pickupTime ? new Date(payload.pickupTime).getTime() : 0
-  const dropoff = payload?.returnTime ? new Date(payload.returnTime).getTime() : 0
-  const days =
-    pickup && dropoff && dropoff > pickup
-      ? Math.max(1, Math.round((dropoff - pickup) / (24 * 60 * 60 * 1000)))
-      : 1
-  const base =
-    payload?.vehicleFee ||
-    payload?.amount?.totalAmount ||
-    payload?.actualAmount ||
-    payload?.totalAmount ||
-    0
-  if (!base) return 0
-  return Number((base / days).toFixed(2))
-}
-
-onLoad((options: Record<string, any>) => {
+onLoad((options = {}) => {
   const decodeValue = (val?: string) => {
     if (!val) return ''
     try {
@@ -231,11 +206,9 @@ onLoad((options: Record<string, any>) => {
     orderNo: options.orderNo || '',
     returnTime: decodeValue(options.returnTime),
     pickupTime: decodeValue(options.pickupTime),
-    dailyPrice: Number(options.dailyPrice) || 0
+    dailyPrice: 0
   }
-  if (!orderInfo.value.returnTime || !orderInfo.value.dailyPrice) {
-    loadOrderInfo(orderInfo.value.orderId || orderInfo.value.orderNo)
-  }
+  void loadOrderInfo(orderInfo.value.orderId || orderInfo.value.orderNo)
 })
 
 const formatDateTime = (value?: string) => {

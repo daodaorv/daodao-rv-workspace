@@ -1,13 +1,24 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { buildTestApp } from './helpers/test-app.js'
 import { prisma } from '../src/lib/prisma.js'
+import type { Prisma } from '@prisma/client'
 
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs() })
 
+async function setWechatLoginConfig() {
+  const previous = await prisma.systemConfig.findUnique({ where: { category: 'wechat' } })
+  await prisma.systemConfig.upsert({ where: { category: 'wechat' },
+    create: { category: 'wechat', value: { appId: 'wx-contract-login', appSecret: 'contract-only-secret' } },
+    update: { value: { appId: 'wx-contract-login', appSecret: 'contract-only-secret' } } })
+  return async () => {
+    if (previous) await prisma.systemConfig.update({ where: { category: 'wechat' }, data: { value: previous.value as Prisma.InputJsonValue, updatedById: previous.updatedById } })
+    else await prisma.systemConfig.delete({ where: { category: 'wechat' } })
+  }
+}
+
 describe('platform login identity contract', () => {
   it('creates one real identity under concurrent login without a fabricated phone', async () => {
-    vi.stubEnv('WECHAT_MINIPROGRAM_APP_ID', 'wx-contract-login')
-    vi.stubEnv('WECHAT_MINIPROGRAM_APP_SECRET', 'contract-only-secret')
+    const restoreWechat = await setWechatLoginConfig()
     const openid = `contract-openid-${Date.now()}`
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ openid, unionid: 'contract-union' }))))
     const app = await buildTestApp()
@@ -28,6 +39,7 @@ describe('platform login identity contract', () => {
     } finally {
       await prisma.customerIdentity.deleteMany({ where: { channel: 'wechat', externalId: openid } })
       if (accountId) { await prisma.session.deleteMany({ where: { accountId } }); await prisma.account.delete({ where: { id: accountId } }) }
+      await restoreWechat()
       await app.close()
     }
   })
@@ -41,8 +53,7 @@ describe('platform login identity contract', () => {
   })
 
   it('returns a diagnosable 503 when the WeChat upstream cannot be reached', async () => {
-    vi.stubEnv('WECHAT_MINIPROGRAM_APP_ID', 'wx-contract-login')
-    vi.stubEnv('WECHAT_MINIPROGRAM_APP_SECRET', 'contract-only-secret')
+    const restoreWechat = await setWechatLoginConfig()
     vi.stubGlobal('fetch', vi.fn(async () => { throw Object.assign(new Error('connect EACCES'), { code: 'EACCES' }) }))
     const app = await buildTestApp()
     try {
@@ -50,6 +61,7 @@ describe('platform login identity contract', () => {
       expect(response.statusCode).toBe(503)
       expect(response.json()).toEqual({ code: 503, message: '微信服务暂时不可达，请稍后重试', data: null })
     } finally {
+      await restoreWechat()
       await app.close()
     }
   })

@@ -48,6 +48,7 @@ const createStoreSchema = z.object({
   storeType: z.enum(['direct', 'agency', 'partner']).default('direct'),
   ownerPartnerId: z.string().trim().min(1).max(80).nullable().optional(),
   supportsCrossStoreReturn: z.boolean().default(false),
+  rentalServiceFeeCents: z.coerce.number().int().min(0).default(0),
   name: z.string().trim().min(1).max(80),
   address: z.string().trim().min(1).max(200),
   phone: z.string().trim().min(1).max(40),
@@ -91,6 +92,7 @@ const updateStoreSchema = z.object({
   storeType: z.enum(['direct', 'agency', 'partner']).optional(),
   ownerPartnerId: z.string().trim().min(1).max(80).nullable().optional(),
   supportsCrossStoreReturn: z.boolean().optional(),
+  rentalServiceFeeCents: z.coerce.number().int().min(0).optional(),
   name: z.string().trim().min(1).max(80).optional(),
   address: z.string().trim().min(1).max(200).optional(),
   phone: z.string().trim().min(1).max(40).optional(),
@@ -358,8 +360,9 @@ function normalizeDefaultAssignees(value: unknown) {
   })
 }
 
-function normalizeStoreConfiguration(store: Pick<StoreWithRelations, 'mallViewingCapacity' | 'serviceCapabilities' | 'serviceFeeRules' | 'crossStoreReturnRules' | 'notificationReceivers' | 'defaultAssignees'>) {
+function normalizeStoreConfiguration(store: Pick<StoreWithRelations, 'mallViewingCapacity' | 'serviceCapabilities' | 'serviceFeeRules' | 'crossStoreReturnRules' | 'notificationReceivers' | 'defaultAssignees' | 'rentalServiceFeeCents'>) {
   return {
+    rentalServiceFeeCents: store.rentalServiceFeeCents,
     mallViewingCapacity: store.mallViewingCapacity,
     serviceCapabilities: normalizeServiceCapabilities(store.serviceCapabilities),
     serviceFeeRules: normalizeServiceFeeRules(store.serviceFeeRules),
@@ -704,12 +707,7 @@ export async function registerAdminStoreRoutes(app: FastifyInstance) {
   app.get('/v1/stores/configuration-options', { preHandler: [app.authenticate] }, async (request) => {
     ensurePcAdminUser(request)
     const scope = await getAdminDataScope(app, request)
-    const [activeValueFees, activeAccounts] = await Promise.all([
-      app.prisma.valueFee.findMany({
-        where: { businessLine: 'rental', scopeType: 'platform', status: 'active', code: { in: ['rental-store-service', 'rental-cross-store-return', 'store-service', 'cross-store-return'] } },
-        orderBy: [{ sort: 'asc' }, { updatedAt: 'desc' }]
-      }),
-      app.prisma.account.findMany({
+    const activeAccounts = await app.prisma.account.findMany({
         where: {
           status: 'active',
           userType: { in: ['pc_admin', 'mobile_admin'] }
@@ -724,9 +722,6 @@ export async function registerAdminStoreRoutes(app: FastifyInstance) {
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         take: 200
       })
-    ])
-    const serviceFees = activeValueFees.filter(item => item.code.includes('store-service'))
-    const crossStoreFee = activeValueFees.find(item => item.code.includes('cross-store-return'))
     const notificationAccounts = activeAccounts
       .filter((account) => account.userType === 'pc_admin')
       .map((account) => ({
@@ -750,10 +745,10 @@ export async function registerAdminStoreRoutes(app: FastifyInstance) {
 
     return success({
       storeFee: {
-        enabled: activeValueFees.length > 0,
-        serviceFeeRules: serviceFees.map(item => ({ code: item.code, name: item.name, amount: item.priceCents / 100, unit: item.pricingUnit, enabled: true, description: item.description ?? '' })),
-        crossStoreReturnRules: crossStoreFee ? { enabled: true, pricingMode: crossStoreFee.pricingUnit === 'per_km' ? 'distance' : 'fixed', baseFee: crossStoreFee.priceCents / 100, perKmFee: crossStoreFee.pricingUnit === 'per_km' ? crossStoreFee.priceCents / 100 : 0, freeDistanceKm: 0, description: crossStoreFee.description ?? '' } : { enabled: false, pricingMode: 'fixed', baseFee: 0, perKmFee: 0, freeDistanceKm: 0, description: '' },
-        description: '费用规则由增值费用中心按平台范围统一维护，全国门店共用。'
+        enabled: true,
+        serviceFeeRules: [],
+        crossStoreReturnRules: { enabled: true, pricingMode: 'distance', baseFee: 0, perKmFee: 0, freeDistanceKm: 0, description: '异地还车费用请到系统配置维护。' },
+        description: '门店服务费由门店收费设置维护；异地还车费由系统配置维护。'
       },
       notificationAccounts,
       assignees,
@@ -793,6 +788,7 @@ export async function registerAdminStoreRoutes(app: FastifyInstance) {
           storeType: body.storeType,
           ownerPartnerId,
           supportsCrossStoreReturn: body.supportsCrossStoreReturn,
+          rentalServiceFeeCents: body.rentalServiceFeeCents,
           name: body.name,
           address: body.address,
           phone: body.phone,
@@ -922,6 +918,7 @@ export async function registerAdminStoreRoutes(app: FastifyInstance) {
           ...(body.storeType !== undefined ? { storeType: body.storeType } : {}),
           ownerPartnerId,
           ...(body.supportsCrossStoreReturn !== undefined ? { supportsCrossStoreReturn: body.supportsCrossStoreReturn } : {}),
+          ...(body.rentalServiceFeeCents !== undefined ? { rentalServiceFeeCents: body.rentalServiceFeeCents } : {}),
         ...(body.name !== undefined ? { name: body.name } : {}),
           ...(body.address !== undefined ? { address: body.address } : {}),
           ...(body.phone !== undefined ? { phone: body.phone } : {}),

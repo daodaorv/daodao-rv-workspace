@@ -75,7 +75,7 @@ export function buildStructuredCompletionResult(task, input = {}) {
   }
 
   const isMobileInspection = MOBILE_INSPECTION_TASK_TYPES.has(taskType)
-  const source = input && typeof input === 'object' && !Array.isArray(input) ? input : {}
+  const source = input && typeof input === 'object' && !Array.isArray(input) ? /** @type {Record<string, unknown>} */ (input) : {}
   const summary = normalizeString(source.summary)
   const note = normalizeString(source.note)
   const assetIds = normalizePhotoList(source.assetIds)
@@ -180,7 +180,8 @@ export function buildAdvanceTaskAction(task, { getNextTaskStatusCode, getTaskSta
 }
 
 export function buildCompleteTaskAction(task, { getTaskTypeName }, completionInput) {
-  const taskTypeName = getTaskTypeName(task)
+  const label = getTaskTypeName(task)
+  const taskTypeName = label === '任务类型待核查' || label === '--' ? '现场任务' : label
   const completionResult = buildStructuredCompletionResult(task, completionInput)
   const summary = normalizeString(completionResult?.summary)
 

@@ -26,14 +26,20 @@ afterAll(async () => {
 it('preserves unclassified vehicles during price edits and validates explicit classification changes', async () => {
   const url = `/api/admin/v1/vehicles/${prefix}-broad/profile`
   const headers = { authorization: `Bearer ${token}` }
-  const priceEdit = await app.inject({ method: 'PATCH', url, headers, payload: { rentalBasePriceCents: 65000, reason: '测试调整价格' } })
-  expect(priceEdit.statusCode).toBe(200)
+  const profileEdit = await app.inject({ method: 'PATCH', url, headers, payload: { seats: 5, reason: '测试调整座位数' } })
+  expect(profileEdit.statusCode).toBe(200)
   expect((await prisma.vehicle.findUniqueOrThrow({ where: { id: `${prefix}-broad` } })).vehicleType).toBe('motorhome')
   const invalid = await app.inject({ method: 'PATCH', url, headers, payload: { vehicleType: '皮卡', reason: '测试拒绝模糊分类' } })
   expect(invalid.statusCode).toBe(400)
-  const valid = await app.inject({ method: 'PATCH', url, headers, payload: { vehicleType: 'D 型拖挂', reason: '测试明确分类' } })
+  const trailerProfile = await prisma.brandModelProfile.create({ data: {
+    brand: '测试车型', model: `${prefix}-D 型拖挂`, vehicleType: 'trailer_d',
+    rentalBasePriceCents: 68000, images: [], features: []
+  } })
+  const valid = await app.inject({ method: 'PATCH', url, headers, payload: { brandModelProfileId: trailerProfile.id, reason: '测试明确分类' } })
   expect(valid.statusCode).toBe(200)
   expect((await prisma.vehicle.findUniqueOrThrow({ where: { id: `${prefix}-broad` } })).vehicleType).toBe('trailer_d')
+  await prisma.vehicle.update({ where: { id: `${prefix}-broad` }, data: { brandModelProfileId: null } })
+  await prisma.brandModelProfile.delete({ where: { id: trailerProfile.id } })
 })
 
 it('filters by the precise type across codes and explicit legacy aliases without guessing broad categories', async () => {

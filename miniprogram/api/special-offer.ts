@@ -10,6 +10,8 @@ import {
 } from '@/utils/special-offer'
 
 interface SpecialOfferOrderPayload {
+  rentalNoticeVersion: string
+  rentalNoticeAccepted: true
   offerId: string
   pickupDate: string
   pickupTime?: string
@@ -22,7 +24,7 @@ interface SpecialOfferOrderPayload {
     name: string
     phone: string
     idCard?: string
-    driverLicense?: string
+    ocrToken: string
   }
 }
 
@@ -45,7 +47,7 @@ interface SpecialOfferOrderResult {
 }
 
 export async function calculateSpecialOfferQuote(payload: Pick<SpecialOfferOrderPayload, 'offerId' | 'pickupDate' | 'pickupTime' | 'insuranceType' | 'selectedServices' | 'couponCode'>) {
-  const response = await request<{ packageFee: number; insuranceFee: number; serviceFee: number; discount: number; totalAmount: number }>({
+  const response = await request<{ packageFee: number; insuranceFee: number; serviceFee: number; discount: number; totalAmount: number; vehicleDepositAmount: number; violationDepositAmount: number }>({
     url: '/v1/special-offers/calculate-price', method: 'POST', data: payload
   })
   return response.data

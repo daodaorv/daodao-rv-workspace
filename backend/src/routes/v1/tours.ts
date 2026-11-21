@@ -2,7 +2,6 @@ import { createOnlinePayment, clientPaymentParams, lockPaymentBusiness, refreshO
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { success } from '../../lib/response.js'
-import { evaluateAccountOrderCreationRisk } from '../../services/account-risk-service.js'
 import {
   calculateTourBookingAmounts,
   createTourBooking,
@@ -13,6 +12,7 @@ import {
   resolveCatalogServiceItems
 } from '../../services/tour-service.js'
 import { applyWalletTourBookingPayment, centsToYuan, yuanToCents } from '../../services/wallet-service.js'
+import { verifyPaymentPassword } from '../../services/payment-password-service.js'
 
 const listToursQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
@@ -91,7 +91,8 @@ const cancelBookingSchema = z.object({
 const createPaymentSchema = z.object({
   authCode: z.string().trim().min(1).max(512).optional(),
   paymentMethod: z.string().trim().min(1),
-  amount: z.coerce.number().positive()
+  amount: z.coerce.number().positive(),
+  paymentPassword: z.string().optional()
 })
 
 function isAdminUser(request: { user: { userType: string } }) {
@@ -445,14 +446,6 @@ export async function registerTourRoutes(app: FastifyInstance) {
   app.post('/v1/tours/bookings', { preHandler: [app.authenticate], config: { rateLimit: { max: 60, timeWindow: '1 minute' } } }, async (request, reply) => {
     try {
       const body = createBookingSchema.parse(request.body)
-      const riskGate = await evaluateAccountOrderCreationRisk(app.prisma, request.user.sub)
-      if (!riskGate.allowed) {
-        return reply.status(riskGate.statusCode).send({
-          code: riskGate.statusCode,
-          message: riskGate.message,
-          data: null
-        })
-      }
 
       const booking = await app.prisma.$transaction((tx) =>
         createTourBooking(tx, {
@@ -599,6 +592,7 @@ export async function registerTourRoutes(app: FastifyInstance) {
     }
 
     if (paymentMethod === 'balance') {
+      await verifyPaymentPassword(app.prisma, request.user.sub, body.paymentPassword ?? '')
       try {
         const payment = await app.prisma.$transaction(async (tx) => {
           await lockPaymentBusiness(tx, 'tour', result.booking.id, true)

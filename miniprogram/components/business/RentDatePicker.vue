@@ -36,10 +36,17 @@
           </view>
         </view>
 
+        <view v-if="holidayNotice" class="holiday-notice">
+          <text>{{ holidayNotice }}</text>
+          <text class="holiday-notice__refresh" @tap.stop="loadHolidayDays">刷新</text>
+        </view>
+
         <scroll-view scroll-y class="calendar-scroll">
           <view class="calendar-container">
             <view v-for="month in calendarData" :key="`${month.year}-${month.month}`" class="month-block">
-              <view class="month-title">{{ month.year }}年 {{ month.month }}月</view>
+              <view class="month-title">
+                <text>{{ month.year }}年 {{ month.month }}月</text>
+              </view>
 
               <view class="weekdays">
                 <text v-for="weekday in weekdays" :key="weekday" class="weekday">{{ weekday }}</text>
@@ -62,6 +69,7 @@
                 >
                   <view v-if="day.date" class="day-content">
                     <text class="day-number">{{ day.day }}</text>
+                    <text v-if="holidayDayLabel(holidayDays[day.date])" class="day-holiday" :class="{ 'day-holiday--makeup': holidayDays[day.date]?.kind === 'makeup_workday' }">{{ holidayDayLabel(holidayDays[day.date]) }}</text>
                     <text v-if="isStartDate(day)" class="day-tag">{{ pickupLabelText }}</text>
                     <text v-else-if="isEndDate(day)" class="day-tag">{{ returnLabelText }}</text>
                   </view>
@@ -101,6 +109,8 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import dayjs from 'dayjs'
 import { logger } from '@/utils/logger'
+import { getHolidayCalendar } from '@/api/holiday'
+import { holidayDayLabel, holidayDayMap, type HolidayDay } from '@/utils/holiday'
 
 interface DayCell {
   date: string
@@ -150,6 +160,9 @@ const emit = defineEmits<{
 const weekdays = ['日', '一', '二', '三', '四', '五', '六']
 const show = ref(false)
 const calendarData = ref<MonthData[]>([])
+const holidayDays = ref<Record<string, HolidayDay>>({})
+const holidayNotice = ref('')
+let holidayRequestVersion = 0
 const timeList = ref<string[]>([])
 
 const tempPickupDate = ref('')
@@ -184,7 +197,7 @@ function initCalendar() {
   const today = dayjs()
   const months: MonthData[] = []
 
-  for (let monthIndex = 0; monthIndex < 6; monthIndex += 1) {
+  for (let monthIndex = 0; monthIndex < 18; monthIndex += 1) {
     const current = today.add(monthIndex, 'month')
     const year = current.year()
     const month = current.month() + 1
@@ -219,6 +232,24 @@ function initTimeList() {
     times.push(`${hour.toString().padStart(2, '0')}:00`)
   }
   timeList.value = times
+}
+
+async function loadHolidayDays() {
+  const version = ++holidayRequestVersion
+  const dates = calendarData.value.flatMap((month) => month.days.map((day) => day.date)).filter(Boolean)
+  if (!dates.length) return
+  try {
+    const calendar = await getHolidayCalendar(dates[0], dates[dates.length - 1])
+    if (version !== holidayRequestVersion) return
+    holidayDays.value = holidayDayMap(calendar.days)
+    const nextHoliday = calendar.days.find((day) => day.kind === 'holiday' && day.date >= dayjs().format('YYYY-MM-DD'))
+    holidayNotice.value = nextHoliday ? `近期节假日：${dayjs(nextHoliday.date).format('M月D日')} ${nextHoliday.holidayName || '放假'}` : ''
+  } catch (error) {
+    if (version !== holidayRequestVersion) return
+    holidayDays.value = {}
+    holidayNotice.value = ''
+    logger.error('加载节假日信息失败', error)
+  }
 }
 
 function formatDate(date: string) {
@@ -281,6 +312,8 @@ function open(pickupDate?: string, returnDate?: string, time?: string) {
   tempReturnDate.value = returnDate || ''
   tempTime.value = time || props.defaultTime
   show.value = true
+  initCalendar()
+  void loadHolidayDays()
 }
 
 function close() {
@@ -451,6 +484,21 @@ defineExpose({
   padding: 0 32rpx 24rpx;
 }
 
+.holiday-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12rpx;
+  padding: 10rpx 32rpx;
+  color: #ad6800;
+  font-size: 22rpx;
+}
+
+.holiday-notice__refresh {
+  flex-shrink: 0;
+  color: #ff9f29;
+}
+
 .month-block {
   margin-bottom: 36rpx;
 }
@@ -485,7 +533,7 @@ defineExpose({
 
 .day-cell {
   display: flex;
-  height: 88rpx;
+  min-height: 104rpx;
   align-items: center;
   justify-content: center;
   position: relative;
@@ -536,6 +584,25 @@ defineExpose({
 .day-tag {
   margin-top: 4rpx;
   font-size: 20rpx;
+}
+
+.day-holiday {
+  max-width: 100%;
+  margin-top: 2rpx;
+  overflow: hidden;
+  color: #d46b08;
+  font-size: 18rpx;
+  line-height: 22rpx;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.day-holiday--makeup {
+  color: #2872a8;
+}
+
+.day-cell.selected .day-holiday {
+  color: #ffffff;
 }
 
 .time-section {

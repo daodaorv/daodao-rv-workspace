@@ -106,10 +106,10 @@ async function loadData() {
 
     stats.value = statsPayload.data || stats.value
     projects.value = Array.isArray(projectPayload.data)
-      ? projectPayload.data.map((item) => normalizeCrowdfundingProject(item as Record<string, unknown>))
+      ? projectPayload.data.map((item) => normalizeCrowdfundingProject(item))
       : []
     shares.value = Array.isArray(sharePayload.data)
-      ? sharePayload.data.map((item) => normalizeCrowdfundingShare(item as Record<string, unknown>))
+      ? sharePayload.data.map((item) => normalizeCrowdfundingShare(item))
       : []
   } catch (error) {
     logger.error('加载我的众筹失败', error)

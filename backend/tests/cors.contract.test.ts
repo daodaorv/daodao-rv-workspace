@@ -3,10 +3,11 @@ import { buildApp } from '../src/app.js'
 import { getConfig } from '../src/config.js'
 
 let app: Awaited<ReturnType<typeof buildApp>>
+const consoleOrigin = 'http://127.0.0.1:5175'
 
 describe('cors contract', () => {
   beforeAll(async () => {
-    app = await buildApp(getConfig())
+    app = await buildApp({ ...getConfig(), corsAllowedOrigins: [consoleOrigin] })
   })
 
   afterAll(async () => {
@@ -18,14 +19,14 @@ describe('cors contract', () => {
       method: 'OPTIONS',
       url: '/api/admin/v1/fulfillment/tasks/task-test/assign',
       headers: {
-        origin: 'http://127.0.0.1:5173',
+        origin: consoleOrigin,
         'access-control-request-method': 'PUT',
         'access-control-request-headers': 'authorization,content-type'
       }
     })
 
     expect(response.statusCode).toBe(204)
-    expect(response.headers['access-control-allow-origin']).toBe('http://127.0.0.1:5173')
+    expect(response.headers['access-control-allow-origin']).toBe(consoleOrigin)
     expect(response.headers['access-control-allow-credentials']).toBe('true')
     expect(response.headers['access-control-allow-headers']).toContain('authorization')
     expect(response.headers['access-control-allow-headers']).toContain('content-type')

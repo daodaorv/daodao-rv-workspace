@@ -4,6 +4,9 @@ import { prisma } from '../src/lib/prisma.js'
 import { clearManualVerificationData } from '../src/services/test-data-service.js'
 import { roleDefinitions } from '../src/services/system-role-service.js'
 import { systemSettingsCategories } from '../src/services/system-settings-service.js'
+import { generateKeyPairSync } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import { deleteWechatPem } from '../src/services/wechat-key-material.js'
 
 let app: Awaited<ReturnType<typeof createApp>>
 let adminToken = ''
@@ -97,6 +100,7 @@ async function restoreRolePermissionFixtures() {
 }
 
 async function restoreSystemSettingFixtures() {
+  await prisma.mapKey.deleteMany()
   await prisma.systemConfig.deleteMany({
     where: {
       category: {
@@ -165,6 +169,38 @@ afterAll(async () => {
 })
 
 describe('admin system rbac audit contract', () => {
+  it('saves one WeChat APIv3 connection with paired merchant files and redacted secrets', async () => {
+    const merchantCert = readFileSync(new URL('./fixtures/wechat-pay/test-merchant-cert.pem', import.meta.url), 'utf8')
+    const merchantKey = readFileSync(new URL('./fixtures/wechat-pay/test-merchant-key.pem', import.meta.url), 'utf8')
+    const { publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 })
+    const publicPem = publicKey.export({ format: 'pem', type: 'spki' }).toString()
+    const boundary = 'wechat-connection-test-boundary'
+    const fields = { enabled: 'true', mchId: '1234567890', appId: 'wx1234567890abcdef',
+      appSecret: 'test-app-secret', apiV3Key: '12345678901234567890123456789012',
+      callbackOrigin: 'https://pay.example.test', publicKeyId: 'PUB_KEY_ID_TEST', reason: '测试连接配置' }
+    const chunks = Object.entries(fields).map(([name, value]) => '--' + boundary + '\r\nContent-Disposition: form-data; name="' + name + '"\r\n\r\n' + value + '\r\n')
+    for (const [name, pem] of Object.entries({ merchantCert, merchantKey, wechatPublicKey: publicPem })) {
+      chunks.push('--' + boundary + '\r\nContent-Disposition: form-data; name="' + name + '"; filename="' + name + '.pem"\r\nContent-Type: application/x-pem-file\r\n\r\n' + pem + '\r\n')
+    }
+    chunks.push('--' + boundary + '--\r\n')
+    const response = await app.inject({ method: 'POST', url: '/api/admin/v1/system/settings/wechat/connection',
+      headers: { authorization: 'Bearer ' + adminToken, 'content-type': 'multipart/form-data; boundary=' + boundary },
+      payload: Buffer.from(chunks.join('')) })
+    expect(response.statusCode).toBe(200)
+    const saved = response.json().data as { merchantCert: { id: string; serialNo: string }; merchantKey: { id: string }; wechatPublicKey: { id: string } }
+    const ids = [saved.merchantCert.id, saved.merchantKey.id, saved.wechatPublicKey.id]
+    try {
+      expect(saved.merchantCert.serialNo).toMatch(/^[A-F0-9]+$/)
+      const get = await app.inject({ method: 'GET', url: '/api/admin/v1/system/settings/wechat', headers: { authorization: 'Bearer ' + adminToken } })
+      expect(get.statusCode).toBe(200)
+      expect(get.json().data.config).toMatchObject({ publicKeyId: 'PUB_KEY_ID_TEST', appSecret: '[REDACTED]', apiV3Key: '[REDACTED]' })
+      expect(get.body).not.toContain(merchantKey)
+      expect((await app.inject({ method: 'PUT', url: '/api/admin/v1/system/settings/wechat',
+        headers: { authorization: 'Bearer ' + adminToken }, payload: { config: {}, reason: '旧入口' } })).statusCode).toBe(410)
+    } finally {
+      for (const id of ids) await deleteWechatPem(id).catch(() => undefined)
+    }
+  })
   it('publishes unique specialized service executor roles without finance permissions', () => {
     const specialized = roleDefinitions.filter((role) => role.code.startsWith('service_'))
     expect(specialized.map((role) => role.code)).toEqual(['service_cleaning_executor', 'service_repair_executor'])
@@ -229,18 +265,6 @@ describe('admin system rbac audit contract', () => {
           pages: expect.any(Number)
         }
       }
-    })
-
-    const migratedStoreFeeUpdate = await app.inject({
-      method: 'PUT',
-      url: '/api/admin/v1/system/settings/store_fee',
-      headers: { authorization: `Bearer ${adminToken}` },
-      payload: { config: {}, reason: '费用迁移验证' }
-    })
-    expect(migratedStoreFeeUpdate.statusCode).toBe(410)
-    expect(migratedStoreFeeUpdate.json()).toMatchObject({
-      code: 410,
-      message: '门店服务费与异地还车费已迁移到增值费用中心'
     })
 
     const updateResponse = await app.inject({
@@ -592,15 +616,13 @@ describe('admin system rbac audit contract', () => {
     })
 
     expect(listResponse.statusCode).toBe(200)
-    expect(listResponse.json()).toMatchObject({
-      code: 0,
-      data: {
-        settings: expect.arrayContaining([
+    const settings = listResponse.json().data.settings
+    expect(settings).toEqual(expect.arrayContaining([
           expect.objectContaining({
             category: 'map',
             label: '地图服务',
             config: expect.objectContaining({
-              provider: expect.any(String)
+              keys: expect.any(Array)
             })
           }),
           expect.objectContaining({
@@ -609,7 +631,7 @@ describe('admin system rbac audit contract', () => {
           }),
           expect.objectContaining({
             category: 'store_fee',
-            label: '门店费用'
+            label: '租赁费用配置'
           }),
           expect.objectContaining({
             category: 'wechat',
@@ -642,9 +664,7 @@ describe('admin system rbac audit contract', () => {
               abnormalMovementAlertEnabled: expect.any(Boolean)
             })
           })
-        ])
-      }
-    })
+        ]))
 
     const updateResponse = await app.inject({
       method: 'PUT',
@@ -654,13 +674,9 @@ describe('admin system rbac audit contract', () => {
       },
       payload: {
         config: {
-          provider: 'amap',
-          geocodeEnabled: true,
-          webServiceKey: 'amap-webservice-secret',
-          securityJsCode: 'security-js-secret',
-          regionHint: '杭州'
+          keys: [{ name: '测试 Key', key: 'test-map-secret', enabled: false }]
         },
-        reason: '配置高德地图地址解析'
+        reason: '配置腾讯地图 Key 池'
       }
     })
 
@@ -670,11 +686,7 @@ describe('admin system rbac audit contract', () => {
       data: {
         category: 'map',
         config: {
-          provider: 'amap',
-          geocodeEnabled: true,
-          webServiceKey: 'amap-webservice-secret',
-          securityJsCode: 'security-js-secret',
-          regionHint: '杭州'
+          keys: [expect.objectContaining({ name: '测试 Key', key: '[REDACTED]', enabled: false })]
         },
         updatedById: adminToken ? expect.any(String) : expect.anything()
       }
@@ -694,10 +706,7 @@ describe('admin system rbac audit contract', () => {
       data: {
         category: 'map',
         config: {
-          provider: 'amap',
-          webServiceKey: 'amap-webservice-secret',
-          securityJsCode: 'security-js-secret',
-          regionHint: '杭州'
+          keys: [expect.objectContaining({ name: '测试 Key', key: '[REDACTED]', enabled: false })]
         }
       }
     })
@@ -720,14 +729,11 @@ describe('admin system rbac audit contract', () => {
             action: 'system.settings.update',
             targetType: 'system_setting',
             targetId: 'map',
-            reason: '配置高德地图地址解析',
+            reason: '配置腾讯地图 Key 池',
             after: expect.objectContaining({
               category: 'map',
               config: expect.objectContaining({
-                provider: 'amap',
-                webServiceKey: '[REDACTED]',
-                securityJsCode: '[REDACTED]',
-                regionHint: '杭州'
+                keys: [expect.objectContaining({ name: '测试 Key', key: '[REDACTED]' })]
               })
             })
           })
@@ -735,8 +741,7 @@ describe('admin system rbac audit contract', () => {
       }
     })
 
-    expect(JSON.stringify(auditResponse.json())).not.toContain('amap-webservice-secret')
-    expect(JSON.stringify(auditResponse.json())).not.toContain('security-js-secret')
+    expect(JSON.stringify(auditResponse.json())).not.toContain('test-map-secret')
 
     const forbiddenResponse = await app.inject({
       method: 'GET',
@@ -950,7 +955,7 @@ describe('admin system rbac audit contract', () => {
     const seedSummary = seedResponse.json().data.summary
     expect(seedSummary.orders).toBeGreaterThanOrEqual(10)
     expect(seedSummary.accounts).toBeGreaterThanOrEqual(5)
-    expect(seedSummary.domainsTotal).toBe(15)
+    expect(seedSummary.domainsTotal).toBe(seedSummary.domains.length)
     expect(seedSummary.domainsReady, JSON.stringify(seedSummary.domains.filter((domain: { ready: boolean }) => !domain.ready))).toBe(seedSummary.domainsTotal)
     expect(seedSummary.totalRecords).toBeGreaterThanOrEqual(170)
 

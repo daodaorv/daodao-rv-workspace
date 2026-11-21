@@ -101,7 +101,7 @@ onLoad((options) => {
 async function loadDetail() {
   try {
     const payload = await getCrowdfundingModelDetail(modelId.value)
-    model.value = normalizeCrowdfundingModelSummary(payload.data as Record<string, unknown>)
+    model.value = normalizeCrowdfundingModelSummary(payload.data)
   } catch (error) {
     logger.error('加载众筹车型详情失败', error)
     uni.showToast({

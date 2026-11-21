@@ -68,11 +68,27 @@ test('required mobile smoke rejects an identity mismatch from a ready backend', 
 })
 
 test('required mobile smoke accepts the matching isolated backend identity', async () => {
-  await withBackend((request, response) => {
+  const writes = []
+  const fee = { id: 'fixture-fee', version: 4, code: 'test-fee', name: '测试费用', businessLine: 'rental', feeType: 'service', pricingUnit: 'per_order', priceCents: 100 }
+  await withBackend(async (request, response) => {
     response.setHeader('content-type', 'application/json')
     if (request.url === '/ready') return response.end(JSON.stringify({ ready: true }))
     if (request.url === '/ready/identity' && request.headers['x-isolated-test-token'] === 'isolated-test') {
       return response.end(JSON.stringify({ data: { databaseName: 'daodao_test_run_smoke123' } }))
+    }
+    if (request.method === 'POST' && request.url === '/api/v1/auth/login') {
+      return response.end(JSON.stringify({ data: { token: 'fixture-access' } }))
+    }
+    if (request.method === 'GET' && request.url.startsWith('/api/ops/v1/value-fees?')) {
+      response.statusCode = request.headers.authorization === 'Bearer fixture-access' ? 200 : 401
+      return response.end(JSON.stringify({ data: { items: [fee] } }))
+    }
+    if (request.method === 'PATCH' && request.url === '/api/ops/v1/value-fees/fixture-fee' && request.headers.authorization === 'Bearer fixture-access') {
+      const chunks = []
+      for await (const chunk of request) chunks.push(chunk)
+      writes.push(JSON.parse(Buffer.concat(chunks).toString()))
+      response.statusCode = writes.length === 1 ? 200 : 409
+      return response.end('{}')
     }
     response.statusCode = 403
     response.end('{}')
@@ -86,5 +102,9 @@ test('required mobile smoke accepts the matching isolated backend identity', asy
     })
     assert.equal(result.code, 0, result.stderr)
     assert.match(result.stdout, /daodao_test_run_smoke123/)
+    assert.deepEqual(writes.map(({ version, code, priceCents }) => ({ version, code, priceCents })), [
+      { version: fee.version, code: fee.code, priceCents: fee.priceCents },
+      { version: fee.version, code: fee.code, priceCents: fee.priceCents }
+    ])
   })
 })

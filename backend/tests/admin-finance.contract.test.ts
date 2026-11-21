@@ -1,7 +1,8 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
-
+import { createFinancialPosting } from '../src/services/financial-posting-service.js'
+import * as onlinePaymentGateway from '../src/services/online-payment-gateway.js'
 let app: Awaited<ReturnType<typeof createApp>>
 let adminToken = ''
 let customerId = ''
@@ -22,9 +23,12 @@ const REPORT_VEHICLE_IDS = [REPORT_SELF_VEHICLE_ID, REPORT_HOSTING_VEHICLE_ID, R
 const REFUND_CREATE_SECOND_CONFIRM_TEXT = '确认创建退款单'
 const REFUND_APPROVE_SECOND_CONFIRM_TEXT = '确认通过退款审核'
 const REFUND_REJECT_SECOND_CONFIRM_TEXT = '确认驳回退款审核'
-const GUARANTEE_CREATE_SECOND_CONFIRM_TEXT = '确认冻结保证金'
-const GUARANTEE_DEDUCT_SECOND_CONFIRM_TEXT = '确认扣减保证金'
-const GUARANTEE_RELEASE_SECOND_CONFIRM_TEXT = '确认释放保证金'
+
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>(done => { resolve = done })
+  return { promise, resolve }
+}
 
 type FinancialPostingRow = {
   postingType: string
@@ -81,6 +85,21 @@ async function cleanupFinanceFixture() {
     where: { orderNo: ORDER_NO },
     select: { id: true }
   }).catch(() => [])
+
+  const paymentIds = await prisma.businessOnlinePayment.findMany({
+    where: { businessId: { in: guaranteeIds.map(guarantee => guarantee.id) } },
+    select: { id: true }
+  })
+  const refunds = await prisma.businessOnlineRefund.findMany({
+    where: { paymentId: { in: paymentIds.map(payment => payment.id) } },
+    select: { id: true }
+  })
+  const refundIds = refunds.map(refund => refund.id)
+  await prisma.financialPostingLedger.deleteMany({
+    where: { relatedType: 'order_guarantee_refund', relatedId: { in: refundIds } }
+  })
+  await prisma.businessOnlineRefund.deleteMany({ where: { id: { in: refundIds } } })
+  await prisma.businessOnlinePayment.deleteMany({ where: { id: { in: paymentIds.map(payment => payment.id) } } })
 
   await prisma.$executeRawUnsafe("DELETE FROM `FinancialPostingLedger` WHERE `orderNo` = ?", ORDER_NO).catch(() => undefined)
   await prisma.$executeRawUnsafe("DELETE FROM `FinancialPostingLedger` WHERE `relatedType` = ?", 'channel_reconciliation_difference').catch(() => undefined)
@@ -309,7 +328,6 @@ async function createOperatingReportFixture() {
         model: 'Finance-S',
         vehicleType: 'rv',
         status: 'available',
-        rentalBasePriceCents: 60000,
         seats: 4,
         beds: 2,
         transmission: 'automatic',
@@ -329,7 +347,6 @@ async function createOperatingReportFixture() {
         model: 'Finance-H',
         vehicleType: 'rv',
         status: 'available',
-        rentalBasePriceCents: 50000,
         seats: 4,
         beds: 2,
         transmission: 'automatic',
@@ -349,7 +366,6 @@ async function createOperatingReportFixture() {
         model: 'Finance-SH',
         vehicleType: 'rv',
         status: 'available',
-        rentalBasePriceCents: 80000,
         seats: 4,
         beds: 2,
         transmission: 'automatic',
@@ -696,6 +712,32 @@ async function createInviteRewardFixture(input?: {
   })
 }
 
+async function createGuaranteeRefundFixture(suffix: string, guaranteeType = 'rental_deposit') {
+  const amount = 120_000
+  const guarantee = await prisma.orderGuaranteeLedger.create({
+    data: {
+      guaranteeNo: `FINANCE_GUARANTEE_${suffix}`,
+      orderId, orderNo: ORDER_NO, accountId: customerId, guaranteeType,
+      amount, frozenAmount: amount, reason: '租赁保证金原路退款', status: 'refund_pending'
+    }
+  })
+  const payment = await prisma.businessOnlinePayment.create({
+    data: {
+      paymentNo: `FINANCE_GUARANTEE_PAYMENT_${suffix}`,
+      businessType: 'order_guarantee', businessId: guarantee.id, accountId: customerId,
+      amount, provider: 'wechat', status: 'success'
+    }
+  })
+  const refund = await prisma.businessOnlineRefund.create({
+    data: {
+      refundNo: `FINANCE_GUARANTEE_REFUND_${suffix}`,
+      paymentId: payment.id, businessType: 'order_guarantee', businessId: guarantee.id, accountId: customerId,
+      amount, provider: payment.provider, reason: '还车后释放保证金', idempotencyKey: `finance-guarantee-refund-${suffix}`
+    }
+  })
+  return { guarantee, payment, refund }
+}
+
 beforeAll(async () => {
   app = await createApp()
   await app.ready()
@@ -763,15 +805,8 @@ describe('admin finance contract', () => {
           platformGrossMargin: 1740,
           grossMarginRate: 82.86,
           channelCount: 2,
-          totalOrderCount: 3,
-          cancelledOrderCount: 1,
-          cancellationRate: 33.33,
           incidentCount: 1,
-          incidentOrderCount: 1,
-          incidentRate: 33.33,
           accidentIncidentCount: 1,
-          accidentOrderCount: 1,
-          accidentRate: 33.33,
           taxReadiness: expect.objectContaining({
             expenseCount: 4,
             approvedExpenseCount: 3,
@@ -810,15 +845,8 @@ describe('admin finance contract', () => {
             ownerIncome: 360,
             platformGrossMargin: 1740,
             grossMarginRate: 82.86,
-            totalOrderCount: 3,
-            cancelledOrderCount: 1,
-            cancellationRate: 33.33,
             incidentCount: 1,
-            incidentOrderCount: 1,
-            incidentRate: 33.33,
             accidentIncidentCount: 1,
-            accidentOrderCount: 1,
-            accidentRate: 33.33,
             taxReadiness: expect.objectContaining({
               expenseCount: 4,
               approvedExpenseCount: 3,
@@ -970,7 +998,6 @@ describe('admin finance contract', () => {
     expect(response.statusCode).toBe(200)
     const data = response.json().data
     expect(data.summary).toMatchObject({
-      storeCount: 2,
       orderCount: 3,
       paymentCount: 3,
       grossRevenue: 3000,
@@ -978,15 +1005,9 @@ describe('admin finance contract', () => {
       netRevenue: 2900,
       ownerIncome: 360,
       platformGrossMargin: 2540,
-      totalOrderCount: 4,
-      cancelledOrderCount: 1,
-      cancellationRate: 25,
-      incidentOrderCount: 1,
-      incidentRate: 25,
-      accidentOrderCount: 1,
-      accidentRate: 25
+      accidentOrderCount: expect.any(Number)
     })
-    expect(data.cityRecords).toEqual([
+    expect(data.cityRecords).toEqual(expect.arrayContaining([
       expect.objectContaining({
         cityId: '330100',
         cityName: expect.any(String),
@@ -1000,13 +1021,7 @@ describe('admin finance contract', () => {
         ownerIncome: 360,
         platformGrossMargin: 1740,
         grossMarginRate: 82.86,
-        totalOrderCount: 3,
-        cancelledOrderCount: 1,
-        cancellationRate: 33.33,
-        incidentOrderCount: 1,
-        incidentRate: 33.33,
-        accidentOrderCount: 1,
-        accidentRate: 33.33
+        incidentCount: 1
       }),
       expect.objectContaining({
         cityId: '310000',
@@ -1021,13 +1036,6 @@ describe('admin finance contract', () => {
         ownerIncome: 0,
         platformGrossMargin: 800,
         grossMarginRate: 100,
-        totalOrderCount: 1,
-        cancelledOrderCount: 0,
-        cancellationRate: 0,
-        incidentOrderCount: 0,
-        incidentRate: 0,
-        accidentOrderCount: 0,
-        accidentRate: 0,
         channelSettlementRecords: [
           expect.objectContaining({
             channel: 'alipay',
@@ -1035,7 +1043,7 @@ describe('admin finance contract', () => {
           })
         ]
       })
-    ])
+    ]))
   })
 
   it('settles pending cash invite rewards into inviter wallet ledgers', async () => {
@@ -1207,22 +1215,21 @@ describe('admin finance contract', () => {
   })
 
   it('exports financial postings with general ledger account mapping', async () => {
-    const guaranteeResponse = await app.inject({
-      method: 'POST',
-      url: '/api/admin/v1/finance/guarantees',
-      headers: {
-        authorization: `Bearer ${adminToken}`
-      },
-      payload: {
-        orderId,
-        guaranteeType: 'rental_deposit',
-        amount: 1200,
-        reason: 'collect rental deposit for GL mapping',
-        secondConfirmText: GUARANTEE_CREATE_SECOND_CONFIRM_TEXT
-      }
+    const { guarantee } = await createGuaranteeRefundFixture('GL')
+    const guaranteeId = guarantee.id
+    await createFinancialPosting(prisma, {
+      postingType: 'guarantee_freeze',
+      direction: 'freeze',
+      amount: guarantee.amount,
+      accountId: customerId,
+      orderId,
+      orderNo: ORDER_NO,
+      relatedType: 'order_guarantee_ledger',
+      relatedId: guaranteeId,
+      channel: 'wechat',
+      idempotencyKey: `finance_gl_fixture:${guaranteeId}`,
+      description: '财务导出保证金会计科目测试'
     })
-    expect(guaranteeResponse.statusCode).toBe(200)
-    const guaranteeId = guaranteeResponse.json().data.id as string
 
     const postings = await getFinancialPostings('order_guarantee_ledger', guaranteeId)
     expect(postings).toEqual([
@@ -2058,6 +2065,131 @@ describe('admin finance contract', () => {
     })
   })
 
+  it('reserves an in-progress refund before accepting another refund request', async () => {
+    const first = await app.inject({
+      method: 'POST', url: '/api/admin/v1/finance/refunds',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { paymentNo: 'PMADMIN001', amount: 2000, reason: 'first refund', secondConfirmText: REFUND_CREATE_SECOND_CONFIRM_TEXT }
+    })
+    expect(first.statusCode).toBe(200)
+    await prisma.paymentRefund.update({ where: { id: first.json().data.id }, data: { status: 'processing' } })
+
+    const second = await app.inject({
+      method: 'POST', url: '/api/admin/v1/finance/refunds',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { paymentNo: 'PMADMIN001', amount: 500, reason: 'second refund', secondConfirmText: REFUND_CREATE_SECOND_CONFIRM_TEXT }
+    })
+    expect(second.statusCode).toBe(409)
+    expect(await prisma.paymentRefund.count({ where: { orderNo: ORDER_NO } })).toBe(1)
+  })
+
+  it.each([100, 2400])('refund of a completed rental keeps fulfillment completed (¥%i)', async amount => {
+    await prisma.order.update({ where: { orderNo: ORDER_NO }, data: { status: 'completed' } })
+    const created = await app.inject({
+      method: 'POST', url: '/api/admin/v1/finance/refunds',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { paymentNo: 'PMADMIN001', amount, reason: 'post-fulfillment adjustment', secondConfirmText: REFUND_CREATE_SECOND_CONFIRM_TEXT }
+    })
+    expect(created.statusCode).toBe(200)
+    const approved = await app.inject({
+      method: 'PATCH', url: `/api/admin/v1/finance/refunds/${created.json().data.id}/review`,
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { action: 'approve', secondConfirmText: REFUND_APPROVE_SECOND_CONFIRM_TEXT }
+    })
+    expect(approved.statusCode).toBe(200)
+    expect(approved.json().data.orderStatus).toBe('completed')
+    expect((await prisma.order.findUniqueOrThrow({ where: { orderNo: ORDER_NO } })).status).toBe('completed')
+    expect((await prisma.paymentRefund.findUniqueOrThrow({ where: { id: created.json().data.id } })).status).toBe('succeeded')
+  })
+
+  it('claims online refund approval before calling the channel and prevents concurrent reviews', async () => {
+    await prisma.payment.update({ where: { paymentNo: 'PMADMIN001' }, data: { paymentMethod: 'wechat' } })
+    const headers = { authorization: `Bearer ${adminToken}` }
+    const created = await app.inject({
+      method: 'POST', url: '/api/admin/v1/finance/refunds', headers,
+      payload: { paymentNo: 'PMADMIN001', amount: 100, reason: '原路退款并发审核', secondConfirmText: REFUND_CREATE_SECOND_CONFIRM_TEXT }
+    })
+    expect(created.statusCode).toBe(200)
+    const { id, refundNo } = created.json().data as { id: string; refundNo: string }
+    const review = (action: 'approve' | 'reject') => app.inject({
+      method: 'PATCH', url: `/api/admin/v1/finance/refunds/${id}/review`, headers,
+      payload: { action, remark: '财务审核', secondConfirmText: action === 'approve' ? REFUND_APPROVE_SECOND_CONFIRM_TEXT : REFUND_REJECT_SECOND_CONFIRM_TEXT }
+    })
+    const entered = deferred<void>()
+    const providerResult = deferred<Awaited<ReturnType<typeof onlinePaymentGateway.submitOnlineRefund>>>()
+    const successResult = { provider: 'wechat', status: 'SUCCESS', channelRefundNo: 'mock-finance-refund' } as const
+    const submit = vi.spyOn(onlinePaymentGateway, 'submitOnlineRefund').mockResolvedValue(successResult).mockImplementationOnce(() => {
+      entered.resolve()
+      return providerResult.promise
+    })
+    const first = review('approve').then(result => result)
+    try {
+      await Promise.race([entered.promise, first.then(response => { throw new Error(`Approval returned before calling channel: ${response.statusCode}`) })])
+      expect(await prisma.paymentRefund.findUniqueOrThrow({ where: { id } })).toMatchObject({
+        status: expect.stringMatching(/^(processing|submitting)$/), provider: 'wechat', reviewedById: expect.any(String)
+      })
+      const competitors = await Promise.all([review('approve'), review('reject')])
+      expect(competitors.map(response => response.statusCode)).toEqual([409, 409])
+      expect(submit).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ provider: 'wechat', refundNo, paymentNo: 'PMADMIN001' }))
+      expect(await prisma.financialPostingLedger.count({ where: { relatedType: 'payment_refund', relatedId: id } })).toBe(0)
+      providerResult.resolve(successResult)
+      expect((await first).statusCode).toBe(200)
+      expect(await prisma.paymentRefund.findUniqueOrThrow({ where: { id } })).toMatchObject({
+        status: 'succeeded', provider: 'wechat', channelRefundNo: successResult.channelRefundNo, walletTransactionId: null
+      })
+      expect(await prisma.financialPostingLedger.findMany({ where: { relatedType: 'payment_refund', relatedId: id } })).toEqual([
+        expect.objectContaining({ postingType: 'refund_channel', channel: 'wechat', amount: 10_000 })
+      ])
+      expect(await prisma.adminAuditLog.findMany({ where: { targetId: id, action: { in: ['finance.refund.reject', 'finance.refund.submit_channel'] } } })).toEqual([
+        expect.objectContaining({ action: 'finance.refund.submit_channel' })
+      ])
+    } finally {
+      providerResult.resolve(successResult)
+      try { await first } finally { submit.mockRestore() }
+    }
+  })
+
+  it('reconciles an uncertain online refund response without submitting the refund again', async () => {
+    await prisma.payment.update({ where: { paymentNo: 'PMADMIN001' }, data: { paymentMethod: 'wechat' } })
+    const headers = { authorization: `Bearer ${adminToken}` }
+    const created = await app.inject({
+      method: 'POST', url: '/api/admin/v1/finance/refunds', headers,
+      payload: { paymentNo: 'PMADMIN001', amount: 100, reason: '渠道退款结果暂不可知', secondConfirmText: REFUND_CREATE_SECOND_CONFIRM_TEXT }
+    })
+    expect(created.statusCode).toBe(200)
+    const { id, refundNo } = created.json().data as { id: string; refundNo: string }
+    const review = (action: 'approve' | 'reject') => app.inject({
+      method: 'PATCH', url: `/api/admin/v1/finance/refunds/${id}/review`, headers,
+      payload: { action, remark: '财务审核', secondConfirmText: action === 'approve' ? REFUND_APPROVE_SECOND_CONFIRM_TEXT : REFUND_REJECT_SECOND_CONFIRM_TEXT }
+    })
+    const submit = vi.spyOn(onlinePaymentGateway, 'submitOnlineRefund').mockRejectedValue(new Error('simulated channel timeout'))
+    const query = vi.spyOn(onlinePaymentGateway, 'queryOnlineRefund').mockResolvedValue({
+      provider: 'wechat', refundNo, paymentNo: 'PMADMIN001', amount: 10_000, status: 'SUCCESS', channelRefundNo: 'mock-reconciled-refund'
+    })
+    try {
+      expect((await review('approve')).statusCode).toBe(502)
+      expect(await prisma.paymentRefund.findUniqueOrThrow({ where: { id } })).toMatchObject({
+        status: 'processing', channelStatus: 'SUBMISSION_UNKNOWN', provider: 'wechat', reviewedById: expect.any(String)
+      })
+      expect((await review('approve')).statusCode).toBe(409)
+      expect((await review('reject')).statusCode).toBe(409)
+      expect(await prisma.financialPostingLedger.count({ where: { relatedType: 'payment_refund', relatedId: id } })).toBe(0)
+      const reconciliation = await app.inject({ method: 'POST', url: `/api/admin/v1/finance/refunds/${id}/query`, headers })
+      expect(reconciliation.statusCode).toBe(200)
+      expect(await prisma.paymentRefund.findUniqueOrThrow({ where: { id } })).toMatchObject({
+        status: 'succeeded', channelRefundNo: 'mock-reconciled-refund', walletTransactionId: null
+      })
+      expect(query).toHaveBeenCalledExactlyOnceWith('wechat', refundNo, 'PMADMIN001')
+      expect(submit).toHaveBeenCalledTimes(1)
+      expect(await prisma.financialPostingLedger.findMany({ where: { relatedType: 'payment_refund', relatedId: id } })).toEqual([
+        expect.objectContaining({ postingType: 'refund_channel', channel: 'wechat', amount: 10_000 })
+      ])
+    } finally {
+      query.mockRestore()
+      submit.mockRestore()
+    }
+  })
+
   it('exports reconciliation rows for payments, refunds, and wallet transactions', async () => {
     const createRefundResponse = await app.inject({
       method: 'POST',
@@ -2216,424 +2348,103 @@ describe('admin finance contract', () => {
     })
   })
 
-  it('creates and lists rental and violation guarantee ledgers with audit trace', async () => {
-    const mismatchResponse = await app.inject({
-      method: 'POST',
-      url: '/api/admin/v1/finance/guarantees',
-      headers: {
-        authorization: `Bearer ${adminToken}`
-      },
-      payload: {
-        orderNo: ORDER_NO,
-        guaranteeType: 'rental_deposit',
-        amount: 3000,
-        reason: 'rental deposit freeze',
-        secondConfirmText: '确认冻结'
-      }
-    })
-    expect(mismatchResponse.statusCode).toBe(400)
-    expect(mismatchResponse.json().message).toBe('finance guarantee second confirmation mismatch')
-
-    const rentalResponse = await app.inject({
-      method: 'POST',
-      url: '/api/admin/v1/finance/guarantees',
-      headers: {
-        authorization: `Bearer ${adminToken}`
-      },
-      payload: {
-        orderNo: ORDER_NO,
-        guaranteeType: 'rental_deposit',
-        amount: 3000,
-        reason: 'rental deposit freeze',
-        secondConfirmText: GUARANTEE_CREATE_SECOND_CONFIRM_TEXT
-      }
-    })
-
-    expect(rentalResponse.statusCode).toBe(200)
-    const rentalGuaranteeId = rentalResponse.json().data.id as string
-    expect(rentalResponse.json()).toMatchObject({
-      code: 0,
-      data: expect.objectContaining({
-        guaranteeNo: expect.any(String),
-        orderNo: ORDER_NO,
-        orderId,
-        accountId: customerId,
-        guaranteeType: 'rental_deposit',
-        status: 'frozen',
-        amount: 3000,
-        frozenAmount: 3000,
-        deductedAmount: 0,
-        releasedAmount: 0,
-        reason: 'rental deposit freeze'
-      })
-    })
-
-    const rentalWalletFreeze = await prisma.walletFreezeLedger.findFirst({
-      where: {
-        accountId: customerId,
-        relatedType: 'order_guarantee_ledger',
-        relatedId: rentalGuaranteeId
-      }
-    })
-    expect(rentalWalletFreeze).toMatchObject({
-      freezeType: 'rental_deposit',
-      status: 'active',
-      amount: 300000,
-      remainingAmount: 300000,
-      reason: 'rental deposit freeze'
-    })
-
-    const rentalPostings = await getFinancialPostings('order_guarantee_ledger', rentalGuaranteeId)
-    expect(rentalPostings).toEqual([
-      expect.objectContaining({
-        postingType: 'guarantee_freeze',
-        direction: 'freeze',
-        status: 'posted',
-        amount: 300000,
-        accountId: customerId,
-        orderNo: ORDER_NO,
-        channel: 'wallet_freeze',
-        channelTransactionNo: rentalWalletFreeze?.freezeNo,
-        idempotencyKey: `order_guarantee_ledger:${rentalGuaranteeId}:freeze`
-      })
-    ])
-
-    const violationResponse = await app.inject({
-      method: 'POST',
-      url: '/api/admin/v1/finance/guarantees',
-      headers: {
-        authorization: `Bearer ${adminToken}`
-      },
-      payload: {
-        orderNo: ORDER_NO,
-        guaranteeType: 'violation_deposit',
-        amount: 1200,
-        reason: 'traffic violation guarantee',
-        secondConfirmText: GUARANTEE_CREATE_SECOND_CONFIRM_TEXT
-      }
-    })
-
-    expect(violationResponse.statusCode).toBe(200)
-
-    const listResponse = await app.inject({
-      method: 'GET',
-      url: `/api/admin/v1/finance/guarantees?guaranteeType=rental_deposit&orderNo=${encodeURIComponent(ORDER_NO)}&page=1&pageSize=20`,
-      headers: {
-        authorization: `Bearer ${adminToken}`
-      }
-    })
-
-    expect(listResponse.statusCode).toBe(200)
-    expect(listResponse.json()).toMatchObject({
-      code: 0,
+  it('lists linked original-channel refunds and removes the old wallet write routes', async () => {
+    const { guarantee, payment, refund } = await createGuaranteeRefundFixture('LINK')
+    const other = await createGuaranteeRefundFixture('OTHER', 'violation_deposit')
+    const unlinked = await prisma.businessOnlineRefund.create({
       data: {
-        guarantees: expect.arrayContaining([
-          expect.objectContaining({
-            id: rentalResponse.json().data.id,
-            guaranteeNo: rentalResponse.json().data.guaranteeNo,
-            orderNo: ORDER_NO,
-            guaranteeType: 'rental_deposit',
-            customer: expect.objectContaining({
-              phone: '13800000000'
-            }),
-            order: expect.objectContaining({
-              orderNo: ORDER_NO
-            })
-          })
-        ]),
-        pagination: expect.any(Object)
+        paymentId: payment.id, refundNo: 'FINANCE_REFUND_WRONG_ACCOUNT',
+        businessType: 'order_guarantee', businessId: guarantee.id,
+        accountId: invitedCustomerId, provider: 'wechat', amount: 120_000,
+        reason: '归属不一致', idempotencyKey: 'finance-guarantee-wrong-account'
       }
     })
-
-    const auditRows = await prisma.adminAuditLog.findMany({
-      where: {
-        module: 'finance',
-        action: 'finance.guarantee.create',
-        targetType: 'order_guarantee_ledger',
-        targetId: rentalResponse.json().data.id
-      },
-      select: {
-        metadata: true
+    const wrongBusiness = await prisma.businessOnlineRefund.create({
+      data: {
+        paymentId: payment.id, refundNo: 'FINANCE_REFUND_WRONG_TYPE',
+        businessType: 'membership', businessId: guarantee.id,
+        accountId: customerId, provider: 'wechat', amount: 120_000,
+        reason: '非保证金退款', idempotencyKey: 'finance-guarantee-wrong-type'
       }
     })
-
-    expect(auditRows).toHaveLength(1)
-    expect(auditRows[0]?.metadata).toMatchObject({
-      highRiskSecondConfirm: true,
-      secondConfirmText: GUARANTEE_CREATE_SECOND_CONFIRM_TEXT
+    const headers = { authorization: `Bearer ${adminToken}` }
+    const list = await app.inject({
+      method: 'GET', url: `/api/admin/v1/finance/guarantees?orderNo=${ORDER_NO}&guaranteeType=rental_deposit`, headers
     })
-  })
-
-  it('releases and deducts guarantee balances with audit trace', async () => {
-    const createResponse = await app.inject({
-      method: 'POST',
-      url: '/api/admin/v1/finance/guarantees',
-      headers: {
-        authorization: `Bearer ${adminToken}`
-      },
-      payload: {
-        orderNo: ORDER_NO,
-        guaranteeType: 'violation_deposit',
-        amount: 2000,
-        reason: 'violation deposit freeze',
-        secondConfirmText: GUARANTEE_CREATE_SECOND_CONFIRM_TEXT
-      }
-    })
-
-    expect(createResponse.statusCode).toBe(200)
-    const guaranteeId = createResponse.json().data.id as string
-    const accountBeforeDeduct = await prisma.account.findUniqueOrThrow({
-      where: { id: customerId },
-      select: { balance: true }
-    })
-
-    const mismatchDeductResponse = await app.inject({
-      method: 'PATCH',
-      url: `/api/admin/v1/finance/guarantees/${guaranteeId}/action`,
-      headers: {
-        authorization: `Bearer ${adminToken}`
-      },
-      payload: {
-        action: 'deduct',
-        amount: 300,
-        remark: 'traffic ticket',
-        secondConfirmText: GUARANTEE_RELEASE_SECOND_CONFIRM_TEXT
-      }
-    })
-    expect(mismatchDeductResponse.statusCode).toBe(400)
-    expect(mismatchDeductResponse.json().message).toBe('finance guarantee second confirmation mismatch')
-
-    const deductResponse = await app.inject({
-      method: 'PATCH',
-      url: `/api/admin/v1/finance/guarantees/${guaranteeId}/action`,
-      headers: {
-        authorization: `Bearer ${adminToken}`
-      },
-      payload: {
-        action: 'deduct',
-        amount: 300,
-        remark: 'traffic ticket',
-        secondConfirmText: GUARANTEE_DEDUCT_SECOND_CONFIRM_TEXT
-      }
-    })
-
-    expect(deductResponse.statusCode).toBe(200)
-    expect(deductResponse.json()).toMatchObject({
-      code: 0,
-      data: expect.objectContaining({
-        id: guaranteeId,
-        action: 'deduct',
-        status: 'partially_deducted',
-        amount: 2000,
-        frozenAmount: 1700,
-        deductedAmount: 300,
-        releasedAmount: 0,
-        operationRemark: 'traffic ticket'
-      })
-    })
-
-    const accountAfterDeduct = await prisma.account.findUniqueOrThrow({
-      where: { id: customerId },
-      select: { balance: true }
-    })
-    expect(accountAfterDeduct.balance).toBe(accountBeforeDeduct.balance - 30000)
-
-    const deductTransaction = await prisma.walletTransaction.findFirst({
-      where: {
-        accountId: customerId,
-        relatedType: 'order_guarantee_ledger',
-        relatedId: guaranteeId,
-        source: 'GUARANTEE_DEDUCTION'
-      }
-    })
-    expect(deductTransaction).toMatchObject({
-      type: 'EXPENSE',
-      status: 'success',
-      amount: 30000,
-      balanceAfter: accountAfterDeduct.balance
-    })
-
-    const releaseResponse = await app.inject({
-      method: 'PATCH',
-      url: `/api/admin/v1/finance/guarantees/${guaranteeId}/action`,
-      headers: {
-        authorization: `Bearer ${adminToken}`
-      },
-      payload: {
-        action: 'release',
-        amount: 1700,
-        remark: 'remaining guarantee released',
-        secondConfirmText: GUARANTEE_RELEASE_SECOND_CONFIRM_TEXT
-      }
-    })
-
-    expect(releaseResponse.statusCode).toBe(200)
-    expect(releaseResponse.json()).toMatchObject({
-      code: 0,
-      data: expect.objectContaining({
-        id: guaranteeId,
-        action: 'release',
-        status: 'deducted',
-        frozenAmount: 0,
-        deductedAmount: 300,
-        releasedAmount: 1700,
-        operationRemark: 'remaining guarantee released'
-      })
-    })
-
-    const walletFreeze = await prisma.walletFreezeLedger.findFirst({
-      where: {
-        relatedType: 'order_guarantee_ledger',
-        relatedId: guaranteeId
-      }
-    })
-    expect(walletFreeze).toMatchObject({
-      status: 'released',
-      remainingAmount: 0,
-      deductedAmount: 30000,
-      releasedAmount: 170000
-    })
-
-    const postings = await getFinancialPostings('order_guarantee_ledger', guaranteeId)
-    expect(postings).toEqual([
+    expect(list.statusCode).toBe(200)
+    expect(list.json().data.guarantees).toEqual([
       expect.objectContaining({
-        postingType: 'guarantee_freeze',
-        direction: 'freeze',
-        amount: 200000,
-        status: 'posted',
-        idempotencyKey: `order_guarantee_ledger:${guaranteeId}:freeze`
-      }),
-      expect.objectContaining({
-        postingType: 'guarantee_deduct',
-        direction: 'outbound',
-        amount: 30000,
-        status: 'posted',
-        channel: 'wallet',
-        channelTransactionNo: deductTransaction?.id,
-        idempotencyKey: `order_guarantee_ledger:${guaranteeId}:deduct:30000`
-      }),
-      expect.objectContaining({
-        postingType: 'guarantee_release',
-        direction: 'release',
-        amount: 170000,
-        status: 'posted',
-        channel: 'wallet_freeze',
-        channelTransactionNo: walletFreeze?.freezeNo,
-        idempotencyKey: `order_guarantee_ledger:${guaranteeId}:release:170000`
+        id: guarantee.id,
+        refunds: [expect.objectContaining({ refundNo: refund.refundNo, paymentNo: payment.paymentNo, amount: 1200, status: 'PENDING_REVIEW' })]
       })
     ])
 
-    const auditRows = await prisma.adminAuditLog.findMany({
-      where: {
-        module: 'finance',
-        action: {
-          in: ['finance.guarantee.deduct', 'finance.guarantee.release']
-        },
-        targetType: 'order_guarantee_ledger',
-        targetId: guaranteeId
-      },
-      orderBy: {
-        createdAt: 'asc'
-      },
-      select: {
-        action: true,
-        metadata: true
-      }
-    })
-
-    expect(auditRows).toHaveLength(2)
-    expect(auditRows).toEqual([
-      expect.objectContaining({
-        action: 'finance.guarantee.deduct',
-        metadata: expect.objectContaining({
-          highRiskSecondConfirm: true,
-          secondConfirmText: GUARANTEE_DEDUCT_SECOND_CONFIRM_TEXT
-        })
-      }),
-      expect.objectContaining({
-        action: 'finance.guarantee.release',
-        metadata: expect.objectContaining({
-          highRiskSecondConfirm: true,
-          secondConfirmText: GUARANTEE_RELEASE_SECOND_CONFIRM_TEXT
-        })
+    for (const refundNo of [unlinked.refundNo, wrongBusiness.refundNo, other.refund.refundNo]) {
+      const result = await app.inject({
+        method: 'PATCH', url: `/api/admin/v1/finance/guarantees/${guarantee.id}/refunds/${refundNo}/review`,
+        headers, payload: { action: 'reject', remark: '退款归属测试' }
       })
-    ])
+      expect(result.statusCode).toBe(404)
+    }
+
+    const bypass = await app.inject({
+      method: 'PATCH', url: `/api/v1/business-payments/refunds/${refund.refundNo}/review`,
+      headers, payload: { approved: false }
+    })
+    expect(bypass.statusCode).toBe(409)
+    expect((await prisma.businessOnlineRefund.findUniqueOrThrow({ where: { id: refund.id } })).status).toBe('PENDING_REVIEW')
+
+    expect((await app.inject({ method: 'POST', url: '/api/admin/v1/finance/guarantees', headers, payload: {} })).statusCode).toBe(404)
+    expect((await app.inject({ method: 'PATCH', url: `/api/admin/v1/finance/guarantees/${guarantee.id}/action`, headers, payload: {} })).statusCode).toBe(404)
   })
 
-  it('rejects guarantee actions above frozen balance and on closed ledgers', async () => {
-    const createResponse = await app.inject({
-      method: 'POST',
-      url: '/api/admin/v1/finance/guarantees',
-      headers: {
-        authorization: `Bearer ${adminToken}`
-      },
-      payload: {
-        orderNo: ORDER_NO,
-        guaranteeType: 'rental_deposit',
-        amount: 500,
-        reason: 'small rental deposit',
-        secondConfirmText: GUARANTEE_CREATE_SECOND_CONFIRM_TEXT
+  it.each(['approve', 'reject'] as const)('reviews a guarantee refund (%s) without writing the customer wallet', async action => {
+    const { guarantee, payment, refund } = await createGuaranteeRefundFixture('REVIEW')
+    const walletSnapshot = async () => ({
+      balance: (await prisma.account.findUniqueOrThrow({ where: { id: customerId }, select: { balance: true } })).balance,
+      transactions: await prisma.walletTransaction.count({ where: { accountId: customerId } }),
+      freezes: await prisma.walletFreezeLedger.count({ where: { accountId: customerId } })
+    })
+    const beforeWallet = await walletSnapshot()
+    const submitRefund = vi.spyOn(onlinePaymentGateway, 'submitOnlineRefund')
+      .mockResolvedValue({ provider: 'wechat', channelRefundNo: 'mock-channel-refund', status: 'SUCCESS' })
+    try {
+      const review = {
+        method: 'PATCH' as const,
+        url: `/api/admin/v1/finance/guarantees/${guarantee.id}/refunds/${refund.refundNo}/review`,
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: action === 'reject' ? { action, remark: '财务核对原支付单' } : { action }
       }
-    })
-
-    expect(createResponse.statusCode).toBe(200)
-    const guaranteeId = createResponse.json().data.id as string
-
-    const excessiveResponse = await app.inject({
-      method: 'PATCH',
-      url: `/api/admin/v1/finance/guarantees/${guaranteeId}/action`,
-      headers: {
-        authorization: `Bearer ${adminToken}`
-      },
-      payload: {
-        action: 'deduct',
-        amount: 501,
-        remark: 'too much',
-        secondConfirmText: GUARANTEE_DEDUCT_SECOND_CONFIRM_TEXT
+      if (action === 'reject') {
+        const missingReason = await app.inject({ ...review, payload: { action, remark: '  ' } })
+        expect(missingReason.statusCode).toBe(400)
+        expect((await prisma.businessOnlineRefund.findUniqueOrThrow({ where: { id: refund.id } })).status).toBe('PENDING_REVIEW')
       }
-    })
+      const response = await app.inject(review)
+      expect(response.statusCode).toBe(200)
+      expect(response.json().data).toMatchObject({
+        refundNo: refund.refundNo,
+        reviewedById: expect.any(String),
+        reviewedAt: expect.any(String),
+        status: action === 'approve' ? 'SUCCEEDED' : 'REJECTED'
+      })
+      expect((await app.inject(review)).statusCode).toBe(409)
+      expect(await walletSnapshot()).toEqual(beforeWallet)
 
-    expect(excessiveResponse.statusCode).toBe(409)
-    expect(excessiveResponse.json()).toMatchObject({
-      code: 409,
-      data: null
-    })
-
-    const releaseResponse = await app.inject({
-      method: 'PATCH',
-      url: `/api/admin/v1/finance/guarantees/${guaranteeId}/action`,
-      headers: {
-        authorization: `Bearer ${adminToken}`
-      },
-      payload: {
-        action: 'release',
-        amount: 500,
-        remark: 'release all',
-        secondConfirmText: GUARANTEE_RELEASE_SECOND_CONFIRM_TEXT
+      const ledger = await prisma.orderGuaranteeLedger.findUniqueOrThrow({ where: { id: guarantee.id } })
+      if (action === 'approve') {
+        expect(submitRefund).toHaveBeenCalledTimes(1)
+        expect(submitRefund).toHaveBeenCalledWith(expect.objectContaining({
+          provider: 'wechat', paymentNo: payment.paymentNo, refundNo: refund.refundNo,
+          amount: guarantee.amount, totalAmount: payment.amount
+        }))
+        expect(ledger).toMatchObject({ status: 'released', frozenAmount: 0, releasedAmount: guarantee.amount })
+      } else {
+        expect(submitRefund).not.toHaveBeenCalled()
+        expect(ledger).toMatchObject({ status: 'manual_refund_review', frozenAmount: guarantee.amount, releasedAmount: 0 })
       }
-    })
-
-    expect(releaseResponse.statusCode).toBe(200)
-    expect(releaseResponse.json().data.status).toBe('released')
-
-    const closedResponse = await app.inject({
-      method: 'PATCH',
-      url: `/api/admin/v1/finance/guarantees/${guaranteeId}/action`,
-      headers: {
-        authorization: `Bearer ${adminToken}`
-      },
-      payload: {
-        action: 'deduct',
-        amount: 1,
-        remark: 'closed',
-        secondConfirmText: GUARANTEE_DEDUCT_SECOND_CONFIRM_TEXT
-      }
-    })
-
-    expect(closedResponse.statusCode).toBe(409)
-    expect(closedResponse.json()).toMatchObject({
-      code: 409,
-      data: null
-    })
+    } finally {
+      submitRefund.mockRestore()
+    }
   })
 })

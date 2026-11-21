@@ -71,38 +71,6 @@ ALTER TABLE `VehicleSalesReservation` ADD CONSTRAINT `VehicleSalesReservation_re
 
 ALTER TABLE `VehicleSalesReservation` ADD CONSTRAINT `VehicleSalesReservation_status_check` CHECK ((status IN ('active', 'released', 'sold')));
 
-CREATE TRIGGER `CooperationBillRequest_checks_insert` BEFORE INSERT ON `CooperationBillRequest` FOR EACH ROW BEGIN
-IF NOT (((NEW.`kind` IN ('receipt', 'waiver', 'refund', 'receipt_reversal', 'waiver_reversal')) AND (NEW.`amountCents` > 0) AND (NEW.`status` IN ('pending', 'approved', 'rejected')) AND (((NEW.`kind` IN ('receipt', 'refund')) AND (NEW.`receiptReference` IS NOT NULL) AND (NEW.`receivedAt` IS NOT NULL)) OR ((NEW.`kind` IN ('waiver', 'receipt_reversal', 'waiver_reversal')) AND (NEW.`receiptReference` IS NULL) AND (NEW.`receivedAt` IS NULL))) AND (((NEW.`kind` IN ('receipt', 'waiver')) AND (NEW.`sourceRequestId` IS NULL)) OR ((NEW.`kind` IN ('refund', 'receipt_reversal', 'waiver_reversal')) AND (NEW.`sourceRequestId` IS NOT NULL) AND (NEW.`sourceRequestId` <> NEW.`id`))) AND (((NEW.`status` = 'pending') AND (NEW.`reviewedById` IS NULL) AND (NEW.`reviewedAt` IS NULL)) OR ((NEW.`status` <> 'pending') AND (NEW.`reviewedById` IS NOT NULL) AND (NEW.`reviewedAt` IS NOT NULL) AND (NEW.`reviewedById` <> NEW.`submittedById`))))) THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'CooperationBillRequest_fields_check'; END IF;
-END;
-
-CREATE TRIGGER `CooperationBillRequest_checks_update` BEFORE UPDATE ON `CooperationBillRequest` FOR EACH ROW BEGIN
-IF NOT (((NEW.`kind` IN ('receipt', 'waiver', 'refund', 'receipt_reversal', 'waiver_reversal')) AND (NEW.`amountCents` > 0) AND (NEW.`status` IN ('pending', 'approved', 'rejected')) AND (((NEW.`kind` IN ('receipt', 'refund')) AND (NEW.`receiptReference` IS NOT NULL) AND (NEW.`receivedAt` IS NOT NULL)) OR ((NEW.`kind` IN ('waiver', 'receipt_reversal', 'waiver_reversal')) AND (NEW.`receiptReference` IS NULL) AND (NEW.`receivedAt` IS NULL))) AND (((NEW.`kind` IN ('receipt', 'waiver')) AND (NEW.`sourceRequestId` IS NULL)) OR ((NEW.`kind` IN ('refund', 'receipt_reversal', 'waiver_reversal')) AND (NEW.`sourceRequestId` IS NOT NULL) AND (NEW.`sourceRequestId` <> NEW.`id`))) AND (((NEW.`status` = 'pending') AND (NEW.`reviewedById` IS NULL) AND (NEW.`reviewedAt` IS NULL)) OR ((NEW.`status` <> 'pending') AND (NEW.`reviewedById` IS NOT NULL) AND (NEW.`reviewedAt` IS NOT NULL) AND (NEW.`reviewedById` <> NEW.`submittedById`))))) THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'CooperationBillRequest_fields_check'; END IF;
-END;
-
-CREATE TRIGGER `CooperationParkingInterval_checks_insert` BEFORE INSERT ON `CooperationParkingInterval` FOR EACH ROW BEGIN
-IF NOT ((((NEW.`exitedAt` IS NULL) AND (NEW.`days` IS NULL) AND (NEW.`amountCents` IS NULL) AND (NEW.`dateDetails` IS NULL) AND (NEW.`exitTaskId` IS NULL)) OR ((NEW.`exitedAt` IS NOT NULL) AND (NEW.`days` >= 0) AND (NEW.`amountCents` >= 0) AND (NEW.`dateDetails` IS NOT NULL) AND (NEW.`exitTaskId` IS NOT NULL)))) THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'CooperationParkingInterval_check1'; END IF;
-END;
-
-CREATE TRIGGER `CooperationParkingInterval_checks_update` BEFORE UPDATE ON `CooperationParkingInterval` FOR EACH ROW BEGIN
-IF NOT ((((NEW.`exitedAt` IS NULL) AND (NEW.`days` IS NULL) AND (NEW.`amountCents` IS NULL) AND (NEW.`dateDetails` IS NULL) AND (NEW.`exitTaskId` IS NULL)) OR ((NEW.`exitedAt` IS NOT NULL) AND (NEW.`days` >= 0) AND (NEW.`amountCents` >= 0) AND (NEW.`dateDetails` IS NOT NULL) AND (NEW.`exitTaskId` IS NOT NULL)))) THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'CooperationParkingInterval_check1'; END IF;
-END;
-
-CREATE TRIGGER `CooperationServiceOrder_checks_insert` BEFORE INSERT ON `CooperationServiceOrder` FOR EACH ROW BEGIN
-IF NOT ((((NEW.`orderType` IS NULL) AND (NEW.`orderId` IS NULL) AND (NEW.`settlementDirection` IS NULL)) OR ((NEW.`orderType` IS NOT NULL) AND (NEW.`vehicleId` IS NOT NULL) AND (((NEW.`orderType` = 'platform') AND (NEW.`orderId` IS NOT NULL) AND (NEW.`externalOrderNo` IS NULL) AND (NEW.`settlementDirection` = 'payable')) OR ((NEW.`orderType` = 'external') AND (NEW.`orderId` IS NULL) AND (length(TRIM(BOTH FROM NEW.`externalOrderNo`)) > 0) AND (NEW.`settlementDirection` = 'receivable')))))) THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'CooperationServiceOrder_origin_check'; END IF;
-END;
-
-CREATE TRIGGER `CooperationServiceOrder_checks_update` BEFORE UPDATE ON `CooperationServiceOrder` FOR EACH ROW BEGIN
-IF NOT ((((NEW.`orderType` IS NULL) AND (NEW.`orderId` IS NULL) AND (NEW.`settlementDirection` IS NULL)) OR ((NEW.`orderType` IS NOT NULL) AND (NEW.`vehicleId` IS NOT NULL) AND (((NEW.`orderType` = 'platform') AND (NEW.`orderId` IS NOT NULL) AND (NEW.`externalOrderNo` IS NULL) AND (NEW.`settlementDirection` = 'payable')) OR ((NEW.`orderType` = 'external') AND (NEW.`orderId` IS NULL) AND (length(TRIM(BOTH FROM NEW.`externalOrderNo`)) > 0) AND (NEW.`settlementDirection` = 'receivable')))))) THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'CooperationServiceOrder_origin_check'; END IF;
-END;
-
-CREATE TRIGGER `VehicleAcceptanceSignature_checks_insert` BEFORE INSERT ON `VehicleAcceptanceSignature` FOR EACH ROW BEGIN
-IF NOT ((((NEW.`mode` = 'online') AND (NEW.`paperId` IS NULL)) OR ((NEW.`mode` = 'paper') AND (NEW.`paperId` IS NOT NULL)))) THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'VehicleAcceptanceSignature_evidence_mode_valid'; END IF;
-END;
-
-CREATE TRIGGER `VehicleAcceptanceSignature_checks_update` BEFORE UPDATE ON `VehicleAcceptanceSignature` FOR EACH ROW BEGIN
-IF NOT ((((NEW.`mode` = 'online') AND (NEW.`paperId` IS NULL)) OR ((NEW.`mode` = 'paper') AND (NEW.`paperId` IS NOT NULL)))) THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'VehicleAcceptanceSignature_evidence_mode_valid'; END IF;
-END;
-
 CREATE UNIQUE INDEX `AccountAddress_one_default_per_account_idx` ON `AccountAddress` ((CASE WHEN (`isDefault` = true) THEN CAST(`accountId` AS CHAR(191)) COLLATE utf8mb4_bin ELSE NULL END));
 
 CREATE UNIQUE INDEX `BusinessOnlinePayment_live_business_key` ON `BusinessOnlinePayment` ((CASE WHEN (status IN ('pending', 'success')) THEN CAST(`businessType` AS CHAR(191)) COLLATE utf8mb4_bin ELSE NULL END), (CASE WHEN (status IN ('pending', 'success')) THEN CAST(`businessId` AS CHAR(191)) COLLATE utf8mb4_bin ELSE NULL END));

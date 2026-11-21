@@ -87,7 +87,7 @@
       </view>
       <view class="result-row">
         <text>当前状态</text>
-        <text>{{ latestRequest.statusText || latestRequest.status }}</text>
+        <text>{{ latestRequest.statusText || '状态待核查' }}</text>
       </view>
       <view class="readiness-list">
         <view v-for="item in latestRequest.readinessSummary.items" :key="item.code" class="readiness-item">

@@ -149,12 +149,11 @@
 import { ref, computed } from 'vue'
 import { onLoad, onReachBottom, onPullDownRefresh } from '@dcloudio/uni-app'
 import { getShareMarket } from '@/api/crowdfunding'
-import type { ShareTransaction } from '@/types/crowdfunding'
-import { getCrowdfundingErrorMessage, normalizeShareTransaction } from '@/utils/crowdfunding'
+import { getCrowdfundingErrorMessage, normalizeShareTransaction, type NormalizedShareTransaction } from '@/utils/crowdfunding'
 import { logger } from '@/utils/logger'
 
 // 数据定义
-const shares = ref<ShareTransaction[]>([])
+const shares = ref<NormalizedShareTransaction[]>([])
 const loading = ref(false)
 const currentPage = ref(1)
 const hasMore = ref(true)
@@ -220,11 +219,11 @@ const loadShares = async (refresh = false) => {
     if (res.code === 0 && res.data) {
       const list = Array.isArray(res.data.list) ? res.data.list : []
       if (refresh) {
-        shares.value = list.map((item) => normalizeShareTransaction(item as Record<string, unknown>))
+        shares.value = list.map((item) => normalizeShareTransaction(item))
       } else {
         shares.value = [
           ...shares.value,
-          ...list.map((item) => normalizeShareTransaction(item as Record<string, unknown>))
+          ...list.map((item) => normalizeShareTransaction(item))
         ]
       }
       hasMore.value = res.data.hasMore ?? false

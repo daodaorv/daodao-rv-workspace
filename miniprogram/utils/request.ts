@@ -5,7 +5,7 @@ import { omitUndefinedFields } from './request-data.ts'
 import { logger } from './logger.ts'
 import { emitAuthExpired } from './auth-session.ts'
 
-export type RequestData = Record<string, unknown> | unknown[] | string | number | boolean | null
+export type RequestData = object | string | number | boolean | null
 
 export interface RequestHeader {
   [key: string]: string
@@ -48,7 +48,7 @@ const LOCAL_API_OFFLINE_COOLDOWN_MS = 5000
 let localApiOfflineUntil = 0
 
 function isLocalApiUrl() {
-  return /^https?:\/\/(127\.0\.0\.1|localhost):3001\/api\b/.test(API_BASE_URL)
+  return /^https?:\/\/(127\.0\.0\.1|localhost):39217\/api\b/.test(API_BASE_URL)
 }
 
 function isLocalApiOffline() {
@@ -89,12 +89,14 @@ export function request<T = unknown>(options: RequestOptions): Promise<ResponseD
     header['Content-Type'] = 'application/json'
   }
 
-  logger.logRequest(method, options.url, data)
+  const containsDriverLicense = options.url === '/v1/driver-license/ocr' ||
+    ((options.url === '/v1/orders' || options.url.includes('/special-offers/')) && method === 'POST')
+  logger.logRequest(method, options.url, containsDriverLicense ? { redacted: true } : data)
 
   return new Promise((resolve, reject) => {
     if (isLocalApiOffline()) {
       reject(
-        createRequestError('本地后端未启动，请先启动 127.0.0.1:3001', {
+        createRequestError('本地后端未启动，请先启动 127.0.0.1:39217', {
           isNetworkUnavailable: true
         })
       )
@@ -104,10 +106,10 @@ export function request<T = unknown>(options: RequestOptions): Promise<ResponseD
     uni.request({
       url: `${API_BASE_URL}${options.url}`,
       method,
-      data,
+      data: data === null || typeof data === 'number' || typeof data === 'boolean' ? JSON.stringify(data) : data,
       header,
       success: (res: UniRequestResponse<unknown>) => {
-        logger.logResponse(method, options.url, res.statusCode, res.data)
+        logger.logResponse(method, options.url, res.statusCode, containsDriverLicense ? { redacted: true } : res.data)
 
         const rawBody = res.data
         if (!rawBody || typeof rawBody !== 'object') {

@@ -106,7 +106,7 @@
 				<view class="status-item" @tap="navigateToOrders(4)">
 					<view class="icon-box">
 						<u-icon name="car" size="28" color="#1D2129"></u-icon>
-						<view v-if="orderCounts.picked_up > 0" class="dot-badge"></view>
+						<view v-if="orderCounts.in_use > 0" class="dot-badge"></view>
 					</view>
 					<text class="status-text">租赁中</text>
 				</view>
@@ -146,6 +146,7 @@ import { BackendOrderStatus } from '@/utils/orderStatus';
 import { getOrders } from '@/api/order';
 import { logger } from '@/utils/logger';
 import { resolveAvatarUrl } from '@/utils/image-url';
+import { getWalletSummary } from '@/api/wallet';
 
 // 获取系统状态栏高度
 const statusBarHeight = ref(0);
@@ -175,7 +176,7 @@ const orderCounts = ref({
 // 菜单配置
 const gridMenu = ref([
 	{ name: '优惠券', icon: 'coupon-fill', iconColor: '#FF4D4F', path: '/pages/profile-sub/coupons', badge: '3' },
-	{ name: '钱包', icon: 'wallet-fill', iconColor: '#2196F3', path: '/pages/profile-sub/wallet', amount: '¥1280' },
+	{ name: '钱包', icon: 'wallet-fill', iconColor: '#2196F3', path: '/pages/profile-sub/wallet', amount: '' },
 	{ name: '收藏', icon: 'star-fill', iconColor: '#FFC107', path: '/pages/profile-sub/favorites' }
 ]);
 
@@ -197,8 +198,21 @@ onShow(() => {
 	checkLoginStatus();
 	if (isLogin.value) {
 		loadOrderCounts();
+		loadWalletBalance();
 	}
 });
+
+const loadWalletBalance = async () => {
+	try {
+		const summary = await getWalletSummary();
+		const wallet = gridMenu.value.find(item => item.path === '/pages/profile-sub/wallet');
+		if (wallet) wallet.amount = `¥${Number(summary.balance || 0).toFixed(2)}`;
+	} catch (error) {
+		const wallet = gridMenu.value.find(item => item.path === '/pages/profile-sub/wallet');
+		if (wallet) wallet.amount = '¥0.00';
+		logger.warn('加载个人中心钱包余额失败', error);
+	}
+};
 
 const checkLoginStatus = () => {
 	isLogin.value = isLoggedIn();

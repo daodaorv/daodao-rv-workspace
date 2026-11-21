@@ -213,12 +213,13 @@
             <h3>日历价 / 库存日历</h3>
             <div class="form-grid">
               <el-form-item label="开始日期">
-                <el-input v-model="calendarForm.startDate" placeholder="2026-06-18" />
+                <el-date-picker v-model="calendarForm.startDate" type="date" value-format="YYYY-MM-DD" placeholder="选择开始日期" />
               </el-form-item>
               <el-form-item label="结束日期">
-                <el-input v-model="calendarForm.endDate" placeholder="2026-06-30" />
+                <el-date-picker v-model="calendarForm.endDate" type="date" value-format="YYYY-MM-DD" placeholder="选择结束日期" />
               </el-form-item>
             </div>
+            <HolidayRangeHint :start-date="calendarForm.startDate" :end-date="calendarForm.endDate" />
             <el-form-item label="日历行">
               <el-input v-model="calendarForm.rowsText" type="textarea" :rows="6" placeholder="日期|成人价|儿童价|库存|available/closed|备注" />
             </el-form-item>
@@ -235,10 +236,12 @@
 
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
+import HolidayRangeHint from '@/components/HolidayRangeHint.vue'
 import { useRouter } from 'vue-router'
 import {
   ElAlert,
   ElButton,
+  ElDatePicker,
   ElDrawer,
   ElDialog,
   ElForm,

@@ -119,6 +119,28 @@ export async function upsertChannelCallbackJob(
   })
 }
 
+export async function recordInitialVendorPaymentFailure(prisma: PrismaClient, input: ChannelCallbackJobRecordInput) {
+  const { businessType, channel, channelTransactionNo, relatedType, relatedId, idempotencyKey, requestPayload } = input
+  const failure = {
+    signatureStatus: 'verified',
+    processingStatus: 'retry_scheduled',
+    requestPayload,
+    errorMessage: input.errorMessage,
+    retryCount: input.retryCount,
+    nextRetryAt: input.nextRetryAt
+  }
+  const inserted = await prisma.channelCallbackJob.createMany({
+    data: { jobNo: generateChannelCallbackJobNo(), businessType, channel, channelTransactionNo, relatedType, relatedId, idempotencyKey, ...failure },
+    skipDuplicates: true
+  })
+  if (!inserted.count) {
+    await prisma.channelCallbackJob.updateMany({
+      where: { idempotencyKey, relatedId, processingStatus: 'failed', signatureStatus: { not: 'verified' } },
+      data: failure
+    })
+  }
+}
+
 function createServiceError(statusCode: number, message: string) {
   return createBusinessHttpError(statusCode, message)
 }
@@ -139,13 +161,16 @@ export async function retryChannelCallbackJob(
   if (job.businessType !== 'vendor_payment') {
     throw createServiceError(409, 'channel callback job type is not retryable')
   }
+  if (job.signatureStatus !== 'verified') {
+    throw createServiceError(409, '渠道回调尚未通过验签，无法重试')
+  }
   if (!['retry_scheduled', 'failed'].includes(job.processingStatus)) {
     throw createServiceError(409, 'channel callback job is not pending retry')
   }
 
-  return prisma.$transaction(async (tx) => {
-    const requestPayload = job.requestPayload as Record<string, unknown>
-    try {
+  try {
+    return await prisma.$transaction(async (tx) => {
+      const requestPayload = job.requestPayload as Record<string, unknown>
       const result = await processVendorPaymentCallback(tx, {
         settlementId: job.relatedId,
         operatorId: input.operatorId,
@@ -182,18 +207,21 @@ export async function retryChannelCallbackJob(
         job: updatedJob,
         idempotentReplay: result.idempotentReplay
       }
-    } catch (error) {
-      const message = error instanceof Error ? error.message : 'retry channel callback failed'
-      await tx.channelCallbackJob.update({
-        where: { id: job.id },
-        data: {
-          processingStatus: 'retry_scheduled',
-          retryCount: job.retryCount + 1,
-          nextRetryAt: getNextRetryAt(job.retryCount + 1),
-          errorMessage: message
-        }
-      })
-      throw error
-    }
-  })
+    })
+  } catch (error) {
+    const message = error instanceof Error ? error.message : '渠道回调重试失败'
+    const retryCount = job.retryCount + 1
+    // The posting transaction has rolled back. Persist retry metadata separately,
+    // without overwriting a newer attempt or an already processed callback.
+    await prisma.channelCallbackJob.updateMany({
+      where: { id: job.id, processingStatus: job.processingStatus, retryCount: job.retryCount },
+      data: {
+        processingStatus: 'retry_scheduled',
+        retryCount,
+        nextRetryAt: getNextRetryAt(retryCount),
+        errorMessage: message
+      }
+    })
+    throw error
+  }
 }

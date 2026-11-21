@@ -52,7 +52,8 @@
       </view>
 
       <view class="task-actions">
-        <button class="ghost-btn" size="mini" @click="showElectronicContracts(row.task)">合同状态</button>
+        <button class="ghost-btn" size="mini" tabindex="0" @click="showElectronicContracts(row.task)" @keydown.enter.prevent="showElectronicContracts(row.task)">合同状态</button>
+        <button v-if="getTaskContractStartEndpoint(row.task)" class="ghost-btn" size="mini" :tabindex="isBusy(row.task) ? -1 : 0" :disabled="isBusy(row.task)" @click="startElectronicContract(row.task)" @keydown.enter.prevent="startElectronicContract(row.task)">{{ row.task.taskType === 'pickup' ? '发起租赁合同' : '发起异常协议' }}</button>
         <button class="ghost-btn" size="mini" @click="toggleExpand(row.task)">
           {{ isExpanded(row.task) ? '收起详情' : '查看详情' }}
         </button>
@@ -193,15 +194,24 @@ import VehicleAcceptanceDraft from '../../components/VehicleAcceptanceDraft.vue'
 const unifiedAcceptanceEnabled = import.meta.env?.VITE_UNIFIED_ACCEPTANCE_ENABLED === 'true'
 import { computed, ref } from 'vue'
 import { onPullDownRefresh, onShow } from '@dcloudio/uni-app'
-import { API_BASE_URL, get } from '@/utils/request'
+import { API_BASE_URL, get, post } from '@/utils/request'
+import { createTaskContractActions, getTaskContractStartEndpoint } from '@/utils/task-page-logic.mjs'
 
 async function showElectronicContracts(task) {
   try {
-    const response = await get(`/ops/v1/tasks/${encodeURIComponent(task.id)}/electronic-contracts`)
-    const records = response.data || []
-    const labels = { draft: '准备中', sending: '发起中', uncertain: '待核实', pending: '待签署', signed: '已签待保全', preserved: '已保全', refused: '已拒签', voided: '已作废' }
-    uni.showModal({ title: '合同状态', content: records.length ? records.map(item => `${item.title}：${labels[item.status] || '待核实'}`).join('\n') : '该订单暂无电子合同。合同签署不代表现场交接完成。', showCancel: false })
+    uni.showModal({ title: '合同状态', content: await contractActions.load(task.id), showCancel: false })
   } catch { uni.showToast({ title: '无法读取合同状态', icon: 'none' }) }
+}
+
+async function startElectronicContract(task) {
+  const endpoint = getTaskContractStartEndpoint(task)
+  if (!endpoint) return
+  try {
+    const toast = await contractActions.start(task.id, endpoint)
+    if (toast) uni.showToast(toast)
+  } catch (error) {
+    uni.showToast({ title: error?.message || '合同发起失败', icon: 'none' })
+  }
 }
 import {
   fetchOpsTasks,
@@ -230,6 +240,7 @@ const tasks = ref([])
 const activeStatus = ref('all')
 const expandedTaskId = ref('')
 const busyTaskId = ref('')
+const contractActions = createTaskContractActions({ get, post, busyTaskId })
 const errorText = ref('')
 const loading = ref(false)
 const refreshing = ref(false)

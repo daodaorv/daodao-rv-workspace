@@ -1,14 +1,16 @@
+import { progressRentalPayment } from './rental-payment-progression-service.js'
 import type { FastifyInstance } from 'fastify'
 import type { PrismaClient } from '@prisma/client'
-import { customAlphabet } from 'nanoid'
+import { queueOrderGuaranteeRefund, settleUnifiedBusinessPayment } from './unified-business-payment-service.js'
+import { closeUnpaidOnlinePayment, queryOnlinePayment } from './online-payment-gateway.js'
+import { resolvePendingRentalPayments } from './online-payment-closure-service.js'
+import { cancelRentalOrderInTransaction } from './rental-order-cancellation-service.js'
 
-const refundNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 8)
 
 export async function cancelExpiredRentalOrders(prisma: PrismaClient, now = new Date()) {
   const candidates = await prisma.order.findMany({
     where: {
-      paymentDeadline: { lte: now },
-      status: { in: ['pending', 'paid', 'confirmed'] },
+      status: { in: ['pending', 'paid'] },
       inventoryDecisionStatus: { in: ['pending', 'confirmed'] }
     },
     select: { id: true },
@@ -18,34 +20,153 @@ export async function cancelExpiredRentalOrders(prisma: PrismaClient, now = new 
   let cancelled = 0
   let refundsCreated = 0
   for (const candidate of candidates) {
+    try {
+      await resolvePendingRentalPayments(prisma, candidate.id)
+    } catch {
+      // Channel uncertainty must not cancel an order or permit a second payment.
+      continue
+    }
     const result = await prisma.$transaction(async tx => {
       await tx.$queryRaw`SELECT \`id\` FROM \`Order\` WHERE \`id\` = ${candidate.id} FOR UPDATE`
       const order = await tx.order.findUnique({ where: { id: candidate.id } })
-      if (!order || !order.paymentDeadline || order.paymentDeadline > now || !['pending', 'paid', 'confirmed'].includes(order.status) || !['pending', 'confirmed'].includes(order.inventoryDecisionStatus)) return 'skipped'
+      if (!order || !['pending', 'paid'].includes(order.status) || !['pending', 'confirmed'].includes(order.inventoryDecisionStatus)) return { kind: 'skipped' as const }
+      if (await tx.payment.count({ where: { orderId: order.id, status: 'pending', paymentMethod: { in: ['wechat', 'alipay'] } } })) return { kind: 'skipped' as const }
       const payments = await tx.payment.findMany({ where: { orderId: order.id, status: 'success' }, include: { refunds: true } })
       const completedRefunds = payments.reduce((sum, payment) => sum + payment.refunds.filter(refund => refund.status === 'succeeded').reduce((total, refund) => total + refund.amount, 0), 0)
       const netPaid = payments.reduce((sum, payment) => sum + payment.amount, 0) - completedRefunds
-      if (netPaid >= order.actualAmount) return 'skipped'
-      await tx.order.update({ where: { id: order.id }, data: { status: 'cancelled', inventoryDecisionStatus: 'rejected', inventoryDecisionReason: '支付截止时间已到，订单自动取消', inventoryDecisionAt: now } })
-      await tx.vehicleLock.updateMany({ where: { orderNo: order.orderNo, releasedAt: null }, data: { releasedAt: now } })
-      await tx.payment.updateMany({ where: { orderId: order.id, status: 'pending' }, data: { status: 'failed' } })
-      let refundCreated = false
-      for (const payment of payments) {
-        const reservedRefund = payment.refunds.filter(refund => ['pending', 'approved', 'succeeded'].includes(refund.status)).reduce((sum, refund) => sum + refund.amount, 0)
-        const refundableAmount = Math.max(0, payment.amount - reservedRefund)
-        if (refundableAmount > 0) {
-          await tx.paymentRefund.create({ data: { refundNo: `RF${Date.now()}${refundNoAlphabet()}`, paymentId: payment.id, paymentNo: payment.paymentNo, orderId: order.id, orderNo: order.orderNo, accountId: order.accountId, amount: refundableAmount, reason: '订单支付超时自动取消，原路退款', status: 'pending' } })
-          refundCreated = true
-        }
+      const fullyPaid = netPaid >= order.actualAmount
+      if (fullyPaid && order.inventoryDecisionStatus === 'confirmed') {
+        await progressRentalPayment(tx, order.id)
+        return { kind: 'skipped' as const }
       }
-      await tx.orderStatusLog.create({ data: { orderId: order.id, status: 'cancelled', message: refundCreated ? '支付超时，订单自动取消并进入原路退款' : '支付超时，订单自动取消' } })
-      await tx.adminAuditLog.create({ data: { module: 'orders', action: 'orders.timeout.cancel', actorId: 'system', targetType: 'order', targetId: order.id, reason: 'payment deadline expired', after: { orderNo: order.orderNo, status: 'cancelled', refundCreated } } })
-      return refundCreated ? 'refund' : 'cancelled'
+      const latestPaidAt = payments.map(payment => payment.paidAt).filter((value): value is Date => value !== null).sort((a, b) => b.getTime() - a.getTime())[0]
+      const deadline = fullyPaid && latestPaidAt ? new Date(latestPaidAt.getTime() + 4 * 60 * 60 * 1000) : order.paymentDeadline
+      if (!deadline || deadline > now) return { kind: 'skipped' as const }
+      const timeoutReason = fullyPaid ? '支付成功后4小时内未确认库存，订单自动取消并原路退款' : '订单创建后30分钟内未完成支付，订单自动取消'
+      const settled = await cancelRentalOrderInTransaction(tx, { orderId: order.id, actorId: 'system', reason: timeoutReason, source: 'timeout', now })
+      return { kind: 'cancelled' as const, settled }
     })
-    if (result === 'refund') { cancelled++; refundsCreated++ }
-    else if (result === 'cancelled') cancelled++
+    if (result.kind === 'cancelled') {
+      const { settled } = result
+      if (settled.created) {
+        cancelled++
+        if ((settled.settlement?.cashRefundAmount ?? 0) > 0) refundsCreated++
+      }
+    }
   }
   return { cancelled, refundsCreated }
+}
+
+export async function cancelExpiredRenewalRequests(prisma: PrismaClient, now = new Date()) {
+  const candidates = await prisma.orderExtensionRequest.findMany({
+    where: { status: 'pending_payment', updatedAt: { lte: new Date(now.getTime() - 30 * 60 * 1000) } },
+    select: { id: true, orderId: true, extensionNo: true },
+    orderBy: { updatedAt: 'asc' },
+    take: 100
+  })
+  let cancelled = 0
+  for (const candidate of candidates) {
+    const result = await prisma.$transaction(async tx => {
+      await tx.$queryRawUnsafe('SELECT `id` FROM `OrderExtensionRequest` WHERE `id` = ? FOR UPDATE', candidate.id)
+      const renewal = await tx.orderExtensionRequest.findUnique({ where: { id: candidate.id } })
+      if (!renewal || renewal.status !== 'pending_payment' || renewal.updatedAt.getTime() + 30 * 60 * 1000 > now.getTime()) return false
+      await tx.orderExtensionRequest.update({ where: { id: renewal.id }, data: { status: 'cancelled' } })
+      await tx.orderStatusLog.create({ data: { orderId: renewal.orderId, status: 'in_use', message: `续租申请 ${renewal.extensionNo} 超过30分钟未支付，已自动取消` } })
+      return true
+    })
+    if (result) cancelled++
+  }
+  return { cancelled }
+}
+
+export async function releaseExpiredViolationGuarantees(prisma: PrismaClient, now = new Date()) {
+  const cutoff = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000)
+  const candidates = await prisma.orderGuaranteeLedger.findMany({
+    where: { guaranteeType: 'violation_deposit', status: 'frozen', createdAt: { lte: cutoff }, order: { status: { in: ['completed', 'settled_pending_payment'] } } },
+    select: { id: true, orderId: true, orderNo: true, accountId: true },
+    orderBy: { createdAt: 'asc' },
+    take: 100
+  })
+  let released = 0
+  for (const candidate of candidates) {
+    const done = await prisma.$transaction(async tx => {
+      const guarantee = await tx.orderGuaranteeLedger.findUnique({ where: { id: candidate.id } })
+      if (!guarantee || guarantee.status !== 'frozen') return false
+      const amount = guarantee.frozenAmount
+      if (amount <= 0) {
+        await tx.orderGuaranteeLedger.update({ where: { id: guarantee.id }, data: { status: 'released' } })
+        return false
+      }
+      const refund = await queueOrderGuaranteeRefund(tx, { guaranteeId: guarantee.id, accountId: candidate.accountId, amount, reason: `订单 ${candidate.orderNo} 违章保证金核查期满原路退款` })
+      await tx.orderGuaranteeLedger.update({ where: { id: guarantee.id }, data: { status: refund ? 'refund_pending' : 'manual_refund_review', operatedAt: now, operationRemark: refund ? '违章核查期满，已创建原支付渠道退款待审核' : '未找到原支付单，需财务人工核查退款' } })
+      return true
+    })
+    if (done) released++
+  }
+  return { released }
+}
+
+export async function autoSettleExpiredIncidentResolutions(prisma: PrismaClient, now = new Date()) {
+  const candidates = await prisma.$queryRaw<Array<{ id: string }>>`
+    SELECT r.id FROM OrderIncidentResolutionLedger r
+    WHERE r.status IN ('draft', 'confirmed') AND r.agreementDueAt <= ${now} AND r.agreementSignedAt IS NULL
+    AND NOT EXISTS (SELECT 1 FROM NotificationMessage n WHERE n.id = CONCAT('incident-overdue-', r.id))
+    AND NOT EXISTS (SELECT 1 FROM OrderIncidentTopUp t WHERE t.resolutionId = r.id)
+    ORDER BY r.agreementDueAt, r.id LIMIT 100`
+  let reminded = 0
+  for (const candidate of candidates) {
+    const done = await prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT id FROM \`OrderIncidentResolutionLedger\` WHERE id = ${candidate.id} FOR UPDATE`
+      const resolution = await tx.orderIncidentResolutionLedger.findUnique({ where: { id: candidate.id }, include: { order: { select: { status: true, pickupStoreId: true } }, topUps: { select: { id: true }, take: 1 } } })
+      if (!resolution || !['draft', 'confirmed'].includes(resolution.status) || resolution.agreementSignedAt || !resolution.agreementDueAt || resolution.agreementDueAt > now) return false
+      if (resolution.topUps.length > 0) return false
+      const reminderPrefix = `异常处理决定 ${resolution.resolutionNo} 已超过24小时未签署`
+      const reminderMessage = `${reminderPrefix}，请管理员在售后台账核对拟扣保证金；未自动扣款或结算`
+      const reminderExists = await tx.orderStatusLog.findFirst({ where: { orderId: resolution.orderId, message: { startsWith: reminderPrefix } } })
+      const notificationId = `incident-overdue-${resolution.id}`
+      const notificationExists = await tx.notificationMessage.findUnique({ where: { id: notificationId }, select: { id: true } })
+      if (notificationExists) return false
+      await tx.notificationMessage.create({ data: {
+        id: notificationId, storeId: resolution.order.pickupStoreId, type: 'rental_incident_agreement_overdue',
+        title: '异常协议逾期待处理', content: reminderMessage, sentAt: now,
+        metadata: { orderNo: resolution.orderNo, resolutionId: resolution.id, resolutionNo: resolution.resolutionNo }
+      } })
+      if (!reminderExists) await tx.orderStatusLog.create({ data: { orderId: resolution.orderId, status: resolution.order.status, message: reminderMessage } })
+      return true
+    })
+    if (done) reminded++
+  }
+  return { reminded }
+}
+
+export async function expireIncidentTopUps(prisma: PrismaClient, now = new Date()) {
+  const due = await prisma.orderIncidentTopUp.findMany({ where: { status: 'pending', expiresAt: { lte: now } }, select: { id: true, orderId: true, accountId: true } })
+  let expired = 0
+  for (const item of due) {
+    const paymentScope = { businessType: 'incident_top_up', businessId: item.id, accountId: item.accountId }
+    const payments = await prisma.businessOnlinePayment.findMany({ where: { ...paymentScope, status: 'pending' } })
+    for (const payment of payments) {
+      const provider = payment.provider
+      if (provider !== 'wechat' && provider !== 'alipay') continue
+      try {
+        const notice = await queryOnlinePayment(provider, payment.paymentNo)
+        if (notice) { await settleUnifiedBusinessPayment(notice); continue }
+        await closeUnpaidOnlinePayment(provider, payment.paymentNo)
+        await prisma.businessOnlinePayment.updateMany({ where: { id: payment.id, status: 'pending' }, data: { status: 'failed' } })
+      } catch {
+        try {
+          const notice = await queryOnlinePayment(provider, payment.paymentNo)
+          if (notice) await settleUnifiedBusinessPayment(notice)
+        } catch { /* Unknown results remain queryable and cannot unlock a second payment. */ }
+      }
+    }
+    expired += await prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT id FROM \`Order\` WHERE id = ${item.orderId} FOR UPDATE`
+      if (await tx.businessOnlinePayment.count({ where: { ...paymentScope, status: { in: ['pending', 'success'] } } })) return 0
+      return (await tx.orderIncidentTopUp.updateMany({ where: { id: item.id, status: 'pending', expiresAt: { lte: now } }, data: { status: 'expired' } })).count
+    })
+  }
+  return { expired }
 }
 
 export function startOrderTimeoutWorker(app: FastifyInstance) {
@@ -53,7 +174,7 @@ export function startOrderTimeoutWorker(app: FastifyInstance) {
   const timer = setInterval(async () => {
     if (busy) return
     busy = true
-    try { await cancelExpiredRentalOrders(app.prisma) }
+    try { await cancelExpiredRentalOrders(app.prisma); await cancelExpiredRenewalRequests(app.prisma); await releaseExpiredViolationGuarantees(app.prisma); await autoSettleExpiredIncidentResolutions(app.prisma); await expireIncidentTopUps(app.prisma) }
     catch { app.log.warn('租赁订单超时取消检查失败，将在下一周期重试') }
     finally { busy = false }
   }, 60000)

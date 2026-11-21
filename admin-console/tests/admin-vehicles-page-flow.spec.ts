@@ -33,7 +33,7 @@ describe('admin vehicles page flow', () => {
     })
     const form = buildVehicleProfileForm(vehicle)
     expect(form.parametersText).toContain('001')
-    expect(form.dimensions).toEqual({ lengthMm: 5990, widthMm: 2100, heightMm: 2800 })
+    expect(form.dimensions).toEqual({ lengthMm: 5.99, widthMm: 2.1, heightMm: 2.8 })
   })
 
   it('preserves and submits the vehicle intake time', () => {
@@ -697,7 +697,7 @@ describe('admin vehicles page flow', () => {
     expect(buildVehicleCreatePlan({
       activeVehicleId: '',
       form: {
-        name: ' 房车 ', brand: ' 品牌 ', model: ' 型号 ', vehicleType: 'motorhome_c', rentalBasePrice: 680.25,
+        name: ' 房车 ', brand: ' 品牌 ', model: ' 型号 ', vehicleType: 'motorhome_c', brandModelProfileId: 'model-1',
         seats: 6, beds: 5, transmission: '', fuelType: '', description: '', images: [], features: [], parametersText: '', dimensions: {}, businessForms: ['rental', 'hosting'],
         storeId: ' store_hz_001 ',
         status: ' available ',
@@ -712,7 +712,7 @@ describe('admin vehicles page flow', () => {
     })).toMatchObject({
       status: 'ready',
       payload: {
-        name: '房车', brand: '品牌', model: '型号', vehicleType: 'motorhome_c', rentalBasePriceCents: 68025,
+        name: '房车', brand: '品牌', model: '型号', vehicleType: 'motorhome_c', brandModelProfileId: 'model-1',
         seats: 6, beds: 5, images: [], features: [], businessForms: ['rental', 'hosting'],
         storeId: 'store_hz_001',
         status: 'available',
@@ -729,7 +729,7 @@ describe('admin vehicles page flow', () => {
     expect(buildVehicleCreatePlan({
       activeVehicleId: '',
       form: {
-        name: '', brand: '', model: '', vehicleType: '', rentalBasePrice: 0, seats: 1, beds: 0, transmission: '', fuelType: '', description: '', images: [], features: [], parametersText: '', dimensions: {},
+        name: '', brand: '', model: '', vehicleType: '', seats: 1, beds: 0, transmission: '', fuelType: '', description: '', images: [], features: [], parametersText: '', dimensions: {},
         storeId: '',
         licensePlate: '',
         reason: ''
@@ -737,12 +737,23 @@ describe('admin vehicles page flow', () => {
     })).toMatchObject({ status: 'invalid' })
   })
 
+  it('requires a selected brand model for vehicle creation', () => {
+    const form = {
+      name: '房车', brand: '品牌', model: '型号', vehicleType: 'motorhome_c',
+      seats: 4, beds: 2, transmission: '', fuelType: '', description: '',
+      images: [], features: [], parametersText: '', dimensions: {}, businessForms: ['rental'],
+      storeId: 'store-1', licensePlate: '粤A12345', reason: '新增车辆'
+    }
+    expect(buildVehicleCreatePlan({ activeVehicleId: '', form })).toMatchObject({ status: 'invalid' })
+    expect(buildVehicleCreatePlan({ activeVehicleId: '', form: { ...form, brandModelProfileId: 'model-1' } })).toMatchObject({ status: 'ready' })
+  })
+
   it('includes rich-text description in create payload when provided', () => {
     const richDescription = '<p>富文本车辆说明 <strong>加粗</strong></p>'
     const plan = buildVehicleCreatePlan({
       activeVehicleId: '',
       form: {
-        name: ' 房车 ', brand: ' 品牌 ', model: ' 型号 ', vehicleType: 'motorhome_c', rentalBasePrice: 680,
+        name: ' 房车 ', brand: ' 品牌 ', model: ' 型号 ', vehicleType: 'motorhome_c', brandModelProfileId: 'model-1',
         seats: 6, beds: 5, transmission: '', fuelType: '', description: richDescription, images: [], features: [], parametersText: '', dimensions: {}, businessForms: ['rental'],
         storeId: ' store_hz_001 ',
         status: ' available ',
@@ -754,7 +765,7 @@ describe('admin vehicles page flow', () => {
     expect(plan.status).toBe('ready')
     if (plan.status !== 'ready') return
     expect(plan.payload).toMatchObject({
-      name: '房车', brand: '品牌', model: '型号', vehicleType: 'motorhome_c', rentalBasePriceCents: 68000,
+      name: '房车', brand: '品牌', model: '型号', vehicleType: 'motorhome_c', brandModelProfileId: 'model-1',
       seats: 6, beds: 5, richContent: { schema: 'daodaorv.rich-content', version: 1, nodes: [{ type: 'paragraph', html: richDescription }], assets: [] },
       storeId: 'store_hz_001',
       status: 'available',
@@ -779,7 +790,7 @@ describe('admin vehicles page flow', () => {
     const plan = buildVehicleCreatePlan({
       activeVehicleId: '',
       form: {
-        name: ' 房车 ', brand: ' 品牌 ', model: ' 型号 ', vehicleType: 'motorhome_c', rentalBasePrice: 680,
+        name: ' 房车 ', brand: ' 品牌 ', model: ' 型号 ', vehicleType: 'motorhome_c', brandModelProfileId: 'model-1',
         seats: 6, beds: 5, transmission: '', fuelType: '', description: '', images: [], features: [],
         parametersText: JSON.stringify(params), dimensions: {},
         businessForms: ['rental'],
@@ -799,7 +810,7 @@ describe('admin vehicles page flow', () => {
     const plan = buildVehicleCreatePlan({
       activeVehicleId: '',
       form: {
-        name: ' 房车 ', brand: ' 品牌 ', model: ' 型号 ', vehicleType: 'motorhome_c', rentalBasePrice: 680,
+        name: ' 房车 ', brand: ' 品牌 ', model: ' 型号 ', vehicleType: 'motorhome_c', brandModelProfileId: 'model-1',
         seats: 6, beds: 5, transmission: '', fuelType: '', description: '', images: [], features: [],
         parametersText: '', dimensions: {},
         businessForms: ['rental'],
@@ -827,7 +838,7 @@ describe('admin vehicles page flow', () => {
     const plan = buildVehicleCreatePlan({
       activeVehicleId: '',
       form: {
-        name: ' 房车 ', brand: ' 品牌 ', model: ' 型号 ', vehicleType: 'motorhome_c', rentalBasePrice: 680,
+        name: ' 房车 ', brand: ' 品牌 ', model: ' 型号 ', vehicleType: 'motorhome_c', brandModelProfileId: 'model-1',
         seats: 6, beds: 5, transmission: '', fuelType: '', description: '', images: [], features: [],
         parametersText: JSON.stringify(complexParams, null, 2), dimensions: {},
         businessForms: ['rental'],
@@ -853,7 +864,7 @@ describe('admin vehicles page flow', () => {
     const plan = buildVehicleCreatePlan({
       activeVehicleId: '',
       form: {
-        name: ' 房车 ', brand: ' 品牌 ', model: ' 型号 ', vehicleType: 'motorhome_c', rentalBasePrice: 680,
+        name: ' 房车 ', brand: ' 品牌 ', model: ' 型号 ', vehicleType: 'motorhome_c', brandModelProfileId: 'model-1',
         seats: 6, beds: 5, transmission: '', fuelType: '', description: '', images: [], features: [],
         parametersText: '{invalid json', dimensions: {},
         businessForms: ['rental'],
@@ -873,7 +884,7 @@ describe('admin vehicles page flow', () => {
     const plan = buildVehicleCreatePlan({
       activeVehicleId: '',
       form: {
-        name: ' 房车 ', brand: ' 品牌 ', model: ' 型号 ', vehicleType: 'motorhome_c', rentalBasePrice: 680,
+        name: ' 房车 ', brand: ' 品牌 ', model: ' 型号 ', vehicleType: 'motorhome_c', brandModelProfileId: 'model-1',
         seats: 6, beds: 5, transmission: '', fuelType: '', description: '', images: [], features: [],
         parametersText: '[1, 2, 3]', dimensions: {},
         businessForms: ['rental'],
@@ -903,11 +914,11 @@ describe('admin vehicles page flow', () => {
   })
 
   it('includes dimensions in create payload when provided', () => {
-    const dims = { lengthMm: 5990, widthMm: 2100, heightMm: 2800 }
+    const dims = { lengthMm: 5.99, widthMm: 2.1, heightMm: 2.8 }
     const plan = buildVehicleCreatePlan({
       activeVehicleId: '',
       form: {
-        name: '房车', brand: '品牌', model: '型号', vehicleType: 'motorhome_c', rentalBasePrice: 680,
+        name: '房车', brand: '品牌', model: '型号', vehicleType: 'motorhome_c', brandModelProfileId: 'model-1',
         seats: 6, beds: 5, transmission: '', fuelType: '', description: '', images: [], features: [],
         parametersText: '', dimensions: dims,
         businessForms: ['rental'],
@@ -918,11 +929,11 @@ describe('admin vehicles page flow', () => {
     })
     expect(plan.status).toBe('ready')
     if (plan.status !== 'ready') return
-    expect(plan.payload.dimensions).toEqual(dims)
+    expect(plan.payload.dimensions).toEqual({ lengthMm: 5990, widthMm: 2100, heightMm: 2800 })
   })
 
   it('includes dimensions in profile update payload', () => {
-    const dims = { lengthMm: 5990, widthMm: 2100, heightMm: 2800 }
+    const dims = { lengthMm: 5.99, widthMm: 2.1, heightMm: 2.8 }
     const plan = buildVehicleProfileUpdatePlan({
       activeVehicleId: '',
       vehicleId: 'vehicle-1',
@@ -930,7 +941,7 @@ describe('admin vehicles page flow', () => {
     })
     expect(plan.status).toBe('ready')
     if (plan.status !== 'ready') return
-    expect(plan.payload.dimensions).toEqual(dims)
+    expect(plan.payload.dimensions).toEqual({ lengthMm: 5990, widthMm: 2100, heightMm: 2800 })
   })
 
   it('normalizes transfer records and builds transfer and retire plans', () => {

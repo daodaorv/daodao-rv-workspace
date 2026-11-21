@@ -34,6 +34,27 @@ function createTask(overrides: Partial<Record<keyof FulfillmentTaskRecord, unkno
 }
 
 describe('fulfillment task page flow guards', () => {
+  it.each([
+    ['suspended', '还车异常处理中'],
+    ['settled_pending_payment', '异常费用待补款'],
+    ['future_status', '未知状态'],
+    ['constructor', '未知状态']
+  ])('localizes the rental order status %s without displaying a code', (code, name) => {
+    const task = createTask({ orderStatus: { code, name: 'raw status' } })
+    expect(createFulfillmentTaskCardDisplay(task).orderStatusName).toBe(name)
+  })
+
+  it.each(['future_task_code', 'constructor'])('uses Chinese labels for unknown task fields (%s)', code => {
+    const task = createTask({ taskType: code, taskTypeName: code, status: { code, name: code } })
+    expect(createFulfillmentTaskCardDisplay(task)).toMatchObject({
+      title: '任务类型待核查',
+      statusName: '任务状态待核查',
+      canAssign: false,
+      canAdvance: false,
+      canComplete: false
+    })
+  })
+
   it('returns busy before loading side effects when the page is already loading', () => {
     expect(evaluateFulfillmentTaskLoad({ loading: true })).toEqual({
       status: 'busy'

@@ -102,11 +102,11 @@ export interface ShareStats {
   /** 总转化次数 */
   totalConversions: number
   /** 按场景统计 */
-  byScene: Record<ShareScene, {
+  byScene: Partial<Record<ShareScene, {
     shares: number
     views: number
     conversions: number
-  }>
+  }>>
 }
 
 /**

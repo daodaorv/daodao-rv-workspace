@@ -1,0 +1,64 @@
+import type { Prisma, PrismaClient } from '@prisma/client'
+import { createHttpError } from '../routes/admin-helpers.js'
+import { assertValueFeeVersion, getRentalFeeConfigurationIssues, isRentalFeeConfigured, normalizeValueFeeCode, toValueFeePayload, valueFeeCreateSchema, validateValueFeeRules, valueFeeBaseSchema } from './value-fee-service.js'
+import { recordValueFeeAudit } from './value-fee-admin-audit.js'
+import { z } from 'zod'
+
+export const valueFeeUpdateSchema = valueFeeBaseSchema.extend({ version: z.number().int().positive() }).superRefine(validateValueFeeRules)
+type Db = PrismaClient | Prisma.TransactionClient
+
+export async function listUnconfiguredRentalFees(db: Db) {
+  const items = await db.valueFee.findMany({ where: { businessLine: 'rental', OR: [{ feeType: '' }, { excludeFromCommission: null }] }, orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }] })
+  return items.map(item => ({ ...toValueFeePayload(item), configurationIssues: getRentalFeeConfigurationIssues(item) }))
+}
+
+export async function createValueFee(db: Db, input: { body: unknown; actorId: string }): Promise<ReturnType<typeof toValueFeePayload>> {
+  if ('$transaction' in db) return db.$transaction(tx => createValueFee(tx, input))
+  const body = valueFeeCreateSchema.parse(input.body)
+  const base = normalizeValueFeeCode(body.code, body.name, body.businessLine)
+  let code = base
+  let suffix = 2
+  while (await db.valueFee.findUnique({ where: { code }, select: { id: true } })) code = `${base}-${suffix++}`
+  const item = await db.valueFee.create({ data: { ...body, scope: body.scope as never, code, createdById: input.actorId, updatedById: input.actorId } })
+  await recordValueFeeAudit(db as Prisma.TransactionClient, { action: 'value-fees.create', actorId: input.actorId, targetId: item.id, after: item })
+  return toValueFeePayload(item)
+}
+
+export async function updateValueFee(db: Db, input: { id: string; body: unknown; actorId: string }): Promise<ReturnType<typeof toValueFeePayload>> {
+  if ('$transaction' in db) return db.$transaction(tx => updateValueFee(tx, input))
+  const body = valueFeeUpdateSchema.parse(input.body)
+  const { version: _version, code, ...data } = body
+  const current = await db.valueFee.findUnique({ where: { id: input.id } })
+  if (!current) throw createHttpError(404, '增值费用不存在')
+  assertValueFeeVersion(current, body.version)
+  const result = await db.valueFee.updateMany({ where: { id: input.id, version: body.version }, data: { ...data, scope: data.scope as never, ...(code ? { code } : {}), version: { increment: 1 }, updatedById: input.actorId } })
+  if (result.count !== 1) throw createHttpError(409, '费用配置已更新，请刷新后重试')
+  const item = await db.valueFee.findUniqueOrThrow({ where: { id: input.id } })
+  await recordValueFeeAudit(db as Prisma.TransactionClient, { action: 'value-fees.update', actorId: input.actorId, targetId: input.id, before: current, after: item })
+  return toValueFeePayload(item)
+}
+
+export async function disableValueFee(db: Db, input: { id: string; version: number; actorId: string; reason: string }): Promise<ReturnType<typeof toValueFeePayload>> {
+  if ('$transaction' in db) return db.$transaction(tx => disableValueFee(tx, input))
+  const current = await db.valueFee.findUnique({ where: { id: input.id } })
+  if (!current) throw createHttpError(404, '增值费用不存在')
+  assertValueFeeVersion(current, input.version)
+  const result = await db.valueFee.updateMany({ where: { id: input.id, version: input.version }, data: { status: 'inactive', version: { increment: 1 }, updatedById: input.actorId } })
+  if (result.count !== 1) throw createHttpError(409, '费用配置已更新，请刷新后重试')
+  const item = await db.valueFee.findUniqueOrThrow({ where: { id: input.id } })
+  await recordValueFeeAudit(db as Prisma.TransactionClient, { action: 'value-fees.disable', actorId: input.actorId, targetId: input.id, reason: input.reason, before: current, after: item })
+  return toValueFeePayload(item)
+}
+
+export async function enableValueFee(db: Db, input: { id: string; version: number; actorId: string; reason?: string }): Promise<ReturnType<typeof toValueFeePayload>> {
+  if ('$transaction' in db) return db.$transaction(tx => enableValueFee(tx, input))
+  const current = await db.valueFee.findUnique({ where: { id: input.id } })
+  if (!current) throw createHttpError(404, '增值费用不存在')
+  if (!isRentalFeeConfigured(current)) throw createHttpError(409, '租赁费用配置不完整，补齐费用板块和分润属性后才能启用')
+  assertValueFeeVersion(current, input.version)
+  const result = await db.valueFee.updateMany({ where: { id: input.id, version: input.version }, data: { status: 'active', version: { increment: 1 }, updatedById: input.actorId } })
+  if (result.count !== 1) throw createHttpError(409, '费用配置已更新，请刷新后重试')
+  const item = await db.valueFee.findUniqueOrThrow({ where: { id: input.id } })
+  await recordValueFeeAudit(db as Prisma.TransactionClient, { action: 'value-fees.enable', actorId: input.actorId, targetId: input.id, reason: input.reason ?? '重新启用增值费用', before: current, after: item })
+  return toValueFeePayload(item)
+}

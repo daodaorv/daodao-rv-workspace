@@ -48,11 +48,11 @@
       <el-empty v-else description="暂无须知，点击“新增须知”开始录入" />
     </section>
 
-    <FullPagePanel v-model="editorVisible" :title="editingIndex === null ? '新增租车须知' : '编辑租车须知'">
-      <div v-if="editingIndex !== null" class="drawer-form">
-        <label class="field"><span>标题</span><el-input v-model="sections[editingIndex].title" maxlength="60" show-word-limit placeholder="例如：取还车流程" /></label>
-          <label class="field"><span>正文</span><RichContentEditor :model-value="sections[editingIndex].draftText || ''" :visible="editorVisible" :draft-key="sections[editingIndex]?.id" :upload="uploadRentalAsset" @update:model-value="sections[editingIndex!].draftText = $event" @uploading="editorUploading = $event" /></label>
-        <div class="drawer-actions"><el-button @click="closeEditor">取消</el-button><el-button type="primary" :disabled="editorUploading" @click="closeEditor">完成</el-button></div>
+    <FullPagePanel :model-value="editorVisible" :title="editingIndex === null ? '新增租车须知' : '编辑租车须知'" @update:model-value="closeEditor">
+      <div v-if="editorSection" class="drawer-form">
+        <label class="field"><span>标题</span><el-input v-model="editorSection.title" maxlength="60" show-word-limit placeholder="例如：取还车流程" /></label>
+        <label class="field"><span>正文</span><RichContentEditor :model-value="editorSection.draftText || ''" :visible="editorVisible" :draft-key="editorSection.id" :upload="uploadRentalAsset" @update:model-value="editorSection.draftText = $event" @uploading="editorUploading = $event" /></label>
+        <div class="drawer-actions"><el-button @click="closeEditor">取消</el-button><el-button type="primary" :disabled="editorUploading" @click="commitEditor">完成</el-button></div>
       </div>
     </FullPagePanel>
   </div>
@@ -85,8 +85,7 @@ import {
 const loading = ref(false)
 
 async function uploadRentalAsset(file: File, kind: 'image' | 'video') {
-  const index = editingIndex.value
-  const section = index === null ? undefined : sections.value[index]
+  const section = editorSection.value
   if (!section?.id) throw new Error('请先填写并保存当前须知区块，再上传正文媒体')
   return uploadRentalRuleAsset(productType.value, section.id, file, kind)
 }
@@ -104,6 +103,7 @@ const sectionRows = computed(() =>
 const editorUploading = ref(false)
 const editorVisible = ref(false)
 const editingIndex = ref<number | null>(null)
+const editorSection = ref<RentalRuleSection | null>(null)
 
 function hydrateDocument(document: Parameters<typeof normalizeRentalRuleDocumentState>[0]) {
   const state = normalizeRentalRuleDocumentState(document)
@@ -140,24 +140,31 @@ function handleProductTypeChange() {
 }
 
 function appendSection() {
-  sections.value.push({ ...createEditableRentalRuleSection(), id: `section-${Date.now()}` })
-  editingIndex.value = sections.value.length - 1
+  editingIndex.value = null
+  editorUploading.value = false
+  editorSection.value = { ...createEditableRentalRuleSection(), id: `section-${Date.now()}` }
   editorVisible.value = true
 }
 
-function editSection(index: number) { editingIndex.value = index; editorVisible.value = true }
-
-function closeEditor() {
-  if (editingIndex.value !== null) {
-    const section = sections.value[editingIndex.value]
-    if (section && !section.title.trim() && !section.draftText?.trim()) {
-      sections.value.splice(editingIndex.value, 1)
-    }
-  }
-  editorVisible.value = false
-  editingIndex.value = null
+function editSection(index: number) {
+  editingIndex.value = index
+  editorUploading.value = false
+  editorSection.value = { ...sections.value[index] }
+  editorVisible.value = true
 }
 
+function closeEditor() {
+  editorVisible.value = false
+}
+
+function commitEditor() {
+  const section = editorSection.value
+  if (section && (section.title.trim() || section.draftText?.trim())) {
+    if (editingIndex.value === null) sections.value.push(section)
+    else sections.value.splice(editingIndex.value, 1, section)
+  }
+  closeEditor()
+}
 function removeSection(index: number) {
   sections.value.splice(index, 1)
 }
@@ -204,7 +211,10 @@ onMounted(() => {
 <style scoped>
 .hidden-file-input{display:none}.image-list{display:flex;gap:12px;flex-wrap:wrap;align-items:center}.image-item{display:flex;flex-direction:column;gap:4px}.image-item img{width:120px;height:80px;object-fit:cover;border-radius:8px;border:1px solid var(--dd-line)}
 .page {
+  min-width: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
   gap: 20px;
 }
 
@@ -237,6 +247,7 @@ onMounted(() => {
 
 .page__actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 12px;
 }

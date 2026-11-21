@@ -3,7 +3,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { success } from '../lib/response.js'
 import { getAdminAuthorizationContext, createHttpError } from './admin-helpers.js'
 import { contractTemplates } from '../services/contract-templates.js'
-import { readPdfTemplates, mutatePdfTemplates, validatePublication } from '../services/contract-template-registry.js'
+import { readPdfTemplates, mutatePdfTemplates, validatePublication, requiresRentalLegalReview } from '../services/contract-template-registry.js'
 import { contractHash } from '../services/electronic-contract-service.js'
 import { persistOssAsset } from '../services/media-asset-service.js'
 import { createOssClient, isOssConfigUsable, resolveOssConfig } from '../services/oss-config-service.js'
@@ -42,10 +42,12 @@ export async function registerContractTemplateRoutes(app:FastifyInstance) {
  })
  app.post('/v1/system/contract-templates/publish',options,async req=>{
  await authorize(req)
- const body=querySchema.extend({providerTemplateNo:z.string().trim().max(120).default(''),confirmed:z.literal(true)}).parse(req.body)
+ const body=querySchema.extend({providerTemplateNo:z.string().trim().max(120).default(''),confirmed:z.literal(true),legalReviewReference:z.string().trim().min(1).max(120).optional()}).strict().parse(req.body)
  const existing=(await readPdfTemplates(app.prisma)).find(t=>t.id===body.id&&t.version===body.version)
  if(!existing)throw createHttpError(404,'模板不存在')
  validatePublication(existing.businessType,body.providerTemplateNo,body.confirmed)
+ const requiresReview=requiresRentalLegalReview(existing.businessType)
+ if(requiresReview&&!body.legalReviewReference)throw createHttpError(400,'请填写本版本的法务审定记录编号')
  const asset=await app.prisma.fileAsset.findUniqueOrThrow({where:{id:existing.fileAssetId}})
  if(asset.storageProvider!=='oss'||!asset.objectKey)throw createHttpError(409,'合同模板尚未进入 OSS')
  const ossConfig=await resolveOssConfig(app.prisma), client=createOssClient(ossConfig)
@@ -55,8 +57,8 @@ export async function registerContractTemplateRoutes(app:FastifyInstance) {
  if(contractHash(bytes)!==existing.fileHash)throw createHttpError(409,'PDF文件校验失败，请重新上传新版本')
  await mutatePdfTemplates(app.prisma,req.user.sub,rows=>rows.map(t=>{
  if(t.id!==body.id||t.version!==body.version)return t
- if(t.status==='published'){if(t.providerTemplateNo!==body.providerTemplateNo)throw createHttpError(409,'已发布版本不能改绑供应商模板');return t}
- return {...t,status:'published',providerTemplateNo:body.providerTemplateNo,publishedBy:req.user.sub,updatedAt:new Date().toISOString()}
+ if(t.status==='published'){if(t.providerTemplateNo!==body.providerTemplateNo||(requiresReview&&t.legalReviewReference!==body.legalReviewReference))throw createHttpError(409,'已发布版本不能修改供应商模板或法务审定记录');return t}
+ return {...t,status:'published',providerTemplateNo:body.providerTemplateNo,...(requiresReview?{legalReviewReference:body.legalReviewReference}:{}),publishedBy:req.user.sub,updatedAt:new Date().toISOString()}
  }))
  return success({published:true})
  })

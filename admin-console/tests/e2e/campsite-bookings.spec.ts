@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { prisma } from '../../../backend/src/lib/prisma.js'
+import { fundWalletFixture } from './rental-fixture'
 
 const API_BASE_URL = process.env.ADMIN_CONSOLE_E2E_API_BASE_URL ?? 'http://127.0.0.1:3201/api'
 const ADMIN_PHONE = '13900000000'
@@ -122,10 +122,13 @@ async function createCampsiteBooking(
 }
 
 async function payCampsiteBooking(customerToken: string, bookingNo: string, amount: number) {
-  await prisma.account.update({
-    where: { phone: CUSTOMER_PHONE },
-    data: { balance: Math.ceil((amount + 100) * 100) }
+  const paymentPassword = '482615'
+  await requestJson(`${API_BASE_URL}/v1/auth/payment-password`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${customerToken}` },
+    body: JSON.stringify({ oldPassword: paymentPassword, newPassword: paymentPassword })
   })
+  await fundWalletFixture(CUSTOMER_PHONE, Math.round(amount * 100))
 
   return requestJson<{
     paymentNo: string
@@ -139,6 +142,7 @@ async function payCampsiteBooking(customerToken: string, bookingNo: string, amou
     },
     body: JSON.stringify({
       paymentMethod: 'balance',
+      paymentPassword,
       amount
     })
   })

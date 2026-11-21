@@ -35,9 +35,6 @@ function normalizeProfile(input: any): UserProfile {
     gender: input.gender ?? 0,
     realName: input.realName ?? input.nickname ?? null,
     idCard: input.idCard ?? null,
-    driverLicenseNo: input.profile?.driverLicenseNo ?? input.driverLicenseNo ?? null,
-    driverLicenseFront: input.profile?.driverLicenseFront ?? input.driverLicenseFront ?? null,
-    driverLicenseBack: input.profile?.driverLicenseBack ?? input.driverLicenseBack ?? null,
     roles: input.roles ?? [],
     permissions
   }

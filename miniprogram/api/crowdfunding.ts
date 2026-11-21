@@ -41,14 +41,14 @@ export const getCrowdfundingModels = (params?: CrowdfundingModelQuery) => {
 export const getCrowdfundingModelDetail = (id: string) => {
   return get<CrowdfundingVehicleModel>(`/v1/crowdfunding/models/${id}`).then((response) => ({
     ...response,
-    data: normalizeCrowdfundingModelSummary(response.data as Record<string, unknown>)
+    data: normalizeCrowdfundingModelSummary({ ...response.data })
   }))
 }
 
 export const createCrowdfundingProject = (data: CreateCrowdfundingProjectParams) => {
   return post<CrowdfundingProject>('/v1/crowdfunding/projects', data).then((response) => ({
     ...response,
-    data: normalizeCrowdfundingProject(response.data as Record<string, unknown>)
+    data: normalizeCrowdfundingProject({ ...response.data })
   }))
 }
 
@@ -62,7 +62,7 @@ export const getCrowdfundingProjects = (params?: CrowdfundingProjectQuery) => {
 export const getCrowdfundingProjectDetail = (id: string) => {
   return get<CrowdfundingProject>(`/v1/crowdfunding/projects/${id}`).then((response) => ({
     ...response,
-    data: normalizeCrowdfundingProject(response.data as Record<string, unknown>)
+    data: normalizeCrowdfundingProject({ ...response.data })
   }))
 }
 
@@ -76,7 +76,7 @@ export const getMyCrowdfundingProjects = () => {
   return get<CrowdfundingProject[]>('/v1/crowdfunding/my-projects').then((response) => ({
     ...response,
     data: Array.isArray(response.data)
-      ? response.data.map((item) => normalizeCrowdfundingProject(item as Record<string, unknown>))
+      ? response.data.map((item) => normalizeCrowdfundingProject({ ...item }))
       : []
   }))
 }
@@ -95,7 +95,7 @@ export const getCrowdfundingStats = () => {
 export const getShareDetail = (id: string) => {
   return get<CrowdfundingShare>(`/v1/crowdfunding/shares/${id}`).then((response) => ({
     ...response,
-    data: normalizeCrowdfundingShare(response.data as Record<string, unknown>)
+    data: normalizeCrowdfundingShare({ ...response.data })
   }))
 }
 
@@ -104,7 +104,7 @@ export const listShareForSale = (data: ListShareForSaleParams) => {
 
   return post<ShareTransaction>('/v1/crowdfunding/shares/sell', payload).then((response) => ({
     ...response,
-    data: normalizeShareTransaction(response.data as Record<string, unknown>)
+    data: normalizeShareTransaction({ ...response.data })
   }))
 }
 

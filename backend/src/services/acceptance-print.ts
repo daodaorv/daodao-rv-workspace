@@ -11,7 +11,7 @@ export function renderAcceptancePrint(input: {
   contentHash: string
   content: AcceptanceContent
   photos: Record<string, string>
-  signatures: Array<{ role: string; signedAt: string; mode?: string; paperId?: string | null; strokes: Array<Array<{ x: number; y: number }>> }>
+  signatures: Array<{ role: string; signedAt: string; strokes: Array<Array<{ x: number; y: number }>> }>
 }) {
   const escape = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!))
   const c = input.content, thermal = input.format === 'thermal80'
@@ -27,9 +27,7 @@ export function renderAcceptancePrint(input: {
   const signatures = ['staff', 'customer'].map(role => {
     const signature = input.signatures.find(item => item.role === role)
     let drawing = ''
-    if (signature?.mode === 'paper') {
-      drawing = `<p>纸签已核验；签回原件记录：${escape(signature.paperId)}。本输出不替代已签纸质扫描件。</p><p>复核入账时间：${escape(signature.signedAt)}</p>`
-    } else if (signature) {
+    if (signature) {
       const lines = signature.strokes.map(stroke => {
         const points = stroke.map(p => {
           if (!Number.isFinite(p.x) || !Number.isFinite(p.y) || p.x < 0 || p.x > 1 || p.y < 0 || p.y > 1) throw new Error('签名数据无效')
@@ -39,13 +37,13 @@ export function renderAcceptancePrint(input: {
       }).join('')
       drawing = `<svg viewBox="0 0 300 120" aria-label="手写签名">${lines}</svg><p>${escape(signature.signedAt)}</p>`
     }
-    return `<section class="signature"><strong>${role === 'staff' ? '工作人员' : '客户'}签字</strong>${drawing || '<div class="blank">签字：________________　日期：____________</div>'}</section>`
+    return `<section class="signature"><strong>${role === 'staff' ? '工作人员' : '客户'}签字</strong>${drawing || '<p>待在线签署</p>'}</section>`
   }).join('')
   return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline';"><title>车辆交接验收单</title><style>
-    @page{size:${thermal ? '80mm auto' : 'A4'};margin:${thermal ? '4mm' : '15mm'}}
+    @page{size:${thermal ? 'auto' : 'A4'};margin:${thermal ? '4mm' : '15mm'}}
     *{box-sizing:border-box}body{margin:0 auto;max-width:${thermal ? '72mm' : '180mm'};font:14px/1.65 sans-serif;color:#000;background:#fff;overflow-wrap:anywhere}h1{font-size:${thermal ? '18px' : '23px'};text-align:center}h2{font-size:15px}table{border-collapse:collapse;width:100%}th,td{border:1px solid #555;padding:5px;text-align:left}tr,figure,.signature{break-inside:avoid}figure{margin:10px 0}img{max-width:100%;max-height:110mm;object-fit:contain}svg{display:block;width:70mm;max-width:100%;height:28mm}.blank{min-height:22mm;padding-top:8mm}p{margin:5px 0}.hash{font-size:11px}.notice{border:1px solid #333;padding:8px}
     </style></head><body><h1>车辆交接${thermal ? '清单（摘要）' : '验收单'}</h1>
-    <p class="notice">${thermal ? '80mm热敏摘要，不含完整照片，不能替代完整纸质验收单或电子签署证据。' : '请核对本版本全部内容和附件。纸质签署后需回传完整签字页及附件并完成复核。'}打印不是必经步骤，打印本身不完成订单。</p>
+    <p class="notice">${thermal ? '80mm热敏摘要，不含完整照片，请在本人订单中查阅完整电子验收资料。' : '请核对本版本全部内容和附件。打印仅用于查阅，不改变电子签署状态。'}</p>
     <p>任务：${escape(input.taskNo)}　订单：${escape(input.orderNo)}</p><p>车牌：${escape(input.licensePlate || '未登记')}　动作：${escape(actions[input.action] ?? '车辆交接')}　版本：${input.version}</p><p class="hash">快照校验：${escape(input.contentHash)}</p>
     <p>里程：${escape(c.mileage)}公里　油量：${escape(c.fuelPercent ?? '未记录')}　电量：${escape(c.batteryPercent ?? '未记录')}　水量：${escape(c.waterPercent ?? '未记录')}</p>
     <table><thead><tr><th>项目</th><th>结果与说明</th></tr></thead><tbody>${c.checks.map(item => `<tr><td>${escape(ACCEPTANCE_CHECKS.find(check => check.code === item.code)?.label)}</td><td>${escape(results[item.result])} ${escape(item.remark)}</td></tr>`).join('')}</tbody></table>

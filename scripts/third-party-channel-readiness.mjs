@@ -1,7 +1,6 @@
 import { existsSync } from 'node:fs'
 
 const checks = [
-  ['map_webservice_key', Boolean(process.env.AMAP_WEBSERVICE_KEY || process.env.TENCENT_MAP_WEBSERVICE_KEY)],
   ['sms_access_key', Boolean(process.env.SMS_GATEWAY_ACCESS_KEY_ID && process.env.SMS_GATEWAY_ACCESS_KEY_SECRET)],
   ['wechat_subscribe_secret', Boolean(process.env.WECHAT_SUBSCRIBE_APP_SECRET)],
   ['contract_credentials', process.env.CONTRACT_PROVIDER === 'junziqian'

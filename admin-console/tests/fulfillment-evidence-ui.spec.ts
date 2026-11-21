@@ -1,4 +1,5 @@
 import { createApp, nextTick } from 'vue'
+import { createPinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const api = vi.hoisted(() => ({ detail: vi.fn(), tasks: vi.fn(), upload: vi.fn(), update: vi.fn(), blob: vi.fn() }))
@@ -53,6 +54,7 @@ describe('PC 订单履约私有媒体交互', () => {
     const host = document.createElement('div')
     document.body.append(host)
     const app = createApp(OrderDetailPage)
+    app.use(createPinia())
     const vm = app.mount(host)
     cleanup = () => { app.unmount(); host.remove() }
     const state = (vm.$ as any).setupState

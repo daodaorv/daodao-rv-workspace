@@ -4,7 +4,8 @@ import { computed, onMounted, ref } from 'vue'
 import { onShareAppMessage } from '@dcloudio/uni-app'
 import { getMallListing, getMallViewingSlots, submitMallLead, submitViewingAppointment, type MallListing, type MallViewingSlot } from '@/api/mall'
 import { requireLogin } from '@/utils/auth'
-const item=ref<MallListing>(); const loading=ref(true); const error=ref(''); const id=String((getCurrentPages().at(-1) as any)?.options?.id ?? '')
+const pages = getCurrentPages()
+const item=ref<MallListing>(); const loading=ref(true); const error=ref(''); const id=String((pages[pages.length - 1] as { options?: { id?: string } } | undefined)?.options?.id ?? '')
 const slots=ref<MallViewingSlot[]>([]), selectedSlot=ref(0), slotLoading=ref(false), slotsVisible=ref(false), booking=ref(false)
 const bookingKeys = new Map<string,string>()
 function bookingKey(slotId:string){let key=bookingKeys.get(slotId);if(!key){key=`mall-${Date.now()}-${Math.random().toString(36).slice(2)}`;bookingKeys.set(slotId,key)}return key}

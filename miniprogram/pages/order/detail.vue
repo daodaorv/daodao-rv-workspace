@@ -16,7 +16,18 @@
 
 		<scroll-view scroll-y class="detail-scroll">
 			<view class="content-container">
-        <button v-if="unifiedAcceptanceEnabled && routeOrderType === 'vehicle' && currentOrderId" @tap="openVehicleAcceptance">车辆交接验收与签字</button>
+				<button v-if="unifiedAcceptanceEnabled && routeOrderType === 'vehicle' && currentOrderId" @tap="openVehicleAcceptance">车辆交接验收与签字</button>
+				<view v-if="routeOrderType === 'vehicle' && (electronicContracts !== null || contractLoadFailed)" class="detail-card">
+					<view class="card-header"><text class="card-title">合同签署</text></view>
+					<view v-if="contractLoadFailed" class="info-item"><text class="value">合同状态加载失败，请下拉刷新重试</text></view>
+					<view v-else-if="!contractCards.length" class="info-item"><text class="label">租赁主合同</text><text class="value">待现场发起</text></view>
+					<view v-for="contract in contractCards" :key="contract.id" class="info-item">
+						<text class="label">{{ contract.title || '租赁主合同' }}</text><text class="value">{{ contract.display.status }}</text>
+						<text v-if="contract.display.warning" class="value">{{ contract.display.warning }}</text>
+						<button v-if="contract.display.canSign" size="mini" @tap="openContract(contract)">签署合同</button>
+						<button v-else size="mini" @tap="openContractList">查看合同</button>
+					</view>
+				</view>
 				<!-- 状态卡片 -->
 				<view class="status-card">
 					<view class="status-main">
@@ -30,6 +41,17 @@
 						<button v-if="canCancel" class="status-btn ghost" @tap="cancelOrder">取消订单</button>
 						<button v-if="canPay" class="status-btn primary" @tap="goToPayment">{{ paymentActionText }}</button>
 					</view>
+				</view>
+
+				<view v-if="refundSummaryCard" class="detail-card refund-summary-card">
+					<view class="card-header"><text class="card-title">退款进度</text></view>
+					<view class="fee-item"><text class="fee-name">退款总额</text><text class="fee-amount">¥{{ refundSummaryCard.totalAmount }}</text></view>
+					<view class="fee-item"><text class="fee-name">状态</text><text class="fee-amount">{{ refundSummaryCard.statusText }}</text></view>
+					<view v-if="refundSummaryCard.reasonText" class="fee-item"><text class="fee-name">退款原因</text><text class="fee-amount">{{ refundSummaryCard.reasonText }}</text></view>
+					<view v-if="refundSummaryCard.hasRefundOrders && refundSummaryCard.settlement" class="fee-item"><text class="fee-name">结算状态</text><text class="fee-amount">{{ refundSummaryCard.settlement.statusText }}</text></view>
+					<view v-if="refundSummaryCard.settlement" class="fee-item"><text class="fee-name">押金退款</text><text class="fee-amount">¥{{ refundSummaryCard.settlement.depositAmount }}</text></view>
+					<view v-if="refundSummaryCard.settlement" class="fee-item"><text class="fee-name">优惠权益返还</text><text class="fee-amount">¥{{ refundSummaryCard.settlement.benefitRefundAmount }}</text></view>
+					<view v-if="refundSummaryCard.settlement" class="fee-item"><text class="fee-name">权益返还状态</text><text class="fee-amount">{{ refundSummaryCard.settlement.benefitStatusText }}</text></view>
 				</view>
 
 				<view
@@ -49,7 +71,7 @@
 						<text class="remark-value">{{ paymentReviewSummary.remark }}</text>
 					</view>
 					<button
-						v-if="paymentReviewSummary.actionText"
+						v-if="paymentReviewSummary.actionText && canPay"
 						class="payment-review-btn"
 						@tap="goToTransferProofRetry"
 					>
@@ -170,18 +192,25 @@
 
 						<!-- 房车订单费用明细 -->
 						<template v-else>
-							<view class="fee-item">
-								<text class="fee-name">车辆租金 ({{ duration }}天)</text>
-								<text class="fee-amount">¥{{ order.rentalFee || 0 }}</text>
-							</view>
+							<view class="fee-item"><text class="fee-name">车辆租金 ({{ duration }}天)</text><text class="fee-amount">¥{{ Number(order.rentalFee || 0).toFixed(2) }}</text></view>
+							<template v-if="order.feeItems && order.feeItems.length">
+								<view v-for="group in rentalFeeGroups" :key="group.name" class="fee-group">
+									<view class="fee-group-heading"><text>{{ group.name }}</text><text>¥{{ group.total.toFixed(2) }}</text></view>
+									<view v-for="item in group.items" :key="item.feeId || item.name" class="fee-item"><text class="fee-name">{{ item.name }}<text v-if="item.quantity && item.quantity > 1"> ×{{ item.quantity }}</text></text><text class="fee-amount">¥{{ feeItemAmount(item).toFixed(2) }}</text></view>
+								</view>
+							</template>
+							<template v-else>
+							<view v-if="order.storeServiceFee > 0" class="fee-item"><text class="fee-name">门店服务 · 门店服务费</text><text class="fee-amount">¥{{ Number(order.storeServiceFee).toFixed(2) }}</text></view>
+							<view v-if="order.crossStoreReturnFee > 0" class="fee-item"><text class="fee-name">门店服务 · 异地还车费</text><text class="fee-amount">¥{{ Number(order.crossStoreReturnFee).toFixed(2) }}</text></view>
 							<view class="fee-item" v-if="order.insuranceFee > 0">
-								<text class="fee-name">保险费用{{ insurancePlanLabel ? ' - ' + insurancePlanLabel : '' }}</text>
+								<text class="fee-name">保障服务 · {{ insurancePlanLabel || '保险费用' }}</text>
 								<text class="fee-amount">¥{{ order.insuranceFee || 0 }}</text>
 							</view>
 							<view class="fee-item" v-if="order.serviceFee > 0">
-								<text class="fee-name">附加服务费{{ additionalServicesLabel ? ' - ' + additionalServicesLabel : '' }}</text>
+								<text class="fee-name">增值服务 · {{ additionalServicesLabel || '服务费用' }}</text>
 								<text class="fee-amount">¥{{ order.serviceFee || 0 }}</text>
 							</view>
+							</template>
 						</template>
 
 						<!-- 优惠减免（通用） -->
@@ -192,7 +221,7 @@
 						<view class="divider"></view>
 						<view class="total-row">
 							<text class="total-label">实付金额</text>
-							<text class="total-amount">¥{{ order.totalAmount }}</text>
+							<text class="total-amount">¥{{ order.actualAmount }}</text>
 						</view>
 					</view>
 				</view>
@@ -205,6 +234,66 @@
 						<view v-if="order.paymentReconciliation" class="info-item"><text class="label">净收款</text><text class="value">¥{{ order.paymentReconciliation.netPaidAmount }}</text></view>
 						<view v-if="order.paymentReconciliation?.topUpAmount > 0" class="info-item"><text class="label">待补款</text><text class="value">¥{{ order.paymentReconciliation.topUpAmount }}</text></view>
 						<view v-if="order.paymentReconciliation?.refundAmount > 0" class="info-item"><text class="label">待退款</text><text class="value">¥{{ order.paymentReconciliation.refundAmount }}</text></view>
+					</view>
+				</view>
+				<view v-if="routeOrderType === 'vehicle' && guarantees !== null" class="detail-card">
+					<view class="card-header"><text class="card-title">保证金明细</text></view>
+					<view v-for="item in guarantees" :key="item.guaranteeType" class="info-list">
+						<view class="info-item">
+							<text class="label">{{ getGuaranteeTypeText(item.guaranteeType) }}</text>
+							<text class="value">{{ getGuaranteeStatusText(item.status) }}</text>
+						</view>
+						<view v-for="field in guaranteeAmountFields" :key="field.key" class="info-item">
+							<text class="label">{{ field.label }}</text>
+							<text class="value">{{ formatGuaranteeAmount(item[field.key]) }}</text>
+						</view>
+						<button
+							v-if="canStartGuaranteePayment(item) && guaranteeProvider"
+							size="mini"
+							:disabled="guaranteePaymentBusy"
+							@tap="payGuarantee(item)"
+						>{{ guaranteeProvider === 'wechat' ? '微信支付' : '支付宝支付' }}</button>
+						<button
+							v-if="item.paymentNo && item.status === 'pending'"
+							size="mini"
+							:disabled="guaranteePaymentBusy"
+							@tap="refreshGuaranteePayment(item.paymentNo)"
+						>查询支付结果</button>
+					</view>
+				</view>
+				<view v-if="renewalPayment" class="detail-card">
+					<view class="card-header"><text class="card-title">续租待支付</text></view>
+					<view class="info-item"><text>确认后30分钟内支付</text><text>¥{{ renewalPayment.totalAmount.toFixed(2) }}</text></view>
+					<input v-model="renewalPassword" password type="number" :maxlength="6" placeholder="请输入6位支付密码" />
+					<button :disabled="renewalPaying || !/^\d{6}$/.test(renewalPassword)" @tap="submitRenewalPayment">余额支付续租</button>
+				</view>
+				<view v-if="order.incidentTopUps?.length" class="detail-card">
+					<view class="card-header"><text class="card-title">异常补款</text></view>
+					<view v-for="item in order.incidentTopUps" :key="item.id">
+						<view class="info-item"><text class="label">{{ item.reason }}</text><text class="value">¥{{ item.amount }} · {{ getIncidentPaymentStatusText(item) }}</text></view>
+						<button v-if="canStartIncidentPayment(order.status, item) && !item.pendingPaymentNo" size="mini" :disabled="incidentPaymentBusy" @tap="payIncidentTopUp(item)">余额支付</button>
+						<button v-if="canStartIncidentPayment(order.status, item) && guaranteeProvider" size="mini" :disabled="incidentPaymentBusy" @tap="payIncidentTopUp(item, true)">{{ guaranteeProvider === 'wechat' ? '微信支付' : '支付宝支付' }}</button>
+						<button v-if="item.pendingPaymentNo" size="mini" :disabled="incidentPaymentBusy" @tap="refreshIncidentPayment(item.id)">查询支付结果</button>
+					</view>
+				</view>
+				<view v-if="additionalCharges.length || additionalChargeLoadFailed" class="detail-card">
+					<view v-if="additionalChargeLoadFailed">
+						<text>附加费用加载失败。</text>
+						<button :disabled="additionalChargeLoading" @tap="refreshAdditionalCharges(order.id)">{{ additionalChargeLoading ? '正在重试' : '重新加载附加费用' }}</button>
+					</view>
+					<view class="card-header"><text class="card-title">租赁附加费用</text></view>
+					<view v-for="item in additionalCharges" :key="item.id">
+						<view class="info-item">
+							<text class="label">{{ item.reason }}</text>
+							<text class="value">¥{{ (item.amount / 100).toFixed(2) }} · {{ getAdditionalChargeStatusText(item.status) }}</text>
+						</view>
+						<button v-if="item.status === 'pending_confirmation'" :disabled="additionalChargeBusy" @tap="confirmAdditionalCharge(item)">确认费用</button>
+						<button v-if="item.status === 'pending_payment' && payingAdditionalChargeId !== item.id" :disabled="additionalChargeBusy" @tap="additionalChargePassword = ''; payingAdditionalChargeId = item.id">余额支付</button>
+						<view v-if="item.status === 'pending_payment' && payingAdditionalChargeId === item.id">
+							<input v-model="additionalChargePassword" password type="number" :maxlength="6" placeholder="请输入6位支付密码" />
+							<button :disabled="additionalChargeBusy || additionalChargePassword.length !== 6" @tap="submitAdditionalChargePayment(item)">确认支付</button>
+							<button :disabled="additionalChargeBusy" @tap="payingAdditionalChargeId = ''; additionalChargePassword = ''">取消</button>
+						</view>
 					</view>
 				</view>
 
@@ -244,8 +333,8 @@
 			</view>
 			<view class="action-group">
 				<!-- 租赁中状态的操作按钮 -->
-				<button v-if="order.status === 'in_progress'" class="btn ghost" @tap="goToReport">车辆异常</button>
-				<button v-if="order.status === 'in_progress'" class="btn primary" @tap="goToRenewal">续租</button>
+				<button v-if="isOrderInProgress(order.status)" class="btn ghost" @tap="goToReport">车辆异常</button>
+				<button v-if="isOrderInProgress(order.status)" class="btn primary" @tap="goToRenewal">续租</button>
 
 				<!-- 其他状态的按钮 -->
 				<button v-if="canCancel" class="btn ghost" @tap="cancelOrder">取消订单</button>
@@ -253,20 +342,33 @@
 				<button v-if="order.status === 'completed'" class="btn ghost" @tap="rebook">再次预订</button>
 			</view>
 		</view>
+		<PaymentPasswordPrompt ref="paymentPasswordPrompt" />
 	</view>
 </template>
 
 <script setup lang="ts">
+import { getRentalRefundSummaryCard } from './refund-summary';
 import { logger } from '@/utils/logger';
 import { ref, computed } from 'vue';
+import PaymentPasswordPrompt from '../../components/PaymentPasswordPrompt.vue';
+const paymentPasswordPrompt = ref<InstanceType<typeof PaymentPasswordPrompt> | null>(null);
 import { onLoad, onShow } from '@dcloudio/uni-app';
 import dayjs from 'dayjs';
 import { cancelCampsiteBooking, getCampsiteBookingDetail } from '@/api/campsite';
 import { cancelTourBooking, getTourBookingDetail } from '@/api/tour';
-import { getOrderDetail, cancelOrder as cancelOrderApi } from '@/api/order';
-import { getStatusConfig, canPayOrder, canCancelOrder } from '@/utils/orderStatus';
+import {
+	getOrderDetail, getOrderGuarantees, getOrderGuaranteePaymentStatus, payOrderGuaranteeOnline, getOrderElectronicContracts,
+	getIncidentTopUps, getIncidentTopUpPaymentStatus, payIncidentTopUpOnline, payIncidentTopUpByWallet, payRenewalByWallet, cancelOrder as cancelOrderApi,
+	getRentalAdditionalCharges, confirmRentalAdditionalCharge, payRentalAdditionalCharge, type RentalAdditionalCharge,
+	type OrderElectronicContract, type OrderGuarantee
+} from '@/api/order';
+import { getPaymentStatus } from '@/api/payment';
+import { getStatusConfig, canPayOrder, canCancelOrder, isOrderInProgress } from '@/utils/orderStatus';
 import { buildTransferProofRetryUrl, getTransferProofReviewSummary } from './payment-review';
-import { buildAftersaleSummaryCard, buildAftersaleTimelineCard } from './aftersale-summary';
+import { buildAftersaleSummaryCard, buildAftersaleTimelineCard, canStartGuaranteePayment, canStartIncidentPayment, getAdditionalChargeStatusText, getGuaranteeStatusText, getGuaranteeTypeText, getIncidentPaymentStatusText } from './aftersale-summary';
+import { getRentalFeeGroup, rentalFeeGroupsForDisplay } from './rental-fee-display';
+import { describeElectronicContract } from './electronic-contract-display';
+import { getNativePaymentProvider, getPaymentAuthCode } from '@/utils/native-payment';
 import { getCampsiteOrderCacheKey } from '@/utils/campsite';
 import { getTourOrderCacheKey } from '@/utils/tour';
 
@@ -277,11 +379,33 @@ function openVehicleAcceptance() {
 }
 const routeOrderType = ref('vehicle');
 const currentOrderId = ref(''); // 保存当前订单ID，用于刷新
+const guarantees = ref<OrderGuarantee[] | null>(null);
+const electronicContracts = ref<OrderElectronicContract[] | null>(null);
+const contractLoadFailed = ref(false);
+const contractCards = computed(() => (electronicContracts.value ?? []).map(contract => ({ ...contract, display: describeElectronicContract(contract) })));
+const guaranteePaymentBusy = ref(false);
+let guaranteeRefreshVersion = 0;
+const guaranteeProvider = getNativePaymentProvider();
+const additionalCharges = ref<RentalAdditionalCharge[]>([])
+const additionalChargeLoadFailed = ref(false)
+const additionalChargeLoading = ref(false)
+const additionalChargeBusy = ref(false)
+const payingAdditionalChargeId = ref('')
+const additionalChargePassword = ref('')
+const guaranteeAmountFields = [
+	{ key: 'requiredAmount', label: '应缴' },
+	{ key: 'paidAmount', label: '实付' },
+	{ key: 'frozenAmount', label: '冻结' },
+	{ key: 'deductedAmount', label: '扣减' },
+	{ key: 'releasedAmount', label: '释放' },
+	{ key: 'outstandingAmount', label: '待支付' }
+] as const;
+const formatGuaranteeAmount = (amount: number | null) => amount === null ? '待核实' : `¥${amount.toFixed(2)}`;
 
 const order = ref<any>({
 	id: '1',
 	orderNo: 'ORD20241206001',
-	status: 'pending',
+	status: 'unknown',
 	vehicleName: '上汽大通RG10 生活家V90',
 	vehicleImage: '/static/场景推荐2.jpg',
 	vehicleSpec: '自动挡 | 4座2卧 | 2.0T柴油',
@@ -291,7 +415,7 @@ const order = ref<any>({
 	returnStoreName: '深圳宝安店',
 	rentalFee: 1200,
 	insuranceFee: 0,
-	serviceFee: 160,
+	serviceFee: 0,
 	insurancePlan: null,
 	insurancePlanName: '',
 	additionalServices: [],
@@ -301,6 +425,7 @@ const order = ref<any>({
 	contactName: '张三',
 	contactPhone: '13800138000',
 	paymentSummary: null,
+	refundSummary: null,
 	transferProofSubmitted: false,
 	latestTransferProofReviewStatus: null,
 	latestTransferProofReviewRemark: null,
@@ -326,6 +451,15 @@ const normalizeAdditionalServices = (value: any) => {
 		.filter((item) => item.id && item.name && item.quantity > 0);
 };
 
+const feeItemAmount = (item: any) => Number(item.amount ?? ((item.amountCents || 0) / 100));
+const rentalFeeGroups = computed(() => {
+	const items = Array.isArray(order.value.feeItems) ? order.value.feeItems : [];
+	return rentalFeeGroupsForDisplay.map(name => {
+		const matched = items.filter((item: any) => getRentalFeeGroup(item.feeType || item.group) === name);
+		return { name, items: matched, total: matched.reduce((sum: number, item: any) => sum + feeItemAmount(item), 0) };
+	}).filter(group => group.items.length);
+});
+
 const applyOrderPayload = (orderData: any) => {
 	const isCampsiteOrder = orderData.orderType === 'campsite';
 	const isTourOrder = orderData.orderType === 'tour';
@@ -347,7 +481,7 @@ const applyOrderPayload = (orderData: any) => {
 			discountAmount: Number(orderData.tourFeeDetails.couponDiscount || 0)
 		};
 	} else {
-		const serviceFee = Number(orderData.serviceFee ?? 160);
+		const serviceFee = Number(orderData.serviceFee ?? 0);
 		const discountAmount = (orderData.totalAmount || 0) - (orderData.actualAmount || 0);
 		feeDetails = {
 			rentalFee: Number(orderData.rentalFee ?? ((orderData.totalAmount || 0) - serviceFee)),
@@ -383,9 +517,13 @@ const applyOrderPayload = (orderData: any) => {
 		contactPhone: orderData.contactPhone || '未知',
 		vehicleId: orderData.vehicle?.id || '',
 		paymentSummary: orderData.paymentSummary ?? null,
+		refundSummary: orderData.refundSummary ?? null,
 		insurancePlan: orderData.insurancePlan ?? null,
 		insurancePlanName: orderData.insurancePlanName || orderData.insurancePlan?.name || '',
 		additionalServices: normalizeAdditionalServices(orderData.additionalServices),
+			feeItems: Array.isArray(orderData.feeItems) ? orderData.feeItems : [],
+			feeGroups: orderData.feeGroups && typeof orderData.feeGroups === 'object' ? orderData.feeGroups : {},
+		incidentTopUps: [],
 		transferProofSubmitted: Boolean(orderData.transferProofSubmitted),
 		latestTransferProofReviewStatus: orderData.latestTransferProofReviewStatus ?? null,
 		latestTransferProofReviewRemark: orderData.latestTransferProofReviewRemark ?? null,
@@ -405,20 +543,240 @@ const applyOrderPayload = (orderData: any) => {
 };
 
 const fetchAndApplyOrderDetail = async (orderIdOrOrderNo: string) => {
-	const orderData: any =
+	let orderData: any =
 		routeOrderType.value === 'campsite'
 			? await getCampsiteBookingDetail(orderIdOrOrderNo)
 			: routeOrderType.value === 'tour'
 				? (await getTourBookingDetail(orderIdOrOrderNo)).data
 				: await getOrderDetail(orderIdOrOrderNo);
+	const orderStatus = typeof orderData?.status === 'string' ? orderData.status : orderData?.status?.code;
+	if (routeOrderType.value === 'vehicle' && orderStatus === 'pending') {
+		const payment = orderData.paymentSummary;
+		if (payment?.paymentStatus === 'pending' && ['wechat', 'alipay'].includes(payment.paymentMethod) && payment.paymentNo) {
+			try {
+				const latestPayment = await getPaymentStatus(payment.paymentNo);
+				if (latestPayment.status === 'success') orderData = await getOrderDetail(orderIdOrOrderNo);
+			} catch (error) {
+				logger.error('在线支付查单暂不可用', error);
+			}
+		}
+	}
 
 	if (!orderData?.id || !orderData?.orderNo || !orderData?.status) {
 		throw new Error('订单数据不完整');
 	}
 
 	applyOrderPayload(orderData);
+	if (routeOrderType.value === 'vehicle') {
+		try { await refreshGuarantees(orderData.id) } catch (error) { logger.error('加载保证金明细失败', error) }
+		try {
+			electronicContracts.value = await getOrderElectronicContracts(orderData.id)
+			contractLoadFailed.value = false
+		} catch (error) {
+			electronicContracts.value = null
+			contractLoadFailed.value = true
+			logger.error('加载合同状态失败', error)
+			uni.showToast({ title: '合同状态加载失败，请刷新重试', icon: 'none' })
+		}
+		try { order.value.incidentTopUps = (await getIncidentTopUps(orderData.id)).items } catch { order.value.incidentTopUps = [] }
+		await refreshAdditionalCharges(orderData.id)
+	}
 	logger.debug('成功加载订单详情', { orderIdOrOrderNo, order: order.value });
 };
+
+async function refreshAdditionalCharges(orderId: string) {
+	if (!orderId || additionalChargeLoading.value) return
+	additionalChargeLoading.value = true
+	try {
+		additionalCharges.value = await getRentalAdditionalCharges(orderId)
+		additionalChargeLoadFailed.value = false
+	} catch (error) {
+		additionalCharges.value = []
+		additionalChargeLoadFailed.value = true
+		logger.error('加载附加费用失败', error)
+	} finally {
+		additionalChargeLoading.value = false
+	}
+}
+
+const refreshGuarantees = async (orderId: string) => {
+	const version = ++guaranteeRefreshVersion;
+	const { items } = await getOrderGuarantees(orderId);
+	if (version === guaranteeRefreshVersion) guarantees.value = items;
+};
+
+const openContractList = () => uni.navigateTo({ url: '/pages/contracts/index' });
+const openContract = (contract: OrderElectronicContract) => uni.navigateTo({ url: `/pages/contracts/sign?id=${encodeURIComponent(contract.id)}` });
+
+const confirmGuaranteePayment = async (orderId: string, paymentNo: string) => {
+	const { status } = await getOrderGuaranteePaymentStatus(orderId, paymentNo)
+		.finally(() => refreshGuarantees(orderId));
+	if (status === 'success') {
+		uni.showToast({ title: '保证金支付已确认', icon: 'success' });
+		return;
+	}
+	const title = status === 'failed' || status === 'cancelled'
+		? '保证金支付未完成'
+		: '保证金支付待确认，请稍后查询';
+	uni.showToast({ title, icon: 'none' });
+};
+
+const refreshGuaranteePayment = async (paymentNo: string) => {
+	if (guaranteePaymentBusy.value) return;
+	guaranteePaymentBusy.value = true;
+	try {
+		await confirmGuaranteePayment(order.value.id, paymentNo);
+	} catch (error) {
+		logger.error('查询保证金支付结果失败', error);
+		uni.showToast({ title: '暂无法确认支付结果，请稍后查询', icon: 'none' });
+	} finally {
+		guaranteePaymentBusy.value = false;
+	}
+};
+
+const payGuarantee = async (item: OrderGuarantee) => {
+	const provider = guaranteeProvider;
+	if (!provider || !canStartGuaranteePayment(item) || guaranteePaymentBusy.value) return;
+	const orderId = order.value.id;
+	guaranteePaymentBusy.value = true;
+	let paymentNo: string | undefined;
+	try {
+		const authCode = await getPaymentAuthCode(provider);
+		const payment = await payOrderGuaranteeOnline(orderId, { guaranteeType: item.guaranteeType, provider, authCode });
+		paymentNo = payment.paymentNo;
+		if (payment.paymentParams) {
+			await new Promise<void>(resolve => {
+				uni.requestPayment({
+					...payment.paymentParams,
+					provider: provider === 'wechat' ? 'wxpay' : 'alipay',
+					complete: () => resolve()
+				} as UniApp.RequestPaymentOptions);
+			});
+		}
+		await confirmGuaranteePayment(orderId, paymentNo);
+	} catch (error) {
+		logger.error('保证金支付处理失败', error);
+		if (!paymentNo) {
+			try { await refreshGuarantees(orderId); } catch (refreshError) { logger.error('刷新保证金明细失败', refreshError); }
+		}
+		uni.showToast({
+			title: paymentNo ? '暂无法确认支付结果，请稍后查询' : '暂未发起保证金支付，请稍后重试',
+			icon: 'none'
+		});
+	} finally {
+		guaranteePaymentBusy.value = false;
+	}
+};
+
+function applyAdditionalChargeStatus(id: string, status: RentalAdditionalCharge['status']) {
+	additionalCharges.value = additionalCharges.value.map(charge => charge.id === id ? { ...charge, status } : charge)
+}
+
+async function confirmAdditionalCharge(item: RentalAdditionalCharge) {
+	if (additionalChargeBusy.value || item.status !== 'pending_confirmation') return
+	additionalChargeBusy.value = true
+	try {
+		const decision = await uni.showModal({ title: '确认附加费用', content: `${item.reason}：¥${(item.amount / 100).toFixed(2)}` })
+		if (!decision.confirm) return
+		const { data } = await confirmRentalAdditionalCharge(item.id)
+		applyAdditionalChargeStatus(data.id, data.status)
+	} catch {
+		uni.showToast({ title: '确认附加费用失败', icon: 'none' })
+	} finally {
+		additionalChargeBusy.value = false
+	}
+}
+
+async function submitAdditionalChargePayment(item: RentalAdditionalCharge) {
+	if (additionalChargeBusy.value || item.status !== 'pending_payment' || payingAdditionalChargeId.value !== item.id ||
+		!/^\d{6}$/.test(additionalChargePassword.value)) return
+	additionalChargeBusy.value = true
+	try {
+		const { data } = await payRentalAdditionalCharge(item.id, additionalChargePassword.value)
+		applyAdditionalChargeStatus(data.id, data.status)
+		payingAdditionalChargeId.value = ''
+		uni.showToast({ title: '附加费用支付成功', icon: 'success' })
+	} catch {
+		uni.showToast({ title: '附加费用支付失败', icon: 'none' })
+	} finally {
+		additionalChargePassword.value = ''
+		additionalChargeBusy.value = false
+	}
+}
+
+const renewalPassword = ref('')
+const renewalPaying = ref(false)
+const renewalPayment = computed(() => {
+	if (!isOrderInProgress(order.value?.status)) return null
+	const item = order.value?.aftersaleSummary?.renewals?.payable
+	return typeof item?.id === 'string' && typeof item.totalAmount === 'number' && item.paymentDeadline ? item : null
+})
+async function submitRenewalPayment() {
+	const item = renewalPayment.value
+	if (!item || renewalPaying.value || !/^\d{6}$/.test(renewalPassword.value)) return
+	if (Date.now() >= Date.parse(item.paymentDeadline)) {
+		renewalPassword.value = ''
+		uni.showToast({ title: '续租支付已超时', icon: 'none' })
+		return
+	}
+	renewalPaying.value = true
+	try {
+		await payRenewalByWallet(item.id, renewalPassword.value)
+		uni.showToast({ title: '续租支付成功', icon: 'success' })
+	} catch (error) {
+		uni.showToast({ title: error instanceof Error ? error.message : '续租支付失败', icon: 'none' })
+	} finally {
+		renewalPassword.value = ''
+		try { if (currentOrderId.value) await fetchAndApplyOrderDetail(currentOrderId.value) }
+		finally { renewalPaying.value = false }
+	}
+}
+
+const incidentPaymentBusy = ref(false)
+const reloadIncidentOrder = async () => {
+	if (currentOrderId.value) await fetchAndApplyOrderDetail(currentOrderId.value)
+}
+const verifyIncidentPayment = async (id: string) => {
+	const result = await getIncidentTopUpPaymentStatus(id)
+	uni.showToast({ title: result.status === 'paid' ? '补款成功' : '暂未核实到账，请稍后查询', icon: result.status === 'paid' ? 'success' : 'none' })
+}
+const refreshIncidentPayment = async (id: string) => {
+	if (incidentPaymentBusy.value) return
+	incidentPaymentBusy.value = true
+	try { await verifyIncidentPayment(id) }
+	catch { uni.showToast({ title: '暂无法查询，请稍后再试', icon: 'none' }) }
+	finally { try { await reloadIncidentOrder() } finally { incidentPaymentBusy.value = false } }
+}
+const payIncidentTopUp = async (item: { id: string; status: string; expiresAt: string | null; pendingPaymentNo: string | null }, online = false) => {
+	if (incidentPaymentBusy.value) return
+	if (!canStartIncidentPayment(order.value?.status, item) || (!online && item.pendingPaymentNo)) {
+		uni.showToast({ title: item.pendingPaymentNo ? '请先查询原支付结果' : '该补款单已不可发起支付', icon: 'none' })
+		return
+	}
+	incidentPaymentBusy.value = true
+	try {
+		if (online) {
+			const provider = guaranteeProvider
+			if (!provider) return
+			const authCode = await getPaymentAuthCode(provider)
+			const payment = await payIncidentTopUpOnline(item.id, provider, authCode)
+			if (payment.paymentParams) await new Promise<void>(resolve => uni.requestPayment({ ...payment.paymentParams,
+				provider: provider === 'wechat' ? 'wxpay' : 'alipay', complete: () => resolve()
+			} as UniApp.RequestPaymentOptions))
+			await verifyIncidentPayment(item.id)
+			return
+		}
+		const input = await paymentPasswordPrompt.value?.ask()
+		if (!input) return
+		await payIncidentTopUpByWallet(item.id, input)
+		uni.showToast({ title: '补款成功', icon: 'success' })
+	} catch (error) {
+		logger.error('异常补款支付失败', error)
+		uni.showToast({ title: online ? '暂无法确认补款结果，请稍后查询' : '补款支付失败', icon: 'none' })
+	} finally {
+		try { await reloadIncidentOrder() } finally { incidentPaymentBusy.value = false }
+	}
+}
 
 onLoad(async (options: any) => {
 	const sys = uni.getSystemInfoSync();
@@ -491,6 +849,7 @@ const duration = computed(() => {
 
 const canCancel = computed(() => canCancelOrder(order.value.status));
 const canPay = computed(() => canPayOrder(order.value.status));
+const refundSummaryCard = computed(() => getRentalRefundSummaryCard(order.value.refundSummary));
 const showStatusActions = computed(() => canCancel.value || canPay.value);
 const paymentReviewSummary = computed(() => getTransferProofReviewSummary(order.value));
 const paymentReviewStatusText = computed(() => {
@@ -524,12 +883,13 @@ const formatTime = (str: string) => dayjs(str).format('HH:mm');
 const formatDate = (str: string) => dayjs(str).format('MM月DD日');
 
 const cancelOrder = async () => {
+	if (!canCancel.value) return;
 	try {
 		const res = await uni.showModal({
 			title: '确认取消',
 			content: '确定要取消当前订单吗？'
 		});
-		if (!res.confirm) return;
+		if (!res.confirm || !canCancel.value) return;
 		if (order.value.orderType === 'campsite') {
 			await cancelCampsiteBooking(order.value.orderNo);
 		} else if (order.value.orderType === 'tour') {
@@ -546,6 +906,7 @@ const cancelOrder = async () => {
 };
 
 const goToPayment = () => {
+	if (!canPay.value) return;
 	if (paymentReviewSummary.value?.actionText) {
 		goToTransferProofRetry();
 		return;
@@ -557,6 +918,7 @@ const goToPayment = () => {
 };
 
 const goToTransferProofRetry = () => {
+	if (!canPay.value) return;
 	if (!order.value.orderNo) {
 		uni.showToast({ title: '缺少订单编号', icon: 'none' });
 		return;
@@ -614,12 +976,14 @@ const goToVehicle = () => {
 
 // 租赁中状态的操作方法
 const goToRenewal = () => {
+	if (!isOrderInProgress(order.value.status)) return;
 	uni.navigateTo({
 		url: `/pages/order/renewal?orderId=${order.value.id}&orderNo=${order.value.orderNo}`
 	});
 };
 
 const goToReport = () => {
+	if (!isOrderInProgress(order.value.status)) return;
 	uni.navigateTo({
 		url: `/pages/order/report?orderId=${order.value.id}&orderNo=${order.value.orderNo}`
 	});

@@ -20,7 +20,6 @@ const schema = z.object({
   OSS_ACCESS_KEY_ID: z.string().default(''),
   OSS_ACCESS_KEY_SECRET: z.string().default(''),
   OSS_MEDIA_BASE_URL: z.string().url().default('https://media.daodaorv.com'),
-  TENCENT_MAP_WEBSERVICE_KEY: z.string().default(''),
   CHANNEL_CALLBACK_SECRETS: z.string().default('')
   ,ISOLATED_TEST_TOKEN: z.string().default('')
 })

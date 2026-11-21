@@ -14,7 +14,7 @@ export const useAddressStore = defineStore('address', () => {
   const fetchAddresses = async () => {
     try {
       const res = await getAddresses()
-      if (res.code === 0) {
+      if (res.code === 0 && Array.isArray(res.data)) {
         addressList.value = res.data
         return res.data
       }

@@ -304,46 +304,41 @@ export function registerAftersalePatchV1OrdersIncidentsExpensesByIdReviewRoute(a
     ensurePcAdminUser(request)
     const { id } = request.params as { id: string }
     const body = reviewIncidentExpenseSchema.parse(request.body)
-    const existing = await findIncidentExpenseOrThrow(app, id)
-
-    if (existing.status !== 'pending') {
-      throw createHttpError(409, 'incident expense review is not pending')
-    }
-
     const nextStatus = body.action === 'approve' ? 'approved' : 'rejected'
-    const updated = await app.prisma.orderIncidentExpenseReview.update({
-      where: { id },
-      data: {
-        status: nextStatus,
-        reviewRemark: body.remark ?? null,
-        reviewedAt: new Date(),
-        reviewedById: request.user.sub
-      },
-      include: incidentExpenseInclude
-    })
+    const updated = await app.prisma.$transaction(async tx => {
+      const result = await tx.orderIncidentExpenseReview.updateMany({
+        where: { id, status: 'pending' },
+        data: {
+          status: nextStatus,
+          reviewRemark: body.remark ?? null,
+          reviewedAt: new Date(),
+          reviewedById: request.user.sub
+        }
+      })
+      const expense = await tx.orderIncidentExpenseReview.findUnique({ where: { id }, include: incidentExpenseInclude })
+      if (!expense) throw createHttpError(404, 'incident expense review not found')
+      if (result.count !== 1) throw createHttpError(409, 'incident expense review is not pending')
 
-    await createAdminAuditLog(app, {
-      module: 'orders',
-      action: 'orders.incident.expense.review',
-      actorId: request.user.sub,
-      targetType: 'order_incident_expense_review',
-      targetId: id,
-      reason: body.remark,
-      before: {
-        status: existing.status
-      } as Prisma.InputJsonValue,
-      after: {
-        status: updated.status
-      } as Prisma.InputJsonValue,
-      metadata: {
-        action: body.action,
-        reportNo: existing.reportNo,
-        orderId: existing.orderId,
-        orderNo: existing.orderNo,
-        expenseType: existing.expenseType,
-        vendorName: existing.vendorName
-      } as Prisma.InputJsonValue
-    })
+      await tx.adminAuditLog.create({ data: {
+        module: 'orders',
+        action: 'orders.incident.expense.review',
+        actorId: request.user.sub,
+        targetType: 'order_incident_expense_review',
+        targetId: id,
+        reason: body.remark,
+        before: { status: 'pending' },
+        after: { status: expense.status },
+        metadata: {
+          action: body.action,
+          reportNo: expense.reportNo,
+          orderId: expense.orderId,
+          orderNo: expense.orderNo,
+          expenseType: expense.expenseType,
+          vendorName: expense.vendorName
+        }
+      } })
+      return expense
+    }, { isolationLevel: 'ReadCommitted' })
 
     return success({
       ...toIncidentExpensePayload(updated),

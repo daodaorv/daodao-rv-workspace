@@ -1,0 +1,73 @@
+import type { Prisma } from '@prisma/client'
+import { createBusinessHttpError } from '../lib/http-error.js'
+import { createOrReusePickupTaskForOrder } from './order-fulfillment-service.js'
+
+export function rentalPaymentProgressionDecision(input: {
+  status: string; inventoryDecisionStatus: string; actualAmount: number;
+  pricingSnapshot?: unknown
+  payments: Array<{ amount: number }>; refunds: Array<{ amount: number; status: string }>
+}): { eligible: boolean; fullyPaid: boolean; nextStatus: string; reason: string | null } {
+  const netPaid = input.payments.reduce((sum, payment) => sum + payment.amount, 0) -
+    input.refunds.filter(refund => refund.status === 'succeeded').reduce((sum, refund) => sum + refund.amount, 0)
+  const snapshot = input.pricingSnapshot && typeof input.pricingSnapshot === 'object' && !Array.isArray(input.pricingSnapshot) ? input.pricingSnapshot as Record<string, unknown> : null
+  const validZeroQuote = snapshot && Number.isInteger(snapshot.couponDiscountCents) && Number(snapshot.couponDiscountCents) >= 0 && Number.isInteger(snapshot.dailyRentalRedeemedDays) && Number(snapshot.dailyRentalRedeemedDays) >= 0
+  const fullyPaid = netPaid === input.actualAmount && (input.actualAmount > 0 || (input.actualAmount === 0 && Boolean(validZeroQuote)))
+  let reason: string | null = null
+  if (!['pending', 'paid', 'confirmed', 'ready'].includes(input.status) || !['pending', 'confirmed'].includes(input.inventoryDecisionStatus)) reason = '当前订单状态不可推进付款'
+  else if (input.refunds.some(refund => ['pending', 'approved', 'submitting', 'processing'].includes(refund.status))) reason = '订单存在待完成退款，暂不可推进付款'
+  else if (!fullyPaid) reason = '订单净实付金额与应付金额不一致'
+  return { eligible: reason === null, fullyPaid, nextStatus: input.inventoryDecisionStatus === 'confirmed' ? 'ready' : 'paid', reason }
+}
+
+// Order-associated inventory writers take Order → Payment (when applicable) → Vehicle locks.
+export async function lockRentalOrder(tx: Prisma.TransactionClient, orderId: string) {
+  await tx.$queryRaw`SELECT \`id\` FROM \`Order\` WHERE \`id\` = ${orderId} FOR UPDATE`
+  return tx.order.findUniqueOrThrow({ where: { id: orderId } })
+}
+
+export async function assertRentalPrimaryPaymentAllowed(tx: Prisma.TransactionClient, orderId: string) {
+  const order = await lockRentalOrder(tx, orderId)
+  if (order.status !== 'pending' || !['pending', 'confirmed'].includes(order.inventoryDecisionStatus)) throw createBusinessHttpError(409, '当前订单状态不可支付')
+  if (order.paymentDeadline && order.paymentDeadline.getTime() <= Date.now()) throw createBusinessHttpError(409, '订单支付期限已过，请联系平台')
+  if (await tx.paymentRefund.count({ where: { orderId, status: { in: ['pending', 'approved', 'submitting', 'processing'] } } })) throw createBusinessHttpError(409, '订单退款处理中，暂不可支付')
+  return order
+}
+
+export async function progressRentalPayment(tx: Prisma.TransactionClient, orderId: string, operatorId?: string) {
+  const { transitionRentalMembershipBenefits } = await import('./rental-membership-benefit-service.js')
+  const { settleFirstOrderInviteReward } = await import('./invite-reward-service.js')
+  const order = await lockRentalOrder(tx, orderId)
+  await tx.$queryRaw`SELECT \`id\` FROM \`Payment\` WHERE \`orderId\` = ${orderId} ORDER BY \`id\` FOR UPDATE`
+  const payments = await tx.payment.findMany({ where: { orderId, status: 'success' } })
+  const refunds = await tx.paymentRefund.findMany({ where: { orderId, status: { in: ['pending', 'approved', 'submitting', 'processing', 'succeeded'] } } })
+  const decision = rentalPaymentProgressionDecision({ ...order, payments, refunds })
+  const blocked = (reason: string) => ({ order, ...decision, eligible: false, reason, pickupTask: null, pickupTaskCreated: false })
+  if (!decision.eligible) return blocked(decision.reason!)
+  if (decision.nextStatus === 'ready') {
+    await tx.$queryRaw`SELECT \`id\` FROM \`Vehicle\` WHERE \`id\` = ${order.vehicleId} FOR UPDATE`
+    const conflict = await tx.vehicleLock.findFirst({ where: {
+      vehicleId: order.vehicleId, releasedAt: null, expiresAt: { gt: new Date() },
+      startDate: { lte: order.returnTime }, endDate: { gte: order.pickupTime },
+      OR: [{ orderNo: null }, { orderNo: { not: order.orderNo } }, { accountId: { not: order.accountId } }]
+    } })
+    if (conflict) return blocked('车辆库存已被其他订单锁定')
+  }
+  await transitionRentalMembershipBenefits(tx, orderId, 'consume')
+  const saved = order.status === decision.nextStatus ? order : await tx.order.update({ where: { id: orderId }, data: { status: decision.nextStatus } })
+  let pickupTask: { id: string; taskNo: string } | null = null
+  let pickupTaskCreated = false
+  if (decision.nextStatus === 'ready') {
+    const ownLocks = await tx.vehicleLock.findMany({ where: { orderNo: order.orderNo, accountId: order.accountId, vehicleId: order.vehicleId, releasedAt: null }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] })
+    const lockData = { vehicleId: order.vehicleId, accountId: order.accountId, orderNo: order.orderNo, startDate: order.pickupTime, endDate: order.returnTime, expiresAt: order.returnTime, lockType: 'customer_order', reason: '支付成功且库存已确认锁定' }
+    if (ownLocks.length) {
+      await tx.vehicleLock.update({ where: { id: ownLocks[0].id }, data: lockData })
+      if (ownLocks.length > 1) await tx.vehicleLock.updateMany({ where: { id: { in: ownLocks.slice(1).map(lock => lock.id) } }, data: { releasedAt: new Date() } })
+    } else await tx.vehicleLock.create({ data: lockData })
+    const task = await createOrReusePickupTaskForOrder(tx, { orderId, pickupTime: order.pickupTime, operatorId: operatorId ?? order.accountId, note: '付款与库存确认完成，生成取车交付记录' })
+    pickupTask = { id: task.task.id, taskNo: task.task.taskNo }
+    pickupTaskCreated = task.created
+  }
+  if (order.status !== saved.status) await tx.orderStatusLog.create({ data: { orderId, status: saved.status, message: saved.status === 'ready' ? '付款与库存确认完成，已锁定车辆并生成取车交付记录' : '付款已到账，待平台确认库存' } })
+  await settleFirstOrderInviteReward(tx, { invitedAccountId: order.accountId, orderId, orderNo: order.orderNo, settledAt: payments.find(payment => payment.paidAt)?.paidAt ?? new Date() })
+  return { order: saved, ...decision, pickupTask, pickupTaskCreated }
+}

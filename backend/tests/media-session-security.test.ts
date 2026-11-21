@@ -1,7 +1,15 @@
 import Fastify from 'fastify'
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { registerMediaUploadSessionRoutes } from '../src/routes/v1/media-upload-sessions.js'
 import { registerMediaAssetRoutes } from '../src/routes/v1/media-assets.js'
+
+vi.mock('../src/services/oss-config-service.js', async () => {
+  const fixtures = await import('./fixtures/oss-config-mock.js')
+  return {
+    ...fixtures,
+    resolveOssConfig: async () => ({ ...fixtures.testOssConfig, enabled: false })
+  }
+})
 
 async function makeApp(userType = 'customer', asset?: object) {
   const app = Fastify()

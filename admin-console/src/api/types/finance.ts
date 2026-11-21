@@ -121,6 +121,7 @@ export interface AdminFinanceRefundRecord {
   amount: number
   reason: string
   status: string
+  provider?: string | null
   reviewRemark?: string | null
   reviewedAt?: string | null
   createdAt: string
@@ -186,6 +187,24 @@ export interface AdminFinanceGuaranteeRecord {
   order?: Record<string, unknown>
   customer?: Record<string, unknown>
   operator?: Record<string, unknown> | null
+  refunds: AdminFinanceGuaranteeRefundRecord[]
+}
+
+export interface AdminFinanceGuaranteeRefundRecord {
+  id: string
+  refundNo: string
+  paymentNo: string
+  provider: string
+  amount: number
+  reason: string
+  status: string
+  reviewedAt?: string | null
+  reviewedById?: string | null
+  channelRefundNo?: string | null
+  failureMessage?: string | null
+  submittedAt?: string | null
+  succeededAt?: string | null
+  createdAt: string
 }
 
 export interface AdminFinanceGuaranteeListPayload {
@@ -200,14 +219,6 @@ export interface AdminFinanceGuaranteeListQuery {
   accountId?: string
   page?: number
   pageSize?: number
-}
-
-export interface CreateAdminFinanceGuaranteeParams {
-  orderNo: string
-  guaranteeType: AdminFinanceGuaranteeType
-  amount: number
-  reason: string
-  secondConfirmText: string
 }
 
 export interface ActionAdminFinanceGuaranteeParams {
@@ -584,10 +595,15 @@ export interface AdminWalletTransactionListPayload {
   pagination: PaginationPayload
 }
 
+export interface AdminWalletAdjustmentResult extends AdminWalletTransactionRecord {}
+export interface CreateAdminWalletRechargeParams { accountId: string; amount: number; reason: string; idempotencyKey: string }
+export interface CreateAdminWalletReversalParams { transactionId: string; reason: string; idempotencyKey: string }
+
 export interface AdminWalletTransactionListQuery {
   type?: string
   status?: string
   source?: string
+  fundingType?: 'recharge_principal' | 'recharge_bonus' | 'commission'
   accountId?: string
   page?: number
   pageSize?: number

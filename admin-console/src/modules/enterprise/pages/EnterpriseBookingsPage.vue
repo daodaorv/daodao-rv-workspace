@@ -45,7 +45,7 @@
       </div>
     </section>
 
-    <el-table v-loading="loading" :data="requests" border empty-text="暂无企业团建需求">
+    <el-table v-loading="loading" :data="requests" border aria-label="企业团建需求列表" :scrollbar-tabindex="0" empty-text="暂无企业团建需求">
       <el-table-column prop="requestNo" label="需求单号" min-width="170" />
       <el-table-column label="企业 / 场景" min-width="240">
         <template #default="{ row }">
@@ -117,7 +117,7 @@
       />
     </div>
 
-    <el-drawer v-model="createVisible" title="新增企业团建需求" size="520px">
+    <el-drawer v-model="createVisible" title="新增企业团建需求" size="min(100%, 520px)">
       <el-form label-position="top">
         <el-form-item label="企业名称">
           <el-input v-model="createDraft.companyName" placeholder="请输入企业或组织名称" />
@@ -175,7 +175,7 @@
       </template>
     </el-drawer>
 
-    <el-drawer v-model="reviewVisible" title="需求评估与准备度" size="520px">
+    <el-drawer v-model="reviewVisible" title="需求评估与准备度" size="min(100%, 520px)">
       <el-form v-if="selectedRequest" label-position="top">
         <el-form-item label="需求单号">
           <el-input :model-value="selectedRequest.requestNo" disabled />
@@ -412,6 +412,7 @@ onMounted(() => {
 
 <style scoped>
 .page {
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 18px;
@@ -445,6 +446,16 @@ h2 {
   flex-wrap: wrap;
   gap: 10px;
   justify-content: flex-end;
+}
+
+.page__filters :deep(.el-input),
+.page__filters :deep(.el-select) {
+  max-width: 100%;
+}
+
+.page :deep(.el-table .el-scrollbar__wrap:focus-visible) {
+  outline: 2px solid var(--el-color-primary);
+  outline-offset: -2px;
 }
 
 .summary-grid {
@@ -494,9 +505,15 @@ h2 {
   justify-content: flex-end;
 }
 
+.pagination :deep(.el-pagination) {
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+
 .form-row,
 .switch-row {
   display: flex;
+  flex-wrap: wrap;
   gap: 14px;
   align-items: center;
 }
@@ -507,7 +524,7 @@ h2 {
   }
 
   .summary-grid {
-    grid-template-columns: repeat(2, minmax(120px, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 </style>

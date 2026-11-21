@@ -2,7 +2,7 @@
  * 钱包相关API接口
  */
 
-import { get, post } from '@/utils/request'
+import { get, post, request } from '@/utils/request'
 import { logger } from '@/utils/logger'
 
 export type WalletTransactionType = 'INCOME' | 'EXPENSE'
@@ -11,6 +11,10 @@ export type WalletWithdrawalAccountType = 'wechat' | 'alipay' | 'bank'
 
 export interface WalletSummary {
   balance: number
+  principalBalance: number
+  bonusBalance: number
+  commissionBalance: number
+  withdrawableCommission: number
   frozenAmount: number
   totalIncome: number
   totalExpense: number
@@ -33,6 +37,7 @@ export interface WithdrawParams extends Record<string, unknown> {
   amount: number
   accountType: WalletWithdrawalAccountType
   accountInfo: string
+  paymentPassword: string
 }
 
 export interface WalletTransactionsPayload {
@@ -108,6 +113,8 @@ export async function requestWechatMerchantTransfer(input: { packageInfo: string
 export interface RechargeParams {
   amount: number
   paymentMethod: 'wechat' | 'alipay' | 'bank_transfer'
+  idempotencyKey?: string
+  authCode?: string
 }
 
 export interface RechargeResult {
@@ -115,11 +122,76 @@ export interface RechargeResult {
   amount: number
   balanceAfter: number
   paymentMethod: string
+  paymentNo?: string
+  paymentParams?: Record<string, unknown> | null
+  principalAmount?: number
+  bonusAmount?: number
+  creditedAmount?: number
+  rechargeCampaign?: Record<string, unknown> | null
 }
 
 export function rechargeWallet(params: RechargeParams): Promise<RechargeResult> {
   logger.debug('余额充值', params)
-  return post<RechargeResult>('/v1/wallet/recharge', params).then((response) => response.data)
+  const { idempotencyKey, ...body } = params
+  return request<RechargeResult>({ url: '/v1/wallet/recharge', method: 'POST', data: body, header: idempotencyKey ? { 'idempotency-key': idempotencyKey } : undefined }).then((response) => response.data)
+}
+
+export interface RechargeStatusResult {
+  paymentNo: string
+  status: 'pending' | 'success' | string
+  amount: number
+  balance: number
+  paidAt?: string | null
+  principalAmount?: number
+  bonusAmount?: number
+}
+
+export function getWalletRechargeStatus(paymentNo: string): Promise<RechargeStatusResult> {
+  return get<RechargeStatusResult>(`/v1/wallet/recharge/${encodeURIComponent(paymentNo)}/status`).then((response) => response.data)
+}
+
+export interface WalletRechargeRefundPreview {
+  paymentNo: string
+  refundablePrincipal: number
+  bonusToReclaim: number
+  channelRefundAmount: number
+  walletDeduction: number
+  blockedReason: string | null
+}
+
+export function previewWalletRechargeRefund(paymentNo: string): Promise<WalletRechargeRefundPreview> {
+  return get<WalletRechargeRefundPreview>(`/v1/business-payments/wallet-recharge-refund-preview/${encodeURIComponent(paymentNo)}`).then((response) => response.data)
+}
+
+export interface WalletRechargeRefundRequest {
+  refundNo: string
+  paymentNo: string
+  amount: number
+  reason: string
+  status: string
+}
+
+export interface WalletRechargeRecord {
+  paymentNo: string
+  status: string
+  amount: number
+  principalAmount: number
+  bonusAmount: number
+  consumedPrincipal: number
+  refundablePrincipal: number
+  refundStatus?: string | null
+  refundNo?: string | null
+  paidAt?: string | null
+  createdAt: string
+}
+
+export function getWalletRecharges(params: { page?: number; pageSize?: number } = {}) {
+  return get<{ items: WalletRechargeRecord[]; total: number; page: number; pageSize: number; hasMore: boolean }>('/v1/wallet/recharges', { page: params.page ?? 1, pageSize: params.pageSize ?? 20 }).then((response) => response.data)
+}
+
+export function requestWalletRechargeRefund(paymentNo: string, reason: string, paymentPassword: string): Promise<WalletRechargeRefundRequest> {
+  const idempotencyKey = `wallet-recharge-refund-${paymentNo}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+  return request<WalletRechargeRefundRequest>({ url: '/v1/business-payments/refunds', method: 'POST', data: { paymentNo, reason, paymentPassword }, header: { 'idempotency-key': idempotencyKey } }).then((response) => response.data)
 }
 
 export const getWalletBalance = getWalletSummary

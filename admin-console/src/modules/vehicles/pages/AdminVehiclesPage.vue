@@ -52,6 +52,7 @@
           <el-button type="primary" :loading="inventoryLoading" @click="loadInventoryCalendar">刷新日历</el-button>
         </div>
       </div>
+      <p v-if="holidayError" class="muted">{{ holidayError }}</p>
 
       <div class="inventory-summary">
         <div>
@@ -262,7 +263,11 @@
             <small class="muted">{{ row.licensePlate || '-' }} / {{ row.storeName }}</small>
           </template>
         </el-table-column>
-        <el-table-column v-for="day in inventoryCalendar.days" :key="day.date" :label="day.date" min-width="130">
+        <el-table-column v-for="day in inventoryCalendar.days" :key="day.date" min-width="130">
+          <template #header>
+            <span>{{ day.date }}</span>
+            <small v-if="holidayDayLabel(inventoryHolidayDays[day.date])" class="holiday-calendar-label">{{ holidayDayLabel(inventoryHolidayDays[day.date]) }}</small>
+          </template>
           <template #default="{ row }">
             <el-tag size="small" :type="getInventoryDayTagType(getInventoryDay(row, day.date)?.status)">
               {{ getInventoryDayStatusLabel(getInventoryDay(row, day.date)?.status) }}
@@ -354,6 +359,7 @@
               <el-button size="small" type="primary" plain @click="openOperations(selectedVehicle, 'lock')">统一处置页</el-button>
             </div>
           </div>
+          <p v-if="holidayError" class="muted">{{ holidayError }}</p>
           <el-calendar v-model="lockCalendarDisplayDate" class="lock-calendar">
             <template #date-cell="{ data }">
               <button
@@ -367,6 +373,7 @@
                 @click="handleLockCalendarClick(data.day)"
               >
                 <span class="lock-calendar__day">{{ data.day.slice(8) }}</span>
+                <span v-if="holidayDayLabel(lockHolidayDays[data.day])" class="lock-calendar__holiday">{{ holidayDayLabel(lockHolidayDays[data.day]) }}</span>
                 <span v-if="getLockEntriesForDate(data.day).length" class="lock-calendar__count">
                   {{ getLockEntriesForDate(data.day).length }} 条
                 </span>
@@ -461,7 +468,7 @@
               <strong>{{ getVehicleSourceTypeLabel(selectedVehicle.sourceType) }}</strong>
             </div>
             <div>
-              <span class="vehicle-overview__label">日租价</span>
+              <span class="vehicle-overview__label">品牌型号日租基础价</span>
               <strong>¥{{ (selectedVehicle.rentalBasePriceCents / 100).toFixed(2) }}</strong>
             </div>
             <div>
@@ -490,9 +497,7 @@
           </div>
           <div>
             <h4>房车类型</h4>
-            <el-select v-model="profileForm.vehicleType" placeholder="请选择房车类型"><el-option v-if="profileForm.vehicleType && !isVehicleType(profileForm.vehicleType)" :value="profileForm.vehicleType" :label="getVehicleTypeLabel(profileForm.vehicleType)" disabled />
-              <el-option-group v-for="group in VEHICLE_TYPE_GROUPS" :key="group.label" :label="group.label"><el-option v-for="option in group.options" :key="option.value" :label="option.label" :value="option.value" /></el-option-group>
-            </el-select>
+            <p class="muted">{{ getVehicleTypeLabel(profileForm.vehicleType) }}</p>
           </div>
         </section>
         <div class="form-grid">
@@ -509,16 +514,20 @@
           />
         </label>
         <label>车辆名称<el-input v-model="profileForm.name" /></label>
-        <label>品牌<el-input v-model="profileForm.brand" /></label>
-        <label>型号<el-input v-model="profileForm.model" /></label>
-        <label>租赁基础价（元/日）<el-input-number v-model="profileForm.rentalBasePrice" :min="0" /></label>
+        <label>品牌<el-input :model-value="profileForm.brand" readonly /></label>
+        <label>型号<el-input :model-value="profileForm.model" readonly /></label>
         <label>座位<el-input-number v-model="profileForm.seats" :min="0" /></label>
         <label>床位<el-input-number v-model="profileForm.beds" :min="0" /></label>
         <h3 class="full">车辆档案与运营资料</h3><label>车牌<el-input v-model="profileForm.licensePlate" /></label>
         <label>业务形态<el-checkbox-group v-model="profileForm.businessForms"><el-checkbox v-for="item in businessForms" :key="item.value" :value="item.value">{{ item.label }}</el-checkbox></el-checkbox-group></label>
         <VehicleSourceFields :form="profileForm" :owners="sourceOwners" />
         <label>运营证号<el-input v-model="profileForm.operationCertificateNo" /></label>
-        <label>保险状态<el-input v-model="profileForm.insuranceStatus" /></label>
+        <label>保险状态
+          <el-select v-model="profileForm.insuranceStatus" clearable placeholder="请选择保险状态">
+            <el-option label="在保" value="insured" />
+            <el-option label="未投保" value="uninsured" />
+          </el-select>
+        </label>
         <label>保险到期<el-date-picker v-model="profileForm.insuranceExpireAt" type="date" value-format="YYYY-MM-DD" /></label>
         <label>年检到期<el-date-picker v-model="profileForm.inspectionExpireAt" type="date" value-format="YYYY-MM-DD" /></label>
         <label>下次维保<el-date-picker v-model="profileForm.nextMaintenanceAt" type="date" value-format="YYYY-MM-DD" /></label>
@@ -561,9 +570,9 @@
         </label>
         <VehicleStructuredFields v-model="profileStructuredDraft" :draft-key="selectedVehicle?.id" class="full" />
         <div class="full dimensions-grid">
-          <label>车长（毫米）<el-input-number v-model="profileForm.dimensions.lengthMm" :min="0" :controls="false" /></label>
-          <label>车宽（毫米）<el-input-number v-model="profileForm.dimensions.widthMm" :min="0" :controls="false" /></label>
-          <label>车高（毫米）<el-input-number v-model="profileForm.dimensions.heightMm" :min="0" :controls="false" /></label>
+          <label>车长（米）<el-input-number v-model="profileForm.dimensions.lengthMm" :min="0" :precision="3" :controls="false" /></label>
+          <label>车宽（米）<el-input-number v-model="profileForm.dimensions.widthMm" :min="0" :precision="3" :controls="false" /></label>
+          <label>车高（米）<el-input-number v-model="profileForm.dimensions.heightMm" :min="0" :precision="3" :controls="false" /></label>
         </div>
         <div class="full structured-field">
           <span class="structured-field__label">标签</span>
@@ -651,6 +660,7 @@
                   {{ lockEditingEnabled ? '完成选择' : '开始选择' }}
                 </el-button>
               </section>
+              <p v-if="holidayError" class="muted">{{ holidayError }}</p>
               <el-calendar v-model="lockCalendarDisplayDate" class="lock-calendar">
                 <template #date-cell="{ data }">
                   <button
@@ -664,6 +674,7 @@
                     @click="handleLockCalendarClick(data.day)"
                   >
                     <span class="lock-calendar__day">{{ data.day.slice(8) }}</span>
+                    <span v-if="holidayDayLabel(lockHolidayDays[data.day])" class="lock-calendar__holiday">{{ holidayDayLabel(lockHolidayDays[data.day]) }}</span>
                     <span v-if="getLockEntriesForDate(data.day).length" class="lock-calendar__count">
                       {{ getLockEntriesForDate(data.day).length }} 条
                     </span>
@@ -946,10 +957,11 @@
 
 <script setup lang="ts">
 import { request, requestBlob } from '@/api/http'
+import { fetchHolidayCalendar, holidayDayLabel, type HolidayDay } from '@/api/holidays'
 import VehicleCostPanel from '../components/VehicleCostPanel.vue'
 import RichContentEditor from '@/shared/components/RichContentEditor.vue'
 import FullPagePanel from '@/shared/components/FullPagePanel.vue'
-import { isVehicleType, VEHICLE_TYPE_OPTIONS } from '@/shared/vehicle-types'
+import { VEHICLE_TYPE_OPTIONS } from '@/shared/vehicle-types'
 import { richContentToHtml } from '@/shared/rich-content'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
@@ -1013,7 +1025,6 @@ import {
   evaluateAdminVehicleLoad,
   getVehicleSourceTypeLabel,
   getVehicleTypeLabel,
-  VEHICLE_TYPE_GROUPS,
   normalizeAdminVehicleInventoryCalendarPayload,
   normalizeAdminVehicleListPayload,
   normalizeAdminVehicleStatusFilter,
@@ -1096,6 +1107,10 @@ const businessFormFilter = ref('')
 const libraryStoreFilter = ref('')
 const businessForms = [{value:'rental',label:'租赁'},{value:'new_vehicle_sale',label:'新车销售'},{value:'used_vehicle_sale',label:'二手车销售'},{value:'consignment_sale',label:'寄售'},{value:'hosting',label:'托管'},{value:'static_hosting',label:'静态托管'}]
 const inventoryCalendar = ref<AdminVehicleInventoryCalendarPayload>(normalizeAdminVehicleInventoryCalendarPayload({}))
+const inventoryHolidayDays = ref<Record<string, HolidayDay>>({})
+const lockHolidayDays = ref<Record<string, HolidayDay>>({})
+const holidayError = ref('')
+const holidayRequestVersion = { inventory: 0, lock: 0 }
 const inventoryDateRange = ref<string[]>([defaultInventoryStartDate, defaultInventoryEndDate])
 const inventoryStoreSelection = ref<string[]>([])
 const inventoryCityId = ref('')
@@ -1194,7 +1209,7 @@ async function uploadIntakeImages(event: Event) {
 const intakeVehicleTypes = VEHICLE_TYPE_OPTIONS
 const vehicleCreateForm = ref<AdminVehicleCreateForm>({
   businessForms: ['rental'],
-  name: '', brand: '', model: '', vehicleType: '', rentalBasePrice: 0,
+  name: '', brand: '', model: '', vehicleType: '',
     seats: 1, beds: 0, transmission: '', fuelType: '', description: '', images: [], features: [], parametersText: '', dimensions: {},
   storeId: '',
   status: 'offline',
@@ -1812,12 +1827,39 @@ async function loadInventoryCalendar() {
   try {
     const payload = await fetchAdminVehicleInventoryCalendar(plan.query)
     inventoryCalendar.value = normalizeAdminVehicleInventoryCalendarPayload(payload)
+    void loadHolidayDays(startDate, endDate, 'inventory')
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '库存日历加载失败'
   } finally {
     inventoryLoading.value = false
   }
 }
+
+async function loadHolidayDays(startDate: string, endDate: string, target: 'inventory' | 'lock') {
+  const version = ++holidayRequestVersion[target]
+  holidayError.value = ''
+  try {
+    const result = await fetchHolidayCalendar(startDate, endDate)
+    if (version !== holidayRequestVersion[target]) return
+    const days = Object.fromEntries(result.days.map((day) => [day.date, day]))
+    if (target === 'inventory') inventoryHolidayDays.value = days
+    else lockHolidayDays.value = days
+  } catch {
+    if (version !== holidayRequestVersion[target]) return
+    if (target === 'inventory') inventoryHolidayDays.value = {}
+    else lockHolidayDays.value = {}
+    holidayError.value = '节假日信息暂不可用，请稍后刷新'
+  }
+}
+
+watch([lockCalendarDisplayDate, detailVisible, operationsVisible], ([date, detailOpen, operationsOpen]) => {
+  if (!detailOpen && !operationsOpen) return
+  const year = date.getFullYear()
+  const month = date.getMonth()
+  const startDate = formatDateInputFromDate(new Date(year, month - 1, 1))
+  const endDate = formatDateInputFromDate(new Date(year, month + 2, 0))
+  void loadHolidayDays(startDate, endDate, 'lock')
+})
 
 async function loadStoreOptions() {
   try {
@@ -1910,7 +1952,7 @@ async function openOperations(vehicle: AdminVehicleRecord, tab: VehicleActionTab
 
 function openVehicleCreate(storeId = '') {
   vehicleCreateForm.value = {
-    name: '', brand: '', model: '', vehicleType: '', rentalBasePrice: 0,
+    name: '', brand: '', model: '', vehicleType: '',
     seats: 1, beds: 0, transmission: '', fuelType: '', description: '', images: [], features: [], parametersText: '', dimensions: {},
     storeId: '',
     status: 'offline',
@@ -2861,6 +2903,18 @@ onMounted(() => {
 .lock-calendar__count {
   font-size: 12px;
   color: #f56c6c;
+}
+
+.lock-calendar__holiday,
+.holiday-calendar-label {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  line-height: 1.35;
+  color: #b45309;
 }
 
 .lock-editor-panel__header {

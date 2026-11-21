@@ -46,6 +46,8 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   await clean()
+  await prisma.walletFundingMovement.deleteMany({ where: { accountId: inviterId } })
+  await prisma.walletFundingLot.deleteMany({ where: { accountId: inviterId } })
 })
 
 afterAll(async () => {
@@ -57,9 +59,13 @@ describe('invite reward recovery contract', () => {
   it('recovers partial refunds cumulatively and keeps original ledger/income immutable', async () => {
     const ledger = await createLedger('recovery-order-1', 1000)
     await prisma.account.update({ where: { id: inviterId }, data: { balance: 333 } })
+    const lot = await prisma.walletFundingLot.create({ data: { accountId: inviterId, fundingType: 'commission', sourceType: 'invite_reward_fixture', sourceId: `fixture-${Date.now()}`, originalAmount: 333, remainingAmount: 333, refundableAmount: 0, withdrawableAmount: 333, status: 'active' } })
+    await prisma.walletFundingMovement.create({ data: { accountId: inviterId, lotId: lot.id, movementType: 'credit', amount: 333, relatedType: 'invite_reward_fixture', relatedId: lot.id, description: '邀请奖励恢复测试资金' } })
 
     await prisma.$transaction(tx => recoverInviteRewardForRefund(tx, { orderType: 'rental', orderId: ledger.orderId!, orderNo: ledger.orderNo!, refundReference: 'refund-1a', refundAmountCents: 3333, paidAmountCents: 10000 }))
     await prisma.account.update({ where: { id: inviterId }, data: { balance: 1000 } })
+    const secondLot = await prisma.walletFundingLot.create({ data: { accountId: inviterId, fundingType: 'commission', sourceType: 'invite_reward_fixture', sourceId: `fixture-${Date.now()}-second`, originalAmount: 667, remainingAmount: 667, refundableAmount: 0, withdrawableAmount: 667, status: 'active' } })
+    await prisma.walletFundingMovement.create({ data: { accountId: inviterId, lotId: secondLot.id, movementType: 'credit', amount: 667, relatedType: 'invite_reward_fixture', relatedId: secondLot.id, description: '邀请奖励恢复测试追加资金' } })
     const second = await prisma.$transaction(tx => recoverInviteRewardForRefund(tx, { orderType: 'rental', orderId: ledger.orderId!, orderNo: ledger.orderNo!, refundReference: 'refund-1b', refundAmountCents: 6667, paidAmountCents: 10000 }))
 
     expect(second.recoveredAmountCents).toBe(667)
@@ -83,6 +89,8 @@ describe('invite reward recovery contract', () => {
     expect(await prisma.account.findUniqueOrThrow({ where: { id: inviterId } }).then(account => account.balance)).toBe(0)
 
     await prisma.account.update({ where: { id: inviterId }, data: { balance: 500 } })
+    const retryLot = await prisma.walletFundingLot.create({ data: { accountId: inviterId, fundingType: 'commission', sourceType: 'invite_reward_fixture', sourceId: `fixture-${Date.now()}-retry`, originalAmount: 500, remainingAmount: 500, refundableAmount: 0, withdrawableAmount: 500, status: 'active' } })
+    await prisma.walletFundingMovement.create({ data: { accountId: inviterId, lotId: retryLot.id, movementType: 'credit', amount: 500, relatedType: 'invite_reward_fixture', relatedId: retryLot.id, description: '邀请奖励恢复重试测试资金' } })
     const retried = await prisma.$transaction(tx => retryInviteRewardRecovery(tx, first.recoveryId!, 'contract-test'))
     expect(retried.status).toBe('recovered')
     expect(retried.recoveredAmountCents).toBe(500)

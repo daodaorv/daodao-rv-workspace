@@ -20,7 +20,6 @@ import {
   toIsoString
 } from './admin-helpers.js'
 import { createAdminAuditLog } from './admin-system.js'
-import { resolveBrandModel } from '../services/brand-model-service.js'
 import { normalizeRichContent, richContentSchema, emptyRichContent } from '../lib/rich-content.js'
 import { saveVehicleRichContentMedia } from '../services/vehicle-rich-content-media.js'
 import { requiredVehicleSourceRoles, vehicleSourceRelationRole } from '../services/vehicle-source-rules.js'
@@ -63,12 +62,12 @@ const vehicleSourceTypeSchema = z.enum(['self_operated', 'hosting', 'agency', 'p
 
 const updateVehicleProfileSchema = z.object({
   businessForms: z.array(businessFormSchema).min(1).max(6).optional(),
+  brandModelProfileId: z.string().trim().min(1).optional(),
   storeId: optionalText,
   name: optionalText,
   brand: optionalText,
   model: optionalText,
   vehicleType: vehicleTypeSchema.optional(),
-  rentalBasePriceCents: z.number().int().min(0).max(2147483647).optional(),
   seats: z.coerce.number().int().min(0).optional(),
   beds: z.coerce.number().int().min(0).optional(),
   transmission: optionalText,
@@ -145,12 +144,11 @@ const retireVehicleSchema = z.object({
 
 const createVehicleSchema = updateVehicleProfileSchema.extend({
   id: optionalText,
-  brandModelProfileId: z.string().trim().min(1).optional(),
+  brandModelProfileId: z.string().trim().min(1),
   name: z.string().trim().min(1),
   brand: z.string().trim().min(1),
   model: z.string().trim().min(1),
   vehicleType: vehicleTypeSchema,
-  rentalBasePriceCents: z.number().int().min(0).max(2147483647),
   seats: z.coerce.number().int().min(0).optional(),
   beds: z.coerce.number().int().min(0).optional(),
   transmission: optionalText, fuelType: optionalText,
@@ -202,6 +200,7 @@ async function syncVehicleSourceBinding(tx: Prisma.TransactionClient, input: { v
 }
 
 const vehicleInclude = {
+  brandModelProfile: true,
   store: {
     include: {
       city: true
@@ -226,6 +225,7 @@ type VehicleWithRelations = Prisma.VehicleGetPayload<{
 
 type InventoryCalendarVehicle = Prisma.VehicleGetPayload<{
   include: {
+    brandModelProfile: true
     store: {
       include: {
         city: true
@@ -626,7 +626,7 @@ function toAuditVehicleSnapshot(vehicle: VehicleWithRelations) {
     brand: vehicle.brand,
     model: vehicle.model,
     status: vehicle.status,
-    rentalBasePriceCents: vehicle.rentalBasePriceCents,
+    rentalBasePriceCents: vehicle.brandModelProfile?.rentalBasePriceCents ?? 0,
     licensePlate: vehicle.licensePlate,
     sourceType: vehicle.sourceType,
     sourceOwnerId: vehicle.sourceOwnerId,
@@ -786,7 +786,7 @@ async function toVehicleListItem(app: FastifyInstance, vehicle: VehicleWithRelat
     vehicleType: normalizeVehicleType(vehicle.vehicleType),
     typeLabel: getVehicleTypeLabel(vehicle.vehicleType),
     status: vehicle.status,
-    rentalBasePriceCents: vehicle.rentalBasePriceCents,
+    rentalBasePriceCents: vehicle.brandModelProfile?.rentalBasePriceCents ?? 0,
     seats: vehicle.seats,
     beds: vehicle.beds,
     transmission: vehicle.transmission,
@@ -894,13 +894,13 @@ async function ensureStoreExists(app: FastifyInstance, storeId: string) {
 }
 
 async function ensureNoActiveLockOverlap(
-  app: FastifyInstance,
+  tx: Prisma.TransactionClient,
   vehicleId: string,
   startDate: Date,
   endDate: Date,
   excludeLockId?: string
 ) {
-  const activeLock = await app.prisma.vehicleLock.findFirst({
+  const activeLock = await tx.vehicleLock.findFirst({
     where: {
       id: excludeLockId ? { not: excludeLockId } : undefined,
       vehicleId,
@@ -1454,6 +1454,7 @@ async function buildVehicleInventoryCalendarPayload(
   const vehicles = await app.prisma.vehicle.findMany({
     where,
     include: {
+      brandModelProfile: true,
       store: {
         include: {
           city: true
@@ -1701,7 +1702,7 @@ async function buildVehicleInventoryCalendarPayload(
       storeName: vehicle.store.name,
       cityId: vehicle.store.cityId,
       cityName: vehicle.store.city.name,
-      rentalBasePriceCents: vehicle.rentalBasePriceCents,
+      rentalBasePriceCents: vehicle.brandModelProfile?.rentalBasePriceCents ?? 0,
       days
     }
   })
@@ -1759,6 +1760,7 @@ function buildVehicleProfileUpdateData(body: z.infer<typeof updateVehicleProfile
 
   assignStringField(data, 'storeId', body.storeId, { nullable: false })
   assignStringField(data, 'name', body.name, { nullable: false })
+  if (body.brandModelProfileId !== undefined) data.brandModelProfileId = body.brandModelProfileId
   assignStringField(data, 'brand', body.brand, { nullable: false })
   assignStringField(data, 'model', body.model, { nullable: false })
   assignStringField(data, 'vehicleType', body.vehicleType, { nullable: false })
@@ -1782,10 +1784,6 @@ function buildVehicleProfileUpdateData(body: z.infer<typeof updateVehicleProfile
   assignDateField(data, 'nextMaintenanceAt', body.nextMaintenanceAt)
   assignDateField(data, 'telematicsActivatedAt', body.telematicsActivatedAt)
   assignDateField(data, 'telematicsLastEventAt', body.telematicsLastEventAt)
-
-  if (body.rentalBasePriceCents !== undefined) {
-    data.rentalBasePriceCents = body.rentalBasePriceCents
-  }
 
   if (body.seats !== undefined) {
     data.seats = body.seats
@@ -1826,7 +1824,6 @@ function buildVehicleCreateData(body: z.infer<typeof createVehicleSchema>): Pris
     model: body.model,
     vehicleType: body.vehicleType,
     status: body.status,
-    rentalBasePriceCents: body.rentalBasePriceCents,
     seats: body.seats ?? 0,
     beds: body.beds ?? 0,
     transmission: body.transmission ?? '',
@@ -2016,17 +2013,10 @@ export async function registerAdminVehicleRoutes(app: FastifyInstance) {
       app, actorId: request.user.sub, ownerType: 'vehicle', ownerId: vehicleId,
       sessionIds: body.mediaUploadSessionIds, richContent: body.richContent ?? emptyRichContent(),
       save: async (tx, content) => {
-        const profile = body.brandModelProfileId
-          ? await tx.brandModelProfile.findUnique({ where: { id: body.brandModelProfileId } })
-          : await resolveBrandModel(tx, {
-              brand: body.brand, model: body.model, vehicleType: body.vehicleType,
-              images: body.images ?? [], seats: body.seats ?? 0, beds: body.beds ?? 0,
-              transmission: body.transmission ?? '', fuelType: body.fuelType ?? '',
-              features: body.features ?? [], richContent: content, parameters: body.parameters ?? {}, dimensions: body.dimensions
-            })
+        const profile = await tx.brandModelProfile.findUnique({ where: { id: body.brandModelProfileId } })
         if (!profile || profile.status !== 'active') throw createHttpError(409, '品牌型号资料不存在或已停用')
         const normalizeIdentity = (value: string) => value.normalize('NFKC').trim().toLowerCase()
-        if (body.brandModelProfileId && (normalizeIdentity(profile.brand) !== normalizeIdentity(body.brand) || normalizeIdentity(profile.model) !== normalizeIdentity(body.model))) {
+        if (normalizeIdentity(profile.brand) !== normalizeIdentity(body.brand) || normalizeIdentity(profile.model) !== normalizeIdentity(body.model) || profile.vehicleType !== body.vehicleType) {
           throw createHttpError(409, '车辆品牌型号与所选资料不一致，请重新选择或清除资料关联')
       }
       const inherited = inheritVehicleSpecification({ seats: body.seats, beds: body.beds, transmission: body.transmission ?? undefined, fuelType: body.fuelType ?? undefined, features: body.features, parameters: body.parameters, dimensions: body.dimensions }, { seats: profile.seats, beds: profile.beds, transmission: profile.transmission, fuelType: profile.fuelType, features: Array.isArray(profile.features) ? profile.features.filter((item): item is string => typeof item === 'string') : [], parameters: profile.parameters && typeof profile.parameters === 'object' && !Array.isArray(profile.parameters) ? profile.parameters as Record<string, unknown> : {}, dimensions: profile.dimensions && typeof profile.dimensions === 'object' && !Array.isArray(profile.dimensions) ? profile.dimensions as { lengthMm?: number; widthMm?: number; heightMm?: number } : {} })
@@ -2165,6 +2155,20 @@ export async function registerAdminVehicleRoutes(app: FastifyInstance) {
       organizationId: beforeVehicle.store.cityId
     })
     const data = buildVehicleProfileUpdateData(body)
+    if (body.brandModelProfileId !== undefined || body.brand !== undefined || body.model !== undefined || body.vehicleType !== undefined) {
+      const profileId = body.brandModelProfileId ?? beforeVehicle.brandModelProfileId
+      const profile = profileId ? await app.prisma.brandModelProfile.findUnique({ where: { id: profileId } }) : null
+      if (!profile || profile.status !== 'active') throw createHttpError(409, '请选择已启用的品牌型号')
+      const same = (left: string, right: string) => left.normalize('NFKC').trim().toLowerCase() === right.normalize('NFKC').trim().toLowerCase()
+      if (!same(body.brand ?? (body.brandModelProfileId ? profile.brand : beforeVehicle.brand), profile.brand) || !same(body.model ?? (body.brandModelProfileId ? profile.model : beforeVehicle.model), profile.model) || (body.vehicleType ?? (body.brandModelProfileId ? profile.vehicleType : beforeVehicle.vehicleType)) !== profile.vehicleType) {
+        throw createHttpError(409, '车辆品牌、型号和车型必须与所选品牌型号一致')
+      }
+      if (body.brandModelProfileId) {
+        data.brand = profile.brand
+        data.model = profile.model
+        data.vehicleType = profile.vehicleType
+      }
+    }
 
     if (body.storeId) {
       const targetStore = await ensureStoreExists(app, body.storeId)
@@ -2226,9 +2230,10 @@ export async function registerAdminVehicleRoutes(app: FastifyInstance) {
       throw createHttpError(400, 'manual lock date range is invalid')
     }
 
-    await ensureNoActiveLockOverlap(app, id, startDate, endDate)
-
-    const lock = await app.prisma.vehicleLock.create({
+    const lock = await app.prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT \`id\` FROM \`Vehicle\` WHERE \`id\` = ${id} FOR UPDATE`
+      await ensureNoActiveLockOverlap(tx, id, startDate, endDate)
+      return tx.vehicleLock.create({
       data: {
         vehicleId: id,
         accountId: request.user.sub,
@@ -2240,6 +2245,7 @@ export async function registerAdminVehicleRoutes(app: FastifyInstance) {
         reason: body.reason,
         createdById: request.user.sub
       }
+      })
     })
 
     await createVehicleAuditLog(app, request, {

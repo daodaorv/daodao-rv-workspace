@@ -1,13 +1,6 @@
-export const ORDER_STATUS_LABELS = {
-  pending: '待支付',
-  paid: '已支付',
-  confirmed: '已确认',
-  ready: '待取车',
-  in_use: '使用中',
-  completed: '已完成',
-  cancelled: '已取消',
-  refunded: '已退款'
-}
+import { buildRentalLifecycleStatusPayload, rentalLifecycleLabels } from './rental-contract.mjs'
+
+export const ORDER_STATUS_LABELS = rentalLifecycleLabels
 
 export const TASK_STATUS_LABELS = {
   pending: '待接单',
@@ -619,17 +612,8 @@ export function getOrderStatusCode(input) {
 }
 
 export function getOrderStatusName(input) {
-  const code = getOrderStatusCode(input)
-  const localLabel = ORDER_STATUS_LABELS[code]
-  if (localLabel) {
-    return localLabel
-  }
-
-  if (typeof input?.status === 'object' && input?.status?.name) {
-    return input.status.name
-  }
-
-  return code || '--'
+  const code = normalizeCode(getOrderStatusCode(input)).toLowerCase()
+  return code ? buildRentalLifecycleStatusPayload(code).name : '--'
 }
 
 export function getTaskStatusCode(input) {
@@ -645,20 +629,20 @@ export function getTaskStatusCode(input) {
 }
 
 export function getTaskStatusName(input) {
-  const code = getTaskStatusCode(input)
-  const localLabel = TASK_STATUS_LABELS[code]
-  if (localLabel) {
-    return localLabel
+  const code = getTaskStatusCode(input).toLowerCase()
+  if (Object.prototype.hasOwnProperty.call(TASK_STATUS_LABELS, code)) {
+    return TASK_STATUS_LABELS[code]
   }
 
-  if (typeof input?.status === 'object' && input?.status?.name) {
-    return input.status.name
+  const name = typeof input?.status?.name === 'string' ? input.status.name.trim() : ''
+  if (/[\u3400-\u9fff]/u.test(name)) {
+    return name
   }
 
-  return code || '--'
+  return code ? '任务状态待核查' : '--'
 }
 
 export function getTaskTypeName(input) {
   const code = normalizeCode(typeof input === 'string' ? input : input?.taskType)
-  return TASK_TYPE_LABELS[code] || code || '--'
+  return Object.prototype.hasOwnProperty.call(TASK_TYPE_LABELS, code) ? TASK_TYPE_LABELS[code] : (code ? '任务类型待核查' : '--')
 }

@@ -8,6 +8,9 @@ export interface ValueFeeItem {
   description: string | null
   businessLine: string
   feeType: string
+  quantityUnit: string | null
+  maxQuantity: number | null
+  excludeFromCommission: boolean | null
   pricingUnit: string
   priceCents: number
   scopeType: string

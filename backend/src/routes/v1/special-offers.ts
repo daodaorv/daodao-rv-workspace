@@ -6,7 +6,7 @@ import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { prisma } from '../../lib/prisma.js'
 import { success } from '../../lib/response.js'
-import { evaluateAccountOrderCreationRisk } from '../../services/account-risk-service.js'
+import { requireDriverLicenseOcr } from '../../services/driver-license-ocr.js'
 import { getCouponAvailability } from '../../services/coupon-service.js'
 import {
   addDays,
@@ -29,6 +29,7 @@ import { centsToYuan } from '../../services/wallet-service.js'
 import { resolveResourceAttribution } from '../../services/cooperation-attribution-service.js'
 import { resolveDistributionChannel } from '../../services/distribution-channel-service.js'
 import { listCustomerValueFeeOptions, quoteCustomerValueFees, type CustomerFeeSelection } from '../../services/customer-value-fee-service.js'
+import { buildRentalGuaranteeSnapshot, resolveRentalGuaranteeConfig } from '../../services/rental-guarantee-service.js'
 
 const orderNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 6)
 
@@ -58,12 +59,13 @@ const calculatePriceSchema = z.object({
       name: z.string().trim().min(1),
       phone: z.string().trim().min(1),
       idCard: z.string().trim().optional(),
-      driverLicense: z.string().trim().optional()
     })
     .optional()
 })
 
 const createSpecialOfferOrderSchema = z.object({
+  rentalNoticeVersion: z.string().trim().min(1).max(40),
+  rentalNoticeAccepted: z.literal(true),
   offerId: z.string().trim().min(1),
   pickupDate: z.string().trim().min(1),
   pickupTime: z.string().trim().optional(),
@@ -78,7 +80,7 @@ const createSpecialOfferOrderSchema = z.object({
     name: z.string().trim().min(1),
     phone: z.string().trim().min(1),
     idCard: z.string().trim().optional(),
-    driverLicense: z.string().trim().optional()
+    ocrToken: z.string().trim().min(1)
   })
 })
 
@@ -196,6 +198,7 @@ export async function registerSpecialOfferRoutes(app: FastifyInstance) {
 
   app.post('/v1/special-offers/calculate-price', { preHandler: [app.authenticate] }, async (request, reply) => {
     const body = calculatePriceSchema.parse(request.body)
+    const guaranteeConfig = await resolveRentalGuaranteeConfig(prisma)
     const offer = await findPublicSpecialOfferById(prisma, body.offerId)
 
     if (!offer) {
@@ -240,21 +243,20 @@ export async function registerSpecialOfferRoutes(app: FastifyInstance) {
       rentalDays: offer.rentalDays,
       returnTime: addDays(pickupTime, offer.rentalDays).toISOString(),
       ...(couponResolution ? { coupon: toCouponPayload(couponResolution.coupon, couponResolution.discountCents) } : {})
-      ,valueFees: dynamicFeeQuote?.items ?? [], quoteVersion: dynamicFeeQuote?.quoteVersion ?? null
+      ,valueFees: dynamicFeeQuote?.items ?? [], quoteVersion: dynamicFeeQuote?.quoteVersion ?? null,
+      vehicleDepositAmount: centsToYuan(guaranteeConfig.vehicleDepositCents),
+      violationDepositAmount: centsToYuan(guaranteeConfig.violationDepositCents)
     })
   })
 
   app.post('/v1/special-offers/orders', { preHandler: [app.authenticate] }, async (request, reply) => {
     const body = createSpecialOfferOrderSchema.parse(request.body)
-    const riskGate = await evaluateAccountOrderCreationRisk(prisma, request.user.sub, {
-      blockRejectedDriverLicense: true
-    })
-    if (!riskGate.allowed) {
-      return reply.status(riskGate.statusCode).send({
-        code: riskGate.statusCode,
-        message: riskGate.message,
-        data: null
-      })
+    const notice = await prisma.rentalRuleDocument.findUnique({ where: { productType: 'special-offer' }, select: { version: true, sections: true } })
+    if (!notice?.version.trim() || !Array.isArray(notice.sections) || notice.sections.length === 0) {
+      return reply.status(409).send({ code: 409, message: '租车须知暂不可用，请稍后重试', data: null })
+    }
+    if (body.rentalNoticeVersion !== notice.version) {
+      return reply.status(409).send({ code: 409, message: '租车须知版本已更新，请重新阅读并确认', data: null })
     }
 
     const offer = await findPublicSpecialOfferById(prisma, body.offerId)
@@ -278,6 +280,9 @@ export async function registerSpecialOfferRoutes(app: FastifyInstance) {
     }
 
     const returnTime = addDays(pickupTime, offer.rentalDays)
+    const vehicleForLicense = await prisma.vehicle.findUnique({ where: { id: offer.vehicleId }, include: { brandModelProfile: true } })
+    if (!vehicleForLicense) return reply.status(404).send({ code: 404, message: '车辆不存在', data: null })
+    const license = await requireDriverLicenseOcr(prisma, { accountId: request.user.sub, ocrToken: body.contactInfo.ocrToken, renterName: body.contactInfo.name, returnTime, parameters: vehicleForLicense.parameters ?? vehicleForLicense.brandModelProfile?.parameters })
     let dynamicFeeQuote: Awaited<ReturnType<typeof resolveSpecialOfferCustomerFees>> | undefined
     let insuranceCharge: RentalValueFeeCharge | undefined
     try {
@@ -294,13 +299,16 @@ export async function registerSpecialOfferRoutes(app: FastifyInstance) {
     }
 
     const price = calculateSpecialOfferPrice(offer, dynamicFeeQuote ? (insuranceCharge ? 'basic' : undefined) : body.insuranceType, couponResolution?.discountCents ?? 0, insuranceCharge?.priceCents, insuranceCharge?.amountCents)
+    const guaranteeConfig = await resolveRentalGuaranteeConfig(prisma)
 
     const createdOrder = await prisma.$transaction(async (tx) => {
       const frozenDynamic = body.feeSelections ? await resolveSpecialOfferCustomerFees(tx, body.feeSelections, offer) : undefined
       const frozenInsurance = frozenDynamic?.items.find(item => item.feeType.toLowerCase().includes('insurance')) ?? await resolveSpecialOfferInsuranceRate(body.insuranceType, offer.rentalDays, tx)
       if (body.feeSelections ? frozenDynamic?.quoteVersion !== dynamicFeeQuote?.quoteVersion : JSON.stringify(frozenInsurance) !== JSON.stringify(insuranceCharge)) throw createBusinessHttpError(409, '保险费用规则已变化，请重新确认报价')
       const rentalPricing = await loadVehicleRentalQuote(tx, { vehicleId: offer.vehicleId, pickupTime, returnTime })
-      const pricingSnapshot = { ...rentalPricing, valueFees: frozenDynamic?.items ?? { insurance: insuranceCharge ?? null }, quoteVersion: frozenDynamic?.quoteVersion ?? body.quoteVersion ?? null }
+      const frozenGuaranteeConfig = await resolveRentalGuaranteeConfig(tx)
+      if (frozenGuaranteeConfig.vehicleDepositCents !== guaranteeConfig.vehicleDepositCents || frozenGuaranteeConfig.violationDepositCents !== guaranteeConfig.violationDepositCents) throw createBusinessHttpError(409, '保证金配置已变化，请重新确认报价')
+      const pricingSnapshot = { ...rentalPricing, guarantees: buildRentalGuaranteeSnapshot(frozenGuaranteeConfig), valueFees: frozenDynamic?.items ?? { insurance: insuranceCharge ?? null }, quoteVersion: frozenDynamic?.quoteVersion ?? body.quoteVersion ?? null }
       const orderNo = generateOrderNo()
       const commissionFeeItems = [
         { id: 'special_offer_package', feeType: 'rental_fee', name: '特惠套餐费用', amountCents: price.packageFeeCents - price.discountCents },
@@ -314,6 +322,9 @@ export async function registerSpecialOfferRoutes(app: FastifyInstance) {
         data: {
           orderNo,
           accountId: request.user.sub,
+          rentalNoticeVersion: notice.version,
+          rentalNoticeAcceptedAt: new Date(),
+          rentalNoticeAcceptedById: request.user.sub,
           vehicleId: offer.vehicleId,
           pickupStoreId: offer.pickupStoreId,
           returnStoreId: offer.returnStoreId,
@@ -330,11 +341,18 @@ export async function registerSpecialOfferRoutes(app: FastifyInstance) {
           contactName: body.contactInfo.name,
           contactPhone: body.contactInfo.phone,
           contactIdCard: body.contactInfo.idCard || null,
-          contactDriverLicense: body.contactInfo.driverLicense || null,
+          contactDriverLicense: license.licenseNo,
+          driverLicenseSnapshot: { name: license.name, licenseNo: license.licenseNo, carClass: license.carClass, validTo: license.validTo.toISOString(), frontAssetId: license.frontAssetId, backAssetId: license.backAssetId, verifiedAt: license.createdAt.toISOString() },
           commissionFeeSnapshot: commissionFeeItems,
           attributionSnapshot: attributionSnapshot as unknown as Prisma.InputJsonValue
         }
       })
+      const consumed = await tx.driverLicenseOcrSession.deleteMany({ where: { id: license.id, accountId: request.user.sub } })
+      if (consumed.count !== 1) throw createBusinessHttpError(409, '驾驶证识别结果已用于其他订单，请重新识别')
+      await tx.fileAssetReference.createMany({ data: [
+        { assetId: license.frontAssetId, ownerType: 'order', ownerId: order.id, field: 'driverLicenseFront', purpose: 'driver-license', visibility: 'private' },
+        { assetId: license.backAssetId, ownerType: 'order', ownerId: order.id, field: 'driverLicenseBack', purpose: 'driver-license', visibility: 'private' }
+      ] })
 
       await tx.orderStatusLog.create({
         data: {

@@ -4,7 +4,7 @@ import { prisma } from '../src/lib/prisma.js'
 
 let app: Awaited<ReturnType<typeof createApp>>
 let token: string
-const input = { name: '封顶测试费用', businessLine: 'rental', feeType: 'service', pricingUnit: 'per_day', priceCents: 5000, maxDays: 5 }
+const input = { name: '封顶测试费用', businessLine: 'rental', feeType: 'service', quantityUnit: null, pricingUnit: 'per_day', priceCents: 5000, maxDays: 5, maxQuantity: null, excludeFromCommission: true,  }
 
 describe('增值费用删除和封顶接口', () => {
   beforeAll(async () => {

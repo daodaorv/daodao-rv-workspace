@@ -76,6 +76,56 @@ export interface EnterpriseBookingListResponse {
   }
 }
 
+export interface EnterpriseRentalSubOrderRecord {
+  id: string
+  subOrderNo: string
+  status: string
+  inventoryStatus: string
+  quoteAmount: number
+  actualAmount: number
+  refundAmount: number
+  vehicleId: string | null
+  vehicleSnapshot: Record<string, unknown> | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface EnterpriseGuaranteeLedgerRecord {
+  id: string
+  guaranteeNo: string
+  guaranteeType: string
+  status: string
+  amount: number
+  frozenAmount: number
+  deductedAmount: number
+  releasedAmount: number
+  reason: string
+  createdAt: string
+  updatedAt: string
+}
+
+export interface EnterpriseMasterOrderRecord {
+  id: string
+  masterOrderNo: string
+  accountId: string
+  status: string
+  contractStatus: string
+  creditStatus: string
+  paymentStatus: string
+  totalAmount: number
+  actualAmount: number
+  paidAmount: number
+  guaranteeAmount: number
+  invoiceStatus: string
+  contractSnapshot: Record<string, unknown> | null
+  vehicleSnapshot: Record<string, unknown> | null
+  subOrders: EnterpriseRentalSubOrderRecord[]
+  guaranteeLedgers: EnterpriseGuaranteeLedgerRecord[]
+  invoices: Array<{ id: string; invoiceNo: string; amount: number; status: string; issuedAt: string | null; createdAt: string }>
+  createdAt: string
+  updatedAt: string
+}
+
 export const createEnterpriseBooking = (
   params: CreateEnterpriseBookingParams
 ): Promise<ResponseData<EnterpriseBookingRequestRecord>> =>
@@ -91,3 +141,9 @@ export const getMyEnterpriseBookings = (params: { status?: string; page?: number
     method: 'GET',
     data: params
   })
+
+export const getEnterpriseMasterOrderDetail = (id: string): Promise<ResponseData<EnterpriseMasterOrderRecord>> =>
+  request({ url: `/v1/enterprise-master-orders/${encodeURIComponent(id)}`, method: 'GET' })
+
+export const payEnterpriseMasterOrderByWallet = (id: string, paymentPassword: string): Promise<ResponseData<{ masterOrderNo: string; status: string; amount: number }>> =>
+  request({ url: `/v1/enterprise-master-orders/${encodeURIComponent(id)}/pay-wallet`, method: 'POST', data: { paymentPassword } })

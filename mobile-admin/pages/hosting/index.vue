@@ -18,6 +18,7 @@
       <button class="ghost-btn" size="mini" @click="goToTasks">租赁执行</button>
       <button class="ghost-btn" size="mini" @click="goToWorkbench">工作台</button>
       <button class="ghost-btn" size="mini" @click="goToStaticParking">静态停放托管</button>
+      <button class="ghost-btn" size="mini" @click="goToCostCharges">成本收款</button>
     </view>
 
 
@@ -346,6 +347,9 @@ const goToTasks = pageFlow.goToTasks
 const goToWorkbench = pageFlow.goToWorkbench
 function goToStaticParking() {
   uni.navigateTo({ url: '/pages/hosting/static-parking' })
+}
+function goToCostCharges() {
+  uni.navigateTo({ url: '/pages/hosting/cost-charges' })
 }
 
 onShow(() => {

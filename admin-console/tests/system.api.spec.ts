@@ -23,6 +23,54 @@ describe('admin system api', () => {
     localStorage.setItem('daodao-admin-auth', JSON.stringify({ token: 'token-system' }))
   })
 
+  it('saves the complete WeChat connection with PEM files in one multipart request', async () => {
+    const { saveWechatConnection } = await import('@/api/system')
+    fetchMock.mockResolvedValue(createSuccessPayload({ enabled: true }))
+    const certificate = new File(['certificate'], 'apiclient_cert.pem')
+    const privateKey = new File(['private key'], 'apiclient_key.pem')
+    const publicKey = new File(['public key'], 'pub_key.pem')
+
+    await saveWechatConnection({
+      enabled: true, appId: 'wx123', appSecret: '[REDACTED]', mchId: '12345678',
+      apiV3Key: '[REDACTED]', callbackOrigin: 'https://example.com',
+      publicKeyId: 'PUB_KEY_ID_123', merchantCert: certificate, merchantKey: privateKey,
+      wechatPublicKey: publicKey, reason: '更新微信支付资料'
+    })
+
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    const [url, init] = fetchMock.mock.calls[0]!
+    expect(url).toBe('http://127.0.0.1:3201/api/admin/v1/system/settings/wechat/connection')
+    expect(init?.body).toBeInstanceOf(FormData)
+    expect(new Headers(init?.headers).has('content-type')).toBe(false)
+    const form = init?.body as FormData
+    expect(form.get('merchantCert')).toBe(certificate)
+    expect(form.get('merchantKey')).toBe(privateKey)
+    expect(form.get('wechatPublicKey')).toBe(publicKey)
+    expect(form.get('publicKeyId')).toBe('PUB_KEY_ID_123')
+  })
+
+  it('checks the saved WeChat connection without creating a payment', async () => {
+    const { checkWechatConnection } = await import('@/api/system')
+    fetchMock.mockResolvedValueOnce(createSuccessPayload({ available: true, checkedAt: '2026-11-07T00:00:00.000Z' }))
+    expect(await checkWechatConnection()).toEqual({ available: true, checkedAt: '2026-11-07T00:00:00.000Z' })
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/system/settings/wechat/connection/check')
+    expect(fetchMock.mock.calls[0]?.[1]?.method).toBe('POST')
+  })
+
+  it('reads the map key pool and reports a browser map failure', async () => {
+    const { fetchMapClientConfig, fetchMapKeyHealth, reportMapClientFailure } = await import('@/api/system')
+    fetchMock
+      .mockResolvedValueOnce(createSuccessPayload({ keys: [{ id: 'map-1', key: 'browser-key' }] }))
+      .mockResolvedValueOnce(createSuccessPayload({ keys: [], availableCount: 0 }))
+      .mockResolvedValueOnce(createSuccessPayload({ accepted: true }))
+
+    expect(await fetchMapClientConfig()).toEqual({ keys: [{ id: 'map-1', key: 'browser-key' }] })
+    expect(await fetchMapKeyHealth()).toEqual({ keys: [], availableCount: 0 })
+    await reportMapClientFailure('map-1', 'network')
+    expect(fetchMock.mock.calls[2]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/system/settings/map/client-failure')
+    expect(fetchMock.mock.calls[2]?.[1]?.body).toBe(JSON.stringify({ keyId: 'map-1', errorType: 'network' }))
+  })
+
   it('requests system accounts with sanitized query params', async () => {
     const { fetchSystemAccounts } = await import('@/api/system')
 
@@ -179,28 +227,7 @@ describe('admin system api', () => {
               label: '门店费用',
               description: '全国统一门店费用配置',
               sensitiveFields: [],
-              config: {
-                enabled: true,
-                serviceFeeRules: [
-                  {
-                    code: 'basic_service',
-                    name: '基础服务费',
-                    amount: 99,
-                    unit: 'per_order',
-                    enabled: true,
-                    description: '覆盖取还车交付'
-                  }
-                ],
-                crossStoreReturnRules: {
-                  enabled: true,
-                  pricingMode: 'fixed',
-                  baseFee: 180,
-                  perKmFee: 0,
-                  freeDistanceKm: 20,
-                  description: '全国统一异地还车费用'
-                },
-                description: '全国统一门店增值费用'
-              }
+              config: { perKmFeeCents: 300 }
             }
           ]
         })
@@ -211,19 +238,7 @@ describe('admin system api', () => {
           label: '门店费用',
           description: '全国统一门店费用配置',
           sensitiveFields: [],
-          config: {
-            enabled: true,
-            serviceFeeRules: [],
-            crossStoreReturnRules: {
-              enabled: false,
-              pricingMode: 'fixed',
-              baseFee: 0,
-              perKmFee: 0,
-              freeDistanceKm: 0,
-              description: ''
-            },
-            description: ''
-          }
+          config: { perKmFeeCents: 300 }
         })
       )
       .mockResolvedValueOnce(

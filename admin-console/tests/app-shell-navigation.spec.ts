@@ -26,7 +26,7 @@ describe('app shell navigation', () => {
   it('filters sidebar entries by current account permissions', () => {
     const visibleItems = buildAuthorizedMenuItems(new Set(['dashboard.view', 'finance.view']))
 
-    expect(visibleItems.map((item) => item.to)).toEqual(['/', '/mall', '/finance/settlements', '/finance'])
+    expect(visibleItems.map((item) => item.to)).toEqual(['/', '/mall', '/finance/settlements', '/finance', '/finance/recharge-campaigns'])
     expect(visibleItems).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
@@ -41,8 +41,8 @@ describe('app shell navigation', () => {
 
     expect(visibleGroups.map((group) => group.key)).toEqual(['workspace', 'mall', 'finance'])
     expect(visibleGroups.find((group) => group.key === 'mall')?.items.map((item) => item.to)).toEqual(['/mall'])
-    expect(visibleGroups.find((group) => group.key === 'finance')?.items.map((item) => item.to)).toEqual(['/finance/settlements', '/finance'])
-    expect(buildAuthorizedMenuItems(new Set(['commission.manage'])).map((item) => item.to)).toEqual(['/finance/settlements'])
+    expect(visibleGroups.find((group) => group.key === 'finance')?.items.map((item) => item.to)).toEqual(['/finance/settlements', '/finance', '/finance/recharge-campaigns'])
+    expect(buildAuthorizedMenuItems(new Set(['commission.manage'])).map((item) => item.to)).not.toContain('/finance/settlements')
   })
 
   it('groups related business pages under parent navigation sections', () => {
@@ -76,7 +76,7 @@ describe('app shell navigation', () => {
     const commissionMenus = menuItems.filter(item => item.to === '/finance/commission' || item.to === '/finance/settlements')
     expect(commissionMenus.map(item => item.to)).toEqual(['/finance/settlements'])
     expect(getMenuGroupKeyByPath('/finance/settlements')).toBe('finance')
-    expect(menuGroups.find(group => group.key === 'cooperation-services')?.items.map(item => item.to)).not.toContain('/finance/commission')
+    expect(menuItems.map(item => item.to)).not.toContain('/finance/commission')
   })
 
   it('places payment review under finance funds navigation', () => {

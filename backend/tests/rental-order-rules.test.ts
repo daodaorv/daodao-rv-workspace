@@ -1,0 +1,93 @@
+import { describe, expect, it } from 'vitest'
+import { allocateRentalGuaranteeDeduction, calculateRentalCancellationSettlement, canLockRentalInventory, getRentalDeadline, isRentalDeadlineExpired } from '../src/services/rental-order-rules.js'
+
+describe('租赁库存和支付双条件', () => {
+  it('押金全退、优惠后费用按比例退款，优惠权益独立返还', () => {
+    expect(calculateRentalCancellationSettlement({
+      pickupTime: new Date('2026-12-10T12:00:00.000Z'),
+      now: new Date('2026-12-04T11:00:00.000Z'),
+      feeItems: [
+        { id: 'deposit', category: 'deposit', amountCents: 20000 },
+        { id: 'rental', category: 'rate_refundable', amountCents: 80000 },
+        { id: 'insurance', category: 'rate_refundable', amountCents: 10000 }
+      ],
+      paidAmountCents: 110000,
+      benefits: [{ benefitType: 'coupon', sourceId: 'coupon-1', amountCents: 20000, quantity: 1 }]
+    })).toMatchObject({ lossRate: 0.3, refundableRate: 0.7, depositAmountCents: 20000, lossAmountCents: 27000, benefitRefundAmountCents: 20000, cashRefundAmountCents: 83000 })
+  })
+
+  it.each([
+    [120, 0.3],
+    [72, 0.4],
+    [24, 0.7],
+    [23.999, 1]
+  ])('取消时剩余 %s 小时使用包含边界的合同比例', (hours, lossRate) => {
+    const now = new Date('2026-12-04T12:00:00.000Z')
+    const pickupTime = new Date(now.getTime() + hours * 3_600_000)
+    expect(calculateRentalCancellationSettlement({ pickupTime, now, feeItems: [{ id: 'rental', category: 'rate_refundable', amountCents: 100000 }], paidAmountCents: 100000 }).lossRate).toBe(lossRate)
+  })
+
+  it.each([
+    [120, 0.3],
+    [72, 0.4],
+    [24, 0.7]
+  ])('合同边界 %s 小时按对应阶梯', (hours, lossRate) => {
+    const pickupTime = new Date('2026-12-10T12:00:00.000Z')
+    const now = new Date(pickupTime.getTime() - hours * 3_600_000)
+    expect(calculateRentalCancellationSettlement({ pickupTime, now, feeItems: [{ id: 'rental', category: 'rate_refundable', amountCents: 100000 }], paidAmountCents: 100000 }).lossRate).toBe(lossRate)
+  })
+
+  it('必须确认库存、支付成功且足额才锁定', () => {
+    for (const inventoryDecisionStatus of ['pending', 'confirmed', 'rejected', 'change_review'] as const) {
+      for (const paymentStatus of ['unpaid', 'paid', 'refund_pending', 'refunded'] as const) {
+        for (const fullyPaid of [false, true]) {
+          expect(canLockRentalInventory({ inventoryDecisionStatus, paymentStatus, fullyPaid }))
+            .toBe(inventoryDecisionStatus === 'confirmed' && paymentStatus === 'paid' && fullyPaid)
+        }
+      }
+    }
+  })
+})
+
+describe('租赁截止时间', () => {
+  it.each([
+    ['initial_payment', 30 * 60_000],
+    ['transfer_review', 4 * 60 * 60_000],
+    ['inventory_confirmation', 4 * 60 * 60_000],
+    ['handover_addition', 30 * 60_000]
+  ] as const)('%s从对应业务起点计算，截止即到期', (kind, duration) => {
+    const start = Date.UTC(2026, 10, 2, 10)
+    const deadline = getRentalDeadline(kind, start)
+    expect(deadline).toBe(start + duration)
+    expect(isRentalDeadlineExpired(deadline, deadline - 1)).toBe(false)
+    expect(isRentalDeadlineExpired(deadline, deadline)).toBe(true)
+    expect(isRentalDeadlineExpired(deadline, deadline + 1)).toBe(true)
+  })
+
+  it.each([NaN, Infinity, -1, 0.5, Number.MAX_SAFE_INTEGER])('拒绝无效时间 %s', time => {
+    expect(() => getRentalDeadline('initial_payment', time)).toThrow()
+    if (time !== Number.MAX_SAFE_INTEGER) {
+      expect(() => isRentalDeadlineExpired(time, 0)).toThrow()
+      expect(() => isRentalDeadlineExpired(0, time)).toThrow()
+    }
+  })
+})
+
+describe('异常费用保证金分配', () => {
+  it('车辆保证金优先，违章保证金其次，不足部分生成补款', () => {
+    expect(allocateRentalGuaranteeDeduction(8000, [
+      { guaranteeType: 'violation_deposit', availableAmount: 5000 },
+      { guaranteeType: 'rental_deposit', availableAmount: 3000 }
+    ])).toEqual({
+      allocations: [
+        { guaranteeType: 'rental_deposit', amount: 3000 },
+        { guaranteeType: 'violation_deposit', amount: 5000 }
+      ],
+      topUpAmount: 0
+    })
+    expect(allocateRentalGuaranteeDeduction(10000, [
+      { guaranteeType: 'rental_deposit', availableAmount: 3000 },
+      { guaranteeType: 'violation_deposit', availableAmount: 5000 }
+    ]).topUpAmount).toBe(2000)
+  })
+})

@@ -104,7 +104,7 @@ async function loadModels(refresh = false) {
       pageSize: 10
     })
     const list = Array.isArray(payload.data?.list)
-      ? payload.data.list.map((item) => normalizeCrowdfundingModelSummary(item as Record<string, unknown>))
+      ? payload.data.list.map((item) => normalizeCrowdfundingModelSummary(item))
       : []
 
     models.value = refresh ? list : [...models.value, ...list]

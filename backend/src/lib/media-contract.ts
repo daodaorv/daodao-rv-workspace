@@ -7,7 +7,7 @@ export const MEDIA_DOMAINS = [
 
 export const MEDIA_PURPOSES = [
   'gallery', 'cover', 'detail', 'location', 'video', 'avatar', 'identity', 'driver-license',
-  'business-license', 'evidence', 'paper', 'completion-evidence', 'transfer-proof', 'authorization',
+  'business-license', 'evidence', 'completion-evidence', 'transfer-proof', 'authorization',
   'settlement', 'invoice', 'archive', 'attachment', 'photo', 'check-in', 'custody', 'check-out', 'template', 'signed'
 ] as const
 
@@ -34,7 +34,7 @@ const MEDIA_PURPOSE_POLICY: Record<MediaDomain, readonly MediaPurpose[]> = {
   users: ['avatar', 'identity', 'driver-license', 'business-license'],
   fulfillment: ['evidence', 'attachment', 'video'],
   'service-work-orders': ['evidence', 'attachment', 'video'],
-  'vehicle-acceptance': ['photo', 'paper', 'evidence', 'attachment'],
+  'vehicle-acceptance': ['photo', 'evidence', 'attachment'],
   'static-parking': ['check-in', 'custody', 'check-out', 'evidence', 'video'],
   finance: ['evidence', 'settlement', 'invoice', 'transfer-proof', 'attachment'],
   payments: ['transfer-proof', 'evidence', 'attachment'],

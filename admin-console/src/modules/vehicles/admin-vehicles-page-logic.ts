@@ -12,7 +12,7 @@ export const VEHICLE_SOURCE_TYPE_OPTIONS = [
 ] as const
 
 export { VEHICLE_TYPE_OPTIONS, VEHICLE_TYPE_GROUPS, getVehicleTypeLabel, normalizeVehicleType } from '@/shared/vehicle-types'
-import { normalizeVehicleType, isVehicleType } from '@/shared/vehicle-types'
+import { normalizeVehicleType } from '@/shared/vehicle-types'
 
 function isRecord(value: unknown): value is UnsafeRecord {
   return Boolean(value && typeof value === 'object' && !Array.isArray(value))
@@ -42,6 +42,39 @@ function normalizeNumber(value: unknown) {
 
 function normalizeOptionalNumber(value: unknown) {
   return typeof value === 'number' && Number.isFinite(value) ? value : undefined
+}
+
+function dimensionsToMeters(value: unknown) {
+  if (!isRecord(value)) return {}
+  return {
+    lengthMm: normalizeOptionalNumber(value.lengthMm) !== undefined ? Number(value.lengthMm) / 1000 : undefined,
+    widthMm: normalizeOptionalNumber(value.widthMm) !== undefined ? Number(value.widthMm) / 1000 : undefined,
+    heightMm: normalizeOptionalNumber(value.heightMm) !== undefined ? Number(value.heightMm) / 1000 : undefined
+  }
+}
+
+function dimensionsToMillimeters(value: unknown) {
+  if (!isRecord(value)) return {}
+  return {
+    lengthMm: normalizeOptionalNumber(value.lengthMm) !== undefined ? Math.round(Number(value.lengthMm) * 1000) : undefined,
+    widthMm: normalizeOptionalNumber(value.widthMm) !== undefined ? Math.round(Number(value.widthMm) * 1000) : undefined,
+    heightMm: normalizeOptionalNumber(value.heightMm) !== undefined ? Math.round(Number(value.heightMm) * 1000) : undefined
+  }
+}
+
+function parametersToMillimeters(value: Record<string, unknown>) {
+  const next = { ...value }
+  if (Array.isArray(next.berths)) {
+    next.berths = next.berths.map((item) => {
+      if (!isRecord(item)) return item
+      return {
+        ...item,
+        lengthMm: normalizeOptionalNumber(item.lengthMm) !== undefined ? (Number(item.lengthMm) > 10 ? Math.round(Number(item.lengthMm)) : Math.round(Number(item.lengthMm) * 1000)) : item.lengthMm,
+        widthMm: normalizeOptionalNumber(item.widthMm) !== undefined ? (Number(item.widthMm) > 10 ? Math.round(Number(item.widthMm)) : Math.round(Number(item.widthMm) * 1000)) : item.widthMm
+      }
+    })
+  }
+  return next
 }
 
 function normalizePositiveInteger(value: unknown, fallback: number) {
@@ -229,9 +262,9 @@ export function normalizeAdminVehiclePayload(value: unknown): AdminVehicleRecord
     features: Array.isArray(source.features) ? source.features : [],
     parameters: isRecord(source.parameters) ? source.parameters : {},
     dimensions: isRecord(source.dimensions) ? {
-      lengthMm: normalizeNumber(source.dimensions.lengthMm) || undefined,
-      widthMm: normalizeNumber(source.dimensions.widthMm) || undefined,
-      heightMm: normalizeNumber(source.dimensions.heightMm) || undefined
+      lengthMm: normalizeOptionalNumber(source.dimensions.lengthMm),
+      widthMm: normalizeOptionalNumber(source.dimensions.widthMm),
+      heightMm: normalizeOptionalNumber(source.dimensions.heightMm)
     } : {},
     tags: Array.isArray(source.tags) ? source.tags : [],
     licensePlate: normalizeString(source.licensePlate) || null,
@@ -552,7 +585,6 @@ export interface AdminVehicleProfileForm {
   brand: string
   model: string
   vehicleType: string
-  rentalBasePrice: number
   seats: number
   beds: number
   transmission: string
@@ -623,7 +655,6 @@ export interface AdminVehicleCreateForm {
   brand: string
   model: string
   vehicleType: string
-  rentalBasePrice: number
   seats: number
   beds: number
   transmission: string
@@ -807,7 +838,6 @@ export function buildVehicleProfileForm(vehicle: AdminVehicleRecord | undefined)
     brand: vehicle?.brand ?? '',
     model: vehicle?.model ?? '',
     vehicleType: normalizeVehicleType(vehicle?.vehicleType),
-    rentalBasePrice: (vehicle?.rentalBasePriceCents ?? 0) / 100,
     seats: vehicle?.seats ?? 0,
     beds: vehicle?.beds ?? 0,
     transmission: vehicle?.transmission ?? '',
@@ -817,7 +847,7 @@ export function buildVehicleProfileForm(vehicle: AdminVehicleRecord | undefined)
     imagesText: normalizeStringArray(vehicle?.images).join('\n'),
     featuresText: normalizeStringArray(vehicle?.features).join('\n'),
     parametersText: vehicle && vehicle.parameters ? JSON.stringify(vehicle.parameters, null, 2) : '',
-    dimensions: vehicle?.dimensions ?? {},
+    dimensions: dimensionsToMeters(vehicle?.dimensions),
     tagsText: normalizeStringArray(vehicle?.tags).join('\n'),
     licensePlate: vehicle?.licensePlate ?? '',
     businessForms: vehicle?.businessForms ?? [],
@@ -851,12 +881,12 @@ export function buildVehicleCreatePlan(options: {
   const brand = normalizeString(options.form.brand)
   const model = normalizeString(options.form.model)
   const vehicleType = normalizeString(options.form.vehicleType)
-  const rentalBasePriceCents = Math.round(options.form.rentalBasePrice * 100)
+  const brandModelProfileId = normalizeString(options.form.brandModelProfileId)
   const storeId = normalizeString(options.form.storeId)
   const licensePlate = normalizeString(options.form.licensePlate)
   const reason = normalizeString(options.form.reason)
 
-  if (!name || !brand || !model || !vehicleType || !Number.isSafeInteger(rentalBasePriceCents) || rentalBasePriceCents < 0 || !options.form.businessForms?.length || !storeId || !licensePlate || !reason) {
+  if (!name || !brand || !model || !vehicleType || !brandModelProfileId || !options.form.businessForms?.length || !storeId || !licensePlate || !reason) {
     return { status: 'invalid', message: 'invalid vehicle create form' } as const
   }
 
@@ -866,14 +896,14 @@ export function buildVehicleCreatePlan(options: {
   }
 
   const payload: CreateAdminVehicleParams = {
-    name, brand, model, vehicleType, rentalBasePriceCents,
-    brandModelProfileId: options.form.brandModelProfileId,
+    name, brand, model, vehicleType,
+    brandModelProfileId,
     seats: options.form.seats, beds: options.form.beds,
     transmission: options.form.transmission, fuelType: options.form.fuelType,
     richContent: htmlToRichContentDocument(options.form.description),
     images: [...options.form.images], features: [...options.form.features],
-    parameters: paramResult.value,
-        dimensions: options.form.dimensions,
+    parameters: parametersToMillimeters(paramResult.value),
+        dimensions: dimensionsToMillimeters(options.form.dimensions),
     storeId,
     status: normalizeString(options.form.status) || 'offline',
     licensePlate,
@@ -927,10 +957,6 @@ export function buildVehicleProfileUpdatePlan(options: {
   const payload: Omit<UpdateAdminVehicleProfileParams, 'vehicleId'> = {
     storeId: normalizeString(options.form.storeId),
     name: normalizeString(options.form.name),
-    brand: normalizeString(options.form.brand),
-    model: normalizeString(options.form.model),
-    ...(isVehicleType(normalizeVehicleType(options.form.vehicleType)) ? { vehicleType: normalizeVehicleType(options.form.vehicleType) } : {}),
-    rentalBasePriceCents: Math.round(normalizeNumber(options.form.rentalBasePrice) * 100),
     seats: normalizeNumber(options.form.seats),
     beds: normalizeNumber(options.form.beds),
     transmission: normalizeString(options.form.transmission),
@@ -939,8 +965,8 @@ export function buildVehicleProfileUpdatePlan(options: {
     image: normalizeString(options.form.image),
     images: linesToStrings(options.form.imagesText),
     features: linesToStrings(options.form.featuresText),
-    parameters: paramResult.value,
-    dimensions: options.form.dimensions,
+    parameters: parametersToMillimeters(paramResult.value),
+    dimensions: dimensionsToMillimeters(options.form.dimensions),
     tags: linesToStrings(options.form.tagsText),
     licensePlate: normalizeString(options.form.licensePlate),
     businessForms: options.form.businessForms,

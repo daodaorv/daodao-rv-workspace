@@ -327,19 +327,7 @@ describe('store api', () => {
     fetchMock
       .mockResolvedValueOnce(
         createSuccessPayload({
-          storeFee: {
-            enabled: true,
-            serviceFeeRules: [],
-            crossStoreReturnRules: {
-              enabled: true,
-              pricingMode: 'fixed',
-              baseFee: 180,
-              perKmFee: 0,
-              freeDistanceKm: 20,
-              description: '全国统一'
-            },
-            description: '全国统一门店费用'
-          },
+          storeFee: { perKmFeeCents: 300 },
           notificationAccounts: [],
           assignees: [],
           channelOptions: [],

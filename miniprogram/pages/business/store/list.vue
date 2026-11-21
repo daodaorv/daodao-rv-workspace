@@ -173,7 +173,7 @@ async function loadCities() {
 	try {
 		loading.value = true;
 		const res = await getCities();
-		cities.value = Array.isArray(res) ? res : res?.list || [];
+		cities.value = res;
 
 		// 默认选择第一个城市
 		if (cities.value.length > 0) {
@@ -200,7 +200,7 @@ async function loadStores() {
 	try {
 		loading.value = true;
 		const res = await getStores(selectedCityId.value);
-		stores.value = Array.isArray(res) ? res : res?.list || [];
+		stores.value = res;
 		hasMore.value = false; // Mock数据暂时没有分页
 	} catch (error) {
 		logger.error('加载门店列表失败:', error);

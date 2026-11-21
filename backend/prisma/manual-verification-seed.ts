@@ -629,6 +629,8 @@ async function seedOperationalResources(
     }
   })
 
+  await prisma.brandModelProfile.upsert({ where: { id: 'manual-brand-price-1' }, update: { rentalBasePriceCents: 68000 }, create: { id: 'manual-brand-price-1', brand: 'Iveco', model: 'Euro C', vehicleType: 'motorhome_c', rentalBasePriceCents: 68000, images: [], features: [] } })
+
   await prisma.vehicle.upsert({
     where: { id: resources.hostedVehicleId },
     update: {
@@ -638,7 +640,7 @@ async function seedOperationalResources(
       model: 'Euro C',
       vehicleType: 'motorhome_c',
       status: 'available',
-      rentalBasePriceCents: 86_000,
+      brandModelProfileId: 'manual-brand-price-1',
       seats: 6,
       beds: 4,
       transmission: 'automatic',
@@ -669,7 +671,7 @@ async function seedOperationalResources(
       model: 'Euro C',
       vehicleType: 'motorhome_c',
       status: 'available',
-      rentalBasePriceCents: 86_000,
+      brandModelProfileId: 'manual-brand-price-1',
       seats: 6,
       beds: 4,
       transmission: 'automatic',
@@ -694,6 +696,8 @@ async function seedOperationalResources(
     }
   })
 
+  await prisma.brandModelProfile.upsert({ where: { id: 'manual-brand-price-2' }, update: { rentalBasePriceCents: 72000 }, create: { id: 'manual-brand-price-2', brand: 'Maxus', model: 'V90', vehicleType: '', rentalBasePriceCents: 72000, images: [], features: [] } })
+
   await prisma.vehicle.upsert({
     where: { id: resources.agencyVehicleId },
     update: {
@@ -703,7 +707,7 @@ async function seedOperationalResources(
       model: 'V90',
       vehicleType: '',
       status: 'available',
-      rentalBasePriceCents: 78_000,
+      brandModelProfileId: 'manual-brand-price-2',
       seats: 6,
       beds: 4,
       transmission: 'automatic',
@@ -739,7 +743,7 @@ async function seedOperationalResources(
       model: 'V90',
       vehicleType: '',
       status: 'available',
-      rentalBasePriceCents: 78_000,
+      brandModelProfileId: 'manual-brand-price-2',
       seats: 6,
       beds: 4,
       transmission: 'automatic',
@@ -769,6 +773,8 @@ async function seedOperationalResources(
     }
   })
 
+  await prisma.brandModelProfile.upsert({ where: { id: 'manual-brand-price-2' }, update: { rentalBasePriceCents: 72000 }, create: { id: 'manual-brand-price-2', brand: 'Maxus', model: 'V90', vehicleType: '', rentalBasePriceCents: 72000, images: [], features: [] } })
+
   await prisma.vehicle.upsert({
     where: { id: resources.partnerVehicleId },
     update: {
@@ -778,7 +784,7 @@ async function seedOperationalResources(
       model: 'V90',
       vehicleType: '',
       status: 'maintenance',
-      rentalBasePriceCents: 74_000,
+      brandModelProfileId: 'manual-brand-price-2',
       seats: 6,
       beds: 4,
       transmission: 'automatic',
@@ -809,7 +815,7 @@ async function seedOperationalResources(
       model: 'V90',
       vehicleType: '',
       status: 'maintenance',
-      rentalBasePriceCents: 74_000,
+      brandModelProfileId: 'manual-brand-price-2',
       seats: 6,
       beds: 4,
       transmission: 'automatic',
@@ -834,6 +840,8 @@ async function seedOperationalResources(
     }
   })
 
+  await prisma.brandModelProfile.upsert({ where: { id: 'manual-brand-price-2' }, update: { rentalBasePriceCents: 72000 }, create: { id: 'manual-brand-price-2', brand: 'Maxus', model: 'V90', vehicleType: '', rentalBasePriceCents: 72000, images: [], features: [] } })
+
   await prisma.vehicle.upsert({
     where: { id: 'test_vehicle_locked_001' },
     update: {
@@ -843,7 +851,7 @@ async function seedOperationalResources(
       model: 'V90',
       vehicleType: '',
       status: 'locked',
-      rentalBasePriceCents: 72_000,
+      brandModelProfileId: 'manual-brand-price-2',
       seats: 6,
       beds: 4,
       transmission: 'automatic',
@@ -874,7 +882,7 @@ async function seedOperationalResources(
       model: 'V90',
       vehicleType: '',
       status: 'locked',
-      rentalBasePriceCents: 72_000,
+      brandModelProfileId: 'manual-brand-price-2',
       seats: 6,
       beds: 4,
       transmission: 'automatic',
@@ -899,6 +907,8 @@ async function seedOperationalResources(
     }
   })
 
+  await prisma.brandModelProfile.upsert({ where: { id: 'manual-brand-price-2' }, update: { rentalBasePriceCents: 72000 }, create: { id: 'manual-brand-price-2', brand: 'Maxus', model: 'V90', vehicleType: '', rentalBasePriceCents: 72000, images: [], features: [] } })
+
   await prisma.vehicle.upsert({
     where: { id: 'test_vehicle_cleaning_001' },
     update: {
@@ -908,7 +918,7 @@ async function seedOperationalResources(
       model: 'V90',
       vehicleType: '',
       status: 'cleaning',
-      rentalBasePriceCents: 76_000,
+      brandModelProfileId: 'manual-brand-price-2',
       seats: 6,
       beds: 4,
       transmission: 'automatic',
@@ -939,7 +949,7 @@ async function seedOperationalResources(
       model: 'V90',
       vehicleType: '',
       status: 'cleaning',
-      rentalBasePriceCents: 76_000,
+      brandModelProfileId: 'manual-brand-price-2',
       seats: 6,
       beds: 4,
       transmission: 'automatic',
@@ -964,6 +974,8 @@ async function seedOperationalResources(
     }
   })
 
+  await prisma.brandModelProfile.upsert({ where: { id: 'manual-brand-price-2' }, update: { rentalBasePriceCents: 72000 }, create: { id: 'manual-brand-price-2', brand: 'Maxus', model: 'V90', vehicleType: '', rentalBasePriceCents: 72000, images: [], features: [] } })
+
   await prisma.vehicle.upsert({
     where: { id: 'test_vehicle_offline_001' },
     update: {
@@ -973,7 +985,7 @@ async function seedOperationalResources(
       model: 'V90',
       vehicleType: '',
       status: 'offline',
-      rentalBasePriceCents: 75_000,
+      brandModelProfileId: 'manual-brand-price-2',
       seats: 6,
       beds: 4,
       transmission: 'automatic',
@@ -1004,7 +1016,7 @@ async function seedOperationalResources(
       model: 'V90',
       vehicleType: '',
       status: 'offline',
-      rentalBasePriceCents: 75_000,
+      brandModelProfileId: 'manual-brand-price-2',
       seats: 6,
       beds: 4,
       transmission: 'automatic',
@@ -1029,6 +1041,8 @@ async function seedOperationalResources(
     }
   })
 
+  await prisma.brandModelProfile.upsert({ where: { id: 'manual-brand-price-1' }, update: { rentalBasePriceCents: 68000 }, create: { id: 'manual-brand-price-1', brand: 'Iveco', model: 'Euro C', vehicleType: 'motorhome_c', rentalBasePriceCents: 68000, images: [], features: [] } })
+
   await prisma.vehicle.upsert({
     where: { id: 'test_vehicle_retired_001' },
     update: {
@@ -1038,7 +1052,7 @@ async function seedOperationalResources(
       model: 'Euro C',
       vehicleType: 'motorhome_c',
       status: 'retired',
-      rentalBasePriceCents: 68_000,
+      brandModelProfileId: 'manual-brand-price-1',
       seats: 6,
       beds: 4,
       transmission: 'automatic',
@@ -1069,7 +1083,7 @@ async function seedOperationalResources(
       model: 'Euro C',
       vehicleType: 'motorhome_c',
       status: 'retired',
-      rentalBasePriceCents: 68_000,
+      brandModelProfileId: 'manual-brand-price-1',
       seats: 6,
       beds: 4,
       transmission: 'automatic',
@@ -1094,6 +1108,8 @@ async function seedOperationalResources(
     }
   })
 
+  await prisma.brandModelProfile.upsert({ where: { id: 'manual-brand-price-1' }, update: { rentalBasePriceCents: 68000 }, create: { id: 'manual-brand-price-1', brand: 'Iveco', model: 'Euro C', vehicleType: 'motorhome_c', rentalBasePriceCents: 68000, images: [], features: [] } })
+
   await prisma.vehicle.upsert({
     where: { id: 'test_vehicle_in_use_001' },
     update: {
@@ -1103,7 +1119,7 @@ async function seedOperationalResources(
       model: 'Euro C',
       vehicleType: 'motorhome_c',
       status: 'in_use',
-      rentalBasePriceCents: 88_000,
+      brandModelProfileId: 'manual-brand-price-1',
       seats: 6,
       beds: 4,
       transmission: 'automatic',
@@ -1134,7 +1150,7 @@ async function seedOperationalResources(
       model: 'Euro C',
       vehicleType: 'motorhome_c',
       status: 'in_use',
-      rentalBasePriceCents: 88_000,
+      brandModelProfileId: 'manual-brand-price-1',
       seats: 6,
       beds: 4,
       transmission: 'automatic',

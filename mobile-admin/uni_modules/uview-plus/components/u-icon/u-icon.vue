@@ -161,14 +161,6 @@
 	$u-icon-error: $u-error !default;
 	$u-icon-label-line-height:1 !default;
 
-	/* #ifdef H5 */
-	// H5 使用随包字体，避免生产环境无法访问在线字体导致图标显示为编码字符。
-	@font-face {
-		font-family: 'uicon-iconfont';
-		src: url('/static/uicon-iconfont.ttf') format('truetype');
-	}
-	/* #endif */
-
 	/* #ifdef APP || MP-QQ || MP-TOUTIAO || MP-BAIDU || MP-KUAISHOU || MP-XHS */
 	// 2025/04/09在App/微信/支付宝/鸿蒙元服务已改用uni.loadFontFace加载字体
 	@font-face {

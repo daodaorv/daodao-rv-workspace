@@ -40,7 +40,6 @@
       <text v-if="payload.record?.status === 'awaiting_signatures' && payload.record.staffSigned" class="acceptance-note">工作人员已签署，等待客户本人确认</text>
       <text v-if="payload.record?.status === 'completed'" class="acceptance-note">双方已签署，订单节点已完成</text>
       <text v-if="payload.record?.status === 'disputed'" class="acceptance-note">客户异议：{{ payload.disputeReason || '请联系客户核实' }}。订单节点未完成，请联系有权限的PC管理人员核实并建立更正版本。</text>
-      <AcceptancePaperPanel v-if="payload.record && payload.record.status !== 'draft'" :path="path()" :version="version" :content-hash="payload.record.contentHash" :status="payload.record.status" />
     </view>
   </view>
 </template>
@@ -48,7 +47,6 @@
 import { ref } from 'vue'
 import { get, put, post, API_BASE_URL } from '../utils/request'
 import AcceptanceSignaturePad from './AcceptanceSignaturePad.vue'
-import AcceptancePaperPanel from './AcceptancePaperPanel.vue'
 import { getAccessToken } from '../utils/session'
 const props = defineProps({ taskId: { type: String, required: true } })
 const shown=ref(false),busy=ref(false),message=ref(''),content=ref(null),payload=ref(null),version=ref(0),readiness=ref([])

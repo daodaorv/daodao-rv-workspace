@@ -4,7 +4,7 @@
       <div>
         <p class="eyebrow">费用与增值</p>
         <h2>增值费用中心</h2>
-        <p class="muted">所有客户增值费用在此维护；优惠券、分润、售后成本和产品套餐保持独立。</p>
+        <p class="muted">维护保障、增值及其他服务费用。门店服务费在门店管理配置，异地还车费在系统配置维护。</p>
       </div>
       <div class="toolbar__actions">
         <el-input v-model="filters.keyword" clearable placeholder="费用名称 / 编码" @keyup.enter="load" />
@@ -28,6 +28,7 @@
     <el-table v-loading="loading" :data="items" row-key="id" border empty-text="暂无增值费用">
       <el-table-column prop="code" label="编码" min-width="180" />
       <el-table-column label="费用名称" min-width="190"><template #default="{ row }"><strong>{{ row.name }}</strong><small class="muted">{{ row.description }}</small></template></el-table-column>
+      <el-table-column label="费用类型" min-width="130"><template #default="{ row }">{{ feeTypeLabel(row.feeType) }}</template></el-table-column>
       <el-table-column label="业务线" width="110"><template #default="{ row }">{{ businessLineLabel(row.businessLine) }}</template></el-table-column>
       <el-table-column label="计价单位" width="110"><template #default="{ row }">{{ pricingUnitLabel(row.pricingUnit) }}</template></el-table-column>
       <el-table-column label="现价 / 收费上限" min-width="250"><template #default="{ row }">{{ valueFeePriceLabel(row) }}</template></el-table-column>
@@ -43,6 +44,11 @@
         <el-form-item label="费用名称" required><el-input v-model="draft.name" /></el-form-item>
         <el-form-item label="业务线" required><el-select v-model="draft.businessLine"><el-option label="租车" value="rental" /><el-option label="营地" value="campsite" /><el-option label="旅游" value="tour" /><el-option label="合作服务" value="cooperation" /><el-option label="托管" value="hosting" /></el-select></el-form-item>
         <el-form-item label="费用类型" required><el-select v-model="draft.feeType" placeholder="请选择费用类型"><el-option v-if="!feeTypeLabels[draft.feeType]" :label="feeTypeLabel(draft.feeType)" :value="draft.feeType" /><el-option v-for="(label, value) in feeTypeLabels" :key="value" :label="label" :value="value" /></el-select></el-form-item>
+        <template v-if="draft.businessLine === 'rental'">
+          <el-form-item label="不参与分润"><el-switch v-model="draft.excludeFromCommission" /><span class="muted">开启后该费用不参与任何分润和任何优惠。</span></el-form-item>
+          <el-form-item label="数量单位"><el-select v-model="draft.quantityUnit" clearable><el-option label="件" value="item" /><el-option label="套" value="set" /></el-select></el-form-item>
+          <el-form-item v-if="draft.quantityUnit" label="单笔数量上限"><el-input-number v-model="draft.maxQuantity" :min="1" :max="1000" :precision="0" /></el-form-item>
+        </template>
         <el-form-item label="计价单位" required><el-select v-model="draft.pricingUnit" @change="onPricingUnitChange"><el-option v-for="(label, value) in pricingUnitLabels" :key="value" :label="label" :value="value" /></el-select></el-form-item>
         <el-form-item label="费用金额" required><el-input-number v-model="draft.priceYuan" :min="0" :precision="2" /></el-form-item>
         <el-form-item label="适用范围"><el-select v-model="draft.scopeType"><el-option label="全平台" value="platform" /><el-option label="指定门店" value="store" /><el-option label="指定资源" value="resource" /></el-select></el-form-item>
@@ -73,7 +79,7 @@ const errorMessage = ref('')
 const drawerVisible = ref(false)
 const editing = ref<ValueFeeItem | null>(null)
 const filters = reactive({ keyword: '', businessLine: 'all', status: 'active', page: 1, pageSize: 20 })
-const draft = reactive({ code: '', name: '', businessLine: 'rental', feeType: 'additional_service', pricingUnit: 'per_order', priceYuan: 0, scopeType: 'platform', scope: {} as Record<string, unknown>, description: '', required: false, defaultSelected: false, maxDays: null as number | null, sort: 0 })
+const draft = reactive({ code: '', name: '', businessLine: 'rental', feeType: 'value_added_service', quantityUnit: null as string | null, maxQuantity: null as number | null, excludeFromCommission: false, pricingUnit: 'per_order', priceYuan: 0, scopeType: 'platform', scope: {} as Record<string, unknown>, description: '', required: false, defaultSelected: false, maxDays: null as number | null, sort: 0 })
 const storeIdsText = ref('')
 const auth = useAuthStore()
 const deletingId = ref('')
@@ -83,7 +89,7 @@ const businessLineLabel = (value: string) => ({ rental: '租车', campsite: '营
 const scopeLabel = (row: ValueFeeItem) => row.scopeType === 'platform' ? '全平台' : row.scopeType === 'store' ? `指定门店 ${(row.scope.storeIds as string[] | undefined)?.length || 0} 个` : '指定资源'
 
 async function load() { loading.value = true; errorMessage.value = ''; try { const result = await fetchValueFees(filters); items.value = result.items; total.value = result.pagination.total } catch (error) { errorMessage.value = error instanceof Error ? error.message : '费用加载失败' } finally { loading.value = false } }
-function resetDraft(row?: ValueFeeItem) { Object.assign(draft, row ? { ...row, priceYuan: row.priceCents / 100, code: row.code, scope: row.scope } : { code: '', name: '', businessLine: 'rental', feeType: 'additional_service', pricingUnit: 'per_order', priceYuan: 0, scopeType: 'platform', scope: {}, description: '', required: false, defaultSelected: false, maxDays: null, sort: 0 }); storeIdsText.value = row?.scope?.storeIds instanceof Array ? (row.scope.storeIds as string[]).join(',') : '' }
+function resetDraft(row?: ValueFeeItem) { Object.assign(draft, row ? { ...row, priceYuan: row.priceCents / 100, code: row.code, scope: row.scope, excludeFromCommission: row.excludeFromCommission === true } : { code: '', name: '', businessLine: 'rental', feeType: 'value_added_service', quantityUnit: null, maxQuantity: null, excludeFromCommission: false, pricingUnit: 'per_order', priceYuan: 0, scopeType: 'platform', scope: {}, description: '', required: false, defaultSelected: false, maxDays: null, sort: 0 }); storeIdsText.value = row?.scope?.storeIds instanceof Array ? (row.scope.storeIds as string[]).join(',') : '' }
 function openCreate() { editing.value = null; resetDraft(); drawerVisible.value = true }
 function openEdit(row: ValueFeeItem) { editing.value = row; resetDraft(row); drawerVisible.value = true }
 async function save() { saving.value = true; try { const scope = draft.scopeType === 'store' ? { storeIds: storeIdsText.value.split(',').map(value => value.trim()).filter(Boolean) } : draft.scope; const payload = { ...draft, scope, priceYuan: Number(draft.priceYuan) }; const result = editing.value ? await updateValueFee(editing.value.id, editing.value.version, payload) : await createValueFee(payload); ElMessage.success(editing.value ? '增值费用已更新' : '增值费用已创建'); drawerVisible.value = false; await load(); return result } catch (error) { ElMessage.error(error instanceof Error ? error.message : '保存失败') } finally { saving.value = false } }

@@ -1,5 +1,50 @@
 # 跨端契约现状
 
+## 2026-11-19 租赁异常结算更正退款
+
+- PC 售后对已执行的异常结算单独登记更正，不撤销或改写原结算。`GET /api/admin/v1/orders/incidents/resolutions/:id/corrections` 支持 `page`、`pageSize`；同路径 `POST` 接收 `amountCents`、`reason`、`idempotencyKey`。同键同内容返回原单，超出原来源可退余额或同键不同内容返回 409。
+- 更正单返回 `lines[]`，逐笔标明 `sourceType`（保证金扣款或已付异常补款）、`method`、`amountCents`、`status`。余额退回原钱包资金类型；微信／支付宝按各自原支付单登记待审核退款，不显示为已到账。创建及查询要求售后管理权限和取车门店范围。
+- 财务权限用户可在更正单 `/:correctionId/lines/:lineId/review` 使用 `PATCH` 审核（`action` 为 `approve` 或 `reject`，拒绝须备注），并在同层 `refresh` 使用 `POST` 查询渠道状态。后端再校验退款归属及门店范围；回调只记录一次实际渠道出款，不回写原结算或给钱包重复入账。
+
+## 2026-11-08 租赁订单驾驶证 OCR
+
+- 微信 `valid_to` 支持单日、日期区间及“长期”格式；对实际遇到的“长期”后混入 1–3 位数字仅作有限归一化。长期在 OCR 临时会话内部使用 `9999-12-31` 哨兵日期，页面显示“长期”。无法识别有效期时仅记录字段存在与长度等非证件内容诊断信息。当前接口面向实体驾驶证照片；交管 12123 电子驾驶证截图不能作为实时真伪核验结果。
+- 小程序 `POST /api/v1/driver-license/ocr` 仅提交当前账号的驾驶证正反面私有资产 ID；后端调用微信驾驶证 OCR，返回 `ocrToken`、姓名、脱敏证号、准驾车型和有效期。图片须为小于 2 MB 的 JPG/PNG。
+- 普通租赁与特惠租赁创建的 `contactInfo` 必须包含本次识别的 `ocrToken`；后端校验账号、姓名、租期内有效期，以及车辆已配置的 `licenseTypes`，并在订单事务中一次性消费 15 分钟有效凭据。缺少准驾配置或不匹配时拒绝创建；准驾覆盖关系使用明确的代码表，不将车辆业务分类推断为法定准驾资格。
+- 订单冻结本次证号、姓名、准驾车型、有效期及双面图片资产快照。普通管理页面仅显示脱敏证号；证件图片按订单查看权限、门店范围和订单归属授权访问。用户中心不再保存账号级驾驶证资料，不再提供人工审核与审核状态；租车确认页不再手填证号或使用常用租车人。营地等场景的通用联系人保留，但不保存驾驶证字段。
+- 微信 OCR 接口暂不可用或额度耗尽时通知具有系统配置权限的管理员；识别失败允许重拍，缺少有效识别结果不得提交订单。旧版驾驶证审核门禁及本文件中的历史说明已由本节取代。
+
+## 2026-11-08 车辆价格启用即生效
+
+- 车辆日租报价直接读取已启用的综合策略并展开为逐对象规则；新增、编辑、启停和删除在保存成功后影响新报价。PC 不再提供价格发布操作，未来 18 个月覆盖检查仅用于发现缺口，不阻断已覆盖日期报价。
+- 小程序公开车辆价格、订单报价与订单创建使用同一套已启用规则。任一日期缺少必要规则时，该日期不报价，订单不能提交；已创建订单的逐日价格快照不重算。聚美同步和人工日期标记仍不直接改变价格。
+- 管理端覆盖缺口返回车辆业务编号和名称供识别，内部 vehicleId 继续用于精确关联。
+
+## 2026-11-08 车辆价格综合策略
+
+- 价格策略草稿改为一条主记录保存共同参数，关联多个明确的适用对象。C 的目标是城市，V 是车辆，A 是明确的城市＋品牌型号配对，R 是明确的门店＋品牌型号配对；T 为全国日期段，无目标列表。PC 按综合策略分页，一条策略显示一行，可展开查询适用对象。
+- 管理端 `/api/admin/v1/vehicle-price-strategy/rules` 的创建、编辑、列表与批量操作均以综合策略及 `targets[]` 为单位；编辑使用策略版本校验。报价时将已启用策略展开为逐对象规则，按目标和日期校验冲突。小程序公开价格与订单直接读取已启用策略；聚美同步不自动改价。
+- 开发库旧逐对象草稿按完整公共字段和同毫秒创建、修改时间的批次指纹合并；其他记录保留为单目标综合策略。迁移前后逐对象适用范围、日期与参数值须一致。
+
+## 2026-11-08 车辆价格策略批量维护
+
+- PC 管理端将聚美连续且同名的放假日合并为区间行，补班日单独展示。管理员点击「添加到 T 系数」会创建默认 `1.00` 的 T 规则；遇到已有活动 T 时段时，经确认在同一批量事务中拆分旧规则。节假日同步本身不创建规则；T 规则保存并启用后才影响新报价。
+- 人工日期标记采用 `startDate/endDate`，单日两者相同；仅供运营参考。C 可批量选城市，A 可批量选品牌型号，V 可批量选车辆，R 可批量选门店和品牌型号。R 的匹配范围改为具体门店 `storeId`，同城其他门店不受该 R 规则影响。
+- `POST /api/admin/v1/vehicle-price-strategy/rules/batch` 接收 `create[]`、`update[{id,version,rule}]`、`delete[{id,version}]`；后端按最终规则集合校验重叠，整批成功或回滚。批量编辑保存后影响新报价；旧城市级 R 记录不推断门店，需按门店重新录入。
+
+## 2026-11-08 车辆逐日价格策略
+
+- 品牌型号维护基础日租价 B；平台管理员在「车辆资源 → 车辆价格策略」维护城市系数 C、全国时段系数 T、城市车型调整 A、车辆差额 V、特殊替换价 R。已启用规则保存后直接参与新报价；未来 18 个月覆盖检查用于提示尚未配置的日期。
+- 普通日价按 `B + 1000 × (C × T − 1) + A + V` 计算，再按百元四舍五入并减 1 元；特殊替换规则使用 `R + V`。缺少必要规则时不按 B 或其他日期回退：公开车辆价格为 `null` 并标记 `priceUnavailable`，订单报价与创建拒绝缺价日期。
+- 聚美节假日和人工日期标记只供管理员参考；同步或修改日期标记都不会创建 T 或直接调价。T 必须由管理员单独录入并启用。订单创建时冻结逐日价格，后续调价不回写历史订单。
+
+## 2026-11-07 节假日日历统一数据
+
+- 小程序、PC 管理端通过 `GET /api/v1/holidays?startDate=YYYY-MM-DD&endDate=YYYY-MM-DD` 读取同一份按年保存的日期数据；响应 `data.days[]` 含 `date`、`kind`（`holiday`、`makeup_workday`、`weekend`、`workday`、`unknown`）、可选 `holidayName` 与 `remark`，`data.yearStatuses[]` 标明每年是否已同步。
+- 后端从聚美年度接口同步假期区间与 `inverse_days` 补班日；未成功同步的年份返回 `unknown`，不得用普通周末/工作日推断。仅后端保管聚美凭据，客户端不直连供应商。
+- 平台管理员可通过 `POST /api/admin/v1/holidays/sync?year=YYYY` 刷新指定年份；后端启动及每日检查当年和次年，供应商未公布时保持该年 `unknown`。同期数据按完整年度替换，供应商失败时保留已确认数据。
+- 本批只在业务选日及逐日运营日历标注日期性质，租赁价格规则和报价计算不变；移动管理端当前没有对应业务日历入口。
+
 ## 2026-10-22 动态客户增值费用目录实施批次
 
 - 现有客户收费入口统一使用同源 `GET /api/v1/value-fees/options`，订单选择契约为 `feeSelections: [{ feeId, version, quantity }]`；客户端不提交价格作为事实源。
@@ -65,7 +110,7 @@
 ## 2026-10-10 品牌库图片与删除契约
 
 - 品牌型号的 `images` 最多 5 张，`images[0]` 为主图。PC 列表展示主图缩略图并支持全部图片预览；编辑时“设为主图”将所选图片移到第一位，沿用 `PATCH /api/admin/v1/brand-models/:id` 保存完整顺序，不增加独立主图字段。取消固定角度标签，图片顺序不代表拍摄角度。
-- 新建车辆选择品牌型号时复制当前图片顺序，车辆 `image` 沿用第一张图片；品牌资料更新不覆盖已录入车辆的独立资料。
+- 新建车辆必须选择品牌型号，复制其当前图片顺序，车辆 `image` 沿用第一张图片；品牌资料更新不覆盖已录入车辆的独立图片与详情。品牌型号新增与编辑维护 `rentalBasePriceCents`（分/日）；日租基础价是品牌型号的共享字段，车辆只读展示关联型号的当前价格，车辆创建和资料编辑不接受独立价格写入。车辆品牌、型号、车型须与关联型号一致；订单报价按当次型号价格生成并冻结，续租沿用原订单快照中的基础单价。
 - `DELETE /api/admin/v1/brand-models/:id` 沿用 PC 管理员及 `vehicles.manage` 门禁。型号不存在返回中文 404；被 `Vehicle`、`SalesListing` 或 `SalesTransactionOrder` 引用时返回中文 409；无引用时删除型号和该型号自身的媒体引用，保留媒体资产及 OSS 对象。托管和众筹不直接引用 `BrandModelProfile`。
 - 删除与商城车源、销售订单的型号引用创建使用同一型号行的互斥/共享锁，引用创建在锁内验证型号仍存在。上传 `gallery` 追加到末尾，达到 5 张时返回中文 409，保留既有主图及全部图片；`cover` 明确指定新上传图片为主图，放在首位并最多保留 5 张。
 - PC 上传或保存期间禁止主图重排、移除图片和离开编辑器；删除前显示中文确认，取消不发送请求，拒绝删除保留列表记录，删除末页最后一条后回到有效页。
@@ -419,7 +464,7 @@ PC分润结算页现在同时检查合作业务与分润两个前端开关，任
 
 新增 `POST /api/admin/v1/cooperation/services/:id/confirm-handover`，参数和确认停车一致，但严格要求服务项目恰为pickup+return。PC/移动 `POST {prefix}/v1/cooperation/parking-services/:id/handover-actions` 参数 `{requestId,expectedVersion,action:pickup|return,confirmedOnSite:true}`，prefix为`/api/admin`或`/api/ops`；路径复用原执行资源，不表示创建停车记录。服务器只允许顺序动作，取车双边验收完成才能开始还车，相同请求重试返回原节点。
 
-原三端执行列表/详情增加 `serviceMode:parking|handover_pair`，PC成组记录包含 `handover:{amountCents,chargedAt,unit:pickup_return_pair,billingStatus}`；未完成金额与时间均null，整组完成37500分且`pending_reconciliation`，现场和客户不返回handover财务对象。任务新增`cooperation_pickup/cooperation_return`，复用统一验收、照片、线上/审核纸签、打印。单据完成事务同时保存唯一服务费用，重复签署不重计；不生成财务收款。混合项目、单边服务、不同签署人转授权尚未开放。停车动作拒绝取还服务单，避免错误生成停车账本。
+原三端执行列表/详情增加 `serviceMode:parking|handover_pair`，PC成组记录包含 `handover:{amountCents,chargedAt,unit:pickup_return_pair,billingStatus}`；未完成金额与时间均null，整组完成37500分且`pending_reconciliation`，现场和客户不返回handover财务对象。任务新增`cooperation_pickup/cooperation_return`，复用统一验收、照片、双方线上签署、打印。单据完成事务同时保存唯一服务费用，重复签署不重计；不生成财务收款。混合项目、单边服务、不同签署人转授权尚未开放。停车动作拒绝取还服务单，避免错误生成停车账本。
 
 ## 2026-09-18 独立合作停车执行（开发中，双开关默认关闭）
 
@@ -431,7 +476,7 @@ PC分润结算页现在同时检查合作业务与分润两个前端开关，任
 
 PC与现场 `POST {prefix}/v1/cooperation/parking-services/:id/movements` 严格接收 `{requestId,expectedVersion,action:entry|exit,confirmedPhysicalMovement:true}`，不接收前端时间和金额。实际操作以服务器当前时间记录；同一请求重试不重复生成区间和任务。入场开始计时且最终金额为空；离场关闭区间、按冻结规则计算逐自然日明细，即使验收有异议也不延后截止。没有补录、更正、多次进出或正式账单接口。
 
-任务类型 `cooperation_intake/cooperation_exit` 使用同一验收接口、车况照片、冻结版本、双方线上/纸签复核和打印。通用任务完成入口拒绝绕过该流程。两个任务均完成且实际离场后服务才变为 `completed`，不代表收款。开放区间为 `accruing`，离场待签为 `awaiting_acceptance`，完成后为 `pending_reconciliation`。车牌唯一在场约束用于冲突核验，不替代永久车辆身份。
+任务类型 `cooperation_intake/cooperation_exit` 使用同一验收接口、车况照片、冻结版本、双方线上签署和打印。通用任务完成入口拒绝绕过该流程。两个任务均完成且实际离场后服务才变为 `completed`，不代表收款。开放区间为 `accruing`，离场待签为 `awaiting_acceptance`，完成后为 `pending_reconciliation`。车牌唯一在场约束用于冲突核验，不替代永久车辆身份。
 
 ## 2026-09-18 合作服务预约（开发中，默认关闭）
 
@@ -467,10 +512,7 @@ PC与现场 `POST {prefix}/v1/cooperation/parking-services/:id/movements` 严格
 - 客户GET `/api/v1/orders/:orderId/vehicle-acceptances`仅返回本人冻结/完成单据；详情返回本人`signed`，员工详情返回`record.staffSigned`，客户端不重复展示已签角色的签字板。客户页面为`pages/order/acceptance`，签字前先加载全部私有照片。
 - 员工GET同路径`/print?format=a4|thermal80&version=N`返回冻结快照的HTML；PC提供隔离预览及浏览器打印。A4嵌入照片和已有笔迹，80mm明确为不含完整照片的交接摘要。禁止草稿、错版本或缺图输出；A4照片总量暂限30MB，超限明确失败。尚不是持久化PDF归档或实体打印验收通过。
 - 客户POST `/api/v1/vehicle-acceptances/:taskId/refuse`提交`expectedVersion/contentHash/reason`，暂停为`disputed`且不推进订单；管理端POST同节点`/reopen`提交`expectedVersion/reason`，仅PC管理员可建立新草稿版本，原签字保留但不计入新版本。已完成节点不能通过该接口回退。
-- 员工同节点`/paper/photos` POST上传签回图片、GET `/paper/photos/:assetId`查看；与车况照片分开分类并保持私有。GET/POST `/paper`查询及提交签回记录，提交字段为`expectedVersion/contentHash/roles/assetIds/signedAt/originalLocation/pageCount`，每页一图、时间不晚于现在、重复原请求不新增待办。
-- PC管理员POST `/paper/:paperId/review`提交`approved/note/checkedAllPages/checkedSigners/checkedVersion/noHandwrittenChanges`，上传与复核须不同人，通过时四项必须全真。线上签名与已核验纸签共用必要角色完成条件；纸签保留签回页、原件位置、实际签署时间和复核轨迹，不伪造笔迹。支持不同角色混合签署，重复复核不重复推进。PC和移动均接入回传；复核仅PC开放。
-- 客户详情`paperEvidence`返回当前版本已核验纸签目录；GET `/api/v1/vehicle-acceptances/:taskId/paper/:paperId/photos/:assetId`只读取本人订单已核验记录中的页面。不能访问待核验或其他订单的签回照片。
-- 新增四项非破坏性迁移，增加验收、内容版本、角色签署、纸签回传表及争议状态，关联为Restrict删除。已在隔离测试库通过；未执行生产迁移。完整待签PDF、连续页码与不可变归档包仍需补齐。
+- 验收签署仅接受员工与客户对同一冻结版本分别在线签字。A4 和 80mm 打印用于查阅。PDF 分页及不可变归档待验证。
 - 合作计价及分润仅实现纯计算基础和测试，尚未接入正式账单。金额整数分；整组37500分；短停不超过8小时免费、超过8小时不足24小时1000分。长停按北京时间自然日，中间整日各1天，首尾各自超过8小时计1天；实际离场前不生成最终金额。分润使用万分比及稳定尾差分配。
 
 ## 君子签沙箱对接准备（2026-09-17，历史实现口径已由下方 PDF 规则校正）
@@ -1175,6 +1217,8 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
 
 ### 4.32 2026-05-29 用户风险下单闸门第一版
 
+> 历史记录：2026-11-10 已按开发阶段直接调整原则删除本节所述用户账号风险字段、服务和下单闸门。当前账号限制统一使用 `Account.status`；本历史记录仅用于追溯，不构成现行契约。
+
 本轮继续推进“生产财务与风险闭环”，把 PC 管理端已有用户风险等级接入用户侧创建订单/预订入口：
 
 - 后端新增 `evaluateAccountOrderCreationRisk`，统一读取 `Account.status`、`riskLevel` 和 `riskTags`。
@@ -1757,3 +1801,20 @@ PC 门店新增、编辑统一使用营业时间范围选择器，按 `HH:mm-HH:
 - 四端不得录入、提交、返回或搜索 VIN；普通现场任务完成结果、托管资产快照、销售资源快照和审计 JSON 中的 `vin` 键一并清除。历史 migration 只作为演进证据保留，不回写或删除。
 - 新 migration `20261014100000_remove_business_vin_fields` 负责清理已知 JSON 快照和现场任务指标中的 `vin`、`vehicleVin`、`vehicle_vin` 键，删除三张业务表列及相关索引；仓内可写合同归档和备份已按用户确认范围清理，历史 migration/changelog 不改写；外部 OSS/第三方签署归档须在对应平台逐对象核验。
 - 静态停放现场入场必须提交 `vehicleId`、车牌和验车资料；后端继续校验门店、车牌、状态、业务形态和在场唯一性。旧 VIN 请求不提供兼容别名。
+
+# 2026-11-06 腾讯地图统一 Key 池契约
+
+- PC「系统配置 → 地图服务」维护腾讯地图 Key 名称、Key 和启用状态。PC 浏览器地图与后端 WebService 共用健康 Key 池；浏览器按后端返回的随机健康 Key 顺序逐个加载，地址解析、逆地理编码、驾车路线统一由后端代理调用。微信小程序不保存地图 Key，也不按坐标范围猜测城市。
+- `GET /api/admin/v1/system/settings/map/health` 返回脱敏 Key 状态和健康数量，权限为 `system.settings.manage`；`GET /api/admin/v1/system/settings/map/client-config` 向具备 `stores.view` 的 PC 门店地图页面返回随机排列的健康 Key；`POST /api/admin/v1/system/settings/map/client-failure` 与 `/client-success` 在 `stores.view` 权限下将浏览器可捕获的结果上报后端。
+- 新 Key 保存时执行实际地址解析检测；每次请求随机选择健康 Key，失败后每个健康 Key 最多重试一次。连续失败 5 次转异常，明确失效、权限或限流首次出现即通知，全部 Key 异常时通知。异常 Key 每 30 分钟真实检测并在成功后自动恢复。当前 `system.settings.manage` 同时控制系统配置读取与管理，告警接收范围沿用该权限。
+- 腾讯控制台选择 WebService 域名白名单且留空，表示不限制 WebService 调用来源。PC 浏览器使用的 Key 可见；多 Key 随机调度不代表免费额度增加。真实 Key 产品权限、额度与 PC SDK 换 Key 仍须在腾讯环境验证。
+## 微信支付 APIv3 公钥配置（2026-11-07）
+
+- PC「系统配置 → 微信配置」通过 `POST /api/admin/v1/system/settings/wechat/connection` 一次提交 `enabled`、`mchId`、`appId`、`appSecret`、`apiV3Key`、`callbackOrigin`、`publicKeyId`、`reason` 及 multipart 文件 `merchantCert`、`merchantKey`、`wechatPublicKey`。商户证书与私钥成对替换，证书序列号由 X.509 解析；文件保存在后端私有目录。
+- `GET /api/admin/v1/system/settings/wechat` 只返回敏感字段掩码及文件元数据，不返回 PEM 内容。支付、退款和转账回调路径由同一个 HTTPS `callbackOrigin` 派生。微信支付应答和通知须按配置的公钥 ID 验签，再使用 APIv3 密钥解密通知。
+- `POST /api/admin/v1/system/settings/wechat/connection/check` 使用微信支付官方 `/v3/security/echo` 做无扣款连接测试；不传 `notify_url`，不创建订单。仅系统管理员可执行。
+## 租赁订单独立附加费用
+
+- PC 有 `orders.amount.adjust` 权限且拥有对应门店数据范围时，通过 `POST /api/admin/v1/orders/:id/additional-charges` 提交 `amountCents` 和 `reason`。订单必须处于 `in_use`。订单详情的 `additionalCharges` 显示费用与状态。
+- 客户通过 `GET /api/v1/orders/:id/additional-charges` 查看本人订单费用。金额字段 `amount` 的单位为分。客户确认 `POST /api/v1/orders/additional-charges/:id/confirm` 后，才能用 `pay-wallet` 及支付密码付款。
+- 费用单依次进入 `pending_confirmation`、`pending_payment` 和 `paid`。付款与钱包流水在同一事务写入。原订单租金及应付金额保持原值。还有待确认或待支付费用时拒绝归档。

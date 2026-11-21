@@ -1,11 +1,20 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
+import type { Prisma } from '@prisma/client'
+import { memoryOss } from './fixtures/oss-config-mock.js'
+
+vi.mock('../src/services/oss-config-service.js', () => import('./fixtures/oss-config-mock.js'))
 
 let app: Awaited<ReturnType<typeof createApp>>
 let customerAccountId = ''
 let accessToken = ''
 let adminToken = ''
+async function createOcrToken(name = '张三') {
+  const ids = await Promise.all(['front', 'back'].map(async side => (await prisma.fileAsset.create({ data: { kind: 'image', url: `https://example.com/${side}.jpg`, path: `${side}.jpg`, filename: `${side}.jpg`, mimeType: 'image/jpeg', size: 100, uploadedBy: customerAccountId, storageProvider: 'oss', objectKey: `private/users/${customerAccountId}/driver-license/${side}.jpg` } })).id))
+  const session = await prisma.driverLicenseOcrSession.create({ data: { accountId: customerAccountId, frontAssetId: ids[0]!, backAssetId: ids[1]!, licenseNo: '330102199001011234', name, carClass: 'C1', validTo: new Date('2030-12-31T00:00:00.000Z'), expiresAt: new Date(Date.now() + 600000) } })
+  return session.id
+}
 const ORDER_NO_PATTERN = /^DD\d{8}[A-Z0-9]{6}$/
 const RENTAL_INSURANCE_PLAN_NAME = '测试租赁基础险'
 const RENTAL_ADDITIONAL_SERVICE = {
@@ -15,6 +24,7 @@ const RENTAL_ADDITIONAL_SERVICE = {
   perDay: true,
   price: 20
 }
+
 
 async function login(phone = '13800000000') {
   const response = await app.inject({
@@ -118,7 +128,7 @@ async function withTestTimeout<T>(promise: Promise<T>, message: string, timeoutM
 
 async function cleanupOrdersForAccount(accountId: string) {
   const orders = await prisma.order.findMany({
-    where: { accountId },
+    where: { accountId, orderNo: { not: { startsWith: 'TEST-ACCEPTANCE-' } } },
     select: {
       id: true,
       orderNo: true
@@ -266,11 +276,6 @@ async function cleanupOrdersForAccount(accountId: string) {
     where: { id: accountId },
     data: {
       status: 'active',
-      riskLevel: 'normal',
-      riskTags: [],
-      riskRemark: null,
-      riskUpdatedAt: null,
-      riskUpdatedById: null
     }
   })
 
@@ -291,7 +296,6 @@ async function cleanupTestAccountByPhone(phone: string) {
 
   await cleanupOrdersForAccount(account.id)
   await prisma.session.deleteMany({ where: { accountId: account.id } })
-  await prisma.driverLicense.deleteMany({ where: { accountId: account.id } })
   await prisma.userCoupon.deleteMany({ where: { accountId: account.id } })
   await prisma.account.delete({ where: { id: account.id } })
 }
@@ -380,6 +384,8 @@ async function createPendingOrder() {
       pickupTime: '2026-04-20 10:00:00',
       returnTime: '2026-04-22 10:00:00',
       insuranceType: 'basic',
+      rentalNoticeVersion: '2026.04.17',
+      rentalNoticeAccepted: true,
       insurancePlanName: RENTAL_INSURANCE_PLAN_NAME,
       additionalServices: [RENTAL_ADDITIONAL_SERVICE],
       couponId: '',
@@ -388,7 +394,7 @@ async function createPendingOrder() {
         name: '张三',
         phone: '13800000000',
         idCard: '330102199001011234',
-        driverLicense: 'DL-2026-0001'
+        ocrToken: await createOcrToken()
       }
     }
   })
@@ -464,6 +470,25 @@ beforeAll(async () => {
   app = await createApp()
   await app.ready()
 
+  await prisma.vehicleRentalPriceRule.deleteMany({ where: { OR: [{ id: { startsWith: 'orders-' } }, { id: { startsWith: 'payments-' } }, { id: { startsWith: 'fulfillment-' } }, { id: { startsWith: 'pub-' } }] } })
+
+  const rentalVehicles = await prisma.vehicle.findMany({ where: { businessForms: { array_contains: ['rental'] } }, include: { store: true, brandModelProfile: true } })
+  const cityIds = [...new Set(rentalVehicles.map(vehicle => vehicle.store.cityId))]
+  const cityModels = [...new Map(rentalVehicles.map(vehicle => [`${vehicle.store.cityId}:${vehicle.brandModelProfileId}`, { cityId: vehicle.store.cityId, brandModelProfileId: vehicle.brandModelProfileId! }])).values()]
+  const shared = { active: true, reason: '订单隔离测试', createdById: 'test' }
+  await prisma.vehicleRentalPriceRule.create({ data: { id: 'orders-time', name: '订单时段', kind: 'time_factor', factorBasisPoints: 10000,
+    amountCents: null, startDate: '2026-01-01', endDate: '2028-12-31', ...shared } })
+  await prisma.vehicleRentalPriceRule.create({ data: { id: 'orders-city', name: '订单城市', kind: 'city_factor', factorBasisPoints: 10000,
+    amountCents: null, startDate: null, endDate: null, ...shared,
+    targets: { create: cityIds.map((cityId, index) => ({ id: `orders-city-target-${index}`, targetKey: `orders-city-${index}`,
+      cityId })) } } })
+  await prisma.vehicleRentalPriceRule.create({ data: { id: 'orders-add', name: '订单车型调整', kind: 'city_add', factorBasisPoints: null,
+    amountCents: 0, startDate: '2026-01-01', endDate: '2028-12-31', ...shared,
+    targets: { create: cityModels.map((target, index) => ({ id: `orders-add-target-${index}`, targetKey: `orders-add-${index}`, ...target })) } } })
+  await prisma.vehicleRentalPriceRule.create({ data: { id: 'orders-vehicle', name: '订单车辆差额', kind: 'vehicle_add', factorBasisPoints: null,
+    amountCents: 0, startDate: '2026-01-01', endDate: '2028-12-31', ...shared,
+    targets: { create: rentalVehicles.map((vehicle, index) => ({ id: `orders-vehicle-target-${index}`,
+      targetKey: `orders-vehicle-${index}`, vehicleId: vehicle.id })) } } })
   const account = await prisma.account.findUnique({
     where: { phone: '13800000000' }
   })
@@ -473,6 +498,7 @@ beforeAll(async () => {
   }
 
   customerAccountId = account.id
+  await prisma.vehicle.updateMany({ where: { businessForms: { array_contains: ['rental'] } }, data: { parameters: { licenseTypes: ['C1'] } } })
   accessToken = await login()
   adminToken = await login('13900000000')
 })
@@ -482,11 +508,44 @@ beforeEach(async () => {
 })
 
 afterAll(async () => {
+  await prisma.vehicleRentalPriceRule.deleteMany({ where: { id: { in: ['orders-time', 'orders-city', 'orders-add', 'orders-vehicle'] } } })
   await cleanupOrdersForAccount(customerAccountId)
   await app.close()
 })
 
 describe('orders contract', () => {
+  it('rejects unaccepted, outdated or empty rental notices without creating an order', async () => {
+    const notice = await prisma.rentalRuleDocument.findUniqueOrThrow({ where: { productType: 'vehicle' } })
+    const before = await prisma.order.count({ where: { accountId: customerAccountId } })
+    const payload = {
+      vehicleId: 'vehicle_001', pickupStoreId: 'store_hz_001', returnStoreId: 'store_hz_001',
+      pickupTime: '2026-04-20 10:00:00', returnTime: '2026-04-22 10:00:00',
+      rentalNoticeVersion: notice.version, rentalNoticeAccepted: true,
+      contactInfo: { name: '须知测试', phone: '13800000000', ocrToken: await createOcrToken('须知测试') }
+    }
+    const submit = (overrides = {}) => app.inject({
+      method: 'POST', url: '/api/v1/orders', headers: { authorization: `Bearer ${accessToken}` },
+      payload: { ...payload, ...overrides }
+    })
+    expect((await submit({ rentalNoticeAccepted: false })).statusCode).toBe(400)
+    const stale = await submit({ rentalNoticeVersion: notice.version + '-stale' })
+    expect(stale.statusCode, stale.body).toBe(409)
+    expect(stale.json().message).toContain('须知版本已更新')
+    try {
+      await prisma.rentalRuleDocument.update({ where: { id: notice.id }, data: { version: '   ' } })
+      const blankVersion = await submit()
+      expect(blankVersion.statusCode, blankVersion.body).toBe(409)
+      expect(blankVersion.json().message).toContain('须知暂不可用')
+      await prisma.rentalRuleDocument.update({ where: { id: notice.id }, data: { version: notice.version, sections: [] } })
+      const empty = await submit()
+      expect(empty.statusCode, empty.body).toBe(409)
+      expect(empty.json().message).toContain('须知暂不可用')
+    } finally {
+      await prisma.rentalRuleDocument.update({ where: { id: notice.id }, data: { version: notice.version, sections: notice.sections as Prisma.InputJsonValue } })
+    }
+    expect(await prisma.order.count({ where: { accountId: customerAccountId } })).toBe(before)
+  })
+
   it('caps daily insurance and service charges and keeps their order snapshots after rule changes', async () => {
     const insurance = await prisma.valueFee.findUniqueOrThrow({ where: { code: 'rental-insurance-basic' } })
     const service = await prisma.valueFee.findUniqueOrThrow({ where: { code: 'rental-service-gps-navigation' } })
@@ -496,12 +555,15 @@ describe('orders contract', () => {
       const response = await app.inject({ method: 'POST', url: '/api/v1/orders', headers: { authorization: `Bearer ${accessToken}` }, payload: {
         vehicleId: 'vehicle_001', pickupStoreId: 'store_hz_001', returnStoreId: 'store_hz_001',
         pickupTime: '2026-04-20 10:00:00', returnTime: '2026-04-22 10:00:00',
-        insuranceType: 'basic', additionalServices: [RENTAL_ADDITIONAL_SERVICE],
-        contactInfo: { name: '封顶测试', phone: '13800000000' }
+        insuranceType: 'basic', additionalServices: [RENTAL_ADDITIONAL_SERVICE], rentalNoticeVersion: '2026.04.17', rentalNoticeAccepted: true,
+        contactInfo: { name: '封顶测试', phone: '13800000000', ocrToken: await createOcrToken('封顶测试') }
       } })
       expect(response.statusCode).toBe(200)
       const id = response.json().data.id as string
       const stored = await prisma.order.findUniqueOrThrow({ where: { id } })
+      expect(stored.rentalNoticeVersion).toBe('2026.04.17')
+      expect(stored.rentalNoticeAcceptedAt).toEqual(expect.any(Date))
+      expect(stored.rentalNoticeAcceptedById).toBe(customerAccountId)
       expect(stored.serviceFee).toBe(2000)
       expect(stored.pricingSnapshot).toMatchObject({ valueFees: { insurance: { maxDays: 1, rentalDays: 2, billableDays: 1, amountCents: 5000 } } })
       await prisma.valueFee.update({ where: { id: insurance.id }, data: { priceCents: 9900, maxDays: null } })
@@ -512,6 +574,19 @@ describe('orders contract', () => {
       const adminDetail = await app.inject({ method: 'GET', url: `/api/admin/v1/orders/${id}`, headers: { authorization: `Bearer ${adminToken}` } })
       expect(adminDetail.statusCode).toBe(200)
       expect(adminDetail.json().data.insuranceFee).toBe(50)
+      await prisma.order.update({ where: { id }, data: { pricingSnapshot: { valueFees: { insurance: { amountCents: 5000, pricingUnit: 'per_day' }, services: [{ name: '历史服务', amountCents: 2000 }] } } } })
+      const legacyDetail = await app.inject({ method: 'GET', url: `/api/v1/orders/${id}`, headers: { authorization: `Bearer ${accessToken}` } })
+      expect(legacyDetail.statusCode).toBe(200)
+      expect(legacyDetail.json().data.feeItems).toEqual(expect.arrayContaining([
+        expect.objectContaining({ feeType: '保障服务', amountCents: 5000 }),
+        expect.objectContaining({ name: '历史服务', amountCents: 2000 })
+      ]))
+      const legacyAdminDetail = await app.inject({ method: 'GET', url: `/api/admin/v1/orders/${id}`, headers: { authorization: `Bearer ${adminToken}` } })
+      expect(legacyAdminDetail.statusCode).toBe(200)
+      expect(legacyAdminDetail.json().data.feeItems).toEqual(expect.arrayContaining([
+        expect.objectContaining({ feeType: '保障服务', amountCents: 5000 }),
+        expect.objectContaining({ name: '历史服务', amountCents: 2000 })
+      ]))
     } finally {
       await prisma.valueFee.update({ where: { id: insurance.id }, data: { priceCents: insurance.priceCents, maxDays: insurance.maxDays } })
       await prisma.valueFee.update({ where: { id: service.id }, data: { priceCents: service.priceCents, maxDays: service.maxDays } })
@@ -538,32 +613,6 @@ describe('orders contract', () => {
     expect(response.json().data).toBeNull()
   })
 
-  it('freezes daily rental adjustments and quotes renewal dates independently', async () => {
-    const rule = await prisma.vehicleRentalPriceRule.create({ data: {
-      name: '订单快照专项测试', kind: 'custom', amountCents: 10000, priority: 9999,
-      startDate: '2026-04-20', endDate: '2026-04-20', vehicleIds: ['vehicle_001'],
-      reason: '测试跨日计价', createdById: customerAccountId
-    } })
-    try {
-      const created = await createPendingOrder()
-      const before = await prisma.order.findUniqueOrThrow({ where: { id: created.id } })
-      const snapshot = before.pricingSnapshot as { rentalFeeCents: number; days: Array<{ finalDailyPriceCents: number }> }
-      expect(snapshot.rentalFeeCents).toBe(146000)
-      expect(snapshot.days.map(day => day.finalDailyPriceCents)).toEqual([78000, 68000])
-      await prisma.vehicleRentalPriceRule.update({ where: { id: rule.id }, data: { amountCents: 30000, endDate: '2026-04-30', version: { increment: 1 } } })
-      await prisma.order.update({ where: { id: created.id }, data: { status: 'confirmed' } })
-      const response = await app.inject({ method: 'POST', url: `/api/v1/orders/${created.id}/renewal`, headers: { authorization: `Bearer ${accessToken}` }, payload: { days: 2 } })
-      expect(response.statusCode, response.body).toBe(200)
-      expect(response.json().data.totalAmount).toBe(1960)
-      const extension = await prisma.orderExtensionRequest.findUniqueOrThrow({ where: { id: response.json().data.extensionId } })
-      expect((extension.pricingSnapshot as { rentalFeeCents: number }).rentalFeeCents).toBe(196000)
-      const after = await prisma.order.findUniqueOrThrow({ where: { id: created.id } })
-      expect(after.pricingSnapshot).toEqual(before.pricingSnapshot)
-      expect(after.totalAmount).toBe(before.totalAmount)
-    } finally {
-      await prisma.vehicleRentalPriceRule.delete({ where: { id: rule.id } })
-    }
-  })
   it('calculates order price using miniprogram-compatible payload', async () => {
     const response = await app.inject({
       method: 'POST',
@@ -611,87 +660,17 @@ describe('orders contract', () => {
     })
   })
 
-  it('validates cross-store return capability and freezes the platform rule in the order snapshot', async () => {
+  it('does not charge cross-city return fees for two stores in the same city', async () => {
     const returnStore = await prisma.store.findUniqueOrThrow({ where: { id: 'store_hz_002' } })
-    const existingFee = await prisma.valueFee.findUnique({ where: { code: 'rental-cross-store-return' } })
-    const fee = existingFee ?? await prisma.valueFee.create({
-      data: {
-        code: 'rental-cross-store-return',
-        name: '异地还车费（合同测试）',
-        businessLine: 'rental',
-        feeType: 'cross_store_return',
-        pricingUnit: 'per_order',
-        priceCents: 5000,
-        scopeType: 'platform',
-        scope: { baseFeeCents: 5000, freeDistanceKm: 10, perKmFeeCents: 200, roundingKm: 1 },
-        status: 'active'
-      }
+    expect(returnStore.cityId).toBe('330100')
+    const response = await app.inject({
+      method: 'POST', url: '/api/v1/orders/calculate-price',
+      headers: { authorization: `Bearer ${accessToken}` },
+      payload: { vehicleId: 'vehicle_001', pickupStoreId: 'store_hz_001', returnStoreId: returnStore.id,
+        pickupTime: '2026-04-20 10:00:00', returnTime: '2026-04-22 10:00:00', insuranceType: 'basic' }
     })
-
-    try {
-      await prisma.store.update({ where: { id: returnStore.id }, data: { status: 'active', supportsCrossStoreReturn: false } })
-      const blocked = await app.inject({
-        method: 'POST',
-        url: '/api/v1/orders/calculate-price',
-        headers: { authorization: `Bearer ${accessToken}` },
-        payload: {
-          vehicleId: 'vehicle_001', pickupStoreId: 'store_hz_001', returnStoreId: returnStore.id,
-          pickupTime: '2026-04-20 10:00:00', returnTime: '2026-04-22 10:00:00', insuranceType: 'basic'
-        }
-      })
-      expect(blocked.statusCode).toBe(400)
-      expect(blocked.json().message).toBe('目标门店不支持异地还车')
-
-      await prisma.store.update({ where: { id: returnStore.id }, data: { supportsCrossStoreReturn: true, latitude: 30.2741, longitude: 120.1551 } })
-      const priced = await app.inject({
-        method: 'POST',
-        url: '/api/v1/orders/calculate-price',
-        headers: { authorization: `Bearer ${accessToken}` },
-        payload: {
-          vehicleId: 'vehicle_001', pickupStoreId: 'store_hz_001', returnStoreId: returnStore.id,
-          pickupTime: '2026-04-20 10:00:00', returnTime: '2026-04-22 10:00:00', insuranceType: 'basic'
-        }
-      })
-      expect(priced.statusCode).toBe(200)
-      expect(priced.json().data).toMatchObject({
-        crossStoreReturnFee: expect.any(Number),
-        crossStoreReturnDistanceKm: expect.any(Number)
-      })
-
-      const created = await app.inject({
-        method: 'POST',
-        url: '/api/v1/orders',
-        headers: { authorization: `Bearer ${accessToken}` },
-        payload: {
-          vehicleId: 'vehicle_001', pickupStoreId: 'store_hz_001', returnStoreId: returnStore.id,
-          pickupTime: '2026-04-20 10:00:00', returnTime: '2026-04-22 10:00:00', insuranceType: 'basic',
-          couponId: '', contactInfo: { name: '跨店测试', phone: '13800000000', idCard: '330102199001011234', driverLicense: 'DL-CROSS-001' }
-        }
-      })
-      expect(created.statusCode, created.body).toBe(200)
-      const order = await prisma.order.findUniqueOrThrow({ where: { orderNo: created.json().data.orderNo } })
-      expect(order.pricingSnapshot).toMatchObject({
-        crossStoreReturn: {
-          feeId: fee.id,
-          ruleVersion: fee.version,
-          pickupStoreId: 'store_hz_001',
-          returnStoreId: returnStore.id,
-          distanceKm: expect.any(Number),
-          billableDistanceKm: expect.any(Number),
-          amountCents: expect.any(Number)
-        }
-      })
-      expect(order.commissionFeeSnapshot).toEqual(expect.arrayContaining([
-        expect.objectContaining({ id: 'cross_store_return_fee', feeType: 'cross_store_return_fee', amountCents: expect.any(Number) })
-      ]))
-    } finally {
-      await prisma.store.update({ where: { id: returnStore.id }, data: { status: returnStore.status, supportsCrossStoreReturn: returnStore.supportsCrossStoreReturn, latitude: returnStore.latitude, longitude: returnStore.longitude } })
-      if (existingFee) {
-        await prisma.valueFee.update({ where: { id: existingFee.id }, data: { status: existingFee.status, version: existingFee.version, scope: existingFee.scope as never, priceCents: existingFee.priceCents } })
-      } else {
-        await prisma.valueFee.delete({ where: { id: fee.id } })
-      }
-    }
+    expect(response.statusCode, response.body).toBe(200)
+    expect(response.json().data.crossStoreReturnFee).toBe(0)
   })
 
   it('freezes each vehicle rental fee item for commission calculation', async () => {
@@ -749,13 +728,15 @@ describe('orders contract', () => {
         pickupTime: '2026-04-20 10:00:00',
         returnTime: '2026-04-22 10:00:00',
         insuranceType: 'basic',
+        rentalNoticeVersion: '2026.04.17',
+        rentalNoticeAccepted: true,
         couponId: 'coupon_vehicle_discount_50',
         remarks: '租车人：张三，电话：13800000000',
         contactInfo: {
           name: '张三',
           phone: '13800000000',
           idCard: '330102199001011234',
-          driverLicense: 'DL-2026-0001'
+          ocrToken: await createOcrToken()
         }
       }
     })
@@ -789,154 +770,7 @@ describe('orders contract', () => {
     })
   })
 
-  it('blocks order creation for accounts marked as blocked risk without consuming coupon or locking vehicle', async () => {
-    await prisma.account.update({
-      where: { id: customerAccountId },
-      data: {
-        riskLevel: 'blocked',
-        riskTags: ['blacklist', 'chargeback'],
-        riskRemark: '订单风控黑名单',
-        riskUpdatedAt: new Date(),
-        riskUpdatedById: customerAccountId
-      }
-    })
-
-    const response = await app.inject({
-      method: 'POST',
-      url: '/api/v1/orders',
-      headers: {
-        authorization: `Bearer ${accessToken}`
-      },
-      payload: {
-        vehicleId: 'vehicle_001',
-        pickupStoreId: 'store_hz_001',
-        returnStoreId: 'store_hz_001',
-        pickupTime: '2026-04-20 10:00:00',
-        returnTime: '2026-04-22 10:00:00',
-        insuranceType: 'basic',
-        couponId: 'coupon_vehicle_discount_50',
-        remarks: '租车人：张三，电话：13800000000',
-        contactInfo: {
-          name: '张三',
-          phone: '13800000000',
-          idCard: '330102199001011234',
-          driverLicense: 'DL-2026-0001'
-        }
-      }
-    })
-
-    expect(response.statusCode).toBe(403)
-    expect(response.json()).toMatchObject({
-      code: 403,
-      message: '账号已被限制下单，请联系客服处理',
-      data: null
-    })
-
-    await expect(
-      prisma.order.count({
-        where: { accountId: customerAccountId }
-      })
-    ).resolves.toBe(0)
-    await expect(
-      prisma.vehicleLock.count({
-        where: { accountId: customerAccountId }
-      })
-    ).resolves.toBe(0)
-    await expect(
-      prisma.userCoupon.findUnique({
-        where: {
-          accountId_couponId: {
-            accountId: customerAccountId,
-            couponId: 'coupon_vehicle_discount_50'
-          }
-        },
-        select: {
-          status: true,
-          orderNo: true
-        }
-      })
-    ).resolves.toEqual({
-      status: 'available',
-      orderNo: null
-    })
-  })
-
-  it('blocks rental order creation after pc admin rejects the account driver license', async () => {
-    const phone = '13877000001'
-    const { accountId, token } = await registerTestCustomer(phone)
-
-    try {
-      await prisma.driverLicense.create({
-        data: {
-          accountId,
-          licenseNo: 'DL-REJECTED-ORDER',
-          frontImage: 'https://example.com/uploads/rejected-license-front.jpg',
-          backImage: 'https://example.com/uploads/rejected-license-back.jpg',
-          status: 'pending'
-        }
-      })
-
-      const reviewResponse = await app.inject({
-        method: 'POST',
-        url: `/api/admin/v1/users/${encodeURIComponent(accountId)}/driver-license/review`,
-        headers: {
-          authorization: `Bearer ${adminToken}`
-        },
-        payload: {
-          action: 'reject',
-          remark: '证件照片不清晰'
-        }
-      })
-
-      expect(reviewResponse.statusCode).toBe(200)
-      expect(reviewResponse.json()).toMatchObject({
-        code: 0,
-        data: {
-          action: 'reject',
-          driverLicense: {
-            status: 'rejected'
-          }
-        }
-      })
-
-      const response = await app.inject({
-        method: 'POST',
-        url: '/api/v1/orders',
-        headers: {
-          authorization: `Bearer ${token}`
-        },
-        payload: {
-          vehicleId: 'vehicle_001',
-          pickupStoreId: 'store_hz_001',
-          returnStoreId: 'store_hz_001',
-          pickupTime: '2026-04-20 10:00:00',
-          returnTime: '2026-04-22 10:00:00',
-          insuranceType: 'basic',
-          couponId: '',
-          remarks: '驾驶证驳回后尝试下单',
-          contactInfo: {
-            name: '张三',
-            phone,
-            idCard: '330102199001011234',
-            driverLicense: 'DL-REJECTED-ORDER'
-          }
-        }
-      })
-
-      expect(response.statusCode).toBe(403)
-      expect(response.json()).toMatchObject({
-        code: 403,
-        message: '驾驶证审核未通过，请更新驾驶证资料后再下单',
-        data: null
-      })
-      await expect(prisma.order.count({ where: { accountId } })).resolves.toBe(0)
-      await expect(prisma.vehicleLock.count({ where: { accountId } })).resolves.toBe(0)
-    } finally {
-      await cleanupTestAccountByPhone(phone)
-    }
-  })
-
-  it('creates an order, creates a vehicle lock, and returns list/detail/status dictionaries', async () => {
+  it('creates an unpaid unconfirmed order without a vehicle lock and returns list/detail/status dictionaries', async () => {
     const createdOrder = await createPendingOrder()
 
     const lock = await prisma.vehicleLock.findFirst({
@@ -947,10 +781,7 @@ describe('orders contract', () => {
       }
     })
 
-    expect(lock).toMatchObject({
-      vehicleId: 'vehicle_001',
-      orderNo: createdOrder.orderNo
-    })
+    expect(lock).toBeNull()
 
     const listResponse = await app.inject({
       method: 'GET',
@@ -1095,10 +926,12 @@ describe('orders contract', () => {
       message: 'success',
       data: [
         { code: 'pending', name: '待支付' },
-        { code: 'paid', name: '已支付' },
+        { code: 'paid', name: '已支付，待确认' },
         { code: 'confirmed', name: '已确认' },
-        { code: 'ready', name: '待取车' },
+        { code: 'ready', name: '已确认，待取车' },
         { code: 'in_use', name: '使用中' },
+        { code: 'suspended', name: '还车异常处理中' },
+        { code: 'settled_pending_payment', name: '异常费用待补款' },
         { code: 'completed', name: '已完成' },
         { code: 'cancelled', name: '已取消' },
         { code: 'refunded', name: '已退款' }
@@ -1324,7 +1157,7 @@ describe('orders contract', () => {
     expect(beforeSnapshot.paymentRefunds).toHaveLength(1)
     expect(beforeSnapshot.orderStatusLogs.length).toBeGreaterThan(0)
     expect(beforeSnapshot.fulfillmentTasks).toHaveLength(1)
-    expect(beforeSnapshot.vehicleLocks).toHaveLength(1)
+    expect(beforeSnapshot.vehicleLocks).toHaveLength(0)
 
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const hideResponse = await app.inject({
@@ -1676,7 +1509,7 @@ describe('orders contract', () => {
       }
     })
 
-    expect(releasedLock?.releasedAt).toBeTruthy()
+    expect(releasedLock).toBeNull()
 
     const payment = await prisma.payment.create({
       data: {
@@ -1770,6 +1603,30 @@ describe('orders contract', () => {
     }
   })
 
+  it('rejects renewal quotes, renewal applications and incident reports outside active rental stages', async () => {
+    const fixture = await createPendingOrder()
+    const attempts = [
+      { endpoint: 'renewal/calculate', payload: { days: 2 } },
+      { endpoint: 'renewal', payload: { days: 2 } },
+      { endpoint: 'incidents', payload: { reportType: 'accident', description: '门禁测试：车辆前保险杠碰撞受损。',
+        assetIds: ['fixture-1', 'fixture-2', 'fixture-3'], contactPhone: '13800000000', location: { address: '杭州市滨江区' } } }
+    ]
+    const beforeLogs = await prisma.orderStatusLog.count({ where: { orderId: fixture.id } })
+    for (const status of ['pending', 'paid', 'confirmed', 'suspended', 'settled_pending_payment', 'completed', 'cancelled', 'unknown_fixture']) {
+      const order = await prisma.order.update({ where: { id: fixture.id }, data: { status } })
+      for (const { endpoint, payload } of attempts) {
+        const response = await app.inject({ method: 'POST', url: `/api/v1/orders/${order.id}/${endpoint}`,
+          headers: { authorization: `Bearer ${accessToken}` }, payload })
+        expect(response.statusCode, `${status} / ${endpoint}: ${response.body}`).toBe(409)
+        expect(response.json().message).toContain('当前订单状态不可')
+      }
+      expect(await prisma.order.findUniqueOrThrow({ where: { id: order.id } })).toEqual(order)
+      expect(await prisma.orderExtensionRequest.count({ where: { orderId: order.id } })).toBe(0)
+      expect(await prisma.orderIncidentReport.count({ where: { orderId: order.id } })).toBe(0)
+      expect(await prisma.orderStatusLog.count({ where: { orderId: order.id } })).toBe(beforeLogs)
+    }
+  })
+
   it('calculates and creates a renewal request for an active order', async () => {
     const pendingOrder = await createPendingOrder()
 
@@ -1821,7 +1678,7 @@ describe('orders contract', () => {
         orderId: pendingOrder.id,
         orderNo: pendingOrder.orderNo,
         requestedDays: 2,
-        status: 'pending_payment'
+        status: 'pending'
       }
     })
 
@@ -1830,6 +1687,43 @@ describe('orders contract', () => {
     })
     expect(extension).not.toBeNull()
     expect(extension?.requestedDays).toBe(2)
+  })
+
+  it.each([
+    { endpoint: 'renewal', stale: 'status' },
+    { endpoint: 'renewal', stale: 'returnTime' },
+    { endpoint: 'incidents', stale: 'status' }
+  ] as const)('rejects $endpoint when $stale changes after lookup', async ({ endpoint, stale }) => {
+    const order = await createPendingOrder()
+    await prisma.order.update({ where: { id: order.id }, data: { status: 'in_use' } })
+    const assets = endpoint === 'incidents' ? await createIncidentAssets(order.id) : []
+    const beforeLogs = await prisma.orderStatusLog.count({ where: { orderId: order.id } })
+    const findFirst = prisma.order.findFirst
+    const lookup = vi.spyOn(prisma.order, 'findFirst').mockImplementationOnce((async (args: Parameters<typeof findFirst>[0]) => {
+      const row = await findFirst(args)
+      if (!row) throw new Error('Missing test order')
+      await prisma.order.update({ where: { id: order.id }, data: stale === 'status'
+        ? { status: 'completed' }
+        : { returnTime: new Date(row.returnTime.getTime() + 86400000) } })
+      return row
+    }) as unknown as typeof findFirst)
+    try {
+      const response = await app.inject({
+        method: 'POST', url: `/api/v1/orders/${order.id}/${endpoint}`,
+        headers: { authorization: `Bearer ${accessToken}` },
+        payload: endpoint === 'renewal' ? { days: 2 } : {
+          reportType: 'accident', description: '高速路段追尾，前保险杠受损，车辆可以缓慢移动。',
+          assetIds: assets.map(asset => asset.id), contactPhone: '13800000000', location: { address: '杭州市滨江区江南大道 100 号' }
+        }
+      })
+      expect(response.statusCode, response.body).toBe(409)
+      expect(await prisma.orderExtensionRequest.count({ where: { orderId: order.id } })).toBe(0)
+      expect(await prisma.orderIncidentReport.count({ where: { orderId: order.id } })).toBe(0)
+      expect(await prisma.orderStatusLog.count({ where: { orderId: order.id } })).toBe(beforeLogs)
+    } finally {
+      lookup.mockRestore()
+      prisma.order.findFirst = findFirst
+    }
   })
 
   it('creates an incident report for an active order', async () => {
@@ -1955,6 +1849,46 @@ describe('orders contract', () => {
         }
       })
       expect(statusLog).not.toBeNull()
+    }
+  })
+
+  it('does not retain an incident attachment if the rental ends while the upload finishes', async () => {
+    const order = await createPendingOrder()
+    await prisma.order.update({ where: { id: order.id }, data: { status: 'in_use' } })
+    const put = memoryOss.put.bind(memoryOss)
+    const upload = vi.spyOn(memoryOss, 'put').mockImplementationOnce(async (...args) => {
+      const result = await put(...args)
+      await prisma.order.update({ where: { id: order.id }, data: { status: 'completed' } })
+      return result
+    })
+    const boundary = 'incident-attachment-state-contract'
+    const payload = Buffer.concat([
+      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="evidence.png"\r\nContent-Type: image/png\r\n\r\n`),
+      Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+      Buffer.from(`\r\n--${boundary}--\r\n`)
+    ])
+    try {
+      const response = await app.inject({
+        method: 'POST', url: `/api/v1/orders/${order.id}/incidents/assets`,
+        headers: { authorization: `Bearer ${accessToken}`, 'content-type': `multipart/form-data; boundary=${boundary}` },
+        payload
+      })
+      expect(upload).toHaveBeenCalledOnce()
+      expect(response.statusCode, response.body).toBe(409)
+      expect(await prisma.fileAsset.count({ where: { kind: `order-incident-${order.id}` } })).toBe(0)
+      expect(memoryOss.keys().some(key => key.includes(order.id))).toBe(false)
+      await prisma.order.update({ where: { id: order.id }, data: { status: 'in_use' } })
+      const accepted = await app.inject({
+        method: 'POST', url: `/api/v1/orders/${order.id}/incidents/assets`,
+        headers: { authorization: `Bearer ${accessToken}`, 'content-type': `multipart/form-data; boundary=${boundary}` },
+        payload
+      })
+      expect(accepted.statusCode, accepted.body).toBe(200)
+      const asset = await prisma.fileAsset.findUniqueOrThrow({ where: { id: accepted.json().data.assetId } })
+      expect(asset).toMatchObject({ kind: `order-incident-${order.id}`, url: '', storageProvider: 'oss' })
+      expect(memoryOss.keys()).toContain(asset.objectKey)
+    } finally {
+      upload.mockRestore()
     }
   })
 

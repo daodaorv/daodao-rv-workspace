@@ -32,9 +32,9 @@
     <div class="table-scroll"><el-table :data="items" v-loading="loading" empty-text="暂无服务工单">
       <el-table-column prop="workOrderNo" label="工单号" min-width="190" />
       <el-table-column label="服务项目" width="150"><template #default="{ row }">{{ serviceName(row.serviceCode || row.serviceType) }}</template></el-table-column>
-      <el-table-column label="来源业务" width="170"><template #default="{ row }">{{ sourceLabels[row.sourceType || ''] || '人工发布' }}</template></el-table-column>
+      <el-table-column label="来源业务" width="170"><template #default="{ row }">{{ getWorkOrderSourceText(row.sourceType) }}</template></el-table-column>
       <el-table-column label="来源编号" min-width="170"><template #default="{ row }">{{ row.sourceNo || '无' }}</template></el-table-column>
-      <el-table-column label="状态" width="150"><template #default="{ row }">{{ statusLabels[row.status] || row.status }}</template></el-table-column>
+      <el-table-column label="状态" width="150"><template #default="{ row }">{{ getWorkOrderStatusText(row.status) }}</template></el-table-column>
       <el-table-column label="执行人员" min-width="180"><template #default="{ row }">{{ executorName(row.executorDirectoryId) }}</template></el-table-column>
       <el-table-column label="执行应付" width="120"
         ><template #default="{ row }"
@@ -236,7 +236,9 @@ const catalogItems = ref<Array<Pick<ServiceCatalogItem, 'serviceCode' | 'name'>>
 const stores = ref<Array<{ id: string; name: string }>>([]);
 const packages = ref<ServicePackage[]>([]);
 const statusLabels: Record<string, string> = { draft: '草稿', pending_source: '待生成执行', published: '待接单', accepted: '已接单', pending_acceptance: '待验收', returned_for_rework: '整改中', completed: '已完成', cancelled: '已取消' };
-const sourceLabels: Record<string, string> = { manual: '人工发布', cooperation_service_order: '合作服务预约', cooperation_procurement_order: '采购履约', order_incident_report: '售后异常', fulfillment_task: '履约任务' };
+const sourceLabels: Record<string, string> = { manual: '人工发布', cooperation_service_order: '合作服务预约', cooperation_procurement_order: '采购履约', order_incident_report: '租赁异常单', fulfillment_task: '履约任务' };
+const getWorkOrderSourceText = (source?: string | null) => !source ? '人工发布' : Object.hasOwn(sourceLabels, source) ? sourceLabels[source] : '来源待核查';
+const getWorkOrderStatusText = (status: string) => Object.hasOwn(statusLabels, status) ? statusLabels[status] : '状态待核查';
 const serviceName = (code: string) => catalogItems.value.find(item => item.serviceCode === code)?.name || ({ cleaning: '整备清洁', repair: '维修', maintenance: '维护', inspection: '检查', handover: '取还车服务', parking: '停车服务' }[code] || code);
 const executorName = (id?: string | null) => executors.value.find(item => item.id === id)?.name || (id ? '已绑定执行主体' : '未指派');
 const form = ref({

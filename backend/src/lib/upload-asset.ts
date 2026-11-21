@@ -4,7 +4,7 @@ import { nanoid } from 'nanoid'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { env } from '../config/env.js'
 import { createOssClient, isOssConfigUsable, ossObjectKey, resolveOssConfig } from '../services/oss-config-service.js'
-import { persistOssAsset } from '../services/media-asset-service.js'
+import { persistOssAsset, type MediaAssetDatabase } from '../services/media-asset-service.js'
 import type { MediaDescriptor } from './media-contract.js'
 import { isActiveUpload, isPublicUploadPath } from './public-upload-policy.js'
 import { createBusinessHttpError } from './http-error.js'
@@ -31,13 +31,14 @@ export async function persistMultipartUpload(
     maxBytes: number
     imageOnly?: boolean
     mediaDescriptor?: MediaDescriptor
+    persistMediaAsset?: MediaAssetDatabase['create']
     allowedMimeTypes?: readonly string[]
     validateFile?: (input: { filename: string; mimetype: string; buffer: Buffer }) => void
   }
 ) {
   const part = await request.file(options ? { limits: { fileSize: options.maxBytes, files: 1 } } : undefined)
   if (!part) {
-    throw createBadRequest('缂哄皯鏂囦欢')
+    throw createBadRequest('缺少上传文件')
   }
 
   const buffer = await part.toBuffer()
@@ -84,7 +85,7 @@ export async function persistMultipartUpload(
         put: async (key, content, uploadOptions) => { await client.put(key, content, uploadOptions) },
         delete: async key => { await client.delete(key) }
       },
-      database: { create: async data => { const asset = await app.prisma.fileAsset.create({ data }); return { ...data, id: asset.id } } }
+      database: { create: options.persistMediaAsset ?? (async data => { const asset = await app.prisma.fileAsset.create({ data }); return { ...data, id: asset.id } }) }
     })
     return {
       id: stored.id,

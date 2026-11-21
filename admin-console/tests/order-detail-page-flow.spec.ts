@@ -348,6 +348,42 @@ describe('order detail page flow guards', () => {
     })
   })
 
+  it('keeps both guarantee ledgers and separates incident top-ups from guarantee dues', () => {
+    const guaranteeDetails = [
+      { guaranteeType: 'rental_deposit' as const, requiredAmount: 10000, paidAmount: 10000, frozenAmount: 6400, releasedAmount: 3000, deductedAmount: 600, outstandingAmount: 0 },
+      { guaranteeType: 'violation_deposit' as const, requiredAmount: null, paidAmount: 0, frozenAmount: 0, releasedAmount: 0, deductedAmount: 0, outstandingAmount: null },
+      { guaranteeType: 'legacy_deposit', requiredAmount: 25, paidAmount: 25, frozenAmount: 25, releasedAmount: 0, deductedAmount: 0, outstandingAmount: 0 }
+    ]
+    expect(normalizeOrderDetailPayload(createOrder({ guaranteeDetails, outstandingIncidentTopUpAmount: 200 }))).toMatchObject({
+      guaranteeDetails,
+      outstandingIncidentTopUpAmount: 200
+    })
+  })
+
+  it('keeps independent rental charges in cents and their confirmation and payment times', () => {
+    const additionalCharges = [{ id: 'charge-1', amount: 12345, reason: '现场清洁', status: 'paid', confirmedAt: '2026-11-19T01:00:00Z', paidAt: '2026-11-19T01:05:00Z' }]
+    expect(normalizeOrderDetailPayload(createOrder({ additionalCharges }))?.additionalCharges).toEqual(additionalCharges)
+  })
+
+  it('keeps the inventory decision and current price reconciliation', () => {
+    const paymentReconciliation = { successfulPaymentAmount: 1500, successfulRefundAmount: 100, netPaidAmount: 1400, topUpAmount: 150, refundAmount: 0, depositAmount: 10000, violationDepositAmount: 5000 }
+    expect(normalizeOrderDetailPayload(createOrder({ inventoryDecisionStatus: 'rejected', inventoryDecisionReason: '车辆不可用', pricingVersion: 3, paymentReconciliation }))).toMatchObject({
+      inventoryDecisionStatus: 'rejected', inventoryDecisionReason: '车辆不可用', pricingVersion: 3, paymentReconciliation
+    })
+  })
+
+  it('keeps pending price refunds distinct from completed refunds in the detail', () => {
+    const refundSummary = {
+      totalAmount: 1200, processingAmount: 600, succeededAmount: 600, latestStatus: 'pending',
+      settlement: { depositAmount: 0, rateRefundableFeeAmount: 1200, cashRefundAmount: 1200, benefitRefundAmount: 0, benefitRefundStatus: 'none', cashRefundStatus: 'pending', settlementStatus: 'pending' },
+      items: [
+        { refundNo: 'RF-1', amount: 600, status: 'pending', reason: '订单改价退款', createdAt: '2026-11-19T01:00:00Z', succeededAt: null },
+        { refundNo: 'RF-2', amount: 600, status: 'succeeded', reason: '订单改价退款', createdAt: '2026-11-19T00:59:00Z', succeededAt: '2026-11-19T01:05:00Z' }
+      ]
+    }
+    expect(normalizeOrderDetailPayload(createOrder({ refundSummary }))?.refundSummary).toEqual(refundSummary)
+  })
+
   it('keeps archived time, reason, and backend actor snapshot id in detail payloads', () => {
     expect(
       normalizeOrderDetailPayload(
@@ -374,7 +410,8 @@ describe('order detail page flow guards', () => {
     expect(orderDetailPageSource).toContain('归档原因')
     expect(orderDetailPageSource).toContain('归档人')
     expect(orderDetailPageSource).toContain('恢复订单')
-    expect(orderDetailPageSource).toContain('ElTooltip')
+    expect(orderDetailPageSource).toMatch(/<el-button\s+v-if="detail && canArchiveOrder\(detail\)"[^>]+@click="handleArchive"/)
+    expect(orderDetailPageSource).toMatch(/<el-button\s+v-if="detail && canUnarchiveOrder\(detail\)"[^>]+@click="handleUnarchive"/)
     expect(orderDetailPageSource).toContain('createOrderDetailActionCoordinator')
     expect(orderDetailPageSource).toContain('createOrderDetailActionSnapshot')
     expect(orderDetailPageSource).toContain('detailActionCoordinator.run')
@@ -804,7 +841,7 @@ describe('order detail page flow guards', () => {
       )
     ).toEqual({
       currentStatus: 'paid',
-      currentLabel: '已支付',
+      currentLabel: '已支付，待确认',
       nextLabel: '确认订单并生成取车交付记录',
       helper: '请先核实车辆库存；库存确认与用户支付相互独立，确认后再衔接取车交付记录。',
       severity: 'primary'

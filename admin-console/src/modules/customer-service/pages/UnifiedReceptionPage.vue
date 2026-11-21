@@ -44,7 +44,7 @@
         <template v-if="selectedConversation">
           <section class="context-card"><p class="eyebrow">客户来源</p><h3>{{ selectedConversation.customerIdentity.displayName || '访客' }}</h3><dl><dt>来源</dt><dd>{{ channelLabel(selectedConversation.customerIdentity.channel) }}</dd><dt>手机号</dt><dd>{{ selectedConversation.customerIdentity.phone || selectedConversation.customerIdentity.account?.phone || '--' }}</dd><dt>身份标识</dt><dd class="breakable">{{ selectedConversation.customerIdentity.externalId }}</dd></dl></section>
 
-          <section class="context-card inquiry-card"><div class="card-heading"><div><p class="eyebrow">Inquiry</p><h3>咨询需求</h3></div><el-tag>{{ inquiryDraft.status === 'confirmed' ? '已确认' : inquiryDraft.status === 'cancelled' ? '已取消' : '收集中' }}</el-tag></div>
+          <section class="context-card inquiry-card"><div class="card-heading"><div><p class="eyebrow">咨询需求</p><h3>咨询需求</h3></div><el-tag>{{ inquiryDraft.status === 'confirmed' ? '已确认' : inquiryDraft.status === 'cancelled' ? '已取消' : '收集中' }}</el-tag></div>
             <el-form label-position="top">
               <el-form-item label="类型"><el-select v-model="inquiryDraft.type"><el-option label="租车咨询" value="rental" /><el-option label="营地咨询" value="campsite" /><el-option label="旅游咨询" value="tour" /><el-option label="其他" value="general" /></el-select></el-form-item>
               <el-form-item label="摘要"><el-input v-model="inquiryDraft.summary" type="textarea" :rows="2" /></el-form-item>
@@ -55,7 +55,7 @@
             </el-form>
           </section>
 
-          <section class="context-card"><p class="eyebrow">关联订单</p><template v-if="selectedConversation.linkedOrder"><h3>{{ selectedConversation.linkedOrder.orderNo }}</h3><dl><dt>状态</dt><dd>{{ selectedConversation.linkedOrder.status }}</dd><dt>联系人</dt><dd>{{ selectedConversation.linkedOrder.contactName }}</dd><dt>电话</dt><dd>{{ selectedConversation.linkedOrder.contactPhone }}</dd></dl><router-link :to="`/orders/${selectedConversation.linkedOrder.orderNo}`"><el-button type="primary" link>查看订单详情</el-button></router-link></template><el-empty v-else :image-size="56" description="暂未关联订单" /></section>
+          <section class="context-card"><p class="eyebrow">关联订单</p><template v-if="selectedConversation.linkedOrder"><h3>{{ selectedConversation.linkedOrder.orderNo }}</h3><dl><dt>状态</dt><dd>{{ orderStatusLabel(selectedConversation.linkedOrder.status) }}</dd><dt>联系人</dt><dd>{{ selectedConversation.linkedOrder.contactName }}</dd><dt>电话</dt><dd>{{ selectedConversation.linkedOrder.contactPhone }}</dd></dl><router-link :to="`/orders/${selectedConversation.linkedOrder.orderNo}`"><el-button type="primary" link>查看订单详情</el-button></router-link></template><el-empty v-else :image-size="56" description="暂未关联订单" /></section>
         </template>
       </aside>
     </main>
@@ -79,6 +79,7 @@ let listRevision = 0
 let detailRevision = 0
 let stopPolling: (() => void) | undefined
 const requestedId = () => typeof route.query.conversation === 'string' ? route.query.conversation : ''
+const orderStatusLabel = (status: string) => ({ pending: '待处理', pending_payment: '待支付', paid: '已支付', confirmed: '已确认', in_progress: '进行中', completed: '已完成', cancelled: '已取消', refunded: '已退款' } as Record<string, string>)[status] || (status ? `未知状态（${status}）` : '未设置')
 
 const conversations = ref<AdminConversationRecord[]>([])
 const selectedConversation = ref<AdminConversationRecord | null>(null)
@@ -221,4 +222,5 @@ onBeforeUnmount(() => { disposed = true; ++listRevision; ++detailRevision; stopP
 dl { display: grid; grid-template-columns: 72px 1fr; gap: 8px; margin: 14px 0; font-size: 13px; }dt { color: #7a8695; }dd { margin: 0; }.breakable { word-break: break-all; }
 .field-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }.field-grid :deep(.el-date-editor) { width: 100%; }.form-actions { display: flex; justify-content: flex-end; gap: 8px; }
 @media (max-width: 1180px) { .inbox-shell { grid-template-columns: 260px minmax(420px, 1fr); }.context-panel { grid-column: 1 / -1; max-height: 420px; border-top: 1px solid var(--dd-line); display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }.reception-page { height: auto; }.message-panel { min-height: 680px; } }
+@media (max-width: 760px) { .page-header { align-items: stretch; flex-direction: column; padding: 14px; }.header-actions { width: 100%; }.inbox-shell { display: flex; flex-direction: column; }.conversation-panel { max-height: 300px; border-right: 0; border-bottom: 1px solid var(--dd-line); }.message-panel { min-height: 520px; border-right: 0; }.context-panel { display: flex; max-height: none; border-top: 1px solid var(--dd-line); }.context-card { min-width: 0; }.field-grid { grid-template-columns: 1fr; } }
 </style>

@@ -1,0 +1,3 @@
+ALTER TABLE `OrderIncidentTopUp`
+  ADD COLUMN `reason` LONGTEXT NOT NULL,
+  ADD COLUMN `evidence` JSON NOT NULL DEFAULT ('[]');

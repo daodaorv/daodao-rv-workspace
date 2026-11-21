@@ -29,6 +29,15 @@ describe('brand model library full-page entry layout', () => {
     expect(source).toContain('车辆主轮播图')
   })
 
+  it('sets daily rental base price on the model instead of the vehicle', () => {
+    expect(source).toContain('label="日租基础价（元/日）"')
+    expect(vehicleEditorSource).not.toContain('v-model="profileForm.rentalBasePrice"')
+    expect(vehicleCreateSource).not.toContain('v-model="form.rentalBasePrice"')
+    expect(vehicleEditorSource).not.toContain('v-model="profileForm.brand"')
+    expect(vehicleEditorSource).not.toContain('v-model="profileForm.model"')
+    expect(vehicleEditorSource).not.toContain('v-model="profileForm.vehicleType"')
+  })
+
   it('removes the duplicate standalone custom configuration input', () => {
     expect(source).not.toContain('placeholder="自定义配置"')
   })

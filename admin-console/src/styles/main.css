@@ -56,8 +56,103 @@ textarea:focus-visible,
   outline-offset: 2px;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@media (forced-colors: active) {
+  *, *::before, *::after { forced-color-adjust: auto; }
+  button, .el-button, .el-tag, .el-input__wrapper, .el-select__wrapper { border: 1px solid ButtonText; }
+}
+
+/* 管理端表格统一在窄屏保持可读，不强行挤压列内容。 */
+.page .el-table__body-wrapper,
+.page .el-table__header-wrapper {
+  overflow-x: auto;
+}
+.page .el-table {
+  min-width: 680px;
+}
+@media (max-width: 720px) {
+  .page .toolbar,
+  .page .page-toolbar,
+  .page .filter-bar,
+  .page .header-actions {
+    flex-wrap: wrap;
+    width: 100%;
+  }
+  .page .toolbar > *,
+  .page .page-toolbar > *,
+  .page .filter-bar > * {
+    max-width: 100%;
+  }
+  .page .el-table {
+    min-width: 620px;
+  }
+}
+
 .app-shell {
   min-height: 100vh;
+}
+
+/* 所有业务页共享的版式边界：横向滚动只允许出现在表格容器内。 */
+.content__body > .page,
+.content__body > section.page,
+.content__body > div.page {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: clip;
+}
+
+.content__body > .page > header,
+.content__body > .page > .toolbar,
+.content__body > .page > .page-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.content__body > .page > header > :first-child,
+.content__body > .page > .toolbar > :first-child,
+.content__body > .page > .page-toolbar > :first-child {
+  min-width: 0;
+  flex: 1 1 260px;
+}
+
+.el-dialog {
+  max-width: calc(100vw - 24px);
+}
+.el-dialog__body {
+  max-height: min(70vh, 720px);
+  overflow: auto;
+}
+
+@media (max-width: 640px) {
+  .content__body {
+    padding: 14px;
+  }
+  .content__body > .page > header,
+  .content__body > .page > .toolbar,
+  .content__body > .page > .page-toolbar {
+    align-items: stretch;
+  }
+  .content__body > .page > header > *,
+  .content__body > .page > .toolbar > *,
+  .content__body > .page > .page-toolbar > * {
+    max-width: 100%;
+  }
+  .content__body .el-dialog {
+    width: calc(100vw - 24px) !important;
+    margin: 12px auto;
+  }
 }
 
 /* Page toolbars respond to the usable workspace, which is narrower than the viewport. */

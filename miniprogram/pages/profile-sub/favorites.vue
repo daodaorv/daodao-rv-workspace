@@ -49,7 +49,7 @@
           <view class="specs-row">
             <view class="spec-item">
               <u-icon name="car" size="14" color="#909399"></u-icon>
-              <text class="spec-text">{{ vehicle.vehicleType || '房车' }}</text>
+              <text class="spec-text">{{ vehicle.type || '房车' }}</text>
             </view>
             <view class="spec-divider"></view>
             <view class="spec-item">

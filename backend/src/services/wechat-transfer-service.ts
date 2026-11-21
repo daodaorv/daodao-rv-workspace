@@ -3,6 +3,7 @@ import { prisma } from '../lib/prisma.js'
 import { createWechatMerchantTransfer, queryWechatMerchantTransfer } from './online-payment-gateway.js'
 import { paymentError, wechatConfig } from './online-payment-gateway.js'
 import { createWalletTransaction } from './wallet-service.js'
+import { creditWalletFunding, FUNDING_TYPES } from './wallet-funding-service.js'
 
 const terminal = new Set(['SUCCESS', 'CLOSED', 'FAILED'])
 const channelStates = new Set(['ACCEPTED', 'PROCESSING', 'WAIT_USER_CONFIRM', 'TRANSFERING', 'SUCCESS', 'CANCELING', 'CANCELLED', 'CLOSED', 'FAIL', 'FAILED', 'ABNORMAL'])
@@ -57,7 +58,8 @@ export async function settleWalletWechatTransfer(input: { transferNo: string; st
     if (status === 'SUCCESS') await tx.walletWithdrawal.update({ where: { id: transfer.withdrawalId }, data: { status: 'paid' } })
     // An abnormal/unknown result does not prove that no money left the merchant.
     if (['CLOSED', 'FAILED'].includes(status)) {
-      const account = await tx.account.update({ where: { id: transfer.accountId }, data: { balance: { increment: transfer.amount } }, select: { balance: true } })
+      await creditWalletFunding(tx, { accountId: transfer.accountId, fundingType: FUNDING_TYPES.COMMISSION, amount: transfer.amount, sourceType: 'wallet_withdrawal_transfer_failure', sourceId: transfer.id, refundable: false, withdrawable: true, description: '微信提现失败退回可提现分润', relatedType: 'wallet_withdrawal', relatedId: transfer.withdrawalId })
+      const account = await tx.account.findUniqueOrThrow({ where: { id: transfer.accountId }, select: { balance: true } })
       await createWalletTransaction(tx, { accountId: transfer.accountId, type: 'INCOME', source: 'REFUND', status: 'success', amount: transfer.amount, balanceAfter: account.balance, description: '微信提现失败退回余额', relatedType: 'wallet_withdrawal', relatedId: transfer.withdrawalId })
       await tx.walletWithdrawal.update({ where: { id: transfer.withdrawalId }, data: { status: 'transfer_failed' } })
     }

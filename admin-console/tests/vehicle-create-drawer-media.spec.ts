@@ -19,7 +19,7 @@ const flush = async () => {
 function mountDrawer() {
   const form: AdminVehicleCreateForm = {
     name: '测试车辆', brand: '测试品牌', model: '测试型号', vehicleType: 'motorhome_c',
-    rentalBasePrice: 100, seats: 4, beds: 2, transmission: '自动', fuelType: '柴油',
+    seats: 4, beds: 2, transmission: '自动', fuelType: '柴油',
     description: '<p>当前详情</p>', images: [], features: [], parametersText: '', dimensions: {},
     brandModelProfileId: 'profile-a', storeId: 'store-a', licensePlate: '沪A12345', reason: '测试入库'
   }
@@ -59,7 +59,7 @@ beforeEach(() => {
 afterEach(() => { document.body.innerHTML = '' })
 
 describe('vehicle create rich media draft', () => {
-  it('preserves uploaded detail sessions when an optional brand association is cleared', async () => {
+  it('preserves uploaded detail sessions when the selected brand model is cleared', async () => {
     const mounted = mountDrawer()
     try {
       await flush()

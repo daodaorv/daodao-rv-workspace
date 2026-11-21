@@ -10,7 +10,7 @@
 			:duration="500"
 		>
 			<swiper-item v-for="(image, index) in vehicleImages" :key="index">
-				<image class="swiper-image" :src="image" mode="aspectFill"></image>
+				<image class="swiper-image" :src="image" mode="aspectFit"></image>
 			</swiper-item>
 		</swiper>
 
@@ -42,14 +42,14 @@
 					
 					<view class="price-row">
 						<view class="price-left">
-							<text class="currency">¥</text>
-							<text class="price">{{ vehicle.price }}</text>
-							<text class="unit">/日均</text>
+							<text v-if="!vehicle.priceUnavailable" class="currency">¥</text>
+							<text class="price">{{ vehicle.priceUnavailable ? '价格待配置' : vehicle.price }}</text>
+							<text v-if="!vehicle.priceUnavailable" class="unit">/日</text>
 						</view>
 						<view class="rating-right">
 							<u-icon name="star-fill" size="14" color="#FFB400"></u-icon>
 							<text class="rating-score">{{ vehicle.rating }}</text>
-							<text class="rating-count">(128条评价)</text>
+							<text class="rating-count">({{ vehicle.reviewCount }}条评价)</text>
 						</view>
 					</view>
 				</view>
@@ -63,7 +63,7 @@
 						<view class="spec-icon bg-blue">
 							<u-icon name="car-fill" size="20" color="#2196F3"></u-icon>
 						</view>
-						<text class="spec-val">{{ vehicle.vehicleType || '房车' }}</text>
+						<text class="spec-val">{{ vehicle.type || '房车' }}</text>
 						<text class="spec-label">车型</text>
 					</view>
 					<view class="spec-box">
@@ -89,21 +89,16 @@
 					</view>
 				</view>
 
-				<view v-if="vehicle.specificationRows.length" class="section-card">
-					<view class="section-header"><text class="section-title">完整参数</text></view>
-					<view v-for="row in vehicle.specificationRows" :key="row.label" class="parameter-row"><text>{{ row.label }}</text><text>{{ row.value }}</text></view>
-				</view>
-
-				<!-- 车辆配置 (List) -->
-				<view class="section-card">
-					<view class="section-header">
-						<text class="section-title">车辆配置</text>
-						<text class="more-link">全部配置</text>
-					</view>
-					<view class="features-grid">
-						<view v-for="(feature, index) in vehicle.features" :key="index" class="feature-item">
-							<u-icon name="checkmark-circle-fill" size="16" color="#FF9F29"></u-icon>
-							<text>{{ feature }}</text>
+				<view v-if="vehicle.specificationRows.length || vehicle.features.length" class="section-card">
+					<view class="section-header"><text class="section-title">车辆配置</text></view>
+					<view class="parameter-table">
+						<view v-for="row in vehicle.specificationRows" :key="row.label" class="parameter-row">
+							<text class="parameter-label">{{ row.label }}</text>
+							<text class="parameter-value">{{ row.value }}</text>
+						</view>
+						<view v-if="vehicle.features.length" class="parameter-row">
+							<text class="parameter-label">配置清单</text>
+							<text class="parameter-value">{{ vehicle.features.join('、') }}</text>
 						</view>
 					</view>
 				</view>
@@ -134,7 +129,7 @@
 					<view v-if="vehicle.reviews && vehicle.reviews.length" class="reviews-list">
 						<view v-for="(review, index) in vehicle.reviews" :key="index" class="review-item">
 							<view class="review-user">
-								<image src="/static/default-avatar.png" class="user-avatar"></image>
+								<image :src="review.userAvatar || '/static/default-avatar.png'" class="user-avatar" mode="aspectFill"></image>
 								<view class="user-info">
 									<text class="user-name">{{ review.userName }}</text>
 									<text class="review-date">{{ review.date }}</text>
@@ -207,6 +202,7 @@ import { getVehicleDetail } from '@/api/vehicle';
 import { useShare } from '@/composables/useShare';
 import { ShareScene } from '@/types/share';
 import { renderRichContent } from '@/utils/rich-content';
+import { resolveVehicleImageUrl } from '@/utils/image-url';
 import { handleShareSource } from '@/utils/share';
 import ShareSheet from '@/components/share/ShareSheet.vue';
 import PosterPreview from '@/components/share/PosterPreview.vue';
@@ -222,23 +218,21 @@ const createDefaultVehicle = () => ({
 	seats: 6,
 	beds: 4,
 	transmission: '自动挡',
-	specificationRows: [],
-	price: 680,
-	tags: ['热门', '新车', '独立卫浴'],
-	rating: 4.8,
+	specificationRows: [] as Array<{ label: string; value: string }>,
+	price: 0,
+	priceUnavailable: true,
+		tags: [] as string[],
+	rating: 0,
+		reviewCount: 0,
 	storeName: '深圳宝安店',
 	storeAddress: '深圳市宝安区XX路XX号',
 	announcement: '【重要提醒】本车辆配备全新升级的智能驾驶辅助系统，首次租用客户可享受免费驾驶培训服务。春节期间租期需满7天，请提前规划行程。车辆已投保全险，但请注意高速公路限速要求。',
-	features: [
-		'独立卫浴', '冷暖空调', '车载冰箱', '微波炉',
-		'燃气灶', '太阳能板', '倒车影像', '定速巡航'
-	],
+	features: [] as string[],
+	parameters: {} as Record<string, unknown>,
+	dimensions: {} as { lengthMm?: number; widthMm?: number; heightMm?: number },
 	description: '',
-richContent: null,
-	reviews: [
-		{ userName: '张先生', date: '2024-11-20', rating: 5, content: '车况很好，配置齐全，客服态度也很好，下次还会选择这家！' },
-		{ userName: '李女士', date: '2024-11-15', rating: 4, content: '整体不错，就是取车时等了一会儿，其他都挺满意的。' }
-	]
+	richContent: null as unknown,
+	reviews: [] as Array<{ userAvatar: string; userName: string; date: string; rating: number; content: string }>
 });
 
 const fallbackVehicleImages = [
@@ -284,7 +278,6 @@ const applyVehiclePayload = (payload: unknown) => {
 		return;
 	}
 
-	const nextVehicle = createDefaultVehicle();
 	const store = isObjectRecord(payload.store) ? payload.store : {};
 	const specifications = isObjectRecord(payload.specifications) ? payload.specifications : {};
 	const ratingInfo = isObjectRecord(payload.ratingInfo) ? payload.ratingInfo : {};
@@ -299,29 +292,38 @@ const applyVehiclePayload = (payload: unknown) => {
 		seats: pickNumber(payload.seats, vehicle.value.seats),
 		beds: pickNumber(payload.beds ?? payload.sleepCapacity, vehicle.value.beds),
 		transmission: trimString(payload.transmission) || trimString(specifications.transmission) || vehicle.value.transmission,
-		price: pickNumber(payload.price ?? payload.rentalPricing?.finalDailyPrice ?? payload.basePrice, vehicle.value.price),
-		tags: pickStringArray(payload.tags, vehicle.value.tags),
+		price: pickNumber(payload.price ?? payload.rentalPricing?.finalDailyPrice, 0),
+		priceUnavailable: payload.priceUnavailable === true || (payload.price == null && payload.rentalPricing?.finalDailyPrice == null),
+		tags: pickStringArray(payload.tags, []),
 		rating: pickNumber(ratingInfo.average ?? payload.rating, vehicle.value.rating),
+		reviewCount: pickNumber(ratingInfo.count ?? payload.reviewCount, 0),
 		storeName: trimString(payload.storeName) || trimString(store.name) || vehicle.value.storeName,
 		storeAddress: trimString(store.address) || trimString(payload.storeAddress) || vehicle.value.storeAddress,
 		announcement: trimString(payload.announcement) || vehicle.value.announcement,
-		features: pickStringArray(payload.features ?? payload.equipment, vehicle.value.features),
+		features: pickStringArray(payload.features, []),
 		parameters: isObjectRecord(payload.parameters) ? payload.parameters : (isObjectRecord(specifications.parameters) ? specifications.parameters : {}),
 		dimensions: isObjectRecord(payload.dimensions) ? payload.dimensions : {},
 		description: trimString(payload.description),
-richContent: payload.richContent ?? null,
-		reviews: Array.isArray(payload.reviews) && payload.reviews.length > 0 ? payload.reviews : vehicle.value.reviews
+		richContent: payload.richContent ?? null,
+		reviews: Array.isArray(payload.reviews) ? payload.reviews.filter(isObjectRecord).map(review => ({
+			userAvatar: trimString(review.userAvatar),
+			userName: trimString(review.userName),
+			date: trimString(review.date),
+			rating: pickNumber(review.rating, 0),
+			content: trimString(review.content)
+		})) : []
 	};
 
 	vehicle.value = {
-		...nextVehicle,
+		...defaultVehicle,
 		...vehicle.value,
 		id: vehicle.value.id || defaultVehicle.id,
 		name: vehicle.value.name || defaultVehicle.name
 	};
-	vehicle.value.specificationRows = formatVehicleSpecification(vehicle.value as any);
+	vehicle.value.specificationRows = formatVehicleSpecification(vehicle.value);
 
-	vehicleImages.value = pickStringArray(payload.images, vehicleImages.value.length > 0 ? vehicleImages.value : fallbackVehicleImages);
+	vehicleImages.value = pickStringArray(payload.images, vehicleImages.value.length > 0 ? vehicleImages.value : fallbackVehicleImages)
+		.map((image) => resolveVehicleImageUrl(image));
 };
 
 const hydrateVehicleFromStorage = (selectedVehicle: unknown) => {
@@ -333,7 +335,7 @@ const hydrateVehicleFromStorage = (selectedVehicle: unknown) => {
 	const selectedName = trimString(selectedVehicle.name);
 	const selectedPrice = typeof selectedVehicle.price === 'number' ? selectedVehicle.price : Number(selectedVehicle.price);
 
-	if (!selectedId || !selectedName || !Number.isFinite(selectedPrice)) {
+	if (!selectedId || !selectedName) {
 		return false;
 	}
 
@@ -341,7 +343,8 @@ const hydrateVehicleFromStorage = (selectedVehicle: unknown) => {
 		...selectedVehicle,
 		id: selectedId,
 		name: selectedName,
-		price: selectedPrice
+		price: Number.isFinite(selectedPrice) ? selectedPrice : 0,
+		priceUnavailable: selectedVehicle.priceUnavailable === true || !Number.isFinite(selectedPrice)
 	});
 	return true;
 };
@@ -360,7 +363,7 @@ const {
 	getShareContent
 } = useShare({
 	title: `【叨叨房车】${vehicle.value.name}`,
-	desc: `日均¥${vehicle.value.price}起，${vehicle.value.type}，${vehicle.value.seats}座${vehicle.value.beds}卧`,
+		desc: `${vehicle.value.priceUnavailable ? '日租价格待配置' : `日租¥${vehicle.value.price}`}，${vehicle.value.type}，${vehicle.value.seats}座${vehicle.value.beds}卧`,
 	imageUrl: vehicleImages.value[0],
 	path: '/pages/vehicle/detail',
 	scene: ShareScene.VEHICLE,
@@ -399,7 +402,9 @@ const loadVehicleDetailFlow = async (options: Record<string, any>) => {
 	}
 
 	try {
-		const vehicleData = await getVehicleDetail(targetVehicleId);
+		const searchParams = isObjectRecord(selectedVehicle) && isObjectRecord(selectedVehicle.searchParams) ? selectedVehicle.searchParams : {};
+		const startDate = trimString(searchParams.pickupDate);
+		const vehicleData = await getVehicleDetail(targetVehicleId, startDate || undefined);
 		applyVehiclePayload(vehicleData);
 		logger.debug('加载车辆详情(真实接口)', {
 			id: vehicle.value.id,
@@ -415,6 +420,7 @@ const loadVehicleDetailFlow = async (options: Record<string, any>) => {
 	}
 
 	if (hasStorageVehicle) {
+		vehicle.value.priceUnavailable = true;
 		uni.showToast({
 			title: '车辆详情更新失败，已展示缓存信息',
 			icon: 'none',
@@ -469,9 +475,9 @@ const goBack = () => {
 };
 
 const handleBook = () => {
-	if (!vehicle.value.id || !vehicle.value.name || pageLoadError.value) {
+	if (!vehicle.value.id || !vehicle.value.name || pageLoadError.value || vehicle.value.priceUnavailable) {
 		uni.showToast({
-			title: pageLoadError.value || '车辆信息不完整，请返回重试',
+			title: pageLoadError.value || (vehicle.value.priceUnavailable ? '该日期价格未配置，请重新选择' : '车辆信息不完整，请返回重试'),
 			icon: 'none',
 			duration: 2000
 		});
@@ -511,13 +517,17 @@ const handleBook = () => {
 /* 沉浸式轮播 */
 .image-swiper {
 	width: 100%;
-	height: 600rpx;
+	height: 56.25vw;
+	min-height: 360rpx;
+	max-height: 620rpx;
 	background-color: $uni-bg-color-grey;
 }
 
 .swiper-image {
 	width: 100%;
 	height: 100%;
+	display: block;
+	background-color: #f5f5f5;
 }
 
 .back-btn {
@@ -795,6 +805,41 @@ const handleBook = () => {
 	color: $uni-text-color-secondary;
 }
 
+.parameter-table {
+	border-radius: 20rpx;
+	overflow: hidden;
+	background: #f7f8fa;
+}
+
+.parameter-row {
+	display: flex;
+	align-items: stretch;
+	min-height: 84rpx;
+	margin-bottom: 2rpx;
+	background: #fff;
+	&:last-child { margin-bottom: 0; }
+}
+
+.parameter-label {
+	width: 35%;
+	box-sizing: border-box;
+	padding: 20rpx 18rpx;
+	background: #f4f7fb;
+	color: $uni-text-color-secondary;
+	font-size: $uni-font-size-sm;
+	font-weight: 500;
+}
+
+.parameter-value {
+	flex: 1;
+	box-sizing: border-box;
+	padding: 20rpx 22rpx;
+	color: $uni-text-color;
+	font-size: $uni-font-size-sm;
+	word-break: break-all;
+	line-height: 1.5;
+}
+
 /* 评价 */
 .rating-summary {
 	display: flex;
@@ -884,6 +929,28 @@ const handleBook = () => {
 	text-align: center;
 	color: $uni-text-color-placeholder;
 	font-size: $uni-font-size-base;
+}
+
+.rich-content {
+	width: 100%;
+	overflow: hidden;
+	word-break: break-word;
+	line-height: 1.7;
+	:deep(img) {
+		display: block;
+		max-width: 100% !important;
+		height: auto !important;
+		box-sizing: border-box;
+		object-fit: contain;
+		margin: 0 auto $uni-spacing-md;
+	}
+	:deep(video) {
+		display: block;
+		width: 100% !important;
+		max-width: 100%;
+		height: auto;
+	}
+	:deep(p) { max-width: 100%; margin: 0 0 $uni-spacing-sm; }
 }
 
 .view-all-btn {

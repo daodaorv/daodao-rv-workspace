@@ -3,7 +3,7 @@
  * 用于列表页面的分页加载、下拉刷新、上拉加载功能
  */
 
-import { ref, computed } from 'vue'
+import { ref, computed, type Ref } from 'vue'
 import { onPullDownRefresh, onReachBottom } from '@dcloudio/uni-app'
 import { logger } from '@/utils/logger'
 
@@ -25,15 +25,15 @@ interface UseListPaginationOptions<T> {
 
 interface UseListPaginationReturn<T> {
   /** 列表数据 */
-  list: ReturnType<typeof ref<T[]>>
+  list: Ref<T[]>
   /** 当前页码 */
-  page: ReturnType<typeof ref<number>>
+  page: Ref<number>
   /** 总数量 */
-  total: ReturnType<typeof ref<number>>
+  total: Ref<number>
   /** 是否正在加载 */
-  loading: ReturnType<typeof ref<boolean>>
+  loading: Ref<boolean>
   /** 是否正在刷新 */
-  refreshing: ReturnType<typeof ref<boolean>>
+  refreshing: Ref<boolean>
   /** 是否还有更多数据 */
   hasMore: ReturnType<typeof computed<boolean>>
   /** 是否为空列表 */
@@ -80,7 +80,7 @@ interface UseListPaginationReturn<T> {
 export function useListPagination<T>(options: UseListPaginationOptions<T>): UseListPaginationReturn<T> {
   const { fetchApi, pageSize = 10, autoLoad = true, extraParams = {} } = options
 
-  const list = ref<T[]>([]) as ReturnType<typeof ref<T[]>>
+  const list = ref<T[]>([]) as Ref<T[]>
   const page = ref(1)
   const total = ref(0)
   const loading = ref(false)

@@ -2,6 +2,8 @@ import { createApp, nextTick, type App } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import PartnerServiceInquiriesPage from '../src/modules/cooperation/PartnerServiceInquiriesPage.vue'
 
+vi.hoisted(() => { vi.stubEnv('VITE_COOPERATION_MANAGEMENT_ENABLED', 'true') })
+
 const apps: App[] = []
 const inquiry = (overrides: Record<string, unknown> = {}) => ({
   id: 'i1', inquiryNo: 'INQ-001', businessType: 'service', serviceType: 'repair', serviceName: '空调维修',

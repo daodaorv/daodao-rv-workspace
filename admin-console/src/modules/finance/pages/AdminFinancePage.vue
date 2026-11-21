@@ -1,5 +1,5 @@
 <template>
-  <div class="page">
+  <div class="page finance-page">
     <section class="toolbar">
       <div>
         <p class="eyebrow">财务中心</p>
@@ -12,13 +12,13 @@
 
     <el-tabs>
       <el-tab-pane label="支付单">
-        <el-table v-loading="loading" :data="payments" row-key="id" border empty-text="暂无支付单">
+        <el-table :scrollbar-tabindex="0" v-loading="loading" :data="payments" row-key="id" border empty-text="暂无支付单">
           <el-table-column prop="paymentNo" label="支付单" min-width="150" />
           <el-table-column prop="orderNo" label="订单" min-width="150" />
-          <el-table-column prop="paymentMethod" label="方式" min-width="110" />
+          <el-table-column label="方式" min-width="110"><template #default="{ row }">{{ paymentMethodText(row.paymentMethod) }}</template></el-table-column>
           <el-table-column label="状态" min-width="100">
             <template #default="{ row }">
-              <el-tag :type="getStatusTagType(row.status)">{{ row.status || '--' }}</el-tag>
+              <el-tag :type="getStatusTagType(row.status)">{{ statusText(row.status) }}</el-tag>
             </template>
           </el-table-column>
           <el-table-column label="金额" min-width="100">
@@ -44,7 +44,7 @@
       </el-tab-pane>
 
       <el-tab-pane label="退款单">
-        <el-table v-loading="loading" :data="refunds" row-key="id" border empty-text="暂无退款单">
+        <el-table :scrollbar-tabindex="0" v-loading="loading" :data="refunds" row-key="id" border empty-text="暂无退款单">
           <el-table-column prop="refundNo" label="退款单" min-width="150" />
           <el-table-column prop="paymentNo" label="支付单" min-width="150" />
           <el-table-column prop="orderNo" label="订单" min-width="150" />
@@ -53,15 +53,23 @@
           </el-table-column>
           <el-table-column label="状态" min-width="110">
             <template #default="{ row }">
-              <el-tag :type="getStatusTagType(row.status)">{{ row.status || '--' }}</el-tag>
+              <el-tag :type="getStatusTagType(row.status)">{{ statusText(row.status) }}</el-tag>
             </template>
           </el-table-column>
-          <el-table-column prop="reason" label="原因" min-width="220" />
+          <el-table-column label="原因" min-width="220"><template #default="{ row }">{{ getRefundReasonText(row.reason) }}</template></el-table-column>
           <el-table-column label="用户" min-width="150">
             <template #default="{ row }">{{ getRecordText(row.customer, 'phone') }}</template>
           </el-table-column>
           <el-table-column label="操作" fixed="right" min-width="170">
             <template #default="{ row }">
+              <el-button
+                v-if="canQueryFinanceRefund(row) && canRunFinanceAction('finance.refunds.review')"
+                size="small"
+                :disabled="Boolean(queryingRefundId)"
+                :loading="queryingRefundId === row.id"
+                @click="refreshRefund(row)"
+              >查询渠道状态</el-button>
+              <template v-else>
               <el-button
                 size="small"
                 type="success"
@@ -78,16 +86,38 @@
               >
                 驳回
               </el-button>
+              </template>
             </template>
           </el-table-column>
         </el-table>
       </el-tab-pane>
 
       <el-tab-pane label="保证金台账">
-        <section class="tab-actions">
-          <el-button type="primary" :disabled="!canRunFinanceAction('finance.guarantees.manage')" @click="openGuaranteeDialog()">新增保证金</el-button>
-        </section>
-        <el-table v-loading="loading" :data="guarantees" row-key="id" border empty-text="暂无保证金台账">
+        <el-table :scrollbar-tabindex="0" v-loading="loading" :data="guarantees" row-key="id" border empty-text="暂无保证金台账">
+          <el-table-column type="expand" width="46">
+            <template #default="{ row }">
+              <div class="guarantee-refund-panel">
+                <div class="guarantee-refund-title">原支付渠道退款记录</div>
+                <el-empty v-if="!row.refunds.length" description="暂无原路退款记录" :image-size="48" />
+                <div v-for="refund in row.refunds" :key="refund.id" class="guarantee-refund-row">
+                  <div class="guarantee-refund-meta">
+                    <strong>{{ refund.refundNo }}</strong>
+                    <span>支付单 {{ refund.paymentNo }}</span>
+                    <span>{{ refund.provider === 'wechat' ? '微信支付' : refund.provider === 'alipay' ? '支付宝' : '其他渠道' }}</span>
+                    <span>{{ formatAmount(refund.amount) }}</span>
+                    <el-tag size="small" :type="getStatusTagType(refund.status)">{{ statusText(refund.status) }}</el-tag>
+                  </div>
+                  <div class="guarantee-refund-reason">原因：{{ getRefundReasonText(refund.reason) }}</div>
+                  <div v-if="refund.failureMessage" class="guarantee-refund-reason">处理说明：{{ refund.failureMessage }}</div>
+                  <div class="guarantee-refund-actions">
+                    <el-button v-if="refund.status === 'PENDING_REVIEW'" size="small" type="primary" @click="reviewGuaranteeRefund(row, refund, 'approve')">同意原路退款</el-button>
+                    <el-button v-if="refund.status === 'PENDING_REVIEW'" size="small" type="danger" @click="reviewGuaranteeRefund(row, refund, 'reject')">拒绝并填写原因</el-button>
+                    <el-button v-if="['PROCESSING', 'SUBMITTING', 'ABNORMAL'].includes(refund.status)" size="small" @click="refreshGuaranteeRefund(row, refund)">查询渠道状态</el-button>
+                  </div>
+                </div>
+              </div>
+            </template>
+          </el-table-column>
           <el-table-column prop="guaranteeNo" label="台账号" min-width="160" />
           <el-table-column prop="orderNo" label="订单" min-width="150" />
           <el-table-column label="类型" min-width="130">
@@ -95,7 +125,7 @@
           </el-table-column>
           <el-table-column label="状态" min-width="120">
             <template #default="{ row }">
-              <el-tag :type="getStatusTagType(row.status)">{{ row.status || '--' }}</el-tag>
+              <el-tag :type="getStatusTagType(row.status)">{{ statusText(row.status) }}</el-tag>
             </template>
           </el-table-column>
           <el-table-column label="总金额" min-width="110">
@@ -110,36 +140,16 @@
           <el-table-column label="已释放" min-width="110">
             <template #default="{ row }">{{ formatAmount(row.releasedAmount) }}</template>
           </el-table-column>
-          <el-table-column prop="reason" label="原因" min-width="220" />
+          <el-table-column label="原因" min-width="220"><template #default="{ row }">{{ getRefundReasonText(row.reason) }}</template></el-table-column>
           <el-table-column label="用户" min-width="150">
             <template #default="{ row }">{{ getRecordText(row.customer, 'phone') }}</template>
-          </el-table-column>
-          <el-table-column label="操作" fixed="right" min-width="190">
-            <template #default="{ row }">
-              <el-button
-                size="small"
-                type="success"
-                :disabled="!isGuaranteeActionable(row) || !canRunFinanceAction('finance.guarantees.manage')"
-                @click="openGuaranteeActionDialog(row, 'release')"
-              >
-                释放
-              </el-button>
-              <el-button
-                size="small"
-                type="warning"
-                :disabled="!isGuaranteeActionable(row) || !canRunFinanceAction('finance.guarantees.manage')"
-                @click="openGuaranteeActionDialog(row, 'deduct')"
-              >
-                扣减
-              </el-button>
-            </template>
           </el-table-column>
         </el-table>
       </el-tab-pane>
 
       <el-tab-pane label="邀请奖励结算">
-        <el-table v-loading="loading" :data="inviteRewards" row-key="id" border empty-text="暂无邀请奖励">
-          <el-table-column prop="rewardSource" label="来源" min-width="150" />
+        <el-table :scrollbar-tabindex="0" v-loading="loading" :data="inviteRewards" row-key="id" border empty-text="暂无邀请奖励">
+          <el-table-column label="来源" min-width="150"><template #default="{ row }">{{ getInviteRewardSourceText(row.rewardSource) }}</template></el-table-column>
           <el-table-column label="邀请人" min-width="160">
             <template #default="{ row }">{{ getRecordText(row.inviter, 'phone') }}</template>
           </el-table-column>
@@ -151,7 +161,7 @@
           </el-table-column>
           <el-table-column label="状态" min-width="110">
             <template #default="{ row }">
-              <el-tag :type="getStatusTagType(row.rewardStatus)">{{ row.rewardStatus || '--' }}</el-tag>
+              <el-tag :type="getStatusTagType(row.rewardStatus)">{{ statusText(row.rewardStatus) }}</el-tag>
             </template>
           </el-table-column>
           <el-table-column prop="rewardType" label="类型" min-width="100" />
@@ -175,10 +185,14 @@
       </el-tab-pane>
 
       <el-tab-pane label="钱包流水">
-        <el-table v-loading="loading" :data="transactions" row-key="id" border empty-text="暂无钱包流水">
-          <el-table-column prop="type" label="类型" min-width="100" />
-          <el-table-column prop="source" label="来源" min-width="150" />
-          <el-table-column prop="status" label="状态" min-width="100" />
+        <div class="wallet-adjustment-toolbar">
+          <el-button v-if="canRunFinanceAction('finance.wallet.adjust')" type="primary" @click="openWalletRecharge">人工充值</el-button>
+          <span class="muted">充值与冲正都会写入钱包流水并记录审计；冲正请在原充值流水行点击。</span>
+        </div>
+        <el-table :scrollbar-tabindex="0" v-loading="loading" :data="transactions" row-key="id" border empty-text="暂无钱包流水">
+          <el-table-column label="类型" min-width="100"><template #default="{ row }">{{ transactionTypeText(row.type) }}</template></el-table-column>
+          <el-table-column label="来源" min-width="150"><template #default="{ row }">{{ getFinanceWalletSourceText(row.source) }}</template></el-table-column>
+          <el-table-column label="状态" min-width="100"><template #default="{ row }">{{ statusText(row.status) }}</template></el-table-column>
           <el-table-column label="金额" min-width="100">
             <template #default="{ row }">{{ formatAmount(row.amount) }}</template>
           </el-table-column>
@@ -186,6 +200,9 @@
             <template #default="{ row }">{{ formatAmount(row.balanceAfter) }}</template>
           </el-table-column>
           <el-table-column prop="description" label="说明" min-width="240" />
+          <el-table-column label="操作" fixed="right" min-width="100">
+            <template #default="{ row }"><el-button v-if="canRunFinanceAction('finance.wallet.adjust') && ['RECHARGE','RECHARGE_ADMIN'].includes(row.source) && row.status === 'success'" link type="warning" @click="reverseWalletTransaction(row)">冲正</el-button></template>
+          </el-table-column>
           <el-table-column label="用户" min-width="150">
             <template #default="{ row }">{{ getRecordText(row.account, 'phone') }}</template>
           </el-table-column>
@@ -298,8 +315,7 @@
           </div>
         </section>
 
-        <el-table
-          v-if="operatingReport.cityRecords.length"
+        <el-table :scrollbar-tabindex="0" v-if="operatingReport.cityRecords.length"
           v-loading="loading"
           :data="operatingReport.cityRecords"
           row-key="cityId"
@@ -333,7 +349,7 @@
           </el-table-column>
         </el-table>
 
-        <el-table v-loading="loading" :data="operatingReport.stores" row-key="storeId" border empty-text="暂无门店账期数据">
+        <el-table :scrollbar-tabindex="0" v-loading="loading" :data="operatingReport.stores" row-key="storeId" border empty-text="暂无门店账期数据">
           <el-table-column prop="storeName" label="门店" min-width="160" />
           <el-table-column prop="cityName" label="城市" min-width="110" />
           <el-table-column prop="orderCount" label="订单数" min-width="90" />
@@ -369,8 +385,7 @@
           </el-table-column>
         </el-table>
 
-        <el-table
-          v-if="operatingReport.incidentTypeRecords.length"
+        <el-table :scrollbar-tabindex="0" v-if="operatingReport.incidentTypeRecords.length"
           :data="operatingReport.incidentTypeRecords"
           row-key="reportType"
           border
@@ -378,14 +393,13 @@
           class="reconciliation-table"
         >
           <el-table-column label="异常类型" min-width="120">
-            <template #default="{ row }">{{ formatIncidentReportType(row.reportType) }}</template>
+            <template #default="{ row }">{{ getAftersaleLabel('reportType', row.reportType) }}</template>
           </el-table-column>
           <el-table-column prop="incidentCount" label="异常单数" min-width="110" />
           <el-table-column prop="incidentOrderCount" label="涉及订单" min-width="110" />
         </el-table>
 
-        <el-table
-          v-if="operatingReport.channelSettlementRecords.length"
+        <el-table :scrollbar-tabindex="0" v-if="operatingReport.channelSettlementRecords.length"
           :data="operatingReport.channelSettlementRecords"
           row-key="channel"
           border
@@ -408,8 +422,7 @@
           </el-table-column>
         </el-table>
 
-        <el-table
-          v-if="operatingReport.ownerIncomeRecords.length"
+        <el-table :scrollbar-tabindex="0" v-if="operatingReport.ownerIncomeRecords.length"
           :data="operatingReport.ownerIncomeRecords"
           row-key="id"
           border
@@ -542,15 +555,14 @@
           </div>
         </section>
 
-        <el-table
-          v-if="channelDiffResult"
+        <el-table :scrollbar-tabindex="0" v-if="channelDiffResult"
           :data="channelDiffResult.differences"
           row-key="id"
           border
           empty-text="暂无渠道账单差异"
           class="reconciliation-table"
         >
-          <el-table-column prop="type" label="差异类型" min-width="170" />
+          <el-table-column label="差异类型" min-width="170"><template #default="{ row }">{{ getReconciliationDifferenceText(row.type) }}</template></el-table-column>
           <el-table-column prop="transactionId" label="交易号" min-width="170" />
           <el-table-column label="内部金额" min-width="110">
             <template #default="{ row }">{{ row.internalAmount === null ? '--' : formatAmount(row.internalAmount || 0) }}</template>
@@ -558,7 +570,7 @@
           <el-table-column label="渠道金额" min-width="110">
             <template #default="{ row }">{{ row.channelAmount === null ? '--' : formatAmount(row.channelAmount || 0) }}</template>
           </el-table-column>
-          <el-table-column prop="status" label="处理状态" min-width="120" />
+          <el-table-column label="处理状态" min-width="120"><template #default="{ row }">{{ statusText(row.status) }}</template></el-table-column>
           <el-table-column prop="reviewAction" label="处理建议" min-width="260" />
           <el-table-column label="调整凭证" min-width="190">
             <template #default="{ row }">
@@ -592,20 +604,19 @@
           </el-table-column>
         </el-table>
 
-        <el-table
-          v-if="reconciliationExport"
+        <el-table :scrollbar-tabindex="0" v-if="reconciliationExport"
           :data="reconciliationExport.rows"
           row-key="recordKey"
           border
           empty-text="暂无对账明细"
           class="reconciliation-table"
         >
-          <el-table-column prop="category" label="类别" min-width="140" />
+          <el-table-column label="类别" min-width="140"><template #default="{ row }">{{ getReconciliationCategoryText(row.category) }}</template></el-table-column>
           <el-table-column prop="paymentNo" label="支付单" min-width="150" />
           <el-table-column prop="postingNo" label="总账单" min-width="150" />
-          <el-table-column prop="postingType" label="总账类型" min-width="150" />
-          <el-table-column prop="source" label="渠道" min-width="130" />
-          <el-table-column prop="status" label="状态" min-width="110" />
+          <el-table-column label="总账类型" min-width="150"><template #default="{ row }">{{ getReconciliationPostingText(row.postingType) }}</template></el-table-column>
+          <el-table-column label="渠道" min-width="130"><template #default="{ row }">{{ getReconciliationSourceText(row.source) }}</template></el-table-column>
+          <el-table-column label="状态" min-width="110"><template #default="{ row }">{{ statusText(row.status) }}</template></el-table-column>
           <el-table-column label="金额" min-width="110">
             <template #default="{ row }">{{ formatAmount(row.amount) }}</template>
           </el-table-column>
@@ -627,31 +638,31 @@
       </el-tab-pane>
     </el-tabs>
 
-    <el-drawer v-model="detailDrawerVisible" title="支付详情" size="48%">
+    <el-drawer v-model="detailDrawerVisible" title="支付详情" size="min(100vw, max(48vw, 560px))">
       <div v-if="paymentDetail" class="detail-body">
         <el-descriptions :column="2" border>
           <el-descriptions-item label="支付单">{{ paymentDetail.payment.paymentNo }}</el-descriptions-item>
           <el-descriptions-item label="订单">{{ paymentDetail.payment.orderNo }}</el-descriptions-item>
           <el-descriptions-item label="金额">{{ formatAmount(paymentDetail.payment.amount) }}</el-descriptions-item>
-          <el-descriptions-item label="状态">{{ paymentDetail.payment.status }}</el-descriptions-item>
+          <el-descriptions-item label="状态">{{ statusText(paymentDetail.payment.status) }}</el-descriptions-item>
           <el-descriptions-item label="用户">{{ getRecordText(paymentDetail.customer, 'phone') }}</el-descriptions-item>
           <el-descriptions-item label="车辆">{{ getRecordText(paymentDetail.vehicle, 'name') }}</el-descriptions-item>
         </el-descriptions>
 
         <h3>退款追溯</h3>
-        <el-table :data="paymentDetail.refunds" row-key="id" border empty-text="暂无退款">
+        <el-table :scrollbar-tabindex="0" :data="paymentDetail.refunds" row-key="id" border empty-text="暂无退款">
           <el-table-column prop="refundNo" label="退款单" min-width="150" />
-          <el-table-column prop="status" label="状态" min-width="100" />
+          <el-table-column label="状态" min-width="100"><template #default="{ row }">{{ statusText(row.status) }}</template></el-table-column>
           <el-table-column label="金额" min-width="100">
             <template #default="{ row }">{{ formatAmount(row.amount) }}</template>
           </el-table-column>
-          <el-table-column prop="reason" label="原因" min-width="180" />
+          <el-table-column label="原因" min-width="180"><template #default="{ row }">{{ getRefundReasonText(row.reason) }}</template></el-table-column>
         </el-table>
 
         <h3>钱包流水追踪</h3>
-        <el-table :data="paymentDetail.walletTransactions" row-key="id" border empty-text="暂无流水">
-          <el-table-column prop="source" label="来源" min-width="130" />
-          <el-table-column prop="status" label="状态" min-width="100" />
+        <el-table :scrollbar-tabindex="0" :data="paymentDetail.walletTransactions" row-key="id" border empty-text="暂无流水">
+          <el-table-column label="来源" min-width="130"><template #default="{ row }">{{ getFinanceWalletSourceText(row.source) }}</template></el-table-column>
+          <el-table-column label="状态" min-width="100"><template #default="{ row }">{{ statusText(row.status) }}</template></el-table-column>
           <el-table-column label="金额" min-width="100">
             <template #default="{ row }">{{ formatAmount(row.amount) }}</template>
           </el-table-column>
@@ -660,7 +671,7 @@
       </div>
     </el-drawer>
 
-    <el-dialog v-model="refundDialogVisible" title="发起退款" width="420px">
+    <el-dialog v-model="refundDialogVisible" title="发起退款" width="min(420px, calc(100vw - 24px))">
       <div class="form-grid">
         <el-input v-model="refundForm.paymentNo" placeholder="支付单号" />
         <el-input-number v-model="refundForm.amount" :min="0" :precision="2" :step="10" />
@@ -680,41 +691,7 @@
       </template>
     </el-dialog>
 
-    <el-dialog v-model="guaranteeDialogVisible" title="新增保证金台账" width="460px">
-      <div class="form-grid">
-        <el-input v-model="guaranteeForm.orderNo" placeholder="订单号" />
-        <el-select v-model="guaranteeForm.guaranteeType" placeholder="保证金类型">
-          <el-option label="租车押金" value="rental_deposit" />
-          <el-option label="违章保证金" value="violation_deposit" />
-        </el-select>
-        <el-input-number v-model="guaranteeForm.amount" :min="0" :precision="2" :step="100" />
-        <el-input v-model="guaranteeForm.reason" type="textarea" :rows="3" placeholder="冻结原因" />
-      </div>
-      <template #footer>
-        <el-button @click="guaranteeDialogVisible = false">取消</el-button>
-        <el-button type="primary" :loading="guaranteeSubmitting" @click="submitGuarantee">提交</el-button>
-      </template>
-    </el-dialog>
-
-    <el-dialog v-model="guaranteeActionDialogVisible" :title="guaranteeActionTitle" width="420px">
-      <div class="form-grid">
-        <el-input :model-value="selectedGuarantee?.guaranteeNo || ''" readonly placeholder="台账号" />
-        <el-input-number
-          v-model="guaranteeActionForm.amount"
-          :min="0"
-          :max="selectedGuarantee?.frozenAmount || undefined"
-          :precision="2"
-          :step="100"
-        />
-        <el-input v-model="guaranteeActionForm.remark" type="textarea" :rows="3" placeholder="操作备注" />
-      </div>
-      <template #footer>
-        <el-button @click="guaranteeActionDialogVisible = false">取消</el-button>
-        <el-button type="primary" :loading="guaranteeActionSubmitting" @click="submitGuaranteeAction">确认</el-button>
-      </template>
-    </el-dialog>
-
-    <el-dialog v-model="inviteRewardDialogVisible" title="邀请奖励结算" width="420px">
+    <el-dialog v-model="inviteRewardDialogVisible" title="邀请奖励结算" width="min(420px, calc(100vw - 24px))">
       <div class="form-grid">
         <el-input :model-value="selectedInviteReward?.id || ''" readonly placeholder="奖励记录" />
         <el-input :model-value="formatAmount(selectedInviteReward?.rewardAmount || 0)" readonly placeholder="奖励金额" />
@@ -725,10 +702,16 @@
         <el-button type="primary" :loading="inviteRewardSubmitting" @click="submitInviteRewardSettlement">确认结算</el-button>
       </template>
     </el-dialog>
+    <el-dialog v-model="walletRechargeDialogVisible" title="人工钱包充值" width="min(420px, calc(100vw - 24px))">
+      <div class="form-grid"><el-input v-model="walletRechargeForm.accountId" placeholder="用户账号 ID" /><el-input-number v-model="walletRechargeForm.amount" :min="0.01" :precision="2" :step="10" /><el-input v-model="walletRechargeForm.reason" type="textarea" :rows="3" placeholder="充值原因" /></div>
+      <template #footer><el-button @click="walletRechargeDialogVisible = false">取消</el-button><el-button type="primary" :loading="walletAdjustmentSubmitting" @click="submitWalletRecharge">确认充值</el-button></template>
+    </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
+import { getRefundReasonText } from '../../orders/rental-refund-display'
+import { getAftersaleLabel } from '../../aftersale/aftersale-labels'
 import { computed, onMounted, ref } from 'vue'
 import {
   ElAlert,
@@ -751,34 +734,36 @@ import {
   ElTag
 } from 'element-plus'
 import {
-  actionAdminFinanceGuarantee,
   createAdminFinanceChannelReconciliationAdjustment,
   createAdminFinanceChannelReconciliationDiff,
-  createAdminFinanceGuarantee,
   createAdminFinanceRefund,
   downloadAdminFinanceReconciliationFile,
   exportAdminFinanceReconciliation,
   fetchAdminFinanceOperatingReport,
   fetchAdminFinanceGuarantees,
+  refreshAdminFinanceGuaranteeRefund,
   fetchAdminFinanceInviteRewards,
   fetchAdminFinancePaymentDetail,
   fetchAdminFinancePayments,
   fetchAdminFinanceRefunds,
   fetchAdminWalletTransactions,
+  createAdminWalletRecharge,
+  createAdminWalletReversal,
   reviewAdminFinanceChannelReconciliationDifference,
+  reviewAdminFinanceGuaranteeRefund,
   reviewAdminFinanceRefund,
+  queryAdminFinanceRefund,
   settleAdminFinanceInviteReward
 } from '@/api/finance'
-import type { AdminFinanceGuaranteeAction, AdminFinanceGuaranteeRecord, AdminFinanceGuaranteeType, AdminFinanceChannelReconciliationDiffPayload, AdminFinanceChannelReconciliationDifference, AdminFinanceOperatingReportPayload, AdminFinancePaymentDetailPayload, AdminFinancePaymentRecord, AdminFinanceReconciliationExportPayload, AdminFinanceReconciliationRow, AdminFinanceRefundRecord, AdminWalletTransactionRecord } from '@/api/types/finance'
+import type { AdminFinanceGuaranteeRecord, AdminFinanceGuaranteeRefundRecord, AdminFinanceChannelReconciliationDiffPayload, AdminFinanceChannelReconciliationDifference, AdminFinanceOperatingReportPayload, AdminFinancePaymentDetailPayload, AdminFinancePaymentRecord, AdminFinanceReconciliationExportPayload, AdminFinanceReconciliationRow, AdminFinanceRefundRecord, AdminWalletTransactionRecord } from '@/api/types/finance'
 import type { AdminInviteRewardRecord } from '@/api/types/marketing'
 import { useAuthStore } from '@/stores/auth'
 import {
-  buildFinanceGuaranteeActionPlan,
-  buildFinanceGuaranteeCreatePlan,
   buildFinanceInviteRewardSettlementPlan,
   buildFinanceOperatingReportQueryPlan,
   buildFinanceRefundCreatePlan,
   buildFinanceRefundReviewPlan,
+  canQueryFinanceRefund,
   buildChannelReconciliationAdjustmentPlan,
   buildChannelReconciliationDiffCreatePlan,
   buildChannelReconciliationDifferenceReviewPlan,
@@ -786,9 +771,6 @@ import {
   FINANCE_REFUND_CREATE_SECOND_CONFIRM_TEXT,
   FINANCE_REFUND_APPROVE_SECOND_CONFIRM_TEXT,
   FINANCE_REFUND_REJECT_SECOND_CONFIRM_TEXT,
-  FINANCE_GUARANTEE_CREATE_SECOND_CONFIRM_TEXT,
-  FINANCE_GUARANTEE_DEDUCT_SECOND_CONFIRM_TEXT,
-  FINANCE_GUARANTEE_RELEASE_SECOND_CONFIRM_TEXT,
   buildReconciliationExportPlan,
   evaluateFinanceLoad,
   normalizeFinanceGuaranteeListPayload,
@@ -799,7 +781,13 @@ import {
   normalizeFinanceChannelReconciliationDiffPayload,
   normalizeFinanceReconciliationExportPayload,
   normalizeFinanceRefundListPayload,
-  normalizeWalletTransactionListPayload
+  normalizeWalletTransactionListPayload,
+  getReconciliationCategoryText,
+  getReconciliationDifferenceText,
+  getReconciliationPostingText,
+  getReconciliationSourceText,
+  getFinanceWalletSourceText,
+  getInviteRewardSourceText
 } from '../finance-page-logic'
 
 const payments = ref<AdminFinancePaymentRecord[]>([])
@@ -814,13 +802,13 @@ const channelDiffResult = ref<AdminFinanceChannelReconciliationDiffPayload | nul
 const loading = ref(false)
 const detailDrawerVisible = ref(false)
 const refundDialogVisible = ref(false)
-const guaranteeDialogVisible = ref(false)
-const guaranteeActionDialogVisible = ref(false)
 const inviteRewardDialogVisible = ref(false)
 const refundSubmitting = ref(false)
-const guaranteeSubmitting = ref(false)
-const guaranteeActionSubmitting = ref(false)
+const queryingRefundId = ref<string | null>(null)
 const inviteRewardSubmitting = ref(false)
+const walletAdjustmentSubmitting = ref(false)
+const walletRechargeDialogVisible = ref(false)
+const walletRechargeForm = ref({ accountId: '', amount: 0, reason: '' })
 const exporting = ref(false)
 const channelDiffSubmitting = ref(false)
 const channelDiffReviewingId = ref('')
@@ -912,31 +900,8 @@ const emptyOperatingReport: AdminFinanceOperatingReportPayload = {
 const operatingReport = ref<AdminFinanceOperatingReportPayload>(normalizeFinanceOperatingReportPayload(emptyOperatingReport))
 const refundForm = ref<{ paymentNo: string; amount: number; reason: string; feeItems: Array<{ id: string; feeType: string; name: string; orderAmount: number; refundAmount: number; excludeFromCommission: boolean }> }>({ paymentNo: '', amount: 0, reason: '', feeItems: [] })
 const refundFeeTotal = computed(() => refundForm.value.feeItems.reduce((sum, item) => sum + Number(item.refundAmount || 0), 0))
-const guaranteeForm = ref<{
-  orderNo: string
-  guaranteeType: AdminFinanceGuaranteeType
-  amount: number
-  reason: string
-}>({
-  orderNo: '',
-  guaranteeType: 'rental_deposit',
-  amount: 0,
-  reason: ''
-})
-const selectedGuarantee = ref<AdminFinanceGuaranteeRecord | null>(null)
 const selectedInviteReward = ref<AdminInviteRewardRecord | null>(null)
 const inviteRewardSettleReason = ref('')
-const guaranteeActionForm = ref<{
-  id: string
-  action: AdminFinanceGuaranteeAction
-  amount: number
-  remark: string
-}>({
-  id: '',
-  action: 'release',
-  amount: 0,
-  remark: ''
-})
 const exportFilters = ref({ from: '', to: '', status: 'all', paymentMethod: 'all' })
 const channelDiffForm = ref({
   provider: 'balance',
@@ -945,12 +910,28 @@ const channelDiffForm = ref({
 })
 const operatingReportFilters = ref(createDefaultOperatingReportFilters())
 
-const guaranteeActionTitle = computed(() =>
-  guaranteeActionForm.value.action === 'deduct' ? '扣减保证金' : '释放保证金'
-)
-
 function canRunFinanceAction(actionCode: string) {
   return authStore.hasPermission(actionCode)
+}
+
+function openWalletRecharge() { walletRechargeForm.value = { accountId: '', amount: 0, reason: '后台人工钱包充值' }; walletRechargeDialogVisible.value = true }
+async function submitWalletRecharge() {
+  if (!canRunFinanceAction('finance.wallet.adjust')) return
+  if (!walletRechargeForm.value.accountId.trim() || walletRechargeForm.value.amount <= 0 || !walletRechargeForm.value.reason.trim()) { ElMessage.warning('请填写用户、正数金额和充值原因'); return }
+  walletAdjustmentSubmitting.value = true
+  try { await createAdminWalletRecharge({ ...walletRechargeForm.value, idempotencyKey: crypto.randomUUID() }); ElMessage.success('钱包充值已入账'); walletRechargeDialogVisible.value = false; await loadAll() }
+  catch (error) { errorMessage.value = error instanceof Error ? error.message : '钱包充值失败' }
+  finally { walletAdjustmentSubmitting.value = false }
+}
+async function reverseWalletTransaction(row: AdminWalletTransactionRecord) {
+  const reason = globalThis.prompt('请输入充值冲正原因', '充值误入账冲正')
+  if (!reason?.trim()) return
+  try { await ElMessageBox.confirm('将冲正 ' + formatAmount(row.amount) + '，并从用户 ' + (getRecordText(row.account, 'phone') || row.accountId) + ' 余额扣回，是否继续？', '确认充值冲正', { type: 'warning', confirmButtonText: '确认冲正', cancelButtonText: '取消' }) }
+  catch { return }
+  walletAdjustmentSubmitting.value = true
+  try { await createAdminWalletReversal({ transactionId: row.id, reason: reason.trim(), idempotencyKey: crypto.randomUUID() }); ElMessage.success('充值冲正已完成'); await loadAll() }
+  catch (error) { errorMessage.value = error instanceof Error ? error.message : '充值冲正失败' }
+  finally { walletAdjustmentSubmitting.value = false }
 }
 
 function getFinancePlanWarning(plan: { status: string; message?: string }, fallback: string) {
@@ -969,6 +950,46 @@ function createDefaultOperatingReportFilters() {
     to,
     cityId: 'all',
     storeId: 'all'
+  }
+}
+
+async function reviewGuaranteeRefund(row: AdminFinanceGuaranteeRecord, refund: AdminFinanceGuaranteeRefundRecord, action: 'approve' | 'reject') {
+  let remark = action === 'approve' ? '财务确认保证金原路退款' : ''
+  if (action === 'reject') {
+    try {
+      const result = await ElMessageBox.prompt('请输入拒绝原因', '拒绝保证金退款', {
+        inputPattern: /\S+/,
+        inputErrorMessage: '拒绝原因不能为空',
+        confirmButtonText: '确认拒绝',
+        cancelButtonText: '取消'
+      })
+      remark = result.value.trim()
+    } catch {
+      return
+    }
+  } else {
+    try {
+      await ElMessageBox.confirm(`确认同意保证金退款 ${formatAmount(refund.amount)}？`, '同意原路退款', { confirmButtonText: '同意退款', cancelButtonText: '取消', type: 'warning' })
+    } catch {
+      return
+    }
+  }
+  try {
+    await reviewAdminFinanceGuaranteeRefund({ guaranteeId: row.id, refundNo: refund.refundNo, action, remark })
+    ElMessage.success(action === 'approve' ? '已同意原路退款' : '已拒绝保证金退款')
+    await loadAll()
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '保证金退款审核失败')
+  }
+}
+
+async function refreshGuaranteeRefund(row: AdminFinanceGuaranteeRecord, refund: AdminFinanceGuaranteeRefundRecord) {
+  try {
+    await refreshAdminFinanceGuaranteeRefund({ guaranteeId: row.id, refundNo: refund.refundNo })
+    ElMessage.success('渠道退款状态已刷新')
+    await loadAll()
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '渠道退款状态查询失败')
   }
 }
 
@@ -1070,21 +1091,6 @@ function normalizeRefundFeeItems(snapshot: unknown) {
   })
 }
 
-function openGuaranteeDialog(orderNo = '') {
-  if (!canRunFinanceAction('finance.guarantees.manage')) {
-    ElMessage.warning('缺少保证金操作权限')
-    return
-  }
-
-  guaranteeForm.value = {
-    orderNo,
-    guaranteeType: 'rental_deposit',
-    amount: 0,
-    reason: ''
-  }
-  guaranteeDialogVisible.value = true
-}
-
 async function submitRefund() {
   if (refundForm.value.feeItems.length && Math.abs(refundFeeTotal.value - Number(refundForm.value.amount || 0)) > 0.001) {
     ElMessage.warning('收费项退款合计必须等于退款金额')
@@ -1145,60 +1151,6 @@ async function submitRefund() {
   }
 }
 
-async function submitGuarantee() {
-  const basePlan = buildFinanceGuaranteeCreatePlan({
-    loading: guaranteeSubmitting.value,
-    ...guaranteeForm.value,
-    secondConfirmText: FINANCE_GUARANTEE_CREATE_SECOND_CONFIRM_TEXT,
-    permissionSet: authStore.permissionSet
-  })
-
-  if (basePlan.status !== 'ready') {
-    ElMessage.warning(getFinancePlanWarning(basePlan, '请填写完整保证金信息'))
-    return
-  }
-
-  let confirmed = false
-  try {
-    await ElMessageBox.confirm(
-      `该操作会冻结用户钱包余额 ${guaranteeForm.value.amount || 0} 元。请确认订单 ${guaranteeForm.value.orderNo || '-'} 的保证金冻结依据已核对。`,
-      '冻结保证金二次确认',
-      {
-        type: 'warning',
-        confirmButtonText: '确认冻结',
-        cancelButtonText: '取消'
-      }
-    )
-    confirmed = true
-  } catch {
-    return
-  }
-
-  const plan = buildFinanceGuaranteeCreatePlan({
-    loading: guaranteeSubmitting.value,
-    ...guaranteeForm.value,
-    secondConfirmText: confirmed ? FINANCE_GUARANTEE_CREATE_SECOND_CONFIRM_TEXT : '',
-    permissionSet: authStore.permissionSet
-  })
-
-  if (plan.status !== 'ready') {
-    ElMessage.warning(getFinancePlanWarning(plan, '请填写完整保证金信息'))
-    return
-  }
-
-  guaranteeSubmitting.value = true
-  try {
-    await createAdminFinanceGuarantee(plan.payload)
-    guaranteeDialogVisible.value = false
-    ElMessage.success('保证金台账已创建')
-    await loadAll()
-  } catch (error) {
-    ElMessage.error(error instanceof Error ? error.message : '保证金台账创建失败')
-  } finally {
-    guaranteeSubmitting.value = false
-  }
-}
-
 async function reviewRefund(row: AdminFinanceRefundRecord, action: 'approve' | 'reject') {
   const isApprove = action === 'approve'
   const expectedSecondConfirmText = isApprove
@@ -1221,11 +1173,11 @@ async function reviewRefund(row: AdminFinanceRefundRecord, action: 'approve' | '
   let confirmed = false
   try {
     await ElMessageBox.confirm(
-      `该操作会${isApprove ? '通过' : '驳回'}退款单 ${row.refundNo || row.id || '-'}，金额 ${row.amount || 0} 元。请确认退款审核材料已复核。`,
-      `${isApprove ? '通过' : '驳回'}退款审核二次确认`,
+      `该操作会${isApprove ? '同意' : '拒绝'}退款单 ${row.refundNo || row.id || '-'}，金额 ${row.amount || 0} 元。请确认退款审核材料已复核。`,
+      `${isApprove ? '同意退款' : '拒绝退款'}二次确认`,
       {
         type: 'warning',
-        confirmButtonText: isApprove ? '确认通过' : '确认驳回',
+        confirmButtonText: isApprove ? '同意退款' : '拒绝退款',
         cancelButtonText: '取消'
       }
     )
@@ -1251,33 +1203,28 @@ async function reviewRefund(row: AdminFinanceRefundRecord, action: 'approve' | '
   refundSubmitting.value = true
   try {
     await reviewAdminFinanceRefund(plan.payload)
-    ElMessage.success(isApprove ? '退款已通过' : '退款已驳回')
+    ElMessage.success(isApprove ? '已同意退款' : '已拒绝退款')
     await loadAll()
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : '退款审核失败')
+    await loadAll()
   } finally {
     refundSubmitting.value = false
   }
 }
 
-function isGuaranteeActionable(row: AdminFinanceGuaranteeRecord) {
-  return row.frozenAmount > 0 && !['released', 'deducted', 'cancelled'].includes(row.status)
-}
-
-function openGuaranteeActionDialog(row: AdminFinanceGuaranteeRecord, action: AdminFinanceGuaranteeAction) {
-  if (!canRunFinanceAction('finance.guarantees.manage')) {
-    ElMessage.warning('缺少保证金操作权限')
-    return
+async function refreshRefund(row: AdminFinanceRefundRecord) {
+  if (queryingRefundId.value || !canQueryFinanceRefund(row) || !canRunFinanceAction('finance.refunds.review')) return
+  queryingRefundId.value = row.id
+  try {
+    await queryAdminFinanceRefund(row.id)
+    await loadAll()
+    ElMessage.success('已查询渠道退款状态')
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '渠道退款状态查询失败')
+  } finally {
+    queryingRefundId.value = null
   }
-
-  selectedGuarantee.value = row
-  guaranteeActionForm.value = {
-    id: row.id,
-    action,
-    amount: row.frozenAmount,
-    remark: ''
-  }
-  guaranteeActionDialogVisible.value = true
 }
 
 function isInviteRewardSettleable(row: AdminInviteRewardRecord) {
@@ -1323,67 +1270,6 @@ async function submitInviteRewardSettlement() {
     ElMessage.error(error instanceof Error ? error.message : '邀请奖励结算失败')
   } finally {
     inviteRewardSubmitting.value = false
-  }
-}
-
-async function submitGuaranteeAction() {
-  const action = guaranteeActionForm.value.action
-  const isDeduct = action === 'deduct'
-  const expectedSecondConfirmText = isDeduct
-    ? FINANCE_GUARANTEE_DEDUCT_SECOND_CONFIRM_TEXT
-    : FINANCE_GUARANTEE_RELEASE_SECOND_CONFIRM_TEXT
-  const basePlan = buildFinanceGuaranteeActionPlan({
-    loading: guaranteeActionSubmitting.value,
-    guarantee: selectedGuarantee.value,
-    ...guaranteeActionForm.value,
-    secondConfirmText: expectedSecondConfirmText,
-    permissionSet: authStore.permissionSet
-  })
-
-  if (basePlan.status !== 'ready') {
-    ElMessage.warning(getFinancePlanWarning(basePlan, '当前保证金台账不可操作'))
-    return
-  }
-
-  let confirmed = false
-  try {
-    await ElMessageBox.confirm(
-      `该操作会${isDeduct ? '扣减' : '释放'}保证金 ${guaranteeActionForm.value.amount || 0} 元。请确认台账 ${selectedGuarantee.value?.guaranteeNo || selectedGuarantee.value?.id || '-'} 已完成复核。`,
-      `${isDeduct ? '扣减' : '释放'}保证金二次确认`,
-      {
-        type: 'warning',
-        confirmButtonText: isDeduct ? '确认扣减' : '确认释放',
-        cancelButtonText: '取消'
-      }
-    )
-    confirmed = true
-  } catch {
-    return
-  }
-
-  const plan = buildFinanceGuaranteeActionPlan({
-    loading: guaranteeActionSubmitting.value,
-    guarantee: selectedGuarantee.value,
-    ...guaranteeActionForm.value,
-    secondConfirmText: confirmed ? expectedSecondConfirmText : '',
-    permissionSet: authStore.permissionSet
-  })
-
-  if (plan.status !== 'ready') {
-    ElMessage.warning(getFinancePlanWarning(plan, '当前保证金台账不可操作'))
-    return
-  }
-
-  guaranteeActionSubmitting.value = true
-  try {
-    await actionAdminFinanceGuarantee(plan.payload)
-    guaranteeActionDialogVisible.value = false
-    ElMessage.success(plan.payload.action === 'deduct' ? '保证金已扣减' : '保证金已释放')
-    await loadAll()
-  } catch (error) {
-    ElMessage.error(error instanceof Error ? error.message : '保证金操作失败')
-  } finally {
-    guaranteeActionSubmitting.value = false
   }
 }
 
@@ -1584,17 +1470,21 @@ function formatPaymentChannel(channel: string) {
   return labels[channel] ?? (channel || '--')
 }
 
-function formatIncidentReportType(reportType: string) {
-  const labels: Record<string, string> = {
-    accident: '事故',
-    breakdown: '故障',
-    rescue: '救援',
-    violation: '违章',
-    dispute: '争议',
-    unknown: '未分类'
-  }
-  return labels[reportType] ?? (reportType || '--')
+function paymentMethodText(value?: string) {
+  return ({ balance: '钱包余额', wechat: '微信支付', alipay: '支付宝', bank_transfer: '银行转账', manual_review: '人工审核' } as Record<string, string>)[String(value)] || '其他方式'
 }
+
+function transactionTypeText(value?: string) {
+  return ({ INCOME: '收入', EXPENSE: '支出' } as Record<string, string>)[String(value)] || '其他流水'
+}
+
+
+function statusText(value?: string) {
+  const normalized = value?.trim().toLowerCase()
+  if (!normalized) return '--'
+  return new Map(Object.entries({ success: '成功', succeeded: '已成功', failed: '失败', pending: '待处理', approved: '已同意', rejected: '已拒绝', processing: '处理中', submitting: '提交中', frozen: '冻结中', released: '已释放', deducted: '已扣减', partially_deducted: '部分扣减', cancelled: '已取消', pending_review: '待审核', resolved: '已处理', closed: '已关闭', abnormal: '异常', posted: '已入账' })).get(normalized) ?? '状态待核查'
+}
+
 
 function formatFileSize(value: number) {
   if (!Number.isFinite(value) || value <= 0) {
@@ -1663,6 +1553,31 @@ onMounted(loadAll)
 .form-grid {
   display: grid;
   gap: 16px;
+}
+
+.finance-page { min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.finance-page :deep(.el-tabs),
+.finance-page :deep(.el-tabs__content),
+.finance-page :deep(.el-tab-pane) { min-width: 0; max-width: 100%; }
+.finance-page :deep(.el-table) { width: 100%; min-width: 0; }
+.finance-page :deep(.el-table__body-wrapper .el-scrollbar__wrap:focus-visible) { outline: 2px solid var(--el-color-primary); outline-offset: -2px; }
+.detail-body, .form-grid { min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.guarantee-refund-panel { display: grid; gap: 10px; padding: 12px 18px; background: #f8fafc; }
+.guarantee-refund-title { font-weight: 600; color: #1f2937; }
+.guarantee-refund-row { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid #e5e7eb; border-radius: 8px; background: #fff; }
+.guarantee-refund-meta, .guarantee-refund-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.guarantee-refund-meta { color: #4b5563; font-size: 13px; }
+.guarantee-refund-reason { color: #6b7280; font-size: 13px; }
+
+@media (max-width: 900px) {
+  .finance-page .toolbar { grid-template-columns: 1fr; }
+  .finance-page .toolbar > .el-button { width: 100%; }
+  .finance-page .summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 560px) {
+  .finance-page .summary-grid { grid-template-columns: 1fr; }
+  .finance-page .export-panel, .finance-page .diff-controls { grid-template-columns: 1fr; }
 }
 
 .toolbar {

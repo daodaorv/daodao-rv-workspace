@@ -1,19 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import {
   buildAdminUserExportPlan,
-  buildAdminUserRiskUpdatePlan,
   buildAdminUserStatusPlan,
   buildAdminUserWalletFreezeCreatePlan,
   buildAdminUserWalletFreezeDeductPlan,
   buildAdminUserWalletFreezeReleasePlan,
   buildAdminUserInviteRelationPlan,
-  buildDriverLicenseReviewPlan,
   buildUserDetailSections,
   evaluateAdminUserLoad,
   normalizeAdminUserDetailPayload,
   normalizeAdminUserListPayload,
-  normalizeAdminUserStatusFilter,
-  USER_RISK_BLOCK_SECOND_CONFIRM_TEXT
+  normalizeAdminUserStatusFilter
 } from '@/modules/users/admin-users-page-logic'
 
 describe('admin users page flow', () => {
@@ -35,16 +32,7 @@ describe('admin users page flow', () => {
               nickname: ' Customer ',
               userType: ' customer ',
               status: ' active ',
-              riskLevel: ' watch ',
-              riskTags: [' late_return ', '', 'late_return', 'deposit_issue'],
-              riskRemark: ' Needs deposit pre-check ',
               balance: 100,
-              driverLicense: {
-                status: ' pending ',
-                licenseNo: ' DL-****-001 ',
-                frontImage: ' 已隐藏 ',
-                sensitiveMasked: true
-              },
               summary: {
                 orderCount: 1,
                 couponCount: 2,
@@ -69,15 +57,6 @@ describe('admin users page flow', () => {
           id: 'user-1',
           phone: '13800000000',
           status: 'active',
-          riskLevel: 'watch',
-          riskTags: ['late_return', 'deposit_issue'],
-          riskRemark: 'Needs deposit pre-check',
-          driverLicense: {
-            status: 'pending',
-            licenseNo: 'DL-****-001',
-            frontImage: '已隐藏',
-            sensitiveMasked: true
-          }
         }
       ],
       pagination: {
@@ -89,7 +68,7 @@ describe('admin users page flow', () => {
     })
   })
 
-  it('builds review and status action plans', () => {
+  it('builds status action plans', () => {
     const user = normalizeAdminUserListPayload(
       {
         users: [
@@ -100,7 +79,6 @@ describe('admin users page flow', () => {
             userType: 'customer',
             status: 'active',
             balance: 100,
-            driverLicense: { status: 'pending' },
             summary: {},
             createdAt: '2026-05-04T00:00:00.000Z'
           }
@@ -109,107 +87,11 @@ describe('admin users page flow', () => {
       { current: 1, pageSize: 20, total: 0, pages: 0 }
     ).users[0]
 
-    expect(buildDriverLicenseReviewPlan({ activeUserId: '', user, action: 'approve' })).toEqual({
-      status: 'ready',
-      accountId: 'user-1',
-      action: 'approve'
-    })
     expect(buildAdminUserStatusPlan({ activeUserId: '', user, status: 'frozen' })).toEqual({
       status: 'ready',
       accountId: 'user-1',
       nextStatus: 'frozen'
     })
-    expect(
-      buildAdminUserRiskUpdatePlan({
-        activeUserId: '',
-        user,
-        form: {
-          riskLevel: ' restricted ',
-          riskTags: ' late_return, deposit_issue, late_return ',
-          riskRemark: ' Needs deposit pre-check ',
-          reason: ' manual risk review '
-        }
-      })
-    ).toEqual({
-      status: 'ready',
-      payload: {
-        accountId: 'user-1',
-        riskLevel: 'restricted',
-        riskTags: ['late_return', 'deposit_issue'],
-        riskRemark: 'Needs deposit pre-check',
-        reason: 'manual risk review'
-      }
-    })
-    expect(buildDriverLicenseReviewPlan({ activeUserId: 'user-1', user, action: 'reject' })).toEqual({ status: 'busy' })
-    expect(
-      buildAdminUserRiskUpdatePlan({
-        activeUserId: '',
-        user,
-        form: {
-          riskLevel: 'blocked',
-          riskTags: 'fraud_risk',
-          riskRemark: 'Order creation should be blocked',
-          reason: 'manual block review',
-          secondConfirmText: USER_RISK_BLOCK_SECOND_CONFIRM_TEXT
-        }
-      })
-    ).toEqual({
-      status: 'ready',
-      payload: {
-        accountId: 'user-1',
-        riskLevel: 'blocked',
-        riskTags: ['fraud_risk'],
-        riskRemark: 'Order creation should be blocked',
-        reason: 'manual block review',
-        secondConfirmText: USER_RISK_BLOCK_SECOND_CONFIRM_TEXT
-      }
-    })
-    expect(
-      buildAdminUserRiskUpdatePlan({
-        activeUserId: '',
-        user,
-        form: {
-          riskLevel: 'blocked',
-          riskTags: 'fraud_risk',
-          riskRemark: 'Order creation should be blocked',
-          reason: 'manual block review',
-          secondConfirmText: '确认拉黑'
-        }
-      })
-    ).toEqual({ status: 'invalid', reason: 'missing_second_confirm' })
-    expect(
-      buildAdminUserRiskUpdatePlan({
-        activeUserId: '',
-        user: { ...user, riskLevel: 'blocked' },
-        form: {
-          riskLevel: 'blocked',
-          riskTags: 'fraud_risk, manual_review',
-          riskRemark: 'Keep order creation blocked',
-          reason: 'update block remark'
-        }
-      })
-    ).toEqual({
-      status: 'ready',
-      payload: {
-        accountId: 'user-1',
-        riskLevel: 'blocked',
-        riskTags: ['fraud_risk', 'manual_review'],
-        riskRemark: 'Keep order creation blocked',
-        reason: 'update block remark'
-      }
-    })
-    expect(
-      buildAdminUserRiskUpdatePlan({
-        activeUserId: '',
-        user,
-        form: {
-          riskLevel: 'danger',
-          riskTags: [],
-          riskRemark: '',
-          reason: 'manual risk review'
-        }
-      })
-    ).toEqual({ status: 'invalid', reason: 'invalid_risk_level' })
   })
 
   it('builds user export plans from current filters', () => {
@@ -220,7 +102,6 @@ describe('admin users page flow', () => {
           keyword: ' 13800000000 ',
           userType: ' customer ',
           status: ' all ',
-          riskLevel: ' watch ',
           pageSize: '100'
         }
       })
@@ -229,7 +110,6 @@ describe('admin users page flow', () => {
       query: {
         keyword: '13800000000',
         userType: 'customer',
-        riskLevel: 'watch',
         pageSize: 100
       }
     })
@@ -243,7 +123,6 @@ describe('admin users page flow', () => {
       nickname: ' Customer ',
       userType: ' customer ',
       status: ' active ',
-      riskLevel: ' watch ',
       balance: 100,
       summary: {},
       createdAt: '2026-05-04T00:00:00.000Z',

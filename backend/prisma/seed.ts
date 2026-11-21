@@ -968,9 +968,6 @@ async function seedContacts(accountId: string) {
       name: '张三',
       phone: '13800000000',
       idCard: '330102199001011234',
-      driverLicenseNo: 'DL-SEED-001',
-      driverLicenseFront: 'https://example.com/uploads/contact-license-front.jpg',
-      driverLicenseBack: 'https://example.com/uploads/contact-license-back.jpg',
       isDefault: true,
       status: 'active'
     }
@@ -1384,7 +1381,7 @@ async function seedOwnerCarVerificationFixtures(accounts: {
       id: 'owner_car_seed_pending',
       applicationNo: 'HOCSEEDPENDING',
       accountId: accounts.customerId,
-      ownerName: 'Seed pending owner-car applicant',
+      ownerName: '待审核车主申请示例',
       phone: '13800009991',
       cityId: '330100',
       storeId: 'store_hz_001',
@@ -1402,7 +1399,7 @@ async function seedOwnerCarVerificationFixtures(accounts: {
       id: 'owner_car_seed_verify_pending',
       applicationNo: 'HOCSEEDVERIFY',
       accountId: accounts.customerId,
-      ownerName: 'Seed verify-pending owner-car applicant',
+      ownerName: '待核验车主申请示例',
       phone: '13800009992',
       cityId: '330100',
       storeId: 'store_hz_001',
@@ -1698,54 +1695,54 @@ async function seedTours() {
   const tours = [
     {
       id: 'tour_001',
-      title: 'Daocheng Yading RV Deep Tour',
+      title: '稻城亚丁房车深度游',
       coverImage: 'https://example.com/tour/daocheng-cover.jpg',
       images: asJson([
         'https://example.com/tour/daocheng-cover.jpg',
         'https://example.com/tour/daocheng-gallery-1.jpg',
         'https://example.com/tour/daocheng-gallery-2.jpg'
       ]),
-      tags: asJson(['highland-view', 'photography', 'tibetan-culture']),
+      tags: asJson(['高原风光', '摄影采风', '藏地文化']),
       days: 7,
       minPeople: 5,
       maxPeople: 12,
-      destination: 'Sichuan / Daocheng Yading',
+      destination: '四川 / 稻城亚丁',
       pricePerPerson: 4980_00,
       childPrice: 2490_00,
       isHot: true,
-      announcement: 'Peak season from June to August. Prepare warm layers and altitude medicine in advance.',
+      announcement: '6月至8月为旺季，请提前准备保暖衣物和高原常备药品。',
       itinerary: asJson([
         {
-          title: 'Chengdu Assembly',
-          content: 'Meet in Chengdu, collect the trip kit, and join the route briefing before hotel check-in.',
-          highlights: ['team-briefing', 'equipment-check']
+          title: '成都集合',
+          content: '成都集合领取行程物资，参加路线说明会后办理酒店入住。',
+          highlights: ['行前说明', '装备检查']
         },
         {
-          title: 'West Sichuan Scenic Drive',
-          content: 'Drive through the classic West Sichuan route and stay near the highland gateway town.',
-          highlights: ['mountain-pass', 'sunset-view']
+          title: '川西风光驾行',
+          content: '沿经典川西线路驾行，入住高原门户小镇。',
+          highlights: ['山口风光', '日落观景']
         },
         {
-          title: 'Yading Full Day Exploration',
-          content: 'Spend a full day in Yading National Park with optional light hiking and scenic stops.',
-          highlights: ['milk-lake', 'five-color-lake']
+          title: '亚丁全天探索',
+          content: '全天游览亚丁国家公园，可选择轻徒步和沿途观景。',
+          highlights: ['牛奶海', '五色海']
         }
       ]),
-      priceIncludes: asJson(['rv-usage', '6-night-stay', 'tour-leader', 'first-ticket']),
-      priceExcludes: asJson(['round-trip-flight', 'lunch-and-dinner', 'personal-expense']),
+      priceIncludes: asJson(['房车使用', '6晚住宿', '领队服务', '首道门票']),
+      priceExcludes: asJson(['往返机票', '午餐和晚餐', '个人消费']),
       bookingNotices: asJson([
-        'This route departs after the minimum group size is reached.',
-        'Highland travel requires self-assessment and basic altitude preparation.',
-        'Carry a valid ID card and personal medicine.'
+        '达到最低成团人数后发车。',
+        '高原旅行请提前做好身体评估和基础准备。',
+        '请携带有效身份证件及个人常用药品。'
       ]),
       cancellationPolicy: asJson([
         {
-          condition: 'Cancel 7+ days before departure',
-          result: 'Full refund'
+          condition: '出发前7天及以上取消',
+          result: '全额退款'
         },
         {
-          condition: 'Cancel within 72 hours',
-          result: '30 percent charge'
+          condition: '出发前72小时内取消',
+          result: '收取30%费用'
         }
       ]),
       sort: 1,
@@ -1753,53 +1750,53 @@ async function seedTours() {
     },
     {
       id: 'tour_002',
-      title: 'Shangri-La Meili Snow Mountain Trip',
+      title: '香格里拉梅里雪山之旅',
       coverImage: 'https://example.com/tour/shangri-la-cover.jpg',
       images: asJson([
         'https://example.com/tour/shangri-la-cover.jpg',
         'https://example.com/tour/shangri-la-gallery-1.jpg',
         'https://example.com/tour/shangri-la-gallery-2.jpg'
       ]),
-      tags: asJson(['snow-mountain', 'tibetan-culture', 'old-town']),
+      tags: asJson(['雪山风光', '藏地文化', '古城漫游']),
       days: 6,
       minPeople: 4,
       maxPeople: 10,
-      destination: 'Yunnan / Shangri-La / Meili Snow Mountain',
+      destination: '云南 / 香格里拉 / 梅里雪山',
       pricePerPerson: 4280_00,
       childPrice: 2180_00,
       isHot: false,
-      announcement: 'Large day-night temperature difference. Bring quick-dry and warm layers.',
+      announcement: '当地昼夜温差较大，请携带速干衣物和保暖衣物。',
       itinerary: asJson([
         {
-          title: 'Lijiang Assembly',
-          content: 'Meet in Lijiang and head to Tiger Leaping Gorge before the first overnight stay.',
-          highlights: ['tiger-leaping-gorge']
+          title: '丽江集合',
+          content: '丽江集合后前往虎跳峡，完成首晚住宿。',
+          highlights: ['虎跳峡']
         },
         {
-          title: 'Dukezong Old Town',
-          content: 'Explore the old town and local Tibetan market area at a relaxed pace.',
-          highlights: ['moonlight-square', 'old-town-night']
+          title: '独克宗古城',
+          content: '从容游览古城及当地藏族市集。',
+          highlights: ['月光广场', '古城夜游']
         },
         {
-          title: 'Meili Sunrise',
-          content: 'Wait for the sunrise over the snow mountain ridge and continue to Feilai Temple.',
-          highlights: ['golden-mountain', 'feilai-temple']
+          title: '梅里日照金山',
+          content: '等待雪山日出，随后前往飞来寺。',
+          highlights: ['日照金山', '飞来寺']
         }
       ]),
-      priceIncludes: asJson(['rv-usage', '5-night-stay', 'tour-leader']),
-      priceExcludes: asJson(['round-trip-flight', 'partial-meals', 'optional-items']),
+      priceIncludes: asJson(['房车使用', '5晚住宿', '领队服务']),
+      priceExcludes: asJson(['往返机票', '部分餐食', '自选项目']),
       bookingNotices: asJson([
-        'The route departs after at least four guests confirm.',
-        'Rest well before entering the high-altitude section.'
+        '至少4名游客确认后发车。',
+        '进入高海拔路段前请充分休息。'
       ]),
       cancellationPolicy: asJson([
         {
-          condition: 'Cancel 5+ days before departure',
-          result: 'Full refund'
+          condition: '出发前5天及以上取消',
+          result: '全额退款'
         },
         {
-          condition: 'Cancel within 48 hours',
-          result: '25 percent charge'
+          condition: '出发前48小时内取消',
+          result: '收取25%费用'
         }
       ]),
       sort: 2,
@@ -2091,7 +2088,7 @@ async function main() {
 
   await resetPublicSchema()
   await prisma.valueFee.createMany({
-    data: [
+    data: ([
       ['basic', '基础险', 5000],
       ['standard', '标准险', 8000],
       ['full', '全险', 12000],
@@ -2103,22 +2100,25 @@ async function main() {
       name: String(name),
       description: '测试环境默认租车保险目录项',
       businessLine: 'rental',
-      feeType: 'insurance',
+      feeType: '保障服务',
+      quantityUnit: null,
       pricingUnit: 'per_day',
       priceCents: Number(priceCents),
+      maxQuantity: null,
+      excludeFromCommission: false,
       scopeType: 'platform',
       scope: {},
       sourceType: 'seed',
       sourceId: `rental.insurance.${code}`
-    })).concat([
+    })) as Prisma.ValueFeeCreateManyInput[]).concat([
       {
-        id: 'fee_hosting_service', code: 'hosting-service-fee', name: '托管服务费', description: '测试环境默认托管服务费', businessLine: 'hosting', feeType: 'service', pricingUnit: 'per_order', priceCents: 30000, scopeType: 'platform', scope: {}, sourceType: 'seed', sourceId: 'hosting.service'
+        id: 'fee_hosting_service', code: 'hosting-service-fee', name: '托管服务费', description: '测试环境默认托管服务费', businessLine: 'hosting', feeType: 'service', quantityUnit: null, pricingUnit: 'per_order', priceCents: 30000, maxQuantity: null, excludeFromCommission: null, scopeType: 'platform', scope: {}, sourceType: 'seed', sourceId: 'hosting.service'
       },
       {
-        id: 'fee_hosting_cross_city', code: 'hosting-cross-city-fee', name: '托管异地还车费', description: '测试环境默认托管异地还车费', businessLine: 'hosting', feeType: 'cross_city_return', pricingUnit: 'fixed', priceCents: 0, scopeType: 'platform', scope: {}, sourceType: 'seed', sourceId: 'hosting.cross_city'
+        id: 'fee_hosting_cross_city', code: 'hosting-cross-city-fee', name: '托管异地还车费', description: '测试环境默认托管异地还车费', businessLine: 'hosting', feeType: 'cross_city_return', quantityUnit: null, pricingUnit: 'fixed', priceCents: 0, maxQuantity: null, excludeFromCommission: null, scopeType: 'platform', scope: {}, sourceType: 'seed', sourceId: 'hosting.cross_city'
       },
       {
-        id: 'fee_rental_service_gps_navigation', code: 'rental-service-gps-navigation', name: 'GPS导航', description: '测试环境默认租车附加服务', businessLine: 'rental', feeType: 'service', pricingUnit: 'per_day', priceCents: 2000, scopeType: 'platform', scope: {}, sourceType: 'seed', sourceId: 'rental.service.gps_navigation'
+        id: 'fee_rental_service_gps_navigation', code: 'rental-service-gps-navigation', name: 'GPS导航', description: '测试环境默认租车附加服务', businessLine: 'rental', feeType: 'service', quantityUnit: null, pricingUnit: 'per_day', priceCents: 2000, maxQuantity: null, excludeFromCommission: true, scopeType: 'platform', scope: {}, sourceType: 'seed', sourceId: 'rental.service.gps_navigation'
       }
     ])
   })
@@ -2303,6 +2303,8 @@ async function main() {
     }
   })
 
+  await prisma.brandModelProfile.upsert({ where: { id: 'seed-brand-price-1' }, update: { rentalBasePriceCents: 68000 }, create: { id: 'seed-brand-price-1', brand: '依维柯', model: '欧胜 C 型', vehicleType: 'motorhome_c', rentalBasePriceCents: 68000, images: [], features: [] } })
+
   await prisma.vehicle.upsert({
     where: { id: 'vehicle_001' },
     update: {
@@ -2312,7 +2314,7 @@ async function main() {
       model: '欧胜 C 型',
       vehicleType: 'motorhome_c',
       status: 'available',
-      rentalBasePriceCents: 68_000,
+      brandModelProfileId: 'seed-brand-price-1',
       seats: 6,
       beds: 4,
       transmission: 'automatic',
@@ -2342,7 +2344,7 @@ async function main() {
       model: '欧胜 C 型',
       vehicleType: 'motorhome_c',
       status: 'available',
-      rentalBasePriceCents: 68_000,
+      brandModelProfileId: 'seed-brand-price-1',
       seats: 6,
       beds: 4,
       transmission: 'automatic',
@@ -2366,6 +2368,8 @@ async function main() {
     }
   })
 
+  await prisma.brandModelProfile.upsert({ where: { id: 'seed-brand-price-2' }, update: { rentalBasePriceCents: 72000 }, create: { id: 'seed-brand-price-2', brand: '上汽大通', model: '生活家 V90', vehicleType: '', rentalBasePriceCents: 72000, images: [], features: [] } })
+
   await prisma.vehicle.upsert({
     where: { id: 'vehicle_002' },
     update: {
@@ -2375,7 +2379,7 @@ async function main() {
       model: '生活家 V90',
       vehicleType: '',
       status: 'available',
-      rentalBasePriceCents: 72_000,
+      brandModelProfileId: 'seed-brand-price-2',
       seats: 6,
       beds: 4,
       transmission: 'automatic',
@@ -2405,7 +2409,7 @@ async function main() {
       model: '生活家 V90',
       vehicleType: '',
       status: 'available',
-      rentalBasePriceCents: 72_000,
+      brandModelProfileId: 'seed-brand-price-2',
       seats: 6,
       beds: 4,
       transmission: 'automatic',

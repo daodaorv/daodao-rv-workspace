@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import {
   getWalletTransactionAmountPrefix,
   getWalletTransactionColor,
+  getWalletTransactionDescription,
   getWalletTransactionIcon,
   getWalletTransactionStatusText,
   validateWalletWithdrawal
@@ -18,6 +19,10 @@ test('wallet transaction helpers map backend enums to UI hints', () => {
   assert.equal(getWalletTransactionAmountPrefix('EXPENSE'), '-')
   assert.equal(getWalletTransactionStatusText('pending'), '审核中')
   assert.equal(getWalletTransactionStatusText('success'), '已完成')
+  assert.equal(getWalletTransactionStatusText('__proto__'), '流水状态待核查')
+  assert.equal(getWalletTransactionStatusText('new_wallet_status'), '流水状态待核查')
+  assert.equal(getWalletTransactionDescription({ source: 'INCIDENT_COMPENSATION', description: 'Incident compensation RS123' }), '租赁异常赔付 RS123')
+  assert.equal(getWalletTransactionDescription({ source: 'REFUND', description: '普通退款说明' }), '普通退款说明')
 })
 
 test('wallet withdrawal validation blocks invalid submissions before request', () => {

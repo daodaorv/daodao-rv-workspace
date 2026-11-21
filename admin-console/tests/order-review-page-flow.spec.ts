@@ -280,4 +280,8 @@ describe('order review page flow guards', () => {
       action: 'reject'
     })
   })
+
+  it('allows reviewing a submitted transfer while the rental order is awaiting payment', () => {
+    expect(canReviewTransferProofOrder(createOrder({ status: { code: 'pending', name: '待支付' } }))).toBe(true)
+  })
 })

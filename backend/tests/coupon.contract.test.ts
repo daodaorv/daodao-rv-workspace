@@ -111,7 +111,7 @@ async function resetCouponFixtures() {
         limitPerUser: 1,
         claimedCount: 0,
         validFrom: new Date('2026-05-01T00:00:00.000Z'),
-        validTo: new Date('2026-10-31T23:59:59.000Z'),
+        validTo: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
         badge: '',
         isNew: false,
         isVip: true,

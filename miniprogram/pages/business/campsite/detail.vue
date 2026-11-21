@@ -382,6 +382,21 @@ const loadCampsiteDetail = async () => {
   }
 };
 
+const openLocation = () => {
+  const { latitude, longitude, name, address } = campsiteDetail.value;
+  if (typeof latitude !== 'number' || typeof longitude !== 'number' ||
+      !Number.isFinite(latitude) || !Number.isFinite(longitude) ||
+      Math.abs(latitude) > 90 || Math.abs(longitude) > 180 ||
+      (latitude === 0 && longitude === 0)) {
+    uni.showToast({ title: '暂无营地定位', icon: 'none' });
+    return;
+  }
+  uni.openLocation({
+    latitude, longitude, name, address,
+    fail: () => uni.showToast({ title: '无法打开地图', icon: 'none' }),
+  });
+};
+
 // 格式化日期
 const formatDate = (dateStr: string) => {
   const date = new Date(dateStr);

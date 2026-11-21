@@ -577,7 +577,7 @@ function assertTaskTypeMatchesOrder(
   orderStatus: string,
   taskType: 'pickup' | 'return' | 'incident_followup' | 'repair' | 'cleaning' | 'maintenance' | 'inspection'
 ) {
-  if (taskType === 'pickup' && !['confirmed', 'ready'].includes(orderStatus)) {
+  if (taskType === 'pickup' && orderStatus !== 'ready') {
     throw createHttpError(409, 'pickup handoff record can only be created for confirmed or ready orders')
   }
 
@@ -587,7 +587,7 @@ function assertTaskTypeMatchesOrder(
 
   if (
     ['incident_followup', 'repair', 'cleaning', 'maintenance', 'inspection'].includes(taskType) &&
-    !['confirmed', 'ready', 'in_use', 'completed'].includes(orderStatus)
+    !['ready', 'in_use', 'completed'].includes(orderStatus)
   ) {
     throw createHttpError(409, 'aftersale and turnaround tasks require confirmed, ready, in-use, or completed orders')
   }
@@ -859,7 +859,7 @@ export async function registerAdminFulfillmentRoutes(app: FastifyInstance) {
           paymentMethod: 'bank_transfer',
           status: 'pending',
           order: {
-            status: 'paid'
+            status: 'pending'
           }
         }
       }),
@@ -1023,14 +1023,15 @@ export async function registerAdminFulfillmentRoutes(app: FastifyInstance) {
     }
 
     const updatedTask = await prisma.$transaction(async (tx) => {
-      const nextTask = await tx.fulfillmentTask.update({
-        where: { id: task.id },
+      const changed = await tx.fulfillmentTask.updateMany({
+        where: { id: task.id, status: task.status, assigneeId: task.assigneeId, dueAt: task.dueAt },
         data: {
           assigneeId: assignee?.id ?? null,
           dueAt: dueAt ?? task.dueAt
-        },
-        include: taskInclude
+        }
       })
+      if (changed.count !== 1) throw createHttpError(409, '任务已更新，请刷新后重试')
+      const nextTask = await tx.fulfillmentTask.findUniqueOrThrow({ where: { id: task.id }, include: taskInclude })
 
       await tx.fulfillmentTaskLog.create({
         data: {

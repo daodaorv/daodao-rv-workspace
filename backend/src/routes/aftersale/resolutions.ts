@@ -7,7 +7,10 @@ import { createFinancialPosting, findFinancialPostingByChannel } from "../../ser
 import { getNextRetryAt, upsertChannelCallbackJob } from "../../services/channel-callback-job-service.js";
 import { verifyChannelCallbackPayload } from "../../services/channel-callback-service.js";
 import { createWalletTransaction } from "../../services/wallet-service.js";
-import { buildPagination, centsToYuan, createHttpError, ensurePcAdminUser, toIsoString } from ".././admin-helpers.js";
+import { createNotificationMessage } from '../../services/notification-service.js'
+import { createRentalIncidentCorrection } from '../../services/rental-incident-correction.js'
+import { refreshRentalIncidentCorrectionRefund, reviewUnifiedBusinessRefund } from '../../services/unified-business-payment-service.js'
+import { buildPagination, centsToYuan, createHttpError, ensureAdminStoreScope, ensurePcAdminUser, getAdminDataScope, toIsoString } from ".././admin-helpers.js";
 import { createAdminAuditLog } from ".././admin-system.js";
 import { persistMultipartUpload } from '../../lib/upload-asset.js'
 import { productionChannelCallbackFields, normalizeJsonArray, toOrderSummary, toVehicleSummary, toStoreSummary, buildLatestChannelCallbackMap, findIncidentOrThrow, yuanToCents, normalizeStringArray, toProductionCallbackPayload, createRouteError, bindAftersalePrivateAssets } from './shared.js'
@@ -15,6 +18,7 @@ import { productionChannelCallbackFields, normalizeJsonArray, toOrderSummary, to
 const resolutionNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 6)
 
 const CLOSED_RESOLUTION_STATUSES = ['settled', 'cancelled'] as const
+const MUTABLE_RESOLUTION_STATUSES = new Set(['draft', 'confirmed'])
 
 const CLOSED_GUARANTEE_LEDGER_STATUSES = ['released', 'deducted', 'cancelled'] as const
 
@@ -46,8 +50,90 @@ const createIncidentResolutionSchema = z.object({
 
 const updateIncidentResolutionStatusSchema = z.object({
   status: z.enum(['confirmed', 'settled', 'cancelled']),
+  deductGuaranteeAmount: z.number().min(0).optional(),
   remark: z.string().trim().max(300).optional()
+}).refine(value => value.deductGuaranteeAmount === undefined || (value.status === 'settled' && Boolean(value.remark)), {
+  path: ['remark'], message: '调整拟扣保证金须填写原因并确认执行'
 })
+
+const createCorrectionSchema = z.object({
+  amountCents: z.number().int().positive().max(2147483647),
+  reason: z.string().trim().min(1).max(500),
+  idempotencyKey: z.string().trim().min(1).max(191)
+}).strict()
+
+const correctionQuerySchema = listIncidentResolutionsQuerySchema.pick({ page: true, pageSize: true })
+const correctionRefundReviewSchema = z.object({ action: z.enum(['approve', 'reject']), remark: z.string().trim().max(300).optional() }).strict().refine(
+  value => value.action !== 'reject' || Boolean(value.remark), { path: ['remark'], message: '拒绝更正退款须填写原因' }
+)
+
+function toCorrectionPayload(correction: Prisma.RentalIncidentCorrectionGetPayload<{ include: { lines: { include: { refund: true } } } }>) {
+  return {
+    id: correction.id,
+    resolutionId: correction.resolutionId,
+    amountCents: correction.amount,
+    reason: correction.reason,
+    createdAt: correction.createdAt.toISOString(),
+    lines: correction.lines.map(line => ({
+      id: line.id,
+      sourceType: line.sourceType,
+      method: line.method,
+      amountCents: line.amount,
+      status: line.refund?.status ?? (line.walletTransactionId ? 'COMPLETED' : 'UNKNOWN')
+    }))
+  }
+}
+
+export function registerAftersaleRentalIncidentCorrectionsRoutes(app: FastifyInstance) {
+  const path = '/v1/orders/incidents/resolutions/:id/corrections'
+  const ensureCorrectionAccess = async (request: Parameters<typeof getAdminDataScope>[1], id: string, actionCode = 'orders.aftersale.resolutions.manage') => {
+    ensurePcAdminUser(request)
+    const resolution = await app.prisma.orderIncidentResolutionLedger.findUnique({ where: { id }, select: { order: { select: { pickupStoreId: true } } } })
+    if (!resolution) throw createHttpError(404, '异常结算单不存在')
+    await ensureAdminStoreScope(app, request, await getAdminDataScope(app, request), {
+      actionCode, targetType: 'order_incident_resolution_ledger', targetId: id, storeId: resolution.order.pickupStoreId
+    })
+  }
+  app.get(path, { preHandler: [app.authenticate] }, async request => {
+    const { id } = request.params as { id: string }
+    await ensureCorrectionAccess(request, id)
+    const { page, pageSize } = correctionQuerySchema.parse(request.query)
+    const where = { resolutionId: id }
+    const [total, rows] = await Promise.all([
+      app.prisma.rentalIncidentCorrection.count({ where }),
+      app.prisma.rentalIncidentCorrection.findMany({ where, include: { lines: { include: { refund: true }, orderBy: { id: 'asc' } } }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip: (page - 1) * pageSize, take: pageSize })
+    ])
+    return success({ items: rows.map(toCorrectionPayload), pagination: buildPagination({ page, pageSize, total }) })
+  })
+  app.post(path, { preHandler: [app.authenticate] }, async request => {
+    const { id } = request.params as { id: string }
+    await ensureCorrectionAccess(request, id)
+    const body = createCorrectionSchema.parse(request.body)
+    const result = await createRentalIncidentCorrection(app.prisma, { resolutionId: id, amount: body.amountCents, reason: body.reason, idempotencyKey: body.idempotencyKey, operatorId: request.user.sub })
+    return success(toCorrectionPayload(result))
+  })
+  const findCorrectionRefund = async (request: Parameters<typeof getAdminDataScope>[1]) => {
+    const { id, correctionId, lineId } = request.params as { id: string; correctionId: string; lineId: string }
+    await ensureCorrectionAccess(request, id, 'finance.refunds.review')
+    const line = await app.prisma.rentalIncidentCorrectionLine.findFirst({
+      where: { id: lineId, correctionId, correction: { resolutionId: id }, refund: { businessType: 'rental_incident_correction', businessId: correctionId } },
+      select: { id: true, refund: { select: { refundNo: true } } }
+    })
+    if (!line?.refund) throw createHttpError(404, '更正渠道退款单不存在')
+    return { lineId: line.id, refundNo: line.refund.refundNo }
+  }
+  app.patch(`${path}/:correctionId/lines/:lineId/review`, { preHandler: [app.authenticate] }, async request => {
+    const body = correctionRefundReviewSchema.parse(request.body)
+    const { lineId, refundNo } = await findCorrectionRefund(request)
+    const refund = await reviewUnifiedBusinessRefund({ refundNo, expectedBusinessType: 'rental_incident_correction', approved: body.action === 'approve', reviewerId: request.user.sub, remark: body.remark })
+    return success({ lineId, status: refund.status })
+  })
+  app.post(`${path}/:correctionId/lines/:lineId/refresh`, { preHandler: [app.authenticate] }, async request => {
+    const { lineId, refundNo } = await findCorrectionRefund(request)
+    const refund = await refreshRentalIncidentCorrectionRefund(refundNo)
+    return success({ lineId, status: refund.status })
+  })
+}
 
 const incidentClaimCallbackSchema = z.object({
   channel: z.string().trim().min(1).max(60),
@@ -63,6 +149,7 @@ const productionIncidentClaimCallbackSchema = incidentClaimCallbackSchema.extend
 
 const incidentResolutionInclude = {
   incident: true,
+  topUps: { select: { id: true }, take: 1 },
   order: {
     include: {
       account: {
@@ -153,6 +240,11 @@ function toIncidentResolutionPayload(resolution: IncidentResolutionWithRelations
     deductGuaranteeAmount: centsToYuan(resolution.deductGuaranteeAmount),
     resolution: resolution.resolution,
     negotiationSummary: resolution.negotiationSummary ?? '',
+    agreementSignedAt: toIsoString(resolution.agreementSignedAt),
+    agreementSignedById: resolution.agreementSignedById,
+    agreementAssetIds: normalizeJsonArray(resolution.agreementAssetIds),
+    agreementDueAt: toIsoString(resolution.agreementDueAt),
+    hasIssuedTopUp: resolution.topUps.length > 0,
     assetIds: normalizeJsonArray(resolution.attachments),
     status: resolution.status,
     settledAt: toIsoString(resolution.settledAt),
@@ -229,6 +321,18 @@ export function registerAftersaleGetV1OrdersIncidentsResolutionsRoute(app: Fasti
   })
 }
 
+async function assertNoExecutedOriginalResolution(tx: Prisma.TransactionClient, incidentId: string, exceptId?: string) {
+  const executed = await tx.orderIncidentResolutionLedger.findFirst({
+    where: {
+      incidentId,
+      ...(exceptId ? { id: { not: exceptId } } : {}),
+      OR: [{ status: 'settled' }, { settledAt: { not: null } }, { topUps: { some: {} } }]
+    },
+    select: { id: true }
+  })
+  if (executed) throw createHttpError(409, '该异常已有已执行的结算单，请通过更正单或退款单处理')
+}
+
 export function registerAftersalePostV1OrdersIncidentsByIdResolutionRoute(app: FastifyInstance) {
 
 
@@ -237,8 +341,15 @@ export function registerAftersalePostV1OrdersIncidentsByIdResolutionRoute(app: F
     const { id } = request.params as { id: string }
     const body = createIncidentResolutionSchema.parse(request.body)
     const incident = await findIncidentOrThrow(app, id)
+    const responsibilityCap = body.approvedClaimAmount > 0 ? body.approvedClaimAmount : body.claimAmount
+    if (body.deductGuaranteeAmount > responsibilityCap) {
+      throw createHttpError(409, '保证金扣除金额超过已确认责任金额上限')
+    }
 
     const created = await app.prisma.$transaction(async tx => {
+      // Serialize original-resolution creation and execution on the common order.
+      await tx.$queryRaw`SELECT id FROM \`Order\` WHERE id = ${incident.orderId} FOR UPDATE`
+      await assertNoExecutedOriginalResolution(tx, incident.id)
       const created = await tx.orderIncidentResolutionLedger.create({
         data: {
         resolutionNo: generateResolutionNo(),
@@ -259,7 +370,8 @@ export function registerAftersalePostV1OrdersIncidentsByIdResolutionRoute(app: F
         attachments: normalizeStringArray(body.assetIds) ?? [],
         status: body.status,
         operatedAt: new Date(),
-        operatedById: request.user.sub
+        operatedById: request.user.sub,
+        agreementDueAt: new Date(Date.now() + 24 * 60 * 60 * 1000)
         },
         include: incidentResolutionInclude
       })
@@ -313,11 +425,16 @@ export function registerAftersalePatchV1OrdersIncidentsResolutionsByIdStatusRout
     if (CLOSED_RESOLUTION_STATUSES.includes(existing.status as typeof CLOSED_RESOLUTION_STATUSES[number])) {
       throw createHttpError(409, 'incident resolution ledger is closed')
     }
+    if (!MUTABLE_RESOLUTION_STATUSES.has(existing.status)) {
+      throw createHttpError(409, '异常结算状态待核查，无法变更')
+    }
     if (existing.status === body.status) {
       throw createHttpError(409, 'incident resolution status is unchanged')
     }
 
     const updated = await app.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM \`Order\` WHERE id = ${existing.orderId} FOR UPDATE`
+      await tx.$queryRaw`SELECT id FROM \`OrderIncidentResolutionLedger\` WHERE id = ${id} FOR UPDATE`
       const locked = await tx.orderIncidentResolutionLedger.findUnique({
         where: { id },
         include: incidentResolutionInclude
@@ -328,28 +445,34 @@ export function registerAftersalePatchV1OrdersIncidentsResolutionsByIdStatusRout
       if (CLOSED_RESOLUTION_STATUSES.includes(locked.status as typeof CLOSED_RESOLUTION_STATUSES[number])) {
         throw createHttpError(409, 'incident resolution ledger is closed')
       }
+      if (!MUTABLE_RESOLUTION_STATUSES.has(locked.status)) {
+        throw createHttpError(409, '异常结算状态待核查，无法变更')
+      }
       if (locked.status === body.status) {
         throw createHttpError(409, 'incident resolution status is unchanged')
       }
+      const issuedTopUp = await tx.orderIncidentTopUp.findFirst({
+        where: { resolutionId: id },
+        select: { id: true }
+      })
+      if (issuedTopUp) throw createHttpError(409, '异常结算已执行，请在补款单处理后查看结算结果')
 
+      const deductGuaranteeAmount = body.deductGuaranteeAmount === undefined ? locked.deductGuaranteeAmount : yuanToCents(body.deductGuaranteeAmount)
       if (body.status === 'settled') {
+        await assertNoExecutedOriginalResolution(tx, locked.incidentId, locked.id)
+        const responsibilityCap = locked.approvedClaimAmount > 0 ? locked.approvedClaimAmount : locked.claimAmount
+        if (deductGuaranteeAmount > responsibilityCap) {
+          throw createHttpError(409, '保证金扣除金额超过已确认责任金额上限')
+        }
         let currentBalance: number | null = null
 
         if (locked.compensationType === 'wallet_credit' && locked.compensationAmount > 0) {
-          const account = await tx.account.findUnique({
+          const account = await tx.account.update({
             where: { id: locked.accountId },
+            data: { balance: { increment: locked.compensationAmount } },
             select: { balance: true }
           })
-          if (!account) {
-            throw createHttpError(404, 'user not found')
-          }
-          currentBalance = account.balance + locked.compensationAmount
-          await tx.account.update({
-            where: { id: locked.accountId },
-            data: {
-              balance: currentBalance
-            }
-          })
+          currentBalance = account.balance
           const transaction = await createWalletTransaction(tx, {
             accountId: locked.accountId,
             type: 'INCOME',
@@ -357,7 +480,7 @@ export function registerAftersalePatchV1OrdersIncidentsResolutionsByIdStatusRout
             status: 'success',
             amount: locked.compensationAmount,
             balanceAfter: currentBalance,
-            description: `Incident compensation ${locked.resolutionNo}`,
+            description: `租赁异常赔付 ${locked.resolutionNo}`,
             relatedType: 'order_incident_resolution_ledger',
             relatedId: locked.id
           })
@@ -381,117 +504,82 @@ export function registerAftersalePatchV1OrdersIncidentsResolutionsByIdStatusRout
           })
         }
 
-        if (locked.deductGuaranteeAmount > 0) {
-          const guarantee = await tx.orderGuaranteeLedger.findFirst({
+        if (deductGuaranteeAmount > 0) {
+          const guarantees = await tx.orderGuaranteeLedger.findMany({
             where: {
-              orderId: locked.orderId,
-              accountId: locked.accountId,
-              status: {
-                notIn: CLOSED_GUARANTEE_LEDGER_STATUSES as unknown as string[]
-              },
-              frozenAmount: {
-                gte: locked.deductGuaranteeAmount
-              }
+              orderId: locked.orderId, accountId: locked.accountId, frozenAmount: { gt: 0 },
+              guaranteeType: { in: ['rental_deposit', 'violation_deposit'] },
+              status: { notIn: [...CLOSED_GUARANTEE_LEDGER_STATUSES] }
             },
-            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }]
+            orderBy: [{ guaranteeType: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }]
           })
-          if (!guarantee) {
-            throw createHttpError(409, 'active guarantee ledger is not enough for incident deduction')
-          }
-          const walletFreeze = await tx.walletFreezeLedger.findFirst({
-            where: {
-              accountId: locked.accountId,
-              relatedType: 'order_guarantee_ledger',
-              relatedId: guarantee.id
-            }
-          })
-          if (!walletFreeze || walletFreeze.remainingAmount < locked.deductGuaranteeAmount) {
-            throw createHttpError(409, 'active guarantee wallet freeze is not enough for incident deduction')
-          }
-          if (currentBalance === null) {
-            const account = await tx.account.findUnique({
-              where: { id: locked.accountId },
-              select: { balance: true }
+          let topUpAmount = deductGuaranteeAmount
+          for (const guarantee of guarantees) {
+            if (topUpAmount === 0) break
+            const deductionAmount = Math.min(guarantee.frozenAmount, topUpAmount)
+            const nextFrozenAmount = guarantee.frozenAmount - deductionAmount
+            await tx.orderGuaranteeLedger.update({
+              where: { id: guarantee.id },
+              data: {
+                status: nextFrozenAmount > 0 ? 'partially_deducted' : 'deducted',
+                frozenAmount: nextFrozenAmount,
+                deductedAmount: guarantee.deductedAmount + deductionAmount,
+                operationRemark: body.remark ?? null,
+                operatedAt: new Date(),
+                operatedById: request.user.sub
+              }
             })
-            if (!account) {
-              throw createHttpError(404, 'user not found')
-            }
-            currentBalance = account.balance
+            await createFinancialPosting(tx, {
+              postingType: 'guarantee_deduct',
+              direction: 'outbound',
+              amount: deductionAmount,
+              accountId: locked.accountId,
+              orderId: locked.orderId,
+              orderNo: locked.orderNo,
+              relatedType: 'order_guarantee_ledger',
+              relatedId: guarantee.id,
+              channel: 'guarantee_ledger',
+              idempotencyKey: `order_incident_resolution_ledger:${locked.id}:guarantee_deduct:${guarantee.id}`,
+              description: `Incident guarantee deduction ${locked.resolutionNo}`,
+              metadata: {
+                resolutionNo: locked.resolutionNo,
+                guaranteeNo: guarantee.guaranteeNo,
+                guaranteeLedgerId: guarantee.id
+              } as Prisma.InputJsonValue
+            })
+            topUpAmount -= deductionAmount
           }
-          if (currentBalance < locked.deductGuaranteeAmount) {
-            throw createHttpError(409, 'wallet balance is lower than incident guarantee deduction amount')
+          if (topUpAmount > 0) {
+            const existingTopUp = await tx.orderIncidentTopUp.findFirst({ where: { resolutionId: locked.id, status: { in: ['pending', 'paid'] } } })
+            if (!existingTopUp) {
+              await tx.orderIncidentTopUp.create({ data: { topUpNo: `TU${Date.now()}${customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 6)()}`, orderId: locked.orderId, resolutionId: locked.id, orderNo: locked.orderNo, accountId: locked.accountId, amount: topUpAmount, reason: `异常结算保证金不足，需补款 ${centsToYuan(topUpAmount)} 元`, evidence: [], status: 'pending', expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000) } })
+            }
           }
-          currentBalance -= locked.deductGuaranteeAmount
-          await tx.account.update({
-            where: { id: locked.accountId },
-            data: {
-              balance: currentBalance
-            }
-          })
-          const transaction = await createWalletTransaction(tx, {
-            accountId: locked.accountId,
-            type: 'EXPENSE',
-            source: 'GUARANTEE_DEDUCTION',
-            status: 'success',
-            amount: locked.deductGuaranteeAmount,
-            balanceAfter: currentBalance,
-            description: `Incident guarantee deduction ${locked.resolutionNo}`,
-            relatedType: 'order_guarantee_ledger',
-            relatedId: guarantee.id
-          })
-          const nextFrozenAmount = guarantee.frozenAmount - locked.deductGuaranteeAmount
-          const nextDeductedAmount = guarantee.deductedAmount + locked.deductGuaranteeAmount
-          await tx.orderGuaranteeLedger.update({
-            where: { id: guarantee.id },
-            data: {
-              status: nextFrozenAmount > 0 ? 'partially_deducted' : 'deducted',
-              frozenAmount: nextFrozenAmount,
-              deductedAmount: nextDeductedAmount,
-              operationRemark: body.remark ?? null,
-              operatedAt: new Date(),
-              operatedById: request.user.sub
-            }
-          })
-          const nextFreezeRemainingAmount = walletFreeze.remainingAmount - locked.deductGuaranteeAmount
-          await tx.walletFreezeLedger.update({
-            where: { id: walletFreeze.id },
-            data: {
-              status: nextFreezeRemainingAmount > 0 ? 'active' : 'deducted',
-              remainingAmount: nextFreezeRemainingAmount,
-              deductedAmount: walletFreeze.deductedAmount + locked.deductGuaranteeAmount,
-              deductReason: body.remark ?? null,
-              operatedAt: new Date(),
-              operatedById: request.user.sub
-            }
-          })
-          await createFinancialPosting(tx, {
-            postingType: 'guarantee_deduct',
-            direction: 'outbound',
-            amount: locked.deductGuaranteeAmount,
-            accountId: locked.accountId,
-            orderId: locked.orderId,
-            orderNo: locked.orderNo,
-            relatedType: 'order_guarantee_ledger',
-            relatedId: guarantee.id,
-            channel: 'wallet',
-            channelTransactionNo: transaction.id,
-            idempotencyKey: `order_incident_resolution_ledger:${locked.id}:guarantee_deduct:${guarantee.id}`,
-            description: `Incident guarantee deduction ${locked.resolutionNo}`,
-            metadata: {
-              resolutionNo: locked.resolutionNo,
-              guaranteeNo: guarantee.guaranteeNo,
-              walletTransactionId: transaction.id,
-              walletFreezeLedgerId: walletFreeze.id
-            } as Prisma.InputJsonValue
-          })
         }
       }
 
+      const pendingTopUps = await tx.orderIncidentTopUp.count({ where: { resolutionId: id, status: 'pending' } })
+      if (pendingTopUps > 0) {
+        await tx.order.update({ where: { id: locked.orderId }, data: { status: 'settled_pending_payment' } })
+        await tx.orderStatusLog.create({ data: { orderId: locked.orderId, status: 'settled_pending_payment', message: `异常结算 ${locked.resolutionNo} 已扣除可用保证金，待补款 ${pendingTopUps} 笔` } })
+      }
+      if (body.status === 'settled') {
+        await createNotificationMessage(tx, {
+          recipientAccountId: locked.accountId,
+          type: 'rental_incident_settlement',
+          title: pendingTopUps > 0 ? '异常结算待补款' : '异常结算已完成',
+          content: pendingTopUps > 0
+            ? `订单 ${locked.orderNo} 的异常结算已确认，请前往订单详情查看并支付补款。`
+            : `订单 ${locked.orderNo} 的异常结算已完成，请前往订单详情查看。`,
+          metadata: { orderId: locked.orderId, resolutionId: locked.id }
+        })
+      }
       return tx.orderIncidentResolutionLedger.update({
         where: { id },
         data: {
-          status: body.status,
-          settledAt: body.status === 'settled' ? new Date() : locked.settledAt,
+          deductGuaranteeAmount,
+          status: body.status === 'settled' && pendingTopUps > 0 ? 'confirmed' : body.status,
+          settledAt: body.status === 'settled' && pendingTopUps === 0 ? new Date() : locked.settledAt,
           operatedAt: new Date(),
           operatedById: request.user.sub
         },
@@ -507,10 +595,12 @@ export function registerAftersalePatchV1OrdersIncidentsResolutionsByIdStatusRout
       targetId: id,
       reason: body.remark,
       before: {
-        status: existing.status
+        status: existing.status,
+        deductGuaranteeAmount: existing.deductGuaranteeAmount
       } as Prisma.InputJsonValue,
       after: {
-        status: updated.status
+        status: updated.status,
+        deductGuaranteeAmount: updated.deductGuaranteeAmount
       } as Prisma.InputJsonValue,
       metadata: {
         reportNo: existing.reportNo,
@@ -536,12 +626,16 @@ export function registerAftersalePostV1OrdersIncidentsResolutionsByIdClaimCallba
     const amount = yuanToCents(body.approvedClaimAmount)
 
     const updated = await app.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM \`OrderIncidentResolutionLedger\` WHERE id = ${id} FOR UPDATE`
       const existing = await tx.orderIncidentResolutionLedger.findUnique({
         where: { id },
         include: incidentResolutionInclude
       })
       if (!existing) {
         throw createHttpError(404, 'incident resolution ledger not found')
+      }
+      if (!MUTABLE_RESOLUTION_STATUSES.has(existing.status) || existing.claimStatus === 'not_required' || existing.claimAmount <= 0) {
+        throw createHttpError(409, '当前异常结算单不允许人工登记理赔回调')
       }
       if (amount > existing.claimAmount) {
         throw createHttpError(409, 'approved claim amount cannot exceed claim amount')

@@ -131,7 +131,7 @@ async function createArchiveStoreOperatorFixture() {
       roleCode: ARCHIVE_STORE_ROLE.code,
       roleName: ARCHIVE_STORE_ROLE.name,
       roleType: ARCHIVE_STORE_ROLE.type,
-      permissions: ['orders.archive', 'orders.view']
+      permissions: ['orders.archive', 'orders.view', 'orders.detail', 'orders.amount.adjust', 'orders.decision.review']
     }
   })
 
@@ -480,6 +480,55 @@ afterAll(async () => {
 })
 
 describe('admin orders contract', () => {
+  it('rejects out-of-scope PC amount adjustments, inventory decisions and assignments', async () => {
+    const pending = await createArchiveOrderFixture({ status: 'pending' })
+    const ready = await createArchiveOrderFixture({ status: 'ready' })
+    await setArchiveStoreOperatorScope('store_sh_001')
+    const headers = { authorization: `Bearer ${archiveStoreOperatorToken}` }
+    const prefix = '/api/admin/v1/orders'
+    expect((await app.inject({ method: 'PATCH', url: `${prefix}/${pending.id}/amount`, headers,
+      payload: { actualAmount: 2300, reason: '门店改价测试' } })).statusCode).toBe(404)
+    expect((await app.inject({ method: 'POST', url: `${prefix}/${pending.id}/decision`, headers,
+      payload: { action: 'reject', reason: '门店库存测试' } })).statusCode).toBe(404)
+    expect((await app.inject({ method: 'PUT', url: `${prefix}/${ready.id}/fulfillment-assignment`, headers,
+      payload: { vehicleId: 'vehicle_001', assigneeId: archiveStoreOperatorId } })).statusCode).toBe(404)
+    expect(await app.prisma.order.findUniqueOrThrow({ where: { id: pending.id } })).toMatchObject({ status: 'pending', actualAmount: 240000 })
+    expect(await app.prisma.fulfillmentTask.count({ where: { orderId: ready.id } })).toBe(0)
+  })
+
+  it('limits PC cancellation to the order stores for a store operator', async () => {
+    const order = await createArchiveOrderFixture({ status: 'pending' })
+    const detail = () => app.inject({ method: 'GET', url: `/api/admin/v1/orders/${order.orderNo}`,
+      headers: { authorization: `Bearer ${archiveStoreOperatorToken}` } })
+    const cancel = () => app.inject({ method: 'POST', url: `/api/admin/v1/orders/${order.orderNo}/cancel`,
+      headers: { authorization: `Bearer ${archiveStoreOperatorToken}` }, payload: { reason: '门店范围测试' } })
+    await setArchiveStoreOperatorScope('store_sh_001')
+    expect((await detail()).statusCode).toBe(404)
+    expect((await cancel()).statusCode).toBe(404)
+    expect((await app.prisma.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe('pending')
+    await setArchiveStoreOperatorScope('store_hz_001')
+    expect((await detail()).statusCode).toBe(200)
+    expect((await cancel()).statusCode).toBe(200)
+    expect((await app.prisma.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe('cancelled')
+  })
+
+  it('gates PC cancellation by rental status and allows retry without changing the outcome', async () => {
+    const cancel = (id: string) => app.inject({
+      method: 'POST', url: `/api/admin/v1/orders/${id}/cancel`,
+      headers: { authorization: `Bearer ${adminToken}` }, payload: { reason: '管理端取消门禁检查' }
+    })
+    for (const status of ['in_use', 'suspended', 'settled_pending_payment', 'completed', 'refunded', 'unknown_fixture']) {
+      const order = await createArchiveOrderFixture({ status })
+      expect((await cancel(order.id)).statusCode, status).toBe(409)
+      expect((await app.prisma.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe(status)
+      expect(await app.prisma.orderCancellationSettlement.count({ where: { orderId: order.id } })).toBe(0)
+    }
+    const order = await createArchiveOrderFixture({ status: 'pending' })
+    expect((await cancel(order.orderNo)).json().data).toMatchObject({ status: 'cancelled', orderNo: order.orderNo })
+    expect((await cancel(order.id)).json().data).toMatchObject({ status: 'cancelled', orderNo: order.orderNo })
+    expect(await app.prisma.paymentRefund.count({ where: { orderId: order.id } })).toBe(0)
+  })
+
   it('rejects admin physical deletion before looking up the order', async () => {
     const order = await app.prisma.order.create({
       data: {
@@ -660,34 +709,17 @@ describe('admin orders contract', () => {
     }
   })
 
-  it('rejects active order archive without changing the order audit or transaction children', async () => {
-    const order = await createArchiveOrderFixture({
-      status: 'in_use',
-      withChildren: true
-    })
+  it('rejects nonterminal and unknown order archive without changing audit or transaction children', async () => {
+    const order = await createArchiveOrderFixture({ status: 'in_use', withChildren: true })
     const childrenBefore = await snapshotArchiveProtectedChildren(order.id, order.orderNo)
-
-    const response = await postArchive(order.id, { reason: 'active order must stay active' })
-
-    expect(response.statusCode).toBe(409)
-    await expect(app.prisma.order.findUnique({
-      where: { id: order.id },
-      select: {
-        status: true,
-        archivedAt: true,
-        archivedById: true,
-        archiveReason: true
-      }
-    })).resolves.toEqual({
-      status: 'in_use',
-      archivedAt: null,
-      archivedById: null,
-      archiveReason: null
-    })
-    await expect(app.prisma.adminAuditLog.count({
-      where: { targetType: 'order', targetId: order.id }
-    })).resolves.toBe(0)
-    await expect(snapshotArchiveProtectedChildren(order.id, order.orderNo)).resolves.toEqual(childrenBefore)
+    for (const status of ['pending', 'paid', 'confirmed', 'ready', 'in_use', 'suspended', 'settled_pending_payment', 'unknown_fixture']) {
+      const before = await app.prisma.order.update({ where: { id: order.id }, data: { status } })
+      const response = await postArchive(order.id, { reason: '非终态归档门禁测试' })
+      expect(response.statusCode, `${status}: ${response.body}`).toBe(409)
+      expect(await app.prisma.order.findUniqueOrThrow({ where: { id: order.id } })).toEqual(before)
+      await expect(app.prisma.adminAuditLog.count({ where: { targetType: 'order', targetId: order.id } })).resolves.toBe(0)
+      await expect(snapshotArchiveProtectedChildren(order.id, order.orderNo)).resolves.toEqual(childrenBefore)
+    }
   })
 
   it('keeps archive and unarchive idempotent while preserving the first archive snapshot', async () => {
@@ -1102,15 +1134,27 @@ describe('admin orders contract', () => {
         status: 'pending'
       }
     })
-    await app.prisma.transferProof.create({
+    const submittedProof = await app.prisma.transferProof.create({
       data: {
         paymentId: payment.id,
         orderNo: pending.orderNo,
-        assetIds: [],
+        assetIds: ['submitted-proof-asset'],
+        remark: '柜台转账回单',
         reviewStatus: 'pending',
         createdAt: new Date('2026-07-05T08:00:00.000Z')
       }
     })
+    const proofDetailResponse = await app.inject({
+      method: 'GET',
+      url: `/api/admin/v1/orders/${pending.orderNo}`,
+      headers: { authorization: `Bearer ${adminToken}` }
+    })
+    expect(proofDetailResponse.statusCode).toBe(200)
+    expect(proofDetailResponse.json().data.transferProofs).toContainEqual(expect.objectContaining({
+      id: submittedProof.id,
+      assetIds: ['submitted-proof-asset'],
+      remark: '柜台转账回单'
+    }))
     await app.prisma.orderIncidentReport.create({
       data: {
         orderId: aftersale.id,
@@ -1301,5 +1345,101 @@ describe('admin orders contract', () => {
       orderNo: earliestProofOrder.orderNo,
       dueAt: '2026-01-01T08:00:00.000Z'
     })
+  })
+
+  it('allocates a price decrease to the original payments without exceeding each payment', async () => {
+    const order = await createArchiveOrderFixture({ status: 'paid' })
+    const payments = await Promise.all([['wechat', 60000], ['alipay', 180000]].map(([method, amount], index) => app.prisma.payment.create({ data: {
+      orderId: order.id, orderNo: order.orderNo, paymentNo: `${order.orderNo}-price-${index}`, paymentMethod: String(method), amount: Number(amount), status: 'success', updatedAt: new Date(2026, 9, 1, 12 - index)
+    } })))
+    const adjust = (actualAmount: number) => app.inject({ method: 'PATCH', url: `/api/admin/v1/orders/${order.id}/amount`, headers: { authorization: `Bearer ${adminToken}` }, payload: { actualAmount, reason: '已支付订单调价验证' } })
+    const response = await adjust(1200)
+    expect(response.statusCode, response.body).toBe(200)
+    expect(response.json().data.refundAmount).toBe(1200)
+    const refunds = await app.prisma.paymentRefund.findMany({ where: { orderId: order.id }, select: { paymentId: true, amount: true, status: true } })
+    expect(refunds).toHaveLength(2)
+    expect(refunds).toEqual(expect.arrayContaining(payments.map(payment => ({ paymentId: payment.id, amount: 60000, status: 'pending' }))))
+    const detail = await app.inject({ url: `/api/admin/v1/orders/${order.id}`, headers: { authorization: `Bearer ${adminToken}` } })
+    expect(detail.statusCode, detail.body).toBe(200)
+    expect(detail.json().data.refundSummary).toMatchObject({ totalAmount: 1200, processingAmount: 1200, succeededAmount: 0, items: [expect.objectContaining({ amount: 600, status: 'pending' }), expect.objectContaining({ amount: 600, status: 'pending' })] })
+    expect((await adjust(1300)).statusCode).toBe(409)
+    await expect(app.prisma.order.findUnique({ where: { id: order.id } })).resolves.toMatchObject({ actualAmount: 120000 })
+  })
+
+  it('only permits additional-charge creation while the rental is in use', async () => {
+    for (const status of ['pending', 'paid', 'confirmed', 'ready', 'suspended', 'settled_pending_payment', 'completed', 'cancelled', 'unknown_fixture']) {
+      const order = await createArchiveOrderFixture({ status })
+      const response = await app.inject({
+        method: 'POST', url: `/api/admin/v1/orders/${order.id}/additional-charges`,
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: { amountCents: 1200, reason: '附加费用状态门禁测试' }
+      })
+      expect(response.statusCode, `${status}: ${response.body}`).toBe(409)
+      expect(await app.prisma.order.findUniqueOrThrow({ where: { id: order.id } })).toEqual(order)
+      expect(await app.prisma.rentalAdditionalCharge.count({ where: { orderId: order.id } })).toBe(0)
+    }
+  })
+
+  it('rejects inventory decisions outside the review stage without changing the order or pickup tasks', async () => {
+    for (const status of ['ready', 'in_use', 'suspended', 'settled_pending_payment', 'completed', 'cancelled', 'unknown_fixture']) {
+      const fixture = await createArchiveOrderFixture({ status })
+      const order = await app.prisma.order.update({ where: { id: fixture.id }, data: { inventoryDecisionStatus: 'pending' } })
+      const tasks = await app.prisma.fulfillmentTask.count({ where: { orderId: order.id } })
+      for (const action of ['approve', 'reject']) {
+        const response = await app.inject({
+          method: 'POST', url: `/api/admin/v1/orders/${order.id}/decision`,
+          headers: { authorization: `Bearer ${adminToken}` },
+          payload: { action, reason: '库存状态门禁核验' }
+        })
+        expect(response.statusCode, `${status} / ${action}: ${response.body}`).toBe(409)
+        expect(await app.prisma.order.findUniqueOrThrow({ where: { id: order.id } })).toEqual(order)
+        expect(await app.prisma.fulfillmentTask.count({ where: { orderId: order.id } })).toBe(tasks)
+      }
+    }
+  })
+
+  it('enforces the current rental amount-adjustment stage matrix', async () => {
+    const pending = await createArchiveOrderFixture({ status: 'pending' })
+    const pendingResponse = await app.inject({
+      method: 'PATCH',
+      url: `/api/admin/v1/orders/${pending.id}/amount`,
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { actualAmount: 9000, reason: '待支付阶段调整' }
+    })
+    expect(pendingResponse.statusCode, pendingResponse.body).toBe(200)
+
+    const paid = await createArchiveOrderFixture({ status: 'paid' })
+    const paidResponse = await app.inject({
+      method: 'PATCH',
+      url: `/api/admin/v1/orders/${paid.id}/amount`,
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { actualAmount: 8800, reason: '已支付阶段调整并原路核算差额' }
+    })
+    expect(paidResponse.statusCode, paidResponse.body).toBe(200)
+
+    for (const status of ['pending', 'paid']) {
+      const rejected = await createArchiveOrderFixture({ status })
+      await app.prisma.order.update({ where: { id: rejected.id }, data: { inventoryDecisionStatus: 'rejected' } })
+      const response = await app.inject({ method: 'PATCH', url: `/api/admin/v1/orders/${rejected.id}/amount`,
+        headers: { authorization: `Bearer ${adminToken}` }, payload: { actualAmount: 2300, reason: '库存拒绝门禁核验' } })
+      expect(response.statusCode).toBe(409)
+      expect(await app.prisma.order.findUniqueOrThrow({ where: { id: rejected.id } })).toMatchObject({
+        actualAmount: rejected.actualAmount, pricingVersion: rejected.pricingVersion
+      })
+    }
+
+    for (const status of ['ready', 'in_use', 'suspended', 'settled_pending_payment', 'completed', 'cancelled', 'unknown_fixture']) {
+      const order = await createArchiveOrderFixture({ status })
+      const response = await app.inject({
+        method: 'PATCH',
+        url: `/api/admin/v1/orders/${order.id}/amount`,
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: { actualAmount: 9000, reason: `${status} 阶段不允许改价` }
+      })
+      expect(response.statusCode, `${status}: ${response.body}`).toBe(409)
+      expect(await app.prisma.order.findUniqueOrThrow({ where: { id: order.id } })).toMatchObject({
+        status, actualAmount: order.actualAmount
+      })
+    }
   })
 })

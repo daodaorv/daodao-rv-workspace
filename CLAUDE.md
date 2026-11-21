@@ -33,3 +33,17 @@ npm run typecheck
 `npm test` is the full verification gate. Before running it, confirm `TEST_DATABASE_URL` and the HTTP test backend both target the same isolated `*_test` database; never run write-capable contract tests against the development backend. If isolation is unavailable, report the unrun gate.
 
 Do not reintroduce the old public `node:24-alpine` Docker default. The backend build uses the local alias configured through `BACKEND_BASE_IMAGE`.
+
+## Agent skills
+
+### Issue tracker
+
+Issues and specs live in GitHub Issues; use the `gh` CLI. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Use `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, and `wontfix`. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+This is a single-context repository. See `docs/agents/domain.md`.

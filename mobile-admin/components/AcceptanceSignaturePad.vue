@@ -16,7 +16,7 @@ const instance=getCurrentInstance()
 const canvasId='signature-'+instance.uid
 const strokes=ref([]),confirmed=ref(false),busy=ref(false),error=ref('')
 let ctx=null,width=0,height=0,current=null
-onMounted(()=>{uni.createSelectorQuery().in(instance.proxy).select('#'+canvasId).boundingClientRect(rect=>{if(rect){width=rect.width;height=rect.height;ctx=uni.createCanvasContext(canvasId,instance.proxy);ctx.setStrokeStyle('#17324d');ctx.setLineWidth(2)}}).exec()})
+onMounted(()=>{uni.createSelectorQuery().in(instance.proxy).select('#'+canvasId).boundingClientRect(rect=>{if(rect&&!Array.isArray(rect)){width=rect.width;height=rect.height;ctx=uni.createCanvasContext(canvasId,instance.proxy);ctx.setStrokeStyle('#17324d');ctx.setLineWidth(2)}}).exec()})
 function point(e){const touch=e.touches?.[0];if(!touch||!width||!height)return null;return{x:Math.max(0,Math.min(1,touch.x/width)),y:Math.max(0,Math.min(1,touch.y/height))}}
 function start(e){if(busy.value)return;const p=point(e);if(!p)return;current=[p];strokes.value.push(current)}
 function move(e){if(!current||busy.value)return;const p=point(e);if(!p)return;const last=current[current.length-1];current.push(p);ctx.beginPath();ctx.moveTo(last.x*width,last.y*height);ctx.lineTo(p.x*width,p.y*height);ctx.stroke();ctx.draw(true)}

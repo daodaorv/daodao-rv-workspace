@@ -19,7 +19,10 @@ test('order and task helpers map canonical status objects and fallback labels', 
   assert.equal(getOrderStatusCode('ready'), 'ready')
   assert.equal(getOrderStatusCode({ status: 'in_use' }), 'in_use')
   assert.equal(getOrderStatusCode({ status: { code: 'completed', name: '已完成' } }), 'completed')
-  assert.equal(getOrderStatusName({ status: { code: 'ready', name: '待取车' } }), '待取车')
+  assert.equal(getOrderStatusName({ status: { code: 'ready', name: '待取车' } }), '已确认，待取车')
+  assert.equal(getOrderStatusName(' SUSPENDED '), '还车异常处理中')
+  assert.equal(getOrderStatusName('settled_pending_payment'), '异常费用待补款')
+  assert.equal(getOrderStatusName({ status: { code: 'constructor', name: 'Raw label' } }), '未知状态')
   assert.equal(getOrderStatusName({ status: 'cancelled' }), '已取消')
 
   assert.equal(getTaskStatusCode({ status: { code: 'pending', name: '待接单' } }), 'pending')
@@ -36,6 +39,8 @@ test('task type helpers map incident work-order task labels', () => {
   assert.equal(getTaskTypeName('cleaning'), '整备清洁')
   assert.equal(getTaskTypeName('maintenance'), '维修保养')
   assert.equal(getTaskTypeName('inspection'), '巡检记录')
+  assert.equal(getTaskTypeName('future_task'), '任务类型待核查')
+  assert.equal(getTaskTypeName('constructor'), '任务类型待核查')
 })
 
 test('task status and type helpers normalize padded or malformed backend codes', () => {
@@ -44,7 +49,12 @@ test('task status and type helpers normalize padded or malformed backend codes',
   assert.equal(getTaskStatusCode({ status: { code: ' completed ', name: 'Done' } }), 'completed')
   assert.equal(getTaskStatusCode({ status: { code: 123, name: 'Bad code' } }), '')
   assert.equal(getTaskStatusName({ status: ' in_progress ' }), '处理中')
+  assert.equal(getTaskStatusName(' IN_PROGRESS '), '处理中')
+  assert.equal(getTaskStatusName({ status: 'constructor' }), '任务状态待核查')
+  assert.equal(getTaskStatusName({ status: { code: 'new_state', name: 'new_state' } }), '任务状态待核查')
+  assert.equal(getTaskStatusName({ status: { code: 'new_state', name: '待现场处理' } }), '待现场处理')
   assert.equal(getTaskTypeName({ taskType: ' hosting_verify ' }), '自有车现场核验')
+  assert.equal(typeof getTaskTypeName('constructor'), 'string')
   assert.equal(getTaskTypeName(123), '--')
 })
 

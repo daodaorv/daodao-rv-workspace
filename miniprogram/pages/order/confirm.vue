@@ -144,10 +144,10 @@
 				</view>
 			</view>
 
-			<!-- 保险方案 -->
-			<view class="section">
-				<view class="section-title">选择保险方案</view>
-				<view class="insurance-list">
+			<!-- 费用中心四大收费板块 -->
+			<view v-for="group in serviceFeeGroups" :key="group.type" class="section">
+				<view class="section-title">{{ group.label }}</view>
+				<view v-if="group.type === '保障服务'" class="insurance-list">
 					<view 
 						v-for="(plan, index) in insurancePlans" 
 						:key="index"
@@ -179,17 +179,12 @@
 						</view>
 					</view>
 				</view>
-			</view>
-
-			<!-- 附加服务 -->
-			<view class="section">
-				<view class="section-title">附加服务(可选)</view>
 				<view class="services-list">
 					<view 
-						v-for="(service, index) in additionalServices" 
-						:key="index"
+						v-for="service in group.items"
+						:key="service.id"
 						class="service-item"
-						@tap="toggleService(index)"
+						@tap="toggleService(service.id)"
 					>
 						<view class="service-select">
 							<u-icon 
@@ -217,20 +212,6 @@
 			<!-- 租车人资料 -->
 			<view class="section renter-section">
 				<view class="section-title">租车人资料</view>
-				<view class="contact-selector">
-					<view class="selector-left">
-						<u-icon name="server-man" size="20" color="#FF9F29"></u-icon>
-						<text class="selector-label">常用联系人</text>
-					</view>
-					<view class="selector-action" @tap="openContactSelector">
-						<text class="action-text">{{ contactDisplayText }}</text>
-						<u-icon name="arrow-right" size="16" color="#999"></u-icon>
-					</view>
-				</view>
-				<view class="contact-helper">
-					<text class="helper-link" @tap="goToContactManage">管理常用联系人</text>
-					<text class="helper-tip">首次手动填写将自动保存</text>
-				</view>
 				<view class="renter-form">
 					<view class="form-item">
 						<text class="form-label">租车人姓名</text>
@@ -238,7 +219,6 @@
 							v-model="renterForm.name"
 							placeholder="请输入真实姓名"
 							clearable
-							@input="onRenterFieldInput"
 						></u-input>
 					</view>
 					<view class="form-item">
@@ -249,17 +229,6 @@
 							type="number"
 							maxlength="11"
 							clearable
-							@input="onRenterFieldInput"
-						></u-input>
-					</view>
-					<view class="form-item">
-						<text class="form-label">驾驶证号</text>
-						<u-input
-							v-model="renterForm.driverLicenseNo"
-							placeholder="请输入驾驶证号码"
-							maxlength="20"
-							clearable
-							@input="onRenterFieldInput"
 						></u-input>
 					</view>
 				</view>
@@ -307,6 +276,15 @@
 					</view>
 				</view>
 			</view>
+			<view class="ocr-status" v-if="renterForm.driverLicenseFront && renterForm.driverLicenseBack">
+				<text v-if="ocrLoading">正在识别驾驶证…</text>
+				<template v-else-if="ocrResult">
+					<text>识别成功：{{ ocrResult.maskedNumber }} · {{ ocrResult.carClass }} · 有效期{{ ocrResult.validTo === '长期' ? '：长期' : `至 ${ocrResult.validTo}` }}</text>
+					<text v-if="ocrResult.name !== renterForm.name.trim()" class="ocr-error">识别姓名与租车人姓名不一致，请核对或重拍</text>
+				</template>
+				<text v-else class="ocr-error">{{ ocrError || '等待识别驾驶证' }}</text>
+				<text v-if="!ocrLoading && !ocrResult" class="op-link" @tap="recognizeLicense">重新识别</text>
+			</view>
 
 			<!-- 租车须知 -->
 			<view class="section notice-section">
@@ -349,7 +327,10 @@
 				<!-- 节省金额提示 -->
 				<view v-if="selectedCoupon" class="savings-tip">
 					<u-icon name="checkbox-mark" size="16" color="#52C41A"></u-icon>
-					<text class="savings-text">已为您节省 ¥{{ couponDiscount }}</text>
+					<text v-if="selectedCoupon.couponKind === 'daily_rental_day'" class="savings-text">
+						可抵扣{{ getApplicableRentalCouponDays(rentalDays, selectedCoupon.usableDays, selectedCoupon.remainingUnits) }}个租赁日
+					</text>
+					<text v-else class="savings-text">已为您节省 ¥{{ couponDiscount }}</text>
 				</view>
 			</view>
 
@@ -361,24 +342,24 @@
 						<text class="detail-label">租金({{ rentalDays }}天 × ¥{{ orderData.dailyPrice }})</text>
 						<text class="detail-value">¥{{ basePrice }}</text>
 					</view>
-					<view class="detail-row">
-						<text class="detail-label">保险费用</text>
-						<text class="detail-value">¥{{ insurancePrice }}</text>
-					</view>
-					<view v-if="servicesPrice > 0" class="detail-row">
-						<text class="detail-label">附加服务</text>
-						<text class="detail-value">¥{{ servicesPrice }}</text>
-					</view>
-					<view v-if="remoteReturnFee > 0" class="detail-row">
-						<text class="detail-label">异地还车费({{ orderData.pickupStore }}→{{ orderData.returnStore }} 约{{ remoteReturnDistance }}km)</text>
-						<text class="detail-value">¥{{ remoteReturnFee }}</text>
+					<view v-for="group in feeAmountGroups" :key="group.type" class="detail-row">
+						<text class="detail-label">{{ group.type }}</text>
+						<text class="detail-value">¥{{ group.amount.toFixed(2) }}</text>
 					</view>
 					<view v-if="!isSpecialOffer && selectedCoupon" class="detail-row discount">
 						<text class="detail-label">优惠券抵扣</text>
 						<text class="detail-value">-¥{{ couponDiscount }}</text>
 					</view>
+					<view v-if="Number(serverPriceDetail?.vehicleDepositAmount ?? 0) > 0" class="detail-row">
+						<text class="detail-label">车辆保证金</text>
+						<text class="detail-value">¥{{ Number(serverPriceDetail?.vehicleDepositAmount ?? 0).toFixed(2) }}</text>
+					</view>
+					<view v-if="Number(serverPriceDetail?.violationDepositAmount ?? 0) > 0" class="detail-row">
+						<text class="detail-label">违章保证金</text>
+						<text class="detail-value">¥{{ Number(serverPriceDetail?.violationDepositAmount ?? 0).toFixed(2) }}</text>
+					</view>
 					<view class="detail-row total">
-						<text class="detail-label">合计</text>
+						<text class="detail-label">租赁费用合计（不含保证金）</text>
 						<text class="detail-value">¥{{ totalPrice }}</text>
 					</view>
 				</view>
@@ -443,45 +424,39 @@
 			</view>
 		</view>
 
-		<u-action-sheet
-			:show="contactSheetVisible"
-			:actions="contactActions"
-			title="选择常用联系人"
-			@select="handleContactSelect"
-			@close="contactSheetVisible = false"
-		></u-action-sheet>
-
 		<!-- 底部操作栏 -->
 		<view class="bottom-bar">
 			<view class="total-info">
 				<text class="total-label">总计</text>
 				<view class="total-price">
-					<text class="currency">¥</text>
+					<text v-if="serverPriceDetail" class="currency">¥</text>
 					<text class="price">{{ quoteLoading ? '计算中' : serverPriceDetail ? totalPrice : '待试算' }}</text>
 				</view>
+				<text v-if="quoteError" class="quote-error">{{ quoteError }}</text>
 			</view>
-			<button class="submit-btn" :disabled="quoteLoading || isSubmitting" @tap="handleSubmit">提交订单</button>
+			<button class="submit-btn" :disabled="quoteLoading || isSubmitting || !!quoteError || !serverPriceDetail || !noticeAvailable" @tap="handleSubmit">提交订单</button>
 		</view>
 	</view>
 </template>
 
 <script setup lang="ts">
 import { renderRichContent } from '@/utils/rich-content'
+import { getApplicableRentalCouponDays } from '@/utils/coupon';
 import { getVehicleTypeLabel } from '@/types/vehicle-types';
 import { logger } from '@/utils/logger';
 import { ref, computed, watch, onUnmounted } from 'vue';
 import { onLoad, onShow } from '@dcloudio/uni-app';
-import { storeToRefs } from 'pinia';
 import { requireLogin, isLoggedIn, buildRedirectUrl } from '@/utils/auth';
 import { calculatePrice, createOrder } from '@/api/order';
 
 import type { PriceDetail } from '@/types/order';
-import { useContactStore } from '@/stores/contact';
 import { getRentalRules } from '@/api/rules';
+import { canAgreeToRentalNotice } from './rental-notice';
+import { getRentalFeeGroup, rentalFeeGroupsForDisplay } from './rental-fee-display';
 import type { RentalRuleResponse } from '@/api/rules';
 import { uploadDriverLicenseImage } from '@/api/upload';
-import { downloadPrivateAsset } from '@/utils/private-media';
-import { resolveImageUrl, resolveVehicleImageUrl } from '@/utils/image-url';
+import { recognizeDriverLicense, type DriverLicenseOcrResult } from '@/api/driver-license';
+import { resolveVehicleImageUrl } from '@/utils/image-url';
 import { createSpecialOfferOrder, getSpecialOfferDetail, calculateSpecialOfferQuote } from '@/api/special-offer';
 import { getCustomerValueFees, type CustomerValueFeeOption } from '@/api/value-fees';
 import { buildFeeSelections } from '@/utils/value-fee-contract';
@@ -604,22 +579,21 @@ const getStoreIdByName = (storeName: string): string | null => {
 	return STORE_NAME_TO_ID[storeName] || null;
 };
 
-const contactStore = useContactStore();
-const { contactList } = storeToRefs(contactStore);
 type LicenseSide = 'front' | 'back';
 
 const renterForm = ref({
 	name: '',
 	phone: '',
-	driverLicenseNo: '',
 	driverLicenseFront: '',
 	driverLicenseBack: ''
 });
 const licensePreview = ref<Record<LicenseSide, string>>({ front: '', back: '' });
-const selectedContactId = ref('');
-const contactSheetVisible = ref(false);
-const contactLoading = ref(false);
+const ocrLoading = ref(false);
+const ocrResult = ref<DriverLicenseOcrResult | null>(null);
+const ocrError = ref('');
+let ocrRequestId = 0;
 const licenseUploading = ref<Record<LicenseSide, boolean>>({ front: false, back: false });
+const licenseUploadVersion: Record<LicenseSide, number> = { front: 0, back: 0 };
 const rentalNotice = ref<RentalRuleResponse>({
 	productType: 'vehicle',
 	version: '',
@@ -627,6 +601,11 @@ const rentalNotice = ref<RentalRuleResponse>({
 });
 const noticesLoading = ref(false);
 const noticeAgreed = ref(false);
+const noticeAvailable = computed(() => canAgreeToRentalNotice(
+	rentalNotice.value,
+	isSpecialOffer.value ? 'special-offer' : 'vehicle',
+	noticesLoading.value
+));
 const noticePopupVisible = ref(false);
 const licenseFields: Array<{ type: LicenseSide; label: string; placeholder: string }> = [
 	{ type: 'front', label: '驾驶证正面', placeholder: '上传驾驶证正面' },
@@ -634,78 +613,37 @@ const licenseFields: Array<{ type: LicenseSide; label: string; placeholder: stri
 ] ;
 
 // 保险方案
-const insurancePlans = ref([
-	{
-		code: 'basic',
-		name: '基础险',
-		price: 50,
-		description: '第三者责任险,保障第三方人身和财产损失'
-	},
-	{
-		code: 'standard',
-		name: '标准险',
-		price: 80,
-		description: '基础险+车辆损失险(80%赔付),更全面的保障'
-	},
-	{
-		code: 'comprehensive',
-		name: '全险',
-		price: 120,
-		description: '标准险+车辆损失险(100%赔付)+驾意险,无忧出行'
-	}
-]);
+const insurancePlans = ref<Array<{ code: string; name: string; price: number; description: string }>>([]);
 
 const selectedInsurance = ref(0); // 默认选择基础险
 
 // 附加服务
-const additionalServices = ref([
-	{
-		id: 'gps_navigation',
-		name: 'GPS导航',
-		price: 20,
-		unit: '天',
-		selected: false,
-		description: '便携导航设备，支持最新地图与离线路线兜底。'
-	},
-	{
-		id: 'child_seat',
-		name: '儿童安全座椅',
-		price: 30,
-		unit: '天',
-		selected: false,
-		description: '适合 9-18kg 儿童使用的认证安全座椅，配备快速锁扣。'
-	},
-	{
-		id: 'vehicle_wifi',
-		name: '车载WiFi',
-		price: 15,
-		unit: '天',
-		selected: false,
-		description: '车载 Wi-Fi 热点，最多支持 5 台设备同时连接。'
-	},
-	{
-		id: 'cross_city_return',
-		name: '异地还车',
-		price: 500,
-		unit: '次',
-		selected: false,
-		description: '支持在其他城市还车，并由门店安排车辆调度。'
+const additionalServices = ref<Array<{ id: string; name: string; price: number; unit: string; selected: boolean; description: string; feeType?: string }>>([]);
+const serviceFeeGroups = computed(() => {
+	const groups = new Map<string, typeof additionalServices.value>()
+	for (const item of additionalServices.value) {
+		const type = getRentalFeeGroup(item.feeType)
+		if (!groups.has(type)) groups.set(type, [])
+		groups.get(type)!.push(item)
 	}
-]);
+	return rentalFeeGroupsForDisplay.map(type => ({ type, label: type, items: groups.get(type) || [] }))
+})
 
 const loadCustomerFeeOptions = async () => {
 	feeCatalogError.value = '';
 	try {
 		const response = await getCustomerValueFees('rental', 'rental', { storeId: orderData.value.pickupStoreId || undefined, resourceType: 'vehicle', resourceId: orderData.value.vehicleId || undefined });
 		customerFeeOptions.value = response.data;
-		const insurance = response.data.filter(item => item.feeType.toLowerCase().includes('insurance'));
-		const services = response.data.filter(item => !item.feeType.toLowerCase().includes('insurance'));
+		const insurance = response.data.filter(item => item.feeType === '保障服务');
+		const services = response.data.filter(item => item.feeType !== '保障服务');
 		if (insurance.length) {
 			insurancePlans.value = insurance.map(item => ({ code: item.feeId, name: item.name, price: item.price || 0, description: item.description || '' }));
 			selectedInsurance.value = Math.max(0, insurance.findIndex(item => item.defaultSelected || item.required));
 		}
-		additionalServices.value = services.map(item => ({ id: item.feeId, name: item.name, price: item.price || 0, unit: item.pricingUnit === 'per_day' ? '天' : item.pricingUnit === 'per_night' ? '晚' : item.pricingUnit === 'per_person' ? '人' : '次', selected: item.defaultSelected || item.required, description: item.description || '' }));
+		additionalServices.value = services.map(item => ({ id: item.feeId, name: item.name, price: item.price || 0, unit: item.unitLabel || (item.pricingUnit === 'per_day' ? '天' : item.pricingUnit === 'per_night' ? '晚' : item.pricingUnit === 'per_person' ? '人' : '次'), selected: item.defaultSelected || item.required, description: item.description || '', feeType: item.feeType }));
 	} catch (error) {
+		insurancePlans.value = [];
+		additionalServices.value = [];
 		feeCatalogError.value = '费用目录加载失败，请稍后重试';
 		logger.warn(feeCatalogError.value, error);
 	}
@@ -713,6 +651,7 @@ const loadCustomerFeeOptions = async () => {
 
 // 优惠券
 const selectedCoupon = ref<any>(null);
+
 // 详情弹窗
 const detailPopup = ref({
 	visible: false,
@@ -722,6 +661,7 @@ const detailPopup = ref({
 });
 const serverPriceDetail = ref<PriceDetail | null>(null);
 const quoteLoading = ref(false);
+const quoteError = ref('');
 let quoteRequestId = 0;
 const quotedAmounts = computed(() => getRentalQuoteAmounts(serverPriceDetail.value));
 
@@ -743,14 +683,19 @@ const basePrice = computed(() => {
 	return quotedAmounts.value.rentalFee;
 });
 
-// 计算保险费用
-const insurancePrice = computed(() => {
-	return quotedAmounts.value.insuranceFee;
-});
-
-// 计算附加服务费用
-const servicesPrice = computed(() => {
-	return quotedAmounts.value.serviceFee;
+const feeAmountGroups = computed(() => {
+	const quote = serverPriceDetail.value;
+	const amounts = new Map(rentalFeeGroupsForDisplay.map(type => [type, 0]));
+	for (const item of quote?.valueFees || []) {
+		const type = getRentalFeeGroup(item.feeType);
+		amounts.set(type, amounts.get(type)! + item.amountCents / 100);
+	}
+	amounts.set('门店服务', amounts.get('门店服务')! + (quote?.storeServiceFee || 0) + (quote?.crossStoreReturnFee || 0));
+	if (!quote?.valueFees?.length && quote) {
+		amounts.set('保障服务', quote.insuranceFee || 0);
+		amounts.set('其他服务', quote.serviceFee || 0);
+	}
+	return Array.from(amounts, ([type, amount]) => ({ type, amount }));
 });
 
 const selectedAdditionalServices = computed(() => {
@@ -775,26 +720,6 @@ const selectedFeeSelections = computed(() => buildFeeSelections([
 	}))
 ]));
 
-// 计算异地还车距离(公里)
-const remoteReturnDistance = computed(() => {
-	// 特惠套餐不支持异地还车
-	if (isSpecialOffer.value) {
-		return 0;
-	}
-
-	// 如果不是异地还车,返回0
-	if (!orderData.value.isDifferentLocation) {
-		return 0;
-	}
-
-	return serverPriceDetail.value?.crossStoreReturnDistanceKm ?? 0;
-});
-
-// 计算异地还车费用
-const remoteReturnFee = computed(() => {
-	return serverPriceDetail.value?.crossStoreReturnFee ?? 0;
-});
-
 // 计算优惠券抵扣
 const couponDiscount = computed(() => {
 	return quotedAmounts.value.couponDiscount;
@@ -803,30 +728,6 @@ const couponDiscount = computed(() => {
 // 计算总价
 const totalPrice = computed(() => {
 	return quotedAmounts.value.payableAmount;
-});
-
-const contactActions = computed(() => {
-	return contactList.value.map((item: any) => ({
-		name: item.name || '未命名联系人',
-		subname: item.phone,
-		id: item.id
-	}));
-});
-
-const contactDisplayText = computed(() => {
-	if (contactLoading.value) {
-		return '联系人加载中...';
-	}
-	if (selectedContactId.value) {
-		const target = contactList.value.find((item: any) => item.id === selectedContactId.value);
-		if (target) {
-			return `${target.name} · ${formatPhone(target.phone)}`;
-		}
-	}
-	if (renterForm.value.name || renterForm.value.phone) {
-		return '使用自定义信息';
-	}
-	return contactList.value.length > 0 ? '请选择联系人' : '暂无联系人';
 });
 
 // 自动计算还车时间（特惠套餐）
@@ -859,126 +760,45 @@ watch(() => isSpecialOffer.value, (val) => {
 	}
 });
 
-watch(contactList, () => {
-	tryPrefillFromContacts();
-});
-
-const formatPhone = (phone?: string) => {
-	if (!phone) return '无手机号';
-	return phone.replace(/^(\d{3})\d{4}(\d{4})$/, '$1****$2');
-};
-
 const resetRenterForm = () => {
 	renterForm.value = {
 		name: '',
 		phone: '',
-		driverLicenseNo: '',
 		driverLicenseFront: '',
 		driverLicenseBack: ''
 	};
-	selectedContactId.value = '';
 	licensePreview.value = { front: '', back: '' };
+	clearOcrResult();
 };
 
-const resolveLicensePreviewUrl = (url: string) => resolveImageUrl(url, '/static/empty-contacts.png');
-
-const applyContactToForm = (contact: any) => {
-	if (!contact) return;
-	renterForm.value = {
-		name: contact.name || '',
-		phone: contact.phone || '',
-		driverLicenseNo: contact.driverLicenseNo || '',
-		driverLicenseFront: contact.driverLicenseFront || '',
-		driverLicenseBack: contact.driverLicenseBack || ''
-	};
-	selectedContactId.value = contact.id || '';
-	syncLicensePreview();
+const clearOcrResult = () => {
+	ocrRequestId += 1;
+	ocrResult.value = null;
+	ocrError.value = '';
+	ocrLoading.value = false;
 };
 
-const tryPrefillFromContacts = () => {
-	if (
-		selectedContactId.value ||
-		renterForm.value.name ||
-		renterForm.value.phone ||
-		!contactList.value.length
-	) {
-		return;
-	}
-	const defaultContact = contactList.value.find((item: any) => item.isDefault) || contactList.value[0];
-	if (defaultContact) {
-		applyContactToForm(defaultContact);
-	}
-};
-
-const loadContacts = async () => {
-	contactLoading.value = true;
+const recognizeLicense = async () => {
+	const frontAssetId = renterForm.value.driverLicenseFront;
+	const backAssetId = renterForm.value.driverLicenseBack;
+	if (!frontAssetId || !backAssetId || ocrLoading.value) return;
+	const requestId = ++ocrRequestId;
+	ocrResult.value = null;
+	ocrError.value = '';
+	ocrLoading.value = true;
 	try {
-		await contactStore.fetchContacts();
-		tryPrefillFromContacts();
+		const result = await recognizeDriverLicense(frontAssetId, backAssetId);
+		if (requestId !== ocrRequestId) return;
+		ocrResult.value = result;
 	} catch (error) {
-		logger.error('加载联系人失败', error);
+		if (requestId !== ocrRequestId) return;
+		logger.error('驾驶证识别失败', error);
+		ocrError.value = (error as { message?: string }).message || '识别失败，请重拍或稍后重试';
 	} finally {
-		contactLoading.value = false;
+		if (requestId === ocrRequestId) ocrLoading.value = false;
 	}
 };
 
-const openContactSelector = () => {
-	if (contactLoading.value) {
-		return;
-	}
-	if (!contactList.value.length) {
-		uni.showModal({
-			title: '提示',
-			content: '暂无常用联系人，是否前往添加？',
-			confirmText: '去添加',
-			cancelText: '暂不',
-			success: (res) => {
-				if (res.confirm) {
-					goToContactManage();
-				}
-			}
-		});
-		return;
-	}
-	contactSheetVisible.value = true;
-};
-
-const handleContactSelect = (action: any) => {
-	const selected = contactList.value.find((item: any) => item.id === action.id);
-	if (selected) {
-		applyContactToForm(selected);
-	}
-	contactSheetVisible.value = false;
-};
-
-const goToContactManage = () => {
-	uni.navigateTo({
-		url: '/pages/profile-sub/contacts'
-	});
-};
-
-const onRenterFieldInput = () => {
-	// 当用户手动修改表单时，清除已选择的联系人
-	// v-model 会自动更新 renterForm 的值，这里只需要清除联系人选择状态
-	if (selectedContactId.value) {
-		selectedContactId.value = '';
-	}
-};
-
-const syncLicensePreview = async () => {
-	licensePreview.value = {
-		front: renterForm.value.driverLicenseFront ? resolveLicensePreviewUrl(renterForm.value.driverLicenseFront) : '',
-		back: renterForm.value.driverLicenseBack ? resolveLicensePreviewUrl(renterForm.value.driverLicenseBack) : ''
-	};
-  await Promise.all([
-    renterForm.value.driverLicenseFront
-      ? downloadPrivateAsset(renterForm.value.driverLicenseFront).then((url) => { licensePreview.value.front = url }).catch(() => undefined)
-      : Promise.resolve(),
-    renterForm.value.driverLicenseBack
-      ? downloadPrivateAsset(renterForm.value.driverLicenseBack).then((url) => { licensePreview.value.back = url }).catch(() => undefined)
-      : Promise.resolve()
-  ])
-};
 
 const handleChooseLicense = (type: LicenseSide) => {
 	if (licenseUploading.value[type]) return;
@@ -991,6 +811,13 @@ const handleChooseLicense = (type: LicenseSide) => {
 			const tempFiles = res?.tempFiles || [];
 			const path = tempPaths[0] || tempFiles[0]?.path || '';
 			if (path) {
+				if (tempFiles[0]?.size && tempFiles[0].size > 2 * 1024 * 1024) {
+					uni.showToast({ title: '驾驶证照片需小于 2 MB', icon: 'none' });
+					return;
+				}
+				clearOcrResult();
+				licenseUploadVersion[type] += 1;
+				renterForm.value[type === 'front' ? 'driverLicenseFront' : 'driverLicenseBack'] = '';
 				licensePreview.value[type] = path;
 				await uploadLicenseFile(type, path);
 			}
@@ -999,40 +826,46 @@ const handleChooseLicense = (type: LicenseSide) => {
 };
 
 const uploadLicenseFile = async (type: LicenseSide, localPath: string) => {
+	const uploadVersion = licenseUploadVersion[type];
 	licenseUploading.value[type] = true;
 	uni.showLoading({ title: '上传中...' });
 	try {
 		const url = await uploadDriverLicenseImage(localPath, type);
+		if (uploadVersion !== licenseUploadVersion[type]) return;
 		if (type === 'front') {
 			renterForm.value.driverLicenseFront = url;
 		} else {
 			renterForm.value.driverLicenseBack = url;
 		}
+		if (renterForm.value.driverLicenseFront && renterForm.value.driverLicenseBack) void recognizeLicense();
 		// 保留本地临时路径作为缩略图（Mock 环境下 CDN URL 不存在）
 		// licensePreview.value[type] = url;
-		if (selectedContactId.value) {
-			selectedContactId.value = '';
-		}
 		uni.showToast({ title: '上传成功', icon: 'success' });
 	} catch (error) {
+		if (uploadVersion !== licenseUploadVersion[type]) return;
 		logger.error('上传驾驶证失败', error);
+		const requestError = error as { code?: number; statusCode?: number };
+		if (requestError.code === 401 || requestError.statusCode === 401) {
+			licensePreview.value[type] = '';
+			requireLogin(redirectUrl.value);
+			return;
+		}
 		uni.showToast({ title: '上传失败，请重试', icon: 'none' });
 	} finally {
-		licenseUploading.value[type] = false;
+		if (uploadVersion === licenseUploadVersion[type]) licenseUploading.value[type] = false;
 		uni.hideLoading();
 	}
 };
 
 const removeLicense = (type: LicenseSide) => {
+	clearOcrResult();
+	licenseUploadVersion[type] += 1;
 	if (type === 'front') {
 		renterForm.value.driverLicenseFront = '';
 	} else {
 		renterForm.value.driverLicenseBack = '';
 	}
 	licensePreview.value[type] = '';
-	if (selectedContactId.value) {
-		selectedContactId.value = '';
-	}
 	uni.showToast({ title: '已删除', icon: 'none' });
 };
 
@@ -1057,10 +890,6 @@ const validateRenterForm = () => {
 		uni.showToast({ title: '请输入有效手机号', icon: 'none' });
 		return false;
 	}
-	if (!/^[A-Za-z0-9]{6,20}$/.test(renterForm.value.driverLicenseNo)) {
-		uni.showToast({ title: '请输入正确的驾驶证号', icon: 'none' });
-		return false;
-	}
 	if (!renterForm.value.driverLicenseFront) {
 		uni.showToast({ title: '请上传驾驶证正面', icon: 'none' });
 		return false;
@@ -1069,103 +898,28 @@ const validateRenterForm = () => {
 		uni.showToast({ title: '请上传驾驶证反面', icon: 'none' });
 		return false;
 	}
+	if (!ocrResult.value || ocrLoading.value) {
+		uni.showToast({ title: '请先完成驾驶证识别', icon: 'none' });
+		return false;
+	}
+	if (ocrResult.value.name !== renterForm.value.name.trim()) {
+		uni.showToast({ title: '驾驶证姓名不一致，请核对或重拍', icon: 'none' });
+		return false;
+	}
 	return true;
 };
 
-const persistContactIfNeeded = async () => {
-	const createCurrentContact = async (isDefault: boolean) => {
-		const payload = {
-			name: renterForm.value.name.trim(),
-			phone: renterForm.value.phone.trim(),
-			idCard: '',
-			driverLicenseNo: renterForm.value.driverLicenseNo.trim(),
-			driverLicenseFront: renterForm.value.driverLicenseFront,
-			driverLicenseBack: renterForm.value.driverLicenseBack,
-			isDefault
-		};
-		const success = await contactStore.addContact(payload);
-		if (success) {
-			const latest = contactList.value.find(
-				(item: any) => item.phone === renterForm.value.phone.trim()
-			);
-			if (latest) {
-				selectedContactId.value = latest.id;
-				logger.debug('创建新联系人', payload);
-				return latest.id;
-			}
-		}
-		return '';
-	};
-
-	// 如果已选择联系人，检查是否需要更新信息
-	if (selectedContactId.value) {
-		const selectedContact = contactList.value.find((item: any) => item.id === selectedContactId.value);
-		if (selectedContact) {
-			// 检查是否有新增或更新的信息
-			const needsUpdate =
-				(renterForm.value.driverLicenseNo && renterForm.value.driverLicenseNo !== selectedContact.driverLicenseNo) ||
-				(renterForm.value.driverLicenseFront && renterForm.value.driverLicenseFront !== selectedContact.driverLicenseFront) ||
-				(renterForm.value.driverLicenseBack && renterForm.value.driverLicenseBack !== selectedContact.driverLicenseBack);
-
-			if (needsUpdate) {
-				// 更新联系人信息
-				const updatePayload = {
-					id: selectedContactId.value,
-					name: renterForm.value.name.trim(),
-					phone: renterForm.value.phone.trim(),
-					idCard: selectedContact.idCard || '',
-					driverLicenseNo: renterForm.value.driverLicenseNo.trim() || selectedContact.driverLicenseNo,
-					driverLicenseFront: renterForm.value.driverLicenseFront || selectedContact.driverLicenseFront,
-					driverLicenseBack: renterForm.value.driverLicenseBack || selectedContact.driverLicenseBack,
-					isDefault: selectedContact.isDefault
-				};
-				const updated = await contactStore.editContact(selectedContactId.value, updatePayload);
-				if (!updated) {
-					selectedContactId.value = '';
-					return createCurrentContact(contactList.value.length === 0);
-				}
-				logger.debug('更新联系人信息', updatePayload);
-			}
-		}
-		return selectedContactId.value;
-	}
-
-	// 查找已存在的联系人（优先匹配手机号）
-	const existingByPhone = contactList.value.find(
-		(item: any) => item.phone === renterForm.value.phone.trim()
-	);
-
-	if (existingByPhone) {
-		// 找到同手机号的联系人，合并更新信息
-		const updatePayload = {
-			id: existingByPhone.id,
-			name: renterForm.value.name.trim() || existingByPhone.name,
-			phone: renterForm.value.phone.trim(),
-			idCard: existingByPhone.idCard || '',
-			driverLicenseNo: renterForm.value.driverLicenseNo.trim() || existingByPhone.driverLicenseNo,
-			driverLicenseFront: renterForm.value.driverLicenseFront || existingByPhone.driverLicenseFront,
-			driverLicenseBack: renterForm.value.driverLicenseBack || existingByPhone.driverLicenseBack,
-			isDefault: existingByPhone.isDefault
-		};
-		const updated = await contactStore.editContact(existingByPhone.id, updatePayload);
-		if (!updated) {
-			selectedContactId.value = '';
-			return createCurrentContact(contactList.value.length === 0);
-		}
-		selectedContactId.value = existingByPhone.id;
-		logger.debug('合并更新联系人信息', updatePayload);
-		return existingByPhone.id;
-	}
-
-	// 没有找到已存在的联系人，创建新记录
-	return createCurrentContact(contactList.value.length === 0);
-};
-
 const toggleNoticeAgreement = () => {
+	if (!noticeAvailable.value) {
+		uni.showToast({ title: '租车须知暂不可用，请稍后重试', icon: 'none' });
+		return;
+	}
 	noticeAgreed.value = !noticeAgreed.value;
 };
 
 const loadRentalNotices = async () => {
+	if (noticesLoading.value) return;
+	noticeAgreed.value = false;
 	noticesLoading.value = true;
 	try {
 		const res = await getRentalRules({
@@ -1199,6 +953,7 @@ const refreshServerPrice = async () => {
 	const requestId = ++quoteRequestId;
 	serverPriceDetail.value = null;
 	quoteLoading.value = false;
+	quoteError.value = '';
 	if (!orderData.value.vehicleId || !orderData.value.pickupStoreId || !orderData.value.returnStoreId) {
 		return;
 	}
@@ -1216,6 +971,7 @@ const refreshServerPrice = async () => {
 			vehicleId: orderData.value.vehicleId,
 			pickupStoreId: orderData.value.pickupStoreId,
 			returnStoreId: orderData.value.returnStoreId,
+			isDifferentLocation: orderData.value.isDifferentLocation,
 			pickupTime: `${orderData.value.pickupDate} ${orderData.value.pickupTime}:00`,
 			returnTime: `${orderData.value.returnDate} ${orderData.value.returnTime}:00`,
 			feeSelections: selectedFeeSelections.value,
@@ -1231,6 +987,14 @@ const refreshServerPrice = async () => {
 	} catch (error) {
 		if (requestId !== quoteRequestId) return;
 		serverPriceDetail.value = null;
+		const requestError = error as { code?: number; statusCode?: number; message?: string };
+		if (requestError.code === 401 || requestError.statusCode === 401) {
+			requireLogin(redirectUrl.value);
+			return;
+		}
+		quoteError.value = requestError.statusCode === 409 && requestError.message?.includes('未配置车辆日租价格')
+			? '所选日期的车辆日租价格未配置，请重新选择日期'
+			: '订单报价暂不可用，请稍后重试';
 		logger.warn('服务端订单报价暂不可用，请重新试算后提交', error);
 	} finally {
 		if (requestId === quoteRequestId) quoteLoading.value = false;
@@ -1244,10 +1008,10 @@ watch([selectedInsurance, selectedAdditionalServices, selectedCoupon,
 }, { deep: true });
 
 const openNoticePopup = async () => {
-	if (!rentalNotice.value.sections.length && !noticesLoading.value) {
+	noticePopupVisible.value = true;
+	if (!noticeAvailable.value && !noticesLoading.value) {
 		await loadRentalNotices();
 	}
-	noticePopupVisible.value = true;
 };
 
 const closeNoticePopup = () => {
@@ -1290,8 +1054,8 @@ const loadSpecialOfferData = async (offerId: string) => {
 
 		orderData.value.vehicleId = detail.vehicle.id || '';
 		orderData.value.vehicleName = detail.vehicle.name || '待确认车型';
-		orderData.value.vehicleType = getVehicleTypeLabel(detail.vehicle.vehicleType || detail.vehicle.typeCode);
-		orderData.value.vehicleImage = resolveVehicleImageUrl(detail.vehicle.image || detail.vehicle.images?.[0]);
+		orderData.value.vehicleType = getVehicleTypeLabel(detail.vehicle.type);
+		orderData.value.vehicleImage = resolveVehicleImageUrl(detail.vehicle.images?.[0] || detail.vehicle.image);
 		orderData.value.seats = detail.vehicle.seats || 0;
 		orderData.value.beds = detail.vehicle.beds || 0;
 		orderData.value.dailyPrice = detail.packagePrice;
@@ -1344,8 +1108,8 @@ const setupOrderPage = async (options: any) => {
 
 			// 更新车辆信息
 			orderData.value.vehicleName = vehicle.name;
-			orderData.value.vehicleType = getVehicleTypeLabel(vehicle.vehicleType || vehicle.typeCode);
-			orderData.value.vehicleImage = resolveVehicleImageUrl(vehicle.image || vehicle.images?.[0]);
+			orderData.value.vehicleType = getVehicleTypeLabel(vehicle.vehicleType || vehicle.typeCode || vehicle.type);
+			orderData.value.vehicleImage = resolveVehicleImageUrl(vehicle.images?.[0] || vehicle.image);
 			orderData.value.seats = vehicle.seats;
 			orderData.value.beds = vehicle.beds;
 			orderData.value.dailyPrice = vehicle.rentalPricing?.finalDailyPrice ?? vehicle.price;
@@ -1359,7 +1123,7 @@ const setupOrderPage = async (options: any) => {
 			orderData.value.returnStore = searchParams.returnStore;
 			orderData.value.returnCityId = searchParams.returnCityId || '';
 			orderData.value.returnStoreId = searchParams.returnStoreId || getStoreIdByName(searchParams.returnStore) || '';
-			orderData.value.isDifferentLocation = searchParams.isDifferentLocation || false;
+			orderData.value.isDifferentLocation = searchParams.isDifferentLocation === true || searchParams.isDifferentLocation === 'true' || searchParams.isDifferentLocation === 1 || searchParams.isDifferentLocation === '1';
 			orderData.value.pickupDate = searchParams.pickupDate;
 			orderData.value.pickupTime = searchParams.pickupTime;
 			orderData.value.returnDate = searchParams.returnDate;
@@ -1384,16 +1148,25 @@ const setupOrderPage = async (options: any) => {
 	}
 
 	resetRenterForm();
-	await refreshServerPrice();
-	if (contactList.value.length) {
-		tryPrefillFromContacts();
-	} else {
-		loadContacts();
-	}
 	loadRentalNotices();
 	noticeAgreed.value = false;
 
-	pageReady.value = true;
+};
+
+let initialization: Promise<void> | null = null;
+let pageDisposed = false;
+const initializeOrderPage = () => {
+	if (pageReady.value || pageDisposed || !cachedRouteParams || !isLoggedIn()) return initialization;
+	if (initialization) return initialization;
+	initialization = (async () => {
+		await setupOrderPage(cachedRouteParams);
+		if (pageDisposed) return;
+		await loadCustomerFeeOptions();
+		if (pageDisposed) return;
+		await refreshServerPrice();
+		if (!pageDisposed && isLoggedIn()) pageReady.value = true;
+	})().finally(() => { initialization = null; });
+	return initialization;
 };
 
 const ensureAuth = (options: any) => {
@@ -1406,23 +1179,21 @@ const ensureAuth = (options: any) => {
 
 onLoad(async (options: any) => {
 	cachedRouteParams = options || {};
+	pageDisposed = false;
 	pageReady.value = false;
 	if (!ensureAuth(cachedRouteParams)) {
 		return;
 	}
-	await setupOrderPage(cachedRouteParams);
-	await loadCustomerFeeOptions();
+	await initializeOrderPage();
 });
 
 onShow(async () => {
-	if (!pageReady.value && cachedRouteParams && isLoggedIn()) {
-		await setupOrderPage(cachedRouteParams);
-			await loadCustomerFeeOptions();
-	}
+	await initializeOrderPage();
 });
 
 // 页面卸载时移除监听
 onUnmounted(() => {
+	pageDisposed = true;
 	if (couponListener) {
 		uni.$off('couponSelected', couponListener);
 		couponListener = null;
@@ -1433,8 +1204,9 @@ const selectInsurance = (index: number) => {
 	selectedInsurance.value = index;
 };
 
-const toggleService = (index: number) => {
-	additionalServices.value[index].selected = !additionalServices.value[index].selected;
+const toggleService = (feeId: string) => {
+	const service = additionalServices.value.find(item => item.id === feeId);
+	if (service) service.selected = !service.selected;
 };
 
 const openDetailPopup = (payload: { title: string; subtitle?: string; content: string }) => {
@@ -1460,7 +1232,7 @@ const selectCoupon = () => {
 	}
 	// 跳转到优惠券选择页面
 	uni.navigateTo({
-		url: `/pages/order/select-coupon?amount=${totalPrice.value}&selectedId=${selectedCoupon.value?.id || ''}&productType=vehicle`
+		url: `/pages/order/select-coupon?amount=${totalPrice.value}&selectedId=${selectedCoupon.value?.id || ''}&productType=vehicle&rentalDays=${rentalDays.value}`
 	});
 };
 
@@ -1470,6 +1242,10 @@ const handleSubmit = async () => {
 		return;
 	}
 	if (!validateRenterForm()) {
+		return;
+	}
+	if (!noticeAvailable.value) {
+		uni.showToast({ title: '租车须知暂不可用，请稍后重试', icon: 'none' });
 		return;
 	}
 	if (!noticeAgreed.value) {
@@ -1512,22 +1288,10 @@ const handleSubmit = async () => {
 
 	try {
 		await refreshServerPrice();
-		if (quoteLoading.value || !serverPriceDetail.value) throw new Error('订单报价暂不可用，请稍后重试');
+		if (quoteLoading.value || !serverPriceDetail.value) throw new Error(quoteError.value || '订单报价暂不可用，请稍后重试');
 		const submittedQuoteId = quoteRequestId;
-		// 联系人保存和订单创建必须处于同一条可恢复的提交链路中。
-		// 联系人接口返回 401 时，request 层会清理本地会话；此处统一捕获，
-		// 避免异常发生在 try 外导致按钮看起来无响应。
-		const contactId = await persistContactIfNeeded();
 		if (submittedQuoteId !== quoteRequestId || quoteLoading.value || !serverPriceDetail.value) throw new Error('订单选项已变化，请确认最新报价后重新提交');
-		const renterInfo = {
-			id: contactId,
-			contactId,
-			name: renterForm.value.name.trim(),
-			phone: renterForm.value.phone.trim(),
-			driverLicenseNo: renterForm.value.driverLicenseNo.trim(),
-			driverLicenseFront: renterForm.value.driverLicenseFront,
-			driverLicenseBack: renterForm.value.driverLicenseBack
-		};
+		const renterInfo = { name: renterForm.value.name.trim(), phone: renterForm.value.phone.trim(), ocrToken: ocrResult.value!.ocrToken };
 
 		const pickupStoreId = orderData.value.pickupStoreId || getStoreIdByName(orderData.value.pickupStore) || '';
 		const returnStoreId = orderData.value.returnStoreId || getStoreIdByName(orderData.value.returnStore) || '';
@@ -1540,9 +1304,12 @@ const handleSubmit = async () => {
 
 		// 构建订单数据（使用后端 API 要求的参数名称）
 		const orderParams = {
+			rentalNoticeVersion: rentalNotice.value.version,
+			rentalNoticeAccepted: true as const,
 			vehicleId: orderData.value.vehicleId,
 			pickupStoreId,
 			returnStoreId,
+			isDifferentLocation: orderData.value.isDifferentLocation,
 			pickupTime,
 			returnTime,
 			feeSelections: selectedFeeSelections.value,
@@ -1555,9 +1322,9 @@ const handleSubmit = async () => {
 				name: renterInfo.name,
 				phone: renterInfo.phone,
 				idCard: '',
-				driverLicense: renterInfo.driverLicenseNo || ''
+				ocrToken: renterInfo.ocrToken
 			},
-			remarks: `租车人：${renterInfo.name}，电话：${renterInfo.phone}`
+			remarks: ''
 		};
 
 		if (!orderParams.pickupStoreId || !orderParams.returnStoreId) {
@@ -1567,11 +1334,13 @@ const handleSubmit = async () => {
 			throw new Error('取还车时间缺失，请重新选择');
 		}
 
-		logger.debug('创建订单参数', orderParams);
+		logger.debug('提交租赁订单', { vehicleId: orderParams.vehicleId });
 
 		// 调用创建订单 API
 		const createdOrder = isSpecialOffer.value
 				? await createSpecialOfferOrder({
+					rentalNoticeVersion: orderParams.rentalNoticeVersion,
+					rentalNoticeAccepted: orderParams.rentalNoticeAccepted,
 					offerId: specialOfferData.value.id,
 					pickupDate: orderData.value.pickupDate,
 					pickupTime: orderData.value.pickupTime,
@@ -1579,12 +1348,12 @@ const handleSubmit = async () => {
 					selectedServices: [],
 					couponCode: '',
 					channelCode: channelCode.value || undefined,
-					remarks: `租车人：${renterInfo.name}，电话：${renterInfo.phone}`,
+					remarks: '',
 					contactInfo: {
 						name: renterInfo.name,
 						phone: renterInfo.phone,
 						idCard: '',
-						driverLicense: renterInfo.driverLicenseNo || ''
+						ocrToken: renterInfo.ocrToken
 					}
 				})
 				: await createOrder(orderParams);
@@ -1616,8 +1385,16 @@ const handleSubmit = async () => {
 			return;
 		}
 
+		const message = error instanceof Error && error.message.includes('未配置车辆日租价格')
+			? '所选日期的车辆日租价格未配置，请重新选择日期'
+			: (error instanceof Error ? error.message : '订单创建失败，请重试');
+		if (message.includes('租车须知版本已更新') || message.includes('租车须知暂不可用')) {
+			noticeAgreed.value = false;
+			noticePopupVisible.value = true;
+			await loadRentalNotices();
+		}
 		uni.showToast({
-			title: '订单创建失败，请重试',
+			title: message,
 			icon: 'none',
 			duration: 2000
 		});
@@ -2128,6 +1905,22 @@ const handleSubmit = async () => {
 	flex-direction: column;
 	gap: 24rpx;
 }
+
+.ocr-status {
+	display: flex;
+	flex-direction: column;
+	gap: 8rpx;
+	margin: 0 24rpx 24rpx;
+	padding: 20rpx;
+	border-radius: 12rpx;
+	background: #fff7ed;
+	color: #5d422b;
+	font-size: 24rpx;
+	line-height: 1.5;
+	word-break: break-all;
+}
+
+.ocr-error { color: #c94135; }
 
 .contact-selector {
 	display: flex;
@@ -2706,6 +2499,13 @@ const handleSubmit = async () => {
 	display: flex;
 	flex-direction: column;
 	gap: 4rpx;
+}
+
+.quote-error {
+	max-width: 380rpx;
+	color: #c43d32;
+	font-size: 20rpx;
+	line-height: 28rpx;
 }
 
 .total-label {

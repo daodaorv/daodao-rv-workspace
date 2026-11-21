@@ -57,7 +57,7 @@ export function calculatePrice(data: CalculatePriceParams) {
 export { buildFeeSelections }
 
 export function createOrder(data: CreateOrderParams) {
-  logger.debug('创建订单', data)
+  logger.debug('创建订单', { vehicleId: data.vehicleId })
 
   return post<OrderRecord>('/v1/orders', data).then((response) => response.data)
 }
@@ -76,6 +76,55 @@ export function getUserOrders(params?: OrderListQuery) {
 export function getOrderStatusList() {
   logger.debug('获取订单状态列表')
   return get<OrderStatus[]>('/v1/orders/statuses').then((response) => response.data)
+}
+
+export type OrderGuaranteeType = 'rental_deposit' | 'violation_deposit'
+export type OrderGuaranteePaymentProvider = 'wechat' | 'alipay'
+
+export interface OrderGuarantee {
+  guaranteeType: OrderGuaranteeType
+  status: string
+  requiredAmount: number | null
+  paidAmount: number
+  frozenAmount: number
+  deductedAmount: number
+  releasedAmount: number
+  outstandingAmount: number
+  canPay: boolean
+  paymentNo: string | null
+}
+
+export function getOrderGuarantees(orderId: string) {
+  return get<{ items: OrderGuarantee[] }>(`/v1/orders/${encodeURIComponent(orderId)}/guarantees`).then((response) => response.data)
+}
+
+export interface OrderElectronicContract {
+  id: string
+  businessType: string
+  businessId: string
+  title: string
+  status: string
+  archiveStatus?: string
+}
+
+export function getOrderElectronicContracts(orderId: string) {
+  return get<OrderElectronicContract[]>(`/v1/electronic-contracts?orderId=${encodeURIComponent(orderId)}`).then((response) => response.data)
+}
+
+export function payOrderGuaranteeOnline(
+  orderId: string,
+  data: { guaranteeType: OrderGuaranteeType; provider: OrderGuaranteePaymentProvider; authCode: string }
+) {
+  return post<{ paymentNo: string; paymentParams: Record<string, unknown> | null }>(
+    `/v1/orders/${encodeURIComponent(orderId)}/guarantees/pay-online`,
+    data
+  ).then((response) => response.data)
+}
+
+export function getOrderGuaranteePaymentStatus(orderId: string, paymentNo: string) {
+  return get<{ status: string }>(
+    `/v1/orders/${encodeURIComponent(orderId)}/guarantees/payments/${encodeURIComponent(paymentNo)}/status`
+  ).then((response) => response.data)
 }
 
 export function getOrderDetail(orderIdOrOrderNo: string) {
@@ -149,6 +198,46 @@ export function calculateRenewal(orderId: string, days: number) {
 export function createRenewal(orderId: string, days: number) {
   logger.debug('提交续租申请', { orderId, days })
   return post<RenewalCreateResult>(`/v1/orders/${orderId}/renewal`, { days }).then((response) => response.data)
+}
+
+export function payRenewalByWallet(extensionId: string, paymentPassword: string) {
+  logger.debug('余额支付续租费用', { extensionId })
+  return post<{ extensionId: string; status: string; returnTime: string; amount: number }>(`/v1/orders/${extensionId}/renewal/pay-wallet`, { paymentPassword }).then((response) => response.data)
+}
+
+export interface RentalAdditionalCharge {
+  id: string
+  amount: number
+  reason: string
+  status: 'pending_confirmation' | 'pending_payment' | 'paid'
+}
+
+export function getRentalAdditionalCharges(orderId: string) {
+  return get<RentalAdditionalCharge[]>(`/v1/orders/${encodeURIComponent(orderId)}/additional-charges`).then(response => response.data)
+}
+
+export function confirmRentalAdditionalCharge(id: string) {
+  return post<Pick<RentalAdditionalCharge, 'id' | 'status'>>(`/v1/orders/additional-charges/${encodeURIComponent(id)}/confirm`, {})
+}
+
+export function payRentalAdditionalCharge(id: string, paymentPassword: string) {
+  return post<Pick<RentalAdditionalCharge, 'id' | 'status'>>(`/v1/orders/additional-charges/${encodeURIComponent(id)}/pay-wallet`, { paymentPassword })
+}
+
+export function getIncidentTopUps(orderId: string) {
+  return get<{ items: Array<{ id: string; topUpNo: string; amount: number; reason: string; status: string; expiresAt: string | null; paidAt: string | null; pendingPaymentNo: string | null }> }>(`/v1/orders/${orderId}/incident-top-ups`).then((response) => response.data)
+}
+
+export function getIncidentTopUpPaymentStatus(topUpId: string) {
+  return get<{ status: string }>(`/v1/orders/incident-top-ups/${encodeURIComponent(topUpId)}/payment-status`).then(response => response.data)
+}
+
+export function payIncidentTopUpByWallet(topUpId: string, paymentPassword: string) {
+  return post<{ topUpNo: string; status: string; amount: number; paidAt: string | null }>(`/v1/orders/incident-top-ups/${topUpId}/pay-wallet`, { paymentPassword }).then((response) => response.data)
+}
+
+export function payIncidentTopUpOnline(topUpId: string, provider: 'wechat' | 'alipay', authCode: string) {
+  return post<{ paymentNo: string; provider: string; amount: number; paymentParams: Record<string, unknown> | null }>(`/v1/orders/incident-top-ups/${topUpId}/pay-online`, { provider, authCode }).then((response) => response.data)
 }
 
 export function createIncidentReport(orderId: string, data: {

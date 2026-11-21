@@ -80,28 +80,6 @@ export interface LoginResponse {
 }
 
 /**
- * 驾驶证信息
- */
-export interface DriverLicense {
-  /** 驾驶证号 */
-  licenseNo: string
-  /** 姓名 */
-  name: string
-  /** 有效期开始 */
-  validFrom: string
-  /** 有效期结束 */
-  validTo: string
-  /** 准驾车型 */
-  vehicleType: string
-  /** 驾驶证正面照 */
-  frontImage: string
-  /** 驾驶证反面照 */
-  backImage: string
-  /** 审核状态 */
-  status: 'pending' | 'approved' | 'rejected'
-}
-
-/**
  * 用户统计信息
  */
 export interface UserStats {

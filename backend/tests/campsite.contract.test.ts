@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
+import { setPaymentPassword } from '../src/services/payment-password-service.js'
 
 let app: Awaited<ReturnType<typeof createApp>>
 let customerToken = ''
@@ -46,11 +47,6 @@ async function cleanupCampsiteArtifacts() {
     data: {
       balance: 1000_00,
       status: 'active',
-      riskLevel: 'normal',
-      riskTags: [],
-      riskRemark: null,
-      riskUpdatedAt: null,
-      riskUpdatedById: null
     }
   }).catch(() => undefined)
 }
@@ -113,6 +109,7 @@ beforeAll(async () => {
     throw new Error('seeded campsite customer account missing')
   }
   customerId = customer.id
+  await setPaymentPassword(prisma, customerId, '123456', customer.paymentPasswordHash ? '123456' : undefined)
   customerToken = await login('13800000000')
   adminToken = await login('13900000000')
 })
@@ -129,62 +126,6 @@ afterAll(async () => {
 })
 
 describe('campsite contract', () => {
-
-  it('blocks campsite booking creation for blocked risk accounts before booking side effects', async () => {
-    const listResponse = await app.inject({
-      method: 'GET',
-      url: '/api/v1/campsites?page=1&pageSize=10'
-    })
-
-    expect(listResponse.statusCode).toBe(200)
-    const campsiteId = listResponse.json().data.list[0].id as string
-
-    const detailResponse = await app.inject({
-      method: 'GET',
-      url: `/api/v1/campsites/${campsiteId}`
-    })
-
-    expect(detailResponse.statusCode).toBe(200)
-    const siteTypeId = detailResponse.json().data.siteTypes[0].id as string
-
-    await prisma.account.update({
-      where: { id: customerId },
-      data: {
-        riskLevel: 'blocked',
-        riskTags: ['blacklist'],
-        riskRemark: '营地预订风控拦截',
-        riskUpdatedAt: new Date(),
-        riskUpdatedById: customerId
-      }
-    })
-
-    const createBookingResponse = await app.inject({
-      method: 'POST',
-      url: '/api/v1/campsites/bookings',
-      headers: {
-        authorization: `Bearer ${customerToken}`
-      },
-      payload: {
-        campsiteId,
-        siteTypeId,
-        checkInDate: '2026-05-10',
-        checkOutDate: '2026-05-12',
-        guests: 2,
-        contactName: PAID_CONTACT_NAME,
-        contactPhone: CONTACT_PHONE,
-        remark: 'backend campsite blocked risk booking'
-      }
-    })
-
-    expect(createBookingResponse.statusCode).toBe(403)
-    expect(createBookingResponse.json()).toMatchObject({
-      code: 403,
-      message: '账号已被限制下单，请联系客服处理',
-      data: null
-    })
-
-    await expect(prisma.campsiteBooking.count({ where: { accountId: customerId } })).resolves.toBe(0)
-  })
 
   it('lists campsite detail and creates a booking that can be paid and queried', async () => {
     const listResponse = await app.inject({
@@ -344,7 +285,8 @@ describe('campsite contract', () => {
       },
       payload: {
         paymentMethod: 'balance',
-        amount: actualPrice
+        amount: actualPrice,
+        paymentPassword: '123456'
       }
     })
 

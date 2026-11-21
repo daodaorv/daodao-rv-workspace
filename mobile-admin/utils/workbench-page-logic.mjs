@@ -159,7 +159,7 @@ export async function loadWorkbenchPageData({
     })
 
     return {
-      kind: 'success',
+      kind: /** @type {const} */ ('success'),
       profile,
       ...normalizedPayload
     }
@@ -168,13 +168,13 @@ export async function loadWorkbenchPageData({
       clearSession()
 
       return {
-        kind: 'unauthorized',
+        kind: /** @type {const} */ ('unauthorized'),
         message: error?.message || ''
       }
     }
 
     return {
-      kind: 'error',
+      kind: /** @type {const} */ ('error'),
       message: error?.message || ''
     }
   }

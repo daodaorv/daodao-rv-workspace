@@ -36,7 +36,10 @@
           :class="{ active: selectedBatchId === batch.id, disabled: batch.status !== 'recruiting' }"
           @tap="selectBatch(batch.id)"
         >
-          <text class="batch-date">{{ batch.departureDate }}</text>
+          <view class="batch-date-row">
+            <text class="batch-date">{{ batch.departureDate }}</text>
+            <text v-if="holidayDayLabel(holidayDays[batch.departureDate.slice(0, 10)])" class="batch-holiday">{{ holidayDayLabel(holidayDays[batch.departureDate.slice(0, 10)]) }}</text>
+          </view>
           <text class="batch-meta">{{ getBatchStatusText(batch.status) }} · {{ batch.currentPeople }}/{{ batch.maxPeople }} 人</text>
         </view>
       </view>
@@ -95,10 +98,13 @@
 import { ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import { getTourDetail, type TourDetail } from '@/api/tour'
+import { getHolidayCalendar } from '@/api/holiday'
 import { logger } from '@/utils/logger'
+import { holidayDayLabel, holidayDayMap, holidayYearRanges, type HolidayDay } from '@/utils/holiday'
 
 const tourId = ref('')
 const selectedBatchId = ref('')
+const holidayDays = ref<Record<string, HolidayDay>>({})
 const detail = ref<TourDetail>({
   id: '',
   title: '',
@@ -117,7 +123,8 @@ const detail = ref<TourDetail>({
   priceIncludes: [],
   priceExcludes: [],
   bookingNotices: [],
-  cancellationPolicy: []
+  cancellationPolicy: [],
+  fees: []
 })
 
 const getBatchStatusText = (status: string) => {
@@ -130,6 +137,15 @@ const getBatchStatusText = (status: string) => {
   return map[status] || status
 }
 
+const loadBatchHolidays = async (dates: string[]) => {
+  const ranges = holidayYearRanges(dates)
+  if (!ranges.length) return
+  const results = await Promise.allSettled(ranges.map((range) => getHolidayCalendar(range.startDate, range.endDate)))
+  holidayDays.value = holidayDayMap(results.flatMap((result) => result.status === 'fulfilled' ? result.value.days : []))
+  const failed = results.some((result) => result.status === 'rejected')
+  if (failed) logger.error('加载团期节假日信息失败', results.find((result) => result.status === 'rejected'))
+}
+
 const loadDetail = async () => {
   uni.showLoading({ title: '加载中...' })
   try {
@@ -139,6 +155,7 @@ const loadDetail = async () => {
     }
 
     detail.value = response.data
+    void loadBatchHolidays(response.data.batches.map((item) => item.departureDate))
     if (!selectedBatchId.value) {
       const firstAvailable = response.data.batches.find((item) => item.status === 'recruiting')
       selectedBatchId.value = firstAvailable?.id || response.data.batches[0]?.id || ''
@@ -185,7 +202,7 @@ const goToBooking = () => {
   })
 }
 
-onLoad((options: Record<string, string>) => {
+onLoad((options = {}) => {
   tourId.value = options.id || ''
   if (!tourId.value) {
     uni.showToast({
@@ -306,6 +323,28 @@ onLoad((options: Record<string, string>) => {
   padding: 20rpx;
   border: 2rpx solid #e5e6eb;
   border-radius: 18rpx;
+}
+
+.batch-date-row {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  flex-wrap: wrap;
+}
+
+.batch-holiday {
+  padding: 2rpx 10rpx;
+  border-radius: 8rpx;
+  background: #fff3e5;
+  color: #ad5700;
+  font-size: 22rpx;
+}
+
+.holiday-notice {
+  display: block;
+  margin-bottom: 16rpx;
+  color: #ad6800;
+  font-size: 22rpx;
 }
 
 .batch-card.active {

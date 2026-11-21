@@ -1,5 +1,13 @@
 # 本地环境与验证
 
+## 2026-11-11 本机 MySQL 恢复结果
+
+- 本机重新部署官方签名 Oracle MySQL 8.4.13，监听 `127.0.0.1:13307`，沿用项目现有私有连接配置。
+- 从 `backend/storage/db-backups/daodao_dev-before-migration-20261110-070116.sql` 恢复到独立新目录；恢复时 194 表、534 行。旧数据目录及 SQL 备份保留，未执行开发库自动播种或重置。
+- 恢复后审查并显式执行 `npm.cmd --prefix backend run prisma:deploy`，7 条待迁移均应用成功；本次备份恢复不是自动测试。
+- 当前以隐藏后台进程运行，尚未注册 Windows 系统服务或设置开机自启。手工启动入口 `C:/Users/luck/AppData/Local/daodaorv-mysql/start-mysql.ps1`，正常停止入口为同目录 `stop-mysql.ps1`。该目录私有凭证不得提交仓库。
+- 自动化测试仍仅使用按次创建并清理的 `daodao_test_run_*` 临时库；开发库不可用作测试库。系统服务注册需管理员环境，不能把当前进程运行描述成系统服务已完成部署。
+
 ## 当前开发流程：本地 MySQL + 本地 Node.js（2026-11-01 复核）
 
 PC 管理端由 Vite 运行，后端由本机 `tsx watch` 运行，数据库使用 Windows 本地 MySQL 8.4。日常开发和隔离测试均不需要 Docker Desktop。以下历史章节中的“Docker 唯一流程”“修改后必须重建镜像”和 PostgreSQL 连接要求已被本节取代。
@@ -16,6 +24,8 @@ PC 管理端由 Vite 运行，后端由本机 `tsx watch` 运行，数据库使�
 
 ### 启动与状态
 
+节假日日历由后端从聚美年度接口同步；仅在忽略的 `backend/.env` 配置 `JUMEI_HOLIDAY_APPCODE`。后端启动时及此后每日检查：当年数据按中国时间每个自然月更新一次；下一年度从每年 9 月起纳入检查，成功取得后每月更新一次。未成功取得的年份继续尝试，下游日历不显示该年份的节假日提示。接口内部仍以 `unknown` 区分未取得数据与普通工作日。平台管理员可使用 `POST /api/admin/v1/holidays/sync?year=YYYY` 主动刷新；此操作只重建指定年份的日历快照，不改变订单价格。
+
 ```powershell
 Set-Location -LiteralPath (git rev-parse --show-toplevel)
 Get-Service MySQL
@@ -23,7 +33,7 @@ npm.cmd run dev:status
 npm.cmd run dev:all
 ```
 
-`dev:all` 和 `dev:refresh` 均先只读确认 MySQL 连接及迁移状态，再启动本地后端和 PC 管理端。存在待迁移、连接失败或目标端口已有服务时会明确停止；启动器不会自动迁移、播种、清表或覆盖旧进程。后端和管理端也可以分别使用 `npm.cmd run dev:backend`、`npm.cmd run dev:admin` 启动。环境变量示例见根目录及 `backend/.env.example`，真实账号配置只放本机私有 `.env`。
+`dev:all` 和 `dev:refresh` 均先只读确认 MySQL 连接及迁移状态，再检查后端和 PC 管理端：健康的已运行服务直接复用，只启动缺失的一端；两端都健康时直接返回成功。迁移待执行或连接失败时停止；启动器不会自动迁移、播种、清表或覆盖旧进程。后端和管理端也可以分别使用 `npm.cmd run dev:backend`、`npm.cmd run dev:admin` 启动。环境变量示例见根目录及 `backend/.env.example`，真实账号配置只放本机私有 `.env`。
 
 ### 数据库迁移与原库恢复点
 
@@ -383,7 +393,7 @@ npm run payment:reconciliation-diff
 
 `npm run payment:readiness` 用于预发/生产联调前检查真实支付和供应商付款准备度。当前会读取 `CHANNEL_CALLBACK_SECRETS`、`WECHAT_PAY_PRIVATE_KEY_PATH`、`SUPPLIER_PAYOUT_PRIVATE_KEY_PATH` 以及通过 `--settings` 传入的微信、支付宝、线下转账和 `supplierPayout` 配置；微信/支付宝启用时还会检查 `wechat.reconciliationStatementSamplePath` / `alipay.reconciliationStatementSamplePath` 指向的账单样例文件是否可读取、非空且扩展名受控，`.csv` / `.txt` / `.xlsx` 样例还必须包含交易号、金额和状态三类表头字段。文本/HTML 形式 `.xls` 可读，老式二进制 `.xls` 需先转为 `.xlsx`、`.csv` 或 `.txt`。开发环境缺真实商户、付款通道参数或渠道账单样例时返回 blocked 属于预期结果。
 
-`npm run third-party:readiness` 用于预发/生产联调前检查地图、短信、微信订阅消息、客服通知和电子合同准备度。可通过 `--settings <json>` 读取 PC 系统配置导出的 `settings[]` 或直接读取 `{ map, notification, wechat, contract }` 结构；同时读取 `AMAP_WEBSERVICE_KEY` / `TENCENT_MAP_WEBSERVICE_KEY`、`SMS_GATEWAY_ACCESS_KEY_ID`、`SMS_GATEWAY_ACCESS_KEY_SECRET`、`WECHAT_SUBSCRIBE_APP_SECRET`、`CONTRACT_PROVIDER_PRIVATE_KEY_PATH` 和 `CHANNEL_CALLBACK_SECRETS`。当前开发环境缺真实供应商凭证或 HTTPS 回调时返回 blocked 属于预期结果，不代表代码基线失败。
+`npm run third-party:readiness` 检查短信、微信订阅消息、电子合同与回调所需的环境凭证。地图 Key 改由 PC「系统配置 → 地图服务」在数据库中维护，不再由此环境变量检查脚本判定；地图准备度应查看该页面的 Key 检测状态并使用真实腾讯接口验收。当前开发环境缺真实供应商凭证或 HTTPS 回调时返回 blocked 属于预期结果，不代表代码基线失败。
 
 `npm run toolchain:readiness` 由 `scripts/toolchain-readiness.mjs` 提供，用于 HBuilderX/微信开发者工具和真机冒烟前的代码侧准备度检查。它会检查 Docker CLI、Docker Compose、`HBUILDERX_PATH` 和 `WECHAT_DEVTOOLS_PATH`；不再检查或修改 HBuilderX 生成产物。脚本通过不等于真机权限、基础库和实际扫码/定位/拍照已完成。
 

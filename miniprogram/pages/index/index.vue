@@ -119,6 +119,7 @@ import RentDatePicker from '@/components/business/RentDatePicker.vue'
 import { getBanners, getNotices, type BannerItem, type NoticeItem } from '@/api/content'
 import { getPosts } from '@/api/community'
 import { logger } from '@/utils/logger'
+import { richContentPlainText } from '@/utils/rich-content'
 
 interface CommunityItem {
   id: string
@@ -250,7 +251,7 @@ async function loadHomeContent() {
     communityList.value = list.map((item) => ({
       id: item.id,
       title: item.title,
-      description: item.content,
+      description: richContentPlainText(item.richContent),
       author: item.userName || '匿名用户',
       likes: String(item.likeCount ?? 0),
       image: resolveCommunityImage(item.images)

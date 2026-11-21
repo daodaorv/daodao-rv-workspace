@@ -93,7 +93,7 @@ async function loadProjects(refresh = false) {
       pageSize: 10
     })
     const list = Array.isArray(payload.data?.list)
-      ? payload.data.list.map((item) => normalizeCrowdfundingProject(item as Record<string, unknown>))
+      ? payload.data.list.map((item) => normalizeCrowdfundingProject(item))
       : []
     projects.value = refresh ? list : [...projects.value, ...list]
     hasMore.value = Boolean(payload.data?.hasMore)

@@ -1,6 +1,5 @@
 import type { UserRole } from './auth'
 import type { PaginationPayload } from './shared'
-import type { AdminStoreCrossStoreReturnRules, AdminStoreServiceFeeRule } from './stores'
 
 export type SystemAccountStatus = 'active' | 'disabled' | 'frozen' | (string & {})
 
@@ -136,14 +135,23 @@ export interface ResetSystemAccountPasswordResult {
 export type SystemSettingsCategory = 'map' | 'payment' | 'store_fee' | 'wechat' | 'alipay' | 'contract' | 'oss' | 'notification' | 'telematics'
 
 export interface SystemMapSettings {
-  provider: 'amap' | 'tencent'
-  geocodeEnabled: boolean
-  webServiceKey: string
-  javascriptApiKey: string
-  securityJsCode: string
-  tencentSignatureEnabled: boolean
-  tencentWebServiceSk: string
-  regionHint: string
+  keys: Array<{ id?: string; name: string; key: string; enabled: boolean }>
+}
+
+export interface MapKeyHealth {
+  id: string
+  name: string
+  maskedKey: string
+  enabled: boolean
+  status: 'healthy' | 'unhealthy'
+  consecutiveFailures: number
+  lastCheckedAt: string | null
+  errorType: 'invalid' | 'rate_limit' | 'permission' | 'network' | 'upstream' | null
+}
+
+export interface MapKeyHealthPayload {
+  keys: MapKeyHealth[]
+  availableCount: number
 }
 
 export interface SystemPaymentSettings {
@@ -158,10 +166,9 @@ export interface SystemPaymentSettings {
 }
 
 export interface SystemStoreFeeSettings {
-  enabled: boolean
-  serviceFeeRules: AdminStoreServiceFeeRule[]
-  crossStoreReturnRules: AdminStoreCrossStoreReturnRules
-  description: string
+  perKmFeeCents: number
+  vehicleDepositCents: number
+  violationDepositCents: number
 }
 
 export interface SystemWechatSettings {
@@ -170,9 +177,11 @@ export interface SystemWechatSettings {
   appSecret: string
   mchId: string
   apiV3Key: string
-  certSerialNo: string
-  notifyUrl: string
-  refundNotifyUrl: string
+  callbackOrigin: string
+  publicKeyId: string
+  merchantCert: { fileName: string; uploadedAt: string; serialNo: string } | null
+  merchantKey: { fileName: string; uploadedAt: string } | null
+  wechatPublicKey: { fileName: string; uploadedAt: string } | null
 }
 
 export interface SystemAlipaySettings {

@@ -465,7 +465,7 @@ watch(
   }
 )
 
-onLoad((options: Record<string, string>) => {
+onLoad((options = {}) => {
   tourId.value = options.tourId || ''
   batchId.value = options.batchId || ''
   channelCode.value = typeof options.channelCode === 'string' ? options.channelCode.trim() : ''

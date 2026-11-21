@@ -24,7 +24,7 @@
 | 用户证件 | 身份证、驾驶证、营业执照等 | 小程序资料、审核端 | 私有 | `private/users/{userId}/{id-card|driver-license|business-license}` |
 | 支付/财务 | 转账凭证、结算凭证、退回证据、合作账单 | PC 财务和支付 | 私有 | `private/finance/{recordId}/{transfer-proof|settlement|evidence}` |
 | 履约 | 服务证据、任务附件、交付照片 | 小程序、移动管理端、PC 履约 | 私有 | `private/fulfillment/{taskId}/{evidence|attachments}` |
-| 车辆验收 | 验收照片、纸签、交接证据 | 移动管理端验收 | 私有 | `private/vehicle-acceptance/{acceptanceId}/{photos|signatures}` |
+| 车辆验收 | 验收车况照片 | 移动管理端验收 | 私有 | `private/vehicle-acceptance/{taskId}/photo` |
 | 静态停放 | 入场照片、保管证据、出场照片 | PC/移动管理端静态停放 | 私有 | `private/static-parking/{custodyId}/{check-in|custody|check-out}` |
 | 售后/工单 | 故障照片、维修附件、服务证据 | PC 售后和服务工单 | 私有 | `private/aftersale/{caseId}/{evidence}`、`private/service-work-orders/{workOrderId}/{attachments}` |
 | 合同 | 合同模板附件、签署归档、补充材料 | PC 合同管理、电子合同 | 私有 | `private/contracts/{contractId}/{template|signed|attachments}` |
@@ -62,7 +62,7 @@
 | 用户资料 | `v1/upload.ts` avatar、driver-license、identity-document、business-license | 头像改为 `avatarAssetId` 关联公共资产；证件为私有并返回 `assetId`，读取核对联系人/账号归属；自动化覆盖越权拒绝 | 真实桶私有 ACL、浏览器和真机验收仍待执行 |
 | 支付/财务 | `v1/payments.ts` 转账凭证、`admin-commission.ts`、`admin-supplier-settlements.ts`、`admin-supplier-recoveries.ts`、合作财务 | 转账、分润、供应商和合作账单凭证写入私有 OSS，按财务实体创建引用并走鉴权读取；事务补偿测试已覆盖 | 历史本地凭证不迁移；真实私有目录和财务页面回归待执行 |
 | 履约/服务工单 | `fulfillment.ts`、`ops-service-work-orders.ts`、移动管理端任务/工单页 | 按任务/工单 ID 绑定私有资产，完成接口只接受 `assetIds`，客户端预览走带登录态读取 | 历史附件不迁移；真实移动端和私有桶回归待执行 |
-| 车辆验收 | `vehicle-acceptance.ts`、移动管理端验收组件、PC 纸签组件 | 已按验收任务 descriptor 写私有 OSS，业务 JSON 保存资产 ID 并建立引用，读取走鉴权 | 真实移动端操作和私有桶 ACL 待执行 |
+| 车辆验收 | `vehicle-acceptance.ts`、移动管理端验收组件、PC 验收组件 | 已按验收任务 descriptor 写私有 OSS，业务 JSON 保存资产 ID 并建立引用，读取走鉴权 | 真实移动端操作和私有桶 ACL 待执行 |
 | 静态停放 | `static-parking-custody.ts`、移动管理端静态停放页 | 已使用托管记录 ID 的私有 descriptor、引用和鉴权读取；页面流程自动化已覆盖 | 真实移动端、私有桶和删除保护现场回归待执行 |
 | 售后 | `aftersale/*` 路由、PC 售后页 | 事件、解决、费用、税务、供应商结算及工单操作记录绑定 `private/aftersale/` 并受鉴权预览和引用保护；费用凭证专用入口只收 PDF 并校验魔数；`invoice`、`settlement`、`transfer-proof` 用途已纳入 aftersale 白名单并有绑定回归 | 历史附件不迁移；真实桶和浏览器上传回归待执行 |
 | 合同 | `contract-template-management.ts`、电子合同服务、PC 合同中心 | 模板、签署归档和证据包均写入 `private/contracts/{contractId}/{purpose}`，保存资产 ID、哈希和私有引用；读取通过鉴权 OSS 流 | 历史本地归档不迁移；真实签约回调、浏览器和私有桶回归待执行 |
@@ -79,7 +79,7 @@
 对四端源码再次按 `uploadFile`、`chooseImage`、`chooseVideo`、`imageUrls`、`attachments` 和媒体字段做了入口复核，确认以下内容也属于本次新媒体边界：
 
 - 小程序：个人头像、身份证/驾驶证/营业执照、订单转账凭证、订单问题上报、评价图片、社区图片、卖车资料、营地详情媒体、帮助/租车须知富文本媒体。
-- 移动管理端：履约任务完成照片与异常照片、服务工单证据、车辆验收照片和纸签、静态停放入场/保管/出场图片与视频、商城交付凭证。
+- 移动管理端：履约任务完成照片与异常照片、服务工单证据、车辆验收照片、静态停放入场/保管/出场图片与视频、商城交付凭证。
 - PC 管理端：营地、旅游、门店、品牌/车型和车辆资料；内容装修 Banner/富文本；帮助文章与租车须知；订单和财务凭证；售后事件、解决记录、费用、税务验证和供应商结算附件；媒体资源中心。
 - 生成类资源：海报等运行时生成文件必须单独采用临时 OSS 前缀和过期清理策略，不能混入业务实体媒体目录。
 

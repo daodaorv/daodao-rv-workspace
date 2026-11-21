@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
+import { setPaymentPassword } from '../src/services/payment-password-service.js'
 
 let app: Awaited<ReturnType<typeof createApp>>
 let customerToken = ''
@@ -69,11 +70,6 @@ async function resetCustomerBalance(balance = TOUR_TEST_BALANCE) {
     data: {
       balance,
       status: 'active',
-      riskLevel: 'normal',
-      riskTags: [],
-      riskRemark: null,
-      riskUpdatedAt: null,
-      riskUpdatedById: null
     }
   })
 }
@@ -113,6 +109,8 @@ beforeAll(async () => {
   reseedDatabase()
   app = await createApp()
   await app.ready()
+  const customer = await prisma.account.findUniqueOrThrow({ where: { phone: CONTACT_PHONE } })
+  await setPaymentPassword(prisma, customer.id, '123456', customer.paymentPasswordHash ? '123456' : undefined)
   customerToken = await login(CONTACT_PHONE)
   adminToken = await login('13900000000')
 })
@@ -129,51 +127,6 @@ afterAll(async () => {
 })
 
 describe('tour contract', () => {
-
-  it('blocks tour booking creation for blocked risk accounts before booking side effects', async () => {
-    const { tourId, batchId } = await fetchFirstTourBatch()
-    const customer = await prisma.account.update({
-      where: { phone: CONTACT_PHONE },
-      data: {
-        riskLevel: 'blocked',
-        riskTags: ['blacklist'],
-        riskRemark: '旅游报名风控拦截',
-        riskUpdatedAt: new Date()
-      },
-      select: {
-        id: true
-      }
-    })
-
-    const createBookingResponse = await app.inject({
-      method: 'POST',
-      url: '/api/v1/tours/bookings',
-      headers: {
-        authorization: `Bearer ${customerToken}`
-      },
-      payload: {
-        tourId,
-        batchId,
-        adults: 2,
-        children: 1,
-        contactName: PAID_CONTACT_NAME,
-        contactPhone: CONTACT_PHONE,
-        idCard: '330102199001011234',
-        emergencyContact: EMERGENCY_CONTACT,
-        emergencyPhone: '13900000000',
-        remark: 'backend tour blocked risk booking'
-      }
-    })
-
-    expect(createBookingResponse.statusCode).toBe(403)
-    expect(createBookingResponse.json()).toMatchObject({
-      code: 403,
-      message: '账号已被限制下单，请联系客服处理',
-      data: null
-    })
-
-    await expect(prisma.tourBooking.count({ where: { accountId: customer.id } })).resolves.toBe(0)
-  })
 
   it('lists tours, checks availability, creates a booking, pays and queries it', async () => {
     const listResponse = await app.inject({
@@ -452,7 +405,8 @@ describe('tour contract', () => {
       },
       payload: {
         paymentMethod: 'balance',
-        amount: totalPrice
+        amount: totalPrice,
+        paymentPassword: '123456'
       }
     })
 

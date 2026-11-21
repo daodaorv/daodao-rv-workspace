@@ -641,6 +641,16 @@ export function registerAftersalePatchV1OrdersIncidentsByIdStatusRoute(app: Fast
     const taskType = body.taskType ?? 'incident_followup'
 
     const result = await app.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM \`OrderIncidentReport\` WHERE id = ${id} FOR UPDATE`
+      const current = await tx.orderIncidentReport.findUnique({ where: { id }, select: { status: true } })
+      if (!current) throw createHttpError(404, 'incident report not found')
+      if (!updateIncidentStatusSchema.shape.status.safeParse(current.status).success) {
+        throw createHttpError(409, '异常单状态待核查，无法变更')
+      }
+      if (current.status === 'closed' || current.status === 'rejected') {
+        throw createHttpError(409, '异常单已关闭或已驳回，无法变更状态')
+      }
+      if (current.status === body.status) throw createHttpError(409, 'incident status is unchanged')
       const task =
         body.createTask === true
           ? await tx.fulfillmentTask.create({
@@ -743,6 +753,7 @@ export function registerAftersalePatchV1OrdersIncidentsByIdStatusRoute(app: Fast
 
       return {
         incident: updatedIncident,
+        previousStatus: current.status,
         task,
         operationRecord
       }
@@ -756,7 +767,7 @@ export function registerAftersalePatchV1OrdersIncidentsByIdStatusRoute(app: Fast
       targetId: id,
       reason: body.remark,
       before: {
-        status: incident.status
+        status: result.previousStatus
       } as Prisma.InputJsonValue,
       after: {
         status: result.incident.status

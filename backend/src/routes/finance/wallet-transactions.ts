@@ -9,6 +9,7 @@ const listWalletTransactionsQuerySchema = z.object({
   type: z.string().trim().optional(),
   status: z.string().trim().optional(),
   source: z.string().trim().optional(),
+  fundingType: z.enum(['recharge_principal', 'recharge_bonus', 'commission']).optional(),
   accountId: z.string().trim().optional(),
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(50).default(20)
@@ -25,6 +26,14 @@ function buildWalletTransactionWhere(query: z.infer<typeof listWalletTransaction
   }
   if (query.source) {
     where.source = query.source
+  }
+  if (query.fundingType) {
+    const sourceGroups: Record<string, string[]> = {
+      recharge_principal: ['RECHARGE', 'RECHARGE_ADMIN', 'RECHARGE_REVERSAL', 'RECHARGE_REFUND'],
+      recharge_bonus: ['RECHARGE_BONUS', 'WALLET_RECHARGE_BONUS'],
+      commission: ['COMMISSION', 'INVITE_REWARD', 'HOSTING_INCOME']
+    }
+    where.source = { in: sourceGroups[query.fundingType] }
   }
   if (query.accountId) {
     where.accountId = query.accountId

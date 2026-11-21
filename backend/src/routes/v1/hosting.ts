@@ -26,6 +26,8 @@ import {
   toHostingVehicleDetailPayload,
   toHostingVehicleSummaryPayload
 } from '../../services/hosting-income-service.js'
+import { consumeWalletFunds } from '../../services/wallet-funding-service.js'
+import { verifyPaymentPassword } from '../../services/payment-password-service.js'
 import { createWalletWithdrawalRequest } from '../../services/wallet-service.js'
 import { createUnifiedBusinessPayment } from '../../services/unified-business-payment-service.js'
 import { createUnifiedBusinessRefundRequest } from '../../services/unified-business-payment-service.js'
@@ -79,7 +81,8 @@ const hostingWithdrawSchema = z.object({
   amount: z.number().positive(),
   method: z.enum(['wechat', 'alipay', 'bank']),
   account: z.string().trim().min(1).max(100),
-  accountName: z.string().trim().min(1).max(40)
+  accountName: z.string().trim().min(1).max(40),
+  paymentPassword: z.string()
 })
 
 function sendError(reply: { status: (code: number) => { send: (payload: unknown) => unknown } }, statusCode: number, message: string) {
@@ -188,7 +191,8 @@ export async function registerHostingRoutes(app: FastifyInstance) {
   })
   app.post('/v1/hosting/static-parking/:id/pay', { preHandler: [app.authenticate] }, async (req) => {
     const { id } = z.object({ id: z.string() }).parse(req.params)
-    const body = z.object({ method: z.enum(['balance', 'wechat', 'alipay']), authCode: z.string().trim().optional() }).parse(req.body)
+    const body = z.object({ method: z.enum(['balance', 'wechat', 'alipay']), authCode: z.string().trim().optional(), paymentPassword: z.string().optional() }).parse(req.body)
+    if (body.method === 'balance') await verifyPaymentPassword(app.prisma, req.user.sub, body.paymentPassword ?? '')
     if (body.method === 'wechat' || body.method === 'alipay') {
       const application = await app.prisma.staticParkingApplication.findFirst({ where: { id, accountId: req.user.sub } })
       if (!application) throw createBusinessHttpError(404, '申请不存在')
@@ -203,11 +207,10 @@ export async function registerHostingRoutes(app: FastifyInstance) {
       if (application.paymentStatus === 'PAID') return application
       const claimed = await tx.staticParkingApplication.updateMany({ where: { id, accountId: req.user.sub, status: 'APPROVED', paymentStatus: 'UNPAID' }, data: { paymentStatus: 'PAID' } })
       if (!claimed.count) throw fail('申请尚未审核通过或已支付')
-      const debited = await tx.account.updateMany({ where: { id: req.user.sub, balance: { gte: application.totalFee } }, data: { balance: { decrement: application.totalFee } } })
-      if (!debited.count) throw fail('余额不足，请先充值')
-      const account = await tx.account.findUniqueOrThrow({ where: { id: req.user.sub } })
+      let consumed
+      try { consumed = await consumeWalletFunds(tx, { accountId: req.user.sub, amount: application.totalFee, relatedType: 'static_parking_payment', relatedId: id, description: '静态停放套餐支付' }) } catch { throw fail('余额不足，请先充值') }
       const payment = await tx.staticParkingPayment.create({ data: { applicationId: id, amount: application.totalFee, status: 'PAID', transactionNo: `BAL-${crypto.randomUUID()}` } })
-      await tx.walletTransaction.create({ data: { accountId: req.user.sub, type: 'expense', source: 'static_parking', status: 'completed', amount: -application.totalFee, balanceAfter: account.balance, description: '静态停放套餐支付', relatedType: 'static_parking_payment', relatedId: payment.id } })
+      await tx.walletTransaction.create({ data: { accountId: req.user.sub, type: 'expense', source: 'static_parking', status: 'completed', amount: application.totalFee, balanceAfter: consumed.balanceAfter, description: '静态停放套餐支付', relatedType: 'static_parking_payment', relatedId: payment.id } })
       return tx.staticParkingApplication.findUniqueOrThrow({ where: { id } })
     }))
   })
@@ -218,8 +221,10 @@ export async function registerHostingRoutes(app: FastifyInstance) {
       months: z.union([z.literal(1), z.literal(3), z.literal(12)]),
       confirmedAmount: z.number().int().positive(),
       method: z.enum(['balance', 'wechat', 'alipay']).default('balance'),
-      authCode: z.string().trim().optional()
+      authCode: z.string().trim().optional(),
+      paymentPassword: z.string().optional()
     }).parse(req.body)
+    if (body.method === 'balance') await verifyPaymentPassword(app.prisma, req.user.sub, body.paymentPassword ?? '')
     const idempotencyKey = String(req.headers['idempotency-key'] ?? '').trim()
     if (!idempotencyKey || idempotencyKey.length > 120) return sendError(reply, 400, '请提供有效的幂等键')
     const previous = await app.prisma.staticParkingRenewal.findUnique({ where: { idempotencyKey } })
@@ -262,12 +267,11 @@ export async function registerHostingRoutes(app: FastifyInstance) {
       if (!currentPlan) throw createBusinessHttpError(409, '当前续费周期暂无上架套餐')
       const amount = currentPlan.packageFee
       if (body.confirmedAmount !== amount) throw createBusinessHttpError(409, '套餐价格已更新，请重新确认金额')
-      const debited = await tx.account.updateMany({ where: { id: req.user.sub, balance: { gte: amount } }, data: { balance: { decrement: amount } } })
-      if (!debited.count) throw createBusinessHttpError(409, '余额不足，请先充值')
-      const account = await tx.account.findUniqueOrThrow({ where: { id: req.user.sub } })
+      let consumed
+      try { consumed = await consumeWalletFunds(tx, { accountId: req.user.sub, amount, relatedType: 'static_parking_renewal', relatedId: idempotencyKey, description: '静态停放续费' }) } catch { throw createBusinessHttpError(409, '余额不足，请先充值') }
       const created = await tx.staticParkingRenewal.create({ data: { applicationId: application.id, months: body.months, amount, status: 'PAID', idempotencyKey } })
       await tx.staticParkingPayment.create({ data: { applicationId: application.id, amount, status: 'PAID', transactionNo: `BAL-RENEW-${created.id}` } })
-      await tx.walletTransaction.create({ data: { accountId: req.user.sub, type: 'expense', source: 'static_parking', status: 'completed', amount: -amount, balanceAfter: account.balance, description: '静态停放续费', relatedType: 'static_parking_renewal', relatedId: created.id } })
+      await tx.walletTransaction.create({ data: { accountId: req.user.sub, type: 'expense', source: 'static_parking', status: 'completed', amount, balanceAfter: consumed.balanceAfter, description: '静态停放续费', relatedType: 'static_parking_renewal', relatedId: created.id } })
       if (application.endAt) {
         const next = addStaticParkingMonths(application.endAt, body.months)
         await tx.staticParkingApplication.update({ where: { id }, data: { endAt: next, nextRenewalAt: next } })
@@ -591,6 +595,7 @@ export async function registerHostingRoutes(app: FastifyInstance) {
   app.post('/v1/hosting/withdraw', { preHandler: [app.authenticate] }, async (request, reply) => {
     try {
       const body = hostingWithdrawSchema.parse(request.body)
+      await verifyPaymentPassword(app.prisma, request.user.sub, body.paymentPassword)
       const withdrawal = await app.prisma.$transaction((tx) =>
         createWalletWithdrawalRequest(tx, {
           accountId: request.user.sub,

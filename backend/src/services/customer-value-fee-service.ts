@@ -6,6 +6,9 @@ export type CustomerValueFeeRecord = Pick<ValueFee,
   'id' | 'version' | 'code' | 'name' | 'description' | 'businessLine' | 'feeType' |
   'pricingUnit' | 'priceCents' | 'scopeType' | 'required' | 'defaultSelected' |
   'sort' | 'maxDays' | 'status'> & {
+    quantityUnit?: ValueFee['quantityUnit']
+    maxQuantity?: ValueFee['maxQuantity']
+    excludeFromCommission?: ValueFee['excludeFromCommission']
     scope: unknown
     effectiveFrom?: Date | null
     effectiveTo?: Date | null
@@ -19,6 +22,16 @@ export type CustomerFeeMeasures = {
   adults?: number
   children?: number
   distanceKm?: number
+}
+
+export function isRentalInsuranceFee(fee: { code: string; feeType: string }) {
+  return fee.feeType === '保障服务'
+}
+
+export function isCompleteRentalFee(fee: CustomerValueFeeRecord) {
+  if (fee.businessLine !== 'rental') return true
+  if (!fee.feeType || fee.excludeFromCommission === undefined || fee.excludeFromCommission === null) return false
+  return true
 }
 export type CustomerFeeContext = {
   businessLine: string
@@ -67,7 +80,7 @@ export async function listCustomerValueFeeOptions(
     where: { businessLine: context.businessLine, status: 'active' },
     orderBy: [{ sort: 'asc' }, { id: 'asc' }]
   })
-  return fees.filter(fee => isCustomerFeeApplicable(fee, context))
+  return fees.filter(fee => isCompleteRentalFee(fee) && isCustomerFeeApplicable(fee, context))
 }
 
 function positiveMeasure(value: number | undefined, label: string) {
@@ -102,9 +115,10 @@ export function quoteCustomerValueFees(input: QuoteInput) {
     if (selectedIds.has(selection.feeId)) throw createHttpError(400, '费用项目不能重复选择')
     selectedIds.add(selection.feeId)
     const fee = byId.get(selection.feeId)
-    if (!fee || fee.version !== selection.version) throw createHttpError(409, '费用配置已变化，请重新确认')
+    if (!fee || !isCompleteRentalFee(fee) || fee.version !== selection.version) throw createHttpError(409, '费用配置已变化，请重新确认')
     const quantity = selection.quantity ?? 1
-    if (!Number.isInteger(quantity) || quantity < 1 || quantity > 100) throw createHttpError(400, '费用数量必须为1到100的整数')
+    const maxQuantity = fee.maxQuantity ?? 100
+    if (!Number.isInteger(quantity) || quantity < 1 || quantity > maxQuantity) throw createHttpError(400, `费用数量必须为1到${maxQuantity}的整数`)
     if (fee.pricingUnit === 'per_order' && quantity !== 1) throw createHttpError(400, '每单费用只能计算一次')
     const billableQuantity = billingQuantity(fee, input.measures, quantity)
     const amountCents = Math.round(fee.priceCents * billableQuantity)
@@ -112,12 +126,15 @@ export function quoteCustomerValueFees(input: QuoteInput) {
       feeId: fee.id, version: fee.version, code: fee.code, name: fee.name,
       description: fee.description ?? '', feeType: fee.feeType,
       pricingUnit: fee.pricingUnit, priceCents: fee.priceCents,
-      maxDays: fee.maxDays, quantity, billableQuantity, amountCents
+      maxDays: fee.maxDays, quantity, billableQuantity, amountCents,
+      quantityUnit: fee.quantityUnit ?? null,
+      maxQuantity: fee.maxQuantity ?? null,
+      excludeFromCommission: fee.excludeFromCommission ?? null
     }
   })
   const missing = applicable.find(fee => fee.required && !selectedIds.has(fee.id))
   if (missing) throw createHttpError(409, `必选费用“${missing.name}”未选择，请重新确认`)
-  if (items.filter(item => item.feeType.includes('insurance')).length > 1) {
+  if (items.filter(item => isRentalInsuranceFee(item)).length > 1) {
     throw createHttpError(400, '保险费用只能选择一项')
   }
   const totalAmountCents = items.reduce((sum, item) => sum + item.amountCents, 0)

@@ -49,6 +49,7 @@
 </template>
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { getNativePaymentProvider, getPaymentAuthCode } from '@/utils/native-payment'
 import { VEHICLE_TYPE_OPTIONS, normalizeVehicleType, getVehicleTypeLabel } from '@/types/vehicle-types'
 import { onShow } from '@dcloudio/uni-app'
 import { get, post } from '@/utils/request'
@@ -66,13 +67,7 @@ const base='/v1/hosting/static-parking'
 const plans=ref<Plan[]>([]), applications=ref<Application[]>([]), site=ref('outdoor'), vehicleType=ref(''), months=ref(1), planId=ref(''), busy=ref(false), loading=ref(false), error=ref('')
 const applicationPage=ref(0), applicationPages=ref(0), loadingMore=ref(false)
 const renewingId=ref(''), renewalMonths=ref<StaticParkingMonths>(1), renewalMethod=ref<StaticParkingPaymentMethod>('balance'), renewalKey=ref('')
-let nativePayment: 'wechat' | 'alipay' | '' = ''
-// #ifdef MP-WEIXIN
-nativePayment = 'wechat'
-// #endif
-// #ifdef MP-ALIPAY
-nativePayment = 'alipay'
-// #endif
+const nativePayment = getNativePaymentProvider()
 const renewalApplication=computed(()=>applications.value.find(item=>item.id===renewingId.value))
 const renewalOptions=computed(()=>renewalApplication.value?getStaticParkingRenewalOptions(renewalApplication.value,plans.value):[])
 const renewalSelection=computed(()=>renewalOptions.value.find(option=>option.months===renewalMonths.value))
@@ -92,10 +87,11 @@ function changeStore(e:{detail:{value:string}}){storeId.value=e.detail.value}
 async function loadStores(){const requestId=++storeRequest;storeLoading.value=true;try{const result=await get<StoreOption[]>(`${base}/stores`,{parkingType:site.value,...(cityId.value?{cityId:cityId.value}:{}),...(coordinates.value||{})});if(requestId!==storeRequest)return;stores.value=Array.isArray(result.data)?result.data:[];if(!stores.value.some(s=>s.id===storeId.value))storeId.value=''}catch(e){if(requestId!==storeRequest)return;stores.value=[];storeId.value='';error.value=e instanceof Error?e.message:'门店加载失败'}finally{if(requestId===storeRequest)storeLoading.value=false}}
 function locate(){locating.value=true;uni.getLocation({type:'gcj02',success:result=>{coordinates.value={latitude:result.latitude,longitude:result.longitude};locationMessage.value='已按直线距离从近到远排序';void loadStores()},fail:()=>{locationMessage.value='未获取到定位，可继续按城市选择门店'},complete:()=>{locating.value=false}})}
 function viewRecords(id:string){uni.navigateTo({url:`/pages/hosting-sub/static-parking/records?vehicleId=${encodeURIComponent(id)}`})}
+function askPaymentPassword(){return new Promise<string>(resolve=>uni.showModal({title:'输入支付密码',editable:true,placeholderText:'请输入6位数字支付密码',success:r=>resolve(r.confirm?String(r.content||'').trim():'')}))}
 async function load(){loading.value=true;error.value='';try{plans.value=await getStaticParkingPlans();if(!vehicleTypes.value.includes(vehicleType.value))vehicleType.value=vehicleTypes.value[0]||'';const cityResult=await get<{id:string;name:string}[]>('/v1/stores/cities');cities.value=Array.isArray(cityResult.data)?cityResult.data:[];await loadStores();const result=await getStaticParkingApplications(1);applications.value=result.applications;applicationPage.value=result.pagination.current;applicationPages.value=result.pagination.pages}catch(e){error.value=e instanceof Error?e.message:'加载失败'}finally{loading.value=false}}
 async function loadMore(){if(loading.value||loadingMore.value||applicationPage.value>=applicationPages.value)return;loadingMore.value=true;error.value='';try{const result=await getStaticParkingApplications(applicationPage.value+1);applications.value.push(...result.applications);applicationPage.value=result.pagination.current;applicationPages.value=result.pagination.pages}catch(e){error.value=e instanceof Error?e.message:'加载申请失败'}finally{loadingMore.value=false}}
 async function submit(){if(!selected.value||!storeId.value||busy.value)return;if(!delivery.value.ownerName.trim()||!/^1[3-9]\d{9}$/.test(delivery.value.contactPhone)||delivery.value.licensePlate.trim().length<5||!delivery.value.vehicleName.trim()){uni.showToast({title:'请填写完整有效的交车信息',icon:'none'});return}busy.value=true;try{await post(`${base}/apply`,{planId:selected.value.id,storeId:storeId.value,...delivery.value});await load();uni.showToast({title:'申请已提交',icon:'success'})}catch(e){error.value=e instanceof Error?e.message:'提交失败'}finally{busy.value=false}}
-function pay(item:Application){uni.showModal({title:'确认余额支付',content:`支付 ${money(item.totalFee)} 元购买 ${item.months} 个月停放套餐？`,success:async result=>{if(!result.confirm||busy.value)return;busy.value=true;try{await post(`${base}/${item.id}/pay`,{method:'balance'});await load();uni.showToast({title:'支付成功',icon:'success'})}catch(e){error.value=e instanceof Error?e.message:'支付失败'}finally{busy.value=false}}})}
+function pay(item:Application){uni.showModal({title:'确认余额支付',content:`支付 ${money(item.totalFee)} 元购买 ${item.months} 个月停放套餐？`,success:async result=>{if(!result.confirm||busy.value)return;const password=await askPaymentPassword();if(!/^\d{6}$/.test(password)){if(password)error.value='请输入6位数字支付密码';return}busy.value=true;try{await post(`${base}/${item.id}/pay`,{method:'balance',paymentPassword:password});await load();uni.showToast({title:'支付成功',icon:'success'})}catch(e){error.value=e instanceof Error?e.message:'支付失败'}finally{busy.value=false}}})}
 async function beginRenew(item: Application) {
   if (busy.value) return
   busy.value = true
@@ -121,13 +117,6 @@ function changeRenewalMonths(e: { detail: { value: string } }) {
 function changeRenewalMethod(e: { detail: { value: string } }) {
   renewalMethod.value = e.detail.value as StaticParkingPaymentMethod
   renewalKey.value = ''
-}
-function getPaymentAuthCode(method: 'wechat' | 'alipay') {
-  return new Promise<string>((resolve, reject) => uni.login({
-    provider: method === 'wechat' ? 'weixin' : 'alipay',
-    success: result => result.code ? resolve(result.code) : reject(new Error('获取支付授权失败')),
-    fail: () => reject(new Error('获取支付授权失败，请重试'))
-  }))
 }
 function invokeNativePayment(method: 'wechat' | 'alipay', params: Record<string, unknown>) {
   return new Promise<void>((resolve, reject) => uni.requestPayment({
@@ -168,7 +157,9 @@ async function confirmRenewal(item: Application) {
 
     if (method !== 'balance' && method !== nativePayment) throw new Error('请在对应小程序内使用在线支付')
     const authCode = method === 'balance' ? undefined : await getPaymentAuthCode(method)
-    const result = await renewStaticParking(item.id, choice.months as StaticParkingMonths, method, fresh.packageFee, key, authCode)
+    const paymentPassword = method === 'balance' ? await askPaymentPassword() : undefined
+    if (method === 'balance' && !/^\d{6}$/.test(paymentPassword || '')) { if (paymentPassword) error.value='请输入6位数字支付密码'; return }
+    const result = await renewStaticParking(item.id, choice.months as StaticParkingMonths, method, fresh.packageFee, key, authCode, paymentPassword)
     if ('renewal' in result) {
       if (result.renewal.status === 'PAID') {
         await load()

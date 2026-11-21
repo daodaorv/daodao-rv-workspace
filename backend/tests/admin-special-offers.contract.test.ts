@@ -1,6 +1,11 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
+
+vi.mock('../src/services/oss-config-service.js', async importOriginal => ({
+  ...await importOriginal<typeof import('../src/services/oss-config-service.js')>(),
+  createOssClient: () => null
+}))
 
 let app: Awaited<ReturnType<typeof createApp>>
 let adminToken = ''

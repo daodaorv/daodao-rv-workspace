@@ -89,6 +89,30 @@ describe('整备维修服务工单', () => {
     }
   })
 
+  it('停用服务标准后拒绝新工单并保留既有工单快照', async () => {
+    const catalog = await prisma.serviceCatalogItem.findUniqueOrThrow({ where: { serviceCode: 'repair' } })
+    const headers = { authorization: `Bearer ${admin}` }
+    const payload = { serviceType: 'repair', publishedAmountCents: 7000, executorAmountCents: 5000, platformFeeCents: 2000 }
+    let createdId: string | undefined
+    try {
+      const created = await app.inject({ method: 'POST', url: '/api/admin/v1/service-work-orders', headers, payload })
+      expect(created.statusCode, created.body).toBe(200)
+      createdId = created.json().data.id
+      const before = await prisma.serviceWorkOrder.findUniqueOrThrow({ where: { id: createdId } })
+      await prisma.serviceCatalogItem.update({ where: { id: catalog.id }, data: { status: 'inactive', version: { increment: 1 } } })
+      const rejected = await app.inject({ method: 'POST', url: '/api/admin/v1/service-work-orders', headers, payload })
+      expect(rejected.statusCode, rejected.body).toBe(400)
+      expect(await prisma.serviceWorkOrder.findUniqueOrThrow({ where: { id: createdId } })).toEqual(before)
+      expect(before).toMatchObject({ publishedAmountCents: 7000, executorAmountCents: 5000, platformFeeCents: 2000, serviceCatalogVersion: catalog.version })
+    } finally {
+      await prisma.serviceCatalogItem.update({ where: { id: catalog.id }, data: { status: catalog.status, version: catalog.version } })
+      if (createdId) {
+        await prisma.commissionFeeRule.deleteMany({ where: { resourceType: 'service', resourceId: createdId } })
+        await prisma.serviceWorkOrder.delete({ where: { id: createdId } })
+      }
+    }
+  })
+
   it('待接列表按每个目录的服务及门店组合隔离，且多人抢单只有一人成功', async () => {
     const adminHeaders = { authorization: `Bearer ${admin}` }
     const foreignStore = await prisma.store.findFirstOrThrow({ where: { id: { not: 'store_hz_001' } } })

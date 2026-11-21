@@ -1,6 +1,6 @@
 import type { PaginationPayload } from './shared'
 
-export type AdminMembershipBenefitType = 'DISCOUNT' | 'COUPON' | 'FREE_SERVICE' | 'PRIORITY_BOOKING' | 'DEPOSIT_WAIVER' | 'DEDICATED_SUPPORT' | (string & {})
+export type AdminMembershipBenefitType = 'DISCOUNT' | 'COUPON' | 'FREE_SERVICE' | 'PRIORITY_BOOKING' | 'DEDICATED_SUPPORT' | (string & {})
 
 export interface AdminMembershipBenefitRecord {
   id: string
@@ -32,7 +32,7 @@ export interface UpdateAdminMembershipBenefitParams {
   name?: string
   description?: string
   icon?: string
-  type?: 'DISCOUNT' | 'COUPON' | 'FREE_SERVICE' | 'PRIORITY_BOOKING' | 'DEPOSIT_WAIVER' | 'DEDICATED_SUPPORT'
+  type?: 'DISCOUNT' | 'COUPON' | 'FREE_SERVICE' | 'PRIORITY_BOOKING' | 'DEDICATED_SUPPORT'
   value?: string
   grantQuantity?: number
   validityDays?: number
@@ -159,12 +159,15 @@ export interface AdminMembershipUserEntitlementsPayload {
   entitlements: AdminMembershipEntitlementRecord[]
 }
 
-export interface AdminMembershipEntitlementConsumeParams {
+export interface AdminMembershipEntitlementConsumeParams extends AdminMembershipEntitlementActionParams {
   quantity: number
   reason: string
 }
 
 export interface AdminMembershipEntitlementActionParams {
+  accountId?: string
+  expectedVersion?: number
+  idempotencyKey?: string
   reason: string
 }
 
@@ -306,4 +309,11 @@ export interface AdjustAdminMembershipGrowthParams {
   points: number
   reason: string
   sourceId?: string
+}
+
+export interface GrantAdminMembershipParams {
+  accountId: string
+  packageId: string
+  reason: string
+  idempotencyKey: string
 }

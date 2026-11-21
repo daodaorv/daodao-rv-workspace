@@ -154,7 +154,6 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import dayjs from 'dayjs'
 import { onLoad, onPullDownRefresh, onShow } from '@dcloudio/uni-app'
 import { getIncomeDetail, withdrawIncome } from '@/api/hosting'
 import { BUSINESS } from '@/constants/business'
@@ -269,8 +268,10 @@ function formatDateTime(value?: string) {
     return '--'
   }
 
-  const parsed = dayjs(value)
-  return parsed.isValid() ? parsed.format('YYYY-MM-DD HH:mm') : value
+  const parsed = new Date(value)
+  if (Number.isNaN(parsed.getTime())) return value
+  const pad = (item: number) => String(item).padStart(2, '0')
+  return `${parsed.getFullYear()}-${pad(parsed.getMonth() + 1)}-${pad(parsed.getDate())} ${pad(parsed.getHours())}:${pad(parsed.getMinutes())}`
 }
 
 function showToast(title: string) {
@@ -345,11 +346,14 @@ async function submitWithdraw() {
   submittingWithdrawal.value = true
 
   try {
+    const paymentPassword = await new Promise<string>(resolve => uni.showModal({ title: '输入支付密码', editable: true, placeholderText: '请输入6位数字支付密码', success: result => resolve(result.confirm ? String(result.content || '').trim() : '') }))
+    if (!/^\d{6}$/.test(paymentPassword)) { if (paymentPassword) showToast('请输入6位数字支付密码'); return }
     await withdrawIncome({
       amount: Number(withdrawForm.value.amount),
       method: withdrawForm.value.method,
       account: withdrawForm.value.account,
-      accountName: withdrawForm.value.accountName
+      accountName: withdrawForm.value.accountName,
+      paymentPassword
     })
 
     uni.showToast({

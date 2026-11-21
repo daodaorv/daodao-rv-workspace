@@ -529,7 +529,7 @@ const handleOneClickLogin = () => {
 	if (platform.value === 'alipay') {
 		// 支付宝小程序登录
 		uni.login({
-			provider: 'alipay',
+			provider: 'alipay' as UniApp.LoginOptions['provider'],
 			success: async (loginRes) => {
 				try {
 					logger.debug('[支付宝登录] 获取code成功:', loginRes.code)
@@ -604,7 +604,7 @@ const handleOneClickLogin = () => {
 	} else if (platform.value === 'douyin') {
 		// 抖音小程序登录
 		uni.login({
-			provider: 'toutiao',
+			provider: 'toutiao' as UniApp.LoginOptions['provider'],
 			success: async (loginRes) => {
 				try {
 					logger.debug('[抖音登录] 获取code成功:', loginRes.code)

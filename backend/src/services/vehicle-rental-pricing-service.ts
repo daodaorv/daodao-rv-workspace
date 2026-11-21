@@ -1,79 +1,119 @@
 import { createHttpError } from '../routes/admin-helpers.js'
 import type { Prisma } from '@prisma/client'
 
-export interface RentalPriceAdjustment {
-  id: string
-  version: number
-  kind: 'city' | 'season' | 'custom'
-  amountCents: number
-  priority: number
-  startDate: string
-  endDate: string
-  cityId: string | null
-  vehicleIds: string[]
+export type RentalPriceRuleKind = 'city_factor' | 'time_factor' | 'city_add' | 'vehicle_add' | 'replacement'
+export interface RentalPriceRule {
+  id: string; version: number; kind: RentalPriceRuleKind
+  factorBasisPoints: number | null; amountCents: number | null
+  startDate: string | null; endDate: string | null
+  cityId: string | null; storeId?: string | null; brandModelProfileId: string | null; vehicleId: string | null
+}
+
+export type RentalPriceGroup = Prisma.VehicleRentalPriceRuleGetPayload<{ include: { targets: true } }>
+
+export function compileRentalPriceRules(groups: RentalPriceGroup[]): RentalPriceRule[] {
+  return groups.flatMap(group => {
+    const targets = group.kind === 'time_factor' ? [null] : group.targets
+    if (!targets.length) throw new Error(`价格策略 ${group.id} 缺少适用对象`)
+    return targets.map(target => ({
+      id: target?.id ?? group.id, version: group.version, kind: group.kind as RentalPriceRuleKind,
+      factorBasisPoints: group.factorBasisPoints, amountCents: group.amountCents,
+      startDate: group.startDate, endDate: group.endDate,
+      cityId: target?.cityId ?? null, storeId: target?.storeId ?? null,
+      brandModelProfileId: target?.brandModelProfileId ?? null, vehicleId: target?.vehicleId ?? null
+    }))
+  })
+}
+
+export async function loadActiveRentalPriceRules(tx: Prisma.TransactionClient): Promise<RentalPriceRule[]> {
+  const groups = await tx.vehicleRentalPriceRule.findMany({
+    where: { active: true }, include: { targets: { orderBy: { targetKey: 'asc' } } }, orderBy: { id: 'asc' }
+  })
+  return compileRentalPriceRules(groups)
 }
 
 const DAY_MS = 86400000
 const MAX_CENTS = 2147483647
+const BASIS = 10000n
+const SPECIAL_ONLY_CITIES = new Set(['乌鲁木齐', '兰州', '西宁', '敦煌', '喀什'])
+function canonicalCityName(name: string) { return name.trim().replace(/市$/, '') }
+export function chinaDate(time: number) { return new Date(time + 8 * 3600000).toISOString().slice(0, 10) }
 
-export async function loadVehicleRentalQuote(tx: Prisma.TransactionClient, input: {
-  vehicleId: string; pickupTime: Date; returnTime: Date
-}) {
-  const vehicle = await tx.vehicle.findUnique({ where: { id: input.vehicleId }, include: { store: true } })
-  if (!vehicle) throw createHttpError(404, '车辆不存在')
-  if (!Array.isArray(vehicle.businessForms) || !vehicle.businessForms.includes('rental')) throw createHttpError(409, '该车辆未开放租赁运营')
-  if (vehicle.rentalBasePriceCents === null) throw createHttpError(409, '请先维护车辆基础租赁价')
-  const rules = await tx.vehicleRentalPriceRule.findMany({ where: {
-    active: true,
-    OR: [{ cityId: null }, { cityId: vehicle.store.cityId }]
-  } })
-  const adjustments = rules.map(rule => {
-    if (rule.kind !== 'city' && rule.kind !== 'season' && rule.kind !== 'custom') throw createHttpError(409, '调价规则类别无效')
-    if (!Array.isArray(rule.vehicleIds) || rule.vehicleIds.some(id => typeof id !== 'string')) throw createHttpError(409, '调价规则车辆范围无效')
-    return { ...rule, kind: rule.kind, vehicleIds: rule.vehicleIds as string[] } as RentalPriceAdjustment
-  })
-  return quoteVehicleRental({ ...input, cityId: vehicle.store.cityId,
-    basePriceCents: vehicle.rentalBasePriceCents, adjustments })
+function oneRule(rules: RentalPriceRule[], kind: RentalPriceRuleKind, date: string, predicate: (rule: RentalPriceRule) => boolean) {
+  const matches = rules.filter(rule => rule.kind === kind &&
+    (!rule.startDate || rule.startDate <= date) && (!rule.endDate || date <= rule.endDate) && predicate(rule))
+  if (matches.length > 1) throw createHttpError(409, `${date} 存在重叠的${kind}价格规则`)
+  return matches[0]
 }
+function missing(date: string): never { throw createHttpError(409, `${date} 未配置车辆日租价格`) }
 
-function chinaDate(time: number) {
-  return new Date(time + 8 * 3600000).toISOString().slice(0, 10)
-}
-
-/** Each started 24-hour rental period is priced on its start date in China. */
 export function quoteVehicleRental(input: {
-  vehicleId: string
-  cityId: string
-  basePriceCents: number
-  pickupTime: Date
-  returnTime: Date
-  adjustments: RentalPriceAdjustment[]
+  vehicleId: string; brandModelProfileId: string; cityId: string; storeId?: string; cityName: string; basePriceCents: number
+  pickupTime: Date; returnTime: Date; rules: RentalPriceRule[]; frozenDailyPriceCents?: number
 }) {
   const start = input.pickupTime.getTime(), end = input.returnTime.getTime()
   if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) throw createHttpError(400, '租赁结束时间必须晚于开始时间')
-  if (!Number.isInteger(input.basePriceCents) || input.basePriceCents < 0 || input.basePriceCents > MAX_CENTS) throw createHttpError(409, '车辆基础租赁价无效')
+  if (!Number.isSafeInteger(input.basePriceCents) || input.basePriceCents < 0 || input.basePriceCents > MAX_CENTS) throw createHttpError(409, '品牌型号基础租赁价无效')
   const count = Math.ceil((end - start) / DAY_MS)
   if (count > 3660) throw createHttpError(400, '租期超过支持范围')
   const days = Array.from({ length: count }, (_, index) => {
     const date = chinaDate(start + index * DAY_MS)
-    const applicable = input.adjustments.filter(rule =>
-      rule.startDate <= date && date <= rule.endDate &&
-      (!rule.cityId || rule.cityId === input.cityId) &&
-      (!rule.vehicleIds.length || rule.vehicleIds.includes(input.vehicleId)))
-    const selected = (['city', 'season', 'custom'] as const).map(kind => {
-      const rules = applicable.filter(rule => rule.kind === kind).sort((a, b) => b.priority - a.priority)
-      if (rules.length > 1 && rules[0].priority === rules[1].priority) throw createHttpError(409, `${date} 存在相同优先级的调价规则`)
-      const rule = rules[0]
-      if (rule && (!Number.isInteger(rule.amountCents) || Math.abs(rule.amountCents) > MAX_CENTS)) throw createHttpError(409, '调价金额无效')
-      return { kind, ruleId: rule?.id ?? null, version: rule?.version ?? null, amountCents: rule?.amountCents ?? 0 }
-    })
-    const finalDailyPriceCents = input.basePriceCents + selected.reduce((sum, item) => sum + item.amountCents, 0)
-    if (finalDailyPriceCents < 0 || finalDailyPriceCents > MAX_CENTS) throw createHttpError(409, `${date} 最终租金超出有效范围`)
-    return { date, basePriceCents: input.basePriceCents, adjustments: selected, finalDailyPriceCents }
+    if (input.frozenDailyPriceCents !== undefined) {
+      if (!Number.isSafeInteger(input.frozenDailyPriceCents) || input.frozenDailyPriceCents < 0) throw createHttpError(409, '原订单单价无效')
+      return { date, branch: 'frozen' as const, basePriceCents: input.basePriceCents,
+        finalDailyPriceCents: input.frozenDailyPriceCents, vehicleAdjustmentCents: 0,
+        ruleSnapshots: [] as Array<{ id: string; version: number }> }
+    }
+    const city = (rule: RentalPriceRule) => rule.cityId === input.cityId
+    const model = (rule: RentalPriceRule) => city(rule) && rule.brandModelProfileId === input.brandModelProfileId
+    const replacement = oneRule(input.rules, 'replacement', date, rule =>
+      rule.storeId === input.storeId && rule.brandModelProfileId === input.brandModelProfileId)
+    const vehicle = oneRule(input.rules, 'vehicle_add', date, rule => rule.vehicleId === input.vehicleId) ?? missing(date)
+    const vehicleAdjustmentCents = vehicle.amountCents ?? missing(date)
+    if (![0, 10000, 20000].includes(vehicleAdjustmentCents)) throw createHttpError(409, `${date} 车辆差额无效`)
+    if (replacement) {
+      const replacementCents = replacement.amountCents ?? missing(date)
+      const finalDailyPriceCents = replacementCents + vehicleAdjustmentCents
+      if (!Number.isSafeInteger(finalDailyPriceCents) || finalDailyPriceCents < 0 || finalDailyPriceCents > MAX_CENTS) throw createHttpError(409, `${date} 最终租金超出有效范围`)
+      return { date, branch: 'replacement' as const, basePriceCents: input.basePriceCents,
+        replacementCents, vehicleAdjustmentCents, finalDailyPriceCents,
+        ruleSnapshots: [replacement, vehicle].map(rule => ({ id: rule.id, version: rule.version })) }
+    }
+    if (SPECIAL_ONLY_CITIES.has(canonicalCityName(input.cityName))) missing(date)
+    const cityFactor = oneRule(input.rules, 'city_factor', date, city) ?? missing(date)
+    const timeFactor = oneRule(input.rules, 'time_factor', date, () => true) ?? missing(date)
+    const cityAdd = oneRule(input.rules, 'city_add', date, model) ?? missing(date)
+    const c = cityFactor.factorBasisPoints ?? missing(date), t = timeFactor.factorBasisPoints ?? missing(date)
+    const a = cityAdd.amountCents ?? missing(date)
+    if (!Number.isSafeInteger(c) || !Number.isSafeInteger(t) || c <= 0 || t <= 0 || !Number.isSafeInteger(a)) throw createHttpError(409, `${date} 价格参数无效`)
+    // X is in cents, multiplied by BASIS² to retain exact integer arithmetic.
+    const scaledX = BigInt(input.basePriceCents + a + vehicleAdjustmentCents) * BASIS * BASIS
+      + 100000n * (BigInt(c) * BigInt(t) - BASIS * BASIS)
+    if (scaledX < 0n) throw createHttpError(409, `${date} 最终租金超出有效范围`)
+    const finalDailyPriceCents = Number((scaledX + 5000n * BASIS * BASIS) / (10000n * BASIS * BASIS) * 10000n - 100n)
+    if (!Number.isSafeInteger(finalDailyPriceCents) || finalDailyPriceCents < 0 || finalDailyPriceCents > MAX_CENTS) throw createHttpError(409, `${date} 最终租金超出有效范围`)
+    return { date, branch: 'standard' as const, basePriceCents: input.basePriceCents,
+      cityFactorBasisPoints: c, timeFactorBasisPoints: t, cityAdjustmentCents: a,
+      vehicleAdjustmentCents, finalDailyPriceCents,
+      ruleSnapshots: [cityFactor, timeFactor, cityAdd, vehicle].map(rule => ({ id: rule.id, version: rule.version })) }
   })
   const rentalFeeCents = days.reduce((sum, day) => sum + day.finalDailyPriceCents, 0)
   if (rentalFeeCents > MAX_CENTS) throw createHttpError(409, '租金总额超出有效范围')
-  return { version: 1, vehicleId: input.vehicleId, cityId: input.cityId,
+  return { version: 2, vehicleId: input.vehicleId, cityId: input.cityId,
     pickupTime: input.pickupTime.toISOString(), returnTime: input.returnTime.toISOString(),
     rentalDays: count, rentalFeeCents, days }
+}
+
+export async function loadVehicleRentalQuote(tx: Prisma.TransactionClient, input: {
+  vehicleId: string; pickupTime: Date; returnTime: Date; frozenBasePriceCents?: number; frozenDailyPriceCents?: number
+}) {
+  const vehicle = await tx.vehicle.findUnique({ where: { id: input.vehicleId }, include: { store: { include: { city: true } }, brandModelProfile: true } })
+  if (!vehicle) throw createHttpError(404, '车辆不存在')
+  if (input.frozenDailyPriceCents === undefined && (!Array.isArray(vehicle.businessForms) || !vehicle.businessForms.includes('rental'))) throw createHttpError(409, '该车辆未开放租赁运营')
+  if (input.frozenDailyPriceCents === undefined && (!vehicle.brandModelProfile || vehicle.brandModelProfile.status !== 'active')) throw createHttpError(409, '请先维护品牌型号日租基础价')
+  if (!vehicle.brandModelProfile && input.frozenBasePriceCents === undefined) throw createHttpError(409, '订单缺少冻结的品牌型号基础价')
+  const rules = input.frozenDailyPriceCents === undefined ? await loadActiveRentalPriceRules(tx) : []
+  return quoteVehicleRental({ ...input, cityId: vehicle.store.cityId, storeId: vehicle.storeId, cityName: vehicle.store.city.name, brandModelProfileId: vehicle.brandModelProfile?.id ?? '',
+    basePriceCents: input.frozenBasePriceCents ?? vehicle.brandModelProfile!.rentalBasePriceCents,
+    rules })
 }

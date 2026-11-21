@@ -4,8 +4,10 @@ import type { Prisma } from '@prisma/client'
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { prisma } from '../../lib/prisma.js'
+import { createBusinessHttpError } from '../../lib/http-error.js'
 import { success } from '../../lib/response.js'
 import { normalizeRichContent } from '../../lib/rich-content.js'
+import { chinaDate, loadActiveRentalPriceRules, quoteVehicleRental, type RentalPriceRule } from '../../services/vehicle-rental-pricing-service.js'
 
 const listQuerySchema = z.object({
   type: z.unknown().transform(value => value === '' ? '' : parseVehicleType(value)).optional(),
@@ -37,6 +39,9 @@ function centsToYuan(value: number) {
   return Number((value / 100).toFixed(2))
 }
 
+const dateKey = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
+function priceDate(value: unknown) { return value === undefined || value === '' ? chinaDate(Date.now()) : dateKey.parse(value) }
+
 
 
 function normalizeTransmission(transmission: string) {
@@ -58,11 +63,26 @@ function toVehicleListItem(
         include: {
           city: true
         }
-      }
+      },
+      brandModelProfile: true
     }
-  }>
+  }>,
+  date: string,
+  rules: RentalPriceRule[]
 ) {
-  const price = centsToYuan(vehicle.rentalBasePriceCents)
+  let dailyPriceCents: number | null = null
+  if (vehicle.brandModelProfile?.status === 'active') {
+    const pickupTime = new Date(`${date}T02:00:00Z`)
+    try {
+      dailyPriceCents = quoteVehicleRental({ vehicleId: vehicle.id, brandModelProfileId: vehicle.brandModelProfile.id,
+        cityId: vehicle.store.cityId, storeId: vehicle.storeId, cityName: vehicle.store.city.name,
+        basePriceCents: vehicle.brandModelProfile.rentalBasePriceCents,
+        pickupTime, returnTime: new Date(pickupTime.getTime() + 86400000), rules }).days[0].finalDailyPriceCents
+    } catch (error) {
+      if (!(error instanceof Error) || !error.message.includes('未配置车辆日租价格')) throw error
+    }
+  }
+  const price = dailyPriceCents === null ? null : centsToYuan(dailyPriceCents)
   const images = Array.isArray(vehicle.images) ? vehicle.images : []
   const features = Array.isArray(vehicle.features) ? vehicle.features : []
   const tags = Array.isArray(vehicle.tags) ? vehicle.tags : []
@@ -77,7 +97,8 @@ function toVehicleListItem(
     status: vehicle.status,
     price,
     basePrice: price,
-    rentalPricing: {
+    priceUnavailable: price === null,
+    rentalPricing: price === null ? null : {
       basePrice: price,
       cityAdjustment: 0,
       seasonAdjustment: 0,
@@ -113,7 +134,8 @@ function buildVehicleWhere(input: z.infer<typeof listQuerySchema>) {
   const now = new Date()
   const where: Prisma.VehicleWhereInput = {
     status: 'available',
-    businessForms: { array_contains: ['rental'] }
+    businessForms: { array_contains: ['rental'] },
+    brandModelProfile: { is: { status: 'active' } }
   }
 
   if (input.type) where.vehicleType = { in: getVehicleTypeFilterValues(input.type) }
@@ -160,8 +182,9 @@ function buildVehicleWhere(input: z.infer<typeof listQuerySchema>) {
   return where
 }
 
-async function ensureVehicleLockable(vehicleId: string, startDate: Date, endDate: Date) {
-  const vehicle = await prisma.vehicle.findUnique({
+async function ensureVehicleLockable(tx: Prisma.TransactionClient, vehicleId: string, startDate: Date, endDate: Date) {
+  await tx.$queryRaw`SELECT \`id\` FROM \`Vehicle\` WHERE \`id\` = ${vehicleId} FOR UPDATE`
+  const vehicle = await tx.vehicle.findUnique({
     where: { id: vehicleId }
   })
 
@@ -177,7 +200,7 @@ async function ensureVehicleLockable(vehicleId: string, startDate: Date, endDate
     return { ok: false as const, statusCode: 409, message: '车辆当前不可锁定' }
   }
 
-  const activeLock = await prisma.vehicleLock.findFirst({
+  const activeLock = await tx.vehicleLock.findFirst({
     where: {
       vehicleId,
       releasedAt: null,
@@ -203,10 +226,11 @@ async function ensureVehicleLockable(vehicleId: string, startDate: Date, endDate
 export async function registerVehicleRoutes(app: FastifyInstance) {
   app.get('/v1/vehicles', async (request) => {
     const query = listQuerySchema.parse(request.query)
+    const date = priceDate(query.startDate)
     const where = buildVehicleWhere(query)
     const skip = (query.page - 1) * query.pageSize
 
-    const [total, vehicles] = await Promise.all([
+    const [total, vehicles, rules] = await Promise.all([
       prisma.vehicle.count({ where }),
       prisma.vehicle.findMany({
         where,
@@ -215,24 +239,56 @@ export async function registerVehicleRoutes(app: FastifyInstance) {
             include: {
               city: true
             }
-          }
+          },
+          brandModelProfile: true
         },
-        orderBy: [{ storeId: 'asc' }, { rentalBasePriceCents: 'asc' }, { createdAt: 'desc' }],
+        orderBy: [{ storeId: 'asc' }, { brandModelProfile: { rentalBasePriceCents: 'asc' } }, { createdAt: 'desc' }],
         skip,
         take: query.pageSize
-      })
+      }),
+      loadActiveRentalPriceRules(prisma)
     ])
 
     return success({
-      list: vehicles.map(toVehicleListItem),
+      list: vehicles.map(vehicle => toVehicleListItem(vehicle, date, rules as RentalPriceRule[])),
       total,
       page: query.page,
       pageSize: query.pageSize
     })
   })
 
+  app.get('/v1/vehicles/:id/pricing-calendar', async (request, reply) => {
+    const { id } = request.params as { id: string }
+    const query = z.object({ startDate: dateKey, endDate: dateKey }).parse(request.query)
+    const start = Date.parse(`${query.startDate}T02:00:00Z`)
+    const end = Date.parse(`${query.endDate}T02:00:00Z`)
+    if (!Number.isFinite(start) || !Number.isFinite(end) || end < start || end - start >= 550 * 86400000) {
+      return reply.status(400).send({ code: 400, message: '日期范围最多 550 天', data: null })
+    }
+    const vehicle = await prisma.vehicle.findUnique({ where: { id }, include: { store: { include: { city: true } }, brandModelProfile: true } })
+    if (!vehicle || !Array.isArray(vehicle.businessForms) || !vehicle.businessForms.includes('rental')) return reply.status(404).send({ code: 404, message: '车辆不存在', data: null })
+    const rules = await loadActiveRentalPriceRules(prisma)
+    const days = []
+    for (let time = start; time <= end; time += 86400000) {
+      const date = chinaDate(time)
+      let price: number | null = null
+      if (vehicle.brandModelProfile?.status === 'active') {
+        try {
+          price = centsToYuan(quoteVehicleRental({ vehicleId: id, brandModelProfileId: vehicle.brandModelProfile.id,
+            cityId: vehicle.store.cityId, storeId: vehicle.storeId, cityName: vehicle.store.city.name, basePriceCents: vehicle.brandModelProfile.rentalBasePriceCents,
+            pickupTime: new Date(time), returnTime: new Date(time + 86400000), rules }).days[0].finalDailyPriceCents)
+        } catch (error) {
+          if (!(error instanceof Error) || !error.message.includes('未配置车辆日租价格')) throw error
+        }
+      }
+      days.push({ date, price, priceUnavailable: price === null })
+    }
+    return success({ vehicleId: id, days })
+  })
+
   app.get('/v1/vehicles/:id', async (request, reply) => {
     const params = request.params as { id: string }
+    const date = priceDate((request.query as { startDate?: string }).startDate)
     const vehicle = await prisma.vehicle.findUnique({
       where: { id: params.id },
       include: {
@@ -240,7 +296,8 @@ export async function registerVehicleRoutes(app: FastifyInstance) {
           include: {
             city: true
           }
-        }
+        },
+        brandModelProfile: true
       }
     })
 
@@ -248,7 +305,18 @@ export async function registerVehicleRoutes(app: FastifyInstance) {
       return reply.status(404).send({ code: 404, message: '车辆不存在', data: null })
     }
 
-    const summary = toVehicleListItem(vehicle)
+    const priceRules = await loadActiveRentalPriceRules(prisma)
+    const summary = toVehicleListItem(vehicle, date, priceRules as RentalPriceRule[])
+    const reviewWhere = { type: 'VEHICLE', targetId: vehicle.id, status: 'PUBLISHED' }
+    const [vehicleReviewAggregate, vehicleReviews] = await Promise.all([
+      prisma.ratingReview.aggregate({ where: reviewWhere, _count: { _all: true }, _avg: { rating: true } }),
+      prisma.ratingReview.findMany({
+        where: reviewWhere,
+        orderBy: { createdAt: 'desc' },
+        take: 10,
+        include: { account: { select: { nickname: true, avatarAsset: { select: { url: true } } } } }
+      })
+    ])
 
     return success({
       ...summary,
@@ -276,12 +344,20 @@ export async function registerVehicleRoutes(app: FastifyInstance) {
         { id: 'pickup', name: '门店交付', price: 0, description: '按预约时间到店取车' },
         { id: 'support', name: '客服支持', price: 0, description: '订单周期内在线支持' }
       ],
-      rating: vehicle.rating,
+      rating: vehicleReviewAggregate._avg.rating ?? vehicle.rating,
       ratingInfo: {
-        average: vehicle.rating,
-        count: vehicle.reviewCount
+        average: vehicleReviewAggregate._avg.rating ?? vehicle.rating,
+        count: vehicleReviewAggregate._count._all
       },
-      reviews: [],
+      reviews: vehicleReviews.map((review) => ({
+        id: review.id,
+        userName: review.account.nickname || '用户',
+        userAvatar: review.account.avatarAsset?.url ?? '',
+        rating: review.rating,
+        content: review.content,
+        date: review.createdAt.toISOString().slice(0, 10),
+        images: Array.isArray(review.images) ? review.images : []
+      })),
       announcement: '库存锁定 15 分钟，支持订单创建前价格确认。'
     })
   })
@@ -328,7 +404,7 @@ export async function registerVehicleRoutes(app: FastifyInstance) {
     const query = favoritesQuerySchema.parse(request.query)
     const skip = (query.page - 1) * query.limit
 
-    const [total, favorites] = await Promise.all([
+    const [total, favorites, rules] = await Promise.all([
       prisma.vehicleFavorite.count({
         where: { accountId: request.user.sub, vehicle: { businessForms: { array_contains: ['rental'] } } }
       }),
@@ -341,14 +417,16 @@ export async function registerVehicleRoutes(app: FastifyInstance) {
                 include: {
                   city: true
                 }
-              }
+              },
+              brandModelProfile: true
             }
           }
         },
         orderBy: { createdAt: 'desc' },
         skip,
         take: query.limit
-      })
+      }),
+      loadActiveRentalPriceRules(prisma)
     ])
 
     return success({
@@ -357,7 +435,7 @@ export async function registerVehicleRoutes(app: FastifyInstance) {
         vehicleId: item.vehicleId,
         favoritedAt: item.createdAt.toISOString(),
         vehicle: {
-          ...toVehicleListItem(item.vehicle),
+          ...toVehicleListItem(item.vehicle, chinaDate(Date.now()), rules as RentalPriceRule[]),
           isFavorite: true
         }
       })),
@@ -376,20 +454,19 @@ export async function registerVehicleRoutes(app: FastifyInstance) {
       return reply.status(400).send({ code: 400, message: '锁定时间范围无效', data: null })
     }
 
-    const lockable = await ensureVehicleLockable(body.vehicleId, startDate, endDate)
-    if (!lockable.ok) {
-      return reply.status(lockable.statusCode).send({ code: lockable.statusCode, message: lockable.message, data: null })
-    }
-
-    const lock = await prisma.vehicleLock.create({
-      data: {
-        vehicleId: body.vehicleId,
-        accountId: request.user.sub,
-        orderNo: body.orderNo,
-        startDate,
-        endDate,
-        expiresAt: new Date(Date.now() + 15 * 60 * 1000)
+    const lock = await prisma.$transaction(async tx => {
+      if (body.orderNo) {
+        await tx.$queryRaw`SELECT \`id\` FROM \`Order\` WHERE \`orderNo\` = ${body.orderNo} FOR UPDATE`
+        const order = await tx.order.findUnique({ where: { orderNo: body.orderNo } })
+        if (!order || order.accountId !== request.user.sub || order.vehicleId !== body.vehicleId) throw createBusinessHttpError(403, '无权锁定该订单车辆')
+        if (order.status !== 'pending') throw createBusinessHttpError(409, '当前订单状态不可临时锁定车辆')
       }
+      const lockable = await ensureVehicleLockable(tx, body.vehicleId, startDate, endDate)
+      if (!lockable.ok) throw createBusinessHttpError(lockable.statusCode, lockable.message)
+      return tx.vehicleLock.create({ data: {
+        vehicleId: body.vehicleId, accountId: request.user.sub, orderNo: body.orderNo,
+        startDate, endDate, expiresAt: new Date(Date.now() + 15 * 60 * 1000), lockType: 'customer_temporary'
+      } })
     })
 
     return success(
@@ -403,22 +480,23 @@ export async function registerVehicleRoutes(app: FastifyInstance) {
 
   app.post('/v1/vehicles/unlock', { preHandler: [app.authenticate] }, async (request, reply) => {
     const body = unlockBodySchema.parse(request.body)
-    const lock = await prisma.vehicleLock.findFirst({
+    const reference = await prisma.vehicleLock.findFirst({
       where: {
         id: body.lockId,
         accountId: request.user.sub
       }
     })
 
-    if (!lock) {
+    if (!reference) {
       return reply.status(404).send({ code: 404, message: '库存锁不存在', data: null })
     }
 
-    const unlocked = await prisma.vehicleLock.update({
-      where: { id: lock.id },
-      data: {
-        releasedAt: new Date()
-      }
+    const unlocked = await prisma.$transaction(async tx => {
+      if (reference.orderNo) await tx.$queryRaw`SELECT \`id\` FROM \`Order\` WHERE \`orderNo\` = ${reference.orderNo} FOR UPDATE`
+      await tx.$queryRaw`SELECT \`id\` FROM \`Vehicle\` WHERE \`id\` = ${reference.vehicleId} FOR UPDATE`
+      const lock = await tx.vehicleLock.findUniqueOrThrow({ where: { id: reference.id } })
+      if (lock.accountId !== request.user.sub || lock.lockType !== 'customer_temporary') throw createBusinessHttpError(409, '正式订单库存锁不可在此释放')
+      return tx.vehicleLock.update({ where: { id: lock.id }, data: { releasedAt: new Date() } })
     })
 
     return success(

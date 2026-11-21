@@ -20,6 +20,9 @@
         <el-button v-if="detail && canAdjustOrderAmount(detail)" :loading="busy" @click="handleAdjustOrderAmount">
           修改订单价格
         </el-button>
+        <el-button v-if="detail && canCreateAdditionalCharge(detail)" :loading="busy" @click="handleCreateAdditionalCharge">
+          新增附加费用
+        </el-button>
         <el-button
           v-if="detail && canReviewOrderDecision(detail)"
           type="primary"
@@ -40,18 +43,14 @@
         <el-button v-if="detail && canCancelOrder(detail)" type="warning" :loading="busy" @click="handleCancel">
           取消订单
         </el-button>
-        <el-tooltip v-if="detail && canArchiveOrder(detail)" content="归档订单" placement="top">
-          <el-button class="archive-action-button" type="warning" plain :loading="busy" @click="handleArchive">
-            <el-icon><FolderOpened /></el-icon>
-            <span>归档订单</span>
-          </el-button>
-        </el-tooltip>
-        <el-tooltip v-if="detail && canUnarchiveOrder(detail)" content="恢复订单" placement="top">
-          <el-button class="archive-action-button" type="primary" plain :loading="busy" @click="handleUnarchive">
-            <el-icon><RefreshLeft /></el-icon>
-            <span>恢复订单</span>
-          </el-button>
-        </el-tooltip>
+        <el-button v-if="detail && canArchiveOrder(detail)" class="archive-action-button" type="warning" plain :loading="busy" @click="handleArchive">
+          <el-icon><FolderOpened /></el-icon>
+          <span>归档订单</span>
+        </el-button>
+        <el-button v-if="detail && canUnarchiveOrder(detail)" class="archive-action-button" type="primary" plain :loading="busy" @click="handleUnarchive">
+          <el-icon><RefreshLeft /></el-icon>
+          <span>恢复订单</span>
+        </el-button>
       </div>
     </section>
 
@@ -59,6 +58,20 @@
 
     <el-card v-loading="loading">
       <template v-if="detail">
+        <section v-if="detail.additionalCharges?.length" class="content-card">
+          <h3>租赁附加费用</h3>
+          <div class="additional-charge-table-scroll" role="region" aria-label="租赁附加费用表格" tabindex="0">
+            <el-table :data="detail.additionalCharges" row-key="id">
+              <el-table-column prop="reason" label="费用事项" min-width="220" />
+              <el-table-column label="金额" width="110">
+                <template #default="{ row }">{{ formatAmount(row.amount / 100) }}</template>
+              </el-table-column>
+              <el-table-column label="状态" width="120">
+                <template #default="{ row }">{{ getAdditionalChargeStatusName(row.status) }}</template>
+              </el-table-column>
+            </el-table>
+          </div>
+        </section>
         <OrderSummaryPanel
           :detail="detail"
           :format-amount="summaryFormatAmount"
@@ -67,6 +80,25 @@
           :status-tag-type="summaryStatusTagType"
           :status-name="summaryStatusName"
         />
+        <section v-if="detail.driverLicenseSnapshot" class="detail-section">
+          <div class="section-header">
+            <h3>本次租车人驾驶证</h3>
+            <el-button v-if="hasDriverLicensePhotos" size="small" @click="driverLicensePhotosVisible = !driverLicensePhotosVisible">
+              {{ driverLicensePhotosVisible ? '收起证件照片' : '授权查看证件照片' }}
+            </el-button>
+          </div>
+          <el-descriptions :column="2" border>
+            <el-descriptions-item label="姓名">{{ detail.driverLicenseSnapshot.name || '--' }}</el-descriptions-item>
+            <el-descriptions-item label="驾驶证号">{{ maskedDriverLicenseNo }}</el-descriptions-item>
+            <el-descriptions-item label="准驾车型">{{ detail.driverLicenseSnapshot.carClass || '--' }}</el-descriptions-item>
+            <el-descriptions-item label="有效期">{{ detail.driverLicenseSnapshot.validTo || '--' }}</el-descriptions-item>
+            <el-descriptions-item label="识别时间" :span="2">{{ formatDateTime(detail.driverLicenseSnapshot.verifiedAt) }}</el-descriptions-item>
+          </el-descriptions>
+          <div v-if="driverLicensePhotosVisible" class="proof-images driver-license-photos">
+            <PrivateAssetImage v-if="detail.driverLicenseSnapshot.frontAssetId" :asset-id="detail.driverLicenseSnapshot.frontAssetId" alt="驾驶证正面" />
+            <PrivateAssetImage v-if="detail.driverLicenseSnapshot.backAssetId" :asset-id="detail.driverLicenseSnapshot.backAssetId" alt="驾驶证反面" />
+          </div>
+        </section>
         <!-- 订单摘要组件继续展示归档时间、归档原因和归档人，字段契约由 OrderSummaryPanel 负责。 -->
 
         <section v-if="detail.aftersaleSummary" class="detail-section">
@@ -84,6 +116,53 @@
             <el-descriptions-item label="保证金">{{ detail.aftersaleSummary.guarantees.total }}</el-descriptions-item>
             <el-descriptions-item label="供应商结算">{{ detail.aftersaleSummary.vendorSettlements.total }}</el-descriptions-item>
           </el-descriptions>
+        </section>
+
+        <section class="detail-section">
+          <div class="section-header">
+            <h3>保证金明细</h3>
+            <span class="section-copy">保证金不使用钱包余额，按订单快照通过微信或支付宝处理。</span>
+          </div>
+          <el-descriptions :column="3" border>
+            <el-descriptions-item label="车辆保证金">{{ formatAmount(detail.vehicleDepositAmount ?? detail.paymentReconciliation?.depositAmount ?? 0) }}</el-descriptions-item>
+            <el-descriptions-item label="违章保证金">{{ formatAmount(detail.violationDepositAmount ?? detail.paymentReconciliation?.violationDepositAmount ?? 0) }}</el-descriptions-item>
+            <el-descriptions-item label="快照状态">{{ detail.guaranteeSnapshotStatus ?? '待核查' }}</el-descriptions-item>
+          </el-descriptions>
+          <el-descriptions v-for="item in detail.guaranteeDetails" :key="item.guaranteeType" :column="2" border
+            :title="getGuaranteeLedgerTitle(item.guaranteeType)">
+            <el-descriptions-item label="应缴">{{ item.requiredAmount === null ? '待核查' : formatAmount(item.requiredAmount) }}</el-descriptions-item>
+            <el-descriptions-item label="已缴">{{ formatAmount(item.paidAmount) }}</el-descriptions-item>
+            <el-descriptions-item label="冻结中">{{ formatAmount(item.frozenAmount) }}</el-descriptions-item>
+            <el-descriptions-item label="已释放">{{ formatAmount(item.releasedAmount) }}</el-descriptions-item>
+            <el-descriptions-item label="已扣减">{{ formatAmount(item.deductedAmount) }}</el-descriptions-item>
+            <el-descriptions-item label="待补缴">{{ item.outstandingAmount === null ? '待核查' : formatAmount(item.outstandingAmount) }}</el-descriptions-item>
+          </el-descriptions>
+          <p v-if="typeof detail.outstandingIncidentTopUpAmount === 'number' && detail.outstandingIncidentTopUpAmount > 0">
+            异常结算待补款：{{ formatAmount(detail.outstandingIncidentTopUpAmount) }}
+          </p>
+        </section>
+
+        <section v-if="detail.refundSummary && (detail.refundSummary.items.length || detail.refundSummary.settlement)" class="detail-section">
+          <div class="section-header">
+            <h3>退款摘要</h3>
+            <el-tag v-if="detail.refundSummary.latestStatus" type="warning">{{ getRefundStatusName(detail.refundSummary.latestStatus) }}</el-tag>
+          </div>
+          <el-descriptions :column="3" border>
+            <el-descriptions-item label="退款总额">{{ formatAmount(detail.refundSummary.totalAmount) }}</el-descriptions-item>
+            <el-descriptions-item label="已退款">{{ formatAmount(detail.refundSummary.succeededAmount) }}</el-descriptions-item>
+            <el-descriptions-item label="处理中">{{ formatAmount(detail.refundSummary.processingAmount) }}</el-descriptions-item>
+            <el-descriptions-item v-if="detail.refundSummary.settlement" label="押金退款">{{ formatAmount(detail.refundSummary.settlement.depositAmount) }}</el-descriptions-item>
+            <el-descriptions-item v-if="detail.refundSummary.settlement" label="优惠权益返还">{{ formatAmount(detail.refundSummary.settlement.benefitRefundAmount) }}</el-descriptions-item>
+            <el-descriptions-item v-if="detail.refundSummary.settlement" label="权益返还状态">{{ getBenefitRefundStatusName(detail.refundSummary.settlement.benefitRefundStatus) }}</el-descriptions-item>
+            <el-descriptions-item v-if="detail.refundSummary.settlement" label="结算状态">{{ getRefundSettlementStatusName(detail.refundSummary.settlement.settlementStatus) }}</el-descriptions-item>
+          </el-descriptions>
+          <el-table v-if="detail.refundSummary.items.length" :data="detail.refundSummary.items" size="small" class="mt-3">
+            <el-table-column prop="refundNo" label="退款单号" min-width="180" />
+            <el-table-column label="金额" width="110"><template #default="scope">{{ formatAmount(scope.row.amount) }}</template></el-table-column>
+            <el-table-column label="状态" width="110"><template #default="scope">{{ getRefundStatusName(scope.row.status) }}</template></el-table-column>
+            <el-table-column label="原因" min-width="180"><template #default="scope">{{ getRefundReasonText(scope.row.reason) }}</template></el-table-column>
+            <el-table-column label="创建时间" width="180"><template #default="scope">{{ formatDateTime(scope.row.createdAt) }}</template></el-table-column>
+          </el-table>
         </section>
 
         <section class="detail-section">
@@ -139,7 +218,7 @@
 
                 <el-form :model="orderAssignmentDraft" label-position="top" class="fulfillment-form-grid">
                   <el-form-item label="执行车辆">
-                    <el-select v-model="orderAssignmentDraft.vehicleId" filterable placeholder="选择同门店可用车辆">
+                    <el-select v-model="orderAssignmentDraft.vehicleId" fit-input-width popper-class="rental-fulfillment-select-popper" filterable placeholder="选择同门店可用车辆">
                       <el-option
                         v-for="vehicle in fulfillmentVehicles"
                         :key="vehicle.id"
@@ -149,7 +228,7 @@
                     </el-select>
                   </el-form-item>
                   <el-form-item label="现场人员">
-                    <el-select v-model="orderAssignmentDraft.assigneeId" filterable placeholder="选择现场执行人员">
+                    <el-select v-model="orderAssignmentDraft.assigneeId" fit-input-width popper-class="rental-fulfillment-select-popper" filterable placeholder="选择现场执行人员">
                       <el-option
                         v-for="assignee in fulfillmentAssignees"
                         :key="assignee.id"
@@ -210,7 +289,7 @@
                     </el-select>
                   </el-form-item>
                   <el-form-item label="执行人">
-                    <el-select v-model="fulfillmentDraftTask.assigneeId" clearable filterable placeholder="选择执行人">
+                    <el-select v-model="fulfillmentDraftTask.assigneeId" fit-input-width popper-class="rental-fulfillment-select-popper" clearable filterable placeholder="选择执行人">
                       <el-option
                         v-for="assignee in fulfillmentAssignees"
                         :key="assignee.id"
@@ -396,7 +475,7 @@
     <el-dialog
       v-model="fulfillmentEvidenceDialogVisible"
       :title="activeFulfillmentActionTask ? `${getFulfillmentDialogTitle(activeFulfillmentActionTask)}资料填报` : '交付资料填报'"
-      width="960px"
+      width="min(960px, 94vw)"
       class="fulfillment-evidence-dialog"
       destroy-on-close
     >
@@ -688,8 +767,7 @@ import {
   ElSelect,
   ElTimeline,
   ElTimelineItem,
-  ElTag,
-  ElTooltip
+  ElTag
 } from 'element-plus'
 import { FolderOpened, RefreshLeft } from '@element-plus/icons-vue'
 import {
@@ -704,6 +782,7 @@ import { fetchAdminVehicles } from '@/api/vehicles'
 import {
   archiveOrder,
   adjustAdminOrderAmount,
+  createRentalAdditionalCharge,
   assignOrderFulfillment,
   cancelOrder,
   fetchOrderDetail,
@@ -742,6 +821,7 @@ import {
   type OrderDetailFulfillmentSnapshot
 } from '../order-detail-page-logic'
 import { formatOrderBookingExtras } from '../order-list-page-logic'
+import { getAdditionalChargeStatusName, getBenefitRefundStatusName, getGuaranteeLedgerTitle, getRefundReasonText, getRefundSettlementStatusName, getRefundStatusName } from '../rental-refund-display'
 import {
   buildOrderArchiveReasonPlan,
   canArchiveOrder,
@@ -753,10 +833,21 @@ import {
   getOrderStatusTagType
 } from '../order-utils'
 
+import { useAuthStore } from '@/stores/auth'
+
+const auth = useAuthStore()
 const route = useRoute()
 const router = useRouter()
 
 const detail = ref<OrderRecord | null>(null)
+const driverLicensePhotosVisible = ref(false)
+const hasDriverLicensePhotos = computed(() => Boolean(detail.value?.driverLicenseSnapshot?.frontAssetId || detail.value?.driverLicenseSnapshot?.backAssetId))
+const maskedDriverLicenseNo = computed(() => {
+  const value = detail.value?.driverLicenseSnapshot?.licenseNo || ''
+  if (!value) return '--'
+  if (value.includes('*')) return value
+  return value.length <= 4 ? '****' : `${value.slice(0, 2)}****${value.slice(-2)}`
+})
 const summaryFormatAmount = (value: unknown) => formatAmount(typeof value === 'number' ? value : undefined)
 const summaryFormatDateTime = (value: unknown) => formatDateTime(typeof value === 'string' ? value : undefined)
 const summaryStatusTagType = (value: string | Pick<OrderRecord, 'status'>) => getOrderStatusTagType(value) ?? 'info'
@@ -807,7 +898,7 @@ const fulfillmentQueryPlan = computed(() => buildOrderDetailFulfillmentQuery(det
 const lifecycleStep = computed(() => buildOrderLifecycleStep(detail.value))
 const canAssignOrderFulfillment = computed(() => {
   const status = typeof detail.value?.status === 'string' ? detail.value.status : detail.value?.status?.code
-  return Boolean(detail.value && ['confirmed', 'ready'].includes(status || ''))
+  return status === 'ready'
 })
 const activeFulfillmentTaskFocus = computed(() => parseTaskFocusQuery(route.query))
 const fulfillmentTaskRows = computed(() =>
@@ -1516,6 +1607,7 @@ async function loadDetail(options: { force?: boolean } = {}) {
     }
 
     detail.value = nextDetail
+    driverLicensePhotosVisible.value = false
     await loadFulfillmentPanel()
   } catch (error) {
     if (loadSequence !== detailLoadSequence) {
@@ -1564,7 +1656,7 @@ async function handleCancel() {
 
   await runOrderDetailAction({
     ...actionPlan,
-    execute: (snapshot) => cancelOrder(snapshot.orderId, 'admin-console detail cancel'),
+    execute: (snapshot) => cancelOrder(snapshot.orderId, '管理端取消租赁订单'),
     successMessage: '订单已取消',
     errorMessage: '取消订单失败'
   })
@@ -1737,7 +1829,35 @@ async function handleOrderDecision(action: 'approve' | 'reject') {
 
 function canAdjustOrderAmount(order: OrderRecord) {
   const status = typeof order.status === 'string' ? order.status : order.status.code
-  return ['pending', 'paid', 'confirmed'].includes(status) && order.inventoryDecisionStatus !== 'rejected'
+  return auth.hasPermission('orders.amount.adjust') && ['pending', 'paid'].includes(status) && order.inventoryDecisionStatus !== 'rejected'
+}
+
+function canCreateAdditionalCharge(order: OrderRecord) {
+  const status = typeof order.status === 'string' ? order.status : order.status.code
+  return auth.hasPermission('orders.amount.adjust') && status === 'in_use'
+}
+
+async function handleCreateAdditionalCharge() {
+  const order = detail.value
+  if (!order?.id || busy.value || !canCreateAdditionalCharge(order)) return
+  busy.value = true
+  try {
+    const amount = await ElMessageBox.prompt('请输入已实际发生的附加费用金额（元）', '新增附加费用', {
+      inputValidator: value => /^(?:0|[1-9]\d*)(?:\.\d{1,2})?$/.test(value ?? '') && Number(value) > 0 && Number(value) <= 21474836.47 || '请输入有效金额'
+    }).catch(() => null)
+    if (!amount) return
+    const reason = await ElMessageBox.prompt('请填写费用事项和发生原因，供客户确认', '附加费用说明', {
+      inputValidator: value => (value?.trim().length ?? 0) >= 5 && (value?.trim().length ?? 0) <= 500 || '请填写5至500字的说明'
+    }).catch(() => null)
+    if (!reason) return
+    await createRentalAdditionalCharge(order.id, { amountCents: Math.round(Number(amount.value) * 100), reason: reason.value.trim() })
+    ElMessage.success('费用单已创建，等待客户确认')
+    await loadDetail({ force: true })
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '附加费用创建失败')
+  } finally {
+    busy.value = false
+  }
 }
 
 async function handleAdjustOrderAmount() {
@@ -1807,9 +1927,19 @@ watch(
 </script>
 
 <style scoped>
+.additional-charge-table-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.additional-charge-table-scroll :deep(.el-table) {
+  min-width: 450px;
+}
+
 .page {
   display: grid;
   gap: 20px;
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .hidden-file-input {
@@ -1874,6 +2004,7 @@ watch(
 
 .detail-section {
   margin-top: 28px;
+  min-width: 0;
 }
 
 .section-header {
@@ -1940,6 +2071,7 @@ watch(
 .fulfillment-form-card,
 .fulfillment-task-card,
 .hosting-handoff-card {
+  min-width: 0;
   padding: 18px;
   border: 1px solid var(--dd-line);
   border-radius: 18px;
@@ -2224,6 +2356,14 @@ watch(
   gap: 12px;
 }
 
+.driver-license-photos {
+  margin-top: 16px;
+}
+
+.driver-license-photos :deep(.private-asset-image) {
+  width: min(100%, 200px);
+}
+
 .proof-image {
   width: 148px;
   height: 108px;
@@ -2252,11 +2392,11 @@ watch(
 
 @media (max-width: 1100px) {
   .fulfillment-panel {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .fulfillment-form-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .structured-action-form {
@@ -2284,4 +2424,28 @@ watch(
     flex-direction: column;
   }
 }
+
+@media (max-width: 768px) {
+  .hero-card,
+  .section-header,
+  .summary-row {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .hero-card {
+    padding: 16px;
+    overflow-wrap: anywhere;
+  }
+
+  .detail-section :deep(.el-descriptions__body) {
+    max-width: 100%;
+    overflow-x: auto;
+  }
+}
+</style>
+
+<style>
+.rental-fulfillment-select-popper { max-width: calc(100vw - 16px); }
+.rental-fulfillment-select-popper .el-select-dropdown__item { overflow: hidden; text-overflow: ellipsis; }
 </style>

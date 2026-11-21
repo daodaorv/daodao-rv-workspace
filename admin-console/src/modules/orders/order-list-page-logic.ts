@@ -44,6 +44,18 @@ export const ORDER_WORK_STATUS_TABS: Array<{
   { key: 'aftersale', label: '售后订单', helper: '续租、事故、故障与争议' }
 ]
 
+const orderListPaymentLabels = new Map([
+  ['pending', '待支付或待回查'], ['failed', '支付失败'], ['cancelled', '支付取消']
+])
+
+export function getOrderListPaymentStatusText(payment?: { paymentStatus?: string | null; reviewStatus?: string | null } | null) {
+  const status = payment?.paymentStatus?.trim().toLowerCase()
+  if (status === 'success') return '已确认收款'
+  if (payment?.reviewStatus === 'pending') return '凭证待审核'
+  if (payment?.reviewStatus === 'rejected') return '凭证已驳回'
+  return status ? orderListPaymentLabels.get(status) ?? '支付状态待核查' : ''
+}
+
 export const ORDER_ARCHIVE_STATUS_OPTIONS: Array<{
   value: OrderArchiveStatus
   label: string
@@ -628,6 +640,12 @@ export function getOrderNextStepText(order: OrderRecord) {
   if (status === 'in_use') {
     return '办理还车回收、损伤和费用确认'
   }
+  if (status === 'suspended') {
+    return '履约已暂停，请处理异常后确认后续履约或结算'
+  }
+  if (status === 'settled_pending_payment') {
+    return '等待异常补款结清后完成订单'
+  }
   if (status === 'completed') {
     return '订单已完成，可按需归档并保留交易、资金与履约凭证'
   }
@@ -811,6 +829,20 @@ export function normalizeOrderRecord(value: unknown): OrderRecord | null {
     orderNo: normalizeString(value.orderNo),
     status: normalizeStatus(value.status),
     statusText: normalizeString(value.statusText),
+    ...(typeof value.inventoryDecisionStatus === 'string' ? { inventoryDecisionStatus: value.inventoryDecisionStatus } : {}),
+    ...('inventoryDecisionReason' in value ? { inventoryDecisionReason: normalizeNullableString(value.inventoryDecisionReason) } : {}),
+    ...('inventoryDecisionAt' in value ? { inventoryDecisionAt: normalizeNullableString(value.inventoryDecisionAt) } : {}),
+    ...('paymentDeadline' in value ? { paymentDeadline: normalizeNullableString(value.paymentDeadline) } : {}),
+    ...(typeof value.pricingVersion === 'number' ? { pricingVersion: value.pricingVersion } : {}),
+    ...(isPlainRecord(value.paymentReconciliation) ? { paymentReconciliation: {
+      successfulPaymentAmount: normalizeNumber(value.paymentReconciliation.successfulPaymentAmount),
+      successfulRefundAmount: normalizeNumber(value.paymentReconciliation.successfulRefundAmount),
+      netPaidAmount: normalizeNumber(value.paymentReconciliation.netPaidAmount),
+      topUpAmount: normalizeNumber(value.paymentReconciliation.topUpAmount),
+      refundAmount: normalizeNumber(value.paymentReconciliation.refundAmount),
+      depositAmount: normalizeNumber(value.paymentReconciliation.depositAmount),
+      violationDepositAmount: normalizeNumber(value.paymentReconciliation.violationDepositAmount)
+    } } : {}),
     vehicleId: normalizeString(value.vehicleId),
     vehicleName: normalizeString(value.vehicleName),
     vehicleBrand: normalizeString(value.vehicleBrand),
@@ -832,12 +864,69 @@ export function normalizeOrderRecord(value: unknown): OrderRecord | null {
     remarks: normalizeString(value.remarks),
     rentalFee: normalizeNumber(value.rentalFee),
     insuranceFee: normalizeNumber(value.insuranceFee),
+    ...(Object.prototype.hasOwnProperty.call(value, 'storeServiceFee') ? { storeServiceFee: normalizeNumber(value.storeServiceFee) } : {}),
+    ...(Object.prototype.hasOwnProperty.call(value, 'crossStoreReturnFee') ? { crossStoreReturnFee: normalizeNumber(value.crossStoreReturnFee) } : {}),
+    ...(isPlainRecord(value.pricingSnapshot) && isPlainRecord(value.pricingSnapshot.baseFees) ? { pricingSnapshot: {
+      baseFees: isPlainRecord(value.pricingSnapshot.baseFees) ? {
+        storeServiceFee: isPlainRecord(value.pricingSnapshot.baseFees.storeServiceFee) ? { storeId: normalizeString(value.pricingSnapshot.baseFees.storeServiceFee.storeId), amountCents: normalizeNumber(value.pricingSnapshot.baseFees.storeServiceFee.amountCents), excludeFromCommission: Boolean(value.pricingSnapshot.baseFees.storeServiceFee.excludeFromCommission) } : null,
+        crossStoreReturn: isPlainRecord(value.pricingSnapshot.baseFees.crossStoreReturn) ? { distanceKm: normalizeNumber(value.pricingSnapshot.baseFees.crossStoreReturn.distanceKm), perKmFeeCents: normalizeNumber(value.pricingSnapshot.baseFees.crossStoreReturn.perKmFeeCents), amountCents: normalizeNumber(value.pricingSnapshot.baseFees.crossStoreReturn.amountCents), provider: normalizeString(value.pricingSnapshot.baseFees.crossStoreReturn.provider), pickupStoreId: normalizeString(value.pricingSnapshot.baseFees.crossStoreReturn.pickupStoreId), returnStoreId: normalizeString(value.pricingSnapshot.baseFees.crossStoreReturn.returnStoreId), excludeFromCommission: Boolean(value.pricingSnapshot.baseFees.crossStoreReturn.excludeFromCommission) } : null
+      } : undefined
+    } } : {}),
     serviceFee: normalizeNumber(value.serviceFee),
     depositAmount: normalizeNumber(value.depositAmount),
+    ...(typeof value.vehicleDepositAmount === 'number' ? { vehicleDepositAmount: value.vehicleDepositAmount } : {}),
+    ...(typeof value.violationDepositAmount === 'number' ? { violationDepositAmount: value.violationDepositAmount } : {}),
+    ...(typeof value.guaranteeSnapshotStatus === 'string' ? { guaranteeSnapshotStatus: value.guaranteeSnapshotStatus } : {}),
+    ...(Array.isArray(value.guaranteeDetails) ? { guaranteeDetails: value.guaranteeDetails.flatMap((item: unknown) => {
+      if (!isPlainRecord(item) || typeof item.guaranteeType !== 'string' || !item.guaranteeType.trim()) return []
+      return [{
+        guaranteeType: item.guaranteeType,
+        requiredAmount: typeof item.requiredAmount === 'number' ? item.requiredAmount : null,
+        paidAmount: normalizeNumber(item.paidAmount),
+        frozenAmount: normalizeNumber(item.frozenAmount),
+        releasedAmount: normalizeNumber(item.releasedAmount),
+        deductedAmount: normalizeNumber(item.deductedAmount),
+        outstandingAmount: typeof item.outstandingAmount === 'number' ? item.outstandingAmount : null
+      }]
+    }) } : {}),
+    ...(typeof value.outstandingIncidentTopUpAmount === 'number' ? { outstandingIncidentTopUpAmount: value.outstandingIncidentTopUpAmount } : {}),
+    ...(isPlainRecord(value.refundSummary) ? { refundSummary: {
+      totalAmount: normalizeNumber(value.refundSummary.totalAmount),
+      succeededAmount: normalizeNumber(value.refundSummary.succeededAmount),
+      processingAmount: normalizeNumber(value.refundSummary.processingAmount),
+      latestStatus: normalizeNullableString(value.refundSummary.latestStatus),
+      ...(isPlainRecord(value.refundSummary.settlement) ? { settlement: {
+        depositAmount: normalizeNumber(value.refundSummary.settlement.depositAmount),
+        rateRefundableFeeAmount: normalizeNumber(value.refundSummary.settlement.rateRefundableFeeAmount),
+        cashRefundAmount: normalizeNumber(value.refundSummary.settlement.cashRefundAmount),
+        benefitRefundAmount: normalizeNumber(value.refundSummary.settlement.benefitRefundAmount),
+        benefitRefundStatus: normalizeString(value.refundSummary.settlement.benefitRefundStatus),
+        cashRefundStatus: normalizeString(value.refundSummary.settlement.cashRefundStatus),
+        settlementStatus: normalizeString(value.refundSummary.settlement.settlementStatus)
+      } } : {}),
+      items: Array.isArray(value.refundSummary.items) ? value.refundSummary.items.flatMap((item: unknown) => {
+        if (!isPlainRecord(item) || typeof item.refundNo !== 'string' || !item.refundNo) return []
+        return [{ refundNo: item.refundNo, amount: normalizeNumber(item.amount), status: normalizeString(item.status), reason: normalizeString(item.reason), createdAt: normalizeString(item.createdAt), succeededAt: normalizeNullableString(item.succeededAt) }]
+      }) : []
+    } } : {}),
+    ...(Array.isArray(value.additionalCharges) ? { additionalCharges: value.additionalCharges.flatMap((item: unknown) => {
+      if (!isPlainRecord(item) || typeof item.id !== 'string' || !item.id || typeof item.amount !== 'number' || !Number.isSafeInteger(item.amount)) return []
+      return [{ id: item.id, amount: item.amount, reason: normalizeString(item.reason), status: normalizeString(item.status),
+        confirmedAt: normalizeNullableString(item.confirmedAt), paidAt: normalizeNullableString(item.paidAt) }]
+    }) } : {}),
     totalAmount: normalizeNumber(value.totalAmount),
     actualAmount: normalizeNumber(value.actualAmount),
     contactName: normalizeString(value.contactName),
     contactPhone: normalizeString(value.contactPhone),
+    ...(isPlainRecord(value.driverLicenseSnapshot) ? { driverLicenseSnapshot: {
+      name: normalizeString(value.driverLicenseSnapshot.name),
+      licenseNo: normalizeString(value.driverLicenseSnapshot.licenseNo),
+      carClass: normalizeString(value.driverLicenseSnapshot.carClass),
+      validTo: normalizeString(value.driverLicenseSnapshot.validTo),
+      frontAssetId: normalizeString(value.driverLicenseSnapshot.frontAssetId),
+      backAssetId: normalizeString(value.driverLicenseSnapshot.backAssetId),
+      verifiedAt: normalizeString(value.driverLicenseSnapshot.verifiedAt)
+    } } : {}),
     createdAt: normalizeString(value.createdAt),
     updatedAt: normalizeString(value.updatedAt),
     archivedAt: normalizeNullableString(value.archivedAt),

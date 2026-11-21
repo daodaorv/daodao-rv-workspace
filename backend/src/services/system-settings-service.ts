@@ -1,16 +1,14 @@
 import type { PrismaClient } from '@prisma/client'
 import { z } from 'zod'
 
-const amapMapSettingsSchema = z.object({
-  provider: z.enum(['amap', 'tencent']).default('tencent'),
-  geocodeEnabled: z.boolean().default(true),
-  webServiceKey: z.string().trim().default(''),
-  javascriptApiKey: z.string().trim().default(''),
-  securityJsCode: z.string().trim().default(''),
-  tencentSignatureEnabled: z.boolean().default(false),
-  tencentWebServiceSk: z.string().trim().default(''),
-  regionHint: z.string().trim().max(40).default('中国')
-})
+const mapSettingsSchema = z.object({
+  keys: z.array(z.object({
+    id: z.string().optional(),
+    name: z.string().trim().min(1).max(80),
+    key: z.string().trim().min(1),
+    enabled: z.boolean()
+  })).default([])
+}).strict()
 
 const paymentSettingsSchema = z.object({
   enabled: z.boolean().default(true),
@@ -24,42 +22,22 @@ const paymentSettingsSchema = z.object({
 })
 
 const storeFeeSettingsSchema = z.object({
-  enabled: z.boolean().default(true),
-  serviceFeeRules: z.array(z.object({
-    code: z.string().trim().min(1).max(40),
-    name: z.string().trim().min(1).max(60),
-    amount: z.coerce.number().min(0),
-    unit: z.string().trim().min(1).max(40),
-    enabled: z.boolean().default(true),
-    description: z.string().trim().max(200).optional().default('')
-  })).max(30).default([]),
-  crossStoreReturnRules: z.object({
-    enabled: z.boolean().default(false),
-    pricingMode: z.string().trim().min(1).max(40).default('fixed'),
-    baseFee: z.coerce.number().min(0).default(0),
-    perKmFee: z.coerce.number().min(0).default(0),
-    freeDistanceKm: z.coerce.number().min(0).default(0),
-    description: z.string().trim().max(300).optional().default('')
-  }).default({
-    enabled: false,
-    pricingMode: 'fixed',
-    baseFee: 0,
-    perKmFee: 0,
-    freeDistanceKm: 0,
-    description: ''
-  }),
-  description: z.string().trim().max(300).default('')
-})
+  perKmFeeCents: z.number().int().nonnegative().default(0),
+  vehicleDepositCents: z.number().int().nonnegative().default(1000000),
+  violationDepositCents: z.number().int().nonnegative().default(500000)
+}).strict()
 
 const wechatSettingsSchema = z.object({
   enabled: z.boolean().default(false),
   appId: z.string().trim().max(80).default(''),
   appSecret: z.string().trim().max(200).default(''),
   mchId: z.string().trim().max(80).default(''),
-  apiV3Key: z.string().trim().max(120).default(''),
-  certSerialNo: z.string().trim().max(120).default(''),
-  notifyUrl: z.string().trim().max(200).default(''),
-  refundNotifyUrl: z.string().trim().max(200).default('')
+  apiV3Key: z.union([z.literal(''), z.string().regex(/^[A-Za-z0-9]{32}$/, 'APIv3 密钥必须是 32 位字母或数字')]).default(''),
+  callbackOrigin: z.string().trim().max(200).default(''),
+  publicKeyId: z.string().trim().max(120).default(''),
+  merchantCert: z.object({ id: z.string().uuid(), fileName: z.string().trim().min(1), uploadedAt: z.string().datetime(), serialNo: z.string().trim().min(1) }).nullable().default(null),
+  merchantKey: z.object({ id: z.string().uuid(), fileName: z.string().trim().min(1), uploadedAt: z.string().datetime() }).nullable().default(null),
+  wechatPublicKey: z.object({ id: z.string().uuid(), fileName: z.string().trim().min(1), uploadedAt: z.string().datetime() }).nullable().default(null)
 })
 
 const alipaySettingsSchema = z.object({
@@ -131,7 +109,7 @@ const telematicsSettingsSchema = z.object({
   abnormalMovementAlertEnabled: z.boolean().default(false)
 })
 
-export type SystemMapSettings = z.infer<typeof amapMapSettingsSchema>
+export type SystemMapSettings = z.infer<typeof mapSettingsSchema>
 export type SystemPaymentSettings = z.infer<typeof paymentSettingsSchema>
 export type SystemStoreFeeSettings = z.infer<typeof storeFeeSettingsSchema>
 export type SystemWechatSettings = z.infer<typeof wechatSettingsSchema>
@@ -175,7 +153,7 @@ export interface SystemSettingPayload<C extends SystemSettingsCategory = SystemS
   updatedById: string | null
 }
 
-type SystemSettingsClient = Pick<PrismaClient, 'systemConfig'>
+type SystemSettingsClient = Pick<PrismaClient, 'systemConfig' | 'mapKey'>
 
 const systemSettingDefinitions: {
   [K in SystemSettingsCategory]: SystemSettingDefinition<K>
@@ -183,9 +161,9 @@ const systemSettingDefinitions: {
   map: {
     category: 'map',
     label: '地图服务',
-    description: '门店地址解析与小程序逆地理编码统一走后端代理',
-    sensitiveFields: ['webServiceKey', 'securityJsCode', 'tencentWebServiceSk'],
-    schema: amapMapSettingsSchema
+    description: '腾讯地图统一 Key 池；地址解析和路线请求经后端代理',
+    sensitiveFields: ['keys'],
+    schema: mapSettingsSchema
   },
   payment: {
     category: 'payment',
@@ -196,15 +174,15 @@ const systemSettingDefinitions: {
   },
   store_fee: {
     category: 'store_fee',
-    label: '门店费用',
-    description: '门店服务费、异地还车费用等全国通用增值费用配置',
+    label: '租赁费用配置',
+    description: '车辆保证金、违章保证金与跨城市还车费用配置；变更只影响新建订单',
     sensitiveFields: [],
     schema: storeFeeSettingsSchema
   },
   wechat: {
     category: 'wechat',
     label: '微信配置',
-    description: '微信支付与微信开放平台运行时参数',
+    description: '用户端小程序微信支付 APIv3 参数与证书',
     sensitiveFields: ['apiV3Key', 'appSecret'],
     schema: wechatSettingsSchema
   },
@@ -247,10 +225,6 @@ const systemSettingDefinitions: {
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value && typeof value === 'object' && !Array.isArray(value))
-}
-
-function trimString(value: unknown) {
-  return typeof value === 'string' ? value.trim() : ''
 }
 
 function normalizeUnknownValue(value: unknown): unknown {
@@ -306,6 +280,10 @@ export function redactSystemSettingConfig<C extends SystemSettingsCategory>(
 
   for (const field of definition.sensitiveFields) {
     const value = masked[field]
+    if (category === 'map' && field === 'keys' && Array.isArray(value)) {
+      masked.keys = value.map((item) => ({ ...(item as Record<string, unknown>), key: '[REDACTED]' }))
+      continue
+    }
     if (typeof value === 'string' && value.trim()) {
       masked[field] = '[REDACTED]'
     }
@@ -345,9 +323,12 @@ export async function listSystemSettingPayloads(client: SystemSettingsClient) {
   })
   const recordByCategory = new Map(records.map((record) => [record.category, record]))
 
-  return systemSettingsCategories.map((category) =>
-    createSystemSettingPayload(category, recordByCategory.get(category) ?? null)
-  )
+  const mapKeys = await client.mapKey.findMany({ orderBy: { createdAt: 'asc' } })
+  return systemSettingsCategories.map((category) => {
+    const payload = createSystemSettingPayload(category, recordByCategory.get(category) ?? null)
+    if (category === 'map') payload.config = { keys: mapKeys.map((row) => ({ id: row.id, name: row.name, key: '[REDACTED]', enabled: row.enabled })) }
+    return payload
+  })
 }
 
 export async function getSystemSettingPayload<C extends SystemSettingsCategory>(
@@ -358,15 +339,47 @@ export async function getSystemSettingPayload<C extends SystemSettingsCategory>(
     where: { category }
   })
 
-  return createSystemSettingPayload(category, record)
+  const payload = createSystemSettingPayload(category, record)
+  if (category === 'map') {
+    const rows = await client.mapKey.findMany({ orderBy: { createdAt: 'asc' } })
+    payload.config = { keys: rows.map((row) => ({ id: row.id, name: row.name, key: '[REDACTED]', enabled: row.enabled })) } as SystemSettingsConfigMap[C]
+  }
+  return payload
 }
 
 export async function upsertSystemSetting<C extends SystemSettingsCategory>(
-  client: SystemSettingsClient,
+  client: PrismaClient,
   category: C,
   config: unknown,
   updatedById: string
 ) {
+  if (category === 'map') {
+    const input = mapSettingsSchema.parse(config)
+    await client.$transaction(async (tx) => {
+      const existing = await tx.mapKey.findMany()
+      const existingById = new Map(existing.map((row) => [row.id, row]))
+      const retained = new Set<string>()
+      for (const item of input.keys) {
+        const old = item.id ? existingById.get(item.id) : undefined
+        if (item.id && !old) throw new Error('地图 Key 不存在')
+        if (old) {
+          retained.add(old.id)
+          const nextKey = item.key === '[REDACTED]' ? old.key : item.key
+          const changed = nextKey !== old.key
+          await tx.mapKey.update({ where: { id: old.id }, data: {
+            name: item.name, key: nextKey, enabled: item.enabled,
+            ...(changed ? { status: 'unhealthy', consecutiveFailures: 0, errorType: null, notifiedErrorType: null, lastCheckedAt: null } : {})
+          } })
+        } else {
+          const created = await tx.mapKey.create({ data: { name: item.name, key: item.key, enabled: item.enabled } })
+          retained.add(created.id)
+        }
+      }
+      for (const row of existing) if (!retained.has(row.id)) await tx.mapKey.delete({ where: { id: row.id } })
+      await tx.systemConfig.upsert({ where: { category }, create: { category, value: { keys: [] }, updatedById }, update: { value: { keys: [] }, updatedById } })
+    })
+    return getSystemSettingPayload(client, category)
+  }
   const normalizedConfig = normalizeSystemSettingConfig(category, config)
   const existing = await client.systemConfig.findUnique({ where: { category } })
   const sensitiveFields = getSystemSettingDefinition(category).sensitiveFields
@@ -392,31 +405,7 @@ export async function upsertSystemSetting<C extends SystemSettingsCategory>(
   return createSystemSettingPayload(category, record)
 }
 
-function readEnvMapKey(provider: SystemMapSettings['provider']) {
-  if (provider === 'amap') {
-    return trimString(process.env.AMAP_WEBSERVICE_KEY)
-  }
-
-  return trimString(process.env.TENCENT_MAP_WEBSERVICE_KEY || process.env.TENCENT_MAP_KEY)
-}
-
 export async function resolveMapRuntimeSettings(client: SystemSettingsClient) {
-  const record = await client.systemConfig.findUnique({
-    where: { category: 'map' }
-  })
-
-  const storedConfig = normalizeSystemSettingConfig('map', record?.value)
-  const hasStoredProvider = Boolean(record)
-  const provider = hasStoredProvider
-    ? storedConfig.provider
-    : trimString(process.env.AMAP_WEBSERVICE_KEY)
-      ? 'amap'
-      : 'tencent'
-  const webServiceKey = storedConfig.webServiceKey || readEnvMapKey(provider)
-
-  return {
-    ...storedConfig,
-    provider,
-    webServiceKey
-  }
+  const rows = await client.mapKey.findMany({ where: { enabled: true, status: 'healthy' } })
+  return { keys: rows.map((row) => row.key) }
 }

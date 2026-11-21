@@ -46,6 +46,7 @@ export const menuGroups: AppShellMenuGroup[] = [
   ] },
   { key: 'vehicles', label: '车辆资源', helper: '车型模板与车辆资源状态', items: [
     { to: '/brand-models', label: '品牌库', helper: '品牌型号资料与录入参考', actionCode: 'vehicles.manage' },
+    { to: '/vehicle-pricing', label: '车辆价格策略', helper: '手动时段规则与逐日挂牌价', actionCode: 'vehicles.manage' },
     { to: '/vehicle-models', label: '车型库', helper: '车辆分类字典', actionCode: 'vehicles.manage' },
     { to: '/vehicles', label: '车辆库', helper: '车辆台账、资源状态与锁定', actionCode: 'vehicles.manage' },
     { to: '/vehicle-calendar', label: '车辆使用日历', helper: '订单占用、调拨、整备和利用率', actionCode: 'vehicles.manage' },
@@ -56,12 +57,13 @@ export const menuGroups: AppShellMenuGroup[] = [
   { key: 'finance', label: '财务资金', helper: '收付款、对账与审核', items: [
     { to: '/finance/settlements', label: '对账与结算中心', helper: '平台收付款、对账与基础结算', actionCode: 'finance.view' },
     { to: '/finance', label: '财务中心', helper: '支付单与流水', actionCode: 'finance.view' },
+    { to: '/finance/recharge-campaigns', label: '充值奖励方案', helper: '配置充值本金与奖励规则', actionCode: 'finance.view' },
     { to: '/orders/review', label: '支付审核', helper: '跨业务凭证审核', actionCode: 'payment.review' },
     { to: '/wallet/withdrawals', label: '提现审核', helper: '钱包资金流', actionCode: 'wallet.withdrawals.view' },
   ] },
   { key: 'users-membership', label: '用户与会员', helper: '账号、驾照与会员权益', items: [
     { to: '/users', label: '用户中心', helper: '账号与驾照审核', actionCode: 'users.manage' },
-    { to: '/membership/packages', label: '会员中心', helper: '套餐与权益', actionCode: 'membership.packages.manage' },
+    { to: '/membership/packages', label: '会员中心', helper: '套餐与权益', actionCode: 'membership.view' },
   ] },
   { key: 'marketing', label: '营销与通知', helper: '优惠券、推广与消息触达', items: [
     { to: '/coupons', label: '优惠券中心', helper: '模板与库存', actionCode: 'coupon.templates.view' },
@@ -75,6 +77,7 @@ export const menuGroups: AppShellMenuGroup[] = [
     { to: '/content/rental-rules', label: '租车须知', helper: '文档配置', actionCode: 'content.rental_rules' },
     { to: '/content/help', label: '帮助文章', helper: '分类与协议', actionCode: 'content.help_articles.manage' },
     { to: '/community/posts', label: '社区审核', helper: '帖子审核与精选', actionCode: 'community.posts.review' },
+    { to: '/ratings', label: '评价审核', helper: '车辆、营地与旅行路线评价', actionCode: 'content.ratings.review' },
     { to: '/community/reports', label: '评论举报', helper: '评论治理与举报处理', actionCode: 'community.reports.handle' },
     { to: '/community/operations', label: '社区运营', helper: '话题与推荐位', actionCode: 'community.operations.manage' },
   ] },

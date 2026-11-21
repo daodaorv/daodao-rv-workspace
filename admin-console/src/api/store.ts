@@ -214,6 +214,7 @@ export function createAdminStore(data: CreateAdminStoreParams) {
     facilities: normalizeStringArrayBody(input?.facilities) ?? [],
     services: normalizeStringArrayBody(input?.services) ?? []
   }
+  if (input && Object.prototype.hasOwnProperty.call(input, 'rentalServiceFeeCents')) body.rentalServiceFeeCents = input.rentalServiceFeeCents
   if (input && Object.prototype.hasOwnProperty.call(input, 'ownerPartnerId')) body.ownerPartnerId = normalizeOptionalStringParam(input.ownerPartnerId) ?? null
   if (input && Object.prototype.hasOwnProperty.call(input, 'supportsCrossStoreReturn')) body.supportsCrossStoreReturn = normalizeBooleanBody(input.supportsCrossStoreReturn)
   const serviceCapabilities = normalizeCapabilityArrayBody(input?.serviceCapabilities)
@@ -254,6 +255,7 @@ export function updateAdminStoreProfile(data: UpdateAdminStoreProfileParams) {
     }
   }
 
+  if (input && Object.prototype.hasOwnProperty.call(input, 'rentalServiceFeeCents')) body.rentalServiceFeeCents = input.rentalServiceFeeCents
   if (input && Object.prototype.hasOwnProperty.call(input, 'ownerPartnerId')) {
     body.ownerPartnerId = normalizeOptionalStringParam(input.ownerPartnerId) ?? null
   }

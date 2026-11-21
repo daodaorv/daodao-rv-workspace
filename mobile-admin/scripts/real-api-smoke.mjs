@@ -45,5 +45,51 @@ if (!required) {
     throw new Error('mobile backend database identity does not match the temporary database')
   }
 
-  console.log(JSON.stringify({ ready: true, readyUrl, databaseName, scope: 'backend-readiness-and-identity' }))
+  const unauthenticatedFees = await fetch(`${target}/ops/v1/value-fees?businessLine=rental&page=1&pageSize=1`, {
+    signal: AbortSignal.timeout(5_000)
+  })
+  if (unauthenticatedFees.status !== 401) throw new Error(`mobile value-fees unauthenticated guard failed: ${unauthenticatedFees.status}`)
+
+  const login = await fetch(`${target}/v1/auth/login`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ phone: '13900000000', password: 'Passw0rd!' }),
+    signal: AbortSignal.timeout(5_000)
+  })
+  if (!login.ok) throw new Error(`mobile smoke login failed: ${login.status}`)
+  const loginPayload = await login.json()
+  const accessToken = loginPayload?.data?.token
+  if (!accessToken) throw new Error('mobile smoke login did not return an access token')
+  const fees = await fetch(`${target}/ops/v1/value-fees?businessLine=rental&status=active&page=1&pageSize=20`, {
+    headers: { authorization: `Bearer ${accessToken}` },
+    signal: AbortSignal.timeout(5_000)
+  })
+  if (!fees.ok) throw new Error(`mobile value-fees read failed: ${fees.status}`)
+  const feePayload = await fees.json()
+  const fee = feePayload?.data?.items?.[0]
+  if (!fee) throw new Error('mobile smoke expected at least one rental value fee')
+  const updatePayload = {
+    version: fee.version, code: fee.code, name: fee.name, description: fee.description ?? '', businessLine: fee.businessLine,
+    feeType: fee.feeType, pricingUnit: fee.pricingUnit, priceCents: fee.priceCents,
+    scope: fee.scope ?? {},
+    scopeType: fee.scopeType ?? 'platform',
+    quantityUnit: fee.quantityUnit,
+    maxQuantity: fee.maxQuantity,
+    excludeFromCommission: fee.excludeFromCommission,
+    required: fee.required,
+    defaultSelected: fee.defaultSelected,
+    maxDays: fee.maxDays
+  }
+  const firstUpdate = await fetch(`${target}/ops/v1/value-fees/${encodeURIComponent(fee.id)}`, {
+    method: 'PATCH', headers: { 'content-type': 'application/json', authorization: `Bearer ${accessToken}` },
+    body: JSON.stringify(updatePayload), signal: AbortSignal.timeout(5_000)
+  })
+  if (!firstUpdate.ok) throw new Error(`mobile value-fees update failed: ${firstUpdate.status}`)
+  const staleUpdate = await fetch(`${target}/ops/v1/value-fees/${encodeURIComponent(fee.id)}`, {
+    method: 'PATCH', headers: { 'content-type': 'application/json', authorization: `Bearer ${accessToken}` },
+    body: JSON.stringify(updatePayload), signal: AbortSignal.timeout(5_000)
+  })
+  if (staleUpdate.status !== 409) throw new Error(`mobile value-fees stale version guard failed: ${staleUpdate.status}`)
+
+  console.log(JSON.stringify({ ready: true, readyUrl, databaseName, scope: 'backend-readiness-identity-value-fee-read-write-and-version-guard', valueFeeCount: feePayload?.data?.items?.length ?? 0 }))
 }

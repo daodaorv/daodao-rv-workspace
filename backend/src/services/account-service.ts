@@ -1,4 +1,4 @@
-import type { Account, DriverLicense, FileAsset } from '@prisma/client'
+import type { Account, FileAsset } from '@prisma/client'
 import { prisma } from '../lib/prisma.js'
 import { normalizeRoleValues, resolveRolePermissions } from './system-role-service.js'
 import { matchesMediaObjectKey } from '../lib/media-key.js'
@@ -7,9 +7,9 @@ import { createBusinessHttpError } from '../lib/http-error.js'
 import { findActiveCooperationPartner, partnerSelfPermissions } from './cooperation-partner-identity-service.js'
 
 type RoleRecord = Array<{ id: number; code: string; name: string; type: string }>
-export type AccountWithLicense = Account & { driverLicense: DriverLicense | null; avatarAsset: FileAsset | null }
+export type AccountWithLicense = Account & { avatarAsset: FileAsset | null }
 
-const accountInclude = { driverLicense: true, avatarAsset: true } as const
+const accountInclude = { avatarAsset: true } as const
 
 export async function findAccountByPhone(phone: string) {
   return prisma.account.findUnique({
@@ -110,12 +110,6 @@ export async function toUserPayload(account: AccountWithLicense) {
     roles,
     permissions,
     adminStoreId: account.adminStoreId ?? null,
-    adminOrganizationId: account.adminOrganizationId ?? null,
-    profile: {
-      driverLicenseNo: account.driverLicense?.licenseNo ?? '',
-      driverLicenseFront: account.driverLicense?.frontImage ?? '',
-      driverLicenseBack: account.driverLicense?.backImage ?? '',
-      driverLicenseStatus: account.driverLicense?.status ?? 'pending'
-    }
+    adminOrganizationId: account.adminOrganizationId ?? null
   }
 }

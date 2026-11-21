@@ -2,6 +2,7 @@ import { API_BASE_URL } from '@/config/api'
 
 export interface ReverseGeocodeAddress {
   address: string
+  city: string
   latitude: number
   longitude: number
 }
@@ -27,9 +28,6 @@ function normalizeUrl(value: string) {
   return `${API_BASE_URL}${value.startsWith('/') ? value : `/${value}`}`
 }
 
-export const TENCENT_MAP_H5_KEY = readEnvString('VITE_TENCENT_MAP_H5_KEY') || 'GQZBZ-VEYLN-CPSFE-SLP3U-Z7JKT-ODFBM'
-export const TENCENT_MAP_WEBSERVICE_KEY =
-  readEnvString('VITE_TENCENT_MAP_WEBSERVICE_KEY') || TENCENT_MAP_H5_KEY
 export const MAP_REVERSE_GEOCODE_PROXY_URL = normalizeUrl(
   readEnvString('VITE_MAP_REVERSE_GEOCODE_PROXY_URL') || '/v1/location/reverse-geocode'
 )
@@ -72,6 +70,7 @@ function parseReverseGeocodePayload(payload: any, latitude: number, longitude: n
 
   return {
     address: finalAddress,
+    city: typeof result?.address_component?.city === 'string' ? result.address_component.city.trim() : '',
     latitude,
     longitude
   }

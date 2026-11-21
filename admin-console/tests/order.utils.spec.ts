@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest'
-import { canArchiveOrder, canCancelOrder, canUnarchiveOrder, formatDateTime, getOrderStatusTagType } from '@/modules/orders/order-utils'
+import { canArchiveOrder, canCancelOrder, canUnarchiveOrder, formatDateTime, getOrderStatusName, getOrderStatusTagType } from '@/modules/orders/order-utils'
 
 describe('order utils', () => {
+  it('renders suspended and unknown states without enabling cancellation', () => {
+    for (const status of ['suspended', 'settled_pending_payment', 'unknown', 'toString']) {
+      expect(canCancelOrder({ status } as any)).toBe(false)
+    }
+    expect(getOrderStatusName('suspended')).toBe('还车异常处理中')
+    expect(getOrderStatusName('settled_pending_payment')).toBe('异常费用待补款')
+    expect(getOrderStatusName({ status: { code: 'future', name: 'future' } })).toBe('未知状态')
+    expect(getOrderStatusName('toString')).toBe('未知状态')
+  })
   it('maps canonical order statuses to supported Element Plus tag types', () => {
     expect(getOrderStatusTagType('pending')).toBe('warning')
     expect(getOrderStatusTagType('paid')).toBe('warning')

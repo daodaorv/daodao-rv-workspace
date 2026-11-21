@@ -3,8 +3,7 @@
  * 共享状态码以 miniprogram/types/enums.ts 为准，这里只做兼容映射与展示扩展。
  */
 
-import { OrderStatus as SharedOrderStatus, ORDER_STATUS_MAP } from '@/types/enums'
-import { logger } from './logger'
+import { OrderStatus as SharedOrderStatus, ORDER_STATUS_MAP } from '../types/enums'
 
 export const BackendOrderStatus = {
   PENDING: SharedOrderStatus.PENDING,
@@ -12,6 +11,8 @@ export const BackendOrderStatus = {
   CONFIRMED: SharedOrderStatus.CONFIRMED,
   READY: SharedOrderStatus.READY,
   IN_USE: SharedOrderStatus.IN_USE,
+  SUSPENDED: SharedOrderStatus.SUSPENDED,
+  SETTLED_PENDING_PAYMENT: SharedOrderStatus.SETTLED_PENDING_PAYMENT,
   COMPLETED: SharedOrderStatus.COMPLETED,
   CANCELLED: SharedOrderStatus.CANCELLED,
   REFUNDED: SharedOrderStatus.REFUNDED,
@@ -44,6 +45,8 @@ const STATUS_ALIASES: Record<string, SharedOrderStatus> = {
   ready: SharedOrderStatus.READY,
   pending_pickup: SharedOrderStatus.READY,
   in_use: SharedOrderStatus.IN_USE,
+  suspended: SharedOrderStatus.SUSPENDED,
+  settled_pending_payment: SharedOrderStatus.SETTLED_PENDING_PAYMENT,
   in_progress: SharedOrderStatus.IN_USE,
   renting: SharedOrderStatus.IN_USE,
   picked_up: SharedOrderStatus.IN_USE,
@@ -105,6 +108,18 @@ const STATUS_CONFIG: Record<SharedOrderStatus, StatusConfig> = {
     bgGradient: 'linear-gradient(135deg, #909399 0%, #B1B3B8 100%)',
     description: '订单已完成，期待再次为您服务'
   },
+  [SharedOrderStatus.SUSPENDED]: {
+    name: ORDER_STATUS_MAP[SharedOrderStatus.SUSPENDED].name,
+    color: '#E6A23C',
+    icon: 'pause-circle',
+    description: '履约已暂停，请联系平台处理异常'
+  },
+  [SharedOrderStatus.SETTLED_PENDING_PAYMENT]: {
+    name: ORDER_STATUS_MAP[SharedOrderStatus.SETTLED_PENDING_PAYMENT].name,
+    color: '#E6A23C',
+    icon: 'clock',
+    description: '还车已结算，请按异常补款单完成补款'
+  },
   [SharedOrderStatus.CANCELLED]: {
     name: ORDER_STATUS_MAP[SharedOrderStatus.CANCELLED].name,
     color: ORDER_STATUS_MAP[SharedOrderStatus.CANCELLED].color,
@@ -121,17 +136,15 @@ const STATUS_CONFIG: Record<SharedOrderStatus, StatusConfig> = {
   }
 }
 
-export function normalizeStatus(status: string): SharedOrderStatus {
-  const normalized = STATUS_ALIASES[status]
-  if (!normalized) {
-    logger.warn(`未知的订单状态码: ${status}，使用默认状态 pending`)
-    return SharedOrderStatus.PENDING
-  }
-  return normalized
+export function normalizeStatus(status: string): SharedOrderStatus | 'unknown' {
+  return Object.prototype.hasOwnProperty.call(STATUS_ALIASES, status) ? STATUS_ALIASES[status] : 'unknown'
 }
 
 export function getStatusConfig(status: string): StatusConfig {
-  return STATUS_CONFIG[normalizeStatus(status)]
+  const normalized = normalizeStatus(status)
+  return normalized === 'unknown'
+    ? { name: '未知状态', color: '#909399', icon: 'question-circle', description: '订单状态暂不可识别，请刷新或联系平台' }
+    : STATUS_CONFIG[normalized]
 }
 
 export function getStatusColor(status: string): string {
@@ -153,11 +166,11 @@ export function canCancelOrder(status: string): boolean {
     SharedOrderStatus.PAID,
     SharedOrderStatus.CONFIRMED,
     SharedOrderStatus.READY
-  ].includes(normalized)
+  ].some((allowed) => allowed === normalized)
 }
 
 export function canPayOrder(status: string): boolean {
-  return [SharedOrderStatus.PENDING, SharedOrderStatus.CONFIRMED].includes(normalizeStatus(status))
+  return normalizeStatus(status) === SharedOrderStatus.PENDING
 }
 
 export function isOrderInProgress(status: string): boolean {

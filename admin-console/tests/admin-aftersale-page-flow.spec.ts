@@ -25,10 +25,71 @@ import {
   normalizeIncidentReconciliationExportPayload,
   normalizeIncidentVendorSettlementListPayload,
   normalizeIncidentResolutionListPayload,
+  isResolutionAgreementOverdue,
   normalizeRenewalListPayload
 } from '@/modules/aftersale/aftersale-page-logic'
 
 describe('admin aftersale page flow', () => {
+  it('blocks unknown and terminal incident states and duplicate processing while preserving a reported incident transition', () => {
+    const { incidents } = normalizeIncidentListPayload({ incidents: [
+      { id: 'unknown', status: 'future_status' }, { id: 'processing', status: 'processing' }, { id: 'reported', status: 'reported' },
+      { id: 'closed', status: 'closed' }, { id: 'rejected', status: 'rejected' }
+    ] }, { current: 1, pageSize: 20, total: 5, pages: 1 })
+    const plan = (incident: (typeof incidents)[number]) => buildIncidentStatusPlan({ activeId: '', incident, status: 'processing' })
+    expect(plan(incidents[0])).toMatchObject({ status: 'invalid' })
+    expect(plan(incidents[1])).toMatchObject({ status: 'not_changed' })
+    expect(plan(incidents[2])).toMatchObject({ status: 'ready', nextStatus: 'processing' })
+    expect(plan(incidents[3])).toMatchObject({ status: 'invalid' })
+    expect(plan(incidents[4])).toMatchObject({ status: 'invalid' })
+    for (const incident of [incidents[0], incidents[3], incidents[4]]) {
+      expect(buildIncidentWorkOrderPlan({ activeId: '', incident, form: { taskType: 'repair' } })).toEqual({
+        status: 'invalid', message: '当前异常单状态不允许派发工单'
+      })
+    }
+  })
+
+  it('blocks all settlement decisions on unfamiliar resolution states', () => {
+    const { resolutions } = normalizeIncidentResolutionListPayload({ resolutions: [{ id: 'unknown', status: 'future_status' }] }, { current: 1, pageSize: 20, total: 1, pages: 1 })
+    for (const status of ['confirmed', 'settled', 'cancelled'] as const) {
+      expect(buildIncidentResolutionStatusPlan({ activeId: '', resolution: resolutions[0], status })).toEqual({ status: 'invalid', message: '异常结算状态待核查，无法变更' })
+    }
+  })
+
+  it('blocks cancellation and repeated execution after settlement issues a top-up', () => {
+    const { resolutions } = normalizeIncidentResolutionListPayload({ resolutions: [
+      { id: 'resolution-with-debt', status: 'confirmed', hasIssuedTopUp: true }
+    ] }, { current: 1, pageSize: 20, total: 1, pages: 1 })
+
+    for (const status of ['cancelled', 'settled'] as const) {
+      expect(buildIncidentResolutionStatusPlan({ activeId: '', resolution: resolutions[0], status })).toMatchObject({ status: 'closed' })
+    }
+  })
+
+  it('shows an overdue reminder only for actionable unsigned decisions', () => {
+    const now = Date.parse('2026-11-18T08:00:00.000Z')
+    const decision = { status: 'confirmed', agreementDueAt: '2026-11-18T08:00:00.000Z', agreementSignedAt: null }
+
+    expect(isResolutionAgreementOverdue(decision, now)).toBe(true)
+    expect(isResolutionAgreementOverdue({ ...decision, hasIssuedTopUp: true }, now)).toBe(false)
+    expect(isResolutionAgreementOverdue({ ...decision, status: 'draft' }, now)).toBe(true)
+    expect(isResolutionAgreementOverdue(decision, now - 1)).toBe(false)
+    expect(isResolutionAgreementOverdue({ ...decision, status: 'settled' }, now)).toBe(false)
+    expect(isResolutionAgreementOverdue({ ...decision, agreementSignedAt: decision.agreementDueAt }, now)).toBe(false)
+    expect(isResolutionAgreementOverdue({ ...decision, agreementDueAt: null }, now)).toBe(false)
+  })
+
+  it('retains the agreement dates needed to show an unsigned resolution reminder', () => {
+    const { resolutions } = normalizeIncidentResolutionListPayload({ resolutions: [
+      { id: 'unsigned', agreementDueAt: '2026-11-18T08:00:00.000Z', agreementSignedAt: null },
+      { id: 'signed', agreementDueAt: '2026-11-18T08:00:00.000Z', agreementSignedAt: '2026-11-18T07:00:00.000Z' }
+    ] }, { current: 1, pageSize: 20, total: 2, pages: 1 })
+
+    expect(resolutions).toMatchObject([
+      { agreementDueAt: '2026-11-18T08:00:00.000Z', agreementSignedAt: null },
+      { agreementDueAt: '2026-11-18T08:00:00.000Z', agreementSignedAt: '2026-11-18T07:00:00.000Z' }
+    ])
+  })
+
   it('blocks aftersale button actions when the operator only has page view permission', () => {
     const permissionSet = new Set(['orders.aftersale.view'])
     const renewal = normalizeRenewalListPayload(
@@ -289,10 +350,18 @@ describe('admin aftersale page flow', () => {
 
     expect(renewals.renewals[0]?.status).toBe('pending_payment')
     expect(incidents.incidents[0]?.status).toBe('reported')
+    const renewal = renewals.renewals[0]!
+    for (const action of ['approve', 'reject'] as const) {
+      for (const status of ['pending', 'submitted']) {
+        expect(buildRenewalReviewPlan({ activeId: '', renewal: { ...renewal, status }, action })).toMatchObject({ status: 'ready', action })
+      }
+      for (const status of ['pending_payment', 'paid', 'rejected', 'expired', 'unknown_status']) {
+        expect(buildRenewalReviewPlan({ activeId: '', renewal: { ...renewal, status }, action })).toMatchObject({ status: 'not_reviewable' })
+      }
+    }
     expect(buildRenewalReviewPlan({ activeId: '', renewal: renewals.renewals[0], action: 'approve' })).toEqual({
-      status: 'ready',
-      renewalId: 'renewal-1',
-      action: 'approve'
+      status: 'not_reviewable',
+      message: '当前续租状态不可审核'
     })
     expect(buildIncidentStatusPlan({ activeId: '', incident: incidents.incidents[0], status: 'processing' })).toEqual({
       status: 'ready',
@@ -453,7 +522,7 @@ describe('admin aftersale page flow', () => {
       })
     ).toEqual({
       status: 'invalid',
-      message: 'operation record title is required'
+      message: '请输入操作记录标题'
     })
   })
 
@@ -600,6 +669,10 @@ describe('admin aftersale page flow', () => {
     expect(getIncidentCollaborationSummaryText(incident)).toBe(
       '理赔 1 笔/已确认 1 笔/核赔 ¥1200；费用 1 笔/已通过 1 笔/通过 ¥1280；供应商 1 笔/已确认 1 笔/应付 ¥1280'
     )
+    expect(getIncidentCollaborationSummaryText({
+      ...incident,
+      vendorSettlementSummary: { ...incident.vendorSettlementSummary!, statusCounts: { awaiting_reconciliation: 1 } }
+    })).toContain('供应商 1 笔/状态待核查 1 笔/应付 ¥1280')
   })
 
   it('normalizes incident resolution ledgers and builds guarded resolution plans', () => {
@@ -737,7 +810,7 @@ describe('admin aftersale page flow', () => {
       })
     ).toEqual({
       status: 'invalid',
-      message: 'resolution is required'
+      message: '请填写处理方案'
     })
     expect(
       buildIncidentResolutionStatusPlan({
@@ -766,7 +839,7 @@ describe('admin aftersale page flow', () => {
       })
     ).toEqual({
       status: 'closed',
-      message: 'resolution ledger is closed'
+      message: '异常结算单已关闭'
     })
   })
 
@@ -881,7 +954,7 @@ describe('admin aftersale page flow', () => {
       })
     ).toEqual({
       status: 'invalid',
-      message: 'vendor name is required'
+      message: '请输入供应商名称'
     })
     expect(
       buildIncidentExpenseReviewPlan({
@@ -910,7 +983,7 @@ describe('admin aftersale page flow', () => {
       })
     ).toEqual({
       status: 'not_reviewable',
-      message: 'expense is not pending'
+      message: '只有待审核的费用凭证可审核'
     })
     expect(
       buildIncidentExpenseTaxValidationPlan({
@@ -951,7 +1024,7 @@ describe('admin aftersale page flow', () => {
       })
     ).toEqual({
       status: 'not_reviewable',
-      message: 'expense is not approved'
+      message: '费用凭证尚未审核通过'
     })
     expect(
       buildIncidentExpenseTaxValidationPlan({
@@ -965,7 +1038,7 @@ describe('admin aftersale page flow', () => {
       })
     ).toEqual({
       status: 'invalid',
-      message: 'invoice number is required'
+      message: '请输入发票号码'
     })
   })
 
@@ -1096,7 +1169,7 @@ describe('admin aftersale page flow', () => {
       })
     ).toEqual({
       status: 'not_reviewable',
-      message: 'expense is not approved'
+      message: '费用凭证尚未审核通过'
     })
     expect(
       buildIncidentVendorSettlementCreatePlan({
@@ -1108,7 +1181,7 @@ describe('admin aftersale page flow', () => {
       })
     ).toEqual({
       status: 'invalid',
-      message: 'payable amount must be positive'
+      message: '应付金额必须大于零'
     })
     expect(
       buildIncidentVendorSettlementStatusPlan({
@@ -1137,7 +1210,15 @@ describe('admin aftersale page flow', () => {
       })
     ).toEqual({
       status: 'closed',
-      message: 'vendor settlement is closed'
+      message: '供应商结算单已关闭'
+    })
+  })
+
+  it.each(['confirmed', 'paid', 'cancelled'] as const)('blocks changing an unknown vendor settlement status to %s', status => {
+    const settlement = { id: 'settlement-1', status: 'future_status' } as Parameters<typeof buildIncidentVendorSettlementStatusPlan>[0]['settlement']
+    expect(buildIncidentVendorSettlementStatusPlan({ activeId: '', settlement, status })).toEqual({
+      status: 'unknown_status',
+      message: '供应商结算状态待核查，无法变更'
     })
   })
 
@@ -1194,7 +1275,7 @@ describe('admin aftersale page flow', () => {
     expect(buildIncidentVendorSettlementPaymentProofPlan({ activeId: 'busy', settlement, form: {} })).toEqual({ status: 'busy' })
     expect(buildIncidentVendorSettlementPaymentProofPlan({ activeId: '', settlement: undefined, form: {} })).toEqual({
       status: 'invalid',
-      message: 'missing settlement id'
+      message: '缺少供应商结算单编号'
     })
     expect(
       buildIncidentVendorSettlementPaymentProofPlan({
@@ -1204,7 +1285,7 @@ describe('admin aftersale page flow', () => {
       })
     ).toEqual({
       status: 'not_payable',
-      message: 'vendor settlement is not confirmed'
+      message: '供应商结算单尚未确认，无法登记付款'
     })
     expect(
       buildIncidentVendorSettlementPaymentProofPlan({
@@ -1214,7 +1295,7 @@ describe('admin aftersale page flow', () => {
       })
     ).toEqual({
       status: 'closed',
-      message: 'vendor settlement is closed'
+      message: '供应商结算单已关闭'
     })
     expect(
       buildIncidentVendorSettlementPaymentProofPlan({
@@ -1224,7 +1305,7 @@ describe('admin aftersale page flow', () => {
       })
     ).toEqual({
       status: 'invalid',
-      message: 'paid amount must be positive'
+      message: '实付金额必须大于零'
     })
     expect(
       buildIncidentVendorSettlementPaymentProofPlan({
@@ -1234,7 +1315,7 @@ describe('admin aftersale page flow', () => {
       })
     ).toEqual({
       status: 'invalid',
-      message: 'paid amount cannot exceed payable amount'
+      message: '实付金额不能超过应付金额'
     })
     expect(
       buildIncidentVendorSettlementPaymentProofPlan({
@@ -1244,7 +1325,7 @@ describe('admin aftersale page flow', () => {
       })
     ).toEqual({
       status: 'invalid',
-      message: 'payment method is required'
+      message: '请选择付款方式'
     })
     expect(
       buildIncidentVendorSettlementPaymentProofPlan({
@@ -1254,7 +1335,7 @@ describe('admin aftersale page flow', () => {
       })
     ).toEqual({
       status: 'invalid',
-      message: 'payment reference no is required'
+      message: '请输入付款凭证编号'
     })
   })
 
@@ -1324,7 +1405,7 @@ describe('admin aftersale page flow', () => {
     expect(buildIncidentResolutionClaimCallbackPlan({ activeId: 'busy', resolution, form: {} })).toEqual({ status: 'busy' })
     expect(buildIncidentResolutionClaimCallbackPlan({ activeId: '', resolution: undefined, form: {} })).toEqual({
       status: 'invalid',
-      message: 'missing resolution id'
+      message: '缺少异常结算单编号'
     })
     expect(
       buildIncidentResolutionClaimCallbackPlan({
@@ -1337,7 +1418,7 @@ describe('admin aftersale page flow', () => {
           approvedClaimAmount: 0
         }
       })
-    ).toEqual({ status: 'not_claimable', message: 'resolution does not require insurance claim' })
+    ).toEqual({ status: 'not_claimable', message: '此异常结算单无需保险理赔' })
     expect(
       buildIncidentResolutionClaimCallbackPlan({
         activeId: '',
@@ -1349,7 +1430,7 @@ describe('admin aftersale page flow', () => {
           approvedClaimAmount: 100
         }
       })
-    ).toEqual({ status: 'closed', message: 'resolution is closed' })
+    ).toEqual({ status: 'closed', message: '异常结算单已关闭' })
     expect(
       buildIncidentResolutionClaimCallbackPlan({
         activeId: '',
@@ -1361,7 +1442,7 @@ describe('admin aftersale page flow', () => {
           approvedClaimAmount: 1200.01
         }
       })
-    ).toEqual({ status: 'invalid', message: 'approved claim amount cannot exceed claim amount' })
+    ).toEqual({ status: 'invalid', message: '核定理赔金额不能超过申请金额' })
     expect(
       buildIncidentResolutionClaimCallbackPlan({
         activeId: '',
@@ -1373,7 +1454,7 @@ describe('admin aftersale page flow', () => {
           approvedClaimAmount: 100
         }
       })
-    ).toEqual({ status: 'invalid', message: 'callback channel is required' })
+    ).toEqual({ status: 'invalid', message: '请输入回调渠道' })
     expect(
       buildIncidentResolutionClaimCallbackPlan({
         activeId: '',
@@ -1385,7 +1466,7 @@ describe('admin aftersale page flow', () => {
           approvedClaimAmount: 100
         }
       })
-    ).toEqual({ status: 'invalid', message: 'callback transaction no is required' })
+    ).toEqual({ status: 'invalid', message: '请输入渠道交易单号' })
   })
 
   it('builds guarded vendor payment callback plans', () => {
@@ -1453,7 +1534,7 @@ describe('admin aftersale page flow', () => {
     expect(buildIncidentVendorSettlementPaymentCallbackPlan({ activeId: 'busy', settlement, form: {} })).toEqual({ status: 'busy' })
     expect(buildIncidentVendorSettlementPaymentCallbackPlan({ activeId: '', settlement: undefined, form: {} })).toEqual({
       status: 'invalid',
-      message: 'missing settlement id'
+      message: '缺少供应商结算单编号'
     })
     expect(
       buildIncidentVendorSettlementPaymentCallbackPlan({
@@ -1467,7 +1548,7 @@ describe('admin aftersale page flow', () => {
           channelTransactionNo: 'BANK-CB-2'
         }
       })
-    ).toEqual({ status: 'not_payable', message: 'vendor settlement is not confirmed' })
+    ).toEqual({ status: 'not_payable', message: '供应商结算单尚未确认，无法登记付款' })
     expect(
       buildIncidentVendorSettlementPaymentCallbackPlan({
         activeId: '',
@@ -1480,7 +1561,7 @@ describe('admin aftersale page flow', () => {
           channelTransactionNo: 'BANK-CB-3'
         }
       })
-    ).toEqual({ status: 'closed', message: 'vendor settlement is closed' })
+    ).toEqual({ status: 'closed', message: '供应商结算单已关闭' })
     expect(
       buildIncidentVendorSettlementPaymentCallbackPlan({
         activeId: '',
@@ -1493,7 +1574,7 @@ describe('admin aftersale page flow', () => {
           channelTransactionNo: 'BANK-CB-4'
         }
       })
-    ).toEqual({ status: 'invalid', message: 'paid amount cannot exceed payable amount' })
+    ).toEqual({ status: 'invalid', message: '实付金额不能超过应付金额' })
     expect(
       buildIncidentVendorSettlementPaymentCallbackPlan({
         activeId: '',
@@ -1506,7 +1587,7 @@ describe('admin aftersale page flow', () => {
           channelTransactionNo: 'BANK-CB-5'
         }
       })
-    ).toEqual({ status: 'invalid', message: 'callback channel is required' })
+    ).toEqual({ status: 'invalid', message: '请输入回调渠道' })
     expect(
       buildIncidentVendorSettlementPaymentCallbackPlan({
         activeId: '',
@@ -1519,7 +1600,7 @@ describe('admin aftersale page flow', () => {
           channelTransactionNo: ' '
         }
       })
-    ).toEqual({ status: 'invalid', message: 'callback transaction no is required' })
+    ).toEqual({ status: 'invalid', message: '请输入渠道交易单号' })
   })
 
   it('normalizes incident reconciliation exports and builds export queries', () => {
@@ -1648,4 +1729,20 @@ describe('admin aftersale page flow', () => {
       }
     })
   })
+})
+import { getAftersaleLabel } from '@/modules/aftersale/aftersale-labels'
+
+it('localizes aftersale table and detail codes with a Chinese fallback', () => {
+  expect(getAftersaleLabel('renewal', 'pending_payment')).toBe('待支付')
+  expect(getAftersaleLabel('incident', 'reported')).toBe('已申报')
+  expect(getAftersaleLabel('expense', 'approved')).toBe('已通过')
+  expect(getAftersaleLabel('reportType', 'breakdown')).toBe('故障')
+  expect(getAftersaleLabel('reportType', 'unknown')).toBe('未分类')
+  expect(getAftersaleLabel('reportType', 'new_report_code')).toBe('待核查')
+  expect(getAftersaleLabel('reportType', '__proto__')).toBe('待核查')
+  expect(getAftersaleLabel('expenseType', 'repair_invoice')).toBe('维修发票')
+  expect(getAftersaleLabel('taxValidation', 'not_applicable')).toBe('不适用')
+  expect(getAftersaleLabel('paymentMethod', 'bank_transfer')).toBe('银行转账')
+  expect(getAftersaleLabel('vendor_settlement', 'paid')).toBe('已付款')
+  expect(getAftersaleLabel('expense', 'future_code')).toBe('待核查')
 })

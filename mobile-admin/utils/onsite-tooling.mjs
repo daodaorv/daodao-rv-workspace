@@ -125,6 +125,7 @@ export function buildOpsTaskEvidenceUploadPath(taskId) {
   return `/ops/v1/tasks/${encodeURIComponent(normalizedTaskId)}/evidence/upload`
 }
 
+/** @param {{uniApi?: Uni, apiBaseUrl?: string, getAccessToken?: () => string, now?: () => string}} [options] */
 export function createOnsiteTooling({
   uniApi,
   apiBaseUrl,

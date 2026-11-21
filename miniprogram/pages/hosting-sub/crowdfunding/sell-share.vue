@@ -267,7 +267,7 @@ const loadProjectDetail = async () => {
     loadError.value = ''
     const res = await getCrowdfundingProjectDetail(projectId.value)
     if (res.code === 0) {
-      project.value = normalizeCrowdfundingProject(res.data as Record<string, unknown>)
+      project.value = normalizeCrowdfundingProject(res.data)
       // 设置默认出售份额为1
       sellShares.value = 1
       // 设置默认价格为参考价

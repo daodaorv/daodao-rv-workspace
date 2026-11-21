@@ -6,6 +6,12 @@ let app: Awaited<ReturnType<typeof createApp>>
 let accessToken = ''
 let customerAccountId = ''
 let adminToken = ''
+const priceRuleIds = ['special-offer-contract-replacement', 'special-offer-contract-vehicle']
+async function createOcrToken(name = '张三') {
+  const ids = await Promise.all(['front', 'back'].map(async side => (await prisma.fileAsset.create({ data: { kind: 'image', url: `https://example.com/${side}.jpg`, path: `${side}.jpg`, filename: `${side}.jpg`, mimeType: 'image/jpeg', size: 100, uploadedBy: customerAccountId, storageProvider: 'oss', objectKey: `private/users/${customerAccountId}/driver-license/${side}.jpg` } })).id))
+  const session = await prisma.driverLicenseOcrSession.create({ data: { accountId: customerAccountId, frontAssetId: ids[0]!, backAssetId: ids[1]!, licenseNo: '330102199001011234', name, carClass: 'C1', validTo: new Date('2030-12-31T00:00:00.000Z'), expiresAt: new Date(Date.now() + 600000) } })
+  return session.id
+}
 
 const SPECIAL_OFFER_COUPON_ID = 'coupon_special_offer_contract_50'
 
@@ -120,11 +126,6 @@ async function resetCustomerRisk(accountId: string) {
     where: { id: accountId },
     data: {
       status: 'active',
-      riskLevel: 'normal',
-      riskTags: [],
-      riskRemark: null,
-      riskUpdatedAt: null,
-      riskUpdatedById: null
     }
   })
 }
@@ -141,7 +142,6 @@ async function cleanupTestAccountByPhone(phone: string) {
 
   await cleanupSpecialOfferOrders(account.id)
   await prisma.session.deleteMany({ where: { accountId: account.id } })
-  await prisma.driverLicense.deleteMany({ where: { accountId: account.id } })
   await prisma.userCoupon.deleteMany({ where: { accountId: account.id } })
   await prisma.account.delete({ where: { id: account.id } })
 }
@@ -195,6 +195,17 @@ beforeAll(async () => {
   }
 
   customerAccountId = account.id
+  const vehicle = await prisma.vehicle.findUniqueOrThrow({ where: { id: 'vehicle_001' } })
+  if (!vehicle.brandModelProfileId) throw new Error('special offer fixture requires a brand model')
+  const priceRule = { active: true, reason: '特惠订单契约测试', createdById: 'test', startDate: '2026-05-20', endDate: '2026-05-23' }
+  await prisma.vehicleRentalPriceRule.create({ data: {
+    ...priceRule, id: priceRuleIds[0], name: '特惠测试门店替换价', kind: 'replacement', amountCents: 50000,
+    targets: { create: { targetKey: priceRuleIds[0], storeId: vehicle.storeId, brandModelProfileId: vehicle.brandModelProfileId } }
+  } })
+  await prisma.vehicleRentalPriceRule.create({ data: {
+    ...priceRule, id: priceRuleIds[1], name: '特惠测试车辆差额', kind: 'vehicle_add', amountCents: 0,
+    targets: { create: { targetKey: priceRuleIds[1], vehicleId: vehicle.id } }
+  } })
   accessToken = await login()
   adminToken = await login('13900000000')
 })
@@ -206,6 +217,7 @@ beforeEach(async () => {
 })
 
 afterAll(async () => {
+  await prisma.vehicleRentalPriceRule.deleteMany({ where: { id: { in: priceRuleIds } } })
   await cleanupSpecialOfferOrders(customerAccountId)
   await resetCustomerRisk(customerAccountId)
   await prisma.userCoupon.deleteMany({ where: { couponId: SPECIAL_OFFER_COUPON_ID } })
@@ -222,10 +234,17 @@ describe('special offers contract', () => {
       const quote = await app.inject({ method: 'POST', url: '/api/v1/special-offers/calculate-price', headers: { authorization: `Bearer ${accessToken}` }, payload: input })
       expect(quote.statusCode).toBe(200)
       expect(quote.json().data.insuranceFee).toBe(50)
-      const created = await app.inject({ method: 'POST', url: '/api/v1/special-offers/orders', headers: { authorization: `Bearer ${accessToken}` }, payload: { ...input, contactInfo: { name: '封顶测试', phone: '13800000000' } } })
-      expect(created.statusCode).toBe(200)
+      const orderPayload = { ...input, rentalNoticeVersion: '2026.04.17', rentalNoticeAccepted: true, contactInfo: { name: '封顶测试', phone: '13800000000', ocrToken: await createOcrToken('封顶测试') } }
+      const submit = (payload: typeof orderPayload) => app.inject({ method: 'POST', url: '/api/v1/special-offers/orders', headers: { authorization: `Bearer ${accessToken}` }, payload })
+      expect((await submit({ ...orderPayload, rentalNoticeAccepted: false })).statusCode).toBe(400)
+      const stale = await submit({ ...orderPayload, rentalNoticeVersion: 'stale' })
+      expect(stale.statusCode).toBe(409)
+      expect(stale.json().message).toContain('须知版本已更新')
+      const created = await submit(orderPayload)
+      expect(created.statusCode, created.body).toBe(200)
       expect(created.json().data.amount.insuranceFee).toBe(50)
       const stored = await prisma.order.findUniqueOrThrow({ where: { id: created.json().data.orderId } })
+      expect(stored).toMatchObject({ rentalNoticeVersion: '2026.04.17', rentalNoticeAcceptedById: stored.accountId, rentalNoticeAcceptedAt: expect.any(Date) })
       expect(stored.pricingSnapshot).toMatchObject({ valueFees: { insurance: { maxDays: 1, rentalDays: 3, billableDays: 1, amountCents: 5000 } } })
     } finally {
       await prisma.valueFee.update({ where: { id: fee.id }, data: { priceCents: fee.priceCents, maxDays: fee.maxDays } })
@@ -357,6 +376,7 @@ describe('special offers contract', () => {
         authorization: `Bearer ${accessToken}`
       },
       payload: {
+        rentalNoticeVersion: '2026.04.17', rentalNoticeAccepted: true,
         offerId: 'offer_hz_qdh_3d',
         pickupDate: '2026-05-20',
         pickupTime: '09:00',
@@ -367,12 +387,12 @@ describe('special offers contract', () => {
           name: '张三',
           phone: '13800000000',
           idCard: '330102199001011234',
-          driverLicense: 'DL-SPECIAL-0001'
+          ocrToken: await createOcrToken()
         }
       }
     })
 
-    expect(createResponse.statusCode).toBe(200)
+    expect(createResponse.statusCode, createResponse.body).toBe(200)
     const createPayload = createResponse.json()
     expect(createPayload).toMatchObject({
       code: 0,
@@ -431,160 +451,6 @@ describe('special offers contract', () => {
     })
   })
 
-  it('blocks special-offer order creation for blocked risk accounts before coupon or vehicle lock side effects', async () => {
-    const lockCountBefore = await prisma.vehicleLock.count({ where: { accountId: customerAccountId } })
-    await prisma.account.update({
-      where: { id: customerAccountId },
-      data: {
-        riskLevel: 'blocked',
-        riskTags: ['blacklist'],
-        riskRemark: '特惠订单风控拦截',
-        riskUpdatedAt: new Date(),
-        riskUpdatedById: customerAccountId
-      }
-    })
-
-    const createResponse = await app.inject({
-      method: 'POST',
-      url: '/api/v1/special-offers/orders',
-      headers: {
-        authorization: `Bearer ${accessToken}`
-      },
-      payload: {
-        offerId: 'offer_hz_qdh_3d',
-        pickupDate: '2026-05-21',
-        pickupTime: '09:00',
-        insuranceType: 'standard',
-        selectedServices: [],
-        couponCode: SPECIAL_OFFER_COUPON_ID,
-        contactInfo: {
-          name: '张三',
-          phone: '13800000000',
-          idCard: '330102199001011234',
-          driverLicense: 'DL-SPECIAL-0001'
-        }
-      }
-    })
-
-    expect(createResponse.statusCode).toBe(403)
-    expect(createResponse.json()).toMatchObject({
-      code: 403,
-      message: '账号已被限制下单，请联系客服处理',
-      data: null
-    })
-
-    await expect(
-      prisma.order.count({
-        where: {
-          accountId: customerAccountId,
-          remarks: {
-            contains: '[special-offer]'
-          }
-        }
-      })
-    ).resolves.toBe(0)
-    const lockCountAfter = await prisma.vehicleLock.count({ where: { accountId: customerAccountId } })
-    expect(lockCountAfter).toBe(lockCountBefore)
-    await expect(
-      prisma.userCoupon.findUnique({
-        where: {
-          accountId_couponId: {
-            accountId: customerAccountId,
-            couponId: SPECIAL_OFFER_COUPON_ID
-          }
-        },
-        select: {
-          status: true,
-          orderNo: true
-        }
-      })
-    ).resolves.toEqual({
-      status: 'available',
-      orderNo: null
-    })
-  })
-
-  it('blocks special-offer order creation after pc admin rejects the account driver license', async () => {
-    const phone = '13877000002'
-    const { accountId, token } = await registerTestCustomer(phone)
-
-    try {
-      await prisma.driverLicense.create({
-        data: {
-          accountId,
-          licenseNo: 'DL-REJECTED-SPECIAL',
-          frontImage: 'https://example.com/uploads/rejected-special-front.jpg',
-          backImage: 'https://example.com/uploads/rejected-special-back.jpg',
-          status: 'pending'
-        }
-      })
-
-      const reviewResponse = await app.inject({
-        method: 'POST',
-        url: `/api/admin/v1/users/${encodeURIComponent(accountId)}/driver-license/review`,
-        headers: {
-          authorization: `Bearer ${adminToken}`
-        },
-        payload: {
-          action: 'reject',
-          remark: '证件信息与本人不符'
-        }
-      })
-
-      expect(reviewResponse.statusCode).toBe(200)
-      expect(reviewResponse.json()).toMatchObject({
-        code: 0,
-        data: {
-          action: 'reject',
-          driverLicense: {
-            status: 'rejected'
-          }
-        }
-      })
-
-      const createResponse = await app.inject({
-        method: 'POST',
-        url: '/api/v1/special-offers/orders',
-        headers: {
-          authorization: `Bearer ${token}`
-        },
-        payload: {
-          offerId: 'offer_hz_qdh_3d',
-          pickupDate: '2026-05-22',
-          pickupTime: '09:00',
-          insuranceType: 'standard',
-          selectedServices: [],
-          couponCode: '',
-          contactInfo: {
-            name: '张三',
-            phone,
-            idCard: '330102199001011234',
-            driverLicense: 'DL-REJECTED-SPECIAL'
-          }
-        }
-      })
-
-      expect(createResponse.statusCode).toBe(403)
-      expect(createResponse.json()).toMatchObject({
-        code: 403,
-        message: '驾驶证审核未通过，请更新驾驶证资料后再下单',
-        data: null
-      })
-      await expect(
-        prisma.order.count({
-          where: {
-            accountId,
-            remarks: {
-              contains: '[special-offer]'
-            }
-          }
-        })
-      ).resolves.toBe(0)
-      await expect(prisma.vehicleLock.count({ where: { accountId } })).resolves.toBe(0)
-    } finally {
-      await cleanupTestAccountByPhone(phone)
-    }
-  })
 
   it('applies special-offer coupons in cents and marks the user coupon used after order creation', async () => {
     const priceResponse = await app.inject({
@@ -629,6 +495,7 @@ describe('special offers contract', () => {
         authorization: `Bearer ${accessToken}`
       },
       payload: {
+        rentalNoticeVersion: '2026.04.17', rentalNoticeAccepted: true,
         offerId: 'offer_hz_qdh_3d',
         pickupDate: '2026-05-21',
         pickupTime: '09:00',
@@ -639,12 +506,12 @@ describe('special offers contract', () => {
           name: '张三',
           phone: '13800000000',
           idCard: '330102199001011234',
-          driverLicense: 'DL-SPECIAL-0001'
+          ocrToken: await createOcrToken()
         }
       }
     })
 
-    expect(createResponse.statusCode).toBe(200)
+    expect(createResponse.statusCode, createResponse.body).toBe(200)
     const createPayload = createResponse.json()
     expect(createPayload).toMatchObject({
       code: 0,

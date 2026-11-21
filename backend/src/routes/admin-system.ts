@@ -1,6 +1,7 @@
 import { registerContractTemplateRoutes } from './contract-template-management.js'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import type { Prisma } from '@prisma/client'
+import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { success } from '../lib/response.js'
 import { hashPassword } from '../lib/auth.js'
@@ -21,9 +22,11 @@ import {
   isSystemSettingsCategory,
   listSystemSettingPayloads,
   redactSystemSettingConfig,
-  resolveMapRuntimeSettings,
   upsertSystemSetting
 } from '../services/system-settings-service.js'
+import { healthyMapKeys, maskedMapKey, recordMapKeyFailure, recordMapKeySuccess, testMapKey, type MapErrorType } from '../services/map-key-pool.js'
+import { deleteWechatPem, merchantKeyMatchesCertificate, parseMerchantCertificate, saveWechatPem, validateWechatPublicKeyPem } from '../services/wechat-key-material.js'
+import { checkWechatConnection, wechatConfig } from '../services/online-payment-gateway.js'
 import {
   clearManualVerificationData,
   seedManualVerificationTestData
@@ -841,16 +844,39 @@ export async function registerAdminSystemRoutes(app: FastifyInstance) {
 
   app.get('/v1/system/settings', { preHandler: [app.authenticate] }, async (request) => {
     ensurePcAdminUser(request)
-
+    const settings = await listSystemSettingPayloads(app.prisma)
+    for (const setting of settings) if (setting.category === 'wechat') Object.assign(setting.config, redactSystemSettingConfig('wechat', setting.config as never))
     return success({
-      settings: await listSystemSettingPayloads(app.prisma)
+      settings
     })
   })
 
   app.get('/v1/system/settings/map/client-config', { preHandler: [app.authenticate] }, async (request) => {
     ensurePcAdminUser(request)
-    const settings = await resolveMapRuntimeSettings(app.prisma)
-    return success({ provider: settings.provider, javascriptApiKey: settings.javascriptApiKey })
+    const keys = await healthyMapKeys(app.prisma)
+    return success({ keys: keys.map((row) => ({ id: row.id, key: row.key })) })
+  })
+
+  app.get('/v1/system/settings/map/health', { preHandler: [app.authenticate] }, async (request) => {
+    ensurePcAdminUser(request)
+    const keys = await app.prisma.mapKey.findMany({ orderBy: { createdAt: 'asc' } })
+    return success({ availableCount: keys.filter((row) => row.enabled && row.status === 'healthy').length,
+      keys: keys.map((row) => ({ id: row.id, name: row.name, maskedKey: maskedMapKey(row), enabled: row.enabled,
+        status: row.status, consecutiveFailures: row.consecutiveFailures, lastCheckedAt: row.lastCheckedAt?.toISOString() ?? null, errorType: row.errorType })) })
+  })
+
+  app.post('/v1/system/settings/map/client-failure', { preHandler: [app.authenticate] }, async (request) => {
+    ensurePcAdminUser(request)
+    const body = z.object({ keyId: z.string().min(1), errorType: z.enum(['invalid', 'permission', 'rate_limit', 'network', 'upstream']) }).parse(request.body)
+    await recordMapKeyFailure(app.prisma, body.keyId, body.errorType as MapErrorType)
+    return success({ recorded: true })
+  })
+
+  app.post('/v1/system/settings/map/client-success', { preHandler: [app.authenticate] }, async (request) => {
+    ensurePcAdminUser(request)
+    const body = z.object({ keyId: z.string().min(1) }).parse(request.body)
+    await recordMapKeySuccess(app.prisma, body.keyId)
+    return success({ recorded: true })
   })
 
   app.post('/v1/system/test-data/seed', { preHandler: [app.authenticate] }, async (request) => {
@@ -910,7 +936,117 @@ export async function registerAdminSystemRoutes(app: FastifyInstance) {
       throw createHttpError(404, 'system setting category not found')
     }
 
-    return success(await getSystemSettingPayload(app.prisma, category))
+    const payload = await getSystemSettingPayload(app.prisma, category)
+    if (category === 'wechat') Object.assign(payload.config, redactSystemSettingConfig('wechat', payload.config as never))
+    return success(payload)
+  })
+
+  app.post('/v1/system/settings/wechat/connection', { preHandler: [app.authenticate] }, async (request) => {
+    ensurePcAdminUser(request)
+    const values: Record<string, string> = {}
+    const files: Record<string, { fileName: string; content: Buffer }> = {}
+    for await (const part of request.parts({ limits: { files: 3, fileSize: 64 * 1024, fields: 10 } })) {
+      if (part.type === 'file') {
+        if (!['merchantCert', 'merchantKey', 'wechatPublicKey'].includes(part.fieldname) ||
+            !part.filename.toLowerCase().endsWith('.pem') || files[part.fieldname]) throw createHttpError(400, '微信支付 PEM 文件无效')
+        const content = await part.toBuffer()
+        if (part.file.truncated || !content.length) throw createHttpError(400, 'PEM 文件为空或超过 64 KB')
+        files[part.fieldname] = { fileName: part.filename, content }
+      } else {
+        values[part.fieldname] = String(part.value ?? '').trim()
+      }
+    }
+    const reason = values.reason
+    if (!reason || reason.length > 200) throw createHttpError(400, '请填写变更原因')
+    const previous = (await getSystemSettingPayload(app.prisma, 'wechat')).config
+    const merchantCertFile = files.merchantCert
+    const merchantKeyFile = files.merchantKey
+    const publicKeyFile = files.wechatPublicKey
+    if (Boolean(merchantCertFile) !== Boolean(merchantKeyFile)) throw createHttpError(400, '商户 API 证书和私钥必须成对上传')
+    if ((!previous.merchantCert || !previous.merchantKey) && !merchantCertFile) throw createHttpError(400, '请上传商户 API 证书和私钥')
+    if (!previous.wechatPublicKey && !publicKeyFile) throw createHttpError(400, '请上传微信支付公钥')
+    const appId = values.appId
+    const mchId = values.mchId
+    const appSecret = values.appSecret === '[REDACTED]' ? previous.appSecret : values.appSecret
+    const apiV3Key = values.apiV3Key === '[REDACTED]' ? previous.apiV3Key : values.apiV3Key
+    const callbackOrigin = values.callbackOrigin
+    const publicKeyId = values.publicKeyId
+    const enabled = values.enabled === 'true'
+    if (!/^wx[0-9a-fA-F]{16}$/.test(appId) || !/^\d{8,15}$/.test(mchId) ||
+        !appSecret || !/^[A-Za-z0-9]{32}$/.test(apiV3Key) ||
+        !/^PUB_KEY_ID_[A-Za-z0-9]+$/.test(publicKeyId)) throw createHttpError(400, '微信支付参数格式不正确')
+    let origin: URL
+    try { origin = new URL(callbackOrigin) }
+    catch { throw createHttpError(400, '请填写公网 HTTPS 回调域名') }
+    if (origin.protocol !== 'https:' || origin.pathname !== '/' || origin.search || origin.hash ||
+        origin.username || origin.password) throw createHttpError(400, '请填写不带路径的 HTTPS 回调域名')
+    if (!publicKeyFile && publicKeyId !== previous.publicKeyId) throw createHttpError(400, '更换公钥 ID 时必须同时上传公钥文件')
+    let serialNo = previous.merchantCert?.serialNo
+    if (merchantCertFile && merchantKeyFile) {
+      try {
+        const cert = parseMerchantCertificate(merchantCertFile.content.toString('utf8'))
+        if (!merchantKeyMatchesCertificate(merchantKeyFile.content.toString('utf8'), merchantCertFile.content.toString('utf8'))) throw new Error('key mismatch')
+        serialNo = cert.serialNo
+      } catch { throw createHttpError(400, '商户 API 证书和私钥无效或不匹配') }
+    }
+    if (publicKeyFile) {
+      try { validateWechatPublicKeyPem(publicKeyFile.content.toString('utf8')) }
+      catch { throw createHttpError(400, '微信支付公钥 PEM 或公钥 ID 无效') }
+    }
+    const uploadedAt = new Date().toISOString()
+    const savedIds: string[] = []
+    let committed = false
+    const save = async (file: { fileName: string; content: Buffer } | undefined) => {
+      if (!file) return null
+      const id = randomUUID()
+      await saveWechatPem(id, file.content)
+      savedIds.push(id)
+      return { id, fileName: file.fileName, uploadedAt }
+    }
+    try {
+      const merchantCert = await save(merchantCertFile)
+      const merchantKey = await save(merchantKeyFile)
+      const wechatPublicKey = await save(publicKeyFile)
+      const config = {
+        enabled, appId, appSecret, mchId, apiV3Key, callbackOrigin: origin.origin, publicKeyId,
+        merchantCert: merchantCert ? { ...merchantCert, serialNo: serialNo! } : previous.merchantCert,
+        merchantKey: merchantKey ?? previous.merchantKey,
+        wechatPublicKey: wechatPublicKey ?? previous.wechatPublicKey
+      }
+      await app.prisma.systemConfig.upsert({
+        where: { category: 'wechat' },
+        create: { category: 'wechat', value: config, updatedById: request.user.sub },
+        update: { value: config, updatedById: request.user.sub }
+      })
+      committed = true
+      const oldIds = [merchantCert && previous.merchantCert?.id, merchantKey && previous.merchantKey?.id,
+        wechatPublicKey && previous.wechatPublicKey?.id].filter((id): id is string => Boolean(id))
+      for (const id of oldIds) await deleteWechatPem(id).catch(() => undefined)
+      await createAdminAuditLog(app, {
+        ...getActor(request), module: 'system', action: 'system.wechat.connection.update',
+        targetType: 'wechat_connection', targetId: 'wechat', reason,
+        before: { enabled: previous.enabled, appId: previous.appId, mchId: previous.mchId, callbackOrigin: previous.callbackOrigin,
+          publicKeyId: previous.publicKeyId, merchantCert: previous.merchantCert, merchantKey: previous.merchantKey, wechatPublicKey: previous.wechatPublicKey },
+        after: { enabled, appId, mchId, callbackOrigin: origin.origin, publicKeyId,
+          merchantCert: config.merchantCert, merchantKey: config.merchantKey, wechatPublicKey: config.wechatPublicKey }
+      })
+      return success({ ...config, appSecret: '[REDACTED]', apiV3Key: '[REDACTED]' })
+    } catch (error) {
+      if (!committed) for (const id of savedIds) await deleteWechatPem(id).catch(() => undefined)
+      throw error
+    }
+  })
+
+  app.post('/v1/system/settings/wechat/connection/check', { preHandler: [app.authenticate] }, async (request) => {
+    ensurePcAdminUser(request)
+    const checkedAt = new Date().toISOString()
+    try {
+      const config = await wechatConfig()
+      const result = await checkWechatConnection(config)
+      return success(result)
+    } catch {
+      return success({ available: false, checkedAt, message: '微信支付连接测试失败，请核对商户凭证、公钥 ID 和网络连接' })
+    }
   })
 
   app.put('/v1/system/settings/:category', { preHandler: [app.authenticate] }, async (request) => {
@@ -922,13 +1058,19 @@ export async function registerAdminSystemRoutes(app: FastifyInstance) {
     if (!isSystemSettingsCategory(category)) {
       throw createHttpError(404, 'system setting category not found')
     }
+    if (category === 'wechat') throw createHttpError(410, '请使用微信支付连接配置入口')
 
-    if (category === 'store_fee') {
-      throw createHttpError(410, '门店服务费与异地还车费已迁移到增值费用中心')
-    }
 
     const before = await getSystemSettingPayload(app.prisma, category)
+    const oldMapKeys = category === 'map' ? new Map((await app.prisma.mapKey.findMany()).map((row) => [row.id, { key: row.key, enabled: row.enabled }])) : null
     const after = await upsertSystemSetting(app.prisma, category, body.config, request.user.sub)
+    if (category === 'map') {
+      const rows = await app.prisma.mapKey.findMany({ where: { enabled: true } })
+      for (const row of rows) {
+        const old = oldMapKeys?.get(row.id)
+        if (!old || old.key !== row.key || !old.enabled) await testMapKey(app.prisma, row)
+      }
+    }
 
     await createAdminAuditLog(app, {
       ...getActor(request),

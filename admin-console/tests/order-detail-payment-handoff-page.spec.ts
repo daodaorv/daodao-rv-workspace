@@ -1,4 +1,5 @@
 import { createApp } from 'vue'
+import { createPinia } from 'pinia'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 const api = vi.hoisted(() => ({ detail: vi.fn(), tasks: vi.fn() }))
@@ -49,12 +50,12 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
-async function renderOrder(status: 'pending' | 'paid') {
+function mountOrder(status: 'pending' | 'paid' | 'confirmed' | 'ready') {
   api.detail.mockResolvedValue({
     id: 'order-1',
     orderNo: 'DD-1',
-    status: { code: status, name: status === 'paid' ? '已付款' : '待付款' },
-    inventoryDecisionStatus: 'pending',
+    status: { code: status, name: { paid: '已付款', pending: '待付款', confirmed: '已确认', ready: '待取车' }[status] },
+    inventoryDecisionStatus: status === 'confirmed' || status === 'ready' ? 'approved' : 'pending',
     paymentSummary: status === 'paid' ? { paymentStatus: 'success' } : null
   })
   api.tasks.mockResolvedValue({ tasks: [] })
@@ -62,14 +63,25 @@ async function renderOrder(status: 'pending' | 'paid') {
   const host = document.createElement('div')
   document.body.append(host)
   const app = createApp(OrderDetailPage)
+  app.use(createPinia())
   app.directive('loading', {})
   app.mount(host)
   cleanup = () => { app.unmount(); host.remove() }
+  return host
+}
+
+async function renderOrder(status: 'pending' | 'paid') {
+  const host = mountOrder(status)
   await vi.waitFor(() => expect(host.querySelector('.section-copy--warning')).not.toBeNull())
   return host.querySelector('.section-copy--warning')?.textContent ?? ''
 }
 
 describe('PC 订单详情库存与付款交接提示', () => {
+  it.each([['confirmed', false], ['ready', true]] as const)('状态 %s 的履约指派入口显示为 %s', async (status, visible) => {
+    const host = mountOrder(status)
+    await vi.waitFor(() => expect(api.tasks).toHaveBeenCalled())
+    expect(Boolean(host.querySelector('.fulfillment-form-card'))).toBe(visible)
+  })
   it('已付款且库存待确认时引导确认订单或拒单退款', async () => {
     const warning = await renderOrder('paid')
     expect(warning).toContain('当前订单已付款')

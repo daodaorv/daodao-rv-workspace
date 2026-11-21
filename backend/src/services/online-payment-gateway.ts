@@ -1,10 +1,13 @@
 import { createBusinessHttpError } from '../lib/http-error.js'
-import { createDecipheriv, randomBytes, sign, verify } from 'node:crypto'
+import { constants, createDecipheriv, privateDecrypt, publicEncrypt, randomBytes, sign } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { AlipaySdk } from 'alipay-sdk'
 import { z } from 'zod'
 import { prisma } from '../lib/prisma.js'
 import { getSystemSettingPayload } from './system-settings-service.js'
+import { readWechatPemSync } from './wechat-key-material.js'
+import { verifyWechatMessage } from './wechat-signature.js'
+export { verifyWechatMessage } from './wechat-signature.js'
 
 export type PaymentProvider = 'wechat' | 'alipay'
 export type PaymentNotice = {
@@ -17,7 +20,7 @@ export type RefundNotice = {
   amount: number; totalAmount?: number; status: RefundStatus; succeededAt?: Date
 }
 export type WechatRuntimeConfig = {
-  enabled: boolean; appId: string; mchId: string; apiV3Key: string; certSerialNo: string; notifyUrl: string; refundNotifyUrl?: string; privateKey: string; publicKey: string; publicKeyId: string
+  enabled: boolean; appId: string; appSecret: string; mchId: string; apiV3Key: string; certSerialNo: string; callbackOrigin: string; privateKey: string; publicKey: string; publicKeyId: string
 }
 export type AlipayRuntimeConfig = { enabled: boolean; appId: string; signType: 'RSA2' | 'RSA'; merchantPrivateKey: string; alipayPublicKey: string; notifyUrl: string; refundNotifyUrl?: string; merchantId: string; sdk: AlipaySdk }
 export function paymentError(message: string, statusCode = 400) {
@@ -41,15 +44,17 @@ export function httpsCallback(url: string, provider: PaymentProvider, kind: 'pay
 }
 export async function wechatConfig(): Promise<WechatRuntimeConfig> {
   const { config } = await getSystemSettingPayload(prisma, 'wechat')
+  if (!config.merchantKey || !config.merchantCert || !config.wechatPublicKey) throw paymentError('微信支付 PEM 配置不完整', 503)
+  if (!/^[A-Za-z0-9]{32}$/.test(config.apiV3Key)) throw paymentError('微信 APIv3 密钥必须是 32 位字母或数字', 503)
   return {
-    ...config,
-    appId: required(config.appId, '微信 AppID'), mchId: required(config.mchId, '微信商户号'),
-    certSerialNo: required(config.certSerialNo, '微信商户证书序列号'),
-    apiV3Key: required(process.env.WECHAT_PAY_API_V3_KEY || config.apiV3Key, '微信 APIv3 密钥'),
-    privateKey: keyFile('WECHAT_PAY_PRIVATE_KEY_PATH'),
-    publicKey: keyFile('WECHAT_PAY_PUBLIC_KEY_PATH'),
-    publicKeyId: required(process.env.WECHAT_PAY_PUBLIC_KEY_ID, '微信支付公钥 ID/平台证书序列号'),
-    refundNotifyUrl: config.refundNotifyUrl || undefined
+    enabled: config.enabled,
+    appId: required(config.appId, '微信 AppID'), appSecret: required(config.appSecret, '微信小程序 AppSecret'), mchId: required(config.mchId, '微信商户号'),
+    apiV3Key: config.apiV3Key,
+    callbackOrigin: required(config.callbackOrigin, '微信支付回调域名'),
+    certSerialNo: config.merchantCert.serialNo,
+    privateKey: readWechatPemSync(config.merchantKey.id),
+    publicKey: readWechatPemSync(config.wechatPublicKey.id),
+    publicKeyId: required(config.publicKeyId, '微信支付公钥 ID')
   }
 }
 export async function alipayConfig(): Promise<AlipayRuntimeConfig> {
@@ -71,17 +76,6 @@ export async function alipayConfig(): Promise<AlipayRuntimeConfig> {
 }
 
 type WechatConfig = WechatRuntimeConfig
-export function verifyWechatMessage(config: Pick<WechatConfig, 'publicKey' | 'publicKeyId'>, headers: Record<string, string | string[] | undefined>, raw: string) {
-  const timestamp = headers['wechatpay-timestamp']
-  const nonce = headers['wechatpay-nonce']
-  const signature = headers['wechatpay-signature']
-  if (headers['wechatpay-serial'] !== config.publicKeyId || typeof timestamp !== 'string' ||
-      !/^\d+$/.test(timestamp) || Math.abs(Date.now() / 1000 - Number(timestamp)) > 300 ||
-      typeof nonce !== 'string' || !nonce || typeof signature !== 'string' ||
-      !verify('RSA-SHA256', Buffer.from(`${timestamp}\n${nonce}\n${raw}\n`), config.publicKey, Buffer.from(signature, 'base64'))) {
-    throw paymentError('微信支付签名校验失败', 401)
-  }
-}
 export async function wechatRequest(config: WechatConfig, path: string, body?: Record<string, unknown>) {
   const method = body ? 'POST' : 'GET'
   const raw = body ? JSON.stringify(body) : ''
@@ -97,21 +91,36 @@ export async function wechatRequest(config: WechatConfig, path: string, body?: R
   })
   const result = await response.text()
   if (!response.ok) throw paymentError('微信支付渠道请求失败，请稍后重试或联系管理员', 502)
+  // WeChat's close-order endpoint acknowledges a successful close with 204 and no body.
+  if (response.status === 204) return {}
   verifyWechatMessage(config, Object.fromEntries(response.headers), result)
   return JSON.parse(result) as Record<string, unknown>
+}
+
+export async function checkWechatConnection(config: WechatConfig) {
+  const plain = randomBytes(16).toString('hex')
+  const encrypted = publicEncrypt({ key: config.publicKey, padding: constants.RSA_PKCS1_OAEP_PADDING }, Buffer.from(plain)).toString('base64')
+  const result = await wechatRequest(config, '/v3/security/echo', {
+    echo_message: plain,
+    encrypted_echo_message: encrypted
+  })
+  if (result.echo_message !== plain || typeof result.encrypted_echo_message !== 'string') {
+    throw paymentError('微信支付连接测试回显不匹配', 502)
+  }
+  const decrypted = privateDecrypt({ key: config.privateKey, padding: constants.RSA_PKCS1_OAEP_PADDING }, Buffer.from(result.encrypted_echo_message, 'base64')).toString('utf8')
+  if (decrypted !== plain) throw paymentError('微信支付连接测试加解密不匹配', 502)
+  return { available: true as const, checkedAt: new Date().toISOString() }
 }
 export async function prepareOnlinePayment(provider: PaymentProvider, authCode?: string): Promise<{
   provider: PaymentProvider; appId: string; merchantId: string; payerId: string
   create(paymentNo: string, amount: number): Promise<Record<string, string>>
 }> {
-  const { config: payment } = await getSystemSettingPayload(prisma, 'payment')
-  if (!payment.enabled || payment.channelMode !== 'direct') throw paymentError('在线支付尚未开通，请选择其他支付方式', 503)
-  if (!authCode) throw paymentError('请在对应小程序内重新授权支付')
   if (provider === 'wechat') {
     const config = await wechatConfig()
     if (!config.enabled) throw paymentError('微信支付尚未开通', 503)
-    const notifyUrl = httpsCallback(config.notifyUrl, provider)
-    const query = new URLSearchParams({ appid: config.appId, secret: required(process.env.WECHAT_MINIPROGRAM_APP_SECRET, '微信小程序 AppSecret'), js_code: authCode, grant_type: 'authorization_code' })
+    if (!authCode) throw paymentError('请在对应小程序内重新授权支付')
+    const notifyUrl = httpsCallback(new URL('/api/v1/payments/notify/wechat', config.callbackOrigin).toString(), provider)
+    const query = new URLSearchParams({ appid: config.appId, secret: config.appSecret, js_code: authCode, grant_type: 'authorization_code' })
     const response = await fetch(`https://api.weixin.qq.com/sns/jscode2session?${query}`, { signal: AbortSignal.timeout(10000) })
     const data = await response.json() as { openid?: string; errcode?: number }
     if (!response.ok || data.errcode || !data.openid) throw paymentError('微信支付身份授权失败，请重试')
@@ -130,8 +139,11 @@ export async function prepareOnlinePayment(provider: PaymentProvider, authCode?:
       }
     }
   }
+  const { config: payment } = await getSystemSettingPayload(prisma, 'payment')
+  if (!payment.enabled || payment.channelMode !== 'direct') throw paymentError('在线支付尚未开通，请选择其他支付方式', 503)
   const config = await alipayConfig()
   if (!config.enabled) throw paymentError('支付宝支付尚未开通', 503)
+  if (!authCode) throw paymentError('请在对应小程序内重新授权支付')
   const notifyUrl = httpsCallback(config.notifyUrl, provider)
   const identity = await config.sdk.exec('alipay.system.oauth.token', { grantType: 'authorization_code', code: authCode }, { validateSign: true })
   const payerId = identity.openId || identity.userId
@@ -153,7 +165,7 @@ export async function submitOnlineRefund(input: {
 }) {
   if (input.provider === 'wechat') {
     const config = await wechatConfig()
-    const refundNotifyUrl = httpsCallback(config.refundNotifyUrl || config.notifyUrl, 'wechat', 'refund')
+    const refundNotifyUrl = httpsCallback(new URL('/api/v1/refunds/notify/wechat', config.callbackOrigin).toString(), 'wechat', 'refund')
     const result = await wechatRequest(config, '/v3/refund/domestic/refunds', {
       out_trade_no: input.paymentNo, out_refund_no: input.refundNo,
       reason: input.reason || '订单退款', notify_url: refundNotifyUrl,
@@ -188,13 +200,11 @@ export async function createWechatMerchantTransfer(input: { transferNo: string; 
   if (process.env.WECHAT_TRANSFER_ENABLED !== 'true') throw paymentError('微信商家转账尚未开启，请完成场景与运营账户配置', 503)
   const sceneId = process.env.WECHAT_TRANSFER_SCENE_ID?.trim()
   if (!sceneId) throw paymentError('微信商家转账缺少转账场景 ID', 503)
-  const publicBaseUrl = process.env.PUBLIC_BASE_URL?.trim()
-  if (!publicBaseUrl) throw paymentError('微信商家转账缺少公网回调基础地址', 503)
   const config = await wechatConfig()
   const result = await wechatRequest(config, '/v3/fund-app/mch-transfer/transfer-bills', {
     appid: config.appId, out_bill_no: input.transferNo, transfer_scene_id: sceneId,
     openid: input.openId, transfer_amount: input.amount, transfer_remark: input.remark,
-    notify_url: httpsCallback(`${publicBaseUrl}/api/v1/wallet/transfers/notify/wechat`, 'wechat', 'transfer'),
+    notify_url: httpsCallback(new URL('/api/v1/wallet/transfers/notify/wechat', config.callbackOrigin).toString(), 'wechat', 'transfer'),
     user_recv_perception: '钱包提现'
   })
   return { state: String(result.state || 'WAIT_USER_CONFIRM'), channelBillNo: result.transfer_bill_no ? String(result.transfer_bill_no) : undefined, packageInfo: result.package_info ? String(result.package_info) : undefined }
@@ -305,4 +315,25 @@ export async function queryOnlinePayment(provider: PaymentProvider, paymentNo: s
   if (!Number.isFinite(paidAt.getTime())) throw paymentError('支付宝付款时间无效', 502)
   return { provider, paymentNo, transactionId: String(result.tradeNo), amount: alipayAmountToCents(result.totalAmount),
     appId: config.appId, merchantId: config.merchantId, payerId: String(result.buyerOpenId || result.buyerUserId || ''), paidAt }
+}
+
+/** Confirm a payment is closed at the channel before treating its local attempt as failed. */
+export async function closeUnpaidOnlinePayment(provider: PaymentProvider, paymentNo: string): Promise<void> {
+  if (provider === 'wechat') {
+    const config = await wechatConfig()
+    const path = `/v3/pay/transactions/out-trade-no/${encodeURIComponent(paymentNo)}`
+    const result = await wechatRequest(config, `${path}?mchid=${encodeURIComponent(config.mchId)}`)
+    if (result.out_trade_no !== paymentNo || result.mchid !== config.mchId) throw paymentError('微信关单前查单结果不匹配', 502)
+    if (result.trade_state === 'CLOSED') return
+    if (result.trade_state !== 'NOTPAY') throw paymentError('微信支付结果尚未确认，不能关单', 409)
+    await wechatRequest(config, `${path}/close`, { mchid: config.mchId })
+    return
+  }
+  const config = await alipayConfig()
+  const result = await config.sdk.exec('alipay.trade.query', { bizContent: { outTradeNo: paymentNo } }, { validateSign: true })
+  if (result.code !== '10000' || result.outTradeNo !== paymentNo) throw paymentError('支付宝关单前查单失败', 502)
+  if (result.tradeStatus === 'TRADE_CLOSED') return
+  if (result.tradeStatus !== 'WAIT_BUYER_PAY') throw paymentError('支付宝支付结果尚未确认，不能关单', 409)
+  const closed = await config.sdk.exec('alipay.trade.close', { bizContent: { outTradeNo: paymentNo } }, { validateSign: true })
+  if (closed.code !== '10000' || closed.outTradeNo !== paymentNo) throw paymentError('支付宝关单未确认成功', 502)
 }

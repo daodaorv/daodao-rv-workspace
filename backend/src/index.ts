@@ -5,7 +5,10 @@ import { verifyMySqlDatabase } from './lib/mysql-database-readiness.js'
 import { startContractWorker } from './services/electronic-contract-worker.js'
 import { startMallReservationWorker } from './services/mall-reservation-worker.js'
 import { startNotificationWorker } from './services/notification-worker.js'
+import { startMapKeyWorker } from './services/map-key-worker.js'
+import { startHolidayCalendarWorker } from './services/holiday-calendar-worker.js'
 import { startOrderTimeoutWorker } from './services/order-timeout-worker.js'
+import { startOnlinePaymentReconciliationWorker } from './services/online-payment-reconciliation-worker.js'
 import { startMediaUploadSessionCleanupWorker } from './services/media-upload-session-worker.js'
 import { startMediaPromotionWorker } from './services/media-promotion-worker.js'
 
@@ -15,7 +18,10 @@ const app = await buildApp(config)
 startContractWorker(app)
 startMallReservationWorker(app)
 startNotificationWorker(app)
+startMapKeyWorker(app)
+startHolidayCalendarWorker(app)
 startOrderTimeoutWorker(app)
+startOnlinePaymentReconciliationWorker(app)
 startMediaUploadSessionCleanupWorker(app)
 startMediaPromotionWorker(app)
 

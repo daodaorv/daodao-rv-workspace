@@ -1,3 +1,4 @@
+import { withIsolatedFixture } from './isolated-fixture.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
@@ -154,6 +155,24 @@ test('miniprogram P2 tourism contract stays aligned with backend', async () => {
   assert.equal(bookingDetailPayload.data.tourFeeDetails.insuranceFee, 120)
   assert.equal(bookingDetailPayload.data.tourFeeDetails.servicesFee, 168)
 
+  const paymentPassword = '482615'
+  await requestJson('/v1/auth/payment-password', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ newPassword: paymentPassword })
+  })
+  await withIsolatedFixture(baseUrl, async tx => {
+    const account = await tx.account.findUniqueOrThrow({ where: { phone: '13600000000' } })
+    const cents = Math.round(amount * 100)
+    const lot = await tx.walletFundingLot.create({ data: {
+      accountId: account.id, fundingType: 'recharge_principal', sourceType: 'booking_contract_fixture',
+      sourceId: crypto.randomUUID(), originalAmount: cents, remainingAmount: cents
+    } })
+    await tx.walletFundingMovement.create({ data: {
+      accountId: account.id, lotId: lot.id, movementType: 'credit', amount: cents, description: '预订契约测试充值本金'
+    } })
+    await tx.account.update({ where: { id: account.id }, data: { balance: { increment: cents } } })
+  })
   const createPaymentPayload = await requestJson(`/v1/tours/bookings/${orderNo}/payments`, {
     method: 'POST',
     headers: {
@@ -161,6 +180,7 @@ test('miniprogram P2 tourism contract stays aligned with backend', async () => {
     },
     body: JSON.stringify({
       paymentMethod: 'balance',
+      paymentPassword,
       amount
     })
   })
