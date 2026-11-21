@@ -24,7 +24,8 @@ concurrency:
 jobs:
   build-and-deploy:
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event.inputs.confirm == 'deploy-production')
-    runs-on: ubuntu-latest
+    # This job also installs Chromium with the locked Playwright version.
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     environment: production
     services:
