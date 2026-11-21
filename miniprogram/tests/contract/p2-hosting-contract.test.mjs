@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { withIsolatedFixture } from './isolated-fixture.mjs'
 
 const baseUrl = process.env.MINIPROGRAM_TEST_BASE_URL
 
@@ -276,6 +277,24 @@ test('miniprogram P2 hosting operations overview stays aligned with backend', as
   assert.ok(Array.isArray(incomeDetailPayload.data.withdrawRecords))
   assert.equal(typeof incomeDetailPayload.data.pagination.current, 'number')
 
+  const paymentPassword = '482615'
+  await withIsolatedFixture(baseUrl, async tx => {
+    const account = await tx.account.findUniqueOrThrow({ where: { phone: '13800000000' } })
+    const amount = 10000
+    const lot = await tx.walletFundingLot.create({ data: {
+      accountId: account.id, fundingType: 'commission', sourceType: 'hosting_contract_fixture', sourceId: crypto.randomUUID(),
+      originalAmount: amount, remainingAmount: amount, withdrawableAmount: amount
+    } })
+    await tx.walletFundingMovement.create({ data: {
+      accountId: account.id, lotId: lot.id, movementType: 'credit', amount, description: '托管契约测试可提现分润'
+    } })
+    await tx.account.update({ where: { id: account.id }, data: { balance: { increment: amount } } })
+  })
+  await requestJson('/v1/auth/payment-password', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ oldPassword: paymentPassword, newPassword: paymentPassword })
+  })
   const hostingWithdrawPayload = await requestJson('/v1/hosting/withdraw', {
     method: 'POST',
     headers,
@@ -283,7 +302,8 @@ test('miniprogram P2 hosting operations overview stays aligned with backend', as
       amount: 100,
       method: 'wechat',
       account: 'contract-hosting-wechat-13800000000',
-      accountName: 'contract hosting owner'
+      accountName: 'contract hosting owner',
+      paymentPassword
     })
   })
 

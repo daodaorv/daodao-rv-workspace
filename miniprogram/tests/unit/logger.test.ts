@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 
 import { logger, LogLevel } from '../../utils/logger.ts'
 
-const originalUni = globalThis.uni
+const originalUni: unknown = Reflect.get(globalThis, 'uni')
 const originalConsoleError = console.error
 
 type RequestOptions = {
@@ -18,7 +18,7 @@ type RequestOptions = {
 function installUniRequestMock(handler: (options: RequestOptions) => void) {
   const storage = new Map<string, unknown>()
   storage.set('token', 'logger-token')
-  globalThis.uni = {
+  Reflect.set(globalThis, 'uni', {
     getStorageSync(key: string) {
       return storage.get(key)
     },
@@ -31,11 +31,11 @@ function installUniRequestMock(handler: (options: RequestOptions) => void) {
     request(options: RequestOptions) {
       handler(options)
     }
-  } as typeof globalThis.uni
+  })
 }
 
 test.afterEach(() => {
-  globalThis.uni = originalUni
+  Reflect.set(globalThis, 'uni', originalUni)
   console.error = originalConsoleError
   logger.configure({
     enabled: true,
@@ -79,7 +79,7 @@ test('logger.error reports sanitized error payload through shared request bounda
 
 test('logger.error suppresses report failures without recursive logger calls', async () => {
   let attempts = 0
-  const consoleErrors: unknown[] = []
+  const consoleErrors: unknown[][] = []
   console.error = (...args: unknown[]) => {
     consoleErrors.push(args)
   }

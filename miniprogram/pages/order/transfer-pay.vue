@@ -383,7 +383,7 @@ const handleSubmit = async () => {
   }
 }
 
-onLoad((options: Record<string, any>) => {
+onLoad((options = {}) => {
   void getTransferRecipient().then(value => { recipient.value = value }).catch(error => { logger.error('加载转账收款账户失败', error) })
   orderNo.value = options.orderNo || ''
   orderAmount.value = Number(options.amount || 0)

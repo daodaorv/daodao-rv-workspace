@@ -1,7 +1,26 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-import { createTaskPageFlow } from '../../utils/task-page-logic.mjs'
+import { createTaskContractActions, createTaskPageFlow } from '../../utils/task-page-logic.mjs'
+
+test('task contract flow loads records and suppresses duplicate submission until the request resolves', async () => {
+  const busyTaskId = ref('')
+  let complete
+  const calls = []
+  const actions = createTaskContractActions({
+    busyTaskId,
+    get: async url => { calls.push(url); return [{ title: '异常协议', status: 'pending' }] },
+    post: (url, data) => { calls.push([url, data]); return new Promise(resolve => { complete = resolve }) }
+  })
+  assert.equal(await actions.load('task/1'), '异常协议：待签署')
+  const pending = actions.start('task/1', 'incident-agreement')
+  assert.equal(busyTaskId.value, 'task/1')
+  assert.equal(await actions.start('task/1', 'incident-agreement'), null)
+  complete({ status: 'uncertain' })
+  assert.deepEqual(await pending, { title: '合同待核实', icon: 'none' })
+  assert.equal(busyTaskId.value, '')
+  assert.deepEqual(calls, ['/ops/v1/tasks/task%2F1/electronic-contracts', ['/ops/v1/tasks/task%2F1/incident-agreement', { send: true }]])
+})
 
 function ref(value) {
   return { value }
@@ -669,8 +688,8 @@ test('task page flow completes a task, reloads the list, and clears busy state',
   assert.equal(state.busyTaskId.value, '')
   assert.deepEqual(state.tasks.value, [{ id: 'task-1', taskNo: 'TK1', taskType: 'custom_pickup', status: 'completed' }])
   assert.deepEqual(calls, [
-    ['confirmAction', '确认完成记录', '确认完成custom_pickup TK1？'],
-    ['updateFulfillmentTaskStatus', 'task-1', 'completed', '移动管理端已完成custom_pickup'],
+    ['confirmAction', '确认完成记录', '确认完成现场任务 TK1？'],
+    ['updateFulfillmentTaskStatus', 'task-1', 'completed', '移动管理端已完成现场任务'],
     ['fetchOpsTasks', { domain: 'rental', page: 1, pageSize: 20 }],
     ['showToast', { title: '现场记录已完成', icon: 'success' }]
   ])
@@ -1190,7 +1209,7 @@ test('task page flow returns unauthorized when completion action loses session',
   assert.equal(state.busyTaskId.value, '')
   assert.equal(state.errorText.value, 'session expired')
   assert.deepEqual(calls, [
-    ['confirmAction', '确认完成记录', '确认完成custom_pickup TK1？'],
+    ['confirmAction', '确认完成记录', '确认完成现场任务 TK1？'],
     'clearSession',
     ['showToast', { title: 'session expired', icon: 'none' }],
     ['reLaunch', { url: '/pages/login/index' }]
@@ -1310,7 +1329,7 @@ test('task page flow returns error message when completion action fails ordinari
   assert.equal(state.busyTaskId.value, '')
   assert.equal(state.errorText.value, 'service unavailable')
   assert.deepEqual(calls, [
-    ['confirmAction', '确认完成记录', '确认完成custom_pickup TK1？'],
+    ['confirmAction', '确认完成记录', '确认完成现场任务 TK1？'],
     ['showToast', { title: 'service unavailable', icon: 'none' }]
   ])
 })

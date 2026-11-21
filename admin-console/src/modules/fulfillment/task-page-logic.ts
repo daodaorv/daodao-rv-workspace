@@ -1,3 +1,4 @@
+import { getOrderStatusName } from '../orders/order-utils'
 import type { AssignFulfillmentTaskParams, CreateFulfillmentTaskParams, FulfillmentTaskCompletionResultInput, FulfillmentTaskRecord, FulfillmentTaskStatus, FulfillmentTaskType, UpdateFulfillmentTaskStatusParams } from '@/api/types/fulfillment'
 
 export type FulfillmentTaskDraft = Omit<CreateFulfillmentTaskParams, 'taskType'> & {
@@ -117,17 +118,6 @@ const TASK_STATUS_LABELS: Record<string, string> = {
   in_progress: '处理中',
   completed: '已完成',
   cancelled: '已取消'
-}
-
-const ORDER_STATUS_LABELS: Record<string, string> = {
-  pending: '待支付',
-  paid: '已支付',
-  confirmed: '已确认',
-  ready: '待取车',
-  in_use: '使用中',
-  completed: '已完成',
-  cancelled: '已取消',
-  refunded: '已退款'
 }
 
 const NEXT_STATUS_FLOW: Partial<Record<FulfillmentTaskStatus, 'accepted' | 'in_progress'>> = {
@@ -352,7 +342,7 @@ export function getFulfillmentTaskStatusCode(task: Pick<FulfillmentTaskRecord, '
 
 export function getFulfillmentTaskNextStatus(task: Pick<FulfillmentTaskRecord, 'status'> | null | undefined) {
   const currentStatus = getFulfillmentTaskStatusCode(task)
-  return currentStatus ? NEXT_STATUS_FLOW[currentStatus] : undefined
+  return currentStatus && Object.hasOwn(NEXT_STATUS_FLOW, currentStatus) ? NEXT_STATUS_FLOW[currentStatus] : undefined
 }
 
 export function canAdvanceFulfillmentTask(task: Pick<FulfillmentTaskRecord, 'status'> | null | undefined) {
@@ -395,7 +385,7 @@ export function createFulfillmentTaskCardDisplay(task: FulfillmentTaskRecord): F
   const normalizedTask = normalizeFulfillmentTask(task)
   const rowKey = normalizedTask?.id || normalizedTask?.taskNo || 'unknown-task'
   const taskType = normalizedTask?.taskType || ''
-  const title = TASK_TYPE_LABELS[taskType] || normalizedTask?.taskTypeName || taskType || '--'
+  const title = taskType ? (Object.hasOwn(TASK_TYPE_LABELS, taskType) ? TASK_TYPE_LABELS[taskType] : '任务类型待核查') : '--'
   const incidentReference = normalizedTask?.incidentReportNo || ''
   const orderReference = incidentReference
     ? `${incidentReference} / ${normalizedTask?.orderNo || '--'}`
@@ -405,9 +395,9 @@ export function createFulfillmentTaskCardDisplay(task: FulfillmentTaskRecord): F
   const assigneeName = normalizedTask?.assigneeName || '待分配'
   const assigneePhone = normalizedTask?.assigneePhone || '--'
   const statusCode = normalizedTask?.status.code ?? ''
-  const statusName = TASK_STATUS_LABELS[statusCode] || normalizedTask?.status.name || statusCode || '--'
+  const statusName = statusCode ? (Object.hasOwn(TASK_STATUS_LABELS, statusCode) ? TASK_STATUS_LABELS[statusCode] : '任务状态待核查') : '--'
   const orderStatusCode = normalizedTask?.orderStatus?.code || ''
-  const orderStatusName = ORDER_STATUS_LABELS[orderStatusCode] || normalizedTask?.orderStatus?.name || orderStatusCode || '--'
+  const orderStatusName = orderStatusCode ? getOrderStatusName(orderStatusCode) : '--'
   const nextStatus = getFulfillmentTaskNextStatus(normalizedTask)
   const incidentHandlingRoute = buildIncidentHandlingRoute(normalizedTask)
 
@@ -422,7 +412,7 @@ export function createFulfillmentTaskCardDisplay(task: FulfillmentTaskRecord): F
     assigneePhone,
     statusName,
     orderStatusName,
-    canAssign: !['completed', 'cancelled'].includes(statusCode),
+    canAssign: ['pending', 'accepted', 'in_progress'].includes(statusCode),
     canAdvance: Boolean(nextStatus),
     canComplete: canCompleteFulfillmentTask(normalizedTask),
     nextStatus,

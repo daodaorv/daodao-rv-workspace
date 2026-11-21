@@ -123,7 +123,8 @@ const detail = ref<TourDetail>({
   priceIncludes: [],
   priceExcludes: [],
   bookingNotices: [],
-  cancellationPolicy: []
+  cancellationPolicy: [],
+  fees: []
 })
 
 const getBatchStatusText = (status: string) => {
@@ -201,7 +202,7 @@ const goToBooking = () => {
   })
 }
 
-onLoad((options: Record<string, string>) => {
+onLoad((options = {}) => {
   tourId.value = options.id || ''
   if (!tourId.value) {
     uni.showToast({

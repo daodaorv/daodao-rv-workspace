@@ -60,8 +60,8 @@ export async function processVendorPaymentCallback<TInclude extends Prisma.Order
 
   const now = new Date()
   const paymentProofAttachments = input.paymentProofAttachments ?? []
-  const updated = await tx.orderIncidentVendorSettlementLedger.update({
-    where: { id: input.settlementId },
+  const result = await tx.orderIncidentVendorSettlementLedger.updateMany({
+    where: { id: input.settlementId, status: 'confirmed' },
     data: {
       status: 'paid',
       paidAmount,
@@ -74,7 +74,13 @@ export async function processVendorPaymentCallback<TInclude extends Prisma.Order
       settledAt: now,
       operatedAt: now,
       operatedById: input.operatorId
-    },
+    }
+  })
+  if (result.count !== 1) {
+    throw createServiceError(409, '供应商结算单状态已变更，请刷新后重试')
+  }
+  const updated = await tx.orderIncidentVendorSettlementLedger.findUniqueOrThrow({
+    where: { id: input.settlementId },
     include
   })
 

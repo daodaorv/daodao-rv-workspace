@@ -314,7 +314,7 @@ test('createWorkbenchTaskCardDisplay normalizes recent task fields for rendering
     {
       taskId: 'task-1',
       taskNo: 'TK001',
-      taskTypeName: 'custom_task',
+      taskTypeName: '任务类型待核查',
       taskStatusName: '待接单',
       orderNo: 'DD001',
       vehicleName: 'Roadvan',

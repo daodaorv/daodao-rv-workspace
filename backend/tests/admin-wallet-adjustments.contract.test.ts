@@ -5,9 +5,11 @@ import { prisma } from '../src/lib/prisma.js'
 let app: Awaited<ReturnType<typeof createApp>>
 let token = ''
 let accountId = ''
-let initialBalance = 0
+const initialBalance = 0
 const cleanup = async () => {
-  await prisma.walletTransaction.deleteMany({ where: { accountId, relatedType: { in: ['wallet_admin_recharge', 'wallet_recharge_reversal'] } } })
+  await prisma.walletFundingMovement.deleteMany({ where: { accountId } })
+  await prisma.walletFundingLot.deleteMany({ where: { accountId } })
+  await prisma.walletTransaction.deleteMany({ where: { accountId } })
   await prisma.account.update({ where: { id: accountId }, data: { balance: initialBalance } })
 }
 async function login(phone: string) {
@@ -18,11 +20,21 @@ async function login(phone: string) {
 
 beforeAll(async () => {
   app = await createApp(); await app.ready()
-  const account = await prisma.account.findUniqueOrThrow({ where: { phone: '13800000000' }, select: { id: true, balance: true } })
-  accountId = account.id; initialBalance = account.balance; token = await login('13900000000')
+  const account = await prisma.account.create({ data: {
+    phone: '13800009664', passwordHash: 'unused-by-this-test', nickname: '钱包调整测试',
+    userType: 'customer', status: 'active', balance: initialBalance, roles: []
+  } })
+  accountId = account.id
+  token = await login('13900000000')
 })
 beforeEach(cleanup)
-afterAll(async () => { await cleanup(); await app.close() })
+afterAll(async () => {
+  if (accountId) {
+    await cleanup()
+    await prisma.account.delete({ where: { id: accountId } })
+  }
+  await app.close()
+})
 
 describe('admin wallet recharge and reversal', () => {
   it('credits once by idempotency key, audits the entry, and reverses only the original recharge', async () => {
@@ -39,7 +51,20 @@ describe('admin wallet recharge and reversal', () => {
     const repeatedReversal = await app.inject({ method: 'POST', url: '/api/admin/v1/finance/wallet/reversals', headers: { authorization: `Bearer ${token}` }, payload: { transactionId: first.id, reason: '充值误入账冲正', idempotencyKey: 'wallet-reversal-test-1' } })
     expect(repeatedReversal.statusCode).toBe(200); expect(repeatedReversal.json().data.id).toBe(reversal.json().data.id)
     expect(await prisma.walletTransaction.count({ where: { accountId, relatedType: 'wallet_recharge_reversal' } })).toBe(1)
-    expect(await prisma.adminAuditLog.count({ where: { module: 'wallet', action: { in: ['wallet.recharge.create', 'wallet.recharge.reverse'] }, targetType: 'wallet_transaction' } })).toBe(2)
+    const auditEntries = await prisma.adminAuditLog.findMany({
+      where: {
+        module: 'wallet',
+        targetType: 'wallet_transaction',
+        targetId: { in: [first.id, reversal.json().data.id] },
+        action: { in: ['wallet.recharge.create', 'wallet.recharge.reverse'] }
+      },
+      select: { action: true, targetId: true },
+      orderBy: { action: 'asc' }
+    })
+    expect(auditEntries).toEqual([
+      { action: 'wallet.recharge.create', targetId: first.id },
+      { action: 'wallet.recharge.reverse', targetId: reversal.json().data.id }
+    ])
   })
 
   it('rejects missing permissions, invalid original sources, and reversal when balance is insufficient', async () => {

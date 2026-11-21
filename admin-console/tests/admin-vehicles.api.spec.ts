@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const apiBaseUrl = (import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:39217/api').replace(/\/+$/, '')
+const apiBaseUrl = (import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:3201/api').replace(/\/+$/, '')
 const fetchMock = vi.fn<typeof fetch>()
 
 vi.stubGlobal('fetch', fetchMock)

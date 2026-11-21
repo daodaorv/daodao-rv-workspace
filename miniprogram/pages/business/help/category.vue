@@ -89,7 +89,7 @@ const formatDate = (dateStr: string) => {
   return `${y}-${m}-${d}`
 }
 
-onLoad((options: Record<string, any>) => {
+onLoad((options = {}) => {
   if (options?.id) {
     categoryId.value = options.id
   }

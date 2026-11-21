@@ -671,8 +671,14 @@ export async function syncFulfillmentOrderAfterTaskCompletion(
     const order = orderTask.order
     const current = await tx.$queryRaw<Array<{ status: string }>>`SELECT status FROM \`Order\` WHERE id = ${order.id} FOR UPDATE`
     if (current[0]?.status !== 'ready') throw createServiceError(409, '订单当前不处于待取车状态，不能交车')
-    const contract = await tx.electronicContract.findFirst({ where: { businessType: 'rental', businessId: order.id, status: { in: ['signed', 'preserved'] } }, orderBy: { version: 'desc' } })
-    if (!contract) throw createServiceError(409, '租赁主合同尚未完成签署，不能交车')
+    const contract = await tx.electronicContract.findFirst({
+      where: { businessType: 'rental', businessId: order.id },
+      orderBy: [{ createdAt: 'desc' }, { version: 'desc' }],
+      select: { status: true }
+    })
+    if (!contract || !['signed', 'preserved'].includes(contract.status)) {
+      throw createServiceError(409, '当前租赁主合同尚未完成签署，不能交车')
+    }
     const frozenLedgers = await tx.orderGuaranteeLedger.findMany({
       where: { orderId: order.id, accountId: order.accountId, guaranteeType: { in: [...RENTAL_GUARANTEE_TYPES] }, status: 'frozen' }
     })
@@ -715,24 +721,31 @@ export async function syncFulfillmentOrderAfterTaskCompletion(
   }
 
   if (orderTask.taskType === 'return' && orderTask.order.status !== 'completed') {
+    const current = await tx.$queryRaw<Array<{ status: string }>>`SELECT status FROM \`Order\` WHERE id = ${orderTask.order.id} FOR UPDATE`
+    if (!current[0] || !['in_use', 'suspended', 'settled_pending_payment'].includes(current[0].status)) {
+      throw createServiceError(409, '订单当前状态不能完成还车')
+    }
     const issueReports = Array.isArray(completionResult?.issueReports) ? completionResult.issueReports : []
     const damages = completionResult?.metrics && typeof completionResult.metrics === 'object' && Array.isArray((completionResult.metrics as Record<string, unknown>).damages)
       ? (completionResult.metrics as Record<string, unknown>).damages as unknown[]
       : []
     const hasDamage = damages.length > 0 || issueReports.some(item => typeof item === 'object' && item !== null && ((item as Record<string, unknown>).type === 'damage' || (item as Record<string, unknown>).category === 'damage'))
     const hasException = hasDamage || issueReports.length > 0
+    const pendingIncidentTopUps = await tx.orderIncidentTopUp.count({
+      where: { orderId: orderTask.order.id, status: { in: ['pending', 'expired'] } }
+    })
     if (hasException) {
-      await tx.order.update({ where: { id: orderTask.order.id }, data: { status: 'suspended' } })
-      await createOrderStatusLog(tx, orderTask.order.id, 'suspended', hasDamage ? '还车验收发现车损，订单挂起等待维修和异常费用处理' : '还车验收存在其他异常，订单挂起等待处理')
+      const status = pendingIncidentTopUps > 0 ? 'settled_pending_payment' : 'suspended'
+      await tx.order.update({ where: { id: orderTask.order.id }, data: { status } })
+      await createOrderStatusLog(tx, orderTask.order.id, status, pendingIncidentTopUps > 0
+        ? '还车验收发现新异常，原补款尚未付清，订单保持待补款状态'
+        : hasDamage ? '还车验收发现车损，订单挂起等待维修和异常费用处理' : '还车验收存在其他异常，订单挂起等待处理')
       await tx.vehicle.update({ where: { id: orderTask.order.vehicleId }, data: { status: hasDamage ? 'maintenance' : 'available' } })
       if (hasDamage) {
         await createOrReuseOrderTask(tx, { orderId: orderTask.order.id, taskType: 'repair', dueAt: new Date(), assigneeId: orderTask.assigneeId, operatorId: orderTask.createdById ?? orderTask.assigneeId ?? null, note: '还车验收发现车损，进入维修处理' })
       }
       return
     }
-    const pendingIncidentTopUps = await tx.orderIncidentTopUp.count({
-      where: { orderId: orderTask.order.id, status: 'pending' }
-    })
     if (pendingIncidentTopUps > 0) {
       await tx.order.update({ where: { id: orderTask.order.id }, data: { status: 'settled_pending_payment' } })
       await createOrderStatusLog(tx, orderTask.order.id, 'settled_pending_payment', '异常补款尚未付清，订单保持待补款状态，不能完成')

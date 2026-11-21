@@ -4,6 +4,14 @@ import { describe, expect, it } from 'vitest'
 import type { OrderRecord } from '@/api/types/orders'
 import * as orderListLogic from '@/modules/orders/order-list-page-logic'
 import * as orderUtils from '@/modules/orders/order-utils'
+
+it('renders Chinese payment states without exposing unknown provider codes', () => {
+  const getStatus = orderListLogic.getOrderListPaymentStatusText
+  expect(getStatus({ paymentStatus: 'failed' })).toBe('支付失败')
+  expect(getStatus({ paymentStatus: 'failed', reviewStatus: 'rejected' })).toBe('凭证已驳回')
+  expect(getStatus({ paymentStatus: 'future_provider_status' })).toBe('支付状态待核查')
+  expect(getStatus(null)).toBe('')
+})
 import {
   buildOrderDetailNavigationPlan,
   buildOrderFulfillmentNavigationPlan,

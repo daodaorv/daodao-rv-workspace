@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest'
+import { getFinanceWalletSourceText, getInviteRewardSourceText, getReconciliationCategoryText, getReconciliationDifferenceText, getReconciliationPostingText, getReconciliationSourceText } from '@/modules/finance/finance-page-logic'
 import {
   buildFinanceGuaranteeActionPlan,
   buildFinanceGuaranteeCreatePlan,
   buildFinanceRefundCreatePlan,
   buildFinanceRefundReviewPlan,
+  canQueryFinanceRefund,
   buildFinanceInviteRewardSettlementPlan,
   buildFinanceOperatingReportQueryPlan,
   buildChannelReconciliationDiffCreatePlan,
@@ -30,6 +32,43 @@ import {
 } from '@/modules/finance/finance-page-logic'
 
 describe('admin finance page flow', () => {
+  it('queries only processing or failed channel refunds and preserves the channel on list normalization', () => {
+    const refunds = [
+      { id: 'processing', provider: ' wechat ', status: 'processing' },
+      { id: 'failed', provider: 'alipay', status: 'failed' },
+      { id: 'pending', provider: 'wechat', status: 'pending' },
+      { id: 'done', provider: 'alipay', status: 'succeeded' },
+      { id: 'wallet', provider: 'balance', status: 'failed' },
+      { id: 'unknown', status: 'processing' }
+    ]
+    const records = normalizeFinanceRefundListPayload({ refunds }, { current: 1, pageSize: 20, total: 0, pages: 0 }).refunds
+    expect(records.filter(canQueryFinanceRefund).map(row => row.id)).toEqual(['processing', 'failed'])
+  })
+  it('localizes reconciliation preview identifiers without exposing unknown codes', () => {
+    expect(getReconciliationCategoryText('payment')).toBe('支付单')
+    expect(getReconciliationCategoryText('refund')).toBe('退款单')
+    expect(getReconciliationCategoryText('constructor')).toBe('类别待核查')
+    expect(getReconciliationSourceText(' wechat ')).toBe('微信支付')
+    expect(getReconciliationSourceText('REFUND')).toBe('退款')
+    expect(getReconciliationSourceText('ORDER_PAYMENT')).toBe('订单支付')
+    expect(getFinanceWalletSourceText('INCIDENT_COMPENSATION')).toBe('异常钱包赔付')
+    expect(getFinanceWalletSourceText(' REFUND ')).toBe('退款')
+    expect(getFinanceWalletSourceText('__proto__')).toBe('来源待核查')
+    expect(getInviteRewardSourceText('first_order_completed')).toBe('首单完成奖励')
+    expect(getInviteRewardSourceText('register')).toBe('注册奖励')
+    expect(getInviteRewardSourceText('future_source')).toBe('来源待核查')
+    expect(getReconciliationSourceText('INCIDENT_COMPENSATION')).toBe('异常钱包赔付')
+    expect(getReconciliationSourceText('new_channel')).toBe('渠道待核查')
+    expect(getReconciliationSourceText('insurance_channel')).toBe('保险渠道')
+    expect(getReconciliationPostingText('insurance_claim')).toBe('保险理赔')
+    expect(getReconciliationPostingText('new_posting')).toBe('总账类型待核查')
+    expect(getReconciliationPostingText()).toBe('—')
+    expect(getReconciliationDifferenceText('amount_mismatch')).toBe('金额不一致')
+    expect(getReconciliationDifferenceText('internal_missing')).toBe('内部缺少交易')
+    expect(getReconciliationDifferenceText('channel_missing')).toBe('渠道缺少交易')
+    expect(getReconciliationDifferenceText('duplicate_channel_transaction')).toBe('渠道交易重复')
+    expect(getReconciliationDifferenceText('constructor')).toBe('差异类型待核查')
+  })
   it('blocks finance button actions when the operator only has page view permission', () => {
     const permissionSet = new Set(['finance.view'])
     const pendingRefund = {

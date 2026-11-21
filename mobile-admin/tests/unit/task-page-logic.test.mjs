@@ -9,6 +9,11 @@ import {
   createTaskCardRow,
   createTaskCardRows,
   createTaskEmptyStateText,
+  formatTaskContractRecords,
+  getTaskContractStatusText,
+  getTaskContractStartEndpoint,
+  getServiceWorkOrderSourceText,
+  getServiceWorkOrderStatusText,
   formatTaskPageTime,
   getNextTaskStatusCode,
   getTaskAdvanceLabel,
@@ -17,6 +22,28 @@ import {
   normalizeTaskStatusCode,
   resolveExpandedTaskId
 } from '../../utils/task-page-logic.mjs'
+
+test('localizes rental incident work order sources and execution states', () => {
+  assert.equal(getServiceWorkOrderSourceText('order_incident_report'), '租赁异常单')
+  assert.equal(getServiceWorkOrderSourceText('manual'), '人工任务')
+  assert.equal(getServiceWorkOrderSourceText('new_source'), '来源待核查')
+  assert.equal(getServiceWorkOrderStatusText('pending_acceptance'), '待验收')
+  assert.equal(getServiceWorkOrderStatusText('new_status'), '状态待核查')
+})
+
+test('offers contract initiation only for matching active task and rental states', () => {
+  assert.equal(getTaskContractStartEndpoint({ taskType: 'pickup', status: { code: 'accepted' }, orderStatus: { code: 'ready' } }), 'electronic-contracts')
+  assert.equal(getTaskContractStartEndpoint({ taskType: 'incident_followup', status: 'in_progress', orderStatus: 'suspended' }), 'incident-agreement')
+  assert.equal(getTaskContractStartEndpoint({ taskType: 'pickup', status: 'completed', orderStatus: 'ready' }), '')
+  assert.equal(getTaskContractStartEndpoint({ taskType: 'pickup', status: 'pending', orderStatus: 'confirmed' }), '')
+  assert.equal(getTaskContractStartEndpoint({ taskType: 'incident_followup', status: 'accepted', orderStatus: 'completed' }), '')
+})
+
+test('formats unwrapped task contract records and reports uncertain submissions accurately', () => {
+  assert.equal(formatTaskContractRecords([{ title: '租赁主合同', status: 'pending' }, { title: '异常协议', status: 'uncertain' }]), '租赁主合同：待签署\n异常协议：待核实')
+  assert.match(formatTaskContractRecords([]), /暂无电子合同/)
+  assert.equal(getTaskContractStatusText('__proto__'), '待核实')
+})
 
 test('buildTaskQueryParams omits status for all and includes it for filtered views', () => {
   assert.deepEqual(buildTaskQueryParams('all'), {
@@ -71,6 +98,10 @@ test('task status helpers preserve the pending -> accepted -> in_progress flow',
   assert.equal(getNextTaskStatusCode('pending'), 'accepted')
   assert.equal(getNextTaskStatusCode({ status: ' accepted ' }), 'in_progress')
   assert.equal(getNextTaskStatusCode('in_progress'), '')
+  for (const status of ['future_status', 'constructor', '__proto__']) {
+    assert.equal(getNextTaskStatusCode({ status }), '')
+    assert.equal(canCompleteTask({ status }), false)
+  }
   assert.equal(getTaskAdvanceLabel({ status: 'pending' }), '记录为已接单')
 })
 
@@ -149,7 +180,7 @@ test('createTaskCardDisplay normalizes summary and detail fields for rendering',
       contactPhone: '13800000000',
       contactText: 'Alice / 13800000000',
       dueAtText: '2026-04-22 08:30',
-      orderStatusName: 'Paid',
+      orderStatusName: '已支付，待确认',
       pickupTimeText: '2026-04-23 09:00',
       returnTimeText: '2026-04-24 18:00',
       remarks: 'bring license',
@@ -185,7 +216,7 @@ test('createTaskCardDisplay falls back safely for malformed optional fields', ()
       contactPhone: '--',
       contactText: '-- / --',
       dueAtText: '--',
-      orderStatusName: 'custom_order_status',
+      orderStatusName: '未知状态',
       pickupTimeText: '--',
       returnTimeText: '--',
       remarks: '--',

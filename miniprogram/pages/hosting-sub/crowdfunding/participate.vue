@@ -147,7 +147,7 @@ onLoad((options) => {
 async function loadProject() {
   try {
     const payload = await getCrowdfundingProjectDetail(projectId.value)
-    project.value = normalizeCrowdfundingProject(payload.data as Record<string, unknown>)
+    project.value = normalizeCrowdfundingProject(payload.data)
     suitabilityAnswers.value = {}
     for (const question of project.value.riskDisclosure.suitabilityQuestions) {
       suitabilityAnswers.value[question.id] = false

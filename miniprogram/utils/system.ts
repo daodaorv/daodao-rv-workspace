@@ -174,7 +174,8 @@ export function getSystemInfo(): SystemInfo {
 
   // #ifndef MP-WEIXIN
   // 其他平台使用旧 API
-  return uni.getSystemInfoSync()
+  const info = uni.getSystemInfoSync()
+  return { ...info, statusBarHeight: info.statusBarHeight ?? 0 }
   // #endif
 }
 

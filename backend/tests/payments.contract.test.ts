@@ -3,17 +3,20 @@ import { randomUUID } from 'node:crypto'
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
 import type { Prisma } from '@prisma/client'
-import { prepareOnlinePayment, queryOnlinePayment, type PaymentNotice, type RefundNotice } from '../src/services/online-payment-gateway.js'
+import { closeUnpaidOnlinePayment, prepareOnlinePayment, queryOnlinePayment, type PaymentNotice, type RefundNotice } from '../src/services/online-payment-gateway.js'
 import { settleUnifiedBusinessPayment, settleUnifiedBusinessRefund } from '../src/services/unified-business-payment-service.js'
 import { syncFulfillmentOrderAfterTaskCompletion } from '../src/services/fulfillment-service.js'
 import { setPaymentPassword } from '../src/services/payment-password-service.js'
+import { reserveMembershipEntitlement, consumeMembershipEntitlement } from '../src/services/membership-entitlement-service.js'
+import { expireIncidentTopUps } from '../src/services/order-timeout-worker.js'
 
 vi.mock('../src/services/online-payment-gateway.js', async (importOriginal) => {
   const gateway = await importOriginal<typeof import('../src/services/online-payment-gateway.js')>()
   return {
     ...gateway,
     prepareOnlinePayment: vi.fn(async () => { throw gateway.paymentError('支付渠道未配置', 503) }),
-    queryOnlinePayment: vi.fn(async () => null)
+    queryOnlinePayment: vi.fn(async () => null),
+    closeUnpaidOnlinePayment: vi.fn(async () => { throw gateway.paymentError('关单结果不确定', 409) })
   }
 })
 
@@ -91,6 +94,9 @@ async function cleanupOrdersForAccount(accountId: string) {
       }
     })
 
+    await prisma.paymentRefund.deleteMany({ where: { orderId: { in: orderIds } } })
+    await prisma.rentalBenefitRefund.deleteMany({ where: { orderId: { in: orderIds } } })
+    await prisma.orderCancellationSettlement.deleteMany({ where: { orderId: { in: orderIds } } })
     await prisma.payment.deleteMany({
       where: {
         orderId: {
@@ -290,6 +296,17 @@ describe('租赁保证金在线支付', () => {
     vi.mocked(queryOnlinePayment).mockReset()
   })
 
+  it('非库存已确认阶段不能生成保证金台账或调用渠道', async () => {
+    const created = await createPendingOrder()
+    for (const status of ['pending', 'paid', 'in_use', 'suspended', 'settled_pending_payment', 'cancelled', 'completed', 'unknown_fixture']) {
+      await prisma.order.update({ where: { id: created.id }, data: { status } })
+      const response = await payGuarantee(created.id)
+      expect(response.statusCode, response.body).toBe(409)
+      expect(await prisma.orderGuaranteeLedger.count({ where: { orderId: created.id } })).toBe(0)
+    }
+    expect(prepareOnlinePayment).not.toHaveBeenCalled()
+  })
+
   it('保留配置变更前的订单快照，并仅在核验后冻结两类保证金', async () => {
     const original = await prisma.systemConfig.findUnique({ where: { category: 'store_fee' } })
     const member = await prisma.account.findUniqueOrThrow({ where: { id: customerAccountId }, select: { memberTagName: true, memberStartedAt: true, memberEndsAt: true } })
@@ -339,6 +356,13 @@ describe('租赁保证金在线支付', () => {
       expect(checked.statusCode, checked.body).toBe(200)
       expect(checked.json().data.status).toBe('success')
       const guarantees = await app.inject({ method: 'GET', url: `/api/v1/orders/${created.id}/guarantees`, headers: { authorization: `Bearer ${accessToken}` } })
+      const adminDetail = await app.inject({ method: 'GET', url: `/api/admin/v1/orders/${created.id}`, headers: { authorization: `Bearer ${adminToken}` } })
+      expect(adminDetail.statusCode).toBe(200)
+      expect(adminDetail.json().data.guaranteeDetails).toEqual([
+        { guaranteeType: 'rental_deposit', requiredAmount: 10_000, paidAmount: 10_000, frozenAmount: 10_000, releasedAmount: 0, deductedAmount: 0, outstandingAmount: 0 },
+        { guaranteeType: 'violation_deposit', requiredAmount: 5_000, paidAmount: 5_000, frozenAmount: 5_000, releasedAmount: 0, deductedAmount: 0, outstandingAmount: 0 }
+      ])
+      expect(adminDetail.json().data.outstandingIncidentTopUpAmount).toBe(0)
       expect(guarantees.json().data.items).toMatchObject([
         { guaranteeType: 'rental_deposit', requiredAmount: 10_000, frozenAmount: 10_000, outstandingAmount: 0 },
         { guaranteeType: 'violation_deposit', requiredAmount: 5_000, frozenAmount: 5_000, outstandingAmount: 0 }
@@ -392,6 +416,188 @@ describe('租赁保证金在线支付', () => {
     await expect(prisma.orderGuaranteeLedger.findUnique({ where: { id: payment.businessId } })).resolves.toMatchObject({ status: 'released', frozenAmount: 0, releasedAmount: payment.amount })
     await expect(prisma.order.findUnique({ where: { id: created.id } })).resolves.toMatchObject({ status: 'cancelled' })
     expect(await walletSnapshot()).toEqual(before)
+  })
+
+  it('库存拒绝全额退租金，双保证金分别匹配原渠道且重试不重复退款', async () => {
+    const created = await createPendingOrder()
+    const rent = await app.inject({ method: 'POST', url: '/api/v1/payments', headers: { authorization: `Bearer ${accessToken}` },
+      payload: { orderId: created.id, paymentMethod: 'balance', amount: created.actualAmount, paymentPassword: '123456' } })
+    expect(rent.statusCode, rent.body).toBe(200)
+    const order = await prisma.order.update({ where: { id: created.id }, data: { status: 'confirmed', inventoryDecisionStatus: 'pending' } })
+    const pickup = await prisma.fulfillmentTask.create({ data: {
+      taskNo: `TK-${randomUUID()}`, orderId: order.id, taskType: 'pickup', status: 'pending', createdById: customerAccountId
+    } })
+    const lock = await prisma.vehicleLock.create({ data: {
+      vehicleId: order.vehicleId, accountId: customerAccountId, orderNo: order.orderNo, startDate: order.pickupTime,
+      endDate: order.returnTime, expiresAt: new Date(Date.now() + 600000), lockType: 'customer_order'
+    } })
+    const before = await walletSnapshot()
+    const deposits = []
+    for (const [guaranteeType, provider] of [['rental_deposit', 'wechat'], ['violation_deposit', 'alipay']] as const) {
+      vi.mocked(prepareOnlinePayment).mockResolvedValueOnce({ provider, ...identity, create: async () => ({ package: 'fixture-prepay' }) })
+      const initiated = await payGuarantee(created.id, guaranteeType, { provider })
+      expect(initiated.statusCode, initiated.body).toBe(200)
+      const payment = await prisma.businessOnlinePayment.findUniqueOrThrow({ where: { paymentNo: initiated.json().data.paymentNo } })
+      await settleUnifiedBusinessPayment({ ...paymentNotice(payment.paymentNo, payment.amount), provider })
+      deposits.push({ paymentId: payment.id, provider, amount: payment.amount, status: 'PENDING_REVIEW' })
+    }
+    const reject = () => app.inject({ method: 'POST', url: `/api/admin/v1/orders/${created.orderNo}/decision`, headers: { authorization: `Bearer ${adminToken}` }, payload: { action: 'reject', reason: '车辆库存不足' } })
+    const responses = await Promise.all([reject(), reject()])
+    expect(responses.map(response => response.statusCode).sort(), responses.map(response => response.body).join('\n')).toEqual([200, 409])
+    expect(responses.find(response => response.statusCode === 200)?.json().data.cancelledFulfillmentTaskCount).toBe(1)
+    await expect(prisma.fulfillmentTask.findUniqueOrThrow({ where: { id: pickup.id } })).resolves.toMatchObject({ status: 'cancelled' })
+    await expect(prisma.vehicleLock.findUniqueOrThrow({ where: { id: lock.id } })).resolves.toMatchObject({ releasedAt: expect.any(Date) })
+    const rentPayment = await prisma.payment.findFirstOrThrow({ where: { orderId: created.id, status: 'success' } })
+    expect(await prisma.paymentRefund.findMany({ where: { orderId: created.id }, select: { paymentId: true, amount: true, status: true } })).toEqual([
+      { paymentId: rentPayment.id, amount: rentPayment.amount, status: 'pending' }
+    ])
+    expect(await prisma.businessOnlineRefund.findMany({ where: { paymentId: { in: deposits.map(deposit => deposit.paymentId) } }, select: { paymentId: true, provider: true, amount: true, status: true } })).toEqual(expect.arrayContaining(deposits))
+    expect(await prisma.businessOnlineRefund.count({ where: { paymentId: { in: deposits.map(deposit => deposit.paymentId) } } })).toBe(2)
+    expect(await walletSnapshot()).toEqual(before)
+  })
+
+  it.each([['在线', false], ['在线', true], ['余额', false], ['余额', true]] as const)('%s补款防重并按还车结果推进（已还车：%s）', async (method, returned) => {
+    const created = await createPendingOrder()
+    const order = await prisma.order.update({ where: { id: created.id }, data: { status: 'settled_pending_payment' } })
+    const incident = await prisma.orderIncidentReport.create({ data: { orderId: order.id, reportNo: randomUUID(), reportType: 'accident', description: '补款回归', imageUrls: [], contactPhone: order.contactPhone, address: '测试地点' } })
+    const decision = await prisma.orderIncidentResolutionLedger.create({ data: { incidentId: incident.id, reportNo: incident.reportNo, resolutionNo: randomUUID(), orderId: order.id, orderNo: order.orderNo, accountId: customerAccountId, responsibility: 'customer', resolution: '补款回归', attachments: [], status: 'confirmed' } })
+    const topUp = await prisma.orderIncidentTopUp.create({ data: { topUpNo: randomUUID(), orderId: order.id, orderNo: order.orderNo, resolutionId: decision.id, accountId: customerAccountId, amount: 5000, reason: '补款回归', expiresAt: new Date(Date.now() + 60000) } })
+    const scope = { businessType: 'incident_top_up', businessId: topUp.id }
+    try {
+      if (returned) await prisma.fulfillmentTask.create({ data: { taskNo: randomUUID(), orderId: order.id, taskType: 'return', status: 'completed' } })
+      const headers = { authorization: `Bearer ${accessToken}` }
+      const url = `/api/v1/orders/incident-top-ups/${topUp.id}`
+      const before = await walletSnapshot()
+      if (method === '在线' && !returned) {
+        const gatewayCalls = vi.mocked(prepareOnlinePayment).mock.calls.length
+        for (const status of ['pending', 'in_use', 'completed', 'cancelled', 'refunded', 'unknown_status']) {
+          await prisma.order.update({ where: { id: order.id }, data: { status } })
+          for (const [channel, payload] of [
+            ['wallet', { paymentPassword: '123456' }],
+            ['online', { provider: 'wechat', authCode: 'fixture-auth' }]
+          ] as const) {
+            const reply = await app.inject({ method: 'POST', url: `${url}/pay-${channel}`, headers, payload })
+            expect(reply.statusCode, `${status}/${channel}: ${reply.body}`).toBe(409)
+            expect(reply.json().message).toBe('当前订单状态不能支付异常补款')
+          }
+          await expect(prisma.order.findUnique({ where: { id: order.id } })).resolves.toMatchObject({ status })
+        }
+        expect(vi.mocked(prepareOnlinePayment).mock.calls).toHaveLength(gatewayCalls)
+        expect(await walletSnapshot()).toEqual(before)
+        expect(await prisma.walletTransaction.count({ where: { relatedType: 'order_incident_top_up', relatedId: topUp.id } })).toBe(0)
+        expect(await prisma.businessOnlinePayment.count({ where: scope })).toBe(0)
+        await expect(prisma.orderIncidentTopUp.findUnique({ where: { id: topUp.id } })).resolves.toMatchObject({ status: 'pending', paidAt: null })
+        await prisma.order.update({ where: { id: order.id }, data: { status: 'settled_pending_payment' } })
+        const create = vi.fn(async () => ({ package: 'must-not-be-created' }))
+        vi.mocked(prepareOnlinePayment).mockImplementationOnce(async () => {
+          await prisma.order.update({ where: { id: order.id }, data: { status: 'completed' } })
+          return { provider: 'wechat', ...identity, create }
+        })
+        const raced = await app.inject({ method: 'POST', url: `${url}/pay-online`, headers, payload: { provider: 'wechat', authCode: 'fixture-auth' } })
+        expect(raced.statusCode, raced.body).toBe(409)
+        expect(raced.json().message).toBe('当前订单状态不能支付异常补款')
+        expect(create).not.toHaveBeenCalled()
+        expect(await prisma.businessOnlinePayment.count({ where: scope })).toBe(0)
+        await prisma.order.update({ where: { id: order.id }, data: { status: 'settled_pending_payment' } })
+      }
+      if (method === '余额') {
+        const pay = (paymentPassword: string) => app.inject({ method: 'POST', url: `${url}/pay-wallet`, headers, payload: { paymentPassword } })
+        expect((await pay('000000')).statusCode).not.toBe(200)
+        expect(await walletSnapshot()).toEqual(before)
+        const replies = await Promise.all([pay('123456'), pay('123456')])
+        for (const reply of replies) expect(reply.statusCode, reply.body).toBe(200)
+        await expect(prisma.order.findUnique({ where: { id: order.id } })).resolves.toMatchObject({ status: returned ? 'completed' : 'in_use' })
+        const after = await walletSnapshot()
+        const replay = await pay('123456')
+        expect(replay.statusCode, replay.body).toBe(200)
+        expect(replay.json().data.status).toBe('paid')
+        expect(await walletSnapshot()).toEqual(after)
+        expect(await prisma.walletTransaction.count({ where: { relatedType: 'order_incident_top_up', relatedId: topUp.id } })).toBe(1)
+        expect(await prisma.businessOnlinePayment.count({ where: scope })).toBe(0)
+        return
+      }
+      const online = await app.inject({ method: 'POST', url: `${url}/pay-online`, headers, payload: { provider: 'wechat', authCode: 'fixture-auth' } })
+      expect(online.statusCode, online.body).toBe(200)
+      const paymentNo = online.json().data.paymentNo as string
+      const wallet = await app.inject({ method: 'POST', url: `${url}/pay-wallet`, headers, payload: { paymentPassword: '123456' } })
+      expect(wallet.statusCode, wallet.body).toBe(409)
+      expect(await walletSnapshot()).toEqual(before)
+      const list = await app.inject({ url: `/api/v1/orders/${order.id}/incident-top-ups`, headers })
+      expect(list.json().data.items).toContainEqual(expect.objectContaining({ id: topUp.id, pendingPaymentNo: paymentNo }))
+      expect((await app.inject({ url: `${url}/payment-status`, headers: { authorization: `Bearer ${adminToken}` } })).statusCode).toBe(404)
+      const scanAt = new Date(Date.now() + 120000)
+      vi.mocked(queryOnlinePayment).mockResolvedValueOnce(null).mockResolvedValueOnce(null)
+      await expireIncidentTopUps(prisma, scanAt)
+      await expect(prisma.orderIncidentTopUp.findUnique({ where: { id: topUp.id } })).resolves.toMatchObject({ status: 'pending', paidAt: null })
+      await expect(prisma.order.findUnique({ where: { id: order.id } })).resolves.toMatchObject({ status: 'settled_pending_payment' })
+      vi.mocked(queryOnlinePayment).mockResolvedValueOnce(null).mockResolvedValueOnce(paymentNotice(paymentNo, 5000))
+      await expireIncidentTopUps(prisma, scanAt)
+      expect(closeUnpaidOnlinePayment).toHaveBeenCalledWith('wechat', paymentNo)
+      expect((await app.inject({ url: `${url}/payment-status`, headers })).json().data.status).toBe('paid')
+      await expect(prisma.order.findUnique({ where: { id: order.id } })).resolves.toMatchObject({ status: returned ? 'completed' : 'in_use' })
+      expect(await prisma.businessOnlinePayment.count({ where: { ...scope, status: 'success' } })).toBe(1)
+      const original = await prisma.businessOnlinePayment.findUniqueOrThrow({ where: { paymentNo } })
+      const refund = await prisma.businessOnlineRefund.create({ data: {
+        refundNo: randomUUID(), idempotencyKey: randomUUID(), paymentId: original.id, ...scope,
+        accountId: customerAccountId, provider: 'wechat', amount: 1200, reason: '异常补款退款回归', status: 'PROCESSING'
+      } })
+      const notice: RefundNotice = { provider: 'wechat', refundNo: refund.refundNo, paymentNo, amount: 1200, totalAmount: original.amount, status: 'SUCCESS', channelRefundNo: randomUUID() }
+      await expect(Promise.all([settleUnifiedBusinessRefund(notice), settleUnifiedBusinessRefund(notice)])).resolves.toEqual([true, true])
+      await expect(prisma.businessOnlineRefund.findUniqueOrThrow({ where: { id: refund.id } })).resolves.toMatchObject({ status: 'SUCCEEDED' })
+      expect(await prisma.financialPostingLedger.count({ where: { relatedId: refund.id, postingType: 'refund_channel', amount: 1200 } })).toBe(1)
+      expect(await walletSnapshot()).toEqual(before)
+    } finally {
+      const payments = await prisma.businessOnlinePayment.findMany({ where: scope, select: { id: true } })
+      const refunds = await prisma.businessOnlineRefund.findMany({ where: scope, select: { id: true } })
+      await prisma.financialPostingLedger.deleteMany({ where: { relatedId: { in: [...payments, ...refunds].map(row => row.id) } } })
+      await prisma.businessOnlineRefund.deleteMany({ where: scope })
+      await prisma.businessOnlinePayment.deleteMany({ where: scope })
+      await prisma.orderIncidentTopUp.delete({ where: { id: topUp.id } })
+      await prisma.orderIncidentResolutionLedger.delete({ where: { id: decision.id } })
+      await prisma.orderIncidentReport.delete({ where: { id: incident.id } })
+    }
+  })
+
+  it('库存拒绝时只返还一次已预占的日租抵扣天数', async () => {
+    const created = await createPendingOrder()
+    const coupon = await prisma.coupon.create({ data: { id: randomUUID(), name: '日租抵扣测试券', type: 'discount', amount: 0, couponKind: 'daily_rental_day', unit: 'day', quantity: 3, scope: '房车租赁', categoryCode: 'vehicle', categoryName: '房车', applicableProducts: ['vehicle'] } })
+    const owned = await prisma.userCoupon.create({ data: { accountId: customerAccountId, couponId: coupon.id, orderId: created.id, orderNo: created.orderNo, status: 'available', remainingUnits: 1, reservedUnits: 2 } })
+    try {
+      await prisma.order.update({ where: { id: created.id }, data: { couponId: coupon.id, pricingSnapshot: { dailyRentalRedeemedDays: 2, couponDiscountCents: 20000 } } })
+      const reject = () => app.inject({ method: 'POST', url: `/api/admin/v1/orders/${created.orderNo}/decision`, headers: { authorization: `Bearer ${adminToken}` }, payload: { action: 'reject', reason: '档期不足，返还日租券' } })
+      const replies = await Promise.all([reject(), reject()])
+      expect(replies.map(reply => reply.statusCode).sort(), replies.map(reply => reply.body).join('\n')).toEqual([200, 409])
+      await expect(prisma.userCoupon.findUnique({ where: { id: owned.id } })).resolves.toMatchObject({ remainingUnits: 3, reservedUnits: 0, orderId: null, orderNo: null })
+      expect(await prisma.rentalBenefitRefund.findMany({ where: { orderId: created.id }, select: { sourceId: true, quantity: true, status: true } })).toEqual([{ sourceId: coupon.id, quantity: 2, status: 'completed' }])
+    } finally {
+      await prisma.coupon.delete({ where: { id: coupon.id } })
+    }
+  })
+
+  it('取消仅使用会员权益的订单时返还一次并完成权益结算', async () => {
+    const created = await createPendingOrder()
+    const benefit = await prisma.membershipBenefit.create({ data: { id: randomUUID(), name: '取消权益测试', description: '取消权益测试', icon: 'gift', type: 'DISCOUNT' } })
+    const entitlement = await prisma.membershipEntitlement.create({ data: { benefitId: benefit.id, accountId: customerAccountId, sourceType: 'test', reason: '取消权益测试', remainingQuantity: 1 } })
+    try {
+      const usage = { entitlementId: entitlement.id, accountId: customerAccountId, quantity: 1, businessType: 'rental_order', businessId: created.id, reason: '租赁使用会员权益' }
+      const reserved = await reserveMembershipEntitlement(prisma, { ...usage, idempotencyKey: `${created.id}:reserve`, expectedVersion: entitlement.version })
+      await consumeMembershipEntitlement(prisma, { ...usage, idempotencyKey: `${created.id}:consume`, expectedVersion: reserved.version })
+      await prisma.order.update({ where: { id: created.id }, data: { pricingSnapshot: { membershipBenefits: [{ entitlementId: entitlement.id, quantity: 1, amountCents: 1000, state: 'consumed' }] } } })
+      const cancel = () => app.inject({ method: 'POST', url: `/api/v1/orders/${created.id}/cancel`, headers: { authorization: `Bearer ${accessToken}` }, payload: { reason: '取消会员权益测试订单' } })
+      const replies = await Promise.all([cancel(), cancel()])
+      expect(replies.some(reply => reply.statusCode === 200), replies.map(reply => reply.body).join('\n')).toBe(true)
+      await expect(prisma.membershipEntitlement.findUnique({ where: { id: entitlement.id } })).resolves.toMatchObject({ usedQuantity: 0, remainingQuantity: 1 })
+      const settlement = await prisma.orderCancellationSettlement.findUniqueOrThrow({ where: { orderId: created.id }, include: { benefitRefunds: true } })
+      expect(settlement.benefitRefundStatus).toBe('completed')
+      expect(settlement.benefitRefunds).toEqual([expect.objectContaining({ sourceId: entitlement.id, benefitType: 'membership_entitlement', quantity: 1 })])
+      const detail = await app.inject({ url: `/api/admin/v1/orders/${created.id}`, headers: { authorization: `Bearer ${adminToken}` } })
+      expect(detail.statusCode, detail.body).toBe(200)
+      expect(detail.json().data.refundSummary).toMatchObject({ items: [], settlement: { benefitRefundStatus: 'completed', cashRefundAmount: 0, settlementStatus: 'completed' } })
+    } finally {
+      await prisma.membershipEntitlementEvent.deleteMany({ where: { entitlementId: entitlement.id } })
+      await prisma.membershipEntitlement.delete({ where: { id: entitlement.id } })
+      await prisma.membershipBenefit.delete({ where: { id: benefit.id } })
+    }
   })
 
   it('取消与支付到账并发时仍只登记一次原路退款', async () => {

@@ -91,7 +91,7 @@
                 :color="getWalletTransactionColor(item.type)"
               ></u-icon>
               <view class="transaction-copy">
-                <text class="type-text">{{ item.description }}</text>
+                <text class="type-text">{{ getWalletTransactionDescription(item) }}</text>
                 <text class="type-desc">{{ getWalletTransactionStatusText(item.status) }}</text>
               </view>
             </view>
@@ -155,11 +155,14 @@
         </view>
       </view>
     </u-popup>
+    <PaymentPasswordPrompt ref="paymentPasswordPrompt" />
   </view>
 </template>
 
 <script setup lang="ts">
 import { ref } from 'vue'
+import PaymentPasswordPrompt from '../../components/PaymentPasswordPrompt.vue'
+const paymentPasswordPrompt = ref<InstanceType<typeof PaymentPasswordPrompt> | null>(null)
 import { onPullDownRefresh, onShow } from '@dcloudio/uni-app'
 import { BUSINESS } from '@/constants/business'
 import { bindWechatIdentity } from '@/api/auth'
@@ -183,6 +186,7 @@ import {
   getWalletAccountTypeLabel,
   getWalletTransactionAmountPrefix,
   getWalletTransactionColor,
+  getWalletTransactionDescription,
   getWalletTransactionIcon,
   getWalletTransactionStatusText,
   validateWalletWithdrawal
@@ -335,9 +339,7 @@ async function submitRechargeRefund(input: string) {
 }
 
 function askPaymentPassword() {
-  return new Promise<string | null>((resolve) => {
-    uni.showModal({ title: '输入支付密码', editable: true, placeholderText: '请输入6位数字支付密码', success: result => resolve(result.confirm ? (result.content || '').trim() : null), fail: () => resolve(null) })
-  })
+  return paymentPasswordPrompt.value?.ask() ?? Promise.resolve(null)
 }
 
 function showWithdrawDialog() {

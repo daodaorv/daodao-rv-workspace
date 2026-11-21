@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { enterpriseGuaranteeTypeLabel, enterpriseRentalStatusLabel } from '../../../mobile-admin/utils/enterprise-rental-labels.mjs'
 
 import {
   buildEnterpriseBookingPayload,
@@ -13,6 +14,24 @@ import {
 const miniprogramRoot = existsSync(join(process.cwd(), 'pages.json'))
   ? process.cwd()
   : join(process.cwd(), 'miniprogram')
+
+test('customer enterprise detail maps known and unknown order, guarantee and invoice codes', () => {
+  const detail = readFileSync(join(miniprogramRoot, 'pages/business/enterprise/detail.vue'), 'utf8')
+  for (const [category, expression, value, expected] of [
+    ['master', 'order.status', 'settled', '已结算'],
+    ['subOrder', 'item.status', 'suspended', '已暂停'],
+    ['inventory', 'item.inventoryStatus', 'confirmed', '库存已确认'],
+    ['guarantee', 'item.status', 'frozen', '已冻结'],
+    ['invoice', 'invoice.status', 'issued', '已开票']
+  ] as const) {
+    assert.ok(detail.includes(`{{ enterpriseRentalStatusLabel('${category}', ${expression}) }}`))
+    assert.equal(enterpriseRentalStatusLabel(category, value), expected)
+    assert.equal(enterpriseRentalStatusLabel(category, 'future_status'), '状态待核查')
+  }
+  assert.ok(detail.includes('{{ enterpriseGuaranteeTypeLabel(item.guaranteeType) }}'))
+  assert.equal(enterpriseGuaranteeTypeLabel('vehicle'), '车辆保证金')
+  assert.equal(enterpriseGuaranteeTypeLabel('future_type'), '保证金类型待核查')
+})
 
 test('enterprise booking constants stay within current business scope', () => {
   assert.deepEqual(ENTERPRISE_BOOKING_SCENARIOS, [

@@ -119,7 +119,7 @@
       </el-tab-pane>
 
       <el-tab-pane label="租赁费用配置" name="store_fee">
-        <section class="settings-card">
+        <section class="settings-card rental-fee-settings" aria-label="租赁费用配置">
           <header class="settings-card__header"><div><h3>租赁费用配置</h3><p>车辆保证金和违章保证金为全局固定金额，同时收取；异地还车费继续按地图驾车距离计算。配置变更只影响新建订单，已创建订单保留原快照。</p></div><small>{{ formatUpdatedMeta(storeFeeSetting.updatedAt, storeFeeSetting.updatedById) }}</small></header>
           <div class="form-grid">
             <el-form-item label="车辆保证金"><el-input-number v-model="vehicleDepositYuan" :min="0" :precision="2" :step="100" aria-label="车辆保证金" /><span class="muted">元／单</span></el-form-item>
@@ -842,6 +842,7 @@ onMounted(loadSettings)
 }
 
 .settings-tabs {
+  min-width: 0;
   background: #fff;
   border: 1px solid var(--dd-line);
   border-radius: 12px;
@@ -1015,6 +1016,43 @@ onMounted(loadSettings)
 
   .test-data-panel__actions {
     flex-wrap: wrap;
+  }
+
+  .rental-fee-settings .settings-card__header {
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .rental-fee-settings .form-grid,
+  .rental-fee-settings .settings-card__footer {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .rental-fee-settings :deep(.el-form-item) {
+    min-width: 0;
+  }
+
+  .rental-fee-settings :deep(.el-form-item__content) {
+    gap: 4px 8px;
+  }
+
+  .rental-fee-settings :deep(.el-input-number) {
+    max-width: 100%;
+  }
+}
+
+@media (max-width: 480px) {
+  .page {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .rental-fee-settings :deep(.el-form-item) {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .rental-fee-settings :deep(.el-form-item__label) {
+    justify-content: flex-start;
   }
 }
 </style>

@@ -1,3 +1,4 @@
+import { prepareRentalFixture } from './rental-fixture'
 import { expect, test } from '@playwright/test'
 
 const API_BASE_URL = process.env.ADMIN_CONSOLE_E2E_API_BASE_URL ?? 'http://127.0.0.1:3201/api'
@@ -120,6 +121,8 @@ async function uploadTransferProofFile(token: string, orderNo: string) {
 }
 
 async function createTransferProofOrder(customerToken: string) {
+  const returnTime = formatDate(13, '10')
+  const fixture = await prepareRentalFixture(returnTime, CUSTOMER_PHONE)
   const order = await requestJson<{ id: string; orderNo: string }>(`${API_BASE_URL}/v1/orders`, {
     method: 'POST',
     headers: {
@@ -130,14 +133,16 @@ async function createTransferProofOrder(customerToken: string) {
       pickupStoreId: 'store_hz_001',
       returnStoreId: 'store_hz_001',
       pickupTime: formatDate(11, '10'),
-      returnTime: formatDate(13, '10'),
+      returnTime,
+      rentalNoticeVersion: fixture.rentalNoticeVersion,
+      rentalNoticeAccepted: true,
       insuranceType: 'basic',
       remarks: 'playwright payment review rejection order',
       contactInfo: {
         name: '张三',
         phone: '13800000000',
         idCard: '330102199001011234',
-        driverLicense: 'DL-PLAYWRIGHT-REJECT-001'
+        ocrToken: fixture.ocrToken
       }
     })
   })
@@ -208,10 +213,56 @@ test('rejection keeps the order pending and records the review remark', async ({
   )
 
   try {
-    await page.goto('/orders/review')
+    await page.goto('/orders')
+    await expect(page.getByRole('heading', { name: '租赁订单处理台' })).toBeVisible()
+    const listRow = page.getByRole('row').filter({ hasText: order.orderNo }).first()
+    await expect(listRow).toBeVisible()
+    const listScroller = page.locator('.el-table__body-wrapper .el-scrollbar__wrap').first()
+    for (const width of [320, 375, 768, 1280]) {
+      await page.setViewportSize({ width, height: 900 })
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1)
+      if (width <= 768) {
+        await expect.poll(() => listScroller.evaluate(element => {
+          element.scrollLeft = element.scrollWidth
+          return element.scrollLeft
+        })).toBeGreaterThan(0)
+      }
+    }
+    const messageBox = page.locator('.el-message-box')
+    const checkPromptViewport = async () => {
+      for (const width of [320, 375, 768, 1280]) {
+        await page.setViewportSize({ width, height: 900 })
+        for (const target of [messageBox, messageBox.locator('.el-message-box__btns .el-button--primary')]) {
+          await expect.poll(async () => {
+            const box = await target.boundingBox()
+            return box ? Math.max(-box.x, box.x + box.width - width) : Infinity
+          }).toBeLessThanOrEqual(1)
+        }
+        await expect.poll(() => messageBox.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1)
+      }
+    }
+    const cancelOrderButton = listRow.getByRole('button', { name: '取消', exact: true })
+    await cancelOrderButton.scrollIntoViewIfNeeded()
+    await cancelOrderButton.focus()
+    await cancelOrderButton.press('Enter')
+    await expect(messageBox).toContainText('取消订单')
+    await checkPromptViewport()
+    await page.keyboard.press('Escape')
+    await expect(messageBox).toBeHidden()
+    await expect(cancelOrderButton).toBeFocused()
 
+    await page.goto('/orders/review')
     const reviewRow = page.locator('tr').filter({ hasText: order.orderNo }).first()
     await expect(reviewRow).toBeVisible()
+
+    const approveButton = reviewRow.getByRole('button', { name: '审核通过' })
+    await approveButton.focus()
+    await approveButton.press('Enter')
+    await expect(messageBox).toBeVisible()
+    await checkPromptViewport()
+    await page.keyboard.press('Escape')
+    await expect(messageBox).toBeHidden()
+    await expect(approveButton).toBeEnabled()
 
     const reviewRequest = page.waitForResponse((response) => {
       if (!(response.url().endsWith('/api/admin/v1/payments/review') && response.request().method() === 'POST')) {
@@ -224,9 +275,9 @@ test('rejection keeps the order pending and records the review remark', async ({
       )
     })
 
-    await reviewRow.getByRole('button', { name: '驳回' }).click()
-    const messageBox = page.locator('.el-message-box')
+    await reviewRow.getByRole('button', { name: '驳回' }).press('Enter')
     await expect(messageBox).toBeVisible()
+    await checkPromptViewport()
 
     const remarkInput = messageBox.locator('.el-message-box__input input, .el-message-box__input textarea').first()
     await expect(remarkInput).toBeVisible()
@@ -268,6 +319,38 @@ test('rejection keeps the order pending and records the review remark', async ({
     expect(orderDetail.latestTransferProofReviewRemark).toBe(rejectRemark)
     expect(orderDetail.transferProofs?.[0]?.reviewStatus).toBe('rejected')
     expect(orderDetail.transferProofs?.[0]?.reviewRemark).toBe(rejectRemark)
+    if (process.env.ADMIN_CONSOLE_E2E_ISOLATED === '1') {
+      await page.goto('/orders')
+      await expect(listRow).toContainText('凭证已驳回')
+      await cleanupOrder(customerSession.token, order.id)
+      await page.goto('/orders')
+      const archive = listRow.getByRole('button', { name: '归档', exact: true })
+      await archive.scrollIntoViewIfNeeded()
+      await archive.focus()
+      await archive.press('Enter')
+      await expect(messageBox).toContainText('归档订单')
+      await checkPromptViewport()
+      await page.keyboard.press('Escape')
+      await expect(messageBox).toBeHidden()
+      await expect(archive).toBeFocused()
+
+      await requestJson(`${API_BASE_URL}/admin/v1/orders/${order.id}/archive`, {
+        method: 'POST', headers: { Authorization: `Bearer ${adminSession.token}` },
+        body: JSON.stringify({ reason: '隔离归档确认框视口验收' })
+      })
+      const archivedFilter = page.getByRole('radio', { name: '已归档', exact: true })
+      await archivedFilter.press('Space')
+      await expect(archivedFilter).toBeChecked()
+      const restore = listRow.getByRole('button', { name: '恢复', exact: true })
+      await restore.scrollIntoViewIfNeeded()
+      await restore.focus()
+      await restore.press('Enter')
+      await expect(messageBox).toContainText('恢复订单')
+      await checkPromptViewport()
+      await page.keyboard.press('Escape')
+      await expect(messageBox).toBeHidden()
+      await expect(restore).toBeFocused()
+    }
   } finally {
     await cleanupOrder(customerSession.token, order.id)
   }

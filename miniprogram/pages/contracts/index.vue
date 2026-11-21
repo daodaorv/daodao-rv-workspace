@@ -5,7 +5,7 @@
     <text v-if="message">{{ message }}</text>
     <view v-for="item in records" :key="item.id" class="contract-card">
       <text>{{ item.title }} · 第{{ item.version }}版</text>
-      <text>{{ labels[item.status] || '待核实' }} · {{ item.archiveStatus === 'archived' ? '已归档' : '待归档' }}</text>
+      <text>{{ labels[item.status] || '待核实' }} · {{ item.archiveStatus === 'archived' ? '已归档' : item.archiveStatus === 'failed' ? '归档失败，请联系工作人员核实' : '待归档' }}</text>
       <button v-if="['pending', 'signed'].includes(item.status)" @tap="sign(item.id)">阅读并本人签署</button>
     </view>
     <text v-if="!records.length && !message">暂无电子合同</text>

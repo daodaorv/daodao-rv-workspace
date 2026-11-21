@@ -132,12 +132,16 @@
         {{ payButtonText }}
       </button>
     </view>
+    <PaymentPasswordPrompt ref="paymentPasswordPrompt" />
   </view>
 </template>
 
 <script setup lang="ts">
 import { computed, onUnmounted, ref } from 'vue'
+import PaymentPasswordPrompt from '../../components/PaymentPasswordPrompt.vue'
+const paymentPasswordPrompt = ref<InstanceType<typeof PaymentPasswordPrompt> | null>(null)
 import { onLoad, onShow } from '@dcloudio/uni-app'
+import { getNativePaymentProvider, getPaymentAuthCode } from '@/utils/native-payment'
 import {
   createCampsitePayment,
   getCampsiteBookingDetail,
@@ -186,17 +190,8 @@ const COUNTDOWN_STORAGE_KEY = 'payment_countdown_'
 
 let cachedRouteParams: Record<string, any> | null = null
 const useBalance = ref(false)
-let nativePayment: 'wechat' | 'alipay' | '' = ''
-// #ifdef MP-WEIXIN
-nativePayment = 'wechat'
-// #endif
-// #ifdef MP-ALIPAY
-nativePayment = 'alipay'
-// #endif
-let defaultPayment: SelectedPaymentMethod = nativePayment
-// #ifdef MP-ALIPAY
-defaultPayment = 'alipay'
-// #endif
+const nativePayment = getNativePaymentProvider()
+const defaultPayment: SelectedPaymentMethod = nativePayment
 const selectedPayment = ref<SelectedPaymentMethod>(defaultPayment)
 const isCampsiteOrder = computed(() => orderType.value === 'campsite')
 const isTourOrder = computed(() => orderType.value === 'tour')
@@ -338,13 +333,7 @@ const queryPaymentStatus = async (paymentNo: string) => {
 const doPayment = async (paymentData: CreatePaymentParams): Promise<PayResult> => {
   if (paymentData.paymentMethod === 'wechat' || paymentData.paymentMethod === 'alipay') {
     if (paymentData.paymentMethod !== nativePayment) throw new Error('请在对应小程序内使用在线支付')
-    paymentData.authCode = await new Promise<string>((resolve, reject) => {
-      uni.login({
-        provider: paymentData.paymentMethod === 'wechat' ? 'weixin' : 'alipay',
-        success: (result: any) => result.code ? resolve(result.code) : reject(new Error('获取支付授权失败')),
-        fail: () => reject(new Error('获取支付授权失败，请重试'))
-      })
-    })
+    paymentData.authCode = await getPaymentAuthCode(paymentData.paymentMethod)
   }
   const response = isCampsiteOrder.value
     ? await createCampsitePayment(paymentData.orderNo || orderNo.value, {
@@ -362,7 +351,7 @@ const doPayment = async (paymentData: CreatePaymentParams): Promise<PayResult> =
         })).data
       : await createPayment(paymentData)
   const resolvedOrderNo = response.orderNo || paymentData.orderNo || orderNo.value
-  const resolvedPaymentMethod = response.paymentMethod || response.method || paymentData.paymentMethod
+  const resolvedPaymentMethod = response.paymentMethod || ('method' in response ? response.method : undefined) || paymentData.paymentMethod
   const resolvedAmount = Number(response.amount ?? paymentData.amount)
 
   if (response.status === 'success') {
@@ -398,7 +387,7 @@ const doPayment = async (paymentData: CreatePaymentParams): Promise<PayResult> =
       latestStatus.paymentNo,
       latestStatus.orderNo,
       Number(latestStatus.amount ?? resolvedAmount),
-      latestStatus.paymentMethod || latestStatus.method || resolvedPaymentMethod,
+      latestStatus.paymentMethod || ('method' in latestStatus ? latestStatus.method : undefined) || resolvedPaymentMethod,
       latestStatus.paidAt
     )
   }
@@ -549,7 +538,7 @@ const handlePay = async () => {
   try {
     let paymentPassword = ''
     if (useBalance.value) {
-      paymentPassword = await new Promise<string>(resolve => uni.showModal({ title: '输入支付密码', editable: true, placeholderText: '请输入6位数字支付密码', success: result => resolve(result.confirm ? String(result.content || '').trim() : '') }))
+      paymentPassword = (await paymentPasswordPrompt.value?.ask()) ?? ''
       if (!/^\d{6}$/.test(paymentPassword)) { if (paymentPassword) uni.showToast({ title: '请输入6位数字支付密码', icon: 'none' }); return }
     }
     const paymentData: CreatePaymentParams = {
@@ -621,7 +610,7 @@ const setupPayPage = (options: Record<string, any>) => {
   pageReady.value = true
 }
 
-onLoad((options: Record<string, any>) => {
+onLoad((options = {}) => {
   cachedRouteParams = options || {}
   pageDisposed = false
   completionNavigationPending = false

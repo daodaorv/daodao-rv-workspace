@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { AUTH_EXPIRED_EVENT } from '../../utils/auth-session.ts'
 import { request } from '../../utils/request.ts'
 
-const originalUni = globalThis.uni
+const originalUni: unknown = Reflect.get(globalThis, 'uni')
 
 type RequestOptions = {
   url: string
@@ -23,7 +23,7 @@ function installUniRequestMock(handler: (options: RequestOptions) => void) {
   ])
   const listeners = new Map<string, Array<(payload: unknown) => void>>()
 
-  globalThis.uni = {
+  Reflect.set(globalThis, 'uni', {
     getStorageSync(key: string) {
       return storage.get(key)
     },
@@ -44,13 +44,13 @@ function installUniRequestMock(handler: (options: RequestOptions) => void) {
     $on(event: string, listener: (payload: unknown) => void) {
       listeners.set(event, [...(listeners.get(event) ?? []), listener])
     }
-  } as typeof globalThis.uni
+  })
 
   return storage
 }
 
 test.afterEach(() => {
-  globalThis.uni = originalUni
+  Reflect.set(globalThis, 'uni', originalUni)
 })
 
 test('request clears stale auth session when backend says current account is missing', async () => {

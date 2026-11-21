@@ -17,29 +17,29 @@
 
     <el-tabs>
       <el-tab-pane label="续租审批">
-        <el-table v-loading="loading" :data="renewals" row-key="id" border empty-text="暂无续租申请">
+        <el-table :scrollbar-tabindex="0" v-loading="loading" :data="renewals" row-key="id" border empty-text="暂无续租申请">
           <el-table-column prop="extensionNo" label="续租单" min-width="140" />
           <el-table-column prop="orderNo" label="订单" min-width="150" />
           <el-table-column prop="requestedDays" label="天数" min-width="80" />
           <el-table-column prop="totalAmount" label="金额" min-width="100" />
-          <el-table-column prop="status" label="状态" min-width="130" />
+          <el-table-column label="状态" min-width="130"><template #default="{ row }">{{ getAftersaleLabel('renewal', row.status) }}</template></el-table-column>
           <el-table-column label="操作" min-width="180">
             <template #default="{ row }">
               <el-button link type="primary" @click="openAftersaleDetail('renewal', row)">详情</el-button>
               <el-button link type="primary" @click="openOrderDetail(row.orderNo)">订单详情</el-button>
-              <el-button link type="success" :disabled="!canRunAftersaleAction('orders.aftersale.renewals.review')" :loading="activeId === row.id" @click="handleRenewal(row, 'approve')">通过</el-button>
-              <el-button link type="danger" :disabled="!canRunAftersaleAction('orders.aftersale.renewals.review')" :loading="activeId === row.id" @click="handleRenewal(row, 'reject')">驳回</el-button>
+              <el-button link type="success" :disabled="!isRenewalReviewable(row.status) || !canRunAftersaleAction('orders.aftersale.renewals.review')" :loading="activeId === row.id" @click="handleRenewal(row, 'approve')">通过</el-button>
+              <el-button link type="danger" :disabled="!isRenewalReviewable(row.status) || !canRunAftersaleAction('orders.aftersale.renewals.review')" :loading="activeId === row.id" @click="handleRenewal(row, 'reject')">驳回</el-button>
             </template>
           </el-table-column>
         </el-table>
       </el-tab-pane>
 
       <el-tab-pane label="异常单处理">
-        <el-table v-loading="loading" :data="incidents" row-key="id" border empty-text="暂无异常单">
+        <el-table :scrollbar-tabindex="0" v-loading="loading" :data="incidents" row-key="id" border empty-text="暂无异常单">
           <el-table-column prop="reportNo" label="异常单" min-width="140" />
           <el-table-column prop="orderNo" label="订单" min-width="150" />
-          <el-table-column prop="reportType" label="类型" min-width="100" />
-          <el-table-column prop="status" label="状态" min-width="120" />
+          <el-table-column label="类型" min-width="100"><template #default="{ row }">{{ getAftersaleLabel('reportType', row.reportType) }}</template></el-table-column>
+          <el-table-column label="状态" min-width="120"><template #default="{ row }">{{ getAftersaleLabel('incident', row.status) }}</template></el-table-column>
           <el-table-column prop="description" label="描述" min-width="220" />
           <el-table-column label="理赔/供应商" min-width="280">
             <template #default="{ row }">
@@ -50,31 +50,42 @@
             <template #default="{ row }">
               <el-button link type="primary" @click="openAftersaleDetail('incident', row)">详情</el-button>
               <el-button link type="primary" @click="openOrderDetail(row.orderNo)">订单详情</el-button>
-              <el-button link type="primary" :disabled="!canRunAftersaleAction('orders.aftersale.incidents.handle')" :loading="activeId === row.id" @click="handleIncident(row, 'processing', true)">派发跟进</el-button>
-              <el-button link type="warning" :disabled="!canRunAftersaleAction('orders.aftersale.work_orders.create')" :loading="activeId === row.id" @click="openIncidentWorkOrder(row, 'repair')">维修工单</el-button>
-              <el-button link type="warning" :disabled="!canRunAftersaleAction('orders.aftersale.work_orders.create')" :loading="activeId === row.id" @click="openIncidentWorkOrder(row, 'cleaning')">清洁工单</el-button>
-              <el-button link type="warning" :disabled="!canRunAftersaleAction('orders.aftersale.work_orders.create')" :loading="activeId === row.id" @click="openIncidentWorkOrder(row, 'maintenance')">整备工单</el-button>
+              <el-button link type="primary" :disabled="!canChangeIncidentStatus(row.status) || row.status === 'processing' || !canRunAftersaleAction('orders.aftersale.incidents.handle')" :loading="activeId === row.id" @click="handleIncident(row, 'processing', true)">派发跟进</el-button>
+              <el-button link type="warning" :disabled="!canChangeIncidentStatus(row.status) || !canRunAftersaleAction('orders.aftersale.work_orders.create')" :loading="activeId === row.id" @click="openIncidentWorkOrder(row, 'repair')">维修工单</el-button>
+              <el-button link type="warning" :disabled="!canChangeIncidentStatus(row.status) || !canRunAftersaleAction('orders.aftersale.work_orders.create')" :loading="activeId === row.id" @click="openIncidentWorkOrder(row, 'cleaning')">清洁工单</el-button>
+              <el-button link type="warning" :disabled="!canChangeIncidentStatus(row.status) || !canRunAftersaleAction('orders.aftersale.work_orders.create')" :loading="activeId === row.id" @click="openIncidentWorkOrder(row, 'maintenance')">整备工单</el-button>
               <el-button link type="primary" :disabled="!canRunAftersaleAction('orders.aftersale.resolutions.manage')" :loading="activeId === row.id" @click="openResolutionDrawer(row)">理赔/赔付</el-button>
               <el-button link type="primary" :disabled="!canRunAftersaleAction('orders.aftersale.expenses.create')" :loading="activeId === row.id" @click="openExpenseDrawer(row)">费用凭证</el-button>
-              <el-button link type="success" :disabled="!canRunAftersaleAction('orders.aftersale.incidents.handle')" :loading="activeId === row.id" @click="handleIncident(row, 'resolved', false)">标记解决</el-button>
-              <el-button link type="danger" :disabled="!canRunAftersaleAction('orders.aftersale.incidents.handle')" :loading="activeId === row.id" @click="handleIncident(row, 'rejected', false)">驳回</el-button>
+              <el-button link type="success" :disabled="!canChangeIncidentStatus(row.status) || row.status === 'resolved' || !canRunAftersaleAction('orders.aftersale.incidents.handle')" :loading="activeId === row.id" @click="handleIncident(row, 'resolved', false)">标记解决</el-button>
+              <el-button link type="danger" :disabled="!canChangeIncidentStatus(row.status) || row.status === 'rejected' || !canRunAftersaleAction('orders.aftersale.incidents.handle')" :loading="activeId === row.id" @click="handleIncident(row, 'rejected', false)">驳回</el-button>
             </template>
           </el-table-column>
         </el-table>
       </el-tab-pane>
 
       <el-tab-pane label="理赔/赔付台账">
-        <el-table v-loading="loading" :data="resolutions" row-key="id" border empty-text="暂无理赔/赔付台账">
+        <el-table :scrollbar-tabindex="0" v-loading="loading" :data="resolutions" row-key="id" border empty-text="暂无理赔/赔付台账">
           <el-table-column prop="resolutionNo" label="台账号" min-width="150" />
           <el-table-column prop="reportNo" label="异常单" min-width="140" />
           <el-table-column prop="orderNo" label="订单" min-width="150" />
-          <el-table-column prop="responsibility" label="责任" min-width="110" />
-          <el-table-column prop="claimStatus" label="理赔状态" min-width="120" />
+          <el-table-column label="责任" min-width="110">
+            <template #default="{ row }">{{ getOwnAftersaleLabel(responsibilityLabels, row.responsibility, '未识别责任') }}</template>
+          </el-table-column>
+          <el-table-column label="理赔状态" min-width="120">
+            <template #default="{ row }">{{ getOwnAftersaleLabel(claimStatusLabels, row.claimStatus, '未知状态') }}</template>
+          </el-table-column>
           <el-table-column prop="claimAmount" label="理赔金额" min-width="110" />
           <el-table-column prop="approvedClaimAmount" label="核赔金额" min-width="110" />
-          <el-table-column prop="compensationType" label="赔付方式" min-width="120" />
+          <el-table-column label="赔付方式" min-width="120">
+            <template #default="{ row }">{{ getOwnAftersaleLabel(compensationTypeLabels, row.compensationType, '未识别赔付方式') }}</template>
+          </el-table-column>
           <el-table-column prop="compensationAmount" label="赔付金额" min-width="110" />
-          <el-table-column prop="deductGuaranteeAmount" label="拟扣保证金" min-width="120" />
+          <el-table-column label="拟扣保证金" min-width="180">
+            <template #default="{ row }">
+              {{ row.deductGuaranteeAmount }}
+              <el-tag v-if="isResolutionAgreementOverdue(row)" type="warning">签署逾期，待人工确认</el-tag>
+            </template>
+          </el-table-column>
           <el-table-column label="渠道回调" min-width="260">
             <template #default="{ row }">
               <div class="channel-status">
@@ -88,32 +99,37 @@
               </div>
             </template>
           </el-table-column>
-          <el-table-column prop="status" label="状态" min-width="110" />
+          <el-table-column label="状态" min-width="110">
+            <template #default="{ row }">{{ formatResolutionStatus(row) }}</template>
+          </el-table-column>
           <el-table-column label="操作" min-width="180">
             <template #default="{ row }">
-              <el-button link type="primary" @click="openAftersaleDetail('resolution', row)">详情</el-button>
-              <el-button link type="primary" @click="openOrderDetail(row.orderNo)">订单详情</el-button>
-              <el-button link type="primary" :disabled="isResolutionClosed(row) || !canRunAftersaleAction('orders.aftersale.resolutions.manage')" :loading="activeId === row.id" @click="handleResolutionStatus(row, 'confirmed')">确认</el-button>
-              <el-button link type="success" :disabled="isResolutionClosed(row) || !canRunAftersaleAction('orders.aftersale.resolutions.manage')" :loading="activeId === row.id" @click="handleResolutionStatus(row, 'settled')">确认执行</el-button>
-              <el-button link type="warning" :disabled="isResolutionClosed(row) || row.claimStatus === 'not_required' || !canRunAftersaleAction('orders.aftersale.claim_callbacks.submit')" :loading="activeId === row.id" @click="openResolutionClaimCallbackDrawer(row)">理赔回调</el-button>
-              <el-button link type="danger" :disabled="isResolutionClosed(row) || !canRunAftersaleAction('orders.aftersale.resolutions.manage')" :loading="activeId === row.id" @click="handleResolutionStatus(row, 'cancelled')">取消</el-button>
+              <div class="resolution-row-actions">
+                <el-button link type="primary" @click="openAftersaleDetail('resolution', row)">详情</el-button>
+                <el-button link type="primary" @click="openOrderDetail(row.orderNo)">订单详情</el-button>
+                <el-button link type="primary" :disabled="!isIncidentResolutionMutable(row.status) || row.hasIssuedTopUp || !canRunAftersaleAction('orders.aftersale.resolutions.manage')" :loading="activeId === row.id" @click="handleResolutionStatus(row, 'confirmed')">确认</el-button>
+                <el-button link type="success" :disabled="!isIncidentResolutionMutable(row.status) || row.hasIssuedTopUp || !canRunAftersaleAction('orders.aftersale.resolutions.manage')" :loading="activeId === row.id" @click="handleResolutionStatus(row, 'settled')">确认执行</el-button>
+                <el-button link type="warning" :disabled="!isIncidentResolutionMutable(row.status) || row.claimStatus === 'not_required' || row.claimAmount <= 0 || !canRunAftersaleAction('orders.aftersale.claim_callbacks.submit')" :loading="activeId === row.id" @click="openResolutionClaimCallbackDrawer(row)">理赔回调</el-button>
+                <el-button v-if="row.status === 'settled'" link type="primary" :disabled="!canRunAftersaleAction('orders.aftersale.resolutions.manage')" @click="correctionResolutionId = row.id">更正退款</el-button>
+                <el-button link type="danger" :disabled="!isIncidentResolutionMutable(row.status) || row.hasIssuedTopUp || !canRunAftersaleAction('orders.aftersale.resolutions.manage')" :loading="activeId === row.id" @click="handleResolutionStatus(row, 'cancelled')">取消</el-button>
+              </div>
             </template>
           </el-table-column>
         </el-table>
       </el-tab-pane>
 
       <el-tab-pane label="费用凭证审核">
-        <el-table v-loading="loading" :data="expenses" row-key="id" border empty-text="暂无费用凭证">
+        <el-table :scrollbar-tabindex="0" v-loading="loading" :data="expenses" row-key="id" border empty-text="暂无费用凭证">
           <el-table-column prop="expenseNo" label="凭证号" min-width="150" />
           <el-table-column prop="reportNo" label="异常单" min-width="140" />
           <el-table-column prop="orderNo" label="订单" min-width="150" />
-          <el-table-column prop="expenseType" label="类型" min-width="130" />
+          <el-table-column label="类型" min-width="130"><template #default="{ row }">{{ getAftersaleLabel('expenseType', row.expenseType) }}</template></el-table-column>
           <el-table-column prop="vendorName" label="供应商" min-width="150" />
           <el-table-column prop="invoiceNo" label="发票号" min-width="140" />
           <el-table-column prop="amount" label="金额" min-width="110" />
           <el-table-column prop="taxAmount" label="税额" min-width="110" />
-          <el-table-column prop="status" label="状态" min-width="110" />
-          <el-table-column prop="taxValidationStatus" label="税票校验" min-width="120" />
+          <el-table-column label="状态" min-width="110"><template #default="{ row }">{{ getAftersaleLabel('expense', row.status) }}</template></el-table-column>
+          <el-table-column label="税票校验" min-width="120"><template #default="{ row }">{{ getAftersaleLabel('taxValidation', row.taxValidationStatus) }}</template></el-table-column>
           <el-table-column label="操作" min-width="320">
             <template #default="{ row }">
               <el-button link type="primary" @click="openAftersaleDetail('expense', row)">详情</el-button>
@@ -130,7 +146,7 @@
       </el-tab-pane>
 
       <el-tab-pane label="供应商结算台账">
-        <el-table v-loading="loading" :data="vendorSettlements" row-key="id" border empty-text="暂无供应商结算台账">
+        <el-table :scrollbar-tabindex="0" v-loading="loading" :data="vendorSettlements" row-key="id" border empty-text="暂无供应商结算台账">
           <el-table-column prop="settlementNo" label="结算单" min-width="150" />
           <el-table-column prop="expenseNo" label="凭证号" min-width="150" />
           <el-table-column prop="orderNo" label="订单" min-width="150" />
@@ -139,9 +155,11 @@
           <el-table-column prop="payableAmount" label="应付金额" min-width="110" />
           <el-table-column prop="taxAmount" label="税额" min-width="110" />
           <el-table-column prop="plannedPayAt" label="计划付款" min-width="180" />
-          <el-table-column prop="status" label="状态" min-width="110" />
+          <el-table-column label="状态" min-width="110">
+            <template #default="{ row }">{{ vendorSettlementStatusLabels.get(row.status) ?? '未知状态' }}</template>
+          </el-table-column>
           <el-table-column prop="paidAmount" label="实付金额" min-width="110" />
-          <el-table-column prop="paymentMethod" label="付款方式" min-width="120" />
+          <el-table-column label="付款方式" min-width="120"><template #default="{ row }">{{ getAftersaleLabel('paymentMethod', row.paymentMethod) }}</template></el-table-column>
           <el-table-column prop="paymentReferenceNo" label="付款流水" min-width="160" />
           <el-table-column prop="paidAt" label="付款时间" min-width="180" />
           <el-table-column label="渠道状态" min-width="300">
@@ -165,14 +183,15 @@
               <el-button link type="success" :disabled="row.status !== 'confirmed' || !canRunAftersaleAction('orders.aftersale.vendor_payments.proof')" :loading="activeId === row.id" @click="openVendorPaymentProofDrawer(row)">登记付款</el-button>
               <el-button link type="warning" :disabled="row.status !== 'confirmed' || !canRunAftersaleAction('orders.aftersale.vendor_payments.callback')" :loading="activeId === row.id" @click="openVendorPaymentCallbackDrawer(row)">渠道回调</el-button>
               <el-button link type="danger" :disabled="!canRetryChannelCallback(row) || !canRunAftersaleAction('orders.aftersale.vendor_payments.callback')" :loading="activeId === row.channelCallback?.jobId" @click="retryVendorPaymentChannelCallback(row)">失败重试</el-button>
-              <el-button link type="danger" :disabled="isVendorSettlementClosed(row) || !canRunAftersaleAction('orders.aftersale.vendor_settlements.manage')" :loading="activeId === row.id" @click="handleVendorSettlementStatus(row, 'cancelled')">取消</el-button>
+              <el-button link type="danger" :disabled="!canChangeIncidentVendorSettlementStatus(row.status) || !canRunAftersaleAction('orders.aftersale.vendor_settlements.manage')" :loading="activeId === row.id" @click="handleVendorSettlementStatus(row, 'cancelled')">取消</el-button>
             </template>
           </el-table-column>
         </el-table>
       </el-tab-pane>
     </el-tabs>
 
-    <el-drawer v-model="aftersaleDetailDrawerVisible" :title="aftersaleDetailTitle" size="560px">
+    <RentalIncidentCorrectionDrawer :resolution-id="correctionResolutionId" :can-review="canRunAftersaleAction('finance.refunds.review')" @close="correctionResolutionId = undefined" />
+    <el-drawer v-model="aftersaleDetailDrawerVisible" :title="aftersaleDetailTitle" size="min(100%, 560px)">
       <div v-if="selectedAftersaleDetail" class="detail-stack">
         <div class="detail-actions">
           <el-button type="primary" :disabled="!selectedAftersaleOrderNo" @click="openSelectedAftersaleOrderDetail">
@@ -212,7 +231,7 @@
       </div>
     </el-drawer>
 
-    <el-drawer v-model="incidentCreateDrawerVisible" title="新建异常单" size="420px">
+    <el-drawer v-model="incidentCreateDrawerVisible" title="新建异常单" size="min(100%, 420px)">
       <el-form label-position="top">
         <el-form-item label="订单号或订单 ID">
           <el-input v-model="incidentCreateForm.orderIdOrOrderNo" placeholder="输入订单号或订单 ID" />
@@ -251,7 +270,7 @@
       </el-form>
     </el-drawer>
 
-    <el-drawer v-model="workOrderDrawerVisible" title="异常工单处理" size="420px">
+    <el-drawer v-model="workOrderDrawerVisible" title="异常工单处理" size="min(100%, 420px)">
       <el-form label-position="top">
         <el-form-item label="工单类型">
           <el-select v-model="incidentWorkOrderForm.taskType">
@@ -312,26 +331,16 @@
       </el-form>
     </el-drawer>
 
-    <el-drawer v-model="resolutionDrawerVisible" title="理赔/赔付处理方案" size="460px">
+    <el-drawer v-model="resolutionDrawerVisible" title="理赔/赔付处理方案" size="min(100%, 460px)">
       <el-form label-position="top">
         <el-form-item label="责任判断">
           <el-select v-model="resolutionForm.responsibility">
-            <el-option label="客户责任" value="customer" />
-            <el-option label="平台责任" value="platform" />
-            <el-option label="车主责任" value="vehicle_owner" />
-            <el-option label="第三方责任" value="third_party" />
-            <el-option label="共同责任" value="shared" />
-            <el-option label="待确认" value="unknown" />
+            <el-option v-for="(label, value) in responsibilityLabels" :key="value" :label="label" :value="value" />
           </el-select>
         </el-form-item>
         <el-form-item label="理赔状态">
           <el-select v-model="resolutionForm.claimStatus">
-            <el-option label="无需理赔" value="not_required" />
-            <el-option label="待提交" value="pending" />
-            <el-option label="已提交" value="submitted" />
-            <el-option label="已核赔" value="approved" />
-            <el-option label="已拒赔" value="rejected" />
-            <el-option label="已结清" value="settled" />
+            <el-option v-for="(label, value) in claimStatusLabels" :key="value" :label="label" :value="value" />
           </el-select>
         </el-form-item>
         <el-form-item label="理赔金额">
@@ -342,11 +351,7 @@
         </el-form-item>
         <el-form-item label="客户赔付方式">
           <el-select v-model="resolutionForm.compensationType">
-            <el-option label="无" value="none" />
-            <el-option label="退款" value="refund" />
-            <el-option label="优惠券" value="coupon" />
-            <el-option label="钱包补偿" value="wallet_credit" />
-            <el-option label="线下处理" value="offline" />
+            <el-option v-for="(label, value) in compensationTypeLabels" :key="value" :label="label" :value="value" />
           </el-select>
         </el-form-item>
         <el-form-item label="客户赔付金额">
@@ -381,7 +386,7 @@
       </el-form>
     </el-drawer>
 
-    <el-drawer v-model="expenseDrawerVisible" title="费用凭证" size="460px">
+    <el-drawer v-model="expenseDrawerVisible" title="费用凭证" size="min(100%, 460px)">
       <el-form label-position="top">
         <el-form-item label="凭证类型">
           <el-select v-model="expenseForm.expenseType">
@@ -428,7 +433,7 @@
       </el-form>
     </el-drawer>
 
-    <el-drawer v-model="vendorSettlementDrawerVisible" title="供应商应付结算" size="460px">
+    <el-drawer v-model="vendorSettlementDrawerVisible" title="供应商应付结算" size="min(100%, 460px)">
       <el-form label-position="top">
         <el-form-item label="应付金额">
           <el-input-number v-model="vendorSettlementForm.payableAmount" :min="0" :precision="2" />
@@ -476,7 +481,7 @@
       </el-form>
     </el-drawer>
 
-    <el-drawer v-model="vendorPaymentProofDrawerVisible" title="供应商付款凭证" size="460px">
+    <el-drawer v-model="vendorPaymentProofDrawerVisible" title="供应商付款凭证" size="min(100%, 460px)">
       <el-form label-position="top">
         <el-form-item label="实付金额">
           <el-input-number v-model="vendorPaymentProofForm.paidAmount" :min="0" :precision="2" />
@@ -511,7 +516,7 @@
       </el-form>
     </el-drawer>
 
-    <el-drawer v-model="resolutionClaimCallbackDrawerVisible" title="保险理赔回调" size="460px">
+    <el-drawer v-model="resolutionClaimCallbackDrawerVisible" title="保险理赔回调" size="min(100%, 460px)">
       <el-form label-position="top">
         <el-form-item label="回调渠道">
           <el-input v-model="resolutionClaimCallbackForm.channel" />
@@ -555,7 +560,7 @@
       </el-form>
     </el-drawer>
 
-    <el-drawer v-model="vendorPaymentCallbackDrawerVisible" title="供应商付款渠道回调" size="460px">
+    <el-drawer v-model="vendorPaymentCallbackDrawerVisible" title="供应商付款渠道回调" size="min(100%, 460px)">
       <el-form label-position="top">
         <el-form-item label="实付金额">
           <el-input-number v-model="vendorPaymentCallbackForm.paidAmount" :min="0" :precision="2" />
@@ -611,6 +616,8 @@
 </template>
 
 <script setup lang="ts">
+import { getAftersaleLabel } from '../aftersale-labels'
+import RentalIncidentCorrectionDrawer from './RentalIncidentCorrectionDrawer.vue'
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
@@ -625,6 +632,7 @@ import {
   ElInput,
   ElInputNumber,
   ElMessage,
+  ElMessageBox,
   ElOption,
   ElSelect,
   ElTabPane,
@@ -672,16 +680,20 @@ import {
   buildIncidentResolutionClaimCallbackPlan,
   buildIncidentResolutionCreatePlan,
   buildIncidentResolutionStatusPlan,
+  isIncidentResolutionMutable,
   buildIncidentReconciliationExportPlan,
   buildIncidentVendorSettlementCreatePlan,
   buildIncidentVendorSettlementPaymentCallbackPlan,
   buildIncidentVendorSettlementPaymentProofPlan,
   buildIncidentVendorSettlementStatusPlan,
+  canChangeIncidentVendorSettlementStatus,
   buildIncidentWorkOrderDraft,
   buildIncidentWorkOrderPlan,
   buildIncidentStatusPlan,
+  canChangeIncidentStatus,
   buildAftersaleDetailTitle,
   buildRenewalReviewPlan,
+  isRenewalReviewable,
   evaluateAftersaleLoad,
   getAftersaleDetailOrderNo,
   getIncidentCollaborationSummaryText,
@@ -691,6 +703,7 @@ import {
   normalizeIncidentResolutionListPayload,
   normalizeIncidentVendorSettlementListPayload,
   normalizeRenewalListPayload,
+  isResolutionAgreementOverdue,
   type AftersaleDetailKind,
   type AftersaleDetailRecord
 } from '../aftersale-page-logic'
@@ -716,6 +729,7 @@ const vendorSettlementPagination = ref({ current: 1, pageSize: 20, total: 0, pag
 const incidentCreateDrawerVisible = ref(false)
 const workOrderDrawerVisible = ref(false)
 const resolutionDrawerVisible = ref(false)
+const correctionResolutionId = ref<string>()
 const expenseDrawerVisible = ref(false)
 const vendorSettlementDrawerVisible = ref(false)
 const vendorPaymentProofDrawerVisible = ref(false)
@@ -761,6 +775,40 @@ const incidentWorkOrderForm = ref({
     attachments: [] as string[]
   }
 })
+const vendorSettlementStatusLabels = new Map([
+  ['pending', '待确认'],
+  ['confirmed', '已确认'],
+  ['paid', '已付款'],
+  ['cancelled', '已取消']
+])
+
+function getOwnAftersaleLabel(labels: Record<string, string>, code: string, fallback: string) {
+  return Object.hasOwn(labels, code) ? labels[code] ?? fallback : fallback
+}
+
+const responsibilityLabels: Record<string, string> = {
+  customer: '客户责任', platform: '平台责任', vehicle_owner: '车主责任',
+  third_party: '第三方责任', shared: '共同责任', unknown: '待确认'
+}
+const compensationTypeLabels: Record<string, string> = {
+  none: '无', refund: '退款', coupon: '优惠券', wallet_credit: '钱包补偿', offline: '线下处理'
+}
+const resolutionStatusLabels: Record<string, string> = {
+  draft: '草稿', confirmed: '已确认', settled: '已结清', cancelled: '已取消'
+}
+function formatResolutionStatus(resolution: AdminIncidentResolutionRecord) {
+  if (resolution.status === 'confirmed' && resolution.hasIssuedTopUp) return '待补款'
+  return getOwnAftersaleLabel(resolutionStatusLabels, resolution.status, '未知状态')
+}
+const claimStatusLabels: Record<string, string> = {
+  not_required: '无需理赔',
+  pending: '待提交',
+  submitted: '已提交',
+  approved: '已核赔',
+  rejected: '已拒赔',
+  settled: '已结清'
+}
+
 const resolutionForm = ref({
   responsibility: 'unknown',
   claimStatus: 'not_required',
@@ -906,7 +954,7 @@ function formatLooseName(value: unknown, keys: string[]) {
 function buildAftersaleDetailRows(kind: AftersaleDetailKind, record: AftersaleDetailRecord) {
   const commonRows = [
     { label: '订单号', value: formatDetailValue(getAftersaleDetailOrderNo(record)) },
-    { label: '当前状态', value: formatDetailValue(record.status) },
+    { label: '当前状态', value: getAftersaleLabel(kind, record.status) },
     { label: '创建时间', value: formatDetailTime(record.createdAt) },
     { label: '更新时间', value: formatDetailTime(record.updatedAt) }
   ]
@@ -933,7 +981,7 @@ function buildAftersaleDetailRows(kind: AftersaleDetailKind, record: AftersaleDe
     return [
       { label: '异常单号', value: formatDetailValue(incident.reportNo) },
       ...commonRows,
-      { label: '异常类型', value: formatDetailValue(incident.reportType) },
+      { label: '异常类型', value: getAftersaleLabel('reportType', incident.reportType) },
       { label: '联系电话', value: formatDetailValue(incident.contactPhone) },
       { label: '位置', value: formatLooseName(incident.location, ['address', 'latitude', 'longitude']) },
       { label: '客户', value: formatLooseName(incident.customer, ['name', 'nickname', 'phone']) },
@@ -948,13 +996,14 @@ function buildAftersaleDetailRows(kind: AftersaleDetailKind, record: AftersaleDe
       { label: '台账号', value: formatDetailValue(resolution.resolutionNo) },
       { label: '异常单号', value: formatDetailValue(resolution.reportNo) },
       ...commonRows,
-      { label: '责任归属', value: formatDetailValue(resolution.responsibility) },
-      { label: '理赔状态', value: formatDetailValue(resolution.claimStatus) },
+      { label: '责任归属', value: getOwnAftersaleLabel(responsibilityLabels, resolution.responsibility, '未识别责任') },
+      { label: '理赔状态', value: getOwnAftersaleLabel(claimStatusLabels, resolution.claimStatus, '未知状态') },
       { label: '理赔金额', value: formatDetailAmount(resolution.claimAmount) },
       { label: '核赔金额', value: formatDetailAmount(resolution.approvedClaimAmount) },
-      { label: '赔付方式', value: formatDetailValue(resolution.compensationType) },
+      { label: '赔付方式', value: getOwnAftersaleLabel(compensationTypeLabels, resolution.compensationType, '未识别赔付方式') },
       { label: '赔付金额', value: formatDetailAmount(resolution.compensationAmount) },
       { label: '扣保证金', value: formatDetailAmount(resolution.deductGuaranteeAmount) },
+      { label: '结算状态', value: formatResolutionStatus(resolution) },
       { label: '结清时间', value: formatDetailTime(resolution.settledAt) }
     ]
   }
@@ -965,12 +1014,12 @@ function buildAftersaleDetailRows(kind: AftersaleDetailKind, record: AftersaleDe
       { label: '凭证号', value: formatDetailValue(expense.expenseNo) },
       { label: '异常单号', value: formatDetailValue(expense.reportNo) },
       ...commonRows,
-      { label: '费用类型', value: formatDetailValue(expense.expenseType) },
+      { label: '费用类型', value: getAftersaleLabel('expenseType', expense.expenseType) },
       { label: '供应商', value: formatDetailValue(expense.vendorName) },
       { label: '发票号', value: formatDetailValue(expense.invoiceNo) },
       { label: '费用金额', value: formatDetailAmount(expense.amount) },
       { label: '税额', value: formatDetailAmount(expense.taxAmount) },
-      { label: '税票校验', value: formatDetailValue(expense.taxValidationStatus) },
+      { label: '税票校验', value: getAftersaleLabel('taxValidation', expense.taxValidationStatus) },
       { label: '审核备注', value: formatDetailValue(expense.reviewRemark) }
     ]
   }
@@ -984,7 +1033,7 @@ function buildAftersaleDetailRows(kind: AftersaleDetailKind, record: AftersaleDe
     { label: '供应商', value: formatDetailValue(settlement.vendorName) },
     { label: '应付金额', value: formatDetailAmount(settlement.payableAmount) },
     { label: '实付金额', value: formatDetailAmount(settlement.paidAmount) },
-    { label: '付款方式', value: formatDetailValue(settlement.paymentMethod) },
+    { label: '付款方式', value: getAftersaleLabel('paymentMethod', settlement.paymentMethod) },
     { label: '付款流水', value: formatDetailValue(settlement.paymentReferenceNo) },
     { label: '付款时间', value: formatDetailTime(settlement.paidAt) },
     { label: '计划付款', value: formatDetailTime(settlement.plannedPayAt) },
@@ -1272,10 +1321,6 @@ async function submitVendorSettlement() {
   }
 }
 
-function isVendorSettlementClosed(settlement: AdminIncidentVendorSettlementRecord) {
-  return settlement.status === 'paid' || settlement.status === 'cancelled'
-}
-
 function openVendorPaymentProofDrawer(settlement: AdminIncidentVendorSettlementRecord) {
   if (!canRunAftersaleAction('orders.aftersale.vendor_payments.proof')) {
     ElMessage.warning('缺少供应商付款登记权限')
@@ -1454,6 +1499,7 @@ function canRetryChannelCallback(settlement: AdminIncidentVendorSettlementRecord
   const callback = settlement.channelCallback
   return Boolean(
     callback?.jobId &&
+    callback.signatureStatus === 'verified' &&
     (callback.processingStatus === 'failed' || callback.processingStatus === 'retry_scheduled')
   )
 }
@@ -1465,8 +1511,8 @@ async function retryVendorPaymentChannelCallback(settlement: AdminIncidentVendor
   }
 
   const jobId = settlement.channelCallback?.jobId || ''
-  if (!jobId) {
-    ElMessage.warning('当前结算单暂无可重试的渠道回调任务')
+  if (!jobId || !canRetryChannelCallback(settlement)) {
+    ElMessage.warning('仅已验签且待重试的供应商付款回调可重试')
     return
   }
 
@@ -1490,7 +1536,7 @@ async function handleVendorSettlementStatus(
     activeId: activeId.value,
     settlement,
     status,
-    remark: `供应商结算状态更新为 ${status}`,
+    remark: `供应商结算状态更新为${vendorSettlementStatusLabels.get(status)}`,
     permissionSet: authStore.permissionSet
   })
   if (plan.status !== 'ready') {
@@ -1773,10 +1819,6 @@ async function submitResolution() {
   }
 }
 
-function isResolutionClosed(resolution: AdminIncidentResolutionRecord) {
-  return resolution.status === 'settled' || resolution.status === 'cancelled'
-}
-
 function openResolutionClaimCallbackDrawer(resolution: AdminIncidentResolutionRecord) {
   if (!canRunAftersaleAction('orders.aftersale.claim_callbacks.submit')) {
     ElMessage.warning('缺少理赔回调登记权限')
@@ -1807,7 +1849,7 @@ async function handleResolutionStatus(
     activeId: activeId.value,
     resolution,
     status,
-    remark: `理赔赔付状态更新为 ${status}`,
+    remark: `理赔赔付状态更新为${resolutionStatusLabels[status]}`,
     permissionSet: authStore.permissionSet
   })
   if (plan.status !== 'ready') {
@@ -1817,6 +1859,27 @@ async function handleResolutionStatus(
 
   activeId.value = plan.resolutionId
   try {
+    if (status === 'settled') {
+      const cap = resolution.approvedClaimAmount > 0 ? resolution.approvedClaimAmount : resolution.claimAmount
+      const adjustment = await ElMessageBox.prompt(`责任金额上限：${cap.toFixed(2)} 元`, '确认拟扣保证金', {
+        inputValue: resolution.deductGuaranteeAmount.toFixed(2),
+        inputValidator: value => /^\d+(\.\d{1,2})?$/.test(value.trim()) && Number(value) <= cap || '请输入上限内的金额，最多两位小数',
+        confirmButtonText: '继续',
+        cancelButtonText: '取消'
+      }).catch(() => null)
+      if (!adjustment) return
+      const amount = Number(adjustment.value)
+      if (amount !== resolution.deductGuaranteeAmount) {
+        const reason = await ElMessageBox.prompt('调整后将按新金额执行结算', '填写调整原因', {
+          inputValidator: value => (value.trim().length > 0 && value.trim().length <= 300) || '请输入 1 至 300 字的调整原因',
+          confirmButtonText: '确认执行',
+          cancelButtonText: '取消'
+        }).catch(() => null)
+        if (!reason) return
+        plan.payload.deductGuaranteeAmount = amount
+        plan.payload.remark = reason.value.trim()
+      }
+    }
     await updateAdminIncidentResolutionStatus(plan.payload)
     ElMessage.success('理赔/赔付台账状态已更新')
     await loadAll()
@@ -1868,15 +1931,49 @@ onMounted(loadAll)
 </script>
 
 <style scoped>
+:deep(.el-table__body-wrapper .el-scrollbar__wrap:focus-visible) {
+  outline: 2px solid var(--el-color-primary);
+  outline-offset: -2px;
+}
+.resolution-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+
+.resolution-row-actions :deep(.el-button + .el-button) {
+  margin-left: 0;
+}
+
 .page,
 .toolbar {
   display: grid;
   gap: 16px;
 }
 
+.page {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.page :deep(.el-table) {
+  min-width: 0;
+  width: 100%;
+}
+
 .toolbar {
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: end;
+}
+
+@media (max-width: 720px) {
+  .toolbar {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .toolbar-actions {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
 }
 
 .eyebrow {
@@ -1897,8 +1994,13 @@ onMounted(loadAll)
 
 .drawer-actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 12px;
+}
+
+.drawer-actions :deep(.el-button + .el-button) {
+  margin-left: 0;
 }
 
 .detail-stack,

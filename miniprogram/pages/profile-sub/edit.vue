@@ -49,21 +49,6 @@
 			</view>
 			
 			<!-- 生日 -->
-			<view class="form-item">
-				<text class="label">生日</text>
-				<picker 
-					class="picker-box" 
-					mode="date" 
-					:value="userInfo.birthday" 
-					@change="onBirthdayChange"
-				>
-					<view class="picker-value">
-						<text v-if="userInfo.birthday">{{ userInfo.birthday }}</text>
-						<text v-else class="placeholder">请选择生日</text>
-						<u-icon name="arrow-right" size="14" color="#CCC"></u-icon>
-					</view>
-				</picker>
-			</view>
 		</view>
 		
 		<view class="btn-box">
@@ -89,8 +74,7 @@ const userInfo = ref({
 	avatarAssetId: '',
 	nickname: '',
 	gender: '',
-	mobile: '',
-	birthday: ''
+	mobile: ''
 });
 
 const genderIndex = computed(() => {
@@ -120,10 +104,6 @@ const chooseAvatar = () => {
 
 const onGenderChange = (e: any) => {
 	userInfo.value.gender = genderOptions[e.detail.value];
-};
-
-const onBirthdayChange = (e: any) => {
-	userInfo.value.birthday = e.detail.value;
 };
 
 const handleSave = async () => {
@@ -172,8 +152,7 @@ onLoad(() => {
 			avatarAssetId: userStore.userInfo.avatarAssetId || '',
 			nickname: userStore.userInfo.nickname || '',
 			gender: userStore.userInfo.gender ? genderOptions[userStore.userInfo.gender] : '',
-			mobile: userStore.userInfo.phone || '',
-			birthday: userStore.userInfo.birthday || ''
+			mobile: userStore.userInfo.phone || ''
 		};
 		logger.debug('[编辑资料] 加载用户信息:', userInfo.value);
 	}

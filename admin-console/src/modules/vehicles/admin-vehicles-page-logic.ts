@@ -261,7 +261,11 @@ export function normalizeAdminVehiclePayload(value: unknown): AdminVehicleRecord
     images: Array.isArray(source.images) ? source.images : [],
     features: Array.isArray(source.features) ? source.features : [],
     parameters: isRecord(source.parameters) ? source.parameters : {},
-    dimensions: dimensionsToMeters(source.dimensions),
+    dimensions: isRecord(source.dimensions) ? {
+      lengthMm: normalizeOptionalNumber(source.dimensions.lengthMm),
+      widthMm: normalizeOptionalNumber(source.dimensions.widthMm),
+      heightMm: normalizeOptionalNumber(source.dimensions.heightMm)
+    } : {},
     tags: Array.isArray(source.tags) ? source.tags : [],
     licensePlate: normalizeString(source.licensePlate) || null,
     businessForms: Array.isArray(source.businessForms) ? source.businessForms.filter((v): v is string => typeof v === 'string') : [],

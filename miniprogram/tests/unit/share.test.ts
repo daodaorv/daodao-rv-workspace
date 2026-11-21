@@ -6,7 +6,7 @@ import { runInNewContext } from 'node:vm'
 
 import { shareApi } from '../../api/share.ts'
 
-const originalUni = globalThis.uni
+const originalUni: unknown = Reflect.get(globalThis, 'uni')
 
 function createPosterFlow(loggedIn: boolean, failure?: unknown) {
   const redirects: string[] = []
@@ -82,7 +82,7 @@ type RequestOptions = {
 
 function installUniRequestMock(handler: (options: RequestOptions) => void) {
   const storage = new Map<string, unknown>()
-  globalThis.uni = {
+  Reflect.set(globalThis, 'uni', {
     getStorageSync(key: string) {
       return storage.get(key)
     },
@@ -98,11 +98,11 @@ function installUniRequestMock(handler: (options: RequestOptions) => void) {
     showToast() {
       return undefined
     }
-  } as typeof globalThis.uni
+  })
 }
 
 test.after(() => {
-  globalThis.uni = originalUni
+  Reflect.set(globalThis, 'uni', originalUni)
 })
 
 test('shareApi.previewCommission returns normalized preview when backend provides values', async () => {

@@ -49,6 +49,7 @@
 </template>
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { getNativePaymentProvider, getPaymentAuthCode } from '@/utils/native-payment'
 import { VEHICLE_TYPE_OPTIONS, normalizeVehicleType, getVehicleTypeLabel } from '@/types/vehicle-types'
 import { onShow } from '@dcloudio/uni-app'
 import { get, post } from '@/utils/request'
@@ -66,13 +67,7 @@ const base='/v1/hosting/static-parking'
 const plans=ref<Plan[]>([]), applications=ref<Application[]>([]), site=ref('outdoor'), vehicleType=ref(''), months=ref(1), planId=ref(''), busy=ref(false), loading=ref(false), error=ref('')
 const applicationPage=ref(0), applicationPages=ref(0), loadingMore=ref(false)
 const renewingId=ref(''), renewalMonths=ref<StaticParkingMonths>(1), renewalMethod=ref<StaticParkingPaymentMethod>('balance'), renewalKey=ref('')
-let nativePayment: 'wechat' | 'alipay' | '' = ''
-// #ifdef MP-WEIXIN
-nativePayment = 'wechat'
-// #endif
-// #ifdef MP-ALIPAY
-nativePayment = 'alipay'
-// #endif
+const nativePayment = getNativePaymentProvider()
 const renewalApplication=computed(()=>applications.value.find(item=>item.id===renewingId.value))
 const renewalOptions=computed(()=>renewalApplication.value?getStaticParkingRenewalOptions(renewalApplication.value,plans.value):[])
 const renewalSelection=computed(()=>renewalOptions.value.find(option=>option.months===renewalMonths.value))
@@ -122,13 +117,6 @@ function changeRenewalMonths(e: { detail: { value: string } }) {
 function changeRenewalMethod(e: { detail: { value: string } }) {
   renewalMethod.value = e.detail.value as StaticParkingPaymentMethod
   renewalKey.value = ''
-}
-function getPaymentAuthCode(method: 'wechat' | 'alipay') {
-  return new Promise<string>((resolve, reject) => uni.login({
-    provider: method === 'wechat' ? 'weixin' : 'alipay',
-    success: result => result.code ? resolve(result.code) : reject(new Error('获取支付授权失败')),
-    fail: () => reject(new Error('获取支付授权失败，请重试'))
-  }))
 }
 function invokeNativePayment(method: 'wechat' | 'alipay', params: Record<string, unknown>) {
   return new Promise<void>((resolve, reject) => uni.requestPayment({

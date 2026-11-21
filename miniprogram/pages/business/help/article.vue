@@ -209,7 +209,7 @@ const loadRelatedArticles = async (categoryId: string) => {
 	}
 }
 
-onLoad((options) => {
+onLoad((options = {}) => {
 	// 获取页面参数
 	articleId.value = options.id || ''
 	if (articleId.value) {

@@ -44,14 +44,14 @@ export function normalizeSocketCloseOptions<T extends SocketCloseOptions | undef
 }
 
 type SocketTaskLike = {
-  close?: (options?: SocketCloseOptions) => any
+  close?(options?: SocketCloseOptions): unknown
   __daodaoCloseWrapped__?: boolean
   [key: string]: any
 }
 
 type UniLike = {
   connectSocket?: (...args: any[]) => SocketTaskLike
-  closeSocket?: (options?: SocketCloseOptions) => any
+  closeSocket?(options?: SocketCloseOptions): unknown
   __daodaoSocketClosePatched__?: boolean
 }
 
@@ -66,7 +66,7 @@ function wrapSocketTaskClose(socketTask: SocketTaskLike) {
   return socketTask
 }
 
-export function patchSocketCloseForMiniProgram(runtimeUni: UniLike | undefined = globalThis.uni as UniLike | undefined) {
+export function patchSocketCloseForMiniProgram(runtimeUni: UniLike | undefined = typeof uni === 'undefined' ? undefined : uni) {
   if (!runtimeUni || runtimeUni.__daodaoSocketClosePatched__) {
     return
   }

@@ -23,7 +23,7 @@ class PosterGenerator {
     return new Promise((resolve, reject) => {
       const query = uni.createSelectorQuery()
       query.select(canvasId)
-        .fields({ node: true, size: true })
+        .fields({ node: true, size: true }, () => {})
         .exec((res) => {
           if (res && res[0]) {
             this.canvas = res[0].node
@@ -346,7 +346,7 @@ class PosterGenerator {
     }
 
     return new Promise((resolve, reject) => {
-      uni.canvasToTempFilePath({
+      const options: Omit<UniApp.CanvasToTempFilePathOptions, 'canvasId'> = {
         canvas: this.canvas,
         success: (res) => {
           resolve(res.tempFilePath)
@@ -355,7 +355,9 @@ class PosterGenerator {
           logger.error('导出图片失败', error)
           reject(error)
         }
-      })
+      }
+      // A 2D canvas node replaces the legacy canvasId at runtime.
+      uni.canvasToTempFilePath(options as UniApp.CanvasToTempFilePathOptions)
     })
   }
 

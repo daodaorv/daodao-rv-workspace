@@ -88,7 +88,7 @@ export function buildNotificationTemplatePreview(
 }
 
 export async function createNotificationMessage(
-  prisma: PrismaClient,
+  prisma: Pick<PrismaClient, 'notificationMessage'>,
   input: {
     template?: NotificationTemplateSnapshot | null
     templateId?: string | null
@@ -203,7 +203,7 @@ export function buildAliyunSmsRequest(input: {
   return `${input.endpoint?.trim() || 'https://dysmsapi.aliyuncs.com/'}?${query}`
 }
 
-async function sendAliyunSms(prisma: PrismaClient, message: NotificationMessageRecord, metadata: DeliveryMetadata) {
+async function sendAliyunSms(prisma: PrismaClient, message: Pick<NotificationMessageRecord, 'type' | 'recipientAccountId'>, metadata: DeliveryMetadata) {
   const { config } = await getSystemSettingPayload(prisma, 'notification')
   if (!config.smsEnabled) throw new Error('阿里云短信通知未启用')
   const accessKeyId = requireValue(process.env.ALIYUN_SMS_ACCESS_KEY_ID, '阿里云短信 AccessKey ID')
@@ -233,6 +233,13 @@ async function sendAliyunSms(prisma: PrismaClient, message: NotificationMessageR
   const response = await fetch(url, { method: 'GET', signal: AbortSignal.timeout(8000) })
   const body = await response.json().catch(() => ({})) as { Code?: string; Message?: string }
   if (!response.ok || body.Code !== 'OK') throw new Error(`阿里云短信发送失败：${body.Code ?? response.status} ${body.Message ?? ''}`.trim())
+}
+
+export async function sendPaymentPasswordResetSms(prisma: PrismaClient, phone: string, code: string) {
+  const template = requireValue(process.env.ALIYUN_SMS_PAYMENT_PASSWORD_RESET_TEMPLATE, '支付密码重置短信模板 CODE')
+  await sendAliyunSms(prisma, { type: 'payment-password-reset', recipientAccountId: null }, {
+    phone, smsTemplateCode: template, smsTemplateParam: { code }
+  })
 }
 
 function templateCodeForMessage(config: {

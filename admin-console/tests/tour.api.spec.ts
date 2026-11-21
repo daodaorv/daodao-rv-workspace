@@ -326,12 +326,6 @@ describe('tour api', () => {
     expect(fetchMock.mock.calls[2]?.[1]?.method).toBe('PATCH')
     expect(fetchMock.mock.calls[2]?.[1]?.body).toBe(
       JSON.stringify({
-        supplierType: 'agency',
-        supplierName: '西南旅行代理',
-        supplierContactName: '赵经理',
-        supplierContactPhone: '13600000000',
-        supplierProductName: '稻城暑期团',
-        supplierProductCode: 'TOUR-DC-001',
         pricePerPerson: 5199,
         childPrice: 2599,
         minPeople: 4,

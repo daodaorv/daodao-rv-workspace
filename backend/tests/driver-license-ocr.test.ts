@@ -18,15 +18,15 @@ describe('驾驶证 OCR 下单资格', () => {
     expect(maskLicenseNo('330102199001011234')).toBe('330******234')
   })
 
-  it('接受同名、有效且明确准驾的结果', () => {
+  it('接受同名且有效期覆盖租期的识别结果，准驾车型留待人工核验', () => {
     expect(() => validateDriverLicenseEligibility(license, input)).not.toThrow()
     expect(() => validateDriverLicenseEligibility({ ...license, carClass: 'A2' }, { ...input, parameters: { licenseTypes: ['C6'] } })).not.toThrow()
+    expect(() => validateDriverLicenseEligibility(license, { ...input, parameters: {} })).not.toThrow()
+    expect(() => validateDriverLicenseEligibility(license, { ...input, parameters: { licenseTypes: ['C6'] } })).not.toThrow()
   })
 
-  it('拒绝姓名不符、过期、缺失车辆准驾规则及车型不符', () => {
+  it('拒绝姓名不符或有效期不足的识别结果', () => {
     expect(() => validateDriverLicenseEligibility(license, { ...input, renterName: '李四' })).toThrow('姓名与驾驶证不一致')
     expect(() => validateDriverLicenseEligibility(license, { ...input, returnTime: new Date('2031-01-01T00:00:00.000Z') })).toThrow('有效期不足')
-    expect(() => validateDriverLicenseEligibility(license, { ...input, parameters: {} })).toThrow('准驾要求尚未配置')
-    expect(() => validateDriverLicenseEligibility(license, { ...input, parameters: { licenseTypes: ['C6'] } })).toThrow('准驾车型不符合')
   })
 })

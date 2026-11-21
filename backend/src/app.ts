@@ -40,7 +40,6 @@ import { registerJunziqianReadinessRoutes } from './routes/junziqian-readiness.j
 import { registerElectronicContractAdminRoutes, registerElectronicContractUserRoutes, registerElectronicContractCallback, registerElectronicContractOpsRoutes } from './routes/electronic-contracts.js'
 import { registerAdminOrderRoutes } from './routes/admin-orders.js'
 import { registerAdminOrderAftersaleRoutes } from './routes/admin-order-aftersale.js'
-import { registerAftersalePostV1OrdersIncidentsResolutionAgreementRoute } from './routes/aftersale/resolutions.js'
 import { registerAdminStoreRoutes } from './routes/admin-stores.js'
 import { registerAdminUserRoutes } from './routes/admin-users.js'
 import { registerAdminVehicleRoutes } from './routes/admin-vehicles.js'
@@ -190,7 +189,6 @@ export async function buildApp(config: AppConfig) {
     await registerLocationRoutes(instance)
     await registerRatingRoutes(instance)
     await registerOrderRoutes(instance)
-    registerAftersalePostV1OrdersIncidentsResolutionAgreementRoute(instance)
     await registerCustomerValueFeeRoutes(instance)
     await registerPaymentRoutes(instance)
     await registerUploadRoutes(instance)

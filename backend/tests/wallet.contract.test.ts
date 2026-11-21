@@ -112,6 +112,64 @@ afterAll(async () => {
 })
 
 describe('wallet contract', () => {
+  it('rejects a missing or incorrect payment password before creating a withdrawal or freezing funds', async () => {
+    const payload = { amount: 100, accountType: 'wechat', accountInfo: 'wechat-13800000000' }
+    const headers = { authorization: `Bearer ${accessToken}` }
+    const where = { accountId: customerAccountId }
+    const lots = await prisma.walletFundingLot.findMany({ where })
+    const movements = await prisma.walletFundingMovement.findMany({ where })
+    for (const body of [payload, { ...payload, paymentPassword: '654321' }]) {
+      const response = await app.inject({ method: 'POST', url: '/api/v1/wallet/withdraw', headers, payload: body })
+      if ('paymentPassword' in body) {
+        expect(response.statusCode).toBe(404)
+        expect(response.json().message).toContain('支付密码不正确')
+      } else {
+        expect(response.statusCode).toBe(400)
+      }
+    }
+    expect(await prisma.walletWithdrawal.count({ where })).toBe(0)
+    expect(await prisma.walletFreezeLedger.count({ where })).toBe(0)
+    expect(await prisma.walletTransaction.count({ where })).toBe(0)
+    expect(await prisma.walletFundingLot.findMany({ where })).toEqual(lots)
+    expect(await prisma.walletFundingMovement.findMany({ where })).toEqual(movements)
+    expect((await prisma.account.findUniqueOrThrow({ where: { id: customerAccountId } })).balance).toBe(500000)
+  })
+
+  it('rejects a missing or incorrect payment password without reserving a recharge refund', async () => {
+    const payment = await prisma.businessOnlinePayment.create({ data: {
+      paymentNo: `TEST-RECHARGE-REFUND-${crypto.randomUUID()}`, businessType: 'wallet', businessId: customerAccountId,
+      accountId: customerAccountId, amount: 1000, provider: 'wechat', status: 'success', paidAt: new Date()
+    } })
+    try {
+      const lot = await prisma.walletFundingLot.create({ data: {
+        accountId: customerAccountId, fundingType: 'recharge_principal', sourceType: 'wallet_recharge', sourceId: payment.id,
+        originalAmount: 1000, remainingAmount: 1000, refundableAmount: 1000, withdrawableAmount: 0, status: 'active'
+      } })
+      const headers = { authorization: `Bearer ${accessToken}`, 'idempotency-key': `password-gate-${payment.id}` }
+      const payload = { paymentNo: payment.paymentNo, amount: 10, reason: '测试退款密码拦截' }
+      for (const body of [payload, { ...payload, paymentPassword: '654321' }]) {
+        const response = await app.inject({ method: 'POST', url: '/api/v1/business-payments/refunds', headers, payload: body })
+        expect(response.statusCode).toBe(400)
+        if ('paymentPassword' in body) expect(response.json().message).toContain('支付密码不正确')
+      }
+      expect(await prisma.businessOnlineRefund.count({ where: { paymentId: payment.id } })).toBe(0)
+      expect(await prisma.walletFreezeLedger.count({ where: { accountId: customerAccountId } })).toBe(0)
+      expect(await prisma.walletFundingLot.findUniqueOrThrow({ where: { id: lot.id } })).toEqual(lot)
+      expect(await prisma.walletFundingMovement.count({ where: { lotId: lot.id } })).toBe(0)
+      expect(await prisma.walletTransaction.count({ where: { accountId: customerAccountId } })).toBe(0)
+      expect((await prisma.account.findUniqueOrThrow({ where: { id: customerAccountId } })).balance).toBe(500000)
+
+      const accepted = await app.inject({ method: 'POST', url: '/api/v1/business-payments/refunds', headers, payload: { ...payload, paymentPassword: '123456' } })
+      expect(accepted.statusCode).toBe(200)
+      expect(await prisma.businessOnlineRefund.findMany({ where: { paymentId: payment.id } })).toMatchObject([
+        { provider: 'wechat', amount: 1000, status: 'PENDING_REVIEW' }
+      ])
+    } finally {
+      await prisma.businessOnlineRefund.deleteMany({ where: { paymentId: payment.id } })
+      await prisma.businessOnlinePayment.delete({ where: { id: payment.id } })
+    }
+  })
+
   it('creates a pending withdrawal and reflects frozen amount in wallet summary', async () => {
     await createWithdrawal(100)
 

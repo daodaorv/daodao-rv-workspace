@@ -33,7 +33,7 @@ import type {
  */
 
 export const getHostingIncome = () => {
-  return get('/v1/hosting/income').then((response) => normalizeHostingIncomeSummary(response.data ?? {}))
+  return get<Record<string, unknown>>('/v1/hosting/income').then((response) => normalizeHostingIncomeSummary(response.data ?? {}))
 }
 
 export const getHostingVehicles = () => {
@@ -165,7 +165,7 @@ export const submitNewCarApplication = (data: NewCarApplicationPayload) => {
 }
 
 export const getIncomeDetail = (params: IncomeDetailParams): Promise<HostingIncomeDetailPayload> => {
-  return get('/v1/hosting/income/detail', params).then((response) =>
+  return get<Record<string, unknown>>('/v1/hosting/income/detail', params).then((response) =>
     normalizeHostingIncomeDetailPayload(response.data ?? {})
   )
 }
@@ -177,7 +177,7 @@ export const withdrawIncome = (data: WithdrawData): Promise<HostingWithdrawResul
 }
 
 export const getVehicleDetail = (id: number | string) => {
-  return get(`/v1/hosting/vehicles/${id}`).then((response) => normalizeHostingVehicleDetail(response.data ?? {}))
+  return get<Record<string, unknown>>(`/v1/hosting/vehicles/${id}`).then((response) => normalizeHostingVehicleDetail(response.data ?? {}))
 }
 
 export const getPopularModels = () => {
@@ -194,7 +194,7 @@ export const submitModelBooking = (data: ModelBookingPayload) => {
 
 export const getStoreList = (cityId?: string) => {
   return get<HostingStoreOption[]>('/v1/hosting/stores', cityId ? { cityId } : undefined).then((response) =>
-    Array.isArray(response.data) ? response.data.map((item) => normalizeHostingStore(item ?? {})) : []
+    Array.isArray(response.data) ? response.data.map((item) => normalizeHostingStore({ ...item })) : []
   )
 }
 

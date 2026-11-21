@@ -64,7 +64,7 @@
 - GET同路径`/photos/:assetId`：携带登录授权读取快照引用的私有照片；全部加载后才开放签字。
 - POST同路径`/sign`：`expectedVersion/contentHash/confirmed:true/strokes`；仅签本人customer角色。双方完成后自动推进对应订单任务，打印非前置条件。
 - POST同路径`/refuse`：`expectedVersion/contentHash/reason`；提出异议后暂停确认，资料更正必须新版本重新签署。
-- 详情中的`paperEvidence`列出本人当前版本已核验纸签；GET同路径`/paper/:paperId/photos/:assetId`鉴权查看签回页。管理人员复核纸签可代替该角色线上签署，客户端不能伪造复核状态。
+- 详情返回当前电子验收版本、验收状态和客户本人的 `signed` 标记。客户与员工分别完成线上签署后，验收状态才进入 `completed`。
 
 移动手写及弱网恢复仍需微信开发者工具与真机验证；不能把源码和接口测试当作正式上线验收。
 
@@ -114,6 +114,7 @@
 ### 特惠套餐优惠券抵扣
 
 - `POST /api/v1/special-offers/calculate-price` 与 `POST /api/v1/special-offers/orders` 均支持 `couponCode`；订单请求可选传入 `channelCode`，用于冻结分销渠道归因。
+- 创建特惠订单前读取 `GET /api/v1/rules/rental?productType=special-offer`，用户同意后传入当前 `rentalNoticeVersion` 和 `rentalNoticeAccepted: true`。须知不可用或版本变化时，下单返回 `409`；成功时订单记录同意版本、时间及用户。
 - `couponCode` 当前按后端 `Coupon.id` 处理，仅允许用户已领取、未使用、未过期且 `applicableProducts` 包含 `special-offer` 的优惠券。
 - 金额边界：数据库仍保存“分”；小程序接口仍返回“元”。`orders` 落库时 `totalAmount` 为优惠前金额，`actualAmount` 为优惠后应付金额，`couponId` 记录实际使用券。
 - 金额响应新增 `originalAmount`，并在使用优惠券时返回 `coupon: { id, name, amount }`。
@@ -897,3 +898,10 @@ PC 管理端客户增值费用统一由 `ValueFee` 目录维护，包含租车�
 按用户选择删除独立 Next 后端、PC 管理端及小程序专属适配。小程序统一使用 `VITE_API_BASE_URL` 和现有四端接口，不再配置 `VITE_NEXT_API_BASE_URL`，不再按编号、费用字段或请求完整度切换独立后端。租赁、营地、旅游、托管及静态停放等现有业务能力以当前后端契约为准；本批不因此新增支付或业务能力，也不删除数据库。
 
 原 2026-10-19 迁移通道、续费意向及若依响应适配的历史证据见 [Next 模块历史记录](../../docs/modules/platform-next/CHANGELOG.md)，不作为现行操作说明。
+
+## 异常补款支付与核验
+
+- `GET /api/v1/orders/:id/incident-top-ups`：仅订单本人可读。每项返回 `pendingPaymentNo`（暂无待核验支付时为 `null`）；存在待核验单时不可改用余额重复付款。
+- `POST /api/v1/orders/incident-top-ups/:id/pay-online`：`:id` 为补款单 ID。提交 `provider`（`wechat` 或 `alipay`）和 `authCode`；返回 `paymentNo`、`provider`、`amount`（元）和 `paymentParams`。在线渠道不提交平台支付密码。
+- `GET /api/v1/orders/incident-top-ups/:id/payment-status`：仅补款单本人可查；服务端核验既有在线支付，返回补款单 `status`。仅 `paid` 表示补款已确认，客户端支付窗口的回调不代表到账。
+- `POST /api/v1/orders/incident-top-ups/:id/pay-wallet`：仅无待核验在线付款且尚未到期时可用，提交六位 `paymentPassword`。

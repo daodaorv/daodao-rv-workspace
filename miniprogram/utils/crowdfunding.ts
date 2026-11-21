@@ -378,7 +378,8 @@ export function buildCrowdfundingWithdrawPayload(input: CrowdfundingWithdrawPara
   return payload
 }
 
-export function normalizeCrowdfundingModelSummary(input: LooseRecord): CrowdfundingVehicleModel {
+export function normalizeCrowdfundingModelSummary(value: unknown): CrowdfundingVehicleModel {
+  const input = pickObject(value)
   const images = pickVehicleImageArray(input.images)
   const thumbnail = resolveVehicleImageUrl(trimString(input.thumbnail) || images[0] || '')
 
@@ -404,7 +405,8 @@ export function normalizeCrowdfundingModelListResponse(input: unknown) {
   return normalizePaginatedResponse(input, normalizeCrowdfundingModelSummary)
 }
 
-export function normalizeCrowdfundingProject(input: LooseRecord): CrowdfundingProject {
+export function normalizeCrowdfundingProject(value: unknown): CrowdfundingProject {
+  const input = pickObject(value)
   const project = {
     ...emptyProject,
     id: trimString(input.id),
@@ -461,7 +463,8 @@ export function normalizeCrowdfundingProjectListResponse(input: unknown) {
   return normalizePaginatedResponse(input, normalizeCrowdfundingProject)
 }
 
-export function normalizeCrowdfundingShare(input: LooseRecord): CrowdfundingShare {
+export function normalizeCrowdfundingShare(value: unknown): CrowdfundingShare {
+  const input = pickObject(value)
   const project = pickObject(input.project)
   const model = pickObject(project.model)
   const status = trimString(project.status) || 'pending'
@@ -508,7 +511,10 @@ export function normalizeCrowdfundingShareList(input: unknown) {
   return Array.isArray(input) ? input.map((item) => normalizeCrowdfundingShare(pickObject(item))) : []
 }
 
-export function normalizeShareTransaction(input: LooseRecord): ShareTransaction {
+export type NormalizedShareTransaction = ShareTransaction & Required<Pick<ShareTransaction, 'seller' | 'shares' | 'totalIncome' | 'listedAt'>>
+
+export function normalizeShareTransaction(value: unknown): NormalizedShareTransaction {
+  const input = pickObject(value)
   const project = pickObject(input.project)
   const model = pickObject(project.model)
   const seller = normalizeSeller(pickObject(input.seller))
@@ -564,7 +570,8 @@ export function normalizeShareMarketResponse(input: unknown) {
   return normalizePaginatedResponse(input, normalizeShareTransaction)
 }
 
-export function normalizeCrowdfundingIncomeRecord(input: LooseRecord): CrowdfundingIncomeRecord {
+export function normalizeCrowdfundingIncomeRecord(value: unknown): CrowdfundingIncomeRecord {
+  const input = pickObject(value)
   const description = trimString(input.description)
   const title = trimFirstString(input.title, input.description, input.type)
 

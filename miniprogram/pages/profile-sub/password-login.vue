@@ -32,7 +32,7 @@ const formData = ref({
   confirmPassword: ''
 })
 
-const validateConfirm = (rule: any, value: string, callback: (error?: string) => void) => {
+const validateConfirm = (_rule: unknown, value: string, callback: (error?: string) => void) => {
   if (value !== formData.value.newPassword) {
     callback('两次密码输入不一致')
   } else {

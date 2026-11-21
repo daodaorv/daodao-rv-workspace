@@ -77,6 +77,7 @@
             <el-option label="订单" value="order" />
             <el-option label="门店新订单" value="new_order" />
             <el-option label="门店支付成功" value="payment_success" />
+            <el-option label="异常协议逾期" value="rental_incident_agreement_overdue" />
             <el-option label="通用" value="general" />
           </el-select>
           <el-select v-model="messageFilters.status" placeholder="状态" @change="handleMessageFilter">
@@ -100,7 +101,9 @@
               <small class="muted">{{ row.content || '--' }}</small>
             </template>
           </el-table-column>
-          <el-table-column label="类型" min-width="120" prop="type" />
+          <el-table-column label="类型" min-width="120">
+            <template #default="{ row }">{{ row.type === 'rental_incident_agreement_overdue' ? '异常协议逾期' : row.type }}</template>
+          </el-table-column>
           <el-table-column label="状态" min-width="100">
             <template #default="{ row }">
               <el-tag :type="row.status === 'sent' ? 'success' : 'danger'">{{ row.status || '--' }}</el-tag>

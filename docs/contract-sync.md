@@ -1,5 +1,11 @@
 # 跨端契约现状
 
+## 2026-11-19 租赁异常结算更正退款
+
+- PC 售后对已执行的异常结算单独登记更正，不撤销或改写原结算。`GET /api/admin/v1/orders/incidents/resolutions/:id/corrections` 支持 `page`、`pageSize`；同路径 `POST` 接收 `amountCents`、`reason`、`idempotencyKey`。同键同内容返回原单，超出原来源可退余额或同键不同内容返回 409。
+- 更正单返回 `lines[]`，逐笔标明 `sourceType`（保证金扣款或已付异常补款）、`method`、`amountCents`、`status`。余额退回原钱包资金类型；微信／支付宝按各自原支付单登记待审核退款，不显示为已到账。创建及查询要求售后管理权限和取车门店范围。
+- 财务权限用户可在更正单 `/:correctionId/lines/:lineId/review` 使用 `PATCH` 审核（`action` 为 `approve` 或 `reject`，拒绝须备注），并在同层 `refresh` 使用 `POST` 查询渠道状态。后端再校验退款归属及门店范围；回调只记录一次实际渠道出款，不回写原结算或给钱包重复入账。
+
 ## 2026-11-08 租赁订单驾驶证 OCR
 
 - 微信 `valid_to` 支持单日、日期区间及“长期”格式；对实际遇到的“长期”后混入 1–3 位数字仅作有限归一化。长期在 OCR 临时会话内部使用 `9999-12-31` 哨兵日期，页面显示“长期”。无法识别有效期时仅记录字段存在与长度等非证件内容诊断信息。当前接口面向实体驾驶证照片；交管 12123 电子驾驶证截图不能作为实时真伪核验结果。
@@ -458,7 +464,7 @@ PC分润结算页现在同时检查合作业务与分润两个前端开关，任
 
 新增 `POST /api/admin/v1/cooperation/services/:id/confirm-handover`，参数和确认停车一致，但严格要求服务项目恰为pickup+return。PC/移动 `POST {prefix}/v1/cooperation/parking-services/:id/handover-actions` 参数 `{requestId,expectedVersion,action:pickup|return,confirmedOnSite:true}`，prefix为`/api/admin`或`/api/ops`；路径复用原执行资源，不表示创建停车记录。服务器只允许顺序动作，取车双边验收完成才能开始还车，相同请求重试返回原节点。
 
-原三端执行列表/详情增加 `serviceMode:parking|handover_pair`，PC成组记录包含 `handover:{amountCents,chargedAt,unit:pickup_return_pair,billingStatus}`；未完成金额与时间均null，整组完成37500分且`pending_reconciliation`，现场和客户不返回handover财务对象。任务新增`cooperation_pickup/cooperation_return`，复用统一验收、照片、线上/审核纸签、打印。单据完成事务同时保存唯一服务费用，重复签署不重计；不生成财务收款。混合项目、单边服务、不同签署人转授权尚未开放。停车动作拒绝取还服务单，避免错误生成停车账本。
+原三端执行列表/详情增加 `serviceMode:parking|handover_pair`，PC成组记录包含 `handover:{amountCents,chargedAt,unit:pickup_return_pair,billingStatus}`；未完成金额与时间均null，整组完成37500分且`pending_reconciliation`，现场和客户不返回handover财务对象。任务新增`cooperation_pickup/cooperation_return`，复用统一验收、照片、双方线上签署、打印。单据完成事务同时保存唯一服务费用，重复签署不重计；不生成财务收款。混合项目、单边服务、不同签署人转授权尚未开放。停车动作拒绝取还服务单，避免错误生成停车账本。
 
 ## 2026-09-18 独立合作停车执行（开发中，双开关默认关闭）
 
@@ -470,7 +476,7 @@ PC分润结算页现在同时检查合作业务与分润两个前端开关，任
 
 PC与现场 `POST {prefix}/v1/cooperation/parking-services/:id/movements` 严格接收 `{requestId,expectedVersion,action:entry|exit,confirmedPhysicalMovement:true}`，不接收前端时间和金额。实际操作以服务器当前时间记录；同一请求重试不重复生成区间和任务。入场开始计时且最终金额为空；离场关闭区间、按冻结规则计算逐自然日明细，即使验收有异议也不延后截止。没有补录、更正、多次进出或正式账单接口。
 
-任务类型 `cooperation_intake/cooperation_exit` 使用同一验收接口、车况照片、冻结版本、双方线上/纸签复核和打印。通用任务完成入口拒绝绕过该流程。两个任务均完成且实际离场后服务才变为 `completed`，不代表收款。开放区间为 `accruing`，离场待签为 `awaiting_acceptance`，完成后为 `pending_reconciliation`。车牌唯一在场约束用于冲突核验，不替代永久车辆身份。
+任务类型 `cooperation_intake/cooperation_exit` 使用同一验收接口、车况照片、冻结版本、双方线上签署和打印。通用任务完成入口拒绝绕过该流程。两个任务均完成且实际离场后服务才变为 `completed`，不代表收款。开放区间为 `accruing`，离场待签为 `awaiting_acceptance`，完成后为 `pending_reconciliation`。车牌唯一在场约束用于冲突核验，不替代永久车辆身份。
 
 ## 2026-09-18 合作服务预约（开发中，默认关闭）
 
@@ -506,10 +512,7 @@ PC与现场 `POST {prefix}/v1/cooperation/parking-services/:id/movements` 严格
 - 客户GET `/api/v1/orders/:orderId/vehicle-acceptances`仅返回本人冻结/完成单据；详情返回本人`signed`，员工详情返回`record.staffSigned`，客户端不重复展示已签角色的签字板。客户页面为`pages/order/acceptance`，签字前先加载全部私有照片。
 - 员工GET同路径`/print?format=a4|thermal80&version=N`返回冻结快照的HTML；PC提供隔离预览及浏览器打印。A4嵌入照片和已有笔迹，80mm明确为不含完整照片的交接摘要。禁止草稿、错版本或缺图输出；A4照片总量暂限30MB，超限明确失败。尚不是持久化PDF归档或实体打印验收通过。
 - 客户POST `/api/v1/vehicle-acceptances/:taskId/refuse`提交`expectedVersion/contentHash/reason`，暂停为`disputed`且不推进订单；管理端POST同节点`/reopen`提交`expectedVersion/reason`，仅PC管理员可建立新草稿版本，原签字保留但不计入新版本。已完成节点不能通过该接口回退。
-- 员工同节点`/paper/photos` POST上传签回图片、GET `/paper/photos/:assetId`查看；与车况照片分开分类并保持私有。GET/POST `/paper`查询及提交签回记录，提交字段为`expectedVersion/contentHash/roles/assetIds/signedAt/originalLocation/pageCount`，每页一图、时间不晚于现在、重复原请求不新增待办。
-- PC管理员POST `/paper/:paperId/review`提交`approved/note/checkedAllPages/checkedSigners/checkedVersion/noHandwrittenChanges`，上传与复核须不同人，通过时四项必须全真。线上签名与已核验纸签共用必要角色完成条件；纸签保留签回页、原件位置、实际签署时间和复核轨迹，不伪造笔迹。支持不同角色混合签署，重复复核不重复推进。PC和移动均接入回传；复核仅PC开放。
-- 客户详情`paperEvidence`返回当前版本已核验纸签目录；GET `/api/v1/vehicle-acceptances/:taskId/paper/:paperId/photos/:assetId`只读取本人订单已核验记录中的页面。不能访问待核验或其他订单的签回照片。
-- 新增四项非破坏性迁移，增加验收、内容版本、角色签署、纸签回传表及争议状态，关联为Restrict删除。已在隔离测试库通过；未执行生产迁移。完整待签PDF、连续页码与不可变归档包仍需补齐。
+- 验收签署仅接受员工与客户对同一冻结版本分别在线签字。A4 和 80mm 打印用于查阅。PDF 分页及不可变归档待验证。
 - 合作计价及分润仅实现纯计算基础和测试，尚未接入正式账单。金额整数分；整组37500分；短停不超过8小时免费、超过8小时不足24小时1000分。长停按北京时间自然日，中间整日各1天，首尾各自超过8小时计1天；实际离场前不生成最终金额。分润使用万分比及稳定尾差分配。
 
 ## 君子签沙箱对接准备（2026-09-17，历史实现口径已由下方 PDF 规则校正）
@@ -1810,3 +1813,8 @@ PC 门店新增、编辑统一使用营业时间范围选择器，按 `HH:mm-HH:
 - PC「系统配置 → 微信配置」通过 `POST /api/admin/v1/system/settings/wechat/connection` 一次提交 `enabled`、`mchId`、`appId`、`appSecret`、`apiV3Key`、`callbackOrigin`、`publicKeyId`、`reason` 及 multipart 文件 `merchantCert`、`merchantKey`、`wechatPublicKey`。商户证书与私钥成对替换，证书序列号由 X.509 解析；文件保存在后端私有目录。
 - `GET /api/admin/v1/system/settings/wechat` 只返回敏感字段掩码及文件元数据，不返回 PEM 内容。支付、退款和转账回调路径由同一个 HTTPS `callbackOrigin` 派生。微信支付应答和通知须按配置的公钥 ID 验签，再使用 APIv3 密钥解密通知。
 - `POST /api/admin/v1/system/settings/wechat/connection/check` 使用微信支付官方 `/v3/security/echo` 做无扣款连接测试；不传 `notify_url`，不创建订单。仅系统管理员可执行。
+## 租赁订单独立附加费用
+
+- PC 有 `orders.amount.adjust` 权限且拥有对应门店数据范围时，通过 `POST /api/admin/v1/orders/:id/additional-charges` 提交 `amountCents` 和 `reason`。订单必须处于 `in_use`。订单详情的 `additionalCharges` 显示费用与状态。
+- 客户通过 `GET /api/v1/orders/:id/additional-charges` 查看本人订单费用。金额字段 `amount` 的单位为分。客户确认 `POST /api/v1/orders/additional-charges/:id/confirm` 后，才能用 `pay-wallet` 及支付密码付款。
+- 费用单依次进入 `pending_confirmation`、`pending_payment` 和 `paid`。付款与钱包流水在同一事务写入。原订单租金及应付金额保持原值。还有待确认或待支付费用时拒绝归档。

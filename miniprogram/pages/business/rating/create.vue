@@ -85,7 +85,7 @@
 					:key="index"
 					class="image-item"
 				>
-					<image :src="photo" mode="aspectFill" class="photo"></image>
+					<image :src="image" mode="aspectFill" class="photo"></image>
 					<view class="image-delete" @click="deleteImage(index)">
 						<u-icon name="close" color="#FFFFFF" size="16" />
 					</view>
@@ -203,7 +203,8 @@ const chooseImage = () => {
 		success: async (res) => {
 			try {
 				uni.showLoading({ title: '上传中...' })
-				const uploaded = await Promise.all(res.tempFilePaths.map((filePath) => uploadRatingImage(filePath)))
+				const paths = Array.isArray(res.tempFilePaths) ? res.tempFilePaths : [res.tempFilePaths]
+				const uploaded = await Promise.all(paths.filter(Boolean).map((filePath) => uploadRatingImage(filePath)))
 				images.value.push(...uploaded.map((item) => item.url))
 				imageAssetIds.value.push(...uploaded.map((item) => item.assetId))
 				uni.hideLoading()

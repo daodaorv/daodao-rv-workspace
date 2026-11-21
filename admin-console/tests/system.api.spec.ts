@@ -39,7 +39,7 @@ describe('admin system api', () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(1)
     const [url, init] = fetchMock.mock.calls[0]!
-    expect(url).toBe('http://127.0.0.1:39217/api/admin/v1/system/settings/wechat/connection')
+    expect(url).toBe('http://127.0.0.1:3201/api/admin/v1/system/settings/wechat/connection')
     expect(init?.body).toBeInstanceOf(FormData)
     expect(new Headers(init?.headers).has('content-type')).toBe(false)
     const form = init?.body as FormData
@@ -53,7 +53,7 @@ describe('admin system api', () => {
     const { checkWechatConnection } = await import('@/api/system')
     fetchMock.mockResolvedValueOnce(createSuccessPayload({ available: true, checkedAt: '2026-11-07T00:00:00.000Z' }))
     expect(await checkWechatConnection()).toEqual({ available: true, checkedAt: '2026-11-07T00:00:00.000Z' })
-    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:39217/api/admin/v1/system/settings/wechat/connection/check')
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/system/settings/wechat/connection/check')
     expect(fetchMock.mock.calls[0]?.[1]?.method).toBe('POST')
   })
 
@@ -67,7 +67,7 @@ describe('admin system api', () => {
     expect(await fetchMapClientConfig()).toEqual({ keys: [{ id: 'map-1', key: 'browser-key' }] })
     expect(await fetchMapKeyHealth()).toEqual({ keys: [], availableCount: 0 })
     await reportMapClientFailure('map-1', 'network')
-    expect(fetchMock.mock.calls[2]?.[0]).toBe('http://127.0.0.1:39217/api/admin/v1/system/settings/map/client-failure')
+    expect(fetchMock.mock.calls[2]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/system/settings/map/client-failure')
     expect(fetchMock.mock.calls[2]?.[1]?.body).toBe(JSON.stringify({ keyId: 'map-1', errorType: 'network' }))
   })
 
@@ -92,7 +92,7 @@ describe('admin system api', () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      'http://127.0.0.1:39217/api/admin/v1/system/accounts?keyword=139&userType=pc_admin&page=2&pageSize=10'
+      'http://127.0.0.1:3201/api/admin/v1/system/accounts?keyword=139&userType=pc_admin&page=2&pageSize=10'
     )
     expect(new Headers(fetchMock.mock.calls[0]?.[1]?.headers).get('authorization')).toBe('Bearer token-system')
   })
@@ -116,7 +116,7 @@ describe('admin system api', () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      'http://127.0.0.1:39217/api/admin/v1/system/accounts/account%2F1/permissions'
+      'http://127.0.0.1:3201/api/admin/v1/system/accounts/account%2F1/permissions'
     )
   })
 
@@ -142,12 +142,12 @@ describe('admin system api', () => {
     } as any)
 
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      'http://127.0.0.1:39217/api/admin/v1/system/accounts/account%2F1/status'
+      'http://127.0.0.1:3201/api/admin/v1/system/accounts/account%2F1/status'
     )
     expect(fetchMock.mock.calls[0]?.[1]?.method).toBe('PATCH')
     expect(fetchMock.mock.calls[0]?.[1]?.body).toBe(JSON.stringify({ status: 'disabled', reason: 'risk review' }))
     expect(fetchMock.mock.calls[1]?.[0]).toBe(
-      'http://127.0.0.1:39217/api/admin/v1/system/accounts/account%2F1/roles'
+      'http://127.0.0.1:3201/api/admin/v1/system/accounts/account%2F1/roles'
     )
     expect(fetchMock.mock.calls[1]?.[1]?.method).toBe('PATCH')
     expect(fetchMock.mock.calls[1]?.[1]?.body).toBe(
@@ -197,9 +197,9 @@ describe('admin system api', () => {
       pageSize: 100
     } as any)
 
-    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:39217/api/admin/v1/system/roles')
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/system/roles')
     expect(fetchMock.mock.calls[1]?.[0]).toBe(
-      'http://127.0.0.1:39217/api/admin/v1/system/roles/pc_admin/permissions'
+      'http://127.0.0.1:3201/api/admin/v1/system/roles/pc_admin/permissions'
     )
     expect(fetchMock.mock.calls[1]?.[1]?.body).toBe(
       JSON.stringify({
@@ -208,10 +208,10 @@ describe('admin system api', () => {
       })
     )
     expect(fetchMock.mock.calls[2]?.[0]).toBe(
-      'http://127.0.0.1:39217/api/admin/v1/system/audit-logs?module=fulfillment&action=fulfillment.task.status.update&actorId=actor%2F1&targetType=fulfillment_task&page=1&pageSize=20'
+      'http://127.0.0.1:3201/api/admin/v1/system/audit-logs?module=fulfillment&action=fulfillment.task.status.update&actorId=actor%2F1&targetType=fulfillment_task&page=1&pageSize=20'
     )
     expect(fetchMock.mock.calls[3]?.[0]).toBe(
-      'http://127.0.0.1:39217/api/admin/v1/system/audit-logs/export?module=fulfillment&action=fulfillment.task.status.update&targetId=task%2F1&from=2026-05-01&to=2026-05-06&page=2&pageSize=100'
+      'http://127.0.0.1:3201/api/admin/v1/system/audit-logs/export?module=fulfillment&action=fulfillment.task.status.update&targetId=task%2F1&from=2026-05-01&to=2026-05-06&page=2&pageSize=100'
     )
   })
 
@@ -273,9 +273,9 @@ describe('admin system api', () => {
       reason: ' sync telematics settings '
     })
 
-    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:39217/api/admin/v1/system/settings')
-    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:39217/api/admin/v1/system/settings/store_fee')
-    expect(fetchMock.mock.calls[2]?.[0]).toBe('http://127.0.0.1:39217/api/admin/v1/system/settings/telematics')
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/system/settings')
+    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/system/settings/store_fee')
+    expect(fetchMock.mock.calls[2]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/system/settings/telematics')
     expect(fetchMock.mock.calls[2]?.[1]?.method).toBe('PUT')
     expect(fetchMock.mock.calls[2]?.[1]?.body).toBe(
       JSON.stringify({
@@ -362,10 +362,10 @@ describe('admin system api', () => {
     await seedSystemTestData({ reason: ' add test data ' })
     await clearSystemTestData({ reason: ' clear test data ' })
 
-    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:39217/api/admin/v1/system/test-data/seed')
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/system/test-data/seed')
     expect(fetchMock.mock.calls[0]?.[1]?.method).toBe('POST')
     expect(fetchMock.mock.calls[0]?.[1]?.body).toBe(JSON.stringify({ reason: 'add test data' }))
-    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:39217/api/admin/v1/system/test-data/clear')
+    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/system/test-data/clear')
     expect(fetchMock.mock.calls[1]?.[1]?.method).toBe('POST')
     expect(fetchMock.mock.calls[1]?.[1]?.body).toBe(JSON.stringify({ reason: 'clear test data' }))
   })

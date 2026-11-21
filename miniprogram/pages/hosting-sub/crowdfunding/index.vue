@@ -193,11 +193,11 @@ async function loadData() {
     ])
 
     hotModels.value = Array.isArray(modelPayload.data?.list)
-      ? modelPayload.data.list.map((item) => normalizeCrowdfundingModelSummary(item as Record<string, unknown>))
+      ? modelPayload.data.list.map((item) => normalizeCrowdfundingModelSummary(item))
       : []
 
     projects.value = Array.isArray(projectPayload.data?.list)
-      ? projectPayload.data.list.map((item) => normalizeCrowdfundingProject(item as Record<string, unknown>))
+      ? projectPayload.data.list.map((item) => normalizeCrowdfundingProject(item))
       : []
 
     if (isLogin.value) {
@@ -216,7 +216,7 @@ async function loadMine() {
   try {
     const [sharePayload, statsPayload] = await Promise.all([getMyCrowdfundingShares(), getCrowdfundingStats()])
     myShares.value = Array.isArray(sharePayload.data)
-      ? sharePayload.data.map((item) => normalizeCrowdfundingShare(item as Record<string, unknown>))
+      ? sharePayload.data.map((item) => normalizeCrowdfundingShare(item))
       : []
     stats.value = statsPayload.data || stats.value
   } catch (error) {

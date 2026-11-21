@@ -19,7 +19,10 @@ export const useVehicleStore = defineStore('vehicle', () => {
     const fetchVehicles = async (params: VehicleFilterParams) => {
         try {
             searchParams.value = params;
-            const res = await getVehicles(params);
+            const { pickupCity, pickupStoreId, pickupDate, returnDate } = params;
+            if (typeof pickupCity !== 'string' || !pickupCity || typeof pickupStoreId !== 'string' || !pickupStoreId ||
+                typeof pickupDate !== 'string' || !pickupDate || typeof returnDate !== 'string' || !returnDate) return null;
+            const res = await getVehicles({ ...params, pickupCity, pickupStoreId, pickupDate, returnDate });
             const list = Array.isArray(res) ? res : (res as { list?: VehicleListItem[] })?.list || [];
             vehicleList.value = list;
             return res;

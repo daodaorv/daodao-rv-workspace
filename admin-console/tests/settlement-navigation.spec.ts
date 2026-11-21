@@ -12,10 +12,11 @@ describe('统一结算入口与兼容链接', () => {
     expect(authorizedSettlementTabs(new Set(['commission.earnings.self']), true, true)).toEqual([])
     expect(authorizedSettlementTabs(new Set(['commission.manage']), true, false)).toEqual([])
     const hub = routes.flatMap(r => r.children ?? []).find(r => r.name === 'settlement-center')
-    expect(canAccessRoute(hub, new Set(['commission.manage']))).toBe(true)
+    expect(canAccessRoute(hub, new Set(['finance.view']))).toBe(true)
+    expect(canAccessRoute(hub, new Set(['commission.manage']))).toBe(false)
     expect(canAccessRoute(hub, new Set(['commission.earnings.self']))).toBe(false)
   })
-  it('旧结算与销售链接定位到对应业务而非丢失入口', async () => {
+  it('使用统一结算路由，销售订单入口跳转到商城', async () => {
     // 本测试验证真实路由记录和重定向，不在路由单测中加载整套页面组件。
     function withoutPageLoad(route: RouteRecordRaw): RouteRecordRaw {
       if (route.redirect) return { path: route.path, name: route.name, redirect: route.redirect, meta: route.meta }
@@ -23,11 +24,10 @@ describe('统一结算入口与兼容链接', () => {
     }
     const routingOnly = routes.map(withoutPageLoad)
     const router = createRouter({ history: createMemoryHistory(), routes: routingOnly })
-    await router.push('/finance/commission-statements')
+    expect(router.getRoutes().map(route => route.path)).not.toContain('/finance/commission-statements')
+    expect(router.getRoutes().map(route => route.path)).not.toContain('/finance/cooperation')
+    await router.push('/finance/settlements')
     expect(router.currentRoute.value.path).toBe('/finance/settlements')
-    expect(router.currentRoute.value.query).toEqual({ tab: 'commission', panel: 'statements' })
-    await router.push('/finance/cooperation')
-    expect(router.currentRoute.value.query.tab).toBe('receivables')
     await router.push('/finance/sales-orders')
     expect(router.currentRoute.value.path).toBe('/mall')
   })

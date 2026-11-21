@@ -106,7 +106,7 @@
 				<view class="status-item" @tap="navigateToOrders(4)">
 					<view class="icon-box">
 						<u-icon name="car" size="28" color="#1D2129"></u-icon>
-						<view v-if="orderCounts.picked_up > 0" class="dot-badge"></view>
+						<view v-if="orderCounts.in_use > 0" class="dot-badge"></view>
 					</view>
 					<text class="status-text">租赁中</text>
 				</view>

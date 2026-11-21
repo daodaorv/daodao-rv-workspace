@@ -63,7 +63,7 @@
 						<view class="spec-icon bg-blue">
 							<u-icon name="car-fill" size="20" color="#2196F3"></u-icon>
 						</view>
-						<text class="spec-val">{{ vehicle.vehicleType || '房车' }}</text>
+						<text class="spec-val">{{ vehicle.type || '房车' }}</text>
 						<text class="spec-label">车型</text>
 					</view>
 					<view class="spec-box">
@@ -218,20 +218,21 @@ const createDefaultVehicle = () => ({
 	seats: 6,
 	beds: 4,
 	transmission: '自动挡',
-	specificationRows: [],
+	specificationRows: [] as Array<{ label: string; value: string }>,
 	price: 0,
 	priceUnavailable: true,
-		tags: [],
+		tags: [] as string[],
 	rating: 0,
 		reviewCount: 0,
 	storeName: '深圳宝安店',
 	storeAddress: '深圳市宝安区XX路XX号',
 	announcement: '【重要提醒】本车辆配备全新升级的智能驾驶辅助系统，首次租用客户可享受免费驾驶培训服务。春节期间租期需满7天，请提前规划行程。车辆已投保全险，但请注意高速公路限速要求。',
-	features: [
-			],
+	features: [] as string[],
+	parameters: {} as Record<string, unknown>,
+	dimensions: {} as { lengthMm?: number; widthMm?: number; heightMm?: number },
 	description: '',
-richContent: null,
-	reviews: []
+	richContent: null as unknown,
+	reviews: [] as Array<{ userAvatar: string; userName: string; date: string; rating: number; content: string }>
 });
 
 const fallbackVehicleImages = [
@@ -303,8 +304,14 @@ const applyVehiclePayload = (payload: unknown) => {
 		parameters: isObjectRecord(payload.parameters) ? payload.parameters : (isObjectRecord(specifications.parameters) ? specifications.parameters : {}),
 		dimensions: isObjectRecord(payload.dimensions) ? payload.dimensions : {},
 		description: trimString(payload.description),
-richContent: payload.richContent ?? null,
-		reviews: Array.isArray(payload.reviews) ? payload.reviews : []
+		richContent: payload.richContent ?? null,
+		reviews: Array.isArray(payload.reviews) ? payload.reviews.filter(isObjectRecord).map(review => ({
+			userAvatar: trimString(review.userAvatar),
+			userName: trimString(review.userName),
+			date: trimString(review.date),
+			rating: pickNumber(review.rating, 0),
+			content: trimString(review.content)
+		})) : []
 	};
 
 	vehicle.value = {
@@ -313,7 +320,7 @@ richContent: payload.richContent ?? null,
 		id: vehicle.value.id || defaultVehicle.id,
 		name: vehicle.value.name || defaultVehicle.name
 	};
-	vehicle.value.specificationRows = formatVehicleSpecification(vehicle.value as any);
+	vehicle.value.specificationRows = formatVehicleSpecification(vehicle.value);
 
 	vehicleImages.value = pickStringArray(payload.images, vehicleImages.value.length > 0 ? vehicleImages.value : fallbackVehicleImages)
 		.map((image) => resolveVehicleImageUrl(image));

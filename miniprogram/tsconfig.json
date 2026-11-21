@@ -3,6 +3,8 @@
         "target": "ES2020",
         "module": "ESNext",
         "moduleResolution": "node",
+        "allowImportingTsExtensions": true,
+        "noEmit": true,
         "strict": true,
         "jsx": "preserve",
         "sourceMap": true,
@@ -31,7 +33,7 @@
         "noImplicitReturns": true,
         "noFallthroughCasesInSwitch": true,
         "forceConsistentCasingInFileNames": true,
-        "types": ["@dcloudio/types"]
+        "types": ["@dcloudio/types", "vite/client"]
     },
     "vueCompilerOptions": {
         "target": 3,

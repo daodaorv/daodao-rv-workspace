@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
 import { setPaymentPassword } from '../src/services/payment-password-service.js'
+import { advanceRentalAfterIncidentTopUp } from '../src/services/rental-incident-top-up.js'
 
 let app: Awaited<ReturnType<typeof createApp>>
 let customerToken = ''
@@ -412,6 +413,8 @@ async function cleanupTestOrders() {
   const taskIds = fulfillmentTaskIds.map((task) => task.id)
 
   await prisma.$transaction(async (tx) => {
+    await tx.orderIncidentTopUp.deleteMany({ where: { orderId: { in: orderIds }, topUpNo: { startsWith: 'RETURN-DEBT-' } } })
+    await tx.orderIncidentResolutionLedger.deleteMany({ where: { orderId: { in: orderIds }, resolutionNo: { startsWith: 'RETURN-RES-' } } })
     if (taskIds.length > 0) {
       await tx.adminAuditLog.deleteMany({
         where: {
@@ -1089,6 +1092,53 @@ describe('fulfillment contract', () => {
         ])
       }
     })
+
+    const assignedLogCount = await prisma.fulfillmentTaskLog.count({ where: { taskId, action: 'assigned' } })
+    for (const status of ['completed', 'cancelled', 'future_status']) {
+      const before = await prisma.fulfillmentTask.update({ where: { id: taskId }, data: { status } })
+      const refused = await app.inject({
+        method: 'PUT',
+        url: `/api/admin/v1/fulfillment/tasks/${taskId}/assign`,
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: { assigneeId: mobileAdminId, dueAt: formatDate(5, '18') }
+      })
+      expect(refused.statusCode).toBe(409)
+      expect(await prisma.fulfillmentTask.findUnique({ where: { id: taskId } })).toEqual(before)
+      expect(await prisma.fulfillmentTaskLog.count({ where: { taskId, action: 'assigned' } })).toBe(assignedLogCount)
+    }
+
+    await prisma.fulfillmentTask.update({ where: { id: taskId }, data: { status: 'pending' } })
+    // Both requests reach the transaction with the same pre-write snapshot.
+    const originalTransaction = prisma.$transaction
+    let release = () => {}
+    const barrier = new Promise<void>(resolve => { release = resolve })
+    let arrived = 0
+    const timeout = setTimeout(release, 3000)
+    const transaction = vi.spyOn(prisma, '$transaction').mockImplementation((async (input: unknown, options?: unknown) => {
+      if (++arrived === 2) release()
+      await barrier
+      return Reflect.apply(originalTransaction, prisma, [input, options])
+    }) as typeof prisma.$transaction)
+    try {
+      const requests = [formatDate(6, '18'), formatDate(7, '18')].map(dueAt => app.inject({
+        method: 'PUT',
+        url: `/api/admin/v1/fulfillment/tasks/${taskId}/assign`,
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: { assigneeId: mobileAdminId, dueAt }
+      }))
+      const results = await Promise.all(requests)
+      expect(arrived).toBe(2)
+      expect(results.map(result => result.statusCode).sort()).toEqual([200, 409])
+      const successful = results.find(result => result.statusCode === 200)!
+      const saved = await prisma.fulfillmentTask.findUniqueOrThrow({ where: { id: taskId } })
+      expect(saved.dueAt?.toISOString()).toBe(new Date(successful.json().data.dueAt).toISOString())
+      expect(await prisma.fulfillmentTaskLog.count({ where: { taskId, action: 'assigned' } })).toBe(assignedLogCount + 1)
+    } finally {
+      clearTimeout(timeout)
+      release()
+      transaction.mockRestore()
+      prisma.$transaction = originalTransaction
+    }
   })
 
   it('lets pc admin assign the confirmed order vehicle and onsite assignee without duplicating vehicle locks', async () => {
@@ -1160,6 +1210,22 @@ describe('fulfillment contract', () => {
       operatorSource: 'admin_console',
       note: '门店确认车辆可交付'
     })
+
+    const taskBeforeRejection = await prisma.fulfillmentTask.findUniqueOrThrow({ where: { id: pickupTask.id } })
+    const logsBeforeRejection = await prisma.fulfillmentTaskLog.count({ where: { taskId: pickupTask.id } })
+    for (const status of ['pending', 'in_use', 'suspended', 'settled_pending_payment', 'completed', 'cancelled', 'unknown_fixture']) {
+      const orderBeforeRejection = await prisma.order.update({ where: { id: orderId }, data: { status } })
+      const rejected = await app.inject({
+        method: 'PUT', url: `/api/admin/v1/orders/${encodeURIComponent(orderNo)}/fulfillment-assignment`,
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: { vehicleId: 'vehicle_001', assigneeId: mobileAdminId, dueAt: formatDate(5, '09'), reason: '非待取车订单不得再次指派' }
+      })
+      expect(rejected.statusCode, status + ': ' + rejected.body).toBe(409)
+      expect(await prisma.order.findUnique({ where: { id: orderId } })).toEqual(orderBeforeRejection)
+      expect(await prisma.fulfillmentTask.findUnique({ where: { id: pickupTask.id } })).toEqual(taskBeforeRejection)
+      expect(await prisma.vehicleLock.count({ where: { orderNo, releasedAt: null } })).toBe(lockCountAfter)
+      expect(await prisma.fulfillmentTaskLog.count({ where: { taskId: pickupTask.id } })).toBe(logsBeforeRejection)
+    }
   })
 
   it('lists incident repair tasks for both pc admin and mobile admin task centers', async () => {
@@ -1358,7 +1424,7 @@ describe('fulfillment contract', () => {
     })
   })
 
-  it('updates order fulfillment progress when mobile admin completes pickup and return tasks', async () => {
+  it.each([['无欠款', false, false], ['补款未支付', true, false], ['历史欠款与新还车异常并存', true, true]] as const)('移动端交还车完成后的订单状态：%s', async (_label, unpaid, newException) => {
     const { orderId, orderNo, pickupTaskId } = await createConfirmedOrderWithPickupTask()
 
     const acceptPickupResponse = await app.inject({
@@ -1463,8 +1529,8 @@ describe('fulfillment contract', () => {
       uploadFulfillmentEvidence(returnTaskId, mobileAdminToken, 'ops', 'return-checklist.png')
     ])
 
-    const completeReturnResponse = await app.inject({
-      method: 'PUT',
+    const completeReturnRequest = {
+      method: 'PUT' as const,
       url: `/api/ops/v1/tasks/${returnTaskId}/status`,
       headers: {
         authorization: `Bearer ${mobileAdminToken}`
@@ -1472,10 +1538,26 @@ describe('fulfillment contract', () => {
       payload: {
         status: 'completed',
         note: 'return finished',
-        completionResult: buildInspectionCompletionResult('return', 'return finished', returnEvidenceIds)
+        completionResult: {
+          ...buildInspectionCompletionResult('return', 'return finished', returnEvidenceIds),
+          ...(newException ? { issueReports: [{ code: 'return_exception', severity: 'normal', resolved: false, remark: '还车发现新异常' }] } : {})
+        }
       }
-    })
+    }
+    await prisma.order.update({ where: { id: orderId }, data: { status: 'ready' } })
+    const invalidReturnResponse = await app.inject(completeReturnRequest)
+    expect(invalidReturnResponse.statusCode).toBe(409)
+    expect(await prisma.order.findUniqueOrThrow({ where: { id: orderId } })).toMatchObject({ status: 'ready' })
+    expect(await prisma.fulfillmentTask.findUniqueOrThrow({ where: { id: returnTaskId } })).toMatchObject({ status: 'pending' })
 
+    const targetStatus = unpaid ? 'settled_pending_payment' : 'completed'
+    await prisma.order.update({ where: { id: orderId }, data: { status: unpaid ? 'settled_pending_payment' : 'in_use' } })
+    if (unpaid) {
+      const incident = await prisma.orderIncidentReport.create({ data: { orderId, reportNo: `RETURN-INC-${orderId}`, reportType: 'damage', description: '历史异常待补款', imageUrls: [], contactPhone: '13800000000', address: '测试门店' } })
+      const resolution = await prisma.orderIncidentResolutionLedger.create({ data: { resolutionNo: `RETURN-RES-${orderId}`, incidentId: incident.id, reportNo: incident.reportNo, orderId, orderNo, accountId: customerAccountId, responsibility: 'customer', resolution: '历史异常结算', attachments: [], status: 'confirmed' } })
+      await prisma.orderIncidentTopUp.create({ data: { topUpNo: `RETURN-DEBT-${orderId}`, orderId, orderNo, resolutionId: resolution.id, accountId: customerAccountId, amount: 100, reason: '历史异常待补款' } })
+    }
+    const completeReturnResponse = await app.inject(completeReturnRequest)
     expect(completeReturnResponse.statusCode).toBe(200)
     expect(completeReturnResponse.json()).toMatchObject({
       code: 0,
@@ -1501,10 +1583,18 @@ describe('fulfillment contract', () => {
       data: {
         orderNo,
         status: {
-          code: 'completed'
+          code: targetStatus
         }
       }
     })
+    if (newException) {
+      await prisma.$transaction(async tx => {
+        await tx.$queryRaw`SELECT id FROM \`Order\` WHERE id = ${orderId} FOR UPDATE`
+        await tx.orderIncidentTopUp.updateMany({ where: { orderId }, data: { status: 'paid' } })
+        await advanceRentalAfterIncidentTopUp(tx, orderId)
+      })
+      expect(await prisma.order.findUniqueOrThrow({ where: { id: orderId } })).toMatchObject({ status: 'suspended' })
+    }
   })
 
   it.each([

@@ -653,14 +653,15 @@ export async function adminWalletRecharge(tx: Prisma.TransactionClient, input: {
   const existing = await tx.walletTransaction.findFirst({ where: { accountId: input.accountId, relatedType: 'wallet_admin_recharge', relatedId: input.idempotencyKey } })
   if (existing) {
     if (existing.amount !== input.amount || existing.description !== input.reason) throw new Error('幂等键已用于其他充值操作')
-    return existing
+    return { transaction: existing, created: false }
   }
   const account = await tx.account.findUnique({ where: { id: input.accountId }, select: { balance: true } })
   if (!account) throw new Error('用户不存在')
   await creditWalletFunding(tx, { accountId: input.accountId, fundingType: FUNDING_TYPES.PRINCIPAL, amount: input.amount, sourceType: 'wallet_admin_recharge', sourceId: input.idempotencyKey, refundable: true, description: input.reason, relatedType: 'wallet_admin_recharge', relatedId: input.idempotencyKey })
   const balanceAfter = (await tx.account.findUniqueOrThrow({ where: { id: input.accountId }, select: { balance: true } })).balance
-  return createWalletTransaction(tx, { accountId: input.accountId, type: 'INCOME', source: 'RECHARGE_ADMIN', status: 'success', amount: input.amount,
+  const transaction = await createWalletTransaction(tx, { accountId: input.accountId, type: 'INCOME', source: 'RECHARGE_ADMIN', status: 'success', amount: input.amount,
     balanceAfter, description: input.reason, relatedType: 'wallet_admin_recharge', relatedId: input.idempotencyKey })
+  return { transaction, created: true }
 }
 
 export async function adminWalletRechargeReversal(tx: Prisma.TransactionClient, input: { transactionId: string; reason: string; idempotencyKey: string; operatorId: string }) {
@@ -670,15 +671,16 @@ export async function adminWalletRechargeReversal(tx: Prisma.TransactionClient, 
   const existing = await tx.walletTransaction.findFirst({ where: { accountId: original.accountId, relatedType: 'wallet_recharge_reversal', relatedId: original.id, source: 'RECHARGE_REVERSAL', status: 'success' } })
   if (existing) {
     if (existing.amount !== original.amount || existing.description !== input.reason) throw new Error('幂等键已用于其他冲正操作')
-    return existing
+    return { transaction: existing, created: false }
   }
   await tx.$queryRaw`SELECT id FROM Account WHERE id = ${original.accountId} FOR UPDATE`
   const account = await tx.account.findUnique({ where: { id: original.accountId }, select: { balance: true } })
   if (!account) throw new Error('用户不存在')
   const funding = await reverseWalletFundingSource(tx, { accountId: original.accountId, sourceId: original.relatedId ?? original.id, amount: original.amount, relatedType: 'wallet_recharge_reversal', relatedId: original.id, description: input.reason })
   const balanceAfter = funding.balance
-  return createWalletTransaction(tx, { accountId: original.accountId, type: 'EXPENSE', source: 'RECHARGE_REVERSAL', status: 'success', amount: original.amount,
+  const transaction = await createWalletTransaction(tx, { accountId: original.accountId, type: 'EXPENSE', source: 'RECHARGE_REVERSAL', status: 'success', amount: original.amount,
     balanceAfter, description: input.reason, relatedType: 'wallet_recharge_reversal', relatedId: original.id })
+  return { transaction, created: true }
 }
 
 export async function applyWalletPaymentRefund(

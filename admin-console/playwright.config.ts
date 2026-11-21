@@ -6,6 +6,8 @@ const adminConsoleDir = fileURLToPath(new URL('.', import.meta.url))
 const e2eTarget = resolveAdminE2ETarget(process.env)
 const frontendPort = Number(process.env.ADMIN_CONSOLE_E2E_FRONTEND_PORT ?? 5173)
 const backendApiBaseUrl = e2eTarget.apiBaseUrl
+// Local runs use installed Chrome; CI installs Playwright Chromium explicitly.
+const browserChannel = process.env.ADMIN_CONSOLE_E2E_BROWSER_CHANNEL || (process.env.CI ? undefined : 'chrome')
 
 export default defineConfig({
   testDir: './tests/e2e',
@@ -21,7 +23,7 @@ export default defineConfig({
       name: 'chromium',
       use: {
         ...devices['Desktop Chrome'],
-        channel: process.env.ADMIN_CONSOLE_E2E_BROWSER_CHANNEL || undefined
+        channel: browserChannel
       }
     }
   ],
@@ -33,7 +35,8 @@ export default defineConfig({
       reuseExistingServer: false,
       env: {
         ...process.env,
-        VITE_API_BASE_URL: backendApiBaseUrl
+        VITE_API_BASE_URL: backendApiBaseUrl,
+        VITE_UNIFIED_ACCEPTANCE_ENABLED: 'true'
       },
       timeout: 120_000
     }

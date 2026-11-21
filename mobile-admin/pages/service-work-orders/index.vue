@@ -6,8 +6,8 @@
     <text v-if="!items.length && !busy">暂无可执行工单</text>
     <view v-for="item in items" :key="item.id" class="card">
       <text class="line">{{ item.workOrderNo }} · {{ labels[item.serviceCode || item.serviceType] || item.serviceCode || item.serviceType }}</text>
-      <text class="line">来源：{{ item.sourceType || '人工任务' }} {{ item.sourceNo || '' }}</text>
-      <text class="line">状态：{{ statuses[item.status] || item.status }}；执行费：¥{{ (item.executorAmountCents / 100).toFixed(2) }}</text>
+      <text class="line">来源：{{ getServiceWorkOrderSourceText(item.sourceType) }} {{ item.sourceNo || '' }}</text>
+      <text class="line">状态：{{ getServiceWorkOrderStatusText(item.status) }}；执行费：¥{{ (item.executorAmountCents / 100).toFixed(2) }}</text>
       <text v-if="item.requirementSnapshot?.packageSnapshot" class="line">整备套餐：{{ item.requirementSnapshot.packageSnapshot.name }}（固定价 ¥{{ (item.requirementSnapshot.packageSnapshot.fixedAmountCents / 100).toFixed(2) }}）</text>
       <text v-if="item.requirementSnapshot?.packageSnapshot" class="line">服务内容：{{ item.requirementSnapshot.packageSnapshot.items.map(entry => entry.name).join('、') }}</text>
       <text class="line">{{ item.requirementSnapshot?.copy || '请按工单要求完成服务并上传证据' }}</text>
@@ -25,6 +25,7 @@
 </template>
 
 <script setup lang="ts">
+import { getServiceWorkOrderSourceText, getServiceWorkOrderStatusText } from '../../utils/task-page-logic.mjs'
 import { ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { get, post, API_BASE_URL } from '../../utils/request'
@@ -59,7 +60,6 @@ const error = ref('')
 const accountId = ref('')
 
 const labels: Record<string, string> = { cleaning: '整备清洁', repair: '维修处理', maintenance: '维修保养', inspection: '巡检' }
-const statuses: Record<string, string> = { pending_source: '待生成执行', published: '待接单', accepted: '已接单', pending_acceptance: '待验收', returned_for_rework: '退回整改', completed: '已完成' }
 
 const message = (value: unknown, fallback: string) => value instanceof Error ? value.message : fallback
 

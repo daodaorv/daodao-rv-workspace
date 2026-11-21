@@ -209,14 +209,14 @@ async function createHostingVehicle(adminToken: string, storeId: string) {
       id: vehicleId,
       storeId,
       name: `Playwright 托管车辆 ${suffix}`,
-      brand: `PW${suffix}`,
-      model: '托管核验测试车',
+      brandModelProfileId: 'seed-brand-price-1',
+      brand: '依维柯',
+      model: '欧胜 C 型',
       vehicleType: 'motorhome_c',
       businessForms: ['hosting'],
       sourceType: 'hosting',
       licensePlate,
       status: 'offline',
-      rentalBasePriceCents: 10000,
       reason: '隔离浏览器核验测试创建车辆'
     })
   })

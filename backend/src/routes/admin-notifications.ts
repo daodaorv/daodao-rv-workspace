@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify'
 import type { Prisma } from '@prisma/client'
 import { z } from 'zod'
 import { success } from '../lib/response.js'
-import { buildPagination, createHttpError, ensurePcAdminUser, toIsoString } from './admin-helpers.js'
+import { applyAdminStoreScopeToWhere, buildPagination, createHttpError, ensurePcAdminUser, getAdminDataScope, toIsoString } from './admin-helpers.js'
 import { createAdminAuditLog } from './admin-system.js'
 import {
   buildNotificationTemplatePreview,
@@ -491,7 +491,7 @@ export async function registerAdminNotificationRoutes(app: FastifyInstance) {
   app.get('/v1/notifications/messages', { preHandler: [app.authenticate] }, async (request) => {
     ensurePcAdminUser(request)
     const query = listMessagesQuerySchema.parse(request.query)
-    const where = buildMessageWhere(query)
+    const where = applyAdminStoreScopeToWhere(buildMessageWhere(query), await getAdminDataScope(app, request))
     const skip = (query.page - 1) * query.pageSize
 
     const [total, messages] = await Promise.all([

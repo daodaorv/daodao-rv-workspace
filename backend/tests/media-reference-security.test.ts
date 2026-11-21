@@ -89,11 +89,14 @@ describe('private media reference authorization', () => {
     await expect(authorizePrivateMediaAssetRead(app, { user: { sub: 'owner-a', userType: 'customer' } }, unbound)).resolves.toBe(true)
   })
 
-  it('checks actual contact image fields before allowing a contact asset', async () => {
+  it('requires the referenced driver license image to match the order snapshot', async () => {
     const app = appFor({})
-    app.prisma.contact.findFirst = vi.fn(async () => ({ accountId: 'owner-a', driverLicenseFront: 'asset-1', driverLicenseBack: 'other-asset' }))
-    const reference = { visibility: 'private', ownerType: 'contact', ownerId: 'contact-1', field: 'driverLicenseFront', purpose: 'driver-license' }
-    await expect(authorizePrivateMediaAssetRead(app, { user: { sub: 'owner-a', userType: 'customer' } }, asset({ objectKey: 'private/users/owner-a/driver-license/front.jpg', references: [reference] }))).resolves.toBe(true)
+    app.prisma.order = { findUnique: vi.fn(async () => ({ accountId: 'owner-a', driverLicenseSnapshot: { frontAssetId: 'asset-1', backAssetId: 'other-asset' } })) }
+    const reference = { visibility: 'private', ownerType: 'order', ownerId: 'order-1', field: 'driverLicenseFront', purpose: 'driver-license' }
+    const user = { user: { sub: 'owner-a', userType: 'customer' } }
+    const objectKey = 'private/users/owner-a/driver-license/front.jpg'
+    await expect(authorizePrivateMediaAssetRead(app, user, asset({ objectKey, references: [reference] }))).resolves.toBe(true)
+    await expect(authorizePrivateMediaAssetRead(app, user, asset({ objectKey, references: [{ ...reference, field: 'driverLicenseBack' }] }))).resolves.toBe(false)
   })
 
   it('enforces vehicles.manage and the store scope for operation record media', async () => {

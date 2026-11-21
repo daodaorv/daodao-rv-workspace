@@ -10,6 +10,8 @@ import {
 } from '@/utils/special-offer'
 
 interface SpecialOfferOrderPayload {
+  rentalNoticeVersion: string
+  rentalNoticeAccepted: true
   offerId: string
   pickupDate: string
   pickupTime?: string

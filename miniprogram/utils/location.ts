@@ -16,7 +16,6 @@ interface Store {
 	id: string;
 	name: string;
 	distance?: number;
-	[key: string]: unknown;
 }
 
 // 定位结果接口
@@ -458,10 +457,10 @@ function toRad(degrees: number): number {
 /**
  * 按距离排序门店
  */
-export function sortStoresByDistance(
-	stores: Store[] | null | undefined,
+export function sortStoresByDistance<T extends Store>(
+	stores: readonly T[] | null | undefined,
 	userLocation: { lat: number; lng: number } | null | undefined
-): Store[] {
+): Array<T & { distance: number }> {
 	if (!Array.isArray(stores) || stores.length === 0 || !userLocation) {
 		return [];
 	}
@@ -486,7 +485,7 @@ export function sortStoresByDistance(
 /**
  * 按名称排序门店
  */
-export function sortStoresByName(stores: Store[]): Store[] {
+export function sortStoresByName<T extends Store>(stores: readonly T[]): T[] {
 	if (!Array.isArray(stores) || stores.length === 0) {
 		return [];
 	}
@@ -497,10 +496,10 @@ export function sortStoresByName(stores: Store[]): Store[] {
 /**
  * 查找最近的门店
  */
-export function findNearestStore(
-	stores: Store[] | null | undefined,
+export function findNearestStore<T extends Store>(
+	stores: readonly T[] | null | undefined,
 	userLocation: { lat: number; lng: number } | null | undefined
-): Store | null {
+): (T & { distance: number }) | null {
 	const sorted = sortStoresByDistance(stores, userLocation);
 	return sorted.length > 0 ? sorted[0] : null;
 }

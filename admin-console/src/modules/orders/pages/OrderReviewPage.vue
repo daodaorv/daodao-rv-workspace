@@ -81,7 +81,7 @@
         </template>
       </el-table-column>
     </el-table>
-    <el-dialog v-model="proofDialogVisible" title="转账凭证资料" width="720px" destroy-on-close>
+    <el-dialog v-model="proofDialogVisible" title="转账凭证资料" width="min(720px, 94vw)" destroy-on-close>
       <div v-loading="proofLoading">
         <el-alert v-if="proofError" type="error" :closable="false" :title="proofError" />
         <template v-else-if="proofDetail?.transferProofs?.length">
@@ -414,6 +414,6 @@ onMounted(() => {
   color: rgba(22, 33, 47, 0.56);
 }
 .proof-card { padding: 16px 0; border-bottom: 1px solid var(--dd-line); }
-.proof-card p { margin: 4px 0; }
-.proof-images { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-top: 12px; }
+.proof-card p { margin: 4px 0; overflow-wrap: anywhere; }
+.proof-images { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: 12px; margin-top: 12px; }
 </style>

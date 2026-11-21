@@ -4,6 +4,7 @@ import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
 import { settleOnlinePayment } from '../src/services/online-payment-service.js'
 import { progressRentalPayment } from '../src/services/rental-payment-progression-service.js'
+import { cancelExpiredRentalOrders } from '../src/services/order-timeout-worker.js'
 import type { Prisma } from '@prisma/client'
 import { setTimeout as delay } from 'node:timers/promises'
 import * as fulfillment from '../src/services/order-fulfillment-service.js'
@@ -14,6 +15,8 @@ let app: Awaited<ReturnType<typeof createApp>>
 let accountId: string
 let token: string
 let adminToken: string
+const vehicleId = `progression-${randomUUID()}`
+let previousPassword: Pick<Prisma.AccountUpdateInput, 'paymentPasswordHash' | 'paymentPasswordFailedAttempts' | 'paymentPasswordLockedUntil'> | undefined
 const ids: string[] = []
 const nos: string[] = []
 const extraLockIds: string[] = []
@@ -21,7 +24,7 @@ let day = 1
 async function order(inventoryDecisionStatus = 'confirmed', status = 'pending') {
   const pickupTime = new Date(Date.UTC(2028, 0, day++ * 3))
   const record = await prisma.order.create({ data: {
-    orderNo: `TEST-PROGRESS-${randomUUID()}`, accountId, vehicleId: 'vehicle_001',
+    orderNo: `TEST-PROGRESS-${randomUUID()}`, accountId, vehicleId,
     pickupStoreId: 'store_hz_001', returnStoreId: 'store_hz_001', pickupTime,
     returnTime: new Date(pickupTime.getTime() + 86400000), status, inventoryDecisionStatus,
     actualAmount: 100, totalAmount: 100, contactName: '付款推进测试', contactPhone: '13800000000'
@@ -45,11 +48,27 @@ beforeAll(async () => {
     else adminToken = response.json().data.token
   }
   accountId = (await prisma.account.findUniqueOrThrow({ where: { phone: '13800000000' } })).id
+  const template = await prisma.vehicle.findUniqueOrThrow({ where: { id: 'vehicle_001' }, select: {
+    storeId: true, vehicleType: true, brandModelProfileId: true, brand: true, model: true,
+    seats: true, beds: true, transmission: true, fuelType: true, image: true
+  } })
+  await prisma.vehicle.create({ data: {
+    ...template, id: vehicleId, name: '付款推进隔离车辆', status: 'available', businessForms: ['rental'],
+    images: [], features: [], tags: [], parameters: { licenseTypes: ['C1'] }
+  } })
+  previousPassword = await prisma.account.findUniqueOrThrow({
+    where: { id: accountId },
+    select: { paymentPasswordHash: true, paymentPasswordFailedAttempts: true, paymentPasswordLockedUntil: true }
+  })
+  await prisma.account.update({ where: { id: accountId }, data: { paymentPasswordHash: null } })
   await setPaymentPassword(prisma, accountId, '123456')
   await prisma.account.update({ where: { id: accountId }, data: { balance: { increment: 10000 } } })
   await prisma.walletFundingLot.create({ data: { accountId, fundingType: 'commission', sourceType: 'progression_test', sourceId: randomUUID(), originalAmount: 10000, remainingAmount: 10000, refundableAmount: 0, withdrawableAmount: 10000, status: 'active' } })
 })
 afterAll(async () => {
+  if (previousPassword) {
+    await prisma.account.update({ where: { id: accountId }, data: previousPassword })
+  }
   await prisma.fulfillmentTaskLog.deleteMany({ where: { task: { orderId: { in: ids } } } })
   await prisma.fulfillmentTask.deleteMany({ where: { orderId: { in: ids } } })
   await prisma.vehicleLock.deleteMany({ where: { orderNo: { in: nos } } })
@@ -60,6 +79,7 @@ afterAll(async () => {
   await prisma.orderStatusLog.deleteMany({ where: { orderId: { in: ids } } })
   await prisma.payment.deleteMany({ where: { orderId: { in: ids } } })
   await prisma.order.deleteMany({ where: { id: { in: ids } } })
+  await prisma.vehicle.deleteMany({ where: { id: vehicleId } })
   await app.close()
 })
 describe('租赁付款统一推进', () => {
@@ -116,6 +136,16 @@ describe('租赁付款统一推进', () => {
     const unlock = await app.inject({ method: 'POST', url: '/api/v1/vehicles/unlock', headers: { authorization: `Bearer ${token}` }, payload: { lockId: original.id } })
     expect(unlock.statusCode).toBe(409)
   })
+  it('超时扫描补推进已付款且库存已确认的订单，不生成取消结算', async () => {
+    const target = await paidOrder()
+    const now = new Date()
+    await prisma.order.update({ where: { id: target.id }, data: { status: 'paid', inventoryDecisionStatus: 'confirmed', paymentDeadline: new Date(now.getTime() - 1000) } })
+    await Promise.all([cancelExpiredRentalOrders(prisma, now), cancelExpiredRentalOrders(prisma, now)])
+    expect(await artifacts(target.id, target.orderNo)).toEqual({ status: 'ready', locks: 1, tasks: 1 })
+    expect(await prisma.orderCancellationSettlement.count({ where: { orderId: target.id } })).toBe(0)
+    expect(await prisma.paymentRefund.count({ where: { orderId: target.id } })).toBe(0)
+  })
+
   it('公开临时锁拒绝伪造他人订单号', async () => {
     const target = await order()
     const response = await app.inject({ method: 'POST', url: '/api/v1/vehicles/lock', headers: { authorization: `Bearer ${adminToken}` }, payload: { vehicleId: target.vehicleId, orderNo: target.orderNo, startDate: target.pickupTime.toISOString(), endDate: target.returnTime.toISOString() } })
@@ -143,7 +173,7 @@ describe('租赁付款统一推进', () => {
   it.each([['public', 'public'], ['manual', 'manual'], ['public', 'manual']] as const)('并发 %s / %s 重叠锁仅一个成功', async (first, second) => {
     const target = await order()
     const responses = await contend(target.vehicleId, () => inventoryRequest(target, first), () => inventoryRequest(target, second))
-    expect(responses.map(response => response.statusCode).sort()).toEqual([200, 409])
+    expect(responses.map(response => response.statusCode).sort(), responses.map(response => response.body).join('\n')).toEqual([200, 409])
     expect(await activeOverlaps(target)).toBe(1)
   })
   it.each(['public', 'manual'] as const)('付款推进与 %s 锁并发不得产生重叠库存', async kind => {
@@ -214,13 +244,15 @@ describe('租赁付款统一推进', () => {
     expect(await artifacts(target.id, target.orderNo)).toEqual({ status: 'ready', locks: 1, tasks: 1 })
     expect(await prisma.orderStatusLog.count({ where: { orderId: target.id } })).toBe(logs)
   })
-  it('库存先确认后审核转账，同步创建取车任务', async () => {
+  it('库存先确认后并发审核转账，只有一次审核和履约推进生效', async () => {
     const target = await order()
     const payment = await prisma.payment.create({ data: { orderId: target.id, orderNo: target.orderNo, paymentNo: randomUUID(), paymentMethod: 'bank_transfer', amount: 100, status: 'pending' } })
     await prisma.transferProof.create({ data: { paymentId: payment.id, orderNo: target.orderNo, assetIds: [], reviewStatus: 'pending' } })
-    const response = await app.inject({ method: 'POST', url: '/api/admin/v1/payments/review', headers: { authorization: `Bearer ${adminToken}` }, payload: { orderNo: target.orderNo, action: 'approve' } })
-    expect(response.statusCode).toBe(200)
+    const review = () => app.inject({ method: 'POST', url: '/api/admin/v1/payments/review', headers: { authorization: `Bearer ${adminToken}` }, payload: { orderNo: target.orderNo, action: 'approve' } })
+    const replies = await Promise.all([review(), review()])
+    expect(replies.map(reply => reply.statusCode).sort(), replies.map(reply => reply.body).join('\n')).toEqual([200, 409])
     expect(await artifacts(target.id, target.orderNo)).toEqual({ status: 'ready', locks: 1, tasks: 1 })
+    expect(await prisma.orderStatusLog.count({ where: { orderId: target.id, message: '转账凭证审核通过，资金已确认' } })).toBe(1)
   })
   it('取消后迟到的在线成功通知只记录到账，绝不恢复订单', async () => {
     const target = await order('confirmed', 'cancelled')

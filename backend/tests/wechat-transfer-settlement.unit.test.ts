@@ -1,13 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
-  find: vi.fn(), claim: vi.fn(), read: vi.fn(), account: vi.fn(), withdrawal: vi.fn(), ledger: vi.fn()
+  find: vi.fn(), claim: vi.fn(), read: vi.fn(), account: vi.fn(), balance: vi.fn(),
+  withdrawal: vi.fn(), ledger: vi.fn(), fundingLot: vi.fn(), fundingMovement: vi.fn()
 }))
 vi.mock('../src/lib/prisma.js', () => ({ prisma: {
   $transaction: (fn: (tx: unknown) => unknown) => fn({
     $queryRaw: vi.fn().mockResolvedValue([]),
     walletTransfer: { findUnique: mocks.find, updateMany: mocks.claim, findUniqueOrThrow: mocks.read },
-    account: { update: mocks.account }, walletWithdrawal: { update: mocks.withdrawal },
+    account: { update: mocks.account, findUniqueOrThrow: mocks.balance }, walletWithdrawal: { update: mocks.withdrawal },
+    walletFundingLot: { create: mocks.fundingLot }, walletFundingMovement: { create: mocks.fundingMovement },
     walletTransaction: { create: mocks.ledger }
   })
 } }))
@@ -19,7 +21,8 @@ describe('微信转账资金结算边界', () => {
     mocks.find.mockResolvedValue({ id: 't1', transferNo: 'WT1', status: 'TRANSFERING', accountId: 'a1', withdrawalId: 'w1', amount: 10000 })
     mocks.claim.mockResolvedValue({ count: 1 })
     mocks.read.mockResolvedValue({ id: 't1' })
-    mocks.account.mockResolvedValue({ balance: 25000 })
+    mocks.balance.mockResolvedValue({ balance: 25000 })
+    mocks.fundingLot.mockResolvedValue({ id: 'lot1' })
   })
   it('异常结果保留冻结资金并允许后续核查', async () => {
     await settleWalletWechatTransfer({ transferNo: 'WT1', state: 'ABNORMAL' })
@@ -29,6 +32,8 @@ describe('微信转账资金结算边界', () => {
   it('失败退回使用原子更新后的真实余额', async () => {
     await settleWalletWechatTransfer({ transferNo: 'WT1', state: 'FAIL' })
     expect(mocks.account).toHaveBeenCalledTimes(1)
+    expect(mocks.fundingLot).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ withdrawableAmount: 10000 }) }))
+    expect(mocks.fundingMovement).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ lotId: 'lot1', amount: 10000 }) }))
     expect(mocks.ledger).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ balanceAfter: 25000, amount: 10000 }) }))
   })
   it('终态和重复通知不能再次退回余额', async () => {

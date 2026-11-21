@@ -120,6 +120,8 @@ export function toRefundPayload(refund: PaymentRefundWithRelations) {
     amount: centsToYuan(refund.amount),
     reason: refund.reason,
     status: refund.status,
+    provider: refund.provider,
+    channelStatus: refund.channelStatus,
     reviewRemark: refund.reviewRemark,
     reviewedAt: toIsoString(refund.reviewedAt),
     createdAt: refund.createdAt.toISOString(),

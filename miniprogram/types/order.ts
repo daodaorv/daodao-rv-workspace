@@ -87,6 +87,7 @@ export interface TransferProofRecord {
 }
 
 export interface OrderAftersaleRenewalSummary {
+  payable?: { id: string; totalAmount: number; paymentDeadline: string } | null
   total: number
   pendingCount: number
   approvedCount: number

@@ -48,12 +48,8 @@ export function buildEnterpriseBookingPayload(input: Partial<CreateEnterpriseBoo
     throw new Error('请补齐企业名称、联系人、手机号和用车时间')
   }
 
-  const scenario = ENTERPRISE_BOOKING_SCENARIOS.includes(input.businessScenario as never)
-    ? input.businessScenario
-    : 'team_building'
-  const settlementMethod = ENTERPRISE_SETTLEMENT_METHODS.includes(input.settlementMethod as never)
-    ? input.settlementMethod
-    : 'offline_bank_transfer'
+  const scenario = ENTERPRISE_BOOKING_SCENARIOS.find(item => item === input.businessScenario) ?? 'team_building'
+  const settlementMethod = ENTERPRISE_SETTLEMENT_METHODS.find(item => item === input.settlementMethod) ?? 'offline_bank_transfer'
 
   return {
     companyName,

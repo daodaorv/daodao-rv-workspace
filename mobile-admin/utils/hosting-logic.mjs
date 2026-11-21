@@ -309,7 +309,7 @@ export function canCompleteHostingTask(task) {
 }
 
 export function createHostingAssetIntakeDraft(task, input = {}) {
-  const source = input && typeof input === 'object' && !Array.isArray(input) ? input : {}
+  const source = input && typeof input === 'object' && !Array.isArray(input) ? /** @type {Record<string, unknown>} */ (input) : {}
   const defaultSignerName = normalizeChecklistString(task?.contactName)
   const defaultInventoryLocation = normalizeChecklistString(task?.storeName)
   const defaultLicensePlate = normalizeChecklistString(task?.licensePlate)

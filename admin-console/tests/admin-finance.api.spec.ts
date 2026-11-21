@@ -28,6 +28,14 @@ describe('admin finance api', () => {
     localStorage.setItem('daodao-admin-auth', JSON.stringify({ token: 'token-finance' }))
   })
 
+  it('requests channel refund status with a bodyless POST and an encoded refund ID', async () => {
+    const { queryAdminFinanceRefund } = await import('@/api/finance')
+    fetchMock.mockResolvedValueOnce(createSuccessPayload({ id: 'refund/1', status: 'succeeded' }))
+    await expect(queryAdminFinanceRefund(' refund/1 ')).resolves.toMatchObject({ status: 'succeeded' })
+    expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/\/finance\/refunds\/refund%2F1\/query$/), expect.objectContaining({ method: 'POST' }))
+    expect(fetchMock.mock.calls[0][1]?.body).toBeUndefined()
+  })
+
   it('requests payment and wallet ledgers with sanitized query params', async () => {
     const { fetchAdminFinancePayments, fetchAdminWalletTransactions } = await import('@/api/finance')
 

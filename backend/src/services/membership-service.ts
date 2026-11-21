@@ -629,11 +629,11 @@ export async function consumeMembershipEntitlement(
 
 export async function restoreMembershipEntitlementForRentalCancellation(
   prisma: Prisma.TransactionClient,
-  input: { entitlementId: string; quantity: number; reason: string; operatorId: string; orderId: string; state?: 'reserved' | 'consumed' }
+  input: { entitlementId: string; accountId: string; quantity: number; reason: string; operatorId: string; orderId: string; state?: 'reserved' | 'consumed' }
 ) {
   if (!Number.isSafeInteger(input.quantity) || input.quantity <= 0) throw createMembershipLedgerError(400, '会员权益返还数量无效')
   const entitlement = await prisma.membershipEntitlement.findUnique({ where: { id: input.entitlementId } })
-  if (!entitlement || entitlement.status === 'revoked') throw createMembershipLedgerError(409, '会员权益不可返还')
+  if (!entitlement || entitlement.accountId !== input.accountId || entitlement.status === 'revoked') throw createMembershipLedgerError(409, '会员权益不可返还')
   const operation = input.state === 'reserved' ? releaseMembershipEntitlement : restoreMembershipEntitlement
   await operation(prisma, {
     entitlementId: input.entitlementId,

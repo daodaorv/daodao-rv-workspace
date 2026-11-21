@@ -1,9 +1,10 @@
 import { progressRentalPayment } from './rental-payment-progression-service.js'
 import type { FastifyInstance } from 'fastify'
 import type { PrismaClient } from '@prisma/client'
-import { queueOrderGuaranteeRefund } from './unified-business-payment-service.js'
+import { queueOrderGuaranteeRefund, settleUnifiedBusinessPayment } from './unified-business-payment-service.js'
+import { closeUnpaidOnlinePayment, queryOnlinePayment } from './online-payment-gateway.js'
 import { resolvePendingRentalPayments } from './online-payment-closure-service.js'
-import { cancelRentalOrder } from './rental-order-cancellation-service.js'
+import { cancelRentalOrderInTransaction } from './rental-order-cancellation-service.js'
 
 
 export async function cancelExpiredRentalOrders(prisma: PrismaClient, now = new Date()) {
@@ -42,10 +43,11 @@ export async function cancelExpiredRentalOrders(prisma: PrismaClient, now = new 
       const deadline = fullyPaid && latestPaidAt ? new Date(latestPaidAt.getTime() + 4 * 60 * 60 * 1000) : order.paymentDeadline
       if (!deadline || deadline > now) return { kind: 'skipped' as const }
       const timeoutReason = fullyPaid ? '支付成功后4小时内未确认库存，订单自动取消并原路退款' : '订单创建后30分钟内未完成支付，订单自动取消'
-      return { kind: 'cancel', timeoutReason }
+      const settled = await cancelRentalOrderInTransaction(tx, { orderId: order.id, actorId: 'system', reason: timeoutReason, source: 'timeout', now })
+      return { kind: 'cancelled' as const, settled }
     })
-    if (result.kind === 'cancel') {
-      const settled = await cancelRentalOrder(prisma, { orderId: candidate.id, actorId: 'system', reason: result.timeoutReason, source: 'timeout', now })
+    if (result.kind === 'cancelled') {
+      const { settled } = result
       if (settled.created) {
         cancelled++
         if ((settled.settlement?.cashRefundAmount ?? 0) > 0) refundsCreated++
@@ -105,15 +107,31 @@ export async function releaseExpiredViolationGuarantees(prisma: PrismaClient, no
 }
 
 export async function autoSettleExpiredIncidentResolutions(prisma: PrismaClient, now = new Date()) {
-  const candidates = await prisma.orderIncidentResolutionLedger.findMany({ where: { status: { in: ['draft', 'confirmed'] }, agreementDueAt: { lte: now }, agreementSignedAt: null }, select: { id: true }, take: 100, orderBy: { agreementDueAt: 'asc' } })
+  const candidates = await prisma.$queryRaw<Array<{ id: string }>>`
+    SELECT r.id FROM OrderIncidentResolutionLedger r
+    WHERE r.status IN ('draft', 'confirmed') AND r.agreementDueAt <= ${now} AND r.agreementSignedAt IS NULL
+    AND NOT EXISTS (SELECT 1 FROM NotificationMessage n WHERE n.id = CONCAT('incident-overdue-', r.id))
+    AND NOT EXISTS (SELECT 1 FROM OrderIncidentTopUp t WHERE t.resolutionId = r.id)
+    ORDER BY r.agreementDueAt, r.id LIMIT 100`
   let reminded = 0
   for (const candidate of candidates) {
     const done = await prisma.$transaction(async tx => {
-      const resolution = await tx.orderIncidentResolutionLedger.findUnique({ where: { id: candidate.id } })
-      if (!resolution || !['draft', 'confirmed'].includes(resolution.status) || resolution.agreementSignedAt) return false
-      const reminderMessage = `异常处理决定 ${resolution.resolutionNo} 已超过24小时未签署，已生成系统建议并提醒管理员确认；未自动扣款或结算`
-      const reminderExists = await tx.orderStatusLog.findFirst({ where: { orderId: resolution.orderId, status: 'settled_pending_payment', message: reminderMessage } })
-      if (!reminderExists) await tx.orderStatusLog.create({ data: { orderId: resolution.orderId, status: 'settled_pending_payment', message: reminderMessage } })
+      await tx.$queryRaw`SELECT id FROM \`OrderIncidentResolutionLedger\` WHERE id = ${candidate.id} FOR UPDATE`
+      const resolution = await tx.orderIncidentResolutionLedger.findUnique({ where: { id: candidate.id }, include: { order: { select: { status: true, pickupStoreId: true } }, topUps: { select: { id: true }, take: 1 } } })
+      if (!resolution || !['draft', 'confirmed'].includes(resolution.status) || resolution.agreementSignedAt || !resolution.agreementDueAt || resolution.agreementDueAt > now) return false
+      if (resolution.topUps.length > 0) return false
+      const reminderPrefix = `异常处理决定 ${resolution.resolutionNo} 已超过24小时未签署`
+      const reminderMessage = `${reminderPrefix}，请管理员在售后台账核对拟扣保证金；未自动扣款或结算`
+      const reminderExists = await tx.orderStatusLog.findFirst({ where: { orderId: resolution.orderId, message: { startsWith: reminderPrefix } } })
+      const notificationId = `incident-overdue-${resolution.id}`
+      const notificationExists = await tx.notificationMessage.findUnique({ where: { id: notificationId }, select: { id: true } })
+      if (notificationExists) return false
+      await tx.notificationMessage.create({ data: {
+        id: notificationId, storeId: resolution.order.pickupStoreId, type: 'rental_incident_agreement_overdue',
+        title: '异常协议逾期待处理', content: reminderMessage, sentAt: now,
+        metadata: { orderNo: resolution.orderNo, resolutionId: resolution.id, resolutionNo: resolution.resolutionNo }
+      } })
+      if (!reminderExists) await tx.orderStatusLog.create({ data: { orderId: resolution.orderId, status: resolution.order.status, message: reminderMessage } })
       return true
     })
     if (done) reminded++
@@ -122,8 +140,33 @@ export async function autoSettleExpiredIncidentResolutions(prisma: PrismaClient,
 }
 
 export async function expireIncidentTopUps(prisma: PrismaClient, now = new Date()) {
-  const result = await prisma.orderIncidentTopUp.updateMany({ where: { status: 'pending', expiresAt: { lte: now } }, data: { status: 'expired' } })
-  return { expired: result.count }
+  const due = await prisma.orderIncidentTopUp.findMany({ where: { status: 'pending', expiresAt: { lte: now } }, select: { id: true, orderId: true, accountId: true } })
+  let expired = 0
+  for (const item of due) {
+    const paymentScope = { businessType: 'incident_top_up', businessId: item.id, accountId: item.accountId }
+    const payments = await prisma.businessOnlinePayment.findMany({ where: { ...paymentScope, status: 'pending' } })
+    for (const payment of payments) {
+      const provider = payment.provider
+      if (provider !== 'wechat' && provider !== 'alipay') continue
+      try {
+        const notice = await queryOnlinePayment(provider, payment.paymentNo)
+        if (notice) { await settleUnifiedBusinessPayment(notice); continue }
+        await closeUnpaidOnlinePayment(provider, payment.paymentNo)
+        await prisma.businessOnlinePayment.updateMany({ where: { id: payment.id, status: 'pending' }, data: { status: 'failed' } })
+      } catch {
+        try {
+          const notice = await queryOnlinePayment(provider, payment.paymentNo)
+          if (notice) await settleUnifiedBusinessPayment(notice)
+        } catch { /* Unknown results remain queryable and cannot unlock a second payment. */ }
+      }
+    }
+    expired += await prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT id FROM \`Order\` WHERE id = ${item.orderId} FOR UPDATE`
+      if (await tx.businessOnlinePayment.count({ where: { ...paymentScope, status: { in: ['pending', 'success'] } } })) return 0
+      return (await tx.orderIncidentTopUp.updateMany({ where: { id: item.id, status: 'pending', expiresAt: { lte: now } }, data: { status: 'expired' } })).count
+    })
+  }
+  return { expired }
 }
 
 export function startOrderTimeoutWorker(app: FastifyInstance) {

@@ -95,6 +95,14 @@ export interface TransferProofRecord {
 }
 
 export interface OrderRecord {
+  additionalCharges?: Array<{
+    id: string
+    amount: number
+    reason: string
+    status: string
+    confirmedAt: string | null
+    paidAt: string | null
+  }>
   id: string
   orderNo: string
   status: OrderStatusItem | string
@@ -116,6 +124,16 @@ export interface OrderRecord {
   vehicleDepositAmount?: number
   violationDepositAmount?: number
   guaranteeSnapshotStatus?: string
+  guaranteeDetails?: Array<{
+    guaranteeType: string
+    requiredAmount: number | null
+    paidAmount: number
+    frozenAmount: number
+    releasedAmount: number
+    deductedAmount: number
+    outstandingAmount: number | null
+  }>
+  outstandingIncidentTopUpAmount?: number | null
   vehicleId?: string
   vehicleName?: string
   vehicleBrand?: string

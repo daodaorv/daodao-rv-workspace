@@ -7,6 +7,8 @@ export * from './hosting'
 
 // 订单相关类型
 export * from './order'
+export type { ContactInfo } from './order'
+export type { ContactInfo as HostingContactInfo } from './hosting'
 
 // 会员相关类型
 export * from './membership'

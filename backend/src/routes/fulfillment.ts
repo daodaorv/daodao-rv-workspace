@@ -1023,14 +1023,15 @@ export async function registerAdminFulfillmentRoutes(app: FastifyInstance) {
     }
 
     const updatedTask = await prisma.$transaction(async (tx) => {
-      const nextTask = await tx.fulfillmentTask.update({
-        where: { id: task.id },
+      const changed = await tx.fulfillmentTask.updateMany({
+        where: { id: task.id, status: task.status, assigneeId: task.assigneeId, dueAt: task.dueAt },
         data: {
           assigneeId: assignee?.id ?? null,
           dueAt: dueAt ?? task.dueAt
-        },
-        include: taskInclude
+        }
       })
+      if (changed.count !== 1) throw createHttpError(409, '任务已更新，请刷新后重试')
+      const nextTask = await tx.fulfillmentTask.findUniqueOrThrow({ where: { id: task.id }, include: taskInclude })
 
       await tx.fulfillmentTaskLog.create({
         data: {

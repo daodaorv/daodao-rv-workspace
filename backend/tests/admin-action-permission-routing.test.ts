@@ -43,12 +43,24 @@ describe('admin write-action permission routing', () => {
       ['/api/admin/v1/orders/incidents/incident-1/assets/upload', 'orders.aftersale.incidents.handle'],
       ['/api/admin/v1/orders/incidents/incident-1/assets', 'orders.aftersale.incidents.handle'],
       ['/api/admin/v1/orders/incidents/resolutions/resolution-1/assets/upload', 'orders.aftersale.resolutions.manage'],
+      ['/api/admin/v1/orders/incidents/resolutions/resolution-1/corrections', 'orders.aftersale.resolutions.manage'],
       ['/api/admin/v1/orders/incidents/expenses/expense-1/assets/upload', 'orders.aftersale.expenses.create'],
     ] as const
 
     for (const [url, expectedAction] of cases) {
       expect(resolveAdminActionCode('POST', url)).toBe(expectedAction)
     }
+  })
+
+  it('requires resolution management permission to read correction details', () => {
+    const path = '/api/admin/v1/orders/incidents/resolutions/resolution-1/corrections'
+    expect(resolveAdminActionCode('GET', `${path}?page=2`)).toBe('orders.aftersale.resolutions.manage')
+    expect(resolveAdminActionCode('PATCH', `${path}/correction-1/lines/line-1/review`)).toBe('finance.refunds.review')
+    expect(resolveAdminActionCode('POST', `${path}/correction-1/lines/line-1/refresh`)).toBe('finance.refunds.review')
+  })
+
+  it('requires refund review permission to synchronize the channel status', () => {
+    expect(resolveAdminActionCode('POST', '/api/admin/v1/finance/refunds/refund-1/query')).toBe('finance.refunds.review')
   })
 
   it('does not expose removed supplier settlement permissions', () => {

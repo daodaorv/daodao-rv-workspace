@@ -69,7 +69,9 @@ function getReadinessSummary(request: EnterpriseBookingRequest) {
     }
   ].map((item) => ({
     ...item,
-    statusText: ENTERPRISE_BOOKING_READINESS_TEXT[item.status] ?? item.status
+    statusText: Object.hasOwn(ENTERPRISE_BOOKING_READINESS_TEXT, item.status)
+      ? ENTERPRISE_BOOKING_READINESS_TEXT[item.status]
+      : '状态待核查'
   }))
 
   const requiredItems = items.filter((item) => item.required)
@@ -116,7 +118,9 @@ export function toEnterpriseBookingRequestPayload(request: EnterpriseBookingRequ
     settlementStatus: request.settlementStatus,
     readinessSummary: getReadinessSummary(request),
     status: request.status,
-    statusText: ENTERPRISE_BOOKING_STATUS_TEXT[request.status] ?? request.status,
+    statusText: Object.hasOwn(ENTERPRISE_BOOKING_STATUS_TEXT, request.status)
+      ? ENTERPRISE_BOOKING_STATUS_TEXT[request.status]
+      : '状态待核查',
     riskNotes: request.riskNotes ?? '',
     reviewRemark: request.reviewRemark ?? '',
     reviewedAt: request.reviewedAt?.toISOString() ?? null,

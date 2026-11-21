@@ -161,15 +161,14 @@
 import { ref, computed } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import { getShareDetail, buyShare } from '@/api/crowdfunding'
-import type { ShareTransaction } from '@/types/crowdfunding'
-import { getCrowdfundingErrorMessage, normalizeCrowdfundingShare, normalizeShareTransaction } from '@/utils/crowdfunding'
+import { getCrowdfundingErrorMessage, normalizeCrowdfundingShare, normalizeShareTransaction, type NormalizedShareTransaction } from '@/utils/crowdfunding'
 import { logger } from '@/utils/logger'
 
 
 // 数据定义
 const shareId = ref('')
 const loadError = ref('')
-const share = ref<ShareTransaction>({
+const share = ref<NormalizedShareTransaction>({
   id: '',
   projectId: '',
   project: {
@@ -237,7 +236,7 @@ const loadShareDetail = async () => {
     loadError.value = ''
     const res = await getShareDetail(shareId.value)
     if (res.code === 0) {
-      const normalizedShare = normalizeCrowdfundingShare(res.data as Record<string, unknown>)
+      const normalizedShare = normalizeCrowdfundingShare(res.data)
       share.value = normalizeShareTransaction({
         id: normalizedShare.id,
         shareId: normalizedShare.id,
@@ -337,7 +336,7 @@ const handleBuy = async () => {
     uni.hideLoading()
 
     if (res.code === 0) {
-      share.value = normalizeShareTransaction(res.data as Record<string, unknown>)
+      share.value = normalizeShareTransaction(res.data)
       uni.showToast({
         title: '购买成功',
         icon: 'success'

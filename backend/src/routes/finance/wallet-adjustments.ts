@@ -17,9 +17,11 @@ export function registerFinanceWalletAdjustmentRoutes(app: FastifyInstance) {
     try {
       await ensureAdminActionPermission(app, request, 'finance.wallet.adjust')
       const body = rechargeSchema.parse(request.body)
-      const existing = await app.prisma.walletTransaction.findFirst({ where: { accountId: body.accountId, relatedType: 'wallet_admin_recharge', relatedId: body.idempotencyKey } })
-      const transaction = await app.prisma.$transaction(tx => adminWalletRecharge(tx, { ...body, amount: Math.round(body.amount * 100), operatorId: request.user.sub }))
-      if (!existing) await app.prisma.adminAuditLog.create({ data: { module: 'wallet', action: 'wallet.recharge.create', actorId: request.user.sub, targetType: 'wallet_transaction', targetId: transaction.id, reason: body.reason, after: toWalletTransactionPayload(transaction) as Prisma.InputJsonValue, metadata: { accountId: body.accountId, idempotencyKey: body.idempotencyKey } as Prisma.InputJsonValue } })
+      const transaction = await app.prisma.$transaction(async tx => {
+        const { transaction, created } = await adminWalletRecharge(tx, { ...body, amount: Math.round(body.amount * 100), operatorId: request.user.sub })
+        if (created) await tx.adminAuditLog.create({ data: { module: 'wallet', action: 'wallet.recharge.create', actorId: request.user.sub, targetType: 'wallet_transaction', targetId: transaction.id, reason: body.reason, after: toWalletTransactionPayload(transaction) as Prisma.InputJsonValue, metadata: { accountId: body.accountId, idempotencyKey: body.idempotencyKey } as Prisma.InputJsonValue } })
+        return transaction
+      })
       return success(toWalletTransactionPayload(transaction))
     } catch (error) { return sendError(reply, error) }
   })
@@ -27,9 +29,11 @@ export function registerFinanceWalletAdjustmentRoutes(app: FastifyInstance) {
     try {
       await ensureAdminActionPermission(app, request, 'finance.wallet.adjust')
       const body = reversalSchema.parse(request.body)
-      const existing = await app.prisma.walletTransaction.findFirst({ where: { relatedType: 'wallet_recharge_reversal', relatedId: body.idempotencyKey } })
-      const transaction = await app.prisma.$transaction(tx => adminWalletRechargeReversal(tx, { ...body, operatorId: request.user.sub }))
-      if (!existing) await app.prisma.adminAuditLog.create({ data: { module: 'wallet', action: 'wallet.recharge.reverse', actorId: request.user.sub, targetType: 'wallet_transaction', targetId: transaction.id, reason: body.reason, after: toWalletTransactionPayload(transaction) as Prisma.InputJsonValue, metadata: { originalTransactionId: body.transactionId, idempotencyKey: body.idempotencyKey } as Prisma.InputJsonValue } })
+      const transaction = await app.prisma.$transaction(async tx => {
+        const { transaction, created } = await adminWalletRechargeReversal(tx, { ...body, operatorId: request.user.sub })
+        if (created) await tx.adminAuditLog.create({ data: { module: 'wallet', action: 'wallet.recharge.reverse', actorId: request.user.sub, targetType: 'wallet_transaction', targetId: transaction.id, reason: body.reason, after: toWalletTransactionPayload(transaction) as Prisma.InputJsonValue, metadata: { originalTransactionId: body.transactionId, idempotencyKey: body.idempotencyKey } as Prisma.InputJsonValue } })
+        return transaction
+      })
       return success(toWalletTransactionPayload(transaction))
     } catch (error) { return sendError(reply, error) }
   })

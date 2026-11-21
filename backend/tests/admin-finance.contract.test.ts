@@ -24,6 +24,12 @@ const REFUND_CREATE_SECOND_CONFIRM_TEXT = '确认创建退款单'
 const REFUND_APPROVE_SECOND_CONFIRM_TEXT = '确认通过退款审核'
 const REFUND_REJECT_SECOND_CONFIRM_TEXT = '确认驳回退款审核'
 
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>(done => { resolve = done })
+  return { promise, resolve }
+}
+
 type FinancialPostingRow = {
   postingType: string
   direction: string
@@ -2094,6 +2100,94 @@ describe('admin finance contract', () => {
     expect(approved.json().data.orderStatus).toBe('completed')
     expect((await prisma.order.findUniqueOrThrow({ where: { orderNo: ORDER_NO } })).status).toBe('completed')
     expect((await prisma.paymentRefund.findUniqueOrThrow({ where: { id: created.json().data.id } })).status).toBe('succeeded')
+  })
+
+  it('claims online refund approval before calling the channel and prevents concurrent reviews', async () => {
+    await prisma.payment.update({ where: { paymentNo: 'PMADMIN001' }, data: { paymentMethod: 'wechat' } })
+    const headers = { authorization: `Bearer ${adminToken}` }
+    const created = await app.inject({
+      method: 'POST', url: '/api/admin/v1/finance/refunds', headers,
+      payload: { paymentNo: 'PMADMIN001', amount: 100, reason: '原路退款并发审核', secondConfirmText: REFUND_CREATE_SECOND_CONFIRM_TEXT }
+    })
+    expect(created.statusCode).toBe(200)
+    const { id, refundNo } = created.json().data as { id: string; refundNo: string }
+    const review = (action: 'approve' | 'reject') => app.inject({
+      method: 'PATCH', url: `/api/admin/v1/finance/refunds/${id}/review`, headers,
+      payload: { action, remark: '财务审核', secondConfirmText: action === 'approve' ? REFUND_APPROVE_SECOND_CONFIRM_TEXT : REFUND_REJECT_SECOND_CONFIRM_TEXT }
+    })
+    const entered = deferred<void>()
+    const providerResult = deferred<Awaited<ReturnType<typeof onlinePaymentGateway.submitOnlineRefund>>>()
+    const successResult = { provider: 'wechat', status: 'SUCCESS', channelRefundNo: 'mock-finance-refund' } as const
+    const submit = vi.spyOn(onlinePaymentGateway, 'submitOnlineRefund').mockResolvedValue(successResult).mockImplementationOnce(() => {
+      entered.resolve()
+      return providerResult.promise
+    })
+    const first = review('approve').then(result => result)
+    try {
+      await Promise.race([entered.promise, first.then(response => { throw new Error(`Approval returned before calling channel: ${response.statusCode}`) })])
+      expect(await prisma.paymentRefund.findUniqueOrThrow({ where: { id } })).toMatchObject({
+        status: expect.stringMatching(/^(processing|submitting)$/), provider: 'wechat', reviewedById: expect.any(String)
+      })
+      const competitors = await Promise.all([review('approve'), review('reject')])
+      expect(competitors.map(response => response.statusCode)).toEqual([409, 409])
+      expect(submit).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ provider: 'wechat', refundNo, paymentNo: 'PMADMIN001' }))
+      expect(await prisma.financialPostingLedger.count({ where: { relatedType: 'payment_refund', relatedId: id } })).toBe(0)
+      providerResult.resolve(successResult)
+      expect((await first).statusCode).toBe(200)
+      expect(await prisma.paymentRefund.findUniqueOrThrow({ where: { id } })).toMatchObject({
+        status: 'succeeded', provider: 'wechat', channelRefundNo: successResult.channelRefundNo, walletTransactionId: null
+      })
+      expect(await prisma.financialPostingLedger.findMany({ where: { relatedType: 'payment_refund', relatedId: id } })).toEqual([
+        expect.objectContaining({ postingType: 'refund_channel', channel: 'wechat', amount: 10_000 })
+      ])
+      expect(await prisma.adminAuditLog.findMany({ where: { targetId: id, action: { in: ['finance.refund.reject', 'finance.refund.submit_channel'] } } })).toEqual([
+        expect.objectContaining({ action: 'finance.refund.submit_channel' })
+      ])
+    } finally {
+      providerResult.resolve(successResult)
+      try { await first } finally { submit.mockRestore() }
+    }
+  })
+
+  it('reconciles an uncertain online refund response without submitting the refund again', async () => {
+    await prisma.payment.update({ where: { paymentNo: 'PMADMIN001' }, data: { paymentMethod: 'wechat' } })
+    const headers = { authorization: `Bearer ${adminToken}` }
+    const created = await app.inject({
+      method: 'POST', url: '/api/admin/v1/finance/refunds', headers,
+      payload: { paymentNo: 'PMADMIN001', amount: 100, reason: '渠道退款结果暂不可知', secondConfirmText: REFUND_CREATE_SECOND_CONFIRM_TEXT }
+    })
+    expect(created.statusCode).toBe(200)
+    const { id, refundNo } = created.json().data as { id: string; refundNo: string }
+    const review = (action: 'approve' | 'reject') => app.inject({
+      method: 'PATCH', url: `/api/admin/v1/finance/refunds/${id}/review`, headers,
+      payload: { action, remark: '财务审核', secondConfirmText: action === 'approve' ? REFUND_APPROVE_SECOND_CONFIRM_TEXT : REFUND_REJECT_SECOND_CONFIRM_TEXT }
+    })
+    const submit = vi.spyOn(onlinePaymentGateway, 'submitOnlineRefund').mockRejectedValue(new Error('simulated channel timeout'))
+    const query = vi.spyOn(onlinePaymentGateway, 'queryOnlineRefund').mockResolvedValue({
+      provider: 'wechat', refundNo, paymentNo: 'PMADMIN001', amount: 10_000, status: 'SUCCESS', channelRefundNo: 'mock-reconciled-refund'
+    })
+    try {
+      expect((await review('approve')).statusCode).toBe(502)
+      expect(await prisma.paymentRefund.findUniqueOrThrow({ where: { id } })).toMatchObject({
+        status: 'processing', channelStatus: 'SUBMISSION_UNKNOWN', provider: 'wechat', reviewedById: expect.any(String)
+      })
+      expect((await review('approve')).statusCode).toBe(409)
+      expect((await review('reject')).statusCode).toBe(409)
+      expect(await prisma.financialPostingLedger.count({ where: { relatedType: 'payment_refund', relatedId: id } })).toBe(0)
+      const reconciliation = await app.inject({ method: 'POST', url: `/api/admin/v1/finance/refunds/${id}/query`, headers })
+      expect(reconciliation.statusCode).toBe(200)
+      expect(await prisma.paymentRefund.findUniqueOrThrow({ where: { id } })).toMatchObject({
+        status: 'succeeded', channelRefundNo: 'mock-reconciled-refund', walletTransactionId: null
+      })
+      expect(query).toHaveBeenCalledExactlyOnceWith('wechat', refundNo, 'PMADMIN001')
+      expect(submit).toHaveBeenCalledTimes(1)
+      expect(await prisma.financialPostingLedger.findMany({ where: { relatedType: 'payment_refund', relatedId: id } })).toEqual([
+        expect.objectContaining({ postingType: 'refund_channel', channel: 'wechat', amount: 10_000 })
+      ])
+    } finally {
+      query.mockRestore()
+      submit.mockRestore()
+    }
   })
 
   it('exports reconciliation rows for payments, refunds, and wallet transactions', async () => {

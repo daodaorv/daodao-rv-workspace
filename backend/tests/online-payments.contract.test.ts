@@ -1,10 +1,11 @@
 import { constants, createCipheriv, generateKeyPairSync, privateDecrypt, publicEncrypt, randomUUID, sign, verify } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { AlipaySdk } from 'alipay-sdk'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
 import * as gateway from '../src/services/online-payment-gateway.js'
-import { settleOnlinePayment } from '../src/services/online-payment-service.js'
+import { settleOnlinePayment, settleOnlineRefund } from '../src/services/online-payment-service.js'
 
 const keys = generateKeyPairSync('rsa', { modulusLength: 2048, publicKeyEncoding: { type: 'spki', format: 'pem' }, privateKeyEncoding: { type: 'pkcs8', format: 'pem' } })
 const config = { enabled: true, appId: 'wx-test-app', appSecret: 'test-secret', mchId: 'test-mch', certSerialNo: 'test-serial',
@@ -84,6 +85,7 @@ afterAll(async () => {
   await prisma.financialPostingLedger.deleteMany({ where: { orderNo: { in: orderNos } } })
   await prisma.orderStatusLog.deleteMany({ where: { orderId: { in: orderIds } } })
   await prisma.paymentRefund.deleteMany({ where: { orderId: { in: orderIds } } })
+  await prisma.orderCancellationSettlement.deleteMany({ where: { orderId: { in: orderIds } } })
   await prisma.payment.deleteMany({ where: { orderId: { in: orderIds } } })
   await prisma.order.deleteMany({ where: { id: { in: orderIds } } })
   await prisma.campsiteBookingPayment.deleteMany({ where: { bookingId: { in: campsiteIds } } })
@@ -94,6 +96,63 @@ afterAll(async () => {
 })
 
 describe('正式小程序支付协议与持久化', () => {
+  it('keeps a split cancellation pending until both original-channel refunds succeed and handles duplicate notices', async () => {
+    const target = await order()
+    const settlement = await prisma.orderCancellationSettlement.create({ data: {
+      orderId: target.id, cancelledAt: new Date(), actorId: accountId, lossBasisPoints: 0,
+      cashRefundAmount: 1234, reason: '组合付款取消', idempotencyKey: `test:${target.id}`
+    } })
+    const legs = await Promise.all((['wechat', 'alipay'] as const).map(async (provider, index) => {
+      const amount = index ? 834 : 400
+      const payment = await prisma.payment.create({ data: { paymentNo: `PAY-${randomUUID()}`, orderId: target.id,
+        orderNo: target.orderNo, paymentMethod: provider, amount, status: 'success', paidAt: new Date() } })
+      const refund = await prisma.paymentRefund.create({ data: { refundNo: `REF-${randomUUID()}`, paymentId: payment.id,
+        paymentNo: payment.paymentNo, orderId: target.id, orderNo: target.orderNo, accountId, amount,
+        settlementId: settlement.id, reason: '组合付款取消' } })
+      return { provider, amount, paymentNo: payment.paymentNo, refundNo: refund.refundNo, channelRefundNo: randomUUID(), status: 'SUCCESS' as const }
+    }))
+    const current = () => prisma.orderCancellationSettlement.findUniqueOrThrow({ where: { id: settlement.id } })
+    const backfill = () => prisma.$executeRawUnsafe(readFileSync(new URL('../prisma/migrations/20261120000100_reconcile_completed_rental_cancellations/migration.sql', import.meta.url), 'utf8'))
+    await settleOnlineRefund({ ...legs[0], status: 'PROCESSING' })
+    expect(await current()).toMatchObject({ cashRefundStatus: 'processing', settlementStatus: 'processing' })
+    await settleOnlineRefund(legs[0])
+    await backfill()
+    expect(await current()).toMatchObject({ cashRefundStatus: 'processing', settlementStatus: 'processing' })
+    await Promise.all([settleOnlineRefund(legs[0]), settleOnlineRefund(legs[1])])
+    expect(await current()).toMatchObject({ cashRefundStatus: 'completed', settlementStatus: 'completed' })
+    // Existing fully refunded orders may still carry the old pending snapshot.
+    await prisma.orderCancellationSettlement.update({ where: { id: settlement.id }, data: { cashRefundStatus: 'pending', settlementStatus: 'pending' } })
+    await backfill()
+    expect(await current()).toMatchObject({ cashRefundStatus: 'completed', settlementStatus: 'completed' })
+    await prisma.orderCancellationSettlement.update({ where: { id: settlement.id }, data: { cashRefundStatus: 'pending', settlementStatus: 'pending' } })
+    await settleOnlineRefund(legs[1])
+    expect(await current()).toMatchObject({ cashRefundStatus: 'completed', settlementStatus: 'completed' })
+    expect(await prisma.financialPostingLedger.count({ where: { orderId: target.id, postingType: 'refund_channel' } })).toBe(2)
+  })
+  it('starts both pure online channels without an installed or unlocked platform payment password', async () => {
+    const where = { id: accountId }
+    const select = { paymentPasswordHash: true, paymentPasswordFailedAttempts: true, paymentPasswordLockedUntil: true, balance: true } as const
+    const { balance, ...previous } = await prisma.account.findUniqueOrThrow({ where, select })
+    try {
+      for (const passwordState of [
+        { paymentPasswordHash: null, paymentPasswordFailedAttempts: 0, paymentPasswordLockedUntil: null },
+        { paymentPasswordHash: 'locked-test-hash', paymentPasswordFailedAttempts: 3, paymentPasswordLockedUntil: new Date(Date.now() + 600000) }
+      ]) {
+        await prisma.account.update({ where, data: passwordState })
+        for (const provider of ['wechat', 'alipay'] as const) {
+          const { target, payment } = await createPayment(provider)
+          expect(await prisma.payment.findUniqueOrThrow({ where: { paymentNo: payment.paymentNo } })).toMatchObject({
+            orderId: target.id, paymentMethod: provider, amount: 1234, status: 'pending'
+          })
+          expect(await prisma.payment.count({ where: { orderId: target.id, paymentMethod: 'balance' } })).toBe(0)
+        }
+        expect(await prisma.account.findUniqueOrThrow({ where, select })).toEqual({ balance, ...passwordState })
+      }
+    } finally {
+      await prisma.account.update({ where, data: previous })
+    }
+  })
+
   it('微信安全回显仅验证连接，不创建订单或传入回调地址', async () => {
     const fetchMock = vi.fn(async (_url: unknown, options: RequestInit | undefined) => {
       expect(_url).toBe('https://api.mch.weixin.qq.com/v3/security/echo')

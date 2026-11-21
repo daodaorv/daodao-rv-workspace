@@ -121,6 +121,7 @@ export interface AdminFinanceRefundRecord {
   amount: number
   reason: string
   status: string
+  provider?: string | null
   reviewRemark?: string | null
   reviewedAt?: string | null
   createdAt: string

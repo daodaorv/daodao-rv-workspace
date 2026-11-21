@@ -19,6 +19,31 @@ describe('admin aftersale api', () => {
     localStorage.setItem('daodao-admin-auth', JSON.stringify({ token: 'token-aftersale' }))
   })
 
+  it('lists and submits independent incident corrections with a stable request key', async () => {
+    const { listRentalIncidentCorrections, submitRentalIncidentCorrection } = await import('@/api/rental-incident-corrections')
+    const correction = { id: 'correction-1', resolutionId: 'resolution/1', amountCents: 101, reason: '结算金额录入有误', createdAt: '2026-11-19T10:00:00.000Z', lines: [{ id: 'line-1', sourceType: 'guarantee_deduction', method: 'wechat', amountCents: 101, status: 'PENDING_REVIEW' }] }
+    fetchMock.mockResolvedValueOnce(createSuccessPayload({ items: [correction], pagination: { current: 2, pageSize: 10, total: 11, pages: 2 } }))
+    fetchMock.mockResolvedValueOnce(createSuccessPayload(correction))
+    expect((await listRentalIncidentCorrections('resolution/1', 2)).items).toEqual([correction])
+    const body = { amountCents: 101, reason: correction.reason, idempotencyKey: 'key-1' }
+    expect(await submitRentalIncidentCorrection('resolution/1', body)).toEqual(correction)
+    expect(fetchMock.mock.calls[0]?.[0]).toContain('/resolutions/resolution%2F1/corrections?page=2&pageSize=10')
+    expect(fetchMock.mock.calls[1]?.[0]).toContain('/resolutions/resolution%2F1/corrections')
+    expect(fetchMock.mock.calls[1]?.[1]).toMatchObject({ method: 'POST', body: JSON.stringify(body) })
+  })
+
+  it('scopes refund review and channel checks to a single correction line', async () => {
+    const { reviewRentalIncidentCorrectionRefund, refreshRentalIncidentCorrectionRefund } = await import('@/api/rental-incident-corrections')
+    fetchMock.mockResolvedValueOnce(createSuccessPayload({ lineId: 'line/1', status: 'PROCESSING' }))
+    fetchMock.mockResolvedValueOnce(createSuccessPayload({ lineId: 'line/1', status: 'SUCCEEDED' }))
+    expect(await reviewRentalIncidentCorrectionRefund('resolution/1', 'correction/1', 'line/1', { action: 'approve' })).toMatchObject({ status: 'PROCESSING' })
+    expect(await refreshRentalIncidentCorrectionRefund('resolution/1', 'correction/1', 'line/1')).toMatchObject({ status: 'SUCCEEDED' })
+    expect(fetchMock.mock.calls[0]?.[0]).toContain('/resolutions/resolution%2F1/corrections/correction%2F1/lines/line%2F1/review')
+    expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({ method: 'PATCH', body: '{"action":"approve"}' })
+    expect(fetchMock.mock.calls[1]?.[0]).toContain('/resolutions/resolution%2F1/corrections/correction%2F1/lines/line%2F1/refresh')
+    expect(fetchMock.mock.calls[1]?.[1]).toMatchObject({ method: 'POST' })
+  })
+
   it('does not expose production callback client wrappers without a PC page caller', async () => {
     const api = await import('@/api/aftersale')
 
@@ -258,7 +283,8 @@ describe('admin aftersale api', () => {
     await updateAdminIncidentResolutionStatus({
       resolutionId: ' resolution/1 ',
       status: ' settled ' as any,
-      remark: ' offline settled '
+      remark: ' 按责任金额调整 ',
+      deductGuaranteeAmount: 0
     })
 
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
@@ -284,7 +310,7 @@ describe('admin aftersale api', () => {
       'http://127.0.0.1:3201/api/admin/v1/orders/incidents/resolutions/resolution%2F1/status'
     )
     expect(fetchMock.mock.calls[1]?.[1]?.method).toBe('PATCH')
-    expect(fetchMock.mock.calls[1]?.[1]?.body).toBe(JSON.stringify({ status: 'settled', remark: 'offline settled' }))
+    expect(JSON.parse(fetchMock.mock.calls[1]?.[1]?.body as string)).toEqual({ status: 'settled', remark: '按责任金额调整', deductGuaranteeAmount: 0 })
   })
 
   it('requests, creates, and reviews incident expense invoices with sanitized payloads', async () => {

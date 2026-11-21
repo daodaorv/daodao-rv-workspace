@@ -32,12 +32,6 @@ async function resetTourFixture() {
   await prisma.tour.update({
     where: { id: TOUR_ID },
     data: {
-      supplierType: 'direct',
-      supplierName: '道道自营旅行产品中心',
-      supplierContactName: '线路产品经理',
-      supplierContactPhone: '13888880002',
-      supplierProductName: '稻城亚丁房车深度游',
-      supplierProductCode: 'TOUR-DCYD-7D',
       title: 'Daocheng Yading RV Deep Tour',
       coverImage: 'https://example.com/tour/daocheng-cover.jpg',
       images: [
@@ -195,9 +189,6 @@ describe('admin tours contract', () => {
         expect.objectContaining({
           id: TOUR_ID,
           title: 'Daocheng Yading RV Deep Tour',
-          supplierType: 'direct',
-          supplierName: '道道自营旅行产品中心',
-          supplierProductName: '稻城亚丁房车深度游',
           destination: 'Sichuan / Daocheng Yading',
           minPrice: 4980,
           childPrice: 2490,
@@ -224,12 +215,6 @@ describe('admin tours contract', () => {
       code: 0,
       data: {
         id: TOUR_ID,
-        supplierType: 'direct',
-        supplierName: '道道自营旅行产品中心',
-        supplierContactName: '线路产品经理',
-        supplierContactPhone: '13888880002',
-        supplierProductName: '稻城亚丁房车深度游',
-        supplierProductCode: 'TOUR-DCYD-7D',
         pricePerPerson: 4980,
         tags: expect.arrayContaining(['highland-view']),
         priceIncludes: expect.arrayContaining(['rv-usage']),
@@ -255,12 +240,6 @@ describe('admin tours contract', () => {
         authorization: `Bearer ${adminToken}`
       },
       payload: {
-        supplierType: 'agency',
-        supplierName: '稻城文旅地接社',
-        supplierContactName: '李线路',
-        supplierContactPhone: '13900004567',
-        supplierProductName: '高原摄影房车拼团',
-        supplierProductCode: 'TOUR-DCYD-PHOTO',
         pricePerPerson: 5199,
         childPrice: 2599,
         minPeople: 4,
@@ -281,12 +260,6 @@ describe('admin tours contract', () => {
       code: 0,
       data: {
         id: TOUR_ID,
-        supplierType: 'agency',
-        supplierName: '稻城文旅地接社',
-        supplierContactName: '李线路',
-        supplierContactPhone: '13900004567',
-        supplierProductName: '高原摄影房车拼团',
-        supplierProductCode: 'TOUR-DCYD-PHOTO',
         pricePerPerson: 5199,
         childPrice: 2599,
         minPeople: 4,

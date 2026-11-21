@@ -1,6 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
+import { loadVehicleRentalQuote } from '../../services/vehicle-rental-pricing-service.js'
 import { success } from "../../lib/response.js";
 import { buildPagination, centsToYuan, createHttpError, ensurePcAdminUser } from ".././admin-helpers.js";
 import { createAdminAuditLog } from ".././admin-system.js";
@@ -46,7 +47,7 @@ async function findRenewalOrThrow(app: FastifyInstance, id: string) {
   })
 
   if (!renewal) {
-    throw createHttpError(404, 'renewal not found')
+    throw createHttpError(404, '未找到续租申请')
   }
 
   return renewal
@@ -93,11 +94,16 @@ export function registerAftersalePostV1OrdersRenewalsByIdReviewRoute(app: Fastif
     const nextStatus = body.action === 'approve' ? 'pending_payment' : 'rejected'
 
     if (!['pending', 'submitted'].includes(renewal.status)) {
-      throw createHttpError(409, 'renewal is not reviewable')
+      throw createHttpError(409, '续租申请已审核，请刷新后查看')
     }
 
     const updated = await app.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM \`Order\` WHERE id = ${renewal.orderId} FOR UPDATE`
+      await tx.$queryRaw`SELECT id FROM \`OrderExtensionRequest\` WHERE id = ${id} FOR UPDATE`
+      const currentRenewal = await tx.orderExtensionRequest.findUniqueOrThrow({ where: { id }, select: { status: true } })
+      if (!['pending', 'submitted'].includes(currentRenewal.status)) {
+        throw createHttpError(409, '续租申请已审核，请刷新后查看')
+      }
       const currentOrder = await tx.order.findUnique({ where: { id: renewal.orderId }, select: { id: true, status: true, vehicleId: true, returnTime: true, orderNo: true } })
       if (!currentOrder || !['ready', 'in_use'].includes(currentOrder.status) || currentOrder.returnTime.getTime() !== renewal.originalReturnTime.getTime()) {
         throw createHttpError(409, '订单状态或还车时间已变化，请重新核对续租申请')
@@ -112,17 +118,29 @@ export function registerAftersalePostV1OrdersRenewalsByIdReviewRoute(app: Fastif
         },
         select: { id: true }
       })
-      if (overlapping) throw createHttpError(409, '续租区间与后续订单冲突，无法确认')
+      if (body.action === 'approve' && overlapping) throw createHttpError(409, '续租区间与后续订单冲突，无法确认')
+      const quote = body.action === 'approve' ? await loadVehicleRentalQuote(tx, {
+        vehicleId: currentOrder.vehicleId,
+        pickupTime: renewal.originalReturnTime,
+        returnTime: renewal.newReturnTime
+      }) : null
       const updatedRenewal = await tx.orderExtensionRequest.update({
         where: { id },
-        data: { status: nextStatus },
+        data: {
+          status: nextStatus,
+          ...(quote ? {
+            pricingSnapshot: { ...quote },
+            dailyPrice: Math.round(quote.rentalFeeCents / renewal.requestedDays),
+            totalAmount: quote.rentalFeeCents
+          } : {})
+        },
         include: renewalInclude
       })
 
       await tx.orderStatusLog.create({
         data: {
           orderId: renewal.orderId,
-          status: renewal.order.status,
+          status: currentOrder.status,
           message:
             body.action === 'approve'
               ? `续租申请 ${renewal.extensionNo} 已确认，等待用户在30分钟内支付${body.remark ? `：${body.remark}` : ''}`

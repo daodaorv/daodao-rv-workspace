@@ -43,7 +43,7 @@ const redirectUrl = ref('/pages/profile-sub/settings')
 let cachedRouteParams: Record<string, any> | null = null
 
 const phoneLabel = computed(() => {
-  const mobile = userStore.userInfo?.mobile
+  const mobile = userStore.userInfo?.phone
   if (!mobile) return '未绑定'
   return `${mobile.slice(0, 3)}****${mobile.slice(-4)}`
 })

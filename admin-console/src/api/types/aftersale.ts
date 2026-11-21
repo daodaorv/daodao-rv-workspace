@@ -170,6 +170,9 @@ export type AdminIncidentResolutionCompensationType =
 export type AdminIncidentResolutionStatus = 'draft' | 'confirmed' | 'settled' | 'cancelled' | (string & {})
 
 export interface AdminIncidentResolutionRecord {
+  agreementDueAt?: string | null
+  agreementSignedAt?: string | null
+  hasIssuedTopUp?: boolean
   id: string
   resolutionNo: string
   incidentId: string
@@ -237,6 +240,7 @@ export interface CreateAdminIncidentResolutionParams {
 
 export interface UpdateAdminIncidentResolutionStatusParams {
   resolutionId: string
+  deductGuaranteeAmount?: number
   status: 'confirmed' | 'settled' | 'cancelled' | string
   remark?: string
 }

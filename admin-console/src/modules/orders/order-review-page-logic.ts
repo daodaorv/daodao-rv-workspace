@@ -52,7 +52,7 @@ export function canReviewTransferProofOrder(order: OrderRecord) {
   return (
     normalizedOrder.paymentSummary?.paymentMethod === 'bank_transfer' &&
     normalizedOrder.paymentSummary?.paymentStatus === 'pending' &&
-    getOrderStatusCode(normalizedOrder) === 'paid'
+    ['pending', 'paid'].includes(getOrderStatusCode(normalizedOrder))
   )
 }
 

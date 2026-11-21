@@ -13,7 +13,7 @@
   },
   "mp-weixin": {
     "appid": "wx22adb9162e896132",
-    "libVersion": "",
+    "libVersion": "3.17.2",
     "usingComponents": true,
     "optimization": {
       "subPackages": true

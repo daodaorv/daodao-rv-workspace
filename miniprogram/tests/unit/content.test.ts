@@ -12,7 +12,7 @@ import {
   getPromotionPosterTemplate
 } from '../../api/content.ts'
 
-const originalUni = globalThis.uni
+const originalUni: unknown = Reflect.get(globalThis, 'uni')
 
 type RequestOptions = {
   url: string
@@ -25,7 +25,7 @@ type RequestOptions = {
 
 function installUniRequestMock(handler: (options: RequestOptions) => void) {
   const storage = new Map<string, unknown>()
-  globalThis.uni = {
+  Reflect.set(globalThis, 'uni', {
     getStorageSync(key: string) {
       return storage.get(key)
     },
@@ -41,11 +41,11 @@ function installUniRequestMock(handler: (options: RequestOptions) => void) {
     showToast() {
       return undefined
     }
-  } as typeof globalThis.uni
+  })
 }
 
 test.after(() => {
-  globalThis.uni = originalUni
+  Reflect.set(globalThis, 'uni', originalUni)
 })
 
 test('content api reads homepage banners and notices from unified page decoration endpoint', async () => {

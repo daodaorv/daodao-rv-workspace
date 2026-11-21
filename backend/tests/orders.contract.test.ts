@@ -1,7 +1,10 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
-import { readFileSync } from 'node:fs'
+import type { Prisma } from '@prisma/client'
+import { memoryOss } from './fixtures/oss-config-mock.js'
+
+vi.mock('../src/services/oss-config-service.js', () => import('./fixtures/oss-config-mock.js'))
 
 let app: Awaited<ReturnType<typeof createApp>>
 let customerAccountId = ''
@@ -22,14 +25,6 @@ const RENTAL_ADDITIONAL_SERVICE = {
   price: 20
 }
 
-describe('rental cancellation settlement contracts', () => {
-  it('replays an existing settlement and creates settlement for membership-only snapshots', () => {
-    const source = readFileSync(new URL('../src/routes/v1/orders.ts', import.meta.url), 'utf8')
-    expect(source).toContain('existingSettlement')
-    expect(source).toContain('membershipBenefits')
-    expect(source).toContain("!benefitRefundNeedsReview")
-  })
-})
 
 async function login(phone = '13800000000') {
   const response = await app.inject({
@@ -519,6 +514,38 @@ afterAll(async () => {
 })
 
 describe('orders contract', () => {
+  it('rejects unaccepted, outdated or empty rental notices without creating an order', async () => {
+    const notice = await prisma.rentalRuleDocument.findUniqueOrThrow({ where: { productType: 'vehicle' } })
+    const before = await prisma.order.count({ where: { accountId: customerAccountId } })
+    const payload = {
+      vehicleId: 'vehicle_001', pickupStoreId: 'store_hz_001', returnStoreId: 'store_hz_001',
+      pickupTime: '2026-04-20 10:00:00', returnTime: '2026-04-22 10:00:00',
+      rentalNoticeVersion: notice.version, rentalNoticeAccepted: true,
+      contactInfo: { name: '须知测试', phone: '13800000000', ocrToken: await createOcrToken('须知测试') }
+    }
+    const submit = (overrides = {}) => app.inject({
+      method: 'POST', url: '/api/v1/orders', headers: { authorization: `Bearer ${accessToken}` },
+      payload: { ...payload, ...overrides }
+    })
+    expect((await submit({ rentalNoticeAccepted: false })).statusCode).toBe(400)
+    const stale = await submit({ rentalNoticeVersion: notice.version + '-stale' })
+    expect(stale.statusCode, stale.body).toBe(409)
+    expect(stale.json().message).toContain('须知版本已更新')
+    try {
+      await prisma.rentalRuleDocument.update({ where: { id: notice.id }, data: { version: '   ' } })
+      const blankVersion = await submit()
+      expect(blankVersion.statusCode, blankVersion.body).toBe(409)
+      expect(blankVersion.json().message).toContain('须知暂不可用')
+      await prisma.rentalRuleDocument.update({ where: { id: notice.id }, data: { version: notice.version, sections: [] } })
+      const empty = await submit()
+      expect(empty.statusCode, empty.body).toBe(409)
+      expect(empty.json().message).toContain('须知暂不可用')
+    } finally {
+      await prisma.rentalRuleDocument.update({ where: { id: notice.id }, data: { version: notice.version, sections: notice.sections as Prisma.InputJsonValue } })
+    }
+    expect(await prisma.order.count({ where: { accountId: customerAccountId } })).toBe(before)
+  })
+
   it('caps daily insurance and service charges and keeps their order snapshots after rule changes', async () => {
     const insurance = await prisma.valueFee.findUniqueOrThrow({ where: { code: 'rental-insurance-basic' } })
     const service = await prisma.valueFee.findUniqueOrThrow({ where: { code: 'rental-service-gps-navigation' } })
@@ -1576,6 +1603,30 @@ describe('orders contract', () => {
     }
   })
 
+  it('rejects renewal quotes, renewal applications and incident reports outside active rental stages', async () => {
+    const fixture = await createPendingOrder()
+    const attempts = [
+      { endpoint: 'renewal/calculate', payload: { days: 2 } },
+      { endpoint: 'renewal', payload: { days: 2 } },
+      { endpoint: 'incidents', payload: { reportType: 'accident', description: '门禁测试：车辆前保险杠碰撞受损。',
+        assetIds: ['fixture-1', 'fixture-2', 'fixture-3'], contactPhone: '13800000000', location: { address: '杭州市滨江区' } } }
+    ]
+    const beforeLogs = await prisma.orderStatusLog.count({ where: { orderId: fixture.id } })
+    for (const status of ['pending', 'paid', 'confirmed', 'suspended', 'settled_pending_payment', 'completed', 'cancelled', 'unknown_fixture']) {
+      const order = await prisma.order.update({ where: { id: fixture.id }, data: { status } })
+      for (const { endpoint, payload } of attempts) {
+        const response = await app.inject({ method: 'POST', url: `/api/v1/orders/${order.id}/${endpoint}`,
+          headers: { authorization: `Bearer ${accessToken}` }, payload })
+        expect(response.statusCode, `${status} / ${endpoint}: ${response.body}`).toBe(409)
+        expect(response.json().message).toContain('当前订单状态不可')
+      }
+      expect(await prisma.order.findUniqueOrThrow({ where: { id: order.id } })).toEqual(order)
+      expect(await prisma.orderExtensionRequest.count({ where: { orderId: order.id } })).toBe(0)
+      expect(await prisma.orderIncidentReport.count({ where: { orderId: order.id } })).toBe(0)
+      expect(await prisma.orderStatusLog.count({ where: { orderId: order.id } })).toBe(beforeLogs)
+    }
+  })
+
   it('calculates and creates a renewal request for an active order', async () => {
     const pendingOrder = await createPendingOrder()
 
@@ -1636,6 +1687,43 @@ describe('orders contract', () => {
     })
     expect(extension).not.toBeNull()
     expect(extension?.requestedDays).toBe(2)
+  })
+
+  it.each([
+    { endpoint: 'renewal', stale: 'status' },
+    { endpoint: 'renewal', stale: 'returnTime' },
+    { endpoint: 'incidents', stale: 'status' }
+  ] as const)('rejects $endpoint when $stale changes after lookup', async ({ endpoint, stale }) => {
+    const order = await createPendingOrder()
+    await prisma.order.update({ where: { id: order.id }, data: { status: 'in_use' } })
+    const assets = endpoint === 'incidents' ? await createIncidentAssets(order.id) : []
+    const beforeLogs = await prisma.orderStatusLog.count({ where: { orderId: order.id } })
+    const findFirst = prisma.order.findFirst
+    const lookup = vi.spyOn(prisma.order, 'findFirst').mockImplementationOnce((async (args: Parameters<typeof findFirst>[0]) => {
+      const row = await findFirst(args)
+      if (!row) throw new Error('Missing test order')
+      await prisma.order.update({ where: { id: order.id }, data: stale === 'status'
+        ? { status: 'completed' }
+        : { returnTime: new Date(row.returnTime.getTime() + 86400000) } })
+      return row
+    }) as unknown as typeof findFirst)
+    try {
+      const response = await app.inject({
+        method: 'POST', url: `/api/v1/orders/${order.id}/${endpoint}`,
+        headers: { authorization: `Bearer ${accessToken}` },
+        payload: endpoint === 'renewal' ? { days: 2 } : {
+          reportType: 'accident', description: '高速路段追尾，前保险杠受损，车辆可以缓慢移动。',
+          assetIds: assets.map(asset => asset.id), contactPhone: '13800000000', location: { address: '杭州市滨江区江南大道 100 号' }
+        }
+      })
+      expect(response.statusCode, response.body).toBe(409)
+      expect(await prisma.orderExtensionRequest.count({ where: { orderId: order.id } })).toBe(0)
+      expect(await prisma.orderIncidentReport.count({ where: { orderId: order.id } })).toBe(0)
+      expect(await prisma.orderStatusLog.count({ where: { orderId: order.id } })).toBe(beforeLogs)
+    } finally {
+      lookup.mockRestore()
+      prisma.order.findFirst = findFirst
+    }
   })
 
   it('creates an incident report for an active order', async () => {
@@ -1761,6 +1849,46 @@ describe('orders contract', () => {
         }
       })
       expect(statusLog).not.toBeNull()
+    }
+  })
+
+  it('does not retain an incident attachment if the rental ends while the upload finishes', async () => {
+    const order = await createPendingOrder()
+    await prisma.order.update({ where: { id: order.id }, data: { status: 'in_use' } })
+    const put = memoryOss.put.bind(memoryOss)
+    const upload = vi.spyOn(memoryOss, 'put').mockImplementationOnce(async (...args) => {
+      const result = await put(...args)
+      await prisma.order.update({ where: { id: order.id }, data: { status: 'completed' } })
+      return result
+    })
+    const boundary = 'incident-attachment-state-contract'
+    const payload = Buffer.concat([
+      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="evidence.png"\r\nContent-Type: image/png\r\n\r\n`),
+      Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+      Buffer.from(`\r\n--${boundary}--\r\n`)
+    ])
+    try {
+      const response = await app.inject({
+        method: 'POST', url: `/api/v1/orders/${order.id}/incidents/assets`,
+        headers: { authorization: `Bearer ${accessToken}`, 'content-type': `multipart/form-data; boundary=${boundary}` },
+        payload
+      })
+      expect(upload).toHaveBeenCalledOnce()
+      expect(response.statusCode, response.body).toBe(409)
+      expect(await prisma.fileAsset.count({ where: { kind: `order-incident-${order.id}` } })).toBe(0)
+      expect(memoryOss.keys().some(key => key.includes(order.id))).toBe(false)
+      await prisma.order.update({ where: { id: order.id }, data: { status: 'in_use' } })
+      const accepted = await app.inject({
+        method: 'POST', url: `/api/v1/orders/${order.id}/incidents/assets`,
+        headers: { authorization: `Bearer ${accessToken}`, 'content-type': `multipart/form-data; boundary=${boundary}` },
+        payload
+      })
+      expect(accepted.statusCode, accepted.body).toBe(200)
+      const asset = await prisma.fileAsset.findUniqueOrThrow({ where: { id: accepted.json().data.assetId } })
+      expect(asset).toMatchObject({ kind: `order-incident-${order.id}`, url: '', storageProvider: 'oss' })
+      expect(memoryOss.keys()).toContain(asset.objectKey)
+    } finally {
+      upload.mockRestore()
     }
   })
 

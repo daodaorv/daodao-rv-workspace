@@ -1,6 +1,6 @@
 import { acquireTransactionLock } from '../lib/transaction-lock.js'
 import { guaranteeAmountFromSnapshot } from '../services/rental-guarantee-service.js'
-import { readPdfTemplates, buildPdfParameters } from '../services/contract-template-registry.js'
+import { readPdfTemplates, buildPdfParameters, canUsePublishedContractTemplate } from '../services/contract-template-registry.js'
 import { z } from 'zod'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import type { Prisma } from '@prisma/client'
@@ -54,7 +54,7 @@ export async function registerElectronicContractAdminRoutes(app: FastifyInstance
   app.get('/v1/electronic-contracts/templates', { preHandler: [app.authenticate] }, async req => {
     await getAdminAuthorizationContext(app, req, 'system.settings.manage')
     const versions=await readPdfTemplates(app.prisma)
-    return success(versions.filter(v=>v.status==='published'&&['rental','hosting','new_vehicle_sale','used_vehicle_sale','consignment'].includes(v.businessType)).map(v=>({...v,fields:templateFields(v.id),format:'pdf',available:true})))
+    return success(versions.filter(v=>canUsePublishedContractTemplate(v)&&['rental','hosting','new_vehicle_sale','used_vehicle_sale','consignment'].includes(v.businessType)).map(v=>({...v,fields:templateFields(v.id),format:'pdf',available:true})))
   })
   app.get('/v1/electronic-contracts', { preHandler: [app.authenticate] }, async req => {
     const auth = await getAdminAuthorizationContext(app, req, 'system.settings.manage')
@@ -69,7 +69,7 @@ export async function registerElectronicContractAdminRoutes(app: FastifyInstance
     const template = contractTemplates.find(item => item.id === body.templateId)
     if (!template || template.businessType !== body.businessType) throw createHttpError(400, '业务与PDF模板不匹配')
     const published=(await readPdfTemplates(app.prisma)).find(t=>t.id===body.templateId&&t.version===body.templateVersion&&t.status==='published')
-    if(!published?.providerTemplateNo)throw createHttpError(409,'请先在合同与协议中心发布并绑定PDF模板')
+    if(!published||!canUsePublishedContractTemplate(published))throw createHttpError(409,'请先在合同与协议中心发布符合审定要求且已绑定的PDF模板')
     let accountId: string; let storeId: string
     let fixedFields: Record<string, string> = {}
     if (body.businessType === 'rental') {
@@ -194,8 +194,16 @@ function registerContractViews(app: FastifyInstance, admin: boolean) {
 }
 
 export async function registerElectronicContractUserRoutes(app: FastifyInstance) {
-  app.get('/v1/electronic-contracts', { preHandler: [app.authenticate] }, async req => success(
-    (await app.prisma.electronicContract.findMany({ where: { accountId: req.user.sub }, take: 100, orderBy: { createdAt: 'desc' } })).map(contractSummary)))
+  app.get('/v1/electronic-contracts', { preHandler: [app.authenticate] }, async req => {
+    const { orderId } = z.object({ orderId: z.string().trim().min(1).optional() }).parse(req.query)
+    const accountId = req.user.sub
+    const resolutions = orderId ? await app.prisma.orderIncidentResolutionLedger.findMany({ where: { orderId, accountId }, select: { id: true } }) : []
+    const where: Prisma.ElectronicContractWhereInput = { accountId, ...(orderId ? { OR: [
+      { businessType: 'rental', businessId: orderId },
+      { businessType: 'rental_incident', businessId: { in: resolutions.map(row => row.id) } }
+    ] } : {}) }
+    return success((await app.prisma.electronicContract.findMany({ where, take: 100, orderBy: { createdAt: 'desc' } })).map(contractSummary))
+  })
   registerContractViews(app, false)
 }
 
@@ -226,6 +234,47 @@ export async function registerElectronicContractOpsRoutes(app: FastifyInstance) 
   const lessorCreditCode = '91440300MA5GU5657U'
   const taskCreateSchema = z.object({ send: z.boolean().default(true) }).strict()
 
+  app.post('/v1/tasks/:id/incident-agreement', { preHandler: [app.authenticate] }, async req => {
+    if (req.user.userType !== 'mobile_admin') throw createHttpError(403, '需要现场员工权限')
+    const { id } = z.object({ id: z.string().min(1) }).parse(req.params)
+    const body = taskCreateSchema.parse(req.body)
+    const template = contractTemplates.find(item => item.id === 'rental-incident-pdf-v1')!
+    const published = (await readPdfTemplates(app.prisma)).filter(item => item.id === template.id && item.businessType === template.businessType && canUsePublishedContractTemplate(item)).sort((a,b) => b.version-a.version)[0]
+    const email = process.env.JUNZIQIAN_ORGANIZATION_EMAIL?.trim()
+    const record = await app.prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT id FROM FulfillmentTask WHERE id = ${id} FOR UPDATE`
+      const task = await tx.fulfillmentTask.findFirst({ where: { id, assigneeId: req.user.sub } })
+      if (!task || !task.orderId) throw createHttpError(404, '任务不存在或未分配给当前员工')
+      if (!['pending', 'accepted', 'in_progress'].includes(task.status)) throw createHttpError(409, '当前任务不可发起异常协议')
+      const lookup = await tx.orderIncidentResolutionLedger.findFirst({ where: { orderId: task.orderId, incident: { followUpTaskId: id } }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], select: { id: true } })
+      if (!lookup) throw createHttpError(409, '请先完成异常处理决定')
+      await tx.$queryRaw`SELECT id FROM OrderIncidentResolutionLedger WHERE id = ${lookup.id} FOR UPDATE`
+      const decision = await tx.orderIncidentResolutionLedger.findUniqueOrThrow({ where: lookup, include: { order: { include: { vehicle: true } } } })
+      const order = decision.order
+      if (decision.status !== 'confirmed' || decision.agreementSignedAt || !['in_use', 'suspended'].includes(order.status)) throw createHttpError(409, '当前订单或处理决定不可发起异常协议')
+      if (await tx.orderIncidentTopUp.count({ where: { resolutionId: decision.id } })) throw createHttpError(409, '异常结算已执行，不可重新发起协议')
+      if (!published) throw createHttpError(409, '请先发布已完成法务审定的异常协议模板')
+      if (!email || !z.string().email().safeParse(email).success) throw createHttpError(409, '合同企业签署邮箱尚未配置')
+      if (!/^1\d{10}$/.test(order.contactPhone)) throw createHttpError(409, '请先核验承租人联系方式')
+      const tenantIdentity = rentalTenantIdentity(order)
+      const signers = [
+        { accountId: order.accountId, fullName: order.contactName, identityType: 1, identityCard: tenantIdentity, mobile: order.contactPhone, searchKey: '承租方签署处' },
+        { accountId: req.user.sub, fullName: lessorName, identityType: 11, identityCard: lessorCreditCode, email, searchKey: '出租方签署处' }
+      ]
+      const responsibilities: Record<string, string> = { customer: '客户责任', platform: '平台责任', vehicle_owner: '车主责任', third_party: '第三方责任', shared: '共同责任' }
+      const responsibility = responsibilities[decision.responsibility]
+      if (!responsibility) throw createHttpError(409, '请先确认异常责任')
+      const cap = decision.approvedClaimAmount > 0 ? decision.approvedClaimAmount : decision.claimAmount
+      if (decision.deductGuaranteeAmount > cap) throw createHttpError(409, '结算金额超过责任上限')
+      const templateParams = buildPdfParameters(template, { lessorName, lessorCreditCode, orderNo: order.orderNo, tenantName: order.contactName, tenantIdentity, vehiclePlateNumber: order.vehicle.licensePlate || '', resolutionNo: decision.resolutionNo, responsibility, responsibilityLimitAmount: (cap / 100).toFixed(2), settlementAmount: (decision.deductGuaranteeAmount / 100).toFixed(2), resolution: decision.resolution })
+      const html = JSON.stringify({ format: 'pdf', templateNo: published.providerTemplateNo, templateVersion: published.version, fileAssetId: published.fileAssetId, fileHash: published.fileHash, templateParams })
+      const prior = await tx.electronicContract.findFirst({ where: { businessType: 'rental_incident', businessId: decision.id }, orderBy: { version: 'desc' } })
+      if (prior && !['refused', 'voided'].includes(prior.status)) return prior
+      return tx.electronicContract.create({ data: { businessType: 'rental_incident', businessId: decision.id, accountId: order.accountId, storeId: order.pickupStoreId, templateId: template.id, version: (prior?.version ?? 0) + 1, title: template.title, html, contentHash: contractHash(html + JSON.stringify(signers)), signers, createdBy: req.user.sub } })
+    })
+    return success(body.send ? await sendContract(app.prisma, record.id) : contractSummary(record))
+  })
+
   app.post('/v1/tasks/:id/electronic-contracts', { preHandler: [app.authenticate] }, async req => {
     if (req.user.userType !== 'mobile_admin') throw createHttpError(403, '需要现场员工权限')
     const task = await app.prisma.fulfillmentTask.findFirst({ where: { id: (req.params as { id: string }).id, assigneeId: req.user.sub }, include: { order: { include: { vehicle: true } } } })
@@ -234,9 +283,9 @@ export async function registerElectronicContractOpsRoutes(app: FastifyInstance) 
     if (task.taskType !== 'pickup') throw createHttpError(409, '只有取车任务可以发起租赁主合同')
     const body = taskCreateSchema.parse(req.body)
     const published = (await readPdfTemplates(app.prisma))
-      .filter(item => item.businessType === 'rental' && item.status === 'published' && item.providerTemplateNo && contractTemplates.some(def => def.id === item.id && def.businessType === 'rental'))
+      .filter(item => item.businessType === 'rental' && canUsePublishedContractTemplate(item) && contractTemplates.some(def => def.id === item.id && def.businessType === 'rental'))
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || b.version - a.version)[0]
-    if (!published) throw createHttpError(409, '请先发布并绑定租赁合同PDF模板')
+    if (!published) throw createHttpError(409, '请先发布并绑定已完成法务审定的租赁合同PDF模板')
     const template = contractTemplates.find(item => item.id === published.id)!
     const order = task.order
     const configuredEmail = process.env.JUNZIQIAN_ORGANIZATION_EMAIL?.trim()
@@ -277,7 +326,16 @@ export async function registerElectronicContractOpsRoutes(app: FastifyInstance) 
     const task = await app.prisma.fulfillmentTask.findFirst({ where: { id: (req.params as { id: string }).id, assigneeId: req.user.sub } })
     if (!task) throw createHttpError(404, '任务不存在或未分配给当前员工')
     if (!task.orderId) return success([])
-    const rows = await app.prisma.electronicContract.findMany({ where: { businessType: 'rental', businessId: task.orderId }, orderBy: { version: 'desc' }, take: 20 })
+    const resolutions = await app.prisma.orderIncidentResolutionLedger.findMany({
+      where: { orderId: task.orderId, incident: { followUpTaskId: task.id } }, select: { id: true }
+    })
+    const rows = await app.prisma.electronicContract.findMany({
+      where: { OR: [
+        { businessType: 'rental', businessId: task.orderId },
+        { businessType: 'rental_incident', businessId: { in: resolutions.map(resolution => resolution.id) } }
+      ] },
+      orderBy: [{ createdAt: 'desc' }, { version: 'desc' }], take: 20
+    })
     return success(rows.map(contractSummary))
   })
 }

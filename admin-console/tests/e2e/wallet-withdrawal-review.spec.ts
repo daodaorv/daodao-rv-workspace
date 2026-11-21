@@ -1,3 +1,4 @@
+import { fundWalletFixture } from './rental-fixture'
 import { expect, test, type Page } from '@playwright/test'
 
 const API_BASE_URL = process.env.ADMIN_CONSOLE_E2E_API_BASE_URL ?? 'http://127.0.0.1:3201/api'
@@ -90,19 +91,25 @@ async function cleanupPendingWithdrawals(adminToken: string) {
 }
 
 async function createWithdrawal(customerToken: string) {
+  const paymentPassword = '482615'
+  const headers = { Authorization: `Bearer ${customerToken}` }
+  await requestJson(`${API_BASE_URL}/v1/auth/payment-password`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ oldPassword: paymentPassword, newPassword: paymentPassword })
+  })
   return requestJson<{
     id: string
     withdrawalNo: string
     status: string
   }>(`${API_BASE_URL}/v1/wallet/withdraw`, {
     method: 'POST',
-    headers: {
-      Authorization: `Bearer ${customerToken}`
-    },
+    headers,
     body: JSON.stringify({
       amount: 100,
       accountType: 'wechat',
-      accountInfo: 'wechat-13800000000'
+      accountInfo: 'wechat-13800000000',
+      paymentPassword
     })
   })
 }
@@ -165,6 +172,7 @@ test('wallet withdrawal review page keeps rejected withdrawal visible after relo
   const customerSession = await login(CUSTOMER_PHONE)
 
   await cleanupPendingWithdrawals(adminSession.token)
+  await fundWalletFixture(CUSTOMER_PHONE, 10000, true)
   const withdrawal = await createWithdrawal(customerSession.token)
 
   await page.addInitScript(
@@ -237,6 +245,7 @@ test('wallet withdrawal review page keeps approved withdrawal visible after relo
   const customerSession = await login(CUSTOMER_PHONE)
 
   await cleanupPendingWithdrawals(adminSession.token)
+  await fundWalletFixture(CUSTOMER_PHONE, 10000, true)
   const walletSummaryBeforeWithdrawal = await fetchWalletSummary(customerSession.token)
   const withdrawal = await createWithdrawal(customerSession.token)
 

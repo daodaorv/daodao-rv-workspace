@@ -90,8 +90,7 @@ export function requestPrivateMediaPreview({ url, token, requestImpl, createObje
     return Promise.reject(new TypeError('requestImpl must be a function'))
   const accessToken = asTrimmedString(token)
   if (!accessToken) {
-    const error = new Error('登录状态已失效，请重新登录')
-    error.statusCode = 401
+    const error = Object.assign(new Error('登录状态已失效，请重新登录'), { statusCode: 401 })
     return Promise.reject(error)
   }
 
@@ -104,10 +103,9 @@ export function requestPrivateMediaPreview({ url, token, requestImpl, createObje
       success: (response) => {
         const statusCode = Number(response?.statusCode || 0)
         if (statusCode < 200 || statusCode >= 300) {
-          const error = new Error(
+          const error = Object.assign(new Error(
             responseMessage(response) || `私有媒体读取失败（${statusCode || '未知状态'}）`
-          )
-          error.statusCode = statusCode
+          ), { statusCode })
           reject(error)
           return
         }

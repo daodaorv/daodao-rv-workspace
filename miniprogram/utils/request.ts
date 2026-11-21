@@ -5,7 +5,7 @@ import { omitUndefinedFields } from './request-data.ts'
 import { logger } from './logger.ts'
 import { emitAuthExpired } from './auth-session.ts'
 
-export type RequestData = Record<string, unknown> | unknown[] | string | number | boolean | null
+export type RequestData = object | string | number | boolean | null
 
 export interface RequestHeader {
   [key: string]: string
@@ -106,7 +106,7 @@ export function request<T = unknown>(options: RequestOptions): Promise<ResponseD
     uni.request({
       url: `${API_BASE_URL}${options.url}`,
       method,
-      data,
+      data: data === null || typeof data === 'number' || typeof data === 'boolean' ? JSON.stringify(data) : data,
       header,
       success: (res: UniRequestResponse<unknown>) => {
         logger.logResponse(method, options.url, res.statusCode, containsDriverLicense ? { redacted: true } : res.data)

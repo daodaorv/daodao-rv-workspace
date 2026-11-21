@@ -16,9 +16,9 @@
       <view class="form-row">
         <text class="label">续租天数</text>
         <view class="number-input">
-          <button class="num-btn" @tap="changeDays(-1)" :disabled="days <= 1">-</button>
+          <button class="num-btn" :tabindex="days <= 1 ? -1 : 0" @tap="changeDays(-1)" @keydown.enter.prevent="changeDays(-1)" :disabled="days <= 1">-</button>
           <text class="num-value">{{ days }}</text>
-          <button class="num-btn" @tap="changeDays(1)" :disabled="days >= 30">+</button>
+          <button class="num-btn" :tabindex="days >= 30 ? -1 : 0" @tap="changeDays(1)" @keydown.enter.prevent="changeDays(1)" :disabled="days >= 30">+</button>
         </view>
       </view>
       <view class="form-row">
@@ -45,7 +45,7 @@
 
     <view class="bottom-actions">
       <button class="ghost-btn" @tap="contactStore">联系门店</button>
-      <button class="primary-btn" @tap="goToPayment" :loading="submitting">提交续租申请</button>
+      <button class="primary-btn" tabindex="0" @tap="goToPayment" @keydown.enter.prevent="goToPayment" :loading="submitting">提交续租申请</button>
     </view>
   </view>
 </template>
@@ -125,6 +125,7 @@ const contactStore = () => {
 }
 
 const goToPayment = async () => {
+  if (submitting.value) return
   if (!orderInfo.value.orderId && !orderInfo.value.orderNo) {
     uni.showToast({ title: '缺少订单信息', icon: 'none' })
     return
@@ -187,7 +188,7 @@ const loadOrderInfo = async (orderId?: string) => {
   }
 }
 
-onLoad((options: Record<string, any>) => {
+onLoad((options = {}) => {
   const decodeValue = (val?: string) => {
     if (!val) return ''
     try {

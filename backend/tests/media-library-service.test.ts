@@ -71,7 +71,6 @@ describe('media library references', () => {
       commissionSettlementBatch: { findMany: async () => [] },
       cooperationBillRequest: { findMany: async () => [] },
       cooperationSupplierProduct: { findMany: async () => [] },
-      vehicleAcceptancePaper: { findMany: async () => [] },
       orderIncidentResolutionLedger: { findMany: async () => [] },
       orderIncidentExpenseReview: { findMany: async () => [] },
       orderIncidentVendorSettlementLedger: { findMany: async () => [] },

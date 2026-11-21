@@ -218,6 +218,12 @@ export async function reviewAdminFinanceRefund(data: ReviewAdminFinanceRefundPar
   )
 }
 
+export function queryAdminFinanceRefund(id: string) {
+  return request<AdminFinanceRefundRecord>(`/admin/v1/finance/refunds/${encodeRequiredPathParam(id, 'id')}/query`, {
+    method: 'POST'
+  })
+}
+
 export async function actionAdminFinanceGuarantee(data: ActionAdminFinanceGuaranteeParams) {
   const input = data as Partial<ActionAdminFinanceGuaranteeParams> | null | undefined
   const remark = typeof input?.remark === 'string' ? input.remark.trim() : ''

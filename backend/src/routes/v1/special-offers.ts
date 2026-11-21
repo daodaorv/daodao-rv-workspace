@@ -64,6 +64,8 @@ const calculatePriceSchema = z.object({
 })
 
 const createSpecialOfferOrderSchema = z.object({
+  rentalNoticeVersion: z.string().trim().min(1).max(40),
+  rentalNoticeAccepted: z.literal(true),
   offerId: z.string().trim().min(1),
   pickupDate: z.string().trim().min(1),
   pickupTime: z.string().trim().optional(),
@@ -249,6 +251,13 @@ export async function registerSpecialOfferRoutes(app: FastifyInstance) {
 
   app.post('/v1/special-offers/orders', { preHandler: [app.authenticate] }, async (request, reply) => {
     const body = createSpecialOfferOrderSchema.parse(request.body)
+    const notice = await prisma.rentalRuleDocument.findUnique({ where: { productType: 'special-offer' }, select: { version: true, sections: true } })
+    if (!notice?.version.trim() || !Array.isArray(notice.sections) || notice.sections.length === 0) {
+      return reply.status(409).send({ code: 409, message: '租车须知暂不可用，请稍后重试', data: null })
+    }
+    if (body.rentalNoticeVersion !== notice.version) {
+      return reply.status(409).send({ code: 409, message: '租车须知版本已更新，请重新阅读并确认', data: null })
+    }
 
     const offer = await findPublicSpecialOfferById(prisma, body.offerId)
 
@@ -313,6 +322,9 @@ export async function registerSpecialOfferRoutes(app: FastifyInstance) {
         data: {
           orderNo,
           accountId: request.user.sub,
+          rentalNoticeVersion: notice.version,
+          rentalNoticeAcceptedAt: new Date(),
+          rentalNoticeAcceptedById: request.user.sub,
           vehicleId: offer.vehicleId,
           pickupStoreId: offer.pickupStoreId,
           returnStoreId: offer.returnStoreId,

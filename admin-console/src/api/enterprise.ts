@@ -73,14 +73,6 @@ export function fetchEnterpriseMasterOrderDetail(id: string) {
   }>(`/admin/v1/enterprise-master-orders/${encodeRequiredPathParam(id, 'id')}`)
 }
 
-export function payEnterpriseGuaranteeByWallet(id: string) {
-  return request<{ guaranteeNo: string; status: string; amount: number }>(`/admin/v1/enterprise-guarantees/${encodeRequiredPathParam(id, 'id')}/pay-wallet`, { method: 'POST' })
-}
-
-export function createEnterpriseInvoice(id: string) {
-  return request<{ id: string; invoiceNo: string; status: string; amount: number }>(`/admin/v1/enterprise-master-orders/${encodeRequiredPathParam(id, 'id')}/invoice`, { method: 'POST' })
-}
-
 export function createEnterpriseBookingRequest(data: CreateEnterpriseBookingParams) {
   const input = data as Partial<CreateEnterpriseBookingParams>
   const body: Record<string, unknown> = {

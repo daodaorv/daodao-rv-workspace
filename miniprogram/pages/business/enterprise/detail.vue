@@ -1,7 +1,7 @@
 <template>
   <scroll-view scroll-y class="page">
     <view v-if="order" class="panel hero">
-      <view class="title-row"><text class="title">{{ order.masterOrderNo }}</text><text class="status">{{ order.status }}</text></view>
+      <view class="title-row"><text class="title">{{ order.masterOrderNo }}</text><text class="status">{{ enterpriseRentalStatusLabel('master', order.status) }}</text></view>
       <view class="amount">¥{{ yuan(order.actualAmount) }}</view>
       <text class="muted">创建于 {{ formatDate(order.createdAt) }}</text>
       <button v-if="canPay" class="primary-btn" :loading="paying" @tap="payByWallet">余额支付</button>
@@ -16,21 +16,21 @@
     <view v-if="order" class="panel">
       <view class="section-title">租赁子订单</view>
       <view v-for="item in order.subOrders" :key="item.id" class="sub-order">
-        <view class="row"><text>{{ item.subOrderNo }}</text><text>{{ item.status }}</text></view>
-        <view class="row muted"><text>库存：{{ item.inventoryStatus }}</text><text>¥{{ yuan(item.actualAmount || item.quoteAmount) }}</text></view>
+        <view class="row"><text>{{ item.subOrderNo }}</text><text>{{ enterpriseRentalStatusLabel('subOrder', item.status) }}</text></view>
+        <view class="row muted"><text>库存：{{ enterpriseRentalStatusLabel('inventory', item.inventoryStatus) }}</text><text>¥{{ yuan(item.actualAmount || item.quoteAmount) }}</text></view>
       </view>
       <view v-if="!order.subOrders.length" class="muted">暂无子订单</view>
     </view>
     <view v-if="order" class="panel">
       <view class="section-title">保证金记录</view>
       <view v-for="item in order.guaranteeLedgers" :key="item.id" class="row">
-        <text>{{ guaranteeLabel(item.guaranteeType) }}</text><text>{{ item.status }} ¥{{ yuan(item.amount) }}</text>
+        <text>{{ enterpriseGuaranteeTypeLabel(item.guaranteeType) }}</text><text>{{ enterpriseRentalStatusLabel('guarantee', item.status) }} ¥{{ yuan(item.amount) }}</text>
       </view>
       <view v-if="!order.guaranteeLedgers.length" class="muted">暂无保证金记录</view>
     </view>
     <view v-if="order?.invoices?.length" class="panel">
       <view class="section-title">发票</view>
-      <view v-for="invoice in order.invoices" :key="invoice.id" class="row"><text>{{ invoice.invoiceNo }}</text><text>¥{{ yuan(invoice.amount) }} · {{ invoice.status }}</text></view>
+      <view v-for="invoice in order.invoices" :key="invoice.id" class="row"><text>{{ invoice.invoiceNo }}</text><text>¥{{ yuan(invoice.amount) }} · {{ enterpriseRentalStatusLabel('invoice', invoice.status) }}</text></view>
     </view>
   </scroll-view>
 </template>
@@ -39,6 +39,7 @@
 import { computed, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import { getEnterpriseMasterOrderDetail, payEnterpriseMasterOrderByWallet, type EnterpriseMasterOrderRecord } from '@/api/enterprise'
+import { enterpriseGuaranteeTypeLabel, enterpriseRentalStatusLabel } from '../../../../mobile-admin/utils/enterprise-rental-labels.mjs'
 import { isLoggedIn, requireLogin, buildRedirectUrl } from '@/utils/auth'
 
 const order = ref<EnterpriseMasterOrderRecord | null>(null)
@@ -47,7 +48,6 @@ const orderId = ref('')
 const canPay = computed(() => !!order.value && ['quoted', 'pending_payment'].includes(order.value.status) && order.value.actualAmount > order.value.paidAmount)
 const yuan = (cents: number) => (Number(cents || 0) / 100).toFixed(2)
 const formatDate = (value: string) => new Date(value).toLocaleString()
-const guaranteeLabel = (type: string) => type === 'vehicle' ? '车辆保证金' : type === 'traffic' ? '违章保证金' : type
 
 async function load() {
   if (!isLoggedIn() || !orderId.value) return

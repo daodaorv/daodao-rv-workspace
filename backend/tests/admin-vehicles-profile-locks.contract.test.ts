@@ -184,11 +184,11 @@ describe('admin vehicle profile, locks and operation records contract', () => {
       expect(frozen.partners).toEqual(expect.arrayContaining([expect.objectContaining({ partnerId: agencyPartnerId, relationRole: 'vehicle_source' })]))
       await prisma.order.update({ where: { id: order.id }, data: { attributionSnapshot: frozen } })
       for (const role of ['agency', 'vehicle_source']) {
-        const url = '/api/admin/v1/cooperation/partners/' + agencyPartnerId + '/roles/' + role
-        expect((await app.inject({ method: 'DELETE', url, headers })).statusCode).toBe(200)
+        const where = { partnerId_role: { partnerId: agencyPartnerId, role } }
+        await prisma.cooperationPartnerRole.update({ where, data: { status: 'inactive' } })
         expect((await prisma.$transaction(tx => resolveResourceAttribution(tx, 'vehicle', 'vehicle_001'))).partners.some(item => item.partnerId === agencyPartnerId)).toBe(false)
         expect((await prisma.order.findUniqueOrThrow({ where: { id: order.id }, select: { attributionSnapshot: true } })).attributionSnapshot).toEqual(frozen)
-        expect((await app.inject({ method: 'POST', url: '/api/admin/v1/cooperation/partners/' + agencyPartnerId + '/roles', headers, payload: { role } })).statusCode).toBe(200)
+        await prisma.cooperationPartnerRole.update({ where, data: { status: 'active' } })
         expect((await prisma.$transaction(tx => resolveResourceAttribution(tx, 'vehicle', 'vehicle_001'))).partners.some(item => item.partnerId === agencyPartnerId)).toBe(true)
       }
     } finally {

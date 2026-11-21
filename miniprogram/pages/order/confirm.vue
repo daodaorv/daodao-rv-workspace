@@ -327,7 +327,10 @@
 				<!-- 节省金额提示 -->
 				<view v-if="selectedCoupon" class="savings-tip">
 					<u-icon name="checkbox-mark" size="16" color="#52C41A"></u-icon>
-					<text class="savings-text">已为您节省 ¥{{ couponDiscount }}</text>
+					<text v-if="selectedCoupon.couponKind === 'daily_rental_day'" class="savings-text">
+						可抵扣{{ getApplicableRentalCouponDays(rentalDays, selectedCoupon.usableDays, selectedCoupon.remainingUnits) }}个租赁日
+					</text>
+					<text v-else class="savings-text">已为您节省 ¥{{ couponDiscount }}</text>
 				</view>
 			</view>
 
@@ -431,13 +434,14 @@
 				</view>
 				<text v-if="quoteError" class="quote-error">{{ quoteError }}</text>
 			</view>
-			<button class="submit-btn" :disabled="quoteLoading || isSubmitting || !!quoteError || !serverPriceDetail" @tap="handleSubmit">提交订单</button>
+			<button class="submit-btn" :disabled="quoteLoading || isSubmitting || !!quoteError || !serverPriceDetail || !noticeAvailable" @tap="handleSubmit">提交订单</button>
 		</view>
 	</view>
 </template>
 
 <script setup lang="ts">
 import { renderRichContent } from '@/utils/rich-content'
+import { getApplicableRentalCouponDays } from '@/utils/coupon';
 import { getVehicleTypeLabel } from '@/types/vehicle-types';
 import { logger } from '@/utils/logger';
 import { ref, computed, watch, onUnmounted } from 'vue';
@@ -447,6 +451,8 @@ import { calculatePrice, createOrder } from '@/api/order';
 
 import type { PriceDetail } from '@/types/order';
 import { getRentalRules } from '@/api/rules';
+import { canAgreeToRentalNotice } from './rental-notice';
+import { getRentalFeeGroup, rentalFeeGroupsForDisplay } from './rental-fee-display';
 import type { RentalRuleResponse } from '@/api/rules';
 import { uploadDriverLicenseImage } from '@/api/upload';
 import { recognizeDriverLicense, type DriverLicenseOcrResult } from '@/api/driver-license';
@@ -595,6 +601,11 @@ const rentalNotice = ref<RentalRuleResponse>({
 });
 const noticesLoading = ref(false);
 const noticeAgreed = ref(false);
+const noticeAvailable = computed(() => canAgreeToRentalNotice(
+	rentalNotice.value,
+	isSpecialOffer.value ? 'special-offer' : 'vehicle',
+	noticesLoading.value
+));
 const noticePopupVisible = ref(false);
 const licenseFields: Array<{ type: LicenseSide; label: string; placeholder: string }> = [
 	{ type: 'front', label: '驾驶证正面', placeholder: '上传驾驶证正面' },
@@ -609,15 +620,13 @@ const selectedInsurance = ref(0); // 默认选择基础险
 // 附加服务
 const additionalServices = ref<Array<{ id: string; name: string; price: number; unit: string; selected: boolean; description: string; feeType?: string }>>([]);
 const serviceFeeGroups = computed(() => {
-	const order = ['门店服务', '保障服务', '增值服务', '其他服务']
-	const labels: Record<string, string> = { basic_service: '门店服务', protection_service: '保障服务', value_added_service: '增值服务', other_service: '其他服务' }
 	const groups = new Map<string, typeof additionalServices.value>()
 	for (const item of additionalServices.value) {
-		const type = labels[item.feeType || ''] || item.feeType || '其他服务'
+		const type = getRentalFeeGroup(item.feeType)
 		if (!groups.has(type)) groups.set(type, [])
 		groups.get(type)!.push(item)
 	}
-	return order.map(type => ({ type, label: type, items: groups.get(type) || [] }))
+	return rentalFeeGroupsForDisplay.map(type => ({ type, label: type, items: groups.get(type) || [] }))
 })
 
 const loadCustomerFeeOptions = async () => {
@@ -676,11 +685,10 @@ const basePrice = computed(() => {
 
 const feeAmountGroups = computed(() => {
 	const quote = serverPriceDetail.value;
-	const amounts = new Map(['门店服务', '保障服务', '增值服务', '其他服务'].map(type => [type, 0]));
-	const labels: Record<string, string> = { basic_service: '门店服务', protection_service: '保障服务', value_added_service: '增值服务', other_service: '其他服务' };
+	const amounts = new Map(rentalFeeGroupsForDisplay.map(type => [type, 0]));
 	for (const item of quote?.valueFees || []) {
-		const type = labels[item.feeType] || item.feeType;
-		if (amounts.has(type)) amounts.set(type, amounts.get(type)! + item.amountCents / 100);
+		const type = getRentalFeeGroup(item.feeType);
+		amounts.set(type, amounts.get(type)! + item.amountCents / 100);
 	}
 	amounts.set('门店服务', amounts.get('门店服务')! + (quote?.storeServiceFee || 0) + (quote?.crossStoreReturnFee || 0));
 	if (!quote?.valueFees?.length && quote) {
@@ -902,10 +910,16 @@ const validateRenterForm = () => {
 };
 
 const toggleNoticeAgreement = () => {
+	if (!noticeAvailable.value) {
+		uni.showToast({ title: '租车须知暂不可用，请稍后重试', icon: 'none' });
+		return;
+	}
 	noticeAgreed.value = !noticeAgreed.value;
 };
 
 const loadRentalNotices = async () => {
+	if (noticesLoading.value) return;
+	noticeAgreed.value = false;
 	noticesLoading.value = true;
 	try {
 		const res = await getRentalRules({
@@ -987,17 +1001,17 @@ const refreshServerPrice = async () => {
 	}
 };
 
-watch([selectedInsurance, selectedAdditionalServices, selectedCoupon, selectedMembershipBenefit,
+watch([selectedInsurance, selectedAdditionalServices, selectedCoupon,
 	() => orderData.value.pickupDate, () => orderData.value.pickupTime,
 	() => orderData.value.returnDate, () => orderData.value.returnTime], () => {
 	if (pageReady.value) void refreshServerPrice();
 }, { deep: true });
 
 const openNoticePopup = async () => {
-	if (!rentalNotice.value.sections.length && !noticesLoading.value) {
+	noticePopupVisible.value = true;
+	if (!noticeAvailable.value && !noticesLoading.value) {
 		await loadRentalNotices();
 	}
-	noticePopupVisible.value = true;
 };
 
 const closeNoticePopup = () => {
@@ -1040,7 +1054,7 @@ const loadSpecialOfferData = async (offerId: string) => {
 
 		orderData.value.vehicleId = detail.vehicle.id || '';
 		orderData.value.vehicleName = detail.vehicle.name || '待确认车型';
-		orderData.value.vehicleType = getVehicleTypeLabel(detail.vehicle.vehicleType || detail.vehicle.typeCode || detail.vehicle.type);
+		orderData.value.vehicleType = getVehicleTypeLabel(detail.vehicle.type);
 		orderData.value.vehicleImage = resolveVehicleImageUrl(detail.vehicle.images?.[0] || detail.vehicle.image);
 		orderData.value.seats = detail.vehicle.seats || 0;
 		orderData.value.beds = detail.vehicle.beds || 0;
@@ -1218,7 +1232,7 @@ const selectCoupon = () => {
 	}
 	// 跳转到优惠券选择页面
 	uni.navigateTo({
-		url: `/pages/order/select-coupon?amount=${totalPrice.value}&selectedId=${selectedCoupon.value?.id || ''}&productType=vehicle`
+		url: `/pages/order/select-coupon?amount=${totalPrice.value}&selectedId=${selectedCoupon.value?.id || ''}&productType=vehicle&rentalDays=${rentalDays.value}`
 	});
 };
 
@@ -1228,6 +1242,10 @@ const handleSubmit = async () => {
 		return;
 	}
 	if (!validateRenterForm()) {
+		return;
+	}
+	if (!noticeAvailable.value) {
+		uni.showToast({ title: '租车须知暂不可用，请稍后重试', icon: 'none' });
 		return;
 	}
 	if (!noticeAgreed.value) {
@@ -1321,6 +1339,8 @@ const handleSubmit = async () => {
 		// 调用创建订单 API
 		const createdOrder = isSpecialOffer.value
 				? await createSpecialOfferOrder({
+					rentalNoticeVersion: orderParams.rentalNoticeVersion,
+					rentalNoticeAccepted: orderParams.rentalNoticeAccepted,
 					offerId: specialOfferData.value.id,
 					pickupDate: orderData.value.pickupDate,
 					pickupTime: orderData.value.pickupTime,
@@ -1368,6 +1388,11 @@ const handleSubmit = async () => {
 		const message = error instanceof Error && error.message.includes('未配置车辆日租价格')
 			? '所选日期的车辆日租价格未配置，请重新选择日期'
 			: (error instanceof Error ? error.message : '订单创建失败，请重试');
+		if (message.includes('租车须知版本已更新') || message.includes('租车须知暂不可用')) {
+			noticeAgreed.value = false;
+			noticePopupVisible.value = true;
+			await loadRentalNotices();
+		}
 		uni.showToast({
 			title: message,
 			icon: 'none',

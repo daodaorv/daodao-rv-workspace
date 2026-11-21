@@ -10,6 +10,16 @@ import {
   normalizeVuePageRoute
 } from '../../scripts/scaffold-page-registration.mjs'
 
+test('mobile operations keep an explicit WeChat simulator base library', () => {
+  const manifest = JSON.parse(fs.readFileSync(new URL('../../manifest.json', import.meta.url), 'utf8'))
+  assert.equal(manifest['mp-weixin'].libVersion, '3.17.2')
+})
+
+test('mobile operations cold start opens login rather than a business page', () => {
+  const pages = JSON.parse(fs.readFileSync(new URL('../../pages.json', import.meta.url), 'utf8'))
+  assert.equal(pages.pages[0].path, 'pages/login/index')
+})
+
 test('normalizeVuePageRoute converts page vue files to pages.json route paths', () => {
   assert.equal(normalizeVuePageRoute('pages/workbench/index.vue'), 'pages/workbench/index')
   assert.equal(normalizeVuePageRoute('pages\\tasks\\index.vue'), 'pages/tasks/index')

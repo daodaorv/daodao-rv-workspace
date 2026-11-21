@@ -97,7 +97,8 @@ export function createTaskEmptyStateText(activeStatus, activeStatusName) {
 }
 
 export function getNextTaskStatusCode(input) {
-  return STATUS_FLOW[getTaskStatusCode(input)] || ''
+  const status = getTaskStatusCode(input)
+  return Object.prototype.hasOwnProperty.call(STATUS_FLOW, status) ? STATUS_FLOW[status] : ''
 }
 
 export function getTaskAdvanceLabel(input) {
@@ -499,5 +500,65 @@ export function createTaskPageFlow({
     toggleExpand,
     handleAdvance,
     handleComplete
+  }
+}
+const contractStatusLabels = new Map([
+  ['draft', '准备中'], ['sending', '发起中'], ['uncertain', '待核实'], ['pending', '待签署'],
+  ['signed', '已签待保全'], ['preserved', '已保全'], ['refused', '已拒签'], ['voided', '已作废']
+])
+
+const workOrderSources = new Map([
+  ['manual', '人工任务'], ['order_incident_report', '租赁异常单'], ['fulfillment_task', '履约任务'],
+  ['cooperation_service_order', '合作服务预约'], ['cooperation_procurement_order', '采购履约']
+])
+const workOrderStatuses = new Map([
+  ['draft', '草稿'], ['pending_source', '待生成执行'], ['published', '待接单'], ['accepted', '已接单'],
+  ['pending_acceptance', '待验收'], ['returned_for_rework', '退回整改'], ['completed', '已完成'], ['cancelled', '已取消']
+])
+
+export function getServiceWorkOrderSourceText(source) {
+  return source ? workOrderSources.get(source) ?? '来源待核查' : '人工任务'
+}
+
+export function getServiceWorkOrderStatusText(status) {
+  return workOrderStatuses.get(status) ?? '状态待核查'
+}
+
+export function getTaskContractStatusText(status) {
+  return contractStatusLabels.get(status) ?? '待核实'
+}
+
+export function getTaskContractStartEndpoint(task) {
+  if (!['pending', 'accepted', 'in_progress'].includes(getTaskStatusCode(task))) return ''
+  const orderStatus = getTaskStatusCode({ status: task?.orderStatus })
+  if (task?.taskType === 'pickup' && orderStatus === 'ready') return 'electronic-contracts'
+  if (task?.taskType === 'incident_followup' && ['in_use', 'suspended'].includes(orderStatus)) return 'incident-agreement'
+  return ''
+}
+
+export function formatTaskContractRecords(records) {
+  return Array.isArray(records) && records.length
+    ? records.map(item => `${item.title || '电子合同'}：${getTaskContractStatusText(item.status)}`).join('\n')
+    : '该订单暂无电子合同。合同签署不代表现场交接完成。'
+}
+
+export function createTaskContractActions({ get, post, busyTaskId }) {
+  const taskPath = id => `/ops/v1/tasks/${encodeURIComponent(id)}`
+  return {
+    async load(taskId) {
+      return formatTaskContractRecords(await get(`${taskPath(taskId)}/electronic-contracts`))
+    },
+    async start(taskId, endpoint) {
+      if (!taskId || busyTaskId.value) return null
+      busyTaskId.value = taskId
+      try {
+        const result = await post(`${taskPath(taskId)}/${endpoint}`, { send: true })
+        return result?.status === 'pending'
+          ? { title: '合同已发起', icon: /** @type {const} */ ('success') }
+          : { title: `合同${getTaskContractStatusText(result?.status)}`, icon: /** @type {const} */ ('none') }
+      } finally {
+        busyTaskId.value = ''
+      }
+    }
   }
 }

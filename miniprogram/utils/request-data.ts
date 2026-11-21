@@ -1,4 +1,4 @@
-type SanitizableRequestData = Record<string, unknown> | unknown[] | string | number | boolean | null
+type SanitizableRequestData = object | string | number | boolean | null
 
 function omitUndefinedDeep(value: unknown): unknown {
   if (value === undefined) {

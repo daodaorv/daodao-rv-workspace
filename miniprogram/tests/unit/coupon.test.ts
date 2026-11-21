@@ -1,8 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 
 import {
   COUPON_QUERY_PAGE_SIZE_LIMIT,
+  getApplicableRentalCouponDays,
   getCouponExpiryDays,
   isCouponExpiringSoon,
   normalizeCouponListParams,
@@ -12,6 +14,14 @@ import {
   normalizeCouponStatus,
   normalizeUserCouponItem
 } from '../../utils/coupon.ts'
+
+test('daily rental coupons display only the eligible days in the current rental', () => {
+  assert.equal(getApplicableRentalCouponDays(3, 7), 3)
+  assert.equal(getApplicableRentalCouponDays(7, 2), 2)
+  assert.equal(getApplicableRentalCouponDays(7, 0, 4), 0)
+  assert.equal(getApplicableRentalCouponDays(7, null, 4), 4)
+  assert.equal(getApplicableRentalCouponDays(7, -1), 0)
+})
 
 test('normalizeCouponListPayload accepts nested list payloads and coerces coupon fields', () => {
   const payload = normalizeCouponListPayload(
@@ -153,4 +163,13 @@ test('normalizes daily rental coupons as usable days instead of amount money', (
   assert.equal(coupon.unit, 'day')
   assert.equal(coupon.usableDays, 1)
   assert.equal(coupon.remainingUnits, 2)
+})
+
+test('rental confirmation passes its duration to the daily-rental coupon picker', () => {
+  const confirm = readFileSync(new URL('../../pages/order/confirm.vue', import.meta.url), 'utf8')
+  const picker = readFileSync(new URL('../../pages/order/select-coupon.vue', import.meta.url), 'utf8')
+  assert.match(confirm, /productType=vehicle&rentalDays=\$\{rentalDays\.value\}/)
+  assert.match(picker, /if \(productType\.value !== 'vehicle'\) return 0/)
+  assert.match(picker, /getApplicableRentalCouponDays\(orderRentalDays\.value \?\? Number\.MAX_SAFE_INTEGER, coupon\.usableDays, coupon\.remainingUnits\)/)
+  assert.match(picker, /daily_rental_day.*getRentalCouponDays\(coupon\) <= 0/)
 })

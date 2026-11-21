@@ -160,7 +160,20 @@ export async function syncContract(db: PrismaClient, id: string, client = new Ju
       await db.electronicContractEvent.updateMany({ where: { contractId: id, processed: false, createdAt: { lte: startedAt } }, data: { processed: true } })
       return contractSummary(record)
     }
-    await db.electronicContract.update({ where: { id }, data: { status } })
+    if (record.businessType === 'rental_incident' && (status === 'signed' || status === 'preserved')) {
+      await db.$transaction(async tx => {
+        await tx.electronicContract.update({ where: { id }, data: { status } })
+        await tx.$queryRaw`SELECT id FROM OrderIncidentResolutionLedger WHERE id = ${record.businessId} FOR UPDATE`
+        const latest = await tx.electronicContract.findFirst({ where: { businessType: record.businessType, businessId: record.businessId }, orderBy: { version: 'desc' }, select: { id: true } })
+        if (latest?.id !== id) return
+        await tx.orderIncidentResolutionLedger.updateMany({
+          where: { id: record.businessId, accountId: record.accountId, agreementSignedAt: null },
+          data: { agreementSignedAt: startedAt, agreementSignedById: record.accountId }
+        })
+      })
+    } else {
+      await db.electronicContract.update({ where: { id }, data: { status } })
+    }
     if (status === 'refused' && record.businessType === 'rental') await cancelRentalOrderAfterContractRefusal(db, record.businessId, record.id)
     if (status === 'preserved' && record.archiveStatus !== 'archived') {
       try {

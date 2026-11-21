@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { beforeAll, afterAll, expect, it } from 'vitest'
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
+import { hashPassword } from '../src/lib/auth.js'
 
 let app: Awaited<ReturnType<typeof createApp>>
 const id = randomUUID()
@@ -15,7 +16,7 @@ beforeAll(async () => {
   const login = await app.inject({ method: 'POST', url: '/api/v1/auth/login', payload: { phone: '13900000000', password: 'Passw0rd!' } })
   expect(login.statusCode).toBe(200)
   adminToken = login.json().data.token
-  await prisma.account.create({ data: { id, phone: `test-${id}`, passwordHash: 'unused', nickname: '套餐合同测试', userType: 'customer', roles: ['customer'], balance: 1000000 } })
+  await prisma.account.create({ data: { id, phone: `test-${id}`, passwordHash: 'unused', paymentPasswordHash: await hashPassword('123456'), nickname: '套餐合同测试', userType: 'customer', roles: ['customer'], balance: 1000000 } })
   customerToken = app.jwt.sign({ sub: id, phone: `test-${id}`, userType: 'customer', roles: [] })
   const template = await prisma.store.findFirstOrThrow()
   storeId = `parking-store-${id}`
@@ -23,6 +24,8 @@ beforeAll(async () => {
 })
 afterAll(async () => {
   await prisma.walletTransaction.deleteMany({ where: { accountId: id } })
+  await prisma.walletFundingMovement.deleteMany({ where: { accountId: id } })
+  await prisma.walletFundingLot.deleteMany({ where: { accountId: id } })
   await prisma.staticParkingApplication.deleteMany({ where: { accountId: id } })
   if (planId) await prisma.staticParkingPlan.delete({ where: { id: planId } })
   if (storeId) await prisma.store.delete({ where: { id: storeId } })
@@ -86,12 +89,12 @@ it('configures packages, snapshots price, requires review and debits exactly onc
   const applications = await app.inject({ method: 'GET', url: '/api/v1/hosting/static-parking/applications?page=1&pageSize=1', headers: headers(customerToken) })
   expect(applications.statusCode).toBe(200)
   expect(applications.json().data).toMatchObject({ applications: [expect.objectContaining({ id: applicationId })], pagination: { current: 1, pageSize: 1, total: 1, pages: 1 } })
-  const pay = () => app.inject({ method: 'POST', url: `/api/v1/hosting/static-parking/${applicationId}/pay`, headers: headers(customerToken), payload: { method: 'balance' } })
+  const pay = () => app.inject({ method: 'POST', url: `/api/v1/hosting/static-parking/${applicationId}/pay`, headers: headers(customerToken), payload: { method: 'balance', paymentPassword: '123456' } })
   expect((await pay()).statusCode).toBe(409)
   await prisma.staticParkingPlan.update({ where: { id: planId }, data: { packageFee: 300000 } })
   const reviewed = await app.inject({ method: 'POST', url: `/api/admin/v1/hosting/static-parking/${applicationId}/review`, headers: headers(adminToken), payload: { decision: 'APPROVED' } })
   expect(reviewed.statusCode).toBe(200)
-  const other = await app.inject({ method: 'POST', url: `/api/v1/hosting/static-parking/${applicationId}/pay`, headers: headers(adminToken), payload: { method: 'balance' } })
+  const other = await app.inject({ method: 'POST', url: `/api/v1/hosting/static-parking/${applicationId}/pay`, headers: headers(adminToken), payload: { method: 'wechat' } })
   expect(other.statusCode).toBe(404)
   expect((await pay()).statusCode).toBe(200)
   expect((await pay()).statusCode).toBe(200)
@@ -100,7 +103,7 @@ it('configures packages, snapshots price, requires review and debits exactly onc
   const balanceBeforeStaleConfirmation = (await prisma.account.findUniqueOrThrow({ where: { id } })).balance
   const renewalsBeforeStaleConfirmation = await prisma.staticParkingRenewal.count({ where: { applicationId } })
   const paymentsBeforeStaleConfirmation = await prisma.staticParkingPayment.count({ where: { applicationId } })
-  const staleConfirmation = await app.inject({ method: 'POST', url: `/api/v1/hosting/static-parking/${applicationId}/renew`, headers: renewalHeaders, payload: { method: 'balance', months: 3, confirmedAmount: 329999 } })
+  const staleConfirmation = await app.inject({ method: 'POST', url: `/api/v1/hosting/static-parking/${applicationId}/renew`, headers: renewalHeaders, payload: { method: 'balance', paymentPassword: '123456', months: 3, confirmedAmount: 329999 } })
   expect(staleConfirmation.statusCode).toBe(409)
   expect((await prisma.account.findUniqueOrThrow({ where: { id } })).balance).toBe(balanceBeforeStaleConfirmation)
   expect(await prisma.staticParkingRenewal.count({ where: { applicationId } })).toBe(renewalsBeforeStaleConfirmation)
@@ -109,24 +112,24 @@ it('configures packages, snapshots price, requires review and debits exactly onc
   expect(staleChannelConfirmation.statusCode).toBe(409)
   expect(await prisma.staticParkingRenewal.count({ where: { applicationId } })).toBe(renewalsBeforeStaleConfirmation)
   expect(await prisma.businessOnlinePayment.count({ where: { accountId: id, businessType: 'static_parking_renewal' } })).toBe(0)
-  const renewal = await app.inject({ method: 'POST', url: `/api/v1/hosting/static-parking/${applicationId}/renew`, headers: renewalHeaders, payload: { method: 'balance', months: 3, confirmedAmount: 330000 } })
+  const renewal = await app.inject({ method: 'POST', url: `/api/v1/hosting/static-parking/${applicationId}/renew`, headers: renewalHeaders, payload: { method: 'balance', paymentPassword: '123456', months: 3, confirmedAmount: 330000 } })
   expect(renewal.statusCode).toBe(200)
   expect(renewal.json().data).toMatchObject({ months: 3, amount: 330000, status: 'PAID' })
-  const replay = await app.inject({ method: 'POST', url: `/api/v1/hosting/static-parking/${applicationId}/renew`, headers: renewalHeaders, payload: { method: 'balance', months: 3, confirmedAmount: 330000 } })
+  const replay = await app.inject({ method: 'POST', url: `/api/v1/hosting/static-parking/${applicationId}/renew`, headers: renewalHeaders, payload: { method: 'balance', paymentPassword: '123456', months: 3, confirmedAmount: 330000 } })
   expect(replay.statusCode).toBe(200)
   expect(replay.json().data.id).toBe(renewal.json().data.id)
-  const mismatchedAmountReplay = await app.inject({ method: 'POST', url: `/api/v1/hosting/static-parking/${applicationId}/renew`, headers: renewalHeaders, payload: { method: 'balance', months: 3, confirmedAmount: 330001 } })
+  const mismatchedAmountReplay = await app.inject({ method: 'POST', url: `/api/v1/hosting/static-parking/${applicationId}/renew`, headers: renewalHeaders, payload: { method: 'balance', paymentPassword: '123456', months: 3, confirmedAmount: 330001 } })
   expect(mismatchedAmountReplay.statusCode).toBe(409)
   const channelReplay = await app.inject({ method: 'POST', url: `/api/v1/hosting/static-parking/${applicationId}/renew`, headers: renewalHeaders, payload: { method: 'wechat', months: 3, confirmedAmount: 330000 } })
   expect(channelReplay.statusCode).toBe(200)
   expect(channelReplay.json().data.id).toBe(renewal.json().data.id)
-  const wrongPeriodReplay = await app.inject({ method: 'POST', url: `/api/v1/hosting/static-parking/${applicationId}/renew`, headers: renewalHeaders, payload: { method: 'balance', months: 1, confirmedAmount: 330000 } })
+  const wrongPeriodReplay = await app.inject({ method: 'POST', url: `/api/v1/hosting/static-parking/${applicationId}/renew`, headers: renewalHeaders, payload: { method: 'balance', paymentPassword: '123456', months: 1, confirmedAmount: 330000 } })
   expect(wrongPeriodReplay.statusCode).toBe(409)
   const concurrentHeaders = { ...headers(customerToken), 'idempotency-key': `renew-concurrent-${id}` }
-  const concurrent = await Promise.all([1, 2].map(() => app.inject({ method: 'POST', url: `/api/v1/hosting/static-parking/${applicationId}/renew`, headers: concurrentHeaders, payload: { method: 'balance', months: 3, confirmedAmount: 330000 } })))
+  const concurrent = await Promise.all([1, 2].map(() => app.inject({ method: 'POST', url: `/api/v1/hosting/static-parking/${applicationId}/renew`, headers: concurrentHeaders, payload: { method: 'balance', paymentPassword: '123456', months: 3, confirmedAmount: 330000 } })))
   expect(concurrent.map(result => result.statusCode)).toEqual([200, 200])
   expect(concurrent[0].json().data.id).toBe(concurrent[1].json().data.id)
-  const missingPlan = await app.inject({ method: 'POST', url: `/api/v1/hosting/static-parking/${applicationId}/renew`, headers: { ...headers(customerToken), 'idempotency-key': `renew-missing-${id}` }, payload: { method: 'balance', months: 12, confirmedAmount: 120000 } })
+  const missingPlan = await app.inject({ method: 'POST', url: `/api/v1/hosting/static-parking/${applicationId}/renew`, headers: { ...headers(customerToken), 'idempotency-key': `renew-missing-${id}` }, payload: { method: 'balance', paymentPassword: '123456', months: 12, confirmedAmount: 120000 } })
   expect(missingPlan.statusCode).toBe(409)
   expect((await prisma.account.findUniqueOrThrow({ where: { id } })).balance).toBe(90000)
   expect(await prisma.staticParkingPayment.count({ where: { applicationId } })).toBe(3)

@@ -107,8 +107,8 @@ export interface OrderElectronicContract {
   archiveStatus?: string
 }
 
-export function getOrderElectronicContracts() {
-  return get<OrderElectronicContract[]>('/v1/electronic-contracts').then((response) => response.data)
+export function getOrderElectronicContracts(orderId: string) {
+  return get<OrderElectronicContract[]>(`/v1/electronic-contracts?orderId=${encodeURIComponent(orderId)}`).then((response) => response.data)
 }
 
 export function payOrderGuaranteeOnline(
@@ -205,8 +205,31 @@ export function payRenewalByWallet(extensionId: string, paymentPassword: string)
   return post<{ extensionId: string; status: string; returnTime: string; amount: number }>(`/v1/orders/${extensionId}/renewal/pay-wallet`, { paymentPassword }).then((response) => response.data)
 }
 
+export interface RentalAdditionalCharge {
+  id: string
+  amount: number
+  reason: string
+  status: 'pending_confirmation' | 'pending_payment' | 'paid'
+}
+
+export function getRentalAdditionalCharges(orderId: string) {
+  return get<RentalAdditionalCharge[]>(`/v1/orders/${encodeURIComponent(orderId)}/additional-charges`).then(response => response.data)
+}
+
+export function confirmRentalAdditionalCharge(id: string) {
+  return post<Pick<RentalAdditionalCharge, 'id' | 'status'>>(`/v1/orders/additional-charges/${encodeURIComponent(id)}/confirm`, {})
+}
+
+export function payRentalAdditionalCharge(id: string, paymentPassword: string) {
+  return post<Pick<RentalAdditionalCharge, 'id' | 'status'>>(`/v1/orders/additional-charges/${encodeURIComponent(id)}/pay-wallet`, { paymentPassword })
+}
+
 export function getIncidentTopUps(orderId: string) {
-  return get<{ items: Array<{ id: string; topUpNo: string; amount: number; reason: string; status: string; expiresAt: string | null; paidAt: string | null }> }>(`/v1/orders/${orderId}/incident-top-ups`).then((response) => response.data)
+  return get<{ items: Array<{ id: string; topUpNo: string; amount: number; reason: string; status: string; expiresAt: string | null; paidAt: string | null; pendingPaymentNo: string | null }> }>(`/v1/orders/${orderId}/incident-top-ups`).then((response) => response.data)
+}
+
+export function getIncidentTopUpPaymentStatus(topUpId: string) {
+  return get<{ status: string }>(`/v1/orders/incident-top-ups/${encodeURIComponent(topUpId)}/payment-status`).then(response => response.data)
 }
 
 export function payIncidentTopUpByWallet(topUpId: string, paymentPassword: string) {

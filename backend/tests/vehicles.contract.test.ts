@@ -93,7 +93,8 @@ describe('vehicles contract', () => {
     expect(detailData).toMatchObject({
       id: 'vehicle_001',
       name: expect.any(String),
-      price: expect.any(Number),
+      price: null,
+      priceUnavailable: true,
       storeName: expect.any(String),
       store: {
         id: expect.any(String),
@@ -169,21 +170,23 @@ describe('vehicles contract', () => {
   })
 
   it('creates and releases a vehicle lock', async () => {
+    const slot = { vehicleId: 'vehicle_001', startDate: '2039-04-20', endDate: '2039-04-22' }
+    const unrelatedOrder = await app.inject({
+      method: 'POST', url: '/api/v1/vehicles/lock',
+      headers: { authorization: `Bearer ${accessToken}` },
+      payload: { ...slot, orderNo: 'LOCK_TEST_001' }
+    })
+    expect(unrelatedOrder.statusCode).toBe(403)
     const lockResponse = await app.inject({
       method: 'POST',
       url: '/api/v1/vehicles/lock',
       headers: {
         authorization: `Bearer ${accessToken}`
       },
-      payload: {
-        vehicleId: 'vehicle_001',
-        startDate: '2026-04-20',
-        endDate: '2026-04-22',
-        orderNo: 'LOCK_TEST_001'
-      }
+      payload: slot
     })
 
-    expect(lockResponse.statusCode).toBe(200)
+    expect(lockResponse.statusCode, lockResponse.body).toBe(200)
     const lockPayload = lockResponse.json()
     expect(lockPayload).toMatchObject({
       code: 0,

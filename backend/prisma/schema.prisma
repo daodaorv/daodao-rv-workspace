@@ -1529,6 +1529,7 @@ model Order {
   incidentReports           OrderIncidentReport[]
   incidentResolutionLedgers OrderIncidentResolutionLedger[]
   incidentTopUps            OrderIncidentTopUp[]
+  rentalAdditionalCharges   RentalAdditionalCharge[]
   enterpriseSubOrders       EnterpriseRentalSubOrder[]
   hostingCostCharges        HostingCostCharge[]
   incidentExpenseReviews    OrderIncidentExpenseReview[]
@@ -1538,6 +1539,22 @@ model Order {
 
   @@index([accountId, customerHiddenAt, createdAt])
   @@index([archivedAt, createdAt])
+}
+
+model RentalAdditionalCharge {
+  id            String    @id @default(cuid())
+  orderId       String
+  amount        Int
+  reason        String    @db.VarChar(500)
+  status        String    @default("pending_confirmation")
+  createdById   String
+  confirmedAt   DateTime?
+  confirmedById String?
+  paidAt        DateTime?
+  createdAt     DateTime  @default(now())
+  order         Order     @relation(fields: [orderId], references: [id], onDelete: Restrict)
+
+  @@index([orderId, status, createdAt])
 }
 
 model OrderCancellationSettlement {
@@ -1959,6 +1976,7 @@ model OrderIncidentResolutionLedger {
   operator              Account?            @relation("OrderIncidentResolutionLedgerOperator", fields: [operatedById], references: [id], onDelete: SetNull)
   agreementSigner       Account?            @relation("OrderIncidentResolutionAgreementSigner", fields: [agreementSignedById], references: [id], onDelete: SetNull)
   topUps                OrderIncidentTopUp[]
+  corrections           RentalIncidentCorrection[]
 
   @@index([incidentId, createdAt])
   @@index([orderId, createdAt])
@@ -1966,6 +1984,35 @@ model OrderIncidentResolutionLedger {
   @@index([accountId, status, createdAt])
   @@index([responsibility, status, createdAt])
   @@index([claimStatus, status, createdAt])
+}
+
+model RentalIncidentCorrection {
+  id             String                         @id @default(cuid())
+  resolutionId   String
+  amount         Int
+  reason         String                         @db.VarChar(500)
+  operatorId     String
+  idempotencyKey String
+  createdAt      DateTime                       @default(now())
+  resolution     OrderIncidentResolutionLedger  @relation(fields: [resolutionId], references: [id], onDelete: Restrict)
+  lines          RentalIncidentCorrectionLine[]
+
+  @@unique([resolutionId, idempotencyKey], map: "incident_correction_request_key")
+}
+
+model RentalIncidentCorrectionLine {
+  id                  String                   @id @default(cuid())
+  correctionId        String
+  sourceType          String
+  sourceId            String
+  method              String
+  amount              Int
+  refundId            String?                  @unique
+  walletTransactionId String?
+  correction          RentalIncidentCorrection @relation(fields: [correctionId], references: [id], onDelete: Restrict)
+  refund              BusinessOnlineRefund?    @relation(fields: [refundId], references: [id], onDelete: Restrict)
+
+  @@unique([correctionId, sourceType, sourceId], map: "incident_correction_source_key")
 }
 
 model OrderIncidentTopUp {
@@ -2420,6 +2467,7 @@ model BusinessOnlineRefund {
   updatedAt        DateTime              @updatedAt
   payment          BusinessOnlinePayment @relation(fields: [paymentId], references: [id], onDelete: Restrict)
   account          Account               @relation("BusinessOnlineRefundAccount", fields: [accountId], references: [id], onDelete: Restrict)
+  incidentCorrectionLine RentalIncidentCorrectionLine?
 
   @@index([paymentId, createdAt])
   @@index([businessType, businessId, status, createdAt])
@@ -2607,7 +2655,6 @@ model VehicleAcceptance {
   task             FulfillmentTask              @relation(fields: [taskId], references: [id], onDelete: Restrict)
   revisions        VehicleAcceptanceRevision[]
   signatures       VehicleAcceptanceSignature[]
-  paperSubmissions VehicleAcceptancePaper[]
 
   @@index([status, updatedAt])
 }
@@ -3237,9 +3284,6 @@ model VehicleAcceptanceSignature {
   role         String
   actorId      String @db.LongText
   strokes      Json
-  mode         String                  @default("online")
-  paperId      String?
-  paper        VehicleAcceptancePaper? @relation(fields: [paperId], references: [id], onDelete: Restrict)
   createdAt    DateTime                @default(now())
   acceptance   VehicleAcceptance       @relation(fields: [acceptanceId], references: [id], onDelete: Restrict)
 
@@ -4443,24 +4487,3 @@ model HolidayCalendarYear {
   items     Json
   fetchedAt DateTime @default(now())
 }
-model VehicleAcceptancePaper {
-  id               String                       @id @default(cuid())
-  acceptanceId     String
-  version          Int
-  contentHash      String @db.LongText
-  roles            Json
-  assetIds         Json
-  signedAt         DateTime
-  originalLocation String @db.LongText
-  pageCount        Int
-  status           String                       @default("pending")
-  submittedById    String @db.LongText
-  reviewedById     String? @db.LongText
-  reviewNote       String? @db.LongText
-  reviewedAt       DateTime?
-  createdAt        DateTime                     @default(now())
-  acceptance       VehicleAcceptance            @relation(fields: [acceptanceId], references: [id], onDelete: Restrict)
-  signatures       VehicleAcceptanceSignature[]
-  @@index([acceptanceId, version, status])
-}
-

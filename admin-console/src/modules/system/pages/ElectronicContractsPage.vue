@@ -25,11 +25,12 @@
         <el-button :loading="busy" @click="create">保存冻结版本</el-button>
       </el-form>
     </section>
-    <el-table :data="records">
+    <div class="contracts-table" role="region" aria-label="合同签署记录表" tabindex="0">
+      <el-table :data="records">
       <el-table-column prop="title" label="合同" />
       <el-table-column prop="businessId" label="业务编号" />
       <el-table-column prop="version" label="版本" width="70" />
-      <el-table-column label="签约状态"><template #default="{ row }">{{ statusLabels[row.status] || '待核实' }}</template></el-table-column>
+      <el-table-column label="签约状态"><template #default="{ row }">{{ (Object.hasOwn(statusLabels, row.status) && statusLabels[row.status]) || '待核实' }}</template></el-table-column>
       <el-table-column label="归档"><template #default="{ row }">{{ row.archiveStatus === 'archived' ? '已归档' : row.archiveStatus === 'failed' ? '待重试' : '待归档' }}</template></el-table-column>
       <el-table-column label="操作" width="320"><template #default="{ row }">
         <el-button text @click="preview(row.id)">查看模板参数</el-button>
@@ -38,8 +39,9 @@
         <el-button v-if="['pending','signed'].includes(row.status)" text @click="sign(row.id)">本人签署</el-button>
         <el-button v-if="row.archiveStatus === 'archived'" text @click="download(row.id)">下载合同</el-button>
       </template></el-table-column>
-    </el-table>
-    <el-dialog v-model="previewVisible" title="冻结 PDF 模板参数" width="85%"><pre class="preview">{{ html }}</pre></el-dialog>
+      </el-table>
+    </div>
+    <el-dialog v-model="previewVisible" title="冻结 PDF 模板参数" width="min(840px, calc(100vw - 24px))"><pre class="preview">{{ html }}</pre></el-dialog>
   </section>
 </template>
 <script setup lang="ts">
@@ -84,4 +86,4 @@ async function sign(id:string) {try{const result=await request<{url:string}>(`${
 async function download(id:string){try{const response=await requestText(`${base}/${id}/file`);const url=URL.createObjectURL(await response.blob());const a=document.createElement('a');a.href=url;a.download='电子合同.pdf';a.click();setTimeout(()=>URL.revokeObjectURL(url),30000)}catch{message.value='合同尚不可下载'}}
 onMounted(()=>{if(typeof route.query.businessId==='string'){businessId.value=route.query.businessId;customer.value.accountId=typeof route.query.accountId==='string'?route.query.accountId:'';editing.value=true}void load()})
 </script>
-<style scoped>.contracts{padding:24px}.contracts p{margin:12px 0}.contracts .el-form{max-width:800px;margin-top:20px}.preview{width:100%;height:70vh;border:0}</style>
+<style scoped>.contracts{padding:24px}.contracts p{margin:12px 0}.contracts .el-form{max-width:800px;margin-top:20px}.contracts{min-width:0}.contracts-table{max-width:100%;overflow-x:auto}.contracts-table :deep(.el-table){min-width:760px}.preview{max-width:100%;max-height:65vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}</style>

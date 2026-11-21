@@ -33,7 +33,7 @@ describe('admin vehicles page flow', () => {
     })
     const form = buildVehicleProfileForm(vehicle)
     expect(form.parametersText).toContain('001')
-    expect(form.dimensions).toEqual({ lengthMm: 5990, widthMm: 2100, heightMm: 2800 })
+    expect(form.dimensions).toEqual({ lengthMm: 5.99, widthMm: 2.1, heightMm: 2.8 })
   })
 
   it('preserves and submits the vehicle intake time', () => {
@@ -914,7 +914,7 @@ describe('admin vehicles page flow', () => {
   })
 
   it('includes dimensions in create payload when provided', () => {
-    const dims = { lengthMm: 5990, widthMm: 2100, heightMm: 2800 }
+    const dims = { lengthMm: 5.99, widthMm: 2.1, heightMm: 2.8 }
     const plan = buildVehicleCreatePlan({
       activeVehicleId: '',
       form: {
@@ -929,11 +929,11 @@ describe('admin vehicles page flow', () => {
     })
     expect(plan.status).toBe('ready')
     if (plan.status !== 'ready') return
-    expect(plan.payload.dimensions).toEqual(dims)
+    expect(plan.payload.dimensions).toEqual({ lengthMm: 5990, widthMm: 2100, heightMm: 2800 })
   })
 
   it('includes dimensions in profile update payload', () => {
-    const dims = { lengthMm: 5990, widthMm: 2100, heightMm: 2800 }
+    const dims = { lengthMm: 5.99, widthMm: 2.1, heightMm: 2.8 }
     const plan = buildVehicleProfileUpdatePlan({
       activeVehicleId: '',
       vehicleId: 'vehicle-1',
@@ -941,7 +941,7 @@ describe('admin vehicles page flow', () => {
     })
     expect(plan.status).toBe('ready')
     if (plan.status !== 'ready') return
-    expect(plan.payload.dimensions).toEqual(dims)
+    expect(plan.payload.dimensions).toEqual({ lengthMm: 5990, widthMm: 2100, heightMm: 2800 })
   })
 
   it('normalizes transfer records and builds transfer and retire plans', () => {

@@ -1,51 +1,18 @@
-import { afterAll, describe, expect, it, vi } from 'vitest'
-vi.hoisted(() => { vi.stubEnv('VITE_COOPERATION_MANAGEMENT_ENABLED', 'true') })
-afterAll(() => { vi.unstubAllEnvs() })
-import { canAccessRoute } from '../src/router/permission'
+import { describe, expect, it } from 'vitest'
+import { buildAuthorizedMenuItems } from '../src/layouts/app-shell-navigation'
 import { routes } from '../src/router/routes'
 
-describe('合作方本人询价授权入口', () => {
-  it('本人车辆权限只能进入只读车辆工作台', () => {
-    const pages = routes.flatMap(route => route.children ?? [])
-    const own = pages.find(route => route.path === 'partner/vehicles')
-    expect(own).toBeDefined()
-    expect(own?.meta?.actionCode).toBe('cooperation.vehicles.self')
-    expect(canAccessRoute(own, new Set(['cooperation.vehicles.self']))).toBe(true)
-    expect(canAccessRoute(own, new Set(['cooperation.inquiries.self']))).toBe(false)
-  })
-
-  it('本人权限可进入询价回复页，但不能进入平台采购页或档案管理页', () => {
-    const pages = routes.flatMap(route => route.children ?? [])
-    const own = pages.find(route => route.path === 'partner/service-inquiries')
-    expect(own).toBeDefined()
-    expect(canAccessRoute(own, new Set(['cooperation.inquiries.self']))).toBe(true)
-    expect(canAccessRoute(own, new Set(['commission.earnings.self']))).toBe(false)
-    for (const path of ['cooperation/partners', 'cooperation/service-center']) {
-      const platform = pages.find(route => route.path === path)
-      expect(platform).toBeDefined()
-      expect(canAccessRoute(platform, new Set(['cooperation.inquiries.self']))).toBe(false)
+describe('PC 合作询价入口', () => {
+  it('不注册已下线的合作方车辆、本人询价及平台独立询价页面', () => {
+    const paths = routes.flatMap(route => route.children ?? []).map(route => route.path)
+    for (const path of ['partner/vehicles', 'partner/service-inquiries', 'cooperation/service-inquiries']) {
+      expect(paths).not.toContain(path)
     }
   })
 
-  it('旧平台询价独立入口不再注册', () => {
-    const pages = routes.flatMap(route => route.children ?? [])
-    expect(pages.some(route => route.path === 'cooperation/service-inquiries')).toBe(false)
-  })
-
-  it('业务开关开启时本人菜单可见，普通账号无入口；关闭时隐藏', async () => {
-    vi.stubEnv('VITE_COOPERATION_MANAGEMENT_ENABLED', 'true')
-    vi.resetModules()
-    try {
-      const enabled = await import('../src/layouts/app-shell-navigation')
-      expect(enabled.buildAuthorizedMenuItems(new Set(['cooperation.inquiries.self'])).map(item => item.to)).toEqual(['/partner/service-inquiries'])
-      expect(enabled.buildAuthorizedMenuItems(new Set()).map(item => item.to)).not.toContain('/partner/service-inquiries')
-      vi.stubEnv('VITE_COOPERATION_MANAGEMENT_ENABLED', 'false')
-      vi.resetModules()
-      const disabled = await import('../src/layouts/app-shell-navigation')
-      expect(disabled.buildAuthorizedMenuItems(new Set(['cooperation.inquiries.self'])).map(item => item.to)).not.toContain('/partner/service-inquiries')
-    } finally {
-      vi.unstubAllEnvs()
-      vi.resetModules()
-    }
+  it('本人权限不会显示已下线的 PC 询价菜单', () => {
+    const permissions = new Set(['cooperation.vehicles.self', 'cooperation.inquiries.self'])
+    const paths = buildAuthorizedMenuItems(permissions).map(item => item.to)
+    expect(paths).not.toContain('/partner/service-inquiries')
   })
 })

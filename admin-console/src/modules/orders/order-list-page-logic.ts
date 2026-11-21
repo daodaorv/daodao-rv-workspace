@@ -44,6 +44,18 @@ export const ORDER_WORK_STATUS_TABS: Array<{
   { key: 'aftersale', label: '售后订单', helper: '续租、事故、故障与争议' }
 ]
 
+const orderListPaymentLabels = new Map([
+  ['pending', '待支付或待回查'], ['failed', '支付失败'], ['cancelled', '支付取消']
+])
+
+export function getOrderListPaymentStatusText(payment?: { paymentStatus?: string | null; reviewStatus?: string | null } | null) {
+  const status = payment?.paymentStatus?.trim().toLowerCase()
+  if (status === 'success') return '已确认收款'
+  if (payment?.reviewStatus === 'pending') return '凭证待审核'
+  if (payment?.reviewStatus === 'rejected') return '凭证已驳回'
+  return status ? orderListPaymentLabels.get(status) ?? '支付状态待核查' : ''
+}
+
 export const ORDER_ARCHIVE_STATUS_OPTIONS: Array<{
   value: OrderArchiveStatus
   label: string
@@ -817,6 +829,20 @@ export function normalizeOrderRecord(value: unknown): OrderRecord | null {
     orderNo: normalizeString(value.orderNo),
     status: normalizeStatus(value.status),
     statusText: normalizeString(value.statusText),
+    ...(typeof value.inventoryDecisionStatus === 'string' ? { inventoryDecisionStatus: value.inventoryDecisionStatus } : {}),
+    ...('inventoryDecisionReason' in value ? { inventoryDecisionReason: normalizeNullableString(value.inventoryDecisionReason) } : {}),
+    ...('inventoryDecisionAt' in value ? { inventoryDecisionAt: normalizeNullableString(value.inventoryDecisionAt) } : {}),
+    ...('paymentDeadline' in value ? { paymentDeadline: normalizeNullableString(value.paymentDeadline) } : {}),
+    ...(typeof value.pricingVersion === 'number' ? { pricingVersion: value.pricingVersion } : {}),
+    ...(isPlainRecord(value.paymentReconciliation) ? { paymentReconciliation: {
+      successfulPaymentAmount: normalizeNumber(value.paymentReconciliation.successfulPaymentAmount),
+      successfulRefundAmount: normalizeNumber(value.paymentReconciliation.successfulRefundAmount),
+      netPaidAmount: normalizeNumber(value.paymentReconciliation.netPaidAmount),
+      topUpAmount: normalizeNumber(value.paymentReconciliation.topUpAmount),
+      refundAmount: normalizeNumber(value.paymentReconciliation.refundAmount),
+      depositAmount: normalizeNumber(value.paymentReconciliation.depositAmount),
+      violationDepositAmount: normalizeNumber(value.paymentReconciliation.violationDepositAmount)
+    } } : {}),
     vehicleId: normalizeString(value.vehicleId),
     vehicleName: normalizeString(value.vehicleName),
     vehicleBrand: normalizeString(value.vehicleBrand),
@@ -848,6 +874,46 @@ export function normalizeOrderRecord(value: unknown): OrderRecord | null {
     } } : {}),
     serviceFee: normalizeNumber(value.serviceFee),
     depositAmount: normalizeNumber(value.depositAmount),
+    ...(typeof value.vehicleDepositAmount === 'number' ? { vehicleDepositAmount: value.vehicleDepositAmount } : {}),
+    ...(typeof value.violationDepositAmount === 'number' ? { violationDepositAmount: value.violationDepositAmount } : {}),
+    ...(typeof value.guaranteeSnapshotStatus === 'string' ? { guaranteeSnapshotStatus: value.guaranteeSnapshotStatus } : {}),
+    ...(Array.isArray(value.guaranteeDetails) ? { guaranteeDetails: value.guaranteeDetails.flatMap((item: unknown) => {
+      if (!isPlainRecord(item) || typeof item.guaranteeType !== 'string' || !item.guaranteeType.trim()) return []
+      return [{
+        guaranteeType: item.guaranteeType,
+        requiredAmount: typeof item.requiredAmount === 'number' ? item.requiredAmount : null,
+        paidAmount: normalizeNumber(item.paidAmount),
+        frozenAmount: normalizeNumber(item.frozenAmount),
+        releasedAmount: normalizeNumber(item.releasedAmount),
+        deductedAmount: normalizeNumber(item.deductedAmount),
+        outstandingAmount: typeof item.outstandingAmount === 'number' ? item.outstandingAmount : null
+      }]
+    }) } : {}),
+    ...(typeof value.outstandingIncidentTopUpAmount === 'number' ? { outstandingIncidentTopUpAmount: value.outstandingIncidentTopUpAmount } : {}),
+    ...(isPlainRecord(value.refundSummary) ? { refundSummary: {
+      totalAmount: normalizeNumber(value.refundSummary.totalAmount),
+      succeededAmount: normalizeNumber(value.refundSummary.succeededAmount),
+      processingAmount: normalizeNumber(value.refundSummary.processingAmount),
+      latestStatus: normalizeNullableString(value.refundSummary.latestStatus),
+      ...(isPlainRecord(value.refundSummary.settlement) ? { settlement: {
+        depositAmount: normalizeNumber(value.refundSummary.settlement.depositAmount),
+        rateRefundableFeeAmount: normalizeNumber(value.refundSummary.settlement.rateRefundableFeeAmount),
+        cashRefundAmount: normalizeNumber(value.refundSummary.settlement.cashRefundAmount),
+        benefitRefundAmount: normalizeNumber(value.refundSummary.settlement.benefitRefundAmount),
+        benefitRefundStatus: normalizeString(value.refundSummary.settlement.benefitRefundStatus),
+        cashRefundStatus: normalizeString(value.refundSummary.settlement.cashRefundStatus),
+        settlementStatus: normalizeString(value.refundSummary.settlement.settlementStatus)
+      } } : {}),
+      items: Array.isArray(value.refundSummary.items) ? value.refundSummary.items.flatMap((item: unknown) => {
+        if (!isPlainRecord(item) || typeof item.refundNo !== 'string' || !item.refundNo) return []
+        return [{ refundNo: item.refundNo, amount: normalizeNumber(item.amount), status: normalizeString(item.status), reason: normalizeString(item.reason), createdAt: normalizeString(item.createdAt), succeededAt: normalizeNullableString(item.succeededAt) }]
+      }) : []
+    } } : {}),
+    ...(Array.isArray(value.additionalCharges) ? { additionalCharges: value.additionalCharges.flatMap((item: unknown) => {
+      if (!isPlainRecord(item) || typeof item.id !== 'string' || !item.id || typeof item.amount !== 'number' || !Number.isSafeInteger(item.amount)) return []
+      return [{ id: item.id, amount: item.amount, reason: normalizeString(item.reason), status: normalizeString(item.status),
+        confirmedAt: normalizeNullableString(item.confirmedAt), paidAt: normalizeNullableString(item.paidAt) }]
+    }) } : {}),
     totalAmount: normalizeNumber(value.totalAmount),
     actualAmount: normalizeNumber(value.actualAmount),
     contactName: normalizeString(value.contactName),

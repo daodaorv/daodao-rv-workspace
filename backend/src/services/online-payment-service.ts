@@ -7,6 +7,9 @@ import { prisma } from '../lib/prisma.js'
 import { createFinancialPosting } from './financial-posting-service.js'
 import { settleFirstOrderInviteReward } from './invite-reward-service.js'
 import { recoverInviteRewardForRefund } from './invite-reward-recovery-service.js'
+import { syncCancellationRefundStatus } from './rental-cancellation-refund-status.js'
+import { applyCommissionRefundAdjustment } from './commission-settlement-service.js'
+import { releaseDailyRentalCoupon } from './coupon-service.js'
 import { paymentError, prepareOnlinePayment, queryOnlinePayment, type PaymentNotice, type PaymentProvider, type RefundNotice } from './online-payment-gateway.js'
 
 export type PaymentBusiness = 'order' | 'campsite' | 'tour'
@@ -202,7 +205,7 @@ async function reconcileRentalReceipt(orderId: string, paymentId: string, notice
   }
 }
 
-export async function settleOnlineRefund(notice: RefundNotice) {
+export async function settleOnlineRefund(notice: RefundNotice, source: 'notice' | 'submission' = 'notice') {
   return prisma.$transaction(async tx => {
     await acquireTransactionLock(tx, `refund:${notice.provider}:${notice.refundNo}`)
     const reference = await tx.paymentRefund.findUnique({ where: { refundNo: notice.refundNo }, select: { orderId: true, paymentId: true } })
@@ -215,11 +218,51 @@ export async function settleOnlineRefund(notice: RefundNotice) {
       if (notice.status === 'SUCCESS' && refund.channelRefundNo && notice.channelRefundNo && refund.channelRefundNo !== notice.channelRefundNo) {
         throw paymentError('退款渠道流水号冲突', 409)
       }
+      await syncCancellationRefundStatus(tx, refund.settlementId)
       return refund
     }
-    if (notice.status !== 'SUCCESS') return tx.paymentRefund.update({ where: { id: refund.id }, data: { status: notice.status === 'PROCESSING' ? 'processing' : 'failed', provider: notice.provider, channelRefundNo: notice.channelRefundNo ?? null, channelStatus: notice.status, notifyReceivedAt: new Date() } })
+    if (refund.status === 'rejected') throw paymentError('已驳回的退款单不能入账', 409)
+    if (refund.status === 'failed' && notice.status === 'PROCESSING') return refund
+    if (notice.status !== 'SUCCESS') {
+      const updated = await tx.paymentRefund.update({ where: { id: refund.id }, data: { status: notice.status === 'PROCESSING' ? 'processing' : 'failed', provider: notice.provider, channelRefundNo: notice.channelRefundNo ?? null, channelStatus: notice.status, notifyReceivedAt: new Date() } })
+      await syncCancellationRefundStatus(tx, updated.settlementId)
+      return updated
+    }
+    const approval = refund.reviewedById ? await tx.adminAuditLog.findFirst({
+      where: { module: 'finance', action: 'finance.refund.submit_channel', targetType: 'payment_refund', targetId: refund.id },
+      orderBy: { createdAt: 'desc' }
+    }) : null
+    if (refund.reviewedById) {
+      const allocations = await tx.commissionAllocation.count({ where: { orderId: refund.orderId } })
+      if (allocations > 0 && (!Array.isArray(refund.refundFeeSnapshot) || refund.refundFeeSnapshot.length === 0)) {
+        throw paymentError('退款缺少收费项明细，需财务补录后才能冲减分润', 409)
+      }
+      if (refund.order.status === 'cancelled' && refund.order.couponId) {
+        const coupon = await tx.coupon.findUnique({ where: { id: refund.order.couponId }, select: { couponKind: true, unit: true } })
+        const snapshot = refund.order.pricingSnapshot
+        const days = snapshot && typeof snapshot === 'object' && !Array.isArray(snapshot) ? snapshot.dailyRentalRedeemedDays : null
+        if (coupon?.couponKind === 'daily_rental_day' && coupon.unit === 'day' && typeof days === 'number' && days > 0) {
+          await releaseDailyRentalCoupon(tx, { orderId: refund.orderId, days })
+        }
+      }
+      await applyCommissionRefundAdjustment(tx, refund.orderId, refund.id, refund.amount, refund.reviewedById, refund.commissionableAmount ?? refund.amount)
+      await tx.orderStatusLog.create({ data: { orderId: refund.orderId, status: refund.order.status, message: `退款 ${refund.refundNo} 已审核完成，订单履约状态不变` } })
+      await tx.paymentRefund.update({ where: { id: refund.id }, data: { commissionReviewStatus: 'applied' } })
+    }
     await recoverInviteRewardForRefund(tx, { orderType: 'rental', orderId: refund.orderId, orderNo: refund.orderNo, refundReference: refund.refundNo, refundAmountCents: refund.amount, paidAmountCents: refund.payment.amount, actorId: refund.reviewedById || refund.accountId })
-    await createFinancialPosting(tx, { postingType: 'refund_channel', direction: 'outbound', amount: refund.amount, accountId: refund.accountId, orderId: refund.orderId, orderNo: refund.orderNo, relatedType: 'payment_refund', relatedId: refund.id, channel: notice.provider, channelTransactionNo: notice.channelRefundNo, idempotencyKey: `payment_refund:${refund.id}:posted`, description: `渠道原路退款 ${refund.refundNo}`, postedAt: notice.succeededAt ?? new Date() })
-    return tx.paymentRefund.update({ where: { id: refund.id }, data: { status: 'succeeded', provider: notice.provider, channelRefundNo: notice.channelRefundNo ?? null, channelStatus: 'SUCCESS', succeededAt: notice.succeededAt ?? new Date(), notifyReceivedAt: new Date() } })
-  }, { timeout: 4500, maxWait: 1000 })
+    const approvalMetadata = approval?.metadata && typeof approval.metadata === 'object' && !Array.isArray(approval.metadata) ? approval.metadata : null
+    const postingMetadata = { refundNo: refund.refundNo, paymentNo: refund.paymentNo, channelRefundNo: notice.channelRefundNo ?? null,
+      ...(approvalMetadata?.highRiskSecondConfirm === true && typeof approvalMetadata.secondConfirmText === 'string'
+        ? { highRiskSecondConfirm: true, secondConfirmText: approvalMetadata.secondConfirmText } : {}) }
+    await createFinancialPosting(tx, { postingType: 'refund_channel', direction: 'outbound', amount: refund.amount, accountId: refund.accountId, orderId: refund.orderId, orderNo: refund.orderNo, relatedType: 'payment_refund', relatedId: refund.id, channel: notice.provider, channelTransactionNo: notice.channelRefundNo, idempotencyKey: `payment_refund:${refund.id}:posted`, description: `渠道原路退款 ${refund.refundNo}`, postedAt: notice.succeededAt ?? new Date(), metadata: postingMetadata })
+    const updated = await tx.paymentRefund.update({ where: { id: refund.id }, data: { status: 'succeeded', provider: notice.provider, channelRefundNo: notice.channelRefundNo || refund.channelRefundNo, channelStatus: 'SUCCESS', succeededAt: notice.succeededAt ?? new Date(), ...(source === 'notice' ? { notifyReceivedAt: new Date() } : {}) } })
+    if (approval) {
+      await tx.adminAuditLog.create({ data: { module: 'finance', action: 'finance.refund.approve', actorId: approval.actorId,
+        actorName: approval.actorName, actorPhone: approval.actorPhone, targetType: 'payment_refund', targetId: refund.id, reason: approval.reason,
+        before: { status: refund.status, channelStatus: refund.channelStatus }, after: { status: updated.status, channelStatus: updated.channelStatus },
+        metadata: { ...postingMetadata, orderNo: refund.orderNo, provider: notice.provider } } })
+    }
+    await syncCancellationRefundStatus(tx, updated.settlementId)
+    return updated
+  }, { timeout: 4500, maxWait: 1000, isolationLevel: 'ReadCommitted' })
 }

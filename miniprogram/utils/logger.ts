@@ -122,12 +122,14 @@ const reportError = async (entry: LogEntry): Promise<void> => {
   if (!isDevelopment() && entry.level !== LogLevel.ERROR) return
 
   try {
+    const data = omitUndefinedFields(entry)
+    if (!data || typeof data !== 'object' || Array.isArray(data)) return
     await new Promise<void>((resolve, reject) => {
       uni.request({
         url: `${API_BASE_URL}/v1/logs/error`,
         method: 'POST',
         header: withAuthHeader(),
-        data: omitUndefinedFields(entry),
+        data,
         success: (response: { statusCode?: number; data?: unknown }) => {
           const statusCode = response.statusCode ?? 0
           if (statusCode >= 200 && statusCode < 300) {

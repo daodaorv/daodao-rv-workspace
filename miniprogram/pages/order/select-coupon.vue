@@ -27,10 +27,10 @@
 				<view class="recommend-badge">推荐</view>
 				<view class="coupon-left">
 					<view class="coupon-amount">
-						<text class="amount-symbol">¥</text>
-						<text class="amount-value">{{ recommendedCoupon.amount }}</text>
+						<text v-if="recommendedCoupon.couponKind !== 'daily_rental_day'" class="amount-symbol">¥</text>
+						<text class="amount-value">{{ recommendedCoupon.couponKind === 'daily_rental_day' ? (getRentalCouponDays(recommendedCoupon) + '天') : recommendedCoupon.amount }}</text>
 					</view>
-					<text class="coupon-condition">满{{ recommendedCoupon.minAmount }}元可用</text>
+					<text class="coupon-condition">{{ recommendedCoupon.couponKind === 'daily_rental_day' ? '按租赁日抵扣' : ('满' + recommendedCoupon.minAmount + '元可用') }}</text>
 				</view>
 				<view class="coupon-right">
 					<text class="coupon-name">{{ recommendedCoupon.name }}</text>
@@ -69,10 +69,10 @@
 				>
 					<view class="coupon-left">
 						<view class="coupon-amount">
-							<text class="amount-symbol">¥</text>
-							<text class="amount-value">{{ coupon.amount }}</text>
+							<text v-if="coupon.couponKind !== 'daily_rental_day'" class="amount-symbol">¥</text>
+							<text class="amount-value">{{ coupon.couponKind === 'daily_rental_day' ? (getRentalCouponDays(coupon) + '天') : coupon.amount }}</text>
 						</view>
-						<text class="coupon-condition">满{{ coupon.minAmount }}元可用</text>
+						<text class="coupon-condition">{{ coupon.couponKind === 'daily_rental_day' ? '按租赁日抵扣' : ('满' + coupon.minAmount + '元可用') }}</text>
 					</view>
 					<view class="coupon-right">
 						<text class="coupon-name">{{ coupon.name }}</text>
@@ -102,10 +102,10 @@
 				>
 					<view class="coupon-left">
 						<view class="coupon-amount">
-							<text class="amount-symbol">¥</text>
-							<text class="amount-value">{{ coupon.amount }}</text>
+							<text v-if="coupon.couponKind !== 'daily_rental_day'" class="amount-symbol">¥</text>
+							<text class="amount-value">{{ coupon.couponKind === 'daily_rental_day' ? (getRentalCouponDays(coupon) + '天') : coupon.amount }}</text>
 						</view>
-						<text class="coupon-condition">满{{ coupon.minAmount }}元可用</text>
+						<text class="coupon-condition">{{ coupon.couponKind === 'daily_rental_day' ? '按租赁日抵扣' : ('满' + coupon.minAmount + '元可用') }}</text>
 					</view>
 					<view class="coupon-right">
 						<text class="coupon-name">{{ coupon.name }}</text>
@@ -130,7 +130,7 @@ import { logger } from '@/utils/logger';
 import { computed, ref } from 'vue';
 import { onLoad } from '@dcloudio/uni-app';
 import { getMyCoupons } from '@/api/coupon';
-import { type CouponProductType, type UserCouponItem } from '@/utils/coupon';
+import { getApplicableRentalCouponDays, type CouponProductType, type UserCouponItem } from '@/utils/coupon';
 
 interface SelectableCoupon extends UserCouponItem {
 	unavailableReason?: string;
@@ -138,6 +138,7 @@ interface SelectableCoupon extends UserCouponItem {
 }
 
 const orderAmount = ref(0);
+const orderRentalDays = ref<number | null>(null);
 const selectedCouponId = ref('');
 const productType = ref<CouponProductType>('vehicle');
 const allCoupons = ref<SelectableCoupon[]>([]);
@@ -168,8 +169,13 @@ const isCouponApplicable = (coupon: SelectableCoupon) => {
 	return coupon.applicableProducts.includes(productType.value);
 };
 
+const getRentalCouponDays = (coupon: SelectableCoupon) => {
+	if (productType.value !== 'vehicle') return 0;
+	return getApplicableRentalCouponDays(orderRentalDays.value ?? Number.MAX_SAFE_INTEGER, coupon.usableDays, coupon.remainingUnits);
+};
+
 const getUnavailableReason = (coupon: SelectableCoupon) => {
-	if (orderAmount.value < coupon.minAmount) {
+	if (coupon.couponKind !== 'daily_rental_day' && orderAmount.value < coupon.minAmount) {
 		return `订单金额需满${coupon.minAmount}元`;
 	}
 	if (coupon.status !== 'available') {
@@ -178,6 +184,7 @@ const getUnavailableReason = (coupon: SelectableCoupon) => {
 	if (!isCouponApplicable(coupon)) {
 		return buildScopeReason(coupon);
 	}
+	if (coupon.couponKind === 'daily_rental_day' && getRentalCouponDays(coupon) <= 0) return '暂无可抵扣租赁日';
 	return '';
 };
 
@@ -188,7 +195,7 @@ const availableCoupons = computed(() => {
 const recommendedCoupon = computed(() => {
 	if (availableCoupons.value.length === 0 || orderAmount.value <= 0) return null;
 
-	const couponsWithScore = availableCoupons.value.map((coupon) => {
+	const couponsWithScore = availableCoupons.value.filter(coupon => coupon.couponKind !== 'daily_rental_day').map((coupon) => {
 		const discountAmount = coupon.amount;
 		const discountRate = (discountAmount / orderAmount.value) * 100;
 		const thresholdDiff = orderAmount.value - coupon.minAmount;
@@ -233,6 +240,10 @@ onLoad((options: any) => {
 	}
 	if (options.productType && ['vehicle', 'campsite', 'tour'].includes(options.productType)) {
 		productType.value = options.productType;
+	}
+	if (options.rentalDays != null && /^\d+$/.test(String(options.rentalDays))) {
+		const days = Number(options.rentalDays);
+		if (Number.isSafeInteger(days)) orderRentalDays.value = days;
 	}
 	loadCoupons();
 });

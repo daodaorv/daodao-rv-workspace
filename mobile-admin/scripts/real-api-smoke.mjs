@@ -73,11 +73,9 @@ if (!required) {
     feeType: fee.feeType, pricingUnit: fee.pricingUnit, priceCents: fee.priceCents,
     scope: fee.scope ?? {},
     scopeType: fee.scopeType ?? 'platform',
-    group: fee.group,
     quantityUnit: fee.quantityUnit,
     maxQuantity: fee.maxQuantity,
-    participatesInCommission: fee.participatesInCommission,
-    commissionExclusionReason: fee.commissionExclusionReason,
+    excludeFromCommission: fee.excludeFromCommission,
     required: fee.required,
     defaultSelected: fee.defaultSelected,
     maxDays: fee.maxDays

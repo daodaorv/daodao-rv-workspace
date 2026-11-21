@@ -3,6 +3,8 @@
  */
 
 import { get, post } from '@/utils/request'
+import { normalizeTransferRecipient } from '@/utils/transfer-recipient'
+export type { TransferRecipient } from '@/utils/transfer-recipient'
 
 export interface CreatePaymentParams {
   authCode?: string
@@ -60,7 +62,7 @@ export interface TransferProofResult {
 }
 
 export function createPayment(data: CreatePaymentParams) {
-  return post<CreatePaymentResult>('/v1/payments', data).then((response) => response.data)
+  return post<CreatePaymentResult>('/v1/payments', { ...data }).then((response) => response.data)
 }
 
 export function getPaymentStatus(paymentNo: string) {
@@ -72,16 +74,9 @@ export function getWalletBalance() {
 }
 
 export function uploadTransferProof(data: TransferProofParams) {
-  return post<TransferProofResult>('/v1/payments/transfer-proof', data).then((response) => response.data)
-}
-
-export interface TransferRecipient {
-  enabled: boolean
-  bankAccountName: string
-  bankAccountNo: string
-  bankName: string
+  return post<TransferProofResult>('/v1/payments/transfer-proof', { ...data }).then((response) => response.data)
 }
 
 export function getTransferRecipient() {
-  return get<TransferRecipient>('/v1/payments/transfer-recipient').then(response => response.data)
+  return get<unknown>('/v1/payments/transfer-recipient').then(response => normalizeTransferRecipient(response.data))
 }

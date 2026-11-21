@@ -3,6 +3,7 @@
  */
 
 import { get, post, put, del } from '@/utils/request'
+import type { Address } from '@/types/address'
 
 export interface AddressPayload {
   name: string
@@ -16,7 +17,7 @@ export interface AddressPayload {
 }
 
 export const getAddresses = () => {
-  return get('/v1/addresses')
+  return get<Address[]>('/v1/addresses')
 }
 
 export const createAddress = (data: AddressPayload) => {

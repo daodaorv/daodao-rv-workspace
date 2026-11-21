@@ -11,8 +11,7 @@ import { buildPagination, centsToYuan, createHttpError, ensurePcAdminUser } from
 import { createAdminAuditLog } from './admin-system.js'
 import { customAlphabet } from 'nanoid'
 import { createUnifiedBusinessPayment } from '../services/unified-business-payment-service.js'
-import { createWalletTransaction, generateWalletFreezeNo, getWalletAvailability } from '../services/wallet-service.js'
-import { consumeWalletFunds } from '../services/wallet-funding-service.js'
+import { payEnterpriseGuaranteeWithWallet } from '../services/enterprise-guarantee-wallet.js'
 
 const enterpriseOrderNo = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 10)
 const enterpriseGuaranteeNo = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 12)
@@ -397,19 +396,7 @@ export async function registerAdminEnterpriseBookingRoutes(app: FastifyInstance)
   app.post('/v1/enterprise-guarantees/:id/pay-wallet', { preHandler: [app.authenticate] }, async (request) => {
     ensurePcAdminUser(request)
     const { id } = request.params as { id: string }
-    const result = await app.prisma.$transaction(async tx => {
-      const guarantee = await tx.enterpriseGuaranteeLedger.findUnique({ where: { id } })
-      if (!guarantee) throw createHttpError(404, '企业保证金台账不存在')
-      if (guarantee.status === 'frozen') return guarantee
-      if (guarantee.status !== 'pending' || guarantee.amount <= 0) throw createHttpError(409, '企业保证金当前不可支付')
-      const availability = await getWalletAvailability(tx, guarantee.accountId)
-      if (!availability || availability.availableBalance < guarantee.amount) throw createHttpError(409, '企业账户余额不足')
-      const frozen = await tx.enterpriseGuaranteeLedger.update({ where: { id }, data: { status: 'frozen', frozenAmount: guarantee.amount, operatedAt: new Date(), operatedById: request.user.sub } })
-      const freeze = await tx.walletFreezeLedger.create({ data: { freezeNo: generateWalletFreezeNo(), accountId: guarantee.accountId, freezeType: `enterprise_${guarantee.guaranteeType}`, status: 'active', amount: guarantee.amount, remainingAmount: guarantee.amount, reason: `企业主订单共享${guarantee.guaranteeType === 'vehicle' ? '车辆' : '违章'}保证金`, relatedType: 'enterprise_guarantee_ledger', relatedId: guarantee.id, operatedAt: new Date(), operatedById: request.user.sub } })
-      const consumed = await consumeWalletFunds(tx, { accountId: guarantee.accountId, amount: guarantee.amount, relatedType: 'enterprise_guarantee_ledger', relatedId: guarantee.id, description: `企业共享保证金 ${guarantee.guaranteeNo}` })
-      await createWalletTransaction(tx, { accountId: guarantee.accountId, type: 'EXPENSE', source: 'ORDER_PAYMENT', status: 'success', amount: guarantee.amount, balanceAfter: consumed.balanceAfter, description: `企业共享保证金 ${guarantee.guaranteeNo}`, relatedType: 'enterprise_guarantee_ledger', relatedId: guarantee.id })
-      return { ...frozen, freezeNo: freeze.freezeNo }
-    })
+    const result = await payEnterpriseGuaranteeWithWallet(app.prisma, id, request.user.sub)
     return success({ guaranteeNo: result.guaranteeNo, status: result.status, amount: centsToYuan(result.amount), freezeNo: 'freezeNo' in result ? result.freezeNo : null })
   })
 

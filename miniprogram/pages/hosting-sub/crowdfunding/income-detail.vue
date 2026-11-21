@@ -139,7 +139,7 @@ const loadError = ref('')
 const showFilterPopup = ref(false)
 const currentFilter = ref<'all' | 'income' | 'withdraw'>('all')
 
-const filterOptions = [
+const filterOptions: Array<{ label: string; value: typeof currentFilter.value }> = [
   { label: '全部', value: 'all' },
   { label: '收入', value: 'income' },
   { label: '提现', value: 'withdraw' }
@@ -184,7 +184,7 @@ const loadProjectDetail = async () => {
   try {
     const res = await getCrowdfundingProjectDetail(projectId.value)
     if (res.code === 0) {
-      project.value = normalizeCrowdfundingProject(res.data as Record<string, unknown>)
+      project.value = normalizeCrowdfundingProject(res.data)
     }
   } catch (error) {
     logger.error('加载项目详情失败', error)
@@ -208,12 +208,12 @@ const loadIncomeRecords = async (refresh = false) => {
       const list = Array.isArray(res.data.list) ? res.data.list : []
       if (refresh) {
         incomeRecords.value = list.map((item) =>
-          normalizeCrowdfundingIncomeRecord(item as Record<string, unknown>)
+          normalizeCrowdfundingIncomeRecord(item)
         )
       } else {
         incomeRecords.value = [
           ...incomeRecords.value,
-          ...list.map((item) => normalizeCrowdfundingIncomeRecord(item as Record<string, unknown>))
+          ...list.map((item) => normalizeCrowdfundingIncomeRecord(item))
         ]
       }
       hasMore.value = res.data.hasMore ?? false

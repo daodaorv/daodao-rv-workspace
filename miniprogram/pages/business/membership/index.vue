@@ -345,10 +345,10 @@ const loadMembershipInfo = async () => {
 	if (!isLogin.value) {
 		// 未登录时使用默认空数据
 		benefits.value = [
-			{ id: '1', name: '租车95折', description: '房车租赁享受95折优惠', icon: 'discount' },
-			{ id: '2', name: '免费取消', description: '取车前24小时内免费取消', icon: 'cancel' },
-			{ id: '3', name: '专属客服', description: '专属客服优先响应', icon: 'service' },
-			{ id: '4', name: '生日优惠', description: '生日当月8折优惠券', icon: 'gift' }
+			{ id: '1', name: '租车95折', description: '房车租赁享受95折优惠', icon: 'discount', type: 'DISCOUNT' },
+			{ id: '2', name: '免费取消', description: '取车前24小时内免费取消', icon: 'cancel', type: 'PRIVILEGE' },
+			{ id: '3', name: '专属客服', description: '专属客服优先响应', icon: 'service', type: 'SERVICE' },
+			{ id: '4', name: '生日优惠', description: '生日当月8折优惠券', icon: 'gift', type: 'DISCOUNT' }
 		]
 		return
 	}

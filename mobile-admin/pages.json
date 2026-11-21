@@ -1,7 +1,5 @@
 {
   "pages": [
-    { "path": "pages/mall/appointments", "style": { "navigationBarTitleText": "看车接待" } },
-    { "path": "pages/mall/deliveries", "style": { "navigationBarTitleText": "销售交付" } },
     {
       "path": "pages/login/index",
       "style": {
@@ -9,6 +7,8 @@
         "navigationStyle": "custom"
       }
     },
+    { "path": "pages/mall/appointments", "style": { "navigationBarTitleText": "看车接待" } },
+    { "path": "pages/mall/deliveries", "style": { "navigationBarTitleText": "销售交付" } },
     {
       "path": "pages/workbench/index",
       "style": {

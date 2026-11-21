@@ -28,14 +28,16 @@ export function getWalletTransactionAmountPrefix(type: WalletTransactionType) {
 }
 
 export function getWalletTransactionStatusText(status: WalletTransactionStatus) {
-  return (
-    {
-      pending: '审核中',
-      success: '已完成',
-      rejected: '已驳回',
-      failed: '已失败'
-    }[status] || status
-  )
+  return walletTransactionStatuses.get(status.trim().toLowerCase()) ?? '流水状态待核查'
+}
+
+const walletTransactionStatuses = new Map([
+  ['pending', '审核中'], ['success', '已完成'], ['rejected', '已驳回'], ['failed', '已失败']
+])
+
+export function getWalletTransactionDescription(transaction: Pick<WalletTransaction, 'source' | 'description'>) {
+  if (transaction.source.trim().toUpperCase() !== 'INCIDENT_COMPENSATION') return transaction.description
+  return transaction.description.replace(/^Incident compensation\b/i, '租赁异常赔付') || '租赁异常赔付'
 }
 
 export function getWalletAccountTypeLabel(type: 'wechat' | 'alipay' | 'bank') {

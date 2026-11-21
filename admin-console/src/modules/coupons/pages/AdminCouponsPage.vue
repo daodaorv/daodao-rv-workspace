@@ -42,7 +42,7 @@
         </template>
       </el-table-column>
       <el-table-column label="面额 / 门槛" width="140">
-        <template #default="{ row }">¥{{ row.amount }} / 满 ¥{{ row.minAmount }}</template>
+        <template #default="{ row }"><span v-if="row.type === 'daily_rental_day'">抵扣 1 个租赁日</span><span v-else>¥{{ row.amount }} / 满 ¥{{ row.minAmount }}</span></template>
       </el-table-column>
       <el-table-column label="库存" width="150">
         <template #default="{ row }">
@@ -70,7 +70,7 @@
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="操作" width="340" fixed="right">
+      <el-table-column label="操作" width="340">
         <template #default="{ row }">
           <el-button link type="primary" @click="showDetail(row)">详情</el-button>
           <el-button link type="primary" :loading="operationLoadingId === row.id" @click="showOperations(row)">运营</el-button>
@@ -91,11 +91,11 @@
       </el-table-column>
     </el-table>
 
-    <el-drawer v-model="detailVisible" size="560px" title="优惠券详情">
+    <el-drawer v-model="detailVisible" size="min(560px, 100vw)" title="优惠券详情">
       <pre class="detail-json">{{ selectedCouponDetail }}</pre>
     </el-drawer>
 
-    <el-drawer v-model="operationsVisible" size="560px" title="优惠券运营摘要">
+    <el-drawer v-model="operationsVisible" size="min(560px, 100vw)" title="优惠券运营摘要">
       <section v-if="operationSummary" class="drawer-section">
         <el-descriptions :column="2" border>
           <el-descriptions-item label="生命周期">{{ operationSummary.lifecycle.statusText }}</el-descriptions-item>
@@ -114,8 +114,11 @@
       </section>
     </el-drawer>
 
-    <el-drawer v-model="previewVisible" size="560px" title="优惠券使用预览">
-      <section class="drawer-section">
+    <el-drawer v-model="previewVisible" size="min(560px, 100vw)" title="优惠券使用预览">
+      <section v-if="selectedCouponForPreview?.type === 'daily_rental_day'" class="drawer-section">
+        <p>每张券抵扣 1 个租赁日，具体可抵扣天数及金额以房车租赁结算为准。</p>
+      </section>
+      <section v-else class="drawer-section">
         <div class="grid-two">
           <label class="field">
             <span>订单金额</span>
@@ -149,14 +152,14 @@
       </section>
     </el-drawer>
 
-    <el-drawer v-model="couponDrawerVisible" size="620px" title="新增优惠券">
+    <el-drawer v-model="couponDrawerVisible" size="min(620px, 100vw)" title="新增优惠券">
       <el-form label-width="100px" class="drawer-form">
         <el-form-item label="名称"><el-input v-model="couponDraft.name" /></el-form-item>
             <el-form-item label="类型"><el-select v-model="couponDraft.type"><el-option label="满减券" value="discount" /><el-option label="会员券" value="membership" /><el-option label="日租抵用券" value="daily_rental_day" /></el-select></el-form-item>
             <el-form-item v-if="couponDraft.type === 'daily_rental_day'" label="抵扣规则"><span>每张券抵扣 1 个租赁日</span></el-form-item>
         <div class="grid-two">
-          <el-form-item label="面额"><el-input-number v-model="couponDraft.amount" :min="0" :precision="2" /></el-form-item>
-          <el-form-item label="使用门槛"><el-input-number v-model="couponDraft.minAmount" :min="0" :precision="2" /></el-form-item>
+          <el-form-item v-if="couponDraft.type !== 'daily_rental_day'" label="面额"><el-input-number v-model="couponDraft.amount" :min="0" :precision="2" /></el-form-item>
+          <el-form-item v-if="couponDraft.type !== 'daily_rental_day'" label="使用门槛"><el-input-number v-model="couponDraft.minAmount" :min="0" :precision="2" /></el-form-item>
           <el-form-item label="库存"><el-input-number v-model="couponDraft.stock" :min="0" /></el-form-item>
           <el-form-item label="每人限领"><el-input-number v-model="couponDraft.limitPerUser" :min="1" /></el-form-item>
         </div>
@@ -257,7 +260,7 @@ async function saveNewCoupon() {
   creatingCoupon.value = true
   errorMessage.value = ''
   try {
-    await createAdminCoupon({ name: couponDraft.name, type: couponDraft.type, couponKind: couponDraft.type === 'daily_rental_day' ? 'daily_rental_day' : 'amount_discount', unit: couponDraft.type === 'daily_rental_day' ? 'day' : 'amount', quantity: couponDraft.type === 'daily_rental_day' ? 1 : couponDraft.quantity, amount: Math.round(couponDraft.amount * 100), minAmount: Math.round(couponDraft.minAmount * 100), scope: couponDraft.scope, stock: couponDraft.stock, limitPerUser: couponDraft.limitPerUser, categoryCode: couponDraft.type === 'daily_rental_day' ? 'daily' : couponDraft.categoryCode, categoryName: couponDraft.type === 'daily_rental_day' ? '日租抵扣' : couponDraft.categoryName, applicableProducts: couponDraft.applicableProductsText.split(/\r?\n/).map(item => item.trim()).filter(Boolean), description: couponDraft.description, ...(couponDraft.validRange.length === 2 ? { validFrom: couponDraft.validRange[0], validTo: couponDraft.validRange[1] } : {}) })
+    await createAdminCoupon({ name: couponDraft.name, type: couponDraft.type, couponKind: couponDraft.type === 'daily_rental_day' ? 'daily_rental_day' : 'amount_discount', unit: couponDraft.type === 'daily_rental_day' ? 'day' : 'amount', quantity: couponDraft.type === 'daily_rental_day' ? 1 : couponDraft.quantity, amount: couponDraft.type === 'daily_rental_day' ? 0 : Math.round(couponDraft.amount * 100), minAmount: couponDraft.type === 'daily_rental_day' ? 0 : Math.round(couponDraft.minAmount * 100), scope: couponDraft.scope, stock: couponDraft.stock, limitPerUser: couponDraft.limitPerUser, categoryCode: couponDraft.type === 'daily_rental_day' ? 'daily' : couponDraft.categoryCode, categoryName: couponDraft.type === 'daily_rental_day' ? '日租抵扣' : couponDraft.categoryName, applicableProducts: couponDraft.applicableProductsText.split(/\r?\n/).map(item => item.trim()).filter(Boolean), description: couponDraft.description, ...(couponDraft.validRange.length === 2 ? { validFrom: couponDraft.validRange[0], validTo: couponDraft.validRange[1] } : {}) })
     couponDrawerVisible.value = false
     ElMessage.success('优惠券草稿已创建')
     await loadCoupons()
@@ -366,6 +369,12 @@ async function showOperations(coupon: AdminCouponRecord) {
 }
 
 async function handlePreview(coupon: AdminCouponRecord | undefined) {
+  if (coupon?.type === 'daily_rental_day') {
+    selectedCouponForPreview.value = coupon
+    previewResult.value = null
+    previewVisible.value = true
+    return
+  }
   const plan = buildAdminCouponPreviewPlan({
     activeCouponId: previewLoadingId.value,
     coupon,
@@ -529,5 +538,24 @@ onMounted(loadCoupons)
 
 .danger {
   color: #c45656;
+}
+.page, .toolbar, .drawer-form, .drawer-section, .field {
+  min-width: 0;
+}
+
+.drawer-form :deep(.el-date-editor), .drawer-form :deep(.el-input-number), .field :deep(.el-input-number) {
+  max-width: 100%;
+}
+
+@media (max-width: 1100px) {
+  .toolbar { grid-template-columns: minmax(0, 1fr); }
+  .toolbar__actions { grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr)); }
+  .toolbar__actions :deep(.el-button) { margin-left: 0; }
+}
+
+@media (max-width: 620px) {
+  .grid-two { grid-template-columns: minmax(0, 1fr); }
+  .drawer-form :deep(.el-form-item) { display: block; }
+  .drawer-form :deep(.el-form-item__label) { width: auto !important; }
 }
 </style>

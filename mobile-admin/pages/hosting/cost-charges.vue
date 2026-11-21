@@ -15,7 +15,7 @@
 
 <script setup>
 import { ref } from 'vue'
-import request from '../../utils/request.js'
+import * as request from '../../utils/request.js'
 
 const statuses = [{ value: '', label: '全部' }, { value: 'pending', label: '待收款' }, { value: 'paid', label: '已收款' }]
 const status = ref('')

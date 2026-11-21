@@ -1,6 +1,8 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
+
+vi.mock('../src/services/oss-config-service.js', () => import('./fixtures/oss-config-mock.js'))
 
 let app: Awaited<ReturnType<typeof createApp>>
 let customerAccountId = ''
@@ -375,8 +377,11 @@ describe('community contract', () => {
       payload: Buffer.concat([multipartHead, png, multipartTail])
     })
 
-    expect(uploadResponse.statusCode).toBe(503)
-    expect(uploadResponse.json()).toMatchObject({ code: 503 })
+    expect(uploadResponse.statusCode).toBe(200)
+    const { assetId, url, thumbnail } = uploadResponse.json().data
+    expect(assetId).toEqual(expect.any(String))
+    expect(url).toEqual(expect.stringContaining('https://media.test/'))
+    expect(thumbnail).toBe(url)
     const createPostResponse = await app.inject({
       method: 'POST',
       url: '/api/v1/community/posts',

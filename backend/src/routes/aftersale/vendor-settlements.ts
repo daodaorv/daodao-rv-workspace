@@ -3,7 +3,7 @@ import type { FastifyInstance } from "fastify";
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { success } from "../../lib/response.js";
-import { getNextRetryAt, upsertChannelCallbackJob } from "../../services/channel-callback-job-service.js";
+import { getNextRetryAt, recordInitialVendorPaymentFailure, upsertChannelCallbackJob } from "../../services/channel-callback-job-service.js";
 import { verifyChannelCallbackPayload } from "../../services/channel-callback-service.js";
 import { processVendorPaymentCallback } from "../../services/vendor-payment-callback-service.js";
 import { buildPagination, centsToYuan, createHttpError, ensurePcAdminUser, toIsoString } from ".././admin-helpers.js";
@@ -336,8 +336,8 @@ export function registerAftersalePatchV1OrdersIncidentsVendorSettlementsByIdPaym
     const now = new Date()
     const paymentProofAssetIds = normalizeStringArray(body.paymentProofAssetIds) ?? []
     const updated = await app.prisma.$transaction(async tx => {
-      const updated = await tx.orderIncidentVendorSettlementLedger.update({
-        where: { id },
+      const result = await tx.orderIncidentVendorSettlementLedger.updateMany({
+        where: { id, status: 'confirmed' },
         data: {
         status: 'paid',
         paidAmount,
@@ -350,11 +350,11 @@ export function registerAftersalePatchV1OrdersIncidentsVendorSettlementsByIdPaym
         settledAt: now,
         operatedAt: now,
         operatedById: request.user.sub
-        },
-        include: incidentVendorSettlementInclude
+        }
       })
+      if (result.count !== 1) throw createHttpError(409, '供应商结算单状态已变更，请刷新后重试')
       await bindAftersalePrivateAssets(tx, paymentProofAssetIds, 'order_incident_vendor_settlement', id, 'paymentProofAssetIds', 'transfer-proof')
-      return updated
+      return tx.orderIncidentVendorSettlementLedger.findUniqueOrThrow({ where: { id }, include: incidentVendorSettlementInclude })
     })
 
     await createAdminAuditLog(app, {
@@ -441,71 +441,61 @@ export function registerAftersalePostV1OrdersIncidentsVendorSettlementsByIdProdu
         }
       }
 
-      try {
-        const result = await processVendorPaymentCallback(tx, {
-          settlementId: id,
-          operatorId: request.user.sub,
-          channel: body.channel,
-          channelTransactionNo: body.channelTransactionNo,
-          paidAmount: body.paidAmount,
-          paymentMethod: body.paymentMethod,
-          paymentReferenceNo: body.paymentReferenceNo,
-          paymentProofAttachments: normalizeStringArray(body.paymentProofAssetIds) ?? [],
-          paymentRemark: body.paymentRemark,
-          callbackPayload: requestPayload
-        }, incidentVendorSettlementInclude)
+      const result = await processVendorPaymentCallback(tx, {
+        settlementId: id,
+        operatorId: request.user.sub,
+        channel: body.channel,
+        channelTransactionNo: body.channelTransactionNo,
+        paidAmount: body.paidAmount,
+        paymentMethod: body.paymentMethod,
+        paymentReferenceNo: body.paymentReferenceNo,
+        paymentProofAttachments: normalizeStringArray(body.paymentProofAssetIds) ?? [],
+        paymentRemark: body.paymentRemark,
+        callbackPayload: requestPayload
+      }, incidentVendorSettlementInclude)
 
-        const job = await upsertChannelCallbackJob(tx, {
-          businessType: 'vendor_payment',
-          channel: body.channel,
-          channelTransactionNo: body.channelTransactionNo,
-          signatureStatus: 'verified',
-          processingStatus: 'processed',
-          relatedType: 'order_incident_vendor_settlement_ledger',
-          relatedId: id,
-          idempotencyKey,
-          requestPayload,
-          responsePayload: {
-            settlementId: result.settlement.id,
-            status: result.settlement.status,
-            idempotentReplay: result.idempotentReplay
-          } as Prisma.InputJsonValue,
-          processedAt: new Date()
-        })
-
-        return {
-          settlement: result.settlement,
-          job,
+      const job = await upsertChannelCallbackJob(tx, {
+        businessType: 'vendor_payment',
+        channel: body.channel,
+        channelTransactionNo: body.channelTransactionNo,
+        signatureStatus: 'verified',
+        processingStatus: 'processed',
+        relatedType: 'order_incident_vendor_settlement_ledger',
+        relatedId: id,
+        idempotencyKey,
+        requestPayload,
+        responsePayload: {
+          settlementId: result.settlement.id,
+          status: result.settlement.status,
           idempotentReplay: result.idempotentReplay
-        }
-      } catch (error) {
-        const message = error instanceof Error ? error.message : 'process vendor payment callback failed'
-        const job = await upsertChannelCallbackJob(tx, {
-          businessType: 'vendor_payment',
-          channel: body.channel,
-          channelTransactionNo: body.channelTransactionNo,
-          signatureStatus: 'verified',
-          processingStatus: 'retry_scheduled',
-          relatedType: 'order_incident_vendor_settlement_ledger',
-          relatedId: id,
-          idempotencyKey,
-          requestPayload,
-          errorMessage: message,
-          retryCount: 1,
-          nextRetryAt: getNextRetryAt(1)
-        })
-        return {
-          settlement: null,
-          job,
-          idempotentReplay: false,
-          error
-        }
+        } as Prisma.InputJsonValue,
+        processedAt: new Date()
+      })
+
+      return {
+        settlement: result.settlement,
+        job,
+        idempotentReplay: result.idempotentReplay
       }
+    }).catch(async (error: unknown) => {
+      // Record a retry only after all settlement and posting writes have rolled back.
+      await recordInitialVendorPaymentFailure(app.prisma, {
+        businessType: 'vendor_payment',
+        channel: body.channel,
+        channelTransactionNo: body.channelTransactionNo,
+        signatureStatus: 'verified',
+        processingStatus: 'retry_scheduled',
+        relatedType: 'order_incident_vendor_settlement_ledger',
+        relatedId: id,
+        idempotencyKey,
+        requestPayload,
+        errorMessage: error instanceof Error ? error.message : '供应商付款回调处理失败',
+        retryCount: 1,
+        nextRetryAt: getNextRetryAt(1)
+      })
+      throw error
     })
 
-    if (processed.error || !processed.settlement) {
-      throw processed.error ?? createRouteError(500, 'process vendor payment callback failed')
-    }
     const processedSettlement = processed.settlement
 
     await createAdminAuditLog(app, {
@@ -609,19 +599,25 @@ export function registerAftersalePatchV1OrdersIncidentsVendorSettlementsByIdStat
     if (CLOSED_VENDOR_SETTLEMENT_STATUSES.includes(existing.status as typeof CLOSED_VENDOR_SETTLEMENT_STATUSES[number])) {
       throw createHttpError(409, 'incident vendor settlement ledger is closed')
     }
+    if (existing.status !== 'pending' && existing.status !== 'confirmed') {
+      throw createHttpError(409, '供应商结算状态待核查，无法变更')
+    }
     if (existing.status === body.status) {
       throw createHttpError(409, 'incident vendor settlement status is unchanged')
     }
 
-    const updated = await app.prisma.orderIncidentVendorSettlementLedger.update({
-      where: { id },
-      data: {
-        status: body.status,
-        settledAt: body.status === 'paid' ? new Date() : existing.settledAt,
-        operatedAt: new Date(),
-        operatedById: request.user.sub
-      },
-      include: incidentVendorSettlementInclude
+    const updated = await app.prisma.$transaction(async tx => {
+      const result = await tx.orderIncidentVendorSettlementLedger.updateMany({
+        where: { id, status: existing.status },
+        data: {
+          status: body.status,
+          settledAt: body.status === 'paid' ? new Date() : existing.settledAt,
+          operatedAt: new Date(),
+          operatedById: request.user.sub
+        }
+      })
+      if (result.count !== 1) throw createHttpError(409, '供应商结算单状态已变更，请刷新后重试')
+      return tx.orderIncidentVendorSettlementLedger.findUniqueOrThrow({ where: { id }, include: incidentVendorSettlementInclude })
     })
 
     await createAdminAuditLog(app, {

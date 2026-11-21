@@ -495,6 +495,7 @@ export function updateAdminIncidentResolutionStatus(data: UpdateAdminIncidentRes
     status: normalizeRequiredStringParam(input?.status, 'status')
   }
   appendOptionalBodyString(body, 'remark', input?.remark)
+  if (input?.deductGuaranteeAmount !== undefined) body.deductGuaranteeAmount = input.deductGuaranteeAmount
 
   return request<AdminIncidentResolutionRecord>(
     `/admin/v1/orders/incidents/resolutions/${encodeRequiredPathParam(input?.resolutionId, 'resolutionId')}/status`,

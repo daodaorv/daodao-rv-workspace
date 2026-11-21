@@ -672,161 +672,180 @@ describe('admin users contract', () => {
   })
 
   it('creates, releases and deducts wallet freeze ledgers with audit traceability', async () => {
-    const createResponse = await app.inject({
-      method: 'POST',
-      url: `/api/admin/v1/users/${encodeURIComponent(customerId)}/wallet-freezes`,
-      headers: {
-        authorization: `Bearer ${adminToken}`
-      },
-      payload: {
-        amount: 120,
-        freezeType: 'risk_review',
-        reason: 'deposit dispute hold'
-      }
-    })
-
-    expect(createResponse.statusCode).toBe(200)
-    const createdFreeze = createResponse.json().data
-    expect(createdFreeze).toMatchObject({
-      id: expect.any(String),
-      accountId: customerId,
-      freezeType: 'risk_review',
-      status: 'active',
-      amount: 120,
-      remainingAmount: 120,
-      reason: 'deposit dispute hold',
-      operatedById: expect.any(String),
-      createdAt: expect.any(String)
-    })
-
-    const detailResponse = await app.inject({
-      method: 'GET',
-      url: `/api/admin/v1/users/${encodeURIComponent(customerId)}`,
-      headers: {
-        authorization: `Bearer ${adminToken}`
-      }
-    })
-
-    expect(detailResponse.statusCode).toBe(200)
-    expect(detailResponse.json()).toMatchObject({
-      code: 0,
-      data: {
-        wallet: {
-          balance: 5000,
-          manualFrozenAmount: 120,
-          availableBalance: 4880,
-          frozenAmount: 120
+    const { id: walletAccountId } = await prisma.account.create({ data: {
+      phone: '13800009665', nickname: '钱包冻结测试', passwordHash: 'unused-by-this-test',
+      userType: 'customer', roles: [], balance: 500000
+    } })
+    try {
+      await prisma.walletFundingLot.create({ data: {
+        accountId: walletAccountId, fundingType: 'commission', sourceType: 'wallet_freeze_fixture',
+        sourceId: walletAccountId, originalAmount: 500000, remainingAmount: 500000,
+        refundableAmount: 0, withdrawableAmount: 500000, status: 'active'
+      } })
+      const createResponse = await app.inject({
+        method: 'POST',
+        url: `/api/admin/v1/users/${encodeURIComponent(walletAccountId)}/wallet-freezes`,
+        headers: {
+          authorization: `Bearer ${adminToken}`
         },
-        walletFreezeLedgers: [
-          expect.objectContaining({
-            id: createdFreeze.id,
-            status: 'active',
-            amount: 120,
-            remainingAmount: 120,
-            reason: 'deposit dispute hold'
-          })
-        ]
-      }
-    })
+        payload: {
+          amount: 120,
+          freezeType: 'risk_review',
+          reason: 'deposit dispute hold'
+        }
+      })
 
-    const releaseResponse = await app.inject({
-      method: 'POST',
-      url: `/api/admin/v1/users/${encodeURIComponent(customerId)}/wallet-freezes/${encodeURIComponent(createdFreeze.id)}/release`,
-      headers: {
-        authorization: `Bearer ${adminToken}`
-      },
-      payload: {
-        reason: 'manual review cleared'
-      }
-    })
+      expect(createResponse.statusCode).toBe(200)
+      const createdFreeze = createResponse.json().data
+      expect(createdFreeze).toMatchObject({
+        id: expect.any(String),
+        accountId: walletAccountId,
+        freezeType: 'risk_review',
+        status: 'active',
+        amount: 120,
+        remainingAmount: 120,
+        reason: 'deposit dispute hold',
+        operatedById: expect.any(String),
+        createdAt: expect.any(String)
+      })
 
-    expect(releaseResponse.statusCode).toBe(200)
-    expect(releaseResponse.json()).toMatchObject({
-      code: 0,
-      data: {
-        id: createdFreeze.id,
-        status: 'released',
-        remainingAmount: 0,
-        releaseReason: 'manual review cleared'
-      }
-    })
-    const releasedAccount = await prisma.account.findUnique({
-      where: { id: customerId },
-      select: { balance: true }
-    })
-    expect(releasedAccount?.balance).toBe(500000)
+      const detailResponse = await app.inject({
+        method: 'GET',
+        url: `/api/admin/v1/users/${encodeURIComponent(walletAccountId)}`,
+        headers: {
+          authorization: `Bearer ${adminToken}`
+        }
+      })
 
-    const createDeductFreezeResponse = await app.inject({
-      method: 'POST',
-      url: `/api/admin/v1/users/${encodeURIComponent(customerId)}/wallet-freezes`,
-      headers: {
-        authorization: `Bearer ${adminToken}`
-      },
-      payload: {
-        amount: 80,
-        freezeType: 'incident_compensation',
-        relatedType: 'order_incident',
-        relatedId: 'incident-freeze-001',
-        reason: 'incident compensation reserve'
-      }
-    })
-    expect(createDeductFreezeResponse.statusCode).toBe(200)
-    const deductFreeze = createDeductFreezeResponse.json().data
+      expect(detailResponse.statusCode).toBe(200)
+      expect(detailResponse.json()).toMatchObject({
+        code: 0,
+        data: {
+          wallet: {
+            balance: 5000,
+            manualFrozenAmount: 120,
+            availableBalance: 4880,
+            frozenAmount: 120
+          },
+          walletFreezeLedgers: [
+            expect.objectContaining({
+              id: createdFreeze.id,
+              status: 'active',
+              amount: 120,
+              remainingAmount: 120,
+              reason: 'deposit dispute hold'
+            })
+          ]
+        }
+      })
 
-    const deductResponse = await app.inject({
-      method: 'POST',
-      url: `/api/admin/v1/users/${encodeURIComponent(customerId)}/wallet-freezes/${encodeURIComponent(deductFreeze.id)}/deduct`,
-      headers: {
-        authorization: `Bearer ${adminToken}`
-      },
-      payload: {
-        reason: 'incident compensation confirmed'
-      }
-    })
+      const releaseResponse = await app.inject({
+        method: 'POST',
+        url: `/api/admin/v1/users/${encodeURIComponent(walletAccountId)}/wallet-freezes/${encodeURIComponent(createdFreeze.id)}/release`,
+        headers: {
+          authorization: `Bearer ${adminToken}`
+        },
+        payload: {
+          reason: 'manual review cleared'
+        }
+      })
 
-    expect(deductResponse.statusCode).toBe(200)
-    expect(deductResponse.json()).toMatchObject({
-      code: 0,
-      data: {
-        id: deductFreeze.id,
-        status: 'deducted',
-        deductedAmount: 80,
-        remainingAmount: 0,
-        deductReason: 'incident compensation confirmed',
-        walletTransaction: {
-          type: 'EXPENSE',
-          source: 'WALLET_FREEZE_DEDUCTION',
-          relatedType: 'wallet_freeze_ledger',
-          relatedId: deductFreeze.id,
+      expect(releaseResponse.statusCode).toBe(200)
+      expect(releaseResponse.json()).toMatchObject({
+        code: 0,
+        data: {
+          id: createdFreeze.id,
+          status: 'released',
+          remainingAmount: 0,
+          releaseReason: 'manual review cleared'
+        }
+      })
+      const releasedAccount = await prisma.account.findUnique({
+        where: { id: walletAccountId },
+        select: { balance: true }
+      })
+      expect(releasedAccount?.balance).toBe(500000)
+
+      const createDeductFreezeResponse = await app.inject({
+        method: 'POST',
+        url: `/api/admin/v1/users/${encodeURIComponent(walletAccountId)}/wallet-freezes`,
+        headers: {
+          authorization: `Bearer ${adminToken}`
+        },
+        payload: {
           amount: 80,
-          balance: 4920
+          freezeType: 'incident_compensation',
+          relatedType: 'order_incident',
+          relatedId: 'incident-freeze-001',
+          reason: 'incident compensation reserve'
         }
-      }
-    })
+      })
+      expect(createDeductFreezeResponse.statusCode).toBe(200)
+      const deductFreeze = createDeductFreezeResponse.json().data
 
-    const account = await prisma.account.findUnique({
-      where: { id: customerId },
-      select: { balance: true }
-    })
-    expect(account?.balance).toBe(492000)
-
-    const auditLogs = await prisma.adminAuditLog.findMany({
-      where: {
-        module: 'users',
-        targetType: 'wallet_freeze_ledger',
-        targetId: {
-          in: [createdFreeze.id, deductFreeze.id]
+      const deductResponse = await app.inject({
+        method: 'POST',
+        url: `/api/admin/v1/users/${encodeURIComponent(walletAccountId)}/wallet-freezes/${encodeURIComponent(deductFreeze.id)}/deduct`,
+        headers: {
+          authorization: `Bearer ${adminToken}`
+        },
+        payload: {
+          reason: 'incident compensation confirmed'
         }
-      },
-      orderBy: [{ createdAt: 'asc' }]
-    })
+      })
 
-    expect(auditLogs.map((log) => log.action)).toEqual([
-      'users.wallet_freeze.create',
-      'users.wallet_freeze.release',
-      'users.wallet_freeze.create',
-      'users.wallet_freeze.deduct'
-    ])
+      expect(deductResponse.statusCode).toBe(200)
+      expect(deductResponse.json()).toMatchObject({
+        code: 0,
+        data: {
+          id: deductFreeze.id,
+          status: 'deducted',
+          deductedAmount: 80,
+          remainingAmount: 0,
+          deductReason: 'incident compensation confirmed',
+          walletTransaction: {
+            type: 'EXPENSE',
+            source: 'WALLET_FREEZE_DEDUCTION',
+            relatedType: 'wallet_freeze_ledger',
+            relatedId: deductFreeze.id,
+            amount: 80,
+            balance: 4920
+          }
+        }
+      })
+
+      const account = await prisma.account.findUnique({
+        where: { id: walletAccountId },
+        select: { balance: true }
+      })
+      expect(account?.balance).toBe(492000)
+
+      const auditLogs = await prisma.adminAuditLog.findMany({
+        where: {
+          module: 'users',
+          targetType: 'wallet_freeze_ledger',
+          targetId: {
+            in: [createdFreeze.id, deductFreeze.id]
+          }
+        },
+        orderBy: [{ createdAt: 'asc' }]
+      })
+
+      expect(auditLogs.map((log) => log.action)).toEqual([
+        'users.wallet_freeze.create',
+        'users.wallet_freeze.release',
+        'users.wallet_freeze.create',
+        'users.wallet_freeze.deduct'
+      ])
+    } finally {
+      const freezes = await prisma.walletFreezeLedger.findMany({ where: { accountId: walletAccountId }, select: { id: true } })
+      await prisma.adminAuditLog.deleteMany({ where: { module: 'users', targetType: 'wallet_freeze_ledger', targetId: { in: freezes.map(freeze => freeze.id) } } })
+      await prisma.walletFreezeLedger.deleteMany({ where: { accountId: walletAccountId } })
+      await prisma.walletFundingMovement.deleteMany({ where: { accountId: walletAccountId } })
+      await prisma.walletFundingLot.deleteMany({ where: { accountId: walletAccountId } })
+      await prisma.walletTransaction.deleteMany({ where: { accountId: walletAccountId } })
+      await prisma.account.delete({ where: { id: walletAccountId } })
+    }
   })
 
   it.skip('exports filtered users with risk markers and audit traceability', async () => {
