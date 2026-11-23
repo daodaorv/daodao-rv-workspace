@@ -13,6 +13,7 @@ export enum ShareScene {
   VEHICLE = 'vehicle',
   /** 特惠套餐 */
   SPECIAL_OFFER = 'special_offer',
+  COUPON = 'coupon',
   /** 社区内容 */
   COMMUNITY = 'community',
   /** 营地详情 */
@@ -33,6 +34,7 @@ export enum ShareMethod {
   MINI_PROGRAM = 'mini_program',
   /** 图片海报 */
   POSTER = 'poster',
+  LINK = 'link',
   /** 朋友圈(通过海报) */
   MOMENTS = 'moments'
 }

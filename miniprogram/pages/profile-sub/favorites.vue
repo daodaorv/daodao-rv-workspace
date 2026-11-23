@@ -1,75 +1,39 @@
 <template>
   <view class="favorites-page">
-    <view class="vehicle-list" v-if="favorites.length">
-      <view
-        class="fav-card"
-        v-for="vehicle in favorites"
-        :key="vehicle.id"
-        @click="handleVehicleClick(vehicle)"
-      >
-        <!-- 1. 顶部大图 -->
+    <view v-if="favorites.length" class="vehicle-list">
+      <view v-for="record in favorites" :key="record.vehicleId" class="fav-card" @tap="openVehicle(record)">
         <view class="card-image-wrapper">
-          <image 
-            :src="vehicle.image || '/static/default-vehicle.png'" 
-            mode="aspectFill" 
-            class="vehicle-image"
-          ></image>
-          <!-- 收藏按钮 (悬浮) -->
-          <view class="fav-action-btn" @click.stop="handleFavoriteChange(vehicle, false)">
-            <u-icon name="heart-fill" color="#FF4D4F" size="20"></u-icon>
+          <image v-if="record.vehicle?.image" :src="resolveVehicleImageUrl(record.vehicle.image)" mode="aspectFill" class="vehicle-image" />
+          <view class="fav-action-btn" aria-label="取消收藏" @tap.stop="removeFavorite(record.vehicleId)">
+            <u-icon name="heart-fill" color="#FF4D4F" size="20" />
           </view>
-          <!-- 状态标签 (可选) -->
-          <view class="status-tag" v-if="vehicle.statusText">
-            {{ vehicle.statusText }}
-          </view>
+          <text v-if="!record.vehicle" class="status-tag">已不可预订</text>
         </view>
-
-        <!-- 2. 内容区域 -->
         <view class="card-content">
-          <!-- 标题与价格 -->
           <view class="header-row">
-            <text class="title u-line-1">{{ vehicle.name }}</text>
-            <view class="price-box">
-              <text class="currency">¥</text>
-              <text class="price">{{ vehicle.price }}</text>
-              <text class="unit">/日</text>
+            <text class="title u-line-1">{{ record.vehicle?.name || '已下架车辆' }}</text>
+            <view v-if="record.vehicle && record.vehicle.price != null" class="price-box">
+              <text class="currency">¥</text><text class="price">{{ record.vehicle.price }}</text><text class="unit">/日</text>
             </view>
           </view>
-
-          <!-- 标签展示 (最多3个) -->
-          <view class="tags-row">
-            <text 
-              class="tag" 
-              v-for="(tag, index) in (vehicle.tags || []).slice(0, 3)" 
-              :key="index"
-            >{{ tag }}</text>
-          </view>
-
-          <!-- 核心参数 -->
-          <view class="specs-row">
-            <view class="spec-item">
-              <u-icon name="car" size="14" color="#909399"></u-icon>
-              <text class="spec-text">{{ vehicle.type || '房车' }}</text>
+          <template v-if="record.vehicle">
+            <view class="tags-row"><text v-for="tag in record.vehicle.tags.slice(0, 3)" :key="tag" class="tag">{{ tag }}</text></view>
+            <view class="specs-row">
+              <text v-if="record.vehicle.type" class="spec-text">{{ record.vehicle.type }}</text>
+              <text v-if="record.vehicle.seats" class="spec-text">{{ record.vehicle.seats }}座</text>
+              <text v-if="record.vehicle.transmission" class="spec-text">{{ record.vehicle.transmission }}</text>
             </view>
-            <view class="spec-divider"></view>
-            <view class="spec-item">
-              <u-icon name="account" size="14" color="#909399"></u-icon>
-              <text class="spec-text">{{ vehicle.seats }}座</text>
-            </view>
-            <view class="spec-divider"></view>
-            <view class="spec-item">
-              <u-icon name="setting" size="14" color="#909399"></u-icon>
-              <text class="spec-text">{{ vehicle.transmission || '自动挡' }}</text>
-            </view>
-          </view>
+          </template>
         </view>
       </view>
-      <uni-load-more :status="loadMoreStatus"></uni-load-more>
+      <uni-load-more v-if="!loadError" :status="loading ? 'loading' : hasMore ? 'more' : 'noMore'" />
     </view>
-
-    <!-- 空状态 -->
-    <view class="empty-state" v-else-if="!loading">
-      <image class="empty-image" src="/static/empty-favorites.png" mode="aspectFit"></image>
+    <view v-if="loadError" class="empty-state">
+      <text class="empty-text">收藏列表加载失败</text>
+      <button class="browse-btn" @tap="loadFavorites(!favorites.length)">重试</button>
+    </view>
+    <view v-else-if="!favorites.length && loading" class="empty-state">正在加载收藏…</view>
+    <view v-else-if="!favorites.length" class="empty-state">
       <text class="empty-text">暂无收藏的房车</text>
       <button class="browse-btn" @tap="goHome">去逛逛</button>
     </view>
@@ -77,151 +41,79 @@
 </template>
 
 <script setup lang="ts">
-import { getVehicleTypeLabel } from '@/types/vehicle-types'
 import { ref } from 'vue'
 import { onShow, onPullDownRefresh, onReachBottom } from '@dcloudio/uni-app'
-import { useVehicleStore } from '@/stores/vehicle'
-import type { VehicleCardData } from '@/components/business/vehicle/VehicleCard.vue'
+import { getFavoriteVehicles, setVehicleFavorite, type FavoriteRecord } from '@/api/vehicle'
+import { requireLogin, getToken } from '@/utils/auth'
+import { resolveVehicleImageUrl } from '@/utils/image-url'
 
-// 扩展类型定义
-type FavoriteVehicle = VehicleCardData & { 
-  isFavorite: boolean; 
-  favoritedAt?: string;
-  statusText?: string;
-}
+const favorites = ref<FavoriteRecord[]>([])
+const loading = ref(false)
+const hasMore = ref(false)
+const loadError = ref(false)
+let page = 1
+let revision = 0
+let removing = false
 
-const vehicleStore = useVehicleStore()
-const favorites = ref<FavoriteVehicle[]>([])
-const loading = ref(true)
-const page = ref(1)
-const pageSize = 10
-const hasMore = ref(true)
-const loadMoreStatus = ref<'more' | 'loading' | 'noMore'>('more')
-const totalCount = ref(0)
-
-// 数据标准化
-const normalizeFavoriteVehicle = (item: any): FavoriteVehicle => {
-  const source = item?.vehicle || item || {}
-  const seats = source.seats ?? source.specs?.seats ?? source.capacity?.seats ?? 4
-  const beds = source.beds ?? source.specs?.beds ?? source.capacity?.beds ?? 2
-  const images = source.images || source.gallery || []
-  const price = source.price ?? source.pricePerDay ?? source.rentalPricing?.finalDailyPrice ?? 0
-
-  return {
-    id: source.id || item?.vehicleId || `favorite-${Date.now()}`,
-    name: source.name || source.title || '精选房车',
-    image: source.image || source.cover || images[0] || '',
-    images,
-    type: getVehicleTypeLabel(source.typeCode || source.type || source.vehicleType),
-    seats,
-    beds,
-    transmission: source.transmission || source.specs?.transmission,
-    specs: source.specs,
-    tags: source.tags || source.features || ['自动挡', '倒车影像'], // Mock defaults if empty
-    price,
-    brand: source.brand,
-    isFavorite: true,
-    statusText: source.status === 'renting' ? '出租中' : ''
-  }
-}
-
-const parseFavoriteResponse = (res: any) => {
-  const list = res?.list || res?.data?.list || res?.records || []
-  const pagination = res?.pagination || res?.data?.pagination || {}
-  const total = pagination.total ?? res?.total ?? list.length
-  return { list, total }
-}
-
-const loadFavorites = async (refresh = false) => {
+async function loadFavorites(refresh = false) {
+  if (!refresh && (loading.value || !hasMore.value)) return
+  const current = ++revision
   if (refresh) {
-    page.value = 1
+    favorites.value = []
+    page = 1
     hasMore.value = true
-    loadMoreStatus.value = 'loading'
   }
-
-  if (!hasMore.value && !refresh) return
-  loadMoreStatus.value = 'loading'
-
-  try {
-    const response = await vehicleStore.fetchFavoriteVehicles({
-      page: page.value,
-      limit: pageSize
-    })
-
-    if (response) {
-      const { list, total } = parseFavoriteResponse(response)
-      totalCount.value = total
-      const mapped = list.map(normalizeFavoriteVehicle)
-      favorites.value = refresh ? mapped : [...favorites.value, ...mapped]
-
-      if (favorites.value.length >= totalCount.value || mapped.length < pageSize) {
-        hasMore.value = false
-        loadMoreStatus.value = 'noMore'
-      } else {
-        page.value += 1
-        loadMoreStatus.value = 'more'
-      }
-    } else {
-      loadMoreStatus.value = 'more'
-    }
-  } catch (e) {
-    // Error handling
-    loadMoreStatus.value = 'more'
-  } finally {
+  const token = getToken()
+  if (!requireLogin('/pages/profile-sub/favorites')) {
     loading.value = false
+    loadError.value = false
     uni.stopPullDownRefresh()
+    return
+  }
+  loading.value = true
+  loadError.value = false
+  try {
+    const result = await getFavoriteVehicles({ page, pageSize: 10 })
+    if (revision !== current || getToken() !== token) return
+    favorites.value = refresh ? result.list : [...favorites.value, ...result.list]
+    hasMore.value = favorites.value.length < result.total && result.list.length > 0
+    page++
+  } catch {
+    if (revision === current) loadError.value = true
+  } finally {
+    if (revision === current) {
+      loading.value = false
+      uni.stopPullDownRefresh()
+    }
   }
 }
 
-onShow(() => {
-  loadFavorites(true)
-})
-
-onPullDownRefresh(() => {
-  loadFavorites(true)
-})
-
-onReachBottom(() => {
-  loadFavorites()
-})
-
-const handleVehicleClick = (vehicle: FavoriteVehicle) => {
-  uni.navigateTo({
-    url: `/pages/vehicle/detail?id=${vehicle.id}`
-  })
-}
-
-const handleFavoriteChange = async (vehicle: FavoriteVehicle, nextState: boolean) => {
-  // Optimistic update
-  vehicle.isFavorite = nextState
-  
-  // Actually calling toggle
-  await vehicleStore.toggleFavorite(vehicle.id)
-
-  // In this page, usually clicking the heart means "Remove"
-  if (!nextState) {
-    uni.showModal({
-      title: '提示',
-      content: '确定要取消收藏吗？',
-      success: (res) => {
-        if (res.confirm) {
-           // Remove from list
-           favorites.value = favorites.value.filter(v => v.id !== vehicle.id)
-           uni.showToast({ title: '已取消', icon: 'none' })
-        } else {
-           // Revert
-           vehicle.isFavorite = true
-        }
-      }
-    })
+async function removeFavorite(vehicleId: string) {
+  if (removing) return
+  removing = true
+  const token = getToken()
+  try {
+    const result = await uni.showModal({ title: '取消收藏', content: '确定取消收藏这辆房车吗？' })
+    if (!result.confirm || getToken() !== token) return
+    await setVehicleFavorite(vehicleId, false)
+    if (getToken() !== token) return
+    favorites.value = favorites.value.filter(item => item.vehicleId !== vehicleId)
+    uni.showToast({ title: '已取消收藏', icon: 'none' })
+    await loadFavorites(true)
+  } catch {
+    uni.showToast({ title: '取消收藏失败，请重试', icon: 'none' })
+  } finally {
+    removing = false
   }
 }
 
-const goHome = () => {
-  uni.switchTab({
-    url: '/pages/index/index'
-  })
+function openVehicle(record: FavoriteRecord) {
+  if (record.vehicle) uni.navigateTo({ url: `/pages/vehicle/detail?id=${encodeURIComponent(record.vehicleId)}` })
 }
+const goHome = () => uni.switchTab({ url: '/pages/index/index' })
+onShow(() => void loadFavorites(true))
+onPullDownRefresh(() => void loadFavorites(true))
+onReachBottom(() => void loadFavorites())
 </script>
 
 <style scoped lang="scss">

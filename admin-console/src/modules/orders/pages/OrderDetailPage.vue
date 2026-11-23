@@ -41,7 +41,10 @@
           拒绝订单
         </el-button>
         <el-button v-if="detail && canCancelOrder(detail)" type="warning" :loading="busy" @click="handleCancel">
-          取消订单
+          {{ detail.cancellationRequestStatus === 'pending' ? '同意取消并退款' : '取消订单' }}
+        </el-button>
+        <el-button v-if="detail?.cancellationRequestStatus === 'pending'" plain :disabled="busy" @click="handleRejectCancellation">
+          驳回取消申请
         </el-button>
         <el-button v-if="detail && canArchiveOrder(detail)" class="archive-action-button" type="warning" plain :loading="busy" @click="handleArchive">
           <el-icon><FolderOpened /></el-icon>
@@ -142,6 +145,7 @@
           </p>
         </section>
 
+        <el-alert v-if="detail.cancellationRequestStatus === 'pending'" type="warning" :closable="false" title="客户申请取消，审核期间暂停取车交付" :description="detail.cancellationRequestReason || undefined" />
         <section v-if="detail.refundSummary && (detail.refundSummary.items.length || detail.refundSummary.settlement)" class="detail-section">
           <div class="section-header">
             <h3>退款摘要</h3>
@@ -162,6 +166,14 @@
             <el-table-column label="状态" width="110"><template #default="scope">{{ getRefundStatusName(scope.row.status) }}</template></el-table-column>
             <el-table-column label="原因" min-width="180"><template #default="scope">{{ getRefundReasonText(scope.row.reason) }}</template></el-table-column>
             <el-table-column label="创建时间" width="180"><template #default="scope">{{ formatDateTime(scope.row.createdAt) }}</template></el-table-column>
+            <el-table-column v-if="auth.hasPermission('finance.refunds.review')" label="退款操作" min-width="145">
+              <template #default="{ row }">
+                <el-button v-if="row.settlementId && row.status === 'pending'" link :disabled="busy" @click="handleCancellationRefund(row)">
+                  {{ row.payment?.paymentMethod === 'bank_transfer' ? '确认银行退款' : '提交退款' }}
+                </el-button>
+                <el-button v-if="row.settlementId && row.provider && row.status === 'processing'" link :disabled="busy" @click="handleCancellationRefund(row)">查询渠道结果</el-button>
+              </template>
+            </el-table-column>
           </el-table>
         </section>
 
@@ -740,6 +752,9 @@
 </template>
 
 <script setup lang="ts">
+import { queryAdminFinanceRefund, reviewAdminFinanceRefund } from '@/api/finance'
+import type { RefundSummaryItem } from '@/api/types/orders'
+import { FINANCE_REFUND_APPROVE_SECOND_CONFIRM_TEXT } from '../../finance/finance-page-logic'
 import VehicleAcceptanceDraft from '../../fulfillment/VehicleAcceptanceDraft.vue'
 const unifiedAcceptanceEnabled = import.meta.env.VITE_UNIFIED_ACCEPTANCE_ENABLED === 'true'
 import { computed, onMounted, ref, watch } from 'vue'
@@ -785,6 +800,7 @@ import {
   createRentalAdditionalCharge,
   assignOrderFulfillment,
   cancelOrder,
+  rejectOrderCancellation,
   fetchOrderDetail,
   reviewAdminOrderDecision,
   unarchiveOrder
@@ -1646,8 +1662,8 @@ async function handleCancel() {
 
   const confirmed = await ElMessageBox.confirm(
     `确认取消订单 ${actionPlan.orderNo || actionPlan.orderId} 吗？`,
-    '取消订单',
-    { type: 'warning' }
+    '确认取消并处理退款',
+    { type: 'warning', confirmButtonText: '确认取消', cancelButtonText: '暂不处理' }
   ).catch(() => false)
 
   if (!confirmed) {
@@ -1657,9 +1673,62 @@ async function handleCancel() {
   await runOrderDetailAction({
     ...actionPlan,
     execute: (snapshot) => cancelOrder(snapshot.orderId, '管理端取消租赁订单'),
-    successMessage: '订单已取消',
+    successMessage: '订单已取消，请在详情查看退款进度',
     errorMessage: '取消订单失败'
   })
+}
+
+async function handleRejectCancellation() {
+  const orderId = detail.value?.id
+  if (!orderId || busy.value || detail.value?.cancellationRequestStatus !== 'pending') return
+  const decision = await ElMessageBox.prompt('请填写驳回原因', '驳回取消申请', {
+    confirmButtonText: '确认驳回',
+    cancelButtonText: '暂不处理',
+    inputValidator: value => Boolean(value?.trim()) || '请填写驳回原因'
+  }).catch(() => null)
+  if (!decision?.value?.trim() || busy.value || detail.value?.id !== orderId) return
+  busy.value = true
+  try {
+    await rejectOrderCancellation(orderId, decision.value.trim())
+    ElMessage.success('已驳回取消申请')
+    await loadDetail({ force: true })
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '驳回取消申请失败'
+  } finally {
+    busy.value = false
+  }
+}
+
+async function handleCancellationRefund(item: RefundSummaryItem) {
+  const orderId = detail.value?.id
+  if (!item.id || !orderId || busy.value) return
+  let bankRefundReference: string | undefined
+  if (item.status === 'pending') {
+    const bank = item.payment?.paymentMethod === 'bank_transfer'
+    const confirmOptions = { confirmButtonText: '确认', cancelButtonText: '取消' }
+    if (bank) {
+      const decision = await ElMessageBox.prompt('请先完成银行原路退款，再填写银行退款流水号。', '确认银行退款', {
+        ...confirmOptions,
+        inputValidator: value => Boolean(value?.trim() && value.trim().length <= 100) || '请输入有效银行退款流水号'
+      }).catch(() => null)
+      if (!decision?.value?.trim()) return
+      bankRefundReference = decision.value.trim()
+    } else {
+      const confirmed = await ElMessageBox.confirm(`提交退款单 ${item.refundNo}，金额 ${formatAmount(item.amount)}？`, '提交退款', confirmOptions).catch(() => null)
+      if (!confirmed) return
+    }
+  }
+  if (busy.value || detail.value?.id !== orderId) return
+  busy.value = true
+  try {
+    if (item.status === 'processing') await queryAdminFinanceRefund(item.id)
+    else await reviewAdminFinanceRefund({ id: item.id, action: 'approve', secondConfirmText: FINANCE_REFUND_APPROVE_SECOND_CONFIRM_TEXT, bankRefundReference })
+    await loadDetail({ force: true })
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '退款处理失败'
+  } finally {
+    busy.value = false
+  }
 }
 
 async function handleArchive() {

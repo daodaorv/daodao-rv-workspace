@@ -135,7 +135,7 @@ export function getOrderDetail(orderIdOrOrderNo: string) {
 
 export function cancelOrder(orderId: string, reason?: string) {
   logger.debug('取消订单', { orderId, reason })
-  return post<{ success: boolean; orderNo?: string; status?: string }>(
+  return post<{ success: boolean; orderNo?: string; status?: string; cancellationRequestStatus?: string | null }>(
     `/v1/orders/${orderId}/cancel`,
     { reason }
   ).then((response) => response.data)

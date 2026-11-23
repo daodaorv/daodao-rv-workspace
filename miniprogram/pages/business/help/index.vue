@@ -51,21 +51,15 @@
 		<view class="service-section">
 			<view class="section-header service-header">
 				<text class="section-title">客服服务</text>
-				<text class="service-hours">每日 09:00 - 21:00</text>
+				<text class="service-hours">{{ entry?.serviceHours }}</text>
 			</view>
 			<view class="service-grid">
-				<!-- #ifdef MP-WEIXIN -->
-				<button class="service-item service-contact" open-type="contact">
-					<view class="service-icon"><u-icon name="chat" size="28" color="#FF9F29" /></view>
-					<view class="service-info"><text class="service-title">在线客服</text><text class="service-desc">微信客服文本咨询</text></view>
-					<u-icon name="arrow-right" size="16" color="#CCCCCC" />
-				</button>
-				<!-- #endif -->
+				<CustomerServiceEntry class="service-item service-contact" />
 				<view
 					v-for="item in serviceEntries"
 					:key="item.id"
 					class="service-item"
-					@tap="handleServiceAction(item.action)"
+					@tap="handleServiceAction()"
 				>
 					<view class="service-icon">
 						<u-icon :name="item.icon" size="28" color="#FF9F29" />
@@ -160,9 +154,9 @@
 				</view>
 				<view class="contact-content">
 					<text class="contact-title">没有找到答案？</text>
-					<text class="contact-desc">客服电话：{{ servicePhone }} ｜ 人工 09:00-21:00</text>
+					<text class="contact-desc">{{ entry?.hotline || '暂无客服电话' }} {{ entry?.serviceHours }}</text>
 				</view>
-				<button class="contact-btn" @click="contactService">
+				<button v-if="entry?.hotline" class="contact-btn" @click="contactService">
 					立即致电
 				</button>
 			</view>
@@ -171,6 +165,8 @@
 </template>
 
 <script setup lang="ts">
+import CustomerServiceEntry from '@/components/CustomerServiceEntry.vue'
+import { receptionEntry, callService, type ReceptionEntry } from '@/api/reception'
 import { logger } from '@/utils/logger';
 import { ref, onMounted } from 'vue'
 import { getHelpCategories, getHelpArticles, getHotArticles, searchHelpArticles, type HelpCategory, type HelpArticle } from '@/api/help'
@@ -189,24 +185,8 @@ interface ServiceEntry {
 const searchKeyword = ref('')
 
 // 客服服务入口
-const servicePhone = '400-123-4567'
+const entry = ref<ReceptionEntry>()
 const serviceEntries = ref<ServiceEntry[]>([
-	// #ifndef MP-WEIXIN
-	{
-		id: 'chat',
-		title: '在线客服',
-		desc: '智能助手 7×24 小时响应',
-		icon: 'chat',
-		action: 'chat'
-	},
-	// #endif
-	{
-		id: 'phone',
-		title: '电话客服',
-		desc: `${servicePhone} ｜ 人工 09:00-21:00`,
-		icon: 'phone',
-		action: 'phone'
-	},
 	{
 		id: 'faq',
 		title: '常见问题',
@@ -293,18 +273,7 @@ const viewCategory = (categoryId: string, categoryName: string) => {
 	})
 }
 
-const handleServiceAction = (action: ServiceAction) => {
-	if (action === 'phone') {
-		uni.makePhoneCall({ phoneNumber: servicePhone })
-		return
-	}
-	if (action === 'chat') {
-		uni.showToast({
-			title: '正在接入在线客服，请稍候',
-			icon: 'none'
-		})
-		return
-	}
+const handleServiceAction = () => {
 	uni.pageScrollTo({
 		selector: '#faq-hot',
 		duration: 250,
@@ -319,7 +288,7 @@ const handleServiceAction = (action: ServiceAction) => {
 
 // 联系客服
 const contactService = () => {
-	handleServiceAction('phone')
+	void callService()
 }
 
 // 加载热门问题
@@ -353,6 +322,7 @@ const loadRecentArticles = async () => {
 }
 
 onMounted(() => {
+	void receptionEntry().then(value => { entry.value = value }).catch(() => { entry.value = undefined })
 	loadHotArticles()
 	loadCategories()
 	loadRecentArticles()

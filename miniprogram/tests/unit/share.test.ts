@@ -28,11 +28,31 @@ function createPosterFlow(loggedIn: boolean, failure?: unknown) {
       if (failure) { loggedIn = false; throw failure }
       return { data: { url: 'https://assets.example.com/poster.png' } }
     } },
-    recordShare: async () => { records++ }
+    shareManager: { noteShare: () => { records++ } }
   })
   const flow = useShare({ scene: 'vehicle', businessId: 'car-1', title: '房车', path: '/pages/vehicle/detail', query: { id: 'car-1' } })
   return { flow, redirects, toasts, requests: () => requests, records: () => records }
 }
+
+test('native share reads the loaded vehicle at tap time and attaches the server ticket', async () => {
+  const source = stripTypeScriptTypes(readFileSync(new URL('../../composables/useShare.ts', import.meta.url), 'utf8'))
+    .replace(/^import .* from .*$/gm, '').replace(/^export /gm, '')
+  const recorded: string[] = []
+  const useShare = runInNewContext(source + '\nuseShare', {
+    ref: (value: unknown) => ({ value }), isLoggedIn: () => true,
+    generateShareContent: (config: { title: string; path: string }) => ({title:config.title,path:config.path}),
+    shareManager: { noteShare: (id: string) => recorded.push(id) },
+    shareApi: { recordShare: async ({businessId}: {businessId:string}) => { assert.equal(businessId,'actual-car'); return {data:{id:'valid_ticket'}} } }
+  })
+  let vehicle = { id:'', title:'' }
+  const flow = useShare(() => ({scene:'vehicle',businessId:vehicle.id,title:vehicle.title,path:'/pages/vehicle/detail'}))
+  assert.equal(flow.getShareContent().path, '/pages/index/index')
+  vehicle = {id:'actual-car',title:'实际加载的房车'}
+  const card = flow.getShareContent()
+  assert.equal(card.title, vehicle.title)
+  assert.equal((await card.promise).path, '/pages/vehicle/detail?ticket=valid_ticket')
+  assert.deepEqual(recorded, ['actual-car'])
+})
 
 test('poster share sends guests to login with detail parameters without calling backend', async () => {
   const state = createPosterFlow(false)

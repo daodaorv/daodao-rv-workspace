@@ -35,6 +35,7 @@ export const shareOptions = {
  */
 export const shareTitleTemplates: Record<ShareScene, string> = {
   vehicle: '【叨叨房车】{name} - 开启你的房车之旅',
+  coupon: '【限时特惠】{name} - 超值房车套餐',
   special_offer: '【限时特惠】{name} - 超值房车套餐',
   community: '【房车攻略】{title} - 值得一看',
   campsite: '【优质营地】{name} - 房车露营好去处',
@@ -48,6 +49,7 @@ export const shareTitleTemplates: Record<ShareScene, string> = {
  */
 export const shareDescTemplates: Record<ShareScene, string> = {
   vehicle: '日均¥{price}起，{features}，立即预订享优惠',
+  coupon: '限时特价¥{price}，仅剩{quota}个名额',
   special_offer: '限时特价¥{price}，仅剩{quota}个名额',
   community: '{summary}，点击查看完整内容',
   campsite: '{location}，{facilities}，预订享优惠',
@@ -119,6 +121,7 @@ export const posterTemplates = {
  */
 export const shareSuccessMessages: Record<ShareScene, string> = {
   vehicle: '分享成功！好友查看后你将获得优惠券奖励',
+  coupon: '分享成功！帮助好友抢到特惠套餐',
   special_offer: '分享成功！帮助好友抢到特惠套餐',
   community: '分享成功！你的内容将获得更多曝光',
   campsite: '分享成功！推荐好友预订营地',
@@ -278,6 +281,7 @@ export const shareLimitConfig = {
  */
 export const shareDefaultImages: Record<ShareScene, string> = {
   vehicle: '/static/share/vehicle-default.jpg',
+  coupon: '/static/share/offer-default.jpg',
   special_offer: '/static/share/offer-default.jpg',
   community: '/static/share/community-default.jpg',
   campsite: '/static/share/campsite-default.jpg',

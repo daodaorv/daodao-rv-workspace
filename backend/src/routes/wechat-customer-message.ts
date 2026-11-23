@@ -2,6 +2,8 @@ import type { FastifyInstance } from 'fastify'
 import { parseWechatTextEvent, receiveWechatText, verifyWechatCallback, WechatCustomerError } from '../services/wechat-customer-channel.js'
 import { publicErrorMessage } from '../lib/http-error.js'
 
+import { openCredential } from '../services/reception-settings.js'
+
 const CALLBACK_PATH = '/api/integrations/wechat/customer-message'
 // The existing production /api/ proxy removes that prefix before forwarding.
 const PROXIED_CALLBACK_PATH = '/integrations/wechat/customer-message'
@@ -18,12 +20,21 @@ export async function registerWechatCustomerMessageRoutes(app: FastifyInstance) 
   await app.register(async (scope) => {
     scope.addContentTypeParser('application/json', { parseAs: 'string' }, (_request, body, done) => done(null, body))
 
-    for (const path of [CALLBACK_PATH, PROXIED_CALLBACK_PATH]) {
+    async function resolveConfig(params: unknown) {
+      const id = (params as { channelAccountId?: string }).channelAccountId
+      if (!id) return undefined
+      const row = await scope.prisma.receptionChannelAccount.findUnique({ where: { id } })
+      if (!row || row.channel !== 'wechat' || row.mode !== 'native') throw new WechatCustomerError(404, '渠道不存在')
+      return { row, token: openCredential(row.encryptedToken, id + ':token') }
+    }
+    for (const path of [CALLBACK_PATH, PROXIED_CALLBACK_PATH, CALLBACK_PATH + '/:channelAccountId', PROXIED_CALLBACK_PATH + '/:channelAccountId']) {
       scope.get(path, async (request, reply) => {
         try {
           const query = request.query as Record<string, unknown>
-          verifyWechatCallback(query)
+          const config = await resolveConfig(request.params)
+          verifyWechatCallback(query, config?.token)
           if (typeof query.echostr !== 'string' || query.echostr.length > 256) throw new WechatCustomerError(400, 'missing echostr')
+          if (config) await scope.prisma.receptionChannelAccount.updateMany({where:{id:config.row.id,version:config.row.version},data:{callbackVerifiedAt:new Date()}})
           return reply.type('text/plain; charset=utf-8').send(query.echostr)
         } catch (error) {
           const status = error instanceof WechatCustomerError ? error.statusCode : 500
@@ -33,10 +44,12 @@ export async function registerWechatCustomerMessageRoutes(app: FastifyInstance) 
 
       scope.post(path, { bodyLimit: 16384 }, async (request, reply) => {
         try {
-          verifyWechatCallback(request.query as Record<string, unknown>)
+          const config = await resolveConfig(request.params)
+          verifyWechatCallback(request.query as Record<string, unknown>, config?.token)
+          if (config && !config.row.enabled) throw new WechatCustomerError(409, '渠道尚未启用')
           if (typeof request.body !== 'string') throw new WechatCustomerError(415, 'JSON plaintext callback required')
           const event = parseWechatTextEvent(request.body)
-          if (event) await receiveWechatText(scope, event)
+          if (event) await receiveWechatText(scope, event, config?.row.id)
           return reply.type('text/plain; charset=utf-8').send('success')
         } catch (error) {
           const status = error instanceof WechatCustomerError ? error.statusCode : 500

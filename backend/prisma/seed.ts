@@ -1200,9 +1200,10 @@ async function seedUnifiedReceptionDemo(customerId: string, pcAdminId: string) {
   for (const item of conversations) {
     await prisma.conversation.upsert({
       where: { id: item.id },
-      update: { customerIdentityId: item.customerIdentityId, linkedOrderId: item.linkedOrderId, subject: item.subject, status: 'open', lastMessageAt: item.at, closedAt: null, closedById: null },
+      update: { source: identityDefinitions.find(identity => identity.id === item.customerIdentityId)!.channel, customerIdentityId: item.customerIdentityId, linkedOrderId: item.linkedOrderId, subject: item.subject, status: 'open', lastMessageAt: item.at, closedAt: null, closedById: null },
       create: {
         id: item.id,
+        source: identityDefinitions.find(identity => identity.id === item.customerIdentityId)!.channel,
         customerIdentityId: item.customerIdentityId,
         linkedOrderId: item.linkedOrderId,
         subject: item.subject,

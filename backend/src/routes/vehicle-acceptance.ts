@@ -34,6 +34,7 @@ async function assertSigningOrderOpen(tx: Prisma.TransactionClient, task: Signin
   if (!task.orderId) throw createHttpError(409, '该业务的正式签署尚未开放')
   await tx.$queryRaw`SELECT \`id\` FROM \`Order\` WHERE \`id\` = ${task.orderId} FOR UPDATE`
   const order = await tx.order.findUniqueOrThrow({ where: { id: task.orderId } })
+  if (task.taskType === 'pickup' && order.cancellationRequestStatus === 'pending') throw createHttpError(409, '取消申请待审核，暂不能执行取车验收')
   if (!(task.taskType === 'pickup' ? ['ready', 'confirmed'] : ['in_use']).includes(order.status)) throw createHttpError(409, '订单状态不允许当前交接动作')
   return order
 }
@@ -145,12 +146,14 @@ export async function registerVehicleAcceptanceDraftRoutes(app: FastifyInstance,
     try {
       const record = await app.prisma.$transaction(async tx => {
         // 与旧任务推进共用行锁；不允许完成节点后并发保存验收草稿。
+        await lockAcceptanceParent(tx, task)
         await tx.$queryRaw`SELECT \`id\` FROM \`FulfillmentTask\` WHERE \`id\` = ${task.id} FOR UPDATE`
         const currentTask = await tx.fulfillmentTask.findUniqueOrThrow({ where: { id: task.id } })
         if (!openStatuses.includes(currentTask.status)) throw createHttpError(409, '订单节点已结束，不能修改验收资料')
         if (request.user.userType === 'mobile_admin' && currentTask.assigneeId !== request.user.sub) throw createHttpError(409, '任务已重新指派，请刷新')
         if (task.orderId) {
           const order = await tx.order.findUniqueOrThrow({ where: { id: task.orderId } })
+          if (task.taskType === 'pickup' && order.cancellationRequestStatus === 'pending') throw createHttpError(409, '取消申请待审核，暂不能执行取车验收')
           const statuses = task.taskType === 'pickup' ? ['confirmed', 'ready'] : ['in_use']
           if (!statuses.includes(order.status)) throw createHttpError(409, '订单当前状态不允许执行此验收动作')
         }

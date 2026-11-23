@@ -1,3 +1,9 @@
+## 2026-11-22 · v2026.11.22-local-test-start-guide
+
+- 更新《本地测试启动指南》和本版本记录，补齐 PowerShell 快速启动、MySQL 等候、Prisma Client 准备、只读迁移检查和停止命令。
+- 适用于当前 Windows 用户目录中的 MySQL 8.4 启停脚本和本地 `daodao_dev`。代码、数据库结构和 API 沿用现有实现。回滚仅涉及本次文档更改。
+- 实测从 MySQL 与后端未启动的状态执行指南命令，成功启动两者并复用已运行的 PC 管理端。 `npm.cmd run dev:status` 报告后端 39217、PC 5183 均为 HTTP 200，数据库迁移已同步。
+
 ## 2026-11-08 · v2026.11.08-dev-partial-start
 
 - 变更文档：`docs/development-environment.md`、本 CHANGELOG。

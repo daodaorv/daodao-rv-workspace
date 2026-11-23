@@ -200,7 +200,8 @@ export async function createAdminFinanceRefund(data: CreateAdminFinanceRefundPar
 export async function reviewAdminFinanceRefund(data: ReviewAdminFinanceRefundParams) {
   const input = data as Partial<ReviewAdminFinanceRefundParams> | null | undefined
   const remark = typeof input?.remark === 'string' ? input.remark.trim() : ''
-  const payload: { action: 'approve' | 'reject'; remark?: string; secondConfirmText: string } = {
+  const bankRefundReference = normalizeOptionalStringParam(input?.bankRefundReference)
+  const payload: { action: 'approve' | 'reject'; remark?: string; bankRefundReference?: string; secondConfirmText: string } = {
     action: normalizeReviewActionParam(input?.action) as 'approve' | 'reject',
     secondConfirmText: normalizeRequiredStringParam(input?.secondConfirmText, 'secondConfirmText')
   }
@@ -208,6 +209,7 @@ export async function reviewAdminFinanceRefund(data: ReviewAdminFinanceRefundPar
   if (remark) {
     payload.remark = remark
   }
+  if (bankRefundReference) payload.bankRefundReference = bankRefundReference
 
   return request<AdminFinanceRefundRecord>(
     `/admin/v1/finance/refunds/${encodeRequiredPathParam(input?.id, 'id')}/review`,

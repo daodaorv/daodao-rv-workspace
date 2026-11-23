@@ -372,9 +372,14 @@ class PosterGenerator {
         scope: 'scope.writePhotosAlbum'
       })
 
-      // 保存图片
+      let filePath = imagePath
+      if (/^https?:\/\//.test(imagePath)) {
+        const download = await uni.downloadFile({ url: imagePath })
+        if (download.statusCode !== 200 || !download.tempFilePath) throw new Error('海报下载失败')
+        filePath = download.tempFilePath
+      }
       await uni.saveImageToPhotosAlbum({
-        filePath: imagePath
+        filePath
       })
 
       uni.showToast({
@@ -408,10 +413,11 @@ class PosterGenerator {
         }
       } else {
         uni.showToast({
-          title: '保存失败',
+          title: error instanceof Error ? error.message : '保存失败',
           icon: 'none'
         })
       }
+      throw error
     }
   }
 }

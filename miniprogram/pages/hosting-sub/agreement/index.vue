@@ -38,7 +38,7 @@
       </view>
       <view class="contact-row">
         <text class="contact-label">在线客服</text>
-        <text class="contact-value">{{ contact.wechat }}</text>
+        <CustomerServiceEntry />
       </view>
       <view class="contact-row">
         <text class="contact-label">服务时间</text>
@@ -49,7 +49,13 @@
 </template>
 
 <script>
+import CustomerServiceEntry from '@/components/CustomerServiceEntry.vue'
+import { receptionEntry } from '@/api/reception'
 export default {
+  components: { CustomerServiceEntry },
+  async onShow() {
+    try { const entry = await receptionEntry(); this.contact = {phone: entry.hotline || '暂无客服电话', time:entry.serviceHours || '暂未公布'} } catch { this.contact = {phone:'暂时无法获取', time:'暂时无法获取'} }
+  },
   data() {
     return {
       sections: [
@@ -92,9 +98,8 @@ export default {
         }
       ],
       contact: {
-        phone: '400-800-1234',
-        wechat: '叨叨房车客服',
-        time: '每日 09:00 - 21:00'
+        phone: '加载中',
+        time: '加载中'
       }
     }
   }

@@ -129,7 +129,7 @@ describe('WeChat customer text probe', () => {
         : { errcode: 0, errmsg: 'ok' }), { status: 200 })
     }) as typeof fetch
     const headers = { authorization: `Bearer ${adminToken}` }
-    const sent = await app.inject({ method: 'POST', url: `/api/admin/v1/conversations/${conversation.id}/replies`, headers, payload: { content: '有的，请问几个人？' } })
+    const sent = await app.inject({ method: 'POST', url: `/api/admin/v1/conversations/${conversation.id}/replies`, headers, payload: { requestId: 'test-request-67097684ff0c8bf795ee51e04e2a4ebaff1f', content: '有的，请问几个人？' } })
     expect(sent.statusCode).toBe(200)
     expect(sent.json().data.sendStatus).toBe('sent')
     expect(new URL(requests.find((item) => item.url.includes('/cgi-bin/token'))!.url).searchParams.get('secret')).toBe('contract-secret')
@@ -138,7 +138,7 @@ describe('WeChat customer text probe', () => {
     })
 
     globalThis.fetch = vi.fn(async () => new Response(JSON.stringify({ errcode: 45015, errmsg: 'reply time limit exceeded' }), { status: 200 })) as typeof fetch
-    const failed = await app.inject({ method: 'POST', url: `/api/admin/v1/conversations/${conversation.id}/replies`, headers, payload: { content: '过期回复' } })
+    const failed = await app.inject({ method: 'POST', url: `/api/admin/v1/conversations/${conversation.id}/replies`, headers, payload: { requestId: 'test-request-8fc7671f56de590d', content: '过期回复' } })
     expect(failed.statusCode).toBe(502)
     expect((await prisma.conversationMessage.findFirstOrThrow({ where: { conversationId: conversation.id, content: '过期回复' } })).sendStatus).toBe('failed')
   })

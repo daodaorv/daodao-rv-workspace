@@ -1,5 +1,19 @@
 # 车辆资源模块版本记录
 
+## 2026-11-23 · v2026.11.23-vehicle-favorite
+
+- 车辆详情支持按登录账号查看、添加和取消收藏。「我的收藏」确认后更新，加载失败可重试，已下架车辆可移除。
+- `miniprogram/docs/小程序端API.md` 同步按车辆 ID 的 GET/PUT 目标状态契约、列表 pageSize 分页及下架记录。沿用 VehicleFavorite 唯一约束，无数据库结构修改。
+- 收藏读写和列表仅允许客户账号。`npm.cmd --prefix backend test -- vehicles.contract.test.ts` 通过 7 项，验证重复设置、账号隔离、员工访问受限及下架脱敏。临时库 `daodao_test_run_2b6bfe04d17346208fb1ee99` 已核对清理。`node --test miniprogram/tests/ui/vehicle-favorites.test.mjs` 通过 3 项，覆盖确认、失败、重复点击和切换账号。
+- 回退时需同步恢复收藏客户端与服务端契约。小程序类型检查通过；需在 HBuilderX 中人工编译验证。
+- 2026-11-23 在支付宝 IDE 重新加载 HBuilderX 更新的产物，使用隔离后端验证了详情添加、列表显示、列表确认取消及返回详情刷新。两次变更均经过原生 `my.request` 发出 `PUT`。过期测试令牌在读取收藏后已清除。测试结束后恢复原项目并清理临时数据库；验收范围为支付宝模拟器。
+
+## 2026-11-22 · v2026.11.22-mini-vehicle-summary
+
+- 小程序车辆详情在有已发布评价时显示接口聚合均分，零评价时显示「暂无评价」。名称、门店和日租价分层排版。确认订单页接收详情页车图，按比例展示，单张加载失败时尝试下一张。
+- 更新本版本记录。改动限于车辆详情和订单确认页，接口和数据库结构沿用原有实现。回退本次两页改动即可恢复旧行为。
+- 本地车辆接口复现零评价返回 4.8、首张车图 HTTP 200；小程序界面相关测试 188 项通过。需在 HBuilderX 中人工编译验证。
+
 ## 2026-11-08 · v2026.11.08-auto-active-rental-pricing
 
 - 变更文档：`docs/contract-sync.md`、`跨端共享业务定义.md`、`miniprogram/docs/小程序端API.md`、本 CHANGELOG。

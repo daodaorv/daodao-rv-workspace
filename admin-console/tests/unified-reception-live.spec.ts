@@ -5,6 +5,7 @@ import Page from '@/modules/customer-service/pages/UnifiedReceptionPage.vue'
 import * as api from '@/api/conversations'
 import type { AdminConversationRecord } from '@/api/types/reception'
 
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ hasPermission: () => false }) }))
 vi.mock('@/api/conversations', () => ({
   fetchAdminConversations: vi.fn(), fetchAdminConversationDetail: vi.fn(),
   replyAdminConversation: vi.fn(), updateAdminConversationInquiry: vi.fn(), closeAdminConversation: vi.fn()
@@ -17,7 +18,7 @@ let order: string[]
 const copy = <T,>(value: T): T => JSON.parse(JSON.stringify(value))
 const flush = async () => { for (let i = 0; i < 12; i++) { await Promise.resolve(); await nextTick() } }
 const record = (id: string): AdminConversationRecord => ({
-  id, subject: '会话' + id, status: 'open', createdAt: '2026-09-27T00:00:00Z', updatedAt: '2026-09-27T00:00:00Z',
+  id, source: 'wechat', replyMode: 'native', subject: '会话' + id, status: 'open', createdAt: '2026-09-27T00:00:00Z', updatedAt: '2026-09-27T00:00:00Z',
   customerIdentity: { id: 'identity-' + id, channel: 'wechat', externalId: 'openid-' + id },
   messages: [{ id: id + '-m1', conversationId: id, direction: 'inbound', authorType: 'customer', content: '初始消息' + id, metadata: {}, createdAt: '2026-09-27T00:00:00Z' }]
 })
@@ -103,7 +104,7 @@ describe('mounted Ambient Reception page', () => {
     reply.value = '回复客户'; reply.dispatchEvent(new Event('input', { bubbles: true })); await flush()
     const send = Array.from(root.querySelectorAll('button')).find(button => button.textContent === '发送微信回复')!
     send.click(); await flush()
-    expect(api.replyAdminConversation).toHaveBeenCalledWith('a', '回复客户')
+    expect(api.replyAdminConversation).toHaveBeenCalledWith('a', '回复客户', expect.any(String))
     expect(inquiry.value).toBe('草稿不丢失')
     expect(reply.value).toBe('')
   })

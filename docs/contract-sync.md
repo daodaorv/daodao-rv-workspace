@@ -1,5 +1,15 @@
 # 跨端契约现状
 
+## 2026-11-23 支付密码设置状态
+
+- `GET /api/v1/auth/payment-password/status` 需要登录，仅返回本人是否已设置支付密码，响应 `data` 为 `{ configured: boolean }`。小程序在余额支付前检查该状态，在钱包展示设置提醒，并允许用户稍后设置后继续充值。设置成功返回原页面，用户重新发起支付。
+
+## 2026-11-23 租赁取消与用户订单交易
+
+- 客户 `POST /api/v1/orders/:id/cancel` 返回 `status` 和 `cancellationRequestStatus`。已付款或已缴保证金的订单返回 `pending` 申请并暂停交付，未付款订单按现有规则取消。
+- 管理员 `POST /api/admin/v1/orders/:id/cancel` 确认取消，返回取消请求状态、`cashRefundStatus` 及租金退款明细。`POST /api/admin/v1/orders/:id/cancellation/reject` 需要驳回原因。银行原路退款确认使用 `bankRefundReference`，其余原路状态以渠道结果为准。
+- `GET /api/v1/wallet/order-transactions` 返回本人租赁交易和 `nextCursor`。订单详情回传 `paymentItems`、`refundItems` 和取消申请状态。交易金额使用元与分双字段，款项方向由 `kind` 判断，原始支付方式由 `method` 标识。余额流水保留原有接口。
+
 ## 2026-11-19 租赁异常结算更正退款
 
 - PC 售后对已执行的异常结算单独登记更正，不撤销或改写原结算。`GET /api/admin/v1/orders/incidents/resolutions/:id/corrections` 支持 `page`、`pageSize`；同路径 `POST` 接收 `amountCents`、`reason`、`idempotencyKey`。同键同内容返回原单，超出原来源可退余额或同键不同内容返回 409。
@@ -1818,3 +1828,9 @@ PC 门店新增、编辑统一使用营业时间范围选择器，按 `HH:mm-HH:
 - PC 有 `orders.amount.adjust` 权限且拥有对应门店数据范围时，通过 `POST /api/admin/v1/orders/:id/additional-charges` 提交 `amountCents` 和 `reason`。订单必须处于 `in_use`。订单详情的 `additionalCharges` 显示费用与状态。
 - 客户通过 `GET /api/v1/orders/:id/additional-charges` 查看本人订单费用。金额字段 `amount` 的单位为分。客户确认 `POST /api/v1/orders/additional-charges/:id/confirm` 后，才能用 `pay-wallet` 及支付密码付款。
 - 费用单依次进入 `pending_confirmation`、`pending_payment` 和 `paid`。付款与钱包流水在同一事务写入。原订单租金及应付金额保持原值。还有待确认或待支付费用时拒绝归档。
+
+## 2026-11-23 三渠道接待配置与客户会话
+
+PC 使用 `/api/admin/v1/reception-channels` 登记独立的渠道应用，并验证、启停配置。完整的运营参数、凭据要求和回退边界见 `docs/modules/unified-reception/CHANGELOG.md` 中的 `v2026.11.23-reception-channels`。同一应用测试、生产各自配置。
+
+小程序按平台、AppID、环境查询 `GET /api/v1/reception/entry`，按公开模式展示原生客服、站内咨询、平台工作台入口或拨号。启用支付宝工作台时返回 `alipayContact`（`tntInstId` 和 `scene`），启用抖音 IM 工作台时返回 `publicImId`；停用后不发布这些入口参数。站内历史使用 `GET /api/v1/reception/conversations` 与 `GET /api/v1/reception/conversations/:id`；创建或继续咨询使用相应 POST 接口并提供 `requestId`。后端按登录身份校验访问、订单归属和会话状态。PC 回复同样使用 `requestId` 防止重发，`source`、`replyMode`、`channelAccountId` 共同标明本次会话的来源和去向。

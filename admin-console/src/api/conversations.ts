@@ -7,10 +7,11 @@ function id(value: string) {
   return encodeURIComponent(normalized)
 }
 
-export function fetchAdminConversations(params: { status?: string; channel?: string; keyword?: string; page?: number; pageSize?: number } = {}, signal?: AbortSignal) {
+export function fetchAdminConversations(params: { status?: string; channel?: string; channelAccountId?: string; keyword?: string; page?: number; pageSize?: number } = {}, signal?: AbortSignal) {
   const query = new URLSearchParams()
   if (params.status?.trim()) query.set('status', params.status.trim())
   if (params.channel?.trim()) query.set('channel', params.channel.trim())
+  if (params.channelAccountId) query.set('channelAccountId', params.channelAccountId)
   if (params.keyword?.trim()) query.set('keyword', params.keyword.trim())
   if (params.page) query.set('page', String(params.page))
   if (params.pageSize) query.set('pageSize', String(params.pageSize))
@@ -22,11 +23,11 @@ export function fetchAdminConversationDetail(conversationId: string, signal?: Ab
   return request<AdminConversationRecord>(`/admin/v1/conversations/${id(conversationId)}`, { signal })
 }
 
-export function replyAdminConversation(conversationId: string, content: string) {
+export function replyAdminConversation(conversationId: string, content: string, requestId = crypto.randomUUID() as string) {
   const normalized = content.trim()
   if (!normalized) throw new TypeError('reply content is required')
   return request<AdminConversationMessage>(`/admin/v1/conversations/${id(conversationId)}/replies`, {
-    method: 'POST', body: JSON.stringify({ content: normalized })
+    method: 'POST', body: JSON.stringify({ content: normalized, requestId })
   })
 }
 

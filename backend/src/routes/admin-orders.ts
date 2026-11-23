@@ -8,7 +8,7 @@ import { z } from 'zod'
 import { success } from '../lib/response.js'
 import { createOrReusePickupTaskForOrder } from '../services/order-fulfillment-service.js'
 import { yuanToCents } from '../services/wallet-service.js'
-import { centsToYuan, createHttpError, ensurePcAdminUser, getAdminDataScope } from './admin-helpers.js'
+import { centsToYuan, createHttpError, ensureAdminActionPermission, ensurePcAdminUser, getAdminDataScope } from './admin-helpers.js'
 import type { AdminDataScopeContext } from './admin-helpers.js'
 import { createAdminAuditLog } from './admin-system.js'
 import { calculateOrderPricingReconciliation } from '../services/order-pricing-reconciliation.js'
@@ -16,7 +16,8 @@ import { normalizeHistoricalRentalFeeItems } from '../services/rental-value-fee-
 import { maskLicenseNo } from '../services/driver-license-ocr.js'
 import { resolvePendingRentalPayments } from '../services/online-payment-closure-service.js'
 import { guaranteeAmountFromSnapshot, RENTAL_GUARANTEE_TYPES } from '../services/rental-guarantee-service.js'
-import { cancelRentalOrder, cancelRentalOrderInTransaction } from '../services/rental-order-cancellation-service.js'
+import { cancelRentalOrder, cancelRentalOrderInTransaction, rejectRentalOrderCancellation } from '../services/rental-order-cancellation-service.js'
+import { dispatchRentalCancellationRefunds } from './finance/refunds.js'
 
 const adjustOrderAmountSchema = z.object({
   actualAmount: z.coerce.number().nonnegative().optional(),
@@ -494,6 +495,10 @@ function toAdminOrderPayload(order: AdminOrderWithRelations, includeProofs = fal
       code: order.status,
       name: statusName
     },
+    cancellationRequestStatus: order.cancellationRequestStatus,
+    cancellationRequestedAt: order.cancellationRequestedAt?.toISOString() ?? null,
+    cancellationRequestReason: order.cancellationRequestReason,
+    cancellationReviewReason: order.cancellationReviewReason,
     statusText: statusName,
     inventoryDecisionStatus: order.inventoryDecisionStatus,
     inventoryDecisionReason: order.inventoryDecisionReason,
@@ -861,7 +866,7 @@ export async function registerAdminOrderRoutes(app: FastifyInstance) {
           },
         },
         refunds: {
-          select: { refundNo: true, amount: true, status: true, reason: true, createdAt: true, succeededAt: true },
+          select: { id: true, refundNo: true, amount: true, status: true, reason: true, createdAt: true, succeededAt: true, settlementId: true, provider: true, payment: { select: { paymentMethod: true } } },
           orderBy: [{ createdAt: 'desc' }, { id: 'desc' }]
         },
         cancellationSettlement: { select: { depositAmount: true, rateRefundableFeeAmount: true, cashRefundAmount: true, benefitRefundAmount: true, benefitRefundStatus: true, cashRefundStatus: true, settlementStatus: true } },
@@ -1121,9 +1126,39 @@ export async function registerAdminOrderRoutes(app: FastifyInstance) {
     }
     const unifiedCancellation = await cancelRentalOrder(app.prisma, {
       orderId: order.id, actorId: request.user.sub, reason: body.reason || '管理端取消租赁订单', source: 'admin',
+      authorizeRefund: () => ensureAdminActionPermission(app, request, 'finance.refunds.review'),
       ...(scope.type === 'platform' ? {} : { adminStoreId: scope.storeId ?? null })
     })
-    return success({ success: true, orderNo: order.orderNo, status: unifiedCancellation.order.status })
+    const settlement = unifiedCancellation.settlement
+    const dispatch = settlement && settlement.cashRefundAmount > 0
+      ? await dispatchRentalCancellationRefunds(app, settlement.id, { id: request.user.sub, phone: request.user.phone })
+      : { refunds: [] }
+    const currentSettlement = settlement && await app.prisma.orderCancellationSettlement.findUniqueOrThrow({
+      where: { id: settlement.id }, select: { cashRefundStatus: true }
+    })
+    return success({
+      success: true, orderNo: order.orderNo, status: unifiedCancellation.order.status,
+      cancellationRequestStatus: unifiedCancellation.order.cancellationRequestStatus,
+      cashRefundStatus: currentSettlement?.cashRefundStatus ?? null,
+      refunds: dispatch.refunds
+    })
+  })
+
+  app.post('/v1/orders/:id/cancellation/reject', { preHandler: [app.authenticate] }, async request => {
+    ensurePcAdminUser(request)
+    const { id } = request.params as { id: string }
+    const { reason } = z.object({ reason: z.string().trim().min(1).max(300) }).strict().parse(request.body)
+    const scope = await getAdminDataScope(app, request)
+    const order = await app.prisma.order.findFirst({
+      where: applyAdminOrderDataScope({ OR: [{ id }, { orderNo: id }] }, scope),
+      select: { id: true }
+    })
+    if (!order) throw createHttpError(404, '订单不存在')
+    const updated = await rejectRentalOrderCancellation(app.prisma, {
+      orderId: order.id, actorId: request.user.sub, reason,
+      ...(scope.type === 'platform' ? {} : { adminStoreId: scope.storeId ?? null })
+    })
+    return success({ status: updated.status, cancellationRequestStatus: updated.cancellationRequestStatus })
   })
 
   app.delete('/v1/orders/:id', { preHandler: [app.authenticate] }, async (_request, reply) => {
@@ -1394,6 +1429,7 @@ export async function registerAdminOrderRoutes(app: FastifyInstance) {
         throw createHttpError(404, '订单不存在')
       }
 
+      if (order.cancellationRequestStatus === 'pending') throw createHttpError(409, '取消申请待审核，暂不能指派取车任务')
       if (order.status !== 'ready') {
         throw createHttpError(409, '只有待取车订单可以指派执行车辆和人员')
       }

@@ -41,6 +41,10 @@ export interface PaymentSummary {
 }
 
 export interface RefundSummaryItem {
+  id?: string
+  settlementId?: string | null
+  provider?: string | null
+  payment?: { paymentMethod: string }
   refundNo: string
   amount: number
   status: string
@@ -95,6 +99,10 @@ export interface TransferProofRecord {
 }
 
 export interface OrderRecord {
+  cancellationRequestStatus?: 'pending' | 'approved' | 'rejected' | null
+  cancellationRequestedAt?: string | null
+  cancellationRequestReason?: string | null
+  cancellationReviewReason?: string | null
   additionalCharges?: Array<{
     id: string
     amount: number

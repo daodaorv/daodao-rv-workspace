@@ -9,7 +9,62 @@ import { createBusinessHttpError } from '../lib/http-error.js'
 
 const refundNo = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 10)
 export type RentalCancellationSource = 'customer' | 'admin' | 'timeout' | 'contract_refusal' | 'pickup_refusal' | 'inventory_refusal'
-type RentalCancellationInput = { orderId: string; actorId: string; reason: string; source: RentalCancellationSource; allowStatuses?: string[]; adminStoreId?: string | null; now?: Date }
+type RentalCancellationInput = { orderId: string; actorId: string; reason: string; source: RentalCancellationSource; allowStatuses?: string[]; adminStoreId?: string | null; now?: Date; authorizeRefund?: () => Promise<void> }
+const cancellableStatuses = ['pending', 'paid', 'confirmed', 'ready']
+const openRefundStatuses = ['pending', 'approved', 'submitting', 'processing']
+
+export async function requestRentalOrderCancellation(db: PrismaClient, input: { orderId: string; actorId: string; reason: string }) {
+  return db.$transaction(async tx => {
+    await tx.$queryRaw`SELECT id FROM \`Order\` WHERE id = ${input.orderId} FOR UPDATE`
+    const order = await tx.order.findUnique({
+      where: { id: input.orderId },
+      include: { payments: { where: { status: 'success' }, take: 1, select: { id: true } } }
+    })
+    if (!order || order.accountId !== input.actorId) throw createBusinessHttpError(404, '订单不存在')
+    if (order.status === 'cancelled' || order.cancellationRequestStatus === 'pending') return order
+    if (!cancellableStatuses.includes(order.status)) throw createBusinessHttpError(409, '当前订单状态不可取消')
+    const paidGuarantee = await tx.orderGuaranteeLedger.findFirst({
+      where: { orderId: order.id, status: 'frozen' }, select: { id: true }
+    })
+    if (!order.payments.length && !paidGuarantee) {
+      return (await cancelRentalOrderInTransaction(tx, { ...input, source: 'customer' })).order
+    }
+    const requestedOrder = await tx.order.update({
+      where: { id: order.id },
+      data: {
+        cancellationRequestStatus: 'pending', cancellationRequestedAt: new Date(), cancellationRequestReason: input.reason,
+        cancellationReviewedAt: null, cancellationReviewedById: null, cancellationReviewReason: null
+      }
+    })
+    await tx.orderStatusLog.create({ data: { orderId: order.id, status: order.status, message: '客户申请取消订单，等待审核' } })
+    return requestedOrder
+  })
+}
+
+export async function rejectRentalOrderCancellation(
+  db: PrismaClient,
+  input: { orderId: string; actorId: string; reason: string; adminStoreId?: string | null }
+) {
+  return db.$transaction(async tx => {
+    await tx.$queryRaw`SELECT id FROM \`Order\` WHERE id = ${input.orderId} FOR UPDATE`
+    const order = await tx.order.findUnique({ where: { id: input.orderId } })
+    if (!order || (input.adminStoreId !== undefined && (!input.adminStoreId || ![order.pickupStoreId, order.returnStoreId].includes(input.adminStoreId)))) {
+      throw createBusinessHttpError(404, '订单不存在')
+    }
+    if (order.cancellationRequestStatus !== 'pending' || !cancellableStatuses.includes(order.status)) {
+      throw createBusinessHttpError(409, '订单没有待审核的取消申请')
+    }
+    const rejected = await tx.order.update({
+      where: { id: order.id },
+      data: {
+        cancellationRequestStatus: 'rejected', cancellationReviewedAt: new Date(),
+        cancellationReviewedById: input.actorId, cancellationReviewReason: input.reason
+      }
+    })
+    await tx.orderStatusLog.create({ data: { orderId: order.id, status: order.status, message: '取消申请未通过，订单继续履约' } })
+    return rejected
+  })
+}
 
 export async function cancelRentalOrder(
   db: PrismaClient,
@@ -19,7 +74,7 @@ export async function cancelRentalOrder(
 }
 
 export async function cancelRentalOrderInTransaction(tx: Prisma.TransactionClient, input: RentalCancellationInput) {
-  const allowStatuses = input.allowStatuses ?? ['pending', 'paid', 'confirmed', 'ready']
+  const allowStatuses = input.allowStatuses ?? cancellableStatuses
     await tx.$queryRaw`SELECT id FROM \`Order\` WHERE id = ${input.orderId} FOR UPDATE`
     const order = await tx.order.findUnique({ where: { id: input.orderId }, include: { payments: { where: { status: 'success' }, include: { refunds: true } } } })
     if (!order) throw createBusinessHttpError(404, '订单不存在')
@@ -27,14 +82,25 @@ export async function cancelRentalOrderInTransaction(tx: Prisma.TransactionClien
       throw createBusinessHttpError(404, '订单不存在')
     }
     const existing = await tx.orderCancellationSettlement.findUnique({ where: { orderId: order.id }, include: { benefitRefunds: true, paymentRefunds: true } })
-    if (existing) return { order, settlement: existing, created: false }
+    if (existing) {
+      if (existing.cashRefundAmount > 0) await input.authorizeRefund?.()
+      return { order, settlement: existing, created: false }
+    }
     if (order.status === 'cancelled') return { order, settlement: null, created: false }
     if (!allowStatuses.includes(order.status)) throw createBusinessHttpError(409, '当前订单状态不可取消')
     const now = input.now ?? new Date()
+    if (input.authorizeRefund && (order.payments.length || await tx.orderGuaranteeLedger.findFirst({
+      where: { orderId: order.id, status: 'frozen' }, select: { id: true }
+    }))) {
+      await input.authorizeRefund()
+    }
+    const openStandaloneRefund = order.payments.some(payment => payment.refunds.some(refund =>
+      refund.settlementId === null && openRefundStatuses.includes(refund.status)))
+    if (openStandaloneRefund) throw createBusinessHttpError(409, '订单存在尚未完成的独立退款，请先核对原退款')
     const snapshot = order.pricingSnapshot && typeof order.pricingSnapshot === 'object' && !Array.isArray(order.pricingSnapshot) ? order.pricingSnapshot as { couponDiscount?: number; couponDiscountCents?: number; dailyRentalRedeemedDays?: number; membershipBenefits?: Array<{ entitlementId?: string; quantity?: number; amountCents?: number; state?: 'reserved'|'consumed'|'released' }> } : null
     const membershipBenefits = (snapshot?.membershipBenefits ?? []).filter(benefit => benefit.entitlementId && benefit.quantity && benefit.state !== 'released')
     const refundable = await Promise.all(order.payments.map(async payment => {
-      const reserved = await tx.paymentRefund.aggregate({ where: { paymentId: payment.id, status: { in: ['pending', 'approved', 'processing', 'succeeded'] } }, _sum: { amount: true } })
+      const reserved = await tx.paymentRefund.aggregate({ where: { paymentId: payment.id, status: { in: [...openRefundStatuses, 'succeeded'] } }, _sum: { amount: true } })
       return { payment, amount: Math.max(0, payment.amount - (reserved._sum.amount ?? 0)) }
     }))
     const paidAmountCents = refundable.reduce((sum, item) => sum + item.amount, 0)
@@ -55,8 +121,25 @@ export async function cancelRentalOrderInTransaction(tx: Prisma.TransactionClien
       idempotencyKey: `rental-cancel:${order.id}`
     } }) : null
     const cancelledOrder = await tx.order.update({ where: { id: order.id }, data: { status: 'cancelled', inventoryDecisionStatus: 'rejected', inventoryDecisionReason: input.reason,
+      ...(order.cancellationRequestStatus === 'pending' ? {
+        cancellationRequestStatus: 'approved', cancellationReviewedAt: now,
+        cancellationReviewedById: input.actorId, cancellationReviewReason: input.reason
+      } : {}),
       ...(input.source === 'inventory_refusal' ? { inventoryDecisionAt: now, inventoryDecisionById: input.actorId } : {}) } })
     await tx.vehicleLock.updateMany({ where: { orderNo: order.orderNo, releasedAt: null }, data: { releasedAt: now } })
+    await tx.$executeRaw`
+      UPDATE \`Vehicle\` AS vehicle
+      SET vehicle.status = 'available', vehicle.updatedAt = ${now}
+      WHERE vehicle.id = ${order.vehicleId} AND vehicle.status = 'rented'
+        AND NOT EXISTS (
+          SELECT 1 FROM \`Order\` AS rental
+          WHERE rental.vehicleId = vehicle.id AND rental.status NOT IN ('cancelled', 'refunded', 'completed')
+        )
+        AND NOT EXISTS (
+          SELECT 1 FROM \`VehicleLock\` AS occupancy
+          WHERE occupancy.vehicleId = vehicle.id AND occupancy.releasedAt IS NULL
+        )
+    `
     const cancelledPickupTasks = await cancelOpenPickupTasksForOrder(tx, { orderId: order.id, operatorId: input.actorId, note: input.reason })
     await queueCancelledOrderGuaranteeRefunds(tx, order.id)
     if (order.couponId) {

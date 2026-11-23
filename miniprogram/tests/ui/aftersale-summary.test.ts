@@ -89,7 +89,7 @@ test('prevents starting incident payments at the exact deadline', () => {
   assert.equal(canStartIncidentPayment('settled_pending_payment', { status: 'paid', expiresAt }, deadline - 1), false)
   assert.equal(canStartIncidentPayment('settled_pending_payment', { status: 'pending', expiresAt: 'invalid' }, deadline), false)
   for (const status of ['pending', 'in_use', 'completed', 'cancelled', 'refunded', 'unknown_status', undefined]) {
-    assert.equal(canStartIncidentPayment(status, { status: 'pending', expiresAt }, deadline - 1), false, status)
+    assert.equal(canStartIncidentPayment(status, { status: 'pending', expiresAt }, deadline - 1), false, String(status))
   }
 })
 

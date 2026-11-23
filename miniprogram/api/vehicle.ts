@@ -2,7 +2,7 @@
  * 车辆相关API接口
  */
 
-import { get, post } from '@/utils/request';
+import { get, post, put } from '@/utils/request';
 
 /**
  * 查询可用房车
@@ -56,15 +56,36 @@ export function getVehiclePricingCalendar(id: string, startDate: string, endDate
 /**
  * 收藏房车
  */
-export function favoriteVehicle(id: string) {
-    return post<any>(`/v1/vehicles/${id}/favorite`, {}).then((response) => response.data);
+export interface FavoriteState {
+    vehicleId: string;
+    favorited: boolean;
 }
 
-/**
- * 获取收藏列表
- */
-export function getFavoriteVehicles(params?: { page?: number; limit?: number }) {
-    return get<any>('/v1/vehicles/favorites', params).then((response) => response.data);
+export interface FavoriteRecord {
+    vehicleId: string;
+    favoritedAt: string;
+    vehicle: {
+        name: string;
+        image: string;
+        type: string;
+        transmission: string;
+        seats: number;
+        price: number | null;
+        tags: string[];
+    } | null;
+}
+
+export function getVehicleFavorite(id: string) {
+    return get<FavoriteState>(`/v1/vehicles/${encodeURIComponent(id)}/favorite`).then(response => response.data);
+}
+
+export function setVehicleFavorite(id: string, favorited: boolean) {
+    return put<FavoriteState>(`/v1/vehicles/${encodeURIComponent(id)}/favorite`, { favorited }).then(response => response.data);
+}
+
+export function getFavoriteVehicles(params: { page: number; pageSize: number }) {
+    return get<{ list: FavoriteRecord[]; total: number; page: number; pageSize: number }>('/v1/vehicles/favorites', params)
+        .then(response => response.data);
 }
 
 /**
@@ -91,7 +112,8 @@ export const vehicleApi = {
     getVehicles,
     getVehicleDetail,
     getVehiclePricingCalendar,
-    favoriteVehicle,
+    getVehicleFavorite,
+    setVehicleFavorite,
     getFavoriteVehicles,
     lockVehicle,
     unlockVehicle

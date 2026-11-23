@@ -87,6 +87,13 @@ export function sendCode(phone: string, type: 'login' | 'register' | 'bind' | 'r
 	return post('/v1/auth/send-code', { phone, type })
 }
 
+export function getPaymentPasswordStatus(): Promise<boolean> {
+	return get<{ configured: boolean }>('/v1/auth/payment-password/status').then(({ data }) => {
+		if (typeof data?.configured !== 'boolean') throw new Error('无法确认支付密码状态，请稍后重试')
+		return data.configured
+	})
+}
+
 export function resetPaymentPassword(data: { phone: string; code: string; newPassword: string }) {
 	return post('/v1/auth/payment-password/reset', data)
 }

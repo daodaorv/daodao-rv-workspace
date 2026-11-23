@@ -180,7 +180,43 @@ model CustomerIdentity {
   @@index([phone, createdAt])
 }
 
+model ReceptionChannelAccount {
+  id String @id @default(cuid())
+  channel String @db.VarChar(20)
+  appId String @db.VarChar(100)
+  environment String @db.VarChar(20)
+  displayName String @db.VarChar(100)
+  mode String @db.VarChar(20)
+  entryLabel String @default("联系客服")
+  hotline String @default("")
+  serviceHours String @default("")
+  unavailableText String @default("在线客服暂不可用")
+  platformProduct String @default("")
+  platformAccount String @default("")
+  reuseAppSecret Boolean @default(false)
+  encryptedAppSecret String? @db.Text
+  encryptedToken String? @db.Text
+  enabled Boolean @default(false)
+  version Int @default(1)
+  verifiedAt DateTime?
+  callbackVerifiedAt DateTime?
+  lastInboundAt DateTime?
+  lastOutboundAt DateTime?
+  deliveredAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  conversations Conversation[]
+
+  @@unique([channel, appId, environment])
+}
+
 model Conversation {
+  source String @default("unknown")
+  replyMode String @default("internal")
+  channelAccountId String?
+  channelAccount ReceptionChannelAccount? @relation(fields: [channelAccountId], references: [id], onDelete: Restrict)
+  businessContext Json?
+  customerReadAt DateTime?
   id                 String                @id @default(cuid())
   customerIdentityId String
   linkedOrderId      String?
@@ -1473,6 +1509,12 @@ model Order {
   pricingSnapshot           Json?
   vehicleCostSnapshot       Json?
   cancellationSettlement    OrderCancellationSettlement?
+  cancellationRequestStatus String?                               @db.VarChar(20)
+  cancellationRequestedAt   DateTime?
+  cancellationRequestReason String?                               @db.VarChar(300)
+  cancellationReviewedAt    DateTime?
+  cancellationReviewedById  String?                               @db.VarChar(191)
+  cancellationReviewReason  String?                               @db.VarChar(300)
   id                        String                                @id @default(cuid())
   orderNo                   String                                @unique
   accountId                 String

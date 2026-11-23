@@ -723,6 +723,10 @@ async function updateTaskStatusForActor(
   const now = new Date()
 
   const updatedTask = await prisma.$transaction(async (tx) => {
+    if (task.orderId && task.taskType === 'pickup' && body.status !== 'cancelled') {
+      const [order] = await tx.$queryRaw<Array<{ cancellationRequestStatus: string | null }>>`SELECT cancellationRequestStatus FROM \`Order\` WHERE id = ${task.orderId} FOR UPDATE`
+      if (order?.cancellationRequestStatus === 'pending') throw createHttpError(409, '取消申请待审核，暂不能推进取车任务')
+    }
     await tx.$queryRaw`SELECT \`id\` FROM \`FulfillmentTask\` WHERE \`id\` = ${task.id} FOR UPDATE`
     const currentTask = await tx.fulfillmentTask.findUniqueOrThrow({ where: { id: task.id } })
     if (currentTask.status !== task.status || currentTask.assigneeId !== task.assigneeId) throw createHttpError(409, '任务已更新，请刷新后重试')

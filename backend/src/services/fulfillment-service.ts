@@ -669,8 +669,9 @@ export async function syncFulfillmentOrderAfterTaskCompletion(
 
   if (orderTask.taskType === 'pickup' && orderTask.order.status !== 'in_use') {
     const order = orderTask.order
-    const current = await tx.$queryRaw<Array<{ status: string }>>`SELECT status FROM \`Order\` WHERE id = ${order.id} FOR UPDATE`
+    const current = await tx.$queryRaw<Array<{ status: string; cancellationRequestStatus: string | null }>>`SELECT status, cancellationRequestStatus FROM \`Order\` WHERE id = ${order.id} FOR UPDATE`
     if (current[0]?.status !== 'ready') throw createServiceError(409, '订单当前不处于待取车状态，不能交车')
+    if (current[0].cancellationRequestStatus === 'pending') throw createServiceError(409, '取消申请待审核，暂不能交车')
     const contract = await tx.electronicContract.findFirst({
       where: { businessType: 'rental', businessId: order.id },
       orderBy: [{ createdAt: 'desc' }, { version: 'desc' }],

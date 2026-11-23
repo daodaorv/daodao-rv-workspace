@@ -1,5 +1,17 @@
 # 小程序端 API
 
+## 2026-11-23 分享、访问和租赁下单归因
+
+| 接口 | 输入和用途 |
+| --- | --- |
+| `GET /api/v1/share/capabilities` | 返回 `poster` 和 `link` 两个可用状态。仅微信构建显示已启用的操作。 |
+| `POST /api/v1/share/record` | 登录后在原生卡片分享动作中提交 `scene`、`businessId` 和 `method=mini_program`。返回服务端签发的记录 ID，作为票据。 |
+| `POST /api/v1/share/link` | 登录后提交 `scene` 和 `businessId`，返回微信签发的 `url`。未开通返回 503。 |
+| `POST /api/v1/share/poster` | 登录后提交业务场景、业务标识、标题和尺寸，后台校验公开资源并生成海报，返回 `posterUrl` 与小程序码地址。 |
+| `POST /api/v1/share/view` | 提交服务端票据 `ticket` 和设备访客标记 `visitor`。有效票据返回 `page`、`scene`、`businessId`，按账号或访客标记去重。已过期或已下架时提示重新选择车辆。 |
+| `POST /api/v1/orders` | 普通租赁订单可附 `shareTicket`。相同车辆、非本人且有效的票据随订单入事务，保存来源并增加创建订单转化。支付及完成仍按各自的订单业务状态统计。 |
+
+
 ## 租赁驾驶证 OCR（2026-11-08）
 
 - 驾驶证识别：`POST /api/v1/driver-license/ocr` 接收 `{ frontAssetId, backAssetId }`，返回 `{ ocrToken, name, maskedNumber, carClass, validTo }`。由后端读取当前账号私有图片并调用微信接口；正反面均须小于 2 MB。`validTo` 为 `YYYY-MM-DD` 或 `长期`。该接口识别实体证件照片；12123 电子驾驶证截图不能凭 OCR 证明证件实时有效，当前页面尚无电子证照核验入口。
@@ -78,8 +90,9 @@
 
 - `GET /api/v1/vehicles?storeId=<门店ID>&startDate=YYYY-MM-DD&endDate=YYYY-MM-DD&page=1&pageSize=20`：只返回已发布、资产有效、运营可用且日期区间无运营日历冲突的车辆；响应 `data.list[]` 包含 `id/name/image/images/gallery/equipment/features/services/richContent/specifications/insurance/storeId/storeName/brandName/modelName/rentalPricing`，并返回 `total/page/pageSize`。
 - `GET /api/v1/vehicles/{publicCode}`：读取同一公开档案的详情；未发布、下线、资产停用或运营不可用的车辆按不存在处理。
-- `POST /api/v1/vehicles/{publicCode}/favorite`：当前登录客户切换收藏状态，响应 `data.vehicleId` 和 `data.favorited`；只能操作本人身份可见的公开车辆。
-- `GET /api/v1/vehicles/favorites?page=1&pageSize=20`：读取当前登录客户收藏的公开车辆列表。
+- `GET /api/v1/vehicles/{vehicleId}/favorite` 按登录账号读取 `data.vehicleId` 和 `data.favorited`。
+- `PUT /api/v1/vehicles/{vehicleId}/favorite` 提交布尔值 `favorited`，重复提交同一值返回同一状态。添加时校验车辆可租、开放租赁且车型启用，取消时可清理已下架车辆。
+- `GET /api/v1/vehicles/favorites?page=1&pageSize=20` 按收藏时间倒序列出本人记录，已不可预订的车辆返回 `vehicle: null`，保留 `vehicleId` 供取消。
 - `POST /api/v1/vehicles/lock`：提交 `{vehicleId:'vehicle-5',orderNo,startDate,endDate}`，按运营日历和有效库存锁定检查后创建 15 分钟库存锁；响应 `data.lockId/expiresAt`。`vehicleId` 同时接受公开编号和数字 ID，但小程序必须优先传公开编号。
 - `POST /api/v1/vehicles/unlock`：提交 `{lockId}`，仅锁定所属客户可以释放仍有效的锁；响应 `data.unlocked/unlockedAt`。
 

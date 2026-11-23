@@ -237,7 +237,7 @@ import { shareApi } from '@/api/share'
 import { shareRewardRules } from '@/config/share-config'
 import { savePosterToAlbum } from '@/utils/poster'
 import { logger } from '@/utils/logger'
-import { requireLogin, isLoggedIn, buildRedirectUrl, getCurrentUser } from '@/utils/auth'
+import { requireLogin, isLoggedIn, buildRedirectUrl } from '@/utils/auth'
 import InviteSheet from '@/components/share/InviteSheet.vue'
 import PosterPreview from '@/components/share/PosterPreview.vue'
 
@@ -281,7 +281,7 @@ const {
   showInviteSheet,
   openInviteSheet,
   generateInviteCode
-} = useInvite(getCurrentUser()?.id || 'guest')
+} = useInvite()
 
 const createEmptyInviteStats = (): InviteStats => ({
   totalInvites: 0,
@@ -396,7 +396,7 @@ const handleGeneratePoster = async () => {
     const response = await shareApi.generatePoster({
       scene: ShareScene.INVITE,
       businessId: currentInviteCode,
-      page: '/pages/index/index',
+      page: '/pages/auth/register',
       title: posterTemplate.value.title || fallbackPosterTemplate.title,
       subtitle: posterTemplate.value.subtitle || fallbackPosterTemplate.subtitle,
       imageUrl: resolveRemoteImageUrl(posterTemplate.value.image || fallbackPosterTemplate.image),

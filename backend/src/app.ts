@@ -28,6 +28,8 @@ import { registerOpsServiceWorkOrderRoutes } from './routes/ops-service-work-ord
 import { registerOpsMallRoutes } from './routes/ops-mall.js'
 import { registerAdminFinanceRoutes } from './routes/admin-finance.js'
 import { registerAdminHelpRoutes } from './routes/admin-help.js'
+import { registerAdminReceptionChannels } from './routes/admin-reception-channels.js'
+import { registerCustomerReception } from './routes/v1/reception.js'
 import { registerAdminConversationRoutes } from './routes/admin-conversations.js'
 import { registerWechatCustomerMessageRoutes } from './routes/wechat-customer-message.js'
 import { registerAdminMarketingShareInviteRoutes } from './routes/admin-marketing-share-invite.js'
@@ -170,6 +172,7 @@ export async function buildApp(config: AppConfig) {
     await registerDriverLicenseOcrRoutes(instance)
     await registerAddressRoutes(instance)
     await registerVehicleRoutes(instance)
+    await registerCustomerReception(instance)
     await registerCouponRoutes(instance)
     await registerWalletRoutes(instance)
     await registerBusinessPaymentRoutes(instance)
@@ -225,6 +228,7 @@ export async function buildApp(config: AppConfig) {
     await registerAdminCouponRoutes(instance)
     await registerAdminHelpRoutes(instance)
     await registerAdminConversationRoutes(instance)
+    await registerAdminReceptionChannels(instance)
     await registerAdminMarketingShareInviteRoutes(instance)
     await registerAdminNotificationRoutes(instance)
     await registerAdminMembershipRoutes(instance)

@@ -83,6 +83,7 @@
 </template>
 
 <script setup lang="ts">
+import { callService } from '@/api/reception'
 import { API_BASE_URL } from '@/config/api'
 import { logger } from '@/utils/logger';
 import { ref, computed } from 'vue'
@@ -165,13 +166,7 @@ const viewArticle = (id: string) => {
 }
 
 // 联系客服
-const contactService = () => {
-	uni.showModal({
-		title: '联系客服',
-		content: '客服电话：400-123-4567\n工作时间：9:00-18:00',
-		showCancel: false
-	})
-}
+const contactService = callService
 
 // 加载文章详情
 const loadArticle = async () => {

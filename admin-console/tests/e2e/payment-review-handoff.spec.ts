@@ -737,7 +737,8 @@ test('approval handoff redirects into order detail execution assign mode', async
       uiArchived = scenario.archived
       await page.reload()
       const trigger = page.getByRole('button', { name: scenario.title, exact: true })
-      const dialog = page.locator('.el-message-box').filter({ has: page.getByText(scenario.title, { exact: true }) })
+      const dialogTitle = scenario.title === '取消订单' ? '确认取消并处理退款' : scenario.title
+      const dialog = page.locator('.el-message-box').filter({ has: page.getByText(dialogTitle, { exact: true }) })
       await expect(trigger).toBeEnabled()
       await trigger.scrollIntoViewIfNeeded()
       await trigger.focus()

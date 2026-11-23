@@ -34,6 +34,7 @@ async function resetFixture() {
   await prisma.conversation.create({
     data: {
       id: CONVERSATION_ID,
+      source:'manual',
       customerIdentityId: IDENTITY_ID,
       subject: '咨询租车行程',
       lastMessageAt: new Date('2026-09-25T01:00:00.000Z'),
@@ -80,7 +81,7 @@ describe('unified reception conversation contract', () => {
   it('replies, upserts inquiry, writes audit records, closes idempotently, and blocks later replies', async () => {
     const headers = { authorization: `Bearer ${adminToken}` }
     const reply = await app.inject({
-      method: 'POST', url: `/api/admin/v1/conversations/${CONVERSATION_ID}/replies`, headers, payload: { content: '您好，请提供出发城市和日期。' }
+      method: 'POST', url: `/api/admin/v1/conversations/${CONVERSATION_ID}/replies`, headers, payload: { requestId: 'test-request-60a8597dff0c8bf763d04f9b51fa53d157ce5e02548c65e5671f3002', content: '您好，请提供出发城市和日期。' }
     })
     expect(reply.statusCode).toBe(200)
     expect(reply.json().data).toMatchObject({ direction: 'outbound', authorType: 'admin' })
@@ -101,7 +102,7 @@ describe('unified reception conversation contract', () => {
     expect(closeAgain.statusCode).toBe(200)
 
     const blockedReply = await app.inject({
-      method: 'POST', url: `/api/admin/v1/conversations/${CONVERSATION_ID}/replies`, headers, payload: { content: '不应写入' }
+      method: 'POST', url: `/api/admin/v1/conversations/${CONVERSATION_ID}/replies`, headers, payload: { requestId: 'test-request-4e0d5e9451995165', content: '不应写入' }
     })
     expect(blockedReply.statusCode).toBe(409)
 

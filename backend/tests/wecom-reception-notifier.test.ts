@@ -85,7 +85,7 @@ describe('WeCom reception notification', () => {
     const tx = {
       $executeRaw: vi.fn(),
       customerIdentity: { upsert: vi.fn(async () => ({ id: 'identity1' })) },
-      conversation: { findFirst: vi.fn(async () => ({ id: 'c1' })), update: vi.fn() },
+      conversation: { findFirst: vi.fn(async () => ({ id: 'c1' })), updateMany: vi.fn(async () => ({ count: 1 })) },
       conversationMessage: {
         findUnique: vi.fn(async () => stored),
         create: vi.fn(async () => ({ id: 'm1', content: notice.content, createdAt: notice.createdAt }))

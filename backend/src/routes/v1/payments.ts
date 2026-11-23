@@ -239,23 +239,27 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
     if ('split' in resolvedPayment && resolvedPayment.split) {
       const walletPart = resolvedPayment.split.find(item => item.method === 'balance')!
       const channelPart = resolvedPayment.split.find(item => item.method !== 'balance')!
-      let walletDeducted = false
+      let balancePaymentId: string | undefined
       try {
-        await prisma.$transaction(async tx => {
+        balancePaymentId = await prisma.$transaction(async tx => {
           const currentOrder = await assertRentalPrimaryPaymentAllowed(tx, orderResult.order.id)
           if (currentOrder.actualAmount !== resolvedPayment.amountCents) throw new Error('订单金额已变化，请刷新后付款')
           if (await tx.payment.findFirst({ where: { orderId: orderResult.order.id, status: { in: ['pending', 'success'] } } })) throw new Error('已有支付单处理中，请先确认原支付结果')
-          await applyWalletOrderPayment(tx, { accountId: orderResult.order.accountId, orderId: orderResult.order.id, orderNo: orderResult.order.orderNo, amount: walletPart.amountCents })
-          await tx.payment.create({ data: { paymentNo: generatePaymentNo(), orderId: orderResult.order.id, orderNo: orderResult.order.orderNo, paymentMethod: 'balance', amount: walletPart.amountCents, status: 'success', paidAt: new Date() } })
+          const balancePayment = await tx.payment.create({ data: { paymentNo: generatePaymentNo(), orderId: orderResult.order.id, orderNo: orderResult.order.orderNo, paymentMethod: 'balance', amount: walletPart.amountCents, status: 'success', paidAt: new Date() } })
+          await applyWalletOrderPayment(tx, { accountId: orderResult.order.accountId, orderId: orderResult.order.id, orderNo: orderResult.order.orderNo, amount: walletPart.amountCents, paymentId: balancePayment.id })
+          return balancePayment.id
         })
-        walletDeducted = true
         const onlinePayment = await createOnlinePayment({ business: 'order', businessId: orderResult.order.id, accountId: request.user.sub, provider: channelPart.method as 'wechat' | 'alipay', authCode: body.authCode, amountCents: channelPart.amountCents })
         return success({ balanceAmount: centsToYuan(walletPart.amountCents), channelPayment: toPaymentPayload(onlinePayment) })
       } catch (error) {
-        if (walletDeducted) await prisma.$transaction(async tx => {
+        if (balancePaymentId) await prisma.$transaction(async tx => {
           await lockPaymentBusiness(tx, 'order', orderResult.order.id)
+          const order = await tx.order.findUniqueOrThrow({ where: { id: orderResult.order.id }, select: { status: true } })
+          if (order.status === 'cancelled') return
           if (await tx.payment.count({ where: { orderId: orderResult.order.id, paymentMethod: { in: ['wechat', 'alipay'] }, status: { in: ['pending', 'success'] } } })) return
-          await tx.payment.updateMany({ where: { orderId: orderResult.order.id, paymentMethod: 'balance', status: 'success', amount: walletPart.amountCents }, data: { status: 'refunded' } })
+          if (await tx.paymentRefund.count({ where: { paymentId: balancePaymentId } })) return
+          const reversed = await tx.payment.updateMany({ where: { id: balancePaymentId, status: 'success' }, data: { status: 'refunded' } })
+          if (!reversed.count) return
           await refundWalletOrderPayment(tx, { accountId: orderResult.order.accountId, orderId: orderResult.order.id, orderNo: orderResult.order.orderNo, amount: walletPart.amountCents })
         }).catch(() => undefined)
         return reply.status(400).send({ code: 400, message: error instanceof Error ? error.message : '组合支付失败', data: null })
@@ -271,13 +275,6 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
           const activePayment = await tx.payment.findFirst({ where: { orderId: orderResult.order.id, status: { in: ['pending', 'success'] } } })
           if (activePayment) throw new Error('已有支付单处理中，请先确认原支付结果')
 
-          await applyWalletOrderPayment(tx, {
-            accountId: orderResult.order.accountId,
-            orderId: orderResult.order.id,
-            orderNo: orderResult.order.orderNo,
-            amount: orderResult.order.actualAmount
-          })
-
           const createdPayment = await tx.payment.create({
             data: {
               paymentNo: generatePaymentNo(),
@@ -288,6 +285,13 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
               status: 'success',
               paidAt: new Date()
             }
+          })
+          await applyWalletOrderPayment(tx, {
+            accountId: orderResult.order.accountId,
+            orderId: orderResult.order.id,
+            orderNo: orderResult.order.orderNo,
+            amount: orderResult.order.actualAmount,
+            paymentId: createdPayment.id
           })
 
           const progression = await progressRentalPayment(tx, orderResult.order.id)

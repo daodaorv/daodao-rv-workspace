@@ -1,5 +1,10 @@
 # 认证模块变更记录
 
+## 2026-11-23 · v2026.11.23-mini-http-session
+
+- 小程序公共请求层 `miniprogram/utils/request.ts` 统一处理成功和失败回调中的 HTTP 响应。支付宝收藏读取返回 401 时保留服务端提示，只有请求携带当前登录令牌才清理会话。真实网络超时沿用本地离线冷却。
+- `node --test miniprogram/tests/unit/request-auth-session.test.ts` 通过 7 项，覆盖两种状态字段、迟到与匿名请求、业务错误、超时和账号不存在。回退范围为公共请求层和对应测试，无数据库和 API 契约变更。
+
 ## 2026-10-12 · remove-unregistered-auth-implementation
 
 - 版本/日期：`2026.10.12-remove-unregistered-auth-implementation-v1`，2026-10-12。

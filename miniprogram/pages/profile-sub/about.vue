@@ -13,7 +13,7 @@
       </view>
       <view class="info-item">
         <text class="label">客服电话</text>
-        <text class="value">400-123-4567</text>
+        <text class="value">{{ hotline || '暂无客服电话' }}</text>
       </view>
       <view class="info-item">
         <text class="label">微信公众号</text>
@@ -28,6 +28,10 @@
 </template>
 
 <script setup lang="ts">
+import { ref, onMounted } from 'vue'
+import { receptionEntry } from '@/api/reception'
+const hotline = ref('')
+onMounted(() => { void receptionEntry().then(entry => { hotline.value = entry.hotline || '' }).catch(() => {}) })
 import { APP_VERSION } from '@/utils/app-version'
 </script>
 

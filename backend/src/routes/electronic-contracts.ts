@@ -279,6 +279,7 @@ export async function registerElectronicContractOpsRoutes(app: FastifyInstance) 
     if (req.user.userType !== 'mobile_admin') throw createHttpError(403, '需要现场员工权限')
     const task = await app.prisma.fulfillmentTask.findFirst({ where: { id: (req.params as { id: string }).id, assigneeId: req.user.sub }, include: { order: { include: { vehicle: true } } } })
     if (!task || !task.order) throw createHttpError(404, '任务不存在或未分配给当前员工')
+    if (task.order.cancellationRequestStatus === 'pending') throw createHttpError(409, '取消申请待审核，暂不能发起租赁合同')
     if (!['pending', 'accepted', 'in_progress'].includes(task.status) || task.order.status !== 'ready') throw createHttpError(409, '当前任务或订单状态不能发起租赁合同')
     if (task.taskType !== 'pickup') throw createHttpError(409, '只有取车任务可以发起租赁主合同')
     const body = taskCreateSchema.parse(req.body)
@@ -307,8 +308,9 @@ export async function registerElectronicContractOpsRoutes(app: FastifyInstance) 
     const contentHash = contractHash(pdfPayload + JSON.stringify(signers))
     const record = await app.prisma.$transaction(async tx => {
       await acquireTransactionLock(tx, 'rental-contract:' + order.id)
-      const [current] = await tx.$queryRaw<Array<{ status: string }>>`SELECT status FROM \`Order\` WHERE id = ${order.id} FOR UPDATE`
+      const [current] = await tx.$queryRaw<Array<{ status: string; cancellationRequestStatus: string | null }>>`SELECT status, cancellationRequestStatus FROM \`Order\` WHERE id = ${order.id} FOR UPDATE`
       if (current?.status !== 'ready') throw createHttpError(409, '订单状态已变化，请刷新任务')
+      if (current.cancellationRequestStatus === 'pending') throw createHttpError(409, '取消申请待审核，暂不能发起租赁合同')
       const currentTask = await tx.fulfillmentTask.findUnique({ where: { id: task.id } })
       if (!currentTask || currentTask.assigneeId !== req.user.sub || currentTask.taskType !== 'pickup' || !['pending', 'accepted', 'in_progress'].includes(currentTask.status)) {
         throw createHttpError(409, '任务已更新，请刷新后重新发起合同')

@@ -54,6 +54,26 @@ export interface WalletTransactionsQuery {
   type?: WalletTransactionType
 }
 
+export interface OrderTransaction {
+  id: string
+  kind: 'payment' | 'refund'
+  orderNo: string
+  paymentNo: string
+  refundNo?: string
+  method: string
+  amount: number
+  amountCents: number
+  status: string
+  occurredAt: string
+}
+
+export function getWalletOrderTransactions(cursor?: string) {
+  return get<{ list: OrderTransaction[]; nextCursor: string | null }>('/v1/wallet/order-transactions', {
+    limit: 20,
+    ...(cursor ? { cursor } : {})
+  }).then(response => response.data)
+}
+
 export interface WalletWithdrawalResult {
   id: string
   withdrawalNo: string

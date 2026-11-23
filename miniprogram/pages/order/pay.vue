@@ -1,5 +1,12 @@
 <template>
   <view class="pay-page">
+    <view class="pay-nav" :style="{ paddingTop: statusBarHeight + 'px' }">
+      <button class="pay-exit" aria-label="返回我的订单" @tap="exitPayment">
+        <u-icon name="arrow-left" size="20" color="#1D2129" />
+        <text>退出</text>
+      </button>
+      <text class="pay-nav-title">收银台</text>
+    </view>
     <view class="hero-card">
       <text class="hero-label">支付剩余时间</text>
       <uni-countdown
@@ -140,7 +147,7 @@
 import { computed, onUnmounted, ref } from 'vue'
 import PaymentPasswordPrompt from '../../components/PaymentPasswordPrompt.vue'
 const paymentPasswordPrompt = ref<InstanceType<typeof PaymentPasswordPrompt> | null>(null)
-import { onLoad, onShow } from '@dcloudio/uni-app'
+import { onBackPress, onLoad, onShow } from '@dcloudio/uni-app'
 import { getNativePaymentProvider, getPaymentAuthCode } from '@/utils/native-payment'
 import {
   createCampsitePayment,
@@ -159,6 +166,7 @@ import { logger } from '@/utils/logger'
 import { buildTransferPayUrl } from '@/utils/paymentReview'
 import { getCampsiteOrderCacheKey } from '@/utils/campsite'
 import { getTourOrderCacheKey } from '@/utils/tour'
+import { returnToOrderList } from '@/utils/order-list-navigation'
 
 type ExternalPaymentMethod = 'wechat' | 'alipay' | 'bank_transfer'
 type SelectedPaymentMethod = ExternalPaymentMethod | ''
@@ -181,8 +189,31 @@ const userBalance = ref(0)
 const pageReady = ref(false)
 const redirectUrl = ref('/pages/order/pay')
 const submitting = ref(false)
+const statusBarHeight = uni.getSystemInfoSync().statusBarHeight || 0
 let pageDisposed = false
 let completionNavigationPending = false
+
+const exitPayment = () => returnToOrderList(true)
+
+// #ifndef MP
+onBackPress(({ from }) => {
+  if (from === 'navigateBack') return false
+  exitPayment()
+  return true
+})
+// #endif
+
+class NativePaymentCancelled extends Error {}
+
+function isNativePaymentCancellation(result: unknown): boolean {
+  const { errMsg, errCode, resultCode } = (result ?? {}) as {
+    errMsg?: string
+    errCode?: number | string
+    resultCode?: number | string
+  }
+  return [errCode, resultCode].some(code => String(code) === '6001' || String(code) === '-2')
+    || /\bcancell?ed\b|\bcancel\b|用户取消/.test((errMsg ?? '').toLowerCase())
+}
 
 const countdownMinutes = ref(15)
 const countdownSeconds = ref(0)
@@ -257,10 +288,10 @@ const clearCountdown = (currentOrderNo: string) => {
 const onTimeUp = () => {
   uni.showModal({
     title: '提示',
-    content: '支付超时，请返回订单详情重新发起支付。',
+    content: '支付超时，请到我的订单查看最新状态。',
     showCancel: false,
     success: () => {
-      uni.navigateBack()
+      exitPayment()
     }
   })
 }
@@ -369,16 +400,19 @@ const doPayment = async (paymentData: CreatePaymentParams): Promise<PayResult> =
     throw new Error('支付单已创建，但支付参数缺失，请稍后重试')
   }
 
-  await new Promise((resolve, reject) => {
+  if (pageDisposed) throw new NativePaymentCancelled()
+
+  const paymentResult = await new Promise((resolve, reject) => {
     uni.requestPayment({
       ...(buildRequestPaymentPayload(
         resolvedPaymentMethod,
         response.paymentParams as Record<string, unknown>
       ) as any),
       success: resolve,
-      fail: reject
+      fail: (error) => reject(isNativePaymentCancellation(error) ? new NativePaymentCancelled() : error)
     })
   })
+  if (isNativePaymentCancellation(paymentResult)) throw new NativePaymentCancelled()
 
   const latestStatus = await queryPaymentStatus(response.paymentNo)
   if (latestStatus.status === 'success') {
@@ -541,6 +575,7 @@ const handlePay = async () => {
       paymentPassword = (await paymentPasswordPrompt.value?.ask()) ?? ''
       if (!/^\d{6}$/.test(paymentPassword)) { if (paymentPassword) uni.showToast({ title: '请输入6位数字支付密码', icon: 'none' }); return }
     }
+    if (pageDisposed) return
     const paymentData: CreatePaymentParams = {
       orderId: orderId.value,
       orderNo: orderNo.value,
@@ -567,6 +602,11 @@ const handlePay = async () => {
     await handlePaymentPending(result)
   } catch (error: any) {
     uni.hideLoading()
+    if (pageDisposed) return
+    if (error instanceof NativePaymentCancelled) {
+      exitPayment()
+      return
+    }
     uni.showToast({
       title: error?.message || '支付失败，请重试',
       icon: 'none'
@@ -644,6 +684,41 @@ onUnmounted(() => {
   min-height: 100vh;
   padding: 24rpx 24rpx 180rpx;
   background: #f6f7fb;
+}
+
+.pay-nav {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  min-height: 44px;
+  box-sizing: content-box;
+  margin: -24rpx -24rpx 24rpx;
+  background: #fff;
+  color: #1d2129;
+}
+
+.pay-exit {
+  display: flex;
+  align-items: center;
+  justify-self: start;
+  gap: 8rpx;
+  margin: 0;
+  padding: 0 24rpx;
+  min-height: 44px;
+  background: transparent;
+  font-size: 28rpx;
+}
+
+.pay-exit::after {
+  border: 0;
+}
+
+.pay-nav-title {
+  font-size: 32rpx;
+  font-weight: 600;
 }
 
 .hero-card,

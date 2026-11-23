@@ -43,12 +43,19 @@ export function fetchOrderDetail(orderIdOrOrderNo: string) {
 export function cancelOrder(orderId: string, reason?: string) {
   const normalizedReason = normalizeOptionalStringParam(reason)
 
-  return request<{ success: boolean; orderNo?: string; status?: string }>(
+  return request<{ success: boolean; orderNo?: string; status?: string; cancellationRequestStatus?: string | null; cashRefundStatus?: string | null }>(
     `/admin/v1/orders/${encodeRequiredPathParam(orderId, 'orderId')}/cancel`,
     {
       method: 'POST',
       body: JSON.stringify(normalizedReason ? { reason: normalizedReason } : {})
     }
+  )
+}
+
+export function rejectOrderCancellation(orderId: string, reason: string) {
+  return request<{ status: string; cancellationRequestStatus: 'rejected' }>(
+    `/admin/v1/orders/${encodeRequiredPathParam(orderId, 'orderId')}/cancellation/reject`,
+    { method: 'POST', body: JSON.stringify({ reason }) }
   )
 }
 

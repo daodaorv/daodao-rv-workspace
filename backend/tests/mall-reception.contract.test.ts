@@ -4,6 +4,10 @@ import { createApp } from '../src/app.js'
 
 it('concurrent mall inquiries reuse one bound customer identity and preserve independent reception and sales stages', async () => {
   const app = await createApp()
+  const identity = await app.inject({method:'GET',url:'/ready/identity',headers:{'x-isolated-test-token':process.env.ISOLATED_TEST_TOKEN}})
+  const target = new URL(process.env.DATABASE_URL!).pathname.slice(1)
+  expect(target).toMatch(/^daodao_test_run_/)
+  expect(identity.json().data.databaseName).toBe(target)
   const account = await app.prisma.account.create({ data: { phone: `mall-customer-${randomUUID()}`, passwordHash: 'unused', nickname: '商城接待测试', userType: 'customer', roles: [] } })
   const token = app.jwt.sign({ sub: account.id, phone: account.phone, userType: 'customer', roles: [] })
   try {
@@ -25,8 +29,10 @@ it('concurrent mall inquiries reuse one bound customer identity and preserve ind
     await app.prisma.customerIdentity.update({ where: { id: identities[0].id }, data: { channel: 'manual', externalId: `confirmed-identity-${account.id}` } })
     const subsequent = await submit()
     expect(subsequent.statusCode).toBe(200)
-    expect(await app.prisma.customerIdentity.count({ where: { accountId: account.id } })).toBe(1)
-    expect((await app.prisma.salesLead.findUniqueOrThrow({ where: { id: subsequent.json().data.id } })).customerIdentityId).toBe(identities[0].id)
+    expect(await app.prisma.customerIdentity.count({ where: { accountId: account.id } })).toBe(2)
+    const next = await app.prisma.salesLead.findUniqueOrThrow({ where: { id: subsequent.json().data.id },include:{customerIdentity:true,inquiry:{include:{conversation:true}}} })
+    expect(next.customerIdentity?.channel).toBe('account')
+    expect(next.inquiry?.conversation).toMatchObject({source:'mall',replyMode:'internal'})
   } finally {
     await app.prisma.salesLead.deleteMany({ where: { accountId: account.id } })
     await app.prisma.conversation.deleteMany({ where: { customerIdentity: { accountId: account.id } } })

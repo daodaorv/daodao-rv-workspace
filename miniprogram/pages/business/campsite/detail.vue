@@ -257,7 +257,7 @@
 
     <!-- 分享面板 -->
     <ShareSheet
-      v-model:show="showShareSheet"
+      :poster="available.poster" :link="available.link" v-model:show="showShareSheet"
       @select="handleShareSelect"
     />
 
@@ -271,9 +271,11 @@
 </template>
 
 <script setup lang="ts">
+import { callService } from '@/api/reception'
 import { logger } from '@/utils/logger';
 import { ref, computed } from 'vue';
 import { onLoad, onShareAppMessage } from '@dcloudio/uni-app';
+import { resolveShareLanding } from '@/utils/share'
 import { useShare } from '@/composables/useShare';
 import { ShareScene } from '@/types/share';
 import { getCampsiteDetail } from '@/api/campsite';
@@ -311,6 +313,7 @@ const campsiteDescriptionNodes = computed(() => renderRichContent(campsiteDetail
 
 // 分享功能
 const {
+  available,
   showShareSheet,
   showPosterPopup,
   posterImage,
@@ -318,19 +321,22 @@ const {
   handleShareSelect,
   savePoster,
   getShareContent
-} = useShare({
+} = useShare(() => ({
   title: `【叨叨房车】${campsiteDetail.value.name}`,
   desc: `${campsiteDetail.value.address} | ¥${campsiteDetail.value.minPrice}/晚 | ${campsiteDetail.value.rating}分`,
   imageUrl: campsiteDetail.value.images[0] || '/static/images/campsite-1.jpg',
   path: '/pages/business/campsite/detail',
   scene: ShareScene.CAMPSITE,
-  businessId: campsiteId.value || 'demo_campsite',
+  businessId: campsiteId.value,
   query: {
-    id: campsiteId.value || 'demo_campsite'
+    id: campsiteId.value
   }
-});
+}));
 
-onLoad((options: any) => {
+onLoad(async (options) => {
+  const landing = await resolveShareLanding(options, '/pages/business/campsite/detail')
+  if (!landing) return
+  options = landing
   campsiteId.value = options.id || '';
   loadCampsiteDetail();
 
@@ -406,11 +412,7 @@ const formatDate = (dateStr: string) => {
 };
 
 // 联系客服
-const contactService = () => {
-  uni.makePhoneCall({
-    phoneNumber: '400-123-4567'
-  });
-};
+const contactService = callService
 
 // 预订营位
 const selectedSiteTypeId = ref('');

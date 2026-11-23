@@ -3,20 +3,22 @@
  * @description 基于 uView Plus 组件库封装的分享逻辑
  */
 
-import { ref, computed } from 'vue'
-import type { ShareConfig, ShareMethod, PosterConfig } from '../types/share.ts'
+import { ref } from 'vue'
+import type { ShareConfig } from '../types/share.ts'
 import { ShareScene } from '../types/share.ts'
-import { generateShareContent, recordShare, checkShareLimit } from '../utils/share.ts'
-import { generatePoster, savePosterToAlbum } from '../utils/poster.ts'
+import { generateShareContent, checkShareLimit, shareManager } from '../utils/share.ts'
+import { savePosterToAlbum } from '../utils/poster.ts'
 import { shareApi } from '../api/share.ts'
 import { logger } from '../utils/logger.ts'
-import { requireLogin, buildRedirectUrl } from '../utils/auth'
+import { isLoggedIn, requireLogin, buildRedirectUrl } from '../utils/auth'
 
 /**
  * 分享功能组合式函数
  * @param config 分享配置
  */
-export function useShare(config: ShareConfig) {
+export function useShare(source: ShareConfig | (() => ShareConfig)) {
+  const current = () => typeof source === 'function' ? source() : source
+  const available = ref({ poster: false, link: false })
   // 状态
   const showShareSheet = ref(false)
   const showPosterPopup = ref(false)
@@ -24,28 +26,11 @@ export function useShare(config: ShareConfig) {
   const isGeneratingPoster = ref(false)
 
   /**
-   * 分享选项配置（用于 u-action-sheet）
-   * 注意：微信小程序限制，无法通过 JS 直接触发分享，只能通过右上角菜单或 button 的 open-type="share"
-   */
-  const shareActions = computed(() => [
-    {
-      id: 'poster',
-      name: '生成海报',
-      icon: 'photo',
-      color: '#FFB84D'
-    },
-    {
-      id: 'copy',
-      name: '复制链接',
-      icon: 'copy',
-      color: '#999'
-    }
-  ])
-
-  /**
    * 打开分享面板
    */
-  const openShareSheet = () => {
+  const openShareSheet = async () => {
+    const config = current()
+    if (!config.businessId) { uni.showToast({ title: '内容暂不可分享', icon: 'none' }); return }
     // 检查分享频次限制
     const limitCheck = checkShareLimit(config.businessId)
     if (!limitCheck.allowed) {
@@ -58,6 +43,9 @@ export function useShare(config: ShareConfig) {
     }
 
     showShareSheet.value = true
+    // #ifdef MP-WEIXIN
+    try { available.value = (await shareApi.capabilities()).data } catch { available.value = { poster: false, link: false } }
+    // #endif
   }
 
   /**
@@ -115,6 +103,7 @@ export function useShare(config: ShareConfig) {
    * 处理海报分享
    */
   const handlePosterShare = async () => {
+    const config = current()
     const redirectUrl = buildRedirectUrl(config.path, config.query)
     if (!requireLogin(redirectUrl)) return
 
@@ -138,13 +127,12 @@ export function useShare(config: ShareConfig) {
         throw new Error('后端未返回海报图片')
       }
 
+      shareManager.noteShare(config.businessId)
       posterImage.value = posterUrl
 
       // 显示海报预览
       showPosterPopup.value = true
 
-      // 记录分享行为
-      await recordShare(config, 'poster' as ShareMethod)
 
       isGeneratingPoster.value = false
 
@@ -194,22 +182,23 @@ export function useShare(config: ShareConfig) {
    */
   const handleCopyLink = async () => {
     try {
-      // 生成分享内容
-      const shareContent = generateShareContent(config)
-      const shareUrl = `pages${shareContent.path}`
+      const config = current()
+      if (!requireLogin(buildRedirectUrl(config.path, config.query))) return
+      const { data } = await shareApi.generateLink({ scene: config.scene, businessId: config.businessId })
+      const shareUrl = data.url
 
       // 复制到剪贴板
       await uni.setClipboardData({
         data: shareUrl
       })
 
+      shareManager.noteShare(config.businessId)
       uni.showToast({
         title: '链接已复制',
         icon: 'success'
       })
 
-      // 记录分享行为
-      await recordShare(config, 'mini_program' as ShareMethod)
+
     } catch (error) {
       logger.error('复制链接失败', error)
       uni.showToast({
@@ -223,7 +212,17 @@ export function useShare(config: ShareConfig) {
    * 获取微信分享内容（用于 onShareAppMessage）
    */
   const getShareContent = () => {
-    return generateShareContent(config)
+    const config = current()
+    if (!config.businessId) return { title: '叨叨房车', path: '/pages/index/index' }
+    const card = generateShareContent(config)
+    if (!isLoggedIn()) return card
+    const promise = shareApi.recordShare({ scene: config.scene, businessId: config.businessId, method: 'mini_program', shareTime: new Date().toISOString() })
+      .then(({ data }) => {
+        shareManager.noteShare(config.businessId)
+        return { ...card, path: config.path + '?ticket=' + encodeURIComponent(data.id) }
+      })
+      .catch(() => card)
+    return { ...card, promise }
   }
 
   return {
@@ -232,7 +231,7 @@ export function useShare(config: ShareConfig) {
     showPosterPopup,
     posterImage,
     isGeneratingPoster,
-    shareActions,
+    available,
 
     // 方法
     openShareSheet,
@@ -248,7 +247,7 @@ export function useShare(config: ShareConfig) {
  * 邀请功能组合式函数
  * @param userId 用户ID
  */
-export function useInvite(userId: string) {
+export function useInvite() {
   const inviteCode = ref('')
   const showInviteSheet = ref(false)
   const showInvitePoster = ref(false)
@@ -268,7 +267,7 @@ export function useInvite(userId: string) {
       }
       throw new Error('后端未返回邀请码')
     } catch (error) {
-      logger.error('生成邀请码失败', { userId, error })
+      logger.error('生成邀请码失败', { error })
       uni.showToast({
         title: '邀请码生成失败',
         icon: 'none'
@@ -323,31 +322,11 @@ export function useInvite(userId: string) {
     try {
       isGeneratingPoster.value = true
 
-      // 生成小程序码
-      const qrCodeRes = await shareApi.generateMiniProgramCode({
-        scene: inviteCode.value,
-        page: '/pages/index/index',
-        width: 200
-      })
-      const qrCodeUrl = qrCodeRes.data.url.trim()
-      if (!qrCodeUrl) {
-        throw new Error('后端未返回小程序码')
-      }
-
-      // 生成海报配置
-      const posterConfig: PosterConfig = {
-        scene: ShareScene.INVITE,
-        businessId: userId,
-        mainImage: '/static/share/invite-bg.jpg',
-        title: '邀请好友，共享优惠',
-        subtitle: '注册即送新人专享券',
-        qrCode: qrCodeUrl,
-        inviteCode: inviteCode.value
-      }
-
-      // 生成海报
-      const imagePath = await generatePoster(posterConfig)
-      invitePosterImage.value = imagePath
+      if (!inviteCode.value) await generateInviteCode()
+      if (!inviteCode.value) throw new Error('邀请码尚未生成')
+      const result = await shareApi.generatePoster({ scene: ShareScene.INVITE, businessId: inviteCode.value,
+        page: '/pages/auth/register', title: '邀请好友，共享优惠', width: 750 })
+      invitePosterImage.value = result.data.url
 
       // 显示海报预览
       showInvitePoster.value = true
