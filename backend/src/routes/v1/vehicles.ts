@@ -1,7 +1,7 @@
 import { parseVehicleType } from '../../lib/vehicle-type-schema.js'
 import { normalizeVehicleType, getVehicleTypeLabel, getVehicleTypeFilterValues } from '../../lib/vehicle-types.js'
 import type { Prisma } from '@prisma/client'
-import type { FastifyInstance } from 'fastify'
+import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { z } from 'zod'
 import { prisma } from '../../lib/prisma.js'
 import { createBusinessHttpError } from '../../lib/http-error.js'
@@ -19,10 +19,17 @@ const listQuerySchema = z.object({
   pageSize: z.coerce.number().int().min(1).max(50).default(20)
 })
 
-const favoritesQuerySchema = z.object({
-  page: z.coerce.number().int().min(1).default(1),
-  limit: z.coerce.number().int().min(1).max(50).default(20)
-})
+const favoritesQuerySchema = listQuerySchema.pick({ page: true, pageSize: true }).strict()
+const favoriteBodySchema = z.object({ favorited: z.boolean() }).strict()
+
+async function requireFavoriteCustomer(request: FastifyRequest) {
+  if (request.user.userType !== 'customer') throw createBusinessHttpError(403, '请使用客户账号管理车辆收藏')
+}
+
+function isPublicRentalVehicle(vehicle: { businessForms: Prisma.JsonValue; status: string; brandModelProfile: { status: string } | null }) {
+  return Array.isArray(vehicle.businessForms) && vehicle.businessForms.includes('rental') &&
+    vehicle.status === 'available' && vehicle.brandModelProfile?.status === 'active'
+}
 
 const lockBodySchema = z.object({
   vehicleId: z.string().min(1),
@@ -301,7 +308,7 @@ export async function registerVehicleRoutes(app: FastifyInstance) {
       }
     })
 
-    if (!vehicle || !Array.isArray(vehicle.businessForms) || !vehicle.businessForms.includes('rental')) {
+    if (!vehicle || !isPublicRentalVehicle(vehicle)) {
       return reply.status(404).send({ code: 404, message: '车辆不存在', data: null })
     }
 
@@ -362,54 +369,44 @@ export async function registerVehicleRoutes(app: FastifyInstance) {
     })
   })
 
-  app.post('/v1/vehicles/:id/favorite', { preHandler: [app.authenticate] }, async (request, reply) => {
-    const params = request.params as { id: string }
-    const accountId = request.user.sub
-    const vehicle = await prisma.vehicle.findUnique({
-      where: { id: params.id }
+  app.get('/v1/vehicles/:id/favorite', { preHandler: [app.authenticate, requireFavoriteCustomer] }, async (request) => {
+    const { id: vehicleId } = request.params as { id: string }
+    const favorite = await prisma.vehicleFavorite.findUnique({
+      where: { accountId_vehicleId: { accountId: request.user.sub, vehicleId } },
+      select: { id: true }
     })
-
-    if (!vehicle || !Array.isArray(vehicle.businessForms) || !vehicle.businessForms.includes('rental')) {
-      return reply.status(404).send({ code: 404, message: '车辆不存在', data: null })
-    }
-
-    const existing = await prisma.vehicleFavorite.findUnique({
-      where: {
-        accountId_vehicleId: {
-          accountId,
-          vehicleId: params.id
-        }
-      }
-    })
-
-    if (existing) {
-      await prisma.vehicleFavorite.delete({
-        where: { id: existing.id }
-      })
-
-      return success({ favorited: false }, '取消收藏成功')
-    }
-
-    await prisma.vehicleFavorite.create({
-      data: {
-        accountId,
-        vehicleId: params.id
-      }
-    })
-
-    return success({ favorited: true }, '收藏成功')
+    return success({ vehicleId, favorited: Boolean(favorite) })
   })
 
-  app.get('/v1/vehicles/favorites', { preHandler: [app.authenticate] }, async (request) => {
+  app.put('/v1/vehicles/:id/favorite', { preHandler: [app.authenticate, requireFavoriteCustomer] }, async (request, reply) => {
+    const { id: vehicleId } = request.params as { id: string }
+    const { favorited } = favoriteBodySchema.parse(request.body)
+    const accountId = request.user.sub
+    if (favorited) {
+      const vehicle = await prisma.vehicle.findUnique({
+        where: { id: vehicleId },
+        select: { businessForms: true, status: true, brandModelProfile: { select: { status: true } } }
+      })
+      if (!vehicle || !isPublicRentalVehicle(vehicle)) {
+        return reply.status(404).send({ code: 404, message: '车辆已不可预订', data: null })
+      }
+      await prisma.vehicleFavorite.createMany({ data: [{ accountId, vehicleId }], skipDuplicates: true })
+    } else {
+      await prisma.vehicleFavorite.deleteMany({ where: { accountId, vehicleId } })
+    }
+    return success({ vehicleId, favorited }, favorited ? '收藏成功' : '已取消收藏')
+  })
+
+  app.get('/v1/vehicles/favorites', { preHandler: [app.authenticate, requireFavoriteCustomer] }, async (request) => {
     const query = favoritesQuerySchema.parse(request.query)
-    const skip = (query.page - 1) * query.limit
+    const skip = (query.page - 1) * query.pageSize
 
     const [total, favorites, rules] = await Promise.all([
       prisma.vehicleFavorite.count({
-        where: { accountId: request.user.sub, vehicle: { businessForms: { array_contains: ['rental'] } } }
+        where: { accountId: request.user.sub }
       }),
       prisma.vehicleFavorite.findMany({
-        where: { accountId: request.user.sub, vehicle: { businessForms: { array_contains: ['rental'] } } },
+        where: { accountId: request.user.sub },
         include: {
           vehicle: {
             include: {
@@ -422,9 +419,9 @@ export async function registerVehicleRoutes(app: FastifyInstance) {
             }
           }
         },
-        orderBy: { createdAt: 'desc' },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         skip,
-        take: query.limit
+        take: query.pageSize
       }),
       loadActiveRentalPriceRules(prisma)
     ])
@@ -434,14 +431,14 @@ export async function registerVehicleRoutes(app: FastifyInstance) {
         id: item.id,
         vehicleId: item.vehicleId,
         favoritedAt: item.createdAt.toISOString(),
-        vehicle: {
+        vehicle: isPublicRentalVehicle(item.vehicle) ? {
           ...toVehicleListItem(item.vehicle, chinaDate(Date.now()), rules as RentalPriceRule[]),
           isFavorite: true
-        }
+        } : null
       })),
       total,
       page: query.page,
-      limit: query.limit
+      pageSize: query.pageSize
     })
   })
 

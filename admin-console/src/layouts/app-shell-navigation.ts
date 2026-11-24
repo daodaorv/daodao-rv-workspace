@@ -72,6 +72,7 @@ export const menuGroups: AppShellMenuGroup[] = [
   ] },
   { key: 'content-community', label: '内容与社区', helper: '页面配置、帮助与社区治理', items: [
     { to: '/media/library', label: '媒体资源中心', helper: '图片、视频与 OSS 对象镜像', actionCode: 'content.page_decoration.manage' },
+    { to: '/customer-service/channels', label: '渠道设置', helper: '统一接待的渠道应用与凭据', actionCode: 'content.reception_channels.view' },
     { to: '/customer-service/reception', label: '统一接待', helper: '会话、回复与咨询需求', actionCode: 'content.customer_service.manage' },
     { to: '/content/home', label: '页面装修', helper: '首页与业务页资源统一管理', actionCode: 'content.page_decoration.manage' },
     { to: '/content/rental-rules', label: '租车须知', helper: '文档配置', actionCode: 'content.rental_rules' },

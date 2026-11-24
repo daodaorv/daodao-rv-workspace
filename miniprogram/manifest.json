@@ -65,10 +65,7 @@
                 "desc" : "仅用于为您提供附近门店服务和社区位置分享"
             }
         },
-        "requiredPrivateInfos" : [
-            "getLocation",
-            "chooseLocation"
-        ]
+        "requiredPrivateInfos" : [ "getLocation", "chooseLocation" ]
     },
     "vueVersion" : "3",
     "h5" : {
@@ -85,7 +82,7 @@
         }
     },
     "mp-toutiao" : {
-        "appid" : "tt0f3f79829034fd7901"
+        "appid" : "tt3637408aa845896e01"
     },
     "mp-alipay" : {
         "appid" : "2021003184603555"

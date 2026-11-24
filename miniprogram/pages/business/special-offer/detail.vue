@@ -186,7 +186,7 @@
 
     <!-- 分享面板 -->
     <ShareSheet
-      v-model:show="showShareSheet"
+      :poster="available.poster" :link="available.link" v-model:show="showShareSheet"
       @select="handleShareSelect"
     />
 
@@ -200,9 +200,11 @@
 </template>
 
 <script setup lang="ts">
+import { callService } from '@/api/reception'
 import { computed, ref } from 'vue'
 import { onLoad, onShareAppMessage } from '@dcloudio/uni-app'
 import { logger } from '@/utils/logger'
+import { resolveShareLanding } from '@/utils/share'
 import { useShare } from '@/composables/useShare'
 import { ShareScene } from '@/types/share'
 import ShareSheet from '@/components/share/ShareSheet.vue'
@@ -229,25 +231,30 @@ const shareImage = computed(() => offerDetail.value.vehicle.images[0] || offerDe
 
 // 分享功能
 const {
+  available,
   showShareSheet,
   showPosterPopup,
   posterImage,
   openShareSheet,
   handleShareSelect,
-  savePoster
-} = useShare({
+  savePoster,
+  getShareContent
+} = useShare(() => ({
   title: shareTitle.value,
   desc: shareDesc.value,
   imageUrl: shareImage.value,
   path: '/pages/business/special-offer/detail',
   scene: ShareScene.SPECIAL_OFFER,
-  businessId: offerId.value || 'special-offer',
+  businessId: offerId.value,
   query: {
     id: offerId.value || ''
   }
-})
+}))
 
-onLoad((options: any) => {
+onLoad(async (options) => {
+  const landing = await resolveShareLanding(options, '/pages/business/special-offer/detail')
+  if (!landing) return
+  options = landing
   offerId.value = typeof options?.id === 'string' ? options.id.trim() : ''
   if (!offerId.value) {
     uni.showToast({
@@ -273,13 +280,7 @@ onLoad((options: any) => {
 })
 
 // 配置微信分享
-onShareAppMessage(() => {
-  return {
-    title: shareTitle.value,
-    path: `/pages/business/special-offer/detail?id=${offerId.value}`,
-    imageUrl: shareImage.value
-  }
-})
+onShareAppMessage(() => getShareContent())
 
 // 打开分享面板
 const handleShare = () => {
@@ -327,11 +328,7 @@ const formatDate = (dateStr: string) => {
 }
 
 // 联系客服
-const contactService = () => {
-  uni.makePhoneCall({
-    phoneNumber: '400-123-4567'
-  })
-}
+const contactService = callService
 
 // 预订套餐
 const bookOffer = () => {

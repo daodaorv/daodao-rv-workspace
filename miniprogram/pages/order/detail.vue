@@ -1,52 +1,38 @@
 <template>
 	<view class="order-detail-page">
-		<!-- 沉浸式头部背景 -->
-		<view class="header-bg" :style="{ background: statusMeta.bgGradient }">
-			<view class="bg-mask"></view>
-		</view>
-
-		<!-- 导航栏占位 (透明) -->
-		<view :style="{ height: statusBarHeight + 44 + 'px' }">
-			<!-- 这里可以放自定义返回按钮 -->
-			<view class="nav-back" :style="{ top: statusBarHeight + 8 + 'px' }" @tap="goBack">
-				<u-icon name="arrow-left" size="20" color="#FFFFFF"></u-icon>
+		<view class="detail-nav" :style="{ paddingTop: statusBarHeight + 'px' }">
+			<button class="nav-back" aria-label="退出详情" @tap="returnToOrderList()">
+				<u-icon name="arrow-left" size="20" color="#20242b"></u-icon>
 				<text class="nav-title">订单详情</text>
-			</view>
+			</button>
 		</view>
 
 		<scroll-view scroll-y class="detail-scroll">
-			<view class="content-container">
-				<button v-if="unifiedAcceptanceEnabled && routeOrderType === 'vehicle' && currentOrderId" @tap="openVehicleAcceptance">车辆交接验收与签字</button>
-				<view v-if="routeOrderType === 'vehicle' && (electronicContracts !== null || contractLoadFailed)" class="detail-card">
-					<view class="card-header"><text class="card-title">合同签署</text></view>
-					<view v-if="contractLoadFailed" class="info-item"><text class="value">合同状态加载失败，请下拉刷新重试</text></view>
-					<view v-else-if="!contractCards.length" class="info-item"><text class="label">租赁主合同</text><text class="value">待现场发起</text></view>
-					<view v-for="contract in contractCards" :key="contract.id" class="info-item">
-						<text class="label">{{ contract.title || '租赁主合同' }}</text><text class="value">{{ contract.display.status }}</text>
-						<text v-if="contract.display.warning" class="value">{{ contract.display.warning }}</text>
-						<button v-if="contract.display.canSign" size="mini" @tap="openContract(contract)">签署合同</button>
-						<button v-else size="mini" @tap="openContractList">查看合同</button>
-					</view>
-				</view>
+			<view v-if="orderLoaded" class="content-container">
 				<!-- 状态卡片 -->
 				<view class="status-card">
 					<view class="status-main">
-						<u-icon :name="statusMeta.icon" size="32" color="#FFFFFF"></u-icon>
+						<view class="status-icon" :style="{ color: statusMeta.color }">
+							<u-icon :name="statusMeta.icon" size="22" :color="statusMeta.color"></u-icon>
+						</view>
 						<text class="status-title">{{ statusMeta.title }}</text>
 					</view>
-					<text class="status-desc">{{ statusMeta.desc }}</text>
-					
-					<!-- 状态操作栏 (仅在部分状态显示) -->
-					<view v-if="showStatusActions" class="status-actions">
-						<button v-if="canCancel" class="status-btn ghost" @tap="cancelOrder">取消订单</button>
-						<button v-if="canPay" class="status-btn primary" @tap="goToPayment">{{ paymentActionText }}</button>
+					<text v-if="statusMeta.desc && !isClosedOrder" class="status-desc">{{ statusMeta.desc }}</text>
+					<text v-if="order.cancellationRequestStatus === 'pending'" class="detail-warning">取消申请待审核，当前订单暂停交付</text>
+					<text v-else-if="order.cancellationRequestStatus === 'rejected'" class="detail-warning">取消申请未通过</text>
+				</view>
+
+				<view v-if="orderTransactions.length" class="detail-card">
+					<view class="card-header"><text class="card-title">支付与退款记录</text></view>
+					<view v-for="item in orderTransactions" :key="item.id" class="info-item">
+						<text class="label">{{ item.kind === 'refund' ? '退款' : '支付' }} · {{ getOrderTransactionMethod(item.method) }}</text>
+						<text class="value">¥{{ item.amount.toFixed(2) }} · {{ getOrderTransactionStatus(item) }}</text>
 					</view>
 				</view>
 
 				<view v-if="refundSummaryCard" class="detail-card refund-summary-card">
-					<view class="card-header"><text class="card-title">退款进度</text></view>
-					<view class="fee-item"><text class="fee-name">退款总额</text><text class="fee-amount">¥{{ refundSummaryCard.totalAmount }}</text></view>
-					<view class="fee-item"><text class="fee-name">状态</text><text class="fee-amount">{{ refundSummaryCard.statusText }}</text></view>
+					<view class="card-header"><text class="card-title">退款进度</text><text class="refund-status">{{ refundSummaryCard.statusText }}</text></view>
+					<view class="total-row refund-total"><text class="total-label">退款总额</text><text class="total-amount">¥{{ refundSummaryCard.totalAmount }}</text></view>
 					<view v-if="refundSummaryCard.reasonText" class="fee-item"><text class="fee-name">退款原因</text><text class="fee-amount">{{ refundSummaryCard.reasonText }}</text></view>
 					<view v-if="refundSummaryCard.hasRefundOrders && refundSummaryCard.settlement" class="fee-item"><text class="fee-name">结算状态</text><text class="fee-amount">{{ refundSummaryCard.settlement.statusText }}</text></view>
 					<view v-if="refundSummaryCard.settlement" class="fee-item"><text class="fee-name">押金退款</text><text class="fee-amount">¥{{ refundSummaryCard.settlement.depositAmount }}</text></view>
@@ -79,84 +65,36 @@
 					</button>
 				</view>
 
-				<view v-if="aftersaleSummaryCard" class="detail-card aftersale-summary-card">
-					<view class="card-header">
-						<text class="card-title">{{ aftersaleSummaryCard.title }}</text>
-					</view>
-					<view class="aftersale-summary-list">
-						<view
-							v-for="row in aftersaleSummaryCard.rows"
-							:key="row.label"
-							class="aftersale-summary-row"
-						>
-							<text class="summary-label">{{ row.label }}</text>
-							<text class="summary-value">{{ row.value }}</text>
-						</view>
-					</view>
-				</view>
-
-				<view v-if="aftersaleTimelineCard" class="detail-card aftersale-timeline-card">
-					<view class="card-header">
-						<text class="card-title">{{ aftersaleTimelineCard.title }}</text>
-					</view>
-					<view class="aftersale-timeline-list">
-						<view
-							v-for="item in aftersaleTimelineCard.items"
-							:key="`${item.occurredAt}-${item.title}`"
-							class="aftersale-timeline-item"
-						>
-							<view class="timeline-marker"></view>
-							<view class="timeline-content">
-								<view class="timeline-title-row">
-									<text class="timeline-title">{{ item.title }}</text>
-									<text v-if="item.amountText" class="timeline-amount">{{ item.amountText }}</text>
-								</view>
-								<text v-if="item.description" class="timeline-desc">{{ item.description }}</text>
-								<view class="timeline-meta">
-									<text class="timeline-time">{{ item.occurredAt }}</text>
-									<text class="timeline-status">{{ item.status }}</text>
-								</view>
-							</view>
-						</view>
-					</view>
-				</view>
-
 				<!-- 车辆/营位卡片 -->
 				<view class="detail-card vehicle-card" @tap="goToVehicle">
 					<view class="card-header">
-						<text class="card-title">{{ order.orderType === 'campsite' ? '预订营位' : '预订车辆' }}</text>
-						<u-icon name="arrow-right" size="12" color="#CCC"></u-icon>
+						<text class="card-title">{{ bookingDisplay.title }}</text>
 					</view>
 					<view class="vehicle-body">
-						<image class="vehicle-img" :src="order.vehicleImage" mode="aspectFill"></image>
+						<image class="vehicle-img" :src="order.vehicleImage" mode="aspectFit" @error="useVehiclePlaceholder"></image>
 						<view class="vehicle-info">
 							<text class="v-name">{{ order.vehicleName }}</text>
-							<text class="v-spec">{{ order.vehicleSpec || '自动挡 | 4座2卧' }}</text>
-							<view class="v-tags">
-								<text class="tag">免费取消</text>
-								<text class="tag" v-if="order.orderType !== 'campsite'">到店付</text>
-							</view>
+							<text v-if="order.vehicleSpec" class="v-spec">{{ order.vehicleSpec }}</text>
 						</view>
 					</view>
 				</view>
 
 				<!-- 行程卡片 (Timeline Visual) -->
 				<view class="detail-card trip-card">
+					<view class="card-header">
+						<text class="card-title">行程安排</text>
+						<text class="day-badge">{{ order.orderType === 'campsite' ? (order.nights || duration) + '晚' : duration + '天' }}</text>
+					</view>
 					<view class="trip-row">
 						<view class="trip-point">
-							<view class="time-label">{{ order.orderType === 'campsite' ? '入住' : '取车' }}</view>
+							<view class="time-label">{{ bookingDisplay.start }}</view>
 							<text class="time-val">{{ formatTime(order.pickupTime) }}</text>
 							<text class="date-val">{{ formatDate(order.pickupTime) }}</text>
 							<text class="store-val">{{ order.pickupStoreName }}</text>
 						</view>
 
-						<view class="trip-duration">
-							<view class="line"></view>
-							<view class="day-badge">{{ order.orderType === 'campsite' ? (order.nights || duration) + '晚' : duration + '天' }}</view>
-						</view>
-
 						<view class="trip-point right">
-							<view class="time-label">{{ order.orderType === 'campsite' ? '离店' : '还车' }}</view>
+							<view class="time-label">{{ bookingDisplay.end }}</view>
 							<text class="time-val">{{ formatTime(order.returnTime) }}</text>
 							<text class="date-val">{{ formatDate(order.returnTime) }}</text>
 							<text class="store-val">{{ order.returnStoreName }}</text>
@@ -164,6 +102,27 @@
 					</view>
 				</view>
 
+				<view v-if="unifiedAcceptanceEnabled && routeOrderType === 'vehicle' && currentOrderId && !isClosedOrder && !canPay" class="detail-card">
+					<view class="card-header"><text class="card-title">车辆交接</text></view>
+					<button class="inline-btn" @tap="openVehicleAcceptance">车辆交接验收与签字</button>
+				</view>
+				<view v-if="showContractCard" class="detail-card">
+					<view class="card-header"><text class="card-title">合同签署</text></view>
+					<view v-if="contractLoadFailed" class="details-section">
+						<text>合同状态加载失败</text>
+						<button class="inline-btn" @tap="refreshOrder">重新加载</button>
+					</view>
+					<view v-else-if="!contractCards.length" class="info-item"><text class="label">租赁主合同</text><text class="value">待现场发起</text></view>
+					<view v-for="contract in contractCards" :key="contract.id" class="details-section">
+						<view class="info-item">
+							<text class="label">{{ contract.title || '租赁主合同' }}</text>
+							<text class="value">{{ contract.display.status }}</text>
+						</view>
+						<text v-if="contract.display.warning" class="detail-warning">{{ contract.display.warning }}</text>
+						<button v-if="contract.display.canSign && !isClosedOrder" class="inline-btn" @tap="openContract(contract)">签署合同</button>
+						<button v-else class="inline-btn" @tap="openContractList">查看合同</button>
+					</view>
+				</view>
 				<!-- 费用明细 -->
 				<view class="detail-card fee-card">
 					<view class="card-header">
@@ -192,7 +151,7 @@
 
 						<!-- 房车订单费用明细 -->
 						<template v-else>
-							<view class="fee-item"><text class="fee-name">车辆租金 ({{ duration }}天)</text><text class="fee-amount">¥{{ Number(order.rentalFee || 0).toFixed(2) }}</text></view>
+							<view class="fee-item"><text class="fee-name">{{ order.orderType === 'tour' ? '团期费用' : '车辆租金' }} ({{ duration }}天)</text><text class="fee-amount">¥{{ Number(order.rentalFee || 0).toFixed(2) }}</text></view>
 							<template v-if="order.feeItems && order.feeItems.length">
 								<view v-for="group in rentalFeeGroups" :key="group.name" class="fee-group">
 									<view class="fee-group-heading"><text>{{ group.name }}</text><text>¥{{ group.total.toFixed(2) }}</text></view>
@@ -220,8 +179,8 @@
 						</view>
 						<view class="divider"></view>
 						<view class="total-row">
-							<text class="total-label">实付金额</text>
-							<text class="total-amount">¥{{ order.actualAmount }}</text>
+							<text class="total-label">{{ canPay ? '待付金额' : '订单金额' }}</text>
+							<text class="total-amount">¥{{ Number(order.actualAmount).toFixed(2) }}</text>
 						</view>
 					</view>
 				</view>
@@ -236,7 +195,7 @@
 						<view v-if="order.paymentReconciliation?.refundAmount > 0" class="info-item"><text class="label">待退款</text><text class="value">¥{{ order.paymentReconciliation.refundAmount }}</text></view>
 					</view>
 				</view>
-				<view v-if="routeOrderType === 'vehicle' && guarantees !== null" class="detail-card">
+				<view v-if="routeOrderType === 'vehicle' && guarantees?.length" class="detail-card">
 					<view class="card-header"><text class="card-title">保证金明细</text></view>
 					<view v-for="item in guarantees" :key="item.guaranteeType" class="info-list">
 						<view class="info-item">
@@ -320,24 +279,74 @@
 						</view>
 					</view>
 				</view>
+				<view v-if="aftersaleSummaryCard" class="detail-card aftersale-summary-card">
+					<view class="card-header">
+						<text class="card-title">{{ aftersaleSummaryCard.title }}</text>
+					</view>
+					<view class="aftersale-summary-list">
+						<view
+							v-for="row in aftersaleSummaryCard.rows"
+							:key="row.label"
+							class="aftersale-summary-row"
+						>
+							<text class="summary-label">{{ row.label }}</text>
+							<text class="summary-value">{{ row.value }}</text>
+						</view>
+					</view>
+				</view>
+
+				<view v-if="aftersaleTimelineCard" class="detail-card aftersale-timeline-card">
+					<view class="card-header">
+						<text class="card-title">{{ aftersaleTimelineCard.title }}</text>
+						<button
+							v-if="aftersaleTimelineCard.items.length > 1"
+							class="timeline-toggle"
+							:aria-expanded="showFullTimeline"
+							@tap="showFullTimeline = !showFullTimeline"
+						>{{ showFullTimeline ? '收起记录' : '查看全部' }}</button>
+					</view>
+					<view class="aftersale-timeline-list">
+						<view
+							v-for="item in visibleTimelineItems"
+							:key="`${item.occurredAt}-${item.title}`"
+							class="aftersale-timeline-item"
+						>
+							<view class="timeline-marker"></view>
+							<view class="timeline-content">
+								<view class="timeline-title-row">
+									<text class="timeline-title">{{ item.title }}</text>
+									<text v-if="item.amountText" class="timeline-amount">{{ item.amountText }}</text>
+								</view>
+								<text v-if="item.description" class="timeline-desc">{{ item.description }}</text>
+								<view class="timeline-meta">
+									<text class="timeline-time">{{ item.occurredAt }}</text>
+									<text class="timeline-status">{{ item.status }}</text>
+								</view>
+							</view>
+						</view>
+					</view>
+				</view>
+
 			</view>
-			
-			<view class="bottom-safe-area"></view>
+			<view v-else class="detail-empty">
+				<text>{{ orderLoadError || '正在加载订单详情' }}</text>
+				<button v-if="orderLoadError && currentOrderId" class="inline-btn" @tap="refreshOrder">重新加载</button>
+			</view>
 		</scroll-view>
 
 		<!-- 底部操作栏 (Fixed) -->
 		<view class="bottom-bar">
-			<view class="service-btn" @tap="contactService">
+			<CustomerServiceEntry class="service-btn" :order-id="order.orderType === 'rental' ? order.id : undefined">
 				<u-icon name="server-man" size="20" color="#4E5969"></u-icon>
-				<text>客服</text>
-			</view>
-			<view class="action-group">
+				<text>联系客服</text>
+			</CustomerServiceEntry>
+			<view v-if="orderLoaded" class="action-group">
 				<!-- 租赁中状态的操作按钮 -->
 				<button v-if="isOrderInProgress(order.status)" class="btn ghost" @tap="goToReport">车辆异常</button>
 				<button v-if="isOrderInProgress(order.status)" class="btn primary" @tap="goToRenewal">续租</button>
 
 				<!-- 其他状态的按钮 -->
-				<button v-if="canCancel" class="btn ghost" @tap="cancelOrder">取消订单</button>
+				<button v-if="canCancel" class="btn ghost" @tap="cancelOrder">{{ cancellationActionLabel }}</button>
 				<button v-if="canPay" class="btn primary" @tap="goToPayment">{{ paymentActionText }}</button>
 				<button v-if="order.status === 'completed'" class="btn ghost" @tap="rebook">再次预订</button>
 			</view>
@@ -347,6 +356,7 @@
 </template>
 
 <script setup lang="ts">
+import CustomerServiceEntry from '@/components/CustomerServiceEntry.vue'
 import { getRentalRefundSummaryCard } from './refund-summary';
 import { logger } from '@/utils/logger';
 import { ref, computed } from 'vue';
@@ -363,7 +373,7 @@ import {
 	type OrderElectronicContract, type OrderGuarantee
 } from '@/api/order';
 import { getPaymentStatus } from '@/api/payment';
-import { getStatusConfig, canPayOrder, canCancelOrder, isOrderInProgress } from '@/utils/orderStatus';
+import { getStatusConfig, canPayOrder, canCancelOrder, isOrderInProgress, normalizeStatus } from '@/utils/orderStatus';
 import { buildTransferProofRetryUrl, getTransferProofReviewSummary } from './payment-review';
 import { buildAftersaleSummaryCard, buildAftersaleTimelineCard, canStartGuaranteePayment, canStartIncidentPayment, getAdditionalChargeStatusText, getGuaranteeStatusText, getGuaranteeTypeText, getIncidentPaymentStatusText } from './aftersale-summary';
 import { getRentalFeeGroup, rentalFeeGroupsForDisplay } from './rental-fee-display';
@@ -371,6 +381,10 @@ import { describeElectronicContract } from './electronic-contract-display';
 import { getNativePaymentProvider, getPaymentAuthCode } from '@/utils/native-payment';
 import { getCampsiteOrderCacheKey } from '@/utils/campsite';
 import { getTourOrderCacheKey } from '@/utils/tour';
+import { resolveVehicleImageUrl } from '@/utils/image-url';
+import { returnToOrderList } from '@/utils/order-list-navigation';
+import type { OrderTransaction } from '@/api/wallet';
+import { getOrderTransactionMethod, getOrderTransactionStatus } from '@/utils/order-transaction-display';
 
 const statusBarHeight = ref(0);
 const unifiedAcceptanceEnabled = import.meta.env.VITE_UNIFIED_ACCEPTANCE_ENABLED === 'true';
@@ -379,6 +393,10 @@ function openVehicleAcceptance() {
 }
 const routeOrderType = ref('vehicle');
 const currentOrderId = ref(''); // 保存当前订单ID，用于刷新
+const orderLoaded = ref(false);
+const orderLoadError = ref('');
+const showFullTimeline = ref(false);
+const vehiclePlaceholder = '/static/default-vehicle.png';
 const guarantees = ref<OrderGuarantee[] | null>(null);
 const electronicContracts = ref<OrderElectronicContract[] | null>(null);
 const contractLoadFailed = ref(false);
@@ -495,12 +513,15 @@ const applyOrderPayload = (orderData: any) => {
 		id: orderData.id,
 		orderNo: orderData.orderNo,
 		status: typeof orderData.status === 'string' ? orderData.status : orderData.status?.code,
-		orderType: orderData.orderType || 'vehicle',
+		orderType: orderData.orderType || routeOrderType.value,
 		vehicleName: orderData.vehicleName || orderData.vehicle?.name || (isCampsiteOrder ? '未知营位' : '未知车辆'),
-		vehicleImage: orderData.vehicle?.images?.[0] || '/static/logo.png',
+		vehicleImage: resolveVehicleImageUrl(orderData.vehicle?.images?.[0] || orderData.vehicle?.image),
 		vehicleSpec: isCampsiteOrder
 			? orderData.vehicle?.model || '营位信息'
-			: `${orderData.vehicleBrand || orderData.vehicle?.brand || ''} | ${orderData.vehicle?.specifications?.seats || ''}座`,
+			: [
+				orderData.vehicleBrand || orderData.vehicle?.brand,
+				orderData.vehicle?.specifications?.seats && `${orderData.vehicle.specifications.seats}座`
+			].filter(Boolean).join(' · '),
 		pickupTime: orderData.startDate || orderData.pickupTime,
 		returnTime: orderData.endDate || orderData.returnTime,
 		pickupStoreName: orderData.storeName || orderData.pickupStore?.name || (isCampsiteOrder ? '未知营地' : '未知门店'),
@@ -517,6 +538,9 @@ const applyOrderPayload = (orderData: any) => {
 		contactPhone: orderData.contactPhone || '未知',
 		vehicleId: orderData.vehicle?.id || '',
 		paymentSummary: orderData.paymentSummary ?? null,
+		paymentItems: Array.isArray(orderData.paymentItems) ? orderData.paymentItems : [],
+		refundItems: Array.isArray(orderData.refundItems) ? orderData.refundItems : [],
+		cancellationRequestStatus: orderData.cancellationRequestStatus ?? null,
 		refundSummary: orderData.refundSummary ?? null,
 		insurancePlan: orderData.insurancePlan ?? null,
 		insurancePlanName: orderData.insurancePlanName || orderData.insurancePlan?.name || '',
@@ -534,8 +558,11 @@ const applyOrderPayload = (orderData: any) => {
 
 	if (isTourOrder) {
 		order.value.vehicleName = orderData.tour?.title || order.value.vehicleName;
-		order.value.vehicleImage = orderData.tour?.image || order.value.vehicleImage;
-		order.value.vehicleSpec = `${orderData.tour?.days || 0}澶? | ${orderData.tour?.destination || orderData.storeName || ''}`;
+		order.value.vehicleImage = resolveVehicleImageUrl(orderData.tour?.image);
+		order.value.vehicleSpec = [
+			orderData.tour?.days && `${orderData.tour.days}天`,
+			orderData.tour?.destination || orderData.storeName
+		].filter(Boolean).join(' · ');
 		order.value.pickupStoreName = orderData.tour?.destination || order.value.pickupStoreName;
 		order.value.returnStoreName = orderData.tour?.destination || order.value.returnStoreName;
 		order.value.vehicleId = orderData.tour?.id || order.value.vehicleId;
@@ -567,6 +594,7 @@ const fetchAndApplyOrderDetail = async (orderIdOrOrderNo: string) => {
 	}
 
 	applyOrderPayload(orderData);
+	orderLoaded.value = true;
 	if (routeOrderType.value === 'vehicle') {
 		try { await refreshGuarantees(orderData.id) } catch (error) { logger.error('加载保证金明细失败', error) }
 		try {
@@ -778,7 +806,7 @@ const payIncidentTopUp = async (item: { id: string; status: string; expiresAt: s
 	}
 }
 
-onLoad(async (options: any) => {
+onLoad((options: any) => {
 	const sys = uni.getSystemInfoSync();
 	statusBarHeight.value = sys.statusBarHeight || 0;
 
@@ -791,46 +819,28 @@ onLoad(async (options: any) => {
 
 	// 数据校验：必须提供订单ID
 	if (!orderId) {
-		logger.error('缺少订单ID参数');
-		uni.showToast({
-			title: '订单参数错误',
-			icon: 'none',
-			duration: 2000
-		});
-		setTimeout(() => {
-			uni.navigateBack();
-		}, 1500);
+		orderLoadError.value = '缺少订单编号';
 		return;
 	}
 
-	currentOrderId.value = orderId; // 保存订单ID用于后续刷新
-
-	try {
-		await fetchAndApplyOrderDetail(orderId);
-	} catch (error: unknown) {
-		const errorMessage = error instanceof Error ? error.message : '加载失败';
-		logger.error('加载订单详情失败:', error);
-		uni.showToast({
-			title: errorMessage,
-			icon: 'none',
-			duration: 2000
-		});
-		setTimeout(() => {
-			uni.navigateBack();
-		}, 1500);
-	}
+	currentOrderId.value = orderId;
 });
 
-// 页面显示时刷新订单状态（支付完成后返回会触发）
-onShow(async () => {
-	if (currentOrderId.value) {
-		try {
-			await fetchAndApplyOrderDetail(currentOrderId.value);
-		} catch (error: unknown) {
-			logger.error('刷新订单详情失败:', error);
+const refreshOrder = async () => {
+	if (!currentOrderId.value) return;
+	orderLoadError.value = '';
+	try {
+		await fetchAndApplyOrderDetail(currentOrderId.value);
+	} catch (error: unknown) {
+		logger.error('加载订单详情失败:', error);
+		orderLoadError.value = '订单详情加载失败，请重试';
+		if (orderLoaded.value) {
+			uni.showToast({ title: '订单详情刷新失败', icon: 'none' });
 		}
 	}
-});
+};
+
+onShow(refreshOrder);
 
 // Computed Properties
 const statusMeta = computed(() => {
@@ -839,18 +849,42 @@ const statusMeta = computed(() => {
 		title: config.name,
 		desc: config.description || '',
 		icon: config.icon,
-		bgGradient: config.bgGradient || 'linear-gradient(135deg, #999999 0%, #BBBBBB 100%)'
+		color: config.color
 	};
+});
+
+const isClosedOrder = computed(() => ['cancelled', 'refunded'].includes(normalizeStatus(order.value.status)));
+const showContractCard = computed(() => routeOrderType.value === 'vehicle' && (
+	contractCards.value.length > 0 ||
+	(!isClosedOrder.value && !canPay.value && (electronicContracts.value !== null || contractLoadFailed.value))
+));
+
+const bookingDisplay = computed(() => {
+	switch (order.value.orderType) {
+		case 'campsite':
+			return { title: '预订营位', start: '入住', end: '离店' };
+		case 'tour':
+			return { title: '预订团期', start: '出发', end: '结束' };
+		default:
+			return { title: '预订车辆', start: '取车', end: '还车' };
+	}
 });
 
 const duration = computed(() => {
 	return dayjs(order.value.returnTime).diff(dayjs(order.value.pickupTime), 'day');
 });
 
-const canCancel = computed(() => canCancelOrder(order.value.status));
-const canPay = computed(() => canPayOrder(order.value.status));
+const canCancel = computed(() => order.value.cancellationRequestStatus !== 'pending' && canCancelOrder(order.value.status));
+const canPay = computed(() => order.value.cancellationRequestStatus !== 'pending' && canPayOrder(order.value.status));
+const cancellationRequiresReview = computed(() => routeOrderType.value === 'vehicle' && (
+	['paid', 'confirmed', 'ready'].includes(normalizeStatus(order.value.status)) || order.value.paymentItems?.length > 0
+));
+const cancellationActionLabel = computed(() => cancellationRequiresReview.value ? '申请取消' : '取消订单');
+const orderTransactions = computed<OrderTransaction[]>(() => [
+	...(order.value.paymentItems ?? []),
+	...(order.value.refundItems ?? [])
+]);
 const refundSummaryCard = computed(() => getRentalRefundSummaryCard(order.value.refundSummary));
-const showStatusActions = computed(() => canCancel.value || canPay.value);
 const paymentReviewSummary = computed(() => getTransferProofReviewSummary(order.value));
 const paymentReviewStatusText = computed(() => {
 	switch (paymentReviewSummary.value?.kind) {
@@ -875,9 +909,15 @@ const additionalServicesLabel = computed(() => {
 });
 const aftersaleSummaryCard = computed(() => buildAftersaleSummaryCard(order.value.aftersaleSummary));
 const aftersaleTimelineCard = computed(() => buildAftersaleTimelineCard(order.value.aftersaleTimeline));
+const visibleTimelineItems = computed(() => {
+	const items = aftersaleTimelineCard.value?.items ?? [];
+	return showFullTimeline.value ? items : items.slice(0, 1);
+});
 
 // Methods
-const goBack = () => uni.navigateBack();
+const useVehiclePlaceholder = () => {
+	if (order.value.vehicleImage !== vehiclePlaceholder) order.value.vehicleImage = vehiclePlaceholder;
+};
 
 const formatTime = (str: string) => dayjs(str).format('HH:mm');
 const formatDate = (str: string) => dayjs(str).format('MM月DD日');
@@ -886,8 +926,8 @@ const cancelOrder = async () => {
 	if (!canCancel.value) return;
 	try {
 		const res = await uni.showModal({
-			title: '确认取消',
-			content: '确定要取消当前订单吗？'
+			title: cancellationActionLabel.value,
+			content: cancellationRequiresReview.value ? '提交后由管理端审核，退款进度可在订单详情查看。' : '确定要取消当前订单吗？'
 		});
 		if (!res.confirm || !canCancel.value) return;
 		if (order.value.orderType === 'campsite') {
@@ -895,7 +935,12 @@ const cancelOrder = async () => {
 		} else if (order.value.orderType === 'tour') {
 			await cancelTourBooking(order.value.orderNo);
 		} else {
-			await cancelOrderApi(order.value.id);
+			const result = await cancelOrderApi(order.value.id);
+			if (result.cancellationRequestStatus === 'pending') {
+				order.value.cancellationRequestStatus = 'pending';
+				uni.showToast({ title: '已提交取消申请', icon: 'success' });
+				return;
+			}
 		}
 		uni.showToast({ title: '订单已取消', icon: 'success' });
 		order.value.status = 'cancelled';
@@ -945,12 +990,7 @@ const rebook = () => {
 	});
 };
 
-const contactService = () => {
-	uni.makePhoneCall({
-		phoneNumber: '400-123-4567',
-		fail: () => uni.showToast({ title: '拨号失败', icon: 'none' })
-	});
-};
+
 
 const goToVehicle = () => {
 	if (order.value.orderType === 'campsite') {
@@ -999,105 +1039,157 @@ const copyText = (text: string) => {
 
 <style scoped lang="scss">
 .order-detail-page {
-	min-height: 100vh;
-	background-color: $uni-bg-color;
+	height: 100vh;
+	background-color: #f5f6f8;
 	display: flex;
 	flex-direction: column;
 }
 
-.header-bg {
-	position: fixed;
-	top: 0;
-	left: 0;
-	width: 100%;
-	height: 400rpx;
-	z-index: 0;
+.detail-nav {
+	flex-shrink: 0;
+	display: flex;
+	align-items: center;
+	height: 44px;
+	box-sizing: content-box;
+	background: #fff;
+	border-bottom: 1rpx solid #ebeef2;
+	padding-left: 16rpx;
 }
 
 .nav-back {
-	position: fixed;
-	left: 32rpx;
-	z-index: 100;
 	display: flex;
 	align-items: center;
-	gap: 8rpx;
-	
-	.nav-title {
-		font-size: 32rpx;
-		color: #FFFFFF;
-		font-weight: 600;
-	}
+	gap: 12rpx;
+	height: 44px;
+	line-height: normal;
+	padding: 0 16rpx;
+	margin: 0;
+	background: transparent;
+
+	&::after { border: 0; }
+}
+
+.nav-title {
+	font-size: 32rpx;
+	color: #20242b;
+	font-weight: 600;
 }
 
 .detail-scroll {
-	flex: 1;
+	flex: 1 1 auto;
 	height: 0;
-	position: relative;
-	z-index: 1;
 }
 
 .content-container {
-	padding: 0 $uni-spacing-lg;
+	padding: 24rpx 28rpx 12rpx;
 }
 
-/* 状态卡片 */
 .status-card {
-	margin-top: 20rpx;
-	margin-bottom: $uni-spacing-lg;
-	color: #FFFFFF;
-	
+	padding: 32rpx;
+	margin-bottom: 20rpx;
+	border-radius: 24rpx;
+	background: #fff;
+	border: 1rpx solid #ebeef2;
+
 	.status-main {
 		display: flex;
 		align-items: center;
-		gap: 12rpx;
-		margin-bottom: 8rpx;
+		gap: 16rpx;
 	}
-	
-	.status-title {
-		font-size: 40rpx;
-		font-weight: bold;
-	}
-	
-	.status-desc {
-		font-size: 26rpx;
-		opacity: 0.9;
-	}
-	
-	.status-actions {
-		margin-top: $uni-spacing-md;
+
+	.status-icon {
 		display: flex;
-		gap: 20rpx;
+		align-items: center;
+		justify-content: center;
+		width: 72rpx;
+		height: 72rpx;
+		flex: 0 0 72rpx;
+		border: 1rpx solid currentColor;
+		border-radius: 50%;
 	}
-	
-	.status-btn {
-		height: 64rpx;
-		line-height: 64rpx;
+
+	.status-title {
+		font-size: 38rpx;
+		font-weight: 700;
+		line-height: 1.3;
+		color: #20242b;
+	}
+
+	.status-desc {
+		display: block;
+		margin-top: 16rpx;
 		font-size: 26rpx;
-		border-radius: 32rpx;
-		padding: 0 32rpx;
-		
-		&.ghost {
-			background: rgba(255,255,255,0.2);
-			color: #FFFFFF;
-			border: 1rpx solid rgba(255,255,255,0.4);
-		}
-		
-		&.primary {
-			background: #FFFFFF;
-			color: $uni-color-primary;
-			font-weight: bold;
-			border: none;
-		}
+		line-height: 1.55;
+		color: #536071;
 	}
 }
 
-/* 通用卡片 */
 .detail-card {
-	background-color: #FFFFFF;
-	border-radius: $uni-radius-lg;
-	padding: $uni-spacing-lg;
-	margin-bottom: $uni-spacing-md;
-	box-shadow: $uni-shadow-card;
+	background-color: #fff;
+	border-radius: 20rpx;
+	border: 1rpx solid #ebeef2;
+	padding: 28rpx;
+	margin-bottom: 20rpx;
+}
+
+.refund-summary-card .fee-item {
+	margin-top: 16rpx;
+}
+
+.refund-total {
+	padding-bottom: 20rpx;
+	border-bottom: 1rpx solid #ebeef2;
+}
+
+.refund-status {
+	border-radius: 20rpx;
+	padding: 6rpx 16rpx;
+	background: #f1f4f7;
+	color: #435166;
+	font-size: 24rpx;
+}
+
+.details-section,
+.detail-empty {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 16rpx;
+	font-size: 26rpx;
+	color: #536071;
+}
+
+.details-section .info-item {
+	width: 100%;
+}
+
+.details-section + .details-section {
+	margin-top: 20rpx;
+	padding-top: 20rpx;
+	border-top: 1rpx solid #ebeef2;
+}
+
+.detail-empty {
+	align-items: center;
+	padding: 72rpx 28rpx;
+}
+
+.detail-warning {
+	color: #9a4b10;
+}
+
+.inline-btn,
+.timeline-toggle {
+	margin: 0;
+	padding: 0 20rpx;
+	min-height: 64rpx;
+	line-height: 64rpx;
+	font-size: 25rpx;
+	color: #80501e;
+	background: #fff4e5;
+	border-radius: 12rpx;
+
+	&::after { border: 0; }
 }
 
 .payment-review-card {
@@ -1244,11 +1336,6 @@ const copyText = (text: string) => {
 	}
 }
 
-.aftersale-timeline-card {
-	border: 2rpx solid #dbeafe;
-	background: #ffffff;
-}
-
 .aftersale-timeline-list {
 	display: flex;
 	flex-direction: column;
@@ -1354,79 +1441,58 @@ const copyText = (text: string) => {
 /* 车辆卡片 */
 .vehicle-body {
 	display: flex;
+	align-items: center;
 	gap: $uni-spacing-md;
 }
 
 .vehicle-img {
 	width: 160rpx;
 	height: 120rpx;
+	flex: 0 0 160rpx;
 	border-radius: $uni-radius-sm;
 	background-color: #F2F3F5;
 }
 
 .vehicle-info {
 	flex: 1;
+	min-width: 0;
 	display: flex;
 	flex-direction: column;
-	justify-content: space-between;
-	
-	.v-name { font-size: 30rpx; font-weight: bold; color: $uni-text-color; }
-	.v-spec { font-size: 24rpx; color: $uni-text-color-secondary; }
-	
-	.v-tags {
-		display: flex;
-		gap: $uni-spacing-xs;
+	gap: 8rpx;
 
-		.tag {
-			font-size: 20rpx;
-			color: $uni-color-primary;
-			background-color: rgba(255, 159, 41, 0.1);
-			padding: 2rpx $uni-spacing-xs;
-			border-radius: 6rpx;
-		}
-	}
+	.v-name { font-size: 30rpx; font-weight: 600; color: $uni-text-color; overflow-wrap: anywhere; }
+	.v-spec { font-size: 24rpx; color: #536071; }
 }
 
 /* 行程卡片 */
 .trip-row {
 	display: flex;
 	justify-content: space-between;
-	align-items: center;
+	align-items: stretch;
+	gap: 16rpx;
 }
 
 .trip-point {
+	flex: 1;
+	min-width: 0;
 	display: flex;
 	flex-direction: column;
+	gap: 4rpx;
+	padding: 20rpx;
+	border-radius: 14rpx;
+	background: #f5f6f8;
 	
 	&.right { align-items: flex-end; text-align: right; }
 	
 	.time-label { font-size: 22rpx; color: $uni-text-color-secondary; margin-bottom: 4rpx; }
 	.time-val { font-size: 36rpx; font-weight: bold; color: $uni-text-color; font-family: 'DIN Alternate'; }
 	.date-val { font-size: 24rpx; color: $uni-text-color; margin-bottom: 4rpx; }
-	.store-val { font-size: 22rpx; color: $uni-text-color-secondary; }
+	.store-val { font-size: 24rpx; color: #536071; overflow-wrap: anywhere; }
 }
 
-.trip-duration {
-	flex: 1;
-	display: flex;
-	flex-direction: column;
-	align-items: center;
-	padding: 0 20rpx;
-	gap: $uni-spacing-xs;
-
-	.line {
-		width: 100%;
-		height: 2rpx;
-		background-color: $uni-border-color-light;
-	}
-
-	.day-badge {
-		font-size: 20rpx;
-		color: $uni-text-color-secondary;
-		background-color: $uni-bg-color;
-		padding: 2rpx $uni-spacing-sm;
-		border-radius: 20rpx;
-	}
+.day-badge {
+	font-size: 24rpx;
+	color: #536071;
 }
 
 /* 费用卡片 */
@@ -1439,12 +1505,33 @@ const copyText = (text: string) => {
 .fee-item {
 	display: flex;
 	justify-content: space-between;
+	align-items: flex-start;
+	gap: 16rpx;
 	font-size: 26rpx;
-	color: $uni-text-color-secondary;
+	line-height: 1.45;
+	color: #536071;
 
 	&.discount { color: #FF4D4F; }
 
-	.fee-amount { font-weight: 500; }
+	.fee-amount { font-weight: 500; text-align: right; }
+}
+
+.fee-group {
+	display: flex;
+	flex-direction: column;
+	gap: 12rpx;
+	padding: 16rpx;
+	background: #f5f6f8;
+	border-radius: 12rpx;
+}
+
+.fee-group-heading {
+	display: flex;
+	justify-content: space-between;
+	gap: 16rpx;
+	font-size: 26rpx;
+	font-weight: 600;
+	color: #20242b;
 }
 
 .divider {
@@ -1459,7 +1546,7 @@ const copyText = (text: string) => {
 	align-items: center;
 
 	.total-label { font-size: 28rpx; font-weight: bold; color: $uni-text-color; }
-	.total-amount { font-size: 36rpx; font-weight: bold; color: $uni-color-primary; font-family: 'DIN Alternate'; }
+	.total-amount { font-size: 36rpx; font-weight: bold; color: #9a4b10; font-family: 'DIN Alternate'; }
 }
 
 /* 信息卡片 */
@@ -1472,10 +1559,12 @@ const copyText = (text: string) => {
 .info-item {
 	display: flex;
 	justify-content: space-between;
+	gap: 16rpx;
 	font-size: 26rpx;
+	line-height: 1.5;
 
 	.label { color: $uni-text-color-secondary; }
-	.value { color: $uni-text-color; }
+	.value { color: $uni-text-color; text-align: right; overflow-wrap: anywhere; }
 
 	.value-box {
 		display: flex;
@@ -1492,24 +1581,16 @@ const copyText = (text: string) => {
 	}
 }
 
-.bottom-safe-area {
-	height: 180rpx;
-}
-
-/* 底部操作栏 */
 .bottom-bar {
-	position: fixed;
-	bottom: 0;
-	left: 0;
-	width: 100%;
+	flex-shrink: 0;
 	background-color: #FFFFFF;
-	padding: 20rpx $uni-spacing-lg;
-	padding-bottom: calc(20rpx + env(safe-area-inset-bottom));
-	box-shadow: 0 -4rpx 20rpx rgba(0,0,0,0.05);
+	padding: 16rpx 28rpx;
+	padding-bottom: calc(16rpx + env(safe-area-inset-bottom));
+	border-top: 1rpx solid #ebeef2;
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
-	z-index: 99;
+	gap: 12rpx;
 }
 
 .service-btn {
@@ -1517,23 +1598,24 @@ const copyText = (text: string) => {
 	flex-direction: column;
 	align-items: center;
 	gap: 4rpx;
-	font-size: 20rpx;
-	color: $uni-text-color-secondary;
+	min-height: 72rpx;
+	justify-content: center;
+	font-size: 22rpx;
+	color: #536071;
 }
 
 .action-group {
 	display: flex;
-	gap: 20rpx;
+	gap: 12rpx;
 }
 
 .btn {
 	margin: 0;
 	height: 80rpx;
 	line-height: 80rpx;
-	padding: 0 40rpx;
-	border-radius: 40rpx;
-	font-size: 28rpx;
-	transition: all 0.3s ease;
+	padding: 0 28rpx;
+	border-radius: 16rpx;
+	font-size: 26rpx;
 
 	&.ghost {
 		background: #FFFFFF;
@@ -1542,11 +1624,10 @@ const copyText = (text: string) => {
 	}
 
 	&.primary {
-		background: $uni-color-primary-gradient;
-		color: #FFFFFF;
+		background: #ff9f29;
+		color: #26201a;
 		border: none;
 		font-weight: bold;
-		box-shadow: 0 4rpx 12rpx rgba(255, 159, 41, 0.3);
 	}
 
 	&:active {

@@ -155,25 +155,13 @@ describe('share and invite contract', () => {
       headers: {
         authorization: `Bearer ${communityAuthorToken}`
       },
-      payload: {
-        scene: 'vehicle',
-        businessId: 'vehicle_001',
-        shareFrom: customerAccountId,
-        viewTime: '2026-05-03T09:05:00.000Z'
-      }
+      payload: { ticket: shareResponse.json().data.id, visitor: 'test-visitor' }
     })
 
     expect(viewResponse.statusCode).toBe(200)
-    expect(viewResponse.json()).toMatchObject({
-      code: 0,
-      data: {
-        userId: customerAccountId,
-        scene: 'vehicle',
-        businessId: 'vehicle_001',
-        viewCount: 1,
-        conversionCount: 0
-      }
-    })
+    expect(viewResponse.json().data).toMatchObject({ page: '/pages/vehicle/detail', scene: 'vehicle', businessId: 'vehicle_001' })
+    await app.inject({ method: 'POST', url: '/api/v1/share/view', headers: { authorization: 'Bearer ' + communityAuthorToken }, payload: { ticket: shareResponse.json().data.id, visitor: 'test-visitor' } })
+    expect(await prisma.shareViewLog.count({ where: { shareRecordId: shareResponse.json().data.id } })).toBe(1)
 
     const [statsResponse, historyResponse, achievementsResponse, commissionResponse, codeResponse] = await Promise.all([
       app.inject({
@@ -302,13 +290,7 @@ describe('share and invite contract', () => {
     expect(stringResourcePreview.statusCode, stringResourcePreview.body).toBe(200)
     expect(stringResourcePreview.json().data).toMatchObject({ productType: 'campsite', productId: 'camp-resource-001', configured: false })
 
-    expect(codeResponse.statusCode).toBe(200)
-    expect(codeResponse.json()).toMatchObject({
-      code: 0,
-      data: {
-        url: expect.stringContaining('mini-program-code-DDTEST01.png')
-      }
-    })
+    expect(codeResponse.statusCode).toBe(503)
 
     const posterResponse = await app.inject({
       method: 'POST',
@@ -327,18 +309,7 @@ describe('share and invite contract', () => {
         width: 750
       }
     })
-    expect(posterResponse.statusCode).toBe(200)
-    const posterPayload = posterResponse.json()
-    expect(posterPayload).toMatchObject({
-      code: 0,
-      data: {
-        scene: 'vehicle',
-        businessId: 'vehicle_001',
-        title: '大通旅行家 V90'
-      }
-    })
-    expect(posterPayload.data.posterUrl).toContain('/uploads/generated/share-poster-vehicle-vehicle_001.png')
-    expect(posterPayload.data.miniProgramCodeUrl).toContain('/uploads/generated/mini-program-code-vehicle-vehicle_001.png')
+    expect(posterResponse.statusCode).toBe(503)
 
     const rankingsResponse = await app.inject({
       method: 'GET',

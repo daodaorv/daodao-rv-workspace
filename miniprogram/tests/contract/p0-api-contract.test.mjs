@@ -348,22 +348,22 @@ test('miniprogram P0 real API contract stays aligned with backend', async (t) =>
 
     await t.test('favorites and inventory lock responses stay compatible with vehicle pages', async () => {
       const favoriteOnPayload = await requestJson('/v1/vehicles/vehicle_001/favorite', {
-        method: 'POST',
+        method: 'PUT',
         headers,
-        body: JSON.stringify({})
+        body: JSON.stringify({ favorited: true })
       })
       assert.equal(favoriteOnPayload.data.favorited, true)
 
-      const favoritesPayload = await requestJson('/v1/vehicles/favorites?page=1&limit=10', {
+      const favoritesPayload = await requestJson('/v1/vehicles/favorites?page=1&pageSize=10', {
         headers
       })
       assert.ok(Array.isArray(favoritesPayload.data.list))
       assert.ok(favoritesPayload.data.list.some((item) => item.vehicleId === 'vehicle_001'))
 
       const favoriteOffPayload = await requestJson('/v1/vehicles/vehicle_001/favorite', {
-        method: 'POST',
+        method: 'PUT',
         headers,
-        body: JSON.stringify({})
+        body: JSON.stringify({ favorited: false })
       })
       assert.equal(favoriteOffPayload.data.favorited, false)
 
@@ -955,20 +955,20 @@ test('miniprogram P0 real API contract stays aligned with backend', async (t) =>
         headers,
         body: JSON.stringify({
           scene: 'vehicle',
-          method: 'poster',
-          businessId: 'contract_vehicle_001',
+          method: 'mini_program',
+          businessId: 'vehicle_001',
           shareTime: '2026-05-08T10:00:00.000Z'
         })
       })
       assert.equal(shareRecordPayload.data.scene, 'vehicle')
-      assert.equal(shareRecordPayload.data.method, 'poster')
+      assert.equal(shareRecordPayload.data.method, 'mini_program')
 
-      const posterPayload = await requestJson('/v1/share/poster', {
+      const posterPayload = await requestJsonAllowFailure('/v1/share/poster', {
         method: 'POST',
         headers,
         body: JSON.stringify({
           scene: 'vehicle',
-          businessId: 'contract_vehicle_001',
+          businessId: 'vehicle_001',
           page: '/pages/vehicle/detail',
           title: '小程序契约海报',
           subtitle: '真实后端生成',
@@ -977,8 +977,10 @@ test('miniprogram P0 real API contract stays aligned with backend', async (t) =>
           width: 750
         })
       })
-      assert.match(posterPayload.data.posterUrl, /\/uploads\/generated\/share-poster-vehicle-contract_vehicle_001\.png/)
-      assert.match(posterPayload.data.miniProgramCodeUrl, /\/uploads\/generated\/mini-program-code-vehicle-contract_vehicle_001\.png/)
+      assert.equal(posterPayload.status, 503)
+      const capabilities = await requestJson('/v1/share/capabilities', { headers })
+      assert.equal(capabilities.data.poster, false)
+      assert.equal(posterPayload.payload.message, '服务暂不可用，请稍后再试')
 
       const rankingsPayload = await requestJson('/v1/share/rankings?page=1&pageSize=10', {
         headers

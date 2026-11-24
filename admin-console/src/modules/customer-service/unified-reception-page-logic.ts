@@ -50,9 +50,9 @@ export function buildInquiryPayload(draft: InquiryDraft, confirm = false): Updat
 }
 
 export function canReply(conversation?: AdminConversationRecord | null) {
-  return Boolean(conversation && conversation.status === 'open')
+  return Boolean(conversation && conversation.status === 'open' && conversation.source !== 'unknown')
 }
 
 export function channelLabel(channel: string) {
-  return ({ manual: '模拟进线', wechat_demo: '微信模拟进线', alipay_demo: '支付宝模拟进线', wechat: '微信', alipay: '支付宝' } as Record<string, string>)[channel] ?? channel
+  return ({ manual: '模拟进线', wechat_demo: '微信模拟进线', alipay_demo: '支付宝模拟进线', wechat: '微信', alipay: '支付宝', douyin: '抖音', mall: '商城线索', inbox: '站内咨询', legacy: '历史会话', account: '站内账号' } as Record<string, string>)[channel] ?? channel
 }

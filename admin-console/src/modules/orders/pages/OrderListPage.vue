@@ -126,7 +126,7 @@
           <template #default="{ row }">
             <div class="cell-stack">
               <el-tag :type="getOrderStatusTagType(row)">
-                {{ getOrderStatusName(row) }}
+                {{ row.cancellationRequestStatus === 'pending' ? '取消待审核' : getOrderStatusName(row) }}
               </el-tag>
               <el-tag v-if="row.archivedAt" type="info" effect="plain">已归档</el-tag>
               <span v-else>普通租赁</span>
@@ -146,8 +146,8 @@
         <el-table-column label="下一步处理" min-width="280">
           <template #default="{ row }">
             <div class="cell-stack">
-              <strong>{{ getOrderPrimaryActionLabel(row) }}</strong>
-              <span>{{ getOrderNextStepText(row) }}</span>
+              <strong>{{ row.cancellationRequestStatus === 'pending' ? '审核取消申请' : getOrderPrimaryActionLabel(row) }}</strong>
+              <span>{{ row.cancellationRequestStatus === 'pending' ? '审核期间暂停取车交付' : getOrderNextStepText(row) }}</span>
             </div>
           </template>
         </el-table-column>
@@ -155,11 +155,11 @@
           <template #default="{ row }">
             <div class="actions">
               <el-button v-if="!row.archivedAt" link type="primary" @click="openPrimaryAction(row)">
-                {{ getOrderPrimaryActionLabel(row) }}
+                {{ row.cancellationRequestStatus === 'pending' ? '审核取消' : getOrderPrimaryActionLabel(row) }}
               </el-button>
               <el-button link @click="openDetail(row)">详情</el-button>
               <el-button
-                v-if="canCancelOrder(row)"
+                v-if="canCancelOrder(row) && row.cancellationRequestStatus !== 'pending'"
                 link
                 type="warning"
                 :loading="isOrderActionBusy(row)"
@@ -391,6 +391,10 @@ function openDetail(order: OrderRecord) {
 }
 
 function openPrimaryAction(order: OrderRecord) {
+  if (order.cancellationRequestStatus === 'pending') {
+    openDetail(order)
+    return
+  }
   const status = typeof order.status === 'string' ? order.status : order.status?.code || ''
   if (status === 'pending' && order.paymentSummary?.reviewStatus === 'pending') {
     router.push({ name: 'orders-review', query: { orderNo: order.orderNo } })
@@ -433,8 +437,8 @@ async function handleCancel(order: OrderRecord) {
 
   const confirmed = await ElMessageBox.confirm(
     `确认取消订单 ${actionPlan.orderNo || actionPlan.orderId} 吗？`,
-    '取消订单',
-    { type: 'warning' }
+    '确认取消并处理退款',
+    { type: 'warning', confirmButtonText: '确认取消', cancelButtonText: '暂不处理' }
   ).catch(() => false)
 
   if (!confirmed) {
@@ -444,7 +448,7 @@ async function handleCancel(order: OrderRecord) {
   busyOrderId.value = actionPlan.orderId
   try {
     await cancelOrder(actionPlan.orderId, '管理端取消租赁订单')
-    ElMessage.success('订单已取消')
+    ElMessage.success('订单已取消，请在详情查看退款进度')
     await loadOrders()
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '取消订单失败'

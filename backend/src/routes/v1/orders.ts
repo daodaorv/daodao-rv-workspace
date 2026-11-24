@@ -1,4 +1,5 @@
 import { queryOnlinePayment } from '../../services/online-payment-gateway.js'
+import { toCustomerRentalPayment, toCustomerRentalRefund } from '../../services/customer-rental-transactions.js'
 import { advanceRentalAfterIncidentTopUp } from '../../services/rental-incident-top-up.js'
 import { listRentalMembershipBenefits, rentalBenefitSelectionSchema, reserveRentalMembershipBenefits } from '../../services/rental-membership-benefit-service.js'
 import { createBusinessHttpError } from '../../lib/http-error.js'
@@ -31,7 +32,7 @@ import { createUnifiedBusinessPayment, settleUnifiedBusinessPayment } from '../.
 import { customAlphabet as guaranteeAlphabet } from 'nanoid'
 import { buildRentalLifecycleStatusPayload, rentalLifecycleLabels, rentalLifecycleStatuses } from '../../lib/rental-contract.js'
 import { buildRentalGuaranteeSnapshot, guaranteeAmountFromSnapshot, RENTAL_GUARANTEE_TYPES, resolveRentalGuaranteeConfig } from '../../services/rental-guarantee-service.js'
-import { cancelRentalOrder } from '../../services/rental-order-cancellation-service.js'
+import { requestRentalOrderCancellation } from '../../services/rental-order-cancellation-service.js'
 
 const guaranteeNo = guaranteeAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 6)
 
@@ -128,6 +129,7 @@ const calculatePriceSchema = z.object({
 })
 
 const createOrderSchema = z.object({
+  shareTicket: z.string().regex(/^[A-Za-z0-9_-]{24}$/).optional(),
   benefitSelection: rentalBenefitSelectionSchema.optional(),
   vehicleId: z.string().min(1),
   isDifferentLocation: z.boolean().default(false),
@@ -702,6 +704,10 @@ function toOrderPayload(order: OrderWithRelations) {
     customerHiddenAt: order.customerHiddenAt?.toISOString() ?? null,
     status,
     statusText: status.name,
+    cancellationRequestStatus: order.cancellationRequestStatus,
+    cancellationRequestedAt: order.cancellationRequestedAt?.toISOString() ?? null,
+    cancellationRequestReason: order.cancellationRequestReason,
+    cancellationReviewReason: order.cancellationReviewReason,
     inventoryDecisionStatus: order.inventoryDecisionStatus,
     inventoryDecisionReason: order.inventoryDecisionReason,
     inventoryDecisionAt: order.inventoryDecisionAt?.toISOString() ?? null,
@@ -783,6 +789,7 @@ async function enrichOrderPayloads(
     includeProofs?: boolean
     includeAftersale?: boolean
     includeAftersaleTimeline?: boolean
+    includeTransactions?: boolean
   } = {}
 ) {
   if (orders.length === 0) {
@@ -805,7 +812,8 @@ async function enrichOrderPayloads(
     }),
     prisma.paymentRefund.findMany({
       where: { orderId: { in: orderIds } },
-      orderBy: { createdAt: 'desc' }
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      include: { payment: { select: { paymentMethod: true } } }
     }),
     prisma.orderCancellationSettlement.findMany({ where: { orderId: { in: orderIds } } }),
     prisma.transferProof.findMany({
@@ -823,9 +831,15 @@ async function enrichOrderPayloads(
   ])
 
   const latestPaymentByOrderId = new Map<string, (typeof payments)[number]>()
+  const successfulPaymentsByOrderId = new Map<string, (typeof payments)>()
   for (const payment of payments) {
     if (!latestPaymentByOrderId.has(payment.orderId)) {
       latestPaymentByOrderId.set(payment.orderId, payment)
+    }
+    if (options.includeTransactions && payment.status === 'success') {
+      const current = successfulPaymentsByOrderId.get(payment.orderId) ?? []
+      current.push(payment)
+      successfulPaymentsByOrderId.set(payment.orderId, current)
     }
   }
 
@@ -854,6 +868,10 @@ async function enrichOrderPayloads(
 
     return {
       ...basePayload,
+      ...(options.includeTransactions ? {
+        paymentItems: (successfulPaymentsByOrderId.get(order.id) ?? []).map(toCustomerRentalPayment),
+        refundItems: orderRefunds.map(toCustomerRentalRefund)
+      } : {}),
       paymentSummary: latestPayment
         ? {
             paymentNo: latestPayment.paymentNo,
@@ -875,7 +893,7 @@ async function enrichOrderPayloads(
         succeededAmount: centsToYuan(orderRefunds.filter(refund => refund.status === 'succeeded').reduce((sum, refund) => sum + refund.amount, 0)),
         processingAmount: centsToYuan(orderRefunds.filter(refund => ['pending', 'approved', 'processing'].includes(refund.status)).reduce((sum, refund) => sum + refund.amount, 0)),
         latestStatus: orderRefunds[0]?.status ?? null,
-        items: orderRefunds.map(refund => ({ refundNo: refund.refundNo, amount: centsToYuan(refund.amount), status: refund.status, reason: refund.reason, createdAt: refund.createdAt.toISOString(), succeededAt: refund.succeededAt?.toISOString() ?? null })),
+        items: orderRefunds.map(refund => ({ refundNo: refund.refundNo, paymentNo: refund.paymentNo, method: refund.payment.paymentMethod, amount: centsToYuan(refund.amount), status: refund.status, reason: refund.reason, createdAt: refund.createdAt.toISOString(), succeededAt: refund.succeededAt?.toISOString() ?? null })),
         settlement: settlement ? {
           depositAmount: centsToYuan(settlement.depositAmount),
           rateRefundableFeeAmount: centsToYuan(settlement.rateRefundableFeeAmount),
@@ -2173,6 +2191,13 @@ export async function registerOrderRoutes(app: FastifyInstance) {
         }))
       ]
       const attributionSnapshot = await resolveResourceAttribution(tx, 'vehicle', body.vehicleId)
+      // Attribute the created order only to a current ticket for this exact public vehicle.
+      const share = body.shareTicket ? await tx.shareRecord.findFirst({
+        where: { id: body.shareTicket, scene: 'vehicle', businessId: body.vehicleId,
+          accountId: { not: request.user.sub }, shareTime: { gt: new Date(Date.now() - 30 * 86400_000) } },
+        select: { id: true, accountId: true }
+      }) : null
+      if (share) await tx.shareRecord.update({ where: { id: share.id }, data: { conversionCount: { increment: 1 } } })
       const channel = await resolveDistributionChannel(tx, body.channelCode)
       if (channel) attributionSnapshot.partners.push({ partnerId: channel.partnerId, relationRole: 'distributor', basisPoints: channel.basisPoints, config: { channelCode: channel.code, channelId: channel.id } })
       const order = await tx.order.create({
@@ -2206,7 +2231,7 @@ export async function registerOrderRoutes(app: FastifyInstance) {
           driverLicenseSnapshot: { name: license.name, licenseNo: license.licenseNo, carClass: license.carClass, validTo: license.validTo.toISOString(), frontAssetId: license.frontAssetId, backAssetId: license.backAssetId, verifiedAt: license.createdAt.toISOString() },
           // Keep the fee-item audit snapshot as part of the order pricing record.
           commissionFeeSnapshot: commissionFeeItems,
-          attributionSnapshot: attributionSnapshot as unknown as Prisma.InputJsonValue
+          attributionSnapshot: { ...attributionSnapshot, ...(share ? { shareTicket: share.id, sharerAccountId: share.accountId } : {}) } as unknown as Prisma.InputJsonValue
         }
       })
       const membershipBenefits = await reserveRentalMembershipBenefits(tx, { benefitSelection: body.benefitSelection ?? [] })
@@ -2342,7 +2367,8 @@ export async function registerOrderRoutes(app: FastifyInstance) {
     const [payload] = await enrichOrderPayloads([result.order], {
       includeProofs: true,
       includeAftersale: true,
-      includeAftersaleTimeline: true
+      includeAftersaleTimeline: true,
+      includeTransactions: true
     })
     return success(payload)
   })
@@ -2446,8 +2472,10 @@ export async function registerOrderRoutes(app: FastifyInstance) {
       return reply.status(result.statusCode).send({ code: result.statusCode, message: result.message, data: null })
     }
 
-    const unifiedCancellation = await cancelRentalOrder(prisma, { orderId: result.order.id, actorId: request.user.sub, reason: body.reason || '用户取消租赁订单', source: 'customer' })
-    return success({ success: true, orderNo: result.order.orderNo, status: unifiedCancellation.order.status })
+    const order = await requestRentalOrderCancellation(prisma, {
+      orderId: result.order.id, actorId: request.user.sub, reason: body.reason || '用户取消租赁订单'
+    })
+    return success({ success: true, orderNo: order.orderNo, status: order.status, cancellationRequestStatus: order.cancellationRequestStatus })
   })
 
   app.delete('/v1/orders/:id', { preHandler: [app.authenticate] }, async (_request, reply) => {

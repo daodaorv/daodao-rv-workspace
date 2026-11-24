@@ -295,6 +295,16 @@ export async function registerAuthRoutes(app: FastifyInstance, options: { refres
     return success({ success: true })
   })
 
+  app.get('/v1/auth/payment-password/status', { preHandler: [app.authenticate] }, async (request, reply) => {
+    const account = await app.prisma.account.findUnique({
+      where: { id: request.user.sub },
+      select: { paymentPasswordHash: true }
+    })
+    if (!account) return reply.status(404).send({ code: 404, message: '账号不存在', data: null })
+    reply.header('Cache-Control', 'no-store')
+    return success({ configured: Boolean(account.paymentPasswordHash) })
+  })
+
   app.post('/v1/auth/payment-password', { preHandler: [app.authenticate] }, async (request) => {
     const body = paymentPasswordSchema.parse(request.body)
     try {

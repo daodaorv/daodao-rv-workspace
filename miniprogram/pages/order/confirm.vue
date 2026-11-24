@@ -5,7 +5,7 @@
 			<view class="section">
 				<view class="section-title">车辆信息</view>
 				<view class="vehicle-info">
-					<image class="vehicle-image" :src="orderData.vehicleImage" mode="aspectFill"></image>
+					<image class="vehicle-image" :src="orderData.vehicleImage" mode="aspectFit" @error="useVehicleImageFallback"></image>
 					<view class="vehicle-details">
 						<text class="vehicle-name">{{ orderData.vehicleName }}</text>
 						<text class="vehicle-spec">{{ orderData.vehicleType }} | {{ orderData.seats }}座{{ orderData.beds }}卧</text>
@@ -476,6 +476,7 @@ const customerFeeOptions = ref<CustomerValueFeeOption[]>([]);
 const customerFeeQuoteVersion = ref('');
 const redirectUrl = ref('/pages/order/confirm');
 const channelCode = ref('');
+const shareTicket = ref('');
 
 // 防重复提交状态
 const isSubmitting = ref(false);
@@ -1014,6 +1015,22 @@ const openNoticePopup = async () => {
 	}
 };
 
+const vehicleImagePlaceholder = resolveVehicleImageUrl(undefined);
+let remainingVehicleImages: string[] = [];
+
+const useVehicleImageFallback = () => {
+	orderData.value.vehicleImage = remainingVehicleImages.shift() ?? vehicleImagePlaceholder;
+};
+
+const setVehicleImages = (images: unknown, cover: unknown) => {
+	const candidates = [...(Array.isArray(images) ? images : []), cover];
+	remainingVehicleImages = [...new Set(candidates
+		.filter((image): image is string => typeof image === 'string')
+		.map(resolveVehicleImageUrl)
+		.filter(image => image !== vehicleImagePlaceholder))];
+	useVehicleImageFallback();
+};
+
 const closeNoticePopup = () => {
 	noticePopupVisible.value = false;
 };
@@ -1055,7 +1072,7 @@ const loadSpecialOfferData = async (offerId: string) => {
 		orderData.value.vehicleId = detail.vehicle.id || '';
 		orderData.value.vehicleName = detail.vehicle.name || '待确认车型';
 		orderData.value.vehicleType = getVehicleTypeLabel(detail.vehicle.type);
-		orderData.value.vehicleImage = resolveVehicleImageUrl(detail.vehicle.images?.[0] || detail.vehicle.image);
+		setVehicleImages(detail.vehicle.images, detail.vehicle.image);
 		orderData.value.seats = detail.vehicle.seats || 0;
 		orderData.value.beds = detail.vehicle.beds || 0;
 		orderData.value.dailyPrice = detail.packagePrice;
@@ -1105,11 +1122,12 @@ const setupOrderPage = async (options: any) => {
 
 		if (bookingData && bookingData.vehicle && bookingData.searchParams) {
 			const { vehicle, searchParams } = bookingData;
+			shareTicket.value = bookingData.shareTicket || '';
 
 			// 更新车辆信息
 			orderData.value.vehicleName = vehicle.name;
 			orderData.value.vehicleType = getVehicleTypeLabel(vehicle.vehicleType || vehicle.typeCode || vehicle.type);
-			orderData.value.vehicleImage = resolveVehicleImageUrl(vehicle.images?.[0] || vehicle.image);
+			setVehicleImages(vehicle.images, vehicle.image);
 			orderData.value.seats = vehicle.seats;
 			orderData.value.beds = vehicle.beds;
 			orderData.value.dailyPrice = vehicle.rentalPricing?.finalDailyPrice ?? vehicle.price;
@@ -1304,6 +1322,7 @@ const handleSubmit = async () => {
 
 		// 构建订单数据（使用后端 API 要求的参数名称）
 		const orderParams = {
+			shareTicket: shareTicket.value || undefined,
 			rentalNoticeVersion: rentalNotice.value.version,
 			rentalNoticeAccepted: true as const,
 			vehicleId: orderData.value.vehicleId,
@@ -1370,7 +1389,7 @@ const handleSubmit = async () => {
 
 		logger.debug('订单信息', { orderId, orderNo, payableAmount });
 
-		uni.navigateTo({
+		uni.redirectTo({
 			url: `/pages/order/pay?orderId=${orderId}&orderNo=${orderNo}&amount=${payableAmount}`
 		});
 	} catch (error) {
@@ -1457,6 +1476,7 @@ const handleSubmit = async () => {
 .vehicle-image {
 	width: 160rpx;
 	height: 120rpx;
+	flex-shrink: 0;
 	border-radius: $uni-radius-sm;
 	background-color: #F5F5F5;
 	box-shadow: 0 4rpx 12rpx rgba(0, 0, 0, 0.08);

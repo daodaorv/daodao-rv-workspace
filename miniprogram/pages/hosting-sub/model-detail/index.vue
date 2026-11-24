@@ -178,10 +178,10 @@
 		<!-- 底部操作栏 -->
 		<view class="bottom-bar">
 			<view class="bar-left">
-				<view class="action-btn">
+				<CustomerServiceEntry class="action-btn">
 					<u-icon name="kefu-ermai" size="24" color="#666"></u-icon>
 					<text>客服</text>
-				</view>
+				</CustomerServiceEntry>
 				<view class="action-btn">
 					<u-icon name="star-fill" size="24" color="#666"></u-icon>
 					<text>收藏</text>
@@ -233,6 +233,7 @@
 </template>
 
 <script>
+import CustomerServiceEntry from '@/components/CustomerServiceEntry.vue'
 import { renderRichContent } from '@/utils/rich-content'
 import { logger } from '@/utils/logger';
 import { getModelDetail, submitModelBooking } from '@/api/hosting'
@@ -244,6 +245,7 @@ import {
 } from '@/utils/hosting'
 
 export default {
+	components: { CustomerServiceEntry },
 	data() {
 		return {
 			statusBarHeight: 0,

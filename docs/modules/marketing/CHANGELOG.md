@@ -1,5 +1,14 @@
 # 营销模块变更记录
 
+## 2026-11-23 · v2026.11.23-share-delivery
+
+- 车辆、营地、特价、优惠券和托管页面按操作时的数据分享。微信面板提供好友卡片，经授权可复制微信 URL Link 或生成带真实小程序码的海报。推广中心使用邀请码对应的注册页。
+- 小程序和后端增加能力查询、链接签发及票据落地契约。账户和场景以服务器签发的 24 字符票据为准，票据有效期 30 天。租车详情打开后下单，订单归因快照记录有效票据，转化统计在创建订单事务内更新。分享接口受理、访问和下单分别统计。本次沿用既有分享记录和订单快照，无新增分享表。
+- 后端读取微信系统配置。按真实开通情况设定 `WECHAT_SHARE_POSTER_ENABLED=true` 和 `WECHAT_SHARE_LINK_ENABLED=true`，未启用时不显示对应入口。确认媒体域名、当前小程序正式版本和平台配额后，用另一台真机验证卡片、链接和扫码落地。
+- 验证：`node --experimental-strip-types --test miniprogram/tests/unit/share.test.ts` 13 项通过，隔离库 `npm --prefix backend test -- share-invite.contract.test.ts` 7 项通过；`share-delivery.test.ts` 签发请求参数与合成图片像素断言 1 项通过；`orders.contract.test.ts -t "attributes a real rental order"` 订单归因断言 1 项通过。未在正式应用签发链接或执行真机扫码。需在 HBuilderX 中人工编译验证。
+- 回滚：关闭链接、海报能力开关可停止签发。仍在有效期的分享票据需保留落地解析直至过期；已写入订单快照的归因字段可保留。
+
+
 ## 2026-10-12 · invite-reward-refund-policy-document-correction
 
 - 版本/日期：`2026.10.12-invite-reward-refund-policy-document-correction-v1`，2026-10-12。

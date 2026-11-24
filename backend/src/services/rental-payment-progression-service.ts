@@ -27,7 +27,7 @@ export async function lockRentalOrder(tx: Prisma.TransactionClient, orderId: str
 
 export async function assertRentalPrimaryPaymentAllowed(tx: Prisma.TransactionClient, orderId: string) {
   const order = await lockRentalOrder(tx, orderId)
-  if (order.status !== 'pending' || !['pending', 'confirmed'].includes(order.inventoryDecisionStatus)) throw createBusinessHttpError(409, '当前订单状态不可支付')
+  if (order.status !== 'pending' || order.cancellationRequestStatus === 'pending' || !['pending', 'confirmed'].includes(order.inventoryDecisionStatus)) throw createBusinessHttpError(409, '当前订单状态不可支付')
   if (order.paymentDeadline && order.paymentDeadline.getTime() <= Date.now()) throw createBusinessHttpError(409, '订单支付期限已过，请联系平台')
   if (await tx.paymentRefund.count({ where: { orderId, status: { in: ['pending', 'approved', 'submitting', 'processing'] } } })) throw createBusinessHttpError(409, '订单退款处理中，暂不可支付')
   return order

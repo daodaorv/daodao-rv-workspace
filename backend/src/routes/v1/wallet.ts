@@ -11,6 +11,7 @@ import { createUnifiedBusinessPayment, refreshUnifiedWalletPayment } from '../..
 import { refreshWalletWechatTransfer } from '../../services/wechat-transfer-service.js'
 import { wechatConfig } from '../../services/online-payment-gateway.js'
 import { verifyPaymentPassword } from '../../services/payment-password-service.js'
+import { listCustomerRentalTransactions } from '../../services/customer-rental-transactions.js'
 
 const listWalletTransactionsQuerySchema = z.object({
   type: z.enum(['INCOME', 'EXPENSE']).optional(),
@@ -18,6 +19,10 @@ const listWalletTransactionsQuerySchema = z.object({
   pageSize: z.coerce.number().int().min(1).max(50).default(20)
 })
 const listWalletRechargesQuerySchema = z.object({ page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(50).default(20) })
+const listOrderTransactionsQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(50).default(20),
+  cursor: z.string().min(1).max(512).optional()
+})
 
 const createWalletWithdrawSchema = z.object({
   amount: z.number().positive(),
@@ -60,6 +65,11 @@ export async function registerWalletRoutes(app: FastifyInstance) {
     })
 
     return success(payload)
+  })
+
+  app.get('/v1/wallet/order-transactions', { preHandler: [app.authenticate] }, async (request) => {
+    const query = listOrderTransactionsQuerySchema.parse(request.query)
+    return success(await listCustomerRentalTransactions(app.prisma, { accountId: request.user.sub, ...query }))
   })
 
   app.post('/v1/wallet/recharge', { preHandler: [app.authenticate] }, async (request, reply) => {

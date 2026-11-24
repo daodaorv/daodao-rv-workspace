@@ -140,7 +140,7 @@
 
 		<!-- 分享面板 -->
 		<ShareSheet
-			v-model:show="showShareSheet"
+			:poster="available.poster" :link="available.link" v-model:show="showShareSheet"
 			@select="handleShareSelect"
 		/>
 
@@ -158,6 +158,7 @@ import { logger } from '@/utils/logger';
 import { computed, ref } from 'vue';
 import { onLoad, onShareAppMessage } from '@dcloudio/uni-app';
 import { claimCoupon as claimCouponRequest, getCouponDetail } from '@/api/coupon';
+import { resolveShareLanding } from '@/utils/share'
 import { useShare } from '@/composables/useShare';
 import { isLoggedIn } from '@/utils/auth';
 import { type CouponMallItem } from '@/utils/coupon';
@@ -260,6 +261,7 @@ const shareTitle = computed(() => `【叨叨房车】${coupon.value.name || '优
 const shareDesc = computed(() => coupon.value.description || coupon.value.condition || '更多优惠信息尽在叨叨房车');
 
 const {
+	available,
 	showShareSheet,
 	showPosterPopup,
 	posterImage,
@@ -267,26 +269,19 @@ const {
 	handleShareSelect,
 	savePoster,
 	getShareContent
-} = useShare({
+} = useShare(() => ({
 	title: shareTitle.value,
 	desc: shareDesc.value,
 	imageUrl: '/static/优惠政策.jpg',
 	path: '/pages/business/coupon-mall/detail',
-	scene: ShareScene.SPECIAL_OFFER,
-	businessId: couponId.value || 'coupon',
+	scene: ShareScene.COUPON,
+	businessId: couponId.value,
 	query: {
-		id: couponId.value || 'coupon'
+		id: couponId.value
 	}
-});
+}));
 
-onShareAppMessage(() => {
-	return {
-		...getShareContent(),
-		title: shareTitle.value,
-		desc: shareDesc.value,
-		path: `/pages/business/coupon-mall/detail?id=${couponId.value || coupon.value.id}`
-	};
-});
+onShareAppMessage(() => getShareContent());
 
 const handleAction = () => {
 	if (!isLoggedIn()) {
@@ -407,7 +402,10 @@ const handleShare = () => {
 	openShareSheet();
 };
 
-onLoad((options) => {
+onLoad(async (options) => {
+  const landing = await resolveShareLanding(options, '/pages/business/coupon-mall/detail')
+  if (!landing) return
+  options = landing
 	couponId.value = typeof options?.id === 'string' ? options.id : '';
 	loadCouponDetailData(couponId.value);
 });

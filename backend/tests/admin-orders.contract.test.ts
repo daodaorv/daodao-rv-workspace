@@ -88,6 +88,8 @@ async function cleanupOrderFixture() {
   await app.prisma.orderIncidentReport.deleteMany({
     where: { orderId: { in: orderIds } }
   })
+  await app.prisma.paymentRefund.deleteMany({ where: { orderId: { in: orderIds } } })
+  await app.prisma.orderCancellationSettlement.deleteMany({ where: { orderId: { in: orderIds } } })
   await app.prisma.payment.deleteMany({
     where: { orderId: { in: orderIds } }
   })
@@ -169,6 +171,7 @@ async function setArchiveStoreOperatorScope(storeId: string) {
 
 async function createArchiveOrderFixture(options: {
   status: string
+  vehicleId?: string
   contactName?: string
   contactPhone?: string
   pickupTime?: Date
@@ -189,7 +192,7 @@ async function createArchiveOrderFixture(options: {
     data: {
       orderNo,
       accountId: customerAccountId,
-      vehicleId: 'vehicle_001',
+      vehicleId: options.vehicleId ?? 'vehicle_001',
       pickupStoreId: options.pickupStoreId ?? 'store_hz_001',
       returnStoreId: options.returnStoreId ?? 'store_hz_002',
       pickupTime: options.pickupTime ?? new Date('2026-07-20T10:00:00.000Z'),
@@ -527,6 +530,67 @@ describe('admin orders contract', () => {
     expect((await cancel(order.orderNo)).json().data).toMatchObject({ status: 'cancelled', orderNo: order.orderNo })
     expect((await cancel(order.id)).json().data).toMatchObject({ status: 'cancelled', orderNo: order.orderNo })
     expect(await app.prisma.paymentRefund.count({ where: { orderId: order.id } })).toBe(0)
+  })
+
+  it('holds a paid customer cancellation for approval and confirms a bank refund without crediting the wallet', async () => {
+    const order = await createArchiveOrderFixture({ status: 'ready', withChildren: true,
+      pickupTime: new Date(Date.now() + 5 * 86400000), returnTime: new Date(Date.now() + 7 * 86400000) })
+    await app.prisma.order.update({ where: { id: order.id }, data: { commissionFeeSnapshot: [{ id: 'rental_fee', amountCents: order.actualAmount }] } })
+    await app.prisma.payment.updateMany({ where: { orderId: order.id }, data: { paymentMethod: 'bank_transfer' } })
+    const customerToken = await login('13800000000')
+    const request = await app.inject({ method: 'POST', url: `/api/v1/orders/${order.id}/cancel`,
+      headers: { authorization: `Bearer ${customerToken}` }, payload: { reason: '申请取消测试' } })
+    expect(request.statusCode).toBe(200)
+    expect(request.json().data).toMatchObject({ status: 'ready', cancellationRequestStatus: 'pending' })
+    expect(await app.prisma.paymentRefund.count({ where: { orderId: order.id } })).toBe(0)
+    const headers = { authorization: `Bearer ${adminToken}` }
+    const approve = () => app.inject({ method: 'POST', url: `/api/admin/v1/orders/${order.id}/cancel`, headers, payload: {} })
+    const approved = await approve()
+    expect(approved.statusCode).toBe(200)
+    expect(approved.json().data).toMatchObject({ status: 'cancelled', cancellationRequestStatus: 'approved', cashRefundStatus: 'pending' })
+    expect((await approve()).statusCode).toBe(200)
+    const refunds = await app.prisma.paymentRefund.findMany({ where: { orderId: order.id } })
+    expect(refunds).toHaveLength(1)
+    expect(refunds[0]).toMatchObject({ status: 'pending', settlementId: expect.any(String) })
+    const review = (reference?: string) => app.inject({ method: 'PATCH', url: `/api/admin/v1/finance/refunds/${refunds[0].id}/review`, headers,
+      payload: { action: 'approve', secondConfirmText: '确认通过退款审核', ...(reference ? { bankRefundReference: reference } : {}) } })
+    expect((await review()).statusCode).toBe(409)
+    expect((await review(`BANK-${order.id}`)).statusCode).toBe(200)
+    expect(await app.prisma.paymentRefund.findUniqueOrThrow({ where: { id: refunds[0].id } })).toMatchObject({ status: 'succeeded', walletTransactionId: null })
+    expect(await app.prisma.orderCancellationSettlement.findUnique({ where: { orderId: order.id } })).toMatchObject({ cashRefundStatus: 'completed' })
+  })
+
+  it.each([
+    ['rented', null, false, 'available'],
+    ['rented', 'in_use', false, 'rented'],
+    ['rented', null, true, 'rented'],
+    ['maintenance', null, false, 'maintenance']
+  ] as const)('reconciles vehicle status %s with another order %s and a separate lock %s', async (status, otherStatus, hasLock, expectedStatus) => {
+    const vehicleId = 'vehicle_cancellation_contract'
+    await app.prisma.vehicle.create({ data: {
+      id: vehicleId, storeId: 'store_hz_001', name: '取消订单测试车辆', brand: '', model: '',
+      status, seats: 4, beds: 4, transmission: '', fuelType: '', image: '', images: [], features: [], tags: []
+    } })
+    try {
+      const order = await createArchiveOrderFixture({ status: 'confirmed', vehicleId })
+      if (otherStatus) await createArchiveOrderFixture({ status: otherStatus, vehicleId })
+      const lockData = {
+        vehicleId, accountId: customerAccountId,
+        startDate: order.pickupTime, endDate: order.returnTime, expiresAt: order.returnTime
+      }
+      const orderLock = await app.prisma.vehicleLock.create({ data: { ...lockData, orderNo: order.orderNo } })
+      if (hasLock) await app.prisma.vehicleLock.create({ data: { ...lockData, lockType: 'admin' } })
+      const result = await app.inject({
+        method: 'POST', url: `/api/admin/v1/orders/${order.orderNo}/cancel`,
+        headers: { authorization: `Bearer ${adminToken}` }, payload: { reason: '取消后释放车辆' }
+      })
+      expect(result.statusCode, result.body).toBe(200)
+      expect((await app.prisma.vehicle.findUniqueOrThrow({ where: { id: vehicleId } })).status).toBe(expectedStatus)
+      expect((await app.prisma.vehicleLock.findUniqueOrThrow({ where: { id: orderLock.id } })).releasedAt).not.toBeNull()
+    } finally {
+      await cleanupOrderFixture()
+      await app.prisma.vehicle.delete({ where: { id: vehicleId } })
+    }
   })
 
   it('rejects admin physical deletion before looking up the order', async () => {

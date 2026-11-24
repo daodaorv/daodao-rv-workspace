@@ -213,13 +213,16 @@ export const shareApi = {
    * 记录分享访问
    * @param data 访问数据
    */
-  recordShareView(data: {
-    scene: string
-    businessId: string
-    shareFrom: string
-    viewTime: string
-  }): Promise<ShareRecordResponse> {
-    return post<ShareRecord>('/v1/share/view', data)
+  recordShareView(data: { ticket: string; visitor: string }) {
+    return post<{ page: string; businessId: string; scene: string }>('/v1/share/view', data)
+  },
+
+  capabilities() {
+    return get<{ poster: boolean; link: boolean }>('/v1/share/capabilities')
+  },
+
+  generateLink(data: { businessId: string; scene: string }) {
+    return post<{ url: string }>('/v1/share/link', data)
   },
 
   /**

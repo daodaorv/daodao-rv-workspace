@@ -269,7 +269,8 @@
 				{
 					"path": "pay",
 					"style": {
-						"navigationBarTitleText": "收银台"
+						"navigationBarTitleText": "收银台",
+						"navigationStyle": "custom"
 					}
 				},
 				{
@@ -535,6 +536,10 @@
 					}
 				},
 				{
+					"path": "help/consultations",
+					"style": { "navigationBarTitleText": "我的咨询" }
+				},
+				{
 					"path": "help/index",
 					"style": {
 						"navigationBarTitleText": "帮助中心"
@@ -581,6 +586,12 @@
 			]
 		}
 	],
+	"preloadRule": {
+		"pages/profile/index": {
+			"network": "all",
+			"packages": ["order"]
+		}
+	},
 	"tabBar": {
 		"color": "rgba(0, 0, 0, 0.6)",
 		"selectedColor": "#FF9F29",

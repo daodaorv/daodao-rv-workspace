@@ -1171,8 +1171,15 @@ async function reviewRefund(row: AdminFinanceRefundRecord, action: 'approve' | '
   }
 
   let confirmed = false
+  let bankRefundReference: string | undefined
   try {
-    await ElMessageBox.confirm(
+    if (isApprove && row.payment?.paymentMethod === 'bank_transfer') {
+      const proof = await ElMessageBox.prompt('请先完成银行原路退款，再填写银行退款流水号。', '确认银行退款', {
+        confirmButtonText: '确认已退款', cancelButtonText: '取消',
+        inputValidator: value => Boolean(value?.trim() && value.trim().length <= 100) || '请输入 1 至 100 字的银行退款流水号'
+      })
+      bankRefundReference = proof.value.trim()
+    } else await ElMessageBox.confirm(
       `该操作会${isApprove ? '同意' : '拒绝'}退款单 ${row.refundNo || row.id || '-'}，金额 ${row.amount || 0} 元。请确认退款审核材料已复核。`,
       `${isApprove ? '同意退款' : '拒绝退款'}二次确认`,
       {
@@ -1202,7 +1209,7 @@ async function reviewRefund(row: AdminFinanceRefundRecord, action: 'approve' | '
 
   refundSubmitting.value = true
   try {
-    await reviewAdminFinanceRefund(plan.payload)
+    await reviewAdminFinanceRefund({ ...plan.payload, bankRefundReference })
     ElMessage.success(isApprove ? '已同意退款' : '已拒绝退款')
     await loadAll()
   } catch (error) {

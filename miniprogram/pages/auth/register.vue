@@ -140,6 +140,8 @@
 </template>
 
 <script setup lang="ts">
+import { onLoad } from '@dcloudio/uni-app'
+import { resolveShareLanding } from '@/utils/share'
 import { ref, computed, onUnmounted } from 'vue'
 import { register, sendCode, type RegisterParams } from '@/api/auth'
 import { saveLoginInfo, handleLoginSuccess } from '@/utils/auth'
@@ -153,6 +155,11 @@ const formData = ref({
 	password: '',
 	nickname: '',
 	inviteCode: ''
+})
+
+onLoad(async options => {
+  const landing = await resolveShareLanding(options, '/pages/auth/register')
+  if (landing?.inviteCode) formData.value.inviteCode = String(landing.inviteCode)
 })
 
 // 状态

@@ -1,3 +1,6 @@
+import { createHash } from 'node:crypto'
+import { acquireTransactionLock } from '../lib/transaction-lock.js'
+import { wechatCredentials } from '../services/reception-settings.js'
 import type { FastifyInstance } from 'fastify'
 import { insensitiveWhere } from '../lib/mysql-search.js'
 import type { Prisma } from '@prisma/client'
@@ -9,13 +12,14 @@ import { sendFailureMetadata, sendWechatText, WechatCustomerError } from '../ser
 const listSchema = z.object({
   status: z.enum(['open', 'closed']).optional(),
   channel: z.string().trim().min(1).max(40).optional(),
+  channelAccountId:z.string().max(100).optional(),
   keyword: z.string().trim().min(1).max(100).optional(),
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(50).default(20)
 })
 
 const idSchema = z.object({ id: z.string().trim().min(1) })
-const replySchema = z.object({ content: z.string().trim().min(1).max(5000) })
+const replySchema = z.object({ requestId:z.string().min(8).max(100), content: z.string().trim().min(1).max(5000) })
 const closeSchema = z.object({ reason: z.string().trim().max(500).optional() })
 const inquirySchema = z.object({
   type: z.string().trim().min(1).max(40).optional(),
@@ -39,6 +43,7 @@ const conversationInclude = {
 function toConversationSummary(conversation: Prisma.ConversationGetPayload<{ include: typeof conversationInclude }>) {
   return {
     id: conversation.id,
+    source:conversation.source, replyMode:conversation.replyMode, businessContext:conversation.businessContext, channelAccountId:conversation.channelAccountId,
     subject: conversation.subject,
     status: conversation.status,
     lastMessageAt: conversation.lastMessageAt?.toISOString() ?? null,
@@ -72,7 +77,8 @@ export async function registerAdminConversationRoutes(app: FastifyInstance) {
     const query = parseInput(listSchema, request.query)
     const where: Prisma.ConversationWhereInput = {
       ...(query.status ? { status: query.status } : {}),
-      ...(query.channel ? { customerIdentity: { channel: query.channel } } : {}),
+      ...(query.channel ? { source: query.channel } : {}),
+      ...(query.channelAccountId ? {channelAccountId:query.channelAccountId} : {}),
       ...(query.keyword ? {
         OR: [
           await insensitiveWhere(app.prisma, 'Conversation', ['subject'], query.keyword),
@@ -129,14 +135,25 @@ export async function registerAdminConversationRoutes(app: FastifyInstance) {
     ensurePcAdminUser(request)
     const { id } = parseInput(idSchema, request.params)
     const body = parseInput(replySchema, request.body)
-    const existing = await requireConversation(app, id)
-    if (existing.status === 'closed') throw createHttpError(409, 'closed conversation cannot be replied to')
     const now = new Date()
-    const isWechat = existing.customerIdentity.channel === 'wechat'
-    const message = await app.prisma.$transaction(async (tx) => {
+    const key='reply:'+createHash('sha256').update(JSON.stringify([id,request.user.sub,body.requestId])).digest('hex')
+    const result = await app.prisma.$transaction(async (tx) => {
+      await acquireTransactionLock(tx,'conversation:'+id)
+      const existing=await tx.conversation.findUnique({where:{id},include:{customerIdentity:true,channelAccount:true}})
+      if(!existing) throw createHttpError(404,'会话不存在')
+      const prior=await tx.conversationMessage.findUnique({where:{externalMessageId:key}})
+      if(prior) {
+        if(prior.content!==body.content) throw createHttpError(409,'请求编号已用于其他回复')
+        if(prior.sendStatus==='pending'||prior.sendStatus==='failed') throw createHttpError(409,'请核对原回复的发送状态')
+        return {message:prior,external:false,existing}
+      }
+      if(existing.status==='closed') throw createHttpError(409,'会话已关闭')
+      if(existing.source==='unknown') throw createHttpError(409,'会话来源待核实')
+      if(existing.channelAccountId && (!existing.channelAccount?.enabled || existing.channelAccount.mode!==existing.replyMode)) throw createHttpError(409,'渠道已停用或接待方式已变更')
+      const isWechat=existing.source==='wechat' && ['legacy_wechat','native'].includes(existing.replyMode)
       const created = await tx.conversationMessage.create({
         data: {
-          conversationId: id, direction: 'outbound', authorType: 'admin',
+          conversationId: id, externalMessageId:key, direction: 'outbound', authorType: 'admin',
           authorAccountId: request.user.sub, content: body.content,
           ...(isWechat ? { sendStatus: 'pending', metadata: { channel: 'wechat' } } : {})
         }
@@ -147,32 +164,38 @@ export async function registerAdminConversationRoutes(app: FastifyInstance) {
         actorPhone: request.user.phone, actorName: request.user.phone,
         targetType: 'conversation', targetId: id, after: { messageId: created.id, direction: created.direction }
       } })
-      return created
+      if(existing.replyMode==='inbox' && existing.channelAccountId) await tx.receptionChannelAccount.update({where:{id:existing.channelAccountId},data:{lastOutboundAt:now}})
+      return {message:created,external:isWechat,existing}
     })
-    if (!isWechat) return success(message)
+    const {message,existing}=result
+    if (!result.external) return success(message)
     try {
-      await sendWechatText(existing.customerIdentity.externalId, body.content)
-      const sent = await app.prisma.conversationMessage.update({
-        where: { id: message.id }, data: { sendStatus: 'sent' }
-      })
-      return success(sent)
+      await sendWechatText(existing.customerIdentity.externalId, body.content, existing.channelAccount ? wechatCredentials(existing.channelAccount) : undefined)
     } catch (error) {
       await app.prisma.conversationMessage.update({
         where: { id: message.id },
         data: { sendStatus: error instanceof WechatCustomerError ? 'failed' : 'pending', metadata: sendFailureMetadata(error) }
       })
-      request.log.error({ err: error, messageId: message.id }, 'WeChat customer reply failed')
+      request.log.error({ messageId: message.id }, 'WeChat customer reply failed')
       throw createHttpError(502, '微信发送未确认成功，请查看消息状态，勿直接重复发送')
     }
+    const sent = await app.prisma.$transaction(async tx => {
+      const updated = await tx.conversationMessage.update({where:{id:message.id}, data:{sendStatus:'sent'}})
+      if (existing.channelAccountId) await tx.receptionChannelAccount.update({where:{id:existing.channelAccountId}, data:{lastOutboundAt:now}})
+      return updated
+    })
+    return success(sent)
   })
 
   app.post('/v1/conversations/:id/close', { preHandler: [app.authenticate] }, async (request) => {
     ensurePcAdminUser(request)
     const { id } = parseInput(idSchema, request.params)
     const body = parseInput(closeSchema, request.body ?? {})
-    const existing = await requireConversation(app, id)
-    if (existing.status === 'closed') return success(toConversationSummary(existing))
     const closed = await app.prisma.$transaction(async (tx) => {
+      await acquireTransactionLock(tx,'conversation:'+id)
+      const existing = await tx.conversation.findUnique({where:{id},include:conversationInclude})
+      if (!existing) throw createHttpError(404, '会话不存在')
+      if (existing.status === 'closed') return existing
       const updated = await tx.conversation.update({
         where: { id }, data: { status: 'closed', closedAt: new Date(), closedById: request.user.sub }, include: conversationInclude
       })
@@ -191,13 +214,18 @@ export async function registerAdminConversationRoutes(app: FastifyInstance) {
     ensurePcAdminUser(request)
     const { id } = parseInput(idSchema, request.params)
     const body = parseInput(inquirySchema, request.body)
-    const existingConversation = await requireConversation(app, id)
-    const before = existingConversation.inquiry
     const inquiry = await app.prisma.$transaction(async (tx) => {
+      await acquireTransactionLock(tx,'conversation:'+id)
+      const conversation = await tx.conversation.findUnique({where:{id},select:{inquiry:true}})
+      if (!conversation) throw createHttpError(404,'会话不存在')
+      const before = conversation.inquiry
+      const originalDetails = before?.details && typeof before.details === 'object' && !Array.isArray(before.details) ? before.details : {}
+      const editable = new Set(['city','startDate','endDate','travelers','vehiclePreference','days'])
+      const details = body.details ? { ...originalDetails, ...Object.fromEntries(Object.entries(body.details).filter(([key])=>editable.has(key))) } as Prisma.InputJsonObject : undefined
       const updated = await tx.inquiry.upsert({
         where: { conversationId: id },
-        create: { conversationId: id, type: body.type, status: body.status, summary: body.summary, details: body.details as Prisma.InputJsonValue | undefined, updatedById: request.user.sub },
-        update: { type: body.type, status: body.status, summary: body.summary, details: body.details as Prisma.InputJsonValue | undefined, updatedById: request.user.sub }
+        create: { conversationId: id, type: body.type, status: body.status, summary: body.summary, details, updatedById: request.user.sub },
+        update: { type: body.type, status: body.status, summary: body.summary, details, updatedById: request.user.sub }
       })
       await tx.adminAuditLog.create({ data: {
         module: 'customer_service', action: 'inquiry.update', actorId: request.user.sub,

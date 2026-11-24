@@ -221,8 +221,8 @@
               <small class="muted">{{ row.account?.phone || row.accountId }}</small>
             </template>
           </el-table-column>
-          <el-table-column label="场景" min-width="120" prop="scene" />
-          <el-table-column label="方式" min-width="120" prop="method" />
+          <el-table-column label="场景" min-width="120"><template #default="{ row }">{{ sceneLabel(row.scene) }}</template></el-table-column>
+          <el-table-column label="方式" min-width="120"><template #default="{ row }">{{ methodLabel(row.method) }}</template></el-table-column>
           <el-table-column label="业务ID" min-width="180" prop="businessId" />
           <el-table-column label="浏览/转化" min-width="120">
             <template #default="{ row }">{{ row.viewCount }} / {{ row.conversionCount }}</template>
@@ -621,6 +621,10 @@ function formatRate(value: unknown) {
 function formatMultiplier(value: unknown) {
   const multiplier = typeof value === 'number' && Number.isFinite(value) ? value : 0
   return `${multiplier.toFixed(2)}x`
+}
+
+function methodLabel(value: string) {
+  return ({ mini_program: '打开好友分享', poster: '生成海报', link: '生成链接', moments: '朋友圈' } as Record<string, string>)[value] || '其他分享方式'
 }
 
 function sceneLabel(value: string) {

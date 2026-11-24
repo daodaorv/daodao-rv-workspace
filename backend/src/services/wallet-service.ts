@@ -281,6 +281,7 @@ export async function applyWalletOrderPayment(
     orderId: string
     orderNo: string
     amount: number
+    paymentId?: string
   }
 ) {
   const availability = await getWalletAvailability(tx, input.accountId)
@@ -302,8 +303,8 @@ export async function applyWalletOrderPayment(
   const consumed = await consumeWalletFunds(tx, {
     accountId: input.accountId,
     amount: input.amount,
-    relatedType: 'order',
-    relatedId: input.orderId,
+    relatedType: input.paymentId ? 'rental_payment' : 'order',
+    relatedId: input.paymentId ?? input.orderId,
     description: `订单 ${input.orderNo} 余额支付`
   })
   const balanceAfter = consumed.balanceAfter
@@ -689,6 +690,7 @@ export async function applyWalletPaymentRefund(
     accountId: string
     refundId: string
     refundNo: string
+    paymentId: string
     orderNo: string
     amount: number
   }
@@ -702,7 +704,35 @@ export async function applyWalletPaymentRefund(
     throw new Error('account not found')
   }
 
-  await creditWalletFunding(tx, { accountId: input.accountId, fundingType: FUNDING_TYPES.PRINCIPAL, amount: input.amount, sourceType: 'payment_refund', sourceId: input.refundId, refundable: false, description: `Order ${input.orderNo} refund ${input.refundNo}`, relatedType: 'payment_refund', relatedId: input.refundId })
+  const description = `订单 ${input.orderNo} 退款 ${input.refundNo}`
+  const fundingMovements = await tx.walletFundingMovement.findMany({
+    where: { accountId: input.accountId, relatedType: 'rental_payment', relatedId: input.paymentId, movementType: 'consume' },
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    select: { amount: true, lot: { select: { fundingType: true, campaignClaimId: true } } }
+  })
+  const priorRefunds = await tx.paymentRefund.aggregate({
+    where: { paymentId: input.paymentId, status: 'succeeded' }, _sum: { amount: true }
+  })
+  let offset = priorRefunds._sum.amount ?? 0
+  let remaining = input.amount
+  const credit = (amount: number, fundingType: typeof FUNDING_TYPES[keyof typeof FUNDING_TYPES], campaignClaimId?: string) =>
+    creditWalletFunding(tx, { accountId: input.accountId, fundingType, amount, sourceType: 'payment_refund', sourceId: input.refundId, refundable: false, campaignClaimId, description, relatedType: 'payment_refund', relatedId: input.refundId })
+  for (const movement of fundingMovements) {
+    const consumed = -movement.amount
+    if (consumed <= 0 || remaining === 0) continue
+    const previouslyRestored = Math.min(consumed, offset)
+    offset -= previouslyRestored
+    const amount = Math.min(remaining, consumed - previouslyRestored)
+    if (!amount) continue
+    const type = Object.values(FUNDING_TYPES).find(value => value === movement.lot.fundingType)
+    if (!type) throw new Error('原余额支付资金类型无法核对')
+    await credit(amount, type, movement.lot.campaignClaimId ?? undefined)
+    remaining -= amount
+  }
+  if (remaining > 0) {
+    if (fundingMovements.length) throw new Error('退款金额超过可追溯的余额支付资金')
+    await credit(remaining, FUNDING_TYPES.PRINCIPAL)
+  }
   const balanceAfter = (await tx.account.findUniqueOrThrow({ where: { id: input.accountId }, select: { balance: true } })).balance
 
   const transaction = await createWalletTransaction(tx, {
@@ -712,7 +742,7 @@ export async function applyWalletPaymentRefund(
     status: 'success',
     amount: input.amount,
     balanceAfter,
-    description: `Order ${input.orderNo} refund ${input.refundNo}`,
+    description,
     relatedType: 'payment_refund',
     relatedId: input.refundId
   })

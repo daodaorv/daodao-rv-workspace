@@ -24,32 +24,25 @@
 			<view class="content-container">
 				<!-- 基本信息卡片 -->
 				<view class="info-card">
-					<view class="header-row">
-						<view class="title-wrap">
-							<text class="vehicle-name">{{ vehicle.name }}</text>
-							<view class="store-tag">
-								<u-icon name="map-fill" size="12" color="#FF9F29"></u-icon>
-								<text>{{ vehicle.storeName }}</text>
-							</view>
+					<view class="title-wrap">
+						<text class="vehicle-name">{{ vehicle.name }}</text>
+						<view class="store-tag">
+							<u-icon name="map-fill" size="12" color="#FF9F29"></u-icon>
+							<text>{{ vehicle.storeName }}</text>
 						</view>
 					</view>
 					
-					<view class="tags-row">
+					<view v-if="vehicle.tags.length" class="tags-row">
 						<text v-for="(tag, index) in vehicle.tags" :key="index" class="tag">{{ tag }}</text>
 					</view>
 					
-					<view class="divider"></view>
-					
 					<view class="price-row">
-						<view class="price-left">
-							<text v-if="!vehicle.priceUnavailable" class="currency">¥</text>
-							<text class="price">{{ vehicle.priceUnavailable ? '价格待配置' : vehicle.price }}</text>
-							<text v-if="!vehicle.priceUnavailable" class="unit">/日</text>
-						</view>
-						<view class="rating-right">
-							<u-icon name="star-fill" size="14" color="#FFB400"></u-icon>
-							<text class="rating-score">{{ vehicle.rating }}</text>
-							<text class="rating-count">({{ vehicle.reviewCount }}条评价)</text>
+						<text class="price-label">日租价格</text>
+						<text v-if="vehicle.priceUnavailable" class="price-unavailable">待配置</text>
+						<view v-else class="price-value">
+							<text class="currency">¥</text>
+							<text class="price">{{ vehicle.price }}</text>
+							<text class="unit">/日</text>
 						</view>
 					</view>
 				</view>
@@ -120,8 +113,8 @@
 				<view class="section-card">
 					<view class="section-header">
 						<text class="section-title">用户评价</text>
-						<view class="rating-summary">
-							<text class="score">{{ vehicle.rating }}</text>
+						<view v-if="vehicle.rating !== null" class="rating-summary">
+							<text class="score">{{ vehicle.rating.toFixed(1) }}</text>
 							<text class="total">/5.0</text>
 						</view>
 					</view>
@@ -145,7 +138,7 @@
 						<text>暂无评价</text>
 					</view>
 					
-					<view class="view-all-btn">
+					<view v-if="vehicle.reviewCount > 0" class="view-all-btn">
 						<text>查看全部评价</text>
 						<u-icon name="arrow-right" size="12" color="#666"></u-icon>
 					</view>
@@ -163,13 +156,13 @@
 					<u-icon name="share-fill" size="22" color="#333"></u-icon>
 					<text>分享</text>
 				</view>
-				<view class="action-item">
+				<CustomerServiceEntry class="action-item" :vehicle-id="vehicle.id">
 					<u-icon name="kefu-ermai" size="22" color="#333"></u-icon>
 					<text>客服</text>
-				</view>
-				<view class="action-item">
-					<u-icon name="heart" size="22" color="#333"></u-icon>
-					<text>收藏</text>
+				</CustomerServiceEntry>
+				<view class="action-item" @tap="changeFavorite">
+					<u-icon :name="favorited ? 'heart-fill' : 'heart'" size="22" :color="favorited ? '#FF4D4F' : '#333'"></u-icon>
+					<text>{{ favorited ? '已收藏' : '收藏' }}</text>
 				</view>
 			</view>
 			<button class="book-btn" @tap="handleBook">
@@ -179,7 +172,7 @@
 
 		<!-- 分享面板 -->
 		<ShareSheet
-			v-model:show="showShareSheet"
+			:poster="available.poster" :link="available.link" v-model:show="showShareSheet"
 			@select="handleShareSelect"
 		/>
 
@@ -193,17 +186,20 @@
 </template>
 
 <script setup lang="ts">
+import CustomerServiceEntry from '@/components/CustomerServiceEntry.vue'
 import { getVehicleTypeLabel } from '@/types/vehicle-types';
 import { formatVehicleSpecification } from '@/types/vehicle-spec';
 import { logger } from '@/utils/logger';
 import { ref, computed } from 'vue';
 import { onLoad, onShareAppMessage } from '@dcloudio/uni-app';
-import { getVehicleDetail } from '@/api/vehicle';
+import { getVehicleDetail, getVehicleFavorite, setVehicleFavorite } from '@/api/vehicle';
+import { getToken, isLoggedIn, requireLogin } from '@/utils/auth';
+import { onShow as onFavoritePageShow } from '@dcloudio/uni-app';
 import { useShare } from '@/composables/useShare';
 import { ShareScene } from '@/types/share';
 import { renderRichContent } from '@/utils/rich-content';
 import { resolveVehicleImageUrl } from '@/utils/image-url';
-import { handleShareSource } from '@/utils/share';
+import { resolveShareLanding } from '@/utils/share';
 import ShareSheet from '@/components/share/ShareSheet.vue';
 import PosterPreview from '@/components/share/PosterPreview.vue';
 import AnnouncementBar from '@/components/common/AnnouncementBar.vue';
@@ -222,7 +218,7 @@ const createDefaultVehicle = () => ({
 	price: 0,
 	priceUnavailable: true,
 		tags: [] as string[],
-	rating: 0,
+	rating: null as number | null,
 		reviewCount: 0,
 	storeName: '深圳宝安店',
 	storeAddress: '深圳市宝安区XX路XX号',
@@ -281,6 +277,8 @@ const applyVehiclePayload = (payload: unknown) => {
 	const store = isObjectRecord(payload.store) ? payload.store : {};
 	const specifications = isObjectRecord(payload.specifications) ? payload.specifications : {};
 	const ratingInfo = isObjectRecord(payload.ratingInfo) ? payload.ratingInfo : {};
+	const reviewCount = pickNumber(ratingInfo.count ?? payload.reviewCount, 0);
+	const reviewAverage = pickNumber(ratingInfo.average, 0);
 	const resolvedId = resolveVehicleId(payload);
 	const defaultVehicle = createDefaultVehicle();
 
@@ -295,8 +293,8 @@ const applyVehiclePayload = (payload: unknown) => {
 		price: pickNumber(payload.price ?? payload.rentalPricing?.finalDailyPrice, 0),
 		priceUnavailable: payload.priceUnavailable === true || (payload.price == null && payload.rentalPricing?.finalDailyPrice == null),
 		tags: pickStringArray(payload.tags, []),
-		rating: pickNumber(ratingInfo.average ?? payload.rating, vehicle.value.rating),
-		reviewCount: pickNumber(ratingInfo.count ?? payload.reviewCount, 0),
+		rating: reviewCount > 0 && reviewAverage >= 1 && reviewAverage <= 5 ? reviewAverage : null,
+		reviewCount,
 		storeName: trimString(payload.storeName) || trimString(store.name) || vehicle.value.storeName,
 		storeAddress: trimString(store.address) || trimString(payload.storeAddress) || vehicle.value.storeAddress,
 		announcement: trimString(payload.announcement) || vehicle.value.announcement,
@@ -322,7 +320,8 @@ const applyVehiclePayload = (payload: unknown) => {
 	};
 	vehicle.value.specificationRows = formatVehicleSpecification(vehicle.value);
 
-	vehicleImages.value = pickStringArray(payload.images, vehicleImages.value.length > 0 ? vehicleImages.value : fallbackVehicleImages)
+	const primaryImage = trimString(payload.image);
+	vehicleImages.value = pickStringArray(payload.images, primaryImage ? [primaryImage] : fallbackVehicleImages)
 		.map((image) => resolveVehicleImageUrl(image));
 };
 
@@ -353,7 +352,10 @@ const safeDescriptionHtml = computed(() => {
 	return renderRichContent(vehicle.value.richContent);
 });
 
+const shareTicket = ref('');
+const vehicleDetailReady = ref(false);
 const {
+	available,
 	showShareSheet,
 	showPosterPopup,
 	posterImage,
@@ -361,17 +363,17 @@ const {
 	handleShareSelect,
 	savePoster,
 	getShareContent
-} = useShare({
+} = useShare(() => ({
 	title: `【叨叨房车】${vehicle.value.name}`,
 		desc: `${vehicle.value.priceUnavailable ? '日租价格待配置' : `日租¥${vehicle.value.price}`}，${vehicle.value.type}，${vehicle.value.seats}座${vehicle.value.beds}卧`,
 	imageUrl: vehicleImages.value[0],
 	path: '/pages/vehicle/detail',
 	scene: ShareScene.VEHICLE,
-	businessId: vehicle.value.id || 'demo_vehicle',
+	businessId: vehicleDetailReady.value ? vehicle.value.id : '',
 	query: {
-		id: vehicle.value.id || 'demo_vehicle'
+		id: vehicle.value.id
 	}
-});
+}));
 
 const goToVehicleList = () => {
 	uni.redirectTo({
@@ -383,8 +385,9 @@ const loadVehicleDetailFlow = async (options: Record<string, any>) => {
 	pageLoadError.value = '';
 
 	const selectedVehicle = uni.getStorageSync('selected_vehicle');
-	const hasStorageVehicle = hydrateVehicleFromStorage(selectedVehicle);
 	const routeVehicleId = trimString(options.id);
+	const matchingSelection = isObjectRecord(selectedVehicle) && (!routeVehicleId || trimString(selectedVehicle.id) === routeVehicleId) ? selectedVehicle : undefined;
+	const hasStorageVehicle = hydrateVehicleFromStorage(matchingSelection);
 	const targetVehicleId = routeVehicleId || vehicle.value.id;
 
 	if (!targetVehicleId) {
@@ -402,10 +405,11 @@ const loadVehicleDetailFlow = async (options: Record<string, any>) => {
 	}
 
 	try {
-		const searchParams = isObjectRecord(selectedVehicle) && isObjectRecord(selectedVehicle.searchParams) ? selectedVehicle.searchParams : {};
+		const searchParams = matchingSelection && isObjectRecord(matchingSelection.searchParams) ? matchingSelection.searchParams : {};
 		const startDate = trimString(searchParams.pickupDate);
 		const vehicleData = await getVehicleDetail(targetVehicleId, startDate || undefined);
 		applyVehiclePayload(vehicleData);
+		vehicleDetailReady.value = true;
 		logger.debug('加载车辆详情(真实接口)', {
 			id: vehicle.value.id,
 			name: vehicle.value.name,
@@ -444,10 +448,12 @@ const loadVehicleDetailFlow = async (options: Record<string, any>) => {
 onLoad(async (options: any) => {
 	const sys = uni.getSystemInfoSync();
 	statusBarHeight.value = sys.statusBarHeight || 0;
-	const routeOptions = isObjectRecord(options) ? options : {};
+	const routeOptions = await resolveShareLanding(options, '/pages/vehicle/detail');
+	if (!routeOptions) return;
+	shareTicket.value = routeOptions.shareTicket || '';
 
-	handleShareSource(routeOptions);
 	await loadVehicleDetailFlow(routeOptions);
+	void refreshFavorite();
 
 	if (routeOptions.share_from) {
 		logger.info('来自分享', {
@@ -465,6 +471,62 @@ onShareAppMessage(() => {
 const handleShare = () => {
 	openShareSheet();
 };
+
+const favorited = ref<boolean | null>(null);
+let favoriteBusy = false;
+let favoriteRevision = 0;
+
+async function refreshFavorite() {
+	const version = ++favoriteRevision;
+	const id = vehicle.value.id;
+	const token = getToken();
+	favorited.value = null;
+	if (!vehicleDetailReady.value || !id || !isLoggedIn() || pageLoadError.value) return;
+	try {
+		const result = await getVehicleFavorite(id);
+		if (version === favoriteRevision && id === vehicle.value.id && token === getToken()) {
+			favorited.value = result.favorited;
+		}
+	} catch {
+		// 点击收藏时会重新读取账号状态。
+	}
+}
+
+async function changeFavorite() {
+	const id = vehicle.value.id;
+	if (favoriteBusy) return;
+	if (!vehicleDetailReady.value || !id || pageLoadError.value) {
+		uni.showToast({ title: '请先加载车辆详情', icon: 'none' });
+		return;
+	}
+	if (!requireLogin(`/pages/vehicle/detail?id=${encodeURIComponent(id)}`)) return;
+	favoriteBusy = true;
+	const token = getToken();
+	const version = ++favoriteRevision;
+	try {
+		const previous = favorited.value ?? (await getVehicleFavorite(id)).favorited;
+		if (id !== vehicle.value.id || token !== getToken() || version !== favoriteRevision) return;
+		if (previous) {
+			const choice = await uni.showModal({ title: '取消收藏', content: '确定取消收藏这辆房车吗？' });
+			if (!choice.confirm || token !== getToken() || version !== favoriteRevision) return;
+		}
+		const result = await setVehicleFavorite(id, !previous);
+		if (version !== favoriteRevision || token !== getToken()) return;
+		favorited.value = result.favorited;
+		uni.showToast({ title: result.favorited ? '已收藏' : '已取消收藏', icon: 'none' });
+	} catch {
+		if (version === favoriteRevision) {
+			favorited.value = null;
+			uni.showToast({ title: '收藏操作失败，请重试', icon: 'none' });
+		}
+	} finally {
+		favoriteBusy = false;
+	}
+}
+
+onFavoritePageShow(() => {
+	if (!favoriteBusy) void refreshFavorite();
+});
 
 const goBack = () => {
 	uni.navigateBack({
@@ -485,12 +547,13 @@ const handleBook = () => {
 	}
 
 	const selectedVehicle = uni.getStorageSync('selected_vehicle');
-	const searchParams = isObjectRecord(selectedVehicle) && isObjectRecord(selectedVehicle.searchParams)
+	const searchParams = isObjectRecord(selectedVehicle) && trimString(selectedVehicle.id) === vehicle.value.id && isObjectRecord(selectedVehicle.searchParams)
 		? selectedVehicle.searchParams
 		: {};
 
 	uni.setStorageSync('order_booking_data', {
-		vehicle: vehicle.value,
+		vehicle: { ...vehicle.value, images: [...vehicleImages.value] },
+		shareTicket: shareTicket.value,
 		searchParams
 	});
 
@@ -570,16 +633,8 @@ const handleBook = () => {
 	margin-bottom: $uni-spacing-md;
 }
 
-.header-row {
-	display: flex;
-	justify-content: space-between;
-	align-items: flex-start;
-	margin-bottom: $uni-spacing-md;
-}
-
 .title-wrap {
-	flex: 1;
-	margin-right: $uni-spacing-md;
+	min-width: 0;
 }
 
 .vehicle-name {
@@ -625,7 +680,7 @@ const handleBook = () => {
 	display: flex;
 	flex-wrap: wrap;
 	gap: $uni-spacing-sm;
-	margin-bottom: $uni-spacing-md;
+	margin-top: $uni-spacing-md;
 }
 
 .tag {
@@ -636,19 +691,18 @@ const handleBook = () => {
 	border-radius: $uni-radius-xs;
 }
 
-.divider {
-	height: 1rpx;
-	background-color: $uni-border-color-light;
-	margin-bottom: $uni-spacing-md;
-}
-
 .price-row {
 	display: flex;
 	justify-content: space-between;
 	align-items: center;
+	gap: 16rpx;
+	margin-top: 24rpx;
+	padding: 12rpx 20rpx;
+	background: #fff7ed;
+	border-radius: $uni-radius-sm;
 }
 
-.price-left {
+.price-value {
 	display: flex;
 	align-items: baseline;
 	color: $uni-color-error;
@@ -671,21 +725,10 @@ const handleBook = () => {
 	color: $uni-text-color-placeholder;
 }
 
-.rating-right {
-	display: flex;
-	align-items: center;
-	gap: 6rpx;
-}
-
-.rating-score {
-	font-size: $uni-font-size-md;
-	font-weight: bold;
-	color: $uni-text-color;
-}
-
-.rating-count {
+.price-label,
+.price-unavailable {
 	font-size: $uni-font-size-sm;
-	color: $uni-text-color-placeholder;
+	color: $uni-text-color-secondary;
 }
 
 /* 规格 Grid */

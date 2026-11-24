@@ -48,6 +48,10 @@ export interface AdminConversationMessage {
 
 export interface AdminConversationRecord {
   id: string
+  businessContext?: { vehicleId?: string; orderId?: string; listingId?: string } | null
+  source?: string
+  replyMode?: string
+  channelAccountId?: string | null
   subject?: string | null
   status: AdminConversationStatus
   lastMessageAt?: string | null

@@ -29,7 +29,7 @@
 
       <view class="balance-actions">
         <button class="action-btn primary" @tap="handleRecharge">充值</button>
-        <button class="action-btn" :loading="submittingWithdrawal" @tap="showWithdrawDialog">申请提现</button>
+        <button class="action-btn withdraw-action" :loading="submittingWithdrawal" @tap="showWithdrawDialog">申请提现</button>
         <button class="action-btn" @tap="applyRechargeRefund">充值退款</button>
       </view>
 
@@ -38,6 +38,10 @@
         查询并确认微信收款
       </button>
     </view>
+
+    <button v-if="paymentPasswordConfigured === false" class="payment-password-reminder" @tap="openPaymentPasswordSettings">
+      尚未设置支付密码，去设置
+    </button>
 
     <view class="quick-links">
       <view class="link-item" @tap="goToCoupons">
@@ -64,8 +68,33 @@
 
     <view class="transactions-section">
       <view class="section-header">
+        <view><text class="title">订单交易</text><text class="section-tip">房车订单的支付与退款</text></view>
+        <text class="refresh-link" @tap="loadOrderTransactions()">刷新</text>
+      </view>
+      <view v-if="orderTransactionsError" class="empty-state"><text class="empty-text">订单交易加载失败，请刷新重试</text></view>
+      <view v-else-if="orderTransactions.length === 0" class="empty-state">
+        <text class="empty-text">{{ orderTransactionsLoading ? '正在加载订单交易' : '暂无订单交易' }}</text>
+      </view>
+      <view v-for="item in orderTransactions" :key="item.id" class="transaction-item">
+        <view class="transaction-main">
+          <view class="transaction-copy">
+            <text class="type-text">{{ item.kind === 'refund' ? '订单退款' : '订单支付' }} · {{ getOrderTransactionMethod(item.method) }}</text>
+            <text class="type-desc">{{ item.orderNo }}</text>
+          </view>
+          <view class="transaction-side">
+            <text class="transaction-amount">¥{{ item.amount.toFixed(2) }}</text>
+            <text class="transaction-balance">{{ getOrderTransactionStatus(item) }}</text>
+          </view>
+        </view>
+        <view class="transaction-footer"><text>{{ formatWalletDateTime(item.occurredAt) }}</text></view>
+      </view>
+      <button v-if="orderTransactionsCursor" class="mini-refund-btn" :loading="orderTransactionsLoading" @tap="loadOrderTransactions(orderTransactionsCursor)">查看更多</button>
+    </view>
+
+    <view class="transactions-section">
+      <view class="section-header">
         <view>
-          <text class="title">交易流水</text>
+          <text class="title">余额流水</text>
           <text class="section-tip">最近 20 条真实钱包流水</text>
         </view>
         <text class="refresh-link" @tap="loadWalletPage">刷新</text>
@@ -165,11 +194,13 @@ import PaymentPasswordPrompt from '../../components/PaymentPasswordPrompt.vue'
 const paymentPasswordPrompt = ref<InstanceType<typeof PaymentPasswordPrompt> | null>(null)
 import { onPullDownRefresh, onShow } from '@dcloudio/uni-app'
 import { BUSINESS } from '@/constants/business'
-import { bindWechatIdentity } from '@/api/auth'
+import { bindWechatIdentity, getPaymentPasswordStatus } from '@/api/auth'
+import { openPaymentPasswordSettings, showPaymentPasswordSetup } from '@/utils/payment-password'
 import {
   getWalletRechargeStatus,
   getWalletSummary,
   getWalletTransactions,
+  getWalletOrderTransactions,
   withdrawWallet,
   getWalletTransfer,
   requestWechatMerchantTransfer,
@@ -177,10 +208,12 @@ import {
   rechargeWallet,
   previewWalletRechargeRefund,
   requestWalletRechargeRefund,
+  type OrderTransaction,
   type WalletSummary,
   type WalletTransaction,
   type WalletWithdrawalAccountType
 } from '@/api/wallet'
+import { getOrderTransactionMethod, getOrderTransactionStatus } from '@/utils/order-transaction-display'
 import {
   formatWalletDateTime,
   getWalletAccountTypeLabel,
@@ -203,6 +236,10 @@ const walletInfo = ref<WalletSummary>({
   totalExpense: 0
 })
 const transactions = ref<WalletTransaction[]>([])
+const orderTransactions = ref<OrderTransaction[]>([])
+const orderTransactionsCursor = ref<string | null>(null)
+const orderTransactionsLoading = ref(false)
+const orderTransactionsError = ref(false)
 const recharges = ref<Awaited<ReturnType<typeof getWalletRecharges>>['items']>([])
 const pageLoading = ref(false)
 const submittingWithdrawal = ref(false)
@@ -235,6 +272,7 @@ function resetWithdrawForm() {
 
 async function loadWalletPage() {
   pageLoading.value = true
+  const orderTransactionsRequest = loadOrderTransactions()
 
   try {
     const [summary, transactionPayload, rechargePayload] = await Promise.all([
@@ -252,16 +290,52 @@ async function loadWalletPage() {
   } catch (error) {
     showToast(error instanceof Error ? error.message : '钱包数据加载失败')
   } finally {
+    await orderTransactionsRequest
     pageLoading.value = false
     uni.stopPullDownRefresh()
   }
 }
 
-function handleRecharge() {
+async function loadOrderTransactions(cursor?: string | null) {
+  if (orderTransactionsLoading.value) return
+  orderTransactionsLoading.value = true
+  orderTransactionsError.value = false
+  try {
+    const payload = await getWalletOrderTransactions(cursor ?? undefined)
+    orderTransactions.value = cursor ? [...orderTransactions.value, ...payload.list] : payload.list
+    orderTransactionsCursor.value = payload.nextCursor
+  } catch {
+    orderTransactionsError.value = true
+  } finally {
+    orderTransactionsLoading.value = false
+  }
+}
+
+const paymentPasswordConfigured = ref<boolean | null>(null)
+let passwordStatusRequest: Promise<boolean | null> | undefined
+let openingRecharge = false
+
+function refreshPaymentPasswordStatus() {
+  passwordStatusRequest ??= getPaymentPasswordStatus()
+    .catch(() => null)
+    .then(configured => (paymentPasswordConfigured.value = configured))
+    .finally(() => { passwordStatusRequest = undefined })
+  return passwordStatusRequest
+}
+
+async function handleRecharge() {
+  if (openingRecharge) return
+  openingRecharge = true
+  const configured = await refreshPaymentPasswordStatus()
+  if (configured === false && !(await showPaymentPasswordSetup(true))) {
+    openingRecharge = false
+    return
+  }
   uni.showModal({
     title: '余额充值',
     editable: true,
     placeholderText: '请输入充值金额（元）',
+    complete: () => { openingRecharge = false },
     success: async (res) => {
       if (!res.confirm || !res.content) return
       const amount = Number(res.content)
@@ -343,6 +417,16 @@ function askPaymentPassword() {
 }
 
 function showWithdrawDialog() {
+  if (pageLoading.value) {
+    showToast('钱包数据加载中，请稍后再试')
+    return
+  }
+  if (walletInfo.value.withdrawableCommission < minWithdrawAmount) {
+    showToast(walletInfo.value.withdrawableCommission > 0
+      ? `可提现分润未达到单次最低提现金额 ${minWithdrawAmount} 元`
+      : '暂无可提现分润，充值余额可用于支付')
+    return
+  }
   showWithdrawPopup.value = true
 }
 
@@ -352,9 +436,10 @@ function closeWithdrawDialog() {
 }
 
 async function confirmWithdraw() {
+  if (submittingWithdrawal.value) return
   const validationMessage = validateWalletWithdrawal({
     amount: withdrawAmount.value,
-    balance: walletInfo.value.balance,
+    balance: walletInfo.value.withdrawableCommission,
     minAmount: minWithdrawAmount,
     accountInfo: withdrawAccountInfo.value
   })
@@ -428,6 +513,7 @@ function goToCoupons() {
 
 onShow(() => {
   void loadWalletPage()
+  void refreshPaymentPasswordStatus()
 })
 
 onPullDownRefresh(() => {
@@ -436,6 +522,13 @@ onPullDownRefresh(() => {
 </script>
 
 <style lang="scss" scoped>
+.payment-password-reminder {
+  margin: $uni-spacing-md 0;
+  background: #fff4e4;
+  color: #754400;
+  font-size: $uni-font-size-sm;
+}
+
 .wallet-page {
   min-height: 100vh;
   background-color: $uni-bg-color;

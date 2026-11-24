@@ -159,6 +159,7 @@ export interface ReviewAdminFinanceRefundParams {
   id: string
   action: 'approve' | 'reject'
   remark?: string
+  bankRefundReference?: string
   secondConfirmText: string
 }
 

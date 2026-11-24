@@ -285,7 +285,7 @@ export function buildWechatSubscribePayload(input: { openid: string; templateId:
   }
 }
 
-async function resolveWechatAccessToken(appId: string, appSecret: string) {
+export async function resolveWechatAccessToken(appId: string, appSecret: string) {
   const cached = wechatAccessTokenCache.get(appId)
   if (cached && cached.expiresAt > Date.now() + 60000) return cached.token
   const response = await fetch(`https://api.weixin.qq.com/cgi-bin/token?grant_type=client_credential&appid=${encodeURIComponent(appId)}&secret=${encodeURIComponent(appSecret)}`, { signal: AbortSignal.timeout(8000) })

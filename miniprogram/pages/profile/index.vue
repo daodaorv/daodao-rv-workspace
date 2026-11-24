@@ -74,7 +74,7 @@
     <view v-if="cooperationEnabled && isLogin" class="card-container"><button @tap="navigateTo('/pages/order/cooperation')">合作车辆交接确认</button></view>
 		<!-- 订单状态栏 -->
 		<view class="card-container order-card">
-			<view class="card-header" @tap="navigateToOrders(0)">
+			<view class="card-header" @tap="navigateToOrders('all')">
 				<text class="card-title">我的订单</text>
 				<view class="card-more">
 					<text>全部订单</text>
@@ -82,28 +82,28 @@
 				</view>
 			</view>
 			<view class="status-grid">
-				<view class="status-item" @tap="navigateToOrders(1)">
+				<view class="status-item" @tap="navigateToOrders('pending')">
 					<view class="icon-box">
 						<u-icon name="rmb" size="28" color="#1D2129"></u-icon>
 						<view v-if="orderCounts.pending > 0" class="dot-badge"></view>
 					</view>
 					<text class="status-text">待付款</text>
 				</view>
-				<view class="status-item" @tap="navigateToOrders(2)">
+				<view class="status-item" @tap="navigateToOrders('paid')">
 					<view class="icon-box">
 						<u-icon name="bag" size="28" color="#1D2129"></u-icon>
 						<view v-if="orderCounts.paid > 0" class="dot-badge"></view>
 					</view>
 					<text class="status-text">待确认</text>
 				</view>
-				<view class="status-item" @tap="navigateToOrders(3)">
+				<view class="status-item" @tap="navigateToOrders('ready')">
 					<view class="icon-box">
 						<u-icon name="calendar" size="28" color="#1D2129"></u-icon>
 						<view v-if="orderCounts.confirmed > 0" class="dot-badge"></view>
 					</view>
 					<text class="status-text">待取车</text>
 				</view>
-				<view class="status-item" @tap="navigateToOrders(4)">
+				<view class="status-item" @tap="navigateToOrders('in_use')">
 					<view class="icon-box">
 						<u-icon name="car" size="28" color="#1D2129"></u-icon>
 						<view v-if="orderCounts.in_use > 0" class="dot-badge"></view>
@@ -140,7 +140,7 @@
 <script setup lang="ts">
 import { ref } from 'vue';
 import { onShow } from '@dcloudio/uni-app';
-import { isLoggedIn, getCurrentUser, logout as logoutUtil } from '@/utils/auth';
+import { isLoggedIn, getCurrentUser, requireLogin, logout as logoutUtil } from '@/utils/auth';
 import { getWindowInfo } from '@/utils/system';
 import { BackendOrderStatus } from '@/utils/orderStatus';
 import { getOrders } from '@/api/order';
@@ -189,6 +189,7 @@ const listMenu = ref([
 	{ name: '合作服务预约', icon: 'calendar', path: '/pages/profile-sub/cooperation-services' },
 	{ name: '常用联系人', icon: 'account-fill', path: '/pages/profile-sub/contacts' },
 	{ name: '地址管理', icon: 'map-fill', path: '/pages/profile-sub/address' },
+	{ name: '我的咨询', icon: 'chat', path: '/pages/business/help/consultations' },
 	{ name: '联系客服', icon: 'server-man', path: '/pages/business/help/index' },
 	{ name: '设置', icon: 'setting-fill', path: '/pages/profile-sub/settings' }
 ]);
@@ -302,8 +303,10 @@ const handleLogout = () => {
 	});
 };
 
-const navigateToOrders = (status: number) => {
-	uni.navigateTo({ url: `/pages/order/list?status=${status}` });
+const navigateToOrders = (status: string) => {
+	const url = `/pages/order/list?status=${status}`;
+	if (!requireLogin(url)) return;
+	uni.navigateTo({ url });
 };
 
 const handleMenuClick = (item: any) => {

@@ -107,66 +107,38 @@ describe('vehicles contract', () => {
     expect(detailData).not.toHaveProperty('detailHtml')
   })
 
-  it('toggles favorite and returns favorites list', async () => {
-    const favoriteResponse = await app.inject({
-      method: 'POST',
-      url: '/api/v1/vehicles/vehicle_001/favorite',
-      headers: {
-        authorization: `Bearer ${accessToken}`
-      }
+  it('stores the requested favorite state across retries and hides withdrawn vehicle details', async () => {
+    const headers = { authorization: `Bearer ${accessToken}` }
+    const url = '/api/v1/vehicles/vehicle_001/favorite'
+    const setFavorite = (favorited: boolean) => app.inject({ method: 'PUT', url, headers, payload: { favorited } })
+    const list = () => app.inject({ method: 'GET', url: '/api/v1/vehicles/favorites?page=1&pageSize=10', headers })
+    expect((await app.inject({ method: 'GET', url })).statusCode).toBe(401)
+    const staffHeaders = { authorization: `Bearer ${app.jwt.sign({ sub: 'staff-favorite-test', userType: 'pc_admin', phone: '13800009998', roles: [] })}` }
+    expect((await app.inject({ method: 'GET', url, headers: staffHeaders })).statusCode).toBe(403)
+    expect((await app.inject({ method: 'PUT', url, headers: staffHeaders, payload: { favorited: true } })).statusCode).toBe(403)
+    expect((await app.inject({ method: 'GET', url: '/api/v1/vehicles/favorites', headers: staffHeaders })).statusCode).toBe(403)
+    expect((await app.inject({ method: 'GET', url, headers })).json().data.favorited).toBe(false)
+    for (const response of await Promise.all([setFavorite(true), setFavorite(true)])) {
+      expect(response.statusCode).toBe(200)
+      expect(response.json().data).toEqual({ vehicleId: 'vehicle_001', favorited: true })
+    }
+    const otherToken = app.jwt.sign({ sub: 'other-favorite-reader', userType: 'customer', phone: '13800009999', roles: [] })
+    const otherHeaders = { authorization: `Bearer ${otherToken}` }
+    expect((await app.inject({ method: 'GET', url, headers: otherHeaders })).json().data.favorited).toBe(false)
+    expect((await app.inject({ method: 'PUT', url, headers: otherHeaders, payload: { favorited: false } })).statusCode).toBe(200)
+    expect((await list()).json().data).toMatchObject({
+      list: [{ vehicleId: 'vehicle_001', vehicle: { id: 'vehicle_001', name: expect.any(String) } }],
+      total: 1, page: 1, pageSize: 10
     })
-
-    expect(favoriteResponse.statusCode).toBe(200)
-    expect(favoriteResponse.json()).toMatchObject({
-      code: 0,
-      data: {
-        favorited: true
-      }
-    })
-
-    const favoritesResponse = await app.inject({
-      method: 'GET',
-      url: '/api/v1/vehicles/favorites?page=1&limit=10',
-      headers: {
-        authorization: `Bearer ${accessToken}`
-      }
-    })
-
-    expect(favoritesResponse.statusCode).toBe(200)
-    expect(favoritesResponse.json()).toMatchObject({
-      code: 0,
-      message: 'success',
-      data: {
-        list: [
-          {
-            vehicleId: 'vehicle_001',
-            vehicle: {
-              id: 'vehicle_001',
-              name: expect.any(String)
-            }
-          }
-        ],
-        total: 1,
-        page: 1,
-        limit: 10
-      }
-    })
-
-    const unfavoriteResponse = await app.inject({
-      method: 'POST',
-      url: '/api/v1/vehicles/vehicle_001/favorite',
-      headers: {
-        authorization: `Bearer ${accessToken}`
-      }
-    })
-
-    expect(unfavoriteResponse.statusCode).toBe(200)
-    expect(unfavoriteResponse.json()).toMatchObject({
-      code: 0,
-      data: {
-        favorited: false
-      }
-    })
+    await prisma.vehicle.update({ where: { id: 'vehicle_001' }, data: { status: 'maintenance' } })
+    expect((await list()).json().data.list[0]).toMatchObject({ vehicleId: 'vehicle_001', vehicle: null })
+    expect((await app.inject({ method: 'GET', url: '/api/v1/vehicles/vehicle_001' })).statusCode).toBe(404)
+    expect((await setFavorite(true)).statusCode).toBe(404)
+    for (const response of await Promise.all([setFavorite(false), setFavorite(false)])) {
+      expect(response.statusCode).toBe(200)
+      expect(response.json().data.favorited).toBe(false)
+    }
+    expect((await list()).json().data.total).toBe(0)
   })
 
   it('creates and releases a vehicle lock', async () => {

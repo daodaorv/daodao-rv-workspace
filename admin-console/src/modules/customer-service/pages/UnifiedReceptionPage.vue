@@ -1,8 +1,8 @@
 <template>
   <div class="reception-page">
     <header class="page-header">
-      <div><p class="eyebrow">统一接待 V0.4</p><h2>统一接待</h2><p>微信真实消息自动更新；模拟来源的回复仍只写入本地会话。</p></div>
-      <div class="header-actions"><el-input v-model="keyword" clearable placeholder="搜索客户、订单或消息" @keyup.enter="loadConversations" /><el-button :loading="listLoading" @click="loadConversations">刷新</el-button></div>
+      <div><h2>统一接待</h2><router-link v-if="auth.hasPermission('content.reception_channels.view')" to="/customer-service/channels">渠道设置</router-link></div>
+      <div class="header-actions"><el-select v-model="status" aria-label="会话状态" @change="loadConversations"><el-option label="开放会话" value="open" /><el-option label="已关闭" value="closed" /></el-select><el-select v-model="channel" clearable placeholder="全部渠道" @change="loadConversations"><el-option v-for="(name,key) in channelNames" :key="key" :label="name" :value="key" /></el-select><el-select v-if="applications.length" v-model="applicationId" clearable placeholder="全部应用" @change="loadConversations"><el-option v-for="app in applications" :key="app.id" :value="app.id" :label="app.displayName" /></el-select><el-input v-model="keyword" clearable placeholder="搜索客户、订单或消息" @keyup.enter="loadConversations" /><el-button :loading="listLoading" @click="loadConversations">刷新</el-button></div>
     </header>
 
     <el-alert v-if="errorMessage" type="error" :closable="false" :title="errorMessage" />
@@ -10,15 +10,15 @@
 
     <main class="inbox-shell">
       <aside class="conversation-panel">
-        <div class="panel-title"><strong>开放会话</strong><el-tag type="success">{{ pagination.total }}</el-tag></div>
+        <div class="panel-title"><strong>{{ status === 'open' ? '开放会话' : '已关闭会话' }}</strong><el-tag type="success">{{ pagination.total }}</el-tag></div>
         <div v-loading="listLoading" class="conversation-list">
           <button v-for="item in conversations" :key="item.id" class="conversation-item" :class="{ active: item.id === selectedId }" @click="selectConversation(item.id)">
-            <span class="identity-row"><strong>{{ item.customerIdentity.displayName || item.customerIdentity.account?.nickname || '访客' }}</strong><el-tag size="small" effect="plain">{{ channelLabel(item.customerIdentity.channel) }}</el-tag></span>
+            <span class="identity-row"><strong>{{ item.customerIdentity.displayName || item.customerIdentity.account?.nickname || '访客' }}</strong><el-tag size="small" effect="plain">{{ channelLabel(item.source || item.customerIdentity.channel) }}</el-tag></span>
             <span>{{ item.subject || '未命名会话' }}</span>
             <small>{{ item.inquiry?.summary || item.customerIdentity.phone || '待收集需求' }}</small>
             <time>{{ formatDate(item.lastMessageAt || item.createdAt) }}</time>
           </button>
-          <el-empty v-if="!listLoading && conversations.length === 0" description="暂无开放会话" />
+          <el-empty v-if="!listLoading && conversations.length === 0" description="没有符合条件的会话" />
         </div>
       </aside>
 
@@ -28,25 +28,25 @@
           <div ref="messageStream" v-loading="detailLoading" class="message-stream">
             <article v-for="message in selectedConversation.messages || []" :key="message.id" class="message" :class="message.direction">
               <small>{{ message.direction === 'outbound' ? (message.authorAccount?.nickname || '后台客服') : '客户' }} · {{ formatDate(message.createdAt) }}<template v-if="message.sendStatus"> · {{ message.sendStatus === 'sent' ? '微信已受理' : message.sendStatus === 'failed' ? '发送失败' : '发送结果待确认' }}</template></small>
-              <p>{{ message.content }}</p>
+              <p>{{ message.content }}</p><small v-if="message.direction === 'outbound'">消息编号 {{ message.id }}</small>
             </article>
           </div>
           <div class="reply-box">
-            <el-alert type="info" :closable="false" :title="isWechat ? '微信回复将调用客服消息接口；已受理不等于真机已收到。' : '模拟人工回复：仅写入本地会话消息，不代表渠道发送成功。'" />
+            <el-alert type="info" :closable="false" :title="replyHint" />
             <el-input v-model="replyText" type="textarea" :rows="3" maxlength="5000" show-word-limit :disabled="!canReply(selectedConversation)" placeholder="输入人工回复内容" />
-            <el-button type="primary" :loading="replying" :disabled="!canReply(selectedConversation) || !replyText.trim()" @click="sendReply">{{ isWechat ? '发送微信回复' : '发送模拟回复' }}</el-button>
+            <el-button type="primary" :loading="replying" :disabled="!canReply(selectedConversation) || !replyText.trim()" @click="sendReply">{{ replyAction }}</el-button>
           </div>
         </template>
-        <el-empty v-else description="请从左侧选择一个开放会话" />
+        <el-empty v-else description="请从左侧选择会话" />
       </section>
 
       <aside class="context-panel">
         <template v-if="selectedConversation">
-          <section class="context-card"><p class="eyebrow">客户来源</p><h3>{{ selectedConversation.customerIdentity.displayName || '访客' }}</h3><dl><dt>来源</dt><dd>{{ channelLabel(selectedConversation.customerIdentity.channel) }}</dd><dt>手机号</dt><dd>{{ selectedConversation.customerIdentity.phone || selectedConversation.customerIdentity.account?.phone || '--' }}</dd><dt>身份标识</dt><dd class="breakable">{{ selectedConversation.customerIdentity.externalId }}</dd></dl></section>
+          <section class="context-card"><p class="eyebrow">客户来源</p><h3>{{ selectedConversation.customerIdentity.displayName || '访客' }}</h3><dl><dt>来源</dt><dd>{{ channelLabel(selectedConversation.source || selectedConversation.customerIdentity.channel) }}</dd><template v-if="selectedConversation.channelAccountId"><dt>渠道应用</dt><dd>{{ applications.find(a => a.id === selectedConversation?.channelAccountId)?.displayName || selectedConversation.channelAccountId }}</dd></template><template v-if="selectedConversation.businessContext?.vehicleId"><dt>咨询车辆</dt><dd>{{ selectedConversation.businessContext.vehicleId }}</dd></template><template v-if="selectedConversation.businessContext?.listingId"><dt>商城车源</dt><dd>{{ selectedConversation.businessContext.listingId }}</dd></template><dt>手机号</dt><dd>{{ selectedConversation.customerIdentity.phone || selectedConversation.customerIdentity.account?.phone || '--' }}</dd><dt>身份标识</dt><dd class="breakable">{{ selectedConversation.customerIdentity.externalId }}</dd></dl></section>
 
           <section class="context-card inquiry-card"><div class="card-heading"><div><p class="eyebrow">咨询需求</p><h3>咨询需求</h3></div><el-tag>{{ inquiryDraft.status === 'confirmed' ? '已确认' : inquiryDraft.status === 'cancelled' ? '已取消' : '收集中' }}</el-tag></div>
             <el-form label-position="top">
-              <el-form-item label="类型"><el-select v-model="inquiryDraft.type"><el-option label="租车咨询" value="rental" /><el-option label="营地咨询" value="campsite" /><el-option label="旅游咨询" value="tour" /><el-option label="其他" value="general" /></el-select></el-form-item>
+              <el-form-item label="类型"><el-select v-model="inquiryDraft.type"><el-option label="租车咨询" value="rental" /><el-option label="营地咨询" value="campsite" /><el-option label="旅游咨询" value="tour" /><el-option label="购车咨询" value="vehicle_sale" /><el-option label="其他" value="general" /></el-select></el-form-item>
               <el-form-item label="摘要"><el-input v-model="inquiryDraft.summary" type="textarea" :rows="2" /></el-form-item>
               <div class="field-grid"><el-form-item label="城市"><el-input v-model="inquiryDraft.city" /></el-form-item><el-form-item label="人数"><el-input v-model="inquiryDraft.travelers" /></el-form-item></div>
               <div class="field-grid"><el-form-item label="开始日期"><el-date-picker v-model="inquiryDraft.startDate" type="date" value-format="YYYY-MM-DD" /></el-form-item><el-form-item label="结束日期"><el-date-picker v-model="inquiryDraft.endDate" type="date" value-format="YYYY-MM-DD" /></el-form-item></div>
@@ -71,6 +71,12 @@ import type { AdminConversationRecord } from '@/api/types/reception'
 import { buildInquiryPayload, canReply, channelLabel, createInquiryDraft, type InquiryDraft } from '../unified-reception-page-logic'
 import { startReceptionPolling } from '../reception-polling'
 
+import { useAuthStore } from '@/stores/auth'
+import { channelNames, listChannels, type ChannelAccount } from '@/api/reception-channels'
+const auth = useAuthStore()
+const applicationId = ref('')
+const applications = ref<ChannelAccount[]>([])
+const status = ref('open'), channel = ref('')
 const route = useRoute()
 const router = useRouter()
 const syncError = ref(false)
@@ -83,7 +89,12 @@ const orderStatusLabel = (status: string) => ({ pending: '待处理', pending_pa
 
 const conversations = ref<AdminConversationRecord[]>([])
 const selectedConversation = ref<AdminConversationRecord | null>(null)
-const isWechat = computed(() => selectedConversation.value?.customerIdentity.channel === 'wechat')
+const isWechat = computed(() => ['native','legacy_wechat'].includes(selectedConversation.value?.replyMode || ''))
+const replyMode = computed(() => selectedConversation.value?.replyMode || 'none')
+const simulated = computed(() => ['manual','mock','demo','wechat_demo','alipay_demo'].includes(selectedConversation.value?.source || ''))
+const replyAction = computed(() => isWechat.value ? '发送微信回复' : replyMode.value === 'inbox' ? '发送站内回复' : selectedConversation.value?.source === 'mall' ? '记录销售跟进' : simulated.value ? '发送模拟回复' : '记录本地回复')
+const replyHint = computed(() => isWechat.value ? '微信接口受理后可在客户端核对送达。' : replyMode.value === 'inbox' ? '客户可在小程序的我的咨询中查看回复。' : simulated.value ? '模拟来源的回复仍只写入本地会话。' : '内容保存到当前会话。')
+let pendingReply: { id: string; content: string; key: string } | undefined
 const selectedId = ref('')
 const keyword = ref('')
 const replyText = ref('')
@@ -104,7 +115,7 @@ async function loadConversations() {
   const revision = ++listRevision
   listLoading.value = true; errorMessage.value = ''
   try {
-    const data = await fetchAdminConversations({ status: 'open', keyword: keyword.value, page: 1, pageSize: pagination.pageSize })
+    const data = await fetchAdminConversations({ status: status.value, channel: channel.value, channelAccountId: applicationId.value, keyword: keyword.value, page: 1, pageSize: pagination.pageSize })
     if (disposed || revision !== listRevision) return
     conversations.value = data.conversations; Object.assign(pagination, data.pagination)
     if (requestedId() && requestedId() !== selectedId.value) await selectConversation(requestedId())
@@ -132,7 +143,7 @@ async function pollReception(signal: AbortSignal) {
   const listVersion = listRevision, detailVersion = detailRevision
   const id = selectedId.value, search = keyword.value
   const [list, detail] = await Promise.all([
-    fetchAdminConversations({ status: 'open', keyword: search, page: 1, pageSize: pagination.pageSize }, signal),
+    fetchAdminConversations({ status: status.value, channel: channel.value, channelAccountId: applicationId.value, keyword: search, page: 1, pageSize: pagination.pageSize }, signal),
     id ? fetchAdminConversationDetail(id, signal) : Promise.resolve(null)
   ])
   if (disposed || signal.aborted) return
@@ -156,10 +167,12 @@ async function sendReply() {
   if (!selectedConversation.value || !replyText.value.trim()) return
   const id = selectedConversation.value.id
   const content = replyText.value
-  const wechat = isWechat.value
+  if (replying.value) return
+  if (!pendingReply || pendingReply.id !== id || pendingReply.content !== content) pendingReply = {id,content,key:crypto.randomUUID()}
+  const action = replyAction.value
   ++detailRevision
   replying.value = true
-  try { await replyAdminConversation(id, content); if (selectedId.value === id) { if (replyText.value === content) replyText.value = ''; await refreshMessagesAfterReply(id) }; ElMessage.success(wechat ? '微信接口已受理，请在真机确认送达' : '模拟回复已写入会话') }
+  try { await replyAdminConversation(id, content, pendingReply.key); pendingReply = undefined; if (selectedId.value === id) { if (replyText.value === content) replyText.value = ''; await refreshMessagesAfterReply(id) }; ElMessage.success(action + '已处理，请查看消息状态') }
   catch (error) { if (selectedId.value === id) await refreshMessagesAfterReply(id); ElMessage.error(error instanceof Error ? error.message : '回复失败') } finally { replying.value = false }
 }
 
@@ -190,6 +203,7 @@ async function closeConversation() {
 
 watch(() => route.query.conversation, () => { if (requestedId() && requestedId() !== selectedId.value) void selectConversation(requestedId()) })
 onMounted(async () => {
+  if (auth.hasPermission('content.reception_channels.view')) void listChannels().then(result => { applications.value = result.items }).catch(() => { errorMessage.value = '渠道应用列表加载失败' })
   // Load the requested conversation independently of the open-list's search/page/status.
   if (requestedId()) await selectConversation(requestedId())
   if (disposed) return
@@ -205,7 +219,7 @@ onBeforeUnmount(() => { disposed = true; ++listRevision; ++detailRevision; stopP
 .page-header h2, .page-header p, .eyebrow, .context-card h3 { margin: 0; }
 .page-header p, .eyebrow { color: rgba(22, 33, 47, .58); }
 .eyebrow { font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
-.header-actions { display: flex; width: min(460px, 45vw); gap: 10px; }
+.header-actions { display: flex; width: min(900px, 75vw); gap: 10px; }
 .inbox-shell { min-height: 0; display: grid; grid-template-columns: minmax(250px, 300px) minmax(420px, 1fr) minmax(300px, 360px); border: 1px solid var(--dd-line); border-radius: 18px; overflow: hidden; background: #fff; }
 .conversation-panel, .message-panel, .context-panel { min-height: 0; display: flex; flex-direction: column; }
 .conversation-panel, .message-panel { border-right: 1px solid var(--dd-line); }

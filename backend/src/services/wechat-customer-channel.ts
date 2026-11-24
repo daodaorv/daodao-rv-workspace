@@ -16,8 +16,8 @@ function required(name: string) {
   return value
 }
 
-export function verifyWechatCallback(query: Record<string, unknown>) {
-  const token = required('WECHAT_CUSTOMER_CALLBACK_TOKEN')
+export function verifyWechatCallback(query: Record<string, unknown>, configuredToken?: string) {
+  const token = configuredToken ?? required('WECHAT_CUSTOMER_CALLBACK_TOKEN')
   const signature = query.signature
   const timestamp = query.timestamp
   const nonce = query.nonce
@@ -56,32 +56,32 @@ export function parseWechatTextEvent(raw: string): WechatTextEvent | null {
   return { openId, messageId, content: content.trim() }
 }
 
-export async function receiveWechatText(app: FastifyInstance, event: WechatTextEvent) {
+export async function receiveWechatText(app: FastifyInstance, event: WechatTextEvent, channelAccountId?: string) {
   return receiveConversationInbound(app, {
-    channel: 'wechat', externalCustomerId: event.openId, externalMessageId: event.messageId,
+    channel: 'wechat', channelAccountId, externalCustomerId: event.openId, externalMessageId: event.messageId,
     subject: '微信客服文本咨询', content: event.content
   })
 }
 
-async function accessToken() {
-  const appId = required('WECHAT_CUSTOMER_APP_ID')
+export async function accessToken(settings?: {appId:string; secret:string; cacheKey:string}) {
+  const appId = settings?.appId ?? required('WECHAT_CUSTOMER_APP_ID')
   // The existing mini program may already use this secret for JSAPI login/payment.
   // A customer-service override is only needed when that deployment uses a different app.
-  const secret = process.env.WECHAT_CUSTOMER_APP_SECRET?.trim()
+  const secret = settings?.secret || process.env.WECHAT_CUSTOMER_APP_SECRET?.trim()
     || process.env.WECHAT_MINIPROGRAM_APP_SECRET?.trim()
   if (!secret) throw new WechatCustomerError(503, 'WeChat mini program AppSecret is not configured')
-  if (cachedToken?.appId === appId && cachedToken.expiresAt > Date.now()) return cachedToken.value
+  if (cachedToken?.appId === (settings?.cacheKey ?? appId) && cachedToken.expiresAt > Date.now()) return cachedToken.value
   const url = new URL('/cgi-bin/token', API_ORIGIN)
   url.search = new URLSearchParams({ grant_type: 'client_credential', appid: appId, secret }).toString()
   const response = await fetch(url, { signal: AbortSignal.timeout(4000) })
   const data = await response.json() as { access_token?: string; expires_in?: number; errcode?: number }
   if (!response.ok || !data.access_token) throw new WechatCustomerError(502, `WeChat access token failed: ${data.errcode ?? response.status}`)
-  cachedToken = { appId, value: data.access_token, expiresAt: Date.now() + Math.max(30, (data.expires_in ?? 7200) - 120) * 1000 }
+  cachedToken = { appId: settings?.cacheKey ?? appId, value: data.access_token, expiresAt: Date.now() + Math.max(30, (data.expires_in ?? 7200) - 120) * 1000 }
   return data.access_token
 }
 
-export async function sendWechatText(openId: string, content: string) {
-  const token = await accessToken()
+export async function sendWechatText(openId: string, content: string, settings?: Parameters<typeof accessToken>[0]) {
+  const token = await accessToken(settings)
   const url = new URL('/cgi-bin/message/custom/send', API_ORIGIN)
   url.searchParams.set('access_token', token)
   const response = await fetch(url, {

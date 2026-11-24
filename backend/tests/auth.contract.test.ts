@@ -144,6 +144,19 @@ describe('auth contract', () => {
       rewardSource: 'register'
     })
 
+    const statusUrl = '/api/v1/auth/payment-password/status'
+    const headers = { authorization: `Bearer ${response.json().data.token}` }
+    expect((await app.inject({ url: statusUrl })).statusCode).toBe(401)
+    const readStatus = () => app.inject({ url: statusUrl, headers })
+    const beforeSetup = await readStatus()
+    expect(beforeSetup.statusCode).toBe(200)
+    expect(beforeSetup.json().data).toEqual({ configured: false })
+    const setup = await app.inject({ method: 'POST', url: '/api/v1/auth/payment-password', headers, payload: { newPassword: '012345' } })
+    expect(setup.statusCode).toBe(200)
+    const afterSetup = await readStatus()
+    expect(afterSetup.statusCode).toBe(200)
+    expect(afterSetup.json().data).toEqual({ configured: true })
+
     await prisma.inviteRewardLedger.deleteMany({ where: { invitedAccountId: created?.id } })
     await prisma.account.deleteMany({ where: { phone: { in: [phone, inviterPhone] } } })
     await app.close()

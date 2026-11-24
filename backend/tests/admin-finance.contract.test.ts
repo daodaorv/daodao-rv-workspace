@@ -2083,6 +2083,26 @@ describe('admin finance contract', () => {
     expect(await prisma.paymentRefund.count({ where: { orderNo: ORDER_NO } })).toBe(1)
   })
 
+  it('blocks a full refund for a ready order both at creation and at review', async () => {
+    const headers = { authorization: `Bearer ${adminToken}` }
+    const payment = await prisma.payment.findUniqueOrThrow({ where: { paymentNo: 'PMADMIN001' } })
+    const setStatus = (status: string) => prisma.order.update({ where: { id: payment.orderId }, data: { status } })
+    const create = () => app.inject({ method: 'POST', url: '/api/admin/v1/finance/refunds', headers,
+      payload: { paymentNo: payment.paymentNo, amount: payment.amount / 100, reason: '取消退款状态门禁', secondConfirmText: REFUND_CREATE_SECOND_CONFIRM_TEXT } })
+    await setStatus('ready')
+    expect((await create()).statusCode).toBe(409)
+    expect(await prisma.paymentRefund.count({ where: { paymentId: payment.id } })).toBe(0)
+    await setStatus('completed')
+    const created = await create()
+    expect(created.statusCode).toBe(200)
+    await setStatus('ready')
+    const id = created.json().data.id
+    const reviewed = await app.inject({ method: 'PATCH', url: `/api/admin/v1/finance/refunds/${id}/review`, headers,
+      payload: { action: 'approve', secondConfirmText: REFUND_APPROVE_SECOND_CONFIRM_TEXT } })
+    expect(reviewed.statusCode).toBe(409)
+    expect(await prisma.paymentRefund.findUniqueOrThrow({ where: { id } })).toMatchObject({ status: 'pending', walletTransactionId: null })
+  })
+
   it.each([100, 2400])('refund of a completed rental keeps fulfillment completed (¥%i)', async amount => {
     await prisma.order.update({ where: { orderNo: ORDER_NO }, data: { status: 'completed' } })
     const created = await app.inject({

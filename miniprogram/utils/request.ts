@@ -91,7 +91,9 @@ export function request<T = unknown>(options: RequestOptions): Promise<ResponseD
 
   const containsDriverLicense = options.url === '/v1/driver-license/ocr' ||
     ((options.url === '/v1/orders' || options.url.includes('/special-offers/')) && method === 'POST')
-  logger.logRequest(method, options.url, containsDriverLicense ? { redacted: true } : data)
+  const containsPaymentPassword = (method === 'POST' && options.url.startsWith('/v1/auth/payment-password')) ||
+    (typeof data === 'object' && data !== null && 'paymentPassword' in data)
+  logger.logRequest(method, options.url, containsDriverLicense || containsPaymentPassword ? { redacted: true } : data)
 
   return new Promise((resolve, reject) => {
     if (isLocalApiOffline()) {
@@ -103,50 +105,44 @@ export function request<T = unknown>(options: RequestOptions): Promise<ResponseD
       return
     }
 
+    function handleResponse(statusCode: number, rawBody: unknown) {
+      logger.logResponse(method, options.url, statusCode, containsDriverLicense ? { redacted: true } : rawBody)
+      const body = rawBody && typeof rawBody === 'object' ? rawBody as ResponseData<T> : undefined
+      const token = uni.getStorageSync('token')
+      if (typeof token === 'string' && token && header.Authorization === `Bearer ${token}`) {
+        if (statusCode === 401 || body?.code === 401) {
+          emitAuthExpired('unauthorized')
+        } else if (body && isMissingCurrentAccountResponse(statusCode, body)) {
+          emitAuthExpired('account-missing')
+        }
+      }
+
+      if (!body) {
+        reject(createRequestError('响应格式错误', { statusCode, raw: rawBody }))
+        return
+      }
+      if (statusCode >= 200 && statusCode < 300 && body.code === 0) {
+        resolve({ ...body, data: convertKeysToCamel<T>(body.data) })
+        return
+      }
+      reject(createRequestError(body.message || '请求失败', { code: body.code, statusCode, raw: body }))
+    }
+
     uni.request({
       url: `${API_BASE_URL}${options.url}`,
       method,
       data: data === null || typeof data === 'number' || typeof data === 'boolean' ? JSON.stringify(data) : data,
       header,
-      success: (res: UniRequestResponse<unknown>) => {
-        logger.logResponse(method, options.url, res.statusCode, containsDriverLicense ? { redacted: true } : res.data)
-
-        const rawBody = res.data
-        if (!rawBody || typeof rawBody !== 'object') {
-          reject(
-            createRequestError('响应格式错误', {
-              statusCode: res.statusCode,
-              raw: rawBody
-            })
-          )
-          return
-        }
-
-        const body = rawBody as ResponseData<T>
-        if (res.statusCode >= 200 && res.statusCode < 300 && body.code === 0) {
-          resolve({
-            ...body,
-            data: convertKeysToCamel<T>(body.data)
-          })
-          return
-        }
-
-        if (res.statusCode === 401 || body.code === 401) {
-          emitAuthExpired('unauthorized')
-        } else if (isMissingCurrentAccountResponse(res.statusCode, body)) {
-          emitAuthExpired('account-missing')
-        }
-
-        reject(
-          createRequestError(body.message || '请求失败', {
-            code: body.code,
-            statusCode: res.statusCode,
-            raw: body
-          })
+      success: (res: UniRequestResponse<unknown>) => handleResponse(res.statusCode, res.data),
+      fail: (error: { statusCode?: number; status?: number; data?: unknown; errMsg?: string; errorMessage?: string }) => {
+        const status = [error.statusCode, error.status].find((value): value is number =>
+          typeof value === 'number' && Number.isInteger(value) && value >= 100 && value <= 599
         )
-      },
-      fail: (error: { errMsg?: string }) => {
-        const message = error?.errMsg || '网络请求失败'
+        if (status !== undefined) {
+          handleResponse(status, error.data)
+          return
+        }
+        const message = error.errMsg || error.errorMessage || '网络请求失败'
         const isNetworkUnavailable = isRequestNetworkFailure(message)
 
         if (isNetworkUnavailable) {

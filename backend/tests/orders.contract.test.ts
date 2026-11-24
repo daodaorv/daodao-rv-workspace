@@ -370,7 +370,55 @@ async function createOrderFixture(options: {
   })
 }
 
-async function createPendingOrder() {
+describe('客户租赁交易记录', () => {
+  it('逐笔展示渠道和退款，以稳定游标分页并隔离其他用户', async () => {
+    const order = await createOrderFixture({ status: 'cancelled', customerHiddenAt: new Date() })
+    const other = await prisma.account.findFirstOrThrow({
+      where: { id: { not: customerAccountId } },
+      select: { id: true }
+    })
+    const otherOrder = await createOrderFixture({ accountId: other.id })
+    const createdAt = new Date('2099-01-01T00:00:00.000Z')
+    const [walletPayment, wechatPayment] = await Promise.all([
+      prisma.payment.create({ data: { orderId: order.id, orderNo: order.orderNo, paymentNo: `${order.orderNo}-balance`, paymentMethod: 'balance', amount: 2000, status: 'success', paidAt: createdAt, createdAt } }),
+      prisma.payment.create({ data: { orderId: order.id, orderNo: order.orderNo, paymentNo: `${order.orderNo}-wechat`, paymentMethod: 'wechat', amount: 8000, status: 'success', paidAt: createdAt, createdAt } }),
+      prisma.payment.create({ data: { orderId: order.id, orderNo: order.orderNo, paymentNo: `${order.orderNo}-failed`, paymentMethod: 'wechat', amount: 10000, status: 'failed', createdAt } }),
+      prisma.payment.create({ data: { orderId: otherOrder.id, orderNo: otherOrder.orderNo, paymentNo: `${otherOrder.orderNo}-wechat`, paymentMethod: 'wechat', amount: 10000, status: 'success', paidAt: createdAt, createdAt } })
+    ])
+    const refund = await prisma.paymentRefund.create({ data: {
+      orderId: order.id, orderNo: order.orderNo, accountId: customerAccountId, paymentId: wechatPayment.id,
+      paymentNo: wechatPayment.paymentNo, refundNo: `${order.orderNo}-refund`, amount: 5000, status: 'succeeded',
+      reason: '隔离测试退款', succeededAt: createdAt, createdAt
+    } })
+    const balanceBefore = await prisma.account.findUniqueOrThrow({ where: { id: customerAccountId }, select: { balance: true } })
+    const headers = { authorization: `Bearer ${accessToken}` }
+    const first = await app.inject({ method: 'GET', url: '/api/v1/wallet/order-transactions?limit=2', headers })
+    expect(first.statusCode).toBe(200)
+    const firstPage = first.json().data
+    expect(firstPage.list).toHaveLength(2)
+    expect(firstPage.nextCursor).toEqual(expect.any(String))
+    const second = await app.inject({ method: 'GET', url: `/api/v1/wallet/order-transactions?limit=2&cursor=${firstPage.nextCursor}`, headers })
+    expect(second.statusCode).toBe(200)
+    const entries = [...firstPage.list, ...second.json().data.list].filter(item => item.orderNo === order.orderNo)
+    expect(entries).toHaveLength(3)
+    expect(entries).toEqual(expect.arrayContaining([
+      expect.objectContaining({ kind: 'payment', paymentNo: walletPayment.paymentNo, method: 'balance', amountCents: 2000 }),
+      expect.objectContaining({ kind: 'payment', paymentNo: wechatPayment.paymentNo, method: 'wechat', amountCents: 8000 }),
+      expect.objectContaining({ kind: 'refund', paymentNo: wechatPayment.paymentNo, refundNo: refund.refundNo, method: 'wechat', amountCents: 5000, status: 'succeeded' })
+    ]))
+    expect([...firstPage.list, ...second.json().data.list].some(item => item.orderNo === otherOrder.orderNo)).toBe(false)
+    const invalidCursor = await app.inject({ method: 'GET', url: '/api/v1/wallet/order-transactions?cursor=invalid', headers })
+    expect(invalidCursor.statusCode).toBe(400)
+
+    const detail = await app.inject({ method: 'GET', url: `/api/v1/orders/${order.orderNo}`, headers })
+    expect(detail.statusCode).toBe(200)
+    expect(detail.json().data.paymentItems).toHaveLength(2)
+    expect(detail.json().data.refundItems).toMatchObject([{ refundNo: refund.refundNo, method: 'wechat', amountCents: 5000 }])
+    expect(await prisma.account.findUniqueOrThrow({ where: { id: customerAccountId }, select: { balance: true } })).toEqual(balanceBefore)
+  })
+})
+
+async function createPendingOrder(shareTicket?: string) {
   const response = await app.inject({
     method: 'POST',
     url: '/api/v1/orders',
@@ -378,6 +426,7 @@ async function createPendingOrder() {
       authorization: `Bearer ${accessToken}`
     },
     payload: {
+      shareTicket,
       vehicleId: 'vehicle_001',
       pickupStoreId: 'store_hz_001',
       returnStoreId: 'store_hz_001',
@@ -671,6 +720,17 @@ describe('orders contract', () => {
     })
     expect(response.statusCode, response.body).toBe(200)
     expect(response.json().data.crossStoreReturnFee).toBe(0)
+  })
+
+  it('attributes a real rental order to the ticket for its vehicle', async () => {
+    const sharer = await prisma.account.findFirstOrThrow({ where: { id: { not: customerAccountId } } })
+    const ticket = await prisma.shareRecord.create({ data: { id: 'test_vehicle_share_00001', method: 'poster', businessId: 'vehicle_001', scene: 'vehicle', accountId: sharer.id } })
+    try {
+      const created = await createPendingOrder(ticket.id)
+      const order = await prisma.order.findUniqueOrThrow({ where: { id: created.id } })
+      expect(order.attributionSnapshot).toMatchObject({ shareTicket: ticket.id, sharerAccountId: sharer.id })
+      expect((await prisma.shareRecord.findUniqueOrThrow({ where: { id: ticket.id } })).conversionCount).toBe(1)
+    } finally { await prisma.shareRecord.delete({ where: { id: ticket.id } }) }
   })
 
   it('freezes each vehicle rental fee item for commission calculation', async () => {

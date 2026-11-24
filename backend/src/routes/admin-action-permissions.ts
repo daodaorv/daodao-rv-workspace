@@ -8,6 +8,9 @@ interface AdminActionRule {
 }
 
 const adminActionRules: AdminActionRule[] = [
+  { methods:['GET'], pattern:/^\/v1\/reception-channels(?:\/.*)?$/, actionCode:'content.reception_channels.view' },
+  { methods:['POST'], pattern:/^\/v1\/reception-channels\/[^/]+\/(?:enable|disable)$/, actionCode:'content.reception_channels.activate' },
+  { pattern:/^\/v1\/reception-channels(?:\/.*)?$/, actionCode:'content.reception_channels.edit' },
   { methods: ['POST'], pattern: /^\/v1\/holidays\/sync$/, actionCode: 'system.settings.manage' },
   { methods: ['GET'], pattern: /^\/v1\/system\/settings\/map\/client-config$/, actionCode: 'stores.view' },
   { methods: ['POST'], pattern: /^\/v1\/system\/settings\/map\/client-(?:failure|success)$/, actionCode: 'stores.view' },
@@ -48,6 +51,7 @@ const adminActionRules: AdminActionRule[] = [
   { pattern: /^\/v1\/orders\/(?:renewals|incidents)(?:\/.*)?$/, actionCode: 'orders.aftersale.view' },
   { methods: ['GET'], pattern: /^\/v1\/orders\/[^/]+$/, actionCode: 'orders.detail' },
   { methods: ['POST'], pattern: /^\/v1\/orders\/[^/]+\/cancel$/, actionCode: 'orders.detail' },
+  { methods: ['POST'], pattern: /^\/v1\/orders\/[^/]+\/cancellation\/reject$/, actionCode: 'orders.detail' },
   { methods: ['DELETE'], pattern: /^\/v1\/orders\/[^/]+$/, actionCode: 'orders.detail' },
   { pattern: /^\/v1\/payments\/review$/, actionCode: 'payment.review' },
   { pattern: /^\/v1\/payments\/transfer-proof-assets\/[^/]+\/content$/, actionCode: 'payment.review' },

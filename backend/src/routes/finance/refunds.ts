@@ -11,12 +11,13 @@ import { applyWalletPaymentRefund, yuanToCents } from "../../services/wallet-ser
 import { queryOnlineRefund, submitOnlineRefund } from '../../services/online-payment-gateway.js'
 import { lockPaymentBusiness, settleOnlineRefund } from '../../services/online-payment-service.js'
 import { syncCancellationRefundStatus } from '../../services/rental-cancellation-refund-status.js'
+import { acquireTransactionLock } from '../../lib/transaction-lock.js'
 import { buildPagination, createHttpError, ensurePcAdminUser } from ".././admin-helpers.js";
 import { refundInclude, toRefundPayload, writeFinanceAuditLog, sendError } from './shared.js'
 
 const refundNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 6)
 
-const ACTIVE_REFUND_STATUSES = ['pending', 'approved', 'processing', 'succeeded'] as const
+const ACTIVE_REFUND_STATUSES = ['pending', 'approved', 'submitting', 'processing', 'succeeded']
 
 const FINANCE_REFUND_CREATE_SECOND_CONFIRM_TEXT = '确认创建退款单'
 
@@ -59,6 +60,7 @@ function validateRefundFeeItems(items: Array<{ id: string; feeType: string; name
 const reviewRefundSchema = z.object({
   action: z.enum(['approve', 'reject']),
   remark: z.string().trim().max(300).optional(),
+  bankRefundReference: z.string().trim().min(1).max(100).optional(),
   secondConfirmText: z.string().trim().min(1).max(80)
 })
 
@@ -104,7 +106,7 @@ async function getRemainingRefundableAmount(
     where: {
       paymentId: input.paymentId,
       status: {
-        in: ACTIVE_REFUND_STATUSES as unknown as string[]
+        in: ACTIVE_REFUND_STATUSES
       }
     },
     _sum: {
@@ -113,6 +115,35 @@ async function getRemainingRefundableAmount(
   })
 
   return input.paymentAmount - (refunded._sum.amount ?? 0)
+}
+
+async function assertRentalRefundAllowed(tx: Prisma.TransactionClient, refund: {
+  id?: string
+  orderId: string
+  order: { status: string }
+  amount: number
+  settlementId: string | null
+}) {
+  const status = refund.order.status
+  if (refund.settlementId) {
+    if (!['cancelled', 'refunded'].includes(status)) throw createHttpError(409, '取消退款仅可在订单取消后执行')
+    return
+  }
+  if (['cancelled', 'refunded'].includes(status)) throw createHttpError(409, '已取消订单请处理关联的取消退款单')
+  if (status === 'completed') return
+  if (!['pending', 'paid', 'confirmed', 'ready', 'in_use'].includes(status)) {
+    throw createHttpError(409, '当前订单状态不支持此退款操作')
+  }
+  const [payment, reserved] = await Promise.all([
+    tx.payment.aggregate({ where: { orderId: refund.orderId, status: 'success' }, _sum: { amount: true } }),
+    tx.paymentRefund.aggregate({
+      where: { orderId: refund.orderId, id: refund.id ? { not: refund.id } : undefined, status: { in: ACTIVE_REFUND_STATUSES } },
+      _sum: { amount: true }
+    })
+  ])
+  if ((reserved._sum.amount ?? 0) + refund.amount >= (payment._sum.amount ?? 0)) {
+    throw createHttpError(409, '履约未完成的订单不能直接全额退款，请在订单中心取消并退款或处理售后结算')
+  }
 }
 
 export function registerFinanceGetV1FinanceRefundsRoute(app: FastifyInstance) {
@@ -177,31 +208,22 @@ export function registerFinancePostV1FinanceRefundsRoute(app: FastifyInstance) {
         throw createHttpError(409, '只有已支付成功的支付单才能退款')
       }
 
-      const existingOpenRefund = await app.prisma.paymentRefund.findFirst({
-        where: { paymentId: payment.id, status: { in: ['pending', 'approved', 'submitting', 'processing'] } },
-        include: refundInclude,
-        orderBy: { createdAt: 'desc' }
-      })
-      if (existingOpenRefund && existingOpenRefund.amount === amount) {
-        return success(toRefundPayload(existingOpenRefund))
-      }
-
-      const remainingAmount = await getRemainingRefundableAmount(app.prisma, {
-        paymentId: payment.id,
-        paymentAmount: payment.amount
-      })
-
-      if (amount > remainingAmount) {
-        throw createHttpError(409, existingOpenRefund
-          ? `该支付单已有退款单 ${existingOpenRefund.refundNo} 处理中，请勿重复创建`
-          : '退款金额超过该支付单剩余可退款金额，请勿重复提交退款')
-      }
-
       const refund = await app.prisma.$transaction(async (tx) => {
-        await tx.$queryRaw`SELECT \`id\` FROM \`Payment\` WHERE \`id\` = ${payment.id} FOR UPDATE`
+        await lockPaymentBusiness(tx, 'order', payment.orderId)
+        const lockedPayment = await tx.payment.findUniqueOrThrow({ where: { id: payment.id }, include: { order: true } })
+        if (lockedPayment.status !== 'success') throw createHttpError(409, '只有已支付成功的支付单才能退款')
+        if (amount <= 0) throw createHttpError(400, '退款金额须大于零分')
+        const existing = await tx.paymentRefund.findFirst({
+          where: { paymentId: payment.id, settlementId: null, amount, reason: body.reason, status: { in: ['pending', 'approved', 'submitting', 'processing'] } },
+          include: refundInclude
+        })
+        if (existing) {
+          await assertRentalRefundAllowed(tx, existing)
+          return existing
+        }
         const remainingUnderLock = await getRemainingRefundableAmount(tx, {
           paymentId: payment.id,
-          paymentAmount: payment.amount
+          paymentAmount: lockedPayment.amount
         })
         if (amount > remainingUnderLock) {
           const lockedExisting = await tx.paymentRefund.findFirst({ where: { paymentId: payment.id, status: { in: ['pending', 'approved', 'submitting', 'processing'] } }, orderBy: { createdAt: 'desc' }, select: { refundNo: true } })
@@ -209,6 +231,7 @@ export function registerFinancePostV1FinanceRefundsRoute(app: FastifyInstance) {
             ? `该支付单已有退款单 ${lockedExisting.refundNo} 处理中，请勿重复创建`
             : '退款金额超过该支付单剩余可退款金额，请勿重复提交退款')
         }
+        await assertRentalRefundAllowed(tx, { order: lockedPayment.order, orderId: payment.orderId, amount, settlementId: null })
         const created = await tx.paymentRefund.create({
           data: {
             refundNo: generateRefundNo(),
@@ -245,13 +268,282 @@ export function registerFinancePostV1FinanceRefundsRoute(app: FastifyInstance) {
         })
 
         return created
-      })
+      }, { isolationLevel: 'ReadCommitted' })
 
       return success(toRefundPayload(refund))
     } catch (error) {
       return sendError(reply, error, 'create refund failed')
     }
   })
+}
+
+type FinanceRefundActor = { id: string; phone?: string | null }
+
+async function reviewFinanceRefund(
+  app: FastifyInstance,
+  id: string,
+  body: z.infer<typeof reviewRefundSchema>,
+  actor: FinanceRefundActor
+) {
+  const reviewedAt = new Date()
+
+  const refund = await app.prisma.paymentRefund.findUnique({
+    where: { id },
+    include: refundInclude
+  })
+
+  if (!refund) {
+    throw createHttpError(404, 'refund not found')
+  }
+  if (refund.status !== 'pending') {
+    throw createHttpError(409, 'refund is not pending')
+  }
+  let channelResult: { provider: 'wechat' | 'alipay'; channelRefundNo?: string; status: 'PROCESSING' | 'SUCCESS' | 'CLOSED' | 'ABNORMAL' } | null = null
+  const onlineProvider = refund.payment.paymentMethod === 'wechat' || refund.payment.paymentMethod === 'alipay' ? refund.payment.paymentMethod : null
+  const channelClaim = body.action === 'approve' && onlineProvider ? await app.prisma.$transaction(async tx => {
+    await lockPaymentBusiness(tx, 'order', refund.orderId)
+    const locked = await tx.paymentRefund.findUniqueOrThrow({ where: { id }, include: refundInclude })
+    if (locked.status !== 'pending') throw createHttpError(409, 'refund is not pending')
+    await assertRentalRefundAllowed(tx, locked)
+    const allocations = await tx.commissionAllocation.count({ where: { orderId: locked.orderId } })
+    if (allocations > 0 && (!Array.isArray(locked.refundFeeSnapshot) || locked.refundFeeSnapshot.length === 0)) {
+      throw createHttpError(409, '退款缺少收费项明细，需财务补录后才能冲减分润')
+    }
+    const claimed = await tx.paymentRefund.update({ where: { id }, data: {
+      status: 'processing', provider: onlineProvider, channelStatus: 'SUBMITTING', submittedAt: reviewedAt,
+      reviewRemark: body.remark ?? null, reviewedAt, reviewedById: actor.id
+    }, include: refundInclude })
+    await syncCancellationRefundStatus(tx, claimed.settlementId)
+    await writeFinanceAuditLog(tx, { action: 'finance.refund.submit_channel', actorId: actor.id, actorPhone: actor.phone,
+      targetType: 'payment_refund', targetId: id, reason: body.remark, before: toRefundPayload(locked) as Prisma.InputJsonValue,
+      after: toRefundPayload(claimed) as Prisma.InputJsonValue, metadata: { refundNo: locked.refundNo, provider: onlineProvider,
+        channelStatus: 'SUBMITTING', highRiskSecondConfirm: true, secondConfirmText: body.secondConfirmText } })
+    return claimed
+  }, { isolationLevel: 'ReadCommitted' }) : null
+  if (channelClaim && onlineProvider) {
+    try {
+      channelResult = await submitOnlineRefund({ provider: onlineProvider, paymentNo: channelClaim.paymentNo, refundNo: channelClaim.refundNo, amount: channelClaim.amount, totalAmount: channelClaim.payment.amount, reason: channelClaim.reason })
+    } catch {
+      app.log.warn({ refundId: id }, 'refund submission outcome unknown')
+      await app.prisma.paymentRefund.updateMany({ where: { id, status: 'processing', channelStatus: 'SUBMITTING' }, data: { channelStatus: 'SUBMISSION_UNKNOWN' } })
+      const current = await app.prisma.paymentRefund.findUniqueOrThrow({ where: { id }, include: refundInclude })
+      if (current.status === 'succeeded' || current.status === 'failed') return current
+      throw createHttpError(502, '退款提交结果待核查，请查询渠道状态，勿重复审核')
+    }
+  }
+
+  if (channelClaim && channelResult?.status === 'SUCCESS') {
+    await settleOnlineRefund({ ...channelResult, refundNo: channelClaim.refundNo, paymentNo: channelClaim.paymentNo, amount: channelClaim.amount }, 'submission')
+    const settled = await app.prisma.paymentRefund.findUniqueOrThrow({ where: { id }, include: refundInclude })
+    return settled
+  }
+
+  const updatedRefund = await app.prisma.$transaction(async (tx) => {
+    await lockPaymentBusiness(tx, 'order', refund.orderId)
+    const lockedRefund = await tx.paymentRefund.findUnique({
+      where: { id },
+      include: {
+        payment: true,
+        order: true
+      }
+    })
+
+    if (!lockedRefund) {
+      throw createHttpError(404, 'refund not found')
+    }
+    if (channelClaim && (lockedRefund.status !== 'processing' || lockedRefund.channelStatus !== 'SUBMITTING')) {
+      return tx.paymentRefund.findUniqueOrThrow({ where: { id }, include: refundInclude })
+    }
+    if (!channelClaim && lockedRefund.status !== 'pending') {
+      throw createHttpError(409, 'refund is not pending')
+    }
+
+    if (body.action === 'approve' && channelResult && channelResult.status !== 'SUCCESS') {
+      const processing = await tx.paymentRefund.update({ where: { id }, data: { status: channelResult.status === 'PROCESSING' ? 'processing' : 'failed', provider: channelResult.provider, channelRefundNo: channelResult.channelRefundNo ?? null, channelStatus: channelResult.status }, include: refundInclude })
+      await syncCancellationRefundStatus(tx, processing.settlementId)
+      return processing
+    }
+
+    if (body.action === 'reject') {
+      const rejected = await tx.paymentRefund.update({
+        where: { id },
+        data: {
+          status: 'rejected',
+          reviewRemark: body.remark ?? null,
+          reviewedAt,
+          reviewedById: actor.id
+        },
+        include: refundInclude
+      })
+
+      await syncCancellationRefundStatus(tx, rejected.settlementId)
+      await writeFinanceAuditLog(tx, {
+        action: 'finance.refund.reject',
+        actorId: actor.id,
+        actorPhone: actor.phone,
+        targetType: 'payment_refund',
+        targetId: lockedRefund.id,
+        reason: body.remark,
+        before: toRefundPayload(refund) as Prisma.InputJsonValue,
+        after: toRefundPayload(rejected) as Prisma.InputJsonValue,
+        metadata: {
+          refundNo: lockedRefund.refundNo,
+          paymentNo: lockedRefund.paymentNo,
+          orderNo: lockedRefund.orderNo,
+          highRiskSecondConfirm: true,
+          secondConfirmText: body.secondConfirmText
+        } as Prisma.InputJsonValue
+      })
+
+      return rejected
+    }
+
+    await assertRentalRefundAllowed(tx, lockedRefund)
+    const method = lockedRefund.payment.paymentMethod
+    const bankReference = body.bankRefundReference
+    if (method === 'bank_transfer') {
+      if (!bankReference) throw createHttpError(409, '请先完成原账户退款并填写银行退款流水号')
+      await acquireTransactionLock(tx, `rental-bank-refund:${bankReference.toLowerCase()}`)
+      const existing = await tx.financialPostingLedger.findFirst({
+        where: { channel: 'bank_transfer', channelTransactionNo: bankReference }
+      })
+      if (existing) throw createHttpError(409, '银行退款流水号已登记')
+    } else if (method !== 'balance') {
+      throw createHttpError(409, '原支付方式不支持自动退款')
+    }
+
+    const walletResult = method === 'balance' ? await applyWalletPaymentRefund(tx, {
+      accountId: lockedRefund.accountId,
+      refundId: lockedRefund.id,
+      refundNo: lockedRefund.refundNo,
+      paymentId: lockedRefund.paymentId,
+      orderNo: lockedRefund.orderNo,
+      amount: lockedRefund.amount
+    }) : null
+
+    if (lockedRefund.order.status === 'cancelled') {
+      const dailyCoupon = lockedRefund.order.couponId
+        ? await tx.coupon.findUnique({ where: { id: lockedRefund.order.couponId }, select: { couponKind: true, unit: true } })
+        : null
+      const pricing = lockedRefund.order.pricingSnapshot && typeof lockedRefund.order.pricingSnapshot === 'object' && !Array.isArray(lockedRefund.order.pricingSnapshot)
+        ? lockedRefund.order.pricingSnapshot as { dailyRentalRedeemedDays?: number }
+        : null
+      if (dailyCoupon?.couponKind === 'daily_rental_day' && dailyCoupon.unit === 'day' && (pricing?.dailyRentalRedeemedDays ?? 0) > 0) {
+        await releaseDailyRentalCoupon(tx, { orderId: lockedRefund.orderId, days: pricing?.dailyRentalRedeemedDays ?? 0 })
+      }
+    }
+
+    const allocations = await tx.commissionAllocation.count({ where: { orderId: lockedRefund.orderId } })
+    const feeSnapshot = Array.isArray(lockedRefund.refundFeeSnapshot) ? lockedRefund.refundFeeSnapshot : []
+    if (allocations > 0 && feeSnapshot.length === 0) {
+      throw createHttpError(409, '退款缺少收费项明细，需财务补录后才能冲减分润')
+    }
+    const commissionableRefundCents = lockedRefund.commissionableAmount ?? lockedRefund.amount
+    await applyCommissionRefundAdjustment(tx, lockedRefund.orderId, lockedRefund.id, lockedRefund.amount, actor.id, commissionableRefundCents)
+    await recoverInviteRewardForRefund(tx, { orderType: 'rental', orderId: lockedRefund.orderId, orderNo: lockedRefund.orderNo, refundReference: lockedRefund.refundNo, refundAmountCents: lockedRefund.amount, paidAmountCents: lockedRefund.payment.amount, actorId: actor.id })
+    await tx.paymentRefund.update({ where: { id: lockedRefund.id }, data: { commissionReviewStatus: 'applied' } })
+
+    await tx.orderStatusLog.create({
+      data: {
+        orderId: lockedRefund.orderId,
+        status: lockedRefund.order.status,
+        message: `退款 ${lockedRefund.refundNo} 已审核完成，订单履约状态不变`
+      }
+    })
+
+    await createFinancialPosting(tx, {
+      postingType: walletResult ? 'refund_wallet' : 'refund_channel',
+      direction: 'outbound',
+      amount: lockedRefund.amount,
+      accountId: lockedRefund.accountId,
+      orderId: lockedRefund.orderId,
+      orderNo: lockedRefund.orderNo,
+      relatedType: 'payment_refund',
+      relatedId: lockedRefund.id,
+      channel: walletResult ? 'wallet' : 'bank_transfer',
+      channelTransactionNo: walletResult?.transaction.id ?? bankReference,
+      idempotencyKey: `payment_refund:${lockedRefund.id}:posted`,
+      description: `退款 ${lockedRefund.refundNo} 入账`,
+      metadata: {
+        refundNo: lockedRefund.refundNo,
+        paymentNo: lockedRefund.paymentNo,
+        walletTransactionId: walletResult?.transaction.id ?? null,
+        bankRefundReference: bankReference ?? null,
+        highRiskSecondConfirm: true,
+        secondConfirmText: body.secondConfirmText
+      } as Prisma.InputJsonValue
+    })
+
+    const approved = await tx.paymentRefund.update({
+      where: { id },
+      data: {
+        status: 'succeeded',
+        succeededAt: reviewedAt,
+        channelRefundNo: walletResult ? null : bankReference,
+        reviewRemark: body.remark ?? null,
+        reviewedAt,
+        reviewedById: actor.id,
+        walletTransactionId: walletResult?.transaction.id ?? null
+      },
+      include: refundInclude
+    })
+
+    await writeFinanceAuditLog(tx, {
+      action: 'finance.refund.approve',
+      actorId: actor.id,
+      actorPhone: actor.phone,
+      targetType: 'payment_refund',
+      targetId: lockedRefund.id,
+      reason: body.remark,
+      before: toRefundPayload(refund) as Prisma.InputJsonValue,
+      after: toRefundPayload(approved) as Prisma.InputJsonValue,
+      metadata: {
+        refundNo: lockedRefund.refundNo,
+        paymentNo: lockedRefund.paymentNo,
+        orderNo: lockedRefund.orderNo,
+        walletTransactionId: walletResult?.transaction.id ?? null,
+        highRiskSecondConfirm: true,
+        secondConfirmText: body.secondConfirmText
+      } as Prisma.InputJsonValue
+    })
+
+    await syncCancellationRefundStatus(tx, approved.settlementId)
+    return approved
+  }, { isolationLevel: 'ReadCommitted' })
+
+  return updatedRefund
+}
+
+export async function dispatchRentalCancellationRefunds(app: FastifyInstance, settlementId: string, actor: FinanceRefundActor) {
+  const rows = await app.prisma.paymentRefund.findMany({
+    where: { settlementId },
+    include: refundInclude,
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }]
+  })
+  const refunds: Array<{ id: string; refundNo: string; status: string; paymentMethod: string; message?: string }> = []
+  for (const row of rows) {
+    const paymentMethod = row.payment.paymentMethod
+    const identity = { id: row.id, refundNo: row.refundNo, paymentMethod }
+    if (row.status !== 'pending' || paymentMethod === 'bank_transfer') {
+      refunds.push({ ...identity, status: row.status })
+      continue
+    }
+    try {
+      const updated = await reviewFinanceRefund(app, row.id, {
+        action: 'approve',
+        remark: '订单中心确认取消并退款',
+        secondConfirmText: FINANCE_REFUND_APPROVE_SECOND_CONFIRM_TEXT
+      }, actor)
+      refunds.push({ ...identity, status: updated.status })
+    } catch {
+      app.log.warn({ refundId: row.id }, '订单取消退款提交未完成')
+      const current = await app.prisma.paymentRefund.findUniqueOrThrow({ where: { id: row.id }, select: { status: true } })
+      refunds.push({ ...identity, status: current.status, message: current.status === 'pending'
+        ? '退款暂未提交，请在订单中心重试或联系财务核查'
+        : '请查询退款渠道状态' })
+    }
+  }
+  return { refunds }
 }
 
 export function registerFinancePatchV1FinanceRefundsByIdReviewRoute(app: FastifyInstance) {
@@ -269,212 +561,7 @@ export function registerFinancePatchV1FinanceRefundsByIdReviewRoute(app: Fastify
       if (body.secondConfirmText !== expectedSecondConfirmText) {
         throw createHttpError(400, 'finance refund second confirmation mismatch')
       }
-      const reviewedAt = new Date()
-
-      const refund = await app.prisma.paymentRefund.findUnique({
-        where: { id },
-        include: refundInclude
-      })
-
-      if (!refund) {
-        throw createHttpError(404, 'refund not found')
-      }
-      if (refund.status !== 'pending') {
-        throw createHttpError(409, 'refund is not pending')
-      }
-      let channelResult: { provider: 'wechat' | 'alipay'; channelRefundNo?: string; status: 'PROCESSING' | 'SUCCESS' | 'CLOSED' | 'ABNORMAL' } | null = null
-      const onlineProvider = refund.payment.paymentMethod === 'wechat' || refund.payment.paymentMethod === 'alipay' ? refund.payment.paymentMethod : null
-      const channelClaim = body.action === 'approve' && onlineProvider ? await app.prisma.$transaction(async tx => {
-        await lockPaymentBusiness(tx, 'order', refund.orderId)
-        const locked = await tx.paymentRefund.findUniqueOrThrow({ where: { id }, include: refundInclude })
-        if (locked.status !== 'pending') throw createHttpError(409, 'refund is not pending')
-        const allocations = await tx.commissionAllocation.count({ where: { orderId: locked.orderId } })
-        if (allocations > 0 && (!Array.isArray(locked.refundFeeSnapshot) || locked.refundFeeSnapshot.length === 0)) {
-          throw createHttpError(409, '退款缺少收费项明细，需财务补录后才能冲减分润')
-        }
-        const claimed = await tx.paymentRefund.update({ where: { id }, data: {
-          status: 'processing', provider: onlineProvider, channelStatus: 'SUBMITTING', submittedAt: reviewedAt,
-          reviewRemark: body.remark ?? null, reviewedAt, reviewedById: request.user.sub
-        }, include: refundInclude })
-        await syncCancellationRefundStatus(tx, claimed.settlementId)
-        await writeFinanceAuditLog(tx, { action: 'finance.refund.submit_channel', actorId: request.user.sub, actorPhone: request.user.phone,
-          targetType: 'payment_refund', targetId: id, reason: body.remark, before: toRefundPayload(locked) as Prisma.InputJsonValue,
-          after: toRefundPayload(claimed) as Prisma.InputJsonValue, metadata: { refundNo: locked.refundNo, provider: onlineProvider,
-            channelStatus: 'SUBMITTING', highRiskSecondConfirm: true, secondConfirmText: body.secondConfirmText } })
-        return claimed
-      }, { isolationLevel: 'ReadCommitted' }) : null
-      if (channelClaim && onlineProvider) {
-        try {
-          channelResult = await submitOnlineRefund({ provider: onlineProvider, paymentNo: channelClaim.paymentNo, refundNo: channelClaim.refundNo, amount: channelClaim.amount, totalAmount: channelClaim.payment.amount, reason: channelClaim.reason })
-        } catch {
-          request.log.warn({ refundId: id }, 'refund submission outcome unknown')
-          await app.prisma.paymentRefund.updateMany({ where: { id, status: 'processing', channelStatus: 'SUBMITTING' }, data: { channelStatus: 'SUBMISSION_UNKNOWN' } })
-          const current = await app.prisma.paymentRefund.findUniqueOrThrow({ where: { id }, include: refundInclude })
-          if (current.status === 'succeeded' || current.status === 'failed') return success({ ...toRefundPayload(current), action: body.action, orderStatus: current.order.status })
-          throw createHttpError(502, '退款提交结果待核查，请查询渠道状态，勿重复审核')
-        }
-      }
-
-      if (channelClaim && channelResult?.status === 'SUCCESS') {
-        await settleOnlineRefund({ ...channelResult, refundNo: channelClaim.refundNo, paymentNo: channelClaim.paymentNo, amount: channelClaim.amount }, 'submission')
-        const settled = await app.prisma.paymentRefund.findUniqueOrThrow({ where: { id }, include: refundInclude })
-        return success({ ...toRefundPayload(settled), action: body.action, orderStatus: settled.order.status })
-      }
-
-      const updatedRefund = await app.prisma.$transaction(async (tx) => {
-        await lockPaymentBusiness(tx, 'order', refund.orderId)
-        const lockedRefund = await tx.paymentRefund.findUnique({
-          where: { id },
-          include: {
-            payment: true,
-            order: true
-          }
-        })
-
-        if (!lockedRefund) {
-          throw createHttpError(404, 'refund not found')
-        }
-        if (channelClaim && (lockedRefund.status !== 'processing' || lockedRefund.channelStatus !== 'SUBMITTING')) {
-          return tx.paymentRefund.findUniqueOrThrow({ where: { id }, include: refundInclude })
-        }
-        if (!channelClaim && lockedRefund.status !== 'pending') {
-          throw createHttpError(409, 'refund is not pending')
-        }
-
-        if (body.action === 'approve' && channelResult && channelResult.status !== 'SUCCESS') {
-          const processing = await tx.paymentRefund.update({ where: { id }, data: { status: channelResult.status === 'PROCESSING' ? 'processing' : 'failed', provider: channelResult.provider, channelRefundNo: channelResult.channelRefundNo ?? null, channelStatus: channelResult.status }, include: refundInclude })
-          await syncCancellationRefundStatus(tx, processing.settlementId)
-          return processing
-        }
-
-        if (body.action === 'reject') {
-          const rejected = await tx.paymentRefund.update({
-            where: { id },
-            data: {
-              status: 'rejected',
-              reviewRemark: body.remark ?? null,
-              reviewedAt,
-              reviewedById: request.user.sub
-            },
-            include: refundInclude
-          })
-
-          await syncCancellationRefundStatus(tx, rejected.settlementId)
-          await writeFinanceAuditLog(tx, {
-            action: 'finance.refund.reject',
-            actorId: request.user.sub,
-            actorPhone: request.user.phone,
-            targetType: 'payment_refund',
-            targetId: lockedRefund.id,
-            reason: body.remark,
-            before: toRefundPayload(refund) as Prisma.InputJsonValue,
-            after: toRefundPayload(rejected) as Prisma.InputJsonValue,
-            metadata: {
-              refundNo: lockedRefund.refundNo,
-              paymentNo: lockedRefund.paymentNo,
-              orderNo: lockedRefund.orderNo,
-              highRiskSecondConfirm: true,
-              secondConfirmText: body.secondConfirmText
-            } as Prisma.InputJsonValue
-          })
-
-          return rejected
-        }
-
-        const walletResult = await applyWalletPaymentRefund(tx, {
-          accountId: lockedRefund.accountId,
-          refundId: lockedRefund.id,
-          refundNo: lockedRefund.refundNo,
-          orderNo: lockedRefund.orderNo,
-          amount: lockedRefund.amount
-        })
-
-        if (lockedRefund.order.status === 'cancelled') {
-          const dailyCoupon = lockedRefund.order.couponId
-            ? await tx.coupon.findUnique({ where: { id: lockedRefund.order.couponId }, select: { couponKind: true, unit: true } })
-            : null
-          const pricing = lockedRefund.order.pricingSnapshot && typeof lockedRefund.order.pricingSnapshot === 'object' && !Array.isArray(lockedRefund.order.pricingSnapshot)
-            ? lockedRefund.order.pricingSnapshot as { dailyRentalRedeemedDays?: number }
-            : null
-          if (dailyCoupon?.couponKind === 'daily_rental_day' && dailyCoupon.unit === 'day' && (pricing?.dailyRentalRedeemedDays ?? 0) > 0) {
-            await releaseDailyRentalCoupon(tx, { orderId: lockedRefund.orderId, days: pricing?.dailyRentalRedeemedDays ?? 0 })
-          }
-        }
-
-        const allocations = await tx.commissionAllocation.count({ where: { orderId: lockedRefund.orderId } })
-        const feeSnapshot = Array.isArray(lockedRefund.refundFeeSnapshot) ? lockedRefund.refundFeeSnapshot : []
-        if (allocations > 0 && feeSnapshot.length === 0) {
-          throw createHttpError(409, '退款缺少收费项明细，需财务补录后才能冲减分润')
-        }
-        const commissionableRefundCents = lockedRefund.commissionableAmount ?? lockedRefund.amount
-        await applyCommissionRefundAdjustment(tx, lockedRefund.orderId, lockedRefund.id, lockedRefund.amount, request.user.sub, commissionableRefundCents)
-        await recoverInviteRewardForRefund(tx, { orderType: 'rental', orderId: lockedRefund.orderId, orderNo: lockedRefund.orderNo, refundReference: lockedRefund.refundNo, refundAmountCents: lockedRefund.amount, paidAmountCents: lockedRefund.payment.amount, actorId: request.user.sub })
-        await tx.paymentRefund.update({ where: { id: lockedRefund.id }, data: { commissionReviewStatus: 'applied' } })
-
-        await tx.orderStatusLog.create({
-          data: {
-            orderId: lockedRefund.orderId,
-            status: lockedRefund.order.status,
-            message: `退款 ${lockedRefund.refundNo} 已审核完成，订单履约状态不变`
-          }
-        })
-
-        await createFinancialPosting(tx, {
-          postingType: 'refund_wallet',
-          direction: 'outbound',
-          amount: lockedRefund.amount,
-          accountId: lockedRefund.accountId,
-          orderId: lockedRefund.orderId,
-          orderNo: lockedRefund.orderNo,
-          relatedType: 'payment_refund',
-          relatedId: lockedRefund.id,
-          channel: 'wallet',
-          channelTransactionNo: walletResult.transaction.id,
-          idempotencyKey: `payment_refund:${lockedRefund.id}:posted`,
-          description: `Payment refund ${lockedRefund.refundNo} wallet posting`,
-          metadata: {
-            refundNo: lockedRefund.refundNo,
-            paymentNo: lockedRefund.paymentNo,
-            walletTransactionId: walletResult?.transaction.id ?? null,
-            highRiskSecondConfirm: true,
-            secondConfirmText: body.secondConfirmText
-          } as Prisma.InputJsonValue
-        })
-
-        const approved = await tx.paymentRefund.update({
-          where: { id },
-          data: {
-            status: 'succeeded',
-            reviewRemark: body.remark ?? null,
-            reviewedAt,
-            reviewedById: request.user.sub,
-            walletTransactionId: walletResult?.transaction.id ?? null
-          },
-          include: refundInclude
-        })
-
-        await writeFinanceAuditLog(tx, {
-          action: 'finance.refund.approve',
-          actorId: request.user.sub,
-          actorPhone: request.user.phone,
-          targetType: 'payment_refund',
-          targetId: lockedRefund.id,
-          reason: body.remark,
-          before: toRefundPayload(refund) as Prisma.InputJsonValue,
-          after: toRefundPayload(approved) as Prisma.InputJsonValue,
-          metadata: {
-            refundNo: lockedRefund.refundNo,
-            paymentNo: lockedRefund.paymentNo,
-            orderNo: lockedRefund.orderNo,
-            walletTransactionId: walletResult?.transaction.id ?? null,
-            highRiskSecondConfirm: true,
-            secondConfirmText: body.secondConfirmText
-          } as Prisma.InputJsonValue
-        })
-
-        await syncCancellationRefundStatus(tx, approved.settlementId)
-        return approved
-      }, { isolationLevel: 'ReadCommitted' })
+      const updatedRefund = await reviewFinanceRefund(app, id, body, { id: request.user.sub, phone: request.user.phone })
 
       return success({
         ...toRefundPayload(updatedRefund),

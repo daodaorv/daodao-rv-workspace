@@ -142,7 +142,7 @@
       </view>
     </view>
 
-    <ShareSheet v-model:show="showShareSheet" @select="handleShareSelect"></ShareSheet>
+    <ShareSheet :poster="available.poster" :link="available.link" v-model:show="showShareSheet" @select="handleShareSelect"></ShareSheet>
     <PosterPreview v-model:show="showPosterPopup" :poster-image="posterImage" @save="savePoster"></PosterPreview>
   </view>
 </template>
@@ -155,6 +155,7 @@ import ShareSheet from '@/components/share/ShareSheet.vue'
 import PosterPreview from '@/components/share/PosterPreview.vue'
 import { getHostingIncome, getHostingVehicles } from '@/api/hosting'
 import { BUSINESS } from '@/constants/business'
+import { resolveShareLanding } from '@/utils/share'
 import { useShare } from '@/composables/useShare'
 import { isLoggedIn } from '@/utils/auth'
 import { logger } from '@/utils/logger'
@@ -229,6 +230,7 @@ const withdrawButtonText = computed(() =>
 )
 
 const {
+  available,
   showShareSheet,
   showPosterPopup,
   posterImage,
@@ -236,7 +238,7 @@ const {
   handleShareSelect,
   savePoster,
   getShareContent
-} = useShare({
+} = useShare(() => ({
   title: '【叨叨房车】车辆托管服务',
   desc: '真实收益、真实车辆、真实提现链路，托管车辆也能稳定创造价值。',
   imageUrl: '/static/logo.png',
@@ -244,7 +246,7 @@ const {
   scene: ShareScene.HOSTING,
   businessId: 'hosting_center',
   query: {}
-})
+}))
 
 const featureItems = [
   {
@@ -470,7 +472,10 @@ function handleNoticeClick(notice: NoticeItem) {
   }
 }
 
-onLoad((options) => {
+onLoad(async (options) => {
+  const landing = await resolveShareLanding(options, '/pages/hosting/index')
+  if (!landing) return
+  options = landing
   if (options?.share_from) {
     logger.info('托管中心来自分享', {
       scene: options.share_scene,

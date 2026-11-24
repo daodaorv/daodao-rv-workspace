@@ -1,7 +1,7 @@
 <template>
   <view class="password-page">
     <view class="tips">支付密码用于余额支付、提现等敏感操作，请设置6位数字密码。</view>
-    <view class="reset-box">
+    <view v-if="configured !== false" class="reset-box">
       <text class="reset-title">忘记支付密码？短信重置</text>
       <u-input v-model="resetForm.phone" placeholder="手机号" type="number" />
       <view class="code-row"><u-input v-model="resetForm.code" placeholder="验证码" type="number" /><button size="mini" :disabled="resetSending" @tap="sendResetCode">获取验证码</button></view>
@@ -10,8 +10,8 @@
     </view>
     <view class="form-box">
       <u-form ref="formRef" :model="formData" :rules="rules">
-        <u-form-item label="当前密码" prop="oldPassword" required>
-          <u-input v-model="formData.oldPassword" type="password" placeholder="未设置可留空" />
+        <u-form-item v-if="configured !== false" label="当前密码" prop="oldPassword" :required="configured === true">
+          <u-input v-model="formData.oldPassword" type="password" placeholder="请输入当前支付密码" />
         </u-form-item>
         <u-form-item label="新支付密码" prop="newPassword" required>
           <u-input v-model="formData.newPassword" type="password" placeholder="6位数字" maxlength="6" />
@@ -30,10 +30,11 @@
 
 <script setup lang="ts">
 import { ref } from 'vue'
-import { resetPaymentPassword, sendCode, setPaymentPassword } from '@/api/auth'
-import { logger } from '@/utils/logger'
+import { onShow } from '@dcloudio/uni-app'
+import { getPaymentPasswordStatus, resetPaymentPassword, sendCode, setPaymentPassword } from '@/api/auth'
 
 const formRef = ref<any>(null)
+const configured = ref<boolean | null>(null)
 const submitting = ref(false)
 const resetSending = ref(false)
 const resetting = ref(false)
@@ -69,20 +70,27 @@ const rules = {
   }
 }
 
-const handleSubmit = () => {
-  formRef.value.validate().then(() => {
-    submitting.value = true
-    return setPaymentPassword({ oldPassword: formData.value.oldPassword || undefined, newPassword: formData.value.newPassword }).then(() => {
-      submitting.value = false
-      uni.showToast({ title: '设置成功', icon: 'success' })
-      setTimeout(() => uni.navigateBack(), 1500)
-    }).catch((error) => {
-      logger.error('设置支付密码失败', error)
-      uni.showToast({ title: error instanceof Error ? error.message : '设置失败', icon: 'none' })
-    }).finally(() => { submitting.value = false })
-  }).catch(() => {
-    uni.showToast({ title: '请完善信息', icon: 'none' })
-  })
+onShow(() => {
+  void getPaymentPasswordStatus().then(value => { configured.value = value }).catch(() => { configured.value = null })
+})
+
+const handleSubmit = async () => {
+  if (submitting.value) return
+  submitting.value = true
+  try {
+    await formRef.value.validate()
+    if (configured.value === true && !numberPattern.test(formData.value.oldPassword)) {
+      uni.showToast({ title: '请输入当前6位支付密码', icon: 'none' })
+      return
+    }
+    await setPaymentPassword({ oldPassword: formData.value.oldPassword || undefined, newPassword: formData.value.newPassword })
+    formData.value = { oldPassword: '', newPassword: '', confirmPassword: '' }
+    uni.navigateBack({ success: () => uni.showToast({ title: '设置成功', icon: 'success' }) })
+  } catch (error) {
+    uni.showToast({ title: error instanceof Error ? error.message : '请检查支付密码后重试', icon: 'none' })
+  } finally {
+    submitting.value = false
+  }
 }
 const sendResetCode = async () => {
   if (!/^1[3-9]\d{9}$/.test(resetForm.value.phone)) return uni.showToast({ title: '请输入正确手机号', icon: 'none' })

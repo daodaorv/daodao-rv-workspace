@@ -1,20 +1,18 @@
-import { mkdir, writeFile } from 'node:fs/promises'
 import { findActiveCooperationPartner, requireActiveCooperationPartner } from '../../services/cooperation-partner-identity-service.js'
 import { readExcludedCommissionFees } from '../../services/commission-fee-snapshot.js'
-import path from 'node:path'
-import { deflateSync } from 'node:zlib'
+import { createHash } from 'node:crypto'
+import { acquireTransactionLock } from '../../lib/transaction-lock.js'
+import { sharePage, newShareTicket, ticketAge, requirePublicShareTarget, shareCapabilities, createWechatCode, createWechatLink, renderSharePoster } from '../../services/share-delivery.js'
 import { customAlphabet } from 'nanoid'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { z } from 'zod'
-import { env } from '../../config/env.js'
 import { success } from '../../lib/response.js'
 import { createHttpError } from '../admin-helpers.js'
 import { settleRegistrationInviteReward } from '../../services/invite-reward-service.js'
 import { resolveActiveCommissionPlan } from '../../services/commission-plan-service.js'
 
 const shareCodeAlphabet = customAlphabet('ABCDEFGHJKLMNPQRSTUVWXYZ23456789', 8)
-const shareScenes = ['vehicle', 'special_offer', 'community', 'campsite', 'tour', 'hosting', 'invite'] as const
-const shareMethods = ['mini_program', 'poster', 'moments'] as const
+const shareScenes = ['vehicle', 'coupon', 'special_offer', 'community', 'campsite', 'tour', 'hosting', 'invite'] as const
 const achievementDefinitions = [
   {
     id: 'share-achievement-starter',
@@ -51,16 +49,9 @@ const paginationSchema = z.object({
 
 const shareRecordSchema = z.object({
   scene: z.enum(shareScenes),
-  method: z.enum(shareMethods),
+  method: z.literal('mini_program'),
   businessId: z.string().trim().min(1),
   shareTime: z.string().datetime().optional()
-})
-
-const shareViewSchema = z.object({
-  scene: z.enum(shareScenes),
-  businessId: z.string().trim().min(1),
-  shareFrom: z.string().trim().min(1),
-  viewTime: z.string().datetime().optional()
 })
 
 const shareHistoryQuerySchema = paginationSchema.extend({
@@ -85,7 +76,7 @@ const sharePosterSchema = z.object({
   page: z.string().trim().min(1).default('/pages/index/index'),
   title: z.string().trim().min(1).max(80),
   subtitle: z.string().trim().max(120).optional(),
-  imageUrl: z.string().trim().url().optional(),
+  imageUrl: z.string().trim().max(2048).optional(),
   price: z.string().trim().max(40).optional(),
   width: z.coerce.number().int().min(320).max(1280).default(750)
 })
@@ -128,80 +119,6 @@ function buildBySceneMap() {
   return Object.fromEntries(
     shareScenes.map((scene) => [scene, { shares: 0, views: 0, conversions: 0 }])
   ) as Record<ShareScene, { shares: number; views: number; conversions: number }>
-}
-
-const pngCrcTable = Array.from({ length: 256 }, (_, index) => {
-  let value = index
-  for (let bit = 0; bit < 8; bit += 1) {
-    value = value & 1 ? 0xedb88320 ^ (value >>> 1) : value >>> 1
-  }
-  return value >>> 0
-})
-
-function crc32(buffer: Buffer) {
-  let crc = 0xffffffff
-  for (const byte of buffer) {
-    crc = pngCrcTable[(crc ^ byte) & 0xff] ^ (crc >>> 8)
-  }
-  return (crc ^ 0xffffffff) >>> 0
-}
-
-function pngChunk(type: string, data: Buffer) {
-  const typeBuffer = Buffer.from(type, 'ascii')
-  const length = Buffer.alloc(4)
-  length.writeUInt32BE(data.length, 0)
-  const crc = Buffer.alloc(4)
-  crc.writeUInt32BE(crc32(Buffer.concat([typeBuffer, data])), 0)
-  return Buffer.concat([length, typeBuffer, data, crc])
-}
-
-function createGeneratedPng(width: number, height: number, seed: string) {
-  const normalizedWidth = Math.max(80, Math.min(width, 1280))
-  const normalizedHeight = Math.max(80, Math.min(height, 1800))
-  const rawRows: Buffer[] = []
-  const hash = Array.from(seed).reduce((sum, char) => sum + char.charCodeAt(0), 0)
-
-  for (let y = 0; y < normalizedHeight; y += 1) {
-    const row = Buffer.alloc(1 + normalizedWidth * 4)
-    row[0] = 0
-    for (let x = 0; x < normalizedWidth; x += 1) {
-      const offset = 1 + x * 4
-      const stripe = Math.floor((x + y + hash) / 36) % 2
-      const highlight = x > normalizedWidth * 0.12 && x < normalizedWidth * 0.88 && y > normalizedHeight * 0.68 && y < normalizedHeight * 0.83
-      row[offset] = highlight ? 255 : stripe ? 255 : 255
-      row[offset + 1] = highlight ? 184 : stripe ? 178 : 159
-      row[offset + 2] = highlight ? 77 : stripe ? 77 : 41
-      row[offset + 3] = 255
-    }
-    rawRows.push(row)
-  }
-
-  const header = Buffer.alloc(13)
-  header.writeUInt32BE(normalizedWidth, 0)
-  header.writeUInt32BE(normalizedHeight, 4)
-  header[8] = 8
-  header[9] = 6
-  header[10] = 0
-  header[11] = 0
-  header[12] = 0
-
-  return Buffer.concat([
-    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-    pngChunk('IHDR', header),
-    pngChunk('IDAT', deflateSync(Buffer.concat(rawRows))),
-    pngChunk('IEND', Buffer.alloc(0))
-  ])
-}
-
-function safeFileToken(value: string) {
-  return value.replace(/[^a-zA-Z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80) || 'share'
-}
-
-async function writeGeneratedPng(filename: string, width: number, height: number, seed: string) {
-  const directory = path.resolve(env.UPLOAD_BASE_DIR, 'generated')
-  await mkdir(directory, { recursive: true })
-  await writeFile(path.join(directory, filename), createGeneratedPng(width, height, seed))
-  return `${env.PUBLIC_BASE_URL}/uploads/generated/${filename}`
 }
 
 async function ensureAchievementDefinitions(app: FastifyInstance) {
@@ -276,64 +193,31 @@ export async function registerShareRoutes(app: FastifyInstance) {
 
   app.post('/v1/share/record', { preHandler: [app.authenticate] }, async (request) => {
     const body = shareRecordSchema.parse(request.body)
-    const shareTime = body.shareTime ? new Date(body.shareTime) : new Date()
-
+    await requirePublicShareTarget(app.prisma, body.scene, body.businessId)
     const record = await app.prisma.shareRecord.create({
-      data: {
-        accountId: request.user.sub,
-        scene: body.scene,
-        method: body.method,
-        businessId: body.businessId,
-        shareTime
-      }
+      data: { id: newShareTicket(), accountId: request.user.sub, scene: body.scene, method: body.method, businessId: body.businessId }
     })
-
     return success(toShareRecordPayload(record))
   })
 
-  app.post('/v1/share/view', async (request, reply) => {
-    const body = shareViewSchema.parse(request.body)
-    const shareRecord = await app.prisma.shareRecord.findFirst({
-      where: {
-        accountId: body.shareFrom,
-        scene: body.scene,
-        businessId: body.businessId
-      },
-      orderBy: {
-        shareTime: 'desc'
-      }
-    })
+  app.get('/v1/share/capabilities', async () => success(await shareCapabilities(app.prisma)))
 
-    if (!shareRecord) {
-      return reply.status(404).send({ code: 404, message: 'share record not found', data: null })
-    }
-
+  app.post('/v1/share/view', async (request) => {
+    const { ticket, visitor } = z.object({ ticket: z.string().regex(/^[A-Za-z0-9_-]{24}$/), visitor: z.string().min(8).max(80) }).parse(request.body)
+    const record = await app.prisma.shareRecord.findUnique({ where: { id: ticket } })
+    if (!record || Date.now() - record.shareTime.getTime() >= ticketAge) throw createHttpError(410, '分享链接已失效')
+    await requirePublicShareTarget(app.prisma, record.scene, record.businessId)
     const viewerId = await getOptionalViewerId(request)
-    const viewTime = body.viewTime ? new Date(body.viewTime) : new Date()
-
-    const updatedRecord = await app.prisma.$transaction(async (tx) => {
-      await tx.shareViewLog.create({
-        data: {
-          shareRecordId: shareRecord.id,
-          viewerAccountId: viewerId,
-          scene: body.scene,
-          businessId: body.businessId,
-          shareFromId: body.shareFrom,
-          viewTime
-        }
+    const logId = createHash('sha256').update(JSON.stringify([ticket, viewerId ?? visitor])).digest('hex')
+    if (viewerId !== record.accountId) {
+      await app.prisma.$transaction(async tx => {
+        await acquireTransactionLock(tx, 'share-view/' + logId)
+        if (await tx.shareViewLog.findUnique({ where: { id: logId } })) return
+        await tx.shareViewLog.create({ data: { id: logId, shareRecordId: ticket, viewerAccountId: viewerId, scene: record.scene, businessId: record.businessId, shareFromId: record.accountId } })
+        await tx.shareRecord.update({ where: { id: ticket }, data: { viewCount: { increment: 1 } } })
       })
-
-      return tx.shareRecord.update({
-        where: { id: shareRecord.id },
-        data: {
-          viewCount: {
-            increment: 1
-          }
-        }
-      })
-    })
-
-    return success(toShareRecordPayload(updatedRecord))
+    }
+    return success({ scene: record.scene, businessId: record.businessId, page: '/' + sharePage(record.scene) })
   })
 
   app.get('/v1/share/stats', { preHandler: [app.authenticate] }, async (request) => {
@@ -638,40 +522,39 @@ export async function registerShareRoutes(app: FastifyInstance) {
 
   app.post('/v1/share/mini-program-code', { preHandler: [app.authenticate] }, async (request) => {
     const body = miniProgramCodeSchema.parse(request.body)
-    const safeScene = safeFileToken(body.scene)
-    const safePage = encodeURIComponent(body.page)
-    const url = await writeGeneratedPng(`mini-program-code-${safeScene}.png`, body.width, body.width, `${body.scene}:${body.page}`)
+    if (!(await shareCapabilities(app.prisma)).poster) throw createHttpError(503, '小程序码尚未启用')
+    if (body.scene !== await ensureAccountInviteCode(app, request.user.sub)) throw createHttpError(400, '邀请码无效')
+    const code = await createWechatCode(app.prisma, sharePage('invite'), body.scene, body.width)
+    return success({ url: code.url })
+  })
 
-    return success({ url: `${url}?page=${safePage}&width=${body.width}` })
+  app.post('/v1/share/link', { preHandler: [app.authenticate] }, async (request) => {
+    const body = shareRecordSchema.pick({ scene: true, businessId: true }).parse(request.body)
+    if (!(await shareCapabilities(app.prisma)).link) throw createHttpError(503, '微信分享链接尚未启用')
+    await requirePublicShareTarget(app.prisma, body.scene, body.businessId)
+    const id = newShareTicket()
+    const url = await createWechatLink(app.prisma, sharePage(body.scene), id)
+    await app.prisma.shareRecord.create({ data: { id, ...body, method: 'link', accountId: request.user.sub } })
+    return success({ url })
   })
 
   app.post('/v1/share/poster', { preHandler: [app.authenticate] }, async (request) => {
     const body = sharePosterSchema.parse(request.body)
-    const token = `${safeFileToken(body.scene)}-${safeFileToken(body.businessId)}`
-    const miniProgramCodeUrl = await writeGeneratedPng(
-      `mini-program-code-${token}.png`,
-      240,
-      240,
-      `${body.scene}:${body.businessId}:${body.page}`
-    )
-    const posterUrl = await writeGeneratedPng(
-      `share-poster-${token}.png`,
-      body.width,
-      Math.round(body.width * 1.778),
-      `${body.title}:${body.subtitle ?? ''}:${body.price ?? ''}:${body.imageUrl ?? ''}`
-    )
-
-    return success({
-      url: posterUrl,
-      posterUrl,
-      miniProgramCodeUrl,
-      scene: body.scene,
-      businessId: body.businessId,
-      page: body.page,
-      title: body.title,
-      subtitle: body.subtitle,
-      price: body.price
+    if (!(await shareCapabilities(app.prisma)).poster) throw createHttpError(503, '微信分享海报尚未启用')
+    const target = await requirePublicShareTarget(app.prisma, body.scene, body.businessId)
+    if (body.scene === 'invite' && body.businessId !== await ensureAccountInviteCode(app, request.user.sub)) throw createHttpError(400, '邀请码无效')
+    if (body.scene === 'vehicle' && !target.image) throw createHttpError(422, '车辆尚未配置分享封面')
+    const page = sharePage(body.scene)
+    const recent = await app.prisma.shareRecord.findFirst({
+      where: { scene: body.scene, businessId: body.businessId, accountId: request.user.sub, method: 'poster', shareTime: { gt: new Date(Date.now() - 86400_000) } },
+      orderBy: { shareTime: 'desc' }
     })
+    const reuse = recent && /^[A-Za-z0-9_-]{24}$/.test(recent.id)
+    const id = reuse ? recent.id : newShareTicket()
+    const code = await createWechatCode(app.prisma, page, id, 300)
+    const posterUrl = await renderSharePoster(code, target, body.subtitle ?? '', body.width)
+    if (!reuse) await app.prisma.shareRecord.create({ data: { id, accountId: request.user.sub, scene: body.scene, businessId: body.businessId, method: 'poster' } })
+    return success({ url: posterUrl, posterUrl, miniProgramCodeUrl: code.url, scene: body.scene, businessId: body.businessId, page: '/' + page, title: target.name })
   })
 
   app.post('/v1/invite/generate-code', { preHandler: [app.authenticate] }, async (request) => {

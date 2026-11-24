@@ -57,7 +57,7 @@
 						<view class="card-header">
 							<text class="vehicle-name">{{ order.vehicleName }}</text>
 							<text class="status-text" :style="{ color: getStatusColor(order.status) }">
-								{{ order.statusText }}
+								{{ order.cancellationRequestStatus === 'pending' ? '取消待审核' : order.statusText }}
 							</text>
 						</view>
 						
@@ -127,7 +127,8 @@
 import { logger } from '@/utils/logger';
 import { ref, onMounted } from 'vue';
 import dayjs from 'dayjs';
-import { onLoad, onShow } from '@dcloudio/uni-app';
+import { onLoad, onReady, onShow } from '@dcloudio/uni-app';
+import { takeOrderListFilterReset } from '@/utils/order-list-navigation';
 import { getUserOrders, cancelOrder, hideOrder, unhideOrder } from '@/api/order';
 import { requireLogin, isLoggedIn, buildRedirectUrl } from '@/utils/auth';
 import { getStatusColor, getStatusName, normalizeStatus, canPayOrder, canCancelOrder, isOrderInProgress } from '@/utils/orderStatus';
@@ -151,12 +152,9 @@ const refreshing = ref(false);
 const loading = ref(false);
 const orders = ref<any[]>([]);
 const statusBarHeight = ref(0);
-const pageReady = ref(false);
-const redirectUrl = ref('/pages/order/list');
 const page = ref(1);
 const pageSize = 20;
 const hasMore = ref(true);
-let cachedRouteParams: Record<string, any> | null = null;
 let firstShowSeen = false;
 
 onMounted(() => {
@@ -199,6 +197,7 @@ const loadOrders = async (append = false) => {
 				id: order.id,
 				orderNo: order.orderNo || order.order_no,
 				customerHiddenAt: order.customerHiddenAt ?? null,
+				cancellationRequestStatus: order.cancellationRequestStatus ?? null,
 				vehicleName: order.vehicle?.name || '未知车辆',
 				vehicleImage: order.vehicle?.images?.[0] || '/static/logo.png',
 				status: typeof order.status === 'string' ? order.status : order.status?.code,
@@ -208,7 +207,7 @@ const loadOrders = async (append = false) => {
 				pickupStoreName: order.pickupStore?.name || '未知门店',
 				totalAmount: order.actualAmount ?? order.totalAmount ?? 0,
 				vehicleId: order.vehicle?.id || '',
-				storePhone: '400-123-4567',
+				storePhone: order.pickupStore?.phone || '',
 				paymentSummary: order.paymentSummary ?? null,
 				transferProofSubmitted: Boolean(order.transferProofSubmitted),
 				latestTransferProofReviewStatus: order.latestTransferProofReviewStatus ?? null,
@@ -277,6 +276,8 @@ const getOrderActions = (order: any) => {
 		}
 		return actions;
 	}
+
+	if (order.cancellationRequestStatus === 'pending') return [];
 
 	if (paymentReviewSummary?.actionText && canPayOrder(status)) {
 		return [
@@ -364,14 +365,15 @@ const handleCancel = async (order: any) => {
 		});
 
 		if (res.confirm && canCancelOrder(order.status)) {
-			await cancelOrder(order.id);
-			uni.showToast({ title: '订单已取消', icon: 'success' });
+			const result = await cancelOrder(order.id);
+			uni.showToast({ title: result.cancellationRequestStatus === 'pending' ? '已提交取消申请' : '订单已取消', icon: 'success' });
 
 			// 刷新列表
 			await loadOrders();
 		}
 	} catch (error) {
-		// 用户取消操作
+		logger.error('取消订单失败', error);
+		uni.showToast({ title: '取消订单失败，请重试', icon: 'none' });
 	}
 };
 
@@ -465,33 +467,26 @@ const goToDetail = (order: any) => {
 };
 
 // 页面加载时检查登录状态
-onLoad(async (options: any) => {
-	cachedRouteParams = options || {};
+onLoad((options) => {
+	currentStatus.value = statusList.find((item) => item.value === options?.status)?.value ?? 'all';
 
-	// 统一登录拦截
+	if (isLoggedIn()) void loadOrders();
+});
+
+onReady(() => {
 	if (!isLoggedIn()) {
-		redirectUrl.value = buildRedirectUrl('/pages/order/list', cachedRouteParams || undefined);
-		await requireLogin(redirectUrl.value);
-		return;
+		requireLogin(buildRedirectUrl('/pages/order/list', { status: currentStatus.value }));
 	}
-
-	// 设置状态参数
-	if (cachedRouteParams && cachedRouteParams.status) {
-		currentStatus.value = cachedRouteParams.status;
-	}
-
-	pageReady.value = true;
-	await loadOrders();
 });
 
 // 页面显示时检查登录状态（从登录页返回时）
 onShow(() => {
+	if (takeOrderListFilterReset()) currentStatus.value = 'all';
 	if (!firstShowSeen) {
 		firstShowSeen = true;
 		return;
 	}
 	if (!isLoggedIn()) return;
-	pageReady.value = true;
 	void loadOrders();
 });
 </script>

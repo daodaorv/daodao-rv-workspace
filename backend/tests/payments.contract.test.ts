@@ -396,6 +396,9 @@ describe('租赁保证金在线支付', () => {
     await settleUnifiedBusinessPayment(paymentNotice(paid.paymentNo, paid.amount))
     const cancelled = await app.inject({ method: 'POST', url: `/api/v1/orders/${created.id}/cancel`, headers: { authorization: `Bearer ${accessToken}` }, payload: { reason: '测试取消保证金订单' } })
     expect(cancelled.statusCode, cancelled.body).toBe(200)
+    expect(cancelled.json().data.cancellationRequestStatus).toBe('pending')
+    const approved = await app.inject({ method: 'POST', url: `/api/admin/v1/orders/${created.id}/cancel`, headers: { authorization: `Bearer ${adminToken}` }, payload: {} })
+    expect(approved.statusCode, approved.body).toBe(200)
     await expect(prisma.businessOnlineRefund.findMany({ where: { paymentId: paid.id } })).resolves.toMatchObject([{ status: 'PENDING_REVIEW', provider: 'wechat', amount: paid.amount }])
     expect((await payGuarantee(created.id, 'violation_deposit')).statusCode).toBe(409)
     const receipt = paymentNotice(payment.paymentNo, payment.amount)
@@ -613,6 +616,10 @@ describe('租赁保证金在线支付', () => {
     ])
     expect(cancelled.statusCode, cancelled.body).toBe(200)
     expect(settled).toBe(true)
+    if (cancelled.json().data.cancellationRequestStatus === 'pending') {
+      const approved = await app.inject({ method: 'POST', url: `/api/admin/v1/orders/${created.id}/cancel`, headers: { authorization: `Bearer ${adminToken}` }, payload: {} })
+      expect(approved.statusCode, approved.body).toBe(200)
+    }
     await expect(prisma.order.findUnique({ where: { id: created.id } })).resolves.toMatchObject({ status: 'cancelled' })
     await expect(prisma.businessOnlineRefund.findMany({ where: { paymentId: payment.id } })).resolves.toMatchObject([{ status: 'PENDING_REVIEW', amount: payment.amount, provider: 'wechat' }])
     await expect(prisma.orderGuaranteeLedger.findUnique({ where: { id: payment.businessId } })).resolves.toMatchObject({ status: 'refund_pending', frozenAmount: payment.amount })
