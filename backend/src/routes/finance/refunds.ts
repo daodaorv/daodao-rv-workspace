@@ -1,4 +1,4 @@
-import type { FastifyInstance } from 'fastify'
+import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { customAlphabet } from "nanoid";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
@@ -12,8 +12,10 @@ import { queryOnlineRefund, submitOnlineRefund } from '../../services/online-pay
 import { lockPaymentBusiness, settleOnlineRefund } from '../../services/online-payment-service.js'
 import { syncCancellationRefundStatus } from '../../services/rental-cancellation-refund-status.js'
 import { acquireTransactionLock } from '../../lib/transaction-lock.js'
-import { buildPagination, createHttpError, ensurePcAdminUser } from ".././admin-helpers.js";
+import { buildPagination, centsToYuan, createHttpError, ensurePcAdminUser, toIsoString } from '../admin-helpers.js'
+import { normalizeRoleValues, resolveRolePermissions } from '../../services/system-role-service.js'
 import { refundInclude, toRefundPayload, writeFinanceAuditLog, sendError } from './shared.js'
+import { readRefundFeeItems } from './refund-fee-items.js'
 
 const refundNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 6)
 
@@ -24,6 +26,62 @@ const FINANCE_REFUND_CREATE_SECOND_CONFIRM_TEXT = '确认创建退款单'
 const FINANCE_REFUND_APPROVE_SECOND_CONFIRM_TEXT = '确认通过退款审核'
 
 const FINANCE_REFUND_REJECT_SECOND_CONFIRM_TEXT = '确认驳回退款审核'
+
+async function getMobileRefundCapabilities(app: FastifyInstance, request: FastifyRequest) {
+  if (request.user.userType !== 'mobile_admin') throw createHttpError(403, '请使用移动管理端员工账号')
+  const account = await app.prisma.account.findFirst({
+    where: { id: request.user.sub, userType: 'mobile_admin', status: 'active' },
+    select: { roles: true, adminStoreId: true }
+  })
+  if (!account) throw createHttpError(403, '当前员工账号不可用')
+
+  const roles = normalizeRoleValues(account.roles)
+  const isPlatform = !account.adminStoreId && !roles.some(role => role.code === 'store_operator')
+  const permissions = isPlatform ? await resolveRolePermissions(app.prisma, roles) : []
+  const canReview = permissions.includes('finance.refunds.review')
+  return {
+    canView: canReview || permissions.includes('finance.view'),
+    canCreate: permissions.includes('finance.refunds.create'),
+    canReview,
+    confirmationText: {
+      create: FINANCE_REFUND_CREATE_SECOND_CONFIRM_TEXT,
+      approve: FINANCE_REFUND_APPROVE_SECOND_CONFIRM_TEXT,
+      reject: FINANCE_REFUND_REJECT_SECOND_CONFIRM_TEXT
+    }
+  }
+}
+
+async function requireRefundAccess(app: FastifyInstance, request: FastifyRequest, mobile: boolean, capability: 'canView' | 'canCreate' | 'canReview') {
+  if (!mobile) return ensurePcAdminUser(request)
+  const capabilities = await getMobileRefundCapabilities(app, request)
+  if (!capabilities[capability]) throw createHttpError(403, '当前账号没有平台退款权限')
+}
+
+function toMobileRefundPayload(refund: Parameters<typeof toRefundPayload>[0]) {
+  return {
+    id: refund.id,
+    refundNo: refund.refundNo,
+    paymentNo: refund.paymentNo,
+    orderNo: refund.orderNo,
+    amount: centsToYuan(refund.amount),
+    feeItems: readRefundFeeItems(refund.refundFeeSnapshot),
+    reason: refund.reason,
+    status: refund.status,
+    provider: refund.provider,
+    channelStatus: refund.channelStatus,
+    reviewRemark: refund.reviewRemark,
+    createdAt: refund.createdAt.toISOString(),
+    reviewedAt: toIsoString(refund.reviewedAt),
+    orderStatus: refund.order.status,
+    paymentMethod: refund.payment.paymentMethod
+  }
+}
+
+export function registerMobileFinanceRefundCapabilitiesRoute(app: FastifyInstance) {
+  app.get('/v1/finance/refunds/capabilities', { preHandler: [app.authenticate] }, async request => {
+    return success(await getMobileRefundCapabilities(app, request))
+  })
+}
 
 const listRefundsQuerySchema = z.object({
   status: z.string().trim().optional(),
@@ -42,19 +100,23 @@ const createRefundSchema = z.object({
   secondConfirmText: z.string().trim().min(1).max(80)
 })
 
-function validateRefundFeeItems(items: Array<{ id: string; feeType: string; name: string; amountCents: number; excludeFromCommission: boolean }> | undefined, amount: number) {
+function validateRefundFeeItems(items: z.infer<typeof createRefundSchema>['feeItems'], amount: number, originalSnapshot: unknown) {
   if (!items) return { snapshot: [], commissionableCents: null as number | null }
+  const source = new Map(readRefundFeeItems(originalSnapshot).map(item => [item.id, item]))
   const ids = new Set<string>()
   let total = 0
   let commissionable = 0
-  for (const item of items) {
+  const snapshot = items.map(item => {
     if (ids.has(item.id)) throw createHttpError(400, '退款收费项重复')
     ids.add(item.id)
+    const original = source.get(item.id)
+    if (!original || item.amountCents > original.amountCents) throw createHttpError(400, '退款收费项需来自原订单，退款金额不能超过原收费项')
     total += item.amountCents
-    if (!item.excludeFromCommission) commissionable += item.amountCents
-  }
+    if (!original.excludeFromCommission) commissionable += item.amountCents
+    return { ...original, amountCents: item.amountCents }
+  }).filter(item => item.amountCents > 0)
   if (total !== amount) throw createHttpError(400, '退款收费项金额合计必须等于退款金额')
-  return { snapshot: items, commissionableCents: commissionable }
+  return { snapshot, commissionableCents: commissionable }
 }
 
 const reviewRefundSchema = z.object({
@@ -117,6 +179,21 @@ async function getRemainingRefundableAmount(
   return input.paymentAmount - (refunded._sum.amount ?? 0)
 }
 
+async function getRefundFeeBalances(tx: Prisma.TransactionClient, orderId: string, originalSnapshot: unknown) {
+  const fees = readRefundFeeItems(originalSnapshot)
+  if (!fees.length) return []
+  const previous = await tx.paymentRefund.findMany({
+    where: { orderId, status: { in: ACTIVE_REFUND_STATUSES } }, select: { refundFeeSnapshot: true }
+  })
+  const allocated = new Map<string, number>()
+  for (const refund of previous) {
+    for (const item of readRefundFeeItems(refund.refundFeeSnapshot)) {
+      allocated.set(item.id, (allocated.get(item.id) ?? 0) + item.amountCents)
+    }
+  }
+  return fees.map(fee => ({ ...fee, remainingCents: Math.max(0, fee.amountCents - (allocated.get(fee.id) ?? 0)) }))
+}
+
 async function assertRentalRefundAllowed(tx: Prisma.TransactionClient, refund: {
   id?: string
   orderId: string
@@ -146,11 +223,11 @@ async function assertRentalRefundAllowed(tx: Prisma.TransactionClient, refund: {
   }
 }
 
-export function registerFinanceGetV1FinanceRefundsRoute(app: FastifyInstance) {
+export function registerFinanceGetV1FinanceRefundsRoute(app: FastifyInstance, mobile = false) {
 
 
   app.get('/v1/finance/refunds', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+    await requireRefundAccess(app, request, mobile, 'canView')
     const query = listRefundsQuerySchema.parse(request.query)
     const where = buildRefundsWhere(query)
     const skip = (query.page - 1) * query.pageSize
@@ -167,7 +244,7 @@ export function registerFinanceGetV1FinanceRefundsRoute(app: FastifyInstance) {
     ])
 
     return success({
-      refunds: refunds.map(toRefundPayload),
+      refunds: mobile ? refunds.map(toMobileRefundPayload) : refunds.map(toRefundPayload),
       pagination: buildPagination({
         page: query.page,
         pageSize: query.pageSize,
@@ -177,18 +254,31 @@ export function registerFinanceGetV1FinanceRefundsRoute(app: FastifyInstance) {
   })
 }
 
-export function registerFinancePostV1FinanceRefundsRoute(app: FastifyInstance) {
+export function registerFinancePostV1FinanceRefundsRoute(app: FastifyInstance, mobile = false) {
+  if (mobile) app.get('/v1/finance/refunds/preview', { preHandler: [app.authenticate] }, async request => {
+    await requireRefundAccess(app, request, true, 'canCreate')
+    const { paymentNo } = z.object({ paymentNo: z.string().trim().min(1).max(120) }).parse(request.query)
+    const payment = await app.prisma.payment.findUnique({
+      where: { paymentNo }, select: { id: true, status: true, amount: true, orderId: true, order: { select: { orderNo: true, commissionFeeSnapshot: true } } }
+    })
+    if (!payment) throw createHttpError(404, '未找到订单支付单')
+    if (payment.status !== 'success') throw createHttpError(409, '只有已支付成功的支付单才能退款')
+    const [remaining, feeItems] = await Promise.all([
+      getRemainingRefundableAmount(app.prisma, { paymentId: payment.id, paymentAmount: payment.amount }),
+      getRefundFeeBalances(app.prisma, payment.orderId, payment.order.commissionFeeSnapshot)
+    ])
+    return success({ paymentNo, orderNo: payment.order.orderNo, remainingCents: Math.max(0, remaining), feeItems })
+  })
 
 
   app.post('/v1/finance/refunds', { preHandler: [app.authenticate] }, async (request, reply) => {
     try {
-      ensurePcAdminUser(request)
+      await requireRefundAccess(app, request, mobile, 'canCreate')
       const body = createRefundSchema.parse(request.body)
       if (body.secondConfirmText !== FINANCE_REFUND_CREATE_SECOND_CONFIRM_TEXT) {
-        throw createHttpError(400, 'finance refund second confirmation mismatch')
+        throw createHttpError(400, '退款二次确认信息不一致，请重新核对')
       }
       const amount = yuanToCents(body.amount)
-      const refundFee = validateRefundFeeItems(body.feeItems, amount)
       const payment = await app.prisma.payment.findUnique({
         where: { paymentNo: body.paymentNo },
         include: {
@@ -202,7 +292,7 @@ export function registerFinancePostV1FinanceRefundsRoute(app: FastifyInstance) {
       }
 
       if (!payment) {
-        throw createHttpError(404, 'payment not found')
+        throw createHttpError(404, '未找到订单支付单')
       }
       if (payment.status !== 'success') {
         throw createHttpError(409, '只有已支付成功的支付单才能退款')
@@ -213,13 +303,25 @@ export function registerFinancePostV1FinanceRefundsRoute(app: FastifyInstance) {
         const lockedPayment = await tx.payment.findUniqueOrThrow({ where: { id: payment.id }, include: { order: true } })
         if (lockedPayment.status !== 'success') throw createHttpError(409, '只有已支付成功的支付单才能退款')
         if (amount <= 0) throw createHttpError(400, '退款金额须大于零分')
+        const refundFee = validateRefundFeeItems(body.feeItems, amount, lockedPayment.order.commissionFeeSnapshot)
         const existing = await tx.paymentRefund.findFirst({
           where: { paymentId: payment.id, settlementId: null, amount, reason: body.reason, status: { in: ['pending', 'approved', 'submitting', 'processing'] } },
           include: refundInclude
         })
         if (existing) {
+          if (body.feeItems) {
+            const recorded = new Map(readRefundFeeItems(existing.refundFeeSnapshot).map(item => [item.id, item.amountCents]))
+            if (recorded.size !== refundFee.snapshot.length || refundFee.snapshot.some(item => recorded.get(item.id) !== item.amountCents)) {
+              throw createHttpError(409, '相同退款金额及原因已有退款单，请先核对原单收费项')
+            }
+          }
           await assertRentalRefundAllowed(tx, existing)
           return existing
+        }
+        if (refundFee.snapshot.length) {
+          const balances = await getRefundFeeBalances(tx, payment.orderId, lockedPayment.order.commissionFeeSnapshot)
+          const byId = new Map(balances.map(item => [item.id, item.remainingCents]))
+          if (refundFee.snapshot.some(item => item.amountCents > (byId.get(item.id) ?? 0))) throw createHttpError(409, '退款金额超过收费项剩余金额，请重新核对支付单')
         }
         const remainingUnderLock = await getRemainingRefundableAmount(tx, {
           paymentId: payment.id,
@@ -270,7 +372,7 @@ export function registerFinancePostV1FinanceRefundsRoute(app: FastifyInstance) {
         return created
       }, { isolationLevel: 'ReadCommitted' })
 
-      return success(toRefundPayload(refund))
+      return success(mobile ? toMobileRefundPayload(refund) : toRefundPayload(refund))
     } catch (error) {
       return sendError(reply, error, 'create refund failed')
     }
@@ -293,17 +395,17 @@ async function reviewFinanceRefund(
   })
 
   if (!refund) {
-    throw createHttpError(404, 'refund not found')
+    throw createHttpError(404, '未找到退款单')
   }
   if (refund.status !== 'pending') {
-    throw createHttpError(409, 'refund is not pending')
+    throw createHttpError(409, '退款单已不在待审核状态，请刷新后核对')
   }
   let channelResult: { provider: 'wechat' | 'alipay'; channelRefundNo?: string; status: 'PROCESSING' | 'SUCCESS' | 'CLOSED' | 'ABNORMAL' } | null = null
   const onlineProvider = refund.payment.paymentMethod === 'wechat' || refund.payment.paymentMethod === 'alipay' ? refund.payment.paymentMethod : null
   const channelClaim = body.action === 'approve' && onlineProvider ? await app.prisma.$transaction(async tx => {
     await lockPaymentBusiness(tx, 'order', refund.orderId)
     const locked = await tx.paymentRefund.findUniqueOrThrow({ where: { id }, include: refundInclude })
-    if (locked.status !== 'pending') throw createHttpError(409, 'refund is not pending')
+    if (locked.status !== 'pending') throw createHttpError(409, '退款单已不在待审核状态，请刷新后核对')
     await assertRentalRefundAllowed(tx, locked)
     const allocations = await tx.commissionAllocation.count({ where: { orderId: locked.orderId } })
     if (allocations > 0 && (!Array.isArray(locked.refundFeeSnapshot) || locked.refundFeeSnapshot.length === 0)) {
@@ -349,13 +451,13 @@ async function reviewFinanceRefund(
     })
 
     if (!lockedRefund) {
-      throw createHttpError(404, 'refund not found')
+      throw createHttpError(404, '未找到退款单')
     }
     if (channelClaim && (lockedRefund.status !== 'processing' || lockedRefund.channelStatus !== 'SUBMITTING')) {
       return tx.paymentRefund.findUniqueOrThrow({ where: { id }, include: refundInclude })
     }
     if (!channelClaim && lockedRefund.status !== 'pending') {
-      throw createHttpError(409, 'refund is not pending')
+      throw createHttpError(409, '退款单已不在待审核状态，请刷新后核对')
     }
 
     if (body.action === 'approve' && channelResult && channelResult.status !== 'SUCCESS') {
@@ -546,12 +648,12 @@ export async function dispatchRentalCancellationRefunds(app: FastifyInstance, se
   return { refunds }
 }
 
-export function registerFinancePatchV1FinanceRefundsByIdReviewRoute(app: FastifyInstance) {
+export function registerFinancePatchV1FinanceRefundsByIdReviewRoute(app: FastifyInstance, mobile = false) {
 
 
   app.patch('/v1/finance/refunds/:id/review', { preHandler: [app.authenticate] }, async (request, reply) => {
     try {
-      ensurePcAdminUser(request)
+      await requireRefundAccess(app, request, mobile, 'canReview')
       const { id } = request.params as { id: string }
       const body = reviewRefundSchema.parse(request.body)
       const expectedSecondConfirmText =
@@ -559,12 +661,12 @@ export function registerFinancePatchV1FinanceRefundsByIdReviewRoute(app: Fastify
           ? FINANCE_REFUND_APPROVE_SECOND_CONFIRM_TEXT
           : FINANCE_REFUND_REJECT_SECOND_CONFIRM_TEXT
       if (body.secondConfirmText !== expectedSecondConfirmText) {
-        throw createHttpError(400, 'finance refund second confirmation mismatch')
+        throw createHttpError(400, '退款二次确认信息不一致，请重新核对')
       }
       const updatedRefund = await reviewFinanceRefund(app, id, body, { id: request.user.sub, phone: request.user.phone })
 
       return success({
-        ...toRefundPayload(updatedRefund),
+        ...(mobile ? toMobileRefundPayload(updatedRefund) : toRefundPayload(updatedRefund)),
         action: body.action,
         orderStatus: updatedRefund.order.status
       })
@@ -574,18 +676,19 @@ export function registerFinancePatchV1FinanceRefundsByIdReviewRoute(app: Fastify
   })
 }
 
-export function registerFinancePostV1FinanceRefundsByIdQueryRoute(app: FastifyInstance) {
+export function registerFinancePostV1FinanceRefundsByIdQueryRoute(app: FastifyInstance, mobile = false) {
   app.post('/v1/finance/refunds/:id/query', { preHandler: [app.authenticate] }, async (request, reply) => {
     try {
-      ensurePcAdminUser(request)
+      await requireRefundAccess(app, request, mobile, 'canReview')
       const { id } = request.params as { id: string }
       const refund = await app.prisma.paymentRefund.findUnique({ where: { id }, include: { payment: true } })
-      if (!refund) throw createHttpError(404, 'refund not found')
+      if (!refund) throw createHttpError(404, '未找到退款单')
       if (!refund.provider || !['wechat', 'alipay'].includes(refund.provider)) throw createHttpError(409, '该退款单不是渠道退款')
       const notice = await queryOnlineRefund(refund.provider as 'wechat' | 'alipay', refund.refundNo, refund.paymentNo)
       if (!notice) throw createHttpError(502, '渠道退款状态暂不可查询')
       const updated = await settleOnlineRefund(notice)
-      return success(toRefundPayload(await app.prisma.paymentRefund.findUniqueOrThrow({ where: { id: updated.id }, include: refundInclude })))
+      const refreshed = await app.prisma.paymentRefund.findUniqueOrThrow({ where: { id: updated.id }, include: refundInclude })
+      return success(mobile ? toMobileRefundPayload(refreshed) : toRefundPayload(refreshed))
     } catch (error) {
       return sendError(reply, error, 'query refund failed')
     }

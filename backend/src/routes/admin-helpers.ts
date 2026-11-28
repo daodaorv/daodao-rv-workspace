@@ -30,7 +30,7 @@ interface AdminAuthorizationContext {
   dataScope: AdminDataScopeContext
 }
 
-function resolveDataScope(input: {
+export function resolveDataScope(input: {
   roles: unknown
   adminStoreId?: string | null
   adminOrganizationId?: string | null
@@ -132,6 +132,17 @@ export async function getAdminAuthorizationContext(
       adminStoreId: account?.adminStoreId ?? null,
       adminOrganizationId: account?.adminOrganizationId ?? null
     })
+  }
+}
+
+export async function ensurePlatformStaffPermission(app: FastifyInstance, request: { user: { sub: string; userType?: string } }, action: string) {
+  if (request.user.userType !== 'mobile_admin') throw createHttpError(403, '请使用员工账号')
+  const account = await app.prisma.account.findFirst({
+    where: { id: request.user.sub, userType: 'mobile_admin', status: 'active' }, select: { roles: true }
+  })
+  const roles = normalizeRoleValues(account?.roles)
+  if (!roles.some(role => role.code === 'pc_admin') || !(await resolveRolePermissions(app.prisma, roles)).includes(action)) {
+    throw createHttpError(403, '当前账号没有平台操作权限')
   }
 }
 

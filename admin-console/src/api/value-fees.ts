@@ -26,7 +26,8 @@ export interface ValueFeeItem {
 }
 
 export interface ValueFeeListQuery { keyword?: string; businessLine?: string; status?: string; pricingUnit?: string; page?: number; pageSize?: number }
-export interface ValueFeeListPayload { items: ValueFeeItem[]; pagination: { current: number; pageSize: number; total: number; pages: number } }
+export interface ValueFeeListItem extends ValueFeeItem { actions: string[] }
+export interface ValueFeeListPayload { items: ValueFeeListItem[]; permissions: string[]; scopeType: 'platform' | 'store'; storeId: string | null; pagination: { current: number; pageSize: number; total: number; pages: number } }
 
 export function fetchValueFees(query: ValueFeeListQuery = {}) {
   return request<ValueFeeListPayload>(`/admin/v1/value-fees${buildValueFeeQuery(query)}`)

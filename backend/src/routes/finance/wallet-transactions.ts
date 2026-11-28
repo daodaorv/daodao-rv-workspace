@@ -1,8 +1,9 @@
+import { requireFinanceAccess } from './mobile-access.js'
 import type { FastifyInstance } from 'fastify'
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { success } from "../../lib/response.js";
-import { buildPagination, ensurePcAdminUser } from ".././admin-helpers.js";
+import { buildPagination } from ".././admin-helpers.js";
 import { walletTransactionInclude, toWalletTransactionPayload } from './shared.js'
 
 const listWalletTransactionsQuerySchema = z.object({
@@ -42,11 +43,11 @@ function buildWalletTransactionWhere(query: z.infer<typeof listWalletTransaction
   return where
 }
 
-export function registerFinanceGetV1FinanceWalletTransactionsRoute(app: FastifyInstance) {
+export function registerFinanceGetV1FinanceWalletTransactionsRoute(app: FastifyInstance, mobile = false) {
 
 
   app.get('/v1/finance/wallet-transactions', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+    await requireFinanceAccess(app, request, mobile, 'finance.view')
     const query = listWalletTransactionsQuerySchema.parse(request.query)
     const where = buildWalletTransactionWhere(query)
     const skip = (query.page - 1) * query.pageSize

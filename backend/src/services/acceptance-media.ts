@@ -1,3 +1,4 @@
+import { canOperateMobileTask } from './rental-handoff-scope.js'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { createHttpError } from '../routes/admin-helpers.js'
 import { createOssClient, isOssConfigUsable, resolveOssConfig } from './oss-config-service.js'
@@ -18,11 +19,11 @@ export async function saveAcceptancePhoto(app: FastifyInstance, request: Fastify
   const kind = acceptanceMediaKind(taskId)
   await app.prisma.$transaction(async tx => {
       await tx.$queryRaw`SELECT \`id\` FROM \`FulfillmentTask\` WHERE \`id\` = ${taskId} FOR UPDATE`
-      const task = await tx.fulfillmentTask.findUniqueOrThrow({ where: { id: taskId } })
+      const task = await tx.fulfillmentTask.findUniqueOrThrow({ where: { id: taskId }, include: { order: true } })
       if (!['pending', 'accepted', 'in_progress'].includes(task.status)) throw createHttpError(409, '任务已结束，不能上传验收照片')
       const acceptance = await tx.vehicleAcceptance.findUnique({ where: { taskId }, select: { status: true } })
       if (acceptance && acceptance.status !== 'draft') throw createHttpError(409, '验收资料已冻结，不能再上传照片')
-      if (request.user.userType === 'mobile_admin' && task.assigneeId !== request.user.sub) throw createHttpError(409, '任务已改派，请刷新')
+      if (request.user.userType === 'mobile_admin' && !await canOperateMobileTask(tx, request.user.sub, task)) throw createHttpError(409, '订单节点权限已变化，请刷新')
       if (await tx.fileAsset.count({ where: { kind } }) >= 100) throw createHttpError(409, '本次验收照片已达到100张上限')
   })
   const config = await resolveOssConfig(app.prisma)

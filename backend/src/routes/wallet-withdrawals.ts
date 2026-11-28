@@ -10,6 +10,8 @@ import {
 } from '../services/wallet-service.js'
 import { submitWalletWechatTransfer } from '../services/wechat-transfer-service.js'
 
+import { requireFinanceAccess } from './finance/mobile-access.js'
+
 export const WALLET_WITHDRAWAL_APPROVE_SECOND_CONFIRM_TEXT = '确认通过提现审核'
 export const WALLET_WITHDRAWAL_REJECT_SECOND_CONFIRM_TEXT = '确认驳回提现审核'
 
@@ -24,12 +26,6 @@ const reviewWalletWithdrawalSchema = z.object({
   remark: z.string().trim().max(200).optional(),
   secondConfirmText: z.coerce.string().trim().max(80).optional()
 })
-
-function ensurePcAdminUser(request: { user: { userType: string } }) {
-  if (request.user.userType !== 'pc_admin') {
-    throw new Error('pc admin permission required')
-  }
-}
 
 function toWalletWithdrawalAuditSnapshot(withdrawal: WalletWithdrawal) {
   return {
@@ -46,10 +42,10 @@ function toWalletWithdrawalAuditSnapshot(withdrawal: WalletWithdrawal) {
   }
 }
 
-export async function registerAdminWalletWithdrawalRoutes(app: FastifyInstance) {
+export async function registerAdminWalletWithdrawalRoutes(app: FastifyInstance, mobile = false) {
   app.get('/v1/wallet/withdrawals', { preHandler: [app.authenticate] }, async (request, reply) => {
     try {
-      ensurePcAdminUser(request)
+      await requireFinanceAccess(app, request, mobile, 'wallet.withdrawals.view')
     } catch (error) {
       return reply.status(403).send({ code: 403, message: error instanceof Error ? error.message : 'forbidden', data: null })
     }
@@ -97,7 +93,7 @@ export async function registerAdminWalletWithdrawalRoutes(app: FastifyInstance) 
 
   app.post('/v1/wallet/withdrawals/:id/review', { preHandler: [app.authenticate] }, async (request, reply) => {
     try {
-      ensurePcAdminUser(request)
+      await requireFinanceAccess(app, request, mobile, 'wallet.withdrawals.review')
     } catch (error) {
       return reply.status(403).send({ code: 403, message: error instanceof Error ? error.message : 'forbidden', data: null })
     }
@@ -118,6 +114,7 @@ export async function registerAdminWalletWithdrawalRoutes(app: FastifyInstance) 
 
     try {
       const withdrawal = await app.prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM WalletWithdrawal WHERE id = ${id} FOR UPDATE`
         const beforeWithdrawal = await tx.walletWithdrawal.findUnique({
           where: { id }
         })
@@ -184,7 +181,7 @@ export async function registerAdminWalletWithdrawalRoutes(app: FastifyInstance) 
 
   app.post('/v1/wallet/withdrawals/:id/transfer', { preHandler: [app.authenticate] }, async (request, reply) => {
     try {
-      ensurePcAdminUser(request)
+      await requireFinanceAccess(app, request, mobile, 'wallet.withdrawals.review')
       const { id } = request.params as { id: string }
       return success(await submitWalletWechatTransfer({ withdrawalId: id }))
     } catch (error) {

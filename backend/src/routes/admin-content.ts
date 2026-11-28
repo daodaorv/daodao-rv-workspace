@@ -4,7 +4,7 @@ import type { Prisma } from '@prisma/client'
 import { z } from 'zod'
 import { success } from '../lib/response.js'
 import { persistMultipartUpload } from '../lib/upload-asset.js'
-import { buildPagination, ensureAdminActionPermission } from './admin-helpers.js'
+import { buildPagination, ensureAdminActionPermission, ensurePlatformStaffPermission } from './admin-helpers.js'
 import { createAdminAuditLog } from './admin-system.js'
 import type { MediaPurpose } from '../lib/media-contract.js'
 
@@ -686,8 +686,22 @@ export async function getPublishedContentPagePayload(app: FastifyInstance, pageK
 }
 
 export async function registerAdminContentRoutes(app: FastifyInstance) {
+  await registerContentManagementRoutes(app, false)
+}
+
+export async function registerOpsContentRoutes(app: FastifyInstance) {
+  await app.register(async scoped => {
+    scoped.addHook('preHandler', scoped.authenticate)
+    scoped.addHook('preHandler', async request => {
+      await ensurePlatformStaffPermission(scoped, request, 'content.page_decoration.manage')
+    })
+    await registerContentManagementRoutes(scoped, true)
+  })
+}
+
+async function registerContentManagementRoutes(app: FastifyInstance, staff: boolean) {
   app.post('/v1/content/assets/upload', { preHandler: [app.authenticate], config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (request) => {
-    await ensureAdminActionPermission(app, request, 'content.page_decoration.manage')
+    if (!staff) await ensureAdminActionPermission(app, request, 'content.page_decoration.manage')
     await ensureContentDecorationTables(app)
     const query = contentAssetUploadQuerySchema.parse(request.query)
     const uploaded = await persistMultipartUpload(app, request, 'content-pages', {

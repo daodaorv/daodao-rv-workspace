@@ -10,7 +10,7 @@ vi.mock('@/api/fulfillment', () => ({
 }))
 vi.mock('@/api/order', () => ({
   fetchOrderDetail: api.detail, archiveOrder: vi.fn(), adjustAdminOrderAmount: vi.fn(),
-  assignOrderFulfillment: vi.fn(), cancelOrder: vi.fn(), reviewAdminOrderDecision: vi.fn(), unarchiveOrder: vi.fn()
+  changeOrderFulfillmentVehicle: vi.fn(), cancelOrder: vi.fn(), reviewAdminOrderDecision: vi.fn(), unarchiveOrder: vi.fn()
 }))
 vi.mock('@/api/vehicles', () => ({ fetchAdminVehicles: async () => ({ vehicles: [] }) }))
 vi.mock('@/api/http', () => ({ request: vi.fn(), requestText: vi.fn(), requestBlob: api.blob }))

@@ -1,7 +1,8 @@
+import { businessFormSchema, listVehiclesQuerySchema, buildVehicleWhere } from '../services/vehicle-library-query.js'
 import { vehicleTypeSchema } from '../lib/vehicle-type-schema.js'
 import { vehicleParametersSchema, inheritVehicleSpecification } from '../lib/vehicle-spec-schema.js'
 import { normalizeVehicleType, getVehicleTypeLabel } from '../lib/vehicle-types.js'
-import type { FastifyInstance } from 'fastify'
+import type { FastifyInstance, FastifyRequest } from 'fastify'
 import type { Prisma } from '@prisma/client'
 import { customAlphabet } from 'nanoid'
 import { z } from 'zod'
@@ -24,18 +25,6 @@ import { normalizeRichContent, richContentSchema, emptyRichContent } from '../li
 import { saveVehicleRichContentMedia } from '../services/vehicle-rich-content-media.js'
 import { requiredVehicleSourceRoles, vehicleSourceRelationRole } from '../services/vehicle-source-rules.js'
 
-const businessFormSchema = z.enum(['rental', 'new_vehicle_sale', 'used_vehicle_sale', 'consignment_sale', 'hosting', 'static_hosting'])
-
-const listVehiclesQuerySchema = z.object({
-  businessForm: businessFormSchema.optional(),
-  keyword: z.string().trim().optional(),
-  storeId: z.string().trim().optional(),
-  cityId: z.string().trim().optional(),
-  status: z.string().trim().optional(),
-  page: z.coerce.number().int().min(1).default(1),
-  pageSize: z.coerce.number().int().min(1).max(50).default(20)
-})
-
 const sourceOwnersQuerySchema = z.object({
   type: z.enum(['hosting', 'agency', 'partner']).optional(),
   keyword: z.string().trim().max(120).default(''),
@@ -44,14 +33,14 @@ const sourceOwnersQuerySchema = z.object({
 })
 type SourceOwner = { id: string; type: 'hosting' | 'agency' | 'partner'; label: string }
 
-const inventoryCalendarQuerySchema = z.object({
+export const inventoryCalendarQuerySchema = z.object({
   startDate: z.string().trim().min(1),
   endDate: z.string().trim().min(1),
   storeId: z.string().trim().optional(),
   cityId: z.string().trim().optional()
 })
 
-const updateVehicleStatusSchema = z.object({
+export const updateVehicleStatusSchema = z.object({
   status: z.enum(['available', 'locked', 'maintenance', 'offline', 'in_use', 'cleaning', 'retired']),
   reason: z.string().trim().max(200).optional()
 })
@@ -102,20 +91,20 @@ const updateVehicleProfileSchema = z.object({
   mediaUploadSessionIds: z.array(z.string().trim().min(1)).max(4).optional()
 })
 
-const createManualLockSchema = z.object({
+export const createManualLockSchema = z.object({
   lockType: z.enum(['manual_unavailable', 'maintenance', 'reserved']).default('manual_unavailable'),
   startDate: z.string().trim().min(1),
   endDate: z.string().trim().min(1),
   reason: z.string().trim().min(1).max(200)
 })
 
-const releaseManualLockSchema = z.object({
+export const releaseManualLockSchema = z.object({
   reason: z.string().trim().min(1).max(200)
 })
 
 const operationAssetIdsSchema = z.array(z.string().trim().min(1)).max(20).refine((ids) => new Set(ids).size === ids.length, '附件资产不能重复')
 
-const createOperationRecordSchema = z.object({
+export const createOperationRecordSchema = z.object({
   recordType: z.enum(['maintenance', 'cleaning', 'accident', 'inspection', 'retire']),
   title: z.string().trim().min(1).max(120),
   status: z.string().trim().min(1).max(40).default('completed'),
@@ -127,14 +116,14 @@ const createOperationRecordSchema = z.object({
   assetIds: operationAssetIdsSchema.default([])
 }).strict()
 
-const createVehicleTransferSchema = z.object({
+export const createVehicleTransferSchema = z.object({
   toStoreId: z.string().trim().min(1),
   scheduledAt: z.string().trim().optional(),
   statusAfterTransfer: z.enum(['available', 'locked', 'maintenance', 'offline', 'in_use', 'cleaning']).optional(),
   reason: z.string().trim().min(1).max(200)
 })
 
-const retireVehicleSchema = z.object({
+export const retireVehicleSchema = z.object({
   retireType: z.enum(['retired', 'offline']).default('retired'),
   occurredAt: z.string().trim().optional(),
   reason: z.string().trim().min(1).max(120),
@@ -142,7 +131,7 @@ const retireVehicleSchema = z.object({
   assetIds: operationAssetIdsSchema.default([])
 }).strict()
 
-const createVehicleSchema = updateVehicleProfileSchema.extend({
+export const createVehicleSchema = updateVehicleProfileSchema.extend({
   id: optionalText,
   brandModelProfileId: z.string().trim().min(1),
   name: z.string().trim().min(1),
@@ -176,7 +165,7 @@ async function validateVehicleSourceOwner(tx: Prisma.TransactionClient, sourceTy
   if (!sourceOwnerId && sourceType === 'hosting') return null
   if (!sourceOwnerId) throw createHttpError(400, '请选择具体来源主体')
   if (sourceType === 'hosting') {
-    const account = await tx.account.findFirst({ where: { id: sourceOwnerId, status: 'active' }, select: { id: true, nickname: true, phone: true } })
+    const account = await tx.account.findFirst({ where: { id: sourceOwnerId, status: 'active', userType: 'customer' }, select: { id: true, nickname: true, phone: true } })
     if (!account) throw createHttpError(400, '托管车主不存在或已停用')
     return { kind: 'hosting' as const, account }
   }
@@ -186,15 +175,28 @@ async function validateVehicleSourceOwner(tx: Prisma.TransactionClient, sourceTy
   return { kind: 'partner' as const, partner }
 }
 
-async function syncVehicleSourceBinding(tx: Prisma.TransactionClient, input: { vehicleId: string; sourceType?: string; sourceOwnerId?: string; plateNumber: string; storeName?: string | null }) {
+export async function syncVehicleSourceBinding(tx: Prisma.TransactionClient, input: { vehicleId: string; sourceType?: string; sourceOwnerId?: string; plateNumber: string; storeName?: string | null }) {
   const owner = await validateVehicleSourceOwner(tx, input.sourceType, input.sourceOwnerId)
-  await tx.hostingVehicleBinding.updateMany({ where: { vehicleId: input.vehicleId, status: { not: 'terminated' } }, data: { status: 'terminated' } })
-  await tx.cooperationResourceBinding.updateMany({ where: { resourceType: 'vehicle', resourceId: input.vehicleId, relationRole: 'vehicle_source', status: 'active' }, data: { status: 'inactive' } })
-  if (!owner) return
-  if (owner.kind === 'hosting') {
-    await tx.hostingVehicleBinding.upsert({ where: { accountId_vehicleId: { accountId: owner.account.id, vehicleId: input.vehicleId } }, create: { accountId: owner.account.id, vehicleId: input.vehicleId, sourceType: 'owner_car', plateNumber: input.plateNumber, location: input.storeName ?? null }, update: { status: 'active', plateNumber: input.plateNumber, location: input.storeName ?? null } })
-    return
+  const hostingOwnerId = owner?.kind === 'hosting' ? owner.account.id : undefined
+  const bindings = await tx.$queryRaw<Array<{ id: string; accountId: string; status: string }>>`
+    SELECT id, accountId, status FROM HostingVehicleBinding WHERE vehicleId = ${input.vehicleId} FOR UPDATE
+  `
+  if (bindings.some(binding => binding.status !== 'terminated' && binding.accountId !== hostingOwnerId)) {
+    throw createHttpError(409, '车辆仍有未终止的托管绑定，请先在托管运营台账办理')
   }
+  if (hostingOwnerId) {
+    const current = bindings.find(binding => binding.accountId === hostingOwnerId)
+    if (current?.status === 'terminated') throw createHttpError(409, '该车主的托管绑定已终止，请先在托管运营台账处理')
+    if (current) {
+      await tx.hostingVehicleBinding.update({ where: { id: current.id }, data: { plateNumber: input.plateNumber } })
+    } else {
+      await tx.hostingVehicleBinding.create({ data: {
+        accountId: hostingOwnerId, vehicleId: input.vehicleId, sourceType: 'owner_car', plateNumber: input.plateNumber, location: input.storeName ?? null
+      } })
+    }
+  }
+  await tx.cooperationResourceBinding.updateMany({ where: { resourceType: 'vehicle', resourceId: input.vehicleId, relationRole: 'vehicle_source', status: 'active' }, data: { status: 'inactive' } })
+  if (owner?.kind !== 'partner') return
   const relationRole = vehicleSourceRelationRole(input.sourceType ?? '')
   await tx.cooperationResourceBinding.upsert({ where: { partnerId_resourceType_resourceId_relationRole: { partnerId: owner.partner.id, resourceType: 'vehicle', resourceId: input.vehicleId, relationRole } }, create: { partnerId: owner.partner.id, resourceType: 'vehicle', resourceId: input.vehicleId, relationRole }, update: { status: 'active' } })
 }
@@ -280,37 +282,6 @@ type InventoryCalendarTransfer = Prisma.VehicleTransferRecordGetPayload<{
   }
 }>
 
-function buildVehicleWhere(query: z.infer<typeof listVehiclesQuerySchema>) {
-  const where: Prisma.VehicleWhereInput = {}
-  if (query.businessForm) where.businessForms = { array_contains: [query.businessForm] }
-
-  if (query.status) {
-    where.status = query.status
-  }
-
-  if (query.storeId) {
-    where.storeId = query.storeId
-  }
-
-  if (query.cityId) {
-    where.store = {
-      cityId: query.cityId
-    }
-  }
-
-  if (query.keyword) {
-    where.OR = [
-      { id: { contains: query.keyword } },
-      { name: { contains: query.keyword } },
-      { brand: { contains: query.keyword } },
-      { model: { contains: query.keyword } },
-      { licensePlate: { contains: query.keyword } },
-    ]
-  }
-
-  return where
-}
-
 function normalizeJsonArray(value: unknown) {
   return Array.isArray(value) ? value : []
 }
@@ -330,7 +301,7 @@ function parseDateOrThrow(value: string | null | undefined, fieldName: string) {
 
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) {
-    throw createHttpError(400, `${fieldName} is invalid`)
+    throw createHttpError(400, `${fieldName} 日期无效`)
   }
 
   return date
@@ -677,7 +648,50 @@ function toLockPayload(lock: {
   }
 }
 
-function toOperationRecordPayload(record: {
+export async function createVehicleOperation(tx: Prisma.TransactionClient, id: string, actorId: string, body: z.infer<typeof createOperationRecordSchema>, occurredAt: Date) {
+  const assetIds = await validateVehicleOperationAssets(tx, id, body.assetIds, actorId)
+  const created = await tx.vehicleOperationRecord.create({
+    data: {
+      vehicleId: id,
+      recordType: body.recordType,
+      title: body.title,
+      status: body.status,
+      occurredAt,
+      costCents: yuanToCents(body.cost),
+      mileage: body.mileage,
+      handlerName: body.handlerName,
+      description: body.description,
+      attachments: assetIds as Prisma.InputJsonValue,
+      createdById: actorId
+    }
+  })
+  if (assetIds.length) {
+    await tx.fileAssetReference.createMany({
+      data: assetIds.map((assetId, sort) => ({
+        assetId,
+        ownerType: 'vehicle_operation_record',
+        ownerId: created.id,
+        field: 'assetIds',
+        purpose: 'attachment',
+        sort,
+        visibility: 'private'
+      })),
+      skipDuplicates: true
+    })
+  }
+  return created
+}
+
+export async function retireVehicle(tx: Prisma.TransactionClient, id: string, actorId: string, body: z.infer<typeof retireVehicleSchema>, occurredAt: Date) {
+  const updated = await tx.vehicle.update({ where: { id }, data: { status: body.retireType }, include: vehicleInclude })
+  const record = await createVehicleOperation(tx, id, actorId, {
+    recordType: 'retire', title: body.reason, status: body.retireType, description: body.description ?? body.reason,
+    cost: 0, assetIds: body.assetIds
+  }, occurredAt)
+  return { updated, record }
+}
+
+export function toOperationRecordPayload(record: {
   id: string
   vehicleId: string
   recordType: string
@@ -893,7 +907,7 @@ async function ensureStoreExists(app: FastifyInstance, storeId: string) {
   return store
 }
 
-async function ensureNoActiveLockOverlap(
+export async function ensureNoActiveLockOverlap(
   tx: Prisma.TransactionClient,
   vehicleId: string,
   startDate: Date,
@@ -918,18 +932,18 @@ async function ensureNoActiveLockOverlap(
   })
 
   if (activeLock) {
-    throw createHttpError(409, 'vehicle has active lock in selected range')
+    throw createHttpError(409, '所选时段内车辆已被锁定，请调整起止时间')
   }
 }
 
 function parseDateOnlyOrThrow(value: string, fieldName: string) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
-    throw createHttpError(400, `${fieldName} must use YYYY-MM-DD`)
+    throw createHttpError(400, `${fieldName} 须使用 YYYY-MM-DD 格式`)
   }
 
   const date = new Date(`${value}T00:00:00.000Z`)
-  if (Number.isNaN(date.getTime())) {
-    throw createHttpError(400, `${fieldName} is invalid`)
+  if (Number.isNaN(date.getTime()) || toUtcDateKey(date) !== value) {
+    throw createHttpError(400, `${fieldName} 日期无效`)
   }
 
   return date
@@ -946,11 +960,15 @@ function toUtcDateKey(date: Date) {
 }
 
 function buildInventoryDateRange(startDate: string, endDate: string) {
-  const start = parseDateOnlyOrThrow(startDate, 'startDate')
-  const end = parseDateOnlyOrThrow(endDate, 'endDate')
+  const start = parseDateOnlyOrThrow(startDate, '开始日期')
+  const end = parseDateOnlyOrThrow(endDate, '结束日期')
 
   if (end < start) {
-    throw createHttpError(400, 'endDate must be greater than or equal to startDate')
+    throw createHttpError(400, '结束日期不能早于开始日期')
+  }
+
+  if (end.getTime() - start.getTime() >= 62 * 86400000) {
+    throw createHttpError(400, '日历最多可查询 62 天')
   }
 
   const dates: Array<{ key: string; start: Date; endExclusive: Date }> = []
@@ -960,10 +978,6 @@ function buildInventoryDateRange(startDate: string, endDate: string) {
       start: new Date(cursor),
       endExclusive: addUtcDays(cursor, 1)
     })
-  }
-
-  if (dates.length > 62) {
-    throw createHttpError(400, 'inventory calendar range cannot exceed 62 days')
   }
 
   return {
@@ -1432,10 +1446,10 @@ function buildInventoryStoreRiskAlerts(stores: Array<{
   })
 }
 
-async function buildVehicleInventoryCalendarPayload(
-  app: FastifyInstance,
+export async function buildVehicleInventoryCalendarPayload(
+  db: Prisma.TransactionClient,
   query: z.infer<typeof inventoryCalendarQuerySchema>,
-  scope: Awaited<ReturnType<typeof getAdminDataScope>>
+  allowedVehicles: Prisma.VehicleWhereInput
 ) {
   const range = buildInventoryDateRange(query.startDate, query.endDate)
   const baseWhere: Prisma.VehicleWhereInput = {}
@@ -1450,8 +1464,8 @@ async function buildVehicleInventoryCalendarPayload(
     }
   }
 
-  const where = applyAdminStoreScopeToWhere(baseWhere, scope)
-  const vehicles = await app.prisma.vehicle.findMany({
+  const where = { AND: [baseWhere, allowedVehicles] }
+  const vehicles = await db.vehicle.findMany({
     where,
     include: {
       brandModelProfile: true,
@@ -1467,7 +1481,7 @@ async function buildVehicleInventoryCalendarPayload(
 
   const [orders, locks, transfers] = vehicleIds.length > 0
     ? await Promise.all([
-        app.prisma.order.findMany({
+        db.order.findMany({
           where: {
             vehicleId: { in: vehicleIds },
             status: { notIn: ['cancelled', 'refunded'] },
@@ -1484,7 +1498,7 @@ async function buildVehicleInventoryCalendarPayload(
           },
           orderBy: [{ pickupTime: 'asc' }, { orderNo: 'asc' }]
         }),
-        app.prisma.vehicleLock.findMany({
+        db.vehicleLock.findMany({
           where: {
             vehicleId: { in: vehicleIds },
             releasedAt: null,
@@ -1502,7 +1516,7 @@ async function buildVehicleInventoryCalendarPayload(
           },
           orderBy: [{ startDate: 'asc' }, { createdAt: 'asc' }]
         }),
-        app.prisma.vehicleTransferRecord.findMany({
+        db.vehicleTransferRecord.findMany({
           where: {
             vehicleId: { in: vehicleIds },
             OR: [
@@ -1853,6 +1867,34 @@ function buildVehicleCreateData(body: z.infer<typeof createVehicleSchema>): Pris
   }
 }
 
+export async function createVehicleFromProfile(app: FastifyInstance, actorId: string, body: z.infer<typeof createVehicleSchema>) {
+  const vehicleId = body.id || `vehicle_${vehicleIdGenerator()}`
+  return saveVehicleRichContentMedia({
+    app, actorId, ownerType: 'vehicle', ownerId: vehicleId,
+    sessionIds: body.mediaUploadSessionIds, richContent: body.richContent ?? emptyRichContent(),
+    save: async (tx, content) => {
+      const profile = await tx.brandModelProfile.findUnique({ where: { id: body.brandModelProfileId } })
+      if (!profile || profile.status !== 'active') throw createHttpError(409, '品牌型号资料不存在或已停用')
+      const normalize = (value: string) => value.normalize('NFKC').trim().toLowerCase()
+      if (normalize(profile.brand) !== normalize(body.brand) || normalize(profile.model) !== normalize(body.model) || profile.vehicleType !== body.vehicleType) {
+        throw createHttpError(409, '车辆品牌型号与所选资料不一致，请重新选择或清除资料关联')
+      }
+      const inherited = inheritVehicleSpecification({ ...body, transmission: body.transmission ?? undefined, fuelType: body.fuelType ?? undefined }, {
+        seats: profile.seats, beds: profile.beds, transmission: profile.transmission, fuelType: profile.fuelType,
+        features: Array.isArray(profile.features) ? profile.features.filter((item): item is string => typeof item === 'string') : [],
+        parameters: profile.parameters && typeof profile.parameters === 'object' && !Array.isArray(profile.parameters) ? profile.parameters : {},
+        dimensions: profile.dimensions && typeof profile.dimensions === 'object' && !Array.isArray(profile.dimensions) ? profile.dimensions as { lengthMm?: number; widthMm?: number; heightMm?: number } : {}
+      })
+      const merged = { ...body, id: vehicleId, richContent: content, ...inherited, parameters: inherited.parameters ?? {}, features: inherited.features ?? [], dimensions: inherited.dimensions ?? {} }
+      const created = await tx.vehicle.create({ data: { ...buildVehicleCreateData(merged), brandModelProfileId: profile.id }, include: vehicleInclude })
+      await syncVehicleSourceBinding(tx, { vehicleId, sourceType: body.sourceType, sourceOwnerId: body.sourceOwnerId ?? undefined, plateNumber: body.licensePlate })
+      await tx.adminAuditLog.create({ data: { module: 'vehicles', action: 'vehicles.create', actorId, targetType: 'vehicle', targetId: vehicleId,
+        reason: body.reason, after: toAuditVehicleSnapshot(created) as Prisma.InputJsonValue, metadata: { brandModelProfileId: profile.id } } })
+      return created
+    }
+  })
+}
+
 export async function registerAdminVehicleRoutes(app: FastifyInstance) {
   app.post('/v1/vehicles/assets/upload', { preHandler: [app.authenticate] }, async (request) => {
     ensurePcAdminUser(request)
@@ -1864,19 +1906,27 @@ export async function registerAdminVehicleRoutes(app: FastifyInstance) {
     })
   })
 
-  // 实体媒体入口：正式车辆媒体必须使用车辆 ID 作为目录实体，避免按名称产生冲突。
-  app.post('/v1/vehicles/:id/assets/upload', { preHandler: [app.authenticate] }, async (request) => {
+  registerVehicleAssetUpload(app, async (request, id) => {
     ensurePcAdminUser(request)
-    const { id } = z.object({ id: z.string().trim().min(1) }).parse(request.params)
-    const purpose = z.object({
-      purpose: z.enum(['cover', 'gallery', 'detail', 'video']).default('gallery')
-    }).parse(request.query).purpose
     const vehicle = await findVehicleOrThrow(app, id)
     const scope = await getAdminDataScope(app, request)
     await ensureAdminStoreScope(app, request, scope, {
       actionCode: 'vehicles.manage', targetType: 'vehicle', targetId: id,
       storeId: vehicle.storeId, organizationId: vehicle.store.cityId
     })
+    return { id }
+  })
+  registerRemainingVehicleRoutes(app)
+}
+
+export function registerVehicleAssetUpload(app: FastifyInstance, authorize: (request: FastifyRequest, id: string) => Promise<Prisma.VehicleWhereInput>, galleryOnly = false) {
+  app.post('/v1/vehicles/:id/assets/upload', { preHandler: [app.authenticate] }, async (request) => {
+    const { id } = z.object({ id: z.string().trim().min(1) }).parse(request.params)
+    const where = await authorize(request, id)
+    const purpose = z.object({
+      purpose: z.enum(['cover', 'gallery', 'detail', 'video']).default('gallery')
+    }).parse(request.query).purpose
+    if (galleryOnly && purpose !== 'cover' && purpose !== 'gallery') throw createHttpError(400, '请选择封面或轮播图用途')
 
     const uploaded = await persistMultipartUpload(app, request, `vehicle-${id}`, {
       mediaOnly: true,
@@ -1892,7 +1942,8 @@ export async function registerAdminVehicleRoutes(app: FastifyInstance) {
     try {
       const result = await app.prisma.$transaction(async tx => {
         await tx.$queryRaw`SELECT \`id\` FROM \`Vehicle\` WHERE \`id\` = ${id} FOR UPDATE`
-        const current = await tx.vehicle.findUniqueOrThrow({ where: { id }, select: { images: true, image: true } })
+        const current = await tx.vehicle.findFirst({ where, select: { images: true, image: true } })
+        if (!current) throw createHttpError(404, '未找到可维护的车辆')
         const currentImages = Array.isArray(current.images) ? current.images.filter((item): item is string => typeof item === 'string') : []
         const nextImages = ['cover', 'gallery'].includes(purpose) ? [...currentImages, uploaded.url].slice(-5) : currentImages
         const saved = ['cover', 'gallery'].includes(purpose)
@@ -1914,6 +1965,9 @@ export async function registerAdminVehicleRoutes(app: FastifyInstance) {
     }
   })
 
+}
+
+function registerRemainingVehicleRoutes(app: FastifyInstance) {
   // 运营与退役附件属于车辆私有媒体；先按车辆稳定 ID 上传，保存记录时再按运营记录 ID 建立引用。
   app.post('/v1/vehicles/:id/operation-assets/upload', { preHandler: [app.authenticate] }, async (request) => {
     ensurePcAdminUser(request)
@@ -1969,6 +2023,7 @@ export async function registerAdminVehicleRoutes(app: FastifyInstance) {
       if (type === 'hosting') {
         const where: Prisma.AccountWhereInput = {
           status: 'active',
+          userType: 'customer',
           ...(keyword ? { OR: [{ nickname: { contains: keyword } }, { phone: { contains: keyword } }] } : {})
         }
         const [total, items] = await Promise.all([
@@ -2008,31 +2063,7 @@ export async function registerAdminVehicleRoutes(app: FastifyInstance) {
       organizationId: store.cityId
     })
 
-    const vehicleId = body.id || `vehicle_${vehicleIdGenerator()}`
-    const vehicle = await saveVehicleRichContentMedia({
-      app, actorId: request.user.sub, ownerType: 'vehicle', ownerId: vehicleId,
-      sessionIds: body.mediaUploadSessionIds, richContent: body.richContent ?? emptyRichContent(),
-      save: async (tx, content) => {
-        const profile = await tx.brandModelProfile.findUnique({ where: { id: body.brandModelProfileId } })
-        if (!profile || profile.status !== 'active') throw createHttpError(409, '品牌型号资料不存在或已停用')
-        const normalizeIdentity = (value: string) => value.normalize('NFKC').trim().toLowerCase()
-        if (normalizeIdentity(profile.brand) !== normalizeIdentity(body.brand) || normalizeIdentity(profile.model) !== normalizeIdentity(body.model) || profile.vehicleType !== body.vehicleType) {
-          throw createHttpError(409, '车辆品牌型号与所选资料不一致，请重新选择或清除资料关联')
-      }
-      const inherited = inheritVehicleSpecification({ seats: body.seats, beds: body.beds, transmission: body.transmission ?? undefined, fuelType: body.fuelType ?? undefined, features: body.features, parameters: body.parameters, dimensions: body.dimensions }, { seats: profile.seats, beds: profile.beds, transmission: profile.transmission, fuelType: profile.fuelType, features: Array.isArray(profile.features) ? profile.features.filter((item): item is string => typeof item === 'string') : [], parameters: profile.parameters && typeof profile.parameters === 'object' && !Array.isArray(profile.parameters) ? profile.parameters as Record<string, unknown> : {}, dimensions: profile.dimensions && typeof profile.dimensions === 'object' && !Array.isArray(profile.dimensions) ? profile.dimensions as { lengthMm?: number; widthMm?: number; heightMm?: number } : {} })
-      const mergedBody = { ...body, id: vehicleId, richContent: content, ...inherited, parameters: inherited.parameters ?? {}, features: inherited.features ?? [], dimensions: inherited.dimensions ?? {} }
-      const created = await tx.vehicle.create({ data: { ...buildVehicleCreateData(mergedBody), brandModelProfileId: profile.id }, include: vehicleInclude })
-      await syncVehicleSourceBinding(tx, { vehicleId, sourceType: body.sourceType, sourceOwnerId: body.sourceOwnerId ?? undefined, plateNumber: body.licensePlate })
-      return created
-      }
-    })
-    await createVehicleAuditLog(app, request, {
-      action: 'vehicles.create',
-      targetId: vehicle.id,
-      reason: body.reason,
-      after: toAuditVehicleSnapshot(vehicle) as Prisma.InputJsonValue,
-      metadata: { brandModelProfileId: vehicle.brandModelProfileId } as Prisma.InputJsonValue
-    })
+    const vehicle = await createVehicleFromProfile(app, request.user.sub, body)
 
     return success(await toVehicleListItem(app, vehicle))
   })
@@ -2042,7 +2073,7 @@ export async function registerAdminVehicleRoutes(app: FastifyInstance) {
     const query = inventoryCalendarQuerySchema.parse(request.query)
     const scope = await getAdminDataScope(app, request)
 
-    return success(await buildVehicleInventoryCalendarPayload(app, query, scope))
+    return success(await buildVehicleInventoryCalendarPayload(app.prisma, query, applyAdminStoreScopeToWhere<Prisma.VehicleWhereInput>({}, scope)))
   })
 
   app.get('/v1/vehicles/:id', { preHandler: [app.authenticate] }, async (request) => {
@@ -2189,10 +2220,18 @@ export async function registerAdminVehicleRoutes(app: FastifyInstance) {
         app, actorId: request.user.sub, ownerType: 'vehicle', ownerId: id,
         sessionIds: body.mediaUploadSessionIds, richContent: (body.richContent ?? beforeVehicle.richContent ?? emptyRichContent()) as z.infer<typeof richContentSchema>,
         save: async (tx, content) => {
+          const [current] = await tx.$queryRaw<Array<{ sourceType: string; sourceOwnerId: string | null; licensePlate: string | null }>>`
+            SELECT sourceType, sourceOwnerId, licensePlate FROM Vehicle WHERE id = ${id} FOR UPDATE
+          `
+          if (!current) throw createHttpError(404, '车辆不存在')
+          if ((body.sourceType !== undefined || body.sourceOwnerId !== undefined) &&
+              (current.sourceType !== beforeVehicle.sourceType || current.sourceOwnerId !== beforeVehicle.sourceOwnerId)) {
+            throw createHttpError(409, '车辆来源已变化，请刷新车辆资料后重试')
+          }
           const updated = await tx.vehicle.update({ where: { id }, data: {
             ...data, ...(body.richContent !== undefined || body.mediaUploadSessionIds?.length ? { richContent: content as Prisma.InputJsonValue } : {})
           }, include: { store: true } })
-          if (body.sourceType !== undefined || body.sourceOwnerId !== undefined) {
+          if (updated.sourceType !== current.sourceType || updated.sourceOwnerId !== current.sourceOwnerId) {
             await syncVehicleSourceBinding(tx, {
               vehicleId: id,
               sourceType: updated.sourceType,
@@ -2200,6 +2239,8 @@ export async function registerAdminVehicleRoutes(app: FastifyInstance) {
               plateNumber: updated.licensePlate ?? '',
               storeName: updated.store.name
             })
+          } else if (updated.licensePlate !== current.licensePlate) {
+            await tx.hostingVehicleBinding.updateMany({ where: { vehicleId: id, status: { not: 'terminated' } }, data: { plateNumber: updated.licensePlate ?? '' } })
           }
           return updated
         }
@@ -2316,39 +2357,7 @@ export async function registerAdminVehicleRoutes(app: FastifyInstance) {
       throw createHttpError(400, 'occurredAt is invalid')
     }
 
-    const record = await app.prisma.$transaction(async (tx) => {
-      const assetIds = await validateVehicleOperationAssets(tx, id, body.assetIds, request.user.sub)
-      const created = await tx.vehicleOperationRecord.create({
-        data: {
-          vehicleId: id,
-          recordType: body.recordType,
-          title: body.title,
-          status: body.status,
-          occurredAt,
-          costCents: yuanToCents(body.cost),
-          mileage: body.mileage,
-          handlerName: body.handlerName,
-          description: body.description,
-          attachments: assetIds as Prisma.InputJsonValue,
-          createdById: request.user.sub
-        }
-      })
-      if (assetIds.length) {
-        await tx.fileAssetReference.createMany({
-          data: assetIds.map((assetId, sort) => ({
-            assetId,
-            ownerType: 'vehicle_operation_record',
-            ownerId: created.id,
-            field: 'assetIds',
-            purpose: 'attachment',
-            sort,
-            visibility: 'private'
-          })),
-          skipDuplicates: true
-        })
-      }
-      return created
-    })
+    const record = await app.prisma.$transaction(tx => createVehicleOperation(tx, id, request.user.sub, body, occurredAt))
 
     await createVehicleAuditLog(app, request, {
       action: 'vehicles.operation_record.create',
@@ -2424,44 +2433,7 @@ export async function registerAdminVehicleRoutes(app: FastifyInstance) {
       throw createHttpError(400, 'occurredAt is invalid')
     }
 
-    const { updated, record } = await app.prisma.$transaction(async (tx) => {
-      const assetIds = await validateVehicleOperationAssets(tx, id, body.assetIds, request.user.sub)
-      const updated = await tx.vehicle.update({
-        where: { id },
-        data: {
-          status: body.retireType
-        },
-        include: vehicleInclude
-      })
-      const record = await tx.vehicleOperationRecord.create({
-        data: {
-          vehicleId: id,
-          recordType: 'retire',
-          title: body.reason,
-          description: body.description ?? body.reason,
-          status: body.retireType,
-          occurredAt,
-          costCents: 0,
-          attachments: assetIds as Prisma.InputJsonValue,
-          createdById: request.user.sub
-        }
-      })
-      if (assetIds.length) {
-        await tx.fileAssetReference.createMany({
-          data: assetIds.map((assetId, sort) => ({
-            assetId,
-            ownerType: 'vehicle_operation_record',
-            ownerId: record.id,
-            field: 'assetIds',
-            purpose: 'attachment',
-            sort,
-            visibility: 'private'
-          })),
-          skipDuplicates: true
-        })
-      }
-      return { updated, record }
-    })
+    const { updated, record } = await app.prisma.$transaction(tx => retireVehicle(tx, id, request.user.sub, body, occurredAt))
 
     const operationRecord = toOperationRecordPayload(record)
     await createVehicleAuditLog(app, request, {

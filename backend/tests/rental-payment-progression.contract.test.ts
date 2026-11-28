@@ -229,6 +229,20 @@ describe('租赁付款统一推进', () => {
     expect(response.statusCode).toBe(200)
     expect(await artifacts(target.id, target.orderNo)).toEqual({ status: 'ready', locks: 1, tasks: 1 })
   })
+  it.each([['confirmed', 'ready'], ['pending', 'paid']])('换车订单在库存 %s 时只允许补足净差额一次', async (inventory, status) => {
+    const target = await order(inventory, status)
+    await prisma.order.update({ where: { id: target.id }, data: {
+      actualAmount: 150, pricingSnapshot: { vehicleSwap: { vehicleId, pricingVersion: target.pricingVersion } }
+    } })
+    await prisma.payment.create({ data: { orderId: target.id, orderNo: target.orderNo, paymentNo: randomUUID(), paymentMethod: 'balance', amount: 100, status: 'success' } })
+    const pay = (amount: number) => app.inject({ method: 'POST', url: '/api/v1/payments',
+      headers: { authorization: `Bearer ${token}` }, payload: { orderId: target.id, paymentMethod: 'balance', amount, paymentPassword: '123456' } })
+    expect((await pay(1.5)).statusCode).toBe(409)
+    const replies = await Promise.all([pay(0.5), pay(0.5)])
+    expect(replies.map(reply => reply.statusCode).sort(), replies.map(reply => reply.body).join('\n')).toEqual([200, 409])
+    expect(await prisma.payment.count({ where: { orderId: target.id, status: 'success' } })).toBe(2)
+    expect(await artifacts(target.id, target.orderNo)).toEqual({ status, locks: status === 'ready' ? 1 : 0, tasks: status === 'ready' ? 1 : 0 })
+  })
   it.each(['confirmed', 'pending'])('在线支付按库存 %s 推进，重放不重复生成', async inventory => {
     const target = await order(inventory)
     const payment = await prisma.payment.create({ data: { orderId: target.id, orderNo: target.orderNo, paymentNo: randomUUID(), paymentMethod: 'wechat', amount: 100, status: 'pending', paymentParams: { mode: 'online', appId: 'test-app', merchantId: 'test-merchant', payerId: 'test-payer' } } })

@@ -61,7 +61,7 @@ const selected = computed(() => templates.value.find(t => t.id+':'+t.version ===
 const customer = ref({ accountId: '', fullName: '', identityCard: '', mobile: '' })
 const enterprise = ref({ fullName: '', identityCard: '', email: '' })
 const editing = ref(false), busy = ref(false), message = ref(''), previewVisible = ref(false), html = ref('')
-const statusLabels: Record<string,string> = { draft:'待发起',sending:'发起中',uncertain:'发起待核实',pending:'待签署',signed:'已签待保全',preserved:'已保全',refused:'已拒签',voided:'已作废' }
+const statusLabels: Record<string,string> = { draft:'待发起',sending:'发起中',uncertain:'发起待核实',pending:'待签署',signed:'已签待保全',preserved:'已保全',refused:'已拒签',voided:'已作废',superseded:'换车前合同' }
 async function load() { try { records.value = await request(base); templates.value = await request(base+'/templates'); if(!selected.value){const preferred=templates.value.find(item=>item.businessType===route.query.businessType)||templates.value[0];templateKey.value=preferred?preferred.id+':'+preferred.version:''} } catch { message.value='合同读取失败，请检查权限和后端连接' } }
 async function create() {
   busy.value=true

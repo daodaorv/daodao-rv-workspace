@@ -304,6 +304,11 @@ describe('campsite contract', () => {
     })
 
     const paymentNo = createPaymentResponse.json().data.paymentNo as string
+    const storedPayment = await app.prisma.campsiteBookingPayment.findUniqueOrThrow({ where: { paymentNo } })
+    expect(storedPayment.paymentParams).toMatchObject({
+      walletTransactionId: expect.any(String),
+      allocations: expect.arrayContaining([expect.objectContaining({ lotId: expect.any(String) })])
+    })
 
     const paymentStatusResponse = await app.inject({
       method: 'GET',
@@ -322,10 +327,18 @@ describe('campsite contract', () => {
         orderNo: bookingNo,
         status: 'success',
         paymentMethod: 'balance',
-        amount: totalPrice
+        amount: totalPrice,
+        paymentParams: null
       }
     })
 
+    const refundRequest = await app.inject({
+      method: 'POST', url: `/api/admin/v1/campsites/bookings/${bookingNo}/refunds`,
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { amount: 1.25, reason: '部分退费', requestKey: 'customer-detail-refund' }
+    })
+    expect(refundRequest.statusCode).toBe(200)
+    const refundNo = refundRequest.json().data.refundNo
     const paidBookingDetailResponse = await app.inject({
       method: 'GET',
       url: `/api/v1/campsites/bookings/${bookingNo}`,
@@ -340,6 +353,7 @@ describe('campsite contract', () => {
       data: {
         orderNo: bookingNo,
         status: 'paid',
+        refunds: [{ refundNo, amount: 1.25, status: 'pending', statusText: '待审核' }],
         paymentSummary: {
           paymentNo,
           paymentMethod: 'balance',

@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, expect, it } from 'vitest'
+import { Prisma } from '@prisma/client'
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
 import { compileRentalPriceRules } from '../src/services/vehicle-rental-pricing-service.js'
@@ -25,11 +26,24 @@ afterAll(async () => {
   }
 })
 
-it('启用策略立即报价和下单，规则修改即时生效，聚美日历自身不改价', async () => {
+it('启用策略立即报价和下单，规则修改即时生效，聚美日历自身不改价', async ({ onTestFinished }) => {
   const auth = { authorization: `Bearer ${token}` }
   const vehicleId = 'vehicle_001'
+  const previous = await prisma.vehicle.findUniqueOrThrow({ where: { id: vehicleId }, select: {
+    status: true, businessForms: true, storeId: true, brandModelProfileId: true
+  } })
+  const profile = await prisma.brandModelProfile.create({ data: {
+    brand: '测试品牌', model: '价格策略用例', vehicleType: 'motorhome_c', rentalBasePriceCents: 68000, images: [], features: []
+  } })
+  onTestFinished(async () => {
+    await prisma.vehicle.update({ where: { id: vehicleId }, data: { ...previous, businessForms: previous.businessForms ?? Prisma.JsonNull } })
+    await prisma.brandModelProfile.delete({ where: { id: profile.id } })
+  })
+  await prisma.vehicle.update({ where: { id: vehicleId }, data: {
+    status: 'available', businessForms: ['rental'], storeId: 'store_hz_001', brandModelProfileId: profile.id
+  } })
   const before = await app.inject({ method: 'GET', url: `/api/v1/vehicles/${vehicleId}?startDate=2038-11-20` })
-  expect(before.statusCode).toBe(200)
+  expect(before.statusCode, before.body).toBe(200)
   expect(before.json().data.priceUnavailable).toBe(true)
   const vehicles = await prisma.vehicle.findMany({ where: { status: 'available', businessForms: { array_contains: ['rental'] }, brandModelProfile: { is: { status: 'active' } } },
     include: { store: true, brandModelProfile: true } })

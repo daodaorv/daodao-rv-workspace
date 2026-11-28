@@ -46,6 +46,7 @@ describe('服务目录执行能力展示', () => {
   })
   it('packages 深链装载共享套餐组件，切换服务项目同步查询参数且按需请求', async () => {
     const host = await render('packages', true)
+    await vi.dynamicImportSettled()
     await vi.waitFor(() => expect(host.textContent).toContain('固定整备套餐'))
     expect(packages.listServicePackages).toHaveBeenCalledWith('cleaning')
     expect(api.listServiceCatalog).not.toHaveBeenCalled()

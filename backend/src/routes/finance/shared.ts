@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { centsToYuan, toIsoString } from ".././admin-helpers.js";
+import { readRefundFeeItems } from './refund-fee-items.js'
 
 export const listPaymentsQuerySchema = z.object({
   status: z.string().trim().optional(),
@@ -118,6 +119,7 @@ export function toRefundPayload(refund: PaymentRefundWithRelations) {
     orderNo: refund.orderNo,
     accountId: refund.accountId,
     amount: centsToYuan(refund.amount),
+    feeItems: readRefundFeeItems(refund.refundFeeSnapshot),
     reason: refund.reason,
     status: refund.status,
     provider: refund.provider,

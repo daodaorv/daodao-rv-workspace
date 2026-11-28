@@ -1,22 +1,23 @@
+import { getMallOfficeScope } from './mall-office-access.js'
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { Prisma } from '@prisma/client'
 import { success } from '../lib/response.js'
 import { registerMallLeadActions } from '../services/mall-lead-service.js'
 import { registerMallAppointmentActions } from '../services/mall-appointment-actions.js'
-import { createHttpError, getAdminDataScope, ensureAdminActionPermission } from './admin-helpers.js'
+import { createHttpError } from './admin-helpers.js'
 import { persistMultipartUpload } from '../lib/upload-asset.js'
 
 const listingTypes = ['new_stock', 'new_preorder', 'used'] as const
 const statuses = ['draft', 'pending_review', 'approved', 'published', 'reserved', 'sold', 'delivered', 'off_shelf'] as const
 
 async function platformOnly(app: FastifyInstance, request: any) {
-  const scope = await getAdminDataScope(app, request)
+  const scope = await getMallOfficeScope(app, request)
   if (scope.type !== 'platform') throw createHttpError(403, '商城车源由平台授权人员管理')
 }
 
 async function listingScope(app: FastifyInstance, request: any) {
-  const scope = await getAdminDataScope(app, request)
+  const scope = await getMallOfficeScope(app, request)
   if (scope.type === 'store') {
     if (!scope.storeId) throw createHttpError(403, '请先配置授权门店')
     const id = request.params?.id
@@ -33,7 +34,7 @@ export async function registerAdminMallRoutes(app: FastifyInstance) {
   await registerMallLeadActions(app)
   await registerMallAppointmentActions(app)
   app.get('/v1/mall/leads', { preHandler: [app.authenticate] }, async request => {
-    const scope = await getAdminDataScope(app, request)
+    const scope = await getMallOfficeScope(app, request)
     if (scope.type === 'store' && !scope.storeId) throw createHttpError(403, '请先配置授权门店')
     const query = z.object({ status: z.string().trim().min(1).optional(), page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(50).default(20) }).parse(request.query)
     const where = { ...(query.status ? { status: query.status } : {}), ...(scope.type === 'store' ? { listing: { storeId: scope.storeId! } } : {}) }
@@ -41,7 +42,7 @@ export async function registerAdminMallRoutes(app: FastifyInstance) {
     return success({ items, total, page: query.page, pageSize: query.pageSize })
   })
   app.get('/v1/mall/viewing-appointments', { preHandler: [app.authenticate] }, async request => {
-    const scope = await getAdminDataScope(app, request)
+    const scope = await getMallOfficeScope(app, request)
     if (scope.type === 'store' && !scope.storeId) throw createHttpError(403, '请先配置授权门店')
     const query = z.object({ status: z.string().trim().min(1).optional(), page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(50).default(20) }).parse(request.query)
     const where = { ...(query.status ? { status: query.status } : {}), ...(scope.type === 'store' ? { storeId: scope.storeId! } : {}) }
@@ -106,6 +107,17 @@ export async function registerAdminMallRoutes(app: FastifyInstance) {
     })
     return success(mandate)
   })
+  app.get('/v1/mall/consignment-mandates/:id/signed-contracts', { preHandler: [app.authenticate] }, async request => {
+    await platformOnly(app, request)
+    const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
+    const mandate = await app.prisma.consignmentMandate.findUnique({ where: { id }, select: { ownerAccountId: true, storeId: true } })
+    if (!mandate) throw createHttpError(404, '寄售委托不存在')
+    if (!mandate.storeId) return success([])
+    return success(await app.prisma.electronicContract.findMany({
+      where: { businessType: 'consignment', businessId: id, accountId: mandate.ownerAccountId, storeId: mandate.storeId, status: { in: ['signed', 'preserved'] } },
+      select: { id: true, title: true, version: true }, orderBy: [{ version: 'desc' }, { id: 'asc' }]
+    }))
+  })
   app.post('/v1/mall/consignment-mandates/:id/authorization-asset', { preHandler: [app.authenticate] }, async request => {
     await platformOnly(app, request)
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
@@ -151,7 +163,7 @@ export async function registerAdminMallRoutes(app: FastifyInstance) {
     return success(updated)
   })
   app.post('/v1/mall/consignment-mandates/:id/assessment', { preHandler: [app.authenticate] }, async request => {
-    await ensureAdminActionPermission(app, request, 'mall.consignments.manage')
+    await getMallOfficeScope(app, request, 'mall.consignments.manage')
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
     const body = z.object({ mileage: z.number().int().nonnegative().optional(), conditionGrade: z.string().trim().min(1).max(40), estimatedValueCents: z.number().int().positive().optional(), findings: z.string().trim().min(1).max(1000), reason: z.string().trim().min(1).max(300) }).strict().parse(request.body)
     const updated = await app.prisma.$transaction(async tx => {
@@ -167,7 +179,7 @@ export async function registerAdminMallRoutes(app: FastifyInstance) {
     return success(updated)
   })
   app.post('/v1/mall/consignment-mandates/:id/settlement', { preHandler: [app.authenticate] }, async request => {
-    await ensureAdminActionPermission(app, request, 'mall.settlements.submit')
+    await getMallOfficeScope(app, request, 'mall.settlements.submit')
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
     const body = z.object({ reason: z.string().trim().min(1).max(300), commissionCents: z.number().int().nonnegative().optional(), commissionPercentBps: z.number().int().min(0).max(10000).optional(), expenseCents: z.number().int().nonnegative().default(0), minimumOwnerCents: z.number().int().nonnegative().optional() }).strict().parse(request.body)
     if (body.commissionCents !== undefined && body.commissionPercentBps !== undefined) throw createHttpError(400, '固定佣金与比例佣金只能选择一种')
@@ -193,14 +205,15 @@ export async function registerAdminMallRoutes(app: FastifyInstance) {
     return success(result)
   })
   app.post('/v1/mall/consignment-mandates/:id/settlement/review', { preHandler: [app.authenticate] }, async request => {
-    await ensureAdminActionPermission(app, request, 'mall.settlements.review')
+    await getMallOfficeScope(app, request, 'mall.settlements.review')
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
-    const body = z.object({ approved: z.boolean(), reason: z.string().trim().min(1).max(300) }).strict().parse(request.body)
+    const body = z.object({ expectedVersion: z.number().int().positive(), approved: z.boolean(), reason: z.string().trim().min(1).max(300) }).strict().parse(request.body)
     const updated = await app.prisma.$transaction(async tx => {
       await tx.$queryRaw`SELECT \`id\` FROM \`ConsignmentMandate\` WHERE \`id\` = ${id} FOR UPDATE`
       const mandate = await tx.consignmentMandate.findUnique({ where: { id } })
       const settlement = mandate?.settlement as Record<string, unknown> | undefined
       if (!mandate || mandate.status !== 'settlement_pending' || settlement?.status !== 'pending_review') throw createHttpError(409, '寄售结算不存在或已复核')
+      if (settlement.version !== body.expectedVersion) throw createHttpError(409, '结算版本已更新，请刷新并核对金额')
       if (settlement.calculatedById === request.user.sub) throw createHttpError(403, '结算申请人与复核人必须不同')
       const next = { ...settlement, status: body.approved ? 'approved' : 'rejected', reviewedById: request.user.sub, reviewedAt: new Date().toISOString(), reviewReason: body.reason }
       await tx.consignmentSettlementRevision.update({ where: { mandateId_version: { mandateId: id, version: Number(settlement.version) } }, data: { status: next.status, snapshot: next as Prisma.InputJsonValue, reviewedById: request.user.sub } })
@@ -211,7 +224,7 @@ export async function registerAdminMallRoutes(app: FastifyInstance) {
     return success(updated)
   })
   app.post('/v1/mall/consignment-mandates/:id/settlement/payment-evidence/upload', { preHandler: [app.authenticate] }, async request => {
-    await ensureAdminActionPermission(app, request, 'mall.settlements.payment-record')
+    await getMallOfficeScope(app, request, 'mall.settlements.payment-record')
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
     const mandate = await app.prisma.consignmentMandate.findUnique({ where: { id }, select: { id: true, settlement: true } })
     if (!mandate || (mandate.settlement as Record<string, unknown> | null)?.status !== 'approved') throw createHttpError(409, '寄售结算尚未复核通过')
@@ -220,14 +233,15 @@ export async function registerAdminMallRoutes(app: FastifyInstance) {
     return success({ assetId: uploaded.id, mimeType: uploaded.mimeType })
   })
   app.post('/v1/mall/consignment-mandates/:id/settlement/payment-record', { preHandler: [app.authenticate] }, async request => {
-    await ensureAdminActionPermission(app, request, 'mall.settlements.payment-record')
+    await getMallOfficeScope(app, request, 'mall.settlements.payment-record')
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
-    const body = z.object({ paymentReference: z.string().trim().min(3).max(120), paymentProofAssetId: z.string().trim().min(1), reason: z.string().trim().min(1).max(300) }).strict().parse(request.body)
+    const body = z.object({ expectedVersion: z.number().int().positive(), paymentReference: z.string().trim().min(3).max(120), paymentProofAssetId: z.string().trim().min(1), reason: z.string().trim().min(1).max(300) }).strict().parse(request.body)
     const updated = await app.prisma.$transaction(async tx => {
       await tx.$queryRaw`SELECT \`id\` FROM \`ConsignmentMandate\` WHERE \`id\` = ${id} FOR UPDATE`
       const mandate = await tx.consignmentMandate.findUnique({ where: { id } })
       const settlement = mandate?.settlement as Record<string, unknown> | undefined
       if (!mandate || mandate.status !== 'settlement_pending' || settlement?.status !== 'approved') throw createHttpError(409, '寄售结算尚未复核通过或已登记付款')
+      if (settlement.version !== body.expectedVersion) throw createHttpError(409, '结算版本已更新，请刷新并核对金额')
       if (settlement.reviewedById === request.user.sub) throw createHttpError(403, '结算复核人与付款登记人必须不同')
       const asset = await tx.fileAsset.findFirst({ where: { id: body.paymentProofAssetId, kind: `mall-consignment-settlement-${id}`, uploadedBy: request.user.sub }, select: { id: true } })
       if (!asset) throw createHttpError(403, '付款凭证不存在、未受控或不属于当前委托')
@@ -243,8 +257,37 @@ export async function registerAdminMallRoutes(app: FastifyInstance) {
     const scope = await listingScope(app, request)
     const query = z.object({ status: z.enum(statuses).optional(), listingType: z.enum(listingTypes).optional(), page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(50).default(20) }).parse(request.query)
     const where = { ...(query.status ? { status: query.status } : {}), ...(query.listingType ? { listingType: query.listingType } : {}), ...(scope.type === 'store' ? { storeId: scope.storeId! } : {}) }
-    const [items, total] = await Promise.all([app.prisma.salesListing.findMany({ where, include: { currentQuote: true, pendingRevision: true, publishedRevision: true }, orderBy: { updatedAt: 'desc' }, skip: (query.page - 1) * query.pageSize, take: query.pageSize }), app.prisma.salesListing.count({ where })])
+    const [items, total] = await Promise.all([
+      app.prisma.salesListing.findMany({ where, include: {
+        currentQuote: true,
+        pendingRevision: { include: { quote: { select: { version: true, amountCents: true, depositCents: true, validUntil: true } } } },
+        publishedRevision: true
+      }, orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }], skip: (query.page - 1) * query.pageSize, take: query.pageSize }),
+      app.prisma.salesListing.count({ where })
+    ])
     return success({ items, total, page: query.page, pageSize: query.pageSize })
+  })
+
+  app.get('/v1/mall/listings/options', { preHandler: [app.authenticate] }, async request => {
+    const scope = await getMallOfficeScope(app, request, 'mall.listings.edit')
+    const { kind, keyword, page } = z.object({
+      kind: z.enum(['vehicle', 'profile']), keyword: z.string().trim().max(80).default(''),
+      page: z.coerce.number().int().min(1).max(10000).default(1)
+    }).parse(request.query)
+    const pagination = { skip: (page - 1) * 20, take: 21 }
+    if (kind === 'profile') {
+      const rows = await app.prisma.brandModelProfile.findMany({
+        ...pagination, where: { status: 'active', OR: [{ brand: { contains: keyword } }, { model: { contains: keyword } }] },
+        orderBy: [{ brand: 'asc' }, { model: 'asc' }, { id: 'asc' }], select: { id: true, brand: true, model: true }
+      })
+      return success({ items: rows.slice(0, 20).map(row => ({ id: row.id, label: row.brand + ' ' + row.model })), hasMore: rows.length > 20 })
+    }
+    const rows = await app.prisma.vehicle.findMany({
+      ...pagination, where: { ...(scope.type === 'store' ? { storeId: scope.storeId! } : {}), status: { not: 'retired' },
+        OR: [{ name: { contains: keyword } }, { licensePlate: { contains: keyword } }] },
+      orderBy: [{ name: 'asc' }, { id: 'asc' }], select: { id: true, name: true, licensePlate: true, store: { select: { name: true } } }
+    })
+    return success({ items: rows.slice(0, 20).map(row => ({ id: row.id, label: [row.name, row.licensePlate, row.store.name].filter(Boolean).join(' · ') })), hasMore: rows.length > 20 })
   })
 
   app.post('/v1/mall/listings', { preHandler: [app.authenticate] }, async request => {
@@ -292,7 +335,7 @@ export async function registerAdminMallRoutes(app: FastifyInstance) {
     await tx.$queryRaw`SELECT \`id\` FROM \`SalesListing\` WHERE \`id\` = ${id} FOR UPDATE`
     const item = await tx.salesListing.findUnique({ where: { id }, include: { currentQuote: true } })
     if (!item) throw createHttpError(404, '商城车源不存在')
-    await ensureAdminActionPermission(app, request, body.status === 'approved' || (item.status === 'pending_review' && body.status === 'draft') ? 'mall.listings.review' : ['published', 'off_shelf'].includes(body.status) ? 'mall.listings.publish' : 'mall.listings.edit')
+    await getMallOfficeScope(app, request, body.status === 'approved' || (item.status === 'pending_review' && body.status === 'draft') ? 'mall.listings.review' : ['published', 'off_shelf'].includes(body.status) ? 'mall.listings.publish' : 'mall.listings.edit')
     const allowed: Record<string, string[]> = { draft: ['pending_review'], pending_review: ['approved', 'draft'], approved: ['published', 'draft'], published: ['off_shelf'], reserved: [], sold: [], delivered: [], off_shelf: ['pending_review'] }
     if (!allowed[item.status]?.includes(body.status)) throw createHttpError(409, '商城车源不允许执行该状态变更')
     if (body.status === 'approved' && item.createdById === request.user.sub) throw createHttpError(403, '车源提交人与审核人必须不同')
@@ -326,7 +369,7 @@ export async function registerAdminMallRoutes(app: FastifyInstance) {
   app.post('/v1/mall/listings/:id/revisions', { preHandler: [app.authenticate] }, async request => {
     await listingScope(app, request)
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
-    const body = z.object({ title: z.string().trim().min(1).max(120), media: z.array(z.string().trim().min(1)).max(30).optional(), publicSnapshot: z.record(z.unknown()).optional(), quoteId: z.string().trim().min(1).optional(), expectedVersion: z.coerce.date(), reason: z.string().trim().min(1).max(300) }).strict().parse(request.body)
+    const body = z.object({ title: z.string().trim().min(1).max(120), media: z.array(z.string().trim().min(1)).max(30).optional(), publicSnapshot: z.record(z.unknown()).optional(), quoteId: z.string().trim().min(1).optional(), newQuote: z.object({ amountCents: z.number().int().positive().max(2147483647), depositCents: z.number().int().nonnegative() }).strict().optional(), expectedVersion: z.coerce.date(), reason: z.string().trim().min(1).max(300) }).strict().parse(request.body)
     const revision = await app.prisma.$transaction(async tx => {
       await tx.$queryRaw`SELECT \`id\` FROM \`SalesListing\` WHERE \`id\` = ${id} FOR UPDATE`
       const listing = await tx.salesListing.findUnique({ where: { id }, include: { currentQuote: true } })
@@ -334,7 +377,17 @@ export async function registerAdminMallRoutes(app: FastifyInstance) {
       if (listing.updatedAt.getTime() !== body.expectedVersion.getTime()) throw createHttpError(409, '车源已被其他人员修改，请刷新后重试')
       if (!['draft', 'off_shelf', 'published'].includes(listing.status)) throw createHttpError(409, '当前车源不允许修改展示版本')
       if (listing.pendingRevisionId) throw createHttpError(409, '请先处理当前待发布版本')
-      const quote = body.quoteId ? await tx.salesListingQuote.findUnique({ where: { id: body.quoteId } }) : listing.currentQuote
+      let quote = body.quoteId ? await tx.salesListingQuote.findUnique({ where: { id: body.quoteId } }) : listing.currentQuote
+      if (body.newQuote) {
+        const { amountCents, depositCents } = body.newQuote
+        if (body.quoteId || depositCents > amountCents) throw createHttpError(400, '请核对报价及定金')
+        const latestQuote = await tx.salesListingQuote.findFirst({ where: { listingId: id }, orderBy: { version: 'desc' }, select: { version: true } })
+        quote = await tx.salesListingQuote.create({ data: {
+          listingId: id, version: (latestQuote?.version ?? 0) + 1, amountCents, depositCents,
+          snapshot: { amountCents, depositCents, validUntil: null }, createdById: request.user.sub
+        } })
+        await tx.adminAuditLog.create({ data: { module: 'mall', action: 'mall.quote.create', actorId: request.user.sub, targetType: 'sales_listing', targetId: id, reason: body.reason, after: { quoteId: quote.id, version: quote.version, amountCents } } })
+      }
       if (!quote || quote.listingId !== id) throw createHttpError(409, '报价不存在或不属于该车源')
       const latest = await tx.salesListingRevision.findFirst({ where: { listingId: id }, orderBy: { version: 'desc' }, select: { version: true } })
       const created = await tx.salesListingRevision.create({ data: { listingId: id, version: (latest?.version ?? 0) + 1, title: body.title, media: (body.media ?? listing.media) as Prisma.InputJsonValue, publicSnapshot: (body.publicSnapshot ?? listing.publicSnapshot) as Prisma.InputJsonValue, quoteId: quote.id, createdById: request.user.sub } })

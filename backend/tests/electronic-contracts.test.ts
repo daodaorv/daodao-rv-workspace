@@ -83,8 +83,10 @@ describe('电子合同 PDF 模板流程',()=>{
   })
   const storeId = vehicle.storeId
   const order = await prisma.order.create({ data: { orderNo: 'TEST-CONTRACT-' + crypto.randomUUID(), accountId: ownerId, vehicleId: vehicle.id, pickupStoreId: storeId, returnStoreId: storeId, pickupTime: new Date(), returnTime: new Date(Date.now() + 86400000), status: 'ready', totalAmount: 10000, actualAmount: 10000, contactName: '测试承租人', contactPhone: '13800000000', contactIdCard: 'TEST-IDENTITY', contactDriverLicense: '11010519491231002X', driverLicenseSnapshot: { name: '测试承租人', licenseNo: '11010519491231002X', carClass: 'C1', validTo: '2035-12-31T00:00:00.000Z', verifiedAt: new Date().toISOString() }, pricingSnapshot: { guarantees: { vehicleDepositCents: 1000000, violationDepositCents: 500000 } } } })
-  const task = await prisma.fulfillmentTask.create({ data: { taskNo: 'TEST-TASK-' + crypto.randomUUID(), orderId: order.id, taskType: 'pickup', status: 'pending', assigneeId: adminId } })
-  const token = app.jwt.sign({ sub: adminId, phone: '13900000000', userType: 'mobile_admin', roles: [] })
+  const ops = await prisma.account.findUniqueOrThrow({ where: { phone: '13700000000' } })
+  await prisma.account.update({ where: { id: ops.id }, data: { adminStoreId: storeId } })
+  const task = await prisma.fulfillmentTask.create({ data: { taskNo: 'TEST-TASK-' + crypto.randomUUID(), orderId: order.id, taskType: 'pickup', status: 'pending', assigneeId: ops.id } })
+  const token = app.jwt.sign({ sub: ops.id, phone: '13700000000', userType: 'mobile_admin', roles: [] })
   try {
    const url = '/api/ops/v1/tasks/' + task.id + '/electronic-contracts', headers = { authorization: 'Bearer ' + token }
    const outsiderToken = app.jwt.sign({ sub: ownerId, phone: '13800000000', userType: 'mobile_admin', roles: [] })
@@ -141,6 +143,7 @@ describe('电子合同 PDF 模板流程',()=>{
    await syncContract(prisma, agreementId, signedClient)
    await expect(prisma.orderIncidentResolutionLedger.findUniqueOrThrow({ where: { id: decision.id } })).resolves.toMatchObject({ agreementSignedAt: signed.agreementSignedAt, status: 'confirmed' })
   } finally {
+   await prisma.account.update({ where: { id: ops.id }, data: { adminStoreId: ops.adminStoreId } })
    await prisma.orderIncidentResolutionLedger.deleteMany({ where: { orderId: order.id } })
    await prisma.orderIncidentReport.deleteMany({ where: { orderId: order.id } })
    const records = await prisma.electronicContract.findMany({ where: { businessId: order.id } })

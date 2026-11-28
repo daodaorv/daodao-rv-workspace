@@ -28,6 +28,18 @@ describe('hosting api', () => {
     )
   })
 
+  it('托管收益核对只读，按订单入账不从前端传车主、金额或比例', async () => {
+    const { fetchHostingSettlementReview, postHostingOrderIncome } = await import('@/api/hosting')
+    fetchMock.mockResolvedValueOnce(createSuccessPayload({ ownerShareAmount: 35, canSettle: true })).mockResolvedValueOnce(createSuccessPayload({ id: 'order/a', amount: 35 }))
+    await fetchHostingSettlementReview('order/a'); await postHostingOrderIncome('order/a')
+    const [read, write] = fetchMock.mock.calls
+    expect(String(read[0])).toMatch(/order%2Fa\/settlement-review$/)
+    expect(read[1]?.method ?? 'GET').toBe('GET')
+    expect(String(write[0])).toMatch(/order%2Fa\/settle$/)
+    expect(write[1]?.method).toBe('POST'); expect(write[1]?.body).toBeUndefined()
+    expect(new Headers(write[1]?.headers).get('authorization')).toBe('Bearer token-hosting')
+  })
+
   it('requests purchase applications list with auth header and query params', async () => {
     const { fetchHostingPurchaseApplications } = await import('@/api/hosting')
 

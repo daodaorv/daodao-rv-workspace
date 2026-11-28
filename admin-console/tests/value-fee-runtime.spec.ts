@@ -3,7 +3,6 @@ import { createPinia } from 'pinia'
 import ElementPlus, { ElMessage, ElMessageBox } from 'element-plus'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import Page from '@/modules/value-fees/pages/ValueFeeCenterPage.vue'
-import { useAuthStore } from '@/stores/auth'
 import type { ValueFeeItem } from '@/api/value-fees'
 
 const api = vi.hoisted(() => ({ request: vi.fn() }))
@@ -11,6 +10,8 @@ vi.mock('@/api/http', () => ({ request: api.request }))
 let app: App | undefined
 let host: HTMLDivElement
 let records: ValueFeeItem[]
+let permittedActions: string[]
+let storeId: string | null
 let failure = ''
 const flush = async () => { await nextTick(); await Promise.resolve(); await nextTick() }
 const button = (label: string, scope: ParentNode = document.body) => {
@@ -21,7 +22,7 @@ const button = (label: string, scope: ParentNode = document.body) => {
 const deletes = () => api.request.mock.calls.filter(([, init]) => init?.method === 'DELETE')
 async function mount(allowed = true) {
   const pinia = createPinia()
-  useAuthStore(pinia).permissionSet.add(allowed ? 'value-fees.delete' : 'value-fees.view')
+  permittedActions = allowed ? ['value-fees.update', 'value-fees.disable', 'value-fees.delete'] : []
   host = document.createElement('div'); document.body.append(host)
   app = createApp(Page); app.use(pinia).use(ElementPlus).mount(host)
   await vi.waitFor(() => expect(host.textContent).toContain('测试日费'))
@@ -33,18 +34,29 @@ async function confirmDelete() {
   await flush()
 }
 beforeEach(() => {
+  storeId = null
   failure = ''
   records = [{ id: 'fee-1', code: 'custom-fee', name: '测试日费', businessLine: 'rental', feeType: 'protection_service', quantityUnit: null, maxQuantity: null, excludeFromCommission: true,  pricingUnit: 'per_day', priceCents: 5000, maxDays: 5, description: null, scopeType: 'platform', scope: {}, required: false, defaultSelected: false, sort: 0, version: 2, status: 'active', createdAt: '', updatedAt: '' }]
   api.request.mockReset().mockImplementation(async (path: string, init?: RequestInit) => {
     if (init?.method === 'DELETE') { if (failure) throw new Error(failure); records = []; return { deleted: true } }
     if (init?.method === 'PATCH') { Object.assign(records[0], JSON.parse(String(init.body))); return records[0] }
-    if (!init?.method && path.startsWith('/admin/v1/value-fees?')) return { items: structuredClone(records), pagination: { total: records.length } }
+    if (!init?.method && path.startsWith('/admin/v1/value-fees?')) return { items: structuredClone(records).map(record => ({ ...record, actions: permittedActions })), permissions: ['value-fees.create'], scopeType: storeId ? 'store' : 'platform', storeId, pagination: { total: records.length } }
     throw new Error(`未声明请求 ${path}`)
   })
 })
 afterEach(async () => { app?.unmount(); app = undefined; ElMessageBox.close(); ElMessage.closeAll(); document.body.innerHTML = ''; await flush() })
 
 describe('增值费用运行时交互', () => {
+  it('为门店新增费用固定本店范围，公共费用只读', async () => {
+    storeId = 'store-test'
+    await mount(false)
+    expect(host.textContent).not.toContain('编辑')
+    button('新增费用', host).click(); await flush()
+    const drawer = document.querySelector('.el-drawer')!
+    const store = drawer.querySelector<HTMLInputElement>('input[placeholder="多个门店 ID 用逗号分隔"]')!
+    expect(store.value).toBe('store-test')
+    expect(store.readOnly).toBe(true)
+  })
   it('shows unit-based prices, Chinese fee types and an editable cap with preview', async () => {
     await mount()
     expect(host.textContent).toContain('50元/日，5日封顶（最高250元）')

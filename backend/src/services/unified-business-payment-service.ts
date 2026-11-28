@@ -6,7 +6,7 @@ import { prisma } from '../lib/prisma.js'
 import { addStaticParkingMonths } from '../lib/static-parking-months.js'
 import { paymentError, prepareOnlinePayment, queryOnlinePayment, queryOnlineRefund, submitOnlineRefund, type PaymentNotice, type PaymentProvider, type RefundNotice } from './online-payment-gateway.js'
 import { issueMembershipEntitlementsForPackage } from './membership-service.js'
-import { createWalletTransaction, generateWalletFreezeNo } from './wallet-service.js'
+import { createWalletTransaction, generateWalletFreezeNo, yuanToCents } from './wallet-service.js'
 import { createFinancialPosting } from './financial-posting-service.js'
 import { selectRechargeCampaign } from './wallet-recharge-campaign-service.js'
 import { creditWalletFunding, FUNDING_TYPES, reserveWalletRechargeFunding, reclaimWalletBonus } from './wallet-funding-service.js'
@@ -132,7 +132,7 @@ export async function settleUnifiedBusinessPayment(notice: PaymentNotice) {
     if (payment.businessType === 'membership') {
       const order = await tx.membershipOrder.findUniqueOrThrow({ where: { id: payment.businessId }, include: { package: { include: { packageBenefits: { include: { benefit: true } } } } } })
       const account = await tx.account.findUniqueOrThrow({ where: { id: order.accountId } })
-      if (order.status !== 'pending' || order.amount !== payment.amount) throw paymentError('会员订单状态或金额已变化，请财务核查', 409)
+      if (order.status !== 'pending' || yuanToCents(order.amount) !== payment.amount) throw paymentError('会员订单状态或金额已变化，请财务核查', 409)
       const base = account.memberEndsAt && account.memberEndsAt > notice.paidAt ? account.memberEndsAt : notice.paidAt
       const duration = Number(metadata?.durationMonths ?? order.package.durationMonths)
       const end = new Date(base); end.setMonth(end.getMonth() + duration)
@@ -256,12 +256,13 @@ export async function previewWalletRechargeRefund(input: { paymentNo: string; ac
   return { paymentNo: payment.paymentNo, refundablePrincipal: refundablePrincipal / 100, bonusToReclaim: bonusToReclaim / 100, channelRefundAmount: refundablePrincipal / 100, walletDeduction: (refundablePrincipal + bonusToReclaim) / 100, blockedReason: refundablePrincipal > 0 ? null : '该充值本金已消费或已退款' }
 }
 
-export async function reviewUnifiedBusinessRefund(input: { refundNo: string; approved: boolean; reviewerId: string; remark?: string; expectedBusinessType?: 'order_guarantee' | 'rental_incident_correction' }) {
+export async function reviewUnifiedBusinessRefund(input: { refundNo: string; approved: boolean; reviewerId: string; remark?: string; expectedBusinessType?: 'order_guarantee' | 'rental_incident_correction'; expectedBusinessTypes?: readonly UnifiedBusinessType[] }) {
   const result = await prisma.$transaction(async tx => {
     await tx.$queryRaw`SELECT \`id\` FROM \`BusinessOnlineRefund\` WHERE \`refundNo\` = ${input.refundNo} FOR UPDATE`
     const refund = await tx.businessOnlineRefund.findUnique({ where: { refundNo: input.refundNo } })
     if (!refund || refund.status !== 'PENDING_REVIEW') throw paymentError('退款申请不存在或已审核', 409)
-    if (input.expectedBusinessType ? refund.businessType !== input.expectedBusinessType : ['order_guarantee', 'rental_incident_correction'].includes(refund.businessType)) {
+    const expectedTypes = input.expectedBusinessTypes ?? (input.expectedBusinessType ? [input.expectedBusinessType] : undefined)
+    if (expectedTypes ? !expectedTypes.some(type => type === refund.businessType) : ['order_guarantee', 'rental_incident_correction'].includes(refund.businessType)) {
       throw paymentError('退款单不属于当前业务入口', 409)
     }
     if (refund.businessType === 'order_guarantee') {

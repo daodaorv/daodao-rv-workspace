@@ -1,8 +1,9 @@
+import { requireFinanceAccess } from './mobile-access.js'
 import type { FastifyInstance } from 'fastify'
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { success } from "../../lib/response.js";
-import { centsToYuan, createHttpError, ensurePcAdminUser } from ".././admin-helpers.js";
+import { centsToYuan, createHttpError } from ".././admin-helpers.js";
 import { parseDateBoundary, accountSelect, sendError } from './shared.js'
 
 const operatingReportQuerySchema = z.object({
@@ -422,11 +423,11 @@ function buildOperatingCityRecords(
     .sort((left, right) => right.netRevenue - left.netRevenue || left.cityName.localeCompare(right.cityName))
 }
 
-export function registerFinanceGetV1FinanceOperatingReportRoute(app: FastifyInstance) {
+export function registerFinanceGetV1FinanceOperatingReportRoute(app: FastifyInstance, mobile = false) {
 
   app.get('/v1/finance/operating-report', { preHandler: [app.authenticate] }, async (request, reply) => {
     try {
-      ensurePcAdminUser(request)
+      await requireFinanceAccess(app, request, mobile, 'finance.view')
       const query = operatingReportQuerySchema.parse(request.query)
       const from = parseDateBoundary(query.from, false)
       const to = parseDateBoundary(query.to, true)

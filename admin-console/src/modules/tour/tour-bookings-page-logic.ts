@@ -11,7 +11,7 @@ type UnsafeTourRecord = Partial<Record<keyof AdminTourRecord, unknown>>
 type UnsafeTourBookingRecord = Partial<Record<keyof AdminTourBookingRecord, unknown>>
 type PermissionSet = ReadonlySet<string>
 
-const TOUR_BOOKING_ACTION_CODE = 'tour.bookings.view'
+const TOUR_BOOKING_ACTION_CODE = 'tour.resources.manage'
 
 export function evaluateTourBookingsLoad(state: { loading: boolean }) {
   return {
@@ -124,6 +124,7 @@ export function normalizeTourBookingPayload(item: UnsafeTourBookingRecord): Admi
   return {
     id: normalizeString(item.id),
     orderNo: normalizeString(item.orderNo),
+    ...(Array.isArray(item.refunds) ? { refunds: item.refunds.filter(refund => refund && typeof refund === 'object').map(refund => ({ refundNo: normalizeString(refund.refundNo), status: normalizeString(refund.status), statusText: normalizeString(refund.statusText), amount: normalizeNumber(refund.amount) })) } : {}),
     status: normalizeString(item.status) as AdminTourBookingStatus,
     statusText: normalizeOptionalString(item.statusText),
     batchStatus: normalizeString(item.batchStatus) as AdminTourBatchStatus,

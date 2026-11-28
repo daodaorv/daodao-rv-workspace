@@ -5,6 +5,7 @@ import { Prisma } from '@prisma/client'
 import { success } from '../lib/response.js'
 import { buildPagination, createHttpError, ensurePcAdminUser, getAdminDataScope } from './admin-helpers.js'
 import { chinaDate, compileRentalPriceRules, quoteVehicleRental, type RentalPriceGroup } from '../services/vehicle-rental-pricing-service.js'
+import { vehicleStaffScope } from '../services/vehicle-staff-scope.js'
 
 const dateKey = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(value => {
   const date = new Date(`${value}T00:00:00Z`)
@@ -72,8 +73,13 @@ function toPublicGroup(group: RentalPriceGroup) {
     updatedAt: group.updatedAt, targets }
 }
 
-export async function registerAdminRentalPricingRoutes(app: FastifyInstance) {
+export async function registerAdminRentalPricingRoutes(app: FastifyInstance, client: 'pc' | 'mobile' = 'pc') {
   async function authorize(request: FastifyRequest) {
+    if (client === 'mobile') {
+      const scope = await vehicleStaffScope(app, request)
+      if (scope.scopeType !== 'platform') throw createHttpError(403, '车辆价格策略仅允许平台管理员维护')
+      return
+    }
     ensurePcAdminUser(request)
     if ((await getAdminDataScope(app, request)).type !== 'platform') throw createHttpError(403, '车辆价格策略仅允许平台管理员维护')
   }
@@ -103,6 +109,14 @@ export async function registerAdminRentalPricingRoutes(app: FastifyInstance) {
     }
   }
   const base = '/v1/vehicle-price-strategy'
+  if (client === 'mobile') app.get(`${base}/locations`, { preHandler: [app.authenticate] }, async request => {
+    await authorize(request)
+    const [cities, stores] = await Promise.all([
+      app.prisma.city.findMany({ select: { id: true, name: true }, orderBy: [{ name: 'asc' }, { id: 'asc' }] }),
+      app.prisma.store.findMany({ select: { id: true, name: true, city: { select: { name: true } } }, orderBy: [{ cityId: 'asc' }, { name: 'asc' }, { id: 'asc' }] })
+    ])
+    return success({ cities, stores: stores.map(store => ({ id: store.id, name: `${store.city.name} · ${store.name}` })) })
+  })
   async function publicationCoverage() {
     const vehicles = await app.prisma.vehicle.findMany({ where: { status: 'available', businessForms: { array_contains: ['rental'] }, brandModelProfile: { is: { status: 'active' } } },
       include: { store: { include: { city: true } }, brandModelProfile: true } })

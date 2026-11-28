@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { success } from '../lib/response.js'
+import { ensurePlatformStaffPermission } from './admin-helpers.js'
 import {
   HOSTING_PURCHASE_PENDING_STATUSES,
   reviewHostingPurchaseApplication,
@@ -32,10 +33,11 @@ function sendError(reply: { status: (code: number) => { send: (payload: unknown)
   })
 }
 
-export async function registerAdminHostingPurchaseApplicationRoutes(app: FastifyInstance) {
+export async function registerAdminHostingPurchaseApplicationRoutes(app: FastifyInstance, mobile = false) {
   app.get('/v1/hosting/purchase-applications', { preHandler: [app.authenticate] }, async (request, reply) => {
+    if (mobile) await ensurePlatformStaffPermission(app, request, 'hosting.purchase.review')
     try {
-      ensurePcAdminUser(request)
+      if (!mobile) ensurePcAdminUser(request)
       const query = listHostingPurchaseApplicationsQuerySchema.parse(request.query)
       const skip = (query.page - 1) * query.pageSize
       const where = query.status
@@ -85,13 +87,14 @@ export async function registerAdminHostingPurchaseApplicationRoutes(app: Fastify
     } catch (error) {
       const message = error instanceof Error ? error.message : 'failed to load purchase applications'
       const statusCode = message === 'pc admin permission required' ? 403 : 400
-      return sendError(reply, statusCode, message)
+      return sendError(reply, statusCode, mobile ? '托管购车申请读取失败，请重试' : message)
     }
   })
 
   app.post('/v1/hosting/purchase-applications/:id/review', { preHandler: [app.authenticate] }, async (request, reply) => {
+    if (mobile) await ensurePlatformStaffPermission(app, request, 'hosting.purchase.review')
     try {
-      ensurePcAdminUser(request)
+      if (!mobile) ensurePcAdminUser(request)
       const { id } = request.params as { id: string }
       const body = reviewHostingPurchaseApplicationSchema.parse(request.body)
 
@@ -119,7 +122,8 @@ export async function registerAdminHostingPurchaseApplicationRoutes(app: Fastify
               ? 409
               : 400
 
-      return sendError(reply, statusCode, message)
+      const mobileMessage = statusCode === 404 ? '未找到托管购车申请' : statusCode === 409 ? '申请已审核，请刷新后查看' : '请核对审核结果与备注'
+      return sendError(reply, statusCode, mobile ? mobileMessage : message)
     }
   })
 }

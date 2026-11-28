@@ -1,3 +1,5 @@
+import { canOperateMobileTask } from '../services/rental-handoff-scope.js'
+import { resolveRolePermissions } from '../services/system-role-service.js'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { Prisma } from '@prisma/client'
 import { z } from 'zod'
@@ -5,7 +7,8 @@ import { success } from '../lib/response.js'
 import { acceptanceMediaKind, acceptancePhotoContent, acceptancePhotoDataUrl, saveAcceptancePhoto } from '../services/acceptance-media.js'
 import { renderAcceptancePrint } from '../services/acceptance-print.js'
 import { acceptanceSignatureSchema } from '../services/acceptance-signature.js'
-import { syncFulfillmentOrderAfterTaskCompletion, writeFulfillmentTaskCompletionResult } from '../services/fulfillment-service.js'
+import { readPickupGuaranteeReadiness, syncFulfillmentOrderAfterTaskCompletion, writeFulfillmentTaskCompletionResult } from '../services/fulfillment-service.js'
+import { isRentalVehicleChange, rentalPaidNetAmount } from '../services/rental-payment-progression-service.js'
 import { createHttpError, getAdminDataScope } from './admin-helpers.js'
 import { acceptanceAssetIds, acceptanceContentHash, acceptanceContentSchema, acceptanceReadiness, emptyAcceptanceContent } from '../services/vehicle-acceptance-content.js'
 import { completeCooperationParkingAcceptance, isCooperationParkingTask } from '../services/cooperation-parking.js'
@@ -58,7 +61,7 @@ async function accessibleTask(app: FastifyInstance, request: FastifyRequest, tas
     const scope = await getAdminDataScope(app, request)
     const storeId = task.cooperationService?.storeId ?? task.hostingOwnerCarApplication?.storeId ?? (task.taskType === 'return' ? task.order?.returnStoreId : task.order?.pickupStoreId)
     if (scope.type !== 'platform' && (!scope.storeId || scope.storeId !== storeId)) throw createHttpError(404, '未找到可验收的订单执行节点')
-  } else if (request.user.userType !== 'mobile_admin' || task.assigneeId !== request.user.sub) {
+  } else if (request.user.userType !== 'mobile_admin' || !await canOperateMobileTask(app.prisma, request.user.sub, task)) {
     throw createHttpError(404, '未找到可验收的订单执行节点')
   }
   if (!task.orderId && !task.hostingOwnerCarApplicationId && !task.cooperationServiceId) throw createHttpError(409, '验收必须关联订单或托管申请')
@@ -122,14 +125,33 @@ export async function registerVehicleAcceptanceDraftRoutes(app: FastifyInstance,
   app.get(`${prefix}/:id/acceptance`, { preHandler: [app.authenticate] }, async request => {
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
     const task = await accessibleTask(app, request, id)
-    const record = await app.prisma.vehicleAcceptance.findUnique({ where: { taskId: task.id }, include: { signatures: { select: { role: true, version: true } } } })
+    const record = await app.prisma.vehicleAcceptance.findUnique({ where: { taskId: task.id }, include: { signatures: { select: { role: true, version: true, actorId: true } } } })
+    const staffSignature = record?.signatures.find(signature => signature.role === 'staff' && signature.version === record.version)
+    const completionOperator = task.status === 'completed' && staffSignature
+      ? await app.prisma.account.findUnique({ where: { id: staffSignature.actorId }, select: { nickname: true } })
+      : null
     const content = record ? acceptanceContentSchema.parse(record.content) : emptyAcceptanceContent()
+    const order = task.order
+    const incidentActor = request.user.userType === 'mobile_admin' && task.taskType === 'return' && order
+      ? await app.prisma.account.findFirst({ where: { id: request.user.sub, userType: 'mobile_admin', status: 'active', adminStoreId: order.returnStoreId }, select: { roles: true } })
+      : null
+    const pickupChecks = task.taskType === 'pickup' && order && !task.cooperationServiceId && openStatuses.includes(task.status) ? {
+      inventoryReady: order.inventoryDecisionStatus === 'confirmed',
+      rentalReady: isRentalVehicleChange(order.pricingSnapshot)
+        ? await rentalPaidNetAmount(app.prisma, order.id) >= order.actualAmount
+        : ['paid', 'ready'].includes(order.status),
+      guarantees: await readPickupGuaranteeReadiness(app.prisma, order)
+    } : null
     const dispute = record?.status === 'disputed' ? await app.prisma.fulfillmentTaskLog.findFirst({ where: { taskId: task.id, action: 'acceptance_refused', metadata: { path: "$.version", equals: record.version } }, orderBy: { createdAt: 'desc' }, select: { note: true } }) : null
     return success({
-      taskId: task.id, taskNo: task.taskNo, action: task.taskType,
-      orderId: task.orderId, applicationId: task.hostingOwnerCarApplicationId,
+      taskId: task.id, taskNo: task.taskNo, action: task.taskType, taskStatus: task.status,
+      orderId: task.orderId, orderStatus: task.order?.status ?? null, applicationId: task.hostingOwnerCarApplicationId,
       vehicleId: task.order?.vehicleId ?? null,
-      record: record ? { id: record.id, version: record.version, status: record.status, contentHash: record.contentHash, content, updatedAt: record.updatedAt, staffSigned: record.signatures.some(s => s.role === 'staff' && s.version === record.version) } : null,
+      pickupChecks,
+      canReportIncident: Boolean(incidentActor && order && ['paid', 'confirmed', 'ready', 'in_use', 'completed'].includes(order.status) &&
+        (await resolveRolePermissions(app.prisma, incidentActor.roles)).includes('orders.aftersale.incidents.handle')),
+      completion: task.status === 'completed' ? { completedAt: task.completedAt, operatorName: completionOperator?.nickname ?? null } : null,
+      record: record ? { id: record.id, version: record.version, status: record.status, contentHash: record.contentHash, content, updatedAt: record.updatedAt, staffSigned: Boolean(staffSignature) } : null,
       template: emptyAcceptanceContent(), readiness: acceptanceReadiness(content),
       disputeReason: dispute?.note ?? null,
       editable: openStatuses.includes(task.status) && (!record || record.status === 'draft')
@@ -148,9 +170,9 @@ export async function registerVehicleAcceptanceDraftRoutes(app: FastifyInstance,
         // 与旧任务推进共用行锁；不允许完成节点后并发保存验收草稿。
         await lockAcceptanceParent(tx, task)
         await tx.$queryRaw`SELECT \`id\` FROM \`FulfillmentTask\` WHERE \`id\` = ${task.id} FOR UPDATE`
-        const currentTask = await tx.fulfillmentTask.findUniqueOrThrow({ where: { id: task.id } })
+        const currentTask = await tx.fulfillmentTask.findUniqueOrThrow({ where: { id: task.id }, include: signingTaskInclude })
         if (!openStatuses.includes(currentTask.status)) throw createHttpError(409, '订单节点已结束，不能修改验收资料')
-        if (request.user.userType === 'mobile_admin' && currentTask.assigneeId !== request.user.sub) throw createHttpError(409, '任务已重新指派，请刷新')
+        if (request.user.userType === 'mobile_admin' && !await canOperateMobileTask(tx, request.user.sub, currentTask)) throw createHttpError(409, '订单节点权限已变化，请刷新')
         if (task.orderId) {
           const order = await tx.order.findUniqueOrThrow({ where: { id: task.orderId } })
           if (task.taskType === 'pickup' && order.cancellationRequestStatus === 'pending') throw createHttpError(409, '取消申请待审核，暂不能执行取车验收')
@@ -194,7 +216,7 @@ export async function registerVehicleAcceptanceDraftRoutes(app: FastifyInstance,
       await tx.$queryRaw`SELECT \`id\` FROM \`FulfillmentTask\` WHERE \`id\` = ${id} FOR UPDATE`
       const task = await tx.fulfillmentTask.findUniqueOrThrow({ where: { id }, include: signingTaskInclude })
       if (!signable(task)) throw createHttpError(409, '该业务的正式签署尚未开放')
-      if (!openStatuses.includes(task.status) || (request.user.userType === 'mobile_admin' && task.assigneeId !== request.user.sub)) throw createHttpError(409, '订单节点已变化，请刷新')
+      if (!openStatuses.includes(task.status) || (request.user.userType === 'mobile_admin' && !await canOperateMobileTask(tx, request.user.sub, task))) throw createHttpError(409, '订单节点已变化，请刷新')
       await assertSigningOrderOpen(tx, task)
       const record = await tx.vehicleAcceptance.findUnique({ where: { taskId: id } })
       if (!record || record.version !== body.data.expectedVersion) throw createHttpError(409, '验收版本已变化，请重新核对')
@@ -224,7 +246,7 @@ async function signAcceptance(app: FastifyInstance, request: FastifyRequest, tar
     const task = await tx.fulfillmentTask.findUniqueOrThrow({ where: { id: taskId }, include: signingTaskInclude })
     if (!signable(task)) throw createHttpError(409, '该节点当前不可签署')
     if (role === 'customer' && customerIdFor(task) !== request.user.sub) throw createHttpError(404, '验收单不存在')
-    if (role === 'staff' && request.user.userType === 'mobile_admin' && task.assigneeId !== request.user.sub) throw createHttpError(409, '任务已改派')
+    if (role === 'staff' && request.user.userType === 'mobile_admin' && !await canOperateMobileTask(tx, request.user.sub, task)) throw createHttpError(409, '订单节点权限已变化')
     const record = await tx.vehicleAcceptance.findUnique({ where: { taskId } })
     if (!record || !['awaiting_signatures', 'completed'].includes(record.status) || record.version !== body.expectedVersion || record.contentHash !== body.contentHash) throw createHttpError(409, '签署版本不一致，请重新阅读确认')
     const existing = await tx.vehicleAcceptanceSignature.findUnique({ where: { acceptanceId_version_role: { acceptanceId: record.id, version: record.version, role } } })
@@ -261,7 +283,14 @@ async function completeAcceptanceIfReady(tx: Prisma.TransactionClient, taskId: s
       }
       await writeFulfillmentTaskCompletionResult(tx, { taskId, taskType: task.taskType, taskStatus: 'completed', operatorId: actorId, completionResult })
       if (task.cooperationServiceId) await completeCooperationParkingAcceptance(tx, task.cooperationServiceId, actorId)
-      else await syncFulfillmentOrderAfterTaskCompletion(tx, { ...task, order: currentOrder }, '统一车辆验收双方签署完成', completionResult)
+      else {
+        const staff = task.taskType === 'return' ? await tx.vehicleAcceptanceSignature.findUnique({
+          where: { acceptanceId_version_role: { acceptanceId: record.id, version: record.version, role: 'staff' } },
+          select: { actorId: true, createdAt: true }
+        }) : null
+        const handoffStaffId = staff && await canOperateMobileTask(tx, staff.actorId, task) ? staff.actorId : null
+        await syncFulfillmentOrderAfterTaskCompletion(tx, { ...task, order: currentOrder, handoffStaffId, completedAt: staff?.createdAt ?? now }, '统一车辆验收双方签署完成', completionResult)
+      }
       await tx.fulfillmentTaskLog.create({ data: { taskId, action: 'acceptance_completed', status: 'completed', previousStatus: task.status, nextStatus: 'completed', operatorId: actorId, operatorSource: 'system', metadata: { acceptanceId: record.id, version: record.version } } })
     }
     return { status, version: record.version }

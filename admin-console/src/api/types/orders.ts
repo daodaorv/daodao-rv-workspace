@@ -10,6 +10,7 @@ export interface OrderVehicleItem {
   name: string
   brand?: string
   model?: string
+  licensePlate?: string | null
   image?: string
   images?: string[]
   specifications?: {
@@ -98,7 +99,37 @@ export interface TransferProofRecord {
   createdAt: string
 }
 
+export interface SpecialOfferWrongReturnRecord {
+  actualReturnStoreId: string
+  actualReturnStoreName?: string
+  actualReturnedAt: string
+  transportCents: number
+  transportEvidenceAssetIds: string[]
+  wrongRouteCents: number
+  note: string
+  transferCompletedAt?: string
+  transferNote?: string
+}
+
+export interface SpecialOfferReturnSettlementRecord {
+  additionalChargeId?: string
+  actualReturnStoreId: string
+  actualReturnedAt: string
+  reason: 'overdue' | 'wrong_store'
+  rentalCents: number
+  paidPackageCents: number
+  rentalCreditCents: number
+  scheduledRouteCents: number
+  wrongRouteCents: number
+  transportCents: number
+  amountDueCents: number
+}
+
 export interface OrderRecord {
+  specialOfferId?: string | null
+  isSpecialOffer?: boolean
+  specialOfferWrongReturn?: SpecialOfferWrongReturnRecord | null
+  specialOfferReturnSettlement?: SpecialOfferReturnSettlementRecord | null
   cancellationRequestStatus?: 'pending' | 'approved' | 'rejected' | null
   cancellationRequestedAt?: string | null
   cancellationRequestReason?: string | null
@@ -115,6 +146,8 @@ export interface OrderRecord {
   orderNo: string
   status: OrderStatusItem | string
   statusText?: string
+  canReviewInventory?: boolean
+  canChangeDeliveryVehicle?: boolean
   inventoryDecisionStatus?: 'pending' | 'confirmed' | 'rejected' | string
   inventoryDecisionReason?: string | null
   inventoryDecisionAt?: string | null
@@ -322,7 +355,10 @@ export interface OrderArchiveResult {
   archiveReason: string | null
 }
 
+export type RentalOrderSource = 'ordinary' | 'special-offer' | 'special-offer-return-exception'
+
 export interface OrderListQuery {
+  rentalSource?: RentalOrderSource
   status?: string
   archiveStatus?: OrderArchiveStatus
   keyword?: string

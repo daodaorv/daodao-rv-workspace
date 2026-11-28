@@ -8,7 +8,7 @@ vi.mock('@/api/order', () => ({
   fetchOrderDetail: api.detail,
   archiveOrder: vi.fn(),
   adjustAdminOrderAmount: vi.fn(),
-  assignOrderFulfillment: vi.fn(),
+  changeOrderFulfillmentVehicle: vi.fn(),
   cancelOrder: vi.fn(),
   reviewAdminOrderDecision: vi.fn(),
   unarchiveOrder: vi.fn()
@@ -50,11 +50,12 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
-function mountOrder(status: 'pending' | 'paid' | 'confirmed' | 'ready') {
+function mountOrder(status: 'pending' | 'paid' | 'confirmed' | 'ready', canReviewInventory?: boolean) {
   api.detail.mockResolvedValue({
     id: 'order-1',
     orderNo: 'DD-1',
     status: { code: status, name: { paid: '已付款', pending: '待付款', confirmed: '已确认', ready: '待取车' }[status] },
+    canReviewInventory,
     inventoryDecisionStatus: status === 'confirmed' || status === 'ready' ? 'approved' : 'pending',
     paymentSummary: status === 'paid' ? { paymentStatus: 'success' } : null
   })
@@ -77,11 +78,18 @@ async function renderOrder(status: 'pending' | 'paid') {
 }
 
 describe('PC 订单详情库存与付款交接提示', () => {
-  it.each([['confirmed', false], ['ready', true]] as const)('状态 %s 的履约指派入口显示为 %s', async (status, visible) => {
+  it.each(['confirmed', 'ready'] as const)('状态 %s 不显示人员指派入口', async (status) => {
     const host = mountOrder(status)
     await vi.waitFor(() => expect(api.tasks).toHaveBeenCalled())
-    expect(Boolean(host.querySelector('.fulfillment-form-card'))).toBe(visible)
+    expect(host.querySelector('.fulfillment-form-card')).toBeNull()
   })
+  it('仅还车门店查看待确认订单时不显示库存决定', async () => {
+    const host = mountOrder('paid', false)
+    await vi.waitFor(() => expect(api.tasks).toHaveBeenCalled())
+    expect(host.querySelector('.section-copy--warning')).toBeNull()
+    expect([...host.querySelectorAll('button')].map((button) => button.textContent?.trim())).not.toContain('确认订单')
+  })
+
   it('已付款且库存待确认时引导确认订单或拒单退款', async () => {
     const warning = await renderOrder('paid')
     expect(warning).toContain('当前订单已付款')

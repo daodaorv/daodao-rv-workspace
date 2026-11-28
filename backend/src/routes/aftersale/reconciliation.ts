@@ -3,7 +3,8 @@ import { customAlphabet } from "nanoid";
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { success } from "../../lib/response.js";
-import { centsToYuan, ensurePcAdminUser, toIsoString } from ".././admin-helpers.js";
+import { centsToYuan, toIsoString } from ".././admin-helpers.js";
+import { requireFinanceAccess } from '../finance/mobile-access.js'
 import { createAdminAuditLog } from ".././admin-system.js";
 import { incidentExpenseInclude, incidentVendorSettlementInclude } from './shared.js'
 
@@ -122,11 +123,11 @@ function buildIncidentReconciliationCsv(rows: Array<Record<string, unknown>>) {
   ].join('\n')
 }
 
-export function registerAftersaleGetV1OrdersIncidentsReconciliationExportRoute(app: FastifyInstance) {
+export function registerAftersaleGetV1OrdersIncidentsReconciliationExportRoute(app: FastifyInstance, mobile = false) {
 
 
   app.get('/v1/orders/incidents/reconciliation/export', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+    await requireFinanceAccess(app, request, mobile, 'orders.aftersale.reconciliation.export')
     const query = incidentReconciliationExportQuerySchema.parse(request.query)
     const from = parseDateBoundary(query.from, false)
     const to = parseDateBoundary(query.to, true)

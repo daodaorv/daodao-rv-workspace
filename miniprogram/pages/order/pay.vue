@@ -185,6 +185,7 @@ const orderNo = ref('')
 const orderAmount = ref(0)
 const orderId = ref('')
 const orderType = ref('vehicle')
+const vehicleChangePayment = ref(false)
 const userBalance = ref(0)
 const pageReady = ref(false)
 const redirectUrl = ref('/pages/order/pay')
@@ -227,9 +228,11 @@ const selectedPayment = ref<SelectedPaymentMethod>(defaultPayment)
 const isCampsiteOrder = computed(() => orderType.value === 'campsite')
 const isTourOrder = computed(() => orderType.value === 'tour')
 const transferEnabled = ref(false)
-const allowsBankTransfer = computed(() => transferEnabled.value && !isCampsiteOrder.value && !isTourOrder.value)
+const allowsBankTransfer = computed(() => transferEnabled.value && !vehicleChangePayment.value && !isCampsiteOrder.value && !isTourOrder.value)
 
-const canUseBalance = computed(() => userBalance.value > 0 && orderAmount.value > 0)
+const canUseBalance = computed(() => orderAmount.value > 0 && (vehicleChangePayment.value
+  ? userBalance.value >= orderAmount.value
+  : userBalance.value > 0))
 
 const deductionAmount = computed(() => {
   if (!useBalance.value || !canUseBalance.value) {
@@ -253,7 +256,14 @@ const payButtonText = computed(() => {
   return '立即支付'
 })
 
-const initCountdown = (currentOrderNo: string) => {
+const initCountdown = (currentOrderNo: string, paymentDeadline?: string | null) => {
+  const deadline = paymentDeadline ? Date.parse(paymentDeadline) : NaN
+  if (Number.isFinite(deadline)) {
+    const totalSeconds = Math.max(0, Math.ceil((deadline - Date.now()) / 1000))
+    countdownMinutes.value = Math.floor(totalSeconds / 60)
+    countdownSeconds.value = totalSeconds % 60
+    return
+  }
   const storageKey = `${COUNTDOWN_STORAGE_KEY}${currentOrderNo}`
   const savedData = uni.getStorageSync(storageKey)
 
@@ -477,12 +487,20 @@ const loadOrderSummary = async (currentOrderNo: string) => {
         : await getOrderDetail(currentOrderNo)
     orderId.value = order.id || ''
     const amountSource = order as {
+      paymentDeadline?: string | null
+      status?: string | { code: string }
+      paymentReconciliation?: { topUpAmount: number }
       actualAmount?: number
       actualPrice?: number
       totalAmount?: number
       totalPrice?: number
     }
-    orderAmount.value = Number(
+    const status = typeof amountSource.status === 'string' ? amountSource.status : amountSource.status?.code
+    if (status === 'pending' && amountSource.paymentDeadline) {
+      initCountdown(currentOrderNo, amountSource.paymentDeadline)
+    }
+    vehicleChangePayment.value = orderType.value === 'vehicle' && ['paid', 'ready'].includes(status ?? '') && Number(amountSource.paymentReconciliation?.topUpAmount ?? 0) > 0
+    orderAmount.value = vehicleChangePayment.value ? Number(amountSource.paymentReconciliation?.topUpAmount ?? 0) : Number(
       amountSource.actualAmount ?? amountSource.actualPrice ?? amountSource.totalAmount ?? amountSource.totalPrice ?? 0
     )
   } catch (error) {
@@ -508,6 +526,7 @@ const loadPageData = async () => {
     transferEnabled.value = recipient.enabled
   }).catch(error => { transferEnabled.value = false; logger.error('加载转账配置失败', error) })])
   if (!allowsBankTransfer.value && selectedPayment.value === 'bank_transfer') selectedPayment.value = defaultPayment
+  if (vehicleChangePayment.value && !canUseBalance.value) useBalance.value = false
 }
 
 const handlePay = async () => {

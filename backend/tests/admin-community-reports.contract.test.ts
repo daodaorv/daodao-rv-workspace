@@ -316,7 +316,7 @@ describe('admin community comment report moderation contract', () => {
   it('handles comment reports and can hide the target comment', async () => {
     const reportId = await createCommentReport()
 
-    const handleResponse = await app.inject({
+    const handle = () => app.inject({
       method: 'PATCH',
       url: `/api/admin/v1/community/reports/${reportId}/handle`,
       headers: {
@@ -327,6 +327,9 @@ describe('admin community comment report moderation contract', () => {
         remark: '确认违规'
       }
     })
+    const attempts = await Promise.all([handle(), handle()])
+    expect(attempts.map(response => response.statusCode).sort()).toEqual([200, 409])
+    const handleResponse = attempts.find(response => response.statusCode === 200)!
 
     expect(handleResponse.statusCode).toBe(200)
     expect(handleResponse.json()).toMatchObject({

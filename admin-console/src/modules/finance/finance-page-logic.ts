@@ -186,6 +186,7 @@ function normalizeFinanceRefundPayload(value: unknown): AdminFinanceRefundRecord
     orderNo: normalizeString(source.orderNo),
     accountId: normalizeString(source.accountId),
     amount: normalizeNumber(source.amount),
+    ...(Array.isArray(source.feeItems) && source.feeItems.length ? { feeItems: source.feeItems } : {}),
     reason: normalizeString(source.reason),
     status: normalizeString(source.status),
     provider: normalizeString(source.provider) || null,

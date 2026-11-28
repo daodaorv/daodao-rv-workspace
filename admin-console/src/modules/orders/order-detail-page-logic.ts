@@ -93,8 +93,8 @@ const ORDER_LIFECYCLE_HELPERS: Record<string, Pick<OrderLifecycleStep, 'nextLabe
     severity: 'primary'
   },
   confirmed: {
-    nextLabel: '补录执行人并准备交车',
-    helper: '订单已确认，现场执行记录承接具体交车人员、车辆交接和验车证据。',
+    nextLabel: '准备取车交付',
+    helper: '取车门店可查看交车记录并在满足交车条件后办理验车。',
     severity: 'primary'
   },
   ready: {
@@ -401,6 +401,7 @@ export function canReviewOrderDecision(detail: OrderRecord | null | undefined) {
     detail &&
       getOrderListRowId(detail) &&
       detail.orderNo?.trim() &&
+      detail.canReviewInventory !== false &&
       (detail.inventoryDecisionStatus === undefined || detail.inventoryDecisionStatus === 'pending') &&
       ['pending', 'paid'].includes(getOrderDetailStatusCode(detail))
   )

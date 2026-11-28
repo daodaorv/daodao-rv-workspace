@@ -1,100 +1,203 @@
 {
-  "pages": [
-    {
-      "path": "pages/login/index",
-      "style": {
-        "navigationBarTitleText": "登录",
-        "navigationStyle": "custom"
-      }
-    },
-    { "path": "pages/mall/appointments", "style": { "navigationBarTitleText": "看车接待" } },
-    { "path": "pages/mall/deliveries", "style": { "navigationBarTitleText": "销售交付" } },
-    {
-      "path": "pages/workbench/index",
-      "style": {
-        "navigationBarTitleText": "工作台"
-      }
-    },
-    {
-      "path": "pages/tasks/index",
-      "style": {
-        "navigationBarTitleText": "租赁执行",
-        "enablePullDownRefresh": true
-      }
-    },
-    {
-      "path": "pages/hosting/index",
-      "style": {
-        "navigationBarTitleText": "托管任务",
-        "enablePullDownRefresh": true
-      }
-    },
-    {
-      "path": "pages/mine/index",
-      "style": {
-        "navigationBarTitleText": "我的"
-      }
-    },
-    {
-      "path": "pages/hosting/static-parking",
-      "style": { "navigationBarTitleText": "静态托管现场" }
-    },
-    {
-      "path": "pages/hosting/cost-charges",
-      "style": { "navigationBarTitleText": "托管成本收款" }
-    },
-    {
-      "path": "pages/cooperation/index",
-      "style": { "navigationBarTitleText": "合作车辆现场服务" }
-    },
-    {
-      "path": "pages/service-work-orders/index",
-      "style": { "navigationBarTitleText": "整备与维修工单" }
-    },
-    {
-      "path": "pages/value-fees/index",
-      "style": { "navigationBarTitleText": "费用中心" }
-    },
-    {
-      "path": "pages/enterprise-orders/index",
-      "style": { "navigationBarTitleText": "企业租赁订单" }
-    }
-  ],
   "tabBar": {
-    "color": "#64748b",
-    "selectedColor": "#166534",
-    "backgroundColor": "#ffffff",
-    "borderStyle": "black",
     "list": [
       {
         "pagePath": "pages/workbench/index",
-        "text": "工作台",
-        "iconPath": "/static/tabbar/workbench.png",
-        "selectedIconPath": "/static/tabbar/workbench-active.png"
+        "text": "工作台"
       },
       {
-        "pagePath": "pages/tasks/index",
-        "text": "租赁执行",
-        "iconPath": "/static/tabbar/tasks.png",
-        "selectedIconPath": "/static/tabbar/tasks-active.png"
-      },
-      {
-        "pagePath": "pages/hosting/index",
-        "text": "托管",
-        "iconPath": "/static/tabbar/hosting.png",
-        "selectedIconPath": "/static/tabbar/hosting-active.png"
+        "pagePath": "pages/orders/index",
+        "text": "订单"
       },
       {
         "pagePath": "pages/mine/index",
-        "text": "我的",
-        "iconPath": "/static/tabbar/mine.png",
-        "selectedIconPath": "/static/tabbar/mine-active.png"
+        "text": "我的"
       }
-    ]
+    ],
+    "selectedColor": "#12633d",
+    "color": "#52635b"
   },
-  "globalStyle": {
-    "navigationBarTextStyle": "black",
-    "navigationBarBackgroundColor": "#ffffff",
-    "backgroundColor": "#f6f7fb"
-  }
+  "pages": [
+    {
+      "style": {
+        "navigationBarTitleText": "登录"
+      },
+      "path": "pages/login/index"
+    },
+    {
+      "style": {
+        "navigationBarTitleText": "工作台"
+      },
+      "path": "pages/workbench/index"
+    },
+    {
+      "style": {
+        "navigationBarTitleText": "订单"
+      },
+      "path": "pages/orders/index"
+    },
+    {
+      "style": {
+        "navigationBarTitleText": "我的"
+      },
+      "path": "pages/mine/index"
+    },
+    {
+      "path": "pages/coupons/index",
+      "style": { "navigationBarTitleText": "优惠券中心" }
+    },
+    { "path": "pages/reception/conversations", "style": { "navigationBarTitleText": "统一接待" } },
+    { "path": "pages/marketing/share", "style": { "navigationBarTitleText": "分享推广" } },
+    { "path": "pages/special-offers/index", "style": { "navigationBarTitleText": "特惠租赁产品" } },
+    { "path": "pages/media/index", "style": { "navigationBarTitleText": "媒体资源中心" } },
+    { "path": "pages/campsites/index", "style": { "navigationBarTitleText": "营地管理" } },
+    {
+      "path": "pages/notifications/index",
+      "style": { "navigationBarTitleText": "通知中心" }
+    },
+    {
+      "path": "pages/membership/catalog",
+      "style": { "navigationBarTitleText": "会员套餐与权益" }
+    },
+    { "path": "pages/users/index", "style": { "navigationBarTitleText": "用户中心" } },
+    { "path": "pages/content/rental-rules", "style": { "navigationBarTitleText": "租车须知" } },
+    { "path": "pages/finance/center", "style": { "navigationBarTitleText": "财务中心" } },
+    { "path": "pages/finance/operations", "style": { "navigationBarTitleText": "充值运营与资金审核" } },
+    { "path": "pages/finance/reconciliation", "style": { "navigationBarTitleText": "对账与结算" } },
+    { "path": "pages/finance/hosting-costs", "style": { "navigationBarTitleText": "托管成本收款" } },
+    { "path": "pages/content/decoration", "style": { "navigationBarTitleText": "页面装修" } },
+    { "path": "pages/content/help", "style": { "navigationBarTitleText": "帮助中心管理" } },
+    { "path": "pages/content/community-operations", "style": { "navigationBarTitleText": "社区运营" } },
+    { "path": "pages/content/moderation", "style": { "navigationBarTitleText": "内容审核" } },
+    {
+      "path": "pages/tours/index",
+      "style": { "navigationBarTitleText": "旅游管理" }
+    },
+    {
+      "path": "pages/reception/channels",
+      "style": { "navigationBarTitleText": "接待渠道设置" }
+    },
+    { "path": "pages/orders/aftersale-ledger", "style": { "navigationBarTitleText": "售后费用与应付" } },
+    { "path": "pages/orders/aftersale-export", "style": { "navigationBarTitleText": "售后费用对账" } },
+    { "path": "pages/orders/aftersale", "style": { "navigationBarTitleText": "订单售后" } },
+    {
+      "path": "pages/orders/detail",
+      "style": {
+        "navigationBarTitleText": "订单详情"
+      }
+    },
+    {
+      "path": "pages/orders/handoff",
+      "style": {
+        "navigationBarTitleText": "车辆交接"
+      }
+    },
+    {
+      "path": "pages/vehicles/pricing",
+      "style": { "navigationBarTitleText": "车辆价格策略" }
+    },
+    {
+      "path": "pages/vehicles/brands",
+      "style": { "navigationBarTitleText": "品牌库" }
+    },
+    {
+      "path": "pages/vehicles/types",
+      "style": { "navigationBarTitleText": "车型库" }
+    },
+    {
+      "path": "pages/vehicles/calendar",
+      "style": { "navigationBarTitleText": "车辆使用日历" }
+    },
+    {
+      "path": "pages/vehicles/index",
+      "style": { "navigationBarTitleText": "车辆档案" }
+    },
+    {
+      "path": "pages/stores/index",
+      "style": { "navigationBarTitleText": "城市门店" }
+    },
+    {
+      "path": "pages/system/identity", "style": { "navigationBarTitleText": "账号与角色" }
+    },
+    { "path": "pages/system/settings", "style": { "navigationBarTitleText": "系统配置" } },
+    { "path": "pages/system/contracts", "style": { "navigationBarTitleText": "合同与协议中心" } },
+    {
+      "path": "pages/system/audit-logs",
+      "style": { "navigationBarTitleText": "审计日志" }
+    },
+    {
+      "path": "pages/vehicles/intake",
+      "style": { "navigationBarTitleText": "车辆入库" }
+    },
+    {
+      "path": "pages/vehicles/operations",
+      "style": { "navigationBarTitleText": "维保与运营记录" }
+    },
+    {
+      "path": "pages/vehicles/detail",
+      "style": { "navigationBarTitleText": "车辆档案详情" }
+    },
+    {
+      "path": "pages/value-fees/index",
+      "style": { "navigationBarTitleText": "增值费用中心" }
+    },
+    {
+      "path": "pages/enterprise-orders/index",
+      "style": { "navigationBarTitleText": "企业租赁履约" }
+    },
+    { "path": "pages/enterprise-orders/bookings", "style": { "navigationBarTitleText": "企业需求管理" } },
+    { "path": "pages/enterprise-orders/platform", "style": { "navigationBarTitleText": "企业主订单" } },
+    {
+      "path": "pages/cooperation/onsite",
+      "style": { "navigationBarTitleText": "合作车辆现场服务" }
+    },
+    {
+      "path": "pages/hosting/static-parking",
+      "style": { "navigationBarTitleText": "静态停放托管" }
+    },
+    { "path": "pages/hosting/static-parking-management", "style": { "navigationBarTitleText": "静态停放管理" } },
+    { "path": "pages/hosting/operations", "style": { "navigationBarTitleText": "托管运营台账" } },
+    { "path": "pages/hosting/purchase", "style": { "navigationBarTitleText": "托管购车审核" } },
+    { "path": "pages/hosting/owner-car", "style": { "navigationBarTitleText": "自有车托管审核" } },
+    {
+      "path": "pages/workbench/notifications",
+      "style": { "navigationBarTitleText": "本店交接通知" }
+    },
+    {
+      "path": "pages/hosting/verify",
+      "style": { "navigationBarTitleText": "自有车托管核验" }
+    },
+    {
+      "path": "pages/mall/leads", "style": { "navigationBarTitleText": "商城销售线索" }
+    }, {
+      "path": "pages/mall/appointments", "style": { "navigationBarTitleText": "商城预约管理" }
+    }, {
+      "path": "pages/mall/listings", "style": { "navigationBarTitleText": "商城车源管理" }
+    }, {
+      "path": "pages/mall/consignments", "style": { "navigationBarTitleText": "商城寄售与结算" }
+    }, {
+      "path": "pages/mall/sales", "style": { "navigationBarTitleText": "商城销售交易" }
+    }, {
+      "path": "pages/mall/onsite",
+      "style": { "navigationBarTitleText": "商城现场任务" }
+    },
+    {
+      "path": "pages/service-work-orders/manage",
+      "style": { "navigationBarTitleText": "服务工单调度" }
+    },
+    {
+      "path": "pages/service-work-orders/index",
+      "style": { "navigationBarTitleText": "整备维修工单" }
+    },
+    {
+      "path": "pages/finance/refunds",
+      "style": { "navigationBarTitleText": "退款办理" }
+    },
+    {
+      "path": "pages/orders/incident",
+      "style": {
+        "navigationBarTitleText": "现场异常"
+      }
+    }
+  ]
 }

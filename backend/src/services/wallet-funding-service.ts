@@ -94,11 +94,13 @@ export async function consumeWalletFunds(tx: Tx, input: { accountId: string; amo
   const priority = [FUNDING_TYPES.PRINCIPAL, FUNDING_TYPES.BONUS, FUNDING_TYPES.COMMISSION]
   lots.sort((a, b) => priority.indexOf(a.fundingType as FundingType) - priority.indexOf(b.fundingType as FundingType) || a.createdAt.getTime() - b.createdAt.getTime())
   let remaining = input.amount
+  const allocations: Array<{ lotId: string; amount: number; refundable: number; withdrawable: number }> = []
   const consumed: Record<string, number> = { [FUNDING_TYPES.PRINCIPAL]: 0, [FUNDING_TYPES.BONUS]: 0, [FUNDING_TYPES.COMMISSION]: 0 }
   for (const lot of lots) {
     if (remaining <= 0) break
     const amount = Math.min(remaining, lot.remainingAmount)
     if (amount <= 0) continue
+    allocations.push({ lotId: lot.id, amount, refundable: lot.fundingType === FUNDING_TYPES.PRINCIPAL ? Math.min(amount, lot.refundableAmount) : 0, withdrawable: lot.fundingType === FUNDING_TYPES.COMMISSION ? Math.min(amount, lot.withdrawableAmount) : 0 })
     await tx.walletFundingLot.update({ where: { id: lot.id }, data: { remainingAmount: { decrement: amount }, consumedAmount: { increment: amount }, refundableAmount: lot.fundingType === FUNDING_TYPES.PRINCIPAL ? { decrement: Math.min(amount, lot.refundableAmount) } : undefined, withdrawableAmount: lot.fundingType === FUNDING_TYPES.COMMISSION ? { decrement: Math.min(amount, lot.withdrawableAmount) } : undefined, status: lot.remainingAmount === amount ? 'depleted' : lot.status } })
     await tx.walletFundingMovement.create({ data: { accountId: input.accountId, lotId: lot.id, movementType: 'consume', amount: -amount, relatedType: input.relatedType, relatedId: input.relatedId, description: input.description } })
     consumed[lot.fundingType] = (consumed[lot.fundingType] ?? 0) + amount
@@ -107,7 +109,7 @@ export async function consumeWalletFunds(tx: Tx, input: { accountId: string; amo
   if (remaining > 0) throw new Error('钱包余额不足')
   await tx.account.update({ where: { id: input.accountId }, data: { balance: { decrement: input.amount } } })
   const summary = await calculateWalletFundingSummary(tx, input.accountId)
-  return { principalConsumed: consumed[FUNDING_TYPES.PRINCIPAL], bonusConsumed: consumed[FUNDING_TYPES.BONUS], commissionConsumed: consumed[FUNDING_TYPES.COMMISSION], balanceAfter: summary.balance }
+  return { allocations, principalConsumed: consumed[FUNDING_TYPES.PRINCIPAL], bonusConsumed: consumed[FUNDING_TYPES.BONUS], commissionConsumed: consumed[FUNDING_TYPES.COMMISSION], balanceAfter: summary.balance }
 }
 
 export async function reserveWalletFunding(tx: Tx, input: { accountId: string; amount: number; relatedType: string; relatedId: string; description: string }) {

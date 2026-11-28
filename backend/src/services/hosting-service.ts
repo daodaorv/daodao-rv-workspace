@@ -543,6 +543,7 @@ export async function reviewHostingPurchaseApplication(
     reviewRemark?: string
   }
 ) {
+  await tx.$queryRaw`SELECT id FROM HostingPurchaseApplication WHERE id = ${input.applicationId} FOR UPDATE`
   const application = await tx.hostingPurchaseApplication.findUnique({
     where: { id: input.applicationId }
   })
@@ -593,9 +594,11 @@ export async function reviewHostingOwnerCarApplication(
     applicationId: string
     reviewerId: string
     action: 'approve' | 'reject'
+    actorType: string
     reviewRemark?: string
   }
 ) {
+  await tx.$queryRaw`SELECT id FROM HostingOwnerCarApplication WHERE id = ${input.applicationId} FOR UPDATE`
   const application = await tx.hostingOwnerCarApplication.findUnique({
     where: { id: input.applicationId }
   })
@@ -616,10 +619,11 @@ export async function reviewHostingOwnerCarApplication(
     throw new Error('托管申请媒体尚未完成，暂不能审核通过')
   }
 
+  const nextStatus = input.action === 'approve' ? 'verify_pending' : 'rejected'
   await tx.hostingOwnerCarApplication.update({
     where: { id: input.applicationId },
     data: {
-      status: input.action === 'approve' ? 'verify_pending' : 'rejected',
+      status: nextStatus,
       reviewRemark: input.reviewRemark ?? null,
       reviewedAt: new Date(),
       reviewedById: input.reviewerId
@@ -632,6 +636,20 @@ export async function reviewHostingOwnerCarApplication(
       operatorId: input.reviewerId
     })
   }
+
+  await tx.adminAuditLog.create({
+    data: {
+      module: 'hosting',
+      action: 'hosting.owner_car.review',
+      actorId: input.reviewerId,
+      targetType: 'hosting_owner_car_application',
+      targetId: application.id,
+      reason: input.reviewRemark || null,
+      before: { status: application.status },
+      after: { status: nextStatus },
+      metadata: { decision: input.action, source: input.actorType }
+    }
+  })
 
   const reviewedApplication = await tx.hostingOwnerCarApplication.findUnique({
     where: { id: input.applicationId },

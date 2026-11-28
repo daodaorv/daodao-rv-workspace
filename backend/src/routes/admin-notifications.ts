@@ -1,8 +1,9 @@
-import type { FastifyInstance } from 'fastify'
+import type { FastifyInstance, FastifyRequest } from 'fastify'
 import type { Prisma } from '@prisma/client'
 import { z } from 'zod'
 import { success } from '../lib/response.js'
 import { applyAdminStoreScopeToWhere, buildPagination, createHttpError, ensurePcAdminUser, getAdminDataScope, toIsoString } from './admin-helpers.js'
+import { normalizeRoleValues, resolveRolePermissions } from '../services/system-role-service.js'
 import { createAdminAuditLog } from './admin-system.js'
 import {
   buildNotificationTemplatePreview,
@@ -319,8 +320,23 @@ function toRecord(value: unknown) {
 }
 
 export async function registerAdminNotificationRoutes(app: FastifyInstance) {
+  registerNotificationManagement(app, ensurePcAdminUser, request => getAdminDataScope(app, request))
+}
+
+export function registerOpsNotificationRoutes(app: FastifyInstance) {
+  registerNotificationManagement(app, async request => {
+    if (request.user.userType !== 'mobile_admin') throw createHttpError(403, '请使用员工账号')
+    const staff = await app.prisma.account.findFirst({ where: { id: request.user.sub, userType: 'mobile_admin', status: 'active' }, select: { roles: true } })
+    const roles = normalizeRoleValues(staff?.roles)
+    if (!roles.some(role => role.code === 'pc_admin') || !(await resolveRolePermissions(app.prisma, roles)).includes('notifications.manage')) {
+      throw createHttpError(403, '无平台通知管理权限')
+    }
+  }, async () => ({ type: 'platform', storeId: null, organizationId: null }))
+}
+
+function registerNotificationManagement(app: FastifyInstance, authorize: (request: FastifyRequest) => void | Promise<void>, scope: (request: FastifyRequest) => ReturnType<typeof getAdminDataScope>) {
   app.get('/v1/notifications/templates', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+    await authorize(request)
 
     const templates = await app.prisma.notificationTemplate.findMany({
       orderBy: [{ type: 'asc' }, { sort: 'asc' }, { updatedAt: 'desc' }, { id: 'asc' }]
@@ -332,7 +348,7 @@ export async function registerAdminNotificationRoutes(app: FastifyInstance) {
   })
 
   app.post('/v1/notifications/templates', { preHandler: [app.authenticate] }, async (request, reply) => {
-    ensurePcAdminUser(request)
+    await authorize(request)
     const body = createTemplateSchema.parse(request.body)
     const id = body.id ?? `notification-template-${body.code.replace(/[^a-zA-Z0-9_-]/g, '-')}`
     const existing = await app.prisma.notificationTemplate.findFirst({
@@ -376,7 +392,7 @@ export async function registerAdminNotificationRoutes(app: FastifyInstance) {
   })
 
   app.patch('/v1/notifications/templates/:id', { preHandler: [app.authenticate] }, async (request, reply) => {
-    ensurePcAdminUser(request)
+    await authorize(request)
     const { id } = request.params as { id: string }
     const body = updateTemplateSchema.parse(request.body)
     const existing = await app.prisma.notificationTemplate.findUnique({ where: { id } })
@@ -418,7 +434,7 @@ export async function registerAdminNotificationRoutes(app: FastifyInstance) {
   })
 
   app.patch('/v1/notifications/templates/:id/status', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+    await authorize(request)
     const { id } = z.object({ id: z.string().trim().min(1) }).parse(request.params)
     const body = updateTemplateStatusSchema.parse(request.body)
 
@@ -453,7 +469,7 @@ export async function registerAdminNotificationRoutes(app: FastifyInstance) {
   })
 
   app.post('/v1/notifications/templates/:id/preview', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+    await authorize(request)
     const { id } = z.object({ id: z.string().trim().min(1) }).parse(request.params)
     const body = previewTemplateSchema.parse(request.body)
 
@@ -489,9 +505,9 @@ export async function registerAdminNotificationRoutes(app: FastifyInstance) {
   })
 
   app.get('/v1/notifications/messages', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+    await authorize(request)
     const query = listMessagesQuerySchema.parse(request.query)
-    const where = applyAdminStoreScopeToWhere(buildMessageWhere(query), await getAdminDataScope(app, request))
+    const where = applyAdminStoreScopeToWhere(buildMessageWhere(query), await scope(request))
     const skip = (query.page - 1) * query.pageSize
 
     const [total, messages] = await Promise.all([
@@ -539,7 +555,7 @@ export async function registerAdminNotificationRoutes(app: FastifyInstance) {
   })
 
   app.post('/v1/notifications/messages/send', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+    await authorize(request)
     const body = sendMessageSchema.parse(request.body)
 
     const [template, recipient, store] = await Promise.all([
@@ -595,7 +611,7 @@ export async function registerAdminNotificationRoutes(app: FastifyInstance) {
   })
 
   app.post('/v1/notifications/messages/test-send', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+    await authorize(request)
     const body = testSendMessageSchema.parse(request.body)
 
     const [template, recipient, store] = await Promise.all([
@@ -661,7 +677,7 @@ export async function registerAdminNotificationRoutes(app: FastifyInstance) {
   })
 
   app.post('/v1/notifications/messages/:id/retry', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+    await authorize(request)
     const { id } = z.object({ id: z.string().trim().min(1) }).parse(request.params)
     const body = retryMessageSchema.parse(request.body)
 
@@ -687,18 +703,19 @@ export async function registerAdminNotificationRoutes(app: FastifyInstance) {
       recipientAccountId: attemptedRecipientAccountId ?? undefined,
       storeId: attemptedStoreId ?? undefined
     })
-    const updated = await app.prisma.notificationMessage.update({
-      where: { id },
+    const updated = await app.prisma.notificationMessage.updateMany({
+      where: { id, status: 'failed', updatedAt: existing.updatedAt },
       data: {
         status: failureReason ? 'failed' : (existing.channel === 'in_app' ? 'sent' : 'pending'),
         sentAt: failureReason || existing.channel !== 'in_app' ? null : new Date(),
         metadata: buildRetriedMetadata(metadata, failureReason)
       }
     })
+    if (!updated.count) throw createHttpError(409, '仅可重试仍处于失败状态的通知，请刷新后核对')
     if (!failureReason && existing.channel !== 'in_app') {
-      await processNotificationMessage(app.prisma, updated.id)
+      await processNotificationMessage(app.prisma, id)
     }
-    const persisted = await findNotificationMessageWithRelations(app, updated.id)
+    const persisted = await findNotificationMessageWithRelations(app, id)
     const payload = toMessagePayload(persisted)
 
     await createAdminAuditLog(app, {

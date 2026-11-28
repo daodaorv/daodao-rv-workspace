@@ -1,22 +1,34 @@
-import type { FastifyInstance } from 'fastify'
+import type { FastifyInstance, FastifyRequest } from 'fastify'
 import type { Prisma } from '@prisma/client'
 import { z } from 'zod'
 import { success } from '../lib/response.js'
-import { ensureAdminActionPermission, getAdminAuthorizationContext } from './admin-helpers.js'
+import { createHttpError, getAdminAuthorizationContext } from './admin-helpers.js'
 import { persistMultipartUpload } from '../lib/upload-asset.js'
 import { buildMediaLibraryAssetVisibilityScope, deleteAssetAndStorage, isMediaLibraryPublicDomain, isPublicMediaObjectKey, listOssObjects, syncAssetToOss } from '../services/media-library-service.js'
 import { createOssClient, isOssConfigUsable, resolveOssConfig } from '../services/oss-config-service.js'
 import { runMediaUploadSessionCleanup } from '../services/media-upload-session-worker.js'
+import { normalizeRoleValues, resolveRolePermissions } from '../services/system-role-service.js'
 import { nanoid } from 'nanoid'
 import { retryMediaPromotionJob } from '../services/media-promotion-service.js'
 
 const promotionSelect = { id: true, ownerType: true, ownerId: true, status: true, attempts: true, nextAttemptAt: true, leaseUntil: true, createdAt: true, updatedAt: true } as const
 
-export async function registerAdminMediaLibraryRoutes(app: FastifyInstance) {
+export async function registerAdminMediaLibraryRoutes(app: FastifyInstance, mobile = false) {
+  async function authorize(request: FastifyRequest) {
+    const permission = 'content.page_decoration.manage'
+    if (mobile) {
+      if (request.user.userType !== 'mobile_admin') throw createHttpError(403, '请使用员工账号')
+      const staff = await app.prisma.account.findFirst({ where: { id: request.user.sub, userType: 'mobile_admin', status: 'active' }, select: { roles: true } })
+      const roles = normalizeRoleValues(staff?.roles)
+      if (!staff || !(await resolveRolePermissions(app.prisma, roles)).includes(permission)) throw createHttpError(403, '没有媒体资源管理权限')
+      return roles.some(role => role.code === 'pc_admin')
+    }
+    const auth = await getAdminAuthorizationContext(app, request, permission)
+    return auth.roles.some(role => role.code === 'pc_admin')
+  }
   app.get('/v1/media-library/promotions', { preHandler: [app.authenticate] }, async (request, reply) => {
-    await ensureAdminActionPermission(app, request, 'content.page_decoration.manage')
-    const auth = await getAdminAuthorizationContext(app, request, 'content.page_decoration.manage')
-    if (!auth.roles.some(role => role.code === 'pc_admin')) return reply.status(403).send({ code: 403, message: '只有平台管理员可以查看媒体处理任务', data: null })
+    const isPlatform = await authorize(request)
+    if (!isPlatform) return reply.status(403).send({ code: 403, message: '只有平台管理员可以查看媒体处理任务', data: null })
     const query = z.object({ status: z.enum(['pending', 'processing', 'failed', 'completed']).optional(), page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(50).default(20) }).parse(request.query)
     const where = query.status ? { status: query.status } : {}
     const [items, total] = await Promise.all([
@@ -27,9 +39,8 @@ export async function registerAdminMediaLibraryRoutes(app: FastifyInstance) {
   })
 
   app.post('/v1/media-library/promotions/:id/retry', { preHandler: [app.authenticate] }, async (request, reply) => {
-    await ensureAdminActionPermission(app, request, 'content.page_decoration.manage')
-    const auth = await getAdminAuthorizationContext(app, request, 'content.page_decoration.manage')
-    if (!auth.roles.some(role => role.code === 'pc_admin')) return reply.status(403).send({ code: 403, message: '只有平台管理员可以重试媒体处理任务', data: null })
+    const isPlatform = await authorize(request)
+    if (!isPlatform) return reply.status(403).send({ code: 403, message: '只有平台管理员可以重试媒体处理任务', data: null })
     const { id } = z.object({ id: z.string().min(1).max(120) }).parse(request.params)
     const { reason } = z.object({ reason: z.string().trim().min(2).max(300) }).strict().parse(request.body)
     await retryMediaPromotionJob(app.prisma, { jobId: id, actorId: request.user.sub, actorPhone: request.user.phone, reason })
@@ -37,12 +48,12 @@ export async function registerAdminMediaLibraryRoutes(app: FastifyInstance) {
   })
 
   app.get('/v1/media-library/folders', { preHandler: [app.authenticate] }, async request => {
-    await ensureAdminActionPermission(app, request, 'content.page_decoration.manage')
+    await authorize(request)
     return success(await app.prisma.mediaAssetFolder.findMany({ orderBy: [{ name: 'asc' }, { id: 'asc' }] }))
   })
 
   app.post('/v1/media-library/folders', { preHandler: [app.authenticate] }, async (request, reply) => {
-    await ensureAdminActionPermission(app, request, 'content.page_decoration.manage')
+    await authorize(request)
     const body = z.object({ name: z.string().trim().min(1).max(80) }).strict().parse(request.body)
     const existing = await app.prisma.mediaAssetFolder.findUnique({ where: { name: body.name } })
     if (existing) return reply.status(409).send({ code: 409, message: '文件夹已存在', data: null })
@@ -50,9 +61,8 @@ export async function registerAdminMediaLibraryRoutes(app: FastifyInstance) {
   })
 
   app.get('/v1/media-library/assets', { preHandler: [app.authenticate] }, async (request, reply) => {
-    await ensureAdminActionPermission(app, request, 'content.page_decoration.manage')
-    const auth = await getAdminAuthorizationContext(app, request, 'content.page_decoration.manage')
-    const canViewPrivate = auth.roles.some(role => role.code === 'pc_admin')
+    const isPlatform = await authorize(request)
+    const canViewPrivate = isPlatform
     const ossConfig = await resolveOssConfig(app.prisma)
     const query = z.object({ kind: z.string().trim().max(80).optional(), folderId: z.string().trim().max(80).optional(), domain: z.string().trim().max(60).optional(), entityId: z.string().trim().max(120).optional(), purpose: z.string().trim().max(60).optional(), visibility: z.enum(['public', 'private']).optional(), ownerType: z.string().trim().max(60).optional(), ownerId: z.string().trim().max(120).optional(), keyword: z.string().trim().max(120).optional(), page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(50).default(20) }).parse(request.query)
     if (query.visibility === 'private' && !canViewPrivate) return reply.status(403).send({ code: 403, message: '无权查看私有媒体元数据', data: null })
@@ -79,9 +89,8 @@ export async function registerAdminMediaLibraryRoutes(app: FastifyInstance) {
   })
 
   app.get('/v1/media-library/assets/:id/references', { preHandler: [app.authenticate] }, async (request, reply) => {
-    await ensureAdminActionPermission(app, request, 'content.page_decoration.manage')
-    const auth = await getAdminAuthorizationContext(app, request, 'content.page_decoration.manage')
-    const canViewPrivate = auth.roles.some(role => role.code === 'pc_admin')
+    const isPlatform = await authorize(request)
+    const canViewPrivate = isPlatform
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
     const asset = await app.prisma.fileAsset.findUnique({ where: { id }, select: { id: true, objectKey: true } })
     if (!asset) return reply.status(404).send({ code: 404, message: '媒体资产不存在', data: null })
@@ -90,25 +99,23 @@ export async function registerAdminMediaLibraryRoutes(app: FastifyInstance) {
   })
 
   app.patch('/v1/media-library/assets/:id/folder', { preHandler: [app.authenticate] }, async (request, reply) => {
-    await ensureAdminActionPermission(app, request, 'content.page_decoration.manage')
+    const isPlatform = await authorize(request)
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
     const body = z.object({ folderId: z.string().trim().min(1).nullable() }).strict().parse(request.body)
-    const auth = await getAdminAuthorizationContext(app, request, 'content.page_decoration.manage')
-    const canViewPrivate = auth.roles.some(role => role.code === 'pc_admin')
+    const canViewPrivate = isPlatform
     const asset = await app.prisma.fileAsset.findUnique({ where: { id }, select: { id: true, objectKey: true } })
     if (!asset) return reply.status(404).send({ code: 404, message: '媒体资产不存在', data: null })
     if (!canViewPrivate && !isPublicMediaObjectKey(asset.objectKey, (await resolveOssConfig(app.prisma)).pathPrefix)) return reply.status(403).send({ code: 403, message: '无权修改私有媒体', data: null })
     if (body.folderId) {
       const folder = await app.prisma.mediaAssetFolder.findUnique({ where: { id: body.folderId }, select: { id: true } })
-      if (!folder) return { code: 404, message: '文件夹不存在', data: null }
+      if (!folder) return reply.status(404).send({ code: 404, message: '文件夹不存在', data: null })
     }
     return success(await app.prisma.fileAsset.update({ where: { id }, data: { folderId: body.folderId } }))
   })
 
   app.get('/v1/media-library/directories', { preHandler: [app.authenticate] }, async request => {
-    await ensureAdminActionPermission(app, request, 'content.page_decoration.manage')
-    const auth = await getAdminAuthorizationContext(app, request, 'content.page_decoration.manage')
-    const canViewPrivate = auth.roles.some(role => role.code === 'pc_admin')
+    const isPlatform = await authorize(request)
+    const canViewPrivate = isPlatform
     const ossConfig = await resolveOssConfig(app.prisma)
     const query = z.object({ prefix: z.string().trim().max(240).default(''), keyword: z.string().trim().max(120).optional(), page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(50).default(50) }).parse(request.query)
     const prefix = query.prefix ? `${query.prefix.replace(/^\/+|\/+$/g, '')}/` : ''
@@ -137,15 +144,14 @@ export async function registerAdminMediaLibraryRoutes(app: FastifyInstance) {
   })
 
   app.post('/v1/media-library/assets/upload', { preHandler: [app.authenticate], config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (request, reply) => {
-    await ensureAdminActionPermission(app, request, 'content.page_decoration.manage')
+    await authorize(request)
     const uploaded = await persistMultipartUpload(app, request, 'media-library', { mediaOnly: true, maxBytes: 50 * 1024 * 1024, mediaDescriptor: { domain: 'media-library', entityId: `upload-${nanoid(12)}`, purpose: 'gallery', visibility: 'public' } })
     return reply.send(success(uploaded))
   })
 
   app.get('/v1/media-library/oss/objects', { preHandler: [app.authenticate] }, async (request, reply) => {
-    await ensureAdminActionPermission(app, request, 'content.page_decoration.manage')
-    const auth = await getAdminAuthorizationContext(app, request, 'content.page_decoration.manage')
-    const canViewPrivate = auth.roles.some(role => role.code === 'pc_admin')
+    const isPlatform = await authorize(request)
+    const canViewPrivate = isPlatform
     const query = z.object({ prefix: z.string().trim().max(240).default(''), limit: z.coerce.number().int().min(1).max(200).default(100) }).parse(request.query)
     try {
       return success(await listOssObjects(query.prefix, query.limit, await resolveOssConfig(app.prisma), { allowPrivate: canViewPrivate }))
@@ -156,24 +162,23 @@ export async function registerAdminMediaLibraryRoutes(app: FastifyInstance) {
     }
   })
 
-  app.post('/v1/media-library/oss/test-connection', { preHandler: [app.authenticate] }, async request => {
-    await ensureAdminActionPermission(app, request, 'content.page_decoration.manage')
+  app.post('/v1/media-library/oss/test-connection', { preHandler: [app.authenticate] }, async (request, reply) => {
+    await authorize(request)
     const config = await resolveOssConfig(app.prisma)
     const client = createOssClient(config)
-    if (!client || !isOssConfigUsable(config)) return { code: 409, message: 'OSS 配置不完整，请先保存 endpoint、地域、Bucket 和访问密钥', data: null }
+    if (!client || !isOssConfigUsable(config)) return reply.status(409).send({ code: 409, message: 'OSS 配置不完整，请先保存端点、地域、存储空间和访问密钥', data: null })
     try {
       await client.list({ prefix: config.pathPrefix ? `${config.pathPrefix}/` : '', 'max-keys': 1 }, {})
       return success({ connected: true, bucket: config.bucket, endpoint: config.endpoint })
-    } catch (error) {
-      return { code: 502, message: error instanceof Error ? `OSS 连接失败：${error.message}` : 'OSS 连接失败', data: null }
+    } catch {
+      return reply.status(502).send({ code: 502, message: 'OSS 连接失败，请核对存储配置', data: null })
     }
   })
 
   app.post('/v1/media-library/assets/:id/sync', { preHandler: [app.authenticate] }, async (request, reply) => {
-    await ensureAdminActionPermission(app, request, 'content.page_decoration.manage')
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
-    const auth = await getAdminAuthorizationContext(app, request, 'content.page_decoration.manage')
-    const canViewPrivate = auth.roles.some(role => role.code === 'pc_admin')
+    const isPlatform = await authorize(request)
+    const canViewPrivate = isPlatform
     const asset = await app.prisma.fileAsset.findUnique({ where: { id }, select: { objectKey: true } })
     if (!asset) return reply.status(404).send({ code: 404, message: '媒体资产不存在', data: null })
     if (!canViewPrivate && !isPublicMediaObjectKey(asset.objectKey, (await resolveOssConfig(app.prisma)).pathPrefix)) return reply.status(403).send({ code: 403, message: '无权同步私有媒体', data: null })
@@ -185,10 +190,9 @@ export async function registerAdminMediaLibraryRoutes(app: FastifyInstance) {
   })
 
   app.post('/v1/media-library/cleanup', { preHandler: [app.authenticate] }, async (request, reply) => {
-    await ensureAdminActionPermission(app, request, 'content.page_decoration.manage')
-    const auth = await getAdminAuthorizationContext(app, request, 'content.page_decoration.manage')
+    const isPlatform = await authorize(request)
     const body = z.object({ dryRun: z.boolean().default(true), limit: z.number().int().min(1).max(500).default(100) }).strict().parse(request.body ?? {})
-    const canManagePrivate = auth.roles.some(role => role.code === 'pc_admin')
+    const canManagePrivate = isPlatform
     if (!canManagePrivate) return reply.status(403).send({ code: 403, message: '只有平台管理员可以检查或执行媒体清理', data: null })
     const result = await runMediaUploadSessionCleanup(app, body)
     if (!body.dryRun) {
@@ -209,9 +213,8 @@ export async function registerAdminMediaLibraryRoutes(app: FastifyInstance) {
   })
 
   app.get('/v1/media-library/cleanup/audit', { preHandler: [app.authenticate] }, async (request, reply) => {
-    await ensureAdminActionPermission(app, request, 'content.page_decoration.manage')
-    const auth = await getAdminAuthorizationContext(app, request, 'content.page_decoration.manage')
-    if (!auth.roles.some(role => role.code === 'pc_admin')) return reply.status(403).send({ code: 403, message: '只有平台管理员可以查看媒体清理审计', data: null })
+    const isPlatform = await authorize(request)
+    if (!isPlatform) return reply.status(403).send({ code: 403, message: '只有平台管理员可以查看媒体清理审计', data: null })
     const query = z.object({ limit: z.coerce.number().int().min(1).max(50).default(20) }).parse(request.query)
     return success(await app.prisma.adminAuditLog.findMany({
       where: { module: 'media', action: 'media.upload_session.cleanup' },
@@ -222,12 +225,11 @@ export async function registerAdminMediaLibraryRoutes(app: FastifyInstance) {
   })
 
   app.delete('/v1/media-library/assets/:id', { preHandler: [app.authenticate] }, async (request, reply) => {
-    await ensureAdminActionPermission(app, request, 'content.page_decoration.manage')
+    const isPlatform = await authorize(request)
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
     const asset = await app.prisma.fileAsset.findUnique({ where: { id } })
     if (!asset) return reply.status(404).send({ code: 404, message: '媒体资产不存在', data: null })
-    const auth = await getAdminAuthorizationContext(app, request, 'content.page_decoration.manage')
-    const canViewPrivate = auth.roles.some(role => role.code === 'pc_admin')
+    const canViewPrivate = isPlatform
     if (!canViewPrivate && !isPublicMediaObjectKey(asset.objectKey, (await resolveOssConfig(app.prisma)).pathPrefix)) return reply.status(403).send({ code: 403, message: '无权删除私有媒体', data: null })
     try {
       await deleteAssetAndStorage(app.prisma, id)

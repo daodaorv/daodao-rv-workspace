@@ -296,6 +296,7 @@ const getOrderActions = (order: any) => {
 
 	// 租赁中状态
 	if (isOrderInProgress(status)) {
+		if (order.isSpecialOffer) return [{ text: '车辆异常', primary: false, code: 'report' }];
 		return [
 			{ text: '车辆异常', primary: false, code: 'report' },
 			{ text: '续租', primary: true, code: 'renew' }

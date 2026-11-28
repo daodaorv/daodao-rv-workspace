@@ -164,6 +164,78 @@ afterAll(async () => {
 })
 
 describe('admin stores contract', () => {
+  it('微信门店员工仅可维护本店资料与状态，重复办理不重复写日志', async () => {
+    const id = 'test-mobile-store-directory'
+    const role = { id: 3, code: 'store_operator', name: '门店运营', type: 'admin' }
+    const before = await prisma.store.findUniqueOrThrow({ where: { id: STORE_ID } })
+    await prisma.account.create({ data: { id, phone: id, nickname: '门店测试员工', passwordHash: 'unused', userType: 'mobile_admin', roles: [role], adminStoreId: STORE_ID, adminOrganizationId: before.cityId } })
+    const headers = { authorization: 'Bearer ' + app.jwt.sign({ sub: id, userType: 'mobile_admin', phone: '', roles: [] }) }
+    const status = before.status === 'active' ? 'disabled' : 'active'
+    const update = (storeId: string) => app.inject({ method: 'PATCH', url: `/api/ops/v1/stores/${storeId}/status`, headers, payload: { previousStatus: before.status, status, reason: '门店状态测试' } })
+    try {
+      const response = await app.inject({ method: 'GET', url: '/api/ops/v1/stores', headers })
+      expect(response.statusCode, response.body).toBe(200)
+      expect(response.json().data.stores.map((store: { id: string }) => store.id)).toEqual([STORE_ID])
+      expect((await update('store_sh_001')).statusCode).toBe(404)
+      expect((await app.inject({ method: 'POST', url: '/api/ops/v1/stores/cities', headers, payload: { name: '越权城市' } })).statusCode).toBe(403)
+      expect((await app.inject({ method: 'POST', url: '/api/ops/v1/stores', headers, payload: {} })).statusCode).toBe(403)
+      expect((await app.inject({ method: 'POST', url: '/api/ops/v1/stores/store_sh_001/images/upload', headers })).statusCode).toBe(404)
+      const options = await app.inject({ method: 'GET', url: `/api/ops/v1/stores/${STORE_ID}/configuration-options`, headers })
+      expect(options.statusCode, options.body).toBe(200)
+      expect(options.json().data.assignees.map((person: { id: string }) => person.id)).toContain(id)
+      const badConfig = await app.inject({ method: 'PATCH', url: `/api/ops/v1/stores/${STORE_ID}/configuration`, headers, payload: { previousUpdatedAt: before.updatedAt.toISOString(), reason: '无效账号', defaultAssignees: [{ taskType: 'pickup', assigneeId: '不在候选范围', assigneeName: '假名', assigneePhone: '10000' }] } })
+      expect(badConfig.statusCode, badConfig.body).toBe(400)
+      const reassign = await app.inject({ method: 'PATCH', url: `/api/ops/v1/stores/${STORE_ID}/profile`, headers, payload: { cityId: before.cityId, previousUpdatedAt: before.updatedAt.toISOString(), reason: '门店归属' } })
+      expect(reassign.statusCode).toBe(403)
+      const invalidImage = await app.inject({ method: 'PATCH', url: `/api/ops/v1/stores/${STORE_ID}/profile`, headers, payload: { images: ['https://example.invalid/store.png'], previousUpdatedAt: before.updatedAt.toISOString(), reason: '门店图片' } })
+      expect(invalidImage.statusCode).toBe(400)
+      const results = await Promise.all([update(STORE_ID), update(STORE_ID)])
+      expect(results.map(result => result.statusCode).sort()).toEqual([200, 409])
+      expect(await prisma.storeOperationLog.count({ where: { operatorId: id, storeId: STORE_ID } })).toBe(1)
+      const latest = await prisma.store.findUniqueOrThrow({ where: { id: STORE_ID } })
+      const edit = (storeId: string) => app.inject({ method: 'PATCH', url: `/api/ops/v1/stores/${storeId}/profile`, headers, payload: { description: '门店资料专项', previousUpdatedAt: latest.updatedAt.toISOString(), reason: '核对门店资料' } })
+      expect((await edit('store_sh_001')).statusCode).toBe(404)
+      const saved = await edit(STORE_ID)
+      expect(saved.statusCode, saved.body).toBe(200)
+      expect(saved.json().data.description).toBe('门店资料专项')
+      expect((await edit(STORE_ID)).statusCode).toBe(409)
+      expect(await prisma.storeOperationLog.count({ where: { operatorId: id, action: 'update_profile' } })).toBe(1)
+    } finally {
+      await prisma.storeOperationLog.deleteMany({ where: { operatorId: id } })
+      await prisma.store.update({ where: { id: STORE_ID }, data: { status: before.status, description: before.description } })
+      await prisma.account.delete({ where: { id } })
+    }
+  })
+  it('微信平台员工维护城市和建店后可回读，关联门店阻止删除城市', async () => {
+    const actorId = 'test-mobile-store-platform', cityId = 'test-mobile-store-city', storeId = 'test-mobile-store-create'
+    await prisma.account.create({ data: { id: actorId, phone: actorId, nickname: '平台测试员工', passwordHash: 'unused', userType: 'mobile_admin', roles: [{ id: 1, code: 'pc_admin', name: '平台管理员', type: 'admin' }] } })
+    const headers = { authorization: 'Bearer ' + app.jwt.sign({ sub: actorId, userType: 'mobile_admin', phone: '', roles: [] }) }
+    const path = '/api/ops/v1/stores'
+    try {
+      const createdCity = await app.inject({ method: 'POST', url: `${path}/cities`, headers, payload: { id: cityId, name: '测试城市' } })
+      expect(createdCity.statusCode, createdCity.body).toBe(200)
+      const edited = await app.inject({ method: 'PATCH', url: `${path}/cities/${cityId}`, headers, payload: { name: '修改城市' } })
+      expect(edited.json().data.name).toBe('修改城市')
+      const created = await app.inject({ method: 'POST', url: path, headers, payload: { id: storeId, cityId, name: '直营测试门店', address: '测试地址', phone: '10086', latitude: 31, longitude: 120, businessHours: '全天' } })
+      expect(created.statusCode, created.body).toBe(200)
+      const config = { mallViewingCapacity: 4, previousUpdatedAt: created.json().data.updatedAt, reason: '更新看车容量' }
+      const updated = await app.inject({ method: 'PATCH', url: `${path}/${storeId}/configuration`, headers, payload: config })
+      expect(updated.statusCode, updated.body).toBe(200)
+      expect(updated.json().data.mallViewingCapacity).toBe(4)
+      expect((await app.inject({ method: 'PATCH', url: `${path}/${storeId}/configuration`, headers, payload: config })).statusCode).toBe(409)
+      const cities = await app.inject({ method: 'GET', url: `${path}/cities`, headers })
+      expect(cities.json().data.cities).toContainEqual({ id: cityId, name: '修改城市', storeCount: 1 })
+      expect((await app.inject({ method: 'DELETE', url: `${path}/cities/${cityId}`, headers })).statusCode).toBe(409)
+      await prisma.storeOperationLog.deleteMany({ where: { storeId } })
+      await prisma.store.delete({ where: { id: storeId } })
+      expect((await app.inject({ method: 'DELETE', url: `${path}/cities/${cityId}`, headers })).statusCode).toBe(200)
+    } finally {
+      await prisma.storeOperationLog.deleteMany({ where: { storeId } })
+      await prisma.store.deleteMany({ where: { id: storeId } })
+      await prisma.city.deleteMany({ where: { id: cityId } })
+      await prisma.account.delete({ where: { id: actorId } })
+    }
+  })
   it('saves viewing capacity in canonical store configuration and preserves it when omitted', async () => {
     const headers = { authorization: `Bearer ${adminToken}` }
     const url = `/api/admin/v1/stores/${STORE_ID}/configuration`

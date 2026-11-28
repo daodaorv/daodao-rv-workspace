@@ -526,6 +526,37 @@ describe('hosting contract', () => {
       }
     })
 
+    const employee = await prisma.account.findUniqueOrThrow({ where: { id: mobileAdminId } })
+    const mobileBase = '/api/ops/v1/hosting/purchase-applications'
+    const mobileHeaders = { authorization: `Bearer ${mobileAdminToken}` }
+    const mobileList = () => app.inject({ method: 'GET', url: `${mobileBase}?status=pending`, headers: mobileHeaders })
+    const applicationId = applyResponse.json().data.id
+    try {
+      await prisma.account.update({ where: { id: employee.id }, data: { roles: [] } })
+      expect((await mobileList()).statusCode).toBe(403)
+      await prisma.account.update({ where: { id: employee.id }, data: {
+        roles: [{ id: 2, code: 'pc_admin', name: '平台管理员', type: 'admin' }]
+      } })
+      const authorized = await mobileList()
+      expect(authorized.statusCode, authorized.body).toBe(200)
+      expect(authorized.json().data.applications).toContainEqual(expect.objectContaining({ id: applicationId, status: 'pending' }))
+      const reviews = await Promise.all([0, 1].map(() => app.inject({
+        method: 'POST', url: `${mobileBase}/${applicationId}/review`, headers: mobileHeaders,
+        payload: { action: 'approve', remark: approvedRemark }
+      })))
+      expect(reviews.map(response => response.statusCode).sort()).toEqual([200, 409])
+      expect(await prisma.hostingPurchaseApplication.findUnique({ where: { id: applicationId } })).toMatchObject({
+        status: 'approved', reviewedById: employee.id, reviewRemark: approvedRemark
+      })
+      await prisma.account.update({ where: { id: employee.id }, data: { roles: [] } })
+      expect((await mobileList()).statusCode).toBe(403)
+    } finally {
+      await prisma.account.update({ where: { id: employee.id }, data: { roles: employee.roles ?? [] } })
+      await prisma.hostingPurchaseApplication.update({ where: { id: applicationId }, data: {
+        status: 'pending', reviewRemark: null, reviewedAt: null, reviewedById: null
+      } })
+    }
+
     const approveResponse = await app.inject({
       method: 'POST',
       url: `/api/admin/v1/hosting/purchase-applications/${applyResponse.json().data.id}/review`,

@@ -1,3 +1,10 @@
+import { registerAftersaleGetV1OrdersIncidentsVendorSettlementsRoute, registerAftersalePostV1OrdersIncidentsExpensesByIdVendorSettlementRoute, registerAftersalePatchV1OrdersIncidentsVendorSettlementsByIdPaymentProofRoute, registerAftersalePatchV1OrdersIncidentsVendorSettlementsByIdStatusRoute } from './routes/aftersale/vendor-settlements.js'
+import { registerAftersaleGetV1OrdersIncidentsExpensesRoute, registerAftersalePostV1OrdersIncidentsByIdExpensesRoute, registerAftersalePatchV1OrdersIncidentsExpensesByIdReviewRoute, registerAftersalePatchV1OrdersIncidentsExpensesByIdTaxValidationRoute } from './routes/aftersale/expenses.js'
+import { registerAftersaleGetV1OrdersIncidentsReconciliationExportRoute } from './routes/aftersale/reconciliation.js'
+import { registerAftersaleGetV1OrdersIncidentsRoute, registerAftersalePostV1OrdersIncidentsRoute } from './routes/aftersale/incidents.js'
+import { registerAftersaleGetV1OrdersRenewalsRoute, registerAftersalePostV1OrdersRenewalsByIdReviewRoute } from './routes/aftersale/renewals.js'
+import { registerAftersalePatchV1OrdersIncidentsResolutionsByIdStatusRoute, registerAftersalePostV1OrdersIncidentsByIdResolutionRoute } from './routes/aftersale/resolutions.js'
+import { registerFinanceGetV1FinanceRefundsRoute, registerFinancePatchV1FinanceRefundsByIdReviewRoute, registerFinancePostV1FinanceRefundsByIdQueryRoute, registerFinancePostV1FinanceRefundsRoute, registerMobileFinanceRefundCapabilitiesRoute } from './routes/finance/refunds.js'
 import { registerPublishedAgreementRoutes } from './routes/published-agreements.js'
 import { registerPaymentNotifications } from './routes/payment-notifications.js'
 import { isPublicUploadPath } from './lib/public-upload-policy.js'
@@ -15,50 +22,58 @@ import prismaPlugin from './plugins/prisma.js'
 import responsePlugin from './plugins/response.js'
 import { registerAdminActionPermissionHook } from './routes/admin-action-permissions.js'
 import { registerAdminCampsiteRoutes } from './routes/campsites.js'
-import { registerAdminCommunityRoutes } from './routes/admin-community.js'
-import { registerAdminRatingRoutes } from './routes/admin-ratings.js'
-import { registerAdminContentRoutes } from './routes/admin-content.js'
+import { registerAdminCommunityRoutes, registerOpsCommunityRoutes } from './routes/admin-community.js'
+import { registerAdminRatingRoutes, registerOpsRatingRoutes } from './routes/admin-ratings.js'
+import { registerAdminContentRoutes, registerOpsContentRoutes } from './routes/admin-content.js'
+import { registerOpsOssSettings } from './routes/ops-oss-settings.js'
 import { registerAdminMediaLibraryRoutes } from './routes/admin-media-library.js'
-import { registerAdminCouponRoutes } from './routes/admin-coupons.js'
-import { registerAdminEnterpriseBookingRoutes } from './routes/admin-enterprise-bookings.js'
-import { registerAdminSalesOrderRoutes } from './routes/admin-sales-orders.js'
+import { registerAdminCouponRoutes, registerOpsCouponRoutes } from './routes/admin-coupons.js'
+import { registerAdminEnterpriseBookingRoutes, registerOpsEnterpriseBookingManagement } from './routes/admin-enterprise-bookings.js'
+import { registerAdminSalesOrderRoutes, registerOpsSalesOrderRoutes } from './routes/admin-sales-orders.js'
 import { registerAdminMallRoutes } from './routes/admin-mall.js'
 import { registerAdminServiceWorkOrderRoutes } from './routes/admin-service-work-orders.js'
 import { registerOpsServiceWorkOrderRoutes } from './routes/ops-service-work-orders.js'
 import { registerOpsMallRoutes } from './routes/ops-mall.js'
-import { registerAdminFinanceRoutes } from './routes/admin-finance.js'
-import { registerAdminHelpRoutes } from './routes/admin-help.js'
-import { registerAdminReceptionChannels } from './routes/admin-reception-channels.js'
+import { registerOpsEnterpriseOrders } from './routes/ops-enterprise-orders.js'
+import { registerAdminFinanceRoutes, registerOpsFinanceCenter } from './routes/admin-finance.js'
+import { registerAdminHelpRoutes, registerOpsHelpRoutes } from './routes/admin-help.js'
+import { registerAdminReceptionChannels, registerOpsReceptionChannels } from './routes/admin-reception-channels.js'
 import { registerCustomerReception } from './routes/v1/reception.js'
 import { registerAdminConversationRoutes } from './routes/admin-conversations.js'
 import { registerWechatCustomerMessageRoutes } from './routes/wechat-customer-message.js'
 import { registerAdminMarketingShareInviteRoutes } from './routes/admin-marketing-share-invite.js'
-import { registerAdminMembershipRoutes } from './routes/admin-membership.js'
-import { registerAdminNotificationRoutes } from './routes/admin-notifications.js'
+import { registerAdminMembershipRoutes, registerOpsMembershipRoutes } from './routes/admin-membership.js'
+import { registerAdminNotificationRoutes, registerOpsNotificationRoutes } from './routes/admin-notifications.js'
 import { registerAdminSpecialOfferRoutes } from './routes/admin-special-offers.js'
-import { registerAdminSystemRoutes } from './routes/admin-system.js'
+import { registerAdminSystemRoutes, registerOpsSystemRoutes } from './routes/admin-system.js'
 import { registerAdminHolidayRoutes } from './routes/admin-holidays.js'
+import { registerContractTemplateRoutes } from './routes/contract-template-management.js'
 import { registerJunziqianReadinessRoutes } from './routes/junziqian-readiness.js'
 import { registerElectronicContractAdminRoutes, registerElectronicContractUserRoutes, registerElectronicContractCallback, registerElectronicContractOpsRoutes } from './routes/electronic-contracts.js'
-import { registerAdminOrderRoutes } from './routes/admin-orders.js'
+import { registerAdminOrderRoutes, registerOpsInventoryDecisionRoute, registerOpsVehicleChangeRoutes } from './routes/admin-orders.js'
+import { registerAdminOrderVehiclePlateRoutes } from './routes/admin-order-vehicle-plate.js'
 import { registerAdminOrderAftersaleRoutes } from './routes/admin-order-aftersale.js'
-import { registerAdminStoreRoutes } from './routes/admin-stores.js'
-import { registerAdminUserRoutes } from './routes/admin-users.js'
+import { registerAdminStoreRoutes, registerOpsStoreDirectory } from './routes/admin-stores.js'
+import { registerAdminUserRoutes, registerUserDirectory } from './routes/admin-users.js'
 import { registerAdminVehicleRoutes } from './routes/admin-vehicles.js'
 import { registerAdminBrandModelRoutes } from './routes/admin-brand-models.js'
 import { registerAdminVehicleCostRoutes } from './routes/admin-vehicle-costs.js'
 import { registerAdminRentalPricingRoutes } from './routes/admin-rental-pricing.js'
 import { registerAdminValueFeeRoutes } from './routes/admin-value-fees.js'
+import { registerOpsVehicleLibraryRoutes } from './routes/ops-vehicle-library.js'
+import { registerOpsVehicleLockRoutes } from './routes/ops-vehicle-locks.js'
+import { registerOpsVehicleOperationRoutes } from './routes/ops-vehicle-operations.js'
 import { registerOpsValueFeeRoutes } from './routes/ops-value-fees.js'
 import { registerHealthRoutes } from './routes/health.js'
 import { registerCustomerAcceptanceRoutes } from './routes/vehicle-acceptance.js'
 import { registerAdminHostingOwnerCarApplicationRoutes } from './routes/hosting-owner-car-applications.js'
-import { registerAdminHostingOperationsRoutes } from './routes/hosting-operations.js'
-import { registerPublicStaticParkingCustody, registerAdminStaticParkingCustody, registerStaffStaticParkingCustody } from './routes/static-parking-custody.js'
+import { registerFinanceHostingCosts, registerOwnerHostingCosts } from './routes/hosting-cost-authorization.js'
+import { registerAdminHostingOperationsRoutes, registerOpsHostingOperations, registerOpsStaticParkingManagement } from './routes/hosting-operations.js'
+import { registerPublicStaticParkingCustody, registerAdminStaticParkingCustody, registerStaffStaticParkingCustody, registerOpsParkingDeliveryManagement } from './routes/static-parking-custody.js'
 import { registerAdminFulfillmentRoutes, registerOpsFulfillmentRoutes } from './routes/fulfillment.js'
 import { registerAdminHostingPurchaseApplicationRoutes } from './routes/hosting-purchase-applications.js'
 import { registerAdminPaymentReviewRoutes } from './routes/payment-review.js'
-import { registerAdminTourRoutes } from './routes/tours.js'
+import { registerAdminTourRoutes, registerOpsTourRoutes } from './routes/tours.js'
 import { registerAdminWalletWithdrawalRoutes } from './routes/wallet-withdrawals.js'
 import { registerAuthRoutes } from './routes/v1/auth.js'
 import { registerCampsiteRoutes } from './routes/v1/campsites.js'
@@ -79,7 +94,7 @@ import { registerOrderRoutes } from './routes/v1/orders.js'
 import { registerCustomerValueFeeRoutes } from './routes/v1/value-fees.js'
 import { registerPaymentRoutes } from './routes/v1/payments.js'
 import { registerRatingRoutes } from './routes/v1/ratings.js'
-import { registerRuleRoutes } from './routes/v1/rules.js'
+import { registerRuleRoutes, registerOpsRentalRuleRoutes } from './routes/v1/rules.js'
 import { registerShareRoutes } from './routes/v1/share.js'
 import { registerSpecialOfferRoutes } from './routes/v1/special-offers.js'
 import { registerStoreRoutes } from './routes/v1/stores.js'
@@ -87,7 +102,7 @@ import { registerHolidayRoutes } from './routes/v1/holidays.js'
 import { registerTourRoutes } from './routes/v1/tours.js'
 import { registerUploadRoutes } from './routes/v1/upload.js'
 import { registerMediaUploadSessionRoutes } from './routes/v1/media-upload-sessions.js'
-import { registerMediaAssetRoutes } from './routes/v1/media-assets.js'
+import { registerMediaAssetRoutes, registerPaymentReviewAssetRoute } from './routes/v1/media-assets.js'
 import { registerUserRoutes } from './routes/v1/users.js'
 import { registerVehicleRoutes } from './routes/v1/vehicles.js'
 import { registerWalletRoutes } from './routes/v1/wallet.js'
@@ -179,6 +194,7 @@ export async function buildApp(config: AppConfig) {
     await registerMallRoutes(instance)
     await registerMembershipRoutes(instance)
     await registerHostingRoutes(instance)
+    registerOwnerHostingCosts(instance)
     await registerEnterpriseBookingRoutes(instance)
     await registerCampsiteRoutes(instance)
     await registerTourRoutes(instance)
@@ -197,6 +213,7 @@ export async function buildApp(config: AppConfig) {
     await registerUploadRoutes(instance)
     await registerMediaUploadSessionRoutes(instance)
     await registerMediaAssetRoutes(instance)
+    registerPaymentReviewAssetRoute(instance)
     await registerPublicStaticParkingCustody(instance)
   }
 
@@ -214,6 +231,7 @@ export async function buildApp(config: AppConfig) {
     await registerAdminRentalPricingRoutes(instance)
     await registerAdminValueFeeRoutes(instance)
     await registerAdminOrderRoutes(instance)
+    await registerAdminOrderVehiclePlateRoutes(instance)
     await registerAdminOrderAftersaleRoutes(instance)
     await registerAdminFinanceRoutes(instance)
     await registerAdminEnterpriseBookingRoutes(instance)
@@ -241,6 +259,7 @@ export async function buildApp(config: AppConfig) {
     await registerAdminFulfillmentRoutes(instance)
     await registerAdminHostingOwnerCarApplicationRoutes(instance)
     await registerAdminHostingOperationsRoutes(instance)
+    registerFinanceHostingCosts(instance, 'pc_admin')
     await registerAdminStaticParkingCustody(instance)
     await registerAdminHostingPurchaseApplicationRoutes(instance)
     await registerAdminPaymentReviewRoutes(instance)
@@ -249,11 +268,76 @@ export async function buildApp(config: AppConfig) {
 
   const registerOpsRoutesPlugin: FastifyPluginAsync = async (instance) => {
     await registerElectronicContractOpsRoutes(instance)
+    await registerContractTemplateRoutes(instance, true)
+    await registerElectronicContractAdminRoutes(instance, true)
+    await registerJunziqianReadinessRoutes(instance, true)
+    registerFinanceHostingCosts(instance, 'mobile_admin')
     await registerOpsFulfillmentRoutes(instance)
+    registerAftersaleGetV1OrdersIncidentsReconciliationExportRoute(instance, true)
+    registerAftersaleGetV1OrdersIncidentsExpensesRoute(instance, true)
+    registerAftersalePostV1OrdersIncidentsByIdExpensesRoute(instance, true)
+    registerAftersalePatchV1OrdersIncidentsExpensesByIdReviewRoute(instance, true)
+    registerAftersalePatchV1OrdersIncidentsExpensesByIdTaxValidationRoute(instance, true)
+    registerAftersaleGetV1OrdersIncidentsVendorSettlementsRoute(instance, true)
+    registerAftersalePostV1OrdersIncidentsExpensesByIdVendorSettlementRoute(instance, true)
+    registerAftersalePatchV1OrdersIncidentsVendorSettlementsByIdPaymentProofRoute(instance, true)
+    registerAftersalePatchV1OrdersIncidentsVendorSettlementsByIdStatusRoute(instance, true)
+    registerAftersaleGetV1OrdersIncidentsRoute(instance, true)
+    registerAftersaleGetV1OrdersRenewalsRoute(instance, true)
+    registerAftersalePostV1OrdersIncidentsRoute(instance, true)
+    registerAftersalePostV1OrdersRenewalsByIdReviewRoute(instance, true)
+    registerAftersalePostV1OrdersIncidentsByIdResolutionRoute(instance, true)
+    registerAftersalePatchV1OrdersIncidentsResolutionsByIdStatusRoute(instance, true)
+    registerPaymentReviewAssetRoute(instance, true)
+    await registerAdminWalletWithdrawalRoutes(instance, true)
+    await registerAdminPaymentReviewRoutes(instance, true)
+    registerOpsFinanceCenter(instance)
+    registerMobileFinanceRefundCapabilitiesRoute(instance)
+    registerFinanceGetV1FinanceRefundsRoute(instance, true)
+    registerFinancePostV1FinanceRefundsRoute(instance, true)
+    registerFinancePatchV1FinanceRefundsByIdReviewRoute(instance, true)
+    registerFinancePostV1FinanceRefundsByIdQueryRoute(instance, true)
+    registerOpsInventoryDecisionRoute(instance)
+    await registerAdminOrderVehiclePlateRoutes(instance, true)
+    registerOpsVehicleChangeRoutes(instance)
     await registerOpsServiceWorkOrderRoutes(instance)
+    await registerAdminServiceWorkOrderRoutes(instance)
     await registerOpsMallRoutes(instance)
+    registerOpsSalesOrderRoutes(instance)
+    await registerAdminMallRoutes(instance)
+    registerOpsEnterpriseOrders(instance)
+    registerOpsEnterpriseBookingManagement(instance)
     await registerOpsValueFeeRoutes(instance)
+    await registerOpsVehicleLibraryRoutes(instance)
+    registerOpsCouponRoutes(instance)
+    registerOpsHelpRoutes(instance)
+    await registerOpsContentRoutes(instance)
+    registerOpsCommunityRoutes(instance)
+    registerOpsRatingRoutes(instance)
+    registerOpsRentalRuleRoutes(instance)
+    registerOpsReceptionChannels(instance)
+    registerOpsNotificationRoutes(instance)
+    await registerAdminCampsiteRoutes(instance, true)
+    registerUserDirectory(instance, true)
+    await registerAdminSpecialOfferRoutes(instance, true)
+    await registerAdminMarketingShareInviteRoutes(instance, true)
+    await registerAdminConversationRoutes(instance, true)
+    await registerAdminMediaLibraryRoutes(instance, true)
+    registerOpsOssSettings(instance)
+    registerOpsMembershipRoutes(instance)
+    registerOpsTourRoutes(instance)
+    registerOpsSystemRoutes(instance)
+    registerOpsStoreDirectory(instance)
+    await registerOpsVehicleLockRoutes(instance)
+    await registerOpsVehicleOperationRoutes(instance)
+    await registerAdminRentalPricingRoutes(instance, 'mobile')
+    await registerAdminHolidayRoutes(instance, 'mobile')
     await registerStaffStaticParkingCustody(instance)
+    await registerOpsParkingDeliveryManagement(instance)
+    await registerOpsStaticParkingManagement(instance)
+    await registerOpsHostingOperations(instance)
+    await registerAdminHostingPurchaseApplicationRoutes(instance, true)
+    await registerAdminHostingOwnerCarApplicationRoutes(instance, true)
   }
 
   await registerV1Routes(app)

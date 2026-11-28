@@ -99,7 +99,7 @@
             size="small"
             type="primary"
             plain
-            :disabled="!canManageBookingNodes"
+            :disabled="!canManageBookingNodes || row.canOperate === false"
             :loading="activeStatusOrderNo === row.orderNo"
             @click="handleAdvanceBooking(row)"
           >
@@ -125,6 +125,10 @@
           >
             发起退款
           </el-button>
+          <div v-for="refund in row.refunds" :key="refund.refundNo">{{ refund.refundNo }} · ¥{{ refund.amount }} · {{ refund.statusText }}
+            <el-button v-if="canReviewRefunds && refund.status === 'pending'" link @click="refundReviewForm.refundNo = refund.refundNo; refundReviewVisible = true">审核</el-button>
+            <el-button v-if="canReviewRefunds && ['processing', 'needs_review'].includes(refund.status)" link @click="refreshRefund(refund.refundNo)">核对渠道</el-button>
+          </div>
         </template>
       </el-table-column>
     </el-table>
@@ -206,8 +210,9 @@ import {
 import { computed, onMounted, ref } from 'vue'
 import {
   createAdminCampsiteBookingRefund,
+  queryAdminCampsiteRefund,
   fetchAdminCampsiteBookings,
-  fetchAdminCampsites,
+  fetchCampsiteBookingOptions,
   updateAdminCampsiteBookingStatus,
   reviewAdminCampsiteRefund
 } from '@/api/campsite'
@@ -244,10 +249,11 @@ const loading = ref(false)
 const errorMessage = ref('')
 const selectedStatus = ref<AdminCampsiteBookingStatus | ''>('paid')
 const selectedCampsiteId = ref('')
-const canManageBookingNodes = computed(() => authStore.permissionSet.has('campsite.bookings.view'))
-const canReviewRefunds = computed(() => authStore.permissionSet.has('campsite.bookings.view'))
+const canManageBookingNodes = computed(() => authStore.permissionSet.has('campsite.bookings.operate'))
+const canReviewRefunds = computed(() => authStore.permissionSet.has('campsite.resources.manage'))
 const activeStatusOrderNo = ref('')
 const refundCreateVisible = ref(false)
+let refundRequestKey = ''
 const refundReviewVisible = ref(false)
 const selectedRefundBooking = ref<AdminCampsiteBookingRecord | null>(null)
 const activeRefundOrderNo = ref('')
@@ -272,6 +278,7 @@ function showPlanMessage(plan: { status: string; message?: string }) {
 }
 
 function openRefundCreate(booking: AdminCampsiteBookingRecord) {
+  refundRequestKey = crypto.randomUUID()
   selectedRefundBooking.value = booking
   refundCreateForm.value = { amount: booking.actualAmount, reason: '' }
   refundCreateVisible.value = true
@@ -346,7 +353,7 @@ async function submitRefundCreate() {
   activeRefundOrderNo.value = plan.orderNo
   errorMessage.value = ''
   try {
-    const payload = await createAdminCampsiteBookingRefund(plan.payload)
+    const payload = await createAdminCampsiteBookingRefund({ ...plan.payload, requestKey: refundRequestKey })
     refundReviewForm.value.refundNo = payload.refundNo
     refundCreateVisible.value = false
     refundReviewVisible.value = true
@@ -357,6 +364,11 @@ async function submitRefundCreate() {
   } finally {
     activeRefundOrderNo.value = ''
   }
+}
+
+async function refreshRefund(refundNo: string) {
+  try { await queryAdminCampsiteRefund(refundNo); await loadBookings() }
+  catch (error) { errorMessage.value = error instanceof Error ? error.message : '退款核对失败' }
 }
 
 async function submitRefundReview() {
@@ -378,7 +390,7 @@ async function submitRefundReview() {
     const payload = await reviewAdminCampsiteRefund(plan.payload)
     refundReviewVisible.value = false
     refundReviewForm.value = { refundNo: '', action: 'approve', remark: '' }
-    ElMessage.success(`营地退款${payload.status === 'succeeded' ? '已通过' : '已驳回'}，操作已记录审计`)
+    ElMessage.success(`营地退款${payload.status === 'succeeded' ? '已到账' : payload.status === 'rejected' ? '已驳回' : '已提交渠道处理'}，操作已记录审计`)
     await loadBookings()
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '营地退款审核失败'
@@ -481,7 +493,7 @@ async function loadPage() {
 
   try {
     const [campsitePayload, bookingPayload] = await Promise.all([
-      campsites.value.length > 0 ? Promise.resolve(campsites.value) : fetchAdminCampsites(),
+      campsites.value.length > 0 ? Promise.resolve(campsites.value) : fetchCampsiteBookingOptions(),
       fetchAdminCampsiteBookings({
         status: normalizeCampsiteBookingFilter(selectedStatus.value) as AdminCampsiteBookingStatus | undefined,
         campsiteId: normalizeCampsiteBookingFilter(selectedCampsiteId.value),

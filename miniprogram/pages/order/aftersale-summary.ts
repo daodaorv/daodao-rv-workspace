@@ -63,7 +63,8 @@ const additionalChargeStatusLabels = new Map([
 ])
 
 export function getAdditionalChargeStatusText(status?: string | null) {
-  return additionalChargeStatusLabels.get(status?.trim().toLowerCase() ?? '') ?? '费用状态待核查'
+  const code = status?.trim().toLowerCase() ?? ''
+  return code === 'cancelled' ? '已撤销' : additionalChargeStatusLabels.get(code) ?? '费用状态待核查'
 }
 
 const renewalStatusText: Record<string, string> = {

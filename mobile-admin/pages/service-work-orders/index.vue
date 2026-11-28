@@ -1,219 +1,112 @@
 <template>
-  <view class="page">
-    <text class="heading">整备与维修工单</text>
-    <button :disabled="busy" @tap="load">刷新</button>
-    <text v-if="error" class="error">{{ error }}</text>
-    <text v-if="!items.length && !busy">暂无可执行工单</text>
+  <view class="screen">
+    <button size="mini" :disabled="busy" @tap="load(1)">刷新工单</button>
+    <view v-if="error" class="error">{{ error }}</view>
+    <view v-else-if="!busy && !items.length">暂无可执行工单</view>
     <view v-for="item in items" :key="item.id" class="card">
-      <text class="line">{{ item.workOrderNo }} · {{ labels[item.serviceCode || item.serviceType] || item.serviceCode || item.serviceType }}</text>
-      <text class="line">来源：{{ getServiceWorkOrderSourceText(item.sourceType) }} {{ item.sourceNo || '' }}</text>
-      <text class="line">状态：{{ getServiceWorkOrderStatusText(item.status) }}；执行费：¥{{ (item.executorAmountCents / 100).toFixed(2) }}</text>
-      <text v-if="item.requirementSnapshot?.packageSnapshot" class="line">整备套餐：{{ item.requirementSnapshot.packageSnapshot.name }}（固定价 ¥{{ (item.requirementSnapshot.packageSnapshot.fixedAmountCents / 100).toFixed(2) }}）</text>
-      <text v-if="item.requirementSnapshot?.packageSnapshot" class="line">服务内容：{{ item.requirementSnapshot.packageSnapshot.items.map(entry => entry.name).join('、') }}</text>
-      <text class="line">{{ item.requirementSnapshot?.copy || '请按工单要求完成服务并上传证据' }}</text>
-      <view v-if="photos[item.id]?.length" class="photos">
-        <image v-for="previewUrl in photos[item.id]" :key="previewUrl" :src="previewUrl" mode="aspectFill" class="photo" />
-      </view>
-      <button v-if="item.status === 'published'" :disabled="busy" @tap="accept(item.id)">接单</button>
-      <button v-if="item.status === 'returned_for_rework'" :disabled="busy" @tap="reworkAccept(item.id)">重新接单整改</button>
-      <template v-if="item.status === 'accepted' && item.assigneeId === accountId">
-        <button :disabled="busy" @tap="capture(item)">拍照上传</button>
-        <button :disabled="busy || !evidenceAssetIds[item.id]?.length" @tap="complete(item)">提交完成</button>
+      <view>{{ item.workOrderNo }} · {{ serviceLabels[item.serviceCode || item.serviceType] || '服务工单' }}</view>
+      <view>{{ statuses[item.status] || '状态待核查' }} · 执行费 ¥{{ (item.executorAmountCents / 100).toFixed(2) }}</view>
+      <view v-if="item.sourceNo">来源单号：{{ item.sourceNo }}</view>
+      <view v-if="item.requirementSnapshot?.packageSnapshot">套餐：{{ item.requirementSnapshot.packageSnapshot.name }}</view>
+      <view>{{ item.requirementSnapshot?.copy || '请按工单要求完成服务并上传凭证' }}</view>
+      <view v-if="item.requirementSnapshot?.lastReworkNote">整改要求：{{ item.requirementSnapshot.lastReworkNote }}</view>
+      <button v-if="item.status === 'published'" size="mini" :disabled="busy" @tap="act(item, 'accept')">接单</button>
+      <button v-if="item.status === 'returned_for_rework'" size="mini" :disabled="busy" @tap="act(item, 'rework-accept')">接单整改</button>
+      <template v-if="item.status === 'accepted'">
+        <view>已上传 {{ evidence[item.id]?.length || 0 }} 张</view>
+        <button size="mini" :disabled="busy || (evidence[item.id]?.length || 0) >= 30" @tap="capture(item)">拍照或选图</button>
+        <button size="mini" :disabled="busy || !evidence[item.id]?.length" @tap="complete(item)">提交完成</button>
       </template>
     </view>
+    <button v-if="items.length < total" size="mini" :disabled="busy" @tap="load(page + 1)">加载更多</button>
   </view>
 </template>
 
-<script setup lang="ts">
-import { getServiceWorkOrderSourceText, getServiceWorkOrderStatusText } from '../../utils/task-page-logic.mjs'
+<script setup>
 import { ref } from 'vue'
-import { onShow } from '@dcloudio/uni-app'
-import { get, post, API_BASE_URL } from '../../utils/request'
-import { getAccessToken, getSession } from '../../utils/session'
+import { onShow, onUnload } from '@dcloudio/uni-app'
+import { getSessionAccountId, request, requireSession, uploadPhoto } from '../../utils/api.js'
 
-type WorkOrder = {
-  id: string
-  workOrderNo: string
-  serviceType: string
-  serviceCode?: string | null
-  sourceType?: string | null
-  sourceNo?: string | null
-  status: string
-  assigneeId?: string | null
-  executorAmountCents: number
-  requirementSnapshot?: {
-    copy?: string
-    packageSnapshot?: {
-      name: string
-      fixedAmountCents: number
-      items: Array<{ code: string; name: string; required?: boolean }>
-    }
-  }
-  evidence?: unknown
-}
-
-const items = ref<WorkOrder[]>([])
-const evidenceAssetIds = ref<Record<string, string[]>>({})
-const photos = ref<Record<string, string[]>>({})
+const base = '/ops/v1/service-work-orders'
+const items = ref([])
+const evidence = ref({})
 const busy = ref(false)
 const error = ref('')
-const accountId = ref('')
+const page = ref(1)
+const total = ref(0)
+const serviceLabels = { cleaning: '整备清洁', repair: '维修', maintenance: '维保', inspection: '验车' }
+const statuses = { published: '待接单', accepted: '执行中', pending_acceptance: '待验收', completed: '已完成', returned_for_rework: '待整改', cancelled: '已取消' }
+const pathFor = (item, action) => `${base}/${encodeURIComponent(item.id)}/${action}`
 
-const labels: Record<string, string> = { cleaning: '整备清洁', repair: '维修处理', maintenance: '维修保养', inspection: '巡检' }
-
-const message = (value: unknown, fallback: string) => value instanceof Error ? value.message : fallback
-
-function normalizeAssetId(value: unknown): string {
-  if (typeof value !== 'string') return ''
-  const normalized = value.trim()
-  if (!normalized || /^(?:https?:|blob:|wxfile:|file:|data:)/iu.test(normalized) || /[\\/]/u.test(normalized)) return ''
-  return normalized
+let owner = ''
+let generation = 0
+function reset(account) {
+  generation++
+  owner = account
+  items.value = []
+  evidence.value = {}
+  page.value = 1
+  total.value = 0
+  error.value = ''
+  busy.value = false
 }
 
-function normalizeAssetIds(value: unknown): string[] {
-  if (!Array.isArray(value)) return []
-  return [...new Set(value.map(normalizeAssetId).filter(Boolean))]
+async function run(operation) {
+  const account = getSessionAccountId()
+  if (owner !== account) reset(account)
+  if (!requireSession() || busy.value || !account) return
+  const version = generation
+  const active = () => generation === version && getSessionAccountId() === account
+  busy.value = true
+  error.value = ''
+  try { await operation(active) } catch (cause) {
+    if (!active()) return
+    if (cause.statusCode === 403 || cause.statusCode === 401) reset(account)
+    error.value = cause.message
+  } finally { if (active()) busy.value = false }
 }
 
-function evidenceIds(item: WorkOrder): string[] {
-  return normalizeAssetIds(item.evidence)
+async function fetchPage(nextPage, active) {
+  const result = await request(`${base}/mine`, { data: { page: nextPage, pageSize: 20 } })
+  if (!active()) return
+  items.value = nextPage === 1 ? result.items : [...items.value, ...result.items]
+  page.value = result.page
+  total.value = result.total
 }
 
-function downloadPreview(assetId: string): Promise<string> {
-  return new Promise((resolve, reject) => {
-    uni.downloadFile({
-      url: `${API_BASE_URL}/v1/media-assets/${encodeURIComponent(assetId)}/content`,
-      header: { Authorization: `Bearer ${getAccessToken()}` },
-      success: response => {
-        if (response.statusCode !== 200 || !response.tempFilePath) {
-          reject(new Error('证据预览读取失败'))
-          return
-        }
-        resolve(response.tempFilePath)
-      },
-      fail: reject
-    })
+function load(nextPage) { return run(active => fetchPage(nextPage, active)) }
+
+function act(item, action) {
+  return run(async active => {
+    if (!items.value.includes(item)) return
+    await request(pathFor(item, action), { method: 'POST' })
+    if (active()) await fetchPage(1, active)
   })
 }
 
-async function hydrateEvidence(item: WorkOrder) {
-  const ids = evidenceIds(item)
-  evidenceAssetIds.value[item.id] = ids
-  const previews = await Promise.all(ids.map(async assetId => {
-    try {
-      return await downloadPreview(assetId)
-    } catch {
-      return ''
-    }
-  }))
-  photos.value[item.id] = previews.filter(Boolean)
-  if (photos.value[item.id].length !== ids.length) error.value = '部分证据预览读取失败，请刷新后重试'
+function capture(item) {
+  return run(async active => {
+    if (!items.value.includes(item)) return
+    const selected = await new Promise(resolve => uni.chooseImage({ count: 1, sizeType: ['compressed'], sourceType: ['camera', 'album'], success: resolve, fail: () => resolve(null) }))
+    const filePath = selected?.tempFilePaths?.[0]
+    if (!active() || !filePath) return
+    const photo = await uploadPhoto(pathFor(item, 'evidence/upload'), filePath)
+    if (active()) evidence.value[item.id] = [...(evidence.value[item.id] || []), photo.id]
+  })
 }
 
-async function load() {
-  if (!getAccessToken()) {
-    uni.reLaunch({ url: '/pages/login/index' })
-    return
-  }
-  const profile = getSession()?.profile || {}
-  accountId.value = String(profile.id || profile.accountId || '').trim()
-  busy.value = true
-  error.value = ''
-  try {
-    const data = await get('/ops/v1/service-work-orders/mine', { page: 1, pageSize: 50 })
-    items.value = Array.isArray(data.items) ? data.items : []
-    evidenceAssetIds.value = {}
-    photos.value = {}
-    await Promise.all(items.value.map(item => hydrateEvidence(item)))
-  } catch (e) {
-    error.value = message(e, '工单读取失败')
-  } finally {
-    busy.value = false
-  }
+function complete(item) {
+  return run(async active => {
+    if (!items.value.includes(item)) return
+    const result = await new Promise(resolve => uni.showModal({ title: '提交工单', content: '确认服务已完成，提交后将进入审核。', success: resolve, fail: () => resolve({ confirm: false }) }))
+    if (!active() || !result.confirm) return
+    await request(pathFor(item, 'complete'), { method: 'POST', data: { assetIds: evidence.value[item.id] } })
+    if (!active()) return
+    delete evidence.value[item.id]
+    await fetchPage(1, active)
+  })
 }
 
-async function accept(id: string) {
-  busy.value = true
-  try {
-    const row = await post(`/ops/v1/service-work-orders/${encodeURIComponent(id)}/accept`, {})
-    items.value = items.value.map(item => item.id === id ? row : item)
-    await hydrateEvidence(row)
-  } catch (e) {
-    error.value = message(e, '接单失败')
-  } finally {
-    busy.value = false
-  }
-}
-
-async function reworkAccept(id: string) {
-  busy.value = true
-  try {
-    const current = items.value.find(item => item.id === id)
-    const row = await post(`/ops/v1/service-work-orders/${encodeURIComponent(id)}/rework-accept`, {})
-    const next = current ? { ...current, ...row } : row
-    items.value = items.value.map(item => item.id === id ? next : item)
-    await hydrateEvidence(next)
-  } catch (e) {
-    error.value = message(e, '重新接单失败')
-  } finally {
-    busy.value = false
-  }
-}
-
-async function capture(item: WorkOrder) {
-  busy.value = true
-  error.value = ''
-  try {
-    const selected = await new Promise<any>((resolve, reject) => uni.chooseImage({ count: 1, sizeType: ['compressed'], sourceType: ['camera', 'album'], success: resolve, fail: reject }))
-    const filePath = selected.tempFilePaths?.[0]
-    if (!filePath) throw new Error('未选择有效照片')
-    const response = await new Promise<any>((resolve, reject) => uni.uploadFile({
-      url: `${API_BASE_URL}/ops/v1/service-work-orders/${encodeURIComponent(item.id)}/evidence/upload`,
-      filePath,
-      name: 'file',
-      header: { Authorization: `Bearer ${getAccessToken()}` },
-      success: resolve,
-      fail: reject
-    }))
-    const payload = typeof response.data === 'string' ? JSON.parse(response.data) : response.data
-    const assetId = normalizeAssetId(payload?.data?.assetId ?? payload?.data?.id)
-    if (response.statusCode !== 200 || payload?.code !== 0 || !assetId) throw new Error(payload?.message || '证据上传失败')
-    const ids = [...new Set([...(evidenceAssetIds.value[item.id] || []), assetId])]
-    evidenceAssetIds.value[item.id] = ids
-    try {
-      const preview = await downloadPreview(assetId)
-      photos.value[item.id] = [...new Set([...(photos.value[item.id] || []), preview])]
-    } catch {
-      error.value = '证据已上传，预览读取失败'
-    }
-  } catch (e) {
-    if (!String((e as any)?.errMsg || '').includes('cancel')) error.value = message(e, '证据上传失败')
-  } finally {
-    busy.value = false
-  }
-}
-
-async function complete(item: WorkOrder) {
-  const assetIds = normalizeAssetIds(evidenceAssetIds.value[item.id])
-  if (!assetIds.length) {
-    error.value = '请先上传至少一张现场照片'
-    return
-  }
-  busy.value = true
-  try {
-    const row = await post(`/ops/v1/service-work-orders/${encodeURIComponent(item.id)}/complete`, { assetIds })
-    items.value = items.value.map(current => current.id === item.id ? row : current)
-    await hydrateEvidence(row)
-  } catch (e) {
-    error.value = message(e, '提交失败')
-  } finally {
-    busy.value = false
-  }
-}
-
-onShow(() => void load())
+onShow(() => load(1))
+onUnload(() => reset(''))
 </script>
-
-<style scoped>
-.page{padding:24rpx;background:#f6f7fb;min-height:100vh;color:#17324d}.heading{display:block;font-size:38rpx;font-weight:600;margin:20rpx 0}.card{background:#fff;border-radius:18rpx;padding:24rpx;margin:24rpx 0}.line{display:block;margin:14rpx 0}.error{display:block;color:#b91c1c;margin:16rpx 0}.photos{display:flex;flex-wrap:wrap;gap:12rpx;margin:12rpx 0}.photo{width:160rpx;height:160rpx;border-radius:8rpx}
-</style>

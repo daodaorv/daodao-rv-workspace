@@ -1,4 +1,4 @@
-import { assertRentalPrimaryPaymentAllowed, progressRentalPayment } from './rental-payment-progression-service.js'
+import { assertRentalPrimaryPaymentAllowed, assertRentalVehicleChangePaymentAllowed, progressRentalPayment } from './rental-payment-progression-service.js'
 import { BusinessHttpError } from '../lib/http-error.js'
 import { acquireTransactionLock } from '../lib/transaction-lock.js'
 import { randomBytes } from 'node:crypto'
@@ -36,6 +36,7 @@ async function updatePayment(tx: Tx, business: PaymentBusiness, id: string, data
 export function clientPaymentParams(value: unknown): Record<string, unknown> | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null
   const params = value as Record<string, unknown>
+  if ('walletTransactionId' in params || 'allocations' in params) return null
   return params.mode === 'online' ? (params.client as Record<string, unknown> ?? null) : params
 }
 
@@ -51,7 +52,7 @@ export async function refreshOnlinePayment(payment: { paymentNo: string; status:
   }
 }
 export async function createOnlinePayment(input: {
-  business: PaymentBusiness; businessId: string; accountId: string; provider: PaymentProvider; authCode?: string; amountCents?: number
+  business: PaymentBusiness; businessId: string; accountId: string; provider: PaymentProvider; authCode?: string; amountCents?: number; vehicleChange?: boolean
 }) {
   let gateway: Awaited<ReturnType<typeof prepareOnlinePayment>>
   try { gateway = await prepareOnlinePayment(input.provider, input.authCode) }
@@ -63,15 +64,17 @@ export async function createOnlinePayment(input: {
     await lockPaymentBusiness(tx, input.business, input.businessId)
     const business = await getBusiness(tx, input.business, input.businessId)
     if (business.accountId !== input.accountId) throw paymentError('仅订单本人可以发起在线支付', 403)
-    const allowedOrderStatuses = input.business === 'order' ? ['pending'] : ['pending_payment']
+    const vehicleChange = input.business === 'order' && input.vehicleChange === true
+    const allowedOrderStatuses = input.business === 'order' ? (vehicleChange ? ['paid', 'ready'] : ['pending']) : ['pending_payment']
     if (!allowedOrderStatuses.includes(business.status)) throw paymentError('当前订单不可支付', 409)
-    if (input.business === 'order' && business.paymentDeadline && business.paymentDeadline.getTime() <= Date.now()) {
+    if (input.business === 'order' && !vehicleChange && business.paymentDeadline && business.paymentDeadline.getTime() <= Date.now()) {
       throw paymentError('订单支付期限已过，请重新联系运营人员', 409)
     }
-    if (input.business === 'order') await assertRentalPrimaryPaymentAllowed(tx, input.businessId)
     const amount = input.amountCents ?? business.actualAmount
+    if (vehicleChange) await assertRentalVehicleChangePaymentAllowed(tx, business.id, input.accountId, amount)
+    else if (input.business === 'order') await assertRentalPrimaryPaymentAllowed(tx, input.businessId)
     if (amount <= 0 || amount > business.actualAmount) throw paymentError('在线支付金额无效', 400)
-    if (input.business === 'order') {
+    if (input.business === 'order' && !vehicleChange) {
       const otherPayments = await tx.payment.findMany({ where: { orderId: business.id, status: { in: ['pending', 'success'] }, paymentMethod: { notIn: ['wechat', 'alipay'] } } })
       if (otherPayments.some(item => item.status === 'pending' || item.paymentMethod !== 'balance')) throw paymentError('已有其他支付单处理中，请先确认原支付结果', 409)
       const walletPaid = otherPayments.reduce((sum, item) => sum + item.amount, 0)
@@ -79,7 +82,7 @@ export async function createOnlinePayment(input: {
     }
     const where = { status: { in: ['pending', 'success'] }, paymentMethod: { in: ['wechat', 'alipay'] } }
     const existing = input.business === 'order'
-      ? await tx.payment.findFirst({ where: { ...where, orderId: business.id }, orderBy: { createdAt: 'desc' } })
+      ? await tx.payment.findFirst({ where: vehicleChange ? { orderId: business.id, status: 'pending' } : { ...where, orderId: business.id }, orderBy: { createdAt: 'desc' } })
       : input.business === 'campsite'
         ? await tx.campsiteBookingPayment.findFirst({ where: { ...where, bookingId: business.id }, orderBy: { createdAt: 'desc' } })
         : await tx.tourBookingPayment.findFirst({ where: { ...where, bookingId: business.id }, orderBy: { createdAt: 'desc' } })

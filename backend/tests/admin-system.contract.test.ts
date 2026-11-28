@@ -1,3 +1,4 @@
+import type { Prisma } from '@prisma/client'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
@@ -169,6 +170,26 @@ afterAll(async () => {
 })
 
 describe('admin system rbac audit contract', () => {
+  it('微信平台员工配置原值脱敏、保留密钥、合同目录读取和实时撤权', async () => {
+    const role = roleDefinitions.find(item => item.code === 'pc_admin')!
+    const headers = { authorization: 'Bearer ' + app.jwt.sign({ sub: mobileAdminId, userType: 'mobile_admin', phone: '', roles: [role] }) }
+    await prisma.account.update({ where: { id: mobileAdminId }, data: { roles: [{ id: role.id, code: role.code, name: role.name, type: role.type }] } })
+    const root = '/api/ops/v1/system', path = root + '/settings/payment'
+    const prior = (await app.inject({ url: path, headers })).json().data
+    const secret = 'test-bank-account-only'
+    const save = (config: Record<string, unknown>) => app.inject({ method: 'PUT', url: path, headers, payload: { config, reason: '隔离配置契约验证' } })
+    const saved = await save({ ...prior.config, bankAccountNo: secret })
+    expect(saved.statusCode, saved.body).toBe(200)
+    expect(saved.json().data.config.bankAccountNo).toBe('[REDACTED]')
+    expect((await app.inject({ url: root + '/settings', headers })).body).not.toContain(secret)
+    expect((await save(saved.json().data.config)).statusCode).toBe(200)
+    expect((await prisma.systemConfig.findUniqueOrThrow({ where: { category: 'payment' } })).value).toMatchObject({ bankAccountNo: secret })
+    expect((await app.inject({ url: root + '/contract-templates', headers })).statusCode).toBe(200)
+    await prisma.account.update({ where: { id: mobileAdminId }, data: { roles: [] } })
+    expect((await save(prior.config)).statusCode).toBe(403)
+    for (const route of ['/contract-templates','/settings','/settings/map/health']) expect((await app.inject({ url: root + route, headers })).statusCode).toBe(403)
+    for (const route of ['/test-data/clear','/settings/wechat/connection','/settings/wechat/connection/check']) expect((await app.inject({ method:'POST', url: root + route, headers, payload: {} })).statusCode).toBe(403)
+  })
   it('saves one WeChat APIv3 connection with paired merchant files and redacted secrets', async () => {
     const merchantCert = readFileSync(new URL('./fixtures/wechat-pay/test-merchant-cert.pem', import.meta.url), 'utf8')
     const merchantKey = readFileSync(new URL('./fixtures/wechat-pay/test-merchant-key.pem', import.meta.url), 'utf8')
@@ -1173,6 +1194,76 @@ describe('admin system rbac audit contract', () => {
       }
     })
     expect(forbiddenResponse.statusCode).toBe(403)
+  })
+
+  it('微信须知保存后公开端可读取，撤权后旧凭证不能保存或上传', async () => {
+    const role = roleDefinitions.find(item => item.code === 'pc_admin')!
+    const headers = { authorization: `Bearer ${app.jwt.sign({ sub: mobileAdminId, userType: 'mobile_admin', phone: '', roles: [role] })}` }
+    const url = '/api/ops/v1/rules/rental'
+    const productType = 'special-offer'
+    const original = await prisma.rentalRuleDocument.findUnique({ where: { productType } })
+    const payload = { productType, version: 'mobile-rules-test', sections: [{ id: 'mobile-rule', title: '取车须知', items: [{ title: '证件', description: '携带驾驶证' }] }] }
+    try {
+      await prisma.account.update({ where: { id: mobileAdminId }, data: { roles: [{ id: role.id, code: role.code, name: role.name, type: role.type }] } })
+      const saved = await app.inject({ method: 'PUT', url, headers, payload })
+      expect(saved.statusCode, saved.body).toBe(200)
+      const published = await app.inject({ method: 'GET', url: `/api/v1/rules/rental?productType=${productType}` })
+      expect(published.json().data).toEqual(saved.json().data)
+      const managed = await app.inject({ method: 'GET', url: `${url}?productType=${productType}`, headers })
+      expect(managed.json().data).toEqual(published.json().data)
+      const missingSection = await app.inject({ method: 'POST', url: `${url}/assets/upload?productType=special-offer&sectionId=missing-section`, headers })
+      expect(missingSection.statusCode).toBe(404)
+      await prisma.account.update({ where: { id: mobileAdminId }, data: { roles: [] } })
+      expect((await app.inject({ method: 'GET', url, headers })).statusCode).toBe(403)
+      expect((await app.inject({ method: 'PUT', url, headers, payload })).statusCode).toBe(403)
+      expect((await app.inject({ method: 'POST', url: `${url}/assets/upload?productType=special-offer&sectionId=mobile-rule`, headers })).statusCode).toBe(403)
+    } finally {
+      if (original) await prisma.rentalRuleDocument.update({ where: { productType }, data: { version: original.version, sections: original.sections as Prisma.InputJsonValue } })
+      else await prisma.rentalRuleDocument.deleteMany({ where: { productType } })
+    }
+  })
+  it('微信账号管理和角色权限分别授权，修改留痕且旧凭证立即失权', async () => {
+    const role = roleDefinitions.find(item => item.code === 'pc_admin')!
+    const headers = { authorization: 'Bearer ' + app.jwt.sign({ sub: mobileAdminId, userType: 'mobile_admin', phone: '', roles: [role] }) }
+    const base = '/api/ops/v1/system/'
+    await prisma.account.update({ where: { id: mobileAdminId }, data: { roles: [{ id: role.id, code: role.code, name: role.name, type: role.type }] } })
+    await prisma.adminRolePermission.update({ where: { roleCode: role.code }, data: { permissions: ['system.accounts.manage'] } })
+    expect((await app.inject({ url: base + 'roles', headers })).statusCode).toBe(403)
+    const options = await app.inject({ url: base + 'account-role-options', headers })
+    expect(options.json().data.roles.some((row: {code: string}) => row.code === 'mobile_admin')).toBe(true)
+    const list = await app.inject({ url: base + 'accounts?keyword=' + mobileAdminId, headers })
+    expect(list.json().data.accounts[0].id).toBe(mobileAdminId)
+    const url = base + 'accounts/' + mobileAdminId + '/status'
+    const result = await app.inject({ method: 'PATCH', url, headers, payload: { status: 'disabled', reason: '微信停用专项' } })
+    expect(result.statusCode).toBe(200)
+    expect(await prisma.adminAuditLog.count({ where: { actorId: mobileAdminId, targetId: mobileAdminId, action: 'system.account.status.update', reason: '微信停用专项' } })).toBeGreaterThan(0)
+    expect((await app.inject({ url: base + 'accounts', headers })).statusCode).toBe(403)
+    await prisma.account.update({ where: { id: mobileAdminId }, data: { status: 'active' } })
+    await prisma.adminRolePermission.update({ where: { roleCode: role.code }, data: { permissions: ['system.roles.manage'] } })
+    expect((await app.inject({ url: base + 'accounts', headers })).statusCode).toBe(403)
+    const changed = await app.inject({ method: 'PATCH', url: base + 'roles/pc_admin/permissions', headers, payload: { permissions: ['dashboard.view'], reason: '微信撤回角色配置权限' } })
+    expect(changed.statusCode).toBe(200)
+    expect((await app.inject({ url: base + 'roles', headers })).statusCode).toBe(403)
+  })
+
+  it('微信平台审计按实时角色授权，列表与导出使用相同的脱敏规则', async () => {
+    const role = roleDefinitions.find(item => item.code === 'pc_admin')!
+    const token = app.jwt.sign({ sub: mobileAdminId, userType: 'mobile_admin', phone: '', roles: [role] })
+    const headers = { authorization: `Bearer ${token}` }
+    const url = '/api/ops/v1/system/audit-logs'
+    const action = 'system.mobile.audit.fixture'
+    await prisma.adminAuditLog.create({ data: { module: 'system', action, actorId: mobileAdminId, targetType: 'account', targetId: mobileAdminId, after: { password: 'secret-mobile-fixture' } } })
+    await prisma.account.update({ where: { id: mobileAdminId }, data: { roles: [] } })
+    expect((await app.inject({ method: 'GET', url, headers })).statusCode).toBe(403)
+    await prisma.account.update({ where: { id: mobileAdminId }, data: { roles: [{ id: role.id, code: role.code, name: role.name, type: role.type }] } })
+    for (const suffix of ['', '/export']) {
+      const response = await app.inject({ method: 'GET', url: `${url}${suffix}?action=${action}`, headers })
+      expect(response.statusCode, response.body).toBe(200)
+      expect(response.body).toContain(action)
+      expect(response.body).not.toContain('secret-mobile-fixture')
+    }
+    await prisma.account.update({ where: { id: mobileAdminId }, data: { roles: [] } })
+    expect((await app.inject({ method: 'GET', url: url + '/export', headers })).statusCode).toBe(403)
   })
 
   it('redacts sensitive audit payload fields from list and export responses', async () => {

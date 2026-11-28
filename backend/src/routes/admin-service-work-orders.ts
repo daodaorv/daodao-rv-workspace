@@ -4,7 +4,8 @@ import { insensitiveWhere } from '../lib/mysql-search.js'
 import { Prisma } from '@prisma/client'
 import { z } from 'zod'
 import { success } from '../lib/response.js'
-import { createHttpError, getAdminDataScope } from './admin-helpers.js'
+import { createHttpError, getAdminDataScope, resolveDataScope } from './admin-helpers.js'
+import { normalizeRoleValues, resolveRolePermissions } from '../services/system-role-service.js'
 import { applyCommissionRefundAdjustment, settleServiceWorkOrderCommission } from '../services/commission-settlement-service.js'
 import { resolveResourceAttribution } from '../services/cooperation-attribution-service.js'
 import { resolveActiveCommissionPlan } from '../services/commission-plan-service.js'
@@ -34,6 +35,14 @@ const packageInputSchema = z.object({
 }).strict()
 
 async function platformOrStore(app: FastifyInstance, request: Parameters<typeof getAdminDataScope>[1]) {
+  if (request.url.startsWith('/api/ops/')) {
+    if (request.user.userType !== 'mobile_admin') throw createHttpError(403, '请使用员工账号')
+    const staff = await app.prisma.account.findFirst({ where: { id: request.user.sub, userType: 'mobile_admin', status: 'active' }, select: { roles: true, adminStoreId: true, adminOrganizationId: true } })
+    const roles = normalizeRoleValues(staff?.roles)
+    if (!staff || !(await resolveRolePermissions(app.prisma, roles)).includes('fulfillment.dispatch')) throw createHttpError(403, '当前员工没有工单派发权限')
+    if (!roles.some(role => role.code === 'pc_admin') && !staff.adminStoreId) throw createHttpError(403, '当前员工未绑定可管理门店')
+    return resolveDataScope(staff)
+  }
   if (request.user.userType !== 'pc_admin') throw createHttpError(403, '仅管理端可以发布服务工单')
   const scope = await getAdminDataScope(app, request)
   if (scope.type !== 'platform' && !scope.storeId) throw createHttpError(403, '当前账号未绑定可管理门店')
@@ -41,6 +50,43 @@ async function platformOrStore(app: FastifyInstance, request: Parameters<typeof 
 }
 
 export async function registerAdminServiceWorkOrderRoutes(app: FastifyInstance) {
+  const pageQuery = z.object({ page: z.coerce.number().int().positive().default(1), pageSize: z.coerce.number().int().positive().max(100).default(20) })
+  app.get('/v1/service-work-orders/store-options', { preHandler: [app.authenticate] }, async request => {
+    const scope = await platformOrStore(app, request)
+    const { page, pageSize } = pageQuery.parse(request.query)
+    const where = scope.type === 'store' ? { id: scope.storeId! } : {}
+    const [items, total] = await Promise.all([
+      app.prisma.store.findMany({ where, select: { id: true, name: true }, orderBy: { id: 'asc' }, skip: (page - 1) * pageSize, take: pageSize }),
+      app.prisma.store.count({ where }),
+    ])
+    return success({ items, total, page, pageSize })
+  })
+  app.get('/v1/service-work-orders/vehicle-options', { preHandler: [app.authenticate] }, async request => {
+    const scope = await platformOrStore(app, request)
+    const { page, pageSize, storeId } = pageQuery.extend({ storeId: z.string().trim().min(1) }).parse(request.query)
+    if (scope.type === 'store' && storeId !== scope.storeId) throw createHttpError(403, '只能查询所属门店车辆')
+    const where = { storeId }
+    const [items, total] = await Promise.all([
+      app.prisma.vehicle.findMany({ where, select: { id: true, name: true, licensePlate: true, storeId: true }, orderBy: { id: 'asc' }, skip: (page - 1) * pageSize, take: pageSize }),
+      app.prisma.vehicle.count({ where }),
+    ])
+    return success({ items, total, page, pageSize })
+  })
+  app.get('/v1/service-work-orders/executor-options', { preHandler: [app.authenticate] }, async request => {
+    const scope = await platformOrStore(app, request)
+    const query = pageQuery.extend({ serviceCode: z.string().trim().min(1), storeId: z.string().trim().min(1).optional() }).parse(request.query)
+    if (scope.type === 'store' && query.storeId && query.storeId !== scope.storeId) throw createHttpError(403, '只能查询所属门店的执行主体')
+    const storeId = scope.type === 'store' ? scope.storeId : query.storeId
+    const where: Prisma.ServiceExecutorDirectoryWhereInput = {
+      status: 'active', types: { some: { serviceCatalogItem: { serviceCode: query.serviceCode } } },
+      OR: [{ stores: { none: {} } }, ...(storeId ? [{ stores: { some: { storeId } } }] : [])],
+    }
+    const [items, total] = await Promise.all([
+      app.prisma.serviceExecutorDirectory.findMany({ where, select: { id: true, name: true, subjectType: true }, orderBy: [{ name: 'asc' }, { id: 'asc' }], skip: (query.page - 1) * query.pageSize, take: query.pageSize }),
+      app.prisma.serviceExecutorDirectory.count({ where }),
+    ])
+    return success({ items, total, page: query.page, pageSize: query.pageSize })
+  })
   app.get('/v1/service-packages', { preHandler: [app.authenticate] }, async request => {
     const scope = await platformOrStore(app, request)
     const query = z.object({ serviceCode: z.string().trim().optional(), status: z.string().trim().optional() }).parse(request.query)
@@ -84,6 +130,7 @@ export async function registerAdminServiceWorkOrderRoutes(app: FastifyInstance) 
     if (!catalogItem || !['fulfillment', 'aftersale'].includes(catalogItem.category)) throw createHttpError(400, '服务项目未在统一服务目录中启用')
     if (scope.type !== 'platform' && storeId !== scope.storeId) throw createHttpError(403, '只能向所属门店发布工单')
     if (storeId && !await app.prisma.store.findUnique({ where: { id: storeId }, select: { id: true } })) throw createHttpError(400, '所选门店不存在')
+    if (body.vehicleId && !await app.prisma.vehicle.findFirst({ where: { id: body.vehicleId, ...(storeId ? { storeId } : {}) }, select: { id: true } })) throw createHttpError(400, '所选车辆不在工单门店范围内')
     if (body.executorDirectoryId) { const directory = await app.prisma.serviceExecutorDirectory.findUnique({ where: { id: body.executorDirectoryId }, include: { types: { include: { serviceCatalogItem: { select: { serviceCode: true } } } }, stores: true } }); if (!directory || directory.status !== 'active') throw createHttpError(400, '所选服务执行主体当前不可用'); if (!directory.types.some(item => item.serviceCatalogItem.serviceCode === body.serviceType)) throw createHttpError(400, '执行主体不支持当前服务类型'); if (directory.stores.length > 0 && (!storeId || !directory.stores.some(item => item.storeId === storeId))) throw createHttpError(400, '执行主体不在当前门店范围内') }
     const workOrderNo = `SW-${new Date().toISOString().slice(0, 10).replaceAll('-', '')}-${randomUUID().replaceAll('-', '').slice(0, 10).toUpperCase()}`
     if (body.executorAmountCents + body.platformFeeCents + body.materialAmountCents > body.publishedAmountCents) throw createHttpError(400, '执行应付、平台服务费和材料费合计不能超过工单发布金额')
@@ -191,8 +238,15 @@ export async function registerAdminServiceWorkOrderRoutes(app: FastifyInstance) 
       if (!directory || directory.status !== 'active') throw createHttpError(400, '执行主体当前不可用')
        if (!directory.types.some(item => item.serviceCatalogItem.serviceCode === (workOrder.serviceCode ?? workOrder.serviceType))) throw createHttpError(400, '执行主体不支持当前服务项目')
       if (directory.stores.length && (!workOrder.storeId || !directory.stores.some(item => item.storeId === workOrder.storeId))) throw createHttpError(400, '执行主体不在工单门店范围内')
+      if (body.assigneeId) {
+        const assignee = await tx.account.findFirst({ where: { id: body.assigneeId, status: 'active' }, select: { adminStoreId: true } })
+        const matchesSubject = directory.subjectType === 'partner' && directory.partnerId
+          ? process.env.COOPERATION_MANAGEMENT_ENABLED === 'true' && await tx.cooperationPartnerAccountBinding.count({ where: { accountId: body.assigneeId, partnerId: directory.partnerId, status: 'active', partner: { status: 'active' } } }) > 0
+          : directory.accountId === body.assigneeId
+        if (!assignee || !matchesSubject || (assignee.adminStoreId && assignee.adminStoreId !== workOrder.storeId)) throw createHttpError(400, '所选人员不在执行主体或门店范围内')
+      }
       const executorSnapshot = { id: directory.id, name: directory.name, subjectType: directory.subjectType, accountId: directory.accountId, partnerId: directory.partnerId, serviceCode: workOrder.serviceCode ?? workOrder.serviceType, capturedAt: new Date().toISOString() }
-      const row = await tx.serviceWorkOrder.update({ where: { id }, data: { executorDirectoryId: directory.id, assigneeId: body.assigneeId ?? workOrder.assigneeId, status: 'published', executorSnapshot } })
+      const row = await tx.serviceWorkOrder.update({ where: { id }, data: { executorDirectoryId: directory.id, assigneeId: body.assigneeId ?? null, status: 'published', acceptedAt: null, acceptedById: null, completedAt: null, executorSnapshot } })
       await tx.adminAuditLog.create({ data: { module: 'fulfillment', action: 'service_work_order.assign', actorId: request.user.sub, targetType: 'service_work_order', targetId: id, before: { status: workOrder.status, executorDirectoryId: workOrder.executorDirectoryId }, after: { status: row.status, executorDirectoryId: row.executorDirectoryId, executorSnapshot } } })
       return row
     })
@@ -220,7 +274,11 @@ export async function registerAdminServiceWorkOrderRoutes(app: FastifyInstance) 
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
     const workOrder = await app.prisma.serviceWorkOrder.findFirst({ where: { id, ...(scope.type === 'store' && scope.storeId ? { storeId: scope.storeId } : {}) }, include: { fulfillmentTasks: { include: { logs: { orderBy: { createdAt: 'asc' } } } }, incidentReport: { select: { id: true, reportNo: true, reportType: true, status: true } }, cooperationServiceOrders: { select: { id: true, serviceNo: true, status: true } } } })
     if (!workOrder) throw createHttpError(404, '服务工单不存在')
-    return success({ workOrder, events: workOrder.fulfillmentTasks.flatMap(task => task.logs.map(log => ({ ...log, taskNo: task.taskNo }))) })
+    const operations = await app.prisma.adminAuditLog.findMany({
+      where: { targetType: 'service_work_order', targetId: id }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      select: { id: true, action: true, reason: true, createdAt: true },
+    })
+    return success({ workOrder, operations, events: workOrder.fulfillmentTasks.flatMap(task => task.logs.map(log => ({ ...log, taskNo: task.taskNo }))) })
   })
 
   app.post('/v1/service-work-orders/:id/commission-refund-adjustment', { preHandler: [app.authenticate] }, async request => {
@@ -233,6 +291,7 @@ export async function registerAdminServiceWorkOrderRoutes(app: FastifyInstance) 
       reason: z.string().trim().min(2).max(500)
     }).strict().parse(request.body)
     const result = await app.prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT \`id\` FROM \`ServiceWorkOrder\` WHERE \`id\` = ${id} FOR UPDATE`
       const workOrder = await tx.serviceWorkOrder.findFirst({ where: { id, ...(scope.type === 'store' && scope.storeId ? { storeId: scope.storeId } : {}) } })
       if (!workOrder) throw createHttpError(404, '服务工单不存在')
       if (workOrder.status !== 'completed') throw createHttpError(409, '只有已验收完成的服务工单可以冲减分润')
@@ -242,7 +301,7 @@ export async function registerAdminServiceWorkOrderRoutes(app: FastifyInstance) 
         : workOrder.platformFeeCents
       if (body.refundCents > workOrder.publishedAmountCents) throw createHttpError(400, '退款金额不能超过工单发布金额')
       const commissionableRefundCents = body.commissionableRefundCents ?? Math.min(body.refundCents, commissionableTotal)
-      if (commissionableRefundCents > commissionableTotal) throw createHttpError(400, '退款可分润金额不能超过工单可分润收费项')
+      if (commissionableRefundCents > commissionableTotal || commissionableRefundCents > body.refundCents) throw createHttpError(400, '退款可分润金额不能超过退款金额或工单可分润收费项')
       const existing = await tx.commissionAdjustment.findFirst({ where: { orderId: workOrder.id, sourceReference: body.refundId } })
       if (existing) return { created: false, adjustmentId: existing.id }
       const allocations = await tx.commissionAllocation.count({ where: { orderId: workOrder.id } })

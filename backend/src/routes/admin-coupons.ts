@@ -1,3 +1,4 @@
+import { normalizeRoleValues, resolveRolePermissions } from '../services/system-role-service.js'
 import { randomUUID } from 'node:crypto'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import type { Prisma } from '@prisma/client'
@@ -19,6 +20,7 @@ const couponLifecycleStatuses = ['draft', 'pending', 'active', 'inactive', 'paus
 
 const updateCouponStatusSchema = z.object({
   status: z.enum(couponLifecycleStatuses),
+  previousStatus: z.enum(couponLifecycleStatuses).optional(),
   reason: z.string().trim().max(200).optional()
 })
 
@@ -148,12 +150,12 @@ function buildRiskHints(coupon: CouponWithCounts) {
   return hints
 }
 
-async function buildCouponOperationSummary(app: FastifyInstance, coupon: CouponWithCounts) {
+async function buildCouponOperationSummary(db: Pick<Prisma.TransactionClient, 'userCoupon'>, coupon: CouponWithCounts) {
   const [available, used, expired, unavailable] = await Promise.all([
-    app.prisma.userCoupon.count({ where: { couponId: coupon.id, status: 'available' } }),
-    app.prisma.userCoupon.count({ where: { couponId: coupon.id, status: 'used' } }),
-    app.prisma.userCoupon.count({ where: { couponId: coupon.id, status: 'expired' } }),
-    app.prisma.userCoupon.count({ where: { couponId: coupon.id, status: { notIn: ['available', 'used', 'expired'] } } })
+    db.userCoupon.count({ where: { couponId: coupon.id, status: 'available' } }),
+    db.userCoupon.count({ where: { couponId: coupon.id, status: 'used' } }),
+    db.userCoupon.count({ where: { couponId: coupon.id, status: 'expired' } }),
+    db.userCoupon.count({ where: { couponId: coupon.id, status: { notIn: ['available', 'used', 'expired'] } } })
   ])
   const total = available + used + expired + unavailable
   const availableStock = Math.max(0, coupon.stock - coupon.claimedCount)
@@ -249,6 +251,9 @@ function toCouponPayload(coupon: CouponWithCounts) {
     id: coupon.id,
     name: coupon.name,
     type: coupon.type,
+    couponKind: coupon.couponKind,
+    unit: coupon.unit,
+    quantity: coupon.quantity,
     amount: centsToYuan(coupon.amount),
     minAmount: centsToYuan(coupon.minAmount),
     scope: coupon.scope.trim() || '全品类',
@@ -288,8 +293,31 @@ async function findCouponOr404(app: FastifyInstance, id: string) {
 }
 
 export async function registerAdminCouponRoutes(app: FastifyInstance) {
+  registerCouponHandlers(app, ensurePcAdminUser)
+}
+
+export function registerOpsCouponRoutes(app: FastifyInstance) {
+  registerCouponHandlers(app, async request => {
+    if (request.user.userType !== 'mobile_admin') throw createHttpError(403, '请使用员工账号')
+    const account = await app.prisma.account.findFirst({ where: { id: request.user.sub, userType: 'mobile_admin', status: 'active' }, select: { roles: true } })
+    const roles = normalizeRoleValues(account?.roles)
+    const permission = request.method === 'GET' ? 'coupon.templates.view' : 'coupon.templates.manage'
+    if (!roles.some(role => role.code === 'pc_admin') || !(await resolveRolePermissions(app.prisma, roles)).includes(permission)) throw createHttpError(403, '无优惠券操作权限')
+  })
+}
+
+function registerCouponHandlers(app: FastifyInstance, authorize: (request: FastifyRequest) => void | Promise<void>) {
+  app.get('/v1/coupons/:id/claims', { preHandler: [app.authenticate] }, async request => {
+    await authorize(request)
+    const { id } = request.params as { id: string }
+    const { page, pageSize } = listCouponsQuerySchema.pick({ page: true, pageSize: true }).parse(request.query)
+    if (!(await findCouponOr404(app, id))) throw createHttpError(404, '优惠券不存在')
+    const where = { couponId: id }
+    const [total, claims] = await Promise.all([app.prisma.userCoupon.count({ where }), app.prisma.userCoupon.findMany({ where, skip: (page - 1) * pageSize, take: pageSize, orderBy: [{ claimedAt: 'desc' }, { id: 'desc' }], select: { id: true, claimedAt: true, usedAt: true, status: true, remainingUnits: true, account: { select: { nickname: true } } } })])
+    return success({ claims, pagination: buildPagination({ page, pageSize, total }) })
+  })
   app.get('/v1/coupons', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+    await authorize(request)
     const query = listCouponsQuerySchema.parse(request.query)
     const where = buildCouponWhere(query)
     const skip = (query.page - 1) * query.pageSize
@@ -316,7 +344,7 @@ export async function registerAdminCouponRoutes(app: FastifyInstance) {
   })
 
   app.get('/v1/coupons/:id', { preHandler: [app.authenticate] }, async (request, reply) => {
-    ensurePcAdminUser(request)
+    await authorize(request)
     const { id } = request.params as { id: string }
     const coupon = await findCouponOr404(app, id)
 
@@ -328,7 +356,7 @@ export async function registerAdminCouponRoutes(app: FastifyInstance) {
   })
 
   app.get('/v1/coupons/:id/operations', { preHandler: [app.authenticate] }, async (request, reply) => {
-    ensurePcAdminUser(request)
+    await authorize(request)
     const { id } = request.params as { id: string }
     const coupon = await findCouponOr404(app, id)
 
@@ -336,11 +364,11 @@ export async function registerAdminCouponRoutes(app: FastifyInstance) {
       return reply.status(404).send({ code: 404, message: '优惠券不存在', data: null })
     }
 
-    return success(await buildCouponOperationSummary(app, coupon))
+    return success(await buildCouponOperationSummary(app.prisma, coupon))
   })
 
   app.post('/v1/coupons', { preHandler: [app.authenticate] }, async request => {
-    ensurePcAdminUser(request)
+    await authorize(request)
     const body = createCouponSchema.parse(request.body)
     if (body.validFrom && body.validTo && new Date(body.validTo) < new Date(body.validFrom)) {
       throw createHttpError(400, '优惠券结束时间不能早于开始时间')
@@ -380,7 +408,7 @@ export async function registerAdminCouponRoutes(app: FastifyInstance) {
   })
 
   app.post('/v1/coupons/:id/copy', { preHandler: [app.authenticate] }, async (request, reply) => {
-    ensurePcAdminUser(request)
+    await authorize(request)
     const { id } = request.params as { id: string }
     const body = copyCouponSchema.parse(request.body ?? {})
     const source = await findCouponOr404(app, id)
@@ -394,6 +422,9 @@ export async function registerAdminCouponRoutes(app: FastifyInstance) {
         id: `coupon_copy_${randomUUID().replaceAll('-', '')}`,
         name: buildCopiedCouponName(source.name),
         type: source.type,
+        couponKind: source.couponKind,
+        unit: source.unit,
+        quantity: source.quantity,
         amount: source.amount,
         minAmount: source.minAmount,
         scope: source.scope,
@@ -441,7 +472,7 @@ export async function registerAdminCouponRoutes(app: FastifyInstance) {
     return success(toCouponPayload(copied))
   })
   app.get('/v1/coupons/:id/preview', { preHandler: [app.authenticate] }, async (request, reply) => {
-    ensurePcAdminUser(request)
+    await authorize(request)
     const { id } = request.params as { id: string }
     const query = previewCouponQuerySchema.parse(request.query)
     const coupon = await findCouponOr404(app, id)
@@ -504,51 +535,25 @@ export async function registerAdminCouponRoutes(app: FastifyInstance) {
     })
   })
 
-  app.patch('/v1/coupons/:id/status', { preHandler: [app.authenticate] }, async (request, reply) => {
-    ensurePcAdminUser(request)
+  app.patch('/v1/coupons/:id/status', { preHandler: [app.authenticate] }, async request => {
+    await authorize(request)
     const { id } = request.params as { id: string }
     const body = updateCouponStatusSchema.parse(request.body)
-    const existing = await app.prisma.coupon.findUnique({
-      where: { id },
-      include: couponInclude
-    })
-
-    if (!existing) {
-      return reply.status(404).send({ code: 404, message: '优惠券不存在', data: null })
-    }
-
-    const updated = await app.prisma.coupon.update({
-      where: { id },
-      data: {
-        status: body.status
-      },
-      include: couponInclude
-    })
-    const operationSummary = await buildCouponOperationSummary(app, updated)
-
-    await createAdminAuditLog(app, {
-      ...getActor(request),
-      module: 'coupon',
-      action: 'coupon.lifecycle.update',
-      targetType: 'coupon',
-      targetId: id,
-      reason: body.reason,
-      before: {
-        status: existing.status
-      },
-      after: {
-        status: updated.status
-      },
-      metadata: {
-        statusText: operationSummary.lifecycle.statusText,
-        nextActions: operationSummary.lifecycle.nextActions
-      }
-    })
-
-    return success({
-      ...toCouponPayload(updated),
-      previousStatus: existing.status,
-      operationSummary
+    return app.prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT id FROM Coupon WHERE id = ${id} FOR UPDATE`
+      const existing = await tx.coupon.findUnique({ where: { id }, select: { status: true } })
+      if (!existing) throw createHttpError(404, '优惠券不存在')
+      if (body.previousStatus && body.previousStatus !== existing.status) throw createHttpError(409, '优惠券状态已变化，请刷新后重试')
+      const transitions: Record<string, string> = { pending: 'submit', active: 'publish', inactive: 'pause', paused: 'pause', archived: 'archive', voided: 'void' }
+      if (!getCouponNextActions(existing.status).includes(transitions[body.status])) throw createHttpError(409, '当前状态不支持此操作')
+      const updated = await tx.coupon.update({ where: { id }, data: { status: body.status }, include: couponInclude })
+      const operationSummary = await buildCouponOperationSummary(tx, updated)
+      await tx.adminAuditLog.create({ data: {
+        ...getActor(request), module: 'coupon', action: 'coupon.lifecycle.update', targetType: 'coupon', targetId: id,
+        reason: body.reason, before: { status: existing.status }, after: { status: updated.status },
+        metadata: { statusText: operationSummary.lifecycle.statusText, nextActions: operationSummary.lifecycle.nextActions }
+      } })
+      return success({ ...toCouponPayload(updated), previousStatus: existing.status, operationSummary })
     })
   })
 }

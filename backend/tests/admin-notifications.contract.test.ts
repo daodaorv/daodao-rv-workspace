@@ -94,6 +94,27 @@ afterAll(async () => {
 })
 
 describe('admin notifications contract', () => {
+  it('微信平台员工预览模板后能从 PC 回读，撤权后旧凭证无法读取或发送', async () => {
+    const role = { id: 1, code: 'pc_admin', name: '平台管理员', type: 'admin' }
+    const employee = await prisma.account.create({ data: { phone: '13900174621', passwordHash: 'disabled', nickname: '通知中心测试', userType: 'mobile_admin', roles: [role] } })
+    const base = '/api/ops/v1/notifications'
+    try {
+      const token = app.jwt.sign({ sub: employee.id, phone: employee.phone, userType: 'mobile_admin', roles: [role] })
+      const headers = { authorization: `Bearer ${token}` }
+      const response = await app.inject({ method: 'POST', url: base + '/templates', headers, payload: { id: TEST_TEMPLATE_ID, name: '微信模板', code: 'mobile_notice_fixture', type: 'general', title: '提醒', content: '请核对通知', reason: '隔离验收' } })
+      expect(response.statusCode, response.body).toBe(200)
+      const preview = await app.inject({ method: 'POST', url: `${base}/templates/${TEST_TEMPLATE_ID}/preview`, headers, payload: { variables: {} } })
+      expect(preview.json().data.rendered.content).toBe('请核对通知')
+      const pc = await app.inject({ url: '/api/admin/v1/notifications/templates', headers: { authorization: `Bearer ${adminToken}` } })
+      expect(pc.json().data.templates).toEqual(expect.arrayContaining([expect.objectContaining({ id: TEST_TEMPLATE_ID, name: '微信模板' })]))
+      await prisma.account.update({ where: { id: employee.id }, data: { roles: [] } })
+      expect((await app.inject({ url: base + '/messages', headers })).statusCode).toBe(403)
+      expect((await app.inject({ method: 'POST', url: base + '/messages/send', headers, payload: {} })).statusCode).toBe(403)
+    } finally {
+      await prisma.account.delete({ where: { id: employee.id } })
+    }
+  })
+
   it('rejects unauthenticated and non-pc-admin access', async () => {
     const unauthenticated = await app.inject({
       method: 'GET',
@@ -251,6 +272,11 @@ describe('admin notifications contract', () => {
         status: 'sent'
       }
     })
+
+    const sentId = sendResponse.json().data.id
+    const duplicate = await app.inject({ method: 'POST', url: `/api/admin/v1/notifications/messages/${sentId}/retry`, headers: { authorization: `Bearer ${adminToken}` }, payload: { reason: '核对已送达通知' } })
+    expect(duplicate.statusCode).toBe(409)
+    expect(await prisma.adminAuditLog.count({ where: { action: 'notifications.message.retry', targetId: sentId } })).toBe(0)
 
     const listResponse = await app.inject({
       method: 'GET',

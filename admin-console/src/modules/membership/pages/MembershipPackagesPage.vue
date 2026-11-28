@@ -393,8 +393,8 @@
           <el-input v-model="newRefundOrderNo" placeholder="MB202605100001" />
         </el-form-item>
         <el-form-item label="退款金额">
-          <el-input-number v-model="newRefundAmount" :min="1" />
-          <small class="muted">金额单位沿用后端会员订单契约</small>
+          <el-input-number v-model="newRefundAmount" :min="0.01" :precision="2" />
+          <small class="muted">金额单位为元，以原支付凭证为准</small>
         </el-form-item>
         <el-form-item label="退款原因">
           <el-input v-model="newRefundReason" type="textarea" :rows="3" />
@@ -990,8 +990,8 @@ async function submitMembershipRefund() {
     ElMessage.warning('请输入会员订单号')
     return
   }
-  if (!Number.isInteger(newRefundAmount.value) || newRefundAmount.value <= 0) {
-    ElMessage.warning('请输入正整数退款金额')
+  if (!Number.isFinite(newRefundAmount.value) || newRefundAmount.value <= 0) {
+    ElMessage.warning('请输入大于零的退款金额')
     return
   }
   if (!newRefundReason.value.trim()) {

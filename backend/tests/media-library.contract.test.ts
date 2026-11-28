@@ -13,7 +13,7 @@ beforeAll(async () => {
   await app.ready()
   const role = await prisma.adminRolePermission.findUnique({ where: { roleCode: 'pc_admin' } })
   originalPermissions = role?.permissions ?? null
-  const permissions = Array.isArray(role?.permissions) ? [...role.permissions, 'content.page_decoration.manage'] : ['content.page_decoration.manage']
+  const permissions = Array.isArray(role?.permissions) ? [...role.permissions, 'content.page_decoration.manage', 'system.settings.manage'] : ['content.page_decoration.manage', 'system.settings.manage']
   await prisma.adminRolePermission.upsert({ where: { roleCode: 'pc_admin' }, update: { permissions }, create: { roleCode: 'pc_admin', roleName: 'PC管理员', roleType: 'admin', permissions } })
   const login = await app.inject({ method: 'POST', url: '/api/v1/auth/login', payload: { phone: '13900000000', password: 'Passw0rd!' } })
   expect(login.statusCode).toBe(200)
@@ -23,6 +23,65 @@ beforeAll(async () => {
 afterAll(async () => { await prisma.adminRolePermission.update({ where: { roleCode: 'pc_admin' }, data: { permissions: originalPermissions as any } }).catch(() => undefined); await app.close() })
 
 describe('media library API contract', () => {
+  it('微信批量上传单项保留相对目录、PC 回读文件夹与索引，撤权后旧会话不能删除或清理', async () => {
+    const role = { id: 2, code: 'pc_admin', name: '平台管理员', type: 'admin' }
+    const staff = await prisma.account.create({ data: { phone: '13900174869', passwordHash: 'disabled', nickname: '媒体员工', userType: 'mobile_admin', roles: [role] } })
+    const base = '/api/ops/v1/media-library'
+    const headers = { authorization: 'Bearer ' + app.jwt.sign({ sub: staff.id, phone: staff.phone, userType: 'mobile_admin', roles: [role] }) }
+    const name = '微信媒体测试目录'
+    let assetId = '', folderId = ''
+    try {
+      const folder = await app.inject({ method: 'POST', url: base + '/folders', headers, payload: { name } })
+      expect(folder.statusCode, folder.body).toBe(200)
+      folderId = folder.json().data.id
+      const payload = Buffer.concat([Buffer.from('--media-test\r\nContent-Disposition: form-data; name="relativePath"\r\n\r\nfolder/asset.jpg\r\n--media-test\r\nContent-Disposition: form-data; name="file"; filename="asset.jpg"\r\nContent-Type: image/jpeg\r\n\r\n'), Buffer.from([255,216,255,217]), Buffer.from('\r\n--media-test--\r\n')])
+      const response = await app.inject({ method: 'POST', url: base + '/assets/upload', headers: { ...headers, 'content-type': 'multipart/form-data; boundary=media-test' }, payload })
+      expect(response.statusCode, response.body).toBe(200)
+      assetId = response.json().data.id
+      const moved = await app.inject({ method: 'PATCH', url: base + '/assets/' + assetId + '/folder', headers, payload: { folderId } })
+      expect(moved.json().data).toMatchObject({ relativePath: 'folder/asset.jpg', folderId })
+      const pc = await app.inject({ url: '/api/admin/v1/media-library/directories?prefix=folder', headers: { authorization: 'Bearer ' + adminToken } })
+      expect(pc.json().data.items).toEqual(expect.arrayContaining([expect.objectContaining({ id: assetId, folderId })]))
+      await prisma.account.update({ where: { id: staff.id }, data: { roles: [{ id: 7, code: 'content_admin', name: '内容运营', type: 'admin' }] } })
+      expect((await app.inject({ url: base + '/assets?visibility=private', headers })).statusCode).toBe(403)
+      expect((await app.inject({ url: base + '/promotions', headers })).statusCode).toBe(403)
+      await prisma.account.update({ where: { id: staff.id }, data: { roles: [] } })
+      expect((await app.inject({ method: 'DELETE', url: base + '/assets/' + assetId, headers })).statusCode).toBe(403)
+      expect((await app.inject({ method: 'POST', url: base + '/cleanup', headers, payload: { dryRun: false } })).statusCode).toBe(403)
+    } finally {
+      if (assetId) await prisma.fileAsset.deleteMany({ where: { id: assetId } })
+      if (folderId) await prisma.mediaAssetFolder.deleteMany({ where: { id: folderId } })
+      await prisma.account.delete({ where: { id: staff.id } })
+    }
+  })
+
+  it('微信对象存储配置写入保护原密钥、脱敏回读、校验版本及系统权限', async () => {
+    const previous = await prisma.systemConfig.findUnique({ where: { category: 'oss' } })
+    const role = { id: 2, code: 'pc_admin', name: '平台管理员', type: 'admin' }
+    const staff = await prisma.account.create({ data: { phone: '13900174873', passwordHash: 'disabled', nickname: '存储配置员工', userType: 'mobile_admin', roles: [role] } })
+    const path = '/api/ops/v1/system/settings/oss'
+    const headers = { authorization: 'Bearer ' + app.jwt.sign({ sub: staff.id, phone: staff.phone, userType: 'mobile_admin', roles: [role] }) }
+    try {
+      const before = (await app.inject({ url: path, headers })).json().data
+      const config = { ...before.config, enabled: false, accessKeySecret: 'isolated-storage-fixture' }
+      const change = { method: 'PUT' as const, url: path, headers, payload: { config, reason: '隔离存储权限验证', updatedAt: before.updatedAt } }
+      const response = await app.inject(change)
+      expect(response.statusCode, response.body).toBe(200)
+      expect(response.body).not.toContain(config.accessKeySecret)
+      expect(response.json().data.config.accessKeySecret).toBe('[REDACTED]')
+      expect((await app.inject(change)).statusCode).toBe(409)
+      const second = await app.inject({ ...change, payload: { ...change.payload, config: response.json().data.config, updatedAt: response.json().data.updatedAt } })
+      expect(second.statusCode).toBe(200)
+      expect((await prisma.systemConfig.findUniqueOrThrow({ where: { category: 'oss' } })).value).toMatchObject({ accessKeySecret: config.accessKeySecret })
+      await prisma.account.update({ where: { id: staff.id }, data: { roles: [] } })
+      expect((await app.inject({ url: path, headers })).statusCode).toBe(403)
+    } finally {
+      if (previous) await prisma.systemConfig.update({ where: { category: 'oss' }, data: { value: previous.value as any, updatedById: previous.updatedById, updatedAt: previous.updatedAt } })
+      else await prisma.systemConfig.deleteMany({ where: { category: 'oss' } })
+      await prisma.account.delete({ where: { id: staff.id } })
+    }
+  })
+
   it('lists local assets and exposes OSS configuration state', async () => {
     const headers = { authorization: `Bearer ${adminToken}` }
     const assets = await app.inject({ method: 'GET', url: '/api/admin/v1/media-library/assets?page=1&pageSize=10', headers })

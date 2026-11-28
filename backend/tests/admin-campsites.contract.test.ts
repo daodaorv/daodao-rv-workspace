@@ -1,4 +1,9 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { applyWalletCampsiteBookingPayment } from '../src/services/wallet-service.js'
+import { creditWalletFunding, FUNDING_TYPES } from '../src/services/wallet-funding-service.js'
+import { createFinancialPosting } from '../src/services/financial-posting-service.js'
+import * as gateway from '../src/services/online-payment-gateway.js'
+import { settleCampsiteRefund } from '../src/services/campsite-refund-service.js'
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
 
@@ -159,11 +164,79 @@ afterEach(async () => {
 })
 
 afterAll(async () => {
-  await resetCampsiteFixture()
-  await app.close()
+  try {
+    await resetCampsiteFixture()
+    const accounts = await prisma.account.findMany({
+      where: { phone: { in: ['13890008861', '13890008862', '13890008863'] } },
+      select: { id: true }
+    })
+    const accountId = { in: accounts.map(account => account.id) }
+    await prisma.inviteRewardRecovery.deleteMany({ where: { rewardLedger: { invitedAccountId: accountId } } })
+    await prisma.inviteRewardLedger.deleteMany({ where: { invitedAccountId: accountId } })
+    await prisma.financialPostingLedger.deleteMany({ where: { accountId } })
+    await prisma.walletTransaction.deleteMany({ where: { accountId } })
+    await prisma.walletFundingMovement.deleteMany({ where: { accountId } })
+    await prisma.walletFundingLot.deleteMany({ where: { accountId } })
+    await prisma.account.deleteMany({ where: { id: accountId } })
+  } finally {
+    await app.close()
+  }
 })
 
 describe('admin campsites contract', () => {
+  it('微信新增营地及营位后 PC 读取同一责任门店、库存与价格', async () => {
+    const role = { id: 2, code: 'pc_admin', name: '平台管理员', type: 'admin' }
+    const staff = await prisma.account.create({ data: { phone: '13900174568', passwordHash: 'disabled', nickname: '营地资源员工', userType: 'mobile_admin', roles: [role] } })
+    const id = 'mobile_campsite_test_fixture'
+    try {
+      const headers = { authorization: 'Bearer ' + app.jwt.sign({ sub: staff.id, phone: staff.phone, userType: 'mobile_admin', roles: [role] }) }
+      const base = '/api/ops/v1/campsites'
+      const options = await app.inject({ url: base + '/store-options', headers })
+      const responsibleStoreId = options.json().data[0].id
+      const form = { id, name: '隔离营地', type: '湖畔', address: '湖边路', latitude: 31, longitude: 121, coverImage: 'https://example.com/camp.jpg', minPrice: 200, description: '营地说明' }
+      expect((await app.inject({ method: 'POST', url: base, headers, payload: form })).statusCode).toBe(400)
+      expect((await app.inject({ method: 'POST', url: base, headers, payload: { ...form, responsibleStoreId } })).statusCode).toBe(200)
+      const site = await app.inject({ method: 'POST', url: base + '/' + id + '/site-types', headers, payload: { name: '标准营位', description: '临湖', area: 25, capacity: 2, price: 220, totalStock: 4 } })
+      expect(site.statusCode, site.body).toBe(200)
+      const pc = await app.inject({ url: '/api/admin/v1/campsites/' + id, headers: { authorization: 'Bearer ' + adminToken } })
+      expect(pc.json().data).toMatchObject({ responsibleStoreId, siteTypes: [{ id: site.json().data.id, totalStock: 4, price: 220 }] })
+    } finally {
+      await prisma.campsite.deleteMany({ where: { id } })
+      await prisma.account.delete({ where: { id: staff.id } })
+    }
+  })
+
+  it('按责任门店过滤预订，重复确认只写一次审计，撤权阻止旧会话', async () => {
+    const stores = await prisma.store.findMany({ where: { status: 'active' }, select: { id: true }, take: 2 })
+    const role = { id: 95, code: 'campsite_fixture_staff', name: '营地工作人员', type: 'admin' }
+    await prisma.adminRolePermission.create({ data: { roleCode: role.code, roleName: role.name, permissions: ['campsite.bookings.view', 'campsite.bookings.operate'] } })
+    const staff = await prisma.account.create({ data: { phone: '13900174569', passwordHash: 'disabled', nickname: '营地员工', userType: 'mobile_admin', roles: [role], adminStoreId: stores[1].id } })
+    const prior = await prisma.campsite.findUniqueOrThrow({ where: { id: CAMPSITE_ID } })
+    try {
+      const booking = await seedPaidCampsiteBooking()
+      const pc = { authorization: 'Bearer ' + adminToken }
+      const binding = await app.inject({ method: 'PATCH', url: '/api/admin/v1/campsites/' + CAMPSITE_ID, headers: pc, payload: { responsibleStoreId: stores[0].id } })
+      expect(binding.json().data.responsibleStoreId).toBe(stores[0].id)
+      const headers = { authorization: 'Bearer ' + app.jwt.sign({ sub: staff.id, phone: staff.phone, userType: 'mobile_admin', roles: [role] }) }
+      const base = '/api/ops/v1/campsites/bookings'
+      const list = () => app.inject({ url: base + '?campsiteId=' + CAMPSITE_ID, headers })
+      const step = (status: string) => app.inject({ method: 'PATCH', url: base + '/' + booking.orderNo + '/status', headers, payload: { status } })
+      expect((await list()).json().data.bookings).toHaveLength(0)
+      expect((await step('confirmed')).statusCode).toBe(404)
+      await prisma.account.update({ where: { id: staff.id }, data: { adminStoreId: stores[0].id } })
+      expect((await list()).json().data.bookings.map((item: { orderNo: string }) => item.orderNo)).toContain(booking.orderNo)
+      expect((await Promise.all([step('confirmed'), step('confirmed')])).map(item => item.statusCode).sort()).toEqual([200, 409])
+      expect(await prisma.adminAuditLog.count({ where: { actorId: staff.id, targetId: booking.id } })).toBe(1)
+      expect((await step('checked_in')).statusCode).toBe(200)
+      expect((await step('checked_out')).statusCode).toBe(200)
+      await prisma.account.update({ where: { id: staff.id }, data: { roles: [] } })
+      expect((await list()).statusCode).toBe(403)
+    } finally {
+      await prisma.campsite.update({ where: { id: CAMPSITE_ID }, data: { responsibleStoreId: prior.responsibleStoreId } })
+      await prisma.account.delete({ where: { id: staff.id } })
+      await prisma.adminRolePermission.delete({ where: { roleCode: role.code } })
+    }
+  })
   it('rejects video uploads to campsite image fields before OSS persistence', async () => {
     const response = await app.inject({
       method: 'POST', url: `/api/admin/v1/campsites/${CAMPSITE_ID}/images/upload`,
@@ -415,6 +488,61 @@ describe('admin campsites contract', () => {
     })
   })
 
+  it('reserves against the successful payment, rejects differing replays and restores the original wallet lots once', async () => {
+    const booking = await seedPaidCampsiteBooking()
+    const account = await prisma.account.create({ data: { phone: '13890008861', roles: [], nickname: '营地退款核验', userType: 'customer', passwordHash: 'unused' } })
+    const payment = await prisma.campsiteBookingPayment.findUniqueOrThrow({ where: { paymentNo: REFUND_PAYMENT_NO } })
+    const lots = await prisma.$transaction(async tx => {
+      await tx.campsiteBooking.update({ where: { id: booking.id }, data: { accountId: account.id, actualAmount: 1000 } })
+      const first = await creditWalletFunding(tx, { accountId: account.id, amount: 600, sourceType: 'test', sourceId: account.id, fundingType: FUNDING_TYPES.PRINCIPAL, description: '测试本金' })
+      const second = await creditWalletFunding(tx, { accountId: account.id, amount: 400, sourceType: 'test', sourceId: account.id, fundingType: FUNDING_TYPES.COMMISSION, description: '测试分润' })
+      const receipt = await applyWalletCampsiteBookingPayment(tx, { accountId: account.id, bookingId: booking.id, orderNo: booking.orderNo, amount: 1000 })
+      await tx.campsiteBookingPayment.update({ where: { id: payment.id }, data: { amount: 1000, paymentParams: { walletTransactionId: receipt.walletTransactionId, allocations: receipt.allocations } } })
+      return [first.id, second.id]
+    })
+    const headers = { authorization: 'Bearer ' + adminToken }
+    const apply = (amount: number, requestKey: string) => app.inject({ method: 'POST', url: '/api/admin/v1/campsites/bookings/' + booking.orderNo + '/refunds', headers, payload: { amount, requestKey, reason: '原路退回' } })
+    const [first, next] = await Promise.all([apply(7, 'campsite-replay-wallet1'), apply(7, 'campsite-replay-wallet2')])
+    expect([first.statusCode, next.statusCode].sort()).toEqual([200, 400])
+    const key = first.statusCode === 200 ? 'campsite-replay-wallet1' : 'campsite-replay-wallet2'
+    const refundNo = (first.statusCode === 200 ? first : next).json().data.refundNo
+    expect((await apply(7, key)).json().data.refundNo).toBe(refundNo)
+    expect((await apply(6, key)).statusCode).toBe(409)
+    const review = () => app.inject({ method: 'PATCH', url: '/api/admin/v1/campsites/refunds/' + refundNo + '/review', headers, payload: { action: 'approve' } })
+    expect((await review()).json().data.status).toBe('succeeded')
+    expect((await review()).json().data.status).toBe('succeeded')
+    expect(await prisma.account.findUnique({ where: { id: account.id } })).toMatchObject({ balance: 700 })
+    expect(await prisma.walletFundingLot.findUnique({ where: { id: lots[0] } })).toMatchObject({ remainingAmount: 600, refundableAmount: 600 })
+    expect(await prisma.walletFundingLot.findUnique({ where: { id: lots[1] } })).toMatchObject({ remainingAmount: 100, withdrawableAmount: 100 })
+    expect(await prisma.walletTransaction.count({ where: { accountId: account.id, relatedType: 'campsite_refund' } })).toBe(1)
+  })
+
+  it('settles only a matching confirmed channel refund and handles repeated channel notifications', async () => {
+    const original = await seedPaidCampsiteBooking()
+    const customer = await prisma.account.create({ data: { phone: '13890008862', roles: [], nickname: '营地渠道退款游客', userType: 'customer', passwordHash: 'unused' } })
+    const inviter = await prisma.account.create({ data: { phone: '13890008863', roles: [], nickname: '营地邀请人', userType: 'customer', passwordHash: 'unused' } })
+    const booking = await prisma.campsiteBooking.update({ where: { id: original.id }, data: { accountId: customer.id } })
+    const ledger = await prisma.inviteRewardLedger.create({ data: { inviterAccountId: inviter.id, invitedAccountId: customer.id, rewardAmount: 10000, rewardStatus: 'granted', rewardSource: 'first_order_completed', rewardType: 'cash', orderId: booking.id, orderNo: booking.orderNo, settledAt: new Date() } })
+    const payment = await prisma.campsiteBookingPayment.update({ where: { paymentNo: REFUND_PAYMENT_NO }, data: { paymentMethod: 'wechat', paymentParams: { mode: 'online', transactionId: 'campsite-receipt-fixture' } } })
+    await prisma.$transaction(tx => createFinancialPosting(tx, { postingType: 'online_payment', direction: 'inbound', amount: payment.amount, accountId: booking.accountId, orderNo: booking.orderNo, relatedType: 'campsite_payment', relatedId: payment.id, channel: 'wechat', channelTransactionNo: 'campsite-receipt-fixture', idempotencyKey: 'online_payment:wechat:campsite-receipt-fixture', description: '隔离渠道凭证' }))
+    const send = vi.spyOn(gateway, 'submitOnlineRefund').mockResolvedValue({ provider: 'wechat', channelRefundNo: 'refund-fixture', status: 'PROCESSING' })
+    try {
+      const headers = { authorization: 'Bearer ' + adminToken }
+      const created = await app.inject({ method: 'POST', url: '/api/admin/v1/campsites/bookings/' + booking.orderNo + '/refunds', headers, payload: { amount: 5, requestKey: 'campsite-replay-channel', reason: '模拟渠道退款' } })
+      const refundNo = created.json().data.refundNo
+      const reviewed = await app.inject({ method: 'PATCH', url: '/api/admin/v1/campsites/refunds/' + refundNo + '/review', headers, payload: { action: 'approve' } })
+      expect(reviewed.json().data.status).toBe('processing')
+      expect(await prisma.inviteRewardRecovery.count({ where: { rewardLedgerId: ledger.id } })).toBe(0)
+      expect(send).toHaveBeenCalledWith(expect.objectContaining({ refundNo, paymentNo: payment.paymentNo, amount: 500, totalAmount: payment.amount }))
+      const notice = { provider: 'wechat' as const, refundNo, paymentNo: payment.paymentNo, channelRefundNo: 'refund-fixture', amount: 500, totalAmount: payment.amount, status: 'SUCCESS' as const }
+      await expect(settleCampsiteRefund({ ...notice, amount: 501 })).rejects.toThrow('不匹配')
+      await expect(settleCampsiteRefund(notice)).resolves.toMatchObject({ status: 'succeeded' })
+      await expect(settleCampsiteRefund(notice)).resolves.toMatchObject({ status: 'succeeded' })
+      expect(await prisma.financialPostingLedger.count({ where: { relatedType: 'campsite_refund', channelTransactionNo: 'refund-fixture' } })).toBe(1)
+      expect(await prisma.inviteRewardRecovery.findMany({ where: { rewardLedgerId: ledger.id } })).toMatchObject([{ orderType: 'campsite', refundReference: refundNo, refundAmountCents: 500, recoverableAmountCents: 151 }])
+    } finally { send.mockRestore() }
+  })
+
   it('creates and reviews campsite booking refunds for paid orders', async () => {
     await seedPaidCampsiteBooking()
 
@@ -423,6 +551,7 @@ describe('admin campsites contract', () => {
       url: `/api/admin/v1/campsites/bookings/${REFUND_BOOKING_ORDER_NO}/refunds`,
       headers: { authorization: `Bearer ${adminToken}` },
       payload: {
+        requestKey: 'campsite-contract-refund',
         amount: 120,
         reason: '用户因天气原因申请部分退款'
       }
@@ -442,23 +571,25 @@ describe('admin campsites contract', () => {
     })
 
     const refundNo = createResponse.json().data.refundNo as string
-    const approveResponse = await app.inject({
+    const missingReceipt = await app.inject({ method: 'PATCH', url: '/api/admin/v1/campsites/refunds/' + refundNo + '/review', headers: { authorization: 'Bearer ' + adminToken }, payload: { action: 'approve' } })
+    expect(missingReceipt.statusCode).toBe(409)
+    const rejectResponse = await app.inject({
       method: 'PATCH',
       url: `/api/admin/v1/campsites/refunds/${refundNo}/review`,
       headers: { authorization: `Bearer ${adminToken}` },
       payload: {
-        action: 'approve',
-        remark: '同意退款'
+        action: 'reject',
+        remark: '原付款凭证不足'
       }
     })
 
-    expect(approveResponse.statusCode).toBe(200)
-    expect(approveResponse.json()).toMatchObject({
+    expect(rejectResponse.statusCode).toBe(200)
+    expect(rejectResponse.json()).toMatchObject({
       code: 0,
       data: {
         refundNo,
-        status: 'succeeded',
-        reviewRemark: '同意退款',
+        status: 'rejected',
+        reviewRemark: '原付款凭证不足',
         reviewedAt: expect.any(String)
       }
     })
@@ -472,7 +603,7 @@ describe('admin campsites contract', () => {
       orderBy: { createdAt: 'asc' }
     })).resolves.toEqual([
       expect.objectContaining({ action: 'campsite.refund.create', targetType: 'campsite_refund', reason: '用户因天气原因申请部分退款' }),
-      expect.objectContaining({ action: 'campsite.refund.review', targetType: 'campsite_refund', reason: '同意退款' })
+      expect.objectContaining({ action: 'campsite.refund.review', targetType: 'campsite_refund', reason: '原付款凭证不足' })
     ])
 
     const duplicateResponse = await app.inject({
@@ -480,7 +611,7 @@ describe('admin campsites contract', () => {
       url: `/api/admin/v1/campsites/refunds/${refundNo}/review`,
       headers: { authorization: `Bearer ${adminToken}` },
       payload: {
-        action: 'reject',
+        action: 'approve',
         remark: '重复审核'
       }
     })

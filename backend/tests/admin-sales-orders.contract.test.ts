@@ -1,4 +1,5 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+vi.mock('../src/services/oss-config-service.js', () => import('./fixtures/oss-config-mock.js'))
 import { createApp } from '../src/app.js'
 import { randomUUID } from 'node:crypto'
 import { releaseExpiredSalesReservations } from '../src/services/mall-reservation-worker.js'
@@ -26,6 +27,194 @@ beforeAll(async () => {
 afterAll(async () => { if (orderId) { const settlements = await app.prisma.supplierSettlement.findMany({ where: { sourceId: { startsWith: orderId } }, select: { id: true } }); await app.prisma.supplierSettlementCredit.deleteMany({ where: { settlementId: { in: settlements.map(item => item.id) } } }); await app.prisma.commissionAdjustment.deleteMany({ where: { orderId } }); await app.prisma.commissionAllocation.deleteMany({ where: { orderId } }); await app.prisma.supplierSettlement.deleteMany({ where: { sourceId: { startsWith: orderId } } }); await app.prisma.salesTransactionFinancialEvent.deleteMany({ where: { orderId } }); await app.prisma.salesTransactionOrder.delete({ where: { id: orderId } }).catch(() => undefined) }; if (commissionPlanId) await app.prisma.commissionPlan.delete({ where: { id: commissionPlanId } }).catch(() => undefined); if (saleVehicleId) await app.prisma.vehicle.deleteMany({ where: { id: saleVehicleId } }); await app?.close() })
 
 describe('sales transaction orders', () => {
+  it('uploads and registers mobile transfer proof, then completes delivery with one cross-client write', async () => {
+    const roles = [{ id: 2, code: 'pc_admin', type: 'admin', name: '平台管理员' }]
+    const staff = await app.prisma.account.create({ data: { phone: `sales-transfer-${randomUUID()}`, passwordHash: 'unused', nickname: '微信销售交付员工', roles, userType: 'mobile_admin' } })
+    const order = await app.prisma.salesTransactionOrder.create({ data: { orderNo: `TRANSFER-MOBILE-${randomUUID()}`, businessType: 'used_vehicle_sale', buyerAccountId, status: 'paid', resourceSnapshot: {}, feeSnapshot: [], totalAmountCents: 10000, paidAmountCents: 10000, createdById: 'test' } })
+    const headers = { authorization: `Bearer ${app.jwt.sign({ sub: staff.id, phone: staff.phone, userType: 'mobile_admin', roles })}` }
+    const base = `/api/ops/v1/sales-orders/${order.id}`
+    const pcBase = `/api/admin/v1/sales-orders/${order.id}`
+    const pc = { authorization: `Bearer ${token}` }
+    try {
+      const delivery = (mobile: boolean) => app.inject({ method: 'POST', url: `${mobile ? base : pcBase}/delivery`, headers: mobile ? headers : pc, payload: { reference: 'HANDOFF-123' } })
+      expect((await delivery(true)).statusCode).toBe(409)
+      const boundary = 'sale-proof-boundary'
+      const data = Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="transfer.pdf"\r\nContent-Type: application/pdf\r\n\r\n%PDF-1.4\nproof\n%%EOF\r\n--${boundary}--\r\n`)
+      const upload = await app.inject({ method: 'POST', url: `${base}/transfer-evidence/upload`, headers: { ...headers, 'content-type': `multipart/form-data; boundary=${boundary}` }, payload: data })
+      expect(upload.statusCode, upload.body).toBe(200)
+      const assetId = upload.json().data.assetId
+      const registered = await app.inject({ method: 'POST', url: `${base}/transfer-evidence`, headers, payload: { reference: 'TRANSFER-123', assetIds: [assetId], transferredAt: new Date().toISOString(), remark: '过户凭证已核对' } })
+      expect(registered.statusCode, registered.body).toBe(200)
+      const delivered = await Promise.all([delivery(true), delivery(false)])
+      expect(delivered.map(result => result.statusCode).sort(), delivered.map(result => result.body).join('\n')).toEqual([200, 409])
+      const complete = await app.inject({ method: 'POST', url: `${base}/complete`, headers, payload: { reference: 'COMPLETE-123' } })
+      expect(complete.statusCode, complete.body).toBe(200)
+      expect(complete.json().data).toMatchObject({ id: order.id, status: 'completed' })
+      expect(complete.json().data).not.toHaveProperty('buyerAccountId')
+      expect(await app.prisma.salesTransactionFinancialEvent.count({ where: { orderId: order.id } })).toBe(3)
+    } finally {
+      await app.prisma.adminAuditLog.deleteMany({ where: { targetId: order.id } })
+      await app.prisma.salesTransactionFinancialEvent.deleteMany({ where: { orderId: order.id } })
+      await app.prisma.fileAsset.deleteMany({ where: { kind: `mall-transfer-${order.id}` } })
+      await app.prisma.salesTransactionOrder.delete({ where: { id: order.id } })
+      await app.prisma.account.delete({ where: { id: staff.id } })
+    }
+  })
+
+  it('registers one receipt across PC and mobile, and serializes distinct refund references against the remaining amount', async () => {
+    const roles = [{ id: 2, code: 'pc_admin', type: 'admin', name: '平台管理员' }]
+    const staff = await app.prisma.account.create({ data: { phone: `sales-receipts-${randomUUID()}`, passwordHash: 'unused', nickname: '微信销售收退款员工', roles, userType: 'mobile_admin' } })
+    const order = await app.prisma.salesTransactionOrder.create({ data: { orderNo: `RECEIPTS-${randomUUID()}`, businessType: 'used_vehicle_sale', buyerAccountId, status: 'pending_payment', resourceSnapshot: {}, feeSnapshot: [], totalAmountCents: 10000, createdById: 'test' } })
+    const headers = { authorization: `Bearer ${app.jwt.sign({ sub: staff.id, phone: staff.phone, userType: 'mobile_admin', roles })}` }
+    const base = `/api/ops/v1/sales-orders/${order.id}`
+    const record = (kind: 'payment' | 'refund', mobile: boolean, reference: string, amountCents: number) => app.inject({ method: 'POST', url: mobile ? `${base}/${kind}` : `/api/admin/v1/sales-orders/${order.id}/${kind}`, headers: mobile ? headers : { authorization: `Bearer ${token}` }, payload: { reference, amountCents, evidence: { source: 'isolated_test' } } })
+    try {
+      const payments = await Promise.all([record('payment', true, 'BANK-PAY-01', 10000), record('payment', false, 'BANK-PAY-01', 10000)])
+      expect(payments.map(response => response.statusCode).sort(), payments.map(response => response.body).join('\n')).toEqual([200, 409])
+      expect((await record('payment', true, 'BANK-PAY-01', 10000)).statusCode).toBe(409)
+      const refunds = await Promise.all([record('refund', true, 'BANK-REFUND-01', 6000), record('refund', false, 'BANK-REFUND-02', 6000)])
+      expect(refunds.map(response => response.statusCode).sort(), refunds.map(response => response.body).join('\n')).toEqual([200, 400])
+      const finalRefund = await record('refund', true, 'BANK-REFUND-FINAL', 4000)
+      expect(finalRefund.statusCode, finalRefund.body).toBe(200)
+      expect(finalRefund.json().data).toMatchObject({ paidAmountCents: 10000, refundedAmountCents: 10000, status: 'refunded' })
+      expect(finalRefund.json().data).not.toHaveProperty('buyerAccountId')
+      expect((await record('refund', false, 'BANK-REFUND-FINAL', 4000)).statusCode).toBe(409)
+      const history = await app.inject({ url: `${base}/financial-events`, headers })
+      expect(history.statusCode, history.body).toBe(200)
+      const events = history.json().data.items
+      expect(events).toHaveLength(3)
+      expect(events.find((item: { reference: string }) => item.reference === 'BANK-REFUND-FINAL')).toMatchObject({ eventType: 'refund', amountCents: 4000 })
+      expect(events[0]).not.toHaveProperty('evidence')
+      expect(await app.prisma.adminAuditLog.count({ where: { targetId: order.id, action: { in: ['sales_order.payment.record', 'sales_order.refund.record'] } } })).toBe(3)
+      await app.prisma.account.update({ where: { id: staff.id }, data: { status: 'inactive' } })
+      expect((await app.inject({ url: `${base}/financial-events`, headers })).statusCode).toBe(403)
+      expect((await record('refund', true, 'BANK-REFUND-DENIED', 1)).statusCode).toBe(403)
+    } finally {
+      await app.prisma.adminAuditLog.deleteMany({ where: { targetId: order.id } })
+      await app.prisma.salesTransactionFinancialEvent.deleteMany({ where: { orderId: order.id } })
+      await app.prisma.salesTransactionOrder.delete({ where: { id: order.id } })
+      await app.prisma.account.delete({ where: { id: staff.id } })
+    }
+  })
+
+  it('creates a mobile preorder for a verified buyer and only links a matching real vehicle', async () => {
+    const roles = [{ id: 2, code: 'pc_admin', type: 'admin', name: '平台管理员' }]
+    const staff = await app.prisma.account.create({ data: { phone: `sales-setup-${randomUUID()}`, passwordHash: 'unused', nickname: '微信商城建单员工', roles, userType: 'mobile_admin' } })
+    const profile = await app.prisma.brandModelProfile.create({ data: { brand: '测试品牌', model: `预售核对-${randomUUID()}`, vehicleType: 'motorhome', images: [], features: [] } })
+    const base = '/api/ops/v1/sales-orders'
+    const headers = { authorization: `Bearer ${app.jwt.sign({ sub: staff.id, phone: staff.phone, userType: 'mobile_admin', roles })}` }
+    const createdIds: string[] = []
+    try {
+      const buyer = await app.inject({ method: 'POST', url: `${base}/buyer`, headers, payload: { phone: '13800000000' } })
+      expect(buyer.statusCode, buyer.body).toBe(200)
+      expect(buyer.json().data).toEqual({ id: buyerAccountId, nickname: expect.any(String) })
+      expect((await app.inject({ method: 'POST', url: `${base}/buyer`, headers, payload: { phone: '138000' } })).statusCode).toBe(400)
+      const profiles = await app.inject({ url: `${base}/options?kind=profile&keyword=${encodeURIComponent(profile.model)}`, headers })
+      expect(profiles.json().data.items).toEqual([expect.objectContaining({ id: profile.id })])
+      const payload = { kind: 'profile', selectedId: profile.id, buyerAccountId, amountCents: 20000 }
+      expect((await app.inject({ method: 'POST', url: base, headers, payload: { ...payload, buyerAccountId: staff.id } })).statusCode).toBe(400)
+      const created = await app.inject({ method: 'POST', url: base, headers, payload })
+      expect(created.statusCode, created.body).toBe(200)
+      const order = created.json().data
+      createdIds.push(order.id)
+      expect(order).toMatchObject({ saleMode: 'preorder', vehicleId: null, totalAmountCents: 20000 })
+      expect(order).not.toHaveProperty('buyerAccountId')
+      const link = () => app.inject({ method: 'POST', url: `${base}/${order.id}/vehicle`, headers, payload: { vehicleId: saleVehicleId, reason: '核对实车及车型' } })
+      expect((await link()).statusCode).toBe(400)
+      await app.prisma.vehicle.update({ where: { id: saleVehicleId }, data: { brandModelProfileId: profile.id, businessForms: ['new_vehicle_sale'] } })
+      const candidates = await app.inject({ url: `${base}/options?kind=vehicle&orderId=${order.id}`, headers })
+      expect(candidates.json().data.items).toEqual([expect.objectContaining({ id: saleVehicleId })])
+      const linked = await Promise.all([link(), link()])
+      for (const response of linked) {
+        expect(response.statusCode, response.body).toBe(200)
+        expect(response.json().data).toMatchObject({ vehicleId: saleVehicleId })
+        expect(response.json().data).not.toHaveProperty('resourceSnapshot')
+      }
+      const audit = await app.prisma.adminAuditLog.findMany({ where: { targetId: order.id }, select: { action: true } })
+      expect(audit.map(item => item.action).sort()).toEqual(['sales_order.create', 'sales_order.preorder.vehicle.link'])
+    } finally {
+      await app.prisma.adminAuditLog.deleteMany({ where: { targetId: { in: createdIds } } })
+      await app.prisma.salesTransactionOrder.deleteMany({ where: { id: { in: createdIds } } })
+      await app.prisma.vehicle.update({ where: { id: saleVehicleId }, data: { brandModelProfileId: null, businessForms: ['used_vehicle_sale'] } })
+      await app.prisma.brandModelProfile.delete({ where: { id: profile.id } })
+      await app.prisma.account.delete({ where: { id: staff.id } })
+    }
+  })
+
+  it('accepts a published listing quote once and rejects stale mobile checkout data', async () => {
+    const roles = [{ id: 2, code: 'pc_admin', type: 'admin', name: '平台管理员' }]
+    const staff = await app.prisma.account.create({ data: { phone: `sales-listing-${randomUUID()}`, passwordHash: 'unused', nickname: '微信商城签单员工', roles, userType: 'mobile_admin' } })
+    const listing = await app.prisma.salesListing.create({ data: { listingType: 'used', title: `已发布现车-${randomUUID()}`, status: 'published', vehicleId: saleVehicleId, media: [], publicSnapshot: {}, createdById: staff.id } })
+    const quote = await app.prisma.salesListingQuote.create({ data: { listingId: listing.id, version: 1, amountCents: 18000, status: 'published', snapshot: {}, createdById: staff.id } })
+    await app.prisma.salesListing.update({ where: { id: listing.id }, data: { currentQuoteId: quote.id } })
+    const base = '/api/ops/v1/sales-orders'
+    const headers = { authorization: `Bearer ${app.jwt.sign({ sub: staff.id, phone: staff.phone, userType: 'mobile_admin', roles })}` }
+    const create = (overrides = {}) => app.inject({ method: 'POST', url: base, headers, payload: { kind: 'listing', selectedId: listing.id, quoteId: quote.id, buyerAccountId, amountCents: 18000, ...overrides } })
+    try {
+      const candidates = await app.inject({ url: `${base}/options?kind=listing&keyword=${encodeURIComponent(listing.title)}`, headers })
+      expect(candidates.json().data.items).toEqual([expect.objectContaining({ id: listing.id, quoteId: quote.id, amountCents: 18000 })])
+      expect((await create({ amountCents: 17500 })).statusCode).toBe(400)
+      expect((await create({ quoteId: 'stale-quote' })).statusCode).toBe(409)
+      const results = await Promise.all([create(), create()])
+      expect(results.map(result => result.statusCode).sort()).toEqual([200, 409])
+      expect(await app.prisma.salesTransactionOrder.count({ where: { listingId: listing.id } })).toBe(1)
+      expect(await app.prisma.salesListing.findUnique({ where: { id: listing.id } })).toMatchObject({ status: 'reserved' })
+    } finally {
+      const orders = await app.prisma.salesTransactionOrder.findMany({ where: { listingId: listing.id }, select: { id: true } })
+      await app.prisma.adminAuditLog.deleteMany({ where: { targetId: { in: orders.map(order => order.id) } } })
+      await app.prisma.salesTransactionOrder.deleteMany({ where: { listingId: listing.id } })
+      await app.prisma.salesListing.update({ where: { id: listing.id }, data: { currentQuoteId: null } })
+      await app.prisma.salesListingQuote.delete({ where: { id: quote.id } })
+      await app.prisma.salesListing.delete({ where: { id: listing.id } })
+      await app.prisma.account.delete({ where: { id: staff.id } })
+    }
+  })
+
+  it('lets mobile platform staff reserve and advance a sale once with a live permission check', async () => {
+    const roles = [{ id: 2, code: 'pc_admin', type: 'admin', name: '平台管理员' }]
+    const staff = await app.prisma.account.create({ data: { phone: `sales-staff-${randomUUID()}`, passwordHash: 'unused', nickname: '微信商城交易员工', roles, userType: 'mobile_admin' } })
+    const order = await app.prisma.salesTransactionOrder.create({ data: {
+      orderNo: `MOBILE-${randomUUID()}`, businessType: 'used_vehicle_sale', buyerAccountId, vehicleId: saleVehicleId,
+      resourceSnapshot: {}, feeSnapshot: [], totalAmountCents: 1000, createdById: 'test'
+    } })
+    const base = '/api/ops/v1/sales-orders'
+    const headers = { authorization: `Bearer ${app.jwt.sign({ sub: staff.id, phone: staff.phone, userType: 'mobile_admin', roles })}` }
+    const pc = { authorization: `Bearer ${token}` }
+    const detail = `${base}/${order.id}`
+    try {
+      const listed = await app.inject({ url: `${base}?keyword=${order.orderNo}`, headers })
+      expect(listed.statusCode, listed.body).toBe(200)
+      expect(listed.json().data.items).toEqual([expect.objectContaining({ id: order.id, status: 'draft' })])
+      const read = await app.inject({ url: detail, headers })
+      expect(read.statusCode, read.body).toBe(200)
+      expect(read.json().data).toMatchObject({ id: order.id, totalAmountCents: 1000 })
+      expect(read.json().data).not.toHaveProperty('buyerAccountId')
+      expect(read.json().data).not.toHaveProperty('resourceSnapshot')
+      const reserve = (mobile: boolean) => app.inject({ method: 'POST', url: `/api/${mobile ? 'ops' : 'admin'}/v1/sales-orders/${order.id}/reserve`, headers: mobile ? headers : pc, payload: {} })
+      const reservations = await Promise.all([reserve(true), reserve(false)])
+      for (const response of reservations) expect(response.statusCode, response.body).toBe(200)
+      expect(reservations[0].json().data.id).toBe(reservations[1].json().data.id)
+      expect(await app.prisma.vehicleSalesReservation.count({ where: { orderId: order.id } })).toBe(1)
+      const status = (value: string, expectedUpdatedAt?: string) => app.inject({ method: 'POST', url: `${detail}/status`, headers, payload: { status: value, message: '测试状态办理', expectedUpdatedAt } })
+      expect((await status('pending_payment')).statusCode).toBe(400)
+      const version = read.json().data.updatedAt
+      expect((await status('paid', version)).statusCode).toBe(409)
+      const entered = await status('pending_payment', version)
+      expect(entered.statusCode, entered.body).toBe(200)
+      expect((await status('cancelled', version)).statusCode).toBe(409)
+      expect((await status('cancelled', entered.json().data.updatedAt)).statusCode).toBe(200)
+      expect(await app.prisma.vehicleSalesReservation.count({ where: { orderId: order.id, status: 'active' } })).toBe(0)
+      await app.prisma.account.update({ where: { id: staff.id }, data: { roles: [{ id: 3, code: 'store_operator', type: 'admin', name: '门店员工' }], adminStoreId: 'store_hz_001' } })
+      expect((await app.inject({ url: detail, headers })).statusCode).toBe(403)
+      expect((await reserve(true)).statusCode).toBe(403)
+    } finally {
+      await app.prisma.adminAuditLog.deleteMany({ where: { targetId: order.id } })
+      await app.prisma.vehicleSalesReservation.deleteMany({ where: { orderId: order.id } })
+      await app.prisma.salesTransactionOrder.delete({ where: { id: order.id } })
+      await app.prisma.account.delete({ where: { id: staff.id } })
+    }
+  })
+
   it.each([
     ['/payment', { amountCents: 1 }],
     ['/refund', { amountCents: 1 }],
@@ -79,6 +268,10 @@ describe('sales transaction orders', () => {
     const order = await app.prisma.salesTransactionOrder.create({ data: { orderNo: `TRANSFER-${randomUUID()}`, businessType: 'used_vehicle_sale', buyerAccountId, vehicleId: saleVehicleId, resourceId: saleVehicleId, resourceSnapshot: {}, feeSnapshot: [], totalAmountCents: 100, paidAmountCents: 100, status: 'paid', createdById: 'test' } })
     const asset = await app.prisma.fileAsset.create({ data: { kind: `mall-transfer-${order.id}`, url: '', path: 'private/transfer.pdf', filename: 'transfer.pdf', mimeType: 'application/pdf', size: 12, uploadedBy: (await app.prisma.account.findUniqueOrThrow({ where: { phone: '13900000000' } })).id } })
     try {
+      const payload = { reference: `TRANSFER-${randomUUID()}`, assetIds: [asset.id], transferredAt: new Date().toISOString(), remark: '已核对过户资料' }
+      await app.prisma.fileAssetReference.create({ data: { assetId: asset.id, ownerType: 'mall_delivery_task', ownerId: order.id, field: 'evidence', purpose: 'attachment', visibility: 'private' } })
+      expect((await app.inject({ method: 'POST', url: `/api/admin/v1/sales-orders/${order.id}/transfer-evidence`, headers: { authorization: `Bearer ${token}` }, payload })).statusCode).toBe(403)
+      await app.prisma.fileAssetReference.create({ data: { assetId: asset.id, ownerType: 'sales_transaction_order', ownerId: order.id, field: 'transferEvidence', purpose: 'transfer-proof', visibility: 'private' } })
       const response = await app.inject({ method: 'POST', url: `/api/admin/v1/sales-orders/${order.id}/transfer-evidence`, headers: { authorization: `Bearer ${token}` }, payload: { reference: `TRANSFER-${randomUUID()}`, assetIds: [asset.id], transferredAt: new Date().toISOString(), remark: '已核对过户资料' } })
       expect(response.statusCode, response.body).toBe(200)
       const external = await app.inject({ method: 'POST', url: `/api/admin/v1/sales-orders/${order.id}/transfer-evidence`, headers: { authorization: `Bearer ${token}` }, payload: { reference: `TRANSFER-EXT-${randomUUID()}`, assetIds: ['missing'], transferredAt: new Date().toISOString(), remark: '外部凭证' } })

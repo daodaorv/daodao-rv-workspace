@@ -381,8 +381,8 @@ describe('campsite bookings page flow guards', () => {
   })
 
   it('builds guarded campsite refund create and review plans', () => {
-    const allowed = new Set(['campsite.bookings.view'])
-    const denied = new Set(['campsite.resources.manage'])
+    const allowed = new Set(['campsite.resources.manage'])
+    const denied = new Set(['campsite.bookings.view'])
     const booking = normalizeCampsiteBookingPayload({
       id: 'booking_001',
       orderNo: ' CS202605100001 ',
@@ -394,7 +394,7 @@ describe('campsite bookings page flow guards', () => {
     expect(buildCampsiteRefundCreatePlan({ activeOrderNo: 'CS202605100001', booking, amount: 1, reason: 'r', permissionSet: allowed })).toEqual({ status: 'busy' })
     expect(buildCampsiteRefundCreatePlan({ activeOrderNo: '', booking, amount: 1, reason: 'r', permissionSet: denied })).toEqual({
       status: 'forbidden',
-      actionCode: 'campsite.bookings.view',
+      actionCode: 'campsite.resources.manage',
       message: '暂无营地退款发起权限'
     })
     expect(buildCampsiteRefundCreatePlan({ activeOrderNo: '', booking: { ...booking, status: 'cancelled' }, amount: 1, reason: 'r', permissionSet: allowed })).toEqual({
@@ -422,7 +422,7 @@ describe('campsite bookings page flow guards', () => {
   })
 
   it('builds guarded campsite status update plans', () => {
-    const allowed = new Set(['campsite.bookings.view'])
+    const allowed = new Set(['campsite.bookings.operate'])
     const booking = normalizeCampsiteBookingPayload({
       id: 'booking_001',
       orderNo: ' CS202605100001 ',

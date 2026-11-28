@@ -1,49 +1,108 @@
 <template>
-  <view class="page">
-    <view class="header"><text class="title">企业租赁订单</text><button size="mini" @click="load">刷新</button></view>
-    <view v-if="error" class="notice">{{ error }}</view>
+  <view class="screen">
+    <button size="mini" :disabled="busy" @tap="load(1)">刷新企业订单</button>
+    <view v-if="error" class="error">{{ error }}</view>
+    <view v-else-if="!busy && !items.length">暂无本店相关企业订单</view>
     <view v-for="item in items" :key="item.id" class="card">
-      <view class="row"><text class="order-no">{{ item.masterOrderNo }}</text><text>{{ enterpriseRentalStatusLabel('master', item.status) }}</text></view>
-      <text class="meta">应收 ¥{{ (item.actualAmount / 100).toFixed(2) }} · 已收 ¥{{ (item.paidAmount / 100).toFixed(2) }}</text>
-      <text class="meta">子订单 {{ item.subOrders?.length || 0 }} 个 · 保证金 ¥{{ (item.guaranteeAmount / 100).toFixed(2) }}</text>
-      <button size="mini" @click="toggle(item.id)">{{ selected?.id === item.id ? '收起详情' : '查看详情' }}</button>
-      <view v-if="selected?.id === item.id" class="detail">
-        <text class="meta">合同：{{ enterpriseRentalStatusLabel('contract', selected.contractStatus) }} · 支付：{{ enterpriseRentalStatusLabel('payment', selected.paymentStatus) }} · 发票：{{ enterpriseRentalStatusLabel('invoice', selected.invoiceStatus) }}</text>
-        <text v-if="hasPendingGuarantee" class="meta">后台余额支付未开放</text>
-        <text class="meta">后台开票未开放</text>
-        <view v-for="sub in selected.subOrders" :key="sub.id" class="detail-row"><text>{{ sub.subOrderNo }}</text><text>{{ enterpriseRentalStatusLabel('subOrder', sub.status) }} / {{ enterpriseRentalStatusLabel('inventory', sub.inventoryStatus) }}</text><button v-if="sub.inventoryStatus === 'confirmed' && !['fulfilled','cancelled','refunded'].includes(sub.status)" size="mini" @click="fulfill(sub.id)">完成履约</button></view>
-        <view v-for="guarantee in selected.guaranteeLedgers" :key="guarantee.id" class="detail-row"><text>{{ enterpriseGuaranteeTypeLabel(guarantee.guaranteeType) }}</text><text>{{ enterpriseRentalStatusLabel('guarantee', guarantee.status) }} ¥{{ (guarantee.amount / 100).toFixed(2) }}</text></view>
-      </view>
+      <view>{{ item.masterOrderNo }} · {{ enterpriseRentalStatusLabel('master', item.status) }}</view>
+      <view>本店相关子订单 {{ item.subOrders.length }} 个</view>
+      <button size="mini" :disabled="busy" @tap="toggle(item)">{{ selected?.id === item.id ? '收起详情' : '查看详情' }}</button>
+      <template v-if="selected?.id === item.id">
+        <view>主单创建时间：{{ formatTime(selected.createdAt) }}</view>
+        <view v-for="sub in selected.subOrders" :key="sub.id" class="sub-order">
+          <view>{{ sub.subOrderNo }} · {{ enterpriseRentalStatusLabel('subOrder', sub.status) }}</view>
+          <view>取车门店：{{ sub.pickupStoreName || '待确认' }}</view>
+          <view>还车门店：{{ sub.returnStoreName || '待确认' }}</view>
+          <view>库存状态：{{ enterpriseRentalStatusLabel('inventory', sub.inventoryStatus) }}</view>
+          <button v-if="sub.canFulfill" size="mini" :disabled="busy" @tap="fulfill(item, sub)">完成履约</button>
+        </view>
+      </template>
     </view>
-    <view v-if="!loading && !items.length" class="empty">暂无企业主订单</view>
+    <button v-if="items.length < total" :disabled="busy" @tap="load(page + 1)">加载更多订单</button>
   </view>
 </template>
 
 <script setup>
-import { computed, ref } from 'vue'
-import { enterpriseGuaranteeTypeLabel, enterpriseRentalStatusLabel } from '../../utils/enterprise-rental-labels.mjs'
-import { fulfillEnterpriseSubOrder, getEnterpriseMasterOrder, listEnterpriseMasterOrders } from '../../utils/enterprise-orders-api.mjs'
+import { ref } from 'vue'
+import { onShow } from '@dcloudio/uni-app'
+import { request, requireSession } from '../../utils/api.js'
+import { enterpriseRentalStatusLabel } from '../../utils/enterprise-rental-labels.mjs'
+
+const base = '/ops/v1/enterprise-master-orders'
 const items = ref([])
-const loading = ref(false)
-const error = ref('')
 const selected = ref(null)
-const hasPendingGuarantee = computed(() => selected.value?.guaranteeLedgers.some(row => row.status === 'pending') ?? false)
-async function load() {
-  loading.value = true; error.value = ''
-  try { const result = await listEnterpriseMasterOrders({ page: 1, pageSize: 50 }); items.value = result?.items || result?.data?.items || [] }
-  catch (err) { error.value = err?.message || '加载失败' }
-  finally { loading.value = false }
+const total = ref(0)
+const page = ref(1)
+const busy = ref(false)
+const error = ref('')
+
+function formatTime(value) {
+  const timestamp = Date.parse(value)
+  if (!Number.isFinite(timestamp)) return '暂无记录'
+  return new Date(timestamp + 8 * 3600000).toISOString().slice(0, 16).replace('T', ' ')
 }
-async function toggle(id) {
-  if (selected.value?.id === id) { selected.value = null; return }
-  try { selected.value = await getEnterpriseMasterOrder(id) } catch (err) { error.value = err?.message || '详情加载失败' }
+
+async function run(action) {
+  if (busy.value || !requireSession()) return
+  busy.value = true
+  error.value = ''
+  try {
+    await action()
+  } catch (cause) {
+    error.value = cause.message
+  } finally {
+    busy.value = false
+  }
 }
-async function fulfill(id) {
-  try { await fulfillEnterpriseSubOrder(id); if (selected.value) selected.value = await getEnterpriseMasterOrder(selected.value.id) } catch (err) { error.value = err?.message || '履约操作失败' }
+
+function load(nextPage) {
+  return run(async () => {
+    if (nextPage === 1) {
+      items.value = []
+      total.value = 0
+      selected.value = null
+    }
+    const result = await request(base, { data: { page: nextPage, pageSize: 20 } })
+    items.value = nextPage === 1 ? result.items : [...items.value, ...result.items]
+    total.value = result.total
+    page.value = result.page
+  })
 }
-load()
+
+async function readDetail(id) {
+  const detail = await request(base + '/' + encodeURIComponent(id))
+  items.value = items.value.map(item => item.id === id ? detail : item)
+  selected.value = detail
+}
+
+function toggle(item) {
+  return run(async () => {
+    const previous = selected.value?.id
+    selected.value = null
+    if (previous !== item.id) await readDetail(item.id)
+  })
+}
+
+function fulfill(item, sub) {
+  return run(async () => {
+    if (!sub.canFulfill) return
+    const confirmed = await new Promise(resolve => uni.showModal({
+      title: '确认完成履约',
+      content: '确认子订单 ' + sub.subOrderNo + ' 已在还车门店完成履约？',
+      success: result => resolve(result.confirm),
+      fail: () => resolve(false),
+    }))
+    if (!confirmed) return
+    selected.value = null
+    await request('/ops/v1/enterprise-sub-orders/' + encodeURIComponent(sub.id) + '/fulfill', { method: 'POST', data: {} })
+    uni.showToast({ title: '已完成履约', icon: 'success' })
+    await readDetail(item.id)
+  })
+}
+
+onShow(() => load(1))
 </script>
 
 <style scoped>
-.page{padding:24rpx;background:#f8fafc;min-height:100vh}.header,.row,.detail-row{display:flex;justify-content:space-between;align-items:center}.title{font-size:36rpx;font-weight:700}.card{margin-top:20rpx;padding:24rpx;background:#fff;border-radius:18rpx;display:flex;gap:12rpx;flex-direction:column}.order-no{font-weight:600}.meta,.notice,.empty{color:#64748b;font-size:26rpx}.notice{padding:20rpx;background:#fee2e2;color:#b91c1c;border-radius:12rpx}.detail{padding-top:12rpx;border-top:1rpx solid #e2e8f0;display:flex;gap:12rpx;flex-direction:column}.detail-row{padding:8rpx 0;font-size:25rpx}
+.sub-order { border-top: 1rpx solid #dce5df; margin-top: 20rpx; padding-top: 16rpx; }
 </style>

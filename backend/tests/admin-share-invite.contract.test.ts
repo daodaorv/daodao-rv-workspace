@@ -223,6 +223,27 @@ afterAll(async () => {
 })
 
 describe('admin share invite contract', () => {
+  it('按员工当前平台权限维护分享成就，并在原令牌撤权后拒绝写入', async () => {
+    const roles = [{ id: 1, code: 'pc_admin', name: '平台管理员', type: 'admin' }]
+    const employee = await prisma.account.create({ data: { phone: '13900176544', passwordHash: 'disabled', nickname: '分享推广验收', userType: 'mobile_admin', roles } })
+    const headers = { authorization: 'Bearer ' + app.jwt.sign({ sub: employee.id, phone: employee.phone, userType: 'mobile_admin', roles }) }
+    const path = '/api/ops/v1/marketing/share-achievements'
+    const row = await prisma.shareAchievementDefinition.findFirstOrThrow()
+    try {
+      const result = await app.inject({ url: path, headers })
+      expect(result.statusCode, result.body).toBe(200)
+      const patch = { method: 'PATCH' as const, url: path + '/' + encodeURIComponent(row.id), headers, payload: { target: row.target + 1, reason: '微信成就办理核对' } }
+      expect((await app.inject(patch)).statusCode).toBe(200)
+      expect((await prisma.shareAchievementDefinition.findUniqueOrThrow({ where: { id: row.id } })).target).toBe(row.target + 1)
+      await prisma.account.update({ where: { id: employee.id }, data: { roles: [] } })
+      expect((await app.inject(patch)).statusCode).toBe(403)
+      expect((await app.inject({ url: path, headers })).statusCode).toBe(403)
+    } finally {
+      await prisma.shareAchievementDefinition.update({ where: { id: row.id }, data: { target: row.target } })
+      await prisma.account.delete({ where: { id: employee.id } })
+    }
+  })
+
   it('rejects unauthenticated and non-pc-admin access', async () => {
     const unauthenticated = await app.inject({
       method: 'GET',

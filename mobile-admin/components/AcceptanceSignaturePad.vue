@@ -24,7 +24,7 @@ function end(){current=null}
 function clear(){strokes.value=[];current=null;confirmed.value=false;error.value='';if(ctx){ctx.clearRect(0,0,width,height);ctx.draw()}}
 function cancel(){clear();error.value='签字中断，请重新签写'}
 watch(()=>[props.version,props.contentHash],clear)
-async function submit(){busy.value=true;error.value='';try{await props.submitSignature({expectedVersion:props.version,contentHash:props.contentHash,confirmed:confirmed.value,strokes:strokes.value});clear();emit('signed')}catch(e){error.value=e.message||'签字保存失败，笔迹已保留'}finally{busy.value=false}}
+async function submit(){if(busy.value||!confirmed.value||!strokes.value.length)return;busy.value=true;error.value='';try{await props.submitSignature({expectedVersion:props.version,contentHash:props.contentHash,confirmed:confirmed.value,strokes:strokes.value});clear();emit('signed')}catch(e){error.value=e.message||'签字保存失败，笔迹已保留'}finally{busy.value=false}}
 </script>
 <style scoped>
 .signature-box{margin:24rpx 0;padding:16rpx;background:#fff;color:#17324d}

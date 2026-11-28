@@ -1,10 +1,11 @@
+import { requireFinanceAccess } from './mobile-access.js'
 import type { FastifyInstance } from "fastify";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { success } from "../../lib/response.js";
 import { retryInviteRewardRecovery } from "../../services/invite-reward-recovery-service.js";
 import { applyWalletInviteRewardSettlement } from "../../services/wallet-service.js";
-import { buildPagination, centsToYuan, createHttpError, ensurePcAdminUser, toIsoString } from ".././admin-helpers.js";
+import { buildPagination, centsToYuan, createHttpError, toIsoString } from ".././admin-helpers.js";
 import { type WalletTransactionWithAccount, toWalletTransactionPayload, walletTransactionInclude, writeFinanceAuditLog, sendError } from './shared.js'
 
 const listInviteRewardsQuerySchema = z.object({
@@ -111,11 +112,11 @@ function toInviteRewardPayload(
   }
 }
 
-export function registerFinanceGetV1FinanceInviteRewardsRoute(app: FastifyInstance) {
+export function registerFinanceGetV1FinanceInviteRewardsRoute(app: FastifyInstance, mobile = false) {
 
 
   app.get('/v1/finance/invite-rewards', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+    await requireFinanceAccess(app, request, mobile, 'finance.view')
     const query = listInviteRewardsQuerySchema.parse(request.query)
     const where = await buildInviteRewardWhere(app, query)
     const skip = (query.page - 1) * query.pageSize
@@ -171,17 +172,18 @@ export function registerFinanceGetV1FinanceInviteRewardsRoute(app: FastifyInstan
   })
 }
 
-export function registerFinancePostV1FinanceInviteRewardsByIdSettleRoute(app: FastifyInstance) {
+export function registerFinancePostV1FinanceInviteRewardsByIdSettleRoute(app: FastifyInstance, mobile = false) {
 
 
   app.post('/v1/finance/invite-rewards/:id/settle', { preHandler: [app.authenticate] }, async (request, reply) => {
     try {
-      ensurePcAdminUser(request)
+      await requireFinanceAccess(app, request, mobile, 'finance.invite_rewards.settle')
       const { id } = request.params as { id: string }
       const body = settleInviteRewardSchema.parse(request.body)
       const settledAt = new Date()
 
       const updatedReward = await app.prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM InviteRewardLedger WHERE id=${id} FOR UPDATE`
         const existing = await tx.inviteRewardLedger.findUnique({
           where: { id }
         })
@@ -296,11 +298,11 @@ export function registerFinancePostV1FinanceInviteRewardsByIdSettleRoute(app: Fa
   })
 }
 
-export function registerFinanceGetV1FinanceInviteRewardRecoveriesRoute(app: FastifyInstance) {
+export function registerFinanceGetV1FinanceInviteRewardRecoveriesRoute(app: FastifyInstance, mobile = false) {
 
 
   app.get('/v1/finance/invite-reward-recoveries', { preHandler: [app.authenticate] }, async (request) => {
-    await ensurePcAdminUser(request)
+    await requireFinanceAccess(app, request, mobile, 'finance.view')
     const query = z.object({ status: z.string().trim().optional(), page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(100).default(50) }).parse(request.query)
     const where = query.status ? { status: query.status } : {}
     const [items, total] = await Promise.all([
@@ -311,13 +313,17 @@ export function registerFinanceGetV1FinanceInviteRewardRecoveriesRoute(app: Fast
   })
 }
 
-export function registerFinancePostV1FinanceInviteRewardRecoveriesByIdRecoverRoute(app: FastifyInstance) {
+export function registerFinancePostV1FinanceInviteRewardRecoveriesByIdRecoverRoute(app: FastifyInstance, mobile = false) {
 
 
   app.post('/v1/finance/invite-reward-recoveries/:id/recover', { preHandler: [app.authenticate] }, async (request) => {
-    await ensurePcAdminUser(request)
+    await requireFinanceAccess(app, request, mobile, 'finance.invite_rewards.settle')
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
-    const result = await app.prisma.$transaction(tx => retryInviteRewardRecovery(tx, id, request.user.sub))
+    const result = await app.prisma.$transaction(async tx => {
+      const recovery = await retryInviteRewardRecovery(tx, id, request.user.sub)
+      await writeFinanceAuditLog(tx, { action: 'finance.invite_reward.recover', actorId: request.user.sub, targetType: 'invite_reward_recovery', targetId: id, metadata: { status: recovery.status, recoveredAmountCents: recovery.recoveredAmountCents } })
+      return recovery
+    })
     return success(result)
   })
 }

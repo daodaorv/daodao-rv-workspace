@@ -34,6 +34,8 @@ async function ensurePcAdminMembershipPermission() {
   originalPcAdminPermissions = record ? normalizePermissionList(record.permissions) : null
   const permissions = new Set(originalPcAdminPermissions ?? [])
   permissions.add('membership.packages.manage')
+  permissions.add('membership.view')
+  permissions.add('membership.benefits.manage')
 
   await prisma.adminRolePermission.upsert({
     where: { roleCode: 'pc_admin' },
@@ -194,6 +196,37 @@ afterAll(async () => {
 })
 
 describe('admin membership contract', () => {
+  it('微信平台员工可查与 PC 一致的会员目录，撤权后两个入口均拒绝旧凭证', async () => {
+    const role = { id: 1, code: 'pc_admin', name: '平台管理员', type: 'admin' }
+    const employee = await prisma.account.create({ data: { phone: '13900176542', passwordHash: 'disabled', nickname: '会员目录测试', userType: 'mobile_admin', roles: [role] } })
+    try {
+      const token = app.jwt.sign({ sub: employee.id, phone: employee.phone, userType: 'mobile_admin', roles: [role] })
+      const headers = { authorization: `Bearer ${token}` }
+      for (const key of ['packages', 'benefits']) {
+        const path = `/v1/membership/${key}?keyword=membership_admin_contract`
+        const pc = await app.inject({ url: '/api/admin' + path, headers: { authorization: `Bearer ${adminToken}` } })
+        const mobile = await app.inject({ url: '/api/ops' + path, headers })
+        expect(pc.statusCode).toBe(200)
+        expect(mobile.statusCode).toBe(200)
+        expect(mobile.json().data[key].length).toBeGreaterThan(0)
+        expect(mobile.json().data).toEqual(pc.json().data)
+      }
+      for (const [resource, id] of [['packages', TEST_PACKAGE_ID], ['benefits', TEST_BENEFIT_IDS[0]]]) {
+        const url = `/api/ops/v1/membership/${resource}/${id}`
+        const result = await app.inject({ method: 'PATCH', url, headers, payload: { name: '微信维护测试' } })
+        expect(result.statusCode, result.body).toBe(200)
+        expect(await prisma.adminAuditLog.count({ where: { actorId: employee.id, targetId: id } })).toBe(1)
+      }
+      await prisma.account.update({ where: { id: employee.id }, data: { roles: [] } })
+      for (const key of ['packages', 'benefits']) {
+        expect((await app.inject({ url: `/api/ops/v1/membership/${key}`, headers })).statusCode).toBe(403)
+        expect((await app.inject({ method: 'POST', url: `/api/ops/v1/membership/${key}`, headers, payload: {} })).statusCode).toBe(403)
+      }
+    } finally {
+      await prisma.account.delete({ where: { id: employee.id } })
+    }
+  })
+
   it('rejects unauthenticated and non-pc-admin access', async () => {
     const unauthenticated = await app.inject({
       method: 'GET',

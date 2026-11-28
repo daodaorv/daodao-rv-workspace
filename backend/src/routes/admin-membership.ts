@@ -1,9 +1,10 @@
+import { createHash } from 'node:crypto'
 import { customAlphabet } from 'nanoid'
-import type { FastifyInstance } from 'fastify'
+import type { FastifyInstance, FastifyRequest } from 'fastify'
 import type { Prisma } from '@prisma/client'
 import { z } from 'zod'
 import { success } from '../lib/response.js'
-import { createHttpError, ensureAdminActionPermission, getAdminDataScope } from './admin-helpers.js'
+import { createHttpError, ensureAdminActionPermission, ensurePlatformStaffPermission, getAdminDataScope } from './admin-helpers.js'
 import { createAdminAuditLog } from './admin-system.js'
 import {
   adjustAdminMembershipGrowth,
@@ -24,6 +25,7 @@ import {
   toAdminMembershipPackagePayload
 } from '../services/membership-service.js'
 import { createUnifiedBusinessRefundRequest, reviewUnifiedBusinessRefund } from '../services/unified-business-payment-service.js'
+import { centsToYuan, yuanToCents } from '../services/wallet-service.js'
 import { toMembershipChannelRefundPayload } from '../services/membership-channel-refund-service.js'
 
 const membershipRefundNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 6)
@@ -44,7 +46,6 @@ const userEntitlementsQuerySchema = z.object({
 })
 const manualGrantSchema = z.object({ accountId: z.string().trim().min(1), packageId: z.string().trim().min(1), reason: z.string().trim().min(1).max(300), idempotencyKey: z.string().trim().min(8).max(120) }).strict()
 
-
 const listOrdersQuerySchema = z.object({
   status: z.string().trim().optional(),
   orderType: z.string().trim().optional(),
@@ -62,7 +63,7 @@ const listRefundsQuerySchema = z.object({
 
 const createRefundSchema = z.object({
   orderNo: z.string().trim().min(1),
-  amount: z.coerce.number().int().positive(),
+  amount: z.coerce.number().positive().refine(value => Number.isSafeInteger(yuanToCents(value)) && centsToYuan(yuanToCents(value)) === value, '金额最多保留两位小数'),
   reason: z.string().trim().min(1).max(200)
 })
 
@@ -198,43 +199,23 @@ async function ensureBenefitIdsExist(app: FastifyInstance, benefitIds: string[])
   return uniqueBenefitIds
 }
 
-export async function registerAdminMembershipRoutes(app: FastifyInstance) {
-
-  app.get('/v1/membership/orders', { preHandler: [app.authenticate] }, async (request) => {
-    await ensureAdminActionPermission(app, request, 'membership.view')
-    const query = listOrdersQuerySchema.parse(request.query)
-    return success(await listAdminMembershipOrders(app.prisma, query))
-  })
-
-  app.get('/v1/membership/refunds', { preHandler: [app.authenticate] }, async (request) => {
-    await ensureAdminActionPermission(app, request, 'membership.view')
-    const query = listRefundsQuerySchema.parse(request.query)
-    const limit = query.page * query.pageSize
-    const legacy = await listAdminMembershipRefunds(app.prisma, { ...query, page: 1, pageSize: limit })
-    const statuses: Record<string, string[]> = { pending: ['PENDING_REVIEW'], approved: ['APPROVED'], processing: ['SUBMITTING', 'PROCESSING'], succeeded: ['SUCCEEDED'], rejected: ['REJECTED'], closed: ['CLOSED'], abnormal: ['ABNORMAL'] }
-    const orders = query.keyword ? await app.prisma.membershipOrder.findMany({ where: { OR: [{ orderNo: { contains: query.keyword } }, { account: { phone: { contains: query.keyword } } }, { account: { nickname: { contains: query.keyword } } }] }, select: { id: true } }) : null
-    const where: Prisma.BusinessOnlineRefundWhereInput = { businessType: 'membership', ...(query.status ? { status: { in: statuses[query.status] ?? [query.status.toUpperCase()] } } : {}), ...(query.keyword ? { OR: [{ refundNo: { contains: query.keyword } }, { businessId: { in: orders!.map(row => row.id) } }, { reason: { contains: query.keyword } }] } : {}) }
-    const [total, channel] = await Promise.all([app.prisma.businessOnlineRefund.count({ where }), app.prisma.businessOnlineRefund.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'asc' }], take: limit })])
-    const refunds = [...legacy.refunds, ...await Promise.all(channel.map(row => toMembershipChannelRefundPayload(app.prisma, row)))].sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id)).slice((query.page - 1) * query.pageSize, limit)
-    const combinedTotal = legacy.pagination.total + total
-    return success({ refunds, pagination: { current: query.page, pageSize: query.pageSize, total: combinedTotal, pages: combinedTotal === 0 ? 0 : Math.ceil(combinedTotal / query.pageSize) } })
-  })
-
+function registerMembershipRoutes(app: FastifyInstance, authorize: (request: FastifyRequest, action: string) => Promise<void>) {
   app.post('/v1/membership/refunds', { preHandler: [app.authenticate] }, async (request) => {
-    await ensureAdminActionPermission(app, request, 'membership.refunds.create')
+    await authorize(request, 'membership.refunds.create')
     const body = createRefundSchema.parse(request.body)
     const order = await app.prisma.membershipOrder.findUnique({ where: { orderNo: body.orderNo } })
     if (!order) throw createHttpError(404, '会员订单不存在')
     const online = ['wechat', 'alipay'].includes(order.paymentMethod)
     const payment = online ? await app.prisma.businessOnlinePayment.findFirst({ where: { businessType: 'membership', businessId: order.id, status: 'success' } }) : null
+    if (!online && !Number.isInteger(body.amount)) throw createHttpError(400, '该余额订单退款金额须为整元')
     if (online && !payment) throw createHttpError(409, '会员订单没有已核验的渠道支付记录，不能执行退款')
     const idempotencyKey = String(request.headers['idempotency-key'] ?? '').trim()
-    if (online && (!idempotencyKey || idempotencyKey.length > 120)) throw createHttpError(400, '请提供有效的幂等键')
-    const payload = payment ? await toMembershipChannelRefundPayload(app.prisma, await createUnifiedBusinessRefundRequest({ paymentNo: payment.paymentNo, accountId: order.accountId, amount: body.amount, reason: body.reason, idempotencyKey })) : await createAdminMembershipRefund(app.prisma, {
+    if ((online && !idempotencyKey) || idempotencyKey.length > 120) throw createHttpError(400, '请提供有效的幂等键')
+    const payload = payment ? await toMembershipChannelRefundPayload(app.prisma, await createUnifiedBusinessRefundRequest({ paymentNo: payment.paymentNo, accountId: order.accountId, amount: yuanToCents(body.amount), reason: body.reason, idempotencyKey })) : await createAdminMembershipRefund(app.prisma, {
       orderNo: body.orderNo,
       amount: body.amount,
       reason: body.reason,
-      refundNo: generateMembershipRefundNo()
+      refundNo: idempotencyKey ? 'MRF' + createHash('sha256').update(JSON.stringify([request.user.sub, idempotencyKey])).digest('hex').slice(0, 32) : generateMembershipRefundNo()
     })
 
     await createAdminAuditLog(app, {
@@ -254,7 +235,7 @@ export async function registerAdminMembershipRoutes(app: FastifyInstance) {
   })
 
   app.patch('/v1/membership/refunds/:id/review', { preHandler: [app.authenticate] }, async (request) => {
-    await ensureAdminActionPermission(app, request, 'membership.refunds.review')
+    await authorize(request, 'membership.refunds.review')
     const { id } = request.params as { id: string }
     const body = reviewRefundSchema.parse(request.body)
     const channelRefund = await app.prisma.businessOnlineRefund.findFirst({ where: { id, businessType: 'membership' } })
@@ -281,41 +262,47 @@ export async function registerAdminMembershipRoutes(app: FastifyInstance) {
     return success(payload)
   })
 
+
+  app.get('/v1/membership/orders', { preHandler: [app.authenticate] }, async (request) => {
+    await authorize(request, 'membership.view')
+    const query = listOrdersQuerySchema.parse(request.query)
+    return success(await listAdminMembershipOrders(app.prisma, query))
+  })
+
+  app.get('/v1/membership/refunds', { preHandler: [app.authenticate] }, async (request) => {
+    await authorize(request, 'membership.view')
+    const query = listRefundsQuerySchema.parse(request.query)
+    const limit = query.page * query.pageSize
+    const legacy = await listAdminMembershipRefunds(app.prisma, { ...query, page: 1, pageSize: limit })
+    const statuses: Record<string, string[]> = { pending: ['PENDING_REVIEW'], approved: ['APPROVED'], processing: ['SUBMITTING', 'PROCESSING'], succeeded: ['SUCCEEDED'], rejected: ['REJECTED'], closed: ['CLOSED'], abnormal: ['ABNORMAL'] }
+    const orders = query.keyword ? await app.prisma.membershipOrder.findMany({ where: { OR: [{ orderNo: { contains: query.keyword } }, { account: { phone: { contains: query.keyword } } }, { account: { nickname: { contains: query.keyword } } }] }, select: { id: true } }) : null
+    const where: Prisma.BusinessOnlineRefundWhereInput = { businessType: 'membership', ...(query.status ? { status: { in: statuses[query.status] ?? [query.status.toUpperCase()] } } : {}), ...(query.keyword ? { OR: [{ refundNo: { contains: query.keyword } }, { businessId: { in: orders!.map(row => row.id) } }, { reason: { contains: query.keyword } }] } : {}) }
+    const [total, channel] = await Promise.all([app.prisma.businessOnlineRefund.count({ where }), app.prisma.businessOnlineRefund.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'asc' }], take: limit })])
+    const refunds = [...legacy.refunds, ...await Promise.all(channel.map(row => toMembershipChannelRefundPayload(app.prisma, row)))].sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id)).slice((query.page - 1) * query.pageSize, limit)
+    const combinedTotal = legacy.pagination.total + total
+    return success({ refunds, pagination: { current: query.page, pageSize: query.pageSize, total: combinedTotal, pages: combinedTotal === 0 ? 0 : Math.ceil(combinedTotal / query.pageSize) } })
+  })
+
   app.get('/v1/membership/growth-ledgers', { preHandler: [app.authenticate] }, async (request) => {
-    await ensureAdminActionPermission(app, request, 'membership.view')
+    await authorize(request, 'membership.view')
     const query = listGrowthLedgersQuerySchema.parse(request.query)
     return success(await listAdminMembershipGrowthLedgers(app.prisma, query))
   })
 
-  app.post('/v1/membership/growth-ledgers/adjust', { preHandler: [app.authenticate] }, async (request) => {
-    await ensureAdminActionPermission(app, request, 'membership.growth.adjust')
-    const body = adjustGrowthSchema.parse(request.body)
-    const payload = await adjustAdminMembershipGrowth(app.prisma, {
-      accountId: body.accountId,
-      points: body.points,
-      reason: body.reason,
-      sourceId: body.sourceId,
-      operatorId: request.user.sub
-    })
+  app.get('/v1/membership/user-entitlements', { preHandler: [app.authenticate] }, async (request, reply) => {
+    await authorize(request, 'membership.entitlements.view')
+    const query = userEntitlementsQuerySchema.parse(request.query)
+    const payload = await getAdminMembershipUserEntitlements(app.prisma, query.keyword)
 
-    await createAdminAuditLog(app, {
-      module: 'membership',
-      action: 'membership.growth.adjust',
-      actorId: request.user.sub,
-      targetType: 'membership_growth_ledger',
-      targetId: payload.id,
-      after: payload as Prisma.InputJsonValue,
-      metadata: {
-        accountId: payload.accountId,
-        points: payload.points,
-        balanceAfter: payload.balanceAfter
-      } as Prisma.InputJsonValue
-    })
+    if (!payload) {
+      return reply.status(404).send({ code: 404, message: '会员账号不存在', data: null })
+    }
 
     return success(payload)
   })
+
   app.get('/v1/membership/packages', { preHandler: [app.authenticate] }, async (request) => {
-    await ensureAdminActionPermission(app, request, 'membership.view')
+    await authorize(request, 'membership.view')
     const query = listPackagesQuerySchema.parse(request.query)
     const packages = await getAdminMembershipPackages(app.prisma, {
       status: query.status,
@@ -327,8 +314,22 @@ export async function registerAdminMembershipRoutes(app: FastifyInstance) {
     })
   })
 
+  app.get('/v1/membership/benefits', { preHandler: [app.authenticate] }, async (request) => {
+    await authorize(request, 'membership.view')
+    const query = listBenefitsQuerySchema.parse(request.query)
+    const benefits = await getAdminMembershipBenefits(app.prisma, {
+      status: query.status,
+      type: query.type,
+      keyword: query.keyword
+    })
+
+    return success({
+      benefits
+    })
+  })
+
   app.post('/v1/membership/packages', { preHandler: [app.authenticate] }, async request => {
-    await ensureAdminActionPermission(app, request, 'membership.packages.manage')
+    await authorize(request, 'membership.packages.manage')
     const body = createPackageSchema.parse(request.body)
     const benefitIds = await ensureBenefitIdsExist(app, body.benefitIds)
     const created = await app.prisma.membershipPackage.create({
@@ -353,7 +354,7 @@ export async function registerAdminMembershipRoutes(app: FastifyInstance) {
   })
 
   app.patch('/v1/membership/packages/:id', { preHandler: [app.authenticate] }, async (request, reply) => {
-    await ensureAdminActionPermission(app, request, 'membership.packages.manage')
+    await authorize(request, 'membership.packages.manage')
     const { id } = request.params as { id: string }
     const body = updatePackageSchema.parse(request.body)
     const existing = await findMembershipPackageById(app.prisma, id)
@@ -423,22 +424,8 @@ export async function registerAdminMembershipRoutes(app: FastifyInstance) {
     return success(payload)
   })
 
-  app.get('/v1/membership/benefits', { preHandler: [app.authenticate] }, async (request) => {
-    await ensureAdminActionPermission(app, request, 'membership.view')
-    const query = listBenefitsQuerySchema.parse(request.query)
-    const benefits = await getAdminMembershipBenefits(app.prisma, {
-      status: query.status,
-      type: query.type,
-      keyword: query.keyword
-    })
-
-    return success({
-      benefits
-    })
-  })
-
   app.post('/v1/membership/benefits', { preHandler: [app.authenticate] }, async request => {
-    await ensureAdminActionPermission(app, request, 'membership.benefits.manage')
+    await authorize(request, 'membership.benefits.manage')
     const body = createBenefitSchema.parse(request.body)
     const created = await app.prisma.membershipBenefit.create({
       data: { id: body.id ?? `membership_benefit_${Date.now()}`, name: body.name, description: body.description, icon: body.icon, type: body.type, value: body.value, grantQuantity: body.grantQuantity, validityDays: body.validityDays, active: body.active, sort: body.sort },
@@ -449,119 +436,8 @@ export async function registerAdminMembershipRoutes(app: FastifyInstance) {
     return success(payload)
   })
 
-  app.get('/v1/membership/user-entitlements', { preHandler: [app.authenticate] }, async (request, reply) => {
-    await ensureAdminActionPermission(app, request, 'membership.entitlements.view')
-    const query = userEntitlementsQuerySchema.parse(request.query)
-    const payload = await getAdminMembershipUserEntitlements(app.prisma, query.keyword)
-
-    if (!payload) {
-      return reply.status(404).send({ code: 404, message: '会员账号不存在', data: null })
-    }
-
-    return success(payload)
-  })
-
-  app.post('/v1/membership/manual-grants', { preHandler: [app.authenticate] }, async (request, _reply) => {
-    await ensureAdminActionPermission(app, request, 'membership.packages.manage')
-    const body = manualGrantSchema.parse(request.body)
-    const result = await grantMembershipForAdmin(app.prisma, { ...body, operatorId: request.user.sub })
-    await createAdminAuditLog(app, { module: 'membership', action: 'membership.manual_grant', actorId: request.user.sub, targetType: 'account', targetId: body.accountId, reason: body.reason, metadata: { packageId: body.packageId, idempotencyKey: body.idempotencyKey } as Prisma.InputJsonValue })
-    return success({ accountId: body.accountId, packageId: body.packageId, memberStartedAt: result.account.memberStartedAt, memberEndsAt: result.account.memberEndsAt, entitlementIds: result.entitlements.map(item => item.id) })
-  })
-
-  app.post('/v1/membership/entitlements/:id/consume', { preHandler: [app.authenticate] }, async (request, reply) => {
-    await ensureAdminActionPermission(app, request, 'membership.entitlements.consume')
-    const { id } = request.params as { id: string }
-    const body = entitlementConsumeSchema.parse(request.body)
-    if ((await getAdminDataScope(app, request)).type !== 'platform') throw createHttpError(403, '当前数据范围不允许操作会员资产')
-    const payload = await consumeMembershipEntitlement(app.prisma, id, {
-      accountId: body.accountId, expectedVersion: body.expectedVersion, idempotencyKey: body.idempotencyKey,
-      quantity: body.quantity,
-      reason: body.reason,
-      operatorId: request.user.sub
-    })
-
-    if (!payload) {
-      return reply.status(404).send({ code: 404, message: '会员权益不存在', data: null })
-    }
-
-    await createAdminAuditLog(app, {
-      module: 'membership',
-      action: 'membership.entitlement.consume',
-      actorId: request.user.sub,
-      targetType: 'membership_entitlement',
-      targetId: id,
-      after: payload as Prisma.InputJsonValue,
-      metadata: {
-        quantity: body.quantity,
-        reason: body.reason
-      } as Prisma.InputJsonValue
-    })
-
-    return success(payload)
-  })
-
-  app.post('/v1/membership/entitlements/:id/freeze', { preHandler: [app.authenticate] }, async (request, reply) => {
-    await ensureAdminActionPermission(app, request, 'membership.entitlements.freeze')
-    const { id } = request.params as { id: string }
-    const body = entitlementActionSchema.parse(request.body)
-    if ((await getAdminDataScope(app, request)).type !== 'platform') throw createHttpError(403, '当前数据范围不允许操作会员资产')
-    const payload = await freezeMembershipEntitlement(app.prisma, id, {
-      accountId: body.accountId, expectedVersion: body.expectedVersion, idempotencyKey: body.idempotencyKey,
-      reason: body.reason,
-      operatorId: request.user.sub
-    })
-
-    if (!payload) {
-      return reply.status(404).send({ code: 404, message: '会员权益不存在', data: null })
-    }
-
-    await createAdminAuditLog(app, {
-      module: 'membership',
-      action: 'membership.entitlement.freeze',
-      actorId: request.user.sub,
-      targetType: 'membership_entitlement',
-      targetId: id,
-      after: payload as Prisma.InputJsonValue,
-      metadata: {
-        reason: body.reason
-      } as Prisma.InputJsonValue
-    })
-
-    return success(payload)
-  })
-
-  app.post('/v1/membership/entitlements/:id/revoke', { preHandler: [app.authenticate] }, async (request, reply) => {
-    await ensureAdminActionPermission(app, request, 'membership.entitlements.revoke')
-    const { id } = request.params as { id: string }
-    const body = entitlementActionSchema.parse(request.body)
-    if ((await getAdminDataScope(app, request)).type !== 'platform') throw createHttpError(403, '当前数据范围不允许操作会员资产')
-    const payload = await revokeMembershipEntitlement(app.prisma, id, {
-      accountId: body.accountId, expectedVersion: body.expectedVersion, idempotencyKey: body.idempotencyKey,
-      reason: body.reason,
-      operatorId: request.user.sub
-    })
-
-    if (!payload) {
-      return reply.status(404).send({ code: 404, message: '会员权益不存在', data: null })
-    }
-
-    await createAdminAuditLog(app, {
-      module: 'membership',
-      action: 'membership.entitlement.revoke',
-      actorId: request.user.sub,
-      targetType: 'membership_entitlement',
-      targetId: id,
-      after: payload as Prisma.InputJsonValue,
-      metadata: {
-        reason: body.reason
-      } as Prisma.InputJsonValue
-    })
-
-    return success(payload)
-  })
   app.patch('/v1/membership/benefits/:id', { preHandler: [app.authenticate] }, async (request, reply) => {
-    await ensureAdminActionPermission(app, request, 'membership.benefits.manage')
+    await authorize(request, 'membership.benefits.manage')
     const { id } = request.params as { id: string }
     const body = updateBenefitSchema.parse(request.body)
     const existing = await app.prisma.membershipBenefit.findUnique({
@@ -617,5 +493,143 @@ export async function registerAdminMembershipRoutes(app: FastifyInstance) {
     })
 
     return success(payload)
+  })
+  app.post('/v1/membership/growth-ledgers/adjust', { preHandler: [app.authenticate] }, async (request) => {
+    await authorize(request, 'membership.growth.adjust')
+    const body = adjustGrowthSchema.parse(request.body)
+    const payload = await adjustAdminMembershipGrowth(app.prisma, {
+      accountId: body.accountId,
+      points: body.points,
+      reason: body.reason,
+      sourceId: body.sourceId,
+      operatorId: request.user.sub
+    })
+
+    await createAdminAuditLog(app, {
+      module: 'membership',
+      action: 'membership.growth.adjust',
+      actorId: request.user.sub,
+      targetType: 'membership_growth_ledger',
+      targetId: payload.id,
+      after: payload as Prisma.InputJsonValue,
+      metadata: {
+        accountId: payload.accountId,
+        points: payload.points,
+        balanceAfter: payload.balanceAfter
+      } as Prisma.InputJsonValue
+    })
+
+    return success(payload)
+  })
+
+  app.post('/v1/membership/manual-grants', { preHandler: [app.authenticate] }, async (request, _reply) => {
+    await authorize(request, 'membership.packages.manage')
+    const body = manualGrantSchema.parse(request.body)
+    const result = await grantMembershipForAdmin(app.prisma, { ...body, operatorId: request.user.sub })
+    await createAdminAuditLog(app, { module: 'membership', action: 'membership.manual_grant', actorId: request.user.sub, targetType: 'account', targetId: body.accountId, reason: body.reason, metadata: { packageId: body.packageId, idempotencyKey: body.idempotencyKey } as Prisma.InputJsonValue })
+    return success({ accountId: body.accountId, packageId: body.packageId, memberStartedAt: result.account.memberStartedAt, memberEndsAt: result.account.memberEndsAt, entitlementIds: result.entitlements.map(item => item.id) })
+  })
+
+  app.post('/v1/membership/entitlements/:id/consume', { preHandler: [app.authenticate] }, async (request, reply) => {
+    await authorize(request, 'membership.entitlements.consume')
+    const { id } = request.params as { id: string }
+    const body = entitlementConsumeSchema.parse(request.body)
+    const payload = await consumeMembershipEntitlement(app.prisma, id, {
+      accountId: body.accountId, expectedVersion: body.expectedVersion, idempotencyKey: body.idempotencyKey,
+      quantity: body.quantity,
+      reason: body.reason,
+      operatorId: request.user.sub
+    })
+
+    if (!payload) {
+      return reply.status(404).send({ code: 404, message: '会员权益不存在', data: null })
+    }
+
+    await createAdminAuditLog(app, {
+      module: 'membership',
+      action: 'membership.entitlement.consume',
+      actorId: request.user.sub,
+      targetType: 'membership_entitlement',
+      targetId: id,
+      after: payload as Prisma.InputJsonValue,
+      metadata: {
+        quantity: body.quantity,
+        reason: body.reason
+      } as Prisma.InputJsonValue
+    })
+
+    return success(payload)
+  })
+
+  app.post('/v1/membership/entitlements/:id/freeze', { preHandler: [app.authenticate] }, async (request, reply) => {
+    await authorize(request, 'membership.entitlements.freeze')
+    const { id } = request.params as { id: string }
+    const body = entitlementActionSchema.parse(request.body)
+    const payload = await freezeMembershipEntitlement(app.prisma, id, {
+      accountId: body.accountId, expectedVersion: body.expectedVersion, idempotencyKey: body.idempotencyKey,
+      reason: body.reason,
+      operatorId: request.user.sub
+    })
+
+    if (!payload) {
+      return reply.status(404).send({ code: 404, message: '会员权益不存在', data: null })
+    }
+
+    await createAdminAuditLog(app, {
+      module: 'membership',
+      action: 'membership.entitlement.freeze',
+      actorId: request.user.sub,
+      targetType: 'membership_entitlement',
+      targetId: id,
+      after: payload as Prisma.InputJsonValue,
+      metadata: {
+        reason: body.reason
+      } as Prisma.InputJsonValue
+    })
+
+    return success(payload)
+  })
+
+  app.post('/v1/membership/entitlements/:id/revoke', { preHandler: [app.authenticate] }, async (request, reply) => {
+    await authorize(request, 'membership.entitlements.revoke')
+    const { id } = request.params as { id: string }
+    const body = entitlementActionSchema.parse(request.body)
+    const payload = await revokeMembershipEntitlement(app.prisma, id, {
+      accountId: body.accountId, expectedVersion: body.expectedVersion, idempotencyKey: body.idempotencyKey,
+      reason: body.reason,
+      operatorId: request.user.sub
+    })
+
+    if (!payload) {
+      return reply.status(404).send({ code: 404, message: '会员权益不存在', data: null })
+    }
+
+    await createAdminAuditLog(app, {
+      module: 'membership',
+      action: 'membership.entitlement.revoke',
+      actorId: request.user.sub,
+      targetType: 'membership_entitlement',
+      targetId: id,
+      after: payload as Prisma.InputJsonValue,
+      metadata: {
+        reason: body.reason
+      } as Prisma.InputJsonValue
+    })
+
+    return success(payload)
+  })
+
+}
+
+export function registerOpsMembershipRoutes(app: FastifyInstance) {
+  registerMembershipRoutes(app, (request, action) => ensurePlatformStaffPermission(app, request, action))
+}
+
+export async function registerAdminMembershipRoutes(app: FastifyInstance) {
+  registerMembershipRoutes(app, async (request, action) => {
+    await ensureAdminActionPermission(app, request, action)
+    if (['membership.entitlements.consume', 'membership.entitlements.freeze', 'membership.entitlements.revoke'].includes(action) && (await getAdminDataScope(app, request)).type !== 'platform') {
+      throw createHttpError(403, '当前数据范围不允许操作会员资产')
+    }
   })
 }

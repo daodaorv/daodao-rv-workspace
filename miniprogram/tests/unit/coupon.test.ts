@@ -168,7 +168,8 @@ test('normalizes daily rental coupons as usable days instead of amount money', (
 test('rental confirmation passes its duration to the daily-rental coupon picker', () => {
   const confirm = readFileSync(new URL('../../pages/order/confirm.vue', import.meta.url), 'utf8')
   const picker = readFileSync(new URL('../../pages/order/select-coupon.vue', import.meta.url), 'utf8')
-  assert.match(confirm, /productType=vehicle&rentalDays=\$\{rentalDays\.value\}/)
+  assert.match(confirm, /const productType = isSpecialOffer\.value \? 'special-offer' : 'vehicle'/)
+  assert.match(confirm, /productType=\$\{productType\}&rentalDays=\$\{rentalDays\.value\}/)
   assert.match(picker, /if \(productType\.value !== 'vehicle'\) return 0/)
   assert.match(picker, /getApplicableRentalCouponDays\(orderRentalDays\.value \?\? Number\.MAX_SAFE_INTEGER, coupon\.usableDays, coupon\.remainingUnits\)/)
   assert.match(picker, /daily_rental_day.*getRentalCouponDays\(coupon\) <= 0/)

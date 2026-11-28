@@ -97,7 +97,6 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          npm --prefix mobile-admin run build:h5 2>&1 | tee /tmp/mobile-admin-build.log
           npm --prefix miniprogram run build:h5 2>&1 | tee /tmp/miniprogram-build.log
       - name: Archive verification evidence
         if: always()
@@ -113,7 +112,6 @@ jobs:
             /tmp/admin-console-build.log
             /tmp/mobile-admin-test.log
             /tmp/miniprogram-test.log
-            /tmp/mobile-admin-build.log
             /tmp/miniprogram-build.log
             /tmp/isolated-http-test.log
             /tmp/root-npm-audit.json

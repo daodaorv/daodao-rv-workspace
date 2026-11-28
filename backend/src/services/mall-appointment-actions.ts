@@ -1,14 +1,15 @@
+import { getMallOfficeScope } from '../routes/mall-office-access.js'
 import { acquireTransactionLock } from '../lib/transaction-lock.js'
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { success } from '../lib/response.js'
-import { createHttpError, getAdminDataScope } from '../routes/admin-helpers.js'
+import { createHttpError } from '../routes/admin-helpers.js'
 import { validateViewingSlot } from './mall-viewing-slot-service.js'
 
 export async function registerMallAppointmentActions(app: FastifyInstance) {
   for (const action of ['confirm', 'reschedule', 'result', 'cancel'] as const) {
     app.post(`/v1/mall/viewing-appointments/:id/${action}`, { preHandler: [app.authenticate] }, async request => {
-      const scope = await getAdminDataScope(app, request)
+      const scope = await getMallOfficeScope(app, request)
       const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
       const parsed = z.object({ expectedVersion: z.coerce.date(), reason: z.string().trim().min(1).max(300), slotId: z.string().min(1).optional(), status: z.enum(['completed', 'no_show']).optional() }).strict().safeParse(request.body)
       if (!parsed.success) throw createHttpError(400, '请填写操作说明并刷新预约版本')

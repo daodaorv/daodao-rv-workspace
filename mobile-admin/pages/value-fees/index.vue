@@ -1,15 +1,166 @@
-<template><view class="page"><view class="title-row"><view class="title">费用中心</view><button size="mini" @click="openCreate">新增</button></view><view v-if="error" class="error">{{ error }}</view><view v-for="item in items" :key="item.id" class="card"><view class="name">{{ item.name }}</view><view>{{ item.businessLine === 'rental' ? item.feeType || '待配置' : item.businessLine }} · {{ item.priceCents / 100 }}元 · {{ item.pricingUnit }}</view><view class="muted">{{ item.excludeFromCommission === true ? '不参与任何分润和优惠' : '参与分润和优惠' }} · {{ item.required ? '必选' : '可选' }} · {{ scopeLabel(item) }}</view><view class="actions"><button size="mini" @click="openEdit(item)">编辑</button><button v-if="item.status === 'active'" size="mini" type="warn" @click="disable(item)">停用</button></view></view><view v-if="editing" class="editor"><input v-model="form.name" placeholder="费用名称"/><input v-model="form.feeType" placeholder="费用类型"/><input v-model="form.pricingUnit" placeholder="计价单位：per_order/per_day/per_km/per_person/fixed"/><input v-model="form.quantityUnit" placeholder="数量单位：item/set，可留空"/><input v-model.number="form.maxQuantity" type="number" placeholder="数量上限，可留空"/><input v-model.number="form.priceCents" type="number" placeholder="价格（分）"/><input v-model="form.scopeType" placeholder="范围：platform/store/resource"/><input v-model="form.scopeValue" placeholder="门店 ID 或资源 ID，平台可留空"/><label><checkbox :checked="form.required" @click="form.required = !form.required"/> 必选费用</label><label><checkbox :checked="form.excludeFromCommission" @click="form.excludeFromCommission = !form.excludeFromCommission"/> 不参与分润（同时不参与所有优惠）</label><button @click="save">保存</button><button @click="editing = false">取消</button></view></view></template>
+<template>
+  <view class="screen">
+    <ValueFeeEditor v-if="editor" :key="editor.row?.id || 'new'" :initial="editor.row" :store-id="storeId" @close="editor = null" @saved="saved" @denied="denied" />
+    <template v-else>
+      <button v-if="canCreate" size="mini" :disabled="acting" @tap="editor = { row: null }">新增费用</button>
+      <form class="card" @submit="search">
+        <input v-model="keyword" placeholder="费用名称或编码" confirm-type="search" @confirm="search" />
+        <picker :range="lines" range-key="label" :value="line" @change="line = Number($event.detail.value)">
+          <view>业务线：{{ lines[line].label }}</view>
+        </picker>
+        <picker :range="statuses" range-key="label" :value="status" @change="status = Number($event.detail.value)">
+          <view>费用状态：{{ statuses[status].label }}</view>
+        </picker>
+        <button size="mini" form-type="submit">查询费用</button>
+      </form>
+      <view v-for="item in items" :key="item.id" class="card">
+        <view>{{ item.name }} · {{ statusLabels[item.status] || '状态待核查' }}</view>
+        <view>编码：{{ item.code }}</view>
+        <view>{{ businessLabels[item.businessLine] || '业务线待核查' }} · {{ types[item.feeType] || '费用类型待核查' }}</view>
+        <view>单价：{{ (item.priceCents / 100).toFixed(2) }} {{ units[item.pricingUnit] || '计价单位待核查' }}</view>
+        <view v-if="item.pricingUnit === 'per_day'">{{ dailyLimit(item) }}</view>
+        <view>适用范围：{{ scopeLabel(item) }}</view>
+        <view v-if="item.description">{{ item.description }}</view>
+        <button v-if="can(item, 'update')" size="mini" :disabled="acting" @tap="edit(item)">编辑</button>
+        <button v-if="item.status === 'active' && can(item, 'disable')" size="mini" :disabled="acting" @tap="change(item, 'disable')">停用</button>
+        <button v-if="item.status === 'inactive' && can(item, 'update')" size="mini" :disabled="acting" @tap="change(item, 'enable')">启用</button>
+        <button v-if="can(item, 'delete')" size="mini" :disabled="acting" @tap="change(item, 'delete')">删除</button>
+      </view>
+      <view v-if="actionError" class="error">{{ actionError }}</view>
+      <view v-if="error" class="error">{{ error }}</view>
+      <button v-if="error" size="mini" @tap="load(failedPage)">重试</button>
+      <view v-else-if="loading">正在查询费用</view>
+      <view v-else-if="!items.length">暂无符合条件的费用</view>
+      <button v-else-if="page < pages" size="mini" @tap="load(page + 1)">加载更多费用</button>
+    </template>
+  </view>
+</template>
+
 <script setup>
-import { onMounted, ref } from 'vue'
-import { fetchOpsValueFees, createOpsValueFee, updateOpsValueFee, disableOpsValueFee } from '@/utils/value-fees-api.mjs'
-const items = ref([]); const error = ref('');
-const editing = ref(false); const current = ref(null); const form = ref({ name: '', feeType: '', pricingUnit: 'per_order', quantityUnit: null, maxQuantity: null, priceCents: 0, required: false, excludeFromCommission: false, scopeType: 'platform', scopeValue: '' })
-async function load() { try { const result = await fetchOpsValueFees({ businessLine: 'rental', status: 'active', page: 1, pageSize: 50 }); items.value = result.items || [] } catch (e) { error.value = e?.message || '费用加载失败' } }
-function openCreate() { current.value = null; form.value = { name: '', feeType: '', pricingUnit: 'per_order', quantityUnit: null, maxQuantity: null, priceCents: 0, required: false, excludeFromCommission: false, scopeType: 'platform', scopeValue: '' }; editing.value = true }
-function scopeLabel(item) { if (item.scopeType === 'platform') return '全平台'; const value = item.scope?.storeIds?.join(',') || item.scope?.resourceIds?.join(',') || ''; return `${item.scopeType}:${value}` }
-function openEdit(item) { current.value = item; form.value = { name: item.name, feeType: item.feeType, pricingUnit: item.pricingUnit, quantityUnit: item.quantityUnit, maxQuantity: item.maxQuantity, priceCents: item.priceCents, required: item.required, excludeFromCommission: item.excludeFromCommission === false, scopeType: item.scopeType || 'platform', scopeValue: item.scope?.storeIds?.[0] || item.scope?.resourceIds?.[0] || '' }; editing.value = true }
-async function save() { error.value = ''; try { const scope = form.value.scopeType === 'store' ? { storeIds: form.value.scopeValue.split(',').map(value => value.trim()).filter(Boolean) } : form.value.scopeType === 'resource' ? { resourceType: 'vehicle', resourceIds: form.value.scopeValue.split(',').map(value => value.trim()).filter(Boolean) } : {}; const payload = { ...form.value, businessLine: 'rental', excludeFromCommission: !form.value.excludeFromCommission, scope: scope, defaultSelected: false, sort: 0, maxDays: null }; delete payload.scopeValue; delete payload.excludeFromCommission; if (current.value) await updateOpsValueFee(current.value.id, { ...current.value, ...payload, version: current.value.version }); else await createOpsValueFee(payload); editing.value = false; await load() } catch (e) { error.value = e?.message || '保存失败' } }
-async function disable(item) { error.value = ''; try { await disableOpsValueFee(item.id, item.version); await load() } catch (e) { error.value = e?.message || '停用失败' } }
-onMounted(load)
+import { computed, ref } from 'vue'
+import ValueFeeEditor from '../../components/ValueFeeEditor.vue'
+import { businessLabels, types, units } from '../../utils/value-fee-form.mjs'
+import { onShow } from '@dcloudio/uni-app'
+import { request, requireSession } from '../../utils/api.js'
+
+const statusLabels = { active: '启用', inactive: '停用' }
+const lines = [{ code: '', label: '全部' }, ...Object.entries(businessLabels).map(([code, label]) => ({ code, label }))]
+const statuses = [{ code: '', label: '全部' }, ...Object.entries(statusLabels).map(([code, label]) => ({ code, label }))]
+const keyword = ref('')
+const line = ref(0)
+const status = ref(1)
+const items = ref([])
+const page = ref(0)
+const pages = ref(0)
+const failedPage = ref(1)
+const error = ref('')
+const loading = ref(false)
+let filters = { status: 'active' }
+let version = 0
+const permissions = ref([])
+const editor = ref(null)
+const acting = ref(false)
+const actionError = ref('')
+const dataScope = ref(null)
+const storeId = computed(() => dataScope.value?.type === 'store' ? dataScope.value.storeId : '')
+const canCreate = computed(() => Boolean(dataScope.value?.type === 'platform' || storeId.value) && permissions.value.includes('value-fees.create'))
+const can = (row, action) => row.actions?.includes('value-fees.' + action) === true
+
+async function edit(item) {
+  if (acting.value) return
+  acting.value = true
+  actionError.value = ''
+  try {
+    const row = await request('/ops/v1/value-fees/' + encodeURIComponent(item.id))
+    editor.value = { row }
+  } catch (cause) {
+    actionError.value = cause.message
+    if ([403, 404].includes(cause.statusCode)) await load(1)
+  } finally { acting.value = false }
+}
+async function saved() {
+  editor.value = null
+  actionError.value = ''
+  uni.showToast({ title: '费用已保存', icon: 'success' })
+  await load(1)
+}
+async function denied(message) {
+  editor.value = null
+  actionError.value = message
+  await load(1)
+}
+async function change(item, action) {
+  if (acting.value) return
+  acting.value = true
+  actionError.value = ''
+  const label = { disable: '停用', enable: '启用', delete: '删除' }[action]
+  try {
+    const detail = action === 'delete' ? '删除后无法恢复。' : action === 'disable' ? '停用后新订单无法选择此费用。' : ''
+    const confirmed = await new Promise(resolve => uni.showModal({ title: '确认' + label, content: `确定${label}“${item.name}”？${detail}`, success: result => resolve(result.confirm), fail: () => resolve(false) }))
+    if (!confirmed) return
+    const path = '/ops/v1/value-fees/' + encodeURIComponent(item.id)
+    if (action === 'delete') await request(path, { method: 'DELETE', data: { version: item.version } })
+    else await request(path + '/' + action, { method: 'POST', data: { version: item.version, reason: '移动管理端' + label + '费用' } })
+    uni.showToast({ title: '费用已' + label, icon: 'success' })
+    await load(1)
+  } catch (cause) {
+    actionError.value = cause.message
+    if ([403, 404, 409].includes(cause.statusCode)) await load(1)
+  } finally { acting.value = false }
+}
+
+function dailyLimit(item) {
+  if (item.maxDays == null) return '收费天数不封顶'
+  return `最多收取 ${item.maxDays} 天，最高 ${(item.priceCents * item.maxDays / 100).toFixed(2)} 元`
+}
+
+function scopeLabel(item) {
+  if (item.scopeType === 'platform') return '全平台'
+  if (item.scopeType === 'store') return `指定门店 ${item.scope?.storeIds?.length || 0} 个`
+  return item.scopeType === 'resource' ? '指定资源' : '范围待核查'
+}
+
+function search() {
+  filters = Object.fromEntries(Object.entries({ keyword: keyword.value.trim(), businessLine: lines[line.value].code, status: statuses[status.value].code }).filter(([, value]) => value))
+  return load(1)
+}
+
+async function load(nextPage) {
+  if (loading.value && nextPage !== 1) return
+  const current = ++version
+  if (nextPage === 1) {
+    items.value = []
+    page.value = 0
+    pages.value = 0
+  }
+  if (!requireSession()) return
+  loading.value = true
+  error.value = ''
+  try {
+    const result = await request('/ops/v1/value-fees', { data: { ...filters, page: nextPage, pageSize: 20 } })
+    if (current !== version) return
+    permissions.value = result.permissions || []
+    dataScope.value = { type: result.scopeType, storeId: result.storeId }
+    const byId = new Map(items.value.map(item => [item.id, item]))
+    for (const item of result.items) byId.set(item.id, item)
+    items.value = [...byId.values()]
+    page.value = result.pagination.current
+    pages.value = result.pagination.pages
+  } catch (cause) {
+    if (current !== version) return
+    const accessDenied = cause.statusCode === 401 || cause.statusCode === 403
+    if (accessDenied) { items.value = []; permissions.value = []; dataScope.value = null; editor.value = null }
+    failedPage.value = accessDenied ? 1 : nextPage
+    error.value = cause.message
+  } finally {
+    if (current === version) loading.value = false
+  }
+}
+
+onShow(() => load(1))
 </script>
-<style scoped>.page{padding:24rpx}.title-row{display:flex;justify-content:space-between;align-items:center;margin-bottom:24rpx}.title{font-size:36rpx;font-weight:700}.card{padding:24rpx;margin-bottom:16rpx;background:#fff;border-radius:16rpx}.name{font-weight:600;margin-bottom:8rpx}.muted{color:#64748b;font-size:24rpx;margin-top:8rpx}.actions{display:flex;gap:16rpx;margin-top:16rpx}.error{color:#dc2626}.editor{padding:24rpx;background:#f8fafc}.editor input{display:block;background:#fff;margin-bottom:16rpx;padding:16rpx}</style>
+
+<style scoped>
+.card { margin-bottom: 20rpx; padding: 24rpx; background: #fff; border-radius: 12rpx; }
+input, picker { padding: 12rpx 0; }
+</style>

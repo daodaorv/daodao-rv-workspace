@@ -54,43 +54,20 @@ function normalizePackageIncludesBody(value: unknown) {
   return items.length > 0 ? items : []
 }
 
-function normalizeCancellationPolicyBody(value: unknown) {
-  if (!Array.isArray(value)) {
-    return undefined
-  }
-
-  const items = value
-    .map((item) => {
-      const record = item && typeof item === 'object' && !Array.isArray(item) ? (item as Record<string, unknown>) : null
-      const condition = normalizeOptionalStringParam(record?.condition)
-      const result = normalizeOptionalStringParam(record?.result)
-
-      if (!condition && !result) {
-        return null
-      }
-
-      if (!condition || !result) {
-        return null
-      }
-
-      return { condition, result }
-    })
-    .filter((item): item is { condition: string; result: string } => Boolean(item))
-
-  return items.length > 0 ? items : []
-}
-
 function buildSpecialOfferUpdatePayload(params: UpdateAdminSpecialOfferParams) {
   const input = params as Partial<UpdateAdminSpecialOfferParams> | null | undefined
   const payload: UpdateAdminSpecialOfferParams = {}
 
-  const stringFields = ['routeKey', 'routeFrom', 'routeTo', 'vehicleId', 'pickupStoreId', 'returnStoreId', 'availableStartDate', 'availableEndDate'] as const
+  const stringFields = ['routeKey', 'routeFrom', 'routeTo', 'vehicleId', 'pickupStoreId', 'availableStartDate', 'availableEndDate'] as const
   for (const field of stringFields) {
     const normalized = normalizeOptionalStringParam(input?.[field])
     if (normalized) {
       payload[field] = field === 'routeKey' ? normalized.toLowerCase() : normalized
     }
   }
+
+  const returnStoreIds = normalizeStringArrayBody(input?.returnStoreIds)
+  if (returnStoreIds) payload.returnStoreIds = [...new Set(returnStoreIds)]
 
   if (typeof input?.packagePrice === 'number' && Number.isFinite(input.packagePrice)) {
     payload.packagePrice = input.packagePrice
@@ -122,11 +99,6 @@ function buildSpecialOfferUpdatePayload(params: UpdateAdminSpecialOfferParams) {
   const bookingNotices = normalizeStringArrayBody(input?.bookingNotices)
   if (bookingNotices) {
     payload.bookingNotices = bookingNotices
-  }
-
-  const cancellationPolicy = normalizeCancellationPolicyBody(input?.cancellationPolicy)
-  if (cancellationPolicy) {
-    payload.cancellationPolicy = cancellationPolicy
   }
 
   return payload

@@ -4,6 +4,7 @@ import type {
   Campsite,
   CampsiteBooking,
   CampsiteBookingPayment,
+  CampsiteBookingRefund,
   CampsiteSiteType,
   Prisma
 } from '@prisma/client'
@@ -16,15 +17,12 @@ const campsitePaymentNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRST
 const CAMPSITE_BOOKING_STATUS_TEXT: Record<string, string> = {
   pending_payment: '待支付',
   paid: '已支付',
-  cancelled: '已取消'
-}
-
-Object.assign(CAMPSITE_BOOKING_STATUS_TEXT, {
   confirmed: '已确认',
   checked_in: '已入住',
   checked_out: '已离营',
-  completed: '已完成'
-})
+  completed: '已完成',
+  cancelled: '已取消'
+}
 
 const INSURANCE_PLAN_MAP: Record<
   string,
@@ -70,6 +68,7 @@ type CampsiteBookingRecord = CampsiteBooking & {
   campsite: Campsite
   siteType: CampsiteSiteType
   payments?: CampsiteBookingPayment[]
+  refunds?: CampsiteBookingRefund[]
 }
 
 function pickStringArray(value: unknown) {
@@ -96,7 +95,7 @@ function getNights(checkInDate: Date, checkOutDate: Date) {
 }
 
 function getStatusText(status: string) {
-  return CAMPSITE_BOOKING_STATUS_TEXT[status] ?? status
+  return CAMPSITE_BOOKING_STATUS_TEXT[status] ?? '状态待核对'
 }
 
 function calculateInsuranceFee(insurancePlanId: string | null | undefined, guests: number) {
@@ -300,6 +299,11 @@ function toPaymentSummary(payment?: CampsiteBookingPayment | null) {
   }
 }
 
+const refundStatusLabels: Record<string, string> = { pending: '待审核', rejected: '已驳回', processing: '渠道处理中', succeeded: '已退款', failed: '退款失败', needs_review: '待核对', legacy_review: '历史退款待核对' }
+export function campsiteRefundStatusText(status: string) {
+  return refundStatusLabels[status] ?? '待核对'
+}
+
 export function toCampsiteBookingPayload(booking: CampsiteBookingRecord) {
   const latestPayment = Array.isArray(booking.payments)
     ? [...booking.payments].sort((left, right) => right.createdAt.getTime() - left.createdAt.getTime())[0]
@@ -312,6 +316,7 @@ export function toCampsiteBookingPayload(booking: CampsiteBookingRecord) {
     orderId: booking.id,
     orderNo: booking.orderNo,
     orderType: 'campsite',
+    refunds: (booking.refunds ?? []).map(refund => ({ refundNo: refund.refundNo, amount: refund.amount / 100, status: refund.status, statusText: campsiteRefundStatusText(refund.status) })),
     status: booking.status,
     statusText: getStatusText(booking.status),
     vehicleId: booking.campsite.id,
@@ -385,6 +390,7 @@ export function toAdminCampsitePayload(
   return {
     id: campsite.id,
     cityId: campsite.cityId,
+    responsibleStoreId: campsite.responsibleStoreId,
     cityName: campsite.city?.name ?? '',
     name: campsite.name,
     type: campsite.type,

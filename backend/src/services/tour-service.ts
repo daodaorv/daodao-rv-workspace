@@ -5,6 +5,7 @@ import type {
   TourBatch,
   TourBooking,
   TourBookingPayment,
+  TourBookingRefund,
   TourFeeCatalogItem
 } from '@prisma/client'
 import { centsToYuan, yuanToCents } from './hosting-service.js'
@@ -73,6 +74,7 @@ type TourRecord = Tour & {
 type TourBookingRecord = TourBooking & {
   tour: Tour
   batch: TourBatch
+  refunds?: TourBookingRefund[]
   payments?: TourBookingPayment[]
 }
 
@@ -354,6 +356,11 @@ function toPaymentSummary(payment?: TourBookingPayment | null) {
   }
 }
 
+const tourRefundStatusText: Record<string, string> = { pending: '待审核', processing: '渠道处理中', needs_review: '待财务核查', legacy_review: '历史退款待核对', succeeded: '已退款', rejected: '已驳回', failed: '退款失败' }
+function toTourRefundSummary(refund: TourBookingRefund) {
+  return { refundNo: refund.refundNo, amount: centsToYuan(refund.amount), status: refund.status, statusText: tourRefundStatusText[refund.status] || '待核对', reason: refund.reason, reviewRemark: refund.reviewRemark }
+}
+
 export function toTourBookingPayload(booking: TourBookingRecord) {
   const latestPayment = Array.isArray(booking.payments)
     ? [...booking.payments].sort((left, right) => right.createdAt.getTime() - left.createdAt.getTime())[0]
@@ -364,6 +371,7 @@ export function toTourBookingPayload(booking: TourBookingRecord) {
   const additionalServices = toAdditionalServicesPayload(booking.additionalServices)
 
   return {
+    refunds: (booking.refunds || []).map(toTourRefundSummary),
     id: booking.id,
     orderId: booking.id,
     orderNo: booking.orderNo,
@@ -493,6 +501,7 @@ export function toAdminTourBookingPayload(booking: TourBookingRecord) {
   const additionalServices = toAdditionalServicesPayload(booking.additionalServices)
 
   return {
+    refunds: (booking.refunds || []).map(toTourRefundSummary),
     id: booking.id,
     orderNo: booking.orderNo,
     status: booking.status,

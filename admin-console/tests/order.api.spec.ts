@@ -150,7 +150,7 @@ describe('order api', () => {
     )
   })
 
-  it('serializes active, archived, and all archive status filters', async () => {
+  it('serializes order source alongside active, archived, and all archive filters', async () => {
     const { fetchOrders } = await import('@/api/order')
 
     fetchMock.mockResolvedValue(
@@ -165,15 +165,29 @@ describe('order api', () => {
       })
     )
 
-    await fetchOrders({ archiveStatus: 'active' })
+    await fetchOrders({ archiveStatus: 'active', rentalSource: 'special-offer' })
     await fetchOrders({ archiveStatus: ' archived ' } as any)
     await fetchOrders({ archiveStatus: 'all' })
 
     expect(fetchMock.mock.calls.map((call) => call[0])).toEqual([
-      'http://127.0.0.1:3201/api/admin/v1/orders?archiveStatus=active',
+      'http://127.0.0.1:3201/api/admin/v1/orders?archiveStatus=active&rentalSource=special-offer',
       'http://127.0.0.1:3201/api/admin/v1/orders?archiveStatus=archived',
       'http://127.0.0.1:3201/api/admin/v1/orders?archiveStatus=all'
     ])
+  })
+
+  it('records a special-offer wrong return and confirms transfer completion', async () => {
+    const { recordWrongSpecialOfferReturn, completeWrongSpecialOfferTransfer } = await import('@/api/order')
+    fetchMock.mockResolvedValue(createSuccessPayload({}))
+    const body = { actualReturnStoreId: 'store_2', actualReturnedAt: '2026-11-24T08:00:00.000Z', transportCents: 50000, transportEvidenceAssetIds: ['asset_1'], note: '现场已接车' }
+
+    await recordWrongSpecialOfferReturn(' offer/order ', body)
+    await completeWrongSpecialOfferTransfer(' offer/order ', ' 已运回指定门店 ')
+
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/orders/offer%2Forder/special-offer/wrong-return')
+    expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({ method: 'POST', body: JSON.stringify(body) })
+    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/orders/offer%2Forder/special-offer/transfer-complete')
+    expect(fetchMock.mock.calls[1]?.[1]).toMatchObject({ method: 'POST', body: JSON.stringify({ note: '已运回指定门店' }) })
   })
 
   it('returns order list items with payment review traceability fields', async () => {
@@ -402,8 +416,14 @@ describe('order api', () => {
     expect(fetchMock.mock.calls[3]?.[1]?.body).toBe(JSON.stringify({ reason: '历史订单定期归档' }))
   })
 
-  it('assigns order fulfillment vehicle and assignee through admin order endpoint', async () => {
-    const { assignOrderFulfillment } = await import('@/api/order')
+  it('changes the fulfillment vehicle through the admin order endpoint', async () => {
+    const { previewOrderFulfillmentVehicle, changeOrderFulfillmentVehicle } = await import('@/api/order')
+
+    fetchMock.mockResolvedValueOnce(createSuccessPayload({ quoteVersion: 'quoted-price', oldAmount: 100, newAmount: 150, topUpAmount: 50 }))
+    const quote = await previewOrderFulfillmentVehicle('DD202606040001', 'vehicle-2')
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/orders/DD202606040001/fulfillment-vehicle/quote')
+    expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({ method: 'POST', body: JSON.stringify({ vehicleId: 'vehicle-2' }) })
+    fetchMock.mockClear()
 
     fetchMock.mockResolvedValueOnce(
       createSuccessPayload({
@@ -412,24 +432,22 @@ describe('order api', () => {
         status: 'confirmed',
         vehicleId: 'vehicle-2',
         vehicleName: '大通 RV80',
-        assigneeId: 'ops-1',
         fulfillmentTaskId: 'task-1',
         fulfillmentTaskNo: 'TK202606040001',
         dueAt: '2026-06-05T10:00:00.000Z'
       })
     )
 
-    await assignOrderFulfillment({
+    await changeOrderFulfillmentVehicle({
       orderIdOrOrderNo: ' DD202606040001 ',
       vehicleId: ' vehicle-2 ',
-      assigneeId: ' ops-1 ',
-      dueAt: ' 2026-06-05 10:00:00 ',
+      quoteVersion: quote.quoteVersion,
       reason: ' 门店确认车辆可交付 '
     })
 
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      'http://127.0.0.1:3201/api/admin/v1/orders/DD202606040001/fulfillment-assignment'
+      'http://127.0.0.1:3201/api/admin/v1/orders/DD202606040001/fulfillment-vehicle'
     )
     expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({
       method: 'PUT'
@@ -437,8 +455,7 @@ describe('order api', () => {
     expect(fetchMock.mock.calls[0]?.[1]?.body).toBe(
       JSON.stringify({
         vehicleId: 'vehicle-2',
-        assigneeId: 'ops-1',
-        dueAt: '2026-06-05 10:00:00',
+        quoteVersion: 'quoted-price',
         reason: '门店确认车辆可交付'
       })
     )

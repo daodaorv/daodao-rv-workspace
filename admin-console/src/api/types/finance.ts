@@ -119,6 +119,7 @@ export interface AdminFinanceRefundRecord {
   orderNo: string
   accountId?: string
   amount: number
+  feeItems?: unknown[]
   reason: string
   status: string
   provider?: string | null

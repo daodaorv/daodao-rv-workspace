@@ -113,6 +113,7 @@ async function findAccessibleBooking(
     include: {
       campsite: true,
       siteType: true,
+      refunds: { orderBy: { createdAt: 'desc' } },
       payments: {
         orderBy: {
           createdAt: 'desc'
@@ -371,7 +372,7 @@ export async function registerCampsiteRoutes(app: FastifyInstance) {
           const activePayment = await tx.campsiteBookingPayment.findFirst({ where: { bookingId: result.booking.id, status: { in: ['pending', 'success'] } } })
           if (activePayment) throw new Error('已有支付单处理中，请先确认原支付结果')
 
-          await applyWalletCampsiteBookingPayment(tx, {
+          const receipt = await applyWalletCampsiteBookingPayment(tx, {
             accountId: result.booking.accountId,
             bookingId: result.booking.id,
             orderNo: result.booking.orderNo,
@@ -384,6 +385,7 @@ export async function registerCampsiteRoutes(app: FastifyInstance) {
               bookingId: result.booking.id,
               orderNo: result.booking.orderNo,
               paymentMethod: 'balance',
+              paymentParams: { walletTransactionId: receipt.walletTransactionId, allocations: receipt.allocations },
               amount: result.booking.actualAmount,
               status: 'success',
               paidAt: new Date()

@@ -28,6 +28,25 @@ export function assertAdminValueFeeApplicable(
   if (!isAdminValueFeeApplicable(fee, context)) throw createHttpError(403, '无权操作其他数据范围的费用')
 }
 
+export type FeeAdminScope = { scopeType: 'platform' | 'store'; storeId?: string | null }
+type FeeScope = { scopeType: string; scope: unknown }
+
+function canManageFeeScope(fee: FeeScope, context: FeeAdminScope) {
+  if (context.scopeType === 'platform') return true
+  if (!context.storeId || fee.scopeType !== 'store') return false
+  const ids = (fee.scope as { storeIds?: unknown } | null)?.storeIds
+  return Array.isArray(ids) && ids.length > 0 && ids.every(id => id === context.storeId)
+}
+
+export function assertManageableFeeScope(fee: FeeScope, context: FeeAdminScope) {
+  if (!canManageFeeScope(fee, context)) throw createHttpError(403, '当前账号无法维护该数据范围的费用')
+}
+
+export function feeActions(fee: FeeScope, context: FeeAdminScope, permissions: string[]) {
+  if (!canManageFeeScope(fee, context)) return []
+  return ['value-fees.update', 'value-fees.disable', 'value-fees.delete'].filter(code => permissions.includes(code))
+}
+
 export function isRentalFeeConfigured(value: Pick<ValueFee, 'businessLine' | 'feeType' | 'excludeFromCommission'>) {
   if (value.businessLine !== 'rental') return true
   if (!value.feeType || value.excludeFromCommission === null || value.excludeFromCommission === undefined) return false
@@ -111,12 +130,31 @@ export function toValueFeePayload(item: Pick<ValueFee, 'id' | 'code' | 'name' | 
   }
 }
 
-export async function listValueFees(prisma: Prisma.TransactionClient | PrismaClient, input: { page: number; pageSize: number; keyword?: string; businessLine?: string; status?: string; pricingUnit?: string }) {
+export async function listValueFees(
+  prisma: Prisma.TransactionClient | PrismaClient,
+  input: { page: number; pageSize: number; keyword?: string; businessLine?: string; status?: string; pricingUnit?: string },
+  context?: { scopeType: 'platform' | 'store'; storeId?: string | null }
+): Promise<{ items: ReturnType<typeof toValueFeePayload>[]; total: number; page: number; pageSize: number; pages: number }> {
+  if ('$transaction' in prisma) {
+    // Keep store membership, total and page rows on the same MySQL snapshot.
+    return prisma.$transaction(tx => listValueFees(tx, input, context), { isolationLevel: 'RepeatableRead' })
+  }
   const where: Prisma.ValueFeeWhereInput = {
     ...(input.keyword ? await insensitiveWhere(prisma, 'ValueFee', ['name', 'code'], input.keyword) : {}),
     ...(input.businessLine ? { businessLine: input.businessLine } : {}),
     ...(input.status ? { status: input.status } : {}),
     ...(input.pricingUnit ? { pricingUnit: input.pricingUnit } : {})
+  }
+  if (context?.scopeType === 'store') {
+    where.OR = [{ scopeType: 'platform' }]
+    if (context.storeId) {
+      // MySQL JSON_CONTAINS also matches values inside nested arrays. Match direct store IDs only.
+      const storeFees = await prisma.$queryRaw<Array<{ id: string }>>`
+        SELECT id FROM ValueFee WHERE scopeType = 'store'
+          AND JSON_TYPE(JSON_EXTRACT(scope, '$.storeIds')) = 'ARRAY'
+          AND JSON_OVERLAPS(JSON_EXTRACT(scope, '$.storeIds'), JSON_ARRAY(${context.storeId}))`
+      where.OR.push({ scopeType: 'store', id: { in: storeFees.map(fee => fee.id) } })
+    }
   }
   const [total, items] = await Promise.all([
     prisma.valueFee.count({ where }),

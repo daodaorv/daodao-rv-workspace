@@ -58,7 +58,7 @@ export interface SpecialOfferListItem {
 export interface SpecialOfferDetail extends SpecialOfferListItem {
   announcement: string
   pickupStore: SpecialOfferStore
-  returnStore: SpecialOfferStore
+  returnStores: SpecialOfferStore[]
   packageIncludes: SpecialOfferPackageInclude[]
   bookingNotices: string[]
   cancellationPolicy: SpecialOfferCancellationPolicy[]
@@ -244,7 +244,9 @@ export function normalizeSpecialOfferDetail(raw: unknown): SpecialOfferDetail | 
     ...base,
     announcement: toTrimmedString(record.announcement),
     pickupStore: normalizeStore(record.pickupStore),
-    returnStore: normalizeStore(record.returnStore),
+    returnStores: Array.isArray(record.returnStores)
+      ? record.returnStores.map(normalizeStore).filter(store => store.id)
+      : [],
     packageIncludes,
     bookingNotices: toStringArray(record.bookingNotices),
     cancellationPolicy
@@ -300,11 +302,7 @@ export function createEmptySpecialOfferDetail(): SpecialOfferDetail {
       name: '',
       address: ''
     },
-    returnStore: {
-      id: '',
-      name: '',
-      address: ''
-    },
+    returnStores: [],
     packageIncludes: [],
     bookingNotices: [],
     cancellationPolicy: []

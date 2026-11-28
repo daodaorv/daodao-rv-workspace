@@ -1,9 +1,9 @@
 import type { Prisma } from '@prisma/client'
-import type { FastifyInstance } from 'fastify'
+import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { success } from '../lib/response.js'
-import { createHttpError, ensurePcAdminUser } from './admin-helpers.js'
+import { createHttpError, ensurePcAdminUser, ensurePlatformStaffPermission } from './admin-helpers.js'
 import { persistMultipartUpload } from '../lib/upload-asset.js'
 import {
   countSpecialOfferOrders,
@@ -24,10 +24,8 @@ const packageIncludeSchema = z.object({
   description: z.string().trim().min(1).max(120)
 })
 
-const cancellationPolicySchema = z.object({
-  condition: z.string().trim().min(1).max(80),
-  result: z.string().trim().min(1).max(120)
-})
+const returnStoreIdsSchema = z.array(z.string().trim().min(1)).min(1).max(50)
+  .refine(ids => new Set(ids).size === ids.length, '还车门店不能重复')
 
 const updateSpecialOfferSchema = z
   .object({
@@ -36,8 +34,8 @@ const updateSpecialOfferSchema = z
     routeTo: z.string().trim().min(1).max(40).optional(),
     vehicleId: z.string().trim().min(1).optional(),
     pickupStoreId: z.string().trim().min(1).optional(),
-    returnStoreId: z.string().trim().min(1).optional(),
-    packagePrice: z.coerce.number().int().min(0).optional(),
+    returnStoreIds: returnStoreIdsSchema.optional(),
+    packagePrice: z.coerce.number().int().min(1).optional(),
     originalPrice: z.coerce.number().int().min(0).optional(),
     rentalDays: z.coerce.number().int().min(1).max(30).optional(),
     totalQuota: z.coerce.number().int().min(0).optional(),
@@ -54,40 +52,42 @@ const updateSpecialOfferSchema = z
     announcement: z.string().trim().min(1).max(200).optional(),
     packageIncludes: z.array(packageIncludeSchema).max(20).optional(),
     bookingNotices: z.array(z.string().trim().min(1).max(120)).max(20).optional(),
-    cancellationPolicy: z.array(cancellationPolicySchema).max(20).optional(),
     active: z.boolean().optional(),
     sort: z.coerce.number().int().min(0).optional()
   })
   .refine((data) => Object.keys(data).length > 0, {
-    message: 'at least one special offer field is required'
+    message: '至少填写一项套餐配置'
   })
 
 const createSpecialOfferSchema = updateSpecialOfferSchema.innerType().extend({
   routeKey: z.string().trim().min(1).max(40), routeFrom: z.string().trim().min(1).max(40), routeTo: z.string().trim().min(1).max(40),
-  vehicleId: z.string().trim().min(1), pickupStoreId: z.string().trim().min(1), returnStoreId: z.string().trim().min(1),
-  packagePrice: z.coerce.number().int().min(0), originalPrice: z.coerce.number().int().min(0), rentalDays: z.coerce.number().int().min(1).max(30),
+  vehicleId: z.string().trim().min(1), pickupStoreId: z.string().trim().min(1), returnStoreIds: returnStoreIdsSchema,
+  packagePrice: z.coerce.number().int().min(1), originalPrice: z.coerce.number().int().min(0), rentalDays: z.coerce.number().int().min(1).max(30),
   totalQuota: z.coerce.number().int().min(0), availableStartDate: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/), availableEndDate: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/),
   announcement: z.string().trim().min(1).max(200),
   packageIncludes: z.array(packageIncludeSchema).max(20).default([]),
-  bookingNotices: z.array(z.string().trim().min(1).max(120)).max(20).default([]),
-  cancellationPolicy: z.array(cancellationPolicySchema).max(20).default([])
+  bookingNotices: z.array(z.string().trim().min(1).max(120)).max(20).default([])
 })
 
-async function ensureSpecialOfferReferences(app: FastifyInstance, body: z.infer<typeof updateSpecialOfferSchema>) {
-  const [vehicle, pickupStore, returnStore] = await Promise.all([
-    body.vehicleId ? app.prisma.vehicle.findUnique({ where: { id: body.vehicleId }, select: { id: true } }) : Promise.resolve(null),
-    body.pickupStoreId ? app.prisma.store.findUnique({ where: { id: body.pickupStoreId }, select: { id: true } }) : Promise.resolve(null),
-    body.returnStoreId ? app.prisma.store.findUnique({ where: { id: body.returnStoreId }, select: { id: true } }) : Promise.resolve(null)
+async function ensureSpecialOfferReferences(db: Prisma.TransactionClient, body: { vehicleId: string; pickupStoreId: string; returnStoreIds: string[]; availableStartDate: string; availableEndDate: string; active: boolean }) {
+  const [vehicle, pickupStore, returnStores] = await Promise.all([
+    db.vehicle.findUnique({ where: { id: body.vehicleId }, select: { storeId: true, status: true, businessForms: true } }),
+    db.store.findUnique({ where: { id: body.pickupStoreId }, select: { cityId: true, status: true } }),
+    db.store.findMany({ where: { id: { in: body.returnStoreIds } }, select: { status: true, cityId: true, supportsCrossStoreReturn: true } })
   ])
 
-  if (body.vehicleId && !vehicle) {
-    throw createHttpError(400, 'special offer vehicle not found')
+  if (!vehicle || !pickupStore || returnStores.length !== body.returnStoreIds.length) {
+    throw createHttpError(400, '车辆或取还车门店不存在')
   }
-  if (body.pickupStoreId && !pickupStore) {
-    throw createHttpError(400, 'special offer pickup store not found')
+  const validDate = (value: string) => {
+    const parsed = new Date(`${value}T00:00:00Z`)
+    return Number.isFinite(parsed.getTime()) && parsed.toISOString().startsWith(value)
   }
-  if (body.returnStoreId && !returnStore) {
-    throw createHttpError(400, 'special offer return store not found')
+  if (!validDate(body.availableStartDate) || !validDate(body.availableEndDate) || body.availableStartDate > body.availableEndDate) {
+    throw createHttpError(400, '套餐可取车日期范围无效')
+  }
+  if (body.active && (vehicle.storeId !== body.pickupStoreId || vehicle.status === 'retired' || !Array.isArray(vehicle.businessForms) || !vehicle.businessForms.includes('rental') || pickupStore.status !== 'active' || returnStores.some(store => store.status !== 'active' || (store.cityId !== pickupStore.cityId && !store.supportsCrossStoreReturn)))) {
+    throw createHttpError(409, '请核对车辆当前取车门店与租赁状态，以及各还车门店的服务能力')
   }
 }
 
@@ -99,7 +99,7 @@ function toSpecialOfferUpdateData(body: z.infer<typeof updateSpecialOfferSchema>
   if (typeof body.routeTo === 'string') data.routeTo = body.routeTo
   if (typeof body.vehicleId === 'string') data.vehicle = { connect: { id: body.vehicleId } }
   if (typeof body.pickupStoreId === 'string') data.pickupStore = { connect: { id: body.pickupStoreId } }
-  if (typeof body.returnStoreId === 'string') data.returnStore = { connect: { id: body.returnStoreId } }
+  if (body.returnStoreIds) data.returnStores = { deleteMany: {}, create: body.returnStoreIds.map(storeId => ({ store: { connect: { id: storeId } } })) }
   if (typeof body.packagePrice === 'number') data.packagePriceCents = body.packagePrice * 100
   if (typeof body.originalPrice === 'number') data.originalPriceCents = body.originalPrice * 100
   if (typeof body.rentalDays === 'number') data.rentalDays = body.rentalDays
@@ -111,14 +111,25 @@ function toSpecialOfferUpdateData(body: z.infer<typeof updateSpecialOfferSchema>
   if (typeof body.sort === 'number') data.sort = body.sort
   if (body.packageIncludes) data.packageIncludes = body.packageIncludes as Prisma.InputJsonValue
   if (body.bookingNotices) data.bookingNotices = body.bookingNotices as Prisma.InputJsonValue
-  if (body.cancellationPolicy) data.cancellationPolicy = body.cancellationPolicy as Prisma.InputJsonValue
 
   return data
 }
 
-export async function registerAdminSpecialOfferRoutes(app: FastifyInstance) {
+export async function registerAdminSpecialOfferRoutes(app: FastifyInstance, mobile = false) {
+  async function authorize(request: FastifyRequest) {
+    if (mobile) await ensurePlatformStaffPermission(app, request, 'special-offer.products.manage')
+    else ensurePcAdminUser(request)
+  }
+
+  if (mobile) app.get('/v1/special-offers/resources', { preHandler: [app.authenticate] }, async request => {
+    await authorize(request)
+    const { keyword, kind, page } = z.object({ keyword: z.string().trim().max(80).default(''), kind: z.enum(['vehicles','stores']), page: z.coerce.number().int().min(1).max(10000).default(1) }).parse(request.query)
+    const pageArgs = { take: 31, skip: (page - 1) * 30, orderBy: { id: 'asc' as const } }
+    const options = kind === 'stores' ? await app.prisma.store.findMany({ ...pageArgs, where: { status: 'active', name: { contains: keyword } }, select: { id: true, name: true } }) : await app.prisma.vehicle.findMany({ ...pageArgs, where: { businessForms: { array_contains: 'rental' }, status: { not: 'retired' }, OR: [{ name: { contains: keyword } }, { licensePlate: { contains: keyword } }] }, select: { id: true, name: true, licensePlate: true, storeId: true, store: { select: { name: true } } } })
+    return success({ items: options.slice(0, 30), more: options.length > 30 })
+  })
   app.post('/v1/special-offers/:id/assets/upload', { preHandler: [app.authenticate] }, async (request, reply) => {
-    ensurePcAdminUser(request)
+    await authorize(request)
     const { id } = z.object({ id: z.string().trim().min(1) }).parse(request.params)
     const purpose = z.object({ purpose: z.enum(['cover', 'gallery', 'detail', 'video']).default('gallery') }).parse(request.query).purpose
     const offer = await app.prisma.specialOfferProduct.findUnique({ where: { id }, select: { id: true } })
@@ -139,7 +150,7 @@ export async function registerAdminSpecialOfferRoutes(app: FastifyInstance) {
   })
 
   app.get('/v1/special-offers', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+    await authorize(request)
     const query = listSpecialOffersQuerySchema.parse(request.query)
     const payload = await listAdminSpecialOffers(app.prisma, {
       status: query.status,
@@ -152,7 +163,7 @@ export async function registerAdminSpecialOfferRoutes(app: FastifyInstance) {
   })
 
   app.get('/v1/special-offers/:id', { preHandler: [app.authenticate] }, async (request, reply) => {
-    ensurePcAdminUser(request)
+    await authorize(request)
     const { id } = request.params as { id: string }
     const offer = await findAdminSpecialOfferById(app.prisma, id)
 
@@ -165,18 +176,18 @@ export async function registerAdminSpecialOfferRoutes(app: FastifyInstance) {
   })
 
   app.post('/v1/special-offers', { preHandler: [app.authenticate] }, async request => {
-    ensurePcAdminUser(request)
+    await authorize(request)
     const body = createSpecialOfferSchema.parse(request.body)
-    await ensureSpecialOfferReferences(app, body)
+    await ensureSpecialOfferReferences(app.prisma, { ...body, active: body.active ?? true })
     const created = await app.prisma.specialOfferProduct.create({
-      data: { id: `offer_${randomUUID()}`, ...toSpecialOfferUpdateData(body) } as Prisma.SpecialOfferProductCreateInput,
-      include: { vehicle: { include: { store: { include: { city: true } } } }, pickupStore: true, returnStore: true }
+      data: { id: `offer_${randomUUID()}`, ...toSpecialOfferUpdateData(body), returnStores: { create: body.returnStoreIds.map(storeId => ({ store: { connect: { id: storeId } } })) } } as Prisma.SpecialOfferProductCreateInput,
+      include: { vehicle: { include: { store: { include: { city: true } } } }, pickupStore: true, returnStores: { include: { store: true } } }
     })
     return success(toAdminSpecialOfferPayload(created, 0))
   })
 
   app.patch('/v1/special-offers/:id', { preHandler: [app.authenticate] }, async (request, reply) => {
-    ensurePcAdminUser(request)
+    await authorize(request)
     const { id } = request.params as { id: string }
     const body = updateSpecialOfferSchema.parse(request.body)
     const existing = await findAdminSpecialOfferById(app.prisma, id)
@@ -185,7 +196,7 @@ export async function registerAdminSpecialOfferRoutes(app: FastifyInstance) {
       return reply.status(404).send({ code: 404, message: '特惠套餐不存在', data: null })
     }
 
-    await ensureSpecialOfferReferences(app, body)
+    await ensureSpecialOfferReferences(app.prisma, { ...existing, ...body, returnStoreIds: body.returnStoreIds ?? existing.returnStores.map(({ storeId }) => storeId) })
 
     const updated = await app.prisma.specialOfferProduct.update({
       where: { id },
@@ -201,7 +212,7 @@ export async function registerAdminSpecialOfferRoutes(app: FastifyInstance) {
           }
         },
         pickupStore: true,
-        returnStore: true
+        returnStores: { include: { store: true } }
       }
     })
 

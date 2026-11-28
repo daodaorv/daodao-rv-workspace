@@ -1,4 +1,6 @@
-import { loadVehicleRentalQuote } from '../../services/vehicle-rental-pricing-service.js'
+import { loadActiveRentalPriceRules, quoteVehicleRental } from '../../services/vehicle-rental-pricing-service.js'
+import { createHash } from 'node:crypto'
+import { resolveRentalBaseFees } from '../../services/rental-base-fees.js'
 import { snapshotVehicleCosts } from '../../services/vehicle-cost-service.js'
 import { customAlphabet } from 'nanoid'
 import type { Coupon, Prisma } from '@prisma/client'
@@ -10,25 +12,27 @@ import { requireDriverLicenseOcr } from '../../services/driver-license-ocr.js'
 import { getCouponAvailability } from '../../services/coupon-service.js'
 import {
   addDays,
+  assertRentalInventoryWindow,
   buildSpecialOfferBreakdown,
   buildSpecialOfferRemark,
   calculateSpecialOfferPrice,
   findPublicSpecialOfferById,
-  getDateString,
   getPublicSpecialOfferAvailability,
   getPublicSpecialOfferDetail,
   isSpecialOfferWithinRange,
   listPublicSpecialOffers,
   normalizeInsuranceType,
-  parsePickupDateTime
+  parsePickupDateTime,
+  SPECIAL_OFFER_CANCELLATION_POLICY,
+  SPECIAL_OFFER_RETURN_POLICY_NOTICE
 } from '../../services/special-offer-service.js'
 import { findActiveValueFeeByCode } from '../../services/value-fee-service.js'
-import { buildRentalValueFeeCharge, type RentalValueFeeCharge } from '../../services/rental-value-fee-pricing.js'
+import { buildRentalValueFeeCharge } from '../../services/rental-value-fee-pricing.js'
 import { createBusinessHttpError } from '../../lib/http-error.js'
 import { centsToYuan } from '../../services/wallet-service.js'
 import { resolveResourceAttribution } from '../../services/cooperation-attribution-service.js'
 import { resolveDistributionChannel } from '../../services/distribution-channel-service.js'
-import { listCustomerValueFeeOptions, quoteCustomerValueFees, type CustomerFeeSelection } from '../../services/customer-value-fee-service.js'
+import { isRentalInsuranceFee, listCustomerValueFeeOptions, quoteCustomerValueFees, type CustomerFeeSelection } from '../../services/customer-value-fee-service.js'
 import { buildRentalGuaranteeSnapshot, resolveRentalGuaranteeConfig } from '../../services/rental-guarantee-service.js'
 
 const orderNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 6)
@@ -42,11 +46,13 @@ const listSpecialOffersQuerySchema = z.object({
 })
 
 const availabilityQuerySchema = z.object({
-  pickupDate: z.string().trim().min(1)
+  pickupDate: z.string().trim().min(1),
+  pickupTime: z.string().trim().optional()
 })
 
 const calculatePriceSchema = z.object({
   offerId: z.string().trim().min(1),
+  returnStoreId: z.string().trim().min(1),
   pickupDate: z.string().trim().min(1),
   pickupTime: z.string().trim().optional(),
   insuranceType: z.string().trim().optional(),
@@ -67,12 +73,13 @@ const createSpecialOfferOrderSchema = z.object({
   rentalNoticeVersion: z.string().trim().min(1).max(40),
   rentalNoticeAccepted: z.literal(true),
   offerId: z.string().trim().min(1),
+  returnStoreId: z.string().trim().min(1),
   pickupDate: z.string().trim().min(1),
   pickupTime: z.string().trim().optional(),
   insuranceType: z.string().trim().optional(),
   selectedServices: z.array(z.string().trim().min(1)).max(10).optional(),
   feeSelections: z.array(z.object({ feeId: z.string().min(1), version: z.coerce.number().int().min(1), quantity: z.coerce.number().int().min(1).max(100).optional() })).max(50).optional(),
-  quoteVersion: z.string().trim().length(64).optional(),
+  quoteVersion: z.string().trim().length(64),
   couponCode: z.string().trim().optional(),
   channelCode: z.string().trim().optional(),
   remarks: z.string().trim().optional(),
@@ -134,6 +141,38 @@ async function resolveSpecialOfferCustomerFees(db: Prisma.TransactionClient | ty
   return quoteCustomerValueFees({ businessLine: 'rental', scene: 'special-offer', storeId: offer.pickupStoreId, resourceType: 'vehicle', resourceId: offer.vehicleId, fees, measures: { days: offer.rentalDays }, selections })
 }
 
+type ActiveOffer = NonNullable<Awaited<ReturnType<typeof findPublicSpecialOfferById>>>
+
+function selectReturnStore(offer: ActiveOffer, returnStoreId: string) {
+  const selectedStore = offer.returnStores.find(entry => entry.storeId === returnStoreId)?.store
+  if (!selectedStore || selectedStore.status !== 'active') throw createBusinessHttpError(400, '请选择套餐指定的可用还车门店')
+  if (offer.pickupStore.status !== 'active' || offer.vehicle.storeId !== offer.pickupStoreId || offer.vehicle.status === 'retired') {
+    throw createBusinessHttpError(409, '套餐车辆暂无法在指定门店交付')
+  }
+  return selectedStore
+}
+
+async function resolveOfferFees(db: Prisma.TransactionClient, offer: ActiveOffer, body: z.infer<typeof calculatePriceSchema>) {
+  const dynamic = body.feeSelections ? await resolveSpecialOfferCustomerFees(db, body.feeSelections, offer) : undefined
+  const selectedInsurance = dynamic?.items.filter(isRentalInsuranceFee) ?? []
+  if (selectedInsurance.length > 1) throw createBusinessHttpError(400, '请选择一项保险方案')
+  const insurance = selectedInsurance[0] ?? (dynamic ? undefined : await resolveSpecialOfferInsuranceRate(body.insuranceType, offer.rentalDays, db))
+  const insuranceType = selectedInsurance[0]?.code.replace(/^rental-insurance-/, '') ?? (dynamic ? undefined : body.insuranceType)
+  const services = dynamic?.items.filter(item => !isRentalInsuranceFee(item)) ?? []
+  const rentalServices = services.map(item => ({ id: item.feeId, name: item.name, quantity: item.quantity, perDay: item.pricingUnit === 'per_day', price: centsToYuan(item.priceCents), totalPrice: centsToYuan(item.amountCents), maxDays: item.maxDays }))
+  const storeFee = Math.max(0, offer.pickupStore.rentalServiceFeeCents)
+  const additionalServicesFee = services.reduce((sum, item) => sum + item.amountCents, 0)
+  return { dynamic, insurance, insuranceType, services, rentalServices, storeFee, additionalServicesFee, serviceFee: additionalServicesFee + storeFee }
+}
+
+function versionForOffer(offer: ActiveOffer, params: { returnStoreId: string; pickupTime: Date; fees: Awaited<ReturnType<typeof resolveOfferFees>>; price: ReturnType<typeof calculateSpecialOfferPrice>; guarantees: Awaited<ReturnType<typeof resolveRentalGuaranteeConfig>> }) {
+  return createHash('sha256').update(JSON.stringify([offer.id, offer.updatedAt, offer.vehicleId, offer.pickupStoreId, params.returnStoreId, params.pickupTime, params.fees, params.price, params.guarantees])).digest('hex')
+}
+
+function assertPositiveOfferPrice(price: ReturnType<typeof calculateSpecialOfferPrice>) {
+  if (price.totalAmountCents <= 0) throw createBusinessHttpError(400, '特惠套餐应付金额须大于零，请调整优惠选择')
+}
+
 async function resolveSpecialOfferCoupon(
   accountId: string,
   couponCode: string | undefined,
@@ -158,6 +197,9 @@ async function resolveSpecialOfferCoupon(
   const coupon = await prisma.coupon.findUnique({ where: { id: couponId } })
   if (!coupon) {
     return { error: '优惠券不存在' }
+  }
+  if (coupon.couponKind === 'daily_rental_day') {
+    return { error: '特惠套餐不适用免租天数券' }
   }
 
   return {
@@ -187,7 +229,7 @@ export async function registerSpecialOfferRoutes(app: FastifyInstance) {
   app.get('/v1/special-offers/:id/availability', async (request, reply) => {
     const params = request.params as { id: string }
     const query = availabilityQuerySchema.parse(request.query)
-    const payload = await getPublicSpecialOfferAvailability(prisma, params.id, query.pickupDate)
+    const payload = await getPublicSpecialOfferAvailability(prisma, params.id, query.pickupDate, query.pickupTime)
 
     if (!payload) {
       return reply.status(404).send({ code: 404, message: '特惠套餐不存在', data: null })
@@ -205,6 +247,7 @@ export async function registerSpecialOfferRoutes(app: FastifyInstance) {
       return reply.status(404).send({ code: 404, message: '特惠套餐不存在', data: null })
     }
 
+    const returnStore = selectReturnStore(offer, body.returnStoreId)
     const pickupTime = parsePickupDateTime(body.pickupDate, body.pickupTime)
     if (!pickupTime) {
       return reply.status(400).send({ code: 400, message: '取车时间无效', data: null })
@@ -214,36 +257,30 @@ export async function registerSpecialOfferRoutes(app: FastifyInstance) {
       return reply.status(400).send({ code: 400, message: '取车日期不在套餐范围内', data: null })
     }
 
-    const availability = await getPublicSpecialOfferAvailability(prisma, offer.id, getDateString(pickupTime))
+    const availability = await getPublicSpecialOfferAvailability(prisma, offer.id, body.pickupDate, body.pickupTime)
     if (!availability?.available) {
       return reply.status(409).send({ code: 409, message: availability?.message ?? '该日期已无可用名额', data: null })
     }
 
-    let dynamicFeeQuote: Awaited<ReturnType<typeof resolveSpecialOfferCustomerFees>> | undefined
-    let insuranceCharge: RentalValueFeeCharge | undefined
-    try {
-      if (body.feeSelections) dynamicFeeQuote = await resolveSpecialOfferCustomerFees(prisma, body.feeSelections, offer)
-      const selectedInsurance = dynamicFeeQuote?.items.find(item => item.feeType.toLowerCase().includes('insurance'))
-      insuranceCharge = selectedInsurance ? { feeId: selectedInsurance.feeId, code: selectedInsurance.code, version: selectedInsurance.version, pricingUnit: selectedInsurance.pricingUnit, priceCents: selectedInsurance.priceCents, maxDays: selectedInsurance.maxDays, rentalDays: offer.rentalDays, billableDays: selectedInsurance.pricingUnit === 'per_day' ? Math.min(offer.rentalDays, selectedInsurance.maxDays ?? offer.rentalDays) : null, quantity: selectedInsurance.quantity, amountCents: selectedInsurance.amountCents } : await resolveSpecialOfferInsuranceRate(body.insuranceType, offer.rentalDays)
-      if (body.quoteVersion && body.quoteVersion !== dynamicFeeQuote?.quoteVersion) return reply.status(409).send({ code: 409, message: '费用配置已变化，请重新确认报价', data: null })
-    } catch (error) {
-      return reply.status(400).send({ code: 400, message: error instanceof Error ? error.message : '保险费用未配置', data: null })
-    }
-    const basePrice = calculateSpecialOfferPrice(offer, dynamicFeeQuote ? (insuranceCharge ? 'basic' : undefined) : body.insuranceType, 0, insuranceCharge?.priceCents, insuranceCharge?.amountCents)
+    const fees = await resolveOfferFees(prisma, offer, body)
+    const basePrice = calculateSpecialOfferPrice(offer, fees.insuranceType, 0, fees.insurance?.priceCents, fees.insurance?.amountCents, fees.serviceFee)
     const couponResolution = await resolveSpecialOfferCoupon(request.user.sub, body.couponCode, basePrice.originalAmountCents)
     if (couponResolution && 'error' in couponResolution) {
       return reply.status(400).send({ code: 400, message: couponResolution.error, data: null })
     }
-
-    const price = calculateSpecialOfferPrice(offer, dynamicFeeQuote ? (insuranceCharge ? 'basic' : undefined) : body.insuranceType, couponResolution?.discountCents ?? 0, insuranceCharge?.priceCents, insuranceCharge?.amountCents)
+    const price = calculateSpecialOfferPrice(offer, fees.insuranceType, couponResolution?.discountCents ?? 0, fees.insurance?.priceCents, fees.insurance?.amountCents, fees.serviceFee)
+    assertPositiveOfferPrice(price)
 
     return success({
       ...toAmountPayload(price),
       breakdown: buildSpecialOfferBreakdown(offer, price.insuranceFeeCents, price.serviceFeeCents, price.discountCents),
       rentalDays: offer.rentalDays,
       returnTime: addDays(pickupTime, offer.rentalDays).toISOString(),
-      ...(couponResolution ? { coupon: toCouponPayload(couponResolution.coupon, couponResolution.discountCents) } : {})
-      ,valueFees: dynamicFeeQuote?.items ?? [], quoteVersion: dynamicFeeQuote?.quoteVersion ?? null,
+      ...(couponResolution ? { coupon: toCouponPayload(couponResolution.coupon, couponResolution.discountCents) } : {}),
+      returnStoreId: returnStore.id,
+      storeServiceFee: centsToYuan(fees.storeFee),
+      valueFees: fees.dynamic?.items ?? [],
+      quoteVersion: versionForOffer(offer, { returnStoreId: returnStore.id, pickupTime, fees, price, guarantees: guaranteeConfig }),
       vehicleDepositAmount: centsToYuan(guaranteeConfig.vehicleDepositCents),
       violationDepositAmount: centsToYuan(guaranteeConfig.violationDepositCents)
     })
@@ -265,6 +302,7 @@ export async function registerSpecialOfferRoutes(app: FastifyInstance) {
       return reply.status(404).send({ code: 404, message: '特惠套餐不存在', data: null })
     }
 
+    const returnStore = selectReturnStore(offer, body.returnStoreId)
     const pickupTime = parsePickupDateTime(body.pickupDate, body.pickupTime)
     if (!pickupTime) {
       return reply.status(400).send({ code: 400, message: '取车时间无效', data: null })
@@ -274,7 +312,7 @@ export async function registerSpecialOfferRoutes(app: FastifyInstance) {
       return reply.status(400).send({ code: 400, message: '取车日期不在套餐范围内', data: null })
     }
 
-    const availability = await getPublicSpecialOfferAvailability(prisma, offer.id, getDateString(pickupTime))
+    const availability = await getPublicSpecialOfferAvailability(prisma, offer.id, body.pickupDate, body.pickupTime)
     if (!availability?.available) {
       return reply.status(409).send({ code: 409, message: availability?.message ?? '该日期已无可用名额', data: null })
     }
@@ -283,37 +321,63 @@ export async function registerSpecialOfferRoutes(app: FastifyInstance) {
     const vehicleForLicense = await prisma.vehicle.findUnique({ where: { id: offer.vehicleId }, include: { brandModelProfile: true } })
     if (!vehicleForLicense) return reply.status(404).send({ code: 404, message: '车辆不存在', data: null })
     const license = await requireDriverLicenseOcr(prisma, { accountId: request.user.sub, ocrToken: body.contactInfo.ocrToken, renterName: body.contactInfo.name, returnTime, parameters: vehicleForLicense.parameters ?? vehicleForLicense.brandModelProfile?.parameters })
-    let dynamicFeeQuote: Awaited<ReturnType<typeof resolveSpecialOfferCustomerFees>> | undefined
-    let insuranceCharge: RentalValueFeeCharge | undefined
-    try {
-      if (body.feeSelections) dynamicFeeQuote = await resolveSpecialOfferCustomerFees(prisma, body.feeSelections, offer)
-      const selectedInsurance = dynamicFeeQuote?.items.find(item => item.feeType.toLowerCase().includes('insurance'))
-      insuranceCharge = selectedInsurance ? { feeId: selectedInsurance.feeId, code: selectedInsurance.code, version: selectedInsurance.version, pricingUnit: selectedInsurance.pricingUnit, priceCents: selectedInsurance.priceCents, maxDays: selectedInsurance.maxDays, rentalDays: offer.rentalDays, billableDays: selectedInsurance.pricingUnit === 'per_day' ? Math.min(offer.rentalDays, selectedInsurance.maxDays ?? offer.rentalDays) : null, quantity: selectedInsurance.quantity, amountCents: selectedInsurance.amountCents } : await resolveSpecialOfferInsuranceRate(body.insuranceType, offer.rentalDays)
-    } catch (error) {
-      return reply.status(400).send({ code: 400, message: error instanceof Error ? error.message : '保险费用未配置', data: null })
-    }
-    const basePrice = calculateSpecialOfferPrice(offer, dynamicFeeQuote ? (insuranceCharge ? 'basic' : undefined) : body.insuranceType, 0, insuranceCharge?.priceCents, insuranceCharge?.amountCents)
+    const fees = await resolveOfferFees(prisma, offer, body)
+    const basePrice = calculateSpecialOfferPrice(offer, fees.insuranceType, 0, fees.insurance?.priceCents, fees.insurance?.amountCents, fees.serviceFee)
     const couponResolution = await resolveSpecialOfferCoupon(request.user.sub, body.couponCode, basePrice.originalAmountCents)
     if (couponResolution && 'error' in couponResolution) {
       return reply.status(400).send({ code: 400, message: couponResolution.error, data: null })
     }
-
-    const price = calculateSpecialOfferPrice(offer, dynamicFeeQuote ? (insuranceCharge ? 'basic' : undefined) : body.insuranceType, couponResolution?.discountCents ?? 0, insuranceCharge?.priceCents, insuranceCharge?.amountCents)
+    const price = calculateSpecialOfferPrice(offer, fees.insuranceType, couponResolution?.discountCents ?? 0, fees.insurance?.priceCents, fees.insurance?.amountCents, fees.serviceFee)
+    assertPositiveOfferPrice(price)
     const guaranteeConfig = await resolveRentalGuaranteeConfig(prisma)
+    const quoteVersion = versionForOffer(offer, { returnStoreId: returnStore.id, pickupTime, fees, price, guarantees: guaranteeConfig })
+    if (body.quoteVersion !== quoteVersion) throw createBusinessHttpError(409, '套餐报价已变化，请重新确认')
+    const routeFees = await resolveRentalBaseFees(prisma, { pickupStore: offer.pickupStore, returnStore, isDifferentLocation: offer.pickupStoreId !== returnStore.id })
 
     const createdOrder = await prisma.$transaction(async (tx) => {
-      const frozenDynamic = body.feeSelections ? await resolveSpecialOfferCustomerFees(tx, body.feeSelections, offer) : undefined
-      const frozenInsurance = frozenDynamic?.items.find(item => item.feeType.toLowerCase().includes('insurance')) ?? await resolveSpecialOfferInsuranceRate(body.insuranceType, offer.rentalDays, tx)
-      if (body.feeSelections ? frozenDynamic?.quoteVersion !== dynamicFeeQuote?.quoteVersion : JSON.stringify(frozenInsurance) !== JSON.stringify(insuranceCharge)) throw createBusinessHttpError(409, '保险费用规则已变化，请重新确认报价')
-      const rentalPricing = await loadVehicleRentalQuote(tx, { vehicleId: offer.vehicleId, pickupTime, returnTime })
+      await tx.$queryRaw`SELECT id FROM \`SpecialOfferProduct\` WHERE id = ${offer.id} FOR UPDATE`
+      await assertRentalInventoryWindow(tx, offer.vehicleId, pickupTime, returnTime)
+      const frozenOffer = await findPublicSpecialOfferById(tx, offer.id)
+      if (!frozenOffer || frozenOffer.updatedAt.getTime() !== offer.updatedAt.getTime() || frozenOffer.vehicleId !== offer.vehicleId || !isSpecialOfferWithinRange(frozenOffer, pickupTime)) throw createBusinessHttpError(409, '套餐已更新，请重新确认')
+      selectReturnStore(frozenOffer, returnStore.id)
+      const currentNotice = await tx.rentalRuleDocument.findUnique({ where: { productType: 'special-offer' }, select: { version: true, sections: true } })
+      if (currentNotice?.version !== notice.version || JSON.stringify(currentNotice.sections) !== JSON.stringify(notice.sections)) throw createBusinessHttpError(409, '租车须知已变化，请重新确认')
+      const currentAvailability = await getPublicSpecialOfferAvailability(tx, offer.id, body.pickupDate, body.pickupTime)
+      if (!currentAvailability?.available) throw createBusinessHttpError(409, '所选时段车辆不可预订')
+      const frozenFees = await resolveOfferFees(tx, frozenOffer, body)
       const frozenGuaranteeConfig = await resolveRentalGuaranteeConfig(tx)
-      if (frozenGuaranteeConfig.vehicleDepositCents !== guaranteeConfig.vehicleDepositCents || frozenGuaranteeConfig.violationDepositCents !== guaranteeConfig.violationDepositCents) throw createBusinessHttpError(409, '保证金配置已变化，请重新确认报价')
-      const pricingSnapshot = { ...rentalPricing, guarantees: buildRentalGuaranteeSnapshot(frozenGuaranteeConfig), valueFees: frozenDynamic?.items ?? { insurance: insuranceCharge ?? null }, quoteVersion: frozenDynamic?.quoteVersion ?? body.quoteVersion ?? null }
+      if (versionForOffer(frozenOffer, { returnStoreId: returnStore.id, pickupTime, fees: frozenFees, price, guarantees: frozenGuaranteeConfig }) !== quoteVersion) throw createBusinessHttpError(409, '套餐报价已变化，请重新确认')
+      const vehicle = await tx.vehicle.findUniqueOrThrow({ where: { id: offer.vehicleId }, include: { brandModelProfile: true } })
+      if (!vehicle.brandModelProfile || vehicle.brandModelProfile.status !== 'active' || !Array.isArray(vehicle.businessForms) || !vehicle.businessForms.includes('rental')) throw createBusinessHttpError(409, '请先维护车辆租赁运营和品牌型号价格')
+      const rules = (await loadActiveRentalPriceRules(tx)).filter(rule => rule.kind === 'time_factor' || rule.vehicleId === vehicle.id || rule.cityId === frozenOffer.vehicle.store.cityId || rule.storeId === frozenOffer.pickupStoreId)
+      const ordinaryPricingBasis = { vehicleId: vehicle.id, brandModelProfileId: vehicle.brandModelProfile.id, cityId: frozenOffer.vehicle.store.cityId, storeId: frozenOffer.pickupStoreId, cityName: frozenOffer.vehicle.store.city.name, basePriceCents: vehicle.brandModelProfile.rentalBasePriceCents, rules }
+      const ordinaryQuote = quoteVehicleRental({ ...ordinaryPricingBasis, pickupTime, returnTime })
+      const pricingSnapshot = {
+        ...ordinaryQuote,
+        rentalFeeCents: price.packageFeeCents,
+        couponDiscountCents: price.discountCents,
+        guarantees: buildRentalGuaranteeSnapshot(frozenGuaranteeConfig),
+        valueFees: frozenFees.dynamic?.items ?? { insurance: frozenFees.insurance ?? null, services: frozenFees.rentalServices },
+        quoteVersion,
+        baseFees: { storeServiceFee: routeFees.baseFees.storeServiceFee, crossStoreReturn: null },
+        specialOffer: {
+          offerId: offer.id, offerVersion: offer.updatedAt.toISOString(), packageFeeCents: price.packageFeeCents,
+          packagePaidCents: Math.max(price.packageFeeCents - price.discountCents, 0), pickupStoreId: offer.pickupStoreId,
+          returnStoreId: returnStore.id, routeFrom: offer.routeFrom, selectedReturnStoreName: returnStore.name,
+          originalRouteFeeCents: routeFees.crossStoreReturnFeeCents, originalRouteFee: routeFees.crossStoreReturnCharge,
+          ordinaryPricingBasis, packageIncludes: offer.packageIncludes, bookingNotices: offer.bookingNotices,
+          returnPolicyNotice: SPECIAL_OFFER_RETURN_POLICY_NOTICE,
+          cancellationPolicy: SPECIAL_OFFER_CANCELLATION_POLICY, noticeVersion: notice.version, noticeSections: notice.sections,
+          feeItems: { insuranceCents: price.insuranceFeeCents, additionalServicesCents: frozenFees.additionalServicesFee, storeServiceFeeCents: frozenFees.storeFee, discountCents: price.discountCents }
+        }
+      } as unknown as Prisma.InputJsonValue
+      const paymentDeadline = new Date(Date.now() + 30 * 60 * 1000)
       const orderNo = generateOrderNo()
       const commissionFeeItems = [
-        { id: 'special_offer_package', feeType: 'rental_fee', name: '特惠套餐费用', amountCents: price.packageFeeCents - price.discountCents },
+        { id: 'special_offer_package', feeType: 'rental_fee', name: '特惠套餐费用', amountCents: Math.max(price.packageFeeCents - price.discountCents, 0) },
         ...(price.insuranceFeeCents > 0 ? [{ id: 'special_offer_insurance', feeType: 'insurance_fee', name: '保险费用', amountCents: price.insuranceFeeCents }] : []),
-        ...(price.serviceFeeCents > 0 ? [{ id: 'special_offer_service', feeType: 'service_fee', name: '附加服务', amountCents: price.serviceFeeCents }] : []),
+        ...frozenFees.services.map(item => ({ id: item.feeId, feeType: 'service_fee', name: item.name, amountCents: item.amountCents, excludeFromCommission: item.excludeFromCommission })),
+        ...(frozenFees.storeFee > 0 ? [{ id: 'store_service_fee', feeType: 'store_service_fee', name: '门店服务费', amountCents: frozenFees.storeFee, excludeFromCommission: true }] : []),
       ]
       const attributionSnapshot = await resolveResourceAttribution(tx, 'vehicle', offer.vehicleId)
       const channel = await resolveDistributionChannel(tx, body.channelCode)
@@ -327,15 +391,20 @@ export async function registerSpecialOfferRoutes(app: FastifyInstance) {
           rentalNoticeAcceptedById: request.user.sub,
           vehicleId: offer.vehicleId,
           pickupStoreId: offer.pickupStoreId,
-          returnStoreId: offer.returnStoreId,
+          returnStoreId: returnStore.id,
           pickupTime,
           returnTime,
           status: 'pending',
+          specialOfferId: offer.id,
+          paymentDeadline,
           totalAmount: price.originalAmountCents,
           pricingSnapshot,
           vehicleCostSnapshot: await snapshotVehicleCosts(tx, offer.vehicleId, new Date()),
           actualAmount: price.totalAmountCents,
           insuranceType: price.insuranceType ?? null,
+          insurancePlanName: frozenFees.dynamic?.items.find(isRentalInsuranceFee)?.name ?? null,
+          additionalServices: frozenFees.rentalServices,
+          serviceFee: frozenFees.additionalServicesFee,
           couponId: couponResolution?.coupon.id ?? null,
           remarks: buildSpecialOfferRemark(body.offerId, body.remarks),
           contactName: body.contactInfo.name,
@@ -358,7 +427,7 @@ export async function registerSpecialOfferRoutes(app: FastifyInstance) {
         data: {
           orderId: order.id,
           status: 'pending',
-          message: `特惠套餐订单已创建：${offer.routeFrom}→${offer.routeTo}`
+          message: `特惠套餐订单已创建：${offer.routeFrom}→${returnStore.name}`
         }
       })
 
@@ -389,7 +458,7 @@ export async function registerSpecialOfferRoutes(app: FastifyInstance) {
           orderNo,
           startDate: pickupTime,
           endDate: returnTime,
-          expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000)
+          expiresAt: paymentDeadline
         }
       })
 
@@ -404,10 +473,11 @@ export async function registerSpecialOfferRoutes(app: FastifyInstance) {
         amount: toAmountPayload(price),
         ...(couponResolution ? { coupon: toCouponPayload(couponResolution.coupon, couponResolution.discountCents) } : {}),
         pickupStoreId: offer.pickupStoreId,
-        returnStoreId: offer.returnStoreId,
+        returnStoreId: returnStore.id,
         pickupTime: pickupTime.toISOString(),
         returnTime: returnTime.toISOString(),
-        expireTime: new Date(Date.now() + 15 * 60 * 1000).toISOString()
+        expireTime: createdOrder.paymentDeadline!.toISOString(),
+        paymentDeadline: createdOrder.paymentDeadline!.toISOString()
       },
       '订单创建成功'
     )

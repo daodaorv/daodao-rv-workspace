@@ -22,6 +22,10 @@
 					<text v-else-if="order.cancellationRequestStatus === 'rejected'" class="detail-warning">取消申请未通过</text>
 				</view>
 
+				<view v-if="order.bookingRefunds?.length" class="detail-card">
+					<view class="card-header"><text class="card-title">{{ order.orderType === 'campsite' ? '营地' : '旅游' }}退款记录</text></view>
+					<view v-for="refund in order.bookingRefunds" :key="refund.refundNo" class="info-item"><text>{{ refund.refundNo }}</text><text>¥{{ refund.amount }} · {{ refund.statusText }}</text></view>
+				</view>
 				<view v-if="orderTransactions.length" class="detail-card">
 					<view class="card-header"><text class="card-title">支付与退款记录</text></view>
 					<view v-for="item in orderTransactions" :key="item.id" class="info-item">
@@ -179,12 +183,18 @@
 						</view>
 						<view class="divider"></view>
 						<view class="total-row">
-							<text class="total-label">{{ canPay ? '待付金额' : '订单金额' }}</text>
+							<text class="total-label">{{ canPay && !vehicleChangeTopUp ? '待付金额' : '订单金额' }}</text>
 							<text class="total-amount">¥{{ Number(order.actualAmount).toFixed(2) }}</text>
 						</view>
 					</view>
 				</view>
 
+				<view v-if="order.specialOfferReturnSettlement" class="detail-card">
+					<view class="card-header"><text class="card-title">{{ order.specialOfferReturnSettlement.reason === 'wrong_store' ? '错还门店费用结算' : '逾期还车费用结算' }}</text></view>
+					<view v-for="item in specialOfferSettlementItems" :key="item.label" class="info-item">
+						<text class="label">{{ item.label }}</text><text class="value">{{ item.amount }}</text>
+					</view>
+				</view>
 				<view v-if="order.inventoryDecisionStatus || order.paymentReconciliation" class="detail-card order-settlement-card">
 					<view class="card-header"><text class="card-title">库存与支付</text></view>
 					<view class="info-list">
@@ -343,7 +353,7 @@
 			<view v-if="orderLoaded" class="action-group">
 				<!-- 租赁中状态的操作按钮 -->
 				<button v-if="isOrderInProgress(order.status)" class="btn ghost" @tap="goToReport">车辆异常</button>
-				<button v-if="isOrderInProgress(order.status)" class="btn primary" @tap="goToRenewal">续租</button>
+				<button v-if="isOrderInProgress(order.status) && !order.isSpecialOffer" class="btn primary" @tap="goToRenewal">续租</button>
 
 				<!-- 其他状态的按钮 -->
 				<button v-if="canCancel" class="btn ghost" @tap="cancelOrder">{{ cancellationActionLabel }}</button>
@@ -451,6 +461,22 @@ const order = ref<any>({
 	aftersaleTimeline: []
 });
 
+const specialOfferSettlementItems = computed(() => {
+	const settlement = order.value.specialOfferReturnSettlement;
+	if (!settlement) return [];
+	const rows = [
+		{ label: '普通租赁重算租金', cents: settlement.rentalCents },
+		{ label: '已付套餐抵扣', cents: -settlement.rentalCreditCents },
+		{ label: '原约定路线异地还车费', cents: settlement.scheduledRouteCents }
+	];
+	if (settlement.reason === 'wrong_store') rows.push(
+		{ label: '错还路线异地还车费', cents: settlement.wrongRouteCents },
+		{ label: '车辆调拨运输费', cents: settlement.transportCents }
+	);
+	rows.push({ label: '重算补款合计', cents: settlement.amountDueCents });
+	return rows.map(({ label, cents }) => ({ label, amount: `${cents < 0 ? '-' : ''}¥${(Math.abs(cents) / 100).toFixed(2)}` }));
+});
+
 const normalizeAdditionalServices = (value: any) => {
 	if (!Array.isArray(value)) {
 		return [];
@@ -514,6 +540,8 @@ const applyOrderPayload = (orderData: any) => {
 		orderNo: orderData.orderNo,
 		status: typeof orderData.status === 'string' ? orderData.status : orderData.status?.code,
 		orderType: orderData.orderType || routeOrderType.value,
+		isSpecialOffer: orderData.isSpecialOffer === true,
+		specialOfferReturnSettlement: orderData.specialOfferReturnSettlement ?? null,
 		vehicleName: orderData.vehicleName || orderData.vehicle?.name || (isCampsiteOrder ? '未知营位' : '未知车辆'),
 		vehicleImage: resolveVehicleImageUrl(orderData.vehicle?.images?.[0] || orderData.vehicle?.image),
 		vehicleSpec: isCampsiteOrder
@@ -556,6 +584,7 @@ const applyOrderPayload = (orderData: any) => {
 		...feeDetails
 	};
 
+	if (isTourOrder || isCampsiteOrder) order.value.bookingRefunds = orderData.refunds || [];
 	if (isTourOrder) {
 		order.value.vehicleName = orderData.tour?.title || order.value.vehicleName;
 		order.value.vehicleImage = resolveVehicleImageUrl(orderData.tour?.image);
@@ -875,7 +904,10 @@ const duration = computed(() => {
 });
 
 const canCancel = computed(() => order.value.cancellationRequestStatus !== 'pending' && canCancelOrder(order.value.status));
-const canPay = computed(() => order.value.cancellationRequestStatus !== 'pending' && canPayOrder(order.value.status));
+const vehicleChangeTopUp = computed(() => routeOrderType.value === 'vehicle' && ['paid', 'ready'].includes(normalizeStatus(order.value.status))
+	? Number(order.value.paymentReconciliation?.topUpAmount ?? 0)
+	: 0);
+const canPay = computed(() => order.value.cancellationRequestStatus !== 'pending' && (canPayOrder(order.value.status) || vehicleChangeTopUp.value > 0));
 const cancellationRequiresReview = computed(() => routeOrderType.value === 'vehicle' && (
 	['paid', 'confirmed', 'ready'].includes(normalizeStatus(order.value.status)) || order.value.paymentItems?.length > 0
 ));
@@ -898,7 +930,7 @@ const paymentReviewStatusText = computed(() => {
 			return '';
 	}
 });
-const paymentActionText = computed(() => paymentReviewSummary.value?.actionText ?? '去支付');
+const paymentActionText = computed(() => vehicleChangeTopUp.value > 0 ? '补付换车差价' : paymentReviewSummary.value?.actionText ?? '去支付');
 const insurancePlanLabel = computed(() => {
 	const planName = order.value.insurancePlan?.name || order.value.insurancePlanName || '';
 	return typeof planName === 'string' ? planName.trim() : '';
@@ -927,7 +959,11 @@ const cancelOrder = async () => {
 	try {
 		const res = await uni.showModal({
 			title: cancellationActionLabel.value,
-			content: cancellationRequiresReview.value ? '提交后由管理端审核，退款进度可在订单详情查看。' : '确定要取消当前订单吗？'
+			content: cancellationRequiresReview.value
+				? order.value.isSpecialOffer
+					? '已付款后主动取消将扣留套餐费，已付增选收费原路退回。提交后可在订单详情查看审核和退款进度。'
+					: '提交后由管理端审核，退款进度可在订单详情查看。'
+				: '确定要取消当前订单吗？'
 		});
 		if (!res.confirm || !canCancel.value) return;
 		if (order.value.orderType === 'campsite') {
@@ -952,13 +988,13 @@ const cancelOrder = async () => {
 
 const goToPayment = () => {
 	if (!canPay.value) return;
-	if (paymentReviewSummary.value?.actionText) {
+	if (!vehicleChangeTopUp.value && paymentReviewSummary.value?.actionText) {
 		goToTransferProofRetry();
 		return;
 	}
 
 	uni.navigateTo({
-		url: `/pages/order/pay?orderNo=${order.value.orderNo}&amount=${order.value.totalAmount}&orderType=${order.value.orderType || routeOrderType.value}`
+		url: `/pages/order/pay?orderNo=${order.value.orderNo}&amount=${vehicleChangeTopUp.value || order.value.totalAmount}&orderType=${order.value.orderType || routeOrderType.value}`
 	});
 };
 

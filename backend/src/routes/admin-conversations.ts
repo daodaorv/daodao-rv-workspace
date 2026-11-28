@@ -1,12 +1,12 @@
 import { createHash } from 'node:crypto'
 import { acquireTransactionLock } from '../lib/transaction-lock.js'
 import { wechatCredentials } from '../services/reception-settings.js'
-import type { FastifyInstance } from 'fastify'
+import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { insensitiveWhere } from '../lib/mysql-search.js'
 import type { Prisma } from '@prisma/client'
 import { z } from 'zod'
 import { success } from '../lib/response.js'
-import { buildPagination, createHttpError, ensurePcAdminUser } from './admin-helpers.js'
+import { buildPagination, createHttpError, ensurePcAdminUser, ensurePlatformStaffPermission } from './admin-helpers.js'
 import { sendFailureMetadata, sendWechatText, WechatCustomerError } from '../services/wechat-customer-channel.js'
 
 const listSchema = z.object({
@@ -67,13 +67,17 @@ function toConversationSummary(conversation: Prisma.ConversationGetPayload<{ inc
 
 async function requireConversation(app: FastifyInstance, id: string) {
   const conversation = await app.prisma.conversation.findUnique({ where: { id }, include: conversationInclude })
-  if (!conversation) throw createHttpError(404, 'conversation not found')
+  if (!conversation) throw createHttpError(404, '会话不存在')
   return conversation
 }
 
-export async function registerAdminConversationRoutes(app: FastifyInstance) {
+export async function registerAdminConversationRoutes(app: FastifyInstance, mobile = false) {
+  async function authorize(request: FastifyRequest) {
+    if (mobile) await ensurePlatformStaffPermission(app, request, 'content.customer_service.manage')
+    else ensurePcAdminUser(request)
+  }
   app.get('/v1/conversations', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+    await authorize(request)
     const query = parseInput(listSchema, request.query)
     const where: Prisma.ConversationWhereInput = {
       ...(query.status ? { status: query.status } : {}),
@@ -106,7 +110,7 @@ export async function registerAdminConversationRoutes(app: FastifyInstance) {
   })
 
   app.get('/v1/conversations/:id', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+    await authorize(request)
     const { id } = parseInput(idSchema, request.params)
     const [conversation, messages] = await Promise.all([
       requireConversation(app, id),
@@ -120,7 +124,7 @@ export async function registerAdminConversationRoutes(app: FastifyInstance) {
   })
 
   app.get('/v1/conversations/:id/context', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+    await authorize(request)
     const { id } = parseInput(idSchema, request.params)
     const conversation = await requireConversation(app, id)
     return success({
@@ -132,7 +136,7 @@ export async function registerAdminConversationRoutes(app: FastifyInstance) {
   })
 
   app.post('/v1/conversations/:id/replies', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+    await authorize(request)
     const { id } = parseInput(idSchema, request.params)
     const body = parseInput(replySchema, request.body)
     const now = new Date()
@@ -188,7 +192,7 @@ export async function registerAdminConversationRoutes(app: FastifyInstance) {
   })
 
   app.post('/v1/conversations/:id/close', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+    await authorize(request)
     const { id } = parseInput(idSchema, request.params)
     const body = parseInput(closeSchema, request.body ?? {})
     const closed = await app.prisma.$transaction(async (tx) => {
@@ -211,7 +215,7 @@ export async function registerAdminConversationRoutes(app: FastifyInstance) {
   })
 
   app.patch('/v1/conversations/:id/inquiry', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+    await authorize(request)
     const { id } = parseInput(idSchema, request.params)
     const body = parseInput(inquirySchema, request.body)
     const inquiry = await app.prisma.$transaction(async (tx) => {

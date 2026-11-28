@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { customAlphabet } from "nanoid";
 import type { FastifyInstance } from "fastify";
 import type { Prisma } from "@prisma/client";
@@ -7,6 +8,8 @@ import { buildPagination, centsToYuan, createHttpError, ensurePcAdminUser, toIso
 import { createAdminAuditLog } from ".././admin-system.js";
 import { ensureUnifiedServiceWorkOrder } from "../../services/service-work-order-service.js";
 import { persistMultipartUpload } from '../../lib/upload-asset.js'
+import { resolveRolePermissions } from '../../services/system-role-service.js'
+import { getMobileAftersaleReadScope } from './mobile-scope.js'
 import { type IncidentWithRelations, toOperationRecordPayload, toCustomerSummary, toVehicleSummary, toStoreSummary, toOrderSummary, incidentInclude, normalizeStringArray, findIncidentOrThrow, parseOptionalDate, yuanToCents, bindAftersalePrivateAssets } from './shared.js'
 
 const taskNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 6)
@@ -38,6 +41,7 @@ const incidentReportTypeText: Record<IncidentReportType, string> = {
 const adminIncidentOrderStatuses = ['paid', 'confirmed', 'ready', 'in_use', 'completed'] as const
 
 const createIncidentReportSchema = z.object({
+  requestId: z.string().uuid().optional(),
   orderIdOrOrderNo: z.string().trim().min(1),
   reportType: z.enum(incidentReportTypes),
   description: z.string().trim().min(1).max(1000),
@@ -449,13 +453,16 @@ function toIncidentPayload(incident: IncidentWithRelations, summary?: IncidentAf
     : payload
 }
 
-export function registerAftersaleGetV1OrdersIncidentsRoute(app: FastifyInstance) {
+export function registerAftersaleGetV1OrdersIncidentsRoute(app: FastifyInstance, mobile = false) {
 
 
   app.get('/v1/orders/incidents', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+    const mobileStore = mobile ? await getMobileAftersaleReadScope(app, request) : null
+    if (!mobile) ensurePcAdminUser(request)
     const query = listIncidentsQuerySchema.parse(request.query)
-    const where: Prisma.OrderIncidentReportWhereInput = {}
+    const where: Prisma.OrderIncidentReportWhereInput = mobileStore ? {
+      order: { OR: [{ pickupStore: mobileStore }, { returnStore: mobileStore }] }
+    } : {}
     if (query.incidentId) {
       where.id = query.incidentId
     }
@@ -484,13 +491,17 @@ export function registerAftersaleGetV1OrdersIncidentsRoute(app: FastifyInstance)
       })
     ])
 
-    const summaryMap = await buildIncidentAftersaleSummaryMap(
+    const summaryMap = mobile ? null : await buildIncidentAftersaleSummaryMap(
       app,
       incidents.map((incident) => incident.id)
     )
 
     return success({
-      incidents: incidents.map((incident) => toIncidentPayload(incident, summaryMap.get(incident.id))),
+      incidents: incidents.map(incident => mobile ? {
+        id: incident.id, reportNo: incident.reportNo, orderId: incident.orderId,
+        orderNo: incident.order.orderNo, reportType: incident.reportType, status: incident.status,
+        createdAt: incident.createdAt.toISOString()
+      } : toIncidentPayload(incident, summaryMap?.get(incident.id))),
       pagination: buildPagination({
         page: query.page,
         pageSize: query.pageSize,
@@ -500,12 +511,21 @@ export function registerAftersaleGetV1OrdersIncidentsRoute(app: FastifyInstance)
   })
 }
 
-export function registerAftersalePostV1OrdersIncidentsRoute(app: FastifyInstance) {
+export function registerAftersalePostV1OrdersIncidentsRoute(app: FastifyInstance, mobile = false) {
+  async function mobileStore(actorId: string) {
+    const account = await app.prisma.account.findFirst({ where: { id: actorId, status: 'active', userType: 'mobile_admin' }, select: { adminStoreId: true, roles: true } })
+    if (!account?.adminStoreId || !(await resolveRolePermissions(app.prisma, account.roles)).includes('orders.aftersale.incidents.handle')) {
+      throw createHttpError(403, '当前账号没有现场异常办理权限')
+    }
+    return account.adminStoreId
+  }
 
 
   app.post('/v1/orders/incidents', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+    if (!mobile) ensurePcAdminUser(request)
+    const storeId = mobile ? await mobileStore(request.user.sub) : null
     const body = createIncidentReportSchema.parse(request.body)
+    if (mobile && (body.imageAssetIds.length || body.status !== 'reported')) throw createHttpError(400, '请先提交异常，再上传现场证据')
     const order = await app.prisma.order.findFirst({
       where: {
         OR: [
@@ -527,20 +547,36 @@ export function registerAftersalePostV1OrdersIncidentsRoute(app: FastifyInstance
       }
     })
 
-    if (!order) {
-      throw createHttpError(404, 'order not found')
-    }
-
-    if (!adminIncidentOrderStatuses.includes(order.status as typeof adminIncidentOrderStatuses[number])) {
-      throw createHttpError(409, '当前订单状态不可新建异常单')
+    if (!order || (storeId && storeId !== order.pickupStoreId && storeId !== order.returnStoreId)) {
+      throw createHttpError(404, '未找到可办理的订单')
     }
 
     const imageAssetIds = normalizeStringArray(body.imageAssetIds) ?? []
     const address = body.location?.address || order.pickupStore.address || order.returnStore.address
+    const incidentId = mobile && body.requestId
+      ? 'mi_' + createHash('sha256').update(JSON.stringify([request.user.sub, order.id, body.requestId])).digest('hex')
+      : undefined
+    const payloadHash = incidentId ? createHash('sha256').update(JSON.stringify(body)).digest('hex') : undefined
 
     const created = await app.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM \`Order\` WHERE id = ${order.id} FOR UPDATE`
+      const latestOrder = await tx.order.findUnique({ where: { id: order.id }, select: { status: true, pickupStoreId: true, returnStoreId: true } })
+      if (!latestOrder || (storeId && storeId !== latestOrder.pickupStoreId && storeId !== latestOrder.returnStoreId)) throw createHttpError(404, '未找到可办理的订单')
+      if (incidentId) {
+        const previous = await tx.orderIncidentReport.findUnique({ where: { id: incidentId }, include: incidentInclude })
+        if (previous) {
+          const audit = await tx.adminAuditLog.findFirst({ where: { action: 'orders.incident.create', targetType: 'order_incident_report', targetId: incidentId }, select: { metadata: true } })
+          const metadata = audit?.metadata
+          if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata) || metadata.payloadHash !== payloadHash) {
+            throw createHttpError(409, '该请求已用于其他上报内容，请先核对原异常单')
+          }
+          return previous
+        }
+      }
+      if (!adminIncidentOrderStatuses.includes(latestOrder.status as typeof adminIncidentOrderStatuses[number])) throw createHttpError(409, '当前订单状态不可新建异常单')
       const incident = await tx.orderIncidentReport.create({
         data: {
+          ...(incidentId ? { id: incidentId } : {}),
           orderId: order.id,
           reportNo: generateIncidentReportNo(),
           reportType: body.reportType,
@@ -560,52 +596,54 @@ export function registerAftersalePostV1OrdersIncidentsRoute(app: FastifyInstance
       await tx.orderStatusLog.create({
         data: {
           orderId: order.id,
-          status: order.status,
+          status: latestOrder.status,
           message: `运营新建${getIncidentReportTypeText(body.reportType)}异常单 ${incident.reportNo}`
         }
       })
 
+      await createAdminAuditLog({ prisma: tx }, {
+        module: 'orders',
+        action: 'orders.incident.create',
+        actorId: request.user.sub,
+        targetType: 'order_incident_report',
+        targetId: incident.id,
+        reason: body.description,
+        after: {
+          id: incident.id,
+          reportNo: incident.reportNo,
+          orderId: incident.orderId,
+          orderNo: order.orderNo,
+          reportType: incident.reportType,
+          status: incident.status,
+          contactPhone: incident.contactPhone,
+          location: {
+            address: incident.address,
+            latitude: incident.latitude,
+            longitude: incident.longitude
+          }
+        } as Prisma.InputJsonValue,
+        metadata: {
+          source: mobile ? 'mobile_admin' : 'admin_console',
+          reportNo: incident.reportNo,
+          orderId: incident.orderId,
+          orderNo: order.orderNo,
+          reportType: incident.reportType,
+          ...(payloadHash ? { payloadHash } : {})
+        } as Prisma.InputJsonValue
+      })
       return incident
     })
 
-    await createAdminAuditLog(app, {
-      module: 'orders',
-      action: 'orders.incident.create',
-      actorId: request.user.sub,
-      targetType: 'order_incident_report',
-      targetId: created.id,
-      reason: body.description,
-      after: {
-        id: created.id,
-        reportNo: created.reportNo,
-        orderId: created.orderId,
-        orderNo: order.orderNo,
-        reportType: created.reportType,
-        status: created.status,
-        contactPhone: created.contactPhone,
-        location: {
-          address: created.address,
-          latitude: created.latitude,
-          longitude: created.longitude
-        }
-      } as Prisma.InputJsonValue,
-      metadata: {
-        source: 'admin_console',
-        reportNo: created.reportNo,
-        orderId: created.orderId,
-        orderNo: order.orderNo,
-        reportType: created.reportType
-      } as Prisma.InputJsonValue
-    })
-
-    return success(toIncidentPayload(created))
+    return success(mobile ? { id: created.id, reportNo: created.reportNo, status: created.status } : toIncidentPayload(created))
   })
 
   app.post('/v1/orders/incidents/:id/assets/upload', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+    if (!mobile) ensurePcAdminUser(request)
+    const storeId = mobile ? await mobileStore(request.user.sub) : null
     const { id } = z.object({ id: z.string().trim().min(1) }).parse(request.params)
     const query = z.object({ purpose: z.enum(['evidence', 'attachment']).default('evidence') }).parse(request.query)
-    const incident = await app.prisma.orderIncidentReport.findUnique({ where: { id }, select: { id: true } })
+    if (mobile && query.purpose !== 'evidence') throw createHttpError(400, '现场仅可上传异常证据')
+    const incident = await app.prisma.orderIncidentReport.findFirst({ where: { id, ...(storeId ? { order: { OR: [{ pickupStoreId: storeId }, { returnStoreId: storeId }] } } : {}) }, select: { id: true } })
     if (!incident) throw createHttpError(404, 'incident not found')
     return success(await persistMultipartUpload(app, request, `aftersale-incident-${id}`, {
       mediaOnly: true,
@@ -615,16 +653,21 @@ export function registerAftersalePostV1OrdersIncidentsRoute(app: FastifyInstance
   })
 
   app.post('/v1/orders/incidents/:id/assets', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+    if (!mobile) ensurePcAdminUser(request)
+    const storeId = mobile ? await mobileStore(request.user.sub) : null
     const { id } = z.object({ id: z.string().trim().min(1) }).parse(request.params)
     const body = z.object({ assetIds: z.array(z.string().trim()).max(20) }).parse(request.body)
     const incident = await app.prisma.$transaction(async tx => {
-      const existing = await tx.orderIncidentReport.findUnique({ where: { id }, select: { id: true } })
+      await tx.$queryRaw`SELECT id FROM \`OrderIncidentReport\` WHERE id = ${id} FOR UPDATE`
+      const existing = await tx.orderIncidentReport.findFirst({ where: { id, ...(storeId ? { order: { OR: [{ pickupStoreId: storeId }, { returnStoreId: storeId }] } } : {}) }, select: { id: true, imageUrls: true } })
       if (!existing) throw createHttpError(404, 'incident not found')
-      const assetIds = await bindAftersalePrivateAssets(tx, body.assetIds, 'order_incident_report', id, 'imageAssetIds', 'evidence')
+      const priorIds = Array.isArray(existing.imageUrls) ? existing.imageUrls.filter((value): value is string => typeof value === 'string') : []
+      const combinedIds = mobile ? [...new Set([...priorIds, ...body.assetIds])] : body.assetIds
+      if (combinedIds.length > 20) throw createHttpError(400, '最多上传20份现场证据')
+      const assetIds = await bindAftersalePrivateAssets(tx, combinedIds, 'order_incident_report', id, 'imageAssetIds', 'evidence')
       return tx.orderIncidentReport.update({ where: { id }, data: { imageUrls: assetIds }, include: incidentInclude })
     })
-    return success(toIncidentPayload(incident))
+    return success(mobile ? { id: incident.id, status: incident.status } : toIncidentPayload(incident))
   })
 }
 

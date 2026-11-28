@@ -1,9 +1,10 @@
+import { aftersaleOfficeOrderScope } from './mobile-scope.js'
 import type { FastifyInstance } from 'fastify'
 import { customAlphabet } from "nanoid";
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { success } from "../../lib/response.js";
-import { buildPagination, centsToYuan, createHttpError, ensurePcAdminUser, toIsoString } from ".././admin-helpers.js";
+import { buildPagination, centsToYuan, createHttpError, toIsoString } from ".././admin-helpers.js";
 import { createAdminAuditLog } from ".././admin-system.js";
 import { persistMultipartUpload } from '../../lib/upload-asset.js'
 import { incidentExpenseInclude, normalizeJsonArray, toOperationRecordPayload, toOrderSummary, toVehicleSummary, toStoreSummary, findIncidentOrThrow, yuanToCents, normalizeStringArray, findIncidentExpenseOrThrow, bindAftersalePrivateAssets } from './shared.js'
@@ -157,13 +158,13 @@ function toIncidentExpensePayload(expense: IncidentExpenseWithRelations) {
   }
 }
 
-export function registerAftersaleGetV1OrdersIncidentsExpensesRoute(app: FastifyInstance) {
+export function registerAftersaleGetV1OrdersIncidentsExpensesRoute(app: FastifyInstance, mobile = false) {
 
 
   app.get('/v1/orders/incidents/expenses', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+    const scope = await aftersaleOfficeOrderScope(app, request, mobile, 'orders.aftersale.view')
     const query = listIncidentExpensesQuerySchema.parse(request.query)
-    const where = buildIncidentExpenseWhere(query)
+    const where = { ...buildIncidentExpenseWhere(query), ...scope }
     const skip = (query.page - 1) * query.pageSize
 
     const [total, expenses] = await Promise.all([
@@ -188,14 +189,14 @@ export function registerAftersaleGetV1OrdersIncidentsExpensesRoute(app: FastifyI
   })
 }
 
-export function registerAftersalePostV1OrdersIncidentsByIdExpensesRoute(app: FastifyInstance) {
+export function registerAftersalePostV1OrdersIncidentsByIdExpensesRoute(app: FastifyInstance, mobile = false) {
 
 
   app.post('/v1/orders/incidents/:id/expenses', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+    const scope = await aftersaleOfficeOrderScope(app, request, mobile, 'orders.aftersale.expenses.create')
     const { id } = request.params as { id: string }
     const body = createIncidentExpenseSchema.parse(request.body)
-    const incident = await findIncidentOrThrow(app, id)
+    const incident = await findIncidentOrThrow(app, id, scope)
 
     if (body.operationRecordId) {
       const operationRecord = await app.prisma.vehicleOperationRecord.findUnique({
@@ -203,10 +204,10 @@ export function registerAftersalePostV1OrdersIncidentsByIdExpensesRoute(app: Fas
         select: { id: true, vehicleId: true }
       })
       if (!operationRecord) {
-        throw createHttpError(404, 'operation record not found')
+        throw createHttpError(404, '找不到该车辆作业记录')
       }
       if (operationRecord.vehicleId !== incident.order.vehicleId) {
-        throw createHttpError(409, 'operation record does not belong to incident vehicle')
+        throw createHttpError(409, '作业记录与异常车辆不匹配')
       }
     }
 
@@ -257,11 +258,12 @@ export function registerAftersalePostV1OrdersIncidentsByIdExpensesRoute(app: Fas
   })
 
   app.post('/v1/orders/incidents/expenses/:id/assets/upload', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
-    const { id } = z.object({ id: z.string().trim().regex(stableExpenseIdPattern, '费用凭证业务 ID 无效') }).parse(request.params)
-    const expense = await app.prisma.orderIncidentExpenseReview.findUnique({ where: { id }, select: { id: true } })
-    if (!expense) throw createHttpError(404, 'incident expense not found')
     const query = z.object({ purpose: z.enum(['invoice', 'evidence']).default('invoice') }).parse(request.query)
+    const isTaxEvidence = query.purpose === 'evidence'
+    const scope = await aftersaleOfficeOrderScope(app, request, mobile, isTaxEvidence ? 'orders.aftersale.tax_invoices.validate' : 'orders.aftersale.expenses.create', isTaxEvidence)
+    const { id } = z.object({ id: z.string().trim().regex(stableExpenseIdPattern, '费用凭证业务 ID 无效') }).parse(request.params)
+    const expense = await app.prisma.orderIncidentExpenseReview.findUnique({ where: { id, ...scope }, select: { id: true } })
+    if (!expense) throw createHttpError(404, '找不到该费用记录')
     const uploaded = await persistMultipartUpload(app, request, `aftersale-expense-${id}`, {
       mediaOnly: false,
       maxBytes: 20 * 1024 * 1024,
@@ -272,17 +274,19 @@ export function registerAftersalePostV1OrdersIncidentsByIdExpensesRoute(app: Fas
     try {
       const updated = await app.prisma.$transaction(async tx => {
         const field = query.purpose === 'invoice' ? 'assetIds' : 'taxValidationAssetIds'
+        // 两端可能同时补传票据，读取附件数组前先锁定费用记录。
+        await tx.$queryRaw`SELECT id FROM OrderIncidentExpenseReview WHERE id = ${id} FOR UPDATE`
         const existing = await tx.orderIncidentExpenseReview.findUnique({
-          where: { id },
+          where: { id, ...scope },
           select: { attachments: true, taxValidationAttachments: true }
         })
-        if (!existing) throw createHttpError(404, 'incident expense not found')
+        if (!existing) throw createHttpError(404, '找不到该费用记录')
         const current = field === 'assetIds'
           ? normalizeStringArray(normalizeJsonArray(existing.attachments).filter((item): item is string => typeof item === 'string')) ?? []
           : normalizeStringArray(normalizeJsonArray(existing.taxValidationAttachments).filter((item): item is string => typeof item === 'string')) ?? []
         await bindAftersalePrivateAssets(tx, [uploaded.id], 'order_incident_expense', id, field, query.purpose)
         return tx.orderIncidentExpenseReview.update({
-          where: { id },
+          where: { id, ...scope },
           data: field === 'assetIds'
             ? { attachments: [...new Set([...current, uploaded.id])] }
             : { taxValidationAttachments: [...new Set([...current, uploaded.id])] },
@@ -297,17 +301,17 @@ export function registerAftersalePostV1OrdersIncidentsByIdExpensesRoute(app: Fas
   })
 }
 
-export function registerAftersalePatchV1OrdersIncidentsExpensesByIdReviewRoute(app: FastifyInstance) {
+export function registerAftersalePatchV1OrdersIncidentsExpensesByIdReviewRoute(app: FastifyInstance, mobile = false) {
 
 
   app.patch('/v1/orders/incidents/expenses/:id/review', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+    const scope = await aftersaleOfficeOrderScope(app, request, mobile, 'orders.aftersale.expenses.review', true)
     const { id } = request.params as { id: string }
     const body = reviewIncidentExpenseSchema.parse(request.body)
     const nextStatus = body.action === 'approve' ? 'approved' : 'rejected'
     const updated = await app.prisma.$transaction(async tx => {
       const result = await tx.orderIncidentExpenseReview.updateMany({
-        where: { id, status: 'pending' },
+        where: { id, status: 'pending', ...scope },
         data: {
           status: nextStatus,
           reviewRemark: body.remark ?? null,
@@ -315,9 +319,9 @@ export function registerAftersalePatchV1OrdersIncidentsExpensesByIdReviewRoute(a
           reviewedById: request.user.sub
         }
       })
-      const expense = await tx.orderIncidentExpenseReview.findUnique({ where: { id }, include: incidentExpenseInclude })
-      if (!expense) throw createHttpError(404, 'incident expense review not found')
-      if (result.count !== 1) throw createHttpError(409, 'incident expense review is not pending')
+      const expense = await tx.orderIncidentExpenseReview.findUnique({ where: { id, ...scope }, include: incidentExpenseInclude })
+      if (!expense) throw createHttpError(404, '找不到该费用记录')
+      if (result.count !== 1) throw createHttpError(409, '该费用已处理，请刷新后查看')
 
       await tx.adminAuditLog.create({ data: {
         module: 'orders',
@@ -347,27 +351,27 @@ export function registerAftersalePatchV1OrdersIncidentsExpensesByIdReviewRoute(a
   })
 }
 
-export function registerAftersalePatchV1OrdersIncidentsExpensesByIdTaxValidationRoute(app: FastifyInstance) {
+export function registerAftersalePatchV1OrdersIncidentsExpensesByIdTaxValidationRoute(app: FastifyInstance, mobile = false) {
 
 
   app.patch('/v1/orders/incidents/expenses/:id/tax-validation', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+    const scope = await aftersaleOfficeOrderScope(app, request, mobile, 'orders.aftersale.tax_invoices.validate', true)
     const { id } = request.params as { id: string }
     const body = updateIncidentExpenseTaxValidationSchema.parse(request.body)
-    const existing = await findIncidentExpenseOrThrow(app, id)
+    const existing = await findIncidentExpenseOrThrow(app, id, scope)
 
     if (existing.status !== 'approved') {
-      throw createHttpError(409, 'incident expense review is not approved')
+      throw createHttpError(409, '请先完成费用审核')
     }
 
     if (body.status === 'valid' && !existing.invoiceNo?.trim()) {
-      throw createHttpError(409, 'invoice number is required')
+      throw createHttpError(409, '请先填写发票号码')
     }
 
     const taxValidationAssetIds = normalizeStringArray(body.taxValidationAssetIds) ?? []
     const updated = await app.prisma.$transaction(async tx => {
       const updated = await tx.orderIncidentExpenseReview.update({
-        where: { id },
+        where: { id, ...scope },
         data: {
           taxValidationStatus: body.status,
           taxValidationRemark: body.remark || null,

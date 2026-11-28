@@ -2,6 +2,8 @@ import type { FastifyInstance } from 'fastify'
 import { alipayConfig, decodeAlipayNotification, decodeAlipayRefundNotification, decodeWechatNotification, decodeWechatRefundNotification, decodeWechatTransferNotification, parseAlipayForm, wechatConfig } from '../services/online-payment-gateway.js'
 import { settleOnlinePayment, settleOnlineRefund } from '../services/online-payment-service.js'
 import { settleUnifiedBusinessPayment, settleUnifiedBusinessRefund } from '../services/unified-business-payment-service.js'
+import { settleTourRefund } from '../services/tour-refund-service.js'
+import { settleCampsiteRefund } from '../services/campsite-refund-service.js'
 import { settleWalletWechatTransfer } from '../services/wechat-transfer-service.js'
 
 async function settlePaymentNotice(notice: Parameters<typeof settleOnlinePayment>[0]) {
@@ -10,6 +12,8 @@ async function settlePaymentNotice(notice: Parameters<typeof settleOnlinePayment
 }
 
 async function settleRefundNotice(notice: Parameters<typeof settleOnlineRefund>[0]) {
+  if (await settleTourRefund(notice)) return
+  if (await settleCampsiteRefund(notice)) return
   if (await settleUnifiedBusinessRefund(notice)) return
   await settleOnlineRefund(notice)
 }

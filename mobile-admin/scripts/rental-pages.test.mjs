@@ -1,0 +1,666 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { test } from 'node:test'
+import { createContext, runInContext } from 'node:vm'
+import { parse } from '@vue/compiler-sfc'
+import { newOperationRequestId } from '../utils/operation-request-id.mjs'
+
+function pageScript(path) {
+  const filename = new URL('../pages/' + path + '.vue', import.meta.url)
+  const { descriptor } = parse(readFileSync(filename, 'utf8'))
+  return descriptor.scriptSetup.content.replace(/^import .*$/gm, '')
+}
+
+test('合作现场下页和刷新失败均保留列表和页码', async () => {
+  let fail = false, show
+  const calls = []
+  const ctx = createContext({ ref: value => ({ value }), onShow: fn => { show = fn }, onUnload() {},
+    requireSession: () => true, getSessionAccountId: () => 'staff-a', request: async (_, { data }) => {
+      calls.push(data.page)
+      if (fail) throw new Error('测试读取失败')
+      return { items: [{ id: `service-${data.page}` }], page: data.page, pageSize: 1, total: 3 }
+    } })
+  const run = code => runInContext(code, ctx)
+  run(pageScript('cooperation/onsite')); await show(); await run('list(2)'); fail = true
+  await run('list(1)'); await run('list(page.value + 1)')
+  assert.equal(run('page.value'), 2)
+  assert.equal(run('items.value.length'), 2)
+  assert.equal(run('error.value'), '测试读取失败')
+  fail = false; await run('list(page.value + 1)')
+  assert.equal(run('items.value.length'), 3)
+  assert.deepEqual(calls, [1, 2, 1, 3, 3])
+})
+
+test('合作现场重复确认仅打开一个弹窗，失败重试沿用原员工请求编号', async () => {
+  let signedIn = 'a', show
+  const actions = [], prompts = [], storage = new Map()
+  const item = { id: 'rental1', version: 2, serviceMode: 'handover_pair', status: 'confirmed', tasks: [] }
+  const ctx = createContext({ ref: value => ({ value }), onShow: fn => { show = fn }, onUnload() {}, item,
+    newOperationRequestId,
+    requireSession: () => true, getSessionAccountId: () => signedIn,
+    uni: { showModal: options => prompts.push(options), getStorageSync: key => storage.get(key), setStorageSync: (key, value) => storage.set(key, value), removeStorageSync: key => storage.delete(key) },
+    request: async (_, opts) => {
+      if (!opts) return item
+      if (opts.method !== 'POST') return { items: [item], page: 1, pageSize: 20, total: 1 }
+      actions.push(opts.data)
+      if (actions.length === 1) throw new Error('断网')
+      return { ...item, version: 3, status: 'in_progress' }
+    } })
+  const run = code => runInContext(code, ctx)
+  run(pageScript('cooperation/onsite')); await show()
+  const first = run('submit(item)'); await run('submit(item)')
+  assert.equal(prompts.length, 1)
+  prompts[0].success({ confirm: true }); await first
+  const retry = run('submit(item)'); prompts[1].success({ confirm: true }); await retry
+  assert.equal(actions[1].requestId, actions[0].requestId)
+  assert.equal(actions[1].confirmedOnSite, true)
+  assert.equal(storage.size, 0)
+  const switched = run('submit(item)'); signedIn = 'b'; await show()
+  prompts[2].success({ confirm: true }); await switched
+  assert.equal(actions.length, 2)
+})
+
+test('企业平台主单区分零分与缺失的保证金金额', () => {
+  const ctx = createContext({ ref: value => ({ value }), computed: fn => fn, onLoad() {}, onShow() {}, onUnload() {} })
+  runInContext(pageScript('enterprise-orders/platform'), ctx)
+  for (const [input, label] of [['0', '¥0.00'], ['108', '¥1.08'], ['null', '待核查'], ['undefined', '待核查']]) {
+    assert.equal(runInContext(`money(${input})`, ctx), label)
+  }
+})
+
+test('托管钱包入账必须有可结算快照且由原员工确认，成功后重新核对', async () => {
+  for (const scenario of ['blocked','cancel','switch','unload','confirm']) {
+    let actor = 'a', modal, unload, reads = 0, writes = 0
+    const ctx = createContext({ ref: value => ({value}), onShow() {}, onUnload(fn) { unload = fn }, requireSession: () => true,
+      getSessionAccountId: () => actor, uni: { showModal(o) { modal = o }, showToast() {} },
+      request: async (url, opts) => { if (opts?.method === 'POST') { writes++; return {} }; reads++; return { posted: {amount: 35} } } })
+    const run = expression => runInContext(expression, ctx)
+    run(pageScript('hosting/operations')); run("settlementReview.value={actor:'a',id:'o',orderNo:'EM1',ownerName:'车主甲',canSettle:true,ownerShareAmount:35,blockers:[]}")
+    if (scenario === 'blocked') run("settlementReview.value.blockers=['无合同依据']")
+    const action = run('postIncome()')
+    if (scenario !== 'blocked') {
+      assert.match(modal.content, /EM1.*车主甲.*35.00/)
+      if (scenario === 'switch') actor = 'b'
+      if (scenario === 'unload') unload()
+      modal.success({ confirm: scenario !== 'cancel' })
+    } else assert.equal(modal, undefined)
+    await action; assert.equal(writes, Number(scenario === 'confirm')); assert.equal(reads, writes)
+  }
+})
+
+test('平台主单组合筛选后翻页、查看详情并返回仍沿用已提交条件', async () => {
+  const queries = []
+  const ctx = createContext({ ref: value => ({ value }), computed: fn => fn, onLoad() {}, onShow() {}, onUnload() {},
+    enterpriseMasterStatusOptions: [{value: ''}, {value: 'quoted'}], getSessionAccountId: () => 'platform', requireSession: () => true,
+    request: async (_, options) => {
+      if (!options) return { id: 'EM1' }
+      queries.push({ ...options.data }); return { items: [{id: 'EM1'}], total: 2, page: options.data.page }
+    } })
+  const run = expression => runInContext(expression, ctx)
+  run(pageScript('enterprise-orders/platform')); run("keyword.value=' EM '")
+  await run('filterStatus({detail:{value:1}})'); run("keyword.value='尚未提交'"); await run('load(2)')
+  await run("openDetail('EM1')"); await run('showList()'); await run('resetSearch()')
+  assert.deepEqual(queries, [...[1, 2, 1].map(page => ({ keyword: 'EM', status: 'quoted', page, pageSize: 20 })), { keyword: '', page: 1, pageSize: 20 }])
+})
+
+test('员工撤权或切换后丢弃迟到的订单、联系方式、报价和确认', async () => {
+  let account = 'employee-a'
+  let show
+  let confirm
+  let phoneCalls = 0
+  const pending = []
+  const ctx = createContext({
+    ref: value => ({ value }),
+    onLoad: callback => callback({ id: 'order-1' }), onShow: callback => { show = callback }, onUnload() {},
+    requireSession: () => true, getSessionAccountId: () => account,
+    request: () => new Promise((resolve, reject) => pending.push({ resolve, reject })),
+    uni: { makePhoneCall() { phoneCalls++ }, showModal(options) { confirm = options.success } },
+  })
+  const run = expression => runInContext(expression, ctx)
+  run(pageScript('orders/detail'))
+  const order = { id: 'order-1', vehicle: { id: 'car-1' }, canRegisterVehiclePlate: true, canCallCustomer: true, canReviewInventory: true }
+  const first = show()
+  pending.shift().resolve(order)
+  await first
+  run("plateDraft.value = '草稿'")
+  const same = show()
+  pending.shift().resolve(order)
+  await same
+  assert.equal(run('plateDraft.value'), '草稿')
+  const call = run('callCustomer()')
+  const phone = pending.shift()
+  run("selectedVehicle.value = { id: 'car-2' }")
+  const quote = run('quoteVehicle()')
+  const price = pending.shift()
+  const action = run("reviewInventory('approve')")
+  const older = show()
+  const olderResponse = pending.shift()
+  const revoked = show()
+  pending.shift().reject(new Error('无权限'))
+  await revoked
+  assert.equal(run('order.value'), null)
+  account = 'employee-b'
+  const changed = show()
+  assert.equal(run('plateDraft.value'), '')
+  pending.shift().reject(new Error('不属于本店'))
+  await changed
+  phone.resolve({ phone: 'test-phone' })
+  price.resolve({ quoteVersion: 'outdated' })
+  olderResponse.resolve(order)
+  confirm({ confirm: true })
+  await Promise.all([call, quote, older, action])
+  assert.equal(phoneCalls, 0)
+  assert.equal(run('quote.value'), null)
+  assert.equal(run('order.value'), null)
+  assert.equal(run('error.value'), '不属于本店')
+  assert.equal(pending.length, 0)
+})
+
+for (const [path, field] of [['orders/index', 'orders'], ['workbench/notifications', 'items']]) {
+  test(`${path} 翻页网络失败保留数据，撤权后清空并从首页重试`, async () => {
+    let failure
+    const ctx = createContext({
+      ref: value => ({ value }), onShow() {}, requireSession: () => true,
+      rentalLifecycleStatuses: [], rentalLifecycleLabels: {},
+      request: async () => {
+        if (failure) throw failure
+        return { [field]: [{ id: 'one' }], pagination: { total: 21, current: 1, pages: 2 } }
+      },
+    })
+    const run = expression => runInContext(expression, ctx)
+    run(pageScript(path))
+    await run('load(1)')
+    failure = new Error('网络失败')
+    await run('load(2)')
+    assert.equal(run(`${field}.value.length`), 1)
+    assert.equal(run('failedPage.value'), 2)
+    failure.statusCode = 403
+    await run('load(2)')
+    assert.equal(run(`${field}.value.length`), 0)
+    assert.equal(run('failedPage.value'), 1)
+  })
+}
+
+test('工作台在权限拒绝后清空待办、汇总及通知', async () => {
+  let denied = false
+  const ctx = createContext({
+    ref: value => ({ value }), computed: getter => ({ get value() { return getter() } }),
+    onShow() {}, requireSession: () => true, useStaffIdentity: () => ({}),
+    request: async path => {
+      if (denied) throw Object.assign(new Error('当前账号没有操作权限'), { statusCode: 403 })
+      return path.endsWith('tasks')
+        ? { tasks: [{ id: 'task-1' }], pagination: { pages: 2 } }
+        : { summary: { pending: 1 }, notifications: [{ id: 'notice-1' }] }
+    },
+  })
+  const run = expression => runInContext(expression, ctx)
+  run(pageScript('workbench/index'))
+  await run('Promise.all([load(), loadTasks(1)])')
+  assert.equal(run('summary.value.pending'), 1)
+  assert.equal(run('notifications.value.length'), 1)
+  assert.equal(run('tasks.value.length'), 1)
+  denied = true
+  await run('Promise.all([load(), loadTasks(2)])')
+  assert.equal(run('summary.value'), null)
+  assert.equal(run('notifications.value.length'), 0)
+  assert.equal(run('tasks.value.length'), 0)
+  assert.equal(run('failedPage.value'), 1)
+})
+
+test('异常查询组合条件在翻页时保留，续租列表和下一位员工不继承条件', async () => {
+  let show
+  let actor = 'employee-a'
+  const calls = []
+  const urls = []
+  const ctx = createContext({
+    ref: value => ({ value }), computed: read => ({ get value() { return read() } }),
+    incidentTypes: { damage: '车损' }, incidentStatuses: { submitted: '已提交' },
+    useStaffIdentity: () => ({}), onShow: callback => { show = callback },
+    requireSession: () => true, getSessionAccountId: () => actor,
+    uni: { navigateTo: ({ url }) => urls.push(url) },
+    request: async (path, { data }) => {
+      calls.push({ path, ...data })
+      return { incidents: [], renewals: [], pagination: { current: data.page, pages: 2 } }
+    },
+  })
+  const run = expression => runInContext(expression, ctx)
+  run(pageScript('orders/aftersale'))
+  await show()
+  run("sectionIndex.value = statusIndex.value = typeIndex.value = 1; orderId.value = ' order-1 '; reportNo.value = ' report-1 '")
+  await run('searchIncidents()')
+  const search = calls.at(-1)
+  assert.deepEqual(search, { path: '/ops/v1/orders/incidents', page: 1, pageSize: 20, status: 'submitted', reportType: 'damage', orderId: 'order-1', reportNo: 'report-1' })
+  run("reportNo.value = '未提交'")
+  await run('load(2)')
+  assert.deepEqual(calls.at(-1), { ...search, page: 2 })
+  run("openOrder({ orderId: 'order-1', id: 'incident-2' })")
+  run('changeSection({detail: {value: 0}})')
+  run("openOrder({ orderId: 'order-1', id: 'renewal-1' })")
+  assert.deepEqual(urls, ['/pages/orders/detail?id=order-1&incidentId=incident-2', '/pages/orders/detail?id=order-1'])
+  assert.equal(calls.at(-1).path, '/ops/v1/orders/renewals')
+  assert.equal('reportNo' in calls.at(-1), false)
+  actor = 'employee-b'
+  await show()
+  assert.equal(run('reportNo.value'), '')
+  assert.equal(run('applied.value.orderId'), undefined)
+})
+
+test('从异常列表打开订单时只定位该订单中存在的目标异常', async () => {
+  let show
+  let incidents = [{ id: 'other' }, { id: 'incident-2' }]
+  const selectors = []
+  const ctx = createContext({
+    ref: value => ({ value }), nextTick: async () => {},
+    onLoad: callback => callback({ id: 'order-1', incidentId: 'incident-2' }),
+    onShow: callback => { show = callback }, onUnload() {},
+    requireSession: () => true, getSessionAccountId: () => 'employee-a',
+    request: async () => ({ vehicle: { id: 'car-1' }, incidentReports: incidents }),
+    uni: { pageScrollTo: ({ selector }) => selectors.push(selector) },
+  })
+  runInContext(pageScript('orders/detail'), ctx)
+  await show()
+  incidents = [{ id: 'other' }]
+  await show()
+  assert.deepEqual(selectors, ['#incident-incident-2'])
+})
+
+test('企业主单撤权清除已有金额，切换账号后迟到的详情不能恢复', async () => {
+  let account = 'staff-a'
+  let show
+  const pending = []
+  const ctx = createContext({
+    ref: value => ({ value }), computed: getter => ({ get value() { return getter() } }),
+    onLoad: callback => callback({}), onShow: callback => { show = callback }, onUnload() {},
+    getSessionAccountId: () => account, requireSession: () => true,
+    request: path => new Promise((resolve, reject) => pending.push({ path, resolve, reject })),
+  })
+  const run = expression => runInContext(expression, ctx)
+  run(pageScript('enterprise-orders/platform'))
+  const list = show()
+  pending.shift().resolve({ items: [{ id: 'master-a', paidAmount: 900 }], total: 21, page: 1 })
+  await list
+  const more = run('load(2)')
+  pending.shift().reject(Object.assign(new Error('权限已撤销'), { statusCode: 403 }))
+  await more
+  assert.equal(run('items.value.length'), 0)
+  const detail = run("openDetail('master-a')")
+  const stale = pending.shift()
+  account = 'staff-b'
+  const switched = show()
+  const current = pending.shift()
+  assert.equal(current.path, '/ops/v1/enterprise-bookings/master-orders')
+  current.resolve({ items: [], total: 0, page: 1 })
+  await switched
+  stale.resolve({ masterOrderNo: '前一员工的主单' })
+  await detail
+  assert.equal(run('detail.value'), null)
+  assert.equal(run('detailId.value'), '')
+})
+
+test('工单相机返回时员工已切换，不上传上一位员工的照片；撤权清空凭证', async () => {
+  let account = 'staff-a', show, unload, choose, deny = false, uploads = 0
+  const ctx = createContext({ ref: value => ({ value }), onShow: cb => { show = cb }, onUnload: cb => { unload = cb },
+    requireSession: () => true, getSessionAccountId: () => account,
+    request: async () => {
+      if (deny) throw Object.assign(new Error('未授权'), { statusCode: 403 })
+      return { items: [{ id: account }], total: 1, page: 1 }
+    }, uploadPhoto: async () => { uploads++; return { id: 'photo' } },
+    uni: { chooseImage: options => { choose = options.success } },
+  })
+  const run = expression => runInContext(expression, ctx)
+  run(pageScript('service-work-orders/index'))
+  await show()
+  const pending = run('capture(items.value[0])')
+  account = 'staff-b'
+  await show()
+  choose({ tempFilePaths: ['prior-staff.jpg'] })
+  await pending
+  assert.equal(uploads, 0)
+  assert.equal(run('items.value[0].id'), 'staff-b')
+  const leaving = run('capture(items.value[0])')
+  unload()
+  choose({ tempFilePaths: ['closed-page.jpg'] })
+  await leaving
+  assert.equal(uploads, 0)
+  await show()
+  run("evidence.value['staff-b'] = ['private-photo']")
+  deny = true
+  await show()
+  assert.equal(run('items.value.length + Object.keys(evidence.value).length'), 0)
+  assert.equal(run('busy.value'), false)
+})
+
+test('企业需求转单弹窗不跨账号办理，同账号撤权后清空审核草稿', async () => {
+  let account = 'a', show, confirm, denied = false, conversions = 0
+  const ctx = createContext({ ref: value => ({ value }), computed: fn => ({ get value() { return fn() } }),
+    onShow: cb => { show = cb }, onUnload() {}, getSessionAccountId: () => account, requireSession: () => true,
+    request: async path => {
+      if (path.endsWith('/convert')) conversions++
+      if (denied) throw Object.assign(new Error('权限已撤回'), { statusCode: 403 })
+      return { requests: [{ id: account, status: 'approved', companyName: account }], pagination: { current: 1, pages: 1 } }
+    }, uni: { showModal: opts => { confirm = opts.success }, navigateTo() { throw Error('不应跳转') } },
+  })
+  const run = expression => runInContext(expression, ctx)
+  run(pageScript('enterprise-orders/bookings'))
+  await show()
+  const action = run('convert(rows.value[0])')
+  account = 'b'
+  await show()
+  confirm({ confirm: true })
+  await action
+  assert.equal(conversions, 0)
+  assert.equal(run('rows.value[0].companyName'), 'b')
+  run('editDraft(rows.value[0])')
+  assert.equal(run('draft.value.row.id'), 'b')
+  denied = true
+  await show()
+  assert.equal(run('draft.value'), null)
+  assert.equal(run('rows.value.length'), 0)
+})
+
+test('工单调度旧验收确认和迟到的私有凭证不跨账号执行', async () => {
+  let account = 'a', show, confirm, imageReady, posts = 0, previews = 0
+  const ctx = createContext({ ref: value => ({ value }), onShow: cb => { show = cb }, onUnload() {},
+    useStaffIdentity: () => ({ identity: { value: null } }), getSessionAccountId: () => account, requireSession: () => true,
+    request: async (path, options) => {
+      if (options?.method === 'POST') posts++
+      return path.endsWith('/timeline') ? { workOrder: { id: account, workOrderNo: account }, events: [] } : { items: [{ id: account }], total: 1, page: 1 }
+    }, downloadPhoto: async () => 'local-private-image',
+    uni: { showModal: opts => { confirm = opts.success }, getImageInfo: opts => { imageReady = opts.success }, previewImage: () => previews++ },
+  })
+  const run = expression => runInContext(expression, ctx)
+  run(pageScript('service-work-orders/manage'))
+  await show(); await run('open(rows.value[0])')
+  const oldDecision = run("decide('approve')")
+  account = 'b'; await show(); confirm({ confirm: true }); await oldDecision
+  assert.equal(posts, 0)
+  await run('open(rows.value[0])')
+  const image = run("preview('proof-b')")
+  await new Promise(resolve => setImmediate(resolve))
+  account = 'c'; await show(); imageReady(); await image
+  assert.equal(previews, 0)
+  assert.equal(run('detail.value'), null)
+  assert.equal(run('rows.value[0].id'), 'c')
+})
+
+test('退款复核换人后不继承待确认单或流水号，翻页保持已提交筛选', async () => {
+  let account = 'a', show, resolvePermissions, writes = 0
+  const queries = []
+  const ctx = createContext({ ref: value => ({ value }), nextTick: () => {}, onShow: cb => { show = cb }, onUnload() {},
+    requireSession: () => true, getSessionAccountId: () => account,
+    request: async (url, options) => {
+      if (url.endsWith('/capabilities')) return account === 'a' ? { canView: true, canReview: true, confirmationText: { approve: '确认审核' } } : new Promise(resolve => { resolvePermissions = resolve })
+      if (options.method) { writes++; return {} }
+      queries.push(options.data.orderNo)
+      return { refunds: [{ id: 'r', refundNo: 'test', amount: 1, status: 'pending', paymentMethod: 'bank_transfer' }], pagination: { current: options.data.page, pages: 2 } }
+    },
+  })
+  const run = expression => runInContext(expression, ctx)
+  run(pageScript('finance/refunds')); await show()
+  for (const [provider, status, visible] of [['wechat', 'failed', true], ['alipay', 'processing', true], ['bank_transfer', 'processing', false], ['wechat', 'approved', false], ['alipay', 'succeeded', false]]) {
+    assert.equal(run(`canQueryChannel({ id: 'r', provider: '${provider}', status: '${status}' })`), visible)
+  }
+  run("orderNo.value = '已提交'"); await run('loadList(1, true)')
+  run("orderNo.value = '未提交'"); await run('loadList(2)'); await run('loadList(1)')
+  assert.deepEqual(queries, ['', '已提交', '已提交', '已提交'])
+  run("prepareReview(refunds.value[0], 'approve'); confirmText.value = '确认审核'; bankReference.value = '原员工流水号'")
+  account = 'b'; await run('submit()'); assert.equal(writes, 0)
+  const pending = show()
+  assert.equal(run('confirmation.value'), null); assert.equal(run('refunds.value.length'), 0)
+  assert.equal(run('bankReference.value'), ''); assert.equal(run('capabilities.value'), null)
+  resolvePermissions({ canView: false, canCreate: false, canReview: false }); await pending
+  assert.equal(run('error.value'), '当前账号没有平台退款权限')
+})
+
+test('微信平台退款先核对原支付单，分项金额须与总额相符', async () => {
+  let show
+  const submitted = []
+  const ctx = createContext({ ref: value => ({ value }), nextTick() {}, onShow: callback => { show = callback }, onUnload() {},
+    requireSession: () => true, getSessionAccountId: () => 'finance', uni: { showToast() {} },
+    request: async (url, options) => {
+      if (url.endsWith('/capabilities')) return { canCreate: true, confirmationText: { create: '确认创建退款单' } }
+      if (url.endsWith('/preview')) return { paymentNo: options.data.paymentNo, remainingCents: 1235, feeItems: [{ id: 'store', feeType: 'service', name: '门店服务费', remainingCents: 1235, excludeFromCommission: true }] }
+      submitted.push(JSON.parse(JSON.stringify(options.data)))
+      return {}
+    } })
+  const run = code => runInContext(code, ctx)
+  run(pageScript('finance/refunds')); await show()
+  run("paymentNo.value = 'PM-1'; amount.value = '12.35'; reason.value = '门店服务未使用'; createRefund()")
+  assert.equal(run('error.value'), '请先核对原支付单')
+  await run('loadRefundPreview()'); run("preview.value.feeItems[0].refundAmount = '12.30'; createRefund()")
+  assert.equal(run('error.value'), '收费项退款合计必须等于退款金额')
+  run("preview.value.feeItems[0].refundAmount = '12.35'; createRefund(); confirmText.value = '确认创建退款单'")
+  await run('submit()')
+  assert.deepEqual(submitted, [{ paymentNo: 'PM-1', amount: 12.35, reason: '门店服务未使用', secondConfirmText: '确认创建退款单',
+    feeItems: [{ id: 'store', name: '门店服务费', feeType: 'service', amountCents: 1235, excludeFromCommission: true }] }])
+})
+
+test('商城销售业务线与订单号、状态组合，翻页保留，新建后定位新单', async () => {
+  const queries = []
+  let denied = false
+  const ctx = createContext({ ref: value => ({ value }), onShow() {}, onUnload() {}, requireSession: () => true, getSessionAccountId: () => 'employee',
+    uni: { showToast() {} }, request: async (_, { data }) => {
+      if (denied) throw Object.assign(new Error('没有权限'), { statusCode: 403 })
+      queries.push({ ...data }); return { items: [], total: 30, page: data.page }
+    } })
+  const run = expression => runInContext(expression, ctx)
+  run(pageScript('mall/sales'))
+  run("keyword.value=' SO '; statusFilter.value='paid'")
+  await run('setBusiness({ detail: { value: 3 } })')
+  await run('load(2)')
+  assert.deepEqual(queries, [1, 2].map(page => ({ page, pageSize: 20, keyword: 'SO', status: 'paid', businessType: 'consignment_sale' })))
+  run("setup.value=''")
+  await run("setupSaved({ id: 'new', orderNo: 'SO2' })")
+  assert.deepEqual(queries.at(-1), { page: 1, pageSize: 20, keyword: 'SO2' })
+  assert.equal(run('salesAccess.value'), true)
+  denied = true
+  await run('load(1)')
+  assert.equal(run('salesAccess.value'), false)
+  assert.equal(run('setup.value'), null)
+})
+test('建单及关联实车的迟到结果不带入其他员工、订单或退出后的页面', async () => {
+  for (const orderId of ['', 'preorder']) for (const change of ['employee', 'order', 'unmount', 'none']) {
+    let actor = 'staff1', resolve, unmount, writes = 0
+    const props = { orderId }, events = []
+    const ctx = createContext({ ref: value => ({ value }), computed: get => ({ get value() { return get() } }),
+      defineProps: () => props, defineEmits: () => (...args) => events.push(args), onBeforeUnmount: fn => { unmount = fn },
+      getSessionAccountId: () => actor, request: () => { writes++; return new Promise(done => { resolve = done }) } })
+    const run = expression => runInContext(expression, ctx)
+    run(pageScript('../components/SalesOrderSetup'))
+    run("selected.value={id:'car'}; buyer.value={id:'customer'}; amount.value='150'; reason.value='预售交付'")
+    const pending = run('submit()')
+    if (change === 'employee') actor = 'staff2'
+    if (change === 'order') props.orderId = 'other'
+    if (change === 'unmount') unmount()
+    resolve({ id: 'saved' }); await pending
+    assert.equal(events.length, change === 'none' ? 1 : 0)
+    if (change !== 'none') { await run('submit()'); assert.equal(writes, 1) }
+  }
+})
+
+test('寄售结算付款凭证绑定原员工与版本，确认后提交原凭证编号', async () => {
+  for (const change of ['account', 'unmount', 'version', 'after-confirm', 'none']) {
+    let actor = 'a', choose, confirm, unmount, uploads = 0
+    const posted = []
+    const props = { mandate: { id: 'mandate-1', settlement: { version: 1, status: 'approved', ownerCents: 85000, reviewedById: 'a' } }, permissions: ['mall.settlements.payment-record'] }
+    const ctx = createContext({ ref: value => ({ value }), computed: get => ({ get value() { return get() } }),
+      defineProps: () => props, defineEmits: () => () => {}, getSessionAccountId: () => actor, onBeforeUnmount: fn => { unmount = fn },
+      uploadPhoto: async () => { uploads++; return { id: 'asset-payment' } }, request: async (_, options) => posted.push(options.data),
+      uni: { chooseImage: options => { choose = options }, showModal: options => { confirm = options }, showToast() {} } })
+    const run = code => runInContext(code, ctx)
+    run(pageScript('../components/MallSettlementActions')); run("begin('payment')")
+    assert.equal(run('mode.value'), '')
+    props.mandate.settlement.reviewedById = 'reviewer'
+    run("begin('payment'); reference.value = 'PAY-1'; reason.value = '核对寄售付款'")
+    const selected = run('upload()')
+    if (change === 'account') actor = 'b'
+    if (change === 'unmount') unmount()
+    if (change === 'version') props.mandate.settlement.version++
+    choose.success({ tempFilePaths: ['proof.png'] }); await selected
+    if (change === 'after-confirm' || change === 'none') {
+      const pending = run('save()')
+      if (change === 'after-confirm') actor = 'b'
+      confirm.success({ confirm: true }); await pending
+    }
+    assert.equal(uploads, Number(change === 'after-confirm' || change === 'none'))
+    assert.equal(posted.length, Number(change === 'none'))
+    if (posted.length) assert.equal(posted[0].paymentProofAssetId, 'asset-payment')
+  }
+})
+
+test('寄售签署凭证选择结束后已切换委托时不上传文件', async () => {
+  let choose, uploads = 0
+  const props = { mandate: { id: 'old', status: 'pending_authorization' }, permissions: ['mall.consignments.review'] }
+  const ctx = createContext({ ref: value => ({ value }), computed: get => ({ get value() { return get() } }),
+    defineProps: () => props, defineEmits: () => () => {}, getSessionAccountId: () => 'reviewer', onBeforeUnmount() {},
+    uploadPhoto: async () => { uploads++; return { id: 'asset-authorization' } }, wx: { chooseMessageFile: options => { choose = options } } })
+  const run = code => runInContext(code, ctx)
+  run(pageScript('../components/MallMandateActions')); run("begin('paper')")
+  const pending = run('upload()'); props.mandate.id = 'new'
+  choose.success({ tempFiles: [{ path: 'contract.pdf' }] }); await pending
+  assert.equal(uploads, 0)
+})
+
+test('销售收退款确认不跨员工、订单或已退出的详情', async () => {
+  for (const change of ['account', 'unmount', 'order', 'none']) {
+    let actor = 'a', confirm, unmount
+    const posts = []
+    const props = { order: { id: 's1', orderNo: 'S1', status: 'pending_payment', totalAmountCents: 3000, paidAmountCents: 1000, refundedAmountCents: 0 } }
+    const ctx = createContext({ ref: value => ({ value }), computed: get => ({ get value() { return get() } }),
+      defineProps: () => props, defineEmits: () => () => {}, onMounted() {}, onBeforeUnmount(fn) { unmount = fn },
+      getSessionAccountId: () => actor, uni: { showToast() {}, showModal(options) { confirm = options.success } },
+      request: async (url, options) => { if (options.method === 'POST') posts.push(url); return { items: [] } } })
+    const run = expression => runInContext(expression, ctx)
+    run(pageScript('../components/SalesOrderReceipts'))
+    run("begin('refund'); reference.value='ref-001'; amount.value='2.50'")
+    const pending = run('submit()')
+    if (change === 'account') actor = 'b'
+    if (change === 'unmount') unmount()
+    if (change === 'order') props.order.id = 's2'
+    confirm({ confirm: true })
+    await pending
+    assert.deepEqual(posts, change === 'none' ? ['/ops/v1/sales-orders/s1/refund'] : [])
+  }
+})
+test('微信过户文件选择只上传至原员工仍打开的销售订单', async () => {
+  for (const change of ['account', 'unmount', 'none']) {
+    let actor = 'a', choose, unmount
+    const uploads = []
+    const ctx = createContext({ ref: value => ({ value }), computed: get => ({ get value() { return get() } }),
+      defineProps: () => ({ order: { id: 'car-sale' } }), defineEmits: () => () => {}, onBeforeUnmount(fn) { unmount = fn },
+      getSessionAccountId: () => actor, wx: { chooseMessageFile(options) { choose = options.success } },
+      uploadPhoto: async url => { uploads.push(url); return { id: 'asset-test' } } })
+    const run = expression => runInContext(expression, ctx)
+    run(pageScript('../components/SalesOrderFulfillment'))
+    const pending = run('addFile()')
+    if (change === 'account') actor = 'b'
+    if (change === 'unmount') unmount()
+    choose({ tempFiles: [{ name: '过户单.pdf', path: 'tmp/file', size: 100 }] })
+    await pending
+    assert.equal(run('assets.value.length'), change === 'none' ? 1 : 0)
+    assert.deepEqual(uploads, change === 'none' ? ['/ops/v1/sales-orders/car-sale/transfer-evidence/upload'] : [])
+  }
+})
+
+test('销售详情回到前台核对同单，保留有效草稿；撤权后清空', async () => {
+  let show, denied = false
+  const order = { id: 'sale1', updatedAt: 'v1' }
+  const ctx = createContext({ ref: value => ({ value }), onShow(fn) { show = fn }, onUnload() {}, requireSession: () => true,
+    getSessionAccountId: () => 'staff', request: async url => {
+      if (denied) throw new Error('无权访问')
+      return url.endsWith('/sale1') ? { ...order } : { items: [order], total: 1, page: 1 }
+    } })
+  const run = expression => runInContext(expression, ctx)
+  run(pageScript('mall/sales')); await show(); await run("toggle('sale1')")
+  run("choose('cancelled'); reason.value='正在填写的原因'"); await show()
+  assert.equal(run('detail.value.id'), 'sale1'); assert.equal(run('reason.value'), '正在填写的原因')
+  denied = true; await show()
+  assert.equal(run('detail.value'), null); assert.equal(run('items.value.length'), 0); assert.equal(run('reason.value'), '')
+})
+test('原员工的销售详情迟到不覆盖新员工查询，也不解除其加载状态', async () => {
+  let actor = 'platform', show, finishDetail, denyStore
+  const ctx = createContext({ ref: value => ({ value }), onShow(fn) { show = fn }, onUnload() {}, requireSession: () => true,
+    getSessionAccountId: () => actor, request: async url => {
+      if (actor === 'store') return new Promise((_, reject) => { denyStore = reject })
+      if (url.endsWith('/sale1')) return new Promise(resolve => { finishDetail = resolve })
+      return { items: [{ id: 'sale1' }], total: 1, page: 1 }
+    } })
+  const run = expression => runInContext(expression, ctx)
+  run(pageScript('mall/sales')); await show()
+  const previous = run("toggle('sale1')")
+  actor = 'store'; const active = show()
+  finishDetail({ id: 'sale1' }); await previous
+  assert.equal(run('detail.value'), null); assert.equal(run('busy.value'), true)
+  denyStore(Object.assign(new Error('无权访问'), { statusCode: 403 })); await active
+  assert.equal(run('busy.value'), false); assert.equal(run('salesAccess.value'), false); assert.equal(run('items.value.length'), 0)
+})
+test('交接验收相机换人不传图，冻结保存期间退出不提交第二步，双击只写一次', async () => {
+  let actor = 'a', unmount, choose, finish
+  const writes = [], uploads = []
+  const ctx = createContext({ ref: value => ({ value }), defineProps: () => ({ taskId: 'handoff-1' }), defineEmits: () => () => {},
+    onBeforeUnmount(fn) { unmount = fn }, getSessionAccountId: () => actor,
+    uni: { chooseImage(opts) { choose = opts.success } }, uploadAcceptancePhoto: async url => { uploads.push(url); return { id: 'photo' } },
+    request: (url, options) => { writes.push([options.method, url]); return new Promise(resolve => { finish = resolve }) } })
+  const run = expression => runInContext(expression, ctx)
+  run(pageScript('../components/VehicleAcceptanceDraft'))
+  run('content.value = { photos: [] }'); const picking = run('uploadPhoto()'); actor = 'b'
+  choose({ tempFilePaths: ['local/photo'] }); await picking; assert.deepEqual(uploads, [])
+  actor = 'a'; const freezing = run('freeze()'); await run('freeze()'); unmount(); finish({ version: 2 }); await freezing
+  assert.deepEqual(writes, [['PUT', '/ops/v1/tasks/handoff-1/acceptance']])
+  assert.equal(run('busy.value'), false)
+})
+test('交接刷新遇断网保留草稿组件所依赖的记录，恢复前禁止办理，撤权清除', async () => {
+  let show, failure
+  const requests = [], record = { taskId: 't1', taskStatus: 'in_progress', editable: true }
+  const ctx = createContext({ ref: value => ({ value }), computed: get => ({ get value() { return get() } }),
+    getSessionAccountId: () => 'staff', requireSession: () => true, onLoad(fn) { fn({ id: 't1' }) }, onShow(fn) { show = fn }, onUnload() {},
+    request: async (url, opts) => { requests.push(opts?.method ?? 'GET'); if (failure) throw failure; return record } })
+  const run = expr => runInContext(expr, ctx)
+  run(pageScript('orders/handoff')); await show(); assert.equal(run('verified.value'), true)
+  failure = new Error('连接失败'); await show(); assert.equal(run('handoff.value'), record); assert.equal(run('verified.value'), false)
+  await run('start()'); assert.deepEqual(requests, ['GET', 'GET'])
+  failure = null; await run('load()'); assert.equal(run('verified.value'), true); assert.equal(run('error.value'), '')
+  failure = Object.assign(new Error('无权限'), { statusCode: 403 }); await show(); assert.equal(run('handoff.value'), null)
+})
+test('异常上报：定位和相机迟到不沿用，上传失败重试原异常单及未完成照片', async () => {
+  let actor = 'a', locate, choose, failCreate = true, failPhoto = true, navigated = 0
+  const calls = [], photos = []
+  const make = () => {
+    const ctx = createContext({ ref: value => ({ value }), getSessionAccountId: () => actor, requireSession: () => true,
+      newOperationRequestId,
+      onLoad(fn) { fn({ orderId: 'order-1' }) }, onUnload() {}, onShow() {},
+      uni: { getLocation(options) { locate = options.success }, chooseImage(options) { choose = options }, showToast() {}, navigateBack() { navigated++ } },
+      request: async (path, options) => {
+        calls.push({ path, options })
+        if (failCreate) { failCreate = false; throw new Error('响应丢失') }
+        return { id: 'incident-1', reportNo: 'TEST-1' }
+      },
+      uploadPhoto: async (_, path) => { photos.push(path); if (path === 'second' && failPhoto) throw new Error('网络断开'); return { id: 'asset-' + path } } })
+    const run = expr => runInContext(expr, ctx); run(pageScript('orders/incident')); return run
+  }
+  let run = make(); const pending = run('locateAddress()'); run('choosePhoto()'); actor = 'b'
+  locate({ latitude: 30, longitude: 120 }); choose.success({ tempFilePaths: ['private'] }); choose.complete(); await pending
+  assert.equal(run('expired.value'), true); assert.equal(run('pendingPhotos.value.length'), 0); assert.equal(calls.length, 0)
+  run = make(); run("description.value='现场异常'; address.value='手填地址'; pendingPhotos.value=['first','second']"); await run('submit()')
+  assert.match(run('error.value'), /重试原异常上报/)
+  assert.equal(run('incident.value'), null)
+  await run('submit()')
+  assert.equal(calls[0].options.data.requestId, calls[1].options.data.requestId)
+  assert.equal(run('incident.value.id'), 'incident-1'); assert.equal(run('pendingPhotos.value.length'), 1); assert.equal(navigated, 0)
+  failPhoto = false; await run('submit()')
+  assert.deepEqual(photos, ['first', 'second', 'second']); assert.equal(navigated, 1)
+  assert.deepEqual(calls.map(entry => entry.path), ['/ops/v1/orders/incidents', '/ops/v1/orders/incidents', '/ops/v1/orders/incidents/incident-1/assets'])
+  assert.deepEqual([...calls[2].options.data.assetIds], ['asset-first','asset-second'])
+})
+test('交接步骤导航保留同份草稿且不提交，已冻结记录直接定位签署', async () => {
+  const requests = []
+  const ctx = createContext({ ref: value => ({ value }), defineProps: () => ({ taskId: 't1' }), defineEmits: () => () => {},
+    onBeforeUnmount() {}, getSessionAccountId: () => 'staff', request: async (url, options) => {
+      requests.push(options?.method ?? 'GET'); return { taskId: 't1', record: { status: 'awaiting_signatures', version: 2, content: {} }, readiness: [] }
+    } })
+  const run = expr => runInContext(expr, ctx); run(pageScript('../components/VehicleAcceptanceDraft'))
+  run("content.value={mileage:1200,photos:[]}; goStep(1); content.value.photos.push({assetId:'p1'}); goStep(2); goStep(0)")
+  assert.equal(run('content.value.mileage'),1200); assert.equal(run('content.value.photos[0].assetId'),'p1')
+  run('goStep(-1); goStep(3); busy.value=true; goStep(1)'); assert.equal(run('step.value'),0); assert.deepEqual(requests,[])
+  run('busy.value=false'); await run('refresh()'); assert.equal(run('step.value'),2); assert.deepEqual(requests,['GET'])
+})

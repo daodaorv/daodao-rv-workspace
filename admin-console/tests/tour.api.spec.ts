@@ -408,6 +408,7 @@ describe('tour api', () => {
     })
     await createAdminTourBookingRefund({
       orderNo: ' TR202605100001 ',
+      requestKey: 'test-tour-refund-1',
       amount: '500.5' as any,
       reason: ' 游客行程变更 '
     })
@@ -441,7 +442,7 @@ describe('tour api', () => {
     )
     expect(fetchMock.mock.calls[5]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/tours/bookings/TR202605100001/refunds')
     expect(fetchMock.mock.calls[5]?.[1]?.method).toBe('POST')
-    expect(fetchMock.mock.calls[5]?.[1]?.body).toBe(JSON.stringify({ amount: 500.5, reason: '游客行程变更' }))
+    expect(fetchMock.mock.calls[5]?.[1]?.body).toBe(JSON.stringify({ requestKey: 'test-tour-refund-1', amount: 500.5, reason: '游客行程变更' }))
     expect(fetchMock.mock.calls[6]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/tours/refunds/TR202605100001/review')
     expect(fetchMock.mock.calls[6]?.[1]?.method).toBe('PATCH')
     expect(fetchMock.mock.calls[6]?.[1]?.body).toBe(JSON.stringify({ action: 'reject', remark: '已过无损取消期限' }))

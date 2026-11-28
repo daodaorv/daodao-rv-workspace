@@ -85,7 +85,7 @@ export async function persistMultipartUpload(
         put: async (key, content, uploadOptions) => { await client.put(key, content, uploadOptions) },
         delete: async key => { await client.delete(key) }
       },
-      database: { create: options.persistMediaAsset ?? (async data => { const asset = await app.prisma.fileAsset.create({ data }); return { ...data, id: asset.id } }) }
+      database: { create: options.persistMediaAsset ?? (async data => { const asset = await app.prisma.fileAsset.create({ data: { ...data, ...(kind === 'media-library' ? { relativePath } : {}) } }); return { ...data, id: asset.id } }) }
     })
     return {
       id: stored.id,

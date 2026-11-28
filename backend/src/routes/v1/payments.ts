@@ -3,8 +3,9 @@ import { customAlphabet } from 'nanoid'
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { prisma } from '../../lib/prisma.js'
+import { createBusinessHttpError } from '../../lib/http-error.js'
 import { success } from '../../lib/response.js'
-import { assertRentalPrimaryPaymentAllowed, progressRentalPayment } from '../../services/rental-payment-progression-service.js'
+import { assertRentalPrimaryPaymentAllowed, assertRentalVehicleChangePaymentAllowed, isRentalVehicleChange, progressRentalPayment } from '../../services/rental-payment-progression-service.js'
 import { normalizeSystemSettingConfig } from '../../services/system-settings-service.js'
 import { applyWalletOrderPayment, centsToYuan, refundWalletOrderPayment, yuanToCents } from '../../services/wallet-service.js'
 import { matchesMediaObjectKey } from '../../lib/media-key.js'
@@ -223,6 +224,31 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
 
     if (body.orderNo && body.orderNo !== orderResult.order.orderNo) {
       return reply.status(400).send({ code: 400, message: '订单号与订单 ID 不匹配', data: null })
+    }
+
+    if (['paid', 'ready'].includes(orderResult.order.status) && isRentalVehicleChange(orderResult.order.pricingSnapshot)) {
+      const { paymentMethod, amountCents } = resolvedPayment
+      if (('split' in resolvedPayment && resolvedPayment.split) || paymentMethod === 'bank_transfer') {
+        return reply.status(400).send({ code: 400, message: '换车差价请选择余额、微信或支付宝单独支付', data: null })
+      }
+      if (paymentMethod !== 'balance') {
+        const payment = await createOnlinePayment({ business: 'order', businessId: orderResult.order.id,
+          accountId: request.user.sub, provider: paymentMethod, authCode: body.authCode, amountCents, vehicleChange: true })
+        return success(toPaymentPayload(payment))
+      }
+      await verifyPaymentPassword(prisma, request.user.sub, body.paymentPassword ?? '')
+      const payment = await prisma.$transaction(async tx => {
+        const order = await assertRentalVehicleChangePaymentAllowed(tx, orderResult.order.id, request.user.sub, amountCents)
+        if (await tx.payment.count({ where: { orderId: order.id, status: 'pending' } })) {
+          throw createBusinessHttpError(409, '已有支付单处理中，请先确认原支付结果')
+        }
+        const created = await tx.payment.create({ data: { paymentNo: generatePaymentNo(), orderId: order.id,
+          orderNo: order.orderNo, paymentMethod: 'balance', amount: amountCents, status: 'success', paidAt: new Date() } })
+        await applyWalletOrderPayment(tx, { accountId: order.accountId, orderId: order.id, orderNo: order.orderNo, amount: amountCents, paymentId: created.id })
+        await progressRentalPayment(tx, order.id)
+        return created
+      })
+      return success(toPaymentPayload(payment))
     }
 
     if (orderResult.order.status !== 'pending') {

@@ -105,7 +105,7 @@ test('normalizeSpecialOfferDetail fills store, includes, policies, and fallback 
     totalQuota: 8,
     announcement: ' 限时优惠 ',
     pickupStore: { id: '601', name: '杭州萧山店', address: '萧山机场路1号' },
-    returnStore: { id: '602', name: '杭州西湖店', address: '西湖大道8号' },
+    returnStores: [{ id: '602', name: '杭州西湖店', address: '西湖大道8号' }, { id: '603', name: '第二门店' }, { name: '无效门店' }],
     packageIncludes: [{ name: '车辆租金', description: '4天3晚' }],
     bookingNotices: [' 请提前到店 '],
     cancellationPolicy: [{ condition: '出发前3天', result: '全额退款' }]
@@ -113,6 +113,7 @@ test('normalizeSpecialOfferDetail fills store, includes, policies, and fallback 
 
   assert.equal(detail?.announcement, '限时优惠')
   assert.equal(detail?.pickupStore.id, '601')
+  assert.deepEqual(detail?.returnStores.map(store => store.id), ['602', '603'])
   assert.deepEqual(detail?.packageIncludes, [{ name: '车辆租金', description: '4天3晚' }])
   assert.deepEqual(detail?.bookingNotices, ['请提前到店'])
   assert.deepEqual(detail?.cancellationPolicy, [{ condition: '出发前3天', result: '全额退款' }])

@@ -1,3 +1,4 @@
+import { aftersaleOfficeOrderScope } from './mobile-scope.js'
 import { customAlphabet } from "nanoid";
 import type { FastifyInstance } from "fastify";
 import type { Prisma } from "@prisma/client";
@@ -171,26 +172,26 @@ function toIncidentVendorSettlementPayload(settlement: IncidentVendorSettlementW
   }
 }
 
-async function findIncidentVendorSettlementOrThrow(app: FastifyInstance, id: string) {
-  const settlement = await app.prisma.orderIncidentVendorSettlementLedger.findUnique({
-    where: { id },
+async function findIncidentVendorSettlementOrThrow(app: FastifyInstance, id: string, scope: Prisma.OrderIncidentVendorSettlementLedgerWhereInput) {
+  const settlement = await app.prisma.orderIncidentVendorSettlementLedger.findFirst({
+    where: { ...scope, id },
     include: incidentVendorSettlementInclude
   })
 
   if (!settlement) {
-    throw createHttpError(404, 'incident vendor settlement ledger not found')
+    throw createHttpError(404, '找不到该供应商结算单')
   }
 
   return settlement
 }
 
-export function registerAftersaleGetV1OrdersIncidentsVendorSettlementsRoute(app: FastifyInstance) {
+export function registerAftersaleGetV1OrdersIncidentsVendorSettlementsRoute(app: FastifyInstance, mobile = false) {
 
 
   app.get('/v1/orders/incidents/vendor-settlements', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+    const scope = await aftersaleOfficeOrderScope(app, request, mobile, 'orders.aftersale.view')
     const query = listIncidentVendorSettlementsQuerySchema.parse(request.query)
-    const where = buildIncidentVendorSettlementWhere(query)
+    const where = { ...buildIncidentVendorSettlementWhere(query), ...scope }
     const skip = (query.page - 1) * query.pageSize
 
     const [total, settlements] = await Promise.all([
@@ -224,18 +225,18 @@ export function registerAftersaleGetV1OrdersIncidentsVendorSettlementsRoute(app:
   })
 }
 
-export function registerAftersalePostV1OrdersIncidentsExpensesByIdVendorSettlementRoute(app: FastifyInstance) {
+export function registerAftersalePostV1OrdersIncidentsExpensesByIdVendorSettlementRoute(app: FastifyInstance, mobile = false) {
 
 
   app.post('/v1/orders/incidents/expenses/:id/vendor-settlement', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+    const scope = await aftersaleOfficeOrderScope(app, request, mobile, 'orders.aftersale.vendor_settlements.create', true)
     const { id } = request.params as { id: string }
     const body = createIncidentVendorSettlementSchema.parse(request.body)
-    const expense = await findIncidentExpenseOrThrow(app, id)
+    const expense = await findIncidentExpenseOrThrow(app, id, scope)
     const plannedPayAt = parseOptionalDate(body.plannedPayAt, 'plannedPayAt')
 
     if (expense.status !== 'approved') {
-      throw createHttpError(409, 'incident expense review is not approved')
+      throw createHttpError(409, '请先完成费用审核')
     }
 
     const existing = await app.prisma.orderIncidentVendorSettlementLedger.findUnique({
@@ -243,7 +244,7 @@ export function registerAftersalePostV1OrdersIncidentsExpensesByIdVendorSettleme
       select: { id: true }
     })
     if (existing) {
-      throw createHttpError(409, 'incident expense vendor settlement already exists')
+      throw createHttpError(409, '该费用已有供应商结算单')
     }
 
     const created = await app.prisma.$transaction(async tx => {
@@ -302,10 +303,10 @@ export function registerAftersalePostV1OrdersIncidentsExpensesByIdVendorSettleme
   })
 
   app.post('/v1/orders/incidents/vendor-settlements/:id/assets/upload', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+    const scope = await aftersaleOfficeOrderScope(app, request, mobile, 'orders.aftersale.vendor_payments.proof', true)
     const { id } = z.object({ id: z.string().trim().min(1) }).parse(request.params)
-    const settlement = await app.prisma.orderIncidentVendorSettlementLedger.findUnique({ where: { id }, select: { id: true } })
-    if (!settlement) throw createHttpError(404, 'incident vendor settlement not found')
+    const settlement = await app.prisma.orderIncidentVendorSettlementLedger.findUnique({ where: { ...scope, id }, select: { id: true } })
+    if (!settlement) throw createHttpError(404, '找不到该供应商结算单')
     const query = z.object({ purpose: z.enum(['settlement', 'transfer-proof', 'attachment']).default('settlement') }).parse(request.query)
     return success(await persistMultipartUpload(app, request, `aftersale-vendor-settlement-${id}`, {
       mediaOnly: false,
@@ -315,26 +316,27 @@ export function registerAftersalePostV1OrdersIncidentsExpensesByIdVendorSettleme
   })
 }
 
-export function registerAftersalePatchV1OrdersIncidentsVendorSettlementsByIdPaymentProofRoute(app: FastifyInstance) {
+export function registerAftersalePatchV1OrdersIncidentsVendorSettlementsByIdPaymentProofRoute(app: FastifyInstance, mobile = false) {
 
 
   app.patch('/v1/orders/incidents/vendor-settlements/:id/payment-proof', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+    const scope = await aftersaleOfficeOrderScope(app, request, mobile, 'orders.aftersale.vendor_payments.proof', true)
     const { id } = request.params as { id: string }
     const body = updateIncidentVendorSettlementPaymentProofSchema.parse(request.body)
-    const existing = await findIncidentVendorSettlementOrThrow(app, id)
+    const existing = await findIncidentVendorSettlementOrThrow(app, id, scope)
 
     if (existing.status !== 'confirmed') {
-      throw createHttpError(409, 'incident vendor settlement ledger is not confirmed')
+      throw createHttpError(409, '请先确认供应商结算单')
     }
 
     const paidAmount = yuanToCents(body.paidAmount)
     if (paidAmount > existing.payableAmount) {
-      throw createHttpError(409, 'paid amount cannot exceed payable amount')
+      throw createHttpError(409, '实付金额不可超过应付金额')
     }
 
     const now = new Date()
     const paymentProofAssetIds = normalizeStringArray(body.paymentProofAssetIds) ?? []
+    if (mobile && !paymentProofAssetIds.length) throw createHttpError(400, '请上传实际付款凭证')
     const updated = await app.prisma.$transaction(async tx => {
       const result = await tx.orderIncidentVendorSettlementLedger.updateMany({
         where: { id, status: 'confirmed' },
@@ -432,7 +434,7 @@ export function registerAftersalePostV1OrdersIncidentsVendorSettlementsByIdProdu
           include: incidentVendorSettlementInclude
         })
         if (!settlement) {
-          throw createRouteError(404, 'incident vendor settlement ledger not found')
+          throw createRouteError(404, '找不到该供应商结算单')
         }
         return {
           settlement,
@@ -588,22 +590,23 @@ export function registerAftersalePostV1OrdersIncidentsVendorSettlementsByIdPayme
   })
 }
 
-export function registerAftersalePatchV1OrdersIncidentsVendorSettlementsByIdStatusRoute(app: FastifyInstance) {
+export function registerAftersalePatchV1OrdersIncidentsVendorSettlementsByIdStatusRoute(app: FastifyInstance, mobile = false) {
 
   app.patch('/v1/orders/incidents/vendor-settlements/:id/status', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+    const scope = await aftersaleOfficeOrderScope(app, request, mobile, 'orders.aftersale.vendor_settlements.manage', true)
     const { id } = request.params as { id: string }
     const body = updateIncidentVendorSettlementStatusSchema.parse(request.body)
-    const existing = await findIncidentVendorSettlementOrThrow(app, id)
+    if (mobile && body.status === 'paid') throw createHttpError(400, '请通过付款凭证登记实际付款')
+    const existing = await findIncidentVendorSettlementOrThrow(app, id, scope)
 
     if (CLOSED_VENDOR_SETTLEMENT_STATUSES.includes(existing.status as typeof CLOSED_VENDOR_SETTLEMENT_STATUSES[number])) {
-      throw createHttpError(409, 'incident vendor settlement ledger is closed')
+      throw createHttpError(409, '供应商结算单已关闭')
     }
     if (existing.status !== 'pending' && existing.status !== 'confirmed') {
       throw createHttpError(409, '供应商结算状态待核查，无法变更')
     }
     if (existing.status === body.status) {
-      throw createHttpError(409, 'incident vendor settlement status is unchanged')
+      throw createHttpError(409, '结算单已处于所选状态')
     }
 
     const updated = await app.prisma.$transaction(async tx => {

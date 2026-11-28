@@ -218,6 +218,7 @@ export interface HostingVehicleBindingRecord {
   contractFileUrl?: string | null
   signatureAssetUrl?: string | null
   revenueSharePercent?: number | null
+  incomePayoutPaused?: boolean
   createdAt: string
   updatedAt?: string
   account?: HostingOperationsAccount | null

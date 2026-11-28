@@ -1,0 +1,327 @@
+import type { FastifyInstance, FastifyRequest } from 'fastify'
+import type { Prisma } from '@prisma/client'
+import { z } from 'zod'
+import { createBusinessHttpError as fail } from '../lib/http-error.js'
+import { success } from '../lib/response.js'
+import { verifyPaymentPassword } from '../services/payment-password-service.js'
+import { resolveRolePermissions, normalizeRoleValues } from '../services/system-role-service.js'
+import { createWalletTransaction, getWalletAvailability } from '../services/wallet-service.js'
+import { consumeWalletFunds } from '../services/wallet-funding-service.js'
+import { resolveDataScope } from './admin-helpers.js'
+
+const path = '/v1/hosting/cost-charges'
+const permission = 'finance.hosting_cost.collect'
+const params = z.object({ id: z.string().min(1) })
+const include = {
+  authorization: true,
+  binding: {
+    select: {
+      accountId: true,
+      vehicleId: true,
+      status: true,
+      plateNumber: true,
+      chargeAuthorizations: { where: { revokedAt: null } }
+    }
+  }
+} as const
+type Charge = Prisma.HostingCostChargeGetPayload<{ include: typeof include }>
+function applicableGrant(c: Charge) {
+  if (
+    c.amount <= 0 ||
+    c.binding.accountId !== c.ownerId ||
+    c.binding.vehicleId !== c.vehicleId ||
+    c.binding.status !== 'active'
+  )
+    return
+  const now = new Date()
+  return c.binding.chargeAuthorizations.find(
+    (a) =>
+      !a.revokedAt &&
+      a.authorizedAt <= now &&
+      a.expiresAt > now &&
+      a.ownerId === c.ownerId &&
+      a.bindingId === c.bindingId &&
+      a.vehicleId === c.vehicleId &&
+      a.costType === c.costType &&
+      a.remainingAmount >= c.amount
+  )
+}
+function present(c: Charge) {
+  const grant = c.status === 'paid' ? c.authorization : applicableGrant(c)
+  return {
+    id: c.id,
+    chargeNo: c.chargeNo,
+    ownerId: c.ownerId,
+    bindingId: c.bindingId,
+    vehicleId: c.vehicleId,
+    plateNumber: c.binding.plateNumber,
+    costType: c.costType,
+    reason: c.reason,
+    amount: c.amount / 100,
+    amountCents: c.amount,
+    status: c.status,
+    paidAt: c.paidAt,
+    authorized: !!grant,
+    authorizationId: grant?.id,
+    authorizationLimit: grant ? grant.amount / 100 : null,
+    authorizationRemaining: grant ? grant.remainingAmount / 100 : null,
+    expiresAt: grant?.expiresAt,
+    createdAt: c.createdAt
+  }
+}
+async function lockCharge(tx: Prisma.TransactionClient, id: string) {
+  await tx.$queryRaw`SELECT c.id FROM HostingCostCharge c JOIN HostingVehicleBinding b ON c.bindingId=b.id WHERE c.id=${id} FOR UPDATE`
+  const c = await tx.hostingCostCharge.findUnique({ where: { id }, include })
+  if (!c) throw fail(404, '托管成本收款单不存在')
+  return c
+}
+async function requireFinance(
+  tx: Prisma.TransactionClient,
+  request: FastifyRequest,
+  client: 'pc_admin' | 'mobile_admin'
+) {
+  if (request.user.userType !== client) throw fail(403, '请使用平台财务账号')
+  const account = await tx.account.findFirst({
+    where: { id: request.user.sub, userType: client, status: 'active' },
+    select: { roles: true, adminStoreId: true }
+  })
+  const roles = normalizeRoleValues(account?.roles)
+  if (
+    !account ||
+    resolveDataScope({ roles, adminStoreId: account.adminStoreId }).type !== 'platform' ||
+    !roles.some((r) => ['pc_admin', 'finance_admin'].includes(r.code)) ||
+    !(await resolveRolePermissions(tx, roles)).includes(permission)
+  )
+    throw fail(403, '需要平台财务收款权限')
+}
+function audit(
+  tx: Prisma.TransactionClient,
+  c: Charge,
+  actorId: string,
+  action: string,
+  extra: Record<string, string | number> = {}
+) {
+  return tx.adminAuditLog.create({
+    data: {
+      module: 'hosting',
+      action,
+      actorId,
+      targetType: 'hosting_cost_charge',
+      targetId: c.id,
+      metadata: {
+        ownerId: c.ownerId,
+        vehicleId: c.vehicleId,
+        bindingId: c.bindingId,
+        costType: c.costType,
+        amountCents: c.amount,
+        ...extra
+      }
+    }
+  })
+}
+export function registerOwnerHostingCosts(app: FastifyInstance) {
+  app.get(path, { preHandler: [app.authenticate] }, async (request) => {
+    if (request.user.userType !== 'customer') throw fail(403, '请使用车主账号')
+    const items = await app.prisma.hostingCostCharge.findMany({
+      where: { ownerId: request.user.sub, owner: { userType: 'customer', status: 'active' }, binding: { accountId: request.user.sub } },
+      include,
+      orderBy: { createdAt: 'desc' }
+    })
+    return success({ items: items.map(present) })
+  })
+  const grantsPath = '/v1/hosting/vehicles/:id/cost-authorizations'
+  async function currentBinding(tx: Prisma.TransactionClient, request: FastifyRequest, lock = false) {
+    const vehicleId = params.parse(request.params).id,
+      accountId = request.user.sub
+    if (request.user.userType !== 'customer') throw fail(403, '仅车主可办理授权')
+    if (lock)
+      await tx.$queryRaw`SELECT id FROM HostingVehicleBinding WHERE vehicleId=${vehicleId} AND accountId=${accountId} FOR UPDATE`
+    const binding = await tx.hostingVehicleBinding.findFirst({
+      where: { vehicleId, accountId, status: 'active', account: { userType: 'customer', status: 'active' } }
+    })
+    if (!binding) throw fail(403, '仅当前托管车辆的车主可办理')
+    return binding
+  }
+  app.get(grantsPath, { preHandler: [app.authenticate] }, async (request) => {
+    const binding = await currentBinding(app.prisma, request)
+    const items = await app.prisma.hostingChargeAuthorization.findMany({
+      where: { bindingId: binding.id, ownerId: request.user.sub },
+      orderBy: { authorizedAt: 'desc' }
+    })
+    return success({ items })
+  })
+  app.post(grantsPath, { preHandler: [app.authenticate] }, async (request) => {
+    const body = z
+      .object({
+        requestId: z.string().min(16).max(100),
+        costType: z.string().trim().min(1).max(80),
+        amountCents: z.number().int().positive().max(2147483647),
+        expiresAt: z.string().datetime(),
+        paymentPassword: z.string().regex(/^\d{6}$/)
+      })
+      .strict()
+      .parse(request.body)
+    await currentBinding(app.prisma, request)
+    await verifyPaymentPassword(app.prisma, request.user.sub, body.paymentPassword)
+    return app.prisma.$transaction(async (tx) => {
+      const binding = await currentBinding(tx, request, true),
+        expiresAt = new Date(body.expiresAt)
+      const previous = await tx.hostingChargeAuthorization.findUnique({ where: { id: body.requestId } })
+      if (previous) {
+        if (
+          previous.ownerId !== request.user.sub ||
+          previous.bindingId !== binding.id ||
+          previous.costType !== body.costType ||
+          previous.amount !== body.amountCents ||
+          previous.expiresAt.getTime() !== expiresAt.getTime()
+        )
+          throw fail(409, '该申请编号已用于不同授权')
+        return success(previous)
+      }
+      if (expiresAt <= new Date()) throw fail(409, '有效期必须晚于当前时间')
+      if (
+        await tx.hostingChargeAuthorization.findFirst({
+          where: {
+            bindingId: binding.id,
+            ownerId: request.user.sub,
+            costType: body.costType,
+            revokedAt: null,
+            expiresAt: { gt: new Date() },
+            remainingAmount: { gt: 0 }
+          }
+        })
+      )
+        throw fail(409, '该费用类型已有有效授权，请先撤销后再设置')
+      const grant = await tx.hostingChargeAuthorization.create({
+        data: {
+          id: body.requestId,
+          ownerId: request.user.sub,
+          bindingId: binding.id,
+          vehicleId: binding.vehicleId,
+          costType: body.costType,
+          amount: body.amountCents,
+          remainingAmount: body.amountCents,
+          authorizedAt: new Date(),
+          expiresAt
+        }
+      })
+      await tx.adminAuditLog.create({
+        data: {
+          actorId: request.user.sub,
+          module: 'hosting',
+          action: 'hosting.cost.authorize',
+          targetType: 'hosting_authorization',
+          targetId: grant.id,
+          metadata: {
+            bindingId: binding.id,
+            vehicleId: binding.vehicleId,
+            costType: body.costType,
+            amountCents: body.amountCents,
+            expiresAt: body.expiresAt
+          }
+        }
+      })
+      return success(grant)
+    })
+  })
+  app.post(grantsPath + '/:grantId/revoke', { preHandler: [app.authenticate] }, async (request) =>
+    app.prisma.$transaction(async (tx) => {
+      const binding = await currentBinding(tx, request, true),
+        { grantId } = z.object({ grantId: z.string().min(1) }).parse(request.params)
+      const grant = await tx.hostingChargeAuthorization.findFirst({
+        where: { id: grantId, bindingId: binding.id, ownerId: request.user.sub }
+      })
+      if (!grant) throw fail(404, '授权记录不存在')
+      if (!grant.revokedAt) {
+        await tx.hostingChargeAuthorization.update({
+          where: { id: grant.id },
+          data: { revokedAt: new Date() }
+        })
+        await tx.adminAuditLog.create({
+          data: {
+            actorId: request.user.sub,
+            module: 'hosting',
+            action: 'hosting.cost.revoke',
+            targetType: 'hosting_authorization',
+            targetId: grant.id,
+            metadata: { remainingAmount: grant.remainingAmount }
+          }
+        })
+      }
+      return success({ revoked: true })
+    })
+  )
+}
+export function registerFinanceHostingCosts(app: FastifyInstance, client: 'pc_admin' | 'mobile_admin') {
+  app.get(path, { preHandler: [app.authenticate] }, async (request) => {
+    await requireFinance(app.prisma, request, client)
+    const query = z
+      .object({ ownerId: z.string().optional(), status: z.enum(['pending', 'paid']).optional() })
+      .parse(request.query)
+    const items = await app.prisma.hostingCostCharge.findMany({
+      where: query,
+      include,
+      orderBy: { createdAt: 'desc' }
+    })
+    return success({ items: items.map(present) })
+  })
+  app.post(path + '/:id/pay-wallet', { preHandler: [app.authenticate] }, async (request) => {
+    z.object({})
+      .strict()
+      .parse(request.body ?? {})
+    return app.prisma.$transaction(
+      async (tx) => {
+        await requireFinance(tx, request, client)
+        const c = await lockCharge(tx, params.parse(request.params).id)
+        if (c.status === 'paid') return success(present(c))
+        const [owner] = await tx.$queryRaw<
+          Array<{ balance: number }>
+        >`SELECT balance FROM Account WHERE id=${c.ownerId} AND status='active' AND userType='customer' FOR UPDATE`
+        if (!owner) throw fail(409, '车主账户当前不可扣款')
+        const grant = applicableGrant(c)
+        if (c.status !== 'pending' || !grant) throw fail(409, '缺少与本单匹配的有效车主授权')
+        const wallet = await getWalletAvailability(tx, c.ownerId)
+        if (!wallet || owner.balance < c.amount || wallet.availableBalance < c.amount)
+          throw fail(409, '车主可用余额不足')
+        const details = {
+          accountId: c.ownerId,
+          amount: c.amount,
+          relatedType: 'hosting_cost_charge',
+          relatedId: c.id,
+          description: `托管成本 ${c.chargeNo}`
+        }
+        const reserved = await tx.hostingChargeAuthorization.updateMany({
+          where: {
+            id: grant.id,
+            revokedAt: null,
+            expiresAt: { gt: new Date() },
+            remainingAmount: { gte: c.amount }
+          },
+          data: { remainingAmount: { decrement: c.amount } }
+        })
+        if (!reserved.count) throw fail(409, '授权已失效或剩余额度不足')
+        const funds = await consumeWalletFunds(tx, details)
+        const ledger = await createWalletTransaction(tx, {
+          ...details,
+          type: 'EXPENSE',
+          source: 'HOSTING_COST',
+          status: 'success',
+          balanceAfter: funds.balanceAfter
+        })
+        const paid = await tx.hostingCostCharge.update({
+          where: { id: c.id },
+          data: { status: 'paid', paidAt: new Date(), authorizationId: grant.id },
+          include
+        })
+        await audit(tx, c, request.user.sub, 'hosting.cost.collect', {
+          transactionId: ledger.id,
+          authorizationId: grant.id,
+          authorizedAt: grant.authorizedAt.toISOString(),
+          expiresAt: grant.expiresAt.toISOString()
+        })
+        return success(present(paid))
+      },
+      { isolationLevel: 'ReadCommitted' }
+    )
+  })
+}

@@ -1,22 +1,10 @@
 <script>
-export default {
-  onLaunch() {
-  },
-  onShow() {
-  }
-}
+export default {}
 </script>
 
-<style lang="scss">
-@import 'uview-plus/index.scss';
-
-page {
-  background: #f6f7fb;
-  color: #0f172a;
-  font-size: 28rpx;
-}
-
-button {
-  border-radius: 20rpx;
-}
+<style>
+page { background: #f5f7f9; color: #17251f; font-size: 28rpx; }
+.screen { padding: 32rpx; }
+.title { font-size: 44rpx; font-weight: 700; margin-bottom: 28rpx; }
+.error { color: #a83128; }
 </style>

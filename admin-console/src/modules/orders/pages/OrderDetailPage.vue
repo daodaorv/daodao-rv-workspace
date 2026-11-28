@@ -10,7 +10,7 @@
     />
     <section class="hero-card">
       <div>
-        <p class="eyebrow">订单详情</p>
+        <p class="eyebrow">{{ detail?.isSpecialOffer || detail?.specialOfferId ? '特惠租车订单' : '订单详情' }}</p>
         <h2>{{ detail?.orderNo || orderIdOrOrderNo }}</h2>
         <p class="hero-copy">订单、支付摘要和转账凭证都来自同一个真实后端详情接口。</p>
       </div>
@@ -20,6 +20,7 @@
         <el-button v-if="detail && canAdjustOrderAmount(detail)" :loading="busy" @click="handleAdjustOrderAmount">
           修改订单价格
         </el-button>
+        <el-button v-if="detail && canCreateAdditionalCharge(detail, 'ready')" :loading="busy" @click="openDeliveryCharge">交车附加费用</el-button>
         <el-button v-if="detail && canCreateAdditionalCharge(detail)" :loading="busy" @click="handleCreateAdditionalCharge">
           新增附加费用
         </el-button>
@@ -72,10 +73,16 @@
               <el-table-column label="状态" width="120">
                 <template #default="{ row }">{{ getAdditionalChargeStatusName(row.status) }}</template>
               </el-table-column>
+              <el-table-column v-if="auth.hasPermission('orders.amount.adjust')" label="操作" width="110">
+                <template #default="{ row }">
+                  <el-button v-if="row.id !== detail.specialOfferReturnSettlement?.additionalChargeId && ['pending_confirmation', 'pending_payment'].includes(row.status)" link type="danger" :disabled="busy" @click="handleCancelAdditionalCharge(row.id)">撤销费用</el-button>
+                </template>
+              </el-table-column>
             </el-table>
           </div>
         </section>
         <OrderSummaryPanel
+          @plate-saved="loadDetail({ force: true })"
           :detail="detail"
           :format-amount="summaryFormatAmount"
           :format-date-time="summaryFormatDateTime"
@@ -83,6 +90,40 @@
           :status-tag-type="summaryStatusTagType"
           :status-name="summaryStatusName"
         />
+        <section v-if="detail.isSpecialOffer || detail.specialOfferId" class="detail-section">
+          <div class="section-header">
+            <h3>特惠还车结算</h3>
+            <SpecialOfferWrongReturnActions :order="detail" :return-task-id="specialOfferReturnTaskId" @saved="loadDetail({ force: true })" />
+          </div>
+          <el-descriptions :column="2" border>
+            <el-descriptions-item label="指定还车门店">{{ detail.returnStoreName || detail.returnStore?.name || '待核查' }}</el-descriptions-item>
+            <el-descriptions-item label="约定还车时间">{{ formatDateTime(detail.returnTime) }}</el-descriptions-item>
+            <template v-if="detail.specialOfferWrongReturn">
+              <el-descriptions-item label="实际错还门店">{{ detail.specialOfferWrongReturn.actualReturnStoreName || detail.specialOfferWrongReturn.actualReturnStoreId }}</el-descriptions-item>
+              <el-descriptions-item label="交接时间">{{ formatDateTime(detail.specialOfferWrongReturn.actualReturnedAt) }}</el-descriptions-item>
+              <el-descriptions-item label="调拨状态">{{ detail.specialOfferWrongReturn.transferCompletedAt ? '已调回指定门店' : '待调回指定门店' }}</el-descriptions-item>
+              <el-descriptions-item label="错还说明">{{ detail.specialOfferWrongReturn.note || '—' }}</el-descriptions-item>
+              <el-descriptions-item v-if="detail.specialOfferWrongReturn.transferNote" label="调回说明">{{ detail.specialOfferWrongReturn.transferNote }}</el-descriptions-item>
+              <el-descriptions-item v-if="detail.specialOfferWrongReturn.transportEvidenceAssetIds.length" label="调拨运输凭证" :span="2">
+                <div class="proof-images">
+                  <PrivateAssetImage v-for="assetId in detail.specialOfferWrongReturn.transportEvidenceAssetIds" :key="assetId" :asset-id="assetId" alt="调拨运输凭证" />
+                </div>
+              </el-descriptions-item>
+            </template>
+            <template v-if="detail.specialOfferReturnSettlement">
+              <el-descriptions-item label="重算原因">{{ detail.specialOfferReturnSettlement.reason === 'wrong_store' ? '错还门店' : '逾期未还' }}</el-descriptions-item>
+              <el-descriptions-item label="结算还车时间">{{ formatDateTime(detail.specialOfferReturnSettlement.actualReturnedAt) }}</el-descriptions-item>
+              <el-descriptions-item label="普通租金">{{ formatAmount(detail.specialOfferReturnSettlement.rentalCents / 100) }}</el-descriptions-item>
+              <el-descriptions-item label="已抵扣套餐费">{{ formatAmount(detail.specialOfferReturnSettlement.rentalCreditCents / 100) }}</el-descriptions-item>
+              <el-descriptions-item label="原约定路线异地还车费">{{ formatAmount(detail.specialOfferReturnSettlement.scheduledRouteCents / 100) }}</el-descriptions-item>
+              <template v-if="detail.specialOfferReturnSettlement.reason === 'wrong_store'">
+                <el-descriptions-item label="错还路线异地还车费">{{ formatAmount(detail.specialOfferReturnSettlement.wrongRouteCents / 100) }}</el-descriptions-item>
+                <el-descriptions-item label="车辆调拨运输费">{{ formatAmount(detail.specialOfferReturnSettlement.transportCents / 100) }}</el-descriptions-item>
+              </template>
+              <el-descriptions-item label="应补款">{{ formatAmount(detail.specialOfferReturnSettlement.amountDueCents / 100) }}</el-descriptions-item>
+            </template>
+          </el-descriptions>
+        </section>
         <section v-if="detail.driverLicenseSnapshot" class="detail-section">
           <div class="section-header">
             <h3>本次租车人驾驶证</h3>
@@ -182,7 +223,7 @@
             <div>
               <h3>订单流转</h3>
               <p class="section-copy">
-                普通租赁订单由库存确认、用户支付、取车交付、还车回收等业务节点推进；用户支付与后台库存确认可以先后发生。
+                租赁订单由库存确认、用户支付、取车交付和还车回收等业务节点推进，用户支付与后台库存确认可以先后发生。
               </p>
               <p v-if="detail && canReviewOrderDecision(detail)" class="section-copy section-copy--warning">
                 <template v-if="lifecycleStep.currentStatus === 'paid'">
@@ -207,7 +248,7 @@
               <span class="lifecycle-card__label">下一步业务节点</span>
               <strong>{{ lifecycleStep.nextLabel }}</strong>
             </div>
-            <el-tag :type="lifecycleStep.severity" effect="plain">{{ lifecycleStep.currentStatus || '待加载' }}</el-tag>
+            <el-tag :type="lifecycleStep.severity" effect="plain">{{ lifecycleStep.currentStatus ? lifecycleStep.currentLabel : '待加载' }}</el-tag>
             <p>{{ lifecycleStep.helper }}</p>
           </div>
 
@@ -220,53 +261,36 @@
 
           <template v-if="fulfillmentQueryPlan.status === 'ready'">
             <div class="fulfillment-panel">
-              <article v-if="canAssignOrderFulfillment" class="fulfillment-form-card">
+              <article v-if="canChangeDeliveryVehicle" class="fulfillment-form-card">
                 <div class="fulfillment-form-card__header">
-                  <div>
-                    <p class="eyebrow">执行指派</p>
-                    <h4>指派执行车辆和现场人员</h4>
+                  <h4>更换交付车辆</h4>
+                  <el-button v-if="!deliveryVehicleEditorVisible" size="small" @click="openDeliveryVehicleEditor">选择车辆</el-button>
+                </div>
+                <template v-if="deliveryVehicleEditorVisible">
+                  <el-form label-position="top" class="fulfillment-form-grid">
+                    <el-form-item label="交付车辆">
+                      <el-select v-model="deliveryVehicleId" aria-label="交付车辆" fit-input-width popper-class="rental-fulfillment-select-popper" filterable :loading="deliveryVehicleLoading" :disabled="deliveryVehicleSaving" placeholder="选择取车门店可用车辆" no-data-text="取车门店暂无其他可选车辆" @change="deliveryVehicleQuote = null">
+                        <el-option v-for="vehicle in deliveryVehicles" :key="vehicle.id" :label="vehicle.licensePlate ? vehicle.licensePlate + ' / ' + vehicle.name : vehicle.name" :value="vehicle.id" />
+                      </el-select>
+                    </el-form-item>
+                    <el-form-item label="更换原因">
+                      <el-input v-model="deliveryVehicleReason" maxlength="300" />
+                    </el-form-item>
+                  </el-form>
+                  <div class="fulfillment-form-actions">
+                    <el-button :disabled="!deliveryVehicleId || deliveryVehicleSaving" :loading="deliveryVehicleQuoting" @click="previewDeliveryVehicle">核算差价</el-button>
+                    <el-button type="primary" :disabled="!deliveryVehicleQuote || deliveryVehicleQuoting" :loading="deliveryVehicleSaving" @click="saveDeliveryVehicle">确认更换</el-button>
+                    <el-button :disabled="deliveryVehicleSaving" @click="deliveryVehicleEditorVisible = false">取消</el-button>
                   </div>
-                </div>
-
-                <el-form :model="orderAssignmentDraft" label-position="top" class="fulfillment-form-grid">
-                  <el-form-item label="执行车辆">
-                    <el-select v-model="orderAssignmentDraft.vehicleId" fit-input-width popper-class="rental-fulfillment-select-popper" filterable placeholder="选择同门店可用车辆">
-                      <el-option
-                        v-for="vehicle in fulfillmentVehicles"
-                        :key="vehicle.id"
-                        :label="`${vehicle.licensePlate || vehicle.name} / ${vehicle.name}`"
-                        :value="vehicle.id"
-                      />
-                    </el-select>
-                  </el-form-item>
-                  <el-form-item label="现场人员">
-                    <el-select v-model="orderAssignmentDraft.assigneeId" fit-input-width popper-class="rental-fulfillment-select-popper" filterable placeholder="选择现场执行人员">
-                      <el-option
-                        v-for="assignee in fulfillmentAssignees"
-                        :key="assignee.id"
-                        :label="`${assignee.nickname} / ${assignee.phone}`"
-                        :value="assignee.id"
-                      />
-                    </el-select>
-                  </el-form-item>
-                  <el-form-item label="交车时间">
-                    <el-date-picker
-                      v-model="orderAssignmentDraft.dueAt"
-                      type="datetime"
-                      value-format="YYYY-MM-DD HH:mm:ss"
-                      placeholder="默认使用订单取车时间"
-                    />
-                  </el-form-item>
-                  <el-form-item label="指派说明">
-                    <el-input v-model="orderAssignmentDraft.reason" placeholder="例如门店确认可交付车辆" />
-                  </el-form-item>
-                </el-form>
-
-                <div class="fulfillment-form-actions">
-                  <el-button type="primary" :loading="orderAssignmentSaving" @click="handleAssignOrderFulfillment">
-                    确认指派
-                  </el-button>
-                </div>
+                  <el-descriptions v-if="deliveryVehicleQuote" :column="1" border>
+                    <el-descriptions-item label="原订单应付">{{ formatAmount(deliveryVehicleQuote.oldAmount) }}</el-descriptions-item>
+                    <el-descriptions-item label="租金变化">{{ formatAmount(deliveryVehicleQuote.originalRentalAmount) }} → {{ formatAmount(deliveryVehicleQuote.newRentalAmount) }}</el-descriptions-item>
+                    <el-descriptions-item label="沿用费用">{{ formatAmount(deliveryVehicleQuote.unchangedFeesAmount) }}</el-descriptions-item>
+                    <el-descriptions-item label="优惠抵扣">{{ formatAmount(deliveryVehicleQuote.couponDiscount) }}</el-descriptions-item>
+                    <el-descriptions-item label="换车后应付">{{ formatAmount(deliveryVehicleQuote.newAmount) }}</el-descriptions-item>
+                    <el-descriptions-item label="补退差额">{{ deliveryVehicleQuote.topUpAmount > 0 ? '待补 ' + formatAmount(deliveryVehicleQuote.topUpAmount) : deliveryVehicleQuote.refundAmount > 0 ? '待退 ' + formatAmount(deliveryVehicleQuote.refundAmount) : '无需补退' }}</el-descriptions-item>
+                  </el-descriptions>
+                </template>
               </article>
 
               <article v-if="showFulfillmentSupplementForm" class="fulfillment-form-card">
@@ -291,8 +315,6 @@
                       :disabled="Boolean(fulfillmentEditingTaskId)"
                       placeholder="选择记录类型"
                     >
-                      <el-option label="取车交付记录" value="pickup" />
-                      <el-option label="还车回收记录" value="return" />
                       <el-option label="异常跟进记录" value="incident_followup" />
                       <el-option label="维修处理记录" value="repair" />
                       <el-option label="整备清洁" value="cleaning" />
@@ -330,7 +352,7 @@
 
               <article class="fulfillment-task-card">
                 <div class="fulfillment-task-card__toolbar">
-                  <span>系统生成的取车、还车与异常记录会按时间展示；只在缺记录、改派或异常兜底时补录。</span>
+                  <span>系统自动生成取车和还车记录。补录用于记录现场异常。</span>
                   <el-button size="small" @click="toggleFulfillmentSupplementForm">
                     {{ showFulfillmentSupplementForm ? '收起补录' : '异常补录' }}
                   </el-button>
@@ -347,22 +369,23 @@
                         <span>{{ row.task.taskNo || '--' }}</span>
                       </div>
                       <div class="fulfillment-task-tags">
-                        <el-tag>{{ row.display.statusName }}</el-tag>
+                        <el-tag>{{ row.isHandover && ['pending', 'accepted'].includes(row.task.status.code) ? '待办理' : row.display.statusName }}</el-tag>
                         <el-tag type="info">{{ row.display.orderStatusName }}</el-tag>
                       </div>
                     </div>
 
                     <div class="fulfillment-task-meta">
-                      <span>执行人：{{ row.display.assigneeName }} / {{ row.display.assigneePhone }}</span>
+                      <span v-if="!row.isHandover">执行人：{{ row.display.assigneeName }} / {{ row.display.assigneePhone }}</span>
+                      <span v-if="row.isHandover && row.task.completedAt">实际办理时间：{{ formatDateTime(row.task.completedAt) }}</span>
                       <span>车辆 / 门店：{{ row.display.vehicleStoreSummary }}</span>
                       <span>截止：{{ formatFulfillmentDateTime(row.task.dueAt) }}</span>
                       <span>更新：{{ formatDateTime(row.task.updatedAt || row.task.createdAt) }}</span>
                     </div>
 
                     <div class="fulfillment-task-actions">
-                      <VehicleAcceptanceDraft v-if="unifiedAcceptanceEnabled && ['pickup', 'return'].includes(row.task.taskType)" :task-id="row.task.id" />
+                      <VehicleAcceptanceDraft v-if="unifiedAcceptanceEnabled && row.isHandover && row.task.canOperate !== false" :task-id="row.task.id" />
                       <el-button
-                        v-if="row.display.canAssign"
+                        v-if="!row.isHandover && row.task.canOperate !== false && row.display.canAssign"
                         link
                         type="primary"
                         @click="startFulfillmentAssignTask(row.task)"
@@ -370,7 +393,7 @@
                         {{ row.task.assigneeId ? '调整人员' : '补录人员' }}
                       </el-button>
                       <el-button
-                        v-if="row.display.canAdvance && row.display.nextStatus"
+                        v-if="!row.isHandover && row.task.canOperate !== false && row.display.canAdvance && row.display.nextStatus"
                         link
                         type="warning"
                         :loading="fulfillmentActingTaskId === row.task.id && fulfillmentActionKind === 'advance'"
@@ -379,7 +402,7 @@
                         {{ row.display.nextActionLabel }}
                       </el-button>
                       <el-button
-                        v-if="row.display.canComplete"
+                        v-if="row.task.canOperate !== false && row.display.canComplete"
                         link
                         type="success"
                         :loading="fulfillmentActingTaskId === row.task.id && fulfillmentActionKind === 'complete'"
@@ -390,7 +413,7 @@
                     </div>
                   </section>
                 </div>
-                <el-empty v-else description="当前订单还没有现场执行记录；订单确认后系统应自动生成取车交付记录，未出现时请检查门店默认执行配置或使用异常补录。" />
+                <el-empty v-else description="暂无现场执行记录，支付与库存确认完成后生成取车记录。" />
               </article>
             </div>
           </template>
@@ -484,6 +507,24 @@
       </template>
     </el-card>
 
+    <el-dialog v-model="deliveryChargeOpen" title="交车附加费用" width="min(520px, 92vw)" :close-on-click-modal="false">
+      <el-form label-position="top">
+        <el-form-item label="收费项目">
+          <el-select v-model="deliveryChargeId" placeholder="请选择收费项目" @change="deliveryChargeQuantity = 1">
+            <el-option v-for="option in deliveryChargeOptions" :key="option.feeId" :label="option.name" :value="option.feeId" />
+          </el-select>
+        </el-form-item>
+        <el-form-item v-if="deliveryChargeOption" label="数量">
+          <el-input-number v-model="deliveryChargeQuantity" :min="1" :max="deliveryChargeOption.pricingUnit === 'per_order' ? 1 : deliveryChargeOption.maxQuantity ?? 100" :precision="0" />
+        </el-form-item>
+        <p v-if="deliveryChargeOption">预计费用 {{ formatAmount(deliveryChargeOption.amountCents * (deliveryChargeQuantity ?? 1) / 100) }}。客户须在30分钟内确认并支付。</p>
+      </el-form>
+      <template #footer>
+        <el-button :disabled="busy" @click="deliveryChargeOpen = false">取消</el-button>
+        <el-button type="primary" :loading="busy" :disabled="!deliveryChargeOption || !deliveryChargeQuantity" @click="submitDeliveryCharge">提交客户确认</el-button>
+      </template>
+    </el-dialog>
+
     <el-dialog
       v-model="fulfillmentEvidenceDialogVisible"
       :title="activeFulfillmentActionTask ? `${getFulfillmentDialogTitle(activeFulfillmentActionTask)}资料填报` : '交付资料填报'"
@@ -499,7 +540,7 @@
               <h3>{{ getFulfillmentDialogTitle(activeFulfillmentActionTask) }}</h3>
               <span>{{ activeFulfillmentActionTask.taskNo || '--' }}</span>
             </div>
-            <div>
+            <div v-if="!isRentalHandover(activeFulfillmentActionTask)">
               <span>执行人</span>
               <strong>{{ activeFulfillmentActionTask.assigneeName || '--' }}</strong>
               <small>{{ activeFulfillmentActionTask.assigneePhone || '--' }}</small>
@@ -794,21 +835,27 @@ import {
   uploadFulfillmentTaskEvidence
 } from '@/api/fulfillment'
 import { fetchAdminVehicles } from '@/api/vehicles'
+import type { AdminVehicleRecord } from '@/api/types/vehicles'
 import {
   archiveOrder,
+  changeOrderFulfillmentVehicle,
+  previewOrderFulfillmentVehicle,
   adjustAdminOrderAmount,
   createRentalAdditionalCharge,
-  assignOrderFulfillment,
+  cancelRentalAdditionalCharge,
+  createDeliveryCharge,
+  getDeliveryChargeOptions,
+  type DeliveryChargeOption,
   cancelOrder,
   rejectOrderCancellation,
   fetchOrderDetail,
   reviewAdminOrderDecision,
   unarchiveOrder
 } from '@/api/order'
-import type { AdminVehicleRecord } from '@/api/types/vehicles'
 import type { FulfillmentAssignee, FulfillmentTaskRecord, FulfillmentTaskStatus } from '@/api/types/fulfillment'
 import type { ReviewAdminOrderDecisionResult, OrderRecord } from '@/api/types/orders'
 import OrderSummaryPanel from '../components/OrderSummaryPanel.vue'
+import SpecialOfferWrongReturnActions from '../components/SpecialOfferWrongReturnActions.vue'
 import PrivateProofImage from '../components/PrivateProofImage.vue'
 import PrivateAssetImage from '../../hosting/components/PrivateAssetImage.vue'
 import {
@@ -833,8 +880,7 @@ import {
   createOrderDetailFulfillmentSnapshot,
   evaluateOrderDetailLoad,
   normalizeOrderDetailPayload,
-  normalizeOrderDetailTarget,
-  type OrderDetailFulfillmentSnapshot
+  normalizeOrderDetailTarget
 } from '../order-detail-page-logic'
 import { formatOrderBookingExtras } from '../order-list-page-logic'
 import { getAdditionalChargeStatusName, getBenefitRefundStatusName, getGuaranteeLedgerTitle, getRefundReasonText, getRefundSettlementStatusName, getRefundStatusName } from '../rental-refund-display'
@@ -872,6 +918,14 @@ const loading = ref(false)
 const busy = ref(false)
 const errorMessage = ref('')
 const fulfillmentLoading = ref(false)
+const deliveryVehicles = ref<AdminVehicleRecord[]>([])
+const deliveryVehicleEditorVisible = ref(false)
+const deliveryVehicleLoading = ref(false)
+const deliveryVehicleSaving = ref(false)
+const deliveryVehicleQuoting = ref(false)
+const deliveryVehicleQuote = ref<Awaited<ReturnType<typeof previewOrderFulfillmentVehicle>> | null>(null)
+const deliveryVehicleId = ref('')
+const deliveryVehicleReason = ref('')
 const fulfillmentSaving = ref(false)
 const fulfillmentActingTaskId = ref('')
 const fulfillmentActionKind = ref<'advance' | 'complete' | ''>('')
@@ -879,9 +933,7 @@ const fulfillmentMessage = ref('')
 const fulfillmentMessageType = ref<'success' | 'warning'>('success')
 const fulfillmentTasks = ref<FulfillmentTaskRecord[]>([])
 const fulfillmentAssignees = ref<FulfillmentAssignee[]>([])
-const fulfillmentVehicles = ref<AdminVehicleRecord[]>([])
 const fulfillmentEditingTaskId = ref('')
-const fulfillmentFocusedTaskId = ref('')
 const fulfillmentEditingActionTaskId = ref('')
 const fulfillmentEvidenceDialogVisible = ref(false)
 const fulfillmentEvidenceInput = ref<HTMLInputElement | null>(null)
@@ -889,19 +941,12 @@ const fulfillmentEvidenceUploadTaskId = ref('')
 const fulfillmentEvidenceUploadKind = ref<'photos' | 'signature' | ''>('')
 const fulfillmentEvidenceUploadingTaskId = ref('')
 const showFulfillmentSupplementForm = ref(false)
-const orderAssignmentSaving = ref(false)
 const fulfillmentActionDrafts = ref<Record<string, FulfillmentTaskActionDraft>>({})
 const fulfillmentDraftTask = ref<FulfillmentTaskDraft>({
   orderNo: '',
-  taskType: 'pickup',
+  taskType: 'incident_followup',
   assigneeId: '',
   dueAt: ''
-})
-const orderAssignmentDraft = ref({
-  vehicleId: '',
-  assigneeId: '',
-  dueAt: '',
-  reason: ''
 })
 
 const orderDetailTarget = computed(() =>
@@ -912,14 +957,17 @@ const orderIdOrOrderNo = computed(() =>
 )
 const fulfillmentQueryPlan = computed(() => buildOrderDetailFulfillmentQuery(detail.value))
 const lifecycleStep = computed(() => buildOrderLifecycleStep(detail.value))
-const canAssignOrderFulfillment = computed(() => {
-  const status = typeof detail.value?.status === 'string' ? detail.value.status : detail.value?.status?.code
-  return status === 'ready'
-})
+const specialOfferReturnTaskId = computed(() => fulfillmentTasks.value.find(task => task.taskType === 'return')?.id)
+const canChangeDeliveryVehicle = computed(() => Boolean(
+  detail.value && !detail.value.isSpecialOffer && !detail.value.specialOfferId && ['paid', 'ready'].includes(lifecycleStep.value.currentStatus) &&
+  detail.value.canChangeDeliveryVehicle !== false && detail.value.cancellationRequestStatus !== 'pending' &&
+  auth.hasPermission('fulfillment.dispatch')
+))
 const activeFulfillmentTaskFocus = computed(() => parseTaskFocusQuery(route.query))
 const fulfillmentTaskRows = computed(() =>
   fulfillmentTasks.value.map((task) => ({
     task,
+    isHandover: isRentalHandover(task),
     display: createFulfillmentTaskCardDisplay(task)
   }))
 )
@@ -1235,7 +1283,7 @@ function resetFulfillmentDraftForOrder(orderNo: string) {
   fulfillmentEditingTaskId.value = ''
   fulfillmentDraftTask.value = {
     orderNo,
-    taskType: 'pickup',
+    taskType: 'incident_followup',
     assigneeId: '',
     dueAt: ''
   }
@@ -1245,30 +1293,18 @@ function resetFulfillmentDraft() {
   resetFulfillmentDraftForOrder(detail.value?.orderNo || '')
 }
 
-function toDateTimePickerValue(value?: string | null) {
-  return value ? value.replace('T', ' ').replace('Z', '').slice(0, 19) : ''
-}
-
-function resetOrderAssignmentDraft(snapshot?: OrderDetailFulfillmentSnapshot) {
-  const pickupTask = fulfillmentTasks.value.find((task) => task.taskType === 'pickup' && task.status.code !== 'cancelled')
-  orderAssignmentDraft.value = {
-    vehicleId: snapshot?.vehicle.id || detail.value?.vehicleId || '',
-    assigneeId: pickupTask?.assigneeId || '',
-    dueAt: toDateTimePickerValue(pickupTask?.dueAt || snapshot?.order.pickupTime || detail.value?.pickupTime),
-    reason: ''
-  }
+function isRentalHandover(task: FulfillmentTaskRecord) {
+  return task.taskType === 'pickup' || task.taskType === 'return'
 }
 
 function clearFulfillmentPanelData() {
   fulfillmentTasks.value = []
   fulfillmentAssignees.value = []
-  fulfillmentVehicles.value = []
-  fulfillmentFocusedTaskId.value = ''
 }
 
 function startFulfillmentAssignTask(task: FulfillmentTaskRecord) {
+  if (isRentalHandover(task)) return
   showFulfillmentSupplementForm.value = true
-  fulfillmentFocusedTaskId.value = task.id || ''
   fulfillmentEditingTaskId.value = task.id || ''
   fulfillmentDraftTask.value = {
     orderNo: task.orderNo || detail.value?.orderNo || '',
@@ -1289,7 +1325,6 @@ function applyFulfillmentTaskFocus() {
   const focus = activeFulfillmentTaskFocus.value
 
   if (!focus) {
-    fulfillmentFocusedTaskId.value = ''
     if (String(route.query.tab || '') === 'fulfillment') {
       fulfillmentMessage.value = '已切换到订单流转记录，可回看现场节点或补录异常处理。'
       fulfillmentMessageType.value = 'success'
@@ -1299,8 +1334,12 @@ function applyFulfillmentTaskFocus() {
     return
   }
 
-  fulfillmentFocusedTaskId.value = focus.taskId
   const matchedTask = fulfillmentTasks.value.find((task) => task.id === focus.taskId) ?? null
+  if (matchedTask && isRentalHandover(matchedTask)) {
+    fulfillmentMessage.value = `已定位${matchedTask.taskType === 'pickup' ? '取车交付记录' : '还车回收记录'} ${matchedTask.taskNo}`
+    fulfillmentMessageType.value = 'success'
+    return
+  }
   const notice = buildTaskFocusNotice(focus, matchedTask)
 
   if (!notice) {
@@ -1346,59 +1385,12 @@ async function loadFulfillmentPanel() {
     snapshot,
     load: (loadSnapshot) => Promise.all([
       fetchFulfillmentTasks({ ...loadSnapshot.query! }),
-      fetchFulfillmentAssignees(),
-      loadSnapshot.store.id
-        ? fetchAdminVehicles({
-            storeId: loadSnapshot.store.id,
-            status: 'available',
-            page: 1,
-            pageSize: 50
-          })
-        : Promise.resolve({ vehicles: [], pagination: { current: 1, pageSize: 50, total: 0, pages: 0 } })
+      fetchFulfillmentAssignees().catch(() => [])
     ]),
-    onSuccess: ([taskPayload, assigneePayload, vehiclePayload], loadSnapshot) => {
+    onSuccess: ([taskPayload, assigneePayload], loadSnapshot) => {
       fulfillmentTasks.value = normalizeFulfillmentTaskListPayload(taskPayload).tasks
       fulfillmentAssignees.value = Array.isArray(assigneePayload) ? assigneePayload : []
-      const vehicles = Array.isArray(vehiclePayload.vehicles) ? vehiclePayload.vehicles : []
-      fulfillmentVehicles.value = loadSnapshot.vehicle.id && !vehicles.some((vehicle) => vehicle.id === loadSnapshot.vehicle.id)
-        ? [
-            {
-              id: loadSnapshot.vehicle.id,
-              storeId: loadSnapshot.store.id,
-              name: loadSnapshot.vehicle.name || '当前订单车辆',
-              brand: loadSnapshot.vehicle.brand,
-              model: '',
-              vehicleType: '',
-              status: 'rented',
-              rentalBasePriceCents: 0,
-              seats: 0,
-              beds: 0,
-              transmission: '',
-              fuelType: '',
-              licensePlate: null,
-              store: {
-                id: loadSnapshot.store.id,
-                cityId: '',
-                name: loadSnapshot.store.name || '--'
-              },
-              summary: {
-                activeLockCount: 0,
-                orderCount: 0,
-                hostingBindingCount: 0,
-                riskAlerts: [],
-                telematicsReadiness: {
-                  bindingStatus: '',
-                  ready: false,
-                  missing: []
-                }
-              },
-              createdAt: loadSnapshot.order.createdAt
-            } satisfies AdminVehicleRecord,
-            ...vehicles
-          ]
-        : vehicles
       resetFulfillmentDraftForOrder(loadSnapshot.orderNo)
-      resetOrderAssignmentDraft(loadSnapshot)
       applyFulfillmentTaskFocus()
     },
     onError: (error) => {
@@ -1410,6 +1402,68 @@ async function loadFulfillmentPanel() {
       fulfillmentLoading.value = false
     }
   })
+}
+
+async function openDeliveryVehicleEditor() {
+  const order = detail.value
+  const storeId = order?.pickupStoreId || order?.pickupStore?.id
+  if (!order || !storeId) return
+
+  deliveryVehicleEditorVisible.value = true
+  deliveryVehicleLoading.value = true
+  deliveryVehicles.value = []
+  deliveryVehicleId.value = ''
+  deliveryVehicleReason.value = ''
+  deliveryVehicleQuote.value = null
+  try {
+    const { vehicles } = await fetchAdminVehicles({ storeId, status: 'available', businessForm: 'rental', page: 1, pageSize: 50 })
+    if (detail.value?.id === order.id && deliveryVehicleEditorVisible.value) {
+      deliveryVehicles.value = vehicles.filter((vehicle) => vehicle.id !== (order.vehicleId || order.vehicle?.id))
+    }
+  } catch (error) {
+    if (detail.value?.id === order.id) ElMessage.error(error instanceof Error ? error.message : '可用车辆加载失败')
+  } finally {
+    deliveryVehicleLoading.value = false
+  }
+}
+
+async function previewDeliveryVehicle() {
+  const order = detail.value
+  const vehicleId = deliveryVehicleId.value
+  if (!order || !vehicleId || deliveryVehicleQuoting.value) return
+  deliveryVehicleQuoting.value = true
+  deliveryVehicleQuote.value = null
+  try {
+    const quote = await previewOrderFulfillmentVehicle(order.orderNo, vehicleId)
+    if (detail.value?.id === order.id && deliveryVehicleId.value === vehicleId && deliveryVehicleEditorVisible.value) {
+      deliveryVehicleQuote.value = quote
+    }
+  } catch (error) {
+    if (detail.value?.id === order.id) ElMessage.error(error instanceof Error ? error.message : '核算换车差价失败')
+  } finally {
+    deliveryVehicleQuoting.value = false
+  }
+}
+
+async function saveDeliveryVehicle() {
+  const order = detail.value
+  const vehicleId = deliveryVehicleId.value
+  const quote = deliveryVehicleQuote.value
+  if (!order || !vehicleId || !quote || deliveryVehicleSaving.value || !canChangeDeliveryVehicle.value) return
+
+  deliveryVehicleSaving.value = true
+  try {
+    await changeOrderFulfillmentVehicle({ orderIdOrOrderNo: order.orderNo, vehicleId, reason: deliveryVehicleReason.value, quoteVersion: quote.quoteVersion })
+    if (detail.value?.id === order.id) {
+      deliveryVehicleEditorVisible.value = false
+      ElMessage.success('交付车辆已更换')
+      await loadDetail({ force: true })
+    }
+  } catch (error) {
+    if (detail.value?.id === order.id) ElMessage.error(error instanceof Error ? error.message : '更换交付车辆失败')
+  } finally {
+    deliveryVehicleSaving.value = false
+  }
 }
 
 async function handleSubmitFulfillmentTask() {
@@ -1450,44 +1504,6 @@ async function handleSubmitFulfillmentTask() {
     return 'error'
   } finally {
     fulfillmentSaving.value = false
-  }
-}
-
-async function handleAssignOrderFulfillment() {
-  if (orderAssignmentSaving.value) {
-    return 'busy'
-  }
-
-  const orderIdOrOrderNo = detail.value?.orderNo || detail.value?.id || ''
-  const vehicleId = orderAssignmentDraft.value.vehicleId.trim()
-  const assigneeId = orderAssignmentDraft.value.assigneeId.trim()
-
-  if (!orderIdOrOrderNo || !vehicleId || !assigneeId) {
-    fulfillmentMessage.value = '请先选择执行车辆和现场人员'
-    fulfillmentMessageType.value = 'warning'
-    return 'invalid'
-  }
-
-  orderAssignmentSaving.value = true
-  fulfillmentMessage.value = ''
-
-  try {
-    await assignOrderFulfillment({
-      orderIdOrOrderNo,
-      vehicleId,
-      assigneeId,
-      dueAt: orderAssignmentDraft.value.dueAt || undefined,
-      reason: orderAssignmentDraft.value.reason || undefined
-    })
-    ElMessage.success('订单执行车辆和现场人员已指派')
-    await loadDetail({ force: true })
-    return 'saved'
-  } catch (error) {
-    fulfillmentMessage.value = error instanceof Error ? error.message : '订单执行指派失败'
-    fulfillmentMessageType.value = 'warning'
-    return 'error'
-  } finally {
-    orderAssignmentSaving.value = false
   }
 }
 
@@ -1574,8 +1590,7 @@ function buildOrderDecisionFollowUp(result: ReviewAdminOrderDecisionResult) {
         taskNo: result.fulfillmentTaskNo || undefined,
         taskType: 'pickup',
         orderNo: result.orderNo,
-        tab: 'fulfillment',
-        autoAssign: '1'
+        tab: 'fulfillment'
       }
     }
   } as const
@@ -1622,6 +1637,7 @@ async function loadDetail(options: { force?: boolean } = {}) {
       return
     }
 
+    deliveryVehicleEditorVisible.value = false
     detail.value = nextDetail
     driverLicensePhotosVisible.value = false
     await loadFulfillmentPanel()
@@ -1898,12 +1914,74 @@ async function handleOrderDecision(action: 'approve' | 'reject') {
 
 function canAdjustOrderAmount(order: OrderRecord) {
   const status = typeof order.status === 'string' ? order.status : order.status.code
-  return auth.hasPermission('orders.amount.adjust') && ['pending', 'paid'].includes(status) && order.inventoryDecisionStatus !== 'rejected'
+  return !order.isSpecialOffer && !order.specialOfferId && auth.hasPermission('orders.amount.adjust') && ['pending', 'paid'].includes(status) && order.inventoryDecisionStatus !== 'rejected'
 }
 
-function canCreateAdditionalCharge(order: OrderRecord) {
+function canCreateAdditionalCharge(order: OrderRecord, requiredStatus = 'in_use') {
   const status = typeof order.status === 'string' ? order.status : order.status.code
-  return auth.hasPermission('orders.amount.adjust') && status === 'in_use'
+  return auth.hasPermission('orders.amount.adjust') && status === requiredStatus
+}
+
+const deliveryChargeOpen = ref(false)
+const deliveryChargeOptions = ref<DeliveryChargeOption[]>([])
+const deliveryChargeId = ref('')
+const deliveryChargeQuantity = ref<number | undefined>(1)
+const deliveryChargeOption = computed(() => deliveryChargeOptions.value.find(option => option.feeId === deliveryChargeId.value))
+
+async function openDeliveryCharge() {
+  const order = detail.value
+  if (!order?.id || busy.value) return
+  busy.value = true
+  try {
+    const options = await getDeliveryChargeOptions(order.id)
+    if (!options.length) {
+      ElMessage.info('当前订单暂无可追加的费用项目')
+      return
+    }
+    deliveryChargeOptions.value = options
+    deliveryChargeId.value = ''
+    deliveryChargeQuantity.value = 1
+    deliveryChargeOpen.value = true
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '费用项目加载失败')
+  } finally {
+    busy.value = false
+  }
+}
+
+async function submitDeliveryCharge() {
+  const orderId = detail.value?.id
+  const option = deliveryChargeOption.value
+  const quantity = deliveryChargeQuantity.value
+  if (!orderId || !option || !quantity || busy.value) return
+  busy.value = true
+  try {
+    await createDeliveryCharge(orderId, { feeId: option.feeId, version: option.version, quantity })
+    deliveryChargeOpen.value = false
+    ElMessage.success('费用单已创建，等待客户确认')
+    await loadDetail({ force: true })
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '交车附加费用创建失败')
+  } finally {
+    busy.value = false
+  }
+}
+
+async function handleCancelAdditionalCharge(chargeId: string) {
+  const orderId = detail.value?.id
+  if (!orderId || busy.value || !auth.hasPermission('orders.amount.adjust')) return
+  busy.value = true
+  try {
+    const confirmed = await ElMessageBox.confirm('撤销后客户无法继续支付该费用。', '撤销附加费用').catch(() => null)
+    if (!confirmed) return
+    await cancelRentalAdditionalCharge(orderId, chargeId)
+    ElMessage.success('附加费用已撤销')
+    await loadDetail({ force: true })
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '附加费用撤销失败')
+  } finally {
+    busy.value = false
+  }
 }
 
 async function handleCreateAdditionalCharge() {
@@ -1981,6 +2059,7 @@ watch(
       return
     }
 
+    deliveryVehicleEditorVisible.value = false
     void loadDetail({ force: true })
   }
 )

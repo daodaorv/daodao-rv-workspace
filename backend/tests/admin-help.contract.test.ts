@@ -155,6 +155,29 @@ afterAll(async () => {
 })
 
 describe('admin help article contract', () => {
+  it('checks the active employee platform role again for each ops content request', async () => {
+    const roles = [{ id: 1, code: 'pc_admin', name: '平台管理员', type: 'admin' }]
+    const staff = await prisma.account.create({ data: {
+      phone: '13900009491', passwordHash: 'unused', nickname: '内容审核测试', userType: 'mobile_admin', roles
+    } })
+    try {
+      const token = app.jwt.sign({ sub: staff.id, phone: staff.phone, userType: 'mobile_admin', roles })
+      const headers = { authorization: `Bearer ${token}` }
+      const paths = ['help/articles', 'community/posts', 'community/comments', 'community/reports', 'ratings']
+      for (const path of paths) {
+        const response = await app.inject({ method: 'GET', url: `/api/ops/v1/${path}`, headers })
+        expect(response.statusCode, path).toBe(200)
+      }
+      await prisma.account.update({ where: { id: staff.id }, data: { roles: [] } })
+      for (const path of paths) {
+        const response = await app.inject({ method: 'GET', url: `/api/ops/v1/${path}`, headers })
+        expect(response.statusCode, path).toBe(403)
+      }
+    } finally {
+      await prisma.account.delete({ where: { id: staff.id } })
+    }
+  })
+
   it('rejects unauthenticated and non-pc-admin access', async () => {
     const unauthenticated = await app.inject({
       method: 'GET',

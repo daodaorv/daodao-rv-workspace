@@ -12,6 +12,10 @@ import {
   issueMembershipEntitlementsForPackage,
   recordMembershipOrder
 } from '../../services/membership-service.js'
+import { randomUUID } from 'node:crypto'
+import { consumeWalletFunds } from '../../services/wallet-funding-service.js'
+import { createHttpError } from '../admin-helpers.js'
+import { createWalletTransaction, getWalletAvailability, yuanToCents } from '../../services/wallet-service.js'
 import { createUnifiedBusinessPayment } from '../../services/unified-business-payment-service.js'
 
 const membershipPurchaseSchema = z.object({
@@ -65,165 +69,53 @@ export async function registerMembershipRoutes(app: FastifyInstance) {
   })
 
   app.post('/v1/membership/enable-auto-renew', { preHandler: [app.authenticate] }, async (request) => {
-    const account = await prisma.account.findUniqueOrThrow({
-      where: { id: request.user.sub },
-      select: {
-        memberPackageId: true
-      }
-    })
-    const membershipPackage = await resolveAccountMembershipPackage(account.memberPackageId)
-    const packageId = membershipPackage?.id ?? account.memberPackageId ?? null
-
-    await prisma.account.update({
-      where: { id: request.user.sub },
-      data: {
-        memberTagName: 'PLUS会员',
-        memberStartedAt: new Date(),
-        memberEndsAt: addMonths(new Date(), 12),
-        memberAutoRenew: true,
-        ...(packageId ? { memberPackageId: packageId } : {})
-      }
-    })
+    await prisma.account.update({ where: { id: request.user.sub }, data: { memberAutoRenew: true } })
 
     return success({ autoRenew: true })
   })
 
-  app.post('/v1/membership/purchase', { preHandler: [app.authenticate] }, async (request, reply) => {
-    const body = membershipPurchaseSchema.parse(request.body)
-    const pkg = await findPublicMembershipPackageById(prisma, body.packageId)
-    if (!pkg) {
-      return reply.status(404).send({ code: 404, message: 'membership package not found', data: null })
-    }
-
-    const startAt = new Date()
-    const endAt = addMonths(startAt, pkg.durationMonths)
-    const timestamp = Date.now()
-    const orderId = `${request.user.sub}-membership-${timestamp}`
-    const orderNo = `MB${timestamp}`
-
-    if (body.paymentMethod === 'wechat' || body.paymentMethod === 'alipay') {
-      await recordMembershipOrder(prisma, { orderId, orderNo, accountId: request.user.sub, packageId: pkg.id, orderType: 'purchase', paymentMethod: body.paymentMethod, amount: pkg.price, autoRenew: body.autoRenew, activated: false, occurredAt: startAt })
-      const payment = await createUnifiedBusinessPayment({ businessType: 'membership', businessId: orderId, accountId: request.user.sub, provider: body.paymentMethod, amount: pkg.price, authCode: body.authCode ?? '' })
-      return success({ orderId, orderNo, amount: pkg.price, paymentMethod: body.paymentMethod, autoRenew: body.autoRenew, activated: false, payment })
-    }
-
-    await prisma.account.update({
-      where: { id: request.user.sub },
-      data: {
-        memberTagName: 'PLUS会员',
-        memberStartedAt: startAt,
-        memberEndsAt: endAt,
-        memberAutoRenew: body.autoRenew,
-        memberPackageId: pkg.id
+  for (const orderType of ['purchase', 'renew'] as const) {
+    app.post('/v1/membership/' + orderType, { preHandler: [app.authenticate] }, async request => {
+      const body = membershipPurchaseSchema.parse(request.body)
+      const pkg = await findPublicMembershipPackageById(prisma, body.packageId)
+      if (!pkg) throw createHttpError(404, '会员套餐不存在')
+      const accountId = request.user.sub
+      const orderId = randomUUID()
+      const orderNo = (orderType === 'purchase' ? 'MB' : 'MR') + BigInt('0x' + orderId.replaceAll('-', '')).toString()
+      const order = { orderId, orderNo, accountId, packageId: pkg.id, orderType, paymentMethod: body.paymentMethod, amount: pkg.price, autoRenew: body.autoRenew, occurredAt: new Date() }
+      const result = { orderId, orderNo, amount: pkg.price, paymentMethod: body.paymentMethod, autoRenew: body.autoRenew }
+      const amount = yuanToCents(pkg.price)
+      if (body.paymentMethod !== 'balance') {
+        await recordMembershipOrder(prisma, { ...order, activated: false })
+        const payment = await createUnifiedBusinessPayment({ businessType: 'membership', businessId: orderId, accountId, provider: body.paymentMethod, amount, authCode: body.authCode ?? '' })
+        return success({ ...result, activated: false, payment })
       }
-    })
-
-    if (body.paymentMethod === 'balance') {
-      await issueMembershipEntitlementsForPackage(prisma, {
-        accountId: request.user.sub,
-        membershipPackage: pkg,
-        sourceType: 'membership_purchase',
-        sourceId: orderNo,
-        reason: '会员购买发放',
-        validFrom: startAt
+      await prisma.$transaction(async tx => {
+        await tx.$queryRaw`SELECT id FROM Account WHERE id = ${accountId} FOR UPDATE`
+        const wallet = await getWalletAvailability(tx, accountId)
+        if (!wallet || wallet.availableBalance < amount) throw createHttpError(409, '钱包可用余额不足')
+        const reference = { accountId, amount, relatedType: 'membership_order', relatedId: orderId, description: '会员订单 ' + orderNo + ' 余额支付' }
+        const { balanceAfter, allocations } = await consumeWalletFunds(tx, reference)
+        await createWalletTransaction(tx, { ...reference, type: 'EXPENSE', source: 'ORDER_PAYMENT', status: 'success', balanceAfter })
+        const account = await tx.account.findUniqueOrThrow({ where: { id: accountId } })
+        const now = order.occurredAt
+        const base = orderType === 'renew' && account.memberEndsAt && account.memberEndsAt > now ? account.memberEndsAt : now
+        await tx.account.update({ where: { id: accountId }, data: {
+          memberTagName: 'PLUS会员', memberStartedAt: base > now ? account.memberStartedAt ?? now : now,
+          memberEndsAt: addMonths(base, pkg.durationMonths), memberAutoRenew: body.autoRenew, memberPackageId: pkg.id
+        } })
+        await recordMembershipOrder(tx, { ...order, activated: true })
+        await tx.membershipOrder.update({ where: { id: orderId }, data: { walletPaymentReceipt: {
+          allocations, validUntil: addMonths(base, pkg.durationMonths).toISOString(), before: {
+            memberTagName: account.memberTagName, memberStartedAt: account.memberStartedAt?.toISOString() ?? null,
+            memberEndsAt: account.memberEndsAt?.toISOString() ?? null, memberPackageId: account.memberPackageId, memberAutoRenew: account.memberAutoRenew
+          }
+        } } })
+        await issueMembershipEntitlementsForPackage(tx, { accountId, membershipPackage: pkg, sourceType: 'membership_' + orderType, sourceId: orderNo, reason: orderType === 'purchase' ? '会员购买发放' : '会员续费发放', validFrom: now })
       })
-    }
-
-    await recordMembershipOrder(prisma, {
-      orderId,
-      orderNo,
-      accountId: request.user.sub,
-      packageId: pkg.id,
-      orderType: 'purchase',
-      paymentMethod: body.paymentMethod,
-      amount: pkg.price,
-      autoRenew: body.autoRenew,
-      activated: body.paymentMethod === 'balance',
-      occurredAt: startAt
+      return success({ ...result, activated: true })
     })
-
-    return success({
-      orderId,
-      orderNo,
-      amount: pkg.price,
-      paymentMethod: body.paymentMethod,
-      autoRenew: body.autoRenew,
-      activated: body.paymentMethod === 'balance'
-    })
-  })
-
-  app.post('/v1/membership/renew', { preHandler: [app.authenticate] }, async (request, reply) => {
-    const body = membershipPurchaseSchema.parse(request.body)
-    const pkg = await findPublicMembershipPackageById(prisma, body.packageId)
-    if (!pkg) {
-      return reply.status(404).send({ code: 404, message: 'membership package not found', data: null })
-    }
-
-    const account = await prisma.account.findUniqueOrThrow({
-      where: { id: request.user.sub },
-      select: {
-        memberEndsAt: true
-      }
-    })
-
-    const base = account.memberEndsAt && account.memberEndsAt.getTime() > Date.now() ? account.memberEndsAt : new Date()
-    const nextEndAt = addMonths(base, pkg.durationMonths)
-
-    const startAt = account.memberEndsAt ?? new Date()
-    const timestamp = Date.now()
-    const orderId = `${request.user.sub}-membership-renew-${timestamp}`
-    const orderNo = `MR${timestamp}`
-
-    if (body.paymentMethod === 'wechat' || body.paymentMethod === 'alipay') {
-      await recordMembershipOrder(prisma, { orderId, orderNo, accountId: request.user.sub, packageId: pkg.id, orderType: 'renew', paymentMethod: body.paymentMethod, amount: pkg.price, autoRenew: body.autoRenew, activated: false, occurredAt: new Date() })
-      const payment = await createUnifiedBusinessPayment({ businessType: 'membership', businessId: orderId, accountId: request.user.sub, provider: body.paymentMethod, amount: pkg.price, authCode: body.authCode ?? '' })
-      return success({ orderId, orderNo, amount: pkg.price, paymentMethod: body.paymentMethod, autoRenew: body.autoRenew, activated: false, payment })
-    }
-
-    await prisma.account.update({
-      where: { id: request.user.sub },
-      data: {
-        memberTagName: 'PLUS会员',
-        memberStartedAt: startAt,
-        memberEndsAt: nextEndAt,
-        memberAutoRenew: body.autoRenew,
-        memberPackageId: pkg.id
-      }
-    })
-
-    if (body.paymentMethod === 'balance') {
-      await issueMembershipEntitlementsForPackage(prisma, {
-        accountId: request.user.sub,
-        membershipPackage: pkg,
-        sourceType: 'membership_renew',
-        sourceId: orderNo,
-        reason: '会员续费发放',
-        validFrom: new Date()
-      })
-    }
-
-    await recordMembershipOrder(prisma, {
-      orderId,
-      orderNo,
-      accountId: request.user.sub,
-      packageId: pkg.id,
-      orderType: 'renew',
-      paymentMethod: body.paymentMethod,
-      amount: pkg.price,
-      autoRenew: body.autoRenew,
-      activated: body.paymentMethod === 'balance',
-      occurredAt: new Date()
-    })
-
-    return success({
-      orderId,
-      orderNo,
-      amount: pkg.price,
-      paymentMethod: body.paymentMethod,
-      autoRenew: body.autoRenew,
-      activated: body.paymentMethod === 'balance'
-    })
-  })
+  }
 
   app.post('/v1/membership/cancel-auto-renew', { preHandler: [app.authenticate] }, async (request) => {
     await prisma.account.update({

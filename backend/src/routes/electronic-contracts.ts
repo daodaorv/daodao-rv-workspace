@@ -1,11 +1,13 @@
+import { canOperateMobileTask } from '../services/rental-handoff-scope.js'
 import { acquireTransactionLock } from '../lib/transaction-lock.js'
 import { guaranteeAmountFromSnapshot } from '../services/rental-guarantee-service.js'
+import { lockRentalOrder } from '../services/rental-payment-progression-service.js'
 import { readPdfTemplates, buildPdfParameters, canUsePublishedContractTemplate } from '../services/contract-template-registry.js'
 import { z } from 'zod'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import type { Prisma } from '@prisma/client'
 import { success } from '../lib/response.js'
-import { createHttpError, getAdminAuthorizationContext, ensureAdminStoreScope } from './admin-helpers.js'
+import { createHttpError, getAdminAuthorizationContext, ensureAdminStoreScope, ensurePlatformStaffPermission } from './admin-helpers.js'
 import { contractTemplates, templateFields } from '../services/contract-templates.js'
 import { contractHash, contractSummary, readContractArchiveContent, sendContract, syncContract } from '../services/electronic-contract-service.js'
 import { JunziqianClient, junziqianConfigFromEnv, verifyJunziqianCallback, type JunziqianCallback, type JunziqianSigner } from '../services/junziqian-client.js'
@@ -39,30 +41,36 @@ function rentalTenantIdentity(order: { contactName: string; contactDriverLicense
   return number
 }
 
-async function authorized(app: FastifyInstance, req: FastifyRequest, admin: boolean) {
+async function contractOfficeContext(app: FastifyInstance, req: FastifyRequest, mobile: boolean) {
+  if (!mobile) return getAdminAuthorizationContext(app, req, 'system.settings.manage')
+  await ensurePlatformStaffPermission(app, req, 'system.settings.manage')
+  return { dataScope: { type: 'platform' as const, storeId: null, organizationId: null } }
+}
+
+async function authorized(app: FastifyInstance, req: FastifyRequest, admin: boolean, mobile = false) {
   const { id } = req.params as { id: string }
   const record = await app.prisma.electronicContract.findUnique({ where: { id } })
   if (!record) throw createHttpError(404, '合同不存在')
   if (admin) {
-    const auth = await getAdminAuthorizationContext(app, req, 'system.settings.manage')
+    const auth = await contractOfficeContext(app, req, mobile)
     await ensureAdminStoreScope(app, req, auth.dataScope, { actionCode: 'system.settings.manage', targetType: 'electronic_contract', targetId: id, storeId: record.storeId })
   } else if (record.accountId !== req.user.sub) throw createHttpError(404, '合同不存在')
   return record
 }
 
-export async function registerElectronicContractAdminRoutes(app: FastifyInstance) {
+export async function registerElectronicContractAdminRoutes(app: FastifyInstance, mobile = false) {
   app.get('/v1/electronic-contracts/templates', { preHandler: [app.authenticate] }, async req => {
-    await getAdminAuthorizationContext(app, req, 'system.settings.manage')
+    await contractOfficeContext(app, req, mobile)
     const versions=await readPdfTemplates(app.prisma)
     return success(versions.filter(v=>canUsePublishedContractTemplate(v)&&['rental','hosting','new_vehicle_sale','used_vehicle_sale','consignment'].includes(v.businessType)).map(v=>({...v,fields:templateFields(v.id),format:'pdf',available:true})))
   })
   app.get('/v1/electronic-contracts', { preHandler: [app.authenticate] }, async req => {
-    const auth = await getAdminAuthorizationContext(app, req, 'system.settings.manage')
+    const auth = await contractOfficeContext(app, req, mobile)
     const records = await app.prisma.electronicContract.findMany({ where: auth.dataScope.type === 'platform' ? {} : { storeId: auth.dataScope.storeId || '__none__' }, take: 100, orderBy: { createdAt: 'desc' } })
     return success(records.map(contractSummary))
   })
   app.post('/v1/electronic-contracts', { preHandler: [app.authenticate] }, async req => {
-    const auth = await getAdminAuthorizationContext(app, req, 'system.settings.manage')
+    const auth = await contractOfficeContext(app, req, mobile)
     const parsed = createSchema.safeParse(req.body)
     if (!parsed.success) throw createHttpError(400, '合同字段或签署方资料不完整')
     const body = parsed.data
@@ -71,10 +79,12 @@ export async function registerElectronicContractAdminRoutes(app: FastifyInstance
     const published=(await readPdfTemplates(app.prisma)).find(t=>t.id===body.templateId&&t.version===body.templateVersion&&t.status==='published')
     if(!published||!canUsePublishedContractTemplate(published))throw createHttpError(409,'请先在合同与协议中心发布符合审定要求且已绑定的PDF模板')
     let accountId: string; let storeId: string
+    let rentalVersion: number | undefined
     let fixedFields: Record<string, string> = {}
     if (body.businessType === 'rental') {
       const order = await app.prisma.order.findUnique({ where: { id: body.businessId }, include: { vehicle: true } })
       if (!order || ['cancelled', 'refunded'].includes(order.status)) throw createHttpError(400, '租赁订单不存在或已取消')
+      rentalVersion = order.pricingVersion
       accountId = order.accountId; storeId = order.pickupStoreId
       const formatRentalTime = (value: Date) => new Intl.DateTimeFormat('zh-CN', {
         timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit',
@@ -138,9 +148,15 @@ export async function registerElectronicContractAdminRoutes(app: FastifyInstance
       return success(contractSummary(existing))
     }
     try {
-      const record = await app.prisma.electronicContract.create({ data: { ...key, accountId, storeId, title: template.title, html: pdfPayload, contentHash,
-      signers: body.signers as unknown as Prisma.InputJsonValue, createdBy: req.user.sub,
-      events: { create: { eventKey: `created:${crypto.randomUUID()}`, kind: `created:${req.user.sub}`, processed: true } } } })
+      const record = await app.prisma.$transaction(async tx => {
+        if (rentalVersion !== undefined) {
+          const current = await lockRentalOrder(tx, body.businessId)
+          if (current.pricingVersion !== rentalVersion || ['cancelled', 'refunded'].includes(current.status)) throw createHttpError(409, '订单车辆或价格已变化，请刷新后重新准备合同')
+        }
+        return tx.electronicContract.create({ data: { ...key, accountId, storeId, title: template.title, html: pdfPayload, contentHash,
+          signers: body.signers as unknown as Prisma.InputJsonValue, createdBy: req.user.sub,
+          events: { create: { eventKey: `created:${crypto.randomUUID()}`, kind: `created:${req.user.sub}`, processed: true } } } })
+      })
       return success(contractSummary(record))
     } catch (error) {
       if ((error as { code?: string }).code === 'P2002') throw createHttpError(409, '合同版本已创建，请刷新核对')
@@ -149,26 +165,26 @@ export async function registerElectronicContractAdminRoutes(app: FastifyInstance
   })
   for (const action of ['send', 'sync'] as const) {
     app.post(`/v1/electronic-contracts/:id/${action}`, { preHandler: [app.authenticate] }, async req => {
-      const record = await authorized(app, req, true)
+      const record = await authorized(app, req, true, mobile)
       await app.prisma.electronicContractEvent.create({ data: { contractId: record.id, eventKey: `${action}:${crypto.randomUUID()}`, kind: `${action}:${req.user.sub}`, processed: true } })
       try { return success(await (action === 'send' ? sendContract : syncContract)(app.prisma, record.id)) }
       catch { throw createHttpError(409, action === 'send' ? '暂不能发起：请检查企业认证、签约开关、回调配置及合同状态' : '合同状态同步未完成，请稍后重试') }
     })
   }
-  registerContractViews(app, true)
+  registerContractViews(app, true, mobile)
 }
 
-function registerContractViews(app: FastifyInstance, admin: boolean) {
+function registerContractViews(app: FastifyInstance, admin: boolean, mobile = false) {
   app.get('/v1/electronic-contracts/:id', { preHandler: [app.authenticate] }, async (req, reply) => {
     reply.header('Cache-Control', 'no-store')
-    const record = await authorized(app, req, admin)
+    const record = await authorized(app, req, admin, mobile)
     let templateParameters:unknown=null
     if(admin){try{templateParameters=JSON.parse(record.html)}catch{/* 历史合同只显示摘要 */}}
     return success({ ...contractSummary(record), format: 'pdf', ...(admin?{templateParameters}:{}) })
   })
   app.post('/v1/electronic-contracts/:id/signing-link', { preHandler: [app.authenticate] }, async (req, reply) => {
     reply.header('Cache-Control', 'no-store')
-    const record = await authorized(app, req, admin)
+    const record = await authorized(app, req, admin, mobile)
     if (!record.applyNo || !['pending', 'signed'].includes(record.status)) throw createHttpError(409, '合同当前不可签署')
     const signer = (record.signers as unknown as Array<JunziqianSigner & { accountId: string }>).find(s => s.accountId === req.user.sub)
     if (!signer) throw createHttpError(403, '当前账号不是合同签署角色')
@@ -176,7 +192,7 @@ function registerContractViews(app: FastifyInstance, admin: boolean) {
     catch { throw createHttpError(502, '签署链接暂不可用') }
   })
   app.get('/v1/electronic-contracts/:id/file', { preHandler: [app.authenticate] }, async (req, reply) => {
-    const record = await authorized(app, req, admin)
+    const record = await authorized(app, req, admin, mobile)
     if (record.archiveStatus !== 'archived' || !record.archiveAssetId) throw createHttpError(409, '合同尚未完成归档')
     const asset = await app.prisma.fileAsset.findFirst({ where: {
       id: record.archiveAssetId,
@@ -277,8 +293,8 @@ export async function registerElectronicContractOpsRoutes(app: FastifyInstance) 
 
   app.post('/v1/tasks/:id/electronic-contracts', { preHandler: [app.authenticate] }, async req => {
     if (req.user.userType !== 'mobile_admin') throw createHttpError(403, '需要现场员工权限')
-    const task = await app.prisma.fulfillmentTask.findFirst({ where: { id: (req.params as { id: string }).id, assigneeId: req.user.sub }, include: { order: { include: { vehicle: true } } } })
-    if (!task || !task.order) throw createHttpError(404, '任务不存在或未分配给当前员工')
+    const task = await app.prisma.fulfillmentTask.findFirst({ where: { id: (req.params as { id: string }).id }, include: { order: { include: { vehicle: true } } } })
+    if (!task || !task.order || !await canOperateMobileTask(app.prisma, req.user.sub, task)) throw createHttpError(404, '未找到可办理合同的现场记录')
     if (task.order.cancellationRequestStatus === 'pending') throw createHttpError(409, '取消申请待审核，暂不能发起租赁合同')
     if (!['pending', 'accepted', 'in_progress'].includes(task.status) || task.order.status !== 'ready') throw createHttpError(409, '当前任务或订单状态不能发起租赁合同')
     if (task.taskType !== 'pickup') throw createHttpError(409, '只有取车任务可以发起租赁主合同')
@@ -308,15 +324,15 @@ export async function registerElectronicContractOpsRoutes(app: FastifyInstance) 
     const contentHash = contractHash(pdfPayload + JSON.stringify(signers))
     const record = await app.prisma.$transaction(async tx => {
       await acquireTransactionLock(tx, 'rental-contract:' + order.id)
-      const [current] = await tx.$queryRaw<Array<{ status: string; cancellationRequestStatus: string | null }>>`SELECT status, cancellationRequestStatus FROM \`Order\` WHERE id = ${order.id} FOR UPDATE`
-      if (current?.status !== 'ready') throw createHttpError(409, '订单状态已变化，请刷新任务')
+      const current = await lockRentalOrder(tx, order.id)
+      if (current.status !== 'ready' || current.pricingVersion !== order.pricingVersion || current.vehicleId !== order.vehicleId) throw createHttpError(409, '订单状态、车辆或价格已变化，请刷新任务')
       if (current.cancellationRequestStatus === 'pending') throw createHttpError(409, '取消申请待审核，暂不能发起租赁合同')
-      const currentTask = await tx.fulfillmentTask.findUnique({ where: { id: task.id } })
-      if (!currentTask || currentTask.assigneeId !== req.user.sub || currentTask.taskType !== 'pickup' || !['pending', 'accepted', 'in_progress'].includes(currentTask.status)) {
+      const currentTask = await tx.fulfillmentTask.findUnique({ where: { id: task.id }, include: { order: true } })
+      if (!currentTask || !await canOperateMobileTask(tx, req.user.sub, currentTask) || currentTask.taskType !== 'pickup' || !['pending', 'accepted', 'in_progress'].includes(currentTask.status)) {
         throw createHttpError(409, '任务已更新，请刷新后重新发起合同')
       }
       const prior = await tx.electronicContract.findFirst({ where: { businessType: 'rental', businessId: order.id }, orderBy: [{ createdAt: 'desc' }, { version: 'desc' }] })
-      if (prior && !['refused', 'voided'].includes(prior.status)) return prior
+      if (prior && !['refused', 'voided', 'superseded'].includes(prior.status)) return prior
       const key = { businessType: 'rental', businessId: order.id, templateId: published.id, version: (prior?.version ?? 0) + 1 }
       return tx.electronicContract.create({ data: { ...key, accountId: order.accountId, storeId: order.pickupStoreId, title: template.title, html: pdfPayload, contentHash, signers: signers as unknown as Prisma.InputJsonValue, createdBy: req.user.sub, events: { create: { eventKey: 'created:' + crypto.randomUUID(), kind: 'created:' + req.user.sub, processed: true } } } })
     })
@@ -325,8 +341,8 @@ export async function registerElectronicContractOpsRoutes(app: FastifyInstance) 
 
   app.get('/v1/tasks/:id/electronic-contracts', { preHandler: [app.authenticate] }, async req => {
     if (req.user.userType !== 'mobile_admin') throw createHttpError(403, '需要现场员工权限')
-    const task = await app.prisma.fulfillmentTask.findFirst({ where: { id: (req.params as { id: string }).id, assigneeId: req.user.sub } })
-    if (!task) throw createHttpError(404, '任务不存在或未分配给当前员工')
+    const task = await app.prisma.fulfillmentTask.findFirst({ where: { id: (req.params as { id: string }).id }, include: { order: true } })
+    if (!task || !await canOperateMobileTask(app.prisma, req.user.sub, task)) throw createHttpError(404, '未找到可查看的现场记录')
     if (!task.orderId) return success([])
     const resolutions = await app.prisma.orderIncidentResolutionLedger.findMany({
       where: { orderId: task.orderId, incident: { followUpTaskId: task.id } }, select: { id: true }

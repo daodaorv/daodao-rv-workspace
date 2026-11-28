@@ -129,7 +129,7 @@ describe('campsite api', () => {
   it('creates a campsite with coordinates and core resource fields', async () => {
     const { createAdminCampsite } = await import('@/api/campsite')
     fetchMock.mockResolvedValueOnce(createSuccessPayload({ id: 'campsite_new' }))
-    await createAdminCampsite({ name: '新营地', type: '房车营地', address: '杭州', latitude: 30.2, longitude: 120.1, coverImage: 'https://example.com/camp.jpg', minPrice: 288, description: '营地说明' })
+    await createAdminCampsite({ responsibleStoreId: 'store_001', name: '新营地', type: '房车营地', address: '杭州', latitude: 30.2, longitude: 120.1, coverImage: 'https://example.com/camp.jpg', minPrice: 288, description: '营地说明' })
     expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/campsites')
     expect(fetchMock.mock.calls[0]?.[1]?.method).toBe('POST')
   })
@@ -381,6 +381,7 @@ describe('campsite api', () => {
     await createAdminCampsiteBookingRefund({
       orderNo: ' CS202605100001 ',
       amount: '120.5' as any,
+      requestKey: 'test-campsite-refund',
       reason: ' 用户申请取消 '
     })
     await reviewAdminCampsiteRefund({
@@ -413,7 +414,7 @@ describe('campsite api', () => {
     )
     expect(fetchMock.mock.calls[5]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/campsites/bookings/CS202605100001/refunds')
     expect(fetchMock.mock.calls[5]?.[1]?.method).toBe('POST')
-    expect(fetchMock.mock.calls[5]?.[1]?.body).toBe(JSON.stringify({ amount: 120.5, reason: '用户申请取消' }))
+    expect(fetchMock.mock.calls[5]?.[1]?.body).toBe(JSON.stringify({ amount: 120.5, requestKey: 'test-campsite-refund', reason: '用户申请取消' }))
     expect(fetchMock.mock.calls[6]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/campsites/refunds/CR202605100001/review')
     expect(fetchMock.mock.calls[6]?.[1]?.method).toBe('PATCH')
     expect(fetchMock.mock.calls[6]?.[1]?.body).toBe(JSON.stringify({ action: 'approve', remark: '审核通过' }))
@@ -453,7 +454,7 @@ describe('campsite api', () => {
     await expect(Promise.resolve().then(() => addAdminCampsiteImage({ campsiteId: 'c1', url: ' ' }))).rejects.toThrow('image url is required')
     await expect(Promise.resolve().then(() => fetchAdminCampsiteSiteCalendar({ siteTypeId: '' }))).rejects.toThrow('siteTypeId is required')
     await expect(Promise.resolve().then(() => updateAdminCampsiteSiteCalendar({ siteTypeId: 's1', items: [] }))).rejects.toThrow('calendar items are required')
-    await expect(Promise.resolve().then(() => createAdminCampsiteBookingRefund({ orderNo: '', amount: 1, reason: 'r' }))).rejects.toThrow('orderNo is required')
+    await expect(Promise.resolve().then(() => createAdminCampsiteBookingRefund({ orderNo: '', amount: 1, requestKey: 'test-campsite-refund', reason: 'r' }))).rejects.toThrow('orderNo is required')
     await expect(Promise.resolve().then(() => reviewAdminCampsiteRefund({ refundNo: 'r1', action: 'cancel' as any }))).rejects.toThrow('action must be approve or reject')
 
     expect(fetchMock).not.toHaveBeenCalled()

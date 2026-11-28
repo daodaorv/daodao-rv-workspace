@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { success } from '../lib/response.js'
+import { ensurePlatformStaffPermission } from './admin-helpers.js'
 import {
   HOSTING_OWNER_CAR_PENDING_STATUSES,
   reviewHostingOwnerCarApplication,
@@ -32,10 +33,11 @@ function sendError(reply: { status: (code: number) => { send: (payload: unknown)
   })
 }
 
-export async function registerAdminHostingOwnerCarApplicationRoutes(app: FastifyInstance) {
+export async function registerAdminHostingOwnerCarApplicationRoutes(app: FastifyInstance, mobile = false) {
   app.get('/v1/hosting/owner-car-applications', { preHandler: [app.authenticate] }, async (request, reply) => {
+    if (mobile) await ensurePlatformStaffPermission(app, request, 'hosting.owner_car.review')
     try {
-      ensurePcAdminUser(request)
+      if (!mobile) ensurePcAdminUser(request)
       const query = listHostingOwnerCarApplicationsQuerySchema.parse(request.query)
       const skip = (query.page - 1) * query.pageSize
       const where = query.status
@@ -121,13 +123,14 @@ export async function registerAdminHostingOwnerCarApplicationRoutes(app: Fastify
     } catch (error) {
       const message = error instanceof Error ? error.message : 'failed to load owner-car applications'
       const statusCode = message === 'pc admin permission required' ? 403 : 400
-      return sendError(reply, statusCode, message)
+      return sendError(reply, statusCode, mobile ? '自有车托管申请读取失败，请重试' : message)
     }
   })
 
   app.post('/v1/hosting/owner-car-applications/:id/review', { preHandler: [app.authenticate] }, async (request, reply) => {
+    if (mobile) await ensurePlatformStaffPermission(app, request, 'hosting.owner_car.review')
     try {
-      ensurePcAdminUser(request)
+      if (!mobile) ensurePcAdminUser(request)
       const { id } = request.params as { id: string }
       const body = reviewHostingOwnerCarApplicationSchema.parse(request.body)
 
@@ -135,6 +138,7 @@ export async function registerAdminHostingOwnerCarApplicationRoutes(app: Fastify
         reviewHostingOwnerCarApplication(tx, {
           applicationId: id,
           reviewerId: request.user.sub,
+          actorType: request.user.userType,
           action: body.action,
           reviewRemark: body.remark
         })
@@ -157,7 +161,9 @@ export async function registerAdminHostingOwnerCarApplicationRoutes(app: Fastify
                 ? 409
                 : 400
 
-      return sendError(reply, statusCode, message)
+      const mobileMessage = message === '托管申请媒体尚未完成，暂不能审核通过' ? message :
+        statusCode === 404 ? '未找到自有车托管申请' : statusCode === 409 ? '申请已审核，请刷新后查看' : '请核对审核结果与备注'
+      return sendError(reply, statusCode, mobile ? mobileMessage : message)
     }
   })
 }

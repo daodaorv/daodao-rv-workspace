@@ -1,5 +1,5 @@
 import { acquireTransactionLock } from '../lib/transaction-lock.js'
-import type { FastifyInstance } from 'fastify'
+import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { randomUUID } from 'node:crypto'
 import { Prisma } from '@prisma/client'
 import type { PrismaClient } from '@prisma/client'
@@ -7,6 +7,7 @@ import { z } from 'zod'
 import { success } from '../lib/response.js'
 import { persistMultipartUpload } from '../lib/upload-asset.js'
 import { validateStoreOwnerSelection } from '../services/store-ownership-rules.js'
+import { normalizeRoleValues, resolveRolePermissions } from '../services/system-role-service.js'
 import {
   buildPagination,
   createHttpError,
@@ -531,12 +532,12 @@ async function ensureCityExists(app: FastifyInstance, cityId: string) {
 }
 
 async function validateStoreOwnerOrThrow(
-  app: FastifyInstance,
+  prisma: Pick<PrismaClient, 'cooperationPartner'>,
   storeType: string,
   ownerPartnerId: string | null | undefined
 ) {
   const owner = ownerPartnerId
-    ? await app.prisma.cooperationPartner.findUnique({
+    ? await prisma.cooperationPartner.findUnique({
         where: { id: ownerPartnerId },
         select: {
           id: true,
@@ -560,226 +561,34 @@ async function validateStoreOwnerOrThrow(
   return result.ownerPartnerId
 }
 
-export async function registerAdminStoreRoutes(app: FastifyInstance) {
-  app.post('/v1/stores/cities', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
-    const body = createCitySchema.parse(request.body)
-    const cityId = body.id || (await generateUniqueCityId(app))
-    const scope = await getAdminDataScope(app, request)
-    await ensureAdminStoreScope(app, request, scope, {
-      actionCode: 'stores.view',
-      targetType: 'city',
-      targetId: cityId,
-      storeId: null,
-      organizationId: cityId
+async function uploadStoreImage(app: FastifyInstance, request: FastifyRequest, id: string, purpose: 'cover' | 'gallery' | 'location', scope: Prisma.StoreWhereInput) {
+    const uploaded = await persistMultipartUpload(app, request, `store-${id}`, {
+      mediaOnly: true,
+      imageOnly: true,
+      maxBytes: 20 * 1024 * 1024,
+      mediaDescriptor: { domain: 'stores', entityId: id, purpose, visibility: 'public' }
     })
-    const city = body.id
-      ? await app.prisma.city.upsert({
-          where: { id: cityId },
-          update: { name: body.name },
-          create: {
-            id: cityId,
-            name: body.name
-          }
-        })
-      : await app.prisma.city.create({
-          data: {
-            id: cityId,
-            name: body.name
-          }
-        })
-
-    const cityWithCounts = await findCityWithCountsOrThrow(app, city.id)
-
-    return success(toCityPayload(cityWithCounts))
-  })
-
-  app.patch('/v1/stores/cities/:id', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
-    const { id } = request.params as { id: string }
-    await findCityWithCountsOrThrow(app, id)
-    const scope = await getAdminDataScope(app, request)
-    await ensureAdminStoreScope(app, request, scope, {
-      actionCode: 'stores.view',
-      targetType: 'city',
-      targetId: id,
-      storeId: null,
-      organizationId: id
-    })
-    const body = updateCitySchema.parse(request.body)
-
-    await app.prisma.city.update({
-      where: { id },
-      data: { name: body.name }
-    })
-
-    return success(toCityPayload(await findCityWithCountsOrThrow(app, id)))
-  })
-
-  app.delete('/v1/stores/cities/:id', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
-    const { id } = request.params as { id: string }
-    const city = await findCityWithCountsOrThrow(app, id)
-    const scope = await getAdminDataScope(app, request)
-    await ensureAdminStoreScope(app, request, scope, {
-      actionCode: 'stores.view',
-      targetType: 'city',
-      targetId: id,
-      storeId: null,
-      organizationId: id
-    })
-
-    if (city._count.stores > 0 || city._count.campsites > 0 || city._count.hostingOwnerCarApplications > 0) {
-      throw createHttpError(409, '城市仍有关联门店、营地或托管申请，不能删除')
+    try {
+      const updated = await app.prisma.$transaction(async tx => {
+        await tx.$queryRaw`SELECT \`id\` FROM \`Store\` WHERE \`id\` = ${id} FOR UPDATE`
+        const current = await tx.store.findFirst({ where: { AND: [{ id }, scope] }, include: storeInclude })
+        if (!current) throw createHttpError(404, '未找到可维护的门店')
+        const currentImages = normalizeJsonStringArray(current.images)
+        const nextImages = purpose === 'cover' ? [uploaded.url, ...currentImages.filter(item => item !== uploaded.url)] : [...currentImages, uploaded.url]
+        const saved = await tx.store.update({ where: { id }, data: { images: toJsonInput(nextImages) }, include: storeInclude })
+        await syncStoreImageReferences(tx, id, nextImages)
+        return saved
+      })
+      return success({ assetId: uploaded.id, url: uploaded.url, store: toStorePayload(updated) })
+    } catch (error) {
+      try { await uploaded.cleanup?.() } catch (cleanupError) { throw new AggregateError([error, cleanupError], '门店图片业务保存失败且 OSS 补偿清理失败') }
+      throw error
     }
+}
 
-    await app.prisma.city.delete({
-      where: { id }
-    })
+const storeCreationSchema = createStoreSchema.merge(updateStoreConfigurationSchema)
 
-    return success({
-      id,
-      deleted: true
-    })
-  })
-
-  app.get('/v1/stores', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
-    const query = listStoresQuerySchema.parse(request.query)
-    const scope = await getAdminDataScope(app, request)
-    const where = applyStoreDataScope(buildStoreWhere(query), scope)
-    const skip = (query.page - 1) * query.pageSize
-
-    const [total, stores] = await Promise.all([
-      app.prisma.store.count({ where }),
-      app.prisma.store.findMany({
-        where,
-        include: storeInclude,
-        orderBy: [{ cityId: 'asc' }, { name: 'asc' }, { id: 'asc' }],
-        skip,
-        take: query.pageSize
-      })
-    ])
-
-    return success({
-      stores: stores.map(toStorePayload),
-      pagination: buildPagination({
-        page: query.page,
-        pageSize: query.pageSize,
-        total
-      })
-    })
-  })
-
-  app.get('/v1/stores/owner-partners', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
-    const query = z.object({
-      storeType: z.enum(['agency', 'partner']),
-      keyword: z.string().trim().max(120).default(''),
-      page: z.coerce.number().int().min(1).default(1),
-      pageSize: z.coerce.number().int().min(1).max(100).default(20)
-    }).parse(request.query)
-    const role = query.storeType === 'agency' ? 'distributor' : 'store'
-    const where = {
-      status: 'active',
-      roles: { some: { role, status: 'active' } },
-      ...(query.keyword
-        ? { OR: [{ name: { contains: query.keyword } }, { partnerNo: { contains: query.keyword } }, { entityName: { contains: query.keyword } }] }
-        : {})
-    } satisfies Prisma.CooperationPartnerWhereInput
-    const skip = (query.page - 1) * query.pageSize
-    const [total, partners] = await Promise.all([
-      app.prisma.cooperationPartner.count({ where }),
-      app.prisma.cooperationPartner.findMany({
-        where,
-        select: { id: true, partnerNo: true, name: true, entityName: true },
-        orderBy: [{ name: 'asc' }, { id: 'asc' }],
-        skip,
-        take: query.pageSize
-      })
-    ])
-    return success({
-      items: partners,
-      pagination: buildPagination({ page: query.page, pageSize: query.pageSize, total })
-    })
-  })
-
-  app.get('/v1/stores/configuration-options', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
-    const scope = await getAdminDataScope(app, request)
-    const activeAccounts = await app.prisma.account.findMany({
-        where: {
-          status: 'active',
-          userType: { in: ['pc_admin', 'mobile_admin'] }
-        },
-        select: {
-          id: true,
-          phone: true,
-          nickname: true,
-          roles: true,
-          userType: true
-        },
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-        take: 200
-      })
-    const notificationAccounts = activeAccounts
-      .filter((account) => account.userType === 'pc_admin')
-      .map((account) => ({
-        id: account.id,
-        nickname: account.nickname,
-        phone: account.phone,
-        roleCode: 'pc_admin',
-        roleName: 'PC管理员'
-      }))
-    const assignees = activeAccounts
-      .filter((account) => account.userType === 'mobile_admin')
-      .map((account) => ({
-        id: account.id,
-        nickname: account.nickname,
-        phone: account.phone,
-        roleCode: 'mobile_admin',
-        roleName: '移动管理员'
-      }))
-
-    void scope
-
-    return success({
-      storeFee: {
-        enabled: true,
-        serviceFeeRules: [],
-        crossStoreReturnRules: { enabled: true, pricingMode: 'distance', baseFee: 0, perKmFee: 0, freeDistanceKm: 0, description: '异地还车费用请到系统配置维护。' },
-        description: '门店服务费由门店收费设置维护；异地还车费由系统配置维护。'
-      },
-      notificationAccounts,
-      assignees,
-      channelOptions: [
-        { code: 'sms', name: '短信' },
-        { code: 'in_app', name: '站内信' },
-        { code: 'wechat', name: '微信' }
-      ],
-      taskTypeOptions: [
-        { code: 'pickup', name: '取车交付' },
-        { code: 'return', name: '还车验收' },
-        { code: 'hosting_verify', name: '托管核验' }
-      ]
-    })
-  })
-
-  app.post('/v1/stores', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
-    const body = createStoreSchema.merge(updateStoreConfigurationSchema).parse(request.body)
-    const storeId = body.id || (await generateUniqueStoreId(app))
-    const scope = await getAdminDataScope(app, request)
-    await ensureCityExists(app, body.cityId)
-    const ownerPartnerId = await validateStoreOwnerOrThrow(app, body.storeType, body.ownerPartnerId)
-    await ensureAdminStoreScope(app, request, scope, {
-      actionCode: 'stores.view',
-      targetType: 'store',
-      targetId: storeId,
-      storeId,
-      organizationId: body.cityId
-    })
-
+async function createStore(app: FastifyInstance, storeId: string, actorId: string, body: z.infer<typeof storeCreationSchema>, ownerPartnerId: string | null) {
     const store = await app.prisma.$transaction(async (tx) => {
       await tx.store.create({
         data: {
@@ -816,7 +625,7 @@ export async function registerAdminStoreRoutes(app: FastifyInstance) {
         data: {
           storeId,
           action: 'create',
-          operatorId: request.user.sub,
+          operatorId: actorId,
           reason: body.reason || 'store created',
           after: toJsonInput(toStoreAuditSnapshot(created))
         }
@@ -829,6 +638,374 @@ export async function registerAdminStoreRoutes(app: FastifyInstance) {
     })
 
     return success(toStorePayload(store))
+}
+
+function registerOwnerOptions(app: FastifyInstance, authorize: (request: FastifyRequest) => void | Promise<void>) {
+  app.get('/v1/stores/owner-partners', { preHandler: [app.authenticate] }, async (request) => {
+    await authorize(request)
+    const query = z.object({
+      storeType: z.enum(['agency', 'partner']),
+      keyword: z.string().trim().max(120).default(''),
+      page: z.coerce.number().int().min(1).default(1),
+      pageSize: z.coerce.number().int().min(1).max(100).default(20)
+    }).parse(request.query)
+    const role = query.storeType === 'agency' ? 'distributor' : 'store'
+    const where = {
+      status: 'active',
+      roles: { some: { role, status: 'active' } },
+      ...(query.keyword
+        ? { OR: [{ name: { contains: query.keyword } }, { partnerNo: { contains: query.keyword } }, { entityName: { contains: query.keyword } }] }
+        : {})
+    } satisfies Prisma.CooperationPartnerWhereInput
+    const skip = (query.page - 1) * query.pageSize
+    const [total, partners] = await Promise.all([
+      app.prisma.cooperationPartner.count({ where }),
+      app.prisma.cooperationPartner.findMany({
+        where,
+        select: { id: true, partnerNo: true, name: true, entityName: true },
+        orderBy: [{ name: 'asc' }, { id: 'asc' }],
+        skip,
+        take: query.pageSize
+      })
+    ])
+    return success({
+      items: partners,
+      pagination: buildPagination({ page: query.page, pageSize: query.pageSize, total })
+    })
+  })
+}
+
+function registerCityMaintenance(app: FastifyInstance, authorize: (request: FastifyRequest) => Promise<void>) {
+  app.post('/v1/stores/cities', { preHandler: [app.authenticate] }, async (request) => {
+    await authorize(request)
+    const body = createCitySchema.parse(request.body)
+    const cityId = body.id || (await generateUniqueCityId(app))
+    const city = body.id
+      ? await app.prisma.city.upsert({
+          where: { id: cityId },
+          update: { name: body.name },
+          create: {
+            id: cityId,
+            name: body.name
+          }
+        })
+      : await app.prisma.city.create({
+          data: {
+            id: cityId,
+            name: body.name
+          }
+        })
+
+    const cityWithCounts = await findCityWithCountsOrThrow(app, city.id)
+
+    return success(toCityPayload(cityWithCounts))
+  })
+
+  app.patch('/v1/stores/cities/:id', { preHandler: [app.authenticate] }, async (request) => {
+    await authorize(request)
+    const { id } = request.params as { id: string }
+    await findCityWithCountsOrThrow(app, id)
+    const body = updateCitySchema.parse(request.body)
+
+    await app.prisma.city.update({
+      where: { id },
+      data: { name: body.name }
+    })
+
+    return success(toCityPayload(await findCityWithCountsOrThrow(app, id)))
+  })
+
+  app.delete('/v1/stores/cities/:id', { preHandler: [app.authenticate] }, async (request) => {
+    await authorize(request)
+    const { id } = request.params as { id: string }
+    const city = await findCityWithCountsOrThrow(app, id)
+
+    if (city._count.stores > 0 || city._count.campsites > 0 || city._count.hostingOwnerCarApplications > 0) {
+      throw createHttpError(409, '城市仍有关联门店、营地或托管申请，不能删除')
+    }
+
+    await app.prisma.city.delete({
+      where: { id }
+    })
+
+    return success({
+      id,
+      deleted: true
+    })
+  })
+}
+
+async function saveStoreConfiguration(app: FastifyInstance, id: string, actorId: string, body: z.infer<typeof updateStoreConfigurationSchema>, scope: Prisma.StoreWhereInput, previousUpdatedAt?: string) {
+    const updated = await app.prisma.$transaction(async (tx) => {
+      if (body.mallViewingCapacity !== undefined) {
+        await acquireTransactionLock(tx, `mall-viewing:${id}`)
+        const appointments = await tx.vehicleViewingAppointment.findMany({ where: { storeId: id, status: { in: ['requested', 'confirmed'] }, endsAt: { gt: new Date() } }, select: { startsAt: true, endsAt: true } })
+        const events = appointments.flatMap(item => [{ time: item.startsAt.getTime(), delta: 1 }, { time: item.endsAt.getTime(), delta: -1 }]).sort((left, right) => left.time - right.time || left.delta - right.delta)
+        let occupied = 0
+        for (const event of events) {
+          occupied += event.delta
+          if (occupied > body.mallViewingCapacity) throw createHttpError(409, '看车容量不能低于已有有效预约的同时占用数量，请先协调预约')
+        }
+      }
+      await tx.$queryRaw`SELECT id FROM Store WHERE id = ${id} FOR UPDATE`
+      const previous = await tx.store.findFirst({ where: { AND: [{ id }, scope] }, include: storeInclude })
+      if (!previous) throw createHttpError(404, '未找到可维护的门店')
+      if (previousUpdatedAt && previous.updatedAt.toISOString() !== previousUpdatedAt) throw createHttpError(409, '门店配置已更新，请刷新后办理')
+      const next = await tx.store.update({
+        where: { id },
+        data: {
+          ...(body.serviceCapabilities !== undefined ? { serviceCapabilities: toJsonInput(body.serviceCapabilities) } : {}),
+          ...(body.notificationReceivers !== undefined ? { notificationReceivers: toJsonInput(body.notificationReceivers) } : {}),
+          ...(body.defaultAssignees !== undefined ? { defaultAssignees: toJsonInput(body.defaultAssignees) } : {}),
+          ...(body.mallViewingCapacity !== undefined ? { mallViewingCapacity: body.mallViewingCapacity } : {})
+        },
+        include: storeInclude
+      })
+
+      await tx.storeOperationLog.create({
+        data: {
+          storeId: id,
+          action: 'update_configuration',
+          operatorId: actorId,
+          reason: body.reason || 'configuration updated',
+          before: toJsonInput(toStoreAuditSnapshot(previous)),
+          after: toJsonInput(toStoreAuditSnapshot(next))
+        }
+      })
+
+      return tx.store.findUniqueOrThrow({
+        where: { id },
+        include: storeInclude
+      })
+    })
+
+    return success({
+      ...toStorePayload(updated),
+      updatedAt: toIsoString(updated.updatedAt)
+    })
+}
+
+async function storeConfigurationOptions(app: FastifyInstance, accountScope: Prisma.AccountWhereInput) {
+    const activeAccounts = await app.prisma.account.findMany({
+        where: {
+          ...accountScope, status: 'active',
+          userType: { in: ['pc_admin', 'mobile_admin'] }
+        },
+        select: {
+          id: true,
+          phone: true,
+          nickname: true,
+          roles: true,
+          userType: true
+        },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        take: 200
+      })
+    const notificationAccounts = activeAccounts
+      .filter((account) => account.userType === 'pc_admin')
+      .map((account) => ({
+        id: account.id,
+        nickname: account.nickname,
+        phone: account.phone,
+        roleCode: 'pc_admin',
+        roleName: 'PC管理员'
+      }))
+    const assignees = activeAccounts
+      .filter((account) => account.userType === 'mobile_admin')
+      .map((account) => ({
+        id: account.id,
+        nickname: account.nickname,
+        phone: account.phone,
+        roleCode: 'mobile_admin',
+        roleName: '移动管理员'
+      }))
+
+
+
+    return success({
+      storeFee: {
+        enabled: true,
+        serviceFeeRules: [],
+        crossStoreReturnRules: { enabled: true, pricingMode: 'distance', baseFee: 0, perKmFee: 0, freeDistanceKm: 0, description: '异地还车费用请到系统配置维护。' },
+        description: '门店服务费由门店收费设置维护；异地还车费由系统配置维护。'
+      },
+      notificationAccounts,
+      assignees,
+      channelOptions: [
+        { code: 'sms', name: '短信' },
+        { code: 'in_app', name: '站内信' },
+        { code: 'wechat', name: '微信' }
+      ],
+      taskTypeOptions: [
+        { code: 'pickup', name: '取车交付' },
+        { code: 'return', name: '还车验收' },
+        { code: 'hosting_verify', name: '托管核验' }
+      ]
+    })
+}
+
+export function registerOpsStoreDirectory(app: FastifyInstance) {
+  async function storeScope(request: FastifyRequest): Promise<Prisma.StoreWhereInput> {
+    if (request.user.userType !== 'mobile_admin') throw createHttpError(403, '请使用员工账号')
+    const staff = await app.prisma.account.findFirst({ where: { id: request.user.sub, userType: 'mobile_admin', status: 'active' }, select: { roles: true, adminStoreId: true, adminOrganizationId: true } })
+    const roles = normalizeRoleValues(staff?.roles)
+    if (!staff || !(await resolveRolePermissions(app.prisma, roles)).includes('stores.view')) throw createHttpError(403, '无城市门店权限')
+    const platform = roles.some(role => role.code === 'pc_admin')
+    if (!platform && !staff.adminStoreId) throw createHttpError(403, '当前员工未绑定门店')
+    return platform ? {} : { id: staff.adminStoreId!, cityId: staff.adminOrganizationId ?? undefined }
+  }
+  async function authorizeCityMaintenance(request: FastifyRequest) {
+    const scope = await storeScope(request)
+    if (scope.id) throw createHttpError(403, '仅平台人员可维护城市')
+  }
+  app.post('/v1/stores', { preHandler: app.authenticate }, async request => {
+    await authorizeCityMaintenance(request)
+    const body = createStoreSchema.omit({ images: true }).extend({
+      latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180)
+    }).strict().parse(request.body)
+    await ensureCityExists(app, body.cityId)
+    const ownerPartnerId = await validateStoreOwnerOrThrow(app.prisma, body.storeType, body.ownerPartnerId)
+    return createStore(app, body.id || await generateUniqueStoreId(app), request.user.sub, { ...body, images: [] }, ownerPartnerId)
+  })
+  registerOwnerOptions(app, authorizeCityMaintenance)
+  registerCityMaintenance(app, authorizeCityMaintenance)
+  app.get('/v1/stores/cities', { preHandler: app.authenticate }, async request => {
+    await authorizeCityMaintenance(request)
+    const cities = await app.prisma.city.findMany({ select: { id: true, name: true, _count: { select: { stores: true } } }, orderBy: [{ name: 'asc' }, { id: 'asc' }] })
+    return success({ cities: cities.map(city => ({ id: city.id, name: city.name, storeCount: city._count.stores })) })
+  })
+  app.get('/v1/stores', { preHandler: app.authenticate }, async request => {
+    const scope = await storeScope(request)
+    const query = listStoresQuerySchema.parse(request.query)
+    const where = { AND: [buildStoreWhere(query), scope] }
+    const result = await listStoreDirectory(app, query, where)
+    return success({ ...result.data, canManageCities: !scope.id })
+  })
+  app.post('/v1/stores/:id/images/upload', { preHandler: app.authenticate }, async request => {
+    const scope = await storeScope(request)
+    const { id } = z.object({ id: z.string().min(1).max(191) }).parse(request.params)
+    const { purpose } = z.object({ purpose: z.enum(['cover', 'gallery', 'location']).default('gallery') }).parse(request.query)
+    const store = await app.prisma.store.findFirst({ where: { AND: [{ id }, scope] }, select: { id: true } })
+    if (!store) throw createHttpError(404, '未找到可维护的门店')
+    return uploadStoreImage(app, request, id, purpose, scope)
+  })
+  app.get('/v1/stores/:id/configuration-options', { preHandler: app.authenticate }, async request => {
+    const scope = await storeScope(request)
+    const { id } = z.object({ id: z.string().min(1).max(191) }).parse(request.params)
+    const store = await app.prisma.store.findFirst({ where: { AND: [{ id }, scope] }, select: { cityId: true } })
+    if (!store) throw createHttpError(404, '未找到可维护的门店')
+    return storeConfigurationOptions(app, scope.id ? { adminStoreId: id, OR: [{ adminOrganizationId: null }, { adminOrganizationId: store.cityId }] } : {})
+  })
+  app.patch('/v1/stores/:id/configuration', { preHandler: app.authenticate }, async request => {
+    const scope = await storeScope(request)
+    const { id } = z.object({ id: z.string().min(1).max(191) }).parse(request.params)
+    const { previousUpdatedAt, ...body } = updateStoreConfigurationSchema.extend({
+      previousUpdatedAt: z.string().datetime(), reason: z.string().trim().min(1).max(200)
+    }).strict().parse(request.body)
+    if (body.mallViewingCapacity === undefined && !body.serviceCapabilities && !body.notificationReceivers && !body.defaultAssignees) throw createHttpError(400, '请填写要更新的门店配置')
+    const store = await app.prisma.store.findFirst({ where: { AND: [{ id }, scope] }, select: { cityId: true } })
+    if (!store) throw createHttpError(404, '未找到可维护的门店')
+    if (body.notificationReceivers || body.defaultAssignees) {
+      const { data: options } = await storeConfigurationOptions(app, scope.id ? { adminStoreId: id, OR: [{ adminOrganizationId: null }, { adminOrganizationId: store.cityId }] } : {})
+      if (body.notificationReceivers) body.notificationReceivers = body.notificationReceivers.map(receiver => {
+        const account = options.notificationAccounts.find(item => item.id === receiver.accountId)
+        if (!account || receiver.channels.some(channel => !options.channelOptions.some(item => item.code === channel))) throw createHttpError(400, '请选择有效的通知接收人和渠道')
+        return { accountId: account.id, name: account.nickname, phone: account.phone, role: account.roleName, channels: [...new Set(receiver.channels)] }
+      })
+      if (body.defaultAssignees) body.defaultAssignees = body.defaultAssignees.map(assignee => {
+        const account = options.assignees.find(item => item.id === assignee.assigneeId)
+        if (!account || !options.taskTypeOptions.some(item => item.code === assignee.taskType)) throw createHttpError(400, '请选择有效的任务和执行人')
+        return { taskType: assignee.taskType, assigneeId: account.id, assigneeName: account.nickname, assigneePhone: account.phone }
+      })
+    }
+    return saveStoreConfiguration(app, id, request.user.sub, body, scope, previousUpdatedAt)
+  })
+  app.patch('/v1/stores/:id/profile', { preHandler: app.authenticate }, async request => {
+    const scope = await storeScope(request)
+    const { id } = z.object({ id: z.string().min(1).max(191) }).parse(request.params)
+    const { previousUpdatedAt, reason, ...changes } = updateStoreSchema.pick({
+      cityId: true, storeType: true, ownerPartnerId: true, name: true, address: true, phone: true, businessHours: true, description: true, openingDate: true, supportsCrossStoreReturn: true, rentalServiceFeeCents: true, facilities: true, services: true, serviceArea: true, images: true
+    }).extend({ latitude: z.number().min(-90).max(90).optional(), longitude: z.number().min(-180).max(180).optional(), previousUpdatedAt: z.string().datetime(), reason: z.string().trim().min(1).max(200) }).strict().parse(request.body)
+    if (!Object.keys(changes).length) throw createHttpError(400, '请填写需要修改的门店资料')
+    if (scope.id && (changes.cityId || changes.storeType || changes.ownerPartnerId !== undefined)) throw createHttpError(403, '仅平台人员可调整门店归属')
+    if (changes.cityId) await ensureCityExists(app, changes.cityId)
+    const store = await app.prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT id FROM Store WHERE id = ${id} FOR UPDATE`
+      const previous = await tx.store.findFirst({ where: { AND: [{ id }, scope] }, include: storeInclude })
+      if (!previous) throw createHttpError(404, '未找到可维护的门店')
+      if (previous.updatedAt.toISOString() !== previousUpdatedAt) throw createHttpError(409, '门店资料已更新，请刷新后办理')
+      if (changes.storeType !== undefined || changes.ownerPartnerId !== undefined) {
+        changes.ownerPartnerId = await validateStoreOwnerOrThrow(tx, changes.storeType ?? previous.storeType, changes.ownerPartnerId === undefined ? previous.ownerPartnerId : changes.ownerPartnerId)
+      }
+      if (changes.images) {
+        const existing = new Set(normalizeJsonStringArray(previous.images))
+        if (new Set(changes.images).size !== changes.images.length || changes.images.some(url => !existing.has(url))) throw createHttpError(400, '仅可调整当前门店已有图片')
+      }
+      const next = await tx.store.update({ where: { id }, data: changes, include: storeInclude })
+      if (changes.images) await syncStoreImageReferences(tx, id, changes.images)
+      await tx.storeOperationLog.create({ data: {
+        storeId: id, action: 'update_profile', operatorId: request.user.sub, reason,
+        before: toJsonInput(toStoreAuditSnapshot(previous)), after: toJsonInput(toStoreAuditSnapshot(next))
+      } })
+      return tx.store.findUniqueOrThrow({ where: { id }, include: storeInclude })
+    })
+    return success(toStorePayload(store))
+  })
+  app.patch('/v1/stores/:id/status', { preHandler: app.authenticate }, async request => {
+    const scope = await storeScope(request)
+    const { id } = z.object({ id: z.string().min(1).max(191) }).parse(request.params)
+    const body = updateStoreStatusSchema.extend({ previousStatus: storeStatusSchema }).parse(request.body)
+    return updateStoreStatus(app, id, request.user.sub, body, scope)
+  })
+}
+
+async function listStoreDirectory(app: FastifyInstance, query: z.infer<typeof listStoresQuerySchema>, where: Prisma.StoreWhereInput) {
+  const [total, stores] = await Promise.all([
+    app.prisma.store.count({ where }),
+    app.prisma.store.findMany({ where, include: storeInclude, orderBy: [{ cityId: 'asc' }, { name: 'asc' }, { id: 'asc' }], skip: (query.page - 1) * query.pageSize, take: query.pageSize })
+  ])
+  return success({ stores: stores.map(toStorePayload), pagination: buildPagination({ page: query.page, pageSize: query.pageSize, total }) })
+}
+
+export async function registerAdminStoreRoutes(app: FastifyInstance) {
+  registerCityMaintenance(app, async request => {
+    ensurePcAdminUser(request)
+    const scope = await getAdminDataScope(app, request)
+    const { id } = request.params as { id?: string }
+    await ensureAdminStoreScope(app, request, scope, { actionCode: 'stores.view', targetType: 'city', targetId: id ?? '', storeId: null, organizationId: id ?? null })
+  })
+  app.get('/v1/stores', { preHandler: [app.authenticate] }, async (request) => {
+    ensurePcAdminUser(request)
+    const query = listStoresQuerySchema.parse(request.query)
+    const scope = await getAdminDataScope(app, request)
+    const where = applyStoreDataScope(buildStoreWhere(query), scope)
+    return listStoreDirectory(app, query, where)
+  })
+
+  registerOwnerOptions(app, ensurePcAdminUser)
+
+  app.get('/v1/stores/configuration-options', { preHandler: [app.authenticate] }, async (request) => {
+    ensurePcAdminUser(request)
+    await getAdminDataScope(app, request)
+    return storeConfigurationOptions(app, {})
+  })
+
+  app.post('/v1/stores', { preHandler: [app.authenticate] }, async (request) => {
+    ensurePcAdminUser(request)
+    const body = storeCreationSchema.parse(request.body)
+    const storeId = body.id || (await generateUniqueStoreId(app))
+    const scope = await getAdminDataScope(app, request)
+    await ensureCityExists(app, body.cityId)
+    const ownerPartnerId = await validateStoreOwnerOrThrow(app.prisma, body.storeType, body.ownerPartnerId)
+    await ensureAdminStoreScope(app, request, scope, {
+      actionCode: 'stores.view',
+      targetType: 'store',
+      targetId: storeId,
+      storeId,
+      organizationId: body.cityId
+    })
+
+    return createStore(app, storeId, request.user.sub, body, ownerPartnerId)
   })
 
   app.post('/v1/stores/:id/images/upload', { preHandler: [app.authenticate] }, async (request) => {
@@ -844,27 +1021,7 @@ export async function registerAdminStoreRoutes(app: FastifyInstance) {
       storeId: store.id,
       organizationId: store.cityId
     })
-    const uploaded = await persistMultipartUpload(app, request, `store-${id}`, {
-      mediaOnly: true,
-      imageOnly: true,
-      maxBytes: 20 * 1024 * 1024,
-      mediaDescriptor: { domain: 'stores', entityId: id, purpose, visibility: 'public' }
-    })
-    try {
-      const updated = await app.prisma.$transaction(async tx => {
-        await tx.$queryRaw`SELECT \`id\` FROM \`Store\` WHERE \`id\` = ${id} FOR UPDATE`
-        const current = await tx.store.findUniqueOrThrow({ where: { id }, include: storeInclude })
-        const currentImages = normalizeJsonStringArray(current.images)
-        const nextImages = purpose === 'cover' ? [uploaded.url, ...currentImages.filter(item => item !== uploaded.url)] : [...currentImages, uploaded.url]
-        const saved = await tx.store.update({ where: { id }, data: { images: toJsonInput(nextImages) }, include: storeInclude })
-        await syncStoreImageReferences(tx, id, nextImages)
-        return saved
-      })
-      return success({ assetId: uploaded.id, url: uploaded.url, store: toStorePayload(updated) })
-    } catch (error) {
-      try { await uploaded.cleanup?.() } catch (cleanupError) { throw new AggregateError([error, cleanupError], '门店图片业务保存失败且 OSS 补偿清理失败') }
-      throw error
-    }
+    return uploadStoreImage(app, request, id, purpose, { id, cityId: store.cityId })
   })
 
   app.get('/v1/stores/:id', { preHandler: [app.authenticate] }, async (request) => {
@@ -908,7 +1065,7 @@ export async function registerAdminStoreRoutes(app: FastifyInstance) {
     }
     const nextStoreType = body.storeType ?? previous.storeType
     const nextOwnerPartnerId = body.ownerPartnerId !== undefined ? body.ownerPartnerId : previous.ownerPartnerId
-    const ownerPartnerId = await validateStoreOwnerOrThrow(app, nextStoreType, nextOwnerPartnerId)
+    const ownerPartnerId = await validateStoreOwnerOrThrow(app.prisma, nextStoreType, nextOwnerPartnerId)
 
     const updated = await app.prisma.$transaction(async (tx) => {
       const next = await tx.store.update({
@@ -972,51 +1129,7 @@ export async function registerAdminStoreRoutes(app: FastifyInstance) {
     })
     const parsed = updateStoreConfigurationSchema.safeParse(request.body)
     if (!parsed.success) throw createHttpError(400, '门店配置无效，看车容量需为1至50的整数')
-    const body = parsed.data
-
-    const updated = await app.prisma.$transaction(async (tx) => {
-      if (body.mallViewingCapacity !== undefined) {
-        await acquireTransactionLock(tx, `mall-viewing:${id}`)
-        const appointments = await tx.vehicleViewingAppointment.findMany({ where: { storeId: id, status: { in: ['requested', 'confirmed'] }, endsAt: { gt: new Date() } }, select: { startsAt: true, endsAt: true } })
-        const events = appointments.flatMap(item => [{ time: item.startsAt.getTime(), delta: 1 }, { time: item.endsAt.getTime(), delta: -1 }]).sort((left, right) => left.time - right.time || left.delta - right.delta)
-        let occupied = 0
-        for (const event of events) {
-          occupied += event.delta
-          if (occupied > body.mallViewingCapacity) throw createHttpError(409, '看车容量不能低于已有有效预约的同时占用数量，请先协调预约')
-        }
-      }
-      const next = await tx.store.update({
-        where: { id },
-        data: {
-          ...(body.serviceCapabilities !== undefined ? { serviceCapabilities: toJsonInput(body.serviceCapabilities) } : {}),
-          ...(body.notificationReceivers !== undefined ? { notificationReceivers: toJsonInput(body.notificationReceivers) } : {}),
-          ...(body.defaultAssignees !== undefined ? { defaultAssignees: toJsonInput(body.defaultAssignees) } : {}),
-          ...(body.mallViewingCapacity !== undefined ? { mallViewingCapacity: body.mallViewingCapacity } : {})
-        },
-        include: storeInclude
-      })
-
-      await tx.storeOperationLog.create({
-        data: {
-          storeId: id,
-          action: 'update_configuration',
-          operatorId: request.user.sub,
-          reason: body.reason || 'configuration updated',
-          before: toJsonInput(toStoreAuditSnapshot(previous)),
-          after: toJsonInput(toStoreAuditSnapshot(next))
-        }
-      })
-
-      return tx.store.findUniqueOrThrow({
-        where: { id },
-        include: storeInclude
-      })
-    })
-
-    return success({
-      ...toStorePayload(updated),
-      updatedAt: toIsoString(updated.updatedAt)
-    })
+    return saveStoreConfiguration(app, id, request.user.sub, parsed.data, { id, cityId: previous.cityId })
   })
 
   app.patch('/v1/stores/:id/status', { preHandler: [app.authenticate] }, async (request) => {
@@ -1032,8 +1145,16 @@ export async function registerAdminStoreRoutes(app: FastifyInstance) {
       organizationId: previous.cityId
     })
     const body = updateStoreStatusSchema.parse(request.body)
+    return updateStoreStatus(app, id, request.user.sub, body, applyStoreDataScope({}, scope))
+  })
+}
 
+async function updateStoreStatus(app: FastifyInstance, id: string, actorId: string, body: z.infer<typeof updateStoreStatusSchema> & { previousStatus?: string }, scope: Prisma.StoreWhereInput) {
     const updated = await app.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM Store WHERE id = ${id} FOR UPDATE`
+      const previous = await tx.store.findFirst({ where: { AND: [{ id }, scope] }, include: storeInclude })
+      if (!previous) throw createHttpError(404, '未找到可维护的门店')
+      if (body.previousStatus !== undefined && (previous.status !== body.previousStatus || previous.status === body.status)) throw createHttpError(409, '门店状态已更新，请刷新后办理')
       const next = await tx.store.update({
         where: { id },
         data: { status: body.status },
@@ -1044,7 +1165,7 @@ export async function registerAdminStoreRoutes(app: FastifyInstance) {
         data: {
           storeId: id,
           action: 'update_status',
-          operatorId: request.user.sub,
+          operatorId: actorId,
           reason: body.reason,
           before: toJsonInput(toStoreAuditSnapshot(previous)),
           after: toJsonInput(toStoreAuditSnapshot(next))
@@ -1061,5 +1182,4 @@ export async function registerAdminStoreRoutes(app: FastifyInstance) {
       ...toStorePayload(updated),
       updatedAt: toIsoString(updated.updatedAt)
     })
-  })
 }

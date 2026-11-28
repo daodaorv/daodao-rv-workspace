@@ -313,6 +313,7 @@ export function createAdminTourBookingRefund(data: CreateAdminTourBookingRefundP
     {
       method: 'POST',
       body: JSON.stringify({
+        requestKey: input?.requestKey || crypto.randomUUID(),
         amount: normalizePositiveNumberBody(input?.amount, 'amount'),
         reason: normalizeRequiredStringParam(input?.reason, 'reason')
       })
@@ -354,4 +355,8 @@ export function updateAdminTourBookingStatus(data: UpdateAdminTourBookingStatusP
       })
     }
   )
+}
+
+export function queryAdminTourRefund(refundNo: string) {
+  return request<AdminTourBookingRefundPayload>(`/admin/v1/tours/refunds/${encodeRequiredPathParam(refundNo, 'refundNo')}/query`, { method: 'POST' })
 }

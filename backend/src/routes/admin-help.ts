@@ -1,3 +1,5 @@
+import { authorizeOpsContent } from './ops-content-permissions.js'
+import type { FastifyRequest } from 'fastify'
 import { richContentSchema, normalizeRichContent } from '../lib/rich-content.js'
 import type { FastifyInstance } from 'fastify'
 import type { Prisma } from '@prisma/client'
@@ -393,9 +395,9 @@ async function writeHelpAuditLog(
     metadata: input.metadata === undefined ? undefined : input.metadata as Prisma.InputJsonValue
   })
 }
-export async function registerAdminHelpRoutes(app: FastifyInstance) {
+function registerHelpContent(app: FastifyInstance, authorize: (request: FastifyRequest, action: string) => void | Promise<void>) {
   app.post('/v1/help/articles/:id/assets/upload', { preHandler: [app.authenticate] }, async (request, reply) => {
-    ensurePcAdminUser(request)
+    await authorize(request, 'content.help_articles.manage')
     const { id } = z.object({ id: z.string().trim().min(1) }).parse(request.params)
     const query = z.object({ purpose: z.enum(['gallery', 'video']).default('gallery') }).parse(request.query)
     const article = await app.prisma.helpArticle.findUnique({ where: { id }, select: { id: true } })
@@ -413,7 +415,7 @@ export async function registerAdminHelpRoutes(app: FastifyInstance) {
     return success({ assetId: uploaded.id, url: uploaded.url, purpose: query.purpose })
   })
   app.get('/v1/help/categories', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+    await authorize(request, 'content.help_articles.manage')
     const query = listCategoriesQuerySchema.parse(request.query)
     const where = {
       ...(query.status === 'active' ? { active: true } : {}),
@@ -446,7 +448,7 @@ export async function registerAdminHelpRoutes(app: FastifyInstance) {
   })
 
   app.patch('/v1/help/categories/:id', { preHandler: [app.authenticate] }, async (request, reply) => {
-    ensurePcAdminUser(request)
+    await authorize(request, 'content.help_articles.manage')
     const { id } = request.params as { id: string }
     const body = updateCategorySchema.parse(request.body)
     const existing = await app.prisma.helpCategory.findUnique({ where: { id } })
@@ -478,7 +480,7 @@ export async function registerAdminHelpRoutes(app: FastifyInstance) {
   })
 
   app.post('/v1/help/articles', { preHandler: [app.authenticate] }, async (request, reply) => {
-    ensurePcAdminUser(request)
+    await authorize(request, 'content.help_articles.manage')
     const body = createArticleSchema.parse(request.body)
     const existingCategory = await app.prisma.helpCategory.findUnique({
       where: { id: body.categoryId },
@@ -517,7 +519,7 @@ export async function registerAdminHelpRoutes(app: FastifyInstance) {
     return success(toArticlePayload(article))
   })
   app.get('/v1/help/articles', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+    await authorize(request, 'content.help_articles.manage')
     const query = listArticlesQuerySchema.parse(request.query)
     const skip = (query.page - 1) * query.pageSize
     const where = {
@@ -557,7 +559,7 @@ export async function registerAdminHelpRoutes(app: FastifyInstance) {
   })
 
   app.get('/v1/help/articles/:id', { preHandler: [app.authenticate] }, async (request, reply) => {
-    ensurePcAdminUser(request)
+    await authorize(request, 'content.help_articles.manage')
     const { id } = request.params as { id: string }
     const article = await app.prisma.helpArticle.findUnique({
       where: { id },
@@ -572,7 +574,7 @@ export async function registerAdminHelpRoutes(app: FastifyInstance) {
   })
 
   app.patch('/v1/help/articles/:id', { preHandler: [app.authenticate] }, async (request, reply) => {
-    ensurePcAdminUser(request)
+    await authorize(request, 'content.help_articles.manage')
     const { id } = request.params as { id: string }
     const body = updateArticleSchema.parse(request.body)
     const existing = await app.prisma.helpArticle.findUnique({
@@ -611,7 +613,7 @@ export async function registerAdminHelpRoutes(app: FastifyInstance) {
   })
 
   app.delete('/v1/help/articles/:id', { preHandler: [app.authenticate] }, async (request, reply) => {
-    ensurePcAdminUser(request)
+    await authorize(request, 'content.help_articles.manage')
     const { id } = request.params as { id: string }
     const existing = await app.prisma.helpArticle.findUnique({ where: { id }, include: { category: true } })
 
@@ -631,7 +633,7 @@ export async function registerAdminHelpRoutes(app: FastifyInstance) {
   })
 
   app.get('/v1/help/agreements', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+    await authorize(request, 'content.help_articles.manage')
     const query = listAgreementsQuerySchema.parse(request.query)
     const skip = (query.page - 1) * query.pageSize
     const where = {
@@ -669,6 +671,14 @@ export async function registerAdminHelpRoutes(app: FastifyInstance) {
     })
   })
 
+}
+
+export function registerOpsHelpRoutes(app: FastifyInstance) {
+  registerHelpContent(app, (request, action) => authorizeOpsContent(app, request, action))
+}
+
+export async function registerAdminHelpRoutes(app: FastifyInstance) {
+  registerHelpContent(app, request => ensurePcAdminUser(request))
   for (const method of ['POST', 'PATCH'] as const) {
     app.route({method,url:method==='POST'?'/v1/help/agreements':'/v1/help/agreements/:id',preHandler:[app.authenticate],handler:async(request,reply)=>{
       ensurePcAdminUser(request)

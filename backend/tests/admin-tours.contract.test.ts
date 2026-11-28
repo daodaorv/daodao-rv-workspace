@@ -1,4 +1,9 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { applyWalletTourBookingPayment } from '../src/services/wallet-service.js'
+import { creditWalletFunding, FUNDING_TYPES } from '../src/services/wallet-funding-service.js'
+import { createFinancialPosting } from '../src/services/financial-posting-service.js'
+import * as gateway from '../src/services/online-payment-gateway.js'
+import { settleTourRefund } from '../src/services/tour-refund-service.js'
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
 
@@ -99,8 +104,8 @@ async function cleanupAdminTourOperationArtifacts() {
 
 async function seedPaidTourBooking() {
   await cleanupAdminTourOperationArtifacts()
-  const customer = await prisma.account.findFirstOrThrow({
-    where: { userType: 'customer' },
+  const customer = await prisma.account.findUniqueOrThrow({
+    where: { phone: '13800000000' },
     select: { id: true }
   })
 
@@ -160,10 +165,62 @@ afterEach(async () => {
 
 afterAll(async () => {
   await resetTourFixture()
+  const accounts = await prisma.account.findMany({ where: { phone: { in: ['13890008761', '13890008762', '13890008763'] } }, select: { id: true } })
+  const accountId = { in: accounts.map(row => row.id) }
+  await prisma.inviteRewardRecovery.deleteMany({ where: { rewardLedger: { invitedAccountId: accountId } } })
+  await prisma.inviteRewardLedger.deleteMany({ where: { invitedAccountId: accountId } })
+  await prisma.financialPostingLedger.deleteMany({ where: { accountId } })
+  await prisma.walletTransaction.deleteMany({ where: { accountId } })
+  await prisma.walletFundingMovement.deleteMany({ where: { accountId } })
+  await prisma.walletFundingLot.deleteMany({ where: { accountId } })
+  await prisma.account.deleteMany({ where: { id: accountId } })
   await app.close()
 })
 
 describe('admin tours contract', () => {
+  it('微信旅游目录按平台员工实时权限读取，撤权后旧凭证不能维护团期', async () => {
+    const role = { id: 1, code: 'pc_admin', name: '平台管理员', type: 'admin' }
+    const staff = await prisma.account.create({ data: { phone: '13908664398', nickname: '旅游测试', passwordHash: 'disabled', userType: 'mobile_admin', roles: [role] } })
+    try {
+      const token = app.jwt.sign({ sub: staff.id, phone: staff.phone, userType: 'mobile_admin', roles: [role] })
+      const headers = { authorization: 'Bearer ' + token }
+      for (const path of ['/v1/tours?status=all', '/v1/tours/' + TOUR_ID, '/v1/tours/bookings']) {
+        const pc = await app.inject({ url: '/api/admin' + path, headers: { authorization: 'Bearer ' + adminToken } })
+        const mobile = await app.inject({ url: '/api/ops' + path, headers })
+        expect(pc.statusCode).toBe(200)
+        expect(mobile.statusCode, mobile.body).toBe(200)
+        expect(mobile.json().data).toEqual(pc.json().data)
+      }
+      await seedPaidTourBooking()
+      const create = await app.inject({ method: 'POST', url: '/api/ops/v1/tours/bookings/' + REFUND_BOOKING_ORDER_NO + '/refunds', headers, payload: { amount: 1, reason: '测试原付款凭证', requestKey: 'ops-tour-refund-1' } })
+      expect(create.statusCode).toBe(200)
+      const refundUrl = '/api/ops/v1/tours/refunds/' + create.json().data.refundNo + '/review'
+      const missingProof = await app.inject({ method: 'PATCH', url: refundUrl, headers, payload: { action: 'approve' } })
+      expect(missingProof.statusCode).toBe(409)
+      expect(missingProof.json().message).toContain('原钱包扣款')
+      const publicDetail = '/api/v1/tours/bookings/' + REFUND_BOOKING_ORDER_NO
+      expect((await app.inject({ url: publicDetail, headers })).statusCode).toBe(404)
+      const ownerToken = await login('13800000000')
+      const own = await app.inject({ url: publicDetail, headers: { authorization: 'Bearer ' + ownerToken } })
+      expect(own.statusCode, own.body).toBe(200)
+      expect(own.json().data.refunds).toMatchObject([{ refundNo: create.json().data.refundNo, amount: 1, statusText: '待审核' }])
+      const batchUrl = '/api/ops/v1/tours/batches/' + BATCH_ID
+      const calendar = await app.inject({ method: 'PUT', url: batchUrl + '/calendar', headers, payload: { items: [{ date: '2026-12-01', adultPrice: 99, childPrice: 45, stock: 10 }] } })
+      expect(calendar.statusCode, calendar.body).toBe(200)
+      const dates = await app.inject({ url: batchUrl + '/calendar?startDate=2026-12-01&endDate=2026-12-01', headers })
+      expect(dates.json().data.items).toMatchObject([{ date: '2026-12-01', adultPrice: 99, stock: 10 }])
+      expect((await app.inject({ method: 'PATCH', url: batchUrl, headers, payload: { status: 'confirmed' } })).statusCode).toBe(200)
+      const advance = () => app.inject({ method: 'PATCH', url: '/api/ops/v1/tours/bookings/' + REFUND_BOOKING_ORDER_NO + '/status', headers, payload: { status: 'confirmed' } })
+      const results = await Promise.all([advance(), advance()])
+      expect(results.map(result => result.statusCode).sort()).toEqual([200, 409])
+      expect(await prisma.adminAuditLog.count({ where: { action: 'tour.booking.status.update', actorId: staff.id } })).toBe(1)
+      await prisma.account.update({ where: { id: staff.id }, data: { roles: [] } })
+      expect((await app.inject({ method: 'PATCH', url: refundUrl, headers, payload: { action: 'reject' } })).statusCode).toBe(403)
+      expect((await app.inject({ url: '/api/ops/v1/tours/bookings', headers })).statusCode).toBe(403)
+      expect((await app.inject({ method: 'PATCH', url: '/api/ops/v1/tours/batches/' + BATCH_ID, headers, payload: { status: 'confirmed' } })).statusCode).toBe(403)
+    } finally { await prisma.account.delete({ where: { id: staff.id } }) }
+  })
+
   it('rejects video uploads to tour image fields before OSS persistence', async () => {
     const response = await app.inject({
       method: 'POST', url: `/api/admin/v1/tours/${TOUR_ID}/images/upload`,
@@ -461,6 +518,61 @@ describe('admin tours contract', () => {
     })
   })
 
+  it('reserves against the successful payment, rejects differing replays and restores the original wallet lots once', async () => {
+    const booking = await seedPaidTourBooking()
+    const account = await prisma.account.create({ data: { phone: '13890008761', roles: [], nickname: '旅游退款核验', userType: 'customer', passwordHash: 'unused' } })
+    const payment = await prisma.tourBookingPayment.findUniqueOrThrow({ where: { paymentNo: REFUND_PAYMENT_NO } })
+    const lots = await prisma.$transaction(async tx => {
+      await tx.tourBooking.update({ where: { id: booking.id }, data: { accountId: account.id, actualAmount: 1000 } })
+      const first = await creditWalletFunding(tx, { accountId: account.id, amount: 600, sourceType: 'test', sourceId: account.id, fundingType: FUNDING_TYPES.PRINCIPAL, description: '测试本金' })
+      const second = await creditWalletFunding(tx, { accountId: account.id, amount: 400, sourceType: 'test', sourceId: account.id, fundingType: FUNDING_TYPES.COMMISSION, description: '测试分润' })
+      const receipt = await applyWalletTourBookingPayment(tx, { accountId: account.id, bookingId: booking.id, orderNo: booking.orderNo, amount: 1000 })
+      await tx.tourBookingPayment.update({ where: { id: payment.id }, data: { amount: 1000, paymentParams: { walletTransactionId: receipt.walletTransactionId, allocations: receipt.allocations } } })
+      return [first.id, second.id]
+    })
+    const headers = { authorization: 'Bearer ' + adminToken }
+    const apply = (amount: number, requestKey: string) => app.inject({ method: 'POST', url: '/api/admin/v1/tours/bookings/' + booking.orderNo + '/refunds', headers, payload: { amount, requestKey, reason: '原路退回' } })
+    const [first, next] = await Promise.all([apply(7, 'tour-replay-wallet1'), apply(7, 'tour-replay-wallet2')])
+    expect([first.statusCode, next.statusCode].sort()).toEqual([200, 400])
+    const key = first.statusCode === 200 ? 'tour-replay-wallet1' : 'tour-replay-wallet2'
+    const refundNo = (first.statusCode === 200 ? first : next).json().data.refundNo
+    expect((await apply(7, key)).json().data.refundNo).toBe(refundNo)
+    expect((await apply(6, key)).statusCode).toBe(409)
+    const review = () => app.inject({ method: 'PATCH', url: '/api/admin/v1/tours/refunds/' + refundNo + '/review', headers, payload: { action: 'approve' } })
+    expect((await review()).json().data.status).toBe('succeeded')
+    expect((await review()).json().data.status).toBe('succeeded')
+    expect(await prisma.account.findUnique({ where: { id: account.id } })).toMatchObject({ balance: 700 })
+    expect(await prisma.walletFundingLot.findUnique({ where: { id: lots[0] } })).toMatchObject({ remainingAmount: 600, refundableAmount: 600 })
+    expect(await prisma.walletFundingLot.findUnique({ where: { id: lots[1] } })).toMatchObject({ remainingAmount: 100, withdrawableAmount: 100 })
+    expect(await prisma.walletTransaction.count({ where: { accountId: account.id, relatedType: 'tour_refund' } })).toBe(1)
+  })
+
+  it('settles only a matching confirmed channel refund and handles repeated channel notifications', async () => {
+    const original = await seedPaidTourBooking()
+    const customer = await prisma.account.create({ data: { phone: '13890008762', roles: [], nickname: '旅游渠道退款游客', userType: 'customer', passwordHash: 'unused' } })
+    const inviter = await prisma.account.create({ data: { phone: '13890008763', roles: [], nickname: '旅游邀请人', userType: 'customer', passwordHash: 'unused' } })
+    const booking = await prisma.tourBooking.update({ where: { id: original.id }, data: { accountId: customer.id } })
+    const ledger = await prisma.inviteRewardLedger.create({ data: { inviterAccountId: inviter.id, invitedAccountId: customer.id, rewardAmount: 10000, rewardStatus: 'granted', rewardSource: 'first_order_completed', rewardType: 'cash', orderId: booking.id, orderNo: booking.orderNo, settledAt: new Date() } })
+    const payment = await prisma.tourBookingPayment.update({ where: { paymentNo: REFUND_PAYMENT_NO }, data: { paymentMethod: 'wechat', paymentParams: { mode: 'online', transactionId: 'tour-receipt-fixture' } } })
+    await prisma.$transaction(tx => createFinancialPosting(tx, { postingType: 'online_payment', direction: 'inbound', amount: payment.amount, accountId: booking.accountId, orderNo: booking.orderNo, relatedType: 'tour_payment', relatedId: payment.id, channel: 'wechat', channelTransactionNo: 'tour-receipt-fixture', idempotencyKey: 'online_payment:wechat:tour-receipt-fixture', description: '隔离渠道凭证' }))
+    const send = vi.spyOn(gateway, 'submitOnlineRefund').mockResolvedValue({ provider: 'wechat', channelRefundNo: 'refund-fixture', status: 'PROCESSING' })
+    try {
+      const headers = { authorization: 'Bearer ' + adminToken }
+      const created = await app.inject({ method: 'POST', url: '/api/admin/v1/tours/bookings/' + booking.orderNo + '/refunds', headers, payload: { amount: 5, requestKey: 'tour-replay-channel', reason: '模拟渠道退款' } })
+      const refundNo = created.json().data.refundNo
+      const reviewed = await app.inject({ method: 'PATCH', url: '/api/admin/v1/tours/refunds/' + refundNo + '/review', headers, payload: { action: 'approve' } })
+      expect(reviewed.json().data.status).toBe('processing')
+      expect(await prisma.inviteRewardRecovery.count({ where: { rewardLedgerId: ledger.id } })).toBe(0)
+      expect(send).toHaveBeenCalledWith(expect.objectContaining({ refundNo, paymentNo: payment.paymentNo, amount: 500, totalAmount: payment.amount }))
+      const notice = { provider: 'wechat' as const, refundNo, paymentNo: payment.paymentNo, channelRefundNo: 'refund-fixture', amount: 500, totalAmount: payment.amount, status: 'SUCCESS' as const }
+      await expect(settleTourRefund({ ...notice, amount: 501 })).rejects.toThrow('不匹配')
+      await expect(settleTourRefund(notice)).resolves.toMatchObject({ status: 'succeeded' })
+      await expect(settleTourRefund(notice)).resolves.toMatchObject({ status: 'succeeded' })
+      expect(await prisma.financialPostingLedger.count({ where: { relatedType: 'tour_refund', channelTransactionNo: 'refund-fixture' } })).toBe(1)
+      expect(await prisma.inviteRewardRecovery.findMany({ where: { rewardLedgerId: ledger.id } })).toMatchObject([{ orderType: 'tour', refundReference: refundNo, refundAmountCents: 500, recoverableAmountCents: 4 }])
+    } finally { send.mockRestore() }
+  })
+
   it('creates and reviews tour booking refunds for paid orders', async () => {
     await seedPaidTourBooking()
 
@@ -470,6 +582,7 @@ describe('admin tours contract', () => {
       headers: { authorization: `Bearer ${adminToken}` },
       payload: {
         amount: 500,
+        requestKey: 'admin-tour-refund-contract',
         reason: '游客行程变更申请退款'
       }
     })

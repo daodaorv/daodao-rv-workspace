@@ -8,6 +8,7 @@
       <view class="status-badge" :class="vehicle.status">{{ vehicle.statusText }}</view>
     </view>
 
+    <HostingCostAuthorization v-if="vehicleId" :vehicle-id="vehicleId" />
     <view class="data-section">
       <view class="data-item">
         <text class="data-label">今日收益</text>
@@ -43,6 +44,7 @@
 
 <script setup lang="ts">
 import { ref } from 'vue';
+import HostingCostAuthorization from './HostingCostAuthorization.vue';
 import { onLoad } from '@dcloudio/uni-app';
 import { logger } from '@/utils/logger';
 import { getVehicleDetail } from '@/api/hosting';

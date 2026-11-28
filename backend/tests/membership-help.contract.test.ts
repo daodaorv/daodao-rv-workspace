@@ -116,9 +116,9 @@ describe('membership and help contract', () => {
     expect(refreshedResponse.json()).toMatchObject({
       code: 0,
       data: {
-        tagName: 'PLUS会员',
+        tagName: '普通会员',
         autoRenew: true,
-        status: 'ACTIVE'
+        status: 'EXPIRED'
       }
     })
 
@@ -136,6 +136,7 @@ describe('membership and help contract', () => {
   })
 
   it('creates membership purchase and renewal orders through real backend endpoints', async () => {
+    const before = await prisma.account.update({ where: { id: customerId }, data: { balance: { increment: 19800 } } })
     const purchaseResponse = await app.inject({
       method: 'POST',
       url: '/api/v1/membership/purchase',
@@ -161,6 +162,7 @@ describe('membership and help contract', () => {
     })
 
     const purchasedAccount = await prisma.account.findUniqueOrThrow({ where: { id: customerId } })
+    expect(purchasedAccount.balance).toBe(before.balance - 9900)
     expect(purchasedAccount.memberTagName).toBe('PLUS会员')
     expect(purchasedAccount.memberAutoRenew).toBe(true)
     expect(purchasedAccount.memberPackageId).toBe('plus_yearly')
@@ -192,6 +194,7 @@ describe('membership and help contract', () => {
     })
 
     const renewedAccount = await prisma.account.findUniqueOrThrow({ where: { id: customerId } })
+    expect(renewedAccount.balance).toBe(before.balance - 19800)
     expect(renewedAccount.memberEndsAt?.getTime()).toBeGreaterThan(currentEndAt.getTime())
     expect(renewedAccount.memberAutoRenew).toBe(false)
   })

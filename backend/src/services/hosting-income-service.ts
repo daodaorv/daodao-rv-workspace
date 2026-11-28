@@ -360,7 +360,7 @@ function buildHostingIncomeMetrics(orders: HostingIncomeOrderRecord[]) {
   }
 }
 
-function calculateHostingNetIncome(order: Pick<HostingIncomeOrderRecord, 'actualAmount' | 'commissionFeeSnapshot'>) {
+export function calculateHostingNetIncome(order: Pick<HostingIncomeOrderRecord, 'actualAmount' | 'commissionFeeSnapshot'>) {
   const snapshot: unknown = order.commissionFeeSnapshot
   if (!Array.isArray(snapshot) || snapshot.length === 0) return order.actualAmount
   const excluded = snapshot.reduce<number>((sum, item: unknown) => {

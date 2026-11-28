@@ -1,13 +1,51 @@
-<template><view class="page"><button :loading="loading" @tap="load(1)">刷新看车任务</button><text v-if="error">{{ error }}</text><text v-if="!loading&&!items.length">暂无分配给本人的看车预约</text><view v-for="item in items" :key="item.id" class="card"><text>{{ labels[item.status]||item.status }}</text><text>{{ time(item.startsAt) }} 至 {{ time(item.endsAt) }}</text><button v-if="item.status==='confirmed'" @tap="selected=item;reason=''">登记看车结果</button><view v-if="selected?.id===item.id"><picker :range="['已完成看车','未到店']" @change="status=Number($event.detail.value)===0?'completed':'no_show'"><view>结果：{{ status==='completed'?'已完成看车':'未到店' }}</view></picker><textarea v-model="reason" maxlength="300" placeholder="填写现场核验说明"/><button :loading="saving" :disabled="saving" @tap="save">确认提交</button></view></view><button v-if="items.length<total" :loading="loading" @tap="load(page+1)">加载更多</button></view></template>
+<template>
+  <view class="screen"><picker :range="filters" range-key="label" @change="changeFilter"><view>预约状态：{{ filters[filter].label }}</view></picker>
+    <button :disabled="busy" @tap="load(1)">刷新预约</button><view v-if="error">{{ error }}</view>
+    <view v-if="!busy && !error && !rows.length">暂无看车预约</view>
+    <view v-for="row in rows" :key="row.id" class="card"><view>{{ time(row.startsAt) }} 至 {{ time(row.endsAt) }}</view><view>{{ labels[row.status] || '待核对' }} · {{ row.id }}</view>
+      <button v-if="['requested','confirmed'].includes(row.status)" size="mini" :disabled="busy" @tap="edit(row)">办理预约</button>
+      <template v-if="selected === row.id"><input v-model.trim="reason" maxlength="300" placeholder="请填写办理说明" />
+        <button v-if="row.status === 'requested'" size="mini" :disabled="busy || !reason" @tap="submit(row,'confirm')">确认看车</button>
+        <button size="mini" :disabled="busy" @tap="loadSlots(row)">查询改期时段</button>
+        <picker v-if="slots.length" :range="slots" range-key="label" @change="slot = slots[Number($event.detail.value)]"><view>{{ slot?.label || '选择新时段' }}</view></picker>
+        <button v-if="slot" size="mini" :disabled="busy || !reason" @tap="submit(row,'reschedule')">改期并重新确认</button>
+        <template v-if="row.status === 'confirmed'"><button size="mini" :disabled="busy || !reason" @tap="submit(row,'result','completed')">登记已到店</button><button size="mini" :disabled="busy || !reason" @tap="submit(row,'result','no_show')">登记未到店</button></template>
+        <button size="mini" :disabled="busy || !reason" @tap="submit(row,'cancel')">取消预约</button>
+      </template>
+    </view><button v-if="page * 20 < total" :disabled="busy" @tap="load(page + 1)">更多预约</button>
+  </view>
+</template>
 <script setup>
 import { ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
-import { fetchMallAppointments,recordMallViewingResult } from '@/utils/api'
-const items=ref([]),total=ref(0),page=ref(1),loading=ref(false),saving=ref(false),error=ref(''),selected=ref(null),reason=ref(''),status=ref('completed')
-const labels={requested:'待门店确认',confirmed:'待接待',completed:'已完成看车',no_show:'未到店',cancelled:'已取消'}
-const time=value=>new Date(Date.parse(value)+8*3600000).toISOString().slice(0,16).replace('T',' ')
-async function load(next=1){if(loading.value)return;loading.value=true;error.value='';try{const response=await fetchMallAppointments(next);const data=response.data??response;items.value=next===1?data.items:[...items.value,...data.items];total.value=data.total;page.value=next}catch(e){error.value=e.message||'看车任务加载失败'}finally{loading.value=false}}
-async function save(){if(saving.value||!selected.value)return;if(!reason.value.trim()){uni.showToast({title:'请填写核验说明',icon:'none'});return}saving.value=true;try{await recordMallViewingResult(selected.value.id,{status:status.value,reason:reason.value.trim(),expectedVersion:selected.value.updatedAt});selected.value=null;uni.showToast({title:'结果已保存',icon:'success'});await load(1)}catch(e){uni.showToast({title:e.message||'提交失败，请刷新重试',icon:'none'})}finally{saving.value=false}}
-onShow(()=>void load(1))
+import { getSessionAccountId, request } from '../../utils/api.js'
+const labels = { requested:'待确认', confirmed:'已确认', completed:'已到店', no_show:'未到店', cancelled:'已取消' }
+const filters = [{ value:'', label:'全部' }, ...Object.entries(labels).map(([value,label]) => ({value,label}))]
+const base = '/ops/v1/mall/viewing-appointments'
+const rows = ref([]), filter = ref(0), total = ref(0), page = ref(0), error = ref(''), busy = ref(false)
+const selected = ref(''), slots = ref([]), slot = ref(null), reason = ref('')
+let version = 0
+function time(value) { return new Date(value).toLocaleString('zh-CN', { hour12:false }) }
+async function run(work) {
+  const current = ++version, actor = getSessionAccountId(), active = () => current === version && actor === getSessionAccountId()
+  busy.value = true; error.value = ''
+  try { await work(active) } catch (e) { if (active()) error.value = e.message || '预约操作失败' } finally { if (version === current) busy.value = false }
+}
+function edit(row) { selected.value = row.id; slots.value = []; slot.value = null; reason.value = '' }
+function load(n) {
+  selected.value = ''; if (n === 1) { rows.value = []; total.value = 0 }
+  return run(async active => { const status = filters[filter.value].value; const result = await request(base, { data:{ page:n, pageSize:20, ...(status ? {status} : {}) } }); if (active()) { rows.value = [...rows.value,...result.items]; page.value = n; total.value = result.total } })
+}
+function changeFilter(e) { filter.value = Number(e.detail.value); return load(1) }
+function loadSlots(row) { return run(async active => {
+  const result = await request(`/v1/mall/listings/${encodeURIComponent(row.listingId)}/viewing-slots`)
+  if (active()) { slot.value = null; slots.value = result.items.filter(item => item.remaining > 0 || item.id === row.slotId).map(item => ({ id:item.id, label:`${time(item.startsAt)} · 剩余${item.remaining}位` })); if (!slots.value.length) error.value = '暂无可改期时段' }
+}) }
+function submit(row, action, status) { return run(async active => {
+  const title = { confirm:'确认看车', reschedule:'确认改期', result:labels[status], cancel:'取消预约' }[action]
+  const ok = await new Promise(resolve => uni.showModal({title,content:reason.value,success:r=>resolve(r.confirm),fail:()=>resolve(false)}))
+  if (!ok || !active()) return
+  await request(`${base}/${encodeURIComponent(row.id)}/${action}`, { method:'POST', data:{ expectedVersion:row.updatedAt, reason:reason.value, ...(status ? {status} : {}), ...(action === 'reschedule' ? {slotId:slot.value.id} : {}) } }); if (active()) await load(1)
+}) }
+onShow(() => load(1))
 </script>
-<style scoped>.page{padding:24rpx}.card{padding:24rpx;margin:20rpx 0;background:white;border-radius:16rpx}.card text{display:block;margin:12rpx 0}textarea{width:100%;padding:12rpx;box-sizing:border-box;background:#f5f5f5}</style>

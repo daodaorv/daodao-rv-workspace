@@ -8,7 +8,7 @@ import {
   getDefaultHBuilderXCandidates,
   getDefaultWechatCliCandidates,
   resolveWindowsToolPath
-} from '../mobile-admin/scripts/toolchain-smoke.lib.mjs'
+} from './toolchain-smoke.lib.mjs'
 
 const checks = []
 const root = path.resolve(fileURLToPath(new URL('..', import.meta.url)))

@@ -33,6 +33,30 @@ export async function assertRentalPrimaryPaymentAllowed(tx: Prisma.TransactionCl
   return order
 }
 
+export function isRentalVehicleChange(snapshot: unknown): boolean {
+  return Boolean(snapshot && typeof snapshot === 'object' && 'vehicleSwap' in snapshot && snapshot.vehicleSwap)
+}
+
+export async function rentalPaidNetAmount(tx: Prisma.TransactionClient, orderId: string) {
+  const paid = await tx.payment.aggregate({ where: { orderId, status: 'success' }, _sum: { amount: true } })
+  const refunded = await tx.paymentRefund.aggregate({ where: { orderId, status: 'succeeded' }, _sum: { amount: true } })
+  return (paid._sum.amount ?? 0) - (refunded._sum.amount ?? 0)
+}
+
+export async function assertRentalVehicleChangePaymentAllowed(tx: Prisma.TransactionClient, orderId: string, accountId: string, amount: number) {
+  const order = await lockRentalOrder(tx, orderId)
+  if (order.accountId !== accountId || !['paid', 'ready'].includes(order.status) || !['pending', 'confirmed'].includes(order.inventoryDecisionStatus) ||
+    order.cancellationRequestStatus === 'pending' || !isRentalVehicleChange(order.pricingSnapshot)) {
+    throw createBusinessHttpError(409, '当前订单不可补付换车差价')
+  }
+  if (await tx.paymentRefund.count({ where: { orderId, status: { in: ['pending', 'approved', 'submitting', 'processing'] } } })) {
+    throw createBusinessHttpError(409, '订单退款处理中，暂不可补付换车差价')
+  }
+  const outstanding = order.actualAmount - await rentalPaidNetAmount(tx, order.id)
+  if (outstanding <= 0 || outstanding !== amount) throw createBusinessHttpError(409, '换车差价已变化，请刷新订单')
+  return order
+}
+
 export async function progressRentalPayment(tx: Prisma.TransactionClient, orderId: string, operatorId?: string) {
   const { transitionRentalMembershipBenefits } = await import('./rental-membership-benefit-service.js')
   const { settleFirstOrderInviteReward } = await import('./invite-reward-service.js')

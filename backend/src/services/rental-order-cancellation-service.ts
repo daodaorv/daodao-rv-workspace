@@ -6,6 +6,7 @@ import { restoreMembershipEntitlementForRentalCancellation } from './membership-
 import { cancelOpenPickupTasksForOrder } from './order-fulfillment-service.js'
 import { customAlphabet } from 'nanoid'
 import { createBusinessHttpError } from '../lib/http-error.js'
+import { calculateSpecialOfferCancellation, specialOfferOrderSnapshot } from './special-offer-settlement.js'
 
 const refundNo = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 10)
 export type RentalCancellationSource = 'customer' | 'admin' | 'timeout' | 'contract_refusal' | 'pickup_refusal' | 'inventory_refusal'
@@ -107,7 +108,13 @@ export async function cancelRentalOrderInTransaction(tx: Prisma.TransactionClien
     const calculated = paidAmountCents || order.couponId || membershipBenefits.length
       ? calculateRentalCancellationSettlement({ pickupTime: order.pickupTime, now, paidAmountCents, feeItems: buildRentalCancellationFeeItems({ commissionFeeSnapshot: order.commissionFeeSnapshot, depositAmountCents: 0, couponDiscountCents: snapshot?.couponDiscountCents ?? snapshot?.couponDiscount }) })
       : null
-    const settlementCalc = calculated && input.source === 'inventory_refusal'
+    const packagePaidCents = specialOfferOrderSnapshot(order.pricingSnapshot).specialOffer?.packagePaidCents ??
+      buildRentalCancellationFeeItems({ commissionFeeSnapshot: order.commissionFeeSnapshot, depositAmountCents: 0 }).find(item => item.id === 'special_offer_package')?.amountCents
+    const specialCancellation = packagePaidCents !== undefined && calculateSpecialOfferCancellation(packagePaidCents, paidAmountCents,
+      input.source === 'customer' || input.source === 'admin' && order.cancellationRequestStatus === 'pending')
+    const settlementCalc = calculated && specialCancellation
+      ? { ...calculated, lossRate: specialCancellation.retainedCents > 0 ? 1 : 0, lossAmountCents: specialCancellation.retainedCents, cashRefundAmountCents: specialCancellation.refundCents }
+      : calculated && input.source === 'inventory_refusal'
       ? { ...calculated, lossRate: 0, lossAmountCents: 0, cashRefundAmountCents: paidAmountCents }
       : calculated
     const settlement = settlementCalc ? await tx.orderCancellationSettlement.create({ data: {

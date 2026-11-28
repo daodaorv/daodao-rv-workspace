@@ -1,3 +1,6 @@
+import { authorizeOpsContent } from './ops-content-permissions.js'
+import { createHttpError, ensureAdminActionPermission } from './admin-helpers.js'
+import type { FastifyRequest } from 'fastify'
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { success } from '../lib/response.js'
@@ -11,8 +14,17 @@ const querySchema = z.object({
 })
 const reviewSchema = z.object({ action: z.enum(['publish', 'hide', 'reject']) })
 
-export async function registerAdminRatingRoutes(app: FastifyInstance) {
+export function registerAdminRatingRoutes(app: FastifyInstance) {
+  registerRatingRoutes(app, request => ensureAdminActionPermission(app, request, 'content.ratings.review'))
+}
+
+export function registerOpsRatingRoutes(app: FastifyInstance) {
+  registerRatingRoutes(app, request => authorizeOpsContent(app, request, 'content.ratings.review'))
+}
+
+function registerRatingRoutes(app: FastifyInstance, authorize: (request: FastifyRequest) => Promise<void>) {
   app.get('/v1/ratings', { preHandler: [app.authenticate] }, async (request) => {
+    await authorize(request)
     const query = querySchema.parse(request.query)
     const where = {
       ...(query.type ? { type: query.type } : {}),
@@ -33,12 +45,20 @@ export async function registerAdminRatingRoutes(app: FastifyInstance) {
   })
 
   app.patch('/v1/ratings/:id/review', { preHandler: [app.authenticate] }, async (request, reply) => {
+    await authorize(request)
     const params = z.object({ id: z.string().min(1) }).parse(request.params)
     const body = reviewSchema.parse(request.body)
     const status = body.action === 'publish' ? 'PUBLISHED' : body.action === 'hide' ? 'HIDDEN' : 'REJECTED'
-    const existing = await app.prisma.ratingReview.findUnique({ where: { id: params.id }, select: { id: true } })
+    const existing = await app.prisma.ratingReview.findUnique({ where: { id: params.id }, select: { status: true } })
     if (!existing) return reply.status(404).send({ code: 404, message: '评价不存在', data: null })
-    const updated = await app.prisma.ratingReview.update({ where: { id: params.id }, data: { status } })
-    return success({ id: updated.id, status: updated.status })
+    return app.prisma.$transaction(async transaction => {
+      const changed = await transaction.ratingReview.updateMany({ where: { id: params.id, status: existing.status }, data: { status } })
+      if (!changed.count) throw createHttpError(409, '评价状态已更新，请刷新后重试')
+      await transaction.adminAuditLog.create({ data: {
+        module: 'content', action: 'content.ratings.review', actorId: request.user.sub, actorPhone: request.user.phone,
+        targetType: 'rating_review', targetId: params.id, before: { status: existing.status }, after: { status }
+      } })
+      return success({ id: params.id, status })
+    })
   })
 }

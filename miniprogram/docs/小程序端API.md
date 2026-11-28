@@ -126,7 +126,8 @@
 
 ### 特惠套餐优惠券抵扣
 
-- `POST /api/v1/special-offers/calculate-price` 与 `POST /api/v1/special-offers/orders` 均支持 `couponCode`；订单请求可选传入 `channelCode`，用于冻结分销渠道归因。
+- 特惠详情返回 `returnStores` 候选门店列表。`POST /api/v1/special-offers/calculate-price` 与 `POST /api/v1/special-offers/orders` 均提交选中的 `returnStoreId`。建单提交已展示的 `quoteVersion`，以响应 `orderId`、`orderNo` 和 `amount.totalAmount` 进入收银台。支付截止以订单 `paymentDeadline` 为准。
+- 报价和建单支持 `couponCode`，订单请求可选传入 `channelCode`，用于冻结分销渠道归因。
 - 创建特惠订单前读取 `GET /api/v1/rules/rental?productType=special-offer`，用户同意后传入当前 `rentalNoticeVersion` 和 `rentalNoticeAccepted: true`。须知不可用或版本变化时，下单返回 `409`；成功时订单记录同意版本、时间及用户。
 - `couponCode` 当前按后端 `Coupon.id` 处理，仅允许用户已领取、未使用、未过期且 `applicableProducts` 包含 `special-offer` 的优惠券。
 - 金额边界：数据库仍保存“分”；小程序接口仍返回“元”。`orders` 落库时 `totalAmount` 为优惠前金额，`actualAmount` 为优惠后应付金额，`couponId` 记录实际使用券。
@@ -918,3 +919,11 @@ PC 管理端客户增值费用统一由 `ValueFee` 目录维护，包含租车�
 - `POST /api/v1/orders/incident-top-ups/:id/pay-online`：`:id` 为补款单 ID。提交 `provider`（`wechat` 或 `alipay`）和 `authCode`；返回 `paymentNo`、`provider`、`amount`（元）和 `paymentParams`。在线渠道不提交平台支付密码。
 - `GET /api/v1/orders/incident-top-ups/:id/payment-status`：仅补款单本人可查；服务端核验既有在线支付，返回补款单 `status`。仅 `paid` 表示补款已确认，客户端支付窗口的回调不代表到账。
 - `POST /api/v1/orders/incident-top-ups/:id/pay-wallet`：仅无待核验在线付款且尚未到期时可用，提交六位 `paymentPassword`。
+
+### 旅游订单退款记录（2026-11-26）
+
+`GET /api/v1/tours/bookings/:orderNo` 限订单本人读取。`refunds` 按创建时间倒序，每项提供 `refundNo`、`amount`（元）、`status`、`statusText`、`reason` 和 `reviewRemark`。详情展示原始订单状态和每笔退款进度；部分退款可以有多条。`processing` 表示渠道处理中，`succeeded` 表示退款已成功，`legacy_review` 为历史退款待核对。
+
+### 营地预订退款记录（2026-11-26）
+
+客户通过 `GET /api/v1/campsites/bookings/:orderNo` 查询本人订单。`refunds` 按申请时间倒序提供退款号、金额（元）、状态及中文状态说明。部分退款保留原预订履约状态。支付状态查询不向客户端返回钱包支出凭证或资金批次编号。

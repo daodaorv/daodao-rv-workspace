@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify'
 import type { Contact, Prisma } from '@prisma/client'
 import { z } from 'zod'
 import { success } from '../lib/response.js'
-import { buildPagination, centsToYuan, createHttpError, ensureAdminActionPermission, ensurePcAdminUser, getAdminDataScope, toIsoString } from './admin-helpers.js'
+import { buildPagination, centsToYuan, createHttpError, ensureAdminActionPermission, ensurePcAdminUser, ensurePlatformStaffPermission, getAdminDataScope, toIsoString } from './admin-helpers.js'
 import { getAdminUserMembershipSummary } from '../services/membership-service.js'
 import { createAdminAuditLog } from './admin-system.js'
 import {
@@ -438,9 +438,9 @@ function generateUserExportBatchNo() {
   return `AUX${ymd}${Math.random().toString(36).slice(2, 8).toUpperCase()}`
 }
 
-async function findUserOrThrow(app: FastifyInstance, id: string) {
+async function findUserOrThrow(app: FastifyInstance, id: string, customerOnly = false) {
   const user = await app.prisma.account.findUnique({
-    where: { id },
+    where: { id, ...(customerOnly ? { userType: 'customer' } : {}) },
     include: userInclude
   })
 
@@ -451,11 +451,12 @@ async function findUserOrThrow(app: FastifyInstance, id: string) {
   return user
 }
 
-export async function registerAdminUserRoutes(app: FastifyInstance) {
+export function registerUserDirectory(app: FastifyInstance, mobile = false) {
   app.get('/v1/users', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+    if (mobile) await ensurePlatformStaffPermission(app, request, 'users.manage')
+    else ensurePcAdminUser(request)
     const query = listUsersQuerySchema.parse(request.query)
-    const where = buildUserWhere(query)
+    const where = buildUserWhere(mobile ? { ...query, userType: 'customer' } : query)
     const skip = (query.page - 1) * query.pageSize
 
     const [total, users] = await Promise.all([
@@ -480,8 +481,10 @@ export async function registerAdminUserRoutes(app: FastifyInstance) {
   })
 
   app.get('/v1/users/export', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+    if (mobile) await ensurePlatformStaffPermission(app, request, 'users.manage')
+    else ensurePcAdminUser(request)
     const query = exportUsersQuerySchema.parse(request.query)
+    if (mobile) query.userType = 'customer'
     const where = buildUserWhere(query)
     const exportBatchNo = generateUserExportBatchNo()
 
@@ -550,23 +553,11 @@ export async function registerAdminUserRoutes(app: FastifyInstance) {
     })
   })
 
-  app.get('/v1/users/:id/membership-summary', { preHandler: [app.authenticate] }, async (request) => {
-    await ensureAdminActionPermission(app, request, 'membership.entitlements.view')
-    const scope = await getAdminDataScope(app, request)
-    // Membership assets belong to a platform account, with no store ownership field.
-    // A historical store order does not grant access to that account's global assets.
-    if (scope.type !== 'platform') throw createHttpError(403, '当前数据范围不允许查看会员资产')
-    const { id } = z.object({ id: z.string().trim().min(1).max(191) }).parse(request.params)
-    const query = membershipSummaryQuerySchema.parse(request.query)
-    const payload = await getAdminUserMembershipSummary(app.prisma, id, query)
-    if (!payload) throw createHttpError(404, '用户不存在')
-    return success(payload)
-  })
-
   app.get('/v1/users/:id', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+    if (mobile) await ensurePlatformStaffPermission(app, request, 'users.manage')
+    else ensurePcAdminUser(request)
     const { id } = request.params as { id: string }
-    const user = await findUserOrThrow(app, id)
+    const user = await findUserOrThrow(app, id, mobile)
 
     const [contacts, recentOrders, walletSummary, walletFreezeLedgers, coupons, hostingBindings] = await Promise.all([
       app.prisma.contact.findMany({
@@ -662,17 +653,18 @@ export async function registerAdminUserRoutes(app: FastifyInstance) {
       })),
     })
   })
-
   app.patch('/v1/users/:id/invite-relation', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+    if (mobile) await ensurePlatformStaffPermission(app, request, 'users.manage')
+    else ensurePcAdminUser(request)
     const { id } = request.params as { id: string }
     const body = updateInviteRelationSchema.parse(request.body)
     const referrerAccountId = body.referrerAccountId?.trim() || null
     const inviteCode = body.inviteCode?.trim() || null
 
     const updated = await app.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM Account WHERE id = ${id} FOR UPDATE`
       const user = await tx.account.findUnique({
-        where: { id }
+        where: { id, ...(mobile ? { userType: 'customer' } : {}) }
       })
 
       if (!user) {
@@ -754,6 +746,51 @@ export async function registerAdminUserRoutes(app: FastifyInstance) {
       reason: body.reason,
       updatedAt: updated.updatedAt.toISOString()
     })
+  })
+
+  app.patch('/v1/users/:id/status', { preHandler: [app.authenticate] }, async (request) => {
+    if (mobile) await ensurePlatformStaffPermission(app, request, 'users.manage')
+    else ensurePcAdminUser(request)
+    const { id } = request.params as { id: string }
+    const body = updateAccountStatusSchema.parse(request.body)
+    const updated = await app.prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT id FROM Account WHERE id = ${id} FOR UPDATE`
+      const user = await tx.account.findUnique({ where: { id, ...(mobile ? { userType: 'customer' } : {}) } })
+      if (!user) throw createHttpError(404, '用户不存在')
+      const account = await tx.account.update({ where: { id }, data: { status: body.status } })
+      await createAdminAuditLog({ prisma: tx }, {
+        module: 'users', action: 'users.account.status.update', actorId: request.user.sub,
+        targetType: 'account', targetId: id, reason: body.reason,
+        before: { status: user.status }, after: { status: account.status }, metadata: { userType: account.userType }
+      })
+      return account
+    })
+
+    return success({
+      id: updated.id,
+      phone: updated.phone,
+      userType: updated.userType,
+      status: updated.status,
+      reason: body.reason ?? null,
+      updatedAt: updated.updatedAt.toISOString()
+    })
+  })
+
+}
+
+export async function registerAdminUserRoutes(app: FastifyInstance) {
+  registerUserDirectory(app)
+  app.get('/v1/users/:id/membership-summary', { preHandler: [app.authenticate] }, async (request) => {
+    await ensureAdminActionPermission(app, request, 'membership.entitlements.view')
+    const scope = await getAdminDataScope(app, request)
+    // Membership assets belong to a platform account, with no store ownership field.
+    // A historical store order does not grant access to that account's global assets.
+    if (scope.type !== 'platform') throw createHttpError(403, '当前数据范围不允许查看会员资产')
+    const { id } = z.object({ id: z.string().trim().min(1).max(191) }).parse(request.params)
+    const query = membershipSummaryQuerySchema.parse(request.query)
+    const payload = await getAdminUserMembershipSummary(app.prisma, id, query)
+    if (!payload) throw createHttpError(404, '用户不存在')
+    return success(payload)
   })
 
   app.post('/v1/users/:id/wallet-freezes', { preHandler: [app.authenticate] }, async (request) => {
@@ -978,39 +1015,6 @@ export async function registerAdminUserRoutes(app: FastifyInstance) {
     })
   })
 
-  app.patch('/v1/users/:id/status', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
-    const { id } = request.params as { id: string }
-    const body = updateAccountStatusSchema.parse(request.body)
-    const user = await findUserOrThrow(app, id)
 
-    const updated = await app.prisma.account.update({
-      where: { id },
-      data: {
-        status: body.status
-      }
-    })
-
-    await createAdminAuditLog(app, {
-      module: 'users',
-      action: 'users.account.status.update',
-      actorId: request.user.sub,
-      targetType: 'account',
-      targetId: id,
-      reason: body.reason,
-      before: { status: user.status } as Prisma.InputJsonValue,
-      after: { status: updated.status } as Prisma.InputJsonValue,
-      metadata: { userType: updated.userType } as Prisma.InputJsonValue
-    })
-
-    return success({
-      id: updated.id,
-      phone: updated.phone,
-      userType: updated.userType,
-      status: updated.status,
-      reason: body.reason ?? null,
-      updatedAt: updated.updatedAt.toISOString()
-    })
-  })
 
 }

@@ -1,3 +1,4 @@
+import { vehicleStaffScope } from '../../services/vehicle-staff-scope.js'
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { ok } from '../../lib/api-response.js'
@@ -42,7 +43,12 @@ export async function registerMediaUploadSessionRoutes(app: FastifyInstance) {
     const allowedDomains = request.user.userType === 'pc_admin'
       ? new Set([...ADMIN_DRAFT_DOMAINS, 'hosting'])
       : CUSTOMER_DRAFT_DOMAINS
-    if (!allowedDomains.has(body.domain)) return reply.status(403).send({ code: 403, message: '当前账号不能创建该业务媒体上传会话', data: null })
+    let permitted = allowedDomains.has(body.domain)
+    if (request.user.userType === 'mobile_admin' && ['vehicles', 'vehicle-models'].includes(body.domain) && ['detail', 'video'].includes(body.purpose)) {
+      const scope = await vehicleStaffScope(app, request)
+      permitted = body.domain === 'vehicle-models' ? scope.scopeType === 'platform' : !body.ownerId && !body.entity
+    }
+    if (!permitted) return reply.status(403).send({ code: 403, message: '当前账号不能创建该业务媒体上传会话', data: null })
     const ownerType = body.ownerType ?? body.entity?.type
     const ownerId = body.ownerId ?? body.entity?.id
     if (ownerType && SESSION_ENTITY_DOMAINS[ownerType] !== body.domain) return reply.status(400).send({ code: 400, message: '业务域与实体类型不匹配', data: null })
@@ -68,6 +74,10 @@ export async function registerMediaUploadSessionRoutes(app: FastifyInstance) {
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
     const session = await app.prisma.mediaUploadSession.findUnique({ where: { id } })
     if (!session || session.createdBy !== request.user.sub) return reply.status(404).send({ code: 404, message: '上传会话不存在', data: null })
+    if (session.domain === 'vehicles' && request.user.userType === 'mobile_admin') await vehicleStaffScope(app, request)
+    if (session.domain === 'vehicle-models' && request.user.userType === 'mobile_admin' && (await vehicleStaffScope(app, request)).scopeType !== 'platform') {
+      return reply.status(403).send({ code: 403, message: '只有平台车辆管理员可以上传品牌资料', data: null })
+    }
     if (session.status !== 'draft' || session.expiresAt.getTime() <= Date.now()) return reply.status(400).send({ code: 400, message: '上传会话已过期', data: null })
     const currentAssetCount = typeof (app.prisma.fileAsset as any).count === 'function'
       ? await (app.prisma.fileAsset as any).count({ where: { uploadSessionId: session.id } })

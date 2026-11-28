@@ -7,7 +7,7 @@ test('enterprise rental order table scrolls independently and opens details by k
   await page.addInitScript(session => localStorage.setItem('daodao-admin-auth', JSON.stringify(session)), { token: data.token, refreshToken: data.refreshToken, profile: data.user })
   const order = { id: 'viewport-master', masterOrderNo: 'EM-VIEWPORT', status: 'partially_fulfilled', actualAmount: 10000, paidAmount: 10000, guaranteeAmount: 1000 }
   await page.route('**/api/admin/v1/enterprise-master-orders?*', route => route.fulfill({ json: { code: 0, data: { items: [order, { ...order, id: 'viewport-settled', masterOrderNo: 'EM-SETTLED', status: 'settled' }], total: 2 } } }))
-  await page.route('**/api/admin/v1/enterprise-master-orders/viewport-master', route => route.fulfill({ json: { code: 0, data: { ...order, contractStatus: 'signed', paymentStatus: 'paid', invoiceStatus: 'future_invoice_code', subOrders: [{ id: 'sub', subOrderNo: 'EM-VIEWPORT-1', status: 'ready', inventoryStatus: 'confirmed', actualAmount: 10000 }, { id: 'sub-paused', subOrderNo: 'EM-VIEWPORT-2', status: 'suspended', inventoryStatus: 'confirmed', actualAmount: 0 }], guaranteeLedgers: [{ id: 'unknown-guarantee', guaranteeType: 'future_guarantee_type', status: 'future_guarantee_status', amount: 500 }] } } }))
+  await page.route('**/api/admin/v1/enterprise-master-orders/viewport-master', route => route.fulfill({ json: { code: 0, data: { ...order, contractStatus: 'signed', paymentStatus: 'paid', invoiceStatus: 'future_invoice_code', subOrders: [{ id: 'sub', subOrderNo: 'EM-VIEWPORT-1', status: 'ready', inventoryStatus: 'confirmed', actualAmount: 10000 }, { id: 'sub-paused', subOrderNo: 'EM-VIEWPORT-2', status: 'suspended', inventoryStatus: 'confirmed', actualAmount: 0 }], invoices: [], guaranteeLedgers: [{ id: 'unknown-guarantee', guaranteeType: 'future_guarantee_type', status: 'future_guarantee_status', amount: 500 }] } } }))
   await page.goto('/enterprise/master-orders')
   const table = page.getByRole('region', { name: '企业主订单列表' })
   await expect(table.getByText('部分履约')).toBeVisible()
@@ -42,7 +42,7 @@ test('enterprise pending guarantee remains read-only when admin wallet payment i
   const guarantees = [{ id: 'pending-vehicle', guaranteeType: 'vehicle', amount: 1000, status: 'pending' }, { id: 'frozen-traffic', guaranteeType: 'traffic', amount: 500, status: 'frozen' }]
   const writes: string[] = []
   await page.route('**/api/admin/v1/enterprise-master-orders?*', route => route.fulfill({ json: { code: 0, data: { items: [order], total: 1 } } }))
-  await page.route('**/api/admin/v1/enterprise-master-orders/payment-master', route => route.fulfill({ json: { code: 0, data: { ...order, contractStatus: 'signed', paymentStatus: 'paid', invoiceStatus: 'pending', subOrders: [], guaranteeLedgers: guarantees } } }))
+  await page.route('**/api/admin/v1/enterprise-master-orders/payment-master', route => route.fulfill({ json: { code: 0, data: { ...order, contractStatus: 'signed', paymentStatus: 'paid', invoiceStatus: 'pending', subOrders: [], invoices: [], guaranteeLedgers: guarantees } } }))
   await page.route('**/api/admin/v1/enterprise-guarantees/**/pay-wallet', route => {
     writes.push(new URL(route.request().url()).pathname)
     return route.abort()

@@ -5,7 +5,8 @@ import { createOssClient, isOssConfigUsable, resolveOssConfig } from './oss-conf
 import { readOssAssetContent } from './media-asset-service.js'
 import { buildMediaObjectKey } from '../lib/media-key.js'
 import { matchesMediaObjectKey } from '../lib/media-key.js'
-import { cancelRentalOrder } from './rental-order-cancellation-service.js'
+import { cancelRentalOrderInTransaction } from './rental-order-cancellation-service.js'
+import { lockRentalOrder } from './rental-payment-progression-service.js'
 
 export const contractHash = (value: string | Uint8Array) => createHash('sha256').update(value).digest('hex')
 export function matchesContractTemplateAssetKey(objectKey: string | null | undefined, templateId: string, version: number, pathPrefix = '') {
@@ -45,11 +46,14 @@ export function contractSummary(record: ElectronicContract) {
 
 /** Provider-confirmed refusal is the only contract event that cancels a rental order. */
 export async function cancelRentalOrderAfterContractRefusal(db: PrismaClient, orderId: string, contractId: string) {
-  const latest = await db.electronicContract.findFirst({ where: { businessType: 'rental', businessId: orderId }, orderBy: [{ createdAt: 'desc' }, { version: 'desc' }] })
-  if (!latest || latest.id !== contractId || latest.status !== 'refused') return false
   try {
-    const result = await cancelRentalOrder(db, { orderId, actorId: 'system', reason: '用户明确拒签租赁主合同', source: 'contract_refusal' })
-    return result.created
+    return await db.$transaction(async tx => {
+      await lockRentalOrder(tx, orderId)
+      const latest = await tx.electronicContract.findFirst({ where: { businessType: 'rental', businessId: orderId }, orderBy: [{ createdAt: 'desc' }, { version: 'desc' }] })
+      if (!latest || latest.id !== contractId || latest.status !== 'refused') return false
+      const result = await cancelRentalOrderInTransaction(tx, { orderId, actorId: 'system', reason: '用户明确拒签租赁主合同', source: 'contract_refusal' })
+      return result.created
+    })
   } catch (error) {
     if (error && typeof error === 'object' && 'statusCode' in error && (error as { statusCode?: number }).statusCode === 409) return false
     throw error
@@ -71,7 +75,13 @@ export async function sendContract(db: PrismaClient, id: string, client = new Ju
   for (const signer of signers.filter(s => s.identityType >= 11)) {
     if (await client.organizationStatus(signer.email!) !== 1) throw new Error('合同企业认证尚未通过')
   }
-  const claimed = await db.electronicContract.updateMany({ where: { id, status: 'draft' }, data: { status: 'sending' } })
+  const claim = { where: { id, status: 'draft' }, data: { status: 'sending' } }
+  const claimed = record.businessType === 'rental'
+    ? await db.$transaction(async tx => {
+      await tx.$queryRaw`SELECT id FROM \`Order\` WHERE id = ${record.businessId} FOR UPDATE`
+      return tx.electronicContract.updateMany(claim)
+    })
+    : await db.electronicContract.updateMany(claim)
   if (!claimed.count) return contractSummary(await db.electronicContract.findUniqueOrThrow({ where: { id } }))
   try {
     const applyNo = await client.createPdfTemplateContract({ title: record.title, ...pdf,
@@ -171,8 +181,9 @@ export async function syncContract(db: PrismaClient, id: string, client = new Ju
           data: { agreementSignedAt: startedAt, agreementSignedById: record.accountId }
         })
       })
-    } else {
-      await db.electronicContract.update({ where: { id }, data: { status } })
+    } else if (record.status !== 'superseded') {
+      const updated = await db.electronicContract.updateMany({ where: { id, status: record.status }, data: { status } })
+      if (!updated.count) return contractSummary(await db.electronicContract.findUniqueOrThrow({ where: { id } }))
     }
     if (status === 'refused' && record.businessType === 'rental') await cancelRentalOrderAfterContractRefusal(db, record.businessId, record.id)
     if (status === 'preserved' && record.archiveStatus !== 'archived') {

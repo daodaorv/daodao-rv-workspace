@@ -133,6 +133,9 @@
           <el-table-column label="操作" min-width="110" fixed="right">
             <template #default="{ row }">
               <el-button link type="primary" @click="openEditDrawer(row)">编辑</el-button>
+              <el-button v-if="row.status === 'active'" link type="warning" :disabled="!canManageOperations || Boolean(activeBindingId)" @click="changePayoutPause(row)">
+                {{ row.incomePayoutPaused ? '恢复收益付款' : '暂停收益付款' }}
+              </el-button>
               <el-button
                 v-if="row.status !== 'active'"
                 link
@@ -217,6 +220,11 @@
               <el-tag>{{ row.statusText || row.status }}</el-tag>
             </template>
           </el-table-column>
+          <el-table-column label="结算" width="112" fixed="right">
+            <template #default="{ row }">
+              <el-button link type="primary" :disabled="settlementReviewBusy" @click="openSettlementReview(row.id)">核对收益</el-button>
+            </template>
+          </el-table-column>
         </el-table>
 
         <div class="pagination">
@@ -250,7 +258,7 @@
           <el-select v-model="form.status">
             <el-option label="运营中" value="active" />
             <el-option label="暂停" value="paused" />
-            <el-option label="已终止" value="terminated" />
+            <el-option v-if="form.status === 'terminated'" label="已终止" value="terminated" disabled />
             <el-option label="待完善" value="pending" />
           </el-select>
         </el-form-item>
@@ -306,7 +314,7 @@
 <script setup lang="ts">
 import VehicleLibrarySelect from '@/modules/vehicles/components/VehicleLibrarySelect.vue'
 import StaticParkingConsole from './StaticParkingConsole.vue'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import {
   ElAlert,
@@ -331,7 +339,11 @@ import {
 import {
   createHostingVehicleBinding,
   fetchHostingIncomeLedger,
+  fetchHostingSettlementReview,
+  postHostingOrderIncome,
   fetchHostingVehicleBindings,
+  setHostingPayoutPause,
+  terminateHostingBinding,
   updateHostingVehicleBinding
 } from '@/api/hosting'
 import type { HostingAssetOperationSummary, HostingIncomeLedgerPayload, HostingVehicleBindingRecord, SubmitHostingVehicleBindingParams } from '@/api/types/hosting'
@@ -351,6 +363,34 @@ const fallbackPagination = {
   pages: 0
 }
 const authStore = useAuthStore()
+const settlementReviewBusy = ref(false)
+let settlementPageOpen = true
+onBeforeUnmount(() => { settlementPageOpen = false })
+async function openSettlementReview(id: string) {
+  if (settlementReviewBusy.value) return
+  settlementReviewBusy.value = true
+  const actor = authStore.profile?.id
+  const stillCurrent = () => settlementPageOpen && !!actor && actor === authStore.profile?.id
+  errorMessage.value = ''
+  try {
+    const result = await fetchHostingSettlementReview(id)
+    const owner = result.ownerName || '待核查'
+    const details = result.posted
+      ? `车主 ${owner}，已入账 ${formatMoney(result.posted.amount)}。`
+      : `参加分成的订单费用 ${formatMoney(result.rentalFeeBase)}。${result.ownerShareAmount == null ? '尚未核实订单完成时的合同分成金额。' : `完成时合同车主 ${owner}，分成比例 ${result.registeredSharePercent ?? '待核查'}%，车主应得 ${formatMoney(result.ownerShareAmount)}。`}${result.blockers.join('、')}`
+    if (!stillCurrent()) return
+    if (actor && !result.posted && result.canSettle === true && result.ownerShareAmount != null && !result.blockers.length) {
+      const confirmed = await ElMessageBox.confirm(details, `确认向车主钱包入账 · ${result.orderNo}`, { confirmButtonText: '确认入账', cancelButtonText: '暂不入账' }).then(() => true, () => false)
+      if (!confirmed || !stillCurrent()) return
+      const posted = await postHostingOrderIncome(id)
+      if (stillCurrent()) ElMessage.success(`已入账 ${formatMoney(posted.amount)}`)
+    } else await ElMessageBox.alert(details, `结算核对 ${result.orderNo}`, { confirmButtonText: '关闭' }).catch(() => undefined)
+  } catch (error) {
+    if (stillCurrent()) errorMessage.value = error instanceof Error ? error.message : '收益结算核对失败，请重新核对流水'
+  } finally {
+    settlementReviewBusy.value = false
+  }
+}
 const route = useRoute()
 const isStaticParking = computed(() => route.name === 'hosting-static-parking' || String(route.query.mode || '') === 'static-parking')
 const canManageOperations = computed(() => authStore.hasPermission('hosting.operations.manage'))
@@ -594,6 +634,34 @@ function getOperationStatusPlaceholder(status: string) {
   )
 }
 
+async function changePayoutPause(binding: HostingVehicleBindingRecord) {
+  if (!canManageOperations.value || activeBindingId.value) return
+  const paused = !binding.incomePayoutPaused
+  let reason: string
+  try {
+    const result = await ElMessageBox.prompt('请输入原因，变更将写入审计日志。', paused ? '暂停收益付款' : '恢复收益付款', {
+      inputPattern: /^(?=.*\S)[\s\S]{1,500}$/,
+      inputErrorMessage: '请填写变更原因，最多 500 字'
+    })
+    reason = String(result.value ?? '').trim()
+  } catch {
+    return
+  }
+  if (!reason || activeBindingId.value) return
+  activeBindingId.value = `${binding.id}:payout`
+  errorMessage.value = ''
+  try {
+    const result = await setHostingPayoutPause(binding.id, { paused, reason, expectedUpdatedAt: binding.updatedAt })
+    binding.incomePayoutPaused = result.incomePayoutPaused
+    binding.updatedAt = result.updatedAt
+    ElMessage.success('收益付款状态已更新')
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '收益付款状态更新失败'
+  } finally {
+    activeBindingId.value = ''
+  }
+}
+
 async function changeBindingStatus(binding: HostingVehicleBindingRecord, status: string) {
   let reason = ''
 
@@ -629,7 +697,11 @@ async function changeBindingStatus(binding: HostingVehicleBindingRecord, status:
   errorMessage.value = ''
 
   try {
-    await updateHostingVehicleBinding(plan.payload)
+    if (status === 'terminated') {
+      await terminateHostingBinding(binding.id, { reason, expectedUpdatedAt: binding.updatedAt })
+    } else {
+      await updateHostingVehicleBinding(plan.payload)
+    }
     ElMessage.success('托管运营状态已更新')
     await Promise.all([loadBindings(), loadIncomeLedger()])
     return 'updated'
@@ -689,6 +761,7 @@ onMounted(() => {
 <style scoped>
 .page {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 20px;
 }
 

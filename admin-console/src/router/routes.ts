@@ -365,7 +365,7 @@ export const routes: RouteRecordRaw[] = [
         path: 'hosting/cost-charges',
         name: 'hosting-cost-charges',
         component: () => import('@/modules/hosting/pages/HostingCostChargesPage.vue'),
-        meta: { requiresAuth: true, moduleCode: 'hosting', actionCode: 'hosting.operations.manage', dataScopeType: 'platform' }
+        meta: { requiresAuth: true, moduleCode: 'hosting', actionCode: 'finance.hosting_cost.collect', dataScopeType: 'platform' }
       },
       {
         path: 'customer-service/channels',

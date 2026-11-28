@@ -169,12 +169,19 @@ export async function expireIncidentTopUps(prisma: PrismaClient, now = new Date(
   return { expired }
 }
 
+export async function expireDeliveryAdditionalCharges(prisma: PrismaClient, now = new Date()) {
+  return prisma.rentalAdditionalCharge.updateMany({
+    where: { expiresAt: { lte: now }, status: { in: ['pending_confirmation', 'pending_payment'] } },
+    data: { status: 'cancelled' }
+  })
+}
+
 export function startOrderTimeoutWorker(app: FastifyInstance) {
   let busy = false
   const timer = setInterval(async () => {
     if (busy) return
     busy = true
-    try { await cancelExpiredRentalOrders(app.prisma); await cancelExpiredRenewalRequests(app.prisma); await releaseExpiredViolationGuarantees(app.prisma); await autoSettleExpiredIncidentResolutions(app.prisma); await expireIncidentTopUps(app.prisma) }
+    try { await cancelExpiredRentalOrders(app.prisma); await cancelExpiredRenewalRequests(app.prisma); await releaseExpiredViolationGuarantees(app.prisma); await autoSettleExpiredIncidentResolutions(app.prisma); await expireIncidentTopUps(app.prisma); await expireDeliveryAdditionalCharges(app.prisma) }
     catch { app.log.warn('租赁订单超时取消检查失败，将在下一周期重试') }
     finally { busy = false }
   }, 60000)

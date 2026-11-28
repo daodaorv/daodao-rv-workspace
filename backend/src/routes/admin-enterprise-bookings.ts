@@ -1,4 +1,4 @@
-import type { FastifyInstance } from 'fastify'
+import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { insensitiveWhere } from '../lib/mysql-search.js'
 import { z } from 'zod'
 import { success } from '../lib/response.js'
@@ -7,10 +7,11 @@ import {
   toEnterpriseBookingRequestPayload,
   yuanToCents
 } from '../services/enterprise-booking-service.js'
-import { buildPagination, centsToYuan, createHttpError, ensurePcAdminUser } from './admin-helpers.js'
+import { buildPagination, centsToYuan, createHttpError, ensurePcAdminUser, ensurePlatformStaffPermission } from './admin-helpers.js'
 import { createAdminAuditLog } from './admin-system.js'
 import { customAlphabet } from 'nanoid'
 import { createUnifiedBusinessPayment } from '../services/unified-business-payment-service.js'
+import { fulfillEnterpriseSubOrder } from '../services/enterprise-onsite-service.js'
 import { payEnterpriseGuaranteeWithWallet } from '../services/enterprise-guarantee-wallet.js'
 
 const enterpriseOrderNo = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 10)
@@ -51,13 +52,14 @@ const createAdminEnterpriseBookingSchema = z.object({
 const readinessStatusSchema = z.enum(['not_required', 'pending', 'ready', 'blocked'])
 
 const updateEnterpriseBookingSchema = z.object({
-  status: z.enum(['reviewing', 'approved', 'rejected', 'converted', 'cancelled']).optional(),
+  status: z.enum(['reviewing', 'approved', 'rejected', 'cancelled']).optional(),
   contractStatus: readinessStatusSchema.optional(),
   invoiceStatus: readinessStatusSchema.optional(),
   creditStatus: readinessStatusSchema.optional(),
   settlementStatus: readinessStatusSchema.optional(),
   riskNotes: z.string().trim().max(1000).nullable().optional(),
-  reviewRemark: z.string().trim().max(1000).nullable().optional()
+  reviewRemark: z.string().trim().max(1000).nullable().optional(),
+  expectedUpdatedAt: z.string().datetime().optional()
 })
 
 function parseDateTime(value: string) {
@@ -80,31 +82,13 @@ async function ensureStoreExists(app: FastifyInstance, storeId?: string) {
   }
 }
 
-async function resolveRequestAccountId(app: FastifyInstance, accountId?: string) {
-  if (accountId) {
-    const account = await app.prisma.account.findUnique({ where: { id: accountId }, select: { id: true } })
-    if (!account) {
-      throw createHttpError(404, '用户不存在')
-    }
-    return account.id
-  }
-
-  const fallback = await app.prisma.account.findFirst({
-    where: {
-      userType: 'customer',
-      status: 'active'
-    },
-    orderBy: {
-      createdAt: 'asc'
-    },
-    select: {
-      id: true
-    }
+async function resolveRequestAccountId(app: FastifyInstance, contactPhone: string, accountId?: string) {
+  const account = await app.prisma.account.findFirst({
+    where: { userType: 'customer', status: 'active', ...(accountId ? { id: accountId } : { phone: contactPhone }) },
+    select: { id: true }
   })
-  if (!fallback) {
-    throw createHttpError(404, '缺少可关联的客户账号')
-  }
-  return fallback.id
+  if (!account) throw createHttpError(404, '未找到可关联的客户账号，请核对客户账号或联系电话')
+  return account.id
 }
 
 async function buildEnterpriseBookingWhere(app: FastifyInstance, query: z.infer<typeof listEnterpriseBookingQuerySchema>) {
@@ -118,9 +102,17 @@ async function buildEnterpriseBookingWhere(app: FastifyInstance, query: z.infer<
   }
 }
 
-export async function registerAdminEnterpriseBookingRoutes(app: FastifyInstance) {
-  app.get('/v1/enterprise-bookings', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+function registerEnterpriseBookingManagement(app: FastifyInstance, mobile: boolean) {
+  const authorize = async (request: FastifyRequest) => {
+    if (mobile) await ensurePlatformStaffPermission(app, request, 'enterprise.bookings.manage')
+    else ensurePcAdminUser(request)
+  }
+  const preHandler = [app.authenticate, authorize]
+  if (mobile) app.get('/v1/enterprise-bookings/stores', { preHandler }, async () => success(
+    await app.prisma.store.findMany({ where: { status: 'active' }, select: { id: true, name: true }, orderBy: [{ name: 'asc' }, { id: 'asc' }] })
+  ))
+  if (mobile) registerPlatformEnterpriseOrders(app, preHandler)
+  app.get('/v1/enterprise-bookings', { preHandler }, async (request) => {
     const query = listEnterpriseBookingQuerySchema.parse(request.query)
     const where = await buildEnterpriseBookingWhere(app, query)
     const skip = (query.page - 1) * query.pageSize
@@ -178,9 +170,8 @@ export async function registerAdminEnterpriseBookingRoutes(app: FastifyInstance)
     })
   })
 
-  app.post('/v1/enterprise-bookings', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
-    const body = createAdminEnterpriseBookingSchema.parse(request.body)
+  app.post('/v1/enterprise-bookings', { preHandler }, async (request) => {
+    const body = (mobile ? createAdminEnterpriseBookingSchema.omit({ accountId: true }).strict() : createAdminEnterpriseBookingSchema).parse(request.body)
     const startTime = parseDateTime(body.startTime)
     const endTime = parseDateTime(body.endTime)
     if (!startTime || !endTime || endTime.getTime() <= startTime.getTime()) {
@@ -191,157 +182,202 @@ export async function registerAdminEnterpriseBookingRoutes(app: FastifyInstance)
     const returnStoreId = normalizeOptionalString(body.returnStoreId)
     await ensureStoreExists(app, pickupStoreId)
     await ensureStoreExists(app, returnStoreId)
-    const accountId = await resolveRequestAccountId(app, normalizeOptionalString(body.accountId))
+    const requestedAccountId = 'accountId' in body && typeof body.accountId === 'string' ? body.accountId : undefined
+    const accountId = await resolveRequestAccountId(app, body.contactPhone, normalizeOptionalString(requestedAccountId))
 
-    const created = await app.prisma.enterpriseBookingRequest.create({
-      data: {
-        requestNo: generateEnterpriseBookingRequestNo(),
-        accountId,
-        companyName: body.companyName,
-        contactName: body.contactName,
-        contactPhone: body.contactPhone,
-        contactEmail: normalizeOptionalString(body.contactEmail),
-        businessScenario: body.businessScenario,
-        vehicleCount: body.vehicleCount,
-        attendeeCount: body.attendeeCount,
-        startTime,
-        endTime,
-        pickupCity: normalizeOptionalString(body.pickupCity),
-        pickupStoreId,
-        returnStoreId,
-        itinerary: normalizeOptionalString(body.itinerary),
-        budgetAmount: typeof body.budgetAmount === 'number' ? yuanToCents(body.budgetAmount) : null,
-        contractRequired: body.contractRequired ?? true,
-        invoiceRequired: body.invoiceRequired ?? true,
-        creditRequired: body.creditRequired ?? false,
-        creditStatus: body.creditRequired ? 'pending' : 'not_required',
-        settlementMethod: body.settlementMethod ?? 'offline_bank_transfer',
-        riskNotes: normalizeOptionalString(body.riskNotes),
-        metadata: {
-          source: 'admin_console'
+    const created = await app.prisma.$transaction(async tx => {
+      const row = await tx.enterpriseBookingRequest.create({
+        data: {
+          requestNo: generateEnterpriseBookingRequestNo(),
+          accountId,
+          companyName: body.companyName,
+          contactName: body.contactName,
+          contactPhone: body.contactPhone,
+          contactEmail: normalizeOptionalString(body.contactEmail),
+          businessScenario: body.businessScenario,
+          vehicleCount: body.vehicleCount,
+          attendeeCount: body.attendeeCount,
+          startTime,
+          endTime,
+          pickupCity: normalizeOptionalString(body.pickupCity),
+          pickupStoreId,
+          returnStoreId,
+          itinerary: normalizeOptionalString(body.itinerary),
+          budgetAmount: typeof body.budgetAmount === 'number' ? yuanToCents(body.budgetAmount) : null,
+          contractRequired: body.contractRequired ?? true,
+          invoiceRequired: body.invoiceRequired ?? true,
+          creditRequired: body.creditRequired ?? false,
+          creditStatus: body.creditRequired ? 'pending' : 'not_required',
+          settlementMethod: body.settlementMethod ?? 'offline_bank_transfer',
+          riskNotes: normalizeOptionalString(body.riskNotes),
+          metadata: {
+            source: mobile ? 'mobile_admin' : 'admin_console'
+          }
+        },
+        include: {
+          pickupStore: { select: { id: true, name: true, cityId: true } },
+          returnStore: { select: { id: true, name: true, cityId: true } }
         }
-      },
-      include: {
-        pickupStore: { select: { id: true, name: true, cityId: true } },
-        returnStore: { select: { id: true, name: true, cityId: true } }
-      }
-    })
+      })
 
-    await createAdminAuditLog(app, {
-      module: 'enterprise',
-      action: 'enterprise.booking.create',
-      actorId: request.user.sub,
-      actorPhone: request.user.phone,
-      actorName: request.user.phone,
-      targetType: 'enterprise_booking_request',
-      targetId: created.id,
-      reason: body.riskNotes ?? null,
-      after: {
-        requestNo: created.requestNo,
-        companyName: created.companyName,
-        businessScenario: created.businessScenario,
-        status: created.status
-      }
+      await createAdminAuditLog({ prisma: tx }, {
+        module: 'enterprise',
+        action: 'enterprise.booking.create',
+        actorId: request.user.sub,
+        actorPhone: request.user.phone,
+        actorName: request.user.phone,
+        targetType: 'enterprise_booking_request',
+        targetId: row.id,
+        reason: body.riskNotes ?? null,
+        after: {
+          requestNo: row.requestNo,
+          companyName: row.companyName,
+          businessScenario: row.businessScenario,
+          status: row.status
+        }
+      })
+      return row
     })
 
     return success(toEnterpriseBookingRequestPayload(created))
   })
 
-  app.patch('/v1/enterprise-bookings/:id', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+  app.patch('/v1/enterprise-bookings/:id', { preHandler }, async (request) => {
     const { id } = request.params as { id: string }
     const body = updateEnterpriseBookingSchema.parse(request.body)
-    const existing = await app.prisma.enterpriseBookingRequest.findFirst({
-      where: {
-        OR: [{ id }, { requestNo: id }]
+    if (mobile && !body.expectedUpdatedAt) throw createHttpError(400, '请刷新企业需求后再提交')
+    const updated = await app.prisma.$transaction(async tx => {
+      const [locked] = await tx.$queryRaw<Array<{ id: string }>>`SELECT id FROM EnterpriseBookingRequest WHERE id = ${id} OR requestNo = ${id} FOR UPDATE`
+      const existing = locked && await tx.enterpriseBookingRequest.findUnique({
+        where: {
+          id: locked.id
+        }
+      })
+      if (!existing) {
+        throw createHttpError(404, '企业团建需求不存在')
       }
-    })
-    if (!existing) {
-      throw createHttpError(404, '企业团建需求不存在')
-    }
 
-    const nextStatus = body.status
-    if (nextStatus && !['pending', 'reviewing'].includes(existing.status) && nextStatus !== 'converted') {
-      throw createHttpError(409, '当前状态不能继续审核')
-    }
-
-    const now = new Date()
-    const updated = await app.prisma.enterpriseBookingRequest.update({
-      where: { id: existing.id },
-      data: {
-        ...(body.status ? { status: body.status } : {}),
-        ...(body.contractStatus ? { contractStatus: body.contractStatus } : {}),
-        ...(body.invoiceStatus ? { invoiceStatus: body.invoiceStatus } : {}),
-        ...(body.creditStatus ? { creditStatus: body.creditStatus } : {}),
-        ...(body.settlementStatus ? { settlementStatus: body.settlementStatus } : {}),
-        ...(body.riskNotes !== undefined ? { riskNotes: normalizeOptionalString(body.riskNotes) ?? null } : {}),
-        ...(body.reviewRemark !== undefined ? { reviewRemark: normalizeOptionalString(body.reviewRemark) ?? null } : {}),
-        reviewedAt: now,
-        reviewedById: request.user.sub,
-        ...(body.status === 'approved' ? { approvedAt: now, rejectedAt: null } : {}),
-        ...(body.status === 'rejected' ? { rejectedAt: now, approvedAt: null } : {})
-      },
-      include: {
-        pickupStore: { select: { id: true, name: true, cityId: true } },
-        returnStore: { select: { id: true, name: true, cityId: true } }
+      const nextStatus = body.status
+      if (body.expectedUpdatedAt && existing.updatedAt.getTime() !== Date.parse(body.expectedUpdatedAt)) throw createHttpError(409, '企业需求已变化，请刷新后重试')
+      if (nextStatus && !['pending', 'reviewing'].includes(existing.status)) {
+        throw createHttpError(409, '当前状态不能继续审核')
       }
-    })
 
-    await createAdminAuditLog(app, {
-      module: 'enterprise',
-      action: 'enterprise.booking.review',
-      actorId: request.user.sub,
-      actorPhone: request.user.phone,
-      actorName: request.user.phone,
-      targetType: 'enterprise_booking_request',
-      targetId: existing.id,
-      reason: body.reviewRemark ?? null,
-      before: {
-        requestNo: existing.requestNo,
-        status: existing.status,
-        contractStatus: existing.contractStatus,
-        invoiceStatus: existing.invoiceStatus,
-        creditStatus: existing.creditStatus,
-        settlementStatus: existing.settlementStatus
-      },
-      after: {
-        requestNo: updated.requestNo,
-        status: updated.status,
-        contractStatus: updated.contractStatus,
-        invoiceStatus: updated.invoiceStatus,
-        creditStatus: updated.creditStatus,
-        settlementStatus: updated.settlementStatus
-      }
+      const now = new Date()
+      const row = await tx.enterpriseBookingRequest.update({
+        where: { id: existing.id },
+        data: {
+          ...(body.status ? { status: body.status } : {}),
+          ...(body.contractStatus ? { contractStatus: body.contractStatus } : {}),
+          ...(body.invoiceStatus ? { invoiceStatus: body.invoiceStatus } : {}),
+          ...(body.creditStatus ? { creditStatus: body.creditStatus } : {}),
+          ...(body.settlementStatus ? { settlementStatus: body.settlementStatus } : {}),
+          ...(body.riskNotes !== undefined ? { riskNotes: normalizeOptionalString(body.riskNotes) ?? null } : {}),
+          ...(body.reviewRemark !== undefined ? { reviewRemark: normalizeOptionalString(body.reviewRemark) ?? null } : {}),
+          reviewedAt: now,
+          reviewedById: request.user.sub,
+          ...(body.status === 'approved' ? { approvedAt: now, rejectedAt: null } : {}),
+          ...(body.status === 'rejected' ? { rejectedAt: now, approvedAt: null } : {})
+        },
+        include: {
+          pickupStore: { select: { id: true, name: true, cityId: true } },
+          returnStore: { select: { id: true, name: true, cityId: true } }
+        }
+      })
+
+      await createAdminAuditLog({ prisma: tx }, {
+        module: 'enterprise',
+        action: 'enterprise.booking.review',
+        actorId: request.user.sub,
+        actorPhone: request.user.phone,
+        actorName: request.user.phone,
+        targetType: 'enterprise_booking_request',
+        targetId: existing.id,
+        reason: body.reviewRemark ?? null,
+        before: {
+          requestNo: existing.requestNo,
+          status: existing.status,
+          contractStatus: existing.contractStatus,
+          invoiceStatus: existing.invoiceStatus,
+          creditStatus: existing.creditStatus,
+          settlementStatus: existing.settlementStatus
+        },
+        after: {
+          requestNo: row.requestNo,
+          status: row.status,
+          contractStatus: row.contractStatus,
+          invoiceStatus: row.invoiceStatus,
+          creditStatus: row.creditStatus,
+          settlementStatus: row.settlementStatus
+        }
+      })
+      return row
     })
 
     return success(toEnterpriseBookingRequestPayload(updated))
   })
 
-  app.post('/v1/enterprise-bookings/:id/convert', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+  app.post('/v1/enterprise-bookings/:id/convert', { preHandler }, async (request) => {
     const { id } = request.params as { id: string }
-    const requestRecord = await app.prisma.enterpriseBookingRequest.findFirst({ where: { OR: [{ id }, { requestNo: id }] } })
-    if (!requestRecord) throw createHttpError(404, '企业团建需求不存在')
-    if (requestRecord.status !== 'approved') throw createHttpError(409, '只有已批准的企业需求才能转换订单')
-    if (requestRecord.contractRequired && requestRecord.contractStatus !== 'signed') throw createHttpError(409, '企业合同尚未签署')
-    if (requestRecord.creditRequired && requestRecord.creditStatus !== 'approved') throw createHttpError(409, '企业授信尚未批准')
     const result = await app.prisma.$transaction(async tx => {
+      const [locked] = await tx.$queryRaw<Array<{ id: string }>>`SELECT id FROM EnterpriseBookingRequest WHERE id = ${id} OR requestNo = ${id} FOR UPDATE`
+      const requestRecord = locked && await tx.enterpriseBookingRequest.findUnique({ where: { id: locked.id } })
+      if (!requestRecord) throw createHttpError(404, '企业团建需求不存在')
       const existing = await tx.enterpriseMasterOrder.findFirst({ where: { enterpriseRequestId: requestRecord.id } })
       if (existing) return existing
+      if (requestRecord.status !== 'approved') throw createHttpError(409, '只有已批准的企业需求才能转换订单')
+      if (requestRecord.contractRequired && requestRecord.contractStatus !== 'signed') throw createHttpError(409, '企业合同尚未签署')
+      if (requestRecord.creditRequired && requestRecord.creditStatus !== 'approved') throw createHttpError(409, '企业授信尚未批准')
       const master = await tx.enterpriseMasterOrder.create({ data: { masterOrderNo: `EM${enterpriseOrderNo()}`, accountId: requestRecord.accountId, enterpriseRequestId: requestRecord.id, status: 'quoted', creditStatus: requestRecord.creditRequired ? 'approved' : 'not_required', contractStatus: requestRecord.contractRequired ? 'signed' : 'not_required', contractSnapshot: { requestNo: requestRecord.requestNo, companyName: requestRecord.companyName }, vehicleSnapshot: { vehicleCount: requestRecord.vehicleCount, startTime: requestRecord.startTime.toISOString(), endTime: requestRecord.endTime.toISOString() } } })
       for (let index = 0; index < requestRecord.vehicleCount; index += 1) await tx.enterpriseRentalSubOrder.create({ data: { subOrderNo: `${master.masterOrderNo}-${index + 1}`, masterOrderId: master.id, status: 'pending', inventoryStatus: 'pending', vehicleSnapshot: { sequence: index + 1 } } })
       await tx.enterpriseBookingRequest.update({ where: { id: requestRecord.id }, data: { status: 'converted' } })
+      await createAdminAuditLog({ prisma: tx }, { module: 'enterprise', action: 'enterprise.booking.convert', actorId: request.user.sub, targetType: 'enterprise_booking_request', targetId: requestRecord.id, after: { masterOrderId: master.id, status: 'converted' } })
       return master
     })
     return success({ masterOrderId: result.id, masterOrderNo: result.masterOrderNo, status: result.status })
   })
 
+}
+
+function registerPlatformEnterpriseOrders(app: FastifyInstance, preHandler: (typeof app.authenticate)[]) {
+  const summary = {
+    id: true, masterOrderNo: true, status: true, contractStatus: true, creditStatus: true,
+    paymentStatus: true, invoiceStatus: true, actualAmount: true, paidAmount: true, guaranteeAmount: true, createdAt: true,
+    enterpriseRequest: { select: { companyName: true, requestNo: true } },
+    _count: { select: { subOrders: true } }
+  } as const
+  app.get('/v1/enterprise-bookings/master-orders', { preHandler }, async request => {
+    const { keyword, status, page, pageSize } = listEnterpriseBookingQuerySchema.parse(request.query)
+    const where = { ...(keyword ? { masterOrderNo: { startsWith: keyword } } : {}), ...(status ? { status } : {}) }
+    const [items, total] = await Promise.all([
+      app.prisma.enterpriseMasterOrder.findMany({ where, select: summary, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip: (page - 1) * pageSize, take: pageSize }),
+      app.prisma.enterpriseMasterOrder.count({ where })
+    ])
+    return success({ items, total, page, pageSize })
+  })
+  app.get('/v1/enterprise-bookings/master-orders/:id', { preHandler }, async request => {
+    const { id } = request.params as { id: string }
+    const order = await app.prisma.enterpriseMasterOrder.findUnique({ where: { id }, select: {
+      ...summary,
+      subOrders: { orderBy: { subOrderNo: 'asc' }, select: { id: true, subOrderNo: true, status: true, inventoryStatus: true, actualAmount: true, vehicle: { select: { name: true, licensePlate: true } } } },
+      guaranteeLedgers: { orderBy: { createdAt: 'asc' }, select: { id: true, guaranteeNo: true, guaranteeType: true, status: true, amount: true, frozenAmount: true, deductedAmount: true, releasedAmount: true } },
+      invoices: { orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 10, select: { id: true, invoiceNo: true, status: true, amount: true, issuedAt: true } }
+    } })
+    if (!order) throw createHttpError(404, '企业主订单不存在')
+    return success(order)
+  })
+}
+
+export const registerOpsEnterpriseBookingManagement = (app: FastifyInstance) => registerEnterpriseBookingManagement(app, true)
+
+export async function registerAdminEnterpriseBookingRoutes(app: FastifyInstance) {
+  registerEnterpriseBookingManagement(app, false)
   app.get('/v1/enterprise-master-orders', { preHandler: [app.authenticate] }, async (request) => {
     ensurePcAdminUser(request)
-    const query = z.object({ status: z.string().trim().optional(), accountId: z.string().trim().optional(), page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(50).default(20) }).parse(request.query)
-    const where = { ...(query.status ? { status: query.status } : {}), ...(query.accountId ? { accountId: query.accountId } : {}) }
+    const query = z.object({ keyword: z.string().trim().max(80).optional(), status: z.string().trim().optional(), accountId: z.string().trim().optional(), page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(50).default(20) }).parse(request.query)
+    const where = { ...(query.keyword ? { masterOrderNo: { startsWith: query.keyword } } : {}), ...(query.status ? { status: query.status } : {}), ...(query.accountId ? { accountId: query.accountId } : {}) }
     const [items, total] = await Promise.all([
-      app.prisma.enterpriseMasterOrder.findMany({ where, include: { subOrders: { orderBy: { subOrderNo: 'asc' } }, invoices: { orderBy: { createdAt: 'desc' }, take: 1 } }, orderBy: { createdAt: 'desc' }, skip: (query.page - 1) * query.pageSize, take: query.pageSize }),
+      app.prisma.enterpriseMasterOrder.findMany({ where, include: { subOrders: { orderBy: { subOrderNo: 'asc' } }, invoices: { orderBy: { createdAt: 'desc' }, take: 1 } }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip: (query.page - 1) * query.pageSize, take: query.pageSize }),
       app.prisma.enterpriseMasterOrder.count({ where })
     ])
     return success({ items, total, page: query.page, pageSize: query.pageSize })
@@ -475,19 +511,7 @@ export async function registerAdminEnterpriseBookingRoutes(app: FastifyInstance)
   app.post('/v1/enterprise-sub-orders/:id/fulfill', { preHandler: [app.authenticate] }, async (request) => {
     ensurePcAdminUser(request)
     const { id } = request.params as { id: string }
-    const result = await app.prisma.$transaction(async tx => {
-      const sub = await tx.enterpriseRentalSubOrder.findUnique({ where: { id }, select: { id: true, masterOrderId: true, status: true, inventoryStatus: true } })
-      if (!sub) throw createHttpError(404, '企业租赁子订单不存在')
-      if (sub.inventoryStatus !== 'confirmed') throw createHttpError(409, '子订单尚未确认车辆库存')
-      if (['cancelled', 'refunded'].includes(sub.status)) throw createHttpError(409, '子订单已取消或退款')
-      const updated = await tx.enterpriseRentalSubOrder.update({ where: { id }, data: { status: 'fulfilled' } })
-      const states = await tx.enterpriseRentalSubOrder.findMany({ where: { masterOrderId: sub.masterOrderId }, select: { status: true } })
-      const fulfilled = states.filter(item => item.status === 'fulfilled').length
-      const active = states.filter(item => !['cancelled', 'refunded'].includes(item.status)).length
-      await tx.enterpriseMasterOrder.update({ where: { id: sub.masterOrderId }, data: { status: active > 0 && fulfilled === active ? 'fulfilled' : 'partially_fulfilled' } })
-      return updated
-    })
-    return success({ id: result.id, status: result.status })
+    return success(await fulfillEnterpriseSubOrder(app.prisma, id, request.user.sub))
   })
 
   app.post('/v1/enterprise-sub-orders/:id/resolve-inventory', { preHandler: [app.authenticate] }, async (request) => {

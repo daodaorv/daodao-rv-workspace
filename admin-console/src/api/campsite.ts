@@ -142,6 +142,18 @@ export function fetchAdminCampsites(params?: AdminCampsiteListQuery) {
   return request<AdminCampsiteRecord[]>(`/admin/v1/campsites${buildCampsiteQuery(params)}`)
 }
 
+export function createCampsiteSiteType(id: string, site: { name: string; description: string; area: number; capacity: number; price: number; totalStock: number }) {
+  return request<{ id: string }>(`/admin/v1/campsites/${encodeURIComponent(id)}/site-types`, { method: 'POST', body: JSON.stringify(site) })
+}
+
+export function fetchCampsiteBookingOptions() {
+  return request<Array<{ id: string; name: string }>>('/admin/v1/campsites/booking-options')
+}
+
+export function fetchCampsiteStoreOptions() {
+  return request<Array<{ id: string; name: string }>>('/admin/v1/campsites/store-options')
+}
+
 export function createAdminCampsite(params: CreateAdminCampsiteParams) {
   return request<AdminCampsiteDetailPayload>('/admin/v1/campsites', { method: 'POST', body: JSON.stringify(params) })
 }
@@ -154,6 +166,7 @@ export function updateAdminCampsiteProfile(data: UpdateAdminCampsiteProfileParam
   const input = data as Partial<UpdateAdminCampsiteProfileParams> | null | undefined
   const body: Partial<Omit<UpdateAdminCampsiteProfileParams, 'campsiteId'>> = {}
 
+  if (input?.responsibleStoreId) body.responsibleStoreId = input.responsibleStoreId
   if (typeof input?.minPrice === 'number' && Number.isFinite(input.minPrice) && input.minPrice >= 0) {
     body.minPrice = input.minPrice
   }
@@ -299,8 +312,8 @@ export function updateAdminCampsiteSiteCalendar(data: UpdateAdminCampsiteSiteCal
   )
 }
 
-export function createAdminCampsiteBookingRefund(data: CreateAdminCampsiteBookingRefundParams) {
-  const input = data as Partial<CreateAdminCampsiteBookingRefundParams> | null | undefined
+export function createAdminCampsiteBookingRefund(data: CreateAdminCampsiteBookingRefundParams & { requestKey: string }) {
+  const input = data
 
   return request<AdminCampsiteBookingRefundPayload>(
     `/admin/v1/campsites/bookings/${encodeRequiredPathParam(input?.orderNo, 'orderNo')}/refunds`,
@@ -308,10 +321,15 @@ export function createAdminCampsiteBookingRefund(data: CreateAdminCampsiteBookin
       method: 'POST',
       body: JSON.stringify({
         amount: normalizePositiveNumberBody(input?.amount, 'amount'),
+        requestKey: normalizeRequiredStringParam(input?.requestKey, 'requestKey'),
         reason: normalizeRequiredStringParam(input?.reason, 'reason')
       })
     }
   )
+}
+
+export function queryAdminCampsiteRefund(refundNo: string) {
+  return request<AdminCampsiteBookingRefundPayload>(`/admin/v1/campsites/refunds/${encodeRequiredPathParam(refundNo, 'refundNo')}/query`, { method: 'POST' })
 }
 
 export function reviewAdminCampsiteRefund(data: ReviewAdminCampsiteRefundParams) {

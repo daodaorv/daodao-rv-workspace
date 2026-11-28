@@ -108,6 +108,12 @@ describe('private media reference authorization', () => {
     await expect(authorizePrivateMediaAssetRead(allowedApp, { user: { sub: 'admin-a', userType: 'pc_admin' } }, { ...operationAsset, objectKey: 'private/vehicles/record-1/attachment/asset-1.jpg' })).resolves.toBe(false)
     const crossStoreApp = appFor({ 'record-1': record }, { adminStoreId: 'store-b', permissions: ['vehicles.manage'] })
     await expect(authorizePrivateMediaAssetRead(crossStoreApp, { user: { sub: 'admin-b', userType: 'pc_admin' } }, { ...operationAsset, uploadedBy: 'admin-b' })).resolves.toBe(false)
+    const employee = { user: { sub: 'employee', userType: 'mobile_admin' } }
+    for (const [app, storeId, expected] of [[allowedApp, 'store-a', true], [crossStoreApp, 'store-b', false]] as const) {
+      app.prisma.account.findFirst = vi.fn(async () => ({ roles: [{ id: 2, code: 'store_operator', name: '门店运营', type: 'admin' }], adminStoreId: storeId, adminOrganizationId: 'city-a' }))
+      app.prisma.vehicle = { findFirst: vi.fn(async ({ where }: { where: { id: string; storeId: string; store: { cityId: string } } }) => where.id === record.vehicle.id && where.storeId === record.vehicle.storeId && where.store.cityId === record.vehicle.store.cityId ? { id: where.id } : null) }
+      await expect(authorizePrivateMediaAssetRead(app, employee, operationAsset)).resolves.toBe(expected)
+    }
   })
 
   it('allows the assigned mobile executor only when the fulfillment result still contains the asset', async () => {

@@ -399,8 +399,8 @@ describe('tour bookings page flow guards', () => {
   })
 
   it('builds guarded tour refund create and review plans', () => {
-    const allowed = new Set(['tour.bookings.view'])
-    const denied = new Set(['tour.resources.manage'])
+    const allowed = new Set(['tour.resources.manage'])
+    const denied = new Set(['tour.bookings.view'])
     const booking = normalizeTourBookingPayload({
       id: 'booking_001',
       orderNo: ' TR202605100001 ',
@@ -412,7 +412,7 @@ describe('tour bookings page flow guards', () => {
     expect(buildTourRefundCreatePlan({ activeOrderNo: 'TR202605100001', booking, amount: 1, reason: 'r', permissionSet: allowed })).toEqual({ status: 'busy' })
     expect(buildTourRefundCreatePlan({ activeOrderNo: '', booking, amount: 1, reason: 'r', permissionSet: denied })).toEqual({
       status: 'forbidden',
-      actionCode: 'tour.bookings.view',
+      actionCode: 'tour.resources.manage',
       message: '暂无旅游退款发起权限'
     })
     expect(buildTourRefundCreatePlan({ activeOrderNo: '', booking: { ...booking, status: 'cancelled' }, amount: 1, reason: 'r', permissionSet: allowed })).toEqual({
@@ -440,7 +440,7 @@ describe('tour bookings page flow guards', () => {
   })
 
   it('builds guarded tour status update plans', () => {
-    const allowed = new Set(['tour.bookings.view'])
+    const allowed = new Set(['tour.resources.manage'])
     const booking = normalizeTourBookingPayload({
       id: 'booking_001',
       orderNo: ' TR202605100001 ',

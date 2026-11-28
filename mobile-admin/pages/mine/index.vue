@@ -1,118 +1,51 @@
 <template>
-  <view class="page">
-    <view class="panel">
-      <text class="title">我的账号</text>
-      <text class="desc">优先展示本地会话资料，并同步刷新服务器中的最新账号信息。</text>
+  <view class="screen">
+    <view class="title">我的</view>
+    <view v-if="error" class="error">{{ error }}</view>
+    <button v-if="error" size="mini" @tap="load">重试</button>
+    <view v-if="identity" class="card">
+      <view>{{ identity.nickname }}</view>
+      <view>所属门店：{{ identity.store }}</view>
+      <view>角色：{{ identity.roles }}</view>
     </view>
-
-    <view class="panel status-panel" v-if="profile">
-      <text class="item-title">昵称</text>
-      <text class="item-value">{{ profileDisplay.nickname }}</text>
-      <text class="item-title">手机号</text>
-      <text class="item-value">{{ profileDisplay.phone }}</text>
-      <text class="item-title">角色</text>
-      <text class="item-value">{{ profileDisplay.roleSummary }}</text>
-    </view>
-
-    <button class="logout-btn" @click="handleLogout">退出登录</button>
-    <text class="app-version">版本 {{ APP_VERSION }}</text>
+    <view v-if="identityError" class="error">{{ identityError }}</view>
+    <button v-if="identityError" size="mini" @tap="loadIdentity">重新读取员工资料</button>
+    <button v-if="canOpenRefunds" @tap="openRefunds">退款办理</button>
+    <button @tap="logout">退出登录</button>
   </view>
 </template>
 
 <script setup>
-import { computed, ref } from 'vue'
+import { ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
-import { fetchProfile } from '@/utils/api'
-import { createMinePageFlow, createMineProfileDisplay, refreshMineProfile } from '@/utils/mine-page-logic.mjs'
-import { clearSession, getSession, saveSession } from '@/utils/session'
-import { APP_VERSION } from '@/utils/app-version'
+import { clearSession, request, requireSession } from '../../utils/api.js'
 
-const profile = ref(null)
-const loading = ref(false)
+import { useStaffIdentity } from '../../utils/staff-identity.js'
 
-const profileDisplay = computed(() => createMineProfileDisplay(profile.value))
+const { identity, identityError, loadIdentity } = useStaffIdentity()
+const error = ref('')
+const canOpenRefunds = ref(false)
+async function load() {
+  if (!requireSession()) return
+  error.value = ''
+  canOpenRefunds.value = false
+  try {
+    const capabilities = await request('/ops/v1/finance/refunds/capabilities')
+    canOpenRefunds.value = capabilities.canView || capabilities.canCreate || capabilities.canReview
+  } catch (cause) {
+    error.value = cause.message
+  }
+}
 
-const pageFlow = createMinePageFlow({
-  state: {
-    profile,
-    loading
-  },
-  getSession,
-  refreshMineProfile: ({ session }) =>
-    refreshMineProfile({
-      session,
-      fetchProfile,
-      saveSession,
-      clearSession
-    }),
-  clearSession,
-  showToast: (options) => uni.showToast(options),
-  reLaunch: (options) => uni.reLaunch(options),
-  delay: (callback, timeout) => setTimeout(callback, timeout)
-})
+function openRefunds() {
+  uni.navigateTo({ url: '/pages/finance/refunds' })
+}
 
-const loadPage = pageFlow.loadPage
-const handleLogout = pageFlow.handleLogout
+function logout() {
+  clearSession()
+  canOpenRefunds.value = false
+  requireSession()
+}
 
-onShow(async () => {
-  await loadPage()
-})
+onShow(load)
 </script>
-
-<style lang="scss">
-.page {
-  padding: 28rpx;
-}
-
-.panel {
-  padding: 28rpx;
-  border-radius: 24rpx;
-  background: #ffffff;
-}
-
-.title,
-.desc {
-  display: block;
-}
-
-.title {
-  font-size: 34rpx;
-  font-weight: 700;
-}
-
-.desc {
-  margin-top: 12rpx;
-  color: #6b7280;
-}
-
-.status-panel {
-  margin-top: 20rpx;
-}
-
-.item-title,
-.item-value {
-  display: block;
-}
-
-.item-title + .item-value {
-  margin-top: 8rpx;
-}
-
-.item-value + .item-title {
-  margin-top: 20rpx;
-}
-
-.logout-btn {
-  margin-top: 24rpx;
-  background: #166534;
-  color: #ffffff;
-}
-
-.app-version {
-  display: block;
-  margin-top: 32rpx;
-  color: #9ca3af;
-  font-size: 24rpx;
-  text-align: center;
-}
-</style>

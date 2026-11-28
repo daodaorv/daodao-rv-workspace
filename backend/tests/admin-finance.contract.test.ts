@@ -1936,6 +1936,86 @@ describe('admin finance contract', () => {
     ])
   })
 
+  it('allows platform mobile finance but rejects store accounts on every refund action', async () => {
+    const staff = await prisma.account.create({ data: {
+      phone: '13700000179', passwordHash: 'isolated-test', nickname: '退款验收员工', status: 'active', userType: 'mobile_admin',
+      roles: [{ id: 6, code: 'finance_admin', name: '财务管理员', type: 'admin' }]
+    } })
+    const headers = { authorization: `Bearer ${app.jwt.sign({ sub: staff.id, userType: 'mobile_admin', phone: staff.phone, roles: [] })}` }
+    const url = '/api/ops/v1/finance/refunds'
+    try {
+      const capabilities = await app.inject({ method: 'GET', url: `${url}/capabilities`, headers })
+      expect(capabilities.json().data).toMatchObject({ canView: true, canCreate: true, canReview: true })
+      const list = await app.inject({ method: 'GET', url, headers })
+      expect(list.statusCode, list.body).toBe(200)
+      const invalid = await app.inject({ method: 'POST', url, headers, payload: {
+        paymentNo: 'isolated-test', amount: 1, reason: '验证二次确认', secondConfirmText: '错误确认'
+      } })
+      expect(invalid.statusCode, invalid.body).toBe(400)
+      await prisma.account.update({ where: { id: staff.id }, data: { adminStoreId: 'store_hz_001' } })
+      for (const [method, suffix] of [['GET', ''], ['GET', '/preview?paymentNo=PMADMIN001'], ['POST', ''], ['PATCH', '/test/review'], ['POST', '/test/query']] as const) {
+        const denied = await app.inject({ method, url: url + suffix, headers })
+        expect(denied.statusCode, denied.body).toBe(403)
+      }
+    } finally {
+      await prisma.account.delete({ where: { id: staff.id } })
+    }
+  })
+
+  it('微信退款预览与 PC 使用同一收费项，退款快照以服务端标记为准', async () => {
+    const staff = await prisma.account.create({ data: {
+      phone: '13700000180', passwordHash: 'isolated-test', nickname: '退款收费项验收', status: 'active', userType: 'mobile_admin',
+      roles: [{ id: 6, code: 'finance_admin', name: '财务管理员', type: 'admin' }]
+    } })
+    const mobileHeaders = { authorization: `Bearer ${app.jwt.sign({ sub: staff.id, userType: 'mobile_admin', phone: staff.phone, roles: [] })}` }
+    const payment = await prisma.payment.findUniqueOrThrow({ where: { paymentNo: 'PMADMIN001' } })
+    const fee = { id: 'store_service_fee', feeType: 'basic_service', name: '门店服务费', amountCents: 3000, excludeFromCommission: true }
+    const rentalFee = { id: 'rental_fee', feeType: 'rental_fee', name: '车辆租赁费', amountCents: 10000, excludeFromCommission: false }
+    await prisma.order.update({ where: { id: payment.orderId }, data: { commissionFeeSnapshot: [fee, rentalFee] } })
+    await prisma.payment.update({ where: { id: payment.id }, data: { paymentMethod: 'bank_transfer' } })
+    const allocation = await prisma.commissionAllocation.create({ data: {
+      orderId: payment.orderId, planId: 'test-split-refund', planVersion: 1, partyId: 'test-source', partyRole: 'vehicle_source',
+      basisCents: 10000, basisPoints: 1000, amountCents: 1000, status: 'approved', feeSnapshot: {}, planSnapshot: {}
+    } })
+    const url = '/api/ops/v1/finance/refunds'
+    try {
+      const preview = await app.inject({ url: `${url}/preview?paymentNo=${payment.paymentNo}`, headers: mobileHeaders })
+      expect(preview.statusCode, preview.body).toBe(200)
+      expect(preview.json().data).toMatchObject({ paymentNo: payment.paymentNo, feeItems: [fee, rentalFee] })
+      const pc = await app.inject({ url: '/api/admin/v1/finance/payments?paymentNo=PMADMIN001', headers: { authorization: `Bearer ${adminToken}` } })
+      expect(pc.statusCode, pc.body).toBe(200)
+      expect(pc.json().data.payments).toContainEqual(expect.objectContaining({ paymentNo: payment.paymentNo, order: expect.objectContaining({ commissionFeeSnapshot: [fee, rentalFee] }) }))
+      const payload = { paymentNo: payment.paymentNo, amount: 20, reason: '收费项退款核对', secondConfirmText: REFUND_CREATE_SECOND_CONFIRM_TEXT }
+      const create = (item: typeof fee, amount = 20) => app.inject({ method: 'POST', url, headers: mobileHeaders, payload: { ...payload, amount, feeItems: [item] } })
+      expect((await create({ ...fee, id: 'missing', amountCents: 2000 })).statusCode).toBe(400)
+      expect((await create({ ...fee, amountCents: 3100 }, 31)).statusCode).toBe(400)
+      const created = await create({ ...fee, name: '旧客户端标记', amountCents: 2000, excludeFromCommission: false })
+      expect(created.statusCode, created.body).toBe(200)
+      expect(await prisma.paymentRefund.findUniqueOrThrow({ where: { id: created.json().data.id } })).toMatchObject({
+        amount: 2000, refundFeeSnapshot: [{ ...fee, amountCents: 2000 }], commissionableAmount: 0
+      })
+      const listed = await app.inject({ url: `${url}?paymentNo=${payment.paymentNo}`, headers: mobileHeaders })
+      expect(listed.json().data.refunds).toContainEqual(expect.objectContaining({ id: created.json().data.id, feeItems: [{ ...fee, amountCents: 2000 }] }))
+      const refreshed = await app.inject({ url: `${url}/preview?paymentNo=${payment.paymentNo}`, headers: mobileHeaders })
+      expect(refreshed.json().data.feeItems).toMatchObject([{ ...fee, remainingCents: 1000 }, { ...rentalFee, remainingCents: 10000 }])
+      expect((await create({ ...fee, amountCents: 1100 }, 11)).statusCode).toBe(409)
+      const approve = (id: string, reference: string) => app.inject({ method: 'PATCH', url: `/api/admin/v1/finance/refunds/${id}/review`,
+        headers: { authorization: `Bearer ${adminToken}` }, payload: { action: 'approve', bankRefundReference: reference, secondConfirmText: REFUND_APPROVE_SECOND_CONFIRM_TEXT } })
+      const excludedRefund = await approve(created.json().data.id, '隔离原路退费001')
+      expect(excludedRefund.statusCode, excludedRefund.body).toBe(200)
+      expect(await prisma.commissionAdjustment.count({ where: { allocationId: allocation.id } })).toBe(0)
+      const included = await create({ ...rentalFee, amountCents: 1000 }, 10)
+      expect(included.statusCode, included.body).toBe(200)
+      const approved = await approve(included.json().data.id, '隔离原路退费002')
+      expect(approved.statusCode, approved.body).toBe(200)
+      expect(await prisma.commissionAdjustment.findMany({ where: { allocationId: allocation.id } })).toMatchObject([{ sourceReference: included.json().data.id, amountCents: 100 }])
+    } finally {
+      await prisma.commissionAdjustment.deleteMany({ where: { allocationId: allocation.id } })
+      await prisma.commissionAllocation.delete({ where: { id: allocation.id } })
+      await prisma.account.delete({ where: { id: staff.id } })
+    }
+  })
+
   it('requires fixed second confirmation text before refund create and review actions', async () => {
     const mismatchCreateResponse = await app.inject({
       method: 'POST',
@@ -1951,7 +2031,7 @@ describe('admin finance contract', () => {
       }
     })
     expect(mismatchCreateResponse.statusCode).toBe(400)
-    expect(mismatchCreateResponse.json().message).toBe('finance refund second confirmation mismatch')
+    expect(mismatchCreateResponse.json().message).toBe('退款二次确认信息不一致，请重新核对')
 
     const createRefundResponse = await app.inject({
       method: 'POST',
@@ -1982,7 +2062,7 @@ describe('admin finance contract', () => {
       }
     })
     expect(mismatchApproveResponse.statusCode).toBe(400)
-    expect(mismatchApproveResponse.json().message).toBe('finance refund second confirmation mismatch')
+    expect(mismatchApproveResponse.json().message).toBe('退款二次确认信息不一致，请重新核对')
 
     const rejectResponse = await app.inject({
       method: 'PATCH',

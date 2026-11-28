@@ -189,6 +189,7 @@ export interface AdminTourBookingRefundPayload {
 }
 
 export interface CreateAdminTourBookingRefundParams {
+  requestKey?: string
   orderNo: string
   amount: number
   reason: string
@@ -201,6 +202,7 @@ export interface ReviewAdminTourRefundParams {
 }
 
 export interface AdminTourBookingRecord {
+  refunds?: Array<{ refundNo: string; amount: number; status: string; statusText: string }>
   id: string
   orderNo: string
   status: AdminTourBookingStatus

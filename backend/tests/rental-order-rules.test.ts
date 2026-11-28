@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import type { Prisma } from '@prisma/client'
+import { calculateSpecialOfferReturnSettlement, calculateSpecialOfferCancellation, finalizeSpecialOfferReturn } from '../src/services/special-offer-settlement.js'
 import { allocateRentalGuaranteeDeduction, calculateRentalCancellationSettlement, canLockRentalInventory, getRentalDeadline, isRentalDeadlineExpired } from '../src/services/rental-order-rules.js'
 
 describe('租赁库存和支付双条件', () => {
@@ -89,5 +91,55 @@ describe('异常费用保证金分配', () => {
       { guaranteeType: 'rental_deposit', availableAmount: 3000 },
       { guaranteeType: 'violation_deposit', availableAmount: 5000 }
     ]).topUpAmount).toBe(2000)
+  })
+})
+
+describe('特惠租赁结算', () => {
+  it('错还只抵扣租金，两程异地费与运输单列', () => {
+    expect(calculateSpecialOfferReturnSettlement({ rentalCents: 180000, paidPackageCents: 120000, scheduledRouteCents: 30000, wrongRouteCents: 40000, transportCents: 50000 })).toMatchObject({ rentalCreditCents: 120000, amountDueCents: 180000 })
+    expect(calculateSpecialOfferReturnSettlement({ rentalCents: 10000, paidPackageCents: 120000, scheduledRouteCents: 30000, wrongRouteCents: 0, transportCents: 0 })).toMatchObject({ rentalCreditCents: 10000, amountDueCents: 30000 })
+  })
+  it('区分客户取消、平台取消和未支付', () => {
+    expect(calculateSpecialOfferCancellation(120000, 135000, true)).toEqual({ retainedCents: 120000, refundCents: 15000 })
+    expect(calculateSpecialOfferCancellation(120000, 135000, false)).toEqual({ retainedCents: 0, refundCents: 135000 })
+    expect(calculateSpecialOfferCancellation(120000, 0, true)).toEqual({ retainedCents: 0, refundCents: 0 })
+  })
+  it('仅逾期全程重算，复用冻结日价并避免重复生成补款', async () => {
+    const pickupTime = new Date('2026-12-01T10:00:00+08:00')
+    const returnTime = new Date('2026-12-04T10:00:00+08:00')
+    const order: { pickupTime: Date; returnTime: Date; returnStoreId: string; specialOfferId: string; pricingSnapshot: unknown } = {
+      pickupTime, returnTime, returnStoreId: 'return', specialOfferId: 'offer',
+      pricingSnapshot: { specialOffer: { packageFeeCents: 120000, packagePaidCents: 120000, originalRouteFeeCents: 30000,
+        ordinaryPricingBasis: { vehicleId: 'vehicle', brandModelProfileId: 'model', cityId: 'city', cityName: '北京', basePriceCents: 60000, frozenDailyPriceCents: 60000, rules: [] } } }
+    }
+    const update = vi.fn()
+    const create = vi.fn(async () => ({ id: 'charge' }))
+    const tx = {
+      order: { findUniqueOrThrow: vi.fn(async () => order), update },
+      fulfillmentTask: { findFirst: vi.fn(async () => ({ completedAt: pickupTime })) },
+      payment: { aggregate: vi.fn(async () => ({ _sum: { amount: 120000 } })) },
+      paymentRefund: { aggregate: vi.fn(async () => ({ _sum: { amount: null } })) },
+      rentalAdditionalCharge: { create }
+    } as unknown as Prisma.TransactionClient
+    await expect(finalizeSpecialOfferReturn(tx, 'order', returnTime)).resolves.toBeUndefined()
+    expect(create).not.toHaveBeenCalled()
+    const overdue = new Date('2026-12-04T15:00:00+08:00')
+    await expect(finalizeSpecialOfferReturn(tx, 'order', overdue)).resolves.toBe('charge')
+    expect(create).toHaveBeenCalledWith({ data: expect.objectContaining({ amount: 150000 }) })
+    const repriced = update.mock.calls[0]![0].data.pricingSnapshot
+    expect(repriced.specialOfferReturnSettlement).toMatchObject({ reason: 'overdue', actualReturnStoreId: 'return', rentalCents: 240000, rentalCreditCents: 120000 })
+    order.pricingSnapshot = repriced
+    await expect(finalizeSpecialOfferReturn(tx, 'order', overdue)).resolves.toBe('charge')
+    expect(create).toHaveBeenCalledTimes(1)
+
+    const wrongReturn = { actualReturnStoreId: 'wrong', actualReturnedAt: returnTime.toISOString(), wrongRouteCents: 40000, transportCents: 50000 }
+    order.pricingSnapshot = { specialOffer: repriced.specialOffer, specialOfferWrongReturn: wrongReturn }
+    await expect(finalizeSpecialOfferReturn(tx, 'order', overdue)).rejects.toThrow('错还车辆尚未调回指定还车门店')
+    order.pricingSnapshot = { specialOffer: repriced.specialOffer, specialOfferWrongReturn: { ...wrongReturn, transferCompletedAt: overdue.toISOString() } }
+    await expect(finalizeSpecialOfferReturn(tx, 'order', overdue)).resolves.toBe('charge')
+    expect(update.mock.calls[1]![0].data.pricingSnapshot.specialOfferReturnSettlement).toMatchObject({
+      reason: 'wrong_store', rentalCents: 180000, scheduledRouteCents: 30000, wrongRouteCents: 40000,
+      transportCents: 50000, amountDueCents: 180000, actualReturnedAt: returnTime.toISOString(), actualReturnStoreId: 'wrong'
+    })
   })
 })

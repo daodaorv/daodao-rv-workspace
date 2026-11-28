@@ -330,27 +330,27 @@ export async function buildLatestChannelCallbackMap(
   return map
 }
 
-export async function findIncidentOrThrow(app: FastifyInstance, id: string) {
-  const incident = await app.prisma.orderIncidentReport.findUnique({
-    where: { id },
+export async function findIncidentOrThrow(app: FastifyInstance, id: string, scope: Prisma.OrderIncidentReportWhereInput = {}) {
+  const incident = await app.prisma.orderIncidentReport.findFirst({
+    where: { ...scope, id },
     include: incidentInclude
   })
 
   if (!incident) {
-    throw createHttpError(404, 'incident not found')
+    throw createHttpError(404, '找不到该异常记录')
   }
 
   return incident
 }
 
-export async function findIncidentExpenseOrThrow(app: FastifyInstance, id: string) {
-  const expense = await app.prisma.orderIncidentExpenseReview.findUnique({
-    where: { id },
+export async function findIncidentExpenseOrThrow(app: FastifyInstance, id: string, scope: Prisma.OrderIncidentExpenseReviewWhereInput = {}) {
+  const expense = await app.prisma.orderIncidentExpenseReview.findFirst({
+    where: { ...scope, id },
     include: incidentExpenseInclude
   })
 
   if (!expense) {
-    throw createHttpError(404, 'incident expense review not found')
+    throw createHttpError(404, '找不到该费用记录')
   }
 
   return expense

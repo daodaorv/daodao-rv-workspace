@@ -1,8 +1,8 @@
-import type { FastifyInstance } from 'fastify'
+import type { FastifyInstance, FastifyRequest } from 'fastify'
 import type { Prisma } from '@prisma/client'
 import { z } from 'zod'
 import { success } from '../lib/response.js'
-import { buildPagination, centsToYuan, ensurePcAdminUser, toIsoString } from './admin-helpers.js'
+import { buildPagination, centsToYuan, ensurePcAdminUser, ensurePlatformStaffPermission, toIsoString } from './admin-helpers.js'
 import { createAdminAuditLog } from './admin-system.js'
 
 const rewardStatuses = ['pending', 'approved', 'granted', 'revoked', 'frozen'] as const
@@ -533,9 +533,13 @@ function createNotFoundPayload(message: string) {
   }
 }
 
-export async function registerAdminMarketingShareInviteRoutes(app: FastifyInstance) {
+export async function registerAdminMarketingShareInviteRoutes(app: FastifyInstance, mobile = false) {
+  async function authorize(request: FastifyRequest) {
+    if (mobile) await ensurePlatformStaffPermission(app, request, 'marketing.share_invite.manage')
+    else ensurePcAdminUser(request)
+  }
   app.get('/v1/marketing/share-invite/summary', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+    await authorize(request)
 
     const activeInvitedWhere: Prisma.AccountWhereInput = {
       referredById: { not: null },
@@ -805,7 +809,7 @@ export async function registerAdminMarketingShareInviteRoutes(app: FastifyInstan
   })
 
   app.get('/v1/marketing/share-records', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+    await authorize(request)
     const query = listShareRecordsQuerySchema.parse(request.query)
     const where = buildShareRecordWhere(query)
     const skip = (query.page - 1) * query.pageSize
@@ -842,7 +846,7 @@ export async function registerAdminMarketingShareInviteRoutes(app: FastifyInstan
   })
 
   app.get('/v1/marketing/invite-rewards', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+    await authorize(request)
     const query = listInviteRewardsQuerySchema.parse(request.query)
     const where = await buildInviteRewardWhere(app, query)
     const skip = (query.page - 1) * query.pageSize
@@ -873,7 +877,7 @@ export async function registerAdminMarketingShareInviteRoutes(app: FastifyInstan
   })
 
   app.get('/v1/marketing/share-invite/operation-logs', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+    await authorize(request)
     const query = listOperationLogsQuerySchema.parse(request.query)
     const skip = (query.page - 1) * query.pageSize
     const where: Prisma.AdminAuditLogWhereInput = {
@@ -904,7 +908,7 @@ export async function registerAdminMarketingShareInviteRoutes(app: FastifyInstan
   })
 
   app.patch('/v1/marketing/invite-rewards/:id/status', { preHandler: [app.authenticate] }, async (request, reply) => {
-    ensurePcAdminUser(request)
+    await authorize(request)
     const { id } = request.params as { id: string }
     const body = updateInviteRewardStatusSchema.parse(request.body)
     const existing = await app.prisma.inviteRewardLedger.findUnique({ where: { id } })
@@ -959,7 +963,7 @@ export async function registerAdminMarketingShareInviteRoutes(app: FastifyInstan
   })
 
   app.get('/v1/marketing/invite-reward-rules', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+    await authorize(request)
 
     const rules = await app.prisma.inviteRewardRule.findMany({
       orderBy: [{ triggerEvent: 'asc' }, { sort: 'asc' }, { updatedAt: 'desc' }, { id: 'asc' }]
@@ -971,7 +975,7 @@ export async function registerAdminMarketingShareInviteRoutes(app: FastifyInstan
   })
 
   app.post('/v1/marketing/invite-reward-rules', { preHandler: [app.authenticate] }, async (request, reply) => {
-    ensurePcAdminUser(request)
+    await authorize(request)
     const body = createInviteRewardRuleSchema.parse(request.body)
     const data = buildInviteRewardRuleCreateData(body)
 
@@ -1006,7 +1010,7 @@ export async function registerAdminMarketingShareInviteRoutes(app: FastifyInstan
   })
 
   app.patch('/v1/marketing/invite-reward-rules/:id', { preHandler: [app.authenticate] }, async (request, reply) => {
-    ensurePcAdminUser(request)
+    await authorize(request)
     const { id } = request.params as { id: string }
     const body = updateInviteRewardRuleSchema.parse(request.body)
     const existing = await app.prisma.inviteRewardRule.findUnique({ where: { id } })
@@ -1056,7 +1060,7 @@ export async function registerAdminMarketingShareInviteRoutes(app: FastifyInstan
   })
 
   app.get('/v1/marketing/share-achievements', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+    await authorize(request)
 
     const achievements = await app.prisma.shareAchievementDefinition.findMany({
       orderBy: [{ sort: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }]
@@ -1068,7 +1072,7 @@ export async function registerAdminMarketingShareInviteRoutes(app: FastifyInstan
   })
 
   app.patch('/v1/marketing/share-achievements/:id', { preHandler: [app.authenticate] }, async (request, reply) => {
-    ensurePcAdminUser(request)
+    await authorize(request)
     const { id } = request.params as { id: string }
     const body = updateShareAchievementSchema.parse(request.body)
     const existing = await app.prisma.shareAchievementDefinition.findUnique({ where: { id } })

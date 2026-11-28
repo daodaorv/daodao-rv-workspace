@@ -1,7 +1,12 @@
+import { isRentalVehicleChange, rentalPaidNetAmount } from './rental-payment-progression-service.js'
+import { createNotificationMessage } from './notification-service.js'
+import { finalizeSpecialOfferReturn, isSpecialOfferOrder } from './special-offer-settlement.js'
+import { hasUnfinishedSpecialOfferCleaning } from './special-offer-service.js'
 import { customAlphabet } from 'nanoid'
 import { createBusinessHttpError } from '../lib/http-error.js'
 import type { Prisma, PrismaClient } from '@prisma/client'
 import { finalizeDailyRentalCoupon } from './coupon-service.js'
+import { captureHostingContractAtCompletion } from './hosting-completion-snapshot.js'
 import { resolveOssConfig } from './oss-config-service.js'
 import { matchesMediaObjectKey } from '../lib/media-key.js'
 import { queueOrderGuaranteeRefund } from './unified-business-payment-service.js'
@@ -90,6 +95,9 @@ type OrderForFulfillmentTask = {
   status: string
   vehicleId: string
   returnTime: Date
+  pickupStoreId?: string
+  returnStoreId?: string
+  pricingVersion?: number
   pricingSnapshot?: Prisma.JsonValue | null
   couponId?: string | null
 }
@@ -99,6 +107,8 @@ export type FulfillmentTaskForOrderSync = {
   taskType: string
   assigneeId?: string | null
   createdById?: string | null
+  handoffStaffId?: string | null
+  completedAt?: Date | null
   order?: OrderForFulfillmentTask | null
   hostingOwnerCarApplicationId?: string | null
 }
@@ -394,7 +404,7 @@ async function createOrReuseOrderTask(
   return task
 }
 
-async function releaseRentalGuaranteeAfterClean(tx: Prisma.TransactionClient, orderId: string, orderNo: string, accountId: string) {
+export async function releaseRentalGuaranteeAfterClean(tx: Prisma.TransactionClient, orderId: string, orderNo: string, accountId: string) {
   const guarantee = await tx.orderGuaranteeLedger.findFirst({ where: { orderId, guaranteeType: 'rental_deposit', status: 'frozen' }, orderBy: { createdAt: 'desc' } })
   if (!guarantee || guarantee.frozenAmount <= 0) return
   const amount = guarantee.frozenAmount
@@ -646,6 +656,25 @@ export async function syncHostingAssetIntake(
   return snapshot as Prisma.InputJsonValue
 }
 
+export async function readPickupGuaranteeReadiness(
+  tx: Pick<Prisma.TransactionClient, 'orderGuaranteeLedger' | 'businessOnlinePayment'>,
+  order: { id: string; accountId: string; pricingSnapshot?: Prisma.JsonValue | null }
+) {
+  const frozenLedgers = await tx.orderGuaranteeLedger.findMany({
+    where: { orderId: order.id, accountId: order.accountId, guaranteeType: { in: [...RENTAL_GUARANTEE_TYPES] }, status: 'frozen' }
+  })
+  const receipts = await tx.businessOnlinePayment.findMany({
+    where: { businessType: 'order_guarantee', businessId: { in: frozenLedgers.map(row => row.id) }, accountId: order.accountId, status: 'success', provider: { in: ['wechat', 'alipay'] } },
+    select: { businessId: true, amount: true }
+  })
+  return RENTAL_GUARANTEE_TYPES.map(type => {
+    const required = guaranteeAmountFromSnapshot(order.pricingSnapshot ?? null, type)
+    const paid = frozenLedgers.some(row => row.guaranteeType === type && row.amount === required && row.frozenAmount === required &&
+      receipts.some(receipt => receipt.businessId === row.id && receipt.amount === required))
+    return { type, configured: required !== null, ready: required !== null && (required <= 0 || paid) }
+  })
+}
+
 export async function syncFulfillmentOrderAfterTaskCompletion(
   tx: Prisma.TransactionClient,
   task: FulfillmentTaskForOrderSync,
@@ -669,9 +698,27 @@ export async function syncFulfillmentOrderAfterTaskCompletion(
 
   if (orderTask.taskType === 'pickup' && orderTask.order.status !== 'in_use') {
     const order = orderTask.order
-    const current = await tx.$queryRaw<Array<{ status: string; cancellationRequestStatus: string | null }>>`SELECT status, cancellationRequestStatus FROM \`Order\` WHERE id = ${order.id} FOR UPDATE`
-    if (current[0]?.status !== 'ready') throw createServiceError(409, '订单当前不处于待取车状态，不能交车')
-    if (current[0].cancellationRequestStatus === 'pending') throw createServiceError(409, '取消申请待审核，暂不能交车')
+    await tx.$queryRaw`SELECT id FROM \`Order\` WHERE id = ${order.id} FOR UPDATE`
+    const current = await tx.order.findUniqueOrThrow({ where: { id: order.id }, include: { vehicle: { select: { licensePlate: true } } } })
+    if (current.status !== 'ready') throw createServiceError(409, '订单当前不处于待取车状态，不能交车')
+    if (current.vehicleId !== order.vehicleId || (order.pricingVersion !== undefined && current.pricingVersion !== order.pricingVersion)) {
+      throw createServiceError(409, '订单车辆或价格已变化，请刷新后再办理交车')
+    }
+    if (current.cancellationRequestStatus === 'pending') throw createServiceError(409, '取消申请待审核，暂不能交车')
+    if (!current.vehicle.licensePlate?.trim()) throw createServiceError(409, '请先补录当前交付车辆车牌，再办理交车')
+    await tx.$queryRaw`SELECT id FROM Vehicle WHERE id = ${current.vehicleId} FOR UPDATE`
+    const outstandingSpecialRental = await tx.$queryRaw<Array<{ id: string }>>`
+      SELECT id FROM \`Order\`
+      WHERE vehicleId = ${current.vehicleId} AND id <> ${current.id}
+        AND ((status = 'in_use' AND (${isSpecialOfferOrder(current)} OR specialOfferId IS NOT NULL))
+          OR (status = 'suspended' AND specialOfferId IS NOT NULL))
+      LIMIT 1 FOR UPDATE
+    `
+    if (outstandingSpecialRental.length) throw createServiceError(409, '该车辆仍有未完成还车的订单，暂不能交车')
+    if (await hasUnfinishedSpecialOfferCleaning(tx, current.vehicleId)) throw createServiceError(409, '车辆尚未完成整备入库，暂不能交车')
+    if (isRentalVehicleChange(current.pricingSnapshot) && await rentalPaidNetAmount(tx, order.id) < current.actualAmount) {
+      throw createServiceError(409, '换车差价尚未足额到账，暂不能交车')
+    }
     const contract = await tx.electronicContract.findFirst({
       where: { businessType: 'rental', businessId: order.id },
       orderBy: [{ createdAt: 'desc' }, { version: 'desc' }],
@@ -680,21 +727,9 @@ export async function syncFulfillmentOrderAfterTaskCompletion(
     if (!contract || !['signed', 'preserved'].includes(contract.status)) {
       throw createServiceError(409, '当前租赁主合同尚未完成签署，不能交车')
     }
-    const frozenLedgers = await tx.orderGuaranteeLedger.findMany({
-      where: { orderId: order.id, accountId: order.accountId, guaranteeType: { in: [...RENTAL_GUARANTEE_TYPES] }, status: 'frozen' }
-    })
-    const receipts = await tx.businessOnlinePayment.findMany({
-      where: { businessType: 'order_guarantee', businessId: { in: frozenLedgers.map(row => row.id) }, accountId: order.accountId, status: 'success', provider: { in: ['wechat', 'alipay'] } },
-      select: { businessId: true, amount: true }
-    })
-    for (const type of RENTAL_GUARANTEE_TYPES) {
-      const required = guaranteeAmountFromSnapshot(order.pricingSnapshot ?? null, type)
-      if (required === null) throw createServiceError(409, '订单缺少保证金快照，请先核查订单')
-      const paid = frozenLedgers.some(row => row.guaranteeType === type && row.amount === required && row.frozenAmount === required &&
-        receipts.some(receipt => receipt.businessId === row.id && receipt.amount === required))
-      if (required > 0 && !paid) {
-        throw createServiceError(409, '车辆保证金和违章保证金必须全部足额支付后才能交车')
-      }
+    for (const guarantee of await readPickupGuaranteeReadiness(tx, order)) {
+      if (!guarantee.configured) throw createServiceError(409, '订单缺少保证金快照，请先核查订单')
+      if (!guarantee.ready) throw createServiceError(409, '车辆保证金和违章保证金必须全部足额支付后才能交车')
     }
     await tx.order.update({
       where: { id: orderTask.order.id },
@@ -714,18 +749,29 @@ export async function syncFulfillmentOrderAfterTaskCompletion(
       orderId: orderTask.order.id,
       taskType: 'return',
       dueAt: orderTask.order.returnTime,
-      assigneeId: orderTask.assigneeId,
-      operatorId: orderTask.createdById ?? orderTask.assigneeId ?? null,
+      operatorId: orderTask.createdById ?? null,
       note: '取车交付完成，系统已生成还车回收记录'
     })
+    if (order.returnStoreId && order.pickupStoreId !== order.returnStoreId) {
+      await createNotificationMessage(tx, {
+        storeId: order.returnStoreId,
+        type: 'rental_cross_store_pickup_completed',
+        title: '异地还车订单已交车',
+        content: `订单 ${order.orderNo} 已完成取车交付，请按约定时间安排收车。`,
+        metadata: { orderId: order.id, orderNo: order.orderNo, returnTime: order.returnTime.toISOString() }
+      })
+    }
     return
   }
 
   if (orderTask.taskType === 'return' && orderTask.order.status !== 'completed') {
+    const onsiteStaffId = orderTask.handoffStaffId ?? orderTask.assigneeId ?? null
     const current = await tx.$queryRaw<Array<{ status: string }>>`SELECT status FROM \`Order\` WHERE id = ${orderTask.order.id} FOR UPDATE`
     if (!current[0] || !['in_use', 'suspended', 'settled_pending_payment'].includes(current[0].status)) {
       throw createServiceError(409, '订单当前状态不能完成还车')
     }
+    const specialOffer = isSpecialOfferOrder(orderTask.order)
+    const specialOfferChargeId = await finalizeSpecialOfferReturn(tx, orderTask.order.id, orderTask.completedAt ?? new Date())
     const issueReports = Array.isArray(completionResult?.issueReports) ? completionResult.issueReports : []
     const damages = completionResult?.metrics && typeof completionResult.metrics === 'object' && Array.isArray((completionResult.metrics as Record<string, unknown>).damages)
       ? (completionResult.metrics as Record<string, unknown>).damages as unknown[]
@@ -741,9 +787,9 @@ export async function syncFulfillmentOrderAfterTaskCompletion(
       await createOrderStatusLog(tx, orderTask.order.id, status, pendingIncidentTopUps > 0
         ? '还车验收发现新异常，原补款尚未付清，订单保持待补款状态'
         : hasDamage ? '还车验收发现车损，订单挂起等待维修和异常费用处理' : '还车验收存在其他异常，订单挂起等待处理')
-      await tx.vehicle.update({ where: { id: orderTask.order.vehicleId }, data: { status: hasDamage ? 'maintenance' : 'available' } })
+      await tx.vehicle.update({ where: { id: orderTask.order.vehicleId }, data: { status: hasDamage || specialOffer ? 'maintenance' : 'available', ...(specialOffer ? { storeId: orderTask.order.returnStoreId } : {}) } })
       if (hasDamage) {
-        await createOrReuseOrderTask(tx, { orderId: orderTask.order.id, taskType: 'repair', dueAt: new Date(), assigneeId: orderTask.assigneeId, operatorId: orderTask.createdById ?? orderTask.assigneeId ?? null, note: '还车验收发现车损，进入维修处理' })
+        await createOrReuseOrderTask(tx, { orderId: orderTask.order.id, taskType: 'repair', dueAt: new Date(), assigneeId: onsiteStaffId, operatorId: onsiteStaffId ?? orderTask.createdById ?? null, note: '还车验收发现车损，进入维修处理' })
       }
       return
     }
@@ -752,19 +798,22 @@ export async function syncFulfillmentOrderAfterTaskCompletion(
       await createOrderStatusLog(tx, orderTask.order.id, 'settled_pending_payment', '异常补款尚未付清，订单保持待补款状态，不能完成')
       return
     }
-    await releaseRentalGuaranteeAfterClean(tx, orderTask.order.id, orderTask.order.orderNo, orderTask.order.accountId)
+    const returnStatus = specialOfferChargeId ? 'settled_pending_payment' : 'completed'
+    if (!specialOfferChargeId) await releaseRentalGuaranteeAfterClean(tx, orderTask.order.id, orderTask.order.orderNo, orderTask.order.accountId)
     await tx.order.update({
       where: { id: orderTask.order.id },
       data: {
-        status: 'completed'
+        status: returnStatus
       }
     })
 
-    await createOrderStatusLog(tx, orderTask.order.id, 'completed', note || 'return handoff record completed')
+    if (returnStatus === 'completed') await captureHostingContractAtCompletion(tx, orderTask.order.id)
+    await createOrderStatusLog(tx, orderTask.order.id, returnStatus, specialOfferChargeId ? '还车验收完成，等待特惠重算补款' : note || 'return handoff record completed')
     await tx.vehicle.update({
       where: { id: orderTask.order.vehicleId },
       data: {
-        status: 'maintenance'
+        status: 'maintenance',
+        ...(specialOffer ? { storeId: orderTask.order.returnStoreId } : {})
       }
     })
     await tx.vehicleLock.updateMany({
@@ -787,8 +836,8 @@ export async function syncFulfillmentOrderAfterTaskCompletion(
       orderId: orderTask.order.id,
       taskType: 'cleaning',
       dueAt: new Date(),
-      assigneeId: orderTask.assigneeId,
-      operatorId: orderTask.createdById ?? orderTask.assigneeId ?? null,
+      assigneeId: onsiteStaffId,
+      operatorId: onsiteStaffId ?? orderTask.createdById ?? null,
       note: '还车验车完成，系统已发布车辆整备记录'
     })
     return

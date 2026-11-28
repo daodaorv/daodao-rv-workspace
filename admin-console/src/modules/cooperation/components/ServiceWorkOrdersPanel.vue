@@ -53,7 +53,7 @@
       >
       <el-table-column label="操作" width="300" fixed="right"
         ><template #default="{ row }"
-          ><el-button link @click="openDetail(row)">查看详情</el-button><el-button v-if="auth.hasPermission('commission.manage')" link type="info" @click="editFeeRule(row)"
+          ><el-button link @click="openDetail(row)">查看详情</el-button><el-button v-if="canEditFeeRule" link type="info" @click="editFeeRule(row)"
             >收费项规则</el-button
           ><el-button
             v-if="row.status === 'pending_acceptance'"
@@ -176,6 +176,7 @@
 </template>
 <script setup lang="ts">
 import VehicleLibrarySelect from '@/modules/vehicles/components/VehicleLibrarySelect.vue'
+import { isCommissionConfigurationEnabled } from '../commission-configuration'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRoute } from 'vue-router'
 import { ElMessageBox } from "element-plus";
@@ -214,6 +215,7 @@ const items = ref<ServiceWorkOrder[]>([]),
 import { useAuthStore } from '../../../stores/auth'
 import { requestBlob } from '../../../api/http'
 const auth = useAuthStore()
+const canEditFeeRule = computed(() => isCommissionConfigurationEnabled(import.meta.env) && auth.hasPermission('commission.manage'))
 const route = useRoute()
 const canManageCooperation = computed(() => auth.hasPermission('cooperation.services.manage'))
 const serviceCode = ref(''), storeFilter = ref(''), sourceNo = ref(typeof route.query.sourceNo==='string'?route.query.sourceNo:'')

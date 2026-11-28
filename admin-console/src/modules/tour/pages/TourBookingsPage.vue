@@ -119,6 +119,10 @@
           >
             发起退款
           </el-button>
+          <div v-for="refund in row.refunds" :key="refund.refundNo">{{ refund.refundNo }} · ¥{{ refund.amount }} · {{ refund.statusText }}
+            <el-button v-if="canReviewRefunds && refund.status === 'pending'" link @click="refundReviewForm.refundNo = refund.refundNo; refundReviewVisible = true">审核</el-button>
+            <el-button v-if="canReviewRefunds && ['processing', 'needs_review'].includes(refund.status)" link @click="refreshRefund(refund.refundNo)">核对渠道</el-button>
+          </div>
         </template>
       </el-table-column>
     </el-table>
@@ -203,6 +207,7 @@ import {
   fetchAdminTourBookings,
   fetchAdminTours,
   reviewAdminTourRefund,
+  queryAdminTourRefund,
   updateAdminTourBookingStatus
 } from '@/api/tour'
 import type { AdminTourBatchStatus, AdminTourBookingRecord, AdminTourBookingStatus, AdminTourPaymentStatus, AdminTourRecord } from '@/api/types/tours'
@@ -238,13 +243,14 @@ const errorMessage = ref('')
 const selectedStatus = ref<AdminTourBookingStatus | ''>('paid')
 const selectedTourId = ref('')
 const canManageBookingNodes = computed(() => authStore.permissionSet.has('tour.bookings.view'))
-const canReviewRefunds = computed(() => authStore.permissionSet.has('tour.bookings.view'))
+const canReviewRefunds = computed(() => authStore.permissionSet.has('tour.resources.manage'))
 const activeStatusOrderNo = ref('')
 const refundCreateVisible = ref(false)
 const refundReviewVisible = ref(false)
 const selectedRefundBooking = ref<AdminTourBookingRecord | null>(null)
 const activeRefundOrderNo = ref('')
 const activeRefundNo = ref('')
+let refundRequestKey = ''
 const refundCreateForm = ref({ amount: 0, reason: '' })
 const refundReviewForm = ref<{ refundNo: string; action: 'approve' | 'reject'; remark: string }>({
   refundNo: '',
@@ -265,8 +271,10 @@ function showPlanMessage(plan: { status: string; message?: string }) {
 }
 
 function openRefundCreate(booking: AdminTourBookingRecord) {
+  refundRequestKey = crypto.randomUUID()
   selectedRefundBooking.value = booking
-  refundCreateForm.value = { amount: booking.actualAmount, reason: '' }
+  const reserved = (booking.refunds || []).filter(refund => !['rejected', 'failed'].includes(refund.status)).reduce((sum, refund) => sum + Math.round(refund.amount * 100), 0)
+  refundCreateForm.value = { amount: Math.max(0, Math.round(booking.actualAmount * 100) - reserved) / 100, reason: '' }
   refundCreateVisible.value = true
 }
 
@@ -339,7 +347,7 @@ async function submitRefundCreate() {
   activeRefundOrderNo.value = plan.orderNo
   errorMessage.value = ''
   try {
-    const payload = await createAdminTourBookingRefund(plan.payload)
+    const payload = await createAdminTourBookingRefund({ ...plan.payload, requestKey: refundRequestKey })
     refundReviewForm.value.refundNo = payload.refundNo
     refundCreateVisible.value = false
     refundReviewVisible.value = true
@@ -350,6 +358,11 @@ async function submitRefundCreate() {
   } finally {
     activeRefundOrderNo.value = ''
   }
+}
+
+async function refreshRefund(refundNo: string) {
+  try { await queryAdminTourRefund(refundNo); await loadBookingPage() }
+  catch (error) { errorMessage.value = error instanceof Error ? error.message : '退款核对失败' }
 }
 
 async function submitRefundReview() {
@@ -371,7 +384,7 @@ async function submitRefundReview() {
     const payload = await reviewAdminTourRefund(plan.payload)
     refundReviewVisible.value = false
     refundReviewForm.value = { refundNo: '', action: 'approve', remark: '' }
-    ElMessage.success(`旅游退款${payload.status === 'succeeded' ? '已通过' : '已驳回'}，操作已记录审计`)
+    ElMessage.success(`旅游退款${payload.status === 'succeeded' ? '已到账' : payload.status === 'rejected' ? '已驳回' : '已提交渠道处理'}，操作已记录审计`)
     await loadBookingPage()
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '旅游退款审核失败'

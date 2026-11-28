@@ -3,6 +3,9 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { Prisma } from '@prisma/client'
 import type { PrismaClient } from '@prisma/client'
 import { z } from 'zod'
+import { resolveOssConfig } from '../services/oss-config-service.js'
+import { buildMediaLibraryAssetVisibilityScope } from '../services/media-library-service.js'
+import { normalizeRoleValues, resolveRolePermissions } from '../services/system-role-service.js'
 import { success } from '../lib/response.js'
 import {
   toAdminTourBookingPayload,
@@ -10,8 +13,8 @@ import {
   toAdminTourPayload
 } from '../services/tour-service.js'
 import { createAdminAuditLog } from './admin-system.js'
-import { recoverInviteRewardForRefund } from '../services/invite-reward-recovery-service.js'
-import { createHttpError } from './admin-helpers.js'
+import { requestTourRefund, reviewTourRefund, refreshTourRefund } from '../services/tour-refund-service.js'
+import { createHttpError, ensureAdminActionPermission } from './admin-helpers.js'
 import { persistMultipartUpload } from '../lib/upload-asset.js'
 
 const listAdminToursQuerySchema = z.object({
@@ -101,7 +104,8 @@ const updateTourCalendarSchema = z.object({
 })
 
 const createRefundSchema = z.object({
-  amount: z.coerce.number().positive(),
+  requestKey: z.string().trim().min(8).max(100),
+  amount: z.coerce.number().positive().multipleOf(0.01, '退款金额最多保留两位小数'),
   reason: z.string().trim().min(1).max(300)
 })
 
@@ -212,52 +216,34 @@ function parseDepartureDate(value: string) {
   return Number.isNaN(date.getTime()) ? null : date
 }
 
-export async function registerAdminTourRoutes(app: FastifyInstance) {
-  app.post('/v1/tours', { preHandler: [app.authenticate] }, async (request, reply) => {
-    if (request.user.userType !== 'pc_admin') {
-      return reply.status(403).send({ code: 403, message: 'pc admin permission required', data: null })
-    }
-    const body = createTourSchema.parse(request.body)
-    if (body.maxPeople < body.minPeople) return reply.status(400).send({ code: 400, message: 'maxPeople must be greater than or equal to minPeople', data: null })
-    const id = body.id ?? `tour_${customAlphabet('0123456789abcdefghijklmnopqrstuvwxyz', 12)()}`
-    const created = await app.prisma.tour.create({
-      data: {
-        id,
-        title: body.title,
-        destination: body.destination,
-        coverImage: body.coverImage,
-        images: body.images,
-        tags: body.tags,
-        days: body.days,
-        minPeople: body.minPeople,
-        maxPeople: body.maxPeople,
-        pricePerPerson: yuanToCents(body.pricePerPerson),
-        childPrice: yuanToCents(body.childPrice),
-        announcement: body.announcement ?? null,
-        itinerary: body.itinerary as Prisma.InputJsonValue,
-        priceIncludes: body.priceIncludes,
-        priceExcludes: body.priceExcludes,
-        bookingNotices: body.bookingNotices,
-        cancellationPolicy: body.cancellationPolicy,
-        status: body.status
-      },
-      include: { batches: { orderBy: { departureDate: 'asc' } }, _count: { select: { bookings: true } } }
-    })
-    await syncTourImageReferences(app.prisma, id, body.images, body.coverImage)
-    await createAdminAuditLog(app, { ...getActor(request), module: 'tour', action: 'tour.create', targetType: 'tour', targetId: id, after: { title: body.title, status: body.status } })
-    return success(toAdminTourDetailPayload(created as Parameters<typeof toAdminTourDetailPayload>[0]))
+function registerTourOperations(app: FastifyInstance, authorize: (request: FastifyRequest, action: string) => Promise<void>) {
+  app.post('/v1/tours/bookings/:orderNo/refunds', { preHandler: app.authenticate }, async request => {
+    await authorize(request, 'tour.resources.manage')
+    const { orderNo } = request.params as { orderNo: string }
+    const body = createRefundSchema.parse(request.body)
+    const refund = await requestTourRefund(app.prisma, { ...body, orderNo, amount: yuanToCents(body.amount), refundNo: generateTourRefundNo() }, getActor(request))
+    return success(toTourRefundPayload(refund))
   })
-
-  const migratedTourFees = async (_request: FastifyRequest, reply: FastifyReply) => {
-    return reply.status(410).send({ code: 410, message: '旅游费用已迁移到增值费用中心', data: null })
-  }
-  app.all('/v1/tours/:id/fees', { preHandler: [app.authenticate] }, migratedTourFees)
-  app.all('/v1/tours/:id/fees/:feeId', { preHandler: [app.authenticate] }, migratedTourFees)
-
-  app.get('/v1/tours', { preHandler: [app.authenticate] }, async (request, reply) => {
-    if (request.user.userType !== 'pc_admin') {
-      return reply.status(403).send({ code: 403, message: 'pc admin permission required', data: null })
-    }
+  app.patch('/v1/tours/refunds/:refundNo/review', { preHandler: app.authenticate }, async request => {
+    await authorize(request, 'tour.resources.manage')
+    const { refundNo } = request.params as { refundNo: string }
+    const body = reviewRefundSchema.parse(request.body)
+    return success(toTourRefundPayload(await reviewTourRefund(app.prisma, refundNo, body.action, body.remark, getActor(request))))
+  })
+  app.post('/v1/tours/refunds/:refundNo/query', { preHandler: app.authenticate }, async request => {
+    await authorize(request, 'tour.resources.manage')
+    const { refundNo } = request.params as { refundNo: string }
+    return success(toTourRefundPayload(await refreshTourRefund(app.prisma, refundNo)))
+  })
+  app.get('/v1/tours/cover-options', { preHandler: app.authenticate }, async request => {
+    await authorize(request, 'tour.resources.manage')
+    await authorize(request, 'content.page_decoration.manage')
+    const config = await resolveOssConfig(app.prisma)
+    const options = await app.prisma.fileAsset.findMany({ where: { kind: 'media-library', mimeType: { startsWith: 'image/' }, ...buildMediaLibraryAssetVisibilityScope({ canViewPrivate: false, pathPrefix: config.pathPrefix }) }, select: { filename: true, url: true }, orderBy: { createdAt: 'desc' }, take: 50 })
+    return success(options)
+  })
+  app.get('/v1/tours', { preHandler: [app.authenticate] }, async (request) => {
+    await authorize(request, 'tour.resources.manage')
 
     const query = listAdminToursQuerySchema.parse(request.query)
     const tours = await app.prisma.tour.findMany({
@@ -290,53 +276,9 @@ export async function registerAdminTourRoutes(app: FastifyInstance) {
     return success(tours.map(toAdminTourPayload))
   })
 
-  app.get('/v1/tours/bookings', { preHandler: [app.authenticate] }, async (request, reply) => {
-    if (request.user.userType !== 'pc_admin') {
-      return reply.status(403).send({ code: 403, message: 'pc admin permission required', data: null })
-    }
-
-    const query = listAdminBookingsQuerySchema.parse(request.query)
-    const skip = (query.page - 1) * query.pageSize
-    const where = {
-      ...(query.status ? { status: query.status } : {}),
-      ...(query.tourId ? { tourId: query.tourId } : {}),
-      ...(query.batchStatus ? { batch: { status: query.batchStatus } } : {})
-    }
-
-    const [total, bookings] = await Promise.all([
-      app.prisma.tourBooking.count({ where }),
-      app.prisma.tourBooking.findMany({
-        where,
-        include: {
-          tour: true,
-          batch: true,
-          payments: {
-            orderBy: {
-              createdAt: 'desc'
-            }
-          }
-        },
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-        skip,
-        take: query.pageSize
-      })
-    ])
-
-    return success({
-      bookings: bookings.map(toAdminTourBookingPayload),
-      pagination: {
-        current: query.page,
-        pageSize: query.pageSize,
-        total,
-        pages: total === 0 ? 0 : Math.ceil(total / query.pageSize)
-      }
-    })
-  })
 
   app.get('/v1/tours/:id', { preHandler: [app.authenticate] }, async (request, reply) => {
-    if (request.user.userType !== 'pc_admin') {
-      return reply.status(403).send({ code: 403, message: 'pc admin permission required', data: null })
-    }
+    await authorize(request, 'tour.resources.manage')
 
     const { id } = request.params as { id: string }
     const tour = await app.prisma.tour.findUnique({
@@ -362,10 +304,9 @@ export async function registerAdminTourRoutes(app: FastifyInstance) {
     return success(toAdminTourDetailPayload(tour))
   })
 
+
   app.patch('/v1/tours/:id', { preHandler: [app.authenticate] }, async (request, reply) => {
-    if (request.user.userType !== 'pc_admin') {
-      return reply.status(403).send({ code: 403, message: 'pc admin permission required', data: null })
-    }
+    await authorize(request, 'tour.resources.manage')
 
     const { id } = request.params as { id: string }
     const body = updateTourSchema.parse(request.body)
@@ -421,10 +362,9 @@ export async function registerAdminTourRoutes(app: FastifyInstance) {
     return success(toAdminTourDetailPayload(updated))
   })
 
+
   app.patch('/v1/tours/batches/:batchId', { preHandler: [app.authenticate] }, async (request, reply) => {
-    if (request.user.userType !== 'pc_admin') {
-      return reply.status(403).send({ code: 403, message: 'pc admin permission required', data: null })
-    }
+    await authorize(request, 'tour.resources.manage')
 
     const { batchId } = request.params as { batchId: string }
     const body = updateTourBatchSchema.parse(request.body)
@@ -477,47 +417,140 @@ export async function registerAdminTourRoutes(app: FastifyInstance) {
 
     return success(tour ? toAdminTourDetailPayload(tour) : null)
   })
-  app.post('/v1/tours/:id/images', { preHandler: [app.authenticate] }, async (request, reply) => {
-    if (request.user.userType !== 'pc_admin') {
-      return reply.status(403).send({ code: 403, message: 'pc admin permission required', data: null })
+
+
+  app.get('/v1/tours/bookings', { preHandler: [app.authenticate] }, async (request) => {
+    await authorize(request, 'tour.bookings.view')
+
+    const query = listAdminBookingsQuerySchema.parse(request.query)
+    const skip = (query.page - 1) * query.pageSize
+    const where = {
+      ...(query.status ? { status: query.status } : {}),
+      ...(query.tourId ? { tourId: query.tourId } : {}),
+      ...(query.batchStatus ? { batch: { status: query.batchStatus } } : {})
     }
 
-    const { id } = request.params as { id: string }
-    const body = imageSchema.parse(request.body)
-    const tour = await app.prisma.tour.findUnique({ where: { id } })
-    if (!tour) {
-      return reply.status(404).send({ code: 404, message: '旅游线路不存在', data: null })
-    }
-
-    const beforeImages = pickImages(tour.images)
-    const nextImages = insertImage(beforeImages, body.url, body.sort)
-    const updated = await app.prisma.$transaction(async tx => {
-      const saved = await tx.tour.update({
-        where: { id },
-        data: { images: nextImages },
-        include: { batches: { orderBy: { departureDate: 'asc' } }, _count: { select: { bookings: true } } }
+    const [total, bookings] = await Promise.all([
+      app.prisma.tourBooking.count({ where }),
+      app.prisma.tourBooking.findMany({
+        where,
+        include: {
+          tour: true,
+          batch: true,
+          refunds: { orderBy: { createdAt: 'desc' } },
+          payments: {
+            orderBy: {
+              createdAt: 'desc'
+            }
+          }
+        },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        skip,
+        take: query.pageSize
       })
-      await syncTourImageReferences(tx, id, nextImages, tour.coverImage)
-      return saved
-    })
+    ])
 
-    await createAdminAuditLog(app, {
-      ...getActor(request),
-      module: 'tour',
-      action: 'tour.images.add',
-      targetType: 'tour',
-      targetId: id,
-      reason: body.url,
-      before: { images: beforeImages },
-      after: { images: nextImages },
-      metadata: { sort: body.sort ?? null }
+    return success({
+      bookings: bookings.map(toAdminTourBookingPayload),
+      pagination: {
+        current: query.page,
+        pageSize: query.pageSize,
+        total,
+        pages: total === 0 ? 0 : Math.ceil(total / query.pageSize)
+      }
     })
-
-    return success(toAdminTourDetailPayload(updated))
   })
 
+
+  app.patch('/v1/tours/bookings/:orderNo/status', { preHandler: [app.authenticate] }, async (request, reply) => {
+    await authorize(request, 'tour.resources.manage')
+
+    const { orderNo } = request.params as { orderNo: string }
+    const body = updateTourBookingStatusSchema.parse(request.body)
+    const booking = await app.prisma.tourBooking.findUnique({
+      where: { orderNo },
+      include: {
+        batch: true
+      }
+    })
+
+    if (!booking) {
+      return reply.status(404).send({ code: 404, message: '旅游报名不存在', data: null })
+    }
+
+    const statusFlow: Record<string, string[]> = {
+      confirmed: ['paid'],
+      departed: ['confirmed'],
+      completed: ['departed']
+    }
+    const requiredBatchStatus: Record<string, string> = {
+      confirmed: 'confirmed',
+      departed: 'departed',
+      completed: 'completed'
+    }
+
+    if (!statusFlow[body.status]?.includes(booking.status)) {
+      return reply.status(409).send({ code: 409, message: '旅游订单状态流转不合法', data: null })
+    }
+
+    if (booking.batch.status !== requiredBatchStatus[body.status]) {
+      return reply.status(409).send({
+        code: 409,
+        message: `团期状态需先更新为 ${requiredBatchStatus[body.status]} 后才能推进订单`,
+        data: null
+      })
+    }
+
+    await app.prisma.$transaction(async tx => {
+      const updated = await tx.tourBooking.updateMany({
+        where: { id: booking.id, status: booking.status, batch: { status: body.status } }, data: { status: body.status }
+      })
+      if (updated.count !== 1) throw createHttpError(409, '订单或团期状态已变化，请刷新后重试')
+      await tx.adminAuditLog.create({ data: {
+        ...getActor(request), module: 'tour', action: 'tour.booking.status.update', targetType: 'tour_booking', targetId: booking.id,
+        reason: body.remark ?? null, before: { orderNo, status: booking.status, batchStatus: booking.batch.status },
+        after: { orderNo, status: body.status, batchStatus: booking.batch.status }
+      } })
+    })
+    return success({ orderNo, status: body.status, batchStatus: booking.batch.status, remark: body.remark ?? null })
+  })
+
+  app.post('/v1/tours', { preHandler: [app.authenticate] }, async (request, reply) => {
+    await authorize(request, 'tour.resources.manage')
+    const body = createTourSchema.parse(request.body)
+    if (body.maxPeople < body.minPeople) return reply.status(400).send({ code: 400, message: 'maxPeople must be greater than or equal to minPeople', data: null })
+    const id = body.id ?? `tour_${customAlphabet('0123456789abcdefghijklmnopqrstuvwxyz', 12)()}`
+    const created = await app.prisma.tour.create({
+      data: {
+        id,
+        title: body.title,
+        destination: body.destination,
+        coverImage: body.coverImage,
+        images: body.images,
+        tags: body.tags,
+        days: body.days,
+        minPeople: body.minPeople,
+        maxPeople: body.maxPeople,
+        pricePerPerson: yuanToCents(body.pricePerPerson),
+        childPrice: yuanToCents(body.childPrice),
+        announcement: body.announcement ?? null,
+        itinerary: body.itinerary as Prisma.InputJsonValue,
+        priceIncludes: body.priceIncludes,
+        priceExcludes: body.priceExcludes,
+        bookingNotices: body.bookingNotices,
+        cancellationPolicy: body.cancellationPolicy,
+        status: body.status
+      },
+      include: { batches: { orderBy: { departureDate: 'asc' } }, _count: { select: { bookings: true } } }
+    })
+    await syncTourImageReferences(app.prisma, id, body.images, body.coverImage)
+    await createAdminAuditLog(app, { ...getActor(request), module: 'tour', action: 'tour.create', targetType: 'tour', targetId: id, after: { title: body.title, status: body.status } })
+    return success(toAdminTourDetailPayload(created as Parameters<typeof toAdminTourDetailPayload>[0]))
+  })
+
+
   app.post('/v1/tours/:id/images/upload', { preHandler: [app.authenticate] }, async (request, reply) => {
-    if (request.user.userType !== 'pc_admin') return reply.status(403).send({ code: 403, message: 'pc admin permission required', data: null })
+    await authorize(request, 'tour.resources.manage')
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
     const query = z.object({ purpose: z.enum(['gallery', 'cover']).default('gallery') }).parse(request.query)
     const tour = await app.prisma.tour.findUnique({ where: { id } })
@@ -549,10 +582,9 @@ export async function registerAdminTourRoutes(app: FastifyInstance) {
     return success({ assetId: uploaded.id, url: uploaded.url, tour: toAdminTourDetailPayload(updated) })
   })
 
+
   app.patch('/v1/tours/:id/images/order', { preHandler: [app.authenticate] }, async (request, reply) => {
-    if (request.user.userType !== 'pc_admin') {
-      return reply.status(403).send({ code: 403, message: 'pc admin permission required', data: null })
-    }
+    await authorize(request, 'tour.resources.manage')
 
     const { id } = request.params as { id: string }
     const body = imageOrderSchema.parse(request.body)
@@ -590,10 +622,9 @@ export async function registerAdminTourRoutes(app: FastifyInstance) {
     return success(toAdminTourDetailPayload(updated))
   })
 
+
   app.delete('/v1/tours/:id/images', { preHandler: [app.authenticate] }, async (request, reply) => {
-    if (request.user.userType !== 'pc_admin') {
-      return reply.status(403).send({ code: 403, message: 'pc admin permission required', data: null })
-    }
+    await authorize(request, 'tour.resources.manage')
 
     const { id } = request.params as { id: string }
     const body = deleteImageSchema.parse(request.body)
@@ -632,10 +663,9 @@ export async function registerAdminTourRoutes(app: FastifyInstance) {
     return success(toAdminTourDetailPayload(updated))
   })
 
+
   app.put('/v1/tours/batches/:batchId/calendar', { preHandler: [app.authenticate] }, async (request, reply) => {
-    if (request.user.userType !== 'pc_admin') {
-      return reply.status(403).send({ code: 403, message: 'pc admin permission required', data: null })
-    }
+    await authorize(request, 'tour.resources.manage')
 
     const { batchId } = request.params as { batchId: string }
     const body = updateTourCalendarSchema.parse(request.body)
@@ -694,169 +724,72 @@ export async function registerAdminTourRoutes(app: FastifyInstance) {
     return success({ batchId, currentPeople: batch.currentPeople, items: items.map(toTourCalendarPayload) })
   })
 
-  app.post('/v1/tours/bookings/:orderNo/refunds', { preHandler: [app.authenticate] }, async (request, reply) => {
-    if (request.user.userType !== 'pc_admin') {
-      return reply.status(403).send({ code: 403, message: 'pc admin permission required', data: null })
-    }
-
-    const { orderNo } = request.params as { orderNo: string }
-    const body = createRefundSchema.parse(request.body)
-    const booking = await app.prisma.tourBooking.findUnique({
-      where: { orderNo },
-      include: { payments: { orderBy: { createdAt: 'desc' } } }
-    })
-
-    if (!booking) {
-      return reply.status(404).send({ code: 404, message: '旅游报名不存在', data: null })
-    }
-
-    if (booking.status !== 'paid') {
-      return reply.status(409).send({ code: 409, message: '仅已支付旅游订单可发起退款', data: null })
-    }
-
-    const payment = booking.payments.find((item) => item.status === 'success')
-    if (!payment) {
-      return reply.status(409).send({ code: 409, message: '旅游订单缺少成功支付单', data: null })
-    }
-
-    const amount = yuanToCents(body.amount)
-    if (amount > payment.amount) {
-      return reply.status(400).send({ code: 400, message: '退款金额不能超过已支付金额', data: null })
-    }
-
-    const refundNo = generateTourRefundNo()
-    const refund = await app.prisma.tourBookingRefund.create({
-      data: {
-        refundNo,
-        bookingId: booking.id,
-        orderNo: booking.orderNo,
-        paymentId: payment.id,
-        paymentNo: payment.paymentNo,
-        accountId: booking.accountId,
-        amount,
-        reason: body.reason,
-        status: 'pending'
-      }
-    })
-
-    await createAdminAuditLog(app, {
-      ...getActor(request),
-      module: 'tour',
-      action: 'tour.refund.create',
-      targetType: 'tour_refund',
-      targetId: refund.refundNo,
-      reason: body.reason,
-      after: { orderNo: booking.orderNo, paymentNo: payment.paymentNo, amount: body.amount, status: refund.status }
-    })
-
-    return success(toTourRefundPayload(refund))
+  app.get('/v1/tours/batches/:batchId/calendar', { preHandler: app.authenticate }, async request => {
+    await authorize(request, 'tour.resources.manage')
+    const { batchId } = z.object({ batchId: z.string().min(1) }).parse(request.params)
+    const { startDate, endDate } = z.object({ startDate: z.string().date().optional(), endDate: z.string().date().optional() }).parse(request.query)
+    const batch = await app.prisma.tourBatch.findUnique({ where: { id: batchId }, select: { currentPeople: true } })
+    if (!batch) throw createHttpError(404, '旅游团期不存在')
+    const items = await app.prisma.tourBatchCalendar.findMany({ where: { batchId, date: { gte: startDate ? new Date(startDate) : undefined, lte: endDate ? new Date(endDate) : undefined } }, orderBy: { date: 'asc' } })
+    return success({ batchId, currentPeople: batch.currentPeople, items: items.map(toTourCalendarPayload) })
   })
+}
 
-  app.patch('/v1/tours/bookings/:orderNo/status', { preHandler: [app.authenticate] }, async (request, reply) => {
+export function registerOpsTourRoutes(app: FastifyInstance) {
+  registerTourOperations(app, async (request, action) => {
+    if (request.user.userType !== 'mobile_admin') throw createHttpError(403, '请使用员工账号')
+    const account = await app.prisma.account.findFirst({ where: { id: request.user.sub, status: 'active', userType: 'mobile_admin' }, select: { roles: true } })
+    const roles = normalizeRoleValues(account?.roles)
+    if (!roles.some(role => role.code === 'pc_admin') || !(await resolveRolePermissions(app.prisma, roles)).includes(action)) throw createHttpError(403, '无旅游管理权限')
+  })
+}
+
+export async function registerAdminTourRoutes(app: FastifyInstance) {
+  registerTourOperations(app, (request, action) => ensureAdminActionPermission(app, request, action))
+
+  const migratedTourFees = async (_request: FastifyRequest, reply: FastifyReply) => {
+    return reply.status(410).send({ code: 410, message: '旅游费用已迁移到增值费用中心', data: null })
+  }
+  app.all('/v1/tours/:id/fees', { preHandler: [app.authenticate] }, migratedTourFees)
+  app.all('/v1/tours/:id/fees/:feeId', { preHandler: [app.authenticate] }, migratedTourFees)
+
+  app.post('/v1/tours/:id/images', { preHandler: [app.authenticate] }, async (request, reply) => {
     if (request.user.userType !== 'pc_admin') {
       return reply.status(403).send({ code: 403, message: 'pc admin permission required', data: null })
     }
 
-    const { orderNo } = request.params as { orderNo: string }
-    const body = updateTourBookingStatusSchema.parse(request.body)
-    const booking = await app.prisma.tourBooking.findUnique({
-      where: { orderNo },
-      include: {
-        batch: true
-      }
-    })
-
-    if (!booking) {
-      return reply.status(404).send({ code: 404, message: '旅游报名不存在', data: null })
+    const { id } = request.params as { id: string }
+    const body = imageSchema.parse(request.body)
+    const tour = await app.prisma.tour.findUnique({ where: { id } })
+    if (!tour) {
+      return reply.status(404).send({ code: 404, message: '旅游线路不存在', data: null })
     }
 
-    const statusFlow: Record<string, string[]> = {
-      confirmed: ['paid'],
-      departed: ['confirmed'],
-      completed: ['departed']
-    }
-    const requiredBatchStatus: Record<string, string> = {
-      confirmed: 'confirmed',
-      departed: 'departed',
-      completed: 'completed'
-    }
-
-    if (!statusFlow[body.status]?.includes(booking.status)) {
-      return reply.status(409).send({ code: 409, message: '旅游订单状态流转不合法', data: null })
-    }
-
-    if (booking.batch.status !== requiredBatchStatus[body.status]) {
-      return reply.status(409).send({
-        code: 409,
-        message: `团期状态需先更新为 ${requiredBatchStatus[body.status]} 后才能推进订单`,
-        data: null
+    const beforeImages = pickImages(tour.images)
+    const nextImages = insertImage(beforeImages, body.url, body.sort)
+    const updated = await app.prisma.$transaction(async tx => {
+      const saved = await tx.tour.update({
+        where: { id },
+        data: { images: nextImages },
+        include: { batches: { orderBy: { departureDate: 'asc' } }, _count: { select: { bookings: true } } }
       })
-    }
-
-    const updated = await app.prisma.tourBooking.update({
-      where: { id: booking.id },
-      data: {
-        status: body.status
-      }
+      await syncTourImageReferences(tx, id, nextImages, tour.coverImage)
+      return saved
     })
 
     await createAdminAuditLog(app, {
       ...getActor(request),
       module: 'tour',
-      action: 'tour.booking.status.update',
-      targetType: 'tour_booking',
-      targetId: booking.id,
-      reason: body.remark ?? null,
-      before: { orderNo: booking.orderNo, status: booking.status, batchStatus: booking.batch.status },
-      after: { orderNo: updated.orderNo, status: updated.status, batchStatus: booking.batch.status }
+      action: 'tour.images.add',
+      targetType: 'tour',
+      targetId: id,
+      reason: body.url,
+      before: { images: beforeImages },
+      after: { images: nextImages },
+      metadata: { sort: body.sort ?? null }
     })
 
-    return success({
-      orderNo: updated.orderNo,
-      status: updated.status,
-      batchStatus: booking.batch.status,
-      remark: body.remark ?? null
-    })
+    return success(toAdminTourDetailPayload(updated))
   })
 
-  app.patch('/v1/tours/refunds/:refundNo/review', { preHandler: [app.authenticate] }, async (request, reply) => {
-    if (request.user.userType !== 'pc_admin') {
-      return reply.status(403).send({ code: 403, message: 'pc admin permission required', data: null })
-    }
-
-    const { refundNo } = request.params as { refundNo: string }
-    const body = reviewRefundSchema.parse(request.body)
-    const refund = await app.prisma.tourBookingRefund.findUnique({ where: { refundNo }, include: { booking: { select: { id: true, orderNo: true, actualAmount: true } } } })
-    if (!refund) {
-      return reply.status(404).send({ code: 404, message: '退款申请不存在', data: null })
-    }
-
-    if (refund.status !== 'pending') {
-      return reply.status(409).send({ code: 409, message: '退款申请已审核，不能重复处理', data: null })
-    }
-
-    const updated = await app.prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT \`id\` FROM \`TourBookingRefund\` WHERE \`id\` = ${refund.id} FOR UPDATE`
-      const locked = await tx.tourBookingRefund.findUnique({ where: { id: refund.id }, include: { booking: { select: { id: true, orderNo: true, actualAmount: true } } } })
-      if (!locked || locked.status !== 'pending') throw createHttpError(409, '退款申请已审核，不能重复处理')
-      const next = await tx.tourBookingRefund.update({ where: { id: refund.id }, data: { status: body.action === 'approve' ? 'succeeded' : 'rejected', reviewRemark: body.remark ?? null, reviewedAt: new Date(), reviewedById: request.user.sub } })
-      if (body.action === 'approve') {
-        await recoverInviteRewardForRefund(tx, { orderType: 'tour', orderId: locked.booking.id, orderNo: locked.booking.orderNo, refundReference: locked.refundNo, refundAmountCents: locked.amount, paidAmountCents: locked.booking.actualAmount, actorId: request.user.sub })
-      }
-      return next
-    })
-
-    await createAdminAuditLog(app, {
-      ...getActor(request),
-      module: 'tour',
-      action: 'tour.refund.review',
-      targetType: 'tour_refund',
-      targetId: refundNo,
-      reason: body.remark ?? null,
-      before: { status: refund.status },
-      after: { status: updated.status, action: body.action, reviewRemark: updated.reviewRemark }
-    })
-
-    return success(toTourRefundPayload(updated))
-  })
 }

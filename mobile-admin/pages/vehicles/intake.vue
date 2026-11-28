@@ -1,0 +1,142 @@
+<template>
+  <view class="screen">
+    <view v-if="error" class="error">{{ error }}</view>
+    <button v-if="!ready" :disabled="busy" @tap="initialize">重新加载入库资料</button>
+    <form v-else class="card" @submit="save">
+      <picker :range="stores" range-key="label" @change="store = stores[Number($event.detail.value)]"><view>入库门店：{{ store?.label || '请选择' }}</view></picker>
+      <input v-model.trim="keyword" placeholder="搜索品牌或型号" confirm-type="search" @confirm="findProfiles(1)" />
+      <button size="mini" :disabled="busy" @tap="findProfiles(1)">查询型号</button>
+      <picker :range="profiles" range-key="label" @change="selectProfile"><view>品牌型号：{{ profile?.label || '请选择' }}</view></picker>
+      <button v-if="page < pages" size="mini" :disabled="busy" @tap="findProfiles(page + 1)">更多型号</button>
+      <input v-model.trim="name" placeholder="车辆名称" /><input v-model.trim="plate" placeholder="车牌号码" />
+      <view v-if="profile">车型默认 {{ profile.seats ?? 0 }} 座、{{ profile.beds ?? 0 }} 卧</view>
+      <button v-if="profile" size="mini" @tap="specification = specification ? null : specificationDraft(profile)">{{ specification ? '恢复沿用型号规格' : '设置本车独立规格' }}</button>
+      <VehicleSpecificationFields v-if="specification" :draft="specification" />
+      <input v-model="seats" type="number" placeholder="实际座位数（留空沿用型号）" /><input v-model="beds" type="number" placeholder="实际卧位数（留空沿用型号）" />
+      <view>业务形态</view><checkbox-group @change="forms = $event.detail.value"><label v-for="(title, key) in vehicleForms" :key="key"><checkbox :value="key" :checked="forms.includes(key)" />{{ title }}</label></checkbox-group>
+      <picker :range="statusOptions" range-key="label" :value="statusIndex" @change="statusIndex = Number($event.detail.value)"><view>入库状态：{{ statusOptions[statusIndex].label }}</view></picker>
+      <input v-model.trim="details.operationCertificateNo" placeholder="运营证号" />
+      <picker :range="sourceTypes" range-key="label" :value="sourceIndex" @change="changeSource"><view>车辆来源：{{ sourceTypes[sourceIndex].label }}</view></picker>
+      <view v-if="sourceIndex">
+        <input v-model.trim="ownerKeyword" :placeholder="sourceIndex === 1 ? '输入车主完整手机号查询' : '输入来源方名称或编号'" />
+        <button size="mini" :disabled="busy || !ownerKeyword" @tap="searchOwners(1)">查询来源方</button>
+        <picker :range="owners" range-key="label" @change="owner = owners[Number($event.detail.value)]"><view>来源方：{{ owner?.label || '请选择' }}</view></picker>
+        <button v-if="moreOwners" size="mini" :disabled="busy" @tap="searchOwners(ownerPage + 1)">更多来源方</button>
+      </view>
+      <picker :range="insuranceOptions" range-key="label" :value="insuranceIndex" @change="insuranceIndex = Number($event.detail.value)"><view>保险状态：{{ insuranceOptions[insuranceIndex].label }}</view></picker>
+      <view v-for="field in dateFields" :key="field.key">
+        <picker mode="date" @change="details[field.key] = $event.detail.value"><view>{{ field.label }}：{{ details[field.key] || '请选择' }}</view></picker>
+        <button v-if="details[field.key]" size="mini" @tap="details[field.key] = ''">清除{{ field.label }}</button>
+      </view>
+      <input v-model.trim="details.telematicsProvider" placeholder="车联网服务商" /><input v-model.trim="details.telematicsDeviceId" placeholder="车联网设备编号" />
+      <textarea v-model.trim="details.adminNotes" placeholder="后台备注" />
+      <BrandDescriptionEditor :document="description" @update="description = $event" @editing="editingDescription = $event" />
+      <button size="mini" :disabled="busy || editingDescription" @tap="addMedia('image')">添加详情图片</button>
+      <button size="mini" :disabled="busy || editingDescription" @tap="addMedia('video')">添加详情视频</button>
+      <textarea v-model.trim="reason" maxlength="200" placeholder="填写入库原因" />
+      <button form-type="submit" :disabled="busy || editingDescription">保存入库</button>
+    </form>
+  </view>
+</template>
+<script setup>
+import { reactive, ref } from 'vue'
+import { onShow } from '@dcloudio/uni-app'
+import { getSessionAccountId, request, requireSession } from '../../utils/api.js'
+import { vehicleForms, vehicleStatuses } from '../../utils/vehicle-profile.mjs'
+import { createVehicleDescriptionUploads } from '../../utils/vehicle-description-uploads.js'
+import BrandDescriptionEditor from '../../components/BrandDescriptionEditor.vue'
+import VehicleSpecificationFields from '../../components/VehicleSpecificationFields.vue'
+import { specificationDraft, specificationPayload } from '../../utils/vehicle-specification.mjs'
+const description = ref({ schema: 'daodaorv.rich-content', version: 1, nodes: [], assets: [] }), editingDescription = ref(false)
+const seats = ref(''), beds = ref('')
+const uploads = createVehicleDescriptionUploads()
+async function addMedia(kind) {
+  if (busy.value || editingDescription.value || actor !== getSessionAccountId()) return
+  busy.value = true; error.value = ''
+
+  try {
+    await uploads.add(kind, description.value, actor)
+  } catch (cause) {
+    if (!String(cause.errMsg || '').includes('cancel')) error.value = cause.message || '详情媒体上传失败'
+  } finally { busy.value = false }
+}
+const stores = ref([]), store = ref(null), profiles = ref([]), profile = ref(null), keyword = ref('')
+const specification = ref(null)
+function selectProfile(event) {
+  const next = profiles.value[Number(event.detail.value)]
+  if (profile.value?.id !== next?.id) specification.value = null
+  profile.value = next
+}
+const page = ref(0), pages = ref(0), name = ref(''), plate = ref(''), reason = ref(''), forms = ref(['rental']), statusIndex = ref(0)
+const statusOptions = ['offline', 'available', 'locked', 'maintenance', 'in_use', 'cleaning'].map(code => ({ code, label: vehicleStatuses[code] }))
+const insuranceIndex = ref(0)
+const sourceTypes = [{ code: 'self_operated', label: '平台自营' }, { code: 'hosting', label: '托管车辆' }, { code: 'agency', label: '代理商供车' }, { code: 'partner', label: '合作商供车' }]
+const sourceIndex = ref(0), owners = ref([]), owner = ref(null), ownerKeyword = ref(''), moreOwners = ref(false), ownerPage = ref(0)
+let ownerQuery = ''
+function changeSource(event) {
+  sourceIndex.value = Number(event.detail.value); owners.value = []; owner.value = null; ownerKeyword.value = ''; moreOwners.value = false
+}
+async function searchOwners(next) {
+  if (busy.value) return
+  const type = sourceTypes[sourceIndex.value].code
+  if (next === 1) { ownerQuery = ownerKeyword.value; owners.value = []; owner.value = null; moreOwners.value = false }
+  busy.value = true; error.value = ''
+  try {
+    const data = await request('/ops/v1/vehicles/intake-source-owners', { data: { type, keyword: ownerQuery, page: next } })
+    if (type !== sourceTypes[sourceIndex.value].code) return
+    owners.value.push(...data.owners); moreOwners.value = data.hasMore; ownerPage.value = next
+    if (!owners.value.length) error.value = '没有找到符合条件的来源方'
+  } catch (cause) { error.value = cause.message } finally { busy.value = false }
+}
+const insuranceOptions = [{ code: '', label: '未登记' }, { code: 'insured', label: '在保' }, { code: 'uninsured', label: '未投保' }]
+const dateFields = [{ key: 'insuranceExpireAt', label: '保险到期' }, { key: 'inspectionExpireAt', label: '年检到期' }, { key: 'nextMaintenanceAt', label: '下次维保' }]
+const details = reactive({ insuranceExpireAt: '', inspectionExpireAt: '', nextMaintenanceAt: '', operationCertificateNo: '', telematicsProvider: '', telematicsDeviceId: '', adminNotes: '' })
+const ready = ref(false), busy = ref(false), error = ref('')
+let actor = '', query = ''
+async function findProfiles(next) {
+  if (busy.value) return
+  busy.value = true
+  error.value = ''
+  if (next === 1) { query = keyword.value; profiles.value = []; page.value = 0; pages.value = 0 }
+  try {
+    const result = await request('/ops/v1/brand-models', { data: { keyword: query, page: next, pageSize: 30 } })
+    profiles.value.push(...result.items.filter(row => row.status === 'active').map(row => ({ ...row, label: `${row.brand} ${row.model}` })))
+    page.value = next; pages.value = result.pagination.pages
+  } catch (cause) { error.value = cause.message } finally { busy.value = false }
+}
+async function initialize() {
+  if (!requireSession()) return
+  busy.value = true; ready.value = false; error.value = ''
+  try {
+    const result = await request('/ops/v1/vehicles/intake-stores')
+    stores.value = result.stores.map(row => ({ ...row, label: `${row.cityName} · ${row.name}` }))
+    store.value = stores.value.length === 1 ? stores.value[0] : null
+    ready.value = true
+  } catch (cause) { error.value = cause.message } finally { busy.value = false }
+  if (ready.value) await findProfiles(1)
+}
+async function save() {
+  if (busy.value || editingDescription.value || !ready.value || !requireSession() || actor !== getSessionAccountId()) return
+  if (!store.value || !profile.value || !name.value || !plate.value || !forms.value.length || !reason.value) { error.value = '请填写门店、品牌型号、车辆名称、车牌、业务形态和入库原因'; return }
+  if (sourceIndex.value > 1 && !owner.value) { error.value = '请选择车辆来源方'; return }
+  if ([seats.value, beds.value].some(value => value !== '' && (!/^\d+$/.test(value) || Number(value) > 2147483647))) { error.value = '座位和卧位需要填写有效整数'; return }
+  busy.value = true; error.value = ''
+  try {
+    const { id, brand, model, vehicleType } = profile.value
+    const result = await request('/ops/v1/vehicles', { method: 'POST', data: { brandModelProfileId: id, brand, model, vehicleType, storeId: store.value.id, name: name.value,
+      ...(specification.value ? specificationPayload(specification.value) : {}),
+      ...Object.fromEntries(Object.entries(details).filter(([, value]) => value)), insuranceStatus: insuranceOptions[insuranceIndex.value].code || null,
+      sourceType: sourceTypes[sourceIndex.value].code, sourceOwnerId: owner.value?.id,
+      richContent: description.value, mediaUploadSessionIds: [...uploads.used], ...(seats.value !== '' ? { seats: Number(seats.value) } : {}), ...(beds.value !== '' ? { beds: Number(beds.value) } : {}),
+      licensePlate: plate.value, businessForms: forms.value, status: statusOptions[statusIndex.value].code, reason: reason.value } })
+    ready.value = false
+    uni.redirectTo({ url: '/pages/vehicles/detail?id=' + encodeURIComponent(result.id) })
+  } catch (cause) { error.value = cause.message } finally { busy.value = false }
+}
+onShow(() => {
+  const current = getSessionAccountId()
+  if (actor && current !== actor) { uni.navigateBack(); return }
+  actor = current
+  if (!ready.value) initialize()
+})
+</script>

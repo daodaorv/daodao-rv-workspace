@@ -1,5 +1,5 @@
 import { customAlphabet } from "nanoid";
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { success } from "../../lib/response.js";
@@ -9,6 +9,7 @@ import { verifyChannelCallbackPayload } from "../../services/channel-callback-se
 import { createWalletTransaction } from "../../services/wallet-service.js";
 import { createNotificationMessage } from '../../services/notification-service.js'
 import { createRentalIncidentCorrection } from '../../services/rental-incident-correction.js'
+import { resolveRolePermissions } from '../../services/system-role-service.js'
 import { refreshRentalIncidentCorrectionRefund, reviewUnifiedBusinessRefund } from '../../services/unified-business-payment-service.js'
 import { buildPagination, centsToYuan, createHttpError, ensureAdminStoreScope, ensurePcAdminUser, getAdminDataScope, toIsoString } from ".././admin-helpers.js";
 import { createAdminAuditLog } from ".././admin-system.js";
@@ -47,6 +48,27 @@ const createIncidentResolutionSchema = z.object({
   assetIds: z.array(z.string().trim()).default([]),
   status: z.enum(['draft', 'confirmed']).default('draft')
 })
+
+async function resolutionPickupStore(app: FastifyInstance, request: FastifyRequest, mobile: boolean) {
+  if (!mobile) {
+    ensurePcAdminUser(request)
+    const scope = await getAdminDataScope(app, request)
+    return scope.type === 'platform' ? undefined : scope.storeId ?? '__none__'
+  }
+  if (request.user.userType !== 'mobile_admin') throw createHttpError(403, '当前账号没有异常金额确认权限')
+  const actor = await app.prisma.account.findFirst({
+    where: { id: request.user.sub, userType: 'mobile_admin', status: 'active' },
+    select: { adminStoreId: true, roles: true }
+  })
+  if (!actor?.adminStoreId || !(await resolveRolePermissions(app.prisma, actor.roles)).includes('orders.aftersale.resolutions.manage')) {
+    throw createHttpError(403, '当前账号没有异常金额确认权限')
+  }
+  return actor.adminStoreId
+}
+
+function assertResolutionPickupStore(scope: string | undefined, pickupStoreId: string | undefined) {
+  if (scope !== undefined && scope !== pickupStoreId) throw createHttpError(404, '未找到异常结算记录')
+}
 
 const updateIncidentResolutionStatusSchema = z.object({
   status: z.enum(['confirmed', 'settled', 'cancelled']),
@@ -281,6 +303,22 @@ async function findIncidentResolutionOrThrow(app: FastifyInstance, id: string) {
   return resolution
 }
 
+export function toMobileIncidentResolutionPayload(resolution: Pick<IncidentResolutionWithRelations,
+  'id' | 'incidentId' | 'resolutionNo' | 'responsibility' | 'claimAmount' | 'approvedClaimAmount' | 'deductGuaranteeAmount' | 'compensationType' | 'compensationAmount' | 'status' | 'topUps'>) {
+  return {
+    id: resolution.id,
+    incidentId: resolution.incidentId,
+    resolutionNo: resolution.resolutionNo,
+    responsibility: resolution.responsibility,
+    claimAmount: centsToYuan(resolution.claimAmount),
+    approvedClaimAmount: centsToYuan(resolution.approvedClaimAmount),
+    deductGuaranteeAmount: centsToYuan(resolution.deductGuaranteeAmount),
+    hasIssuedTopUp: resolution.topUps.length > 0,
+    requiresPcSettlement: resolution.compensationType !== 'none' || resolution.compensationAmount > 0,
+    status: resolution.status
+  }
+}
+
 export function registerAftersaleGetV1OrdersIncidentsResolutionsRoute(app: FastifyInstance) {
 
 
@@ -288,6 +326,8 @@ export function registerAftersaleGetV1OrdersIncidentsResolutionsRoute(app: Fasti
     ensurePcAdminUser(request)
     const query = listIncidentResolutionsQuerySchema.parse(request.query)
     const where = buildIncidentResolutionWhere(query)
+    const scope = await getAdminDataScope(app, request)
+    if (scope.type === 'store') where.order = { pickupStoreId: scope.storeId ?? '__none__' }
     const skip = (query.page - 1) * query.pageSize
 
     const [total, resolutions] = await Promise.all([
@@ -333,14 +373,18 @@ async function assertNoExecutedOriginalResolution(tx: Prisma.TransactionClient, 
   if (executed) throw createHttpError(409, '该异常已有已执行的结算单，请通过更正单或退款单处理')
 }
 
-export function registerAftersalePostV1OrdersIncidentsByIdResolutionRoute(app: FastifyInstance) {
+export function registerAftersalePostV1OrdersIncidentsByIdResolutionRoute(app: FastifyInstance, mobile = false) {
 
 
   app.post('/v1/orders/incidents/:id/resolution', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+    const pickupStoreId = await resolutionPickupStore(app, request, mobile)
     const { id } = request.params as { id: string }
     const body = createIncidentResolutionSchema.parse(request.body)
+    if (mobile && (body.compensationType !== 'none' || body.compensationAmount > 0 || body.assetIds.length > 0)) {
+      throw createHttpError(400, '移动端异常金额确认仅支持责任金额、保证金抵扣和补款')
+    }
     const incident = await findIncidentOrThrow(app, id)
+    assertResolutionPickupStore(pickupStoreId, incident.order.pickupStoreId)
     const responsibilityCap = body.approvedClaimAmount > 0 ? body.approvedClaimAmount : body.claimAmount
     if (body.deductGuaranteeAmount > responsibilityCap) {
       throw createHttpError(409, '保证金扣除金额超过已确认责任金额上限')
@@ -349,6 +393,10 @@ export function registerAftersalePostV1OrdersIncidentsByIdResolutionRoute(app: F
     const created = await app.prisma.$transaction(async tx => {
       // Serialize original-resolution creation and execution on the common order.
       await tx.$queryRaw`SELECT id FROM \`Order\` WHERE id = ${incident.orderId} FOR UPDATE`
+      if (pickupStoreId !== undefined) {
+        const order = await tx.order.findUnique({ where: { id: incident.orderId }, select: { pickupStoreId: true } })
+        assertResolutionPickupStore(pickupStoreId, order?.pickupStoreId)
+      }
       await assertNoExecutedOriginalResolution(tx, incident.id)
       const created = await tx.orderIncidentResolutionLedger.create({
         data: {
@@ -397,7 +445,7 @@ export function registerAftersalePostV1OrdersIncidentsByIdResolutionRoute(app: F
       } as Prisma.InputJsonValue
     })
 
-    return success(toIncidentResolutionPayload(created))
+    return success(mobile ? toMobileIncidentResolutionPayload(created) : toIncidentResolutionPayload(created))
   })
 
   app.post('/v1/orders/incidents/resolutions/:id/assets/upload', { preHandler: [app.authenticate] }, async (request) => {
@@ -413,14 +461,15 @@ export function registerAftersalePostV1OrdersIncidentsByIdResolutionRoute(app: F
   })
 }
 
-export function registerAftersalePatchV1OrdersIncidentsResolutionsByIdStatusRoute(app: FastifyInstance) {
+export function registerAftersalePatchV1OrdersIncidentsResolutionsByIdStatusRoute(app: FastifyInstance, mobile = false) {
 
 
   app.patch('/v1/orders/incidents/resolutions/:id/status', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+    const pickupStoreId = await resolutionPickupStore(app, request, mobile)
     const { id } = request.params as { id: string }
     const body = updateIncidentResolutionStatusSchema.parse(request.body)
     const existing = await findIncidentResolutionOrThrow(app, id)
+    assertResolutionPickupStore(pickupStoreId, existing.order.pickupStoreId)
 
     if (CLOSED_RESOLUTION_STATUSES.includes(existing.status as typeof CLOSED_RESOLUTION_STATUSES[number])) {
       throw createHttpError(409, 'incident resolution ledger is closed')
@@ -441,6 +490,10 @@ export function registerAftersalePatchV1OrdersIncidentsResolutionsByIdStatusRout
       })
       if (!locked) {
         throw createHttpError(404, 'incident resolution ledger not found')
+      }
+      assertResolutionPickupStore(pickupStoreId, locked.order.pickupStoreId)
+      if (mobile && (locked.compensationType !== 'none' || locked.compensationAmount > 0)) {
+        throw createHttpError(403, '包含赔付的异常结算请在电脑端办理')
       }
       if (CLOSED_RESOLUTION_STATUSES.includes(locked.status as typeof CLOSED_RESOLUTION_STATUSES[number])) {
         throw createHttpError(409, 'incident resolution ledger is closed')
@@ -610,7 +663,7 @@ export function registerAftersalePatchV1OrdersIncidentsResolutionsByIdStatusRout
     })
 
     return success({
-      ...toIncidentResolutionPayload(updated),
+      ...(mobile ? toMobileIncidentResolutionPayload(updated) : toIncidentResolutionPayload(updated)),
       remark: body.remark ?? null
     })
   })

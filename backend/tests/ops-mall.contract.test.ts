@@ -16,6 +16,14 @@ it('现场人员只读取本人门店的分配预约并登记真实到店结果'
   try {
     const admin = await app.prisma.account.findUniqueOrThrow({ where: { phone: '13900000000' } })
     const adminToken = app.jwt.sign({ sub: admin.id, phone: admin.phone, userType: 'pc_admin', roles: [] })
+    const officeUrl = `/api/ops/v1/mall/leads/${lead.id}/assignees`
+    expect((await app.inject({ method: 'GET', url: officeUrl, headers })).statusCode).toBe(403)
+    await app.prisma.account.update({ where: { id: staff.id }, data: { roles: JSON.parse(JSON.stringify(admin.roles)) } })
+    const office = await app.inject({ method: 'GET', url: officeUrl, headers })
+    expect(office.statusCode, office.body).toBe(200)
+    expect(office.json().data.map((item: { id: string }) => item.id)).toContain(staff.id)
+    await app.prisma.account.update({ where: { id: staff.id }, data: { roles: [] } })
+    expect((await app.inject({ method: 'GET', url: officeUrl, headers })).statusCode).toBe(403)
     const assignees = await app.inject({ method: 'GET', url: `/api/admin/v1/mall/leads/${lead.id}/assignees`, headers: { authorization: `Bearer ${adminToken}` } })
     expect(assignees.statusCode, assignees.body).toBe(200)
     expect(assignees.json().data.map((item: any)=>item.id)).toContain(staff.id)
@@ -62,7 +70,10 @@ it('交付凭证上传严格绑定当前人员和任务', async () => {
     expect(uploaded.statusCode, uploaded.body).toBe(200)
     const assetId = uploaded.json().data.assetId
     expect(await app.prisma.fileAsset.findFirst({ where: { id: assetId, kind: `mall-transfer-${order.id}`, uploadedBy: staff.id } })).not.toBeNull()
-    const complete = await app.inject({ method: 'POST', url: `/api/ops/v1/mall/deliveries/${task.id}/complete`, headers: { authorization: `Bearer ${token}` }, payload: { expectedVersion: task.expectedVersion.toISOString(), evidenceAssetId: assetId, receiver: '测试接收人', note: '已核对交付凭证' } })
+    const submit = () => app.inject({ method: 'POST', url: `/api/ops/v1/mall/deliveries/${task.id}/complete`, headers: { authorization: `Bearer ${token}` }, payload: { expectedVersion: task.expectedVersion.toISOString(), evidenceAssetId: assetId, receiver: '测试接收人', note: '已核对交付凭证' } })
+    const results = await Promise.all([submit(), submit()])
+    expect(results.map(result => result.statusCode).sort()).toEqual([200, 409])
+    const complete = results.find(result => result.statusCode === 200)!
     expect(complete.statusCode, complete.body).toBe(200)
     expect(complete.json().data.status).toBe('completed')
   } finally { await app.prisma.mallDeliveryTask.delete({ where: { id: task.id } }); await app.prisma.salesTransactionOrder.delete({ where: { id: order.id } }); await app.prisma.fileAsset.deleteMany({ where: { kind: `mall-transfer-${order.id}` } }); await app.prisma.account.delete({ where: { id: staff.id } }); await app.close() }

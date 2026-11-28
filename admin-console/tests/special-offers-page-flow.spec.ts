@@ -67,11 +67,11 @@ describe('special offers page flow', () => {
                 name: ' 上海门店 ',
                 address: ' 上海市黄浦区示例路 1 号 '
               },
-              returnStore: {
+              returnStores: [{
                 id: ' store_hz_001 ',
                 name: ' 杭州门店 ',
                 address: ' 杭州市西湖区示例路 2 号 '
-              },
+              }],
               packageIncludes: [
                 { name: ' 车辆租金 ', description: ' 4天3晚固定套餐 ' },
                 { name: '', description: '' }
@@ -138,11 +138,11 @@ describe('special offers page flow', () => {
             name: '上海门店',
             address: '上海市黄浦区示例路 1 号'
           },
-          returnStore: {
+          returnStores: [{
             id: 'store_hz_001',
             name: '杭州门店',
             address: '杭州市西湖区示例路 2 号'
-          },
+          }],
           packageIncludes: [
             {
               name: '车辆租金',
@@ -211,11 +211,10 @@ describe('special offers page flow', () => {
         name: ' 上海门店 ',
         address: ' 上海市黄浦区示例路 1 号 '
       },
-      returnStore: {
-        id: ' store_hz_001 ',
-        name: ' 杭州门店 ',
-        address: ' 杭州市西湖区示例路 2 号 '
-      },
+      returnStores: [
+        { id: ' store_hz_001 ', name: ' 杭州门店 ', address: ' 杭州市西湖区示例路 2 号 ' },
+        { id: ' store_nj_001 ', name: ' 南京门店 ', address: ' 南京市 ' }
+      ],
       packageIncludes: [
         { name: ' 车辆租金 ', description: ' 4天3晚固定套餐 ' },
         { name: ' 交付指引 ', description: ' 门店现场交付与使用说明 ' }
@@ -235,7 +234,7 @@ describe('special offers page flow', () => {
       routeTo: '宁波',
       vehicleId: 'vehicle_002',
       pickupStoreId: 'store_sh_001',
-      returnStoreId: 'store_hz_001',
+      returnStoreIds: ['store_hz_001', 'store_nj_001'],
       packagePrice: 1880,
       originalPrice: 2280,
       rentalDays: 4,
@@ -245,7 +244,6 @@ describe('special offers page flow', () => {
       announcement: '更新后的特惠套餐配置',
       packageIncludesText: '车辆租金 | 4天3晚固定套餐\n交付指引 | 门店现场交付与使用说明',
       bookingNoticesText: '套餐名额有限，以订单创建成功并锁定库存为准。\n请至少提前30分钟前往门店完成取车核验。',
-      cancellationPolicyText: '出发前72小时以上取消 | 支持全额退款\n出发前72小时内取消 | 按平台规则收取违约费用',
       active: true,
       sort: 7
     })
@@ -261,7 +259,7 @@ describe('special offers page flow', () => {
         routeTo: '宁波',
         vehicleId: 'vehicle_002',
         pickupStoreId: 'store_sh_001',
-        returnStoreId: 'store_hz_001',
+        returnStoreIds: ['store_hz_001', 'store_nj_001'],
         packagePrice: 1880,
         originalPrice: 2280,
         rentalDays: 4,
@@ -271,7 +269,6 @@ describe('special offers page flow', () => {
         announcement: '更新后的特惠套餐配置',
         packageIncludesText: '车辆租金 | 4天3晚固定套餐',
         bookingNoticesText: '套餐名额有限，以订单创建成功并锁定库存为准。',
-        cancellationPolicyText: '出发前72小时以上取消 | 支持全额退款',
         active: false,
         sort: 2
       })
@@ -286,7 +283,7 @@ describe('special offers page flow', () => {
         routeTo: '宁波',
         vehicleId: 'vehicle_002',
         pickupStoreId: 'store_sh_001',
-        returnStoreId: 'store_hz_001',
+        returnStoreIds: ['store_hz_001', 'store_nj_001'],
         packagePrice: 1880,
         originalPrice: 2280,
         rentalDays: 4,
@@ -296,7 +293,6 @@ describe('special offers page flow', () => {
         announcement: '更新后的特惠套餐配置',
         packageIncludesText: '车辆租金 | 4天3晚固定套餐',
         bookingNoticesText: '套餐名额有限，以订单创建成功并锁定库存为准。',
-        cancellationPolicyText: '出发前72小时以上取消 | 支持全额退款',
         active: false,
         sort: 2
       })
@@ -311,7 +307,7 @@ describe('special offers page flow', () => {
         routeTo: '宁波',
         vehicleId: 'vehicle_002',
         pickupStoreId: 'store_sh_001',
-        returnStoreId: 'store_hz_001',
+        returnStoreIds: ['store_hz_001', 'store_nj_001'],
         packagePrice: 1880,
         originalPrice: 2280,
         rentalDays: 4,
@@ -321,7 +317,6 @@ describe('special offers page flow', () => {
         announcement: '更新后的特惠套餐配置',
         packageIncludesText: '车辆租金 | 4天3晚固定套餐',
         bookingNoticesText: '套餐名额有限，以订单创建成功并锁定库存为准。',
-        cancellationPolicyText: '出发前72小时以上取消 | 支持全额退款',
         active: false,
         sort: 2
       })
@@ -336,7 +331,7 @@ describe('special offers page flow', () => {
         routeTo: ' 宁波 ',
         vehicleId: ' vehicle_002 ',
         pickupStoreId: ' store_sh_001 ',
-        returnStoreId: ' store_hz_001 ',
+        returnStoreIds: [' store_hz_001 ', ' store_nj_001 ', 'store_hz_001'],
         packagePrice: 1880,
         originalPrice: 2280,
         rentalDays: 4,
@@ -346,7 +341,6 @@ describe('special offers page flow', () => {
         announcement: ' 更新后的特惠套餐配置 ',
         packageIncludesText: '车辆租金 | 4天3晚固定套餐\n交付指引 | 门店现场交付与使用说明',
         bookingNoticesText: '套餐名额有限，以订单创建成功并锁定库存为准。\n请至少提前30分钟前往门店完成取车核验。',
-        cancellationPolicyText: '出发前72小时以上取消 | 支持全额退款',
         active: false,
         sort: 2
       })
@@ -359,7 +353,7 @@ describe('special offers page flow', () => {
         routeTo: '宁波',
         vehicleId: 'vehicle_002',
         pickupStoreId: 'store_sh_001',
-        returnStoreId: 'store_hz_001',
+        returnStoreIds: ['store_hz_001', 'store_nj_001'],
         packagePrice: 1880,
         originalPrice: 2280,
         rentalDays: 4,
@@ -378,12 +372,6 @@ describe('special offers page flow', () => {
           }
         ],
         bookingNotices: ['套餐名额有限，以订单创建成功并锁定库存为准。', '请至少提前30分钟前往门店完成取车核验。'],
-        cancellationPolicy: [
-          {
-            condition: '出发前72小时以上取消',
-            result: '支持全额退款'
-          }
-        ],
         active: false,
         sort: 2
       }

@@ -54,8 +54,9 @@ export function fetchEnterpriseBookingRequests(params?: EnterpriseBookingListQue
   return request<EnterpriseBookingListPayload>(`/admin/v1/enterprise-bookings${buildEnterpriseBookingQuery(params)}`)
 }
 
-export function fetchEnterpriseMasterOrders(params: { status?: string; accountId?: string; page?: number; pageSize?: number } = {}) {
+export function fetchEnterpriseMasterOrders(params: { keyword?: string; status?: string; accountId?: string; page?: number; pageSize?: number } = {}) {
   const query = new URLSearchParams()
+  if (params.keyword?.trim()) query.set('keyword', params.keyword.trim())
   if (params.status && params.status !== 'all') query.set('status', params.status)
   if (params.accountId) query.set('accountId', params.accountId)
   if (params.page) query.set('page', String(params.page))
@@ -65,7 +66,7 @@ export function fetchEnterpriseMasterOrders(params: { status?: string; accountId
 
 export function fetchEnterpriseMasterOrderDetail(id: string) {
   return request<{
-    id: string; masterOrderNo: string; status: string; paymentStatus: string; contractStatus: string; invoiceStatus: string
+    id: string; masterOrderNo: string; status: string; paymentStatus: string; contractStatus: string; creditStatus: string; invoiceStatus: string
     totalAmount: number; actualAmount: number; paidAmount: number; guaranteeAmount: number
     subOrders: Array<{ id: string; subOrderNo: string; status: string; inventoryStatus: string; actualAmount: number; quoteAmount: number }>
     guaranteeLedgers: Array<{ id: string; guaranteeNo: string; guaranteeType: string; status: string; amount: number; frozenAmount: number; deductedAmount: number; releasedAmount: number }>

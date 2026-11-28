@@ -1,10 +1,14 @@
+import { requireFinanceAccess } from '../finance/mobile-access.js'
+import { mobileAftersaleOrderScope } from '../aftersale/mobile-scope.js'
+import { canOperateMobileTask } from '../../services/rental-handoff-scope.js'
 import type { FastifyInstance } from 'fastify'
 import { findActiveCooperationPartner } from '../../services/cooperation-partner-identity-service.js'
 import { z } from 'zod'
 import { createOssClient, isOssConfigUsable, resolveOssConfig } from '../../services/oss-config-service.js'
 import { readOssAssetContent } from '../../services/media-asset-service.js'
-import { ensureAdminActionPermission, ensureAdminStoreScope, getAdminDataScope } from '../admin-helpers.js'
+import { ensureAdminActionPermission, ensureAdminStoreScope, ensurePlatformStaffPermission, getAdminDataScope } from '../admin-helpers.js'
 import { matchesMediaObjectKey } from '../../lib/media-key.js'
+import { vehicleStaffScope } from '../../services/vehicle-staff-scope.js'
 
 function containsAsset(value: unknown, assetId: string): boolean {
   if (value === assetId) return true
@@ -69,13 +73,13 @@ async function authorizeUnboundPrivateObjectKey(app: FastifyInstance, request: M
 
   if (domain === 'fulfillment' && ['evidence', 'attachment', 'video'].includes(purpose)) {
     if (!matchesMediaObjectKey(asset.objectKey, { domain: 'fulfillment', entityId, purpose: purpose as any, visibility: 'private' }, config.pathPrefix)) return false
-    const task = await app.prisma.fulfillmentTask.findUnique({ where: { id: entityId }, select: { id: true, assigneeId: true, taskType: true, order: { select: { pickupStoreId: true, pickupStore: { select: { cityId: true } } } } } })
+    const task = await app.prisma.fulfillmentTask.findUnique({ where: { id: entityId }, select: { id: true, assigneeId: true, taskType: true, cooperationServiceId: true, order: { select: { pickupStoreId: true, returnStoreId: true, returnStore: { select: { cityId: true } }, pickupStore: { select: { cityId: true } } } } } })
     if (!task) return false
-    if (task.assigneeId === request.user.sub && request.user.userType === 'mobile_admin') return true
+    if (request.user.userType === 'mobile_admin' && await canOperateMobileTask(app.prisma, request.user.sub, task)) return true
     if (request.user.userType !== 'pc_admin') return false
     await ensureAdminActionPermission(app, request as any, 'fulfillment.dispatch')
     const scope = await getAdminDataScope(app, request as any)
-    await ensureAdminStoreScope(app, request as any, scope, { actionCode: 'fulfillment.dispatch', targetType: 'fulfillment_task', targetId: task.id, storeId: task.order?.pickupStoreId ?? null, organizationId: task.order?.pickupStore?.cityId ?? null })
+    await ensureAdminStoreScope(app, request as any, scope, { actionCode: 'fulfillment.dispatch', targetType: 'fulfillment_task', targetId: task.id, storeId: (task.taskType === 'return' ? task.order?.returnStoreId : task.order?.pickupStoreId) ?? null, organizationId: (task.taskType === 'return' ? task.order?.returnStore?.cityId : task.order?.pickupStore?.cityId) ?? null })
     return true
   }
 
@@ -151,6 +155,10 @@ export async function authorizePrivateMediaAssetRead(app: FastifyInstance, reque
       })
       const config = await resolveOssConfig(app.prisma)
       if (!record || reference.field !== 'assetIds' || reference.purpose !== 'attachment' || !containsAsset(record.attachments, asset.id) || !matchesMediaObjectKey(asset.objectKey, { domain: 'vehicles', entityId: record.vehicle.id, purpose: 'attachment', visibility: 'private' }, config.pathPrefix)) return false
+      if (request.user.userType === 'mobile_admin') {
+        const scope = await vehicleStaffScope(app, request)
+        return !!await app.prisma.vehicle.findFirst({ where: { id: record.vehicle.id, ...scope.where }, select: { id: true } })
+      }
       if (request.user.userType !== 'pc_admin') return false
       await ensureAdminActionPermission(app, request as any, 'vehicles.manage')
       const scope = await getAdminDataScope(app, request as any)
@@ -166,8 +174,11 @@ export async function authorizePrivateMediaAssetRead(app: FastifyInstance, reque
         : reference.ownerType === 'order_incident_expense'
           ? app.prisma.orderIncidentExpenseReview
           : app.prisma.orderIncidentVendorSettlementLedger
+      const mobile = request.user.userType === 'mobile_admin'
+      if (mobile && reference.ownerType === 'order_incident_resolution') return false
+      const orderFilter = mobile ? await mobileAftersaleOrderScope(app, request, 'orders.aftersale.view') : {}
       const entry = await model.findUnique({
-        where: { id: reference.ownerId },
+        where: { id: reference.ownerId, ...orderFilter },
         select: {
           id: true,
           attachments: true,
@@ -178,6 +189,14 @@ export async function authorizePrivateMediaAssetRead(app: FastifyInstance, reque
       })
       const config = await resolveOssConfig(app.prisma)
       if (!entry || !(containsAsset(entry.attachments, asset.id) || containsAsset(entry.taxValidationAttachments, asset.id) || containsAsset(entry.paymentProofAttachments, asset.id)) || !matchesMediaObjectKey(asset.objectKey, { domain: 'aftersale', entityId: reference.ownerId, purpose: (reference.purpose ?? 'attachment') as any, visibility: 'private' }, config.pathPrefix)) return false
+      if (mobile) {
+        if (reference.field === 'assetIds') {
+          const purpose = reference.ownerType === 'order_incident_expense' ? 'invoice' : 'settlement'
+          return reference.purpose === purpose && containsAsset(entry.attachments, asset.id)
+        }
+        if (reference.field === 'taxValidationAssetIds') return reference.purpose === 'evidence' && containsAsset(entry.taxValidationAttachments, asset.id)
+        return reference.field === 'paymentProofAssetIds' && reference.purpose === 'transfer-proof' && containsAsset(entry.paymentProofAttachments, asset.id)
+      }
       if (entry.order.accountId === request.user.sub) return true
       if (request.user.userType !== 'pc_admin') return false
       await ensureAdminActionPermission(app, request as any, 'orders.aftersale.view')
@@ -189,12 +208,20 @@ export async function authorizePrivateMediaAssetRead(app: FastifyInstance, reque
       return true
     })),
     ...privateReferences.filter((reference: any) => reference.ownerType === 'hosting_owner_car_application').map((reference: any) => tryCheck(async () => {
-      if (request.user.userType !== 'pc_admin') return false
-      await ensureAdminActionPermission(app, request as any, 'hosting.owner_car.review')
+      const mobile = request.user.userType === 'mobile_admin'
+      if (mobile) await ensurePlatformStaffPermission(app, request, 'hosting.owner_car.review')
+      else if (request.user.userType === 'pc_admin') await ensureAdminActionPermission(app, request as any, 'hosting.owner_car.review')
+      else return false
       const application = await app.prisma.hostingOwnerCarApplication.findUnique({ where: { id: reference.ownerId }, select: { id: true, storeId: true, cityId: true, licenseAssetId: true, photoAssetIds: true, assetSnapshot: true } })
       if (!application) return false
       const snapshot = application.assetSnapshot && typeof application.assetSnapshot === 'object' && !Array.isArray(application.assetSnapshot) ? application.assetSnapshot : {}
-      const ids = [application.licenseAssetId, ...(Array.isArray(application.photoAssetIds) ? application.photoAssetIds : []), snapshot.contractFileAssetId, snapshot.signatureAssetId]
+      const isLicense = reference.field === 'licenseAssetId' && reference.purpose === 'driver-license' && application.licenseAssetId === asset.id
+      const isPhoto = reference.field === 'photoAssetIds' && reference.purpose === 'gallery' && Array.isArray(application.photoAssetIds) && application.photoAssetIds.includes(asset.id)
+      const isIntakeAsset = reference.purpose === 'signed' && (
+        (reference.field === 'contractFileAssetId' && snapshot.contractFileAssetId === asset.id) ||
+        (reference.field === 'signatureAssetId' && snapshot.signatureAssetId === asset.id)
+      )
+      if (!isLicense && !isPhoto && !isIntakeAsset) return false
       const config = await resolveOssConfig(app.prisma)
       let keyMatches = matchesMediaObjectKey(asset.objectKey, { domain: 'hosting', entityId: application.id, purpose: reference.purpose as any, visibility: 'private' }, config.pathPrefix)
       if (reference.field === 'contractFileAssetId' || reference.field === 'signatureAssetId') {
@@ -210,7 +237,8 @@ export async function authorizePrivateMediaAssetRead(app: FastifyInstance, reque
         const intakeAssetId = reference.field === 'contractFileAssetId' ? intake?.contractFileAssetId : intake?.signatureAssetId
         keyMatches = Boolean(task && intakeAssetId === asset.id && matchesMediaObjectKey(asset.objectKey, { domain: 'fulfillment', entityId: task.id, purpose: 'evidence', visibility: 'private' }, config.pathPrefix))
       }
-      if (!ids.includes(asset.id) || !keyMatches) return false
+      if (!keyMatches) return false
+      if (mobile) return true
       const scope = await getAdminDataScope(app, request as any)
       await ensureAdminStoreScope(app, request as any, scope, { actionCode: 'hosting.owner_car.review', targetType: 'hosting_owner_car_application', targetId: application.id, storeId: application.storeId, organizationId: application.cityId })
       return true
@@ -226,7 +254,7 @@ export async function authorizePrivateMediaAssetRead(app: FastifyInstance, reque
       } })
       const config = await resolveOssConfig(app.prisma)
       if (!task || ![task.completionResult?.attachments, task.completionResult?.issueReports, task.completionResult?.checklist, task.completionResult?.assetIntake].some(value => containsAsset(value, asset.id)) || !matchesMediaObjectKey(asset.objectKey, { domain: 'fulfillment', entityId: reference.ownerId, purpose: (reference.purpose ?? 'attachment') as any, visibility: 'private' }, config.pathPrefix)) return false
-      if (task.assigneeId === request.user.sub && request.user.userType === 'mobile_admin') return true
+      if (request.user.userType === 'mobile_admin' && await canOperateMobileTask(app.prisma, request.user.sub, task)) return true
       if (request.user.userType !== 'pc_admin') return false
       await ensureAdminActionPermission(app, request as any, 'fulfillment.dispatch')
       const scope = await getAdminDataScope(app, request as any)
@@ -293,8 +321,12 @@ export async function registerMediaAssetRoutes(app: FastifyInstance) {
     return reply.send(content)
   })
 
+}
+
+export function registerPaymentReviewAssetRoute(app: FastifyInstance, mobile = false) {
   app.get('/v1/payments/transfer-proof-assets/:id/content', { preHandler: app.authenticate }, async (request, reply) => {
-    await ensureAdminActionPermission(app, request, 'payment.review')
+    if (mobile) await requireFinanceAccess(app, request, true, 'payment.review')
+    else await ensureAdminActionPermission(app, request, 'payment.review')
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
     const asset = await app.prisma.fileAsset.findUnique({ where: { id } })
     if (!asset || asset.storageProvider !== 'oss' || !asset.objectKey?.includes('private/payments/')) {
@@ -307,8 +339,10 @@ export async function registerMediaAssetRoutes(app: FastifyInstance) {
     if (!order) return reply.status(404).send({ code: 404, message: '转账订单不存在', data: null })
     const proofs = await app.prisma.transferProof.findMany({ where: { orderNo: order.orderNo }, select: { assetIds: true } })
     if (!proofs.some(proof => Array.isArray(proof.assetIds) && proof.assetIds.includes(asset.id))) return reply.status(404).send({ code: 404, message: '转账凭证资产未绑定订单', data: null })
+    if (!mobile) {
     const scope = await getAdminDataScope(app, request)
     await ensureAdminStoreScope(app, request, scope, { actionCode: 'payment.review', targetType: 'order', targetId: order.id, storeId: order.pickupStoreId, organizationId: null })
+    }
     const config = await resolveOssConfig(app.prisma)
     const client = createOssClient(config)
     if (!client || !isOssConfigUsable(config)) return reply.status(503).send({ code: 503, message: 'OSS 当前不可用', data: null })

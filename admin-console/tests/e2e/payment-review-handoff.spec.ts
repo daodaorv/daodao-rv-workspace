@@ -151,22 +151,6 @@ async function createTransferProofOrder(customerToken: string) {
   return order
 }
 
-async function fetchMobileAdminAssignee(adminToken: string) {
-  const payload = await requestJson<
-    Array<{
-      id: string
-      nickname: string
-      phone: string
-    }>
-  >(`${API_BASE_URL}/admin/v1/fulfillment/assignees`, {
-    headers: {
-      Authorization: `Bearer ${adminToken}`
-    }
-  })
-
-  return payload.find((item) => item.phone === MOBILE_ADMIN_PHONE) ?? null
-}
-
 function isPaymentReviewApprovalResponse(response: Response, orderNo: string) {
   if (!response.url().endsWith('/api/admin/v1/payments/review') || response.request().method() !== 'POST') {
     return false
@@ -397,12 +381,11 @@ async function confirmOrderFromDetail(page: Page, orderNo: string) {
   }
 }
 
-async function expectAndAssignFocusedTask(
+async function expectFocusedStoreHandover(
   page: Page,
   input: {
     adminToken: string
     mobileAdminToken: string
-    mobileAdminAssignee: NonNullable<Awaited<ReturnType<typeof fetchMobileAdminAssignee>>>
     orderNo: string
     taskId: string
     taskNo: string
@@ -413,88 +396,25 @@ async function expectAndAssignFocusedTask(
       url.pathname === `/orders/${input.orderNo}` &&
       url.searchParams.get('taskId') === input.taskId &&
       url.searchParams.get('taskNo') === input.taskNo &&
-      url.searchParams.get('autoAssign') === '1' &&
+      !url.searchParams.has('autoAssign') &&
       url.searchParams.get('orderNo') === input.orderNo &&
       url.searchParams.get('tab') === 'fulfillment'
     )
   })
 
-  const supplementForm = page.locator('article.fulfillment-form-card').filter({
-    has: page.getByRole('heading', { name: '补录或改派执行人' })
-  })
-  const orderInput = supplementForm.getByRole('textbox', { name: '订单号' })
-  await expect(orderInput).toHaveValue(input.orderNo)
-  await expect(orderInput).toBeDisabled()
-
-  const assigneeInput = supplementForm.getByRole('combobox', { name: '执行人' })
-  await expect(assigneeInput).toHaveValue('')
-  await expect(assigneeInput).toBeEnabled()
-
-  await expect(page.locator('.el-loading-mask')).toBeHidden()
-  const saveAdjustment = supplementForm.getByRole('button', { name: '保存调整' })
-  const assigneeDropdown = page.locator('.el-select-dropdown:visible')
-  const assigneeOption = assigneeDropdown.locator('.el-select-dropdown__item').filter({
-    hasText: input.mobileAdminAssignee.phone
-  })
-  const reassignViewport = page.viewportSize()
-  try {
-    for (const width of [320, 375, 768, 1280]) {
-      await page.setViewportSize({ width, height: 900 })
-      await assigneeInput.press('ArrowDown')
-      await expect(assigneeOption).toBeVisible()
-      for (const control of [
-        supplementForm,
-        orderInput,
-        supplementForm.getByRole('combobox', { name: '记录类型' }),
-        assigneeInput,
-        supplementForm.getByPlaceholder('选填', { exact: true }),
-        assigneeDropdown,
-        saveAdjustment,
-        supplementForm.getByRole('button', { name: '取消', exact: true })
-      ]) {
-        await expect.poll(async () => {
-          const bounds = await control.boundingBox()
-          return bounds !== null && bounds.x >= -1 && bounds.x + bounds.width <= width + 1
-        }, { message: `改派控件 ${control} 在 ${width}px 不应横向越界` }).toBe(true)
-      }
-      await page.keyboard.press('Escape')
-      await expect(assigneeDropdown).toBeHidden()
-      await expect(assigneeInput).toBeFocused()
-    }
-
-    await assigneeInput.fill(input.mobileAdminAssignee.phone)
-    await expect(assigneeOption).toBeVisible()
-    await page.keyboard.press('ArrowDown')
-    await page.keyboard.press('Enter')
-    await expect(assigneeDropdown).toBeHidden()
-    await expect(supplementForm.locator('.el-select__selected-item').filter({ hasText: input.mobileAdminAssignee.phone })).toBeVisible()
-  } finally {
-    if (reassignViewport) await page.setViewportSize(reassignViewport)
-  }
-
-  const assignRequest = page.waitForResponse((response) => {
-    return (
-      response.url().endsWith(`/api/admin/v1/fulfillment/tasks/${input.taskId}/assign`) &&
-      response.request().method() === 'PUT'
-    )
-  })
-  await saveAdjustment.press('Enter')
-
-  const assignResponse = await assignRequest
-  const assignPayload = await assignResponse.json()
-
-  expect(assignPayload?.data?.id).toBe(input.taskId)
-  expect(assignPayload?.data?.assigneeId).toBe(input.mobileAdminAssignee.id)
-  expect(assignPayload?.data?.status?.code).toBe('pending')
+  await expect(page.getByText('取车门店', { exact: true })).toBeVisible()
+  await expect(page.getByText('还车门店', { exact: true })).toBeVisible()
+  await expect(page.getByText('预计取车时间', { exact: true })).toBeVisible()
+  await expect(page.getByText('预计还车时间', { exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: /指派执行车辆|补录或改派执行人/ })).toHaveCount(0)
 
   const taskRow = page.locator('.fulfillment-task-item').filter({ hasText: input.taskNo }).first()
-  await expect(taskRow).toContainText(input.mobileAdminAssignee.nickname)
-  await expect(taskRow).toContainText(MOBILE_ADMIN_PHONE)
+  await expect(taskRow).toContainText('待办理')
+  await expect(taskRow.getByRole('button', { name: /人员|接单/ })).toHaveCount(0)
 
   const adminTask = await fetchAdminTaskById(input.adminToken, input.taskId)
   expect(adminTask?.orderNo).toBe(input.orderNo)
-  expect(adminTask?.assigneeId).toBe(input.mobileAdminAssignee.id)
-  expect(adminTask?.assigneePhone).toBe(MOBILE_ADMIN_PHONE)
+  expect(adminTask?.assigneeId).toBeNull()
   expect(adminTask?.status?.code).toBe('pending')
 
   const opsTask = await fetchOpsWorkbenchTask(input.mobileAdminToken, input.taskId)
@@ -526,17 +446,12 @@ async function expectAndAssignFocusedTask(
   }
 }
 
-test('approval handoff redirects into order detail execution assign mode', async ({ page }) => {
+test('approval creates store pickup handover and opens order records', async ({ page }) => {
   test.setTimeout(90_000)
   const adminSession = await login(ADMIN_PHONE)
   const customerSession = await login(CUSTOMER_PHONE)
   const mobileAdminSession = await login(MOBILE_ADMIN_PHONE)
-  const mobileAdminAssignee = await fetchMobileAdminAssignee(adminSession.token)
   const order = await createTransferProofOrder(customerSession.token)
-
-  if (!mobileAdminAssignee?.id) {
-    throw new Error('missing seeded mobile admin assignee')
-  }
 
   await seedAdminSession(page, adminSession)
 
@@ -605,10 +520,9 @@ test('approval handoff redirects into order detail execution assign mode', async
     }
     if (originalViewport) await page.setViewportSize(originalViewport)
 
-    await expectAndAssignFocusedTask(page, {
+    await expectFocusedStoreHandover(page, {
       adminToken: adminSession.token,
       mobileAdminToken: mobileAdminSession.token,
-      mobileAdminAssignee,
       orderNo: order.orderNo,
       taskId: handoff.taskId,
       taskNo: handoff.taskNo
@@ -639,9 +553,12 @@ test('approval handoff redirects into order detail execution assign mode', async
         ]
       }
       payload.data.additionalCharges = [
+        { id: 'fixture-return', amount: 2500, reason: '特惠还车结算补款', status: 'pending_payment' },
+        { id: 'fixture-ordinary', amount: 1200, reason: '普通待付交车费用', status: 'pending_payment' },
         { id: 'fixture-paid', amount: 1250, reason: '已支付清洁费用', status: 'paid' },
         { id: 'fixture-unknown', amount: 500, reason: '待核对清洁费用', status: 'constructor' }
       ]
+      payload.data.specialOfferReturnSettlement = { reason: 'overdue', additionalChargeId: 'fixture-return', amountDueCents: 2500 }
       await route.fulfill({ response, json: payload })
     })
     let chargeWrites = 0
@@ -651,6 +568,10 @@ test('approval handoff redirects into order detail execution assign mode', async
       await route.abort()
     })
     await page.goto(`/orders/${order.orderNo}`)
+    const protectedCharge = page.getByRole('row').filter({ hasText: '特惠还车结算补款' })
+    await expect(protectedCharge).toBeVisible()
+    await expect(protectedCharge.getByRole('button', { name: '撤销费用' })).toHaveCount(0)
+    await expect(page.getByRole('row').filter({ hasText: '普通待付交车费用' }).getByRole('button', { name: '撤销费用' })).toBeVisible()
     await expect(page.getByRole('row').filter({ hasText: '已支付清洁费用' }).getByRole('cell', { name: '已支付', exact: true })).toBeVisible()
     await expect(page.getByRole('row').filter({ hasText: '待核对清洁费用' })).toContainText('费用状态待核查')
     const refund = page.locator('section.detail-section').filter({ has: page.getByRole('heading', { name: '退款摘要', exact: true }) })
@@ -793,52 +714,16 @@ test('approval handoff redirects into order detail execution assign mode', async
   }
 })
 
-test('order detail direct execution assignment supports keyboard at four viewport widths', async ({ page }) => {
+test('order detail handover photo and print support keyboard at four viewport widths', async ({ page }) => {
   test.setTimeout(90_000)
   const admin = await login(ADMIN_PHONE)
   const customer = await login(CUSTOMER_PHONE)
-  const assignee = await fetchMobileAdminAssignee(admin.token)
-  if (!assignee?.id) throw new Error('missing seeded mobile admin assignee')
   const order = await createTransferProofOrder(customer.token)
   try {
     await seedAdminSession(page, admin)
     await approvePaymentReview(page, order.orderNo)
     const { taskId } = await confirmOrderFromDetail(page, order.orderNo)
     await page.goto(`/orders/${order.orderNo}?tab=fulfillment`)
-    const form = page.locator('article.fulfillment-form-card').filter({
-      has: page.getByRole('heading', { name: '指派执行车辆和现场人员' })
-    })
-    const vehicle = form.getByRole('combobox', { name: '执行车辆' })
-    const person = form.getByRole('combobox', { name: '现场人员' })
-    const save = form.getByRole('button', { name: '确认指派', exact: true })
-    const writes: unknown[] = []
-    const isAssignment = (req: { method(): string; url(): string }) => req.method() === 'PUT' && new URL(req.url()).pathname.endsWith('/fulfillment-assignment')
-    page.on('request', req => { if (isAssignment(req)) writes.push(req.postDataJSON()) })
-    for (const width of [320, 375, 768, 1280]) {
-      await page.setViewportSize({ width, height: 900 })
-      await person.press('ArrowDown')
-      const options = page.getByRole('listbox').filter({ visible: true })
-      await expect(options).toBeVisible()
-      for (const element of [form, vehicle, person, save, options]) {
-        await expect.poll(async () => {
-          const bounds = await element.boundingBox()
-          return bounds ? Math.max(-bounds.x, bounds.x + bounds.width - width) : Infinity
-        }, { message: `直接指派控件 ${element} 在 ${width}px 不应横向越界` }).toBeLessThanOrEqual(1)
-      }
-      await page.keyboard.press('Escape')
-      await expect(options).toHaveCount(0)
-      await expect(person).toBeFocused()
-    }
-    expect(writes).toEqual([])
-    await person.pressSequentially(assignee.phone)
-    await expect(page.getByRole('option').filter({ hasText: assignee.phone })).toBeVisible()
-    await page.keyboard.press('ArrowDown')
-    await page.keyboard.press('Enter')
-    const persisted = page.waitForResponse(response => isAssignment(response.request()))
-    await save.press('Enter')
-    expect((await persisted).ok()).toBe(true)
-    expect(writes).toEqual([expect.objectContaining({ assigneeId: assignee.id, vehicleId: expect.any(String) })])
-    await expect.poll(() => fetchAdminTaskById(admin.token, taskId)).toEqual(expect.objectContaining({ orderNo: order.orderNo, assigneeId: assignee.id }))
     const acceptance = `**/api/admin/v1/fulfillment/tasks/${taskId}/acceptance`
     const acceptanceWrites: string[] = []
     page.on('request', request => {

@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { getDefaultHBuilderXCandidates, resolveWindowsToolPath } from '../mobile-admin/scripts/toolchain-smoke.lib.mjs'
+import { getDefaultHBuilderXCandidates, resolveWindowsToolPath } from './toolchain-smoke.lib.mjs'
 import { parseSimpleEnvSource } from './docker-backend.lib.mjs'
 
 const root = fileURLToPath(new URL('..', import.meta.url))

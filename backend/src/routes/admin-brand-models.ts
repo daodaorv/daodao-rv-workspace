@@ -1,13 +1,13 @@
 import { richContentSchema, emptyRichContent, richContentFromText } from '../lib/rich-content.js'
 import { vehicleTypeSchema } from '../lib/vehicle-type-schema.js'
 import { vehicleParametersSchema } from '../lib/vehicle-spec-schema.js'
-import type { FastifyInstance } from 'fastify'
+import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { z } from 'zod'
 import type { Prisma } from '@prisma/client'
 import { randomUUID } from 'node:crypto'
 import * as XLSX from '@e965/xlsx'
 import { success } from '../lib/response.js'
-import { ensurePcAdminUser, createHttpError } from './admin-helpers.js'
+import { createHttpError } from './admin-helpers.js'
 import { persistMultipartUpload } from '../lib/upload-asset.js'
 import { saveVehicleRichContentMedia } from '../services/vehicle-rich-content-media.js'
 
@@ -44,9 +44,14 @@ const listSchema = z.object({
 const MAX_IMPORT_BYTES = 10 * 1024 * 1024
 const MAX_IMPORT_ROWS = 10_000
 
-export async function registerAdminBrandModelRoutes(app: FastifyInstance) {
+export async function registerAdminBrandModelRoutes(
+  app: FastifyInstance,
+  authorize: (request: FastifyRequest, write: boolean) => void | Promise<boolean> = request => {
+    if (request.user.userType !== 'pc_admin') throw createHttpError(403, '无权管理品牌型号')
+  }
+) {
   app.get('/v1/brand-models', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+    const canManage = await authorize(request, false)
     const query = listSchema.parse(request.query)
     const where = {
       ...(query.vehicleType ? { vehicleType: query.vehicleType } : {}),
@@ -56,11 +61,11 @@ export async function registerAdminBrandModelRoutes(app: FastifyInstance) {
       app.prisma.brandModelProfile.count({ where }),
       app.prisma.brandModelProfile.findMany({ where, orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }], skip: (query.page - 1) * query.pageSize, take: query.pageSize })
     ])
-    return success({ items, pagination: { page: query.page, pageSize: query.pageSize, total, pages: Math.ceil(total / query.pageSize) } })
+    return success({ items, ...(typeof canManage === 'boolean' ? { canManage } : {}), pagination: { page: query.page, pageSize: query.pageSize, total, pages: Math.ceil(total / query.pageSize) } })
   })
 
   app.delete('/v1/brand-models/:id', { preHandler: [app.authenticate] }, async (request) => {
-    if (request.user.userType !== 'pc_admin') throw createHttpError(403, '无权管理品牌型号')
+    await authorize(request, true)
     const { id } = z.object({ id: z.string().trim().min(1) }).parse(request.params)
     const deleted = await app.prisma.$transaction(async tx => {
       await tx.$queryRaw`SELECT \`id\` FROM \`BrandModelProfile\` WHERE \`id\` = ${id} FOR UPDATE`
@@ -82,7 +87,7 @@ export async function registerAdminBrandModelRoutes(app: FastifyInstance) {
   })
 
   app.post('/v1/brand-models', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+    await authorize(request, true)
     const body = profileSchema.parse(request.body)
     const { mediaUploadSessionIds, ...profile } = body
     const id = randomUUID()
@@ -98,7 +103,7 @@ export async function registerAdminBrandModelRoutes(app: FastifyInstance) {
   })
 
   app.patch('/v1/brand-models/:id', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+    await authorize(request, true)
     const body = profileSchema.partial().parse(request.body)
     const { parameters, source, richContent, mediaUploadSessionIds, ...rest } = body
     const id = (request.params as { id: string }).id
@@ -115,7 +120,7 @@ export async function registerAdminBrandModelRoutes(app: FastifyInstance) {
   })
 
   app.post('/v1/brand-models/:id/assets/upload', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+    await authorize(request, true)
     const { id } = z.object({ id: z.string().trim().min(1) }).parse(request.params)
     const purpose = z.object({ purpose: z.enum(['cover', 'gallery', 'detail', 'video']).default('gallery') }).parse(request.query).purpose
     const profile = await app.prisma.brandModelProfile.findUnique({ where: { id }, select: { id: true, images: true } })
@@ -152,12 +157,13 @@ export async function registerAdminBrandModelRoutes(app: FastifyInstance) {
   })
 
   app.post('/v1/brand-models/import-csv', { preHandler: [app.authenticate], config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (request) => {
-    ensurePcAdminUser(request)
+    await authorize(request, true)
     const upload = await request.file()
     if (!upload) throw createHttpError(400, '请上传 CSV 或 XLSX 文件')
     const buffer = await upload.toBuffer()
     if (buffer.byteLength > MAX_IMPORT_BYTES) throw createHttpError(413, '导入文件不能超过 10MB')
-    const filename = upload.filename.toLowerCase()
+    const { filename: originalName } = z.object({ filename: z.string().min(1).max(255).optional() }).parse(request.query)
+    const filename = (originalName ?? upload.filename).toLowerCase()
     if (!/\.(csv|xlsx|xls)$/.test(filename)) throw createHttpError(400, '仅支持 CSV、XLSX 或 XLS 文件')
     const rows = filename.endsWith('.xlsx') || filename.endsWith('.xls')
       ? parseWorkbook(buffer)

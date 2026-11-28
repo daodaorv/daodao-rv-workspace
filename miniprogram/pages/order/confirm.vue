@@ -29,6 +29,12 @@
 						</view>
 					</view>
 
+					<picker v-if="isSpecialOffer" :range="specialOfferData.returnStores" range-key="name" @change="onSpecialReturnStoreChange">
+						<view class="time-picker-row">
+							<text>还车门店</text>
+							<text>{{ orderData.returnStore || '请选择还车门店' }}</text>
+						</view>
+					</picker>
 					<!-- 特惠套餐：取车时间选择 -->
 					<view v-if="isSpecialOffer" class="pickup-time-selector">
 						<view class="selector-title">
@@ -44,7 +50,7 @@
 						<picker
 							mode="date"
 							:value="orderData.pickupDate"
-							:start="specialOfferData.availableTimeRange.start"
+							:start="specialOfferPickupStart"
 							:end="specialOfferData.availableTimeRange.end"
 							@change="onDateChange"
 						>
@@ -139,7 +145,7 @@
 					<!-- 特惠套餐重要提示 -->
 					<view v-if="isSpecialOffer" class="special-notice">
 						<u-icon name="info-circle-fill" size="16" color="#FF9F29"></u-icon>
-						<text class="notice-text">取车门店、还车门店、租期均为固定，不可更改。如需改变行程，订单将转为常规订单按原价计费。</text>
+						<text class="notice-text">套餐价已含约定路线的异地还车费。提交后还车门店不可更改，套餐不支持续租。逾期或错还将按普通租赁重算全部实际租期及相关费用。</text>
 					</view>
 				</view>
 			</view>
@@ -316,7 +322,7 @@
 			</view>
 
 			<!-- 优惠券（特惠套餐不支持） -->
-			<view v-if="!isSpecialOffer" class="section coupon-section" @tap="selectCoupon">
+			<view class="section coupon-section" @tap="selectCoupon">
 				<view class="coupon-row">
 					<text class="section-title">优惠券</text>
 					<view class="coupon-value">
@@ -346,7 +352,7 @@
 						<text class="detail-label">{{ group.type }}</text>
 						<text class="detail-value">¥{{ group.amount.toFixed(2) }}</text>
 					</view>
-					<view v-if="!isSpecialOffer && selectedCoupon" class="detail-row discount">
+					<view v-if="selectedCoupon" class="detail-row discount">
 						<text class="detail-label">优惠券抵扣</text>
 						<text class="detail-value">-¥{{ couponDiscount }}</text>
 					</view>
@@ -432,7 +438,7 @@
 					<text v-if="serverPriceDetail" class="currency">¥</text>
 					<text class="price">{{ quoteLoading ? '计算中' : serverPriceDetail ? totalPrice : '待试算' }}</text>
 				</view>
-				<text v-if="quoteError" class="quote-error">{{ quoteError }}</text>
+				<text v-if="quoteError" class="quote-error" @tap="refreshServerPrice">{{ quoteError }}</text>
 			</view>
 			<button class="submit-btn" :disabled="quoteLoading || isSubmitting || !!quoteError || !serverPriceDetail || !noticeAvailable" @tap="handleSubmit">提交订单</button>
 		</view>
@@ -485,6 +491,11 @@ let couponListener: ((coupon: any) => void) | null = null;
 
 // 特惠套餐数据
 const specialOfferData = ref<SpecialOfferDetail>(createEmptySpecialOfferDetail());
+const todayInChina = new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString().slice(0, 10);
+const specialOfferPickupStart = computed(() => {
+	const start = specialOfferData.value.availableTimeRange.start;
+	return start && start > todayInChina ? start : todayInChina;
+});
 
 // 订单数据
 const orderData = ref({
@@ -633,7 +644,7 @@ const serviceFeeGroups = computed(() => {
 const loadCustomerFeeOptions = async () => {
 	feeCatalogError.value = '';
 	try {
-		const response = await getCustomerValueFees('rental', 'rental', { storeId: orderData.value.pickupStoreId || undefined, resourceType: 'vehicle', resourceId: orderData.value.vehicleId || undefined });
+		const response = await getCustomerValueFees('rental', isSpecialOffer.value ? 'special-offer' : 'rental', { storeId: orderData.value.pickupStoreId || undefined, resourceType: 'vehicle', resourceId: orderData.value.vehicleId || undefined });
 		customerFeeOptions.value = response.data;
 		const insurance = response.data.filter(item => item.feeType === '保障服务');
 		const services = response.data.filter(item => item.feeType !== '保障服务');
@@ -964,10 +975,11 @@ const refreshServerPrice = async () => {
 		if (feeCatalogError.value) throw new Error(feeCatalogError.value);
 		const quote = isSpecialOffer.value ? normalizeSpecialOfferQuote(await calculateSpecialOfferQuote({
 			offerId: specialOfferData.value.id,
+			returnStoreId: orderData.value.returnStoreId,
 			pickupDate: orderData.value.pickupDate,
 			pickupTime: orderData.value.pickupTime,
 			insuranceType: insurancePlans.value[selectedInsurance.value]?.code || '',
-			selectedServices: [], couponCode: ''
+			feeSelections: selectedFeeSelections.value, couponCode: selectedCoupon.value?.id || ''
 		})) : await calculatePrice({
 			vehicleId: orderData.value.vehicleId,
 			pickupStoreId: orderData.value.pickupStoreId,
@@ -995,7 +1007,9 @@ const refreshServerPrice = async () => {
 		}
 		quoteError.value = requestError.statusCode === 409 && requestError.message?.includes('未配置车辆日租价格')
 			? '所选日期的车辆日租价格未配置，请重新选择日期'
-			: '订单报价暂不可用，请稍后重试';
+			: isSpecialOffer.value && requestError.message && [400, 404, 409].includes(requestError.statusCode ?? requestError.code ?? 0)
+				? requestError.message
+				: '订单报价暂不可用，点击重试';
 		logger.warn('服务端订单报价暂不可用，请重新试算后提交', error);
 	} finally {
 		if (requestId === quoteRequestId) quoteLoading.value = false;
@@ -1004,7 +1018,8 @@ const refreshServerPrice = async () => {
 
 watch([selectedInsurance, selectedAdditionalServices, selectedCoupon,
 	() => orderData.value.pickupDate, () => orderData.value.pickupTime,
-	() => orderData.value.returnDate, () => orderData.value.returnTime], () => {
+	() => orderData.value.returnDate, () => orderData.value.returnTime,
+	() => orderData.value.returnStoreId], () => {
 	if (pageReady.value) void refreshServerPrice();
 }, { deep: true });
 
@@ -1057,6 +1072,15 @@ const onTimeChange = (e: any) => {
 	orderData.value.pickupTime = e.detail.value;
 };
 
+const onSpecialReturnStoreChange = (event: { detail: { value: string | number } }) => {
+	const store = specialOfferData.value.returnStores[Number(event.detail.value)];
+	if (!store) return;
+	orderData.value.returnLocation = [store.name, store.address].filter(Boolean).join(' - ');
+	orderData.value.returnStore = store.name;
+	orderData.value.returnStoreId = store.id;
+	orderData.value.isDifferentLocation = orderData.value.pickupStoreId !== store.id;
+};
+
 // 加载特惠套餐数据
 const loadSpecialOfferData = async (offerId: string) => {
 	const normalizedOfferId = typeof offerId === 'string' ? offerId.trim() : '';
@@ -1079,13 +1103,11 @@ const loadSpecialOfferData = async (offerId: string) => {
 		orderData.value.pickupLocation = [detail.pickupStore.name, detail.pickupStore.address].filter(Boolean).join(' - ');
 		orderData.value.pickupStore = detail.pickupStore.name || '';
 		orderData.value.pickupStoreId = detail.pickupStore.id || getStoreIdByName(detail.pickupStore.name) || '';
-		orderData.value.returnLocation = [detail.returnStore.name, detail.returnStore.address].filter(Boolean).join(' - ');
-		orderData.value.returnStore = detail.returnStore.name || '';
-		orderData.value.returnStoreId = detail.returnStore.id || getStoreIdByName(detail.returnStore.name) || '';
-		orderData.value.isDifferentLocation = detail.pickupStore.id
-			? detail.pickupStore.id !== detail.returnStore.id
-			: detail.pickupStore.name !== detail.returnStore.name;
-		orderData.value.pickupDate = detail.availableTimeRange.start || orderData.value.pickupDate;
+		orderData.value.returnLocation = '';
+		orderData.value.returnStore = '';
+		orderData.value.returnStoreId = '';
+		if (detail.returnStores.length === 1) onSpecialReturnStoreChange({ detail: { value: 0 } });
+		orderData.value.pickupDate = specialOfferPickupStart.value;
 		orderData.value.pickupTime = orderData.value.pickupTime || '09:00';
 
 		calculateReturnDateTime();
@@ -1102,7 +1124,6 @@ const loadSpecialOfferData = async (offerId: string) => {
 };
 
 const handleCouponSelected = (coupon: any) => {
-	if (isSpecialOffer.value) return;
 	selectedCoupon.value = coupon || null;
 	logger.debug('选中优惠券:', coupon);
 };
@@ -1241,16 +1262,10 @@ const closeDetailPopup = () => {
 };
 
 const selectCoupon = () => {
-	if (isSpecialOffer.value) {
-		uni.showToast({
-			title: '特惠套餐不支持使用优惠券',
-			icon: 'none'
-		});
-		return;
-	}
-	// 跳转到优惠券选择页面
+	const productType = isSpecialOffer.value ? 'special-offer' : 'vehicle';
+	const amount = Number(totalPrice.value) + couponDiscount.value;
 	uni.navigateTo({
-		url: `/pages/order/select-coupon?amount=${totalPrice.value}&selectedId=${selectedCoupon.value?.id || ''}&productType=vehicle&rentalDays=${rentalDays.value}`
+		url: `/pages/order/select-coupon?amount=${amount}&selectedId=${selectedCoupon.value?.id || ''}&productType=${productType}&rentalDays=${rentalDays.value}`
 	});
 };
 
@@ -1305,7 +1320,7 @@ const handleSubmit = async () => {
 	uni.showLoading({ title: '提交中...' });
 
 	try {
-		await refreshServerPrice();
+		if (!isSpecialOffer.value) await refreshServerPrice();
 		if (quoteLoading.value || !serverPriceDetail.value) throw new Error(quoteError.value || '订单报价暂不可用，请稍后重试');
 		const submittedQuoteId = quoteRequestId;
 		if (submittedQuoteId !== quoteRequestId || quoteLoading.value || !serverPriceDetail.value) throw new Error('订单选项已变化，请确认最新报价后重新提交');
@@ -1361,11 +1376,13 @@ const handleSubmit = async () => {
 					rentalNoticeVersion: orderParams.rentalNoticeVersion,
 					rentalNoticeAccepted: orderParams.rentalNoticeAccepted,
 					offerId: specialOfferData.value.id,
+					returnStoreId: orderParams.returnStoreId,
 					pickupDate: orderData.value.pickupDate,
 					pickupTime: orderData.value.pickupTime,
 					insuranceType: insurancePlans.value[selectedInsurance.value]?.code || '',
-					selectedServices: [],
-					couponCode: '',
+					feeSelections: orderParams.feeSelections,
+					quoteVersion: orderParams.quoteVersion,
+					couponCode: orderParams.couponId,
 					channelCode: channelCode.value || undefined,
 					remarks: '',
 					contactInfo: {
@@ -1383,9 +1400,9 @@ const handleSubmit = async () => {
 		isSubmitting.value = false;
 
 		const orderResult = createdOrder as any;
-		const orderId = orderResult.id;
+		const orderId = orderResult.orderId ?? orderResult.id;
 		const orderNo = orderResult.orderNo;
-		const payableAmount = Number(orderResult.actualAmount ?? orderResult.actualPrice ?? orderResult.totalAmount ?? orderResult.totalPrice ?? totalPrice.value);
+		const payableAmount = Number(orderResult.amount?.totalAmount ?? orderResult.actualAmount ?? orderResult.actualPrice ?? orderResult.totalAmount ?? orderResult.totalPrice ?? totalPrice.value);
 
 		logger.debug('订单信息', { orderId, orderNo, payableAmount });
 
@@ -1407,6 +1424,7 @@ const handleSubmit = async () => {
 		const message = error instanceof Error && error.message.includes('未配置车辆日租价格')
 			? '所选日期的车辆日租价格未配置，请重新选择日期'
 			: (error instanceof Error ? error.message : '订单创建失败，请重试');
+		if (isSpecialOffer.value && message.includes('报价已变化')) await refreshServerPrice();
 		if (message.includes('租车须知版本已更新') || message.includes('租车须知暂不可用')) {
 			noticeAgreed.value = false;
 			noticePopupVisible.value = true;

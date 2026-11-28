@@ -1,8 +1,16 @@
+import { rentalSourceSchema, rentalSourceWhere } from '../services/rental-order-source.js'
+import { specialOfferOrderSnapshot } from '../services/special-offer-settlement.js'
+import { ensurePlatformStaffPermission, getAdminDataScope } from './admin-helpers.js'
+import { plateRegistrationOpen } from './admin-order-vehicle-plate.js'
+import { canOperateMobileTask, isRentalHandoff, mobileTaskScope, rentalStaffStore } from '../services/rental-handoff-scope.js'
+import { resolveRolePermissions } from '../services/system-role-service.js'
+import { toMobileRenewalPayload } from './aftersale/renewals.js'
+import { toMobileIncidentResolutionPayload } from './aftersale/resolutions.js'
 import { normalizeVehicleType, getVehicleTypeLabel } from '../lib/vehicle-types.js'
 import { createBusinessHttpError } from '../lib/http-error.js'
 import { Prisma } from '@prisma/client'
 import { customAlphabet } from 'nanoid'
-import type { FastifyInstance } from 'fastify'
+import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { z } from 'zod'
 import { prisma } from '../lib/prisma.js'
 import { persistMultipartUpload } from '../lib/upload-asset.js'
@@ -88,6 +96,8 @@ const TASK_TYPE_NAMES = new Map<string, string>(TASK_TYPE_DEFINITIONS.map((item)
 const TASK_STATUS_NAMES = new Map<string, string>(TASK_STATUS_DEFINITIONS.map((item) => [item.code, item.name]))
 const ORDER_STATUS_NAMES = new Map<string, string>(ORDER_STATUS_DEFINITIONS.map((item) => [item.code, item.name]))
 
+const CONTACTABLE_RENTAL_STATUSES = new Set(['pending', 'paid', 'confirmed', 'ready', 'in_use', 'suspended', 'settled_pending_payment'])
+
 const OPEN_TASK_STATUSES = ['pending', 'accepted', 'in_progress'] as const
 const MOBILE_ADMIN_USER_TYPE = 'mobile_admin'
 
@@ -111,6 +121,25 @@ const listTasksSchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(50).default(20)
 })
+
+const handoffNoticePageSchema = listTasksSchema.pick({ page: true, pageSize: true }).refine(
+  ({ page, pageSize }) => Number.isSafeInteger((page - 1) * pageSize),
+  { message: '页码超出范围', path: ['page'] }
+)
+
+const listRentalOrdersSchema = listTasksSchema.pick({ page: true, pageSize: true }).extend({
+  rentalSource: rentalSourceSchema.optional(),
+  status: z.string().trim().refine(value => ORDER_STATUS_NAMES.has(value)).optional(),
+  storeRole: z.enum(['pickup', 'return', 'both']).optional(),
+  pickupDate: z.string().date().optional(),
+  returnDate: z.string().date().optional(),
+  keyword: z.string().trim().min(1).max(80).optional()
+})
+
+function rentalOrderDay(date: string) {
+  const start = new Date(`${date}T00:00:00+08:00`)
+  return { gte: start, lt: new Date(start.getTime() + 24 * 60 * 60 * 1000) }
+}
 
 const assetIdSchema = z.string().trim().min(1).max(120)
 
@@ -415,6 +444,7 @@ function toTaskPayload(task: TaskWithRelations) {
 
   const orderTask = requireOrderBackedTask(task)
   const store = getTaskStore(orderTask)
+  const assignee = isRentalHandoff(orderTask) ? null : orderTask.assignee
   const source = getOrderBackedTaskSource(orderTask)
 
   return {
@@ -441,12 +471,16 @@ function toTaskPayload(task: TaskWithRelations) {
     },
     storeId: store.id,
     storeName: store.name,
+    pickupStoreId: orderTask.order.pickupStoreId,
+    pickupStoreName: orderTask.order.pickupStore.name,
+    returnStoreId: orderTask.order.returnStoreId,
+    returnStoreName: orderTask.order.returnStore.name,
     pickupTime: orderTask.order.pickupTime.toISOString(),
     returnTime: orderTask.order.returnTime.toISOString(),
     dueAt: orderTask.dueAt?.toISOString() ?? null,
-    assigneeId: orderTask.assigneeId,
-    assigneeName: orderTask.assignee?.nickname ?? null,
-    assigneePhone: orderTask.assignee?.phone ?? null,
+    assigneeId: assignee?.id ?? null,
+    assigneeName: assignee?.nickname ?? null,
+    assigneePhone: assignee?.phone ?? null,
     applicationId: null,
     applicationNo: null,
     applicationType: null,
@@ -608,10 +642,78 @@ async function findTaskOrThrow(taskId: string) {
   return task
 }
 
-function assertTaskAccessibleForActor(task: TaskWithRelations, actor: { sub: string; userType: string }) {
-  if (task.assigneeId !== actor.sub && actor.userType !== 'pc_admin') {
+function assertTaskAssignable(task: TaskWithRelations) {
+  if (isRentalHandoff(task)) throw createHttpError(409, '取还车记录由对应门店直接办理')
+  if (!OPEN_TASK_STATUSES.some(status => status === task.status)) throw createHttpError(409, '仅可指派尚未结束的任务')
+}
+
+async function assignFulfillmentTask(task: TaskWithRelations, body: z.infer<typeof assignTaskSchema>, operatorId: string) {
+  assertTaskAssignable(task)
+  const dueAt = parseDateTime(body.dueAt)
+  if (body.dueAt && !dueAt) throw createHttpError(400, '请填写有效的核验截止时间')
+  return prisma.$transaction(async tx => {
+    const assignee = await tx.account.findFirst({ where: { id: body.assigneeId, userType: MOBILE_ADMIN_USER_TYPE, status: 'active' }, select: { id: true } })
+    if (!assignee) throw createHttpError(404, '未找到在职的移动员工')
+    const changed = await tx.fulfillmentTask.updateMany({
+      where: { id: task.id, status: task.status, assigneeId: task.assigneeId, dueAt: task.dueAt, updatedAt: task.updatedAt },
+      data: { assigneeId: assignee.id, dueAt: dueAt ?? task.dueAt, updatedAt: new Date(Math.max(Date.now(), task.updatedAt.getTime() + 1)) }
+    })
+    if (changed.count !== 1) throw createHttpError(409, '任务已更新，请刷新后重试')
+    const nextTask = await tx.fulfillmentTask.findUniqueOrThrow({ where: { id: task.id }, include: taskInclude })
+    await tx.fulfillmentTaskLog.create({ data: {
+      taskId: nextTask.id, action: 'assigned', status: nextTask.status, note: `assigned to ${assignee.id}`, operatorId
+    } })
+    return nextTask
+  })
+}
+
+function registerOpsHostingVerificationDispatch(app: FastifyInstance) {
+  const path = '/v1/hosting/owner-car-applications/:applicationId/verification-task/:id'
+  async function loadTask(request: FastifyRequest) {
+    await ensurePlatformStaffPermission(app, request, 'hosting.owner_car.review')
+    await ensurePlatformStaffPermission(app, request, 'fulfillment.dispatch')
+    const { applicationId, id } = z.object({ applicationId: z.string().min(1), id: z.string().min(1) }).parse(request.params)
+    const task = await prisma.fulfillmentTask.findFirst({
+      where: { id, taskType: 'hosting_verify', hostingOwnerCarApplicationId: applicationId, cooperationServiceId: null },
+      include: taskInclude
+    })
+    if (!task) throw createHttpError(404, '未找到该申请的核验任务')
+    assertTaskAssignable(task)
+    return task
+  }
+  app.get(`${path}/assignees`, { preHandler: [app.authenticate] }, async request => {
+    const task = await loadTask(request)
+    const assignees = await prisma.account.findMany({
+      where: { userType: MOBILE_ADMIN_USER_TYPE, status: 'active' },
+      select: { id: true, nickname: true, phone: true },
+      orderBy: [{ nickname: 'asc' }, { id: 'asc' }]
+    })
+    return success({ assignees, updatedAt: task.updatedAt.toISOString(), assigneeId: task.assigneeId, dueAt: task.dueAt?.toISOString() ?? null })
+  })
+  app.put(`${path}/assign`, { preHandler: [app.authenticate] }, async request => {
+    const task = await loadTask(request)
+    const body = assignTaskSchema.extend({ expectedUpdatedAt: z.string().datetime(), dueAt: z.string().datetime({ offset: true }).optional() }).parse(request.body)
+    if (new Date(body.expectedUpdatedAt).getTime() !== task.updatedAt.getTime()) throw createHttpError(409, '任务已更新，请刷新后重试')
+    const result = await assignFulfillmentTask(task, body, request.user.sub)
+    return success({ id: result.id, assigneeId: result.assigneeId, dueAt: result.dueAt?.toISOString() ?? null, updatedAt: result.updatedAt.toISOString() })
+  })
+}
+
+async function assertTaskAccessibleForActor(task: TaskWithRelations, actor: { sub: string; userType: string }) {
+  if (actor.userType !== 'pc_admin' && !await canOperateMobileTask(prisma, actor.sub, task)) {
     throw createHttpError(404, 'task not found')
   }
+}
+
+function canPcOperateHandoff(task: TaskWithRelations, scope: Awaited<ReturnType<typeof getAdminDataScope>>) {
+  if (scope.type === 'platform' || !isRentalHandoff(task)) return true
+  const storeId = task.taskType === 'return' ? task.order?.returnStoreId : task.order?.pickupStoreId
+  return scope.storeId === storeId
+}
+
+async function assertPcHandoffStore(app: FastifyInstance, request: FastifyRequest, task: TaskWithRelations) {
+  if (request.user.userType !== 'pc_admin' || !isRentalHandoff(task)) return
+  if (!canPcOperateHandoff(task, await getAdminDataScope(app, request))) throw createHttpError(404, '未找到可办理的现场记录')
 }
 
 function countCompletionEvidenceAttachments(completionResult: z.infer<typeof completionResultSchema> | undefined) {
@@ -701,7 +803,8 @@ function buildTaskAuditMetadata(task: TaskWithRelations, input: {
 }
 
 async function updateTaskStatusForActor(
-  request: { user: { sub: string; userType: string; phone?: string }; body: unknown },
+  app: FastifyInstance,
+  request: FastifyRequest,
   taskId: string
 ) {
   const parsed = updateTaskStatusSchema.safeParse(request.body)
@@ -710,8 +813,10 @@ async function updateTaskStatusForActor(
   assertVinFreeJson(body)
   const task = await findTaskOrThrow(taskId)
 
-  assertTaskAccessibleForActor(task, request.user)
+  await assertTaskAccessibleForActor(task, request.user)
+  await assertPcHandoffStore(app, request, task)
 
+  if (isRentalHandoff(task) && body.status === 'accepted') throw createHttpError(409, '取还车记录由对应门店直接办理')
   assertFulfillmentTaskStatusTransition(task.status, body.status)
   const acceptance = body.status === 'completed' ? await prisma.vehicleAcceptance.findUnique({ where: { taskId } }) : null
   const requiresUnifiedAcceptance = process.env.UNIFIED_ACCEPTANCE_ENABLED === 'true' && ['pickup', 'return'].includes(task.taskType) && Boolean(task.orderId)
@@ -723,13 +828,19 @@ async function updateTaskStatusForActor(
   const now = new Date()
 
   const updatedTask = await prisma.$transaction(async (tx) => {
-    if (task.orderId && task.taskType === 'pickup' && body.status !== 'cancelled') {
-      const [order] = await tx.$queryRaw<Array<{ cancellationRequestStatus: string | null }>>`SELECT cancellationRequestStatus FROM \`Order\` WHERE id = ${task.orderId} FOR UPDATE`
-      if (order?.cancellationRequestStatus === 'pending') throw createHttpError(409, '取消申请待审核，暂不能推进取车任务')
+    if (task.orderId && isRentalHandoff(task)) {
+      await tx.$queryRaw`SELECT id FROM \`Order\` WHERE id = ${task.orderId} FOR UPDATE`
+      const order = await tx.order.findUniqueOrThrow({ where: { id: task.orderId } })
+      if (request.user.userType === 'mobile_admin' && !await canOperateMobileTask(tx, request.user.sub, { ...task, order })) {
+        throw createHttpError(404, '未找到可办理的现场记录')
+      }
+      if (task.taskType === 'pickup' && body.status !== 'cancelled' && order.cancellationRequestStatus === 'pending') {
+        throw createHttpError(409, '取消申请待审核，暂不能推进取车任务')
+      }
     }
     await tx.$queryRaw`SELECT \`id\` FROM \`FulfillmentTask\` WHERE \`id\` = ${task.id} FOR UPDATE`
     const currentTask = await tx.fulfillmentTask.findUniqueOrThrow({ where: { id: task.id } })
-    if (currentTask.status !== task.status || currentTask.assigneeId !== task.assigneeId) throw createHttpError(409, '任务已更新，请刷新后重试')
+    if (currentTask.status !== task.status || (!isRentalHandoff(task) && currentTask.assigneeId !== task.assigneeId)) throw createHttpError(409, '任务已更新，请刷新后重试')
     if (body.status === 'completed') {
       const currentAcceptance = await tx.vehicleAcceptance.findUnique({ where: { taskId: task.id } })
       if (requiresUnifiedAcceptance && !currentAcceptance) throw createHttpError(409, '本订单节点必须完成统一验收')
@@ -801,7 +912,7 @@ async function updateTaskStatusForActor(
         assetIntake: assetIntakeSnapshot,
         operatorId: request.user.sub
       })
-      await syncFulfillmentOrderAfterTaskCompletion(tx, nextTask, body.note, body.completionResult)
+      await syncFulfillmentOrderAfterTaskCompletion(tx, { ...nextTask, handoffStaffId: request.user.userType === 'mobile_admin' ? request.user.sub : null }, body.note, body.completionResult)
     }
 
     if (operatorSource === 'admin_console') {
@@ -857,7 +968,7 @@ export async function registerAdminFulfillmentRoutes(app: FastifyInstance) {
       prisma.fulfillmentTask.count({ where: { cooperationServiceId: null, status: 'accepted' } }),
       prisma.fulfillmentTask.count({ where: { cooperationServiceId: null, status: 'in_progress' } }),
       prisma.fulfillmentTask.count({ where: { cooperationServiceId: null, status: 'completed' } }),
-      prisma.fulfillmentTask.count({ where: { cooperationServiceId: null, assigneeId: null, status: { in: OPEN_TASK_STATUSES as unknown as string[] } } }),
+      prisma.fulfillmentTask.count({ where: { cooperationServiceId: null, assigneeId: null, NOT: { orderId: { not: null }, taskType: { in: ['pickup', 'return'] } }, status: { in: OPEN_TASK_STATUSES as unknown as string[] } } }),
       prisma.payment.count({
         where: {
           paymentMethod: 'bank_transfer',
@@ -922,7 +1033,13 @@ export async function registerAdminFulfillmentRoutes(app: FastifyInstance) {
     const query = listTasksSchema.parse(request.query)
     const pageSize = query.pageSize
     const skip = (query.page - 1) * pageSize
-    const where = buildTaskWhere(query)
+    const scope = await getAdminDataScope(app, request)
+    const where = buildTaskWhere(query, scope.type === 'platform' ? {} : {
+      OR: [
+        { orderId: null },
+        { order: { OR: [{ pickupStoreId: scope.storeId ?? '__denied__' }, { returnStoreId: scope.storeId ?? '__denied__' }] } }
+      ]
+    })
 
     const [total, tasks] = await Promise.all([
       prisma.fulfillmentTask.count({ where }),
@@ -936,7 +1053,7 @@ export async function registerAdminFulfillmentRoutes(app: FastifyInstance) {
     ])
 
     return success({
-      tasks: tasks.map(toTaskPayload),
+      tasks: tasks.map(task => ({ ...toTaskPayload(task), canOperate: canPcOperateHandoff(task, scope) })),
       pagination: {
         current: query.page,
         pageSize,
@@ -960,6 +1077,7 @@ export async function registerAdminFulfillmentRoutes(app: FastifyInstance) {
       findMobileAdminAssignee(body.assigneeId)
     ])
 
+    if (['pickup', 'return'].includes(body.taskType)) throw createHttpError(409, '取还车记录由订单流程自动生成')
     assertTaskTypeMatchesOrder(order.status, body.taskType)
 
     const existingTask = await prisma.fulfillmentTask.findFirst({
@@ -1008,56 +1126,16 @@ export async function registerAdminFulfillmentRoutes(app: FastifyInstance) {
 
   app.put('/v1/fulfillment/tasks/:id/assign', { preHandler: [app.authenticate] }, async (request) => {
     ensurePcAdminUser(request)
-
     const { id } = request.params as { id: string }
     const body = assignTaskSchema.parse(request.body)
-    const dueAt = parseDateTime(body.dueAt)
-
-    if (body.dueAt && !dueAt) {
-      throw createHttpError(400, 'invalid dueAt')
-    }
-
-    const [task, assignee] = await Promise.all([
-      findTaskOrThrow(id),
-      findMobileAdminAssignee(body.assigneeId)
-    ])
-
-    if (!OPEN_TASK_STATUSES.includes(task.status as (typeof OPEN_TASK_STATUSES)[number])) {
-      throw createHttpError(409, 'onsite record can only be assigned while open')
-    }
-
-    const updatedTask = await prisma.$transaction(async (tx) => {
-      const changed = await tx.fulfillmentTask.updateMany({
-        where: { id: task.id, status: task.status, assigneeId: task.assigneeId, dueAt: task.dueAt },
-        data: {
-          assigneeId: assignee?.id ?? null,
-          dueAt: dueAt ?? task.dueAt
-        }
-      })
-      if (changed.count !== 1) throw createHttpError(409, '任务已更新，请刷新后重试')
-      const nextTask = await tx.fulfillmentTask.findUniqueOrThrow({ where: { id: task.id }, include: taskInclude })
-
-      await tx.fulfillmentTaskLog.create({
-        data: {
-          taskId: nextTask.id,
-          action: 'assigned',
-          status: nextTask.status,
-          note: `assigned to ${assignee?.id ?? body.assigneeId}`,
-          operatorId: request.user.sub
-        }
-      })
-
-      return nextTask
-    })
-
-    return success(toTaskPayload(updatedTask))
+    return success(toTaskPayload(await assignFulfillmentTask(await findTaskOrThrow(id), body, request.user.sub)))
   })
 
   app.put('/v1/fulfillment/tasks/:id/status', { preHandler: [app.authenticate] }, async (request) => {
     ensurePcAdminUser(request)
 
     const { id } = request.params as { id: string }
-    return success(await updateTaskStatusForActor(request, id))
+    return success(await updateTaskStatusForActor(app, request, id))
   })
 
   app.post('/v1/fulfillment/tasks/:id/evidence/upload', { preHandler: [app.authenticate] }, async (request) => {
@@ -1065,6 +1143,7 @@ export async function registerAdminFulfillmentRoutes(app: FastifyInstance) {
 
     const { id } = request.params as { id: string }
     const task = await findTaskOrThrow(id)
+    await assertPcHandoffStore(app, request, task)
 
     if (!OPEN_TASK_STATUSES.includes(task.status as (typeof OPEN_TASK_STATUSES)[number])) {
       throw createHttpError(409, '现场资料只能在执行记录未完成时上传')
@@ -1078,17 +1157,184 @@ export async function registerAdminFulfillmentRoutes(app: FastifyInstance) {
   })
 }
 
+function handoffNotificationQuery(storeId: string) {
+  return {
+    where: { storeId, type: 'rental_cross_store_pickup_completed', status: 'sent' },
+    select: { id: true, title: true, content: true, sentAt: true, metadata: true },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }]
+  } satisfies Prisma.NotificationMessageFindManyArgs
+}
+
 export async function registerOpsFulfillmentRoutes(app: FastifyInstance) {
+  registerOpsHostingVerificationDispatch(app)
+  app.get('/v1/handoff-notifications', { preHandler: [app.authenticate] }, async (request) => {
+    ensureOpsUser(request)
+    const { page, pageSize } = handoffNoticePageSchema.parse(request.query)
+    const storeId = await rentalStaffStore(prisma, request.user.sub)
+    if (!storeId) return success({ items: [], pagination: { current: page, pageSize, total: 0, pages: 0 } })
+
+    const query = handoffNotificationQuery(storeId)
+    const [total, items] = await prisma.$transaction([
+      prisma.notificationMessage.count({ where: query.where }),
+      prisma.notificationMessage.findMany({ ...query, skip: (page - 1) * pageSize, take: pageSize })
+    ])
+    return success({ items, pagination: { current: page, pageSize, total, pages: Math.ceil(total / pageSize) } })
+  })
+
   await registerVehicleAcceptanceDraftRoutes(app, '/v1/tasks')
+  app.get('/v1/rental-orders', { preHandler: [app.authenticate] }, async request => {
+    const storeId = await rentalStaffStore(prisma, request.user.sub)
+    if (!storeId) throw createHttpError(403, '当前账号未绑定门店')
+    const { page, pageSize, status, storeRole, pickupDate, returnDate, keyword, rentalSource } = listRentalOrdersSchema.parse(request.query)
+    const where: Prisma.OrderWhereInput = {
+      OR: [{ pickupStoreId: storeId }, { returnStoreId: storeId }],
+      status,
+      pickupTime: pickupDate ? rentalOrderDay(pickupDate) : undefined,
+      returnTime: returnDate ? rentalOrderDay(returnDate) : undefined
+    }
+    if (storeRole) {
+      where.pickupStoreId = storeRole === 'return' ? { not: storeId } : storeId
+      where.returnStoreId = storeRole === 'pickup' ? { not: storeId } : storeId
+    }
+    const filters: Prisma.OrderWhereInput[] = []
+    if (rentalSource) filters.push(rentalSourceWhere(rentalSource))
+    if (keyword) {
+      filters.push({ OR: [
+        { orderNo: { contains: keyword } },
+        { vehicle: { licensePlate: { contains: keyword } } },
+        ...(/^\d{4}$/.test(keyword) ? [{ contactPhone: { endsWith: keyword } }] : [])
+      ] })
+    }
+    if (filters.length) where.AND = filters
+    const [total, orders] = await Promise.all([
+      prisma.order.count({ where }),
+      prisma.order.findMany({
+        where, skip: (page - 1) * pageSize, take: pageSize,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        select: {
+          id: true, orderNo: true, status: true, inventoryDecisionStatus: true,
+          pickupStoreId: true, returnStoreId: true, pickupTime: true, returnTime: true,
+          pickupStore: { select: { name: true } }, returnStore: { select: { name: true } },
+          vehicle: { select: { name: true, licensePlate: true } },
+          fulfillmentTasks: {
+            where: { taskType: { in: ['pickup', 'return'] }, cooperationServiceId: null },
+            select: { id: true, taskType: true, status: true, completedAt: true },
+            orderBy: { createdAt: 'asc' }
+          }
+        }
+      })
+    ])
+    return success({
+      orders: orders.map(({ pickupStore, returnStore, vehicle, fulfillmentTasks, ...order }) => ({
+        ...order,
+        pickupStoreName: pickupStore.name,
+        returnStoreName: returnStore.name,
+        vehicleName: vehicle.name,
+        licensePlate: vehicle.licensePlate,
+        storeRole: order.pickupStoreId === order.returnStoreId ? 'both' : order.pickupStoreId === storeId ? 'pickup' : 'return',
+        handoffs: fulfillmentTasks.map(task => ({ ...task, statusName: TASK_STATUS_NAMES.get(task.status) ?? '待核查' }))
+      })),
+      pagination: { current: page, pageSize, total, pages: Math.ceil(total / pageSize) }
+    })
+  })
+
+  app.get('/v1/rental-orders/:id', { preHandler: [app.authenticate] }, async request => {
+    const storeId = await rentalStaffStore(prisma, request.user.sub)
+    if (!storeId) throw createHttpError(403, '当前账号未绑定门店')
+    const { id } = z.object({ id: z.string().trim().min(1).max(120) }).parse(request.params)
+    const order = await prisma.order.findFirst({
+      where: { id, OR: [{ pickupStoreId: storeId }, { returnStoreId: storeId }] },
+      select: {
+        id: true, orderNo: true, status: true, inventoryDecisionStatus: true,
+        pickupTime: true, returnTime: true, contactPhone: true, pickupStoreId: true, returnStoreId: true, cancellationRequestStatus: true, archivedAt: true, pricingSnapshot: true,
+        pickupStore: { select: { name: true } }, returnStore: { select: { name: true } },
+        vehicle: { select: { id: true, storeId: true, name: true, licensePlate: true, status: true } },
+        incidentReports: {
+          select: { id: true, reportNo: true, reportType: true, status: true, updatedAt: true },
+          orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }]
+        },
+        fulfillmentTasks: {
+          where: { taskType: { in: ['pickup', 'return'] }, cooperationServiceId: null },
+          select: { id: true, taskType: true, status: true, completedAt: true },
+          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }]
+        }
+      }
+    })
+    if (!order) throw createHttpError(404, '未找到本店订单')
+    const { contactPhone, fulfillmentTasks, pickupStoreId, returnStoreId, cancellationRequestStatus, incidentReports, vehicle, archivedAt, pricingSnapshot, ...detail } = order
+    const settlementChargeId = specialOfferOrderSnapshot(pricingSnapshot).specialOfferReturnSettlement?.additionalChargeId
+    const inventoryActor = await prisma.account.findFirst({ where: { id: request.user.sub, adminStoreId: storeId, userType: 'mobile_admin', status: 'active' }, select: { roles: true } })
+    const permissions = inventoryActor ? await resolveRolePermissions(prisma, inventoryActor.roles) : []
+    const canManageInventory = pickupStoreId === storeId && permissions.includes('orders.decision.review')
+    const canAdjustAmount = pickupStoreId === storeId && permissions.includes('orders.amount.adjust')
+    const canManageIncidentResolutions = pickupStoreId === storeId && permissions.includes('orders.aftersale.resolutions.manage')
+    const resolutions = canManageIncidentResolutions && incidentReports.length
+      ? (await prisma.orderIncidentResolutionLedger.findMany({
+        where: { orderId: order.id },
+        select: { id: true, incidentId: true, resolutionNo: true, responsibility: true, claimAmount: true, approvedClaimAmount: true,
+          deductGuaranteeAmount: true, compensationType: true, compensationAmount: true, status: true, topUps: { select: { id: true }, take: 1 } },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }]
+      })).map(toMobileIncidentResolutionPayload)
+      : []
+    const canReviewRenewals = pickupStoreId === storeId && permissions.includes('orders.aftersale.renewals.review')
+    const renewals = pickupStoreId === storeId && (canReviewRenewals || permissions.includes('orders.aftersale.view'))
+      ? (await prisma.orderExtensionRequest.findMany({ where: { orderId: order.id }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }] })).map(toMobileRenewalPayload)
+      : null
+    const refunds = pickupStoreId === storeId ? await prisma.paymentRefund.findMany({
+      where: { orderId: order.id, order: { pickupStoreId: storeId } },
+      select: { amount: true, status: true },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }]
+    }) : null
+    const additionalCharges = pickupStoreId === storeId ? await prisma.rentalAdditionalCharge.findMany({
+      where: { orderId: order.id, order: { pickupStoreId: storeId } },
+      select: { id: true, amount: true, status: true, reason: true },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }]
+    }) : null
+    return success({
+      ...detail,
+      vehicle: { id: vehicle.id, name: vehicle.name, licensePlate: vehicle.licensePlate, status: vehicle.status },
+      canRegisterVehiclePlate: canManageInventory && plateRegistrationOpen({ ...detail, archivedAt, cancellationRequestStatus })
+        && vehicle.storeId === pickupStoreId && !vehicle.licensePlate?.trim(),
+      canManageIncidentResolutions,
+      incidentReports: incidentReports.map(incident => ({
+        ...incident, ...(canManageIncidentResolutions ? { resolutions: resolutions.filter(resolution => resolution.incidentId === incident.id) } : {})
+      })),
+      canReviewRenewals,
+      renewals,
+      statusName: ORDER_STATUS_NAMES.get(order.status) ?? '待核查',
+      canReviewInventory: canManageInventory && order.inventoryDecisionStatus === 'pending' && ['pending', 'paid', 'confirmed'].includes(order.status),
+      canChangeDeliveryVehicle: canManageInventory && ['paid', 'ready'].includes(order.status) && order.inventoryDecisionStatus !== 'rejected',
+      canCancelAdditionalCharges: canAdjustAmount,
+      canReportIncident: ['paid', 'confirmed', 'ready', 'in_use', 'completed'].includes(order.status) && permissions.includes('orders.aftersale.incidents.handle'),
+      canCreateDeliveryCharge: canAdjustAmount && order.status === 'ready' && cancellationRequestStatus !== 'pending',
+      additionalCharges: additionalCharges?.map(charge => ({ ...charge, canCancel: canAdjustAmount && charge.id !== settlementChargeId && ['pending_confirmation', 'pending_payment'].includes(charge.status) })) ?? null,
+      contactPhoneMasked: /^\d{11}$/.test(contactPhone) ? `${contactPhone.slice(0, 3)}****${contactPhone.slice(-4)}` : null,
+      canCallCustomer: permissions.includes('orders.contact.call') && /^\d{11}$/.test(contactPhone) &&
+        CONTACTABLE_RENTAL_STATUSES.has(order.status),
+      refundSummary: refunds ? {
+        totalAmount: refunds.reduce((total, refund) => total + refund.amount, 0) / 100,
+        succeededAmount: refunds.reduce((total, refund) => total + (refund.status === 'succeeded' ? refund.amount : 0), 0) / 100,
+        processingAmount: refunds.reduce((total, refund) => total + (['pending', 'approved', 'processing'].includes(refund.status) ? refund.amount : 0), 0) / 100,
+        latestStatus: refunds[0]?.status ?? null
+      } : null,
+      handoffs: fulfillmentTasks.map(task => ({
+        ...task,
+        statusName: TASK_STATUS_NAMES.get(task.status) ?? '待核查',
+        canOpen: storeId === (task.taskType === 'return' ? returnStoreId : pickupStoreId)
+      }))
+    })
+  })
+
   app.get('/v1/workbench', { preHandler: [app.authenticate] }, async (request) => {
     ensureOpsUser(request)
 
     const where: Prisma.FulfillmentTaskWhereInput = {
       cooperationServiceId: null,
-      assigneeId: request.user.sub
+      ...await mobileTaskScope(prisma, request.user.sub)
     }
 
-    const [total, pending, accepted, inProgress, completed, recentTasks] = await Promise.all([
+    const storeId = await rentalStaffStore(prisma, request.user.sub)
+    const [total, pending, accepted, inProgress, completed, recentTasks, notifications] = await Promise.all([
       prisma.fulfillmentTask.count({ where }),
       prisma.fulfillmentTask.count({ where: { ...where, status: 'pending' } }),
       prisma.fulfillmentTask.count({ where: { ...where, status: 'accepted' } }),
@@ -1099,7 +1345,11 @@ export async function registerOpsFulfillmentRoutes(app: FastifyInstance) {
         include: taskInclude,
         orderBy: [{ updatedAt: 'desc' }, { createdAt: 'desc' }],
         take: 5
-      })
+      }),
+      storeId ? prisma.notificationMessage.findMany({
+        ...handoffNotificationQuery(storeId),
+        take: 5
+      }) : []
     ])
 
     return success({
@@ -1110,25 +1360,52 @@ export async function registerOpsFulfillmentRoutes(app: FastifyInstance) {
         inProgress,
         completed
       },
-      recentTasks: recentTasks.map(toTaskPayload)
+      recentTasks: recentTasks.map(toTaskPayload),
+      notifications
     })
+  })
+
+  app.get('/v1/rental-orders/:id/customer-contact', { preHandler: [app.authenticate] }, async (request, reply) => {
+    reply.header('Cache-Control', 'no-store')
+    const actor = await prisma.account.findFirst({
+      where: { id: request.user.sub, userType: 'mobile_admin', status: 'active' },
+      select: { adminStoreId: true, roles: true }
+    })
+    const storeId = actor?.adminStoreId
+    if (!actor || !storeId || !(await resolveRolePermissions(prisma, actor.roles)).includes('orders.contact.call')) {
+      throw createHttpError(403, '当前账号没有联系客户权限')
+    }
+    const { id } = z.object({ id: z.string().trim().min(1).max(120) }).parse(request.params)
+    const order = await prisma.order.findFirst({
+      where: { id, OR: [{ pickupStoreId: storeId }, { returnStoreId: storeId }] },
+      select: { status: true, contactPhone: true }
+    })
+    if (!order) throw createHttpError(404, '未找到本店订单')
+    if (!CONTACTABLE_RENTAL_STATUSES.has(order.status) ||
+        !/^\d{11}$/.test(order.contactPhone)) throw createHttpError(409, '当前订单无法拨号')
+    return success({ phone: order.contactPhone })
   })
 
   app.get('/v1/tasks', { preHandler: [app.authenticate] }, async (request) => {
     ensureOpsUser(request)
-    const query = listTasksSchema.parse(request.query)
+    const query = listTasksSchema.extend({ view: z.literal('workbench').optional() }).parse(request.query)
     const pageSize = query.pageSize
     const skip = (query.page - 1) * pageSize
-    const where = buildTaskWhere(query, {
-      assigneeId: request.user.sub
-    })
+    const scope = await mobileTaskScope(prisma, request.user.sub)
+    const dayEnd = rentalOrderDay(new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString().slice(0, 10)).lt
+    const where = query.view === 'workbench'
+      ? { AND: [scope, { taskType: query.taskType, cooperationServiceId: null, status: { in: [...OPEN_TASK_STATUSES] }, OR: [
+        { taskType: { in: ['pickup', 'return'] }, dueAt: { lt: dayEnd } },
+        { taskType: 'incident_followup' }
+      ] }] }
+      : buildTaskWhere(query, scope)
 
     const [total, tasks] = await Promise.all([
       prisma.fulfillmentTask.count({ where }),
       prisma.fulfillmentTask.findMany({
         where,
         include: taskInclude,
-        orderBy: [{ updatedAt: 'desc' }, { createdAt: 'desc' }],
+        orderBy: query.view === 'workbench' ? [{ dueAt: 'asc' }, { id: 'asc' }] : [{ updatedAt: 'desc' }, { createdAt: 'desc' }],
         skip,
         take: pageSize
       })
@@ -1178,7 +1455,7 @@ export async function registerOpsFulfillmentRoutes(app: FastifyInstance) {
 
     const { id } = request.params as { id: string }
     const task = await findTaskOrThrow(id)
-    assertTaskAccessibleForActor(task, request.user)
+    await assertTaskAccessibleForActor(task, request.user)
 
     if (!OPEN_TASK_STATUSES.includes(task.status as (typeof OPEN_TASK_STATUSES)[number])) {
       throw createHttpError(409, 'onsite evidence can only be uploaded while task is open')
@@ -1195,6 +1472,6 @@ export async function registerOpsFulfillmentRoutes(app: FastifyInstance) {
     ensureOpsUser(request)
 
     const { id } = request.params as { id: string }
-    return success(await updateTaskStatusForActor(request, id))
+    return success(await updateTaskStatusForActor(app, request, id))
   })
 }

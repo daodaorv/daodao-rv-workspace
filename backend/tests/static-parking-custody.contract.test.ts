@@ -84,8 +84,28 @@ it('recommends only capable active stores and rejects incomplete location or uns
 })
 it('enforces assignment, verified media and paid intake without making a rental vehicle', async () => {
   expect((await app.inject({ url: `${ops}/${applicationId}/records`, headers: headers(worker) })).statusCode).toBe(404)
-  expect((await app.inject({ method: 'POST', url: `${pc}/${applicationId}/review`, headers: headers(admin), payload: { decision: 'APPROVED' } })).statusCode).toBe(200)
-  expect((await app.inject({ method: 'POST', url: `${pc}/${applicationId}/assign`, headers: headers(admin), payload: { assigneeId: workerId } })).statusCode).toBe(200)
+  const list = () => app.inject({ url: `${ops}/applications`, headers: headers(worker) })
+  expect((await list()).statusCode).toBe(403)
+  await prisma.account.update({ where: { id: workerId }, data: { roles: [{ id: 2, code: 'pc_admin', name: '平台管理员', type: 'admin' }] } })
+  try {
+    const response = await list()
+    expect(response.statusCode, response.body).toBe(200)
+    const row = response.json().data.find((item: { id: string }) => item.id === applicationId)
+    const results = await Promise.all([
+      app.inject({ method: 'POST', url: `${pc}/${applicationId}/review`, headers: headers(admin), payload: { decision: 'APPROVED' } }),
+      app.inject({ method: 'POST', url: `${ops}/${applicationId}/review`, headers: headers(worker), payload: { decision: 'APPROVED', expectedUpdatedAt: row.updatedAt } })
+    ])
+    expect(results.map(result => result.statusCode).sort(), results.map(result => result.body).join('\n')).toEqual([200, 409])
+    expect(await prisma.staticParkingReview.count({ where: { applicationId } })).toBe(1)
+    const assign = (expectedUpdatedAt: string) => app.inject({ method: 'POST', url: `${ops}/${applicationId}/assign`, headers: headers(worker), payload: { assigneeId: workerId, expectedUpdatedAt } })
+    expect((await assign(row.updatedAt)).statusCode).toBe(409)
+    const approved = await prisma.staticParkingApplication.findUniqueOrThrow({ where: { id: applicationId } })
+    const assigned = await assign(approved.updatedAt.toISOString())
+    expect(assigned.statusCode, assigned.body).toBe(200)
+  } finally {
+    await prisma.account.update({ where: { id: workerId }, data: { roles: [] } })
+  }
+  expect((await list()).statusCode).toBe(403)
   const intake = { vehicleId: libraryVehicleId, licensePlate: '测B12345', vehicleName: '测试房车', mileage: 123, signerName: '车主', description: '车身无新增损伤，水电及设备正常', mediaIds: ['unknown'] }
   expect((await app.inject({ method: 'POST', url: `${ops}/${applicationId}/intake`, headers: headers(worker), payload: intake })).statusCode).toBe(409)
   const payment = await app.inject({ method: 'POST', url: `${api}/${applicationId}/pay`, headers: headers(owner), payload: { method: 'balance', paymentPassword: '123456' } })
@@ -107,6 +127,28 @@ it('enforces assignment, verified media and paid intake without making a rental 
   expect(saved.startAt).not.toBeNull()
   expect(saved.endAt!.getTime() - saved.startAt!.getTime()).toBeGreaterThan(170 * 86400000)
   expect((await app.inject({ method: 'POST', url: `${pc}/${applicationId}/intake`, headers: headers(admin), payload: { ...intake, mediaIds: [image.json().data.id] } })).statusCode).toBe(409)
+})
+
+it('rejects another business refund at both parking review entries and allows a parking rejection', async () => {
+  const payment = await prisma.businessOnlinePayment.create({ data: { paymentNo: randomUUID(), accountId: ownerId, businessType: 'wallet', businessId: ownerId, provider: 'wechat', amount: 100, status: 'paid' } })
+  const fixture = { paymentId: payment.id, accountId: ownerId, businessId: applicationId, provider: 'wechat', amount: 100, reason: '退款范围测试' }
+  try {
+    const wrong = await prisma.businessOnlineRefund.create({ data: { ...fixture, refundNo: randomUUID(), idempotencyKey: randomUUID(), businessType: 'wallet' } })
+    const parking = await prisma.businessOnlineRefund.create({ data: { ...fixture, refundNo: randomUUID(), idempotencyKey: randomUUID(), businessType: 'static_parking_renewal' } })
+    await prisma.account.update({ where: { id: workerId }, data: { roles: [{ id: 2, code: 'pc_admin', name: '平台管理员', type: 'admin' }] } })
+    const review = (base: string, token: string, refundNo: string, secondConfirmText = '确认驳回退款审核') => app.inject({ method: 'PATCH', url: `${base}/refunds/${refundNo}/review`, headers: headers(token), payload: { decision: 'REJECTED', secondConfirmText } })
+    expect((await review(pc, admin, wrong.refundNo)).statusCode).toBe(409)
+    expect((await review(ops, worker, wrong.refundNo)).statusCode).toBe(409)
+    expect((await prisma.businessOnlineRefund.findUniqueOrThrow({ where: { id: wrong.id } })).status).toBe('PENDING_REVIEW')
+    expect((await review(ops, worker, parking.refundNo, '')).statusCode).toBe(400)
+    const reviewed = await review(ops, worker, parking.refundNo)
+    expect(reviewed.statusCode, reviewed.body).toBe(200)
+    expect(reviewed.json().data.status).toBe('REJECTED')
+  } finally {
+    await prisma.account.update({ where: { id: workerId }, data: { roles: [] } })
+    await prisma.businessOnlineRefund.deleteMany({ where: { paymentId: payment.id } })
+    await prisma.businessOnlinePayment.delete({ where: { id: payment.id } })
+  }
 })
 it('shares maintenance evidence only with the owner and appends incident resolution history', async () => {
   const video = await upload('video/mp4', Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypisom'), Buffer.alloc(12)]))

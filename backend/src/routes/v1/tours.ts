@@ -12,6 +12,7 @@ import {
   resolveCatalogServiceItems
 } from '../../services/tour-service.js'
 import { applyWalletTourBookingPayment, centsToYuan, yuanToCents } from '../../services/wallet-service.js'
+import { settleFirstOrderInviteReward } from '../../services/invite-reward-service.js'
 import { verifyPaymentPassword } from '../../services/payment-password-service.js'
 
 const listToursQuerySchema = z.object({
@@ -95,10 +96,6 @@ const createPaymentSchema = z.object({
   paymentPassword: z.string().optional()
 })
 
-function isAdminUser(request: { user: { userType: string } }) {
-  return request.user.userType === 'pc_admin' || request.user.userType === 'mobile_admin'
-}
-
 function normalizePaymentMethod(method: string) {
   const normalized = method.trim().toLowerCase()
 
@@ -171,6 +168,7 @@ async function findAccessibleBooking(
     include: {
       tour: true,
       batch: true,
+      refunds: { orderBy: { createdAt: 'desc' } },
       payments: {
         orderBy: {
           createdAt: 'desc'
@@ -187,7 +185,7 @@ async function findAccessibleBooking(
     }
   }
 
-  if (!isAdminUser(request) && booking.accountId !== request.user.sub) {
+  if (booking.accountId !== request.user.sub) {
     return {
       ok: false as const,
       statusCode: 404,
@@ -599,7 +597,7 @@ export async function registerTourRoutes(app: FastifyInstance) {
           const activePayment = await tx.tourBookingPayment.findFirst({ where: { bookingId: result.booking.id, status: { in: ['pending', 'success'] } } })
           if (activePayment) throw new Error('已有支付单处理中，请先确认原支付结果')
 
-          await applyWalletTourBookingPayment(tx, {
+          const receipt = await applyWalletTourBookingPayment(tx, {
             accountId: result.booking.accountId,
             bookingId: result.booking.id,
             orderNo: result.booking.orderNo,
@@ -612,6 +610,7 @@ export async function registerTourRoutes(app: FastifyInstance) {
               bookingId: result.booking.id,
               orderNo: result.booking.orderNo,
               paymentMethod: 'balance',
+              paymentParams: { walletTransactionId: receipt.walletTransactionId, allocations: receipt.allocations },
               amount: result.booking.actualAmount,
               status: 'success',
               paidAt: new Date()
@@ -625,6 +624,7 @@ export async function registerTourRoutes(app: FastifyInstance) {
             }
           })
 
+          await settleFirstOrderInviteReward(tx, { invitedAccountId: result.booking.accountId, orderId: result.booking.id, orderNo: result.booking.orderNo, settledAt: createdPayment.paidAt! })
           return createdPayment
         })
 
@@ -678,7 +678,7 @@ export async function registerTourRoutes(app: FastifyInstance) {
       })
     }
 
-    if (!isAdminUser(request) && payment.booking.accountId !== request.user.sub) {
+    if (payment.booking.accountId !== request.user.sub) {
       return reply.status(404).send({
         code: 404,
         message: '旅游支付单不存在',
@@ -696,7 +696,7 @@ export async function registerTourRoutes(app: FastifyInstance) {
       paymentMethod: payment.paymentMethod,
       amount: centsToYuan(payment.amount),
       paidAt: payment.paidAt?.toISOString() ?? null,
-      paymentParams: clientPaymentParams(payment.paymentParams) ?? null
+      paymentParams: payment.paymentMethod === 'balance' ? null : clientPaymentParams(payment.paymentParams)
     })
   })
 }

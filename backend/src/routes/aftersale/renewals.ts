@@ -2,10 +2,13 @@ import type { FastifyInstance } from "fastify";
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { loadVehicleRentalQuote } from '../../services/vehicle-rental-pricing-service.js'
+import { isSpecialOfferOrder } from '../../services/special-offer-settlement.js'
+import { resolveRolePermissions } from '../../services/system-role-service.js'
 import { success } from "../../lib/response.js";
-import { buildPagination, centsToYuan, createHttpError, ensurePcAdminUser } from ".././admin-helpers.js";
+import { buildPagination, centsToYuan, createHttpError, ensurePcAdminUser, getAdminDataScope } from '../admin-helpers.js'
 import { createAdminAuditLog } from ".././admin-system.js";
 import { type RenewalWithRelations, toCustomerSummary, toVehicleSummary, toStoreSummary, toOrderSummary, renewalInclude } from './shared.js'
+import { getMobileAftersaleReadScope } from './mobile-scope.js'
 
 const listRenewalsQuerySchema = z.object({
   status: z.string().trim().optional(),
@@ -18,18 +21,24 @@ const reviewRenewalSchema = z.object({
   remark: z.string().trim().max(200).optional()
 })
 
-function toRenewalPayload(renewal: RenewalWithRelations) {
+export function toMobileRenewalPayload(renewal: Pick<RenewalWithRelations, 'id' | 'extensionNo' | 'requestedDays' | 'originalReturnTime' | 'newReturnTime' | 'dailyPrice' | 'totalAmount' | 'status'>) {
   return {
     id: renewal.id,
     extensionNo: renewal.extensionNo,
-    orderId: renewal.orderId,
-    orderNo: renewal.order.orderNo,
     requestedDays: renewal.requestedDays,
     originalReturnTime: renewal.originalReturnTime.toISOString(),
     newReturnTime: renewal.newReturnTime.toISOString(),
     dailyPrice: centsToYuan(renewal.dailyPrice),
     totalAmount: centsToYuan(renewal.totalAmount),
     status: renewal.status,
+  }
+}
+
+function toRenewalPayload(renewal: RenewalWithRelations) {
+  return {
+    ...toMobileRenewalPayload(renewal),
+    orderId: renewal.orderId,
+    orderNo: renewal.order.orderNo,
     customer: toCustomerSummary(renewal.order),
     vehicle: toVehicleSummary(renewal.order),
     pickupStore: toStoreSummary(renewal.order.pickupStore),
@@ -40,9 +49,9 @@ function toRenewalPayload(renewal: RenewalWithRelations) {
   }
 }
 
-async function findRenewalOrThrow(app: FastifyInstance, id: string) {
-  const renewal = await app.prisma.orderExtensionRequest.findUnique({
-    where: { id },
+async function findRenewalOrThrow(app: FastifyInstance, id: string, pickupStoreId?: string) {
+  const renewal = await app.prisma.orderExtensionRequest.findFirst({
+    where: { id, ...(pickupStoreId ? { order: { pickupStoreId } } : {}) },
     include: renewalInclude
   })
 
@@ -53,12 +62,18 @@ async function findRenewalOrThrow(app: FastifyInstance, id: string) {
   return renewal
 }
 
-export function registerAftersaleGetV1OrdersRenewalsRoute(app: FastifyInstance) {
+export function registerAftersaleGetV1OrdersRenewalsRoute(app: FastifyInstance, mobile = false) {
 
   app.get('/v1/orders/renewals', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+    const mobileStore = mobile ? await getMobileAftersaleReadScope(app, request) : null
+    if (!mobile) ensurePcAdminUser(request)
+    const scope = mobile ? null : await getAdminDataScope(app, request)
     const query = listRenewalsQuerySchema.parse(request.query)
-    const where: Prisma.OrderExtensionRequestWhereInput = query.status ? { status: query.status } : {}
+    const where: Prisma.OrderExtensionRequestWhereInput = {
+      status: query.status || undefined,
+      ...(mobileStore ? { order: { pickupStore: mobileStore } } : {}),
+      ...(scope?.type === 'store' ? { order: { pickupStoreId: scope.storeId ?? '__none__' } } : {})
+    }
     const skip = (query.page - 1) * query.pageSize
 
     const [total, renewals] = await Promise.all([
@@ -73,7 +88,9 @@ export function registerAftersaleGetV1OrdersRenewalsRoute(app: FastifyInstance) 
     ])
 
     return success({
-      renewals: renewals.map(toRenewalPayload),
+      renewals: renewals.map(renewal => mobile ? {
+        ...toMobileRenewalPayload(renewal), orderId: renewal.orderId, orderNo: renewal.order.orderNo
+      } : toRenewalPayload(renewal)),
       pagination: buildPagination({
         page: query.page,
         pageSize: query.pageSize,
@@ -83,14 +100,28 @@ export function registerAftersaleGetV1OrdersRenewalsRoute(app: FastifyInstance) 
   })
 }
 
-export function registerAftersalePostV1OrdersRenewalsByIdReviewRoute(app: FastifyInstance) {
+export function registerAftersalePostV1OrdersRenewalsByIdReviewRoute(app: FastifyInstance, mobile = false) {
 
 
   app.post('/v1/orders/renewals/:id/review', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+    let pickupStoreId: string | undefined
+    if (mobile) {
+      const actor = await app.prisma.account.findFirst({
+        where: { id: request.user.sub, userType: 'mobile_admin', status: 'active' },
+        select: { adminStoreId: true, roles: true }
+      })
+      if (!actor?.adminStoreId || !(await resolveRolePermissions(app.prisma, actor.roles)).includes('orders.aftersale.renewals.review')) {
+        throw createHttpError(403, '当前账号没有续租审核权限')
+      }
+      pickupStoreId = actor.adminStoreId
+    } else {
+      ensurePcAdminUser(request)
+      const scope = await getAdminDataScope(app, request)
+      if (scope.type === 'store') pickupStoreId = scope.storeId ?? '__none__'
+    }
     const { id } = request.params as { id: string }
     const body = reviewRenewalSchema.parse(request.body)
-    const renewal = await findRenewalOrThrow(app, id)
+    const renewal = await findRenewalOrThrow(app, id, pickupStoreId)
     const nextStatus = body.action === 'approve' ? 'pending_payment' : 'rejected'
 
     if (!['pending', 'submitted'].includes(renewal.status)) {
@@ -104,10 +135,12 @@ export function registerAftersalePostV1OrdersRenewalsByIdReviewRoute(app: Fastif
       if (!['pending', 'submitted'].includes(currentRenewal.status)) {
         throw createHttpError(409, '续租申请已审核，请刷新后查看')
       }
-      const currentOrder = await tx.order.findUnique({ where: { id: renewal.orderId }, select: { id: true, status: true, vehicleId: true, returnTime: true, orderNo: true } })
+      const currentOrder = await tx.order.findUnique({ where: { id: renewal.orderId }, select: { id: true, status: true, vehicleId: true, returnTime: true, orderNo: true, pricingSnapshot: true, commissionFeeSnapshot: true, pickupStoreId: true } })
+      if (pickupStoreId && currentOrder?.pickupStoreId !== pickupStoreId) throw createHttpError(404, '未找到续租申请')
       if (!currentOrder || !['ready', 'in_use'].includes(currentOrder.status) || currentOrder.returnTime.getTime() !== renewal.originalReturnTime.getTime()) {
         throw createHttpError(409, '订单状态或还车时间已变化，请重新核对续租申请')
       }
+      if (body.action === 'approve' && isSpecialOfferOrder(currentOrder)) throw createHttpError(409, '特惠租车订单不支持续租')
       const overlapping = await tx.order.findFirst({
         where: {
           vehicleId: currentOrder.vehicleId,
@@ -175,7 +208,7 @@ export function registerAftersalePostV1OrdersRenewalsByIdReviewRoute(app: Fastif
     })
 
     return success({
-      ...toRenewalPayload(updated),
+      ...(mobile ? toMobileRenewalPayload(updated) : toRenewalPayload(updated)),
       action: body.action,
       remark: body.remark ?? null
     })

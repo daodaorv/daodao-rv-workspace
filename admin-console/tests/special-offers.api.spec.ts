@@ -49,7 +49,7 @@ describe('special offers api', () => {
       routeTo: ' 宁波 ',
       vehicleId: ' vehicle_002 ',
       pickupStoreId: ' store_sh_001 ',
-      returnStoreId: ' store_hz_001 ',
+      returnStoreIds: [' store_hz_001 ', ' store_nj_001 ', 'store_hz_001'],
       packagePrice: 1880,
       originalPrice: 2280,
       rentalDays: 4,
@@ -62,10 +62,6 @@ describe('special offers api', () => {
         { name: '   ', description: '   ' }
       ],
       bookingNotices: [' 套餐名额有限，以订单创建成功并锁定库存为准。', ' ', '请至少提前30分钟前往门店完成取车核验。'],
-      cancellationPolicy: [
-        { condition: ' 出发前72小时以上取消 ', result: ' 支持全额退款 ' },
-        { condition: ' ', result: ' ' }
-      ],
       active: false,
       sort: 2
     })
@@ -83,9 +79,9 @@ describe('special offers api', () => {
         routeTo: '宁波',
         vehicleId: 'vehicle_002',
         pickupStoreId: 'store_sh_001',
-        returnStoreId: 'store_hz_001',
         availableStartDate: '2026-05-22',
         availableEndDate: '2026-07-01',
+        returnStoreIds: ['store_hz_001', 'store_nj_001'],
         packagePrice: 1880,
         originalPrice: 2280,
         rentalDays: 4,
@@ -94,8 +90,7 @@ describe('special offers api', () => {
         active: false,
         sort: 2,
         packageIncludes: [{ name: '车辆租金', description: '4天3晚固定套餐' }],
-        bookingNotices: ['套餐名额有限，以订单创建成功并锁定库存为准。', '请至少提前30分钟前往门店完成取车核验。'],
-        cancellationPolicy: [{ condition: '出发前72小时以上取消', result: '支持全额退款' }]
+        bookingNotices: ['套餐名额有限，以订单创建成功并锁定库存为准。', '请至少提前30分钟前往门店完成取车核验。']
       })
     )
     expect(new Headers(fetchMock.mock.calls[2]?.[1]?.headers).get('authorization')).toBe('Bearer token-special-offer')

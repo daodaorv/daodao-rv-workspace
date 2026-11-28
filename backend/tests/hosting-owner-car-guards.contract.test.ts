@@ -192,6 +192,83 @@ afterAll(async () => {
 })
 
 describe('owner-car hosting guard regressions', () => {
+  it('dispatches an owner-car verification from mobile and rejects stale assignments and revoked access', async () => {
+    const application = await createOwnerCarApplication()
+    const { fulfillmentTaskId: id } = await approveOwnerCarApplication(application.id)
+    const task = await prisma.fulfillmentTask.findUniqueOrThrow({ where: { id } })
+    const employee = await prisma.account.findUniqueOrThrow({ where: { id: primaryMobileAdminId } })
+    const base = `/api/ops/v1/hosting/owner-car-applications/${application.id}/verification-task/${id}`
+    const headers = { authorization: `Bearer ${mobileAdminToken}` }
+    const candidates = () => app.inject({ method: 'GET', url: `${base}/assignees`, headers })
+    const assign = (assigneeId: string) => app.inject({ method: 'PUT', url: `${base}/assign`, headers, payload: { assigneeId, expectedUpdatedAt: task.updatedAt.toISOString(), dueAt: '2026-12-01T10:00:00+08:00' } })
+    try {
+      await prisma.account.update({ where: { id: employee.id }, data: { roles: [{ id: 2, code: 'pc_admin', name: '平台管理员', type: 'admin' }] } })
+      const list = await candidates()
+      expect(list.statusCode, list.body).toBe(200)
+      expect(list.json().data).toMatchObject({ updatedAt: task.updatedAt.toISOString(), assignees: expect.arrayContaining([expect.objectContaining({ id: otherMobileAdminId })]) })
+      const assigned = await assign(otherMobileAdminId)
+      expect(assigned.statusCode, assigned.body).toBe(200)
+      expect((await assign(primaryMobileAdminId)).statusCode).toBe(409)
+      expect(await prisma.fulfillmentTask.findUnique({ where: { id } })).toMatchObject({ assigneeId: otherMobileAdminId, dueAt: new Date('2026-12-01T02:00:00Z') })
+      expect(await prisma.fulfillmentTaskLog.count({ where: { taskId: id, action: 'assigned', operatorId: employee.id } })).toBe(1)
+      await prisma.account.update({ where: { id: employee.id }, data: { roles: [] } })
+      expect((await candidates()).statusCode).toBe(403)
+      expect((await assign(primaryMobileAdminId)).statusCode).toBe(403)
+    } finally {
+      await prisma.account.update({ where: { id: employee.id }, data: { roles: employee.roles ?? [] } })
+    }
+  })
+
+  it('only lets live platform staff review and read attachments, and creates one task across both admin clients', async () => {
+    const application = await createOwnerCarApplication()
+    const row = await prisma.hostingOwnerCarApplication.findUniqueOrThrow({ where: { id: application.id } })
+    const employee = await prisma.account.findUniqueOrThrow({ where: { id: primaryMobileAdminId } })
+    const mobileBase = '/api/ops/v1/hosting/owner-car-applications'
+    const mobileHeaders = { authorization: `Bearer ${mobileAdminToken}` }
+    const list = () => app.inject({ method: 'GET', url: `${mobileBase}?status=pending`, headers: mobileHeaders })
+    const attachment = () => app.inject({ method: 'GET', url: `/api/v1/media-assets/${row.licenseAssetId}/content`, headers: mobileHeaders })
+    const review = (mobile: boolean) => app.inject({
+      method: 'POST',
+      url: `/api/${mobile ? 'ops' : 'admin'}/v1/hosting/owner-car-applications/${application.id}/review`,
+      headers: mobile ? mobileHeaders : { authorization: `Bearer ${adminToken}` },
+      payload: { action: 'approve', remark: '审核通过' }
+    })
+    try {
+      await prisma.account.update({ where: { id: employee.id }, data: { roles: [] } })
+      expect((await list()).statusCode).toBe(403)
+      expect((await attachment()).statusCode).toBe(403)
+      expect((await review(true)).statusCode).toBe(403)
+      await prisma.account.update({ where: { id: employee.id }, data: {
+        roles: [{ id: 2, code: 'pc_admin', name: '平台管理员', type: 'admin' }]
+      } })
+      const authorized = await list()
+      expect(authorized.statusCode, authorized.body).toBe(200)
+      expect(authorized.json().data.applications).toContainEqual(expect.objectContaining({ id: application.id, status: 'pending' }))
+      const file = await attachment()
+      expect(file.statusCode, file.body).toBe(200)
+      expect(file.headers['cache-control']).toBe('private, no-store')
+      expect(file.rawPayload.equals(HOSTING_TEST_PNG)).toBe(true)
+      await prisma.hostingOwnerCarApplication.update({ where: { id: application.id }, data: { mediaStatus: 'failed' } })
+      expect((await review(true)).statusCode).toBe(409)
+      await prisma.hostingOwnerCarApplication.update({ where: { id: application.id }, data: { mediaStatus: 'ready' } })
+      const responses = await Promise.all([review(true), review(false)])
+      expect(responses.map(response => response.statusCode).sort(), responses.map(response => response.body).join('\n')).toEqual([200, 409])
+      expect(await prisma.fulfillmentTask.count({ where: { hostingOwnerCarApplicationId: application.id, taskType: 'hosting_verify' } })).toBe(1)
+      const actorId = responses[0].statusCode === 200 ? employee.id : app.jwt.decode<{ sub: string }>(adminToken)?.sub
+      expect(await prisma.hostingOwnerCarApplication.findUnique({ where: { id: application.id } })).toMatchObject({
+        status: 'verify_pending', reviewedById: actorId
+      })
+      expect(await prisma.adminAuditLog.findMany({ where: { action: 'hosting.owner_car.review', targetId: application.id } })).toEqual([
+        expect.objectContaining({ actorId, before: { status: 'pending' }, after: { status: 'verify_pending' } })
+      ])
+      await prisma.account.update({ where: { id: employee.id }, data: { roles: [] } })
+      expect((await list()).statusCode).toBe(403)
+      expect((await attachment()).statusCode).toBe(403)
+    } finally {
+      await prisma.account.update({ where: { id: employee.id }, data: { roles: employee.roles ?? [] } })
+    }
+  })
+
   it('serializes concurrent identical owner-car submissions', async () => {
     const hostingMedia = await createHostingMediaFixture()
     const payload = {

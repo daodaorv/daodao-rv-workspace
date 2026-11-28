@@ -1,0 +1,121 @@
+<template>
+  <view class="screen">
+    <view v-if="canAccounts && canRoles" class="card"><button size="mini" @tap="switchTab('accounts')">系统账号</button><button size="mini" @tap="switchTab('roles')">角色权限</button></view>
+    <view v-if="tab === 'accounts' && canAccounts" class="card">
+      <input v-model.trim="keyword" placeholder="账号、姓名或手机号" />
+      <picker :range="statuses" range-key="label" :value="statusIndex" @change="statusIndex = Number($event.detail.value)"><view>状态：{{ statuses[statusIndex].label }}</view></picker>
+      <picker :range="types" range-key="label" :value="typeIndex" @change="typeIndex = Number($event.detail.value)"><view>账号类型：{{ types[typeIndex].label }}</view></picker>
+      <button size="mini" :disabled="busy" @tap="load(1)">查询账号</button><button size="mini" :disabled="busy" @tap="edit('invite')">新增账号</button>
+    </view>
+    <view v-if="error" class="error">{{ error }}</view><button v-if="error && !editor" size="mini" @tap="refresh">重新读取</button>
+    <view v-if="busy">正在处理</view>
+    <view v-if="editor" class="card">
+      <view>{{ titles[editor] }} · {{ target.nickname || target.name || '新员工' }}</view>
+      <template v-if="editor === 'invite'"><input v-model.trim="phone" placeholder="手机号" /><input v-model.trim="nickname" placeholder="姓名" />
+        <picker :range="staffTypes" range-key="label" :value="staffType" @change="staffType = Number($event.detail.value); inviteRole = 0"><view>目标端：{{ staffTypes[staffType].label }}</view></picker>
+        <picker :range="inviteOptions" range-key="name" :value="inviteRole" @change="inviteRole = Number($event.detail.value)"><view>角色：{{ inviteOptions[inviteRole]?.name || '暂无可用角色' }}</view></picker>
+        <input v-model.trim="storeId" placeholder="门店编号（门店运营必填）" />
+      </template>
+      <input v-if="editor === 'invite' || editor === 'password'" v-model="password" password maxlength="64" placeholder="设置 8 至 64 位密码" />
+      <picker v-if="editor === 'status'" :range="states" range-key="label" :value="newStatus" @change="newStatus = Number($event.detail.value)"><view>目标状态：{{ states[newStatus].label }}</view></picker>
+      <checkbox-group v-if="editor === 'assignment' || editor === 'permissions'" @change="checked = $event.detail.value">
+        <label v-for="opt in choices" :key="opt.value" class="choice"><checkbox :value="opt.value" :checked="checked.includes(opt.value)" />{{ opt.label }}</label>
+      </checkbox-group>
+      <input v-model.trim="reason" maxlength="200" placeholder="操作原因" />
+      <button :disabled="busy" size="mini" @tap="save">确认提交</button><button :disabled="busy" size="mini" @tap="close">取消</button>
+    </view>
+    <template v-if="tab === 'accounts' && canAccounts">
+      <view v-for="item in accounts" :key="item.id" class="card">
+        <view>{{ item.nickname }} · {{ item.phone }}</view><view>{{ statusLabel(item.status) }} · {{ roleNames(item.roles) || '未配置角色' }}</view>
+        <view>{{ typeLabel(item.userType) }} · 有效会话 {{ item.sessionSummary.activeSessionCount }}</view>
+        <button :disabled="busy" size="mini" @tap="inspect(item)">权限说明</button><button :disabled="busy" size="mini" @tap="edit('status',item)">修改状态</button><button :disabled="busy" size="mini" @tap="edit('assignment',item)">分配角色</button><button :disabled="busy" size="mini" @tap="edit('password',item)">重置密码</button>
+        <view v-if="explanation?.account.id === item.id"><view>数据范围：{{ explanation.dataScope.type === 'platform' ? '平台' : '门店' }}</view><view v-for="permission in explanation.permissions" :key="permission.actionCode">{{ permission.label }} · {{ roleNames(permission.sourceRoles) }}</view></view>
+      </view>
+      <view v-if="!busy && !error && !accounts.length">暂无账号</view><button v-if="page < pages" :disabled="busy" size="mini" @tap="load(page + 1)">更多账号</button>
+    </template>
+    <template v-if="tab === 'roles' && canRoles"><view v-for="role in roles" :key="role.code" class="card"><view>{{ role.name }} · {{ role.permissions.length }} 项权限</view><view>{{ role.description }}</view><button size="mini" :disabled="busy" @tap="edit('permissions',role)">查看并配置权限</button></view></template>
+  </view>
+</template>
+<script setup>
+import { computed, ref } from 'vue'
+import { onShow, onHide } from '@dcloudio/uni-app'
+import { request, requireSession } from '../../utils/api.js'
+const base = '/ops/v1/system/'
+const states = [{ value: 'active', label: '启用' }, { value: 'disabled', label: '停用' }, { value: 'frozen', label: '冻结' }]
+const staffTypes = [{ value: 'pc_admin', label: '电脑管理端' }, { value: 'mobile_admin', label: '微信管理端' }]
+const statuses = [{ value: '', label: '全部' }, ...states], types = [{ value: '', label: '全部' }, ...staffTypes, { value: 'customer', label: '客户' }]
+const titles = { invite: '新增账号', password: '重置密码', status: '修改账号状态', assignment: '分配角色', permissions: '配置角色权限' }
+const statusLabel = code => states.find(item => item.value === code)?.label || '状态待核对'
+const typeLabel = code => types.find(item => item.value === code)?.label || '其他账号'
+const roleNames = roles => roles.map(role => role.name).join('、')
+const tab = ref('accounts'), canAccounts = ref(false), canRoles = ref(false), accounts = ref([]), roles = ref([]), options = ref([]), catalog = ref([]), explanation = ref(null)
+const page = ref(0), pages = ref(0), keyword = ref(''), statusIndex = ref(0), typeIndex = ref(0), busy = ref(false), error = ref('')
+const editor = ref(''), target = ref({}), checked = ref([]), reason = ref(''), password = ref(''), phone = ref(''), nickname = ref(''), storeId = ref(''), staffType = ref(0), inviteRole = ref(0), newStatus = ref(0)
+const inviteOptions = computed(() => options.value.filter(role => role.userTypes.includes(staffTypes[staffType.value].value)))
+const choices = computed(() => editor.value === 'assignment' ? options.value.map(role => ({ value: role.code, label: role.name })) : catalog.value.map(item => ({ value: item.actionCode, label: item.label })))
+let version = 0, applied = {}
+function close() { editor.value = ''; password.value = ''; reason.value = ''; target.value = {} }
+function switchTab(value) { tab.value = value; close(); load(1) }
+async function refresh() {
+  const current = ++version; close(); accounts.value = []; roles.value = []; catalog.value = []; options.value = []; explanation.value = null; canAccounts.value = false; canRoles.value = false; error.value = ''
+  if (!requireSession()) return
+  busy.value = true
+  try {
+    const profile = await request('/v1/users/profile'); if (version !== current) return
+    if (!profile.roles.some(role => role.code === 'pc_admin')) throw new Error('当前账号无平台系统管理权限')
+    canAccounts.value = profile.permissions.includes('system.accounts.manage'); canRoles.value = profile.permissions.includes('system.roles.manage')
+    if (!canAccounts.value && !canRoles.value) throw new Error('当前账号无系统管理权限')
+    if (canAccounts.value) { const result = await request(base + 'account-role-options'); if (version !== current) return; options.value = result.roles }
+    if (!canAccounts.value) tab.value = 'roles'; else if (!canRoles.value) tab.value = 'accounts'
+    await load(1)
+  } catch (cause) { if (current === version) error.value = cause.message }
+  finally { if (current === version) busy.value = false }
+}
+async function load(next) {
+  const current = ++version; error.value = ''; busy.value = true; explanation.value = null
+  if (next === 1) { accounts.value = []; roles.value = []; page.value = 0; pages.value = 0; applied = { keyword: keyword.value || undefined, userType: types[typeIndex.value].value || undefined, status: statuses[statusIndex.value].value || undefined } }
+  try {
+    const result = await request(base + tab.value, { data: tab.value === 'accounts' ? { ...applied, page: next, pageSize: 20 } : undefined }); if (current !== version) return
+    if (tab.value === 'accounts') { accounts.value.push(...result.accounts); page.value = next; pages.value = result.pagination.pages }
+    else { roles.value = result.roles; catalog.value = result.permissionCatalog }
+  } catch (cause) { if (current === version) error.value = cause.message }
+  finally { if (current === version) busy.value = false }
+}
+function edit(kind, item = {}) {
+  close(); error.value = ''; editor.value = kind; target.value = item; checked.value = kind === 'permissions' ? [...item.permissions] : (item.roles || []).map(role => role.code)
+  newStatus.value = Math.max(0, states.findIndex(state => state.value === item.status)); phone.value = ''; nickname.value = ''; storeId.value = ''; staffType.value = 0; inviteRole.value = 0
+}
+async function inspect(item) {
+  if (explanation.value?.account.id === item.id) { explanation.value = null; return }
+  const current = ++version; busy.value = true; error.value = ''
+  try { const result = await request(base + 'accounts/' + encodeURIComponent(item.id) + '/permissions'); if (current === version) explanation.value = result }
+  catch (cause) { if (current === version) error.value = cause.message } finally { if (current === version) busy.value = false }
+}
+async function save() {
+  if (busy.value) return
+  const kind = editor.value, note = reason.value, row = target.value, current = version
+  if (!note) { error.value = '请填写操作原因'; return }
+  if (['password','invite'].includes(kind) && password.value.trim().length < 8) { error.value = '密码至少需要八位'; return }
+  const data = { reason: note }; let path, method = 'PATCH'
+  switch (kind) {
+    case 'invite': path = 'account-invitations'; method = 'POST'; Object.assign(data, { phone: phone.value, nickname: nickname.value, roleCode: inviteOptions.value[inviteRole.value]?.code, targetUserType: staffTypes[staffType.value].value, storeId: storeId.value || undefined, password: password.value }); break
+    case 'password': path = `accounts/${encodeURIComponent(row.id)}/password-reset`; method = 'POST'; data.password = password.value; break
+    case 'status': path = `accounts/${encodeURIComponent(row.id)}/status`; data.status = states[newStatus.value].value; break
+    case 'assignment': path = `accounts/${encodeURIComponent(row.id)}/roles`; data.roles = options.value.filter(role => checked.value.includes(role.code)).map(({ id, code, name, type }) => ({ id, code, name, type })); break
+    case 'permissions': path = `roles/${encodeURIComponent(row.code)}/permissions`; data.permissions = checked.value; break
+    default: return
+  }
+  if (['permissions','assignment'].includes(kind) && !checked.value.length) { error.value = '请至少选择一项'; return }
+  busy.value = true; error.value = ''
+  try {
+    const result = await new Promise((resolve,reject) => uni.showModal({ title: titles[kind], content: `确认对${row.nickname || row.name || nickname.value}执行此操作？原因：${note}`, success: resolve, fail: reject }))
+    if (!result.confirm || current !== version) return
+    await request(base + path, { method, data }); if (current !== version) return
+    close(); await refresh()
+  } catch (cause) { if (current === version) error.value = cause.message }
+  finally { if (current === version) busy.value = false }
+}
+onShow(refresh)
+onHide(() => { version++; close(); explanation.value = null })
+</script>
+<style scoped>.choice { display: block; padding: 8px 0; }</style>

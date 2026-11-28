@@ -62,3 +62,15 @@ export async function enableValueFee(db: Db, input: { id: string; version: numbe
   await recordValueFeeAudit(db as Prisma.TransactionClient, { action: 'value-fees.enable', actorId: input.actorId, targetId: input.id, reason: input.reason ?? '重新启用增值费用', before: current, after: item })
   return toValueFeePayload(item)
 }
+
+export async function deleteValueFee(db: PrismaClient, { id, version, actorId }: { id: string; version: number; actorId: string }) {
+  await db.$transaction(async tx => {
+    const current = await tx.valueFee.findUnique({ where: { id } })
+    if (!current) throw createHttpError(404, '增值费用不存在')
+    assertValueFeeVersion(current, version)
+    const removed = await tx.valueFee.deleteMany({ where: { id, version } })
+    if (removed.count !== 1) throw createHttpError(409, '费用配置已更新，请刷新后重试')
+    await recordValueFeeAudit(tx, { action: 'value-fees.delete', actorId, targetId: id, before: current })
+  })
+  return { id, deleted: true }
+}

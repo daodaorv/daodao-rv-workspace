@@ -1,0 +1,82 @@
+<template>
+  <view>
+    <view>{{ title }}</view>
+    <view v-for="(node, index) in document.nodes" :key="index" class="block">
+      <text v-if="node.type === 'text'">{{ node.text }}</text>
+      <image v-else-if="node.type === 'image'" mode="widthFix" :src="assetUrl(node.assetId)" />
+      <video v-else-if="node.type === 'video'" :src="assetUrl(node.assetId)" :poster="assetUrl(node.posterAssetId)" />
+      <rich-text v-else :nodes="node.html" />
+      <button v-if="editable(node)" size="mini" @tap="open(index)">编辑此段</button>
+      <button v-if="removable" size="mini" :disabled="active >= 0" @tap="remove(index)">移除此段</button>
+      <button v-if="index > 0" size="mini" @tap="moveUp(index)">上移</button>
+    </view>
+    <button size="mini" :disabled="document.nodes.length >= 500" @tap="open(document.nodes.length)">添加段落</button>
+    <view v-if="active >= 0" :key="generation" class="block">
+      <button v-for="format in formats" :key="format.label" size="mini" @tap="editor?.format(format.name, format.value)">{{ format.label }}</button>
+      <editor id="brandParagraphEditor" class="editor" :placeholder="`输入${title}`" @ready="ready" @input="change" />
+      <button size="mini" :disabled="!changed" @tap="apply">应用段落</button>
+      <button size="mini" @tap="close">取消段落编辑</button>
+    </view>
+  </view>
+</template>
+<script setup>
+import { getCurrentInstance, ref, shallowRef } from 'vue'
+const props = defineProps({ document: { type: Object, required: true }, title: { type: String, default: '车辆详情' }, removable: Boolean })
+const emit = defineEmits(['update', 'editing'])
+const instance = getCurrentInstance()
+const active = ref(-1)
+const generation = ref(0)
+const changed = ref(false)
+const editor = shallowRef(null)
+let html = ''
+let initialized = false
+const formats = [ { label: '加粗', name: 'bold' }, { label: '斜体', name: 'italic' }, { label: '标题', name: 'header', value: 'H2' }, { label: '居中', name: 'align', value: 'center' }, { label: '项目列表', name: 'list', value: 'bullet' } ]
+function assetUrl(id) { return props.document.assets.find(asset => asset.assetId === id)?.url || '' }
+function editable(node) { return node.type === 'text' || (typeof node.html === 'string' && !/<(?:img|video|audio|source)\b/i.test(node.html)) }
+function open(index) {
+  if (active.value >= 0) return
+  active.value = index
+  generation.value++
+  changed.value = false
+  initialized = false
+  emit('editing', true)
+}
+function ready() {
+  const version = generation.value
+  uni.createSelectorQuery().in(instance.proxy).select('#brandParagraphEditor').context(result => {
+    if (generation.value !== version || active.value < 0 || !result?.context) return
+    editor.value = result.context
+    const node = props.document.nodes[active.value]
+    const source = node?.type === 'text' ? node.text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') : node?.html || ''
+    editor.value.setContents({ html: source, success: () => { if (generation.value === version) initialized = true } })
+  }).exec()
+}
+function change(event) { if (initialized) { html = event.detail.html; changed.value = true } }
+function close() { generation.value++; active.value = -1; editor.value = null; initialized = false; emit('editing', false) }
+function apply() {
+  if (!changed.value || active.value < 0) return
+  const nodes = [...props.document.nodes]
+  const type = /^<h[1-6]\b/i.test(html) ? 'heading' : /^<[uo]l\b/i.test(html) ? 'list' : /^<blockquote\b/i.test(html) ? 'blockquote' : 'paragraph'
+  nodes.splice(active.value, 1, { type, html })
+  emit('update', { ...props.document, nodes })
+  close()
+}
+function remove(index) {
+  const nodes = props.document.nodes.filter((_, i) => i !== index)
+  const references = new Set(nodes.flatMap(node => [node.assetId, node.posterAssetId]).filter(Boolean))
+  const removed = props.document.nodes[index]
+  const candidates = new Set([removed.assetId, removed.posterAssetId].filter(Boolean))
+  const assets = props.document.assets.filter(asset => !candidates.has(asset.assetId) || references.has(asset.assetId))
+  emit('update', { ...props.document, nodes, assets })
+}
+function moveUp(index) {
+  if (active.value >= 0) return
+  const nodes = [...props.document.nodes]
+  nodes.splice(index - 1, 0, nodes.splice(index, 1)[0])
+  emit('update', { ...props.document, nodes })
+}
+</script>
+<style scoped>
+.block { padding: 16rpx 0; }
+.editor { min-height: 180rpx; border: 1px solid #c6cbd1; }
+</style>

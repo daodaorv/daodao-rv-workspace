@@ -33,8 +33,13 @@ it('keeps benefit, package, user, order, refund and growth keyword searches case
     await recordMembershipOrder(prisma, { orderId: id, orderNo: id, accountId: account.id, packageId: 'plus_yearly', orderType: 'purchase', paymentMethod: 'balance', amount: 9900, autoRenew: false, activated: true, occurredAt: new Date() })
     expect((await listAdminMembershipOrders(prisma, { keyword: id.toLowerCase(), page: 1, pageSize: 10 })).orders.map(row => row.id)).toContain(id)
     const refund = await createAdminMembershipRefund(prisma, { orderNo: id, amount: 100, reason: '搜索回归', refundNo: `Refund-${id}` })
+    expect((await createAdminMembershipRefund(prisma, { orderNo: id, amount: 100, reason: '搜索回归', refundNo: `Refund-${id}` })).id).toBe(refund.id)
+    await expect(createAdminMembershipRefund(prisma, { orderNo: id, amount: 9900, reason: '重复占用额度', refundNo: `Other-${id}` })).rejects.toThrow('剩余可申请金额')
     expect((await listAdminMembershipRefunds(prisma, { keyword: `refund-${id.toLowerCase()}`, page: 1, pageSize: 10 })).refunds.map(row => row.id)).toContain(refund.id)
     const growth = await adjustAdminMembershipGrowth(prisma, { accountId: account.id, points: 1, reason: id, operatorId: account.id, sourceId: id })
+    const retry = await adjustAdminMembershipGrowth(prisma, { accountId: account.id, points: 1, reason: id, operatorId: account.id, sourceId: id })
+    expect(retry.id).toBe(growth.id)
+    expect(retry.balanceAfter).toBe(growth.balanceAfter)
     expect((await listAdminMembershipGrowthLedgers(prisma, { keyword: id.toLowerCase(), page: 1, pageSize: 10 })).ledgers.map(row => row.id)).toContain(growth.id)
   } finally {
     await prisma.membershipGrowthLedger.deleteMany({ where: { sourceId: id } })

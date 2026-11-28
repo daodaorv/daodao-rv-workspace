@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify'
 import type { PrismaClient } from '@prisma/client'
 import { queryOnlinePayment, queryOnlineRefund, type PaymentProvider } from './online-payment-gateway.js'
+import { refreshTourRefund } from './tour-refund-service.js'
 import { settleOnlinePayment, settleOnlineRefund } from './online-payment-service.js'
 
 const PAYMENT_SCAN_LIMIT = 500
@@ -128,6 +129,17 @@ export async function reconcileOnlineRefunds(
   return { scanned: refunds.length, queried }
 }
 
+async function reconcileTourRefunds(db: PrismaClient, now: Date, onError: (message: string) => void) {
+  const before = new Date(now.getTime() - 5 * 60_000)
+  const refunds = await db.tourBookingRefund.findMany({ where: { status: 'processing', updatedAt: { lte: before } }, orderBy: { updatedAt: 'asc' }, take: REFUND_SCAN_LIMIT, select: { id: true, refundNo: true, updatedAt: true } })
+  for (const refund of refunds) {
+    const claim = await db.tourBookingRefund.updateMany({ where: { id: refund.id, updatedAt: refund.updatedAt, status: 'processing' }, data: { updatedAt: now } })
+    if (!claim.count) continue
+    try { await refreshTourRefund(db, refund.refundNo) }
+    catch { onError('旅游退款渠道核对待重试：' + refund.refundNo) }
+  }
+}
+
 export function startOnlinePaymentReconciliationWorker(app: FastifyInstance) {
   const schedule = new Map<string, PaymentPoll>()
   let busy = false
@@ -138,6 +150,7 @@ export function startOnlinePaymentReconciliationWorker(app: FastifyInstance) {
       await reconcileOnlinePayments(app.prisma, new Date(), schedule, message => app.log.warn(message))
       await reconcileUnifiedBusinessPayments(app.prisma, new Date(), schedule, message => app.log.warn(message))
       await reconcileOnlineRefunds(app.prisma, new Date(), message => app.log.warn(message))
+      await reconcileTourRefunds(app.prisma, new Date(), message => app.log.warn(message))
     } catch {
       app.log.warn('在线支付与退款补偿检查失败，将在下一周期重试')
     } finally {

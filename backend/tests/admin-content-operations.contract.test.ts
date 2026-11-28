@@ -5,6 +5,8 @@ import { prisma } from '../src/lib/prisma.js'
 import { resolveAdminActionCode } from '../src/routes/admin-action-permissions.js'
 
 let app: Awaited<ReturnType<typeof createApp>>
+let staffToken = ''
+let staffId = ''
 let adminToken = ''
 let customerToken = ''
 let customerAccountId = ''
@@ -46,7 +48,7 @@ async function ensurePcAdminContentDecorationPermission() {
   const current = Array.isArray(existing?.permissions)
     ? existing.permissions.filter((item): item is string => typeof item === 'string')
     : []
-  const permissions = Array.from(new Set([...current, 'content.page_decoration.manage']))
+  const permissions = Array.from(new Set([...current, 'content.page_decoration.manage', 'community.operations.manage']))
 
   await prisma.adminRolePermission.upsert({
     where: { roleCode: 'pc_admin' },
@@ -160,6 +162,10 @@ beforeAll(async () => {
   customerAccountId = customer.id
   adminAccountId = admin.id
 
+  const roles = [{ id: 1, code: 'pc_admin', name: '平台管理员', type: 'admin' }]
+  const staff = await prisma.account.create({ data: { phone: '13900009497', passwordHash: 'unused', nickname: '页面装修验收', userType: 'mobile_admin', roles } })
+  staffId = staff.id
+  staffToken = app.jwt.sign({ sub: staff.id, phone: staff.phone, userType: 'mobile_admin', roles })
   await ensurePcAdminContentDecorationPermission()
 
   adminToken = await login('13900000000')
@@ -182,6 +188,7 @@ afterAll(async () => {
       data: { permissions: originalPcAdminPermissions as any }
     })
   }
+  if (staffId) await prisma.account.delete({ where: { id: staffId } })
   await app.close()
 })
 
@@ -224,18 +231,19 @@ describe('admin content page decoration contracts', () => {
     })
   })
 
-  it('keeps draft preview publish and rollback in a real api loop with audit logs', async () => {
+  it.each(['admin', 'ops'])('keeps draft preview publish and rollback in a real api loop with audit logs (%s)', async prefix => {
+    const token = prefix === 'ops' ? staffToken : adminToken
     const customerDenied = await app.inject({
       method: 'GET',
-      url: '/api/admin/v1/content/pages',
+      url: `/api/${prefix}/v1/content/pages`,
       headers: { authorization: `Bearer ${customerToken}` }
     })
     expect(customerDenied.statusCode).toBe(403)
 
     const createResponse = await app.inject({
       method: 'POST',
-      url: '/api/admin/v1/content/pages',
-      headers: { authorization: `Bearer ${adminToken}` },
+      url: `/api/${prefix}/v1/content/pages`,
+      headers: { authorization: `Bearer ${token}` },
       payload: {
         key: ` ${TEST_DECORATION_PAGE_KEY} `,
         title: ' 首页装修契约 ',
@@ -260,8 +268,8 @@ describe('admin content page decoration contracts', () => {
 
     const saveDraftResponse = await app.inject({
       method: 'PUT',
-      url: `/api/admin/v1/content/pages/${encodeURIComponent(TEST_DECORATION_PAGE_KEY)}/draft`,
-      headers: { authorization: `Bearer ${adminToken}` },
+      url: `/api/${prefix}/v1/content/pages/${encodeURIComponent(TEST_DECORATION_PAGE_KEY)}/draft`,
+      headers: { authorization: `Bearer ${token}` },
       payload: {
         blocks: [
           {
@@ -313,8 +321,8 @@ describe('admin content page decoration contracts', () => {
 
     const invalidPublish = await app.inject({
       method: 'PUT',
-      url: `/api/admin/v1/content/pages/${encodeURIComponent(TEST_DECORATION_PAGE_KEY)}/draft`,
-      headers: { authorization: `Bearer ${adminToken}` },
+      url: `/api/${prefix}/v1/content/pages/${encodeURIComponent(TEST_DECORATION_PAGE_KEY)}/draft`,
+      headers: { authorization: `Bearer ${token}` },
       payload: {
         blocks: [
           {
@@ -345,16 +353,16 @@ describe('admin content page decoration contracts', () => {
 
     const obsoletePost = await app.inject({
       method: 'POST',
-      url: `/api/admin/v1/content/pages/${encodeURIComponent(TEST_DECORATION_PAGE_KEY)}/draft`,
-      headers: { authorization: `Bearer ${adminToken}` },
+      url: `/api/${prefix}/v1/content/pages/${encodeURIComponent(TEST_DECORATION_PAGE_KEY)}/draft`,
+      headers: { authorization: `Bearer ${token}` },
       payload: { blocks: [] }
     })
     expect(obsoletePost.statusCode).toBe(404)
 
     const previewResponse = await app.inject({
       method: 'GET',
-      url: `/api/admin/v1/content/pages/${encodeURIComponent(TEST_DECORATION_PAGE_KEY)}/preview`,
-      headers: { authorization: `Bearer ${adminToken}` }
+      url: `/api/${prefix}/v1/content/pages/${encodeURIComponent(TEST_DECORATION_PAGE_KEY)}/preview`,
+      headers: { authorization: `Bearer ${token}` }
     })
     expect(previewResponse.statusCode).toBe(200)
     expect(previewResponse.json()).toMatchObject({
@@ -372,8 +380,8 @@ describe('admin content page decoration contracts', () => {
 
     const publishResponse = await app.inject({
       method: 'POST',
-      url: `/api/admin/v1/content/pages/${encodeURIComponent(TEST_DECORATION_PAGE_KEY)}/publish`,
-      headers: { authorization: `Bearer ${adminToken}` },
+      url: `/api/${prefix}/v1/content/pages/${encodeURIComponent(TEST_DECORATION_PAGE_KEY)}/publish`,
+      headers: { authorization: `Bearer ${token}` },
       payload: { remark: 'content decoration contract publish' }
     })
     expect(publishResponse.statusCode).toBe(200)
@@ -406,8 +414,8 @@ describe('admin content page decoration contracts', () => {
 
     const secondDraftResponse = await app.inject({
       method: 'PUT',
-      url: `/api/admin/v1/content/pages/${encodeURIComponent(TEST_DECORATION_PAGE_KEY)}/draft`,
-      headers: { authorization: `Bearer ${adminToken}` },
+      url: `/api/${prefix}/v1/content/pages/${encodeURIComponent(TEST_DECORATION_PAGE_KEY)}/draft`,
+      headers: { authorization: `Bearer ${token}` },
       payload: {
         blocks: [
           {
@@ -429,8 +437,8 @@ describe('admin content page decoration contracts', () => {
 
     const secondPublishResponse = await app.inject({
       method: 'POST',
-      url: `/api/admin/v1/content/pages/${encodeURIComponent(TEST_DECORATION_PAGE_KEY)}/publish`,
-      headers: { authorization: `Bearer ${adminToken}` },
+      url: `/api/${prefix}/v1/content/pages/${encodeURIComponent(TEST_DECORATION_PAGE_KEY)}/publish`,
+      headers: { authorization: `Bearer ${token}` },
       payload: { remark: 'content decoration contract publish v2' }
     })
     expect(secondPublishResponse.statusCode).toBe(200)
@@ -438,8 +446,8 @@ describe('admin content page decoration contracts', () => {
 
     const rollbackResponse = await app.inject({
       method: 'POST',
-      url: `/api/admin/v1/content/pages/${encodeURIComponent(TEST_DECORATION_PAGE_KEY)}/rollback`,
-      headers: { authorization: `Bearer ${adminToken}` },
+      url: `/api/${prefix}/v1/content/pages/${encodeURIComponent(TEST_DECORATION_PAGE_KEY)}/rollback`,
+      headers: { authorization: `Bearer ${token}` },
       payload: {
         versionNo: 1,
         remark: 'rollback to contract v1'
@@ -464,8 +472,8 @@ describe('admin content page decoration contracts', () => {
 
     const offlineResponse = await app.inject({
       method: 'POST',
-      url: `/api/admin/v1/content/pages/${encodeURIComponent(TEST_DECORATION_PAGE_KEY)}/offline`,
-      headers: { authorization: `Bearer ${adminToken}` },
+      url: `/api/${prefix}/v1/content/pages/${encodeURIComponent(TEST_DECORATION_PAGE_KEY)}/offline`,
+      headers: { authorization: `Bearer ${token}` },
       payload: { remark: 'content decoration contract offline' }
     })
     expect(offlineResponse.statusCode).toBe(200)
@@ -482,6 +490,13 @@ describe('admin content page decoration contracts', () => {
       url: `/api/v1/content/pages/${encodeURIComponent(TEST_DECORATION_PAGE_KEY)}`
     })
     expect(publicAfterOffline.statusCode).toBe(404)
+
+    const archived = await app.inject({
+      method: 'POST', url: `/api/${prefix}/v1/content/pages/${TEST_DECORATION_PAGE_KEY}/archive`,
+      headers: { authorization: `Bearer ${token}` }, payload: { remark: '归档验收页面' }
+    })
+    expect(archived.statusCode).toBe(200)
+    expect(archived.json().data.status).toBe('archived')
 
     await expect(
       prisma.adminAuditLog.findMany({
@@ -503,12 +518,13 @@ describe('admin content page decoration contracts', () => {
     ])
   })
 
-  it('uploads content decoration assets through the admin content route', async () => {
+  it.each(['admin', 'ops'])('uploads content decoration assets through the admin content route (%s)', async prefix => {
+    const token = prefix === 'ops' ? staffToken : adminToken
     const uploadResponse = await app.inject({
       method: 'POST',
-      url: '/api/admin/v1/content/assets/upload?pageKey=home&purpose=gallery',
+      url: `/api/${prefix}/v1/content/assets/upload?pageKey=home&purpose=gallery`,
       headers: {
-        authorization: `Bearer ${adminToken}`,
+        authorization: `Bearer ${token}`,
         'content-type': 'multipart/form-data; boundary=boundary'
       },
       payload: Buffer.concat([
@@ -541,9 +557,53 @@ describe('admin content page decoration contracts', () => {
       })
     )
   })
+  it('rejects every decoration operation after staff role withdrawal', async () => {
+    const staff = await prisma.account.findUniqueOrThrow({ where: { id: staffId } })
+    await prisma.account.update({ where: { id: staffId }, data: { roles: [] } })
+    try {
+      for (const [method, route] of [['GET','pages'], ['POST','pages'], ['GET','pages/home'], ['PUT','pages/home/draft'], ['GET','pages/home/preview'], ['POST','pages/home/publish'], ['POST','pages/home/rollback'], ['POST','pages/home/offline'], ['POST','pages/home/archive'], ['POST','assets/upload']] as const) {
+        const response = await app.inject({ method, url: '/api/ops/v1/content/' + route, headers: { authorization: 'Bearer ' + staffToken } })
+        expect(response.statusCode, route).toBe(403)
+      }
+    } finally {
+      await prisma.account.update({ where: { id: staffId }, data: { roles: staff.roles as any } })
+    }
+  })
 })
 
 describe('admin community topic and recommendation contracts', () => {
+  it('shares community operations between staff and PC and rechecks all seven actions on revocation', async () => {
+    const headers = { authorization: `Bearer ${staffToken}` }
+    const base = '/api/ops/v1/community/'
+    const topic = await app.inject({ method: 'POST', url: base + 'topics', headers, payload: { name: TEST_TOPIC_NAME } })
+    expect(topic.statusCode).toBe(200)
+    const topicPath = 'topics/' + topic.json().data.id
+    expect((await app.inject({ method: 'PATCH', url: base + topicPath, headers, payload: { active: false, sort: 3 } })).json().data.active).toBe(false)
+    const topics = await app.inject({ method: 'GET', url: base + 'topics?status=inactive', headers })
+    expect(topics.json().data.topics).toContainEqual(expect.objectContaining({ name: TEST_TOPIC_NAME, sort: 3 }))
+    const rec = await app.inject({ method: 'POST', url: base + 'recommendations', headers, payload: { postId: TEST_POST_ID, slot: 'employee_contract' } })
+    expect(rec.statusCode).toBe(200)
+    const recPath = 'recommendations/' + rec.json().data.id
+    const startsAt = '2026-11-26T00:00:00.000Z'
+    const changed = await app.inject({ method: 'PATCH', url: base + recPath, headers, payload: { reason: '员工精选', startsAt } })
+    expect(changed.json().data).toMatchObject({ reason: '员工精选', startsAt })
+    const filtered = await app.inject({ method: 'GET', url: base + 'recommendations?slot=employee_contract&status=active&page=1&pageSize=1', headers })
+    expect(filtered.json().data).toMatchObject({ recommendations: [{ id: rec.json().data.id, startsAt }], pagination: { total: 1 } })
+    const list = await app.inject({ method: 'GET', url: '/api/admin/v1/community/recommendations?slot=employee_contract', headers: { authorization: `Bearer ${adminToken}` } })
+    expect(list.json().data.recommendations).toContainEqual(expect.objectContaining({ postId: TEST_POST_ID, reason: '员工精选' }))
+    const staff = await prisma.account.findUniqueOrThrow({ where: { id: staffId } })
+    await prisma.account.update({ where: { id: staffId }, data: { roles: [] } })
+    try {
+      for (const [method, route] of [['GET', 'topics'], ['POST', 'topics'], ['PATCH', topicPath], ['GET', 'recommendations'], ['POST', 'recommendations'], ['PATCH', recPath], ['DELETE', recPath]] as const) {
+        expect((await app.inject({ method, url: base + route, headers })).statusCode, method + ' ' + route).toBe(403)
+      }
+    } finally {
+      await prisma.account.update({ where: { id: staffId }, data: { roles: staff.roles as any } })
+    }
+    expect((await app.inject({ method: 'DELETE', url: base + recPath, headers })).json().data.deleted).toBe(true)
+    expect(await prisma.communityPost.findUnique({ where: { id: TEST_POST_ID } })).toMatchObject({ isFeatured: false })
+    expect(await prisma.adminAuditLog.count({ where: { actorId: staffId, targetId: rec.json().data.id, action: 'community.recommendation.delete' } })).toBe(1)
+  })
   it('creates topics and exposes post counts for pc admin only', async () => {
     const denied = await app.inject({
       method: 'GET',

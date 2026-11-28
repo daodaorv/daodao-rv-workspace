@@ -3,7 +3,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify'
 import type { Prisma, ReceptionChannelAccount } from '@prisma/client'
 import { z } from 'zod'
 import { success } from '../lib/response.js'
-import { createHttpError, ensurePcAdminUser } from './admin-helpers.js'
+import { createHttpError, ensurePcAdminUser, ensurePlatformStaffPermission } from './admin-helpers.js'
 import { channelSummary, openCredential, sealCredential, wechatCredentials } from '../services/reception-settings.js'
 import { accessToken } from '../services/wechat-customer-channel.js'
 
@@ -48,12 +48,20 @@ async function check(row:ReceptionChannelAccount) {
 }
 
 export async function registerAdminReceptionChannels(app: FastifyInstance) {
+  registerReceptionChannelHandlers(app, ensurePcAdminUser)
+}
+
+export function registerOpsReceptionChannels(app: FastifyInstance) {
+  registerReceptionChannelHandlers(app, (request, action) => ensurePlatformStaffPermission(app, request, 'content.reception_channels.' + action))
+}
+
+function registerReceptionChannelHandlers(app: FastifyInstance, authorize: (request: FastifyRequest, action: 'view' | 'edit' | 'activate') => void | Promise<void>) {
   app.get(path, {preHandler:[app.authenticate]}, async req=>{
-    ensurePcAdminUser(req)
+    await authorize(req, 'view')
     return success({items:(await app.prisma.receptionChannelAccount.findMany({orderBy:[{channel:'asc'},{createdAt:'asc'}]})).map(channelSummary)})
   })
   app.post(path, {preHandler:[app.authenticate]},async req=>{
-    ensurePcAdminUser(req)
+    await authorize(req, 'edit')
     const data=input(fields,req.body)
     if(data.mode==='native' && data.channel!=='wechat') throw createHttpError(400,'此渠道尚未开通原生双向收发')
     const id=randomUUID()
@@ -65,7 +73,7 @@ export async function registerAdminReceptionChannels(app: FastifyInstance) {
     return success(channelSummary(row))
   })
   app.post(path + '/:id/confirm-delivery', {preHandler:[app.authenticate]}, async req => {
-    ensurePcAdminUser(req)
+    await authorize(req, 'edit')
     const { id } = req.params as { id: string }
     const { version, messageId } = input(versioned.extend({messageId:z.string().min(1).max(191)}), req.body)
     const row = await app.prisma.$transaction(async tx => {
@@ -80,7 +88,7 @@ export async function registerAdminReceptionChannels(app: FastifyInstance) {
   })
   for(const op of ['edit','verify','enable','disable'] as const) {
     app.route({method:op==='edit'?'PATCH':'POST',url:path+'/:id'+(op==='edit'?'':'/'+op),preHandler:[app.authenticate],handler:async req=>{
-      ensurePcAdminUser(req)
+      await authorize(req, op === 'enable' || op === 'disable' ? 'activate' : 'edit')
       const id=(req.params as {id:string}).id
       const data=input(op==='edit'?changes:versioned,req.body) as z.infer<typeof changes>
       const row=await app.prisma.receptionChannelAccount.findUnique({where:{id}})

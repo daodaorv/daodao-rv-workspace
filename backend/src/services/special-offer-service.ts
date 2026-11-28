@@ -1,8 +1,45 @@
 import { normalizeVehicleType, getVehicleTypeLabel } from '../lib/vehicle-types.js'
 import type { Prisma, PrismaClient, Store } from '@prisma/client'
+import { createBusinessHttpError } from '../lib/http-error.js'
+import { chinaDate } from './vehicle-rental-pricing-service.js'
 
 export const SPECIAL_OFFER_REMARK_PREFIX = '[special-offer]'
-export const SPECIAL_OFFER_ACTIVE_ORDER_STATUSES = ['pending', 'paid', 'confirmed', 'ready', 'in_use'] as const
+export const SPECIAL_OFFER_CANCELLATION_POLICY = [
+  { condition: '未付款取消或超时', result: '关闭订单并释放车辆档期，无扣款' },
+  { condition: '付款后用户主动取消', result: '套餐费全额扣留，已付增选收费按原支付渠道退回' },
+  { condition: '因平台原因取消', result: '已付款项按原支付渠道全额退回' }
+]
+export const SPECIAL_OFFER_RETURN_POLICY_NOTICE = '特惠套餐不支持续租。只有按时还到订单指定门店才享受套餐价；逾期或错还时，整个实际租期按普通租赁重算，另计约定路线异地还车费。错还另计实际门店至指定门店的异地还车费及调拨运输等费用。已付套餐费仅抵扣重算租金，最多抵至零。'
+
+export async function hasUnfinishedSpecialOfferCleaning(db: Prisma.TransactionClient, vehicleId: string) {
+  return Boolean(await db.fulfillmentTask.findFirst({
+    where: { taskType: 'cleaning', status: { in: ['pending', 'accepted', 'in_progress'] }, order: { vehicleId, specialOfferId: { not: null } } },
+    select: { id: true }
+  }))
+}
+export async function isRentalInventoryWindowAvailable(db: Prisma.TransactionClient, vehicleId: string, pickupTime: Date, returnTime: Date, now = new Date()) {
+  if (await hasUnfinishedSpecialOfferCleaning(db, vehicleId)) return false
+  const [overlappingLock, overlappingOrder] = await Promise.all([
+    db.vehicleLock.findFirst({ where: { vehicleId, releasedAt: null, expiresAt: { gt: now }, startDate: { lt: returnTime }, endDate: { gt: pickupTime } }, select: { id: true } }),
+    db.order.findFirst({ where: {
+      vehicleId,
+      status: { notIn: ['cancelled', 'refunded', 'completed'] },
+      pickupTime: { lt: returnTime },
+      OR: [
+        { returnTime: { gt: pickupTime } },
+        { status: 'in_use', returnTime: { lte: now }, specialOfferId: { not: null } }
+      ]
+    }, select: { id: true } })
+  ])
+  return !overlappingLock && !overlappingOrder
+}
+
+export async function assertRentalInventoryWindow(tx: Prisma.TransactionClient, vehicleId: string, pickupTime: Date, returnTime: Date) {
+  await tx.$queryRaw`SELECT id FROM \`Vehicle\` WHERE id = ${vehicleId} FOR UPDATE`
+  if (!await isRentalInventoryWindowAvailable(tx, vehicleId, pickupTime, returnTime)) {
+    throw createBusinessHttpError(409, '车辆在所选租期内已被占用')
+  }
+}
 
 type SpecialOfferVehicleRecord = Prisma.VehicleGetPayload<{
   include: {
@@ -28,7 +65,7 @@ type SpecialOfferProductRecord = Prisma.SpecialOfferProductGetPayload<{
       }
     }
     pickupStore: true
-    returnStore: true
+    returnStores: { include: { store: true } }
   }
 }>
 
@@ -69,13 +106,14 @@ type SpecialOfferPayload = {
 type SpecialOfferDetailPayload = SpecialOfferPayload & {
   announcement: string
   pickupStore: ReturnType<typeof toStorePayload>
-  returnStore: ReturnType<typeof toStorePayload>
+  returnStores: Array<ReturnType<typeof toStorePayload>>
   packageIncludes: Array<{ name: string; description: string }>
   bookingNotices: string[]
   cancellationPolicy: Array<{ condition: string; result: string }>
 }
 
 type SpecialOfferAdminPayload = SpecialOfferDetailPayload & {
+  returnStoreIds: string[]
   active: boolean
   sort: number
   bookedCount: number
@@ -128,45 +166,14 @@ function toPackageIncludes(value: unknown) {
     .filter(Boolean) as Array<{ name: string; description: string }>
 }
 
-function toCancellationPolicy(value: unknown) {
-  if (!Array.isArray(value)) {
-    return []
-  }
-
-  return value
-    .map((item) => {
-      const record = toRecord(item)
-      const condition = toTrimmedString(record?.condition)
-      const result = toTrimmedString(record?.result)
-
-      if (!condition && !result) {
-        return null
-      }
-
-      return { condition, result }
-    })
-    .filter(Boolean) as Array<{ condition: string; result: string }>
-}
 
 export function parsePickupDateTime(pickupDate: string, pickupTime?: string) {
   const normalizedDate = toTrimmedString(pickupDate)
   const normalizedTime = toTrimmedString(pickupTime) || '09:00'
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(normalizedDate) || !/^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/.test(normalizedTime)) return null
   const withSeconds = /^\d{2}:\d{2}$/.test(normalizedTime) ? `${normalizedTime}:00` : normalizedTime
-  const normalized = /^\d{4}-\d{2}-\d{2}$/.test(normalizedDate) ? `${normalizedDate}T${withSeconds}` : `${normalizedDate} ${withSeconds}`
-  const parsed = new Date(normalized)
-
-  return Number.isNaN(parsed.getTime()) ? null : parsed
-}
-
-export function parseDateOnly(value: string) {
-  const normalized = toTrimmedString(value)
-  const parsed = /^\d{4}-\d{2}-\d{2}$/.test(normalized) ? new Date(`${normalized}T00:00:00`) : new Date(normalized)
-
-  if (Number.isNaN(parsed.getTime())) {
-    return null
-  }
-
-  return new Date(Date.UTC(parsed.getUTCFullYear(), parsed.getUTCMonth(), parsed.getUTCDate()))
+  const parsed = new Date(`${normalizedDate}T${withSeconds}+08:00`)
+  return !Number.isFinite(parsed.getTime()) || getDateString(parsed) !== normalizedDate ? null : parsed
 }
 
 export function addDays(date: Date, days: number) {
@@ -174,7 +181,7 @@ export function addDays(date: Date, days: number) {
 }
 
 export function getDateString(date: Date) {
-  return date.toISOString().slice(0, 10)
+  return chinaDate(date.getTime())
 }
 
 export function normalizeInsuranceType(value?: string) {
@@ -260,31 +267,18 @@ export function buildSpecialOfferRemark(offerId: string, extraRemark?: string) {
 }
 
 export async function countSpecialOfferOrders(
-  prisma: PrismaClient,
-  offerId: string,
-  options?: { pickupDate?: string }
+  prisma: Prisma.TransactionClient,
+  offerId: string
 ) {
   return prisma.order.count({
     where: {
-      remarks: {
-        contains: `${SPECIAL_OFFER_REMARK_PREFIX}${offerId}`
-      },
-      status: {
-        in: [...SPECIAL_OFFER_ACTIVE_ORDER_STATUSES]
-      },
-      ...(options?.pickupDate
-        ? {
-            pickupTime: {
-              gte: new Date(`${options.pickupDate}T00:00:00`),
-              lt: new Date(`${options.pickupDate}T23:59:59.999`)
-            }
-          }
-        : {})
+      specialOfferId: offerId,
+      status: { notIn: ['cancelled', 'refunded'] }
     }
   })
 }
 
-async function findSpecialOfferRecord(prisma: PrismaClient, offerId: string, includeInactive = false) {
+async function findSpecialOfferRecord(prisma: Prisma.TransactionClient, offerId: string, includeInactive = false) {
   const offer = await prisma.specialOfferProduct.findUnique({
     where: { id: offerId },
     include: {
@@ -298,7 +292,7 @@ async function findSpecialOfferRecord(prisma: PrismaClient, offerId: string, inc
         }
       },
       pickupStore: true,
-      returnStore: true
+      returnStores: { include: { store: true } }
     }
   })
 
@@ -306,14 +300,14 @@ async function findSpecialOfferRecord(prisma: PrismaClient, offerId: string, inc
     return null
   }
 
-  if (!includeInactive && !offer.active) {
+  if (!includeInactive && (!offer.active || offer.availableEndDate < getDateString(new Date()) || offer.vehicle.storeId !== offer.pickupStoreId || offer.vehicle.status === 'retired' || offer.pickupStore.status !== 'active' || !offer.returnStores.some(({ store }) => store.status === 'active'))) {
     return null
   }
 
   return offer
 }
 
-export async function findPublicSpecialOfferById(prisma: PrismaClient, offerId: string) {
+export async function findPublicSpecialOfferById(prisma: Prisma.TransactionClient, offerId: string) {
   return findSpecialOfferRecord(prisma, offerId)
 }
 
@@ -321,7 +315,25 @@ export async function findAdminSpecialOfferById(prisma: PrismaClient, offerId: s
   return findSpecialOfferRecord(prisma, offerId, true)
 }
 
-function toPublicOfferPayload(offer: SpecialOfferProductRecord, bookedCount: number): SpecialOfferPayload {
+async function listSpecialOfferImages(db: PrismaClient, offerIds: string[]) {
+  const rows = await db.fileAssetReference.findMany({
+    where: { ownerType: 'special_offer', ownerId: { in: offerIds }, visibility: 'public', purpose: { in: ['cover', 'gallery', 'detail'] } },
+    include: { asset: { select: { url: true, mimeType: true } } },
+    orderBy: [{ sort: 'asc' }, { createdAt: 'desc' }]
+  })
+  const images = new Map<string, string[]>()
+  for (const row of rows) {
+    if (!row.asset.mimeType.startsWith('image/') || !row.asset.url) continue
+    const urls = images.get(row.ownerId) ?? []
+    if (row.purpose === 'cover') urls.unshift(row.asset.url)
+    else urls.push(row.asset.url)
+    images.set(row.ownerId, urls)
+  }
+  return images
+}
+
+function toPublicOfferPayload(offer: SpecialOfferProductRecord, bookedCount: number, images?: string[]): SpecialOfferPayload {
+  const vehicle = toVehiclePayload(offer.vehicle)
   return {
     id: offer.id,
     routeKey: offer.routeKey,
@@ -329,7 +341,7 @@ function toPublicOfferPayload(offer: SpecialOfferProductRecord, bookedCount: num
       from: offer.routeFrom,
       to: offer.routeTo
     },
-    vehicle: toVehiclePayload(offer.vehicle),
+    vehicle: images?.length ? { ...vehicle, image: images[0]!, images } : vehicle,
     packagePrice: centsToYuan(offer.packagePriceCents),
     originalPrice: centsToYuan(offer.originalPriceCents),
     rentalDays: offer.rentalDays,
@@ -342,21 +354,22 @@ function toPublicOfferPayload(offer: SpecialOfferProductRecord, bookedCount: num
   }
 }
 
-function toPublicOfferDetailPayload(offer: SpecialOfferProductRecord, bookedCount: number): SpecialOfferDetailPayload {
+function toPublicOfferDetailPayload(offer: SpecialOfferProductRecord, bookedCount: number, includeInactiveStores = false, images?: string[]): SpecialOfferDetailPayload {
   return {
-    ...toPublicOfferPayload(offer, bookedCount),
+    ...toPublicOfferPayload(offer, bookedCount, images),
     announcement: offer.announcement,
     pickupStore: toStorePayload(offer.pickupStore),
-    returnStore: toStorePayload(offer.returnStore),
+    returnStores: offer.returnStores.filter(({ store }) => includeInactiveStores || store.status === 'active').map(({ store }) => toStorePayload(store)),
     packageIncludes: toPackageIncludes(offer.packageIncludes),
-    bookingNotices: toStringArray(offer.bookingNotices),
-    cancellationPolicy: toCancellationPolicy(offer.cancellationPolicy)
+    bookingNotices: includeInactiveStores ? toStringArray(offer.bookingNotices) : [...toStringArray(offer.bookingNotices), SPECIAL_OFFER_RETURN_POLICY_NOTICE],
+    cancellationPolicy: SPECIAL_OFFER_CANCELLATION_POLICY
   }
 }
 
 export function toAdminSpecialOfferPayload(offer: SpecialOfferProductRecord, bookedCount: number): SpecialOfferAdminPayload {
   return {
-    ...toPublicOfferDetailPayload(offer, bookedCount),
+    ...toPublicOfferDetailPayload(offer, bookedCount, true),
+    returnStoreIds: offer.returnStores.map(({ storeId }) => storeId),
     active: offer.active,
     sort: offer.sort,
     bookedCount,
@@ -370,13 +383,13 @@ export function calculateSpecialOfferPrice(
   insuranceType?: string,
   couponDiscountCents = 0,
   insuranceFeePerDayCents?: number,
-  insuranceChargeAmountCents?: number
+  insuranceChargeAmountCents?: number,
+  serviceFeeCents = 0
 ) {
   const normalizedInsuranceType = normalizeInsuranceType(insuranceType)
   const insuranceFeeCents = normalizedInsuranceType
     ? (insuranceChargeAmountCents ?? (insuranceFeePerDayCents ?? 0) * offer.rentalDays)
     : 0
-  const serviceFeeCents = 0
   const originalAmountCents = offer.packagePriceCents + insuranceFeeCents + serviceFeeCents
   const discountCents = Math.min(Math.max(0, couponDiscountCents), originalAmountCents)
   const totalAmountCents = originalAmountCents - discountCents
@@ -442,6 +455,10 @@ export async function listPublicSpecialOffers(
   const offers = await prisma.specialOfferProduct.findMany({
     where: {
       active: true,
+      availableEndDate: { gte: getDateString(new Date()) },
+      pickupStore: { status: 'active' },
+      vehicle: { status: { not: 'retired' } },
+      returnStores: { some: { store: { status: 'active' } } },
       ...(route ? { routeKey: route } : {})
     },
     orderBy: [{ sort: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
@@ -456,15 +473,16 @@ export async function listPublicSpecialOffers(
         }
       },
       pickupStore: true,
-      returnStore: true
+      returnStores: { include: { store: true } }
     }
   })
 
+  const images = await listSpecialOfferImages(prisma, offers.map(offer => offer.id))
   const summaries: SpecialOfferPayload[] = (
     await Promise.all(
-      offers.map(async (offer) => {
+      offers.filter(offer => offer.vehicle.storeId === offer.pickupStoreId).map(async (offer) => {
         const bookedCount = await countSpecialOfferOrders(prisma, offer.id)
-        return toPublicOfferPayload(offer, bookedCount)
+        return toPublicOfferPayload(offer, bookedCount, images.get(offer.id))
       })
     )
   ).filter((offer) => matchesPriceRange(Math.round(offer.packagePrice * 100), query.priceRange))
@@ -500,21 +518,22 @@ export async function getPublicSpecialOfferDetail(prisma: PrismaClient, offerId:
     return null
   }
 
-  const bookedCount = await countSpecialOfferOrders(prisma, offer.id)
-  return toPublicOfferDetailPayload(offer, bookedCount)
+  const [bookedCount, images] = await Promise.all([countSpecialOfferOrders(prisma, offer.id), listSpecialOfferImages(prisma, [offer.id])])
+  return toPublicOfferDetailPayload(offer, bookedCount, false, images.get(offer.id))
 }
 
 export async function getPublicSpecialOfferAvailability(
-  prisma: PrismaClient,
+  prisma: Prisma.TransactionClient,
   offerId: string,
-  pickupDate: string
+  pickupDate: string,
+  pickupTime?: string
 ) {
   const offer = await findPublicSpecialOfferById(prisma, offerId)
   if (!offer) {
     return null
   }
 
-  const pickupDateOnly = parseDateOnly(pickupDate)
+  const pickupDateOnly = parsePickupDateTime(pickupDate, pickupTime)
   if (!pickupDateOnly) {
     return {
       available: false,
@@ -524,7 +543,7 @@ export async function getPublicSpecialOfferAvailability(
   }
 
   const dateString = getDateString(pickupDateOnly)
-  if (dateString < offer.availableStartDate || dateString > offer.availableEndDate) {
+  if (pickupDateOnly.getTime() <= Date.now() || dateString < offer.availableStartDate || dateString > offer.availableEndDate) {
     return {
       available: false,
       remainingQuota: 0,
@@ -532,13 +551,14 @@ export async function getPublicSpecialOfferAvailability(
     }
   }
 
-  const bookedCount = await countSpecialOfferOrders(prisma, offer.id, { pickupDate: dateString })
+  const bookedCount = await countSpecialOfferOrders(prisma, offer.id)
   const remainingQuota = Math.max(offer.totalQuota - bookedCount, 0)
+  const available = remainingQuota > 0 && await isRentalInventoryWindowAvailable(prisma, offer.vehicleId, pickupDateOnly, addDays(pickupDateOnly, offer.rentalDays))
 
   return {
-    available: remainingQuota > 0,
-    remainingQuota,
-    message: remainingQuota > 0 ? '该日期可预订' : '该日期名额已满'
+    available,
+    remainingQuota: available ? remainingQuota : 0,
+    message: available ? '该时段可预订' : '所选时段车辆不可预订'
   }
 }
 
@@ -566,7 +586,7 @@ export async function listAdminSpecialOffers(
       { vehicle: { name: { contains: query.keyword } } },
       { vehicle: { brand: { contains: query.keyword } } },
       { pickupStore: { name: { contains: query.keyword } } },
-      { returnStore: { name: { contains: query.keyword } } }
+      { returnStores: { some: { store: { name: { contains: query.keyword } } } } }
     ]
   }
 
@@ -590,7 +610,7 @@ export async function listAdminSpecialOffers(
           }
         },
         pickupStore: true,
-        returnStore: true
+        returnStores: { include: { store: true } }
       }
     })
   ])

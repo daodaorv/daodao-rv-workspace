@@ -17,7 +17,7 @@ import { onShow } from '@dcloudio/uni-app'
 import { request } from '@/utils/request'
 const records = ref<Array<{id:string; title:string;version:number;status:string;archiveStatus:string}>>([])
 const message=ref('')
-const labels:Record<string,string>={draft:'合同准备中',sending:'发起中',uncertain:'发起待核实',pending:'待签署',signed:'已签待保全',preserved:'已保全',refused:'已拒签',voided:'已作废'}
+const labels:Record<string,string>={draft:'合同准备中',sending:'发起中',uncertain:'发起待核实',pending:'待签署',signed:'已签待保全',preserved:'已保全',refused:'已拒签',voided:'已作废',superseded:'换车前合同'}
 async function load(){try{const result=await request({url:'/v1/electronic-contracts',method:'GET'});records.value=result.data as typeof records.value;message.value=''}catch{message.value='请先登录后重试'}}
 function sign(id:string){uni.navigateTo({url:'/pages/contracts/sign?id='+encodeURIComponent(id)})}
 onShow(load)

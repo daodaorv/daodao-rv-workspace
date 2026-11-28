@@ -366,7 +366,7 @@ export async function applyWalletCampsiteBookingPayment(
   })
   const balanceAfter = consumed.balanceAfter
 
-  await createWalletTransaction(tx, {
+  const transaction = await createWalletTransaction(tx, {
     accountId: input.accountId,
     type: 'EXPENSE',
     source: 'ORDER_PAYMENT',
@@ -378,9 +378,7 @@ export async function applyWalletCampsiteBookingPayment(
     relatedId: input.bookingId
   })
 
-  return {
-    balanceAfter
-  }
+  return { balanceAfter, walletTransactionId: transaction.id, allocations: consumed.allocations }
 }
 
 export async function applyWalletTourBookingPayment(
@@ -417,7 +415,7 @@ export async function applyWalletTourBookingPayment(
   })
   const balanceAfter = consumed.balanceAfter
 
-  await createWalletTransaction(tx, {
+  const transaction = await createWalletTransaction(tx, {
     accountId: input.accountId,
     type: 'EXPENSE',
     source: 'ORDER_PAYMENT',
@@ -429,9 +427,7 @@ export async function applyWalletTourBookingPayment(
     relatedId: input.bookingId
   })
 
-  return {
-    balanceAfter
-  }
+  return { balanceAfter, walletTransactionId: transaction.id, allocations: consumed.allocations }
 }
 
 export async function createWalletWithdrawalRequest(

@@ -371,7 +371,7 @@ async function seedRentalRules() {
               description: '套餐仅支持指定车型、日期和门店，不支持拆分使用。'
             }
           ],
-          content: '套餐库存紧张时，以支付成功时间为准锁定名额。'
+          content: '提交订单时核对并锁定车辆档期。请按时将车辆送回订单指定门店。'
         }
       ])
     },
@@ -390,7 +390,7 @@ async function seedRentalRules() {
               description: '套餐仅支持指定车型、日期和门店，不支持拆分使用。'
             }
           ],
-          content: '套餐库存紧张时，以支付成功时间为准锁定名额。'
+          content: '提交订单时核对并锁定车辆档期。请按时将车辆送回订单指定门店。'
         }
       ])
     }
@@ -406,13 +406,13 @@ async function seedSpecialOffers() {
       routeTo: '千岛湖',
       vehicleId: 'vehicle_001',
       pickupStoreId: 'store_hz_001',
-      returnStoreId: 'store_hz_002',
+      returnStoreIds: ['store_hz_002', 'store_hz_001'],
       packagePriceCents: 128_000,
       originalPriceCents: 168_000,
       rentalDays: 3,
       totalQuota: 10,
-      availableStartDate: '2026-05-10',
-      availableEndDate: '2026-06-30',
+      availableStartDate: '2028-05-10',
+      availableEndDate: '2028-06-30',
       announcement: '固定路线特惠套餐，适合周末轻松出游。',
       packageIncludes: [
         { name: '车辆租金', description: '3天2晚固定套餐' },
@@ -421,10 +421,6 @@ async function seedSpecialOffers() {
       bookingNotices: [
         '套餐按固定租期执行，不支持拆分使用。',
         '请至少提前30分钟前往门店完成取车核验。'
-      ],
-      cancellationPolicy: [
-        { condition: '出发前48小时以上取消', result: '支持全额退款' },
-        { condition: '出发前48小时内取消', result: '按平台规则收取违约费用' }
       ],
       sort: 1
     },
@@ -435,13 +431,13 @@ async function seedSpecialOffers() {
       routeTo: '杭州',
       vehicleId: 'vehicle_002',
       pickupStoreId: 'store_sh_001',
-      returnStoreId: 'store_hz_001',
+      returnStoreIds: ['store_hz_001'],
       packagePriceCents: 188_000,
       originalPriceCents: 236_000,
       rentalDays: 4,
       totalQuota: 8,
-      availableStartDate: '2026-05-15',
-      availableEndDate: '2026-07-15',
+      availableStartDate: '2028-05-15',
+      availableEndDate: '2028-07-15',
       announcement: '跨城热门线路特惠，覆盖沪杭往返核心场景。',
       packageIncludes: [
         { name: '车辆租金', description: '4天3晚固定套餐' },
@@ -451,35 +447,24 @@ async function seedSpecialOffers() {
         '套餐名额有限，以订单创建成功并锁定库存为准。',
         '取还车门店为固定门店，不支持改为其他门店。'
       ],
-      cancellationPolicy: [
-        { condition: '出发前72小时以上取消', result: '支持全额退款' },
-        { condition: '出发前72小时内取消', result: '按平台规则收取违约费用' }
-      ],
       sort: 2
     }
   ]
 
-  await prisma.specialOfferProduct.deleteMany({
-    where: {
-      id: {
-        in: definitions.map((definition) => definition.id)
-      }
+  for (const { id, returnStoreIds, ...definition } of definitions) {
+    const data = {
+      ...definition,
+      packageIncludes: asJson(definition.packageIncludes),
+      bookingNotices: asJson(definition.bookingNotices),
+      active: true
     }
-  })
-
-  await Promise.all(
-    definitions.map((definition) =>
-      prisma.specialOfferProduct.create({
-        data: {
-          ...definition,
-          packageIncludes: asJson(definition.packageIncludes),
-          bookingNotices: asJson(definition.bookingNotices),
-          cancellationPolicy: asJson(definition.cancellationPolicy),
-          active: true
-        }
-      })
-    )
-  )
+    const returnStores = returnStoreIds.map(storeId => ({ store: { connect: { id: storeId } } }))
+    await prisma.specialOfferProduct.upsert({
+      where: { id },
+      create: { id, ...data, returnStores: { create: returnStores } },
+      update: { ...data, returnStores: { deleteMany: {}, create: returnStores } }
+    })
+  }
 }
 
 async function seedHelpContent() {
@@ -1169,12 +1154,12 @@ async function seedUnifiedReceptionDemo(customerId: string, pcAdminId: string) {
 
   await prisma.order.upsert({
     where: { orderNo: 'DDRECEPTIONDEMO001' },
-    update: { status: 'pending_payment', actualAmount: 0 },
+    update: { status: 'pending', actualAmount: 0 },
     create: {
       id: 'order_unified_reception_demo', orderNo: 'DDRECEPTIONDEMO001', accountId: customerId,
       vehicleId: 'vehicle_001', pickupStoreId: 'store_hz_001', returnStoreId: 'store_hz_002',
       pickupTime: new Date('2026-10-01T02:00:00.000Z'), returnTime: new Date('2026-10-06T02:00:00.000Z'),
-      status: 'pending_payment', totalAmount: 340000, actualAmount: 0,
+      status: 'pending', totalAmount: 340000, actualAmount: 0,
       contactName: '演示客户', contactPhone: '13800000000', remarks: '[TEST] 统一接待关联订单'
     }
   })
@@ -2303,6 +2288,8 @@ async function main() {
       ...storeConfigurationPresets.hangzhouCore
     }
   })
+
+  await prisma.account.update({ where: { phone: '13700000000' }, data: { adminStoreId: 'store_hz_001' } })
 
   await prisma.brandModelProfile.upsert({ where: { id: 'seed-brand-price-1' }, update: { rentalBasePriceCents: 68000 }, create: { id: 'seed-brand-price-1', brand: '依维柯', model: '欧胜 C 型', vehicleType: 'motorhome_c', rentalBasePriceCents: 68000, images: [], features: [] } })
 

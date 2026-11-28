@@ -1,3 +1,4 @@
+import { settleMembershipWalletRefund } from './membership-wallet-refund.js'
 import type {
   Account,
   MembershipBenefit,
@@ -143,6 +144,7 @@ function mapAdminPackagePayload(membershipPackage: MembershipPackageRecord) {
     autoRenewDescription: membershipPackage.autoRenewDescription,
     sort: membershipPackage.sort,
     benefitCount: packageBenefits.length,
+    benefitIds: sortPackageBenefits(packageBenefits).map(item => item.benefitId),
     benefits: mapPackageBenefits(packageBenefits),
     createdAt: membershipPackage.createdAt.toISOString(),
     updatedAt: membershipPackage.updatedAt.toISOString()
@@ -213,7 +215,7 @@ function buildMembershipInfo(
     tagName: active ? account.memberTagName ?? 'PLUS会员' : '普通会员',
     startDate: startDate.toISOString(),
     endDate: endDate.toISOString(),
-    autoRenew: active ? account.memberAutoRenew : false,
+    autoRenew: account.memberAutoRenew,
     status: active ? 'ACTIVE' : 'EXPIRED',
     benefits
   }
@@ -1019,13 +1021,6 @@ function buildGrowthLedgerWhere(options: AdminMembershipGrowthLedgerListOptions)
   }
 }
 
-async function findMembershipOrderByNo(prisma: PrismaClient, orderNo: string) {
-  const rows = await prisma.$queryRawUnsafe<AdminMembershipOrderRow[]>(
-    "SELECT o.*, a.`id` AS `accountIdValue`, a.`phone` AS `accountPhone`, a.`nickname` AS `accountNickname`, avatarAsset.`url` AS `accountAvatar`, a.`status` AS `accountStatus`, p.`name` AS `packageName`, p.`durationMonths` AS `packageDurationMonths`\n     FROM `MembershipOrder` o\n     JOIN `Account` a ON a.`id` = o.`accountId`\n     LEFT JOIN `FileAsset` avatarAsset ON avatarAsset.`id` = a.`avatarAssetId`\n     JOIN `MembershipPackage` p ON p.`id` = o.`packageId`\n     WHERE o.`orderNo` = ?\n     LIMIT 1", orderNo
-  )
-  return rows[0] ?? null
-}
-
 async function findMembershipRefundById(prisma: PrismaClient, refundId: string) {
   const rows = await prisma.$queryRawUnsafe<AdminMembershipRefundRow[]>(
     "SELECT r.*, o.`packageId` AS `orderPackageId`, p.`name` AS `orderPackageName`, o.`paymentMethod` AS `orderPaymentMethod`, a.`phone` AS `accountPhone`, a.`nickname` AS `accountNickname`, reviewer.`phone` AS `reviewerPhone`, reviewer.`nickname` AS `reviewerNickname`\n     FROM `MembershipRefund` r\n     JOIN `MembershipOrder` o ON o.`id` = r.`orderId`\n     JOIN `MembershipPackage` p ON p.`id` = o.`packageId`\n     JOIN `Account` a ON a.`id` = r.`accountId`\n     LEFT JOIN `Account` reviewer ON reviewer.`id` = r.`reviewedById`\n     WHERE r.`id` = ?\n     LIMIT 1", refundId
@@ -1034,7 +1029,7 @@ async function findMembershipRefundById(prisma: PrismaClient, refundId: string) 
 }
 
 export async function recordMembershipOrder(
-  prisma: PrismaClient,
+  prisma: PrismaClient | Prisma.TransactionClient,
   input: {
     orderId: string
     orderNo: string
@@ -1092,22 +1087,21 @@ export async function createAdminMembershipRefund(
   prisma: PrismaClient,
   input: { orderNo: string; amount: number; reason: string; refundNo: string }
 ) {
-  const order = await findMembershipOrderByNo(prisma, input.orderNo)
-  if (!order) {
-    throw createMembershipLedgerError(404, '会员订单不存在')
-  }
-  if (!['paid', 'active'].includes(order.status)) {
-    throw createMembershipLedgerError(409, '当前会员订单状态不支持退款')
-  }
-  if (input.amount > order.amount) {
-    throw createMembershipLedgerError(409, '退款金额不能超过会员订单实付金额')
-  }
-
-  const createdId = `membership_refund_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
-  await prisma.$executeRaw`
-    INSERT INTO \`MembershipRefund\` (\`id\`, \`refundNo\`, \`orderId\`, \`orderNo\`, \`accountId\`, \`amount\`, \`reason\`, \`status\`, \`statusText\`, \`createdAt\`, \`updatedAt\`)
-    VALUES (${createdId}, ${input.refundNo}, ${order.id}, ${order.orderNo}, ${order.accountId}, ${input.amount}, ${input.reason}, 'pending', ${membershipRefundStatusText('pending')}, NOW(3), NOW(3))
-  `
+  const createdId = await prisma.$transaction(async tx => {
+    const [order] = await tx.$queryRaw<Array<{ id: string; accountId: string; amount: number; status: string }>>`SELECT id, accountId, amount, status FROM MembershipOrder WHERE orderNo = ${input.orderNo} FOR UPDATE`
+    if (!order) throw createMembershipLedgerError(404, '会员订单不存在')
+    const prior = await tx.membershipRefund.findUnique({ where: { refundNo: input.refundNo } })
+    if (prior) {
+      if (prior.orderId !== order.id || prior.amount !== input.amount || prior.reason !== input.reason) throw createMembershipLedgerError(409, '退款申请内容已变化，请重新核对')
+      return prior.id
+    }
+    if (!['paid', 'active'].includes(order.status)) throw createMembershipLedgerError(409, '当前会员订单状态不支持退款')
+    const reserved = await tx.membershipRefund.aggregate({ where: { orderId: order.id, status: { in: ['pending', 'approved'] } }, _sum: { amount: true } })
+    if (input.amount > order.amount) throw createMembershipLedgerError(409, '退款金额不能超过会员订单实付金额')
+    if (input.amount > order.amount - (reserved._sum.amount ?? 0)) throw createMembershipLedgerError(409, '退款金额超过订单剩余可申请金额')
+    const refund = await tx.membershipRefund.create({ data: { refundNo: input.refundNo, orderId: order.id, orderNo: input.orderNo, accountId: order.accountId, amount: input.amount, reason: input.reason } })
+    return refund.id
+  })
   const refund = await findMembershipRefundById(prisma, createdId)
   if (!refund) {
     throw createMembershipLedgerError(500, '会员退款申请创建失败')
@@ -1163,19 +1157,14 @@ export async function reviewAdminMembershipRefund(
 
   const status = input.action === 'approve' ? 'approved' : 'rejected'
   await prisma.$transaction(async (tx) => {
-    await tx.$executeRaw`
+    const changed = await tx.$executeRaw`
       UPDATE \`MembershipRefund\`
       SET \`status\` = ${status}, \`statusText\` = ${membershipRefundStatusText(status)}, \`reviewRemark\` = ${input.remark ?? null}, \`reviewedAt\` = NOW(3), \`reviewedById\` = ${input.reviewerId}, \`updatedAt\` = NOW(3)
-      WHERE \`id\` = ${input.refundId}
+      WHERE \`id\` = ${input.refundId} AND \`status\` = 'pending'
     `
+    if (changed !== 1) throw createMembershipLedgerError(409, '会员退款申请已审核，不能重复处理')
 
-    if (input.action === 'approve') {
-      await tx.$executeRaw`
-        UPDATE \`MembershipOrder\`
-        SET \`status\` = 'refunded', \`statusText\` = ${membershipStatusText('refunded')}, \`refundedAt\` = NOW(3), \`updatedAt\` = NOW(3)
-        WHERE \`id\` = ${existing.orderId}
-      `
-    }
+    if (input.action === 'approve') await settleMembershipWalletRefund(tx, existing)
   })
 
   const updated = await findMembershipRefundById(prisma, input.refundId)
@@ -1222,31 +1211,23 @@ export async function adjustAdminMembershipGrowth(
   prisma: PrismaClient,
   input: { accountId: string; points: number; reason: string; operatorId: string; sourceId?: string | null }
 ) {
-  const account = await prisma.account.findUnique({
-    where: { id: input.accountId },
-    select: { id: true }
+  const createdId = await prisma.$transaction(async tx => {
+    const accounts = await tx.$queryRaw<Array<{id: string}>>`SELECT id FROM Account WHERE id = ${input.accountId} FOR UPDATE`
+    if (!accounts.length) throw createMembershipLedgerError(404, '会员账号不存在')
+    if (input.sourceId) {
+      const prior = await tx.membershipGrowthLedger.findFirst({ where: { accountId: input.accountId, sourceType: 'admin_adjustment', sourceId: input.sourceId, operatorId: input.operatorId } })
+      if (prior) {
+        if (prior.points !== input.points || prior.reason !== input.reason) throw createMembershipLedgerError(409, '成长值调整内容已变化，请重新核对')
+        return prior.id
+      }
+    }
+    const last = await tx.membershipGrowthLedger.findFirst({ where: { accountId: input.accountId }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }] })
+    const balanceAfter = (last?.balanceAfter ?? 0) + input.points
+    if (balanceAfter < 0) throw createMembershipLedgerError(409, '成长值余额不足，不能调整为负数')
+    const createdAt = new Date(Math.max(Date.now(), (last?.createdAt.getTime() ?? 0) + 1))
+    const row = await tx.membershipGrowthLedger.create({ data: { ...input, sourceType: 'admin_adjustment', eventType: 'manual_adjust', balanceAfter, createdAt } })
+    return row.id
   })
-  if (!account) {
-    throw createMembershipLedgerError(404, '会员账号不存在')
-  }
-
-  const lastRows = await prisma.$queryRaw<Array<{ balanceAfter: number }>>`
-    SELECT \`balanceAfter\`
-    FROM \`MembershipGrowthLedger\`
-    WHERE \`accountId\` = ${input.accountId}
-    ORDER BY \`createdAt\` DESC, \`id\` DESC
-    LIMIT 1
-  `
-  const balanceAfter = Number(lastRows[0]?.balanceAfter ?? 0) + input.points
-  if (balanceAfter < 0) {
-    throw createMembershipLedgerError(409, '成长值余额不足，不能调整为负数')
-  }
-
-  const createdId = `membership_growth_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
-  await prisma.$executeRaw`
-    INSERT INTO \`MembershipGrowthLedger\` (\`id\`, \`accountId\`, \`eventType\`, \`sourceType\`, \`sourceId\`, \`points\`, \`balanceAfter\`, \`reason\`, \`operatorId\`, \`createdAt\`, \`updatedAt\`)
-    VALUES (${createdId}, ${input.accountId}, 'manual_adjust', 'admin_adjustment', ${input.sourceId ?? null}, ${input.points}, ${balanceAfter}, ${input.reason}, ${input.operatorId}, NOW(3), NOW(3))
-  `
   const rows = await prisma.$queryRawUnsafe<AdminMembershipGrowthLedgerRow[]>(
     "SELECT g.*, a.`phone` AS `accountPhone`, a.`nickname` AS `accountNickname`, operator.`phone` AS `operatorPhone`, operator.`nickname` AS `operatorNickname`\n     FROM `MembershipGrowthLedger` g\n     JOIN `Account` a ON a.`id` = g.`accountId`\n     LEFT JOIN `Account` operator ON operator.`id` = g.`operatorId`\n     WHERE g.`id` = ?\n     LIMIT 1", createdId
   )

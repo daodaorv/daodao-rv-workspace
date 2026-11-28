@@ -11,7 +11,7 @@ export function startContractWorker(app: FastifyInstance) {
       await app.prisma.electronicContract.updateMany({ where: { status: 'sending', updatedAt: { lt: new Date(Date.now() - 180000) } },
         data: { status: 'uncertain', errorCode: 'SEND_REQUIRES_RECONCILIATION' } })
       const pending = await app.prisma.electronicContract.findMany({ where: { applyNo: { not: null }, OR: [
-        { status: { in: ['pending', 'signed'] } }, { status: 'preserved', archiveStatus: { not: 'archived' } },
+        { status: { in: ['pending', 'signed'] } }, { status: { in: ['preserved', 'superseded'] }, archiveStatus: { not: 'archived' } },
         { events: { some: { processed: false } } }
       ] }, take: 5, orderBy: { updatedAt: 'asc' } })
       for (const record of pending) {

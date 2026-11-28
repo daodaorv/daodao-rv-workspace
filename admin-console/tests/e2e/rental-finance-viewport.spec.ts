@@ -10,8 +10,9 @@ test('rental finance guarantee refund review fits four viewport widths and cance
   await page.addInitScript(session => localStorage.setItem('daodao-admin-auth', JSON.stringify(session)), {
     token: data.token, refreshToken: data.refreshToken, profile: data.user
   })
-  const payment = { id: 'viewport-payment', paymentNo: 'P-VIEWPORT', orderNo: 'O-VIEWPORT', paymentMethod: 'wechat', status: 'success', amount: 500 }
-  const refundRecord = { id: 'viewport-refund-list', refundNo: 'R-LIST-VIEWPORT', paymentNo: payment.paymentNo, orderNo: payment.orderNo, provider: 'wechat', status: 'processing', amount: 50, reason: 'inventory_refusal' }
+  const fee = { id: 'store_service_fee', feeType: 'basic_service', name: '门店服务费', amountCents: 50000, excludeFromCommission: true }
+  const payment = { id: 'viewport-payment', paymentNo: 'P-VIEWPORT', orderNo: 'O-VIEWPORT', paymentMethod: 'wechat', status: 'success', amount: 500, order: { commissionFeeSnapshot: [fee] } }
+  const refundRecord = { id: 'viewport-refund-list', refundNo: 'R-LIST-VIEWPORT', paymentNo: payment.paymentNo, orderNo: payment.orderNo, provider: 'wechat', status: 'processing', amount: 50, reason: 'inventory_refusal', feeItems: [{ ...fee, amountCents: 5000 }] }
   const pendingRefund = { ...refundRecord, id: 'viewport-refund-pending', refundNo: 'R-PENDING-VIEWPORT', status: 'pending' }
   const refundToReject = { ...pendingRefund, id: 'viewport-refund-reject', refundNo: 'R-REJECT-VIEWPORT' }
   const refundReviews: unknown[] = []
@@ -136,6 +137,9 @@ test('rental finance guarantee refund review fits four viewport widths and cance
     }).toBeLessThanOrEqual(1)
   }
   await refundDialog.getByPlaceholder('退款原因').fill('隔离验收：取消创建退款')
+  const refundFee = refundDialog.getByRole('spinbutton', { name: '门店服务费退款金额' })
+  await refundFee.fill('500')
+  await refundFee.press('Tab')
   await cancelSecondaryAtFourWidths(refundDialog.getByRole('button', { name: '提交', exact: true }), '创建退款单二次确认')
   expect(refundCreates).toBe(0)
   await page.keyboard.press('Escape')
@@ -144,6 +148,7 @@ test('rental finance guarantee refund review fits four viewport widths and cance
   await page.getByRole('tab', { name: '退款单', exact: true }).click()
   await verifyLedgerScroll('退款单', 'R-LIST-VIEWPORT')
   const refundRow = page.getByRole('tabpanel', { name: '退款单', exact: true }).getByRole('row').filter({ hasText: refundRecord.refundNo })
+  await expect(refundRow).toContainText('门店服务费 ¥50.00 · 不参与分润')
   const queryRefund = refundRow.getByRole('button', { name: '查询渠道状态', exact: true })
   await queryRefund.press('Enter')
   await expect(refundRow.getByText('已成功', { exact: true })).toBeVisible()

@@ -4,7 +4,7 @@ import { resolveAdminE2ETarget } from '../../../scripts/admin-e2e-target.mjs'
 const e2eTarget = resolveAdminE2ETarget(process.env)
 const API_BASE_URL = e2eTarget.apiBaseUrl
 
-async function withIsolatedDatabase<T>(run: (tx: Prisma.TransactionClient) => Promise<T>) {
+export async function withIsolatedDatabase<T>(run: (tx: Prisma.TransactionClient) => Promise<T>) {
   const identity = await fetch(new URL('/ready/identity', API_BASE_URL), {
     headers: { 'x-isolated-test-token': process.env.ISOLATED_TEST_TOKEN! }
   })
@@ -76,5 +76,17 @@ export async function prepareRentalFixture(returnTime: string, customerPhone: st
         expiresAt: new Date(Date.now() + 600000)
       } })
       return { rentalNoticeVersion: notice.version, ocrToken: session.id }
+  })
+}
+
+export async function preparePendingSalesFixture() {
+  return withIsolatedDatabase(async tx => {
+    const buyer = await tx.account.findUniqueOrThrow({ where: { phone: '13800000000' } })
+    const actor = await tx.account.findUniqueOrThrow({ where: { phone: '13900000000' } })
+    return tx.salesTransactionOrder.create({ data: {
+      orderNo: `PCSALE${crypto.randomUUID()}`, businessType: 'new_vehicle_sale', saleMode: 'preorder', status: 'pending_payment',
+      buyerAccountId: buyer.id, createdById: actor.id, totalAmountCents: 5000,
+      resourceSnapshot: {}, feeSnapshot: [{ id: 'sale-total', name: '成交价', feeType: 'sale_total', amountCents: 5000 }]
+    }, select: { orderNo: true } })
   })
 }

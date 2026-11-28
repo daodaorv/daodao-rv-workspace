@@ -51,6 +51,13 @@
           <el-table-column label="金额" min-width="100">
             <template #default="{ row }">{{ formatAmount(row.amount) }}</template>
           </el-table-column>
+          <el-table-column label="退款收费项" min-width="190">
+            <template #default="{ row }">
+              <div v-for="fee in normalizeRefundFeeItems(row.feeItems)" :key="fee.id">
+                {{ fee.name }} {{ formatAmount(fee.orderAmount) }}{{ fee.excludeFromCommission ? ' · 不参与分润' : '' }}
+              </div>
+            </template>
+          </el-table-column>
           <el-table-column label="状态" min-width="110">
             <template #default="{ row }">
               <el-tag :type="getStatusTagType(row.status)">{{ statusText(row.status) }}</el-tag>
@@ -673,14 +680,14 @@
 
     <el-dialog v-model="refundDialogVisible" title="发起退款" width="min(420px, calc(100vw - 24px))">
       <div class="form-grid">
-        <el-input v-model="refundForm.paymentNo" placeholder="支付单号" />
-        <el-input-number v-model="refundForm.amount" :min="0" :precision="2" :step="10" />
+        <el-input v-model="refundForm.paymentNo" placeholder="支付单号" readonly />
+        <el-input-number v-model="refundForm.amount" aria-label="退款金额" :min="0" :precision="2" :step="10" />
         <el-input v-model="refundForm.reason" type="textarea" :rows="3" placeholder="退款原因" />
         <el-alert v-if="refundForm.feeItems.length" title="请按原订单收费项填写本次退款金额；不参与分润项目不会冲减分润。" type="info" :closable="false" />
         <div v-if="refundForm.feeItems.length" class="refund-fee-items">
           <div v-for="item in refundForm.feeItems" :key="item.id" class="refund-fee-row">
             <span>{{ item.name }}（{{ item.excludeFromCommission ? '不参与分润' : '参与分润' }}）</span>
-            <el-input-number v-model="item.refundAmount" :min="0" :max="item.orderAmount" :precision="2" :step="1" />
+            <el-input-number v-model="item.refundAmount" :aria-label="`${item.name}退款金额`" :min="0" :max="item.orderAmount" :precision="2" :step="1" />
           </div>
           <div class="refund-fee-total">收费项退款合计：¥{{ refundFeeTotal.toFixed(2) }} / 退款金额：¥{{ Number(refundForm.amount || 0).toFixed(2) }}</div>
         </div>

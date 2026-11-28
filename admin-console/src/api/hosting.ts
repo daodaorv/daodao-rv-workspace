@@ -9,7 +9,7 @@ import {
 } from './params'
 import type { HostingOwnerCarApplicationListPayload, HostingOwnerCarApplicationListQuery, HostingIncomeLedgerPayload, HostingIncomeLedgerQuery, HostingPurchaseApplicationListPayload, HostingPurchaseApplicationListQuery, HostingVehicleBindingListPayload, HostingVehicleBindingListQuery, ReviewHostingOwnerCarApplicationParams, ReviewHostingOwnerCarApplicationResult, ReviewHostingPurchaseApplicationParams, ReviewHostingPurchaseApplicationResult, SubmitHostingVehicleBindingParams, HostingVehicleBindingRecord } from './types/hosting'
 
-export type HostingCostCharge = { id: string; chargeNo: string; ownerId: string; vehicleId: string; costType: string; amount: number; reason: string; status: string; paidAt: string | null; createdAt: string }
+export type HostingCostCharge = { id: string; authorized: boolean; authorizationId?: string; authorizationLimit?: number; authorizationRemaining?: number; expiresAt?: string; chargeNo: string; ownerId: string; vehicleId: string; costType: string; amount: number; reason: string; status: string; paidAt: string | null; createdAt: string }
 
 export function fetchHostingCostCharges(params: { status?: string; ownerId?: string } = {}) {
   const query = new URLSearchParams()
@@ -151,6 +151,20 @@ export function fetchHostingVehicleBindings(params?: HostingVehicleBindingListQu
   )
 }
 
+export function setHostingPayoutPause(id: string, data: { paused: boolean; reason: string; expectedUpdatedAt?: string }) {
+  return request<{ id: string; incomePayoutPaused: boolean; updatedAt: string }>(`/admin/v1/hosting/bindings/${encodeURIComponent(id)}/income-payout-pause`, {
+    method: 'POST',
+    body: JSON.stringify(data)
+  })
+}
+
+export function terminateHostingBinding(id: string, data: { reason: string; expectedUpdatedAt?: string }) {
+  return request<{ id: string; status: string; contractStatus: string; incomePayoutPaused: boolean; updatedAt: string }>(`/admin/v1/hosting/bindings/${encodeURIComponent(id)}/terminate`, {
+    method: 'POST',
+    body: JSON.stringify(data)
+  })
+}
+
 export function createHostingVehicleBinding(data: SubmitHostingVehicleBindingParams) {
   return request<HostingVehicleBindingRecord>('/admin/v1/hosting/vehicle-bindings', {
     method: 'POST',
@@ -174,6 +188,25 @@ export function fetchHostingIncomeLedger(params?: HostingIncomeLedgerQuery) {
   return request<HostingIncomeLedgerPayload>(
     `/admin/v1/hosting/income-ledger${buildHostingIncomeLedgerQuery(params)}`
   )
+}
+
+export function fetchHostingSettlementReview(orderId: string) {
+  const id = encodeRequiredPathParam(orderId, 'orderId')
+  return request<{
+    orderNo: string
+    ownerName: string | null
+    rentalFeeBase: number
+    registeredSharePercent: number | null
+    ownerShareAmount?: number | null
+    canSettle?: boolean
+    completedAt?: string | null
+    blockers: string[]
+    posted: { id: string; amount: number; createdAt: string } | null
+  }>(`/admin/v1/hosting/income-ledger/${id}/settlement-review`)
+}
+
+export function postHostingOrderIncome(orderId: string) {
+  return request<{ id: string; amount: number }>(`/admin/v1/hosting/income-ledger/${encodeRequiredPathParam(orderId, 'orderId')}/settle`, { method: 'POST' })
 }
 
 export function reviewHostingPurchaseApplication(data: ReviewHostingPurchaseApplicationParams) {

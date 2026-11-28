@@ -7,10 +7,11 @@ import { authorizedSettlementTabs } from '../src/modules/finance/settlement-navi
 describe('统一结算入口与兼容链接', () => {
   it('按原权限隔离应收、佣金和成本', () => {
     expect(authorizedSettlementTabs(new Set(['commission.manage']), true, true).map(t => t.key)).toEqual(['commission'])
-    expect(authorizedSettlementTabs(new Set(['finance.view']), true, true).map(t => t.key)).toEqual(['suppliers'])
+    expect(authorizedSettlementTabs(new Set(['finance.view']), true, true).map(t => t.key)).toEqual([])
     expect(authorizedSettlementTabs(new Set(['cooperation.finance.view']), true, true).map(t => t.key)).toEqual(['receivables'])
     expect(authorizedSettlementTabs(new Set(['commission.earnings.self']), true, true)).toEqual([])
     expect(authorizedSettlementTabs(new Set(['commission.manage']), true, false)).toEqual([])
+    expect(authorizedSettlementTabs(new Set(['finance.view', 'commission.manage', 'cooperation.finance.view']), true, true).map(tab => tab.key)).toEqual(['receivables', 'commission'])
     const hub = routes.flatMap(r => r.children ?? []).find(r => r.name === 'settlement-center')
     expect(canAccessRoute(hub, new Set(['finance.view']))).toBe(true)
     expect(canAccessRoute(hub, new Set(['commission.manage']))).toBe(false)

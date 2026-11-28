@@ -1,6 +1,6 @@
 import type { Prisma } from '@prisma/client'
 
-export type ValueFeeAuditAction = 'value-fees.create' | 'value-fees.update' | 'value-fees.disable' | 'value-fees.enable'
+export type ValueFeeAuditAction = 'value-fees.create' | 'value-fees.update' | 'value-fees.disable' | 'value-fees.enable' | 'value-fees.delete'
 
 export async function recordValueFeeAudit(
   tx: Prisma.TransactionClient,

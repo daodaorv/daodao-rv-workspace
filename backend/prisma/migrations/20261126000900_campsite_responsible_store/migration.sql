@@ -1,0 +1,2 @@
+ALTER TABLE `Campsite` ADD COLUMN `responsibleStoreId` VARCHAR(191) NULL, ADD INDEX `Campsite_responsibleStoreId_idx` (`responsibleStoreId`), ADD CONSTRAINT `Campsite_responsibleStoreId_fkey` FOREIGN KEY (`responsibleStoreId`) REFERENCES `Store` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
+UPDATE `AdminRolePermission` SET permissions = JSON_ARRAY_APPEND(permissions, '$', 'campsite.bookings.operate'), updatedAt = NOW(3) WHERE roleCode = 'pc_admin' AND NOT JSON_CONTAINS(permissions, JSON_QUOTE('campsite.bookings.operate'));

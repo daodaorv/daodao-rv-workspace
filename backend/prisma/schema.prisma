@@ -535,6 +535,7 @@ model MembershipEntitlementEvent {
 }
 
 model MembershipOrder {
+  walletPaymentReceipt Json?
   id            String             @id @default(cuid())
   orderNo       String             @unique
   accountId     String
@@ -613,7 +614,6 @@ model SpecialOfferProduct {
   routeTo            String @db.LongText
   vehicleId          String
   pickupStoreId      String
-  returnStoreId      String
   packagePriceCents  Int
   originalPriceCents Int
   rentalDays         Int
@@ -623,20 +623,19 @@ model SpecialOfferProduct {
   announcement       String @db.LongText
   packageIncludes    Json
   bookingNotices     Json
-  cancellationPolicy Json
   active             Boolean  @default(true)
   sort               Int      @default(0)
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
   vehicle            Vehicle  @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
   pickupStore        Store    @relation("SpecialOfferPickupStore", fields: [pickupStoreId], references: [id], onDelete: Restrict)
-  returnStore        Store    @relation("SpecialOfferReturnStore", fields: [returnStoreId], references: [id], onDelete: Restrict)
+  returnStores       SpecialOfferReturnStore[]
+  orders             Order[]
 
   @@index([routeKey, active, sort])
   @@index([active, sort])
   @@index([vehicleId])
   @@index([pickupStoreId])
-  @@index([returnStoreId])
 }
 
 model Session {
@@ -677,6 +676,9 @@ model City {
 }
 
 model Campsite {
+  responsibleStoreId String?
+  responsibleStore Store? @relation(fields: [responsibleStoreId], references: [id], onDelete: Restrict)
+  @@index([responsibleStoreId])
   id                   String                 @id
   cityId               String?
   supplierType         String                 @default("direct")
@@ -828,6 +830,9 @@ model CampsiteBookingRefund {
   amount       Int
   reason       String @db.LongText
   status       String                 @default("pending")
+  requestKey   String?
+  channelRefundNo String?
+  settledAt    DateTime?
   reviewRemark String? @db.LongText
   reviewedAt   DateTime?
   reviewedById String?
@@ -838,6 +843,7 @@ model CampsiteBookingRefund {
   account      Account                @relation("CampsiteBookingRefundApplicant", fields: [accountId], references: [id], onDelete: Cascade)
   reviewer     Account?               @relation("CampsiteBookingRefundReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
 
+  @@unique([bookingId, requestKey])
   @@index([bookingId, createdAt])
   @@index([orderNo, createdAt])
   @@index([accountId, status, createdAt])
@@ -992,6 +998,9 @@ model TourBookingRefund {
   amount       Int
   reason       String @db.LongText
   status       String             @default("pending")
+  requestKey   String?
+  channelRefundNo String?
+  settledAt    DateTime?
   reviewRemark String? @db.LongText
   reviewedAt   DateTime?
   reviewedById String?
@@ -1002,13 +1011,25 @@ model TourBookingRefund {
   account      Account            @relation("TourBookingRefundApplicant", fields: [accountId], references: [id], onDelete: Cascade)
   reviewer     Account?           @relation("TourBookingRefundReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
 
+  @@unique([bookingId, requestKey])
   @@index([bookingId, createdAt])
   @@index([orderNo, createdAt])
   @@index([accountId, status, createdAt])
   @@index([status, createdAt])
 }
 
+model SpecialOfferReturnStore {
+  offerId String
+  storeId String
+  offer   SpecialOfferProduct @relation(fields: [offerId], references: [id], onDelete: Cascade)
+  store   Store @relation(fields: [storeId], references: [id], onDelete: Restrict)
+
+  @@id([offerId, storeId])
+  @@index([storeId])
+}
+
 model Store {
+  responsibleCampsites Campsite[]
   mallViewingCapacity             Int                             @default(1)
   mallViewingSlots                MallViewingSlot[]
   cooperationParkingIntervals     CooperationParkingInterval[]
@@ -1055,7 +1076,7 @@ model Store {
   returnOrders                    Order[]                         @relation("ReturnStore")
   hostingOwnerCarApplications     HostingOwnerCarApplication[]
   pickupSpecialOfferProducts      SpecialOfferProduct[]           @relation("SpecialOfferPickupStore")
-  returnSpecialOfferProducts      SpecialOfferProduct[]           @relation("SpecialOfferReturnStore")
+  returnSpecialOfferProducts      SpecialOfferReturnStore[]
   operationLogs                   StoreOperationLog[]
   serviceExecutorDirectoryStores  ServiceExecutorDirectoryStore[]
   adminAccounts                   Account[]                       @relation("AccountAdminStoreBinding")
@@ -1439,10 +1460,12 @@ model HostingVehicleBinding {
   signatureAssetUrl   String? @db.LongText
   revenueSharePercent Int?
   incomePayoutPaused  Boolean   @default(false)
+  terminatedAt        DateTime?
   createdAt           DateTime  @default(now())
   updatedAt           DateTime  @updatedAt
   account             Account   @relation("HostingVehicleBindingOwner", fields: [accountId], references: [id], onDelete: Cascade)
   vehicle             Vehicle   @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
+  chargeAuthorizations HostingChargeAuthorization[]
   costCharges         HostingCostCharge[] @relation("HostingCostChargeBinding")
 
   @@unique([accountId, vehicleId])
@@ -1450,7 +1473,40 @@ model HostingVehicleBinding {
   @@index([vehicleId, createdAt])
 }
 
+// Records the contract as it stood when the rental first reached its final status.
+// No binding/account foreign keys: later contract edits and owner changes must not rewrite history.
+model HostingOrderCompletionSnapshot {
+  orderId             String   @id
+  order               Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  capturedAt          DateTime
+  vehicleId           String
+  status              String
+  bindingId           String?
+  ownerAccountId      String?
+  revenueSharePercent Int?
+  contractNo          String?  @db.LongText
+  contractUpdatedAt   DateTime?
+}
+
+model HostingChargeAuthorization {
+  id String @id
+  ownerId String
+  bindingId String
+  vehicleId String
+  costType String
+  amount Int
+  remainingAmount Int
+  authorizedAt DateTime
+  expiresAt DateTime
+  revokedAt DateTime?
+  binding HostingVehicleBinding @relation(fields: [bindingId], references: [id], onDelete: Restrict)
+  charges HostingCostCharge[]
+  @@index([bindingId, costType, revokedAt])
+}
+
 model HostingCostCharge {
+  authorizationId String?
+  authorization HostingChargeAuthorization? @relation(fields: [authorizationId], references: [id], onDelete: Restrict)
   id          String   @id @default(cuid())
   chargeNo    String   @unique
   bindingId   String
@@ -1506,6 +1562,9 @@ model VehicleLock {
 }
 
 model Order {
+  hostingCompletionSnapshot HostingOrderCompletionSnapshot?
+  specialOfferId            String?
+  specialOffer              SpecialOfferProduct? @relation(fields: [specialOfferId], references: [id], onDelete: SetNull)
   pricingSnapshot           Json?
   vehicleCostSnapshot       Json?
   cancellationSettlement    OrderCancellationSettlement?
@@ -1579,6 +1638,7 @@ model Order {
   conversations             Conversation[]
   benefitRefunds             RentalBenefitRefund[]
 
+  @@index([specialOfferId])
   @@index([accountId, customerHiddenAt, createdAt])
   @@index([archivedAt, createdAt])
 }
@@ -1593,6 +1653,8 @@ model RentalAdditionalCharge {
   confirmedAt   DateTime?
   confirmedById String?
   paidAt        DateTime?
+  feeSnapshot   Json?
+  expiresAt     DateTime?
   createdAt     DateTime  @default(now())
   order         Order     @relation(fields: [orderId], references: [id], onDelete: Restrict)
 

@@ -564,6 +564,7 @@ describe('admin membership entitlement ledger contract', () => {
     })
   })
   it('admin lists membership purchase orders and reviews refunds with audit traceability', async () => {
+    const original = await prisma.account.update({ where: { id: customerId }, data: { balance: { increment: TEST_PACKAGE_PRICE * 100 } } })
     const purchaseResponse = await app.inject({
       method: 'POST',
       url: '/api/v1/membership/purchase',
@@ -653,7 +654,11 @@ describe('admin membership entitlement ledger contract', () => {
       }
     })
 
-    expect(reviewResponse.statusCode).toBe(200)
+    expect(reviewResponse.statusCode, reviewResponse.body).toBe(200)
+    expect((await prisma.account.findUniqueOrThrow({ where: { id: customerId } })).balance).toBe(original.balance)
+    const movements = await prisma.walletFundingMovement.findMany({ where: { movementType: 'refund', relatedId: refundId } })
+    expect(movements.reduce((sum, row) => sum + row.amount, 0)).toBe(TEST_PACKAGE_PRICE * 100)
+    expect(await prisma.walletTransaction.count({ where: { accountId: customerId, type: 'INCOME', relatedType: 'membership_refund', relatedId: refundId } })).toBe(1)
     expect(reviewResponse.json()).toMatchObject({
       code: 0,
       data: {

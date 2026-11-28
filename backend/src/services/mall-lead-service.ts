@@ -1,14 +1,15 @@
+import { getMallOfficeScope } from '../routes/mall-office-access.js'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { insensitiveWhere } from '../lib/mysql-search.js'
 import { z } from 'zod'
 import { success } from '../lib/response.js'
-import { createHttpError, getAdminDataScope } from '../routes/admin-helpers.js'
+import { createHttpError } from '../routes/admin-helpers.js'
 
 export async function registerMallLeadActions(app: FastifyInstance) {
   app.get('/v1/mall/leads/:id/assignees', { preHandler: [app.authenticate] }, async request => {
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
     const { keyword } = z.object({ keyword: z.string().trim().max(80).default('') }).parse(request.query)
-    const scope = await getAdminDataScope(app, request)
+    const scope = await getMallOfficeScope(app, request)
     const lead = await app.prisma.salesLead.findUnique({ where: { id }, include: { listing: { select: { storeId: true } } } })
     if (!lead) throw createHttpError(404, '销售线索不存在')
     if (scope.type === 'store' && (!scope.storeId || lead.listing?.storeId !== scope.storeId)) throw createHttpError(403, '不能查看其他门店接待人员')
@@ -16,7 +17,7 @@ export async function registerMallLeadActions(app: FastifyInstance) {
   })
   for (const action of ['assign', 'stage'] as const) {
     app.post(`/v1/mall/leads/:id/${action}`, { preHandler: [app.authenticate] }, async (request: FastifyRequest) => {
-      const scope = await getAdminDataScope(app, request)
+      const scope = await getMallOfficeScope(app, request)
       const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
       const body = z.object({ assigneeId: z.string().min(1).optional(), status: z.enum(['new', 'contacted', 'viewing', 'negotiating', 'won', 'lost']).optional(), expectedVersion: z.coerce.date(), reason: z.string().trim().min(1).max(300) }).strict().parse(request.body)
       const result = await app.prisma.$transaction(async tx => {

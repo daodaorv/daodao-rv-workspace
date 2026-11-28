@@ -204,6 +204,7 @@ export interface TourFeeDetails {
 }
 
 export interface TourBookingDetail {
+  refunds?: Array<{ refundNo: string; amount: number; status: string; statusText: string; reason: string; reviewRemark: string | null }>
   id: string
   orderId: string
   orderNo: string

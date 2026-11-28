@@ -14,6 +14,11 @@
           @keyup.enter="submitSearch"
           @clear="submitSearch"
         />
+        <el-select v-model="rentalSource" class="rental-source-filter" clearable aria-label="订单来源" placeholder="全部租赁订单" @change="loadOrders({ resetPage: true })">
+          <el-option label="普通租赁" value="ordinary" />
+          <el-option label="特惠租车" value="special-offer" />
+          <el-option label="特惠还车异常" value="special-offer-return-exception" />
+        </el-select>
         <el-radio-group v-model="archiveStatus" class="archive-filter" aria-label="归档状态">
           <el-radio-button
             v-for="option in archiveStatusOptions"
@@ -109,8 +114,10 @@
           <template #default="{ row }">
             <div class="cell-stack">
               <strong>{{ row.vehicleName || row.vehicle?.name || '--' }}</strong>
-              <span>{{ row.pickupStoreName || row.pickupStore?.name || '--' }} → {{ row.returnStoreName || row.returnStore?.name || '--' }}</span>
-              <small>{{ formatDateTime(row.pickupTime) }} / {{ formatDateTime(row.returnTime) }}</small>
+              <span>取车门店：{{ row.pickupStoreName || row.pickupStore?.name || '--' }}</span>
+              <small>预计取车：{{ formatDateTime(row.pickupTime) }}</small>
+              <span>还车门店：{{ row.returnStoreName || row.returnStore?.name || '--' }}</span>
+              <small>预计还车：{{ formatDateTime(row.returnTime) }}</small>
             </div>
           </template>
         </el-table-column>
@@ -129,7 +136,9 @@
                 {{ row.cancellationRequestStatus === 'pending' ? '取消待审核' : getOrderStatusName(row) }}
               </el-tag>
               <el-tag v-if="row.archivedAt" type="info" effect="plain">已归档</el-tag>
-              <span v-else>普通租赁</span>
+              <span>{{ row.isSpecialOffer || row.specialOfferId ? '特惠租车' : '普通租赁' }}</span>
+              <el-tag v-if="row.specialOfferWrongReturn" type="warning" effect="plain">错还门店</el-tag>
+              <el-tag v-else-if="row.specialOfferReturnSettlement?.reason === 'overdue'" type="warning" effect="plain">逾期重算</el-tag>
             </div>
           </template>
         </el-table-column>
@@ -221,9 +230,11 @@ import {
   ElInput,
   ElMessage,
   ElMessageBox,
+  ElOption,
   ElPagination,
   ElRadioButton,
   ElRadioGroup,
+  ElSelect,
   ElTable,
   ElTableColumn,
   ElTag,
@@ -231,7 +242,7 @@ import {
 } from 'element-plus'
 import { FolderOpened, RefreshLeft } from '@element-plus/icons-vue'
 import { archiveOrder, cancelOrder, fetchOrders, unarchiveOrder } from '@/api/order'
-import type { OrderArchiveStatus, OrderRecord } from '@/api/types/orders'
+import type { OrderArchiveStatus, OrderRecord, RentalOrderSource } from '@/api/types/orders'
 import {
   ORDER_ARCHIVE_STATUS_OPTIONS,
   buildOrderDetailNavigationPlan,
@@ -268,6 +279,7 @@ const router = useRouter()
 const orders = ref<OrderRecord[]>([])
 const activeStatus = ref<OrderWorkStatusKey>('all')
 const archiveStatus = ref<OrderArchiveStatus>('active')
+const rentalSource = ref<RentalOrderSource | ''>('')
 const keyword = ref('')
 const loading = ref(false)
 const busyOrderId = ref('')
@@ -309,7 +321,7 @@ async function loadOrders(options: { resetPage?: boolean } = {}) {
   errorMessage.value = ''
 
   try {
-    const payload = await fetchOrders(requestQuery)
+    const payload = await fetchOrders({ ...requestQuery, rentalSource: rentalSource.value || undefined })
     const nextOrders = normalizeOrderListPayload(payload)
     const nextSummary = normalizeOrderListSummary(payload.summary)
     const nextPagination = normalizeOrderListPagination(payload.pagination, requestPagination, nextOrders.length)
@@ -612,6 +624,10 @@ onMounted(() => {
 
 .archive-filter {
   flex: 0 1 auto;
+}
+
+.rental-source-filter {
+  width: 156px;
 }
 
 .table-panel {

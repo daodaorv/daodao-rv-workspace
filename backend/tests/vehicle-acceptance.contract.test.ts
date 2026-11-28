@@ -11,6 +11,7 @@ import { acceptanceMediaKind } from '../src/services/acceptance-media.js'
 let app: Awaited<ReturnType<typeof createApp>>
 let adminToken = '', opsToken = '', customerToken = '', taskId = '', unassignedTaskId = '', orderId = ''
 let originalVehicleStatus = ''
+let originalVehiclePlate: string | null = null
 const prefix = `TEST-ACCEPTANCE-${randomUUID()}`
 const previousEnabled = process.env.UNIFIED_ACCEPTANCE_ENABLED
 async function login(phone: string) {
@@ -24,7 +25,10 @@ beforeAll(async () => {
   adminToken = await login('13900000000'); opsToken = await login('13700000000'); customerToken = await login('13800000000')
   const customer = await prisma.account.findUniqueOrThrow({ where: { phone: '13800000000' } })
   const ops = await prisma.account.findUniqueOrThrow({ where: { phone: '13700000000' } })
-  originalVehicleStatus = (await prisma.vehicle.findUniqueOrThrow({ where: { id: 'vehicle_001' } })).status
+  const vehicle = await prisma.vehicle.findUniqueOrThrow({ where: { id: 'vehicle_001' } })
+  originalVehicleStatus = vehicle.status
+  originalVehiclePlate = vehicle.licensePlate
+  await prisma.vehicle.update({ where: { id: vehicle.id }, data: { licensePlate: '浙A8V726' } })
   const order = await prisma.order.create({ data: { orderNo: prefix, accountId: customer.id, vehicleId: 'vehicle_001', pickupStoreId: 'store_hz_001', returnStoreId: 'store_hz_001', pickupTime: new Date(), returnTime: new Date(Date.now() + 86400000), status: 'ready', totalAmount: 0, actualAmount: 0, contactName: '测试验收', contactPhone: '13800000000' } })
   orderId = order.id
   await prisma.order.update({ where: { id: orderId }, data: { pricingSnapshot: { guarantees: { vehicleDepositCents: 1000000, violationDepositCents: 500000 } } } })
@@ -73,7 +77,7 @@ afterAll(async () => {
     await prisma.electronicContract.deleteMany({ where: { businessType: 'rental', businessId: orderId } })
     await prisma.orderStatusLog.deleteMany({ where: { orderId } })
     await prisma.order.delete({ where: { id: orderId } })
-    await prisma.vehicle.update({ where: { id: 'vehicle_001' }, data: { status: originalVehicleStatus } })
+    await prisma.vehicle.update({ where: { id: 'vehicle_001' }, data: { status: originalVehicleStatus, licensePlate: originalVehiclePlate } })
   }
   await app?.close(); await prisma.$disconnect()
 })
@@ -105,11 +109,16 @@ describe('订单驱动统一验收草稿', () => {
     expect((await app.inject({method:'PUT',url:`/api/admin/v1/fulfillment/tasks/${taskId}/status`,headers:headers(),payload:{status:'completed'}})).statusCode).toBe(409)
     expect((await app.inject({method:'GET',url:`${path()}/print?format=a4&version=1`,headers:headers()})).statusCode).toBe(409)
   })
-  it('登录与执行人权限不可绕过', async () => {
+  it('登录与门店权限不可绕过', async () => {
     expect((await app.inject({ method: 'GET', url: path() })).statusCode).toBe(401)
     expect((await app.inject({ method: 'GET', url: path(), headers: { authorization: `Bearer ${customerToken}` } })).statusCode).toBe(403)
-    const response = await app.inject({ method: 'GET', url: `/api/ops/v1/tasks/${unassignedTaskId}/acceptance`, headers: { authorization: `Bearer ${opsToken}` } })
-    expect(response.statusCode).toBe(404)
+    const opsUrl = `/api/ops/v1/tasks/${unassignedTaskId}/acceptance`
+    const opsHeaders = { authorization: `Bearer ${opsToken}` }
+    const response = await app.inject({ method: 'GET', url: opsUrl, headers: opsHeaders })
+    expect(response.statusCode).toBe(200)
+    const draft = await app.inject({ method: 'PUT', url: opsUrl, headers: opsHeaders, payload: { expectedVersion: 0, content: emptyAcceptanceContent() } })
+    expect(draft.statusCode, draft.body).toBe(200)
+    expect(draft.json().data.version).toBe(1)
   })
   it('保存并跨端读取，重复请求不新增版本，订单状态不变', async () => {
     const payload = { expectedVersion: 0, content: emptyAcceptanceContent() }
@@ -178,7 +187,23 @@ describe('订单驱动统一验收草稿', () => {
     expect((await prisma.order.findUniqueOrThrow({ where: { id: orderId } })).status).toBe('ready')
     expect(await prisma.vehicleAcceptanceSignature.count({ where: { acceptance: { taskId } } })).toBe(1)
     await prisma.electronicContract.update({ where: { id: replacement.id }, data: { status: 'signed' } })
+    const currentOrder = await prisma.order.findUniqueOrThrow({ where: { id: orderId } })
+    const overdueSpecialOrder = await prisma.order.create({ data: {
+      orderNo: `${prefix}-overdue`, accountId: currentOrder.accountId, vehicleId: currentOrder.vehicleId,
+      pickupStoreId: currentOrder.pickupStoreId, returnStoreId: currentOrder.returnStoreId,
+      specialOfferId: 'offer_hz_qdh_3d', pickupTime: new Date(Date.now() - 2 * 86400000),
+      returnTime: new Date(Date.now() - 86400000), status: 'in_use', totalAmount: 0, actualAmount: 0,
+      contactName: currentOrder.contactName, contactPhone: currentOrder.contactPhone
+    } })
+    try {
+      const blocked = await app.inject({ method: 'POST', url: `${customerPath}/sign`, headers: { authorization: `Bearer ${customerToken}` }, payload: sign })
+      expect(blocked.statusCode, blocked.body).toBe(409)
+      expect(blocked.json().message).toContain('未完成还车')
+    } finally {
+      await prisma.order.delete({ where: { id: overdueSpecialOrder.id } })
+    }
     const customer = await app.inject({ method: 'POST', url: `${customerPath}/sign`, headers: { authorization: `Bearer ${customerToken}` }, payload: sign })
+    expect(customer.statusCode, customer.body).toBe(200)
     expect(customer.json().data.status).toBe('completed')
     expect((await prisma.order.findUniqueOrThrow({ where: { id: orderId } })).status).toBe('in_use')
     expect((await prisma.fulfillmentTask.findUniqueOrThrow({ where: { id: taskId } })).status).toBe('completed')
@@ -246,10 +271,13 @@ describe('订单驱动统一验收草稿', () => {
     expect((await app.inject({method:'POST',url:customerUrl+'/sign',headers:customerHeaders,payload:sign})).statusCode).toBe(200)
     expect((await app.inject({method:'POST',url:url+'/sign',headers:headers(),payload:sign})).json().data.status).toBe('completed')
     expect((await prisma.order.findUniqueOrThrow({where:{id:orderId}})).status).toBe('completed')
+    const snapshot = await prisma.hostingOrderCompletionSnapshot.findUniqueOrThrow({ where: { orderId } })
+    expect(snapshot).toMatchObject({ orderId, vehicleId: 'vehicle_001' })
     const taskCount = await prisma.fulfillmentTask.count({where:{orderId}})
     expect((await app.inject({method:'POST',url:url+'/sign',headers:headers(),payload:sign})).statusCode).toBe(200)
     expect(await prisma.fulfillmentTask.count({where:{orderId}})).toBe(taskCount)
     expect(await prisma.fulfillmentTaskCompletionResult.count({where:{taskId:task.id}})).toBe(1)
+    expect(await prisma.hostingOrderCompletionSnapshot.findUnique({ where: { orderId } })).toEqual(snapshot)
   })
   it('拒绝提车并发重放只取消一次并释放车辆锁', async () => {
     const order = await prisma.order.findUniqueOrThrow({ where: { id: orderId } })

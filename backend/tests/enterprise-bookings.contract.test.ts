@@ -76,6 +76,65 @@ afterAll(async () => {
 })
 
 describe('enterprise booking request contract', () => {
+  it('lets live platform staff record and review demands and converts once across both clients', async () => {
+    const roles = [{ id: 2, code: 'pc_admin', type: 'admin', name: '平台管理员' }]
+    const staff = await prisma.account.create({ data: { phone: '13800008996', userType: 'mobile_admin', nickname: '企业运营', passwordHash: 'unused', roles } })
+    const headers = { authorization: 'Bearer ' + app.jwt.sign({ sub: staff.id, userType: 'mobile_admin', phone: staff.phone, roles }) }
+    const data = { companyName: ADMIN_ENTERPRISE_COMPANY, contactName: '需求负责人', contactPhone: '13800000000', businessScenario: 'enterprise_rental', vehicleCount: 2, attendeeCount: 8, contractRequired: false, startTime: '2026-12-01T09:00:00+08:00', endTime: '2026-12-02T18:00:00+08:00', pickupStoreId: 'store_hz_001', returnStoreId: 'store_hz_001' }
+    let requestId: string | undefined
+    try {
+      const mobileBase = '/api/ops/v1/enterprise-bookings'
+      const create = (payload: object) => app.inject({ method: 'POST', url: mobileBase, headers, payload })
+      expect((await create({ ...data, contactPhone: '13800008995' })).statusCode).toBe(404)
+      const created = await create(data)
+      expect(created.statusCode, created.body).toBe(200)
+      const booking = created.json().data
+      requestId = booking.id
+      expect(booking).toMatchObject({ accountId: customerId, metadata: { source: 'mobile_admin' } })
+      const listed = await app.inject({ url: mobileBase + '?keyword=' + encodeURIComponent(booking.requestNo), headers })
+      expect(listed.json().data.requests).toHaveLength(1)
+      const review = (payload: object) => app.inject({ method: 'PATCH', url: mobileBase + '/' + booking.id, headers, payload: { expectedUpdatedAt: booking.updatedAt, ...payload } })
+      expect((await review({ status: 'converted' })).statusCode).toBe(400)
+      const reviewed = await review({ status: 'approved', reviewRemark: '已核实需求' })
+      expect(reviewed.statusCode, reviewed.body).toBe(200)
+      expect((await review({ riskNotes: '过期表单' })).statusCode).toBe(409)
+      const convert = (mobile: boolean) => app.inject({ method: 'POST', url: `/api/${mobile ? 'ops' : 'admin'}/v1/enterprise-bookings/${booking.id}/convert`, headers: mobile ? headers : { authorization: `Bearer ${adminToken}` } })
+      const results = await Promise.all([convert(true), convert(false)])
+      for (const result of results) expect(result.statusCode, result.body).toBe(200)
+      expect(results[0].json().data).toEqual(results[1].json().data)
+      const master = await prisma.enterpriseMasterOrder.findMany({ where: { enterpriseRequestId: booking.id }, include: { subOrders: true } })
+      expect(master).toHaveLength(1)
+      expect(master[0].subOrders).toHaveLength(2)
+      expect(await prisma.adminAuditLog.count({ where: { targetId: booking.id, action: 'enterprise.booking.convert' } })).toBe(1)
+      const orderId = master[0].id
+      await prisma.enterpriseMasterOrder.update({ where: { id: orderId }, data: { guaranteeAmount: 10345, paidAmount: 6789 } })
+      const platformOrders = mobileBase + '/master-orders'
+      const platformDetail = platformOrders + '/' + orderId
+      const listedOrders = await app.inject({ url: platformOrders + '?status=quoted&keyword=' + master[0].masterOrderNo, headers })
+      expect(listedOrders.statusCode, listedOrders.body).toBe(200)
+      expect(listedOrders.json().data.items).toEqual([expect.objectContaining({ id: orderId, guaranteeAmount: 10345, paidAmount: 6789, _count: { subOrders: 2 } })])
+      const excluded = await app.inject({ url: platformOrders + '?status=cancelled&keyword=' + master[0].masterOrderNo, headers })
+      expect(excluded.json().data).toMatchObject({ items: [], total: 0 })
+      const detail = await app.inject({ url: platformDetail, headers })
+      expect(detail.statusCode, detail.body).toBe(200)
+      expect(detail.json().data).toMatchObject({ id: orderId, subOrders: expect.any(Array), guaranteeLedgers: [], invoices: [] })
+      for (const key of ['accountId', 'contractSnapshot', 'vehicleSnapshot']) expect(detail.json().data).not.toHaveProperty(key)
+      const pcDetail = await app.inject({ url: '/api/admin/v1/enterprise-master-orders/' + orderId, headers: { authorization: `Bearer ${adminToken}` } })
+      expect(pcDetail.statusCode, pcDetail.body).toBe(200)
+      expect(pcDetail.json().data).toMatchObject({ guaranteeAmount: 10345, paidAmount: 6789 })
+      expect((await app.inject({ url: platformDetail, headers: { authorization: `Bearer ${customerToken}` } })).statusCode).toBe(403)
+      await prisma.account.update({ where: { id: staff.id }, data: { roles: [] } })
+      expect((await app.inject({ url: mobileBase, headers })).statusCode).toBe(403)
+      expect((await convert(true)).statusCode).toBe(403)
+      expect((await app.inject({ url: platformDetail, headers })).statusCode).toBe(403)
+    } finally {
+      if (requestId) {
+        await prisma.enterpriseRentalSubOrder.deleteMany({ where: { masterOrder: { enterpriseRequestId: requestId } } })
+        await prisma.enterpriseMasterOrder.deleteMany({ where: { enterpriseRequestId: requestId } })
+      }
+      await prisma.account.delete({ where: { id: staff.id } })
+    }
+  })
   it('creates user-side enterprise group booking requests with readiness fields', async () => {
     const response = await app.inject({
       method: 'POST',
@@ -246,6 +305,20 @@ describe('enterprise booking request contract', () => {
     expect(audit?.reason).toBe('合同与授信已准备，对公收款待财务确认')
   })
 
+  it('PC 主单同一创建时间按编号稳定翻页', async () => {
+    const prefix = `page-${crypto.randomUUID()}`
+    const ids = ['a','b','c'].map(suffix => `${prefix}-${suffix}`)
+    try {
+      await prisma.enterpriseMasterOrder.createMany({ data: ids.map(id => ({ id, masterOrderNo: id, accountId: customerId, createdAt: new Date('2090-01-01T00:00:00Z') })) })
+      for (const [index, expected] of [...ids].reverse().entries()) {
+        const response = await app.inject({ url: `/api/admin/v1/enterprise-master-orders?keyword=${prefix}&accountId=${customerId}&page=${index+1}&pageSize=1`, headers: { authorization: `Bearer ${adminToken}` } })
+        expect(response.statusCode).toBe(200); expect(response.json().data.items.map((row: { id: string }) => row.id)).toEqual([expected])
+        expect(response.json().data.total).toBe(3)
+      }
+      const single = await app.inject({ url: `/api/admin/v1/enterprise-master-orders?keyword=${ids[1]}`, headers: { authorization: `Bearer ${adminToken}` } })
+      expect(single.json().data).toMatchObject({ total: 1, items: [{ id: ids[1] }] })
+    } finally { await prisma.enterpriseMasterOrder.deleteMany({ where: { id: { in: ids } } }) }
+  })
   it('denies the unmapped admin invoice action without changing a paid and settled master order', async () => {
     const account = await prisma.account.findUniqueOrThrow({ where: { phone: '13900000000' } })
     const master = await prisma.enterpriseMasterOrder.create({ data: {

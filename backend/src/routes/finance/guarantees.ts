@@ -1,10 +1,11 @@
+import { requireFinanceAccess } from './mobile-access.js'
 import type { Prisma } from '@prisma/client'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { z } from 'zod'
 import { success } from '../../lib/response.js'
 import { RENTAL_GUARANTEE_TYPES } from '../../services/rental-guarantee-service.js'
 import { refreshOrderGuaranteeRefund, reviewUnifiedBusinessRefund } from '../../services/unified-business-payment-service.js'
-import { buildPagination, centsToYuan, createHttpError, ensurePcAdminUser, getAdminDataScope, toIsoString } from '../admin-helpers.js'
+import { buildPagination, centsToYuan, createHttpError, getAdminDataScope, toIsoString } from '../admin-helpers.js'
 import type { AdminDataScopeContext } from '../admin-helpers.js'
 import { accountSelect } from './shared.js'
 
@@ -137,9 +138,9 @@ function toGuaranteePayload(guarantee: Guarantee, refunds: GuaranteeRefund[]) {
   }
 }
 
-async function findScopedGuaranteeRefund(app: FastifyInstance, request: FastifyRequest) {
+async function findScopedGuaranteeRefund(app: FastifyInstance, request: FastifyRequest, mobile: boolean) {
   const { id, refundNo } = request.params as { id: string; refundNo: string }
-  const scope = await getAdminDataScope(app, request)
+  const scope = mobile ? { type: 'platform' as const, storeId: null, organizationId: null } : await getAdminDataScope(app, request)
   const guarantee = await app.prisma.orderGuaranteeLedger.findFirst({
     where: { ...buildGuaranteesWhere(scope), id },
     include: guaranteeInclude
@@ -156,11 +157,11 @@ async function findScopedGuaranteeRefund(app: FastifyInstance, request: FastifyR
   return refund
 }
 
-export function registerFinanceGuaranteeRoutes(app: FastifyInstance) {
+export function registerFinanceGuaranteeRoutes(app: FastifyInstance, mobile = false) {
   app.get('/v1/finance/guarantees', { preHandler: [app.authenticate] }, async request => {
-    ensurePcAdminUser(request)
+    await requireFinanceAccess(app, request, mobile, 'finance.view')
     const query = listGuaranteesQuerySchema.parse(request.query)
-    const scope = await getAdminDataScope(app, request)
+    const scope = mobile ? { type: 'platform' as const, storeId: null, organizationId: null } : await getAdminDataScope(app, request)
     const where = buildGuaranteesWhere(scope)
     if (query.guaranteeType) where.guaranteeType = query.guaranteeType
     if (query.status) where.status = query.status
@@ -200,7 +201,8 @@ export function registerFinanceGuaranteeRoutes(app: FastifyInstance) {
 
   app.patch('/v1/finance/guarantees/:id/refunds/:refundNo/review', { preHandler: [app.authenticate] }, async request => {
     const body = reviewGuaranteeRefundSchema.parse(request.body)
-    const refund = await findScopedGuaranteeRefund(app, request)
+    await requireFinanceAccess(app, request, mobile, 'finance.guarantees.manage')
+    const refund = await findScopedGuaranteeRefund(app, request, mobile)
     const reviewed = await reviewUnifiedBusinessRefund({
       refundNo: refund.refundNo,
       expectedBusinessType: 'order_guarantee',
@@ -212,7 +214,8 @@ export function registerFinanceGuaranteeRoutes(app: FastifyInstance) {
   })
 
   app.post('/v1/finance/guarantees/:id/refunds/:refundNo/refresh', { preHandler: [app.authenticate] }, async request => {
-    const refund = await findScopedGuaranteeRefund(app, request)
+    await requireFinanceAccess(app, request, mobile, 'finance.guarantees.manage')
+    const refund = await findScopedGuaranteeRefund(app, request, mobile)
     const refreshed = await refreshOrderGuaranteeRefund(refund.refundNo)
     return success(toGuaranteeRefundPayload(refreshed, refund.payment.paymentNo))
   })

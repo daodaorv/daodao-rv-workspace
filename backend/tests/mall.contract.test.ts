@@ -11,6 +11,12 @@ let reviewerToken = ''
 let reviewerId = ''
 let viewingSlots: Array<{ id: string; startsAt: string }> = []
 
+function proofUpload(url: string, authorization: string, filename: string, mimeType: string, bytes: Buffer) {
+  const boundary = 'isolated-mall-proof'
+  return app.inject({ method: 'POST', url, headers: { authorization, 'content-type': `multipart/form-data; boundary=${boundary}` },
+    payload: Buffer.concat([Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${filename}"\r\nContent-Type: ${mimeType}\r\n\r\n`), bytes, Buffer.from(`\r\n--${boundary}--\r\n`)]) })
+}
+
 beforeAll(async () => {
   app = await createApp()
   const login = await app.inject({ method: 'POST', url: '/api/v1/auth/login', payload: { phone: '13900000000', password: 'Passw0rd!' } })
@@ -136,9 +142,12 @@ describe('mall public contracts', () => {
       const draft = await app.inject({ method: 'POST', url, headers: { authorization: `Bearer ${reviewerToken}` }, payload })
       expect(draft.statusCode, draft.body).toBe(409)
       await app.prisma.electronicContract.update({ where: { id: contract.id }, data: { status: 'signed', businessId: 'another-mandate' } })
+      const candidates = () => app.inject({ url: `/api/admin/v1/mall/consignment-mandates/${mandate.id}/signed-contracts`, headers: { authorization: `Bearer ${reviewerToken}` } })
+      expect((await candidates()).json().data).toEqual([])
       const unrelated = await app.inject({ method: 'POST', url, headers: { authorization: `Bearer ${reviewerToken}` }, payload })
       expect(unrelated.statusCode, unrelated.body).toBe(409)
       await app.prisma.electronicContract.update({ where: { id: contract.id }, data: { businessId: mandate.id } })
+      expect((await candidates()).json().data).toEqual([{ id: contract.id, title: contract.title, version: contract.version }])
       const selfReview = await app.inject({ method: 'POST', url, headers: { authorization: `Bearer ${token}` }, payload })
       expect(selfReview.statusCode, selfReview.body).toBe(403)
       const approved = await app.inject({ method: 'POST', url, headers: { authorization: `Bearer ${reviewerToken}` }, payload })
@@ -154,26 +163,39 @@ describe('mall public contracts', () => {
     const owner = await app.prisma.account.create({ data: { phone: `mall-settlement-owner-${randomUUID()}`, passwordHash: 'unused', nickname: '结算车主', userType: 'user', roles: [] } })
     const mandate = await app.prisma.consignmentMandate.create({ data: { ownerAccountId: owner.id, status: 'sold', evaluation: {}, authorization: { reviewedById: reviewerId }, settlement: {} } })
     const order = await app.prisma.salesTransactionOrder.create({ data: { orderNo: `CONSIGN-SETTLE-${randomUUID()}`, businessType: 'consignment_sale', consignmentMandateId: mandate.id, totalAmountCents: 100000, paidAmountCents: 100000, status: 'delivered', resourceSnapshot: {}, feeSnapshot: [], createdById: 'test' } })
+    const roles = [{ id: 2, code: 'pc_admin', name: '平台管理员', type: 'admin' }]
+    const employee = await app.prisma.account.create({ data: { phone: 'wx-settlement-' + randomUUID(), passwordHash: 'unused', nickname: '微信结算复核员', userType: 'mobile_admin', roles } })
+    const headers = { authorization: 'Bearer ' + app.jwt.sign({ sub: employee.id, phone: employee.phone, userType: 'mobile_admin', roles }) }
+    const payer = await app.prisma.account.create({ data: { phone: 'wx-settlement-pay-' + randomUUID(), passwordHash: 'unused', nickname: '微信登记付款员', userType: 'mobile_admin', roles } })
+    const payerHeaders = { authorization: 'Bearer ' + app.jwt.sign({ sub: payer.id, phone: payer.phone, userType: 'mobile_admin', roles }) }
     try {
       const submit = await app.inject({ method: 'POST', url: `/api/admin/v1/mall/consignment-mandates/${mandate.id}/settlement`, headers: { authorization: `Bearer ${token}` }, payload: { commissionPercentBps: 1000, expenseCents: 5000, minimumOwnerCents: 80000, reason: '按已交付订单计算车主应付' } })
       expect(submit.statusCode, submit.body).toBe(200)
       expect(submit.json().data.settlement.ownerCents).toBe(85000)
-      const selfReview = await app.inject({ method: 'POST', url: `/api/admin/v1/mall/consignment-mandates/${mandate.id}/settlement/review`, headers: { authorization: `Bearer ${token}` }, payload: { approved: true, reason: '申请人不得复核' } })
+      const staleReview = await app.inject({ method: 'POST', url: `/api/ops/v1/mall/consignment-mandates/${mandate.id}/settlement/review`, headers, payload: { expectedVersion: 2, approved: true, reason: '版本不符' } })
+      expect(staleReview.statusCode).toBe(409)
+      const selfReview = await app.inject({ method: 'POST', url: `/api/admin/v1/mall/consignment-mandates/${mandate.id}/settlement/review`, headers: { authorization: `Bearer ${token}` }, payload: { expectedVersion: 1, approved: true, reason: '申请人不得复核' } })
       expect(selfReview.statusCode).toBe(403)
-      const review = await app.inject({ method: 'POST', url: `/api/admin/v1/mall/consignment-mandates/${mandate.id}/settlement/review`, headers: { authorization: `Bearer ${reviewerToken}` }, payload: { approved: true, reason: '已核对成交、佣金和费用' } })
+      const review = await app.inject({ method: 'POST', url: `/api/ops/v1/mall/consignment-mandates/${mandate.id}/settlement/review`, headers, payload: { expectedVersion: 1, approved: true, reason: '已核对成交、佣金和费用' } })
       expect(review.statusCode, review.body).toBe(200)
-      const payer = (await app.prisma.account.findUniqueOrThrow({ where: { phone: '13900000000' } })).id
-      const asset = await app.prisma.fileAsset.create({ data: { kind: `mall-consignment-settlement-${mandate.id}`, url: '', path: 'private/settlement.jpg', filename: 'settlement.jpg', mimeType: 'image/jpeg', size: 12, uploadedBy: payer } })
-      const selfPayment = await app.inject({ method: 'POST', url: `/api/admin/v1/mall/consignment-mandates/${mandate.id}/settlement/payment-record`, headers: { authorization: `Bearer ${reviewerToken}` }, payload: { paymentReference: `PAY-${randomUUID()}`, paymentProofAssetId: asset.id, reason: '复核人不能登记付款' } })
+      const settlementUrl = `/api/ops/v1/mall/consignment-mandates/${mandate.id}/settlement`
+      const upload = await proofUpload(settlementUrl + '/payment-evidence/upload', payerHeaders.authorization, 'proof.png', 'image/png', Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 0]))
+      expect(upload.statusCode, upload.body).toBe(200)
+      const { assetId } = upload.json().data
+      expect(await app.prisma.fileAssetReference.findFirst({ where: { assetId, ownerId: mandate.id, purpose: 'settlement', visibility: 'private' } })).toBeTruthy()
+      const selfPayment = await app.inject({ method: 'POST', url: settlementUrl + '/payment-record', headers, payload: { expectedVersion: 1, paymentReference: `PAY-${randomUUID()}`, paymentProofAssetId: assetId, reason: '复核人不能登记付款' } })
       expect(selfPayment.statusCode).toBe(403)
-      const paid = await app.inject({ method: 'POST', url: `/api/admin/v1/mall/consignment-mandates/${mandate.id}/settlement/payment-record`, headers: { authorization: `Bearer ${token}` }, payload: { paymentReference: `PAY-${randomUUID()}`, paymentProofAssetId: asset.id, reason: '登记线下付款凭证' } })
+      const paid = await app.inject({ method: 'POST', url: settlementUrl + '/payment-record', headers: payerHeaders, payload: { expectedVersion: 1, paymentReference: `PAY-${randomUUID()}`, paymentProofAssetId: assetId, reason: '登记线下付款凭证' } })
       expect(paid.statusCode, paid.body).toBe(200)
       expect(paid.json().data.status).toBe('settled')
-      await app.prisma.fileAsset.delete({ where: { id: asset.id } })
+      expect(paid.json().data.settlement.paymentProofAssetId).toBe(assetId)
     } finally {
+      await app.prisma.fileAsset.deleteMany({ where: { kind: `mall-consignment-settlement-${mandate.id}` } })
       await app.prisma.salesTransactionFinancialEvent.deleteMany({ where: { orderId: order.id } })
       await app.prisma.salesTransactionOrder.delete({ where: { id: order.id } })
       await app.prisma.consignmentMandate.delete({ where: { id: mandate.id } })
+      await app.prisma.account.delete({ where: { id: employee.id } })
+      await app.prisma.account.delete({ where: { id: payer.id } })
       await app.prisma.account.delete({ where: { id: owner.id } })
     }
   })
@@ -299,23 +321,46 @@ describe('mall public contracts', () => {
     const create = await app.inject({ method: 'POST', url: `/api/admin/v1/mall/listings/${listingId}/revisions`, headers: { authorization: `Bearer ${token}` }, payload: { title: '新版已核验车况', publicSnapshot: { description: '新版描述' }, expectedVersion: listing.updatedAt.toISOString(), reason: '补充车况' } })
     expect(create.statusCode, create.body).toBe(200)
     const revisionId = create.json().data.id
+    const roles = [{ id: 2, code: 'pc_admin', name: '平台管理员', type: 'admin' }]
+    const staff = await app.prisma.account.create({ data: { phone: `mall-mobile-${randomUUID()}`, passwordHash: 'unused-test-password', nickname: '商城微信审核人员', userType: 'mobile_admin', roles } })
+    const headers = { authorization: `Bearer ${app.jwt.sign({ sub: staff.id, phone: staff.phone, userType: 'mobile_admin', roles })}` }
+    const ops = '/api/ops/v1/mall/listings'
     try {
+      const candidates = await app.inject({ url: ops + '/options?kind=profile', headers })
+      expect(candidates.statusCode, candidates.body).toBe(200)
+      const profile = candidates.json().data.items[0]
+      expect(profile).toMatchObject({ id: expect.any(String), label: expect.any(String) })
+      const draft = await app.inject({ method: 'POST', url: ops, headers, payload: {
+        listingType: 'new_preorder', title: '微信预售建档', brandModelProfileId: profile.id
+      } })
+      expect(draft.statusCode, draft.body).toBe(200)
+      expect(draft.json().data).toMatchObject({ status: 'draft', brandModelProfileId: profile.id })
+      await app.prisma.salesListing.delete({ where: { id: draft.json().data.id } })
       const read = () => app.inject({ method: 'GET', url: `/api/v1/mall/listings/${listingId}` })
       expect((await read()).json().data.title).toBe(listing.title)
       const publish = () => app.inject({ method: 'POST', url: `/api/admin/v1/mall/listings/${listingId}/publish`, headers: { authorization: `Bearer ${token}` }, payload: { revisionId, reason: '发布核对资料' } })
       expect((await publish()).statusCode).toBe(409)
       const selfReview = await app.inject({ method: 'POST', url: `/api/admin/v1/mall/listings/${listingId}/revisions/${revisionId}/review`, headers: { authorization: `Bearer ${token}` }, payload: { decision: 'approved', reason: '自行审核' } })
       expect(selfReview.statusCode).toBe(403)
-      const review = await app.inject({ method: 'POST', url: `/api/admin/v1/mall/listings/${listingId}/revisions/${revisionId}/review`, headers: { authorization: `Bearer ${reviewerToken}` }, payload: { decision: 'approved', reason: '资料核对通过' } })
+      const listed = await app.inject({ url: ops, headers })
+      expect(listed.statusCode, listed.body).toBe(200)
+      expect(listed.json().data.items.find((item: { id: string }) => item.id === listingId)?.pendingRevision).toMatchObject({ id: revisionId, quote: { amountCents: 12000000 } })
+      const review = await app.inject({ method: 'POST', url: `${ops}/${listingId}/revisions/${revisionId}/review`, headers, payload: { decision: 'approved', reason: '资料核对通过' } })
       expect(review.statusCode, review.body).toBe(200)
       expect((await read()).json().data.title).toBe(listing.title)
-      expect((await publish()).statusCode).toBe(200)
+      const publishMobile = () => app.inject({ method: 'POST', url: `${ops}/${listingId}/publish`, headers, payload: { revisionId, reason: '发布核对资料' } })
+      const result = await Promise.all([publish(), publishMobile()])
+      expect(result.map(response => response.statusCode).sort()).toEqual([200, 409])
       expect((await read()).json().data.title).toBe('新版已核验车况')
       expect((await read()).json().data.publicSnapshot.description).toBe('新版描述')
       expect((await read()).json().data.quote.amountCents).toBe(12000000)
+      await app.prisma.account.update({ where: { id: staff.id }, data: { roles: [] } })
+      expect((await app.inject({ url: ops + '/options?kind=vehicle', headers })).statusCode).toBe(403)
+      expect((await publishMobile()).statusCode).toBe(403)
     } finally {
       await app.prisma.salesListing.update({ where: { id: listingId }, data: { publishedRevisionId: null, pendingRevisionId: null, title: listing.title, media: listing.media as any, publicSnapshot: listing.publicSnapshot as any } })
       await app.prisma.salesListingRevision.deleteMany({ where: { listingId } })
+      await app.prisma.account.delete({ where: { id: staff.id } })
     }
   })
   it('permits draft alternatives but only one effective listing per vehicle under concurrent review submission', async () => {
@@ -335,9 +380,13 @@ describe('mall public contracts', () => {
   })
   it('rejects stale revision submission, keeps the old display after rejection and cannot republish a sold vehicle', async () => {
     const listing = await app.prisma.salesListing.findUniqueOrThrow({ where: { id: listingId } })
-    const create = (expectedVersion: string) => app.inject({ method: 'POST', url: `/api/admin/v1/mall/listings/${listingId}/revisions`, headers: { authorization: `Bearer ${token}` }, payload: { title: '待审核更新', expectedVersion, reason: '修订资料' } })
+    const create = (expectedVersion: string) => app.inject({ method: 'POST', url: `/api/admin/v1/mall/listings/${listingId}/revisions`, headers: { authorization: `Bearer ${token}` }, payload: { title: '待审核更新', newQuote: { amountCents: 15900000, depositCents: 100000 }, expectedVersion, reason: '修订资料' } })
+    const previousQuotes = await app.prisma.salesListingQuote.count({ where: { listingId } })
     expect((await create(new Date(0).toISOString())).statusCode).toBe(409)
+    expect(await app.prisma.salesListingQuote.count({ where: { listingId } })).toBe(previousQuotes)
     const response = await create(listing.updatedAt.toISOString())
+    expect(await app.prisma.salesListingQuote.count({ where: { listingId } })).toBe(previousQuotes + 1)
+    expect((await app.prisma.salesListing.findUniqueOrThrow({ where: { id: listingId } })).currentQuoteId).toBe(listing.currentQuoteId)
     expect(response.statusCode, response.body).toBe(200)
     const revisionId = response.json().data.id
     try {
@@ -352,6 +401,7 @@ describe('mall public contracts', () => {
     } finally {
       await app.prisma.salesListing.update({ where: { id: listingId }, data: { status: listing.status, pendingRevisionId: null } })
       await app.prisma.salesListingRevision.deleteMany({ where: { listingId } })
+      await app.prisma.salesListingQuote.delete({ where: { id: response.json().data.quoteId } })
     }
   })
   it('does not permit inventing consignment sale or payment completion via status changes', async () => {
@@ -394,17 +444,28 @@ describe('mall public contracts', () => {
     const owner = await app.prisma.account.findUniqueOrThrow({ where: { phone: '13800000000' } })
     const mandate = await app.prisma.consignmentMandate.create({ data: { ownerAccountId: owner.id, status: 'pending_authorization', evaluation: {}, authorization: {}, settlement: {} } })
     const evidence = await app.prisma.fileAsset.create({ data: { kind: `mall-consignment-authorization-${mandate.id}`, url: '', path: 'private/test-document.pdf', filename: 'test-document.pdf', mimeType: 'application/pdf', size: 12, uploadedBy: owner.id } })
+    const roles = [{ id: 2, code: 'pc_admin', name: '平台管理员', type: 'admin' }]
+    const reviewer = await app.prisma.account.create({ data: { phone: 'wx-authorization-' + randomUUID(), passwordHash: 'unused', nickname: '微信授权复核员', userType: 'mobile_admin', roles } })
+    const mobileBearer = 'Bearer ' + app.jwt.sign({ sub: reviewer.id, phone: reviewer.phone, userType: 'mobile_admin', roles })
     try {
-      const authorize = (authorization?: Record<string, unknown>) => app.inject({ method: 'POST', url: `/api/admin/v1/mall/consignment-mandates/${mandate.id}/status`, headers: { authorization: `Bearer ${token}` }, payload: { status: 'authorized', message: '核对纸质委托协议', authorization } })
+      const mandateUrl = `/api/ops/v1/mall/consignment-mandates/${mandate.id}`
+      const authorize = (authorization?: Record<string, unknown>) => app.inject({ method: 'POST', url: mandateUrl + '/status', headers: { authorization: mobileBearer }, payload: { status: 'authorized', message: '核对纸质委托协议', authorization } })
       expect((await authorize()).statusCode).toBe(400)
       const response = await authorize({ method: 'manual_document', reference: 'TEST-MANDATE', evidenceAssetId: evidence.id, validUntil: new Date(Date.now() + 86400000).toISOString(), scope: '展示及销售接待' })
       expect(response.statusCode, response.body).toBe(403)
-      const validEvidence = await app.prisma.fileAsset.update({ where: { id: evidence.id }, data: { uploadedBy: (await app.prisma.account.findUniqueOrThrow({ where: { phone: '13900000000' } })).id } })
-      const valid = await authorize({ method: 'manual_document', reference: 'TEST-MANDATE-VALID', evidenceAssetId: validEvidence.id, validUntil: new Date(Date.now() + 86400000).toISOString(), scope: '展示及销售接待' })
+      const uploaded = await proofUpload(mandateUrl + '/authorization-asset', mobileBearer, 'contract.pdf', 'application/pdf', Buffer.from('%PDF-1.4\n%%EOF\n'))
+      expect(uploaded.statusCode, uploaded.body).toBe(200)
+      const { assetId } = uploaded.json().data
+      expect(await app.prisma.fileAssetReference.findFirst({ where: { assetId, ownerId: mandate.id, purpose: 'authorization', visibility: 'private' } })).toBeTruthy()
+      const valid = await authorize({ method: 'manual_document', reference: 'TEST-MANDATE-VALID', evidenceAssetId: assetId, validUntil: new Date(Date.now() + 86400000).toISOString(), scope: '展示及销售接待' })
       expect(valid.statusCode, valid.body).toBe(200)
       expect(valid.json().data.authorization.reviewedById).toBeTruthy()
       expect((await app.inject({ method: 'POST', url: `/api/admin/v1/mall/consignment-mandates/${mandate.id}/status`, headers: { authorization: `Bearer ${token}` }, payload: { status: 'vehicle_linked', message: '尝试跳过车辆关联' } })).statusCode).toBe(409)
-    } finally { await app.prisma.fileAsset.deleteMany({ where: { kind: `mall-consignment-authorization-${mandate.id}` } }); await app.prisma.consignmentMandate.delete({ where: { id: mandate.id } }) }
+    } finally {
+      await app.prisma.fileAsset.deleteMany({ where: { kind: `mall-consignment-authorization-${mandate.id}` } })
+      await app.prisma.consignmentMandate.delete({ where: { id: mandate.id } })
+      await app.prisma.account.delete({ where: { id: reviewer.id } })
+    }
   })
   it('does not allow generic listing status changes to invent a reservation or sale', async () => {
     for (const status of ['reserved', 'sold', 'delivered']) {

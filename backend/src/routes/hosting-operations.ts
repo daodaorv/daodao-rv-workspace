@@ -1,17 +1,19 @@
 import { createBusinessHttpError } from '../lib/http-error.js'
 import { vehicleTypeSchema } from '../lib/vehicle-type-schema.js'
-import type { FastifyInstance } from 'fastify'
+import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { insensitiveWhere } from '../lib/mysql-search.js'
 import { z } from 'zod'
 import type { Prisma } from '@prisma/client'
 import { success } from '../lib/response.js'
 import { centsToYuan } from '../services/hosting-service.js'
+import { hostingOrderSettlementBasis } from '../services/hosting-order-settlement.js'
+import { ensureAdminActionPermission, ensurePlatformStaffPermission } from './admin-helpers.js'
 import { parkingStaffScope } from './static-parking-custody.js'
 import { reviewUnifiedBusinessRefund } from '../services/unified-business-payment-service.js'
 import { createWalletTransaction } from '../services/wallet-service.js'
 import { getWalletAvailability } from '../services/wallet-service.js'
-import { consumeWalletFunds, creditWalletFunding } from '../services/wallet-funding-service.js'
-import { verifyPaymentPassword } from '../services/payment-password-service.js'
+import { creditWalletFunding } from '../services/wallet-funding-service.js'
+
 
 const EXCLUDED_HOSTING_INCOME_ORDER_STATUSES = ['pending_payment', 'cancelled', 'deleted'] as const
 const OPEN_HOSTING_ORDER_STATUSES = ['pending', 'paid', 'confirmed', 'ready', 'in_use'] as const
@@ -54,7 +56,8 @@ const bindingBodySchema = z.object({
   contractFileUrl: z.string().trim().url().optional(),
   signatureAssetUrl: z.string().trim().url().optional(),
   revenueSharePercent: z.coerce.number().int().min(0).max(100).optional(),
-  reason: z.string().trim().max(200).optional()
+  reason: z.string().trim().max(200).optional(),
+  expectedUpdatedAt: z.string().datetime().optional()
 })
 
 type HostingBindingRecord = Prisma.HostingVehicleBindingGetPayload<{
@@ -446,7 +449,8 @@ function buildAssetOperationSummary(
 
 function toBindingPayload(
   binding: HostingBindingRecord,
-  incomeSummary?: { totalIncome: number; todayPending: number; monthEstimate: number }
+  incomeSummary?: { totalIncome: number; todayPending: number; monthEstimate: number },
+  mobile = false
 ) {
   return {
     id: binding.id,
@@ -463,16 +467,15 @@ function toBindingPayload(
     contractSignedAt: binding.contractSignedAt?.toISOString() ?? null,
     contractStartDate: binding.contractStartDate?.toISOString() ?? null,
     contractEndDate: binding.contractEndDate?.toISOString() ?? null,
-    contractFileUrl: binding.contractFileUrl,
-    signatureAssetUrl: binding.signatureAssetUrl,
+    ...(!mobile ? { contractFileUrl: binding.contractFileUrl, signatureAssetUrl: binding.signatureAssetUrl } : {}),
     revenueSharePercent: binding.revenueSharePercent,
+    incomePayoutPaused: binding.incomePayoutPaused,
     createdAt: binding.createdAt.toISOString(),
     updatedAt: binding.updatedAt.toISOString(),
     account: {
       id: binding.account.id,
       nickname: binding.account.nickname,
-      phone: binding.account.phone,
-      avatar: binding.account.avatarAsset?.url ?? ''
+      ...(!mobile ? { phone: binding.account.phone, avatar: binding.account.avatarAsset?.url ?? '' } : {})
     },
     vehicle: {
       id: binding.vehicle.id,
@@ -491,7 +494,7 @@ function toBindingPayload(
   }
 }
 
-async function buildBindingWhere(app: FastifyInstance, query: z.infer<typeof listBindingsQuerySchema>) {
+async function buildBindingWhere(app: FastifyInstance, query: z.infer<typeof listBindingsQuerySchema>, allowPhoneSearch: boolean) {
   const where: Prisma.HostingVehicleBindingWhereInput = {}
 
   if (query.status && query.status !== 'all') {
@@ -501,7 +504,7 @@ async function buildBindingWhere(app: FastifyInstance, query: z.infer<typeof lis
   if (query.keyword) {
     where.OR = [
       await insensitiveWhere(app.prisma, 'HostingVehicleBinding', ['plateNumber', 'contractNo'], query.keyword),
-      { account: await insensitiveWhere(app.prisma, 'Account', ['phone', 'nickname'], query.keyword) },
+      { account: await insensitiveWhere(app.prisma, 'Account', allowPhoneSearch ? ['phone', 'nickname'] : ['nickname'], query.keyword) },
       { vehicle: await insensitiveWhere(app.prisma, 'Vehicle', ['name', 'licensePlate'], query.keyword) },
     ]
   }
@@ -537,17 +540,13 @@ async function readBinding(app: FastifyInstance, id: string) {
 }
 
 function buildOrderWhere(input: {
-  accountId?: string
+  scope?: Prisma.OrderWhereInput
   vehicleIds: string[]
   startDate?: Date
   endDate?: Date
 }) {
   const conditions: Prisma.OrderWhereInput[] = [
-    {
-      vehicleId: {
-        in: input.vehicleIds
-      }
-    },
+    input.scope ?? { vehicleId: { in: input.vehicleIds } },
     {
       status: {
         notIn: EXCLUDED_HOSTING_INCOME_ORDER_STATUSES as unknown as string[]
@@ -555,11 +554,6 @@ function buildOrderWhere(input: {
     }
   ]
 
-  if (input.accountId) {
-    conditions.push({
-      accountId: input.accountId
-    })
-  }
 
   if (input.startDate) {
     conditions.push({
@@ -585,13 +579,13 @@ function buildOrderWhere(input: {
 async function listIncomeOrders(
   app: FastifyInstance,
   input: {
-    accountId?: string
+    scope?: Prisma.OrderWhereInput
     vehicleIds: string[]
     startDate?: Date
     endDate?: Date
   }
 ) {
-  if (input.vehicleIds.length === 0) {
+  if (!input.scope && input.vehicleIds.length === 0) {
     return [] as HostingIncomeOrderRecord[]
   }
 
@@ -635,17 +629,17 @@ async function getIncomeMap(app: FastifyInstance, vehicleIds: string[]) {
   return buildIncomeMetrics(orders).vehicleMap
 }
 
-async function validateBindingRefs(app: FastifyInstance, input: { accountId: string; vehicleId: string }) {
+async function validateBindingRefs(tx: Prisma.TransactionClient, input: { accountId: string; vehicleId: string }) {
   const [account, vehicle] = await Promise.all([
-    app.prisma.account.findUnique({
+    tx.account.findFirst({
       where: {
-        id: input.accountId
+        id: input.accountId, userType: 'customer', status: 'active'
       },
       select: {
         id: true
       }
     }),
-    app.prisma.vehicle.findUnique({
+    tx.vehicle.findUnique({
       where: {
         id: input.vehicleId
       },
@@ -662,6 +656,13 @@ async function validateBindingRefs(app: FastifyInstance, input: { accountId: str
   if (!vehicle) {
     throw new Error('hosting vehicle not found')
   }
+}
+
+async function ensureUniqueActiveBinding(tx: Prisma.TransactionClient, vehicleId: string, exceptId?: string) {
+  const competing = await tx.hostingVehicleBinding.findFirst({
+    where: { vehicleId, status: 'active', ...(exceptId ? { id: { not: exceptId } } : {}) }, select: { id: true }
+  })
+  if (competing) throw createBusinessHttpError(409, '该车辆已有生效的托管绑定')
 }
 
 function buildBindingData(body: z.infer<typeof bindingBodySchema>) {
@@ -731,41 +732,58 @@ function mapBindingErrorStatus(message: string) {
   return 400
 }
 
-export async function registerAdminHostingOperationsRoutes(app: FastifyInstance) {
-  app.get('/v1/hosting/static-parking/refunds', { preHandler: [app.authenticate] }, async request => {
-    ensurePcAdminUser(request)
+async function registerStaticParkingManagement(app: FastifyInstance, mobile: boolean) {
+  const authorize = async (request: FastifyRequest) => {
+    if (mobile) await ensurePlatformStaffPermission(app, request, 'hosting.operations.manage')
+    else await ensureAdminActionPermission(app, request, 'hosting.operations.manage')
+  }
+  const scope = (request: FastifyRequest) => mobile ? {} : parkingStaffScope(app, request)
+  const authorizeRefund = async (request: FastifyRequest) => {
+    await authorize(request)
+    if (mobile) await ensurePlatformStaffPermission(app, request, 'finance.refunds.review')
+  }
+  app.get('/v1/hosting/static-parking/refunds', { preHandler: [app.authenticate, authorizeRefund] }, async () => {
     const rows = await app.prisma.businessOnlineRefund.findMany({ where: { businessType: { in: ['static_parking', 'static_parking_renewal'] } }, orderBy: { createdAt: 'desc' }, take: 200 })
     return success(rows)
   })
-  app.patch('/v1/hosting/static-parking/refunds/:refundNo/review', { preHandler: [app.authenticate] }, async (request, reply) => {
+  app.patch('/v1/hosting/static-parking/refunds/:refundNo/review', { preHandler: [app.authenticate, authorizeRefund] }, async (request, reply) => {
+    const { refundNo } = z.object({ refundNo: z.string().trim().min(1) }).parse(request.params)
+    const body = z.object({ decision: z.enum(['APPROVED', 'REJECTED']), remark: z.string().trim().max(200).optional(), secondConfirmText: z.string().trim().max(80).optional() }).parse(request.body)
+    const expectedText = body.decision === 'APPROVED' ? '确认通过退款审核' : '确认驳回退款审核'
+    if (mobile && body.secondConfirmText !== expectedText) throw createBusinessHttpError(400, '请输入退款审核的二次确认文字')
     try {
-      ensurePcAdminUser(request)
-      const { refundNo } = z.object({ refundNo: z.string().trim().min(1) }).parse(request.params)
-      const body = z.object({ decision: z.enum(['APPROVED', 'REJECTED']), remark: z.string().trim().max(200).optional() }).parse(request.body)
-      return success(await reviewUnifiedBusinessRefund({ refundNo, approved: body.decision === 'APPROVED', reviewerId: request.user.sub, remark: body.remark }))
+      return success(await reviewUnifiedBusinessRefund({ refundNo, expectedBusinessTypes: ['static_parking', 'static_parking_renewal'], approved: body.decision === 'APPROVED', reviewerId: request.user.sub, remark: body.remark }))
     } catch (error) {
       return sendError(reply, 409, error instanceof Error ? error.message : '静态停放退款审核失败')
     }
   })
-  app.get('/v1/hosting/static-parking/applications', { preHandler: [app.authenticate] }, async request => success(
-    await app.prisma.staticParkingApplication.findMany({ where: await parkingStaffScope(app, request), include: { plan: true, store: true, vehicle: true }, orderBy: { createdAt: 'desc' }, take: 200 })))
-  app.post('/v1/hosting/static-parking/:id/review', { preHandler: [app.authenticate] }, async (request) => {
+  app.get('/v1/hosting/static-parking/applications', { preHandler: [app.authenticate, authorize] }, async request => success(
+    await app.prisma.staticParkingApplication.findMany({ where: await scope(request), include: { plan: true, store: true, vehicle: true }, orderBy: { createdAt: 'desc' }, take: 200 })))
+  app.post('/v1/hosting/static-parking/:id/review', { preHandler: [app.authenticate, authorize] }, async (request) => {
     const { id } = z.object({ id: z.string() }).parse(request.params)
-    const body = z.object({ decision: z.enum(['APPROVED', 'REJECTED']) }).parse(request.body)
-    const scope = await parkingStaffScope(app, request)
-    const existing = await app.prisma.staticParkingApplication.findFirst({ where: { AND: [{ id }, scope] }, include: { store: true } })
-    if (!existing) throw createBusinessHttpError(404, '申请不存在或无权审核')
-    if (body.decision === 'APPROVED' && (!existing.storeId || !existing.licensePlate || existing.store?.status !== 'active')) throw createBusinessHttpError(409, '请先完善车辆和有效交付门店信息')
-    return success(await app.prisma.$transaction(async (tx) => {
-      const updated = await tx.staticParkingApplication.updateMany({ where: { id, status: 'PENDING_REVIEW' }, data: { status: body.decision } })
-      if (!updated.count) throw createBusinessHttpError(409, '申请已处理或不存在')
+    const body = z.object({ decision: z.enum(['APPROVED', 'REJECTED']), expectedUpdatedAt: z.string().datetime().optional() }).parse(request.body)
+    if (mobile && !body.expectedUpdatedAt) throw createBusinessHttpError(400, '请刷新申请后重试')
+    const dataScope = await scope(request)
+    return success(await app.prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT id FROM StaticParkingApplication WHERE id = ${id} FOR UPDATE`
+      const existing = await tx.staticParkingApplication.findFirst({ where: { AND: [{ id }, dataScope] }, include: { plan: true } })
+      if (!existing) throw createBusinessHttpError(404, '申请不存在或无权审核')
+      if (existing.status !== 'PENDING_REVIEW' || (body.expectedUpdatedAt && existing.updatedAt.toISOString() !== body.expectedUpdatedAt)) {
+        throw createBusinessHttpError(409, '申请已变化，请刷新后重试')
+      }
+      if (body.decision === 'APPROVED') {
+        const parkingType = existing.parkingType || existing.plan.parkingType
+        const stores = await tx.$queryRaw<Array<{ id: string }>>`SELECT id FROM Store WHERE id = ${existing.storeId} AND status = 'active' AND IF(${parkingType} = 'indoor', staticParkingIndoor, staticParkingOutdoor) FOR UPDATE`
+        if (!stores.length || !existing.licensePlate) throw createBusinessHttpError(409, '请先完善车辆和有效交付门店信息')
+      }
+      const updated = await tx.staticParkingApplication.update({ where: { id }, data: { status: body.decision } })
       await tx.staticParkingReview.create({ data: { applicationId: id, reviewerId: request.user.sub, decision: body.decision } })
-      return tx.staticParkingApplication.findUniqueOrThrow({ where: { id } })
+      return updated
     }))
   })
-  app.get('/v1/hosting/static-parking/plans', { preHandler: [app.authenticate] }, async () =>
+  app.get('/v1/hosting/static-parking/plans', { preHandler: [app.authenticate, authorize] }, async () =>
     success(await app.prisma.staticParkingPlan.findMany({ orderBy: { createdAt: 'desc' } })))
-  app.post('/v1/hosting/static-parking/plans', { preHandler: [app.authenticate] }, async (request) => {
+  app.post('/v1/hosting/static-parking/plans', { preHandler: [app.authenticate, authorize] }, async (request) => {
     const body = z.object({
       id: z.string().optional(), name: z.string().trim().min(1).max(80),
       parkingType: z.enum(['outdoor', 'indoor']), vehicleType: vehicleTypeSchema,
@@ -790,16 +808,24 @@ export async function registerAdminHostingOperationsRoutes(app: FastifyInstance)
       throw error
     }
   })
-  app.get('/v1/hosting/vehicle-bindings', { preHandler: [app.authenticate] }, async (request, reply) => {
+}
+
+export const registerOpsStaticParkingManagement = (app: FastifyInstance) => registerStaticParkingManagement(app, true)
+
+async function registerHostingLedgerReads(app: FastifyInstance, mobile: boolean) {
+  const authorize = async (request: FastifyRequest) => {
+    if (mobile) await ensurePlatformStaffPermission(app, request, 'hosting.operations.manage')
+    else ensurePcAdminUser(request)
+  }
+  app.get('/v1/hosting/vehicle-bindings', { preHandler: [app.authenticate, authorize] }, async (request, reply) => {
     try {
-      ensurePcAdminUser(request)
       const query = listBindingsQuerySchema.parse(request.query)
       const skip = (query.page - 1) * query.pageSize
-      const where = await buildBindingWhere(app, query)
+      const where = await buildBindingWhere(app, query, !mobile)
       const summaryWhere = await buildBindingWhere(app, {
         ...query,
         status: 'all'
-      })
+      }, !mobile)
 
       const [total, bindings, summaryBindings] = await Promise.all([
         app.prisma.hostingVehicleBinding.count({ where }),
@@ -862,7 +888,7 @@ export async function registerAdminHostingOperationsRoutes(app: FastifyInstance)
       const summaryIncomeMetrics = buildIncomeMetrics(summaryOrders)
 
       return success({
-        bindings: bindings.map((binding) => toBindingPayload(binding, incomeMap.get(binding.vehicleId))),
+        bindings: bindings.map(binding => toBindingPayload(binding, incomeMap.get(binding.vehicleId), mobile)),
         assetOperationSummary: buildAssetOperationSummary(summaryBindings, summaryIncomeMetrics),
         pagination: {
           current: query.page,
@@ -877,20 +903,165 @@ export async function registerAdminHostingOperationsRoutes(app: FastifyInstance)
     }
   })
 
-  app.post('/v1/hosting/vehicle-bindings', { preHandler: [app.authenticate] }, async (request, reply) => {
+  app.get('/v1/hosting/income-ledger', { preHandler: [app.authenticate, authorize] }, async (request, reply) => {
     try {
-      ensurePcAdminUser(request)
-      const body = bindingBodySchema.required({
-        accountId: true,
-        vehicleId: true,
-        sourceType: true,
-        plateNumber: true
-      }).parse(request.body)
+      const query = incomeLedgerQuerySchema.parse(request.query)
+      const startDate = parseDateBoundary(query.startDate, 'start')
+      const endDate = parseDateBoundary(query.endDate, 'end')
+      // Owner filters are not renter filters. Use historical posting first, then completion evidence.
+      const vehicleFilter = query.vehicleId ? { vehicleId: query.vehicleId } : {}
+      const [bindings, postedRows] = await Promise.all([
+        app.prisma.hostingVehicleBinding.findMany({ where: vehicleFilter, select: { id: true, status: true, vehicleId: true, accountId: true } }),
+        app.prisma.walletTransaction.findMany({ where: { relatedType: 'hosting_order_income' }, select: { relatedId: true, accountId: true } })
+      ])
+      const postedOwners = new Map(postedRows.flatMap(row => row.relatedId ? [[row.relatedId, row.accountId] as const] : []))
+      const postedIds = [...postedOwners.keys()]
+      const active = bindings.filter(b => b.status === 'active')
+      const currentOwner = new Map<string,string | null>()
+      for (const b of active) currentOwner.set(b.vehicleId, currentOwner.has(b.vehicleId) ? null : b.accountId)
+      const orders = await listIncomeOrders(app, { vehicleIds: [], startDate, endDate, scope: { ...vehicleFilter, OR: [
+        { id: { in: postedIds } }, { hostingCompletionSnapshot: { is: { bindingId: { not: null } } } },
+        { vehicleId: { in: [...new Set(bindings.map(b => b.vehicleId))] } }
+      ] } })
+      const snapshots = await app.prisma.hostingOrderCompletionSnapshot.findMany({ where: { orderId: { in: orders.map(o => o.id) } }, select: { orderId: true, ownerAccountId: true } })
+      const captured = new Map(snapshots.map(row => [row.orderId, row.ownerAccountId]))
+      const ownerFor = (row: typeof orders[number]) => postedOwners.get(row.id) ?? (captured.has(row.id) ? captured.get(row.id) : ['completed','settled'].includes(row.status) ? null : currentOwner.get(row.vehicleId)) ?? null
+      const filtered = query.accountId ? orders.filter(row => ownerFor(row) === query.accountId) : orders
+      const metrics = buildIncomeMetrics(filtered)
+      const skip = (query.page - 1) * query.pageSize
+      const pagedOrders = filtered.slice(skip, skip + query.pageSize)
+      const ownerIds = pagedOrders.map(ownerFor).filter((id): id is string => id !== null)
+      const accounts = await app.prisma.account.findMany({ where: { id: { in: [...new Set(ownerIds)] } }, select: { id: true, nickname: true, phone: !mobile } })
+      const owners = new Map(accounts.map(row => [row.id, row]))
 
-      await validateBindingRefs(app, {
-        accountId: body.accountId,
-        vehicleId: body.vehicleId
+      return success({
+        summary: toIncomeSummary(metrics),
+        incomeRecords: pagedOrders.map((order) => ({
+          id: order.id,
+          orderNo: order.orderNo,
+          accountId: ownerFor(order),
+          account: owners.get(ownerFor(order) ?? '') ?? null,
+          vehicleId: order.vehicleId,
+          vehicleName: order.vehicle.name,
+          plateNumber: order.vehicle.licensePlate,
+          orderAmount: centsToYuan(order.totalAmount),
+          amount: centsToYuan(order.actualAmount),
+          period: formatDateRange(order.pickupTime, order.returnTime),
+          settleDate: formatDate(order.returnTime),
+          status: order.status,
+          statusText: toHostingIncomeStatusText(order.status)
+        })),
+        withdrawRecords: [],
+        pagination: {
+          current: query.page,
+          pageSize: query.pageSize,
+          total: filtered.length,
+          pages: Math.ceil(filtered.length / query.pageSize)
+        }
       })
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'failed to load hosting income ledger'
+      return sendError(reply, mapBindingErrorStatus(message), message)
+    }
+  })
+
+}
+
+function registerHostingPayoutPause(app: FastifyInstance, mobile: boolean) {
+  const authorize = async (request: FastifyRequest) => {
+    if (mobile) await ensurePlatformStaffPermission(app, request, 'hosting.operations.manage')
+    else await ensureAdminActionPermission(app, request, 'hosting.operations.manage')
+  }
+  app.post('/v1/hosting/bindings/:id/income-payout-pause', { preHandler: [app.authenticate, authorize] }, async request => {
+    const { id } = z.object({ id: z.string().trim().min(1) }).parse(request.params)
+    const body = z.object({ paused: z.boolean(), reason: z.string().trim().min(1).max(500), expectedUpdatedAt: z.string().datetime().optional() }).strict().parse(request.body)
+    if (mobile && !body.expectedUpdatedAt) throw createBusinessHttpError(400, '请刷新托管绑定后重试')
+    const binding = await app.prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT id FROM HostingVehicleBinding WHERE id = ${id} FOR UPDATE`
+      const before = await tx.hostingVehicleBinding.findUnique({ where: { id } })
+      if (!before) throw createBusinessHttpError(404, '托管车辆绑定不存在')
+      if (before.status !== 'active') throw createBusinessHttpError(409, '仅有效托管绑定可调整收益付款')
+      if (body.expectedUpdatedAt && before.updatedAt.getTime() !== Date.parse(body.expectedUpdatedAt)) throw createBusinessHttpError(409, '托管绑定已变化，请刷新后重试')
+      if (before.incomePayoutPaused === body.paused) return before
+      const after = await tx.hostingVehicleBinding.update({ where: { id }, data: { incomePayoutPaused: body.paused } })
+      await writeHostingBindingAudit(tx, {
+        action: body.paused ? 'income_payout.pause' : 'income_payout.resume',
+        actorId: request.user.sub,
+        targetId: id,
+        reason: body.reason,
+        before: { incomePayoutPaused: before.incomePayoutPaused },
+        after: { incomePayoutPaused: after.incomePayoutPaused }
+      })
+      return after
+    })
+    return success({ id: binding.id, incomePayoutPaused: binding.incomePayoutPaused, updatedAt: binding.updatedAt, reason: body.reason })
+  })
+}
+
+function registerHostingBindingTermination(app: FastifyInstance, mobile: boolean) {
+  const authorize = async (request: FastifyRequest) => {
+    if (mobile) await ensurePlatformStaffPermission(app, request, 'hosting.operations.manage')
+    else await ensureAdminActionPermission(app, request, 'hosting.operations.manage')
+  }
+  app.post('/v1/hosting/bindings/:id/terminate', { preHandler: [app.authenticate, authorize] }, async request => {
+    const { id } = z.object({ id: z.string().trim().min(1) }).parse(request.params)
+    const body = z.object({ reason: z.string().trim().min(1).max(1000), expectedUpdatedAt: z.string().datetime().optional() }).strict().parse(request.body)
+    if (mobile && !body.expectedUpdatedAt) throw createBusinessHttpError(400, '请刷新托管绑定后重试')
+    const initial = await app.prisma.hostingVehicleBinding.findUnique({ where: { id }, select: { vehicleId: true } })
+    if (!initial) throw createBusinessHttpError(404, '托管车辆绑定不存在')
+    const binding = await app.prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT id FROM Vehicle WHERE id = ${initial.vehicleId} FOR UPDATE`
+      await tx.$queryRaw`SELECT id FROM HostingVehicleBinding WHERE id = ${id} FOR UPDATE`
+      const before = await tx.hostingVehicleBinding.findUnique({ where: { id } })
+      if (!before) throw createBusinessHttpError(404, '托管车辆绑定不存在')
+      if (before.vehicleId !== initial.vehicleId) throw createBusinessHttpError(409, '托管绑定已变化，请刷新后重试')
+      if (body.expectedUpdatedAt && before.updatedAt.getTime() !== Date.parse(body.expectedUpdatedAt)) throw createBusinessHttpError(409, '托管绑定已变化，请刷新后重试')
+      if (before.status === 'terminated') throw createBusinessHttpError(409, '托管绑定已终止')
+      const openOrder = await tx.order.findFirst({ where: { vehicleId: before.vehicleId, status: { notIn: ['completed', 'settled', 'cancelled', 'refunded', 'deleted'] } }, select: { orderNo: true } })
+      if (openOrder) throw createBusinessHttpError(409, `存在未结束租赁订单 ${openOrder.orderNo}`)
+      const unpaidCost = await tx.hostingCostCharge.findFirst({ where: { bindingId: id, status: { not: 'paid' } }, select: { chargeNo: true } })
+      if (unpaidCost) throw createBusinessHttpError(409, `存在未结清托管成本单 ${unpaidCost.chargeNo}`)
+      const terminatedAt = new Date()
+      const after = await tx.hostingVehicleBinding.update({ where: { id }, data: { status: 'terminated', contractStatus: 'terminated', incomePayoutPaused: true, terminatedAt } })
+      await writeHostingBindingAudit(tx, {
+        action: 'terminate', actorId: request.user.sub, targetId: id, reason: body.reason,
+        before: { status: before.status, contractStatus: before.contractStatus, incomePayoutPaused: before.incomePayoutPaused },
+        after: { status: after.status, contractStatus: after.contractStatus, incomePayoutPaused: after.incomePayoutPaused, terminatedAt: after.terminatedAt }
+      })
+      return after
+    })
+    return success({ id: binding.id, status: binding.status, contractStatus: binding.contractStatus, incomePayoutPaused: binding.incomePayoutPaused, terminatedAt: binding.terminatedAt, updatedAt: binding.updatedAt, reason: body.reason })
+  })
+}
+
+function registerHostingBindingWrites(app: FastifyInstance, mobile: boolean) {
+  const authorize = async (request: FastifyRequest) => {
+    if (mobile) await ensurePlatformStaffPermission(app, request, 'hosting.operations.manage')
+    else await ensureAdminActionPermission(app, request, 'hosting.operations.manage')
+  }
+  const privateFields = { contractFileUrl: true, signatureAssetUrl: true } as const
+  const schema = mobile ? bindingBodySchema.omit(privateFields).strict() : bindingBodySchema
+  const createSchema = bindingBodySchema.required({ accountId: true, vehicleId: true, sourceType: true, plateNumber: true })
+  const createBody = mobile ? createSchema.omit(privateFields).strict() : createSchema
+  if (mobile) {
+    app.post('/v1/hosting/vehicle-bindings/owner-lookup', { preHandler: [app.authenticate, authorize] }, async request => {
+      const { phone } = z.object({ phone: z.string().trim().regex(/^1[3-9]\d{9}$/) }).parse(request.body)
+      const owner = await app.prisma.account.findFirst({ where: { phone, status: 'active', userType: 'customer' }, select: { id: true, nickname: true } })
+      if (!owner) throw createBusinessHttpError(404, '未找到可用车主账号')
+      return success(owner)
+    })
+    app.get('/v1/hosting/vehicle-bindings/vehicle-options', { preHandler: [app.authenticate, authorize] }, async request => {
+      const { keyword } = z.object({ keyword: z.string().trim().min(1).max(80) }).parse(request.query)
+      const rows = await app.prisma.vehicle.findMany({ where: await insensitiveWhere(app.prisma, 'Vehicle', ['name', 'licensePlate'], keyword),
+        select: { id: true, name: true, licensePlate: true, store: { select: { name: true } } }, orderBy: [{ name: 'asc' }, { id: 'asc' }], take: 30 })
+      return success(rows)
+    })
+  }
+  app.post('/v1/hosting/vehicle-bindings', { preHandler: [app.authenticate, authorize] }, async (request, reply) => {
+    try {
+      const body = createBody.parse(request.body)
+
+      if (mobile && !body.reason) throw createBusinessHttpError(400, '请填写新建原因')
 
       const data = buildBindingData({
         ...body,
@@ -899,6 +1070,9 @@ export async function registerAdminHostingOperationsRoutes(app: FastifyInstance)
       })
 
       const binding = await app.prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM Vehicle WHERE id = ${body.vehicleId} FOR UPDATE`
+        await validateBindingRefs(tx, { accountId: body.accountId, vehicleId: body.vehicleId })
+        if (data.status === 'active') await ensureUniqueActiveBinding(tx, body.vehicleId)
         const created = await tx.hostingVehicleBinding.create({
           data: data as Prisma.HostingVehicleBindingUncheckedCreateInput
         })
@@ -917,18 +1091,19 @@ export async function registerAdminHostingOperationsRoutes(app: FastifyInstance)
         return sendError(reply, 500, 'failed to read hosting binding')
       }
 
-      return success(toBindingPayload(fullBinding))
+      return success(toBindingPayload(fullBinding, undefined, mobile))
     } catch (error) {
       const message = error instanceof Error ? error.message : 'failed to create hosting vehicle binding'
+      if (error && typeof error === 'object' && 'statusCode' in error && error.statusCode === 409) return sendError(reply, 409, message)
       return sendError(reply, mapBindingErrorStatus(message), message)
     }
   })
 
-  app.patch('/v1/hosting/vehicle-bindings/:id', { preHandler: [app.authenticate] }, async (request, reply) => {
+  app.patch('/v1/hosting/vehicle-bindings/:id', { preHandler: [app.authenticate, authorize] }, async (request, reply) => {
     try {
-      ensurePcAdminUser(request)
       const { id } = request.params as { id: string }
-      const body = bindingBodySchema.parse(request.body)
+      const body = schema.parse(request.body)
+      if (mobile && (!body.reason || !body.expectedUpdatedAt)) throw createBusinessHttpError(400, '请填写修改原因，并使用最新绑定资料')
       const before = await app.prisma.hostingVehicleBinding.findUnique({
         where: {
           id
@@ -939,15 +1114,41 @@ export async function registerAdminHostingOperationsRoutes(app: FastifyInstance)
         return sendError(reply, 404, 'hosting binding not found')
       }
 
-      if (body.accountId || body.vehicleId) {
-        await validateBindingRefs(app, {
-          accountId: body.accountId ?? before.accountId,
-          vehicleId: body.vehicleId ?? before.vehicleId
-        })
-      }
-
       const data = buildBindingData(body)
       const updated = await app.prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM Vehicle WHERE id IN (${before.vehicleId}, ${body.vehicleId ?? before.vehicleId}) ORDER BY id FOR UPDATE`
+        await tx.$queryRaw`SELECT id FROM HostingVehicleBinding WHERE id = ${id} FOR UPDATE`
+        const current = await tx.hostingVehicleBinding.findUniqueOrThrow({ where: { id } })
+        if (current.vehicleId !== before.vehicleId || (body.expectedUpdatedAt && current.updatedAt.getTime() !== Date.parse(body.expectedUpdatedAt))) {
+          throw createBusinessHttpError(409, '托管绑定已变化，请刷新后重试')
+        }
+        if (body.status === 'terminated' && current.status !== 'terminated') throw createBusinessHttpError(409, '请通过终止托管操作办理')
+        const contractStart = (data.contractStartDate as Date | undefined) ?? current.contractStartDate
+        const contractEnd = (data.contractEndDate as Date | undefined) ?? current.contractEndDate
+        if ((data.contractStartDate || data.contractEndDate) && contractStart && contractEnd && contractEnd <= contractStart) {
+          throw createBusinessHttpError(409, '合同结束日期应晚于开始日期')
+        }
+        const accountId = body.accountId ?? current.accountId
+        const vehicleId = body.vehicleId ?? current.vehicleId
+        if (accountId !== current.accountId || vehicleId !== current.vehicleId) {
+          await validateBindingRefs(tx, { accountId, vehicleId })
+          const [charge, authorization] = await Promise.all([
+            tx.hostingCostCharge.findFirst({ where: { bindingId: id }, select: { id: true } }),
+            tx.hostingChargeAuthorization.findFirst({ where: { bindingId: id }, select: { id: true } })
+          ])
+          if (charge || authorization) throw createBusinessHttpError(409, '绑定已有成本记录或授权，不能变更车主或车辆')
+          const settledIncome = await tx.$queryRaw<Array<{ id: string }>>`
+            SELECT w.id FROM WalletTransaction w JOIN \`Order\` o ON o.id = w.relatedId
+            WHERE w.relatedType = 'hosting_order_income' AND w.accountId = ${current.accountId} AND o.vehicleId = ${current.vehicleId}
+            LIMIT 1
+          `
+          if (settledIncome.length) throw createBusinessHttpError(409, '绑定已有结算记录，不能变更车主或车辆')
+          const openOrder = await tx.order.findFirst({
+            where: { vehicleId: current.vehicleId, status: { notIn: ['completed', 'settled', 'cancelled', 'refunded', 'deleted'] } }, select: { id: true }
+          })
+          if (openOrder) throw createBusinessHttpError(409, '车辆存在未结束租赁订单，不能变更托管归属')
+        }
+        if ((body.status ?? current.status) === 'active') await ensureUniqueActiveBinding(tx, vehicleId, id)
         const next = await tx.hostingVehicleBinding.update({
           where: {
             id
@@ -959,7 +1160,7 @@ export async function registerAdminHostingOperationsRoutes(app: FastifyInstance)
           actorId: request.user.sub,
           targetId: id,
           reason: body.reason,
-          before,
+          before: current,
           after: next
         })
         return next
@@ -970,153 +1171,72 @@ export async function registerAdminHostingOperationsRoutes(app: FastifyInstance)
         return sendError(reply, 500, 'failed to read hosting binding')
       }
 
-      return success(toBindingPayload(fullBinding))
+      return success(toBindingPayload(fullBinding, undefined, mobile))
     } catch (error) {
       const message = error instanceof Error ? error.message : 'failed to update hosting vehicle binding'
+      if (error && typeof error === 'object' && 'statusCode' in error && error.statusCode === 409) return sendError(reply, 409, message)
       return sendError(reply, mapBindingErrorStatus(message), message)
     }
   })
 
-  app.get('/v1/hosting/income-ledger', { preHandler: [app.authenticate] }, async (request, reply) => {
-    try {
-      ensurePcAdminUser(request)
-      const query = incomeLedgerQuerySchema.parse(request.query)
-      const startDate = parseDateBoundary(query.startDate, 'start')
-      const endDate = parseDateBoundary(query.endDate, 'end')
-      const bindingWhere: Prisma.HostingVehicleBindingWhereInput = {
-        status: 'active',
-        ...(query.accountId ? { accountId: query.accountId } : {}),
-        ...(query.vehicleId ? { vehicleId: query.vehicleId } : {})
-      }
-      const bindings = await app.prisma.hostingVehicleBinding.findMany({
-        where: bindingWhere,
-        select: {
-          vehicleId: true
-        }
-      })
-      const vehicleIds = Array.from(new Set(bindings.map((binding) => binding.vehicleId)))
-      const orders = await listIncomeOrders(app, {
-        accountId: query.accountId,
-        vehicleIds,
-        startDate,
-        endDate
-      })
-      const metrics = buildIncomeMetrics(orders)
-      const skip = (query.page - 1) * query.pageSize
-      const pagedOrders = orders.slice(skip, skip + query.pageSize)
+}
 
-      return success({
-        summary: toIncomeSummary(metrics),
-        incomeRecords: pagedOrders.map((order) => ({
-          id: order.id,
-          orderNo: order.orderNo,
-          accountId: order.accountId,
-          account: order.account,
-          vehicleId: order.vehicleId,
-          vehicleName: order.vehicle.name,
-          plateNumber: order.vehicle.licensePlate,
-          orderAmount: centsToYuan(order.totalAmount),
-          amount: centsToYuan(order.actualAmount),
-          period: formatDateRange(order.pickupTime, order.returnTime),
-          settleDate: formatDate(order.returnTime),
-          status: order.status,
-          statusText: toHostingIncomeStatusText(order.status)
-        })),
-        withdrawRecords: [],
-        pagination: {
-          current: query.page,
-          pageSize: query.pageSize,
-          total: orders.length,
-          pages: orders.length === 0 ? 0 : Math.ceil(orders.length / query.pageSize)
-        }
-      })
-    } catch (error) {
-      const message = error instanceof Error ? error.message : 'failed to load hosting income ledger'
-      return sendError(reply, mapBindingErrorStatus(message), message)
-    }
+function registerHostingSettlementReview(app: FastifyInstance, mobile: boolean) {
+  const authorize = async (request: FastifyRequest) => {
+    if (mobile) await ensurePlatformStaffPermission(app, request, 'hosting.operations.manage')
+    else await ensureAdminActionPermission(app, request, 'hosting.operations.manage')
+  }
+  app.get('/v1/hosting/income-ledger/:orderId/settlement-review', { preHandler: [app.authenticate, authorize] }, async request => {
+    const { orderId } = z.object({ orderId: z.string().trim().min(1) }).parse(request.params)
+    const result = await app.prisma.$transaction(tx => hostingOrderSettlementBasis(tx, orderId, false))
+    return success(result.review)
   })
-
-  app.post('/v1/hosting/income-ledger/:orderId/settle', { preHandler: [app.authenticate] }, async (request, reply) => {
+  app.post('/v1/hosting/income-ledger/:orderId/settle', { preHandler: [app.authenticate, authorize] }, async (request, reply) => {
     const { orderId } = z.object({ orderId: z.string().trim().min(1) }).parse(request.params)
     const result = await app.prisma.$transaction(async tx => {
-      const order = await tx.order.findUnique({ where: { id: orderId }, select: { id: true, orderNo: true, actualAmount: true, commissionFeeSnapshot: true, vehicleId: true, status: true } })
-      if (!order || !['completed', 'settled', 'settled_pending_payment'].includes(order.status)) throw createBusinessHttpError(404, '可结算的租赁订单不存在')
-      const binding = await tx.hostingVehicleBinding.findFirst({ where: { vehicleId: order.vehicleId, status: 'active' }, select: { accountId: true, incomePayoutPaused: true } })
-      if (!binding) throw createBusinessHttpError(409, '车辆当前没有有效托管关系')
-      if (binding.incomePayoutPaused) throw createBusinessHttpError(409, '该托管车辆收益付款已暂停')
-      const existing = await tx.walletTransaction.findFirst({ where: { relatedType: 'hosting_order_income', relatedId: order.id }, select: { id: true, amount: true, accountId: true } })
-      if (existing) return existing
-      const snapshot: unknown = order.commissionFeeSnapshot
-      const excluded = Array.isArray(snapshot) ? snapshot.reduce<number>((sum, item) => {
-        if (!item || typeof item !== 'object') return sum
-        const row = item as { amountCents?: unknown; participatesInCommission?: unknown }
-        return row.participatesInCommission === false && typeof row.amountCents === 'number' ? sum + row.amountCents : sum
-      }, 0) : 0
-      const amount = Math.max(0, order.actualAmount - excluded)
-      await creditWalletFunding(tx, { accountId: binding.accountId, fundingType: 'commission', amount, sourceType: 'hosting_order_income', sourceId: order.id, refundable: false, withdrawable: true, description: `托管订单 ${order.orderNo} 逐单收益结算`, relatedType: 'hosting_order_income', relatedId: order.id })
-      const summary = await getWalletAvailability(tx, binding.accountId)
-      await createWalletTransaction(tx, { accountId: binding.accountId, type: 'INCOME', source: 'COMMISSION', status: 'success', amount, balanceAfter: summary?.balance ?? amount, description: `托管订单 ${order.orderNo} 逐单收益结算`, relatedType: 'hosting_order_income', relatedId: order.id })
-      return { id: order.id, amount, accountId: binding.accountId }
+      const { order, snapshot, posted, feeBase, amount, review } = await hostingOrderSettlementBasis(tx, orderId, true)
+      if (posted) return { id: orderId, amount: posted.amount, accountId: posted.accountId }
+      if (!review.canSettle || amount == null || !snapshot?.bindingId || !snapshot.ownerAccountId) throw createBusinessHttpError(409, review.blockers.join('、') || '缺少订单完成时的有效合同依据')
+      await creditWalletFunding(tx, { accountId: snapshot.ownerAccountId, fundingType: 'commission', amount, sourceType: 'hosting_order_income', sourceId: order.id, refundable: false, withdrawable: true, description: `托管订单 ${order.orderNo} 逐单收益结算`, relatedType: 'hosting_order_income', relatedId: order.id })
+      const summary = await getWalletAvailability(tx, snapshot.ownerAccountId)
+      await createWalletTransaction(tx, { accountId: snapshot.ownerAccountId, type: 'INCOME', source: 'COMMISSION', status: 'success', amount, balanceAfter: summary?.balance ?? amount, description: `托管订单 ${order.orderNo} 逐单收益结算`, relatedType: 'hosting_order_income', relatedId: order.id })
+      await writeHostingBindingAudit(tx, { action: 'income_payout.settle', actorId: request.user.sub, targetId: snapshot.bindingId, after: { orderId: order.id, accountId: snapshot.ownerAccountId, amountCents: amount, feeBaseCents: feeBase, revenueSharePercent: snapshot.revenueSharePercent, completedAt: snapshot.capturedAt.toISOString(), contractNo: snapshot.contractNo } })
+      return { id: order.id, amount, accountId: snapshot.ownerAccountId }
     })
-    return reply.send(success({ ...result, amount: centsToYuan(result.amount) }))
+    return reply.send(success({ id: result.id, ...(mobile ? {} : { accountId: result.accountId }), amount: centsToYuan(result.amount) }))
   })
 
-  app.post('/v1/hosting/bindings/:id/income-payout-pause', { preHandler: [app.authenticate] }, async (request, reply) => {
-    const { id } = z.object({ id: z.string().trim().min(1) }).parse(request.params)
-    const body = z.object({ paused: z.boolean(), reason: z.string().trim().min(1).max(500) }).strict().parse(request.body)
-    const binding = await app.prisma.hostingVehicleBinding.update({ where: { id }, data: { incomePayoutPaused: body.paused } })
-    return reply.send(success({ id: binding.id, incomePayoutPaused: binding.incomePayoutPaused, reason: body.reason }))
-  })
+}
 
-  app.post('/v1/hosting/bindings/:id/terminate', { preHandler: [app.authenticate] }, async (request, reply) => {
-    const { id } = z.object({ id: z.string().trim().min(1) }).parse(request.params)
-    const body = z.object({ reason: z.string().trim().min(1).max(1000) }).strict().parse(request.body)
-    const result = await app.prisma.$transaction(async tx => {
-      const binding = await tx.hostingVehicleBinding.findUnique({ where: { id } })
-      if (!binding) throw createBusinessHttpError(404, '托管车辆绑定不存在')
-      const openOrder = await tx.order.findFirst({ where: { vehicleId: binding.vehicleId, status: { notIn: ['completed', 'cancelled', 'refunded', 'deleted'] }, returnTime: { gt: new Date() } }, select: { id: true, orderNo: true } })
-      if (openOrder) throw createBusinessHttpError(409, `存在未结束租赁订单 ${openOrder.orderNo}`)
-      const unpaidCost = await tx.hostingCostCharge.findFirst({ where: { bindingId: id, status: { not: 'paid' } }, select: { chargeNo: true } })
-      if (unpaidCost) throw createBusinessHttpError(409, `存在未结清托管成本单 ${unpaidCost.chargeNo}`)
-      return tx.hostingVehicleBinding.update({ where: { id }, data: { status: 'terminated', contractStatus: 'terminated', incomePayoutPaused: true, location: body.reason } })
-    })
-    return reply.send(success({ id: result.id, status: result.status, contractStatus: result.contractStatus, reason: body.reason }))
-  })
+export async function registerOpsHostingOperations(app: FastifyInstance) {
+  await registerHostingLedgerReads(app, true)
+  registerHostingPayoutPause(app, true)
+  registerHostingBindingTermination(app, true)
+  registerHostingBindingWrites(app, true)
+  registerHostingSettlementReview(app, true)
+}
 
+export async function registerAdminHostingOperationsRoutes(app: FastifyInstance) {
+  await registerStaticParkingManagement(app, false)
+  await registerHostingLedgerReads(app, false)
+  registerHostingPayoutPause(app, false)
+  registerHostingBindingTermination(app, false)
+  registerHostingBindingWrites(app, false)
+  registerHostingSettlementReview(app, false)
   app.post('/v1/hosting/bindings/:id/cost-charges', { preHandler: [app.authenticate] }, async (request, reply) => {
     const { id } = z.object({ id: z.string().trim().min(1) }).parse(request.params)
     const body = z.object({ costType: z.string().trim().min(1).max(80), amount: z.number().positive(), reason: z.string().trim().min(1).max(1000), orderId: z.string().trim().optional() }).strict().parse(request.body)
+    const amount = Math.round(body.amount * 100)
+    if (amount < 1 || amount > 2147483647 || amount / 100 !== body.amount) throw createBusinessHttpError(400, '请输入有效的成本金额，最多两位小数')
     const result = await app.prisma.$transaction(async tx => {
-      const binding = await tx.hostingVehicleBinding.findUnique({ where: { id }, select: { id: true, accountId: true, vehicleId: true } })
+      await tx.$queryRaw`SELECT id FROM HostingVehicleBinding WHERE id = ${id} FOR UPDATE`
+      const binding = await tx.hostingVehicleBinding.findUnique({ where: { id }, select: { id: true, accountId: true, vehicleId: true, status: true } })
       if (!binding) throw createBusinessHttpError(404, '托管车辆绑定不存在')
-      return tx.hostingCostCharge.create({ data: { chargeNo: `HC${Date.now()}${Math.random().toString(36).slice(2, 10).toUpperCase()}`, bindingId: binding.id, ownerId: binding.accountId, vehicleId: binding.vehicleId, orderId: body.orderId, costType: body.costType, amount: Math.round(body.amount * 100), reason: body.reason } })
+      if (binding.status === 'terminated') throw createBusinessHttpError(409, '已终止托管绑定不能开立成本单')
+      if (body.orderId && !await tx.order.findFirst({ where: { id: body.orderId, vehicleId: binding.vehicleId }, select: { id: true } })) throw createBusinessHttpError(409, '选择的订单不属于该托管车辆')
+      return tx.hostingCostCharge.create({ data: { chargeNo: `HC${Date.now()}${Math.random().toString(36).slice(2, 10).toUpperCase()}`, bindingId: binding.id, ownerId: binding.accountId, vehicleId: binding.vehicleId, orderId: body.orderId, costType: body.costType, amount, reason: body.reason } })
     })
     return reply.send(success({ id: result.id, chargeNo: result.chargeNo, status: result.status, amount: centsToYuan(result.amount), reason: result.reason }))
   })
 
-  app.get('/v1/hosting/cost-charges', { preHandler: [app.authenticate] }, async (request, reply) => {
-    const query = z.object({ ownerId: z.string().trim().optional(), status: z.string().trim().optional() }).parse(request.query)
-    const items = await app.prisma.hostingCostCharge.findMany({ where: { ...(query.ownerId ? { ownerId: query.ownerId } : {}), ...(query.status ? { status: query.status } : {}) }, orderBy: { createdAt: 'desc' } })
-    return reply.send(success({ items: items.map(item => ({ ...item, amount: centsToYuan(item.amount) })) }))
-  })
-
-  app.post('/v1/hosting/cost-charges/:id/pay-wallet', { preHandler: [app.authenticate] }, async (request, reply) => {
-    const { id } = z.object({ id: z.string().trim().min(1) }).parse(request.params)
-    const body = z.object({ paymentPassword: z.string() }).strict().parse(request.body)
-    await verifyPaymentPassword(app.prisma, request.user.sub, body.paymentPassword)
-    const result = await app.prisma.$transaction(async tx => {
-      const charge = await tx.hostingCostCharge.findUnique({ where: { id } })
-      if (!charge) throw createBusinessHttpError(404, '托管成本收款单不存在')
-      if (charge.status === 'paid') return charge
-      if (charge.status !== 'pending') throw createBusinessHttpError(409, '托管成本收款单当前不可支付')
-      const availability = await getWalletAvailability(tx, charge.ownerId)
-      if (!availability || availability.availableBalance < charge.amount) throw createBusinessHttpError(409, '车主余额不足')
-      const updated = await tx.hostingCostCharge.update({ where: { id }, data: { status: 'paid', paidAt: new Date() } })
-      const consumed = await consumeWalletFunds(tx, { accountId: charge.ownerId, amount: charge.amount, relatedType: 'hosting_cost_charge', relatedId: charge.id, description: `托管成本 ${charge.chargeNo}` })
-      await createWalletTransaction(tx, { accountId: charge.ownerId, type: 'EXPENSE', source: 'HOSTING_COST', status: 'success', amount: charge.amount, balanceAfter: consumed.balanceAfter, description: `托管成本 ${charge.chargeNo}`, relatedType: 'hosting_cost_charge', relatedId: charge.id })
-      return updated
-    })
-    return reply.send(success({ chargeNo: result.chargeNo, status: result.status, amount: centsToYuan(result.amount), paidAt: result.paidAt?.toISOString() ?? null }))
-  })
 }
-

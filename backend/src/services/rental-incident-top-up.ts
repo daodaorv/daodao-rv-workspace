@@ -1,7 +1,13 @@
 import type { Prisma } from '@prisma/client'
+import { captureHostingContractAtCompletion } from './hosting-completion-snapshot.js'
+import { releaseRentalGuaranteeAfterClean } from './fulfillment-service.js'
+import { specialOfferOrderSnapshot } from './special-offer-settlement.js'
 
 // Both payment paths hold the parent order lock before calling this function.
 export async function advanceRentalAfterIncidentTopUp(tx: Prisma.TransactionClient, orderId: string) {
+  const order = await tx.order.findUniqueOrThrow({ where: { id: orderId }, select: { orderNo: true, accountId: true, pricingSnapshot: true } })
+  const repriceCharge = specialOfferOrderSnapshot(order.pricingSnapshot).specialOfferReturnSettlement?.additionalChargeId
+  if (repriceCharge && !await tx.rentalAdditionalCharge.findFirst({ where: { id: repriceCharge, status: 'paid' }, select: { id: true } })) return
   const returned = await tx.fulfillmentTask.findFirst({
     where: { orderId, taskType: 'return', status: 'completed' },
     orderBy: [{ completedAt: 'desc' }, { id: 'desc' }],
@@ -22,8 +28,12 @@ export async function advanceRentalAfterIncidentTopUp(tx: Prisma.TransactionClie
     where: { id: orderId, status: 'settled_pending_payment', incidentTopUps: { none: { status: { in: ['pending', 'expired'] } } } },
     data: { status }
   })
+  if (changed.count && status === 'completed') {
+    if (repriceCharge && !hasException) await releaseRentalGuaranteeAfterClean(tx, orderId, order.orderNo, order.accountId)
+    await captureHostingContractAtCompletion(tx, orderId)
+  }
   if (changed.count) await tx.orderStatusLog.create({ data: {
-    orderId, status, message: status === 'completed' ? '异常补款已付清，租赁订单已完成'
+    orderId, status, message: status === 'completed' ? '补款已付清，租赁订单已完成'
       : status === 'suspended' ? '原补款已付清，还车发现的新异常仍需处理' : '异常补款已付清，车辆仍待还车验收'
   } })
 }

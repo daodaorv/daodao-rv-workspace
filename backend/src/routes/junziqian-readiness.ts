@@ -1,15 +1,16 @@
 import type { FastifyInstance } from 'fastify'
 import { success } from '../lib/response.js'
-import { getAdminAuthorizationContext } from './admin-helpers.js'
+import { getAdminAuthorizationContext, ensurePlatformStaffPermission } from './admin-helpers.js'
 import { junziqianConfigFromEnv, probeJunziqian } from '../services/junziqian-client.js'
 
 /** No create/sign/callback endpoint until durable contract workflow is enabled. */
-export async function registerJunziqianReadinessRoutes(app: FastifyInstance) {
+export async function registerJunziqianReadinessRoutes(app: FastifyInstance, mobile = false) {
   let running = false
   let lastResult: unknown = null
   let checkedAt = 0
   app.post('/v1/system/settings/contract/junziqian-check', { preHandler: [app.authenticate] }, async request => {
-    await getAdminAuthorizationContext(app, request, 'system.settings.manage')
+    if (mobile) await ensurePlatformStaffPermission(app, request, 'system.settings.manage')
+    else await getAdminAuthorizationContext(app, request, 'system.settings.manage')
     if (lastResult && Date.now() - checkedAt < 30_000) return success(lastResult)
     if (running) return success({ connectivity: 'unchecked', organization: 'unchecked', signingEnabled: false, errorCode: 'CHECK_IN_PROGRESS' })
     running = true

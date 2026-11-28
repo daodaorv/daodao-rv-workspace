@@ -1,23 +1,31 @@
-export interface AssignOrderFulfillmentParams {
+export interface ChangeOrderFulfillmentVehicleParams {
   orderIdOrOrderNo: string
   vehicleId: string
-  assigneeId: string
-  dueAt?: string
   reason?: string
+  quoteVersion?: string
 }
 
-export interface AssignOrderFulfillmentResult {
+export interface FulfillmentVehicleQuote {
+  quoteVersion: string
+  oldAmount: number
+  newAmount: number
+  topUpAmount: number
+  refundAmount: number
+  originalRentalAmount: number
+  newRentalAmount: number
+  unchangedFeesAmount: number
+  couponDiscount: number
+}
+
+export interface ChangeOrderFulfillmentVehicleResult {
   id: string
   orderNo: string
   status: string
   vehicleId: string
   vehicleName: string
   licensePlate?: string | null
-  assigneeId: string
-  assigneeName?: string | null
-  assigneePhone?: string | null
-  fulfillmentTaskId: string
-  fulfillmentTaskNo: string
+  fulfillmentTaskId: string | null
+  fulfillmentTaskNo: string | null
   fulfillmentTaskCreated?: boolean
   dueAt: string
 }
@@ -46,6 +54,7 @@ export interface FulfillmentTaskRecord {
   taskNo: string
   taskType: FulfillmentTaskType
   taskTypeName?: string
+  canOperate?: boolean
   status: FulfillmentStatusItem
   orderId: string | null
   orderNo: string | null

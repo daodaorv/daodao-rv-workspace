@@ -1,7 +1,9 @@
+import { requireFinanceAccess } from './mobile-access.js'
+import { readRefundFeeItems } from './refund-fee-items.js'
 import type { FastifyInstance } from 'fastify'
 import { Prisma } from "@prisma/client";
 import { success } from "../../lib/response.js";
-import { buildPagination, centsToYuan, createHttpError, ensurePcAdminUser, toIsoString } from ".././admin-helpers.js";
+import { buildPagination, centsToYuan, createHttpError, toIsoString } from ".././admin-helpers.js";
 import { paymentInclude, refundInclude, listPaymentsQuerySchema, buildPaymentsWhere, walletTransactionInclude, toRefundPayload, toWalletTransactionPayload, sendError } from './shared.js'
 
 const paymentDetailInclude = {
@@ -49,6 +51,7 @@ function toPaymentPayload(payment: PaymentWithRelations) {
       orderNo: payment.order.orderNo,
       status: payment.order.status,
       actualAmount: centsToYuan(payment.order.actualAmount),
+      commissionFeeSnapshot: readRefundFeeItems(payment.order.commissionFeeSnapshot),
       createdAt: payment.order.createdAt.toISOString()
     },
     vehicle: {
@@ -82,11 +85,11 @@ function toProofPayload(proof: PaymentDetailWithRelations['proofs'][number]) {
   }
 }
 
-export function registerFinanceGetV1FinancePaymentsRoute(app: FastifyInstance) {
+export function registerFinanceGetV1FinancePaymentsRoute(app: FastifyInstance, mobile = false) {
 
 
   app.get('/v1/finance/payments', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+    await requireFinanceAccess(app, request, mobile, 'finance.view')
     const query = listPaymentsQuerySchema.parse(request.query)
     const where = buildPaymentsWhere(query)
     const skip = (query.page - 1) * query.pageSize
@@ -113,12 +116,12 @@ export function registerFinanceGetV1FinancePaymentsRoute(app: FastifyInstance) {
   })
 }
 
-export function registerFinanceGetV1FinancePaymentsByIdOrNoRoute(app: FastifyInstance) {
+export function registerFinanceGetV1FinancePaymentsByIdOrNoRoute(app: FastifyInstance, mobile = false) {
 
 
   app.get('/v1/finance/payments/:idOrNo', { preHandler: [app.authenticate] }, async (request, reply) => {
     try {
-      ensurePcAdminUser(request)
+      await requireFinanceAccess(app, request, mobile, 'finance.view')
       const { idOrNo } = request.params as { idOrNo: string }
       const payment = await app.prisma.payment.findFirst({
         where: {
@@ -128,7 +131,7 @@ export function registerFinanceGetV1FinancePaymentsByIdOrNoRoute(app: FastifyIns
       })
 
       if (!payment) {
-        throw createHttpError(404, 'payment not found')
+        throw createHttpError(404, '未找到订单支付单')
       }
 
       const refundIds = payment.refunds.map((refund) => refund.id)

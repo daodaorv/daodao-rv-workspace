@@ -158,6 +158,7 @@ export interface CampsiteBookingResponse {
 }
 
 export interface CampsiteBookingDetail {
+  refunds?: Array<{ refundNo: string; amount: number; status: string; statusText: string }>
   id: string;
   orderId: string;
   orderNo: string;

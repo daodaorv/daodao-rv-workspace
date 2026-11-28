@@ -91,23 +91,19 @@ async function resetSpecialOfferFixture() {
       routeTo: '湖州',
       vehicleId: 'vehicle_001',
       pickupStoreId: 'store_hz_001',
-      returnStoreId: 'store_hz_002',
+      returnStores: { create: [{ storeId: 'store_hz_002' }] },
       packagePriceCents: 168_000,
       originalPriceCents: 208_000,
       rentalDays: 3,
       totalQuota: 6,
-      availableStartDate: '2026-05-20',
-      availableEndDate: '2026-06-20',
+      availableStartDate: '2028-05-20',
+      availableEndDate: '2028-06-20',
       announcement: 'PC 管理端特惠套餐测试数据',
       packageIncludes: [
         { name: '车辆租金', description: '3天2晚固定套餐' },
         { name: '基础清洁', description: '含交接前基础清洁与检查' }
       ],
       bookingNotices: ['套餐按固定租期执行，不支持拆分使用。', '请至少提前30分钟前往门店完成取车核验。'],
-      cancellationPolicy: [
-        { condition: '出发前48小时以上取消', result: '支持全额退款' },
-        { condition: '出发前48小时内取消', result: '按平台规则收取违约费用' }
-      ],
       active: true,
       sort: 7
     }
@@ -145,6 +141,27 @@ afterAll(async () => {
 })
 
 describe('admin special offers contract', () => {
+  it('微信平台员工可维护套餐，撤权后原会话不能读写', async () => {
+    const roles = [{ id: 1, code: 'pc_admin', name: '平台管理员', type: 'admin' }]
+    const employee = await prisma.account.create({ data: { phone: '13900176542', passwordHash: 'disabled', nickname: '特惠配置测试', userType: 'mobile_admin', roles } })
+    const headers = { authorization: 'Bearer ' + app.jwt.sign({ sub: employee.id, phone: employee.phone, userType: 'mobile_admin', roles }) }
+    const base = '/api/ops/v1/special-offers'
+    try {
+      for (const kind of ['vehicles','stores']) {
+        const response = await app.inject({ url: base + '/resources?kind=' + kind, headers })
+        expect(response.statusCode, response.body).toBe(200)
+        expect(response.json().data.items.length).toBeGreaterThan(0)
+      }
+      const change = { method: 'PATCH' as const, url: base + '/' + TEST_OFFER_ID, headers, payload: { active: false, announcement: '微信套餐办理验收' } }
+      expect((await app.inject(change)).statusCode).toBe(200)
+      const pc = await app.inject({ url: '/api/admin/v1/special-offers/' + TEST_OFFER_ID, headers: { authorization: 'Bearer ' + adminToken } })
+      expect(pc.json().data).toMatchObject({ active: false, announcement: '微信套餐办理验收' })
+      await prisma.account.update({ where: { id: employee.id }, data: { roles: [] } })
+      expect((await app.inject(change)).statusCode).toBe(403)
+      expect((await app.inject({ url: base, headers })).statusCode).toBe(403)
+    } finally { await prisma.account.delete({ where: { id: employee.id } }) }
+  })
+
   it('rejects unauthenticated and non-pc-admin access', async () => {
     const unauthenticated = await app.inject({
       method: 'GET',
@@ -225,9 +242,7 @@ describe('admin special offers contract', () => {
         pickupStore: expect.objectContaining({
           id: 'store_hz_001'
         }),
-        returnStore: expect.objectContaining({
-          id: 'store_hz_002'
-        }),
+        returnStores: expect.arrayContaining([expect.objectContaining({ id: 'store_hz_002' })]),
         packageIncludes: expect.arrayContaining([
           expect.objectContaining({
             name: '车辆租金'
@@ -236,7 +251,7 @@ describe('admin special offers contract', () => {
         bookingNotices: expect.arrayContaining(['套餐按固定租期执行，不支持拆分使用。']),
         cancellationPolicy: expect.arrayContaining([
           expect.objectContaining({
-            condition: '出发前48小时以上取消'
+            condition: '付款后用户主动取消'
           })
         ]),
         bookedCount: 0
@@ -271,22 +286,19 @@ describe('admin special offers contract', () => {
         routeTo: '宁波',
         vehicleId: 'vehicle_002',
         pickupStoreId: 'store_sh_001',
-        returnStoreId: 'store_hz_001',
+        returnStoreIds: ['store_hz_001', 'store_hz_002'],
         packagePrice: 1880,
         originalPrice: 2280,
         rentalDays: 4,
         totalQuota: 8,
-        availableStartDate: '2026-05-22',
-        availableEndDate: '2026-07-01',
+        availableStartDate: '2028-05-22',
+        availableEndDate: '2028-07-01',
         announcement: '更新后的特惠套餐配置',
         packageIncludes: [
           { name: '车辆租金', description: '4天3晚固定套餐' },
           { name: '交付指引', description: '门店现场交付与使用说明' }
         ],
         bookingNotices: ['套餐名额有限，以订单创建成功并锁定库存为准。'],
-        cancellationPolicy: [
-          { condition: '出发前72小时以上取消', result: '支持全额退款' }
-        ],
         active: false,
         sort: 2
       }
@@ -308,16 +320,14 @@ describe('admin special offers contract', () => {
         pickupStore: expect.objectContaining({
           id: 'store_sh_001'
         }),
-        returnStore: expect.objectContaining({
-          id: 'store_hz_001'
-        }),
+        returnStores: expect.arrayContaining([expect.objectContaining({ id: 'store_hz_001' })]),
         packagePrice: 1880,
         originalPrice: 2280,
         rentalDays: 4,
         totalQuota: 8,
         availableTimeRange: {
-          start: '2026-05-22',
-          end: '2026-07-01'
+          start: '2028-05-22',
+          end: '2028-07-01'
         },
         announcement: '更新后的特惠套餐配置',
         active: false,

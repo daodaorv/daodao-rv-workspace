@@ -51,6 +51,7 @@ export const permissionCatalog: SystemPermissionCatalogItem[] = [
   { actionCode: 'mall.settlements.payment-record', moduleCode: 'mall', label: '商城寄售付款凭证登记', dataScopeType: 'platform', riskLevel: 'high' },
   { actionCode: 'dashboard.view', moduleCode: 'dashboard', label: '履约工作台', dataScopeType: 'self_or_store' },
   { actionCode: 'stores.view', moduleCode: 'stores', label: '城市门店查看', dataScopeType: 'store_or_above' },
+  { actionCode: 'campsite.bookings.operate', moduleCode: 'campsite', label: '营地预订办理', dataScopeType: 'store' },
   { actionCode: 'campsite.bookings.view', moduleCode: 'campsite', label: '营地预订查看', dataScopeType: 'platform' },
   { actionCode: 'campsite.resources.manage', moduleCode: 'campsite', label: '营地资源管理', dataScopeType: 'platform' },
   { actionCode: 'tour.bookings.view', moduleCode: 'tour', label: '旅游订单查看', dataScopeType: 'platform' },
@@ -58,6 +59,7 @@ export const permissionCatalog: SystemPermissionCatalogItem[] = [
   { actionCode: 'enterprise.bookings.manage', moduleCode: 'enterprise', label: '企业团建需求管理', dataScopeType: 'platform' },
   { actionCode: 'orders.view', moduleCode: 'orders', label: '订单列表查看', dataScopeType: 'store_or_above' },
   { actionCode: 'orders.detail', moduleCode: 'orders', label: '订单详情查看', dataScopeType: 'store_or_above' },
+  { actionCode: 'orders.contact.call', moduleCode: 'orders', label: '联系租赁客户', dataScopeType: 'store_or_above' },
   { actionCode: 'orders.archive', moduleCode: 'orders', label: '订单归档', dataScopeType: 'store_or_above' },
   {
     actionCode: 'orders.amount.adjust',
@@ -76,6 +78,10 @@ export const permissionCatalog: SystemPermissionCatalogItem[] = [
   { actionCode: 'orders.aftersale.expenses.create', moduleCode: 'orders', label: '费用凭证创建', dataScopeType: 'store_or_above' },
   { actionCode: 'orders.aftersale.expenses.review', moduleCode: 'orders', label: '费用凭证审核', dataScopeType: 'platform' },
   { actionCode: 'orders.aftersale.tax_invoices.validate', moduleCode: 'orders', label: '税票校验', dataScopeType: 'platform' },
+  { actionCode: 'orders.aftersale.vendor_settlements.create', moduleCode: 'orders', label: '生成售后供应商结算', dataScopeType: 'platform' },
+  { actionCode: 'orders.aftersale.vendor_settlements.manage', moduleCode: 'orders', label: '确认或取消供应商结算', dataScopeType: 'platform' },
+  { actionCode: 'orders.aftersale.vendor_payments.proof', moduleCode: 'orders', label: '供应商付款凭证登记', dataScopeType: 'platform' },
+  { actionCode: 'orders.aftersale.vendor_payments.callback', moduleCode: 'orders', label: '供应商付款回调登记', dataScopeType: 'platform' },
   { actionCode: 'orders.aftersale.reconciliation.export', moduleCode: 'orders', label: '售后对账导出', dataScopeType: 'platform' },
   { actionCode: 'payment.review', moduleCode: 'orders', label: '线下支付审核', dataScopeType: 'store_or_above' },
   { actionCode: 'users.manage', moduleCode: 'users', label: '用户中心管理', dataScopeType: 'platform' },
@@ -88,6 +94,7 @@ export const permissionCatalog: SystemPermissionCatalogItem[] = [
     requiresSecondConfirm: true
   },
   { actionCode: 'finance.view', moduleCode: 'finance', label: '财务中心查看', dataScopeType: 'platform' },
+  { actionCode: 'finance.hosting_cost.collect', moduleCode: 'finance', label: '托管成本授权收款', dataScopeType: 'platform', riskLevel: 'high', requiresSecondConfirm: true },
   { actionCode: 'finance.wallet.adjust', moduleCode: 'finance', label: '钱包充值与冲正', dataScopeType: 'platform', riskLevel: 'high', requiresSecondConfirm: true },
   {
     actionCode: 'finance.refunds.create',
@@ -254,6 +261,7 @@ export const roleDefinitions: SystemRoleDefinition[] = [
     description: '支付单、退款、钱包与对账处理角色',
     defaultPermissions: [
       'finance.view',
+      'finance.hosting_cost.collect',
       'finance.wallet.adjust',
       'finance.refunds.create',
       'finance.refunds.review',

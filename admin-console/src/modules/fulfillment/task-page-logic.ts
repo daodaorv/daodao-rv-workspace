@@ -287,6 +287,7 @@ function normalizeFulfillmentTask(value: unknown): FulfillmentTaskRecord | null 
     taskNo: normalizeString(value.taskNo),
     taskType: normalizeString(value.taskType) as FulfillmentTaskRecord['taskType'],
     taskTypeName: normalizeString(value.taskTypeName),
+    ...(typeof value.canOperate === 'boolean' ? { canOperate: value.canOperate } : {}),
     status: normalizeStatus(value.status),
     orderId: normalizeNullableString(value.orderId),
     orderNo: normalizeNullableString(value.orderNo),

@@ -1,9 +1,11 @@
+import { authorizeOpsContent } from './ops-content-permissions.js'
+import type { FastifyRequest } from 'fastify'
 import { normalizeRichContent } from '../lib/rich-content.js'
-import type { FastifyInstance, FastifyReply } from 'fastify'
+import type { FastifyInstance } from 'fastify'
 import type { Prisma } from '@prisma/client'
 import { z } from 'zod'
 import { success } from '../lib/response.js'
-import { buildPagination, toIsoString } from './admin-helpers.js'
+import { buildPagination, createHttpError, ensurePcAdminUser, toIsoString } from './admin-helpers.js'
 
 const POST_TYPES = ['GUIDE', 'EXPERIENCE', 'ACTIVITY', 'QA'] as const
 const POST_STATUSES = ['PENDING', 'PUBLISHED', 'REJECTED'] as const
@@ -134,15 +136,6 @@ function normalizeReportStatus(value: unknown) {
     : 'pending'
 }
 
-function ensurePcAdmin(request: { user: { userType: string } }, reply: FastifyReply) {
-  if (request.user.userType !== 'pc_admin') {
-    reply.status(403).send({ code: 403, message: 'pc admin permission required', data: null })
-    return false
-  }
-
-  return true
-}
-
 function toAuthorPayload(author: { id: string; nickname: string; avatarAsset?: { url: string } | null; phone: string }) {
   return {
     id: author.id,
@@ -267,7 +260,7 @@ function toPostPayload(post: CommunityPostRecord & {
   }
 }
 
-async function refreshPostCommentCount(app: FastifyInstance, postId: string) {
+async function refreshPostCommentCount(app: { prisma: Prisma.TransactionClient }, postId: string) {
   const commentCount = await app.prisma.communityComment.count({
     where: {
       postId,
@@ -288,7 +281,7 @@ async function refreshPostCommentCount(app: FastifyInstance, postId: string) {
 }
 
 async function writeCommunityAuditLog(
-  app: FastifyInstance,
+  app: { prisma: Prisma.TransactionClient },
   request: { user: { sub: string } },
   input: {
     action: string
@@ -539,7 +532,7 @@ function toReportPayload(
 }
 
 async function buildReportTargetMap(
-  app: FastifyInstance,
+  app: { prisma: Prisma.TransactionClient },
   reports: Array<{ targetType: string; targetId: string }>
 ) {
   const postIds = reports.filter((report) => report.targetType === 'post').map((report) => report.targetId)
@@ -633,11 +626,9 @@ async function buildReportTargetMap(
   )
 }
 
-export async function registerAdminCommunityRoutes(app: FastifyInstance) {
-  app.get('/v1/community/posts', { preHandler: [app.authenticate] }, async (request, reply) => {
-    if (!ensurePcAdmin(request, reply)) {
-      return
-    }
+function registerCommunityContent(app: FastifyInstance, authorize: (request: FastifyRequest, action: string) => void | Promise<void>) {
+  app.get('/v1/community/posts', { preHandler: [app.authenticate] }, async (request) => {
+    await authorize(request, 'community.posts.review')
 
     const query = listPostsQuerySchema.parse(request.query)
     const skip = (query.page - 1) * query.pageSize
@@ -687,9 +678,7 @@ export async function registerAdminCommunityRoutes(app: FastifyInstance) {
   })
 
   app.get('/v1/community/posts/:id', { preHandler: [app.authenticate] }, async (request, reply) => {
-    if (!ensurePcAdmin(request, reply)) {
-      return
-    }
+    await authorize(request, 'community.posts.review')
 
     const { id } = request.params as { id: string }
     const post = await app.prisma.communityPost.findUnique({
@@ -730,9 +719,7 @@ export async function registerAdminCommunityRoutes(app: FastifyInstance) {
   })
 
   app.patch('/v1/community/posts/:id/review', { preHandler: [app.authenticate] }, async (request, reply) => {
-    if (!ensurePcAdmin(request, reply)) {
-      return
-    }
+    await authorize(request, 'community.posts.review')
 
     const { id } = request.params as { id: string }
     const body = reviewPostSchema.parse(request.body)
@@ -740,6 +727,8 @@ export async function registerAdminCommunityRoutes(app: FastifyInstance) {
       where: { id },
       select: {
         id: true,
+        status: true,
+        isFeatured: true,
         mediaStatus: true
       }
     })
@@ -753,11 +742,12 @@ export async function registerAdminCommunityRoutes(app: FastifyInstance) {
     }
 
     const nextStatus = body.action === 'approve' ? 'PUBLISHED' : 'REJECTED'
-    const updated = await app.prisma.communityPost.update({
-      where: { id },
+    const isFeatured = nextStatus === 'PUBLISHED' && Boolean(body.isFeatured)
+    const [updated] = await app.prisma.$transaction([app.prisma.communityPost.update({
+      where: { id, mediaStatus: existing.mediaStatus },
       data: {
         status: nextStatus,
-        isFeatured: nextStatus === 'PUBLISHED' ? Boolean(body.isFeatured) : false
+        isFeatured
       },
       include: {
         author: {
@@ -785,7 +775,11 @@ export async function registerAdminCommunityRoutes(app: FastifyInstance) {
           take: 20
         }
       }
-    })
+    }), app.prisma.adminAuditLog.create({ data: {
+      module: 'community', action: 'community.posts.review', actorId: request.user.sub, actorPhone: request.user.phone,
+      targetType: 'community_post', targetId: id, reason: body.remark,
+      before: { status: existing.status, isFeatured: existing.isFeatured }, after: { status: nextStatus, isFeatured }
+    } })])
 
     return success({
       post: toPostPayload(updated),
@@ -794,10 +788,8 @@ export async function registerAdminCommunityRoutes(app: FastifyInstance) {
     })
   })
 
-  app.get('/v1/community/comments', { preHandler: [app.authenticate] }, async (request, reply) => {
-    if (!ensurePcAdmin(request, reply)) {
-      return
-    }
+  app.get('/v1/community/comments', { preHandler: [app.authenticate] }, async (request) => {
+    await authorize(request, 'community.reports.handle')
 
     const query = listCommentsQuerySchema.parse(request.query)
     const skip = (query.page - 1) * query.pageSize
@@ -856,9 +848,7 @@ export async function registerAdminCommunityRoutes(app: FastifyInstance) {
   })
 
   app.patch('/v1/community/comments/:id/review', { preHandler: [app.authenticate] }, async (request, reply) => {
-    if (!ensurePcAdmin(request, reply)) {
-      return
-    }
+    await authorize(request, 'community.reports.handle')
 
     const { id } = request.params as { id: string }
     const body = reviewCommentSchema.parse(request.body)
@@ -938,10 +928,8 @@ export async function registerAdminCommunityRoutes(app: FastifyInstance) {
     })
   })
 
-  app.get('/v1/community/reports', { preHandler: [app.authenticate] }, async (request, reply) => {
-    if (!ensurePcAdmin(request, reply)) {
-      return
-    }
+  app.get('/v1/community/reports', { preHandler: [app.authenticate] }, async (request) => {
+    await authorize(request, 'community.reports.handle')
 
     const query = listReportsQuerySchema.parse(request.query)
     const skip = (query.page - 1) * query.pageSize
@@ -1004,84 +992,58 @@ export async function registerAdminCommunityRoutes(app: FastifyInstance) {
     })
   })
 
-  app.patch('/v1/community/reports/:id/handle', { preHandler: [app.authenticate] }, async (request, reply) => {
-    if (!ensurePcAdmin(request, reply)) {
-      return
-    }
+  app.patch('/v1/community/reports/:id/handle', { preHandler: [app.authenticate] }, async (request) => {
+    await authorize(request, 'community.reports.handle')
 
     const { id } = request.params as { id: string }
     const body = handleReportSchema.parse(request.body)
-    const existing = await app.prisma.communityReport.findUnique({
-      where: { id },
-      include: {
-        reporter: {
-          select: {
-            id: true,
-            nickname: true,
-            avatarAsset: { select: { url: true } },
-            phone: true
+    return app.prisma.$transaction(async transaction => {
+      const context = { prisma: transaction }
+      const existing = await transaction.communityReport.findUnique({
+        where: { id },
+        include: {
+          reporter: {
+            select: {
+              id: true,
+              nickname: true,
+              avatarAsset: { select: { url: true } },
+              phone: true
+            }
+          },
+          handler: {
+            select: {
+              id: true,
+              nickname: true,
+              avatarAsset: { select: { url: true } },
+              phone: true
+            }
           }
-        },
-        handler: {
-          select: {
-            id: true,
-            nickname: true,
-            avatarAsset: { select: { url: true } },
-            phone: true
-          }
-        }
-      }
-    })
-
-    if (!existing) {
-      return reply.status(404).send({ code: 404, message: 'community report not found', data: null })
-    }
-
-    let targetPost: { id: string; title: string; type: string; status: string } | null = null
-    let targetComment: { id: string; content: string; status: string; postId: string } | null = null
-
-    if (body.action === 'hide_comment') {
-      if (existing.targetType !== 'comment') {
-        return reply.status(409).send({ code: 409, message: 'report target is not a comment', data: null })
-      }
-
-      const comment = await app.prisma.communityComment.update({
-        where: { id: existing.targetId },
-        data: {
-          status: 'HIDDEN',
-          reviewReason: body.remark ?? '举报处理隐藏评论',
-          reviewedAt: new Date(),
-          reviewedById: request.user.sub
-        },
-        select: {
-          id: true,
-          content: true,
-          status: true,
-          postId: true
         }
       })
-      targetComment = comment
-      targetPost = await refreshPostCommentCount(app, comment.postId)
-    }
 
-    if (body.action === 'take_down_post') {
-      if (existing.targetType === 'post') {
-        targetPost = await app.prisma.communityPost.update({
+      if (!existing) {
+        throw createHttpError(404, '举报记录不存在')
+      }
+
+      const claim = await transaction.communityReport.updateMany({ where: { id, status: 'pending' }, data: { handledById: request.user.sub } })
+      if (!claim.count) throw createHttpError(409, '这条举报已经处理，请刷新列表')
+
+      let targetPost: { id: string; title: string; type: string; status: string } | null = null
+      let targetComment: { id: string; content: string; status: string; postId: string } | null = null
+
+      if (body.action === 'hide_comment') {
+        if (existing.targetType !== 'comment') {
+          throw createHttpError(409, '被举报的内容不是评论')
+        }
+
+        const comment = await transaction.communityComment.update({
           where: { id: existing.targetId },
           data: {
-            status: 'REJECTED',
-            isFeatured: false
+            status: 'HIDDEN',
+            reviewReason: body.remark ?? '举报处理隐藏评论',
+            reviewedAt: new Date(),
+            reviewedById: request.user.sub
           },
-          select: {
-            id: true,
-            title: true,
-            type: true,
-            status: true
-          }
-        })
-      } else {
-        const comment = await app.prisma.communityComment.findUnique({
-          where: { id: existing.targetId },
           select: {
             id: true,
             content: true,
@@ -1089,103 +1051,144 @@ export async function registerAdminCommunityRoutes(app: FastifyInstance) {
             postId: true
           }
         })
-        if (!comment) {
-          return reply.status(404).send({ code: 404, message: 'community report target not found', data: null })
-        }
         targetComment = comment
-        targetPost = await app.prisma.communityPost.update({
-          where: { id: comment.postId },
-          data: {
-            status: 'REJECTED',
-            isFeatured: false
-          },
-          select: {
-            id: true,
-            title: true,
-            type: true,
-            status: true
-          }
-        })
+        targetPost = await refreshPostCommentCount(context, comment.postId)
       }
-    }
 
-    const nextStatus = body.action === 'reject' ? 'rejected' : 'handled'
-    const updated = await app.prisma.communityReport.update({
-      where: { id },
-      data: {
-        status: nextStatus,
-        handledAction: body.action,
-        handledRemark: body.remark ?? null,
-        handledAt: new Date(),
-        handledById: request.user.sub
-      },
-      include: {
-        reporter: {
-          select: {
-            id: true,
-            nickname: true,
-            avatarAsset: { select: { url: true } },
-            phone: true
+      if (body.action === 'take_down_post') {
+        if (existing.targetType === 'post') {
+          targetPost = await transaction.communityPost.update({
+            where: { id: existing.targetId },
+            data: {
+              status: 'REJECTED',
+              isFeatured: false
+            },
+            select: {
+              id: true,
+              title: true,
+              type: true,
+              status: true
+            }
+          })
+        } else {
+          const comment = await transaction.communityComment.findUnique({
+            where: { id: existing.targetId },
+            select: {
+              id: true,
+              content: true,
+              status: true,
+              postId: true
+            }
+          })
+          if (!comment) {
+            throw createHttpError(404, '被举报内容不存在')
           }
-        },
-        handler: {
-          select: {
-            id: true,
-            nickname: true,
-            avatarAsset: { select: { url: true } },
-            phone: true
-          }
+          targetComment = comment
+          targetPost = await transaction.communityPost.update({
+            where: { id: comment.postId },
+            data: {
+              status: 'REJECTED',
+              isFeatured: false
+            },
+            select: {
+              id: true,
+              title: true,
+              type: true,
+              status: true
+            }
+          })
         }
       }
-    })
-    const targetMap = await buildReportTargetMap(app, [updated])
-    const target = targetMap.get(`${updated.targetType}:${updated.targetId}`) ?? {
-      comment: targetComment
-        ? {
-            id: targetComment.id,
-            content: targetComment.content,
-            status: normalizeCommentStatus(targetComment.status)
-          }
-        : null,
-      post: targetPost
-        ? {
-            id: targetPost.id,
-            title: targetPost.title,
-            type: normalizePostType(targetPost.type),
-            status: normalizePostStatus(targetPost.status)
-          }
-        : null
-    }
 
-    await writeCommunityAuditLog(app, request, {
-      action: `community.reports.${body.action}`,
-      targetType: 'community_report',
-      targetId: id,
-      reason: body.remark,
-      before: {
-        status: existing.status
-      },
-      after: {
-        status: updated.status,
-        handledAction: updated.handledAction
-      },
-      metadata: {
-        targetType: existing.targetType,
-        targetId: existing.targetId
+      const nextStatus = body.action === 'reject' ? 'rejected' : 'handled'
+      const updated = await transaction.communityReport.update({
+        where: { id },
+        data: {
+          status: nextStatus,
+          handledAction: body.action,
+          handledRemark: body.remark ?? null,
+          handledAt: new Date(),
+          handledById: request.user.sub
+        },
+        include: {
+          reporter: {
+            select: {
+              id: true,
+              nickname: true,
+              avatarAsset: { select: { url: true } },
+              phone: true
+            }
+          },
+          handler: {
+            select: {
+              id: true,
+              nickname: true,
+              avatarAsset: { select: { url: true } },
+              phone: true
+            }
+          }
+        }
+      })
+      const targetMap = await buildReportTargetMap(context, [updated])
+      const target = targetMap.get(`${updated.targetType}:${updated.targetId}`) ?? {
+        comment: targetComment
+          ? {
+              id: targetComment.id,
+              content: targetComment.content,
+              status: normalizeCommentStatus(targetComment.status)
+            }
+          : null,
+        post: targetPost
+          ? {
+              id: targetPost.id,
+              title: targetPost.title,
+              type: normalizePostType(targetPost.type),
+              status: normalizePostStatus(targetPost.status)
+            }
+          : null
       }
-    })
 
-    return success({
-      report: toReportPayload(updated, target),
-      target,
-      action: body.action
+      await writeCommunityAuditLog(context, request, {
+        action: `community.reports.${body.action}`,
+        targetType: 'community_report',
+        targetId: id,
+        reason: body.remark,
+        before: {
+          status: existing.status
+        },
+        after: {
+          status: updated.status,
+          handledAction: updated.handledAction
+        },
+        metadata: {
+          targetType: existing.targetType,
+          targetId: existing.targetId
+        }
+      })
+
+      return success({
+        report: toReportPayload(updated, target),
+        target,
+        action: body.action
+      })
     })
   })
 
-  app.get('/v1/community/topics', { preHandler: [app.authenticate] }, async (request, reply) => {
-    if (!ensurePcAdmin(request, reply)) {
-      return
-    }
+}
+
+export function registerOpsCommunityRoutes(app: FastifyInstance) {
+  registerCommunityContent(app, (request, action) => authorizeOpsContent(app, request, action))
+  registerCommunityOperations(app, request => authorizeOpsContent(app, request, 'community.operations.manage'))
+}
+
+export async function registerAdminCommunityRoutes(app: FastifyInstance) {
+  registerCommunityContent(app, request => ensurePcAdminUser(request))
+  registerCommunityOperations(app, request => ensurePcAdminUser(request))
+}
+
+function registerCommunityOperations(app: FastifyInstance, authorize: (request: FastifyRequest) => void | Promise<void>) {
+  app.get('/v1/community/topics', { preHandler: [app.authenticate] }, async (request) => {
+    await authorize(request)
 
     const query = listTopicsQuerySchema.parse(request.query)
     const where = {
@@ -1213,14 +1216,12 @@ export async function registerAdminCommunityRoutes(app: FastifyInstance) {
   })
 
   app.post('/v1/community/topics', { preHandler: [app.authenticate] }, async (request, reply) => {
-    if (!ensurePcAdmin(request, reply)) {
-      return
-    }
+    await authorize(request)
 
     const body = createTopicSchema.parse(request.body)
     const existing = await app.prisma.communityTopic.findUnique({ where: { name: body.name } })
     if (existing) {
-      return reply.status(409).send({ code: 409, message: 'community topic already exists', data: null })
+      return reply.status(409).send({ code: 409, message: '话题名称已存在', data: null })
     }
 
     const topic = await app.prisma.communityTopic.create({
@@ -1239,21 +1240,19 @@ export async function registerAdminCommunityRoutes(app: FastifyInstance) {
   })
 
   app.patch('/v1/community/topics/:id', { preHandler: [app.authenticate] }, async (request, reply) => {
-    if (!ensurePcAdmin(request, reply)) {
-      return
-    }
+    await authorize(request)
 
     const { id } = request.params as { id: string }
     const body = updateTopicSchema.parse(request.body)
     const existing = await app.prisma.communityTopic.findUnique({ where: { id } })
     if (!existing) {
-      return reply.status(404).send({ code: 404, message: 'community topic not found', data: null })
+      return reply.status(404).send({ code: 404, message: '话题不存在', data: null })
     }
 
     if (body.name && body.name !== existing.name) {
       const duplicated = await app.prisma.communityTopic.findUnique({ where: { name: body.name } })
       if (duplicated) {
-        return reply.status(409).send({ code: 409, message: 'community topic already exists', data: null })
+        return reply.status(409).send({ code: 409, message: '话题名称已存在', data: null })
       }
     }
 
@@ -1273,10 +1272,8 @@ export async function registerAdminCommunityRoutes(app: FastifyInstance) {
     return success(toTopicPayload(topic, postCountMap.get(topic.name) ?? 0))
   })
 
-  app.get('/v1/community/recommendations', { preHandler: [app.authenticate] }, async (request, reply) => {
-    if (!ensurePcAdmin(request, reply)) {
-      return
-    }
+  app.get('/v1/community/recommendations', { preHandler: [app.authenticate] }, async (request) => {
+    await authorize(request)
 
     const query = listRecommendationsQuerySchema.parse(request.query)
     const skip = (query.page - 1) * query.pageSize
@@ -1318,9 +1315,7 @@ export async function registerAdminCommunityRoutes(app: FastifyInstance) {
   })
 
   app.post('/v1/community/recommendations', { preHandler: [app.authenticate] }, async (request, reply) => {
-    if (!ensurePcAdmin(request, reply)) {
-      return
-    }
+    await authorize(request)
 
     const body = createRecommendationSchema.parse(request.body)
     const post = await app.prisma.communityPost.findUnique({
@@ -1336,7 +1331,7 @@ export async function registerAdminCommunityRoutes(app: FastifyInstance) {
       }
     })
     if (!post) {
-      return reply.status(404).send({ code: 404, message: 'community post not found', data: null })
+      return reply.status(404).send({ code: 404, message: '帖子不存在', data: null })
     }
 
     const duplicated = await app.prisma.communityRecommendation.findUnique({
@@ -1348,7 +1343,7 @@ export async function registerAdminCommunityRoutes(app: FastifyInstance) {
       }
     })
     if (duplicated) {
-      return reply.status(409).send({ code: 409, message: 'community recommendation already exists', data: null })
+      return reply.status(409).send({ code: 409, message: '该推荐位已包含此帖子', data: null })
     }
 
     const recommendation = await app.prisma.communityRecommendation.create({
@@ -1377,21 +1372,19 @@ export async function registerAdminCommunityRoutes(app: FastifyInstance) {
   })
 
   app.patch('/v1/community/recommendations/:id', { preHandler: [app.authenticate] }, async (request, reply) => {
-    if (!ensurePcAdmin(request, reply)) {
-      return
-    }
+    await authorize(request)
 
     const { id } = request.params as { id: string }
     const body = updateRecommendationSchema.parse(request.body)
     const existing = await app.prisma.communityRecommendation.findUnique({ where: { id } })
     if (!existing) {
-      return reply.status(404).send({ code: 404, message: 'community recommendation not found', data: null })
+      return reply.status(404).send({ code: 404, message: '推荐记录不存在', data: null })
     }
 
     if (body.postId) {
       const post = await app.prisma.communityPost.findUnique({ where: { id: body.postId }, select: { id: true } })
       if (!post) {
-        return reply.status(404).send({ code: 404, message: 'community post not found', data: null })
+        return reply.status(404).send({ code: 404, message: '帖子不存在', data: null })
       }
     }
 
@@ -1425,14 +1418,12 @@ export async function registerAdminCommunityRoutes(app: FastifyInstance) {
   })
 
   app.delete('/v1/community/recommendations/:id', { preHandler: [app.authenticate] }, async (request, reply) => {
-    if (!ensurePcAdmin(request, reply)) {
-      return
-    }
+    await authorize(request)
 
     const { id } = request.params as { id: string }
     const existing = await app.prisma.communityRecommendation.findUnique({ where: { id } })
     if (!existing) {
-      return reply.status(404).send({ code: 404, message: 'community recommendation not found', data: null })
+      return reply.status(404).send({ code: 404, message: '推荐记录不存在', data: null })
     }
 
     await app.prisma.communityRecommendation.delete({ where: { id } })
@@ -1445,4 +1436,5 @@ export async function registerAdminCommunityRoutes(app: FastifyInstance) {
     })
 
     return success({ id, deleted: true })
-  })}
+  })
+}

@@ -1,0 +1,1 @@
+ALTER TABLE `HostingVehicleBinding` ADD COLUMN `terminatedAt` DATETIME(3) NULL;

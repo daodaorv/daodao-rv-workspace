@@ -52,11 +52,19 @@ async function uploadDetailImage() {
 }
 
 beforeEach(() => {
+  // The media assertions do not depend on CSS animation timing.
+  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+    callback(performance.now())
+    return 0
+  })
   mediaApi.createSession.mockReset().mockResolvedValue({ sessionId: 'session-image', expiresAt: '2026-10-11T00:00:00Z', status: 'draft' })
   mediaApi.upload.mockReset().mockResolvedValue({ sessionId: 'session-image', assetId: 'asset-detail', url: 'https://media.test/detail.png' })
 })
 
-afterEach(() => { document.body.innerHTML = '' })
+afterEach(() => {
+  document.body.innerHTML = ''
+  vi.unstubAllGlobals()
+})
 
 describe('vehicle create rich media draft', () => {
   it('preserves uploaded detail sessions when the selected brand model is cleared', async () => {

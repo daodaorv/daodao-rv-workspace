@@ -7,7 +7,7 @@ import { parseSimpleEnvSource } from './docker-backend.lib.mjs'
 import {
   getDefaultHBuilderXCandidates,
   resolveWindowsToolPath
-} from '../mobile-admin/scripts/toolchain-smoke.lib.mjs'
+} from './toolchain-smoke.lib.mjs'
 
 const root = path.resolve(fileURLToPath(new URL('..', import.meta.url)))
 const env = loadWorkspaceEnv()

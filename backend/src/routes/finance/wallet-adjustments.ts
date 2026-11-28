@@ -1,3 +1,4 @@
+import { requireFinanceAccess } from './mobile-access.js'
 import type { FastifyInstance, FastifyReply } from 'fastify'
 import { z } from 'zod'
 import { Prisma } from '@prisma/client'
@@ -12,10 +13,11 @@ function sendError(reply: FastifyReply, error: unknown) {
   const status = message === '用户不存在' ? 404 : message.includes('幂等') || message.includes('余额') || message.includes('重复') || message.includes('不可冲正') ? 409 : 400
   return reply.status(status).send({ code: status, message, data: null })
 }
-export function registerFinanceWalletAdjustmentRoutes(app: FastifyInstance) {
+export function registerFinanceWalletAdjustmentRoutes(app: FastifyInstance, mobile = false) {
   app.post('/v1/finance/wallet/recharges', { preHandler: [app.authenticate] }, async (request, reply) => {
+    if (mobile) await requireFinanceAccess(app, request, true, 'finance.wallet.adjust')
+    else await ensureAdminActionPermission(app, request, 'finance.wallet.adjust')
     try {
-      await ensureAdminActionPermission(app, request, 'finance.wallet.adjust')
       const body = rechargeSchema.parse(request.body)
       const transaction = await app.prisma.$transaction(async tx => {
         const { transaction, created } = await adminWalletRecharge(tx, { ...body, amount: Math.round(body.amount * 100), operatorId: request.user.sub })
@@ -26,8 +28,9 @@ export function registerFinanceWalletAdjustmentRoutes(app: FastifyInstance) {
     } catch (error) { return sendError(reply, error) }
   })
   app.post('/v1/finance/wallet/reversals', { preHandler: [app.authenticate] }, async (request, reply) => {
+    if (mobile) await requireFinanceAccess(app, request, true, 'finance.wallet.adjust')
+    else await ensureAdminActionPermission(app, request, 'finance.wallet.adjust')
     try {
-      await ensureAdminActionPermission(app, request, 'finance.wallet.adjust')
       const body = reversalSchema.parse(request.body)
       const transaction = await app.prisma.$transaction(async tx => {
         const { transaction, created } = await adminWalletRechargeReversal(tx, { ...body, operatorId: request.user.sub })

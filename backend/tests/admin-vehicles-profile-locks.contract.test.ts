@@ -8,6 +8,9 @@ let app: Awaited<ReturnType<typeof createApp>>
 let adminToken = ''
 let customerToken = ''
 let agencyPartnerId = ''
+let originalLicensePlate: string | null
+let originalHostingStatus: string
+const seededBindingId = 'hosting_binding_customer_vehicle_001'
 const rangeYear = new Date().getUTCFullYear() + 1
 
 async function login(phone: string, password = 'Passw0rd!') {
@@ -26,7 +29,7 @@ async function login(phone: string, password = 'Passw0rd!') {
   return payload.data.token as string
 }
 
-async function resetVehicleFixtures() {
+async function resetVehicleFixtures(licensePlate: string | null) {
   await prisma.vehicleLock.deleteMany({
     where: {
       vehicleId: 'vehicle_001'
@@ -76,7 +79,7 @@ async function resetVehicleFixtures() {
         transmission: 'automatic',
         fuelType: 'diesel',
         image: 'https://example.com/vehicle/1-cover.jpg',
-        licensePlate: null,
+        licensePlate,
         sourceType: 'self_operated',
         sourceOwnerId: null,
         operationCertificateNo: null,
@@ -136,6 +139,9 @@ async function isVehiclePubliclyAvailableForRange(vehicleId: string) {
 }
 
 beforeAll(async () => {
+  const vehicle = await prisma.vehicle.findUniqueOrThrow({ where: { id: 'vehicle_001' }, select: { licensePlate: true } })
+  originalLicensePlate = vehicle.licensePlate
+  originalHostingStatus = (await prisma.hostingVehicleBinding.findUniqueOrThrow({ where: { id: seededBindingId } })).status
   app = await createApp()
   await app.ready()
   adminToken = await login('13900000000')
@@ -150,14 +156,17 @@ beforeAll(async () => {
 })
 
 beforeEach(async () => {
-  await resetVehicleFixtures()
+  await resetVehicleFixtures(null)
+  // 此组普通车辆/代理商用例不带现行托管合同，单独用例恢复有效绑定后验收来源变更。
+  await prisma.hostingVehicleBinding.update({ where: { id: seededBindingId }, data: { status: 'terminated' } })
 })
 
 afterEach(async () => {
-  await resetVehicleFixtures()
+  await resetVehicleFixtures(originalLicensePlate)
 })
 
 afterAll(async () => {
+  await prisma.hostingVehicleBinding.update({ where: { id: seededBindingId }, data: { status: originalHostingStatus } })
   await prisma.cooperationResourceBinding.deleteMany({ where: { partnerId: agencyPartnerId } })
   await prisma.cooperationPartnerRole.deleteMany({ where: { partnerId: agencyPartnerId } })
   await prisma.cooperationPartner.delete({ where: { id: agencyPartnerId } })
@@ -165,6 +174,37 @@ afterAll(async () => {
 })
 
 describe('admin vehicle profile, locks and operation records contract', () => {
+  it('preserves hosting lifecycle when PC and mobile try to change the vehicle source', async () => {
+    const binding = await prisma.hostingVehicleBinding.findUniqueOrThrow({ where: { id: seededBindingId } })
+    const roles = [{ id: 2, code: 'pc_admin', type: 'admin', name: '平台管理员' }]
+    const staff = await prisma.account.create({ data: { phone: '13800008997', userType: 'mobile_admin', nickname: '车辆运营', passwordHash: 'unused', roles } })
+    const mobileHeaders = { authorization: 'Bearer ' + app.jwt.sign({ sub: staff.id, userType: 'mobile_admin', phone: staff.phone, roles }) }
+    const pcHeaders = { authorization: `Bearer ${adminToken}` }
+    const path = '/api/ops/v1/vehicles/vehicle_001/registration'
+    const pc = (payload: object) => app.inject({ method: 'PATCH', url: '/api/admin/v1/vehicles/vehicle_001/profile', headers: pcHeaders, payload: { reason: '核对车辆来源', ...payload } })
+    const mobile = async (source: { type: string; ownerId: string | null }) => {
+      const vehicle = await prisma.vehicle.findUniqueOrThrow({ where: { id: 'vehicle_001' } })
+      return app.inject({ method: 'PATCH', url: path, headers: mobileHeaders, payload: { previousUpdatedAt: vehicle.updatedAt.toISOString(), source } })
+    }
+    try {
+      await prisma.hostingVehicleBinding.update({ where: { id: binding.id }, data: { status: 'paused', incomePayoutPaused: true } })
+      const attached = await pc({ sourceType: 'hosting', sourceOwnerId: binding.accountId, licensePlate: '浙A-HOST01' })
+      expect(attached.statusCode, attached.body).toBe(200)
+      const blocked = await mobile({ type: 'self_operated', ownerId: null })
+      expect(blocked.statusCode, blocked.body).toBe(409)
+      expect((await pc({ sourceType: 'agency', sourceOwnerId: agencyPartnerId })).statusCode).toBe(409)
+      expect(await prisma.hostingVehicleBinding.findUnique({ where: { id: binding.id } })).toMatchObject({ status: 'paused', incomePayoutPaused: true, contractStatus: binding.contractStatus, plateNumber: '浙A-HOST01' })
+      expect(await prisma.vehicle.findUnique({ where: { id: 'vehicle_001' } })).toMatchObject({ sourceType: 'hosting', sourceOwnerId: binding.accountId })
+      await prisma.hostingVehicleBinding.update({ where: { id: binding.id }, data: { status: 'terminated' } })
+      expect((await mobile({ type: 'self_operated', ownerId: null })).statusCode).toBe(200)
+      const reactivation = await mobile({ type: 'hosting', ownerId: binding.accountId })
+      expect(reactivation.statusCode, reactivation.body).toBe(409)
+      expect(await prisma.hostingVehicleBinding.findUnique({ where: { id: binding.id } })).toMatchObject({ status: 'terminated', incomePayoutPaused: true })
+    } finally {
+      await prisma.hostingVehicleBinding.update({ where: { id: binding.id }, data: { status: binding.status, incomePayoutPaused: binding.incomePayoutPaused, plateNumber: binding.plateNumber } })
+      await prisma.account.delete({ where: { id: staff.id } })
+    }
+  })
   it('revokes either agency supply qualification for new attribution without rewriting a persisted order snapshot', async () => {
     const previous = process.env.COOPERATION_MANAGEMENT_ENABLED
     process.env.COOPERATION_MANAGEMENT_ENABLED = 'true'

@@ -8,8 +8,8 @@ import {
   normalizeRequiredStringParam,
   normalizeReviewActionParam
 } from './params'
-import type { ArchiveOrderParams, OrderArchiveResult, OrderListPayload, OrderListQuery, OrderRecord, ReviewAdminOrderDecisionParams, ReviewAdminOrderDecisionResult, ReviewTransferProofParams, ReviewTransferProofResult } from './types/orders'
-import type { AssignOrderFulfillmentParams, AssignOrderFulfillmentResult } from './types/fulfillment'
+import type { ArchiveOrderParams, OrderArchiveResult, OrderListPayload, OrderListQuery, OrderRecord, ReviewAdminOrderDecisionParams, ReviewAdminOrderDecisionResult, ReviewTransferProofParams, ReviewTransferProofResult, SpecialOfferWrongReturnRecord } from './types/orders'
+import type { ChangeOrderFulfillmentVehicleParams, ChangeOrderFulfillmentVehicleResult, FulfillmentVehicleQuote } from './types/fulfillment'
 
 function buildOrderQuery(params?: OrderListQuery) {
   const query = new URLSearchParams()
@@ -24,6 +24,7 @@ function buildOrderQuery(params?: OrderListQuery) {
       }
       query.set('archiveStatus', archiveStatus)
     }
+    appendOptionalStringParam(query, 'rentalSource', input.rentalSource)
     appendOptionalStringParam(query, 'keyword', input.keyword)
     appendOptionalPositiveIntegerParam(query, 'page', input.page)
     appendOptionalPositiveIntegerParam(query, 'pageSize', input.pageSize)
@@ -38,6 +39,20 @@ export function fetchOrders(params?: OrderListQuery) {
 
 export function fetchOrderDetail(orderIdOrOrderNo: string) {
   return request<OrderRecord>(`/admin/v1/orders/${encodeRequiredPathParam(orderIdOrOrderNo, 'orderIdOrOrderNo')}`)
+}
+
+export function recordWrongSpecialOfferReturn(orderId: string, input: Pick<SpecialOfferWrongReturnRecord, 'actualReturnStoreId' | 'actualReturnedAt' | 'transportCents' | 'transportEvidenceAssetIds' | 'note'>) {
+  return request<SpecialOfferWrongReturnRecord>(`/admin/v1/orders/${encodeRequiredPathParam(orderId, 'orderId')}/special-offer/wrong-return`, {
+    method: 'POST',
+    body: JSON.stringify(input)
+  })
+}
+
+export function completeWrongSpecialOfferTransfer(orderId: string, note: string) {
+  return request<SpecialOfferWrongReturnRecord>(`/admin/v1/orders/${encodeRequiredPathParam(orderId, 'orderId')}/special-offer/transfer-complete`, {
+    method: 'POST',
+    body: JSON.stringify({ note: normalizeRequiredStringParam(note, 'note') })
+  })
 }
 
 export function cancelOrder(orderId: string, reason?: string) {
@@ -138,25 +153,48 @@ export function createRentalAdditionalCharge(orderId: string, data: { amountCent
   })
 }
 
-export function assignOrderFulfillment(data: AssignOrderFulfillmentParams) {
-  const input = data as Partial<AssignOrderFulfillmentParams> | null | undefined
-  const dueAt = normalizeOptionalStringParam(input?.dueAt)
+export function cancelRentalAdditionalCharge(orderId: string, chargeId: string) {
+  return request<{ id: string; status: string }>(`/admin/v1/orders/${encodeRequiredPathParam(orderId, 'orderId')}/additional-charges/${encodeRequiredPathParam(chargeId, 'chargeId')}/cancel`, { method: 'POST' })
+}
+
+export interface DeliveryChargeOption {
+  feeId: string
+  version: number
+  name: string
+  pricingUnit: string
+  maxQuantity: number | null
+  amountCents: number
+}
+
+export function getDeliveryChargeOptions(orderId: string) {
+  return request<DeliveryChargeOption[]>(`/admin/v1/orders/${encodeRequiredPathParam(orderId, 'orderId')}/additional-charge-options`)
+}
+
+export function createDeliveryCharge(orderId: string, data: { feeId: string; version: number; quantity: number }) {
+  return request<{ id: string }>(`/admin/v1/orders/${encodeRequiredPathParam(orderId, 'orderId')}/delivery-additional-charges`, { method: 'POST', body: JSON.stringify(data) })
+}
+
+export function previewOrderFulfillmentVehicle(orderIdOrOrderNo: string, vehicleId: string) {
+  return request<FulfillmentVehicleQuote>(
+    `/admin/v1/orders/${encodeRequiredPathParam(orderIdOrOrderNo, 'orderIdOrOrderNo')}/fulfillment-vehicle/quote`,
+    { method: 'POST', body: JSON.stringify({ vehicleId }) }
+  )
+}
+
+export function changeOrderFulfillmentVehicle(data: ChangeOrderFulfillmentVehicleParams) {
+  const input = data as Partial<ChangeOrderFulfillmentVehicleParams> | null | undefined
   const reason = normalizeOptionalStringParam(input?.reason)
   const payload: Record<string, string> = {
     vehicleId: normalizeRequiredStringParam(input?.vehicleId, 'vehicleId'),
-    assigneeId: normalizeRequiredStringParam(input?.assigneeId, 'assigneeId')
-  }
-
-  if (dueAt) {
-    payload.dueAt = dueAt
+    ...(input?.quoteVersion ? { quoteVersion: input.quoteVersion } : {})
   }
 
   if (reason) {
     payload.reason = reason
   }
 
-  return request<AssignOrderFulfillmentResult>(
-    `/admin/v1/orders/${encodeRequiredPathParam(input?.orderIdOrOrderNo, 'orderIdOrOrderNo')}/fulfillment-assignment`,
+  return request<ChangeOrderFulfillmentVehicleResult>(
+    `/admin/v1/orders/${encodeRequiredPathParam(input?.orderIdOrOrderNo, 'orderIdOrOrderNo')}/fulfillment-vehicle`,
     {
       method: 'PUT',
       body: JSON.stringify(payload)

@@ -35,11 +35,10 @@
       </view>
 
       <!-- 名额提示 -->
-      <view class="quota-tip" :class="{ warning: offerDetail.remainingQuota <= 5 }">
-        <u-icon name="info" size="16" :color="offerDetail.remainingQuota <= 5 ? '#F44336' : '#FF9F29'"></u-icon>
+      <view class="quota-tip">
+        <u-icon name="info" size="16" color="#FF9F29"></u-icon>
         <text class="tip-text">
-          {{ offerDetail.remainingQuota <= 5 && offerDetail.remainingQuota > 0 ? '名额紧张！' : '' }}
-          {{ offerDetail.remainingQuota > 0 ? `仅剩${offerDetail.remainingQuota}个名额，先订先得` : '当前名额暂不可预订' }}
+          可订情况以所选取车时间的报价为准
         </text>
       </view>
     </view>
@@ -97,8 +96,10 @@
           </view>
           <view class="route-content">
             <text class="route-label">还车门店</text>
-            <text class="route-value">{{ offerDetail.returnStore.name }}</text>
-            <text class="route-address">{{ offerDetail.returnStore.address }}</text>
+            <view v-for="store in offerDetail.returnStores" :key="store.id">
+              <text class="route-value">{{ store.name }}</text>
+              <text class="route-address">{{ store.address }}</text>
+            </view>
           </view>
         </view>
       </view>
@@ -226,7 +227,7 @@ const shareTitle = computed(() => {
   return `【叨叨房车】${from}→${to} 特惠套餐`
 })
 
-const shareDesc = computed(() => `¥${offerDetail.value.packagePrice}/${offerDetail.value.rentalDays}天，仅剩${offerDetail.value.remainingQuota}个名额`)
+const shareDesc = computed(() => `¥${offerDetail.value.packagePrice}/${offerDetail.value.rentalDays}天，套餐已含约定路线异地还车费`)
 const shareImage = computed(() => offerDetail.value.vehicle.images[0] || offerDetail.value.vehicle.image || '/static/logo.png')
 
 // 分享功能
@@ -335,14 +336,6 @@ const bookOffer = () => {
   if (!offerDetail.value.id) {
     uni.showToast({
       title: '套餐信息异常',
-      icon: 'none'
-    })
-    return
-  }
-
-  if (offerDetail.value.remainingQuota <= 0) {
-    uni.showToast({
-      title: '名额已满',
       icon: 'none'
     })
     return

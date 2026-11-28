@@ -54,7 +54,7 @@ export interface AdminSpecialOfferRecord {
   totalQuota: number
   announcement: string
   pickupStore: AdminSpecialOfferStoreRecord
-  returnStore: AdminSpecialOfferStoreRecord
+  returnStores: AdminSpecialOfferStoreRecord[]
   packageIncludes: AdminSpecialOfferPackageIncludeRecord[]
   bookingNotices: string[]
   cancellationPolicy: AdminSpecialOfferCancellationPolicyRecord[]
@@ -85,7 +85,7 @@ export interface UpdateAdminSpecialOfferParams {
   routeTo?: string
   vehicleId?: string
   pickupStoreId?: string
-  returnStoreId?: string
+  returnStoreIds?: string[]
   packagePrice?: number
   originalPrice?: number
   rentalDays?: number
@@ -95,7 +95,6 @@ export interface UpdateAdminSpecialOfferParams {
   announcement?: string
   packageIncludes?: AdminSpecialOfferPackageIncludeRecord[]
   bookingNotices?: string[]
-  cancellationPolicy?: AdminSpecialOfferCancellationPolicyRecord[]
   active?: boolean
   sort?: number
 }
@@ -106,7 +105,7 @@ export type CreateAdminSpecialOfferParams = UpdateAdminSpecialOfferParams & {
   routeTo: string
   vehicleId: string
   pickupStoreId: string
-  returnStoreId: string
+  returnStoreIds: string[]
   packagePrice: number
   originalPrice: number
   rentalDays: number

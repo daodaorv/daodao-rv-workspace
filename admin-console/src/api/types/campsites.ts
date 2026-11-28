@@ -19,6 +19,7 @@ export type AdminCampsiteCalendarStatus = 'available' | 'closed' | (string & {})
 export type AdminCampsiteRefundStatus = 'pending' | 'succeeded' | 'rejected' | (string & {})
 
 export interface AdminCampsiteRecord {
+  responsibleStoreId?: string
   id: string
   cityId: string
   cityName: string
@@ -82,6 +83,7 @@ export interface AdminCampsiteListQuery {
 }
 
 export interface UpdateAdminCampsiteProfileParams {
+  responsibleStoreId?: string
   campsiteId: string
   minPrice?: number
   isHot?: boolean
@@ -166,6 +168,8 @@ export interface ReviewAdminCampsiteRefundParams {
 }
 
 export interface AdminCampsiteBookingRecord {
+  refunds?: Array<{ refundNo: string; status: string; statusText: string; amount: number }>
+  canOperate?: boolean
   id: string
   orderNo: string
   status: AdminCampsiteBookingStatus
@@ -225,6 +229,7 @@ export interface AdminCampsiteBookingListPayload {
 }
 
 export interface CreateAdminCampsiteParams {
+  responsibleStoreId: string
   name: string
   type: string
   address: string

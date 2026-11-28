@@ -1,0 +1,71 @@
+<template>
+  <view class="screen">
+    <button size="mini" :disabled="loading" @tap="load(1)">刷新通知</button>
+    <view v-for="notice in items" :key="notice.id" class="card">
+      <view>{{ notice.title }}</view>
+      <view v-if="notice.sentAt">{{ formatTime(notice.sentAt) }}</view>
+      <view>{{ notice.content }}</view>
+      <button v-if="notice.metadata?.orderId" size="mini" @tap="openOrder(notice.metadata.orderId)">查看订单</button>
+    </view>
+    <view v-if="error" class="error">{{ error }}</view>
+    <button v-if="error" size="mini" :disabled="loading" @tap="load(failedPage)">重试</button>
+    <view v-else-if="loading">正在加载通知</view>
+    <view v-else-if="!items.length">暂无本店交接通知</view>
+    <button v-else-if="page < pages" size="mini" @tap="load(page + 1)">加载更多通知</button>
+  </view>
+</template>
+
+<script setup>
+import { ref } from 'vue'
+import { onShow } from '@dcloudio/uni-app'
+import { request, requireSession } from '../../utils/api.js'
+
+const items = ref([])
+const page = ref(0)
+const pages = ref(0)
+const loading = ref(false)
+const error = ref('')
+const failedPage = ref(1)
+let version = 0
+
+async function load(nextPage) {
+  if (loading.value && nextPage !== 1) return
+  const current = ++version
+  const signedIn = requireSession()
+  if (nextPage === 1 || !signedIn) {
+    items.value = []
+    page.value = 0
+    pages.value = 0
+  }
+  if (!signedIn) { loading.value = false; return }
+  loading.value = true
+  error.value = ''
+  try {
+    const result = await request('/ops/v1/handoff-notifications', { data: { page: nextPage, pageSize: 20 } })
+    if (current !== version) return
+    const indexed = new Map(items.value.map(notice => [notice.id, notice]))
+    for (const notice of result.items) indexed.set(notice.id, notice)
+    items.value = [...indexed.values()]
+    page.value = result.pagination.current
+    pages.value = result.pagination.pages
+  } catch (cause) {
+    if (current !== version) return
+    if (cause.statusCode === 403 || cause.statusCode === 401) {
+      items.value = []
+      page.value = 0
+      pages.value = 0
+    }
+    failedPage.value = page.value ? nextPage : 1
+    error.value = cause.message
+  } finally {
+    if (current === version) loading.value = false
+  }
+}
+function openOrder(orderId) {
+  uni.navigateTo({ url: '/pages/orders/detail?id=' + encodeURIComponent(orderId) })
+}
+function formatTime(value) {
+  return new Date(Date.parse(value) + 8 * 3600000).toISOString().slice(0, 16).replace('T', ' ')
+}
+onShow(() => load(1))
+</script>

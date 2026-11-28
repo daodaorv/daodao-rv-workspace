@@ -10,7 +10,7 @@ export function getApplicableRentalCouponDays(rentalDays: number, usableDays?: n
 export type CouponType = 'discount' | 'rate' | 'daily' | 'service' | 'special'
 export type CouponStatus = 'available' | 'used' | 'expired'
 export type CouponKind = 'amount_discount' | 'daily_rental_day' | string
-export type CouponProductType = 'vehicle' | 'campsite' | 'tour'
+export type CouponProductType = 'vehicle' | 'campsite' | 'tour' | 'special-offer'
 
 export interface CouponCategoryItem {
   id: string
@@ -171,7 +171,7 @@ function normalizeCouponProducts(value: unknown, scope: string): CouponProductTy
   const explicit = pickArray(value)
     .map((item) => trimString(item).toLowerCase())
     .map((item) => {
-      if (item === 'vehicle' || item === 'campsite' || item === 'tour') {
+      if (item === 'vehicle' || item === 'campsite' || item === 'tour' || item === 'special-offer') {
         return item
       }
 
@@ -211,7 +211,8 @@ function buildScope(products: CouponProductType[], fallback: string) {
   const labelMap: Record<CouponProductType, string> = {
     vehicle: '房车租赁订单',
     campsite: '营地预订订单',
-    tour: '旅游线路订单'
+    tour: '旅游线路订单',
+    'special-offer': '特惠套餐订单'
   }
 
   return products.map((item) => labelMap[item]).join('、')

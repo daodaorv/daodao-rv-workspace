@@ -146,7 +146,8 @@ const allCoupons = ref<SelectableCoupon[]>([]);
 const productTypeLabels: Record<CouponProductType, string> = {
 	vehicle: '房车租赁订单',
 	campsite: '营地预订订单',
-	tour: '旅游线路订单'
+	tour: '旅游线路订单',
+	'special-offer': '特惠套餐订单'
 };
 
 const getCouponScopeLabel = (coupon: SelectableCoupon) => {
@@ -238,7 +239,7 @@ onLoad((options: any) => {
 	if (options.selectedId) {
 		selectedCouponId.value = String(options.selectedId);
 	}
-	if (options.productType && ['vehicle', 'campsite', 'tour'].includes(options.productType)) {
+	if (options.productType && ['vehicle', 'campsite', 'tour', 'special-offer'].includes(options.productType)) {
 		productType.value = options.productType;
 	}
 	if (options.rentalDays != null && /^\d+$/.test(String(options.rentalDays))) {

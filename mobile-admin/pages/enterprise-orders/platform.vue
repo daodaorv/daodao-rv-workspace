@@ -1,0 +1,175 @@
+<template>
+  <view class="page">
+    <view v-if="error" class="error">{{ error }}</view>
+    <template v-if="detailId">
+      <button size="mini" :disabled="busy" @tap="showList">返回主订单列表</button>
+      <button size="mini" :disabled="busy" @tap="load()">刷新详情</button>
+      <template v-if="detail">
+        <view class="card">
+          <view class="heading">{{ detail.masterOrderNo }}</view>
+          <view v-if="detail.enterpriseRequest">{{ detail.enterpriseRequest.companyName }} · {{ detail.enterpriseRequest.requestNo }}</view>
+          <view>{{ status('master', detail.status) }} · {{ status('payment', detail.paymentStatus) }}</view>
+          <view>应收 {{ money(detail.actualAmount) }} · 已收 {{ money(detail.paidAmount) }}</view>
+          <view>合同：{{ status('contract', detail.contractStatus) }} · 授信：{{ status('credit', detail.creditStatus) }}</view>
+        </view>
+        <view class="card">
+          <view class="heading">子订单</view>
+          <view v-if="!detail.subOrders.length">暂无子订单</view>
+          <view v-for="sub in detail.subOrders" :key="sub.id" class="row">
+            <view>{{ sub.subOrderNo }} · {{ status('subOrder', sub.status) }}</view>
+            <view>{{ sub.vehicle?.name || '待分配车辆' }} {{ sub.vehicle?.licensePlate || '' }} · {{ status('inventory', sub.inventoryStatus) }}</view>
+            <view>金额 {{ money(sub.actualAmount) }}</view>
+          </view>
+        </view>
+        <view class="card">
+          <view class="heading">共享保证金</view>
+          <view v-if="hasPendingGuarantee">后台余额支付未开放</view>
+          <view v-if="!detail.guaranteeLedgers.length">暂无保证金台账</view>
+          <view v-for="row in detail.guaranteeLedgers" :key="row.id" class="row">
+            <view>{{ guaranteeType(row.guaranteeType) }} · {{ status('guarantee', row.status) }}</view>
+            <view>{{ row.guaranteeNo }}</view>
+            <view>应收 {{ money(row.amount) }} · 冻结 {{ money(row.frozenAmount) }}</view>
+            <view>扣减 {{ money(row.deductedAmount) }} · 释放 {{ money(row.releasedAmount) }}</view>
+          </view>
+        </view>
+        <view class="card">
+          <view class="heading">发票 · {{ status('invoice', detail.invoiceStatus) }}</view>
+          <view>后台开票未开放</view>
+          <view>最近发票（最多 10 条）</view>
+          <view v-if="!detail.invoices.length">暂无开票记录</view>
+          <view v-for="invoice in detail.invoices" :key="invoice.id" class="row">
+            {{ invoice.invoiceNo }} · {{ status('invoice', invoice.status) }} · {{ money(invoice.amount) }}
+          </view>
+        </view>
+      </template>
+    </template>
+    <template v-else>
+      <view class="search">
+        <picker :range="enterpriseMasterStatusOptions" range-key="label" :value="statusIndex" :disabled="busy" @change="filterStatus"><view>{{ enterpriseMasterStatusOptions[statusIndex].label }} ▾</view></picker>
+        <input v-model="keyword" maxlength="80" placeholder="输入主订单号" confirm-type="search" @confirm="submitSearch" />
+        <button size="mini" :disabled="busy" @tap="submitSearch">查询</button>
+        <button size="mini" :disabled="busy" @tap="resetSearch">清除条件</button>
+      </view>
+      <view v-if="!busy && !error && !items.length">暂无企业主订单</view>
+      <view v-for="item in items" :key="item.id" class="card">
+        <view class="heading">{{ item.masterOrderNo }}</view>
+        <view>{{ item.enterpriseRequest?.companyName || '企业订单' }} · {{ status('master', item.status) }}</view>
+        <view>应收 {{ money(item.actualAmount) }} · 已收 {{ money(item.paidAmount) }}</view>
+        <view>共享保证金 {{ money(item.guaranteeAmount) }} · 子订单 {{ item._count.subOrders }} 个</view>
+        <button size="mini" :disabled="busy" @tap="openDetail(item.id)">查看详情</button>
+      </view>
+      <button v-if="items.length < total" :disabled="busy" @tap="load(page + 1)">加载更多订单</button>
+    </template>
+    <view v-if="busy">正在加载</view>
+  </view>
+</template>
+
+<script setup>
+import { computed, ref } from 'vue'
+import { onLoad, onShow, onUnload } from '@dcloudio/uni-app'
+import { getSessionAccountId, request, requireSession } from '../../utils/api.js'
+import { enterpriseGuaranteeTypeLabel as guaranteeType, enterpriseRentalStatusLabel as status, enterpriseMasterStatusOptions } from '../../utils/enterprise-rental-labels.mjs'
+
+const base = '/ops/v1/enterprise-bookings/master-orders'
+const items = ref([])
+const detailId = ref('')
+const detail = ref(null)
+const hasPendingGuarantee = computed(() => detail.value?.guaranteeLedgers.some(row => row.status === 'pending'))
+const keyword = ref('')
+const search = ref('')
+const statusIndex = ref(0)
+function filterStatus(event) {
+  statusIndex.value = Number(event.detail.value)
+  return submitSearch()
+}
+function submitSearch() {
+  search.value = keyword.value.trim()
+  return load(1)
+}
+function resetSearch() {
+  keyword.value = ''; statusIndex.value = 0
+  return submitSearch()
+}
+const total = ref(0)
+const page = ref(1)
+const busy = ref(false)
+const error = ref('')
+const money = cents => Number.isSafeInteger(cents) ? `¥${(cents / 100).toFixed(2)}` : '待核查'
+
+let revision = 0
+let displayedAccount
+
+function clearResults() {
+  items.value = []
+  total.value = 0
+  page.value = 1
+  detail.value = null
+}
+
+async function load(nextPage = 1) {
+  const version = ++revision
+  const account = getSessionAccountId()
+  if (displayedAccount !== undefined && displayedAccount !== account) {
+    detailId.value = ''
+    statusIndex.value = 0
+    keyword.value = search.value = ''
+    clearResults()
+  }
+  displayedAccount = account
+  if (nextPage === 1) clearResults()
+  if (!requireSession()) {
+    clearResults()
+    busy.value = false
+    return
+  }
+  busy.value = true
+  error.value = ''
+  try {
+    const id = detailId.value
+    const query = search.value
+    const result = id ? await request(`${base}/${encodeURIComponent(id)}`)
+      : await request(base, { data: { keyword: query, ...(statusIndex.value ? { status: enterpriseMasterStatusOptions[statusIndex.value].value } : {}), page: nextPage, pageSize: 20 } })
+    if (version !== revision || account !== getSessionAccountId()) return
+    if (id) detail.value = result
+    else {
+      items.value = nextPage === 1 ? result.items : [...items.value, ...result.items]
+      total.value = result.total
+      page.value = result.page
+      search.value = query
+    }
+  } catch (cause) {
+    if (version !== revision || account !== getSessionAccountId()) return
+    if ([401, 403].includes(cause.statusCode)) clearResults()
+    error.value = cause.message || '查询失败，请重试'
+  } finally {
+    if (version === revision) busy.value = false
+  }
+}
+
+function openDetail(id) {
+  detailId.value = id
+  return load()
+}
+
+function showList() {
+  detailId.value = ''
+  detail.value = null
+  return load()
+}
+
+onLoad(options => {
+  detailId.value = typeof options?.id === 'string' ? options.id : ''
+})
+onShow(() => load())
+onUnload(() => { revision++ })
+</script>
+
+<style scoped>
+.page { padding: 24rpx; }
+.search { display: flex; align-items: center; gap: 12rpx; }
+.search input { flex: 1; padding: 14rpx; border: 1rpx solid #dce5df; border-radius: 8rpx; }
+.card { margin: 20rpx 0; padding: 22rpx; border: 1rpx solid #dce5df; border-radius: 14rpx; line-height: 1.65; }
+.heading { font-size: 32rpx; font-weight: 600; }
+.row { border-top: 1rpx solid #dce5df; margin-top: 12rpx; padding-top: 12rpx; }
+.error { color: #9e2222; margin-bottom: 12rpx; }
+</style>

@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { success } from '../lib/response.js'
-import { getAdminAuthorizationContext, createHttpError } from './admin-helpers.js'
+import { getAdminAuthorizationContext, createHttpError, ensurePlatformStaffPermission } from './admin-helpers.js'
 import { contractTemplates } from '../services/contract-templates.js'
 import { readPdfTemplates, mutatePdfTemplates, validatePublication, requiresRentalLegalReview } from '../services/contract-template-registry.js'
 import { contractHash } from '../services/electronic-contract-service.js'
@@ -12,8 +12,8 @@ export function matchesContractTemplateKey(objectKey: string | null | undefined,
  return matchesMediaObjectKey(objectKey, { domain: 'contracts', entityId: `template-${templateId}-${version}`, purpose: 'template', visibility: 'private' }, pathPrefix)
 }
 const querySchema=z.object({id:z.string().min(1),version:z.coerce.number().int().min(1).max(10000)})
-export async function registerContractTemplateRoutes(app:FastifyInstance) {
- const authorize=async(req:FastifyRequest)=>{const auth=await getAdminAuthorizationContext(app,req,'system.settings.manage');if(auth.dataScope.type!=='platform')throw createHttpError(403,'模板由平台管理员统一维护')}
+export async function registerContractTemplateRoutes(app:FastifyInstance, mobile = false) {
+ const authorize=async(req:FastifyRequest)=>{if(mobile)return ensurePlatformStaffPermission(app,req,'system.settings.manage');const auth=await getAdminAuthorizationContext(app,req,'system.settings.manage');if(auth.dataScope.type!=='platform')throw createHttpError(403,'模板由平台管理员统一维护')}
  const options={preHandler:[app.authenticate]}
  app.get('/v1/system/contract-templates',options,async req=>{await authorize(req);return success({templates:await readPdfTemplates(app.prisma),definitions:contractTemplates})})
  app.get('/v1/system/contract-templates/readiness',options,async req=>{

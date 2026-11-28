@@ -1,9 +1,12 @@
 import { queryOnlinePayment } from '../../services/online-payment-gateway.js'
 import { toCustomerRentalPayment, toCustomerRentalRefund } from '../../services/customer-rental-transactions.js'
 import { advanceRentalAfterIncidentTopUp } from '../../services/rental-incident-top-up.js'
+import { isRentalVehicleChange } from '../../services/rental-payment-progression-service.js'
 import { listRentalMembershipBenefits, rentalBenefitSelectionSchema, reserveRentalMembershipBenefits } from '../../services/rental-membership-benefit-service.js'
 import { createBusinessHttpError } from '../../lib/http-error.js'
 import { loadVehicleRentalQuote } from '../../services/vehicle-rental-pricing-service.js'
+import { isSpecialOfferOrder, specialOfferOrderSnapshot } from '../../services/special-offer-settlement.js'
+import { hasUnfinishedSpecialOfferCleaning } from '../../services/special-offer-service.js'
 import { snapshotVehicleCosts } from '../../services/vehicle-cost-service.js'
 import { normalizeVehicleType, getVehicleTypeLabel } from '../../lib/vehicle-types.js'
 import type { Prisma } from '@prisma/client'
@@ -712,6 +715,9 @@ function toOrderPayload(order: OrderWithRelations) {
     inventoryDecisionReason: order.inventoryDecisionReason,
     inventoryDecisionAt: order.inventoryDecisionAt?.toISOString() ?? null,
     paymentDeadline: order.paymentDeadline?.toISOString() ?? null,
+    isSpecialOffer: isSpecialOfferOrder(order),
+    specialOfferId: order.specialOfferId,
+    specialOfferReturnSettlement: specialOfferOrderSnapshot(order.pricingSnapshot).specialOfferReturnSettlement ?? null,
     pricingVersion: order.pricingVersion,
     vehicleId: order.vehicleId,
     vehicleName: order.vehicle.name,
@@ -836,7 +842,7 @@ async function enrichOrderPayloads(
     if (!latestPaymentByOrderId.has(payment.orderId)) {
       latestPaymentByOrderId.set(payment.orderId, payment)
     }
-    if (options.includeTransactions && payment.status === 'success') {
+    if (payment.status === 'success') {
       const current = successfulPaymentsByOrderId.get(payment.orderId) ?? []
       current.push(payment)
       successfulPaymentsByOrderId.set(payment.orderId, current)
@@ -865,11 +871,20 @@ async function enrichOrderPayloads(
     const transferProofs = proofsByOrderNo.get(order.orderNo) ?? []
     const latestProof = transferProofs[0]
     const settlement = settlementByOrderId.get(order.id)
+    const successfulPayments = successfulPaymentsByOrderId.get(order.id) ?? []
+    const netPaid = successfulPayments.reduce((sum, payment) => sum + payment.amount, 0) -
+      orderRefunds.filter(refund => refund.status === 'succeeded').reduce((sum, refund) => sum + refund.amount, 0)
+    const hasVehicleChange = isRentalVehicleChange(order.pricingSnapshot)
 
     return {
       ...basePayload,
+      ...(hasVehicleChange ? { paymentReconciliation: {
+        netPaidAmount: centsToYuan(netPaid),
+        topUpAmount: centsToYuan(Math.max(0, order.actualAmount - netPaid)),
+        refundAmount: centsToYuan(Math.max(0, netPaid - order.actualAmount))
+      } } : {}),
       ...(options.includeTransactions ? {
-        paymentItems: (successfulPaymentsByOrderId.get(order.id) ?? []).map(toCustomerRentalPayment),
+        paymentItems: successfulPayments.map(toCustomerRentalPayment),
         refundItems: orderRefunds.map(toCustomerRentalRefund)
       } : {}),
       paymentSummary: latestPayment
@@ -1695,8 +1710,8 @@ function generateIncidentReportNo() {
   return `IR${y}${m}${d}${orderNoAlphabet()}`
 }
 
-function canRequestRenewal(order: Pick<OrderWithRelations, 'status'>) {
-  return ['ready', 'in_use'].includes(order.status)
+function canRequestRenewal(order: Pick<OrderWithRelations, 'status'> & { pricingSnapshot?: unknown; commissionFeeSnapshot?: unknown }) {
+  return !isSpecialOfferOrder(order) && ['ready', 'in_use'].includes(order.status)
 }
 
 function canReportIncident(order: Pick<OrderWithRelations, 'status'>) {
@@ -1793,18 +1808,21 @@ export async function registerOrderRoutes(app: FastifyInstance) {
     if (!order) throw createHttpError(404, '租赁订单不存在')
     return success(await prisma.rentalAdditionalCharge.findMany({
       where: { orderId: order.id }, orderBy: { createdAt: 'desc' },
-      select: { id: true, amount: true, reason: true, status: true, createdAt: true }
-    }))
+      select: { id: true, amount: true, reason: true, status: true, createdAt: true, expiresAt: true }
+    }).then(rows => rows.map(row => ({
+      ...row, status: row.expiresAt && row.expiresAt <= new Date() && ['pending_confirmation', 'pending_payment'].includes(row.status) ? 'cancelled' : row.status
+    }))))
   })
   app.post('/v1/orders/additional-charges/:id/confirm', { preHandler: [app.authenticate] }, async request => {
     const { id } = request.params as { id: string }
     const charge = await prisma.rentalAdditionalCharge.findFirst({ where: { id, order: { accountId: request.user.sub } } })
     if (!charge) throw createHttpError(404, '附加费用单不存在')
     await prisma.rentalAdditionalCharge.updateMany({
-      where: { id, status: 'pending_confirmation' },
+      where: { id, status: 'pending_confirmation', OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] },
       data: { status: 'pending_payment', confirmedAt: new Date(), confirmedById: request.user.sub }
     })
-    const current = await prisma.rentalAdditionalCharge.findUniqueOrThrow({ where: { id }, select: { status: true } })
+    const current = await prisma.rentalAdditionalCharge.findUniqueOrThrow({ where: { id }, select: { status: true, expiresAt: true } })
+    if (current.expiresAt && current.expiresAt <= new Date() && ['pending_confirmation', 'pending_payment'].includes(current.status)) throw createHttpError(409, '交车附加费用已超时')
     return success({ id, status: current.status })
   })
   app.post('/v1/orders/additional-charges/:id/pay-wallet', { preHandler: [app.authenticate] }, async request => {
@@ -1816,14 +1834,20 @@ export async function registerOrderRoutes(app: FastifyInstance) {
     if (charge.status !== 'pending_payment') throw createHttpError(409, '请先确认附加费用')
     await verifyPaymentPassword(prisma, request.user.sub, paymentPassword)
     const result = await prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT id FROM \`Order\` WHERE id = ${charge.orderId} FOR UPDATE`
       await tx.$queryRaw`SELECT id FROM \`RentalAdditionalCharge\` WHERE id = ${id} FOR UPDATE`
       const current = await tx.rentalAdditionalCharge.findUniqueOrThrow({ where: { id } })
       if (current.status === 'paid') return current
       if (current.status !== 'pending_payment') throw createHttpError(409, '请先确认附加费用')
+      if (current.expiresAt && current.expiresAt <= new Date()) throw createHttpError(409, '交车附加费用已超时')
       const scope = { accountId: request.user.sub, amount: current.amount, relatedType: 'rental_additional_charge', relatedId: id, description: '租赁附加费用支付' }
       const consumed = await consumeWalletFunds(tx, scope)
       await createWalletTransaction(tx, { ...scope, type: 'EXPENSE', source: 'ORDER_PAYMENT', status: 'success', balanceAfter: consumed.balanceAfter })
-      return tx.rentalAdditionalCharge.update({ where: { id }, data: { status: 'paid', paidAt: new Date() } })
+      const paid = await tx.rentalAdditionalCharge.update({ where: { id }, data: { status: 'paid', paidAt: new Date() } })
+      const order = await tx.order.findUniqueOrThrow({ where: { id: paid.orderId } })
+      const settlement = specialOfferOrderSnapshot(order.pricingSnapshot).specialOfferReturnSettlement
+      if (order.status === 'settled_pending_payment' && settlement?.additionalChargeId === paid.id) await advanceRentalAfterIncidentTopUp(tx, order.id)
+      return paid
     })
     return success({ id, status: result.status })
   })
@@ -2157,6 +2181,26 @@ export async function registerOrderRoutes(app: FastifyInstance) {
     const insurancePlanName = getInsurancePlanName(insuranceType, body.insurancePlanName)
 
     const createdOrder = await prisma.$transaction(async (tx) => {
+      const [lockedVehicle] = await tx.$queryRaw<Array<{ storeId: string; status: string }>>`SELECT storeId, status FROM \`Vehicle\` WHERE id = ${vehicle.id} FOR UPDATE`
+      if (!lockedVehicle || lockedVehicle.storeId !== body.pickupStoreId) throw createBusinessHttpError(409, '车辆取车门店已变化，请重新选车')
+      if (lockedVehicle.status === 'retired') throw createBusinessHttpError(409, '车辆当前不可预订')
+      if (await hasUnfinishedSpecialOfferCleaning(tx, vehicle.id)) throw createBusinessHttpError(409, '车辆尚未完成整备入库，暂不能预订')
+      const specialOfferConflict = await tx.order.findFirst({
+        where: {
+          vehicleId: vehicle.id,
+          specialOfferId: { not: null },
+          status: { notIn: ['cancelled', 'refunded', 'completed'] },
+          pickupTime: { lt: returnTime },
+          OR: [
+            { returnTime: { gt: pickupTime } },
+            ...(lockedVehicle.status === 'maintenance' ? [{ status: { in: ['in_use', 'suspended', 'settled_pending_payment'] } }] : []),
+            { status: { in: ['in_use', 'suspended', 'settled_pending_payment'] }, returnTime: { lte: new Date() },
+              fulfillmentTasks: { none: { taskType: 'return', status: 'completed' } } }
+          ]
+        },
+        select: { id: true }
+      })
+      if (specialOfferConflict) throw createBusinessHttpError(409, '车辆在所选租期内已被特惠订单占用')
       const frozenDynamic = body.feeSelections ? await resolveCustomerRentalFees(tx, { feeSelections: body.feeSelections, rentalDays, pickupStoreId: body.pickupStoreId, returnStoreId: body.returnStoreId, vehicleId: vehicle.id }) : undefined
       const frozenInsurance = frozenDynamic?.insurance[0] ? { ...frozenDynamic.insurance[0] } : frozenDynamic ? undefined : await resolveRentalInsuranceRate(body.insuranceType, rentalDays, tx)
       const frozenServices = frozenDynamic ? frozenDynamic.services.map(item => ({ id: item.feeId, name: item.name, quantity: item.quantity, perDay: item.pricingUnit === 'per_day', price: item.priceCents / 100, totalPrice: item.amountCents / 100, maxDays: item.maxDays, billableDays: item.pricingUnit === 'per_day' ? Math.min(rentalDays, item.maxDays ?? rentalDays) : undefined })) : await resolveRentalAdditionalServices(additionalServices, rentalDays, tx)
@@ -2539,8 +2583,8 @@ export async function registerOrderRoutes(app: FastifyInstance) {
     const totalAmount = rentalQuote.rentalFeeCents
 
     const renewal = await prisma.$transaction(async (tx) => {
-      const [lockedOrder] = await tx.$queryRaw<Array<Pick<OrderWithRelations, 'status' | 'returnTime' | 'vehicleId'>>>`
-        SELECT status, returnTime, vehicleId FROM \`Order\` WHERE id = ${result.order.id} AND accountId = ${result.order.accountId} FOR UPDATE`
+      const [lockedOrder] = await tx.$queryRaw<Array<Pick<OrderWithRelations, 'status' | 'returnTime' | 'vehicleId' | 'specialOfferId' | 'pricingSnapshot' | 'commissionFeeSnapshot'>>>`
+        SELECT status, returnTime, vehicleId, specialOfferId, pricingSnapshot, commissionFeeSnapshot FROM \`Order\` WHERE id = ${result.order.id} AND accountId = ${result.order.accountId} FOR UPDATE`
       if (!lockedOrder) throw createBusinessHttpError(404, '订单不存在')
       if (!canRequestRenewal(lockedOrder)) throw createBusinessHttpError(409, '当前订单状态不可续租')
       if (lockedOrder.returnTime.getTime() !== originalReturnTime.getTime() || lockedOrder.vehicleId !== result.order.vehicleId) {
@@ -2596,10 +2640,11 @@ export async function registerOrderRoutes(app: FastifyInstance) {
     const body = z.object({ paymentPassword: z.string() }).strict().parse(request.body)
     const renewal = await prisma.orderExtensionRequest.findUnique({
       where: { id: params.id },
-      include: { order: { select: { id: true, orderNo: true, accountId: true, status: true, returnTime: true } } }
+      include: { order: { select: { id: true, orderNo: true, accountId: true, status: true, returnTime: true, pricingSnapshot: true, commissionFeeSnapshot: true } } }
     })
     if (!renewal || renewal.order.accountId !== request.user.sub) return reply.status(404).send({ code: 404, message: '续租申请不存在', data: null })
     if (renewal.status === 'paid') return success({ extensionId: renewal.id, status: 'paid', returnTime: renewal.newReturnTime.toISOString() })
+    if (isSpecialOfferOrder(renewal.order)) throw createBusinessHttpError(409, '特惠租车订单不支持续租')
     if (renewal.status !== 'pending_payment') throw createBusinessHttpError(409, '续租尚未得到管理端确认')
     if (Date.now() >= renewal.updatedAt.getTime() + 30 * 60 * 1000) throw createBusinessHttpError(409, '续租支付已超时')
     await verifyPaymentPassword(prisma, request.user.sub, body.paymentPassword)
@@ -2608,8 +2653,9 @@ export async function registerOrderRoutes(app: FastifyInstance) {
       if (!orderRow) throw createBusinessHttpError(409, '原租赁订单已变更')
       await tx.$queryRaw`SELECT id FROM \`Vehicle\` WHERE id = ${orderRow.vehicleId} FOR UPDATE`
       await tx.$queryRaw`SELECT id FROM \`OrderExtensionRequest\` WHERE id = ${renewal.id} FOR UPDATE`
-      const locked = await tx.orderExtensionRequest.findUniqueOrThrow({ where: { id: renewal.id }, include: { order: { select: { id: true, orderNo: true, accountId: true, status: true, returnTime: true } } } })
+      const locked = await tx.orderExtensionRequest.findUniqueOrThrow({ where: { id: renewal.id }, include: { order: { select: { id: true, orderNo: true, accountId: true, status: true, returnTime: true, specialOfferId: true, pricingSnapshot: true, commissionFeeSnapshot: true } } } })
       if (locked.status === 'paid') return locked
+      if (isSpecialOfferOrder(locked.order)) throw createBusinessHttpError(409, '特惠租车订单不支持续租')
       if (locked.status !== 'pending_payment' || Date.now() >= locked.updatedAt.getTime() + 30 * 60 * 1000) throw createBusinessHttpError(409, '续租支付已超时')
       if (locked.order.status !== 'in_use' || locked.order.returnTime.getTime() !== locked.originalReturnTime.getTime()) {
         throw createBusinessHttpError(409, '原订单状态或还车时间已变化，请重新申请续租')

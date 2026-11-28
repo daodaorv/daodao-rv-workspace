@@ -10,6 +10,8 @@ import {
   findSystemRoleDefinition,
   isStaffApplicationRoleAllowed,
   normalizePermissionValues,
+  normalizeRoleValues,
+  resolveRolePermissions,
   permissionCatalog,
   resolveAccountUserTypeForRole,
   resolveRolePermissionSources,
@@ -509,7 +511,7 @@ function getActor(request: FastifyRequest) {
 }
 
 export async function createAdminAuditLog(
-  app: FastifyInstance,
+  app: { prisma: Pick<Prisma.TransactionClient, 'adminAuditLog'> },
   input: {
     module: string
     action: string
@@ -546,341 +548,53 @@ export async function createAdminAuditLog(
 export async function registerAdminSystemRoutes(app: FastifyInstance) {
   await registerContractTemplateRoutes(app)
 
-  app.post('/v1/system/account-invitations', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
-    const body = createAccountInvitationSchema.parse(request.body)
-    const role = findSystemRoleDefinition(body.roleCode)
+  registerSystemIdentityRoutes(app, ensurePcAdminUser)
 
-    if (!role || !isStaffApplicationRoleAllowed(body.targetUserType, body.roleCode)) {
-      throw createHttpError(400, 'staff account invitation role invalid')
-    }
+  registerSettingsRoutes(app, ensurePcAdminUser, false)
+  registerAuditLogRoutes(app, ensurePcAdminUser)
+}
 
-    const existing = await app.prisma.account.findUnique({ where: { phone: body.phone } })
-    if (existing) {
-      throw createHttpError(409, 'account already exists')
-    }
-
-    const binding = await resolveAdminAccountBinding(app.prisma, role.code, body.storeId ?? null)
-    const roleRecord = toSystemRoleRecord(role)
-    const account = await app.prisma.account.create({
-      data: {
-        phone: body.phone,
-        passwordHash: await hashPassword(body.password),
-        nickname: body.nickname,
-        userType: resolveAccountUserTypeForRole(role.code),
-        status: 'active',
-        roles: [roleRecord] as unknown as Prisma.InputJsonValue,
-        adminStoreId: binding.adminStoreId,
-        adminOrganizationId: binding.adminOrganizationId
-      }
-    })
-
-    await createAdminAuditLog(app, {
-      ...getActor(request),
-      module: 'system',
-      action: 'system.account_invitation.create',
-      targetType: 'account',
-      targetId: account.id,
-      reason: body.reason,
-      after: {
-        accountId: account.id,
-        phone: account.phone,
-        userType: account.userType,
-        roles: [roleRecord],
-        adminStoreId: account.adminStoreId,
-        adminOrganizationId: account.adminOrganizationId
-      } as unknown as Prisma.InputJsonValue,
-      metadata: {
-        targetUserType: body.targetUserType,
-        roleCode: body.roleCode,
-        issuedPassword: AUDIT_REDACTED_TEXT
-      }
-    })
-
-    return success({
-      account: await toSystemAccountPayload(app, account),
-      issuedPassword: body.password
-    })
-  })
-
-  app.post('/v1/system/accounts/:id/password-reset', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
-    const { id } = request.params as { id: string }
-    const body = resetAccountPasswordSchema.parse(request.body)
-    const account = await findAccountOrThrow(app, id)
-    const now = new Date()
-
-    await app.prisma.account.update({
-      where: { id },
-      data: {
-        passwordHash: await hashPassword(body.password)
-      }
-    })
-    const invalidated = await app.prisma.session.updateMany({
-      where: {
-        accountId: id,
-        revokedAt: null
-      },
-      data: {
-        revokedAt: now
-      }
-    })
-
-    await createAdminAuditLog(app, {
-      ...getActor(request),
-      module: 'system',
-      action: 'system.account.password.reset',
-      targetType: 'account',
-      targetId: id,
-      reason: body.reason,
-      before: {
-        phone: account.phone,
-        userType: account.userType
-      },
-      after: {
-        password: AUDIT_REDACTED_TEXT,
-        sessionInvalidatedCount: invalidated.count
-      }
-    })
-
-    return success({
-      accountId: id,
-      phone: account.phone,
-      issuedPassword: body.password,
-      sessionInvalidatedCount: invalidated.count,
-      updatedAt: now.toISOString()
-    })
-  })
-
-  app.get('/v1/system/accounts', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
-    const query = listAccountsQuerySchema.parse(request.query)
-    const where = buildAccountWhere(query)
-    const skip = (query.page - 1) * query.pageSize
-
-    const [total, accounts] = await Promise.all([
-      app.prisma.account.count({ where }),
-      app.prisma.account.findMany({
-        where,
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-        skip,
-        take: query.pageSize
-      })
-    ])
-
-    return success({
-      accounts: await Promise.all(accounts.map((account) => toSystemAccountPayload(app, account))),
-      pagination: buildPagination({
-        page: query.page,
-        pageSize: query.pageSize,
-        total
-      })
-    })
-  })
-
-  app.get('/v1/system/accounts/:id/permissions', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
-    const { id } = request.params as { id: string }
-    const account = await findAccountOrThrow(app, id)
-
-    return success(await toSystemAccountPermissionExplanationPayload(app, account))
-  })
-
-  app.patch('/v1/system/accounts/:id/status', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
-    const { id } = request.params as { id: string }
-    const body = updateAccountStatusSchema.parse(request.body)
-    const account = await findAccountOrThrow(app, id)
-    const before = { status: account.status }
-
-    const updated = await app.prisma.account.update({
-      where: { id },
-      data: { status: body.status }
-    })
-
-    await createAdminAuditLog(app, {
-      ...getActor(request),
-      module: 'system',
-      action: 'system.account.status.update',
-      targetType: 'account',
-      targetId: id,
-      reason: body.reason,
-      before,
-      after: { status: updated.status }
-    })
-
-    return success({
-      id: updated.id,
-      phone: updated.phone,
-      userType: updated.userType,
-      status: updated.status,
-      reason: body.reason,
-      updatedAt: updated.updatedAt.toISOString()
-    })
-  })
-
-  app.patch('/v1/system/accounts/:id/roles', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
-    const { id } = request.params as { id: string }
-    const body = updateAccountRolesSchema.parse(request.body)
-    const account = await findAccountOrThrow(app, id)
-    const beforeRoles = normalizeRoles(account.roles)
-
-    const updated = await app.prisma.account.update({
-      where: { id },
-      data: { roles: body.roles }
-    })
-
-    const afterRoles = normalizeRoles(updated.roles)
-    await createAdminAuditLog(app, {
-      ...getActor(request),
-      module: 'system',
-      action: 'system.account.roles.update',
-      targetType: 'account',
-      targetId: id,
-      reason: body.reason,
-      before: { roles: beforeRoles },
-      after: { roles: afterRoles }
-    })
-
-    return success({
-      id: updated.id,
-      phone: updated.phone,
-      userType: updated.userType,
-      roles: afterRoles,
-      reason: body.reason,
-      updatedAt: updated.updatedAt.toISOString()
-    })
-  })
-
-  app.get('/v1/system/roles', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
-    const records = await app.prisma.adminRolePermission.findMany()
-    const recordByCode = new Map(records.map((record) => [record.roleCode, record]))
-
-    return success({
-      permissionCatalog: permissionCatalog.map(toPermissionCatalogPayload),
-      roles: roleDefinitions.map((definition) => {
-        const record = recordByCode.get(definition.code)
-        const permissions = record
-          ? normalizePermissionValues(record.permissions)
-          : definition.defaultPermissions
-
-        return {
-          id: definition.id,
-          code: definition.code,
-          name: definition.name,
-          type: definition.type,
-          description: definition.description,
-          permissions,
-          updatedAt: toIsoString(record?.updatedAt)
-        }
-      })
-    })
-  })
-
-  app.patch('/v1/system/roles/:code/permissions', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
-    const { code } = request.params as { code: string }
-    const roleCode = code.trim()
-    const definition = roleDefinitions.find((role) => role.code === roleCode)
-    if (!definition) {
-      throw createHttpError(404, 'role not found')
-    }
-
-    const body = updateRolePermissionsSchema.parse(request.body)
-    const permissions = uniqueStrings(body.permissions)
-    if (permissions.length === 0) {
-      throw createHttpError(400, 'permissions are required')
-    }
-
-    const existing = await app.prisma.adminRolePermission.findUnique({
-      where: { roleCode }
-    })
-    const beforePermissions = Array.isArray(existing?.permissions)
-      ? uniqueStrings(existing.permissions.filter((value): value is string => typeof value === 'string'))
-      : definition.defaultPermissions
-
-    const updated = await app.prisma.adminRolePermission.upsert({
-      where: { roleCode },
-      update: {
-        roleName: definition.name,
-        roleType: definition.type,
-        permissions
-      },
-      create: {
-        roleCode,
-        roleName: definition.name,
-        roleType: definition.type,
-        permissions
-      }
-    })
-    const updatedPermissions = Array.isArray(updated.permissions)
-      ? uniqueStrings(updated.permissions.filter((value): value is string => typeof value === 'string'))
-      : []
-
-    await createAdminAuditLog(app, {
-      ...getActor(request),
-      module: 'system',
-      action: 'system.role.permissions.update',
-      targetType: 'role',
-      targetId: roleCode,
-      reason: body.reason,
-      before: { permissions: beforePermissions },
-      after: { permissions }
-    })
-
-    return success({
-      id: definition.id,
-      code: roleCode,
-      name: definition.name,
-      type: definition.type,
-      description: definition.description,
-      permissions: updatedPermissions,
-      reason: body.reason,
-      updatedAt: updated.updatedAt.toISOString()
-    })
-  })
-
+const mobilePem = z.object({ name: z.string().max(200).regex(/\.pem$/i), content: z.string().min(1).max(65536) })
+function registerSettingsRoutes(app: FastifyInstance, authorize: (request: FastifyRequest) => void | Promise<void>, mobile: boolean) {
   app.get('/v1/system/settings', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+    await authorize(request)
     const settings = await listSystemSettingPayloads(app.prisma)
-    for (const setting of settings) if (setting.category === 'wechat') Object.assign(setting.config, redactSystemSettingConfig('wechat', setting.config as never))
+    for (const setting of settings) if (mobile || setting.category === 'wechat') Object.assign(setting.config, redactSystemSettingConfig(setting.category, setting.config as never))
     return success({
       settings
     })
   })
 
-  app.get('/v1/system/settings/map/client-config', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+  if (!mobile) app.get('/v1/system/settings/map/client-config', { preHandler: [app.authenticate] }, async (request) => {
+    await authorize(request)
     const keys = await healthyMapKeys(app.prisma)
     return success({ keys: keys.map((row) => ({ id: row.id, key: row.key })) })
   })
 
   app.get('/v1/system/settings/map/health', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+    await authorize(request)
     const keys = await app.prisma.mapKey.findMany({ orderBy: { createdAt: 'asc' } })
     return success({ availableCount: keys.filter((row) => row.enabled && row.status === 'healthy').length,
       keys: keys.map((row) => ({ id: row.id, name: row.name, maskedKey: maskedMapKey(row), enabled: row.enabled,
         status: row.status, consecutiveFailures: row.consecutiveFailures, lastCheckedAt: row.lastCheckedAt?.toISOString() ?? null, errorType: row.errorType })) })
   })
 
-  app.post('/v1/system/settings/map/client-failure', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+  if (!mobile) app.post('/v1/system/settings/map/client-failure', { preHandler: [app.authenticate] }, async (request) => {
+    await authorize(request)
     const body = z.object({ keyId: z.string().min(1), errorType: z.enum(['invalid', 'permission', 'rate_limit', 'network', 'upstream']) }).parse(request.body)
     await recordMapKeyFailure(app.prisma, body.keyId, body.errorType as MapErrorType)
     return success({ recorded: true })
   })
 
-  app.post('/v1/system/settings/map/client-success', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+  if (!mobile) app.post('/v1/system/settings/map/client-success', { preHandler: [app.authenticate] }, async (request) => {
+    await authorize(request)
     const body = z.object({ keyId: z.string().min(1) }).parse(request.body)
     await recordMapKeySuccess(app.prisma, body.keyId)
     return success({ recorded: true })
   })
 
   app.post('/v1/system/test-data/seed', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+    await authorize(request)
     const body = testDataActionSchema.parse(request.body)
     const summary = await seedManualVerificationTestData(app.prisma)
 
@@ -893,7 +607,7 @@ export async function registerAdminSystemRoutes(app: FastifyInstance) {
       reason: body.reason,
       after: summary as unknown as Prisma.InputJsonValue,
       metadata: {
-        source: 'pc_admin_system_management'
+        source: mobile ? 'mobile_admin_system_management' : 'pc_admin_system_management'
       }
     })
 
@@ -904,7 +618,7 @@ export async function registerAdminSystemRoutes(app: FastifyInstance) {
   })
 
   app.post('/v1/system/test-data/clear', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+    await authorize(request)
     const body = testDataActionSchema.parse(request.body)
     const summary = await clearManualVerificationData(app.prisma)
 
@@ -917,7 +631,7 @@ export async function registerAdminSystemRoutes(app: FastifyInstance) {
       reason: body.reason,
       after: summary as unknown as Prisma.InputJsonValue,
       metadata: {
-        source: 'pc_admin_system_management'
+        source: mobile ? 'mobile_admin_system_management' : 'pc_admin_system_management'
       }
     })
 
@@ -928,7 +642,7 @@ export async function registerAdminSystemRoutes(app: FastifyInstance) {
   })
 
   app.get('/v1/system/settings/:category', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+    await authorize(request)
     const { category: rawCategory } = request.params as { category: string }
     const category = rawCategory.trim()
 
@@ -937,15 +651,21 @@ export async function registerAdminSystemRoutes(app: FastifyInstance) {
     }
 
     const payload = await getSystemSettingPayload(app.prisma, category)
-    if (category === 'wechat') Object.assign(payload.config, redactSystemSettingConfig('wechat', payload.config as never))
+    if (mobile || category === 'wechat') Object.assign(payload.config, redactSystemSettingConfig(category, payload.config as never))
     return success(payload)
   })
 
   app.post('/v1/system/settings/wechat/connection', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+    await authorize(request)
     const values: Record<string, string> = {}
     const files: Record<string, { fileName: string; content: Buffer }> = {}
-    for await (const part of request.parts({ limits: { files: 3, fileSize: 64 * 1024, fields: 10 } })) {
+    if (mobile) {
+      const body = z.object({ fields: z.record(z.string().max(400)), files: z.object({
+        merchantCert: mobilePem.optional(), merchantKey: mobilePem.optional(), wechatPublicKey: mobilePem.optional()
+      }).strict() }).strict().parse(request.body)
+      Object.assign(values, body.fields)
+      for (const [name, file] of Object.entries(body.files)) if (file) files[name] = { fileName: file.name, content: Buffer.from(file.content, 'utf8') }
+    } else for await (const part of request.parts({ limits: { files: 3, fileSize: 64 * 1024, fields: 10 } })) {
       if (part.type === 'file') {
         if (!['merchantCert', 'merchantKey', 'wechatPublicKey'].includes(part.fieldname) ||
             !part.filename.toLowerCase().endsWith('.pem') || files[part.fieldname]) throw createHttpError(400, '微信支付 PEM 文件无效')
@@ -1038,7 +758,7 @@ export async function registerAdminSystemRoutes(app: FastifyInstance) {
   })
 
   app.post('/v1/system/settings/wechat/connection/check', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+    await authorize(request)
     const checkedAt = new Date().toISOString()
     try {
       const config = await wechatConfig()
@@ -1050,7 +770,7 @@ export async function registerAdminSystemRoutes(app: FastifyInstance) {
   })
 
   app.put('/v1/system/settings/:category', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+    await authorize(request)
     const { category: rawCategory } = request.params as { category: string }
     const category = rawCategory.trim()
     const body = updateSystemSettingSchema.parse(request.body)
@@ -1062,6 +782,10 @@ export async function registerAdminSystemRoutes(app: FastifyInstance) {
 
 
     const before = await getSystemSettingPayload(app.prisma, category)
+    if (mobile && category !== 'map') {
+      for (const field of before.sensitiveFields) if (body.config[field] === '[REDACTED]') body.config[field] = (before.config as Record<string, unknown>)[field]
+      if (category === 'telematics' && body.config.apiBaseUrl !== (before.config as Record<string, unknown>).apiBaseUrl && (request.body as { config: Record<string, unknown> }).config.apiAccessSecret === '[REDACTED]') throw createHttpError(400, '更换接入地址时请重新填写接入密钥')
+    }
     const oldMapKeys = category === 'map' ? new Map((await app.prisma.mapKey.findMany()).map((row) => [row.id, { key: row.key, enabled: row.enabled }])) : null
     const after = await upsertSystemSetting(app.prisma, category, body.config, request.user.sub)
     if (category === 'map') {
@@ -1089,11 +813,333 @@ export async function registerAdminSystemRoutes(app: FastifyInstance) {
       } as unknown as Prisma.InputJsonValue
     })
 
-    return success(after)
+    return success(mobile ? { ...after, config: redactSystemSettingConfig(category, after.config) } : after)
   })
 
+}
+
+function registerSystemIdentityRoutes(app: FastifyInstance, authorize: (request: FastifyRequest, action: string) => void | Promise<void>) {
+  app.post('/v1/system/account-invitations', { preHandler: [app.authenticate] }, async (request) => {
+    await authorize(request, 'system.accounts.manage')
+    const body = createAccountInvitationSchema.parse(request.body)
+    const role = findSystemRoleDefinition(body.roleCode)
+
+    if (!role || !isStaffApplicationRoleAllowed(body.targetUserType, body.roleCode)) {
+      throw createHttpError(400, 'staff account invitation role invalid')
+    }
+
+    const existing = await app.prisma.account.findUnique({ where: { phone: body.phone } })
+    if (existing) {
+      throw createHttpError(409, 'account already exists')
+    }
+
+    const binding = await resolveAdminAccountBinding(app.prisma, role.code, body.storeId ?? null)
+    const roleRecord = toSystemRoleRecord(role)
+    const account = await app.prisma.account.create({
+      data: {
+        phone: body.phone,
+        passwordHash: await hashPassword(body.password),
+        nickname: body.nickname,
+        userType: resolveAccountUserTypeForRole(role.code),
+        status: 'active',
+        roles: [roleRecord] as unknown as Prisma.InputJsonValue,
+        adminStoreId: binding.adminStoreId,
+        adminOrganizationId: binding.adminOrganizationId
+      }
+    })
+
+    await createAdminAuditLog(app, {
+      ...getActor(request),
+      module: 'system',
+      action: 'system.account_invitation.create',
+      targetType: 'account',
+      targetId: account.id,
+      reason: body.reason,
+      after: {
+        accountId: account.id,
+        phone: account.phone,
+        userType: account.userType,
+        roles: [roleRecord],
+        adminStoreId: account.adminStoreId,
+        adminOrganizationId: account.adminOrganizationId
+      } as unknown as Prisma.InputJsonValue,
+      metadata: {
+        targetUserType: body.targetUserType,
+        roleCode: body.roleCode,
+        issuedPassword: AUDIT_REDACTED_TEXT
+      }
+    })
+
+    return success({
+      account: await toSystemAccountPayload(app, account),
+      issuedPassword: body.password
+    })
+  })
+
+  app.post('/v1/system/accounts/:id/password-reset', { preHandler: [app.authenticate] }, async (request) => {
+    await authorize(request, 'system.accounts.manage')
+    const { id } = request.params as { id: string }
+    const body = resetAccountPasswordSchema.parse(request.body)
+    const account = await findAccountOrThrow(app, id)
+    const now = new Date()
+
+    const passwordHash = await hashPassword(body.password)
+    const invalidated = await app.prisma.$transaction(async tx => {
+      await tx.account.update({
+        where: { id },
+        data: {
+          passwordHash
+        }
+      })
+      const invalidated = await tx.session.updateMany({
+        where: {
+          accountId: id,
+          revokedAt: null
+        },
+        data: {
+          revokedAt: now
+        }
+      })
+
+      await createAdminAuditLog({ prisma: tx }, {
+        ...getActor(request),
+        module: 'system',
+        action: 'system.account.password.reset',
+        targetType: 'account',
+        targetId: id,
+        reason: body.reason,
+        before: {
+          phone: account.phone,
+          userType: account.userType
+        },
+        after: {
+          password: AUDIT_REDACTED_TEXT,
+          sessionInvalidatedCount: invalidated.count
+        }
+      })
+      return invalidated
+    })
+
+    return success({
+      accountId: id,
+      phone: account.phone,
+      issuedPassword: body.password,
+      sessionInvalidatedCount: invalidated.count,
+      updatedAt: now.toISOString()
+    })
+  })
+
+  app.get('/v1/system/accounts', { preHandler: [app.authenticate] }, async (request) => {
+    await authorize(request, 'system.accounts.manage')
+    const query = listAccountsQuerySchema.parse(request.query)
+    const where = buildAccountWhere(query)
+    const skip = (query.page - 1) * query.pageSize
+
+    const [total, accounts] = await Promise.all([
+      app.prisma.account.count({ where }),
+      app.prisma.account.findMany({
+        where,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        skip,
+        take: query.pageSize
+      })
+    ])
+
+    return success({
+      accounts: await Promise.all(accounts.map((account) => toSystemAccountPayload(app, account))),
+      pagination: buildPagination({
+        page: query.page,
+        pageSize: query.pageSize,
+        total
+      })
+    })
+  })
+
+  app.get('/v1/system/accounts/:id/permissions', { preHandler: [app.authenticate] }, async (request) => {
+    await authorize(request, 'system.accounts.manage')
+    const { id } = request.params as { id: string }
+    const account = await findAccountOrThrow(app, id)
+
+    return success(await toSystemAccountPermissionExplanationPayload(app, account))
+  })
+
+  app.patch('/v1/system/accounts/:id/status', { preHandler: [app.authenticate] }, async (request) => {
+    await authorize(request, 'system.accounts.manage')
+    const { id } = request.params as { id: string }
+    const body = updateAccountStatusSchema.parse(request.body)
+    const account = await findAccountOrThrow(app, id)
+    const before = { status: account.status }
+
+    const updated = await app.prisma.account.update({
+      where: { id },
+      data: { status: body.status }
+    })
+
+    await createAdminAuditLog(app, {
+      ...getActor(request),
+      module: 'system',
+      action: 'system.account.status.update',
+      targetType: 'account',
+      targetId: id,
+      reason: body.reason,
+      before,
+      after: { status: updated.status }
+    })
+
+    return success({
+      id: updated.id,
+      phone: updated.phone,
+      userType: updated.userType,
+      status: updated.status,
+      reason: body.reason,
+      updatedAt: updated.updatedAt.toISOString()
+    })
+  })
+
+  app.patch('/v1/system/accounts/:id/roles', { preHandler: [app.authenticate] }, async (request) => {
+    await authorize(request, 'system.accounts.manage')
+    const { id } = request.params as { id: string }
+    const body = updateAccountRolesSchema.parse(request.body)
+    const account = await findAccountOrThrow(app, id)
+    const beforeRoles = normalizeRoles(account.roles)
+
+    const updated = await app.prisma.account.update({
+      where: { id },
+      data: { roles: body.roles }
+    })
+
+    const afterRoles = normalizeRoles(updated.roles)
+    await createAdminAuditLog(app, {
+      ...getActor(request),
+      module: 'system',
+      action: 'system.account.roles.update',
+      targetType: 'account',
+      targetId: id,
+      reason: body.reason,
+      before: { roles: beforeRoles },
+      after: { roles: afterRoles }
+    })
+
+    return success({
+      id: updated.id,
+      phone: updated.phone,
+      userType: updated.userType,
+      roles: afterRoles,
+      reason: body.reason,
+      updatedAt: updated.updatedAt.toISOString()
+    })
+  })
+
+  app.get('/v1/system/roles', { preHandler: [app.authenticate] }, async (request) => {
+    await authorize(request, 'system.roles.manage')
+    const records = await app.prisma.adminRolePermission.findMany()
+    const recordByCode = new Map(records.map((record) => [record.roleCode, record]))
+
+    return success({
+      permissionCatalog: permissionCatalog.map(toPermissionCatalogPayload),
+      roles: roleDefinitions.map((definition) => {
+        const record = recordByCode.get(definition.code)
+        const permissions = record
+          ? normalizePermissionValues(record.permissions)
+          : definition.defaultPermissions
+
+        return {
+          id: definition.id,
+          code: definition.code,
+          name: definition.name,
+          type: definition.type,
+          description: definition.description,
+          permissions,
+          updatedAt: toIsoString(record?.updatedAt)
+        }
+      })
+    })
+  })
+
+  app.patch('/v1/system/roles/:code/permissions', { preHandler: [app.authenticate] }, async (request) => {
+    await authorize(request, 'system.roles.manage')
+    const { code } = request.params as { code: string }
+    const roleCode = code.trim()
+    const definition = roleDefinitions.find((role) => role.code === roleCode)
+    if (!definition) {
+      throw createHttpError(404, 'role not found')
+    }
+
+    const body = updateRolePermissionsSchema.parse(request.body)
+    const permissions = uniqueStrings(body.permissions)
+    if (permissions.length === 0) {
+      throw createHttpError(400, 'permissions are required')
+    }
+
+    const existing = await app.prisma.adminRolePermission.findUnique({
+      where: { roleCode }
+    })
+    const beforePermissions = Array.isArray(existing?.permissions)
+      ? uniqueStrings(existing.permissions.filter((value): value is string => typeof value === 'string'))
+      : definition.defaultPermissions
+
+    const updated = await app.prisma.adminRolePermission.upsert({
+      where: { roleCode },
+      update: {
+        roleName: definition.name,
+        roleType: definition.type,
+        permissions
+      },
+      create: {
+        roleCode,
+        roleName: definition.name,
+        roleType: definition.type,
+        permissions
+      }
+    })
+    const updatedPermissions = Array.isArray(updated.permissions)
+      ? uniqueStrings(updated.permissions.filter((value): value is string => typeof value === 'string'))
+      : []
+
+    await createAdminAuditLog(app, {
+      ...getActor(request),
+      module: 'system',
+      action: 'system.role.permissions.update',
+      targetType: 'role',
+      targetId: roleCode,
+      reason: body.reason,
+      before: { permissions: beforePermissions },
+      after: { permissions }
+    })
+
+    return success({
+      id: definition.id,
+      code: roleCode,
+      name: definition.name,
+      type: definition.type,
+      description: definition.description,
+      permissions: updatedPermissions,
+      reason: body.reason,
+      updatedAt: updated.updatedAt.toISOString()
+    })
+  })
+
+}
+
+export function registerOpsSystemRoutes(app: FastifyInstance) {
+  async function authorize(request: FastifyRequest, action: string) {
+    if (request.user.userType !== 'mobile_admin') throw createHttpError(403, '请使用员工账号')
+    const account = await app.prisma.account.findFirst({ where: { id: request.user.sub, userType: 'mobile_admin', status: 'active' }, select: { roles: true } })
+    const roles = normalizeRoleValues(account?.roles)
+    if (!roles.some(role => role.code === 'pc_admin') || !(await resolveRolePermissions(app.prisma, roles)).includes(action)) throw createHttpError(403, '无对应的平台系统管理权限')
+  }
+  registerSettingsRoutes(app, request => authorize(request, 'system.settings.manage'), true)
+  registerSystemIdentityRoutes(app, authorize)
+  registerAuditLogRoutes(app, request => authorize(request, 'system.audit.view'))
+  app.get('/v1/system/account-role-options', { preHandler: [app.authenticate] }, async request => {
+    await authorize(request, 'system.accounts.manage')
+    return success({ roles: roleDefinitions.map(role => ({ ...toSystemRoleRecord(role), userTypes: ['pc_admin', 'mobile_admin'].filter(type => isStaffApplicationRoleAllowed(type, role.code)) })) })
+  })
+}
+
+function registerAuditLogRoutes(app: FastifyInstance, authorize: (request: FastifyRequest) => void | Promise<void>) {
   app.get('/v1/system/audit-logs', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+    await authorize(request)
     const query = listAuditLogsQuerySchema.parse(request.query)
     const skip = (query.page - 1) * query.pageSize
     const { where } = buildAuditWhere(query)
@@ -1133,7 +1179,7 @@ export async function registerAdminSystemRoutes(app: FastifyInstance) {
   })
 
   app.get('/v1/system/audit-logs/export', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+    await authorize(request)
     const query = exportAuditLogsQuerySchema.parse(request.query)
     const { where, from, to } = buildAuditWhere(query)
     const exportBatchNo = generateAuditExportBatchNo()

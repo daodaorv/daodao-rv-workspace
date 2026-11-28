@@ -1,0 +1,71 @@
+<template>
+  <view class="screen"
+    ><button size="mini" :disabled="busy" @tap="load">刷新托管成本单</button
+    ><view v-if="error" class="error">{{ error }}</view
+    ><view v-if="!busy && !error && !rows.length">暂无收款单</view
+    ><view v-for="row in rows" :key="row.id" class="card"
+      ><view>{{ row.plateNumber }} · {{ row.chargeNo }}</view
+      ><view>{{ row.costType }} · ¥{{ row.amount }} · {{ row.reason }}</view
+      ><view>{{ row.status === 'paid' ? '已收款' : row.authorized ? '车主已授权' : '待有效授权' }}</view
+      ><view v-if="row.authorizationId"><text selectable>授权凭证 {{ row.authorizationId }}</text><view>累计额度 ¥{{ row.authorizationLimit }}，当前剩余 ¥{{ row.authorizationRemaining }}</view></view
+      ><button
+        v-if="row.status === 'pending' && row.authorized"
+        size="mini"
+        :disabled="busy"
+        @tap="collect(row)"
+      >
+        按授权收款
+      </button></view
+    ></view
+  >
+</template>
+<script setup>
+import { ref } from 'vue'
+import { onShow } from '@dcloudio/uni-app'
+import { request, requireSession, getSessionAccountId } from '../../utils/api.js'
+const path = '/ops/v1/hosting/cost-charges',
+  rows = ref([]),
+  error = ref(''),
+  busy = ref(false)
+let revision = 0
+async function load() {
+  const version = ++revision,
+    actor = getSessionAccountId()
+  rows.value = []
+  if (!requireSession()) return
+  busy.value = true
+  error.value = ''
+  try {
+    const result = await request(path)
+    if (version === revision && actor === getSessionAccountId()) rows.value = result.items
+  } catch (e) {
+    if (version === revision) error.value = e.message
+  } finally {
+    if (version === revision) busy.value = false
+  }
+}
+async function collect(row) {
+  if (busy.value) return
+  const actor = getSessionAccountId(),
+    version = revision
+  busy.value = true
+  try {
+    const answer = await new Promise((resolve, reject) =>
+      uni.showModal({
+        title: '确认托管成本收款',
+        content: `按车主授权从余额扣收 ${row.amount} 元，用于 ${row.chargeNo}。`,
+        success: resolve,
+        fail: reject
+      })
+    )
+    if (!answer.confirm || actor !== getSessionAccountId() || version !== revision) return
+    await request(`${path}/${encodeURIComponent(row.id)}/pay-wallet`, { method: 'POST', data: {} })
+    await load()
+  } catch (e) {
+    if (version === revision) error.value = e.message
+  } finally {
+    if (version === revision) busy.value = false
+  }
+}
+onShow(load)
+</script>

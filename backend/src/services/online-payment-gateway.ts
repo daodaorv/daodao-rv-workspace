@@ -193,7 +193,7 @@ export async function queryOnlineRefund(provider: PaymentProvider, refundNo: str
   const result = await config.sdk.exec('alipay.trade.fastpay.refund.query', { bizContent: { outRequestNo: refundNo, outTradeNo: paymentNo } }, { validateSign: true })
   if (result.code !== '10000') return null
   const amount = result.refundAmount ? alipayAmountToCents(String(result.refundAmount)) : 0
-  return { provider, refundNo, paymentNo: paymentNo || String(result.outTradeNo || ''), channelRefundNo: result.tradeNo ? String(result.tradeNo) : undefined, amount, status: amount > 0 ? 'SUCCESS' : 'PROCESSING' }
+  return { provider, refundNo: String(result.outRequestNo || ''), paymentNo: String(result.outTradeNo || ''), channelRefundNo: result.tradeNo ? String(result.tradeNo) : undefined, amount, totalAmount: result.totalAmount ? alipayAmountToCents(String(result.totalAmount)) : undefined, status: result.refundStatus === 'REFUND_SUCCESS' && amount > 0 ? 'SUCCESS' : 'PROCESSING' }
 }
 
 export async function createWechatMerchantTransfer(input: { transferNo: string; openId: string; amount: number; remark: string }) {

@@ -1,4 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { resetPaymentPassword } from '../src/services/payment-password-service.js'
+import { captureHostingContractAtCompletion } from '../src/services/hosting-completion-snapshot.js'
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
 
@@ -98,6 +100,13 @@ async function cleanupHostingOpsFixtures() {
         startsWith: '138000088'
       }
     }
+  })
+}
+
+async function completeHostingOrder(orderId: string) {
+  await prisma.$transaction(async tx => {
+    await tx.order.update({where:{id:orderId},data:{status:'completed'}})
+    await captureHostingContractAtCompletion(tx, orderId)
   })
 }
 
@@ -264,6 +273,57 @@ afterAll(async () => {
 })
 
 describe('admin hosting operations contract', () => {
+  it('shares the prior vehicle mandate across charges and settles each charge once', async () => {
+    const owner = await prisma.account.update({ where: { id: alternateCustomerId }, data: { balance: 5200 } })
+    await resetPaymentPassword(prisma, owner.id, '123456')
+    const ownerHeaders = { authorization: 'Bearer ' + app.jwt.sign({ sub: owner.id, userType: 'customer', phone: owner.phone, roles: [] }) }
+    const roles = [{ id: 6, code: 'finance_admin', type: 'admin', name: '财务管理员' }]
+    const staff = await prisma.account.create({ data: { phone: '13800008892', userType: 'mobile_admin', nickname: '平台财务', passwordHash: 'unused', roles } })
+    const staffHeaders = { authorization: 'Bearer ' + app.jwt.sign({ sub: staff.id, userType: 'mobile_admin', phone: staff.phone, roles }) }
+    const binding = await createAdminBindingDirect({ accountId: owner.id, vehicleId: 'vehicle_002' })
+    const grantsUrl='/api/v1/hosting/vehicles/'+binding.vehicleId+'/cost-authorizations'
+    const mandate = {requestId:'hosting-test-mandate-001',paymentPassword:'123456',costType:'维修',amountCents:2100,expiresAt:new Date(Date.now()+3600000).toISOString()}
+    const grant=(body=mandate,headers=ownerHeaders)=>app.inject({method:'POST',url:grantsUrl,headers,payload:body})
+    const charge=(number:string,amount:number,costType='维修')=>prisma.hostingCostCharge.create({data:{chargeNo:number,bindingId:binding.id,ownerId:owner.id,vehicleId:binding.vehicleId,costType,reason:'维修成本',amount}})
+    const collect=(id:string,mobile=false)=>app.inject({method:'POST',url:(mobile?'/api/ops':'/api/admin')+'/v1/hosting/cost-charges/'+id+'/pay-wallet',headers:mobile?staffHeaders:{authorization:'Bearer '+adminToken},payload:{}})
+    try {
+      expect((await grant(mandate,{authorization:'Bearer '+customerToken})).statusCode).toBe(403)
+      expect((await grant({...mandate,expiresAt:new Date(0).toISOString()})).statusCode).toBe(409)
+      expect((await grant()).statusCode).toBe(200)
+      expect((await grant()).statusCode).toBe(200)
+      expect(await prisma.hostingChargeAuthorization.count({where:{bindingId:binding.id}})).toBe(1)
+      const c=await charge('HOST-AUTH-FIRST',1200), d=await charge('HOST-AUTH-SECOND',800), e=await charge('HOST-AUTH-THIRD',800), wrong=await charge('HOST-AUTH-WRONG',100,'保险')
+      expect((await collect(wrong.id)).statusCode).toBe(409)
+      await prisma.account.update({where:{id:staff.id},data:{roles:[]}})
+      expect((await collect(c.id,true)).statusCode).toBe(403)
+      await prisma.account.update({where:{id:staff.id},data:{roles}})
+      await prisma.account.update({where:{id:owner.id},data:{balance:100}})
+      expect((await collect(c.id)).statusCode).toBe(409)
+      expect((await prisma.hostingChargeAuthorization.findUniqueOrThrow({where:{id:mandate.requestId}})).remainingAmount).toBe(2100)
+      await prisma.account.update({where:{id:owner.id},data:{balance:5200}})
+      expect((await Promise.all([collect(c.id),collect(c.id,true)])).map(r=>r.statusCode)).toEqual([200,200])
+      expect(await prisma.walletTransaction.count({where:{relatedId:c.id}})).toBe(1)
+      expect(await prisma.adminAuditLog.count({where:{action:'hosting.cost.collect',targetId:c.id}})).toBe(1)
+      expect((await Promise.all([collect(d.id),collect(e.id,true)])).map(r=>r.statusCode).sort()).toEqual([200,409])
+      expect((await prisma.account.findUniqueOrThrow({where:{id:owner.id}})).balance).toBe(3200)
+      expect((await prisma.hostingChargeAuthorization.findUniqueOrThrow({where:{id:mandate.requestId}})).remainingAmount).toBe(100)
+      const small=await charge('HOST-AUTH-SMALL',100)
+      await prisma.hostingChargeAuthorization.update({where:{id:mandate.requestId},data:{expiresAt:new Date(0)}})
+      expect((await collect(small.id)).statusCode).toBe(409)
+      const next={...mandate,requestId:'hosting-test-mandate-002'}
+      expect((await grant(next)).statusCode).toBe(200)
+      expect((await app.inject({method:'POST',url:grantsUrl+'/'+next.requestId+'/revoke',headers:ownerHeaders})).statusCode).toBe(200)
+      expect((await collect(small.id)).statusCode).toBe(409)
+    } finally {
+      const bills=await prisma.hostingCostCharge.findMany({where:{bindingId:binding.id},select:{id:true}})
+      await prisma.adminAuditLog.deleteMany({where:{targetId:{in:[...bills.map(c=>c.id),'hosting-test-mandate-001','hosting-test-mandate-002']}}})
+      await prisma.hostingCostCharge.deleteMany({where:{bindingId:binding.id}})
+      await prisma.hostingChargeAuthorization.deleteMany({where:{bindingId:binding.id}})
+      await prisma.walletFundingMovement.deleteMany({where:{accountId:owner.id}})
+      await prisma.walletFundingLot.deleteMany({where:{accountId:owner.id}})
+    }
+  })
+
   it('requires pc admin permission for hosting operations endpoints', async () => {
     const response = await app.inject({
       method: 'GET',
@@ -277,6 +337,209 @@ describe('admin hosting operations contract', () => {
     expect(response.json()).toMatchObject({
       code: 403
     })
+  })
+
+  it('shares binding creation, versioned edits and ownership protections with mobile staff', async () => {
+    const roles = [{ id: 2, code: 'pc_admin', name: '平台管理员', type: 'admin' }]
+    const staff = await prisma.account.create({ data: { phone: '13800008896', userType: 'mobile_admin', nickname: '托管运营', passwordHash: 'unused', roles } })
+    const opsHeaders = { authorization: 'Bearer ' + app.jwt.sign({ sub: staff.id, userType: 'mobile_admin', phone: staff.phone, roles }) }
+    const pcHeaders = { authorization: `Bearer ${adminToken}` }
+    const base = '/v1/hosting/vehicle-bindings'
+    const data = { vehicleId: 'vehicle_002', sourceType: BINDING_SOURCE, plateNumber: '沪A-HOST2', reason: '核对托管资料' }
+    try {
+      const owner = await prisma.account.findUniqueOrThrow({ where: { id: customerId } })
+      const lookup = await app.inject({ method: 'POST', url: `/api/ops${base}/owner-lookup`, headers: opsHeaders, payload: { phone: owner.phone } })
+      expect(lookup.statusCode, lookup.body).toBe(200)
+      expect(lookup.json().data).toEqual({ id: owner.id, nickname: owner.nickname })
+      const vehicle = await prisma.vehicle.findUniqueOrThrow({ where: { id: data.vehicleId } })
+      const options = await app.inject({ url: `/api/ops${base}/vehicle-options?keyword=${encodeURIComponent(vehicle.name)}`, headers: opsHeaders })
+      expect(options.statusCode, options.body).toBe(200)
+      expect(options.json().data).toContainEqual(expect.objectContaining({ id: vehicle.id }))
+      const create = (mobile: boolean, accountId: string) => app.inject({ method: 'POST', url: `/api/${mobile ? 'ops' : 'admin'}${base}`, headers: mobile ? opsHeaders : pcHeaders, payload: { ...data, accountId } })
+      const results = await Promise.all([create(true, owner.id), create(false, alternateCustomerId)])
+      expect(results.map(result => result.statusCode).sort(), results.map(result => result.body).join('\n')).toEqual([200, 409])
+      const binding = results.find(result => result.statusCode === 200)!.json().data
+      const edit = (payload: object) => app.inject({ method: 'PATCH', url: `/api/ops${base}/${binding.id}`, headers: opsHeaders, payload: { reason: data.reason, expectedUpdatedAt: binding.updatedAt, ...payload } })
+      expect((await edit({ contractFileUrl: 'https://example.com/not-accepted.pdf' })).statusCode).toBe(400)
+      const updated = await edit({ contractNo: '手机维护', insuranceStatus: '有效' })
+      expect(updated.statusCode, updated.body).toBe(200)
+      const latest = updated.json().data
+      expect(latest).toMatchObject({ contractNo: '手机维护', insuranceStatus: '有效' })
+      expect(latest.account).not.toHaveProperty('phone')
+      expect((await edit({ contractNo: '过期版本' })).statusCode).toBe(409)
+      const charge = await prisma.hostingCostCharge.create({ data: { chargeNo: `${ORDER_NO_PREFIX}OWNERGUARD`, bindingId: binding.id, ownerId: binding.accountId, vehicleId: binding.vehicleId, amount: 100, costType: '维护', reason: '验收测试' } })
+      const otherOwner = binding.accountId === owner.id ? alternateCustomerId : owner.id
+      const rejected = await edit({ accountId: otherOwner, expectedUpdatedAt: latest.updatedAt })
+      expect(rejected.statusCode, rejected.body).toBe(409)
+      expect(await prisma.hostingCostCharge.findUnique({ where: { id: charge.id } })).toMatchObject({ ownerId: binding.accountId })
+      await prisma.account.update({ where: { id: staff.id }, data: { roles: [] } })
+      expect((await edit({ contractNo: '撤权操作', expectedUpdatedAt: latest.updatedAt })).statusCode).toBe(403)
+    } finally {
+      await prisma.account.delete({ where: { id: staff.id } })
+    }
+  })
+
+  it('terminates hosting once across clients and blocks overdue rental and unpaid costs', async () => {
+    const { id } = await createAdminBinding()
+    const binding = await prisma.hostingVehicleBinding.findUniqueOrThrow({ where: { id } })
+    const order = await createIncomeOrder({ orderNo: `${ORDER_NO_PREFIX}TERMINATION`, vehicleId: binding.vehicleId, actualAmount: 10000, status: 'in_use', pickupTime: new Date('2026-11-01T00:00:00Z'), returnTime: new Date('2026-11-02T00:00:00Z') })
+    const roles = [{ id: 2, code: 'pc_admin', name: '平台管理员', type: 'admin' }]
+    const staff = await prisma.account.create({ data: { phone: '13800008895', userType: 'mobile_admin', nickname: '托管运营', passwordHash: 'unused', roles } })
+    const mobileHeaders = { authorization: 'Bearer ' + app.jwt.sign({ sub: staff.id, userType: 'mobile_admin', phone: staff.phone, roles }) }
+    const pcHeaders = { authorization: `Bearer ${adminToken}` }
+    const reason = '合同到期，完成托管交接'
+    const terminate = (mobile: boolean) => app.inject({ method: 'POST', url: `/api/${mobile ? 'ops' : 'admin'}/v1/hosting/bindings/${id}/terminate`, headers: mobile ? mobileHeaders : pcHeaders, payload: { reason, expectedUpdatedAt: binding.updatedAt.toISOString() } })
+    try {
+      const bypass = await app.inject({ method: 'PATCH', url: `/api/admin/v1/hosting/vehicle-bindings/${id}`, headers: pcHeaders, payload: { status: 'terminated', reason } })
+      expect(bypass.statusCode, bypass.body).toBe(409)
+      for (const status of ['in_use', 'suspended', 'settled_pending_payment']) {
+        await prisma.order.update({ where: { id: order.id }, data: { status } })
+        const blocked = await terminate(true)
+        expect(blocked.statusCode, blocked.body).toBe(409)
+        expect(blocked.body).toContain(order.orderNo)
+      }
+      await prisma.order.update({ where: { id: order.id }, data: { status: 'completed' } })
+      const charge = await prisma.hostingCostCharge.create({ data: { chargeNo: `${ORDER_NO_PREFIX}UNPAID`, bindingId: id, ownerId: binding.accountId, vehicleId: binding.vehicleId, amount: 100, costType: '维护', reason: '验收测试' } })
+      const blocked = await terminate(false)
+      expect(blocked.statusCode, blocked.body).toBe(409)
+      expect(blocked.body).toContain(charge.chargeNo)
+      await prisma.hostingCostCharge.update({ where: { id: charge.id }, data: { status: 'paid', paidAt: new Date() } })
+      const results = await Promise.all([terminate(false), terminate(true)])
+      expect(results.map(result => result.statusCode).sort(), results.map(result => result.body).join('\n')).toEqual([200, 409])
+      expect(await prisma.hostingVehicleBinding.findUnique({ where: { id } })).toMatchObject({ status: 'terminated', contractStatus: 'terminated', incomePayoutPaused: true, location: binding.location, terminatedAt: expect.any(Date) })
+      expect(await prisma.adminAuditLog.count({ where: { targetId: id, action: 'terminate', reason } })).toBe(1)
+      const afterTermination = await app.inject({ method: 'POST', url: `/api/admin/v1/hosting/bindings/${id}/cost-charges`, headers: pcHeaders, payload: { costType: '维护', amount: 1, reason } })
+      expect(afterTermination.statusCode, afterTermination.body).toBe(409)
+      await prisma.account.update({ where: { id: staff.id }, data: { roles: [] } })
+      expect((await terminate(true)).statusCode).toBe(403)
+    } finally {
+      await prisma.account.delete({ where: { id: staff.id } })
+    }
+  })
+
+  it('settles a completed hosting order captured before termination to the original owner wallet', async () => {
+    const binding = await createAdminBindingDirect({ vehicleId: 'vehicle_002', revenueSharePercent: 70 })
+    const order = await createIncomeOrder({ orderNo: `${ORDER_NO_PREFIX}TERMINATED-INCOME`, vehicleId: binding.vehicleId, actualAmount: 80000, status: 'in_use', pickupTime: new Date('2026-11-01T00:00:00Z'), returnTime: new Date('2026-11-02T00:00:00Z') })
+    await completeHostingOrder(order.id)
+    const ownerBefore = await prisma.account.findUniqueOrThrow({ where: { id: binding.accountId }, select: { balance: true } })
+    const response = await app.inject({ method: 'POST', url: `/api/admin/v1/hosting/bindings/${binding.id}/terminate`, headers: { authorization: `Bearer ${adminToken}` }, payload: { reason: '合同到期，结算已完成订单' } })
+    expect(response.statusCode, response.body).toBe(200)
+    const review = await app.inject({ url: `/api/admin/v1/hosting/income-ledger/${order.id}/settlement-review`, headers: { authorization: `Bearer ${adminToken}` } })
+    expect(review.statusCode, review.body).toBe(200)
+    expect(review.json().data).toMatchObject({ canSettle: true, ownerShareAmount: 560 })
+    const settle = await app.inject({ method: 'POST', url: `/api/admin/v1/hosting/income-ledger/${order.id}/settle`, headers: { authorization: `Bearer ${adminToken}` } })
+    expect(settle.statusCode, settle.body).toBe(200)
+    expect(settle.json().data).toMatchObject({ amount: 560, accountId: binding.accountId })
+    expect(await prisma.account.findUnique({ where: { id: binding.accountId }, select: { balance: true } })).toEqual({ balance: ownerBefore.balance + 56000 })
+    expect(await prisma.walletTransaction.count({ where: { relatedType: 'hosting_order_income', relatedId: order.id } })).toBe(1)
+  })
+
+  it('shares paginated hosting reads with platform staff and excludes private fields on mobile', async () => {
+    const contractNo = 'HC-MOBILE-LEDGER-CHECK'
+    const binding = await createAdminBindingDirect({ vehicleId: 'vehicle_002', contractNo, contractFileUrl: 'https://example.com/contract.pdf', signatureAssetUrl: 'https://example.com/signature.png' })
+    const order = await createIncomeOrder({ orderNo: `${ORDER_NO_PREFIX}MOBILE`, vehicleId: 'vehicle_002', actualAmount: 80000, status: 'in_use', pickupTime: new Date('2026-11-01T00:00:00Z'), returnTime: new Date('2026-11-02T00:00:00Z') })
+    await completeHostingOrder(order.id)
+    const roles = [{ id: 2, code: 'pc_admin', name: '平台管理员', type: 'admin' }]
+    const staff = await prisma.account.create({ data: { phone: '13800008893', userType: 'mobile_admin', nickname: '托管运营', passwordHash: 'unused', roles } })
+    const headers = { authorization: 'Bearer ' + app.jwt.sign({ sub: staff.id, userType: 'mobile_admin', phone: staff.phone, roles }) }
+    try {
+      const base = '/api/ops/v1/hosting'
+      const paths = [`/vehicle-bindings?keyword=${contractNo}&pageSize=1`, '/income-ledger?vehicleId=vehicle_002&startDate=2026-11-01&endDate=2026-11-03&pageSize=1']
+      const list = await app.inject({ url: base + paths[0], headers })
+      expect(list.statusCode, list.body).toBe(200)
+      const payload = list.json().data
+      const row = payload.bindings.find((item: { id: string }) => item.id === binding.id)
+      expect(row).toMatchObject({ id: binding.id, account: { id: customerId } })
+      expect(row.account).not.toHaveProperty('phone')
+      expect(row).not.toHaveProperty('contractFileUrl')
+      expect(row).not.toHaveProperty('signatureAssetUrl')
+      expect(payload.pagination.pageSize).toBe(1)
+      const ledger = await app.inject({ url: base + paths[1], headers })
+      expect(ledger.statusCode, ledger.body).toBe(200)
+      const entries = ledger.json().data
+      expect(entries).toMatchObject({ pagination: { pageSize: 1 }, incomeRecords: [{ id: order.id, amount: 800 }] })
+      expect(entries.incomeRecords[0].account).not.toHaveProperty('phone')
+      await prisma.account.update({ where: { id: staff.id }, data: { roles: [] } })
+      for (const path of paths) expect((await app.inject({ url: base + path, headers })).statusCode).toBe(403)
+    } finally {
+      await prisma.account.delete({ where: { id: staff.id } })
+    }
+  })
+
+  it('shares payouts pause across both clients and denies settlement while paused', async () => {
+    const todayInChina = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10)
+    const binding = await createAdminBindingDirect({ vehicleId: 'vehicle_002', contractEndDate: new Date(todayInChina) })
+    const order = await createIncomeOrder({ orderNo: `${ORDER_NO_PREFIX}PAUSED`, vehicleId: binding.vehicleId, actualAmount: 80000, status: 'completed', pickupTime: new Date('2026-11-01T00:00:00Z'), returnTime: new Date('2026-11-02T00:00:00Z') })
+    const roles = [{ id: 2, code: 'pc_admin', name: '平台管理员', type: 'admin' }]
+    const staff = await prisma.account.create({ data: { phone: '13800008894', userType: 'mobile_admin', nickname: '托管运营', passwordHash: 'unused', roles } })
+    const mobileHeaders = { authorization: 'Bearer ' + app.jwt.sign({ sub: staff.id, userType: 'mobile_admin', phone: staff.phone, roles }) }
+    const pcHeaders = { authorization: `Bearer ${adminToken}` }
+    const path = `/v1/hosting/bindings/${binding.id}/income-payout-pause`
+    const pause = (prefix: 'ops' | 'admin', paused: boolean, expectedUpdatedAt?: string) => app.inject({ method: 'POST', url: `/api/${prefix}${path}`, headers: prefix === 'ops' ? mobileHeaders : pcHeaders, payload: { paused, reason: '核对托管结算', expectedUpdatedAt } })
+    const settle = (mobile = false) => app.inject({ method: 'POST', url: `/api/${mobile ? 'ops' : 'admin'}/v1/hosting/income-ledger/${order.id}/settle`, headers: mobile ? mobileHeaders : pcHeaders })
+    const review = () => app.inject({ url: `/api/ops/v1/hosting/income-ledger/${order.id}/settlement-review`, headers: mobileHeaders })
+    const ownerBefore = await prisma.account.findUniqueOrThrow({ where: { id: binding.accountId }, select: { balance: true } })
+    try {
+      expect((await settle()).statusCode).toBe(409)
+      expect((await review()).json().data).toMatchObject({ ownerShareAmount: null, canSettle: false, blockers: expect.arrayContaining(['缺少订单完成时的托管合同快照，不能按当前合同入账']) })
+      await prisma.order.update({where:{id:order.id},data:{status:'in_use'}})
+      await completeHostingOrder(order.id)
+      const paused = await pause('ops', true, binding.updatedAt.toISOString())
+      expect(paused.statusCode, paused.body).toBe(200)
+      expect(paused.json().data.incomePayoutPaused).toBe(true)
+      const preview = await review()
+      expect(preview.statusCode, preview.body).toBe(200)
+      expect(preview.json().data).toMatchObject({ posted: null, rentalFeeBase: 800, blockers: expect.arrayContaining(['托管收益付款已暂停']) })
+      expect((await pause('ops', false, binding.updatedAt.toISOString())).statusCode).toBe(409)
+      const settlement = await settle()
+      expect(settlement.statusCode, settlement.body).toBe(409)
+      expect(settlement.body).toContain('收益付款已暂停')
+      expect(await prisma.walletTransaction.count({ where: { relatedType: 'hosting_order_income', relatedId: order.id } })).toBe(0)
+      const resumed = await pause('admin', false, paused.json().data.updatedAt)
+      expect(resumed.statusCode, resumed.body).toBe(200)
+      expect(resumed.json().data.incomePayoutPaused).toBe(false)
+      expect(await prisma.adminAuditLog.count({ where: { targetId: binding.id, action: { in: ['income_payout.pause', 'income_payout.resume'] }, reason: '核对托管结算' } })).toBe(2)
+      await prisma.order.update({ where: { id: order.id }, data: { status: 'settled_pending_payment', commissionFeeSnapshot: [{ amountCents: 5000, excludeFromCommission: true }, { amountCents: 3000, excludeFromCommission: false }] } })
+      expect((await settle()).statusCode).toBe(409)
+      expect((await review()).json().data).toMatchObject({ rentalFeeBase: 750, blockers: expect.arrayContaining(['订单尚未完成结算']) })
+      await prisma.order.update({ where: { id: order.id }, data: { status: 'completed' } })
+      const payment = await prisma.payment.create({ data: { orderId: order.id, orderNo: order.orderNo, paymentNo: `${order.orderNo}PAY`, paymentMethod: 'balance', amount: 80000, status: 'paid' } })
+      const refund = await prisma.paymentRefund.create({ data: { paymentId: payment.id, paymentNo: payment.paymentNo, orderId: order.id, orderNo: order.orderNo, accountId: order.accountId, refundNo: `${order.orderNo}REFUND`, amount: 2000, reason: '核对实收' } })
+      expect((await settle()).statusCode).toBe(409)
+      expect((await review()).json().data.blockers).toContain('订单退款仍在处理')
+      await prisma.paymentRefund.update({ where: { id: refund.id }, data: { status: 'succeeded' } })
+      expect((await settle()).statusCode).toBe(409)
+      expect((await review()).json().data.blockers).toContain('订单已有退款，请先核对净实收')
+      await prisma.paymentRefund.delete({ where: { id: refund.id } })
+      const alternate = await ensureAlternateCustomer()
+      await prisma.hostingVehicleBinding.update({where:{id:binding.id},data:{accountId:alternate,revenueSharePercent:35}})
+      expect((await review()).json().data).toMatchObject({registeredSharePercent:70,ownerShareAmount:525,canSettle:true})
+      const listByOwner = async (ownerId: string) => (await app.inject({url: '/api/ops/v1/hosting/income-ledger?vehicleId=vehicle_002&accountId=' + ownerId, headers:mobileHeaders})).json().data.incomeRecords
+      expect(await listByOwner(binding.accountId)).toEqual(expect.arrayContaining([expect.objectContaining({id:order.id, accountId:binding.accountId})]))
+      expect(await listByOwner(alternate)).not.toEqual(expect.arrayContaining([expect.objectContaining({id:order.id})]))
+      const results = await Promise.all([settle(), settle(true)])
+      expect(results[0].json().data.accountId).toBe(binding.accountId)
+      expect(results[1].json().data).not.toHaveProperty('accountId')
+      for (const result of results) {
+        expect(result.statusCode, result.body).toBe(200)
+        expect(result.json().data).toMatchObject({ id: order.id, amount: 525 })
+      }
+      expect(await prisma.walletTransaction.count({ where: { relatedType: 'hosting_order_income', relatedId: order.id } })).toBe(1)
+      expect(await prisma.walletFundingLot.count({ where: { sourceType: 'hosting_order_income', sourceId: order.id } })).toBe(1)
+      expect(await prisma.adminAuditLog.count({ where: { targetId: binding.id, action: 'income_payout.settle' } })).toBe(1)
+      expect(await prisma.account.findUnique({ where: { id: binding.accountId }, select: { balance: true } })).toEqual({ balance: ownerBefore.balance + 52500 })
+      expect((await review()).json().data).toMatchObject({ blockers: [], canSettle:false, posted: { amount: 525 } })
+      await prisma.account.update({ where: { id: staff.id }, data: { roles: [] } })
+      expect((await pause('ops', true, resumed.json().data.updatedAt)).statusCode).toBe(403)
+      expect((await review()).statusCode).toBe(403)
+      expect((await settle(true)).statusCode).toBe(403)
+    } finally {
+      await prisma.account.delete({ where: { id: staff.id } })
+      await prisma.walletTransaction.deleteMany({ where: { relatedType: 'hosting_order_income', relatedId: order.id } })
+      await prisma.walletFundingMovement.deleteMany({ where: { relatedType: 'hosting_order_income', relatedId: order.id } })
+      await prisma.walletFundingLot.deleteMany({ where: { sourceType: 'hosting_order_income', sourceId: order.id } })
+      await prisma.account.update({ where: { id: binding.accountId }, data: { balance: ownerBefore.balance } })
+    }
   })
 
   it('creates and updates hosted vehicle contract bindings while keeping owner APIs clean', async () => {
@@ -379,7 +642,7 @@ describe('admin hosting operations contract', () => {
   })
 
   it('lists hosting income ledger across owned vehicles', async () => {
-    await createAdminBinding()
+    await createAdminBindingDirect({vehicleId: 'vehicle_002'})
 
     const now = new Date()
     const todayStart = new Date(now)
@@ -399,24 +662,25 @@ describe('admin hosting operations contract', () => {
       pickupTime: todayStart,
       returnTime: tomorrow
     })
-    await createIncomeOrder({
+    const orderB = await createIncomeOrder({
       orderNo: `${ORDER_NO_PREFIX}${Date.now()}B`,
       vehicleId: 'vehicle_002',
-      status: 'completed',
+      status: 'in_use',
       actualAmount: 80_000,
       pickupTime: monthStart,
       returnTime: monthEnd
     })
-    await createIncomeOrder({
+    const orderC = await createIncomeOrder({
       orderNo: `${ORDER_NO_PREFIX}${Date.now()}C`,
       vehicleId: 'vehicle_002',
-      status: 'completed',
+      status: 'in_use',
       actualAmount: 50_000,
       pickupTime: monthStart,
       returnTime: monthEnd,
       remarks: 'hosting-owner-order:HSUADMINOPS'
     })
 
+    for (const row of [orderB,orderC]) await completeHostingOrder(row.id)
     const response = await app.inject({
       method: 'GET',
       url: `/api/admin/v1/hosting/income-ledger?accountId=${customerId}&vehicleId=vehicle_002&page=1&pageSize=20`,

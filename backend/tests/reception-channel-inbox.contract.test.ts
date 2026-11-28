@@ -24,6 +24,28 @@ beforeAll(async () => {
   customer = await login('13800000000')
 })
 afterAll(async () => { await app?.close() })
+it('微信渠道配置复用版本校验和脱敏响应，撤权后旧凭证无法读取或维护', async () => {
+  const role = { id: 1, code: 'pc_admin', type: 'admin', name: '平台管理员' }
+  const employee = await app.prisma.account.create({ data: { phone: '13900176543', passwordHash: 'disabled', nickname: '渠道配置测试', userType: 'mobile_admin', roles: [role] } })
+  const auth = headers(app.jwt.sign({ sub: employee.id, userType: 'mobile_admin', phone: employee.phone, roles: [role] }))
+  const url = '/api/ops/v1/reception-channels'
+  try {
+    const created = await app.inject({ method: 'POST', url, headers: auth, payload: { channel: 'wechat', appId: randomUUID(), environment: 'test', displayName: '微信渠道测试', mode: 'inbox' } })
+    expect(created.statusCode, created.body).toBe(200)
+    const row = created.json().data
+    const verify = () => app.inject({ method: 'POST', url: `${url}/${row.id}/verify`, headers: auth, payload: { version: row.version } })
+    expect((await verify()).statusCode).toBe(200)
+    expect((await verify()).statusCode).toBe(409)
+    const pc = await app.inject({ url: adminBase, headers: headers(admin) })
+    expect(pc.json().data.items.find((item: { id: string }) => item.id === row.id).verifiedAt).toBeTruthy()
+    expect(pc.body).not.toContain('encryptedAppSecret')
+    await app.prisma.account.update({ where: { id: employee.id }, data: { roles: [] } })
+    expect((await app.inject({ url, headers: auth })).statusCode).toBe(403)
+    expect((await verify()).statusCode).toBe(403)
+  } finally {
+    await app.prisma.account.delete({ where: { id: employee.id } })
+  }
+})
 it.each(['wechat','alipay','douyin'])('routes %s inbox replies to the originating conversation and records verified receipt', async channel => {
   const payload = {channel, appId:randomUUID(), environment:'test', displayName:'接待联调',mode:'inbox'}
   const create = await app.inject({method:'POST',url:adminBase,headers:headers(admin),payload})

@@ -64,6 +64,7 @@
     <el-drawer v-model="detailVisible" size="680px" title="营地资源配置">
       <div v-if="selectedCampsite" class="drawer-body">
         <el-form label-position="top" class="edit-form">
+          <el-form-item label="责任门店"><el-select v-model="resourceForm.responsibleStoreId" filterable placeholder="请选择责任门店"><el-option v-for="store in storeOptions" :key="store.id" :label="store.name" :value="store.id" /></el-select></el-form-item>
           <el-form-item label="起价">
             <el-input-number v-model="resourceForm.minPrice" :min="0" :step="10" />
           </el-form-item>
@@ -104,6 +105,13 @@
 
         <section class="site-types">
           <el-alert type="info" :closable="false" title="图片、日历价库存、资源保存会写入后台审计日志，可在系统审计中按 campsite 模块追踪。" />
+          <h3>新增营位类型</h3>
+          <el-form label-position="top">
+            <el-form-item label="名称"><el-input v-model.trim="newSite.name" /></el-form-item><el-form-item label="描述"><el-input v-model.trim="newSite.description" /></el-form-item>
+            <el-form-item label="面积（平方米）"><el-input-number v-model="newSite.area" :min="1" /></el-form-item><el-form-item label="可住人数"><el-input-number v-model="newSite.capacity" :min="1" :max="50" /></el-form-item>
+            <el-form-item label="价格（元）"><el-input-number v-model="newSite.price" :min="0" /></el-form-item><el-form-item label="库存"><el-input-number v-model="newSite.totalStock" :min="0" /></el-form-item>
+            <el-button :disabled="!canManageResources || creatingSite" @click="addSite">新增营位</el-button>
+          </el-form>
           <h3>图片管理</h3>
           <el-form label-position="top" class="site-type-form">
             <el-form-item label="新增图片地址">
@@ -197,6 +205,7 @@
 
     <el-drawer v-model="createVisible" size="520px" title="新增营地">
       <el-form label-position="top" class="edit-form">
+        <el-form-item label="责任门店"><el-select v-model="createForm.responsibleStoreId" filterable placeholder="请选择责任门店"><el-option v-for="store in storeOptions" :key="store.id" :label="store.name" :value="store.id" /></el-select></el-form-item>
         <el-form-item label="营地名称"><el-input v-model="createForm.name" /></el-form-item>
         <el-form-item label="营地类型"><el-input v-model="createForm.type" placeholder="房车营地" /></el-form-item>
         <el-form-item label="地址"><el-input v-model="createForm.address" /></el-form-item>
@@ -235,6 +244,8 @@ import {
   addAdminCampsiteImage,
   uploadAdminCampsiteImage,
   createAdminCampsite,
+  fetchCampsiteStoreOptions,
+  createCampsiteSiteType,
   deleteAdminCampsiteImage,
   fetchAdminCampsiteDetail,
   fetchAdminCampsiteSiteCalendar,
@@ -284,20 +295,21 @@ const activeCalendarSiteTypeId = ref('')
 const selectedCampsite = ref<AdminCampsiteDetailPayload | null>(null)
 const selectedSiteType = ref<AdminCampsiteSiteTypeRecord | null>(null)
 const resourceForm = ref(createCampsiteResourceForm(null))
-const createForm = ref({ name: '', type: '房车营地', address: '', latitude: 0, longitude: 0, coverImage: '', minPrice: 0, description: '', status: 'inactive' as 'active' | 'inactive' })
+const createForm = ref({ responsibleStoreId: '', name: '', type: '房车营地', address: '', latitude: 0, longitude: 0, coverImage: '', minPrice: 0, description: '', status: 'inactive' as 'active' | 'inactive' })
 const siteTypeForm = ref(createCampsiteSiteTypeForm(null))
 const imageForm = ref(createCampsiteImageForm())
 const calendarForm = ref(createCampsiteCalendarEditorForm([]))
 const canManageResources = authStore.hasPermission('campsite.resources.manage')
 
 function openCreateCampsite() {
-  createForm.value = { name: '', type: '房车营地', address: '', latitude: 0, longitude: 0, coverImage: '', minPrice: 0, description: '', status: 'inactive' }
+  createForm.value = { responsibleStoreId: '', name: '', type: '房车营地', address: '', latitude: 0, longitude: 0, coverImage: '', minPrice: 0, description: '', status: 'inactive' }
   createVisible.value = true
 }
 
 async function saveNewCampsite() {
   if (creatingCampsite.value) return
   const form = createForm.value
+  if (!form.responsibleStoreId) { ElMessage.warning('请选择责任门店'); return }
   if (!form.name.trim() || !form.type.trim() || !form.address.trim() || !form.coverImage.trim() || !form.description.trim()) {
     ElMessage.warning('请填写营地名称、类型、地址、封面和描述')
     return
@@ -574,7 +586,22 @@ async function saveCalendar() {
   }
 }
 
-onMounted(loadResources)
+const emptySite = () => ({ name: '', description: '', area: 1, capacity: 1, price: 0, totalStock: 0 })
+const newSite = ref(emptySite()), creatingSite = ref(false)
+async function addSite() {
+  const campsite = selectedCampsite.value
+  if (!campsite || creatingSite.value) return
+  if (!newSite.value.name || !newSite.value.description) { ElMessage.warning('请填写营位名称和描述'); return }
+  creatingSite.value = true
+  try { await createCampsiteSiteType(campsite.id, newSite.value); newSite.value = emptySite(); await loadDetail(campsite) }
+  catch (cause) { ElMessage.error(cause instanceof Error ? cause.message : '新增营位失败') }
+  finally { creatingSite.value = false }
+}
+const storeOptions = ref<Array<{ id: string; name: string }>>([])
+onMounted(async () => {
+  await loadResources()
+  try { storeOptions.value = await fetchCampsiteStoreOptions() } catch { ElMessage.error('责任门店列表加载失败') }
+})
 </script>
 
 <style scoped>

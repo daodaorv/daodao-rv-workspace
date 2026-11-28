@@ -134,6 +134,30 @@ afterAll(async () => {
 })
 
 describe('admin coupon contract', () => {
+  it('微信平台员工可查看领用明细、办理暂停，撤权后旧凭证失效', async () => {
+    const role = { id: 1, code: 'pc_admin', name: '平台管理员', type: 'admin' }
+    const staff = await prisma.account.create({ data: { nickname: '优惠券测试', phone: '13900272651', passwordHash: 'disabled', userType: 'mobile_admin', roles: [role] } })
+    const headers = { authorization: `Bearer ${app.jwt.sign({ sub: staff.id, phone: staff.phone, userType: 'mobile_admin', roles: [role] })}` }
+    const path = `/api/ops/v1/coupons/${COUPON_ID}`
+    try {
+      const claims = await app.inject({ url: path + '/claims', headers })
+      expect(claims.statusCode, claims.body).toBe(200)
+      expect(claims.json().data.claims).toHaveLength(1)
+      expect(claims.json().data.claims[0].account).not.toHaveProperty('phone')
+      const pause = await app.inject({ method: 'PATCH', url: path + '/status', headers, payload: { status: 'paused', reason: '暂停投放' } })
+      expect(pause.statusCode, pause.body).toBe(200)
+      expect(pause.json().data.previousStatus).toBe('active')
+      const stale = await app.inject({ method: 'PATCH', url: path + '/status', headers, payload: { previousStatus: 'active', status: 'archived' } })
+      expect(stale.statusCode).toBe(409)
+      expect(await prisma.adminAuditLog.count({ where: { targetId: COUPON_ID, actorId: staff.id, action: 'coupon.lifecycle.update' } })).toBe(1)
+      await prisma.account.update({ where: { id: staff.id }, data: { roles: [] } })
+      expect((await app.inject({ url: path + '/claims', headers })).statusCode).toBe(403)
+      expect((await app.inject({ method: 'POST', url: path + '/copy', headers, payload: {} })).statusCode).toBe(403)
+    } finally {
+      await prisma.account.delete({ where: { id: staff.id } })
+    }
+  })
+
   it('lists coupons and exposes stock summaries', async () => {
     const response = await app.inject({
       method: 'GET',
@@ -316,6 +340,7 @@ describe('admin coupon contract', () => {
   })
 
   it('copies a coupon as draft and records an audit log', async () => {
+    await prisma.coupon.update({ where: { id: COUPON_ID }, data: { couponKind: 'daily_rental_day', unit: 'day', quantity: 1 } })
     const copyResponse = await app.inject({
       method: 'POST',
       url: `/api/admin/v1/coupons/${COUPON_ID}/copy`,
@@ -351,6 +376,9 @@ describe('admin coupon contract', () => {
     expect(copiedCoupon).toMatchObject({
       id: payload.data.id,
       name: '房车租赁满300减30（副本）',
+      couponKind: 'daily_rental_day',
+      unit: 'day',
+      quantity: 1,
       status: 'draft',
       claimedCount: 0,
       stock: 50

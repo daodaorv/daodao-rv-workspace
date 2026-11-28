@@ -11,7 +11,7 @@ type UnsafeCampsiteRecord = Partial<Record<keyof AdminCampsiteRecord, unknown>>
 type UnsafeCampsiteBookingRecord = Partial<Record<keyof AdminCampsiteBookingRecord, unknown>>
 type PermissionSet = ReadonlySet<string>
 
-const CAMPSITE_BOOKING_ACTION_CODE = 'campsite.bookings.view'
+const CAMPSITE_BOOKING_ACTION_CODE = 'campsite.bookings.operate'
 
 export function evaluateCampsiteBookingsLoad(state: { loading: boolean }) {
   return {
@@ -122,6 +122,8 @@ export function normalizeCampsiteBookingPayload(
   item: UnsafeCampsiteBookingRecord
 ): AdminCampsiteBookingRecord {
   return {
+    ...(typeof item.canOperate === 'boolean' ? { canOperate: item.canOperate } : {}),
+    ...(Array.isArray(item.refunds) ? { refunds: item.refunds.filter(refund => refund && typeof refund === 'object').map(refund => ({ refundNo: normalizeString(refund.refundNo), status: normalizeString(refund.status), statusText: normalizeString(refund.statusText), amount: normalizeNumber(refund.amount) })) } : {}),
     id: normalizeString(item.id),
     orderNo: normalizeString(item.orderNo),
     status: normalizeString(item.status) as AdminCampsiteBookingStatus,
@@ -223,7 +225,7 @@ export function buildCampsiteRefundCreatePlan(options: {
     return { status: 'busy' } as const
   }
 
-  const forbidden = checkActionPermission(options.permissionSet, CAMPSITE_BOOKING_ACTION_CODE, '暂无营地退款发起权限')
+  const forbidden = checkActionPermission(options.permissionSet, 'campsite.resources.manage', '暂无营地退款发起权限')
   if (forbidden) {
     return forbidden
   }
@@ -264,7 +266,7 @@ export function buildCampsiteRefundReviewPlan(options: {
     return { status: 'busy' } as const
   }
 
-  const forbidden = checkActionPermission(options.permissionSet, CAMPSITE_BOOKING_ACTION_CODE, '暂无营地退款审核权限')
+  const forbidden = checkActionPermission(options.permissionSet, 'campsite.resources.manage', '暂无营地退款审核权限')
   if (forbidden) {
     return forbidden
   }

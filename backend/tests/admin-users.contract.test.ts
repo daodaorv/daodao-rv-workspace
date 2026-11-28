@@ -96,6 +96,40 @@ afterAll(async () => {
 })
 
 describe('admin users contract', () => {
+
+  it('reads customer details only while the mobile employee retains platform permission', async () => {
+    const roles = [{ id: 1, code: 'pc_admin', name: '平台管理员', type: 'admin' }]
+    const staff = await prisma.account.create({ data: {
+      phone: '13900009492', passwordHash: 'unused', nickname: '用户中心验收', userType: 'mobile_admin', roles
+    } })
+    try {
+      const token = app.jwt.sign({ sub: staff.id, phone: staff.phone, userType: 'mobile_admin', roles })
+      const headers = { authorization: 'Bearer ' + token }
+      const list = await app.inject({ method: 'GET', url: '/api/ops/v1/users?keyword=13800000000', headers })
+      expect(list.statusCode).toBe(200)
+      expect(list.json().data.users.map(row => row.id)).toEqual([customerId])
+      const url = '/api/ops/v1/users/' + customerId
+      const details = await app.inject({ method: 'GET', url, headers })
+      expect(details.statusCode).toBe(200)
+      expect(details.json().data).toMatchObject({ id: customerId, phone: '13800000000' })
+      const change = { method: 'PATCH' as const, url: url + '/status', headers, payload: { status: 'frozen', reason: '隔离库账号状态核验' } }
+      expect((await app.inject(change)).statusCode).toBe(200)
+      expect(await prisma.adminAuditLog.count({ where: { targetId: customerId, actorId: staff.id, action: 'users.account.status.update' } })).toBe(1)
+      const relation = { method: 'PATCH' as const, url: url + '/invite-relation', headers, payload: { action: 'rebind', referrerAccountId: inviteReferrerId, reason: '隔离库邀请关系核验' } }
+      expect((await app.inject(relation)).statusCode).toBe(200)
+      expect(await prisma.adminAuditLog.count({ where: { targetId: customerId, actorId: staff.id, action: 'users.invite_relation.update' } })).toBe(1)
+      expect((await app.inject({ ...change, url: '/api/ops/v1/users/' + staff.id + '/status' })).statusCode).toBe(404)
+      await prisma.account.update({ where: { id: staff.id }, data: { roles: [] } })
+      for (const path of ['/api/ops/v1/users', url]) {
+        expect((await app.inject({ method: 'GET', url: path, headers })).statusCode).toBe(403)
+      }
+      expect((await app.inject(change)).statusCode).toBe(403)
+      expect((await app.inject(relation)).statusCode).toBe(403)
+    } finally {
+      await prisma.account.delete({ where: { id: staff.id } })
+    }
+  })
+
   it('requires pc admin authentication for the user list', async () => {
     const response = await app.inject({
       method: 'GET',

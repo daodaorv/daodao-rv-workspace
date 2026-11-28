@@ -1,4 +1,172 @@
+## 2026-11-28 托管终止后的已完成收益
+
+- 托管订单在完成事务内记录 HostingOrderCompletionSnapshot.capturedAt、车主和分成比例。绑定终止事务记录 HostingVehicleBinding.terminatedAt 并暂停付款。
+- 结算核对比较两个时间点。完成快照早于或等于终止时间的订单仍可按快照向原车主钱包入账，终止后不再形成新的收益。缺少快照或快照晚于终止时间时拒绝入账。
+- 合作车辆现场服务继续关闭，企业主单签署、授信、保证金和子单调配本阶段不新增，供应商应付入口在 PC 与微信暂时关闭。
+
 # 跨端契约现状
+
+### 门店租赁订单来源筛选
+
+`GET /api/ops/v1/rental-orders` 接受可选的 `rentalSource`，与 PC 租赁订单查询共用条件。`ordinary` 为普通租赁，`special-offer` 包含全部特惠订单，`special-offer-return-exception` 从特惠订单中筛出已有错店还车记录、已按逾期结算或使用中已超过约定还车时间的订单。省略参数时查询所有来源。查询结果和分页总数均受当前门店、职责、日期、状态和关键词限制。
+
+### 微信社区运营
+
+`/api/ops/v1/community/topics` 支持 GET 筛选、POST 创建以及 PATCH `/:id` 更新；`/api/ops/v1/community/recommendations` 支持 GET 分页与筛选、POST 创建、PATCH `/:id` 编辑和 DELETE `/:id` 删除。推荐起止时间以 ISO UTC 传输。两端操作同一组话题、推荐、帖子精选标记和审计记录。服务端对微信各请求读取在职平台员工的当前 `community.operations.manage` 权限。
+
+### 托管成本事先授权
+
+车主在小程序托管车辆详情设置可扣款的费用类型、累计额度与有效期，并以本人支付密码确认。授权可以早于成本单。客户在 `/api/v1/hosting/vehicles/:id/cost-authorizations` 使用 GET 查询授权、POST 创建授权；同一申请编号重试返回原凭证。POST 到该路径下的 `/:grantId/revoke` 可撤销未用额度。客户在 `GET /api/v1/hosting/cost-charges` 查询本人的成本单及收款结果。
+
+PC 和微信平台财务分别使用 `/api/admin` 与 `/api/ops` 下的 `/v1/hosting/cost-charges` 查询，确认后向该列表下的 `/:id/pay-wallet` 提交空请求体。权限为 `finance.hosting_cost.collect`。服务端核对有效授权的车主、车辆绑定、费用类型和剩余额度，同一事务扣减授权额度、写钱包流水、标记收款并审计授权凭证和操作人。多张成本单共享同一累计额度。重复确认已收款单返回原结果。
+
+### 平台员工内容管理
+
+微信管理端使用 `/api/ops/v1` 下的帮助中心、社区帖子、评论、举报与评价接口。帮助文章和分类与 PC 共用处理逻辑，协议版本只读。后端读取当前员工账号的启用状态、平台角色和对应动作权限。内容发布和审核结果沿用已有数据表。
+
+## 微信平台通知中心
+
+`/api/ops/v1/notifications` 下的模板、预览、消息分页、测试发送、发送与失败重试接口复用 PC 处理函数。服务端逐次校验启用的员工账号、平台角色及 `notifications.manage`。重试依据失败状态与原更新时间进行条件更新，冲突返回 409。
+
+## 微信旅游产品与订单
+
+微信员工端 `/api/ops/v1/tours` 提供产品列表、创建、详情、资料维护、相册、团期调整与日历读写，复用 PC 租旅管理服务。平台角色须具有 `tour.resources.manage`。创建时的公开封面候选另需 `content.page_decoration.manage`。订单列表 `/api/ops/v1/tours/bookings` 需要 `tour.bookings.view`，推进成团、出发、完成另需 `tour.resources.manage`。后端按请求核对启用账号及当前角色，按所属团期与原状态推进订单并记录实际操作人。
+
+## 微信优惠券中心
+
+`/api/ops/v1/coupons` 复用 PC 模板列表、详情、运营统计、试算、新建、复制及状态变更。新增 `GET /:id/claims` 分页返回领用昵称、时间、使用状态和剩余数量。微信各请求实时校验启用的平台员工账号；查询要求 `coupon.templates.view`，写入要求 `coupon.templates.manage`。PC 新建和复制同步使用管理权限。状态写入支持 `previousStatus`，状态冲突或流程不允许时返回 409。成功的状态变更与审计在同一事务内保存。复制保留抵扣类型、单位与数量。
+
+## 微信会员目录
+
+`GET /api/ops/v1/membership/packages` 和 `GET /api/ops/v1/membership/benefits` 复用 PC 目录查询。后端按请求核对启用的微信员工账号、平台角色及 `membership.view` 权限。两接口接受 `keyword` 和 `status`，权益接口另接受 `type`。套餐和权益各自的 `POST`、`PATCH` 使用对应管理权限。员工端会员订单、退款、成长值流水、会员持有权益及其办理接口沿用 PC 路径后缀和业务服务。员工必须具有平台角色，各动作按当前权限逐次校验。微信平台员工可凭 `membership.refunds.create`、`membership.refunds.review` 申请或审核退款。申请及列表金额使用元，渠道内部以分结算。余额退款按已核验支出与原资金批次回账；无扣款凭证的历史订单无法批准。权益办理携带目标账号、原版本号及幂等键。
+
+## 微信接待渠道设置
+
+`/api/ops/v1/reception-channels` 对平台员工开放。查看应用、编辑与验证、启停分别使用 `content.reception_channels.view`、`.edit`、`.activate`。写入沿用 PC 版本校验和审计；已保存的密钥仅返回配置状态。登记真机收件须提供该应用已受理回复的消息编号。
+
+## 微信车辆资料与租车须知
+
+员工车辆详情 `/api/ops/v1/vehicles/:id` 下的 `registration`、`specification`、`basic-profile`、`description`、`gallery` 按授权门店处理登记资料、独立规格、基本资料、图文与图片。写入带原版本或原值。车牌冲突、来源绑定和修改授权由后端校验。微信租车须知 `/api/ops/v1/rules/rental` 对普通租车和特惠租车复用 PC 保存和附件处理；员工查询、保存及上传均重新核对 `content.rental_rules`。
+
+## 微信城市门店
+
+`GET /api/ops/v1/stores` 接受与 PC 相同的城市、关键词、启停状态及分页参数。有 `stores.view` 的门店员工可查看所属门店，已绑定组织的员工还须匹配门店所在城市。平台员工可查询全平台门店。`PATCH /api/ops/v1/stores/:id/status` 提交 `previousStatus`、`status` 与 `reason`。成功后更新门店并写入操作日志，重复或并发办理返回 409。
+
+门店列表的每条记录包含最近 20 条门店操作记录。门店员工可在授权范围内通过 `PATCH /api/ops/v1/stores/:id/profile` 修改资料、服务范围和已有图片排序，通过 `PATCH /api/ops/v1/stores/:id/configuration` 修改接待容量、服务能力、通知接收人及默认执行人，并可使用 `POST /api/ops/v1/stores/:id/images/upload` 上传门店图片。平台员工通过 `/api/ops/v1/stores/cities` 管理城市，通过 `POST /api/ops/v1/stores` 新建门店。资料与配置保存均要求原版本时间和修改原因。
+
+## 微信订单售后队列
+
+`GET /api/ops/v1/orders/renewals` 与 `GET /api/ops/v1/orders/incidents` 需要在职员工、有效门店绑定和 `orders.aftersale.view`，已配置的组织须匹配门店所在城市。续租只查询本店取车订单，异常查询本店取车或还车订单。两者支持状态与分页，异常另支持类型。响应提供跳转订单所需的编号和售后摘要，客户联系方式、现场地址和附件不进入队列响应。原办理动作继续使用各自的门店和动作权限。
+
+## 微信托管购车审核
+
+`GET /api/ops/v1/hosting/purchase-applications` 按待审核、已通过或已驳回状态分页。`POST /api/ops/v1/hosting/purchase-applications/:id/review` 接受 `action` 与选填的 `remark`。两端共用申请数据和审核事务，事务锁定该申请后检查当前状态并登记审核人，重复办理返回 409。微信逐次检查员工是否在职并具有平台角色和 `hosting.purchase.review`。
+
+## 微信自有车托管审核
+
+`GET /api/ops/v1/hosting/owner-car-applications` 支持按申请状态分页。`POST /api/ops/v1/hosting/owner-car-applications/:id/review` 接受 `approve` 或 `reject` 及选填备注。后端逐次校验有效的平台员工与 `hosting.owner_car.review`。PC 与微信共用申请行锁和审核事务，状态变更、审核人、审计和通过后生成的现场核验任务一并提交。重复办理返回 409，附件未就绪时提交通过也返回 409。审核页使用 `GET /api/v1/media-assets/:id/content` 预览驾驶证、车辆照片、归档合同和签名。附件须与当前申请字段及私有对象路径一致，归档合同和签名同时核对已完成的核验任务。响应禁止缓存。
+
+自有车核验指派使用 `/api/ops/v1/hosting/owner-car-applications/:applicationId/verification-task/:id` 下的 `GET /assignees` 和 `PUT /assign`。平台员工须同时具有审核与 `fulfillment.dispatch` 权限。候选为现行 PC 规则下的在职移动员工。提交携带候选查询返回的 `updatedAt` 作为 `expectedUpdatedAt`，可选 `dueAt` 须含时区偏移。任务须属于该申请并处于开放状态。两端共用条件更新和指派日志，旧版本返回 409。指派只更新人员与期限，现场接单状态由受派人办理。
+
+## 微信系统账号与角色权限
+
+微信员工接口位于 `/api/ops/v1/system`。平台员工凭 `system.accounts.manage` 查询账号、查询账号权限来源、邀请员工、重置密码、修改状态与分配角色。`GET /account-role-options` 提供允许邀请的目标端及可分配角色。`system.roles.manage` 独立控制角色列表及角色权限更新。两端共用账号与角色处理函数。员工端逐次校验当前账号状态和角色权限，写入记录操作者与原因。
+
+## 微信平台审计日志
+
+`GET /api/ops/v1/system/audit-logs` 与 `/export` 共用 PC 查询、脱敏和导出审计逻辑。员工须使用启用的微信员工账号，具有平台角色和 `system.audit.view`。筛选支持模块、动作、操作人、目标类型、目标编号与日期范围。微信导出按钮按当前筛选请求最多 1000 条，生成 CSV 后由员工选择接收位置。
+
+## 微信员工车辆保险、年检与维保资料
+
+车辆入库可使用 `/api/v1/media-upload-sessions` 创建 `vehicles` 域的公开 `detail` 或 `video` 草稿，创建时省略实体，保存时随 `richContent` 提交 `mediaUploadSessionIds`。员工创建会话和上传文件均须具有当前车辆管理权限。已入库车辆通过 `POST /api/ops/v1/vehicles/:id/assets/upload?purpose=cover` 或 `purpose=gallery` 上传公开照片。服务端在保存时再次核对车辆归属。详情单独返回 `image`、`images` 和 `richContent`，列表保留摘要。
+
+员工可通过 `GET /api/ops/v1/vehicles/intake-stores` 选择有权入库的门店，包括尚无车辆的门店。`GET /api/ops/v1/vehicles/intake-source-owners` 根据 `type`、`keyword`、`page` 查询来源方。托管使用完整手机号，代理商和合作商按名称或编号检索。`POST /api/ops/v1/vehicles` 使用 PC 入库请求结构，返回 `id`、`storeId` 和 `status`。服务端核对门店归属，按启用的品牌型号继承规格，并在保存车辆的事务中绑定来源方和登记审计。
+
+`POST /api/ops/v1/vehicles/:id/retire` 在 PC 的 `retireType`、`reason`、`description`、`occurredAt`、`assetIds` 之外要求 `previousStatus`。暂停下线使用 `offline`，正式退役使用 `retired`。车辆状态、运营记录、附件绑定和审计一并提交。原状态有变或已经办结返回 409，超出车辆范围返回 404。
+
+`PATCH /api/ops/v1/vehicles/:id/compliance` 接受 `previous` 与 `changes`，两者须包含相同的非空字段集合。可修改 `insuranceStatus`（`insured`、`uninsured`）、`insuranceExpireAt`、`inspectionExpireAt`、`nextMaintenanceAt`。日期格式为 YYYY-MM-DD，显式传 null 清空。车辆超出管理范围返回 404，所改字段原值发生变化返回 409。成功返回车辆 id 并写入档案审计。
+
+## 2026-11-26 微信车辆运营记录
+
+员工可通过 PATCH `/api/ops/v1/vehicles/:id/status` 调整车辆状态。提交原状态、目标状态及可选原因；车辆行锁内检查归属与原状态，变更与审计同时提交。员工从车辆档案进入维保与运营记录，使用 GET、POST `/api/ops/v1/vehicles/:id/operation-records` 分页或登记。费用按元提交，按分存储。POST `/api/ops/v1/vehicles/:id/operation-assets/upload` 接收私有附件，登记时核对上传人、车辆和 OSS 用途。门店员工的查询、上传和登记均检查当前车辆归属。已绑定照片和视频经 GET `/api/v1/media-assets/:id/content` 读取；服务端同时核对附件引用、车辆私有路径和最新门店权限。
+
+## 2026-11-26 微信车辆调拨
+
+员工端 GET、POST `/api/ops/v1/vehicles/:id/transfers` 支持车辆调拨查询及登记。车辆管理员只能办理当前范围内的车辆。门店查看本店参与的记录，登记须提交页面显示的调出门店；服务端锁定车辆行，在同一事务内变更门店、写入调拨记录与审计。计划时间仅作记录，登记成功即生效。
+
+## 2026-11-26 微信车辆人工锁定
+
+员工车辆档案支持 GET、POST `/api/ops/v1/vehicles/:id/locks` 和 PATCH `/api/ops/v1/vehicles/:id/locks/:lockId/release`。服务端逐次检查车辆管理权限和门店组织范围，在车辆行锁内检查重叠时段并记录审计。列表仅返回尚未过期的人工锁定，释放按人工记录及车辆编号匹配。
+
+## 2026-11-26 微信品牌库
+
+员工端使用 `/api/ops/v1/brand-models`，列表按品牌或型号关键字、车型分页，并返回当前账号的 `canManage`。写入复用 PC 品牌资料、引用检查和媒体关联逻辑，服务端逐次核对平台范围和车辆管理权限。表格导入可通过 `filename` 查询参数传入微信所选文件的原名，按行返回新增、更新数量与错误。
+
+## 2026-11-26 微信车辆使用日历
+
+- `GET /api/ops/v1/vehicles/inventory-calendar` 使用员工车辆档案相同的 `vehicles.manage` 权限和当前归属门店范围。请求传 `startDate`、`endDate`，含首尾最多 62 天；可按 `cityId`、`storeId` 缩小结果。
+- `summary` 提供车日统计及利用率，`days` 提供各日状态数量，`vehicles[].days` 提供每辆车逐日的状态和来源。日历复用 PC 对订单、锁定、调拨、维修及车辆本身状态的计算。微信仅展示办理日历所需字段，联系人和订单财务明细仍通过原业务入口查询。
+
+## 2026-11-26 微信员工车辆档案查询
+
+- 在职员工凭 `vehicles.manage` 通过 `GET /api/ops/v1/vehicles` 查询车辆，通过 `GET /api/ops/v1/vehicles/:id` 打开档案。列表和详情按当前车辆归属限定门店，设置了组织的门店员工同时受组织约束。车辆调走后，旧门店再次打开详情返回 404。门店范围的账号未绑定门店时返回 403。
+- 列表支持关键字、车辆状态、业务形态、门店、城市和分页，返回 `vehicles` 和 `pagination`。档案展示车辆基本参数、归属、保险、年检和保养日期。车主联系方式及关联订单的客户资料仍由各自业务入口授权。
+
+## 2026-11-26 增值费用配置维护
+
+- PC 和微信费用列表返回当前 `scopeType`、`storeId`、费用权限 `permissions` 以及每条记录可执行的 `actions`。服务端对每次操作重新校验权限、当前范围和版本。门店人员仅可维护独属于本店的收费配置，创建和编辑时同样检查提交的目标范围。
+- 微信使用 `/api/ops/v1/value-fees` 新建费用，使用 `/:id` 读取详情、编辑及删除，使用 `/:id/enable` 和 `/:id/disable` 启停。启用使用 `value-fees.update` 权限。读取最新配置后须重新确认编辑，数据库沿用现有费用、版本和审计记录。
+
+## 2026-11-26 员工工作台节点查询
+
+- `GET /api/ops/v1/tasks?view=workbench` 接受 `taskType` 条件，用于查询交车、收车或待处理异常。服务端先限定员工可见任务、业务日期和办理状态，再按节点统计和分页。本店订单列表的 `handoffs` 同时返回状态编码和中文 `statusName`。
+
+## 2026-11-26 微信订单车牌补录
+
+- 订单详情返回 `vehicle.id` 和 `canRegisterVehiclePlate`。绑定取车门店、具有 `orders.decision.review` 的在职员工可在交车前通过 `PATCH /api/ops/v1/rental-orders/:id/vehicle-license-plate` 提交 `vehicleId` 和 `licensePlate`。服务端重新核对订单状态、当前车辆及其所属门店。重复提交同一车牌返回原结果，换车或车牌占用返回 409。
+
+## 2026-11-26 企业租赁员工查询
+
+- 在职且已绑定门店的微信管理员可通过 `GET /api/ops/v1/enterprise-master-orders` 和 `GET /api/ops/v1/enterprise-master-orders/:id` 读取企业主单基本信息及本店相关子单。子单以关联租赁订单的取还车门店为准，无关联订单时使用企业预约的取还门店。无关主单详情返回 404。
+- 平台微信主单列表和详情使用 `GET /api/ops/v1/enterprise-bookings/master-orders` 和 `GET /api/ops/v1/enterprise-bookings/master-orders/:id`，实时核验平台身份及 `enterprise.bookings.manage`。按主订单号前缀查询，列表返回应收、已收和共享保证金总额（`actualAmount`、`paidAmount`、`guaranteeAmount`），详情返回子单、保证金及最近十条发票记录的字段白名单，金额以分计。PC 既有主单列表和详情读取使用相同动作权限。
+- 微信商城车源管理复用 `/api/ops/v1/mall/listings` 及其 `status`、`revisions/:revisionId/review`、`publish` 动作。双端按原车源权限和门店范围校验，待审展示版本的管理列表补充 `quote` 的版本、金额、定金及有效期。当前对外发布内容继续使用已发布版本。
+- 微信平台销售交易提供 `GET /api/ops/v1/sales-orders`、`GET /api/ops/v1/sales-orders/:id` 及 `POST` 的 `:id/status`、`:id/reserve` 动作，实时校验平台员工及 PC 已用的 `finance.view`。读取及状态响应使用字段白名单，金额以分计。微信状态办理传 `expectedUpdatedAt`，由同一事务复核订单版本并写审计。PC 与微信共享锁车事务。
+- 微信平台销售建单使用 `POST /api/ops/v1/sales-orders`，按完整手机号通过 `POST /api/ops/v1/sales-orders/buyer` 核对在用客户，并用 `GET /api/ops/v1/sales-orders/options` 搜索已发布车源、实车或在用车型。上架成交锁定车源并按当前报价版本校验金额和资源关系。`POST /api/ops/v1/sales-orders/:id/vehicle` 仅允许为在办预售关联匹配车型的交付车辆，和 PC 共用事务。重复关联同一车辆返回同一结果。建单和车辆关联均写审计。
+- 销售收退款登记使用 `POST /api/ops/v1/sales-orders/:id/payment` 和 `:id/refund`，核验平台员工及 `finance.view`。沿用 PC 的已发生渠道流水号、金额分值、实收余额、寄售结算和分润处理规则。两端按订单、事件类型与流水号去重，重复流水返回 409。`GET :id/financial-events` 分页展示收退款流水号、类型、金额及登记时间，财务证据原文及账户标识不在微信响应中。登记仅写内部销售账务。
+- 微信平台过户和交付复用 `POST /api/ops/v1/sales-orders/:id/transfer-evidence/upload`、`:id/transfer-evidence`、`:id/delivery` 及 `:id/complete`。过户文件必须由当前员工上传且具有该订单的私有过户引用。现场交付凭证须关联受派任务，完成时按原门店、受派人、状态和版本条件更新。两端平台交付依序锁定寄售委托和订单，与退款锁顺序一致。供应商应付沿用共享销售完成事务。
+- 列表接受 `page`、`pageSize`，默认每页 20 条，最大 50 条，返回 `items`、`page`、`pageSize` 和 `total`。列表和详情的子单均返回 `canFulfill: false`。实际完成操作须待还车门店内的员工授权规则确认。
+
+## 2026-11-26 员工交接通知
+
+- 工作台取最近 5 条。员工通过 `GET /api/ops/v1/handoff-notifications` 查询历史，按创建时间、通知 ID 倒序排列。两处均按员工当前绑定门店筛选已发送的异地交车通知。未绑定门店返回空列表。
+- `page` 从 1 开始，`pageSize` 默认 20、最大 50。返回 `items` 和 `pagination`（`current`、`pageSize`、`total`、`pages`）。页面通过通知的 `metadata.orderId` 打开订单，详情接口另行校验当前门店的访问范围。
+
+## 2026-11-24 特惠租车
+
+- PC 套餐配置使用 `returnStoreIds`，公开详情返回 `returnStores`。报价和下单使用所选的 `returnStoreId`，订单保存实际门店、`specialOfferId` 及成交快照。公共订单仍走租赁支付与履约，返回 `isSpecialOffer` 和适用的 `specialOfferReturnSettlement`。
+- PC 订单可按 `rentalSource` 筛选特惠和还车异常。错还登记和调拨完成分别通过 `POST /api/admin/v1/orders/:id/special-offer/wrong-return` 和 `POST /api/admin/v1/orders/:id/special-offer/transfer-complete` 办理，费用仍由原订单补款流程收取。
+- 套餐、取消、原路线费用和错还费用的计算边界见 `docs/modules/rental/特惠租车业务规则.md`。
+
+## 2026-11-24 租赁换车结算与车牌补录
+
+- PC 订单详情读取 `vehicle.licensePlate`。取车门店可在交车前通过 `PATCH /api/admin/v1/orders/:id/vehicle-license-plate` 为当前交付车辆补录缺失车牌。
+- `POST /api/admin/v1/orders/:id/fulfillment-vehicle/quote` 接收 `vehicleId`，返回原租金、新租金、沿用费用、优惠、原应付、新应付、待补或待退金额及 `quoteVersion`。随后 `PUT /api/admin/v1/orders/:id/fulfillment-vehicle` 携带报价版本确认。确认时重验库存和金额，保留原支付流水，双店订单读取同一车辆及订单价格版本。
+- 高价车差额在客户原订单收银台支付，支持全额余额或对应小程序的平台支付。低价车使用匹配原支付单的退款记录，财务按原渠道确认处理；差额退款处理中可交车。交车校验差额到账、已登记车牌及当前车辆和应付对应的租赁合同。
+
+## 2026-11-24 租赁订单按门店办理
+
+- 订单详情仍只返回脱敏手机号。具备 `orders.contact.call` 的取车或还车门店员工可在办理中的订单通过 `GET /api/ops/v1/rental-orders/:id/customer-contact` 获取拨号号码。接口重新校验员工状态、门店、动作权限及订单状态，响应禁止缓存。
+
+- 新版微信管理端的订单列表支持 `status`、`storeRole`、`pickupDate`、`returnDate`、`keyword`。日期以北京时间自然日计算。关键词匹配订单号和车牌，恰为四位数字时也匹配客户联系号码后四位。搜索、筛选及分页均受本店订单范围约束。
+- `GET /api/ops/v1/rental-orders/:id` 按取车或还车门店范围返回订单及交接摘要，联系电话仅返回 `contactPhoneMasked`。交接项的 `canOpen` 表示当前门店可打开该节点详情。取车门店打开交车节点，还车门店打开收车节点，两店仍可查看两个节点的状态。其他门店订单返回 404。异地交车通知使用 `metadata.orderId` 跳转该详情。
+- 微信订单详情对取车门店授权员工返回续租摘要 `renewals` 和操作标志 `canReviewRenewals`。`POST /api/ops/v1/orders/renewals/:id/review` 校验取车门店与 `orders.aftersale.renewals.review` 后复用 PC 审批事务。PC 门店角色的续租列表和审核也按取车门店限定，平台角色继续使用现有平台范围。
+- 微信异常金额方案通过 `POST /api/ops/v1/orders/incidents/:id/resolution` 建立，经 `PATCH /api/ops/v1/orders/incidents/resolutions/:id/status` 确认和结算。服务端校验取车门店及 `orders.aftersale.resolutions.manage`，复用 PC 金额上限、保证金抵扣、补款和审计。含赔付的方案通过 PC 完成结算。
+- 微信平台退款入口使用 `/api/ops/v1/finance/refunds`，并通过 `GET .../capabilities` 获取查看、创建和审核能力及二次确认文字。创建、审核及查询渠道分别复用 PC 退款处理和既有动作权限，门店账号无权办理。退款列表及动作响应仅返回办理需要的退款摘要。
+
+- 租赁订单以同一订单号和记录向取车门店及还车门店展示。两店从下单起均可查看取还门店、预计时间、订单状态和实际交接进度。移动管理端通过 `GET /api/ops/v1/rental-orders?page=1&pageSize=20` 读取本店租赁订单。订单项的 `storeRole` 为 `pickup`、`return` 或 `both`，`handoffs[]` 包含取还车记录的当前状态和完成时间。
+- 取车门店负责库存确认和交车，还车门店负责收车。移动端员工归属从后端账号读取。取还车现场记录按节点门店授权，待办理记录可直接开始，实际操作账号随现有验收及状态记录保存。
+- 异地订单实际完成交车后生成站内通知。还车门店员工在移动工作台读取 `GET /api/ops/v1/workbench` 的 `notifications[]`。通知时机与订单可见时间分开。库存、支付、合同、验收及收车前的订单状态校验继续独立执行。
+- 有权限的取车门店人员仍可通过 `PUT /api/admin/v1/orders/:id/fulfillment-vehicle` 更新待取车订单的执行车辆，提交 `vehicleId` 和可选的 `reason`，沿用库存锁校验。
 
 ## 2026-11-23 支付密码设置状态
 
@@ -96,6 +264,7 @@
 - 车辆来源继续由 `Vehicle.sourceType/sourceOwnerId` 表达：合作商、代理商、托管车主均可作为车辆来源主体；不增加产权方概念，代理商可以供车或经营平台分配车辆。平台统一录入车辆，合作方不自主新增车辆；跨城市、跨门店经营不自动改变来源，需保留调拨/关系历史。
 - 车辆来源绑定的 `relationRole` 统一为 `vehicle_source`；代理商使用独立 `agency` 身份，代理商供车须同时具备有效 `agency` 与 `vehicle_source`，候选及保存均使用全部满足校验。`distributor` 只表示分销渠道，不能替代代理商或车辆来源资格。合作商供车仍要求有效 `vehicle_source`；托管来源绑定有效车主账号，不新增产权方。
 - 车辆来源唯一权威为 `Vehicle.sourceType/sourceOwnerId`。通用合作资源接口禁止新增或停用车辆 `vehicle_source` 关系，统一从车辆库变更并同步关系；新订单来源归因须与权威字段匹配、主体和所有所需身份有效，遗留错误关系不能额外获得来源分润。停用主体/身份不改写既有订单快照。
+- PC 与微信车辆档案约束托管来源变更。车主须为在用客户。存在未终止托管绑定时，改用其他来源或车主返回 409，应先在托管台账办理。选择相同车主可同步车牌，并保留合同、运营与付款状态。档案动作不能恢复已终止的历史绑定。档案与来源更新同一事务保存。
 - 来源分成条款由 `PATCH /api/admin/v1/cooperation/partners/:id/resources/:bindingId/source-terms` 维护，需平台范围及合作档案管理权限；请求仅含 `basisPoints`（0–10000 或 null）、`effectiveFrom/effectiveTo`（带时区 ISO 时间或 null）、2–200 字 `reason`。仅更新当前权威来源对应的有效既有关系，车辆行锁后重新核验来源和资格，不允许新建、换绑或通过请求改写资源主体；与车辆来源变更竞争后不匹配返回 409。条款与变更前后审计同事务保存，不重算既有订单收益。
 - 来源、经营分配和渠道推广是独立关系；代理商自供车记录为 `agency + 来源主体ID`，代理商经营平台分配车不改变原来源。平台通过 `POST /api/admin/v1/cooperation/vehicle-operating-assignments` 首次分配，通过 `POST /api/admin/v1/cooperation/vehicle-operating-assignments/:id/transfer` 显式转配，通过 `POST /api/admin/v1/cooperation/vehicle-operating-assignments/:id/end` 收回；同一车辆同一时刻最多一个有效经营分配，分配变更保留历史，且不改写 `Vehicle.sourceType/sourceOwnerId`。合作方账号通过 `GET /api/v1/cooperation/my-vehicles` 只读查看自己作为来源方或经营方的车辆，不能录入、修改或分配车辆。经营方需同时具备有效 `agency` 与 `operator` 身份；经营分配归因使用 `relationRole=operator`，订单结算可与 `vehicle_source`、`distributor` 同单生成独立分录并分别快照，不把所有分销主体批量迁为代理商。门店代理身份仍有另一批 `distributor` 契约，需明确交接同步，不能宣称身份全域迁移已完成。
 - 平台经营分配查询接口为 `GET /api/admin/v1/cooperation/vehicle-operating-assignments`，仅需 `cooperation.partners.manage`，支持 `status`、`vehicleId`、`partnerId` 和分页；平台 PC 页面支持按车辆名称/车牌、代理商名称/编号搜索，候选请求遵守车辆列表分页上限。合作方本人工作台仍只使用 `cooperation.vehicles.self`。
@@ -557,7 +726,7 @@ PC与现场 `POST {prefix}/v1/cooperation/parking-services/:id/movements` 严格
 - 申请创建时后端只从上架套餐读取周期和整价，写入 `StaticParkingApplication.months/totalFee`；客户端附带的金额或周期不参与计价。已有申请以 `totalFee` 为成交快照，调价不回写；已有支付金额也不重算。
 - `POST /api/v1/hosting/static-parking/:id/renew` 需本人已审核且已支付的申请、有效 `idempotency-key`，请求周期只允许 1/3/12，`confirmedAmount` 为用户确认的正整数分，`method` 为 `balance/wechat/alipay`（省略时默认余额）。新续费按原申请套餐的场地、车型和请求周期查找当前 `active=true` 且 `packageFee>0` 的套餐，仅在 `confirmedAmount` 与当前整价一致时写入 `StaticParkingRenewal.amount`；调价、缺失或下架返回 409，且不创建续费、不扣余额、不创建支付单。余额路径同事务扣款并记已支付，渠道路径以同一冻结金额创建待支付续费及支付单；同一幂等键的重放沿用原续费金额，确认金额不一致返回 409。旧续费的 `amount` 保留，不用新价格回算。
 - 上述续费状态包括 `APPROVED`（审核付款后尚未入场）和 `ACTIVE`（已入场）。入场前已付续费计入首次入场期限；入场后余额或渠道付款成功时延长 `endAt/nextRenewalAt`，按 UTC 截月底加月，重复回调不重复延长。原申请首次付款仍限定 `APPROVED`。
-- 小程序依据公开上架套餐筛选同场地、同车型的可续费周期，确认前重新读取价格；前端展示与阻断不替代后端最终计价。移动管理端不维护价格。静态停放专项隔离库合同测试已通过；跨端完整 HTTP、HBuilderX/真机和真实支付仍按各自边界单独记录。
+- 小程序依据公开上架套餐筛选同场地、同车型的可续费周期，确认前重新读取价格，后端执行最终计价。微信移动管理端的静态停放管理对具备 `hosting.operations.manage` 的平台员工开放，复用 PC 的套餐、申请、交付资料、门店场地、指派及退款审核规则。交付、申请审核和指派要求微信提交当前 `expectedUpdatedAt`。微信退款还需 `finance.refunds.review` 及文字二次确认。退款只允许 `static_parking` 和 `static_parking_renewal`。现场验车与记录继续按受派员工及门店限制。
 - “我的停放申请”使用现有分页查询，前端每页请求 20 条并提供加载更多；旧申请须能通过后续页展示、支付或续费，不把默认第一页视为完整列表。
 - PC 管理端 `GET/POST /api/admin/v1/hosting/static-parking/plans` 查询、创建、修改和上下架套餐，要求 `hosting.operations.manage`。
 - 小程序 `GET /api/v1/hosting/static-parking/plans` 仅返回上架且价格有效的套餐；申请提交 `planId`，服务端固定 `months/totalFee`，不接受客户端计价。
@@ -854,6 +1023,7 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
 本轮继续围绕移动管理端现场执行职责收口，先补齐可自动验证的证据结构和后端合同边界：
 
 - 移动端取车、还车和托管核验任务在完成时统一构造 `mobile_onsite_inspection` 类型 `completionResult`，将照片、签名、定位、扫码、离线草稿和现场异常上报归入同一 payload。
+- 微信现场上报 `POST /api/ops/v1/orders/incidents` 可带 `requestId`。同一员工对同一订单重复提交相同请求，返回已有异常单。同一编号提交不同内容返回 409。服务端每次校验门店办理权限。异常单、状态日志和审计在一个事务提交，证据继续关联返回的异常单 ID。
 - `mobile-admin/utils/task-action-logic.mjs` 负责从页面输入归一化 `attachments`、`metrics.signature`、`metrics.location`、`metrics.scan`、`metrics.offlineDraft` 和 `issueReports`，并对照片 URL 做去重。
 - `mobile-admin/utils/api-logic.mjs` 在提交 `/api/ops/v1/tasks/:id/status` 前保留并清洗 `metrics` 与 `issueReports`，避免端侧证据在 API 边界被丢弃。
 - `mobile-admin/pages/tasks/index.vue` 已补现场完成表单字段，可录入签收人、签名图、定位、扫码来源、离线草稿和异常照片 URL；后续真机阶段再接入原生拍照水印、扫码、定位和离线队列能力。
@@ -1362,6 +1532,13 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
 - `assetRiskRecords[]` 基于合同编号、合同文件、签名资产、合同到期日、保险状态/保险到期日和下次维保时间生成只读提示；提示不改变车辆、订单、托管绑定、合同或履约状态。
 - 收益字段继续复用托管收益台账的真实订单口径，排除待支付、取消、删除和 `hosting-self-use:` 自用备注订单，金额对外仍为元。
 - PC 管理端“托管运营台账”页顶部展示资产运营摘要和风险提示条，并继续保留车辆绑定、合同、收益、维保和运营状态操作。
+- 2026-11-27 微信托管运营台账使用 `GET /api/ops/v1/hosting/vehicle-bindings` 和 `GET /api/ops/v1/hosting/income-ledger`，逐次验证平台员工 `hosting.operations.manage`。查询复用 PC 的风险、收益、筛选和分页计算。微信响应省略完整手机号、合同原件及签名地址，车辆搜索也排除手机号。此条契约覆盖查询，绑定维护及划款另行办理接入。
+- 托管逐单收益的 PC 和微信接口分别使用 `/api/admin/v1/hosting/income-ledger/:orderId` 与 `/api/ops/v1/hosting/income-ledger/:orderId`。`GET /settlement-review` 返回订单完成时记录的分成比例和完成时间、可分成费用、车主应得金额、阻止原因及既有入账结果。`POST /settle` 根据服务端订单和合同快照入账，重复办理返回既有结果。两端都校验 `hosting.operations.manage`，微信入账结果省略车主账号 ID。
+- 合同快照在租赁订单完成事务中记录车主和比例。历史订单缺少快照或合同无法唯一确定时，保留核对结果并阻止入账。原绑定的暂停付款状态、未结异常费用及退款也参与入账复核。资金流水、钱包入账和审计在同一事务写入。
+- PC 与微信通过各自前缀下的 `POST /v1/hosting/bindings/:id/income-payout-pause` 暂停或恢复有效绑定的收益付款。接口校验 `hosting.operations.manage`、变更原因和绑定版本，微信必须提供 `expectedUpdatedAt`。状态更新与审计同事务。现有 PC 结算持有订单锁后核对流水，并用绑定锁复核暂停及唯一归属。
+- 双端通过 `POST /v1/hosting/bindings/:id/terminate` 办理终止，沿用 `hosting.operations.manage`，微信必须提交绑定版本及原因。终止前核对未结束订单及未结成本，逾期未归还、异常挂起及待补款均会阻断。通过后同事务结束托管合同、暂停付款和写审计，保留原车辆位置。通用绑定编辑不能直接进入终止状态，已终止绑定不能新开成本单。
+- 微信托管台账新增 `POST /api/ops/v1/hosting/vehicle-bindings` 与 `PATCH /api/ops/v1/hosting/vehicle-bindings/:id`。平台员工可按完整手机号核对在用客户账号，并按车辆名称或车牌选车。写入需要原因，微信编辑必须提供版本。双端锁定车辆后核对唯一生效绑定，对已有未结束订单、历史成本、授权或已入账收益的绑定限制更换归属。微信维护合同编号、状态和日期，合同原件及签名地址沿用既有 PC 归档入口。
+- PC 和微信通过各自前缀下的 `GET /v1/hosting/income-ledger/:orderId/settlement-review` 核对托管收益。展示已入账流水或参加分成的费用、登记比例及待处理项。登记比例是否适用仍需核对合同时间口径。核对接口只读。现有 PC 入账接口防止待补款、有退款待核对、待结订单成本或零分成费用的订单入账。
 - 当前节点不新增资产估值、真实资产评级模型、IoT 设备事件、外部维保系统或生产运营策略结论。
 - 当前已通过验证：
   - `npm --prefix backend test -- admin-hosting-operations.contract.test.ts`
@@ -1457,6 +1634,7 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
 - 用户侧响应返回 `requestNo`、企业与联系人、场景、时间、门店、预算、`status/statusText`、合同/发票/授信/对公结算状态和 `readinessSummary`；金额继续按数据库“分”、接口“元”口径返回。
 - PC 管理端新增 `GET/POST/PATCH /api/admin/v1/enterprise-bookings`，页面锚点为 `/enterprise/bookings`，用于需求创建、筛选、审核和准备度更新。
 - 企业需求状态使用 `pending`、`reviewing`、`approved`、`rejected`、`converted`、`cancelled`；readiness 状态使用 `not_required`、`pending`、`ready`、`blocked`。
+- 微信平台管理通过 `/api/ops/v1/enterprise-bookings` 查询、录入、审核需求并转单，实时校验 `enterprise.bookings.manage`。微信按联系人手机号精确关联在用客户，PC 可明确提供客户账号。微信审核携带需求版本。审核、转单和审计受同一需求行锁保护，重复转单回读原主单。需要合同或授信的需求转单仍要求正式签署或批准状态，准备度 `ready` 只表示已准备。门店履约入口和范围沿用原规则。
 - PC 审核会写入 `AdminAuditLog`，`enterprise.bookings.manage` 作为动作权限边界；当前不生成真实订单、不调用合同签署、不开票、不授信审批、不确认银行到账或对公结算完成。
 - 人工验收 seed 新增 `TEST-ENT-001~003`，一键添加测试数据与 `npm run test-data:verify` 当前覆盖 16 个业务域。
 - 当前已通过验证：
@@ -1670,6 +1848,8 @@ PC 管理端在“系统管理→合同与协议模板”统一上传和管理�
 
 PC财务退款入口现已读取订单冻结收费项快照。退款创建时可逐项填写本次退款金额，系统校验收费项合计等于退款金额，并把原收费项的“不参与分润”标记带入 `feeItems`；退款审核后的分润冲减继续由后端统一幂等处理。PC财务页面测试21项、后端财务合同测试19项通过。真实微信/支付宝退款渠道仍需外部联调。
 
+微信财务员工使用 `GET /api/ops/v1/finance/refunds/preview?paymentNo=...` 核对原支付单。接口要求平台退款创建权限，返回支付单和订单号码、剩余可退金额及收费项白名单。PC 财务支付列表返回同一冻结快照白名单。两端创建按分项退款时，服务端在订单事务内校验合计和分项余额，从余额扣除有收费项记录的在途及成功退款，并从原订单读取项目名称及分润标记。未提供分项的历史调用继续进入原财务复核路径。
+
 PC分润台账和小程序当前用户收益接口同时返回 `excludedItems`，展示每笔分润中被勾选“不参与分润”的收费项名称、类型和金额，不再只展示排除金额汇总；读取分润快照时兼容历史的收费项数组结构，以及当前计算结果对象中的 `feeItems` 结构；服务工单验收计提也使用同一兼容读取规则；后台主体仍不返回供应商底价或平台成本。
 
 小程序当前用户收益接口支持按 `businessType` 和 `from`/`to` 创建时间筛选账期，汇总、分润明细、退款调整和入账记录仍只限定在当前登录账号或其已绑定合作方主体范围内；日期非法或起止倒置时拒绝请求。
@@ -1825,6 +2005,13 @@ PC 门店新增、编辑统一使用营业时间范围选择器，按 `HH:mm-HH:
 - `POST /api/admin/v1/system/settings/wechat/connection/check` 使用微信支付官方 `/v3/security/echo` 做无扣款连接测试；不传 `notify_url`，不创建订单。仅系统管理员可执行。
 ## 租赁订单独立附加费用
 
+微信取车门店订单详情的 `additionalCharges[].canCancel` 表示当前员工可撤销该笔费用，同时校验 `orders.amount.adjust`、待客户确认或待支付状态，并排除特惠还车结算关联的费用。PC 使用结算记录的 `additionalChargeId` 识别同一笔费用。提交时后端继续核对实时权限和费用状态。
+
+- 待取车时，PC 和微信管理端分别通过 `/api/admin/v1` 与 `/api/ops/v1` 下的 `GET /orders/:id/additional-charge-options` 查询费用增值中心适用的可选增值服务与附属产品包，通过 `POST /orders/:id/delivery-additional-charges` 提交项目 ID、配置版本和数量。后端重新报价，保存费用快照，原订单应付金额保持原值。
+- 交车附加费用从创建起 30 分钟内可确认及支付，截止后拒绝确认与支付，定时任务将未付款单标记为已撤销。
+
+- PC 和微信管理端分别通过 `/api/admin/v1` 与 `/api/ops/v1` 下的 `POST /orders/:id/additional-charges/:chargeId/cancel` 撤销待客户确认或待支付的费用，使用 `orders.amount.adjust` 与相应数据范围。微信管理端限取车门店。已撤销的费用重复提交返回原结果，已付款和特惠还车结算费用拒绝撤销。客户侧显示「已撤销」。
+
 - PC 有 `orders.amount.adjust` 权限且拥有对应门店数据范围时，通过 `POST /api/admin/v1/orders/:id/additional-charges` 提交 `amountCents` 和 `reason`。订单必须处于 `in_use`。订单详情的 `additionalCharges` 显示费用与状态。
 - 客户通过 `GET /api/v1/orders/:id/additional-charges` 查看本人订单费用。金额字段 `amount` 的单位为分。客户确认 `POST /api/v1/orders/additional-charges/:id/confirm` 后，才能用 `pay-wallet` 及支付密码付款。
 - 费用单依次进入 `pending_confirmation`、`pending_payment` 和 `paid`。付款与钱包流水在同一事务写入。原订单租金及应付金额保持原值。还有待确认或待支付费用时拒绝归档。
@@ -1834,3 +2021,58 @@ PC 门店新增、编辑统一使用营业时间范围选择器，按 `HH:mm-HH:
 PC 使用 `/api/admin/v1/reception-channels` 登记独立的渠道应用，并验证、启停配置。完整的运营参数、凭据要求和回退边界见 `docs/modules/unified-reception/CHANGELOG.md` 中的 `v2026.11.23-reception-channels`。同一应用测试、生产各自配置。
 
 小程序按平台、AppID、环境查询 `GET /api/v1/reception/entry`，按公开模式展示原生客服、站内咨询、平台工作台入口或拨号。启用支付宝工作台时返回 `alipayContact`（`tntInstId` 和 `scene`），启用抖音 IM 工作台时返回 `publicImId`；停用后不发布这些入口参数。站内历史使用 `GET /api/v1/reception/conversations` 与 `GET /api/v1/reception/conversations/:id`；创建或继续咨询使用相应 POST 接口并提供 `requestId`。后端按登录身份校验访问、订单归属和会话状态。PC 回复同样使用 `requestId` 防止重发，`source`、`replyMode`、`channelAccountId` 共同标明本次会话的来源和去向。
+- 微信管理端订单详情的 `incidentReports[]` 返回本订单的异常编号、类型、状态和更新时间。收车页返回时重新读取同一订单的异常进度。上报和证据上传需通过 `orders.aftersale.incidents.handle` 权限及取还门店范围校验。
+
+### 2026-11-26 营地责任门店与运营
+
+PC 与微信分别使用 `/api/admin/v1/campsites`、`/api/ops/v1/campsites`。营地详情和列表增加 `responsibleStoreId`，资源管理员通过 `GET /store-options` 读取可绑定门店，新增营地须绑定有效门店，`POST /:id/site-types` 新增营位类型。微信订单列表按员工角色和责任门店过滤。订单办理需要 `campsite.bookings.operate` 并校验在职账号与责任门店，重复操作返回 409。微信仅办理确认、入住、离营。PC 退款沿用 `campsite.resources.manage`。
+
+### 2026-11-26 旅游原路退款
+
+PC 和员工端分别使用 `/api/admin/v1/tours` 与 `/api/ops/v1/tours`。订单列表需要 `tour.bookings.view`，退款办理需要 `tour.resources.manage`。`POST /bookings/:orderNo/refunds` 接收 `requestKey`、以元计的 `amount` 和 `reason`，同订单同键重试返回原申请，改金额或原因返回 409。申请按成功支付单累计预占可退额度。`PATCH /refunds/:refundNo/review` 支持 `approve`、`reject`。渠道受理后可用 `POST /refunds/:refundNo/query` 核对，补偿任务按原商户退款单号处理未终结申请。签名回调或渠道查单与原支付编号、退款编号、金额相符后才记成功、出账与追回奖励。余额支付仅凭原支出及退款权、提现权批次快照退回，审核、账务、奖励与余额在同一事务内生效。
+
+客户小程序订单详情与管理端订单列表的 `refunds[]` 返回 `refundNo`、`amount`、`status`、`statusText`、`reason`、`reviewRemark`。状态包括待审核、渠道处理中、已退款、已驳回、失败、待财务核查和历史退款待核对。历史无渠道结算凭证的旧成功状态经迁移标记 `legacy_review`，继续占用额度。公共旅游订单和支付回读限定订单所有人。
+
+### 2026-11-26 微信员工用户中心
+
+`GET /api/ops/v1/users`、`GET /api/ops/v1/users/:id`、`GET /api/ops/v1/users/export`、`PATCH /api/ops/v1/users/:id/status` 和 `PATCH /api/ops/v1/users/:id/invite-relation` 与 PC 用户中心复用处理函数。微信每次核对在职平台员工的 `users.manage` 权限，并把列表、详情、导出及办理目标限定为客户账号。导出与办理保留审计，账号状态、邀请关系变更和各自的审计在同一事务内提交。页面支持筛选、翻页、详情及导出，联系人身份证只显示掩码。
+
+### 2026-11-26 微信媒体资源中心
+
+微信员工通过 `/api/ops/v1/media-library` 使用与 PC 相同的资源、文件夹、目录、OSS、引用、任务和清理接口。每次请求读取员工在职状态和 `content.page_decoration.manage`。普通获权员工限公开媒体，平台角色另可查看私有元数据、重试任务及清理草稿。媒体内容预览继续执行原业务读取权限。上传每个文件时在同一 multipart 请求提交 `relativePath` 与 `file`，OSS 正式对象键由服务端构造，数据库保存独立的上传目录索引。具备 `system.settings.manage` 的平台员工可经 `GET/PUT /api/ops/v1/system/settings/oss` 查看和保存对象存储配置。读取与响应遮蔽访问密钥，保存时校验版本与变更原因，并记录变更字段。
+
+### 2026-11-26 微信员工页面装修
+
+微信平台员工以 `/api/ops/v1/content` 为前缀查询页面、详情和版本、保存草稿、预览、发布、回滚、下线、归档及上传图片。每次调用校验在职平台身份和 `content.page_decoration.manage`。发布读取当前草稿或随 `PUT /pages/:key/draft` 提交的区块，回滚产生新版本。运营记录复用 PC 审计，客户小程序从原公开接口读取发布结果。
+
+### 2026-11-26 平台员工财务中心和渠道对账
+
+`/api/ops/v1/finance` 的 `payments`、`guarantees`、`wallet-transactions`、`operating-report`、`invite-rewards` 与 `invite-reward-recoveries` 共用 PC 服务与金额单位。服务端每次校验启用的移动员工账号、实时权限、无绑定门店及无门店操作员角色。平台钱包调整要求 `finance.wallet.adjust`，保证金退款要求 `finance.guarantees.manage`，邀请结算和追回要求 `finance.invite_rewards.settle`。
+
+`reconciliation/export` 生成文件及操作审计，返回员工端专用下载地址。`reconciliation/batches` 和 `batches/:id/differences` 分页查看批次及差异。渠道比较、差异复核及文件读取要求 `finance.reconciliation.export`，调整凭证另外要求 `finance.reconciliation.adjust` 和固定确认文案。复核和调整锁定差异，重复办理返回冲突。钱包沿用幂等键和原交易冲正规则。
+
+### 营地原路退款（2026-11-26）
+
+PC 与微信平台资源管理员按原收款记录申请营地退款，提交金额（元）、原因和申请幂等键。重复申请复用原单，金额及原因不一致时拒绝。审核通过后，余额支付退回原批次，在线支付进入渠道处理；员工可按退款号查单。客户订单详情及两端员工预订列表显示退款状态。退款完成后按成功金额处理邀请奖励追回。迁移将缺少结算记录的旧成功退款标记为历史待核对，并保留占用额度。
+
+### 2026-11-27 微信商城车源建档及报价改版
+
+员工在 `GET /api/ops/v1/mall/listings/options` 以车源编辑权限查询实车或车型；门店账号仅能选择本店实车。员工选择资料后通过既有建档接口保存草稿。两端提交展示版本时可传 `newQuote.amountCents` 和 `newQuote.depositCents`。后端锁定车源、核对原始版本、登记新报价和待审核展示版本；审核发布前继续展示原公开版本。
+
+### 2026-11-27 微信商城寄售与结算
+
+平台员工按现有商城动作权限办理申请转委托、评估、授权及关联车辆、结算和实际付款登记。新增 `GET /api/ops/v1/mall/consignment-mandates/:id/signed-contracts`，以授权复核权限查询本委托已签署的匹配协议。纸质协议凭证上传也使用授权复核权限。结算申请与复核、复核与付款登记分别由不同人员办理。PC 和微信的结算复核与付款登记均须提交打开表单时的 expectedVersion，版本不符返回 409。
+
+### 微信售后费用对账导出
+
+门店员工可从本店异常单登记费用并上传票据 PDF。授权平台员工可审核费用、核验税票、生成应付、确认或取消应付，以及凭私有附件登记已发生的付款。微信工作台的「售后费用与应付」仅处理订单异常单产生的费用。两端按异常单、动作权限和当前办理状态校验。
+
+微信员工可从记录打开费用票据、税票核验附件、结算附件和付款凭证。`GET /api/v1/media-assets/:id/content` 按 `orders.aftersale.view` 重新核对员工状态、取还车门店范围、业务记录引用及私有 OSS 对象目录。
+
+`GET /api/ops/v1/orders/incidents/reconciliation/export` 使用实时平台权限 `orders.aftersale.reconciliation.export`，排除门店身份。日期、订单与供应商筛选、费用和应付汇总、CSV 内容、每类最多 500 条以及按批次记录的审计与 PC 共用。
+
+### 微信服务工单调度
+
+具备 `fulfillment.dispatch` 的员工通过 `/api/ops/v1/service-work-orders` 发布和查询工单，从详情指派、验收、退回、取消及读取时间线和私有证据。门店范围由服务端实时核对。执行人员从本人任务接单、接收整改并提交凭证；固定整备套餐由具备权限的平台员工维护。
+
+结算中心的供应商应付入口按用户确认暂时关闭。PC 页签及直达查询参数均不加载供应商应付面板，微信工作台不开放对应入口；订单售后异常供应商结算按独立契约办理。

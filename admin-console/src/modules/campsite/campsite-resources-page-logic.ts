@@ -6,6 +6,7 @@ type PermissionSet = ReadonlySet<string>
 const CAMPSITE_RESOURCE_ACTION_CODE = 'campsite.resources.manage'
 
 export type CampsiteResourceForm = {
+  responsibleStoreId?: string
   minPrice: number
   isHot: boolean
   status: 'active' | 'inactive'
@@ -155,6 +156,7 @@ export function normalizeCampsiteResourcePayload(value: unknown): AdminCampsiteR
 
   return {
     id: normalizeString(source.id),
+    ...(source.responsibleStoreId ? { responsibleStoreId: normalizeString(source.responsibleStoreId) } : {}),
     cityId: normalizeString(source.cityId),
     cityName: normalizeString(source.cityName),
     name: normalizeString(source.name),
@@ -224,6 +226,7 @@ export function createCampsiteResourceForm(campsite: AdminCampsiteDetailPayload 
   const detail = campsite ? normalizeCampsiteDetailPayload(campsite) : null
 
   return {
+    ...(detail?.responsibleStoreId ? { responsibleStoreId: detail.responsibleStoreId } : {}),
     minPrice: detail?.minPrice ?? 0,
     isHot: detail?.isHot ?? false,
     status: normalizeStatus(detail?.status),
@@ -334,6 +337,7 @@ export function buildCampsiteProfileUpdatePlan(options: {
 
   const payload: UpdateAdminCampsiteProfileParams = {
     campsiteId,
+    ...(options.form.responsibleStoreId ? { responsibleStoreId: options.form.responsibleStoreId } : {}),
     minPrice: normalizeNumber(options.form.minPrice),
     isHot: Boolean(options.form.isHot),
     status: normalizeStatus(options.form.status),

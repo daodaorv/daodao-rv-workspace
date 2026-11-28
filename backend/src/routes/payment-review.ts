@@ -6,15 +6,33 @@ import { createBusinessHttpError } from '../lib/http-error.js'
 import { lockRentalOrder, progressRentalPayment } from '../services/rental-payment-progression-service.js'
 import { cancelOpenPickupTasksForOrder } from '../services/order-fulfillment-service.js'
 
+import { requireFinanceAccess } from './finance/mobile-access.js'
+
 const reviewPaymentSchema = z.object({
   orderNo: z.string().trim().min(1),
+  paymentNo: z.string().trim().min(1).optional(),
   action: z.enum(['approve', 'reject']),
   remark: z.string().trim().max(200).optional()
 })
 
-export async function registerAdminPaymentReviewRoutes(app: FastifyInstance) {
-  app.post('/v1/payments/review', { preHandler: [app.authenticate] }, async (request, reply) => {
-    if (request.user.userType !== 'pc_admin') return reply.status(403).send({ code: 403, message: '需要管理端权限', data: null })
+export async function registerAdminPaymentReviewRoutes(app: FastifyInstance, mobile = false) {
+  if (mobile) app.get('/v1/payments/review', { preHandler: app.authenticate }, async request => {
+    await requireFinanceAccess(app, request, true, 'payment.review')
+    const { page, status, orderNo } = z.object({
+      page: z.coerce.number().int().positive().default(1),
+      status: z.enum(['pending', 'approved', 'rejected']).optional(),
+      orderNo: z.string().trim().max(120).optional()
+    }).parse(request.query)
+    const where = { reviewStatus: status, orderNo: orderNo ? { contains: orderNo } : undefined }
+    const [total, proofs] = await Promise.all([
+      app.prisma.transferProof.count({ where }),
+      app.prisma.transferProof.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip: (page - 1) * 20, take: 20,
+        include: { payment: { select: { paymentNo: true, amount: true, status: true } } } })
+    ])
+    return success({ proofs, total })
+  })
+  app.post('/v1/payments/review', { preHandler: [app.authenticate] }, async request => {
+    await requireFinanceAccess(app, request, mobile, 'payment.review')
     const body = reviewPaymentSchema.parse(request.body)
     const target = await prisma.order.findUnique({ where: { orderNo: body.orderNo } })
     if (!target) throw createBusinessHttpError(404, '订单不存在')
@@ -24,6 +42,7 @@ export async function registerAdminPaymentReviewRoutes(app: FastifyInstance) {
       if (!['pending', 'paid', 'confirmed', 'ready'].includes(order.status) || !['pending', 'confirmed'].includes(order.inventoryDecisionStatus)) throw createBusinessHttpError(409, '当前订单状态不可审核转账凭证')
       const payment = await tx.payment.findFirst({ where: { orderId: order.id, paymentMethod: 'bank_transfer' }, orderBy: { createdAt: 'desc' } })
       if (!payment || payment.status !== 'pending') throw createBusinessHttpError(409, '没有待审核的转账凭证')
+      if (mobile && body.paymentNo !== payment.paymentNo) throw createBusinessHttpError(409, '付款单已变化，请刷新后重新核对凭证')
       const proofs = await tx.transferProof.count({ where: { paymentId: payment.id, reviewStatus: 'pending' } })
       if (!proofs) throw createBusinessHttpError(409, '没有待审核的转账凭证')
       if (body.action === 'reject' && order.status === 'ready') throw createBusinessHttpError(409, '待取车订单不可驳回付款凭证')

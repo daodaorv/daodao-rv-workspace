@@ -222,6 +222,22 @@ describe('order list page flow guards', () => {
     expect(normalizeOrderListPayload({ orders: null, list: null })).toEqual([])
   })
 
+  it('keeps special-offer wrong-return and settlement fields on the normalized order', () => {
+    const [order] = normalizeOrderListPayload({ orders: [{
+      id: 'order_1',
+      orderNo: 'DD1',
+      specialOfferId: 'offer_1',
+      specialOfferWrongReturn: { actualReturnStoreId: 'wrong_store', transportCents: 50000, transportEvidenceAssetIds: ['asset_1'] },
+      specialOfferReturnSettlement: { reason: 'wrong_store', additionalChargeId: 'charge_1', rentalCents: 180000, rentalCreditCents: 120000, scheduledRouteCents: 30000, wrongRouteCents: 40000, transportCents: 50000, amountDueCents: 180000 }
+    }] })
+
+    expect(order).toMatchObject({
+      specialOfferId: 'offer_1',
+      specialOfferWrongReturn: { actualReturnStoreId: 'wrong_store', transportCents: 50000, transportEvidenceAssetIds: ['asset_1'] },
+      specialOfferReturnSettlement: { reason: 'wrong_store', additionalChargeId: 'charge_1', rentalCents: 180000, rentalCreditCents: 120000, scheduledRouteCents: 30000, wrongRouteCents: 40000, transportCents: 50000, amountDueCents: 180000 }
+    })
+  })
+
   it('filters malformed order list items and normalizes display fields before state writes', () => {
     expect(
       normalizeOrderListPayload({
