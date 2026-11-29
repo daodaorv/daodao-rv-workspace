@@ -104,6 +104,7 @@
                 <button v-else size="mini" :disabled="resolutionBusy" @tap="updateResolution(resolution.id, 'settled')">执行结算</button>
                 <button size="mini" :disabled="resolutionBusy" @tap="updateResolution(resolution.id, 'cancelled')">取消方案</button>
               </template>
+              <button v-if="canInitiateIncidentAgreement(incident, resolution)" size="mini" :disabled="resolutionBusy" @tap="initiateIncidentAgreement(incident, resolution)">发起异常协议</button>
             </view>
             <IncidentResolutionForm v-if="!incident.resolutions?.some(item => item.status !== 'cancelled')" :incident-id="incident.id" @saved="load" />
           </template>
@@ -140,6 +141,36 @@ const plateBusy = ref(false)
 const resolutionBusy = ref(false)
 const resolutionError = ref('')
 const resolutionStatuses = { draft: '待确认', confirmed: '已确认', settled: '已结算', cancelled: '已取消' }
+
+function canInitiateIncidentAgreement(incident, resolution) {
+  return !!order.value?.canManageIncidentResolutions && ['in_use', 'suspended'].includes(order.value.status)
+    && !!incident.followUpTaskId && incident.canHandleFollowUpTask
+    && incident.resolutions[0]?.id === resolution.id
+    && resolution.status === 'confirmed' && !resolution.agreementSignedAt && !resolution.hasIssuedTopUp
+}
+
+async function initiateIncidentAgreement(incident, resolution) {
+  if (resolutionBusy.value || !canInitiateIncidentAgreement(incident, resolution)) return
+  resolutionBusy.value = true
+  resolutionError.value = ''
+  const version = refreshVersion
+  try {
+    const confirmed = await new Promise(resolve => uni.showModal({
+      title: '发起异常协议',
+      content: '确认向客户发起异常协议签署？',
+      success: result => resolve(result.confirm), fail: () => resolve(false),
+    }))
+    if (!confirmed || !isCurrentDetail(version)) return
+    await request(`/ops/v1/tasks/${encodeURIComponent(incident.followUpTaskId)}/incident-agreement`, {
+      method: 'POST', data: { send: true }, showPermissionAndNotFoundMessages: true,
+    })
+    if (isCurrentDetail(version)) await load()
+  } catch (cause) {
+    if (isCurrentDetail(version)) resolutionError.value = cause.message
+  } finally {
+    resolutionBusy.value = false
+  }
+}
 
 async function updateResolution(id, status) {
   if (resolutionBusy.value) return

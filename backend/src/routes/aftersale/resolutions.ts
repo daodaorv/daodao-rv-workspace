@@ -305,7 +305,7 @@ async function findIncidentResolutionOrThrow(app: FastifyInstance, id: string) {
 }
 
 export function toMobileIncidentResolutionPayload(resolution: Pick<IncidentResolutionWithRelations,
-  'id' | 'incidentId' | 'resolutionNo' | 'responsibility' | 'claimAmount' | 'approvedClaimAmount' | 'deductGuaranteeAmount' | 'compensationType' | 'compensationAmount' | 'status' | 'topUps'>) {
+  'id' | 'incidentId' | 'resolutionNo' | 'responsibility' | 'claimAmount' | 'approvedClaimAmount' | 'deductGuaranteeAmount' | 'compensationType' | 'compensationAmount' | 'status' | 'agreementSignedAt' | 'topUps'>) {
   return {
     id: resolution.id,
     incidentId: resolution.incidentId,
@@ -315,6 +315,7 @@ export function toMobileIncidentResolutionPayload(resolution: Pick<IncidentResol
     approvedClaimAmount: centsToYuan(resolution.approvedClaimAmount),
     deductGuaranteeAmount: centsToYuan(resolution.deductGuaranteeAmount),
     hasIssuedTopUp: resolution.topUps.length > 0,
+    agreementSignedAt: toIsoString(resolution.agreementSignedAt),
     requiresPcSettlement: resolution.compensationType !== 'none' || resolution.compensationAmount > 0,
     status: resolution.status
   }

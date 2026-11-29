@@ -1251,7 +1251,10 @@ export async function registerOpsFulfillmentRoutes(app: FastifyInstance) {
         pickupStore: { select: { name: true } }, returnStore: { select: { name: true } },
         vehicle: { select: { id: true, storeId: true, name: true, licensePlate: true, status: true } },
         incidentReports: {
-          select: { id: true, reportNo: true, reportType: true, status: true, updatedAt: true },
+          select: {
+            id: true, reportNo: true, reportType: true, status: true, updatedAt: true, followUpTaskId: true,
+            followUpTask: { select: { assigneeId: true, status: true } }
+          },
           orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }]
         },
         fulfillmentTasks: {
@@ -1273,7 +1276,7 @@ export async function registerOpsFulfillmentRoutes(app: FastifyInstance) {
       ? (await prisma.orderIncidentResolutionLedger.findMany({
         where: { orderId: order.id },
         select: { id: true, incidentId: true, resolutionNo: true, responsibility: true, claimAmount: true, approvedClaimAmount: true,
-          deductGuaranteeAmount: true, compensationType: true, compensationAmount: true, status: true, topUps: { select: { id: true }, take: 1 } },
+          deductGuaranteeAmount: true, compensationType: true, compensationAmount: true, status: true, agreementSignedAt: true, topUps: { select: { id: true }, take: 1 } },
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }]
       })).map(toMobileIncidentResolutionPayload)
       : []
@@ -1297,8 +1300,14 @@ export async function registerOpsFulfillmentRoutes(app: FastifyInstance) {
       canRegisterVehiclePlate: canManageInventory && plateRegistrationOpen({ ...detail, archivedAt, cancellationRequestStatus })
         && vehicle.storeId === pickupStoreId && !vehicle.licensePlate?.trim(),
       canManageIncidentResolutions,
-      incidentReports: incidentReports.map(incident => ({
-        ...incident, ...(canManageIncidentResolutions ? { resolutions: resolutions.filter(resolution => resolution.incidentId === incident.id) } : {})
+      incidentReports: incidentReports.map(({ followUpTaskId, followUpTask, ...incident }) => ({
+        ...incident,
+        ...(canManageIncidentResolutions ? {
+          followUpTaskId,
+          canHandleFollowUpTask: !!followUpTask && followUpTask.assigneeId === request.user.sub
+            && ['pending', 'accepted', 'in_progress'].includes(followUpTask.status),
+          resolutions: resolutions.filter(resolution => resolution.incidentId === incident.id)
+        } : {})
       })),
       canReviewRenewals,
       renewals,

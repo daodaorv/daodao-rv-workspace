@@ -26,7 +26,7 @@ export function requireSession() {
   return false
 }
 
-function send(path, { method = 'GET', data, idempotencyKey } = {}, token) {
+function send(path, { method = 'GET', data, idempotencyKey, showPermissionAndNotFoundMessages = false } = {}, token) {
   if (!API_BASE_URL) return Promise.reject(new Error('请配置管理端接口地址'))
   return new Promise((resolve, reject) => {
     uni.request({
@@ -38,7 +38,9 @@ function send(path, { method = 'GET', data, idempotencyKey } = {}, token) {
           return
         }
         const message = response.data?.message
-        const businessMessage = [400, 409, 422].includes(response.statusCode) && typeof message === 'string' && /[\u3400-\u9fff]/.test(message) ? message : null
+        const showBusinessMessage = [400, 409, 422].includes(response.statusCode)
+          || (showPermissionAndNotFoundMessages && [403, 404].includes(response.statusCode))
+        const businessMessage = showBusinessMessage && typeof message === 'string' && /[\u3400-\u9fff]/.test(message) ? message : null
         const permissionMessage = message === '当前账号未绑定门店' ? '当前账号未绑定门店，请联系管理员' : '当前账号没有操作权限'
         const error = new Error(businessMessage || (response.statusCode === 403 ? permissionMessage : '请求失败，请核对资料或稍后重试'))
         error.statusCode = response.statusCode

@@ -664,3 +664,49 @@ test('交接步骤导航保留同份草稿且不提交，已冻结记录直接�
   run('goStep(-1); goStep(3); busy.value=true; goStep(1)'); assert.equal(run('step.value'),0); assert.deepEqual(requests,[])
   run('busy.value=false'); await run('refresh()'); assert.equal(run('step.value'),2); assert.deepEqual(requests,['GET'])
 })
+
+test('订单详情只向当前员工显示可发起的异常协议，确认后使用跟进任务编号发送', async () => {
+  const { descriptor } = parse(readFileSync(new URL('../pages/orders/detail.vue', import.meta.url), 'utf8'))
+  const calls = []
+  let confirm = false
+  let failure
+  const ctx = createContext({
+    ref: value => ({ value }), onLoad() {}, onShow() {}, onUnload() {},
+    getSessionAccountId: () => 'staff-a',
+    uni: { showModal: options => options.success({ confirm }) },
+    request: async (path, options) => {
+      calls.push([path, options.method, options.data.send, options.showPermissionAndNotFoundMessages])
+      if (failure) throw new Error(failure)
+    },
+  })
+  const run = code => runInContext(code, ctx)
+  run(pageScript('orders/detail'))
+  run(`accountId = 'staff-a'
+    order.value = { status: 'in_use', canManageIncidentResolutions: true }
+    const incident = { followUpTaskId: 'task/one', canHandleFollowUpTask: true }
+    const decision = { id: 'decision-one', status: 'confirmed', agreementSignedAt: null, hasIssuedTopUp: false }
+    incident.resolutions = [decision]
+    let reloads = 0
+    load = async () => { reloads++ }`)
+  assert.match(descriptor.template.content, /v-if="canInitiateIncidentAgreement\(incident, resolution\)"[^>]+@tap="initiateIncidentAgreement\(incident, resolution\)"[^>]*>发起异常协议/)
+  assert.equal(run('canInitiateIncidentAgreement(incident, decision)'), true)
+  for (const [field, value] of Object.entries({ status: 'draft', agreementSignedAt: 'signed', hasIssuedTopUp: true })) {
+    assert.equal(run(`canInitiateIncidentAgreement(incident, { ...decision, ${field}: ${JSON.stringify(value)} })`), false)
+  }
+  assert.equal(run("canInitiateIncidentAgreement(incident, { ...decision, id: 'older-decision' })"), false)
+  assert.equal(run('canInitiateIncidentAgreement({ ...incident, followUpTaskId: null }, decision)'), false)
+  assert.equal(run('canInitiateIncidentAgreement({ ...incident, canHandleFollowUpTask: false }, decision)'), false)
+  assert.equal(run('order.value.canManageIncidentResolutions = false; canInitiateIncidentAgreement(incident, decision)'), false)
+  run('order.value.canManageIncidentResolutions = true')
+  await run('initiateIncidentAgreement(incident, decision)')
+  assert.deepEqual(calls, [])
+  confirm = true
+  failure = '当前任务不可发起异常协议'
+  await run('initiateIncidentAgreement(incident, decision)')
+  assert.equal(run('resolutionError.value'), failure)
+  assert.equal(run('reloads'), 0)
+  failure = undefined
+  await run('initiateIncidentAgreement(incident, decision)')
+  assert.deepEqual(calls, Array(2).fill(['/ops/v1/tasks/task%2Fone/incident-agreement', 'POST', true, true]))
+  assert.equal(run('reloads'), 1)
+})
