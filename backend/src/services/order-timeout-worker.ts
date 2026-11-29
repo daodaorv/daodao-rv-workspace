@@ -1,4 +1,3 @@
-import { queueRentalReturnSms } from './rental-return-sms-service.js'
 import { progressRentalPayment } from './rental-payment-progression-service.js'
 import type { FastifyInstance } from 'fastify'
 import type { PrismaClient } from '@prisma/client'
@@ -184,8 +183,6 @@ export function startOrderTimeoutWorker(app: FastifyInstance) {
     busy = true
     try { await cancelExpiredRentalOrders(app.prisma); await cancelExpiredRenewalRequests(app.prisma); await releaseExpiredViolationGuarantees(app.prisma); await autoSettleExpiredIncidentResolutions(app.prisma); await expireIncidentTopUps(app.prisma); await expireDeliveryAdditionalCharges(app.prisma) }
     catch { app.log.warn('租赁订单超时取消检查失败，将在下一周期重试') }
-    try { await queueRentalReturnSms(app.prisma) }
-    catch { app.log.warn('还车短信调度失败，将在下一周期重试') }
     finally { busy = false }
   }, 60000)
   timer.unref()

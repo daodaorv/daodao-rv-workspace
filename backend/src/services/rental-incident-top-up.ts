@@ -1,3 +1,4 @@
+import { scheduleRentalReturnSms } from './rental-return-sms-service.js'
 import type { Prisma } from '@prisma/client'
 import { captureHostingContractAtCompletion } from './hosting-completion-snapshot.js'
 import { releaseRentalGuaranteeAfterClean } from './fulfillment-service.js'
@@ -5,7 +6,7 @@ import { specialOfferOrderSnapshot } from './special-offer-settlement.js'
 
 // Both payment paths hold the parent order lock before calling this function.
 export async function advanceRentalAfterIncidentTopUp(tx: Prisma.TransactionClient, orderId: string) {
-  const order = await tx.order.findUniqueOrThrow({ where: { id: orderId }, select: { orderNo: true, accountId: true, pricingSnapshot: true } })
+  const order = await tx.order.findUniqueOrThrow({ where: { id: orderId }, select: { id: true, orderNo: true, accountId: true, pricingSnapshot: true, returnTime: true } })
   const repriceCharge = specialOfferOrderSnapshot(order.pricingSnapshot).specialOfferReturnSettlement?.additionalChargeId
   if (repriceCharge && !await tx.rentalAdditionalCharge.findFirst({ where: { id: repriceCharge, status: 'paid' }, select: { id: true } })) return
   const returned = await tx.fulfillmentTask.findFirst({
@@ -28,6 +29,7 @@ export async function advanceRentalAfterIncidentTopUp(tx: Prisma.TransactionClie
     where: { id: orderId, status: 'settled_pending_payment', incidentTopUps: { none: { status: { in: ['pending', 'expired'] } } } },
     data: { status }
   })
+  if (changed.count && status === 'in_use') await scheduleRentalReturnSms(tx, order)
   if (changed.count && status === 'completed') {
     if (repriceCharge && !hasException) await releaseRentalGuaranteeAfterClean(tx, orderId, order.orderNo, order.accountId)
     await captureHostingContractAtCompletion(tx, orderId)

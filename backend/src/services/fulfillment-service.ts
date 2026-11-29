@@ -1,3 +1,4 @@
+import { scheduleRentalReturnSms } from './rental-return-sms-service.js'
 import { isRentalVehicleChange, rentalPaidNetAmount } from './rental-payment-progression-service.js'
 import { createNotificationMessage } from './notification-service.js'
 import { finalizeSpecialOfferReturn, isSpecialOfferOrder } from './special-offer-settlement.js'
@@ -748,6 +749,7 @@ export async function syncFulfillmentOrderAfterTaskCompletion(
       }
     })
 
+    await scheduleRentalReturnSms(tx, current)
     await createOrderStatusLog(tx, orderTask.order.id, 'in_use', note || 'pickup handoff record completed')
     await tx.vehicle.update({
       where: { id: orderTask.order.vehicleId },

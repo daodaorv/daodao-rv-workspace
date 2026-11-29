@@ -8,7 +8,8 @@
 ## 2026-11-29 · 短信渠道与租赁还车
 
 - PC 管理接口 `/api/admin/v1/system/settings/notification` 与移动管理接口 `/api/ops/v1/system/settings/notification` 的 GET 和 PUT 共用通知配置。八个模板键为 `smsTemplateOrderCreated`、`smsTemplatePickupReminder`、`smsTemplatePaymentSuccess`、`smsTemplateRefundProgress`、`smsTemplateReturnReminder`、`smsTemplateReturnNoticeReminder`、`smsTemplateRefundSuccess`、`smsTemplateRefundFailed`。两个新增还车键缺省为空字符串。
-- 使用中订单的还车短信只投递至承租人联系号码，按相应模板发送。到期前变量为 `order_sn`、`end_date`（北京时间，精确到分钟），到期后仅 `order_sn`。缺模板时在管理端通知中心记录跳过。客户通知列表、未读计数、标记已读均排除这两类短信记录。短信提前量和逾期触发时点待道哥确认。
+- 订单进入使用中或续租付款改期时，按最新约定还车时间预约。到期前 24 小时提醒，到期时通知。取车已处于 24 小时窗口则立即排队，已到期则仅排队到期通知。通知投递 worker 按 `nextAttemptAt` 处理，订单超时 worker 不扫描使用中订单来调度还车短信。既有使用中订单在下一次适用业务事件时建立预约。
+- 还车提醒、还车通知提醒仅面向承租人。短信使用独立模板，到期前变量为 `order_sn`、`end_date`（北京时间，精确到分钟），到期时仅 `order_sn`。短信未启用或缺模板时，管理端通知中心记录跳过。到期的站内提醒独立可见，进入客户通知列表、未读计数和已读接口，小程序可在「我的 → 站内通知」查看。
 
 ## 2026-11-29 · W2 租赁主闭环
 

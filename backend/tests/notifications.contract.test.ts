@@ -1,8 +1,8 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
-import { queueRentalReturnSms, rentalReturnSmsTypes } from '../src/services/rental-return-sms-service.js'
-import { createNotificationMessage, processNotificationMessage } from '../src/services/notification-service.js'
+import { scheduleRentalReturnSms, rentalReturnSmsTypes } from '../src/services/rental-return-sms-service.js'
+import { createNotificationMessage, processNotificationMessage, runNotificationDeliveryCycle } from '../src/services/notification-service.js'
 
 let app: Awaited<ReturnType<typeof createApp>>
 let customerToken = ''
@@ -200,7 +200,7 @@ describe('notifications public contract', () => {
 
 
 describe('rental return SMS contract', () => {
-  it('queues once per due phase, sends only to the renter, and skips unconfigured or stale reminders', async () => {
+  it('schedules once per phase, sends only to the renter, and skips unconfigured or stale reminders', async () => {
     const deadline = new Date('2030-11-29T02:00:00.000Z')
     const before = new Date(deadline.getTime() - 24 * 60 * 60 * 1000)
     const after = new Date(deadline.getTime() + 1)
@@ -230,13 +230,21 @@ describe('rental return SMS contract', () => {
     vi.stubEnv('ALIYUN_SMS_ACCESS_KEY_SECRET', 'test-access-secret')
     try {
       await configure('TEST-BEFORE', '')
-      await queueRentalReturnSms(prisma, new Date(before.getTime() - 1))
-      expect(await messages()).toHaveLength(0)
-      await Promise.all([queueRentalReturnSms(prisma, before), queueRentalReturnSms(prisma, before)])
-      const [reminder] = await messages()
-      expect(await messages()).toHaveLength(1)
-      expect(reminder).toMatchObject({ type: rentalReturnSmsTypes[0], storeId: null, channel: 'sms', status: 'pending' })
-
+      const schedule = (now: Date, returnTime = deadline) => prisma.$transaction(tx =>
+        scheduleRentalReturnSms(tx, { ...order, returnTime }, now))
+      await schedule(new Date(before.getTime() - 1))
+      await schedule(before)
+      const reminder = (await messages()).find(message => message.type === rentalReturnSmsTypes[0])!
+      const overdue = (await messages()).find(message => message.type === rentalReturnSmsTypes[1])!
+      expect(await messages()).toHaveLength(2)
+      expect(reminder).toMatchObject({
+        storeId: null, channel: 'sms', status: 'pending', metadata: { nextAttemptAt: before.toISOString() }
+      })
+      expect(overdue).toMatchObject({ status: 'pending', metadata: { nextAttemptAt: deadline.toISOString() } })
+      await expect(processNotificationMessage(prisma, reminder.id, new Date(before.getTime() - 1))).resolves.toEqual({ status: 'pending' })
+      const headers = { authorization: `Bearer ${customerToken}` }
+      const unread = () => app.inject({ method: 'GET', url: '/api/v1/notifications/unread-count', headers })
+      expect((await unread()).json().data.unreadCount).toBe(0)
       await prisma.notificationMessage.update({ where: { id: reminder.id }, data: {
         metadata: { orderId: order.id, returnTime: deadline.toISOString(), phone: '13800000002', smsTemplateCode: 'TEST-WRONG' }
       } })
@@ -251,12 +259,7 @@ describe('rental return SMS contract', () => {
       expect(request(0).get('PhoneNumbers')).toBe(order.contactPhone)
       expect(JSON.parse(request(0).get('TemplateParam') ?? '')).toEqual({ order_sn: order.orderNo, end_date: '2030/11/29 10:00' })
 
-      await queueRentalReturnSms(prisma, deadline)
-      expect(await messages()).toHaveLength(1)
-      await queueRentalReturnSms(prisma, after)
-      const overdue = (await messages()).find(message => message.type === rentalReturnSmsTypes[1])!
-      expect(overdue).toMatchObject({ storeId: null, channel: 'sms', status: 'pending' })
-      expect(await processNotificationMessage(prisma, overdue.id, after)).toEqual({ status: 'skipped' })
+      await expect(processNotificationMessage(prisma, overdue.id, deadline)).resolves.toEqual({ status: 'skipped' })
       expect(fetchMock).toHaveBeenCalledTimes(1)
       expect(await prisma.notificationMessage.findUnique({ where: { id: overdue.id } })).toMatchObject({
         status: 'skipped', sentAt: null, metadata: { failureReason: '对应还车短信模板未配置，已跳过发送' }
@@ -264,27 +267,48 @@ describe('rental return SMS contract', () => {
 
       const extendedDeadline = new Date(deadline.getTime() + 60 * 60 * 1000)
       await prisma.order.update({ where: { id: order.id }, data: { returnTime: extendedDeadline } })
-      await queueRentalReturnSms(prisma, after)
-      const extendedReminder = (await messages()).find(message => message.type === rentalReturnSmsTypes[0] && message.id !== reminder.id)!
+      await schedule(after, extendedDeadline)
+      const extendedReminder = (await messages()).find(message =>
+        message.channel === 'sms' && message.type === rentalReturnSmsTypes[0] && message.id !== reminder.id)!
+      expect(extendedReminder).toMatchObject({ metadata: { nextAttemptAt: after.toISOString() } })
       expect(await processNotificationMessage(prisma, extendedReminder.id, extendedDeadline)).toEqual({ status: 'skipped' })
       await configure('', 'TEST-AFTER')
-      const extendedAfter = new Date(extendedDeadline.getTime() + 1)
-      await queueRentalReturnSms(prisma, extendedAfter)
-      const extendedOverdue = (await messages()).find(message => message.type === rentalReturnSmsTypes[1] && message.id !== overdue.id)!
-      expect(await processNotificationMessage(prisma, extendedOverdue.id, extendedAfter)).toEqual({ status: 'sent' })
+
+      const lateDeadline = new Date(extendedDeadline.getTime() + 60 * 60 * 1000)
+      const latePickup = new Date(lateDeadline.getTime() + 1)
+      await prisma.order.update({ where: { id: order.id }, data: { returnTime: lateDeadline } })
+      await schedule(latePickup, lateDeadline)
+      expect((await messages()).filter(message => message.channel === 'sms' && message.type === rentalReturnSmsTypes[0])).toHaveLength(2)
+      const lateNotice = (await messages()).find(message => message.channel === 'sms' && message.status === 'pending')!
+      expect(lateNotice).toMatchObject({ type: rentalReturnSmsTypes[1], metadata: { nextAttemptAt: latePickup.toISOString() } })
+
+      const future = Array.from({ length: 26 }, (_, i) => ({
+        id: `test-future-sms-${i}`, type: 'test', channel: 'sms', title: '测试', content: '测试',
+        status: 'pending', createdAt: new Date('2020-01-01'), metadata: { nextAttemptAt: '2099-01-01T00:00:00.000Z' }
+      }))
+      await prisma.notificationMessage.createMany({ data: future })
+      try {
+        await runNotificationDeliveryCycle(prisma, latePickup)
+      } finally {
+        await prisma.notificationMessage.deleteMany({ where: { id: { in: future.map(row => row.id) } } })
+      }
+      expect(await prisma.notificationMessage.findUnique({ where: { id: lateNotice.id } })).toMatchObject({ status: 'sent' })
       expect(fetchMock).toHaveBeenCalledTimes(2)
       expect(request(1).get('TemplateCode')).toBe('TEST-AFTER')
       expect(request(1).get('PhoneNumbers')).toBe(order.contactPhone)
       expect(JSON.parse(request(1).get('TemplateParam') ?? '')).toEqual({ order_sn: order.orderNo })
 
-      const headers = { authorization: `Bearer ${customerToken}` }
-      const list = await app.inject({ method: 'GET', url: `/api/v1/notifications?type=${rentalReturnSmsTypes[0]}`, headers })
+      const list = await app.inject({ method: 'GET', url: '/api/v1/notifications', headers })
       expect(list.statusCode).toBe(200)
-      expect(list.json().data.notifications).toEqual([])
-      const unread = await app.inject({ method: 'GET', url: '/api/v1/notifications/unread-count', headers })
-      expect(unread.json().data.unreadCount).toBe(0)
-      const read = await app.inject({ method: 'PUT', url: `/api/v1/notifications/${reminder.id}/read`, headers })
-      expect(read.statusCode).toBe(404)
+      const visible = list.json().data.notifications
+      expect(visible).toHaveLength(3)
+      expect(visible).toEqual(expect.arrayContaining(
+        rentalReturnSmsTypes.map(type => expect.objectContaining({ type, channel: 'in_app' }))
+      ))
+      expect((await unread()).json().data.unreadCount).toBe(3)
+      const read = await app.inject({ method: 'PUT', url: `/api/v1/notifications/${visible[0].id}/read`, headers })
+      expect(read.statusCode).toBe(200)
+      expect((await unread()).json().data.unreadCount).toBe(2)
     } finally {
       vi.unstubAllGlobals()
       vi.unstubAllEnvs()

@@ -1,3 +1,4 @@
+import { scheduleRentalReturnSms } from '../services/rental-return-sms-service.js'
 import { hostingAllowsNewRental, requireListedHostingForRental } from '../services/hosting-rental-admission.js'
 import { rentalSourceSchema, rentalSourceWhere } from '../services/rental-order-source.js'
 import { lockRentalOrder, progressRentalPayment } from '../services/rental-payment-progression-service.js'
@@ -1254,6 +1255,7 @@ export async function registerAdminOrderRoutes(app: FastifyInstance) {
       if (!snapshot.specialOfferWrongReturn || order.status !== 'suspended') throw createHttpError(409, '当前订单无待处理错还记录')
       const wrongReturn = { ...snapshot.specialOfferWrongReturn, transferCompletedAt: new Date().toISOString(), transferCompletedById: request.user.sub, transferNote: note }
       await tx.order.update({ where: { id }, data: { status: 'in_use', pricingSnapshot: { ...snapshot, specialOfferWrongReturn: wrongReturn } as unknown as Prisma.InputJsonValue } })
+      await scheduleRentalReturnSms(tx, order)
       await tx.vehicle.update({ where: { id: order.vehicleId }, data: { storeId: order.returnStoreId } })
       await tx.orderStatusLog.create({ data: { orderId: id, status: 'in_use', message: '错还车辆已调回指定还车门店，等待验收' } })
       await tx.adminAuditLog.create({ data: { module: 'orders', action: 'special_offer.wrong_return.transfer', actorId: request.user.sub, targetType: 'order', targetId: id, after: wrongReturn } })

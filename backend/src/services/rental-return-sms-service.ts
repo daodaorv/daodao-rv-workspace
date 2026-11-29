@@ -1,8 +1,10 @@
-import type { PrismaClient } from '@prisma/client'
+import type { Prisma } from '@prisma/client'
 
 const reminderWindowMs = 24 * 60 * 60 * 1000
 
 export const rentalReturnSmsTypes = ['rental_return_reminder', 'rental_return_notice_reminder'] as const
+export const scheduledReturnSmsPrefix = 'scheduled-return-sms-'
+export const ineligibleReturnSmsReason = '订单已不符合还车短信发送条件，已跳过发送'
 const [reminderType, noticeType] = rentalReturnSmsTypes
 type ReturnSmsType = typeof rentalReturnSmsTypes[number]
 
@@ -12,44 +14,47 @@ export function isRentalReturnSms(type: string): type is ReturnSmsType {
 
 export function isRentalReturnSmsDue(type: ReturnSmsType, returnTime: Date, now: Date) {
   const remaining = returnTime.getTime() - now.getTime()
-  return type === reminderType ? remaining > 0 && remaining <= reminderWindowMs : remaining < 0
+  return type === reminderType ? remaining > 0 && remaining <= reminderWindowMs : remaining <= 0
 }
 
-export async function queueRentalReturnSms(prisma: PrismaClient, now = new Date()) {
-  const windowEnd = new Date(now.getTime() + reminderWindowMs)
-  // At the deadline neither SMS is due. The overdue SMS becomes due on the next poll.
-  const candidates = await prisma.$queryRaw<Array<{ id: string; returnTime: Date; messageId: string }>>`
-    SELECT o.id, o.returnTime, CONCAT('return-sms-', o.id, '-', LEFT(DATE_FORMAT(o.returnTime, '%Y%m%d%H%i%s%f'), 17), '-',
-      IF(o.returnTime > ${now}, 'before', 'after')) AS messageId
-    FROM \`Order\` o
-    WHERE o.status = 'in_use' AND o.returnTime <= ${windowEnd} AND o.returnTime <> ${now}
-      AND NOT EXISTS (
-        SELECT 1 FROM NotificationMessage n
-        WHERE n.id = CONCAT('return-sms-', o.id, '-', LEFT(DATE_FORMAT(o.returnTime, '%Y%m%d%H%i%s%f'), 17), '-',
-          IF(o.returnTime > ${now}, 'before', 'after'))
-      )
-    ORDER BY o.returnTime, o.id LIMIT 100`
-  for (const candidate of candidates) {
-    await prisma.$transaction(async tx => {
-      await tx.$queryRaw`SELECT id FROM \`Order\` WHERE id = ${candidate.id} FOR UPDATE`
-      const order = await tx.order.findUnique({
-        where: { id: candidate.id },
-        select: { id: true, accountId: true, orderNo: true, returnTime: true, status: true }
-      })
-      if (!order || order.status !== 'in_use' || order.returnTime.getTime() !== candidate.returnTime.getTime()) return
-      if (await tx.notificationMessage.findUnique({ where: { id: candidate.messageId }, select: { id: true } })) return
-      const beforeReturn = order.returnTime > now
-      const title = beforeReturn ? '还车提醒' : '还车通知提醒'
-      await tx.notificationMessage.create({ data: {
-        id: candidate.messageId,
-        recipientAccountId: order.accountId,
-        type: beforeReturn ? reminderType : noticeType,
-        channel: 'sms',
-        title,
-        content: `订单 ${order.orderNo} ${beforeReturn ? '即将到达约定还车时间。' : '已超过约定还车时间。'}`,
-        status: 'pending',
-        metadata: { orderId: order.id, returnTime: order.returnTime.toISOString() }
-      } })
+// The caller holds the order lock in the transaction that changes status or return time.
+export async function scheduleRentalReturnSms(
+  tx: Prisma.TransactionClient,
+  order: { id: string; accountId: string; orderNo: string; returnTime: Date },
+  now = new Date()
+) {
+  const returnTime = order.returnTime.toISOString()
+  const prefix = `${scheduledReturnSmsPrefix}${order.id}-`
+  const scheduleId = `${prefix}${order.returnTime.getTime()}-`
+  await tx.notificationMessage.updateMany({
+    where: {
+      id: { startsWith: prefix },
+      NOT: { id: { startsWith: scheduleId } },
+      status: { in: ['pending', 'failed'] }
+    },
+    data: { status: 'skipped', metadata: { orderId: order.id, failureReason: '约定还车时间已变更，原预约已取消' } }
+  })
+  const phases = [
+    { type: reminderType, title: '还车提醒', content: '即将到达约定还车时间。', at: order.returnTime.getTime() - reminderWindowMs },
+    { type: noticeType, title: '还车通知提醒', content: '已到达约定还车时间。', at: order.returnTime.getTime() }
+  ]
+  for (const phase of phases) {
+    if (phase.type === reminderType && order.returnTime <= now) continue
+    const id = `${scheduleId}${phase.type}`
+    const nextAttemptAt = new Date(Math.max(now.getTime(), phase.at)).toISOString()
+    const metadata = { orderId: order.id, returnTime, nextAttemptAt }
+    await tx.notificationMessage.updateMany({
+      where: { id, status: 'skipped', metadata: { path: '$.failureReason', equals: ineligibleReturnSmsReason } },
+      data: { status: 'pending', metadata }
+    })
+    await tx.notificationMessage.upsert({
+      where: { id },
+      update: {},
+      create: {
+        id, recipientAccountId: order.accountId, type: phase.type, channel: 'sms',
+        title: phase.title, content: `订单 ${order.orderNo} ${phase.content}`, status: 'pending',
+        metadata
+      }
     })
   }
 }

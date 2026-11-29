@@ -189,6 +189,7 @@ const listMenu = ref([
 	{ name: '合作服务预约', icon: 'calendar', path: '/pages/profile-sub/cooperation-services' },
 	{ name: '常用联系人', icon: 'account-fill', path: '/pages/profile-sub/contacts' },
 	{ name: '地址管理', icon: 'map-fill', path: '/pages/profile-sub/address' },
+	{ name: '站内通知', icon: 'bell', path: '/pages/profile-sub/notifications' },
 	{ name: '我的咨询', icon: 'chat', path: '/pages/business/help/consultations' },
 	{ name: '联系客服', icon: 'server-man', path: '/pages/business/help/index' },
 	{ name: '设置', icon: 'setting-fill', path: '/pages/profile-sub/settings' }
@@ -311,6 +312,7 @@ const navigateToOrders = (status: string) => {
 
 const handleMenuClick = (item: any) => {
 	if (item.path) {
+		if (item.path === '/pages/profile-sub/notifications' && !requireLogin(item.path)) return;
 		uni.navigateTo({ url: item.path });
 	}
 };

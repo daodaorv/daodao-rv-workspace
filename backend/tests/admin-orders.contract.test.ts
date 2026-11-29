@@ -447,6 +447,14 @@ async function runConcurrentArchiveStateRequests(
 beforeAll(async () => {
   app = await createApp()
   await app.ready()
+  const databaseName = new URL(process.env.TEST_DATABASE_URL ?? 'mysql://localhost/').pathname.slice(1)
+  expect(databaseName).toMatch(/^daodao_test_run_/)
+  const identity = await app.inject({
+    method: 'GET', url: '/ready/identity',
+    headers: { 'x-isolated-test-token': process.env.ISOLATED_TEST_TOKEN ?? '' }
+  })
+  expect(identity.statusCode).toBe(200)
+  expect(identity.json().data.databaseName).toBe(databaseName)
   adminToken = await login('13900000000')
 
   const [customer, admin] = await Promise.all([
