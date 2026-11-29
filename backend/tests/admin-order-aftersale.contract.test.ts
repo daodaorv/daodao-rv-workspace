@@ -1,3 +1,4 @@
+import { scheduleRentalReturnSms, scheduledReturnSmsPrefix } from '../src/services/rental-return-sms-service.js'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp } from '../src/app.js'
 import { authorizePrivateMediaAssetRead } from '../src/routes/v1/media-assets.js'
@@ -332,6 +333,14 @@ async function createAftersaleFixture() {
 beforeAll(async () => {
   app = await createApp()
   await app.ready()
+  const databaseName = new URL(process.env.TEST_DATABASE_URL ?? 'mysql://localhost/').pathname.slice(1)
+  expect(databaseName).toMatch(/^daodao_test_run_/)
+  const identity = await app.inject({
+    method: 'GET', url: '/ready/identity',
+    headers: { 'x-isolated-test-token': process.env.ISOLATED_TEST_TOKEN ?? '' }
+  })
+  expect(identity.statusCode).toBe(200)
+  expect(identity.json().data.databaseName).toBe(databaseName)
 
   const [customer, mobileAdmin] = await Promise.all([
     prisma.account.findUnique({ where: { phone: '13800000000' } }),
@@ -465,9 +474,15 @@ describe('admin order aftersale contract', () => {
   })
 
   it('rejects a new inventory conflict, then charges once and extends the same vehicle and return task', async () => {
-    const order = await prisma.order.findUniqueOrThrow({ where: { id: orderId } })
+    const returnTime = new Date(Date.now() + 3 * 86400000)
+    const order = await prisma.order.update({ where: { id: orderId }, data: { returnTime } })
     const renewal = await prisma.orderExtensionRequest.update({
-      where: { id: renewalId }, data: { status: 'pending_payment' }
+      where: { id: renewalId },
+      data: {
+        status: 'pending_payment',
+        originalReturnTime: returnTime,
+        newReturnTime: new Date(returnTime.getTime() + 2 * 86400000)
+      }
     })
     const previousPassword = await prisma.account.findUniqueOrThrow({
       where: { id: customerId },
@@ -528,6 +543,11 @@ describe('admin order aftersale contract', () => {
         expect(await prisma.walletTransaction.count({ where: scope })).toBe(0)
         expect(await prisma.account.findUniqueOrThrow({ where: { id: customerId }, select: { balance: true } })).toEqual(balanceBefore)
         expect(await prisma.orderExtensionRequest.findUniqueOrThrow({ where: { id: renewal.id } })).toMatchObject({ status: 'pending_payment' })
+        await prisma.$transaction(tx => scheduleRentalReturnSms(tx, order, new Date(order.returnTime.getTime() - 86400001)))
+        const appointments = () => prisma.notificationMessage.findMany({
+          where: { id: { startsWith: `${scheduledReturnSmsPrefix}${orderId}-` } }
+        })
+        expect(await appointments()).toHaveLength(2)
         const responses = await Promise.all([pay(), pay()])
         for (const response of responses) expect(response.statusCode, response.body).toBe(200)
         expect(await prisma.walletTransaction.count({ where: scope })).toBe(1)
@@ -536,6 +556,12 @@ describe('admin order aftersale contract', () => {
         })
         expect(await prisma.vehicleLock.findUnique({ where: { id: lock.id } })).toMatchObject({ endDate: renewal.newReturnTime })
         expect(await prisma.fulfillmentTask.findUnique({ where: { id: returnTask.id } })).toMatchObject({ dueAt: renewal.newReturnTime })
+        const schedules = await appointments()
+        expect(schedules.filter(message => message.status === 'skipped')).toHaveLength(2)
+        expect(schedules.filter(message => message.status === 'pending').map(message => message.metadata)).toEqual(expect.arrayContaining([
+          expect.objectContaining({ nextAttemptAt: renewal.newReturnTime.toISOString() }),
+          expect.objectContaining({ nextAttemptAt: new Date(renewal.newReturnTime.getTime() - 86400000).toISOString() })
+        ]))
       } finally {
         await prisma.vehicleLock.deleteMany({ where: { id: { in: [lock.id, conflict.id] } } })
       }

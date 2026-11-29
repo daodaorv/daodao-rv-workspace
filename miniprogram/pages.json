@@ -331,6 +331,10 @@
 			"name": "profile",
 			"pages": [
 				{
+					"path": "notifications",
+					"style": { "navigationBarTitleText": "站内通知" }
+				},
+				{
 					"path": "edit",
 					"style": {
 						"navigationBarTitleText": "个人信息"

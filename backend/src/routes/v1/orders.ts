@@ -1,3 +1,4 @@
+import { scheduleRentalReturnSms } from '../../services/rental-return-sms-service.js'
 import { hostingAllowsNewRental, requireListedHostingForRental } from '../../services/hosting-rental-admission.js'
 import { queryOnlinePayment } from '../../services/online-payment-gateway.js'
 import { toCustomerRentalPayment, toCustomerRentalRefund } from '../../services/customer-rental-transactions.js'
@@ -2710,6 +2711,7 @@ export async function registerOrderRoutes(app: FastifyInstance) {
       const consumed = await consumeWalletFunds(tx, { accountId: locked.order.accountId, amount: locked.totalAmount, relatedType: 'order_extension_request', relatedId: locked.id, description: `订单 ${locked.order.orderNo} 续租支付` })
       await createWalletTransaction(tx, { accountId: locked.order.accountId, type: 'EXPENSE', source: 'ORDER_PAYMENT', status: 'success', amount: locked.totalAmount, balanceAfter: consumed.balanceAfter, description: `订单 ${locked.order.orderNo} 续租支付`, relatedType: 'order_extension_request', relatedId: locked.id })
       await tx.order.update({ where: { id: locked.order.id }, data: { returnTime: locked.newReturnTime } })
+      await scheduleRentalReturnSms(tx, { ...locked.order, returnTime: locked.newReturnTime })
       await tx.vehicleLock.updateMany({
         where: { orderNo: locked.order.orderNo, releasedAt: null },
         data: { endDate: locked.newReturnTime, expiresAt: locked.newReturnTime }

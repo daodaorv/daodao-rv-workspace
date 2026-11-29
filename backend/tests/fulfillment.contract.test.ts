@@ -629,6 +629,14 @@ beforeAll(async () => {
   vi.stubEnv('UNIFIED_ACCEPTANCE_ENABLED', 'false')
   app = await createApp()
   await app.ready()
+  const databaseName = new URL(process.env.TEST_DATABASE_URL ?? 'mysql://localhost/').pathname.slice(1)
+  expect(databaseName).toMatch(/^daodao_test_run_/)
+  const identity = await app.inject({
+    method: 'GET', url: '/ready/identity',
+    headers: { 'x-isolated-test-token': process.env.ISOLATED_TEST_TOKEN ?? '' }
+  })
+  expect(identity.statusCode).toBe(200)
+  expect(identity.json().data.databaseName).toBe(databaseName)
   await prisma.vehicleRentalPriceRule.deleteMany({ where: { OR: [{ id: { startsWith: 'orders-' } }, { id: { startsWith: 'payments-' } }, { id: { startsWith: 'fulfillment-' } }, { id: { startsWith: 'pub-' } }] } })
 
   const customer = await prisma.account.findUnique({
@@ -1396,6 +1404,15 @@ describe('fulfillment contract', () => {
     const pickedUp = await signHandoff(pickupTaskId, mobileAdminToken, mobileAdminId)
     expect(pickedUp.statusCode, pickedUp.body).toBe(200)
     const task = await prisma.fulfillmentTask.findFirstOrThrow({ where: { orderId, taskType: 'return' } })
+    const scheduled = await prisma.notificationMessage.findMany({
+      where: { id: { startsWith: `scheduled-return-sms-${orderId}-` }, status: 'pending' }
+    })
+    expect(scheduled).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        type: 'rental_return_notice_reminder',
+        metadata: expect.objectContaining({ nextAttemptAt: task.dueAt?.toISOString() })
+      })
+    ]))
     const incident = await prisma.orderIncidentReport.create({ data: {
       orderId, reportNo: `RETURN-INC-${orderId}`, reportType: 'damage', description: '历史异常待补款',
       imageUrls: [], contactPhone: '13800000000', address: '测试门店'

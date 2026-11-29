@@ -1,6 +1,6 @@
 import { createHmac, randomUUID } from 'node:crypto'
 import type { Prisma, PrismaClient } from '@prisma/client'
-import { isRentalReturnSms, isRentalReturnSmsDue, rentalReturnSmsTypes } from './rental-return-sms-service.js'
+import { ineligibleReturnSmsReason, isRentalReturnSms, isRentalReturnSmsDue, rentalReturnSmsTypes, scheduledReturnSmsPrefix } from './rental-return-sms-service.js'
 import { getSystemSettingPayload } from './system-settings-service.js'
 
 export type NotificationTemplateSnapshot = {
@@ -209,6 +209,23 @@ const returnSmsDateFormat = new Intl.DateTimeFormat('zh-CN', {
   hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
 })
 
+async function findEligibleReturnOrder(
+  prisma: Prisma.TransactionClient,
+  message: Pick<NotificationMessageRecord, 'type' | 'recipientAccountId'>,
+  metadata: DeliveryMetadata,
+  now: Date
+) {
+  const orderId = stringValue(metadata.orderId)
+  if (!orderId || !isRentalReturnSms(message.type)) return null
+  const order = await prisma.order.findUnique({
+    where: { id: orderId },
+    select: { accountId: true, orderNo: true, contactPhone: true, returnTime: true, status: true }
+  })
+  if (!order || order.status !== 'in_use' || order.accountId !== message.recipientAccountId ||
+      order.returnTime.toISOString() !== metadata.returnTime || !isRentalReturnSmsDue(message.type, order.returnTime, now)) return null
+  return order
+}
+
 async function sendAliyunSms(
   prisma: Prisma.TransactionClient,
   message: Pick<NotificationMessageRecord, 'type' | 'recipientAccountId'>,
@@ -221,18 +238,11 @@ async function sendAliyunSms(
   let templateParam: Record<string, unknown>
   if (isRentalReturnSms(message.type)) {
     const beforeReturn = message.type === rentalReturnSmsTypes[0]
+    const order = await findEligibleReturnOrder(prisma, message, metadata, now)
+    if (!order) return ineligibleReturnSmsReason
     templateCode = beforeReturn ? config.smsTemplateReturnReminder : config.smsTemplateReturnNoticeReminder
     if (!templateCode) return '对应还车短信模板未配置，已跳过发送'
     if (!config.smsEnabled) return '阿里云短信通知未启用，已跳过发送'
-    const orderId = stringValue(metadata.orderId)
-    const order = orderId ? await prisma.order.findUnique({
-      where: { id: orderId },
-      select: { accountId: true, orderNo: true, contactPhone: true, returnTime: true, status: true }
-    }) : null
-    if (!order || order.status !== 'in_use' || order.accountId !== message.recipientAccountId ||
-        order.returnTime.toISOString() !== metadata.returnTime || !isRentalReturnSmsDue(message.type, order.returnTime, now)) {
-      return '订单已不符合还车短信发送条件，已跳过发送'
-    }
     phone = order.contactPhone.trim()
     templateParam = beforeReturn
       ? { order_sn: order.orderNo, end_date: returnSmsDateFormat.format(order.returnTime) }
@@ -388,9 +398,11 @@ export async function deliverNotificationChannel(prisma: Prisma.TransactionClien
 export async function processNotificationMessage(prisma: PrismaClient, messageId: string, clock?: Date) {
   const message = await prisma.notificationMessage.findUnique({ where: { id: messageId } }) as NotificationMessageRecord | null
   if (!message) return { status: 'missing' }
-  if (!isRentalReturnSms(message.type)) return processDelivery(prisma, message, clock ?? new Date())
-  // Concurrent workers may see the same pending SMS. Serialize its delivery.
+  if (!isRentalReturnSms(message.type) || message.channel === 'in_app') return processDelivery(prisma, message, clock ?? new Date())
+  // Lock in the same order as pickup and renewal so dispatch cannot race rescheduling.
   return prisma.$transaction(async tx => {
+    const orderId = stringValue(metadataRecord(message.metadata).orderId)
+    if (orderId) await tx.$queryRaw`SELECT id FROM \`Order\` WHERE id = ${orderId} FOR UPDATE`
     await tx.$queryRaw`SELECT id FROM NotificationMessage WHERE id = ${message.id} FOR UPDATE`
     const current = await tx.notificationMessage.findUnique({ where: { id: message.id } })
     if (!current) return { status: 'missing' }
@@ -399,6 +411,19 @@ export async function processNotificationMessage(prisma: PrismaClient, messageId
     const nextAttemptAt = stringValue(metadata.nextAttemptAt)
     if (nextAttemptAt && new Date(nextAttemptAt) > now) return { status: current.status }
     if (current.status === 'failed' && Number(metadata.deliveryAttempts ?? 0) >= 5) return { status: 'failed' }
+    if (current.id.startsWith(scheduledReturnSmsPrefix) && !['sent', 'skipped'].includes(current.status) &&
+        await findEligibleReturnOrder(tx, current, metadata, now)) {
+      const id = `in-app-${current.id}`
+      await tx.notificationMessage.upsert({
+        where: { id },
+        update: {},
+        create: {
+          id, recipientAccountId: current.recipientAccountId, type: current.type, channel: 'in_app',
+          title: current.title, content: current.content, status: 'sent', sentAt: now, createdAt: now,
+          metadata: { orderId, returnTime: stringValue(metadata.returnTime) }
+        }
+      })
+    }
     return processDelivery(tx, current, now)
   }, { timeout: 15000 })
 }
@@ -429,16 +454,16 @@ async function processDelivery(prisma: Prisma.TransactionClient, message: Notifi
 }
 
 export async function runNotificationDeliveryCycle(prisma: PrismaClient, clock?: Date) {
-  const messages = await prisma.notificationMessage.findMany({ where: { channel: { not: 'in_app' }, status: { in: ['pending', 'failed'] } }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], take: 25 })
-  let processed = 0
+  const now = clock ?? new Date()
+  const messages = await prisma.$queryRaw<Array<{ id: string }>>`
+    SELECT id FROM NotificationMessage
+    WHERE channel <> 'in_app' AND status IN ('pending', 'failed')
+      AND COALESCE(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(metadata, '$.nextAttemptAt')), 'null'), '') <= ${now.toISOString()}
+      AND (status <> 'failed' OR COALESCE(JSON_UNQUOTE(JSON_EXTRACT(metadata, '$.deliveryAttempts')), '0') + 0 < 5)
+    ORDER BY createdAt, id LIMIT 25
+  `
   for (const message of messages) {
-    const metadata = metadataRecord(message.metadata)
-    const now = clock ?? new Date()
-    const nextAttemptAt = stringValue(metadata.nextAttemptAt)
-    if (nextAttemptAt && new Date(nextAttemptAt).getTime() > now.getTime()) continue
-    if (message.status === 'failed' && Number(metadata.deliveryAttempts ?? 0) >= 5) continue
     await processNotificationMessage(prisma, message.id, clock)
-    processed++
   }
-  return { processed }
+  return { processed: messages.length }
 }
