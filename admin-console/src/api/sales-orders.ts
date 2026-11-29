@@ -16,6 +16,8 @@ export const uploadSalesTransferEvidence=(id:string,file:File)=>{const body=new 
 export const recordSalesTransferEvidence=(id:string,body:{reference:string;assetIds:string[];transferredAt:string;remark:string})=>request<{orderId:string}>(`/admin/v1/sales-orders/${encodeURIComponent(id)}/transfer-evidence`,{method:'POST',body:JSON.stringify(body)})
 export const recordSalesDelivery=(id:string,body:{reference:string;evidence?:Record<string,unknown>})=>request<SalesOrder>(`/admin/v1/sales-orders/${encodeURIComponent(id)}/delivery`,{method:'POST',body:JSON.stringify(body)})
 
+export const completeSalesOrder = (id: string, body: { reference: string; evidence?: Record<string, unknown> }) => request<SalesOrder>(`/admin/v1/sales-orders/${encodeURIComponent(id)}/complete`, { method: 'POST', body: JSON.stringify(body) })
+
 export type MallListingType = 'new_stock'|'new_preorder'|'used'
 export type MallListingStatus = 'draft'|'pending_review'|'approved'|'published'|'off_shelf'
 export interface MallListingRevision { id: string; listingId: string; version: number; status: 'pending_review' | 'approved' | 'rejected' | 'published'; title: string; publicSnapshot: Record<string, unknown> }
