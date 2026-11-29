@@ -161,12 +161,41 @@ test('backend package scripts route tests through the guarded runner', () => {
 
 test('direct Vitest setup fails closed on database mutation safety', () => {
   const source = readFileSync(new URL('../backend/tests/setup.ts', import.meta.url), 'utf8')
-  const testDatabaseForwardIndex = source.indexOf('process.env.TEST_DATABASE_URL?.trim() || process.env.DATABASE_URL')
+  const mismatchCheckIndex = source.indexOf('testDatabaseUrl !== process.env.DATABASE_URL?.trim()')
   const guardIndex = source.indexOf('assertTestDataMutationAllowed()')
 
-  assert.ok(testDatabaseForwardIndex >= 0, 'direct Vitest must require an explicit test database environment')
-  assert.ok(guardIndex > testDatabaseForwardIndex, 'direct Vitest must check the guard after forwarding the explicit test database')
+  assert.ok(mismatchCheckIndex >= 0, 'direct Vitest must reject a conflicting test database environment')
+  assert.ok(guardIndex > mismatchCheckIndex, 'direct Vitest must check the guard after checking the database URL')
   assert.doesNotMatch(source, /DATABASE_URL\s*=\s*['"][^'"]*\/daodao_test(?:\?|['"])/, 'direct Vitest must not carry a deleted database default')
+})
+
+test('temporary test environment binds both database variables and strips provider configuration', () => {
+  const { env } = buildTemporaryBackendTestEnvironment({
+    DATABASE_URL: 'mysql://test@127.0.0.1:3306/example_dev',
+    TEST_DATABASE_URL: 'mysql://test@database.invalid:3306/daodao_test_run_another',
+    WECHAT_MINIPROGRAM_APP_SECRET: 'fixture',
+    JUMEI_HOLIDAY_APPCODE: 'fixture',
+    NODE_OPTIONS: '--require fixture.cjs'
+  }, 'run-env123')
+
+  assert.equal(env.TEST_DATABASE_URL, env.DATABASE_URL)
+  assert.match(env.DATABASE_URL, /\/daodao_test_run_run-env123$/)
+  for (const key of ['WECHAT_MINIPROGRAM_APP_SECRET', 'JUMEI_HOLIDAY_APPCODE', 'NODE_OPTIONS']) {
+    assert.equal(env[key], undefined)
+  }
+})
+
+test('pins safe values for keys Prisma could reload from repository dotenv files', () => {
+  const { env } = buildTemporaryBackendTestEnvironment({
+    DATABASE_URL: 'mysql://test@127.0.0.1:3306/example_dev',
+    PORT: '3301',
+    OSS_MEDIA_BASE_URL: 'https://provider.invalid',
+    JUMEI_HOLIDAY_APPCODE: 'fixture'
+  }, 'run-env456', ['PORT', 'OSS_MEDIA_BASE_URL', 'JUMEI_HOLIDAY_APPCODE'])
+
+  assert.equal(env.PORT, '39217')
+  assert.equal(new URL(env.OSS_MEDIA_BASE_URL).hostname, '127.0.0.1')
+  assert.equal(env.JUMEI_HOLIDAY_APPCODE, '')
 })
 
 test('direct Vitest from the repository root rejects a development database before test hooks', () => {

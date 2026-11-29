@@ -11,12 +11,19 @@ function cli(script, scenario = 'ok') {
     import { EventEmitter } from 'node:events';
     const scenario = ${JSON.stringify(scenario)};
     const readFile = fs.readFileSync;
-    fs.readFileSync = (file, ...args) => String(file).replaceAll('\\\\', '/').endsWith('/backend/.env')
-      ? 'DATABASE_URL=mysql://fixture:fixture@127.0.0.1:3306/daodao_dev'
-      : String(file).replaceAll('\\\\', '/').endsWith('/daodaorv/.env')
-        ? 'BACKEND_PORT="3201" # fixture host port' : readFile(file, ...args);
+    fs.readFileSync = (file, ...args) => {
+      const normalized = String(file).replaceAll('\\\\', '/');
+      if (normalized.endsWith('/backend/.env')) {
+        return 'DATABASE_URL=mysql://fixture:fixture@127.0.0.1:3306/daodao_dev';
+      }
+      if (normalized.endsWith('/.env')) {
+        if (scenario === 'root-env') return 'BACKEND_PORT="4218" # fixture host port';
+        throw Object.assign(new Error('fixture has no root env'), { code: 'ENOENT' });
+      }
+      return readFile(file, ...args);
+    };
     delete process.env.DATABASE_URL;
-    if (scenario === 'root-env') delete process.env.BACKEND_PORT;
+    delete process.env.BACKEND_PORT;
     if (scenario === 'override') process.env.BACKEND_PORT = '4217';
     if (scenario === 'invalid-port') process.env.BACKEND_PORT = '0';
     if (scenario === 'cancel') process.env.DEV_READY_TIMEOUT_MS = '1000';
@@ -69,7 +76,7 @@ function cli(script, scenario = 'ok') {
   `
   const result = spawnSync(process.execPath, ['--input-type=module', '-e', setup], {
     encoding: 'utf8', timeout: 10000,
-    env: { ...process.env, BACKEND_PORT: '3201', PORT: '3001', DEV_READY_TIMEOUT_MS: '15' }
+    env: { ...process.env, PORT: '3001', DEV_READY_TIMEOUT_MS: '15' }
   })
   assert.ifError(result.error)
   const events = result.stdout.split(/\r?\n/).filter(s => s.startsWith('BOUNDARY:')).map(s => JSON.parse(s.slice(9)))
@@ -79,9 +86,9 @@ function cli(script, scenario = 'ok') {
 test('startup injects host PORT and aligned Vite API, probes ready before success', () => {
   const r = cli('start-dev-all.mjs')
   assert.equal(r.status, 0, r.output)
-  assert.equal(r.events.find(e => e.args?.includes('watch'))?.port, '3201')
-  assert.equal(r.events.find(e => e.args?.some(a => a.includes('vite.js')))?.api, 'http://127.0.0.1:3201/api')
-  assert.ok(r.events.some(e => e.url === 'http://127.0.0.1:3201/ready'))
+  assert.equal(r.events.find(e => e.args?.includes('watch'))?.port, '39217')
+  assert.equal(r.events.find(e => e.args?.some(a => a.includes('vite.js')))?.api, 'http://127.0.0.1:39217/api')
+  assert.ok(r.events.some(e => e.url === 'http://127.0.0.1:39217/ready'))
   assert.match(r.output, /已就绪/)
 })
 
@@ -123,7 +130,7 @@ test('startup does not invoke Docker or deploy migrations', () => {
 test('root env port drives host processes when shell has no BACKEND_PORT', () => {
   const r = cli('start-dev-all.mjs', 'root-env')
   assert.equal(r.status, 0, r.output)
-  assert.equal(r.events.find(e => e.args?.includes('watch'))?.port, '3201')
+  assert.equal(r.events.find(e => e.args?.includes('watch'))?.port, '4218')
 })
 
 test('shell BACKEND_PORT overrides root env for both child processes and status', () => {
@@ -150,7 +157,7 @@ test('cancellation stops readiness polling immediately and never starts Vite', (
 test('status probes configured host port', () => {
   const r = cli('dev-status.mjs')
   assert.equal(r.status, 0, r.output)
-  assert.ok(r.events.some(e => e.url === 'http://127.0.0.1:3201/ready'))
+  assert.ok(r.events.some(e => e.url === 'http://127.0.0.1:39217/ready'))
 })
 
 for (const scenario of ['pending', 'http-fail']) {

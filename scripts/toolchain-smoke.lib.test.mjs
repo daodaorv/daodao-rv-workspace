@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import {
   getDefaultHBuilderXCandidates,
   getDefaultWechatCliCandidates,
+  resolveWechatCli,
   createToolchainFailureMessage,
   parseWechatCliHelpOutput,
   resolveWindowsToolPath
@@ -66,4 +67,12 @@ test('createToolchainFailureMessage points to env remediation', () => {
   assert.match(message, /WECHAT_DEVTOOLS_PATH/)
   assert.match(message, /cli help failed/)
   assert.match(message, /\.env/)
+})
+
+
+test('Linux WeChat CLI uses an executable local or PATH candidate and ignores Windows paths', () => {
+  const isExecutable = target => ['/opt/wechat/cli', '/tools/wechat-devtools-cli'].includes(target)
+  assert.equal(resolveWechatCli({ WECHAT_DEVTOOLS_PATH: '/opt/wechat/cli', PATH: '/tools' }, 'linux', isExecutable), '/opt/wechat/cli')
+  assert.equal(resolveWechatCli({ WECHAT_DEVTOOLS_PATH: 'D:/wechat/cli.bat', PATH: '/tools' }, 'linux', isExecutable), '/tools/wechat-devtools-cli')
+  assert.equal(resolveWechatCli({ WECHAT_DEVTOOLS_PATH: 'D:/wechat/cli.bat', PATH: '/missing' }, 'linux', isExecutable), '')
 })

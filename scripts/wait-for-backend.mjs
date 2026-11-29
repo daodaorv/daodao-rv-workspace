@@ -1,4 +1,8 @@
-const baseUrl = process.env.BACKEND_READY_URL || 'http://127.0.0.1:3201/ready'
+import { fileURLToPath } from 'node:url'
+import { readRuntimeConfig } from './dev-runtime-config.mjs'
+
+const root = fileURLToPath(new URL('..', import.meta.url))
+const baseUrl = process.env.BACKEND_READY_URL || readRuntimeConfig(root).readyUrl
 const timeoutMs = Number(process.env.BACKEND_READY_TIMEOUT_MS || 120000)
 const startedAt = Date.now()
 

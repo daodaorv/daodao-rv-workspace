@@ -31,11 +31,13 @@ test('rejects an E2E target that was not started and identity-checked by the run
 })
 
 test('rejects the development backend even when the runner marker is present', () => {
-  assert.throws(() => resolveAdminE2ETarget({
-    ...isolatedEnv,
-    ADMIN_CONSOLE_E2E_API_BASE_URL: 'http://127.0.0.1:3001/api',
-    ADMIN_CONSOLE_E2E_BACKEND_PORT: '3001'
-  }), /development backend/)
+  for (const port of ['3001', '3201', '39217']) {
+    assert.throws(() => resolveAdminE2ETarget({
+      ...isolatedEnv,
+      ADMIN_CONSOLE_E2E_API_BASE_URL: `http://127.0.0.1:${port}/api`,
+      ADMIN_CONSOLE_E2E_BACKEND_PORT: port
+    }), /development backend/)
+  }
 })
 
 test('rejects a preserved or non-run test database', () => {

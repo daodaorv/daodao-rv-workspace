@@ -3,11 +3,13 @@ import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { parseEnv } from 'node:util'
 
+export const DEFAULT_BACKEND_PORT = '39217'
+
 export function readRuntimeConfig(root, env = process.env) {
   let local = {}
   try { local = parseEnv(readFileSync(path.join(root, '.env'), 'utf8')) }
   catch (error) { if (error.code !== 'ENOENT') throw error }
-  const value = env.BACKEND_PORT ?? local.BACKEND_PORT ?? '39217'
+  const value = env.BACKEND_PORT ?? local.BACKEND_PORT ?? DEFAULT_BACKEND_PORT
   if (!/^\d+$/.test(value) || Number(value) < 1 || Number(value) > 65535) {
     throw new Error('BACKEND_PORT 必须是 1–65535 的有效宿主端口')
   }

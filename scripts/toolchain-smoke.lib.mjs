@@ -1,4 +1,5 @@
 import path from 'node:path'
+import { accessSync, constants, statSync } from 'node:fs'
 
 function unique(values) {
   return [...new Set(values.filter(Boolean))]
@@ -11,8 +12,8 @@ function windowsProgramRoots(env) {
 export function getDefaultHBuilderXCandidates(env = process.env) {
   return unique(
     windowsProgramRoots(env).flatMap((programRoot) => [
-      path.join(programRoot, 'HBuilderX', 'HBuilderX.exe'),
-      path.join(programRoot, 'HBuilderX', 'cli.exe')
+      path.win32.join(programRoot, 'HBuilderX', 'HBuilderX.exe'),
+      path.win32.join(programRoot, 'HBuilderX', 'cli.exe')
     ])
   )
 }
@@ -20,10 +21,38 @@ export function getDefaultHBuilderXCandidates(env = process.env) {
 export function getDefaultWechatCliCandidates(env = process.env) {
   return unique(
     windowsProgramRoots(env).flatMap((programRoot) => [
-      path.join(programRoot, 'Tencent', '微信web开发者工具', 'cli.bat'),
-      path.join(programRoot, 'WeChat DevTools', 'cli.bat')
+      path.win32.join(programRoot, 'Tencent', '微信web开发者工具', 'cli.bat'),
+      path.win32.join(programRoot, 'WeChat DevTools', 'cli.bat')
     ])
   )
+}
+
+export function resolveWechatCli(env = process.env, platform = process.platform, isExecutable = isExecutableFile) {
+  const configuredPath = (env.WECHAT_DEVTOOLS_PATH || env.WECHAT_DEVTOOLS_CLI || '').trim()
+  if (platform === 'win32') {
+    return resolveWindowsToolPath({
+      configuredPath,
+      candidates: getDefaultWechatCliCandidates(env),
+      existsSync: isExecutable
+    }).path
+  }
+
+  const localPath = /^[a-z]:|\\/i.test(configuredPath) ? '' : configuredPath
+  const pathEntries = (env.PATH || '').split(path.delimiter).filter(Boolean)
+  const candidates = localPath.includes('/')
+    ? [path.resolve(localPath)]
+    : localPath ? pathEntries.map(directory => path.resolve(directory, localPath)) : []
+  candidates.push(...pathEntries.map(directory => path.resolve(directory, 'wechat-devtools-cli')))
+  return candidates.find(isExecutable) || ''
+}
+
+function isExecutableFile(target) {
+  try {
+    accessSync(target, constants.X_OK)
+    return statSync(target).isFile()
+  } catch {
+    return false
+  }
 }
 
 function normalizeWindowsPath(value) {

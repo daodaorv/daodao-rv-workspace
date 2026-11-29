@@ -10,7 +10,7 @@ This workspace is an active four-end implementation repository, not a documentat
 
 ## 2026-10-21 当前本地开发入口
 
-- 本地开发使用 Windows MySQL 8.4 与宿主机 Node.js 后端，后端直接监听 3201、PC 管理端监听 5175；开发库为本地 MySQL `daodao_dev`。
+- 本地开发使用 Windows MySQL 8.4 与宿主机 Node.js 后端，后端默认监听 39217、PC 管理端监听 5183；开发库为本地 MySQL `daodao_dev`。
 - `npm run dev:all` / `dev:refresh` / `dev:status` 不依赖 Docker。后端修改后通过本地热更新和相关验证验收，不再强制 `docker:up`。
 - 原 PostgreSQL 迁移归档至 `backend/prisma/postgresql-migrations`，原 Docker 文件及数据库卷保留作恢复参考。禁止用原 PostgreSQL Compose 启动当前 MySQL 后端。
 - 写入型自动测试继续仅使用按次创建并精确清理的 MySQL `daodao_test_run_*`；`dev:refresh` 现在仅只读检查迁移，不自动修改开发库。
@@ -61,7 +61,7 @@ npm run lint
 npm run typecheck
 ```
 
-`daodao_dev` is the only persistent project database for development and controlled manual acceptance. Read-only checks and pure unit tests do not need a test database. `npm test` is the full verification gate: its write-capable backend and HTTP suites must use a fresh `daodao_test_run_*` database through their repository orchestrators and attempt exact cleanup on exit. Never point automated seed, reset, migration, cleanup, or write-capable tests at `daodao_dev`, the development backend, or a recreated fixed `daodao_test`. Before HTTP writes, verify `/ready/identity` identifies that run's temporary database; if identity, connectivity, or cleanup cannot be verified, fail closed and report the failed gate. `dev:refresh` currently runs Prisma migration against the configured development database: check its target and pending migration impact, and back up when needed before running it. This is not a test operation. See `docs/development-environment.md` for commands and recovery checks.
+`daodao_dev` is the only persistent project database for development and controlled manual acceptance. Read-only checks and pure unit tests do not need a test database. `npm test` is the full verification gate: its write-capable backend and HTTP suites must use a fresh `daodao_test_run_*` database through their repository orchestrators and attempt exact cleanup on exit. Never point automated seed, reset, migration, cleanup, or write-capable tests at `daodao_dev`, the development backend, or a recreated fixed `daodao_test`. Before HTTP writes, verify `/ready/identity` identifies that run's temporary database; if identity, connectivity, or cleanup cannot be verified, fail closed and report the failed gate. `dev:refresh` checks migration status without applying migrations. Review pending migrations and back up the target when required before running a separately authorized deploy. See `docs/development-environment.md` for commands and recovery checks.
 
 Do not reintroduce the old public `node:24-alpine` Docker default. The backend build uses the local alias configured through `BACKEND_BASE_IMAGE`.
 

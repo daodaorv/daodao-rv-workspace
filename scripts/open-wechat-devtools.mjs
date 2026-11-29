@@ -4,23 +4,12 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { run } from './docker-utils.mjs'
 import { parseSimpleEnvSource } from './docker-backend.lib.mjs'
-import {
-  getDefaultWechatCliCandidates,
-  resolveWindowsToolPath
-} from './toolchain-smoke.lib.mjs'
+import { resolveWechatCli } from './toolchain-smoke.lib.mjs'
 
 const root = path.resolve(fileURLToPath(new URL('..', import.meta.url)))
 const env = loadWorkspaceEnv()
 const target = process.argv[2] || 'all'
-const cli =
-  process.platform === 'win32'
-    ? resolveWindowsToolPath({
-        configuredPath: env.WECHAT_DEVTOOLS_PATH || env.WECHAT_DEVTOOLS_CLI,
-        candidates: getDefaultWechatCliCandidates(env),
-        existsSync
-      }).path
-    : env.WECHAT_DEVTOOLS_PATH ||
-      env.WECHAT_DEVTOOLS_CLI
+const cli = resolveWechatCli(env)
 
 const projects = {
   miniprogram: path.join(root, 'miniprogram', 'unpackage', 'dist', 'dev', 'mp-weixin'),
@@ -39,8 +28,8 @@ function loadWorkspaceEnv() {
   }
 }
 
-if (!existsSync(cli)) {
-  throw new Error(`WeChat DevTools CLI not found: ${cli}`)
+if (!cli) {
+  throw new Error('未找到微信开发者工具 CLI，请通过 WECHAT_DEVTOOLS_PATH 指定本机可执行文件。')
 }
 
 const selected = target === 'all' ? Object.entries(projects) : [[target, projects[target]]]

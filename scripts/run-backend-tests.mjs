@@ -2,14 +2,27 @@ import { existsSync, readFileSync, mkdirSync, rmSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
+import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
+import dotenv from '../backend/node_modules/dotenv/lib/main.js'
 import { createIsolatedDatabaseName, withTemporaryDatabase } from './isolated-http-test.lib.mjs'
 
 import { assertTestDataMutationAllowed } from '../backend/src/lib/test-data-mutation-guard.js'
-import { parseSimpleEnvSource } from './docker-backend.lib.mjs'
-import { run } from './docker-utils.mjs'
 
 const LOCAL_DATABASE_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]'])
+const TEST_PROCESS_ENV_KEYS = [
+  'CI', 'HOME', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'SystemRoot',
+  'ComSpec', 'Path', 'PATH', 'PATHEXT', 'TMP', 'TEMP', 'TMPDIR',
+  'LANG', 'LC_ALL', 'TZ', 'PLAYWRIGHT_BROWSERS_PATH', 'ADMIN_CONSOLE_E2E_BROWSER_CHANNEL'
+]
+const TEST_DOTENV_DEFAULTS = {
+  PORT: '39217',
+  JWT_EXPIRES_IN: '1h',
+  REFRESH_TOKEN_TTL_DAYS: '30',
+  PUBLIC_BASE_URL: 'http://127.0.0.1:39217',
+  UPLOAD_BASE_DIR: './storage/test-uploads',
+  OSS_MEDIA_BASE_URL: 'http://127.0.0.1:39217'
+}
 const TEST_DATABASE_DERIVATION_ERROR =
   'backend tests require an explicit TEST_DATABASE_URL or a local development DATABASE_URL'
 
@@ -18,7 +31,19 @@ function getDatabaseName(databaseUrl) {
   return decodeURIComponent(parsed.pathname.split('/').filter(Boolean).at(-1) ?? '')
 }
 
-export function buildTemporaryBackendTestEnvironment(env = process.env, runId) {
+export function readBackendTestSourceEnvironment(root, ambientEnv = process.env) {
+  const paths = ['.env', 'backend/.env', 'backend/prisma/.env']
+  const files = paths.map(relative => {
+    const file = path.join(root, relative)
+    return existsSync(file) ? dotenv.parse(readFileSync(file)) : {}
+  })
+  return {
+    sourceEnv: { ...files[1], ...ambientEnv },
+    dotenvKeys: [...new Set(files.flatMap(Object.keys))]
+  }
+}
+
+export function buildTemporaryBackendTestEnvironment(env = process.env, runId, dotenvKeys = []) {
   const sourceUrl = String(env.DATABASE_URL ?? '').trim()
   let parsed
   try {
@@ -33,12 +58,24 @@ export function buildTemporaryBackendTestEnvironment(env = process.env, runId) {
 
   const databaseName = createIsolatedDatabaseName(runId)
   parsed.pathname = `/${encodeURIComponent(databaseName)}`
+  const databaseUrl = parsed.toString()
+  const processEnv = Object.fromEntries(
+    TEST_PROCESS_ENV_KEYS.filter(key => env[key] !== undefined).map(key => [key, env[key]])
+  )
+  // Prisma 6 independently loads repository dotenv files. An existing value
+  // takes priority, so reserve their keys before starting any test child.
+  const neutralizedDotenv = Object.fromEntries(
+    dotenvKeys.map(key => [key, TEST_DOTENV_DEFAULTS[key] ?? ''])
+  )
   return {
     databaseName,
     env: {
-      ...env,
+      ...neutralizedDotenv,
+      ...processEnv,
       NODE_ENV: 'test',
-      DATABASE_URL: parsed.toString(),
+      DATABASE_URL: databaseUrl,
+      TEST_DATABASE_URL: databaseUrl,
+      JWT_SECRET: randomUUID(),
       ALLOW_TEST_DATA_MUTATION: 'true',
       ISOLATED_TEST_TOKEN: `isolated-${randomUUID()}`
     }
@@ -134,18 +171,24 @@ export function buildBackendTestCommandPlan({ root, env, testArgs = [] }) {
   ]
 }
 
+export function runBackendTestStep({ label, command, args, cwd, env }) {
+  console.log(`[backend-test] ${label}`)
+  return new Promise((resolve, reject) => {
+    // Never merge the orchestrator's ambient process.env back into this child.
+    const child = spawn(command, args, { cwd, env, stdio: 'inherit' })
+    child.once('error', reject)
+    child.once('exit', (code, signal) => {
+      if (code === 0) resolve()
+      else reject(new Error(`${label} exited with ${signal ?? code}`))
+    })
+  })
+}
+
 async function main() {
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-  const backendEnvPath = path.join(root, 'backend/.env')
-  const fileEnv = existsSync(backendEnvPath)
-    ? parseSimpleEnvSource(readFileSync(backendEnvPath, 'utf8'))
-    : {}
-  const sourceEnv = {
-    ...fileEnv,
-    ...process.env
-  }
+  const { sourceEnv, dotenvKeys } = readBackendTestSourceEnvironment(root)
   const runId = randomUUID().replaceAll('-', '').slice(0, 24)
-  const isolated = buildTemporaryBackendTestEnvironment(sourceEnv, runId)
+  const isolated = buildTemporaryBackendTestEnvironment(sourceEnv, runId, dotenvKeys)
   const env = isolated.env
   const lockPath = path.join(os.tmpdir(), `daodaorv-backend-test-${isolated.databaseName}.lock`)
   try { mkdirSync(lockPath) } catch { throw new Error(`backend test database is already in use: ${readDatabaseName(env.DATABASE_URL)}`) }
@@ -154,10 +197,7 @@ async function main() {
     const { PrismaClient } = await import('../backend/node_modules/@prisma/client/index.js')
     await withTemporaryDatabase(env.DATABASE_URL, isolated.databaseName, PrismaClient, async () => {
       const plan = buildBackendTestCommandPlan({ root, env, testArgs: process.argv.slice(2) })
-      for (const step of plan) {
-        console.log(`[backend-test] ${step.label}`)
-        await run(step.command, step.args, { cwd: step.cwd, env: step.env })
-      }
+      for (const step of plan) await runBackendTestStep(step)
     })
   } finally {
     rmSync(lockPath, { recursive: true, force: true })

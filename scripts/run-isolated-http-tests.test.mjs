@@ -70,6 +70,8 @@ test('starts the OSS substitute on loopback and stops it after serving an object
 test('rejects the development HTTP target and malformed API targets', () => {
   assert.throws(() => assertIsolatedHttpTarget('http://127.0.0.1:3001/api'), /isolated HTTP target/)
   assert.throws(() => assertIsolatedHttpTarget('http://127.0.0.1:3201/api'), /isolated HTTP target/)
+  assert.throws(() => assertIsolatedHttpTarget('http://127.0.0.1:39217/api'), /isolated HTTP target/)
+  assert.throws(() => assertIsolatedHttpTarget('http://127.0.0.1:4217/api', '4217'), /isolated HTTP target/)
   assert.throws(() => assertIsolatedHttpTarget('https://remote.example:3119/api'), /isolated HTTP target/)
   assert.throws(() => assertIsolatedHttpTarget('http://127.0.0.1:3119'), /must end with \/api/)
   assert.doesNotThrow(() => assertIsolatedHttpTarget('http://127.0.0.1:3119/api'))

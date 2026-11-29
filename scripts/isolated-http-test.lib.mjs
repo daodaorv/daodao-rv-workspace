@@ -89,6 +89,7 @@ export async function ensureTemporaryDatabase(databaseUrl, PrismaClient) {
 export async function withTemporaryDatabase(databaseUrl, registeredDatabaseName, PrismaClient, run) {
   createCleanupGuard(registeredDatabaseName).assert(getDatabaseName(databaseUrl))
   await ensureTemporaryDatabase(databaseUrl, PrismaClient)
+  console.log(`[isolated-database] created and registered ${registeredDatabaseName}`)
   try {
     return await run()
   } finally {
@@ -107,6 +108,7 @@ export async function dropTemporaryDatabase(databaseUrl, registeredDatabaseName,
       'SELECT 1 AS found FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?', databaseName
     )
     if (remaining.length !== 0) throw new Error('temporary database cleanup could not be verified')
+    console.log(`[isolated-database] exact cleanup verified for ${databaseName}`)
   } finally {
     await client.$disconnect()
   }

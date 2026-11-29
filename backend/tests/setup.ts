@@ -7,9 +7,9 @@ process.env.REFRESH_TOKEN_TTL_DAYS = process.env.REFRESH_TOKEN_TTL_DAYS ?? '30'
 process.env.PUBLIC_BASE_URL = process.env.PUBLIC_BASE_URL ?? 'http://127.0.0.1:3001'
 process.env.UPLOAD_BASE_DIR = process.env.UPLOAD_BASE_DIR ?? './storage/test-uploads'
 process.env.CHANNEL_CALLBACK_SECRETS = process.env.CHANNEL_CALLBACK_SECRETS ?? 'prod_bank:test_bank_secret,prod_insurer:test_insurer_secret'
-// CI deliberately leaves TEST_DATABASE_URL empty so the guarded runner can
-// derive a fresh daodao_test_run_* database from DATABASE_URL. Treat an empty
-// value as unset; nullish coalescing would otherwise erase the derived URL.
-process.env.DATABASE_URL = process.env.TEST_DATABASE_URL?.trim() || process.env.DATABASE_URL
+const testDatabaseUrl = process.env.TEST_DATABASE_URL?.trim()
+if (testDatabaseUrl && testDatabaseUrl !== process.env.DATABASE_URL?.trim()) {
+  throw new Error('backend test database URL does not match the registered run database')
+}
 
 assertTestDataMutationAllowed()

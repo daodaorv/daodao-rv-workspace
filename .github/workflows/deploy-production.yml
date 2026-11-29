@@ -29,16 +29,15 @@ jobs:
     timeout-minutes: 30
     environment: production
     services:
-      postgres:
-        image: postgres:16-alpine
+      mysql:
+        image: mysql:8.4
         env:
-          POSTGRES_USER: ci
-          POSTGRES_PASSWORD: ci_ephemeral_only
-          POSTGRES_DB: daodao_dev
+          MYSQL_ROOT_PASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}
+          MYSQL_DATABASE: daodao_release_verify_dev
         ports:
-          - 5432:5432
+          - 127.0.0.1:3306:3306
         options: >-
-          --health-cmd "pg_isready -U ci -d daodao_dev"
+          --health-cmd "mysqladmin ping -h 127.0.0.1 --silent"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 20
@@ -68,20 +67,17 @@ jobs:
 
       - name: Verify and test
         env:
-          DATABASE_URL: postgresql://ci:ci_ephemeral_only@127.0.0.1:5432/daodao_dev?schema=public
+          VERIFY_MYSQL_PASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}
           TEST_DATABASE_URL: ''
         run: |
           npm run lint
           npm run typecheck
+          VITE_API_BASE_URL=/api npm run build --prefix admin-console
+          export DATABASE_URL="mysql://root:${VERIFY_MYSQL_PASSWORD}@127.0.0.1:3306/daodao_release_verify_dev"
           export VITE_COOPERATION_MANAGEMENT_ENABLED=true
           export VITE_COMMISSION_MANAGEMENT_ENABLED=true
           npm test
           npm --prefix admin-console run test:coverage
-
-      - name: Build PC management console
-        env:
-          VITE_API_BASE_URL: /api
-        run: npm run build --prefix admin-console
 
       - name: Build mobile and customer H5
         run: |
@@ -109,6 +105,16 @@ jobs:
           cp VERSION release/h5/miniprogram/product-version.txt
           (cd release && find . -type f -printf '%P\0' | sort -z | xargs -0 sha256sum > ../SHA256SUMS)
           mv SHA256SUMS release/SHA256SUMS
+
+      # The legacy server release still backs up PostgreSQL. Keep verification available
+      # while preventing MySQL artifacts from reaching that release path.
+      - name: Check production database compatibility
+        if: ${{ github.event_name == 'push' || !inputs.test_only }}
+        run: |
+          if grep -Eq 'provider[[:space:]]*=[[:space:]]*"mysql"' backend/prisma/schema.prisma; then
+            echo '::error::生产发布仍使用 PostgreSQL 备份流程，需先完成并验证 MySQL 生产切换。'
+            exit 1
+          fi
 
       - name: Configure SSH
         if: ${{ github.event_name == 'push' || !inputs.test_only }}

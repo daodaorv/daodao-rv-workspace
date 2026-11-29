@@ -9,6 +9,8 @@ let customerAccountId = ''
 let invitedAccountId = ''
 
 const TEST_SHARE_RECORD_ID = 'admin_share_invite_record'
+const TEST_INVITED_PHONE = '13900176545'
+const TEST_REWARD_ID = 'admin_share_invite_reward'
 const TEST_ACHIEVEMENT_ID = 'admin_share_invite_achievement'
 const TEST_ORDER_ID = 'admin_share_invite_order'
 const TEST_ORDER_NO = 'DDADMINSHAREINVITE001'
@@ -36,37 +38,23 @@ async function cleanupMarketingFixture() {
     where: {
       module: 'marketing',
       OR: [
-        { targetType: 'invite_reward_ledger' },
+        { targetType: 'invite_reward_ledger', targetId: TEST_REWARD_ID },
         { targetType: 'share_achievement_definition', targetId: TEST_ACHIEVEMENT_ID }
       ]
     }
   })
   await prisma.shareViewLog.deleteMany({ where: { shareRecordId: TEST_SHARE_RECORD_ID } })
   await prisma.shareRecord.deleteMany({ where: { id: TEST_SHARE_RECORD_ID } })
-  await prisma.inviteRewardLedger.deleteMany({ where: { invitedAccountId } })
+  await prisma.inviteRewardLedger.deleteMany({ where: { id: TEST_REWARD_ID } })
   await prisma.paymentRefund.deleteMany({ where: { id: TEST_REFUND_ID } })
   await prisma.payment.deleteMany({ where: { id: TEST_PAYMENT_ID } })
   await prisma.orderStatusLog.deleteMany({ where: { orderId: TEST_ORDER_ID } })
   await prisma.order.deleteMany({ where: { id: TEST_ORDER_ID } })
   await prisma.shareAchievementDefinition.deleteMany({ where: { id: TEST_ACHIEVEMENT_ID } })
-  if (invitedAccountId) {
-    await prisma.account.update({
-      where: { id: invitedAccountId },
-      data: { referredById: null, referredAt: null }
-    })
-  }
 }
 
 async function resetMarketingFixture() {
   await cleanupMarketingFixture()
-
-  await prisma.account.update({
-    where: { id: invitedAccountId },
-    data: {
-      referredById: customerAccountId,
-      referredAt: new Date('2026-05-05T08:00:00.000Z')
-    }
-  })
 
   await prisma.shareRecord.create({
     data: {
@@ -104,6 +92,7 @@ async function resetMarketingFixture() {
 
   await prisma.inviteRewardLedger.create({
     data: {
+      id: TEST_REWARD_ID,
       inviterAccountId: customerAccountId,
       invitedAccountId,
       rewardAmount: 500,
@@ -128,7 +117,7 @@ async function resetMarketingFixture() {
       totalAmount: 20000,
       actualAmount: 18000,
       contactName: 'Invitee',
-      contactPhone: '13600000000'
+      contactPhone: TEST_INVITED_PHONE
     }
   })
 
@@ -194,16 +183,21 @@ beforeAll(async () => {
   app = await createApp()
   await app.ready()
 
-  const [customer, invited] = await Promise.all([
-    prisma.account.findUnique({ where: { phone: '13800000000' } }),
-    prisma.account.findUnique({ where: { phone: '13600000000' } })
-  ])
-
-  if (!customer || !invited) {
-    throw new Error('required seeded accounts missing')
-  }
-
+  const customer = await prisma.account.findUniqueOrThrow({ where: { phone: '13800000000' } })
   customerAccountId = customer.id
+  // 汇总按受邀账号计算全部成功交易，本套件使用无历史订单的独立账号。
+  const invited = await prisma.account.create({
+    data: {
+      phone: TEST_INVITED_PHONE,
+      passwordHash: 'disabled',
+      nickname: '分享归因测试受邀客户',
+      userType: 'customer',
+      roles: [],
+      referredById: customerAccountId,
+      referredAt: new Date('2026-05-05T08:00:00.000Z'),
+      inviteRelationStatus: 'active'
+    }
+  })
   invitedAccountId = invited.id
   adminToken = await login('13900000000')
   customerToken = await login('13800000000')
@@ -219,7 +213,8 @@ afterEach(async () => {
 
 afterAll(async () => {
   await cleanupMarketingFixture()
-  await app.close()
+  if (invitedAccountId) await prisma.account.delete({ where: { id: invitedAccountId } })
+  await app?.close()
 })
 
 describe('admin share invite contract', () => {
@@ -289,7 +284,7 @@ describe('admin share invite contract', () => {
       }),
       app.inject({
         method: 'GET',
-        url: '/api/admin/v1/marketing/share-invite/operation-logs?page=1&pageSize=10',
+        url: `/api/admin/v1/marketing/share-invite/operation-logs?page=1&pageSize=10&targetType=invite_reward_ledger&targetId=${TEST_REWARD_ID}`,
         headers: { authorization: `Bearer ${adminToken}` }
       })
     ])
@@ -468,7 +463,7 @@ describe('admin share invite contract', () => {
               phone: '13800000000'
             }),
             invited: expect.objectContaining({
-              phone: '13600000000'
+              phone: TEST_INVITED_PHONE
             })
           })
         ],

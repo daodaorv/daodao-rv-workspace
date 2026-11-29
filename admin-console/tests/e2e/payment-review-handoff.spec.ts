@@ -11,7 +11,6 @@ const DEFAULT_PASSWORD = 'Passw0rd!'
 const AUTH_STORAGE_KEY = 'daodao-admin-auth'
 const TEST_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64')
 const createdOrdersForCleanup: Array<{ token: string; orderId: string }> = []
-let transferProofOrderIndex = 0
 
 interface LoginPayload {
   token: string
@@ -102,9 +101,7 @@ async function uploadTransferProofFile(token: string, orderNo: string) {
   return payload.data.assetId as string
 }
 
-async function createTransferProofOrder(customerToken: string) {
-  const pickupOffsetDays = 30 + (Date.now() % 3000) + transferProofOrderIndex * 3
-  transferProofOrderIndex += 1
+async function createTransferProofOrder(customerToken: string, pickupOffsetDays: number) {
   const returnTime = formatDate(pickupOffsetDays + 2, '10')
   const fixture = await prepareRentalFixture(returnTime, CUSTOMER_PHONE)
 
@@ -292,8 +289,10 @@ async function approvePaymentReview(page: Page, orderNo: string) {
   const approveButton = reviewRow.getByRole('button', { name: '审核通过' })
   await expect(approveButton).toBeVisible()
   await approveButton.click()
-  await expect(page.locator('.el-message-box')).toBeVisible()
-  await page.locator('.el-message-box__btns .el-button--primary').click()
+  const approval = page.getByRole('dialog', { name: '审核通过', exact: true })
+  await expect(approval).toBeVisible()
+  await approval.locator('.el-message-box__btns .el-button--primary').click()
+  await expect(approval).toBeHidden()
 
   const reviewResponse = await reviewRequest
   const reviewPayload = await reviewResponse.json()
@@ -311,7 +310,7 @@ async function approvePaymentReview(page: Page, orderNo: string) {
 
 async function confirmOrderFromDetail(page: Page, orderNo: string) {
   const trigger = page.getByRole('button', { name: '确认订单' })
-  const dialog = page.locator('.el-message-box')
+  const dialog = page.getByRole('dialog', { name: '确认订单', exact: true }).locator('.el-message-box')
   await trigger.focus()
   await page.keyboard.press('Enter')
   await expect(dialog).toBeVisible()
@@ -358,7 +357,7 @@ async function confirmOrderFromDetail(page: Page, orderNo: string) {
 
   await trigger.click()
   await expect(dialog).toBeVisible()
-  await page.locator('.el-message-box__btns .el-button--primary').click()
+  await dialog.locator('.el-message-box__btns .el-button--primary').click()
 
   const decisionResponse = await decisionRequest
   const decisionPayload = await decisionResponse.json()
@@ -451,7 +450,7 @@ test('approval creates store pickup handover and opens order records', async ({ 
   const adminSession = await login(ADMIN_PHONE)
   const customerSession = await login(CUSTOMER_PHONE)
   const mobileAdminSession = await login(MOBILE_ADMIN_PHONE)
-  const order = await createTransferProofOrder(customerSession.token)
+  const order = await createTransferProofOrder(customerSession.token, 30)
 
   await seedAdminSession(page, adminSession)
 
@@ -718,7 +717,7 @@ test('order detail handover photo and print support keyboard at four viewport wi
   test.setTimeout(90_000)
   const admin = await login(ADMIN_PHONE)
   const customer = await login(CUSTOMER_PHONE)
-  const order = await createTransferProofOrder(customer.token)
+  const order = await createTransferProofOrder(customer.token, 34)
   try {
     await seedAdminSession(page, admin)
     await approvePaymentReview(page, order.orderNo)

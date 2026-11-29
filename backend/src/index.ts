@@ -15,18 +15,21 @@ import { startMediaPromotionWorker } from './services/media-promotion-worker.js'
 const config = getConfig()
 await verifyMySqlDatabase(prisma, config.databaseUrl)
 const app = await buildApp(config)
-startContractWorker(app)
-startMallReservationWorker(app)
-startNotificationWorker(app)
-startMapKeyWorker(app)
-startHolidayCalendarWorker(app)
-startOrderTimeoutWorker(app)
-startOnlinePaymentReconciliationWorker(app)
-startMediaUploadSessionCleanupWorker(app)
-startMediaPromotionWorker(app)
+const isTest = config.nodeEnv === 'test'
+if (!isTest) {
+  startContractWorker(app)
+  startMallReservationWorker(app)
+  startNotificationWorker(app)
+  startMapKeyWorker(app)
+  startHolidayCalendarWorker(app)
+  startOrderTimeoutWorker(app)
+  startOnlinePaymentReconciliationWorker(app)
+  startMediaUploadSessionCleanupWorker(app)
+  startMediaPromotionWorker(app)
+}
 
 try {
-  await app.listen({ host: '0.0.0.0', port: config.port })
+  await app.listen({ host: isTest ? '127.0.0.1' : '0.0.0.0', port: config.port })
 } catch (error) {
   app.log.error(error)
   process.exit(1)

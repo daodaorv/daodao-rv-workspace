@@ -6,7 +6,7 @@ import { migrationStatus } from './dev-runtime-config.mjs'
 import { parseSimpleEnvSource } from './docker-backend.lib.mjs'
 import {
   getDefaultHBuilderXCandidates,
-  getDefaultWechatCliCandidates,
+  resolveWechatCli,
   resolveWindowsToolPath
 } from './toolchain-smoke.lib.mjs'
 
@@ -40,28 +40,13 @@ if (process.platform === 'win32') {
     candidates: getDefaultHBuilderXCandidates(env),
     existsSync
   })
-  const wechatDevtools = resolveWindowsToolPath({
-    configuredPath: env.WECHAT_DEVTOOLS_PATH,
-    candidates: getDefaultWechatCliCandidates(env),
-    existsSync
-  })
 
   add('hbuilderx', hbuilderx.path ? 'ready' : 'manual', hbuilderx.path || 'set HBUILDERX_PATH to HBuilderX.exe')
-  add(
-    'wechat_devtools',
-    wechatDevtools.path ? 'ready' : 'manual',
-    wechatDevtools.path || 'set WECHAT_DEVTOOLS_PATH to cli.bat'
-  )
 } else {
-  add('hbuilderx', existsSync(env.HBUILDERX_PATH || '') ? 'ready' : 'manual', 'set HBUILDERX_PATH to the local HBuilderX executable')
-  add(
-    'wechat_devtools',
-    existsSync(env.WECHAT_DEVTOOLS_PATH || '')
-      ? 'ready'
-      : 'manual',
-    'set WECHAT_DEVTOOLS_PATH to the local cli executable'
-  )
+  add('hbuilderx', existsSync(env.HBUILDERX_PATH || '') ? 'ready' : 'manual', '请配置本机 HBuilderX 可执行文件')
 }
+const wechatCli = resolveWechatCli(env)
+add('wechat_devtools', wechatCli ? 'ready' : 'manual', wechatCli || '请通过 WECHAT_DEVTOOLS_PATH 配置本机微信开发者工具 CLI')
 
 for (const check of checks) {
   console.log(`${check.status} ${check.name}${check.detail ? ` - ${check.detail}` : ''}`)

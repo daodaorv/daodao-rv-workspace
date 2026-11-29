@@ -1,3 +1,4 @@
+import { DEFAULT_BACKEND_PORT } from './dev-runtime-config.mjs'
 import { assertSafeIsolatedDatabaseName } from './isolated-http-test.lib.mjs'
 
 function readDatabaseName(databaseUrl) {
@@ -30,13 +31,13 @@ export function resolveAdminE2ETarget(sourceEnv = process.env) {
   } catch {
     throw new Error('PC E2E API target must be a valid URL')
   }
-  if (!['http:', 'https:'].includes(parsed.protocol) || !['localhost', '127.0.0.1', '[::1]'].includes(parsed.hostname) || ['3001', '3201', sourceEnv.BACKEND_PORT].includes(parsed.port)) {
+  if (!['http:', 'https:'].includes(parsed.protocol) || !['localhost', '127.0.0.1', '[::1]'].includes(parsed.hostname) || ['3001', '3201', DEFAULT_BACKEND_PORT, sourceEnv.BACKEND_PORT].includes(parsed.port)) {
     throw new Error('PC E2E cannot target the development backend')
   }
   if (!apiBaseUrl.endsWith('/api')) throw new Error('PC E2E API target must end with /api')
 
   const backendPort = Number(sourceEnv.ADMIN_CONSOLE_E2E_BACKEND_PORT ?? parsed.port)
-  if (!Number.isInteger(backendPort) || backendPort <= 0 || backendPort > 65535 || String(backendPort) !== parsed.port || ['3001', '3201', sourceEnv.BACKEND_PORT].includes(String(backendPort))) {
+  if (!Number.isInteger(backendPort) || backendPort <= 0 || backendPort > 65535 || String(backendPort) !== parsed.port || ['3001', '3201', DEFAULT_BACKEND_PORT, sourceEnv.BACKEND_PORT].includes(String(backendPort))) {
     throw new Error('PC E2E backend port must be an isolated non-development port')
   }
 

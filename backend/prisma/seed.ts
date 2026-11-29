@@ -1,10 +1,11 @@
-import 'dotenv/config'
+import dotenv from 'dotenv'
 import bcrypt from 'bcryptjs'
 import { Prisma, PrismaClient } from '@prisma/client'
 import { roleDefinitions } from '../src/services/system-role-service.js'
 import { assertTestDataMutationAllowed } from '../src/lib/test-data-mutation-guard.js'
 import { richContentFromText } from '../src/lib/rich-content.js'
 
+if (process.env.NODE_ENV !== 'test') dotenv.config()
 assertTestDataMutationAllowed()
 const prisma = new PrismaClient()
 

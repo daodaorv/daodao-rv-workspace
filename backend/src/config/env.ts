@@ -2,7 +2,7 @@ import dotenv from 'dotenv'
 import { z } from 'zod'
 import { assertMySqlDatabaseUrl } from '../lib/mysql-database-readiness.js'
 
-dotenv.config()
+if (process.env.NODE_ENV !== 'test') dotenv.config()
 
 const schema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),

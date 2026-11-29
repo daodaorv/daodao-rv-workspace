@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto'
-import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { spawn } from 'node:child_process'
 import { createServer } from 'node:net'
@@ -7,31 +6,31 @@ import { createServer as createHttpServer } from 'node:http'
 import { createHash } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 
-import { buildTemporaryBackendTestEnvironment } from './run-backend-tests.mjs'
+import { buildTemporaryBackendTestEnvironment, readBackendTestSourceEnvironment } from './run-backend-tests.mjs'
 import { withTemporaryDatabase } from './isolated-http-test.lib.mjs'
-import { parseSimpleEnvSource } from './docker-backend.lib.mjs'
+import { DEFAULT_BACKEND_PORT, readRuntimeConfig } from './dev-runtime-config.mjs'
 
-export function assertIsolatedHttpTarget(baseUrl) {
+export function assertIsolatedHttpTarget(baseUrl, developmentPort = process.env.BACKEND_PORT) {
   let parsed
   try {
     parsed = new URL(baseUrl)
   } catch {
     throw new Error('isolated HTTP target must be a valid URL')
   }
-  if (!['http:', 'https:'].includes(parsed.protocol) || !['127.0.0.1', 'localhost', '[::1]'].includes(parsed.hostname) || ['3001', '3201', process.env.BACKEND_PORT].includes(parsed.port)) {
+  if (!['http:', 'https:'].includes(parsed.protocol) || !['127.0.0.1', 'localhost', '[::1]'].includes(parsed.hostname) || ['3001', '3201', DEFAULT_BACKEND_PORT, developmentPort].includes(parsed.port)) {
     throw new Error('isolated HTTP target cannot use the development backend')
   }
   if (!baseUrl.endsWith('/api')) throw new Error('isolated HTTP target must end with /api')
   return parsed
 }
 
-export function buildIsolatedHttpEnvironment(sourceEnv = process.env, runId = randomUUID().replaceAll('-', '').slice(0, 24), port = 3119, ossPort = 9000) {
-  const isolated = buildTemporaryBackendTestEnvironment(sourceEnv, runId)
+export function buildIsolatedHttpEnvironment(sourceEnv = process.env, runId = randomUUID().replaceAll('-', '').slice(0, 24), port = 3119, ossPort = 9000, dotenvKeys = []) {
+  const isolated = buildTemporaryBackendTestEnvironment(sourceEnv, runId, dotenvKeys)
   const apiBaseUrl = `http://127.0.0.1:${port}/api`
   const ossOrigin = `http://127.0.0.1:${ossPort}`
   const ossBucket = `daodao-ci-media-${runId}`
   const frontendPort = sourceEnv.ADMIN_CONSOLE_E2E_FRONTEND_PORT ?? '5180'
-  assertIsolatedHttpTarget(apiBaseUrl)
+  assertIsolatedHttpTarget(apiBaseUrl, sourceEnv.BACKEND_PORT)
 
   return {
     ...isolated,
@@ -49,6 +48,7 @@ export function buildIsolatedHttpEnvironment(sourceEnv = process.env, runId = ra
       MOBILE_ADMIN_TEST_BASE_URL: apiBaseUrl,
       COOPERATION_MANAGEMENT_ENABLED: 'true',
       COMMISSION_MANAGEMENT_ENABLED: 'true',
+      UNIFIED_ACCEPTANCE_ENABLED: 'true',
       VITE_API_BASE_URL: apiBaseUrl,
       OSS_ENDPOINT: ossOrigin,
       OSS_REGION: 'us-east-1',
@@ -133,18 +133,18 @@ export function findAvailableLoopbackPort() {
   })
 }
 
-export async function chooseIsolatedBackendPort() {
+export async function chooseIsolatedBackendPort(developmentPort = process.env.BACKEND_PORT) {
   let port
   do {
     port = await findAvailableLoopbackPort()
-  } while (port === 3001 || port === 3119 || port === 3201 || String(port) === process.env.BACKEND_PORT)
+  } while (port === 3001 || port === 3119 || port === 3201 || String(port) === DEFAULT_BACKEND_PORT || String(port) === developmentPort)
   return port
 }
 
 export async function startIsolatedOssServer(root, port, bucket) {
   const child = spawn(process.execPath, [fileURLToPath(import.meta.url), '--isolated-oss-server'], {
     cwd: root,
-    env: { ...process.env, CI_OSS_PORT: String(port), CI_OSS_BUCKET: bucket },
+    env: { CI_OSS_PORT: String(port), CI_OSS_BUCKET: bucket },
     stdio: 'inherit'
   })
   let startupError
@@ -243,12 +243,11 @@ async function waitForBackend(origin, token, databaseName) {
 
 async function main() {
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-  const backendEnvPath = path.join(root, 'backend/.env')
-  const fileEnv = existsSync(backendEnvPath) ? parseSimpleEnvSource(readFileSync(backendEnvPath, 'utf8')) : {}
-  const sourceEnv = { ...fileEnv, ...process.env }
+  const { sourceEnv, dotenvKeys } = readBackendTestSourceEnvironment(root)
+  sourceEnv.BACKEND_PORT = readRuntimeConfig(root).port
   const ossPort = await findAvailableLoopbackPort()
-  const backendPort = await chooseIsolatedBackendPort()
-  const isolated = buildIsolatedHttpEnvironment(sourceEnv, undefined, backendPort, ossPort)
+  const backendPort = await chooseIsolatedBackendPort(sourceEnv.BACKEND_PORT)
+  const isolated = buildIsolatedHttpEnvironment(sourceEnv, undefined, backendPort, ossPort, dotenvKeys)
   const suites = selectIsolatedHttpSuites(process.env.ISOLATED_HTTP_SUITES)
   const backend = path.join(root, 'backend')
   const node = process.execPath
@@ -266,6 +265,7 @@ async function main() {
       await runChild(node, [tsx, 'prisma/seed.ts'], { cwd: backend, env: isolated.env })
       server = spawn(node, [tsx, 'src/index.ts'], { cwd: backend, env: isolated.env, stdio: 'inherit' })
       await waitForBackend(`http://127.0.0.1:${isolated.env.PORT}`, isolated.env.ISOLATED_TEST_TOKEN, isolated.databaseName)
+      console.log(`[isolated-http] /ready/identity verified ${isolated.databaseName} on 127.0.0.1:${isolated.env.PORT}`)
       const pcArgs = [path.join(root, 'admin-console/node_modules/playwright/cli.js'), 'test', '--project=chromium']
       if (process.env.ADMIN_CONSOLE_E2E_GREP?.trim()) pcArgs.push('--grep', process.env.ADMIN_CONSOLE_E2E_GREP.trim())
       if (suites.pc) await runChild(node, pcArgs, {

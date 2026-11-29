@@ -46,13 +46,15 @@ Prisma 当前 provider 为 `mysql`。原 PostgreSQL 的 200 条迁移完整归�
 ```powershell
 npm.cmd run lint
 npm.cmd run typecheck
-npm.cmd test
 npm.cmd --prefix admin-console run build
+npm.cmd test
 ```
 
-根级 `npm test` 包含运行脚本门禁、后端、三端单元测试及隔离 HTTP。所有可写自动化通过 MySQL 创建本次 `daodao_test_run_*` 临时库，测试后精确删除并查询确认；禁止指向开发库播种或执行可写测试。HTTP 测试使用独立动态端口，写入前核对 `/ready/identity` 的临时库身份，拒绝开发端口 3001、3201。PC 浏览器、小程序真实契约和移动端探针统一由 `npm.cmd run test:isolated-http` 编排。
+根级 `npm test` 包含运行脚本门禁、后端、三端单元测试及隔离 HTTP。所有可写自动化通过 MySQL 创建本次 `daodao_test_run_*` 临时库，测试后精确删除并查询确认；禁止指向开发库播种或执行可写测试。HTTP 测试使用独立动态端口，写入前核对 `/ready/identity` 的临时库身份，拒绝当前开发端口 39217、自定义开发端口及旧端口 3001、3201。PC 浏览器、小程序真实契约和移动端探针统一由 `npm.cmd run test:isolated-http` 编排。
 
-Docker Compose 文件和原发布入口继续留档，但原 PostgreSQL Compose 拓扑不适用于当前 MySQL 工作区。当前开发验收不执行 `docker:up`；`quality-gate.yml`、`unified-reception-test.yml` 已使用 MySQL，`deploy-production.yml` 仍使用 PostgreSQL，不能用于证明当前 MySQL 发布链路通过。生产数据库与发布方式转换需单独实施和验收。小程序及移动管理端产物仍由 HBuilderX 生成，真机与第三方验收独立记录。
+Docker Compose 文件和原发布入口继续留档，但原 PostgreSQL Compose 拓扑不适用于当前 MySQL 工作区。当前开发验收不执行 `docker:up`；`quality-gate.yml`、`unified-reception-test.yml` 已使用 MySQL，`deploy-production.yml` 的验证使用临时 MySQL 服务，远程发布仍依赖 PostgreSQL 备份流程，MySQL 制品在配置 SSH 前会被阻断。生产数据库与发布方式转换需单独实施和验收。小程序及移动管理端产物仍由 HBuilderX 生成，真机与第三方验收独立记录。
+
+W0 迁移复查可在配置好本机隔离测试源后执行 `node scripts/verify-w0-migrations.mjs`。该脚本在新建临时库上核对 MySQL 8.4、指定 12 条迁移的校验和与结构标记，第二次部署后比较迁移台账，再精确删除临时库并确认已清理。
 
 ### 2026-10-21 交付验收结果
 
@@ -311,7 +313,7 @@ Get-Content -Raw -Encoding UTF8 docs\development-environment.md
 - `HBUILDERX_PATH`
 - `WECHAT_DEVTOOLS_PATH`
 
-默认本地 API 基址由 `BACKEND_PORT` 决定；当前工作副本因 Windows 端口保留使用 `http://127.0.0.1:3201/api`，容器内部仍监听 3001。
+默认本地 API 基址为 `http://127.0.0.1:39217/api`，可用 `BACKEND_PORT` 覆盖。
 
 ## 推荐启动方式
 
@@ -422,6 +424,7 @@ npm run desktop:workflow
 - `desktop:browser -- patrol` 会登录 PC 管理端并逐个打开核心路由，截图落到 `output/desktop-patrol/`，用于快速发现白屏、路由断裂和首屏异常。
 - `desktop:wechat` 通过微信开发者工具 CLI 打开小程序端 `mp-weixin` 生成产物；`preview` 会把二维码图片、包体信息和执行报告写到 `output/wechat-devtools/miniprogram/`。
 - `desktop:wechat -- mobile-admin open` 通过微信开发者工具 CLI 打开移动管理端 `mp-weixin` 生成产物；`open` 可替换为 `preview`、`upload`、`auto`、`auto-preview` 或 `auto-replay`，`preview` 产物写到 `output/wechat-devtools/mobile-admin/`。
+- Linux/macOS 上，`desktop:wechat` 读取 `WECHAT_DEVTOOLS_PATH` 指定的可执行文件，也会在 PATH 中查找 `wechat-devtools-cli`。缺少可执行文件时会停止并提示配置。
 - 微信开发者工具 CLI 有时会在退出码为 0 时输出 `[error]` 或 `× Automatic Preview`，`desktop:wechat` 会把这类语义失败也标记为失败，并写入 `{command}-report.json`。
 - `auto-preview` 会自动追加 `--trust-project`，已验证小程序端和移动管理端可顺序生成 `auto-preview-info.json`；不要并发运行两个微信 CLI 自动化命令，因为本地 IDE 自动化服务默认共用 `127.0.0.1:24680`，并发容易互相抢占。
 - 如需指定微信开发者工具自动化端口，可追加 `--port <端口>`；如果 IDE 已经在另一个端口启动，需要先退出微信开发者工具再指定新端口。
@@ -430,7 +433,7 @@ npm run desktop:workflow
 - `desktop:mini -- miniprogram patrol --connect-only --auto-port 9420` 已验证会真实 `reLaunch` 小程序端核心页面：`pages/index/index`、`pages/vehicle/list`、`pages/community/index`、`pages/hosting/index`、`pages/profile/index`、`pages/auth/login`，报告写入 `output/mini-automator/miniprogram/patrol-report.json`。
 - `desktop:mini -- mobile-admin patrol --connect-only --auto-port 9421` 已验证会真实 `reLaunch` 移动管理端核心页面：`pages/login/index`、`pages/workbench/index`、`pages/tasks/index`、`pages/hosting/index`、`pages/mine/index`，报告写入 `output/mini-automator/mobile-admin/patrol-report.json`。
 - `desktop:workflow` 先检查，再运行仓库测试、PC 浏览器 E2E、微信开发者工具预览，并对小程序端和移动管理端执行 `desktop:mini` 页面巡检。
-- 在 Codex in-app Browser 做 PC 管理端本地视觉验收时，优先打开 `http://localhost:5175/`。用户 H5 打开 `http://localhost:5174/`，移动管理端 H5 打开 `http://localhost:5173/`；后端 API 基址仍使用 `http://127.0.0.1:3001/api`。
+- 在 Codex in-app Browser 做 PC 管理端本地视觉验收时，优先打开 `http://localhost:5183/`。用户 H5 打开 `http://localhost:5174/`，移动管理端 H5 打开 `http://localhost:5173/`；后端 API 基址默认使用 `http://127.0.0.1:39217/api`。
 - 临时交互式浏览器操作可使用已安装的 `agent-browser`：先 `agent-browser open <url>`，再 `agent-browser snapshot -i` 获取元素引用，随后 `click`、`fill`、`screenshot`。批量巡检仍优先用仓库脚本。
 - 这套入口依赖本机已安装的 HBuilderX、微信开发者工具 CLI、`agent-browser`、`miniprogram-automator` 和仓库现有 Playwright 依赖，不会替代真机拍照、扫码、定位和人工审核。
 
