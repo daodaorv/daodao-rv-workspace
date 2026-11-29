@@ -72,7 +72,7 @@ export function getMyCoupons(params?: MyCouponListParams): Promise<CouponListPay
 }
 
 export function generateInviteCode() {
-  return post('/v1/invite/generate-code').then((response) => response.data)
+  return post('/v1/invite/generate-code', {}).then((response) => response.data)
 }
 
 export function getInviteStats() {

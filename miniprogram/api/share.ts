@@ -180,18 +180,21 @@ function normalizeCommissionPreview(input: unknown): CommissionPreview | null {
   }
 }
 
+function encodeFormComponent(value: string): string {
+  return encodeURIComponent(value.replace(/[\uD800-\uDFFF]/gu, '\uFFFD'))
+    .replace(/[!'()~]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`)
+    .replace(/%20/g, '+')
+}
+
 /**
  * 分享API
  */
 export const shareApi = {
   getMyCommissionEarnings(params?: { page?: number; pageSize?: number; status?: string; businessType?: string; from?: string; to?: string }) {
-    const query = new URLSearchParams()
-    Object.entries(params ?? {}).forEach(([key, value]) => {
-      if (value !== undefined && value !== null && value !== '') {
-        query.set(key, String(value))
-      }
-    })
-    const queryString = query.toString()
+    const queryString = Object.entries(params ?? {})
+      .filter(([, value]) => value !== undefined && value !== null && value !== '')
+      .map(([key, value]) => `${encodeFormComponent(key)}=${encodeFormComponent(String(value))}`)
+      .join('&')
     const url = queryString ? `/v1/commission/my-earnings?${queryString}` : '/v1/commission/my-earnings'
 
     return get<{ items: Array<{ id: string; orderId: string; orderNo?: string | null; partyRole: string; amountCents: number; adjustmentCents: number; payableCents: number; status: string; settledAt?: string | null; createdAt: string }>; total: number; page: number; pageSize: number; summary: { amountCents: number; adjustmentCents: number; payableCents: number }; settlements: Array<{ id: string; allocationId?: string | null; amountCents: number; balanceAfterCents: number; createdAt: string }>; withdrawals: Array<{ id: string; withdrawalNo: string; amountCents: number; accountType: string; status: string; reviewRemark?: string | null; reviewedAt?: string | null; createdAt: string }> }>(url)
@@ -335,7 +338,7 @@ export const shareApi = {
    * 生成邀请码
    */
   generateInviteCode(): Promise<{ inviteCode: string; inviteUrl: string }> {
-    return post('/v1/invite/generate-code').then((response) => {
+    return post('/v1/invite/generate-code', {}).then((response) => {
       const data = pickRecord(response.data)
       return {
         inviteCode: trimString(data.inviteCode),

@@ -196,6 +196,39 @@ test('shareApi.getMyCommissionEarnings forwards business and accounting-period f
   assert.equal(result.data.total, 0)
 })
 
+test('shareApi.getMyCommissionEarnings works without URLSearchParams and omits empty filters', async (t) => {
+  const original = globalThis.URLSearchParams
+  Reflect.deleteProperty(globalThis, 'URLSearchParams')
+  t.after(() => { Reflect.set(globalThis, 'URLSearchParams', original) })
+
+  const baseUrl = 'http://127.0.0.1:39217/api/v1/commission/my-earnings'
+  const urls: string[] = []
+  installUniRequestMock((options) => {
+    urls.push(options.url)
+    options.success?.({ statusCode: 200, header: {}, data: { code: 0, message: 'success', data: {} } })
+  })
+  await shareApi.getMyCommissionEarnings()
+  await shareApi.getMyCommissionEarnings({ page: undefined, status: '', from: null! })
+  await shareApi.getMyCommissionEarnings({ status: "a b!~'()+*" })
+  assert.deepEqual(urls, [baseUrl, baseUrl, `${baseUrl}?status=a+b%21%7E%27%28%29%2B*`])
+})
+
+test('shareApi.generateInviteCode sends an empty JSON object', async () => {
+  installUniRequestMock((options) => {
+    assert.equal(options.url, 'http://127.0.0.1:39217/api/v1/invite/generate-code')
+    assert.equal(options.method, 'POST')
+    assert.deepEqual(options.data, {})
+    assert.equal(options.header?.['Content-Type'], 'application/json')
+    options.success?.({
+      statusCode: 200,
+      header: {},
+      data: { code: 0, message: 'success', data: { inviteCode: 'TEST', inviteUrl: 'https://example.com/invite/TEST' } }
+    })
+  })
+  const result = await shareApi.generateInviteCode()
+  assert.equal(result.inviteCode, 'TEST')
+})
+
 test('shareApi.getInviteRecords and getInviteStats normalize mixed backend payloads', async () => {
   installUniRequestMock((options) => {
     if (options.url.endsWith('/v1/invite/records')) {
