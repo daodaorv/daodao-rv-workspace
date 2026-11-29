@@ -98,6 +98,13 @@
 
 以上接口要求客户登录，统一成功响应 `code=0`；失败不代表可以绕过库存、订单或支付规则。后端随机临时库 HTTP 闭环已验证列表、详情、收藏切换和库存锁定/释放；微信开发者工具、真实客户登录和真机页面仍需单独验收。
 
+## 托管客户契约（2026-11-29，W3 后续）
+
+- 自有车托管申请提交 `revenueSharePercent:70|60`。已终止的同一车主、同一辆车须在现有验车、签约流程生成新绑定，旧订单收益仍依其完成快照。
+- `GET /api/v1/hosting/cost-charges` 查询本人的车主确认成本单。`POST /api/v1/hosting/cost-charges/:id/pay` 按后端存储金额支付，余额提交支付密码，微信及支付宝提交对应登录授权码。付款验证完成后门店才可安排服务。
+- `PUT /api/v1/hosting/static-parking/:id/delivery` 提交交车资料和 `expectedUpdatedAt`，首期付款前可修改。`POST /api/v1/hosting/static-parking/:id/cancel` 提交空对象，入场前取消并按实际付款原路全额退款，渠道结果以系统退款状态为准。
+- `GET /api/v1/hosting/static-parking/addons` 返回 `{items:[{id,version,name,priceCents}]}`。申请及现有续费支持 `feeSelections:[{feeId,version}]` 与正整数分 `confirmedAmount`，后端复核上架状态、版本和总额后冻结 `feeSnapshot`。无可选项目时页面隐藏可选区。
+
 ## 托管客户契约（2026-11-29，W3）
 
 - `GET /api/v1/hosting/income` 和 `GET /api/v1/hosting/income/detail` 以本人订单完成快照和成功入账流水为依据。待入账按合同快照比例核算；有成功流水时显示流水金额、入账状态及日期。
@@ -108,9 +115,9 @@
 ## 静态停放套餐（2026-09-14）
 
 `GET /api/v1/hosting/static-parking/plans` 返回 `data.plans[]`：`id/name/parkingType/vehicleType/months/packageFee/benefits`。金额单位分，周期 1/3/12 个月。
-套餐是场地（`outdoor/indoor`）× 标准车型 × 周期的独立整价；公开列表只含当前上架且 `packageFee>0` 的套餐，不提供月价、倍率或折扣计价字段。`POST /api/v1/hosting/static-parking/apply` 提交 `{planId,storeId,ownerName,contactPhone,licensePlate,vehicleName}`；后端从套餐冻结 `months/totalFee`，请求中附带的金额或周期不参与计价。`GET /api/v1/hosting/static-parking/applications?page=1&pageSize=20` 分页查询本人申请，返回 `{applications,pagination:{current,pageSize,total,pages}}`；后台审核通过后 `POST /api/v1/hosting/static-parking/:id/pay` 提交 `{method:'balance'|'wechat'|'alipay'}`，按申请冻结的 `totalFee` 支付。余额不足不创建成功支付流水。付款成功不代表已签合同或已入场。
+套餐是场地（`outdoor/indoor`）× 标准车型 × 周期的独立整价；公开列表只含当前上架且 `packageFee>0` 的套餐，不提供月价、倍率或折扣计价字段。`POST /api/v1/hosting/static-parking/apply` 提交 `{planId,storeId,ownerName,contactPhone,licensePlate,vehicleName}`；后端校验套餐和所选保管增值后冻结 `months/totalFee/feeSnapshot`，客户端确认金额仅用于一致性检查。`GET /api/v1/hosting/static-parking/applications?page=1&pageSize=20` 分页查询本人申请，返回 `{applications,pagination:{current,pageSize,total,pages}}`；后台审核通过后 `POST /api/v1/hosting/static-parking/:id/pay` 提交 `{method:'balance'|'wechat'|'alipay'}`，按申请冻结的 `totalFee` 支付。余额不足不创建成功支付流水。付款成功不代表已签合同或已入场。
 
-`POST /api/v1/hosting/static-parking/:id/renew` 要求登录及 `idempotency-key` 请求头（非空，最多 120 字符），请求体为 `{months:1|3|12,confirmedAmount:正整数分,method?:'balance'|'wechat'|'alipay',authCode?:string}`，省略 `method` 按余额处理。仅本人已审核、已支付的申请可续费。新续费按原申请套餐的场地、车型及请求周期读取当前上架整价，必须与 `confirmedAmount` 一致后才会继续；不一致返回 409，且不创建续费、不扣余额、不创建支付单。没有对应上架套餐时同样返回 409。余额成功返回续费记录，渠道路径返回 `{renewal,paymentNo,paymentParams}`；幂等重放保持原续费金额，申请、支付、续费金额不随套餐调价重算；同幂等键的申请、周期或确认金额不一致也返回 409。小程序在发起续费前展示并重新确认公开套餐价格，后端再次校验确认金额；若期间调价、下架或缺失，应按 409 提示用户重新选择。
+`POST /api/v1/hosting/static-parking/:id/renew` 要求登录及 `idempotency-key` 请求头（非空，最多 120 字符），请求体为 `{months:1|3|12,confirmedAmount:正整数分,method?:'balance'|'wechat'|'alipay',authCode?:string}`，省略 `method` 按余额处理。仅本人已审核、已支付的申请可续费。新续费按原申请套餐的场地、车型及请求周期读取当前上架整价，加上已选保管增值后须与 `confirmedAmount` 一致才会继续；不一致返回 409，且不创建续费、不扣余额、不创建支付单。没有对应上架套餐时同样返回 409。余额成功返回续费记录，渠道路径返回 `{renewal,paymentNo,paymentParams}`；幂等重放保持原续费金额，申请、支付、续费金额不随套餐调价重算；同幂等键的申请、周期或确认金额不一致也返回 409。小程序在发起续费前展示并重新确认公开套餐价格，后端再次校验确认金额；若期间调价、下架或缺失，应按 409 提示用户重新选择。
 
 续费状态的最新收口：上段“已审核、已支付”包括尚未入场的 `APPROVED` 和已入场的 `ACTIVE`。入场前已付续费计入首次入场期限；入场后余额扣款或渠道回调成功时延长到期日，幂等重放和重复回调不重复延长。日期按 UTC 截月底加月，1 月 31 日续 1 个月在闰年落到 2 月 29 日。
 

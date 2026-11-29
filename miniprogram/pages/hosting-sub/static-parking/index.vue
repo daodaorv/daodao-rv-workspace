@@ -24,13 +24,24 @@
     <input v-model="delivery.contactPhone" class="picker form-field" placeholder="联系电话" type="number" maxlength="11" />
     <input v-model="delivery.licensePlate" class="picker form-field" placeholder="车牌号" maxlength="15" />
     <input v-model="delivery.vehicleName" class="picker form-field" placeholder="车辆品牌及名称" maxlength="80" />
+    <view v-if="selected && addons.length" class="summary">
+      <text class="label">静态停放保管增值（可选，单独计费）</text>
+      <checkbox-group @change="changeAddons">
+        <label v-for="addon in addons" :key="addon.id" class="store-option">
+          <checkbox :value="addon.id" :checked="addonIds.includes(addon.id)" />{{ addon.name }} · {{ money(addon.priceCents) }} 元
+        </label>
+      </checkbox-group>
+      <text class="price">合计 {{ money(selected.packageFee + addonTotal) }} 元</text>
+    </view>
     <button :disabled="!selected || !storeId || busy || loading || storeLoading" @tap="submit">提交停放申请</button>
     <text class="label">我的停放申请</text>
     <button size="mini" :disabled="loading" @tap="load">刷新</button>
     <view v-for="item in applications" :key="item.id" class="record">
-      <text>{{item.plan.name}}</text><text>{{labels[item.status] || item.status}} · {{item.paymentStatus==='PAID'?'已支付':'未支付'}}</text>
+      <text>{{item.plan.name}}</text><text>{{labels[item.status] || '状态待核查'}} · {{ paymentLabels[item.paymentStatus] || '付款状态待核对' }}</text>
       <text>{{item.months}} 个月 · 应付 {{money(item.totalFee)}} 元</text>
+      <text v-for="fee in item.feeSnapshot?.items || []" :key="fee.feeId" class="detail-text">{{ fee.name }} · {{ money(fee.amountCents) }} 元</text>
       <text class="detail-text">{{item.licensePlate}} · 交付门店：{{item.store?.name || '待完善'}}</text>
+      <ParkingDeliveryActions :application="item" @updated="load" />
       <text v-if="item.endAt" class="detail-text">到期：{{new Date(item.endAt).toLocaleDateString()}}</text>
       <button v-if="item.status==='APPROVED' && item.paymentStatus==='UNPAID'" :disabled="busy" @tap="pay(item)">余额支付 {{money(item.totalFee)}} 元</button>
       <button v-if="item.status==='APPROVED' && item.paymentStatus==='PAID'" :disabled="busy" @tap="beginRenew(item)">续费</button>
@@ -38,7 +49,15 @@
         <text class="label">选择续费周期</text>
         <radio-group class="options" @change="changeRenewalMonths"><label v-for="option in renewalOptions" :key="option.months"><radio :value="String(option.months)" :checked="renewalMonths===option.months" />{{option.months}} 个月 · {{money(option.packageFee)}} 元</label></radio-group>
         <text v-if="!renewalOptions.length" class="note">当前没有可续费的上架套餐</text>
-        <text v-if="renewalSelection" class="price">本次续费 {{renewalSelection.months}} 个月：{{money(renewalSelection.packageFee)}} 元</text>
+        <view v-if="renewalSelection && addons.length">
+          <text class="label">静态停放保管增值（可选，单独计费）</text>
+          <checkbox-group @change="changeRenewalAddons">
+            <label v-for="addon in addons" :key="addon.id" class="store-option">
+              <checkbox :value="addon.id" :checked="renewalAddonIds.includes(addon.id)" />{{ addon.name }} · {{ money(addon.priceCents) }} 元
+            </label>
+          </checkbox-group>
+        </view>
+        <text v-if="renewalSelection" class="price">本次续费 {{ renewalSelection.months }} 个月 · 合计 {{ money(renewalSelection.packageFee + renewalAddonTotal) }} 元</text>
         <radio-group class="options" @change="changeRenewalMethod"><label><radio value="balance" :checked="renewalMethod==='balance'" />余额支付</label><label v-if="nativePayment"><radio :value="nativePayment" :checked="renewalMethod===nativePayment" />{{nativePayment==='wechat'?'微信支付':'支付宝支付'}}</label></radio-group>
         <button :disabled="busy || !renewalSelection" @tap="confirmRenewal(item)">确认续费金额并支付</button>
       </view>
@@ -49,14 +68,15 @@
 </template>
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import ParkingDeliveryActions from './ParkingDeliveryActions.vue'
 import { getNativePaymentProvider, getPaymentAuthCode } from '@/utils/native-payment'
 import { VEHICLE_TYPE_OPTIONS, normalizeVehicleType, getVehicleTypeLabel } from '@/types/vehicle-types'
 import { onShow } from '@dcloudio/uni-app'
 import { get, post } from '@/utils/request'
 
-import { getStaticParkingApplications, getStaticParkingPlans, getStaticParkingRenewalOptions, renewStaticParking } from '@/api/hosting'
+import { getStaticParkingAddons, getStaticParkingApplications, getStaticParkingPlans, getStaticParkingRenewalOptions, renewStaticParking } from '@/api/hosting'
 
-import type { StaticParkingApplication as Application, StaticParkingMonths, StaticParkingPaymentMethod, StaticParkingPlan as Plan } from '@/api/hosting'
+import type { StaticParkingAddon, StaticParkingApplication as Application, StaticParkingMonths, StaticParkingPaymentMethod, StaticParkingPlan as Plan } from '@/api/hosting'
 type StoreOption={id:string;name:string;cityName:string;address:string;phone:string;businessHours:string;distanceKm:number|null}
 const cities=ref<{id:string;name:string}[]>([]),cityId=ref(''),storeId=ref(''),stores=ref<StoreOption[]>([]),storeLoading=ref(false),locating=ref(false),locationMessage=ref('')
 const coordinates=ref<{latitude:number;longitude:number}|null>(null)
@@ -67,12 +87,27 @@ const base='/v1/hosting/static-parking'
 const plans=ref<Plan[]>([]), applications=ref<Application[]>([]), site=ref('outdoor'), vehicleType=ref(''), months=ref(1), planId=ref(''), busy=ref(false), loading=ref(false), error=ref('')
 const applicationPage=ref(0), applicationPages=ref(0), loadingMore=ref(false)
 const renewingId=ref(''), renewalMonths=ref<StaticParkingMonths>(1), renewalMethod=ref<StaticParkingPaymentMethod>('balance'), renewalKey=ref('')
+const addons = ref<StaticParkingAddon[]>([])
+const addonIds = ref<string[]>([])
+const renewalAddonIds = ref<string[]>([])
+const selectedAddons = (ids: string[]) => addons.value.filter(addon => ids.includes(addon.id))
+const addonTotal = computed(() => selectedAddons(addonIds.value).reduce((sum, addon) => sum + addon.priceCents, 0))
+const renewalAddonTotal = computed(() => selectedAddons(renewalAddonIds.value).reduce((sum, addon) => sum + addon.priceCents, 0))
+const feeSelections = (items: StaticParkingAddon[]) => items.map(({ id, version }) => ({ feeId: id, version }))
+function changeAddons(event: { detail: { value: string[] } }) {
+  addonIds.value = event.detail.value
+}
+function changeRenewalAddons(event: { detail: { value: string[] } }) {
+  renewalAddonIds.value = event.detail.value
+  renewalKey.value = ''
+}
 const nativePayment = getNativePaymentProvider()
 const renewalApplication=computed(()=>applications.value.find(item=>item.id===renewingId.value))
 const renewalOptions=computed(()=>renewalApplication.value?getStaticParkingRenewalOptions(renewalApplication.value,plans.value):[])
 const renewalSelection=computed(()=>renewalOptions.value.find(option=>option.months===renewalMonths.value))
 const periods=[{months:1,name:'月套餐'},{months:3,name:'季套餐'},{months:12,name:'年套餐'}]
-const labels:Record<string,string>={PENDING_REVIEW:'待审核',APPROVED:'待门店验车入场',REJECTED:'已驳回',ACTIVE:'托管中'}
+const labels:Record<string,string>={PENDING_REVIEW:'待审核',APPROVED:'待门店验车入场',REJECTED:'已驳回',ACTIVE:'托管中',CANCELLED:'已取消',REFUNDED:'已退款'}
+const paymentLabels: Record<string, string> = { PAID: '已支付', UNPAID: '未支付', REFUNDED: '已退款' }
 const vehicleTypes=computed(()=>VEHICLE_TYPE_OPTIONS.filter(option=>plans.value.some(p=>p.parkingType===site.value&&normalizeVehicleType(p.vehicleType)===option.value)).map(option=>String(option.value)))
 const vehicleTypeLabels=computed(()=>vehicleTypes.value.map(getVehicleTypeLabel))
 const matches=computed(()=>plans.value.filter(p=>p.parkingType===site.value&&normalizeVehicleType(p.vehicleType)===vehicleType.value&&p.months===months.value))
@@ -88,9 +123,9 @@ async function loadStores(){const requestId=++storeRequest;storeLoading.value=tr
 function locate(){locating.value=true;uni.getLocation({type:'gcj02',success:result=>{coordinates.value={latitude:result.latitude,longitude:result.longitude};locationMessage.value='已按直线距离从近到远排序';void loadStores()},fail:()=>{locationMessage.value='未获取到定位，可继续按城市选择门店'},complete:()=>{locating.value=false}})}
 function viewRecords(id:string){uni.navigateTo({url:`/pages/hosting-sub/static-parking/records?vehicleId=${encodeURIComponent(id)}`})}
 function askPaymentPassword(){return new Promise<string>(resolve=>uni.showModal({title:'输入支付密码',editable:true,placeholderText:'请输入6位数字支付密码',success:r=>resolve(r.confirm?String(r.content||'').trim():'')}))}
-async function load(){loading.value=true;error.value='';try{plans.value=await getStaticParkingPlans();if(!vehicleTypes.value.includes(vehicleType.value))vehicleType.value=vehicleTypes.value[0]||'';const cityResult=await get<{id:string;name:string}[]>('/v1/stores/cities');cities.value=Array.isArray(cityResult.data)?cityResult.data:[];await loadStores();const result=await getStaticParkingApplications(1);applications.value=result.applications;applicationPage.value=result.pagination.current;applicationPages.value=result.pagination.pages}catch(e){error.value=e instanceof Error?e.message:'加载失败'}finally{loading.value=false}}
+async function load(){loading.value=true;error.value='';try{plans.value=await getStaticParkingPlans();addons.value=await getStaticParkingAddons();if(!vehicleTypes.value.includes(vehicleType.value))vehicleType.value=vehicleTypes.value[0]||'';const cityResult=await get<{id:string;name:string}[]>('/v1/stores/cities');cities.value=Array.isArray(cityResult.data)?cityResult.data:[];await loadStores();const result=await getStaticParkingApplications(1);applications.value=result.applications;applicationPage.value=result.pagination.current;applicationPages.value=result.pagination.pages}catch(e){error.value=e instanceof Error?e.message:'加载失败'}finally{loading.value=false}}
 async function loadMore(){if(loading.value||loadingMore.value||applicationPage.value>=applicationPages.value)return;loadingMore.value=true;error.value='';try{const result=await getStaticParkingApplications(applicationPage.value+1);applications.value.push(...result.applications);applicationPage.value=result.pagination.current;applicationPages.value=result.pagination.pages}catch(e){error.value=e instanceof Error?e.message:'加载申请失败'}finally{loadingMore.value=false}}
-async function submit(){if(!selected.value||!storeId.value||busy.value)return;if(!delivery.value.ownerName.trim()||!/^1[3-9]\d{9}$/.test(delivery.value.contactPhone)||delivery.value.licensePlate.trim().length<5||!delivery.value.vehicleName.trim()){uni.showToast({title:'请填写完整有效的交车信息',icon:'none'});return}busy.value=true;try{await post(`${base}/apply`,{planId:selected.value.id,storeId:storeId.value,...delivery.value});await load();uni.showToast({title:'申请已提交',icon:'success'})}catch(e){error.value=e instanceof Error?e.message:'提交失败'}finally{busy.value=false}}
+async function submit(){if(!selected.value||!storeId.value||busy.value)return;if(!delivery.value.ownerName.trim()||!/^1[3-9]\d{9}$/.test(delivery.value.contactPhone)||delivery.value.licensePlate.trim().length<5||!delivery.value.vehicleName.trim()){uni.showToast({title:'请填写完整有效的交车信息',icon:'none'});return}busy.value=true;try{await post(`${base}/apply`,{planId:selected.value.id,storeId:storeId.value,...delivery.value,feeSelections:feeSelections(selectedAddons(addonIds.value)),confirmedAmount:selected.value.packageFee+addonTotal.value});addonIds.value=[];await load();uni.showToast({title:'申请已提交',icon:'success'})}catch(e){error.value=e instanceof Error?e.message:'提交失败'}finally{busy.value=false}}
 function pay(item:Application){uni.showModal({title:'确认余额支付',content:`支付 ${money(item.totalFee)} 元购买 ${item.months} 个月停放套餐？`,success:async result=>{if(!result.confirm||busy.value)return;const password=await askPaymentPassword();if(!/^\d{6}$/.test(password)){if(password)error.value='请输入6位数字支付密码';return}busy.value=true;try{await post(`${base}/${item.id}/pay`,{method:'balance',paymentPassword:password});await load();uni.showToast({title:'支付成功',icon:'success'})}catch(e){error.value=e instanceof Error?e.message:'支付失败'}finally{busy.value=false}}})}
 async function beginRenew(item: Application) {
   if (busy.value) return
@@ -102,6 +137,7 @@ async function beginRenew(item: Application) {
     renewingId.value = item.id
     renewalMonths.value = (options[0]?.months ?? 1) as StaticParkingMonths
     renewalMethod.value = 'balance'
+    renewalAddonIds.value = []
     renewalKey.value = ''
     if (!options.length) error.value = '当前没有可续费的上架套餐'
   } catch (e) {
@@ -132,6 +168,8 @@ async function confirmRenewal(item: Application) {
   error.value = ''
   const choice = renewalSelection.value
   const method = renewalMethod.value
+  const selectedFees = feeSelections(selectedAddons(renewalAddonIds.value))
+  const amount = choice.packageFee + renewalAddonTotal.value
   try {
     plans.value = await getStaticParkingPlans()
     const fresh = getStaticParkingRenewalOptions(item, plans.value).find(option => option.months === choice.months)
@@ -147,7 +185,7 @@ async function confirmRenewal(item: Application) {
     }
     const confirmed = await new Promise<boolean>(resolve => uni.showModal({
       title: '确认续费金额',
-      content: `续费 ${choice.months} 个月，按当前上架整价支付 ${money(fresh.packageFee)} 元？`,
+      content: `续费 ${choice.months} 个月，含所选保管增值，合计支付 ${money(amount)} 元？`,
       success: result => resolve(Boolean(result.confirm)),
       fail: () => resolve(false)
     }))
@@ -159,7 +197,7 @@ async function confirmRenewal(item: Application) {
     const authCode = method === 'balance' ? undefined : await getPaymentAuthCode(method)
     const paymentPassword = method === 'balance' ? await askPaymentPassword() : undefined
     if (method === 'balance' && !/^\d{6}$/.test(paymentPassword || '')) { if (paymentPassword) error.value='请输入6位数字支付密码'; return }
-    const result = await renewStaticParking(item.id, choice.months as StaticParkingMonths, method, fresh.packageFee, key, authCode, paymentPassword)
+    const result = await renewStaticParking(item.id, choice.months as StaticParkingMonths, method, amount, key, authCode, paymentPassword, selectedFees)
     if ('renewal' in result) {
       if (result.renewal.status === 'PAID') {
         await load()

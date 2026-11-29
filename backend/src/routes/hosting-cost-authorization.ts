@@ -8,6 +8,8 @@ import { resolveRolePermissions, normalizeRoleValues } from '../services/system-
 import { createWalletTransaction, getWalletAvailability } from '../services/wallet-service.js'
 import { consumeWalletFunds } from '../services/wallet-funding-service.js'
 import { resolveDataScope } from './admin-helpers.js'
+import { hostingCostDetails, hostingCostPaymentType, lockHostingCost, presentHostingCost, readPayableHostingCost, recordHostingCostPayment } from '../services/hosting-cost-payment.js'
+import { createUnifiedBusinessPayment } from '../services/unified-business-payment-service.js'
 
 const path = '/v1/hosting/cost-charges'
 const permission = 'finance.hosting_cost.collect'
@@ -122,12 +124,57 @@ function audit(
 export function registerOwnerHostingCosts(app: FastifyInstance) {
   app.get(path, { preHandler: [app.authenticate] }, async (request) => {
     if (request.user.userType !== 'customer') throw fail(403, '请使用车主账号')
+    const query = z.object({ vehicleId: z.string().min(1).optional(), status: z.enum(['pending', 'paid']).optional() }).parse(request.query)
     const items = await app.prisma.hostingCostCharge.findMany({
-      where: { ownerId: request.user.sub, owner: { userType: 'customer', status: 'active' }, binding: { accountId: request.user.sub } },
-      include,
-      orderBy: { createdAt: 'desc' }
+      where: {
+        ownerId: request.user.sub, owner: { userType: 'customer', status: 'active' },
+        binding: { accountId: request.user.sub }, ownerConfirmationRequired: true, vehicleId: query.vehicleId, status: query.status
+      },
+      include: hostingCostDetails,
+      orderBy: [{ status: 'desc' }, { createdAt: 'desc' }], take: 100
     })
-    return success({ items: items.map(present) })
+    return success({ items: items.map(presentHostingCost) })
+  })
+  app.post(path + '/:id/pay', { preHandler: [app.authenticate] }, async request => {
+    if (request.user.userType !== 'customer') throw fail(403, '请使用车主账号')
+    const { id } = params.parse(request.params)
+    const body = z.discriminatedUnion('method', [
+      z.object({ method: z.literal('balance'), paymentPassword: z.string().regex(/^\d{6}$/) }).strict(),
+      z.object({ method: z.enum(['wechat', 'alipay']), authCode: z.string().trim().min(1) }).strict()
+    ]).parse(request.body)
+    const ownerId = request.user.sub
+    const charge = await readPayableHostingCost(app.prisma, id, ownerId)
+    if (charge.status === 'paid') return success({ charge: presentHostingCost(charge) })
+    if (body.method !== 'balance') {
+      const payment = await createUnifiedBusinessPayment({
+        businessType: hostingCostPaymentType, businessId: id, accountId: ownerId,
+        amount: charge.amount, provider: body.method, authCode: body.authCode
+      })
+      return success({ paymentNo: payment.paymentNo, paymentParams: payment.paymentParams, paymentStatus: payment.status })
+    }
+    await verifyPaymentPassword(app.prisma, ownerId, body.paymentPassword)
+    return app.prisma.$transaction(async tx => {
+      await lockHostingCost(tx, id)
+      const [owner] = await tx.$queryRaw<Array<{ balance: number }>>`SELECT balance FROM Account WHERE id = ${ownerId} FOR UPDATE`
+      const current = await readPayableHostingCost(tx, id, ownerId)
+      if (current.status === 'paid') return success({ charge: presentHostingCost(current) })
+      const onlinePayment = await tx.businessOnlinePayment.findFirst({
+        where: { businessType: hostingCostPaymentType, businessId: id, status: { in: ['pending', 'success'] } }, select: { id: true }
+      })
+      if (onlinePayment) throw fail(409, '已有线上支付单，请先确认原支付结果')
+      const wallet = await getWalletAvailability(tx, ownerId)
+      if (!owner || owner.balance < current.amount || !wallet || wallet.availableBalance < current.amount) throw fail(409, '车主可用余额不足')
+      const details = {
+        accountId: ownerId, amount: current.amount, relatedType: 'hosting_cost_charge',
+        relatedId: id, description: `托管成本 ${current.chargeNo}`
+      }
+      const funds = await consumeWalletFunds(tx, details)
+      const ledger = await createWalletTransaction(tx, {
+        ...details, type: 'EXPENSE', source: 'HOSTING_COST', status: 'success', balanceAfter: funds.balanceAfter
+      })
+      const paid = await recordHostingCostPayment(tx, current, 'balance', new Date(), ledger.id)
+      return success({ charge: presentHostingCost(paid) })
+    }, { isolationLevel: 'ReadCommitted' })
   })
   const grantsPath = '/v1/hosting/vehicles/:id/cost-authorizations'
   async function currentBinding(tx: Prisma.TransactionClient, request: FastifyRequest, lock = false) {
@@ -259,7 +306,7 @@ export function registerFinanceHostingCosts(app: FastifyInstance, client: 'pc_ad
       .object({ ownerId: z.string().optional(), status: z.enum(['pending', 'paid']).optional() })
       .parse(request.query)
     const items = await app.prisma.hostingCostCharge.findMany({
-      where: query,
+      where: { ...query, ownerConfirmationRequired: false },
       include,
       orderBy: { createdAt: 'desc' }
     })
@@ -273,6 +320,7 @@ export function registerFinanceHostingCosts(app: FastifyInstance, client: 'pc_ad
       async (tx) => {
         await requireFinance(tx, request, client)
         const c = await lockCharge(tx, params.parse(request.params).id)
+        if (c.ownerConfirmationRequired) throw fail(409, '成本单须由车主确认并支付')
         if (c.status === 'paid') return success(present(c))
         const [owner] = await tx.$queryRaw<
           Array<{ balance: number }>

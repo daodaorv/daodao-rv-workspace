@@ -235,16 +235,18 @@
             </el-select>
           </el-form-item>
           <el-form-item label="车主分成（%）">
-            <el-input data-testid="owner-car-verification-revenue-share" v-model="verificationDraft.revenueSharePercent" placeholder="选填，60 或 70" />
+            <el-input data-testid="owner-car-verification-revenue-share" v-model="verificationDraft.revenueSharePercent" :readonly="Boolean(activeVerificationApplication?.revenueSharePercent)" placeholder="选填，60 或 70" />
           </el-form-item>
           <el-form-item label="签名凭证资产编号">
-            <el-input data-testid="owner-car-verification-signature-asset-id" v-model="verificationDraft.signatureAssetId" placeholder="请输入签名凭证资产编号" />
+            <el-input data-testid="owner-car-verification-signature-asset-id" v-model="verificationDraft.signatureAssetId" placeholder="上传签名凭证后填写" />
+            <input type="file" accept="image/*" :disabled="uploadingVerificationAsset" aria-label="上传签名凭证" @change="uploadVerificationAsset('signatureAssetId', $event)" />
           </el-form-item>
           <el-form-item label="合同编号">
             <el-input data-testid="owner-car-verification-contract-no" v-model="verificationDraft.contractNo" placeholder="请输入托管合同编号" />
           </el-form-item>
           <el-form-item label="合同文件资产编号">
-            <el-input data-testid="owner-car-verification-contract-file-asset-id" v-model="verificationDraft.contractFileAssetId" placeholder="请输入托管合同文件资产编号" />
+            <el-input data-testid="owner-car-verification-contract-file-asset-id" v-model="verificationDraft.contractFileAssetId" placeholder="上传托管合同后填写" />
+            <input type="file" accept="image/*" :disabled="uploadingVerificationAsset" aria-label="上传托管合同归档照片" @change="uploadVerificationAsset('contractFileAssetId', $event)" />
           </el-form-item>
           <el-form-item label="合同签署时间">
             <el-date-picker
@@ -306,8 +308,9 @@
               v-model="verificationDraft.photoAssetIds"
               type="textarea"
               :rows="3"
-              placeholder="每行一个资产编号，支持使用申请已上传照片"
+              placeholder="每行填写一个本次现场照片资产编号"
             />
+            <input type="file" accept="image/*" :disabled="uploadingVerificationAsset" aria-label="上传现场照片" @change="uploadVerificationAsset('photoAssetIds', $event)" />
           </el-form-item>
           <el-form-item label="核验结论摘要">
             <el-input
@@ -323,7 +326,7 @@
 
       <template #footer>
         <el-button @click="closeVerificationDialog">取消</el-button>
-        <el-button data-testid="owner-car-pc-verification-submit" type="success" :loading="Boolean(verifyingTaskId)" @click="submitCompleteVerification">
+        <el-button data-testid="owner-car-pc-verification-submit" type="success" :loading="Boolean(verifyingTaskId)" :disabled="uploadingVerificationAsset" @click="submitCompleteVerification">
           完成核验并入库
         </el-button>
       </template>
@@ -333,7 +336,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { assignFulfillmentTask, fetchFulfillmentAssignees, updateFulfillmentTaskStatus } from '@/api/fulfillment'
+import { assignFulfillmentTask, fetchFulfillmentAssignees, updateFulfillmentTaskStatus, uploadFulfillmentTaskEvidence } from '@/api/fulfillment'
 import {
   ElAlert,
   ElButton,
@@ -387,6 +390,7 @@ const assignDialogVisible = ref(false)
 const verificationDialogVisible = ref(false)
 const assigningTaskId = ref('')
 const verifyingTaskId = ref('')
+const uploadingVerificationAsset = ref(false)
 const assignTargetApplicationId = ref('')
 const verificationTargetApplicationId = ref('')
 const assignDraft = ref({
@@ -548,6 +552,26 @@ function startCompleteVerification(application: HostingOwnerCarApplicationRecord
   verificationDraft.value = buildDefaultHostingOwnerCarVerificationDraft(application)
   selectedVerificationVehicle.value = null
   verificationDialogVisible.value = true
+}
+
+async function uploadVerificationAsset(field: 'signatureAssetId' | 'contractFileAssetId' | 'photoAssetIds', event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  const taskId = activeVerificationApplication.value?.fulfillmentTaskId
+  input.value = ''
+  if (!file || !taskId || uploadingVerificationAsset.value) return
+
+  uploadingVerificationAsset.value = true
+  try {
+    const asset = await uploadFulfillmentTaskEvidence(taskId, file)
+    if (activeVerificationApplication.value?.fulfillmentTaskId !== taskId) return
+    const draft = verificationDraft.value
+    draft[field] = field === 'photoAssetIds' ? [draft.photoAssetIds, asset.id].filter(Boolean).join('\n') : asset.id
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '上传现场资料失败，请重试')
+  } finally {
+    uploadingVerificationAsset.value = false
+  }
 }
 
 async function submitCompleteVerification() {

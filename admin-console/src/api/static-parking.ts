@@ -4,7 +4,7 @@ export type ParkingMedia = { id: string; url: string; type: 'image' | 'video' }
 export type ParkingStoredMedia = { assetId: string; type: ParkingMedia['type'] }
 export type ParkingStore = { id: string; name: string; address: string; status: string; staticParkingOutdoor: boolean; staticParkingIndoor: boolean }
 export type ParkingVehicle = { id: string; licensePlate: string; vehicleName: string; mileage: number; checkedInAt: string; status: string }
-export type ParkingApplication = { id: string; applicationNo: string; status: string; paymentStatus: string; ownerName: string | null; contactPhone: string | null; storeId: string | null; store: ParkingStore | null; licensePlate: string | null; vehicleName: string | null; parkingType: string | null; assigneeId: string | null; endAt: string | null; totalFee: number; plan: { name: string; parkingType: string }; vehicle: ParkingVehicle | null }
+export type ParkingApplication = { id: string; applicationNo: string; updatedAt: string; status: string; paymentStatus: string; ownerName: string | null; contactPhone: string | null; storeId: string | null; store: ParkingStore | null; licensePlate: string | null; vehicleName: string | null; parkingType: string | null; endAt: string | null; totalFee: number; plan: { name: string; parkingType: string }; vehicle: ParkingVehicle | null }
 export type ParkingRecord = { id: string; kind: string; category: string; description: string; occurredAt: string; status: string; media: ParkingMedia[]; updates: { id: string; status: string; description: string; createdAt: string; media: ParkingMedia[] }[] }
 export type ParkingStoredRecord = Omit<ParkingRecord, 'media' | 'updates'> & {
   media: ParkingStoredMedia[]

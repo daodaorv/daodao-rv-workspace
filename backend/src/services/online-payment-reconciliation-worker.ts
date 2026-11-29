@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify'
 import type { PrismaClient } from '@prisma/client'
 import { queryOnlinePayment, queryOnlineRefund, type PaymentProvider } from './online-payment-gateway.js'
+import { parkingCancellationSource } from './static-parking-lifecycle.js'
 import { refreshTourRefund } from './tour-refund-service.js'
 import { settleOnlinePayment, settleOnlineRefund } from './online-payment-service.js'
 
@@ -140,6 +141,32 @@ async function reconcileTourRefunds(db: PrismaClient, now: Date, onError: (messa
   }
 }
 
+export async function reconcileParkingCancellationRefunds(db: PrismaClient, now = new Date(), onError: (message: string) => void = () => undefined) {
+  const refunds = await db.businessOnlineRefund.findMany({
+    where: {
+      businessType: { in: ['static_parking', 'static_parking_renewal'] },
+      metadata: { path: '$.source', equals: parkingCancellationSource },
+      status: { in: ['APPROVED', 'PROCESSING', 'SUBMITTING', 'ABNORMAL'] },
+      updatedAt: { lte: new Date(now.getTime() - 60_000) }
+    },
+    select: { id: true, refundNo: true, status: true, updatedAt: true },
+    orderBy: { updatedAt: 'asc' }, take: REFUND_SCAN_LIMIT
+  })
+  const { refreshParkingCancellationRefund, submitUnifiedBusinessRefund } = await import('./unified-business-payment-service.js')
+  for (const refund of refunds) {
+    const claim = await db.businessOnlineRefund.updateMany({
+      where: { id: refund.id, updatedAt: refund.updatedAt, status: refund.status }, data: { updatedAt: now }
+    })
+    if (!claim.count) continue
+    try {
+      if (refund.status === 'APPROVED') await submitUnifiedBusinessRefund({ refundNo: refund.refundNo })
+      else await refreshParkingCancellationRefund(refund.refundNo)
+    } catch {
+      onError(`静态停放退款单 ${refund.refundNo} 待渠道核对`)
+    }
+  }
+}
+
 export function startOnlinePaymentReconciliationWorker(app: FastifyInstance) {
   const schedule = new Map<string, PaymentPoll>()
   let busy = false
@@ -151,6 +178,7 @@ export function startOnlinePaymentReconciliationWorker(app: FastifyInstance) {
       await reconcileUnifiedBusinessPayments(app.prisma, new Date(), schedule, message => app.log.warn(message))
       await reconcileOnlineRefunds(app.prisma, new Date(), message => app.log.warn(message))
       await reconcileTourRefunds(app.prisma, new Date(), message => app.log.warn(message))
+      await reconcileParkingCancellationRefunds(app.prisma, new Date(), message => app.log.warn(message))
     } catch {
       app.log.warn('在线支付与退款补偿检查失败，将在下一周期重试')
     } finally {

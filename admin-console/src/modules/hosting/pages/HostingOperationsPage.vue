@@ -1,5 +1,12 @@
 <template>
   <div v-if="isStaticParking" class="page"><h2>静态停放托管</h2><StaticParkingConsole /></div>
+  <div v-else-if="canManageCosts && !canManageOperations" class="page">
+    <h2>托管运营台账</h2>
+    <el-tabs v-model="activeTab">
+      <el-tab-pane label="车辆绑定" name="bindings"><HostingCostOperations mode="bindings" /></el-tab-pane>
+      <el-tab-pane label="待安排的成本服务" name="cost-services" lazy><HostingCostOperations mode="services" /></el-tab-pane>
+    </el-tabs>
+  </div>
   <div v-else class="page">
     <section class="page__hero">
       <div>
@@ -12,7 +19,7 @@
         <el-select v-model="statusFilter" placeholder="状态" clearable @change="handleFilterChange">
           <el-option label="全部" value="" />
           <el-option label="运营中" value="active" />
-          <el-option label="暂停" value="paused" />
+          <el-option label="已下架，不接新租赁" value="paused" />
           <el-option label="已终止" value="terminated" />
           <el-option label="待完善" value="pending" />
         </el-select>
@@ -99,11 +106,12 @@
               </div>
             </template>
           </el-table-column>
-          <el-table-column label="状态" min-width="110">
+          <el-table-column label="状态" min-width="200">
             <template #default="{ row }">
               <el-tag :type="getBindingStatusTag(row.status)">
                 {{ getBindingStatusLabel(row.status) }}
               </el-tag>
+              <small v-if="row.status === 'paused'">已有订单仍按原协议结算</small>
             </template>
           </el-table-column>
           <el-table-column label="合同" min-width="210">
@@ -133,7 +141,10 @@
           <el-table-column label="操作" min-width="110" fixed="right">
             <template #default="{ row }">
               <el-button link type="primary" @click="openEditDrawer(row)">编辑</el-button>
-              <el-button v-if="row.status === 'active'" link type="warning" :disabled="!canManageOperations || Boolean(activeBindingId)" @click="changePayoutPause(row)">
+              <el-button v-if="canManageCosts && ['active', 'paused'].includes(row.status)" link type="primary" @click="costBinding = row">
+                绑定详情 · 开成本单
+              </el-button>
+              <el-button v-if="row.status === 'active' || row.status === 'paused'" link type="warning" :disabled="!canManageOperations || Boolean(activeBindingId)" @click="changePayoutPause(row)">
                 {{ row.incomePayoutPaused ? '恢复收益付款' : '暂停收益付款' }}
               </el-button>
               <el-button
@@ -238,7 +249,14 @@
           />
         </div>
       </el-tab-pane>
+      <el-tab-pane v-if="canManageCosts" label="待安排的成本服务" name="cost-services" lazy>
+        <HostingCostOperations mode="services" />
+      </el-tab-pane>
     </el-tabs>
+
+    <el-dialog :model-value="Boolean(costBinding)" title="托管绑定详情 · 开成本单" @close="costBinding = null">
+      <HostingCostChargeForm v-if="costBinding" :key="costBinding.id" :binding-id="costBinding.id" :vehicle="costBinding.vehicle?.name || costBinding.plateNumber" :store="costBinding.vehicle?.storeName || '门店待完善'" @saved="costBinding = null" />
+    </el-dialog>
 
     <el-drawer v-model="drawerVisible" :title="editingBindingId ? '编辑托管绑定' : '新增托管绑定'" size="520px">
       <el-form label-position="top">
@@ -257,7 +275,7 @@
         <el-form-item label="运营状态">
           <el-select v-model="form.status">
             <el-option label="运营中" value="active" />
-            <el-option label="暂停" value="paused" />
+            <el-option label="已下架，不接新租赁" value="paused" />
             <el-option v-if="form.status === 'terminated'" label="已终止" value="terminated" disabled />
             <el-option label="待完善" value="pending" />
           </el-select>
@@ -314,12 +332,15 @@
 <script setup lang="ts">
 import VehicleLibrarySelect from '@/modules/vehicles/components/VehicleLibrarySelect.vue'
 import StaticParkingConsole from './StaticParkingConsole.vue'
+import HostingCostChargeForm from '../components/HostingCostChargeForm.vue'
+import HostingCostOperations from '../components/HostingCostOperations.vue'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import {
   ElAlert,
   ElButton,
   ElDatePicker,
+  ElDialog,
   ElDrawer,
   ElForm,
   ElFormItem,
@@ -394,6 +415,8 @@ async function openSettlementReview(id: string) {
 const route = useRoute()
 const isStaticParking = computed(() => route.name === 'hosting-static-parking' || String(route.query.mode || '') === 'static-parking')
 const canManageOperations = computed(() => authStore.hasPermission('hosting.operations.manage'))
+const canManageCosts = computed(() => authStore.hasPermission('hosting.cost.manage'))
+const costBinding = ref<HostingVehicleBindingRecord | null>(null)
 const emptyIncomeLedger: HostingIncomeLedgerPayload = {
   summary: {
     totalIncome: 0,
@@ -461,7 +484,7 @@ function getBindingStatusLabel(status?: string | null) {
   return (
     {
       active: '运营中',
-      paused: '暂停',
+      paused: '已下架，不接新租赁',
       terminated: '已终止',
       pending: '待完善'
     }[status || ''] || status || '--'
@@ -764,6 +787,7 @@ async function submitBinding() {
 }
 
 onMounted(() => {
+  if (canManageCosts.value && !canManageOperations.value) return
   void Promise.all([loadBindings(), loadIncomeLedger()])
 })
 </script>

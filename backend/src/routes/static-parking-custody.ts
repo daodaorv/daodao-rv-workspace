@@ -1,3 +1,4 @@
+import { parkingDeliverySchema, updateParkingDelivery } from '../services/static-parking-lifecycle.js'
 import type { FastifyError, FastifyInstance, FastifyRequest } from 'fastify'
 import type { Prisma } from '@prisma/client'
 import { z } from 'zod'
@@ -7,6 +8,7 @@ import { createHttpError, getAdminDataScope, ensureAdminActionPermission, ensure
 import { createOssClient, isOssConfigUsable, resolveOssConfig } from '../services/oss-config-service.js'
 import { readOssAssetContent } from '../services/media-asset-service.js'
 import { matchesMediaObjectKey } from '../lib/media-key.js'
+import { canHandleParkingCustody } from '../services/static-parking-access.js'
 import { addStaticParkingPeriods } from '../lib/static-parking-months.js'
 
 const base = '/v1/hosting/static-parking'
@@ -22,14 +24,14 @@ export function matchesStaticParkingMediaKey(objectKey: string | null | undefine
 
 export async function parkingStaffScope(app: FastifyInstance, request: FastifyRequest): Promise<Prisma.StaticParkingApplicationWhereInput> {
   const account = await app.prisma.account.findUnique({ where: { id: request.user.sub } })
-  if (!account || account.status !== 'active') throw createHttpError(403, '账号不可用')
+  if (!account || !canHandleParkingCustody(account)) throw createHttpError(403, '账号不可用或没有托管现场权限')
   if (request.user.userType === 'pc_admin' && account.userType === 'pc_admin') {
-    await ensureAdminActionPermission(app, request, 'hosting.operations.manage')
     const scope = await getAdminDataScope(app, request)
+    if (account.adminStoreId) return { storeId: account.adminStoreId }
     return scope.type === 'store' ? { storeId: scope.storeId || '__none__' } : {}
   }
   if (request.user.userType !== 'mobile_admin' || account.userType !== 'mobile_admin') throw createHttpError(403, '需要现场人员权限')
-  return { assigneeId: account.id, ...(account.adminStoreId ? { storeId: account.adminStoreId } : {}) }
+  return account.adminStoreId ? { storeId: account.adminStoreId } : {}
 }
 
 async function staffApplication(app: FastifyInstance, request: FastifyRequest, id: string) {
@@ -106,26 +108,13 @@ async function defineParkingDeliveryManagement(app: FastifyInstance, mobile: boo
     const scope = await getAdminDataScope(app, request)
     return scope.type === 'store' ? scope.storeId || '__none__' : undefined
   }
-  async function getApplication(tx: Prisma.TransactionClient, id: string, storeId: string | undefined, expectedUpdatedAt?: string) {
-    await tx.$queryRaw`SELECT id FROM StaticParkingApplication WHERE id = ${id} FOR UPDATE`
-    const application = await tx.staticParkingApplication.findFirst({ where: { id, storeId }, include: includeApplication })
-    if (!application) throw createHttpError(404, '托管申请不存在或无权访问')
-    if (mobile && !expectedUpdatedAt) throw createHttpError(400, '请刷新申请后重试')
-    if (expectedUpdatedAt && application.updatedAt.toISOString() !== expectedUpdatedAt) throw createHttpError(409, '申请已变化，请刷新后重试')
-    return application
-  }
   app.put(`${base}/:id/delivery`, { preHandler }, async request => {
     const { id } = params.parse(request.params)
-    const { expectedUpdatedAt, ...data } = z.object({ storeId: z.string().min(1), ownerName: z.string().trim().min(1).max(40), contactPhone: z.string().regex(/^1[3-9]\d{9}$/), licensePlate: z.string().trim().toUpperCase().min(5).max(15), vehicleName: z.string().trim().min(1).max(80), expectedUpdatedAt: z.string().datetime().optional() }).parse(request.body)
-    const storeId = await scopedStore(request)
-    if (storeId && data.storeId !== storeId) throw createHttpError(403, '不能变更到其他门店')
+    const delivery = parkingDeliverySchema.parse(request.body)
+    if (mobile && !delivery.expectedUpdatedAt) throw createHttpError(400, '请刷新申请后重试')
+    const scopedStoreId = await scopedStore(request)
     return success(await app.prisma.$transaction(async tx => {
-      const application = await getApplication(tx, id, storeId, expectedUpdatedAt)
-      if (!['PENDING_REVIEW', 'APPROVED'].includes(application.status) || application.vehicle) throw createHttpError(409, '仅入场前可修改交付信息')
-      const parkingType = application.parkingType || application.plan.parkingType
-      const [store] = await tx.$queryRaw<Array<{ id: string }>>`SELECT id FROM Store WHERE id = ${data.storeId} AND status = 'active' AND IF(${parkingType} = 'indoor', staticParkingIndoor, staticParkingOutdoor) FOR UPDATE`
-      if (!store) throw createHttpError(400, '门店不支持该场地服务')
-      const updated = await tx.staticParkingApplication.update({ where: { id }, data: { ...data, parkingType, assigneeId: null } })
+      const updated = await updateParkingDelivery(tx, { id, scopedStoreId, delivery })
       await audit(tx, request, 'delivery.update', id)
       return updated
     }))
@@ -140,27 +129,6 @@ async function defineParkingDeliveryManagement(app: FastifyInstance, mobile: boo
     const data = z.object({ staticParkingOutdoor: z.boolean(), staticParkingIndoor: z.boolean() }).parse(request.body)
     return success(await app.prisma.$transaction(async tx => { const store = await tx.store.update({ where: { id }, data }); await audit(tx, request, 'store.configure', id); return store }))
   })
-  app.get(`${base}/assignees`, { preHandler }, async request => {
-    const query = z.object({ storeId: z.string().min(1).optional() }).parse(request.query)
-    if (mobile && !query.storeId) throw createHttpError(400, '请先选择交付门店')
-    const storeId = await scopedStore(request)
-    return success(await app.prisma.account.findMany({ where: { userType: 'mobile_admin', status: 'active', adminStoreId: storeId, ...(mobile ? { OR: [{ adminStoreId: query.storeId }, { adminStoreId: null }] } : {}) }, select: { id: true, nickname: true, adminStoreId: true }, orderBy: { nickname: 'asc' } }))
-  })
-  app.post(`${base}/:id/assign`, { preHandler }, async request => {
-    const { id } = params.parse(request.params)
-    const { assigneeId, expectedUpdatedAt } = z.object({ assigneeId: z.string().min(1), expectedUpdatedAt: z.string().datetime().optional() }).parse(request.body)
-    const storeId = await scopedStore(request)
-    return success(await app.prisma.$transaction(async tx => {
-      const a = await getApplication(tx, id, storeId, expectedUpdatedAt)
-      if (!a.storeId || a.status !== 'APPROVED' || a.vehicle) throw createHttpError(409, '仅可指派已通过审核且尚未入场的申请')
-      const [worker] = await tx.$queryRaw<Array<{ id: string }>>`SELECT id FROM Account WHERE id = ${assigneeId} AND status = 'active' AND userType = 'mobile_admin' AND (adminStoreId = ${a.storeId} OR adminStoreId IS NULL) FOR UPDATE`
-      if (!worker) throw createHttpError(400, '核验人不属于交付门店或已停用')
-      if (a.assigneeId === assigneeId) return a
-      const updated = await tx.staticParkingApplication.update({ where: { id }, data: { assigneeId } })
-      await audit(tx, request, 'assign', id)
-      return updated
-    }))
-  })
 }
 
 async function defineAdminStaticParkingCustody(app: FastifyInstance) {
@@ -171,14 +139,14 @@ async function defineAdminStaticParkingCustody(app: FastifyInstance) {
 async function defineStaffStaticParkingCustody(app: FastifyInstance) {
   app.get(`${base}/workbench`, { preHandler: [app.authenticate] }, async request => {
     const scope = await parkingStaffScope(app, request)
-    return success(await app.prisma.staticParkingApplication.findMany({ where: scope, include: includeApplication, orderBy: { createdAt: 'desc' }, take: 200 }))
+    return success(await app.prisma.staticParkingApplication.findMany({ where: { AND: [scope, { OR: [{ status: 'APPROVED', paymentStatus: 'PAID' }, { vehicle: { isNot: null } }] }] }, include: includeApplication, orderBy: { createdAt: 'desc' }, take: 200 }))
   })
   app.get(`${base}/workbench/vehicles`, { preHandler: [app.authenticate] }, async request => {
-    const scope = await parkingStaffScope(app, request)
-    const storeId = scope.storeId
-    if (typeof storeId !== 'string' || !storeId) return success([])
+    const { applicationId } = z.object({ applicationId: z.string().min(1) }).parse(request.query)
+    const { storeId, status, paymentStatus, licensePlate } = await staffApplication(app, request, applicationId)
+    if (!storeId || status !== 'APPROVED' || paymentStatus !== 'PAID' || !licensePlate) return success([])
     return success(await app.prisma.vehicle.findMany({
-      where: { storeId, licensePlate: { not: null }, status: { not: 'retired' } },
+      where: { storeId, licensePlate, status: { not: 'retired' } },
       select: { id: true, name: true, licensePlate: true },
       orderBy: [{ name: 'asc' }, { id: 'asc' }],
       take: 200
@@ -206,22 +174,21 @@ async function defineStaffStaticParkingCustody(app: FastifyInstance) {
     const a = await staffApplication(app, request, id)
     const body = z.object({ vehicleId: z.string().trim().min(1), licensePlate: z.string().trim().toUpperCase().min(5).max(15), vehicleName: z.string().trim().min(1).max(80), mileage: z.number().int().min(0).max(10000000), description: text, mediaIds: mediaIds.refine(ids => ids.length > 0, '请上传验车照片或视频'), signerName: z.string().trim().min(1).max(40) }).parse(request.body)
     if (!a.storeId) throw createHttpError(409, '缺少交付门店')
-    if (!a.assigneeId) throw createHttpError(409, '请先分派验车人员')
     if (a.store?.status !== 'active' || !((a.parkingType || a.plan.parkingType) === 'indoor' ? a.store.staticParkingIndoor : a.store.staticParkingOutdoor)) throw createHttpError(409, '交付门店当前不能提供该场地服务，请联系管理人员')
     if (a.vehicle) throw createHttpError(409, '车辆已经入场')
     if (a.licensePlate && a.licensePlate !== body.licensePlate) throw createHttpError(409, '车牌与申请不一致，请核实申请资料')
     return success(await app.prisma.$transaction(async tx => {
       // Conditional transition serializes PC/mobile intake; uniqueness protects duplicate parked assets.
       const claimed = await tx.staticParkingApplication.updateMany({
-        where: { id, status: 'APPROVED', paymentStatus: 'PAID', storeId: a.storeId, assigneeId: a.assigneeId, updatedAt: a.updatedAt },
+        where: { id, status: 'APPROVED', paymentStatus: 'PAID', storeId: a.storeId, updatedAt: a.updatedAt },
         data: { status: 'ACTIVE' }
       })
       if (!claimed.count) throw createHttpError(409, '需审核通过并支付后才能验车入场，或任务已变更')
       const parkingType = a.parkingType || a.plan.parkingType
       const [store] = await tx.$queryRaw<Array<{ id: string }>>`SELECT id FROM Store WHERE id = ${a.storeId} AND status = 'active' AND IF(${parkingType} = 'indoor', staticParkingIndoor, staticParkingOutdoor) FOR UPDATE`
       if (!store) throw createHttpError(409, '交付门店当前不能提供该场地服务，请联系管理人员')
-      const [worker] = await tx.$queryRaw<Array<{ id: string }>>`SELECT id FROM Account WHERE id = ${a.assigneeId} AND status = 'active' AND userType = 'mobile_admin' AND (adminStoreId = ${a.storeId} OR adminStoreId IS NULL) FOR UPDATE`
-      if (!worker) throw createHttpError(409, '受派验车人员已停用或已调离交付门店，请重新分派')
+      const [worker] = await tx.$queryRaw<Array<{ userType: string; status: string; adminStoreId: string | null; roles: Prisma.JsonValue }>>`SELECT userType, status, adminStoreId, roles FROM Account WHERE id = ${request.user.sub} AND status = 'active' AND userType = ${request.user.userType} AND (adminStoreId = ${a.storeId} OR adminStoreId IS NULL) FOR UPDATE`
+      if (!worker || !canHandleParkingCustody(worker)) throw createHttpError(403, '仅交付门店在职员工或无所属门店的平台员工可验车入场')
       const startAt = new Date()
       const prepaidRenewals = await tx.staticParkingRenewal.findMany({ where: { applicationId: id, status: 'PAID' }, select: { months: true }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] })
       const endAt = addStaticParkingPeriods(startAt, [a.months, ...prepaidRenewals.map(renewal => renewal.months)])
@@ -234,6 +201,10 @@ async function defineStaffStaticParkingCustody(app: FastifyInstance) {
       if (libraryVehicle.storeId !== a.storeId || libraryVehicle.licensePlate !== body.licensePlate) throw createHttpError(409, '车辆库中的门店或车牌与交付资料不一致')
       const uses = Array.isArray(libraryVehicle.businessForms) ? libraryVehicle.businessForms.filter((v): v is string => typeof v === 'string') : []
       if (uses.includes('rental')) throw createHttpError(409, '已开放租赁运营的车辆不能验收入场')
+      const [occupied] = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT id FROM StaticParkingVehicle WHERE libraryVehicleId = ${libraryVehicle.id} AND status = 'parked' FOR UPDATE
+      `
+      if (occupied) throw createHttpError(409, '该车辆已有在场托管记录')
       await tx.vehicle.update({ where: { id: libraryVehicle.id }, data: { businessForms: [...new Set([...uses, 'static_hosting'])] } })
       const vehicle = await tx.staticParkingVehicle.create({ data: { libraryVehicleId: libraryVehicle.id, applicationId: id, licensePlate: body.licensePlate, vehicleName: libraryVehicle.name, mileage: body.mileage, inspectorId: request.user.sub } })
       const record = await tx.staticParkingRecord.create({ data: { vehicleId: vehicle.id, kind: 'intake', category: 'inspection', description: `${body.description}\n交车确认人：${body.signerName}`, occurredAt: startAt, media, authorId: request.user.sub } })

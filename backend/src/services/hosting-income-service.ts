@@ -125,7 +125,9 @@ export function toHostingVehicleSummaryPayload(
     totalIncome?: number
   } = {}
 ) {
-  const displayStatus = resolveVehicleDisplayStatus(binding.vehicle.status, Boolean(options.hasActiveReservation))
+  const displayStatus = binding.status === 'paused'
+    ? { status: 'paused', statusText: '已下架，不接新租赁' }
+    : resolveVehicleDisplayStatus(binding.vehicle.status, Boolean(options.hasActiveReservation))
 
   return {
     id: binding.vehicleId,
@@ -152,7 +154,9 @@ export function toHostingVehicleDetailPayload(
     blockedRanges?: Array<{ start: string; end: string }>
   } = {}
 ) {
-  const displayStatus = resolveVehicleDisplayStatus(binding.vehicle.status, Boolean(input.hasActiveReservation))
+  const displayStatus = binding.status === 'paused'
+    ? { status: 'paused', statusText: '已下架，不接新租赁' }
+    : resolveVehicleDisplayStatus(binding.vehicle.status, Boolean(input.hasActiveReservation))
 
   return {
     id: binding.vehicleId,

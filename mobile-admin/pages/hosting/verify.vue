@@ -8,6 +8,7 @@
       <view>{{ task.applicationNo }} · {{ task.status.name }}</view>
       <view>{{ task.storeName }} · {{ task.contactName }}</view>
       <view>任务号：{{ task.taskNo }}</view>
+      <view v-if="task.revenueSharePercent">车主选择 {{ task.revenueSharePercent === 70 ? '七三分成，车主承担维保' : '六四分成，平台承担维保' }}</view>
       <view v-if="task.note">办理备注：{{ task.note }}</view>
       <view v-if="task.completionResult?.summary">{{ task.completionResult.summary }}</view>
       <button v-if="task.status.code === 'pending'" size="mini" :disabled="busy" @tap="transition(task, 'accepted')">接单</button>
@@ -132,6 +133,7 @@ function finish(task) {
     if (!form.signer.trim() || !form.signature) throw new Error('请填写签字人姓名并保存签名')
     if (!form.contractNo.trim() || !form.contract) throw new Error('请填写合同归档编号并上传归档照片')
     if (!form.location.trim()) throw new Error('请填写车辆入库库位')
+    if (task.revenueSharePercent && !form.photos.length) throw new Error('请上传本次验车的现场照片')
     const confirmed = await new Promise((resolve, reject) => uni.showModal({
       title: '确认完成核验', content: '确认将 ' + car.licensePlate + ' 绑定至本申请车主，并归档合同和签名？',
       success: result => resolve(result.confirm), fail: () => reject(new Error('请重新确认入库')),
@@ -140,7 +142,8 @@ function finish(task) {
     await update(task, {
       status: 'completed', note: form.note.trim() || undefined,
       assetIntake: { vehicleId: car.id, licensePlate: car.licensePlate, contractNo: form.contractNo.trim(),
-        signatureAssetId: form.signature, contractFileAssetId: form.contract, photoAssetIds: form.photos },
+        signatureAssetId: form.signature, contractFileAssetId: form.contract, photoAssetIds: form.photos,
+        revenueSharePercent: task.revenueSharePercent ?? undefined },
       completionResult: { resultType: 'normal', summary: car.licensePlate + ' 已入库，合同归档号 ' + form.contractNo.trim(),
         metrics: { signerName: form.signer.trim(), inventoryLocation: form.location.trim() },
         checklist: task.checklist.map(item => ({ code: item.code, label: item.label, passed: form.checked.includes(item.code) })),

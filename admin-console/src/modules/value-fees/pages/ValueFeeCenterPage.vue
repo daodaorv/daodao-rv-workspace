@@ -13,7 +13,7 @@
           <el-option label="租车" value="rental" />
           <el-option label="营地" value="campsite" />
           <el-option label="旅游" value="tour" />
-          <el-option label="托管" value="hosting" />
+          <el-option label="托管" value="hosting" /><el-option label="静态停放保管增值" value="static_parking" />
         </el-select>
         <el-select v-model="filters.status" placeholder="状态" @change="load">
           <el-option label="全部状态" value="all" />
@@ -33,7 +33,7 @@
       <el-table-column label="计价单位" width="110"><template #default="{ row }">{{ pricingUnitLabel(row.pricingUnit) }}</template></el-table-column>
       <el-table-column label="现价 / 收费上限" min-width="250"><template #default="{ row }">{{ valueFeePriceLabel(row) }}</template></el-table-column>
       <el-table-column label="适用范围" min-width="180"><template #default="{ row }">{{ scopeLabel(row) }}</template></el-table-column>
-      <el-table-column label="状态" width="90"><template #default="{ row }"><el-tag :type="row.status === 'active' ? 'success' : 'info'">{{ row.status === 'active' ? '启用' : '停用' }}</el-tag></template></el-table-column>
+      <el-table-column label="状态" width="90"><template #default="{ row }"><el-tag :type="row.status === 'active' ? 'success' : 'info'">{{ row.businessLine === 'static_parking' ? (row.status === 'active' ? '已上架' : '已下架') : (row.status === 'active' ? '启用' : '停用') }}</el-tag></template></el-table-column>
       <el-table-column label="操作" width="230" fixed="right"><template #default="{ row }"><el-button v-if="row.actions.includes('value-fees.update')" link type="primary" @click="openEdit(row)">编辑</el-button><el-button v-if="row.status === 'active' && row.actions.includes('value-fees.disable')" link type="danger" @click="disable(row)">停用</el-button><el-button v-if="row.status === 'inactive' && row.actions.includes('value-fees.update')" link type="success" @click="enable(row)">启用</el-button><el-button v-if="row.actions.includes('value-fees.delete')" link type="danger" :loading="deletingId === row.id" :disabled="Boolean(deletingId)" @click="remove(row)">删除</el-button></template></el-table-column>
     </el-table>
     <el-pagination v-model:current-page="filters.page" v-model:page-size="filters.pageSize" layout="total, prev, pager, next, sizes" :total="total" @current-change="load" @size-change="load" />
@@ -42,33 +42,33 @@
       <el-form label-width="105px">
         <el-form-item label="费用编码"><el-input v-model="draft.code" disabled placeholder="保存时自动生成" /></el-form-item>
         <el-form-item label="费用名称" required><el-input v-model="draft.name" /></el-form-item>
-        <el-form-item label="业务线" required><el-select v-model="draft.businessLine"><el-option label="租车" value="rental" /><el-option label="营地" value="campsite" /><el-option label="旅游" value="tour" /><el-option label="合作服务" value="cooperation" /><el-option label="托管" value="hosting" /></el-select></el-form-item>
-        <el-form-item label="费用类型" required><el-select v-model="draft.feeType" placeholder="请选择费用类型"><el-option v-if="!feeTypeLabels[draft.feeType]" :label="feeTypeLabel(draft.feeType)" :value="draft.feeType" /><el-option v-for="(label, value) in feeTypeLabels" :key="value" :label="label" :value="value" /></el-select></el-form-item>
+        <el-form-item label="业务线" required><el-select v-model="draft.businessLine" @change="changeBusinessLine"><el-option label="租车" value="rental" /><el-option label="营地" value="campsite" /><el-option label="旅游" value="tour" /><el-option label="合作服务" value="cooperation" /><el-option label="托管" value="hosting" /><el-option v-if="!storeScoped" label="静态停放保管增值" value="static_parking" /></el-select></el-form-item>
+        <el-form-item label="费用类型" required><el-select v-model="draft.feeType" placeholder="请选择费用类型"><el-option v-if="!feeTypeLabels[draft.feeType]" :label="feeTypeLabel(draft.feeType)" :value="draft.feeType" /><el-option v-for="(label, value) in availableFeeTypes" :key="value" :label="label" :value="value" /></el-select></el-form-item>
         <template v-if="draft.businessLine === 'rental'">
           <el-form-item label="不参与分润"><el-switch v-model="draft.excludeFromCommission" /><span class="muted">开启后该费用不参与任何分润和任何优惠。</span></el-form-item>
           <el-form-item label="数量单位"><el-select v-model="draft.quantityUnit" clearable><el-option label="件" value="item" /><el-option label="套" value="set" /></el-select></el-form-item>
           <el-form-item v-if="draft.quantityUnit" label="单笔数量上限"><el-input-number v-model="draft.maxQuantity" :min="1" :max="1000" :precision="0" /></el-form-item>
         </template>
-        <el-form-item label="计价单位" required><el-select v-model="draft.pricingUnit" @change="onPricingUnitChange"><el-option v-for="(label, value) in pricingUnitLabels" :key="value" :label="label" :value="value" /></el-select></el-form-item>
+        <el-form-item label="计价单位" required><el-select v-model="draft.pricingUnit" :disabled="isParkingAddon" @change="onPricingUnitChange"><el-option v-for="(label, value) in pricingUnitLabels" :key="value" :label="label" :value="value" /></el-select></el-form-item>
         <el-form-item label="费用金额" required><el-input-number v-model="draft.priceYuan" :min="0" :precision="2" /></el-form-item>
-        <el-form-item label="适用范围"><el-select v-model="draft.scopeType" :disabled="storeScoped"><el-option label="全平台" value="platform" /><el-option label="指定门店" value="store" /><el-option label="指定资源" value="resource" /></el-select></el-form-item>
+        <el-form-item label="适用范围"><el-select v-model="draft.scopeType" :disabled="storeScoped || isParkingAddon"><el-option label="全平台" value="platform" /><el-option label="指定门店" value="store" /><el-option label="指定资源" value="resource" /></el-select></el-form-item>
         <el-form-item v-if="draft.scopeType === 'store'" label="门店 ID"><el-input v-model="storeIdsText" :readonly="storeScoped" placeholder="多个门店 ID 用逗号分隔" /></el-form-item>
         <el-form-item v-if="draft.pricingUnit === 'per_day'" label="收费封顶天数"><el-input-number v-model="draft.maxDays" :min="1" :max="365" :precision="0" aria-label="收费封顶天数" placeholder="不填写则不封顶" /><span class="muted">可选，1–365 日；仅限制收费天数，不限制使用天数。</span></el-form-item>
         <el-form-item label="收费预览"><span>{{ valueFeePriceLabel({ priceCents: Math.round(draft.priceYuan * 100), pricingUnit: draft.pricingUnit, maxDays: draft.maxDays ?? null }) }}</span></el-form-item>
-        <el-form-item label="必选"><el-switch v-model="draft.required" /></el-form-item>
-        <el-form-item label="默认选中"><el-switch v-model="draft.defaultSelected" /></el-form-item>
+        <el-form-item v-if="!isParkingAddon" label="必选"><el-switch v-model="draft.required" /></el-form-item>
+        <el-form-item v-if="!isParkingAddon" label="默认选中"><el-switch v-model="draft.defaultSelected" /></el-form-item>
         <el-form-item label="费用说明"><el-input v-model="draft.description" type="textarea" :rows="4" /></el-form-item>
       </el-form>
-      <template #footer><el-button @click="drawerVisible = false">取消</el-button><el-button type="primary" :loading="saving" @click="save">保存</el-button></template>
+      <template #footer><el-button @click="drawerVisible = false">取消</el-button><el-button type="primary" :loading="saving" @click="save">{{ isParkingAddon && !editing ? '保存并上架' : '保存' }}</el-button></template>
     </el-drawer>
   </div>
 </template>
 
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { createValueFee, deleteValueFee, disableValueFee, enableValueFee, fetchValueFees, updateValueFee, type ValueFeeListItem } from '@/api/value-fees'
-import { feeTypeLabel, feeTypeLabels, pricingUnitLabel, pricingUnitLabels, valueFeePriceLabel } from '../value-fee-page-logic'
+import { feeTypeLabel, feeTypeLabels, pricingUnitLabel, pricingUnitLabels, staticParkingAddonCategory, valueFeePriceLabel } from '../value-fee-page-logic'
 
 const items = ref<ValueFeeListItem[]>([])
 const total = ref(0)
@@ -79,6 +79,20 @@ const drawerVisible = ref(false)
 const editing = ref<ValueFeeListItem | null>(null)
 const filters = reactive({ keyword: '', businessLine: 'all', status: 'active', page: 1, pageSize: 20 })
 const draft = reactive({ code: '', name: '', businessLine: 'rental', feeType: 'value_added_service', quantityUnit: null as string | null, maxQuantity: null as number | null, excludeFromCommission: false, pricingUnit: 'per_order', priceYuan: 0, scopeType: 'platform', scope: {} as Record<string, unknown>, description: '', required: false, defaultSelected: false, maxDays: null as number | null, sort: 0 })
+const isParkingAddon = computed(() => draft.businessLine === 'static_parking')
+const availableFeeTypes = computed(() => Object.fromEntries(
+  Object.entries(feeTypeLabels).filter(([key]) => (key === staticParkingAddonCategory) === isParkingAddon.value)
+))
+function changeBusinessLine() {
+  if (isParkingAddon.value) {
+    Object.assign(draft, {
+      feeType: staticParkingAddonCategory, pricingUnit: 'per_order', scopeType: 'platform',
+      scope: {}, maxDays: null, required: false, defaultSelected: false
+    })
+  } else if (draft.feeType === staticParkingAddonCategory) {
+    draft.feeType = 'value_added_service'
+  }
+}
 const storeIdsText = ref('')
 const canCreate = ref(false)
 const storeScoped = ref(false)
@@ -86,7 +100,7 @@ const storeId = ref<string | null>(null)
 const deletingId = ref('')
 function onPricingUnitChange(value: string) { if (value !== 'per_day') draft.maxDays = null }
 
-const businessLineLabel = (value: string) => ({ rental: '租车', campsite: '营地', tour: '旅游', hosting: '托管' }[value] || value)
+const businessLineLabel = (value: string) => ({ rental: '租车', campsite: '营地', tour: '旅游', hosting: '托管', static_parking: '静态停放' }[value] || value)
 const scopeLabel = (row: ValueFeeListItem) => row.scopeType === 'platform' ? '全平台' : row.scopeType === 'store' ? `指定门店 ${(row.scope.storeIds as string[] | undefined)?.length || 0} 个` : '指定资源'
 
 async function load() {
@@ -111,6 +125,10 @@ function openCreate() {
   if (!canCreate.value) return
   editing.value = null
   resetDraft()
+  if (filters.businessLine === 'static_parking' && !storeScoped.value) {
+    draft.businessLine = 'static_parking'
+    changeBusinessLine()
+  }
   if (storeScoped.value && storeId.value) {
     draft.scopeType = 'store'
     storeIdsText.value = storeId.value

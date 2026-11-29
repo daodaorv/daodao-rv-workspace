@@ -1516,3 +1516,63 @@ describe('payments contract', () => {
     })
   })
 })
+
+describe('托管成本在线支付', () => {
+  it('冻结成本单金额，拦截余额并行支付，仅在校验原渠道回执后推进待安排', async () => {
+    const identity = { appId: 'fixture-app', merchantId: 'fixture-merchant', payerId: 'fixture-owner' }
+    vi.mocked(prepareOnlinePayment).mockClear().mockResolvedValue({
+      provider: 'wechat', ...identity, create: async () => ({ package: 'fixture-cost-prepay' })
+    })
+    const owner = await prisma.account.create({
+      data: { phone: '13800008896', roles: [], userType: 'customer', nickname: '托管成本测试车主', passwordHash: 'unused', balance: 10000 }
+    })
+    const binding = await prisma.hostingVehicleBinding.create({
+      data: { accountId: owner.id, vehicleId: 'vehicle_002', sourceType: 'hosting_cost_test', status: 'active', plateNumber: '沪A-COST' }
+    })
+    let chargeId: string | undefined
+    try {
+      const issue = await app.inject({
+        method: 'POST', url: `/api/admin/v1/hosting/bindings/${binding.id}/cost-charges`,
+        headers: { authorization: `Bearer ${adminToken}` }, payload: { costType: '保养', amount: 12.34, reason: '更换滤芯' }
+      })
+      expect(issue.statusCode, issue.body).toBe(200)
+      chargeId = issue.json().data.id
+      const url = `/api/v1/hosting/cost-charges/${chargeId}/pay`
+      const headers = { authorization: 'Bearer ' + app.jwt.sign({ sub: owner.id, userType: 'customer', phone: owner.phone, roles: [] }) }
+      const payload = { method: 'wechat', authCode: 'fixture-code' }
+      expect((await app.inject({ method: 'POST', url, headers: { authorization: `Bearer ${accessToken}` }, payload })).statusCode).toBe(404)
+      expect(prepareOnlinePayment).not.toHaveBeenCalled()
+      const response = await app.inject({ method: 'POST', url, headers, payload })
+      expect(response.statusCode, response.body).toBe(200)
+      expect(response.json().data.paymentParams).toEqual({ package: 'fixture-cost-prepay' })
+      const paymentNo = response.json().data.paymentNo
+      const payment = await prisma.businessOnlinePayment.findUniqueOrThrow({ where: { paymentNo } })
+      expect(payment).toMatchObject({ businessType: 'hosting_cost', businessId: chargeId, accountId: owner.id, amount: 1234, status: 'pending' })
+      expect((await app.inject({ method: 'POST', url, headers, payload })).json().data.paymentNo).toBe(paymentNo)
+      await setPaymentPassword(prisma, owner.id, '123456')
+      expect((await app.inject({ method: 'POST', url, headers, payload: { method: 'balance', paymentPassword: '123456' } })).statusCode).toBe(409)
+      const notice: PaymentNotice = {
+        ...identity, provider: 'wechat', paymentNo, transactionId: `fixture-cost-${randomUUID()}`, amount: 1234, paidAt: new Date()
+      }
+      await expect(settleUnifiedBusinessPayment({ ...notice, amount: 1 })).rejects.toMatchObject({ statusCode: 409 })
+      await expect(settleUnifiedBusinessPayment({ ...notice, payerId: 'different-owner' })).rejects.toMatchObject({ statusCode: 409 })
+      expect((await prisma.hostingCostCharge.findUniqueOrThrow({ where: { id: chargeId } })).status).toBe('pending')
+      await expect(Promise.all([settleUnifiedBusinessPayment(notice), settleUnifiedBusinessPayment(notice)])).resolves.toEqual([true, true])
+      expect(await prisma.hostingCostCharge.findUniqueOrThrow({ where: { id: chargeId } })).toMatchObject({
+        status: 'paid', serviceStatus: 'pending', paymentMethod: 'wechat', paidAt: notice.paidAt
+      })
+      expect(await prisma.financialPostingLedger.count({ where: { relatedId: payment.id, amount: 1234 } })).toBe(1)
+      expect(await prisma.walletTransaction.count({ where: { accountId: owner.id } })).toBe(0)
+      expect(await prisma.account.findUniqueOrThrow({ where: { id: owner.id }, select: { balance: true } })).toEqual({ balance: 10000 })
+    } finally {
+      const payments = await prisma.businessOnlinePayment.findMany({ where: { accountId: owner.id }, select: { id: true } })
+      await prisma.financialPostingLedger.deleteMany({ where: { relatedId: { in: payments.map(row => row.id) } } })
+      await prisma.businessOnlinePayment.deleteMany({ where: { accountId: owner.id } })
+      await prisma.adminAuditLog.deleteMany({ where: { targetId: chargeId ?? 'missing' } })
+      await prisma.notificationMessage.deleteMany({ where: { metadata: { path: '$.chargeId', equals: chargeId ?? 'missing' } } })
+      await prisma.hostingVehicleBinding.delete({ where: { id: binding.id } })
+      await prisma.account.delete({ where: { id: owner.id } })
+      vi.mocked(prepareOnlinePayment).mockReset()
+    }
+  })
+})

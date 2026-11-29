@@ -67,6 +67,7 @@ import { registerOpsValueFeeRoutes } from './routes/ops-value-fees.js'
 import { registerHealthRoutes } from './routes/health.js'
 import { registerCustomerAcceptanceRoutes } from './routes/vehicle-acceptance.js'
 import { registerAdminHostingOwnerCarApplicationRoutes } from './routes/hosting-owner-car-applications.js'
+import { registerHostingCostOperations } from './routes/hosting-cost-operations.js'
 import { registerFinanceHostingCosts, registerOwnerHostingCosts } from './routes/hosting-cost-authorization.js'
 import { registerAdminHostingOperationsRoutes, registerOpsHostingOperations, registerOpsStaticParkingManagement } from './routes/hosting-operations.js'
 import { registerPublicStaticParkingCustody, registerAdminStaticParkingCustody, registerStaffStaticParkingCustody, registerOpsParkingDeliveryManagement } from './routes/static-parking-custody.js'
@@ -260,6 +261,7 @@ export async function buildApp(config: AppConfig) {
     await registerAdminHostingOwnerCarApplicationRoutes(instance)
     await registerAdminHostingOperationsRoutes(instance)
     registerFinanceHostingCosts(instance, 'pc_admin')
+    registerHostingCostOperations(instance, 'pc_admin')
     await registerAdminStaticParkingCustody(instance)
     await registerAdminHostingPurchaseApplicationRoutes(instance)
     await registerAdminPaymentReviewRoutes(instance)
@@ -272,6 +274,7 @@ export async function buildApp(config: AppConfig) {
     await registerElectronicContractAdminRoutes(instance, true)
     await registerJunziqianReadinessRoutes(instance, true)
     registerFinanceHostingCosts(instance, 'mobile_admin')
+    registerHostingCostOperations(instance, 'mobile_admin')
     await registerOpsFulfillmentRoutes(instance)
     registerAftersaleGetV1OrdersIncidentsReconciliationExportRoute(instance, true)
     registerAftersaleGetV1OrdersIncidentsExpensesRoute(instance, true)

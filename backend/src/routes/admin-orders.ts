@@ -1,3 +1,4 @@
+import { hostingAllowsNewRental, requireListedHostingForRental } from '../services/hosting-rental-admission.js'
 import { rentalSourceSchema, rentalSourceWhere } from '../services/rental-order-source.js'
 import { lockRentalOrder, progressRentalPayment } from '../services/rental-payment-progression-service.js'
 import type { FastifyInstance } from 'fastify'
@@ -1614,7 +1615,7 @@ function registerVehicleChangeRoutes(app: FastifyInstance, mobile: boolean) {
       const order = await app.prisma.order.findFirst({ where: { id, pickupStoreId: scope.storeId!, status: { in: ['paid', 'ready'] } } })
       if (!order) throw createHttpError(404, '订单不存在或当前不能换车')
       const vehicles = await app.prisma.vehicle.findMany({
-        where: { id: { not: order.vehicleId }, storeId: order.pickupStoreId, status: 'available', businessForms: { array_contains: ['rental'] } },
+        where: { ...hostingAllowsNewRental, id: { not: order.vehicleId }, storeId: order.pickupStoreId, status: 'available', businessForms: { array_contains: ['rental'] } },
         select: { id: true, name: true, licensePlate: true },
         orderBy: [{ name: 'asc' }, { id: 'asc' }]
       })
@@ -1668,6 +1669,9 @@ function registerVehicleChangeRoutes(app: FastifyInstance, mobile: boolean) {
     const order = await app.prisma.order.findFirst({ where: applyAdminOrderDataScope({ OR: [{ id }, { orderNo: id }] }, scope) })
     if (!order || (scope.type !== 'platform' && scope.storeId !== order.pickupStoreId)) throw createHttpError(404, '订单不存在')
     await assertVehicleChangeAllowed(app.prisma, order, vehicleId)
+    if (!await app.prisma.vehicle.findFirst({ where: { id: vehicleId, ...hostingAllowsNewRental }, select: { id: true } })) {
+      throw createHttpError(409, '该托管车辆已下架，不接新租赁')
+    }
     return success(vehicleChangeAmounts(order, await priceRentalVehicleChange(app.prisma, order, vehicleId)))
   })
 
@@ -1689,6 +1693,7 @@ function registerVehicleChangeRoutes(app: FastifyInstance, mobile: boolean) {
       if (mobile && (await getMobileInventoryScope(tx, request.user.sub, request.user.userType)).storeId !== order.pickupStoreId) throw createHttpError(404, '订单不存在')
 
       await tx.$queryRaw`SELECT id FROM \`Vehicle\` WHERE id IN (${order.vehicleId}, ${body.vehicleId}) ORDER BY id FOR UPDATE`
+      await requireListedHostingForRental(tx, body.vehicleId)
       const vehicle = await assertVehicleChangeAllowed(tx, order, body.vehicleId)
       if (!body.quoteVersion) throw createHttpError(409, '请先预览换车差价')
       if (await tx.payment.count({ where: { orderId: order.id, status: 'pending' } })) throw createHttpError(409, '订单付款仍待确认，暂不能换车')

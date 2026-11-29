@@ -12,14 +12,9 @@
           <input v-model="draft.ownerName" maxlength="40" placeholder="车主姓名" />
           <input v-model="draft.contactPhone" type="number" maxlength="11" placeholder="联系电话" />
           <input v-model="draft.licensePlate" maxlength="15" placeholder="车牌号码" />
-          <input v-model="draft.vehicleName" maxlength="80" placeholder="车辆名称" />
+          <input v-model="draft.vehicleName" maxlength="80" placeholder="车辆品牌及名称" />
           <picker :range="eligibleStores" range-key="name" @change="draft.storeId = eligibleStores[Number($event.detail.value)].id"><view>{{ eligibleStores.find(store => store.id === draft.storeId)?.name || '选择交付门店' }}</view></picker>
           <button type="primary" :loading="busy" :disabled="busy" @tap="saveDelivery">保存交付信息</button>
-        </template>
-        <template v-if="draft.mode === 'assign'">
-          <picker :range="assignees" range-key="nickname" @change="draft.assigneeId = assignees[Number($event.detail.value)].id"><view>{{ assignees.find(person => person.id === draft.assigneeId)?.nickname || '选择核验人员' }}</view></picker>
-          <view v-if="!assignees.length">暂无符合条件的在职员工</view>
-          <button type="primary" :loading="busy" :disabled="busy || !draft.assigneeId" @tap="saveAssignee">确认指派</button>
         </template>
         <template v-if="draft.mode === 'plan'">
           <input v-model="draft.name" maxlength="80" placeholder="套餐名称" />
@@ -42,13 +37,12 @@
           <view>{{ row.applicationNo }} · {{ statusNames[row.status] || '状态待核查' }}</view>
           <view>{{ row.licensePlate || '待补车牌' }} · {{ row.vehicleName || '待补车型' }} · {{ row.store?.name || '待补门店' }}</view>
           <view>{{ row.ownerName || '待补车主' }} {{ row.contactPhone || '' }}</view>
-          <view>{{ row.plan.name }} · {{ money(row.totalFee) }} · {{ row.paymentStatus === 'PAID' ? '已支付' : '未支付' }}</view>
-          <button v-if="!row.vehicle && ['PENDING_REVIEW', 'APPROVED'].includes(row.status)" size="mini" :disabled="busy" @tap="editDelivery(row)">交付资料</button>
+          <view>{{ row.plan.name }} · {{ money(row.totalFee) }} · {{ row.paymentStatus === 'REFUNDED' ? '已退款' : row.paymentStatus === 'PAID' ? '已支付' : '未支付' }}</view>
+          <button v-if="!row.vehicle && row.paymentStatus === 'UNPAID' && ['PENDING_REVIEW', 'APPROVED'].includes(row.status)" size="mini" :disabled="busy" @tap="editDelivery(row)">交付资料</button>
           <template v-if="row.status === 'PENDING_REVIEW'">
             <button size="mini" :disabled="busy" @tap="review(row, 'APPROVED')">通过</button>
             <button size="mini" :disabled="busy" @tap="review(row, 'REJECTED')">驳回</button>
           </template>
-          <button v-if="row.status === 'APPROVED' && !row.vehicle" size="mini" :disabled="busy" @tap="editAssignee(row)">{{ row.assigneeId ? '重新指派' : '指派核验' }}</button>
         </template>
         <template v-if="tab === 'plans'">
           <view>{{ row.name }} · {{ row.active ? '已上架' : '已下架' }}</view>
@@ -89,11 +83,11 @@ const base = '/ops/v1/hosting/static-parking'
 const tabs = [{ key: 'applications', label: '申请' }, { key: 'plans', label: '套餐' }, { key: 'stores', label: '门店' }, { key: 'refunds', label: '退款' }]
 const parkingOptions = [{ value: 'outdoor', label: '露天' }, { value: 'indoor', label: '室内' }]
 const vehicleOptions = [...VEHICLE_TYPE_OPTIONS]
-const statusNames = { PENDING_REVIEW: '待审核', APPROVED: '待入场', ACTIVE: '托管中', REJECTED: '已驳回', COMPLETED: '已完成', CANCELLED: '已取消' }
+const statusNames = { PENDING_REVIEW: '待审核', APPROVED: '待入场', ACTIVE: '托管中', REJECTED: '已驳回', COMPLETED: '已完成', CANCELLED: '已取消', REFUNDED: '已退款' }
 const refundStatuses = { PENDING_REVIEW: '待审核', APPROVED: '已通过', REJECTED: '已驳回', PROCESSING: '退款处理中', SUCCEEDED: '退款成功', FAILED: '退款失败', ABNORMAL: '退款异常', CLOSED: '已关闭' }
 const filters = [{ key: '', label: '全部申请' }, ...Object.entries(statusNames).map(([key, label]) => ({ key, label }))]
 const tab = ref('applications'), filter = ref(''), rows = ref([]), draft = ref(null)
-const stores = ref([]), assignees = ref([]), remarks = ref({}), confirmationTexts = ref({})
+const stores = ref([]), remarks = ref({}), confirmationTexts = ref({})
 const busy = ref(false), loaded = ref(false), error = ref('')
 const { identity } = useStaffIdentity()
 const visibleTabs = computed(() => tabs.filter(item => item.key !== 'refunds' || identity.value?.permissions.includes('finance.refunds.review')))
@@ -142,7 +136,6 @@ function saveDelivery() {
   return run(async () => {
     const { id, expectedUpdatedAt, storeId, ownerName, contactPhone, licensePlate, vehicleName } = draft.value
     if (!eligibleStores.value.some(store => store.id === storeId) || !ownerName.trim() || !/^1[3-9]\d{9}$/.test(contactPhone) || licensePlate.trim().length < 5 || !vehicleName.trim()) throw new Error('请完整填写车主、电话、车辆和交付门店')
-    if (!await confirm('保存交付信息会清除原核验指派，确认继续？')) return
     await request(rowPath({ id }) + '/delivery', { method: 'PUT', data: { expectedUpdatedAt, storeId, ownerName, contactPhone, licensePlate, vehicleName } })
     await refreshAfterSave('交付资料已保存')
   })
@@ -152,20 +145,6 @@ function review(row, decision) {
     if (!await confirm(decision === 'APPROVED' ? '确认通过这笔静态停放申请？' : '确认驳回这笔静态停放申请？')) return
     await request(rowPath(row) + '/review', { method: 'POST', data: { decision, expectedUpdatedAt: row.updatedAt } })
     await refreshAfterSave('申请已审核')
-  })
-}
-function editAssignee(row) {
-  return run(async () => {
-    if (!row.storeId) throw new Error('请先完善交付门店')
-    assignees.value = await request(`${base}/assignees?storeId=${encodeURIComponent(row.storeId)}`)
-    draft.value = { mode: 'assign', id: row.id, expectedUpdatedAt: row.updatedAt, assigneeId: assignees.value.some(person => person.id === row.assigneeId) ? row.assigneeId : '' }
-  })
-}
-function saveAssignee() {
-  return run(async () => {
-    const { id, assigneeId, expectedUpdatedAt } = draft.value
-    await request(rowPath({ id }) + '/assign', { method: 'POST', data: { assigneeId, expectedUpdatedAt } })
-    await refreshAfterSave('指派已保存')
   })
 }
 function editPlan(row) {

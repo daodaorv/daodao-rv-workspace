@@ -1,3 +1,4 @@
+import { hostingAllowsNewRental } from '../../services/hosting-rental-admission.js'
 import { createHash } from 'node:crypto'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { z } from 'zod'
@@ -80,7 +81,7 @@ export async function registerCustomerReception(app:FastifyInstance) {
         if(!channel) throw createHttpError(409,'站内咨询暂不可用')
         const order=body.orderId?await tx.order.findFirst({where:{id:body.orderId,accountId},select:{id:true,orderNo:true}}):null
         if(body.orderId && !order) throw createHttpError(404,'订单不存在')
-        const vehicle=body.vehicleId?await tx.vehicle.findFirst({where:{id:body.vehicleId,status:'available',businessForms:{array_contains:['rental']},brandModelProfile:{status:'active'}},select:{id:true}}):null
+        const vehicle=body.vehicleId?await tx.vehicle.findFirst({where:{id:body.vehicleId,...hostingAllowsNewRental, status:'available',businessForms:{array_contains:['rental']},brandModelProfile:{status:'active'}},select:{id:true}}):null
         if(body.vehicleId && !vehicle) throw createHttpError(404,'车辆暂不可咨询')
         const identity=await tx.customerIdentity.upsert({where:{channel_externalId:{channel:'site:'+channel.id,externalId:accountId}},
           create:{channel:'site:'+channel.id,externalId:accountId,accountId},update:{}})

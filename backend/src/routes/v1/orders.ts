@@ -1,3 +1,4 @@
+import { hostingAllowsNewRental, requireListedHostingForRental } from '../../services/hosting-rental-admission.js'
 import { queryOnlinePayment } from '../../services/online-payment-gateway.js'
 import { toCustomerRentalPayment, toCustomerRentalRefund } from '../../services/customer-rental-transactions.js'
 import { advanceRentalAfterIncidentTopUp } from '../../services/rental-incident-top-up.js'
@@ -1487,7 +1488,7 @@ async function buildAftersaleSummaryByOrderId(orderIds: string[]) {
 }
 
 async function findVehicleOrThrow(vehicleId: string) {
-  return prisma.vehicle.findFirst({ where: { id: vehicleId, businessForms: { array_contains: ['rental'] } },
+  return prisma.vehicle.findFirst({ where: { id: vehicleId, ...hostingAllowsNewRental, businessForms: { array_contains: ['rental'] } },
     include: {
       brandModelProfile: true,
       store: {
@@ -1919,8 +1920,8 @@ export async function registerOrderRoutes(app: FastifyInstance) {
       return reply.status(400).send({ code: 400, message: '订单时间范围无效', data: null })
     }
 
-    const vehicle = await prisma.vehicle.findUnique({
-      where: { id: body.vehicleId }
+    const vehicle = await prisma.vehicle.findFirst({
+      where: { id: body.vehicleId, ...hostingAllowsNewRental }
     })
 
     if (!vehicle) {
@@ -2202,6 +2203,7 @@ export async function registerOrderRoutes(app: FastifyInstance) {
     const createdOrder = await prisma.$transaction(async (tx) => {
       const [lockedVehicle] = await tx.$queryRaw<Array<{ storeId: string; status: string }>>`SELECT storeId, status FROM \`Vehicle\` WHERE id = ${vehicle.id} FOR UPDATE`
       if (!lockedVehicle || lockedVehicle.storeId !== body.pickupStoreId) throw createBusinessHttpError(409, '车辆取车门店已变化，请重新选车')
+      await requireListedHostingForRental(tx, vehicle.id)
       const bookableVehicle = await tx.vehicle.findFirst({
         where: { id: vehicle.id, businessForms: { array_contains: ['rental'] }, brandModelProfile: { is: { status: 'active' } } },
         select: { id: true }

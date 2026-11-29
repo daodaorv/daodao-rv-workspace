@@ -162,3 +162,69 @@ it('configures packages, snapshots price, requires review and debits exactly onc
   await prisma.staticParkingPlan.update({ where: { id: planId }, data: { active: false } })
   expect((await app.inject({ method: 'POST', url: '/api/v1/hosting/static-parking/apply', headers: headers(customerToken), payload: { planId, ...delivery } })).statusCode).toBe(404)
 })
+
+it('isolates the custody catalog and freezes selected prices on application and renewal', async () => {
+  const base = '/api/v1/hosting/static-parking'
+  const category = { businessLine: 'static_parking', feeType: 'static_parking_custody', pricingUnit: 'per_order' }
+  const configure = (data: object) => app.inject({
+    method: 'POST', url: '/api/admin/v1/value-fees', headers: headers(adminToken),
+    payload: { ...category, code: `custody-${id}`, name: '测试保管选项', priceCents: 1200, ...data }
+  })
+  expect((await configure({ businessLine: 'hosting' })).statusCode).toBe(400)
+  expect((await configure({ required: true })).statusCode).toBe(400)
+  const published = await configure({})
+  expect(published.statusCode, published.body).toBe(200)
+  const fees = await Promise.all([
+    prisma.valueFee.findUniqueOrThrow({ where: { id: published.json().data.id } }),
+    prisma.valueFee.create({ data: { ...category, code: `inactive-custody-${id}`, name: '测试已下架选项', priceCents: 1200, status: 'inactive' } }),
+    prisma.valueFee.create({ data: { ...category, businessLine: 'hosting', code: `other-custody-${id}`, name: '测试其他类目选项', priceCents: 1200 } })
+  ])
+  const plan = await prisma.staticParkingPlan.create({ data: {
+    id: `custody-plan-${id}`, code: `custody-plan-${id}`, name: '测试保管增值季度套餐', parkingType: 'indoor', vehicleType: 'motorhome_b', months: 3, packageFee: 182000, active: true, benefits: []
+  } })
+  try {
+    const catalog = await app.inject({ url: `${base}/addons` })
+    expect(catalog.statusCode).toBe(200)
+    expect(catalog.json().data.items.map((item: { id: string }) => item.id)).toContain(fees[0].id)
+    for (const fee of fees.slice(1)) {
+      expect(catalog.json().data.items.map((item: { id: string }) => item.id)).not.toContain(fee.id)
+    }
+    const selections = (fee: typeof fees[number]) => [{ feeId: fee.id, version: fee.version }]
+    const apply = (feeSelections: ReturnType<typeof selections>, confirmedAmount: number) => app.inject({
+      method: 'POST', url: `${base}/apply`, headers: headers(customerToken),
+      payload: { planId: plan.id, storeId, ownerName: '测试车主', contactPhone: '13800000000', licensePlate: '测A54321',
+        vehicleName: '测试房车', feeSelections, confirmedAmount }
+    })
+    for (const fee of fees.slice(1)) expect((await apply(selections(fee), plan.packageFee + 1200)).statusCode).toBe(409)
+    expect((await apply(selections(fees[0]), plan.packageFee)).statusCode).toBe(409)
+    const created = await apply(selections(fees[0]), plan.packageFee + 1200)
+    expect(created.statusCode, created.body).toBe(200)
+    expect(created.json().data).toMatchObject({ totalFee: plan.packageFee + 1200, feeSnapshot: {
+      packageFee: plan.packageFee, items: [expect.objectContaining({ feeId: fees[0].id, amountCents: 1200 })]
+    } })
+    const newFee = await prisma.valueFee.update({ where: { id: fees[0].id }, data: { version: { increment: 1 }, priceCents: 1500 } })
+    expect((await prisma.staticParkingApplication.findUniqueOrThrow({ where: { id: created.json().data.id } })).totalFee).toBe(plan.packageFee + 1200)
+    expect((await apply(selections(fees[0]), plan.packageFee + 1200)).statusCode).toBe(409)
+    const paidApplicationId = created.json().data.id
+    await prisma.staticParkingApplication.update({
+      where: { id: paidApplicationId }, data: { status: 'ACTIVE', paymentStatus: 'PAID' }
+    })
+    const renew = (feeSelections: ReturnType<typeof selections>) => app.inject({
+      method: 'POST', url: `${base}/${paidApplicationId}/renew`,
+      headers: { ...headers(customerToken), 'idempotency-key': `addons-${id}` },
+      payload: { months: 3, method: 'balance', paymentPassword: '123456', confirmedAmount: plan.packageFee + 1500, feeSelections }
+    })
+    await prisma.account.update({ where: { id }, data: { balance: { increment: 1000000 } } })
+    const paid = await renew(selections(newFee))
+    expect(paid.statusCode, paid.body).toBe(200)
+    expect(paid.json().data).toMatchObject({ status: 'PAID', amount: plan.packageFee + 1500, feeSnapshot: {
+      packageFee: plan.packageFee, items: [expect.objectContaining({ feeId: newFee.id, version: newFee.version, amountCents: 1500 })]
+    } })
+    expect((await renew(selections(newFee))).json().data.id).toBe(paid.json().data.id)
+    expect((await renew(selections(fees[0]))).statusCode).toBe(409)
+  } finally {
+    await prisma.staticParkingApplication.deleteMany({ where: { planId: plan.id, accountId: id } })
+    await prisma.staticParkingPlan.delete({ where: { id: plan.id } })
+    await prisma.valueFee.deleteMany({ where: { id: { in: fees.map(fee => fee.id) } } })
+  }
+})

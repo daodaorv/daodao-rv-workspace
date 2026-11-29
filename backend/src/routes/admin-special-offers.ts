@@ -1,3 +1,4 @@
+import { requireListedHostingForRental } from '../services/hosting-rental-admission.js'
 import type { Prisma } from '@prisma/client'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { randomUUID } from 'node:crypto'
@@ -70,6 +71,8 @@ const createSpecialOfferSchema = updateSpecialOfferSchema.innerType().extend({
 })
 
 async function ensureSpecialOfferReferences(db: Prisma.TransactionClient, body: { vehicleId: string; pickupStoreId: string; returnStoreIds: string[]; availableStartDate: string; availableEndDate: string; active: boolean }) {
+  await db.$queryRaw`SELECT id FROM Vehicle WHERE id = ${body.vehicleId} FOR UPDATE`
+  if (body.active) await requireListedHostingForRental(db, body.vehicleId)
   const [vehicle, pickupStore, returnStores] = await Promise.all([
     db.vehicle.findUnique({ where: { id: body.vehicleId }, select: { storeId: true, status: true, businessForms: true } }),
     db.store.findUnique({ where: { id: body.pickupStoreId }, select: { cityId: true, status: true } }),
@@ -178,10 +181,12 @@ export async function registerAdminSpecialOfferRoutes(app: FastifyInstance, mobi
   app.post('/v1/special-offers', { preHandler: [app.authenticate] }, async request => {
     await authorize(request)
     const body = createSpecialOfferSchema.parse(request.body)
-    await ensureSpecialOfferReferences(app.prisma, { ...body, active: body.active ?? true })
-    const created = await app.prisma.specialOfferProduct.create({
-      data: { id: `offer_${randomUUID()}`, ...toSpecialOfferUpdateData(body), returnStores: { create: body.returnStoreIds.map(storeId => ({ store: { connect: { id: storeId } } })) } } as Prisma.SpecialOfferProductCreateInput,
-      include: { vehicle: { include: { store: { include: { city: true } } } }, pickupStore: true, returnStores: { include: { store: true } } }
+    const created = await app.prisma.$transaction(async tx => {
+      await ensureSpecialOfferReferences(tx, { ...body, active: body.active ?? true })
+      return tx.specialOfferProduct.create({
+        data: { id: `offer_${randomUUID()}`, ...toSpecialOfferUpdateData(body), returnStores: { create: body.returnStoreIds.map(storeId => ({ store: { connect: { id: storeId } } })) } } as Prisma.SpecialOfferProductCreateInput,
+        include: { vehicle: { include: { store: { include: { city: true } } } }, pickupStore: true, returnStores: { include: { store: true } } }
+      })
     })
     return success(toAdminSpecialOfferPayload(created, 0))
   })
@@ -190,31 +195,25 @@ export async function registerAdminSpecialOfferRoutes(app: FastifyInstance, mobi
     await authorize(request)
     const { id } = request.params as { id: string }
     const body = updateSpecialOfferSchema.parse(request.body)
-    const existing = await findAdminSpecialOfferById(app.prisma, id)
+    const updated = await app.prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT id FROM SpecialOfferProduct WHERE id = ${id} FOR UPDATE`
+      const existing = await findAdminSpecialOfferById(tx, id)
+      if (!existing) return null
 
-    if (!existing) {
-      return reply.status(404).send({ code: 404, message: '特惠套餐不存在', data: null })
-    }
-
-    await ensureSpecialOfferReferences(app.prisma, { ...existing, ...body, returnStoreIds: body.returnStoreIds ?? existing.returnStores.map(({ storeId }) => storeId) })
-
-    const updated = await app.prisma.specialOfferProduct.update({
-      where: { id },
-      data: toSpecialOfferUpdateData(body),
-      include: {
-        vehicle: {
-          include: {
-            store: {
-              include: {
-                city: true
-              }
-            }
-          }
-        },
-        pickupStore: true,
-        returnStores: { include: { store: true } }
-      }
+      await ensureSpecialOfferReferences(tx, {
+        ...existing, ...body, returnStoreIds: body.returnStoreIds ?? existing.returnStores.map(({ storeId }) => storeId)
+      })
+      return tx.specialOfferProduct.update({
+        where: { id },
+        data: toSpecialOfferUpdateData(body),
+        include: {
+          vehicle: { include: { store: { include: { city: true } } } },
+          pickupStore: true,
+          returnStores: { include: { store: true } }
+        }
+      })
     })
+    if (!updated) return reply.status(404).send({ code: 404, message: '特惠套餐不存在', data: null })
 
     const bookedCount = await countSpecialOfferOrders(app.prisma, id)
     return success(toAdminSpecialOfferPayload(updated, bookedCount))

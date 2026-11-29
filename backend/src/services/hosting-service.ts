@@ -220,6 +220,7 @@ export function toHostingOwnerCarApplicationPayload(application: HostingOwnerCar
     id: application.id,
     applicationNo: application.applicationNo,
     ownerName: application.ownerName,
+    revenueSharePercent: application.revenueSharePercent,
     phone: application.phone,
     cityId: application.cityId,
     cityName: application.city?.name ?? '',
@@ -402,6 +403,7 @@ export async function createHostingOwnerCarApplication(
   input: {
     accountId: string
     ownerName: string
+    revenueSharePercent?: 60 | 70
     phone: string
     cityId: string
     storeId: string
@@ -462,6 +464,7 @@ export async function createHostingOwnerCarApplication(
     const samePhotos = JSON.stringify(toStringArray(existing.photoAssetIds)) === JSON.stringify(input.photoAssetIds)
     const sameApplication = existing.accountId === input.accountId &&
       existing.ownerName === input.ownerName &&
+      (existing.revenueSharePercent ?? null) === (input.revenueSharePercent ?? null) &&
       existing.phone === input.phone &&
       existing.cityId === input.cityId &&
       existing.storeId === input.storeId &&
@@ -499,6 +502,7 @@ export async function createHostingOwnerCarApplication(
       applicationNo: generateApplicationNo('HOC'),
       accountId: input.accountId,
       ownerName: input.ownerName,
+      revenueSharePercent: input.revenueSharePercent,
       phone: input.phone,
       cityId: input.cityId,
       storeId: input.storeId,

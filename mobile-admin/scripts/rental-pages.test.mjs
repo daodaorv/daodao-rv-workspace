@@ -71,7 +71,7 @@ test('企业平台主单区分零分与缺失的保证金金额', () => {
 test('托管钱包入账必须有可结算快照且由原员工确认，成功后重新核对', async () => {
   for (const scenario of ['blocked','cancel','switch','unload','confirm']) {
     let actor = 'a', modal, unload, reads = 0, writes = 0
-    const ctx = createContext({ ref: value => ({value}), onShow() {}, onUnload(fn) { unload = fn }, requireSession: () => true,
+    const ctx = createContext({ ref: value => ({value}), onLoad() {}, onShow() {}, onUnload(fn) { unload = fn }, requireSession: () => true,
       getSessionAccountId: () => actor, uni: { showModal(o) { modal = o }, showToast() {} },
       request: async (url, opts) => { if (opts?.method === 'POST') { writes++; return {} }; reads++; return { posted: {amount: 35} } } })
     const run = expression => runInContext(expression, ctx)

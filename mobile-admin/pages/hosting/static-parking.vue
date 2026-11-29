@@ -3,7 +3,7 @@
     <view v-if="error" class="error">{{ error }}</view>
     <template v-if="!selected">
       <button size="mini" :disabled="busy" @tap="load">刷新托管任务</button>
-      <view v-if="loaded && !rows.length && !error">暂无指派给我的静态托管任务</view>
+      <view v-if="loaded && !rows.length && !error">暂无待验车入场或在场托管车辆</view>
       <view v-for="row in rows" :key="row.id" class="card">
         <view>{{ row.vehicle?.licensePlate || row.licensePlate || '车牌待核对' }} · {{ row.vehicleName }}</view>
         <view>{{ row.store?.name }} · {{ statusNames[row.status] || '状态待核查' }}</view>
@@ -42,7 +42,7 @@
           <picker :range="categoryOptions" range-key="label" :disabled="busy" @change="form.category = categoryOptions[Number($event.detail.value)].code"><view>类别：{{ categories[form.category] }}</view></picker>
         </template>
         <picker v-if="mode === 'update'" :range="['处理中','已解决']" :disabled="busy" @change="form.status = Number($event.detail.value) ? 'resolved' : 'processing'"><view>处理状态：{{ recordStatuses[form.status] }}</view></picker>
-        <textarea v-model="form.description" maxlength="2000" :disabled="busy" placeholder="填写现场情况或处理结果" />
+        <textarea v-model="form.description" maxlength="2000" :disabled="busy" :placeholder="mode === 'intake' ? '填写验车结论' : '填写现场情况或处理结果'" />
         <button size="mini" :disabled="busy || form.files.length >= 12" @tap="choose">拍摄或选取照片、视频</button>
         <view v-for="(file,index) in form.files" :key="file.path" class="attachment">
           <text>附件 {{ index + 1 }} · {{ file.id ? '已上传' : '待上传' }}</text>
@@ -101,7 +101,7 @@ function open(row, next) {
     if (next === 'history') { await history(); return }
     edit('intake')
     vehicles.value = []
-    const result = await request(base + '/workbench/vehicles')
+    const result = await request(base + '/workbench/vehicles?applicationId=' + encodeURIComponent(row.id))
     vehicles.value = result.filter(item => !row.licensePlate || row.licensePlate === item.licensePlate).map(item => ({ ...item, label: item.licensePlate + ' · ' + item.name }))
     if (!vehicles.value.length) error.value = '门店车辆库中没有匹配的车牌，请先核对车辆资料'
   })

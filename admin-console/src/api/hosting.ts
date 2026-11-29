@@ -234,3 +234,46 @@ export function reviewHostingOwnerCarApplication(data: ReviewHostingOwnerCarAppl
     }
   )
 }
+
+export type HostingCostBindingOption = {
+  id: string
+  plateNumber: string
+  vehicle: { name: string; store: { name: string } }
+}
+
+export type HostingPaidCostService = {
+  id: string
+  chargeNo: string
+  vehicleName: string
+  plateNumber: string
+  storeName: string
+  costType: string
+  amount: number
+  reason: string
+  serviceStatus: 'pending' | 'arranged' | 'completed'
+  serviceNote: string | null
+  updatedAt: string
+}
+
+const hostingCostOperationsPath = '/v1/hosting/cost-operations'
+
+export function fetchHostingCostBindings(keyword: string, page: number) {
+  const query = new URLSearchParams({ keyword, page: String(page) })
+  return request<{ items: HostingCostBindingOption[]; hasMore: boolean }>(`${hostingCostOperationsPath}/bindings?${query}`)
+}
+
+export function createHostingCostCharge(bindingId: string, body: { costType: string; amount: number; reason: string; requestId: string }) {
+  return request<{ id: string }>(`/v1/hosting/bindings/${encodeRequiredPathParam(bindingId, 'bindingId')}/cost-charges`, {
+    method: 'POST', body: JSON.stringify(body)
+  })
+}
+
+export function fetchHostingPaidCostServices(page: number) {
+  return request<{ items: HostingPaidCostService[]; hasStore: boolean; hasMore: boolean }>(`${hostingCostOperationsPath}/services?page=${page}`)
+}
+
+export function saveHostingCostServiceProgress(id: string, body: { status: 'arranged' | 'completed'; note: string; expectedUpdatedAt: string }) {
+  return request<HostingPaidCostService>(`${hostingCostOperationsPath}/services/${encodeRequiredPathParam(id, 'id')}/progress`, {
+    method: 'POST', body: JSON.stringify(body)
+  })
+}
