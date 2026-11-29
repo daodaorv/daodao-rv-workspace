@@ -5,6 +5,11 @@
 - 单月静态停放按户外 598 元、室内 998 元上架。公开报价和新申请拒绝错价单月套餐，既有申请金额按快照。入场要求有效派单、已审核实付、门店能力及已核实的非租赁车辆。车主下载记录附件需要当前有效账号、记录引用和对应申请的私有对象键。
 - 热门车型与购车托管申请属展示和线索管理，车型详情只返回保险作为托管信息。申请只接受有效客户，审核只改变申请状态。
 
+## 2026-11-29 · 短信渠道与租赁还车
+
+- PC 管理接口 `/api/admin/v1/system/settings/notification` 与移动管理接口 `/api/ops/v1/system/settings/notification` 的 GET 和 PUT 共用通知配置。八个模板键为 `smsTemplateOrderCreated`、`smsTemplatePickupReminder`、`smsTemplatePaymentSuccess`、`smsTemplateRefundProgress`、`smsTemplateReturnReminder`、`smsTemplateReturnNoticeReminder`、`smsTemplateRefundSuccess`、`smsTemplateRefundFailed`。两个新增还车键缺省为空字符串。
+- 使用中订单的还车短信只投递至承租人联系号码，按相应模板发送。到期前变量为 `order_sn`、`end_date`（北京时间，精确到分钟），到期后仅 `order_sn`。缺模板时在管理端通知中心记录跳过。客户通知列表、未读计数、标记已读均排除这两类短信记录。短信提前量和逾期触发时点待道哥确认。
+
 ## 2026-11-29 · W2 租赁主闭环
 
 - 租赁取车和还车任务通过同一冻结验收版本的员工、客户双签完成。工作台状态接口拒绝绕过双签，即使统一验收功能开关关闭也返回 409。

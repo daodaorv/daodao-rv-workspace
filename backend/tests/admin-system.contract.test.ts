@@ -124,6 +124,14 @@ async function restoreSystemSettingFixtures() {
 beforeAll(async () => {
   app = await createApp()
   await app.ready()
+  const databaseName = new URL(process.env.TEST_DATABASE_URL ?? 'mysql://localhost/').pathname.slice(1)
+  expect(databaseName).toMatch(/^daodao_test_run_/)
+  const identity = await app.inject({
+    method: 'GET', url: '/ready/identity',
+    headers: { 'x-isolated-test-token': process.env.ISOLATED_TEST_TOKEN ?? '' }
+  })
+  expect(identity.statusCode).toBe(200)
+  expect(identity.json().data.databaseName).toBe(databaseName)
 
   const mobileAdmin = await prisma.account.findUnique({
     where: { phone: '13700000000' }
@@ -853,6 +861,16 @@ describe('admin system rbac audit contract', () => {
   })
 
   it('persists notification channel settings with audit traceability', async () => {
+    const smsTemplates = {
+      smsTemplateOrderCreated: 'SMS_ORDER_CREATED',
+      smsTemplatePickupReminder: 'SMS_PICKUP_REMINDER',
+      smsTemplatePaymentSuccess: 'SMS_PAYMENT_SUCCESS',
+      smsTemplateRefundProgress: 'SMS_REFUND_PROGRESS',
+      smsTemplateReturnReminder: 'SMS_RETURN_REMINDER',
+      smsTemplateReturnNoticeReminder: 'SMS_RETURN_NOTICE_REMINDER',
+      smsTemplateRefundSuccess: 'SMS_REFUND_SUCCESS',
+      smsTemplateRefundFailed: 'SMS_REFUND_FAILED'
+    }
     const response = await app.inject({
       method: 'PUT',
       url: '/api/admin/v1/system/settings/notification',
@@ -864,10 +882,9 @@ describe('admin system rbac audit contract', () => {
           smsEnabled: true,
           smsProvider: 'prod_sms',
           smsApiEndpoint: 'https://sms.daodao.example/send',
-          smsSignName: '叨叨房车',
+          smsSignName: '测试签名',
           smsCallbackUrl: 'https://api.daodao.example/api/admin/v1/notifications/sms/callback',
-          smsTemplateOrderCreated: 'SMS_ORDER_CREATED',
-          smsTemplatePickupReminder: 'SMS_PICKUP_REMINDER',
+          ...smsTemplates,
           wechatSubscribeEnabled: true,
           wechatSubscribeAppId: 'wx-prod-app',
           wechatSubscribeTemplateOrderStatus: 'SUB_ORDER_STATUS',
@@ -890,10 +907,9 @@ describe('admin system rbac audit contract', () => {
           smsEnabled: true,
           smsProvider: 'prod_sms',
           smsApiEndpoint: 'https://sms.daodao.example/send',
-          smsSignName: '叨叨房车',
+          smsSignName: '测试签名',
           smsCallbackUrl: 'https://api.daodao.example/api/admin/v1/notifications/sms/callback',
-          smsTemplateOrderCreated: 'SMS_ORDER_CREATED',
-          smsTemplatePickupReminder: 'SMS_PICKUP_REMINDER',
+          ...smsTemplates,
           wechatSubscribeEnabled: true,
           wechatSubscribeAppId: 'wx-prod-app',
           wechatSubscribeTemplateOrderStatus: 'SUB_ORDER_STATUS',
@@ -903,6 +919,34 @@ describe('admin system rbac audit contract', () => {
           customerServiceAccountId: 'cs-account-prod'
         }
       }
+    })
+
+    const readResponse = await app.inject({
+      method: 'GET',
+      url: '/api/admin/v1/system/settings/notification',
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      }
+    })
+    expect(readResponse.statusCode).toBe(200)
+    expect(readResponse.json()).toMatchObject({
+      code: 0,
+      data: { category: 'notification', config: smsTemplates }
+    })
+
+    const role = roleDefinitions.find(item => item.code === 'pc_admin')!
+    const roles = [{ id: role.id, code: role.code, name: role.name, type: role.type }]
+    await prisma.account.update({ where: { id: mobileAdminId }, data: { roles } })
+    const mobileToken = app.jwt.sign({ sub: mobileAdminId, userType: 'mobile_admin', phone: '', roles })
+    const mobileResponse = await app.inject({
+      method: 'GET',
+      url: '/api/ops/v1/system/settings/notification',
+      headers: { authorization: `Bearer ${mobileToken}` }
+    })
+    expect(mobileResponse.statusCode).toBe(200)
+    expect(mobileResponse.json()).toMatchObject({
+      code: 0,
+      data: { category: 'notification', config: smsTemplates }
     })
 
     const auditResponse = await app.inject({

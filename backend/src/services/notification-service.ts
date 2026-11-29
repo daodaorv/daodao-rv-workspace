@@ -1,5 +1,6 @@
 import { createHmac, randomUUID } from 'node:crypto'
 import type { Prisma, PrismaClient } from '@prisma/client'
+import { isRentalReturnSms, isRentalReturnSmsDue, rentalReturnSmsTypes } from './rental-return-sms-service.js'
 import { getSystemSettingPayload } from './system-settings-service.js'
 
 export type NotificationTemplateSnapshot = {
@@ -203,24 +204,57 @@ export function buildAliyunSmsRequest(input: {
   return `${input.endpoint?.trim() || 'https://dysmsapi.aliyuncs.com/'}?${query}`
 }
 
-async function sendAliyunSms(prisma: PrismaClient, message: Pick<NotificationMessageRecord, 'type' | 'recipientAccountId'>, metadata: DeliveryMetadata) {
+const returnSmsDateFormat = new Intl.DateTimeFormat('zh-CN', {
+  timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit',
+  hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+})
+
+async function sendAliyunSms(
+  prisma: Prisma.TransactionClient,
+  message: Pick<NotificationMessageRecord, 'type' | 'recipientAccountId'>,
+  metadata: DeliveryMetadata,
+  now = new Date()
+) {
   const { config } = await getSystemSettingPayload(prisma, 'notification')
-  if (!config.smsEnabled) throw new Error('阿里云短信通知未启用')
+  let phone: string
+  let templateCode: string
+  let templateParam: Record<string, unknown>
+  if (isRentalReturnSms(message.type)) {
+    const beforeReturn = message.type === rentalReturnSmsTypes[0]
+    templateCode = beforeReturn ? config.smsTemplateReturnReminder : config.smsTemplateReturnNoticeReminder
+    if (!templateCode) return '对应还车短信模板未配置，已跳过发送'
+    if (!config.smsEnabled) return '阿里云短信通知未启用，已跳过发送'
+    const orderId = stringValue(metadata.orderId)
+    const order = orderId ? await prisma.order.findUnique({
+      where: { id: orderId },
+      select: { accountId: true, orderNo: true, contactPhone: true, returnTime: true, status: true }
+    }) : null
+    if (!order || order.status !== 'in_use' || order.accountId !== message.recipientAccountId ||
+        order.returnTime.toISOString() !== metadata.returnTime || !isRentalReturnSmsDue(message.type, order.returnTime, now)) {
+      return '订单已不符合还车短信发送条件，已跳过发送'
+    }
+    phone = order.contactPhone.trim()
+    templateParam = beforeReturn
+      ? { order_sn: order.orderNo, end_date: returnSmsDateFormat.format(order.returnTime) }
+      : { order_sn: order.orderNo }
+  } else {
+    if (!config.smsEnabled) throw new Error('阿里云短信通知未启用')
+    phone = stringValue(metadata.phone) || stringValue(metadata.mobile)
+    if (!phone && message.recipientAccountId) {
+      const recipient = await prisma.account.findUnique({ where: { id: message.recipientAccountId }, select: { phone: true } })
+      phone = recipient?.phone?.trim() ?? ''
+    }
+    templateCode = stringValue(metadata.smsTemplateCode) || templateCodeForMessage(config, message.type)
+    templateParam = metadata.smsTemplateParam && typeof metadata.smsTemplateParam === 'object' && !Array.isArray(metadata.smsTemplateParam)
+      ? metadata.smsTemplateParam as Record<string, unknown>
+      : {}
+  }
   const accessKeyId = requireValue(process.env.ALIYUN_SMS_ACCESS_KEY_ID, '阿里云短信 AccessKey ID')
   const accessKeySecret = requireValue(process.env.ALIYUN_SMS_ACCESS_KEY_SECRET, '阿里云短信 AccessKey Secret')
-  let phone = stringValue(metadata.phone) || stringValue(metadata.mobile) || ''
-  if (!phone && message.recipientAccountId) {
-    const recipient = await prisma.account.findUnique({ where: { id: message.recipientAccountId }, select: { phone: true } })
-    phone = recipient?.phone?.trim() ?? ''
-  }
+  const signName = isRentalReturnSms(message.type) ? config.smsSignName : stringValue(metadata.smsSignName) || config.smsSignName
   if (!phone) throw new Error('短信接收手机号未提供')
-  const templateCode = stringValue(metadata.smsTemplateCode) || templateCodeForMessage(config, message.type)
-  const signName = stringValue(metadata.smsSignName) || config.smsSignName
   if (!templateCode) throw new Error('阿里云短信模板 CODE 未配置')
   if (!signName) throw new Error('阿里云短信签名未配置')
-  const templateParam = metadata.smsTemplateParam && typeof metadata.smsTemplateParam === 'object' && !Array.isArray(metadata.smsTemplateParam)
-    ? metadata.smsTemplateParam as Record<string, unknown>
-    : {}
   const url = buildAliyunSmsRequest({
     accessKeyId,
     accessKeySecret,
@@ -297,7 +331,7 @@ export async function resolveWechatAccessToken(appId: string, appSecret: string)
   return body.access_token
 }
 
-async function sendWechatSubscribe(prisma: PrismaClient, message: NotificationMessageRecord, metadata: DeliveryMetadata) {
+async function sendWechatSubscribe(prisma: Prisma.TransactionClient, message: NotificationMessageRecord, metadata: DeliveryMetadata) {
   const { config } = await getSystemSettingPayload(prisma, 'notification')
   if (!config.wechatSubscribeEnabled) throw new Error('微信订阅消息未启用')
   const appId = config.wechatSubscribeAppId || process.env.WECHAT_MINIPROGRAM_APP_ID || process.env.WECHAT_APP_ID || ''
@@ -332,15 +366,14 @@ function wechatTemplateCodeForMessage(config: {
   return type.includes('refund') ? config.wechatSubscribeTemplateRefundProgress : config.wechatSubscribeTemplateOrderStatus
 }
 
-export async function deliverNotificationChannel(prisma: PrismaClient, message: NotificationMessageRecord) {
+export async function deliverNotificationChannel(prisma: Prisma.TransactionClient, message: NotificationMessageRecord, now?: Date) {
   const metadata = metadataRecord(message.metadata)
   switch (message.channel) {
     case 'in_app':
       return
     case 'sms':
     case 'aliyun_sms':
-      await sendAliyunSms(prisma, message, metadata)
-      return
+      return sendAliyunSms(prisma, message, metadata, now)
     case 'wechat':
     case 'wechat_subscribe':
       await sendWechatSubscribe(prisma, message, metadata)
@@ -352,13 +385,37 @@ export async function deliverNotificationChannel(prisma: PrismaClient, message: 
   }
 }
 
-export async function processNotificationMessage(prisma: PrismaClient, messageId: string, now = new Date()) {
+export async function processNotificationMessage(prisma: PrismaClient, messageId: string, clock?: Date) {
   const message = await prisma.notificationMessage.findUnique({ where: { id: messageId } }) as NotificationMessageRecord | null
-  if (!message || message.channel === 'in_app' || message.status === 'sent') return { status: message?.status ?? 'missing' }
+  if (!message) return { status: 'missing' }
+  if (!isRentalReturnSms(message.type)) return processDelivery(prisma, message, clock ?? new Date())
+  // Concurrent workers may see the same pending SMS. Serialize its delivery.
+  return prisma.$transaction(async tx => {
+    await tx.$queryRaw`SELECT id FROM NotificationMessage WHERE id = ${message.id} FOR UPDATE`
+    const current = await tx.notificationMessage.findUnique({ where: { id: message.id } })
+    if (!current) return { status: 'missing' }
+    const now = clock ?? new Date()
+    const metadata = metadataRecord(current.metadata)
+    const nextAttemptAt = stringValue(metadata.nextAttemptAt)
+    if (nextAttemptAt && new Date(nextAttemptAt) > now) return { status: current.status }
+    if (current.status === 'failed' && Number(metadata.deliveryAttempts ?? 0) >= 5) return { status: 'failed' }
+    return processDelivery(tx, current, now)
+  }, { timeout: 15000 })
+}
+
+async function processDelivery(prisma: Prisma.TransactionClient, message: NotificationMessageRecord, now: Date) {
+  if (message.channel === 'in_app' || message.status === 'sent' || message.status === 'skipped') return { status: message.status }
   const metadata = metadataRecord(message.metadata)
   const attempts = Number.isInteger(metadata.deliveryAttempts) && Number(metadata.deliveryAttempts) >= 0 ? Number(metadata.deliveryAttempts) : 0
   try {
-    await deliverNotificationChannel(prisma, message)
+    const skipReason = await deliverNotificationChannel(prisma, message, now)
+    if (skipReason) {
+      await prisma.notificationMessage.update({
+        where: { id: message.id },
+        data: { status: 'skipped', sentAt: null, metadata: { ...metadata, failureReason: skipReason, nextAttemptAt: null } }
+      })
+      return { status: 'skipped' as const }
+    }
     await prisma.notificationMessage.update({ where: { id: message.id }, data: { status: 'sent', sentAt: now, metadata: { ...metadata, deliveryAttempts: attempts + 1, failureReason: null, nextAttemptAt: null, deliveredAt: now.toISOString() } } })
     return { status: 'sent' as const }
   } catch (error) {
@@ -371,15 +428,16 @@ export async function processNotificationMessage(prisma: PrismaClient, messageId
   }
 }
 
-export async function runNotificationDeliveryCycle(prisma: PrismaClient, now = new Date()) {
+export async function runNotificationDeliveryCycle(prisma: PrismaClient, clock?: Date) {
   const messages = await prisma.notificationMessage.findMany({ where: { channel: { not: 'in_app' }, status: { in: ['pending', 'failed'] } }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], take: 25 })
   let processed = 0
   for (const message of messages) {
     const metadata = metadataRecord(message.metadata)
+    const now = clock ?? new Date()
     const nextAttemptAt = stringValue(metadata.nextAttemptAt)
     if (nextAttemptAt && new Date(nextAttemptAt).getTime() > now.getTime()) continue
     if (message.status === 'failed' && Number(metadata.deliveryAttempts ?? 0) >= 5) continue
-    await processNotificationMessage(prisma, message.id, now)
+    await processNotificationMessage(prisma, message.id, clock)
     processed++
   }
   return { processed }

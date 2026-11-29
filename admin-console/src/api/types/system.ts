@@ -223,6 +223,12 @@ export interface SystemNotificationSettings {
   smsCallbackUrl: string
   smsTemplateOrderCreated: string
   smsTemplatePickupReminder: string
+  smsTemplatePaymentSuccess: string
+  smsTemplateRefundProgress: string
+  smsTemplateReturnReminder: string
+  smsTemplateReturnNoticeReminder: string
+  smsTemplateRefundSuccess: string
+  smsTemplateRefundFailed: string
   wechatSubscribeEnabled: boolean
   wechatSubscribeAppId: string
   wechatSubscribeTemplateOrderStatus: string
