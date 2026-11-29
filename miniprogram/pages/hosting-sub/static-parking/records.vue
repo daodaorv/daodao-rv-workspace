@@ -19,14 +19,49 @@
 import { ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import { get } from '@/utils/request'
+import { downloadPrivateAsset } from '@/utils/private-media'
+type StoredMedia={assetId:string;type:'image'|'video'}
 type Media={id:string;url:string;type:'image'|'video'}
 type RecordItem={id:string;kind:string;category:string;status:string;description:string;occurredAt:string;media:Media[];updates:{id:string;status:string;createdAt:string;description:string;media:Media[]}[]}
+type StoredRecord = Omit<RecordItem, 'media' | 'updates'> & { media: StoredMedia[]; updates: (Omit<RecordItem['updates'][number], 'media'> & { media: StoredMedia[] })[] }
 const vehicleId=ref(''),records=ref<RecordItem[]>([]),error=ref(''),loading=ref(false)
 const kinds:Record<string,string>={intake:'门店验车入场',maintenance:'日常维护',incident:'特殊事件'}
 const categories:Record<string,string>={cleaning:'清洁',battery:'电瓶养护',utilities:'水电补给',inspection:'检查',repair:'维修',damage:'损伤',accident:'事故',weather:'天气',theft:'失窃',other:'其他'}
 const statuses:Record<string,string>={completed:'已完成',open:'待处理',processing:'处理中',resolved:'已解决'}
 function preview(url:string,media:Media[]){uni.previewImage({current:url,urls:media.filter(m=>m.type==='image').map(m=>m.url)})}
-async function load(){if(!vehicleId.value){error.value='车辆编号缺失';return}loading.value=true;error.value='';try{const result=await get<RecordItem[]>(`/v1/hosting/static-parking/vehicles/${encodeURIComponent(vehicleId.value)}/records`);records.value=Array.isArray(result.data)?result.data.map(r=>({...r,media:Array.isArray(r.media)?r.media:[],updates:Array.isArray(r.updates)?r.updates.map(u=>({...u,media:Array.isArray(u.media)?u.media:[]})):[]})):[]}catch(e){error.value=e instanceof Error?e.message:'记录加载失败';records.value=[]}finally{loading.value=false}}
+async function loadMedia(items: StoredMedia[]): Promise<Media[]> {
+  if (!Array.isArray(items)) return []
+  const media: Media[] = []
+  for (const item of items) {
+    if (!item.assetId) continue
+    try {
+      media.push({ id: item.assetId, type: item.type, url: await downloadPrivateAsset(item.assetId) })
+    } catch {
+      error.value = '部分服务记录附件暂时无法读取'
+    }
+  }
+  return media
+}
+async function load() {
+  if (!vehicleId.value) { error.value = '车辆编号缺失'; return }
+  loading.value = true
+  error.value = ''
+  try {
+    const result = await get<StoredRecord[]>(`/v1/hosting/static-parking/vehicles/${encodeURIComponent(vehicleId.value)}/records`)
+    const next: RecordItem[] = []
+    for (const record of result.data ?? []) {
+      const updates: RecordItem['updates'] = []
+      for (const update of record.updates ?? []) updates.push({ ...update, media: await loadMedia(update.media) })
+      next.push({ ...record, updates, media: await loadMedia(record.media) })
+    }
+    records.value = next
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : '记录加载失败'
+    records.value = []
+  } finally {
+    loading.value = false
+  }
+}
 onLoad(options=>{vehicleId.value=String(options?.vehicleId||'');void load()})
 </script>
 <style scoped>

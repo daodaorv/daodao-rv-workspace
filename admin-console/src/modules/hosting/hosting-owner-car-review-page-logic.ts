@@ -120,7 +120,7 @@ function normalizeOptionalPercent(value: unknown) {
   }
 
   const parsed = Number(normalized)
-  return Number.isInteger(parsed) && parsed >= 0 && parsed <= 100 ? parsed : NaN
+  return parsed === 60 || parsed === 70 ? parsed : NaN
 }
 
 function normalizePositiveInteger(value: unknown, fallback: number) {
@@ -151,6 +151,9 @@ export function normalizeHostingOwnerCarApplicationPayload(
     id: normalizeString(application.id),
     applicationNo: normalizeString(application.applicationNo),
     ownerName: normalizeString(application.ownerName),
+    ...(application.revenueSharePercent === 60 || application.revenueSharePercent === 70
+      ? { revenueSharePercent: application.revenueSharePercent }
+      : {}),
     phone: normalizeString(application.phone),
     cityId: normalizeString(application.cityId),
     cityName: normalizeString(application.cityName),
@@ -279,14 +282,14 @@ export function buildDefaultHostingOwnerCarVerificationDraft(
     vehicleId: application?.vehicleId ?? '',
     licensePlate: '',
     vehicleStatus: 'available',
-    photoAssetIds: Array.isArray(application?.photoAssetIds) ? application.photoAssetIds.join('\n') : '',
+    photoAssetIds: '',
     signatureAssetId: application?.signatureAssetId ?? '',
     contractNo: application?.contractNo ?? '',
     contractFileAssetId: application?.contractFileAssetId ?? '',
     contractSignedAt: '',
     contractStartDate: '',
     contractEndDate: '',
-    revenueSharePercent: '',
+    revenueSharePercent: application?.revenueSharePercent?.toString() ?? '',
     operationCertificateNo: '',
     insuranceStatus: '',
     insuranceExpireAt: '',
@@ -400,8 +403,12 @@ export function buildHostingOwnerCarVerificationCompletionPlan(options: {
     return {
       status: 'invalid',
       reason: 'invalid_revenue_share',
-      message: '车主分成比例必须是 0 到 100 的整数'
+      message: '车主分成比例仅支持 60% 或 70%'
     }
+  }
+
+  if (options.application.revenueSharePercent != null && revenueSharePercent !== options.application.revenueSharePercent) {
+    return { status: 'invalid', reason: 'invalid_revenue_share', message: '合同分成比例与车主申请选择的方案不一致' }
   }
 
   const assetIntake: FulfillmentTaskAssetIntakeInput = {

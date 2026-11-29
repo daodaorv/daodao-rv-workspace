@@ -70,9 +70,11 @@ export type FulfillmentAssetIntakeInput = FulfillmentAssetIntakeForAudit & {
 type HostingOwnerCarApplicationForAssetIntake = {
   id: string
   applicationNo: string
+  createdAt: Date
   accountId: string
   storeId: string
   ownerName: string
+  revenueSharePercent: number | null
   licenseAssetId: string
   photoAssetIds: Prisma.JsonValue | null
   store: {
@@ -150,7 +152,7 @@ export async function listHostingVerificationVehicleCandidates(
       businessForms: { array_contains: ['hosting'] },
       hostingBindings: {
         none: {
-          status: 'active',
+          status: { not: 'terminated' },
           accountId: { not: application.accountId }
         }
       }
@@ -517,7 +519,8 @@ export function buildFulfillmentTaskStatusLogCreateInput(input: {
 export async function syncHostingAssetIntake(
   tx: Prisma.TransactionClient,
   task: FulfillmentTaskForAssetIntake,
-  assetIntake: FulfillmentAssetIntakeInput
+  assetIntake: FulfillmentAssetIntakeInput,
+  inspectionSummary?: string
 ) {
   if (!isOwnerCarVerificationTask(task)) {
     throw createServiceError(409, 'hosting asset intake can only be submitted for hosting verification tasks')
@@ -535,25 +538,53 @@ export async function syncHostingAssetIntake(
     throw createServiceError(400, 'contractEndDate must be after contractStartDate')
   }
 
-  const existingVehicle = await tx.vehicle.findUnique({ where: { id: assetIntake.vehicleId } })
-  if (!existingVehicle) throw createServiceError(409, '所选车辆不在车辆库中，请先录入车辆并勾选托管业务形态')
-  await tx.$queryRaw`SELECT id FROM \`Vehicle\` WHERE id = ${existingVehicle.id} FOR UPDATE`
-  const currentVehicle = await tx.vehicle.findUniqueOrThrow({ where: { id: existingVehicle.id } })
+  const [currentVehicle] = await tx.$queryRaw<Array<{
+    id: string; storeId: string; licensePlate: string | null; status: string; businessForms: Prisma.JsonValue
+  }>>`SELECT id, storeId, licensePlate, status, businessForms FROM Vehicle WHERE id = ${assetIntake.vehicleId} FOR UPDATE`
+  if (!currentVehicle) throw createServiceError(409, '所选车辆不在车辆库中，请先录入车辆并勾选托管业务形态')
   if (currentVehicle.storeId !== application.storeId) throw createServiceError(409, '车辆属于其他门店，请先完成车辆调拨')
   if (currentVehicle.licensePlate !== assetIntake.licensePlate) throw createServiceError(409, '车牌与车辆库不一致，请先核对车辆资料')
   if (currentVehicle.status === 'retired') throw createServiceError(409, '已退役车辆不能办理托管入场')
   if (!Array.isArray(currentVehicle.businessForms) || !currentVehicle.businessForms.includes('hosting')) {
     throw createServiceError(409, '请先在车辆库为该车辆勾选托管业务形态')
   }
-  const otherOwner = await tx.hostingVehicleBinding.findFirst({ where: {
-    vehicleId: currentVehicle.id, status: 'active', accountId: { not: application.accountId }
-  } })
-  if (otherOwner) throw createServiceError(409, '该车辆已有其他车主的有效托管绑定，请先核对归属')
+  const bindings = await tx.$queryRaw<Array<{
+    id: string; accountId: string; status: string; contractStatus: string; contractNo: string | null
+    terminatedAt: Date | null; updatedAt: Date
+  }>>`SELECT id, accountId, status, contractStatus, contractNo, terminatedAt, updatedAt FROM HostingVehicleBinding WHERE vehicleId = ${currentVehicle.id} FOR UPDATE`
+  if (bindings.some(binding => binding.accountId !== application.accountId && binding.status !== 'terminated')) {
+    throw createServiceError(409, '该车辆已有其他车主未终止的托管绑定，请先核对归属')
+  }
+  const ownerBindings = bindings.filter(binding => binding.accountId === application.accountId)
+  const previousBinding = ownerBindings.find(binding => binding.status !== 'terminated')
+  if (previousBinding?.contractStatus === 'terminated' || previousBinding?.terminatedAt) {
+    throw createServiceError(409, '历史托管状态需先完成终止归档，请核对原托管绑定')
+  }
+  const endedBindings = ownerBindings.filter(binding => binding.status === 'terminated')
+  if (endedBindings.some(binding => application.createdAt <= (binding.terminatedAt ?? binding.updatedAt))) {
+    throw createServiceError(409, '原托管已终止，请重新提交自有车托管申请并验车签约')
+  }
+  if (endedBindings.some(binding => binding.contractNo === assetIntake.contractNo)) {
+    throw createServiceError(409, '重新签约须使用新的托管合同编号')
+  }
+  if ((endedBindings.length && previousBinding) || previousBinding?.status === 'paused') {
+    throw createServiceError(409, '该车辆已有未终止的托管绑定，请在托管运营中核对')
+  }
+  if (endedBindings.length && (!inspectionSummary || !assetIntake.photoAssetIds?.some(id =>
+    id !== assetIntake.signatureAssetId && id !== assetIntake.contractFileAssetId))) {
+    throw createServiceError(409, '重新签约须填写现场核验结论并上传本次验车照片')
+  }
+  if (endedBindings.length && application.revenueSharePercent == null) {
+    throw createServiceError(409, '重新签约须在自有车申请中选择七三或六四分成')
+  }
+  if (application.revenueSharePercent != null && application.revenueSharePercent !== assetIntake.revenueSharePercent) {
+    throw createServiceError(409, '合同分成比例与车主申请选择的方案不一致')
+  }
   const vehicle = await tx.vehicle.update({
     where: { id: currentVehicle.id },
     data: {
       ...(assetIntake.vehicleStatus ? { status: assetIntake.vehicleStatus } : {}),
-      sourceType: 'hosting', assetOwner: application.ownerName,
+      sourceType: 'hosting', sourceOwnerId: application.accountId, assetOwner: application.ownerName,
       ...(assetIntake.operationCertificateNo !== undefined ? { operationCertificateNo: assetIntake.operationCertificateNo } : {}),
       ...(assetIntake.insuranceStatus !== undefined ? { insuranceStatus: assetIntake.insuranceStatus } : {}),
       ...(assetIntake.insuranceExpireAt !== undefined ? { insuranceExpireAt } : {}),
@@ -562,48 +593,27 @@ export async function syncHostingAssetIntake(
     }
   })
 
-  const binding = await tx.hostingVehicleBinding.upsert({
-    where: {
-      accountId_vehicleId: {
-        accountId: application.accountId,
-        vehicleId: vehicle.id
-      }
-    },
-    create: {
-      accountId: application.accountId,
-      vehicleId: vehicle.id,
-      status: 'active',
-      sourceType: 'owner_car_application',
-      plateNumber: assetIntake.licensePlate,
-      location: application.store.name,
-      insuranceStatus: assetIntake.insuranceStatus ?? null,
-      nextMaintenanceAt,
-      contractNo: assetIntake.contractNo,
-      contractStatus: 'active',
-      contractSignedAt,
-      contractStartDate,
-      contractEndDate,
-      contractFileUrl: null,
-      signatureAssetUrl: null,
-      revenueSharePercent: assetIntake.revenueSharePercent ?? null
-    },
-    update: {
-      status: 'active',
-      sourceType: 'owner_car_application',
-      plateNumber: assetIntake.licensePlate,
-      location: application.store.name,
-      insuranceStatus: assetIntake.insuranceStatus ?? null,
-      nextMaintenanceAt,
-      contractNo: assetIntake.contractNo,
-      contractStatus: 'active',
-      contractSignedAt,
-      contractStartDate,
-      contractEndDate,
-      contractFileUrl: null,
-      signatureAssetUrl: null,
-      revenueSharePercent: assetIntake.revenueSharePercent ?? null
-    }
-  })
+  const contractData = {
+    status: 'active',
+    sourceType: 'owner_car_application',
+    plateNumber: assetIntake.licensePlate,
+    location: application.store.name,
+    insuranceStatus: assetIntake.insuranceStatus ?? null,
+    nextMaintenanceAt,
+    contractNo: assetIntake.contractNo,
+    contractStatus: 'active',
+    contractSignedAt,
+    contractStartDate,
+    contractEndDate,
+    contractFileUrl: null,
+    signatureAssetUrl: null,
+    revenueSharePercent: assetIntake.revenueSharePercent ?? null
+  }
+  const binding = previousBinding
+    ? await tx.hostingVehicleBinding.update({ where: { id: previousBinding.id }, data: contractData })
+    : await tx.hostingVehicleBinding.create({
+      data: { ...contractData, accountId: application.accountId, vehicleId: vehicle.id }
+    })
 
   const snapshot = {
     assetStatus: 'onboarded',

@@ -185,8 +185,10 @@ export async function syncVehicleSourceBinding(tx: Prisma.TransactionClient, inp
     throw createHttpError(409, '车辆仍有未终止的托管绑定，请先在托管运营台账办理')
   }
   if (hostingOwnerId) {
-    const current = bindings.find(binding => binding.accountId === hostingOwnerId)
-    if (current?.status === 'terminated') throw createHttpError(409, '该车主的托管绑定已终止，请先在托管运营台账处理')
+    const current = bindings.find(binding => binding.accountId === hostingOwnerId && binding.status !== 'terminated')
+    if (!current && bindings.some(binding => binding.accountId === hostingOwnerId && binding.status === 'terminated')) {
+      throw createHttpError(409, '该车主的托管绑定已终止，请重新提交自有车托管申请并验车签约')
+    }
     if (current) {
       await tx.hostingVehicleBinding.update({ where: { id: current.id }, data: { plateNumber: input.plateNumber } })
     } else {

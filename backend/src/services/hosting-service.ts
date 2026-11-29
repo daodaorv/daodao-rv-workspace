@@ -1,3 +1,4 @@
+import { createBusinessHttpError } from '../lib/http-error.js'
 import { acquireTransactionLock } from '../lib/transaction-lock.js'
 import { customAlphabet } from 'nanoid'
 import type {
@@ -173,10 +174,6 @@ export function toHostingModelDetailPayload(model: HostingVehicleModel) {
       displacement: model.displacement
     },
     hostingInfo: {
-      minMonthlyIncome: centsToYuan(model.minMonthlyIncome),
-      profitShare: model.profitShare,
-      estimatedYearlyIncome: centsToYuan(model.estimatedYearlyIncome),
-      subsidyPolicy: model.subsidyPolicy,
       insurance: model.insurance
     },
     detailedFeatures: toStringArray(model.detailedFeatures)
@@ -223,6 +220,7 @@ export function toHostingOwnerCarApplicationPayload(application: HostingOwnerCar
     id: application.id,
     applicationNo: application.applicationNo,
     ownerName: application.ownerName,
+    revenueSharePercent: application.revenueSharePercent,
     phone: application.phone,
     cityId: application.cityId,
     cityName: application.city?.name ?? '',
@@ -325,8 +323,8 @@ export async function createHostingPurchaseApplication(
   }
 ) {
   const [account, model] = await Promise.all([
-    tx.account.findUnique({
-      where: { id: input.accountId },
+    tx.account.findFirst({
+      where: { id: input.accountId, status: 'active', userType: 'customer' },
       select: { id: true }
     }),
     tx.hostingVehicleModel.findFirst({
@@ -338,11 +336,11 @@ export async function createHostingPurchaseApplication(
   ])
 
   if (!account) {
-    throw new Error('account not found')
+    throw createBusinessHttpError(403, '仅有效客户账号可提交购车托管申请')
   }
 
   if (!model) {
-    throw new Error('hosting model not found')
+    throw createBusinessHttpError(404, '车型不存在或已下架')
   }
 
   return tx.hostingPurchaseApplication.create({
@@ -405,6 +403,7 @@ export async function createHostingOwnerCarApplication(
   input: {
     accountId: string
     ownerName: string
+    revenueSharePercent?: 60 | 70
     phone: string
     cityId: string
     storeId: string
@@ -465,6 +464,7 @@ export async function createHostingOwnerCarApplication(
     const samePhotos = JSON.stringify(toStringArray(existing.photoAssetIds)) === JSON.stringify(input.photoAssetIds)
     const sameApplication = existing.accountId === input.accountId &&
       existing.ownerName === input.ownerName &&
+      (existing.revenueSharePercent ?? null) === (input.revenueSharePercent ?? null) &&
       existing.phone === input.phone &&
       existing.cityId === input.cityId &&
       existing.storeId === input.storeId &&
@@ -502,6 +502,7 @@ export async function createHostingOwnerCarApplication(
       applicationNo: generateApplicationNo('HOC'),
       accountId: input.accountId,
       ownerName: input.ownerName,
+      revenueSharePercent: input.revenueSharePercent,
       phone: input.phone,
       cityId: input.cityId,
       storeId: input.storeId,

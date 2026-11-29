@@ -2,7 +2,8 @@
   <view class="old-car-hosting">
     <view class="info-banner">
       <text class="banner-title">自有车托管，让闲置房车为您赚钱</text>
-      <text class="banner-desc">车主70%分成 · 平台统保 · 淡季补贴</text>
+      <text class="banner-desc">按实际订单和签约方案分成 · 两种维保方案</text>
+      <text class="banner-desc">旧合同已终止的车辆须重新申请、验车和签约。同一车主、同一辆车可以重新申请，旧记录保留。</text>
     </view>
 
     <view class="process-section">
@@ -90,20 +91,16 @@
 
     <view class="income-section">
       <view class="section-title">收益说明</view>
-      <view class="income-card">
-        <view class="income-item">
-          <text class="income-label">分成比例</text>
-          <text class="income-value">车主70%</text>
-        </view>
-        <view class="income-item">
-          <text class="income-label">淡季补贴</text>
-          <text class="income-value">最高1000元/月</text>
-        </view>
-        <view class="income-item">
-          <text class="income-label">保险费用</text>
-          <text class="income-value">平台统保</text>
-        </view>
-      </view>
+      <radio-group class="income-card" @change="changeRevenueShare">
+        <label class="income-item">
+          <radio value="70" :checked="revenueSharePercent === 70" />
+          <text>73 方案 · 车主七成、叨叨房车三成，车主承担维保</text>
+        </label>
+        <label class="income-item">
+          <radio value="60" :checked="revenueSharePercent === 60" />
+          <text>64 方案 · 车主六成、叨叨房车四成，叨叨房车承担维保</text>
+        </label>
+      </radio-group>
     </view>
 
     <view class="submit-section">
@@ -143,7 +140,8 @@ import {
 export default {
   data() {
     return {
-      steps: ['上传行驶证和车辆照片', '平台审核（24小时内）', '签署电子托管协议', '选择门店交车', '上架出租开始赚钱'],
+      steps: ['提交车辆和交付资料', '平台审核', '门店验车', '签署托管协议', '上架出租'],
+      revenueSharePercent: null,
       formData: {
         licenseAssetId: '',
         licensePreview: '',
@@ -372,7 +370,15 @@ export default {
       })
     },
 
+    changeRevenueShare(event) {
+      this.revenueSharePercent = Number(event.detail.value)
+    },
+
     async handleSubmit() {
+      if (![70, 60].includes(this.revenueSharePercent)) {
+        uni.showToast({ title: '请选择分成方案', icon: 'none' })
+        return
+      }
       const payload = buildOldCarApplicationPayload({
         ...this.formData,
         photoAssetIds: this.formData.photoAssets.map((item) => item.assetId)
@@ -397,7 +403,7 @@ export default {
       uni.showLoading({ title: '提交中...' })
 
       try {
-        const result = await submitOldCarApplication(payload)
+        const result = await submitOldCarApplication({ ...payload, revenueSharePercent: this.revenueSharePercent })
         uni.removeStorageSync('hosting_old_car_media_draft')
         uni.hideLoading()
         uni.showModal({

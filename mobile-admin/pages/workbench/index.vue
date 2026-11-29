@@ -65,7 +65,7 @@
     <button v-if="identity?.isPlatform && identity.permissions.includes('hosting.purchase.review')" size="mini" @tap="openHostingPurchase">托管购车审核</button>
     <button v-if="identity?.isPlatform && identity.permissions.includes('hosting.owner_car.review')" size="mini" @tap="openOwnerCarReview">自有车托管审核</button>
     <button v-if="identity?.isPlatform && identity.permissions.includes('hosting.operations.manage')" size="mini" @tap="openParkingManagement">静态停放管理</button>
-    <button v-if="identity?.isPlatform && identity.permissions.includes('hosting.operations.manage')" size="mini" @tap="openHostingOperations">托管运营台账</button>
+    <button v-if="identity?.permissions.includes('hosting.cost.manage') || (identity?.isPlatform && identity.permissions.includes('hosting.operations.manage'))" size="mini" @tap="openHostingOperations">托管运营台账</button>
     <button size="mini" @tap="openStaticParking">静态停放托管</button>
     <button size="mini" @tap="openEnterpriseOrders">企业租赁履约</button>
     <button v-if="identity?.isPlatform && identity.permissions.includes('enterprise.bookings.manage')" size="mini" @tap="openEnterpriseBookings">企业需求管理</button>
@@ -248,7 +248,10 @@ function openHostingVerification() {
 function openHostingPurchase() { uni.navigateTo({ url: '/pages/hosting/purchase' }) }
 function openOwnerCarReview() { uni.navigateTo({ url: '/pages/hosting/owner-car' }) }
 function openParkingManagement() { uni.navigateTo({ url: '/pages/hosting/static-parking-management' }) }
-function openHostingOperations() { uni.navigateTo({ url: '/pages/hosting/operations' }) }
+function openHostingOperations() {
+  const canManageOperations = identity.value?.isPlatform && identity.value.permissions.includes('hosting.operations.manage')
+  uni.navigateTo({ url: '/pages/hosting/operations' + (canManageOperations ? '' : '?mode=costs') })
+}
 
 function openStaticParking() {
   uni.navigateTo({ url: '/pages/hosting/static-parking' })

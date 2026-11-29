@@ -10,11 +10,14 @@ export function pricingUnitLabel(value: string) {
   return pricingUnitLabels[value as keyof typeof pricingUnitLabels] || value
 }
 
+export const staticParkingAddonCategory = 'static_parking_custody'
+
 export const feeTypeLabels: Record<string, string> = {
   basic_service: '门店服务',
   protection_service: '保障服务',
   value_added_service: '增值服务',
-  other_service: '其他服务'
+  other_service: '其他服务',
+  [staticParkingAddonCategory]: '静态停放保管增值'
 }
 export const rentalFeeGroupLabels = {
   basic_service: '门店服务', protection_service: '保障服务', value_added_service: '增值服务', other_service: '其他服务', accessory_package: '附属产品包'

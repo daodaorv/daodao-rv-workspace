@@ -18,7 +18,7 @@
     <input v-model="form.contractNo" maxlength="80" placeholder="合同编号" />
     <picker :range="contracts" range-key="label" @change="form.contractStatus = contracts[Number($event.detail.value)].key"><view>合同状态：{{ label(contracts, form.contractStatus) }}</view></picker>
     <picker v-for="field in dates" :key="field.key" mode="date" :value="form[field.key]" @change="setDate(field.key, $event.detail.value)"><view>{{ field.label }}：{{ form[field.key] || '未填写' }}</view></picker>
-    <input v-model="form.revenueSharePercent" type="number" maxlength="3" placeholder="收益分成百分比（0 至 100）" />
+    <input v-model="form.revenueSharePercent" type="number" maxlength="3" placeholder="车主收益分成百分比（60 或 70）" />
     <textarea v-model="form.reason" maxlength="200" placeholder="填写办理原因" />
     <view v-if="error" class="error">{{ error }}</view>
     <button type="primary" :loading="busy" :disabled="busy" @tap="save">保存绑定</button>
@@ -84,14 +84,15 @@ function save() {
     if (!owner.value?.id || !vehicle.value?.id || !form.plateNumber.trim() || !form.reason.trim()) throw new Error('请选择车主和车辆，并填写车牌和原因')
     if (form.contractStartDate && form.contractEndDate && form.contractEndDate <= form.contractStartDate) throw new Error('合同结束日期应晚于开始日期')
     const { revenueSharePercent, ...data } = form
-    if (revenueSharePercent && (!/^\d+$/.test(revenueSharePercent) || Number(revenueSharePercent) > 100)) throw new Error('收益分成须为 0 至 100 的整数')
+    const shareChanged = revenueSharePercent !== (binding?.revenueSharePercent == null ? '' : String(binding.revenueSharePercent))
+    if (shareChanged && !['60', '70'].includes(revenueSharePercent)) throw new Error('车主收益分成比例仅支持 60% 或 70%')
     for (const field of dates) {
       if (editedDates.has(field.key) && data[field.key]) data[field.key] += 'T00:00:00+08:00'
       else delete data[field.key]
     }
     await request(binding ? `${base}/${encodeURIComponent(binding.id)}` : base, { method: binding ? 'PATCH' : 'POST', data: {
       ...data, accountId: owner.value.id, vehicleId: vehicle.value.id,
-      ...(revenueSharePercent ? { revenueSharePercent: Number(revenueSharePercent) } : {}),
+      ...(shareChanged ? { revenueSharePercent: Number(revenueSharePercent) } : {}),
       ...(binding ? { expectedUpdatedAt: binding.updatedAt } : {})
     } })
     emit('saved')

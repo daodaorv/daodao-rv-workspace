@@ -348,7 +348,7 @@ export const routes: RouteRecordRaw[] = [
         path: 'hosting/static-parking',
         name: 'hosting-static-parking',
         component: () => import('@/modules/hosting/pages/HostingOperationsPage.vue'),
-        meta: { requiresAuth: true, moduleCode: 'hosting', actionCode: 'hosting.operations.manage', dataScopeType: 'platform' }
+        meta: { requiresAuth: true, moduleCode: 'hosting', actionCode: 'hosting.operations.manage', anyActionCodes: ['hosting.operations.manage', 'hosting.parking.intake'], dataScopeType: 'store_or_above' }
       },
       {
         path: 'hosting/operations',
@@ -358,6 +358,7 @@ export const routes: RouteRecordRaw[] = [
           requiresAuth: true,
           moduleCode: 'hosting',
           actionCode: 'hosting.operations.manage',
+          anyActionCodes: ['hosting.operations.manage', 'hosting.cost.manage'],
           dataScopeType: 'platform'
         }
       },

@@ -31,6 +31,7 @@ export interface DocumentInfo {
 }
 
 export interface OldCarApplicationData extends Record<string, unknown> {
+  revenueSharePercent?: 70 | 60
   licenseAssetId: string
   photoAssetIds: string[]
   licenseUploadSessionId: string
@@ -254,10 +255,6 @@ export interface HostingModelSpecs {
 }
 
 export interface HostingModelIncomeInfo {
-  minMonthlyIncome: number
-  profitShare: number
-  estimatedYearlyIncome: number
-  subsidyPolicy: string
   insurance: string
 }
 

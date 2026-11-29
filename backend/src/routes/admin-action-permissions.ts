@@ -1,3 +1,4 @@
+import { parkingCustodyPermission } from '../services/static-parking-access.js'
 import type { FastifyInstance } from 'fastify'
 import { createHttpError, ensureAdminActionPermission } from './admin-helpers.js'
 
@@ -103,6 +104,8 @@ const adminActionRules: AdminActionRule[] = [
   { methods: ['POST'], pattern: /^\/v1\/mall\/consignment-mandates\/[^/]+\/authorization-asset$/, actionCode: 'mall.consignments.review' },
   { methods: ['GET'], pattern: /^\/v1\/mall\/(?:consignment-mandates|sell-applications)(?:\/.*)?$/, actionCode: 'mall.consignments.view' },
   { pattern: /^\/v1\/mall\/(?:consignment-mandates|sell-applications)(?:\/.*)?$/, actionCode: 'mall.consignments.manage' },
+  { methods: ['GET'], pattern: /^\/v1\/hosting\/static-parking\/workbench(?:\/vehicles)?$/, actionCode: parkingCustodyPermission },
+  { pattern: /^\/v1\/hosting\/static-parking\/[^/]+\/(?:intake|media(?:\/[^/]+)?|records(?:\/[^/]+\/updates)?)$/, actionCode: parkingCustodyPermission },
   { pattern: /^\/v1\/hosting\/static-parking(?:\/.*)?$/, actionCode: 'hosting.operations.manage' },
   { pattern: /^\/v1\/enterprise-bookings(?:\/.*)?$/, actionCode: 'enterprise.bookings.manage' },
   { methods: ['GET'], pattern: /^\/v1\/enterprise-master-orders(?:\/[^/]+)?$/, actionCode: 'enterprise.bookings.manage' },
@@ -139,7 +142,7 @@ const adminActionRules: AdminActionRule[] = [
   { pattern: /^\/v1\/conversations(?:\/.*)?$/, actionCode: 'content.customer_service.manage' },
   { pattern: /^\/v1\/help(?:\/.*)?$/, actionCode: 'content.help_articles.manage' },
   { pattern: /^\/v1\/hosting\/cost-charges(?:\/.*)?$/, actionCode: 'finance.hosting_cost.collect' },
-  { pattern: /^\/v1\/hosting\/bindings\/[^/]+\/cost-charges$/, actionCode: 'hosting.operations.manage' },
+  { pattern: /^\/v1\/hosting\/(?:bindings\/[^/]+\/cost-charges|cost-operations(?:\/.*)?)$/, actionCode: 'hosting.cost.manage' },
   { pattern: /^\/v1\/hosting\/bindings\/[^/]+\/(?:income-payout-pause|terminate)$/, actionCode: 'hosting.operations.manage' },
   { pattern: /^\/v1\/hosting\/purchase-applications(?:\/.*)?$/, actionCode: 'hosting.purchase.review' },
   { pattern: /^\/v1\/hosting\/owner-car-applications(?:\/.*)?$/, actionCode: 'hosting.owner_car.review' },

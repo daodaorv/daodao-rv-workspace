@@ -1,6 +1,7 @@
 import type { Prisma, PrismaClient, ValueFee } from '@prisma/client'
 import { insensitiveWhere } from '../lib/mysql-search.js'
 import { z } from 'zod'
+import { staticParkingAddonCategory } from './static-parking-addons.js'
 import { createHttpError } from '../routes/admin-helpers.js'
 
 export const pricingUnits = ['per_order', 'per_day', 'per_km', 'per_person', 'fixed'] as const
@@ -64,7 +65,7 @@ export const valueFeeBaseSchema = z.object({
   code: z.string().trim().min(1).max(80).optional(),
   name: z.string().trim().min(1).max(100),
   description: z.string().trim().max(1000).default(''),
-  businessLine: z.enum(['rental', 'campsite', 'tour', 'cooperation', 'hosting']),
+  businessLine: z.enum(['rental', 'campsite', 'tour', 'cooperation', 'hosting', 'static_parking']),
   feeType: z.string().trim().min(1).max(80),
   quantityUnit: z.enum(rentalQuantityUnits).nullable().optional(),
   pricingUnit: z.enum(pricingUnits),
@@ -80,6 +81,13 @@ export const valueFeeBaseSchema = z.object({
 }).strict()
 
 export function validateValueFeeRules(value: z.infer<typeof valueFeeBaseSchema>, ctx: z.RefinementCtx) {
+  if (value.businessLine === 'static_parking' || value.feeType === staticParkingAddonCategory) {
+    if (value.businessLine !== 'static_parking' || value.feeType !== staticParkingAddonCategory ||
+      value.pricingUnit !== 'per_order' || value.scopeType !== 'platform' || Object.keys(value.scope).length ||
+      value.required || value.defaultSelected) {
+      ctx.addIssue({ code: 'custom', path: ['feeType'], message: '静态停放保管增值仅支持全平台、每单计费，由车主自选' })
+    }
+  }
   if (value.businessLine === 'rental') {
     if (!value.feeType) ctx.addIssue({ code: 'custom', path: ['feeType'], message: '租赁费用必须选择费用类型' })
     if (value.excludeFromCommission === undefined || value.excludeFromCommission === null) {

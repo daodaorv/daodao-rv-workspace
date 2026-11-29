@@ -1,3 +1,4 @@
+import { staticParkingMonthlyFee } from '../lib/static-parking-pricing.js'
 import { createBusinessHttpError } from '../lib/http-error.js'
 import { vehicleTypeSchema } from '../lib/vehicle-type-schema.js'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
@@ -55,7 +56,7 @@ const bindingBodySchema = z.object({
   contractEndDate: z.string().trim().min(1).optional(),
   contractFileUrl: z.string().trim().url().optional(),
   signatureAssetUrl: z.string().trim().url().optional(),
-  revenueSharePercent: z.coerce.number().int().min(0).max(100).optional(),
+  revenueSharePercent: z.coerce.number().refine(percent => percent === 60 || percent === 70, '车主收益分成比例仅支持 60% 或 70%').optional(),
   reason: z.string().trim().max(200).optional(),
   expectedUpdatedAt: z.string().datetime().optional()
 })
@@ -658,11 +659,20 @@ async function validateBindingRefs(tx: Prisma.TransactionClient, input: { accoun
   }
 }
 
-async function ensureUniqueActiveBinding(tx: Prisma.TransactionClient, vehicleId: string, exceptId?: string) {
+async function ensureUniqueOpenBinding(tx: Prisma.TransactionClient, vehicleId: string, exceptId?: string) {
   const competing = await tx.hostingVehicleBinding.findFirst({
-    where: { vehicleId, status: 'active', ...(exceptId ? { id: { not: exceptId } } : {}) }, select: { id: true }
+    where: { vehicleId, status: { not: 'terminated' }, ...(exceptId ? { id: { not: exceptId } } : {}) },
+    select: { id: true }
   })
-  if (competing) throw createBusinessHttpError(409, '该车辆已有生效的托管绑定')
+  if (competing) throw createBusinessHttpError(409, '该车辆已有未终止的托管绑定')
+}
+
+async function ensureNoEndedBinding(tx: Prisma.TransactionClient, vehicleId: string, accountId: string) {
+  const history = await tx.hostingVehicleBinding.findFirst({
+    where: { vehicleId, accountId, status: 'terminated' },
+    select: { id: true }
+  })
+  if (history) throw createBusinessHttpError(409, '原托管已终止，请重新提交自有车托管申请并验车签约')
 }
 
 function buildBindingData(body: z.infer<typeof bindingBodySchema>) {
@@ -792,6 +802,9 @@ async function registerStaticParkingManagement(app: FastifyInstance, mobile: boo
       benefits: z.array(z.string().trim().min(1).max(100)).max(20)
     }).strict().parse(request.body)
     const { id, ...data } = body
+    if (data.active && data.months === 1 && data.packageFee !== staticParkingMonthlyFee[data.parkingType]) {
+      throw createBusinessHttpError(400, '单月套餐须按户外 598 元、室内 998 元上架')
+    }
     try {
       if (id) {
         const original = await app.prisma.staticParkingPlan.findUnique({ where: { id } })
@@ -980,7 +993,7 @@ function registerHostingPayoutPause(app: FastifyInstance, mobile: boolean) {
       await tx.$queryRaw`SELECT id FROM HostingVehicleBinding WHERE id = ${id} FOR UPDATE`
       const before = await tx.hostingVehicleBinding.findUnique({ where: { id } })
       if (!before) throw createBusinessHttpError(404, '托管车辆绑定不存在')
-      if (before.status !== 'active') throw createBusinessHttpError(409, '仅有效托管绑定可调整收益付款')
+      if (!['active', 'paused'].includes(before.status) || before.contractStatus === 'terminated' || before.terminatedAt) throw createBusinessHttpError(409, '仅有效托管绑定可调整收益付款')
       if (body.expectedUpdatedAt && before.updatedAt.getTime() !== Date.parse(body.expectedUpdatedAt)) throw createBusinessHttpError(409, '托管绑定已变化，请刷新后重试')
       if (before.incomePayoutPaused === body.paused) return before
       const after = await tx.hostingVehicleBinding.update({ where: { id }, data: { incomePayoutPaused: body.paused } })
@@ -1061,6 +1074,7 @@ function registerHostingBindingWrites(app: FastifyInstance, mobile: boolean) {
     try {
       const body = createBody.parse(request.body)
 
+      if (body.status === 'terminated' || body.contractStatus === 'terminated') throw createBusinessHttpError(409, '请通过终止托管操作办理')
       if (mobile && !body.reason) throw createBusinessHttpError(400, '请填写新建原因')
 
       const data = buildBindingData({
@@ -1072,7 +1086,8 @@ function registerHostingBindingWrites(app: FastifyInstance, mobile: boolean) {
       const binding = await app.prisma.$transaction(async (tx) => {
         await tx.$queryRaw`SELECT id FROM Vehicle WHERE id = ${body.vehicleId} FOR UPDATE`
         await validateBindingRefs(tx, { accountId: body.accountId, vehicleId: body.vehicleId })
-        if (data.status === 'active') await ensureUniqueActiveBinding(tx, body.vehicleId)
+        await ensureUniqueOpenBinding(tx, body.vehicleId)
+        await ensureNoEndedBinding(tx, body.vehicleId, body.accountId)
         const created = await tx.hostingVehicleBinding.create({
           data: data as Prisma.HostingVehicleBindingUncheckedCreateInput
         })
@@ -1122,7 +1137,22 @@ function registerHostingBindingWrites(app: FastifyInstance, mobile: boolean) {
         if (current.vehicleId !== before.vehicleId || (body.expectedUpdatedAt && current.updatedAt.getTime() !== Date.parse(body.expectedUpdatedAt))) {
           throw createBusinessHttpError(409, '托管绑定已变化，请刷新后重试')
         }
-        if (body.status === 'terminated' && current.status !== 'terminated') throw createBusinessHttpError(409, '请通过终止托管操作办理')
+        if (current.status === 'terminated' || current.contractStatus === 'terminated' || current.terminatedAt) {
+          throw createBusinessHttpError(409, '已终止托管不能恢复或修改，请重新签约')
+        }
+        if (body.status === 'terminated' || body.contractStatus === 'terminated') throw createBusinessHttpError(409, '请通过终止托管操作办理')
+        if (current.status !== 'active' && body.status === 'active' && (body.contractStatus ?? current.contractStatus) !== 'active') {
+          throw createBusinessHttpError(409, '托管合同须生效后才能上架')
+        }
+        const suspendsBinding = (current.status === 'active' && body.status && body.status !== 'active')
+          || (current.contractStatus === 'active' && body.contractStatus && body.contractStatus !== 'active')
+        if (suspendsBinding) {
+          const openOrder = await tx.order.findFirst({
+            where: { vehicleId: current.vehicleId, status: { notIn: ['completed', 'settled', 'cancelled', 'refunded', 'deleted'] } },
+            select: { id: true }
+          })
+          if (openOrder) throw createBusinessHttpError(409, '车辆存在未结束租赁订单，不能停用托管绑定或合同')
+        }
         const contractStart = (data.contractStartDate as Date | undefined) ?? current.contractStartDate
         const contractEnd = (data.contractEndDate as Date | undefined) ?? current.contractEndDate
         if ((data.contractStartDate || data.contractEndDate) && contractStart && contractEnd && contractEnd <= contractStart) {
@@ -1132,6 +1162,7 @@ function registerHostingBindingWrites(app: FastifyInstance, mobile: boolean) {
         const vehicleId = body.vehicleId ?? current.vehicleId
         if (accountId !== current.accountId || vehicleId !== current.vehicleId) {
           await validateBindingRefs(tx, { accountId, vehicleId })
+          await ensureNoEndedBinding(tx, vehicleId, accountId)
           const [charge, authorization] = await Promise.all([
             tx.hostingCostCharge.findFirst({ where: { bindingId: id }, select: { id: true } }),
             tx.hostingChargeAuthorization.findFirst({ where: { bindingId: id }, select: { id: true } })
@@ -1148,7 +1179,9 @@ function registerHostingBindingWrites(app: FastifyInstance, mobile: boolean) {
           })
           if (openOrder) throw createBusinessHttpError(409, '车辆存在未结束租赁订单，不能变更托管归属')
         }
-        if ((body.status ?? current.status) === 'active') await ensureUniqueActiveBinding(tx, vehicleId, id)
+        if ((body.status ?? current.status) === 'active' || vehicleId !== current.vehicleId || accountId !== current.accountId) {
+          await ensureUniqueOpenBinding(tx, vehicleId, id)
+        }
         const next = await tx.hostingVehicleBinding.update({
           where: {
             id
@@ -1223,20 +1256,4 @@ export async function registerAdminHostingOperationsRoutes(app: FastifyInstance)
   registerHostingBindingTermination(app, false)
   registerHostingBindingWrites(app, false)
   registerHostingSettlementReview(app, false)
-  app.post('/v1/hosting/bindings/:id/cost-charges', { preHandler: [app.authenticate] }, async (request, reply) => {
-    const { id } = z.object({ id: z.string().trim().min(1) }).parse(request.params)
-    const body = z.object({ costType: z.string().trim().min(1).max(80), amount: z.number().positive(), reason: z.string().trim().min(1).max(1000), orderId: z.string().trim().optional() }).strict().parse(request.body)
-    const amount = Math.round(body.amount * 100)
-    if (amount < 1 || amount > 2147483647 || amount / 100 !== body.amount) throw createBusinessHttpError(400, '请输入有效的成本金额，最多两位小数')
-    const result = await app.prisma.$transaction(async tx => {
-      await tx.$queryRaw`SELECT id FROM HostingVehicleBinding WHERE id = ${id} FOR UPDATE`
-      const binding = await tx.hostingVehicleBinding.findUnique({ where: { id }, select: { id: true, accountId: true, vehicleId: true, status: true } })
-      if (!binding) throw createBusinessHttpError(404, '托管车辆绑定不存在')
-      if (binding.status === 'terminated') throw createBusinessHttpError(409, '已终止托管绑定不能开立成本单')
-      if (body.orderId && !await tx.order.findFirst({ where: { id: body.orderId, vehicleId: binding.vehicleId }, select: { id: true } })) throw createBusinessHttpError(409, '选择的订单不属于该托管车辆')
-      return tx.hostingCostCharge.create({ data: { chargeNo: `HC${Date.now()}${Math.random().toString(36).slice(2, 10).toUpperCase()}`, bindingId: binding.id, ownerId: binding.accountId, vehicleId: binding.vehicleId, orderId: body.orderId, costType: body.costType, amount, reason: body.reason } })
-    })
-    return reply.send(success({ id: result.id, chargeNo: result.chargeNo, status: result.status, amount: centsToYuan(result.amount), reason: result.reason }))
-  })
-
 }

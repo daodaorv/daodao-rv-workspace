@@ -267,14 +267,14 @@ const featureItems = [
     key: 'old-car',
     title: '自有车托管',
     subtitle: '闲置房车快速接入平台运营',
-    badge: '车主最高 70% 分成',
+    badge: '按实际订单与签约方案分成',
     action: goToOldCarHosting
   },
   {
     key: 'static-parking',
     title: '静态停放托管',
     subtitle: '只停放维护，不参与运营出租',
-    badge: '户外 598 / 室内 998 元/月',
+    badge: '查看在售套餐及价格',
     action: goToStaticParkingHosting
   }
 ]

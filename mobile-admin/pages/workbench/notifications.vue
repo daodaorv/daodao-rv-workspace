@@ -5,12 +5,13 @@
       <view>{{ notice.title }}</view>
       <view v-if="notice.sentAt">{{ formatTime(notice.sentAt) }}</view>
       <view>{{ notice.content }}</view>
-      <button v-if="notice.metadata?.orderId" size="mini" @tap="openOrder(notice.metadata.orderId)">查看订单</button>
+      <button v-if="notice.metadata?.applicationId" size="mini" @tap="openParking">查看静态停放任务</button>
+      <button v-else-if="notice.metadata?.orderId" size="mini" @tap="openOrder(notice.metadata.orderId)">查看订单</button>
     </view>
     <view v-if="error" class="error">{{ error }}</view>
     <button v-if="error" size="mini" :disabled="loading" @tap="load(failedPage)">重试</button>
     <view v-else-if="loading">正在加载通知</view>
-    <view v-else-if="!items.length">暂无本店交接通知</view>
+    <view v-else-if="!items.length">暂无本店工作通知</view>
     <button v-else-if="page < pages" size="mini" @tap="load(page + 1)">加载更多通知</button>
   </view>
 </template>
@@ -60,6 +61,9 @@ async function load(nextPage) {
   } finally {
     if (current === version) loading.value = false
   }
+}
+function openParking() {
+  uni.navigateTo({ url: '/pages/hosting/static-parking' })
 }
 function openOrder(orderId) {
   uni.navigateTo({ url: '/pages/orders/detail?id=' + encodeURIComponent(orderId) })

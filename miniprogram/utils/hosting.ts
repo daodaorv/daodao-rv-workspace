@@ -36,10 +36,6 @@ const emptySpecs: HostingModelSpecs = {
 }
 
 const emptyIncomeInfo: HostingModelIncomeInfo = {
-  minMonthlyIncome: 0,
-  profitShare: 0,
-  estimatedYearlyIncome: 0,
-  subsidyPolicy: '',
   insurance: ''
 }
 
@@ -289,10 +285,6 @@ export function normalizeHostingModelDetail(input: LooseRecord): HostingModelDet
     },
     hostingInfo: {
       ...emptyIncomeInfo,
-      minMonthlyIncome: pickNumber(hostingInfoInput.minMonthlyIncome),
-      profitShare: pickNumber(hostingInfoInput.profitShare),
-      estimatedYearlyIncome: pickNumber(hostingInfoInput.estimatedYearlyIncome),
-      subsidyPolicy: trimString(hostingInfoInput.subsidyPolicy),
       insurance: trimString(hostingInfoInput.insurance)
     },
     detailedFeatures: pickStringArray(input.detailedFeatures)

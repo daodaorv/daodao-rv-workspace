@@ -93,6 +93,8 @@ async function setupPage() {
     plugins: [{
       name: 'uni-lifecycle-stub',
       setup(plugin) {
+        plugin.onResolve({ filter: /\.vue$/ }, () => ({ path: 'component', namespace: 'test' }))
+        plugin.onLoad({ filter: /^component$/, namespace: 'test' }, () => ({ contents: 'export default {}', loader: 'js' }))
         plugin.onResolve({ filter: /^@dcloudio\/uni-app$/ }, () => ({ path: 'lifecycle', namespace: 'test' }))
         plugin.onLoad({ filter: /.*/, namespace: 'test' }, () => ({ contents: 'export const onShow = () => {}', loader: 'js' }))
       }
@@ -125,6 +127,7 @@ test('page loads an older second-page application for renewal without reading pa
   const requestedPages = []
   installRequests(options => {
     if (options.url.endsWith('/static-parking/plans')) return respond(options, { plans })
+    if (options.url.endsWith('/static-parking/addons')) return respond(options, { items: [] })
     if (options.url.endsWith('/v1/stores/cities')) return respond(options, [])
     if (options.url.endsWith('/static-parking/stores')) return respond(options, [])
     if (options.url.endsWith('/static-parking/applications')) {
@@ -181,6 +184,7 @@ test('page confirms the current package total, renews once, and reloads applicat
       assert.ok(options.header['idempotency-key'])
       return respond(options, { id: 'renewal-1', months: 3, amount: 250000, status: 'PAID' })
     }
+    if (options.url.endsWith('/static-parking/addons')) return respond(options, { items: [] })
     if (options.url.endsWith('/v1/stores/cities')) return respond(options, [])
     if (options.url.endsWith('/static-parking/stores')) return respond(options, [])
     if (options.url.endsWith('/static-parking/applications')) {
@@ -198,4 +202,33 @@ test('page confirms the current package total, renews once, and reloads applicat
   assert.equal(renewalPosts, 1)
   assert.equal(applicationReads, 1)
   assert.equal(page.renewingId.value, '')
+})
+
+test('existing renewal presents payable total and sends selected catalog versions', async () => {
+  const page = await setupPage()
+  const application = { id: 'application-1', plan: plans[0], status: 'APPROVED', paymentStatus: 'PAID' }
+  page.applications.value = [application]
+  const addon = { id: 'addon-1', version: 4, name: '测试保管项目', priceCents: 1234 }
+  page.addons.value = [addon]
+  let posts = 0
+  installRequests(options => {
+    if (options.url.endsWith('/static-parking/plans')) return respond(options, { plans: [plans[1]] })
+    if (options.url.endsWith('/static-parking/addons')) return respond(options, { items: [addon] })
+    if (options.url.endsWith('/v1/stores/cities') || options.url.endsWith('/static-parking/stores')) return respond(options, [])
+    if (options.url.endsWith('/static-parking/applications')) {
+      return respond(options, { applications: [application], pagination: { current: 1, pageSize: 20, total: 1, pages: 1 } })
+    }
+    assert.match(options.url, /application-1\/renew$/)
+    assert.equal(options.data.confirmedAmount, 251234)
+    assert.deepEqual(options.data.feeSelections, [{ feeId: 'addon-1', version: 4 }])
+    posts += 1
+    respond(options, { id: 'renewed-with-addon', status: 'PAID' })
+  })
+  globalThis.uni.showModal = options => options.success({ confirm: true, content: '123456' })
+  globalThis.uni.showToast = () => {}
+  await page.beginRenew(application)
+  page.changeRenewalAddons({ detail: { value: [addon.id] } })
+  assert.equal(page.renewalAddonTotal.value, 1234)
+  await page.confirmRenewal(application)
+  assert.equal(posts, 1)
 })

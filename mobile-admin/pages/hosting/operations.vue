@@ -1,10 +1,12 @@
 <template>
   <view class="page">
-    <HostingBindingEditor v-if="editor" :binding="editor.binding" @close="editor = null" @saved="afterBindingSaved" />
+    <HostingCostOperations v-if="costOnly || costView" :binding="costView?.binding" :mode="costOnly ? 'both' : 'services'" :show-back="!costOnly" @close="costView = null" />
+    <HostingBindingEditor v-else-if="editor" :binding="editor.binding" @close="editor = null" @saved="afterBindingSaved" />
     <template v-else>
     <view class="toolbar">
       <button size="mini" :type="tab === 'assets' ? 'primary' : 'default'" :disabled="busy" @tap="switchTab('assets')">托管资产</button>
       <button size="mini" :type="tab === 'income' ? 'primary' : 'default'" :disabled="busy" @tap="switchTab('income')">收益台账</button>
+      <button size="mini" :disabled="busy" @tap="costView = {}">待安排的成本服务</button>
     </view>
     <view v-if="tab === 'assets'" class="card">
       <button size="mini" :disabled="busy" @tap="openBindingEditor(null)">新建托管绑定</button>
@@ -32,17 +34,21 @@
       <template v-if="tab === 'assets'">
         <view>{{ row.plateNumber || row.vehicle.licensePlate || '车牌待完善' }} · {{ row.vehicle.name }}</view>
         <view>{{ row.vehicle.storeName }} · {{ bindingNames[row.status] || '状态待核查' }}</view>
+        <view v-if="row.status === 'paused'">已有订单仍按原协议结算</view>
         <view>车主：{{ row.account.nickname || '未设置昵称' }}</view>
         <view>合同：{{ row.contractNo || '待完善' }} · {{ contractNames[row.contractStatus] || '状态待核查' }}</view>
         <view>到期：{{ date(row.contractEndDate) }} · 维保：{{ date(row.nextMaintenanceAt) }}</view>
         <view>保险：{{ row.insuranceStatus || '待核查' }} · 累计收益 {{ money(row.incomeSummary.totalIncome) }}</view>
-        <view v-if="row.status === 'active'">收益付款：{{ row.incomePayoutPaused ? '已暂停' : '正常' }}</view>
+        <view v-if="['active', 'paused'].includes(row.status)">收益付款：{{ row.incomePayoutPaused ? '已暂停' : '正常' }}</view>
         <button size="mini" :disabled="busy" @tap="openIncome(row)">查看该车收益</button>
         <button size="mini" :disabled="busy" @tap="openBindingEditor(row)">编辑绑定</button>
-        <button v-if="row.status === 'active'" size="mini" :disabled="busy" @tap="payoutDraft = { row, reason: '', mode: 'payout' }">{{ row.incomePayoutPaused ? '恢复收益付款' : '暂停收益付款' }}</button>
+        <button v-if="row.status === 'active' || row.status === 'paused'" size="mini" :disabled="busy" @tap="openCostBinding(row)">绑定详情 · 开成本单</button>
+        <button v-if="['active', 'paused'].includes(row.status)" size="mini" :disabled="busy" @tap="payoutDraft = { row, reason: '', mode: 'payout' }">{{ row.incomePayoutPaused ? '恢复收益付款' : '暂停收益付款' }}</button>
+        <button v-if="['active', 'paused', 'pending'].includes(row.status)" size="mini" :disabled="busy" @tap="payoutDraft = { row, reason: '', mode: 'availability' }">{{ row.status === 'active' ? '下架' : '上架' }}</button>
         <button v-if="row.status !== 'terminated'" size="mini" :disabled="busy" @tap="payoutDraft = { row, reason: '', mode: 'terminate' }">终止托管</button>
         <view v-if="payoutDraft?.row.id === row.id">
           <view v-if="payoutDraft.mode === 'terminate'">终止后，托管合同结束，收益付款暂停。</view>
+          <view v-if="payoutDraft.mode === 'availability' && row.status === 'active'">下架后不接新租赁，已有订单仍按原协议结算。</view>
           <textarea v-model="payoutDraft.reason" maxlength="500" placeholder="填写变更原因" />
           <button size="mini" type="primary" :disabled="busy || !payoutDraft.reason.trim()" @tap="saveBindingAction">{{ payoutDraft.mode === 'terminate' ? '确认终止' : '确认变更' }}</button>
           <button size="mini" :disabled="busy" @tap="payoutDraft = null">取消</button>
@@ -82,12 +88,13 @@
 
 <script setup>
 import { ref } from 'vue'
-import { onShow, onUnload } from '@dcloudio/uni-app'
+import { onLoad, onShow, onUnload } from '@dcloudio/uni-app'
 import { getSessionAccountId, request, requireSession } from '../../utils/api.js'
 import HostingBindingEditor from '../../components/HostingBindingEditor.vue'
+import HostingCostOperations from '../../components/HostingCostOperations.vue'
 
 const base = '/ops/v1/hosting'
-const bindingNames = { active: '生效', paused: '暂停', terminated: '已终止', pending: '待生效' }
+const bindingNames = { active: '生效', paused: '已下架，不接新租赁', terminated: '已终止', pending: '待生效' }
 const contractNames = { active: '生效', draft: '草稿', paused: '暂停', terminated: '已终止', expired: '已到期' }
 const assetFilters = [{ value: '', label: '全部' }, ...Object.entries(bindingNames).map(([value, label]) => ({ value, label }))]
 const tab = ref('assets'), status = ref(''), keyword = ref(''), vehicle = ref({})
@@ -96,11 +103,15 @@ const rows = ref([]), summary = ref(null), pagination = ref({})
 const loaded = ref(false), busy = ref(false), error = ref('')
 const payoutDraft = ref(null)
 const editor = ref(null)
+const costOnly = ref(false), costView = ref(null)
 const settlementReview = ref(null)
 let pageOpen = true
 const money = value => Number(value || 0).toFixed(2) + ' 元'
 const date = value => value ? value.slice(0, 10) : '待完善'
 function openBindingEditor(binding) { payoutDraft.value = null; editor.value = { binding } }
+function openCostBinding(row) {
+  costView.value = { binding: { id: row.id, plateNumber: row.plateNumber, vehicle: { name: row.vehicle.name, store: { name: row.vehicle.storeName } } } }
+}
 function afterBindingSaved() {
   editor.value = null
   uni.showToast({ title: '托管绑定已保存', icon: 'success' })
@@ -143,6 +154,16 @@ async function saveBindingAction() {
   busy.value = true
   error.value = ''
   try {
+    if (mode === 'availability') {
+      const next = row.status === 'active' ? 'paused' : 'active'
+      const result = await request(`${base}/vehicle-bindings/${encodeURIComponent(row.id)}`, {
+        method: 'PATCH', data: { status: next, reason: reason.trim(), expectedUpdatedAt: row.updatedAt }
+      })
+      Object.assign(row, result)
+      payoutDraft.value = null
+      uni.showToast({ title: next === 'paused' ? '已下架，不接新租赁' : '托管车辆已上架', icon: 'success' })
+      return
+    }
     const terminating = mode === 'terminate'
     const result = await request(`${base}/bindings/${encodeURIComponent(row.id)}/${terminating ? 'terminate' : 'income-payout-pause'}`, {
       method: 'POST', data: { ...(!terminating ? { paused: !row.incomePayoutPaused } : {}), reason: reason.trim(), expectedUpdatedAt: row.updatedAt }
@@ -198,7 +219,8 @@ async function postIncome() {
   } finally { busy.value = false }
   if (refresh && stillCurrent()) return loadSettlementReview(review.id)
 }
-onShow(() => load(1))
+onLoad(query => { costOnly.value = query?.mode === 'costs' })
+onShow(() => { if (!costOnly.value && !costView.value) void load(1) })
 onUnload(() => { pageOpen = false; settlementReview.value = null })
 </script>
 

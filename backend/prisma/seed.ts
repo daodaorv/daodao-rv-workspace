@@ -1294,22 +1294,8 @@ async function seedHostingModels() {
 
 async function seedHostingVehicleBindings(accountId: string) {
   await prisma.hostingVehicleBinding.upsert({
-    where: {
-      accountId_vehicleId: {
-        accountId,
-        vehicleId: 'vehicle_001'
-      }
-    },
-    update: {
-      accountId,
-      vehicleId: 'vehicle_001',
-      status: 'active',
-      sourceType: 'seed',
-      plateNumber: '浙A-RV001',
-      location: '杭州西湖门店',
-      insuranceStatus: '有效至 2026-12-31',
-      nextMaintenanceAt: new Date('2026-06-30T00:00:00.000Z')
-    },
+    where: { id: 'hosting_binding_customer_vehicle_001' },
+    update: {},
     create: {
       id: 'hosting_binding_customer_vehicle_001',
       accountId,

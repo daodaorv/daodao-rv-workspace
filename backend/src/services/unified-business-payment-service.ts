@@ -1,4 +1,6 @@
+import { lockParkingApplication, notifyParkingStorePaid, parkingCancellationSource, queueParkingChannelCancellation } from './static-parking-lifecycle.js'
 import { acquireTransactionLock } from '../lib/transaction-lock.js'
+import { hostingCostPaymentType, lockHostingCost, readPayableHostingCost, recordHostingCostPayment } from './hosting-cost-payment.js'
 import { randomBytes } from 'node:crypto'
 import type { Prisma } from '@prisma/client'
 import { advanceRentalAfterIncidentTopUp } from './rental-incident-top-up.js'
@@ -12,8 +14,8 @@ import { selectRechargeCampaign } from './wallet-recharge-campaign-service.js'
 import { creditWalletFunding, FUNDING_TYPES, reserveWalletRechargeFunding, reclaimWalletBonus } from './wallet-funding-service.js'
 
 /** Business payment types intentionally exclude modules that are only reserved for future integration. */
-export type UnifiedBusinessType = 'membership' | 'wallet' | 'static_parking' | 'static_parking_renewal' | 'incident_top_up' | 'order_guarantee' | 'enterprise_master' | 'enterprise_guarantee'
-export const unifiedBusinessPaymentTypes = ['membership', 'wallet', 'static_parking', 'static_parking_renewal', 'incident_top_up', 'order_guarantee', 'enterprise_master', 'enterprise_guarantee'] as const
+export type UnifiedBusinessType = 'membership' | 'wallet' | 'static_parking' | 'static_parking_renewal' | 'incident_top_up' | 'order_guarantee' | 'enterprise_master' | 'enterprise_guarantee' | 'hosting_cost'
+export const unifiedBusinessPaymentTypes = ['membership', 'wallet', 'static_parking', 'static_parking_renewal', 'incident_top_up', 'order_guarantee', 'enterprise_master', 'enterprise_guarantee', hostingCostPaymentType] as const
 
 type Tx = Prisma.TransactionClient
 
@@ -72,6 +74,11 @@ export async function createUnifiedBusinessPayment(input: {
       const ledger = await tx.orderGuaranteeLedger.findUniqueOrThrow({ where: { id: input.businessId } })
       if (ledger.status !== 'pending' || ledger.amount !== input.amount) throw paymentError('保证金状态或金额已变化，请刷新订单', 409)
     }
+    if (input.businessType === hostingCostPaymentType) {
+      await lockHostingCost(tx, input.businessId)
+      const charge = await readPayableHostingCost(tx, input.businessId, input.accountId)
+      if (charge.status !== 'pending' || charge.amount !== input.amount) throw paymentError('成本单状态或金额已变化，请刷新后重试', 409)
+    }
     if (input.businessType === 'incident_top_up') {
       const [parent] = await tx.$queryRaw<Array<{ status: string }>>`
         SELECT o.status FROM \`Order\` o JOIN OrderIncidentTopUp t ON t.orderId = o.id
@@ -80,6 +87,18 @@ export async function createUnifiedBusinessPayment(input: {
       if (!parent || parent.status !== 'settled_pending_payment') throw paymentError('当前订单状态不能支付异常补款', 409)
       const topUp = await tx.orderIncidentTopUp.findUnique({ where: { id: input.businessId } })
       if (!topUp || topUp.accountId !== input.accountId || topUp.amount !== input.amount || topUp.status !== 'pending' || (topUp.expiresAt && topUp.expiresAt <= new Date())) throw paymentError('补款单状态或金额已变化，请刷新订单', 409)
+    }
+    if (input.businessType === 'static_parking' || input.businessType === 'static_parking_renewal') {
+      const renewal = input.businessType === 'static_parking_renewal'
+        ? await tx.staticParkingRenewal.findUnique({ where: { id: input.businessId } })
+        : null
+      const applicationId = renewal?.applicationId ?? input.businessId
+      await lockParkingApplication(tx, applicationId)
+      const application = await tx.staticParkingApplication.findFirst({ where: { id: applicationId, accountId: input.accountId } })
+      const payable = renewal
+        ? application && ['APPROVED', 'ACTIVE'].includes(application.status) && application.paymentStatus === 'PAID' && renewal.status === 'PENDING' && renewal.amount === input.amount
+        : input.businessType === 'static_parking' && application?.status === 'APPROVED' && application.paymentStatus === 'UNPAID' && application.totalFee === input.amount
+      if (!payable) throw paymentError('停放申请状态或金额已变化，请刷新后重试', 409)
     }
     await acquireTransactionLock(tx, `business_payment:${input.businessType}:${input.businessId}`)
     const existing = await tx.businessOnlinePayment.findFirst({ where: { businessType: input.businessType, businessId: input.businessId, status: { in: ['pending', 'success'] } }, orderBy: { createdAt: 'desc' } })
@@ -111,8 +130,16 @@ export async function settleUnifiedBusinessPayment(notice: PaymentNotice) {
     : source?.businessType === 'incident_top_up'
       ? (await prisma.orderIncidentTopUp.findUnique({ where: { id: source.businessId }, select: { orderId: true } }))?.orderId
       : undefined
-  return prisma.$transaction(async tx => {
+  const parkingApplicationId = source?.businessType === 'static_parking'
+    ? source.businessId
+    : source?.businessType === 'static_parking_renewal'
+      ? (await prisma.staticParkingRenewal.findUnique({ where: { id: source.businessId }, select: { applicationId: true } }))?.applicationId
+      : undefined
+  let cancellationRefundNo: string | undefined
+  const settled = await prisma.$transaction(async tx => {
+    if (parkingApplicationId) await lockParkingApplication(tx, parkingApplicationId)
     if (parentOrderId) await tx.$queryRaw`SELECT id FROM \`Order\` WHERE id = ${parentOrderId} FOR UPDATE`
+    if (source?.businessType === hostingCostPaymentType) await lockHostingCost(tx, source.businessId)
     await acquireTransactionLock(tx, `${notice.provider}:${notice.transactionId}`)
     await tx.$queryRaw`SELECT \`id\` FROM \`BusinessOnlinePayment\` WHERE \`paymentNo\` = ${notice.paymentNo} FOR UPDATE`
     const payment = await tx.businessOnlinePayment.findUnique({ where: { paymentNo: notice.paymentNo } })
@@ -122,6 +149,10 @@ export async function settleUnifiedBusinessPayment(notice: PaymentNotice) {
     if (metadata?.appId !== notice.appId || metadata?.merchantId !== notice.merchantId || metadata?.payerId !== notice.payerId) throw paymentError('支付通知收款主体不匹配', 409)
     if (payment.status === 'success') {
       if (payment.channelTransactionId !== notice.transactionId) throw paymentError('渠道交易号冲突', 409)
+      if (parkingApplicationId) {
+        const refund = await tx.businessOnlineRefund.findUnique({ where: { idempotencyKey: `parking-cancel:${payment.id}` } })
+        if (refund?.status === 'APPROVED') cancellationRefundNo = refund.refundNo
+      }
       return true
     }
     if (payment.status !== 'pending') throw paymentError('支付单状态不可入账', 409)
@@ -181,22 +212,50 @@ export async function settleUnifiedBusinessPayment(notice: PaymentNotice) {
         const resolution = await tx.orderIncidentResolutionLedger.update({ where: { id: topUp.resolutionId }, data: { status: 'settled', settledAt: notice.paidAt }, select: { orderId: true } })
         await advanceRentalAfterIncidentTopUp(tx, resolution.orderId)
       }
+    } else if (payment.businessType === hostingCostPaymentType) {
+      const charge = await readPayableHostingCost(tx, payment.businessId, payment.accountId, false)
+      if (charge.status !== 'pending' || charge.amount !== payment.amount) throw paymentError('成本单状态或金额已变化，请财务核查', 409)
+      await recordHostingCostPayment(tx, charge, notice.provider, notice.paidAt, payment.id)
     } else if (payment.businessType === 'static_parking' || payment.businessType === 'static_parking_renewal') {
-      const applicationId = payment.businessType === 'static_parking' ? payment.businessId : (await tx.staticParkingRenewal.findUniqueOrThrow({ where: { id: payment.businessId } })).applicationId
-      if (payment.businessType === 'static_parking_renewal') await tx.staticParkingRenewal.update({ where: { id: payment.businessId }, data: { status: 'PAID' } })
-      const application = await tx.staticParkingApplication.findUniqueOrThrow({ where: { id: applicationId } })
-      if (payment.businessType === 'static_parking' ? application.status !== 'APPROVED' : !['APPROVED', 'ACTIVE'].includes(application.status)) throw paymentError('停放申请状态已变化，请财务核查', 409)
-      await tx.staticParkingApplication.update({ where: { id: applicationId }, data: { paymentStatus: 'PAID' } })
-      await tx.staticParkingPayment.create({ data: { applicationId, amount: payment.amount, status: 'PAID', transactionNo: notice.transactionId } })
-      if (payment.businessType === 'static_parking_renewal' && application.endAt) {
-        const renewal = await tx.staticParkingRenewal.findUniqueOrThrow({ where: { id: payment.businessId } })
-        const next = addStaticParkingMonths(application.endAt, renewal.months)
-        await tx.staticParkingApplication.update({ where: { id: applicationId }, data: { endAt: next, nextRenewalAt: next } })
+      if (!parkingApplicationId) throw paymentError('停放申请不存在，请财务核查', 409)
+      const renewal = payment.businessType === 'static_parking_renewal'
+        ? await tx.staticParkingRenewal.findUniqueOrThrow({ where: { id: payment.businessId } })
+        : null
+      const application = await tx.staticParkingApplication.findUniqueOrThrow({ where: { id: parkingApplicationId } })
+      if (application.accountId !== payment.accountId || (renewal?.amount ?? application.totalFee) !== payment.amount) {
+        throw paymentError('停放支付金额或归属不匹配，请财务核查', 409)
       }
+      if (['CANCELLED', 'REFUNDED'].includes(application.status) && !application.startAt) {
+        const refund = await queueParkingChannelCancellation(tx, application.id, payment)
+        cancellationRefundNo = refund.refundNo
+        await tx.staticParkingApplication.update({ where: { id: application.id }, data: { status: 'CANCELLED', paymentStatus: 'PAID', refundStatus: 'PROCESSING' } })
+      } else {
+        const payable = renewal
+          ? ['APPROVED', 'ACTIVE'].includes(application.status) && application.paymentStatus === 'PAID' && renewal.status === 'PENDING'
+          : application.status === 'APPROVED' && application.paymentStatus === 'UNPAID'
+        if (!payable) throw paymentError('停放申请状态已变化，请财务核查', 409)
+        if (renewal) {
+          await tx.staticParkingRenewal.update({ where: { id: renewal.id }, data: { status: 'PAID' } })
+          if (application.endAt) {
+            const next = addStaticParkingMonths(application.endAt, renewal.months)
+            await tx.staticParkingApplication.update({ where: { id: application.id }, data: { endAt: next, nextRenewalAt: next } })
+          }
+        } else {
+          await tx.staticParkingApplication.update({ where: { id: application.id }, data: { paymentStatus: 'PAID' } })
+          await notifyParkingStorePaid(tx, application)
+        }
+      }
+      await tx.staticParkingPayment.create({ data: { applicationId: application.id, amount: payment.amount, status: 'PAID', transactionNo: notice.transactionId } })
     }
     await createFinancialPosting(tx, { postingType: 'online_payment', direction: 'inbound', amount: payment.amount, accountId: payment.accountId, relatedType: `${payment.businessType}_payment`, relatedId: payment.id, channel: notice.provider, channelTransactionNo: notice.transactionId, idempotencyKey: `online_payment:${notice.provider}:${notice.transactionId}`, description: '在线支付到账', postedAt: notice.paidAt })
     return true
   }, { timeout: 5000, maxWait: 1000 })
+  if (cancellationRefundNo) {
+    try { await submitUnifiedBusinessRefund({ refundNo: cancellationRefundNo }) } catch {
+      // 收款已入账。渠道退款状态由退款回调或车主查询原退款单核对。
+    }
+  }
+  return settled
 }
 
 /** 主动回查钱包充值渠道状态，覆盖真实支付回调延迟或回调丢失场景。 */
@@ -213,7 +272,14 @@ export async function createUnifiedBusinessRefundRequest(input: { paymentNo: str
     const payment = await tx.businessOnlinePayment.findUnique({ where: { paymentNo: input.paymentNo } })
     if (!payment || payment.accountId !== input.accountId || payment.status !== 'success') throw paymentError('支付单不存在或尚未支付', 409)
     if (payment.businessType === 'order_guarantee') throw paymentError('租赁保证金按订单履约结果原路退回，不能在此申请退款', 409)
+    if (payment.businessType === 'static_parking' || payment.businessType === 'static_parking_renewal') {
+      const applicationId = payment.businessType === 'static_parking' ? payment.businessId
+        : (await tx.staticParkingRenewal.findUnique({ where: { id: payment.businessId } }))?.applicationId
+      const parked = applicationId && await tx.staticParkingVehicle.count({ where: { applicationId } })
+      if (!parked) throw paymentError('入场前请通过取消订单办理全额原路退款', 409)
+    }
     if (payment.businessType === 'incident_top_up') throw paymentError('异常补款退款须通过原异常结算更正单办理', 409)
+    if (payment.businessType === hostingCostPaymentType) throw paymentError('托管成本退款暂未开放，请联系管理人员', 409)
     const existing = await tx.businessOnlineRefund.findUnique({ where: { idempotencyKey: input.idempotencyKey } })
     if (existing) {
       if (existing.paymentId !== payment.id || existing.accountId !== input.accountId || (input.amount !== undefined && existing.amount !== input.amount) || existing.reason !== input.reason) throw paymentError('幂等键已用于其他退款申请', 409)
@@ -320,7 +386,7 @@ export async function submitUnifiedBusinessRefund(input: { refundNo: string }) {
   }
 }
 
-async function refreshScopedBusinessRefund(refundNo: string, businessType: 'order_guarantee' | 'rental_incident_correction') {
+async function refreshScopedBusinessRefund(refundNo: string, businessType: 'order_guarantee' | 'rental_incident_correction' | 'static_parking' | 'static_parking_renewal') {
   const refund = await prisma.businessOnlineRefund.findFirst({ where: { refundNo, businessType }, include: { payment: true } })
   if (!refund) throw paymentError('退款单不存在', 404)
   if (['SUBMITTING', 'PROCESSING', 'ABNORMAL'].includes(refund.status)) {
@@ -334,17 +400,31 @@ async function refreshScopedBusinessRefund(refundNo: string, businessType: 'orde
   return prisma.businessOnlineRefund.findUniqueOrThrow({ where: { id: refund.id } })
 }
 
+export async function refreshParkingCancellationRefund(refundNo: string) {
+  const refund = await prisma.businessOnlineRefund.findUnique({ where: { refundNo } })
+  const metadata = refund?.metadata as Prisma.JsonObject | null
+  if (!refund || metadata?.source !== parkingCancellationSource || (refund.businessType !== 'static_parking' && refund.businessType !== 'static_parking_renewal')) {
+    throw paymentError('原路退款单不存在', 404)
+  }
+  return refreshScopedBusinessRefund(refundNo, refund.businessType)
+}
+
 export const refreshOrderGuaranteeRefund = (refundNo: string) => refreshScopedBusinessRefund(refundNo, 'order_guarantee')
 export const refreshRentalIncidentCorrectionRefund = (refundNo: string) => refreshScopedBusinessRefund(refundNo, 'rental_incident_correction')
 
 export async function settleUnifiedBusinessRefund(notice: RefundNotice) {
+  const reference = await prisma.businessOnlineRefund.findUnique({ where: { refundNo: notice.refundNo }, select: { metadata: true } })
+  const metadata = reference?.metadata as Prisma.JsonObject | null
+  const parkingCancellationId = metadata?.source === parkingCancellationSource && typeof metadata.applicationId === 'string'
+    ? metadata.applicationId : undefined
   return prisma.$transaction(async tx => {
+    if (parkingCancellationId) await lockParkingApplication(tx, parkingCancellationId)
     await tx.$queryRaw`SELECT \`id\` FROM \`BusinessOnlineRefund\` WHERE \`refundNo\` = ${notice.refundNo} FOR UPDATE`
     const refund = await tx.businessOnlineRefund.findUnique({ where: { refundNo: notice.refundNo }, include: { payment: true } })
     if (!refund) return false
     if (refund.provider !== notice.provider || refund.payment.paymentNo !== notice.paymentNo || refund.amount !== notice.amount) throw paymentError('退款通知与原退款单不匹配', 409)
     if (refund.status === 'SUCCEEDED') return true
-    const recoveredRefund = ['order_guarantee', 'rental_incident_correction'].includes(refund.businessType) && refund.status === 'ABNORMAL' && notice.status === 'SUCCESS'
+    const recoveredRefund = (parkingCancellationId || ['order_guarantee', 'rental_incident_correction'].includes(refund.businessType)) && refund.status === 'ABNORMAL' && notice.status === 'SUCCESS'
     if (!recoveredRefund && !['SUBMITTING', 'PROCESSING', 'APPROVED'].includes(refund.status)) throw paymentError('退款单状态不可入账', 409)
     await tx.$queryRaw`SELECT \`id\` FROM \`BusinessOnlinePayment\` WHERE \`id\` = ${refund.paymentId} FOR UPDATE`
     await tx.$queryRaw`SELECT \`id\` FROM \`Account\` WHERE \`id\` = ${refund.accountId} FOR UPDATE`
@@ -352,6 +432,9 @@ export async function settleUnifiedBusinessRefund(notice: RefundNotice) {
     if (notice.totalAmount !== undefined && notice.totalAmount !== refund.payment.amount) throw paymentError('退款通知原支付金额不匹配', 409)
     await tx.businessOnlineRefund.update({ where: { id: refund.id }, data: { status: notice.status === 'SUCCESS' ? 'SUCCEEDED' : notice.status, channelRefundNo: notice.channelRefundNo, notifyReceivedAt: new Date(), ...(notice.status === 'SUCCESS' ? { succeededAt: notice.succeededAt ?? new Date(), failureCode: null, failureMessage: null } : {}) } })
     if (notice.status === 'CLOSED') await releaseRefundReservation(tx, refund.accountId, reservation)
+    if (parkingCancellationId && ['CLOSED', 'ABNORMAL'].includes(notice.status)) {
+      await tx.staticParkingApplication.update({ where: { id: parkingCancellationId }, data: { refundStatus: 'ABNORMAL' } })
+    }
     if (refund.businessType === 'order_guarantee' && ['CLOSED', 'ABNORMAL'].includes(notice.status)) {
       await tx.orderGuaranteeLedger.update({ where: { id: refund.businessId }, data: { status: 'manual_refund_review', operationRemark: '渠道退款未成功，需财务核查' } })
     }
@@ -405,6 +488,14 @@ export async function settleUnifiedBusinessRefund(notice: RefundNotice) {
           const account = await tx.account.findUniqueOrThrow({ where: { id: refund.accountId } })
           if (before && account.memberEndsAt?.toISOString() === snapshot.membershipValidUntil) await tx.account.update({ where: { id: refund.accountId }, data: { memberTagName: typeof before.memberTagName === 'string' ? before.memberTagName : null, memberStartedAt: typeof before.memberStartedAt === 'string' ? new Date(before.memberStartedAt) : null, memberEndsAt: typeof before.memberEndsAt === 'string' ? new Date(before.memberEndsAt) : null, memberPackageId: typeof before.memberPackageId === 'string' ? before.memberPackageId : null, memberAutoRenew: before.memberAutoRenew === true } })
         } else await releaseRefundReservation(tx, refund.accountId, reservation)
+      } else if (parkingCancellationId) {
+        const remaining = await tx.businessOnlineRefund.count({
+          where: { businessType: { in: ['static_parking', 'static_parking_renewal'] }, metadata: { path: '$.applicationId', equals: parkingCancellationId }, status: { not: 'SUCCEEDED' } }
+        })
+        if (!remaining) await tx.staticParkingApplication.update({
+          where: { id: parkingCancellationId },
+          data: { status: 'REFUNDED', paymentStatus: 'REFUNDED', refundStatus: 'COMPLETED' }
+        })
       } else if (refund.businessType !== 'incident_top_up' && refund.businessType !== 'rental_incident_correction') {
         const applicationId = refund.businessType === 'static_parking' ? refund.businessId : (await tx.staticParkingRenewal.findUniqueOrThrow({ where: { id: refund.businessId } })).applicationId
         const total = await tx.businessOnlineRefund.aggregate({ where: { paymentId: refund.paymentId, status: 'SUCCEEDED' }, _sum: { amount: true } })

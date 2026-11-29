@@ -1,3 +1,5 @@
+import { canHandleParkingCustody, parkingCustodyPermission } from '../services/static-parking-access.js'
+import { canManageHostingCosts, hostingCostManage } from '../services/hosting-cost-access.js'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { createBusinessHttpError } from '../lib/http-error.js'
 import type { Prisma } from '@prisma/client'
@@ -93,6 +95,7 @@ export async function getAdminAuthorizationContext(
     where: { id: request.user.sub },
     select: {
       userType: true,
+      status: true,
       roles: true,
       adminStoreId: true,
       adminOrganizationId: true
@@ -110,6 +113,8 @@ export async function getAdminAuthorizationContext(
 
   const roles = normalizeRoleValues(account?.roles ?? request.user.roles)
   const permissions = await resolveRolePermissions(app.prisma, roles)
+  if (account && canManageHostingCosts(account)) permissions.push(hostingCostManage)
+  if (account && canHandleParkingCustody(account)) permissions.push(parkingCustodyPermission)
   if (actionCode && !permissions.includes(actionCode)) {
     await createPermissionDeniedAuditLog(app, request, {
       reason: 'admin action permission required',

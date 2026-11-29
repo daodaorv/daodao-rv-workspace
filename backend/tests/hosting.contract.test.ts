@@ -5,6 +5,7 @@ import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
 import { memoryOss } from './fixtures/oss-config-mock.js'
 import { hashPassword } from '../src/lib/auth.js'
+import { captureHostingContractAtCompletion } from '../src/services/hosting-completion-snapshot.js'
 
 let app: Awaited<ReturnType<typeof createApp>>
 let accessToken = ''
@@ -233,6 +234,7 @@ async function ensureHostingVehicleBinding(vehicleId = 'vehicle_001') {
 
 async function createHostingIncomeOrder(input: {
   orderNo: string
+  vehicleId?: string
   status: string
   pickupTime: Date
   returnTime: Date
@@ -244,7 +246,7 @@ async function createHostingIncomeOrder(input: {
     data: {
       orderNo: input.orderNo,
       accountId: customerAccountId,
-      vehicleId: 'vehicle_001',
+      vehicleId: input.vehicleId ?? 'vehicle_001',
       pickupStoreId: 'store_hz_001',
       returnStoreId: 'store_hz_001',
       pickupTime: input.pickupTime,
@@ -300,7 +302,7 @@ async function seedHostingIncomeFixtures() {
     actualAmount: 120_000
   })
 
-  await createHostingIncomeOrder({
+  const eligible = await createHostingIncomeOrder({
     orderNo: `HOST${suffix}B`,
     status: 'completed',
     pickupTime: historicalPickup,
@@ -319,11 +321,14 @@ async function seedHostingIncomeFixtures() {
     remarks: `hosting-owner-order:${suffix}`
   })
 
-  return {
-    totalIncome: 2_200,
-    todayPending: 1_200,
-    monthEstimate: 2_200
-  }
+  const binding = await prisma.hostingVehicleBinding.findFirstOrThrow({
+    where: { accountId: customerAccountId, vehicleId: eligible.vehicleId, status: 'active' }
+  })
+  await prisma.hostingOrderCompletionSnapshot.create({ data: {
+    orderId: eligible.id, capturedAt: now, status: 'eligible', vehicleId: eligible.vehicleId,
+    bindingId: binding.id, ownerAccountId: customerAccountId, revenueSharePercent: 60
+  } })
+  return { totalIncome: 480, todayPending: 0, monthEstimate: 480 }
 }
 
 beforeAll(async () => {
@@ -412,6 +417,7 @@ describe('hosting contract', () => {
     })
 
     expect(detailResponse.statusCode).toBe(200)
+    expect(Object.keys(detailResponse.json().data.hostingInfo)).toEqual(['insurance'])
     expect(detailResponse.json()).toMatchObject({
       code: 0,
       message: 'success',
@@ -437,6 +443,22 @@ describe('hosting contract', () => {
 
     expect(modelsResponse.statusCode).toBe(200)
     const modelId = modelsResponse.json().data[0].id as string
+
+    const applicationCount = await prisma.hostingPurchaseApplication.count({ where: { modelId } })
+    const staffApply = await app.inject({ method: 'POST', url: '/api/v1/hosting/new-car/apply',
+      headers: { authorization: `Bearer ${adminToken}` }, payload: { modelId, name: '员工申请', phone: '13800000000' } })
+    expect(staffApply.statusCode).toBe(403)
+    await prisma.account.update({ where: { id: customerAccountId }, data: { status: 'disabled' } })
+    try {
+      for (const path of ['/new-car/apply', '/models/booking']) {
+        const disabled = await app.inject({ method: 'POST', url: `/api/v1/hosting${path}`,
+          headers: { authorization: `Bearer ${accessToken}` }, payload: { modelId, name: '停用客户申请', phone: '13800000000' } })
+        expect(disabled.statusCode).toBe(403)
+      }
+    } finally {
+      await prisma.account.update({ where: { id: customerAccountId }, data: { status: 'active' } })
+    }
+    expect(await prisma.hostingPurchaseApplication.count({ where: { modelId } })).toBe(applicationCount)
 
     const applyResponse = await app.inject({
       method: 'POST',
@@ -628,6 +650,13 @@ describe('hosting contract', () => {
         reviewRemark: rejectedRemark
       }
     })
+
+    const reverse = await app.inject({ method: 'POST',
+      url: `/api/admin/v1/hosting/purchase-applications/${bookingResponse.json().data.id}/review`,
+      headers: { authorization: `Bearer ${adminToken}` }, payload: { action: 'approve', remark: approvedRemark } })
+    expect(reverse.statusCode).toBe(409)
+    expect(await prisma.hostingPurchaseApplication.findUnique({ where: { id: bookingResponse.json().data.id } }))
+      .toMatchObject({ status: 'rejected', reviewRemark: rejectedRemark })
 
     const rejectedListResponse = await app.inject({
       method: 'GET',
@@ -922,9 +951,9 @@ describe('hosting contract', () => {
     })
 
     const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==', 'base64')
-    const uploadTaskAsset = async (filename: string) => {
+    const uploadTaskAsset = async (filename: string, taskId = reviewPayload.fulfillmentTaskId) => {
       const boundary = `hosting-asset-${filename}`
-      const response = await app.inject({ method: 'POST', url: `/api/ops/v1/tasks/${reviewPayload.fulfillmentTaskId}/evidence/upload`, headers: { authorization: `Bearer ${mobileAdminToken}`, 'content-type': `multipart/form-data; boundary=${boundary}` }, payload: Buffer.concat([Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"${filename}\"\r\nContent-Type: image/png\r\n\r\n`), png, Buffer.from(`\r\n--${boundary}--\r\n`)]) })
+      const response = await app.inject({ method: 'POST', url: `/api/ops/v1/tasks/${taskId}/evidence/upload`, headers: { authorization: `Bearer ${mobileAdminToken}`, 'content-type': `multipart/form-data; boundary=${boundary}` }, payload: Buffer.concat([Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"${filename}\"\r\nContent-Type: image/png\r\n\r\n`), png, Buffer.from(`\r\n--${boundary}--\r\n`)]) })
       expect(response.statusCode, response.body).toBe(200)
       return response.json().data.id as string
     }
@@ -973,6 +1002,7 @@ describe('hosting contract', () => {
     expect((await readCandidates(accessToken)).statusCode).toBe(403)
     const unrelatedCandidateReaderToken = app.jwt.sign({ sub: 'unrelated-mobile-admin', phone: '13700009998', userType: 'mobile_admin', roles: [] })
     expect((await readCandidates(unrelatedCandidateReaderToken)).statusCode).toBe(404)
+    expect((await rejectIntake({ revenueSharePercent: 65 })).statusCode).toBe(400)
     expect((await rejectIntake({ vehicleId: '' })).statusCode).toBe(400)
     expect((await rejectIntake({ vehicleId: 'vehicle_missing_hosting' })).statusCode).toBe(409)
     await prisma.vehicle.update({ where: { id: masterVehicleId }, data: { storeId: 'store_sh_001' } })
@@ -1005,7 +1035,7 @@ describe('hosting contract', () => {
           contractSignedAt: '2026-05-09T10:00:00.000Z',
           contractStartDate: '2026-05-10',
           contractEndDate: '2029-05-09',
-          revenueSharePercent: 65,
+          revenueSharePercent: 60,
           insuranceStatus: 'valid',
           operationCertificateNo: 'OP-HOC-09'
         },
@@ -1089,13 +1119,8 @@ describe('hosting contract', () => {
       licensePlate: 'ZJ-HOC-09', sourceType: 'hosting', status: 'available', storeId: 'store_hz_001'
     })
 
-    const onboardedBinding = await prisma.hostingVehicleBinding.findUniqueOrThrow({
-      where: {
-        accountId_vehicleId: {
-          accountId: customerAccountId,
-          vehicleId: onboardedVehicle.id
-        }
-      }
+    const onboardedBinding = await prisma.hostingVehicleBinding.findFirstOrThrow({
+      where: { accountId: customerAccountId, vehicleId: onboardedVehicle.id, status: 'active' }
     })
     expect(onboardedBinding).toMatchObject({
       status: 'active',
@@ -1104,7 +1129,7 @@ describe('hosting contract', () => {
       contractNo,
       contractFileUrl: null,
       signatureAssetUrl: null,
-      revenueSharePercent: 65
+      revenueSharePercent: 60
     })
 
     const verifiedListResponse = await app.inject({
@@ -1158,6 +1183,81 @@ describe('hosting contract', () => {
       const unauthorizedRead = await app.inject({ method: 'GET', url: `/api/v1/media-assets/${assetId}/content`, headers: { authorization: `Bearer ${unrelatedMobileToken}` } })
       expect(unauthorizedRead.statusCode).toBe(403)
     }
+
+    const adminHeaders = { authorization: `Bearer ${adminToken}` }
+    const opsHeaders = { authorization: `Bearer ${mobileAdminToken}` }
+    const snapshotRental = async (orderNo: string) => {
+      const order = await createHostingIncomeOrder({
+        orderNo, vehicleId: masterVehicleId, status: 'settled', totalAmount: 80000, actualAmount: 80000,
+        pickupTime: new Date('2026-11-01T00:00:00.000Z'), returnTime: new Date('2026-11-02T00:00:00.000Z')
+      })
+      await prisma.$transaction(tx => captureHostingContractAtCompletion(tx, order.id))
+      return order.id
+    }
+    const oldRentalId = await snapshotRental('HOST-TEST-RESIGN-OLD')
+    const terminated = await app.inject({ method: 'POST',
+      url: `/api/admin/v1/hosting/bindings/${onboardedBinding.id}/terminate`, headers: adminHeaders, payload: { reason: '测试合同到期后重新签约' } })
+    expect(terminated.statusCode, terminated.body).toBe(200)
+
+    const bypass = await app.inject({ method: 'POST', url: '/api/admin/v1/hosting/vehicle-bindings', headers: adminHeaders,
+      payload: { accountId: customerAccountId, vehicleId: masterVehicleId, sourceType: 'owner_car_application', plateNumber: 'ZJ-HOC-09', revenueSharePercent: 70 } })
+    expect(bypass.statusCode, bypass.body).toBe(409)
+    expect(bypass.body).toContain('重新提交自有车托管申请')
+
+    const renewalMedia = await createHostingMediaFixture()
+    const reapply = await app.inject({ method: 'POST', url: '/api/v1/hosting/old-car/apply', headers: { authorization: `Bearer ${accessToken}` },
+      payload: { ...renewalMedia, ownerName: '测试续签车主', phone: '13800000000', cityId: '330100', storeId: 'store_hz_001', revenueSharePercent: 70 } })
+    expect(reapply.statusCode, reapply.body).toBe(200)
+    expect(reapply.json().data).toMatchObject({ status: 'pending', revenueSharePercent: 70 })
+    const renewalId = reapply.json().data.id as string
+    const approved = await app.inject({ method: 'POST', url: `/api/admin/v1/hosting/owner-car-applications/${renewalId}/review`,
+      headers: adminHeaders, payload: { action: 'approve', remark: '重新验车' } })
+    expect(approved.statusCode, approved.body).toBe(200)
+    const taskId = approved.json().data.fulfillmentTaskId as string
+    expect(taskId).not.toBe(reviewPayload.fulfillmentTaskId)
+    const assigned = await app.inject({ method: 'PUT', url: `/api/admin/v1/fulfillment/tasks/${taskId}/assign`,
+      headers: adminHeaders, payload: { assigneeId: mobileAdminId, dueAt: formatDate(1, '18').dateTime } })
+    expect(assigned.statusCode, assigned.body).toBe(200)
+
+    const newImage = await uploadTaskAsset('renewal-image.png', taskId)
+    const newSignature = await uploadTaskAsset('renewal-signature.png', taskId)
+    const newContractFile = await uploadTaskAsset('renewal-contract.png', taskId)
+    const renewedContractNo = 'HOC-CONTRACT-20261129-02'
+    const completeRenewal = (number: string, percent: number) => app.inject({ method: 'PUT', url: `/api/ops/v1/tasks/${taskId}/status`, headers: opsHeaders,
+      payload: { status: 'completed', completionResult: { summary: '重新验车通过' }, assetIntake: {
+        vehicleId: masterVehicleId, licensePlate: 'ZJ-HOC-09', imageAssetId: newImage, photoAssetIds: [newImage],
+        signatureAssetId: newSignature, contractNo: number, contractFileAssetId: newContractFile, revenueSharePercent: percent
+      } } })
+    expect((await completeRenewal(contractNo, 70)).statusCode).toBe(409)
+    expect((await completeRenewal(renewedContractNo, 60)).statusCode).toBe(409)
+    const renewed = await completeRenewal(renewedContractNo, 70)
+    expect(renewed.statusCode, renewed.body).toBe(200)
+
+    const history = await prisma.hostingVehicleBinding.findMany({ where: { accountId: customerAccountId, vehicleId: masterVehicleId } })
+    expect(history).toHaveLength(2)
+    expect(history).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: onboardedBinding.id, status: 'terminated', contractNo, revenueSharePercent: 60, unclosedVehicleId: null }),
+      expect.objectContaining({ status: 'active', contractNo: renewedContractNo, revenueSharePercent: 70, unclosedVehicleId: masterVehicleId })
+    ]))
+    const currentBinding = history.find(binding => binding.status === 'active')!
+    expect(await prisma.hostingOwnerCarApplication.findUniqueOrThrow({ where: { id: renewalId } })).toMatchObject({
+      status: 'verified', vehicleId: masterVehicleId, bindingId: currentBinding.id
+    })
+    const newRentalId = await snapshotRental('HOST-TEST-RESIGN-NEW')
+    expect(await prisma.hostingOrderCompletionSnapshot.findUnique({ where: { orderId: oldRentalId } })).toMatchObject({
+      bindingId: onboardedBinding.id, contractNo, revenueSharePercent: 60
+    })
+    expect(await prisma.hostingOrderCompletionSnapshot.findUnique({ where: { orderId: newRentalId } })).toMatchObject({
+      bindingId: currentBinding.id, contractNo: renewedContractNo, revenueSharePercent: 70
+    })
+    for (const [orderId, amount] of [[oldRentalId, 480], [newRentalId, 560]] as const) {
+      const settlement = await app.inject({ url: `/api/admin/v1/hosting/income-ledger/${orderId}/settlement-review`, headers: adminHeaders })
+      expect(settlement.statusCode, settlement.body).toBe(200)
+      expect(settlement.json().data).toMatchObject({ canSettle: true, ownerShareAmount: amount })
+    }
+    await expect(prisma.hostingVehicleBinding.create({ data: {
+      accountId: customerAccountId, vehicleId: masterVehicleId, status: 'paused', sourceType: 'test', plateNumber: 'ZJ-HOC-09'
+    } })).rejects.toMatchObject({ code: 'P2002' })
   })
 
   it('returns hosting income summary, bound vehicles, and bound vehicle detail', async () => {
@@ -1305,8 +1405,8 @@ describe('hosting contract', () => {
             orderNo: expect.stringMatching(/^HOST/),
             vehicleId: 'vehicle_001',
             vehicleName: expect.any(String),
-            orderAmount: expect.any(Number),
-            amount: expect.any(Number),
+            orderAmount: 800,
+            amount: 480,
             status: expect.any(String),
             statusText: expect.any(String)
           })
@@ -1323,7 +1423,7 @@ describe('hosting contract', () => {
         pagination: {
           current: 1,
           pageSize: 20,
-          total: 3,
+          total: 1,
           pages: 1
         }
       }

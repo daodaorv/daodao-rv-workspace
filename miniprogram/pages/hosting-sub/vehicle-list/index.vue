@@ -58,7 +58,7 @@
           </view>
 
           <view class="action-row">
-            <button class="primary-btn" @tap.stop="goToVehicleDetail(vehicle.id)">{{ copy.viewDetail }}</button>
+            <button class="primary-btn" @tap.stop="goToVehicleDetail(vehicle.id)">{{ vehiclesWithPendingCosts.has(vehicle.id) ? '确认待支付成本单' : copy.viewDetail }}</button>
           </view>
         </view>
       </view>
@@ -70,6 +70,7 @@
 import { computed, ref } from 'vue'
 import { onPullDownRefresh, onShow } from '@dcloudio/uni-app'
 import { getHostingVehicles } from '@/api/hosting'
+import { get } from '@/utils/request'
 import type { HostingVehicleSummary } from '@/types/hosting'
 
 const copy = {
@@ -90,6 +91,8 @@ const copy = {
 
 const pageLoading = ref(false)
 const vehicles = ref<HostingVehicleSummary[]>([])
+const vehiclesWithPendingCosts = ref(new Set<string>())
+let loadVersion = 0
 
 const totalMonthIncome = computed(() =>
   vehicles.value.reduce((sum, item) => sum + Number(item.monthIncome || 0), 0)
@@ -108,17 +111,25 @@ function showToast(title: string) {
 }
 
 async function loadVehicles() {
+  const version = ++loadVersion
   pageLoading.value = true
-
-  try {
-    const list = await getHostingVehicles()
-    vehicles.value = Array.isArray(list) ? list : []
-  } catch (error) {
+  vehiclesWithPendingCosts.value = new Set()
+  const [vehicleResult, costsResult] = await Promise.allSettled([
+    getHostingVehicles(),
+    get<{ items: Array<{ vehicleId: string }> }>('/v1/hosting/cost-charges', { status: 'pending' })
+  ])
+  if (version !== loadVersion) return
+  if (vehicleResult.status === 'fulfilled') {
+    vehicles.value = Array.isArray(vehicleResult.value) ? vehicleResult.value : []
+  } else {
+    const error = vehicleResult.reason
     showToast(error instanceof Error ? error.message : '托管车辆加载失败')
-  } finally {
-    pageLoading.value = false
-    uni.stopPullDownRefresh()
   }
+  if (costsResult.status === 'fulfilled') {
+    vehiclesWithPendingCosts.value = new Set(costsResult.value.data.items.map(charge => charge.vehicleId))
+  }
+  pageLoading.value = false
+  uni.stopPullDownRefresh()
 }
 
 function goToHostingCenter() {

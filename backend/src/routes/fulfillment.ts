@@ -183,7 +183,7 @@ const assetIntakeSchema = z.object({
   contractSignedAt: z.string().trim().min(1).optional(),
   contractStartDate: z.string().trim().min(1).optional(),
   contractEndDate: z.string().trim().min(1).optional(),
-  revenueSharePercent: z.coerce.number().int().min(0).max(100).optional(),
+  revenueSharePercent: z.coerce.number().refine(percent => percent === 60 || percent === 70, '车主收益分成比例仅支持 60% 或 70%').optional(),
   operationCertificateNo: z.string().trim().max(80).optional(),
   insuranceStatus: z.string().trim().max(120).optional(),
   insuranceExpireAt: z.string().trim().min(1).optional(),
@@ -420,6 +420,7 @@ function toTaskPayload(task: TaskWithRelations) {
       assigneePhone: task.assignee?.phone ?? null,
       applicationId: application.id,
       applicationNo: application.applicationNo,
+      revenueSharePercent: application.revenueSharePercent,
       applicationType: 'hosting_owner_car',
       sourceType: 'hosting_owner_car_application',
       sourceId: application.id,
@@ -901,7 +902,7 @@ async function updateTaskStatusForActor(
           throw createHttpError(400, 'hosting asset intake is required when completing hosting verification')
         }
 
-        assetIntakeSnapshot = await syncHostingAssetIntake(tx, nextTask, body.assetIntake)
+        assetIntakeSnapshot = await syncHostingAssetIntake(tx, nextTask, body.assetIntake, body.completionResult?.summary)
       }
 
       await writeFulfillmentTaskCompletionResult(tx, {
@@ -1159,7 +1160,7 @@ export async function registerAdminFulfillmentRoutes(app: FastifyInstance) {
 
 function handoffNotificationQuery(storeId: string) {
   return {
-    where: { storeId, type: 'rental_cross_store_pickup_completed', status: 'sent' },
+    where: { storeId, type: { in: ['rental_cross_store_pickup_completed', 'static_parking_paid'] }, status: 'sent' },
     select: { id: true, title: true, content: true, sentAt: true, metadata: true },
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }]
   } satisfies Prisma.NotificationMessageFindManyArgs

@@ -1,3 +1,4 @@
+import { hostingAllowsNewRental } from './hosting-rental-admission.js'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -25,7 +26,7 @@ export const ticketAge = 30 * 86400_000
 
 export async function requirePublicShareTarget(db: PrismaClient, scene: string, id: string) {
   if (scene === 'vehicle') {
-    const vehicle = await db.vehicle.findFirst({ where: { id, status: 'available', businessForms: { array_contains: ['rental'] }, brandModelProfile: { is: { status: 'active' } } }, select: { name: true, image: true } })
+    const vehicle = await db.vehicle.findFirst({ where: { id, ...hostingAllowsNewRental, status: 'available', businessForms: { array_contains: ['rental'] }, brandModelProfile: { is: { status: 'active' } } }, select: { name: true, image: true } })
     if (vehicle) return vehicle
   } else if (scene === 'special_offer') {
     const offer = await db.specialOfferProduct.findFirst({ where: { id, active: true }, select: { routeFrom: true, routeTo: true, vehicle: { select: { image: true } } } })

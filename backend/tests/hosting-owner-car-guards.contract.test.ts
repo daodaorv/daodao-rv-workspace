@@ -345,6 +345,21 @@ describe('owner-car hosting guard regressions', () => {
     })
   })
 
+  it('does not create a verification task for an owner-car rejection', async () => {
+    const application = await createOwnerCarApplication()
+    const review = (action: string) => app.inject({
+      method: 'POST',
+      url: `/api/admin/v1/hosting/owner-car-applications/${application.id}/review`,
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { action, remark: '核验资料不足' }
+    })
+    expect((await review('reject')).statusCode).toBe(200)
+    expect((await review('approve')).statusCode).toBe(409)
+    expect(await prisma.hostingOwnerCarApplication.findUnique({ where: { id: application.id } }))
+      .toMatchObject({ status: 'rejected' })
+    expect(await prisma.fulfillmentTask.count({ where: { hostingOwnerCarApplicationId: application.id } })).toBe(0)
+  })
+
   it('rejects duplicate owner-car review and keeps one verification task', async () => {
     const application = await createOwnerCarApplication()
     await approveOwnerCarApplication(application.id)

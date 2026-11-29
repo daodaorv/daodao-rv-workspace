@@ -1,3 +1,5 @@
+import { canHandleParkingCustody, parkingCustodyPermission } from './static-parking-access.js'
+import { canManageHostingCosts, hostingCostManage } from './hosting-cost-access.js'
 import type { Account, FileAsset, Prisma } from '@prisma/client'
 import { prisma } from '../lib/prisma.js'
 import { normalizeRoleValues, resolveRolePermissions } from './system-role-service.js'
@@ -90,6 +92,8 @@ export async function updateProfile(
 export async function toUserPayload(account: AccountWithLicense) {
   const roles = normalizeRoleValues(account.roles) as RoleRecord
   const permissions = await resolveRolePermissions(prisma, roles)
+  if (canManageHostingCosts(account)) permissions.push(hostingCostManage)
+  if (canHandleParkingCustody(account)) permissions.push(parkingCustodyPermission)
   const partner = await findActiveCooperationPartner(prisma, account.id)
   if (partner) {
     for (const action of partnerSelfPermissions) {

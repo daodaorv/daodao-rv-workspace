@@ -1,3 +1,4 @@
+import { hostingAllowsNewRental, requireListedHostingForRental } from './hosting-rental-admission.js'
 import { normalizeVehicleType, getVehicleTypeLabel } from '../lib/vehicle-types.js'
 import type { Prisma, PrismaClient, Store } from '@prisma/client'
 import { createBusinessHttpError } from '../lib/http-error.js'
@@ -36,6 +37,7 @@ export async function isRentalInventoryWindowAvailable(db: Prisma.TransactionCli
 
 export async function assertRentalInventoryWindow(tx: Prisma.TransactionClient, vehicleId: string, pickupTime: Date, returnTime: Date) {
   await tx.$queryRaw`SELECT id FROM \`Vehicle\` WHERE id = ${vehicleId} FOR UPDATE`
+  await requireListedHostingForRental(tx, vehicleId)
   if (!await isRentalInventoryWindowAvailable(tx, vehicleId, pickupTime, returnTime)) {
     throw createBusinessHttpError(409, '车辆在所选租期内已被占用')
   }
@@ -279,8 +281,8 @@ export async function countSpecialOfferOrders(
 }
 
 async function findSpecialOfferRecord(prisma: Prisma.TransactionClient, offerId: string, includeInactive = false) {
-  const offer = await prisma.specialOfferProduct.findUnique({
-    where: { id: offerId },
+  const offer = await prisma.specialOfferProduct.findFirst({
+    where: { id: offerId, ...(includeInactive ? {} : { vehicle: hostingAllowsNewRental }) },
     include: {
       vehicle: {
         include: {
@@ -311,7 +313,7 @@ export async function findPublicSpecialOfferById(prisma: Prisma.TransactionClien
   return findSpecialOfferRecord(prisma, offerId)
 }
 
-export async function findAdminSpecialOfferById(prisma: PrismaClient, offerId: string) {
+export async function findAdminSpecialOfferById(prisma: Prisma.TransactionClient, offerId: string) {
   return findSpecialOfferRecord(prisma, offerId, true)
 }
 
@@ -457,7 +459,7 @@ export async function listPublicSpecialOffers(
       active: true,
       availableEndDate: { gte: getDateString(new Date()) },
       pickupStore: { status: 'active' },
-      vehicle: { status: { notIn: ['offline', 'retired'] } },
+      vehicle: { ...hostingAllowsNewRental, status: { notIn: ['offline', 'retired'] } },
       returnStores: { some: { store: { status: 'active' } } },
       ...(route ? { routeKey: route } : {})
     },

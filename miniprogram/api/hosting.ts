@@ -121,7 +121,10 @@ export type StaticParkingPlan = {
   months: number; packageFee: number; benefits: string[]
 }
 export type StaticParkingApplication = {
-  id: string; plan: StaticParkingPlan; months: number; totalFee: number
+  id: string; updatedAt: string; storeId: string | null; ownerName: string | null
+  contactPhone: string | null; vehicleName: string | null; refundStatus: string
+  plan: StaticParkingPlan; months: number; totalFee: number
+  feeSnapshot?: { packageFee: number; items: { feeId: string; name: string; amountCents: number }[] } | null
   status: string; paymentStatus: string; licensePlate: string | null
   store: { name: string } | null; vehicle: { id: string } | null; endAt: string | null
 }
@@ -150,14 +153,25 @@ export function getStaticParkingRenewalOptions(application: Pick<StaticParkingAp
   ).sort((a, b) => a.months - b.months)
 }
 
+export interface StaticParkingAddon {
+  id: string
+  version: number
+  name: string
+  priceCents: number
+}
+
+export const getStaticParkingAddons = () =>
+  get<{ items: StaticParkingAddon[] }>('/v1/hosting/static-parking/addons').then(response => response.data.items)
+
 export const renewStaticParking = (
   applicationId: string, months: StaticParkingMonths, method: StaticParkingPaymentMethod,
-  confirmedAmount: number, idempotencyKey: string, authCode?: string, paymentPassword?: string
+  confirmedAmount: number, idempotencyKey: string, authCode?: string, paymentPassword?: string,
+  feeSelections: { feeId: string; version: number }[] = []
 ) => request<StaticParkingRenewalResult>({
   url: `/v1/hosting/static-parking/${encodeURIComponent(applicationId)}/renew`,
   method: 'POST',
   header: { 'idempotency-key': idempotencyKey },
-  data: { months, method, confirmedAmount, ...(authCode ? { authCode } : {}), ...(paymentPassword ? { paymentPassword } : {}) }
+  data: { months, method, confirmedAmount, ...(feeSelections.length ? { feeSelections } : {}), ...(authCode ? { authCode } : {}), ...(paymentPassword ? { paymentPassword } : {}) }
 }).then(response => response.data)
 
 export const submitNewCarApplication = (data: NewCarApplicationPayload) => {

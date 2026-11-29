@@ -16,7 +16,7 @@ beforeAll(async () => {
   app = await createApp()
   await prisma.account.create({ data: { id: accountId, phone: accountId, passwordHash: 'unused', paymentPasswordHash: await hashPassword('123456'), nickname: '续费生命周期测试', userType: 'customer', roles: ['customer'], balance: 1000000 } })
   token = app.jwt.sign({ sub: accountId, phone: accountId, userType: 'customer', roles: [] })
-  await prisma.staticParkingPlan.create({ data: { id: planId, code: planId, name: '续费月套餐', parkingType: 'indoor', vehicleType: `test-${key}`, months: 1, packageFee: 10000, benefits: [], active: true } })
+  await prisma.staticParkingPlan.create({ data: { id: planId, code: planId, name: '续费月套餐', parkingType: 'indoor', vehicleType: `test-${key}`, months: 1, packageFee: 99800, benefits: [], active: true } })
 })
 
 afterAll(async () => {
@@ -34,7 +34,7 @@ afterAll(async () => {
 async function application(status: 'APPROVED' | 'ACTIVE', endAt: string) {
   return prisma.staticParkingApplication.create({ data: {
     id: `renew-app-${randomUUID()}`, applicationNo: `R${randomUUID().replace(/-/g, '')}`,
-    accountId, planId, months: 1, totalFee: 10000, status, paymentStatus: 'PAID',
+    accountId, planId, months: 1, totalFee: 99800, status, paymentStatus: 'PAID',
     startAt: new Date('2028-01-01T12:00:00.000Z'), endAt: new Date(endAt)
   } })
 }
@@ -43,18 +43,18 @@ it('extends an active parked application exactly once when balance renewal succe
   const a = await application('ACTIVE', '2028-01-31T12:00:00.000Z')
   const before = (await prisma.account.findUniqueOrThrow({ where: { id: accountId } })).balance
   const headers = auth(token)
-  const request = () => app.inject({ method: 'POST', url: `/api/v1/hosting/static-parking/${a.id}/renew`, headers, payload: { months: 1, confirmedAmount: 10000, method: 'balance', paymentPassword: '123456' } })
+  const request = () => app.inject({ method: 'POST', url: `/api/v1/hosting/static-parking/${a.id}/renew`, headers, payload: { months: 1, confirmedAmount: 99800, method: 'balance', paymentPassword: '123456' } })
   const first = await request()
   expect(first.statusCode, first.body).toBe(200)
   expect((await prisma.staticParkingApplication.findUniqueOrThrow({ where: { id: a.id } })).endAt?.toISOString()).toBe('2028-02-29T12:00:00.000Z')
   expect((await request()).statusCode).toBe(200)
-  expect((await prisma.account.findUniqueOrThrow({ where: { id: accountId } })).balance).toBe(before - 10000)
+  expect((await prisma.account.findUniqueOrThrow({ where: { id: accountId } })).balance).toBe(before - 99800)
   expect(await prisma.staticParkingRenewal.count({ where: { applicationId: a.id } })).toBe(1)
 })
 
 it('does not lose a month when two distinct balance renewals are submitted together', async () => {
   const a = await application('ACTIVE', '2028-01-31T12:00:00.000Z')
-  const results = await Promise.all([auth(token), auth(token)].map(headers => app.inject({ method: 'POST', url: `/api/v1/hosting/static-parking/${a.id}/renew`, headers, payload: { months: 1, confirmedAmount: 10000, method: 'balance', paymentPassword: '123456' } })))
+  const results = await Promise.all([auth(token), auth(token)].map(headers => app.inject({ method: 'POST', url: `/api/v1/hosting/static-parking/${a.id}/renew`, headers, payload: { months: 1, confirmedAmount: 99800, method: 'balance', paymentPassword: '123456' } })))
   expect(results.map(result => result.statusCode)).toEqual([200, 200])
   expect(await prisma.staticParkingRenewal.count({ where: { applicationId: a.id } })).toBe(2)
   expect((await prisma.staticParkingApplication.findUniqueOrThrow({ where: { id: a.id } })).endAt?.toISOString()).toBe('2028-03-29T12:00:00.000Z')
@@ -62,11 +62,11 @@ it('does not lose a month when two distinct balance renewals are submitted toget
 
 it('settles a renewal ordered before intake after the application becomes active, preserving leap-month end', async () => {
   const a = await application('APPROVED', '2028-01-31T12:00:00.000Z')
-  const renewal = await prisma.staticParkingRenewal.create({ data: { applicationId: a.id, months: 1, amount: 10000, status: 'PENDING', idempotencyKey: `renew-callback-${key}` } })
+  const renewal = await prisma.staticParkingRenewal.create({ data: { applicationId: a.id, months: 1, amount: 99800, status: 'PENDING', idempotencyKey: `renew-callback-${key}` } })
   const paymentNo = `BP${randomUUID().replace(/-/g, '')}`
-  await prisma.businessOnlinePayment.create({ data: { paymentNo, businessType: 'static_parking_renewal', businessId: renewal.id, accountId, provider: 'wechat', amount: 10000, status: 'pending', paymentParams: { appId: 'test-app', merchantId: 'test-merchant', payerId: accountId } } })
+  await prisma.businessOnlinePayment.create({ data: { paymentNo, businessType: 'static_parking_renewal', businessId: renewal.id, accountId, provider: 'wechat', amount: 99800, status: 'pending', paymentParams: { appId: 'test-app', merchantId: 'test-merchant', payerId: accountId } } })
   await prisma.staticParkingApplication.update({ where: { id: a.id }, data: { status: 'ACTIVE' } })
-  const notice = { provider: 'wechat' as const, paymentNo, transactionId: `test-transaction-${key}`, amount: 10000, appId: 'test-app', merchantId: 'test-merchant', payerId: accountId, paidAt: new Date('2028-01-20T12:00:00.000Z') }
+  const notice = { provider: 'wechat' as const, paymentNo, transactionId: `test-transaction-${key}`, amount: 99800, appId: 'test-app', merchantId: 'test-merchant', payerId: accountId, paidAt: new Date('2028-01-20T12:00:00.000Z') }
   expect(await settleUnifiedBusinessPayment(notice)).toBe(true)
   expect(await settleUnifiedBusinessPayment(notice)).toBe(true)
   const updated = await prisma.staticParkingApplication.findUniqueOrThrow({ where: { id: a.id } })
