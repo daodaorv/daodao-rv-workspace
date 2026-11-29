@@ -46,6 +46,48 @@ it('微信渠道配置复用版本校验和脱敏响应，撤权后旧凭证无�
     await app.prisma.account.delete({ where: { id: employee.id } })
   }
 })
+it('验证无效客服电话失败后仍未接通，且无法启用渠道', async () => {
+  const auth = headers(admin)
+  const created = await app.inject({
+    method: 'POST',
+    url: adminBase,
+    headers: auth,
+    payload: {
+      channel: 'wechat',
+      appId: randomUUID(),
+      environment: 'test',
+      displayName: '无效客服电话测试',
+      mode: 'phone',
+      hotline: 'invalid-phone'
+    }
+  })
+  expect(created.statusCode, created.body).toBe(200)
+  const { id, version } = created.json().data
+  const response = await app.inject({
+    method: 'POST',
+    url: `${adminBase}/${id}/verify`,
+    headers: auth,
+    payload: { version }
+  })
+  expect(response.statusCode).toBe(400)
+  expect(response.json()).toMatchObject({ message: '请填写有效客服电话' })
+
+  const enable = await app.inject({
+    method: 'POST',
+    url: `${adminBase}/${id}/enable`,
+    headers: auth,
+    payload: { version }
+  })
+  expect(enable.statusCode).toBe(409)
+  const list = await app.inject({ url: adminBase, headers: auth })
+  expect(list.statusCode).toBe(200)
+  expect(list.json().data.items.find((item: { id: string }) => item.id === id)).toMatchObject({
+    verifiedAt: null,
+    enabled: false,
+    version
+  })
+})
+
 it.each(['wechat','alipay','douyin'])('routes %s inbox replies to the originating conversation and records verified receipt', async channel => {
   const payload = {channel, appId:randomUUID(), environment:'test', displayName:'接待联调',mode:'inbox'}
   const create = await app.inject({method:'POST',url:adminBase,headers:headers(admin),payload})

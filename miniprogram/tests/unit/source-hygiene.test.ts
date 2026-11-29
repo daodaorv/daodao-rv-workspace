@@ -296,6 +296,12 @@ test('location store helpers guard nullish collections before sorting', () => {
   assert.match(source, /findNearestStore[\s\S]*sortStoresByDistance\(stores, userLocation\)/)
 })
 
+test('promotion center opens achievements in the business subpackage', () => {
+  const source = readSource('pages/profile-sub/promotion-center.vue')
+
+  assert.match(source, /@click="navigateTo\('\/pages\/business\/share\/achievements'\)"/)
+})
+
 test('share achievements do not request protected data without a login session', () => {
   const source = readSource('composables/useShareAchievement.ts')
 

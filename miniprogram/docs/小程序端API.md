@@ -8,8 +8,13 @@
 | `POST /api/v1/share/record` | 登录后在原生卡片分享动作中提交 `scene`、`businessId` 和 `method=mini_program`。返回服务端签发的记录 ID，作为票据。 |
 | `POST /api/v1/share/link` | 登录后提交 `scene` 和 `businessId`，返回微信签发的 `url`。未开通返回 503。 |
 | `POST /api/v1/share/poster` | 登录后提交业务场景、业务标识、标题和尺寸，后台校验公开资源并生成海报，返回 `posterUrl` 与小程序码地址。 |
-| `POST /api/v1/share/view` | 提交服务端票据 `ticket` 和设备访客标记 `visitor`。有效票据返回 `page`、`scene`、`businessId`，按账号或访客标记去重。已过期或已下架时提示重新选择车辆。 |
+| `POST /api/v1/share/view` | 提交服务端票据 `ticket` 和设备访客标记 `visitor`。有效票据返回 `page`、`scene`、`businessId`，按账号或访客标记去重。分享人以本人账号打开时不写观看日志，也不增加观看数。票据过期或不存在时返回 410「分享链接已失效」。车辆已下架时提示重新选择车辆。 |
 | `POST /api/v1/orders` | 普通租赁订单可附 `shareTicket`。相同车辆、非本人且有效的票据随订单入事务，保存来源并增加创建订单转化。支付及完成仍按各自的订单业务状态统计。 |
+
+## 2026-11-29 邀请绑定与注册奖励
+
+- `POST /api/v1/invite/bind` 使用邀请码绑定当前登录账号。已绑定、邀请码无效或绑定本人均返回 400，错误消息依次为 `invite already bound`、`invite code invalid`、`cannot bind self invite code`。
+- 邀请绑定和通过邀请码完成注册时，有效的「完成注册」奖励规则决定注册奖励入账金额。未匹配有效规则时，邀请关系照常建立，且不创建注册奖励台账。
 
 
 ## 租赁驾驶证 OCR（2026-11-08）

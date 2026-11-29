@@ -90,7 +90,7 @@
             <text class="action-name">生成海报</text>
           </view>
 
-          <view class="action-item" @click="navigateTo('/pages/share/achievements')">
+          <view class="action-item" @click="navigateTo('/pages/business/share/achievements')">
             <view class="action-icon-box" style="background: linear-gradient(135deg, #9C27B0 0%, #BA68C8 100%);">
               <u-icon name="star" size="28" color="#FFFFFF"></u-icon>
             </view>

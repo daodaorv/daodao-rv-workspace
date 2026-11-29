@@ -13,7 +13,6 @@ type RewardSettlementInput = {
   orderId?: string | null
   orderNo?: string | null
   settledAt?: Date
-  fallbackAmount?: number
 }
 
 function isUniqueLedgerConflict(error: unknown) {
@@ -23,27 +22,6 @@ function isUniqueLedgerConflict(error: unknown) {
       'code' in error &&
       (error as { code?: string }).code === 'P2002'
   )
-}
-
-function getFallbackRule(input: RewardSettlementInput): InviteRewardRule {
-  const now = new Date()
-  return {
-    id: `fallback-${input.triggerEvent}`,
-    name: input.triggerEvent === 'register' ? 'Registration invite reward' : 'First-order invite reward',
-    triggerEvent: input.triggerEvent,
-    rewardType: 'cash',
-    rewardAmount: input.fallbackAmount ?? 0,
-    couponId: null,
-    startsAt: null,
-    endsAt: null,
-    audienceType: 'all',
-    channelParams: {},
-    active: true,
-    limitPerInviter: null,
-    sort: 9999,
-    createdAt: now,
-    updatedAt: now
-  }
 }
 
 export async function findActiveInviteRewardRule(
@@ -123,12 +101,11 @@ export async function settleInviteRewardForTrigger(
     return { ledger: existing, created: false }
   }
 
-  const activeRule = await findActiveInviteRewardRule(tx, input.triggerEvent)
-  if (!activeRule && input.fallbackAmount === undefined) {
+  const rule = await findActiveInviteRewardRule(tx, input.triggerEvent)
+  if (!rule) {
     return { ledger: null, created: false }
   }
 
-  const rule = activeRule ?? getFallbackRule(input)
   let riskStatus = await resolveRiskStatus(tx, rule, input)
   let rewardStatus = riskStatus === 'clear' ? 'pending' : 'frozen'
 
@@ -155,7 +132,7 @@ export async function settleInviteRewardForTrigger(
         rewardStatus,
         rewardSource: input.triggerEvent,
         rewardType: rule.rewardType,
-        ruleId: activeRule?.id ?? null,
+        ruleId: rule.id,
         couponId: rule.couponId,
         orderId: input.orderId ?? null,
         orderNo: input.orderNo ?? null,
@@ -192,8 +169,7 @@ export async function settleRegistrationInviteReward(
 ) {
   return settleInviteRewardForTrigger(tx, {
     ...input,
-    triggerEvent: 'register',
-    fallbackAmount: 500
+    triggerEvent: 'register'
   })
 }
 

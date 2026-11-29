@@ -375,12 +375,6 @@ export const routes: RouteRecordRaw[] = [
         meta: { requiresAuth: true, moduleCode: 'content', actionCode: 'content.reception_channels.view', dataScopeType: 'platform' }
       },
       {
-        path: 'customer-service/channels',
-        name: 'reception-channels',
-        component: () => import('@/modules/customer-service/pages/ReceptionChannelsPage.vue'),
-        meta: { requiresAuth: true, moduleCode: 'content', actionCode: 'content.reception_channels.view', dataScopeType: 'platform' }
-      },
-      {
         path: 'customer-service/reception',
         name: 'unified-reception',
         component: () => import('@/modules/customer-service/pages/UnifiedReceptionPage.vue'),

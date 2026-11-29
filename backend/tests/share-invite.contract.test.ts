@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
@@ -7,7 +8,18 @@ let customerToken = ''
 let communityAuthorToken = ''
 let customerAccountId = ''
 let communityAuthorId = ''
-let generatedInviteCode = ''
+const registrationRuleId = 'share-invite-contract-register'
+const registrationRewardCents = 725
+let isolatedDatabaseVerified = false
+
+function bindInvite(token: string, inviteCode: string) {
+  return app.inject({
+    method: 'POST',
+    url: '/api/v1/invite/bind',
+    headers: { authorization: `Bearer ${token}` },
+    payload: { inviteCode }
+  })
+}
 
 async function login(phone: string) {
   const response = await app.inject({
@@ -28,6 +40,16 @@ async function login(phone: string) {
 beforeAll(async () => {
   app = await createApp()
   await app.ready()
+  const identity = await app.inject({
+    method: 'GET',
+    url: '/ready/identity',
+    headers: { 'x-isolated-test-token': process.env.ISOLATED_TEST_TOKEN }
+  })
+  expect(identity.statusCode).toBe(200)
+  const target = new URL(process.env.DATABASE_URL!).pathname.slice(1)
+  expect(target).toMatch(/^daodao_test_run_/)
+  expect(identity.json().data.databaseName).toBe(target)
+  isolatedDatabaseVerified = true
 
   const [customer, communityAuthor] = await Promise.all([
     prisma.account.findUnique({ where: { phone: '13800000000' } }),
@@ -81,6 +103,10 @@ beforeAll(async () => {
 })
 
 afterAll(async () => {
+  if (!isolatedDatabaseVerified) {
+    await app?.close()
+    return
+  }
   await prisma.shareViewLog.deleteMany({
     where: {
       shareFromId: {
@@ -116,6 +142,7 @@ afterAll(async () => {
       inviteRelationUpdatedById: null
     }
   })
+  await prisma.inviteRewardRule.deleteMany({ where: { id: registrationRuleId } })
   await app.close()
 })
 
@@ -148,6 +175,18 @@ describe('share and invite contract', () => {
         conversionCount: 0
       }
     })
+
+    const ticket = shareResponse.json().data.id as string
+    const selfViewResponse = await app.inject({
+      method: 'POST',
+      url: '/api/v1/share/view',
+      headers: { authorization: `Bearer ${customerToken}` },
+      payload: { ticket, visitor: 'test-share-owner' }
+    })
+    expect(selfViewResponse.statusCode).toBe(200)
+    expect(selfViewResponse.json().data).toMatchObject({ scene: 'vehicle', businessId: 'vehicle_001' })
+    expect(await prisma.shareViewLog.count({ where: { shareRecordId: ticket } })).toBe(0)
+    expect(await prisma.shareRecord.findUniqueOrThrow({ where: { id: ticket } })).toMatchObject({ viewCount: 0 })
 
     const viewResponse = await app.inject({
       method: 'POST',
@@ -341,6 +380,29 @@ describe('share and invite contract', () => {
     })
   })
 
+  it('rejects expired share tickets without recording a view', async () => {
+    const record = await prisma.shareRecord.create({
+      data: {
+        id: randomBytes(18).toString('base64url'),
+        accountId: customerAccountId,
+        scene: 'vehicle',
+        method: 'mini_program',
+        businessId: 'vehicle_001',
+        shareTime: new Date(Date.now() - 31 * 24 * 60 * 60 * 1000)
+      }
+    })
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/v1/share/view',
+      headers: { authorization: `Bearer ${communityAuthorToken}` },
+      payload: { ticket: record.id, visitor: 'test-expired-visitor' }
+    })
+    expect(response.statusCode).toBe(410)
+    expect(response.json()).toMatchObject({ message: '分享链接已失效' })
+    expect(await prisma.shareViewLog.count({ where: { shareRecordId: record.id } })).toBe(0)
+    expect(await prisma.shareRecord.findUniqueOrThrow({ where: { id: record.id } })).toMatchObject({ viewCount: 0 })
+  })
+
   it('accepts miniprogram error reports without page-level patches', async () => {
     const response = await app.inject({
       method: 'POST',
@@ -375,6 +437,39 @@ describe('share and invite contract', () => {
     })
   })
 
+  it('binds an invitation without creating a registration reward when no rule is active', async () => {
+    const inviter = await prisma.account.findUniqueOrThrow({ where: { id: customerAccountId } })
+    expect(inviter.inviteCode).toBeTruthy()
+    const activeRules = await prisma.inviteRewardRule.findMany({
+      where: { triggerEvent: 'register', active: true },
+      select: { id: true }
+    })
+    const ruleIds = activeRules.map(({ id }) => id)
+    await prisma.inviteRewardRule.updateMany({ where: { id: { in: ruleIds } }, data: { active: false } })
+
+    try {
+      const response = await bindInvite(communityAuthorToken, inviter.inviteCode!)
+      expect(response.statusCode).toBe(200)
+      expect(response.json()).toMatchObject({ code: 0, data: { conversionCount: 1 } })
+      expect(await prisma.account.findUniqueOrThrow({ where: { id: communityAuthorId } })).toMatchObject({
+        referredById: customerAccountId,
+        inviteRelationStatus: 'active'
+      })
+      expect(await prisma.inviteRewardLedger.count({
+        where: { invitedAccountId: communityAuthorId, rewardSource: 'register' }
+      })).toBe(0)
+    } finally {
+      await prisma.inviteRewardRule.updateMany({ where: { id: { in: ruleIds } }, data: { active: true } })
+      await prisma.account.update({
+        where: { id: communityAuthorId },
+        data: { referredById: null, referredAt: null }
+      })
+      await prisma.shareRecord.deleteMany({
+        where: { accountId: customerAccountId, scene: 'invite', businessId: communityAuthorId }
+      })
+    }
+  })
+
   it('supports invite code generation, binding, and invite stats/records', async () => {
     const generateCodeResponse = await app.inject({
       method: 'POST',
@@ -393,7 +488,7 @@ describe('share and invite contract', () => {
         inviteUrl: expect.stringContaining('/invite/')
       }
     })
-    generatedInviteCode = generateCodePayload.data.inviteCode as string
+    const generatedInviteCode = generateCodePayload.data.inviteCode as string
 
     await prisma.account.update({
       where: { id: communityAuthorId },
@@ -408,16 +503,27 @@ describe('share and invite contract', () => {
     })
     await prisma.inviteRewardLedger.deleteMany({ where: { invitedAccountId: communityAuthorId } })
 
-    const bindResponse = await app.inject({
-      method: 'POST',
-      url: '/api/v1/invite/bind',
-      headers: {
-        authorization: `Bearer ${communityAuthorToken}`
-      },
-      payload: {
-        inviteCode: generatedInviteCode
+    const invalidCode = `W4-INVALID-${randomBytes(8).toString('hex')}`
+    const invalidResponse = await bindInvite(communityAuthorToken, invalidCode)
+    expect(invalidResponse.statusCode).toBe(400)
+    expect(invalidResponse.json()).toMatchObject({ code: 400, message: 'invite code invalid', data: null })
+
+    const selfResponse = await bindInvite(customerToken, generatedInviteCode)
+    expect(selfResponse.statusCode).toBe(400)
+    expect(selfResponse.json()).toMatchObject({ code: 400, message: 'cannot bind self invite code', data: null })
+
+    await prisma.inviteRewardRule.create({
+      data: {
+        id: registrationRuleId,
+        name: '完成注册奖励契约夹具',
+        triggerEvent: 'register',
+        rewardType: 'cash',
+        rewardAmount: registrationRewardCents,
+        active: true,
+        sort: 0
       }
     })
+    const bindResponse = await bindInvite(communityAuthorToken, generatedInviteCode)
 
     expect(bindResponse.statusCode).toBe(200)
     expect(bindResponse.json()).toMatchObject({
@@ -429,6 +535,14 @@ describe('share and invite contract', () => {
         conversionCount: 1
       }
     })
+
+    const duplicateResponse = await bindInvite(communityAuthorToken, generatedInviteCode)
+    expect(duplicateResponse.statusCode).toBe(400)
+    expect(duplicateResponse.json()).toMatchObject({ code: 400, message: 'invite already bound', data: null })
+    expect(await prisma.inviteRewardLedger.findMany({
+      where: { invitedAccountId: communityAuthorId, rewardSource: 'register' },
+      select: { ruleId: true, rewardAmount: true }
+    })).toEqual([{ ruleId: registrationRuleId, rewardAmount: registrationRewardCents }])
 
     const [statsResponse, recordsResponse] = await Promise.all([
       app.inject({
@@ -454,7 +568,7 @@ describe('share and invite contract', () => {
         totalInvites: 1,
         successfulRegistrations: 1,
         completedFirstOrders: 0,
-        totalRewards: 5,
+        totalRewards: registrationRewardCents / 100,
         inviteCode: generatedInviteCode
       }
     })
@@ -469,7 +583,7 @@ describe('share and invite contract', () => {
             username: '房车达人阿舟',
             status: 'registered',
             rewardStatus: 'pending',
-            rewardAmount: 5
+            rewardAmount: registrationRewardCents / 100
           }
         ],
         total: 1,
