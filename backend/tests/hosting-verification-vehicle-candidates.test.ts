@@ -49,7 +49,7 @@ describe('hosting verification vehicle candidates', () => {
         businessForms: { array_contains: ['hosting'] },
         hostingBindings: {
           none: {
-            status: 'active',
+            status: { not: 'terminated' },
             accountId: { not: 'owner-1' }
           }
         }

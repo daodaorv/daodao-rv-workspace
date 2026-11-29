@@ -1,3 +1,4 @@
+import { createBusinessHttpError } from '../lib/http-error.js'
 import { acquireTransactionLock } from '../lib/transaction-lock.js'
 import { customAlphabet } from 'nanoid'
 import type {
@@ -173,10 +174,6 @@ export function toHostingModelDetailPayload(model: HostingVehicleModel) {
       displacement: model.displacement
     },
     hostingInfo: {
-      minMonthlyIncome: centsToYuan(model.minMonthlyIncome),
-      profitShare: model.profitShare,
-      estimatedYearlyIncome: centsToYuan(model.estimatedYearlyIncome),
-      subsidyPolicy: model.subsidyPolicy,
       insurance: model.insurance
     },
     detailedFeatures: toStringArray(model.detailedFeatures)
@@ -325,8 +322,8 @@ export async function createHostingPurchaseApplication(
   }
 ) {
   const [account, model] = await Promise.all([
-    tx.account.findUnique({
-      where: { id: input.accountId },
+    tx.account.findFirst({
+      where: { id: input.accountId, status: 'active', userType: 'customer' },
       select: { id: true }
     }),
     tx.hostingVehicleModel.findFirst({
@@ -338,11 +335,11 @@ export async function createHostingPurchaseApplication(
   ])
 
   if (!account) {
-    throw new Error('account not found')
+    throw createBusinessHttpError(403, '仅有效客户账号可提交购车托管申请')
   }
 
   if (!model) {
-    throw new Error('hosting model not found')
+    throw createBusinessHttpError(404, '车型不存在或已下架')
   }
 
   return tx.hostingPurchaseApplication.create({

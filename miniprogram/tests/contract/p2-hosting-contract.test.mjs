@@ -106,7 +106,7 @@ test('miniprogram P2 hosting contracts stay aligned with backend', async () => {
   const modelDetailPayload = await requestJson(`/v1/hosting/models/${modelId}`)
   assert.equal(modelDetailPayload.data.id, modelId)
   assert.ok(Array.isArray(modelDetailPayload.data.images))
-  assert.equal(typeof modelDetailPayload.data.hostingInfo.minMonthlyIncome, 'number')
+  assert.deepEqual(Object.keys(modelDetailPayload.data.hostingInfo), ['insurance'])
 
   const applicationPayload = await requestJson('/v1/hosting/new-car/apply', {
     method: 'POST',

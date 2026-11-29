@@ -120,7 +120,7 @@ function normalizeOptionalPercent(value: unknown) {
   }
 
   const parsed = Number(normalized)
-  return Number.isInteger(parsed) && parsed >= 0 && parsed <= 100 ? parsed : NaN
+  return parsed === 60 || parsed === 70 ? parsed : NaN
 }
 
 function normalizePositiveInteger(value: unknown, fallback: number) {
@@ -400,7 +400,7 @@ export function buildHostingOwnerCarVerificationCompletionPlan(options: {
     return {
       status: 'invalid',
       reason: 'invalid_revenue_share',
-      message: '车主分成比例必须是 0 到 100 的整数'
+      message: '车主分成比例仅支持 60% 或 70%'
     }
   }
 

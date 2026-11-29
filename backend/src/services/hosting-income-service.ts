@@ -14,7 +14,6 @@ const VEHICLE_STATUS_TEXT: Record<string, { status: string; statusText: string }
 }
 
 const OPEN_LOCKABLE_ORDER_STATUSES = ['pending', 'paid', 'confirmed', 'ready', 'in_use'] as const
-const HOSTING_INCOME_EXCLUDED_ORDER_STATUSES = ['pending_payment', 'cancelled', 'deleted'] as const
 
 type HostingVehicleBindingRecord = Prisma.HostingVehicleBindingGetPayload<{
   include: {
@@ -58,7 +57,7 @@ type HostingIncomeOrderRecord = Prisma.OrderGetPayload<{
   }
 }>
 
-type HostingReadClient = Pick<Prisma.TransactionClient, 'hostingVehicleBinding' | 'order' | 'walletWithdrawal'>
+type HostingReadClient = Pick<Prisma.TransactionClient, 'order' | 'walletWithdrawal' | 'walletTransaction'>
 
 
 function normalizeVehicleStatus(vehicleStatus: string) {
@@ -181,31 +180,6 @@ function isCurrentMonth(value: Date, now: Date) {
   return value.getFullYear() === now.getFullYear() && value.getMonth() === now.getMonth()
 }
 
-function isTodayPendingOrder(order: Pick<HostingIncomeOrderRecord, 'pickupTime' | 'returnTime' | 'status'>, now: Date) {
-  if (!OPEN_LOCKABLE_ORDER_STATUSES.includes(order.status as (typeof OPEN_LOCKABLE_ORDER_STATUSES)[number])) {
-    return false
-  }
-
-  const dayStart = new Date(now)
-  dayStart.setHours(0, 0, 0, 0)
-  const dayEnd = new Date(now)
-  dayEnd.setHours(23, 59, 59, 999)
-
-  return order.pickupTime <= dayEnd && order.returnTime >= dayStart
-}
-
-function toHostingIncomeStatusText(status: string) {
-  if (status === 'completed') {
-    return '已结算'
-  }
-
-  if (OPEN_LOCKABLE_ORDER_STATUSES.includes(status as (typeof OPEN_LOCKABLE_ORDER_STATUSES)[number])) {
-    return '待结算'
-  }
-
-  return '处理中'
-}
-
 function toHostingWithdrawStatusText(status: string) {
   if (status === 'approved') {
     return '已打款'
@@ -218,103 +192,59 @@ function toHostingWithdrawStatusText(status: string) {
   return '审核中'
 }
 
-async function listActiveHostingVehicleIds(
-  tx: HostingReadClient,
-  input: {
-    accountId: string
-    vehicleId?: string
-  }
-) {
-  const bindings = await tx.hostingVehicleBinding.findMany({
-    where: {
-      accountId: input.accountId,
-      status: 'active',
-      ...(input.vehicleId ? { vehicleId: input.vehicleId } : {})
-    },
-    select: {
-      vehicleId: true
-    }
-  })
-
-  return bindings.map((binding) => binding.vehicleId)
-}
-
-function buildHostingIncomeOrderWhere(input: {
-  vehicleIds: string[]
-  startDate?: Date
-  endDate?: Date
-}): Prisma.OrderWhereInput {
-  const conditions: Prisma.OrderWhereInput[] = [
-    {
-      vehicleId: {
-        in: input.vehicleIds
-      }
-    },
-    {
-      status: {
-        notIn: HOSTING_INCOME_EXCLUDED_ORDER_STATUSES as unknown as string[]
-      }
-    },
-  ]
-
-  if (input.startDate) {
-    conditions.push({
-      returnTime: {
-        gte: input.startDate
-      }
-    })
-  }
-
-  if (input.endDate) {
-    conditions.push({
-      pickupTime: {
-        lte: input.endDate
-      }
-    })
-  }
-
-  return {
-    AND: conditions
-  }
+type OwnerIncomeOrder = HostingIncomeOrderRecord & {
+  incomeCents: number
+  postedAt: Date | null
 }
 
 async function listHostingIncomeOrders(
   tx: HostingReadClient,
-  input: {
-    vehicleIds: string[]
-    startDate?: Date
-    endDate?: Date
-  }
-) {
-  if (input.vehicleIds.length === 0) {
-    return [] as HostingIncomeOrderRecord[]
-  }
-
-  return tx.order.findMany({
-    where: buildHostingIncomeOrderWhere(input),
+  input: { accountId: string; vehicleIds?: string[]; startDate?: Date; endDate?: Date }
+): Promise<OwnerIncomeOrder[]> {
+  if (input.vehicleIds?.length === 0) return []
+  const incomePosting = { relatedType: 'hosting_order_income', type: 'INCOME', status: 'success' }
+  const ownerPostings = await tx.walletTransaction.findMany({
+    where: { ...incomePosting, accountId: input.accountId, relatedId: { not: null } },
+    select: { relatedId: true }
+  })
+  const postedOrderIds = ownerPostings.flatMap(row => row.relatedId ? [row.relatedId] : [])
+  const orders = await tx.order.findMany({
+    where: {
+      OR: [
+        { id: { in: postedOrderIds } },
+        { status: { in: ['completed', 'settled'] }, hostingCompletionSnapshot: { ownerAccountId: input.accountId, status: 'eligible' } }
+      ],
+      ...(input.vehicleIds ? { vehicleId: { in: input.vehicleIds } } : {}),
+      ...(input.startDate ? { returnTime: { gte: input.startDate } } : {}),
+      ...(input.endDate ? { pickupTime: { lte: input.endDate } } : {})
+    },
     select: {
-      id: true,
-      orderNo: true,
-      vehicleId: true,
-      totalAmount: true,
-      actualAmount: true,
-    commissionFeeSnapshot: true,
-      pickupTime: true,
-      returnTime: true,
-      status: true,
-      remarks: true,
-      createdAt: true,
-      vehicle: {
-        select: {
-          name: true
-        }
-      }
+      id: true, orderNo: true, vehicleId: true, totalAmount: true, actualAmount: true,
+      commissionFeeSnapshot: true, pickupTime: true, returnTime: true, status: true, remarks: true, createdAt: true,
+      vehicle: { select: { name: true } },
+      hostingCompletionSnapshot: { select: { revenueSharePercent: true, vehicleId: true } }
     },
     orderBy: [{ pickupTime: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }]
   })
+  if (!orders.length) return []
+  const postings = await tx.walletTransaction.findMany({
+    where: { ...incomePosting, relatedId: { in: orders.map(order => order.id) } },
+    select: { relatedId: true, accountId: true, amount: true, createdAt: true },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }]
+  })
+  const posted = new Map(postings.map(row => [row.relatedId, row]))
+  return orders.flatMap(order => {
+    const payment = posted.get(order.id)
+    if (payment && payment.accountId !== input.accountId) return []
+    const snapshot = order.hostingCompletionSnapshot
+    const amount = payment?.amount ?? (snapshot?.vehicleId === order.vehicleId
+      ? calculateHostingOwnerShare(order, snapshot.revenueSharePercent)
+      : null)
+    return amount === null ? [] : [{ ...order, incomeCents: amount, postedAt: payment?.createdAt ?? null }]
+  })
 }
 
-function buildHostingIncomeMetrics(orders: HostingIncomeOrderRecord[]) {
+function buildHostingIncomeMetrics(orders: OwnerIncomeOrder[]) {
   const now = new Date()
   let totalIncome = 0
   let todayPending = 0
@@ -322,10 +252,11 @@ function buildHostingIncomeMetrics(orders: HostingIncomeOrderRecord[]) {
   const vehicleMap = new Map<string, { totalIncome: number; todayIncome: number; monthIncome: number }>()
 
   for (const order of orders) {
-    const netIncome = calculateHostingNetIncome(order)
+    const netIncome = order.incomeCents
+    const pendingToday = !order.postedAt && formatDate(order.returnTime) === formatDate(now)
     totalIncome += netIncome
 
-    if (isTodayPendingOrder(order, now)) {
+    if (pendingToday) {
       todayPending += netIncome
     }
 
@@ -341,7 +272,7 @@ function buildHostingIncomeMetrics(orders: HostingIncomeOrderRecord[]) {
 
     current.totalIncome += netIncome
 
-    if (isTodayPendingOrder(order, now)) {
+    if (pendingToday) {
       current.todayIncome += netIncome
     }
 
@@ -371,6 +302,15 @@ export function calculateHostingNetIncome(order: Pick<HostingIncomeOrderRecord, 
   return Math.max(0, order.actualAmount - excluded)
 }
 
+export function calculateHostingOwnerShare(
+  order: Pick<HostingIncomeOrderRecord, 'actualAmount' | 'commissionFeeSnapshot'>,
+  percent: number | null
+) {
+  return percent !== null && Number.isInteger(percent) && percent >= 0 && percent <= 100
+    ? Math.round(calculateHostingNetIncome(order) * percent / 100)
+    : null
+}
+
 export async function getHostingIncomeSummary(
   tx: HostingReadClient,
   input: {
@@ -378,10 +318,7 @@ export async function getHostingIncomeSummary(
     vehicleId?: string
   }
 ) {
-  const vehicleIds = await listActiveHostingVehicleIds(tx, input)
-  const orders = await listHostingIncomeOrders(tx, {
-    vehicleIds
-  })
+  const orders = await listHostingIncomeOrders(tx, { accountId: input.accountId, vehicleIds: input.vehicleId ? [input.vehicleId] : undefined })
   const metrics = buildHostingIncomeMetrics(orders)
   const walletSummary = await getWalletSummary(input.accountId)
 
@@ -396,11 +333,10 @@ export async function getHostingIncomeSummary(
 
 export async function getHostingVehicleIncomeMap(
   tx: HostingReadClient,
+  accountId: string,
   vehicleIds: string[]
 ) {
-  const orders = await listHostingIncomeOrders(tx, {
-    vehicleIds
-  })
+  const orders = await listHostingIncomeOrders(tx, { accountId, vehicleIds })
   const metrics = buildHostingIncomeMetrics(orders)
 
   return new Map(
@@ -426,12 +362,9 @@ export async function getHostingIncomeDetail(
     pageSize: number
   }
 ) {
-  const vehicleIds = await listActiveHostingVehicleIds(tx, {
-    accountId: input.accountId,
-    vehicleId: input.vehicleId
-  })
   const orders = await listHostingIncomeOrders(tx, {
-    vehicleIds,
+    accountId: input.accountId,
+    vehicleIds: input.vehicleId ? [input.vehicleId] : undefined,
     startDate: input.startDate,
     endDate: input.endDate
   })
@@ -462,11 +395,11 @@ export async function getHostingIncomeDetail(
       vehicleId: order.vehicleId,
       vehicleName: order.vehicle.name,
       orderAmount: centsToYuan(order.totalAmount),
-      amount: centsToYuan(order.actualAmount),
+      amount: centsToYuan(order.incomeCents),
       period: formatDateRange(order.pickupTime, order.returnTime),
-      settleDate: formatDate(order.returnTime),
-      status: order.status,
-      statusText: toHostingIncomeStatusText(order.status)
+      settleDate: formatDate(order.postedAt),
+      status: order.postedAt ? 'completed' : 'pending',
+      statusText: order.postedAt ? '已结算' : '待结算'
     })),
     withdrawRecords: withdrawRecords.map((withdrawal) => ({
       id: withdrawal.id,

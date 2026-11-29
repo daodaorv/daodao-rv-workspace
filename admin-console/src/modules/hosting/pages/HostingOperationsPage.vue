@@ -27,7 +27,7 @@
       </div>
     </section>
 
-    <section v-if="isStaticParking" class="static-pricing"><div><strong>露天停放</strong><span>¥598 / 台·月</span></div><div><strong>室内停放</strong><span>¥998 / 台·月</span></div></section>
+    <section v-if="isStaticParking" class="static-pricing"><div><strong>露天停放</strong><span>以在售套餐为准</span></div><div><strong>室内停放</strong><span>以在售套餐为准</span></div></section>
     <el-alert v-if="errorMessage" type="error" :closable="false" :title="errorMessage" />
 
     <section class="summary-row">
@@ -137,7 +137,7 @@
                 {{ row.incomePayoutPaused ? '恢复收益付款' : '暂停收益付款' }}
               </el-button>
               <el-button
-                v-if="row.status !== 'active'"
+                v-if="row.status === 'paused' || row.status === 'pending'"
                 link
                 type="success"
                 :loading="activeBindingId === `${row.id}:active`"
@@ -295,7 +295,7 @@
         <el-form-item label="签名资产 URL">
           <el-input v-model="form.signatureAssetUrl" />
         </el-form-item>
-        <el-form-item label="分成比例">
+        <el-form-item label="车主分成比例（60% 或 70%）">
           <el-input-number v-model="form.revenueSharePercent" :min="0" :max="100" />
         </el-form-item>
         <el-form-item label="原因">
@@ -441,6 +441,7 @@ const incomeFilters = ref({
 })
 const drawerVisible = ref(false)
 const editingBindingId = ref('')
+const originalSharePercent = ref<number | null | undefined>()
 const activeBindingId = ref('')
 const form = ref<SubmitHostingVehicleBindingParams>({
   status: 'active',
@@ -582,6 +583,7 @@ function handleIncomePageChange(page: number) {
 
 function openCreateDrawer() {
   editingBindingId.value = ''
+  originalSharePercent.value = undefined
   form.value = {
     status: 'active',
     sourceType: 'owner_car',
@@ -592,6 +594,7 @@ function openCreateDrawer() {
 
 function openEditDrawer(binding: HostingVehicleBindingRecord) {
   editingBindingId.value = binding.id
+  originalSharePercent.value = binding.revenueSharePercent
   form.value = {
     id: binding.id,
     accountId: binding.accountId,
@@ -725,6 +728,13 @@ async function submitBinding() {
 
   if (submitPlan.status === 'invalid') {
     errorMessage.value = submitPlan.message
+    return 'invalid'
+  }
+
+  const percent = submitPlan.payload.revenueSharePercent
+  if (percent === originalSharePercent.value) delete submitPlan.payload.revenueSharePercent
+  else if (percent !== undefined && percent !== 60 && percent !== 70) {
+    errorMessage.value = '车主收益分成比例仅支持 60% 或 70%'
     return 'invalid'
   }
 

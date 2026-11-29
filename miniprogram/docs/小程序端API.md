@@ -98,6 +98,13 @@
 
 以上接口要求客户登录，统一成功响应 `code=0`；失败不代表可以绕过库存、订单或支付规则。后端随机临时库 HTTP 闭环已验证列表、详情、收藏切换和库存锁定/释放；微信开发者工具、真实客户登录和真机页面仍需单独验收。
 
+## 托管客户契约（2026-11-29，W3）
+
+- `GET /api/v1/hosting/income` 和 `GET /api/v1/hosting/income/detail` 以本人订单完成快照和成功入账流水为依据。待入账按合同快照比例核算；有成功流水时显示流水金额、入账状态及日期。
+- `GET /api/v1/hosting/models/:id` 中 `hostingInfo` 仅提供 `insurance`。购车托管申请与车型预约只接受当前有效客户，成功响应表示待审核。
+- 静态停放公开套餐和新申请仅接受户外 59800 分、室内 99800 分的在售单月套餐。其他周期沿用已配置独立整价，新申请的金额从服务端套餐冻结。
+- 本人保管记录及进度的 `media[]` 项为 `{assetId,type}`。使用登录态调用 `GET /api/v1/media-assets/:id/content` 读取本人记录附件，响应不提供永久公开地址。
+
 ## 静态停放套餐（2026-09-14）
 
 `GET /api/v1/hosting/static-parking/plans` 返回 `data.plans[]`：`id/name/parkingType/vehicleType/months/packageFee/benefits`。金额单位分，周期 1/3/12 个月。

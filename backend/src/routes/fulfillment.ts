@@ -183,7 +183,7 @@ const assetIntakeSchema = z.object({
   contractSignedAt: z.string().trim().min(1).optional(),
   contractStartDate: z.string().trim().min(1).optional(),
   contractEndDate: z.string().trim().min(1).optional(),
-  revenueSharePercent: z.coerce.number().int().min(0).max(100).optional(),
+  revenueSharePercent: z.coerce.number().refine(percent => percent === 60 || percent === 70, '车主收益分成比例仅支持 60% 或 70%').optional(),
   operationCertificateNo: z.string().trim().max(80).optional(),
   insuranceStatus: z.string().trim().max(120).optional(),
   insuranceExpireAt: z.string().trim().min(1).optional(),

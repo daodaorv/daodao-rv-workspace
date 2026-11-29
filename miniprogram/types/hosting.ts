@@ -254,10 +254,6 @@ export interface HostingModelSpecs {
 }
 
 export interface HostingModelIncomeInfo {
-  minMonthlyIncome: number
-  profitShare: number
-  estimatedYearlyIncome: number
-  subsidyPolicy: string
   insurance: string
 }
 

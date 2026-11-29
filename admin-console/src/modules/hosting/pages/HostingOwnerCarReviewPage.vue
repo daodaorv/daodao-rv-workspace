@@ -235,7 +235,7 @@
             </el-select>
           </el-form-item>
           <el-form-item label="车主分成（%）">
-            <el-input data-testid="owner-car-verification-revenue-share" v-model="verificationDraft.revenueSharePercent" placeholder="选填，0-100" />
+            <el-input data-testid="owner-car-verification-revenue-share" v-model="verificationDraft.revenueSharePercent" placeholder="选填，60 或 70" />
           </el-form-item>
           <el-form-item label="签名凭证资产编号">
             <el-input data-testid="owner-car-verification-signature-asset-id" v-model="verificationDraft.signatureAssetId" placeholder="请输入签名凭证资产编号" />

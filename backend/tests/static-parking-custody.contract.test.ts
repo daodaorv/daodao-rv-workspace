@@ -74,13 +74,31 @@ it('recommends only capable active stores and rejects incomplete location or uns
   expect(list.find(s => s.id === nearId)?.distanceKm).toBe(0)
   expect(list.findIndex(s => s.id === nearId)).toBeLessThan(list.findIndex(s => s.id === farId))
   expect(list.some(s => s.id === offId)).toBe(false)
-  expect((await app.inject({ url: `${api}/stores?parkingType=indoor` })).json().data.some((s: {id:string}) => s.id === nearId)).toBe(false)
+  const indoorStores = async () => (await app.inject({ url: `${api}/stores?parkingType=indoor` })).json().data as { id: string }[]
+  const configure = (token: string, indoor: boolean) => app.inject({
+    method: 'PUT', url: `${pc}/stores/${nearId}`, headers: headers(token),
+    payload: { staticParkingOutdoor: true, staticParkingIndoor: indoor }
+  })
+  expect(await indoorStores()).not.toContainEqual(expect.objectContaining({ id: nearId }))
+  expect((await configure(owner, true)).statusCode).toBe(403)
+  expect((await configure(admin, true)).statusCode).toBe(200)
+  expect(await indoorStores()).toContainEqual(expect.objectContaining({ id: nearId }))
+  expect((await configure(admin, false)).statusCode).toBe(200)
   expect((await app.inject({ url: `${api}/stores?parkingType=outdoor&latitude=31` })).statusCode).toBe(400)
   const delivery = { planId, storeId: offId, ownerName: '车主', contactPhone: '13800000000', licensePlate: '测B12345', vehicleName: '测试房车' }
   expect((await app.inject({ method: 'POST', url: `${api}/apply`, headers: headers(owner), payload: delivery })).statusCode).toBe(400)
   const applied = await app.inject({ method: 'POST', url: `${api}/apply`, headers: headers(owner), payload: { ...delivery, storeId: nearId } })
   expect(applied.statusCode).toBe(200)
   applicationId = applied.json().data.id
+  expect(await prisma.staticParkingVehicle.count({ where: { applicationId } })).toBe(0)
+  const another = await app.inject({ method: 'POST', url: `${api}/apply`, headers: headers(owner), payload: { ...delivery, storeId: nearId } })
+  expect(another.statusCode, another.body).toBe(200)
+  const rejectedId = another.json().data.id
+  const review = (decision: string) => app.inject({ method: 'POST', url: `${pc}/${rejectedId}/review`, headers: headers(admin), payload: { decision } })
+  expect((await review('REJECTED')).statusCode).toBe(200)
+  expect((await review('APPROVED')).statusCode).toBe(409)
+  expect(await prisma.staticParkingApplication.findUnique({ where: { id: rejectedId }, include: { vehicle: true, payments: true } }))
+    .toMatchObject({ status: 'REJECTED', paymentStatus: 'UNPAID', vehicle: null, payments: [] })
 })
 it('enforces assignment, verified media and paid intake without making a rental vehicle', async () => {
   expect((await app.inject({ url: `${ops}/${applicationId}/records`, headers: headers(worker) })).statusCode).toBe(404)
@@ -108,8 +126,18 @@ it('enforces assignment, verified media and paid intake without making a rental 
   expect((await list()).statusCode).toBe(403)
   const intake = { vehicleId: libraryVehicleId, licensePlate: '测B12345', vehicleName: '测试房车', mileage: 123, signerName: '车主', description: '车身无新增损伤，水电及设备正常', mediaIds: ['unknown'] }
   expect((await app.inject({ method: 'POST', url: `${ops}/${applicationId}/intake`, headers: headers(worker), payload: intake })).statusCode).toBe(409)
+  await prisma.staticParkingApplication.update({ where: { id: applicationId }, data: { assigneeId: null } })
   const payment = await app.inject({ method: 'POST', url: `${api}/${applicationId}/pay`, headers: headers(owner), payload: { method: 'balance', paymentPassword: '123456' } })
   expect(payment.statusCode, payment.body).toBe(200)
+  const unassigned = await app.inject({ method: 'POST', url: `${pc}/${applicationId}/intake`, headers: headers(admin), payload: intake })
+  expect(unassigned.statusCode).toBe(409)
+  expect(unassigned.json().message).toContain('分派')
+  await prisma.staticParkingApplication.update({ where: { id: applicationId }, data: { assigneeId: workerId } })
+  await prisma.account.update({ where: { id: workerId }, data: { adminStoreId: farId } })
+  const transferred = await app.inject({ method: 'POST', url: `${pc}/${applicationId}/intake`, headers: headers(admin), payload: intake })
+  expect(transferred.statusCode).toBe(409)
+  expect(transferred.json().message).toContain('调离')
+  await prisma.account.update({ where: { id: workerId }, data: { adminStoreId: nearId } })
   expect((await app.inject({ method: 'POST', url: `${ops}/${applicationId}/intake`, headers: headers(worker), payload: intake })).statusCode).toBe(400)
   expect((await prisma.staticParkingApplication.findUniqueOrThrow({ where: { id: applicationId } })).status).toBe('APPROVED')
   const image = await upload('image/png', Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==', 'base64'))
@@ -118,6 +146,13 @@ it('enforces assignment, verified media and paid intake without making a rental 
   expect(fake.statusCode).toBe(400)
   const prepaidRenewal = await app.inject({ method: 'POST', url: `${api}/${applicationId}/renew`, headers: { ...headers(owner), 'idempotency-key': `before-intake-${key}` }, payload: { months: 3, confirmedAmount: 179400, method: 'balance', paymentPassword: '123456' } })
   expect(prepaidRenewal.statusCode).toBe(200)
+  const submitIntake = () => app.inject({ method: 'POST', url: `${ops}/${applicationId}/intake`, headers: headers(worker), payload: { ...intake, mediaIds: [image.json().data.id] } })
+  await prisma.vehicle.update({ where: { id: libraryVehicleId }, data: { status: 'retired' } })
+  expect((await submitIntake()).statusCode).toBe(409)
+  await prisma.vehicle.update({ where: { id: libraryVehicleId }, data: { status: 'available', businessForms: ['rental'] } })
+  expect((await submitIntake()).statusCode).toBe(409)
+  expect(await prisma.staticParkingVehicle.count({ where: { applicationId } })).toBe(0)
+  await prisma.vehicle.update({ where: { id: libraryVehicleId }, data: { businessForms: [] } })
   const result = await app.inject({ method: 'POST', url: `${ops}/${applicationId}/intake`, headers: headers(worker), payload: { ...intake, mediaIds: [image.json().data.id] } })
   expect(result.statusCode).toBe(200)
   vehicleId = result.json().data.id
@@ -166,7 +201,18 @@ it('shares maintenance evidence only with the owner and appends incident resolut
   const entries = timeline.json().data
   expect(entries.find((r: {id:string}) => r.id === recordId).updates).toHaveLength(2)
   expect(entries.find((r: {kind:string}) => r.kind === 'maintenance').media[0].type).toBe('video')
-  expect(entries.find((r: {kind:string}) => r.kind === 'intake').media[0].type).toBe('image')
+  const image = entries.find((r: {kind:string}) => r.kind === 'intake').media[0]
+  expect(image.type).toBe('image')
+  const photo = `/api/v1/media-assets/${image.assetId}/content`
+  const downloaded = await app.inject({ url: photo, headers: headers(owner) })
+  expect(downloaded.statusCode, downloaded.body).toBe(200)
+  expect(downloaded.headers['cache-control']).toBe('private, no-store')
+  expect(downloaded.headers['content-type']).toContain('image/png')
+  expect((await app.inject({ url: photo, headers: headers(worker) })).statusCode).toBe(403)
+  expect((await app.inject({ url: photo })).statusCode).toBe(401)
+  await prisma.account.update({ where: { id: ownerId }, data: { status: 'disabled' } })
+  expect((await app.inject({ url: photo, headers: headers(owner) })).statusCode).toBe(403)
+  await prisma.account.update({ where: { id: ownerId }, data: { status: 'active' } })
 })
 function upload(mime: string, buffer: Buffer) {
   const boundary = `boundary-${key}`

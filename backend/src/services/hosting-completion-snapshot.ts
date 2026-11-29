@@ -10,6 +10,7 @@ type ContractAtCompletion = {
   revenueSharePercent: number | null
   contractNo: string | null
   updatedAt: Date
+  terminatedAt: Date | null
 }
 
 function contractBoundary(date: Date, end: boolean) {
@@ -30,11 +31,11 @@ export async function captureHostingContractAtCompletion(tx: Prisma.TransactionC
   await tx.$queryRaw`SELECT id FROM Vehicle WHERE id = ${order.vehicleId} FOR UPDATE`
   const bindings = await tx.$queryRaw<ContractAtCompletion[]>`
     SELECT id, accountId, status, contractStatus, contractStartDate, contractEndDate,
-           revenueSharePercent, contractNo, updatedAt
+           revenueSharePercent, contractNo, updatedAt, terminatedAt
     FROM HostingVehicleBinding WHERE vehicleId = ${order.vehicleId} FOR UPDATE
   `
   const capturedAt = new Date()
-  const effective = bindings.filter(binding => binding.status === 'active' && binding.contractStatus === 'active'
+  const effective = bindings.filter(binding => binding.status === 'active' && binding.contractStatus === 'active' && !binding.terminatedAt
     && (!binding.contractStartDate || contractBoundary(binding.contractStartDate, false) <= capturedAt.getTime())
     && (!binding.contractEndDate || contractBoundary(binding.contractEndDate, true) >= capturedAt.getTime()))
   const contract = effective.length === 1 ? effective[0] : null

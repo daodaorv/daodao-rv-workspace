@@ -1,3 +1,4 @@
+import { matchesStaticParkingMediaKey } from '../static-parking-custody.js'
 import { requireFinanceAccess } from '../finance/mobile-access.js'
 import { mobileAftersaleOrderScope } from '../aftersale/mobile-scope.js'
 import { canOperateMobileTask } from '../../services/rental-handoff-scope.js'
@@ -113,6 +114,25 @@ export async function authorizePrivateMediaAssetRead(app: FastifyInstance, reque
 
   const allowed = await Promise.all([
     ...usersReferenceAccess,
+    ...privateReferences.filter((reference: any) =>
+      ['static-parking-record', 'static-parking-record-update'].includes(reference.ownerType)).map((reference: any) => tryCheck(async () => {
+      if (request.user.userType !== 'customer' || reference.field !== 'media' || reference.purpose !== 'evidence') return false
+      const query = { select: { media: true, vehicle: { select: { application: { select: { id: true, accountId: true } } } } } } as const
+      const entry = reference.ownerType === 'static-parking-record'
+        ? await app.prisma.staticParkingRecord.findUnique({ where: { id: reference.ownerId }, ...query })
+        : await app.prisma.staticParkingRecordUpdate.findUnique({
+          where: { id: reference.ownerId }, select: { media: true, record: query }
+        })
+      if (!entry || !containsAsset(entry.media, asset.id)) return false
+      const application = ('record' in entry ? entry.record : entry).vehicle.application
+      if (application.accountId !== request.user.sub || asset.kind !== `static-parking-${application.id}`) return false
+      const customer = await app.prisma.account.findFirst({
+        where: { id: application.accountId, status: 'active', userType: 'customer' }, select: { id: true }
+      })
+      if (!customer) return false
+      const config = await resolveOssConfig(app.prisma)
+      return matchesStaticParkingMediaKey(asset.objectKey, application.id, config.pathPrefix)
+    })),
     ...privateReferences.filter((reference: any) => reference.ownerType === 'order_incident_report').map((reference: any) => tryCheck(async () => {
       const report = await app.prisma.orderIncidentReport.findUnique({
         where: { id: reference.ownerId },

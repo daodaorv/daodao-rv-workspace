@@ -42,10 +42,12 @@ async function audit(tx: Prisma.TransactionClient, request: FastifyRequest, acti
   await tx.adminAuditLog.create({ data: { module: 'hosting', action: `static_parking.${action}`, actorId: request.user.sub, targetType: 'static_parking', targetId, metadata: { source: request.user.userType } } })
 }
 
-async function resolveMedia(tx: Pick<Prisma.TransactionClient, 'fileAsset'>, ids: string[], applicationId: string, authorId: string) {
+async function resolveMedia(tx: Pick<Prisma.TransactionClient, 'fileAsset' | 'systemConfig'>, ids: string[], applicationId: string, authorId: string) {
   const unique = [...new Set(ids)]
+  if (!unique.length) return []
   const assets = await tx.fileAsset.findMany({ where: { id: { in: unique }, kind: `static-parking-${applicationId}`, uploadedBy: authorId, storageProvider: 'oss', objectKey: { not: null } } })
-  if (assets.length !== unique.length) throw createHttpError(400, '附件必须由当前人员上传到本次托管记录')
+  const config = await resolveOssConfig(tx)
+  if (assets.length !== unique.length || assets.some(asset => !matchesStaticParkingMediaKey(asset.objectKey, applicationId, config.pathPrefix))) throw createHttpError(400, '附件必须由当前人员上传到本次托管记录')
   return assets.map(asset => ({ assetId: asset.id, type: asset.mimeType.startsWith('video/') ? 'video' : 'image' }))
 }
 
@@ -204,22 +206,34 @@ async function defineStaffStaticParkingCustody(app: FastifyInstance) {
     const a = await staffApplication(app, request, id)
     const body = z.object({ vehicleId: z.string().trim().min(1), licensePlate: z.string().trim().toUpperCase().min(5).max(15), vehicleName: z.string().trim().min(1).max(80), mileage: z.number().int().min(0).max(10000000), description: text, mediaIds: mediaIds.refine(ids => ids.length > 0, '请上传验车照片或视频'), signerName: z.string().trim().min(1).max(40) }).parse(request.body)
     if (!a.storeId) throw createHttpError(409, '缺少交付门店')
+    if (!a.assigneeId) throw createHttpError(409, '请先分派验车人员')
     if (a.store?.status !== 'active' || !((a.parkingType || a.plan.parkingType) === 'indoor' ? a.store.staticParkingIndoor : a.store.staticParkingOutdoor)) throw createHttpError(409, '交付门店当前不能提供该场地服务，请联系管理人员')
     if (a.vehicle) throw createHttpError(409, '车辆已经入场')
     if (a.licensePlate && a.licensePlate !== body.licensePlate) throw createHttpError(409, '车牌与申请不一致，请核实申请资料')
     return success(await app.prisma.$transaction(async tx => {
       // Conditional transition serializes PC/mobile intake; uniqueness protects duplicate parked assets.
-      const claimed = await tx.staticParkingApplication.updateMany({ where: { id, status: 'APPROVED', paymentStatus: 'PAID', storeId: a.storeId, assigneeId: a.assigneeId }, data: { status: 'ACTIVE' } })
+      const claimed = await tx.staticParkingApplication.updateMany({
+        where: { id, status: 'APPROVED', paymentStatus: 'PAID', storeId: a.storeId, assigneeId: a.assigneeId, updatedAt: a.updatedAt },
+        data: { status: 'ACTIVE' }
+      })
       if (!claimed.count) throw createHttpError(409, '需审核通过并支付后才能验车入场，或任务已变更')
+      const parkingType = a.parkingType || a.plan.parkingType
+      const [store] = await tx.$queryRaw<Array<{ id: string }>>`SELECT id FROM Store WHERE id = ${a.storeId} AND status = 'active' AND IF(${parkingType} = 'indoor', staticParkingIndoor, staticParkingOutdoor) FOR UPDATE`
+      if (!store) throw createHttpError(409, '交付门店当前不能提供该场地服务，请联系管理人员')
+      const [worker] = await tx.$queryRaw<Array<{ id: string }>>`SELECT id FROM Account WHERE id = ${a.assigneeId} AND status = 'active' AND userType = 'mobile_admin' AND (adminStoreId = ${a.storeId} OR adminStoreId IS NULL) FOR UPDATE`
+      if (!worker) throw createHttpError(409, '受派验车人员已停用或已调离交付门店，请重新分派')
       const startAt = new Date()
       const prepaidRenewals = await tx.staticParkingRenewal.findMany({ where: { applicationId: id, status: 'PAID' }, select: { months: true }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] })
       const endAt = addStaticParkingPeriods(startAt, [a.months, ...prepaidRenewals.map(renewal => renewal.months)])
       await tx.staticParkingApplication.update({ where: { id }, data: { startAt, endAt } })
       const media = await resolveMedia(tx, body.mediaIds, id, request.user.sub)
-      const libraryVehicle = await tx.vehicle.findUnique({ where: { id: body.vehicleId } })
-      if (!libraryVehicle) throw createHttpError(409, '请先在车辆库完成入库，再选择车辆验收入场')
+      const [libraryVehicle] = await tx.$queryRaw<Array<{
+        id: string; name: string; storeId: string; licensePlate: string | null; status: string; businessForms: Prisma.JsonValue
+      }>>`SELECT id, name, storeId, licensePlate, status, businessForms FROM Vehicle WHERE id = ${body.vehicleId} FOR UPDATE`
+      if (!libraryVehicle || libraryVehicle.status === 'retired') throw createHttpError(409, '请先在车辆库完成入库，再选择车辆验收入场')
       if (libraryVehicle.storeId !== a.storeId || libraryVehicle.licensePlate !== body.licensePlate) throw createHttpError(409, '车辆库中的门店或车牌与交付资料不一致')
       const uses = Array.isArray(libraryVehicle.businessForms) ? libraryVehicle.businessForms.filter((v): v is string => typeof v === 'string') : []
+      if (uses.includes('rental')) throw createHttpError(409, '已开放租赁运营的车辆不能验收入场')
       await tx.vehicle.update({ where: { id: libraryVehicle.id }, data: { businessForms: [...new Set([...uses, 'static_hosting'])] } })
       const vehicle = await tx.staticParkingVehicle.create({ data: { libraryVehicleId: libraryVehicle.id, applicationId: id, licensePlate: body.licensePlate, vehicleName: libraryVehicle.name, mileage: body.mileage, inspectorId: request.user.sub } })
       const record = await tx.staticParkingRecord.create({ data: { vehicleId: vehicle.id, kind: 'intake', category: 'inspection', description: `${body.description}\n交车确认人：${body.signerName}`, occurredAt: startAt, media, authorId: request.user.sub } })

@@ -1,7 +1,8 @@
+import { sellableStaticParkingPlan } from '../../lib/static-parking-pricing.js'
 import { acquireTransactionLock } from '../../lib/transaction-lock.js'
 import { createBusinessHttpError } from '../../lib/http-error.js'
 import { addStaticParkingMonths } from '../../lib/static-parking-months.js'
-import type { FastifyInstance } from 'fastify'
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { z } from 'zod'
 import { prisma } from '../../lib/prisma.js'
 import { success } from '../../lib/response.js'
@@ -93,12 +94,13 @@ function sendError(reply: { status: (code: number) => { send: (payload: unknown)
   })
 }
 
-function mapPurchaseErrorStatus(message: string) {
-  if (message === 'account not found' || message === 'hosting model not found') {
-    return 404
+function respondToPurchaseError(request: FastifyRequest, reply: FastifyReply, error: unknown) {
+  if (error instanceof z.ZodError) return sendError(reply, 400, '请核对购车托管申请资料')
+  if (error instanceof Error && 'statusCode' in error && (error.statusCode === 403 || error.statusCode === 404)) {
+    return sendError(reply, error.statusCode, error.message)
   }
-
-  return 400
+  request.log.error({ type: error instanceof Error ? error.name : 'unknown' }, 'hosting purchase application failed')
+  return sendError(reply, 500, '暂时无法提交申请，请稍后重试')
 }
 
 function mapOwnerCarErrorStatus(message: string) {
@@ -168,13 +170,13 @@ export async function registerHostingRoutes(app: FastifyInstance) {
     serviceType: 'static_parking',
     title: '房车静态停放托管',
     description: '车主只停不运营，含24h监控、月度清洁、电瓶养护、水电补给、会员权益',
-    plans: await app.prisma.staticParkingPlan.findMany({ where: { active: true, packageFee: { gt: 0 } }, orderBy: [{ vehicleType: 'asc' }, { months: 'asc' }] }),
+    plans: await app.prisma.staticParkingPlan.findMany({ where: sellableStaticParkingPlan, orderBy: [{ vehicleType: 'asc' }, { months: 'asc' }] }),
     benefits: ['24h监控', '月度清洁', '电瓶养护', '水电补给', '会员权益']
   }))
 
   app.post('/v1/hosting/static-parking/apply', { preHandler: [app.authenticate] }, async (request, reply) => {
     const body = z.object({ planId: z.string().min(1), storeId: z.string().min(1), ownerName: z.string().trim().min(1).max(40), contactPhone: phoneSchema, licensePlate: z.string().trim().toUpperCase().min(5).max(15), vehicleName: z.string().trim().min(1).max(80) }).parse(request.body)
-    const plan = await app.prisma.staticParkingPlan.findFirst({ where: { id: body.planId, active: true, packageFee: { gt: 0 } } }); if (!plan) return sendError(reply,404,'套餐不存在或已下架')
+    const plan = await app.prisma.staticParkingPlan.findFirst({ where: { id: body.planId, ...sellableStaticParkingPlan } }); if (!plan) return sendError(reply,404,'套餐不存在或已下架')
     const store = await app.prisma.store.findFirst({ where: { id: body.storeId, status: 'active', ...(plan.parkingType === 'indoor' ? { staticParkingIndoor: true } : { staticParkingOutdoor: true }) } })
     if (!store) return sendError(reply, 400, '所选门店暂不提供该场地静态托管服务')
     const a = await app.prisma.staticParkingApplication.create({ data: { id: crypto.randomUUID(), applicationNo:`SP-${crypto.randomUUID()}`, accountId:request.user.sub, planId:plan.id, months:plan.months, totalFee:plan.packageFee, storeId: store.id, ownerName: body.ownerName, contactPhone: body.contactPhone, licensePlate: body.licensePlate, vehicleName: body.vehicleName, parkingType: plan.parkingType } })
@@ -337,6 +339,7 @@ export async function registerHostingRoutes(app: FastifyInstance) {
     })
     const incomeMap = await getHostingVehicleIncomeMap(
       app.prisma,
+      request.user.sub,
       bindings.map((binding) => binding.vehicleId)
     )
 
@@ -409,7 +412,7 @@ export async function registerHostingRoutes(app: FastifyInstance) {
       listHostingVehicleBlockedRanges(app.prisma, binding.vehicleId),
       hasActiveHostingReservation(app.prisma, binding.vehicleId)
     ])
-    const incomeMap = await getHostingVehicleIncomeMap(app.prisma, [binding.vehicleId])
+    const incomeMap = await getHostingVehicleIncomeMap(app.prisma, request.user.sub, [binding.vehicleId])
     const income = incomeMap.get(binding.vehicleId)
 
     return success(
@@ -513,8 +516,7 @@ export async function registerHostingRoutes(app: FastifyInstance) {
         remark: body.remark
       })
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'failed to submit purchase application'
-      return sendError(reply, mapPurchaseErrorStatus(message), message)
+      return respondToPurchaseError(request, reply, error)
     }
   })
 
@@ -531,8 +533,7 @@ export async function registerHostingRoutes(app: FastifyInstance) {
         remark: body.remark
       })
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'failed to submit model booking'
-      return sendError(reply, mapPurchaseErrorStatus(message), message)
+      return respondToPurchaseError(request, reply, error)
     }
   })
 

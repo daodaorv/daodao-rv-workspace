@@ -150,7 +150,7 @@ export async function listHostingVerificationVehicleCandidates(
       businessForms: { array_contains: ['hosting'] },
       hostingBindings: {
         none: {
-          status: 'active',
+          status: { not: 'terminated' },
           accountId: { not: application.accountId }
         }
       }
@@ -535,20 +535,26 @@ export async function syncHostingAssetIntake(
     throw createServiceError(400, 'contractEndDate must be after contractStartDate')
   }
 
-  const existingVehicle = await tx.vehicle.findUnique({ where: { id: assetIntake.vehicleId } })
-  if (!existingVehicle) throw createServiceError(409, '所选车辆不在车辆库中，请先录入车辆并勾选托管业务形态')
-  await tx.$queryRaw`SELECT id FROM \`Vehicle\` WHERE id = ${existingVehicle.id} FOR UPDATE`
-  const currentVehicle = await tx.vehicle.findUniqueOrThrow({ where: { id: existingVehicle.id } })
+  const [currentVehicle] = await tx.$queryRaw<Array<{
+    id: string; storeId: string; licensePlate: string | null; status: string; businessForms: Prisma.JsonValue
+  }>>`SELECT id, storeId, licensePlate, status, businessForms FROM Vehicle WHERE id = ${assetIntake.vehicleId} FOR UPDATE`
+  if (!currentVehicle) throw createServiceError(409, '所选车辆不在车辆库中，请先录入车辆并勾选托管业务形态')
   if (currentVehicle.storeId !== application.storeId) throw createServiceError(409, '车辆属于其他门店，请先完成车辆调拨')
   if (currentVehicle.licensePlate !== assetIntake.licensePlate) throw createServiceError(409, '车牌与车辆库不一致，请先核对车辆资料')
   if (currentVehicle.status === 'retired') throw createServiceError(409, '已退役车辆不能办理托管入场')
   if (!Array.isArray(currentVehicle.businessForms) || !currentVehicle.businessForms.includes('hosting')) {
     throw createServiceError(409, '请先在车辆库为该车辆勾选托管业务形态')
   }
-  const otherOwner = await tx.hostingVehicleBinding.findFirst({ where: {
-    vehicleId: currentVehicle.id, status: 'active', accountId: { not: application.accountId }
-  } })
-  if (otherOwner) throw createServiceError(409, '该车辆已有其他车主的有效托管绑定，请先核对归属')
+  const bindings = await tx.$queryRaw<Array<{
+    accountId: string; status: string; contractStatus: string; terminatedAt: Date | null
+  }>>`SELECT accountId, status, contractStatus, terminatedAt FROM HostingVehicleBinding WHERE vehicleId = ${currentVehicle.id} FOR UPDATE`
+  if (bindings.some(binding => binding.accountId !== application.accountId && binding.status !== 'terminated')) {
+    throw createServiceError(409, '该车辆已有其他车主未终止的托管绑定，请先核对归属')
+  }
+  const previousBinding = bindings.find(binding => binding.accountId === application.accountId)
+  if (previousBinding?.status === 'terminated' || previousBinding?.contractStatus === 'terminated' || previousBinding?.terminatedAt) {
+    throw createServiceError(409, '该车辆的原托管已终止，请先核对重新签约方式')
+  }
   const vehicle = await tx.vehicle.update({
     where: { id: currentVehicle.id },
     data: {

@@ -74,14 +74,14 @@
   </section>
 </template>
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import type { UploadFile } from 'element-plus'
 import VehicleLibrarySelect from '@/modules/vehicles/components/VehicleLibrarySelect.vue'
 import type { AdminVehicleRecord } from '@/api/types/vehicles'
 const intakeVehicleId = ref('')
 function chooseIntakeVehicle(vehicle: AdminVehicleRecord | undefined) { intake.value.vehicleId = vehicle?.id || ''; intake.value.licensePlate = vehicle?.licensePlate || ''; intake.value.vehicleName = vehicle?.name || '' }
 import StaticParkingPackages from './StaticParkingPackages.vue'
-import { parkingRead, parkingWrite, uploadParkingMedia, type ParkingApplication, type ParkingMedia, type ParkingRecord, type ParkingStore } from '@/api/static-parking'
+import { downloadParkingMedia, parkingRead, parkingWrite, uploadParkingMedia, type ParkingApplication, type ParkingMedia, type ParkingRecord, type ParkingStoredMedia, type ParkingStoredRecord, type ParkingStore } from '@/api/static-parking'
 
 const tab=ref('vehicles'), loading=ref(false), busy=ref(false), uploading=ref(false), error=ref(''), dialogError=ref('')
 const rows=ref<ParkingApplication[]>([]), stores=ref<ParkingStore[]>([]), assignees=ref<{id:string;nickname:string;adminStoreId:string|null}[]>([])
@@ -105,7 +105,51 @@ function open(a:ParkingApplication,m:string){selected.value=a;mode.value=m;media
 function openIntake(a:ParkingApplication){intakeVehicleId.value='';open(a,'intake');intake.value={vehicleId:'',licensePlate:a.licensePlate||'',vehicleName:a.vehicleName||'',mileage:0,signerName:a.ownerName||'',description:''}}
 function openAssign(a:ParkingApplication){open(a,'assign');assigneeId.value=a.assigneeId||''}
 function openDelivery(a:ParkingApplication){open(a,'delivery');delivery.value={storeId:a.storeId||'',ownerName:a.ownerName||'',contactPhone:a.contactPhone||'',licensePlate:a.licensePlate||'',vehicleName:a.vehicleName||''}}
-async function openRecords(a:ParkingApplication){open(a,'records');records.value=[];record.value={kind:'maintenance',category:'cleaning',occurredAt:new Date(),description:''};try{records.value=await parkingRead<ParkingRecord[]>(`/${a.id}/records`)}catch(e){dialogError.value=e instanceof Error?e.message:'记录加载失败'}}
+const recordUrls = new Set<string>()
+let recordLoad = 0
+function clearRecordPreviews() {
+  recordLoad += 1
+  for (const url of recordUrls) URL.revokeObjectURL(url)
+  recordUrls.clear()
+}
+watch(dialog, open => { if (!open) clearRecordPreviews() })
+onUnmounted(clearRecordPreviews)
+
+async function loadRecordMedia(applicationId: string, items: ParkingStoredMedia[], loadId: number) {
+  const result: ParkingMedia[] = []
+  for (const item of items) {
+    if (!item.assetId || loadId !== recordLoad) continue
+    try {
+      const blob = await downloadParkingMedia(applicationId, item.assetId)
+      if (loadId !== recordLoad) break
+      const url = URL.createObjectURL(blob)
+      recordUrls.add(url)
+      result.push({ id: item.assetId, type: item.type, url })
+    } catch {
+      if (loadId === recordLoad) dialogError.value = '部分服务记录附件暂时无法读取'
+    }
+  }
+  return result
+}
+async function openRecords(a: ParkingApplication) {
+  clearRecordPreviews()
+  const loadId = recordLoad
+  open(a, 'records')
+  records.value = []
+  record.value = { kind: 'maintenance', category: 'cleaning', occurredAt: new Date(), description: '' }
+  try {
+    const stored = await parkingRead<ParkingStoredRecord[]>(`/${a.id}/records`)
+    const next: ParkingRecord[] = []
+    for (const row of stored) {
+      const updates: ParkingRecord['updates'] = []
+      for (const update of row.updates) updates.push({ ...update, media: await loadRecordMedia(a.id, update.media, loadId) })
+      next.push({ ...row, updates, media: await loadRecordMedia(a.id, row.media, loadId) })
+    }
+    if (loadId === recordLoad) records.value = next
+  } catch {
+    if (loadId === recordLoad) dialogError.value = '记录加载失败'
+  }
+}
 function openResolve(r:ParkingRecord){activeRecord.value=r.id;mode.value='resolve';media.value=[];resolution.value={status:'processing',description:''}}
 function saveStore(s:ParkingStore){void run(()=>parkingWrite(`/stores/${s.id}`,{staticParkingIndoor:s.staticParkingIndoor,staticParkingOutdoor:s.staticParkingOutdoor},'PUT'),false)}
 function review(a:ParkingApplication,decision:string){void run(()=>parkingWrite(`/${a.id}/review`,{decision}),false)}

@@ -2,7 +2,7 @@
   <view class="old-car-hosting">
     <view class="info-banner">
       <text class="banner-title">自有车托管，让闲置房车为您赚钱</text>
-      <text class="banner-desc">车主70%分成 · 平台统保 · 淡季补贴</text>
+      <text class="banner-desc">按实际订单和签约方案分成 · 两种维保方案</text>
     </view>
 
     <view class="process-section">

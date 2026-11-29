@@ -300,7 +300,7 @@ async function seedHostingIncomeFixtures() {
     actualAmount: 120_000
   })
 
-  await createHostingIncomeOrder({
+  const eligible = await createHostingIncomeOrder({
     orderNo: `HOST${suffix}B`,
     status: 'completed',
     pickupTime: historicalPickup,
@@ -319,11 +319,14 @@ async function seedHostingIncomeFixtures() {
     remarks: `hosting-owner-order:${suffix}`
   })
 
-  return {
-    totalIncome: 2_200,
-    todayPending: 1_200,
-    monthEstimate: 2_200
-  }
+  const binding = await prisma.hostingVehicleBinding.findUniqueOrThrow({
+    where: { accountId_vehicleId: { accountId: customerAccountId, vehicleId: eligible.vehicleId } }
+  })
+  await prisma.hostingOrderCompletionSnapshot.create({ data: {
+    orderId: eligible.id, capturedAt: now, status: 'eligible', vehicleId: eligible.vehicleId,
+    bindingId: binding.id, ownerAccountId: customerAccountId, revenueSharePercent: 60
+  } })
+  return { totalIncome: 480, todayPending: 0, monthEstimate: 480 }
 }
 
 beforeAll(async () => {
@@ -412,6 +415,7 @@ describe('hosting contract', () => {
     })
 
     expect(detailResponse.statusCode).toBe(200)
+    expect(Object.keys(detailResponse.json().data.hostingInfo)).toEqual(['insurance'])
     expect(detailResponse.json()).toMatchObject({
       code: 0,
       message: 'success',
@@ -437,6 +441,22 @@ describe('hosting contract', () => {
 
     expect(modelsResponse.statusCode).toBe(200)
     const modelId = modelsResponse.json().data[0].id as string
+
+    const applicationCount = await prisma.hostingPurchaseApplication.count({ where: { modelId } })
+    const staffApply = await app.inject({ method: 'POST', url: '/api/v1/hosting/new-car/apply',
+      headers: { authorization: `Bearer ${adminToken}` }, payload: { modelId, name: '员工申请', phone: '13800000000' } })
+    expect(staffApply.statusCode).toBe(403)
+    await prisma.account.update({ where: { id: customerAccountId }, data: { status: 'disabled' } })
+    try {
+      for (const path of ['/new-car/apply', '/models/booking']) {
+        const disabled = await app.inject({ method: 'POST', url: `/api/v1/hosting${path}`,
+          headers: { authorization: `Bearer ${accessToken}` }, payload: { modelId, name: '停用客户申请', phone: '13800000000' } })
+        expect(disabled.statusCode).toBe(403)
+      }
+    } finally {
+      await prisma.account.update({ where: { id: customerAccountId }, data: { status: 'active' } })
+    }
+    expect(await prisma.hostingPurchaseApplication.count({ where: { modelId } })).toBe(applicationCount)
 
     const applyResponse = await app.inject({
       method: 'POST',
@@ -628,6 +648,13 @@ describe('hosting contract', () => {
         reviewRemark: rejectedRemark
       }
     })
+
+    const reverse = await app.inject({ method: 'POST',
+      url: `/api/admin/v1/hosting/purchase-applications/${bookingResponse.json().data.id}/review`,
+      headers: { authorization: `Bearer ${adminToken}` }, payload: { action: 'approve', remark: approvedRemark } })
+    expect(reverse.statusCode).toBe(409)
+    expect(await prisma.hostingPurchaseApplication.findUnique({ where: { id: bookingResponse.json().data.id } }))
+      .toMatchObject({ status: 'rejected', reviewRemark: rejectedRemark })
 
     const rejectedListResponse = await app.inject({
       method: 'GET',
@@ -973,6 +1000,7 @@ describe('hosting contract', () => {
     expect((await readCandidates(accessToken)).statusCode).toBe(403)
     const unrelatedCandidateReaderToken = app.jwt.sign({ sub: 'unrelated-mobile-admin', phone: '13700009998', userType: 'mobile_admin', roles: [] })
     expect((await readCandidates(unrelatedCandidateReaderToken)).statusCode).toBe(404)
+    expect((await rejectIntake({ revenueSharePercent: 65 })).statusCode).toBe(400)
     expect((await rejectIntake({ vehicleId: '' })).statusCode).toBe(400)
     expect((await rejectIntake({ vehicleId: 'vehicle_missing_hosting' })).statusCode).toBe(409)
     await prisma.vehicle.update({ where: { id: masterVehicleId }, data: { storeId: 'store_sh_001' } })
@@ -1005,7 +1033,7 @@ describe('hosting contract', () => {
           contractSignedAt: '2026-05-09T10:00:00.000Z',
           contractStartDate: '2026-05-10',
           contractEndDate: '2029-05-09',
-          revenueSharePercent: 65,
+          revenueSharePercent: 60,
           insuranceStatus: 'valid',
           operationCertificateNo: 'OP-HOC-09'
         },
@@ -1104,7 +1132,7 @@ describe('hosting contract', () => {
       contractNo,
       contractFileUrl: null,
       signatureAssetUrl: null,
-      revenueSharePercent: 65
+      revenueSharePercent: 60
     })
 
     const verifiedListResponse = await app.inject({
@@ -1305,8 +1333,8 @@ describe('hosting contract', () => {
             orderNo: expect.stringMatching(/^HOST/),
             vehicleId: 'vehicle_001',
             vehicleName: expect.any(String),
-            orderAmount: expect.any(Number),
-            amount: expect.any(Number),
+            orderAmount: 800,
+            amount: 480,
             status: expect.any(String),
             statusText: expect.any(String)
           })
@@ -1323,7 +1351,7 @@ describe('hosting contract', () => {
         pagination: {
           current: 1,
           pageSize: 20,
-          total: 3,
+          total: 1,
           pages: 1
         }
       }

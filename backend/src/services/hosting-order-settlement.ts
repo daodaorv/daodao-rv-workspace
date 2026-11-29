@@ -1,6 +1,6 @@
 import type { Prisma } from '@prisma/client'
 import { createBusinessHttpError } from '../lib/http-error.js'
-import { calculateHostingNetIncome } from './hosting-income-service.js'
+import { calculateHostingNetIncome, calculateHostingOwnerShare } from './hosting-income-service.js'
 import { centsToYuan } from './hosting-service.js'
 
 type Client = Prisma.TransactionClient
@@ -22,13 +22,14 @@ export async function hostingOrderSettlementBasis(tx: Client, orderId: string, l
   const owner = snapshot?.ownerAccountId && await tx.account.findUnique({ where: { id: snapshot.ownerAccountId }, select: { nickname: true } })
   const feeBase = calculateHostingNetIncome(order)
   const percent = snapshot?.revenueSharePercent ?? null
-  const amount = snapshot?.status === 'eligible' && percent !== null && Number.isInteger(percent) && percent >= 0 && percent <= 100 ? Math.round(feeBase * percent / 100) : null
+  const amount = snapshot?.status === 'eligible' ? calculateHostingOwnerShare(order, percent) : null
   const blockers: string[] = []
   if (!['completed','settled'].includes(order.status)) blockers.push('订单尚未完成结算')
   else if (!snapshot) blockers.push('缺少订单完成时的托管合同快照，不能按当前合同入账')
   else if (snapshot.status !== 'eligible' || !bindingId || !owner || amount == null || snapshot.vehicleId !== order.vehicleId) blockers.push('订单完成时没有可核实的唯一有效合同、车主或分成比例')
   if (bindingId && !binding) blockers.push('原托管关系不存在，无法核验付款状态')
   const completedBeforeTermination = Boolean(binding?.terminatedAt && snapshot?.capturedAt && snapshot.capturedAt.getTime() <= binding.terminatedAt.getTime())
+  if (binding?.terminatedAt && !completedBeforeTermination) blockers.push('订单完成时间晚于托管终止时间')
   if (binding && binding.incomePayoutPaused && !completedBeforeTermination) blockers.push('托管收益付款已暂停')
   if (feeBase <= 0) blockers.push('订单没有可参加分成的费用')
   else if (amount === 0) blockers.push('合同分成金额为零，无需入账')
