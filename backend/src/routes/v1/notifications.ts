@@ -1,7 +1,10 @@
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
+import { rentalReturnSmsTypes } from '../../services/rental-return-sms-service.js'
 import { success } from '../../lib/response.js'
 import { buildPagination, createHttpError, toIsoString } from '../admin-helpers.js'
+
+const visibleType = { notIn: [...rentalReturnSmsTypes] }
 
 const paginationQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
@@ -49,7 +52,7 @@ export async function registerNotificationRoutes(app: FastifyInstance) {
     const skip = (query.page - 1) * query.limit
     const where = {
       recipientAccountId: request.user.sub,
-      ...(query.type ? { type: query.type } : {})
+      type: { ...visibleType, ...(query.type ? { equals: query.type } : {}) }
     }
 
     const [total, notifications] = await Promise.all([
@@ -77,7 +80,8 @@ export async function registerNotificationRoutes(app: FastifyInstance) {
     const existing = await app.prisma.notificationMessage.findFirst({
       where: {
         id,
-        recipientAccountId: request.user.sub
+        recipientAccountId: request.user.sub,
+        type: visibleType
       }
     })
 
@@ -99,7 +103,8 @@ export async function registerNotificationRoutes(app: FastifyInstance) {
     const unreadCount = await app.prisma.notificationMessage.count({
       where: {
         recipientAccountId: request.user.sub,
-        readAt: null
+        readAt: null,
+        type: visibleType
       }
     })
 

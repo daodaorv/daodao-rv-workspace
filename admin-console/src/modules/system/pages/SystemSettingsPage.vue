@@ -347,6 +347,24 @@
               <el-form-item label="取车提醒模板 ID">
                 <el-input v-model="notificationConfig.smsTemplatePickupReminder" placeholder="请输入取车提醒短信模板 ID" />
               </el-form-item>
+              <el-form-item label="支付成功模板 ID">
+                <el-input v-model="notificationConfig.smsTemplatePaymentSuccess" placeholder="请输入支付成功短信模板 ID" />
+              </el-form-item>
+              <el-form-item label="退款进度模板 ID">
+                <el-input v-model="notificationConfig.smsTemplateRefundProgress" placeholder="请输入退款进度短信模板 ID" />
+              </el-form-item>
+              <el-form-item label="还车提醒模板 ID">
+                <el-input v-model="notificationConfig.smsTemplateReturnReminder" placeholder="请输入还车提醒短信模板 ID" />
+              </el-form-item>
+              <el-form-item label="还车通知提醒模板 ID">
+                <el-input v-model="notificationConfig.smsTemplateReturnNoticeReminder" placeholder="请输入还车通知提醒短信模板 ID" />
+              </el-form-item>
+              <el-form-item label="退款成功模板 ID">
+                <el-input v-model="notificationConfig.smsTemplateRefundSuccess" placeholder="请输入退款成功短信模板 ID" />
+              </el-form-item>
+              <el-form-item label="退款失败模板 ID">
+                <el-input v-model="notificationConfig.smsTemplateRefundFailed" placeholder="请输入退款失败短信模板 ID" />
+              </el-form-item>
             </div>
           </section>
 

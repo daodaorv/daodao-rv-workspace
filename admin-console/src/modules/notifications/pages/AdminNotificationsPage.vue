@@ -84,6 +84,7 @@
             <el-option label="全部状态" value="all" />
             <el-option label="已发送" value="sent" />
             <el-option label="失败" value="failed" />
+            <el-option label="已跳过" value="skipped" />
           </el-select>
           <el-button @click="handleMessageFilter">查询记录</el-button>
         </section>
@@ -102,11 +103,11 @@
             </template>
           </el-table-column>
           <el-table-column label="类型" min-width="120">
-            <template #default="{ row }">{{ row.type === 'rental_incident_agreement_overdue' ? '异常协议逾期' : row.type }}</template>
+            <template #default="{ row }">{{ messageTypeLabels[row.type] || row.type }}</template>
           </el-table-column>
           <el-table-column label="状态" min-width="100">
             <template #default="{ row }">
-              <el-tag :type="row.status === 'sent' ? 'success' : 'danger'">{{ row.status || '--' }}</el-tag>
+              <el-tag :type="row.status === 'sent' ? 'success' : 'danger'">{{ row.status === 'skipped' ? '已跳过' : (row.status || '--') }}</el-tag>
             </template>
           </el-table-column>
           <el-table-column label="失败/重试" min-width="180">
@@ -315,6 +316,12 @@ import {
   normalizeAdminNotificationTemplatePreviewPayload,
   normalizeAdminNotificationTemplateListPayload
 } from '../notifications-page-logic'
+
+const messageTypeLabels: Record<string, string> = {
+  rental_incident_agreement_overdue: '异常协议逾期',
+  rental_return_reminder: '还车提醒',
+  rental_return_notice_reminder: '还车通知提醒'
+}
 
 const fallbackPagination = {
   current: 1,

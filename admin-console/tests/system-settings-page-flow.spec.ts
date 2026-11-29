@@ -157,6 +157,16 @@ describe('system settings page flow', () => {
   })
 
   it('keeps existing settings save normalization intact', () => {
+    const smsTemplates = {
+      smsTemplateOrderCreated: 'SMS_ORDER_CREATED',
+      smsTemplatePickupReminder: 'SMS_PICKUP_REMINDER',
+      smsTemplatePaymentSuccess: 'SMS_PAYMENT_SUCCESS',
+      smsTemplateRefundProgress: 'SMS_REFUND_PROGRESS',
+      smsTemplateReturnReminder: 'SMS_RETURN_REMINDER',
+      smsTemplateReturnNoticeReminder: 'SMS_RETURN_NOTICE_REMINDER',
+      smsTemplateRefundSuccess: 'SMS_REFUND_SUCCESS',
+      smsTemplateRefundFailed: 'SMS_REFUND_FAILED'
+    }
     const normalized = normalizeSystemSettingsPayload({
       settings: [
         {
@@ -197,8 +207,7 @@ describe('system settings page flow', () => {
           smsApiEndpoint: ' https://sms.daodao.example/send ',
           smsSignName: ' 叨叨房车 ',
           smsCallbackUrl: ' https://api.daodao.example/sms/callback ',
-          smsTemplateOrderCreated: ' SMS_ORDER_CREATED ',
-          smsTemplatePickupReminder: ' SMS_PICKUP_REMINDER ',
+          ...Object.fromEntries(Object.entries(smsTemplates).map(([field, value]) => [field, ` ${value} `])),
           wechatSubscribeEnabled: true,
           wechatSubscribeAppId: ' wx-prod-app ',
           wechatSubscribeTemplateOrderStatus: ' SUB_ORDER_STATUS ',
@@ -218,8 +227,7 @@ describe('system settings page flow', () => {
       smsApiEndpoint: 'https://sms.daodao.example/send',
       smsSignName: '叨叨房车',
       smsCallbackUrl: 'https://api.daodao.example/sms/callback',
-      smsTemplateOrderCreated: 'SMS_ORDER_CREATED',
-      smsTemplatePickupReminder: 'SMS_PICKUP_REMINDER',
+      ...smsTemplates,
       wechatSubscribeEnabled: true,
       wechatSubscribeAppId: 'wx-prod-app',
       wechatSubscribeTemplateOrderStatus: 'SUB_ORDER_STATUS',
@@ -250,6 +258,7 @@ describe('system settings page flow', () => {
       status: 'ready',
       payload: {
         category: 'notification',
+        config: smsTemplates,
         reason: '更新通知渠道配置'
       }
     })

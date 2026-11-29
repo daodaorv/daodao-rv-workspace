@@ -81,6 +81,8 @@ const notificationSettingsSchema = z.object({
   smsTemplatePickupReminder: z.string().trim().max(120).default(''),
   smsTemplatePaymentSuccess: z.string().trim().max(120).default(''),
   smsTemplateRefundProgress: z.string().trim().max(120).default(''),
+  smsTemplateReturnReminder: z.string().trim().max(120).default(''),
+  smsTemplateReturnNoticeReminder: z.string().trim().max(120).default(''),
   smsTemplateRefundSuccess: z.string().trim().max(120).default(''),
   smsTemplateRefundFailed: z.string().trim().max(120).default(''),
   wechatSubscribeEnabled: z.boolean().default(false),
