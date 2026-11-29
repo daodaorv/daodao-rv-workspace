@@ -164,3 +164,25 @@ it('一条综合策略管理多个城市，编辑适用范围立即更新规则'
   expect(after.map(rule => rule.cityId)).toEqual(['330100'])
   expect((await prisma.vehicleRentalPriceRule.findUniqueOrThrow({ where: { id: group.id }, include: { targets: true } })).targets).toHaveLength(1)
 })
+
+
+it('rejects a concurrent calendar marker edit based on an older timestamp', async () => {
+  const headers = { authorization: `Bearer ${adminToken}` }
+  const base = '/api/admin/v1/vehicle-price-strategy/markers'
+  const payload = { startDate: '2031-02-01', endDate: '2031-02-05', name: '初始标记', note: null }
+  const created = await app.inject({ method: 'POST', url: base, headers, payload })
+  expect(created.statusCode, created.body).toBe(200)
+  const { id, updatedAt } = created.json().data
+  const url = `${base}/${id}`
+  const updates = await Promise.all(['甲', '乙'].map(name => app.inject({
+    method: 'PUT', url, headers, payload: { ...payload, name, expectedUpdatedAt: updatedAt }
+  })))
+  expect(updates.map(result => result.statusCode).sort()).toEqual([200, 409])
+  const winner = updates.find(result => result.statusCode === 200)!
+  const listed = await app.inject({ method: 'GET', url: base, headers })
+  expect(listed.json().data.items).toContainEqual(expect.objectContaining({
+    id, name: winner.json().data.name, updatedAt: winner.json().data.updatedAt
+  }))
+  const removed = await app.inject({ method: 'DELETE', url, headers })
+  expect(removed.statusCode, removed.body).toBe(200)
+})

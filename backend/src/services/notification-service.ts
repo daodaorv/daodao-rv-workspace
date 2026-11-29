@@ -235,9 +235,11 @@ async function sendAliyunSms(prisma: PrismaClient, message: Pick<NotificationMes
   if (!response.ok || body.Code !== 'OK') throw new Error(`阿里云短信发送失败：${body.Code ?? response.status} ${body.Message ?? ''}`.trim())
 }
 
-export async function sendPaymentPasswordResetSms(prisma: PrismaClient, phone: string, code: string) {
-  const template = requireValue(process.env.ALIYUN_SMS_PAYMENT_PASSWORD_RESET_TEMPLATE, '支付密码重置短信模板 CODE')
-  await sendAliyunSms(prisma, { type: 'payment-password-reset', recipientAccountId: null }, {
+export async function sendVerificationCodeSms(prisma: PrismaClient, phone: string, code: string, type: string) {
+  const template = type === 'payment-password-reset'
+    ? requireValue(process.env.ALIYUN_SMS_PAYMENT_PASSWORD_RESET_TEMPLATE, '支付密码重置短信模板 CODE')
+    : requireValue(process.env.ALIYUN_SMS_VERIFICATION_TEMPLATE, '账号验证码短信模板 CODE')
+  await sendAliyunSms(prisma, { type, recipientAccountId: null }, {
     phone, smsTemplateCode: template, smsTemplateParam: { code }
   })
 }

@@ -2,7 +2,7 @@
   <view class="new-car-hosting">
     <view class="banner">
       <text class="title">购车托管</text>
-      <text class="desc">保底3500元/月 + 超额70%分成</text>
+      <text class="desc">收益按实际订单和签约分成方案结算</text>
     </view>
 
     <!-- 热门车型 -->

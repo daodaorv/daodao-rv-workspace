@@ -294,18 +294,12 @@ export async function registerHostingRoutes(app: FastifyInstance) {
         return sendError(reply, 409, error instanceof Error ? error.message : '静态停放渠道退款申请失败')
       }
     }
-    const refund = await app.prisma.$transaction(async (tx) => {
-      const existing = await tx.staticParkingRefund.findUnique({ where: { idempotencyKey } })
-      if (existing) return existing
-      const application = await tx.staticParkingApplication.findFirst({ where: { id, accountId: req.user.sub }, include: { payments: true, refunds: true } })
-      if (!application) throw createBusinessHttpError(404, '申请不存在')
-      if (application.paymentStatus !== 'PAID') throw createBusinessHttpError(409, '申请尚未支付，不可退款')
-      const paid = application.payments.filter((p) => p.status === 'PAID').reduce((sum, p) => sum + p.amount, 0)
-      const refunded = application.refunds.filter((r) => ['PENDING', 'APPROVED', 'COMPLETED'].includes(r.status)).reduce((sum, r) => sum + r.amount, 0)
-      if (body.amount > paid - refunded) throw createBusinessHttpError(409, '退款金额超过可退余额')
-      return tx.staticParkingRefund.create({ data: { applicationId: application.id, amount: body.amount, reason: body.reason, idempotencyKey } })
-    }, { isolationLevel: 'Serializable' })
-    return success(refund)
+    const application = await app.prisma.staticParkingApplication.findFirst({
+      where: { id, accountId: req.user.sub }, select: { paymentStatus: true }
+    })
+    if (!application) return sendError(reply, 404, '申请不存在')
+    if (application.paymentStatus !== 'PAID') return sendError(reply, 409, '申请尚未支付，不可退款')
+    return sendError(reply, 409, '当前退款需先核对原支付记录，请联系客服')
   })
   app.get('/v1/hosting/income', { preHandler: [app.authenticate] }, async (request) => {
     const payload = await getHostingIncomeSummary(app.prisma, {

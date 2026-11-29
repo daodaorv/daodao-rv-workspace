@@ -154,7 +154,7 @@ function display(r) {
     description: r.description || r.reason || r.customer?.nickname || r.inviter?.nickname || '',
     displayAmount: r.rewardAmount ?? r.amount ?? (r.recoverableAmountCents ?? 0) / 100,
     state: financeState(status),
-    canReverse: ['RECHARGE', 'RECHARGE_ADMIN'].includes(r.source) && r.status === 'success',
+    canReverse: r.source === 'RECHARGE_ADMIN' && r.status === 'success',
     refunds: r.refunds?.map((f) => ({
       ...f,
       state: financeState(f.status),

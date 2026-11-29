@@ -27,7 +27,7 @@ const base = '/ops/v1/vehicle-price-strategy/markers'
 const rows = ref([]), draft = ref(null), loaded = ref(false), busy = ref(false), error = ref('')
 function edit(row) {
   error.value = ''
-  draft.value = { id: row?.id, name: row?.name || '', note: row?.note || '', startDate: row?.startDate || '', endDate: row?.endDate || '' }
+  draft.value = { id: row?.id, updatedAt: row?.updatedAt, name: row?.name || '', note: row?.note || '', startDate: row?.startDate || '', endDate: row?.endDate || '' }
 }
 async function refresh() {
   const result = await request(base)
@@ -46,10 +46,14 @@ async function run(operation) {
 }
 function load() { return run(refresh) }
 function save() {
-  const { id, name, startDate, endDate, note } = draft.value
+  const { id, updatedAt, name, startDate, endDate, note } = draft.value
   if (!name.trim() || !startDate || !endDate || startDate > endDate) { error.value = '请填写标记名称和有效的起止日期'; return }
   return run(async () => {
-    await request(id ? `${base}/${encodeURIComponent(id)}` : base, { method: id ? 'PUT' : 'POST', data: { name: name.trim(), startDate, endDate, note: note.trim() } })
+    const data = { name: name.trim(), startDate, endDate, note: note.trim() }
+    await request(id ? `${base}/${encodeURIComponent(id)}` : base, {
+      method: id ? 'PUT' : 'POST',
+      data: id ? { ...data, expectedUpdatedAt: updatedAt } : data
+    })
     draft.value = null
     await refresh()
   })

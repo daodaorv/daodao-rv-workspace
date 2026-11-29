@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { hashPassword, verifyPassword } from '../../lib/auth.js'
 import { success } from '../../lib/response.js'
 import {
+  type AccountWithLicense,
   createCustomerAccount,
   findAccountByInviteCode,
   findAccountByPhone,
@@ -16,19 +17,19 @@ import { alipayConfig } from '../../services/online-payment-gateway.js'
 import { getSystemSettingPayload } from '../../services/system-settings-service.js'
 import { prisma } from '../../lib/prisma.js'
 import { resetPaymentPassword, setPaymentPassword } from '../../services/payment-password-service.js'
-import { sendPaymentPasswordResetSms } from '../../services/notification-service.js'
+import { sendVerificationCodeSms } from '../../services/notification-service.js'
 
 const inviteAlphabet = customAlphabet('ABCDEFGHJKLMNPQRSTUVWXYZ23456789', 8)
 
 const sendCodeSchema = z.object({
-  phone: z.string().min(11),
-  type: z.string().optional()
+  phone: z.string().regex(/^1[3-9]\d{9}$/, '请输入有效的手机号'),
+  type: z.enum(['login', 'register', 'bind', 'reset_password', 'reset-password', 'payment-password-reset']).default('login')
 })
 
 const registerSchema = z.object({
   phone: z.string().min(11),
   code: z.string().min(4),
-  password: z.string().min(6).default('Passw0rd!'),
+  password: z.string().min(6).optional(),
   nickname: z.string().optional(),
   inviteCode: z.string().trim().min(4).max(32).optional()
 })
@@ -128,12 +129,8 @@ async function platformIdentityLogin(app: FastifyInstance, channel: 'wechat' | '
 
 type VerificationChallenge = { hash: string; expiresAt: number; attempts: number }
 const verificationChallenges = new Map<string, VerificationChallenge>()
-function issueVerificationCode(phone: string, type: string) {
-  const normalizedType = type === 'reset_password' ? 'reset-password' : type
-  const code = String(randomInt(100000, 1000000))
-  verificationChallenges.set(`${phone}:${normalizedType}`, { hash: createHash('sha256').update(code).digest('hex'), expiresAt: Date.now() + 300000, attempts: 0 })
-  return { codeId: randomUUID(), code }
-}
+const sendingVerificationCodes = new Set<string>()
+
 function consumeVerificationCode(phone: string, code: string, type: string) {
   const key = `${phone}:${type}`, challenge = verificationChallenges.get(key)
   if (!challenge || challenge.expiresAt <= Date.now()) { verificationChallenges.delete(key); return false }
@@ -145,14 +142,12 @@ function consumeVerificationCode(phone: string, code: string, type: string) {
 
 async function issueSession(
   app: FastifyInstance,
-  phone: string,
+  account: AccountWithLicense,
   refreshTokenTtlDays: number,
   isNewUser = false
 ) {
-  const account = await findAccountByPhone(phone)
-
-  if (!account) {
-    return null
+  if (account.status !== 'active') {
+    throw Object.assign(new Error('账号尚未通过审核或已停用'), { statusCode: 403 })
   }
 
   const roles = account.roles as Array<{ id: number; code: string; name: string; type: string }>
@@ -182,21 +177,42 @@ async function generateUniqueInviteCode() {
   throw new Error('invite code generation failed')
 }
 
+async function updateBoundPhone(app: FastifyInstance, accountId: string, phone: string) {
+  try {
+    await app.prisma.$transaction(async (tx) => {
+      await tx.account.update({ where: { id: accountId }, data: { phone } })
+      await tx.customerIdentity.updateMany({ where: { accountId }, data: { phone } })
+    })
+  } catch (error) {
+    if (error && typeof error === 'object' && 'code' in error && error.code === 'P2002') {
+      throw Object.assign(new Error('该手机号已绑定其他账号'), { statusCode: 409 })
+    }
+    throw error
+  }
+}
+
 export async function registerAuthRoutes(app: FastifyInstance, options: { refreshTokenTtlDays: number }) {
   app.post('/v1/auth/send-code', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (request) => {
     const body = sendCodeSchema.parse(request.body)
-    const challenge = issueVerificationCode(body.phone, body.type ?? 'login')
-    if (body.type === 'payment-password-reset' && process.env.NODE_ENV !== 'test') {
-      const key = `${body.phone}:${body.type}`
-      const issued = verificationChallenges.get(key)
-      try {
-        await sendPaymentPasswordResetSms(app.prisma, body.phone, challenge.code)
-      } catch {
-        if (verificationChallenges.get(key) === issued) verificationChallenges.delete(key)
-        throw Object.assign(new Error('支付密码重置短信发送失败，请稍后重试'), { statusCode: 503 })
-      }
+    const type = body.type === 'reset_password' ? 'reset-password' : body.type
+    const key = `${body.phone}:${type}`
+    const code = String(randomInt(100000, 1000000))
+    if (sendingVerificationCodes.has(body.phone)) {
+      throw Object.assign(new Error('短信正在发送，请稍后重试'), { statusCode: 429 })
     }
-    return success({ codeId: challenge.codeId, expireIn: 300, success: true, ...(process.env.NODE_ENV === 'test' ? { code: challenge.code } : {}) })
+    sendingVerificationCodes.add(body.phone)
+    verificationChallenges.delete(key)
+    try {
+      if (process.env.NODE_ENV !== 'test') {
+        await sendVerificationCodeSms(app.prisma, body.phone, code, type)
+      }
+      verificationChallenges.set(key, { hash: createHash('sha256').update(code).digest('hex'), expiresAt: Date.now() + 300000, attempts: 0 })
+    } catch {
+      throw Object.assign(new Error('验证码短信发送失败，请稍后重试'), { statusCode: 503 })
+    } finally {
+      sendingVerificationCodes.delete(body.phone)
+    }
+    return success({ codeId: randomUUID(), expireIn: 300, success: true, ...(process.env.NODE_ENV === 'test' ? { code } : {}) })
   })
 
   app.post('/v1/auth/register', async (request, reply) => {
@@ -206,40 +222,47 @@ export async function registerAuthRoutes(app: FastifyInstance, options: { refres
     }
     const existing = await findAccountByPhone(body.phone)
     if (existing) {
-      return reply.status(400).send({ code: 400, message: 'phone already registered', data: null })
+      return reply.status(400).send({ code: 400, message: '该手机号已注册', data: null })
     }
 
     let referrerId: string | undefined
     if (body.inviteCode) {
       const referrer = await findAccountByInviteCode(body.inviteCode)
       if (!referrer) {
-        return reply.status(400).send({ code: 400, message: 'invite code invalid', data: null })
+        return reply.status(400).send({ code: 400, message: '邀请码无效', data: null })
       }
       referrerId = referrer.id
     }
 
     const inviteCode = await generateUniqueInviteCode()
     const now = new Date()
-    const createdAccount = await createCustomerAccount({
-      phone: body.phone,
-      passwordHash: await hashPassword(body.password),
-      nickname: body.nickname ?? `user-${body.phone.slice(-4)}`,
-      inviteCode,
-      referredById: referrerId,
-      referredAt: referrerId ? now : undefined
-    })
-
-    if (referrerId) {
-      await app.prisma.$transaction((tx) =>
-        settleRegistrationInviteReward(tx, {
-          inviterAccountId: referrerId,
-          invitedAccountId: createdAccount.id,
-          settledAt: now
-        })
-      )
+    const passwordHash = await hashPassword(body.password ?? randomUUID())
+    try {
+      const createdAccount = await app.prisma.$transaction(async (tx) => {
+        const account = await createCustomerAccount({
+          phone: body.phone,
+          passwordHash,
+          nickname: body.nickname ?? `用户${body.phone.slice(-4)}`,
+          inviteCode,
+          referredById: referrerId,
+          referredAt: referrerId ? now : undefined
+        }, tx)
+        if (referrerId) {
+          await settleRegistrationInviteReward(tx, {
+            inviterAccountId: referrerId,
+            invitedAccountId: account.id,
+            settledAt: now
+          })
+        }
+        return account
+      })
+      return issueSession(app, createdAccount, options.refreshTokenTtlDays, true)
+    } catch (error) {
+      if (error && typeof error === 'object' && 'code' in error && error.code === 'P2002' && await findAccountByPhone(body.phone)) {
+        return reply.status(400).send({ code: 400, message: '该手机号已注册', data: null })
+      }
+      throw error
     }
-
-    return issueSession(app, body.phone, options.refreshTokenTtlDays, true)
   })
 
   app.post('/v1/auth/login', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (request, reply) => {
@@ -251,13 +274,13 @@ export async function registerAuthRoutes(app: FastifyInstance, options: { refres
     const account = await findAccountByPhone(body.phone)
 
     if (!account || !(await verifyPassword(body.password, account.passwordHash))) {
-      return reply.status(401).send({ code: 401, message: 'phone or password invalid', data: null })
+      return reply.status(401).send({ code: 401, message: '手机号或密码错误', data: null })
     }
     if (account.status !== 'active') {
       return reply.status(403).send({ code: 403, message: '账号尚未通过审核或已停用', data: null })
     }
 
-    return issueSession(app, body.phone, options.refreshTokenTtlDays)
+    return issueSession(app, account, options.refreshTokenTtlDays)
   })
 
   app.post('/v1/auth/login-with-code', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (request, reply) => {
@@ -268,10 +291,10 @@ export async function registerAuthRoutes(app: FastifyInstance, options: { refres
     const account = await findAccountByPhone(body.phone)
 
     if (!account) {
-      return reply.status(404).send({ code: 404, message: 'account not found', data: null })
+      return reply.status(404).send({ code: 404, message: '账号不存在', data: null })
     }
 
-    return issueSession(app, body.phone, options.refreshTokenTtlDays)
+    return issueSession(app, account, options.refreshTokenTtlDays)
   })
 
   app.post('/v1/auth/reset-password', async (request, reply) => {
@@ -282,7 +305,7 @@ export async function registerAuthRoutes(app: FastifyInstance, options: { refres
     const account = await findAccountByPhone(body.phone)
 
     if (!account) {
-      return reply.status(404).send({ code: 404, message: 'account not found', data: null })
+      return reply.status(404).send({ code: 404, message: '账号不存在', data: null })
     }
 
     await app.prisma.account.update({
@@ -357,12 +380,7 @@ export async function registerAuthRoutes(app: FastifyInstance, options: { refres
     const { response: phoneResponse, payload: phonePayload } = phoneUpstream
     if (!phoneResponse.ok || phonePayload.errcode || !phonePayload.phone_info?.phoneNumber) return reply.status(502).send({ code: 502, message: phonePayload.errmsg || '微信手机号授权失败，请重试', data: null })
     const phone = phonePayload.phone_info.phoneNumber
-    const existingPhone = await app.prisma.account.findUnique({ where: { phone }, select: { id: true } })
-    if (existingPhone && existingPhone.id !== request.user.sub) return reply.status(409).send({ code: 409, message: '该手机号已绑定其他账号', data: null })
-    await app.prisma.$transaction(async (tx) => {
-      await tx.account.update({ where: { id: request.user.sub }, data: { phone } })
-      await tx.customerIdentity.updateMany({ where: { accountId: request.user.sub }, data: { phone } })
-    })
+    await updateBoundPhone(app, request.user.sub, phone)
     return success({ phone })
   })
 
@@ -400,22 +418,22 @@ export async function registerAuthRoutes(app: FastifyInstance, options: { refres
       return reply.status(503).send({ code: 503, message: '平台账号登录尚未开通，请使用手机号登录', data: null })
     }
     platformLoginSchema.parse(request.body)
-    const response = await issueSession(app, '13800000000', options.refreshTokenTtlDays)
-    if (!response) {
-      return reply.status(404).send({ code: 404, message: 'default account missing', data: null })
+    const account = await findAccountByPhone('13800000000')
+    if (!account) {
+      return reply.status(404).send({ code: 404, message: '默认账号不存在', data: null })
     }
-    return response
+    return issueSession(app, account, options.refreshTokenTtlDays)
   })
 
-  app.post('/v1/auth/username-login', async (request, reply) => {
+  app.post('/v1/auth/username-login', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (request, reply) => {
     const body = usernameLoginSchema.parse(request.body)
     const account = await findAccountByPhone(body.username)
 
     if (!account || !(await verifyPassword(body.password, account.passwordHash))) {
-      return reply.status(401).send({ code: 401, message: 'username or password invalid', data: null })
+      return reply.status(401).send({ code: 401, message: '账号或密码错误', data: null })
     }
 
-    return issueSession(app, body.username, options.refreshTokenTtlDays)
+    return issueSession(app, account, options.refreshTokenTtlDays)
   })
 
   app.post('/v1/auth/refresh-token', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (request, reply) => {
@@ -423,7 +441,7 @@ export async function registerAuthRoutes(app: FastifyInstance, options: { refres
     const session = await rotateSession(app, body.refreshToken, options.refreshTokenTtlDays)
 
     if (!session) {
-      return reply.status(401).send({ code: 401, message: 'refresh token invalid', data: null })
+      return reply.status(401).send({ code: 401, message: '会话已失效，请重新登录', data: null })
     }
 
     return success(session)
@@ -434,12 +452,7 @@ export async function registerAuthRoutes(app: FastifyInstance, options: { refres
     if (!consumeVerificationCode(body.phone, body.code ?? '', 'bind')) {
       return reply.status(400).send({ code: 400, message: '验证码无效或已过期', data: null })
     }
-    const existing = await app.prisma.account.findUnique({ where: { phone: body.phone } })
-    if (existing && existing.id !== request.user.sub) {
-      return reply.status(409).send({ code: 409, message: '该手机号已绑定其他账号', data: null })
-    }
-    await app.prisma.account.update({ where: { id: request.user.sub }, data: { phone: body.phone } })
-    await app.prisma.customerIdentity.updateMany({ where: { accountId: request.user.sub }, data: { phone: body.phone } })
+    await updateBoundPhone(app, request.user.sub, body.phone)
     return success({ success: true, phone: body.phone })
   })
 

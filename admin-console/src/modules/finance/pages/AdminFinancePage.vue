@@ -208,7 +208,7 @@
           </el-table-column>
           <el-table-column prop="description" label="说明" min-width="240" />
           <el-table-column label="操作" fixed="right" min-width="100">
-            <template #default="{ row }"><el-button v-if="canRunFinanceAction('finance.wallet.adjust') && ['RECHARGE','RECHARGE_ADMIN'].includes(row.source) && row.status === 'success'" link type="warning" @click="reverseWalletTransaction(row)">冲正</el-button></template>
+            <template #default="{ row }"><el-button v-if="canRunFinanceAction('finance.wallet.adjust') && row.source === 'RECHARGE_ADMIN' && row.status === 'success'" link type="warning" @click="reverseWalletTransaction(row)">冲正</el-button></template>
           </el-table-column>
           <el-table-column label="用户" min-width="150">
             <template #default="{ row }">{{ getRecordText(row.account, 'phone') }}</template>

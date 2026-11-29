@@ -122,7 +122,7 @@
       <template #footer><el-button @click="ruleDialog = false">取消</el-button><el-button type="primary" :loading="saving" @click="submitRule">保存</el-button></template>
     </el-dialog>
 
-    <el-dialog v-model="markerDialog" :title="editingMarkerId ? '编辑特定日期' : '添加特定日期'" width="500px">
+    <el-dialog v-model="markerDialog" :title="editingMarker ? '编辑特定日期' : '添加特定日期'" width="500px">
       <el-form label-position="top"><el-form-item label="日期范围（单日请选择相同起止日期）"><el-date-picker v-model="markerDateRange" value-format="YYYY-MM-DD" type="daterange" start-placeholder="开始日期" end-placeholder="结束日期" /></el-form-item><el-form-item label="名称"><el-input v-model="markerForm.name" maxlength="100" /></el-form-item><el-form-item label="说明"><el-input v-model="markerForm.note" type="textarea" maxlength="500" /></el-form-item></el-form>
       <template #footer><el-button @click="markerDialog = false">取消</el-button><el-button type="primary" :loading="saving" @click="submitMarker">保存</el-button></template>
     </el-dialog>
@@ -168,7 +168,7 @@ const holidaySyncing = ref(false)
 const holidayRanges = computed(() => groupHolidayDays(holidayDays.value))
 const markers = ref<PriceMarker[]>([])
 const markerDialog = ref(false)
-const editingMarkerId = ref('')
+const editingMarker = ref<PriceMarker>()
 const markerDateRange = ref<[string, string] | null>(null)
 const markerForm = reactive({ name: '', note: '' })
 const previewInput = reactive({ vehicleId: '', startDate: '', endDate: '' })
@@ -446,7 +446,7 @@ async function removeRuleTarget(rule: VehiclePriceRule, target: PriceRuleTarget)
 }
 
 function startMarker(marker?: PriceMarker) {
-  editingMarkerId.value = marker?.id || ''
+  editingMarker.value = marker
   markerDateRange.value = marker ? [marker.startDate, marker.endDate] : null
   Object.assign(markerForm, { name: marker?.name || '', note: marker?.note || '' })
   markerDialog.value = true
@@ -456,7 +456,7 @@ async function submitMarker() {
   if (!markerDateRange.value?.[0] || !markerDateRange.value?.[1] || !markerForm.name.trim()) { ElMessage.warning('请填写日期范围和名称'); return }
   saving.value = true
   try {
-    await savePriceMarker({ startDate: markerDateRange.value[0], endDate: markerDateRange.value[1], name: markerForm.name.trim(), note: markerForm.note.trim() }, editingMarkerId.value || undefined)
+    await savePriceMarker({ startDate: markerDateRange.value[0], endDate: markerDateRange.value[1], name: markerForm.name.trim(), note: markerForm.note.trim() }, editingMarker.value)
     markerDialog.value = false
     await loadMarkers()
     ElMessage.success('日期标记已保存；价格系数未自动修改')

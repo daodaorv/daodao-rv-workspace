@@ -104,24 +104,24 @@
 					<view class="hosting-info">
 						<view class="info-row">
 							<view class="info-item">
-								<text class="info-label">保底收益</text>
-								<text class="info-value highlight">¥{{ model.hostingInfo.minMonthlyIncome }}/月</text>
+								<text class="info-label">收益依据</text>
+								<text class="info-value highlight">按实际订单核算</text>
 							</view>
 							<view class="info-item">
-								<text class="info-label">超额分成</text>
-								<text class="info-value highlight">{{ model.hostingInfo.profitShare }}%</text>
+								<text class="info-label">分成比例</text>
+								<text class="info-value highlight">以签约方案为准</text>
 							</view>
 						</view>
 						<view class="info-row">
 							<view class="info-item">
-								<text class="info-label">预估年收益</text>
-								<text class="info-value">¥{{ formatPrice(model.hostingInfo.estimatedYearlyIncome) }}+</text>
+								<text class="info-label">结算方式</text>
+								<text class="info-value">逐单核对</text>
 							</view>
 						</view>
 						<view class="policy-list">
 							<view class="policy-item">
 								<u-icon name="checkmark-circle" size="16" color="#4CAF50"></u-icon>
-								<text>{{ model.hostingInfo.subsidyPolicy }}</text>
+								<text>可在托管收益中查看入账结果</text>
 							</view>
 							<view class="policy-item">
 								<u-icon name="checkmark-circle" size="16" color="#4CAF50"></u-icon>

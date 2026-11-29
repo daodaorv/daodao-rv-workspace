@@ -56,3 +56,20 @@ it('阅读协议只公开已发布PDF，电子签模板禁止匿名访问',async
  const pdf=await app.inject({url:'/api/v1/agreements/privacy_policy/pdf'});expect(pdf.statusCode).toBe(200);expect(pdf.headers['content-type']).toContain('application/pdf')
  expect((await app.inject({url:'/api/v1/agreements/rental/pdf'})).statusCode).toBe(404)
 })
+
+
+it('已发布 PDF 不会把供应商通道标为可自动签署', async () => {
+  vi.stubEnv('JUNZIQIAN_SIGNING_ENABLED', 'false')
+  vi.stubEnv('JUNZIQIAN_CALLBACK_URL', 'https://callback.example.test')
+  try {
+    const url = '/api/admin/v1/system/contract-templates/readiness'
+    expect((await app.inject({ url, headers: { authorization: `Bearer ${customer}` } })).statusCode).toBe(403)
+    const result = await app.inject({ url, headers: headers() })
+    expect(result.statusCode).toBe(200)
+    expect(result.json().data).toMatchObject({
+      signingEnabled: false, callbackConfigured: true, automaticSigning: false
+    })
+  } finally {
+    vi.unstubAllEnvs()
+  }
+})

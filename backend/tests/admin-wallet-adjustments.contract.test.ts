@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
+import { createWalletRecharge } from '../src/services/wallet-service.js'
+import { consumeWalletFunds } from '../src/services/wallet-funding-service.js'
 
 let app: Awaited<ReturnType<typeof createApp>>
 let token = ''
@@ -73,8 +75,22 @@ describe('admin wallet recharge and reversal', () => {
     const nonRecharge = await prisma.walletTransaction.create({ data: { accountId, type: 'INCOME', source: 'INVITE_REWARD', status: 'success', amount: 100, balanceAfter: initialBalance + 100, description: '奖励' } })
     const invalid = await app.inject({ method: 'POST', url: '/api/admin/v1/finance/wallet/reversals', headers: { authorization: `Bearer ${token}` }, payload: { transactionId: nonRecharge.id, reason: '不应冲正', idempotencyKey: 'wallet-reversal-invalid' } })
     expect(invalid.statusCode).toBe(409)
-    const recharge = await prisma.$transaction(tx => tx.walletTransaction.create({ data: { accountId, type: 'INCOME', source: 'RECHARGE_ADMIN', status: 'success', amount: 999999999, balanceAfter: 999999999, description: '超余额测试' } }))
-    const insufficient = await app.inject({ method: 'POST', url: '/api/admin/v1/finance/wallet/reversals', headers: { authorization: `Bearer ${token}` }, payload: { transactionId: recharge.id, reason: '余额不足冲正', idempotencyKey: 'wallet-reversal-insufficient' } })
-    expect(insufficient.statusCode).toBe(409)
+    const headers = { authorization: `Bearer ${token}` }
+    const online = await prisma.$transaction(tx => createWalletRecharge(tx, { accountId, amount: 500, paymentMethod: 'wechat' }))
+    const onlineReversal = await app.inject({ method: 'POST', url: '/api/admin/v1/finance/wallet/reversals', headers,
+      payload: { transactionId: online.transactionId, reason: '渠道充值须走原路退款', idempotencyKey: 'wallet-reversal-online' } })
+    expect(onlineReversal.statusCode, onlineReversal.body).toBe(409)
+    expect(onlineReversal.json().message).toContain('不可冲正')
+
+    await cleanup()
+    const manual = await app.inject({ method: 'POST', url: '/api/admin/v1/finance/wallet/recharges', headers,
+      payload: { accountId, amount: 10, reason: '部分耗用测试', idempotencyKey: 'wallet-manual-spent' } })
+    expect(manual.statusCode, manual.body).toBe(200)
+    await prisma.$transaction(tx => consumeWalletFunds(tx, { accountId, amount: 100, relatedType: 'test', relatedId: 'spent', description: '测试扣款' }))
+    const insufficient = await app.inject({ method: 'POST', url: '/api/admin/v1/finance/wallet/reversals', headers,
+      payload: { transactionId: manual.json().data.id, reason: '原批次余额不足冲正', idempotencyKey: 'wallet-reversal-insufficient' } })
+    expect(insufficient.statusCode, insufficient.body).toBe(409)
+    expect(insufficient.json().message).toContain('原资金批次余额不足')
+    expect((await prisma.account.findUniqueOrThrow({ where: { id: accountId } })).balance).toBe(900)
   })
 })

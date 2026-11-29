@@ -130,7 +130,7 @@ export async function registerWalletRoutes(app: FastifyInstance) {
         accountType: withdrawal.accountType,
         accountInfo: withdrawal.accountInfo,
         status: withdrawal.status,
-        estimatedArrival: 'T+1到账',
+        estimatedArrival: '请以实际到账为准',
         createdAt: withdrawal.createdAt.toISOString()
       })
     } catch (error) {

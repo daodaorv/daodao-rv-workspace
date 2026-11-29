@@ -31,7 +31,7 @@ export interface PriceRuleTargetLabels {
 
 export type VehiclePriceRuleInput = Omit<VehiclePriceRule, 'id' | 'version'>
 
-export interface PriceMarker { id: string; startDate: string; endDate: string; name: string; note: string }
+export interface PriceMarker { id: string; updatedAt: string; startDate: string; endDate: string; name: string; note: string }
 
 export interface PriceCoverage { covered: boolean; totalDays: number; missingDates: string[] }
 
@@ -95,9 +95,10 @@ export function fetchPriceMarkers() {
   return request<{ items: PriceMarker[] }>(`${base}/markers`)
 }
 
-export function savePriceMarker(input: Omit<PriceMarker, 'id'>, id?: string) {
-  return request<PriceMarker>(`${base}/markers${id ? `/${encodeURIComponent(id)}` : ''}`, {
-    method: id ? 'PUT' : 'POST', body: JSON.stringify(input)
+export function savePriceMarker(input: Omit<PriceMarker, 'id' | 'updatedAt'>, existing?: Pick<PriceMarker, 'id' | 'updatedAt'>) {
+  return request<PriceMarker>(`${base}/markers${existing ? `/${encodeURIComponent(existing.id)}` : ''}`, {
+    method: existing ? 'PUT' : 'POST',
+    body: JSON.stringify(existing ? { ...input, expectedUpdatedAt: existing.updatedAt } : input)
   })
 }
 

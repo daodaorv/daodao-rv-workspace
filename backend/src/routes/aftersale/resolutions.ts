@@ -3,6 +3,7 @@ import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { success } from "../../lib/response.js";
+import { acquireTransactionLock } from '../../lib/transaction-lock.js'
 import { createFinancialPosting, findFinancialPostingByChannel } from "../../services/financial-posting-service.js";
 import { getNextRetryAt, upsertChannelCallbackJob } from "../../services/channel-callback-job-service.js";
 import { verifyChannelCallbackPayload } from "../../services/channel-callback-service.js";
@@ -780,6 +781,9 @@ export function registerAftersalePostV1OrdersIncidentsResolutionsByIdProductionC
 
     if (!verification.verified) {
       await app.prisma.$transaction(async (tx) => {
+        await acquireTransactionLock(tx, idempotencyKey)
+        const existingJob = await tx.channelCallbackJob.findUnique({ where: { idempotencyKey } })
+        if (existingJob?.signatureStatus === 'verified') return
         await upsertChannelCallbackJob(tx, {
           businessType: 'insurance_claim',
           channel: body.channel,
@@ -790,16 +794,20 @@ export function registerAftersalePostV1OrdersIncidentsResolutionsByIdProductionC
           relatedId: id,
           idempotencyKey,
           requestPayload,
-          errorMessage: verification.errorMessage ?? 'channel callback signature verification failed'
+          errorMessage: verification.errorMessage ?? '理赔回调验签失败'
         })
       })
-      throw createRouteError(401, verification.errorMessage ?? 'channel callback signature verification failed')
+      throw createRouteError(401, '理赔回调验签失败')
     }
 
     const processed = await app.prisma.$transaction(async (tx) => {
+      await acquireTransactionLock(tx, idempotencyKey)
       const existingJob = await tx.channelCallbackJob.findUnique({
         where: { idempotencyKey }
       })
+      if (existingJob?.signatureStatus === 'verified' && existingJob.relatedId !== id) {
+        throw createRouteError(409, '理赔回调流水与原处置单不一致')
+      }
       if (existingJob?.processingStatus === 'processed') {
         const resolution = await tx.orderIncidentResolutionLedger.findUnique({
           where: { id },
@@ -888,6 +896,24 @@ export function registerAftersalePostV1OrdersIncidentsResolutionsByIdProductionC
           } as Prisma.InputJsonValue,
           processedAt: new Date()
         })
+        await createAdminAuditLog({ prisma: tx }, {
+          module: 'orders',
+          action: 'orders.incident.resolution.production_claim_callback',
+          actorId: request.user.sub,
+          targetType: 'order_incident_resolution_ledger',
+          targetId: id,
+          reason: body.remark,
+          after: {
+            claimStatus: resolution.claimStatus,
+            approvedClaimAmount: centsToYuan(resolution.approvedClaimAmount)
+          },
+          metadata: {
+            channel: body.channel,
+            channelTransactionNo: body.channelTransactionNo,
+            channelCallbackJobId: job.id,
+            idempotentReplay: false
+          }
+        })
         return { resolution, job, idempotentReplay: false }
       } catch (error) {
         const message = error instanceof Error ? error.message : 'process insurance claim callback failed'
@@ -907,25 +933,6 @@ export function registerAftersalePostV1OrdersIncidentsResolutionsByIdProductionC
         })
         throw error
       }
-    })
-
-    await createAdminAuditLog(app, {
-      module: 'orders',
-      action: 'orders.incident.resolution.production_claim_callback',
-      actorId: request.user.sub,
-      targetType: 'order_incident_resolution_ledger',
-      targetId: id,
-      reason: body.remark,
-      after: {
-        claimStatus: processed.resolution.claimStatus,
-        approvedClaimAmount: centsToYuan(processed.resolution.approvedClaimAmount)
-      } as Prisma.InputJsonValue,
-      metadata: {
-        channel: body.channel,
-        channelTransactionNo: body.channelTransactionNo,
-        channelCallbackJobId: processed.job.id,
-        idempotentReplay: processed.idempotentReplay
-      } as Prisma.InputJsonValue
     })
 
     return success({

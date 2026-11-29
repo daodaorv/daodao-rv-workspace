@@ -1,5 +1,13 @@
 ## 2026-11-29 · v2026.11.29-w0-quality-gates
 
+## 2026-11-29 · v2026.11.29-w1-finance-auth · 日期标记并发编辑
+
+- 变更：PC 与移动管理端更新日期标记时携带打开编辑器时的 `expectedUpdatedAt`。服务端按原时间戳条件更新，版本过期返回 409。
+- 文档：更新本模块 CHANGELOG 与 `docs/contract-sync.md`。
+- 验证范围：vehicle-price-strategy.contract.test.ts 并发更新、列表重读及删除断言。本次运行结果见 W1 交付证据报告。
+- 兼容边界：`PUT /v1/vehicle-price-strategy/markers/:id` 要求时间戳，创建与查询契约保留。无迁移。需在 HBuilderX 中人工编译验证。
+- 回滚：PC、移动管理端和后端同步回退到 `41d3711538de1e3a4ff2126e221ed856b71ce857` 的接口契约。
+
 - 本记录对应统一车辆验收契约回归。独立门店员工和跨店拒绝夹具覆盖保存、受控照片、冻结、员工签署、客户签署、拒绝及重开。验证响应状态后再读取正文。PC 浏览器测试以确认弹窗的角色和名称定位，为共用车辆的两条用例保留独立日期，继续执行四种宽度下的照片、打印和键盘断言。
 - `npm --prefix backend test -- vehicle-acceptance.contract.test.ts` 在隔离 MySQL 通过 12 项。业务 API、状态机、页面和数据库结构延续原版。
 - 可将对应契约测试文件回滚至基线。回滚会恢复对共享员工门店绑定的依赖。

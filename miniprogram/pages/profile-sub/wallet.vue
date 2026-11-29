@@ -147,7 +147,7 @@
 
         <view class="withdraw-info">
           <text class="info-text">可提现分润：¥{{ walletInfo.withdrawableCommission.toFixed(2) }}</text>
-          <text class="info-tip">单次最低提现 {{ minWithdrawAmount }} 元，审核通过后预计 T+1 到账</text>
+          <text class="info-tip">单次最低提现 {{ minWithdrawAmount }} 元，审核通过后请以实际到账为准</text>
         </view>
 
         <view class="account-type-group">

@@ -247,8 +247,12 @@ export async function registerAdminRentalPricingRoutes(app: FastifyInstance, cli
     await mutateBatch({ create: [], update: [], delete: [{ id, version: stored.version }] }, request.user.sub)
     return success({ deleted: true })
   })
-  const markerSchema = z.object({ startDate: dateKey, endDate: dateKey, name: z.string().trim().min(1).max(100),
-    note: z.string().trim().max(1000).nullish().transform(value => value ?? null) }).strict().refine(value => value.startDate <= value.endDate, '结束日期不得早于开始日期')
+  const markerFields = z.object({ startDate: dateKey, endDate: dateKey, name: z.string().trim().min(1).max(100),
+    note: z.string().trim().max(1000).nullish().transform(value => value ?? null) }).strict()
+  const validMarkerRange = (value: { startDate: string; endDate: string }) => value.startDate <= value.endDate
+  const markerSchema = markerFields.refine(validMarkerRange, '结束日期不得早于开始日期')
+  const markerUpdateSchema = markerFields.extend({ expectedUpdatedAt: z.string().datetime() })
+    .refine(validMarkerRange, '结束日期不得早于开始日期')
   app.get(`${base}/markers`, { preHandler: [app.authenticate] }, async request => {
     await authorize(request)
     return success({ items: await app.prisma.rentalCalendarMarker.findMany({ orderBy: [{ startDate: 'asc' }, { id: 'asc' }] }) })
@@ -260,7 +264,17 @@ export async function registerAdminRentalPricingRoutes(app: FastifyInstance, cli
   app.put(`${base}/markers/:id`, { preHandler: [app.authenticate] }, async request => {
     await authorize(request)
     const { id } = request.params as { id: string }
-    return success(await app.prisma.rentalCalendarMarker.update({ where: { id }, data: markerSchema.parse(request.body) }))
+    const { expectedUpdatedAt, ...data } = markerUpdateSchema.parse(request.body)
+    const expected = new Date(expectedUpdatedAt)
+    const updatedAt = new Date(Math.max(Date.now(), expected.getTime() + 1))
+    const marker = await app.prisma.$transaction(async tx => {
+      const result = await tx.rentalCalendarMarker.updateMany({
+        where: { id, updatedAt: expected }, data: { ...data, updatedAt }
+      })
+      if (!result.count) throw createHttpError(409, '日期标记已变更，请刷新后重试')
+      return tx.rentalCalendarMarker.findUniqueOrThrow({ where: { id } })
+    })
+    return success(marker)
   })
   app.delete(`${base}/markers/:id`, { preHandler: [app.authenticate] }, async request => {
     await authorize(request)

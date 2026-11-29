@@ -98,6 +98,10 @@ it('configures packages, snapshots price, requires review and debits exactly onc
   expect(other.statusCode).toBe(404)
   expect((await pay()).statusCode).toBe(200)
   expect((await pay()).statusCode).toBe(200)
+  const refund = await app.inject({ method: 'POST', url: `/api/v1/hosting/static-parking/${applicationId}/refund`,
+    headers: { ...headers(customerToken), 'idempotency-key': `wallet-refund-${id}` }, payload: { amount: 100, reason: '停放退款核验' } })
+  expect(refund.statusCode, refund.body).toBe(409)
+  expect(await prisma.staticParkingRefund.count({ where: { applicationId } })).toBe(0)
   await prisma.staticParkingPlan.update({ where: { id: planId }, data: { packageFee: 330000 } })
   const renewalHeaders = { ...headers(customerToken), 'idempotency-key': `renew-${id}` }
   const balanceBeforeStaleConfirmation = (await prisma.account.findUniqueOrThrow({ where: { id } })).balance

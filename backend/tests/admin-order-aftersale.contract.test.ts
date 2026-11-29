@@ -1837,17 +1837,21 @@ describe('admin order aftersale contract', () => {
       timestamp,
       nonce
     }
-    const callbackResponse = await app.inject({
+    const submitCallback = (payload: typeof unsignedPayload & { signature: string }) => app.inject({
       method: 'POST',
       url: `/api/admin/v1/orders/incidents/resolutions/${encodeURIComponent(resolutionId)}/production-claim-callback`,
       headers: {
         authorization: `Bearer ${adminToken}`
       },
-      payload: {
-        ...unsignedPayload,
-        signature: signChannelCallbackPayload(unsignedPayload, 'test_insurer_secret')
-      }
+      payload
     })
+    const signedPayload = { ...unsignedPayload, signature: signChannelCallbackPayload(unsignedPayload, 'test_insurer_secret') }
+    const unverified = await submitCallback({ ...signedPayload, channelTransactionNo: 'PROD-INS-UNVERIFIED' })
+    expect(unverified.statusCode).toBe(401)
+    expect(await prisma.financialPostingLedger.count({
+      where: { postingType: 'insurance_claim', relatedId: resolutionId }
+    })).toBe(0)
+    const callbackResponse = await submitCallback(signedPayload)
     expect(callbackResponse.statusCode).toBe(200)
     expect(callbackResponse.json()).toMatchObject({
       code: 0,
@@ -1863,6 +1867,19 @@ describe('admin order aftersale contract', () => {
         })
       })
     })
+    const replay = await submitCallback(signedPayload)
+    expect(replay.statusCode).toBe(200)
+    expect(replay.json().data.channelCallback).toMatchObject({
+      processingStatus: 'processed',
+      signatureStatus: 'verified',
+      idempotentReplay: true
+    })
+    expect(await prisma.financialPostingLedger.count({
+      where: { postingType: 'insurance_claim', relatedId: resolutionId }
+    })).toBe(1)
+    expect(await prisma.adminAuditLog.count({
+      where: { action: 'orders.incident.resolution.production_claim_callback', targetId: resolutionId }
+    })).toBe(1)
 
     const resolutionListResponse = await app.inject({
       method: 'GET',

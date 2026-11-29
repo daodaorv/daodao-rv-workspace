@@ -208,10 +208,10 @@ export async function consumeWalletCommission(tx: Tx, input: { accountId: string
   return { balanceAfter: summary.balance }
 }
 
-export async function reverseWalletFundingSource(tx: Tx, input: { accountId: string; sourceId: string; amount: number; relatedType: string; relatedId: string; description: string }) {
+export async function reverseWalletFundingSource(tx: Tx, input: { accountId: string; sourceType: string; sourceId: string; amount: number; relatedType: string; relatedId: string; description: string }) {
   assertCents(input.amount)
   await tx.$queryRaw`SELECT id FROM Account WHERE id = ${input.accountId} FOR UPDATE`
-  const lots = await tx.walletFundingLot.findMany({ where: { accountId: input.accountId, sourceId: input.sourceId, status: 'active', remainingAmount: { gt: 0 } }, orderBy: { createdAt: 'asc' } })
+  const lots = await tx.walletFundingLot.findMany({ where: { accountId: input.accountId, sourceType: input.sourceType, sourceId: input.sourceId, status: 'active', remainingAmount: { gt: 0 } }, orderBy: { createdAt: 'asc' } })
   let remaining = input.amount
   for (const lot of lots) {
     if (remaining <= 0) break

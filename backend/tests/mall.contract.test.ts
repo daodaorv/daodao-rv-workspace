@@ -174,15 +174,17 @@ describe('mall public contracts', () => {
       expect(submit.json().data.settlement.ownerCents).toBe(85000)
       const staleReview = await app.inject({ method: 'POST', url: `/api/ops/v1/mall/consignment-mandates/${mandate.id}/settlement/review`, headers, payload: { expectedVersion: 2, approved: true, reason: '版本不符' } })
       expect(staleReview.statusCode).toBe(409)
+      const settlementUrl = `/api/ops/v1/mall/consignment-mandates/${mandate.id}/settlement`
+      const uploadProof = () => proofUpload(settlementUrl + '/payment-evidence/upload', payerHeaders.authorization, 'proof.png', 'image/png', Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 0]))
+      expect((await uploadProof()).statusCode).toBe(409)
       const selfReview = await app.inject({ method: 'POST', url: `/api/admin/v1/mall/consignment-mandates/${mandate.id}/settlement/review`, headers: { authorization: `Bearer ${token}` }, payload: { expectedVersion: 1, approved: true, reason: '申请人不得复核' } })
       expect(selfReview.statusCode).toBe(403)
       const review = await app.inject({ method: 'POST', url: `/api/ops/v1/mall/consignment-mandates/${mandate.id}/settlement/review`, headers, payload: { expectedVersion: 1, approved: true, reason: '已核对成交、佣金和费用' } })
       expect(review.statusCode, review.body).toBe(200)
-      const settlementUrl = `/api/ops/v1/mall/consignment-mandates/${mandate.id}/settlement`
-      const upload = await proofUpload(settlementUrl + '/payment-evidence/upload', payerHeaders.authorization, 'proof.png', 'image/png', Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 0]))
+      const upload = await uploadProof()
       expect(upload.statusCode, upload.body).toBe(200)
       const { assetId } = upload.json().data
-      expect(await app.prisma.fileAssetReference.findFirst({ where: { assetId, ownerId: mandate.id, purpose: 'settlement', visibility: 'private' } })).toBeTruthy()
+      expect(await app.prisma.fileAssetReference.findFirst({ where: { assetId, ownerType: 'consignment_mandate', ownerId: mandate.id, purpose: 'settlement', visibility: 'private' } })).toMatchObject({ field: 'settlement:1' })
       const selfPayment = await app.inject({ method: 'POST', url: settlementUrl + '/payment-record', headers, payload: { expectedVersion: 1, paymentReference: `PAY-${randomUUID()}`, paymentProofAssetId: assetId, reason: '复核人不能登记付款' } })
       expect(selfPayment.statusCode).toBe(403)
       const paid = await app.inject({ method: 'POST', url: settlementUrl + '/payment-record', headers: payerHeaders, payload: { expectedVersion: 1, paymentReference: `PAY-${randomUUID()}`, paymentProofAssetId: assetId, reason: '登记线下付款凭证' } })

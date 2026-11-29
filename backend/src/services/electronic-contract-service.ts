@@ -165,14 +165,18 @@ export async function syncContract(db: PrismaClient, id: string, client = new Ju
   if (!claimed.count) return contractSummary(record)
   try {
     const status = await client.status(record.applyNo)
-    // A stale provider response cannot regress a preserved/voided record.
-    if (record.status === 'voided' || (record.status === 'preserved' && status !== 'voided' && status !== 'preserved')) {
+    // Keep confirmed signatures when the provider returns an earlier or conflicting signing state.
+    if (record.status === 'voided'
+      || record.status === 'superseded'
+      || (record.status === 'preserved' && status !== 'voided' && status !== 'preserved')
+      || (record.status === 'signed' && (status === 'pending' || status === 'refused'))) {
       await db.electronicContractEvent.updateMany({ where: { contractId: id, processed: false, createdAt: { lte: startedAt } }, data: { processed: true } })
       return contractSummary(record)
     }
     if (record.businessType === 'rental_incident' && (status === 'signed' || status === 'preserved')) {
       await db.$transaction(async tx => {
-        await tx.electronicContract.update({ where: { id }, data: { status } })
+        const updated = await tx.electronicContract.updateMany({ where: { id, status: record.status }, data: { status } })
+        if (!updated.count) return
         await tx.$queryRaw`SELECT id FROM OrderIncidentResolutionLedger WHERE id = ${record.businessId} FOR UPDATE`
         const latest = await tx.electronicContract.findFirst({ where: { businessType: record.businessType, businessId: record.businessId }, orderBy: { version: 'desc' }, select: { id: true } })
         if (latest?.id !== id) return
@@ -181,7 +185,7 @@ export async function syncContract(db: PrismaClient, id: string, client = new Ju
           data: { agreementSignedAt: startedAt, agreementSignedById: record.accountId }
         })
       })
-    } else if (record.status !== 'superseded') {
+    } else {
       const updated = await db.electronicContract.updateMany({ where: { id, status: record.status }, data: { status } })
       if (!updated.count) return contractSummary(await db.electronicContract.findUniqueOrThrow({ where: { id } }))
     }

@@ -8,17 +8,42 @@ const paymentPasswordError = (message: string) => createBusinessHttpError(409, m
 
 export function validatePaymentPassword(value: string) { return /^\d{6}$/.test(value) }
 
-export async function setPaymentPassword(db: PrismaClient | Prisma.TransactionClient, accountId: string, password: string, oldPassword?: string) {
-  if (!validatePaymentPassword(password)) throw paymentPasswordError('支付密码必须为6位数字')
-  const account = await db.account.findUnique({ where: { id: accountId }, select: { paymentPasswordHash: true } })
-  if (!account) throw paymentPasswordError('账号不存在')
-  if (account.paymentPasswordHash && (!oldPassword || !(await verifyPassword(oldPassword, account.paymentPasswordHash)))) throw paymentPasswordError('原支付密码不正确')
-  return resetPaymentPassword(db, accountId, password)
+const passwordState = { paymentPasswordHash: true, paymentPasswordFailedAttempts: true, paymentPasswordLockedUntil: true } as const
+type PaymentPasswordDb = PrismaClient | Prisma.TransactionClient
+
+async function replacePaymentPassword(
+  db: PaymentPasswordDb,
+  accountId: string,
+  password: string,
+  expected: Prisma.AccountGetPayload<{ select: typeof passwordState }>
+) {
+  const updated = await db.account.updateMany({
+    where: { id: accountId, ...expected },
+    data: { paymentPasswordHash: await hashPassword(password), paymentPasswordFailedAttempts: 0, paymentPasswordLockedUntil: null }
+  })
+  if (!updated.count) throw paymentPasswordError('支付密码更新冲突，请重试')
+  return { id: accountId }
 }
 
-export async function resetPaymentPassword(db: PrismaClient | Prisma.TransactionClient, accountId: string, password: string) {
+export async function setPaymentPassword(db: PaymentPasswordDb, accountId: string, password: string, oldPassword?: string) {
   if (!validatePaymentPassword(password)) throw paymentPasswordError('支付密码必须为6位数字')
-  return db.account.update({ where: { id: accountId }, data: { paymentPasswordHash: await hashPassword(password), paymentPasswordFailedAttempts: 0, paymentPasswordLockedUntil: null }, select: { id: true } })
+  const account = await db.account.findUnique({ where: { id: accountId }, select: passwordState })
+  if (!account) throw paymentPasswordError('账号不存在')
+  if (!account.paymentPasswordHash) return replacePaymentPassword(db, accountId, password, account)
+  if (!oldPassword) throw paymentPasswordError('原支付密码不正确')
+  await verifyPaymentPassword(db, accountId, oldPassword)
+  return replacePaymentPassword(db, accountId, password, {
+    paymentPasswordHash: account.paymentPasswordHash,
+    paymentPasswordFailedAttempts: 0,
+    paymentPasswordLockedUntil: null
+  })
+}
+
+export async function resetPaymentPassword(db: PaymentPasswordDb, accountId: string, password: string) {
+  if (!validatePaymentPassword(password)) throw paymentPasswordError('支付密码必须为6位数字')
+  const account = await db.account.findUnique({ where: { id: accountId }, select: passwordState })
+  if (!account) throw paymentPasswordError('账号不存在')
+  return replacePaymentPassword(db, accountId, password, account)
 }
 
 export async function verifyPaymentPassword(db: PrismaClient | Prisma.TransactionClient, accountId: string, password: string) {
@@ -26,7 +51,7 @@ export async function verifyPaymentPassword(db: PrismaClient | Prisma.Transactio
   for (let attempt = 0; attempt < MAX_ATTEMPTS + 1; attempt++) {
     const account = await db.account.findUnique({
       where: { id: accountId },
-      select: { paymentPasswordHash: true, paymentPasswordFailedAttempts: true, paymentPasswordLockedUntil: true }
+      select: passwordState
     })
     if (!account?.paymentPasswordHash) throw paymentPasswordError('请先设置支付密码')
     if (account.paymentPasswordLockedUntil && account.paymentPasswordLockedUntil > new Date()) {

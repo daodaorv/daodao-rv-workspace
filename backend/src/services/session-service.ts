@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify'
+import type { Prisma } from '@prisma/client'
 import { prisma } from '../lib/prisma.js'
 import { createRefreshToken, hashRefreshToken, signAccessToken } from '../lib/auth.js'
 
@@ -10,13 +11,14 @@ export async function createSession(
     userType: string
     roles: Array<{ id: number; code: string; name: string; type: string }>
   },
-  refreshTokenTtlDays: number
+  refreshTokenTtlDays: number,
+  db: Pick<Prisma.TransactionClient, 'session'> = prisma
 ) {
   const refreshToken = createRefreshToken()
   const refreshTokenHash = hashRefreshToken(refreshToken)
   const expiresAt = new Date(Date.now() + refreshTokenTtlDays * 24 * 60 * 60 * 1000)
 
-  await prisma.session.create({
+  await db.session.create({
     data: {
       accountId: account.id,
       refreshTokenHash,
@@ -40,30 +42,26 @@ export async function rotateSession(
   refreshTokenTtlDays: number
 ) {
   const refreshTokenHash = hashRefreshToken(refreshToken)
-  const session = await prisma.session.findUnique({
-    where: { refreshTokenHash },
-    include: { account: true }
-  })
+  return prisma.$transaction(async (tx) => {
+    const now = new Date()
+    const session = await tx.session.findUnique({
+      where: { refreshTokenHash },
+      include: { account: true }
+    })
+    if (!session || session.account.status !== 'active') return null
+    const revoked = await tx.session.updateMany({
+      where: { id: session.id, revokedAt: null, expiresAt: { gt: now } },
+      data: { revokedAt: now }
+    })
+    if (!revoked.count) return null
 
-  if (!session || session.revokedAt || session.expiresAt.getTime() <= Date.now()) {
-    return null
-  }
-
-  await prisma.session.update({
-    where: { id: session.id },
-    data: { revokedAt: new Date() }
-  })
-
-  return createSession(
-    app,
-    {
+    return createSession(app, {
       id: session.account.id,
       phone: session.account.phone,
       userType: session.account.userType,
       roles: session.account.roles as Array<{ id: number; code: string; name: string; type: string }>
-    },
-    refreshTokenTtlDays
-  )
+    }, refreshTokenTtlDays, tx)
+  })
 }
 
 export async function revokeSession(refreshToken: string) {

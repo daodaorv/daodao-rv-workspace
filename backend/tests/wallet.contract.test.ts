@@ -72,7 +72,7 @@ async function createWithdrawal(amount = 100) {
       accountType: 'wechat',
       accountInfo: 'wechat-13800000000',
       status: 'pending',
-      estimatedArrival: expect.any(String)
+      estimatedArrival: '请以实际到账为准'
     }
   })
 
@@ -112,6 +112,33 @@ afterAll(async () => {
 })
 
 describe('wallet contract', () => {
+  it('returns an empty personal wallet history and ignores other accounts in the query', async () => {
+    const other = await prisma.account.findUniqueOrThrow({ where: { phone: '13900000000' } })
+    const transaction = await prisma.walletTransaction.create({ data: {
+      accountId: other.id, type: 'INCOME', source: 'RECHARGE_ADMIN', status: 'success',
+      amount: 100, balanceAfter: 100, description: '独立账号流水'
+    } })
+    try {
+      const response = await app.inject({ method: 'GET', url: `/api/v1/wallet/transactions?accountId=${other.id}`,
+        headers: { authorization: `Bearer ${accessToken}` } })
+      expect(response.statusCode).toBe(200)
+      expect(response.json().data).toMatchObject({ list: [], total: 0, hasMore: false })
+    } finally {
+      await prisma.walletTransaction.delete({ where: { id: transaction.id } })
+    }
+  })
+
+  it('serializes competing requests against the same withdrawable balance', async () => {
+    const request = () => app.inject({ method: 'POST', url: '/api/v1/wallet/withdraw',
+      headers: { authorization: `Bearer ${accessToken}` },
+      payload: { amount: 3000, paymentPassword: '123456', accountInfo: '提现并发测试', accountType: 'wechat' } })
+    const results = await Promise.all([request(), request()])
+    expect(results.map(result => result.statusCode).sort()).toEqual([200, 400])
+    expect(results.find(result => result.statusCode === 200)?.json().data.status).toBe('pending')
+    expect(await prisma.walletWithdrawal.count({ where: { accountId: customerAccountId } })).toBe(1)
+    expect((await prisma.account.findUniqueOrThrow({ where: { id: customerAccountId } })).balance).toBe(200000)
+  })
+
   it('rejects a missing or incorrect payment password before creating a withdrawal or freezing funds', async () => {
     const payload = { amount: 100, accountType: 'wechat', accountInfo: 'wechat-13800000000' }
     const headers = { authorization: `Bearer ${accessToken}` }

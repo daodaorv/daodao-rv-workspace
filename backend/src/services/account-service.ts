@@ -1,4 +1,4 @@
-import type { Account, FileAsset } from '@prisma/client'
+import type { Account, FileAsset, Prisma } from '@prisma/client'
 import { prisma } from '../lib/prisma.js'
 import { normalizeRoleValues, resolveRolePermissions } from './system-role-service.js'
 import { matchesMediaObjectKey } from '../lib/media-key.js'
@@ -40,10 +40,10 @@ export async function createCustomerAccount(input: {
   inviteCode: string
   referredById?: string
   referredAt?: Date
-}) {
+}, db: Pick<Prisma.TransactionClient, 'account'> = prisma) {
   const roles: RoleRecord = [{ id: 1, code: 'normal', name: '普通用户', type: 'customer' }]
 
-  return prisma.account.create({
+  return db.account.create({
     data: {
       phone: input.phone,
       passwordHash: input.passwordHash,

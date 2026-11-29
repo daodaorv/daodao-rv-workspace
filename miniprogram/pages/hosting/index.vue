@@ -259,8 +259,8 @@ const featureItems = [
   {
     key: 'new-car',
     title: '购车托管',
-    subtitle: '保底收益与分成方案同步开放',
-    badge: '保底 3500 / 月起',
+    subtitle: '委托平台运营房车并按约定分成',
+    badge: '按实际订单分成',
     action: goToNewCarHosting
   },
   {
@@ -274,7 +274,7 @@ const featureItems = [
     key: 'static-parking',
     title: '静态停放托管',
     subtitle: '只停放维护，不参与运营出租',
-    badge: '露天598 / 室内998 元/台·月',
+    badge: '户外 598 / 室内 998 元/月',
     action: goToStaticParkingHosting
   }
 ]

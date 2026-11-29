@@ -2,12 +2,13 @@ vi.mock('../src/services/oss-config-service.js', () => import('./fixtures/oss-co
 import { memoryOss } from './fixtures/oss-config-mock.js'
 import { contractHash } from '../src/services/electronic-contract-service.js'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { createHash } from 'node:crypto'
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
 import { Prisma } from '@prisma/client'
 import { contractTemplates, templateFields } from '../src/services/contract-templates.js'
 import { sendContract, syncContract, cancelRentalOrderAfterContractRefusal } from '../src/services/electronic-contract-service.js'
-import type { JunziqianClient } from '../src/services/junziqian-client.js'
+import { JunziqianClient } from '../src/services/junziqian-client.js'
 import * as templateRegistry from '../src/services/contract-template-registry.js'
 let app: Awaited<ReturnType<typeof createApp>>, ownerId: string, adminId: string, storeId: string, adminToken: string, ownerToken: string
 const ids: string[] = []
@@ -176,6 +177,76 @@ describe('电子合同 PDF 模板流程',()=>{
  })
  it('模板仅声明 PDF 和订单自动带入字段',()=>{expect(contractTemplates.every(t=>t.format==='pdf')).toBe(true);const t=contractTemplates.find(t=>t.id==='rental-pdf-v1');expect(templateFields(t)).toEqual(['lessorName','lessorCreditCode','orderNo','tenantName','tenantIdentity','vehiclePlateNumber','rentalPeriod','payableAmount','vehicleDepositAmount','violationDepositAmount'])})
  it('模板列表和PDF详情权限正确',async()=>{const row=await fixture();expect((await app.inject({url:'/api/admin/v1/electronic-contracts/templates',headers:{authorization:`Bearer ${adminToken}`}})).statusCode).toBe(200);expect((await app.inject({url:`/api/v1/electronic-contracts/${row.id}`,headers:{authorization:`Bearer ${ownerToken}`}})).json().data.format).toBe('pdf');expect((await app.inject({url:`/api/v1/electronic-contracts/${row.id}`,headers:{authorization:`Bearer ${adminToken}`}})).statusCode).toBe(404)})
+ it('签署链接仅由当前合同的签署人获取，作废后停止调用供应商', async () => {
+  vi.stubEnv('JUNZIQIAN_APP_KEY', crypto.randomUUID())
+  vi.stubEnv('JUNZIQIAN_APP_SECRET', crypto.randomUUID())
+  vi.stubEnv('JUNZIQIAN_ENVIRONMENT', 'sandbox')
+  const signingLink = vi.spyOn(JunziqianClient.prototype, 'signingLink').mockResolvedValue('https://sign.example.test/')
+  const row = await fixture('pending')
+  const applyNo = crypto.randomUUID()
+  await prisma.electronicContract.update({ where: { id: row.id }, data: { applyNo } })
+  const requestLink = (token: string) => app.inject({
+   method: 'POST',
+   url: `/api/v1/electronic-contracts/${row.id}/signing-link`,
+   headers: { authorization: `Bearer ${token}` }
+  })
+
+  expect((await requestLink(adminToken)).statusCode).toBe(404)
+  const response = await requestLink(ownerToken)
+  expect(response.statusCode).toBe(200)
+  expect(response.headers['cache-control']).toBe('no-store')
+  expect(response.json().data.url).toBe('https://sign.example.test/')
+  expect(signingLink).toHaveBeenCalledWith(applyNo, expect.objectContaining({ accountId: ownerId }))
+  await prisma.electronicContract.update({ where: { id: row.id }, data: { status: 'voided' } })
+  expect((await requestLink(ownerToken)).statusCode).toBe(409)
+  expect(signingLink).toHaveBeenCalledTimes(1)
+ })
+ it('已签主合同保留签署事实，仍接受供应商正式作废', async () => {
+  const row = await fixture('pending')
+  await prisma.electronicContract.update({ where: { id: row.id }, data: { applyNo: crypto.randomUUID() } })
+  const status = vi.fn().mockResolvedValueOnce('signed').mockResolvedValueOnce('pending').mockResolvedValueOnce('refused').mockResolvedValueOnce('voided')
+  const client = { status } as unknown as JunziqianClient
+  await expect(syncContract(prisma, row.id, client)).resolves.toMatchObject({ status: 'signed' })
+  await expect(syncContract(prisma, row.id, client)).resolves.toMatchObject({ status: 'signed' })
+  await expect(syncContract(prisma, row.id, client)).resolves.toMatchObject({ status: 'signed' })
+  await expect(syncContract(prisma, row.id, client)).resolves.toMatchObject({ status: 'voided' })
+ })
+ it('签署通知必须通过验签，重复的旧版本通知只入箱一次', async () => {
+  const appKey = crypto.randomUUID()
+  const appSecret = crypto.randomUUID()
+  vi.stubEnv('JUNZIQIAN_APP_KEY', appKey)
+  vi.stubEnv('JUNZIQIAN_APP_SECRET', appSecret)
+  const older = await fixture('superseded')
+  const latest = await fixture('pending')
+  const applyNo = crypto.randomUUID()
+  await prisma.electronicContract.update({ where: { id: older.id }, data: { applyNo } })
+  await prisma.electronicContract.update({ where: { id: latest.id }, data: { businessId: older.businessId, version: 2 } })
+  const data = JSON.stringify({ applyNo, signStatus: 1 })
+  const method = 'sign.status'
+  const version = '1.0.0'
+  const timestamp = String(Date.now())
+  const signature = createHash('sha1').update(
+   `data${data}method${method}version${version}timestamp${timestamp}appKey${appKey}appSecret${appSecret}`
+  ).digest('hex')
+  const notify = (sign: string) => app.inject({
+   method: 'POST',
+   url: '/api/integrations/junziqian/callback',
+   headers: { 'content-type': 'application/x-www-form-urlencoded' },
+   payload: new URLSearchParams({ data, method, version, timestamp, appkey: appKey, sign }).toString()
+  })
+
+  expect((await notify('0'.repeat(40))).statusCode).toBe(401)
+  expect(await prisma.electronicContractEvent.count({ where: { contractId: older.id } })).toBe(0)
+  for (const response of [await notify(signature), await notify(signature)]) {
+   expect(response.statusCode).toBe(200)
+   expect(response.json()).toEqual({ success: true })
+  }
+  expect(await prisma.electronicContractEvent.count({ where: { contractId: older.id } })).toBe(1)
+  expect(await prisma.electronicContractEvent.count({ where: { contractId: latest.id } })).toBe(0)
+  const client = { status: vi.fn().mockResolvedValue('signed') } as unknown as JunziqianClient
+  await expect(syncContract(prisma, older.id, client)).resolves.toMatchObject({ status: 'superseded' })
+  expect(await prisma.electronicContract.findUniqueOrThrow({ where: { id: latest.id } })).toMatchObject({ status: 'pending' })
+ })
  it('并发PDF发起只调用供应商一次',async()=>{vi.stubEnv('JUNZIQIAN_SIGNING_ENABLED','true');vi.stubEnv('JUNZIQIAN_CALLBACK_URL','https://callback.example.test');const row=await fixture();const createPdfTemplateContract=vi.fn().mockRejectedValue(new Error('timeout'));const client={createPdfTemplateContract} as unknown as JunziqianClient;await Promise.allSettled([sendContract(prisma,row.id,client),sendContract(prisma,row.id,client)]);expect(createPdfTemplateContract).toHaveBeenCalledTimes(1);expect((await prisma.electronicContract.findUniqueOrThrow({where:{id:row.id}})).status).toBe('uncertain')})
  it('已归档合同文件通过账号归属和私有 OSS 读取',async()=>{
   const id='TEST-ARCHIVE-'+crypto.randomUUID(),bytes=Buffer.from('%PDF-1.7 archived')

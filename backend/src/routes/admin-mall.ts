@@ -226,10 +226,11 @@ export async function registerAdminMallRoutes(app: FastifyInstance) {
   app.post('/v1/mall/consignment-mandates/:id/settlement/payment-evidence/upload', { preHandler: [app.authenticate] }, async request => {
     await getMallOfficeScope(app, request, 'mall.settlements.payment-record')
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
-    const mandate = await app.prisma.consignmentMandate.findUnique({ where: { id }, select: { id: true, settlement: true } })
-    if (!mandate || (mandate.settlement as Record<string, unknown> | null)?.status !== 'approved') throw createHttpError(409, '寄售结算尚未复核通过')
+    const mandate = await app.prisma.consignmentMandate.findUnique({ where: { id }, select: { status: true, settlement: true } })
+    const settlement = z.object({ status: z.literal('approved'), version: z.number().int().positive() }).safeParse(mandate?.settlement)
+    if (mandate?.status !== 'settlement_pending' || !settlement.success) throw createHttpError(409, '寄售结算尚未复核通过')
     const uploaded = await persistMultipartUpload(app, request, `mall-consignment-settlement-${id}`, { mediaOnly: true, maxBytes: 10 * 1024 * 1024, mediaDescriptor: { domain: 'mall', entityId: id, purpose: 'settlement', visibility: 'private' } })
-    await app.prisma.fileAssetReference.create({ data: { assetId: uploaded.id, ownerType: 'consignment_mandate', ownerId: id, field: 'settlement', purpose: 'settlement', visibility: 'private' } })
+    await app.prisma.fileAssetReference.create({ data: { assetId: uploaded.id, ownerType: 'consignment_mandate', ownerId: id, field: `settlement:${settlement.data.version}`, purpose: 'settlement', visibility: 'private' } })
     return success({ assetId: uploaded.id, mimeType: uploaded.mimeType })
   })
   app.post('/v1/mall/consignment-mandates/:id/settlement/payment-record', { preHandler: [app.authenticate] }, async request => {
@@ -243,8 +244,16 @@ export async function registerAdminMallRoutes(app: FastifyInstance) {
       if (!mandate || mandate.status !== 'settlement_pending' || settlement?.status !== 'approved') throw createHttpError(409, '寄售结算尚未复核通过或已登记付款')
       if (settlement.version !== body.expectedVersion) throw createHttpError(409, '结算版本已更新，请刷新并核对金额')
       if (settlement.reviewedById === request.user.sub) throw createHttpError(403, '结算复核人与付款登记人必须不同')
-      const asset = await tx.fileAsset.findFirst({ where: { id: body.paymentProofAssetId, kind: `mall-consignment-settlement-${id}`, uploadedBy: request.user.sub }, select: { id: true } })
-      if (!asset) throw createHttpError(403, '付款凭证不存在、未受控或不属于当前委托')
+      const asset = await tx.fileAsset.findFirst({
+        where: {
+          id: body.paymentProofAssetId,
+          kind: `mall-consignment-settlement-${id}`,
+          uploadedBy: request.user.sub,
+          references: { some: { ownerType: 'consignment_mandate', ownerId: id, field: `settlement:${body.expectedVersion}`, purpose: 'settlement', visibility: 'private' } }
+        },
+        select: { id: true }
+      })
+      if (!asset) throw createHttpError(403, '请上传与当前结算版本对应的付款凭证')
       const next = { ...settlement, status: 'paid_recorded', paymentReference: body.paymentReference, paymentProofAssetId: asset.id, paidRecordedById: request.user.sub, paidRecordedAt: new Date().toISOString(), paymentReason: body.reason }
       await tx.consignmentSettlementRevision.update({ where: { mandateId_version: { mandateId: id, version: Number(settlement.version) } }, data: { status: next.status, snapshot: next as Prisma.InputJsonValue, paidRecordedById: request.user.sub } })
       const result = await tx.consignmentMandate.update({ where: { id }, data: { status: 'settled', settlement: next as Prisma.InputJsonValue } })
