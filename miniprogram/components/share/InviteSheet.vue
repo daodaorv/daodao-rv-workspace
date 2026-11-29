@@ -2,7 +2,7 @@
   <u-popup
     :show="show"
     mode="bottom"
-    :round="20"
+    :round="16"
     :closeable="true"
     @close="handleClose"
   >
@@ -19,7 +19,8 @@
         <view class="invite-code-box">
           <text class="invite-code-text">{{ inviteCode }}</text>
           <u-button
-            type="primary"
+            plain
+            color="#055E6B"
             size="small"
             @click="handleCopyCode"
           >
@@ -32,7 +33,7 @@
       <!-- 奖励规则 -->
       <view class="reward-rules">
         <view class="rules-title">
-          <u-icon name="gift" size="18" color="#FF9F29"></u-icon>
+          <u-icon name="gift" size="18" color="#FF8A1F"></u-icon>
           <text>奖励规则</text>
         </view>
         <view class="rules-list">
@@ -52,23 +53,25 @@
 
       <!-- 操作按钮 -->
       <view class="invite-actions">
-        <u-button
-          type="primary"
+        <button
+          v-if="poster"
+          class="invite-action invite-action--primary"
+          hover-class="invite-action--pressed"
           :loading="generating"
+          :disabled="generating"
           @click="handleGeneratePoster"
         >
-          <u-icon name="photo" size="18" style="margin-right: 8rpx"></u-icon>
+          <u-icon name="photo" size="18" color="#FFFFFF" :custom-style="{ filter: 'brightness(0) invert(1)' }"></u-icon>
           生成邀请海报
-        </u-button>
-        <u-button
-          plain
-          type="primary"
-          style="margin-top: 20rpx"
+        </button>
+        <button
+          class="invite-action invite-action--secondary"
+          hover-class="invite-action--pressed"
           @click="handleShareToFriend"
         >
-          <u-icon name="share" size="18" style="margin-right: 8rpx"></u-icon>
+          <u-icon name="share" size="18" color="#055E6B"></u-icon>
           分享给朋友
-        </u-button>
+        </button>
       </view>
 
       <!-- 统计信息 -->
@@ -92,7 +95,7 @@
       <!-- 查看邀请记录 -->
       <view class="invite-records-link" @click="handleViewRecords">
         <text>查看邀请记录</text>
-        <u-icon name="arrow-right" size="14"></u-icon>
+        <u-icon name="arrow-right" size="14" color="#0A7483"></u-icon>
       </view>
     </view>
   </u-popup>
@@ -118,6 +121,8 @@ interface Props {
   stats: InviteStats
   /** 是否正在生成海报 */
   generating?: boolean
+  /** 微信分享海报是否启用 */
+  poster?: boolean
 }
 
 interface Emits {
@@ -133,6 +138,7 @@ const props = withDefaults(defineProps<Props>(), {
   show: false,
   inviteCode: '',
   generating: false,
+  poster: false,
   stats: () => ({
     totalInvites: 0,
     successfulRegistrations: 0,
@@ -211,69 +217,70 @@ const handleClose = () => {
 
 <style lang="scss" scoped>
 .invite-sheet {
-  padding: 40rpx;
-  background: #fff;
-  border-radius: 20rpx 20rpx 0 0;
+  padding: 32rpx;
+  background: #FFF8F0;
+  border-radius: 32rpx 32rpx 0 0;
 }
 
 .invite-header {
   display: flex;
   flex-direction: column;
   align-items: center;
-  margin-bottom: 40rpx;
+  margin-bottom: 32rpx;
 
   .invite-title {
     font-size: 36rpx;
     font-weight: bold;
-    color: #303133;
-    margin-bottom: 10rpx;
+    color: #2D2D2D;
+    margin-bottom: 8rpx;
   }
 
   .invite-subtitle {
-    font-size: 26rpx;
-    color: #909399;
+    font-size: 24rpx;
+    color: #8A8A8A;
   }
 }
 
 .invite-code-section {
-  margin-bottom: 40rpx;
+  margin-bottom: 32rpx;
 
   .invite-code-label {
     font-size: 28rpx;
-    color: #606266;
-    margin-bottom: 20rpx;
+    color: #5C5C5C;
+    margin-bottom: 16rpx;
   }
 
   .invite-code-box {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 24rpx 30rpx;
-    background: linear-gradient(135deg, #FF9F29 0%, #FFB84D 100%);
+    padding: 24rpx;
+    background: #FFF3E6;
     border-radius: 16rpx;
 
     .invite-code-text {
       font-size: 40rpx;
       font-weight: bold;
-      color: #fff;
+      color: #FF8A1F;
       letter-spacing: 4rpx;
     }
   }
 }
 
 .reward-rules {
-  margin-bottom: 40rpx;
-  padding: 30rpx;
-  background: #f8f9fa;
-  border-radius: 16rpx;
+  margin-bottom: 32rpx;
+  padding: 24rpx;
+  background: #FFFFFF;
+  border: 1rpx solid #EDE4D8;
+  border-radius: 24rpx;
 
   .rules-title {
     display: flex;
     align-items: center;
-    margin-bottom: 20rpx;
-    font-size: 28rpx;
+    margin-bottom: 16rpx;
+    font-size: 36rpx;
     font-weight: bold;
-    color: #303133;
+    color: #2D2D2D;
 
     text {
       margin-left: 8rpx;
@@ -284,7 +291,7 @@ const handleClose = () => {
     .rule-item {
       display: flex;
       align-items: flex-start;
-      margin-bottom: 20rpx;
+      margin-bottom: 16rpx;
 
       &:last-child {
         margin-bottom: 0;
@@ -303,13 +310,13 @@ const handleClose = () => {
 
         .rule-title {
           font-size: 28rpx;
-          color: #303133;
+          color: #2D2D2D;
           margin-bottom: 4rpx;
         }
 
         .rule-desc {
           font-size: 24rpx;
-          color: #909399;
+          color: #8A8A8A;
         }
       }
     }
@@ -317,15 +324,56 @@ const handleClose = () => {
 }
 
 .invite-actions {
-  margin-bottom: 40rpx;
+  display: flex;
+  flex-direction: column;
+  gap: 16rpx;
+  margin-bottom: 24rpx;
+}
+
+.invite-action {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8rpx;
+  width: 100%;
+  min-height: 88rpx;
+  margin: 0;
+  border-radius: 16rpx;
+  font-size: 32rpx;
+
+  &::after {
+    border: 0;
+  }
+}
+
+.invite-action--primary {
+  background: #FF8A1F;
+  color: #FFFFFF;
+
+  &.invite-action--pressed {
+    background: #E07010;
+  }
+}
+
+.invite-action--secondary {
+  background: #FFFFFF;
+  border: 1rpx solid #055E6B;
+  color: #055E6B;
+
+  &.invite-action--pressed {
+    opacity: 0.8;
+  }
 }
 
 .invite-stats {
   display: flex;
   align-items: center;
   justify-content: space-around;
-  padding: 30rpx 0;
-  margin-bottom: 20rpx;
+  padding: 24rpx 0;
+  margin-bottom: 16rpx;
+  background: #FFFFFF;
+  border: 1rpx solid #EDE4D8;
+  border-radius: 24rpx;
 
   .stat-item {
     display: flex;
@@ -333,22 +381,22 @@ const handleClose = () => {
     align-items: center;
 
     .stat-value {
-      font-size: 36rpx;
+      font-size: 40rpx;
       font-weight: bold;
-      color: #FF9F29;
+      color: #FF8A1F;
       margin-bottom: 8rpx;
     }
 
     .stat-label {
       font-size: 24rpx;
-      color: #909399;
+      color: #8A8A8A;
     }
   }
 
   .stat-divider {
     width: 1rpx;
     height: 60rpx;
-    background: #e4e7ed;
+    background: #F6F0E8;
   }
 }
 
@@ -358,7 +406,7 @@ const handleClose = () => {
   justify-content: center;
   padding: 20rpx 0;
   font-size: 28rpx;
-  color: #2979ff;
+  color: #0A7483;
 
   text {
     margin-right: 8rpx;

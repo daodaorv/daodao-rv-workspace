@@ -493,3 +493,48 @@ test('shareApi.getShareStats and getShareAchievements normalize real-world paylo
     }
   ])
 })
+
+test('推广中心和邀请弹层按海报能力隐藏入口，禁用时拦截生成', async () => {
+  const page = readFileSync(new URL('../../pages/profile-sub/promotion-center.vue', import.meta.url), 'utf8')
+  const sheet = readFileSync(new URL('../../components/share/InviteSheet.vue', import.meta.url), 'utf8')
+  assert.match(page, /v-if="posterEnabled"[^>]*@click="handleGeneratePoster"/)
+  assert.match(page, /<InviteSheet\b[^>]*:poster="posterEnabled"/)
+  assert.match(sheet, /v-if="poster"[^>]*@click="handleGeneratePoster"/)
+
+  let enabled = false
+  let posterRequests = 0
+  const toasts: string[] = []
+  const source = stripTypeScriptTypes(page.split('<script setup lang="ts">')[1].split('</script>')[0])
+    .replace(/^import .* from .*$/gm, '')
+  const { handleGeneratePoster, posterEnabled } = runInNewContext(source + '\n;({ handleGeneratePoster, posterEnabled })', {
+    ref: (value: unknown) => ({ value }),
+    computed: (getter: () => unknown) => ({ get value() { return getter() } }),
+    onLoad() {},
+    onShow() {},
+    onMounted() {},
+    Error,
+    useInvite: () => ({ inviteCode: { value: 'TESTCODE' } }),
+    useShareAchievement: () => ({}),
+    ShareScene: { INVITE: 'invite' },
+    shareApi: {
+      capabilities: async () => ({ data: { poster: enabled, link: false } }),
+      generatePoster: async () => {
+        posterRequests++
+        enabled = false
+        throw Object.assign(new Error('服务暂不可用，请稍后再试'), { statusCode: 503 })
+      }
+    },
+    uni: { showToast: ({ title }: { title: string }) => toasts.push(title) }
+  })
+
+  assert.equal(posterEnabled.value, false)
+  await handleGeneratePoster()
+  assert.equal(posterRequests, 0)
+  assert.equal(toasts.pop(), '微信分享海报尚未启用')
+
+  enabled = true
+  await handleGeneratePoster()
+  assert.equal(posterRequests, 1)
+  assert.equal(posterEnabled.value, false)
+  assert.equal(toasts.pop(), '微信分享海报尚未启用')
+})

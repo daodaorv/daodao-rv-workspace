@@ -6,7 +6,7 @@
       <view class="stats-card">
         <view class="stats-header">
           <text class="stats-title">我的分享数据</text>
-          <u-icon name="reload" size="20" @click="handleRefresh"></u-icon>
+          <u-icon name="reload" size="20" color="#0A7483" @click="handleRefresh"></u-icon>
         </view>
         <view class="stats-grid">
           <view class="stat-item">
@@ -37,7 +37,8 @@
         <u-line-progress
           :percentage="completionRate"
           :show-percent="false"
-          active-color="#FF9F29"
+          active-color="#FF8A1F"
+          inactive-color="#F6F0E8"
           height="12"
         />
         <view class="completion-info">
@@ -48,7 +49,7 @@
       <!-- 下一个待解锁成就 -->
       <view v-if="getNextAchievement" class="next-achievement-card">
         <view class="next-achievement-header">
-          <u-icon name="star" size="20" color="#FF9F29"></u-icon>
+          <u-icon name="star" size="20" color="#FF8A1F"></u-icon>
           <text class="next-achievement-title">下一个成就</text>
         </view>
         <view class="achievement-item">
@@ -60,7 +61,8 @@
               <u-line-progress
                 :percentage="getProgressPercentage(getNextAchievement)"
                 :show-percent="false"
-                :active-color="getProgressColor(getNextAchievement)"
+                active-color="#FF8A1F"
+                inactive-color="#F6F0E8"
                 height="8"
               />
               <text class="progress-text">{{ getProgressText(getNextAchievement) }}</text>
@@ -75,7 +77,7 @@
         <view v-if="unlockedAchievements.length > 0" class="achievement-group">
           <view class="group-header">
             <text class="group-title">已解锁成就</text>
-            <u-badge :value="unlockedAchievements.length" type="success"></u-badge>
+            <u-badge :value="unlockedAchievements.length" type="success" bg-color="#168A4A"></u-badge>
           </view>
           <view class="achievement-list">
             <view
@@ -87,7 +89,7 @@
               <view class="achievement-content">
                 <view class="achievement-name">
                   {{ achievement.name }}
-                  <u-badge dot type="success"></u-badge>
+                  <u-badge dot type="success" bg-color="#168A4A"></u-badge>
                 </view>
                 <view class="achievement-desc">{{ achievement.description }}</view>
                 <view class="achievement-time">
@@ -102,7 +104,7 @@
         <view v-if="lockedAchievements.length > 0" class="achievement-group">
           <view class="group-header">
             <text class="group-title">未解锁成就</text>
-            <u-badge :value="lockedAchievements.length" type="info"></u-badge>
+            <u-badge :value="lockedAchievements.length" type="info" bg-color="#E6F4F6" color="#055E6B"></u-badge>
           </view>
           <view class="achievement-list">
             <view
@@ -118,7 +120,8 @@
                   <u-line-progress
                     :percentage="getProgressPercentage(achievement)"
                     :show-percent="false"
-                    :active-color="getProgressColor(achievement)"
+                    active-color="#055E6B"
+                    inactive-color="#F6F0E8"
                     height="8"
                   />
                   <text class="progress-text">{{ getProgressText(achievement) }}</text>
@@ -139,7 +142,7 @@
 
     <!-- 加载状态 -->
     <view v-if="loading" class="loading-overlay">
-      <u-loading-icon mode="circle" size="50"></u-loading-icon>
+      <u-loading-icon color="#055E6B" mode="circle" size="50"></u-loading-icon>
       <text class="loading-text">加载中...</text>
     </view>
   </view>
@@ -168,8 +171,7 @@ const {
   getNextAchievement,
   refresh,
   getProgressPercentage,
-  getProgressText,
-  getProgressColor
+  getProgressText
 } = useShareAchievement()
 
 /**
@@ -200,37 +202,38 @@ const formatTime = (time?: string) => {
 <style lang="scss" scoped>
 .share-achievements-page {
   min-height: 100vh;
-  background: $uni-bg-color;
+  background: #FFF8F0;
 }
 
 .page-content {
-  padding: $uni-spacing-xl;
+  padding: 24rpx;
 }
 
 .stats-card {
-  background: $uni-bg-color-card;
-  border-radius: $uni-radius-lg;
-  padding: $uni-spacing-xl;
-  margin-bottom: $uni-spacing-xl;
-  box-shadow: $uni-shadow-card;
+  background: #FFFFFF;
+  border: 1rpx solid #EDE4D8;
+  border-radius: 24rpx;
+  padding: 24rpx;
+  margin-bottom: 24rpx;
+  box-shadow: 0 4rpx 16rpx rgba(45, 45, 45, 0.04);
 
   .stats-header {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    margin-bottom: $uni-spacing-xl;
+    margin-bottom: 24rpx;
 
     .stats-title {
-      font-size: $uni-font-size-lg;
+      font-size: 36rpx;
       font-weight: bold;
-      color: $uni-text-color;
+      color: #2D2D2D;
     }
   }
 
   .stats-grid {
     display: grid;
     grid-template-columns: repeat(2, 1fr);
-    gap: $uni-spacing-xl;
+    gap: 24rpx;
 
     .stat-item {
       display: flex;
@@ -240,163 +243,165 @@ const formatTime = (time?: string) => {
       .stat-value {
         font-size: 40rpx;
         font-weight: bold;
-        color: $uni-color-primary;
-        margin-bottom: $uni-spacing-md;
+        color: #FF8A1F;
+        margin-bottom: 16rpx;
       }
 
       .stat-label {
-        font-size: $uni-font-size-sm;
-        color: $uni-text-color-placeholder;
+        font-size: 24rpx;
+        color: #8A8A8A;
       }
     }
   }
 }
 
 .completion-card {
-  background: $uni-bg-color-card;
-  border-radius: $uni-radius-lg;
-  padding: $uni-spacing-xl;
-  margin-bottom: $uni-spacing-xl;
-  box-shadow: $uni-shadow-card;
+  background: #FFFFFF;
+  border: 1rpx solid #EDE4D8;
+  border-radius: 24rpx;
+  padding: 24rpx;
+  margin-bottom: 24rpx;
+  box-shadow: 0 4rpx 16rpx rgba(45, 45, 45, 0.04);
 
   .completion-header {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    margin-bottom: $uni-spacing-xl;
+    margin-bottom: 24rpx;
 
     .completion-title {
-      font-size: $uni-font-size-base;
+      font-size: 36rpx;
       font-weight: bold;
-      color: $uni-text-color;
+      color: #2D2D2D;
     }
 
     .completion-rate {
-      font-size: $uni-font-size-lg;
+      font-size: 40rpx;
       font-weight: bold;
-      color: $uni-color-primary;
+      color: #FF8A1F;
     }
   }
 
   .completion-info {
-    margin-top: $uni-spacing-xl;
-    font-size: $uni-font-size-sm;
-    color: $uni-text-color-placeholder;
+    margin-top: 24rpx;
+    font-size: 24rpx;
+    color: #8A8A8A;
     text-align: center;
   }
 }
 
 .next-achievement-card {
-  background: $uni-color-primary-gradient;
-  border-radius: $uni-radius-lg;
-  padding: $uni-spacing-xl;
-  margin-bottom: $uni-spacing-xl;
-  box-shadow: $uni-shadow-glow;
+  background: #FFFFFF;
+  border-radius: 24rpx;
+  padding: 24rpx;
+  margin-bottom: 24rpx;
+  border: 1rpx solid #EDE4D8;
 
   .next-achievement-header {
     display: flex;
     align-items: center;
-    margin-bottom: $uni-spacing-xl;
+    margin-bottom: 24rpx;
 
     .next-achievement-title {
-      margin-left: $uni-spacing-md;
-      font-size: $uni-font-size-base;
+      margin-left: 16rpx;
+      font-size: 36rpx;
       font-weight: bold;
-      color: $uni-text-color-inverse;
+      color: #2D2D2D;
     }
   }
 
   .achievement-item {
-    background: rgba(255, 255, 255, 0.2);
-    border-radius: $uni-radius-lg;
-    padding: $uni-spacing-xl;
+    display: flex;
+    align-items: flex-start;
+    background: #FFF3E6;
+    border-radius: 24rpx;
+    padding: 24rpx;
   }
 }
 
 .achievements-section {
   .achievement-group {
-    margin-bottom: $uni-spacing-xl;
+    margin-bottom: 24rpx;
 
     .group-header {
       display: flex;
       align-items: center;
-      padding: $uni-spacing-xl 0;
+      padding: 24rpx 0;
 
       .group-title {
-        font-size: $uni-font-size-base;
+        font-size: 36rpx;
         font-weight: bold;
-        color: $uni-text-color;
-        margin-right: $uni-spacing-lg;
+        color: #2D2D2D;
+        margin-right: 24rpx;
       }
     }
 
     .achievement-list {
-      background: $uni-bg-color-card;
-      border-radius: $uni-radius-lg;
+      background: #FFFFFF;
+      border: 1rpx solid #EDE4D8;
+      border-radius: 24rpx;
       overflow: hidden;
-      box-shadow: $uni-shadow-card;
+      box-shadow: 0 4rpx 16rpx rgba(45, 45, 45, 0.04);
 
       .achievement-item {
         display: flex;
         align-items: flex-start;
-        padding: $uni-spacing-xl;
-        border-bottom: 1rpx solid $uni-bg-color-grey;
+        padding: 24rpx;
+        border-bottom: 1rpx solid #F6F0E8;
         transition: all 0.2s ease;
 
         &:last-child {
           border-bottom: none;
         }
+      }
+    }
+  }
+}
 
-        .achievement-icon {
-          font-size: 60rpx;
-          margin-right: $uni-spacing-xl;
-          flex-shrink: 0;
+.achievement-item {
+  .achievement-icon {
+    font-size: 60rpx;
+    margin-right: 24rpx;
+    flex-shrink: 0;
 
-          &.grayscale {
-            filter: grayscale(100%);
-            opacity: 0.5;
-          }
-        }
+    &.grayscale {
+      filter: grayscale(100%);
+      opacity: 0.5;
+    }
+  }
 
-        .achievement-content {
-          flex: 1;
+  .achievement-content {
+    flex: 1;
 
-          .achievement-name {
-            font-size: $uni-font-size-base;
-            font-weight: bold;
-            color: $uni-text-color;
-            margin-bottom: $uni-spacing-md;
-            display: flex;
-            align-items: center;
-          }
+    .achievement-name {
+      font-size: 28rpx;
+      font-weight: bold;
+      color: #2D2D2D;
+      margin-bottom: 16rpx;
+      display: flex;
+      align-items: center;
+    }
 
-          .achievement-desc {
-            font-size: $uni-font-size-sm;
-            color: $uni-text-color-placeholder;
-            margin-bottom: $uni-spacing-lg;
-          }
+    .achievement-desc {
+      font-size: 28rpx;
+      color: #5C5C5C;
+      margin-bottom: 24rpx;
+    }
 
-          .achievement-time {
-            font-size: $uni-font-size-xs;
-            color: $uni-text-color-placeholder;
-          }
+    .achievement-time {
+      font-size: 24rpx;
+      color: #8A8A8A;
+    }
 
-          .achievement-progress {
-            display: flex;
-            align-items: center;
-            gap: $uni-spacing-xl;
+    .achievement-progress {
+      display: flex;
+      align-items: center;
+      gap: 24rpx;
 
-            .progress-text {
-              font-size: $uni-font-size-sm;
-              color: $uni-text-color-secondary;
-              white-space: nowrap;
-            }
-          }
-        }
-
-        &.locked {
-          opacity: 0.6;
-        }
+      .progress-text {
+        font-size: 24rpx;
+        color: #5C5C5C;
+        white-space: nowrap;
       }
     }
   }
@@ -416,9 +421,9 @@ const formatTime = (time?: string) => {
   z-index: 9999;
 
   .loading-text {
-    margin-top: $uni-spacing-xl;
-    font-size: $uni-font-size-base;
-    color: $uni-text-color-placeholder;
+    margin-top: 24rpx;
+    font-size: 28rpx;
+    color: #8A8A8A;
   }
 }
 </style>

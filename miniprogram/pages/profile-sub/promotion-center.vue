@@ -6,10 +6,10 @@
       <view class="stats-card">
         <view class="stats-header">
           <view class="header-left">
-            <u-icon name="grid-fill" size="24" color="#FFFFFF"></u-icon>
+            <u-icon name="grid-fill" size="24" color="#055E6B"></u-icon>
             <text class="header-title">我的推广数据</text>
           </view>
-          <u-icon name="reload" size="20" color="#FFFFFF" @click="handleRefresh"></u-icon>
+          <u-icon name="reload" size="20" color="#055E6B" @click="handleRefresh"></u-icon>
         </view>
 
         <view class="stats-grid">
@@ -36,7 +36,7 @@
       <view class="invite-stats-card">
         <view class="card-header">
           <view class="header-left">
-            <u-icon name="account-fill" size="24" color="#FF9F29"></u-icon>
+            <u-icon name="account-fill" size="24" color="#FF8A1F"></u-icon>
             <text class="header-title">邀请统计</text>
           </view>
         </view>
@@ -55,7 +55,7 @@
             <text class="invite-label">完成首单</text>
           </view>
           <view class="invite-item">
-            <text class="invite-value highlight">¥{{ inviteStats.totalRewards }}</text>
+            <text class="invite-value">¥{{ inviteStats.totalRewards }}</text>
             <text class="invite-label">累计奖励</text>
           </view>
         </view>
@@ -64,7 +64,7 @@
       <view class="invite-stats-card commission-card">
         <view class="card-header"><text class="header-title">订单分润收益</text></view>
         <view class="invite-grid">
-          <view class="invite-item"><text class="invite-value highlight">¥{{ (commissionSummary.amountCents / 100).toFixed(2) }}</text><text class="invite-label">累计分润</text></view>
+          <view class="invite-item"><text class="invite-value">¥{{ (commissionSummary.amountCents / 100).toFixed(2) }}</text><text class="invite-label">累计分润</text></view>
           <view class="invite-item"><text class="invite-value">¥{{ (commissionSummary.payableCents / 100).toFixed(2) }}</text><text class="invite-label">待结算分润</text></view>
         </view>
       </view>
@@ -77,29 +77,29 @@
 
         <view class="actions-grid">
           <view class="action-item" @click="handleInviteFriend">
-            <view class="action-icon-box" style="background: linear-gradient(135deg, #FF9F29 0%, #FFB84D 100%);">
-              <u-icon name="share" size="28" color="#FFFFFF"></u-icon>
+            <view class="action-icon-box action-icon-box--primary">
+              <u-icon name="share" size="28" color="#055E6B"></u-icon>
             </view>
             <text class="action-name">邀请好友</text>
           </view>
 
-          <view class="action-item" @click="handleGeneratePoster">
-            <view class="action-icon-box" style="background: linear-gradient(135deg, #2979FF 0%, #42A5F5 100%);">
-              <u-icon name="photo" size="28" color="#FFFFFF"></u-icon>
+          <view v-if="posterEnabled" class="action-item" @click="handleGeneratePoster">
+            <view class="action-icon-box">
+              <u-icon name="photo" size="28" color="#055E6B"></u-icon>
             </view>
             <text class="action-name">生成海报</text>
           </view>
 
           <view class="action-item" @click="navigateTo('/pages/business/share/achievements')">
-            <view class="action-icon-box" style="background: linear-gradient(135deg, #9C27B0 0%, #BA68C8 100%);">
-              <u-icon name="star" size="28" color="#FFFFFF"></u-icon>
+            <view class="action-icon-box">
+              <u-icon name="star" size="28" color="#055E6B"></u-icon>
             </view>
             <text class="action-name">我的成就</text>
           </view>
 
           <view class="action-item" @click="handleCopyInviteCode">
-            <view class="action-icon-box" style="background: linear-gradient(135deg, #4CAF50 0%, #66BB6A 100%);">
-              <u-icon name="file-text" size="28" color="#FFFFFF"></u-icon>
+            <view class="action-icon-box">
+              <u-icon name="file-text" size="28" color="#055E6B"></u-icon>
             </view>
             <text class="action-name">复制邀请码</text>
           </view>
@@ -115,7 +115,8 @@
         <view class="invite-code-box">
           <text class="invite-code-text">{{ inviteCode }}</text>
           <u-button
-            type="primary"
+            plain
+            color="#055E6B"
             size="small"
             @click="handleCopyInviteCode"
           >
@@ -125,7 +126,7 @@
         </view>
 
         <view class="invite-code-tip">
-          <u-icon name="info-circle" size="14" color="#909399"></u-icon>
+          <u-icon name="info-circle" size="14" color="#8A8A8A"></u-icon>
           <text>好友使用您的邀请码注册，双方都可获得奖励</text>
         </view>
       </view>
@@ -134,7 +135,7 @@
       <view class="reward-rules-card">
         <view class="card-header">
           <view class="header-left">
-            <u-icon name="gift-fill" size="24" color="#FF9F29"></u-icon>
+            <u-icon name="gift-fill" size="24" color="#FF8A1F"></u-icon>
             <text class="header-title">奖励规则</text>
           </view>
         </view>
@@ -160,7 +161,7 @@
           <text class="header-title">最近推广记录</text>
           <view class="header-right" @click="navigateTo('/pages/profile-sub/commission-earnings')">
             <text class="more-text">查看全部</text>
-            <u-icon name="arrow-right" size="14" color="#909399"></u-icon>
+            <u-icon name="arrow-right" size="14" color="#0A7483"></u-icon>
           </view>
         </view>
 
@@ -181,7 +182,9 @@
             <view class="record-status">
               <u-tag
                 :text="getStatusText(record.status)"
-                :type="getStatusType(record.status)"
+                :color="record.status === 'registered' ? '#055E6B' : '#168A4A'"
+                :bg-color="record.status === 'registered' ? '#E6F4F6' : '#E8F6EE'"
+                border-color="#EDE4D8"
                 size="mini"
               />
             </view>
@@ -204,6 +207,7 @@
       :invite-code="inviteCode"
       :stats="inviteStats"
       :generating="isGeneratingPoster"
+      :poster="posterEnabled"
       @copy-code="handleCopyInviteCode"
       @generate-poster="handleGeneratePoster"
       @share-to-friend="handleShareToFriend"
@@ -219,7 +223,7 @@
 
     <!-- 加载状态 -->
     <view v-if="loading" class="loading-overlay">
-      <u-loading-icon mode="circle" size="50"></u-loading-icon>
+      <u-loading-icon color="#055E6B" mode="circle" size="50"></u-loading-icon>
       <text class="loading-text">加载中...</text>
     </view>
   </view>
@@ -257,6 +261,25 @@ const recentRecords = ref<InviteRecord[]>([])
 const showPosterPopup = ref(false)
 const posterImage = ref('')
 const isGeneratingPoster = ref(false)
+const posterEnabled = ref(false)
+
+const loadPosterCapability = async () => {
+  try {
+    const { data } = await shareApi.capabilities()
+    posterEnabled.value = data.poster === true
+    return posterEnabled.value
+  } catch {
+    posterEnabled.value = false
+    return undefined
+  }
+}
+
+const showPosterUnavailable = (enabled: boolean | undefined) => {
+  uni.showToast({
+    title: enabled === false ? '微信分享海报尚未启用' : '海报生成失败',
+    icon: 'none'
+  })
+}
 
 const fallbackPosterTemplate: PosterTemplateItem = {
   id: 'promotion-poster-fallback',
@@ -362,6 +385,7 @@ const loadRecentRecords = async () => {
 const handleRefresh = async () => {
   try {
     await Promise.all([
+      loadPosterCapability(),
       loadPosterDecoration(),
       refreshStats(),
       loadInviteStats(),
@@ -382,6 +406,7 @@ const handleRefresh = async () => {
  */
 const handleInviteFriend = async () => {
   await getInviteCodeValue()
+  void loadPosterCapability()
   await openInviteSheet()
 }
 
@@ -389,10 +414,17 @@ const handleInviteFriend = async () => {
  * 生成海报
  */
 const handleGeneratePoster = async () => {
-  try {
-    isGeneratingPoster.value = true
-    const currentInviteCode = await getInviteCodeValue()
+  if (isGeneratingPoster.value) return
+  isGeneratingPoster.value = true
 
+  try {
+    const enabled = await loadPosterCapability()
+    if (!enabled) {
+      showPosterUnavailable(enabled)
+      return
+    }
+
+    const currentInviteCode = await getInviteCodeValue()
     const response = await shareApi.generatePoster({
       scene: ShareScene.INVITE,
       businessId: currentInviteCode,
@@ -411,11 +443,12 @@ const handleGeneratePoster = async () => {
     posterImage.value = imagePath
     showPosterPopup.value = true
   } catch (error) {
+    if (error instanceof Error && 'statusCode' in error && error.statusCode === 503) {
+      showPosterUnavailable(await loadPosterCapability())
+      return
+    }
     logger.error('海报生成失败', error)
-    uni.showToast({
-      title: '海报生成失败',
-      icon: 'none'
-    })
+    showPosterUnavailable(undefined)
   } finally {
     isGeneratingPoster.value = false
   }
@@ -514,13 +547,6 @@ const getStatusText = (status: string) => {
 }
 
 /**
- * 获取状态类型
- */
-const getStatusType = (status: string) => {
-  return status === 'registered' ? 'info' : 'success'
-}
-
-/**
  * 初始化页面数据
  */
 const initPageData = async () => {
@@ -541,11 +567,16 @@ const loadPosterDecoration = async () => {
 /**
  * 页面初始化设置
  */
-const setupPromotionCenterPage = async (_options: any) => {
-  pageReady.value = true
-  await loadPosterDecoration()
-  await initPageData()
-  await loadCommissionSummary()
+let pageSetup: Promise<void> | undefined
+
+const setupPromotionCenterPage = () => {
+  pageSetup ??= (async () => {
+    await Promise.all([loadPosterCapability(), loadPosterDecoration()])
+    await initPageData()
+    await loadCommissionSummary()
+    pageReady.value = true
+  })().finally(() => { pageSetup = undefined })
+  return pageSetup
 }
 
 /**
@@ -568,7 +599,7 @@ onLoad(async (options: any) => {
   if (!ensureAuth(cachedRouteParams)) {
     return
   }
-  await setupPromotionCenterPage(cachedRouteParams)
+  await setupPromotionCenterPage()
 })
 
 /**
@@ -576,11 +607,10 @@ onLoad(async (options: any) => {
  */
 onShow(async () => {
   if (!pageReady.value && cachedRouteParams && isLoggedIn()) {
-    await setupPromotionCenterPage(cachedRouteParams)
+    await setupPromotionCenterPage()
   } else if (pageReady.value && isLoggedIn()) {
     // 页面已初始化且已登录，刷新数据
-    await loadPosterDecoration()
-    handleRefresh()
+    await handleRefresh()
   }
 })
 
@@ -595,36 +625,36 @@ onMounted(() => {
 <style lang="scss" scoped>
 .promotion-center-page {
   min-height: 100vh;
-  background: $uni-bg-color;
+  background: #FFF8F0;
 }
 
 .page-content {
-  padding: $uni-spacing-lg;
+  padding: 24rpx;
 }
 
 // 统计卡片
 .stats-card {
-  background: $uni-color-primary-gradient;
-  border-radius: $uni-radius-lg;
-  padding: $uni-spacing-xl;
-  margin-bottom: $uni-spacing-lg;
-  box-shadow: $uni-shadow-glow;
+  background: #FFFFFF;
+  border: 1rpx solid #EDE4D8;
+  border-radius: 24rpx;
+  padding: 24rpx;
+  margin-bottom: 24rpx;
 
   .stats-header {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    margin-bottom: $uni-spacing-xl;
+    margin-bottom: 24rpx;
 
     .header-left {
       display: flex;
       align-items: center;
-      gap: $uni-spacing-md;
+      gap: 16rpx;
 
       .header-title {
-        font-size: $uni-font-size-lg;
+        font-size: 36rpx;
         font-weight: bold;
-        color: $uni-text-color-inverse;
+        color: #2D2D2D;
       }
     }
   }
@@ -632,26 +662,26 @@ onMounted(() => {
   .stats-grid {
     display: grid;
     grid-template-columns: repeat(2, 1fr);
-    gap: $uni-spacing-xl;
+    gap: 24rpx;
 
     .stat-item {
       display: flex;
       flex-direction: column;
       align-items: center;
-      background: rgba(255, 255, 255, 0.2);
-      border-radius: $uni-radius-md;
-      padding: $uni-spacing-lg;
+      background: #FFF3E6;
+      border-radius: 16rpx;
+      padding: 24rpx;
 
       .stat-value {
         font-size: 40rpx;
         font-weight: bold;
-        color: $uni-text-color-inverse;
-        margin-bottom: $uni-spacing-sm;
+        color: #FF8A1F;
+        margin-bottom: 8rpx;
       }
 
       .stat-label {
-        font-size: $uni-font-size-xs;
-        color: rgba(255, 255, 255, 0.9);
+        font-size: 24rpx;
+        color: #5C5C5C;
       }
     }
   }
@@ -659,28 +689,29 @@ onMounted(() => {
 
 // 邀请统计卡片
 .invite-stats-card {
-  background: $uni-bg-color-card;
-  border-radius: $uni-radius-lg;
-  padding: $uni-spacing-xl;
-  margin-bottom: $uni-spacing-lg;
-  box-shadow: $uni-shadow-card;
+  background: #FFFFFF;
+  border: 1rpx solid #EDE4D8;
+  border-radius: 24rpx;
+  padding: 24rpx;
+  margin-bottom: 24rpx;
+  box-shadow: 0 4rpx 16rpx rgba(45, 45, 45, 0.04);
 
   .card-header {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    margin-bottom: $uni-spacing-xl;
+    margin-bottom: 24rpx;
 
     .header-left {
       display: flex;
       align-items: center;
-      gap: $uni-spacing-md;
+      gap: 16rpx;
+    }
 
-      .header-title {
-        font-size: 30rpx;
-        font-weight: bold;
-        color: $uni-text-color;
-      }
+    .header-title {
+      font-size: 36rpx;
+      font-weight: bold;
+      color: #2D2D2D;
     }
 
     .header-right {
@@ -694,8 +725,8 @@ onMounted(() => {
       }
 
       .more-text {
-        font-size: $uni-font-size-xs;
-        color: $uni-text-color-placeholder;
+        font-size: 24rpx;
+        color: #0A7483;
       }
     }
   }
@@ -703,7 +734,7 @@ onMounted(() => {
   .invite-grid {
     display: grid;
     grid-template-columns: repeat(2, 1fr);
-    gap: $uni-spacing-xl;
+    gap: 24rpx;
 
     .invite-item {
       display: flex;
@@ -713,17 +744,13 @@ onMounted(() => {
       .invite-value {
         font-size: 40rpx;
         font-weight: bold;
-        color: $uni-text-color;
-        margin-bottom: $uni-spacing-sm;
-
-        &.highlight {
-          color: $uni-color-primary;
-        }
+        color: #FF8A1F;
+        margin-bottom: 8rpx;
       }
 
       .invite-label {
-        font-size: $uni-font-size-xs;
-        color: $uni-text-color-placeholder;
+        font-size: 24rpx;
+        color: #8A8A8A;
       }
     }
   }
@@ -731,32 +758,34 @@ onMounted(() => {
 
 // 快捷操作卡片
 .quick-actions-card {
-  background: $uni-bg-color-card;
-  border-radius: $uni-radius-lg;
-  padding: $uni-spacing-xl;
-  margin-bottom: $uni-spacing-lg;
-  box-shadow: $uni-shadow-card;
+  background: #FFFFFF;
+  border: 1rpx solid #EDE4D8;
+  border-radius: 24rpx;
+  padding: 24rpx;
+  margin-bottom: 24rpx;
+  box-shadow: 0 4rpx 16rpx rgba(45, 45, 45, 0.04);
 
   .card-header {
-    margin-bottom: $uni-spacing-xl;
+    margin-bottom: 24rpx;
 
     .header-title {
-      font-size: 30rpx;
+      font-size: 36rpx;
       font-weight: bold;
-      color: $uni-text-color;
+      color: #2D2D2D;
     }
   }
 
   .actions-grid {
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    gap: $uni-spacing-lg;
+    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
+    gap: 24rpx;
 
     .action-item {
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: $uni-spacing-md;
+      gap: 16rpx;
       transition: all 0.2s ease;
 
       &:active {
@@ -764,18 +793,22 @@ onMounted(() => {
       }
 
       .action-icon-box {
-        width: 100rpx;
-        height: 100rpx;
-        border-radius: $uni-radius-lg;
+        width: 88rpx;
+        height: 88rpx;
+        background: #E6F4F6;
+        border-radius: 24rpx;
         display: flex;
         align-items: center;
         justify-content: center;
-        box-shadow: $uni-shadow-card;
+
+        &--primary {
+          background: #FFF3E6;
+        }
       }
 
       .action-name {
-        font-size: $uni-font-size-xs;
-        color: $uni-text-color-secondary;
+        font-size: 24rpx;
+        color: #055E6B;
       }
     }
   }
@@ -783,19 +816,20 @@ onMounted(() => {
 
 // 邀请码卡片
 .invite-code-card {
-  background: $uni-bg-color-card;
-  border-radius: $uni-radius-lg;
-  padding: $uni-spacing-xl;
-  margin-bottom: $uni-spacing-lg;
-  box-shadow: $uni-shadow-card;
+  background: #FFFFFF;
+  border: 1rpx solid #EDE4D8;
+  border-radius: 24rpx;
+  padding: 24rpx;
+  margin-bottom: 24rpx;
+  box-shadow: 0 4rpx 16rpx rgba(45, 45, 45, 0.04);
 
   .card-header {
-    margin-bottom: $uni-spacing-lg;
+    margin-bottom: 24rpx;
 
     .header-title {
-      font-size: 30rpx;
+      font-size: 36rpx;
       font-weight: bold;
-      color: $uni-text-color;
+      color: #2D2D2D;
     }
   }
 
@@ -803,16 +837,16 @@ onMounted(() => {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: $uni-spacing-xl $uni-spacing-xl;
-    background: $uni-color-primary-gradient;
-    border-radius: $uni-radius-lg;
-    margin-bottom: $uni-spacing-lg;
-    box-shadow: $uni-shadow-glow;
+    padding: 24rpx 24rpx;
+    background: #FFF3E6;
+    border-radius: 24rpx;
+    margin-bottom: 24rpx;
+    border: 1rpx solid #EDE4D8;
 
     .invite-code-text {
       font-size: 40rpx;
       font-weight: bold;
-      color: $uni-text-color-inverse;
+      color: #FF8A1F;
       letter-spacing: 4rpx;
     }
   }
@@ -820,32 +854,33 @@ onMounted(() => {
   .invite-code-tip {
     display: flex;
     align-items: center;
-    gap: $uni-spacing-sm;
-    font-size: $uni-font-size-xs;
-    color: $uni-text-color-placeholder;
+    gap: 8rpx;
+    font-size: 24rpx;
+    color: #8A8A8A;
   }
 }
 
 // 奖励规则卡片
 .reward-rules-card {
-  background: $uni-bg-color-card;
-  border-radius: $uni-radius-lg;
-  padding: $uni-spacing-xl;
-  margin-bottom: $uni-spacing-lg;
-  box-shadow: $uni-shadow-card;
+  background: #FFFFFF;
+  border: 1rpx solid #EDE4D8;
+  border-radius: 24rpx;
+  padding: 24rpx;
+  margin-bottom: 24rpx;
+  box-shadow: 0 4rpx 16rpx rgba(45, 45, 45, 0.04);
 
   .card-header {
-    margin-bottom: $uni-spacing-lg;
+    margin-bottom: 24rpx;
 
     .header-left {
       display: flex;
       align-items: center;
-      gap: $uni-spacing-md;
+      gap: 16rpx;
 
       .header-title {
-        font-size: 30rpx;
+        font-size: 36rpx;
         font-weight: bold;
-        color: $uni-text-color;
+        color: #2D2D2D;
       }
     }
   }
@@ -854,15 +889,15 @@ onMounted(() => {
     .rule-item {
       display: flex;
       align-items: flex-start;
-      margin-bottom: $uni-spacing-lg;
+      margin-bottom: 24rpx;
 
       &:last-child {
         margin-bottom: 0;
       }
 
       .rule-icon {
-        font-size: $uni-font-size-lg;
-        margin-right: $uni-spacing-lg;
+        font-size: 36rpx;
+        margin-right: 24rpx;
         flex-shrink: 0;
       }
 
@@ -872,14 +907,14 @@ onMounted(() => {
         flex-direction: column;
 
         .rule-title {
-          font-size: $uni-font-size-base;
-          color: $uni-text-color;
+          font-size: 28rpx;
+          color: #2D2D2D;
           margin-bottom: 4rpx;
         }
 
         .rule-desc {
-          font-size: $uni-font-size-xs;
-          color: $uni-text-color-placeholder;
+          font-size: 24rpx;
+          color: #8A8A8A;
         }
       }
     }
@@ -888,22 +923,23 @@ onMounted(() => {
 
 // 推广记录卡片
 .promotion-records-card {
-  background: $uni-bg-color-card;
-  border-radius: $uni-radius-lg;
-  padding: $uni-spacing-xl;
-  margin-bottom: $uni-spacing-lg;
-  box-shadow: $uni-shadow-card;
+  background: #FFFFFF;
+  border: 1rpx solid #EDE4D8;
+  border-radius: 24rpx;
+  padding: 24rpx;
+  margin-bottom: 24rpx;
+  box-shadow: 0 4rpx 16rpx rgba(45, 45, 45, 0.04);
 
   .card-header {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    margin-bottom: $uni-spacing-lg;
+    margin-bottom: 24rpx;
 
     .header-title {
-      font-size: 30rpx;
+      font-size: 36rpx;
       font-weight: bold;
-      color: $uni-text-color;
+      color: #2D2D2D;
     }
 
     .header-right {
@@ -917,8 +953,8 @@ onMounted(() => {
       }
 
       .more-text {
-        font-size: $uni-font-size-xs;
-        color: $uni-text-color-placeholder;
+        font-size: 24rpx;
+        color: #0A7483;
       }
     }
   }
@@ -927,8 +963,8 @@ onMounted(() => {
     .record-item {
       display: flex;
       align-items: center;
-      padding: $uni-spacing-lg 0;
-      border-bottom: 1rpx solid $uni-border-color-light;
+      padding: 24rpx 0;
+      border-bottom: 1rpx solid #F6F0E8;
       transition: all 0.2s ease;
 
       &:last-child {
@@ -941,17 +977,17 @@ onMounted(() => {
 
       .record-info {
         flex: 1;
-        margin-left: $uni-spacing-lg;
+        margin-left: 24rpx;
 
         .record-name {
-          font-size: $uni-font-size-base;
-          color: $uni-text-color;
-          margin-bottom: $uni-spacing-sm;
+          font-size: 28rpx;
+          color: #2D2D2D;
+          margin-bottom: 8rpx;
         }
 
         .record-time {
-          font-size: $uni-font-size-xs;
-          color: $uni-text-color-placeholder;
+          font-size: 24rpx;
+          color: #8A8A8A;
         }
       }
 
@@ -976,9 +1012,9 @@ onMounted(() => {
   z-index: 9999;
 
   .loading-text {
-    margin-top: $uni-spacing-lg;
-    font-size: $uni-font-size-base;
-    color: $uni-text-color-placeholder;
+    margin-top: 24rpx;
+    font-size: 28rpx;
+    color: #8A8A8A;
   }
 }
 </style>
