@@ -1212,6 +1212,13 @@ describe('admin order aftersale contract', () => {
       expect((await createCharge()).statusCode).toBe(409)
     }
     await prisma.order.update({ where: { id: orderId }, data: { status: 'in_use' } })
+    for (const amountCents of [0, -1]) {
+      const invalid = await app.inject({
+        method: 'POST', url: `/api/admin/v1/orders/${orderId}/additional-charges`, headers: adminHeaders,
+        payload: { amountCents, reason: '验证附加费用金额下限' }
+      })
+      expect(invalid.statusCode).toBe(400)
+    }
     const created = await createCharge()
     expect(created.statusCode, created.body).toBe(200)
     const chargeId = created.json().data.id
@@ -1229,6 +1236,12 @@ describe('admin order aftersale contract', () => {
     expect(beforePayment.statusCode, beforePayment.body).toBe(200)
     expect(beforePayment.json().data).toContainEqual(expect.objectContaining({ id: chargeId, amount: 100, status: 'pending_confirmation' }))
     const url = `/api/v1/orders/additional-charges/${chargeId}`
+    const other = app.jwt.sign({ sub: 'unrelated-charge-customer', userType: 'customer', phone: '13800009999', roles: [] })
+    const foreignConfirmation = await app.inject({
+      method: 'POST', url: url + '/confirm', headers: { authorization: `Bearer ${other}` }
+    })
+    expect(foreignConfirmation.statusCode).toBe(404)
+    expect(await prisma.rentalAdditionalCharge.findUnique({ where: { id: chargeId } })).toMatchObject({ status: 'pending_confirmation' })
     const pay = () => app.inject({
       method: 'POST', url: url + '/pay-wallet', headers: customerHeaders, payload: { paymentPassword: '123456' }
     })

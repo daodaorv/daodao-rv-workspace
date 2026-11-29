@@ -1,3 +1,10 @@
+## 2026-11-29 · W2 租赁主闭环
+
+- 租赁取车和还车任务通过同一冻结验收版本的员工、客户双签完成。工作台状态接口拒绝绕过双签，即使统一验收功能开关关闭也返回 409。
+- 还车结清在订单锁内核对当前租赁主合同签署状态、有效的待确认或待支付附加费用、未付异常补款及仍在处理的异常。门禁失败时第二签与还车推进一并回滚。符合现有特惠规则的当次重算补款仍进入待补款状态。
+- 普通创单在事务内复核车辆、临时库存锁、须知及普通券占用。暂停下线或退役车辆不接受普通及特惠创单。续租报价、申请及钱包支付检查续租窗口冲突，申请限订单本人。客户异常申报及附件上传限本人订单。
+- 租赁评价的 `orderId` 使用订单主键，`targetId` 必须对应订单车辆。仅本人已完成的租赁订单可提交，每笔订单限一条。
+
 ## 2026-11-29 · W1 资金鉴权
 
 - 账号验证码通过已配置的短信渠道发送，渠道失败返回 503，未成功发送的验证码不能消费。支付密码修改与付款共用失败计数及锁定，短信重置或修改遇到过期写入返回 409。
@@ -692,9 +699,9 @@ PC与现场 `POST {prefix}/v1/cooperation/parking-services/:id/movements` 严格
 - 后端 `UNIFIED_ACCEPTANCE_ENABLED=true` 才开放新接口；PC、移动端及客户小程序需 `VITE_UNIFIED_ACCEPTANCE_ENABLED=true` 才显示入口。不得在生产启用，完整PDF归档及真机验收尚未交付。
 - PC路径 `/api/admin/v1/fulfillment/tasks/:id/acceptance`，移动路径 `/api/ops/v1/tasks/:id/acceptance`：GET读取当前节点身份、草稿、模板和缺项；PUT提交 `{expectedVersion,content}`。订单、车辆和动作由任务推导，客户端不得提交换绑字段。版本0为首次保存，后续乐观版本校验；同操作者同内容原请求重试不重复写入版本。
 - `content`固定模板 `vehicle-acceptance-v1`，包含里程、油电水、五项检查、按部位照片、局部损坏、结论及说明；未检查不等于正常。媒体引用为受控 `assetId`，不是公开URL。
-- 同路径 `/photos` POST上传JPG/PNG/WebP，5MB/张、100张/节点；`/photos/:assetId` GET鉴权读取。媒体保存到上传目录同级 `private-vehicle-acceptance`，不可由 `/uploads/` 获取；备份需要覆盖该私有目录。PC按门店范围、移动按指派范围，客户只能读取本人冻结验收快照引用的照片。
+- 同路径 `/photos` POST上传JPG/PNG/WebP，5MB/张、100张/节点；`/photos/:assetId` GET鉴权读取。媒体保存到上传目录同级 `private-vehicle-acceptance`，不可由 `/uploads/` 获取；备份需要覆盖该私有目录。PC按数据范围办理。租赁取还车由对应门店员工办理，托管核验按指派。客户只能读取本人冻结验收快照引用的照片。
 - `/freeze` POST冻结已完整资料，参数 `expectedVersion`；`/sign` POST提交 `{expectedVersion,contentHash,confirmed:true,strokes}`，管理端只代表staff角色。客户接口 `/api/v1/vehicle-acceptances/:taskId` GET及 `/sign` POST只允许订单本人代表customer角色。签署角色和账号后端确定，不能覆盖已签笔迹。
-- 双方签署在同一事务内完成验收、任务及原订单推进：取车进入使用中并生成还车任务；还车完成订单并进入整备。相同笔迹重试不重复推进。启用开关后，未结束的租赁取还车节点必须完成统一验收，旧完成接口不能绕过；历史已完成任务不补造签字。托管适配仍待实施。待处理异常或拒签不能冻结为正常签署流程。
+- 双方签署在同一事务内完成验收、任务及原订单推进：取车进入使用中并生成还车任务；还车完成订单并进入整备。相同笔迹重试不重复推进。未结束的租赁取还车节点必须完成统一验收，旧完成接口不能绕过；历史已完成任务不补造签字。托管适配仍待实施。待处理异常或拒签不能冻结为正常签署流程。
 - 客户GET `/api/v1/orders/:orderId/vehicle-acceptances`仅返回本人冻结/完成单据；详情返回本人`signed`，员工详情返回`record.staffSigned`，客户端不重复展示已签角色的签字板。客户页面为`pages/order/acceptance`，签字前先加载全部私有照片。
 - 员工GET同路径`/print?format=a4|thermal80&version=N`返回冻结快照的HTML；PC提供隔离预览及浏览器打印。A4嵌入照片和已有笔迹，80mm明确为不含完整照片的交接摘要。禁止草稿、错版本或缺图输出；A4照片总量暂限30MB，超限明确失败。尚不是持久化PDF归档或实体打印验收通过。
 - 客户POST `/api/v1/vehicle-acceptances/:taskId/refuse`提交`expectedVersion/contentHash/reason`，暂停为`disputed`且不推进订单；管理端POST同节点`/reopen`提交`expectedVersion/reason`，仅PC管理员可建立新草稿版本，原签字保留但不计入新版本。已完成节点不能通过该接口回退。

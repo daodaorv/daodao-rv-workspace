@@ -101,6 +101,20 @@ export async function registerRatingRoutes(app: FastifyInstance) {
     if (body.imageAssetIds.length !== body.images.length) throw createBusinessHttpError(400, '评价图片必须同时提交媒体资产和预览图')
     const assetIds = body.imageAssetIds
     const created = await prisma.$transaction(async (tx) => {
+      if (body.type === 'VEHICLE') {
+        const [order] = await tx.$queryRaw<Array<{ status: string; vehicleId: string }>>`
+          SELECT status, vehicleId FROM \`Order\` WHERE id = ${body.orderId}
+          AND accountId = ${request.user.sub} FOR UPDATE
+        `
+        if (!order) throw createBusinessHttpError(404, '租赁订单不存在')
+        if (order.status !== 'completed') throw createBusinessHttpError(409, '租赁订单完成后才可评价')
+        if (order.vehicleId !== body.targetId) throw createBusinessHttpError(400, '评价车辆与订单不一致')
+        const existing = await tx.ratingReview.findFirst({
+          where: { orderId: body.orderId, accountId: request.user.sub, type: 'VEHICLE' },
+          select: { id: true }
+        })
+        if (existing) throw createBusinessHttpError(409, '该租赁订单已评价')
+      }
       if (assetIds.length) {
         const owned = await tx.fileAsset.count({ where: { id: { in: assetIds }, uploadedBy: request.user.sub, storageProvider: 'oss' } })
         if (owned !== new Set(assetIds).size) throw new Error('评价图片资源不存在或无权引用')

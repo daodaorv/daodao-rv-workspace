@@ -81,6 +81,11 @@ describe('vehicles contract', () => {
     })
     expect(listPayload.data.total).toBeGreaterThan(0)
 
+    const noMatch = await app.inject({ method: 'GET', url: '/api/v1/vehicles?storeId=unmatched-store&page=1&pageSize=10' })
+    expect(noMatch.statusCode).toBe(200)
+    expect(noMatch.json().data).toMatchObject({ list: [], total: 0 })
+    expect((await app.inject({ method: 'GET', url: '/api/v1/vehicles/unmatched-vehicle' })).statusCode).toBe(404)
+
     const detailResponse = await app.inject({
       method: 'GET',
       url: '/api/v1/vehicles/vehicle_001'
@@ -131,6 +136,9 @@ describe('vehicles contract', () => {
       total: 1, page: 1, pageSize: 10
     })
     await prisma.vehicle.update({ where: { id: 'vehicle_001' }, data: { status: 'maintenance' } })
+    const listed = await app.inject({ method: 'GET', url: '/api/v1/vehicles?storeId=store_hz_001&pageSize=50' })
+    expect(listed.statusCode).toBe(200)
+    expect(listed.json().data.list).not.toContainEqual(expect.objectContaining({ id: 'vehicle_001' }))
     expect((await list()).json().data.list[0]).toMatchObject({ vehicleId: 'vehicle_001', vehicle: null })
     expect((await app.inject({ method: 'GET', url: '/api/v1/vehicles/vehicle_001' })).statusCode).toBe(404)
     expect((await setFavorite(true)).statusCode).toBe(404)
@@ -168,6 +176,14 @@ describe('vehicles contract', () => {
       }
     })
 
+    const other = app.jwt.sign({ sub: 'other-lock-owner', userType: 'customer', phone: '13800009999', roles: [] })
+    const release = (token: string) => app.inject({
+      method: 'POST', url: '/api/v1/vehicles/unlock', headers: { authorization: `Bearer ${token}` },
+      payload: { lockId: lockPayload.data.lockId }
+    })
+    expect((await release(other)).statusCode).toBe(404)
+    expect(await prisma.vehicleLock.findUnique({ where: { id: lockPayload.data.lockId } })).toMatchObject({ releasedAt: null })
+
     const unlockResponse = await app.inject({
       method: 'POST',
       url: '/api/v1/vehicles/unlock',
@@ -179,6 +195,7 @@ describe('vehicles contract', () => {
       }
     })
 
+    expect((await release(accessToken)).json()).toEqual(unlockResponse.json())
     expect(unlockResponse.statusCode).toBe(200)
     expect(unlockResponse.json()).toMatchObject({
       code: 0,

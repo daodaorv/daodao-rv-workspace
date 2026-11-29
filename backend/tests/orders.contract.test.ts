@@ -774,8 +774,8 @@ describe('orders contract', () => {
     })
   })
 
-  it('creates an order with a claimed coupon and consumes the coupon', async () => {
-    const response = await app.inject({
+  it('concurrent orders reserve a claimed coupon once and roll back the rejected order', async () => {
+    const submit = (ocrToken: string) => app.inject({
       method: 'POST',
       url: '/api/v1/orders',
       headers: {
@@ -796,12 +796,20 @@ describe('orders contract', () => {
           name: '张三',
           phone: '13800000000',
           idCard: '330102199001011234',
-          ocrToken: await createOcrToken()
+          ocrToken
         }
       }
     })
 
-    expect(response.statusCode).toBe(200)
+    const tokens = [await createOcrToken(), await createOcrToken()]
+    const responses = await Promise.all(tokens.map(submit))
+    const response = responses.find(result => result.statusCode === 200)
+    const rejected = responses.find(result => [400, 409].includes(result.statusCode))
+    expect(responses.map(result => result.statusCode)).toContain(200)
+    expect(rejected?.json().message).toContain('优惠券')
+    if (!response || !rejected) throw new Error('优惠券并发应只成功一单')
+    expect(await prisma.order.count({ where: { accountId: customerAccountId, couponId: 'coupon_vehicle_discount_50' } })).toBe(1)
+    expect(await prisma.driverLicenseOcrSession.count({ where: { id: { in: tokens } } })).toBe(1)
     const payload = response.json()
     expect(payload).toMatchObject({
       code: 0,
@@ -1684,6 +1692,30 @@ describe('orders contract', () => {
       expect(await prisma.orderExtensionRequest.count({ where: { orderId: order.id } })).toBe(0)
       expect(await prisma.orderIncidentReport.count({ where: { orderId: order.id } })).toBe(0)
       expect(await prisma.orderStatusLog.count({ where: { orderId: order.id } })).toBe(beforeLogs)
+    }
+  })
+
+  it('blocks renewal quote and application when another lock overlaps the extension', async () => {
+    const fixture = await createPendingOrder()
+    const order = await prisma.order.update({ where: { id: fixture.id }, data: { status: 'in_use' } })
+    const lock = await prisma.vehicleLock.create({ data: {
+      vehicleId: order.vehicleId, accountId: order.accountId,
+      startDate: order.returnTime, endDate: new Date(order.returnTime.getTime() + 86400000),
+      expiresAt: new Date(Date.now() + 60000), lockType: 'customer_temporary'
+    } })
+    try {
+      for (const endpoint of ['renewal/calculate', 'renewal']) {
+        const response = await app.inject({
+          method: 'POST', url: `/api/v1/orders/${order.id}/${endpoint}`,
+          headers: { authorization: `Bearer ${accessToken}` }, payload: { days: 1 }
+        })
+        expect(response.statusCode, response.body).toBe(409)
+        expect(response.json().message).toContain('续租档期已被占用')
+      }
+      expect(await prisma.orderExtensionRequest.count({ where: { orderId: order.id } })).toBe(0)
+    } finally {
+      await prisma.vehicleLock.delete({ where: { id: lock.id } })
+      await prisma.order.update({ where: { id: order.id }, data: { status: 'pending' } })
     }
   })
 

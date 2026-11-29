@@ -447,7 +447,7 @@ export async function registerSpecialOfferRoutes(app: FastifyInstance) {
         })
 
         if (updatedCoupon.count !== 1) {
-          throw new Error('优惠券不可用')
+          throw createBusinessHttpError(409, '优惠券不可用')
         }
       }
 

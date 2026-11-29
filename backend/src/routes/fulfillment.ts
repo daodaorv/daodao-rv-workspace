@@ -819,7 +819,7 @@ async function updateTaskStatusForActor(
   if (isRentalHandoff(task) && body.status === 'accepted') throw createHttpError(409, '取还车记录由对应门店直接办理')
   assertFulfillmentTaskStatusTransition(task.status, body.status)
   const acceptance = body.status === 'completed' ? await prisma.vehicleAcceptance.findUnique({ where: { taskId } }) : null
-  const requiresUnifiedAcceptance = process.env.UNIFIED_ACCEPTANCE_ENABLED === 'true' && ['pickup', 'return'].includes(task.taskType) && Boolean(task.orderId)
+  const requiresUnifiedAcceptance = isRentalHandoff(task)
   if (body.status === 'completed' && requiresUnifiedAcceptance && !acceptance) throw createHttpError(409, '请从订单节点完成统一验收及双方确认')
   if (acceptance && acceptance.status !== 'completed') throw createHttpError(409, '统一验收尚未完成必要角色确认，不能完成订单节点')
   if (!acceptance) assertCompletionEvidence(task, body)

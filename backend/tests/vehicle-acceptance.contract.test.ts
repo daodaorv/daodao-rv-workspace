@@ -275,6 +275,16 @@ describe('订单驱动统一验收草稿', () => {
   })
   it('还车客户先签、员工后签自动完成订单，重复签署不重复生成整备任务', async () => {
     const task = await prisma.fulfillmentTask.findFirstOrThrow({ where: { orderId, taskType: 'return' } })
+    const legacyStatus = () => app.inject({
+      method: 'PUT', url: `/api/admin/v1/fulfillment/tasks/${task.id}/status`, headers: headers(),
+      payload: { status: 'completed' }
+    })
+    process.env.UNIFIED_ACCEPTANCE_ENABLED = 'false'
+    try {
+      expect((await legacyStatus()).statusCode).toBe(409)
+    } finally {
+      process.env.UNIFIED_ACCEPTANCE_ENABLED = 'true'
+    }
     const url = `/api/admin/v1/fulfillment/tasks/${task.id}/acceptance`
     const original = await prisma.vehicleAcceptance.findUniqueOrThrow({ where: { taskId } })
     const content = JSON.parse(JSON.stringify(original.content))
@@ -311,7 +321,53 @@ describe('订单驱动统一验收草稿', () => {
     expect((await app.inject({method:'POST',url:customerUrl+'/sign',headers:customerHeaders,payload:sign})).statusCode).toBe(409)
     sign.expectedVersion=2
     expect((await app.inject({method:'POST',url:customerUrl+'/sign',headers:customerHeaders,payload:sign})).statusCode).toBe(200)
-    const completed = await app.inject({ method: 'POST', url: url + '/sign', headers: headers(), payload: sign })
+    const finish = () => app.inject({ method: 'POST', url: url + '/sign', headers: headers(), payload: sign })
+    const order = await prisma.order.findUniqueOrThrow({ where: { id: orderId } })
+    const guaranteesBefore = await prisma.orderGuaranteeLedger.findMany({ where: { orderId }, orderBy: { id: 'asc' } })
+    const charge = await prisma.rentalAdditionalCharge.create({
+      data: { orderId, amount: 1, reason: '还车门禁测试费用', createdById: order.accountId }
+    })
+    try {
+      for (const status of ['pending_confirmation', 'pending_payment']) {
+        await prisma.rentalAdditionalCharge.update({ where: { id: charge.id }, data: { status } })
+        const blocked = await finish()
+        expect(blocked.statusCode, blocked.body).toBe(409)
+        expect(blocked.json().message).toContain('附加费用尚未结清')
+        expect(await prisma.vehicleAcceptanceSignature.count({ where: { acceptance: { taskId: task.id }, version: 2 } })).toBe(1)
+        expect(await prisma.fulfillmentTask.findUnique({ where: { id: task.id } })).toMatchObject({ status: 'pending' })
+        expect(await prisma.order.findUnique({ where: { id: orderId } })).toMatchObject({ status: 'in_use' })
+        expect(await prisma.orderGuaranteeLedger.findMany({ where: { orderId }, orderBy: { id: 'asc' } })).toEqual(guaranteesBefore)
+        expect(await prisma.fulfillmentTask.count({ where: { orderId, taskType: 'cleaning' } })).toBe(0)
+      }
+    } finally {
+      await prisma.rentalAdditionalCharge.delete({ where: { id: charge.id } })
+    }
+    const latestContract = await prisma.electronicContract.findFirstOrThrow({
+      where: { businessType: 'rental', businessId: orderId }, orderBy: [{ createdAt: 'desc' }, { version: 'desc' }]
+    })
+    await prisma.electronicContract.update({ where: { id: latestContract.id }, data: { status: 'draft' } })
+    try {
+      const unsigned = await finish()
+      expect(unsigned.statusCode, unsigned.body).toBe(409)
+      expect(unsigned.json().message).toContain('当前租赁主合同尚未完成签署')
+    } finally {
+      await prisma.electronicContract.update({ where: { id: latestContract.id }, data: { status: latestContract.status } })
+    }
+    const incident = await prisma.orderIncidentReport.create({
+      data: {
+        orderId, reportNo: `${prefix}-open-incident`, reportType: 'breakdown', description: '还车前已申报故障',
+        imageUrls: [], contactPhone: '13800000000', address: '测试门店'
+      }
+    })
+    try {
+      const blocked = await finish()
+      expect(blocked.statusCode, blocked.body).toBe(409)
+      expect(blocked.json().message).toContain('待处理异常')
+      expect(await prisma.orderGuaranteeLedger.findMany({ where: { orderId }, orderBy: { id: 'asc' } })).toEqual(guaranteesBefore)
+    } finally {
+      await prisma.orderIncidentReport.delete({ where: { id: incident.id } })
+    }
+    const completed = await finish()
     expect(completed.statusCode, completed.body).toBe(200)
     expect(completed.json().data).toMatchObject({ status: 'completed' })
     expect((await prisma.order.findUniqueOrThrow({where:{id:orderId}})).status).toBe('completed')

@@ -211,8 +211,9 @@ export async function registerVehicleAcceptanceDraftRoutes(app: FastifyInstance,
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
     const body = z.object({ expectedVersion: z.number().int().positive() }).strict().safeParse(request.body)
     if (!body.success) throw createHttpError(400, '请提交当前验收版本')
-    await accessibleTask(app, request, id)
+    const target = await accessibleTask(app, request, id)
     return success(await app.prisma.$transaction(async tx => {
+      await lockAcceptanceParent(tx, target)
       await tx.$queryRaw`SELECT \`id\` FROM \`FulfillmentTask\` WHERE \`id\` = ${id} FOR UPDATE`
       const task = await tx.fulfillmentTask.findUniqueOrThrow({ where: { id }, include: signingTaskInclude })
       if (!signable(task)) throw createHttpError(409, '该业务的正式签署尚未开放')

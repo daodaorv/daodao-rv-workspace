@@ -340,6 +340,32 @@ describe('special offers contract', () => {
     })
   })
 
+  it('rejects a stale special-offer quote after the vehicle is taken offline', async () => {
+    const offerId = 'offer_hz_qdh_3d'
+    const offer = await prisma.specialOfferProduct.findUniqueOrThrow({ where: { id: offerId }, include: { vehicle: true } })
+    const headers = { authorization: `Bearer ${accessToken}` }
+    const selection = { offerId, returnStoreId: 'store_hz_002', pickupDate: '2028-05-20', pickupTime: '09:00' }
+    const quote = await app.inject({ method: 'POST', url: '/api/v1/special-offers/calculate-price', headers, payload: selection })
+    expect(quote.statusCode, quote.body).toBe(200)
+    await prisma.vehicle.update({ where: { id: offer.vehicleId }, data: { status: 'offline' } })
+    try {
+      const result = await app.inject({
+        method: 'POST', url: '/api/v1/special-offers/orders', headers,
+        payload: {
+          ...selection, quoteVersion: quote.json().data.quoteVersion,
+          rentalNoticeVersion: '2026.04.17', rentalNoticeAccepted: true,
+          contactInfo: { name: '张三', phone: '13800000000', ocrToken: await createOcrToken() }
+        }
+      })
+      expect(result.statusCode, result.body).toBe(404)
+      const detail = await app.inject({ method: 'GET', url: `/api/v1/special-offers/${offerId}` })
+      expect(detail.statusCode, detail.body).toBe(404)
+      expect(await prisma.order.count({ where: { specialOfferId: offerId } })).toBe(0)
+    } finally {
+      await prisma.vehicle.update({ where: { id: offer.vehicleId }, data: { status: offer.vehicle.status } })
+    }
+  })
+
   it('rejects non-candidate stores and binds a confirmed quote to the chosen store', async () => {
     const headers = { authorization: `Bearer ${accessToken}` }
     const payload = { offerId: 'offer_hz_qdh_3d', returnStoreId: 'store_hz_002', pickupDate: '2028-05-20', pickupTime: '09:00' }

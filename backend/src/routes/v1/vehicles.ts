@@ -493,6 +493,7 @@ export async function registerVehicleRoutes(app: FastifyInstance) {
       await tx.$queryRaw`SELECT \`id\` FROM \`Vehicle\` WHERE \`id\` = ${reference.vehicleId} FOR UPDATE`
       const lock = await tx.vehicleLock.findUniqueOrThrow({ where: { id: reference.id } })
       if (lock.accountId !== request.user.sub || lock.lockType !== 'customer_temporary') throw createBusinessHttpError(409, '正式订单库存锁不可在此释放')
+      if (lock.releasedAt) return lock
       return tx.vehicleLock.update({ where: { id: lock.id }, data: { releasedAt: new Date() } })
     })
 

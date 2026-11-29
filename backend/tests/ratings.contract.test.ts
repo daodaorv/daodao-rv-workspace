@@ -7,6 +7,24 @@ vi.mock('../src/services/oss-config-service.js', () => import('./fixtures/oss-co
 let app: Awaited<ReturnType<typeof createApp>>
 let customerToken = ''
 let customerId = ''
+let rentalOrderId = ''
+
+const vehicleRating = {
+  type: 'VEHICLE',
+  targetId: 'vehicle_001',
+  targetName: '依维柯欧胜C型房车',
+  rating: 5,
+  content: '车辆整洁，门店交付顺畅，整体体验很好。'
+}
+
+async function submitVehicleRating(orderId: string, targetId = vehicleRating.targetId) {
+  return app.inject({
+    method: 'POST',
+    url: '/api/v1/ratings',
+    headers: { authorization: `Bearer ${customerToken}` },
+    payload: { ...vehicleRating, orderId, targetId }
+  })
+}
 
 async function login(phone: string, password = 'Passw0rd!') {
   const response = await app.inject({
@@ -29,6 +47,22 @@ beforeAll(async () => {
   if (!account) throw new Error('seeded customer account missing')
   customerId = account.id
   customerToken = await login('13800000000')
+  const vehicle = await prisma.vehicle.findUniqueOrThrow({ where: { id: vehicleRating.targetId } })
+  const order = await prisma.order.create({ data: {
+    orderNo: 'rating-contract-rental-order',
+    accountId: customerId,
+    vehicleId: vehicle.id,
+    pickupStoreId: vehicle.storeId,
+    returnStoreId: vehicle.storeId,
+    pickupTime: new Date('2026-01-01T02:00:00Z'),
+    returnTime: new Date('2026-01-02T02:00:00Z'),
+    status: 'completed',
+    totalAmount: 10000,
+    actualAmount: 10000,
+    contactName: '评价测试客户',
+    contactPhone: '13800000000'
+  } })
+  rentalOrderId = order.id
 })
 
 beforeEach(async () => {
@@ -37,10 +71,33 @@ beforeEach(async () => {
 
 afterAll(async () => {
   await cleanupRatings(customerId)
+  if (rentalOrderId) await prisma.order.delete({ where: { id: rentalOrderId } })
   await app?.close()
 })
 
 describe('ratings contract', () => {
+  it('仅本人已完成的租赁订单可评价对应车辆，并发提交只生成一条评价', async () => {
+    const otherCustomer = await prisma.account.findFirstOrThrow({
+      where: { id: { not: customerId }, userType: 'customer' }, select: { id: true }
+    })
+    try {
+      await prisma.order.update({ where: { id: rentalOrderId }, data: { accountId: otherCustomer.id } })
+      expect((await submitVehicleRating(rentalOrderId)).statusCode).toBe(404)
+      await prisma.order.update({ where: { id: rentalOrderId }, data: { accountId: customerId, status: 'in_use' } })
+      expect((await submitVehicleRating(rentalOrderId)).statusCode).toBe(409)
+      await prisma.order.update({ where: { id: rentalOrderId }, data: { status: 'completed' } })
+      expect((await submitVehicleRating(rentalOrderId, 'vehicle_002')).statusCode).toBe(400)
+      expect(await prisma.ratingReview.count({ where: { orderId: rentalOrderId } })).toBe(0)
+
+      const responses = await Promise.all([submitVehicleRating(rentalOrderId), submitVehicleRating(rentalOrderId)])
+      expect(responses.map(response => response.statusCode).sort()).toEqual([200, 409])
+      expect(await prisma.ratingReview.count({ where: { orderId: rentalOrderId } })).toBe(1)
+      expect((await submitVehicleRating(rentalOrderId)).statusCode).toBe(409)
+    } finally {
+      await prisma.order.update({ where: { id: rentalOrderId }, data: { accountId: customerId, status: 'completed' } })
+    }
+  })
+
   it('uploads rating images through the dedicated ratings contract path', async () => {
     const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64')
     const multipartHead = Buffer.from('--boundary\r\nContent-Disposition: form-data; name="file"; filename="rating-contract.png"\r\nContent-Type: image/png\r\n\r\n')
@@ -68,7 +125,7 @@ describe('ratings contract', () => {
       url: '/api/v1/ratings',
       headers: { authorization: `Bearer ${customerToken}` },
       payload: {
-        orderId: 'order_demo_001',
+        orderId: rentalOrderId,
         type: 'VEHICLE',
         targetId: 'vehicle_001',
         rating: 5,
@@ -84,7 +141,7 @@ describe('ratings contract', () => {
       url: '/api/v1/ratings',
       headers: { authorization: `Bearer ${customerToken}` },
       payload: {
-        orderId: 'order_demo_001',
+        orderId: rentalOrderId,
         type: 'VEHICLE',
         targetId: 'vehicle_001',
         targetName: '依维柯欧胜C型房车',
@@ -102,7 +159,7 @@ describe('ratings contract', () => {
       code: 0,
       data: {
         id: expect.any(String),
-        orderId: 'order_demo_001',
+        orderId: rentalOrderId,
         type: 'VEHICLE',
         targetId: 'vehicle_001',
         targetName: '依维柯欧胜C型房车',

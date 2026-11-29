@@ -1499,8 +1499,8 @@ async function findVehicleOrThrow(vehicleId: string) {
   })
 }
 
-async function assertVehicleAvailableForWindow(vehicleId: string, pickupTime: Date, returnTime: Date, ignoreOrderNo?: string) {
-  const activeLock = await prisma.vehicleLock.findFirst({
+async function assertVehicleAvailableForWindow(vehicleId: string, pickupTime: Date, returnTime: Date, db: Pick<Prisma.TransactionClient, 'vehicleLock'> = prisma) {
+  const activeLock = await db.vehicleLock.findFirst({
     where: {
       vehicleId,
       releasedAt: null,
@@ -1512,14 +1512,7 @@ async function assertVehicleAvailableForWindow(vehicleId: string, pickupTime: Da
       },
       endDate: {
         gte: pickupTime
-      },
-      ...(ignoreOrderNo
-        ? {
-            NOT: {
-              orderNo: ignoreOrderNo
-            }
-          }
-        : {})
+      }
     }
   })
 
@@ -1534,6 +1527,32 @@ async function assertVehicleAvailableForWindow(vehicleId: string, pickupTime: Da
   return {
     ok: true as const
   }
+}
+
+async function assertRenewalWindowAvailable(
+  db: Pick<Prisma.TransactionClient, 'vehicleLock' | 'order'>,
+  order: { id: string; orderNo: string; vehicleId: string; returnTime: Date },
+  newReturnTime: Date
+) {
+  const conflictingLock = await db.vehicleLock.findFirst({
+    where: {
+      vehicleId: order.vehicleId, releasedAt: null, expiresAt: { gt: new Date() },
+      OR: [{ orderNo: null }, { orderNo: { not: order.orderNo } }],
+      startDate: { lt: newReturnTime }, endDate: { gt: order.returnTime }
+    }, select: { id: true }
+  })
+  if (conflictingLock) throw createBusinessHttpError(409, '续租档期已被占用')
+  const conflictingOrder = await db.order.findFirst({
+    where: {
+      vehicleId: order.vehicleId,
+      id: { not: order.id },
+      status: { notIn: ['cancelled', 'refunded', 'completed'] },
+      pickupTime: { lt: newReturnTime },
+      returnTime: { gt: order.returnTime }
+    },
+    select: { id: true }
+  })
+  if (conflictingOrder) throw createBusinessHttpError(409, '续租区间与后续订单冲突')
 }
 
 async function assertOrderAccess(
@@ -2183,7 +2202,21 @@ export async function registerOrderRoutes(app: FastifyInstance) {
     const createdOrder = await prisma.$transaction(async (tx) => {
       const [lockedVehicle] = await tx.$queryRaw<Array<{ storeId: string; status: string }>>`SELECT storeId, status FROM \`Vehicle\` WHERE id = ${vehicle.id} FOR UPDATE`
       if (!lockedVehicle || lockedVehicle.storeId !== body.pickupStoreId) throw createBusinessHttpError(409, '车辆取车门店已变化，请重新选车')
-      if (lockedVehicle.status === 'retired') throw createBusinessHttpError(409, '车辆当前不可预订')
+      const bookableVehicle = await tx.vehicle.findFirst({
+        where: { id: vehicle.id, businessForms: { array_contains: ['rental'] }, brandModelProfile: { is: { status: 'active' } } },
+        select: { id: true }
+      })
+      if (['offline', 'retired'].includes(lockedVehicle.status) || !bookableVehicle) {
+        throw createBusinessHttpError(409, '车辆当前不可预订')
+      }
+      const currentLock = await assertVehicleAvailableForWindow(vehicle.id, pickupTime, returnTime, tx)
+      if (!currentLock.ok) throw createBusinessHttpError(currentLock.statusCode, currentLock.message)
+      const currentNotice = await tx.rentalRuleDocument.findUnique({
+        where: { productType: 'vehicle' }, select: { version: true, sections: true }
+      })
+      if (currentNotice?.version !== rentalNotice.version || JSON.stringify(currentNotice.sections) !== JSON.stringify(rentalNotice.sections)) {
+        throw createBusinessHttpError(409, '租车须知已变化，请重新确认')
+      }
       if (await hasUnfinishedSpecialOfferCleaning(tx, vehicle.id)) throw createBusinessHttpError(409, '车辆尚未完成整备入库，暂不能预订')
       const specialOfferConflict = await tx.order.findFirst({
         where: {
@@ -2302,19 +2335,18 @@ export async function registerOrderRoutes(app: FastifyInstance) {
         if (couponForReservation?.couponKind === 'daily_rental_day' && couponForReservation.unit === 'day') {
           await reserveDailyRentalCoupon(tx, { accountId: request.user.sub, couponId: body.couponId, days: dailyRentalRedeemedDays, orderId: order.id, orderNo })
         } else {
-          await tx.userCoupon.updateMany({
-          where: {
-            accountId: request.user.sub,
-            couponId: body.couponId,
-            status: 'available'
-          },
-          data: {
-            status: 'used',
-            usedAt: new Date(),
-            orderId: order.id,
-            orderNo
+          const availability = await getCouponAvailability(tx, {
+            accountId: request.user.sub, couponId: body.couponId,
+            orderAmount: centsToYuan(basePrice.totalAmount), productType: 'vehicle'
+          })
+          if (!availability.available || couponForReservation?.amount !== couponDiscountCents) {
+            throw createBusinessHttpError(409, '优惠券已变化，请重新确认')
           }
-        })
+          const reserved = await tx.userCoupon.updateMany({
+            where: { accountId: request.user.sub, couponId: body.couponId, status: 'available' },
+            data: { status: 'used', usedAt: new Date(), orderId: order.id, orderNo }
+          })
+          if (reserved.count !== 1) throw createBusinessHttpError(409, '优惠券已被使用，请重新选择')
         }
       }
 
@@ -2541,12 +2573,16 @@ export async function registerOrderRoutes(app: FastifyInstance) {
       return reply.status(result.statusCode).send({ code: result.statusCode, message: result.message, data: null })
     }
 
+    if (request.user.userType !== 'customer' || result.order.accountId !== request.user.sub) {
+      throw createBusinessHttpError(404, '订单不存在')
+    }
     if (!canRequestRenewal(result.order)) {
       return reply.status(409).send({ code: 409, message: '当前订单状态不可续租', data: null })
     }
 
     const originalReturnTime = result.order.returnTime
     const newReturnTime = new Date(originalReturnTime.getTime() + body.days * 24 * 60 * 60 * 1000)
+    await assertRenewalWindowAvailable(prisma, result.order, newReturnTime)
     const rentalQuote = await loadVehicleRentalQuote(prisma, { vehicleId: result.order.vehicleId, pickupTime: originalReturnTime, returnTime: newReturnTime })
     const dailyPrice = Math.round(rentalQuote.rentalFeeCents / body.days)
     const totalAmount = rentalQuote.rentalFeeCents
@@ -2572,6 +2608,9 @@ export async function registerOrderRoutes(app: FastifyInstance) {
       return reply.status(result.statusCode).send({ code: result.statusCode, message: result.message, data: null })
     }
 
+    if (request.user.userType !== 'customer' || result.order.accountId !== request.user.sub) {
+      throw createBusinessHttpError(404, '订单不存在')
+    }
     if (!canRequestRenewal(result.order)) {
       return reply.status(409).send({ code: 409, message: '当前订单状态不可续租', data: null })
     }
@@ -2590,6 +2629,8 @@ export async function registerOrderRoutes(app: FastifyInstance) {
       if (lockedOrder.returnTime.getTime() !== originalReturnTime.getTime() || lockedOrder.vehicleId !== result.order.vehicleId) {
         throw createBusinessHttpError(409, '续租车辆或原还车时间已变化，请重新确认')
       }
+      await tx.$queryRaw`SELECT id FROM Vehicle WHERE id = ${lockedOrder.vehicleId} FOR UPDATE`
+      await assertRenewalWindowAvailable(tx, result.order, newReturnTime)
       const frozenQuote = await loadVehicleRentalQuote(tx, { vehicleId: result.order.vehicleId, pickupTime: originalReturnTime, returnTime: newReturnTime })
       if (JSON.stringify(frozenQuote) !== JSON.stringify(rentalQuote)) throw createBusinessHttpError(409, '续租价格已变化，请重新确认')
       const vehicleCostSnapshot = await snapshotVehicleCosts(tx, result.order.vehicleId, new Date())
@@ -2660,25 +2701,7 @@ export async function registerOrderRoutes(app: FastifyInstance) {
       if (locked.order.status !== 'in_use' || locked.order.returnTime.getTime() !== locked.originalReturnTime.getTime()) {
         throw createBusinessHttpError(409, '原订单状态或还车时间已变化，请重新申请续租')
       }
-      const conflictingLock = await tx.vehicleLock.findFirst({
-        where: {
-          vehicleId: orderRow.vehicleId, releasedAt: null, expiresAt: { gt: new Date() },
-          OR: [{ orderNo: null }, { orderNo: { not: locked.order.orderNo } }],
-          startDate: { lt: locked.newReturnTime }, endDate: { gt: locked.originalReturnTime }
-        }, select: { id: true }
-      })
-      if (conflictingLock) throw createBusinessHttpError(409, '续租档期已被占用')
-      const conflictingOrder = await tx.order.findFirst({
-        where: {
-          vehicleId: orderRow.vehicleId,
-          id: { not: locked.orderId },
-          status: { notIn: ['cancelled', 'refunded', 'completed'] },
-          pickupTime: { lt: locked.newReturnTime },
-          returnTime: { gt: locked.originalReturnTime }
-        },
-        select: { id: true }
-      })
-      if (conflictingOrder) throw createBusinessHttpError(409, '续租区间与后续订单冲突')
+      await assertRenewalWindowAvailable(tx, { ...locked.order, vehicleId: orderRow.vehicleId }, locked.newReturnTime)
       const availability = await getWalletAvailability(tx, locked.order.accountId)
       if (!availability || availability.availableBalance < locked.totalAmount) throw createBusinessHttpError(409, '余额不足')
       const updated = await tx.orderExtensionRequest.update({ where: { id: locked.id }, data: { status: 'paid' }, include: { order: { select: { id: true, orderNo: true, accountId: true, returnTime: true } } } })
@@ -2707,6 +2730,9 @@ export async function registerOrderRoutes(app: FastifyInstance) {
       return reply.status(result.statusCode).send({ code: result.statusCode, message: result.message, data: null })
     }
 
+    if (request.user.userType !== 'customer' || result.order.accountId !== request.user.sub) {
+      throw createBusinessHttpError(404, '订单不存在')
+    }
     if (!canReportIncident(result.order)) {
       return reply.status(409).send({ code: 409, message: '当前订单状态不可提交异常申报', data: null })
     }
@@ -2746,6 +2772,9 @@ export async function registerOrderRoutes(app: FastifyInstance) {
       return reply.status(result.statusCode).send({ code: result.statusCode, message: result.message, data: null })
     }
 
+    if (request.user.userType !== 'customer' || result.order.accountId !== request.user.sub) {
+      throw createBusinessHttpError(404, '订单不存在')
+    }
     if (!canReportIncident(result.order)) {
       return reply.status(409).send({ code: 409, message: '当前订单状态不可提交异常申报', data: null })
     }

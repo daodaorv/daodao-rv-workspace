@@ -300,7 +300,7 @@ async function findSpecialOfferRecord(prisma: Prisma.TransactionClient, offerId:
     return null
   }
 
-  if (!includeInactive && (!offer.active || offer.availableEndDate < getDateString(new Date()) || offer.vehicle.storeId !== offer.pickupStoreId || offer.vehicle.status === 'retired' || offer.pickupStore.status !== 'active' || !offer.returnStores.some(({ store }) => store.status === 'active'))) {
+  if (!includeInactive && (!offer.active || offer.availableEndDate < getDateString(new Date()) || offer.vehicle.storeId !== offer.pickupStoreId || ['offline', 'retired'].includes(offer.vehicle.status) || offer.pickupStore.status !== 'active' || !offer.returnStores.some(({ store }) => store.status === 'active'))) {
     return null
   }
 
@@ -457,7 +457,7 @@ export async function listPublicSpecialOffers(
       active: true,
       availableEndDate: { gte: getDateString(new Date()) },
       pickupStore: { status: 'active' },
-      vehicle: { status: { not: 'retired' } },
+      vehicle: { status: { notIn: ['offline', 'retired'] } },
       returnStores: { some: { store: { status: 'active' } } },
       ...(route ? { routeKey: route } : {})
     },
