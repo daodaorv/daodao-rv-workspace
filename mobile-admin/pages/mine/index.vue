@@ -1,17 +1,16 @@
 <template>
-  <view class="screen">
-    <view class="title">我的</view>
+  <view class="screen direction-b-screen mine-screen">
     <view v-if="error" class="error">{{ error }}</view>
-    <button v-if="error" size="mini" @tap="load">重试</button>
+    <button v-if="error" class="action" @tap="load">重试</button>
     <view v-if="identity" class="card">
-      <view>{{ identity.nickname }}</view>
+      <view class="identity-name">{{ identity.nickname }}</view>
       <view>所属门店：{{ identity.store }}</view>
       <view>角色：{{ identity.roles }}</view>
     </view>
     <view v-if="identityError" class="error">{{ identityError }}</view>
-    <button v-if="identityError" size="mini" @tap="loadIdentity">重新读取员工资料</button>
-    <button v-if="canOpenRefunds" @tap="openRefunds">退款办理</button>
-    <button @tap="logout">退出登录</button>
+    <button v-if="identityError" class="action" @tap="loadIdentity">重新读取员工资料</button>
+    <button v-if="canOpenRefunds" class="action refund-action" @tap="openRefunds">退款办理</button>
+    <button class="action logout-action" @tap="logout">退出登录</button>
   </view>
 </template>
 
@@ -49,3 +48,22 @@ function logout() {
 
 onShow(load)
 </script>
+
+<style scoped>
+.identity-name {
+  margin-bottom: 12rpx;
+  font-size: var(--dd-mobile-title);
+  font-weight: 700;
+}
+.mine-screen .action {
+  width: 100%;
+  margin-top: 24rpx;
+}
+.mine-screen .refund-action {
+  border-color: var(--dd-nav);
+}
+.mine-screen .logout-action {
+  border-color: var(--dd-danger);
+  color: var(--dd-danger);
+}
+</style>

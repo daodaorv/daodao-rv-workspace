@@ -43,7 +43,9 @@
     },
     {
       "style": {
-        "navigationBarTitleText": "我的"
+        "navigationBarTitleText": "我的",
+        "navigationBarBackgroundColor": "#055E6B",
+        "navigationBarTextStyle": "white"
       },
       "path": "pages/mine/index"
     },
@@ -88,7 +90,9 @@
     {
       "path": "pages/orders/detail",
       "style": {
-        "navigationBarTitleText": "订单详情"
+        "navigationBarTitleText": "订单详情",
+        "navigationBarBackgroundColor": "#055E6B",
+        "navigationBarTextStyle": "white"
       }
     },
     {

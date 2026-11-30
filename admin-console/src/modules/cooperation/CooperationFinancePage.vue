@@ -1,12 +1,14 @@
 <template>
   <el-config-provider :locale="zhCn"><section class="finance-page">
     <h1>合作对账与收款</h1>
-    <el-alert title="核对已完成服务后出账。收款和减免须上传凭证并由另一位财务人员复核；此处登记线下到账，不发起扣款。" :closable="false" />
+    <el-alert type="info" title="核对已完成服务后出账。收款和减免须上传凭证并由另一位财务人员复核；此处登记线下到账，不发起扣款。" :closable="false" />
     <el-alert v-if="error" :title="error" type="error" :closable="false" />
     <template v-if="enabled">
-      <div class="toolbar"><el-input v-model="keyword" placeholder="账单号、服务单号或车牌" @keyup.enter="search" /><el-button :loading="busy" @click="search">查询</el-button></div>
-      <h2>待核对出账</h2>
-      <el-button :loading="statementBusy" @click="showStatement">查询期间对账汇总</el-button>
+      <div class="toolbar">
+        <el-input v-model="keyword" placeholder="账单号、服务单号或车牌" @keyup.enter="search" />
+        <el-button type="primary" :loading="busy" @click="search">查询</el-button>
+        <el-button :loading="statementBusy" @click="showStatement">查询期间对账汇总</el-button>
+      </div>
       <el-dialog v-model="statementVisible" title="期间账单当前余额汇总" width="min(1000px,96vw)" append-to-body>
         <p>按北京时间出账日期筛选，包含起日和止日；金额为当前余额，不是历史期末余额或该期间现金流水。不自动合并不同付款责任方结算。</p>
         <el-date-picker v-model="statementDates" type="daterange" value-format="YYYY-MM-DD" start-placeholder="出账起日" end-placeholder="出账止日" />
@@ -14,17 +16,18 @@
         <el-alert v-if="statementError" :title="statementError" type="error" :closable="false" />
         <el-table :data="statement?.items??[]" max-height="400" empty-text="请选择期间并查询">
           <el-table-column prop="partnerName" label="业务合作方" min-width="180" /><el-table-column prop="billCount" label="账单数" />
-          <el-table-column label="原始费用"><template #default="{row}">{{ money(row.grossCents) }}</template></el-table-column>
-          <el-table-column label="净收款"><template #default="{row}">{{ money(row.netPaidCents) }}</template></el-table-column>
-          <el-table-column label="有效减免"><template #default="{row}">{{ money(row.netWaivedCents) }}</template></el-table-column>
-          <el-table-column label="待收"><template #default="{row}">{{ money(row.outstandingCents) }}</template></el-table-column>
+          <el-table-column label="原始费用" align="right"><template #default="{row}">{{ money(row.grossCents) }}</template></el-table-column>
+          <el-table-column label="净收款" align="right"><template #default="{row}">{{ money(row.netPaidCents) }}</template></el-table-column>
+          <el-table-column label="有效减免" align="right"><template #default="{row}">{{ money(row.netWaivedCents) }}</template></el-table-column>
+          <el-table-column label="待收" align="right"><template #default="{row}">{{ money(row.outstandingCents) }}</template></el-table-column>
           <el-table-column prop="disputedCount" label="异议单数" />
         </el-table>
       </el-dialog>
-      <el-table :data="unbilled" empty-text="暂无已完成且未出账的服务"><el-table-column prop="serviceNo" label="服务单号" min-width="220" /><el-table-column prop="licensePlate" label="车辆" /><el-table-column prop="payer.name" label="付款责任方" /><el-table-column label="实际费用"><template #default="{row}">{{ money(row.handoverAmountCents??row.parking?.amountCents) }}</template></el-table-column><el-table-column label="操作"><template #default="{row}"><el-button v-if="manage" :disabled="busy" @click="issue(row)">核对并出账</el-button></template></el-table-column></el-table>
+      <h2>待核对出账</h2>
+      <el-table :data="unbilled" empty-text="暂无已完成且未出账的服务"><el-table-column prop="serviceNo" label="服务单号" min-width="220" /><el-table-column prop="licensePlate" label="车辆" /><el-table-column prop="payer.name" label="付款责任方" /><el-table-column label="实际费用" align="right"><template #default="{row}">{{ money(row.handoverAmountCents??row.parking?.amountCents) }}</template></el-table-column><el-table-column label="操作"><template #default="{row}"><el-button v-if="manage" type="primary" link class="issue-link" :disabled="busy" @click="issue(row)">核对并出账</el-button></template></el-table-column></el-table>
       <el-pagination v-model:current-page="readyPage" :total="readyTotal" :page-size="20" layout="prev,pager,next,total" @current-change="load" />
       <h2>合作账单</h2>
-      <el-table :data="bills" empty-text="暂无账单"><el-table-column prop="billNo" label="账单号" min-width="220" /><el-table-column prop="snapshot.licensePlate" label="车辆" /><el-table-column prop="snapshot.payer.name" label="付款责任方" /><el-table-column label="原始费用"><template #default="{row}">{{ money(row.grossCents) }}</template></el-table-column><el-table-column label="净收款 / 有效减免"><template #default="{row}">{{ money(row.netPaidCents) }} / {{ money(row.netWaivedCents) }}</template></el-table-column><el-table-column label="待收"><template #default="{row}">{{ money(row.outstandingCents) }}</template></el-table-column><el-table-column label="状态"><template #default="{row}">{{ statuses[row.status] }}</template></el-table-column><el-table-column label="操作"><template #default="{row}"><el-button @click="open(row.id)">查看账单</el-button></template></el-table-column></el-table>
+      <el-table :data="bills" empty-text="暂无账单"><el-table-column prop="billNo" label="账单号" min-width="220" /><el-table-column prop="snapshot.licensePlate" label="车辆" /><el-table-column prop="snapshot.payer.name" label="付款责任方" /><el-table-column label="原始费用" align="right"><template #default="{row}">{{ money(row.grossCents) }}</template></el-table-column><el-table-column label="净收款 / 有效减免" align="right"><template #default="{row}">{{ money(row.netPaidCents) }} / {{ money(row.netWaivedCents) }}</template></el-table-column><el-table-column label="待收" align="right"><template #default="{row}">{{ money(row.outstandingCents) }}</template></el-table-column><el-table-column label="状态"><template #default="{row}"><el-tag type="info" round>{{ statuses[row.status] }}</el-tag></template></el-table-column><el-table-column label="操作"><template #default="{row}"><el-button type="primary" link @click="open(row.id)">查看账单</el-button></template></el-table-column></el-table>
       <el-pagination v-model:current-page="page" :total="total" :page-size="20" layout="prev,pager,next,total" @current-change="load" />
     </template><el-alert v-else title="合作财务尚未启用" type="warning" :closable="false" />
     <el-dialog v-model="visible" title="合作账单详情" width="min(1000px,96vw)" class="finance-detail" top="5vh" :close-on-click-modal="false">
@@ -39,7 +42,7 @@
         <el-alert v-if="detail.disputed" :title="'费用异议：'+detail.disputeReason" type="warning" :closable="false" />
         <el-button :disabled="working" @click="open(detail.id)">刷新账单</el-button><el-button v-if="review" :disabled="working" @click="dispute">{{ detail.disputed?'记录解决依据并解除异议':'登记费用异议' }}</el-button>
         <h3>收款、减免与调整记录</h3>
-        <el-table :data="detail.requests || []" empty-text="暂无申请" max-height="360"><el-table-column label="类型" fixed="left" width="110"><template #default="{row}">{{ kinds[row.kind as FinanceKind] }}</template></el-table-column><el-table-column label="金额" fixed="left" width="110"><template #default="{row}">{{ money(row.amountCents) }}</template></el-table-column><el-table-column prop="reason" label="申请说明" min-width="160" /><el-table-column prop="receiptReference" label="收款 / 退款流水" min-width="180" show-overflow-tooltip /><el-table-column label="状态"><template #default="{row}">{{ statuses[row.status] }}</template></el-table-column><el-table-column label="原始记录" min-width="220" show-overflow-tooltip><template #default="{row}">{{ sourceLabel(row.sourceRequestId) }}</template></el-table-column><el-table-column prop="submittedByName" label="经办人" /><el-table-column prop="reviewedByName" label="复核人" /><el-table-column prop="reviewNote" label="复核说明" min-width="140" /><el-table-column label="凭证与复核" min-width="220" fixed="right"><template #default="{row}"><el-button v-for="(asset,i) in row.assetIds" :key="asset" size="small" @click="proof(asset)">凭证{{ i+1 }}</el-button><template v-if="(isFinanceAdjustment(row.kind)?adjustReview:review)&&row.status==='pending'&&row.submittedById!==auth.profile?.id"><el-button size="small" :disabled="working||detail.disputed" @click="reviewRequest(row,true)">核验通过</el-button><el-button size="small" :disabled="working" @click="reviewRequest(row,false)">驳回</el-button></template><span v-else-if="row.status==='pending'">待其他财务人员复核</span></template></el-table-column></el-table>
+        <el-table :data="detail.requests || []" empty-text="暂无申请" max-height="360"><el-table-column label="类型" fixed="left" width="110"><template #default="{row}">{{ kinds[row.kind as FinanceKind] }}</template></el-table-column><el-table-column label="金额" align="right" fixed="left" width="110"><template #default="{row}">{{ money(row.amountCents) }}</template></el-table-column><el-table-column prop="reason" label="申请说明" min-width="160" /><el-table-column prop="receiptReference" label="收款 / 退款流水" min-width="180" show-overflow-tooltip /><el-table-column label="状态"><template #default="{row}">{{ statuses[row.status] }}</template></el-table-column><el-table-column label="原始记录" min-width="220" show-overflow-tooltip><template #default="{row}">{{ sourceLabel(row.sourceRequestId) }}</template></el-table-column><el-table-column prop="submittedByName" label="经办人" /><el-table-column prop="reviewedByName" label="复核人" /><el-table-column prop="reviewNote" label="复核说明" min-width="140" /><el-table-column label="凭证与复核" min-width="220" fixed="right"><template #default="{row}"><el-button v-for="(asset,i) in row.assetIds" :key="asset" size="small" @click="proof(asset)">凭证{{ i+1 }}</el-button><template v-if="(isFinanceAdjustment(row.kind)?adjustReview:review)&&row.status==='pending'&&row.submittedById!==auth.profile?.id"><el-button size="small" :disabled="working||detail.disputed" @click="reviewRequest(row,true)">核验通过</el-button><el-button size="small" :disabled="working" @click="reviewRequest(row,false)">驳回</el-button></template><span v-else-if="row.status==='pending'">待其他财务人员复核</span></template></el-table-column></el-table>
         <template v-if="(manage || adjustManage) && !detail.disputed">
           <h3>新增申请（提交后不立即改变余额）</h3>
           <el-form label-position="top" :disabled="working"><el-form-item label="申请类型"><el-radio-group v-model="form.kind" @change="resetRequest"><el-radio v-if="manage" value="receipt" :disabled="detail.outstandingCents<=0">登记线下收款</el-radio><el-radio v-if="manage" value="waiver" :disabled="detail.outstandingCents<=0">申请减免</el-radio><el-radio v-if="adjustManage" value="refund">登记线下退款</el-radio><el-radio v-if="adjustManage" value="receipt_reversal">冲销错误收款</el-radio><el-radio v-if="adjustManage" value="waiver_reversal">撤销减免</el-radio></el-radio-group></el-form-item>
@@ -121,4 +124,30 @@ function clearProof(){if(proofUrl.value)URL.revokeObjectURL(proofUrl.value);proo
 async function proof(assetId:string){if(!detail.value)return;try{const blob=await readBillProof(detail.value.id,assetId);clearProof();proofUrl.value=URL.createObjectURL(blob);proofVisible.value=true}catch(e){detailError.value=message(e)}}
 onBeforeUnmount(clearProof);onMounted(load)
 </script>
-<style scoped>.finance-page{padding:24px}.toolbar{display:flex;gap:12px;margin:20px 0}.toolbar .el-input{max-width:400px}.el-pagination{margin:16px 0}:global(.finance-detail .el-dialog__body){max-height:80vh;overflow-y:auto}</style>
+<style scoped>
+.finance-page h1 {
+  margin: 0 0 12px;
+  font-size: var(--dd-pc-title);
+}
+
+.finance-page h2 {
+  margin: 20px 0 12px;
+  font-size: var(--dd-pc-section);
+}
+
+.finance-page > .el-alert + .el-alert { margin-top: 12px; }
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 16px 0;
+}
+
+.toolbar .el-input { max-width: 400px; }
+.toolbar .el-button { margin-left: 0; }
+.finance-page .issue-link:not(.is-disabled) { --el-button-text-color: var(--dd-nav); }
+.el-pagination { margin-top: 12px; }
+:global(.finance-detail .el-dialog__body) { max-height: 80vh; overflow-y: auto; }
+</style>

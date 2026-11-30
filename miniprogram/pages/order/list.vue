@@ -47,16 +47,17 @@
 					v-for="order in orders" 
 					:key="order.id"
 					class="order-card"
+					:class="order.cancellationRequestStatus === 'pending' ? 'status-cancellation-review' : `status-${normalizeStatus(order.status)}`"
 					@tap="goToDetail(order)"
 				>
 					<!-- 左侧状态条 -->
-					<view class="status-bar" :style="{ background: getStatusColor(order.status) }"></view>
+					<view class="status-bar"></view>
 					
 					<view class="card-content">
 						<!-- 头部：车辆信息 & 状态 -->
 						<view class="card-header">
 							<text class="vehicle-name">{{ order.vehicleName }}</text>
-							<text class="status-text" :style="{ color: getStatusColor(order.status) }">
+							<text class="status-text">
 								{{ order.cancellationRequestStatus === 'pending' ? '取消待审核' : order.statusText }}
 							</text>
 						</view>
@@ -131,7 +132,7 @@ import { onLoad, onReady, onShow } from '@dcloudio/uni-app';
 import { takeOrderListFilterReset } from '@/utils/order-list-navigation';
 import { getUserOrders, cancelOrder, hideOrder, unhideOrder } from '@/api/order';
 import { requireLogin, isLoggedIn, buildRedirectUrl } from '@/utils/auth';
-import { getStatusColor, getStatusName, normalizeStatus, canPayOrder, canCancelOrder, isOrderInProgress } from '@/utils/orderStatus';
+import { getStatusName, normalizeStatus, canPayOrder, canCancelOrder, isOrderInProgress } from '@/utils/orderStatus';
 import { buildTransferProofRetryUrl, getTransferProofReviewSummary } from './payment-review';
 
 const statusList = [
@@ -545,7 +546,7 @@ onShow(() => {
 }
 
 .status-tabs {
-	height: 88rpx;
+	height: 44px;
 }
 
 .tabs-scroll {
@@ -574,7 +575,6 @@ onShow(() => {
 	&.active {
 		color: $uni-color-primary;
 		font-weight: 600;
-		font-size: 30rpx;
 	}
 }
 
@@ -599,7 +599,11 @@ onShow(() => {
 }
 
 .order-card {
-	background-color: #FFFFFF;
+	--order-status-ink: #{$dd-text-secondary};
+	--order-status-background: #{$dd-line-soft};
+	--order-status-marker: var(--order-status-ink);
+	background-color: $uni-bg-color-card;
+	border: 1px solid $uni-border-color;
 	border-radius: 24rpx;
 	overflow: hidden;
 	box-shadow: $uni-shadow-card;
@@ -613,14 +617,36 @@ onShow(() => {
 	}
 }
 
+.status-pending {
+	--order-status-ink: #{$dd-ink};
+	--order-status-background: #{$dd-orange-100};
+	--order-status-marker: #{$dd-orange-600};
+}
+
+.status-paid,
+.status-confirmed,
+.status-ready,
+.status-in_use {
+	--order-status-ink: #{$dd-teal-700};
+	--order-status-background: #{$dd-teal-100};
+}
+
+.status-suspended,
+.status-settled_pending_payment,
+.status-cancellation-review {
+	--order-status-ink: #{$dd-warning};
+	--order-status-background: #{$dd-warning-soft};
+}
+
 .status-bar {
 	width: 6rpx;
-	background-color: $uni-color-primary;
+	background-color: var(--order-status-marker);
 	flex-shrink: 0;
 }
 
 .card-content {
 	flex: 1;
+	min-width: 0;
 	padding: 24rpx;
 	display: flex;
 	flex-direction: column;
@@ -630,6 +656,7 @@ onShow(() => {
 	display: flex;
 	justify-content: space-between;
 	align-items: center;
+	gap: 12rpx;
 	margin-bottom: 20rpx;
 }
 
@@ -637,10 +664,16 @@ onShow(() => {
 	font-size: 30rpx;
 	font-weight: bold;
 	color: $uni-text-color;
+	overflow-wrap: anywhere;
 }
 
 .status-text {
-	font-size: 26rpx;
+	flex-shrink: 0;
+	padding: 4rpx 12rpx;
+	border-radius: 999rpx;
+	background: var(--order-status-background);
+	color: var(--order-status-ink);
+	font-size: $uni-font-size-sm;
 	font-weight: 600;
 }
 
@@ -654,7 +687,8 @@ onShow(() => {
 	width: 160rpx;
 	height: 120rpx;
 	border-radius: 12rpx;
-	background-color: #F2F3F5;
+	background-color: $uni-bg-color-grey;
+	flex-shrink: 0;
 }
 
 .info-box {
@@ -691,7 +725,7 @@ onShow(() => {
 .amount {
 	font-size: 32rpx;
 	font-weight: bold;
-	color: $uni-text-color;
+	color: $uni-color-primary;
 	font-family: 'DIN Alternate', sans-serif;
 }
 
@@ -710,14 +744,14 @@ onShow(() => {
 	margin-bottom: 20rpx;
 	padding: 18rpx 20rpx;
 	border-radius: 16rpx;
-	background: #f6fbff;
+	background: $dd-teal-50;
 
 	&.tone-success {
-		background: #f4fff6;
+		background: $dd-success-soft;
 	}
 
 	&.tone-warning {
-		background: #fff7f7;
+		background: $dd-danger-soft;
 	}
 }
 
@@ -736,26 +770,26 @@ onShow(() => {
 .action-btn {
 	min-width: 144rpx;
 	padding: 0 28rpx;
-	height: 60rpx;
-	line-height: 60rpx;
+	height: 88rpx;
+	line-height: 86rpx;
 	box-sizing: border-box;
 	text-align: center;
-	border-radius: 30rpx;
-	font-size: 24rpx;
-	color: $uni-text-color-secondary;
-	border: 1rpx solid $uni-border-color-light;
+	border-radius: $uni-radius-btn;
+	font-size: 26rpx;
+	color: $uni-text-color;
+	border: 1rpx solid $uni-border-color;
 	transition: all 0.3s ease;
 
 	&.primary {
 		color: #FFFFFF;
-		background: $uni-color-primary-gradient;
-		border: none;
+		background: $uni-color-primary;
+		border-color: $uni-color-primary;
 		font-weight: 600;
-		box-shadow: 0 4rpx 12rpx rgba(255, 159, 41, 0.25);
+
+		&:active { background: $dd-orange-700; }
 	}
 
 	&:active {
-		opacity: 0.8;
 		transform: scale(0.98);
 	}
 }

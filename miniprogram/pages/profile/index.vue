@@ -5,6 +5,7 @@
 
 		<!-- 用户信息区 -->
 		<view class="user-section" :style="{ paddingTop: (statusBarHeight + 44) + 'px' }" @tap="handleLogin">
+			<image class="profile-wordmark" src="/static/brand/wordmark-official-transparent.png" mode="aspectFit" aria-label="叨叨房车" />
 			<view class="user-row">
 				<view class="avatar-box">
 					<image
@@ -70,8 +71,9 @@
 			</view>
 		</view>
 
-		<!-- 订单状态栏 -->
-    <view v-if="cooperationEnabled && isLogin" class="card-container"><button @tap="navigateTo('/pages/order/cooperation')">合作车辆交接确认</button></view>
+		<view v-if="cooperationEnabled && isLogin" class="card-container cooperation-card">
+			<button class="cooperation-btn" @tap="navigateTo('/pages/order/cooperation')">合作车辆交接确认</button>
+		</view>
 		<!-- 订单状态栏 -->
 		<view class="card-container order-card">
 			<view class="card-header" @tap="navigateToOrders('all')">
@@ -336,20 +338,27 @@ const navigateTo = (url: string) => {
 	left: 0;
 	width: 100%;
 	height: 500rpx;
-	background: linear-gradient(180deg, #FFF8E1 0%, #F8F9FC 100%);
+	background: linear-gradient(180deg, $dd-orange-100 0%, $dd-bg 100%);
 	z-index: 0;
 }
 
 .user-section {
 	position: relative;
 	z-index: 1;
-	padding: 0 $uni-spacing-lg 40rpx;
+	padding: 0 $uni-spacing-lg $uni-spacing-md;
+}
+
+.profile-wordmark {
+	display: block;
+	width: 230rpx;
+	height: 60rpx;
+	margin-bottom: $uni-spacing-sm;
 }
 
 .user-row {
 	display: flex;
 	align-items: center;
-	margin-bottom: 40rpx;
+	margin-bottom: $uni-spacing-md;
 }
 
 .avatar-box {
@@ -413,7 +422,7 @@ const navigateTo = (url: string) => {
 	background: linear-gradient(90deg, #1A1A1A 0%, #333333 100%);
 	border-radius: 20rpx;
 	padding: $uni-spacing-md $uni-spacing-lg;
-	box-shadow: 0 8rpx 20rpx rgba(0,0,0,0.15);
+	box-shadow: $uni-shadow-card;
 	
 	.vip-content {
 		display: flex;
@@ -446,7 +455,8 @@ const navigateTo = (url: string) => {
 }
 
 .card-container {
-	background-color: #FFFFFF;
+	background-color: $uni-bg-color-card;
+	border: 1px solid $uni-border-color;
 	border-radius: $uni-radius-lg;
 	margin: 0 $uni-spacing-lg $uni-spacing-md;
 	padding: $uni-spacing-lg;
@@ -481,7 +491,7 @@ const navigateTo = (url: string) => {
 		font-family: 'DIN Alternate', sans-serif;
 		font-size: 32rpx;
 		font-weight: bold;
-		color: $uni-text-color;
+		color: $uni-color-primary;
 	}
 }
 
@@ -522,14 +532,13 @@ const navigateTo = (url: string) => {
 .login-btn {
 	margin-top: 16rpx;
 	padding: 0 64rpx;
-	height: 72rpx;
-	line-height: 72rpx;
-	background: $uni-color-primary-gradient;
+	height: 88rpx;
+	line-height: 88rpx;
+	background: $uni-color-primary;
 	color: #FFFFFF;
 	font-size: 28rpx;
 	font-weight: 600;
-	border-radius: 36rpx;
-	box-shadow: 0 8rpx 20rpx rgba(255, 159, 41, 0.3);
+	border-radius: $uni-radius-btn;
 
 	&::after {
 		border: none;
@@ -537,8 +546,25 @@ const navigateTo = (url: string) => {
 
 	&:active {
 		transform: scale(0.98);
-		opacity: 0.9;
+		background: $dd-orange-700;
 	}
+}
+
+.cooperation-card {
+	padding: $uni-spacing-sm;
+}
+
+.cooperation-btn {
+	margin: 0;
+	min-height: 80rpx;
+	line-height: 80rpx;
+	border: 1px solid $uni-color-secondary;
+	border-radius: $uni-radius-btn;
+	background: $uni-bg-color-card;
+	color: $uni-color-secondary;
+	font-size: $uni-font-size-base;
+
+	&::after { border: 0; }
 }
 
 /* Order Card */
@@ -560,7 +586,7 @@ const navigateTo = (url: string) => {
 	align-items: center;
 	gap: 4rpx;
 	font-size: 24rpx;
-	color: $uni-text-color-secondary;
+	color: $uni-color-secondary;
 }
 
 .status-grid {
@@ -622,7 +648,7 @@ const navigateTo = (url: string) => {
 .grid-icon-box {
 	width: 80rpx;
 	height: 80rpx;
-	background-color: #F7F8FA;
+	background-color: $dd-teal-50;
 	border-radius: 24rpx;
 	display: flex;
 	align-items: center;
@@ -640,8 +666,7 @@ const navigateTo = (url: string) => {
 	
 	.logout-text {
 		font-size: 28rpx;
-		color: $uni-text-color-secondary;
-		text-decoration: underline;
+		color: $uni-color-error;
 	}
 }
 </style>
