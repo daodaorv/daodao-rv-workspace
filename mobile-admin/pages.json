@@ -55,7 +55,7 @@
     },
     { "path": "pages/reception/conversations", "style": { "navigationBarTitleText": "统一接待" } },
     { "path": "pages/marketing/share", "style": { "navigationBarTitleText": "分享推广" } },
-    { "path": "pages/special-offers/index", "style": { "navigationBarTitleText": "特惠租赁产品" } },
+    { "path": "pages/special-offers/index", "style": { "navigationBarTitleText": "特惠租赁产品", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" } },
     { "path": "pages/media/index", "style": { "navigationBarTitleText": "媒体资源中心" } },
     { "path": "pages/campsites/index", "style": { "navigationBarTitleText": "营地管理" } },
     {
@@ -119,7 +119,7 @@
     },
     {
       "path": "pages/vehicles/pricing",
-      "style": { "navigationBarTitleText": "车辆价格策略" }
+      "style": { "navigationBarTitleText": "车辆价格策略", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" }
     },
     {
       "path": "pages/vehicles/brands",
@@ -139,7 +139,7 @@
     },
     {
       "path": "pages/stores/index",
-      "style": { "navigationBarTitleText": "城市门店" }
+      "style": { "navigationBarTitleText": "城市门店", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" }
     },
     {
       "path": "pages/system/identity", "style": { "navigationBarTitleText": "账号与角色" }
@@ -159,11 +159,11 @@
     },
     {
       "path": "pages/vehicles/intake",
-      "style": { "navigationBarTitleText": "车辆入库" }
+      "style": { "navigationBarTitleText": "车辆入库", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" }
     },
     {
       "path": "pages/vehicles/operations",
-      "style": { "navigationBarTitleText": "维保与运营记录" }
+      "style": { "navigationBarTitleText": "维保与运营记录", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" }
     },
     {
       "path": "pages/vehicles/detail",

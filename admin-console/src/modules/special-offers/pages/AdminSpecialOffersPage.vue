@@ -13,68 +13,70 @@
           <el-option label="停用" value="inactive" />
         </el-select>
         <el-button type="primary" @click="openCreateEditor">新增套餐</el-button>
-        <el-button @click="loadSpecialOffers()">刷新</el-button>
+        <el-button type="primary" plain @click="loadSpecialOffers()">刷新</el-button>
       </div>
     </section>
 
     <el-alert v-if="errorMessage" type="error" :closable="false" :title="errorMessage" />
-    <el-alert type="info" :closable="false" title="套餐价已含按时归还至指定门店的异地还车费。保险与增选服务沿用普通租赁规则。">
+    <el-alert class="offer-policy" type="info" :closable="false" title="套餐价已含按时归还至指定门店的异地还车费。保险与增选服务沿用普通租赁规则。">
       <template #default>
         <el-button link type="primary" @click="router.push('/value-fees')">进入增值费用中心</el-button>
       </template>
     </el-alert>
 
-    <el-table v-loading="loading" :data="specialOffers" row-key="id" border empty-text="暂无特惠套餐数据">
-      <el-table-column label="套餐 / 线路" min-width="240">
-        <template #default="{ row }">
-          <strong>{{ row.route.from }} → {{ row.route.to }}</strong>
-          <small class="muted">{{ row.routeKey }} · {{ row.id }}</small>
-        </template>
-      </el-table-column>
-      <el-table-column label="车辆 / 门店" min-width="260">
-        <template #default="{ row }">
-          <strong>{{ row.vehicle.name }}</strong>
-          <small class="muted">取车 {{ row.pickupStore.name }} · 候选还车 {{ formatReturnStores(row) }}</small>
-        </template>
-      </el-table-column>
-      <el-table-column label="价格" min-width="140">
-        <template #default="{ row }">
-          ￥{{ row.packagePrice }}
-          <small class="muted">原价 ￥{{ row.originalPrice }}</small>
-        </template>
-      </el-table-column>
-      <el-table-column label="活动名额" min-width="140">
-        <template #default="{ row }">
-          {{ row.remainingQuota }} / {{ row.totalQuota }}
-          <small class="muted">已占用 {{ row.bookedCount }}</small>
-        </template>
-      </el-table-column>
-      <el-table-column label="可售日期" min-width="170">
-        <template #default="{ row }">
-          {{ row.availableTimeRange.start }} - {{ row.availableTimeRange.end }}
-        </template>
-      </el-table-column>
-      <el-table-column label="状态" min-width="100">
-        <template #default="{ row }">
-          <span class="tag-list">
-            <el-tag :type="row.active ? 'success' : 'info'">{{ row.active ? '启用' : '停用' }}</el-tag>
-          </span>
-        </template>
-      </el-table-column>
-      <el-table-column label="操作" min-width="220">
-        <template #default="{ row }">
-          <el-button link type="primary" @click="showDetail(row)">详情</el-button>
-          <el-button link type="primary" @click="openEditor(row)">编辑</el-button>
-          <el-button
-            link
-            :loading="activeOfferId === row.id"
-            @click="handleActiveToggle(row)"
-          >
-            {{ row.active ? '停用' : '启用' }}
-          </el-button>
-        </template>
-      </el-table-column>
-    </el-table>
+    <div class="table-surface">
+      <el-table v-loading="loading" :data="specialOffers" row-key="id" border empty-text="暂无特惠套餐数据">
+        <el-table-column label="套餐 / 线路" min-width="240">
+          <template #default="{ row }">
+            <strong>{{ row.route.from }} → {{ row.route.to }}</strong>
+            <small class="muted">{{ row.routeKey }} · {{ row.id }}</small>
+          </template>
+        </el-table-column>
+        <el-table-column label="车辆 / 门店" min-width="260">
+          <template #default="{ row }">
+            <strong>{{ row.vehicle.name }}</strong>
+            <small class="muted">取车 {{ row.pickupStore.name }} · 候选还车 {{ formatReturnStores(row) }}</small>
+          </template>
+        </el-table-column>
+        <el-table-column label="价格" align="right" min-width="140">
+          <template #default="{ row }">
+            ￥{{ row.packagePrice }}
+            <small class="muted">原价 ￥{{ row.originalPrice }}</small>
+          </template>
+        </el-table-column>
+        <el-table-column label="活动名额" min-width="140">
+          <template #default="{ row }">
+            {{ row.remainingQuota }} / {{ row.totalQuota }}
+            <small class="muted">已占用 {{ row.bookedCount }}</small>
+          </template>
+        </el-table-column>
+        <el-table-column label="可售日期" min-width="170">
+          <template #default="{ row }">
+            {{ row.availableTimeRange.start }} - {{ row.availableTimeRange.end }}
+          </template>
+        </el-table-column>
+        <el-table-column label="状态" min-width="100">
+          <template #default="{ row }">
+            <span class="tag-list">
+              <el-tag :type="row.active ? 'success' : 'info'">{{ row.active ? '启用' : '停用' }}</el-tag>
+            </span>
+          </template>
+        </el-table-column>
+        <el-table-column label="操作" min-width="220">
+          <template #default="{ row }">
+            <el-button link type="primary" @click="showDetail(row)">详情</el-button>
+            <el-button link type="primary" @click="openEditor(row)">编辑</el-button>
+            <el-button
+              link
+              :loading="activeOfferId === row.id"
+              @click="handleActiveToggle(row)"
+            >
+              {{ row.active ? '停用' : '启用' }}
+            </el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+    </div>
     <el-pagination
       v-if="pagination.total > pagination.pageSize"
       :current-page="pagination.current"
@@ -85,7 +87,7 @@
       @current-change="loadSpecialOffers"
     />
 
-    <el-drawer v-model="detailVisible" size="560px" title="特惠套餐详情">
+    <el-drawer class="direction-b-drawer" v-model="detailVisible" size="560px" title="特惠套餐详情">
       <el-descriptions v-if="selectedOfferDetail" :column="1" border>
         <el-descriptions-item label="线路">{{ selectedOfferDetail.route.from }} → {{ selectedOfferDetail.route.to }}</el-descriptions-item>
         <el-descriptions-item label="指定车辆">{{ selectedOfferDetail.vehicle.name }}</el-descriptions-item>
@@ -107,7 +109,7 @@
       </el-descriptions>
     </el-drawer>
 
-    <el-drawer v-model="editorVisible" size="880px" :title="editingOfferId ? '编辑特惠套餐' : '新增特惠套餐'">
+    <el-drawer class="direction-b-drawer" v-model="editorVisible" size="880px" :title="editingOfferId ? '编辑特惠套餐' : '新增特惠套餐'">
       <el-form label-width="110px" class="editor-form">
         <div class="editor-grid">
           <el-form-item label="线路编码">
@@ -455,23 +457,24 @@ onMounted(async () => {
 
 .toolbar__actions {
   display: grid;
-  grid-template-columns: 280px 140px auto;
+  grid-template-columns: minmax(160px, 280px) 140px auto auto;
   gap: 10px;
 }
 
 .eyebrow {
   margin: 0 0 6px;
-  color: rgba(22, 33, 47, 0.56);
+  color: var(--dd-nav);
   font-size: 12px;
 }
 
 .toolbar h2 {
   margin: 0;
+  font-size: var(--dd-pc-title);
 }
 
 .muted {
   display: block;
-  color: rgba(22, 33, 47, 0.6);
+  color: var(--dd-text-secondary);
 }
 
 .tag-list {
@@ -507,5 +510,52 @@ onMounted(async () => {
 
 .hidden-file-input {
   display: none;
+}
+.offer-policy {
+  --el-alert-bg-color: var(--dd-teal-50);
+}
+
+@media (max-width: 960px) {
+  .toolbar,
+  .toolbar__actions,
+  .editor-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.page {
+  min-width: 0;
+}
+
+.table-surface {
+  min-width: 0;
+  overflow-x: auto;
+  border: 1px solid var(--dd-line);
+  border-radius: var(--dd-radius-lg);
+  background: var(--dd-surface);
+}
+
+.table-surface :deep(.el-table),
+.direction-b-drawer :deep(.el-table) {
+  --el-table-header-bg-color: var(--dd-line-soft);
+  --el-table-header-text-color: var(--dd-text-secondary);
+  --el-table-border-color: var(--dd-line);
+  --el-table-row-hover-bg-color: var(--dd-teal-50);
+}
+
+.direction-b-drawer {
+  --el-drawer-bg-color: var(--dd-surface);
+  max-width: 100vw;
+}
+
+.direction-b-drawer :deep(.el-drawer__header) {
+  margin-bottom: 0;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--dd-line);
+  color: var(--dd-ink);
+}
+
+.direction-b-drawer :deep(.el-drawer__title) {
+  font-size: var(--dd-pc-section);
+  font-weight: 600;
 }
 </style>

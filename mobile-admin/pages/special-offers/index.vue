@@ -1,20 +1,22 @@
 <template>
-  <view class="screen">
+  <view class="screen direction-b-screen">
     <view v-if="error" class="error">{{ error }}</view>
     <template v-if="!draft">
-      <input v-model.trim="keyword" placeholder="搜索线路、车辆或门店" />
-      <picker :range="statuses" range-key="label" @change="filter = Number($event.detail.value)"
-        ><view>{{ statuses[filter].label }}</view></picker
-      >
-      <button :disabled="busy" @tap="search(1)">查询套餐</button
-      ><button :disabled="busy" @tap="edit()">新建套餐</button>
+      <view class="card">
+        <input v-model.trim="keyword" placeholder="搜索线路、车辆或门店" />
+        <picker :range="statuses" range-key="label" @change="filter = Number($event.detail.value)">
+          <view>{{ statuses[filter].label }}</view>
+        </picker>
+        <button class="action" :disabled="busy" @tap="search(1)">查询套餐</button>
+        <button class="action action-primary" :disabled="busy" @tap="edit()">新建套餐</button>
+      </view>
       <view v-for="offer in offers" :key="offer.id" class="card"
-        ><view>{{ offer.route.from }} → {{ offer.route.to }} · {{ offer.active ? '已启用' : '已停用' }}</view
+        ><view class="section-title">{{ offer.route.from }} → {{ offer.route.to }} · {{ offer.active ? '已启用' : '已停用' }}</view
         ><view>{{ offer.vehicle.name }} · {{ offer.rentalDays }} 天 · ¥{{ offer.packagePrice }}</view
         ><view>已预订 {{ offer.bookedCount }}，剩余 {{ offer.remainingQuota }}</view
-        ><button size="mini" :disabled="busy" @tap="edit(offer)">查看与编辑</button></view
+        ><button class="action" size="mini" :disabled="busy" @tap="edit(offer)">查看与编辑</button></view
       >
-      <button v-if="page < pages" :disabled="busy" @tap="search(page + 1)">加载更多套餐</button
+      <button class="action" v-if="page < pages" :disabled="busy" @tap="search(page + 1)">加载更多套餐</button
       ><view v-if="!busy && !offers.length && !error">暂无套餐</view>
     </template>
     <view v-else class="card">
@@ -30,11 +32,11 @@
       <view>车辆：{{ vehicleName || '待选择' }}</view
       ><view>取车门店：{{ pickupName || '待选择' }}</view
       ><view>候选还车门店：</view
-      ><button v-for="store in returns" :key="store.id" size="mini" @tap="removeStore(store.id)">
+      ><button class="action" v-for="store in returns" :key="store.id" size="mini" @tap="removeStore(store.id)">
         {{ store.name }} ×
       </button>
       <view
-        ><button
+        ><button class="action"
           v-for="mode in modes"
           :key="mode.key"
           size="mini"
@@ -45,22 +47,22 @@
         </button></view
       >
       <view v-if="selector" class="card"
-        ><input v-model.trim="term" placeholder="搜索名称或车牌" /><button
+        ><input v-model.trim="term" placeholder="搜索名称或车牌" /><button class="action"
           :disabled="busy"
           @tap="resources(1)"
         >
           搜索</button
-        ><button v-for="option in options" :key="option.id" size="mini" @tap="choose(option)">
+        ><button class="action" v-for="option in options" :key="option.id" size="mini" @tap="choose(option)">
           {{ option.name }} {{ option.licensePlate || '' }}</button
-        ><button v-if="more" :disabled="busy" @tap="resources(resourcePage + 1)">更多选项</button
-        ><button @tap="selector = ''">收起选择</button></view
+        ><button class="action" v-if="more" :disabled="busy" @tap="resources(resourcePage + 1)">更多选项</button
+        ><button class="action" @tap="selector = ''">收起选择</button></view
       >
       <label>套餐公告<textarea v-model="draft.announcement" maxlength="200" /></label
       ><label>套餐包含（每行填写名称 | 说明）<textarea v-model="includesText" maxlength="4000" /></label
       ><label>预订须知（每行一条）<textarea v-model="notices" maxlength="2500" /></label>
       <label>启用套餐<switch :checked="draft.active" @change="draft.active = $event.detail.value" /></label>
       <view v-if="id"
-        ><button
+        ><button class="action"
           v-for="media in mediaTypes"
           :key="media.key"
           :disabled="busy"
@@ -70,8 +72,8 @@
           {{ media.label }}
         </button></view
       >
-      <button :disabled="busy" @tap="save">保存套餐</button
-      ><button :disabled="busy" @tap="draft = null">返回列表</button>
+      <button class="action action-primary" :disabled="busy" @tap="save">保存套餐</button
+      ><button class="action" :disabled="busy" @tap="draft = null">返回列表</button>
     </view>
   </view>
 </template>
@@ -258,3 +260,33 @@ onShow(() => {
   if (!draft.value) search(1)
 })
 </script>
+
+<style scoped>
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 16rpx;
+}
+.action {
+  align-self: flex-start;
+}
+.action-primary {
+  width: 100%;
+}
+input,
+textarea,
+picker > view:not(.card) {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 96rpx;
+  padding: 16rpx 20rpx;
+  border: 1px solid var(--dd-line);
+  border-radius: var(--dd-radius);
+  background: var(--dd-surface);
+  color: var(--dd-ink);
+}
+input:focus,
+textarea:focus {
+  border-color: var(--dd-action-primary);
+}
+</style>

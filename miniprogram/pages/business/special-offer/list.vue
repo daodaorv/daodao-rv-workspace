@@ -4,15 +4,15 @@
     <view class="filter-bar">
       <view class="filter-item" @tap="showRouteFilter">
         <text class="filter-text">{{ currentRoute || '全部路线' }}</text>
-        <u-icon name="arrow-down" size="12" color="#666"></u-icon>
+        <u-icon name="arrow-down" size="12" color="var(--dd-text-secondary)"></u-icon>
       </view>
       <view class="filter-item" @tap="showPriceFilter">
         <text class="filter-text">{{ currentPrice || '价格' }}</text>
-        <u-icon name="arrow-down" size="12" color="#666"></u-icon>
+        <u-icon name="arrow-down" size="12" color="var(--dd-text-secondary)"></u-icon>
       </view>
       <view class="filter-item" @tap="showSortFilter">
         <text class="filter-text">{{ currentSort || '综合排序' }}</text>
-        <u-icon name="arrow-down" size="12" color="#666"></u-icon>
+        <u-icon name="arrow-down" size="12" color="var(--dd-text-secondary)"></u-icon>
       </view>
     </view>
 
@@ -27,7 +27,7 @@
     >
       <!-- 空状态 -->
       <view v-if="offers.length === 0 && !loading" class="empty-state">
-        <u-icon name="gift" size="80" color="#DDD"></u-icon>
+        <u-icon name="gift" size="80" color="var(--dd-line)"></u-icon>
         <text class="empty-text">暂无特惠套餐</text>
         <text class="empty-tip">敬请期待更多优惠活动</text>
       </view>
@@ -35,7 +35,7 @@
       <!-- 套餐卡片列表 -->
       <view v-else class="offer-cards">
         <view
-          v-for="offer in offers"
+          v-for="(offer, index) in offers"
           :key="offer.id"
           class="offer-card"
           @tap="goToDetail(offer.id)"
@@ -82,7 +82,7 @@
 
             <!-- 时间段信息 -->
             <view class="time-info">
-              <u-icon name="calendar" size="14" color="#999"></u-icon>
+              <u-icon name="calendar" size="14" color="var(--dd-text-muted)"></u-icon>
               <text class="time-text">{{ formatDateRange(offer.availableTimeRange) }}</text>
             </view>
 
@@ -98,7 +98,7 @@
                   原价¥{{ offer.originalPrice }}
                 </text>
               </view>
-              <view class="action-btn">
+              <view class="action-btn" :class="{ 'action-primary': index === 0 }">
                 <text class="btn-text">立即预订</text>
               </view>
             </view>
@@ -122,7 +122,7 @@
       <view class="filter-popup">
         <view class="popup-header">
           <text class="popup-title">{{ filterTitle }}</text>
-          <u-icon name="close" size="20" color="#666" @tap="closeFilter"></u-icon>
+          <u-icon name="close" size="20" color="var(--dd-text-secondary)" @tap="closeFilter"></u-icon>
         </view>
         <view class="popup-content">
           <view
@@ -133,7 +133,7 @@
             @tap="selectFilter(item)"
           >
             <text class="option-text">{{ item.label }}</text>
-            <u-icon v-if="item.value === currentFilterValue" name="checkbox-mark" size="18" color="#FF9F29"></u-icon>
+            <u-icon v-if="item.value === currentFilterValue" name="checkbox-mark" size="18" color="var(--dd-nav)"></u-icon>
           </view>
         </view>
       </view>
@@ -339,18 +339,18 @@ const goToDetail = (offerId: string) => {
 <style scoped lang="scss">
 .special-offer-page {
   min-height: 100vh;
-  background-color: $uni-bg-color;
+  background-color: var(--dd-bg);
   display: flex;
   flex-direction: column;
 }
 
 // 筛选栏
 .filter-bar {
-  background-color: $uni-bg-color-card;
+  background-color: var(--dd-surface);
   display: flex;
   padding: $uni-spacing-xl $uni-spacing-xl;
   gap: 48rpx;
-  box-shadow: $uni-shadow-sm;
+  box-shadow: var(--dd-shadow-card);
   position: sticky;
   top: 0;
   z-index: 10;
@@ -368,7 +368,7 @@ const goToDetail = (offerId: string) => {
 
   .filter-text {
     font-size: $uni-font-size-base;
-    color: $uni-text-color;
+    color: var(--dd-ink);
   }
 }
 
@@ -396,13 +396,13 @@ const goToDetail = (offerId: string) => {
 
   .empty-text {
     font-size: $uni-font-size-base;
-    color: $uni-text-color-secondary;
+    color: var(--dd-text-secondary);
     margin-bottom: $uni-spacing-xl;
   }
 
   .empty-tip {
     font-size: $uni-font-size-sm;
-    color: $uni-text-color-placeholder;
+    color: var(--dd-text-muted);
   }
 }
 
@@ -413,11 +413,12 @@ const goToDetail = (offerId: string) => {
 
   .offer-card {
     width: 100%;
-    background-color: $uni-bg-color-card;
+    background-color: var(--dd-surface);
     border-radius: $uni-radius-lg;
     overflow: hidden;
     margin-bottom: $uni-spacing-xl;
-    box-shadow: $uni-shadow-card;
+    border: 1px solid var(--dd-line);
+    box-shadow: var(--dd-shadow-card);
     transition: all 0.2s ease;
     box-sizing: border-box;
 
@@ -440,14 +441,14 @@ const goToDetail = (offerId: string) => {
         position: absolute;
         top: $uni-spacing-xl;
         right: $uni-spacing-xl;
-        background-color: rgba($uni-color-primary, 0.9);
-        color: $uni-text-color-inverse;
+        background-color: var(--dd-nav);
+        color: var(--dd-surface);
         font-size: 22rpx;
         padding: $uni-spacing-md $uni-spacing-xl;
         border-radius: $uni-radius-btn;
 
         &.hot {
-          background-color: rgba($uni-color-error, 0.9);
+          background-color: var(--dd-danger);
           animation: pulse 1.5s ease-in-out infinite;
         }
       }
@@ -457,8 +458,8 @@ const goToDetail = (offerId: string) => {
         position: absolute;
         top: $uni-spacing-xl;
         left: 0;
-        background: $uni-color-primary-gradient;
-        color: $uni-text-color-inverse;
+        background: var(--dd-action-primary);
+        color: var(--dd-surface);
         padding: $uni-spacing-md $uni-spacing-xl $uni-spacing-md $uni-spacing-xl;
         border-radius: 0 $uni-radius-btn $uni-radius-btn 0;
 
@@ -482,12 +483,12 @@ const goToDetail = (offerId: string) => {
         .route-text {
           font-size: $uni-font-size-lg;
           font-weight: 600;
-          color: $uni-text-color;
+          color: var(--dd-ink);
         }
 
         .route-badge {
-          background-color: rgba(75, 145, 255, 0.1);
-          color: #4B91FF;
+          background-color: var(--dd-teal-100);
+          color: var(--dd-nav);
           font-size: 22rpx;
           padding: 6rpx $uni-spacing-lg;
           border-radius: $uni-radius-sm;
@@ -502,7 +503,7 @@ const goToDetail = (offerId: string) => {
       .vehicle-name {
         display: block;
         font-size: $uni-font-size-base;
-        color: $uni-text-color-secondary;
+        color: var(--dd-text-secondary);
         margin-bottom: $uni-spacing-xl;
       }
 
@@ -515,8 +516,8 @@ const goToDetail = (offerId: string) => {
 
         .feature-item {
           font-size: $uni-font-size-xs;
-          color: $uni-text-color-placeholder;
-          background-color: $uni-bg-color-grey;
+          color: var(--dd-text-muted);
+          background-color: var(--dd-line-soft);
           padding: 6rpx $uni-spacing-lg;
           border-radius: $uni-radius-sm;
         }
@@ -531,7 +532,7 @@ const goToDetail = (offerId: string) => {
 
         .time-text {
           font-size: $uni-font-size-sm;
-          color: $uni-text-color-placeholder;
+          color: var(--dd-text-muted);
         }
       }
 
@@ -549,37 +550,47 @@ const goToDetail = (offerId: string) => {
 
             .price-symbol {
               font-size: $uni-font-size-base;
-              color: $uni-color-error;
+              color: var(--dd-orange-600);
               font-weight: 600;
             }
 
             .price-amount {
               font-size: 48rpx;
-              color: $uni-color-error;
+              color: var(--dd-orange-600);
               font-weight: 700;
               margin: 0 4rpx;
             }
 
             .price-unit {
               font-size: $uni-font-size-sm;
-              color: $uni-text-color-placeholder;
+              color: var(--dd-text-muted);
             }
           }
 
           .price-original {
             font-size: $uni-font-size-xs;
-            color: $uni-text-color-placeholder;
+            color: var(--dd-text-muted);
             text-decoration: line-through;
           }
         }
 
         .action-btn {
-          background: $uni-color-primary-gradient;
-          color: $uni-text-color-inverse;
-          padding: $uni-spacing-xl 48rpx;
+          min-height: 88rpx;
+          box-sizing: border-box;
+          border: 1px solid var(--dd-nav);
+          background: var(--dd-surface);
+          color: var(--dd-nav);
+          display: flex;
+          align-items: center;
+          padding: 12rpx 24rpx;
           border-radius: $uni-radius-btn;
-          box-shadow: $uni-shadow-glow;
           transition: all 0.2s ease;
+
+          &.action-primary {
+            border-color: var(--dd-action-primary);
+            background: var(--dd-action-primary);
+            color: var(--dd-surface);
+          }
 
           &:active {
             transform: scale(0.98);
@@ -603,7 +614,7 @@ const goToDetail = (offerId: string) => {
 
   .load-text {
     font-size: $uni-font-size-sm;
-    color: $uni-text-color-secondary;
+    color: var(--dd-text-secondary);
   }
 }
 
@@ -614,13 +625,13 @@ const goToDetail = (offerId: string) => {
 
   .no-more-text {
     font-size: $uni-font-size-sm;
-    color: $uni-text-color-placeholder;
+    color: var(--dd-text-muted);
   }
 }
 
 // 筛选弹窗
 .filter-popup {
-  background-color: $uni-bg-color-card;
+  background-color: var(--dd-surface);
   border-radius: $uni-radius-lg $uni-radius-lg 0 0;
 
   .popup-header {
@@ -628,12 +639,12 @@ const goToDetail = (offerId: string) => {
     align-items: center;
     justify-content: space-between;
     padding: $uni-spacing-xl;
-    border-bottom: 2rpx solid $uni-border-color-light;
+    border-bottom: 2rpx solid var(--dd-line);
 
     .popup-title {
       font-size: $uni-font-size-lg;
       font-weight: 600;
-      color: $uni-text-color;
+      color: var(--dd-ink);
     }
   }
 
@@ -646,7 +657,7 @@ const goToDetail = (offerId: string) => {
       align-items: center;
       justify-content: space-between;
       padding: $uni-spacing-xl;
-      border-bottom: 2rpx solid $uni-bg-color-grey;
+      border-bottom: 2rpx solid var(--dd-line-soft);
       transition: all 0.2s ease;
 
       &:last-child {
@@ -654,17 +665,17 @@ const goToDetail = (offerId: string) => {
       }
 
       &:active {
-        background-color: $uni-bg-color-grey;
+        background-color: var(--dd-line-soft);
       }
 
       .option-text {
         font-size: $uni-font-size-base;
-        color: $uni-text-color;
+        color: var(--dd-ink);
       }
 
       &.active {
         .option-text {
-          color: $uni-color-primary;
+          color: var(--dd-nav);
           font-weight: 500;
         }
       }

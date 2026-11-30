@@ -24,29 +24,29 @@
 				<view class="store-header">
 					<text class="store-name">{{ store.name }}</text>
 					<view class="rating-box">
-						<u-icon name="star-fill" size="16" color="#FFB800"></u-icon>
+						<u-icon name="star-fill" size="16" color="var(--dd-warning)"></u-icon>
 						<text class="rating">{{ store.rating }}</text>
 						<text class="review-count">({{ store.reviewCount }}条评价)</text>
 					</view>
 				</view>
 
 				<view class="info-row">
-					<u-icon name="map-fill" size="16" color="#1989FA"></u-icon>
+					<u-icon name="map-fill" size="16" color="var(--dd-link)"></u-icon>
 					<text class="info-text">{{ store.address }}</text>
 				</view>
 
 				<view class="info-row">
-					<u-icon name="phone-fill" size="16" color="#1989FA"></u-icon>
+					<u-icon name="phone-fill" size="16" color="var(--dd-link)"></u-icon>
 					<text class="info-text">{{ store.phone }}</text>
 				</view>
 
 				<view class="info-row">
-					<u-icon name="clock-fill" size="16" color="#1989FA"></u-icon>
+					<u-icon name="clock-fill" size="16" color="var(--dd-link)"></u-icon>
 					<text class="info-text">营业时间：{{ store.businessHours }}</text>
 				</view>
 
 				<view class="info-row">
-					<u-icon name="calendar-fill" size="16" color="#1989FA"></u-icon>
+					<u-icon name="calendar-fill" size="16" color="var(--dd-link)"></u-icon>
 					<text class="info-text">开业时间：{{ store.openingDate }}</text>
 				</view>
 			</view>
@@ -64,7 +64,7 @@
 				<view class="section-title">门店设施</view>
 				<view class="facilities-grid">
 					<view v-for="(facility, index) in store.facilities" :key="index" class="facility-item">
-						<u-icon name="checkmark-circle-fill" size="18" color="#52C41A"></u-icon>
+						<u-icon name="checkmark-circle-fill" size="18" color="var(--dd-success)"></u-icon>
 						<text>{{ facility }}</text>
 					</view>
 				</view>
@@ -75,7 +75,7 @@
 				<view class="section-title">服务项目</view>
 				<view class="services-list">
 					<view v-for="(service, index) in store.services" :key="index" class="service-item">
-						<u-icon name="checkmark-circle" size="16" color="#1989FA"></u-icon>
+						<u-icon name="checkmark-circle" size="16" color="var(--dd-link)"></u-icon>
 						<text>{{ service }}</text>
 					</view>
 				</view>
@@ -97,11 +97,11 @@
 		<view class="bottom-bar">
 			<view class="action-group">
 				<view class="action-btn" @click="callStore">
-					<u-icon name="phone-fill" size="22" color="#1989FA"></u-icon>
+					<u-icon name="phone-fill" size="22" color="var(--dd-link)"></u-icon>
 					<text>电话咨询</text>
 				</view>
 				<view class="action-btn" @click="navigateToStore">
-					<u-icon name="map-fill" size="22" color="#1989FA"></u-icon>
+					<u-icon name="map-fill" size="22" color="var(--dd-link)"></u-icon>
 					<text>导航到店</text>
 				</view>
 			</view>
@@ -192,7 +192,7 @@ function viewVehicles() {
 <style lang="scss" scoped>
 .store-detail-page {
 	min-height: 100vh;
-	background-color: #F5F5F5;
+	background-color: var(--dd-bg);
 	padding-bottom: 120rpx;
 }
 
@@ -209,7 +209,10 @@ function viewVehicles() {
 
 /* 门店基本信息 */
 .store-basic {
-	background-color: #FFFFFF;
+	margin-inline: 20rpx;
+	border: 1px solid var(--dd-line);
+	border-radius: var(--dd-radius-lg);
+	background-color: var(--dd-surface);
 	padding: 32rpx;
 	margin-bottom: 20rpx;
 }
@@ -221,7 +224,7 @@ function viewVehicles() {
 .store-name {
 	font-size: 36rpx;
 	font-weight: 600;
-	color: #333333;
+	color: var(--dd-ink);
 	margin-bottom: 12rpx;
 	display: block;
 }
@@ -234,13 +237,13 @@ function viewVehicles() {
 
 .rating {
 	font-size: 28rpx;
-	color: #FFB800;
+	color: var(--dd-warning);
 	font-weight: 500;
 }
 
 .review-count {
 	font-size: 24rpx;
-	color: #999999;
+	color: var(--dd-text-muted);
 }
 
 .info-row {
@@ -257,13 +260,16 @@ function viewVehicles() {
 .info-text {
 	flex: 1;
 	font-size: 26rpx;
-	color: #666666;
+	color: var(--dd-text-secondary);
 	line-height: 1.5;
 }
 
 /* 通用区块样式 */
 .section {
-	background-color: #FFFFFF;
+	margin-inline: 20rpx;
+	border: 1px solid var(--dd-line);
+	border-radius: var(--dd-radius-lg);
+	background-color: var(--dd-surface);
 	padding: 32rpx;
 	margin-bottom: 20rpx;
 }
@@ -271,7 +277,7 @@ function viewVehicles() {
 .section-title {
 	font-size: 32rpx;
 	font-weight: 600;
-	color: #333333;
+	color: var(--dd-ink);
 	margin-bottom: 24rpx;
 	display: flex;
 	justify-content: space-between;
@@ -280,13 +286,13 @@ function viewVehicles() {
 
 .vehicle-count {
 	font-size: 28rpx;
-	color: #1989FA;
+	color: var(--dd-link);
 	font-weight: 500;
 }
 
 .section-content {
 	font-size: 28rpx;
-	color: #666666;
+	color: var(--dd-text-secondary);
 	line-height: 1.8;
 }
 
@@ -306,7 +312,7 @@ function viewVehicles() {
 	align-items: center;
 	gap: 12rpx;
 	font-size: 26rpx;
-	color: #333333;
+	color: var(--dd-ink);
 }
 
 /* 服务列表 */
@@ -321,16 +327,16 @@ function viewVehicles() {
 	align-items: center;
 	gap: 12rpx;
 	font-size: 26rpx;
-	color: #333333;
+	color: var(--dd-ink);
 }
 
 /* 车辆提示 */
 .vehicle-tip {
 	padding: 24rpx;
-	background-color: #F0F9FF;
+	background-color: var(--dd-teal-50);
 	border-radius: 12rpx;
 	font-size: 26rpx;
-	color: #666666;
+	color: var(--dd-text-secondary);
 	text-align: center;
 }
 
@@ -343,7 +349,7 @@ function viewVehicles() {
 	display: flex;
 	align-items: center;
 	padding: 20rpx;
-	background-color: #FFFFFF;
+	background-color: var(--dd-surface);
 	box-shadow: 0 -2rpx 12rpx rgba(0, 0, 0, 0.08);
 	z-index: 100;
 }
@@ -360,19 +366,20 @@ function viewVehicles() {
 	align-items: center;
 	gap: 8rpx;
 	font-size: 22rpx;
-	color: #1989FA;
+	color: var(--dd-link);
 }
 
 .primary-btn {
 	flex: 1;
-	height: 80rpx;
+	min-height: 88rpx;
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	background: linear-gradient(135deg, #1989FA 0%, #0C6FD9 100%);
-	border-radius: 40rpx;
-	font-size: 30rpx;
+	background: var(--dd-action-primary);
+	box-sizing: border-box;
+	border-radius: var(--dd-radius);
+	font-size: var(--dd-mini-button);
 	font-weight: 500;
-	color: #FFFFFF;
+	color: var(--dd-surface);
 }
 </style>

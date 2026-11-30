@@ -36,7 +36,7 @@
 
       <!-- 名额提示 -->
       <view class="quota-tip">
-        <u-icon name="info" size="16" color="#FF9F29"></u-icon>
+        <u-icon name="info" size="16" color="var(--dd-nav)"></u-icon>
         <text class="tip-text">
           可订情况以所选取车时间的报价为准
         </text>
@@ -112,7 +112,7 @@
       </view>
       <view class="time-range">
         <view class="time-item">
-          <u-icon name="calendar" size="18" color="#FF9F29"></u-icon>
+          <u-icon name="calendar" size="18" color="var(--dd-nav)"></u-icon>
           <text class="time-text">{{ formatDate(offerDetail.availableTimeRange.start) }} 至 {{ formatDate(offerDetail.availableTimeRange.end) }}</text>
         </view>
         <text class="time-tip">预订时可在此时间段内选择取车日期</text>
@@ -126,7 +126,7 @@
       </view>
       <view class="package-includes">
         <view class="include-item" v-for="item in offerDetail.packageIncludes" :key="item.name">
-          <u-icon name="checkbox-mark" size="18" color="#67C23A"></u-icon>
+          <u-icon name="checkbox-mark" size="18" color="var(--dd-success)"></u-icon>
           <text class="include-text">{{ item.name }}</text>
           <text class="include-desc" v-if="item.description">{{ item.description }}</text>
         </view>
@@ -154,7 +154,7 @@
       <view class="policy-list">
         <view class="policy-item" v-for="policy in offerDetail.cancellationPolicy" :key="policy.condition">
           <view class="policy-condition">
-            <u-icon name="info-circle-fill" size="16" color="#FF9F29"></u-icon>
+            <u-icon name="info-circle-fill" size="16" color="var(--dd-nav)"></u-icon>
             <text class="condition-text">{{ policy.condition }}</text>
           </view>
           <text class="policy-result">{{ policy.result }}</text>
@@ -173,10 +173,10 @@
       </view>
       <view class="bar-actions">
         <button class="icon-btn" @tap="handleShare">
-          <u-icon name="share-fill" size="18" color="#FF9F29"></u-icon>
+          <u-icon name="share-fill" size="18" color="var(--dd-nav)"></u-icon>
         </button>
         <button class="contact-btn" @tap="contactService">
-          <u-icon name="chat" size="18" color="#FF9F29"></u-icon>
+          <u-icon name="chat" size="18" color="var(--dd-nav)"></u-icon>
           <text>咨询</text>
         </button>
         <button class="book-btn" @tap="bookOffer">
@@ -351,7 +351,7 @@ const bookOffer = () => {
 <style scoped lang="scss">
 .special-offer-detail {
   min-height: 100vh;
-  background-color: $uni-bg-color;
+  background-color: var(--dd-bg);
   padding-bottom: 120rpx;
 }
 
@@ -368,9 +368,11 @@ const bookOffer = () => {
 
 // 套餐基本信息
 .offer-info-section {
-  background-color: $uni-bg-color-card;
+  margin: 20rpx;
+  border: 1px solid var(--dd-line);
+  border-radius: var(--dd-radius-lg);
+  background-color: var(--dd-surface);
   padding: $uni-spacing-xl;
-  margin-bottom: $uni-spacing-xl;
 
   .route-header {
     display: flex;
@@ -386,12 +388,12 @@ const bookOffer = () => {
       .route-text {
         font-size: 36rpx;
         font-weight: 700;
-        color: $uni-text-color;
+        color: var(--dd-ink);
       }
 
       .special-badge {
-        background: $uni-color-primary-gradient;
-        color: $uni-text-color-inverse;
+        background: var(--dd-action-primary);
+        color: var(--dd-surface);
         font-size: 22rpx;
         padding: 6rpx $uni-spacing-xl;
         border-radius: $uni-radius-btn;
@@ -408,8 +410,8 @@ const bookOffer = () => {
       gap: $uni-spacing-xl;
 
       .rental-days {
-        background-color: rgba(75, 145, 255, 0.1);
-        color: #4B91FF;
+        background-color: var(--dd-teal-100);
+        color: var(--dd-nav);
         padding: $uni-spacing-md $uni-spacing-xl;
         border-radius: $uni-radius-sm;
 
@@ -423,7 +425,7 @@ const bookOffer = () => {
         width: 56rpx;
         height: 56rpx;
         border-radius: $uni-radius-circle;
-        background-color: $uni-bg-color-grey;
+        background-color: var(--dd-line-soft);
         display: flex;
         align-items: center;
         justify-content: center;
@@ -431,7 +433,7 @@ const bookOffer = () => {
         transition: all 0.3s;
 
         &:active {
-          background-color: $uni-border-color;
+          background-color: var(--dd-line);
           transform: scale(0.95);
         }
       }
@@ -448,20 +450,20 @@ const bookOffer = () => {
 
       .price-symbol {
         font-size: $uni-font-size-lg;
-        color: $uni-color-error;
+        color: var(--dd-orange-600);
         font-weight: 600;
       }
 
       .price-amount {
         font-size: 56rpx;
-        color: $uni-color-error;
+        color: var(--dd-orange-600);
         font-weight: 700;
         margin: 0 $uni-spacing-md;
       }
 
       .price-unit {
         font-size: $uni-font-size-base;
-        color: $uni-text-color-placeholder;
+        color: var(--dd-text-muted);
       }
     }
 
@@ -472,14 +474,14 @@ const bookOffer = () => {
 
       .original-price {
         font-size: $uni-font-size-sm;
-        color: $uni-text-color-placeholder;
+        color: var(--dd-text-muted);
         text-decoration: line-through;
       }
 
       .save-amount {
         font-size: $uni-font-size-sm;
-        color: $uni-color-error;
-        background-color: rgba($uni-color-error, 0.1);
+        color: var(--dd-danger);
+        background-color: var(--dd-danger-soft);
         padding: 4rpx $uni-spacing-lg;
         border-radius: $uni-radius-sm;
       }
@@ -490,21 +492,21 @@ const bookOffer = () => {
     display: flex;
     align-items: center;
     gap: $uni-spacing-md;
-    background-color: rgba($uni-color-primary, 0.1);
+    background-color: var(--dd-teal-50);
     padding: $uni-spacing-xl;
     border-radius: $uni-radius-lg;
 
     &.warning {
-      background-color: rgba($uni-color-error, 0.1);
+      background-color: var(--dd-danger-soft);
 
       .tip-text {
-        color: $uni-color-error;
+        color: var(--dd-danger);
       }
     }
 
     .tip-text {
       font-size: $uni-font-size-sm;
-      color: $uni-color-primary;
+      color: var(--dd-nav);
       font-weight: 500;
     }
   }
@@ -512,9 +514,11 @@ const bookOffer = () => {
 
 // 通用卡片样式
 .section-card {
-  background-color: $uni-bg-color-card;
+  margin: 20rpx;
+  border: 1px solid var(--dd-line);
+  border-radius: var(--dd-radius-lg);
+  background-color: var(--dd-surface);
   padding: $uni-spacing-xl;
-  margin-bottom: $uni-spacing-xl;
 
   .section-title {
     display: flex;
@@ -524,12 +528,12 @@ const bookOffer = () => {
     .title-text {
       font-size: $uni-font-size-lg;
       font-weight: 600;
-      color: $uni-text-color;
+      color: var(--dd-ink);
     }
 
     .title-tip {
       font-size: $uni-font-size-sm;
-      color: $uni-text-color-placeholder;
+      color: var(--dd-text-muted);
       margin-left: $uni-spacing-lg;
     }
   }
@@ -541,7 +545,7 @@ const bookOffer = () => {
     display: block;
     font-size: 30rpx;
     font-weight: 500;
-    color: $uni-text-color;
+    color: var(--dd-ink);
     margin-bottom: $uni-spacing-xl;
   }
 
@@ -555,17 +559,17 @@ const bookOffer = () => {
       display: flex;
       justify-content: space-between;
       padding: $uni-spacing-xl;
-      background-color: $uni-bg-color-grey;
+      background-color: var(--dd-line-soft);
       border-radius: $uni-radius-sm;
 
       .spec-label {
         font-size: $uni-font-size-sm;
-        color: $uni-text-color-placeholder;
+        color: var(--dd-text-muted);
       }
 
       .spec-value {
         font-size: $uni-font-size-sm;
-        color: $uni-text-color;
+        color: var(--dd-ink);
         font-weight: 500;
       }
     }
@@ -578,8 +582,8 @@ const bookOffer = () => {
 
     .feature-tag {
       font-size: $uni-font-size-sm;
-      color: $uni-color-primary;
-      background-color: rgba($uni-color-primary, 0.1);
+      color: var(--dd-nav);
+      background-color: var(--dd-teal-50);
       padding: $uni-spacing-md $uni-spacing-xl;
       border-radius: $uni-radius-sm;
     }
@@ -602,11 +606,11 @@ const bookOffer = () => {
       flex-shrink: 0;
 
       &.pickup {
-        background: linear-gradient(135deg, $uni-color-success 0%, #66BB6A 100%);
+        background: var(--dd-success);
       }
 
       &.return {
-        background: linear-gradient(135deg, #2196F3 0%, #42A5F5 100%);
+        background: var(--dd-nav);
       }
     }
 
@@ -618,18 +622,18 @@ const bookOffer = () => {
 
       .route-label {
         font-size: $uni-font-size-sm;
-        color: $uni-text-color-placeholder;
+        color: var(--dd-text-muted);
       }
 
       .route-value {
         font-size: 30rpx;
         font-weight: 500;
-        color: $uni-text-color;
+        color: var(--dd-ink);
       }
 
       .route-address {
         font-size: $uni-font-size-sm;
-        color: $uni-text-color-secondary;
+        color: var(--dd-text-secondary);
       }
     }
   }
@@ -637,7 +641,7 @@ const bookOffer = () => {
   .route-line {
     width: 2rpx;
     height: 40rpx;
-    background-color: $uni-border-color;
+    background-color: var(--dd-line);
     margin-left: 23rpx;
     margin: $uni-spacing-xl 0 $uni-spacing-xl 23rpx;
   }
@@ -653,14 +657,14 @@ const bookOffer = () => {
 
     .time-text {
       font-size: $uni-font-size-base;
-      color: $uni-text-color;
+      color: var(--dd-ink);
       font-weight: 500;
     }
   }
 
   .time-tip {
     font-size: $uni-font-size-sm;
-    color: $uni-text-color-placeholder;
+    color: var(--dd-text-muted);
   }
 }
 
@@ -678,13 +682,13 @@ const bookOffer = () => {
 
     .include-text {
       font-size: $uni-font-size-base;
-      color: $uni-text-color;
+      color: var(--dd-ink);
       font-weight: 500;
     }
 
     .include-desc {
       font-size: $uni-font-size-sm;
-      color: $uni-text-color-placeholder;
+      color: var(--dd-text-muted);
       margin-left: auto;
     }
   }
@@ -704,7 +708,7 @@ const bookOffer = () => {
 
     .notice-number {
       font-size: $uni-font-size-sm;
-      color: $uni-color-primary;
+      color: var(--dd-nav);
       font-weight: 600;
       flex-shrink: 0;
     }
@@ -712,7 +716,7 @@ const bookOffer = () => {
     .notice-text {
       flex: 1;
       font-size: $uni-font-size-sm;
-      color: $uni-text-color-secondary;
+      color: var(--dd-text-secondary);
     }
   }
 }
@@ -721,7 +725,7 @@ const bookOffer = () => {
 .policy-list {
   .policy-item {
     padding: $uni-spacing-xl;
-    background-color: $uni-bg-color-grey;
+    background-color: var(--dd-line-soft);
     border-radius: $uni-radius-lg;
     margin-bottom: $uni-spacing-xl;
 
@@ -737,14 +741,14 @@ const bookOffer = () => {
 
       .condition-text {
         font-size: $uni-font-size-base;
-        color: $uni-text-color;
+        color: var(--dd-ink);
         font-weight: 500;
       }
     }
 
     .policy-result {
       font-size: $uni-font-size-sm;
-      color: $uni-text-color-secondary;
+      color: var(--dd-text-secondary);
       padding-left: 26rpx;
     }
   }
@@ -756,10 +760,10 @@ const bookOffer = () => {
   bottom: 0;
   left: 0;
   right: 0;
-  background-color: $uni-bg-color-card;
+  background-color: var(--dd-surface);
   padding: $uni-spacing-xl $uni-spacing-xl;
   padding-bottom: calc(#{$uni-spacing-xl} + env(safe-area-inset-bottom));
-  box-shadow: $uni-shadow-card;
+  box-shadow: var(--dd-shadow-card);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -773,13 +777,13 @@ const bookOffer = () => {
 
       .bar-symbol {
         font-size: $uni-font-size-sm;
-        color: $uni-color-error;
+        color: var(--dd-orange-600);
         font-weight: 600;
       }
 
       .bar-amount {
         font-size: 40rpx;
-        color: $uni-color-error;
+        color: var(--dd-orange-600);
         font-weight: 700;
         margin-left: 4rpx;
       }
@@ -787,20 +791,21 @@ const bookOffer = () => {
 
     .bar-tip {
       font-size: $uni-font-size-xs;
-      color: $uni-text-color-placeholder;
+      color: var(--dd-text-muted);
     }
   }
 
   .bar-actions {
     display: flex;
-    gap: $uni-spacing-xl;
+    gap: $uni-spacing-md;
+    align-items: center;
 
     .icon-btn {
       display: flex;
       align-items: center;
       justify-content: center;
-      width: 60rpx;
-      height: 60rpx;
+      width: 88rpx;
+      height: 88rpx;
       background: none;
       border: none;
       padding: 0;
@@ -819,11 +824,13 @@ const bookOffer = () => {
     .contact-btn {
       display: flex;
       align-items: center;
-      gap: $uni-spacing-md;
-      padding: $uni-spacing-xl $uni-spacing-xl;
-      background-color: $uni-bg-color-card;
-      border: 2rpx solid $uni-color-primary;
-      color: $uni-color-primary;
+      gap: 8rpx;
+      min-height: 88rpx;
+      padding: 12rpx 16rpx;
+      white-space: nowrap;
+      background-color: var(--dd-surface);
+      border: 2rpx solid var(--dd-nav);
+      color: var(--dd-nav);
       border-radius: $uni-radius-btn;
       font-size: $uni-font-size-base;
       transition: all 0.2s ease;
@@ -838,14 +845,18 @@ const bookOffer = () => {
     }
 
     .book-btn {
-      padding: $uni-spacing-xl 48rpx;
-      background: $uni-color-primary-gradient;
-      color: $uni-text-color-inverse;
+      display: flex;
+      align-items: center;
+      white-space: nowrap;
+      min-height: 88rpx;
+      box-sizing: border-box;
+      padding: 12rpx 24rpx;
+      background: var(--dd-action-primary);
+      color: var(--dd-surface);
       border-radius: $uni-radius-btn;
       font-size: $uni-font-size-base;
       font-weight: 600;
       border: none;
-      box-shadow: $uni-shadow-glow;
       transition: all 0.2s ease;
 
       &::after {

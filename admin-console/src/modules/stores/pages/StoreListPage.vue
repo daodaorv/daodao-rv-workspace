@@ -11,9 +11,9 @@
           <el-option label="全部城市" value="all" />
           <el-option v-for="city in cityCards" :key="city.display.rowKey" :label="city.display.name" :value="city.city.id" />
         </el-select>
-        <el-button type="primary" @click="loadStores(1)">刷新</el-button>
+        <el-button type="primary" plain @click="loadStores(1)">刷新</el-button>
         <el-button @click="createCityByPrompt">新增城市</el-button>
-        <el-button type="primary" @click="openCreateDrawer">新增门店</el-button>
+        <el-button type="primary" :plain="editorVisible" @click="openCreateDrawer">新增门店</el-button>
       </div>
     </section>
 
@@ -33,63 +33,65 @@
       </article>
     </div>
 
-    <el-table v-loading="loading" :data="storeRows" row-key="display.rowKey" border empty-text="暂无门店数据">
-      <el-table-column label="门店" min-width="220">
-        <template #default="{ row }">
-            <strong class="store-name-link" role="button" tabindex="0" @click="openStoreDetailWithVehicles(row.store)" @keydown.enter="openStoreDetailWithVehicles(row.store)">{{ row.display.name }}</strong>
-          <small class="muted">{{ row.display.address }}</small>
-        </template>
-      </el-table-column>
-      <el-table-column label="城市" min-width="120">
-        <template #default="{ row }">{{ row.display.cityName }}</template>
-      </el-table-column>
-      <el-table-column label="门店类型" min-width="120">
-        <template #default="{ row }">{{ row.display.storeType }}</template>
-      </el-table-column>
-      <el-table-column label="营业信息" min-width="190">
-        <template #default="{ row }">
-          {{ row.display.businessHours }}
-          <small class="muted">{{ row.display.phone }}</small>
-        </template>
-      </el-table-column>
-      <el-table-column label="服务能力" min-width="240">
-        <template #default="{ row }">
-          <span class="ability-line">{{ row.config.capabilityText }}</span>
-          <small class="muted">{{ row.display.facilitiesText }}</small>
-        </template>
-      </el-table-column>
-      <el-table-column label="费用/异店" min-width="260">
-        <template #default="{ row }">
-          系统统一费用
-          <small class="muted">服务费与异地还车费用统一在系统管理配置</small>
-        </template>
-      </el-table-column>
-      <el-table-column label="运营摘要" min-width="260">
-        <template #default="{ row }">
-          车辆 {{ row.display.vehicleCount }} / 取车 {{ row.display.pickupOrderCount }} / 还车 {{ row.display.returnOrderCount }}
-          <small class="muted">{{ row.display.storeType }} / 托管 {{ row.display.hostingApplicationCount }}</small>
-        </template>
-      </el-table-column>
-      <el-table-column label="开业日期" min-width="120">
-        <template #default="{ row }">{{ row.display.openingDate }}</template>
-      </el-table-column>
-      <el-table-column label="状态" min-width="100">
-        <template #default="{ row }">
-          <el-tag :type="row.display.status === 'disabled' ? 'info' : 'success'">
-            {{ row.display.status === 'disabled' ? '停用' : '启用' }}
-          </el-tag>
-        </template>
-      </el-table-column>
-      <el-table-column label="操作" min-width="170" fixed="right">
-        <template #default="{ row }">
-          <el-button link type="primary" @click="loadDetail(row.store)">配置</el-button>
-          <el-button link type="primary" @click="openStoreDetailWithVehicles(row.store)">车辆</el-button>
-          <el-button link :type="row.display.status === 'disabled' ? 'success' : 'warning'" @click="changeStoreStatus(row.store)">
-            {{ row.display.status === 'disabled' ? '启用' : '停用' }}
-          </el-button>
-        </template>
-      </el-table-column>
-    </el-table>
+    <div class="table-surface">
+      <el-table v-loading="loading" :data="storeRows" row-key="display.rowKey" border empty-text="暂无门店数据">
+        <el-table-column label="门店" min-width="220">
+          <template #default="{ row }">
+              <strong class="store-name-link" role="button" tabindex="0" @click="openStoreDetailWithVehicles(row.store)" @keydown.enter="openStoreDetailWithVehicles(row.store)">{{ row.display.name }}</strong>
+            <small class="muted">{{ row.display.address }}</small>
+          </template>
+        </el-table-column>
+        <el-table-column label="城市" min-width="120">
+          <template #default="{ row }">{{ row.display.cityName }}</template>
+        </el-table-column>
+        <el-table-column label="门店类型" min-width="120">
+          <template #default="{ row }">{{ row.display.storeType }}</template>
+        </el-table-column>
+        <el-table-column label="营业信息" min-width="190">
+          <template #default="{ row }">
+            {{ row.display.businessHours }}
+            <small class="muted">{{ row.display.phone }}</small>
+          </template>
+        </el-table-column>
+        <el-table-column label="服务能力" min-width="240">
+          <template #default="{ row }">
+            <span class="ability-line">{{ row.config.capabilityText }}</span>
+            <small class="muted">{{ row.display.facilitiesText }}</small>
+          </template>
+        </el-table-column>
+        <el-table-column label="费用/异店" min-width="260">
+          <template #default="{ row }">
+            系统统一费用
+            <small class="muted">服务费与异地还车费用统一在系统管理配置</small>
+          </template>
+        </el-table-column>
+        <el-table-column label="运营摘要" min-width="260">
+          <template #default="{ row }">
+            车辆 {{ row.display.vehicleCount }} / 取车 {{ row.display.pickupOrderCount }} / 还车 {{ row.display.returnOrderCount }}
+            <small class="muted">{{ row.display.storeType }} / 托管 {{ row.display.hostingApplicationCount }}</small>
+          </template>
+        </el-table-column>
+        <el-table-column label="开业日期" min-width="120">
+          <template #default="{ row }">{{ row.display.openingDate }}</template>
+        </el-table-column>
+        <el-table-column label="状态" min-width="100">
+          <template #default="{ row }">
+            <el-tag :type="row.display.status === 'disabled' ? 'info' : 'success'">
+              {{ row.display.status === 'disabled' ? '停用' : '启用' }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="操作" min-width="170" fixed="right">
+          <template #default="{ row }">
+            <el-button link type="primary" @click="loadDetail(row.store)">配置</el-button>
+            <el-button link type="primary" @click="openStoreDetailWithVehicles(row.store)">车辆</el-button>
+            <el-button link :type="row.display.status === 'disabled' ? 'success' : 'warning'" @click="changeStoreStatus(row.store)">
+              {{ row.display.status === 'disabled' ? '启用' : '停用' }}
+            </el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+    </div>
 
     <el-pagination
       v-if="pagination.total > pagination.pageSize"
@@ -357,7 +359,7 @@
             <el-button v-if="!createVisible && selectedStoreDetail" type="primary" :loading="activeStoreId === selectedStoreDetail.id" @click="saveStoreProfile">
               保存资料与收费
             </el-button>
-            <el-button v-if="!createVisible && selectedStoreDetail" type="primary" :loading="activeStoreId === selectedStoreDetail.id" @click="saveStoreConfiguration">
+            <el-button v-if="!createVisible && selectedStoreDetail" type="primary" plain :loading="activeStoreId === selectedStoreDetail.id" @click="saveStoreConfiguration">
               保存运营配置
             </el-button>
           </div>
@@ -365,7 +367,7 @@
       </div>
     </section>
 
-    <el-drawer v-model="storeVehiclesVisible" size="720px" title="门店车辆">
+    <el-drawer class="direction-b-drawer" v-model="storeVehiclesVisible" size="720px" title="门店车辆">
       <div class="drawer-actions">
         <el-button type="primary" @click="openStoreVehicleCreate">新增车辆</el-button>
       </div>
@@ -378,7 +380,7 @@
       </el-table>
     </el-drawer>
 
-    <el-drawer v-model="storeVehicleEditVisible" size="520px" title="编辑门店车辆">
+    <el-drawer class="direction-b-drawer" v-model="storeVehicleEditVisible" size="520px" title="编辑门店车辆">
       <el-form label-position="top">
         <el-form-item label="车辆名称"><el-input v-model="storeVehicleEditForm.name" /></el-form-item>
         <el-form-item label="品牌"><el-input :model-value="storeVehicleEditForm.brand" readonly /></el-form-item>
@@ -1340,9 +1342,9 @@ onMounted(async () => {
   gap: 18px;
   min-height: calc(100vh - 32px);
   padding: 24px;
-  background: var(--dd-card, #fff);
   border: 1px solid var(--dd-line);
-  border-radius: 16px;
+  border-radius: var(--dd-radius-lg);
+  background: var(--dd-bg);
 }
 
 .store-editor-page__header {
@@ -1354,7 +1356,7 @@ onMounted(async () => {
   top: 0;
   z-index: 2;
   padding-bottom: 14px;
-  background: var(--dd-card, #fff);
+  background: var(--dd-surface);
   border-bottom: 1px solid var(--dd-line);
 }
 
@@ -1405,12 +1407,13 @@ onMounted(async () => {
 
 .eyebrow {
   margin: 0 0 6px;
-  color: rgba(22, 33, 47, 0.56);
+  color: var(--dd-nav);
   font-size: 12px;
 }
 
 .toolbar h2 {
   margin: 0;
+  font-size: var(--dd-pc-title);
 }
 
 .city-grid {
@@ -1439,7 +1442,7 @@ onMounted(async () => {
 
 .muted {
   display: block;
-  color: rgba(22, 33, 47, 0.6);
+  color: var(--dd-text-secondary);
 }
 
 .ability-line {
@@ -1471,7 +1474,7 @@ onMounted(async () => {
   padding: 16px;
   border: 1px solid var(--dd-line);
   border-radius: 12px;
-  background: rgba(22, 33, 47, 0.02);
+  background: var(--dd-teal-50);
 }
 
 .summary-card__header,
@@ -1490,7 +1493,7 @@ onMounted(async () => {
 
 .summary-card__header p {
   margin: 4px 0 0;
-  color: rgba(22, 33, 47, 0.6);
+  color: var(--dd-text-secondary);
 }
 
 .capability-grid {
@@ -1509,8 +1512,8 @@ onMounted(async () => {
 }
 
 .capability-option--enabled {
-  border-color: var(--el-color-primary);
-  background: rgba(64, 158, 255, 0.06);
+  border-color: var(--dd-nav);
+  background: var(--dd-teal-50);
 }
 
 .capability-option :deep(.el-checkbox) {
@@ -1527,14 +1530,14 @@ onMounted(async () => {
   padding: 16px;
   border: 1px solid var(--dd-line);
   border-radius: 8px;
-  background: rgba(22, 33, 47, 0.02);
+  background: var(--dd-teal-50);
 }
 
 .empty-hint {
   padding: 10px 12px;
   border: 1px dashed var(--dd-line);
   border-radius: 8px;
-  color: rgba(22, 33, 47, 0.6);
+  color: var(--dd-text-secondary);
 }
 
 .form-grid {
@@ -1546,7 +1549,7 @@ onMounted(async () => {
 .field-hint,
 .coordinate-actions {
   margin: 0;
-  color: rgba(22, 33, 47, 0.6);
+  color: var(--dd-text-secondary);
 }
 
 .store-map-preview {
@@ -1567,7 +1570,14 @@ onMounted(async () => {
   overflow: hidden;
   border: 1px solid var(--dd-line);
   border-radius: 8px;
-  background: rgba(22, 33, 47, 0.04);
+  background: var(--dd-line-soft);
+}
+
+.edit-form {
+  padding: 20px;
+  border: 1px solid var(--dd-line);
+  border-radius: var(--dd-radius-lg);
+  background: var(--dd-surface);
 }
 
 .edit-form :deep(.el-select) {
@@ -1581,5 +1591,41 @@ onMounted(async () => {
   .capability-grid {
     grid-template-columns: 1fr;
   }
+}
+.page {
+  min-width: 0;
+}
+
+.table-surface {
+  min-width: 0;
+  overflow-x: auto;
+  border: 1px solid var(--dd-line);
+  border-radius: var(--dd-radius-lg);
+  background: var(--dd-surface);
+}
+
+.table-surface :deep(.el-table),
+.direction-b-drawer :deep(.el-table) {
+  --el-table-header-bg-color: var(--dd-line-soft);
+  --el-table-header-text-color: var(--dd-text-secondary);
+  --el-table-border-color: var(--dd-line);
+  --el-table-row-hover-bg-color: var(--dd-teal-50);
+}
+
+.direction-b-drawer {
+  --el-drawer-bg-color: var(--dd-surface);
+  max-width: 100vw;
+}
+
+.direction-b-drawer :deep(.el-drawer__header) {
+  margin-bottom: 0;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--dd-line);
+  color: var(--dd-ink);
+}
+
+.direction-b-drawer :deep(.el-drawer__title) {
+  font-size: var(--dd-pc-section);
+  font-weight: 600;
 }
 </style>
