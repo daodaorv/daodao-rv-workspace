@@ -89,14 +89,14 @@
 						<u-icon name="rmb" size="28" color="#1D2129"></u-icon>
 						<view v-if="orderCounts.pending > 0" class="dot-badge"></view>
 					</view>
-					<text class="status-text">待付款</text>
+					<text class="status-text">待支付</text>
 				</view>
 				<view class="status-item" @tap="navigateToOrders('paid')">
 					<view class="icon-box">
 						<u-icon name="bag" size="28" color="#1D2129"></u-icon>
 						<view v-if="orderCounts.paid > 0" class="dot-badge"></view>
 					</view>
-					<text class="status-text">待确认</text>
+					<text class="status-text">已支付</text>
 				</view>
 				<view class="status-item" @tap="navigateToOrders('ready')">
 					<view class="icon-box">
@@ -110,7 +110,7 @@
 						<u-icon name="car" size="28" color="#1D2129"></u-icon>
 						<view v-if="orderCounts.in_use > 0" class="dot-badge"></view>
 					</view>
-					<text class="status-text">租赁中</text>
+					<text class="status-text">使用中</text>
 				</view>
 			</view>
 		</view>

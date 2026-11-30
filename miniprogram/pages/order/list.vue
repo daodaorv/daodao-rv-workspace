@@ -137,10 +137,10 @@ import { buildTransferProofRetryUrl, getTransferProofReviewSummary } from './pay
 
 const statusList = [
 	{ label: '全部', value: 'all' },
-	{ label: '待付款', value: 'pending' },
+	{ label: '待支付', value: 'pending' },
 	{ label: '已支付', value: 'paid' },
 	{ label: '待取车', value: 'ready' },
-	{ label: '租赁中', value: 'in_use' },
+	{ label: '使用中', value: 'in_use' },
 	{ label: '已完成', value: 'completed' },
 	{ label: '已取消', value: 'cancelled' },
 	{ label: '已隐藏', value: 'hidden' }

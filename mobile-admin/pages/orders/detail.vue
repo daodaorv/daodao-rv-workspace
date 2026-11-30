@@ -135,7 +135,18 @@ const chargeOptions = ref([])
 const selectedCharge = ref(null)
 const chargeQuantity = ref('1')
 const chargeStatuses = { pending_confirmation: '待客户确认', pending_payment: '待补款', paid: '已支付', cancelled: '已撤销' }
-const vehicleStatuses = { available: '可用', rented: '租用中', maintenance: '维修中', locked: '已锁定', inactive: '已停用', offline: '已下线', in_use: '使用中', cleaning: '清洁中', pending: '待启用' }
+const vehicleStatuses = {
+  available: '可租',
+  locked: '锁定待交付',
+  in_use: '订单使用中',
+  maintenance: '维修维保',
+  cleaning: '整备清洁',
+  offline: '暂停下线',
+  retired: '正式退役',
+  rented: '订单使用中',
+  inactive: '暂停下线',
+  pending: '待启用'
+}
 const refundStatuses = { pending: '待处理', approved: '已审核', processing: '退款处理中', succeeded: '退款成功', failed: '退款失败', rejected: '已驳回', cancelled: '已取消' }
 const order = ref(null)
 const plateDraft = ref('')

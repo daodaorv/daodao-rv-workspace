@@ -15,7 +15,17 @@
 <script setup lang="ts">
 import type { AdminVehicleRecord } from '@/api/types/vehicles'
 import { getVehicleSourceTypeLabel } from '../admin-vehicles-page-logic'
-const vehicleStatusLabel = (status?: string | null) => ({ available: '可用', rented: '租用中', maintenance: '维修中', locked: '已锁定', inactive: '已停用' } as Record<string, string>)[status || ''] || (status ? `未知状态（${status}）` : '未设置')
+const vehicleStatusLabel = (status?: string | null) => ({
+  available: '可租',
+  locked: '锁定待交付',
+  in_use: '订单使用中',
+  maintenance: '维修维保',
+  cleaning: '整备清洁',
+  offline: '暂停下线',
+  retired: '正式退役',
+  rented: '订单使用中',
+  inactive: '暂停下线'
+} as Record<string, string>)[status || ''] || (status ? `未知状态（${status}）` : '未设置')
 
 defineProps<{ vehicles: AdminVehicleRecord[]; loading: boolean; activeVehicleId: string }>()
 defineEmits<{ detail: [vehicle: AdminVehicleRecord]; profile: [vehicle: AdminVehicleRecord]; operations: [vehicle: AdminVehicleRecord] }>()
