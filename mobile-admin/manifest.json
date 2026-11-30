@@ -11,6 +11,9 @@
       "urlCheck": true
     }
   },
+  "h5": {
+    "title": "叨叨房车移动管理端"
+  },
   "versionName": "1.0.0",
   "versionCode": "100",
   "vueVersion": "3"
