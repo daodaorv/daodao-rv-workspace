@@ -66,6 +66,7 @@ jobs:
           (cd admin-console && npx playwright install --with-deps chromium)
 
       - name: Verify and test
+        id: verify
         env:
           VERIFY_MYSQL_PASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}
           TEST_DATABASE_URL: ''
@@ -78,6 +79,14 @@ jobs:
           export VITE_COMMISSION_MANAGEMENT_ENABLED=true
           npm test
           npm --prefix admin-console run test:coverage
+
+      - name: Upload failed Playwright results
+        if: ${{ failure() && steps.verify.outcome == 'failure' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: production-playwright-failure-${{ github.run_attempt }}
+          path: admin-console/test-results/
+          if-no-files-found: warn
 
       - name: Build mobile and customer H5
         run: |

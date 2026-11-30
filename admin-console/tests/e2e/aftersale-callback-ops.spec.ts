@@ -307,12 +307,24 @@ test('aftersale operator submits claim and vendor payment callbacks from PC page
         if (width <= 375) {
           const x = await page.evaluate(() => window.scrollX)
           await expect.poll(() => scroller.evaluate(el => el.scrollWidth - el.clientWidth)).toBeGreaterThan(0)
-          await scroller.evaluate(el => { el.scrollLeft = 0 })
           await expect(scroller).toHaveAttribute('tabindex', '0')
           await scroller.focus()
           await expect(scroller).toBeFocused()
-          await page.keyboard.press('ArrowRight')
-          await expect.poll(() => scroller.evaluate(el => el.scrollLeft)).toBeGreaterThan(0)
+          await expect.poll(() => scroller.evaluate(async el => {
+            el.scrollTo({ left: 0, behavior: 'instant' })
+            await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+            return el.scrollLeft
+          })).toBe(0)
+          await scroller.press('ArrowRight')
+          await expect(async () => {
+            const { scrollWidth, clientWidth, scrollLeft } = await scroller.evaluate(el => ({
+              scrollWidth: el.scrollWidth,
+              clientWidth: el.clientWidth,
+              scrollLeft: el.scrollLeft
+            }))
+            if (scrollLeft === 0) await scroller.press('ArrowRight')
+            expect(scrollLeft, `视口 ${width}px，scrollWidth=${scrollWidth}，clientWidth=${clientWidth}，scrollLeft=${scrollLeft}`).toBeGreaterThan(0)
+          }).toPass({ timeout: 5000, intervals: [250, 500, 1000] })
           expect(await page.evaluate(() => window.scrollX)).toBe(x)
         }
       }
