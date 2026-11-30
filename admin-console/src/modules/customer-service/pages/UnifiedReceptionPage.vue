@@ -89,7 +89,7 @@ const orderStatusLabel = (status: string) => ({ pending: '待处理', pending_pa
 
 const conversations = ref<AdminConversationRecord[]>([])
 const selectedConversation = ref<AdminConversationRecord | null>(null)
-const isWechat = computed(() => ['native','legacy_wechat'].includes(selectedConversation.value?.replyMode || ''))
+const isWechat = computed(() => selectedConversation.value?.replyMode === 'native')
 const replyMode = computed(() => selectedConversation.value?.replyMode || 'none')
 const simulated = computed(() => ['manual','mock','demo','wechat_demo','alipay_demo'].includes(selectedConversation.value?.source || ''))
 const replyAction = computed(() => isWechat.value ? '发送微信回复' : replyMode.value === 'inbox' ? '发送站内回复' : selectedConversation.value?.source === 'mall' ? '记录销售跟进' : simulated.value ? '发送模拟回复' : '记录本地回复')

@@ -10,28 +10,21 @@ export class WechatCustomerError extends Error {
   constructor(public statusCode: number, message: string) { super(message) }
 }
 
-function required(name: string) {
-  const value = process.env[name]?.trim()
-  if (!value) throw new WechatCustomerError(503, `${name} is not configured`)
-  return value
-}
-
-export function verifyWechatCallback(query: Record<string, unknown>, configuredToken?: string) {
-  const token = configuredToken ?? required('WECHAT_CUSTOMER_CALLBACK_TOKEN')
+export function verifyWechatCallback(query: Record<string, unknown>, token: string) {
   const signature = query.signature
   const timestamp = query.timestamp
   const nonce = query.nonce
   if (typeof signature !== 'string' || !/^[a-f\d]{40}$/i.test(signature)
     || typeof timestamp !== 'string' || !/^\d{10}$/.test(timestamp)
     || typeof nonce !== 'string' || !nonce || nonce.length > 128) {
-    throw new WechatCustomerError(401, 'invalid WeChat callback signature')
+    throw new WechatCustomerError(401, '微信回调签名无效')
   }
   if (Math.abs(Date.now() / 1000 - Number(timestamp)) > 300) {
-    throw new WechatCustomerError(401, 'expired WeChat callback timestamp')
+    throw new WechatCustomerError(401, '微信回调时间戳已过期')
   }
   const expected = createHash('sha1').update([token, timestamp, nonce].sort().join('')).digest()
   if (!timingSafeEqual(expected, Buffer.from(signature, 'hex'))) {
-    throw new WechatCustomerError(401, 'invalid WeChat callback signature')
+    throw new WechatCustomerError(401, '微信回调签名无效')
   }
 }
 
@@ -42,8 +35,8 @@ export function parseWechatTextEvent(raw: string): WechatTextEvent | null {
   const body = raw.replace(/("MsgId"\s*:\s*)(\d{1,20})(?=\s*[,}])/g, '$1"$2"')
   let event: Record<string, unknown>
   try { event = JSON.parse(body) as Record<string, unknown> }
-  catch { throw new WechatCustomerError(400, 'invalid WeChat JSON') }
-  if (typeof event.Encrypt === 'string') throw new WechatCustomerError(415, 'encrypted WeChat messages are not enabled for this probe')
+  catch { throw new WechatCustomerError(400, '微信回调 JSON 无效') }
+  if (typeof event.Encrypt === 'string') throw new WechatCustomerError(415, '当前渠道仅支持微信明文消息')
   if (event.MsgType !== 'text') return null
   const openId = event.FromUserName
   const messageId = event.MsgId
@@ -51,36 +44,30 @@ export function parseWechatTextEvent(raw: string): WechatTextEvent | null {
   if (typeof openId !== 'string' || !openId || openId.length > 128
     || typeof messageId !== 'string' || !/^\d{1,20}$/.test(messageId)
     || typeof content !== 'string' || !content.trim() || content.length > 5000) {
-    throw new WechatCustomerError(400, 'invalid WeChat text message')
+    throw new WechatCustomerError(400, '微信文本消息无效')
   }
   return { openId, messageId, content: content.trim() }
 }
 
-export async function receiveWechatText(app: FastifyInstance, event: WechatTextEvent, channelAccountId?: string) {
+export async function receiveWechatText(app: FastifyInstance, event: WechatTextEvent, channelAccountId: string) {
   return receiveConversationInbound(app, {
     channel: 'wechat', channelAccountId, externalCustomerId: event.openId, externalMessageId: event.messageId,
     subject: '微信客服文本咨询', content: event.content
   })
 }
 
-export async function accessToken(settings?: {appId:string; secret:string; cacheKey:string}) {
-  const appId = settings?.appId ?? required('WECHAT_CUSTOMER_APP_ID')
-  // The existing mini program may already use this secret for JSAPI login/payment.
-  // A customer-service override is only needed when that deployment uses a different app.
-  const secret = settings?.secret || process.env.WECHAT_CUSTOMER_APP_SECRET?.trim()
-    || process.env.WECHAT_MINIPROGRAM_APP_SECRET?.trim()
-  if (!secret) throw new WechatCustomerError(503, 'WeChat mini program AppSecret is not configured')
-  if (cachedToken?.appId === (settings?.cacheKey ?? appId) && cachedToken.expiresAt > Date.now()) return cachedToken.value
+export async function accessToken({ appId, secret, cacheKey }: { appId: string; secret: string; cacheKey: string }) {
+  if (cachedToken?.appId === cacheKey && cachedToken.expiresAt > Date.now()) return cachedToken.value
   const url = new URL('/cgi-bin/token', API_ORIGIN)
   url.search = new URLSearchParams({ grant_type: 'client_credential', appid: appId, secret }).toString()
   const response = await fetch(url, { signal: AbortSignal.timeout(4000) })
   const data = await response.json() as { access_token?: string; expires_in?: number; errcode?: number }
   if (!response.ok || !data.access_token) throw new WechatCustomerError(502, `WeChat access token failed: ${data.errcode ?? response.status}`)
-  cachedToken = { appId: settings?.cacheKey ?? appId, value: data.access_token, expiresAt: Date.now() + Math.max(30, (data.expires_in ?? 7200) - 120) * 1000 }
+  cachedToken = { appId: cacheKey, value: data.access_token, expiresAt: Date.now() + Math.max(30, (data.expires_in ?? 7200) - 120) * 1000 }
   return data.access_token
 }
 
-export async function sendWechatText(openId: string, content: string, settings?: Parameters<typeof accessToken>[0]) {
+export async function sendWechatText(openId: string, content: string, settings: Parameters<typeof accessToken>[0]) {
   const token = await accessToken(settings)
   const url = new URL('/cgi-bin/message/custom/send', API_ORIGIN)
   url.searchParams.set('access_token', token)

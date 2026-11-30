@@ -1,5 +1,13 @@
 # 统一接待模块版本变动记录
 
+## v2026.11.30-remove-legacy-compat · 2026-11-30
+
+- 文档：`docs/contract-sync.md`、`docs/github-actions-baota-deployment.md`、`docs/modules/unified-reception/V0.3-WECHAT-PROBE.md`。
+- 微信原生回调要求渠道账号参数，入站消息绑定该渠道，管理员回复使用绑定渠道的凭据。小程序公开配置缺少账号时返回入口不可用。PC 和移动管理端仅按原生模式显示微信外发。
+- 新迁移将关联匹配微信原生渠道的旧会话转为原生模式，删除其余无效旧会话，并约束现行接待模式。
+- 验证：PC 接待相关单测通过；后端定向套件 69 项通过，在隔离 MySQL 库验证新迁移和精确清理。移动管理端需在 HBuilderX 中人工编译验证。
+- 兼容与回滚：清除开发阶段遗留兼容层，历史数据无需向下兼容。代码回滚点为 `0db286c15a05584621f0115bd56dc382c9b803ab`。数据库中已删除的行只能从迁移前备份恢复。
+
 ## 2026-11-29 · v2026.11.29-w4-share-reception · 渠道设置复核
 
 - PC 渠道设置保留一份路由注册，沿用原路径及 `content.reception_channels.view` 权限；微信、支付宝、抖音渠道配置继续保留。

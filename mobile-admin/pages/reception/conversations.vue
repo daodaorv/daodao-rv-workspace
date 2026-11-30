@@ -132,7 +132,7 @@ let applied = {},
   actor = '',
   active = false
 const replyLabel = computed(() =>
-  ['native', 'legacy_wechat'].includes(conversation.value?.replyMode)
+  conversation.value?.replyMode === 'native'
     ? '发送微信回复'
     : conversation.value?.replyMode === 'inbox'
       ? '发送站内回复'

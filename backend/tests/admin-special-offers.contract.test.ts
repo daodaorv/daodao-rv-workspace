@@ -33,9 +33,7 @@ async function login(phone: string, password = 'Passw0rd!') {
 async function cleanupSpecialOfferOrders() {
   const orders = await prisma.order.findMany({
     where: {
-      remarks: {
-        contains: `[special-offer]${TEST_OFFER_ID}`
-      }
+      specialOfferId: TEST_OFFER_ID
     },
     select: {
       id: true,

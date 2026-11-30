@@ -12,7 +12,7 @@ type Actor = { actorId: string; actorPhone: string; actorName: string }
 const walletReceipt = z.object({ walletTransactionId: z.string().min(1), allocations: z.array(z.object({ lotId: z.string().min(1), amount: z.number().int().positive(), refundable: z.number().int().nonnegative(), withdrawable: z.number().int().nonnegative() })).min(1) })
 const included = { payment: true, booking: true } as const
 type Refund = Prisma.CampsiteBookingRefundGetPayload<{ include: typeof included }>
-const reserved = ['pending', 'processing', 'succeeded', 'needs_review', 'legacy_review']
+const reserved = ['pending', 'processing', 'succeeded', 'needs_review']
 
 export async function requestCampsiteRefund(db: PrismaClient, input: { orderNo: string; requestKey: string; refundNo: string; amount: number; reason: string }, actor: Actor) {
   return db.$transaction(async tx => {
@@ -39,8 +39,6 @@ async function refundWallet(tx: Prisma.TransactionClient, refund: Refund) {
   if (!receipt.success) throw createHttpError(409, '原钱包扣款缺少可核验的资金批次凭证')
   const { walletTransactionId, allocations } = receipt.data
   await tx.$queryRaw`SELECT id FROM Account WHERE id = ${refund.accountId} FOR UPDATE`
-  const historical = await tx.campsiteBookingRefund.count({ where: { paymentId: refund.paymentId, status: 'legacy_review' } })
-  if (historical) throw createHttpError(409, '同一钱包付款有历史退款待核对')
   const expense = await tx.walletTransaction.findFirst({ where: { id: walletTransactionId, accountId: refund.accountId, type: 'EXPENSE', source: 'ORDER_PAYMENT', status: 'success', relatedType: 'campsite_booking', relatedId: refund.bookingId, amount: refund.payment.amount } })
   if (!expense || new Set(allocations.map(a => a.lotId)).size !== allocations.length || allocations.reduce((sum, a) => sum + a.amount, 0) !== refund.payment.amount) throw createHttpError(409, '原钱包支出凭证与付款不一致')
   const movements = await tx.walletFundingMovement.findMany({ where: { accountId: refund.accountId, movementType: 'consume', relatedType: 'campsite_booking', relatedId: refund.bookingId } })

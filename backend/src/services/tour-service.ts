@@ -356,7 +356,7 @@ function toPaymentSummary(payment?: TourBookingPayment | null) {
   }
 }
 
-const tourRefundStatusText: Record<string, string> = { pending: '待审核', processing: '渠道处理中', needs_review: '待财务核查', legacy_review: '历史退款待核对', succeeded: '已退款', rejected: '已驳回', failed: '退款失败' }
+const tourRefundStatusText: Record<string, string> = { pending: '待审核', processing: '渠道处理中', needs_review: '待财务核查', succeeded: '已退款', rejected: '已驳回', failed: '退款失败' }
 function toTourRefundSummary(refund: TourBookingRefund) {
   return { refundNo: refund.refundNo, amount: centsToYuan(refund.amount), status: refund.status, statusText: tourRefundStatusText[refund.status] || '待核对', reason: refund.reason, reviewRemark: refund.reviewRemark }
 }

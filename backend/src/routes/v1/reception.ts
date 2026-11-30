@@ -28,12 +28,7 @@ export async function registerCustomerReception(app:FastifyInstance) {
   app.get(base+'/entry',async req=>{
     const key=parse(entryQuery,req.query)
     const row=await app.prisma.receptionChannelAccount.findUnique({where:{channel_appId_environment:key}})
-    if(!row) {
-      const legacy = key.channel === 'wechat' && key.appId === process.env.WECHAT_CUSTOMER_APP_ID &&
-        Boolean(process.env.WECHAT_CUSTOMER_CALLBACK_TOKEN && (process.env.WECHAT_CUSTOMER_APP_SECRET || process.env.WECHAT_MINIPROGRAM_APP_SECRET)) &&
-        key.environment === (process.env.NODE_ENV === 'production' ? 'production' : 'test')
-      return success({available:legacy,channelAccountId:null,mode:legacy?'native':null,entryLabel:'联系客服',hotline:'',serviceHours:'',unavailableText:'在线客服暂不可用'})
-    }
+    if (!row) return success({available:false,channelAccountId:null,mode:null,entryLabel:'联系客服',hotline:'',serviceHours:'',unavailableText:'在线客服暂不可用'})
     return success({available:row.enabled,channelAccountId:row.id,mode:row.mode,
       ...(row.enabled && row.channel === 'douyin' && row.mode === 'workbench' && row.platformProduct === 'douyin_im' ? {publicImId:row.platformAccount} : {}),
       ...(row.enabled && row.channel === 'alipay' && row.mode === 'workbench' ? {alipayContact:{tntInstId:row.platformAccount,scene:row.platformProduct}} : {}),

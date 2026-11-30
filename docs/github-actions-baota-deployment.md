@@ -93,7 +93,7 @@ Nginx 当前主配置包含 `/opt/daodaorv-prod/nginx-routes.conf`，源文件�
 - `/api/admin/`、`/api/ops/` 保留完整路径。
 - 常规 `/api/` 保持现有去前缀规则。
 - 君子签回调使用精确 location，保留 `/api/integrations/junziqian/callback`。
-- 微信客服消息回调同样使用精确 location，保留 `/api/integrations/wechat/customer-message`；该配置需单独备份、安装和验证，应用发布不会自动更新 Nginx include。
+- 微信客服消息回调使用渠道设置中生成的 `/api/integrations/wechat/customer-message/:channelAccountId`，由常规 `/api/` 规则转发。应用发布不会自动更新 Nginx include。
 - `/uploads/` 交给后端公开上传路由；私有媒体不挂站点目录。
 - `index.html`、`version.txt` 不缓存；带 hash 的资源仍按站点规则缓存。
 

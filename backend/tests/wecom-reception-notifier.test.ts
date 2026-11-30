@@ -2,6 +2,7 @@ import Fastify from 'fastify'
 import { createHash } from 'node:crypto'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { notifyWecomReception, receptionMarkdown } from '../src/services/wecom-reception-notifier.js'
+import { sealCredential } from '../src/services/reception-settings.js'
 import { registerWechatCustomerMessageRoutes } from '../src/routes/wechat-customer-message.js'
 import * as attention from '../src/services/operator-attention.js'
 
@@ -76,7 +77,13 @@ describe('WeCom reception notification', () => {
   })
 
   it('acks after commit without waiting for WeCom, and skips duplicate events and rollbacks', async () => {
-    configure(); vi.stubEnv('WECHAT_CUSTOMER_CALLBACK_TOKEN', 'test-callback')
+    configure()
+    vi.stubEnv('RECEPTION_CREDENTIAL_KEY', Buffer.alloc(32, 7).toString('base64'))
+    const channelAccountId = 'wechat-native-test'
+    const channelAccount = {
+      id: channelAccountId, channel: 'wechat', mode: 'native', enabled: true,
+      encryptedToken: sealCredential('test-callback', channelAccountId + ':token')
+    }
     const notify = vi.spyOn(attention, 'notifyInboundAttention')
     let committed = false, stored: unknown = null, failCommit = false
     let complete!: (response: Response) => void
@@ -84,6 +91,7 @@ describe('WeCom reception notification', () => {
     vi.stubGlobal('fetch', fetch)
     const tx = {
       $executeRaw: vi.fn(),
+      receptionChannelAccount: { update: vi.fn() },
       customerIdentity: { upsert: vi.fn(async () => ({ id: 'identity1' })) },
       conversation: { findFirst: vi.fn(async () => ({ id: 'c1' })), updateMany: vi.fn(async () => ({ count: 1 })) },
       conversationMessage: {
@@ -92,7 +100,7 @@ describe('WeCom reception notification', () => {
       }
     }
     const app = Fastify()
-    app.decorate('prisma', { $transaction: async (fn: (value: typeof tx) => Promise<unknown>) => {
+    app.decorate('prisma', { receptionChannelAccount: { findUnique: vi.fn(async () => channelAccount) }, $transaction: async (fn: (value: typeof tx) => Promise<unknown>) => {
       const result = await fn(tx)
       if (failCommit) throw new Error('transaction aborted')
       committed = true; stored = { id: 'm1' }; return result
@@ -101,7 +109,7 @@ describe('WeCom reception notification', () => {
     const timestamp = String(Math.floor(Date.now() / 1000)), nonce = 'test'
     const signature = createHash('sha1').update(['test-callback', timestamp, nonce].sort().join('')).digest('hex')
     const payload = { FromUserName: 'openid', MsgType: 'text', Content: notice.content, MsgId: '12345678' }
-    const send = () => app.inject({ method: 'POST', url: `/integrations/wechat/customer-message?${new URLSearchParams({ timestamp, nonce, signature })}`, payload })
+    const send = () => app.inject({ method: 'POST', url: `/integrations/wechat/customer-message/${channelAccountId}?${new URLSearchParams({ timestamp, nonce, signature })}`, payload })
     try {
       expect((await send()).body).toBe('success')
       expect(fetch).toHaveBeenCalledTimes(1)

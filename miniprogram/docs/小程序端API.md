@@ -145,7 +145,7 @@
 
 ### 特惠套餐优惠券抵扣
 
-- 特惠详情返回 `returnStores` 候选门店列表。`POST /api/v1/special-offers/calculate-price` 与 `POST /api/v1/special-offers/orders` 均提交选中的 `returnStoreId`。建单提交已展示的 `quoteVersion`，以响应 `orderId`、`orderNo` 和 `amount.totalAmount` 进入收银台。支付截止以订单 `paymentDeadline` 为准。
+- 特惠详情返回 `returnStores` 候选门店列表。`POST /api/v1/special-offers/calculate-price` 与 `POST /api/v1/special-offers/orders` 均提交选中的 `returnStoreId`。建单提交已展示的 `quoteVersion`，以响应 `orderId`、`orderNo` 和 `amount.totalAmount` 进入收银台。支付截止以订单 `paymentDeadline` 为准。提交的 `remarks` 按普通备注保存。
 - 报价和建单支持 `couponCode`，订单请求可选传入 `channelCode`，用于冻结分销渠道归因。
 - 创建特惠订单前读取 `GET /api/v1/rules/rental?productType=special-offer`，用户同意后传入当前 `rentalNoticeVersion` 和 `rentalNoticeAccepted: true`。须知不可用或版本变化时，下单返回 `409`；成功时订单记录同意版本、时间及用户。
 - `couponCode` 当前按后端 `Coupon.id` 处理，仅允许用户已领取、未使用、未过期且 `applicableProducts` 包含 `special-offer` 的优惠券。
@@ -941,7 +941,7 @@ PC 管理端客户增值费用统一由 `ValueFee` 目录维护，包含租车�
 
 ### 旅游订单退款记录（2026-11-26）
 
-`GET /api/v1/tours/bookings/:orderNo` 限订单本人读取。`refunds` 按创建时间倒序，每项提供 `refundNo`、`amount`（元）、`status`、`statusText`、`reason` 和 `reviewRemark`。详情展示原始订单状态和每笔退款进度；部分退款可以有多条。`processing` 表示渠道处理中，`succeeded` 表示退款已成功，`legacy_review` 为历史退款待核对。
+`GET /api/v1/tours/bookings/:orderNo` 限订单本人读取。`refunds` 按创建时间倒序，每项提供 `refundNo`、`amount`（元）、`status`、`statusText`、`reason` 和 `reviewRemark`。详情展示原始订单状态和每笔退款进度；部分退款可以有多条。`processing` 表示渠道处理中，`succeeded` 表示退款已成功，`needs_review` 表示待财务核查。
 
 ### 营地预订退款记录（2026-11-26）
 

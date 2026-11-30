@@ -154,7 +154,8 @@ export async function registerAdminConversationRoutes(app: FastifyInstance, mobi
       if(existing.status==='closed') throw createHttpError(409,'会话已关闭')
       if(existing.source==='unknown') throw createHttpError(409,'会话来源待核实')
       if(existing.channelAccountId && (!existing.channelAccount?.enabled || existing.channelAccount.mode!==existing.replyMode)) throw createHttpError(409,'渠道已停用或接待方式已变更')
-      const isWechat=existing.source==='wechat' && ['legacy_wechat','native'].includes(existing.replyMode)
+      const isWechat=existing.source==='wechat' && existing.replyMode==='native'
+      if (isWechat && existing.channelAccount?.channel !== 'wechat') throw createHttpError(409, '微信渠道尚未配置')
       const created = await tx.conversationMessage.create({
         data: {
           conversationId: id, externalMessageId:key, direction: 'outbound', authorType: 'admin',
@@ -173,8 +174,9 @@ export async function registerAdminConversationRoutes(app: FastifyInstance, mobi
     })
     const {message,existing}=result
     if (!result.external) return success(message)
+    if (!existing.channelAccount) throw createHttpError(409, '微信渠道尚未配置')
     try {
-      await sendWechatText(existing.customerIdentity.externalId, body.content, existing.channelAccount ? wechatCredentials(existing.channelAccount) : undefined)
+      await sendWechatText(existing.customerIdentity.externalId, body.content, wechatCredentials(existing.channelAccount))
     } catch (error) {
       await app.prisma.conversationMessage.update({
         where: { id: message.id },

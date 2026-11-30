@@ -4,7 +4,6 @@ import type { Prisma, PrismaClient, Store } from '@prisma/client'
 import { createBusinessHttpError } from '../lib/http-error.js'
 import { chinaDate } from './vehicle-rental-pricing-service.js'
 
-export const SPECIAL_OFFER_REMARK_PREFIX = '[special-offer]'
 export const SPECIAL_OFFER_CANCELLATION_POLICY = [
   { condition: '未付款取消或超时', result: '关闭订单并释放车辆档期，无扣款' },
   { condition: '付款后用户主动取消', result: '套餐费全额扣留，已付增选收费按原支付渠道退回' },
@@ -261,11 +260,6 @@ function matchesPriceRange(amountCents: number, priceRange?: string) {
   }
 
   return true
-}
-
-export function buildSpecialOfferRemark(offerId: string, extraRemark?: string) {
-  const suffix = toTrimmedString(extraRemark)
-  return suffix ? `${SPECIAL_OFFER_REMARK_PREFIX}${offerId} ${suffix}` : `${SPECIAL_OFFER_REMARK_PREFIX}${offerId}`
 }
 
 export async function countSpecialOfferOrders(

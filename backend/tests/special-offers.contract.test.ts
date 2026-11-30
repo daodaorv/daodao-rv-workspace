@@ -34,9 +34,7 @@ async function cleanupSpecialOfferOrders(accountId: string) {
   const orders = await prisma.order.findMany({
     where: {
       accountId,
-      remarks: {
-        contains: '[special-offer]'
-      }
+      specialOfferId: { not: null }
     },
     select: {
       id: true,
@@ -431,6 +429,7 @@ describe('special offers contract', () => {
         insuranceType: 'standard',
         selectedServices: [],
         couponCode: '',
+        remarks: '取车前请联系',
         contactInfo: {
           name: '张三',
           phone: '13800000000',
@@ -485,7 +484,7 @@ describe('special offers contract', () => {
       }),
       totalAmount: 152000,
       actualAmount: 152000,
-      remarks: expect.stringContaining('[special-offer]offer_hz_qdh_3d')
+      remarks: '取车前请联系'
     })
     expect(persistedOrder?.commissionFeeSnapshot).toEqual(expect.arrayContaining([
       expect.objectContaining({ feeType: 'rental_fee', amountCents: 128000 }),

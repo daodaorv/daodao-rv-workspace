@@ -21,12 +21,10 @@ export function calculateSpecialOfferCancellation(packageCents: number, paidCent
   const retainedCents = customerCancellation ? Math.min(packageCents, paidCents) : 0
   return { retainedCents, refundCents: paidCents - retainedCents }
 }
-export function isSpecialOfferOrder(order: { specialOfferId?: string | null; pricingSnapshot?: unknown; commissionFeeSnapshot?: unknown }) {
+export function isSpecialOfferOrder(order: { specialOfferId?: string | null; pricingSnapshot?: unknown }) {
   if (order.specialOfferId) return true
   const snapshot = order.pricingSnapshot
-  if (snapshot && typeof snapshot === 'object' && 'specialOffer' in snapshot && snapshot.specialOffer) return true
-  return Array.isArray(order.commissionFeeSnapshot) && order.commissionFeeSnapshot.some((item: unknown) =>
-    item !== null && typeof item === 'object' && 'id' in item && item.id === 'special_offer_package')
+  return Boolean(snapshot && typeof snapshot === 'object' && 'specialOffer' in snapshot && snapshot.specialOffer)
 }
 
 type NormalPricingInput = Omit<Parameters<typeof quoteVehicleRental>[0], 'pickupTime' | 'returnTime'>

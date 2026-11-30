@@ -423,12 +423,10 @@ PC销售交易页已接入过户凭证上传/登记和交付登记：二手车�
 - 小程序预约响应增加 `serviceCode/serviceCatalogVersion/workOrderId/workOrderStatus`；移动管理端工单响应增加服务编码、来源类型和来源编号。旧历史工单只读保留，迁移不改写已冻结金额和主体快照。
 - 验证边界：后端与 PC 类型检查已通过；数据库迁移、四端构建、真实浏览器、微信开发者工具、真机和生产迁移仍需后续验收。
 
-## 2026-09-25 统一接待 V0.3 微信文本探针契约
+## 微信原生客服文本回调
 
-- 微信端帮助页“在线客服”使用原生客服会话入口；测试小程序消息推送选择 JSON 明文，回调 `GET/POST /api/integrations/wechat/customer-message`。
-- 回调 GET 验证签名并回显 `echostr`；POST 只处理 `MsgType=text`，以平台 `MsgId` 唯一入库，映射 `CustomerIdentity(channel=wechat, externalId=OpenID)`，复用开放 `Conversation`。
-- 现有 `POST /api/admin/v1/conversations/{id}/replies` 对真实 `wechat` 来源发送文本；回复消息的 `sendStatus` 为 `pending / sent / failed`。`sent` 表示微信 API 受理，真机收件另行验收。
-- V0.2 的模拟来源维持本地写入语义；微信渠道凭证仅在服务端环境变量中配置。真机闭环未完成，详见 `docs/modules/unified-reception/V0.3-WECHAT-PROBE.md`。
+- 微信公众平台使用已配置渠道账号生成的 `GET/POST /api/integrations/wechat/customer-message/:channelAccountId`，消息格式为 JSON 明文。GET 验签并回显 `echostr`；POST 要求渠道启用，只接收文本消息，按渠道账号和平台 `MsgId` 去重，复用开放的原生会话。
+- 管理端通过 `POST /api/admin/v1/conversations/{id}/replies` 使用该会话绑定渠道的凭据发送原生微信回复。`sendStatus` 可为 `pending / sent / failed`，其中 `sent` 表示微信 API 受理。缺少渠道配置时，小程序公开入口返回 `available: false`。
 
 ## 2026-09-25 统一接待 V0.2 PC 消费契约
 
@@ -2057,7 +2055,7 @@ PC 与微信分别使用 `/api/admin/v1/campsites`、`/api/ops/v1/campsites`。�
 
 PC 和员工端分别使用 `/api/admin/v1/tours` 与 `/api/ops/v1/tours`。订单列表需要 `tour.bookings.view`，退款办理需要 `tour.resources.manage`。`POST /bookings/:orderNo/refunds` 接收 `requestKey`、以元计的 `amount` 和 `reason`，同订单同键重试返回原申请，改金额或原因返回 409。申请按成功支付单累计预占可退额度。`PATCH /refunds/:refundNo/review` 支持 `approve`、`reject`。渠道受理后可用 `POST /refunds/:refundNo/query` 核对，补偿任务按原商户退款单号处理未终结申请。签名回调或渠道查单与原支付编号、退款编号、金额相符后才记成功、出账与追回奖励。余额支付仅凭原支出及退款权、提现权批次快照退回，审核、账务、奖励与余额在同一事务内生效。
 
-客户小程序订单详情与管理端订单列表的 `refunds[]` 返回 `refundNo`、`amount`、`status`、`statusText`、`reason`、`reviewRemark`。状态包括待审核、渠道处理中、已退款、已驳回、失败、待财务核查和历史退款待核对。历史无渠道结算凭证的旧成功状态经迁移标记 `legacy_review`，继续占用额度。公共旅游订单和支付回读限定订单所有人。
+客户小程序订单详情与管理端订单列表的 `refunds[]` 返回 `refundNo`、`amount`、`status`、`statusText`、`reason`、`reviewRemark`。状态包括待审核、渠道处理中、已退款、已驳回、失败、待财务核查。公共旅游订单和支付回读限定订单所有人。
 
 ### 2026-11-26 微信员工用户中心
 
@@ -2110,3 +2108,7 @@ PC 与微信平台资源管理员按原收款记录申请营地退款，提交�
 - PC 与移动按车辆当前所属门店或平台管理身份开无租赁订单关联的成本单。客户按锁定金额确认与付款，门店已付列表和服务进度按车辆当前门店授权。
 - 静态停放交车资料在付款前可改，付款后由交付门店或无门店平台员工验车入场并记实际操作人。入场前取消关闭订单，已付资金全额原路退回。
 - 套餐整价与费用中心保管增值分别冻结。客户用目录版本确认套餐与增值合计；原有历史付款和快照继续按记录金额核对。具体请求见小程序端 API。
+
+## 2026-11-30 特惠订单备注
+
+特惠订单由 `specialOfferId` 或已冻结的特惠计价快照识别。创建订单时，`remarks` 仅保存提交的普通备注，未提交时为空。已有备注原文保持原样。订单 `returnStoreId` 继续表示还车门店。

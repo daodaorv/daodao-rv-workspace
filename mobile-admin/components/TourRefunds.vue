@@ -23,7 +23,7 @@
 import { ref } from 'vue'
 import { request, getSessionAccountId } from '../utils/api.js'
 const props = defineProps({ booking: { type: Object, required: true }, manage: Boolean, campsite: Boolean })
-const refundLabels = { pending: '待审核', processing: '渠道处理中', succeeded: '已退款', failed: '退款失败', rejected: '已驳回', needs_review: '待核对', legacy_review: '历史退款待核对' }
+const refundLabels = { pending: '待审核', processing: '渠道处理中', succeeded: '已退款', failed: '退款失败', rejected: '已驳回', needs_review: '待核对' }
 const emit = defineEmits(['changed'])
 const editing = ref(false), busy = ref(false), error = ref(''), amount = ref(''), reason = ref('')
 let requestKey = ''

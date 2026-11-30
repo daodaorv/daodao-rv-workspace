@@ -299,7 +299,7 @@ function toPaymentSummary(payment?: CampsiteBookingPayment | null) {
   }
 }
 
-const refundStatusLabels: Record<string, string> = { pending: '待审核', rejected: '已驳回', processing: '渠道处理中', succeeded: '已退款', failed: '退款失败', needs_review: '待核对', legacy_review: '历史退款待核对' }
+const refundStatusLabels: Record<string, string> = { pending: '待审核', rejected: '已驳回', processing: '渠道处理中', succeeded: '已退款', failed: '退款失败', needs_review: '待核对' }
 export function campsiteRefundStatusText(status: string) {
   return refundStatusLabels[status] ?? '待核对'
 }
