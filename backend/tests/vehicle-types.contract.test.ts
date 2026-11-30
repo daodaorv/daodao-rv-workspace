@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, expect, it } from 'vitest'
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
+import { staticParkingMonthlyFee } from '../src/lib/static-parking-pricing.js'
 import { VEHICLE_TYPE_OPTIONS } from '../src/lib/vehicle-types.js'
 
 let app: Awaited<ReturnType<typeof createApp>>
@@ -58,7 +59,7 @@ it('filters by the precise type across codes and explicit legacy aliases without
 it('round trips all 7 package types using stable codes', async () => {
   for (const option of VEHICLE_TYPE_OPTIONS) {
     const response = await app.inject({ method: 'POST', url: '/api/admin/v1/hosting/static-parking/plans', headers: { authorization: `Bearer ${token}` }, payload: {
-      name: `${prefix}-${option.value}`, vehicleType: option.value, parkingType: 'outdoor', months: 1, packageFee: 10000, active: true, benefits: []
+      name: `${prefix}-${option.value}`, vehicleType: option.value, parkingType: 'outdoor', months: 1, packageFee: staticParkingMonthlyFee.outdoor, active: true, benefits: []
     } })
     expect(response.statusCode).toBe(200)
     expect(response.json().data.vehicleType).toBe(option.value)

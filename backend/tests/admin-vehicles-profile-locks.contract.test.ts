@@ -9,7 +9,7 @@ let adminToken = ''
 let customerToken = ''
 let agencyPartnerId = ''
 let originalLicensePlate: string | null
-let originalHostingStatus: string
+let originalHostingBinding: Omit<Awaited<ReturnType<typeof prisma.hostingVehicleBinding.findUniqueOrThrow>>, 'unclosedVehicleId'>
 const seededBindingId = 'hosting_binding_customer_vehicle_001'
 const rangeYear = new Date().getUTCFullYear() + 1
 
@@ -138,10 +138,30 @@ async function isVehiclePubliclyAvailableForRange(vehicleId: string) {
   return list.some((item) => item.id === vehicleId)
 }
 
+async function removeHostingBindingForPublicFixture() {
+  // 公开租赁的普通车辆夹具不能保留托管历史，也不能级联清理费用记录。
+  await prisma.hostingVehicleBinding.delete({
+    where: {
+      id: seededBindingId,
+      chargeAuthorizations: { none: {} },
+      costCharges: { none: {} }
+    }
+  })
+}
+
+async function restoreHostingBinding() {
+  await prisma.hostingVehicleBinding.upsert({
+    where: { id: seededBindingId },
+    create: originalHostingBinding,
+    update: { status: originalHostingBinding.status, updatedAt: originalHostingBinding.updatedAt }
+  })
+}
+
 beforeAll(async () => {
   const vehicle = await prisma.vehicle.findUniqueOrThrow({ where: { id: 'vehicle_001' }, select: { licensePlate: true } })
   originalLicensePlate = vehicle.licensePlate
-  originalHostingStatus = (await prisma.hostingVehicleBinding.findUniqueOrThrow({ where: { id: seededBindingId } })).status
+  const { unclosedVehicleId: _generated, ...binding } = await prisma.hostingVehicleBinding.findUniqueOrThrow({ where: { id: seededBindingId } })
+  originalHostingBinding = binding
   app = await createApp()
   await app.ready()
   adminToken = await login('13900000000')
@@ -157,16 +177,17 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   await resetVehicleFixtures(null)
-  // 此组普通车辆/代理商用例不带现行托管合同，单独用例恢复有效绑定后验收来源变更。
+  // 普通车辆档案和代理商用例不使用现行托管合同。
   await prisma.hostingVehicleBinding.update({ where: { id: seededBindingId }, data: { status: 'terminated' } })
 })
 
 afterEach(async () => {
   await resetVehicleFixtures(originalLicensePlate)
+  await restoreHostingBinding()
 })
 
 afterAll(async () => {
-  await prisma.hostingVehicleBinding.update({ where: { id: seededBindingId }, data: { status: originalHostingStatus } })
+  await restoreHostingBinding()
   await prisma.cooperationResourceBinding.deleteMany({ where: { partnerId: agencyPartnerId } })
   await prisma.cooperationPartnerRole.deleteMany({ where: { partnerId: agencyPartnerId } })
   await prisma.cooperationPartner.delete({ where: { id: agencyPartnerId } })
@@ -400,6 +421,7 @@ describe('admin vehicle profile, locks and operation records contract', () => {
   })
 
   it('creates and releases manual unavailable locks that affect public availability', async () => {
+    await removeHostingBindingForPublicFixture()
     expect(await isVehiclePubliclyAvailableForRange('vehicle_001')).toBe(true)
 
     const lockResponse = await app.inject({
@@ -563,6 +585,7 @@ describe('admin vehicle profile, locks and operation records contract', () => {
   })
 
   it('does not leak admin-only vehicle fields to miniprogram public APIs', async () => {
+    await removeHostingBindingForPublicFixture()
     await app.inject({
       method: 'PATCH',
       url: '/api/admin/v1/vehicles/vehicle_001/profile',
