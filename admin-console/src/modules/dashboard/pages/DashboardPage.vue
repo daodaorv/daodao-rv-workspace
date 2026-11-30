@@ -1,16 +1,11 @@
 <template>
   <div class="dashboard">
-    <section class="hero-card">
-      <div class="hero-card__main">
-        <div>
-          <p class="eyebrow">运营工作台</p>
-          <h2>把待办、风险和关键审核放在同一眼就能看见的位置</h2>
-        </div>
-        <p class="summary">
-          当前工作台直接读取真实履约数据，并把资金审核与运营协同入口集中到首页，方便 PC 管理端接住移动端之外的关键管理动作。
-        </p>
-      </div>
+    <header class="dashboard__header">
+      <h2>运营工作台</h2>
+      <el-button type="primary" :loading="loading || ordersLoading" @click="refreshDashboard">刷新</el-button>
+    </header>
 
+    <section class="hero-card" aria-label="运营概览">
       <div class="hero-card__side">
         <article v-for="item in overviewCards" :key="item.title" class="hero-stat">
           <span class="hero-stat__label">{{ item.title }}</span>
@@ -22,6 +17,45 @@
 
     <el-alert v-if="errorMessage" type="error" :closable="false" :title="errorMessage" />
 
+    <section v-if="canViewOrders" class="panel recent-orders">
+      <div class="panel__header">
+        <h3>最近订单</h3>
+        <RouterLink :to="{ name: 'orders' }">查看全部订单</RouterLink>
+      </div>
+      <el-alert v-if="ordersError" type="error" :closable="false" :title="ordersError" />
+      <el-table v-else v-loading="ordersLoading" :data="recentOrders" row-key="id" empty-text="暂无订单数据">
+        <el-table-column prop="orderNo" label="订单号" min-width="170" />
+        <el-table-column label="车辆" min-width="140">
+          <template #default="{ row }">{{ row.vehicleName || row.vehicle?.name || '--' }}</template>
+        </el-table-column>
+        <el-table-column label="客户" min-width="100">
+          <template #default="{ row }">{{ row.contactName || '--' }}</template>
+        </el-table-column>
+        <el-table-column label="取还时间" min-width="170">
+          <template #default="{ row }">
+            <div>{{ formatDateTime(row.pickupTime) }}</div>
+            <div>{{ formatDateTime(row.returnTime) }}</div>
+          </template>
+        </el-table-column>
+        <el-table-column label="金额" align="right" min-width="100">
+          <template #default="{ row }">{{ formatAmount(row.actualAmount) }}</template>
+        </el-table-column>
+        <el-table-column label="状态" min-width="115">
+          <template #default="{ row }">
+            <el-tag
+              round
+              class="rental-status"
+              :data-status="getOrderStatusCode(row)"
+              :type="row.cancellationRequestStatus === 'pending' ? 'warning' : getOrderStatusTagType(row)"
+              :class="{ 'rental-status--cancellation': row.cancellationRequestStatus === 'pending' }"
+            >
+              {{ row.cancellationRequestStatus === 'pending' ? '取消待审核' : getOrderStatusName(row) }}
+            </el-tag>
+          </template>
+        </el-table-column>
+      </el-table>
+    </section>
+
     <section class="dashboard-grid">
       <article class="panel">
         <div class="panel__header">
@@ -29,7 +63,6 @@
             <p class="eyebrow">今日待办</p>
             <h3>关键任务面板</h3>
           </div>
-          <el-button :loading="loading" @click="loadWorkbench">刷新</el-button>
         </div>
 
         <div class="todo-grid">
@@ -119,12 +152,17 @@
 </template>
 
 <script setup lang="ts">
-import { ElAlert, ElButton, ElTag } from 'element-plus'
+import { ElAlert, ElButton, ElTable, ElTableColumn, ElTag } from 'element-plus'
 import { computed, onMounted, ref } from 'vue'
-import { RouterLink } from 'vue-router'
+import { RouterLink, useRouter } from 'vue-router'
 import { fetchAdminWorkbench } from '@/api/fulfillment'
+import { fetchOrders } from '@/api/order'
+import type { OrderRecord } from '@/api/types/orders'
+import { normalizeOrderListPayload } from '@/modules/orders/order-list-page-logic'
+import { formatAmount, formatDateTime, getOrderStatusCode, getOrderStatusName, getOrderStatusTagType } from '@/modules/orders/order-utils'
 import type { FulfillmentTaskRecord } from '@/api/types/fulfillment'
 import { useAuthStore } from '@/stores/auth'
+import { canAccessRoute } from '@/router/permission'
 import {
   createAdminWorkbenchQuickActions,
   createAdminWorkbenchRiskItems,
@@ -136,6 +174,11 @@ import {
 } from '../workbench-page-logic'
 
 const authStore = useAuthStore()
+const router = useRouter()
+const canViewOrders = computed(() => canAccessRoute(router.resolve({ name: 'orders' }), authStore.permissionSet))
+const recentOrders = ref<OrderRecord[]>([])
+const ordersError = ref('')
+const ordersLoading = ref(false)
 const loading = ref(false)
 const errorMessage = ref('')
 const recentTasks = ref<FulfillmentTaskRecord[]>([])
@@ -143,23 +186,23 @@ const summary = ref(createEmptyAdminWorkbenchSummary())
 
 const overviewCards = computed(() => [
   {
-    title: '当前登录人',
-    value: authStore.displayName,
-    description: authStore.profile?.phone || '未读取到管理员账号'
-  },
-  {
     title: '履约总任务',
-    value: String(summary.value.total),
-    description: `待接单 ${summary.value.pending} / 已完成 ${summary.value.completed}`
+    value: summary.value.total,
+    description: `已完成 ${summary.value.completed}`
   },
   {
-    title: '执行中任务',
-    value: String(summary.value.accepted + summary.value.inProgress),
+    title: '待接单任务',
+    value: summary.value.pending,
     description: `待分配 ${summary.value.unassigned}`
   },
   {
+    title: '执行中任务',
+    value: summary.value.accepted + summary.value.inProgress,
+    description: `已接单 ${summary.value.accepted} / 处理中 ${summary.value.inProgress}`
+  },
+  {
     title: '资金待审核',
-    value: String(summary.value.pendingPaymentReviews + summary.value.pendingWalletWithdrawals),
+    value: summary.value.pendingPaymentReviews + summary.value.pendingWalletWithdrawals,
     description: `支付审核 ${summary.value.pendingPaymentReviews} / 提现审核 ${summary.value.pendingWalletWithdrawals}`
   }
 ])
@@ -195,9 +238,26 @@ async function loadWorkbench() {
   }
 }
 
-onMounted(() => {
+async function loadRecentOrders() {
+  if (!canViewOrders.value || ordersLoading.value) return
+
+  ordersLoading.value = true
+  ordersError.value = ''
+  try {
+    recentOrders.value = normalizeOrderListPayload(await fetchOrders({ page: 1, pageSize: 5 }))
+  } catch (error) {
+    ordersError.value = error instanceof Error ? error.message : '最近订单加载失败'
+  } finally {
+    ordersLoading.value = false
+  }
+}
+
+function refreshDashboard() {
   void loadWorkbench()
-})
+  void loadRecentOrders()
+}
+
+onMounted(refreshDashboard)
 </script>
 
 <style scoped>
@@ -206,76 +266,78 @@ onMounted(() => {
   gap: 20px;
 }
 
-.hero-card,
+.dashboard__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.dashboard__header h2 {
+  margin: 0;
+  font-size: var(--dd-pc-title);
+  line-height: var(--dd-leading-title);
+}
+
 .panel,
 .hero-stat,
 .todo-card,
 .shortcut-item,
 .risk-item {
   border: 1px solid var(--dd-line);
-  border-radius: 16px;
-  background: var(--dd-card);
-}
-
-.hero-card {
-  display: grid;
-  grid-template-columns: minmax(0, 1.5fr) minmax(320px, 1fr);
-  gap: 20px;
-  padding: 24px;
-}
-
-.hero-card__main {
-  display: grid;
-  gap: 12px;
-  align-content: start;
+  border-radius: var(--dd-radius);
+  background: var(--dd-surface);
 }
 
 .hero-card__side {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
 }
 
 .hero-stat {
-  padding: 18px;
+  min-width: 0;
+  padding: 16px;
+  box-shadow: var(--dd-shadow-card);
 }
 
 .hero-stat__label,
 .todo-card__title {
   display: block;
   margin-bottom: 10px;
-  color: rgba(22, 33, 47, 0.64);
+  color: var(--dd-text-secondary);
 }
 
 .hero-stat strong,
 .todo-card strong {
   display: block;
-  font-size: 28px;
-  line-height: 1.1;
+  font-size: var(--dd-pc-kpi);
+  line-height: var(--dd-leading-title);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }
 
 .hero-stat p,
 .todo-card p,
 .shortcut-item span,
 .risk-item p,
-.task-row p,
-.summary {
+.task-row p {
   margin: 0;
   line-height: 1.6;
-  color: rgba(22, 33, 47, 0.72);
+  color: var(--dd-text-secondary);
 }
 
 .eyebrow {
   margin: 0 0 8px;
   letter-spacing: 0.16em;
   text-transform: uppercase;
-  font-size: 12px;
-  color: rgba(22, 33, 47, 0.56);
+  font-size: var(--dd-pc-support);
+  color: var(--dd-text-secondary);
 }
 
-.hero-card h2,
 .panel h3 {
   margin: 0;
+  font-size: var(--dd-pc-section);
 }
 
 .dashboard-grid {
@@ -286,7 +348,22 @@ onMounted(() => {
 }
 
 .panel {
-  padding: 24px;
+  min-width: 0;
+  padding: 16px;
+}
+
+.recent-orders {
+  box-shadow: var(--dd-shadow-card);
+}
+
+.recent-orders :deep(.el-table) {
+  --el-table-header-bg-color: var(--dd-teal-50);
+  --el-table-text-color: var(--dd-ink);
+}
+
+.recent-orders :deep(th) {
+  color: var(--dd-text-secondary);
+  font-size: var(--dd-pc-support);
 }
 
 .panel--wide {
@@ -319,13 +396,13 @@ onMounted(() => {
 
 .todo-card--warning,
 .risk-item--warning {
-  border-color: rgba(234, 88, 12, 0.24);
-  background: rgba(255, 247, 237, 0.9);
+  border-color: var(--dd-warning-soft);
+  background: var(--dd-warning-soft);
 }
 
 .todo-card--success {
-  border-color: rgba(22, 163, 74, 0.2);
-  background: rgba(240, 253, 244, 0.9);
+  border-color: var(--dd-success-soft);
+  background: var(--dd-success-soft);
 }
 
 .shortcut-list,
@@ -353,14 +430,10 @@ onMounted(() => {
 }
 
 .empty-state {
-  color: rgba(22, 33, 47, 0.72);
+  color: var(--dd-text-secondary);
 }
 
 @media (max-width: 1200px) {
-  .hero-card {
-    grid-template-columns: 1fr;
-  }
-
   .dashboard-grid {
     grid-template-columns: 1fr;
   }
@@ -371,8 +444,7 @@ onMounted(() => {
 }
 
 @media (max-width: 960px) {
-  .todo-grid,
-  .hero-card__side {
+  .todo-grid {
     grid-template-columns: 1fr;
   }
 
@@ -384,6 +456,11 @@ onMounted(() => {
 
   .task-row__side {
     justify-content: flex-start;
+  }
+}
+@media (max-width: 480px) {
+  .hero-card__side {
+    grid-template-columns: 1fr;
   }
 }
 </style>

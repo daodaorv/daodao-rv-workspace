@@ -1,10 +1,10 @@
 ﻿<template>
   <view class="index-page">
-    <view class="navbar-fixed" :style="{ paddingTop: `${statusBarHeight}px`, background: navbarBackground }">
+    <view class="navbar" :style="{ paddingTop: `${statusBarHeight}px` }">
       <view class="navbar-content">
-        <text class="navbar-title" :style="{ color: navbarColor }">叨叨房车</text>
-        <view class="navbar-actions">
-          <u-icon name="bell" size="24" :color="navbarColor"></u-icon>
+        <image class="navbar-wordmark" src="/static/brand/wordmark-official-transparent.png" mode="aspectFit" aria-label="叨叨房车" />
+        <view class="navbar-actions" :style="{ marginRight: `${menuSpace}px` }">
+          <u-icon name="bell" size="24" color="var(--dd-nav)"></u-icon>
         </view>
       </view>
     </view>
@@ -15,27 +15,29 @@
         keyName="image"
         :autoplay="true"
         :circular="true"
-        height="480"
+        height="380rpx"
         :radius="0"
-        bgColor="#F8F9FC"
+        bgColor="var(--dd-bg)"
         indicator
         indicatorMode="dot"
-        indicatorActiveColor="#FF9F29"
+        indicatorActiveColor="var(--dd-action-primary)"
         indicatorInactiveColor="rgba(255,255,255,0.5)"
         @click="handleBannerClick"
       />
-      <view class="hero-mask"></view>
     </view>
 
     <view class="content-container">
       <view class="floating-form-wrapper">
-          <BookingForm
+        <BookingForm
           ref="bookingFormRef"
           :initial-location="null"
           @search="handleSearch"
           @open-date-picker="handleOpenDatePicker"
-          />
-          <view class="rental-rules-entry" @tap="navigateTo('/pages/business/rental-rules/index')"><text>租车须知</text><u-icon name="arrow-right" size="14" color="#999" /></view>
+        />
+        <view class="rental-rules-entry" @tap="navigateTo('/pages/business/rental-rules/index')">
+          <text>租车须知</text>
+          <u-icon name="arrow-right" size="14" color="var(--dd-link)" />
+        </view>
       </view>
 
       <view class="notice-wrapper">
@@ -51,7 +53,7 @@
             <text class="promo-desc">限时套餐和优惠券</text>
           </view>
           <view class="promo-icon-box">
-            <u-icon name="gift-fill" size="28" color="#FF9F29"></u-icon>
+            <u-icon name="gift-fill" size="28" color="var(--dd-nav)"></u-icon>
           </view>
         </view>
         <view class="promo-card" @tap="navigateTo('/pages/business/membership/index')">
@@ -60,7 +62,7 @@
             <text class="promo-desc">房车出行专属权益</text>
           </view>
           <view class="promo-icon-box">
-            <u-icon name="level" size="28" color="#FFD700"></u-icon>
+            <u-icon name="level" size="28" color="var(--dd-nav)"></u-icon>
           </view>
         </view>
       </view>
@@ -111,7 +113,7 @@
 
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
-import { onPageScroll, onShow } from '@dcloudio/uni-app'
+import { onShow } from '@dcloudio/uni-app'
 import NoticeBanner from '@/components/base/NoticeBanner.vue'
 import BookingForm from '@/components/business/BookingForm.vue'
 import ServiceGrid from '@/components/business/ServiceGrid.vue'
@@ -165,8 +167,7 @@ const fallbackNotices: NoticeItem[] = [
 ]
 
 const statusBarHeight = ref(0)
-const navbarBackground = ref('rgba(255, 255, 255, 0)')
-const navbarColor = ref('#FFFFFF')
+const menuSpace = ref(0)
 
 const banners = ref<BannerItem[]>(fallbackBanners)
 const notices = ref<NoticeItem[]>(fallbackNotices)
@@ -309,42 +310,42 @@ function navigateTo(url: string) {
 onMounted(() => {
   const systemInfo = uni.getSystemInfoSync()
   statusBarHeight.value = systemInfo.statusBarHeight || 0
+  // #ifdef MP-WEIXIN
+  const menu = uni.getMenuButtonBoundingClientRect()
+  if (menu.width && menu.right) {
+    menuSpace.value = menu.width + Math.max(0, systemInfo.windowWidth - menu.right)
+  }
+  // #endif
 })
 
 onShow(() => {
   loadHomeContent()
 })
-
-onPageScroll(({ scrollTop }) => {
-  const threshold = 100
-  if (scrollTop > threshold) {
-    navbarBackground.value = 'rgba(255, 255, 255, 0.98)'
-    navbarColor.value = '#1A1A1A'
-    return
-  }
-
-  const opacity = scrollTop / threshold
-  navbarBackground.value = `rgba(255, 255, 255, ${opacity})`
-  navbarColor.value = opacity > 0.5 ? '#1A1A1A' : '#FFFFFF'
-})
 </script>
 
 <style scoped lang="scss">
-.rental-rules-entry{display:flex;align-items:center;justify-content:space-between;margin:18rpx 24rpx 0;padding:20rpx 24rpx;background:#fff;border-radius:16rpx;color:#4e5969;font-size:28rpx}
+.rental-rules-entry {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 16rpx 0 0;
+  padding: 12rpx 0;
+  color: var(--dd-link);
+  font-size: var(--dd-mini-body);
+}
 .index-page {
   min-height: 100vh;
   background-color: $uni-bg-color;
   padding-bottom: 40rpx;
 }
 
-.navbar-fixed {
-  position: fixed;
+.navbar {
+  position: sticky;
   top: 0;
   left: 0;
   width: 100%;
   z-index: 100;
-  transition: background 0.3s ease;
-  backdrop-filter: blur(5px);
+  background-color: var(--dd-bg);
 }
 
 .navbar-content {
@@ -355,11 +356,9 @@ onPageScroll(({ scrollTop }) => {
   padding: 0 32rpx;
 }
 
-.navbar-title {
-  font-size: 36rpx;
-  font-weight: 800;
-  letter-spacing: 1px;
-  transition: color 0.3s;
+.navbar-wordmark {
+  width: 230rpx;
+  height: 60rpx;
 }
 
 .hero-section {
@@ -368,21 +367,11 @@ onPageScroll(({ scrollTop }) => {
   z-index: 0;
 }
 
-.hero-mask {
-  position: absolute;
-  bottom: 0;
-  left: 0;
-  width: 100%;
-  height: 160rpx;
-  background: linear-gradient(to bottom, rgba(248, 249, 252, 0) 0%, rgba(248, 249, 252, 1) 100%);
-  z-index: 1;
-}
-
 .content-container {
   position: relative;
   z-index: 1;
-  padding: 0 32rpx;
-  margin-top: -120rpx;
+  padding: 0 24rpx;
+  margin-top: -56rpx;
 }
 
 .floating-form-wrapper,
@@ -398,7 +387,8 @@ onPageScroll(({ scrollTop }) => {
 }
 
 .promo-card {
-  background: #ffffff;
+  background: var(--dd-surface);
+  border: 1px solid var(--dd-line);
   border-radius: $uni-radius-lg;
   padding: 24rpx;
   display: flex;
@@ -428,7 +418,7 @@ onPageScroll(({ scrollTop }) => {
 .promo-icon-box {
   width: 64rpx;
   height: 64rpx;
-  background-color: rgba(255, 159, 41, 0.08);
+  background-color: var(--dd-teal-100);
   border-radius: $uni-radius-lg;
   display: flex;
   align-items: center;
@@ -443,7 +433,8 @@ onPageScroll(({ scrollTop }) => {
 }
 
 .section-title {
-  font-size: 36rpx;
+  font-size: var(--dd-mini-title);
+  line-height: var(--dd-leading-title);
   font-weight: 800;
   color: $uni-text-color;
 }
@@ -452,7 +443,7 @@ onPageScroll(({ scrollTop }) => {
   display: flex;
   align-items: center;
   gap: 4rpx;
-  font-size: 24rpx;
+  font-size: var(--dd-mini-support);
   color: $uni-text-color-secondary;
 }
 
@@ -463,7 +454,8 @@ onPageScroll(({ scrollTop }) => {
 }
 
 .content-item {
-  background: #ffffff;
+  background: var(--dd-surface);
+  border: 1px solid var(--dd-line);
   border-radius: $uni-radius-lg;
   overflow: hidden;
   box-shadow: $uni-shadow-card;
@@ -501,7 +493,7 @@ onPageScroll(({ scrollTop }) => {
 }
 
 .content-desc {
-  font-size: 24rpx;
+  font-size: var(--dd-mini-support);
   color: $uni-text-color-secondary;
   line-height: 1.5;
   display: -webkit-box;
@@ -536,6 +528,6 @@ onPageScroll(({ scrollTop }) => {
   align-items: center;
   padding: 80rpx 0;
   color: $uni-text-color-secondary;
-  font-size: 28rpx;
+  font-size: var(--dd-mini-body);
 }
 </style>

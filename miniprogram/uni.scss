@@ -1,31 +1,23 @@
-/**
- * 叨叨房车 - 全局样式变量
- * 基于 "Modern Journey" 设计规范 (2025)
- */
+@import "@/../shared/ui/direction-b-values";
 
-/* 主题色 */
-$uni-color-primary: #FF9F29;
-$uni-color-primary-gradient: linear-gradient(135deg, #FF9F29 0%, #FFB84D 100%);
-$uni-color-secondary: #1A1A1A;
-$uni-color-success: #00B578;
-$uni-color-warning: #FF7D00;
-$uni-color-error: #FF4D4F;
-$uni-color-info: #2196F3;
+/* uni-app 与现有页面使用的编译期主题别名 */
+$uni-color-primary: $dd-orange-600;
+$uni-color-primary-gradient: linear-gradient(135deg, $dd-orange-600, $dd-orange-700);
+$uni-color-secondary: $dd-teal-700;
+$uni-color-success: $dd-success;
+$uni-color-warning: $dd-warning;
+$uni-color-error: $dd-danger;
+$uni-color-info: $dd-teal-600;
 
-/* 背景色 */
-$uni-bg-color: #F8F9FC; // 全局页面背景（冷灰白）
-$uni-bg-color-card: #FFFFFF;
-$uni-bg-color-grey: #F2F3F5; // 输入框/次级按钮背景
-
-/* 文字颜色 */
-$uni-text-color: #1D2129; // 主要信息
-$uni-text-color-secondary: #4E5969; // 次要信息
-$uni-text-color-placeholder: #86909C; // 占位符
-$uni-text-color-inverse: #FFFFFF;
-
-/* 边框颜色 */
-$uni-border-color: #E5E6EB;
-$uni-border-color-light: #F2F3F5;
+$uni-bg-color: $dd-bg;
+$uni-bg-color-card: $dd-surface;
+$uni-bg-color-grey: $dd-line-soft;
+$uni-text-color: $dd-ink;
+$uni-text-color-secondary: $dd-text-secondary;
+$uni-text-color-placeholder: $dd-text-muted;
+$uni-text-color-inverse: $dd-surface;
+$uni-border-color: $dd-line;
+$uni-border-color-light: $dd-line-soft;
 
 /* 间距 (8px grid) */
 $uni-spacing-xs: 8rpx;
@@ -38,83 +30,69 @@ $uni-spacing-xxl: 64rpx;
 /* 圆角 */
 $uni-radius-xs: 8rpx; // 小卡片、标签等专用微圆角
 $uni-radius-sm: 12rpx;
-$uni-radius-base: 16rpx; // 基础圆角（8px，兼容旧代码）
+$uni-radius-base: $dd-radius; // 基础圆角（8px，兼容旧代码）
 $uni-radius-md: 16rpx;
-$uni-radius-lg: 16rpx; // 卡片标准圆角
+$uni-radius-lg: $dd-radius-lg; // 卡片标准圆角
 $uni-radius-circle: 50%;
-$uni-radius-btn: 16rpx; // 标准按钮圆角
+$uni-radius-btn: $dd-radius; // 标准按钮圆角
 
 /* 字体大小 */
 $uni-font-size-xs: 20rpx;
-$uni-font-size-sm: 24rpx;
-$uni-font-size-base: 28rpx;
-$uni-font-size-md: 32rpx;
-$uni-font-size-lg: 36rpx;
+$uni-font-size-sm: $dd-mini-support;
+$uni-font-size-base: $dd-mini-body;
+$uni-font-size-md: $dd-mini-button;
+$uni-font-size-lg: $dd-mini-title;
 $uni-font-size-xl: 40rpx;
 $uni-font-size-xxl: 48rpx;
 
 /* 行高 */
-$uni-line-height-tight: 1.2;
-$uni-line-height-base: 1.5;
+$uni-line-height-tight: $dd-leading-title;
+$uni-line-height-base: $dd-leading-body;
 $uni-line-height-relaxed: 1.8;
 
 /* 阴影 (Diffuse Shadows) */
 $uni-shadow-sm: 0 2rpx 8rpx rgba(0, 0, 0, 0.04);
-$uni-shadow-card: 0 4rpx 16rpx rgba(0, 0, 0, 0.04);
-$uni-shadow-float: 0 8rpx 24rpx rgba(0, 0, 0, 0.08); // 悬浮卡片
-$uni-shadow-glow: 0 12rpx 32rpx rgba(255, 159, 41, 0.15); // 主色光影
+$uni-shadow-card: $dd-shadow-card;
+$uni-shadow-float: $dd-shadow-card;
+$uni-shadow-glow: $dd-shadow-card;
 
-/* ============================================ */
-/* uView Plus 主题变量配置 */
-/* ============================================ */
+/* uView Plus 编译期主题 */
+$u-main-color: $dd-ink;
+$u-content-color: $dd-text-secondary;
+$u-tips-color: $dd-text-muted;
+$u-light-color: #b3b3b3;
+$u-border-color: $dd-line;
+$u-bg-color: $dd-bg;
+$u-disabled-color: #b3b3b3;
 
-/* 导入 uView Plus 主题文件 */
-// 此文件为uView的主题变量，这些变量目前只能通过uni.scss引入才有效，另外由于
-// uni.scss中引入的样式会同时混入到全局样式文件和单独每一个页面的样式中，造成微信程序包太大，
-// 故uni.scss只建议放scss变量名相关样式，其他的样式可以通过main.js或者App.vue引入
+$u-primary: $dd-orange-600;
+$u-primary-dark: $dd-orange-700;
+$u-primary-disabled: $dd-orange-100;
+$u-primary-light: $dd-orange-50;
 
-$u-main-color: #303133;
-$u-content-color: #606266;
-$u-tips-color: #909193;
-$u-light-color: #c0c4cc;
-$u-border-color: #dadbde;
-$u-bg-color: #f3f4f6;
-$u-disabled-color: #c8c9cc;
+$u-warning: $dd-warning;
+$u-warning-dark: $dd-warning;
+$u-warning-disabled: $dd-warning-soft;
+$u-warning-light: $dd-warning-soft;
 
-$u-primary: #3c9cff;
-$u-primary-dark: #398ade;
-$u-primary-disabled: #9acafc;
-$u-primary-light: #ecf5ff;
+$u-success: $dd-success;
+$u-success-dark: $dd-success;
+$u-success-disabled: $dd-success-soft;
+$u-success-light: $dd-success-soft;
 
-$u-warning: #f9ae3d;
-$u-warning-dark: #f1a532;
-$u-warning-disabled: #f9d39b;
-$u-warning-light: #fdf6ec;
+$u-error: $dd-danger;
+$u-error-dark: $dd-danger;
+$u-error-disabled: $dd-danger-soft;
+$u-error-light: $dd-danger-soft;
 
-$u-success: #5ac725;
-$u-success-dark: #53c21d;
-$u-success-disabled: #a9e08f;
-$u-success-light: #f5fff0;
+$u-info: $dd-teal-700;
+$u-info-dark: $dd-teal-800;
+$u-info-disabled: $dd-teal-100;
+$u-info-light: $dd-teal-50;
 
-$u-error: #f56c6c;
-$u-error-dark: #e45656;
-$u-error-disabled: #f7b2b2;
-$u-error-light: #fef0f0;
-
-$u-info: #909399;
-$u-info-dark: #767a82;
-$u-info-disabled: #c4c6c9;
-$u-info-light: #f4f4f5;
-
-// scss混入，为了少写几行#ifndef
 @mixin flex($direction: row) {
 	/* #ifndef APP-NVUE */
 	display: flex;
 	/* #endif */
 	flex-direction: $direction;
 }
-
-
-/* uView Plus 覆盖配置 */
-$u-primary: $uni-color-primary;
-$u-bg-color: $uni-bg-color;

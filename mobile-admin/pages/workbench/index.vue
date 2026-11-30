@@ -1,87 +1,116 @@
 <template>
-  <view class="screen">
-    <view class="title">工作台</view>
-    <view v-if="identity">所属门店：{{ identity.store }}</view>
-    <view v-if="identityError" class="error">{{ identityError }}</view>
-    <button v-if="identityError" size="mini" @tap="loadIdentity">重新读取门店</button>
-    <view v-if="error" class="error">{{ error }}</view>
-    <button v-if="error" size="mini" @tap="load">重试</button>
-    <view v-if="summary" class="card">
-      <view>待办理 {{ summary.pending }}</view>
-      <view>办理中 {{ summary.inProgress }}</view>
+  <view class="screen direction-b-screen workbench-screen">
+    <view class="workbench-heading">
+      <image class="workbench-wordmark" src="/static/brand/wordmark-official-transparent.png" mode="aspectFit" aria-label="叨叨房车" />
+      <view v-if="identity" class="store-name">{{ identity.store }}</view>
     </view>
-    <picker :range="nodeOptions" range-key="label" :value="nodeIndex" @change="selectNode"><view>待办节点：{{ nodeOptions[nodeIndex].label }}</view></picker>
-    <view v-if="loading && !page">正在读取待办</view>
-    <view v-for="group in groups" :key="group.code" class="card">
-      <view>{{ group.label }}</view>
-      <view v-if="page && page >= totalPages && !group.tasks.length">暂无待办</view>
-      <button v-for="task in group.tasks" :key="task.id" size="mini" @tap="openTask(task)">
-        <view>{{ task.orderNo || task.taskNo }} · {{ task.vehicleName || '车辆待确认' }}</view>
-        <view v-if="task.taskType !== 'incident_followup'">{{ appointmentLabel(task) }}</view>
+    <view v-if="identityError" class="error">{{ identityError }}</view>
+    <button v-if="identityError" class="action" @tap="loadIdentity">重新读取门店</button>
+    <view v-if="error" class="error">{{ error }}</view>
+    <button v-if="error" class="action" @tap="load">重试</button>
+
+    <view v-if="summary" class="metrics">
+      <view class="card metric">
+        <view>待办理</view>
+        <text class="metric-count">{{ summary.pending }}</text>
+      </view>
+      <view class="card metric">
+        <view>办理中</view>
+        <text class="metric-count">{{ summary.inProgress }}</text>
+      </view>
+    </view>
+    <view class="node-filter" aria-label="待办节点">
+      <button
+        v-for="(node, index) in nodeOptions"
+        :key="node.code"
+        class="action"
+        :class="{ 'node-active': index === nodeIndex }"
+        :aria-pressed="index === nodeIndex"
+        @tap="selectNode(index)"
+      >{{ node.label }}</button>
+    </view>
+    <view v-if="loading && !page" class="support">正在读取待办</view>
+    <view v-for="group in groups" :key="group.code" class="task-group">
+      <view class="section-title">{{ group.label }}</view>
+      <view v-if="page && page >= totalPages && !group.tasks.length" class="support">暂无待办</view>
+      <button v-for="task in group.tasks" :key="task.id" class="card action task-card" @tap="openTask(task)">
+        <text class="status-pill">{{ group.label }}</text>
+        <text class="task-order">{{ task.orderNo || task.taskNo }}</text>
+        <text>{{ task.vehicleName || '车辆待确认' }}</text>
+        <text v-if="task.taskType !== 'incident_followup'" class="support">{{ appointmentLabel(task) }}</text>
       </button>
     </view>
     <view v-if="taskError" class="error">{{ taskError }}</view>
-    <button v-if="taskError" size="mini" :disabled="loading" @tap="loadTasks(failedPage)">重试待办</button>
-    <button v-else-if="page < totalPages" :disabled="loading" @tap="loadTasks(page + 1)">加载更多待办</button>
-    <button id="handoff-notifications" size="mini" @tap="openNotifications">查看全部交接通知</button>
-    <view v-for="notice in notifications" :key="notice.id" class="card">
-      <view>{{ notice.title }}</view>
-      <view>{{ notice.content }}</view>
-      <button v-if="notice.metadata?.orderId" size="mini" @tap="openOrder(notice.metadata.orderId)">查看订单</button>
-    </view>
+    <button v-if="taskError" class="action" :disabled="loading" @tap="loadTasks(failedPage)">重试待办</button>
+    <button v-else-if="page < totalPages" class="action" :disabled="loading" @tap="loadTasks(page + 1)">加载更多待办</button>
+
     <view class="card">
-      <view>业务办理</view>
-    <button v-if="(identity?.hasStore || identity?.isPlatform) && identity.permissions.includes('orders.aftersale.view')" size="mini" @tap="openAftersaleLedger">售后费用与应付</button>
-    <button v-if="identity?.isPlatformStaff && identity.permissions.includes('orders.aftersale.reconciliation.export')" size="mini" @tap="openAftersaleExport">售后费用对账</button>
-    <button v-if="identity?.hasStore && identity.permissions.includes('orders.aftersale.view')" size="mini" @tap="openAftersale">订单售后</button>
-    <button v-if="identity?.permissions.includes('value-fees.view')" size="mini" @tap="openValueFees">增值费用中心</button>
-    <button v-if="identity?.permissions.includes('vehicles.manage')" size="mini" @tap="openVehicles">车辆档案</button>
-    <button v-if="identity?.permissions.includes('vehicles.manage')" size="mini" @tap="openCalendar">车辆使用日历</button>
-    <button v-if="identity?.permissions.includes('vehicles.manage')" size="mini" @tap="openVehicleTypes">车型库</button>
-    <button v-if="identity?.permissions.includes('vehicles.manage')" size="mini" @tap="openBrands">品牌库</button>
-    <button v-if="identity?.isPlatform && identity.permissions.includes('vehicles.manage')" size="mini" @tap="openPricing">车辆价格策略</button>
-    <button v-if="identity?.permissions.includes('content.rental_rules')" size="mini" @tap="openRentalRules">租车须知</button>
-    <button v-if="identity?.isPlatform && identity.permissions.includes('content.page_decoration.manage')" size="mini" @tap="openDecoration">页面装修</button>
-    <button v-if="identity?.isPlatform && identity.permissions.includes('content.help_articles.manage')" size="mini" @tap="openHelp">帮助中心管理</button>
-    <button v-if="identity?.permissions.includes('finance.hosting_cost.collect')" size="mini" @tap="openHostingCosts">托管成本收款</button>
-    <button v-if="identity?.isPlatformStaff && identity.permissions.includes('finance.view')" size="mini" @tap="openFinanceCenter">财务中心</button>
-    <button v-if="identity?.isPlatformStaff && ['finance.view','payment.review','wallet.withdrawals.view'].some(code => identity.permissions.includes(code))" size="mini" @tap="openFinanceOperations">充值运营与资金审核</button>
-    <button v-if="identity?.isPlatformStaff && identity.permissions.includes('finance.reconciliation.export')" size="mini" @tap="openReconciliation">对账与结算</button>
-    <button v-if="identity?.isPlatform && identity.permissions.includes('community.operations.manage')" size="mini" @tap="openCommunityOperations">社区运营</button>
-    <button v-if="canModerate" size="mini" @tap="openModeration">内容审核</button>
-    <button v-if="identity?.isPlatform && identity.permissions.includes('system.settings.manage')" size="mini" @tap="openSystemSettings">系统配置</button>
-    <button v-if="identity?.isPlatform && identity.permissions.includes('system.settings.manage')" size="mini" @tap="openContractOffice">合同与协议中心</button>
-    <button v-if="identity?.isPlatform && identity.permissions.includes('system.audit.view')" size="mini" @tap="openAuditLogs">审计日志</button>
-    <button v-if="identity?.permissions.includes('stores.view')" size="mini" @tap="openStores">城市门店</button>
-    <button size="mini" @tap="openServiceWorkOrders">整备维修工单</button>
-    <button v-if="identity?.permissions.includes('fulfillment.dispatch') && (identity.hasStore || identity.isPlatform)" size="mini" @tap="openServiceDispatch">服务工单调度</button>
-    <button size="mini" @tap="openMallTasks">商城现场任务</button>
-    <button v-if="identity?.permissions.includes('mall.leads.manage')" size="mini" @tap="openSalesLeads">商城销售线索</button>
-    <button v-if="identity?.permissions.includes('mall.appointments.manage')" size="mini" @tap="openMallAppointments">商城预约管理</button>
-    <button v-if="identity?.permissions.includes('mall.listings.view')" size="mini" @tap="openMallListings">商城车源管理</button>
-    <button v-if="identity?.isPlatform && identity.permissions.includes('mall.consignments.view')" size="mini" @tap="openConsignments">商城寄售与结算</button>
-    <button v-if="identity?.isPlatform && identity.permissions.includes('finance.view')" size="mini" @tap="openMallSales">商城销售交易</button>
-    <button size="mini" @tap="openHostingVerification">自有车托管核验</button>
-    <button v-if="identity?.isPlatform && identity.permissions.includes('hosting.purchase.review')" size="mini" @tap="openHostingPurchase">托管购车审核</button>
-    <button v-if="identity?.isPlatform && identity.permissions.includes('hosting.owner_car.review')" size="mini" @tap="openOwnerCarReview">自有车托管审核</button>
-    <button v-if="identity?.isPlatform && identity.permissions.includes('hosting.operations.manage')" size="mini" @tap="openParkingManagement">静态停放管理</button>
-    <button v-if="identity?.permissions.includes('hosting.cost.manage') || (identity?.isPlatform && identity.permissions.includes('hosting.operations.manage'))" size="mini" @tap="openHostingOperations">托管运营台账</button>
-    <button size="mini" @tap="openStaticParking">静态停放托管</button>
-    <button size="mini" @tap="openEnterpriseOrders">企业租赁履约</button>
-    <button v-if="identity?.isPlatform && identity.permissions.includes('enterprise.bookings.manage')" size="mini" @tap="openEnterpriseBookings">企业需求管理</button>
-    <button v-if="identity?.isPlatform && identity.permissions.includes('enterprise.bookings.manage')" size="mini" @tap="openEnterprisePlatformOrders">企业主订单</button>
-    <button v-if="identity?.permissions.includes('content.page_decoration.manage')" size="mini" @tap="openMedia">媒体资源中心</button>
-    <button v-if="identity?.permissions.includes('campsite.bookings.view') || (identity?.isPlatform && identity.permissions.includes('campsite.resources.manage'))" size="mini" @tap="openCampsites">营地管理</button>
-    <button v-if="identity?.isPlatform && identity.permissions.includes('notifications.manage')" size="mini" @tap="openMessageCenter">通知中心</button>
-    <button v-if="identity?.isPlatform && identity.permissions.includes('content.customer_service.manage')" size="mini" @tap="openReception">统一接待</button>
-    <button v-if="identity?.isPlatform && identity.permissions.includes('content.reception_channels.view')" size="mini" @tap="openChannels">接待渠道设置</button>
-    <button v-if="identity?.isPlatform && (identity.permissions.includes('system.accounts.manage') || identity.permissions.includes('system.roles.manage'))" size="mini" @tap="openSystemIdentity">账号与角色</button>
-    <button v-if="identity?.isPlatform && identity.permissions.includes('marketing.share_invite.manage')" size="mini" @tap="openShare">分享推广</button>
-    <button v-if="identity?.isPlatform && identity.permissions.includes('special-offer.products.manage')" size="mini" @tap="openSpecialOffers">特惠租赁产品</button>
-    <button v-if="identity?.isPlatform && identity.permissions.includes('coupon.templates.view')" size="mini" @tap="openCoupons">优惠券中心</button>
-    <button v-if="identity?.isPlatform && identity.permissions.some(code => ['tour.resources.manage', 'tour.bookings.view'].includes(code))" size="mini" @tap="openTours">旅游管理</button>
-    <button v-if="identity?.isPlatform && identity.permissions.includes('membership.view')" size="mini" @tap="openMembership">会员套餐与权益</button>
-    <button v-if="identity?.isPlatform && identity.permissions.includes('users.manage')" size="mini" @tap="openUsers">用户中心</button>
+      <view class="section-title">常用功能</view>
+      <view class="quick-grid">
+        <button v-if="identity?.hasStore && identity.permissions.includes('orders.aftersale.view')" class="action" @tap="openAftersale">订单售后</button>
+        <button v-if="identity?.permissions.includes('value-fees.view')" class="action" @tap="openValueFees">增值费用中心</button>
+        <button v-if="identity?.permissions.includes('vehicles.manage')" class="action" @tap="openVehicles">车辆档案</button>
+        <button v-if="identity?.permissions.includes('vehicles.manage')" class="action" @tap="openCalendar">车辆使用日历</button>
+        <button class="action" @tap="openServiceWorkOrders">整备维修工单</button>
+        <button class="action" @tap="openMallTasks">商城现场任务</button>
+        <button id="handoff-notifications" class="action" @tap="openNotifications">交接通知</button>
+        <button class="action" :aria-expanded="showAllFunctions" @tap="showAllFunctions = !showAllFunctions">{{ showAllFunctions ? '收起功能' : '全部功能' }}</button>
+      </view>
+      <view v-if="showAllFunctions" class="all-functions">
+        <view class="section-title">全部功能</view>
+        <view class="quick-grid">
+          <button v-if="(identity?.hasStore || identity?.isPlatform) && identity.permissions.includes('orders.aftersale.view')" class="action" @tap="openAftersaleLedger">售后费用与应付</button>
+          <button v-if="identity?.isPlatformStaff && identity.permissions.includes('orders.aftersale.reconciliation.export')" class="action" @tap="openAftersaleExport">售后费用对账</button>
+          <button v-if="identity?.permissions.includes('vehicles.manage')" class="action" @tap="openVehicleTypes">车型库</button>
+          <button v-if="identity?.permissions.includes('vehicles.manage')" class="action" @tap="openBrands">品牌库</button>
+          <button v-if="identity?.isPlatform && identity.permissions.includes('vehicles.manage')" class="action" @tap="openPricing">车辆价格策略</button>
+          <button v-if="identity?.permissions.includes('content.rental_rules')" class="action" @tap="openRentalRules">租车须知</button>
+          <button v-if="identity?.isPlatform && identity.permissions.includes('content.page_decoration.manage')" class="action" @tap="openDecoration">页面装修</button>
+          <button v-if="identity?.isPlatform && identity.permissions.includes('content.help_articles.manage')" class="action" @tap="openHelp">帮助中心管理</button>
+          <button v-if="identity?.permissions.includes('finance.hosting_cost.collect')" class="action" @tap="openHostingCosts">托管成本收款</button>
+          <button v-if="identity?.isPlatformStaff && identity.permissions.includes('finance.view')" class="action" @tap="openFinanceCenter">财务中心</button>
+          <button v-if="identity?.isPlatformStaff && ['finance.view','payment.review','wallet.withdrawals.view'].some(code => identity.permissions.includes(code))" class="action" @tap="openFinanceOperations">充值运营与资金审核</button>
+          <button v-if="identity?.isPlatformStaff && identity.permissions.includes('finance.reconciliation.export')" class="action" @tap="openReconciliation">对账与结算</button>
+          <button v-if="identity?.isPlatform && identity.permissions.includes('community.operations.manage')" class="action" @tap="openCommunityOperations">社区运营</button>
+          <button v-if="canModerate" class="action" @tap="openModeration">内容审核</button>
+          <button v-if="identity?.isPlatform && identity.permissions.includes('system.settings.manage')" class="action" @tap="openSystemSettings">系统配置</button>
+          <button v-if="identity?.isPlatform && identity.permissions.includes('system.settings.manage')" class="action" @tap="openContractOffice">合同与协议中心</button>
+          <button v-if="identity?.isPlatform && identity.permissions.includes('system.audit.view')" class="action" @tap="openAuditLogs">审计日志</button>
+          <button v-if="identity?.permissions.includes('stores.view')" class="action" @tap="openStores">城市门店</button>
+          <button v-if="identity?.permissions.includes('fulfillment.dispatch') && (identity.hasStore || identity.isPlatform)" class="action" @tap="openServiceDispatch">服务工单调度</button>
+          <button v-if="identity?.permissions.includes('mall.leads.manage')" class="action" @tap="openSalesLeads">商城销售线索</button>
+          <button v-if="identity?.permissions.includes('mall.appointments.manage')" class="action" @tap="openMallAppointments">商城预约管理</button>
+          <button v-if="identity?.permissions.includes('mall.listings.view')" class="action" @tap="openMallListings">商城车源管理</button>
+          <button v-if="identity?.isPlatform && identity.permissions.includes('mall.consignments.view')" class="action" @tap="openConsignments">商城寄售与结算</button>
+          <button v-if="identity?.isPlatform && identity.permissions.includes('finance.view')" class="action" @tap="openMallSales">商城销售交易</button>
+          <button class="action" @tap="openHostingVerification">自有车托管核验</button>
+          <button v-if="identity?.isPlatform && identity.permissions.includes('hosting.purchase.review')" class="action" @tap="openHostingPurchase">托管购车审核</button>
+          <button v-if="identity?.isPlatform && identity.permissions.includes('hosting.owner_car.review')" class="action" @tap="openOwnerCarReview">自有车托管审核</button>
+          <button v-if="identity?.isPlatform && identity.permissions.includes('hosting.operations.manage')" class="action" @tap="openParkingManagement">静态停放管理</button>
+          <button v-if="identity?.permissions.includes('hosting.cost.manage') || (identity?.isPlatform && identity.permissions.includes('hosting.operations.manage'))" class="action" @tap="openHostingOperations">托管运营台账</button>
+          <button class="action" @tap="openStaticParking">静态停放托管</button>
+          <button class="action" @tap="openEnterpriseOrders">企业租赁履约</button>
+          <button v-if="identity?.isPlatform && identity.permissions.includes('enterprise.bookings.manage')" class="action" @tap="openEnterpriseBookings">企业需求管理</button>
+          <button v-if="identity?.isPlatform && identity.permissions.includes('enterprise.bookings.manage')" class="action" @tap="openEnterprisePlatformOrders">企业主订单</button>
+          <button v-if="identity?.permissions.includes('content.page_decoration.manage')" class="action" @tap="openMedia">媒体资源中心</button>
+          <button v-if="identity?.permissions.includes('campsite.bookings.view') || (identity?.isPlatform && identity.permissions.includes('campsite.resources.manage'))" class="action" @tap="openCampsites">营地管理</button>
+          <button v-if="identity?.isPlatform && identity.permissions.includes('notifications.manage')" class="action" @tap="openMessageCenter">通知中心</button>
+          <button v-if="identity?.isPlatform && identity.permissions.includes('content.customer_service.manage')" class="action" @tap="openReception">统一接待</button>
+          <button v-if="identity?.isPlatform && identity.permissions.includes('content.reception_channels.view')" class="action" @tap="openChannels">接待渠道设置</button>
+          <button v-if="identity?.isPlatform && (identity.permissions.includes('system.accounts.manage') || identity.permissions.includes('system.roles.manage'))" class="action" @tap="openSystemIdentity">账号与角色</button>
+          <button v-if="identity?.isPlatform && identity.permissions.includes('marketing.share_invite.manage')" class="action" @tap="openShare">分享推广</button>
+          <button v-if="identity?.isPlatform && identity.permissions.includes('special-offer.products.manage')" class="action" @tap="openSpecialOffers">特惠租赁产品</button>
+          <button v-if="identity?.isPlatform && identity.permissions.includes('coupon.templates.view')" class="action" @tap="openCoupons">优惠券中心</button>
+          <button v-if="identity?.isPlatform && identity.permissions.some(code => ['tour.resources.manage', 'tour.bookings.view'].includes(code))" class="action" @tap="openTours">旅游管理</button>
+          <button v-if="identity?.isPlatform && identity.permissions.includes('membership.view')" class="action" @tap="openMembership">会员套餐与权益</button>
+          <button v-if="identity?.isPlatform && identity.permissions.includes('users.manage')" class="action" @tap="openUsers">用户中心</button>
+        </view>
+      </view>
+    </view>
+    <view v-for="notice in notifications" :key="notice.id" class="card">
+      <view class="section-title">{{ notice.title }}</view>
+      <view>{{ notice.content }}</view>
+      <button v-if="notice.metadata?.orderId" class="action notice-action" @tap="openOrder(notice.metadata.orderId)">查看订单</button>
     </view>
   </view>
 </template>
@@ -109,6 +138,7 @@ let summaryRequestVersion = 0
 let displayedAccount = ''
 const refreshedAt = ref(Date.now())
 const nodeIndex = ref(0)
+const showAllFunctions = ref(false)
 const nodeOptions = [
   { code: '', label: '全部' },
   { code: 'pickup', label: '交车' },
@@ -118,8 +148,9 @@ const nodeOptions = [
 const groups = computed(() => nodeOptions.filter((node, index) => index && (!nodeIndex.value || index === nodeIndex.value))
   .map(group => ({ ...group, tasks: tasks.value.filter(task => task.taskType === group.code && task.orderId) })))
 
-function selectNode(event) {
-  nodeIndex.value = Number(event.detail.value)
+function selectNode(index) {
+  if (nodeIndex.value === index) return
+  nodeIndex.value = index
   tasks.value = []
   page.value = 0
   totalPages.value = 0
@@ -279,6 +310,7 @@ function refresh() {
     page.value = 0
     totalPages.value = 0
     nodeIndex.value = 0
+    showAllFunctions.value = false
     error.value = ''
     taskError.value = ''
     loading.value = false
@@ -289,3 +321,66 @@ function refresh() {
 
 onShow(refresh)
 </script>
+
+<style scoped>
+.workbench-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12rpx;
+  margin-bottom: 24rpx;
+}
+.workbench-wordmark { width: 264rpx; height: 68rpx; }
+.store-name { color: var(--dd-nav); font-weight: 600; }
+.metrics, .node-filter, .quick-grid {
+  display: grid;
+  gap: 12rpx;
+}
+.metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.metric { text-align: center; color: var(--dd-nav); }
+.metric-count {
+  display: block;
+  color: var(--dd-ink);
+  font-size: var(--dd-mobile-kpi);
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  line-height: var(--dd-leading-title);
+}
+.node-filter {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin-bottom: 24rpx;
+}
+.node-filter .action, .quick-grid .action {
+  padding-inline: 8rpx;
+  font-size: var(--dd-mobile-body);
+}
+.node-filter .node-active {
+  color: var(--dd-teal-800);
+  background: var(--dd-teal-100);
+  border-color: var(--dd-teal-600);
+  font-weight: 700;
+}
+.task-group { margin-bottom: 24rpx; }
+.task-group .task-card {
+  width: 100%;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8rpx;
+  margin-bottom: 12rpx;
+  padding: 24rpx;
+  text-align: left;
+  color: var(--dd-ink);
+  font-size: var(--dd-mobile-body);
+}
+.task-order { color: var(--dd-nav); font-weight: 700; overflow-wrap: anywhere; }
+.quick-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.quick-grid .action { min-height: 100rpx; }
+.all-functions {
+  margin-top: 24rpx;
+  padding-top: 24rpx;
+  border-top: 1px solid var(--dd-line);
+}
+.all-functions .quick-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.workbench-screen > .action, .notice-action { margin-top: 12rpx; margin-bottom: 24rpx; }
+</style>

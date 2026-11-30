@@ -1,3 +1,11 @@
+## v2026.11.30-ui-direction-b · 2026-11-30
+
+- 叨叨房车三端共用方向 B 主题与注册字标。小程序调整首页、选车、确认订单，保留门店、租期与找房车入口，金额沿用实际报价。PC 调整工作台、订单列表及订单详情中的取车交付表单。
+- 文档更新本 CHANGELOG 和 `docs/modules/mobile-admin/CHANGELOG.md`。共享变量位于 `shared/ui/direction-b.css`。
+- 验证：根目录 lint、typecheck 和 PC 构建均通过，PC 定向单测 130 项、小程序定向单测 34 项通过，Sass 变量同步及官方字标逐字节比对通过。小程序需在 HBuilderX 中人工编译验证。
+- 兼容与回滚：沿用现有接口、字段与数据库结构，无迁移。代码回滚点为 `11daa804c6cea7b0b6b6e3bed655b5b305a02e9a`。
+
+
 ## v2026.11.30-remove-legacy-compat · 2026-11-30
 
 - 文档：`docs/contract-sync.md`、`miniprogram/docs/小程序端API.md`。

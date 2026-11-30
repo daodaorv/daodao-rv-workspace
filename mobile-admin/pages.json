@@ -14,8 +14,9 @@
         "text": "我的"
       }
     ],
-    "selectedColor": "#12633d",
-    "color": "#52635b"
+    "selectedColor": "#FF8A1F",
+    "color": "#5C5C5C",
+    "backgroundColor": "#FFFFFF"
   },
   "pages": [
     {
@@ -26,13 +27,17 @@
     },
     {
       "style": {
-        "navigationBarTitleText": "工作台"
+        "navigationBarTitleText": "工作台",
+        "navigationBarBackgroundColor": "#055E6B",
+        "navigationBarTextStyle": "white"
       },
       "path": "pages/workbench/index"
     },
     {
       "style": {
-        "navigationBarTitleText": "订单"
+        "navigationBarTitleText": "订单",
+        "navigationBarBackgroundColor": "#055E6B",
+        "navigationBarTextStyle": "white"
       },
       "path": "pages/orders/index"
     },
@@ -89,7 +94,9 @@
     {
       "path": "pages/orders/handoff",
       "style": {
-        "navigationBarTitleText": "车辆交接"
+        "navigationBarTitleText": "车辆交接",
+        "navigationBarBackgroundColor": "#055E6B",
+        "navigationBarTextStyle": "white"
       }
     },
     {

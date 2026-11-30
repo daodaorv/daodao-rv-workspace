@@ -1,9 +1,21 @@
 <template>
   <el-button @click="open">统一验收资料</el-button>
-  <el-dialog v-model="visible" class="acceptance-editor-dialog" append-to-body top="5vh" title="订单节点验收资料" width="min(760px, 94vw)" :close-on-click-modal="false">
+  <el-dialog
+    v-model="visible"
+    class="acceptance-editor-dialog"
+    :class="{ 'pickup-acceptance-dialog': $slots['pickup-summary'] }"
+    append-to-body
+    top="5vh"
+    :title="$slots['pickup-summary'] ? '取车交付验收资料' : '订单节点验收资料'"
+    :width="$slots['pickup-summary'] ? 'min(1040px, 94vw)' : 'min(760px, 94vw)'"
+    :close-on-click-modal="false"
+  >
     <el-alert v-if="error" :title="error" type="error" :closable="false" />
     <p v-if="loading">正在加载订单节点资料…</p>
     <template v-if="payload && content">
+      <aside v-if="$slots['pickup-summary']" class="pickup-acceptance-summary-card">
+        <slot name="pickup-summary" />
+      </aside>
       <p>{{ payload.taskNo }} · {{ actionLabels[payload.action] || '车辆交接' }} · 资料版本 {{ version }}</p>
       <el-alert title="保存草稿不完成订单；冻结资料后双方签字，系统自动推进对应订单节点。打印不是必经步骤。" type="info" :closable="false" />
       <el-form label-position="top" :disabled="!payload.editable || saving">
@@ -173,4 +185,57 @@ async function save() {
 <style scoped>
 .acceptance-fields { display: grid; grid-template-columns: repeat(auto-fit,minmax(180px,1fr)); gap: 12px; }
 :global(.acceptance-editor-dialog .el-dialog__body) { max-height: 78vh; overflow-y: auto; }
+
+:global(.pickup-acceptance-dialog .el-dialog__body) {
+  display: grid;
+  grid-template-columns: minmax(210px, 0.75fr) minmax(0, 1.7fr);
+  align-items: start;
+  gap: 12px 16px;
+}
+
+:global(.pickup-acceptance-dialog .el-dialog__body > *) {
+  grid-column: 2;
+  min-width: 0;
+  margin: 0;
+}
+
+:global(.pickup-acceptance-dialog .el-dialog__body > .pickup-acceptance-summary-card) {
+  grid-column: 1;
+  grid-row: 1 / span 3;
+}
+
+.pickup-acceptance-summary-card,
+:global(.pickup-acceptance-dialog .el-dialog__body > .el-form) {
+  padding: 16px;
+  border: 1px solid var(--dd-line);
+  border-radius: var(--dd-radius);
+  background: var(--dd-surface);
+  box-shadow: var(--dd-shadow-card);
+}
+
+.pickup-acceptance-summary-card :deep(h3) {
+  margin: 0;
+  color: var(--dd-nav);
+  font-size: var(--dd-pc-section);
+}
+
+:global(.pickup-acceptance-dialog .el-form-item__content) {
+  gap: 8px;
+}
+
+:global(.pickup-acceptance-dialog .el-dialog__body > .el-button) {
+  justify-self: start;
+}
+
+@media (max-width: 760px) {
+  :global(.pickup-acceptance-dialog .el-dialog__body) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  :global(.pickup-acceptance-dialog .el-dialog__body > *),
+  :global(.pickup-acceptance-dialog .el-dialog__body > .pickup-acceptance-summary-card) {
+    grid-column: 1;
+    grid-row: auto;
+  }
+}
 </style>

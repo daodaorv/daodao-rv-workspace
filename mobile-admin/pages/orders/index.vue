@@ -1,30 +1,65 @@
 <template>
-  <view class="screen">
+  <view class="screen direction-b-screen order-screen">
+    <image class="direction-b-wordmark" src="/static/brand/wordmark-official-transparent.png" mode="aspectFit" aria-label="叨叨房车" />
     <view class="title">订单</view>
-    <view class="card">
-      <input v-model="keyword" maxlength="80" placeholder="订单号、车牌或手机号后四位" confirm-type="search" @confirm="search" />
-      <picker :range="sourceOptions" range-key="name" :value="sourceIndex" @change="sourceIndex = Number($event.detail.value)"><view>订单来源：{{ sourceOptions[sourceIndex].name }}</view></picker>
-      <picker :range="statusOptions" range-key="name" :value="statusIndex" @change="statusIndex = Number($event.detail.value)"><view>订单状态：{{ statusOptions[statusIndex].name }}</view></picker>
-      <picker :range="roleOptions" range-key="name" :value="roleIndex" @change="roleIndex = Number($event.detail.value)">
-        <view>本店职责：{{ roleOptions[roleIndex].name }}</view>
-      </picker>
-      <picker mode="date" :value="pickupDate" @change="pickupDate = $event.detail.value"><view>取车日期：{{ pickupDate || '不限' }}</view></picker>
-      <picker mode="date" :value="returnDate" @change="returnDate = $event.detail.value"><view>还车日期：{{ returnDate || '不限' }}</view></picker>
-      <button id="search-orders" size="mini" :disabled="loading" @tap="search">查询</button>
-      <button size="mini" :disabled="loading" @tap="reset">清除条件</button>
+    <view class="card order-filters">
+      <view class="filter-field">
+        <text>搜索订单</text>
+        <input v-model="keyword" class="filter-control" maxlength="80" placeholder="订单号、车牌或手机号后四位" confirm-type="search" @confirm="search" />
+      </view>
+      <view class="filter-grid">
+        <view class="filter-field">
+          <text>订单来源</text>
+          <picker :range="sourceOptions" range-key="name" :value="sourceIndex" @change="sourceIndex = Number($event.detail.value)">
+            <view class="filter-control">{{ sourceOptions[sourceIndex].name }} ▾</view>
+          </picker>
+        </view>
+        <view class="filter-field">
+          <text>订单状态</text>
+          <picker :range="statusOptions" range-key="name" :value="statusIndex" @change="statusIndex = Number($event.detail.value)">
+            <view class="filter-control">{{ statusOptions[statusIndex].name }} ▾</view>
+          </picker>
+        </view>
+        <view class="filter-field">
+          <text>本店职责</text>
+          <picker :range="roleOptions" range-key="name" :value="roleIndex" @change="roleIndex = Number($event.detail.value)">
+            <view class="filter-control">{{ roleOptions[roleIndex].name }} ▾</view>
+          </picker>
+        </view>
+        <view class="filter-field">
+          <text>取车日期</text>
+          <picker mode="date" :value="pickupDate" @change="pickupDate = $event.detail.value">
+            <view class="filter-control">{{ pickupDate || '不限' }} ▾</view>
+          </picker>
+        </view>
+        <view class="filter-field">
+          <text>还车日期</text>
+          <picker mode="date" :value="returnDate" @change="returnDate = $event.detail.value">
+            <view class="filter-control">{{ returnDate || '不限' }} ▾</view>
+          </picker>
+        </view>
+      </view>
+      <view class="filter-actions">
+        <button id="search-orders" class="action action-primary" :disabled="loading" @tap="search">查询</button>
+        <button class="action" :disabled="loading" @tap="reset">清除条件</button>
+      </view>
     </view>
     <view v-if="error" class="error">{{ error }}</view>
-    <button v-if="error" size="mini" @tap="load(failedPage)">重试</button>
-    <view v-else-if="!loading && !orders.length">暂无本店订单</view>
-    <view v-for="order in orders" :key="order.id" class="card" @tap="openOrder(order.id)">
-      <view>{{ order.orderNo }} · {{ order.vehicleName }} · {{ order.licensePlate || "车牌待登记" }}</view>
-      <view>订单状态：{{ rentalLifecycleLabels[order.status] || '状态待核查' }}</view>
-      <view>本店职责：{{ roles[order.storeRole] || '待确认' }}</view>
-      <view v-for="handoff in order.handoffs" :key="handoff.id">{{ handoff.taskType === 'pickup' ? '交车' : '收车' }}：{{ handoff.statusName }}</view>
-      <view>取车：{{ order.pickupStoreName }} · {{ formatTime(order.pickupTime) }}</view>
-      <view>还车：{{ order.returnStoreName }} · {{ formatTime(order.returnTime) }}</view>
+    <button v-if="error" class="action" @tap="load(failedPage)">重试</button>
+    <view v-else-if="!loading && !orders.length" class="card support">暂无本店订单</view>
+    <view v-for="order in orders" :key="order.id" class="card order-card" @tap="openOrder(order.id)">
+      <view class="order-header">
+        <text class="order-no">{{ order.orderNo }}</text>
+        <text class="status-pill" :class="orderStatusClass[order.status]">{{ rentalLifecycleLabels[order.status] || '状态待核查' }}</text>
+      </view>
+      <view>{{ order.vehicleName }} · {{ order.licensePlate || '车牌待登记' }}</view>
+      <view class="support">本店职责：{{ roles[order.storeRole] || '待确认' }}</view>
+      <view v-for="handoff in order.handoffs" :key="handoff.id" class="support">{{ handoff.taskType === 'pickup' ? '交车' : '收车' }}：{{ handoff.statusName }}</view>
+      <view class="support">取车：{{ order.pickupStoreName }} · {{ formatTime(order.pickupTime) }}</view>
+      <view class="support">还车：{{ order.returnStoreName }} · {{ formatTime(order.returnTime) }}</view>
+      <button class="action order-detail-action" @tap.stop="openOrder(order.id)">查看订单</button>
     </view>
-    <button v-if="!error && orders.length < total" :disabled="loading" @tap="load(page + 1)">加载更多</button>
+    <button v-if="!error && orders.length < total" class="action" :disabled="loading" @tap="load(page + 1)">加载更多</button>
   </view>
 </template>
 
@@ -34,6 +69,16 @@ import { onShow } from '@dcloudio/uni-app'
 import { getSessionAccountId, request, requireSession } from '../../utils/api.js'
 import { rentalLifecycleLabels, rentalLifecycleStatuses } from '../../utils/rental-contract.mjs'
 
+const orderStatusClass = {
+  pending: 'status-pending',
+  paid: 'status-pending',
+  ready: 'status-pending',
+  suspended: 'status-danger',
+  settled_pending_payment: 'status-warning',
+  completed: 'status-neutral',
+  cancelled: 'status-neutral',
+  refunded: 'status-neutral',
+}
 const orderStatuses = rentalLifecycleStatuses.map(code => ({ code, name: rentalLifecycleLabels[code] }))
 const roles = { pickup: '取车', return: '还车', both: '取车和还车' }
 const roleOptions = [
@@ -137,3 +182,39 @@ onShow(() => {
   return load(1)
 })
 </script>
+
+<style scoped>
+.order-filters, .filter-field, .order-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8rpx;
+}
+.order-filters { gap: 16rpx; }
+.filter-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16rpx;
+}
+.filter-control {
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  min-height: 96rpx;
+  padding: 12rpx 16rpx;
+  border: 1px solid var(--dd-line);
+  border-radius: var(--dd-radius);
+  background: var(--dd-bg);
+  font-size: var(--dd-mobile-body);
+}
+.filter-control:focus { border-color: var(--dd-action-primary); }
+.filter-actions, .order-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12rpx;
+}
+.filter-actions .action { flex: 1 1 auto; }
+.order-no { font-weight: 700; overflow-wrap: anywhere; }
+.order-card .order-detail-action { margin-top: 8rpx; }
+</style>

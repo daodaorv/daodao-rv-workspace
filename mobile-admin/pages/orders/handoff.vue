@@ -1,33 +1,37 @@
 <template>
-  <view class="screen">
+  <view class="screen direction-b-screen handoff-screen">
+    <image class="direction-b-wordmark" src="/static/brand/wordmark-official-transparent.png" mode="aspectFit" aria-label="叨叨房车" />
     <view v-if="error" class="error">{{ error }}</view>
-    <button v-if="error" size="mini" :disabled="busy || refreshing" @tap="load">重试</button>
+    <button v-if="error" class="action" :disabled="busy || refreshing" @tap="load">重试</button>
     <view v-if="handoff && !verified" class="card">{{ refreshing ? '正在核验交接记录' : '交接暂不可办理，重试成功后可继续填写。' }}</view>
     <view v-if="handoff" v-show="verified" class="card">
       <view class="title">{{ handoff.action === 'pickup' ? '交车' : '收车' }}</view>
-      <view>{{ handoff.taskNo }} · {{ status }}</view>
-      <view v-if="handoff.disputeReason">争议说明：{{ handoff.disputeReason }}</view>
-      <button v-if="handoff.editable && handoff.taskStatus === 'pending'" :disabled="busy" @tap="start">开始办理</button>
+      <view class="handoff-meta">
+        <text>{{ handoff.taskNo }}</text>
+        <text class="status-pill" :class="handoffStatusClass">{{ status }}</text>
+      </view>
+      <view v-if="handoff.disputeReason" class="error">争议说明：{{ handoff.disputeReason }}</view>
+      <button v-if="handoff.editable && handoff.taskStatus === 'pending'" class="action action-primary" :disabled="busy" @tap="start">开始办理</button>
       <view v-if="handoff.completion">
         <view>办理结果：已完成</view>
         <view>实际办理人：{{ handoff.completion.operatorName || '暂无记录' }}</view>
         <view>完成时间：{{ formatTime(handoff.completion.completedAt) }}</view>
-        <button size="mini" @tap="returnToWorkbench">返回工作台</button>
+        <button class="action" @tap="returnToWorkbench">返回工作台</button>
       </view>
-      <button v-if="handoff.action === 'return' && handoff.canReportIncident" size="mini" @tap="openIncident(handoff.orderId)">上报异常</button>
-      <button v-if="handoff.orderId" size="mini" @tap="openOrder">查看订单</button>
+      <button v-if="handoff.action === 'return' && handoff.canReportIncident" class="action" @tap="openIncident(handoff.orderId)">上报异常</button>
+      <button v-if="handoff.orderId" class="action" @tap="openOrder">查看订单</button>
     </view>
     <view v-show="verified" v-if="handoff?.action === 'return'" class="card">
-      <view>故障与事故进度</view>
+      <view class="section-title">故障与事故进度</view>
       <view v-if="incidentError" class="error">{{ incidentError }}</view>
-      <button v-if="incidentError" size="mini" @tap="loadIncidents">重试</button>
+      <button v-if="incidentError" class="action" @tap="loadIncidents">重试</button>
       <view v-else-if="incidents && !incidents.length">暂无异常记录</view>
       <view v-for="incident in incidents || []" :key="incident.id">
         {{ incidentTypes[incident.reportType] || '异常' }} · {{ incident.reportNo }} · {{ incidentStatuses[incident.status] || '状态待核查' }}
       </view>
     </view>
     <view v-show="verified" v-if="handoff?.pickupChecks" class="card">
-      <view>交车条件</view>
+      <view class="section-title">交车条件</view>
       <view>库存：{{ handoff.pickupChecks.inventoryReady ? '已确认' : '待取车门店确认' }}</view>
       <view>租金：{{ handoff.pickupChecks.rentalReady ? '已到账' : '待支付或核查' }}</view>
       <view v-for="guarantee in handoff.pickupChecks.guarantees" :key="guarantee.type">
@@ -36,14 +40,14 @@
       <view>验车：{{ handoff.record ? status : '待录入验收资料' }}</view>
     </view>
     <view v-show="verified" v-if="handoff?.action === 'pickup'" class="card">
-      <view>租赁合同</view>
+      <view class="section-title">租赁合同</view>
       <view v-if="contractError" class="error">{{ contractError }}</view>
       <view v-if="contractsLoaded && !contract">暂无有效合同</view>
       <view v-if="contract">{{ contract.title }} · {{ contractLabels[contract.status] || '状态待核查' }}</view>
-      <button size="mini" :disabled="contractBusy" @tap="loadContracts">刷新合同</button>
-      <button v-if="canSendContract" size="mini" :disabled="contractBusy" @tap="sendContract">发起租赁合同</button>
+      <button class="action" :disabled="contractBusy" @tap="loadContracts">刷新合同</button>
+      <button v-if="canSendContract" class="action" :disabled="contractBusy" @tap="sendContract">发起租赁合同</button>
     </view>
-    <view v-show="verified"><VehicleAcceptanceDraft v-if="handoff && handoff.taskStatus !== 'pending'" :key="actor + handoff.taskId" :task-id="handoff.taskId" @refreshed="applyAcceptanceProgress" /></view>
+    <view v-show="verified"><VehicleAcceptanceDraft v-if="handoff && handoff.taskStatus !== 'pending'" :key="actor + handoff.taskId" :task-id="handoff.taskId" direction-b-handoff @refreshed="applyAcceptanceProgress" /></view>
   </view>
 </template>
 
@@ -79,6 +83,13 @@ const status = computed(() => {
   if (recordStatus) return labels[recordStatus] || '验收状态待核查'
   if (!handoff.value?.editable) return '当前不可办理'
   return handoff.value.taskStatus === 'in_progress' ? '办理中' : '待办理'
+})
+const handoffStatusClass = computed(() => {
+  const recordStatus = handoff.value?.record?.status
+  if (recordStatus === 'disputed') return 'status-danger'
+  if (recordStatus === 'completed') return 'status-success'
+  if (handoff.value?.taskStatus === 'pending') return 'status-pending'
+  return ''
 })
 let taskId = ''
 
@@ -207,3 +218,16 @@ onShow(() => {
   return load()
 })
 </script>
+
+<style scoped>
+.handoff-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12rpx;
+  margin-bottom: 12rpx;
+  color: var(--dd-nav);
+}
+.handoff-screen .action { margin-top: 12rpx; }
+.handoff-screen > .action { margin-bottom: 24rpx; }
+</style>

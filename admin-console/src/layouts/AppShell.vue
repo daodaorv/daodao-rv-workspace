@@ -2,21 +2,8 @@
   <div class="app-shell">
     <aside class="sidebar">
       <div class="brand-card">
-        <span class="brand-mark" aria-hidden="true">D</span>
-        <div class="brand-card__copy">
-        <p class="brand-card__eyebrow">DAODAO RV</p>
+        <img class="brand-wordmark" :src="wordmark" alt="叨叨房车" width="3960" height="1020" />
         <strong>运营控制台</strong>
-        <span>按业务办理订单、审核与履约，集中管理资源和资金。</span>
-        </div>
-      </div>
-
-      <div class="account account--sidebar" aria-label="当前登录状态">
-        <div class="account__avatar" aria-hidden="true">{{ authStore.displayName.slice(0, 1) || '管' }}</div>
-        <div class="account__meta">
-          <strong>{{ authStore.displayName }}</strong>
-          <span>{{ authStore.profile?.phone || '平台管理员' }}</span>
-        </div>
-        <button class="sidebar-logout" type="button" @click="handleLogout">退出</button>
       </div>
 
       <nav class="nav" aria-label="PC 管理端导航">
@@ -60,6 +47,16 @@
     </aside>
 
     <main class="content">
+      <header class="content__top">
+        <div class="account account--header" aria-label="当前登录状态">
+          <div class="account__avatar" aria-hidden="true">{{ authStore.displayName.slice(0, 1) || '管' }}</div>
+          <div class="account__meta">
+            <strong>{{ authStore.displayName }}</strong>
+            <span>{{ authStore.profile?.phone || '平台管理员' }}</span>
+          </div>
+          <button class="account-logout" type="button" @click="handleLogout">退出</button>
+        </div>
+      </header>
       <section class="content__body" :data-page-title="currentTitle" :data-page-section="currentSection" :aria-label="currentItemHelper">
         <div v-if="childError" class="shell-error" role="alert">
           <strong>页面加载失败</strong>
@@ -80,6 +77,7 @@ import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { buildAuthorizedMenuGroups } from './app-shell-navigation'
 import { APP_VERSION } from '@/config/app-version'
+import wordmark from '@/assets/wordmark-official-transparent.png'
 
 const route = useRoute()
 const router = useRouter()
@@ -239,67 +237,33 @@ function handleLogout() {
 
 .sidebar {
   display: grid;
-  grid-template-rows: auto auto minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
   gap: 22px;
   min-height: 0;
   padding: 18px 14px 14px;
   border-right: 1px solid rgba(255,255,255,.08);
-  background: linear-gradient(180deg, #172033 0%, #101827 100%);
-  color: #f7f9fc;
+  background: var(--dd-teal-800);
+  color: var(--dd-surface);
   overflow: hidden;
 }
 
 .brand-card {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  padding: 15px 14px;
-  border: 1px solid rgba(255, 248, 238, 0.12);
-  border-radius: var(--dd-radius);
-  background: linear-gradient(145deg, rgba(255,255,255,.10), rgba(255,255,255,.035));
-  box-shadow: 0 12px 28px rgba(0,0,0,.12);
-}
-
-.brand-mark {
   display: grid;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  flex: 0 0 34px;
-  border-radius: 10px;
-  background: #f2b84b;
-  color: #182234;
-  font-size: 18px;
-  font-weight: 800;
+  align-content: start;
+  justify-items: start;
+  gap: 8px;
+  padding: 12px 10px;
 }
 
-.brand-card__copy {
-  display: grid;
-  gap: 6px;
-  min-width: 0;
-}
-
-.brand-card__eyebrow,
-.content__eyebrow {
-  margin: 0;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-  font-size: 12px;
+.brand-wordmark {
+  width: min(180px, 100%);
+  height: auto;
+  filter: brightness(0) invert(1);
 }
 
 .brand-card strong {
-  font-size: 20px;
-  line-height: 1.2;
-}
-
-.brand-card span {
-  display: -webkit-box;
-  line-height: 1.6;
-  font-size: 13px;
-  color: rgba(247, 249, 252, 0.78);
-  overflow: hidden;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
+  font-size: var(--dd-pc-support);
+  color: var(--dd-teal-100);
 }
 
 .nav {
@@ -317,63 +281,49 @@ function handleLogout() {
   gap: 4px;
 }
 
-.account--sidebar {
+.content__top {
   display: flex;
+  justify-content: flex-end;
   align-items: center;
-  gap: 10px;
-  min-width: 0;
-  padding: 10px 11px;
-  border: 1px solid rgba(255,255,255,.10);
-  border-radius: 10px;
-  background: rgba(255,255,255,.055);
 }
 
 .account__avatar {
   display: grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
-  flex: 0 0 28px;
+  width: 32px;
+  height: 32px;
+  flex: 0 0 32px;
   border-radius: 50%;
-  background: #f2b84b;
-  color: #172033;
-  font-size: 13px;
+  background: var(--dd-teal-100);
+  color: var(--dd-nav);
   font-weight: 700;
 }
 
-.account--sidebar .account__meta {
-  flex: 1;
+.account--header {
   min-width: 0;
-  text-align: left;
 }
 
-.account--sidebar .account__meta strong,
-.account--sidebar .account__meta span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.account--header .account__meta {
+  min-width: 0;
 }
 
-.account--sidebar .account__meta strong {
-  color: #fff;
-  font-size: 13px;
+.account--header .account__meta strong,
+.account--header .account__meta span {
+  overflow-wrap: anywhere;
 }
 
-.account--sidebar .account__meta span {
-  color: rgba(247,249,252,.58);
-  font-size: 11px;
+.account--header .account__meta span {
+  font-size: var(--dd-pc-support);
 }
 
-.sidebar-logout {
-  border: 0;
-  background: transparent;
-  color: rgba(247,249,252,.68);
-  font-size: 12px;
+.account-logout {
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--dd-line);
+  border-radius: var(--dd-radius);
+  background: var(--dd-surface);
+  color: var(--dd-link);
   cursor: pointer;
-}
-
-.sidebar-logout:hover {
-  color: #f2b84b;
 }
 
 .nav__section-label {
@@ -480,15 +430,17 @@ function handleLogout() {
 
 .nav__child:hover,
 .nav__child--active {
-  background: linear-gradient(90deg, rgba(242,184,75,.22), rgba(242,184,75,.07));
-  border-color: rgba(242,184,75,.28);
-  color: #fff;
-  box-shadow: inset 3px 0 0 #f2b84b;
+  background: var(--dd-nav);
+  color: var(--dd-surface);
+}
+
+.nav__child--active {
+  border-left: 3px solid var(--dd-action-primary);
 }
 
 .content {
   display: grid;
-  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr) auto;
   gap: 16px;
   min-width: 0;
   min-height: 0;
@@ -504,17 +456,8 @@ function handleLogout() {
 }
 
 .content__body {
-  border: 1px solid var(--dd-line);
-  border-radius: 14px;
-  background: var(--dd-card);
-}
-
-.content__eyebrow {
-  color: rgba(22, 33, 47, 0.56);
-}
-
-.content__body {
-  padding: 22px;
+  background: var(--dd-bg);
+  padding: 0;
   min-width: 0;
   min-height: 0;
   overflow: auto;
@@ -550,7 +493,7 @@ function handleLogout() {
 }
 
 .account__meta span {
-  color: rgba(22, 33, 47, 0.64);
+  color: var(--dd-text-secondary);
 }
 
 .ghost-button {

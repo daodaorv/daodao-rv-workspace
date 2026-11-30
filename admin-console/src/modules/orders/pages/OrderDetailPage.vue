@@ -383,7 +383,22 @@
                     </div>
 
                     <div class="fulfillment-task-actions">
-                      <VehicleAcceptanceDraft v-if="unifiedAcceptanceEnabled && row.isHandover && row.task.canOperate !== false" :task-id="row.task.id" />
+                      <VehicleAcceptanceDraft
+                        v-if="unifiedAcceptanceEnabled && row.isHandover && row.task.canOperate !== false"
+                        :task-id="row.task.id"
+                      >
+                        <template v-if="row.task.taskType === 'pickup' && detail" #pickup-summary>
+                          <h3>订单详情</h3>
+                          <dl class="pickup-acceptance-summary">
+                            <dt>订单号</dt><dd>{{ detail.orderNo }}</dd>
+                            <dt>车辆</dt><dd>{{ detail.vehicleName || detail.vehicle?.name || '--' }}</dd>
+                            <dt>联系客户</dt><dd>{{ detail.contactName || '--' }}</dd>
+                            <dt>约定取车</dt><dd>{{ formatDateTime(detail.pickupTime) }}</dd>
+                            <dt>取车门店</dt><dd>{{ detail.pickupStoreName || detail.pickupStore?.name || '--' }}</dd>
+                            <dt>订单金额</dt><dd>{{ formatAmount(detail.actualAmount) }}</dd>
+                          </dl>
+                        </template>
+                      </VehicleAcceptanceDraft>
                       <el-button
                         v-if="!row.isHandover && row.task.canOperate !== false && row.display.canAssign"
                         link
@@ -533,7 +548,10 @@
       destroy-on-close
     >
       <template v-if="activeFulfillmentActionTask && activeFulfillmentActionDraft">
-        <div class="handover-page">
+        <div
+          class="handover-page"
+          :class="{ 'handover-page--pickup': activeFulfillmentActionTask.taskType === 'pickup' }"
+        >
           <section class="handover-brief">
             <div>
               <p class="eyebrow">履约节点</p>
@@ -781,7 +799,7 @@
         <el-button @click="closeFulfillmentEvidenceDialog">取消</el-button>
         <el-button
           v-if="activeFulfillmentActionTask"
-          type="success"
+          :type="activeFulfillmentActionTask.taskType === 'pickup' ? 'primary' : 'success'"
           :loading="fulfillmentActingTaskId === activeFulfillmentActionTask.id && fulfillmentActionKind === 'complete'"
           @click="confirmCompleteFulfillmentTask(activeFulfillmentActionTask)"
         >
@@ -2075,6 +2093,24 @@ watch(
 </script>
 
 <style scoped>
+.pickup-acceptance-summary {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 12px;
+  margin: 12px 0 0;
+  font-size: var(--dd-pc-body);
+}
+
+.pickup-acceptance-summary dt {
+  color: var(--dd-text-secondary);
+}
+
+.pickup-acceptance-summary dd {
+  margin: 0;
+  color: var(--dd-ink);
+  overflow-wrap: anywhere;
+}
+
 .additional-charge-table-scroll {
   max-width: 100%;
   overflow-x: auto;
@@ -2359,6 +2395,28 @@ watch(
   border: 1px solid #bfdbfe;
   border-radius: 12px;
   background: #eff6ff;
+}
+
+.handover-page--pickup .handover-brief {
+  border-color: var(--dd-teal-100);
+  border-radius: var(--dd-radius);
+  background: var(--dd-teal-50);
+  color: var(--dd-nav);
+}
+
+.handover-page--pickup .handover-section {
+  border-radius: var(--dd-radius);
+  background: var(--dd-surface);
+  box-shadow: var(--dd-shadow-card);
+}
+
+.handover-page--pickup .handover-section__header h4 {
+  font-size: var(--dd-pc-section);
+}
+
+.handover-page--pickup .evidence-upload-card {
+  border-radius: var(--dd-radius);
+  background: var(--dd-bg);
 }
 
 .handover-brief h3,

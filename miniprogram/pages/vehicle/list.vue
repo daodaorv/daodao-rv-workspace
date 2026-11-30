@@ -1,5 +1,9 @@
 <template>
 	<view class="vehicle-list-page">
+		<view v-if="searchParams.pickupStore || rentalPeriod" class="search-summary">
+			<text v-if="searchParams.pickupStore">{{ searchParams.pickupStore }}</text>
+			<text v-if="rentalPeriod">{{ rentalPeriod }}</text>
+		</view>
 		<!-- 筛选栏 -->
 		<VehicleFilter @filter="handleFilter" @sort="handleSort" />
 
@@ -40,7 +44,7 @@
 						<view class="store-header">
 							<view class="store-left">
 								<view class="icon-box">
-									<u-icon name="map-fill" size="14" color="#FFFFFF"></u-icon>
+									<u-icon name="map-fill" size="14" color="var(--dd-nav)"></u-icon>
 								</view>
 								<text class="store-name">{{ group.storeName }}</text>
 							</view>
@@ -84,6 +88,10 @@ const errorMessage = ref('')
 
 // 搜索参数
 const searchParams = ref<any>({});
+const rentalPeriod = computed(() => {
+	const { pickupDate, returnDate } = searchParams.value;
+	return pickupDate && returnDate ? `${pickupDate} 至 ${returnDate}` : '';
+});
 
 // Mock数据 (初始化为空，由 loadVehicles 动态生成)
 const allVehicles = ref<VehicleCardData[]>([]);
@@ -252,10 +260,19 @@ const goToDetail = (vehicle: VehicleCardData) => {
 
 <style scoped lang="scss">
 .vehicle-list-page {
-	min-height: 100vh;
+	height: 100vh;
 	background-color: $uni-bg-color;
 	display: flex;
 	flex-direction: column;
+}
+
+.search-summary {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8rpx 24rpx;
+	padding: 16rpx 24rpx 0;
+	color: var(--dd-nav);
+	font-size: var(--dd-mini-support);
 }
 
 .list-scroll {
@@ -264,7 +281,7 @@ const goToDetail = (vehicle: VehicleCardData) => {
 }
 
 .list-container {
-	padding: 24rpx 32rpx;
+	padding: 8rpx 24rpx 24rpx;
 }
 
 .store-group {
@@ -281,7 +298,6 @@ const goToDetail = (vehicle: VehicleCardData) => {
 	top: 0;
 	background-color: $uni-bg-color;
 	z-index: 10;
-	opacity: 0.95;
 }
 
 .store-left {
@@ -293,27 +309,25 @@ const goToDetail = (vehicle: VehicleCardData) => {
 .icon-box {
 	width: 40rpx;
 	height: 40rpx;
-	background: linear-gradient(135deg, #FF9F29 0%, #FFB84D 100%);
-	border-radius: 10rpx;
+	background: var(--dd-teal-100);
+	border-radius: var(--dd-radius-sm);
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	box-shadow: 0 2rpx 8rpx rgba(255, 159, 41, 0.3);
 }
 
 .store-name {
-	font-size: 32rpx;
+	font-size: var(--dd-mini-title);
 	font-weight: bold;
 	color: $uni-text-color;
 }
 
 .vehicle-count {
-	font-size: 24rpx;
-	color: $uni-text-color-secondary;
-	background-color: #FFFFFF;
+	font-size: var(--dd-mini-support);
+	color: var(--dd-nav);
+	background-color: var(--dd-teal-100);
 	padding: 6rpx 16rpx;
 	border-radius: 20rpx;
-	box-shadow: $uni-shadow-card;
 }
 
 .vehicle-list {

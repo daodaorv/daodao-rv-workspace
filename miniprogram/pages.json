@@ -598,7 +598,7 @@
 	},
 	"tabBar": {
 		"color": "rgba(0, 0, 0, 0.6)",
-		"selectedColor": "#FF9F29",
+		"selectedColor": "#FF8A1F",
 		"backgroundColor": "#FFFFFF",
 		"borderStyle": "black",
 		"list": [
@@ -632,7 +632,7 @@
 		"navigationBarTextStyle": "black",
 		"navigationBarTitleText": "叨叨房车",
 		"navigationBarBackgroundColor": "#FFFFFF",
-		"backgroundColor": "#F8F8F8"
+		"backgroundColor": "#FFF8F0"
 	},
 	"easycom": {
 		"autoscan": true,

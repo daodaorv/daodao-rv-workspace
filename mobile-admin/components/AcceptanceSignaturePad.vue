@@ -1,16 +1,16 @@
 <template>
-  <view class="signature-box">
+  <view class="signature-box" :class="{ 'direction-b-signature': directionBHandoff }">
     <text class="signature-copy">请本人手写签名</text>
     <canvas :canvas-id="canvasId" :id="canvasId" class="signature-canvas" :disable-scroll="true" @touchstart="start" @touchmove.stop.prevent="move" @touchend="end" @touchcancel="cancel" />
     <checkbox-group @change="confirmed=$event.detail.value.includes('confirmed')"><label><checkbox value="confirmed" :checked="confirmed" :disabled="busy" />我已核对本版本全部验收资料</label></checkbox-group>
     <button size="mini" :disabled="busy" @click="clear">清除重写</button>
-    <button :disabled="busy || !confirmed || !strokes.length" @click="submit">本人签字确认</button>
+    <button class="signature-confirm" :disabled="busy || !confirmed || !strokes.length" @click="submit">本人签字确认</button>
     <text v-if="error" class="signature-copy">{{ error }}</text>
   </view>
 </template>
 <script setup>
 import { ref, getCurrentInstance, onMounted, watch } from 'vue'
-const props=defineProps({submitSignature:{type:Function,required:true},version:{type:Number,required:true},contentHash:{type:String,required:true}})
+const props=defineProps({submitSignature:{type:Function,required:true},version:{type:Number,required:true},contentHash:{type:String,required:true},directionBHandoff:Boolean})
 const emit=defineEmits(['signed'])
 const instance=getCurrentInstance()
 const canvasId='signature-'+instance.uid
@@ -30,4 +30,42 @@ async function submit(){if(busy.value||!confirmed.value||!strokes.value.length)r
 .signature-box{margin:24rpx 0;padding:16rpx;background:#fff;color:#17324d}
 .signature-canvas{width:100%;height:220px;background:#fff;border:1px solid #8293a5}
 .signature-copy{display:block;margin:12rpx 0}
+.direction-b-signature { background: var(--dd-surface); color: var(--dd-ink); }
+.direction-b-signature .signature-canvas { border-color: var(--dd-line); border-radius: var(--dd-radius); }
+.direction-b-signature label {
+  display: flex;
+  align-items: center;
+  min-height: 96rpx;
+  color: var(--dd-ink);
+}
+.direction-b-signature button {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 88rpx;
+  margin: 8rpx 0;
+  padding: 12rpx 16rpx;
+  background: var(--dd-surface);
+  color: var(--dd-nav);
+  border: 1px solid var(--dd-line);
+  border-radius: var(--dd-radius);
+  font-size: var(--dd-mobile-button);
+  line-height: var(--dd-leading-title);
+}
+.direction-b-signature button::after { border: 0; }
+.direction-b-signature .signature-confirm {
+  background: var(--dd-action-primary);
+  color: var(--dd-surface);
+  border-color: var(--dd-action-primary);
+}
+.direction-b-signature .signature-confirm:active {
+  background: var(--dd-orange-700);
+  border-color: var(--dd-orange-700);
+}
+.direction-b-signature button[disabled] {
+  color: var(--dd-text-secondary);
+  background: var(--dd-line-soft);
+  border-color: var(--dd-line);
+}
 </style>

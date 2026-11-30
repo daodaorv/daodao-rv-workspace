@@ -70,10 +70,14 @@ import { logger } from '@/utils/logger';
 	/* 按照 uview-plus 官方文档要求，第一行导入 uview-plus 样式 */
 	@import "@/uni_modules/uview-plus/index.scss";
 
-	// 设置整个项目的背景色（与 uni.scss 中 $uni-bg-color 保持一致）
+	@import "../shared/ui/direction-b";
+
 	page {
-		background-color: #F8F9FC;
-		font-family: -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Helvetica, Segoe UI, Arial, Roboto, 'PingFang SC', 'miui', 'Hiragino Sans GB', 'Microsoft Yahei', sans-serif;
+		background-color: var(--dd-bg);
+		color: var(--dd-ink);
+		font-family: var(--dd-font-sans);
+		font-size: var(--dd-mini-body);
+		line-height: var(--dd-leading-body);
 	}
 
 	.example-info {

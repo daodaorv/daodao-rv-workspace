@@ -7,7 +7,7 @@
 			@tap="handleServiceClick(service)"
 		>
 			<view class="service-icon">
-				<u-icon :name="service.icon" size="32" color="#FF9F29"></u-icon>
+				<u-icon :name="service.icon" size="32" color="var(--dd-nav)"></u-icon>
 			</view>
 			<text class="service-name">{{ service.name }}</text>
 		</view>
@@ -45,12 +45,13 @@ const handleServiceClick = (service: Service) => {
 <style scoped lang="scss">
 .service-grid {
 	display: grid;
-	grid-template-columns: repeat(5, 1fr);
+	grid-template-columns: repeat(3, 1fr);
 	gap: 24rpx;
-	padding: 32rpx 24rpx;
-	background-color: #FFFFFF;
+	padding: 20rpx;
+	background-color: var(--dd-surface);
+	border: 1px solid var(--dd-line);
 	border-radius: $uni-radius-lg;
-	box-shadow: $uni-shadow-sm;
+	box-shadow: var(--dd-shadow-card);
 	margin-bottom: 24rpx;
 }
 
@@ -58,8 +59,8 @@ const handleServiceClick = (service: Service) => {
 	display: flex;
 	flex-direction: column;
 	align-items: center;
-	gap: 16rpx;
-	min-height: 132rpx;
+	gap: 8rpx;
+	min-height: 96rpx;
 	
 	&:active {
 		transform: scale(0.95);
@@ -67,17 +68,17 @@ const handleServiceClick = (service: Service) => {
 }
 
 .service-icon {
-	width: 88rpx;
-	height: 88rpx;
+	width: 64rpx;
+	height: 64rpx;
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	background: linear-gradient(135deg, #FFF8E1 0%, #FFF3E0 100%);
+	background: var(--dd-teal-100);
 	border-radius: $uni-radius-lg;
 }
 
 .service-name {
-	font-size: 26rpx;
+	font-size: var(--dd-mini-support);
 	color: $uni-text-color;
 	font-weight: 500;
 	text-align: center;

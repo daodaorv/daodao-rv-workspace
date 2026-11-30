@@ -5,7 +5,7 @@
 			<view class="section">
 				<view class="section-title">车辆信息</view>
 				<view class="vehicle-info">
-					<image class="vehicle-image" :src="orderData.vehicleImage" mode="aspectFit" @error="useVehicleImageFallback"></image>
+					<image class="vehicle-image" :src="orderData.vehicleImage" mode="aspectFill" @error="useVehicleImageFallback"></image>
 					<view class="vehicle-details">
 						<text class="vehicle-name">{{ orderData.vehicleName }}</text>
 						<text class="vehicle-spec">{{ orderData.vehicleType }} | {{ orderData.seats }}座{{ orderData.beds }}卧</text>
@@ -20,7 +20,7 @@
 					<!-- 租期概览 -->
 					<view class="rental-duration">
 						<view class="duration-icon">
-							<u-icon name="calendar-fill" size="20" color="#FF9F29"></u-icon>
+							<u-icon name="calendar-fill" size="20" color="var(--dd-nav)"></u-icon>
 						</view>
 						<view class="duration-info">
 							<text class="duration-label">租期</text>
@@ -38,7 +38,7 @@
 					<!-- 特惠套餐：取车时间选择 -->
 					<view v-if="isSpecialOffer" class="pickup-time-selector">
 						<view class="selector-title">
-							<u-icon name="calendar" size="18" color="#FF9F29"></u-icon>
+							<u-icon name="calendar" size="18" color="var(--dd-nav)"></u-icon>
 							<text class="title-text">选择取车时间</text>
 						</view>
 						<view class="selector-tip">
@@ -86,7 +86,7 @@
 
 						<!-- 自动计算提示 -->
 						<view class="auto-calc-tip">
-							<u-icon name="info-circle-fill" size="16" color="#4CAF50"></u-icon>
+							<u-icon name="info-circle-fill" size="16" color="var(--dd-nav)"></u-icon>
 							<text class="calc-tip-text">还车时间：{{ orderData.returnDate }} {{ orderData.returnTime }}</text>
 						</view>
 					</view>
@@ -100,7 +100,7 @@
 							</view>
 							<view class="timeline-content">
 								<view class="timeline-header">
-									<u-icon name="pushpin-fill" size="18" color="#4CAF50"></u-icon>
+									<u-icon name="pushpin-fill" size="18" color="var(--dd-nav)"></u-icon>
 									<text class="timeline-title">取车</text>
 									<text v-if="isSpecialOffer" class="timeline-badge">固定门店</text>
 								</view>
@@ -124,7 +124,7 @@
 							</view>
 							<view class="timeline-content">
 								<view class="timeline-header">
-									<u-icon name="checkbox-mark" size="18" color="#FF9F29"></u-icon>
+									<u-icon name="checkbox-mark" size="18" color="var(--dd-nav)"></u-icon>
 									<text class="timeline-title">还车</text>
 									<text v-if="isSpecialOffer" class="timeline-badge">固定门店</text>
 								</view>
@@ -144,7 +144,7 @@
 
 					<!-- 特惠套餐重要提示 -->
 					<view v-if="isSpecialOffer" class="special-notice">
-						<u-icon name="info-circle-fill" size="16" color="#FF9F29"></u-icon>
+						<u-icon name="info-circle-fill" size="16" color="var(--dd-warning)"></u-icon>
 						<text class="notice-text">套餐价已含约定路线的异地还车费。提交后还车门店不可更改，套餐不支持续租。逾期或错还将按普通租赁重算全部实际租期及相关费用。</text>
 					</view>
 				</view>
@@ -165,7 +165,7 @@
 							<u-icon 
 								:name="selectedInsurance === index ? 'checkmark-circle-fill' : 'checkmark-circle'" 
 								size="22" 
-								:color="selectedInsurance === index ? '#FF9F29' : '#DDD'">
+								:color="selectedInsurance === index ? 'var(--dd-action-primary)' : '#DDD'">
 							</u-icon>
 						</view>
 						<view class="insurance-main">
@@ -196,7 +196,7 @@
 							<u-icon 
 								:name="service.selected ? 'checkmark-circle-fill' : 'checkmark-circle'" 
 								size="22" 
-								:color="service.selected ? '#FF9F29' : '#DDD'">
+								:color="service.selected ? 'var(--dd-action-primary)' : '#DDD'">
 							</u-icon>
 						</view>
 						<view class="service-info">
@@ -211,6 +211,56 @@
 							<u-icon name="info-circle" size="20" color="#999"></u-icon>
 							<text class="service-detail-text">详情</text>
 						</view>
+					</view>
+				</view>
+			</view>
+
+			<!-- 优惠券（特惠套餐不支持） -->
+			<view class="section coupon-section" @tap="selectCoupon">
+				<view class="coupon-row">
+					<text class="section-title">优惠券</text>
+					<view class="coupon-value">
+						<text class="coupon-text">{{ selectedCoupon ? selectedCoupon.name : '请选择' }}</text>
+						<u-icon name="arrow-right" size="16" color="#999"></u-icon>
+					</view>
+				</view>
+				<!-- 节省金额提示 -->
+				<view v-if="selectedCoupon" class="savings-tip">
+					<u-icon name="checkbox-mark" size="16" color="var(--dd-success)"></u-icon>
+					<text v-if="selectedCoupon.couponKind === 'daily_rental_day'" class="savings-text">
+						可抵扣{{ getApplicableRentalCouponDays(rentalDays, selectedCoupon.usableDays, selectedCoupon.remainingUnits) }}个租赁日
+					</text>
+					<text v-else class="savings-text">已为您节省 ¥{{ couponDiscount }}</text>
+				</view>
+			</view>
+
+			<!-- 价格明细 -->
+			<view class="section">
+				<view class="section-title">价格明细</view>
+				<view class="price-detail">
+					<view class="detail-row">
+						<text class="detail-label">租金({{ rentalDays }}天 × ¥{{ orderData.dailyPrice }})</text>
+						<text class="detail-value">¥{{ basePrice }}</text>
+					</view>
+					<view v-for="group in feeAmountGroups" :key="group.type" class="detail-row">
+						<text class="detail-label">{{ group.type }}</text>
+						<text class="detail-value">¥{{ group.amount.toFixed(2) }}</text>
+					</view>
+					<view v-if="selectedCoupon" class="detail-row discount">
+						<text class="detail-label">优惠券抵扣</text>
+						<text class="detail-value">-¥{{ couponDiscount }}</text>
+					</view>
+					<view v-if="Number(serverPriceDetail?.vehicleDepositAmount ?? 0) > 0" class="detail-row">
+						<text class="detail-label">车辆保证金</text>
+						<text class="detail-value">¥{{ Number(serverPriceDetail?.vehicleDepositAmount ?? 0).toFixed(2) }}</text>
+					</view>
+					<view v-if="Number(serverPriceDetail?.violationDepositAmount ?? 0) > 0" class="detail-row">
+						<text class="detail-label">违章保证金</text>
+						<text class="detail-value">¥{{ Number(serverPriceDetail?.violationDepositAmount ?? 0).toFixed(2) }}</text>
+					</view>
+					<view class="detail-row total">
+						<text class="detail-label">租赁费用合计（不含保证金）</text>
+						<text class="detail-value">¥{{ totalPrice }}</text>
 					</view>
 				</view>
 			</view>
@@ -261,7 +311,7 @@
 										mode="aspectFill"
 									></image>
 									<view v-else class="license-placeholder">
-										<u-icon name="camera-fill" size="34" color="#FF9F29"></u-icon>
+										<u-icon name="camera-fill" size="34" color="var(--dd-nav)"></u-icon>
 										<text>{{ field.placeholder }}</text>
 									</view>
 									<view v-if="licenseUploading[field.type]" class="license-mask">
@@ -301,11 +351,11 @@
 					</view>
 					<view class="brief-action" @tap="openNoticePopup">
 						<template v-if="noticesLoading">
-							<u-loading-icon mode="circle" size="18" color="#FF9F29"></u-loading-icon>
+							<u-loading-icon mode="circle" size="18" color="var(--dd-nav)"></u-loading-icon>
 							<text class="action-text">加载中</text>
 						</template>
 						<template v-else>
-							<u-icon name="file-text" size="18" color="#FF9F29"></u-icon>
+							<u-icon name="file-text" size="18" color="var(--dd-nav)"></u-icon>
 							<text class="action-text">查看须知</text>
 						</template>
 						<u-icon name="arrow-right" size="16" color="#999"></u-icon>
@@ -315,59 +365,9 @@
 					<u-icon
 						:name="noticeAgreed ? 'checkmark-circle-fill' : 'checkmark-circle'"
 						size="22"
-						:color="noticeAgreed ? '#FF9F29' : '#C0C4CC'"
+						:color="noticeAgreed ? 'var(--dd-action-primary)' : '#C0C4CC'"
 					></u-icon>
 					<text>我已阅读并同意租车须知及租车人责任条款</text>
-				</view>
-			</view>
-
-			<!-- 优惠券（特惠套餐不支持） -->
-			<view class="section coupon-section" @tap="selectCoupon">
-				<view class="coupon-row">
-					<text class="section-title">优惠券</text>
-					<view class="coupon-value">
-						<text class="coupon-text">{{ selectedCoupon ? selectedCoupon.name : '请选择' }}</text>
-						<u-icon name="arrow-right" size="16" color="#999"></u-icon>
-					</view>
-				</view>
-				<!-- 节省金额提示 -->
-				<view v-if="selectedCoupon" class="savings-tip">
-					<u-icon name="checkbox-mark" size="16" color="#52C41A"></u-icon>
-					<text v-if="selectedCoupon.couponKind === 'daily_rental_day'" class="savings-text">
-						可抵扣{{ getApplicableRentalCouponDays(rentalDays, selectedCoupon.usableDays, selectedCoupon.remainingUnits) }}个租赁日
-					</text>
-					<text v-else class="savings-text">已为您节省 ¥{{ couponDiscount }}</text>
-				</view>
-			</view>
-
-			<!-- 价格明细 -->
-			<view class="section">
-				<view class="section-title">价格明细</view>
-				<view class="price-detail">
-					<view class="detail-row">
-						<text class="detail-label">租金({{ rentalDays }}天 × ¥{{ orderData.dailyPrice }})</text>
-						<text class="detail-value">¥{{ basePrice }}</text>
-					</view>
-					<view v-for="group in feeAmountGroups" :key="group.type" class="detail-row">
-						<text class="detail-label">{{ group.type }}</text>
-						<text class="detail-value">¥{{ group.amount.toFixed(2) }}</text>
-					</view>
-					<view v-if="selectedCoupon" class="detail-row discount">
-						<text class="detail-label">优惠券抵扣</text>
-						<text class="detail-value">-¥{{ couponDiscount }}</text>
-					</view>
-					<view v-if="Number(serverPriceDetail?.vehicleDepositAmount ?? 0) > 0" class="detail-row">
-						<text class="detail-label">车辆保证金</text>
-						<text class="detail-value">¥{{ Number(serverPriceDetail?.vehicleDepositAmount ?? 0).toFixed(2) }}</text>
-					</view>
-					<view v-if="Number(serverPriceDetail?.violationDepositAmount ?? 0) > 0" class="detail-row">
-						<text class="detail-label">违章保证金</text>
-						<text class="detail-value">¥{{ Number(serverPriceDetail?.violationDepositAmount ?? 0).toFixed(2) }}</text>
-					</view>
-					<view class="detail-row total">
-						<text class="detail-label">租赁费用合计（不含保证金）</text>
-						<text class="detail-value">¥{{ totalPrice }}</text>
-					</view>
 				</view>
 			</view>
 
@@ -400,7 +400,7 @@
 				</view>
 				<scroll-view scroll-y class="notice-popup-body">
 					<view v-if="noticesLoading" class="notice-loading">
-						<u-loading-icon mode="circle" size="24" color="#FF9F29"></u-loading-icon>
+						<u-loading-icon mode="circle" size="24" color="var(--dd-nav)"></u-loading-icon>
 						<text class="loading-text">正在加载须知...</text>
 					</view>
 					<view v-else-if="rentalNotice.sections?.length" class="notice-list">
@@ -431,7 +431,7 @@
 		</view>
 
 		<!-- 底部操作栏 -->
-		<view class="bottom-bar">
+		<view v-if="!detailPopup.visible && !noticePopupVisible" class="bottom-bar">
 			<view class="total-info">
 				<text class="total-label">总计</text>
 				<view class="total-price">
@@ -1441,7 +1441,7 @@ const handleSubmit = async () => {
 
 <style scoped lang="scss">
 .order-confirm-page {
-	min-height: 100vh;
+	height: 100vh;
 	background-color: $uni-bg-color;
 	display: flex;
 	flex-direction: column;
@@ -1453,51 +1453,34 @@ const handleSubmit = async () => {
 }
 
 .section {
-	background-color: #FFFFFF;
-	padding: $uni-spacing-lg;
-	margin-bottom: $uni-spacing-md;
-	border-radius: $uni-radius-lg;
-	box-shadow: $uni-shadow-card;
+	margin: 16rpx 24rpx;
+	padding: 24rpx;
+	background-color: var(--dd-surface);
+	border: 1px solid var(--dd-line);
+	border-radius: var(--dd-radius-lg);
+	box-shadow: var(--dd-shadow-card);
 }
 
 .section-title {
-	font-size: 32rpx;
-	font-weight: bold;
-	color: $uni-text-color;
-	margin-bottom: $uni-spacing-md;
-	position: relative;
-	padding-left: $uni-spacing-md;
-
-	&::before {
-		content: '';
-		position: absolute;
-		left: 0;
-		top: 50%;
-		transform: translateY(-50%);
-		width: 6rpx;
-		height: 28rpx;
-		background: $uni-color-primary-gradient;
-		border-radius: 3rpx;
-	}
+	margin-bottom: 16rpx;
+	color: var(--dd-ink);
+	font-size: var(--dd-mini-title);
+	font-weight: 700;
+	line-height: var(--dd-leading-title);
 }
 
 // 车辆信息
 .vehicle-info {
 	display: flex;
 	gap: $uni-spacing-md;
-	padding: 20rpx;
-	background: linear-gradient(135deg, #FFF9F0 0%, #FFFFFF 100%);
-	border-radius: $uni-radius-sm;
-	border: 1rpx solid #FFE8CC;
 }
 
 .vehicle-image {
-	width: 160rpx;
-	height: 120rpx;
+	width: 180rpx;
+	height: 140rpx;
 	flex-shrink: 0;
 	border-radius: $uni-radius-sm;
-	background-color: #F5F5F5;
-	box-shadow: 0 4rpx 12rpx rgba(0, 0, 0, 0.08);
+	background-color: var(--dd-line-soft);
 }
 
 .vehicle-details {
@@ -1515,7 +1498,7 @@ const handleSubmit = async () => {
 }
 
 .vehicle-spec {
-	font-size: 24rpx;
+	font-size: var(--dd-mini-support);
 	color: $uni-text-color-placeholder;
 }
 
@@ -1532,9 +1515,9 @@ const handleSubmit = async () => {
 	align-items: center;
 	gap: $uni-spacing-md;
 	padding: 20rpx;
-	background: linear-gradient(135deg, #FFF5E9 0%, #FFFBF5 100%);
+	background: var(--dd-teal-50);
 	border-radius: $uni-radius-sm;
-	border: 2rpx solid #FFE4C4;
+	border: 1px solid var(--dd-teal-100);
 }
 
 .duration-icon {
@@ -1543,9 +1526,8 @@ const handleSubmit = async () => {
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	background: $uni-color-primary-gradient;
+	background: var(--dd-teal-100);
 	border-radius: 50%;
-	box-shadow: 0 4rpx 12rpx rgba(255, 159, 41, 0.3);
 }
 
 .duration-info {
@@ -1564,7 +1546,7 @@ const handleSubmit = async () => {
 .duration-value {
 	font-size: 36rpx;
 	font-weight: bold;
-	color: $uni-color-primary;
+	color: var(--dd-link);
 }
 
 .duration-tip {
@@ -1577,9 +1559,9 @@ const handleSubmit = async () => {
 .pickup-time-selector {
 	margin-top: $uni-spacing-md;
 	padding: $uni-spacing-md;
-	background: linear-gradient(135deg, #FFF9F0 0%, #FFFFFF 100%);
+	background: var(--dd-bg);
 	border-radius: $uni-radius-sm;
-	border: 2rpx solid #FFE8CC;
+	border: 1px solid var(--dd-line);
 }
 
 .selector-title {
@@ -1590,7 +1572,7 @@ const handleSubmit = async () => {
 }
 
 .title-text {
-	font-size: 28rpx;
+	font-size: var(--dd-mini-body);
 	font-weight: bold;
 	color: $uni-text-color;
 }
@@ -1601,12 +1583,12 @@ const handleSubmit = async () => {
 	gap: $uni-spacing-xs;
 	margin-bottom: 20rpx;
 	padding: $uni-spacing-sm;
-	background-color: rgba(255, 159, 41, 0.1);
+	background-color: var(--dd-orange-100);
 	border-radius: $uni-radius-xs;
 }
 
 .tip-text {
-	font-size: 24rpx;
+	font-size: var(--dd-mini-support);
 	color: $uni-text-color-secondary;
 	line-height: 1.5;
 }
@@ -1639,7 +1621,7 @@ const handleSubmit = async () => {
 }
 
 .label-text {
-	font-size: 28rpx;
+	font-size: var(--dd-mini-body);
 	color: $uni-text-color-secondary;
 }
 
@@ -1650,7 +1632,7 @@ const handleSubmit = async () => {
 }
 
 .value-text {
-	font-size: 28rpx;
+	font-size: var(--dd-mini-body);
 	color: $uni-text-color;
 	font-weight: 500;
 }
@@ -1668,7 +1650,7 @@ const handleSubmit = async () => {
 
 .calc-tip-text {
 	flex: 1;
-	font-size: 28rpx;
+	font-size: var(--dd-mini-body);
 	color: $uni-text-color;
 	line-height: 1.5;
 	font-weight: 500;
@@ -1723,13 +1705,7 @@ const handleSubmit = async () => {
 	width: 12rpx;
 	height: 12rpx;
 	border-radius: 50%;
-	background: linear-gradient(135deg, #4CAF50 0%, #66BB6A 100%);
-	box-shadow: 0 0 0 4rpx rgba(76, 175, 80, 0.15);
-}
-
-.timeline-item.return .dot-inner {
-	background: linear-gradient(135deg, #FF9F29 0%, #FFB84D 100%);
-	box-shadow: 0 0 0 4rpx rgba(255, 159, 41, 0.15);
+	background: var(--dd-nav);
 }
 
 .timeline-content {
@@ -1746,7 +1722,7 @@ const handleSubmit = async () => {
 }
 
 .timeline-title {
-	font-size: 28rpx;
+	font-size: var(--dd-mini-body);
 	font-weight: bold;
 	color: $uni-text-color;
 }
@@ -1755,8 +1731,8 @@ const handleSubmit = async () => {
 	margin-left: 8rpx;
 	padding: 4rpx 12rpx;
 	font-size: 20rpx;
-	color: #FF9F29;
-	background-color: rgba(255, 159, 41, 0.1);
+	color: var(--dd-link);
+	background-color: var(--dd-orange-100);
 	border-radius: 6rpx;
 	font-weight: 500;
 }
@@ -1787,15 +1763,15 @@ const handleSubmit = async () => {
 	gap: 8rpx;
 	margin-top: 24rpx;
 	padding: 16rpx;
-	background: linear-gradient(135deg, rgba(255, 159, 41, 0.1) 0%, rgba(255, 184, 77, 0.05) 100%);
+	background: var(--dd-warning-soft);
 	border-radius: $uni-radius-sm;
-	border-left: 4rpx solid #FF9F29;
+	border-left: 4rpx solid var(--dd-warning);
 }
 
 .notice-text {
 	flex: 1;
-	font-size: 24rpx;
-	color: $uni-text-color-secondary;
+	font-size: var(--dd-mini-support);
+	color: var(--dd-warning);
 	line-height: 1.6;
 }
 
@@ -1817,13 +1793,11 @@ const handleSubmit = async () => {
 	transition: all 0.3s ease;
 
 	&.selected {
-		border-color: transparent;
-		background: linear-gradient(white, white) padding-box,
-		            linear-gradient(135deg, #FF9F29 0%, #FFB84D 100%) border-box;
-		box-shadow: 0 4rpx 16rpx rgba(255, 159, 41, 0.15);
+		background-color: var(--dd-orange-50);
+		border-color: var(--dd-action-primary);
 
 		.insurance-name {
-			color: #FF9F29;
+			color: var(--dd-action-primary);
 		}
 	}
 }
@@ -1850,20 +1824,20 @@ const handleSubmit = async () => {
 }
 
 .insurance-name {
-	font-size: 28rpx;
+	font-size: var(--dd-mini-body);
 	font-weight: bold;
 	color: $uni-text-color;
 	transition: color 0.3s ease;
 }
 
 .insurance-price {
-	font-size: 24rpx;
+	font-size: var(--dd-mini-support);
 	color: $uni-color-primary;
 	font-weight: 600;
 }
 
 .insurance-desc {
-	font-size: 24rpx;
+	font-size: var(--dd-mini-support);
 	color: $uni-text-color-placeholder;
 	line-height: 1.6;
 }
@@ -1877,7 +1851,7 @@ const handleSubmit = async () => {
 }
 
 .insurance-detail-text {
-	font-size: 24rpx;
+	font-size: var(--dd-mini-support);
 	color: $uni-text-color-placeholder;
 }
 
@@ -1916,12 +1890,12 @@ const handleSubmit = async () => {
 }
 
 .service-name {
-	font-size: 28rpx;
+	font-size: var(--dd-mini-body);
 	color: $uni-text-color;
 }
 
 .service-price {
-	font-size: 24rpx;
+	font-size: var(--dd-mini-support);
 	color: $uni-text-color-placeholder;
 }
 
@@ -1934,7 +1908,7 @@ const handleSubmit = async () => {
 }
 
 .service-detail-text {
-	font-size: 24rpx;
+	font-size: var(--dd-mini-support);
 	color: $uni-text-color-placeholder;
 }
 
@@ -1951,23 +1925,23 @@ const handleSubmit = async () => {
 	margin: 0 24rpx 24rpx;
 	padding: 20rpx;
 	border-radius: 12rpx;
-	background: #fff7ed;
-	color: #5d422b;
-	font-size: 24rpx;
+	background: var(--dd-teal-50);
+	color: var(--dd-ink);
+	font-size: var(--dd-mini-support);
 	line-height: 1.5;
 	word-break: break-all;
 }
 
-.ocr-error { color: #c94135; }
+.ocr-error { color: var(--dd-danger); }
 
 .contact-selector {
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
 	padding: 20rpx 24rpx;
-	background-color: #fff7ed;
+	background-color: var(--dd-teal-50);
 	border-radius: $uni-radius-sm;
-	border: 1rpx solid rgba(255, 159, 41, 0.3);
+	border: 1rpx solid var(--dd-line);
 }
 
 .selector-left {
@@ -2001,12 +1975,12 @@ const handleSubmit = async () => {
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
-	font-size: 24rpx;
+	font-size: var(--dd-mini-support);
 	color: $uni-text-color-placeholder;
 }
 
 .helper-link {
-	color: $uni-color-primary;
+	color: var(--dd-link);
 }
 
 .helper-tip {
@@ -2065,9 +2039,9 @@ const handleSubmit = async () => {
 
 .license-card {
 	padding: 20rpx;
-	border: 1rpx dashed rgba(255, 159, 41, 0.5);
+	border: 1rpx dashed var(--dd-line);
 	border-radius: $uni-radius-sm;
-	background-color: #fffaf4;
+	background-color: var(--dd-bg);
 	display: flex;
 	flex-direction: column;
 	gap: 16rpx;
@@ -2112,7 +2086,7 @@ const handleSubmit = async () => {
 	justify-content: center;
 	gap: 8rpx;
 	color: #fff;
-	font-size: 24rpx;
+	font-size: var(--dd-mini-support);
 }
 
 .license-ops {
@@ -2121,16 +2095,16 @@ const handleSubmit = async () => {
 	gap: 24rpx;
 	flex-wrap: wrap;
 	justify-content: flex-start;
-	font-size: 24rpx;
+	font-size: var(--dd-mini-support);
 	color: $uni-color-primary;
 }
 
 .op-link {
-	color: $uni-color-primary;
+	color: var(--dd-link);
 }
 
 .op-link.danger {
-	color: #f56c6c;
+	color: var(--dd-danger);
 }
 
 .notice-section {
@@ -2159,7 +2133,7 @@ const handleSubmit = async () => {
 }
 
 .brief-version {
-	font-size: 24rpx;
+	font-size: var(--dd-mini-support);
 	color: $uni-text-color-placeholder;
 }
 
@@ -2168,10 +2142,10 @@ const handleSubmit = async () => {
 	align-items: center;
 	gap: 6rpx;
 	font-size: 26rpx;
-	color: $uni-color-primary;
+	color: var(--dd-link);
 	padding: 8rpx 12rpx;
 	border-radius: 999rpx;
-	background-color: rgba(255, 159, 41, 0.1);
+	background-color: var(--dd-orange-100);
 }
 
 .brief-action .action-text {
@@ -2183,7 +2157,7 @@ const handleSubmit = async () => {
 	display: flex;
 	align-items: center;
 	gap: 12rpx;
-	font-size: 24rpx;
+	font-size: var(--dd-mini-support);
 	color: $uni-text-color-placeholder;
 }
 
@@ -2210,21 +2184,21 @@ const handleSubmit = async () => {
 }
 
 .notice-block-title {
-	font-size: 28rpx;
+	font-size: var(--dd-mini-body);
 	font-weight: bold;
 	color: $uni-text-color;
 }
 
 .notice-highlight {
-	font-size: 24rpx;
-	color: #ff9f29;
-	background-color: rgba(255, 159, 41, 0.12);
+	font-size: var(--dd-mini-support);
+	color: var(--dd-link);
+	background-color: var(--dd-teal-100);
 	padding: 6rpx 12rpx;
 	border-radius: 8rpx;
 }
 
 .notice-summary {
-	font-size: 24rpx;
+	font-size: var(--dd-mini-support);
 	color: $uni-text-color-secondary;
 	line-height: 1.5;
 }
@@ -2243,15 +2217,15 @@ const handleSubmit = async () => {
 
 .item-badge {
 	font-size: 22rpx;
-	color: #ff9f29;
-	background-color: rgba(255, 159, 41, 0.15);
+	color: var(--dd-link);
+	background-color: var(--dd-teal-100);
 	padding: 4rpx 12rpx;
 	border-radius: 999rpx;
 }
 
 .item-desc {
 	flex: 1;
-	font-size: 24rpx;
+	font-size: var(--dd-mini-support);
 	color: #555;
 	line-height: 1.6;
 }
@@ -2263,7 +2237,7 @@ const handleSubmit = async () => {
 }
 
 .paragraph-text {
-	font-size: 24rpx;
+	font-size: var(--dd-mini-support);
 	color: #555;
 	line-height: 1.6;
 }
@@ -2274,7 +2248,7 @@ const handleSubmit = async () => {
 	background-color: #f9fafb;
 	text-align: center;
 	color: $uni-text-color-placeholder;
-	font-size: 24rpx;
+	font-size: var(--dd-mini-support);
 }
 
 .notice-meta {
@@ -2288,10 +2262,10 @@ const handleSubmit = async () => {
 	align-items: center;
 	gap: 12rpx;
 	padding: 20rpx;
-	background-color: #fff7ed;
-	border: 1rpx dashed rgba(255, 159, 41, 0.5);
+	background-color: var(--dd-teal-50);
+	border: 1rpx dashed var(--dd-line);
 	border-radius: $uni-radius-sm;
-	font-size: 24rpx;
+	font-size: var(--dd-mini-support);
 	color: #555;
 }
 
@@ -2339,12 +2313,12 @@ const handleSubmit = async () => {
 
 .notice-popup-btn {
 	width: 100%;
-	height: 80rpx;
-	line-height: 80rpx;
-	background: linear-gradient(135deg, #FF9F29 0%, #FFB84D 100%);
+	height: 88rpx;
+	line-height: 88rpx;
+	background: var(--dd-action-primary);
 	color: #FFFFFF;
-	border-radius: 40rpx;
-	font-size: 28rpx;
+	border-radius: var(--dd-radius);
+	font-size: var(--dd-mini-button);
 	font-weight: bold;
 	border: none;
 
@@ -2397,7 +2371,7 @@ const handleSubmit = async () => {
 
 .popup-subtitle-text {
 	font-size: 26rpx;
-	color: #FF9F29;
+	color: var(--dd-link);
 }
 
 .detail-popup-body {
@@ -2413,12 +2387,12 @@ const handleSubmit = async () => {
 
 .detail-popup-btn {
 	width: 100%;
-	height: 80rpx;
-	line-height: 80rpx;
-	background: linear-gradient(135deg, #FF9F29 0%, #FFB84D 100%);
+	height: 88rpx;
+	line-height: 88rpx;
+	background: var(--dd-action-primary);
 	color: #FFFFFF;
-	border-radius: 40rpx;
-	font-size: 28rpx;
+	border-radius: var(--dd-radius);
+	font-size: var(--dd-mini-button);
 	font-weight: bold;
 	border: none;
 
@@ -2445,7 +2419,7 @@ const handleSubmit = async () => {
 }
 
 .coupon-text {
-	font-size: 28rpx;
+	font-size: var(--dd-mini-body);
 	color: $uni-text-color-placeholder;
 }
 
@@ -2455,14 +2429,14 @@ const handleSubmit = async () => {
 	gap: 8rpx;
 	margin-top: 16rpx;
 	padding: 12rpx 16rpx;
-	background: linear-gradient(135deg, rgba(82, 196, 26, 0.1) 0%, rgba(82, 196, 26, 0.05) 100%);
+	background: var(--dd-success-soft);
 	border-radius: 8rpx;
-	border-left: 4rpx solid #52C41A;
+	border-left: 4rpx solid var(--dd-success);
 }
 
 .savings-text {
 	font-size: 26rpx;
-	color: #52C41A;
+	color: var(--dd-success);
 	font-weight: 500;
 }
 
@@ -2480,7 +2454,7 @@ const handleSubmit = async () => {
 
 	&.discount {
 		.detail-value {
-			color: #F44336;
+			color: var(--dd-success);
 		}
 	}
 
@@ -2494,20 +2468,21 @@ const handleSubmit = async () => {
 		}
 
 		.detail-value {
-			font-size: 36rpx;
+			font-size: var(--dd-mini-price);
 			font-weight: bold;
-			color: $uni-color-primary;
+			font-variant-numeric: tabular-nums;
+			color: var(--dd-action-primary);
 		}
 	}
 }
 
 .detail-label {
-	font-size: 28rpx;
+	font-size: var(--dd-mini-body);
 	color: $uni-text-color-secondary;
 }
 
 .detail-value {
-	font-size: 28rpx;
+	font-size: var(--dd-mini-body);
 	color: $uni-text-color;
 }
 
@@ -2526,10 +2501,9 @@ const handleSubmit = async () => {
 	justify-content: space-between;
 	padding: 20rpx 32rpx;
 	padding-bottom: calc(20rpx + env(safe-area-inset-bottom));
-	background: linear-gradient(180deg, rgba(255, 255, 255, 0.95) 0%, rgba(255, 255, 255, 1) 100%);
-	backdrop-filter: blur(20rpx);
-	border-top: 1rpx solid rgba(0, 0, 0, 0.05);
-	box-shadow: 0 -8rpx 24rpx rgba(0, 0, 0, 0.08);
+	background: var(--dd-surface);
+	border-top: 1px solid var(--dd-line);
+	gap: 16rpx;
 	z-index: 100;
 }
 
@@ -2541,13 +2515,13 @@ const handleSubmit = async () => {
 
 .quote-error {
 	max-width: 380rpx;
-	color: #c43d32;
-	font-size: 20rpx;
-	line-height: 28rpx;
+	color: var(--dd-danger);
+	font-size: var(--dd-mini-support);
+	line-height: var(--dd-leading-support);
 }
 
 .total-label {
-	font-size: 24rpx;
+	font-size: var(--dd-mini-support);
 	color: $uni-text-color-placeholder;
 }
 
@@ -2557,37 +2531,41 @@ const handleSubmit = async () => {
 	color: $uni-color-primary;
 
 	.currency {
-		font-size: 24rpx;
+		font-size: var(--dd-mini-support);
 		font-weight: bold;
 	}
 
 	.price {
-		font-size: 40rpx;
+		font-size: var(--dd-mini-price);
 		font-weight: bold;
+		font-variant-numeric: tabular-nums;
 		margin-left: 4rpx;
 	}
 }
 
 .submit-btn {
+	flex-shrink: 0;
 	margin: 0;
-	padding: 0 56rpx;
+	padding: 0 40rpx;
 	height: 88rpx;
 	line-height: 88rpx;
-	font-size: 32rpx;
-	background: linear-gradient(135deg, #FF9F29 0%, #FFB84D 100%);
-	color: #FFFFFF;
-	border-radius: 44rpx;
-	font-weight: bold;
-	box-shadow: 0 8rpx 24rpx rgba(255, 159, 41, 0.35);
-	transition: all 0.3s ease;
+	font-size: var(--dd-mini-button);
+	background: var(--dd-action-primary);
+	color: var(--dd-surface);
+	border-radius: var(--dd-radius);
+	font-weight: 700;
 
 	&::after {
 		border: none;
 	}
 
 	&:active {
-		transform: scale(0.98);
-		box-shadow: 0 4rpx 16rpx rgba(255, 159, 41, 0.3);
+		background: var(--dd-orange-700);
+	}
+
+	&[disabled] {
+		background: #F0F2F5;
+		color: #B3B3B3;
 	}
 }
 </style>

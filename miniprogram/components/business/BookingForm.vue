@@ -11,7 +11,7 @@
           <text class="diff-switch__text" :class="{ active: isDifferentLocation }">异地还车</text>
           <u-icon
             :name="isDifferentLocation ? 'checkmark-circle-fill' : 'checkmark-circle'"
-            :color="isDifferentLocation ? '#FF9F29' : '#C8CDD9'"
+            :color="isDifferentLocation ? 'var(--dd-nav)' : 'var(--dd-text-muted)'"
             size="18"
           />
         </view>
@@ -82,7 +82,7 @@
       </view>
     </view>
 
-    <button class="submit-btn" hover-class="submit-btn-hover" @tap="handleSearch">立即去选车</button>
+    <button class="submit-btn" hover-class="submit-btn-hover" @tap="handleSearch">找房车</button>
 
     <CityStorePicker
       ref="cityStorePicker"
@@ -622,16 +622,17 @@ defineExpose({
 
 <style scoped lang="scss">
 .booking-form-card {
-  background: #ffffff;
-  border-radius: $uni-radius-lg;
-  padding: 32rpx;
-  box-shadow: $uni-shadow-float;
+  background: var(--dd-surface);
+  border: 1px solid var(--dd-line);
+  border-radius: var(--dd-radius-lg);
+  padding: 24rpx;
+  box-shadow: var(--dd-shadow-card);
 }
 
 .form-header {
   display: flex;
   align-items: center;
-  margin-bottom: 28rpx;
+  margin-bottom: 16rpx;
 }
 
 .tab-item {
@@ -684,7 +685,7 @@ defineExpose({
 }
 
 .diff-switch__text.active {
-  color: $uni-color-primary;
+  color: var(--dd-nav);
   font-weight: 600;
 }
 
@@ -719,7 +720,7 @@ defineExpose({
   top: 50%;
   width: 1px;
   height: 28rpx;
-  background: #e5e6eb;
+  background: var(--dd-line);
   transform: translateY(-50%);
 }
 
@@ -744,7 +745,7 @@ defineExpose({
 
 .divider-line {
   height: 1rpx;
-  margin: 28rpx 0;
+  margin: 20rpx 0;
   background: $uni-border-color-light;
 }
 
@@ -752,7 +753,7 @@ defineExpose({
   display: flex;
   align-items: flex-start;
   gap: 8rpx;
-  margin-bottom: 36rpx;
+  margin-bottom: 24rpx;
 }
 
 .date-block {
@@ -813,7 +814,7 @@ defineExpose({
 .duration-box__line {
   flex: 1;
   height: 1rpx;
-  background: #e5e6eb;
+  background: var(--dd-line);
 }
 
 .duration-box__badge {
@@ -830,11 +831,10 @@ defineExpose({
   line-height: 96rpx;
   border: none;
   border-radius: $uni-radius-btn;
-  background: $uni-color-primary-gradient;
+  background: var(--dd-action-primary);
   color: #ffffff;
-  font-size: 34rpx;
+  font-size: var(--dd-mini-button);
   font-weight: 700;
-  box-shadow: $uni-shadow-glow;
 }
 
 .submit-btn::after {
@@ -842,7 +842,6 @@ defineExpose({
 }
 
 .submit-btn-hover {
-  opacity: 0.92;
-  transform: scale(0.99);
+  background: var(--dd-orange-700);
 }
 </style>

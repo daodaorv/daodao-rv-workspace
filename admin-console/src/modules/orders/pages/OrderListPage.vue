@@ -2,33 +2,41 @@
   <section class="order-workbench">
     <header class="page-title">
       <div>
-        <p class="eyebrow">订单管理</p>
         <h2>租赁订单处理台</h2>
       </div>
       <div class="toolbar">
-        <el-input
-          v-model="keyword"
-          clearable
-          class="keyword-input"
-          placeholder="搜索订单号、车辆、联系人"
-          @keyup.enter="submitSearch"
-          @clear="submitSearch"
-        />
-        <el-select v-model="rentalSource" class="rental-source-filter" clearable aria-label="订单来源" placeholder="全部租赁订单" @change="loadOrders({ resetPage: true })">
-          <el-option label="普通租赁" value="ordinary" />
-          <el-option label="特惠租车" value="special-offer" />
-          <el-option label="特惠还车异常" value="special-offer-return-exception" />
-        </el-select>
-        <el-radio-group v-model="archiveStatus" class="archive-filter" aria-label="归档状态">
-          <el-radio-button
-            v-for="option in archiveStatusOptions"
-            :key="option.value"
-            :value="option.value"
-          >
-            {{ option.label }}
-          </el-radio-button>
-        </el-radio-group>
-        <el-button :loading="loading" @click="loadOrders()">刷新</el-button>
+        <div class="toolbar-field keyword-input">
+          <label for="order-keyword">搜索订单</label>
+          <el-input
+            id="order-keyword"
+            v-model="keyword"
+            clearable
+            placeholder="订单号、车辆、联系人"
+            @keyup.enter="submitSearch"
+            @clear="submitSearch"
+          />
+        </div>
+        <div class="toolbar-field rental-source-filter">
+          <label for="order-rental-source">订单来源</label>
+          <el-select id="order-rental-source" v-model="rentalSource" clearable placeholder="全部租赁订单" @change="loadOrders({ resetPage: true })">
+            <el-option label="普通租赁" value="ordinary" />
+            <el-option label="特惠租车" value="special-offer" />
+            <el-option label="特惠还车异常" value="special-offer-return-exception" />
+          </el-select>
+        </div>
+        <div class="toolbar-field">
+          <span id="order-archive-status">归档状态</span>
+          <el-radio-group v-model="archiveStatus" aria-labelledby="order-archive-status">
+            <el-radio-button
+              v-for="option in archiveStatusOptions"
+              :key="option.value"
+              :value="option.value"
+            >
+              {{ option.label }}
+            </el-radio-button>
+          </el-radio-group>
+        </div>
+        <el-button type="primary" :loading="loading" @click="submitSearch">查询</el-button>
       </div>
     </header>
 
@@ -39,55 +47,16 @@
         type="button"
         class="status-tab"
         :class="{ 'status-tab--active': activeStatus === tab.key }"
+        :title="tab.helper"
+        :aria-pressed="activeStatus === tab.key"
         @click="changeStatus(tab.key)"
       >
         <span>{{ tab.label }}</span>
         <strong>{{ statusCounts[tab.key] }}</strong>
-        <small>{{ tab.helper }}</small>
       </button>
     </nav>
 
     <el-alert v-if="errorMessage" type="error" :closable="false" :title="errorMessage" />
-
-    <section class="operations-overview" aria-label="运营待办概览">
-      <button
-        v-for="item in operationsOverview"
-        :key="item.key"
-        type="button"
-        class="overview-card"
-        :class="`overview-card--${item.severity}`"
-        @click="changeStatus(item.targetStatus)"
-      >
-        <span>{{ item.label }}</span>
-        <strong>{{ item.value }}</strong>
-        <small>{{ item.helper }}</small>
-      </button>
-    </section>
-
-    <section v-if="riskQueue.length" class="risk-panel">
-      <div class="risk-panel__head">
-        <div>
-          <p class="eyebrow">优先处理</p>
-          <h3>逾期、收款和售后风险</h3>
-        </div>
-        <span>按逾期和待审核优先级排序</span>
-      </div>
-      <div class="risk-list">
-        <button
-          v-for="item in riskQueue"
-          :key="`${item.orderNo}-${item.title}`"
-          type="button"
-          class="risk-item"
-          :class="`risk-item--${item.severity}`"
-          @click="openRiskItem(item)"
-        >
-          <strong>{{ item.title }}</strong>
-          <span>{{ item.orderNo }}</span>
-          <small>{{ item.helper }}</small>
-          <em>{{ formatDateTime(item.dueAt) }}</em>
-        </button>
-      </div>
-    </section>
 
     <section class="table-panel">
       <div class="table-panel__head">
@@ -100,8 +69,8 @@
         </el-button>
       </div>
 
-      <el-table v-loading="loading" :data="orders" row-key="id" border empty-text="暂无订单数据">
-        <el-table-column label="订单信息" min-width="230">
+      <el-table v-loading="loading" :data="orders" row-key="id" empty-text="暂无订单数据">
+        <el-table-column label="订单信息" min-width="190">
           <template #default="{ row }">
             <div class="cell-stack">
               <strong>{{ row.orderNo }}</strong>
@@ -110,7 +79,7 @@
             </div>
           </template>
         </el-table-column>
-        <el-table-column label="车辆与门店" min-width="260">
+        <el-table-column label="车辆与门店" min-width="224">
           <template #default="{ row }">
             <div class="cell-stack">
               <strong>{{ row.vehicleName || row.vehicle?.name || '--' }}</strong>
@@ -121,7 +90,7 @@
             </div>
           </template>
         </el-table-column>
-        <el-table-column label="款项" min-width="150">
+        <el-table-column label="款项" align="right" min-width="134">
           <template #default="{ row }">
             <div class="cell-stack">
               <strong>{{ formatAmount(row.actualAmount) }}</strong>
@@ -132,13 +101,19 @@
         <el-table-column label="当前状态" min-width="150">
           <template #default="{ row }">
             <div class="cell-stack">
-              <el-tag :type="getOrderStatusTagType(row)">
+              <el-tag
+                round
+                class="rental-status"
+                :data-status="getOrderStatusCode(row)"
+                :type="row.cancellationRequestStatus === 'pending' ? 'warning' : getOrderStatusTagType(row)"
+                :class="{ 'rental-status--cancellation': row.cancellationRequestStatus === 'pending' }"
+              >
                 {{ row.cancellationRequestStatus === 'pending' ? '取消待审核' : getOrderStatusName(row) }}
               </el-tag>
-              <el-tag v-if="row.archivedAt" type="info" effect="plain">已归档</el-tag>
+              <el-tag round v-if="row.archivedAt" type="info" effect="plain">已归档</el-tag>
               <span>{{ row.isSpecialOffer || row.specialOfferId ? '特惠租车' : '普通租赁' }}</span>
-              <el-tag v-if="row.specialOfferWrongReturn" type="warning" effect="plain">错还门店</el-tag>
-              <el-tag v-else-if="row.specialOfferReturnSettlement?.reason === 'overdue'" type="warning" effect="plain">逾期重算</el-tag>
+              <el-tag round v-if="row.specialOfferWrongReturn" type="warning" effect="plain">错还门店</el-tag>
+              <el-tag round v-else-if="row.specialOfferReturnSettlement?.reason === 'overdue'" type="warning" effect="plain">逾期重算</el-tag>
             </div>
           </template>
         </el-table-column>
@@ -160,7 +135,7 @@
             </div>
           </template>
         </el-table-column>
-        <el-table-column label="操作" min-width="300" fixed="right">
+        <el-table-column label="操作" min-width="260">
           <template #default="{ row }">
             <div class="actions">
               <el-button v-if="!row.archivedAt" link type="primary" @click="openPrimaryAction(row)">
@@ -217,6 +192,46 @@
         />
       </div>
     </section>
+
+    <section class="operations-overview" aria-label="运营待办概览">
+      <button
+        v-for="item in operationsOverview"
+        :key="item.key"
+        type="button"
+        class="overview-card"
+        :class="`overview-card--${item.severity}`"
+        @click="changeStatus(item.targetStatus)"
+      >
+        <span>{{ item.label }}</span>
+        <strong>{{ item.value }}</strong>
+        <small>{{ item.helper }}</small>
+      </button>
+    </section>
+
+    <section v-if="riskQueue.length" class="risk-panel">
+      <div class="risk-panel__head">
+        <div>
+          <p class="eyebrow">优先处理</p>
+          <h3>逾期、收款和售后风险</h3>
+        </div>
+        <span>按逾期和待审核优先级排序</span>
+      </div>
+      <div class="risk-list">
+        <button
+          v-for="item in riskQueue"
+          :key="`${item.orderNo}-${item.title}`"
+          type="button"
+          class="risk-item"
+          :class="`risk-item--${item.severity}`"
+          @click="openRiskItem(item)"
+        >
+          <strong>{{ item.title }}</strong>
+          <span>{{ item.orderNo }}</span>
+          <small>{{ item.helper }}</small>
+          <em>{{ formatDateTime(item.dueAt) }}</em>
+        </button>
+      </div>
+    </section>
   </section>
 </template>
 
@@ -270,6 +285,7 @@ import {
   canUnarchiveOrder,
   formatAmount,
   formatDateTime,
+  getOrderStatusCode,
   getOrderStatusName,
   getOrderStatusTagType
 } from '../order-utils'
@@ -586,7 +602,7 @@ onMounted(() => {
 .page-title,
 .table-panel {
   border: 1px solid var(--dd-line);
-  border-radius: 8px;
+  border-radius: var(--dd-radius);
   background: var(--dd-card);
 }
 
@@ -599,31 +615,35 @@ onMounted(() => {
   padding: 18px 20px;
 }
 
-.page-title h2,
-.eyebrow {
+.page-title h2 {
   margin: 0;
+  font-size: var(--dd-pc-title);
+  line-height: var(--dd-leading-title);
 }
 
 .eyebrow {
-  margin-bottom: 6px;
-  color: rgba(22, 33, 47, 0.56);
-  font-size: 12px;
+  margin: 0 0 6px;
+  color: var(--dd-text-secondary);
+  font-size: var(--dd-pc-support);
 }
 
 .toolbar {
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   gap: 10px;
   flex-wrap: wrap;
+}
+
+.toolbar-field {
+  display: grid;
+  gap: 4px;
+  color: var(--dd-text-secondary);
+  font-size: var(--dd-pc-support);
 }
 
 .keyword-input {
   width: 260px;
   max-width: 100%;
-}
-
-.archive-filter {
-  flex: 0 1 auto;
 }
 
 .rental-source-filter {
@@ -635,9 +655,10 @@ onMounted(() => {
 }
 
 .status-tabs {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 120px), 1fr));
-  gap: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  border-bottom: 1px solid var(--dd-line);
 }
 
 .operations-overview {
@@ -647,14 +668,15 @@ onMounted(() => {
 }
 
 .status-tab {
-  display: grid;
-  gap: 4px;
-  min-height: 86px;
-  padding: 12px;
-  border: 1px solid var(--dd-line);
-  border-radius: 8px;
-  background: #fff;
-  color: #172033;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  background: transparent;
+  color: var(--dd-ink);
   text-align: left;
   cursor: pointer;
 }
@@ -664,8 +686,8 @@ onMounted(() => {
   display: grid;
   gap: 5px;
   border: 1px solid var(--dd-line);
-  background: #fff;
-  color: #172033;
+  background: var(--dd-surface);
+  color: var(--dd-ink);
   text-align: left;
   cursor: pointer;
 }
@@ -673,11 +695,12 @@ onMounted(() => {
 .overview-card {
   min-height: 104px;
   padding: 14px;
-  border-radius: 8px;
+  border-radius: var(--dd-radius);
 }
 
 .status-tab strong {
-  font-size: 22px;
+  font-size: var(--dd-pc-support);
+  font-variant-numeric: tabular-nums;
 }
 
 .overview-card strong {
@@ -685,13 +708,13 @@ onMounted(() => {
 }
 
 .overview-card--warning {
-  border-color: #fbbf24;
-  background: #fffbeb;
+  border-color: var(--dd-warning-soft);
+  background: var(--dd-warning-soft);
 }
 
 .overview-card--danger {
-  border-color: #f87171;
-  background: #fef2f2;
+  border-color: var(--dd-danger-soft);
+  background: var(--dd-danger-soft);
 }
 
 .risk-panel {
@@ -699,7 +722,7 @@ onMounted(() => {
   gap: 12px;
   padding: 16px;
   border: 1px solid var(--dd-line);
-  border-radius: 8px;
+  border-radius: var(--dd-radius);
   background: var(--dd-card);
 }
 
@@ -715,7 +738,7 @@ onMounted(() => {
 }
 
 .risk-panel__head span {
-  color: rgba(22, 33, 47, 0.62);
+  color: var(--dd-text-secondary);
   font-size: 13px;
 }
 
@@ -727,10 +750,9 @@ onMounted(() => {
 
 .risk-item {
   padding: 12px;
-  border-radius: 8px;
+  border-radius: var(--dd-radius);
 }
 
-.status-tab small,
 .overview-card small,
 .risk-item span,
 .risk-item small,
@@ -738,7 +760,7 @@ onMounted(() => {
 .table-panel__head span,
 .cell-stack span,
 .cell-stack small {
-  color: rgba(22, 33, 47, 0.62);
+  color: var(--dd-text-secondary);
 }
 
 .risk-item em {
@@ -746,21 +768,37 @@ onMounted(() => {
 }
 
 .risk-item--warning {
-  border-color: #fbbf24;
+  border-color: var(--dd-warning-soft);
 }
 
 .risk-item--danger {
-  border-color: #f87171;
-  background: #fff7f7;
+  border-color: var(--dd-danger-soft);
+  background: var(--dd-danger-soft);
 }
 
 .status-tab--active {
-  border-color: #0f766e;
-  background: #eefcf8;
+  border-color: var(--dd-action-primary);
+  color: var(--dd-nav);
 }
 
 .table-panel {
   overflow: hidden;
+  box-shadow: var(--dd-shadow-card);
+}
+
+.table-panel :deep(.el-table) {
+  --el-table-header-bg-color: var(--dd-teal-50);
+  --el-table-text-color: var(--dd-ink);
+  font-size: var(--dd-pc-body);
+}
+
+.table-panel :deep(th) {
+  color: var(--dd-text-secondary);
+  font-size: var(--dd-pc-support);
+}
+
+.table-panel :deep(.el-tag) {
+  justify-self: start;
 }
 
 .table-panel__head {
@@ -775,6 +813,7 @@ onMounted(() => {
 .pagination {
   display: flex;
   justify-content: flex-end;
+  overflow-x: auto;
   padding: 14px 16px;
   border-top: 1px solid var(--dd-line);
 }
@@ -792,10 +831,14 @@ onMounted(() => {
   flex-wrap: wrap;
 }
 
+.actions :deep(.el-button + .el-button) {
+  margin-left: 0;
+}
+
 .archive-meta strong {
   margin-right: 4px;
-  color: #172033;
-  font-size: 12px;
+  color: var(--dd-ink);
+  font-size: var(--dd-pc-support);
 }
 
 .archive-action-button {

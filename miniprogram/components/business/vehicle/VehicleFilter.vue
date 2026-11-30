@@ -13,7 +13,7 @@
 				<u-icon 
 					:name="activeTab === tab.key ? 'arrow-up-fill' : 'arrow-down-fill'" 
 					size="10" 
-					:color="activeTab === tab.key || hasValue(tab.key) ? '#FF9F29' : '#86909C'"
+					:color="activeTab === tab.key || hasValue(tab.key) ? 'var(--dd-nav)' : 'var(--dd-text-muted)'"
 				></u-icon>
 			</view>
 			
@@ -21,8 +21,8 @@
 			<view class="filter-tab sort" @tap="toggleSort">
 				<text :class="{ active: sortOrder !== 'default' }">排序</text>
 				<view class="sort-icon-group">
-					<u-icon name="arrow-up-fill" size="8" :color="sortOrder === 'asc' ? '#FF9F29' : '#CCC'"></u-icon>
-					<u-icon name="arrow-down-fill" size="8" :color="sortOrder === 'desc' ? '#FF9F29' : '#CCC'"></u-icon>
+					<u-icon name="arrow-up-fill" size="8" :color="sortOrder === 'asc' ? 'var(--dd-nav)' : '#CCC'"></u-icon>
+					<u-icon name="arrow-down-fill" size="8" :color="sortOrder === 'desc' ? 'var(--dd-nav)' : '#CCC'"></u-icon>
 				</view>
 			</view>
 		</view>
@@ -152,7 +152,7 @@ const toggleSort = () => {
 
 <style scoped lang="scss">
 .vehicle-filter {
-	background-color: #FFFFFF;
+	background-color: var(--dd-bg);
 	position: sticky;
 	top: 0;
 	z-index: 99;
@@ -165,8 +165,9 @@ const toggleSort = () => {
 
 .filter-bar {
 	display: flex;
-	height: 88rpx;
+	min-height: 80rpx;
 	align-items: center;
+	gap: 8rpx;
 	padding: 0 24rpx;
 }
 
@@ -176,19 +177,25 @@ const toggleSort = () => {
 	align-items: center;
 	justify-content: center;
 	gap: 8rpx;
-	font-size: 28rpx;
-	color: #333;
+	min-height: 56rpx;
+	min-width: 0;
+	padding: 0 8rpx;
+	border: 1px solid var(--dd-line);
+	border-radius: 999rpx;
+	background: var(--dd-surface);
+	font-size: var(--dd-mini-support);
+	color: var(--dd-nav);
 	transition: all 0.2s;
 	
 	&.active {
-		color: $uni-color-primary;
+		background: var(--dd-teal-100);
+		border-color: var(--dd-nav);
 		font-weight: 600;
 	}
 	
 	&.sort {
-		flex: 0 0 120rpx;
-		border-left: 1rpx solid #F2F3F5;
-		height: 40rpx;
+		flex: 0 0 auto;
+		padding: 0 16rpx;
 	}
 }
 
@@ -220,9 +227,9 @@ const toggleSort = () => {
 	border: 2rpx solid transparent;
 	
 	&.selected {
-		background-color: rgba(255, 159, 41, 0.08);
-		color: $uni-color-primary;
-		border-color: $uni-color-primary;
+		background-color: var(--dd-teal-100);
+		color: var(--dd-nav);
+		border-color: var(--dd-nav);
 		font-weight: bold;
 	}
 }

@@ -1,11 +1,11 @@
 <template>
-  <view class="acceptance-draft">
-    <button size="mini" :disabled="busy" @click="load">{{ !shown ? '统一验收资料' : payload?.editable ? '重新加载验收草稿' : '刷新验收进度' }}</button>
+  <view class="acceptance-draft" :class="{ 'direction-b-handoff': directionBHandoff }">
+    <button size="mini" :class="{ 'handoff-primary': !shown }" :disabled="busy" @click="load">{{ !shown ? '统一验收资料' : payload?.editable ? '重新加载验收草稿' : '刷新验收进度' }}</button>
     <text v-if="message" class="acceptance-note">{{ message }}</text>
     <view v-if="shown && content">
       <text class="acceptance-note">{{ payload.taskNo }} · 版本{{ version }} · 保存不代表完成订单</text>
       <view class="acceptance-steps">
-        <button v-for="(label,index) in steps" :key="label" size="mini" :type="step === index ? 'primary' : 'default'" :disabled="busy" @click="goStep(index)">{{ index + 1 }}. {{ label }}</button>
+        <button v-for="(label,index) in steps" :key="label" size="mini" :type="step === index && !directionBHandoff ? 'primary' : 'default'" :class="{ 'handoff-step-active': step === index }" :disabled="busy" @click="goStep(index)">{{ index + 1 }}. {{ label }}</button>
       </view>
       <text class="acceptance-note">第 {{ step + 1 }} 步，共 {{ steps.length }} 步：{{ steps[step] }}</text>
       <view v-if="step === 0">
@@ -22,7 +22,7 @@
       </view>
       <view v-if="step === 1">
       <picker :range="photoLabels" :value="photoPosition" :disabled="busy || !payload.editable" @change="photoPosition=Number($event.detail.value)"><view class="acceptance-choice">照片部位：{{ photoLabels[photoPosition] }}</view></picker>
-      <button :disabled="busy || !payload.editable" @click="uploadPhoto">拍照或选择照片</button>
+      <button class="handoff-primary handoff-photo" :disabled="busy || !payload.editable" @click="uploadPhoto">拍照或选择照片</button>
       <view v-for="(photo,index) in content.photos" :key="photo.assetId" class="acceptance-field">
         <text>照片{{ index+1 }} · {{ photoLabels[photoCodes.indexOf(photo.position)] }}</text>
         <input v-model="photo.remark" :disabled="busy || !payload.editable" placeholder="照片说明" :maxlength="500" />
@@ -45,8 +45,8 @@
       <picker :disabled="busy || !payload.editable" :range="['待检查','正常交接','有异常待处理','拒绝确认']" @change="content.conclusion=['pending','normal','exception','refused'][Number($event.detail.value)]"><view class="acceptance-choice">验收结论：{{ {pending:'待检查',normal:'正常交接',exception:'有异常待处理',refused:'拒绝确认'}[content.conclusion] }}</view></picker>
       <text v-for="issue in readiness" :key="issue" class="acceptance-note">{{ issue }}</text>
 
-      <button v-if="payload.editable && version" :disabled="busy" @click="freeze">核对并冻结签署版本</button>
-      <AcceptanceSignaturePad v-if="payload.record?.status === 'awaiting_signatures' && !payload.record.staffSigned" :version="version" :content-hash="payload.record.contentHash" :submit-signature="sign" @signed="afterSign" />
+      <button v-if="payload.editable && version" class="handoff-primary" :disabled="busy" @click="freeze">核对并冻结签署版本</button>
+      <AcceptanceSignaturePad v-if="payload.record?.status === 'awaiting_signatures' && !payload.record.staffSigned" :version="version" :content-hash="payload.record.contentHash" :submit-signature="sign" :direction-b-handoff="directionBHandoff" @signed="afterSign" />
       <text v-if="payload.record?.status === 'awaiting_signatures' && payload.record.staffSigned" class="acceptance-note">工作人员已签署，等待客户本人确认</text>
       <text v-if="payload.record?.status === 'completed'" class="acceptance-note">双方已签署，订单节点已完成</text>
       <text v-if="payload.record?.status === 'disputed'" class="acceptance-note">客户异议：{{ payload.disputeReason || '请联系客户核实' }}。订单节点未完成，请联系有权限的管理人员核实并建立更正版本。</text>
@@ -54,7 +54,7 @@
       <view class="acceptance-steps">
         <button v-if="step > 0" size="mini" :disabled="busy" @click="goStep(step - 1)">上一步</button>
         <button v-if="step < steps.length - 1" size="mini" :disabled="busy" @click="goStep(step + 1)">下一步</button>
-        <button v-if="payload.editable" size="mini" :disabled="busy" @click="save">保存验收草稿</button>
+        <button v-if="payload.editable" size="mini" :class="{ 'handoff-primary': step === 0 || (step === 2 && !version) }" :disabled="busy" @click="save">保存验收草稿</button>
       </view>
     </view>
   </view>
@@ -67,7 +67,10 @@ const put = (path, data) => request(path, { method: 'PUT', data })
 const post = (path, data) => request(path, { method: 'POST', data })
 import AcceptanceSignaturePad from './AcceptanceSignaturePad.vue'
 const emit = defineEmits(['refreshed'])
-const props = defineProps({ taskId: { type: String, required: true } })
+const props = defineProps({
+  taskId: { type: String, required: true },
+  directionBHandoff: Boolean,
+})
 const shown=ref(false),busy=ref(false),message=ref(''),content=ref(null),payload=ref(null),version=ref(0),readiness=ref([])
 const steps = ['车辆检查', '照片与损坏', '结论与签署']
 const step = ref(0)
@@ -154,4 +157,69 @@ async function save(){if(busy.value)return;busy.value=true;message.value='';try{
 .acceptance-field { margin: 18rpx 0; }
 .acceptance-note { display: block; margin: 12rpx 0; color: #596579; font-size: 26rpx; }
 .acceptance-choice { padding: 16rpx; background: #f2f5f8; color: #24344b; }
+.direction-b-handoff {
+  padding: 24rpx;
+  border: 1px solid var(--dd-line);
+  border-radius: var(--dd-radius-lg);
+  background: var(--dd-surface);
+  box-shadow: var(--dd-shadow-card);
+  color: var(--dd-ink);
+  font-size: var(--dd-mobile-body);
+}
+.direction-b-handoff .acceptance-note { color: var(--dd-text-secondary); }
+.direction-b-handoff .acceptance-field { margin: 24rpx 0; }
+.direction-b-handoff .acceptance-field > text { display: block; margin-bottom: 8rpx; }
+.direction-b-handoff .acceptance-choice,
+.direction-b-handoff input,
+.direction-b-handoff textarea {
+  box-sizing: border-box;
+  min-height: 96rpx;
+  width: 100%;
+  padding: 16rpx;
+  margin-bottom: 8rpx;
+  background: var(--dd-bg);
+  color: var(--dd-ink);
+  border: 1px solid var(--dd-line);
+  border-radius: var(--dd-radius);
+  font-size: var(--dd-mobile-body);
+}
+.direction-b-handoff .acceptance-choice { display: flex; align-items: center; }
+.direction-b-handoff input:focus,
+.direction-b-handoff textarea:focus { border-color: var(--dd-action-primary); }
+.direction-b-handoff button {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 88rpx;
+  padding: 12rpx 16rpx;
+  background: var(--dd-surface);
+  color: var(--dd-nav);
+  border: 1px solid var(--dd-line);
+  border-radius: var(--dd-radius);
+  font-size: var(--dd-mobile-body);
+  line-height: var(--dd-leading-title);
+  white-space: normal;
+}
+.direction-b-handoff button::after { border: 0; }
+.direction-b-handoff .handoff-step-active {
+  background: var(--dd-teal-100);
+  border-color: var(--dd-teal-600);
+}
+.direction-b-handoff .handoff-primary {
+  background: var(--dd-action-primary);
+  border-color: var(--dd-action-primary);
+  color: var(--dd-surface);
+  font-size: var(--dd-mobile-button);
+}
+.direction-b-handoff .handoff-primary:active {
+  background: var(--dd-orange-700);
+  border-color: var(--dd-orange-700);
+}
+.direction-b-handoff .handoff-photo { min-height: 96px; width: 100%; }
+.direction-b-handoff button[disabled] {
+  color: var(--dd-text-secondary);
+  background: var(--dd-line-soft);
+  border-color: var(--dd-line);
+}
 </style>

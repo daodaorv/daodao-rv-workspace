@@ -8,7 +8,7 @@
 				<u-icon 
 					:name="favoritedState ? 'heart-fill' : 'heart'" 
 					size="20" 
-					:color="favoritedState ? '#FF4D4F' : '#FFFFFF'"
+					:color="favoritedState ? 'var(--dd-danger)' : '#FFFFFF'"
 				></u-icon>
 			</view>
 			<!-- 品牌Logo/水印 (可选) -->
@@ -17,14 +17,7 @@
 
 		<!-- 信息区域 -->
 		<view class="card-body">
-			<view class="header-row">
-				<text class="title">{{ displayName }}</text>
-				<view class="price-box">
-					<text v-if="displayPrice !== '待配置'" class="currency">¥</text>
-					<text class="amount">{{ displayPrice }}</text>
-					<text v-if="displayPrice !== '待配置'" class="unit">/日</text>
-				</view>
-			</view>
+			<text class="title">{{ displayName }}</text>
 
 			<!-- 标签行 -->
 			<view class="tags-row">
@@ -34,18 +27,25 @@
 			</view>
 
 			<!-- 规格参数 (图标化) -->
-			<view class="specs-row">
-				<view class="spec-item">
-					<u-icon name="car" size="14" color="#86909C"></u-icon>
-					<text class="spec-text">{{ displayType }}</text>
+			<view class="card-footer">
+				<view class="specs-row">
+					<view class="spec-item">
+						<u-icon name="car" size="14" color="var(--dd-nav)"></u-icon>
+						<text class="spec-text">{{ displayType }}</text>
+					</view>
+					<view class="spec-item">
+						<u-icon name="account-fill" size="14" color="var(--dd-nav)"></u-icon>
+						<text class="spec-text">{{ seatBedText }}</text>
+					</view>
+					<view class="spec-item">
+						<u-icon name="setting-fill" size="14" color="var(--dd-nav)"></u-icon>
+						<text class="spec-text">{{ displayTransmission }}</text>
+					</view>
 				</view>
-				<view class="spec-item">
-					<u-icon name="account-fill" size="14" color="#86909C"></u-icon>
-					<text class="spec-text">{{ seatBedText }}</text>
-				</view>
-				<view class="spec-item">
-					<u-icon name="setting-fill" size="14" color="#86909C"></u-icon>
-					<text class="spec-text">{{ displayTransmission }}</text>
+				<view class="price-box">
+					<text v-if="displayPrice !== '待配置'" class="currency">¥</text>
+					<text class="amount" :class="{ 'amount--unavailable': displayPrice === '待配置' }">{{ displayPrice }}</text>
+					<text v-if="displayPrice !== '待配置'" class="unit">/日</text>
 				</view>
 			</view>
 		</view>
@@ -136,11 +136,11 @@ const handleFavorite = () => {
 
 <style scoped lang="scss">
 .vehicle-card {
-	background-color: #FFFFFF;
-	border-radius: $uni-radius-lg;
+	background-color: var(--dd-surface);
+	border: 1px solid var(--dd-line);
+	border-radius: var(--dd-radius-lg);
 	overflow: hidden;
 	box-shadow: $uni-shadow-card;
-	margin-bottom: 32rpx;
 	position: relative;
 	
 	&:active {
@@ -152,7 +152,7 @@ const handleFavorite = () => {
 .image-wrapper {
 	position: relative;
 	width: 100%;
-	height: 380rpx; // 16:9 略高
+	height: 288rpx;
 }
 
 .vehicle-image {
@@ -188,30 +188,24 @@ const handleFavorite = () => {
 }
 
 .card-body {
-	padding: 24rpx 32rpx;
-}
-
-.header-row {
-	display: flex;
-	justify-content: space-between;
-	align-items: flex-start;
-	margin-bottom: 16rpx;
+	padding: 16rpx 20rpx;
 }
 
 .title {
-	font-size: 34rpx;
+	display: block;
+	margin-bottom: 8rpx;
+	font-size: var(--dd-mini-title);
 	font-weight: bold;
 	color: $uni-text-color;
-	line-height: 1.4;
-	flex: 1;
-	margin-right: 16rpx;
+	line-height: var(--dd-leading-title);
 }
 
 .price-box {
 	display: flex;
 	align-items: baseline;
-	color: $uni-color-error; // 价格醒目
+	color: var(--dd-action-primary);
 	flex-shrink: 0;
+	margin-left: auto;
 }
 
 .currency {
@@ -220,10 +214,15 @@ const handleFavorite = () => {
 }
 
 .amount {
-	font-size: 40rpx;
+	font-size: var(--dd-mini-price);
 	font-weight: bold;
-	font-family: 'DIN Alternate', sans-serif;
+	font-variant-numeric: tabular-nums;
 	margin: 0 2rpx;
+}
+
+.amount--unavailable {
+	color: var(--dd-text-secondary);
+	font-size: var(--dd-mini-support);
 }
 
 .unit {
@@ -235,23 +234,29 @@ const handleFavorite = () => {
 	display: flex;
 	flex-wrap: wrap;
 	gap: 12rpx;
-	margin-bottom: 20rpx;
+	margin-bottom: 8rpx;
 }
 
 .tag-item {
-	font-size: 20rpx;
-	color: $uni-text-color-secondary;
-	background-color: $uni-bg-color;
+	font-size: var(--dd-mini-support);
+	color: var(--dd-nav);
+	background-color: var(--dd-teal-50);
 	padding: 4rpx 16rpx;
 	border-radius: 20rpx;
 }
 
+.card-footer {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 8rpx 16rpx;
+}
+
 .specs-row {
 	display: flex;
-	align-items: center;
-	gap: 24rpx;
-	padding-top: 20rpx;
-	border-top: 1rpx solid $uni-border-color-light;
+	flex-wrap: wrap;
+	gap: 8rpx 16rpx;
 }
 
 .spec-item {
