@@ -46,7 +46,7 @@
     <view class="quick-links">
       <view class="link-item" @tap="goToCoupons">
         <view class="link-icon coupons">
-          <u-icon name="gift-fill" size="24" color="#F44336"></u-icon>
+          <u-icon name="gift-fill" size="24" color="var(--dd-teal-700)"></u-icon>
         </view>
         <view class="link-info">
           <text class="link-title">我的优惠券</text>
@@ -523,14 +523,16 @@ onPullDownRefresh(() => {
 
 <style lang="scss" scoped>
 .payment-password-reminder {
-  margin: $uni-spacing-md 0;
-  background: #fff4e4;
-  color: #754400;
+  margin: $uni-spacing-md;
+  background: $dd-warning-soft;
+  color: $dd-warning;
   font-size: $uni-font-size-sm;
 }
 
 .wallet-page {
   min-height: 100vh;
+  color: $dd-ink;
+  padding-top: 1rpx;
   background-color: $uni-bg-color;
   padding-bottom: $uni-spacing-xl;
 }
@@ -539,14 +541,14 @@ onPullDownRefresh(() => {
   margin: $uni-spacing-md $uni-spacing-md 0;
   padding: 48rpx $uni-spacing-lg;
   border-radius: $uni-radius-lg;
-  background: $uni-color-primary-gradient;
-  color: #ffffff;
-  box-shadow: 0 10rpx 28rpx rgba(255, 159, 41, 0.25);
+  background: $dd-surface;
+  border: 1px solid $dd-line;
+  box-shadow: $dd-shadow-card;
 
   .balance-label {
     display: block;
     font-size: 28rpx;
-    opacity: 0.88;
+    color: $dd-text-secondary;
     margin-bottom: $uni-spacing-md;
   }
 
@@ -554,6 +556,8 @@ onPullDownRefresh(() => {
     display: flex;
     align-items: baseline;
     margin-bottom: $uni-spacing-lg;
+    color: $dd-orange-700;
+    font-variant-numeric: tabular-nums;
 
     .amount-symbol {
       font-size: 40rpx;
@@ -562,7 +566,7 @@ onPullDownRefresh(() => {
 
     .amount-value {
       margin-left: $uni-spacing-xs;
-      font-size: 72rpx;
+      font-size: $dd-mini-price;
       font-weight: 700;
     }
   }
@@ -577,7 +581,8 @@ onPullDownRefresh(() => {
   .stat-item {
     padding: $uni-spacing-sm;
     border-radius: $uni-radius-sm;
-    background: rgba(255, 255, 255, 0.14);
+    background: $dd-bg;
+    overflow-wrap: anywhere;
   }
 
   .stat-label,
@@ -587,7 +592,7 @@ onPullDownRefresh(() => {
 
   .stat-label {
     font-size: 22rpx;
-    opacity: 0.78;
+    color: $dd-text-secondary;
     margin-bottom: 8rpx;
   }
 
@@ -603,19 +608,19 @@ onPullDownRefresh(() => {
 
     .action-btn {
       flex: 1;
-      padding: 20rpx;
-      border-radius: $uni-radius-btn;
-      font-size: 30rpx;
-      border: none;
+      min-width: 0;
+      min-height: 88rpx;
+      padding: 0 8rpx;
+      border-radius: $dd-radius;
+      font-size: 28rpx;
+      border: 1px solid $dd-teal-700;
+      background: $dd-surface;
+      color: $dd-teal-700;
 
       &.primary {
-        background-color: #ffffff;
-        color: $uni-color-primary;
-      }
-
-      &:not(.primary) {
-        background-color: rgba(255, 255, 255, 0.2);
-        color: #ffffff;
+        border-color: $dd-orange-600;
+        background: $dd-orange-600;
+        color: $dd-surface;
       }
     }
   }
@@ -624,7 +629,7 @@ onPullDownRefresh(() => {
     display: block;
     font-size: 24rpx;
     line-height: 1.5;
-    opacity: 0.9;
+    color: $dd-text-secondary;
   }
 }
 
@@ -634,12 +639,27 @@ onPullDownRefresh(() => {
   margin: $uni-spacing-md;
   padding: $uni-spacing-md;
   border-radius: $uni-radius-md;
-  background-color: #ffffff;
+  background-color: $dd-surface;
+  border: 1px solid $dd-line;
 }
 
 .recharge-item { display:flex; align-items:center; justify-content:space-between; gap:$uni-spacing-md; padding:$uni-spacing-md 0; border-bottom:2rpx solid $uni-border-color-light; }
 .recharge-item:last-child { border-bottom:none; }
-.mini-refund-btn { margin:0; padding:10rpx 18rpx; border:2rpx solid $uni-color-primary; border-radius:$uni-radius-btn; color:$uni-color-primary; background:#fff; font-size:24rpx; }
+.mini-refund-btn,
+.transfer-confirm-btn {
+  margin: $uni-spacing-sm 0 0;
+  padding: 0 $uni-spacing-sm;
+  border: 1px solid $dd-teal-700;
+  border-radius: $dd-radius;
+  color: $dd-teal-700;
+  background: $dd-surface;
+  font-size: $dd-mini-support;
+}
+
+.recharge-item .mini-refund-btn {
+  flex-shrink: 0;
+  margin: 0;
+}
 
 .quick-links {
   padding: 0 $uni-spacing-md;
@@ -660,7 +680,7 @@ onPullDownRefresh(() => {
     margin-right: $uni-spacing-md;
 
     &.coupons {
-      background: linear-gradient(135deg, #ffebee 0%, #ffcdd2 100%);
+      background: $dd-teal-100;
     }
   }
 
@@ -697,8 +717,7 @@ onPullDownRefresh(() => {
     color: $uni-text-color;
   }
 
-  .section-tip,
-  .refresh-link {
+  .section-tip {
     font-size: 24rpx;
     color: $uni-text-color-secondary;
   }
@@ -775,10 +794,10 @@ onPullDownRefresh(() => {
 .transaction-amount {
   font-size: 32rpx;
   font-weight: 600;
-  color: #ff4d4f;
+  color: $dd-danger;
 
   &.income {
-    color: #4caf50;
+    color: $dd-success;
   }
 }
 
@@ -794,10 +813,15 @@ onPullDownRefresh(() => {
 }
 
 .dialog {
-  width: 620rpx;
+  box-sizing: border-box;
+  width: 660rpx;
+  max-width: calc(100vw - 48rpx);
+  max-height: 80vh;
+  overflow-y: auto;
   padding: 48rpx $uni-spacing-lg $uni-spacing-lg;
   border-radius: $uni-radius-lg;
-  background-color: #ffffff;
+  background-color: $dd-surface;
+  border: 1px solid $dd-line;
 }
 
 .dialog-title {
@@ -851,14 +875,16 @@ onPullDownRefresh(() => {
 
   &.selected {
     border-color: $uni-color-primary;
-    background-color: rgba(255, 159, 41, 0.1);
-    color: $uni-color-primary;
+    background-color: $dd-orange-100;
+    color: $dd-ink;
     font-weight: 600;
   }
 }
 
 .custom-input {
+  box-sizing: border-box;
   width: 100%;
+  height: 88rpx;
   margin-bottom: $uni-spacing-md;
   padding: $uni-spacing-md;
   border: 2rpx solid $uni-border-color-light;
@@ -877,20 +903,48 @@ onPullDownRefresh(() => {
 
   button {
     flex: 1;
-    padding: 20rpx;
-    border: none;
+    min-height: 88rpx;
+    padding: 0 $uni-spacing-sm;
     border-radius: $uni-radius-btn;
     font-size: 30rpx;
   }
 
   .cancel-btn {
-    background-color: $uni-bg-color;
-    color: $uni-text-color-secondary;
+    border: 1px solid $dd-teal-700;
+    background: $dd-surface;
+    color: $dd-teal-700;
   }
 
   .confirm-btn {
-    background: $uni-color-primary-gradient;
-    color: #ffffff;
+    border: 1px solid $dd-orange-600;
+    background: $dd-orange-600;
+    color: $dd-surface;
   }
 }
+
+.funding-breakdown {
+  display: grid;
+  gap: $uni-spacing-xs;
+  margin-bottom: $uni-spacing-lg;
+  font-size: $dd-mini-support;
+
+  view {
+    display: flex;
+    justify-content: space-between;
+    gap: $uni-spacing-sm;
+  }
+}
+
+.refresh-link {
+  color: $dd-teal-700;
+  font-size: $dd-mini-support;
+}
+
+.action-btn::after,
+.mini-refund-btn::after,
+.transfer-confirm-btn::after,
+.dialog-actions button::after {
+  border: 0;
+}
+
 </style>

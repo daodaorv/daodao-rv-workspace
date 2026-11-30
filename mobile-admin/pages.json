@@ -67,7 +67,14 @@
       "style": { "navigationBarTitleText": "会员套餐与权益" }
     },
     { "path": "pages/users/index", "style": { "navigationBarTitleText": "用户中心" } },
-    { "path": "pages/content/rental-rules", "style": { "navigationBarTitleText": "租车须知" } },
+    {
+      "path": "pages/content/rental-rules",
+      "style": {
+        "navigationBarTitleText": "租车须知",
+        "navigationBarBackgroundColor": "#055E6B",
+        "navigationBarTextStyle": "white"
+      }
+    },
     { "path": "pages/finance/center", "style": { "navigationBarTitleText": "财务中心" } },
     { "path": "pages/finance/operations", "style": { "navigationBarTitleText": "充值运营与资金审核" } },
     { "path": "pages/finance/reconciliation", "style": { "navigationBarTitleText": "对账与结算" } },
@@ -86,7 +93,14 @@
     },
     { "path": "pages/orders/aftersale-ledger", "style": { "navigationBarTitleText": "售后费用与应付" } },
     { "path": "pages/orders/aftersale-export", "style": { "navigationBarTitleText": "售后费用对账" } },
-    { "path": "pages/orders/aftersale", "style": { "navigationBarTitleText": "订单售后" } },
+    {
+      "path": "pages/orders/aftersale",
+      "style": {
+        "navigationBarTitleText": "订单售后",
+        "navigationBarBackgroundColor": "#055E6B",
+        "navigationBarTextStyle": "white"
+      }
+    },
     {
       "path": "pages/orders/detail",
       "style": {
@@ -131,7 +145,14 @@
       "path": "pages/system/identity", "style": { "navigationBarTitleText": "账号与角色" }
     },
     { "path": "pages/system/settings", "style": { "navigationBarTitleText": "系统配置" } },
-    { "path": "pages/system/contracts", "style": { "navigationBarTitleText": "合同与协议中心" } },
+    {
+      "path": "pages/system/contracts",
+      "style": {
+        "navigationBarTitleText": "合同与协议中心",
+        "navigationBarBackgroundColor": "#055E6B",
+        "navigationBarTextStyle": "white"
+      }
+    },
     {
       "path": "pages/system/audit-logs",
       "style": { "navigationBarTitleText": "审计日志" }
@@ -207,7 +228,9 @@
     {
       "path": "pages/orders/incident",
       "style": {
-        "navigationBarTitleText": "现场异常"
+        "navigationBarTitleText": "现场异常",
+        "navigationBarBackgroundColor": "#055E6B",
+        "navigationBarTextStyle": "white"
       }
     }
   ]

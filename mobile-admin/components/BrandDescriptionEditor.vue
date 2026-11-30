@@ -1,6 +1,6 @@
 <template>
-  <view>
-    <view>{{ title }}</view>
+  <view :class="{ 'rental-rules-editor': rentalRulesTheme }">
+    <view class="editor-title">{{ title }}</view>
     <view v-for="(node, index) in document.nodes" :key="index" class="block">
       <text v-if="node.type === 'text'">{{ node.text }}</text>
       <image v-else-if="node.type === 'image'" mode="widthFix" :src="assetUrl(node.assetId)" />
@@ -21,7 +21,7 @@
 </template>
 <script setup>
 import { getCurrentInstance, ref, shallowRef } from 'vue'
-const props = defineProps({ document: { type: Object, required: true }, title: { type: String, default: '车辆详情' }, removable: Boolean })
+const props = defineProps({ document: { type: Object, required: true }, title: { type: String, default: '车辆详情' }, removable: Boolean, rentalRulesTheme: Boolean })
 const emit = defineEmits(['update', 'editing'])
 const instance = getCurrentInstance()
 const active = ref(-1)
@@ -79,4 +79,34 @@ function moveUp(index) {
 <style scoped>
 .block { padding: 16rpx 0; }
 .editor { min-height: 180rpx; border: 1px solid #c6cbd1; }
+
+.rental-rules-editor .editor-title {
+  color: var(--dd-nav);
+  font-weight: 700;
+}
+.rental-rules-editor .block {
+  border-top: 1px solid var(--dd-line-soft);
+}
+.rental-rules-editor .editor {
+  margin: 12rpx 0;
+  border-color: var(--dd-line);
+  border-radius: var(--dd-radius);
+}
+.rental-rules-editor button {
+  min-height: 88rpx;
+  margin: 4rpx 12rpx 4rpx 0;
+  padding: 12rpx 20rpx;
+  border: 1px solid var(--dd-nav);
+  border-radius: var(--dd-radius);
+  background: var(--dd-surface);
+  color: var(--dd-nav);
+  font-size: var(--dd-mobile-support);
+  line-height: var(--dd-leading-body);
+}
+.rental-rules-editor button::after { border: 0; }
+.rental-rules-editor button[disabled] {
+  border-color: var(--dd-line);
+  background: var(--dd-line-soft);
+  color: var(--dd-text-secondary);
+}
 </style>
