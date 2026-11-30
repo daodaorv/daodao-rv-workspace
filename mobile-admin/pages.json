@@ -109,19 +109,19 @@
     },
     {
       "path": "pages/vehicles/brands",
-      "style": { "navigationBarTitleText": "品牌库" }
+      "style": { "navigationBarTitleText": "品牌库", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" }
     },
     {
       "path": "pages/vehicles/types",
-      "style": { "navigationBarTitleText": "车型库" }
+      "style": { "navigationBarTitleText": "车型库", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" }
     },
     {
       "path": "pages/vehicles/calendar",
-      "style": { "navigationBarTitleText": "车辆使用日历" }
+      "style": { "navigationBarTitleText": "车辆使用日历", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" }
     },
     {
       "path": "pages/vehicles/index",
-      "style": { "navigationBarTitleText": "车辆档案" }
+      "style": { "navigationBarTitleText": "车辆档案", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" }
     },
     {
       "path": "pages/stores/index",
@@ -146,11 +146,11 @@
     },
     {
       "path": "pages/vehicles/detail",
-      "style": { "navigationBarTitleText": "车辆档案详情" }
+      "style": { "navigationBarTitleText": "车辆档案详情", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" }
     },
     {
       "path": "pages/value-fees/index",
-      "style": { "navigationBarTitleText": "增值费用中心" }
+      "style": { "navigationBarTitleText": "增值费用中心", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" }
     },
     {
       "path": "pages/enterprise-orders/index",

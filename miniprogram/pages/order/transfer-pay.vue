@@ -27,7 +27,7 @@
       <view class="review-summary-header">
         <view class="review-summary-copy">
           <text class="review-summary-title">{{ reviewSummary.title }}</text>
-          <text class="review-summary-desc">{{ reviewSummary.description }}</text>
+          <text class="review-summary-desc">{{ reviewSummary.description.replace('已支付待确认', '已支付，待确认') }}</text>
         </view>
         <text class="review-summary-pill">{{ reviewStatusText }}</text>
       </view>
@@ -63,7 +63,7 @@
         </view>
       </view>
       <view class="notice-box">
-        <u-icon name="warning" size="16" color="#FF9F29"></u-icon>
+        <u-icon name="warning" size="16" color="var(--dd-warning)"></u-icon>
         <text>{{ recipient?.enabled ? `请按订单金额转账，并在备注中填写订单号 ${orderNo}` : '平台暂未配置转账收款账户，请选择其他支付方式' }}</text>
       </view>
     </view>
@@ -82,7 +82,7 @@
           <view class="upload-card" @tap="item.url ? previewImage(index) : chooseImage(index)">
             <image v-if="item.url" :src="item.url" class="upload-image" mode="aspectFill" />
             <view v-else class="upload-placeholder">
-              <u-icon name="camera-fill" size="34" color="#94A3B8"></u-icon>
+              <u-icon name="camera-fill" size="34" color="var(--dd-text-muted)"></u-icon>
               <text>点击上传</text>
             </view>
             <view v-if="item.uploading" class="upload-mask">
@@ -103,7 +103,7 @@
           @tap="addUploadSlot"
         >
           <view class="upload-card add-card">
-            <u-icon name="plus" size="34" color="#CBD5E1"></u-icon>
+            <u-icon name="plus" size="34" color="var(--dd-text-muted)"></u-icon>
             <text>添加图片</text>
           </view>
         </view>
@@ -400,27 +400,28 @@ onLoad((options = {}) => {
 .transfer-page {
   min-height: 100vh;
   padding: 24rpx 24rpx 180rpx;
-  background: #f6f7fb;
+  background: $dd-bg;
 }
 
 .section-card {
   margin-bottom: 24rpx;
   padding: 32rpx;
-  border-radius: 24rpx;
-  background: #ffffff;
-  box-shadow: 0 12rpx 40rpx rgba(15, 23, 42, 0.06);
+  border: 1rpx solid $dd-line;
+  border-radius: $dd-radius-lg;
+  background: $dd-surface;
+  box-shadow: $dd-shadow-card;
 }
 
 .section-title {
   margin-bottom: 24rpx;
   font-size: 30rpx;
   font-weight: 600;
-  color: #1f2937;
+  color: $dd-ink;
 }
 
 .required-mark {
   margin-left: 8rpx;
-  color: #ef4444;
+  color: $dd-danger;
 }
 
 .info-row {
@@ -429,7 +430,7 @@ onLoad((options = {}) => {
   justify-content: space-between;
   gap: 20rpx;
   padding: 18rpx 0;
-  border-bottom: 1rpx solid #eef1f6;
+  border-bottom: 1rpx solid $dd-line;
 }
 
 .info-row:last-child {
@@ -445,18 +446,18 @@ onLoad((options = {}) => {
 .tip-item,
 .notice-box {
   font-size: 24rpx;
-  color: #6b7280;
+  color: $dd-text-secondary;
 }
 
 .value,
 .amount {
   font-size: 28rpx;
-  color: #1f2937;
+  color: $dd-ink;
 }
 
 .amount {
   font-weight: 700;
-  color: #fb923c;
+  color: $dd-orange-600;
 }
 
 .value-box {
@@ -466,12 +467,12 @@ onLoad((options = {}) => {
 }
 
 .link {
-  color: #2563eb;
+  color: $dd-teal-700;
   font-size: 24rpx;
 }
 
 .link.danger {
-  color: #ef4444;
+  color: $dd-danger;
 }
 
 .bank-card {
@@ -483,7 +484,7 @@ onLoad((options = {}) => {
   margin-top: 24rpx;
   padding: 20rpx 24rpx;
   border-radius: 18rpx;
-  background: #fff8ef;
+  background: $dd-teal-50;
   display: flex;
   align-items: flex-start;
   gap: 12rpx;
@@ -497,18 +498,18 @@ onLoad((options = {}) => {
   border: 2rpx solid transparent;
 
   &.tone-info {
-    background: #f6fbff;
-    border-color: #d9ecff;
+    background: $dd-teal-50;
+    border-color: $dd-teal-100;
   }
 
   &.tone-success {
-    background: #f4fff6;
-    border-color: #d7f2dd;
+    background: $dd-success-soft;
+    border-color: $dd-success-soft;
   }
 
   &.tone-warning {
-    background: #fff7f7;
-    border-color: #ffd7d7;
+    background: $dd-warning-soft;
+    border-color: $dd-warning-soft;
   }
 }
 
@@ -528,13 +529,13 @@ onLoad((options = {}) => {
 .review-summary-title {
   font-size: 30rpx;
   font-weight: 700;
-  color: #1f2937;
+  color: $dd-ink;
 }
 
 .review-summary-desc {
   font-size: 24rpx;
   line-height: 1.6;
-  color: #6b7280;
+  color: $dd-text-secondary;
 }
 
 .review-summary-pill {
@@ -542,19 +543,19 @@ onLoad((options = {}) => {
   border-radius: 999rpx;
   font-size: 22rpx;
   font-weight: 600;
-  color: #2563eb;
-  background: rgba(37, 99, 235, 0.12);
+  color: $dd-teal-700;
+  background: $dd-teal-100;
   white-space: nowrap;
 }
 
 .review-summary-card.tone-success .review-summary-pill {
-  color: #15803d;
-  background: rgba(21, 128, 61, 0.12);
+  color: $dd-success;
+  background: $dd-success-soft;
 }
 
 .review-summary-card.tone-warning .review-summary-pill {
-  color: #dc2626;
-  background: rgba(220, 38, 38, 0.12);
+  color: $dd-warning;
+  background: $dd-warning-soft;
 }
 
 .review-summary-remark {
@@ -563,19 +564,19 @@ onLoad((options = {}) => {
   gap: 10rpx;
   padding: 18rpx 20rpx;
   border-radius: 18rpx;
-  background: rgba(15, 23, 42, 0.04);
+  background: $dd-line-soft;
 }
 
 .review-summary-label {
   font-size: 22rpx;
   font-weight: 600;
-  color: #6b7280;
+  color: $dd-text-secondary;
 }
 
 .review-summary-value {
   font-size: 26rpx;
   line-height: 1.6;
-  color: #1f2937;
+  color: $dd-ink;
 }
 
 .upload-grid {
@@ -596,8 +597,8 @@ onLoad((options = {}) => {
   height: 220rpx;
   border-radius: 20rpx;
   overflow: hidden;
-  border: 2rpx dashed #d7deea;
-  background: #f8fafc;
+  border: 2rpx dashed $dd-line;
+  background: $dd-teal-50;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -610,7 +611,7 @@ onLoad((options = {}) => {
   align-items: center;
   justify-content: center;
   gap: 12rpx;
-  color: #94a3b8;
+  color: $dd-text-muted;
   font-size: 24rpx;
 }
 
@@ -628,7 +629,7 @@ onLoad((options = {}) => {
   align-items: center;
   justify-content: center;
   gap: 12rpx;
-  color: #ffffff;
+  color: $dd-surface;
   font-size: 24rpx;
 }
 
@@ -652,29 +653,30 @@ onLoad((options = {}) => {
   align-items: center;
   gap: 20rpx;
   padding: 24rpx;
-  background: rgba(255, 255, 255, 0.96);
-  border-top: 1rpx solid #eef1f6;
+  background: $dd-surface;
+  border-top: 1rpx solid $dd-line;
   backdrop-filter: blur(16rpx);
 }
 
 .ghost-btn,
 .submit-btn {
   height: 88rpx;
-  border-radius: 999rpx;
-  font-size: 30rpx;
+  border-radius: $dd-radius;
+  font-size: $dd-mini-button;
   font-weight: 600;
   border: none;
   flex: 1;
 }
 
 .ghost-btn {
-  background: #eef2ff;
-  color: #4338ca;
+  border: 1rpx solid $dd-line;
+  background: $dd-surface;
+  color: $dd-teal-700;
 }
 
 .submit-btn {
-  background: linear-gradient(135deg, #ffb74d, #fb8c00);
-  color: #ffffff;
+  background: $dd-orange-600;
+  color: $dd-surface;
 }
 
 .submit-btn[disabled] {

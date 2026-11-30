@@ -1,12 +1,12 @@
 <template>
-  <view class="screen">
+  <view class="screen direction-b-screen">
     <view v-if="vehicle" class="card">
       <view class="title">{{ vehicle.name }}</view>
-      <button size="mini" @tap="openOperations">维保与运营记录</button>
+      <button class="action action-secondary" size="mini" @tap="openOperations">维保与运营记录</button>
       <view v-for="fact in facts" :key="fact[0]" class="fact"><text>{{ fact[0] }}</text><text>{{ fact[1] }}</text></view>
       <swiper v-if="photos.length" :indicator-dots="photos.length > 1"><swiper-item v-for="url in photos" :key="url"><image :src="url" mode="aspectFit" @tap="previewPhoto(url)" /></swiper-item></swiper>
-      <button size="mini" :disabled="saving" @tap="uploadVehicleImage('cover')">设置车辆封面</button>
-      <button size="mini" :disabled="saving" @tap="uploadVehicleImage('gallery')">添加车辆轮播图</button>
+      <button class="action action-secondary" size="mini" :disabled="saving" @tap="uploadVehicleImage('cover')">设置车辆封面</button>
+      <button class="action action-secondary" size="mini" :disabled="saving" @tap="uploadVehicleImage('gallery')">添加车辆轮播图</button>
       <view v-for="(node, index) in vehicle.richContent?.nodes || []" :key="index">
         <text v-if="node.type === 'text'">{{ node.text }}</text>
         <image v-else-if="node.type === 'image'" :src="assetUrl(node.assetId)" mode="widthFix" />
@@ -24,7 +24,7 @@
     <VehicleBasicEditor v-if="vehicle" :vehicle="vehicle" @refresh="load" />
     <VehicleComplianceEditor v-if="vehicle" :vehicle="vehicle" @refresh="load" />
     <VehicleTransfers v-if="vehicle" :vehicle-id="vehicle.id" :store="vehicle.store" @transferred="load" />
-    <button v-if="error && vehicleId" size="mini" :disabled="loading" @tap="load">重新读取档案</button>
+    <button class="action action-secondary" v-if="error && vehicleId" size="mini" :disabled="loading" @tap="load">重新读取档案</button>
     <view v-if="loading">正在读取车辆档案</view>
   </view>
 </template>
@@ -108,6 +108,12 @@ onShow(() => {
 })
 </script>
 <style scoped>
-.fact { display: flex; justify-content: space-between; gap: 20rpx; padding: 14rpx 0; border-bottom: 1px solid #e0e6e3; }
+.fact { display: flex; justify-content: space-between; gap: 20rpx; padding: 14rpx 0; border-bottom: 1px solid var(--dd-line-soft); }
 .fact text:last-child { text-align: right; }
+
+.direction-b-screen .action-secondary {
+  display: inline-flex;
+  margin: 8rpx 12rpx 8rpx 0;
+  font-size: var(--dd-mobile-support);
+}
 </style>

@@ -1,13 +1,12 @@
 <template>
-  <div class="page">
+  <div class="page" :class="{ 'calendar-page': calendarOnly }">
     <section class="toolbar" :class="{ 'toolbar--library': !calendarOnly }">
       <div class="toolbar__context">
+        <h2 v-if="calendarOnly">车辆使用日历</h2>
         <p class="muted">{{ calendarOnly ? '按门店和日期查看车辆占用、维修与锁定情况。' : '统一管理平台车辆台账、状态和调度。' }}</p>
       </div>
       <div v-if="calendarOnly" class="toolbar__actions">
-        <template>
-          <el-button type="primary" @click="loadVehicles">刷新</el-button>
-        </template>
+        <el-button type="primary" plain @click="loadVehicles">刷新</el-button>
       </div>
       <div v-else class="toolbar__actions">
         <el-select v-model="libraryStoreFilter" clearable filterable placeholder="全部门店" @change="loadVehicles"><el-option v-for="item in stores" :key="item.id" :value="item.id" :label="item.name" /></el-select>
@@ -31,7 +30,7 @@
     <section v-if="calendarOnly" class="inventory-panel inventory-panel--calendar-only">
       <div class="inventory-panel__header">
         <div>
-          <h3>车辆库存日历</h3>
+          <h3>车辆使用日历</h3>
           <p class="muted">按门店和日期汇总订单占用、维修预留、运营锁定与可出租天数。</p>
         </div>
         <div class="inventory-panel__filters">
@@ -2444,6 +2443,78 @@ onMounted(() => {
 </script>
 
 <style scoped>
+.calendar-page {
+  min-width: 0;
+  background: var(--dd-bg);
+  color: var(--dd-ink);
+}
+
+.calendar-page .toolbar,
+.inventory-panel--calendar-only {
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--dd-line);
+  border-radius: var(--dd-radius);
+  background: var(--dd-surface);
+}
+
+.calendar-page .toolbar h2 {
+  margin: 0 0 4px;
+  font-size: var(--dd-pc-title);
+}
+
+.inventory-panel--calendar-only h3 {
+  margin: 0 0 4px;
+  font-size: var(--dd-pc-section);
+}
+
+.calendar-page .muted { color: var(--dd-text-secondary); }
+.calendar-page .toolbar .muted,
+.inventory-panel--calendar-only .inventory-panel__header .muted { margin: 0; }
+
+.inventory-panel--calendar-only .inventory-panel__header {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.inventory-panel--calendar-only .inventory-panel__filters {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.inventory-panel--calendar-only .inventory-panel__filters > * { max-width: 100%; }
+.inventory-panel--calendar-only .inventory-panel__filters :deep(.el-range-editor) { width: 280px; }
+
+.inventory-panel--calendar-only .inventory-summary {
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+}
+
+.inventory-panel--calendar-only .inventory-summary > div,
+.inventory-panel--calendar-only .inventory-breakdown__item,
+.inventory-panel--calendar-only .transfer-flow-panel {
+  border-color: var(--dd-line);
+  background: var(--dd-surface);
+}
+
+.inventory-panel--calendar-only .inventory-summary span { color: var(--dd-text-secondary); }
+.inventory-panel--calendar-only .inventory-breakdown__bar { background: var(--dd-line-soft); }
+.inventory-panel--calendar-only .inventory-breakdown__bar span { background: var(--dd-nav); }
+.inventory-panel--calendar-only .holiday-calendar-label { color: var(--dd-warning); }
+
+.calendar-page .inventory-panel--calendar-only :deep(.el-table) {
+  min-width: 0;
+  --el-table-border-color: var(--dd-line);
+  --el-table-header-bg-color: var(--dd-line-soft);
+  --el-table-header-text-color: var(--dd-text-secondary);
+  --el-table-text-color: var(--dd-ink);
+}
+
+.inventory-panel--calendar-only :deep(.el-table th) { font-size: var(--dd-pc-support); }
+.inventory-panel--calendar-only :deep(.el-tag--info) {
+  --el-tag-bg-color: var(--dd-teal-50);
+  --el-tag-border-color: var(--dd-teal-100);
+  --el-tag-text-color: var(--dd-nav);
+}
+
 
 .toolbar--library,
 .vehicle-library-panel {

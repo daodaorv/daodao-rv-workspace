@@ -14,4 +14,14 @@ onLoad(async options=>{
   }catch{message.value='签署链接暂不可用，请返回合同列表重试'}
 })
 </script>
-<style scoped>.message{padding:32rpx}</style>
+<style scoped lang="scss">
+.message {
+  box-sizing: border-box;
+  min-height: 100vh;
+  padding: 32rpx;
+  background: $dd-bg;
+  color: $dd-text-secondary;
+  font-size: $dd-mini-body;
+  line-height: $dd-leading-body;
+}
+</style>
