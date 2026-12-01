@@ -21,7 +21,7 @@
             :class="{ active: formData.type === type.value }"
             @click="selectType(type.value)"
           >
-            <u-icon :name="type.icon" size="24" :color="formData.type === type.value ? '#FF9F29' : '#999999'" />
+            <u-icon :name="type.icon" size="24" :color="formData.type === type.value ? '#FF8A1F' : '#999999'" />
             <text class="type-name">{{ type.label }}</text>
           </view>
         </view>
@@ -74,7 +74,7 @@
           <view v-for="(tag, index) in formData.tags" :key="tag" class="tag-item">
             <text class="tag-text">{{ tag }}</text>
             <view class="tag-delete" @click="deleteTag(index)">
-              <u-icon name="close" size="12" color="#FF9F29" />
+              <u-icon name="close" size="12" color="#FF8A1F" />
             </view>
           </view>
         </view>
@@ -102,7 +102,7 @@
 
       <view class="notice-section">
         <view class="notice-title">
-          <u-icon name="info" size="16" color="#FF9F29" />
+          <u-icon name="info" size="16" color="#FF8A1F" />
           <text>发布须知</text>
         </view>
         <view class="notice-content">
@@ -422,7 +422,9 @@ onShow(() => {
 .product-section {
   background: #ffffff;
   padding: $uni-spacing-lg;
-  margin-bottom: $uni-spacing-md;
+  margin: 0 $uni-spacing-md $uni-spacing-md;
+  border: 1rpx solid $uni-border-color;
+  border-radius: $uni-radius-lg;
 }
 
 .section-title {
@@ -453,7 +455,7 @@ onShow(() => {
 
 .type-item.active,
 .product-type-item.active {
-  background: #fff8f0;
+  background: $uni-bg-color;
   border-color: $uni-color-primary;
 }
 
@@ -569,7 +571,7 @@ onShow(() => {
   align-items: center;
   gap: $uni-spacing-xs;
   padding: $uni-spacing-xs $uni-spacing-md;
-  background: #fff8f0;
+  background: $uni-bg-color;
   border: 1rpx solid $uni-color-primary;
   border-radius: 32rpx;
 }
@@ -624,7 +626,7 @@ onShow(() => {
   align-items: center;
   justify-content: space-between;
   padding: $uni-spacing-md;
-  background: #fff8f0;
+  background: $uni-bg-color;
   border: 1rpx solid $uni-color-primary;
   border-radius: $uni-radius-md;
   margin-top: $uni-spacing-md;
@@ -707,7 +709,7 @@ onShow(() => {
 .publish-button {
   width: 100%;
   height: 88rpx;
-  background: $uni-color-primary-gradient;
+  background: $uni-color-primary;
   color: #ffffff;
   font-size: 32rpx;
   font-weight: 500;

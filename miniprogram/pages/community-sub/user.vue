@@ -249,7 +249,9 @@ onLoad((options) => {
   align-items: center;
   padding: $uni-spacing-xl $uni-spacing-lg;
   background: $uni-bg-color-card;
-  margin-bottom: $uni-spacing-md;
+  margin: $uni-spacing-md;
+  border: 1rpx solid $uni-border-color;
+  border-radius: $uni-radius-lg;
   box-shadow: $uni-shadow-card;
 }
 
@@ -305,14 +307,14 @@ onLoad((options) => {
 
 .follow-btn {
   width: 400rpx;
-  height: 80rpx;
-  background: $uni-color-primary-gradient;
+  height: 88rpx;
+  line-height: 88rpx;
+  background: $uni-color-primary;
   color: $uni-text-color-inverse;
   font-size: $uni-font-size-base;
   font-weight: 600;
   border-radius: $uni-radius-btn;
   border: none;
-  box-shadow: $uni-shadow-glow;
 
   &::after {
     border: none;
@@ -327,6 +329,9 @@ onLoad((options) => {
 
 .content-section {
   background: $uni-bg-color-card;
+  margin: $uni-spacing-md;
+  border: 1rpx solid $uni-border-color;
+  border-radius: $uni-radius-lg;
   min-height: 400rpx;
 }
 
@@ -365,8 +370,8 @@ onLoad((options) => {
 .type-tag {
   display: inline-block;
   padding: 4rpx $uni-spacing-sm;
-  background: rgba(76, 175, 80, 0.1);
-  color: $uni-color-success;
+  background: $dd-teal-100;
+  color: $uni-color-secondary;
   font-size: $uni-font-size-xs;
   border-radius: $uni-radius-xs;
   font-weight: 500;

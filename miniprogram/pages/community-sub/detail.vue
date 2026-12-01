@@ -31,7 +31,7 @@
         <swiper
           class="image-swiper"
           :indicator-dots="post.images.length > 1"
-          indicator-active-color="#FF9F29"
+          indicator-active-color="#FF8A1F"
           :autoplay="false"
           :circular="true"
         >
@@ -113,7 +113,7 @@
       </view>
       <view class="actions">
         <view class="action-btn" @click="handleShare">
-          <u-icon name="share-fill" size="24" color="#333" />
+          <u-icon name="share-fill" size="24" color="#055E6B" />
           <text class="count">分享</text>
         </view>
         <view class="action-btn" @click="handleLike">
@@ -121,11 +121,11 @@
           <text class="count">{{ post.likeCount || '点赞' }}</text>
         </view>
         <view class="action-btn" @click="handleFavorite">
-          <u-icon :name="post.isFavorited ? 'star-fill' : 'star'" size="24" :color="post.isFavorited ? '#FF9F29' : '#333'" />
+          <u-icon :name="post.isFavorited ? 'star-fill' : 'star'" size="24" :color="post.isFavorited ? '#FF8A1F' : '#333'" />
           <text class="count">{{ post.favoriteCount || '收藏' }}</text>
         </view>
         <view class="action-btn" @click="focusInput">
-          <u-icon name="chat" size="24" color="#333" />
+          <u-icon name="chat" size="24" color="#055E6B" />
           <text class="count">{{ post.commentCount || '评论' }}</text>
         </view>
       </view>
@@ -495,7 +495,7 @@ onLoad((options) => {
 
 <style lang="scss" scoped>
 .detail-page {
-  background-color: $uni-bg-color-card;
+  background-color: $uni-bg-color;
   min-height: 100vh;
   padding-bottom: 120rpx;
 }
@@ -505,6 +505,12 @@ onLoad((options) => {
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+.header-section,
+.content-container,
+.comments-section {
+  background-color: $uni-bg-color-card;
 }
 
 .header-section {
@@ -612,8 +618,8 @@ onLoad((options) => {
 
 .tag-chip {
   font-size: $uni-font-size-sm;
-  color: #576b95;
-  background-color: rgba(87, 107, 149, 0.1);
+  color: $uni-color-secondary;
+  background-color: $dd-teal-100;
   padding: $uni-spacing-xs $uni-spacing-md;
   border-radius: $uni-radius-xs;
 }
@@ -629,6 +635,7 @@ onLoad((options) => {
 }
 
 .comments-section {
+  margin-top: $uni-spacing-sm;
   padding: 0 $uni-spacing-lg;
 }
 
@@ -705,7 +712,7 @@ onLoad((options) => {
 
 .reply-btn {
   font-size: $uni-font-size-xs;
-  color: #576b95;
+  color: $uni-color-secondary;
   font-weight: 500;
 }
 
@@ -838,8 +845,8 @@ onLoad((options) => {
   color: $uni-text-color-inverse;
   font-size: $uni-font-size-base;
   padding: 0 40rpx;
-  height: 64rpx;
-  line-height: 64rpx;
+  height: 88rpx;
+  line-height: 88rpx;
   border-radius: $uni-radius-btn;
   margin: 0;
 
