@@ -1,22 +1,58 @@
 <template>
-  <view class="card">
-    <label>OSS 对象前缀<input v-model.trim="prefix" placeholder="可留空，默认公开目录" /></label>
-    <button size="mini" :disabled="busy" @tap="objects">查看 OSS 目录</button><button size="mini" :disabled="busy" @tap="test">测试连接</button>
-    <view v-if="oss"><view>{{ oss.configured ? '已配置对象存储' : '尚未配置对象存储' }}</view><view v-for="row in oss.items" :key="row.key">{{ row.key }} · {{ row.size }} 字节 · {{ row.lastModified }}</view></view>
+  <view class="media-panel">
+    <label>
+      OSS 对象前缀
+      <input v-model.trim="prefix" placeholder="可留空，默认公开目录" />
+    </label>
+    <view class="media-panel__actions">
+      <button class="media-button" size="mini" :disabled="busy" @tap="objects">查看 OSS 目录</button>
+      <button class="media-button" size="mini" :disabled="busy" @tap="test">测试连接</button>
+    </view>
+    <view v-if="oss" class="media-panel__item">
+      <view>{{ oss.configured ? '已配置对象存储' : '尚未配置对象存储' }}</view>
+      <view v-for="row in oss.items" :key="row.key">
+        {{ row.key }} · {{ row.size }} 字节 · {{ row.lastModified }}
+      </view>
+    </view>
     <template v-if="platform">
-      <picker :range="states" range-key="name" :value="status" @change="status = Number($event.detail.value)"><view>处理状态：{{ states[status].name }}</view></picker>
-      <button size="mini" :disabled="busy" @tap="jobs(1)">查询处理任务</button>
-      <view v-for="job in items" :key="job.id"><view>{{ job.id }} · {{ ownerLabel(job.ownerType) }} · {{ job.ownerId }} · {{ label(job.status) }}</view><view>尝试 {{ job.attempts }} 次 · {{ job.updatedAt }}</view>
-        <template v-if="job.status === 'failed'"><input v-model.trim="reasons[job.id]" placeholder="填写重试原因" /><button size="mini" :disabled="busy" @tap="retry(job)">重试任务</button></template></view>
-      <button v-if="page < pages" size="mini" :disabled="busy" @tap="jobs(page+1)">更多任务</button>
-      <button size="mini" :disabled="busy" @tap="cleanup(true)">检查过期草稿</button><button size="mini" :disabled="busy" @tap="cleanup(false)">执行清理</button><button size="mini" :disabled="busy" @tap="audit">清理审计</button>
-      <view v-if="result">{{ result.dryRun ? '检查结果' : '清理结果' }} · 检查 {{ result.inspected }} 个会话，清理 {{ result.cleanedAssets }} 个资产、{{ result.cleanedSessions }} 个会话，待重试 {{ result.retryable }} 项
-        <view v-for="row in result.failed" :key="row.sessionId + row.assetId">{{ row.sessionId }} · {{ row.assetId }} · {{ row.error }}</view></view>
-      <view v-for="row in audits" :key="row.id">{{ row.createdAt }} · {{ row.actorName }} · {{ row.reason }} · 清理 {{ row.after?.cleanedAssets || 0 }} 个资产</view>
+      <picker :range="states" range-key="name" :value="status" @change="status = Number($event.detail.value)">
+        <view>处理状态：{{ states[status].name }}</view>
+      </picker>
+      <button class="media-button" size="mini" :disabled="busy" @tap="jobs(1)">查询处理任务</button>
+      <view v-for="job in items" :key="job.id" class="media-panel__item">
+        <view>{{ job.id }} · {{ ownerLabel(job.ownerType) }} · {{ job.ownerId }} · {{ label(job.status) }}</view>
+        <view>尝试 {{ job.attempts }} 次 · {{ job.updatedAt }}</view>
+        <template v-if="job.status === 'failed'">
+          <input v-model.trim="reasons[job.id]" placeholder="填写重试原因" />
+          <button class="media-button" size="mini" :disabled="busy" @tap="retry(job)">重试任务</button>
+        </template>
+      </view>
+      <button class="media-button" v-if="page < pages" size="mini" :disabled="busy" @tap="jobs(page + 1)">
+        更多任务
+      </button>
+      <view class="media-panel__actions">
+        <button class="media-button" size="mini" :disabled="busy" @tap="cleanup(true)">检查过期草稿</button>
+        <button class="media-button media-button--warning" size="mini" :disabled="busy" @tap="cleanup(false)">
+          执行清理
+        </button>
+        <button class="media-button" size="mini" :disabled="busy" @tap="audit">清理审计</button>
+      </view>
+      <view v-if="result" class="media-panel__item">
+        {{ result.dryRun ? '检查结果' : '清理结果' }} · 检查 {{ result.inspected }} 个会话，清理
+        {{ result.cleanedAssets }} 个资产、{{ result.cleanedSessions }} 个会话，待重试 {{ result.retryable }} 项
+        <view v-for="row in result.failed" :key="row.sessionId + row.assetId">
+          {{ row.sessionId }} · {{ row.assetId }} · {{ row.error }}
+        </view>
+      </view>
+      <view v-for="row in audits" :key="row.id" class="media-panel__item">
+        {{ row.createdAt }} · {{ row.actorName }} · {{ row.reason }} · 清理
+        {{ row.after?.cleanedAssets || 0 }} 个资产
+      </view>
     </template>
     <view v-if="notice">{{ notice }}</view>
   </view>
 </template>
+
 <script setup>
 import { ref } from 'vue'
 import { request } from '../utils/api.js'
@@ -36,3 +72,5 @@ function retry(job) { return run(async () => { const reason = reasons.value[job.
 function cleanup(dryRun) { return run(async () => { if (!dryRun && !await confirm('将删除过期且未被引用的草稿媒体对象，确认执行？')) return; result.value = await request(base + '/cleanup', { method: 'POST', data: { dryRun, limit: 100 } }); if (!dryRun) audits.value = await request(base + '/cleanup/audit') }) }
 function audit() { return run(async () => { audits.value = await request(base + '/cleanup/audit'); if (!audits.value.length) notice.value = '暂无清理记录' }) }
 </script>
+
+<style scoped src="./media-library-panel.css"></style>

@@ -56,7 +56,7 @@
     { "path": "pages/reception/conversations", "style": { "navigationBarTitleText": "统一接待" } },
     { "path": "pages/marketing/share", "style": { "navigationBarTitleText": "分享推广", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" } },
     { "path": "pages/special-offers/index", "style": { "navigationBarTitleText": "特惠租赁产品", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" } },
-    { "path": "pages/media/index", "style": { "navigationBarTitleText": "媒体资源中心" } },
+    { "path": "pages/media/index", "style": { "navigationBarTitleText": "媒体资源中心", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" } },
     { "path": "pages/campsites/index", "style": { "navigationBarTitleText": "营地管理", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" } },
     {
       "path": "pages/notifications/index",
@@ -79,7 +79,7 @@
     { "path": "pages/finance/operations", "style": { "navigationBarTitleText": "充值运营与资金审核" } },
     { "path": "pages/finance/reconciliation", "style": { "navigationBarTitleText": "对账与结算" } },
     { "path": "pages/finance/hosting-costs", "style": { "navigationBarTitleText": "托管成本收款", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" } },
-    { "path": "pages/content/decoration", "style": { "navigationBarTitleText": "页面装修" } },
+    { "path": "pages/content/decoration", "style": { "navigationBarTitleText": "页面装修", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" } },
     { "path": "pages/content/help", "style": { "navigationBarTitleText": "帮助中心管理", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" } },
     { "path": "pages/content/community-operations", "style": { "navigationBarTitleText": "社区运营", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" } },
     { "path": "pages/content/moderation", "style": { "navigationBarTitleText": "内容审核", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" } },
