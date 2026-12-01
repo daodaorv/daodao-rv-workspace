@@ -1,3 +1,9 @@
+## v2026.12.01-miniprogram-uni-scss-resolve-nested · 2026-12-01
+
+- 修复 HBuilderX 向任意深度页面注入 `uni.scss` 时的共享变量导入。`miniprogram/uni.scss` 按文件名导入，`miniprogram/vite.config.mjs` 为 Sass 配置指向 `shared/ui` 的绝对查找路径。变量值、页面样式、API、契约和数据库结构保持原样。
+- 更新本 CHANGELOG。Sass 注入回归、lint、类型检查和 PC 构建的结果见交付记录。小程序需在 HBuilderX 中人工编译验证。
+- 本条回滚点为 `95e1fe9b0d994bd795c30719c2e38e54bfd365c3`。方向 B 工作树回滚点仍为 `a8df0fee6115b02e426ec4ccbeb790651b604701`。无需回滚数据。
+
 ## v2026.12.01-miniprogram-uni-scss-resolve · 2026-12-01
 
 - 修复 HBuilderX 编译小程序时无法解析方向 B 共享 Sass 变量文件的问题。将 `miniprogram/uni.scss` 首行改为相对导入 `../shared/ui/_direction-b-values.scss`，绕过 `@/` 别名并使用真实文件名和扩展名。变量值、页面样式及 API、跨端契约和数据库结构均保持原样。
