@@ -53,7 +53,7 @@
       "path": "pages/coupons/index",
       "style": { "navigationBarTitleText": "优惠券中心", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" }
     },
-    { "path": "pages/reception/conversations", "style": { "navigationBarTitleText": "统一接待" } },
+    { "path": "pages/reception/conversations", "style": { "navigationBarTitleText": "统一接待", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" } },
     { "path": "pages/marketing/share", "style": { "navigationBarTitleText": "分享推广", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" } },
     { "path": "pages/special-offers/index", "style": { "navigationBarTitleText": "特惠租赁产品", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" } },
     { "path": "pages/media/index", "style": { "navigationBarTitleText": "媒体资源中心", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" } },
@@ -89,7 +89,7 @@
     },
     {
       "path": "pages/reception/channels",
-      "style": { "navigationBarTitleText": "接待渠道设置" }
+      "style": { "navigationBarTitleText": "接待渠道设置", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" }
     },
     { "path": "pages/orders/aftersale-ledger", "style": { "navigationBarTitleText": "售后费用与应付" } },
     { "path": "pages/orders/aftersale-export", "style": { "navigationBarTitleText": "售后费用对账" } },
