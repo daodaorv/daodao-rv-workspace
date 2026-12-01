@@ -93,7 +93,7 @@ export {};
 			(...args: T[K] extends (...args: infer P) => any ? P : T[K] extends null ? any[] : never) => any;
 	}>;
 	type __VLS_ResolveEmits<
-		Comp,
+		_Comp,
 		Emits,
 		TypeEmits = {},
 		NormalizedEmits = __VLS_NormalizeEmits<Emits> extends infer E ? string extends keyof E ? {} : E : never,
