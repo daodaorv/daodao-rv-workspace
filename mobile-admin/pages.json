@@ -77,9 +77,9 @@
         "navigationBarTextStyle": "white"
       }
     },
-    { "path": "pages/finance/center", "style": { "navigationBarTitleText": "财务中心" } },
-    { "path": "pages/finance/operations", "style": { "navigationBarTitleText": "充值运营与资金审核" } },
-    { "path": "pages/finance/reconciliation", "style": { "navigationBarTitleText": "对账与结算" } },
+    { "path": "pages/finance/center", "style": { "navigationBarTitleText": "财务中心", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" } },
+    { "path": "pages/finance/operations", "style": { "navigationBarTitleText": "充值运营与资金审核", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" } },
+    { "path": "pages/finance/reconciliation", "style": { "navigationBarTitleText": "对账与结算", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" } },
     { "path": "pages/finance/hosting-costs", "style": { "navigationBarTitleText": "托管成本收款", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" } },
     { "path": "pages/content/decoration", "style": { "navigationBarTitleText": "页面装修", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" } },
     { "path": "pages/content/help", "style": { "navigationBarTitleText": "帮助中心管理", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" } },
@@ -225,7 +225,7 @@
     },
     {
       "path": "pages/finance/refunds",
-      "style": { "navigationBarTitleText": "退款办理" }
+      "style": { "navigationBarTitleText": "退款办理", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" }
     },
     {
       "path": "pages/orders/incident",

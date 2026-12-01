@@ -1,28 +1,28 @@
 <template>
-  <view class="screen"
+  <view class="screen direction-b-screen operation-screen finance-screen"
     ><view v-if="error || identityError" class="error">{{ error || identityError }}</view
     ><template v-if="enabled"
       ><view class="card"
-        ><text>平台对账文件</text
+        ><text class="section-title">平台对账文件</text
         ><picker mode="date" :value="from" @change="from = $event.detail.value"
           ><view>开始 {{ from }}</view></picker
         ><picker mode="date" :value="to" @change="to = $event.detail.value"
           ><view>结束 {{ to }}</view></picker
-        ><button size="mini" :disabled="busy" @tap="generate">生成对账文件</button
+        ><button class="action action-primary" size="mini" :disabled="busy" @tap="generate">生成对账文件</button
         ><template v-if="file"
           ><text selectable>{{ file.fileNo }} · {{ file.rowCount }} 行</text
-          ><button size="mini" :disabled="busy" @tap="saveFile">导出 CSV 文件</button></template
+          ><button class="action" size="mini" :disabled="busy" @tap="saveFile">导出 CSV 文件</button></template
         ></view
       >
       <view class="card"
-        ><text>渠道账单核对</text><input v-model.trim="provider" placeholder="渠道名称" /><button
+        ><text class="section-title">渠道账单核对</text><input v-model.trim="provider" placeholder="渠道名称" /><button class="action"
           size="mini"
           :disabled="busy"
           @tap="pickCsv"
         >
           选取渠道 CSV 文件</button
         ><text>{{ filename }}</text
-        ><textarea v-model="csv" maxlength="-1" placeholder="也可粘贴渠道账单 CSV（含表头）" /><button
+        ><textarea v-model="csv" maxlength="-1" placeholder="也可粘贴渠道账单 CSV（含表头）" /><button class="action"
           size="mini"
           :disabled="busy || !file"
           @tap="compare"
@@ -31,25 +31,25 @@
         </button></view
       >
       <view class="card"
-        ><text>历史核对批次</text><button size="mini" :disabled="busy" @tap="history(1)">刷新</button
+        ><text class="section-title">历史核对批次</text><button class="action" size="mini" :disabled="busy" @tap="history(1)">刷新</button
         ><view v-for="b in batches" :key="b.id"
           ><text selectable>{{ b.batchNo }} · {{ b.provider }} · {{ b.differenceCount }} 项差异</text
-          ><button size="mini" :disabled="busy" @tap="openBatch(b)">查看差异</button></view
-        ><button v-if="bp * 20 < bt" size="mini" :disabled="busy" @tap="history(bp + 1)">
+          ><button class="action" size="mini" :disabled="busy" @tap="openBatch(b)">查看差异</button></view
+        ><button class="action" v-if="bp * 20 < bt" size="mini" :disabled="busy" @tap="history(bp + 1)">
           更多批次
         </button></view
       >
       <view v-if="selected" class="card"
-        ><text>{{ selected.batchNo }} 差异明细</text><view v-if="!busy && !diffs.length">无差异</view
+        ><text class="section-title">{{ selected.batchNo }} 差异明细</text><view v-if="!busy && !diffs.length">无差异</view
         ><view v-for="d in diffs" :key="d.id"
           ><text selectable>{{ d.transactionId }}</text
           ><view>平台 ¥{{ d.internalAmount ?? '—' }} 渠道 ¥{{ d.channelAmount ?? '—' }} · {{ d.state }}</view
           ><view v-if="d.reviewRemark">复核说明：{{ d.reviewRemark }}</view
           ><view v-if="d.adjustmentPostingNo">调整凭证：{{ d.adjustmentPostingNo }}</view
           ><template v-if="d.status === 'pending_review'"
-            ><button size="mini" :disabled="busy" @tap="review(d, 'resolve')">标记已处理</button
-            ><button size="mini" :disabled="busy" @tap="review(d, 'ignore')">忽略差异</button></template
-          ><button
+            ><button class="action" size="mini" :disabled="busy" @tap="review(d, 'resolve')">标记已处理</button
+            ><button class="action" size="mini" :disabled="busy" @tap="review(d, 'ignore')">忽略差异</button></template
+          ><button class="action"
             v-if="canAdjust && d.status === 'resolved' && !d.adjustmentPostingNo"
             size="mini"
             :disabled="busy"
@@ -57,7 +57,7 @@
           >
             生成调整凭证
           </button></view
-        ><button v-if="dp * 20 < dt" size="mini" :disabled="busy" @tap="differences(dp + 1)">
+        ><button class="action" v-if="dp * 20 < dt" size="mini" :disabled="busy" @tap="differences(dp + 1)">
           更多差异
         </button></view
       ></template
@@ -232,3 +232,6 @@ watch(identity, () => {
   if (enabled.value) history(1)
 })
 </script>
+
+<style scoped src="../../styles/operations-direction-b.css"></style>
+<style scoped src="./finance-direction-b.css"></style>

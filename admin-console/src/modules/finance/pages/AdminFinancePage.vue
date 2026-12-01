@@ -21,7 +21,7 @@
               <el-tag :type="getStatusTagType(row.status)">{{ statusText(row.status) }}</el-tag>
             </template>
           </el-table-column>
-          <el-table-column label="金额" min-width="100">
+          <el-table-column label="金额" align="right" min-width="100">
             <template #default="{ row }">{{ formatAmount(row.amount) }}</template>
           </el-table-column>
           <el-table-column label="用户" min-width="160">
@@ -48,7 +48,7 @@
           <el-table-column prop="refundNo" label="退款单" min-width="150" />
           <el-table-column prop="paymentNo" label="支付单" min-width="150" />
           <el-table-column prop="orderNo" label="订单" min-width="150" />
-          <el-table-column label="金额" min-width="100">
+          <el-table-column label="金额" align="right" min-width="100">
             <template #default="{ row }">{{ formatAmount(row.amount) }}</template>
           </el-table-column>
           <el-table-column label="退款收费项" min-width="190">
@@ -117,7 +117,7 @@
                   <div class="guarantee-refund-reason">原因：{{ getRefundReasonText(refund.reason) }}</div>
                   <div v-if="refund.failureMessage" class="guarantee-refund-reason">处理说明：{{ refund.failureMessage }}</div>
                   <div class="guarantee-refund-actions">
-                    <el-button v-if="refund.status === 'PENDING_REVIEW'" size="small" type="primary" @click="reviewGuaranteeRefund(row, refund, 'approve')">同意原路退款</el-button>
+                    <el-button v-if="refund.status === 'PENDING_REVIEW'" size="small" type="primary" plain @click="reviewGuaranteeRefund(row, refund, 'approve')">同意原路退款</el-button>
                     <el-button v-if="refund.status === 'PENDING_REVIEW'" size="small" type="danger" @click="reviewGuaranteeRefund(row, refund, 'reject')">拒绝并填写原因</el-button>
                     <el-button v-if="['PROCESSING', 'SUBMITTING', 'ABNORMAL'].includes(refund.status)" size="small" @click="refreshGuaranteeRefund(row, refund)">查询渠道状态</el-button>
                   </div>
@@ -135,7 +135,7 @@
               <el-tag :type="getStatusTagType(row.status)">{{ statusText(row.status) }}</el-tag>
             </template>
           </el-table-column>
-          <el-table-column label="总金额" min-width="110">
+          <el-table-column label="总金额" align="right" min-width="110">
             <template #default="{ row }">{{ formatAmount(row.amount) }}</template>
           </el-table-column>
           <el-table-column label="冻结余额" min-width="110">
@@ -163,7 +163,7 @@
           <el-table-column label="被邀请人" min-width="160">
             <template #default="{ row }">{{ getRecordText(row.invited, 'phone') }}</template>
           </el-table-column>
-          <el-table-column label="奖励金额" min-width="110">
+          <el-table-column label="奖励金额" align="right" min-width="110">
             <template #default="{ row }">{{ formatAmount(row.rewardAmount) }}</template>
           </el-table-column>
           <el-table-column label="状态" min-width="110">
@@ -181,6 +181,7 @@
               <el-button
                 size="small"
                 type="primary"
+                plain
                 :disabled="!isInviteRewardSettleable(row) || !canRunFinanceAction('finance.invite_rewards.settle')"
                 @click="openInviteRewardDialog(row)"
               >
@@ -193,17 +194,17 @@
 
       <el-tab-pane label="钱包流水">
         <div class="wallet-adjustment-toolbar">
-          <el-button v-if="canRunFinanceAction('finance.wallet.adjust')" type="primary" @click="openWalletRecharge">人工充值</el-button>
+          <el-button v-if="canRunFinanceAction('finance.wallet.adjust')" type="primary" plain @click="openWalletRecharge">人工充值</el-button>
           <span class="muted">充值与冲正都会写入钱包流水并记录审计；冲正请在原充值流水行点击。</span>
         </div>
         <el-table :scrollbar-tabindex="0" v-loading="loading" :data="transactions" row-key="id" border empty-text="暂无钱包流水">
           <el-table-column label="类型" min-width="100"><template #default="{ row }">{{ transactionTypeText(row.type) }}</template></el-table-column>
           <el-table-column label="来源" min-width="150"><template #default="{ row }">{{ getFinanceWalletSourceText(row.source) }}</template></el-table-column>
           <el-table-column label="状态" min-width="100"><template #default="{ row }">{{ statusText(row.status) }}</template></el-table-column>
-          <el-table-column label="金额" min-width="100">
+          <el-table-column label="金额" align="right" min-width="100">
             <template #default="{ row }">{{ formatAmount(row.amount) }}</template>
           </el-table-column>
-          <el-table-column label="余额" min-width="100">
+          <el-table-column label="余额" align="right" min-width="100">
             <template #default="{ row }">{{ formatAmount(row.balanceAfter) }}</template>
           </el-table-column>
           <el-table-column prop="description" label="说明" min-width="240" />
@@ -421,7 +422,7 @@
           <el-table-column label="支付收入" min-width="110">
             <template #default="{ row }">{{ formatAmount(row.grossRevenue) }}</template>
           </el-table-column>
-          <el-table-column label="退款金额" min-width="110">
+          <el-table-column label="退款金额" align="right" min-width="110">
             <template #default="{ row }">{{ formatAmount(row.refundAmount) }}</template>
           </el-table-column>
           <el-table-column label="渠道净额" min-width="110">
@@ -571,10 +572,10 @@
         >
           <el-table-column label="差异类型" min-width="170"><template #default="{ row }">{{ getReconciliationDifferenceText(row.type) }}</template></el-table-column>
           <el-table-column prop="transactionId" label="交易号" min-width="170" />
-          <el-table-column label="内部金额" min-width="110">
+          <el-table-column label="内部金额" align="right" min-width="110">
             <template #default="{ row }">{{ row.internalAmount === null ? '--' : formatAmount(row.internalAmount || 0) }}</template>
           </el-table-column>
-          <el-table-column label="渠道金额" min-width="110">
+          <el-table-column label="渠道金额" align="right" min-width="110">
             <template #default="{ row }">{{ row.channelAmount === null ? '--' : formatAmount(row.channelAmount || 0) }}</template>
           </el-table-column>
           <el-table-column label="处理状态" min-width="120"><template #default="{ row }">{{ statusText(row.status) }}</template></el-table-column>
@@ -624,7 +625,7 @@
           <el-table-column label="总账类型" min-width="150"><template #default="{ row }">{{ getReconciliationPostingText(row.postingType) }}</template></el-table-column>
           <el-table-column label="渠道" min-width="130"><template #default="{ row }">{{ getReconciliationSourceText(row.source) }}</template></el-table-column>
           <el-table-column label="状态" min-width="110"><template #default="{ row }">{{ statusText(row.status) }}</template></el-table-column>
-          <el-table-column label="金额" min-width="110">
+          <el-table-column label="金额" align="right" min-width="110">
             <template #default="{ row }">{{ formatAmount(row.amount) }}</template>
           </el-table-column>
           <el-table-column label="总账科目" min-width="260">
@@ -660,7 +661,7 @@
         <el-table :scrollbar-tabindex="0" :data="paymentDetail.refunds" row-key="id" border empty-text="暂无退款">
           <el-table-column prop="refundNo" label="退款单" min-width="150" />
           <el-table-column label="状态" min-width="100"><template #default="{ row }">{{ statusText(row.status) }}</template></el-table-column>
-          <el-table-column label="金额" min-width="100">
+          <el-table-column label="金额" align="right" min-width="100">
             <template #default="{ row }">{{ formatAmount(row.amount) }}</template>
           </el-table-column>
           <el-table-column label="原因" min-width="180"><template #default="{ row }">{{ getRefundReasonText(row.reason) }}</template></el-table-column>
@@ -670,7 +671,7 @@
         <el-table :scrollbar-tabindex="0" :data="paymentDetail.walletTransactions" row-key="id" border empty-text="暂无流水">
           <el-table-column label="来源" min-width="130"><template #default="{ row }">{{ getFinanceWalletSourceText(row.source) }}</template></el-table-column>
           <el-table-column label="状态" min-width="100"><template #default="{ row }">{{ statusText(row.status) }}</template></el-table-column>
-          <el-table-column label="金额" min-width="100">
+          <el-table-column label="金额" align="right" min-width="100">
             <template #default="{ row }">{{ formatAmount(row.amount) }}</template>
           </el-table-column>
           <el-table-column prop="description" label="说明" min-width="220" />
@@ -933,7 +934,7 @@ async function submitWalletRecharge() {
 async function reverseWalletTransaction(row: AdminWalletTransactionRecord) {
   const reason = globalThis.prompt('请输入充值冲正原因', '充值误入账冲正')
   if (!reason?.trim()) return
-  try { await ElMessageBox.confirm('将冲正 ' + formatAmount(row.amount) + '，并从用户 ' + (getRecordText(row.account, 'phone') || row.accountId) + ' 余额扣回，是否继续？', '确认充值冲正', { type: 'warning', confirmButtonText: '确认冲正', cancelButtonText: '取消' }) }
+  try { await ElMessageBox.confirm('将冲正 ' + formatAmount(row.amount) + '，并从用户 ' + (getRecordText(row.account, 'phone') || row.accountId) + ' 余额扣回，是否继续？', '确认充值冲正', { type: 'warning', confirmButtonType: 'warning', confirmButtonText: '确认冲正', cancelButtonText: '取消' }) }
   catch { return }
   walletAdjustmentSubmitting.value = true
   try { await createAdminWalletReversal({ transactionId: row.id, reason: reason.trim(), idempotencyKey: crypto.randomUUID() }); ElMessage.success('充值冲正已完成'); await loadAll() }
@@ -1123,6 +1124,7 @@ async function submitRefund() {
       '创建退款单二次确认',
       {
         type: 'warning',
+        confirmButtonType: 'warning',
         confirmButtonText: '确认创建',
         cancelButtonText: '取消'
       }
@@ -1573,25 +1575,42 @@ onMounted(loadAll)
 .finance-page :deep(.el-tabs),
 .finance-page :deep(.el-tabs__content),
 .finance-page :deep(.el-tab-pane) { min-width: 0; max-width: 100%; }
-.finance-page :deep(.el-table) { width: 100%; min-width: 0; }
+.finance-page :deep(.el-tabs__header) {
+  --el-color-primary: var(--dd-nav);
+}
+
+.finance-page :deep(.el-table),
+.detail-body :deep(.el-table) {
+  --el-table-border-color: var(--dd-line);
+  --el-table-header-bg-color: var(--dd-line-soft);
+  --el-table-header-text-color: var(--dd-text-secondary);
+  --el-table-text-color: var(--dd-ink);
+  width: 100%;
+  min-width: 0;
+  border-radius: var(--dd-radius);
+}
+
+.finance-page :deep(.el-table th),
+.detail-body :deep(.el-table th) {
+  font-size: var(--dd-pc-support);
+}
 .finance-page :deep(.el-table__body-wrapper .el-scrollbar__wrap:focus-visible) { outline: 2px solid var(--el-color-primary); outline-offset: -2px; }
 .detail-body, .form-grid { min-width: 0; grid-template-columns: minmax(0, 1fr); }
-.guarantee-refund-panel { display: grid; gap: 10px; padding: 12px 18px; background: #f8fafc; }
-.guarantee-refund-title { font-weight: 600; color: #1f2937; }
-.guarantee-refund-row { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid #e5e7eb; border-radius: 8px; background: #fff; }
+.guarantee-refund-panel { display: grid; gap: 10px; padding: 12px 18px; background: var(--dd-teal-50); }
+.guarantee-refund-title { font-weight: 600; color: var(--dd-ink); }
+.guarantee-refund-row { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid var(--dd-line); border-radius: var(--dd-radius); background: var(--dd-surface); }
 .guarantee-refund-meta, .guarantee-refund-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
-.guarantee-refund-meta { color: #4b5563; font-size: 13px; }
-.guarantee-refund-reason { color: #6b7280; font-size: 13px; }
+.guarantee-refund-meta { color: var(--dd-text-secondary); font-size: 13px; }
+.guarantee-refund-reason { color: var(--dd-text-secondary); font-size: 13px; }
 
 @media (max-width: 900px) {
   .finance-page .toolbar { grid-template-columns: 1fr; }
   .finance-page .toolbar > .el-button { width: 100%; }
-  .finance-page .summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 @media (max-width: 560px) {
   .finance-page .summary-grid { grid-template-columns: 1fr; }
-  .finance-page .export-panel, .finance-page .diff-controls { grid-template-columns: 1fr; }
+  .tax-readiness-header { flex-wrap: wrap; }
 }
 
 .toolbar {
@@ -1599,12 +1618,16 @@ onMounted(loadAll)
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: end;
   gap: 16px;
+  padding: 24px;
+  border: 1px solid var(--dd-line);
+  border-radius: var(--dd-radius);
+  background: var(--dd-surface);
 }
 
 .eyebrow {
   margin: 0 0 6px;
-  color: rgba(22, 33, 47, 0.56);
-  font-size: 12px;
+  color: var(--dd-nav);
+  font-size: var(--dd-pc-support);
 }
 
 .toolbar h2,
@@ -1612,15 +1635,46 @@ onMounted(loadAll)
   margin: 0;
 }
 
-.tab-actions {
+.toolbar h2 {
+  font-size: var(--dd-pc-title);
+  line-height: var(--dd-leading-title);
+}
+
+.detail-body h3 {
+  color: var(--dd-nav);
+  font-size: var(--dd-pc-section);
+}
+
+.wallet-adjustment-toolbar,
+.file-panel {
   display: flex;
-  justify-content: flex-end;
-  margin-bottom: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.file-panel {
+  justify-content: space-between;
+}
+
+.file-panel h3,
+.file-panel p:not(.eyebrow) {
+  margin: 0;
+}
+
+.export-panel,
+.diff-panel,
+.file-panel {
+  padding: 16px;
+  border: 1px solid var(--dd-line);
+  border-radius: var(--dd-radius);
+  background: var(--dd-surface);
 }
 
 .export-panel {
   display: grid;
-  grid-template-columns: repeat(4, minmax(150px, 1fr)) auto;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
   gap: 12px;
   align-items: center;
   margin-bottom: 16px;
@@ -1634,14 +1688,14 @@ onMounted(loadAll)
 
 .diff-controls {
   display: grid;
-  grid-template-columns: minmax(150px, 0.8fr) minmax(180px, 1fr) auto;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
   gap: 12px;
   align-items: center;
 }
 
 .summary-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(120px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
   gap: 12px;
   margin-bottom: 16px;
 }
@@ -1652,12 +1706,19 @@ onMounted(loadAll)
   padding: 12px;
   border: 1px solid var(--dd-line);
   border-radius: 8px;
-  background: #fff;
+  background: var(--dd-surface);
+}
+
+.summary-grid strong {
+  color: var(--dd-ink);
+  font-size: var(--dd-pc-kpi);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }
 
 .summary-grid span {
-  color: rgba(22, 33, 47, 0.58);
-  font-size: 12px;
+  color: var(--dd-text-secondary);
+  font-size: var(--dd-pc-support);
 }
 
 .tax-readiness-panel {
@@ -1667,7 +1728,7 @@ onMounted(loadAll)
   margin-bottom: 16px;
   border: 1px solid var(--dd-line);
   border-radius: 8px;
-  background: #fff;
+  background: var(--dd-surface);
 }
 
 .tax-readiness-header {
@@ -1683,8 +1744,8 @@ onMounted(loadAll)
 }
 
 .tax-readiness-header p {
-  color: rgba(22, 33, 47, 0.58);
-  font-size: 12px;
+  color: var(--dd-text-secondary);
+  font-size: var(--dd-pc-support);
 }
 
 .tax-readiness-metrics,
@@ -1697,16 +1758,12 @@ onMounted(loadAll)
 .tax-readiness-metrics span {
   padding: 6px 10px;
   border-radius: 8px;
-  background: #f7f8fa;
-  color: rgba(22, 33, 47, 0.72);
-  font-size: 12px;
+  background: var(--dd-teal-50);
+  color: var(--dd-nav);
+  font-size: var(--dd-pc-support);
 }
 
-@media (max-width: 960px) {
-  .export-panel,
-  .diff-controls,
-  .summary-grid {
-    grid-template-columns: 1fr;
-  }
+.export-panel :deep(.el-date-editor) {
+  width: 100%;
 }
 </style>

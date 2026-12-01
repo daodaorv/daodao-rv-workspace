@@ -1,5 +1,5 @@
 <template>
-  <view class="screen"
+  <view class="screen direction-b-screen operation-screen finance-screen"
     ><view v-if="error || identityError" class="error">{{ error || identityError }}</view>
     <view v-if="allowed" class="card"
       ><picker :range="tabs" range-key="label" :value="tab" @change="switchTab"
@@ -14,33 +14,33 @@
           v-model.trim="storeId"
           placeholder="门店编号（可选）"
       /></template>
-      <input v-else-if="tab !== 4" v-model.trim="filter" :placeholder="current.hint" /><button
+      <input v-else-if="tab !== 4" v-model.trim="filter" :placeholder="current.hint" /><button class="action action-primary"
         size="mini"
         :disabled="busy"
         @tap="load(1)"
       >
         查询
       </button>
-      <button
+      <button class="action"
         v-if="tab === 1 && can('finance.wallet.adjust')"
         size="mini"
         :disabled="busy"
         @tap="openRecharge"
       >
         人工充值</button
-      ><button size="mini" @tap="openRefunds">退款办理</button></view
+      ><button class="action" size="mini" @tap="openRefunds">退款办理</button></view
     >
     <view v-if="draft" class="card"
-      ><text>人工充值</text><input v-model.trim="draft.accountId" placeholder="客户账号编号" /><input
+      ><text class="section-title">人工充值</text><input v-model.trim="draft.accountId" placeholder="客户账号编号" /><input
         v-model="draft.amount"
         type="digit"
         placeholder="金额（元）"
-      /><input v-model.trim="draft.reason" placeholder="充值原因" /><button
+      /><input v-model.trim="draft.reason" placeholder="充值原因" /><button class="action action-primary"
         :disabled="busy"
         @tap="submitRecharge"
       >
         核对充值</button
-      ><button :disabled="busy" @tap="draft = null">取消</button></view
+      ><button class="action" :disabled="busy" @tap="draft = null">取消</button></view
     >
     <view v-if="busy">正在办理</view
     ><view v-if="allowed && !busy && !rows.length && !report && !error">暂无记录</view>
@@ -48,8 +48,8 @@
       ><text selectable>{{ r.title }}</text
       ><view>{{ r.description }}</view
       ><view>金额 ¥{{ r.displayAmount }} {{ r.state }}</view>
-      <button v-if="tab === 0" size="mini" :disabled="busy" @tap="detail(r)">支付详情</button>
-      <button
+      <button class="action" v-if="tab === 0" size="mini" :disabled="busy" @tap="detail(r)">支付详情</button>
+      <button class="action action-warning"
         v-if="tab === 1 && can('finance.wallet.adjust') && r.canReverse"
         size="mini"
         :disabled="busy"
@@ -60,15 +60,15 @@
       <view v-for="f in r.refunds" :key="f.refundNo"
         ><view>{{ f.refundNo }} · {{ f.state }} · ¥{{ f.amount }}</view
         ><template v-if="can('finance.guarantees.manage')"
-          ><button v-if="f.pending" size="mini" :disabled="busy" @tap="act('approve', r, f)">
+          ><button class="action action-success" v-if="f.pending" size="mini" :disabled="busy" @tap="act('approve', r, f)">
             同意原路退款</button
-          ><button v-if="f.pending" size="mini" :disabled="busy" @tap="act('reject', r, f)">拒绝退款</button
-          ><button v-if="f.processing" size="mini" :disabled="busy" @tap="act('refresh', r, f)">
+          ><button class="action action-danger" v-if="f.pending" size="mini" :disabled="busy" @tap="act('reject', r, f)">拒绝退款</button
+          ><button class="action" v-if="f.processing" size="mini" :disabled="busy" @tap="act('refresh', r, f)">
             查询渠道状态
           </button></template
         ></view
       >
-      <button
+      <button class="action"
         v-if="
           tab === 3 &&
           can('finance.invite_rewards.settle') &&
@@ -82,7 +82,7 @@
       >
         结算奖励
       </button>
-      <button
+      <button class="action"
         v-if="tab === 4 && can('finance.invite_rewards.settle') && r.status !== 'recovered'"
         size="mini"
         :disabled="busy"
@@ -91,7 +91,7 @@
         重试追回
       </button></view
     >
-    <button v-if="page * 20 < total" size="mini" :disabled="busy" @tap="load(page + 1)">加载更多</button
+    <button class="action" v-if="page * 20 < total" size="mini" :disabled="busy" @tap="load(page + 1)">加载更多</button
     ><view v-if="report" class="card"
       ><view v-for="(d, index) in report" :key="index">{{ d.label }} {{ d.value }}</view></view
     ></view
@@ -337,3 +337,6 @@ function act(action, r, f) {
   )
 }
 </script>
+
+<style scoped src="../../styles/operations-direction-b.css"></style>
+<style scoped src="./finance-direction-b.css"></style>
