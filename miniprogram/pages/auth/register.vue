@@ -3,7 +3,10 @@
 		<!-- 顶部标题 -->
 		<view class="header">
 			<text class="title">注册账号</text>
-			<text class="subtitle">欢迎加入叨叨房车</text>
+			<view class="subtitle">
+				<text>欢迎加入</text>
+				<image class="wordmark" src="/static/brand/wordmark-official-transparent.png" mode="aspectFit" aria-label="叨叨房车" />
+			</view>
 		</view>
 
 		<!-- 注册表单 -->
@@ -326,7 +329,7 @@ onUnmounted(() => {
 <style lang="scss" scoped>
 .register-page {
 	min-height: 100vh;
-	background: linear-gradient(180deg, #FFF8E1 0%, $uni-bg-color 50%);
+	background: $uni-bg-color;
 	padding: 0 $uni-spacing-lg;
 	padding-bottom: $uni-spacing-xl;
 }
@@ -344,9 +347,16 @@ onUnmounted(() => {
 	}
 
 	.subtitle {
-		display: block;
+		display: flex;
+		align-items: center;
+		gap: $uni-spacing-xs;
 		font-size: $uni-font-size-sm;
 		color: $uni-text-color-placeholder;
+	}
+
+	.wordmark {
+		width: 156rpx;
+		height: 40rpx;
 	}
 }
 
@@ -400,21 +410,26 @@ onUnmounted(() => {
 
 			.code-btn {
 				padding: $uni-spacing-xs $uni-spacing-md;
-				background: $uni-color-primary;
-				color: $uni-text-color-inverse;
+				background: $uni-bg-color-card;
+				color: $uni-color-secondary;
 				font-size: $uni-font-size-sm;
 				border-radius: $uni-radius-sm;
-				border: none;
+				border: 2rpx solid $uni-color-secondary;
 				line-height: 1.5;
 				font-weight: 500;
 				transition: opacity 0.2s ease;
+
+				&::after {
+					border: 0;
+				}
 
 				&:active {
 					opacity: 0.8;
 				}
 
 				&[disabled] {
-					background: $uni-border-color;
+					background: $uni-bg-color-grey;
+					border-color: $uni-border-color;
 					color: $uni-text-color-placeholder;
 				}
 			}
@@ -448,7 +463,7 @@ onUnmounted(() => {
 	.register-btn {
 		width: 100%;
 		height: 96rpx;
-		background: $uni-color-primary-gradient;
+		background: $uni-color-primary;
 		color: $uni-text-color-inverse;
 		font-size: $uni-font-size-md;
 		font-weight: 600;
@@ -481,7 +496,7 @@ onUnmounted(() => {
 
 // 链接文本
 .link-text {
-	color: $uni-color-primary;
+	color: $uni-color-secondary;
 	font-weight: 500;
 }
 </style>

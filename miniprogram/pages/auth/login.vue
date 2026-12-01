@@ -2,8 +2,7 @@
 	<view class="login-page">
 		<!-- 顶部Logo区域 -->
 		<view class="logo-section">
-			<image class="logo" src="/static/logo.png" mode="aspectFit" />
-			<text class="app-name">叨叨房车</text>
+			<image class="wordmark" src="/static/brand/wordmark-official-transparent.png" mode="aspectFit" aria-label="叨叨房车" />
 			<text class="slogan">让房车旅行更简单</text>
 		</view>
 
@@ -742,8 +741,10 @@ onUnmounted(() => {
 
 <style lang="scss" scoped>
 .login-page {
+	display: flex;
+	flex-direction: column;
 	min-height: 100vh;
-	background: linear-gradient(180deg, #FFF8E1 0%, $uni-bg-color 50%);
+	background: $uni-bg-color;
 	padding: 0 $uni-spacing-lg;
 }
 
@@ -797,6 +798,10 @@ onUnmounted(() => {
 	background: transparent;
 	color: $uni-text-color-placeholder;
 	font-size: 26rpx;
+
+	&::after {
+		border: 0;
+	}
 }
 
 // Logo区域
@@ -806,18 +811,9 @@ onUnmounted(() => {
 	align-items: center;
 	padding: 80rpx 0 60rpx;
 
-	.logo {
-		width: 160rpx;
-		height: 160rpx;
-		margin-bottom: $uni-spacing-lg;
-		border-radius: $uni-radius-lg;
-		box-shadow: $uni-shadow-card;
-	}
-
-	.app-name {
-		font-size: $uni-font-size-xxl;
-		font-weight: 800;
-		color: $uni-text-color;
+	.wordmark {
+		width: 264rpx;
+		height: 68rpx;
 		margin-bottom: $uni-spacing-sm;
 	}
 
@@ -834,7 +830,7 @@ onUnmounted(() => {
 	.oneclick-btn {
 		width: 100%;
 		height: 96rpx;
-		background: $uni-color-primary-gradient;
+		background: $uni-color-primary;
 		color: $uni-text-color-inverse;
 		font-size: $uni-font-size-md;
 		font-weight: 600;
@@ -923,7 +919,7 @@ onUnmounted(() => {
 
 		&.active {
 			color: $uni-color-primary;
-			background: rgba(255, 159, 41, 0.1);
+			background: $dd-orange-100;
 			font-weight: 500;
 		}
 	}
@@ -956,21 +952,26 @@ onUnmounted(() => {
 
 			.code-btn {
 				padding: $uni-spacing-xs $uni-spacing-md;
-				background: $uni-color-primary;
-				color: $uni-text-color-inverse;
+				background: $uni-bg-color-card;
+				color: $uni-color-secondary;
 				font-size: $uni-font-size-sm;
 				border-radius: $uni-radius-sm;
-				border: none;
+				border: 2rpx solid $uni-color-secondary;
 				line-height: 1.5;
 				font-weight: 500;
 				transition: opacity 0.2s ease;
+
+				&::after {
+					border: 0;
+				}
 
 				&:active {
 					opacity: 0.8;
 				}
 
 				&[disabled] {
-					background: $uni-border-color;
+					background: $uni-bg-color-grey;
+					border-color: $uni-border-color;
 					color: $uni-text-color-placeholder;
 				}
 			}
@@ -986,7 +987,7 @@ onUnmounted(() => {
 	.login-btn {
 		width: 100%;
 		height: 96rpx;
-		background: $uni-color-primary-gradient;
+		background: $uni-color-primary;
 		color: $uni-text-color-inverse;
 		font-size: $uni-font-size-md;
 		font-weight: 600;
@@ -1072,10 +1073,8 @@ onUnmounted(() => {
 
 // 用户协议
 .agreement {
-	position: fixed;
-	bottom: $uni-spacing-xl;
-	left: $uni-spacing-lg;
-	right: $uni-spacing-lg;
+	margin-top: auto;
+	padding: $uni-spacing-xl 0;
 
 	.agreement-label {
 		display: flex;
@@ -1093,7 +1092,7 @@ onUnmounted(() => {
 
 // 链接文本
 .link-text {
-	color: $uni-color-primary;
+	color: $uni-color-secondary;
 	font-weight: 500;
 }
 </style>

@@ -21,7 +21,9 @@
   "pages": [
     {
       "style": {
-        "navigationBarTitleText": "登录"
+        "navigationBarTitleText": "登录",
+        "navigationBarBackgroundColor": "#055E6B",
+        "navigationBarTextStyle": "white"
       },
       "path": "pages/login/index"
     },
