@@ -94,11 +94,11 @@
       <radio-group class="income-card" @change="changeRevenueShare">
         <label class="income-item">
           <radio value="70" :checked="revenueSharePercent === 70" />
-          <text>73 方案 · 车主七成、叨叨房车三成，车主承担维保</text>
+          <text>73 方案 · 车主 7、平台 3，车主承担日常维修保养</text>
         </label>
         <label class="income-item">
           <radio value="60" :checked="revenueSharePercent === 60" />
-          <text>64 方案 · 车主六成、叨叨房车四成，叨叨房车承担维保</text>
+          <text>64 方案 · 车主 6、平台 4，平台承担维修保养</text>
         </label>
       </radio-group>
     </view>
@@ -434,7 +434,7 @@ export default {
 }
 
 .info-banner {
-  background: $uni-color-primary-gradient;
+  background: $dd-teal-700;
   padding: 48rpx $uni-spacing-xl;
   text-align: center;
   color: $uni-text-color-inverse;

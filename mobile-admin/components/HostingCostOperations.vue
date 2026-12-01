@@ -1,13 +1,13 @@
 <template>
-  <view class="cost-panel">
-    <view v-if="showBack" class="cost-actions"><button size="mini" :disabled="busy" @tap="$emit('close')">返回托管台账</button></view>
-    <view v-if="!binding && mode === 'both'" class="cost-actions">
-      <button size="mini" :type="tab === 'bindings' ? 'primary' : 'default'" :disabled="busy" @tap="switchTab('bindings')">车辆绑定</button>
-      <button size="mini" :type="tab === 'services' ? 'primary' : 'default'" :disabled="busy" @tap="switchTab('services')">待安排的成本服务</button>
+  <view class="operation-panel">
+    <view v-if="showBack" class="operation-actions"><button class="action" size="mini" :disabled="busy" @tap="$emit('close')">返回托管台账</button></view>
+    <view v-if="!binding && mode === 'both'" class="operation-actions">
+      <button class="action" :class="{ 'tab-active': tab === 'bindings' }" size="mini" :disabled="busy" @tap="switchTab('bindings')">车辆绑定</button>
+      <button class="action" :class="{ 'tab-active': tab === 'services' }" size="mini" :disabled="busy" @tap="switchTab('services')">待安排的成本服务</button>
     </view>
-    <view v-if="error" class="cost-error">{{ error }}</view>
-    <view v-if="selected" class="cost-card">
-      <view>托管绑定详情 · 开成本单</view>
+    <view v-if="error" class="error">{{ error }}</view>
+    <view v-if="selected" class="card">
+      <view class="section-title">托管绑定详情 · 开成本单</view>
       <view>{{ selected.vehicle.name }} · {{ selected.plateNumber }}</view>
       <view>所属门店：{{ selected.vehicle.store.name }}</view>
       <picker :range="costTypes" @change="costTypeIndex = Number($event.detail.value)">
@@ -16,36 +16,36 @@
       <input v-model="amount" type="digit" placeholder="请输入金额（元）" />
       <textarea v-model="reason" maxlength="1000" placeholder="请填写原因说明" />
       <view>成本单不关联租赁订单。车主支付后，车辆所属门店可安排服务。</view>
-      <view class="cost-actions">
-        <button type="primary" size="mini" :disabled="busy || !amount || !reason.trim()" @tap="submit">
+      <view class="operation-actions">
+        <button class="action action-primary" size="mini" :disabled="busy || !amount || !reason.trim()" @tap="submit">
           提交成本单，通知车主确认
         </button>
-        <button size="mini" :disabled="busy" @tap="closeCharge">取消</button>
+        <button class="action" size="mini" :disabled="busy" @tap="closeCharge">取消</button>
       </view>
     </view>
     <template v-else-if="tab === 'bindings'">
-      <view class="cost-actions">
+      <view class="operation-actions">
         <input v-model="keyword" maxlength="80" placeholder="按车牌或车辆名称查询" confirm-type="search" @confirm="load(1)" />
-        <button size="mini" :disabled="busy" @tap="load(1)">查询</button>
+        <button class="action" size="mini" :disabled="busy" @tap="load(1)">查询</button>
       </view>
       <view v-if="!busy && !rows.length">暂无可开单托管绑定</view>
-      <view v-for="row in rows" :key="row.id" class="cost-card">
-        <view>{{ row.vehicle.name }} · {{ row.plateNumber }}</view>
+      <view v-for="row in rows" :key="row.id" class="card">
+        <view class="section-title">{{ row.vehicle.name }} · {{ row.plateNumber }}</view>
         <view>{{ row.vehicle.store.name }}</view>
-        <button size="mini" :disabled="busy" @tap="openCharge(row)">查看绑定并开成本单</button>
+        <button class="action" size="mini" :disabled="busy" @tap="openCharge(row)">查看绑定并开成本单</button>
       </view>
     </template>
     <template v-else>
-      <view class="cost-actions"><button size="mini" :disabled="busy" @tap="load(1)">刷新成本服务</button></view>
+      <view class="operation-actions"><button class="action" size="mini" :disabled="busy" @tap="load(1)">刷新成本服务</button></view>
       <view v-if="!hasStore">请使用车辆所属门店的员工账号办理成本服务。</view>
       <view v-else-if="!busy && !rows.length">本店暂无已支付成本单</view>
-      <view v-for="row in rows" :key="row.id" class="cost-card">
-        <view>{{ row.vehicleName }} · {{ row.plateNumber }}</view>
+      <view v-for="row in rows" :key="row.id" class="card">
+        <view class="section-title">{{ row.vehicleName }} · {{ row.plateNumber }}</view>
         <view>{{ row.costType }} · {{ row.amount.toFixed(2) }} 元</view>
         <view>原因：{{ row.reason }}</view>
         <view>{{ serviceLabels[row.serviceStatus] }}</view>
         <view v-if="row.serviceNote">最新进展：{{ row.serviceNote }}</view>
-        <button v-if="row.serviceStatus !== 'completed' && progress?.id !== row.id" size="mini" :disabled="busy" @tap="openProgress(row)">
+        <button class="action" v-if="row.serviceStatus !== 'completed' && progress?.id !== row.id" size="mini" :disabled="busy" @tap="openProgress(row)">
           {{ row.serviceStatus === 'pending' ? '安排服务' : '记录进展' }}
         </button>
         <view v-if="progress?.id === row.id">
@@ -53,17 +53,17 @@
             <view>服务状态：{{ progressLabels[progressIndex] }}</view>
           </picker>
           <textarea v-model="note" maxlength="1000" placeholder="填写服务安排或处理进展" />
-          <view class="cost-actions">
-            <button type="primary" size="mini" :disabled="busy || !note.trim()" @tap="saveProgress">保存进展</button>
-            <button size="mini" :disabled="busy" @tap="progress = null">取消</button>
+          <view class="operation-actions">
+            <button class="action action-primary" size="mini" :disabled="busy || !note.trim()" @tap="saveProgress">保存进展</button>
+            <button class="action" size="mini" :disabled="busy" @tap="progress = null">取消</button>
           </view>
         </view>
       </view>
     </template>
-    <view v-if="!selected && (page > 1 || hasMore)" class="cost-actions">
-      <button size="mini" :disabled="busy || page === 1" @tap="load(page - 1)">上一页</button>
+    <view v-if="!selected && (page > 1 || hasMore)" class="operation-actions">
+      <button class="action" size="mini" :disabled="busy || page === 1" @tap="load(page - 1)">上一页</button>
       <text>第 {{ page }} 页</text>
-      <button size="mini" :disabled="busy || !hasMore" @tap="load(page + 1)">下一页</button>
+      <button class="action" size="mini" :disabled="busy || !hasMore" @tap="load(page + 1)">下一页</button>
     </view>
   </view>
 </template>
@@ -202,11 +202,11 @@ onMounted(() => void load(1))
 </script>
 
 <style scoped>
-.cost-panel { display: flex; flex-direction: column; gap: 16rpx; }
-.cost-actions { display: flex; gap: 12rpx; flex-wrap: wrap; align-items: center; }
-.cost-actions button, .cost-card button { margin: 0; }
-.cost-card { background: #fff; padding: 20rpx; border-radius: 12rpx; display: flex; flex-direction: column; gap: 12rpx; }
-input, textarea, picker { background: #f4f7f6; padding: 10rpx; }
+.operation-panel .action.tab-active:not([disabled]) {
+  background: var(--dd-teal-100);
+  border-color: var(--dd-nav);
+  font-weight: 700;
+}
 textarea { height: 110rpx; width: auto; }
-.cost-error { color: #b91c1c; }
 </style>
+<style scoped src="../styles/operations-direction-b.css"></style>

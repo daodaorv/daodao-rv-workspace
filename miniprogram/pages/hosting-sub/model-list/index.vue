@@ -16,7 +16,7 @@
 
 				<!-- 空状态 -->
 				<view v-else-if="!loading && models.length === 0" class="empty-state">
-					<u-icon name="car" size="80" color="#CCC"></u-icon>
+					<u-icon name="car" size="80" color="var(--dd-text-muted)"></u-icon>
 					<text class="empty-text">暂无车型</text>
 				</view>
 
@@ -184,6 +184,7 @@ export default {
   border-radius: $uni-radius-lg;
   margin-bottom: $uni-spacing-xl;
   overflow: hidden;
+  border: 1rpx solid $uni-border-color;
   box-shadow: $uni-shadow-card;
   transition: all 0.2s ease;
 

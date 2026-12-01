@@ -112,6 +112,19 @@ function refreshRefund() {
 
 <style scoped>
 .parking-delivery { display: grid; gap: 12rpx; padding: 14rpx 0; }
-.parking-delivery input, .parking-delivery picker { padding: 12rpx; border: 1px solid #d8e5de; border-radius: 8rpx; }
-.parking-delivery-error { color: #ae2f21; }
+.parking-delivery input, .parking-delivery picker { padding: 12rpx; border: 1px solid var(--dd-line); border-radius: 8rpx; }
+.parking-delivery button {
+  margin: 0;
+  border: 1rpx solid var(--dd-nav);
+  border-radius: var(--dd-radius);
+  background: var(--dd-surface);
+  color: var(--dd-nav);
+}
+.parking-delivery button::after { border: none; }
+.parking-delivery button[disabled] {
+  border-color: var(--dd-line);
+  background: var(--dd-line-soft);
+  color: var(--dd-text-secondary);
+}
+.parking-delivery-error { color: var(--dd-danger); }
 </style>

@@ -12,7 +12,7 @@
           <el-option label="已通过" value="approved" />
           <el-option label="已驳回" value="rejected" />
         </el-select>
-        <el-button @click="loadApplications">刷新</el-button>
+        <el-button type="primary" plain @click="loadApplications">刷新</el-button>
       </div>
     </section>
 
@@ -68,7 +68,7 @@
           <el-button
             v-if="row.status === 'pending'"
             link
-            type="success"
+            type="primary"
             :loading="activeApplicationId === row.id && activeAction === 'approve'"
             @click="handleReview(row, 'approve')"
           >
@@ -312,8 +312,8 @@ onMounted(() => {
   gap: 16px;
   padding: 24px;
   border: 1px solid var(--dd-line);
-  border-radius: 24px;
-  background: var(--dd-card);
+  border-radius: var(--dd-radius-lg);
+  background: var(--dd-surface);
 }
 
 .page__hero h2,
@@ -323,10 +323,8 @@ onMounted(() => {
 
 .eyebrow {
   margin-bottom: 8px;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
   font-size: 12px;
-  color: rgba(22, 33, 47, 0.56);
+  color: var(--dd-nav);
 }
 
 .toolbar {
@@ -347,7 +345,7 @@ onMounted(() => {
 
 .summary span,
 .action-placeholder {
-  color: rgba(22, 33, 47, 0.64);
+  color: var(--dd-text-secondary);
 }
 
 .pagination {

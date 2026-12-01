@@ -1,20 +1,25 @@
 <template>
-  <view class="screen">
+  <view class="screen direction-b-screen operation-screen">
     <view class="tabs">
-      <button v-for="item in visibleTabs" :key="item.key" size="mini" :type="tab === item.key ? 'primary' : 'default'" :disabled="busy" @tap="switchTab(item.key)">{{ item.label }}</button>
+      <button class="action" :class="{ 'tab-active': tab === item.key }" v-for="item in visibleTabs" :key="item.key" size="mini" :disabled="busy" @tap="switchTab(item.key)">{{ item.label }}</button>
     </view>
     <view v-if="error" class="error">{{ error }}</view>
-    <button size="mini" :disabled="busy" @tap="refresh">刷新{{ tabLabel }}</button>
+    <button class="action" size="mini" :disabled="busy" @tap="refresh">刷新{{ tabLabel }}</button>
+    <view v-if="tab === 'plans'" class="card">
+      <view class="section-title">单月价目</view>
+      <view>户外 598 元，室内 998 元</view>
+      <view class="support">可叠加增值服务</view>
+    </view>
     <template v-if="draft">
       <view class="card">
-        <button size="mini" :disabled="busy" @tap="draft = null">返回列表</button>
+        <button class="action" size="mini" :disabled="busy" @tap="draft = null">返回列表</button>
         <template v-if="draft.mode === 'delivery'">
           <input v-model="draft.ownerName" maxlength="40" placeholder="车主姓名" />
           <input v-model="draft.contactPhone" type="number" maxlength="11" placeholder="联系电话" />
           <input v-model="draft.licensePlate" maxlength="15" placeholder="车牌号码" />
           <input v-model="draft.vehicleName" maxlength="80" placeholder="车辆品牌及名称" />
           <picker :range="eligibleStores" range-key="name" @change="draft.storeId = eligibleStores[Number($event.detail.value)].id"><view>{{ eligibleStores.find(store => store.id === draft.storeId)?.name || '选择交付门店' }}</view></picker>
-          <button type="primary" :loading="busy" :disabled="busy" @tap="saveDelivery">保存交付信息</button>
+          <button class="action action-primary" :loading="busy" :disabled="busy" @tap="saveDelivery">保存交付信息</button>
         </template>
         <template v-if="draft.mode === 'plan'">
           <input v-model="draft.name" maxlength="80" placeholder="套餐名称" />
@@ -24,47 +29,48 @@
           <input v-model="draft.amount" type="digit" placeholder="套餐价（元）" />
           <textarea v-model="draft.benefits" maxlength="2200" placeholder="套餐服务，每行一项" />
           <view>上架销售 <switch :checked="draft.active" @change="draft.active = $event.detail.value" /></view>
-          <button type="primary" :loading="busy" :disabled="busy" @tap="savePlan">保存套餐</button>
+          <button class="action action-primary" :loading="busy" :disabled="busy" @tap="savePlan">保存套餐</button>
         </template>
       </view>
     </template>
     <template v-else>
       <picker v-if="tab === 'applications'" :range="filters" range-key="label" @change="filter = filters[Number($event.detail.value)].key"><view>{{ filters.find(item => item.key === filter)?.label }}</view></picker>
-      <button v-if="tab === 'plans'" size="mini" :disabled="busy" @tap="editPlan()">新增套餐</button>
+      <button class="action" v-if="tab === 'plans'" size="mini" :disabled="busy" @tap="editPlan()">新增套餐</button>
       <view v-if="loaded && !visibleRows.length && !error">暂无{{ tabLabel }}</view>
       <view v-for="row in visibleRows" :key="row.id" class="card">
         <template v-if="tab === 'applications'">
-          <view>{{ row.applicationNo }} · {{ statusNames[row.status] || '状态待核查' }}</view>
+          <view class="section-title">{{ row.applicationNo }}</view>
+          <view><text class="status-pill">{{ statusNames[row.status] || '状态待核查' }}</text></view>
           <view>{{ row.licensePlate || '待补车牌' }} · {{ row.vehicleName || '待补车型' }} · {{ row.store?.name || '待补门店' }}</view>
           <view>{{ row.ownerName || '待补车主' }} {{ row.contactPhone || '' }}</view>
           <view>{{ row.plan.name }} · {{ money(row.totalFee) }} · {{ row.paymentStatus === 'REFUNDED' ? '已退款' : row.paymentStatus === 'PAID' ? '已支付' : '未支付' }}</view>
-          <button v-if="!row.vehicle && row.paymentStatus === 'UNPAID' && ['PENDING_REVIEW', 'APPROVED'].includes(row.status)" size="mini" :disabled="busy" @tap="editDelivery(row)">交付资料</button>
+          <button class="action" v-if="!row.vehicle && row.paymentStatus === 'UNPAID' && ['PENDING_REVIEW', 'APPROVED'].includes(row.status)" size="mini" :disabled="busy" @tap="editDelivery(row)">交付资料</button>
           <template v-if="row.status === 'PENDING_REVIEW'">
-            <button size="mini" :disabled="busy" @tap="review(row, 'APPROVED')">通过</button>
-            <button size="mini" :disabled="busy" @tap="review(row, 'REJECTED')">驳回</button>
+            <button class="action" :class="{ 'action-primary': visibleRows.find(item => item.status === 'PENDING_REVIEW')?.id === row.id }" size="mini" :disabled="busy" @tap="review(row, 'APPROVED')">通过</button>
+            <button class="action" size="mini" :disabled="busy" @tap="review(row, 'REJECTED')">驳回</button>
           </template>
         </template>
         <template v-if="tab === 'plans'">
-          <view>{{ row.name }} · {{ row.active ? '已上架' : '已下架' }}</view>
+          <view class="section-title">{{ row.name }} · {{ row.active ? '已上架' : '已下架' }}</view>
           <view>{{ parkingName(row.parkingType) }} · {{ getVehicleTypeLabel(row.vehicleType) }} · {{ row.months }} 个月 · {{ money(row.packageFee) }}</view>
-          <button size="mini" :disabled="busy" @tap="editPlan(row)">编辑套餐</button>
+          <button class="action" size="mini" :disabled="busy" @tap="editPlan(row)">编辑套餐</button>
         </template>
         <template v-if="tab === 'stores'">
-          <view>{{ row.name }} · {{ row.status === 'active' ? '营业中' : '已停用' }}</view>
+          <view class="section-title">{{ row.name }} · {{ row.status === 'active' ? '营业中' : '已停用' }}</view>
           <view>{{ row.address }}</view>
           <view>支持露天 <switch :disabled="busy" :checked="row.staticParkingOutdoor" @change="row.staticParkingOutdoor = $event.detail.value" /></view>
           <view>支持室内 <switch :disabled="busy" :checked="row.staticParkingIndoor" @change="row.staticParkingIndoor = $event.detail.value" /></view>
-          <button size="mini" :disabled="busy" @tap="saveStore(row)">保存场地配置</button>
+          <button class="action" :class="{ 'action-primary': visibleRows[0]?.id === row.id }" size="mini" :disabled="busy" @tap="saveStore(row)">保存场地配置</button>
         </template>
         <template v-if="tab === 'refunds'">
-          <view>{{ row.refundNo }} · {{ row.businessType === 'static_parking_renewal' ? '续费退款' : '托管退款' }}</view>
+          <view class="section-title">{{ row.refundNo }} · {{ row.businessType === 'static_parking_renewal' ? '续费退款' : '托管退款' }}</view>
           <view>{{ money(row.amount) }} · {{ refundStatuses[row.status] || '状态待核查' }}</view>
           <view>{{ row.reason || '未填写退款原因' }}</view>
           <template v-if="row.status === 'PENDING_REVIEW'">
             <input v-model="remarks[row.id]" maxlength="200" placeholder="审核备注（选填）" />
             <input v-model="confirmationTexts[row.id]" maxlength="20" placeholder="输入确认通过退款审核或确认驳回退款审核" />
-            <button size="mini" :disabled="busy" @tap="reviewRefund(row, 'APPROVED')">批准退款</button>
-            <button size="mini" :disabled="busy" @tap="reviewRefund(row, 'REJECTED')">驳回退款</button>
+            <button class="action" :class="{ 'action-primary': visibleRows.find(item => item.status === 'PENDING_REVIEW')?.id === row.id }" size="mini" :disabled="busy" @tap="reviewRefund(row, 'APPROVED')">批准退款</button>
+            <button class="action" size="mini" :disabled="busy" @tap="reviewRefund(row, 'REJECTED')">驳回退款</button>
           </template>
         </template>
       </view>
@@ -182,11 +188,13 @@ onShow(refresh)
 </script>
 
 <style scoped>
-.screen { padding: 24rpx; }
+.direction-b-screen .action.tab-active:not([disabled]) {
+  background: var(--dd-teal-100);
+  border-color: var(--dd-nav);
+  font-weight: 700;
+}
 .tabs { display: flex; flex-wrap: wrap; gap: 12rpx; margin-bottom: 20rpx; }
-.card { margin: 20rpx 0; padding: 24rpx; background: #fff; border: 1px solid #dce5df; border-radius: 16rpx; line-height: 1.6; }
-.card button { margin: 12rpx 10rpx 0 0; }
-input, textarea, picker { margin: 12rpx 0; padding: 12rpx; background: #f4f7f5; border-radius: 8rpx; }
 textarea { box-sizing: border-box; width: 100%; height: 150rpx; }
-.error { margin: 16rpx 0; color: #a22927; }
+.error { margin: 16rpx 0; color: var(--dd-danger); }
 </style>
+<style scoped src="../../styles/operations-direction-b.css"></style>

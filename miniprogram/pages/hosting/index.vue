@@ -15,7 +15,7 @@
       <view v-if="!isLogin" class="hero-empty">
         <text class="hero-title">{{ copy.guestTitle }}</text>
         <text class="hero-subtitle">{{ copy.guestSubtitle }}</text>
-        <button class="primary-btn light-btn" @tap="scrollToFeatures">{{ copy.startNow }}</button>
+        <button class="light-btn" @tap="scrollToFeatures">{{ copy.startNow }}</button>
       </view>
 
       <view v-else-if="pageLoading" class="hero-loading">
@@ -31,7 +31,7 @@
           </view>
           <view class="hero-actions">
             <text class="detail-link" @tap="goToIncomeDetail()">{{ copy.detailLink }}</text>
-            <button class="ghost-btn" :disabled="withdrawDisabled" @tap="handleWithdraw">{{ withdrawButtonText }}</button>
+            <button class="withdraw-btn" :disabled="withdrawDisabled" @tap="handleWithdraw">{{ withdrawButtonText }}</button>
           </view>
         </view>
 
@@ -65,7 +65,7 @@
         <image class="empty-image" :src="emptyState.image" mode="aspectFit"></image>
         <text class="hero-title">{{ emptyState.title }}</text>
         <text class="hero-subtitle">{{ emptyState.subtitle }}</text>
-        <button class="primary-btn light-btn" @tap="handleEmptyAction">{{ emptyState.buttonText || copy.goHosting }}</button>
+        <button class="light-btn" @tap="handleEmptyAction">{{ emptyState.buttonText || copy.goHosting }}</button>
       </view>
     </view>
 
@@ -108,7 +108,7 @@
             </view>
 
             <view class="vehicle-actions">
-              <button class="primary-small-btn" @tap.stop="goToVehicleDetail(vehicle.id)">{{ copy.viewDetail }}</button>
+              <button class="ghost-small-btn" @tap.stop="goToVehicleDetail(vehicle.id)">{{ copy.viewDetail }}</button>
             </view>
           </view>
         </view>
@@ -505,7 +505,7 @@ onShareAppMessage(() => getShareContent())
 <style scoped lang="scss">
 .hosting-page {
   min-height: 100vh;
-  background: #f7f8fb;
+  background: var(--dd-bg);
   padding: 20rpx 24rpx 60rpx;
 }
 
@@ -514,7 +514,7 @@ onShareAppMessage(() => getShareContent())
   margin-bottom: 24rpx;
   overflow: hidden;
   border-radius: 40rpx;
-  background: rgba(255, 159, 41, 0.1);
+  background: var(--dd-teal-100);
 }
 
 .notice-swiper {
@@ -532,15 +532,15 @@ onShareAppMessage(() => getShareContent())
   margin-right: 16rpx;
   padding: 4rpx 12rpx;
   border-radius: 8rpx;
-  background: #ff9f29;
-  color: #ffffff;
+  background: var(--dd-nav);
+  color: var(--dd-surface);
   font-size: 20rpx;
 }
 
 .notice-text {
   flex: 1;
   overflow: hidden;
-  color: #555555;
+  color: var(--dd-text-secondary);
   font-size: 24rpx;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -550,9 +550,9 @@ onShareAppMessage(() => getShareContent())
   margin-bottom: 28rpx;
   padding: 36rpx 32rpx;
   border-radius: 28rpx;
-  background: linear-gradient(135deg, #ff9f29 0%, #ffb84d 100%);
-  color: #ffffff;
-  box-shadow: 0 16rpx 40rpx rgba(255, 159, 41, 0.22);
+  background: var(--dd-nav);
+  color: var(--dd-surface);
+  box-shadow: var(--dd-shadow-card);
 }
 
 .hero-empty,
@@ -650,26 +650,29 @@ onShareAppMessage(() => getShareContent())
   font-weight: 600;
 }
 
-.primary-btn,
-.ghost-btn,
+.withdraw-btn,
 .light-btn,
-.ghost-small-btn,
-.primary-small-btn {
-  border: none;
-  border-radius: 999rpx;
-  font-size: 28rpx;
+.ghost-small-btn {
+  border-radius: var(--dd-radius);
+  font-size: var(--dd-mini-body);
 }
 
-.ghost-btn,
-.ghost-small-btn {
-  background: rgba(255, 255, 255, 0.16);
-  color: #ffffff;
+.withdraw-btn {
+  min-height: 88rpx;
+  background: var(--dd-action-primary);
+  color: var(--dd-surface);
+}
+
+.withdraw-btn[disabled] {
+  background: var(--dd-teal-100);
+  color: var(--dd-text-secondary);
 }
 
 .light-btn {
   margin-top: 28rpx;
-  background: #ffffff;
-  color: #ff9f29;
+  background: var(--dd-surface);
+  color: var(--dd-nav);
+  border: 1rpx solid var(--dd-nav);
 }
 
 .empty-image {
@@ -686,11 +689,11 @@ onShareAppMessage(() => getShareContent())
 .section-link,
 .vehicle-title,
 .feature-title {
-  color: #1d2129;
+  color: var(--dd-ink);
 }
 
 .section-link {
-  color: #ff9f29;
+  color: var(--dd-link);
 }
 
 .vehicle-list,
@@ -701,15 +704,16 @@ onShareAppMessage(() => getShareContent())
 
 .vehicle-card {
   overflow: hidden;
-  border-radius: 24rpx;
-  background: #ffffff;
-  box-shadow: 0 8rpx 20rpx rgba(15, 23, 42, 0.06);
+  border-radius: var(--dd-radius-lg);
+  background: var(--dd-surface);
+  box-shadow: var(--dd-shadow-card);
+  border: 1rpx solid var(--dd-line);
 }
 
 .vehicle-image {
   width: 100%;
   height: 280rpx;
-  background: #f0f2f5;
+  background: var(--dd-line-soft);
 }
 
 .vehicle-body {
@@ -729,7 +733,7 @@ onShareAppMessage(() => getShareContent())
 }
 
 .vehicle-subtitle {
-  color: #86909c;
+  color: var(--dd-text-muted);
 }
 
 .status-pill {
@@ -738,18 +742,18 @@ onShareAppMessage(() => getShareContent())
   font-size: 22rpx;
 
   &.status-renting {
-    background: rgba(82, 196, 26, 0.12);
-    color: #52c41a;
+    background: var(--dd-success-soft);
+    color: var(--dd-success);
   }
 
   &.status-idle {
-    background: rgba(24, 144, 255, 0.12);
-    color: #1890ff;
+    background: var(--dd-teal-100);
+    color: var(--dd-teal-700);
   }
 
   &.status-maintenance {
-    background: rgba(250, 140, 22, 0.12);
-    color: #fa8c16;
+    background: var(--dd-warning-soft);
+    color: var(--dd-warning);
   }
 }
 
@@ -761,31 +765,26 @@ onShareAppMessage(() => getShareContent())
 }
 
 .vehicle-stat {
-  background: #f7f8fb;
+  background: var(--dd-bg);
 }
 
 .vehicle-stat-label {
-  color: #86909c;
+  color: var(--dd-text-muted);
 }
 
 .vehicle-stat-value {
   display: block;
   margin-top: 8rpx;
-  color: #ff9f29;
+  color: var(--dd-orange-600);
   font-size: 28rpx;
   font-weight: 600;
 }
 
 .ghost-small-btn {
   flex: 1;
-  background: #f2f3f5;
-  color: #4e5969;
-}
-
-.primary-small-btn {
-  flex: 1;
-  background: linear-gradient(135deg, #ff9f29 0%, #ffb84d 100%);
-  color: #ffffff;
+  background: var(--dd-surface);
+  color: var(--dd-nav);
+  border: 1rpx solid var(--dd-nav);
 }
 
 .feature-grid {
@@ -793,7 +792,9 @@ onShareAppMessage(() => getShareContent())
 }
 
 .feature-card {
-  background: #ffffff;
+  background: var(--dd-surface);
+  border: 1rpx solid var(--dd-line);
+  border-radius: var(--dd-radius-lg);
 }
 
 .feature-title {
@@ -804,13 +805,13 @@ onShareAppMessage(() => getShareContent())
 .feature-subtitle {
   display: block;
   margin-top: 10rpx;
-  color: #86909c;
+  color: var(--dd-text-muted);
 }
 
 .feature-badge {
   display: inline-block;
   margin-top: 18rpx;
-  color: #ff9f29;
+  color: var(--dd-nav);
   font-size: 22rpx;
   font-weight: 600;
 }

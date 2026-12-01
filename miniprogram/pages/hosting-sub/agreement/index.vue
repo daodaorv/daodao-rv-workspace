@@ -64,7 +64,7 @@ export default {
           title: '车主权益',
           tag: '收益与保障',
           items: [
-            { label: '收益分成', value: '73 方案由车主获得七成、叨叨房车获得三成；64 方案由车主获得六成、叨叨房车获得四成' },
+            { label: '收益分成', value: '73 方案车主 7、平台 3；64 方案车主 6、平台 4' },
             { label: '收益依据', value: '按实际订单和签约分成方案核算' },
             { label: '保险责任', value: '车辆全程由平台投保商业险、三者险' }
           ]
@@ -75,7 +75,7 @@ export default {
           tag: '车辆交付与维护',
           items: [
             { label: '车辆交接', value: '交车前完成拍照存证、油量/公里数核对' },
-            { label: '日常维护', value: '七三方案由车主承担维保，六四方案由叨叨房车承担维保' },
+            { label: '日常维护', value: '73 方案由车主承担日常维修保养，64 方案由平台承担维修保养' },
             { label: '意外处理', value: '发生事故 30 分钟内通知车主并提供完整报告' }
           ]
         }
@@ -110,7 +110,7 @@ export default {
 .hosting-agreement-page {
   min-height: 100vh;
   background: $uni-bg-color;
-  padding: $uni-spacing-xl $uni-spacing-xl 80rpx;
+  padding: $uni-spacing-md $uni-spacing-md 80rpx;
   box-sizing: border-box;
 }
 
@@ -120,8 +120,9 @@ export default {
 .contact-card {
   background: $uni-bg-color-card;
   border-radius: $uni-radius-lg;
-  padding: $uni-spacing-xl;
-  margin-bottom: $uni-spacing-xl;
+  padding: $uni-spacing-lg;
+  border: 1rpx solid $uni-border-color;
+  margin-bottom: $uni-spacing-md;
   box-shadow: $uni-shadow-card;
 }
 
@@ -154,8 +155,8 @@ export default {
 
 .section-tag {
   font-size: $uni-font-size-xs;
-  color: $uni-color-primary;
-  background: rgba($uni-color-primary, 0.1);
+  color: $dd-teal-700;
+  background: $dd-teal-100;
   padding: $uni-spacing-xs $uni-spacing-lg;
   border-radius: $uni-radius-btn;
 }

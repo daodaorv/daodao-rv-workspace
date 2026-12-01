@@ -47,8 +47,8 @@
     </view>
 
     <view class="bottom-bar">
-      <button class="ghost-button" @click="viewProjects">查看项目</button>
-      <button class="primary-button" @click="startCrowdfunding">发起项目申请</button>
+      <button class="primary-button" @click="viewProjects">查看项目</button>
+      <button class="ghost-button" @click="startCrowdfunding">发起项目申请</button>
     </view>
   </view>
 </template>
@@ -132,7 +132,7 @@ function startCrowdfunding() {
 .page {
   min-height: 100vh;
   padding-bottom: 160rpx;
-  background: #f6f8fb;
+  background: var(--dd-bg);
 }
 
 .swiper {
@@ -143,13 +143,13 @@ function startCrowdfunding() {
 .swiper-image {
   width: 100%;
   height: 100%;
-  background: #e9edf2;
+  background: var(--dd-line);
 }
 
 .section {
   margin: 20rpx 24rpx 0;
   padding: 28rpx;
-  background: #ffffff;
+  background: var(--dd-surface);
   border-radius: 24rpx;
 }
 
@@ -163,13 +163,13 @@ function startCrowdfunding() {
   display: block;
   font-size: 40rpx;
   font-weight: 700;
-  color: #1d2129;
+  color: var(--dd-ink);
 }
 
 .subtitle {
   display: block;
   margin-top: 10rpx;
-  color: #5f6472;
+  color: var(--dd-text-secondary);
   font-size: 26rpx;
 }
 
@@ -177,8 +177,8 @@ function startCrowdfunding() {
   height: fit-content;
   padding: 10rpx 18rpx;
   border-radius: 999rpx;
-  background: #edf4ff;
-  color: #1f6fff;
+  background: var(--dd-teal-100);
+  color: var(--dd-teal-700);
   font-size: 22rpx;
 }
 
@@ -192,32 +192,32 @@ function startCrowdfunding() {
 .metric {
   padding: 22rpx 18rpx;
   border-radius: 20rpx;
-  background: #f7f9fc;
+  background: var(--dd-line-soft);
 }
 
 .metric-label {
   display: block;
-  color: #5f6472;
+  color: var(--dd-text-secondary);
   font-size: 22rpx;
 }
 
 .metric-value {
   display: block;
   margin-top: 12rpx;
-  color: #1d2129;
+  color: var(--dd-ink);
   font-size: 30rpx;
   font-weight: 700;
 }
 
 .highlight {
-  color: #00b578;
+  color: var(--dd-orange-600);
 }
 
 .section-title {
   display: block;
   font-size: 30rpx;
   font-weight: 700;
-  color: #1d2129;
+  color: var(--dd-ink);
 }
 
 .spec-grid {
@@ -229,20 +229,20 @@ function startCrowdfunding() {
 
 .spec-item {
   padding: 20rpx;
-  background: #f7f9fc;
+  background: var(--dd-line-soft);
   border-radius: 18rpx;
 }
 
 .spec-label {
   display: block;
-  color: #5f6472;
+  color: var(--dd-text-secondary);
   font-size: 22rpx;
 }
 
 .spec-value {
   display: block;
   margin-top: 10rpx;
-  color: #1d2129;
+  color: var(--dd-ink);
   font-size: 26rpx;
   font-weight: 600;
 }
@@ -251,7 +251,7 @@ function startCrowdfunding() {
   display: block;
   margin-top: 20rpx;
   font-size: 26rpx;
-  color: #3f4652;
+  color: var(--dd-ink);
   line-height: 1.7;
 }
 
@@ -273,12 +273,17 @@ function startCrowdfunding() {
 }
 
 .ghost-button {
-  background: #edf4ff;
-  color: #1f6fff;
+  background: var(--dd-surface);
+  color: var(--dd-nav);
+  border: 1rpx solid var(--dd-nav);
+  border-radius: var(--dd-radius);
+  min-height: 88rpx;
 }
 
 .primary-button {
-  background: #1f6fff;
-  color: #ffffff;
+  background: var(--dd-action-primary);
+  color: var(--dd-surface);
+  border-radius: var(--dd-radius);
+  min-height: 88rpx;
 }
 </style>

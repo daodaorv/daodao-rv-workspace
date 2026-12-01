@@ -2,6 +2,11 @@
   <view class="page">
     <text class="title">房车静态停放托管</text>
     <text class="note">只停放维护，不参与运营出租</text>
+    <view class="price-guide">
+      <text class="price-guide-title">单月停放价目</text>
+      <text class="price">户外 598 元 · 室内 998 元</text>
+      <text class="detail-text">可叠加增值服务</text>
+    </view>
     <text v-if="error" class="error">{{ error }}</text>
     <text class="label">停放场地</text>
     <radio-group class="options" @change="changeSite"><label><radio value="outdoor" :checked="site==='outdoor'" />露天</label><label><radio value="indoor" :checked="site==='indoor'" />室内</label></radio-group>
@@ -33,7 +38,7 @@
       </checkbox-group>
       <text class="price">合计 {{ money(selected.packageFee + addonTotal) }} 元</text>
     </view>
-    <button :disabled="!selected || !storeId || busy || loading || storeLoading" @tap="submit">提交停放申请</button>
+    <button class="submit-btn" :disabled="!selected || !storeId || busy || loading || storeLoading" @tap="submit">提交停放申请</button>
     <text class="label">我的停放申请</text>
     <button size="mini" :disabled="loading" @tap="load">刷新</button>
     <view v-for="item in applications" :key="item.id" class="record">
@@ -232,7 +237,136 @@ async function confirmRenewal(item: Application) {
 onShow(load)
 </script>
 <style scoped>
-.store-option{display:flex;align-items:flex-start;gap:16rpx;padding:24rpx 0;border-bottom:1px solid #d0d5dd}.detail-text{display:block;margin:8rpx 0}.form-field{margin:16rpx 0}
-.page{padding:32rpx;color:#20252b}.title{display:block;font-size:40rpx;font-weight:700}.note{display:block;color:#667085;margin:20rpx 0}.label{display:block;font-weight:600;margin:32rpx 0 16rpx}.options{display:flex;flex-wrap:wrap;gap:20rpx}.picker{padding:24rpx;border:1px solid #d0d5dd;border-radius:6px}.summary,.record{padding:24rpx 0;border-bottom:1px solid #d0d5dd}.summary text,.record text{display:block;margin:12rpx 0}.price{font-size:36rpx;font-weight:700}.error{display:block;color:#b42318;margin:20rpx 0}button{margin-top:24rpx;background:#167567;color:#fff;font-size:30rpx}button[disabled]{background:#e4e7ec;color:#667085}
-.renewal-panel{padding:20rpx;margin-top:16rpx;background:#f4f8f6;border-radius:8rpx}.renewal-panel .price{display:block;margin:16rpx 0;font-size:30rpx}
+.page {
+  box-sizing: border-box;
+  min-height: 100vh;
+  padding: 32rpx;
+  background: var(--dd-bg);
+  color: var(--dd-ink);
+}
+
+.title {
+  display: block;
+  font-size: var(--dd-mini-title);
+  font-weight: 700;
+}
+
+.note,
+.error {
+  display: block;
+  margin: 20rpx 0;
+  color: var(--dd-text-secondary);
+}
+
+.error {
+  color: var(--dd-danger);
+}
+
+.price-guide,
+.summary,
+.record {
+  margin-top: 16rpx;
+  padding: 24rpx;
+  background: var(--dd-surface);
+  border: 1rpx solid var(--dd-line);
+  border-radius: var(--dd-radius-lg);
+}
+
+.price-guide-title,
+.label {
+  display: block;
+  font-weight: 600;
+}
+
+.label {
+  margin: 32rpx 0 16rpx;
+}
+
+.summary .label {
+  margin-top: 0;
+}
+
+.price {
+  display: block;
+  color: var(--dd-orange-600);
+  font-size: var(--dd-mini-price);
+  font-weight: 700;
+  margin: 12rpx 0;
+}
+
+.detail-text {
+  display: block;
+  margin: 8rpx 0;
+  color: var(--dd-text-secondary);
+  font-size: var(--dd-mini-support);
+}
+
+.summary text,
+.record text {
+  display: block;
+  margin: 12rpx 0;
+}
+
+.options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20rpx;
+}
+
+.picker {
+  padding: 24rpx;
+  background: var(--dd-surface);
+  border: 1rpx solid var(--dd-line);
+  border-radius: var(--dd-radius);
+}
+
+.form-field {
+  margin: 16rpx 0;
+}
+
+.store-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 16rpx;
+  padding: 24rpx 0;
+  border-bottom: 1rpx solid var(--dd-line);
+}
+
+.renewal-panel {
+  padding: 20rpx;
+  margin-top: 16rpx;
+  border-radius: var(--dd-radius);
+  background: var(--dd-teal-50);
+}
+
+.renewal-panel .price {
+  margin: 16rpx 0;
+  font-size: var(--dd-mini-body);
+}
+
+button {
+  margin-top: 24rpx;
+  border: 1rpx solid var(--dd-nav);
+  border-radius: var(--dd-radius);
+  background: var(--dd-surface);
+  color: var(--dd-nav);
+}
+
+button::after {
+  border: none;
+}
+
+.submit-btn {
+  min-height: 88rpx;
+  border-color: transparent;
+  background: var(--dd-action-primary);
+  color: var(--dd-surface);
+  font-size: var(--dd-mini-button);
+}
+
+button[disabled] {
+  border-color: var(--dd-line);
+  background: var(--dd-line-soft);
+  color: var(--dd-text-secondary);
+}
 </style>

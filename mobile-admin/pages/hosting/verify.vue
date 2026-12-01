@@ -1,25 +1,25 @@
 <template>
-  <view class="screen">
-    <view class="title">自有车托管核验</view>
-    <button size="mini" :disabled="busy" @tap="load(page)">刷新任务</button>
+  <view class="screen direction-b-screen operation-screen">
+    <button class="action" size="mini" :disabled="busy" @tap="load(page)">刷新任务</button>
     <view v-if="error" class="error">{{ error }}</view>
     <view v-if="loaded && !tasks.length && !error" class="card">暂无指派给我的托管核验任务</view>
     <view v-for="task in tasks" :key="task.id" class="card">
-      <view>{{ task.applicationNo }} · {{ task.status.name }}</view>
+      <view class="section-title">{{ task.applicationNo }}</view>
+      <view><text class="status-pill">{{ task.status.name }}</text></view>
       <view>{{ task.storeName }} · {{ task.contactName }}</view>
       <view>任务号：{{ task.taskNo }}</view>
       <view v-if="task.revenueSharePercent">车主选择 {{ task.revenueSharePercent === 70 ? '七三分成，车主承担维保' : '六四分成，平台承担维保' }}</view>
       <view v-if="task.note">办理备注：{{ task.note }}</view>
       <view v-if="task.completionResult?.summary">{{ task.completionResult.summary }}</view>
-      <button v-if="task.status.code === 'pending'" size="mini" :disabled="busy" @tap="transition(task, 'accepted')">接单</button>
-      <button v-if="task.status.code === 'accepted'" size="mini" :disabled="busy" @tap="transition(task, 'in_progress')">开始现场核验</button>
-      <button v-if="task.status.code === 'in_progress' && selected !== task.id" size="mini" :disabled="busy" @tap="open(task)">填写核验资料</button>
+      <button class="action" v-if="task.status.code === 'pending'" size="mini" :disabled="busy" @tap="transition(task, 'accepted')">接单</button>
+      <button class="action" :class="{ 'action-primary': !selected && tasks.find(item => item.status.code === 'accepted')?.id === task.id }" v-if="task.status.code === 'accepted'" size="mini" :disabled="busy" @tap="transition(task, 'in_progress')">开始现场核验</button>
+      <button class="action" v-if="task.status.code === 'in_progress' && selected !== task.id" size="mini" :disabled="busy" @tap="open(task)">填写核验资料</button>
       <view v-if="task.status.code === 'in_progress' && selected === task.id && draft">
         <picker :disabled="busy || !vehicles.length" :range="vehicles" range-key="label" @change="chooseVehicle">
           <view>核验车辆：{{ vehicle?.label || '请选择车辆' }}</view>
         </picker>
         <view v-if="!vehicles.length && !busy">暂无可选车辆，请核对车辆库的门店、托管形态和车主绑定</view>
-        <button size="mini" :disabled="busy" @tap="open(task)">刷新候选车辆</button>
+        <button class="action" size="mini" :disabled="busy" @tap="open(task)">刷新候选车辆</button>
         <checkbox-group @change="draft.checked = $event.detail.value">
           <label v-for="item in task.checklist" :key="item.code" class="check">
             <checkbox :value="item.code" :checked="draft.checked.includes(item.code)" :disabled="busy" />{{ item.label }}
@@ -30,18 +30,18 @@
         <input v-model="draft.contractNo" :disabled="busy" maxlength="80" placeholder="合同归档编号" />
         <input v-model="draft.location" :disabled="busy" maxlength="80" placeholder="车辆入库库位" />
         <textarea v-model="draft.note" :disabled="busy" maxlength="200" placeholder="核验备注（选填）" />
-        <button size="mini" :disabled="busy" @tap="pick(task, 'photos')">添加现场照片（{{ draft.photos.length }} 张）</button>
-        <button size="mini" :disabled="busy" @tap="pick(task, 'contract')">{{ draft.contract ? '重新上传合同归档照片' : '上传合同归档照片' }}</button>
+        <button class="action" size="mini" :disabled="busy" @tap="pick(task, 'photos')">添加现场照片（{{ draft.photos.length }} 张）</button>
+        <button class="action" size="mini" :disabled="busy" @tap="pick(task, 'contract')">{{ draft.contract ? '重新上传合同归档照片' : '上传合同归档照片' }}</button>
         <view v-if="draft.signature">签字凭证已上传</view>
-        <button v-if="draft.signature" size="mini" :disabled="busy" @tap="draft.signature = ''">重新签字</button>
+        <button class="action" v-if="draft.signature" size="mini" :disabled="busy" @tap="draft.signature = ''">重新签字</button>
         <HostingSignature v-else :key="task.id" :disabled="busy" @ready="saveSignature(task, $event)" />
-        <button :disabled="busy" @tap="finish(task)">确认归档并完成入库</button>
+        <button class="action action-primary" :disabled="busy" @tap="finish(task)">确认归档并完成入库</button>
       </view>
     </view>
     <view v-if="pages > 1">
-      <button size="mini" :disabled="busy || page <= 1" @tap="load(page - 1)">上一页</button>
+      <button class="action" size="mini" :disabled="busy || page <= 1" @tap="load(page - 1)">上一页</button>
       <text>第 {{ page }} / {{ pages }} 页</text>
-      <button size="mini" :disabled="busy || page >= pages" @tap="load(page + 1)">下一页</button>
+      <button class="action" size="mini" :disabled="busy || page >= pages" @tap="load(page + 1)">下一页</button>
     </view>
   </view>
 </template>
@@ -160,3 +160,4 @@ onLoad(() => load(1))
 <style scoped>
 .check { display: block; margin: 20rpx 0; }
 </style>
+<style scoped src="../../styles/operations-direction-b.css"></style>

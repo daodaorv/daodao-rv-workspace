@@ -78,7 +78,7 @@
     { "path": "pages/finance/center", "style": { "navigationBarTitleText": "财务中心" } },
     { "path": "pages/finance/operations", "style": { "navigationBarTitleText": "充值运营与资金审核" } },
     { "path": "pages/finance/reconciliation", "style": { "navigationBarTitleText": "对账与结算" } },
-    { "path": "pages/finance/hosting-costs", "style": { "navigationBarTitleText": "托管成本收款" } },
+    { "path": "pages/finance/hosting-costs", "style": { "navigationBarTitleText": "托管成本收款", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" } },
     { "path": "pages/content/decoration", "style": { "navigationBarTitleText": "页面装修" } },
     { "path": "pages/content/help", "style": { "navigationBarTitleText": "帮助中心管理" } },
     { "path": "pages/content/community-operations", "style": { "navigationBarTitleText": "社区运营" } },
@@ -185,19 +185,19 @@
     },
     {
       "path": "pages/hosting/static-parking",
-      "style": { "navigationBarTitleText": "静态停放托管" }
+      "style": { "navigationBarTitleText": "静态停放托管", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" }
     },
-    { "path": "pages/hosting/static-parking-management", "style": { "navigationBarTitleText": "静态停放管理" } },
-    { "path": "pages/hosting/operations", "style": { "navigationBarTitleText": "托管运营台账" } },
-    { "path": "pages/hosting/purchase", "style": { "navigationBarTitleText": "托管购车审核" } },
-    { "path": "pages/hosting/owner-car", "style": { "navigationBarTitleText": "自有车托管审核" } },
+    { "path": "pages/hosting/static-parking-management", "style": { "navigationBarTitleText": "静态停放管理", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" } },
+    { "path": "pages/hosting/operations", "style": { "navigationBarTitleText": "托管运营台账", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" } },
+    { "path": "pages/hosting/purchase", "style": { "navigationBarTitleText": "托管购车审核", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" } },
+    { "path": "pages/hosting/owner-car", "style": { "navigationBarTitleText": "自有车托管审核", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" } },
     {
       "path": "pages/workbench/notifications",
       "style": { "navigationBarTitleText": "本店交接通知" }
     },
     {
       "path": "pages/hosting/verify",
-      "style": { "navigationBarTitleText": "自有车托管核验" }
+      "style": { "navigationBarTitleText": "自有车托管核验", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" }
     },
     {
       "path": "pages/mall/leads", "style": { "navigationBarTitleText": "商城销售线索" }

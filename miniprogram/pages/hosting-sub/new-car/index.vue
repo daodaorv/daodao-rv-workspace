@@ -145,7 +145,7 @@ export default {
 }
 
 .banner {
-  background: $uni-color-primary-gradient;
+  background: $dd-teal-700;
   padding: 48rpx $uni-spacing-xl;
   text-align: center;
   color: $uni-text-color-inverse;
@@ -190,7 +190,7 @@ export default {
   display: flex;
   align-items: center;
   font-size: $uni-font-size-base;
-  color: $uni-text-color-placeholder;
+  color: $dd-teal-600;
   transition: all 0.2s ease;
 
   &:active {
@@ -254,7 +254,7 @@ export default {
 .submit-btn {
   width: calc(100% - 64rpx);
   height: 88rpx;
-  background: $uni-color-primary-gradient;
+  background: $uni-color-primary;
   color: $uni-text-color-inverse;
   border-radius: $uni-radius-btn;
   font-size: $uni-font-size-lg;

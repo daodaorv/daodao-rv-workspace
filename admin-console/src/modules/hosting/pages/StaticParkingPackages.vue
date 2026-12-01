@@ -1,21 +1,20 @@
 <template>
-  <section>
+  <section class="parking-packages">
     <h3>场地、车型与套餐价格</h3>
     <el-alert v-if="error" :title="error" type="error" :closable="false" />
-    <el-form label-width="110px" style="max-width:600px">
-      
+    <el-form label-width="110px" class="package-editor">
       <el-form-item label="场地"><el-radio-group v-model="draft.parkingType"><el-radio value="outdoor">露天</el-radio><el-radio value="indoor">室内</el-radio></el-radio-group></el-form-item>
       <el-form-item label="车型"><el-select v-model="draft.vehicleType" placeholder="请选择房车类型" filterable><el-option v-if="draft.vehicleType && !isVehicleType(draft.vehicleType)" :value="draft.vehicleType" :label="getVehicleTypeLabel(draft.vehicleType)" disabled /><el-option-group v-for="group in VEHICLE_TYPE_GROUPS" :key="group.label" :label="group.label"><el-option v-for="option in group.options" :key="option.value" :label="option.label" :value="option.value" /></el-option-group></el-select></el-form-item>
       <el-form-item label="1个月套餐价（元）"><el-input-number v-model="prices[1]" :min="0.01" :precision="2" /></el-form-item>
       <el-form-item label="3个月套餐价（元）"><el-input-number v-model="prices[3]" :min="0.01" :precision="2" /></el-form-item>
       <el-form-item label="12个月套餐价（元）"><el-input-number v-model="prices[12]" :min="0.01" :precision="2" /></el-form-item>
       <el-form-item label="上架"><el-switch v-model="draft.active" /></el-form-item>
-      <el-form-item><el-button type="primary" :loading="saving" @click="save">保存套餐</el-button><el-button @click="reset">新增套餐</el-button></el-form-item>
+      <el-form-item><el-button type="primary" :loading="saving" @click="save">保存套餐</el-button><el-button type="primary" plain @click="reset">新增套餐</el-button></el-form-item>
     </el-form>
-    <el-table :data="plans"><el-table-column prop="name" label="套餐" /><el-table-column label="房车类型"><template #default="{row}">{{getVehicleTypeLabel(row.vehicleType)}}</template></el-table-column><el-table-column label="场地"><template #default="{row}">{{row.parkingType==='indoor'?'室内':'露天'}}</template></el-table-column><el-table-column prop="months" label="月数" /><el-table-column label="总价"><template #default="{row}">{{(row.packageFee/100).toFixed(2)}} 元</template></el-table-column><el-table-column label="状态"><template #default="{row}">{{row.active?'已上架':'已下架'}}</template></el-table-column><el-table-column label="操作"><template #default="{row}"><el-button @click="edit(row)">编辑</el-button></template></el-table-column></el-table>
+    <el-table :data="plans"><el-table-column prop="name" label="套餐" /><el-table-column label="房车类型"><template #default="{row}">{{getVehicleTypeLabel(row.vehicleType)}}</template></el-table-column><el-table-column label="场地"><template #default="{row}">{{row.parkingType==='indoor'?'室内':'露天'}}</template></el-table-column><el-table-column prop="months" label="月数" /><el-table-column label="总价"><template #default="{row}">{{(row.packageFee/100).toFixed(2)}} 元</template></el-table-column><el-table-column label="状态"><template #default="{row}">{{row.active?'已上架':'已下架'}}</template></el-table-column><el-table-column label="操作"><template #default="{row}"><el-button type="primary" link @click="edit(row)">编辑</el-button></template></el-table-column></el-table>
     <h3>停放申请审核</h3>
-    <el-button @click="load">刷新申请</el-button>
-    <el-table :data="applications"><el-table-column prop="applicationNo" label="申请单" /><el-table-column prop="plan.name" label="套餐" /><el-table-column label="应付"><template #default="{row}">{{(row.totalFee/100).toFixed(2)}} 元</template></el-table-column><el-table-column label="状态"><template #default="{row}">{{labels[row.status]||row.status}} / {{row.paymentStatus==='PAID'?'已支付':'未支付'}}</template></el-table-column><el-table-column label="审核"><template #default="{row}"><template v-if="row.status==='PENDING_REVIEW'"><el-button :disabled="saving" @click="review(row.id,'APPROVED')">通过</el-button><el-button :disabled="saving" @click="review(row.id,'REJECTED')">驳回</el-button></template></template></el-table-column></el-table>
+    <el-button type="primary" plain @click="load">刷新申请</el-button>
+    <el-table :data="applications"><el-table-column prop="applicationNo" label="申请单" /><el-table-column prop="plan.name" label="套餐" /><el-table-column label="应付"><template #default="{row}">{{(row.totalFee/100).toFixed(2)}} 元</template></el-table-column><el-table-column label="状态"><template #default="{row}">{{labels[row.status]||row.status}} / {{row.paymentStatus==='PAID'?'已支付':'未支付'}}</template></el-table-column><el-table-column label="审核"><template #default="{row}"><template v-if="row.status==='PENDING_REVIEW'"><el-button type="primary" link :disabled="saving" @click="review(row.id,'APPROVED')">通过</el-button><el-button type="danger" link :disabled="saving" @click="review(row.id,'REJECTED')">驳回</el-button></template></template></el-table-column></el-table>
   </section>
 </template>
 <script setup lang="ts">
@@ -61,6 +60,27 @@ async function save(){
 async function review(id:string,decision:string){saving.value=true;try{await request(`${base}/${id}/review`,{method:'POST',body:JSON.stringify({decision})});await load()}catch(e){error.value=e instanceof Error?e.message:'审核失败'}finally{saving.value=false}}
 onMounted(load)
 </script>
+
+<style scoped>
+.parking-packages {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+}
+
+.parking-packages h3 {
+  margin: 0;
+}
+
+.package-editor {
+  box-sizing: border-box;
+  width: min(600px, 100%);
+  padding: 16px;
+  border: 1px solid var(--dd-line);
+  border-radius: var(--dd-radius-lg);
+  background: var(--dd-surface);
+}
+</style>
 
 
 

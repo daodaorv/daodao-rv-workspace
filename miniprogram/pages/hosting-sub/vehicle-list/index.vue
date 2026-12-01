@@ -24,10 +24,10 @@
     </view>
 
     <view v-else-if="vehicles.length === 0" class="state-card">
-      <u-icon name="car" size="72" color="#dddddd"></u-icon>
+      <u-icon name="car" size="72" color="var(--dd-text-muted)"></u-icon>
       <text class="empty-title">{{ copy.emptyTitle }}</text>
       <text class="state-text">{{ copy.emptySubtitle }}</text>
-      <button class="primary-btn" @tap="goToHostingCenter">{{ copy.backToCenter }}</button>
+      <button class="ghost-btn" @tap="goToHostingCenter">{{ copy.backToCenter }}</button>
     </view>
 
     <view v-else class="list">
@@ -58,7 +58,7 @@
           </view>
 
           <view class="action-row">
-            <button class="primary-btn" @tap.stop="goToVehicleDetail(vehicle.id)">{{ vehiclesWithPendingCosts.has(vehicle.id) ? '确认待支付成本单' : copy.viewDetail }}</button>
+            <button class="ghost-btn" @tap.stop="goToVehicleDetail(vehicle.id)">{{ vehiclesWithPendingCosts.has(vehicle.id) ? '确认待支付成本单' : copy.viewDetail }}</button>
           </view>
         </view>
       </view>
@@ -156,7 +156,7 @@ onPullDownRefresh(() => {
 <style scoped lang="scss">
 .vehicle-page {
   min-height: 100vh;
-  background: #f7f8fb;
+  background: var(--dd-bg);
   padding: 20rpx 24rpx 48rpx;
 }
 
@@ -164,9 +164,9 @@ onPullDownRefresh(() => {
   margin-bottom: 24rpx;
   padding: 32rpx;
   border-radius: 28rpx;
-  background: linear-gradient(135deg, #ff9f29 0%, #ffb84d 100%);
-  color: #ffffff;
-  box-shadow: 0 16rpx 40rpx rgba(255, 159, 41, 0.22);
+  background: var(--dd-nav);
+  color: var(--dd-surface);
+  box-shadow: var(--dd-shadow-card);
 }
 
 .summary-title,
@@ -218,11 +218,11 @@ onPullDownRefresh(() => {
   min-height: 320rpx;
   gap: 16rpx;
   border-radius: 24rpx;
-  background: #ffffff;
+  background: var(--dd-surface);
 }
 
 .state-text {
-  color: #86909c;
+  color: var(--dd-text-muted);
 }
 
 .list {
@@ -233,14 +233,14 @@ onPullDownRefresh(() => {
 .vehicle-card {
   overflow: hidden;
   border-radius: 24rpx;
-  background: #ffffff;
+  background: var(--dd-surface);
   box-shadow: 0 8rpx 20rpx rgba(15, 23, 42, 0.06);
 }
 
 .vehicle-image {
   width: 100%;
   height: 280rpx;
-  background: #f0f2f5;
+  background: var(--dd-line-soft);
 }
 
 .vehicle-body {
@@ -262,12 +262,12 @@ onPullDownRefresh(() => {
 .stat-value {
   font-size: 30rpx;
   font-weight: 700;
-  color: #1d2129;
+  color: var(--dd-ink);
 }
 
 .vehicle-subtitle,
 .stat-label {
-  color: #86909c;
+  color: var(--dd-text-muted);
 }
 
 .status-pill {
@@ -276,18 +276,18 @@ onPullDownRefresh(() => {
   font-size: 22rpx;
 
   &.status-renting {
-    background: rgba(82, 196, 26, 0.12);
-    color: #52c41a;
+    background: var(--dd-success-soft);
+    color: var(--dd-success);
   }
 
   &.status-idle {
-    background: rgba(24, 144, 255, 0.12);
-    color: #1890ff;
+    background: var(--dd-teal-100);
+    color: var(--dd-teal-700);
   }
 
   &.status-maintenance {
-    background: rgba(250, 140, 22, 0.12);
-    color: #fa8c16;
+    background: var(--dd-warning-soft);
+    color: var(--dd-warning);
   }
 }
 
@@ -297,13 +297,13 @@ onPullDownRefresh(() => {
 }
 
 .stat-card {
-  background: #f7f8fb;
+  background: var(--dd-bg);
 }
 
 .stat-value {
   display: block;
   margin-top: 8rpx;
-  color: #ff9f29;
+  color: var(--dd-orange-600);
 }
 
 .action-row {
@@ -311,20 +311,15 @@ onPullDownRefresh(() => {
   margin-top: 20rpx;
 }
 
-.primary-btn,
 .ghost-btn {
+  background: var(--dd-surface);
+  color: var(--dd-nav);
+  border: 1rpx solid var(--dd-nav);
+  border-radius: var(--dd-radius);
+  font-size: var(--dd-mini-body);
+}
+
+.ghost-btn::after {
   border: none;
-  border-radius: 999rpx;
-  font-size: 28rpx;
-}
-
-.primary-btn {
-  background: linear-gradient(135deg, #ff9f29 0%, #ffb84d 100%);
-  color: #ffffff;
-}
-
-.ghost-btn {
-  background: #f2f3f5;
-  color: #4e5969;
 }
 </style>
