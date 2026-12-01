@@ -1,18 +1,18 @@
 <template>
-  <view class="screen">
-    <button size="mini" :disabled="loading" @tap="load(1)">刷新通知</button>
-    <view v-for="notice in items" :key="notice.id" class="card">
-      <view>{{ notice.title }}</view>
-      <view v-if="notice.sentAt">{{ formatTime(notice.sentAt) }}</view>
-      <view>{{ notice.content }}</view>
-      <button v-if="notice.metadata?.applicationId" size="mini" @tap="openParking">查看静态停放任务</button>
-      <button v-else-if="notice.metadata?.orderId" size="mini" @tap="openOrder(notice.metadata.orderId)">查看订单</button>
+  <view class="screen direction-b-screen">
+    <button class="action notice-secondary notice-refresh" size="mini" :disabled="loading" @tap="load(1)">刷新通知</button>
+    <view v-for="notice in items" :key="notice.id" class="card notice-card">
+      <view class="section-title">{{ notice.title }}</view>
+      <view v-if="notice.sentAt" class="support">{{ formatTime(notice.sentAt) }}</view>
+      <view class="notice-content">{{ notice.content }}</view>
+      <button class="action action-primary notice-card-action" v-if="notice.metadata?.applicationId" size="mini" @tap="openParking">查看静态停放任务</button>
+      <button class="action action-primary notice-card-action" v-else-if="notice.metadata?.orderId" size="mini" @tap="openOrder(notice.metadata.orderId)">查看订单</button>
     </view>
-    <view v-if="error" class="error">{{ error }}</view>
-    <button v-if="error" size="mini" :disabled="loading" @tap="load(failedPage)">重试</button>
-    <view v-else-if="loading">正在加载通知</view>
-    <view v-else-if="!items.length">暂无本店工作通知</view>
-    <button v-else-if="page < pages" size="mini" @tap="load(page + 1)">加载更多通知</button>
+    <view v-if="error" class="error notice-error">{{ error }}</view>
+    <button class="action action-primary" v-if="error" size="mini" :disabled="loading" @tap="load(failedPage)">重试</button>
+    <view class="support notice-status" v-else-if="loading">正在加载通知</view>
+    <view class="support notice-status" v-else-if="!items.length">暂无本店工作通知</view>
+    <button class="action notice-secondary" v-else-if="page < pages" size="mini" @tap="load(page + 1)">加载更多通知</button>
   </view>
 </template>
 
@@ -73,3 +73,5 @@ function formatTime(value) {
 }
 onShow(() => load(1))
 </script>
+
+<style scoped src="../../styles/workbench-notifications-direction-b.css"></style>

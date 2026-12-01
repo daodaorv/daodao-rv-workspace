@@ -195,7 +195,7 @@
     { "path": "pages/hosting/owner-car", "style": { "navigationBarTitleText": "自有车托管审核", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" } },
     {
       "path": "pages/workbench/notifications",
-      "style": { "navigationBarTitleText": "本店交接通知" }
+      "style": { "navigationBarTitleText": "本店交接通知", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" }
     },
     {
       "path": "pages/hosting/verify",

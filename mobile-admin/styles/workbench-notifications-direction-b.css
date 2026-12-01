@@ -1,0 +1,29 @@
+.direction-b-screen .action.notice-secondary:not([disabled]) {
+  border-color: var(--dd-nav);
+}
+
+.direction-b-screen .action.notice-refresh {
+  margin-bottom: 24rpx;
+}
+
+.notice-card,
+.notice-error {
+  overflow-wrap: anywhere;
+}
+
+.notice-content {
+  margin-top: 12rpx;
+}
+
+.direction-b-screen .action.notice-card-action {
+  margin-top: 16rpx;
+}
+
+.notice-error {
+  margin-bottom: 16rpx;
+}
+
+.notice-status {
+  padding: 16rpx 0;
+  text-align: center;
+}
