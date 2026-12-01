@@ -57,7 +57,7 @@
     { "path": "pages/marketing/share", "style": { "navigationBarTitleText": "分享推广", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" } },
     { "path": "pages/special-offers/index", "style": { "navigationBarTitleText": "特惠租赁产品", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" } },
     { "path": "pages/media/index", "style": { "navigationBarTitleText": "媒体资源中心" } },
-    { "path": "pages/campsites/index", "style": { "navigationBarTitleText": "营地管理" } },
+    { "path": "pages/campsites/index", "style": { "navigationBarTitleText": "营地管理", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" } },
     {
       "path": "pages/notifications/index",
       "style": { "navigationBarTitleText": "通知中心", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" }
@@ -85,7 +85,7 @@
     { "path": "pages/content/moderation", "style": { "navigationBarTitleText": "内容审核" } },
     {
       "path": "pages/tours/index",
-      "style": { "navigationBarTitleText": "旅游管理" }
+      "style": { "navigationBarTitleText": "旅游管理", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" }
     },
     {
       "path": "pages/reception/channels",

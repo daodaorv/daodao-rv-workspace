@@ -98,7 +98,6 @@
             v-if="getNextCampsiteBookingStatus(row)"
             size="small"
             type="primary"
-            plain
             :disabled="!canManageBookingNodes || row.canOperate === false"
             :loading="activeStatusOrderNo === row.orderNo"
             @click="handleAdvanceBooking(row)"
@@ -133,7 +132,7 @@
       </el-table-column>
     </el-table>
 
-    <el-dialog v-model="refundCreateVisible" title="发起营地退款" width="520px">
+    <el-dialog class="booking-dialog" v-model="refundCreateVisible" title="发起营地退款" width="520px">
       <el-form label-position="top">
         <el-form-item label="预订单号">
           <el-input :model-value="selectedRefundBooking?.orderNo || ''" disabled />
@@ -152,14 +151,14 @@
       </template>
     </el-dialog>
 
-    <el-dialog v-model="refundReviewVisible" title="营地退款审核" width="520px">
+    <el-dialog class="booking-dialog" v-model="refundReviewVisible" title="营地退款审核" width="520px">
       <el-alert type="info" :closable="false" title="当前后端按退款单号审核，请使用发起退款后返回的退款单号或财务流转单号。" />
       <el-form label-position="top" class="review-form">
         <el-form-item label="退款单号">
           <el-input v-model="refundReviewForm.refundNo" placeholder="例如 CR20260510XXXXXX" />
         </el-form-item>
         <el-form-item label="审核动作">
-          <el-radio-group v-model="refundReviewForm.action">
+          <el-radio-group v-model="refundReviewForm.action" class="review-action">
             <el-radio-button label="approve">通过</el-radio-button>
             <el-radio-button label="reject">驳回</el-radio-button>
           </el-radio-group>
@@ -564,7 +563,7 @@ onMounted(() => {
   gap: 16px;
   padding: 24px;
   border: 1px solid var(--dd-line);
-  border-radius: 24px;
+  border-radius: var(--dd-radius);
   background: var(--dd-card);
 }
 
@@ -574,28 +573,41 @@ onMounted(() => {
   margin: 0;
 }
 
+.page__hero h2 {
+  font-size: var(--dd-pc-title);
+  line-height: var(--dd-leading-title);
+}
+
 .eyebrow {
   margin-bottom: 8px;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-  font-size: 12px;
-  color: rgba(22, 33, 47, 0.56);
+  font-size: var(--dd-pc-support);
+  color: var(--dd-link);
 }
 
 .hero-copy {
   margin-top: 10px;
-  color: rgba(22, 33, 47, 0.72);
+  color: var(--dd-text-secondary);
   line-height: 1.6;
+}
+
+.booking-dialog {
+  --el-dialog-border-radius: var(--dd-radius);
 }
 
 .review-form {
   margin-top: 12px;
 }
 
+.review-action :deep(.el-radio-button) {
+  --el-radio-button-checked-text-color: var(--dd-link);
+  --el-radio-button-checked-bg-color: var(--dd-teal-50);
+  --el-radio-button-checked-border-color: var(--dd-link);
+}
+
 .form-hint {
   margin-left: 10px;
-  color: rgba(22, 33, 47, 0.56);
-  font-size: 13px;
+  color: var(--dd-text-secondary);
+  font-size: var(--dd-pc-support);
 }
 
 .page__filters {
@@ -605,14 +617,23 @@ onMounted(() => {
   flex-wrap: wrap;
 }
 
+.page__filters :deep(.el-select) {
+  width: 140px;
+  max-width: 100%;
+}
+
+.page__filters :deep(.el-button + .el-button) {
+  margin-left: 0;
+}
+
 .cell-stack {
   display: grid;
   gap: 4px;
 }
 
 .cell-stack span {
-  color: rgba(22, 33, 47, 0.72);
-  font-size: 13px;
+  color: var(--dd-text-secondary);
+  font-size: var(--dd-pc-support);
 }
 
 .pagination {
