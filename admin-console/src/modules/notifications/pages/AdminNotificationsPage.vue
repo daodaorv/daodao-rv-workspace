@@ -7,7 +7,7 @@
       </div>
       <div class="toolbar__actions">
         <el-input v-model="messageFilters.keyword" clearable placeholder="手机号 / 门店 / 标题" @keyup.enter="handleMessageFilter" />
-        <el-button type="primary" :loading="loading" @click="loadAll">刷新</el-button>
+        <el-button type="primary" plain :loading="loading" @click="loadAll">刷新</el-button>
       </div>
     </section>
 
@@ -36,7 +36,7 @@
       <el-tab-pane label="通知模板" name="templates">
         <section class="table-toolbar">
           <el-button type="primary" @click="openTemplateEditor()">新建模板</el-button>
-          <el-button :loading="loading" @click="loadTemplatesWithLoading">刷新模板</el-button>
+          <el-button type="primary" plain :loading="loading" @click="loadTemplatesWithLoading">刷新模板</el-button>
         </section>
 
         <el-table v-loading="loading" :data="templates" row-key="id" border empty-text="暂无通知模板">
@@ -86,7 +86,7 @@
             <el-option label="失败" value="failed" />
             <el-option label="已跳过" value="skipped" />
           </el-select>
-          <el-button @click="handleMessageFilter">查询记录</el-button>
+          <el-button type="primary" plain @click="handleMessageFilter">查询记录</el-button>
         </section>
 
         <el-table v-loading="loading" :data="messages" row-key="id" border empty-text="暂无发送记录">
@@ -190,8 +190,8 @@
               <el-input v-model="sendDraft.reason" />
             </label>
             <div class="form-actions">
-              <el-button :loading="previewing" @click="handlePreview">变量预览</el-button>
-              <el-button :loading="testSending" @click="handleTestSend">测试发送</el-button>
+              <el-button type="primary" plain :loading="previewing" @click="handlePreview">变量预览</el-button>
+              <el-button type="primary" plain :loading="testSending" @click="handleTestSend">测试发送</el-button>
               <el-button type="primary" :loading="sending" @click="handleSend">发送通知</el-button>
             </div>
             <div v-if="previewResult" class="preview-card">
@@ -217,7 +217,7 @@
       </el-tab-pane>
     </el-tabs>
 
-    <el-drawer v-model="templateDrawerVisible" size="520px" :title="editingTemplateId ? '编辑通知模板' : '新建通知模板'">
+    <el-drawer class="direction-b-drawer" v-model="templateDrawerVisible" size="520px" :title="editingTemplateId ? '编辑通知模板' : '新建通知模板'">
       <div class="drawer-form">
         <label class="field">
           <span>模板ID</span>
@@ -685,6 +685,44 @@ onMounted(() => {
 
 <style scoped>
 .page {
+  min-width: 0;
+  background: var(--dd-bg);
+  color: var(--dd-ink);
+}
+
+.page :deep(.el-table) {
+  --el-table-bg-color: var(--dd-surface);
+  --el-table-tr-bg-color: var(--dd-surface);
+  --el-table-header-bg-color: var(--dd-line-soft);
+  --el-table-header-text-color: var(--dd-text-secondary);
+  --el-table-border-color: var(--dd-line);
+  --el-table-row-hover-bg-color: var(--dd-teal-50);
+  border-radius: var(--dd-radius);
+}
+
+.page :deep(.el-tabs__header),
+.page :deep(.el-pagination) {
+  --el-color-primary: var(--dd-nav);
+}
+
+.direction-b-drawer {
+  --el-drawer-bg-color: var(--dd-surface);
+  max-width: 100vw;
+}
+
+.direction-b-drawer :deep(.el-drawer__header) {
+  margin-bottom: 0;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--dd-line);
+  color: var(--dd-ink);
+}
+
+.direction-b-drawer :deep(.el-drawer__title) {
+  font-size: var(--dd-pc-section);
+  font-weight: 600;
+}
+
+.page {
   display: grid;
   gap: 18px;
 }
@@ -696,7 +734,7 @@ onMounted(() => {
 .drawer-form {
   border: 1px solid var(--dd-line);
   border-radius: 16px;
-  background: #fff;
+  background: var(--dd-surface);
 }
 
 .toolbar {
@@ -709,12 +747,13 @@ onMounted(() => {
 
 .toolbar h2 {
   margin: 4px 0 0;
+  font-size: var(--dd-pc-title);
 }
 
 .eyebrow {
   margin: 0;
-  color: rgba(22, 33, 47, 0.56);
-  font-size: 12px;
+  color: var(--dd-nav);
+  font-size: var(--dd-pc-support);
 }
 
 .toolbar__actions {
@@ -728,26 +767,29 @@ onMounted(() => {
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 1px;
   overflow: hidden;
+  background: var(--dd-line-soft);
 }
 
 .metric {
   display: grid;
   gap: 6px;
   padding: 16px;
-  background: #fbfcfd;
+  background: var(--dd-surface);
 }
 
 .metric span,
 .muted {
-  color: rgba(22, 33, 47, 0.58);
+  color: var(--dd-text-secondary);
 }
 
 .metric strong {
-  font-size: 26px;
+  font-size: var(--dd-pc-kpi);
+  font-variant-numeric: tabular-nums;
 }
 
 .table-toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
   gap: 10px;
@@ -760,13 +802,13 @@ onMounted(() => {
 }
 
 .table-toolbar--filters .el-select {
-  width: 170px;
+  width: min(170px, 100%);
 }
 
 .muted {
   display: block;
   margin-top: 4px;
-  font-size: 12px;
+  font-size: var(--dd-pc-support);
 }
 
 .pager {
@@ -790,12 +832,12 @@ onMounted(() => {
   border: 1px dashed var(--dd-line);
   border-radius: 12px;
   padding: 12px;
-  background: #f8fbff;
+  background: var(--dd-teal-50);
 }
 
 .preview-card span {
-  color: rgba(22, 33, 47, 0.58);
-  font-size: 12px;
+  color: var(--dd-text-secondary);
+  font-size: var(--dd-pc-support);
 }
 
 .preview-card p {
@@ -814,7 +856,7 @@ onMounted(() => {
 
 .field span,
 .switch-row span {
-  color: rgba(22, 33, 47, 0.66);
+  color: var(--dd-text-secondary);
   font-size: 13px;
 }
 
@@ -834,8 +876,16 @@ onMounted(() => {
 .form-actions,
 .drawer-actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 10px;
+}
+
+.toolbar__actions :deep(.el-button + .el-button),
+.table-toolbar :deep(.el-button + .el-button),
+.form-actions :deep(.el-button + .el-button),
+.drawer-actions :deep(.el-button + .el-button) {
+  margin-left: 0;
 }
 
 @media (max-width: 900px) {

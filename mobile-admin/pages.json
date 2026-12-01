@@ -51,22 +51,22 @@
     },
     {
       "path": "pages/coupons/index",
-      "style": { "navigationBarTitleText": "优惠券中心" }
+      "style": { "navigationBarTitleText": "优惠券中心", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" }
     },
     { "path": "pages/reception/conversations", "style": { "navigationBarTitleText": "统一接待" } },
-    { "path": "pages/marketing/share", "style": { "navigationBarTitleText": "分享推广" } },
+    { "path": "pages/marketing/share", "style": { "navigationBarTitleText": "分享推广", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" } },
     { "path": "pages/special-offers/index", "style": { "navigationBarTitleText": "特惠租赁产品", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" } },
     { "path": "pages/media/index", "style": { "navigationBarTitleText": "媒体资源中心" } },
     { "path": "pages/campsites/index", "style": { "navigationBarTitleText": "营地管理" } },
     {
       "path": "pages/notifications/index",
-      "style": { "navigationBarTitleText": "通知中心" }
+      "style": { "navigationBarTitleText": "通知中心", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" }
     },
     {
       "path": "pages/membership/catalog",
-      "style": { "navigationBarTitleText": "会员套餐与权益" }
+      "style": { "navigationBarTitleText": "会员套餐与权益", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" }
     },
-    { "path": "pages/users/index", "style": { "navigationBarTitleText": "用户中心" } },
+    { "path": "pages/users/index", "style": { "navigationBarTitleText": "用户中心", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" } },
     {
       "path": "pages/content/rental-rules",
       "style": {

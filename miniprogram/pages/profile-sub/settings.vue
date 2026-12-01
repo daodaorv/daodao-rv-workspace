@@ -17,7 +17,7 @@
           <text class="item-title">{{ item.title }}</text>
           <text v-if="getItemNote(item)" class="item-note">{{ getItemNote(item) }}</text>
         </view>
-        <u-icon name="arrow-right" size="18" color="#ccc"></u-icon>
+        <u-icon name="arrow-right" size="18" color="var(--dd-text-muted)"></u-icon>
       </view>
     </view>
 
@@ -216,18 +216,18 @@ onMounted(() => {
 <style scoped lang="scss">
 .settings-page {
   min-height: 100vh;
-  background-color: $uni-bg-color;
+  background-color: var(--dd-bg);
   padding-top: $uni-spacing-md;
 }
 
 .section {
-  background-color: #FFFFFF;
+  background-color: var(--dd-surface);
   margin-bottom: $uni-spacing-md;
 }
 
 .section-title {
   font-size: 28rpx;
-  color: $uni-text-color-placeholder;
+  color: var(--dd-text-muted);
   padding: $uni-spacing-sm $uni-spacing-lg;
 }
 
@@ -236,8 +236,8 @@ onMounted(() => {
   align-items: center;
   justify-content: space-between;
   padding: 28rpx $uni-spacing-lg;
-  border-top: 1rpx solid $uni-border-color-light;
-  background-color: #FFFFFF;
+  border-top: 1rpx solid var(--dd-line-soft);
+  background-color: var(--dd-surface);
 }
 
 .settings-item:first-of-type {
@@ -245,7 +245,7 @@ onMounted(() => {
 }
 
 .item-active {
-  background-color: $uni-bg-color;
+  background-color: var(--dd-bg);
 }
 
 .item-left {
@@ -256,12 +256,12 @@ onMounted(() => {
 
 .item-title {
   font-size: 30rpx;
-  color: $uni-text-color;
+  color: var(--dd-ink);
 }
 
 .item-note {
   font-size: 24rpx;
-  color: $uni-text-color-placeholder;
+  color: var(--dd-text-muted);
 }
 
 .logout-btn-box {
@@ -269,8 +269,9 @@ onMounted(() => {
 }
 
 .logout-btn {
-  background-color: #FFFFFF;
-  color: #F44336;
+  background-color: var(--dd-surface);
+  color: var(--dd-danger);
+  border: 1px solid var(--dd-danger);
   font-size: 32rpx;
   border-radius: $uni-radius-btn;
   height: 88rpx;

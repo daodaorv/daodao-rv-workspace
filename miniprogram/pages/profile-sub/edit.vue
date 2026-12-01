@@ -6,7 +6,7 @@
 				<text class="label">头像</text>
 				<view class="right-content">
 					<image class="avatar" :src="userInfo.avatar" mode="aspectFill"></image>
-					<u-icon name="arrow-right" size="14" color="#CCC"></u-icon>
+					<u-icon name="arrow-right" size="14" color="var(--dd-text-muted)"></u-icon>
 				</view>
 			</view>
 			
@@ -34,7 +34,7 @@
 					<view class="picker-value">
 						<text v-if="userInfo.gender">{{ userInfo.gender }}</text>
 						<text v-else class="placeholder">请选择性别</text>
-						<u-icon name="arrow-right" size="14" color="#CCC"></u-icon>
+						<u-icon name="arrow-right" size="14" color="var(--dd-text-muted)"></u-icon>
 					</view>
 				</picker>
 			</view>
@@ -44,7 +44,7 @@
 				<text class="label">手机号</text>
 				<view class="right-content">
 					<text class="value">{{ userInfo.mobile || '未绑定' }}</text>
-					<u-icon name="arrow-right" size="14" color="#CCC"></u-icon>
+					<u-icon name="arrow-right" size="14" color="var(--dd-text-muted)"></u-icon>
 				</view>
 			</view>
 			
@@ -162,12 +162,12 @@ onLoad(() => {
 <style scoped lang="scss">
 .edit-profile-page {
 	min-height: 100vh;
-	background-color: $uni-bg-color;
+	background-color: var(--dd-bg);
 	padding-top: 20rpx;
 }
 
 .form-list {
-	background-color: #FFFFFF;
+	background-color: var(--dd-surface);
 	padding: 0 $uni-spacing-lg;
 }
 
@@ -176,7 +176,7 @@ onLoad(() => {
 	align-items: center;
 	justify-content: space-between;
 	padding: $uni-spacing-lg 0;
-	border-bottom: 1rpx solid $uni-border-color-light;
+	border-bottom: 1rpx solid var(--dd-line-soft);
 
 	&:last-child {
 		border-bottom: none;
@@ -189,7 +189,7 @@ onLoad(() => {
 
 .label {
 	font-size: 30rpx;
-	color: $uni-text-color;
+	color: var(--dd-ink);
 	width: 160rpx;
 }
 
@@ -205,14 +205,14 @@ onLoad(() => {
 	width: 100rpx;
 	height: 100rpx;
 	border-radius: 50%;
-	background-color: $uni-bg-color;
+	background-color: var(--dd-bg);
 }
 
 .input {
 	flex: 1;
 	text-align: right;
 	font-size: 30rpx;
-	color: $uni-text-color;
+	color: var(--dd-ink);
 }
 
 .picker-box {
@@ -225,16 +225,16 @@ onLoad(() => {
 	justify-content: flex-end;
 	gap: $uni-spacing-xs;
 	font-size: 30rpx;
-	color: $uni-text-color;
+	color: var(--dd-ink);
 }
 
 .placeholder {
-	color: $uni-text-color-placeholder;
+	color: var(--dd-text-muted);
 }
 
 .value {
 	font-size: 30rpx;
-	color: $uni-text-color-placeholder;
+	color: var(--dd-text-muted);
 }
 
 .btn-box {
@@ -242,8 +242,8 @@ onLoad(() => {
 }
 
 .save-btn {
-	background: $uni-color-primary-gradient;
-	color: #FFFFFF;
+	background: var(--dd-action-primary);
+	color: var(--dd-surface);
 	font-size: 32rpx;
 	font-weight: bold;
 	border-radius: $uni-radius-btn;

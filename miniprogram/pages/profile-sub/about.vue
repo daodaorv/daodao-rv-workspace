@@ -2,8 +2,8 @@
   <view class="about-page">
     <view class="logo-section">
       <image class="logo" src="/static/logo.png" mode="aspectFit"></image>
-      <text class="app-name">叨叨房车</text>
-      <text class="version">Version {{ APP_VERSION }}</text>
+      <image class="app-name" src="/static/brand/wordmark-official-transparent.png" mode="aspectFit" aria-label="叨叨房车" />
+      <text class="version">版本 {{ APP_VERSION }}</text>
     </view>
     
     <view class="info-section">
@@ -22,7 +22,7 @@
     </view>
     
     <view class="copyright">
-      <text>Copyright © 2025 叨叨房车 All Rights Reserved</text>
+      <text>© 2025 叨叨房车 版权所有</text>
     </view>
   </view>
 </template>
@@ -38,7 +38,7 @@ import { APP_VERSION } from '@/utils/app-version'
 <style scoped lang="scss">
 .about-page {
   min-height: 100vh;
-  background-color: $uni-bg-color-card;
+  background-color: var(--dd-bg);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -56,31 +56,34 @@ import { APP_VERSION } from '@/utils/app-version'
     height: 160rpx;
     margin-bottom: $uni-spacing-xl;
     border-radius: $uni-radius-lg;
-    box-shadow: $uni-shadow-card;
+    box-shadow: var(--dd-shadow-card);
   }
 
   .app-name {
-    font-size: 40rpx;
-    font-weight: bold;
-    color: $uni-text-color;
+    width: 240rpx;
+    height: 72rpx;
     margin-bottom: $uni-spacing-md;
   }
 
   .version {
     font-size: $uni-font-size-xs;
-    color: $uni-text-color-placeholder;
+    color: var(--dd-text-muted);
   }
 }
 
 .info-section {
   width: 100%;
+  box-sizing: border-box;
+  border-radius: var(--dd-radius-lg);
+  background: var(--dd-surface);
+  box-shadow: var(--dd-shadow-card);
   padding: 0 $uni-spacing-xl;
 
   .info-item {
     display: flex;
     justify-content: space-between;
     padding: $uni-spacing-xl 0;
-    border-bottom: 1rpx solid $uni-border-color-light;
+    border-bottom: 1rpx solid var(--dd-line-soft);
     transition: all 0.2s ease;
 
     &:last-child {
@@ -89,12 +92,12 @@ import { APP_VERSION } from '@/utils/app-version'
 
     .label {
       font-size: $uni-font-size-base;
-      color: $uni-text-color;
+      color: var(--dd-ink);
     }
 
     .value {
       font-size: $uni-font-size-base;
-      color: $uni-text-color-secondary;
+      color: var(--dd-text-secondary);
     }
   }
 }
@@ -102,7 +105,7 @@ import { APP_VERSION } from '@/utils/app-version'
 .copyright {
   margin-top: auto;
   font-size: 20rpx;
-  color: $uni-border-color;
+  color: var(--dd-text-muted);
   padding-bottom: 40rpx;
 }
 </style>

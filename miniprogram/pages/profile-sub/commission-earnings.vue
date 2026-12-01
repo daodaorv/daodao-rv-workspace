@@ -27,4 +27,103 @@ function changeTo(event:{detail:{value:string}}){to.value=event.detail.value;rel
 function clearFilters(){businessIndex.value=0;from.value='';to.value='';reload()}
 onMounted(loadMore)
 </script>
-<style scoped>.page{min-height:100vh;background:#f6f7fb;padding:24rpx}.summary{display:flex;justify-content:space-around;background:#fff;border-radius:16rpx;padding:36rpx 20rpx;margin-bottom:20rpx;text-align:center}.summary view{display:flex;flex-direction:column;gap:12rpx;color:#909399;font-size:24rpx}.filters{display:flex;align-items:center;gap:12rpx;flex-wrap:wrap;background:#fff;padding:18rpx 20rpx;margin-bottom:12rpx}.filter{color:#606266;font-size:24rpx;padding:8rpx 12rpx;background:#f5f7fa;border-radius:8rpx}.clear{color:#409eff;font-size:24rpx}.section-title{font-size:26rpx;color:#606266;padding:20rpx 4rpx 10rpx}.amount{font-size:40rpx;color:#1f2937;font-weight:700}.row{display:flex;justify-content:space-between;background:#fff;padding:28rpx 24rpx;border-bottom:1rpx solid #f0f1f5}.row view{display:flex;flex-direction:column;gap:10rpx}.order{font-size:28rpx;color:#303133}.meta{font-size:22rpx;color:#909399}.right{text-align:right}.money{font-size:30rpx;color:#e67e22;font-weight:600}.empty{text-align:center;color:#909399;padding:80rpx 0}</style>
+<style scoped>
+.page {
+  min-height: 100vh;
+  background: var(--dd-bg);
+  padding: 24rpx;
+}
+
+.summary {
+  display: flex;
+  justify-content: space-around;
+  background: var(--dd-surface);
+  border-radius: 16rpx;
+  padding: 36rpx 20rpx;
+  margin-bottom: 20rpx;
+  text-align: center;
+}
+
+.summary view {
+  display: flex;
+  flex-direction: column;
+  gap: 12rpx;
+  color: var(--dd-text-muted);
+  font-size: 24rpx;
+}
+
+.filters {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  flex-wrap: wrap;
+  background: var(--dd-surface);
+  padding: 18rpx 20rpx;
+  margin-bottom: 12rpx;
+}
+
+.filter {
+  color: var(--dd-text-secondary);
+  font-size: 24rpx;
+  padding: 8rpx 12rpx;
+  background: var(--dd-teal-50);
+  border-radius: 8rpx;
+}
+
+.clear {
+  color: var(--dd-link);
+  font-size: 24rpx;
+}
+
+.section-title {
+  font-size: 26rpx;
+  color: var(--dd-text-secondary);
+  padding: 20rpx 4rpx 10rpx;
+}
+
+.amount {
+  font-size: 40rpx;
+  color: var(--dd-ink);
+  font-weight: 700;
+}
+
+.row {
+  display: flex;
+  justify-content: space-between;
+  background: var(--dd-surface);
+  padding: 28rpx 24rpx;
+  border-bottom: 1rpx solid var(--dd-line-soft);
+}
+
+.row view {
+  display: flex;
+  flex-direction: column;
+  gap: 10rpx;
+}
+
+.order {
+  font-size: 28rpx;
+  color: var(--dd-ink);
+}
+
+.meta {
+  font-size: 22rpx;
+  color: var(--dd-text-muted);
+}
+
+.right {
+  text-align: right;
+}
+
+.money {
+  font-size: 30rpx;
+  color: var(--dd-orange-700);
+  font-weight: 600;
+}
+
+.empty {
+  text-align: center;
+  color: var(--dd-text-muted);
+  padding: 80rpx 0;
+}
+</style>

@@ -1,5 +1,5 @@
 <template>
-  <view class="screen">
+  <view class="screen direction-b-screen operation-screen">
     <picker :range="tabs" range-key="label" :value="tab" :disabled="busy" @change="select"
       ><view>{{ current.label }}</view></picker
     >
@@ -18,8 +18,8 @@
         @change="filter = Number($event.detail.value)"
         ><view>{{ filters[filter].label }}</view></picker
       >
-      <button :disabled="busy" @tap="load(1)">查询</button
-      ><button v-if="current.key === 'rules'" :disabled="busy" @tap="edit('rule')">新建奖励规则</button>
+      <button class="action" :class="{ 'action-primary': current.key !== 'rules' }" :disabled="busy" @tap="load(1)">查询</button
+      ><button class="action action-primary" v-if="current.key === 'rules'" :disabled="busy" @tap="edit('rule')">新建奖励规则</button>
       <view v-if="current.key === 'summary' && summary" class="card"
         ><view v-for="metric in metrics" :key="metric.key">{{ metric.label }}：{{ summary[metric.key] }}</view
         ><view>归因净收入：¥{{ summary.attributionSummary?.attributedNetRevenue }}</view
@@ -35,7 +35,7 @@
             >{{ row.inviter?.nickname }} 邀请 {{ row.invited?.nickname }} ·
             {{ states[row.rewardStatus] || '待核对' }}</view
           ><view>{{ row.rewardType === 'coupon' ? '优惠券' : '现金' }} · ¥{{ row.rewardAmount }}</view
-          ><button
+          ><button class="action"
             v-for="state in reviewOptions"
             :key="state.value"
             size="mini"
@@ -46,7 +46,7 @@
           </button></template
         >
         <template v-else-if="current.key === 'records'"
-          ><view>{{ row.account?.nickname }} · {{ scenes[row.scene] || '其他场景' }}</view
+          ><view class="section-title">{{ row.account?.nickname }} · {{ scenes[row.scene] || '其他场景' }}</view
           ><view
             >浏览 {{ row.viewCount }} · 转化 {{ row.conversionCount }} · {{ row.shareTime }}</view
           ></template
@@ -56,20 +56,20 @@
           ><view>{{ row.reason }} · 目标 {{ row.targetId }}</view></template
         >
         <template v-else
-          ><view>{{ row.name }}</view
+          ><view class="section-title">{{ row.name }}</view
           ><view v-if="current.key === 'rules'"
             >{{ row.active ? '已启用' : '已停用' }} ·
             {{ row.rewardType === 'cash' ? '现金奖励' : '优惠券奖励' }}</view
           ><view v-else>{{ row.description }} · 目标 {{ row.target }}</view
-          ><button size="mini" @tap="edit(current.key === 'rules' ? 'rule' : 'achievement', row)">
+          ><button class="action" size="mini" @tap="edit(current.key === 'rules' ? 'rule' : 'achievement', row)">
             编辑
           </button></template
         > </view
       ><view v-if="!busy && !error && current.key !== 'summary' && !rows.length">暂无记录</view
-      ><button v-if="page < pages" :disabled="busy" @tap="load(page + 1)">加载更多</button>
+      ><button class="action" v-if="page < pages" :disabled="busy" @tap="load(page + 1)">加载更多</button>
     </template>
     <view v-else class="card"
-      ><view>{{ heading }}</view>
+      ><view class="section-title">{{ heading }}</view>
       <template v-if="draft.kind === 'rule'"
         ><label v-if="!draft.existing">规则编号<input v-model.trim="draft.id" /></label
         ><label>规则名称<input v-model.trim="draft.name" /></label>
@@ -102,8 +102,8 @@
       ></template>
       <label v-if="draft.kind !== 'reward'">排序<input v-model="draft.sort" type="number" /></label
       ><label>办理原因<input v-model.trim="draft.reason" maxlength="200" /></label
-      ><button :disabled="busy" @tap="save">确认办理</button
-      ><button :disabled="busy" @tap="draft = null">取消</button>
+      ><button class="action action-primary" :disabled="busy" @tap="save">确认办理</button
+      ><button class="action" :disabled="busy" @tap="draft = null">取消</button>
     </view></view
   >
 </template>
@@ -296,3 +296,5 @@ onShow(() => {
   if (!draft.value) load(1)
 })
 </script>
+
+<style scoped src="../../styles/operations-direction-b.css"></style>

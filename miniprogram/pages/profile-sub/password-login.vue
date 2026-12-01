@@ -75,13 +75,13 @@ const handleSubmit = () => {
 <style scoped lang="scss">
 .password-page {
   min-height: 100vh;
-  background-color: $uni-bg-color;
+  background-color: var(--dd-bg);
   padding: $uni-spacing-xl;
 }
 
 .tips {
-  background-color: rgba($uni-color-warning, 0.1);
-  color: $uni-color-warning;
+  background-color: var(--dd-warning-soft);
+  color: var(--dd-warning);
   padding: $uni-spacing-lg $uni-spacing-xl;
   border-radius: $uni-radius-md;
   font-size: $uni-font-size-sm;
@@ -90,10 +90,10 @@ const handleSubmit = () => {
 
 .form-box {
   margin-top: $uni-spacing-xl;
-  background-color: $uni-bg-color-card;
+  background-color: var(--dd-surface);
   border-radius: $uni-radius-lg;
   padding: $uni-spacing-xl;
-  box-shadow: $uni-shadow-card;
+  box-shadow: var(--dd-shadow-card);
 }
 
 .btn-box {
@@ -101,13 +101,13 @@ const handleSubmit = () => {
 }
 
 .submit-btn {
-  background: $uni-color-primary-gradient;
-  color: $uni-text-color-inverse;
+  background: var(--dd-action-primary);
+  color: var(--dd-surface);
   font-size: $uni-font-size-lg;
   border-radius: $uni-radius-btn;
   height: 88rpx;
   line-height: 88rpx;
-  box-shadow: $uni-shadow-glow;
+  box-shadow: var(--dd-shadow-card);
   transition: all 0.2s ease;
 
   &:active {

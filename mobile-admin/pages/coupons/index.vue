@@ -1,33 +1,35 @@
 <template>
-  <view class="screen">
+  <view class="screen direction-b-screen operation-screen">
     <form class="card" @submit="load(1)">
       <input v-model.trim="keyword" placeholder="优惠券名称或编号" /><input v-model.trim="category" placeholder="品类编码" />
       <picker :range="statuses" range-key="label" :value="statusIndex" @change="statusIndex = Number($event.detail.value)"><view>状态：{{ statuses[statusIndex].label }}</view></picker>
-      <button size="mini" form-type="submit" :disabled="busy">查询</button>
-      <button v-if="canManage" size="mini" :disabled="busy" @tap="creating = !creating">{{ creating ? '收起新建表单' : '新增优惠券' }}</button>
+      <view class="operation-actions">
+        <button class="action" size="mini" form-type="submit" :disabled="busy">查询</button>
+        <button class="action" :class="{ 'action-primary': !creating }" v-if="canManage" size="mini" :disabled="busy" @tap="creating = !creating">{{ creating ? '收起新建表单' : '新增优惠券' }}</button>
+      </view>
     </form>
     <CouponDraft v-if="creating && canManage" @saved="created" @cancel="creating = false" />
     <view v-if="error" class="error">{{ error }}</view><view v-if="busy">正在处理</view>
     <view v-else-if="!error && !rows.length">暂无符合条件的优惠券</view>
     <view v-for="row in rows" :key="row.id" class="card">
-      <view>{{ row.name }} · {{ row.statusText }}</view><view>{{ row.categoryName }} · 已领取 {{ row.claimedCount }} 张</view>
-      <button size="mini" :disabled="busy" @tap="toggle(row)">{{ selected === row.id ? '收起' : '详情与领用记录' }}</button>
+      <view class="section-title">{{ row.name }} · <text class="status-pill">{{ row.statusText }}</text></view><view class="support">{{ row.categoryName }} · 已领取 {{ row.claimedCount }} 张</view>
+      <button class="action" size="mini" :disabled="busy" @tap="toggle(row)">{{ selected === row.id ? '收起' : '详情与领用记录' }}</button>
       <template v-if="selected === row.id && summary">
         <view>适用范围：{{ row.scope }}</view><view>{{ row.description }}</view><view v-if="row.couponKind === 'daily_rental_day'">每张券抵扣一个租赁日</view><view v-else>面额 ¥{{ row.amount }} · 门槛 ¥{{ row.minAmount }}</view>
         <view>库存 {{ row.stock }} · 可用 {{ summary.claimStats.available }} · 已用 {{ summary.claimStats.used }} · 已过期 {{ summary.claimStats.expired }}</view>
         <view v-for="hint in summary.riskHints" :key="hint">{{ hint }}</view>
-        <view v-for="claim in claims" :key="claim.id">{{ claim.account.nickname }} · {{ claimLabels[claim.status] || '暂不可用' }} · {{ time(claim.claimedAt) }}</view>
-        <button v-if="claimPage < claimPages" size="mini" :disabled="busy" @tap="moreClaims(row)">更多领用记录</button>
+        <view class="support" v-for="claim in claims" :key="claim.id">{{ claim.account.nickname }} · {{ claimLabels[claim.status] || '暂不可用' }} · {{ time(claim.claimedAt) }}</view>
+        <button class="action" v-if="claimPage < claimPages" size="mini" :disabled="busy" @tap="moreClaims(row)">更多领用记录</button>
         <input v-model="amount" type="digit" placeholder="试算订单金额（元）" /><input v-model.trim="product" placeholder="商品类型（选填）" /><input v-model.trim="account" placeholder="会员账号编号（选填）" />
-        <button size="mini" :disabled="busy" @tap="preview(row)">优惠试算</button>
+        <button class="action" size="mini" :disabled="busy" @tap="preview(row)">优惠试算</button>
         <view v-if="result">{{ result.available ? '可使用' : '不可使用' }} · 优惠 ¥{{ result.discountAmount }} · 应付 ¥{{ result.payableAmount }}<view v-for="line in result.blockers.concat(result.explanations)" :key="line">{{ line }}</view></view>
         <template v-if="canManage"><input v-model.trim="reason" maxlength="200" placeholder="操作原因" />
-          <button size="mini" :disabled="busy" @tap="act(row, 'copy')">复制为草稿</button>
-          <button v-for="action in row.lifecycleActions" :key="action" size="mini" :disabled="busy" @tap="act(row, action)">{{ actions[action].label }}</button>
+          <button class="action" size="mini" :disabled="busy" @tap="act(row, 'copy')">复制为草稿</button>
+          <button class="action" v-for="action in row.lifecycleActions" :key="action" size="mini" :disabled="busy" @tap="act(row, action)">{{ actions[action].label }}</button>
         </template>
       </template>
     </view>
-    <button v-if="page < pages" size="mini" :disabled="busy" @tap="load(page + 1)">更多优惠券</button>
+    <button class="action" v-if="page < pages" size="mini" :disabled="busy" @tap="load(page + 1)">更多优惠券</button>
   </view>
 </template>
 <script setup>
@@ -74,3 +76,5 @@ async function act(row, action) {
 function created() { creating.value = false; load(1) }
 onShow(() => load(1))
 </script>
+
+<style scoped src="../../styles/operations-direction-b.css"></style>

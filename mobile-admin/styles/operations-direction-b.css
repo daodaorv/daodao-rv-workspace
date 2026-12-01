@@ -1,0 +1,124 @@
+.operation-screen,
+.operation-screen .card,
+.operation-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 16rpx;
+}
+
+.operation-screen .action,
+.operation-panel .action {
+  align-self: flex-start;
+  margin-top: 8rpx;
+  margin-right: 12rpx;
+  margin-bottom: 8rpx;
+}
+
+.operation-screen .action-primary,
+.operation-panel .action-primary {
+  width: 100%;
+}
+
+input,
+textarea,
+picker > view {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 88rpx;
+  margin-bottom: 8rpx;
+  padding: 16rpx 20rpx;
+  border: 1px solid var(--dd-line);
+  border-radius: var(--dd-radius);
+  background: var(--dd-surface);
+  color: var(--dd-ink);
+}
+
+picker > view {
+  display: flex;
+  align-items: center;
+  color: var(--dd-nav);
+}
+
+input:focus,
+textarea:focus {
+  border-color: var(--dd-nav);
+}
+
+label {
+  display: block;
+}
+
+.operation-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12rpx;
+}
+
+.operation-actions .action {
+  margin: 0;
+}
+
+.operation-actions .action-primary {
+  width: auto;
+}
+
+.operation-panel,
+.operation-panel .card {
+  box-sizing: border-box;
+  margin-bottom: 24rpx;
+  padding: 24rpx;
+  border: 1px solid var(--dd-line);
+  border-radius: var(--dd-radius-lg);
+  background: var(--dd-surface);
+  box-shadow: var(--dd-shadow-card);
+}
+
+.operation-panel .card {
+  display: flex;
+  flex-direction: column;
+  gap: 16rpx;
+}
+
+.operation-panel .section-title {
+  color: var(--dd-nav);
+  font-weight: 700;
+}
+
+.operation-panel .action {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 88rpx;
+  margin-left: 0;
+  padding: 12rpx 20rpx;
+  color: var(--dd-nav);
+  border: 1px solid var(--dd-line);
+  border-radius: var(--dd-radius);
+  background: var(--dd-surface);
+  font-size: var(--dd-mobile-button);
+  line-height: var(--dd-leading-title);
+  white-space: normal;
+}
+
+.operation-panel .action::after {
+  border: 0;
+}
+
+.operation-panel .action.action-primary {
+  background: var(--dd-action-primary);
+  border-color: var(--dd-action-primary);
+  color: var(--dd-surface);
+}
+
+.operation-panel .action.action-primary:active {
+  background: var(--dd-orange-700);
+  border-color: var(--dd-orange-700);
+}
+
+.operation-panel .action[disabled] {
+  color: var(--dd-text-secondary);
+  background: var(--dd-line-soft);
+  border-color: var(--dd-line);
+}

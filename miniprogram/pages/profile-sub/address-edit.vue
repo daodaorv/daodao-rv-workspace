@@ -20,7 +20,7 @@
           <u-input v-model="formData.tag" placeholder="例如：家、公司、学校" maxlength="8" />
         </u-form-item>
         <u-form-item label="设为默认" prop="isDefault">
-          <switch :checked="formData.isDefault" @change="onDefaultChange" color="#FF9F29" style="transform: scale(0.8)" />
+          <switch :checked="formData.isDefault" @change="onDefaultChange" color="#FF8A1F" style="transform: scale(0.8)" />
         </u-form-item>
       </u-form>
     </view>
@@ -148,20 +148,20 @@ const handleSubmit = () => {
 <style scoped lang="scss">
 .address-edit-page {
   min-height: 100vh;
-  background-color: $uni-bg-color;
+  background-color: var(--dd-bg);
   padding: $uni-spacing-xl;
 }
 
 .form-container {
-  background-color: $uni-bg-color-card;
+  background-color: var(--dd-surface);
   border-radius: $uni-radius-lg;
   padding: $uni-spacing-xl;
-  box-shadow: $uni-shadow-card;
+  box-shadow: var(--dd-shadow-card);
 }
 
 .region-value {
   font-size: $uni-font-size-base;
-  color: $uni-text-color;
+  color: var(--dd-ink);
 }
 
 .footer-btn {
@@ -169,13 +169,13 @@ const handleSubmit = () => {
 }
 
 .submit-btn {
-  background: $uni-color-primary-gradient;
-  color: $uni-text-color-inverse;
+  background: var(--dd-action-primary);
+  color: var(--dd-surface);
   font-size: $uni-font-size-lg;
   border-radius: $uni-radius-btn;
   height: 88rpx;
   line-height: 88rpx;
-  box-shadow: $uni-shadow-glow;
+  box-shadow: var(--dd-shadow-card);
   transition: all 0.2s ease;
 
   &:active {

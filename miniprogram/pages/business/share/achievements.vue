@@ -6,7 +6,7 @@
       <view class="stats-card">
         <view class="stats-header">
           <text class="stats-title">我的分享数据</text>
-          <u-icon name="reload" size="20" color="#0A7483" @click="handleRefresh"></u-icon>
+          <u-icon name="reload" size="20" color="var(--dd-link)" @click="handleRefresh"></u-icon>
         </view>
         <view class="stats-grid">
           <view class="stat-item">
@@ -37,8 +37,8 @@
         <u-line-progress
           :percentage="completionRate"
           :show-percent="false"
-          active-color="#FF8A1F"
-          inactive-color="#F6F0E8"
+          active-color="var(--dd-action-primary)"
+          inactive-color="var(--dd-line-soft)"
           height="12"
         />
         <view class="completion-info">
@@ -49,7 +49,7 @@
       <!-- 下一个待解锁成就 -->
       <view v-if="getNextAchievement" class="next-achievement-card">
         <view class="next-achievement-header">
-          <u-icon name="star" size="20" color="#FF8A1F"></u-icon>
+          <u-icon name="star" size="20" color="var(--dd-action-primary)"></u-icon>
           <text class="next-achievement-title">下一个成就</text>
         </view>
         <view class="achievement-item">
@@ -61,8 +61,8 @@
               <u-line-progress
                 :percentage="getProgressPercentage(getNextAchievement)"
                 :show-percent="false"
-                active-color="#FF8A1F"
-                inactive-color="#F6F0E8"
+                active-color="var(--dd-action-primary)"
+                inactive-color="var(--dd-line-soft)"
                 height="8"
               />
               <text class="progress-text">{{ getProgressText(getNextAchievement) }}</text>
@@ -77,7 +77,7 @@
         <view v-if="unlockedAchievements.length > 0" class="achievement-group">
           <view class="group-header">
             <text class="group-title">已解锁成就</text>
-            <u-badge :value="unlockedAchievements.length" type="success" bg-color="#168A4A"></u-badge>
+            <u-badge :value="unlockedAchievements.length" type="success" bg-color="var(--dd-success)"></u-badge>
           </view>
           <view class="achievement-list">
             <view
@@ -89,7 +89,7 @@
               <view class="achievement-content">
                 <view class="achievement-name">
                   {{ achievement.name }}
-                  <u-badge dot type="success" bg-color="#168A4A"></u-badge>
+                  <u-badge dot type="success" bg-color="var(--dd-success)"></u-badge>
                 </view>
                 <view class="achievement-desc">{{ achievement.description }}</view>
                 <view class="achievement-time">
@@ -104,7 +104,7 @@
         <view v-if="lockedAchievements.length > 0" class="achievement-group">
           <view class="group-header">
             <text class="group-title">未解锁成就</text>
-            <u-badge :value="lockedAchievements.length" type="info" bg-color="#E6F4F6" color="#055E6B"></u-badge>
+            <u-badge :value="lockedAchievements.length" type="info" bg-color="var(--dd-teal-100)" color="var(--dd-nav)"></u-badge>
           </view>
           <view class="achievement-list">
             <view
@@ -120,8 +120,8 @@
                   <u-line-progress
                     :percentage="getProgressPercentage(achievement)"
                     :show-percent="false"
-                    active-color="#055E6B"
-                    inactive-color="#F6F0E8"
+                    active-color="var(--dd-action-primary)"
+                    inactive-color="var(--dd-line-soft)"
                     height="8"
                   />
                   <text class="progress-text">{{ getProgressText(achievement) }}</text>
@@ -202,7 +202,7 @@ const formatTime = (time?: string) => {
 <style lang="scss" scoped>
 .share-achievements-page {
   min-height: 100vh;
-  background: #FFF8F0;
+  background: var(--dd-bg);
 }
 
 .page-content {
@@ -210,8 +210,8 @@ const formatTime = (time?: string) => {
 }
 
 .stats-card {
-  background: #FFFFFF;
-  border: 1rpx solid #EDE4D8;
+  background: var(--dd-surface);
+  border: 1rpx solid var(--dd-line);
   border-radius: 24rpx;
   padding: 24rpx;
   margin-bottom: 24rpx;
@@ -226,7 +226,7 @@ const formatTime = (time?: string) => {
     .stats-title {
       font-size: 36rpx;
       font-weight: bold;
-      color: #2D2D2D;
+      color: var(--dd-ink);
     }
   }
 
@@ -243,21 +243,21 @@ const formatTime = (time?: string) => {
       .stat-value {
         font-size: 40rpx;
         font-weight: bold;
-        color: #FF8A1F;
+        color: var(--dd-action-primary);
         margin-bottom: 16rpx;
       }
 
       .stat-label {
         font-size: 24rpx;
-        color: #8A8A8A;
+        color: var(--dd-text-muted);
       }
     }
   }
 }
 
 .completion-card {
-  background: #FFFFFF;
-  border: 1rpx solid #EDE4D8;
+  background: var(--dd-surface);
+  border: 1rpx solid var(--dd-line);
   border-radius: 24rpx;
   padding: 24rpx;
   margin-bottom: 24rpx;
@@ -272,30 +272,30 @@ const formatTime = (time?: string) => {
     .completion-title {
       font-size: 36rpx;
       font-weight: bold;
-      color: #2D2D2D;
+      color: var(--dd-ink);
     }
 
     .completion-rate {
       font-size: 40rpx;
       font-weight: bold;
-      color: #FF8A1F;
+      color: var(--dd-action-primary);
     }
   }
 
   .completion-info {
     margin-top: 24rpx;
     font-size: 24rpx;
-    color: #8A8A8A;
+    color: var(--dd-text-muted);
     text-align: center;
   }
 }
 
 .next-achievement-card {
-  background: #FFFFFF;
+  background: var(--dd-surface);
   border-radius: 24rpx;
   padding: 24rpx;
   margin-bottom: 24rpx;
-  border: 1rpx solid #EDE4D8;
+  border: 1rpx solid var(--dd-line);
 
   .next-achievement-header {
     display: flex;
@@ -306,14 +306,14 @@ const formatTime = (time?: string) => {
       margin-left: 16rpx;
       font-size: 36rpx;
       font-weight: bold;
-      color: #2D2D2D;
+      color: var(--dd-ink);
     }
   }
 
   .achievement-item {
     display: flex;
     align-items: flex-start;
-    background: #FFF3E6;
+    background: var(--dd-orange-100);
     border-radius: 24rpx;
     padding: 24rpx;
   }
@@ -331,14 +331,14 @@ const formatTime = (time?: string) => {
       .group-title {
         font-size: 36rpx;
         font-weight: bold;
-        color: #2D2D2D;
+        color: var(--dd-ink);
         margin-right: 24rpx;
       }
     }
 
     .achievement-list {
-      background: #FFFFFF;
-      border: 1rpx solid #EDE4D8;
+      background: var(--dd-surface);
+      border: 1rpx solid var(--dd-line);
       border-radius: 24rpx;
       overflow: hidden;
       box-shadow: 0 4rpx 16rpx rgba(45, 45, 45, 0.04);
@@ -347,7 +347,7 @@ const formatTime = (time?: string) => {
         display: flex;
         align-items: flex-start;
         padding: 24rpx;
-        border-bottom: 1rpx solid #F6F0E8;
+        border-bottom: 1rpx solid var(--dd-line-soft);
         transition: all 0.2s ease;
 
         &:last-child {
@@ -376,7 +376,7 @@ const formatTime = (time?: string) => {
     .achievement-name {
       font-size: 28rpx;
       font-weight: bold;
-      color: #2D2D2D;
+      color: var(--dd-ink);
       margin-bottom: 16rpx;
       display: flex;
       align-items: center;
@@ -384,13 +384,13 @@ const formatTime = (time?: string) => {
 
     .achievement-desc {
       font-size: 28rpx;
-      color: #5C5C5C;
+      color: var(--dd-text-secondary);
       margin-bottom: 24rpx;
     }
 
     .achievement-time {
       font-size: 24rpx;
-      color: #8A8A8A;
+      color: var(--dd-text-muted);
     }
 
     .achievement-progress {
@@ -400,7 +400,7 @@ const formatTime = (time?: string) => {
 
       .progress-text {
         font-size: 24rpx;
-        color: #5C5C5C;
+        color: var(--dd-text-secondary);
         white-space: nowrap;
       }
     }
@@ -423,7 +423,7 @@ const formatTime = (time?: string) => {
   .loading-text {
     margin-top: 24rpx;
     font-size: 28rpx;
-    color: #8A8A8A;
+    color: var(--dd-text-muted);
   }
 }
 </style>

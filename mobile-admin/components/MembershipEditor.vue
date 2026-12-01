@@ -1,6 +1,6 @@
 <template>
-  <form class="card" @submit="save">
-    <view>{{ record.id ? '修改' : '新增' }}{{ benefit ? '会员权益' : '会员套餐' }}</view>
+  <form class="card operation-panel" @submit="save">
+    <view class="section-title">{{ record.id ? '修改' : '新增' }}{{ benefit ? '会员权益' : '会员套餐' }}</view>
     <label>名称<input v-model.trim="form.name" maxlength="40" /></label>
     <template v-if="benefit">
       <label>权益说明<input v-model.trim="form.description" maxlength="120" /></label>
@@ -14,12 +14,12 @@
       <label>续费说明<input v-model.trim="form.autoRenewDescription" maxlength="120" /></label>
       <view>套餐包含的权益</view>
       <checkbox-group @change="form.benefitIds = $event.detail.value"><label v-for="item in benefits" :key="item.id"><checkbox :value="item.id" :checked="form.benefitIds.includes(item.id)" />{{ item.name }}{{ item.active ? '' : '（已停用）' }}</label></checkbox-group>
-      <button v-if="!ready" :disabled="busy" size="mini" @tap="loadBenefits">重新读取权益</button>
+      <button class="action" v-if="!ready" :disabled="busy" size="mini" @tap="loadBenefits">重新读取权益</button>
     </template>
     <label v-for="field in numbers" :key="field.key">{{ field.label }}<input v-model="form[field.key]" type="number" /></label>
     <label>启用<switch :checked="form.active" @change="form.active = $event.detail.value" /></label>
     <view v-if="error" class="error">{{ error }}</view>
-    <button form-type="submit" :disabled="busy || !ready" size="mini">保存</button><button size="mini" :disabled="busy" @tap="$emit('cancel')">取消</button>
+    <button class="action action-primary" form-type="submit" :disabled="busy || !ready" size="mini">保存</button><button class="action" size="mini" :disabled="busy" @tap="$emit('cancel')">取消</button>
   </form>
 </template>
 <script setup>
@@ -60,3 +60,5 @@ async function save() {
 }
 onMounted(() => { if (!props.benefit) loadBenefits() })
 </script>
+
+<style scoped src="../styles/operations-direction-b.css"></style>
