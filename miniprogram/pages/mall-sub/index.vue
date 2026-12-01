@@ -1,13 +1,13 @@
 <template>
   <view class="mall-list">
-    <view class="filters"><button v-for="option in options" :key="option.value" size="mini" :type="selected===option.value?'primary':'default'" @tap="select(option.value)">{{ option.label }}</button></view>
+    <view class="filters"><button v-for="option in options" :key="option.value" size="mini" :class="{ selected: selected === option.value }" @tap="select(option.value)">{{ option.label }}</button></view>
     <view v-if="error" class="state" @tap="load(false)">{{ error }}，点击重试</view>
     <view v-for="item in items" :key="item.id" class="card" @tap="open(item.id)">
       <image v-if="cover(item.media)" :src="cover(item.media)" mode="aspectFill" lazy-load />
-      <view><text class="title">{{ item.title }}</text><text class="price">{{ item.quote ? '¥'+(item.quote.amountCents/100).toFixed(2) : '咨询报价' }}</text></view>
+      <view class="listing-info"><text class="title">{{ item.title }}</text><text class="price" :class="{ quoted: item.quote }">{{ item.quote ? '¥'+(item.quote.amountCents/100).toFixed(2) : '咨询报价' }}</text></view>
     </view>
     <view v-if="!loading&&!error&&!items.length" class="state">暂无已上架车源</view>
-    <button v-if="items.length<total" :loading="loading" :disabled="loading" @tap="load(true)">加载更多</button>
+    <button v-if="items.length<total" class="more" :loading="loading" :disabled="loading" @tap="load(true)">加载更多</button>
     <view v-if="loading" class="state">正在加载车源…</view>
   </view>
 </template>
@@ -25,6 +25,87 @@ function open(id:string){uni.navigateTo({url:'/pages/mall-sub/detail?id='+encode
 onLoad(query=>{selected.value=options.some(option=>option.value===query?.type)?String(query?.type):'new_stock';void load()})
 onReachBottom(()=>{if(items.value.length<total.value)void load(true)})
 </script>
-<style scoped>
-.mall-list{min-height:100vh;padding:24rpx;background:#f7f8fa}.filters{display:flex;gap:12rpx;margin-bottom:24rpx}.card{display:flex;gap:20rpx;background:#fff;padding:20rpx;margin-bottom:18rpx;border-radius:16rpx}.card image{width:220rpx;height:160rpx;border-radius:12rpx}.title,.price{display:block}.title{font-weight:600;font-size:30rpx}.price{margin-top:24rpx;color:#f56c6c}.state{text-align:center;padding:40rpx;color:#86909c}
+
+<style lang="scss" scoped>
+.mall-list {
+  min-height: 100vh;
+  box-sizing: border-box;
+  padding: 24rpx;
+  background: $uni-bg-color;
+  color: $uni-text-color;
+}
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12rpx;
+  margin-bottom: 24rpx;
+}
+.filters button {
+  margin: 0;
+  border: 1px solid $uni-border-color;
+  border-radius: $uni-radius-btn;
+  background: $uni-bg-color-card;
+  color: $uni-color-secondary;
+}
+.filters .selected {
+  border-color: $uni-color-secondary;
+  background: $dd-teal-50;
+  font-weight: 600;
+}
+.card {
+  background: $uni-bg-color-card;
+  border: 1px solid $uni-border-color;
+  border-radius: $uni-radius-sm;
+  padding: 24rpx;
+  display: flex;
+  gap: 20rpx;
+  margin-bottom: 16rpx;
+}
+.card image {
+  flex: none;
+  width: 220rpx;
+  height: 160rpx;
+  border-radius: $uni-radius-xs;
+}
+.listing-info {
+  flex: 1;
+  min-width: 0;
+}
+.title,
+.price {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.title {
+  font-weight: 600;
+  font-size: 30rpx;
+}
+.price {
+  margin-top: 16rpx;
+  color: $uni-color-secondary;
+}
+.quoted {
+  color: $uni-color-primary;
+  font-size: 40rpx;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.state {
+  text-align: center;
+  padding: 40rpx;
+  color: $uni-text-color-secondary;
+}
+.more {
+  margin: 0;
+  min-height: 88rpx;
+  border: 1px solid $uni-color-secondary;
+  border-radius: $uni-radius-btn;
+  background: $uni-bg-color-card;
+  color: $uni-color-secondary;
+  font-size: $uni-font-size-md;
+}
+button::after {
+  border: 0;
+}
 </style>

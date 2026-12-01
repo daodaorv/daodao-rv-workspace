@@ -2,11 +2,11 @@
   <view class="page">
     <text class="title">我的商城进度</text>
     <text v-if="loading">正在加载…</text>
-    <view v-if="error" class="section"><text>{{ error }}</text><button @click="load">重新加载</button></view>
+    <view v-if="error" class="section"><text>{{ error }}</text><button class="retry" @click="load">重新加载</button></view>
     <view class="section"><text class="heading">咨询线索（{{ data.leads.length }}）</text><text v-for="item in data.leads" :key="item.id" class="row">{{ statusLabel(item.status) }} · {{ item.createdAt }}</text><text v-if="!loading && !data.leads.length" class="row">暂无咨询记录</text></view>
     <view class="section">
       <text class="heading">看车预约（{{ data.appointments.length }}）</text>
-      <view v-for="item in data.appointments" :key="item.id" class="row"><text>{{ statusLabel(item.status) }} · {{ item.startsAt }}</text><button v-if="['requested', 'confirmed'].includes(item.status)" size="mini" :disabled="!!cancelling" @click="cancel(item.id)">取消预约</button></view>
+      <view v-for="item in data.appointments" :key="item.id" class="row appointment"><text>{{ statusLabel(item.status) }} · {{ item.startsAt }}</text><button v-if="['requested', 'confirmed'].includes(item.status)" class="cancel" size="mini" :disabled="!!cancelling" @click="cancel(item.id)">取消预约</button></view>
       <text v-if="!loading && !data.appointments.length" class="row">暂无看车预约</text>
     </view>
     <view class="section"><text class="heading">卖车申请（{{ data.applications.length }}）</text><text v-for="item in data.applications" :key="item.id" class="row">{{ statusLabel(item.status) }} · {{ item.createdAt }}</text><text v-if="!loading && !data.applications.length" class="row">暂无卖车申请</text></view>
@@ -42,6 +42,67 @@ function cancel(id: string) {
 }
 onShow(load)
 </script>
-<style scoped>
-.page{padding:32rpx}.title{font-size:40rpx;font-weight:700;display:block;margin-bottom:28rpx}.section{background:#fff;border-radius:16rpx;padding:24rpx;margin-bottom:18rpx}.heading,.row{display:block}.heading{font-weight:600}.row{margin-top:14rpx;color:#667085;font-size:24rpx}
+
+<style lang="scss" scoped>
+.page {
+  min-height: 100vh;
+  box-sizing: border-box;
+  padding: 24rpx;
+  background: $uni-bg-color;
+  color: $uni-text-color;
+}
+.title {
+  font-size: 40rpx;
+  font-weight: 700;
+  display: block;
+  margin-bottom: 24rpx;
+}
+.section {
+  background: $uni-bg-color-card;
+  border: 1px solid $uni-border-color;
+  border-radius: $uni-radius-sm;
+  padding: 24rpx;
+  margin-bottom: 16rpx;
+}
+.heading,
+.row {
+  display: block;
+}
+.heading {
+  font-size: $uni-font-size-lg;
+  font-weight: 600;
+}
+.row {
+  margin-top: 16rpx;
+  color: $uni-text-color-secondary;
+  font-size: $uni-font-size-base;
+}
+.row + .row {
+  border-top: 1px solid $uni-border-color-light;
+  padding-top: 16rpx;
+}
+.appointment {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12rpx;
+}
+.cancel,
+.retry {
+  margin: 0;
+  border: 1px solid $uni-color-secondary;
+  background: $uni-bg-color-card;
+  color: $uni-color-secondary;
+}
+.cancel {
+  border-color: $uni-color-error;
+  color: $uni-color-error;
+}
+.retry {
+  margin-top: 16rpx;
+}
+button::after {
+  border: 0;
+}
 </style>

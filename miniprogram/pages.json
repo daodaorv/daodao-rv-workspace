@@ -76,7 +76,7 @@
 			"root": "pages/mall-sub",
 			"name": "mall",
 			"pages": [
-				{ "path": "index", "style": { "navigationBarTitleText": "房车商城" } },
+				{ "path": "index", "style": { "navigationBarTitleText": "车源列表" } },
 				{ "path": "detail", "style": { "navigationBarTitleText": "车源详情" } },
 				{ "path": "sell", "style": { "navigationBarTitleText": "卖车寄售" } },
 				{ "path": "progress", "style": { "navigationBarTitleText": "商城进度" } }

@@ -1,29 +1,29 @@
 <template>
-  <view v-if="mode || canTransfer || canDeliver || canComplete" class="section">
-    <view class="title">平台交付</view>
-    <view v-if="!mode" class="actions">
-      <button v-if="canTransfer" size="mini" @tap="begin('transfer-evidence')">登记过户凭证</button>
-      <button v-if="canDeliver" size="mini" @tap="begin('delivery')">登记已交付</button>
-      <button v-if="canComplete" size="mini" @tap="begin('complete')">完成销售订单</button>
+  <view v-if="mode || canTransfer || canDeliver || canComplete" class="mall-step direction-b-screen">
+    <view class="section-title">平台交付</view>
+    <view v-if="!mode" class="operation-actions">
+      <button class="action" v-if="canTransfer" size="mini" @tap="begin('transfer-evidence')">登记过户凭证</button>
+      <button class="action" v-if="canDeliver" size="mini" @tap="begin('delivery')">登记已交付</button>
+      <button class="action" v-if="canComplete" size="mini" @tap="begin('complete')">完成销售订单</button>
     </view>
     <view v-else class="form">
       <view>{{ title }} · {{ order.orderNo }}</view>
       <input v-model="reference" maxlength="120" :disabled="busy" placeholder="凭证编号" />
       <template v-if="mode === 'transfer-evidence'">
-        <view class="actions">
+        <view class="operation-actions">
           <picker mode="date" :value="date" :disabled="busy" @change="date = $event.detail.value"><view>{{ date || '选择过户日期' }}</view></picker>
           <picker mode="time" :value="time" :disabled="busy" @change="time = $event.detail.value"><view>{{ time || '选择过户时间' }}</view></picker>
         </view>
-        <button size="mini" :disabled="busy || assets.length >= 10" @tap="addFile">上传过户凭证</button>
-        <view v-for="(asset, index) in assets" :key="asset.id" class="actions">
+        <button class="action" size="mini" :disabled="busy || assets.length >= 10" @tap="addFile">上传过户凭证</button>
+        <view v-for="(asset, index) in assets" :key="asset.id" class="operation-actions">
           <text>{{ asset.name }}</text>
-          <button size="mini" :disabled="busy" @tap="assets.splice(index, 1)">移除</button>
+          <button class="action" size="mini" :disabled="busy" @tap="assets.splice(index, 1)">移除</button>
         </view>
       </template>
       <textarea v-model="remark" maxlength="500" :disabled="busy" placeholder="填写实际办理说明" />
-      <view class="actions">
-        <button size="mini" :disabled="busy" @tap="mode = ''">返回</button>
-        <button size="mini" type="primary" :disabled="busy" @tap="save">确认办理</button>
+      <view class="operation-actions">
+        <button class="action" size="mini" :disabled="busy" @tap="mode = ''; $emit('close')">返回</button>
+        <button class="action" size="mini" :class="{ 'action-primary': primary }" :disabled="busy" @tap="save">确认办理</button>
       </view>
     </view>
     <view v-if="error" class="error">{{ error }}</view>
@@ -35,8 +35,8 @@
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { getSessionAccountId, request, uploadPhoto } from '../utils/api.js'
 
-const props = defineProps({ order: { type: Object, required: true } })
-const emit = defineEmits(['saved'])
+const props = defineProps({ primary: Boolean, order: { type: Object, required: true } })
+const emit = defineEmits(['saved', 'activate', 'close'])
 const actor = getSessionAccountId()
 const orderId = props.order.id
 let active = true
@@ -59,6 +59,7 @@ const title = computed(() => ({ 'transfer-evidence': '登记过户凭证', deliv
 
 function begin(action) {
   mode.value = action
+  emit('activate')
   reference.value = ''
   date.value = ''
   time.value = ''
@@ -109,17 +110,21 @@ function save() {
     if (!current()) return
     message.value = action === 'transfer-evidence' ? '过户凭证已登记' : '销售订单已更新'
     mode.value = ''
-    if (action !== 'transfer-evidence') emit('saved', updated)
+    if (action === 'transfer-evidence') emit('close')
+    else emit('saved', updated)
     uni.showToast({ title: message.value, icon: 'success' })
   })
 }
 </script>
 
+<style scoped src="../styles/operations-direction-b.css"></style>
+
 <style scoped>
-.section { border-top: 1rpx solid #dce5df; margin-top: 16rpx; padding-top: 16rpx; }
-.title { font-weight: 600; }
-.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12rpx; }
-.form input, .form textarea, picker { margin: 10rpx 0; padding: 12rpx; border: 1rpx solid #dce5df; }
-.form textarea { width: auto; min-height: 110rpx; }
-.error { color: #9e2222; }
+.mall-step {
+  display: flex;
+  flex-direction: column;
+  gap: 16rpx;
+  padding-top: 16rpx;
+  border-top: 1px solid var(--dd-line);
+}
 </style>

@@ -1,15 +1,15 @@
 <template>
-  <view>
+  <view v-if="settlement.version || canSubmit || canReview || canRecordPayment || mode || error" class="mall-step direction-b-screen">
     <view v-if="settlement.version">结算版本 {{ settlement.version }} · {{ labels[settlement.status] }}</view>
     <view v-if="settlement.version">净收款 {{ money(settlement.grossCents) }} 元，佣金 {{ money(settlement.commissionCents) }} 元，费用 {{ money(settlement.expenseCents) }} 元，车主应得 {{ money(settlement.ownerCents) }} 元</view>
     <view v-if="settlement.paymentReference">付款流水 {{ settlement.paymentReference }}</view>
-    <template v-if="!mode">
-      <button v-if="canSubmit" size="mini" @tap="begin('submit')">申请结算</button>
+    <view v-if="!mode" class="operation-actions">
+      <button class="action" v-if="canSubmit" size="mini" @tap="begin('submit')">申请结算</button>
       <template v-if="canReview">
-        <button size="mini" @tap="begin('approve')">复核通过</button><button size="mini" @tap="begin('reject')">驳回结算</button>
+        <button class="action" size="mini" @tap="begin('approve')">复核通过</button><button class="action" size="mini" @tap="begin('reject')">驳回结算</button>
       </template>
-      <button v-if="canRecordPayment" size="mini" @tap="begin('payment')">登记实际付款</button>
-    </template>
+      <button class="action" v-if="canRecordPayment" size="mini" @tap="begin('payment')">登记实际付款</button>
+    </view>
     <view v-else>
       <template v-if="mode === 'submit'">
         <input v-model="bps" type="number" placeholder="佣金比例（基点，100 表示 1%）" />
@@ -17,21 +17,23 @@
       </template>
       <template v-if="mode === 'payment'">
         <input v-model="reference" maxlength="120" placeholder="实际付款流水号" />
-        <button :disabled="busy" size="mini" @tap="upload">{{ proof ? '重新选择付款凭证' : '上传付款凭证' }}</button>
+        <button class="action" :disabled="busy" size="mini" @tap="upload">{{ proof ? '重新选择付款凭证' : '上传付款凭证' }}</button>
         <view v-if="proof">凭证已上传</view>
       </template>
       <textarea v-model="reason" maxlength="300" placeholder="填写办理说明" />
-      <button size="mini" :disabled="busy" @tap="mode = ''">取消</button>
-      <button size="mini" :disabled="busy" @tap="save">{{ actions[mode] }}</button>
+      <view class="operation-actions">
+        <button class="action" size="mini" :disabled="busy" @tap="mode = ''">取消</button>
+        <button class="action" size="mini" :class="{ 'action-primary': primary }" :disabled="busy" @tap="save">{{ actions[mode] }}</button>
+      </view>
     </view>
-    <view v-if="error">{{ error }}</view>
+    <view v-if="error" class="error">{{ error }}</view>
   </view>
 </template>
 <script setup>
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { getSessionAccountId, request, uploadPhoto } from '../utils/api.js'
-const props = defineProps({ mandate: { type: Object, required: true }, permissions: { type: Array, required: true } })
-const emit = defineEmits(['saved'])
+const props = defineProps({ primary: Boolean, mandate: { type: Object, required: true }, permissions: { type: Array, required: true } })
+const emit = defineEmits(['saved', 'activate'])
 const actor = getSessionAccountId(), mandateId = props.mandate.id
 let mounted = true
 const current = () => mounted && !!actor && actor === getSessionAccountId() && mandateId === props.mandate.id
@@ -52,6 +54,7 @@ function begin(action) {
   if (!allowed) return
   settlementVersion.value = settlement.value.version
   mode.value = action
+  emit('activate')
   reason.value = reference.value = proof.value = error.value = bps.value = ''
   expense.value = '0'
 }
@@ -102,3 +105,15 @@ function save() {
   })
 }
 </script>
+
+<style scoped src="../styles/operations-direction-b.css"></style>
+
+<style scoped>
+.mall-step {
+  display: flex;
+  flex-direction: column;
+  gap: 16rpx;
+  padding-top: 16rpx;
+  border-top: 1px solid var(--dd-line);
+}
+</style>

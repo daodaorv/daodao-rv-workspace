@@ -1,32 +1,37 @@
 <template>
-  <view class="screen">
-    <button size="mini" :disabled="busy" @tap="select('appointments')">看车预约</button>
-    <button size="mini" :disabled="busy" @tap="select('deliveries')">销售交付</button>
-    <button size="mini" :disabled="busy" @tap="load(1)">刷新</button>
+  <view class="screen direction-b-screen operation-screen">
+    <view class="operation-actions mall-tabs">
+      <button class="action" size="mini" :class="{ 'tab-current': kind === 'appointments' }" :disabled="busy" @tap="select('appointments')">看车预约</button>
+      <button class="action" size="mini" :class="{ 'tab-current': kind === 'deliveries' }" :disabled="busy" @tap="select('deliveries')">销售交付</button>
+      <button class="action" size="mini" :disabled="busy" @tap="load(1)">刷新</button>
+    </view>
     <view v-if="error" class="error">{{ error }}</view>
-    <view v-else-if="!busy && !items.length">暂无分配给本人的任务</view>
+    <view v-else-if="!busy && !items.length" class="card support">暂无分配给本人的任务</view>
     <view v-for="item in items" :key="item.id" class="card">
-      <view>{{ kind === 'appointments' ? '看车预约' : '销售订单 ' + item.orderId }} · {{ statuses[item.status] || '状态待核查' }}</view>
+      <view class="operation-actions">
+        <text class="section-title">{{ kind === 'appointments' ? '看车预约' : '销售订单 ' + item.orderId }}</text>
+        <text class="status-pill">{{ statuses[item.status] || '状态待核查' }}</text>
+      </view>
       <view v-if="kind === 'appointments'">{{ formatTime(item.startsAt) }} 至 {{ formatTime(item.endsAt) }}</view>
       <template v-if="canEdit(item)">
         <input v-if="kind === 'deliveries'" v-model="drafts[item.id].receiver" maxlength="80" placeholder="填写接收人" :disabled="busy" />
         <textarea v-model="drafts[item.id].note" maxlength="300" placeholder="填写现场核验说明" :disabled="busy" />
-        <template v-if="kind === 'appointments'">
-          <button size="mini" :disabled="busy || Date.parse(item.startsAt) > now" @tap="recordAppointment(item, 'completed')">登记已到店</button>
-          <button size="mini" :disabled="busy || Date.parse(item.endsAt) > now" @tap="recordAppointment(item, 'no_show')">登记未到店</button>
-        </template>
+        <view v-if="kind === 'appointments'" class="operation-actions">
+          <button class="action" size="mini" :class="{ 'action-primary': primaryTask?.id === item.id }" :disabled="busy || Date.parse(item.startsAt) > now" @tap="recordAppointment(item, 'completed')">登记已到店</button>
+          <button class="action" size="mini" :disabled="busy || Date.parse(item.endsAt) > now" @tap="recordAppointment(item, 'no_show')">登记未到店</button>
+        </view>
         <template v-else>
-          <button size="mini" :disabled="busy" @tap="capture(item)">{{ drafts[item.id].assetId ? '更换已上传凭证' : '拍照或选择交付凭证' }}</button>
-          <button size="mini" :disabled="busy" @tap="completeDelivery(item)">完成交付</button>
+          <button class="action" size="mini" :disabled="busy" @tap="capture(item)">{{ drafts[item.id].assetId ? '更换已上传凭证' : '拍照或选择交付凭证' }}</button>
+          <button class="action" :class="{ 'action-primary': primaryTask?.id === item.id }" :disabled="busy" @tap="completeDelivery(item)">完成交付</button>
         </template>
       </template>
     </view>
-    <button v-if="items.length < total" size="mini" :disabled="busy" @tap="load(page + 1)">加载更多</button>
+    <button class="action" v-if="items.length < total" size="mini" :disabled="busy" @tap="load(page + 1)">加载更多</button>
   </view>
 </template>
 
 <script setup>
-import { reactive, ref } from 'vue'
+import { computed, reactive, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { request, requireSession, uploadPhoto } from '../../utils/api.js'
 
@@ -38,6 +43,9 @@ const total = ref(0)
 const now = ref(Date.now())
 const busy = ref(false)
 const error = ref('')
+const primaryTask = computed(() => items.value.find(item =>
+  canEdit(item) && (kind.value === 'deliveries' || Date.parse(item.startsAt) <= now.value),
+))
 const statuses = { pending: '待办理', confirmed: '已确认', in_progress: '办理中', completed: '已完成', no_show: '未到店', cancelled: '已取消' }
 const base = () => '/ops/v1/mall/' + kind.value
 const itemPath = item => base() + '/' + encodeURIComponent(item.id)
@@ -116,3 +124,13 @@ function completeDelivery(item) {
 
 onShow(() => load(1))
 </script>
+
+<style scoped src="../../styles/operations-direction-b.css"></style>
+
+<style scoped>
+.mall-tabs .tab-current {
+  color: var(--dd-nav);
+  border-color: var(--dd-nav);
+  background: var(--dd-teal-100);
+}
+</style>

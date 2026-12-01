@@ -1,42 +1,49 @@
 <template>
-  <view class="page">
-    <SalesOrderSetup v-if="setup !== null" :order-id="setup" @cancel="setup = null" @saved="setupSaved" />
+  <view class="screen direction-b-screen operation-screen">
+    <SalesOrderSetup v-if="setup !== null" :order-id="setup" @cancel="setup = null; activeForm = nextStatus ? 'status' : ''" @saved="setupSaved" />
     <template v-else>
-    <view class="filters">
-      <input v-model="keyword" placeholder="输入销售订单号" confirm-type="search" @confirm="load(1)" />
-      <picker :range="businessOptions" :value="businessIndex" range-key="label" :disabled="busy" @change="setBusiness"><view>{{ businessOptions[businessIndex].label }} ▾</view></picker>
-      <picker :range="statusOptions" range-key="label" @change="setStatus"><view>{{ statusLabel(statusFilter) }} ▾</view></picker>
-      <button size="mini" :disabled="busy" @tap="load(1)">查询</button>
-      <button v-if="salesAccess" size="mini" :disabled="busy" @tap="setup = ''">新建销售订单</button>
-    </view>
-    <view v-if="error" class="error">{{ error }}</view>
-    <view v-if="!busy && !error && !items.length">暂无销售订单</view>
-    <view v-for="row in items" :key="row.id" class="card">
-      <view class="title">{{ row.orderNo }}</view>
-      <view>{{ businessLabel(row.businessType) }} · {{ statusLabel(row.status) }}</view>
-      <view>订单金额 {{ money(row.totalAmountCents) }}</view>
-      <button size="mini" :disabled="busy" @tap="toggle(row.id)">{{ detail?.id === row.id ? '收起详情' : '查看详情' }}</button>
-      <view v-if="detail?.id === row.id" class="detail">
-        <view>{{ saleModeLabel(detail.saleMode) }} · {{ detail.vehicleId ? '已关联车辆' : '未关联车辆' }}</view>
-        <view>实收 {{ money(detail.paidAmountCents) }} · 已退款 {{ money(detail.refundedAmountCents) }}</view>
-        <view class="filters">
-          <button v-if="detail.status === 'draft'" size="mini" :disabled="busy" @tap="choose('pending_payment')">转待支付</button>
-          <button v-if="['draft', 'pending_payment'].includes(detail.status) && detail.paidAmountCents === 0" size="mini" :disabled="busy" @tap="choose('cancelled')">取消订单</button>
-          <button v-if="detail.vehicleId && ['draft','pending_payment','paid'].includes(detail.status)" size="mini" :disabled="busy" @tap="reserve">锁定车辆</button>
-          <button v-if="detail.saleMode === 'preorder' && !detail.vehicleId && ['draft','pending_payment','paid'].includes(detail.status)" size="mini" :disabled="busy" @tap="setup = detail.id">关联预售实车</button>
+      <view class="card">
+        <input v-model="keyword" placeholder="输入销售订单号" confirm-type="search" @confirm="load(1)" />
+        <view class="operation-actions">
+          <picker :range="businessOptions" :value="businessIndex" range-key="label" :disabled="busy" @change="setBusiness"><view>{{ businessOptions[businessIndex].label }} ▾</view></picker>
+          <picker :range="statusOptions" range-key="label" @change="setStatus"><view>{{ statusLabel(statusFilter) }} ▾</view></picker>
+          <button class="action" size="mini" :class="{ 'action-primary': !detail || !activeForm }" :disabled="busy" @tap="load(1)">查询</button>
+          <button class="action" v-if="salesAccess" size="mini" :disabled="busy" @tap="setup = ''">新建销售订单</button>
         </view>
-        <view v-if="nextStatus" class="action">
-          <view>{{ nextStatus === 'cancelled' ? '取消订单' : '转待支付' }}</view>
-          <textarea v-model="reason" maxlength="300" placeholder="填写办理原因" />
-          <button size="mini" :disabled="busy" @tap="nextStatus = ''">返回</button>
-          <button size="mini" type="primary" :disabled="busy || !reason.trim()" @tap="saveStatus">确认办理</button>
-        </view>
-        <view v-if="reservation">车辆已锁定，有效期至 {{ formatTime(reservation.expiresAt) }}</view>
-        <SalesOrderReceipts :key="detail.id" :order="detail" @saved="receiptSaved" />
-        <SalesOrderFulfillment :order="detail" @saved="receiptSaved" />
       </view>
-    </view>
-    <button v-if="items.length < total" :disabled="busy" @tap="load(page + 1)">加载更多订单</button>
+      <view v-if="error" class="error">{{ error }}</view>
+      <view v-if="!busy && !error && !items.length" class="card support">暂无销售订单</view>
+      <view v-for="row in items" :key="row.id" class="card">
+        <view class="section-title">{{ row.orderNo }}</view>
+        <view class="operation-actions">
+          <text>{{ businessLabel(row.businessType) }}</text>
+          <text class="status-pill">{{ statusLabel(row.status) }}</text>
+        </view>
+        <view>订单金额 {{ money(row.totalAmountCents) }}</view>
+        <button class="action" size="mini" :disabled="busy" @tap="toggle(row.id)">{{ detail?.id === row.id ? '收起详情' : '查看详情' }}</button>
+        <view v-if="detail?.id === row.id" class="detail">
+          <view>{{ saleModeLabel(detail.saleMode) }} · {{ detail.vehicleId ? '已关联车辆' : '未关联车辆' }}</view>
+          <view>实收 {{ money(detail.paidAmountCents) }} · 已退款 {{ money(detail.refundedAmountCents) }}</view>
+          <view class="operation-actions">
+            <button class="action" v-if="detail.status === 'draft'" size="mini" :disabled="busy" @tap="choose('pending_payment')">转待支付</button>
+            <button class="action" v-if="['draft', 'pending_payment'].includes(detail.status) && detail.paidAmountCents === 0" size="mini" :disabled="busy" @tap="choose('cancelled')">取消订单</button>
+            <button class="action" v-if="detail.vehicleId && ['draft','pending_payment','paid'].includes(detail.status)" size="mini" :disabled="busy" @tap="reserve">锁定车辆</button>
+            <button class="action" v-if="detail.saleMode === 'preorder' && !detail.vehicleId && ['draft','pending_payment','paid'].includes(detail.status)" size="mini" :disabled="busy" @tap="setup = detail.id">关联预售实车</button>
+          </view>
+          <view v-if="nextStatus" class="status-form">
+            <view>{{ nextStatus === 'cancelled' ? '取消订单' : '转待支付' }}</view>
+            <textarea v-model="reason" maxlength="300" placeholder="填写办理原因" />
+            <view class="operation-actions">
+              <button class="action" size="mini" :disabled="busy" @tap="nextStatus = ''; clearPrimary('status')">返回</button>
+              <button class="action" size="mini" :class="{ 'action-primary': activeForm === 'status' }" :disabled="busy || !reason.trim()" @tap="saveStatus">确认办理</button>
+            </view>
+          </view>
+          <view v-if="reservation">车辆已锁定，有效期至 {{ formatTime(reservation.expiresAt) }}</view>
+          <SalesOrderReceipts :key="detail.id" :order="detail" :primary="activeForm === 'receipts'" @activate="activeForm = 'receipts'" @close="clearPrimary('receipts')" @saved="receiptSaved" />
+          <SalesOrderFulfillment :order="detail" :primary="activeForm === 'fulfillment'" @activate="activeForm = 'fulfillment'" @close="clearPrimary('fulfillment')" @saved="receiptSaved" />
+        </view>
+      </view>
+      <button class="action" v-if="items.length < total" :disabled="busy" @tap="load(page + 1)">加载更多订单</button>
     </template>
   </view>
 </template>
@@ -72,6 +79,7 @@ const busy = ref(false)
 const error = ref('')
 const detail = ref(null)
 const nextStatus = ref('')
+const activeForm = ref('')
 const reason = ref('')
 const reservation = ref(null)
 const setup = ref(null)
@@ -82,6 +90,7 @@ function receiptSaved(order) {
   detail.value = order
   items.value = items.value.map(row => row.id === order.id ? order : row)
   nextStatus.value = ''
+  activeForm.value = ''
 }
 
 function setupSaved(order) {
@@ -95,6 +104,7 @@ function setupSaved(order) {
   }
   detail.value = order
   nextStatus.value = ''
+  activeForm.value = ''
   reservation.value = null
   uni.showToast({ title: creating ? '销售订单已创建' : '交付车辆已关联', icon: 'success' })
   return run(() => readPage(1))
@@ -116,6 +126,7 @@ async function run(task) {
     if (!current()) return
     if ([401, 403].includes(cause.statusCode)) {
       salesAccess.value = false; setup.value = null; detail.value = null; items.value = []; total.value = 0
+      activeForm.value = ''
     }
     error.value = cause.message || '操作失败，请重试'
   } finally {
@@ -143,6 +154,7 @@ function load(nextPage) {
       items.value = []
       total.value = 0
       detail.value = null
+      activeForm.value = ''
       searched.value = keyword.value.trim()
     }
     await readPage(nextPage)
@@ -166,6 +178,7 @@ function toggle(id) {
     const previousId = detail.value?.id
     detail.value = null
     nextStatus.value = ''
+    activeForm.value = ''
     reservation.value = null
     if (id !== previousId) {
       const order = await request(`${base}/${encodeURIComponent(id)}`)
@@ -174,7 +187,12 @@ function toggle(id) {
   })
 }
 
+function clearPrimary(form) {
+  if (activeForm.value === form) activeForm.value = ''
+}
+
 function choose(value) {
+  activeForm.value = 'status'
   nextStatus.value = value
   reason.value = ''
 }
@@ -187,6 +205,7 @@ function saveStatus() {
     if (!current() || detail.value?.id !== id) return
     detail.value = order
     nextStatus.value = ''
+    activeForm.value = ''
     reservation.value = null
     uni.showToast({ title: '状态已更新', icon: 'success' })
     await readPage(1)
@@ -216,7 +235,7 @@ onShow(async () => {
     actorRevision++; busy.value = false
     salesAccess.value = false
     items.value = []; total.value = 0; page.value = 1; detail.value = null; setup.value = null
-    nextStatus.value = ''; reason.value = ''; reservation.value = null
+    nextStatus.value = ''; activeForm.value = ''; reason.value = ''; reservation.value = null
     searched.value = ''; keyword.value = ''; statusFilter.value = ''; businessIndex.value = 0
   }
   if (!requireSession() || !actor) return
@@ -228,7 +247,7 @@ onShow(async () => {
     if (version !== foregroundVersion || actor !== getSessionAccountId() || detail.value?.id !== id) return
     if (detail.value.updatedAt !== latest.updatedAt) {
       detail.value = null
-      nextStatus.value = ''; reason.value = ''; reservation.value = null
+      nextStatus.value = ''; activeForm.value = ''; reason.value = ''; reservation.value = null
       return load(1)
     }
     detail.value = latest
@@ -237,19 +256,21 @@ onShow(async () => {
     if (version !== foregroundVersion || actor !== getSessionAccountId() || detail.value?.id !== id) return
     salesAccess.value = false
     items.value = []; total.value = 0; detail.value = null; setup.value = null
-    reservation.value = null; nextStatus.value = ''; reason.value = ''
+    reservation.value = null; nextStatus.value = ''; activeForm.value = ''; reason.value = ''
     error.value = cause.message || '销售订单核验失败，请重新查询'
   }
 })
 </script>
 
+<style scoped src="../../styles/operations-direction-b.css"></style>
+
 <style scoped>
-.page { padding: 24rpx; }
-.filters { display: flex; flex-wrap: wrap; gap: 14rpx; align-items: center; }
-.filters input { flex: 1; min-width: 210rpx; padding: 12rpx; border: 1rpx solid #dce5df; }
-.card { margin: 20rpx 0; padding: 22rpx; border: 1rpx solid #dce5df; border-radius: 14rpx; line-height: 1.65; }
-.title { font-size: 32rpx; font-weight: 600; }
-.detail, .action { border-top: 1rpx solid #dce5df; margin-top: 12rpx; padding-top: 12rpx; }
-.action textarea { width: 100%; min-height: 110rpx; }
-.error { color: #9e2222; margin: 16rpx 0; }
+.detail,
+.status-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16rpx;
+  padding-top: 16rpx;
+  border-top: 1px solid var(--dd-line);
+}
 </style>

@@ -1,46 +1,68 @@
 <template>
   <section class="sales-page">
-    <header class="page-header"><div><h2>商城交易管理</h2><p>按新车、二手车、寄售管理销售交易；收付款及分润统一进入财务台账。</p></div><el-button :loading="loading||appointmentLoading||listingLoading||leadLoading||consignmentLoading" @click="refreshWorkspace">刷新</el-button></header>
+    <header class="page-header">
+      <div>
+        <h2>商城管理</h2>
+        <p>按新车、二手车、寄售管理销售交易；收付款及分润统一进入财务台账。</p>
+      </div>
+      <el-button :loading="loading||appointmentLoading||listingLoading||leadLoading||consignmentLoading" @click="refreshWorkspace">刷新</el-button>
+    </header>
     <el-alert title="当前已接入车辆销售交易登记和车源上架审核；配件库存、物流和维修服务仍未开放。" type="info" :closable="false" />
-    <el-tabs v-model="workspace">
+    <el-tabs v-model="workspace" class="sales-tabs">
       <el-tab-pane v-if="mallAuth.hasPermission('finance.view')" label="销售交易" name="orders" />
       <el-tab-pane v-if="mallAuth.hasPermission('mall.listings.view')" label="车源与上架" name="listings" />
       <el-tab-pane v-if="mallAuth.hasPermission('mall.consignments.view')" label="寄售委托" name="consignment" />
       <el-tab-pane v-if="mallAuth.hasPermission('mall.leads.manage')" label="线索与看车" name="leads" />
       <el-tab-pane v-if="mallAuth.hasPermission('mall.appointments.manage')" label="看车预约" name="appointments" />
     </el-tabs>
-    <template v-if="workspace==='appointments'">
-      <el-form inline><el-select v-model="appointmentStatus" clearable placeholder="预约状态"><el-option v-for="option in appointmentStatuses" :key="option.value" :label="option.label" :value="option.value"/></el-select><el-button :loading="appointmentLoading" @click="appointmentPage=1;loadAppointments()">查询 / 刷新</el-button></el-form>
-      <el-table :data="appointmentRows" v-loading="appointmentLoading"><el-table-column prop="id" label="预约编号"/><el-table-column label="状态"><template #default="{row}">{{ appointmentStatuses.find(option=>option.value===row.status)?.label||row.status }}</template></el-table-column><el-table-column prop="startsAt" label="开始时间"/><el-table-column prop="endsAt" label="结束时间"/><el-table-column label="接待操作" min-width="220"><template #default="{row}"><MallAppointmentActions :appointment="row" @changed="loadAppointments"/></template></el-table-column></el-table>
+    <section v-if="workspace==='appointments'" class="workspace-card" aria-label="看车预约">
+      <el-form inline class="workspace-toolbar"><el-select v-model="appointmentStatus" clearable placeholder="预约状态"><el-option v-for="option in appointmentStatuses" :key="option.value" :label="option.label" :value="option.value"/></el-select><el-button :loading="appointmentLoading" @click="appointmentPage=1;loadAppointments()">查询 / 刷新</el-button></el-form>
+      <el-table :data="appointmentRows" v-loading="appointmentLoading"><el-table-column prop="id" label="预约编号"/><el-table-column label="状态"><template #default="{row}">
+          <span class="status-pill" :data-status="row.status">{{ appointmentStatuses.find(option=>option.value===row.status)?.label||row.status }}</span>
+        </template></el-table-column><el-table-column prop="startsAt" label="开始时间"/><el-table-column prop="endsAt" label="结束时间"/><el-table-column label="接待操作" min-width="220"><template #default="{row}"><MallAppointmentActions :appointment="row" @changed="loadAppointments"/></template></el-table-column></el-table>
       <el-pagination v-model:current-page="appointmentPage" :page-size="20" :total="appointmentTotal" layout="prev,pager,next,total" @current-change="loadAppointments"/>
-    </template>
-    <template v-else-if="workspace==='listings'">
-      <el-form inline><el-select v-model="listingStatus" clearable placeholder="上架状态"><el-option v-for="item in listingStatusOptions" :key="item.value" :label="item.label" :value="item.value"/></el-select><el-select v-model="listingType" clearable placeholder="车源类型"><el-option label="新车现车" value="new_stock"/><el-option label="新车预售" value="new_preorder"/><el-option label="二手车" value="used"/></el-select><el-button type="primary" @click="loadListings">查询</el-button><el-button v-if="mallAuth.hasPermission('mall.listings.edit')" @click="listingVisible=true">新建车源</el-button></el-form>
+    </section>
+    <section v-else-if="workspace==='listings'" class="workspace-card" aria-label="车源与上架">
+      <el-form inline class="workspace-toolbar"><el-select v-model="listingStatus" clearable placeholder="上架状态"><el-option v-for="item in listingStatusOptions" :key="item.value" :label="item.label" :value="item.value"/></el-select><el-select v-model="listingType" clearable placeholder="车源类型"><el-option label="新车现车" value="new_stock"/><el-option label="新车预售" value="new_preorder"/><el-option label="二手车" value="used"/></el-select><el-button type="primary" @click="loadListings">查询</el-button><el-button v-if="mallAuth.hasPermission('mall.listings.edit')" type="primary" plain @click="listingVisible=true">新建车源</el-button></el-form>
       <el-table v-loading="listingLoading" :data="listings"><el-table-column prop="title" label="展示标题" min-width="220"/><el-table-column prop="listingType" label="类型" width="110"/><el-table-column prop="status" label="状态" width="120"/><el-table-column label="车辆关联" min-width="220"><template #default="{row}">{{ row.vehicleId || (row.brandModelProfileId ? '车型预售：'+row.brandModelProfileId : '未关联') }}</template></el-table-column><el-table-column label="操作" min-width="360"><template #default="{row}"><el-button v-if="['draft','off_shelf','published'].includes(row.status) && !row.pendingRevision && mallAuth.hasPermission('mall.listings.edit')" link @click="openRevision(row)">更新展示资料</el-button><el-button v-if="row.pendingRevision?.status==='pending_review' && mallAuth.hasPermission('mall.listings.review')" link @click="reviewRevision(row,'approved')">新版审核通过</el-button><el-button v-if="row.pendingRevision?.status==='pending_review' && mallAuth.hasPermission('mall.listings.review')" link @click="reviewRevision(row,'rejected')">驳回新版</el-button><el-button v-if="row.pendingRevision?.status==='approved' && mallAuth.hasPermission('mall.listings.publish')" link @click="publishRevision(row)">发布新版</el-button><el-button v-if="row.status==='draft' && mallAuth.hasPermission('mall.listings.edit')" link @click="listingStatusChange(row,'pending_review')">提交审核</el-button><el-button v-if="row.status==='off_shelf' && mallAuth.hasPermission('mall.listings.edit')" link @click="listingStatusChange(row,'pending_review')">重新审核</el-button><el-button v-if="row.status==='pending_review' && mallAuth.hasPermission('mall.listings.review')" link type="primary" @click="listingStatusChange(row,'approved')">审核通过</el-button><el-button v-if="row.status==='pending_review' && mallAuth.hasPermission('mall.listings.review')" link type="danger" @click="listingStatusChange(row,'draft')">驳回</el-button><el-button v-if="row.status==='approved' && mallAuth.hasPermission('mall.listings.publish')" link type="success" @click="listingStatusChange(row,'published')">上架</el-button><el-button v-if="row.status==='published' && mallAuth.hasPermission('mall.listings.publish')" link type="warning" @click="listingStatusChange(row,'off_shelf')">下架</el-button></template></el-table-column></el-table>
       <el-pagination v-model:current-page="listingPage" :page-size="20" :total="listingTotal" layout="prev,pager,next,total" @current-change="loadListings" />
-    </template>
-    <template v-else-if="workspace==='consignment'"><el-button :loading="consignmentLoading" @click="loadConsignments">刷新</el-button><el-table v-loading="consignmentLoading" :data="consignments"><el-table-column prop="id" label="委托编号"/><el-table-column prop="ownerAccountId" label="车主账号"/><el-table-column prop="vehicleId" label="车辆"/><el-table-column prop="status" label="状态"/><el-table-column label="结算状态"><template #default="{row}">{{ String(row.settlement?.status || '未申请') }}</template></el-table-column><el-table-column prop="createdAt" label="提交时间"/><el-table-column label="操作" min-width="520"><template #default="{row}"><el-button v-for="next in (mallAuth.hasPermission('mall.consignments.manage') ? nextMandateStatuses(row.status) : [])" :key="next.value" link @click="advanceMandate(row,next.value,next.label)">{{ next.label }}</el-button><el-button v-if="row.status==='sold' && mallAuth.hasPermission('mall.settlements.submit')" link type="primary" @click="submitSettlement(row)">申请结算</el-button><template v-if="row.status==='settlement_pending' && row.settlement?.status==='pending_review' && mallAuth.hasPermission('mall.settlements.review')">
+    </section>
+    <div v-else-if="workspace==='consignment'" class="workspace-stack">
+      <section class="workspace-card" aria-label="寄售委托">
+        <div class="workspace-toolbar"><el-button :loading="consignmentLoading" @click="loadConsignments">刷新</el-button></div>
+        <el-table v-loading="consignmentLoading" :data="consignments"><el-table-column prop="id" label="委托编号"/><el-table-column prop="ownerAccountId" label="车主账号"/><el-table-column prop="vehicleId" label="车辆"/><el-table-column prop="status" label="状态"/><el-table-column label="结算状态"><template #default="{row}">{{ String(row.settlement?.status || '未申请') }}</template></el-table-column><el-table-column prop="createdAt" label="提交时间"/><el-table-column label="操作" min-width="520"><template #default="{row}"><el-button v-for="next in (mallAuth.hasPermission('mall.consignments.manage') ? nextMandateStatuses(row.status) : [])" :key="next.value" link @click="advanceMandate(row,next.value,next.label)">{{ next.label }}</el-button><el-button v-if="row.status==='sold' && mallAuth.hasPermission('mall.settlements.submit')" link type="primary" @click="submitSettlement(row)">申请结算</el-button><template v-if="row.status==='settlement_pending' && row.settlement?.status==='pending_review' && mallAuth.hasPermission('mall.settlements.review')">
       <el-button link type="warning" @click="reviewSettlement(row, true)">复核通过</el-button>
       <el-button link type="danger" @click="reviewSettlement(row, false)">拒绝结算复核</el-button>
-    </template><MallConsignmentEvidence :mandate="row" @changed="loadConsignments" /></template></el-table-column></el-table><el-pagination v-model:current-page="consignmentPage" :page-size="20" :total="consignmentTotal" layout="prev,pager,next,total" @current-change="loadConsignments"/><el-divider/><h3>卖车申请转寄售</h3><el-table :data="sellApplications"><el-table-column prop="id" label="申请编号"/><el-table-column prop="vehicleId" label="车辆"/><el-table-column prop="storeId" label="意向门店"/><el-table-column prop="status" label="状态"/><el-table-column label="操作"><template #default="{row}"><el-button v-if="!row.consignmentMandate && row.status==='submitted' && mallAuth.hasPermission('mall.consignments.manage')" link type="primary" @click="createMandateFromApplication(row)">建立寄售委托</el-button></template></el-table-column></el-table><el-pagination v-model:current-page="applicationPage" :page-size="20" :total="applicationTotal" layout="prev,pager,next,total" @current-change="loadConsignments"/></template>
-    <template v-else-if="workspace==='leads'"><el-button :loading="leadLoading" @click="loadLeads">刷新</el-button><el-table v-loading="leadLoading" :data="leads"><el-table-column prop="accountId" label="客户账号"/><el-table-column prop="listingId" label="车源"/><el-table-column prop="status" label="线索状态"/><el-table-column prop="message" label="客户留言"/><el-table-column prop="createdAt" label="提交时间"/><el-table-column label="接待跟进"><template #default="{row}"><MallLeadActions v-if="mallAuth.hasPermission('mall.leads.manage')" :lead="row" @changed="loadLeads" /></template></el-table-column><el-table-column label="看车预约" min-width="260"><template #default="{row}">{{ appointments.filter(item=>item.leadId===row.id).map(item=>item.startsAt).join('、') || '暂无' }}</template></el-table-column></el-table></template>
-    <template v-else>
-    <el-tabs :model-value="query.businessType || 'all'" @update:model-value="selectBusiness">
-      <el-tab-pane label="全部交易" name="all" />
-      <el-tab-pane v-for="item in businessTypes" :key="item.value" :label="item.label" :name="item.value" />
-    </el-tabs>
-    <p v-if="query.businessType === 'consignment_sale'">寄售成交款、车主应付、平台佣金分别核算；本表金额为订单款，不代表平台收入或车主已到账。</p>
-    <el-form inline><el-select v-model="query.status" clearable placeholder="状态"><el-option v-for="item in statusOptions" :key="item.value" :label="item.label" :value="item.value"/></el-select><el-input v-model="query.keyword" clearable placeholder="订单号或资源编号"/><el-button type="primary" @click="search">查询</el-button><el-button @click="openCreate">新建订单</el-button></el-form>
-    <el-alert v-if="error" type="error" :title="error" :closable="false"/>
-    <el-table v-loading="loading" :data="rows"><el-table-column prop="orderNo" label="订单号" min-width="250"/><el-table-column label="业务线" width="110"><template #default="{row}">{{ labelOf(businessTypes,row.businessType) }}</template></el-table-column><el-table-column label="金额" width="120"><template #default="{row}">¥{{ (row.totalAmountCents/100).toFixed(2) }}</template></el-table-column><el-table-column label="已支付/已退款" width="150"><template #default="{row}">¥{{ (row.paidAmountCents/100).toFixed(2) }} / ¥{{ (row.refundedAmountCents/100).toFixed(2) }}</template></el-table-column><el-table-column label="状态" width="110"><template #default="{row}">{{ labelOf(statusOptions,row.status) }}</template></el-table-column><el-table-column label="操作" width="300"><template #default="{row}"><MallSalesFulfillmentActions :order="row" @changed="load"/>
-    <el-button v-if="row.status==='delivered'" link type="primary" :disabled="completingOrder" @click="completeOrder(row)">完成销售订单</el-button>
-    <el-button v-if="row.saleMode==='preorder' && !row.vehicleId && ['draft','pending_payment','paid'].includes(row.status)" link type="primary" @click="openVehicleLink(row)">关联交付车辆</el-button><el-button v-if="row.resourceId && ['draft','pending_payment','paid'].includes(row.status)" link type="primary" :disabled="!!reserving" @click="reserve(row)">锁定车辆</el-button><el-button v-if="row.status==='draft'" link @click="move(row,'pending_payment')">进入待支付</el-button><el-button v-if="['pending_payment','paid'].includes(row.status) && row.paidAmountCents<row.totalAmountCents" link type="primary" @click="recordPayment(row)">登记支付</el-button><el-button v-if="['pending_payment','paid','delivered','completed'].includes(row.status) && row.refundedAmountCents<row.paidAmountCents" link type="warning" @click="recordRefund(row)">登记退款</el-button><el-button v-if="['draft','pending_payment'].includes(row.status) && row.paidAmountCents===0" link type="danger" @click="move(row,'cancelled')">取消</el-button></template></el-table-column></el-table>
-    <el-pagination v-model:current-page="page" :page-size="20" :total="total" layout="prev,pager,next,total" @current-change="load" />
-    <el-dialog v-model="createVisible" title="新建销售交易订单" width="620px"><el-form label-width="110px"><el-form-item label="业务线"><el-select v-model="form.businessType"><el-option v-for="item in businessTypes" :key="item.value" :label="item.label" :value="item.value"/></el-select></el-form-item><el-form-item label="买方账号"><MallCustomerSelect v-model="form.buyerAccountId" /></el-form-item><el-form-item v-if="form.businessType==='new_vehicle_sale'" label="成交模式"><el-radio-group v-model="form.saleMode"><el-radio label="stock">现车</el-radio><el-radio label="preorder">车型预售</el-radio></el-radio-group></el-form-item><el-form-item v-if="isVehicleSale" label="车辆库"><VehicleLibrarySelect v-if="form.saleMode==='stock' || form.businessType!=='new_vehicle_sale'" v-model="form.resourceId" /><BrandModelSelect v-else v-model="form.brandModelProfileId" /></el-form-item><el-form-item label="分销渠道码"><el-input v-model="form.channelCode" placeholder="可选，使用已配置渠道码"/></el-form-item><el-form-item label="成交金额（元）"><el-input-number v-model="form.totalYuan" :min="0" :precision="2"/></el-form-item><el-form-item label="收费项名称"><el-input v-model="form.feeName"/></el-form-item><el-alert title="车型预售不创建虚构车辆；交付车辆确定后再关联真实 Vehicle。" type="info" :closable="false"/></el-form><template #footer><el-button @click="createVisible=false">取消</el-button><el-button type="primary" :loading="saving" @click="create">保存</el-button></template></el-dialog>
-    </template>
-    <el-dialog v-model="listingVisible" title="新建商城车源" width="620px"><el-form label-width="110px"><el-form-item label="车源类型"><el-select v-model="listingForm.listingType"><el-option label="新车现车" value="new_stock"/><el-option label="新车预售" value="new_preorder"/><el-option label="二手车" value="used"/></el-select></el-form-item><el-form-item label="展示标题"><el-input v-model="listingForm.title"/></el-form-item><el-form-item v-if="listingForm.listingType!=='new_preorder'" label="车辆库"><VehicleLibrarySelect v-model="listingForm.vehicleId" /></el-form-item><el-form-item v-else label="品牌车型"><BrandModelSelect v-model="listingForm.brandModelProfileId" /></el-form-item><el-form-item label="报价（元）"><el-input-number v-model="listingForm.quoteYuan" :min="0" :precision="2"/></el-form-item></el-form><template #footer><el-button @click="listingVisible=false">取消</el-button><el-button type="primary" @click="createListing">保存草稿</el-button></template></el-dialog>
+    </template><MallConsignmentEvidence :mandate="row" @changed="loadConsignments" /></template></el-table-column></el-table><el-pagination v-model:current-page="consignmentPage" :page-size="20" :total="consignmentTotal" layout="prev,pager,next,total" @current-change="loadConsignments"/>
+      </section>
+      <section class="workspace-card" aria-labelledby="mall-sell-applications">
+        <h3 id="mall-sell-applications">卖车申请转寄售</h3>
+        <el-table :data="sellApplications"><el-table-column prop="id" label="申请编号"/><el-table-column prop="vehicleId" label="车辆"/><el-table-column prop="storeId" label="意向门店"/><el-table-column prop="status" label="状态"/><el-table-column label="操作"><template #default="{row}"><el-button v-if="!row.consignmentMandate && row.status==='submitted' && mallAuth.hasPermission('mall.consignments.manage')" link type="primary" @click="createMandateFromApplication(row)">建立寄售委托</el-button></template></el-table-column></el-table><el-pagination v-model:current-page="applicationPage" :page-size="20" :total="applicationTotal" layout="prev,pager,next,total" @current-change="loadConsignments"/>
+      </section>
+    </div>
+    <section v-else-if="workspace==='leads'" class="workspace-card" aria-label="线索与看车">
+      <div class="workspace-toolbar"><el-button :loading="leadLoading" @click="loadLeads">刷新</el-button></div>
+      <el-table v-loading="leadLoading" :data="leads"><el-table-column prop="accountId" label="客户账号"/><el-table-column prop="listingId" label="车源"/><el-table-column prop="status" label="线索状态"/><el-table-column prop="message" label="客户留言"/><el-table-column prop="createdAt" label="提交时间"/><el-table-column label="接待跟进"><template #default="{row}"><MallLeadActions v-if="mallAuth.hasPermission('mall.leads.manage')" :lead="row" @changed="loadLeads" /></template></el-table-column><el-table-column label="看车预约" min-width="260"><template #default="{row}">{{ appointments.filter(item=>item.leadId===row.id).map(item=>item.startsAt).join('、') || '暂无' }}</template></el-table-column></el-table>
+    </section>
+    <section v-else class="workspace-card" aria-label="销售交易">
+      <el-tabs class="sales-tabs" :model-value="query.businessType || 'all'" @update:model-value="selectBusiness">
+        <el-tab-pane label="全部交易" name="all" />
+        <el-tab-pane v-for="item in businessTypes" :key="item.value" :label="item.label" :name="item.value" />
+      </el-tabs>
+      <p class="workspace-note" v-if="query.businessType === 'consignment_sale'">寄售成交款、车主应付、平台佣金分别核算；本表金额为订单款，不代表平台收入或车主已到账。</p>
+      <el-form inline class="workspace-toolbar"><el-select v-model="query.status" clearable placeholder="状态"><el-option v-for="item in statusOptions" :key="item.value" :label="item.label" :value="item.value"/></el-select><el-input v-model="query.keyword" clearable placeholder="订单号或资源编号"/><el-button type="primary" @click="search">查询</el-button><el-button type="primary" plain @click="openCreate">新建订单</el-button></el-form>
+      <el-alert v-if="error" type="error" :title="error" :closable="false"/>
+      <el-table v-loading="loading" :data="rows"><el-table-column prop="orderNo" label="订单号" min-width="250"/><el-table-column label="业务线" width="110"><template #default="{row}">{{ labelOf(businessTypes,row.businessType) }}</template></el-table-column><el-table-column label="金额" align="right" width="120"><template #default="{row}">¥{{ (row.totalAmountCents/100).toFixed(2) }}</template></el-table-column><el-table-column label="已支付/已退款" align="right" width="150"><template #default="{row}">¥{{ (row.paidAmountCents/100).toFixed(2) }} / ¥{{ (row.refundedAmountCents/100).toFixed(2) }}</template></el-table-column><el-table-column label="状态" width="110"><template #default="{row}">
+            <span class="status-pill" :data-status="row.status">{{ labelOf(statusOptions,row.status) }}</span>
+          </template></el-table-column><el-table-column label="操作" width="300"><template #default="{row}"><MallSalesFulfillmentActions :order="row" @changed="load"/>
+      <el-button v-if="row.status==='delivered'" link type="primary" :disabled="completingOrder" @click="completeOrder(row)">完成销售订单</el-button>
+      <el-button v-if="row.saleMode==='preorder' && !row.vehicleId && ['draft','pending_payment','paid'].includes(row.status)" link type="primary" @click="openVehicleLink(row)">关联交付车辆</el-button><el-button v-if="row.resourceId && ['draft','pending_payment','paid'].includes(row.status)" link type="primary" :disabled="!!reserving" @click="reserve(row)">锁定车辆</el-button><el-button v-if="row.status==='draft'" link @click="move(row,'pending_payment')">进入待支付</el-button><el-button v-if="['pending_payment','paid'].includes(row.status) && row.paidAmountCents<row.totalAmountCents" link type="primary" @click="recordPayment(row)">登记支付</el-button><el-button v-if="['pending_payment','paid','delivered','completed'].includes(row.status) && row.refundedAmountCents<row.paidAmountCents" link type="warning" @click="recordRefund(row)">登记退款</el-button><el-button v-if="['draft','pending_payment'].includes(row.status) && row.paidAmountCents===0" link type="danger" @click="move(row,'cancelled')">取消</el-button></template></el-table-column></el-table>
+      <el-pagination v-model:current-page="page" :page-size="20" :total="total" layout="prev,pager,next,total" @current-change="load" />
+      <el-dialog v-model="createVisible" title="新建销售交易订单" width="620px"><el-form label-position="top" class="editor-form"><el-form-item label="业务线"><el-select v-model="form.businessType"><el-option v-for="item in businessTypes" :key="item.value" :label="item.label" :value="item.value"/></el-select></el-form-item><el-form-item label="买方账号"><MallCustomerSelect v-model="form.buyerAccountId" /></el-form-item><el-form-item v-if="form.businessType==='new_vehicle_sale'" label="成交模式"><el-radio-group v-model="form.saleMode"><el-radio label="stock">现车</el-radio><el-radio label="preorder">车型预售</el-radio></el-radio-group></el-form-item><el-form-item v-if="isVehicleSale" label="车辆库"><VehicleLibrarySelect v-if="form.saleMode==='stock' || form.businessType!=='new_vehicle_sale'" v-model="form.resourceId" /><BrandModelSelect v-else v-model="form.brandModelProfileId" /></el-form-item><el-form-item label="分销渠道码"><el-input v-model="form.channelCode" placeholder="可选，使用已配置渠道码"/></el-form-item><el-form-item label="成交金额（元）"><el-input-number v-model="form.totalYuan" :min="0" :precision="2"/></el-form-item><el-form-item label="收费项名称"><el-input v-model="form.feeName"/></el-form-item><el-alert title="车型预售不创建虚构车辆；交付车辆确定后再关联真实车辆。" type="info" :closable="false"/></el-form><template #footer><el-button @click="createVisible=false">取消</el-button><el-button type="primary" :loading="saving" @click="create">保存</el-button></template></el-dialog>
+    </section>
+    <el-dialog v-model="listingVisible" title="新建商城车源" width="620px"><el-form label-position="top" class="editor-form"><el-form-item label="车源类型"><el-select v-model="listingForm.listingType"><el-option label="新车现车" value="new_stock"/><el-option label="新车预售" value="new_preorder"/><el-option label="二手车" value="used"/></el-select></el-form-item><el-form-item label="展示标题"><el-input v-model="listingForm.title"/></el-form-item><el-form-item v-if="listingForm.listingType!=='new_preorder'" label="车辆库"><VehicleLibrarySelect v-model="listingForm.vehicleId" /></el-form-item><el-form-item v-else label="品牌车型"><BrandModelSelect v-model="listingForm.brandModelProfileId" /></el-form-item><el-form-item label="报价（元）"><el-input-number v-model="listingForm.quoteYuan" :min="0" :precision="2"/></el-form-item></el-form><template #footer><el-button @click="listingVisible=false">取消</el-button><el-button type="primary" @click="createListing">保存草稿</el-button></template></el-dialog>
     <el-dialog v-model="revisionVisible" title="更新展示资料" width="620px">
-      <el-form label-width="110px">
+      <el-form label-position="top" class="editor-form">
         <el-form-item label="展示标题"><el-input v-model="revisionForm.title" maxlength="120" /></el-form-item>
         <el-form-item label="车源描述"><el-input v-model="revisionForm.description" type="textarea" /></el-form-item>
         <el-form-item label="报价（元）"><el-input-number v-model="revisionForm.quoteYuan" :min="0.01" :precision="2" /></el-form-item>
@@ -51,7 +73,7 @@
       <template #footer><el-button @click="revisionVisible=false">返回</el-button><el-button type="primary" :loading="revisionSaving" @click="saveRevision">提交新版</el-button></template>
     </el-dialog>
     <el-dialog v-model="vehicleLinkVisible" title="关联预售交付车辆" width="620px">
-      <el-form label-width="110px">
+      <el-form label-position="top" class="editor-form">
         <el-form-item label="销售订单">{{ vehicleLinkOrder?.orderNo }}</el-form-item>
         <el-form-item label="交付车辆"><VehicleLibrarySelect v-model="vehicleLinkForm.vehicleId" /></el-form-item>
         <el-form-item label="核对说明"><el-input v-model="vehicleLinkForm.reason" type="textarea" maxlength="300" placeholder="请填写车辆身份、车型及交付资料核对结果" /></el-form-item>
@@ -215,4 +237,143 @@ watch(() => route.query.businessType, value => {
 }, {immediate:true})
 function refreshWorkspace(){if(workspace.value==='appointments')void loadAppointments();else if(workspace.value==='listings')void loadListings();else if(workspace.value==='leads')void loadLeads();else if(workspace.value==='consignment')void loadConsignments();else void load()}
 </script>
-<style scoped>.sales-page{display:grid;gap:18px;padding:24px}.page-header{display:flex;justify-content:space-between;align-items:flex-start}.page-header h2,.page-header p{margin:0}.page-header p{margin-top:8px;color:var(--dd-muted)}.el-form{gap:10px}.el-select{width:180px}.el-input{width:240px}</style>
+<style scoped>
+.sales-page {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  color: var(--dd-ink);
+  background: var(--dd-bg);
+}
+
+.page-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.page-header h2 {
+  margin: 0;
+  font-size: var(--dd-pc-title);
+  line-height: 1.25;
+}
+
+.page-header p,
+.workspace-note {
+  margin: 0;
+  color: var(--dd-text-secondary);
+}
+
+.page-header p {
+  margin-top: 8px;
+}
+
+.sales-tabs :deep(.el-tabs__header) {
+  margin-bottom: 0;
+}
+
+.sales-tabs :deep(.el-tabs__item.is-active),
+.sales-tabs :deep(.el-tabs__item:hover) {
+  color: var(--dd-nav);
+}
+
+.workspace-stack,
+.workspace-card {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.workspace-card {
+  padding: 16px;
+  border: 1px solid var(--dd-line);
+  border-radius: var(--dd-radius);
+  background: var(--dd-surface);
+}
+
+.workspace-card h3 {
+  margin: 0;
+  font-size: var(--dd-pc-section);
+}
+
+.workspace-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.workspace-toolbar .el-button + .el-button {
+  margin-left: 0;
+}
+
+.workspace-toolbar .el-select {
+  width: 180px;
+  max-width: 100%;
+}
+
+.workspace-toolbar .el-input {
+  width: 240px;
+  max-width: 100%;
+}
+
+.workspace-card :deep(.el-table) {
+  --el-table-border-color: var(--dd-line);
+  --el-table-header-bg-color: var(--dd-line-soft);
+  --el-table-header-text-color: var(--dd-text-secondary);
+  --el-table-row-hover-bg-color: var(--dd-teal-50);
+  width: 100%;
+  font-size: var(--dd-pc-body);
+}
+
+.workspace-card :deep(.el-table th.el-table__cell) {
+  font-size: var(--dd-pc-support);
+}
+
+.workspace-card :deep(.el-button.is-link:not(.el-button--warning, .el-button--danger)) {
+  --el-button-text-color: var(--dd-nav);
+  --el-button-hover-text-color: var(--dd-link);
+}
+
+.status-pill {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: var(--dd-radius-sm);
+  background: var(--dd-line-soft);
+  color: var(--dd-text-secondary);
+  font-size: var(--dd-pc-support);
+}
+
+.status-pill[data-status="pending_payment"],
+.status-pill[data-status="requested"] {
+  background: var(--dd-warning-soft);
+  color: var(--dd-warning);
+}
+
+.status-pill[data-status="paid"],
+.status-pill[data-status="completed"] {
+  background: var(--dd-success-soft);
+  color: var(--dd-success);
+}
+
+.status-pill[data-status="delivered"],
+.status-pill[data-status="confirmed"] {
+  background: var(--dd-teal-100);
+  color: var(--dd-nav);
+}
+
+.workspace-card .el-pagination {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  height: auto;
+  row-gap: 8px;
+}
+
+.editor-form .el-select,
+.editor-form .el-input {
+  width: 100%;
+}
+</style>

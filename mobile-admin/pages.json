@@ -200,18 +200,18 @@
       "style": { "navigationBarTitleText": "自有车托管核验", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" }
     },
     {
-      "path": "pages/mall/leads", "style": { "navigationBarTitleText": "商城销售线索" }
+      "path": "pages/mall/leads", "style": { "navigationBarTitleText": "商城销售线索", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" }
     }, {
-      "path": "pages/mall/appointments", "style": { "navigationBarTitleText": "商城预约管理" }
+      "path": "pages/mall/appointments", "style": { "navigationBarTitleText": "商城预约管理", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" }
     }, {
-      "path": "pages/mall/listings", "style": { "navigationBarTitleText": "商城车源管理" }
+      "path": "pages/mall/listings", "style": { "navigationBarTitleText": "商城车源管理", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" }
     }, {
-      "path": "pages/mall/consignments", "style": { "navigationBarTitleText": "商城寄售与结算" }
+      "path": "pages/mall/consignments", "style": { "navigationBarTitleText": "商城寄售与结算", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" }
     }, {
-      "path": "pages/mall/sales", "style": { "navigationBarTitleText": "商城销售交易" }
+      "path": "pages/mall/sales", "style": { "navigationBarTitleText": "商城销售交易", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" }
     }, {
       "path": "pages/mall/onsite",
-      "style": { "navigationBarTitleText": "商城现场任务" }
+      "style": { "navigationBarTitleText": "商城现场任务", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" }
     },
     {
       "path": "pages/service-work-orders/manage",
