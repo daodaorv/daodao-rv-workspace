@@ -93,8 +93,8 @@
       "path": "pages/reception/channels",
       "style": { "navigationBarTitleText": "接待渠道设置", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" }
     },
-    { "path": "pages/orders/aftersale-ledger", "style": { "navigationBarTitleText": "售后费用与应付" } },
-    { "path": "pages/orders/aftersale-export", "style": { "navigationBarTitleText": "售后费用对账" } },
+    { "path": "pages/orders/aftersale-ledger", "style": { "navigationBarTitleText": "售后费用与应付", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" } },
+    { "path": "pages/orders/aftersale-export", "style": { "navigationBarTitleText": "售后费用对账", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" } },
     {
       "path": "pages/orders/aftersale",
       "style": {

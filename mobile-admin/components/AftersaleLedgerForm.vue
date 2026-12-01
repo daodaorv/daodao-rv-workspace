@@ -1,53 +1,53 @@
 <template>
-  <view>
-    <view>{{ titles[mode] }} · {{ row.settlementNo || row.expenseNo || row.reportNo }}</view>
+  <view class="direction-b-screen aftersale-fee-grid">
+    <view class="aftersale-fee-title">{{ titles[mode] }} · {{ row.settlementNo || row.expenseNo || row.reportNo }}</view>
     <template v-if="mode === 'expense'">
-      <picker :range="expenseTypes" range-key="label" @change="index = Number($event.detail.value)"
+      <picker class="aftersale-fee-field aftersale-fee-picker" :range="expenseTypes" range-key="label" @change="index = Number($event.detail.value)"
         ><view>费用类型：{{ expenseTypes[index].label }}</view></picker
       >
-      <input v-model.trim="vendor" placeholder="供应商名称" maxlength="120" /><input
+      <input class="aftersale-fee-field" v-model.trim="vendor" placeholder="供应商名称" maxlength="120" /><input class="aftersale-fee-field"
         v-model.trim="invoice"
         placeholder="发票号码（选填）"
         maxlength="120"
       />
     </template>
     <template v-if="['expense', 'settlement', 'payment'].includes(mode)">
-      <input
+      <input class="aftersale-fee-field"
         v-model="amount"
         type="digit"
         :placeholder="mode === 'payment' ? '已付金额（元）' : '金额（元）'"
       />
-      <input v-if="mode !== 'payment'" v-model="tax" type="digit" placeholder="税额（元）" />
+      <input class="aftersale-fee-field" v-if="mode !== 'payment'" v-model="tax" type="digit" placeholder="税额（元）" />
     </template>
     <template v-if="mode === 'settlement'">
-      <input v-model.trim="payee" placeholder="收款户名（选填）" /><input
+      <input class="aftersale-fee-field" v-model.trim="payee" placeholder="收款户名（选填）" /><input class="aftersale-fee-field"
         v-model.trim="bank"
         placeholder="开户银行（选填）"
-      /><input v-model.trim="accountNo" placeholder="收款账号（选填）" />
-      <picker mode="date" :value="date" @change="date = $event.detail.value"
+      /><input class="aftersale-fee-field" v-model.trim="accountNo" placeholder="收款账号（选填）" />
+      <picker class="aftersale-fee-field aftersale-fee-picker" mode="date" :value="date" @change="date = $event.detail.value"
         ><view>计划付款日期：{{ date || '选填' }}</view></picker
       >
     </template>
     <template v-if="mode === 'payment'">
-      <input v-model.trim="method" placeholder="实际付款方式" /><input
+      <input class="aftersale-fee-field" v-model.trim="method" placeholder="实际付款方式" /><input class="aftersale-fee-field"
         v-model.trim="reference"
         placeholder="实际付款流水号"
       />
     </template>
-    <picker
+    <picker class="aftersale-fee-field aftersale-fee-picker"
       v-if="mode === 'review' || mode === 'tax'"
       :range="options"
       range-key="label"
       @change="index = Number($event.detail.value)"
       ><view>{{ options[index].label }} ▾</view></picker
     >
-    <button v-if="['invoice', 'tax', 'payment'].includes(mode)" size="mini" :disabled="busy" @tap="pick">
+    <button class="action aftersale-fee-secondary aftersale-fee-file" v-if="['invoice', 'tax', 'payment'].includes(mode)" size="mini" :disabled="busy" @tap="pick">
       {{ file ? file.name : mode === 'payment' ? '选择付款凭证' : '选择 PDF 凭证' }}
     </button>
-    <textarea v-if="mode !== 'invoice'" v-model.trim="remark" placeholder="办理说明" maxlength="300" />
+    <textarea class="aftersale-fee-field" v-if="mode !== 'invoice'" v-model.trim="remark" placeholder="办理说明" maxlength="300" />
     <view v-if="error" class="error">{{ error }}</view>
-    <button size="mini" :disabled="busy" @tap="emit('close')">返回</button
-    ><button size="mini" :disabled="busy" @tap="save">{{ titles[mode] }}</button>
+    <button class="action aftersale-fee-secondary" size="mini" :disabled="busy" @tap="emit('close')">返回</button
+    ><button class="action" :class="mode === 'cancel' ? 'aftersale-fee-danger' : 'action-primary'" size="mini" :disabled="busy" @tap="save">{{ titles[mode] }}</button>
   </view>
 </template>
 <script setup>
@@ -222,3 +222,5 @@ async function save() {
   }
 }
 </script>
+
+<style scoped src="../styles/aftersale-ledger-direction-b.css"></style>
