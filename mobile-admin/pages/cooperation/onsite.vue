@@ -1,20 +1,20 @@
 <template>
-  <view class="screen">
-    <button size="mini" :disabled="busy" @tap="list(1)">刷新服务单</button>
+  <view class="screen direction-b-screen service-order-screen">
+    <button class="action service-order-secondary" size="mini" :disabled="busy" @tap="list(1)">刷新服务单</button>
     <view v-if="error" class="error">{{ error }}</view>
     <view v-if="loaded && !items.length && !error">暂无指派给我的合作服务</view>
     <view v-for="item in items" :key="item.id" class="card">
-      <view>{{ item.serviceNo }} · {{ item.licensePlate }}</view>
+      <view class="service-order-title">{{ item.serviceNo }} · {{ item.licensePlate }}</view>
       <view>{{ item.vehicleName }} · {{ statuses[item.status] || '状态待核查' }}</view>
       <view v-if="item.parking">实际入场：{{ time(item.parking.enteredAt) }}</view>
       <view v-if="item.parking?.exitedAt">实际离场：{{ time(item.parking.exitedAt) }}</view>
-      <button v-if="nextAction(item)" :disabled="busy" @tap="submit(item)">{{ actions[nextAction(item)] }}</button>
-      <view v-for="task in item.tasks" :key="task.id">
+      <button v-if="nextAction(item)" class="action action-primary" :disabled="busy" @tap="submit(item)">{{ actions[nextAction(item)] }}</button>
+      <view v-for="task in item.tasks" :key="task.id" class="service-order-detail">
         <view>{{ taskNames[task.action] }} · {{ statuses[task.acceptanceStatus || task.status] || '状态待核查' }}</view>
-        <VehicleAcceptanceDraft :key="actor + task.id" :task-id="task.id" @refreshed="refreshItem(item.id)" />
+        <VehicleAcceptanceDraft :key="actor + task.id" :task-id="task.id" direction-b-handoff @refreshed="refreshItem(item.id)" />
       </view>
     </view>
-    <button v-if="hasMore" :disabled="busy" @tap="list(page + 1)">加载更多</button>
+    <button v-if="hasMore" class="action service-order-secondary" :disabled="busy" @tap="list(page + 1)">加载更多</button>
   </view>
 </template>
 
@@ -161,3 +161,5 @@ onShow(() => {
 })
 onUnload(() => { revision++ })
 </script>
+
+<style scoped src="../../styles/service-work-orders-direction-b.css"></style>

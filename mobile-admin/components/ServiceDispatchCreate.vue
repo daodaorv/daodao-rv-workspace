@@ -1,7 +1,7 @@
 <template>
-  <view class="card">
+  <view class="card direction-b-screen service-order-screen">
     <picker :range="types" range-key="name" :value="typeIndex" @change="changeType"
-      ><view>服务项目：{{ types[typeIndex].name }}</view></picker
+      ><view class="service-order-field service-order-picker">服务项目：{{ types[typeIndex].name }}</view></picker
     >
     <ServiceDispatchChoice kind="store" label="门店" prompt="请选择工单门店" @select="chooseStore" />
     <template v-if="store">
@@ -13,10 +13,10 @@
         :store-id="store.id"
         @select="(row) => (vehicle = row)"
       />
-      <button v-if="vehicle" size="mini" @tap="clearVehicle">清除关联车辆</button>
+      <button v-if="vehicle" class="action service-order-secondary" size="mini" @tap="clearVehicle">清除关联车辆</button>
       <template v-if="serviceCode === 'cleaning'">
         <picker :range="availablePackages" range-key="label" @change="choosePackage"
-          ><view>{{ selectedPackage?.label || '请选择固定整备套餐' }}</view></picker
+          ><view class="service-order-field service-order-picker">{{ selectedPackage?.label || '请选择固定整备套餐' }}</view></picker
         >
         <view v-if="!availablePackages.length">当前门店暂无可选整备套餐</view>
         <view v-for="item in selectedPackage?.items || []" :key="item.code"
@@ -33,21 +33,22 @@
         @select="(row) => (executor = row)"
       />
     </template>
-    <input v-model="sourceNo" maxlength="120" placeholder="关联单号（必填）" />
-    <textarea v-model="manualReason" maxlength="500" placeholder="人工补录原因（必填）" />
-    <textarea v-model="requirement" maxlength="2000" placeholder="作业要求" />
+    <input class="service-order-field" v-model="sourceNo" maxlength="120" placeholder="关联单号（必填）" />
+    <textarea class="service-order-field" v-model="manualReason" maxlength="500" placeholder="人工补录原因（必填）" />
+    <textarea class="service-order-field" v-model="requirement" maxlength="2000" placeholder="作业要求" />
     <view v-for="fee in fees" :key="fee.code">
       <view>{{ fee.name }}（元）</view
       ><input
+        class="service-order-field"
         v-model="fee.amount"
         type="digit"
         :disabled="fee.code === 'executor_fee' && serviceCode === 'cleaning'"
       />
-      <view><switch :checked="fee.excluded" @change="fee.excluded = $event.detail.value" />不参与分润</view>
+      <view class="service-order-switch"><switch :checked="fee.excluded" @change="fee.excluded = $event.detail.value" />不参与分润</view>
     </view>
-    <view>发布金额：{{ displayedTotal }} 元</view>
+    <view class="service-order-title">发布金额：{{ displayedTotal }} 元</view>
     <view v-if="error" class="error">{{ error }}</view>
-    <button :disabled="busy" @tap="submit">确认发布</button>
+    <button class="action action-primary" :disabled="busy" @tap="submit">确认发布</button>
   </view>
 </template>
 <script setup>
@@ -190,3 +191,5 @@ async function submit() {
   }
 }
 </script>
+
+<style scoped src="../styles/service-work-orders-direction-b.css"></style>

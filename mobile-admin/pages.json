@@ -183,7 +183,7 @@
     { "path": "pages/enterprise-orders/platform", "style": { "navigationBarTitleText": "企业主订单", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" } },
     {
       "path": "pages/cooperation/onsite",
-      "style": { "navigationBarTitleText": "合作车辆现场服务" }
+      "style": { "navigationBarTitleText": "合作车辆现场服务", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" }
     },
     {
       "path": "pages/hosting/static-parking",
@@ -217,11 +217,11 @@
     },
     {
       "path": "pages/service-work-orders/manage",
-      "style": { "navigationBarTitleText": "服务工单调度" }
+      "style": { "navigationBarTitleText": "服务工单调度", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" }
     },
     {
       "path": "pages/service-work-orders/index",
-      "style": { "navigationBarTitleText": "整备维修工单" }
+      "style": { "navigationBarTitleText": "整备维修工单", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" }
     },
     {
       "path": "pages/finance/refunds",

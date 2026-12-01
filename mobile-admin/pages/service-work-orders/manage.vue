@@ -1,7 +1,8 @@
 <template>
-  <view class="page">
-    <view class="card">
+  <view class="page screen direction-b-screen service-order-screen">
+    <view class="card service-order-toolbar">
       <input
+        class="service-order-field"
         v-model="keyword"
         maxlength="120"
         placeholder="工单号或关联单号"
@@ -9,37 +10,38 @@
         @confirm="search"
       />
       <picker :range="statuses" range-key="label" :value="statusIndex" @change="changeStatus"
-        ><view>状态：{{ statuses[statusIndex].label }}</view></picker
+        ><view class="service-order-field service-order-picker">状态：{{ statuses[statusIndex].label }}</view></picker
       >
-      <button size="mini" :disabled="busy" @tap="search">查询工单</button>
-      <button size="mini" :disabled="busy" @tap="toggleCreate">
+      <button class="action service-order-secondary" size="mini" :disabled="busy" @tap="search">查询工单</button>
+      <button class="action" :class="creating || showPackages ? 'service-order-secondary' : 'action-primary'" size="mini" :disabled="busy" @tap="toggleCreate">
         {{ creating ? '收起发布表单' : '发布工单' }}
       </button>
-      <button size="mini" :disabled="busy" @tap="togglePackages">
+      <button class="action service-order-secondary" size="mini" :disabled="busy" @tap="togglePackages">
         {{ showPackages ? '收起套餐' : '固定整备套餐' }}
       </button>
       <ServiceCleaningPackages
+        class="service-order-toolbar-panel"
         v-if="showPackages"
         :can-manage="identity?.isPlatform && identity.permissions.includes('fulfillment.dispatch')"
       />
-      <ServiceDispatchCreate v-if="creating" @saved="created" />
+      <ServiceDispatchCreate class="service-order-toolbar-panel" v-if="creating" @saved="created" />
     </view>
     <view v-if="error" class="error">{{ error }}</view>
     <view v-if="!busy && !error && !rows.length">暂无符合条件的工单</view>
     <view v-for="row in rows" :key="row.id" class="card">
-      <view>{{ row.workOrderNo }} · {{ typeNames[row.serviceCode || row.serviceType] || '服务工单' }}</view>
+      <view class="service-order-title">{{ row.workOrderNo }} · {{ typeNames[row.serviceCode || row.serviceType] || '服务工单' }}</view>
       <view>{{ statusName(row.status) }} · 发布金额 ¥{{ yuan(row.publishedAmountCents) }}</view>
       <view v-if="row.sourceNo">关联单号：{{ row.sourceNo }}</view>
-      <button size="mini" :disabled="busy" @tap="open(row)">
+      <button class="action service-order-secondary" size="mini" :disabled="busy" @tap="open(row)">
         {{ detail?.id === row.id ? '收起详情' : '查看与办理' }}
       </button>
-      <view v-if="detail?.id === row.id">
+      <view v-if="detail?.id === row.id" class="service-order-detail">
         <view
           >执行费 ¥{{ yuan(detail.executorAmountCents) }} · 平台服务费 ¥{{ yuan(detail.platformFeeCents) }} ·
           材料费 ¥{{ yuan(detail.materialAmountCents) }}</view
         >
         <view v-if="detail.requirementSnapshot?.copy">工作要求：{{ detail.requirementSnapshot.copy }}</view>
-        <view v-if="detail.requirementSnapshot?.lastReworkNote"
+        <view v-if="detail.requirementSnapshot?.lastReworkNote" class="service-order-warning"
           >整改要求：{{ detail.requirementSnapshot.lastReworkNote }}</view
         >
         <view v-if="detail.requirementSnapshot?.cancelNote"
@@ -58,6 +60,7 @@
         <button
           v-for="(id, index) in detail.evidence || []"
           :key="id"
+          class="action service-order-secondary"
           size="mini"
           :disabled="busy"
           @tap="preview(id)"
@@ -65,7 +68,7 @@
           查看凭证 {{ index + 1 }}
         </button>
         <template v-if="['draft', 'published', 'returned_for_rework'].includes(detail.status)">
-          <button size="mini" :disabled="busy" @tap="chooseExecutor">选择执行主体</button>
+          <button class="action service-order-secondary" size="mini" :disabled="busy" @tap="chooseExecutor">选择执行主体</button>
           <ServiceDispatchChoice
             v-if="assigning"
             kind="executor"
@@ -77,20 +80,20 @@
           />
         </template>
         <template v-if="!['completed', 'cancelled'].includes(detail.status)">
-          <textarea v-model="note" maxlength="500" placeholder="填写验收意见、整改要求或取消原因" />
+          <textarea class="service-order-field" v-model="note" maxlength="500" placeholder="填写验收意见、整改要求或取消原因" />
           <template v-if="detail.status === 'pending_acceptance'">
-            <button size="mini" :disabled="busy" @tap="decide('approve')">验收通过</button>
-            <button size="mini" :disabled="busy || note.trim().length < 2" @tap="decide('return')">
+            <button class="action action-primary" size="mini" :disabled="busy" @tap="decide('approve')">验收通过</button>
+            <button class="action service-order-secondary" size="mini" :disabled="busy || note.trim().length < 2" @tap="decide('return')">
               退回整改
             </button>
           </template>
-          <button size="mini" :disabled="busy || note.trim().length < 2" @tap="decide('cancel')">
+          <button class="action service-order-danger" size="mini" :disabled="busy || note.trim().length < 2" @tap="decide('cancel')">
             取消工单
           </button>
         </template>
       </view>
     </view>
-    <button v-if="rows.length < total" :disabled="busy" @tap="loadNext">加载更多</button>
+    <button v-if="rows.length < total" class="action service-order-secondary" :disabled="busy" @tap="loadNext">加载更多</button>
   </view>
 </template>
 
@@ -273,3 +276,5 @@ onShow(() => {
 })
 onUnload(reset)
 </script>
+
+<style scoped src="../../styles/service-work-orders-direction-b.css"></style>
