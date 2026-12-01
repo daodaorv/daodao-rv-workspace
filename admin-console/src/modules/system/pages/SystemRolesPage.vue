@@ -129,16 +129,40 @@ onMounted(loadRoles)
 
 .eyebrow {
   margin: 0 0 6px;
-  color: rgba(22, 33, 47, 0.56);
-  font-size: 12px;
+  color: var(--dd-nav);
+  font-size: var(--dd-pc-support);
 }
 
 .toolbar h2 {
   margin: 0;
+  font-size: var(--dd-pc-title);
+  line-height: var(--dd-leading-title);
+}
+
+.drawer-form > strong {
+  color: var(--dd-nav);
+  font-size: var(--dd-pc-section);
 }
 
 .permission-catalog {
+  padding: 12px;
+  border: 1px solid var(--dd-line);
+  border-radius: var(--dd-radius);
+  background: var(--dd-teal-50);
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
   gap: 8px;
+}
+.page > :deep(.el-table) {
+  width: 100%;
+  min-width: 0;
+  border-radius: var(--dd-radius-lg);
+  --el-table-header-bg-color: var(--dd-line-soft);
+  --el-table-header-text-color: var(--dd-text-secondary);
+  --el-table-border-color: var(--dd-line);
+  --el-table-text-color: var(--dd-ink);
+}
+
+.page > :deep(.el-table th) {
+  font-size: var(--dd-pc-support);
 }
 </style>

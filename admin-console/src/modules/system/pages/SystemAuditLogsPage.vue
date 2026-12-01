@@ -163,32 +163,53 @@ onMounted(loadLogs)
 
 .toolbar__actions {
   display: grid;
-  grid-template-columns: 140px 220px 180px 120px auto auto;
+  grid-template-columns: 140px minmax(140px, 220px) 180px 120px auto auto;
   gap: 10px;
 }
 
 .eyebrow {
   margin: 0 0 6px;
-  color: rgba(22, 33, 47, 0.56);
-  font-size: 12px;
+  color: var(--dd-nav);
+  font-size: var(--dd-pc-support);
 }
 
 .toolbar h2 {
   margin: 0;
+  font-size: var(--dd-pc-title);
+  line-height: var(--dd-leading-title);
 }
 
 .detail-json {
+  margin: 0;
+  padding: 16px;
+  border: 1px solid var(--dd-line);
+  border-radius: var(--dd-radius);
+  background: var(--dd-bg);
+  color: var(--dd-ink);
   white-space: pre-wrap;
   word-break: break-word;
 }
 
-@media (max-width: 920px) {
+@media (max-width: 1100px) {
   .toolbar {
     grid-template-columns: 1fr;
   }
 
   .toolbar__actions {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
   }
+}
+.page > :deep(.el-table) {
+  width: 100%;
+  min-width: 0;
+  border-radius: var(--dd-radius-lg);
+  --el-table-header-bg-color: var(--dd-line-soft);
+  --el-table-header-text-color: var(--dd-text-secondary);
+  --el-table-border-color: var(--dd-line);
+  --el-table-text-color: var(--dd-ink);
+}
+
+.page > :deep(.el-table th) {
+  font-size: var(--dd-pc-support);
 }
 </style>

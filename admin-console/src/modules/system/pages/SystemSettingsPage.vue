@@ -38,6 +38,7 @@
           <el-popconfirm
             title="只清除带测试标记的数据，确认继续？"
             confirm-button-text="确认清除"
+            confirm-button-type="danger"
             cancel-button-text="取消"
             @confirm="runTestDataAction('clear')"
           >
@@ -851,20 +852,36 @@ onMounted(loadSettings)
 
 .toolbar h2 {
   margin: 0;
+  font-size: var(--dd-pc-title);
+  line-height: var(--dd-leading-title);
 }
 
 .eyebrow {
   margin: 0 0 6px;
-  color: rgba(22, 33, 47, 0.56);
-  font-size: 12px;
+  color: var(--dd-nav);
+  font-size: var(--dd-pc-support);
 }
 
-.settings-tabs {
+.settings-tabs,
+.test-data-panel {
   min-width: 0;
-  background: #fff;
-  border: 1px solid var(--dd-line);
-  border-radius: 12px;
   padding: 16px;
+  border: 1px solid var(--dd-line);
+  border-radius: var(--dd-radius-lg);
+  background: var(--dd-surface);
+  box-shadow: var(--dd-shadow-card);
+}
+
+.settings-tabs :deep(.el-tabs__header) {
+  --el-color-primary: var(--dd-nav);
+}
+
+.settings-tabs :deep(.el-tabs__nav-wrap::after) {
+  background: var(--dd-line);
+}
+
+.settings-card :deep(.el-switch) {
+  --el-switch-on-color: var(--dd-nav);
 }
 
 .settings-card__header {
@@ -876,15 +893,17 @@ onMounted(loadSettings)
 
 .settings-card__header h3 {
   margin: 0 0 6px;
+  color: var(--dd-nav);
+  font-size: var(--dd-pc-section);
 }
 
 .settings-card__header p {
   margin: 0;
-  color: rgba(22, 33, 47, 0.68);
+  color: var(--dd-text-secondary);
 }
 
 .settings-card__header small {
-  color: rgba(22, 33, 47, 0.56);
+  color: var(--dd-text-secondary);
 }
 
 .map-pool-summary {
@@ -893,17 +912,22 @@ onMounted(loadSettings)
   align-items: center;
   gap: 12px;
   padding: 14px;
-  border-radius: 8px;
-  background: #f2f7f5;
+  border-radius: var(--dd-radius);
+  background: var(--dd-teal-50);
 }
 
 .map-pool-summary .el-button { margin-left: auto; }
 .map-key-table-wrap { overflow-x: auto; }
 .map-key-table { width: 100%; border-collapse: collapse; min-width: 760px; text-align: left; }
-.map-key-table th, .map-key-table td { padding: 12px 10px; border-bottom: 1px solid var(--dd-line); font-size: 13px; }
-.map-key-table th { color: rgba(22, 33, 47, 0.65); font-weight: 600; }
+.map-key-table th, .map-key-table td { padding: 12px 10px; border-bottom: 1px solid var(--dd-line); font-size: var(--dd-pc-body); }
+.map-key-table th {
+  background: var(--dd-line-soft);
+  color: var(--dd-text-secondary);
+  font-size: var(--dd-pc-support);
+  font-weight: 600;
+}
 .map-key-table__actions { white-space: nowrap; }
-.map-key-table__empty { color: rgba(22, 33, 47, 0.55); text-align: center; }
+.map-key-table__empty { color: var(--dd-text-secondary); text-align: center; }
 
 .form-grid {
   display: grid;
@@ -915,7 +939,7 @@ onMounted(loadSettings)
   grid-column: 1 / -1;
 }
 
-.wechat-materials { display: grid; gap: 12px; padding: 16px; border: 1px solid var(--dd-line); border-radius: 10px; }
+.wechat-materials { display: grid; gap: 12px; padding: 16px; border: 1px solid var(--dd-line); border-radius: var(--dd-radius); }
 .wechat-materials__heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
 .wechat-materials__heading h4, .wechat-materials__heading p { margin: 0 0 6px; }
 .wechat-materials__list { display: grid; gap: 8px; }
@@ -925,7 +949,7 @@ onMounted(loadSettings)
 .wechat-material-form { display: grid; gap: 10px; }
 .wechat-material-form input[type="file"] { max-width: 100%; }
 .wechat-file-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; }
-.wechat-file-grid label { display: grid; gap: 8px; padding: 14px; border: 1px solid var(--dd-line); border-radius: 8px; }
+.wechat-file-grid label { display: grid; gap: 8px; padding: 14px; border: 1px solid var(--dd-line); border-radius: var(--dd-radius); }
 .wechat-file-grid input[type="file"] { max-width: 100%; }
 .wechat-file-grid small { color: var(--el-text-color-secondary); overflow-wrap: anywhere; }
 @media (max-width: 680px) { .wechat-materials__heading { display: grid; } }
@@ -948,9 +972,13 @@ onMounted(loadSettings)
   align-items: center;
 }
 
+.test-data-panel__actions :deep(.el-button + .el-button) {
+  margin-left: 0;
+}
+
 .test-data-panel__result {
   margin: 0;
-  color: #14532d;
+  color: var(--dd-success);
   font-size: 13px;
 }
 
@@ -966,13 +994,13 @@ onMounted(loadSettings)
   gap: 8px;
   align-items: center;
   padding: 10px 12px;
-  border: 1px solid rgba(22, 33, 47, 0.1);
-  border-radius: 8px;
-  background: rgba(20, 83, 45, 0.04);
+  border: 1px solid var(--dd-line);
+  border-radius: var(--dd-radius);
+  background: var(--dd-success-soft);
 }
 
 .test-data-domain-row--blocked {
-  background: rgba(180, 83, 9, 0.06);
+  background: var(--dd-warning-soft);
 }
 
 .test-data-domain-row strong,
@@ -982,13 +1010,13 @@ onMounted(loadSettings)
 }
 
 .test-data-domain-row strong {
-  color: #16212f;
+  color: var(--dd-ink);
   font-size: 13px;
 }
 
 .test-data-domain-row small,
 .test-data-domain-row__missing {
-  color: rgba(22, 33, 47, 0.6);
+  color: var(--dd-text-secondary);
   font-size: 12px;
 }
 
@@ -1019,8 +1047,8 @@ onMounted(loadSettings)
   gap: 12px;
   padding: 16px;
   border: 1px solid var(--dd-line);
-  border-radius: 8px;
-  background: rgba(22, 33, 47, 0.02);
+  border-radius: var(--dd-radius);
+  background: var(--dd-bg);
 }
 
 @media (max-width: 920px) {

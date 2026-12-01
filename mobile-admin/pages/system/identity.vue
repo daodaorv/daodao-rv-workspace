@@ -1,16 +1,24 @@
 <template>
-  <view class="screen">
-    <view v-if="canAccounts && canRoles" class="card"><button size="mini" @tap="switchTab('accounts')">系统账号</button><button size="mini" @tap="switchTab('roles')">角色权限</button></view>
+  <view class="screen direction-b-screen operation-screen system-screen">
+    <view v-if="canAccounts && canRoles" class="card">
+      <view class="operation-actions">
+        <button class="action" :class="{ 'tab-active': tab === 'accounts' }" size="mini" @tap="switchTab('accounts')">系统账号</button>
+        <button class="action" :class="{ 'tab-active': tab === 'roles' }" size="mini" @tap="switchTab('roles')">角色权限</button>
+      </view>
+    </view>
     <view v-if="tab === 'accounts' && canAccounts" class="card">
       <input v-model.trim="keyword" placeholder="账号、姓名或手机号" />
       <picker :range="statuses" range-key="label" :value="statusIndex" @change="statusIndex = Number($event.detail.value)"><view>状态：{{ statuses[statusIndex].label }}</view></picker>
       <picker :range="types" range-key="label" :value="typeIndex" @change="typeIndex = Number($event.detail.value)"><view>账号类型：{{ types[typeIndex].label }}</view></picker>
-      <button size="mini" :disabled="busy" @tap="load(1)">查询账号</button><button size="mini" :disabled="busy" @tap="edit('invite')">新增账号</button>
+      <view class="operation-actions">
+        <button class="action action-primary" size="mini" :disabled="busy" @tap="load(1)">查询账号</button>
+        <button class="action" size="mini" :disabled="busy" @tap="edit('invite')">新增账号</button>
+      </view>
     </view>
-    <view v-if="error" class="error">{{ error }}</view><button v-if="error && !editor" size="mini" @tap="refresh">重新读取</button>
+    <view v-if="error" class="error">{{ error }}</view><button class="action" v-if="error && !editor" size="mini" @tap="refresh">重新读取</button>
     <view v-if="busy">正在处理</view>
     <view v-if="editor" class="card">
-      <view>{{ titles[editor] }} · {{ target.nickname || target.name || '新员工' }}</view>
+      <view class="section-title">{{ titles[editor] }} · {{ target.nickname || target.name || '新员工' }}</view>
       <template v-if="editor === 'invite'"><input v-model.trim="phone" placeholder="手机号" /><input v-model.trim="nickname" placeholder="姓名" />
         <picker :range="staffTypes" range-key="label" :value="staffType" @change="staffType = Number($event.detail.value); inviteRole = 0"><view>目标端：{{ staffTypes[staffType].label }}</view></picker>
         <picker :range="inviteOptions" range-key="name" :value="inviteRole" @change="inviteRole = Number($event.detail.value)"><view>角色：{{ inviteOptions[inviteRole]?.name || '暂无可用角色' }}</view></picker>
@@ -22,18 +30,30 @@
         <label v-for="opt in choices" :key="opt.value" class="choice"><checkbox :value="opt.value" :checked="checked.includes(opt.value)" />{{ opt.label }}</label>
       </checkbox-group>
       <input v-model.trim="reason" maxlength="200" placeholder="操作原因" />
-      <button :disabled="busy" size="mini" @tap="save">确认提交</button><button :disabled="busy" size="mini" @tap="close">取消</button>
+      <view class="operation-actions">
+        <button class="action action-primary" :disabled="busy" size="mini" @tap="save">确认提交</button>
+        <button class="action" :disabled="busy" size="mini" @tap="close">取消</button>
+      </view>
     </view>
     <template v-if="tab === 'accounts' && canAccounts">
       <view v-for="item in accounts" :key="item.id" class="card">
-        <view>{{ item.nickname }} · {{ item.phone }}</view><view>{{ statusLabel(item.status) }} · {{ roleNames(item.roles) || '未配置角色' }}</view>
+        <view class="section-title">{{ item.nickname }} · {{ item.phone }}</view>
+        <view class="account-state">
+          <text class="status-pill" :class="{ 'status-neutral': item.status === 'disabled', 'status-warning': item.status === 'frozen' }">{{ statusLabel(item.status) }}</text>
+          <text>{{ roleNames(item.roles) || '未配置角色' }}</text>
+        </view>
         <view>{{ typeLabel(item.userType) }} · 有效会话 {{ item.sessionSummary.activeSessionCount }}</view>
-        <button :disabled="busy" size="mini" @tap="inspect(item)">权限说明</button><button :disabled="busy" size="mini" @tap="edit('status',item)">修改状态</button><button :disabled="busy" size="mini" @tap="edit('assignment',item)">分配角色</button><button :disabled="busy" size="mini" @tap="edit('password',item)">重置密码</button>
-        <view v-if="explanation?.account.id === item.id"><view>数据范围：{{ explanation.dataScope.type === 'platform' ? '平台' : '门店' }}</view><view v-for="permission in explanation.permissions" :key="permission.actionCode">{{ permission.label }} · {{ roleNames(permission.sourceRoles) }}</view></view>
+        <view class="operation-actions">
+          <button class="action" :disabled="busy" size="mini" @tap="inspect(item)">权限说明</button>
+          <button class="action" :disabled="busy" size="mini" @tap="edit('status',item)">修改状态</button>
+          <button class="action" :disabled="busy" size="mini" @tap="edit('assignment',item)">分配角色</button>
+          <button class="action" :disabled="busy" size="mini" @tap="edit('password',item)">重置密码</button>
+        </view>
+        <view v-if="explanation?.account.id === item.id" class="detail-panel"><view>数据范围：{{ explanation.dataScope.type === 'platform' ? '平台' : '门店' }}</view><view v-for="permission in explanation.permissions" :key="permission.actionCode">{{ permission.label }} · {{ roleNames(permission.sourceRoles) }}</view></view>
       </view>
-      <view v-if="!busy && !error && !accounts.length">暂无账号</view><button v-if="page < pages" :disabled="busy" size="mini" @tap="load(page + 1)">更多账号</button>
+      <view v-if="!busy && !error && !accounts.length">暂无账号</view><button class="action" v-if="page < pages" :disabled="busy" size="mini" @tap="load(page + 1)">更多账号</button>
     </template>
-    <template v-if="tab === 'roles' && canRoles"><view v-for="role in roles" :key="role.code" class="card"><view>{{ role.name }} · {{ role.permissions.length }} 项权限</view><view>{{ role.description }}</view><button size="mini" :disabled="busy" @tap="edit('permissions',role)">查看并配置权限</button></view></template>
+    <template v-if="tab === 'roles' && canRoles"><view v-for="role in roles" :key="role.code" class="card"><view class="section-title">{{ role.name }} · {{ role.permissions.length }} 项权限</view><view>{{ role.description }}</view><button class="action" size="mini" :disabled="busy" @tap="edit('permissions',role)">查看并配置权限</button></view></template>
   </view>
 </template>
 <script setup>
@@ -118,4 +138,6 @@ async function save() {
 onShow(refresh)
 onHide(() => { version++; close(); explanation.value = null })
 </script>
-<style scoped>.choice { display: block; padding: 8px 0; }</style>
+
+<style scoped src="../../styles/operations-direction-b.css"></style>
+<style scoped src="./system-direction-b.css"></style>

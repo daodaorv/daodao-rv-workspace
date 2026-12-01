@@ -144,9 +144,9 @@
       "style": { "navigationBarTitleText": "城市门店", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" }
     },
     {
-      "path": "pages/system/identity", "style": { "navigationBarTitleText": "账号与角色" }
+      "path": "pages/system/identity", "style": { "navigationBarTitleText": "账号与角色", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" }
     },
-    { "path": "pages/system/settings", "style": { "navigationBarTitleText": "系统配置" } },
+    { "path": "pages/system/settings", "style": { "navigationBarTitleText": "系统配置", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" } },
     {
       "path": "pages/system/contracts",
       "style": {
@@ -157,7 +157,7 @@
     },
     {
       "path": "pages/system/audit-logs",
-      "style": { "navigationBarTitleText": "审计日志" }
+      "style": { "navigationBarTitleText": "审计日志", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" }
     },
     {
       "path": "pages/vehicles/intake",
