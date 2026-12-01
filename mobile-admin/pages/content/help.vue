@@ -1,38 +1,46 @@
 <template>
-  <view class="screen">
+  <view class="screen direction-b-screen">
     <view v-if="error" class="error">{{ error }}</view>
-    <form v-if="!draft" class="card" @submit="load(1)">
-      <picker :range="tabs" range-key="label" :value="index" @change="switchTab"
-        ><view>{{ tabs[index].label }} ▾</view></picker
-      >
-      <input v-model.trim="keyword" placeholder="搜索关键词" />
-      <picker :range="states" range-key="label" :value="filter" @change="filter = Number($event.detail.value)"
-        ><view>状态：{{ states[filter].label }}</view></picker
-      >
+    <form v-if="!draft" class="card help-form" @submit="load(1)">
+      <picker :range="tabs" range-key="label" :value="index" @change="switchTab">
+        <view class="field picker-field section-title">{{ tabs[index].label }} <text>▾</text></view>
+      </picker>
+      <input v-model.trim="keyword" class="field" placeholder="搜索关键词" />
+      <picker :range="states" range-key="label" :value="filter" @change="filter = Number($event.detail.value)">
+        <view class="field picker-field">状态：{{ states[filter].label }} <text>▾</text></view>
+      </picker>
       <picker
         v-if="index === 0"
         :range="categoryOptions"
         range-key="name"
         :value="category"
         @change="category = Number($event.detail.value)"
-        ><view>分类：{{ categoryOptions[category]?.name }}</view></picker
       >
-      <button size="mini" :disabled="busy" form-type="submit">查询</button
-      ><button v-if="index === 0 && categories.length" size="mini" :disabled="busy" @tap="edit()">
-        新建文章
-      </button>
+        <view class="field picker-field">分类：{{ categoryOptions[category]?.name }} <text>▾</text></view>
+      </picker>
+      <view class="actions">
+        <button class="action action-primary" :disabled="busy" form-type="submit">查询</button>
+        <button v-if="index === 0 && categories.length" class="action" :disabled="busy" @tap="edit()">
+          新建文章
+        </button>
+      </view>
     </form>
-    <form v-if="draft" class="card" @submit="save">
-      <label>名称<input v-model.trim="draft.name" maxlength="80" /></label>
+    <form v-if="draft" class="card help-form" @submit="save">
+      <view class="section-title">{{ index === 1 ? '编辑分类' : draft.id ? '编辑文章' : '新建文章' }}</view>
+      <label class="field-label">名称<input v-model.trim="draft.name" class="field" maxlength="80" /></label>
       <template v-if="index === 0">
-        <picker
-          :range="categories"
-          range-key="name"
-          :value="draftCategory"
-          @change="draft.categoryId = categories[Number($event.detail.value)].id"
-          ><view>分类：{{ categories[draftCategory]?.name }}</view></picker
-        >
-        <label>摘要<textarea v-model.trim="draft.summary" maxlength="180" /></label>
+        <label class="field-label">
+          分类
+          <picker
+            :range="categories"
+            range-key="name"
+            :value="draftCategory"
+            @change="draft.categoryId = categories[Number($event.detail.value)].id"
+          >
+            <view class="field picker-field">{{ categories[draftCategory]?.name }} <text>▾</text></view>
+          </picker>
+        </label>
+        <label class="field-label">摘要<textarea v-model.trim="draft.summary" class="field" maxlength="180" /></label>
         <BrandDescriptionEditor
           title="文章正文"
           removable
@@ -40,47 +48,58 @@
           @update="draft.richContent = $event"
           @editing="editing = $event"
         />
-        <button v-if="draft.id" size="mini" :disabled="busy || editing" @tap="upload('image')">
-          上传图片</button
-        ><button v-if="draft.id" size="mini" :disabled="busy || editing" @tap="upload('video')">
-          上传视频
-        </button>
-        <label>热门文章<switch :checked="draft.isHot" @change="draft.isHot = $event.detail.value" /></label>
-      </template>
-      <label v-else>分类图标<input v-model.trim="draft.icon" maxlength="40" /></label>
-      <label>排序<input type="number" v-model="draft.sort" /></label>
-      <label
-        >{{ index === 0 ? '发布文章' : '启用分类'
-        }}<switch :checked="draft.enabled" @change="draft.enabled = $event.detail.value"
-      /></label>
-      <button :disabled="busy || editing" form-type="submit" size="mini">保存</button
-      ><button :disabled="busy" size="mini" @tap="cancel">取消</button>
-    </form>
-    <view v-if="busy">正在处理</view><view v-else-if="!draft && !rows.length && !error">暂无记录</view>
-    <template v-if="!draft"
-      ><view v-for="row in rows" :key="row.id" class="card">
-        <view>{{ row.title || row.name }}</view>
-        <view v-if="row.summary">{{ row.summary }}</view>
-        <view v-if="index === 0">
-          {{ row.categoryName }} · 浏览 {{ row.views }} · 有帮助 {{ row.helpful }}<text v-if="row.isHot"> · 热门</text>
+        <view v-if="draft.id" class="actions">
+          <button class="action" :disabled="busy || editing" @tap="upload('image')">上传图片</button>
+          <button class="action" :disabled="busy || editing" @tap="upload('video')">上传视频</button>
         </view>
-        <view v-if="index === 1">{{ row.articleCount }} 篇文章 · 排序 {{ row.sort }}<text v-if="row.icon"> · {{ row.icon }}</text></view>
-        <view v-if="index === 2"
-          >版本 {{ row.version }}<text selectable>{{ row.content }}</text></view
-        >
-        <template v-else
-          ><view>{{
-            index === 0 ? (row.status === 'published' ? '已发布' : '已隐藏') : row.active ? '启用' : '停用'
-          }}</view
-          ><button size="mini" :disabled="busy" @tap="edit(row)">编辑</button
-          ><button v-if="index === 0" size="mini" :disabled="busy" @tap="remove(row)">
-            删除文章
-          </button></template
-        > </view
-      ><button v-if="page < pages" size="mini" :disabled="busy" @tap="load(page + 1)">
-        加载更多
-      </button></template
-    >
+      </template>
+      <label v-else class="field-label">
+        分类图标<input v-model.trim="draft.icon" class="field" maxlength="40" />
+      </label>
+      <label class="field-label">排序<input v-model="draft.sort" class="field" type="number" /></label>
+      <label v-if="index === 0" class="switch-row">
+        热门文章
+        <switch color="#055E6B" :checked="draft.isHot" @change="draft.isHot = $event.detail.value" />
+      </label>
+      <label class="switch-row">
+        {{ index === 0 ? '发布文章' : '启用分类' }}
+        <switch color="#055E6B" :checked="draft.enabled" @change="draft.enabled = $event.detail.value" />
+      </label>
+      <view class="actions">
+        <button class="action action-primary" :disabled="busy || editing" form-type="submit">保存</button>
+        <button class="action" :disabled="busy" @tap="cancel">取消</button>
+      </view>
+    </form>
+    <view v-if="busy" class="support list-message">正在处理</view>
+    <view v-else-if="!draft && !rows.length && !error" class="card support list-message">暂无记录</view>
+    <template v-if="!draft">
+      <view v-for="row in rows" :key="row.id" class="card result-card">
+        <template v-if="index === 2">
+          <view class="section-title">版本 {{ row.version }}</view>
+          <text class="agreement-content" selectable>{{ row.content }}</text>
+        </template>
+        <template v-else>
+          <view class="result-heading">
+            <view class="section-title">{{ row.title || row.name }}</view>
+            <text class="status-pill" :class="{ 'status-neutral': index === 0 ? row.status !== 'published' : !row.active }">
+              {{ index === 0 ? (row.status === 'published' ? '已发布' : '已隐藏') : row.active ? '启用' : '停用' }}
+            </text>
+          </view>
+          <view v-if="row.summary" class="support">{{ row.summary }}</view>
+          <view v-if="index === 0" class="support">
+            {{ row.categoryName }} · 浏览 {{ row.views }} · 有帮助 {{ row.helpful }}<text v-if="row.isHot"> · 热门</text>
+          </view>
+          <view v-if="index === 1" class="support">
+            {{ row.articleCount }} 篇文章 · 排序 {{ row.sort }}<text v-if="row.icon"> · {{ row.icon }}</text>
+          </view>
+          <view class="actions">
+            <button class="action" :disabled="busy" @tap="edit(row)">编辑</button>
+            <button v-if="index === 0" class="action danger-action" :disabled="busy" @tap="remove(row)">删除文章</button>
+          </view>
+        </template>
+      </view>
+      <button v-if="page < pages" class="action" :disabled="busy" @tap="load(page + 1)">加载更多</button>
+    </template>
   </view>
 </template>
 <script setup>
@@ -284,3 +303,62 @@ onShow(() => {
   } else if (!draft.value) load(1)
 })
 </script>
+
+<style scoped>
+.help-form,
+.result-card {
+  display: grid;
+  gap: 16rpx;
+}
+
+.direction-b-screen .section-title { margin-bottom: 0; }
+
+.field-label {
+  display: grid;
+  gap: 8rpx;
+  font-weight: 600;
+}
+
+.field {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 96rpx;
+  padding: 20rpx;
+  border: 1rpx solid var(--dd-line);
+  border-radius: var(--dd-radius);
+  background: var(--dd-surface);
+  font-weight: 400;
+}
+
+.field:focus { border-color: var(--dd-action-primary); }
+textarea.field { height: 160rpx; }
+
+.picker-field,
+.switch-row,
+.result-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12rpx;
+}
+
+.picker-field text { color: var(--dd-nav); }
+.switch-row { min-height: 88rpx; }
+.result-heading { align-items: start; }
+.status-pill { flex-shrink: 0; }
+.agreement-content { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12rpx;
+}
+
+.direction-b-screen .action.danger-action:not([disabled]) {
+  color: var(--dd-danger);
+  border-color: var(--dd-danger);
+}
+
+.list-message { padding: 24rpx; text-align: center; }
+.error { margin-bottom: 16rpx; }
+</style>

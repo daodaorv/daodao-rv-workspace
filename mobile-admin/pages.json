@@ -80,7 +80,7 @@
     { "path": "pages/finance/reconciliation", "style": { "navigationBarTitleText": "对账与结算" } },
     { "path": "pages/finance/hosting-costs", "style": { "navigationBarTitleText": "托管成本收款", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" } },
     { "path": "pages/content/decoration", "style": { "navigationBarTitleText": "页面装修" } },
-    { "path": "pages/content/help", "style": { "navigationBarTitleText": "帮助中心管理" } },
+    { "path": "pages/content/help", "style": { "navigationBarTitleText": "帮助中心管理", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" } },
     { "path": "pages/content/community-operations", "style": { "navigationBarTitleText": "社区运营", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" } },
     { "path": "pages/content/moderation", "style": { "navigationBarTitleText": "内容审核", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" } },
     {

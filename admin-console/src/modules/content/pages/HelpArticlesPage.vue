@@ -8,7 +8,7 @@
       </div>
       <div class="page__actions">
         <el-button type="primary" :disabled="categories.length === 0" @click="openNewArticle">新增文章</el-button>
-        <el-button :loading="loading" @click="loadAll">刷新</el-button>
+        <el-button type="primary" plain :loading="loading" @click="loadAll">刷新</el-button>
       </div>
     </section>
 
@@ -41,7 +41,7 @@
           <el-input v-model="filters.keyword" placeholder="标题、摘要或正文" clearable @keyup.enter="handleFilterSubmit" />
         </label>
         <div class="filter-actions">
-          <el-button type="primary" :loading="loading" @click="handleFilterSubmit">查询</el-button>
+          <el-button type="primary" plain :loading="loading" @click="handleFilterSubmit">查询</el-button>
         </div>
       </div>
     </section>
@@ -63,12 +63,12 @@
                 <el-tag size="small" :type="article.status === 'published' ? 'success' : 'info'">
                   {{ article.status === 'published' ? '已发布' : '已隐藏' }}
                 </el-tag>
-                <el-tag v-if="article.isHot" size="small" type="danger">热门</el-tag>
+                <el-tag v-if="article.isHot" class="hot-tag" size="small">热门</el-tag>
               </div>
               <p>{{ article.summary || '--' }}</p>
               <small>{{ article.categoryName || '--' }} · 浏览 {{ article.views }} · 有帮助 {{ article.helpful }}</small>
             </div>
-            <el-button :loading="savingArticleId === article.id" @click="openArticle(article)">编辑</el-button>
+            <el-button type="primary" link :loading="savingArticleId === article.id" @click="openArticle(article)">编辑</el-button>
           </article>
         </div>
         <el-empty v-else description="暂无帮助文章" :image-size="80" />
@@ -115,8 +115,12 @@
       </aside>
     </section>
 
-    <FullPagePanel v-model="articleDrawerVisible" :title="selectedArticle ? '编辑帮助文章' : '新增帮助文章'">
-      <div class="drawer-form">
+    <FullPagePanel
+      v-model="articleDrawerVisible"
+      class="help-article-panel"
+      :title="selectedArticle ? '编辑帮助文章' : '新增帮助文章'"
+    >
+      <div class="drawer-form card">
         <label class="field">
           <span>分类</span>
           <el-select v-model="articleDraft.categoryId">
@@ -133,12 +137,40 @@
           <el-input v-model="articleDraft.title" />
         </label>
         <label class="field">
-          <span>正文</span>
-          <RichContentEditor v-model="articleDraft.draftText" :visible="articleDrawerVisible" :draft-key="selectedArticle?.id" :upload="uploadHelpAsset" @uploading="editorUploading = $event" />
+          <span>摘要</span>
+          <el-input v-model="articleDraft.summary" type="textarea" :rows="2" />
         </label>
-        <label class="field"><span>发布状态</span><el-select v-model="articleDraft.status"><el-option label="已发布" value="published" /><el-option label="已隐藏" value="hidden" /></el-select></label>
+        <div class="field">
+          <span>正文</span>
+          <RichContentEditor
+            v-model="articleDraft.draftText"
+            :visible="articleDrawerVisible"
+            :draft-key="selectedArticle?.id"
+            :media-enabled="Boolean(selectedArticle?.id)"
+            :upload="uploadHelpAsset"
+            @uploading="editorUploading = $event"
+          />
+          <small v-if="!selectedArticle?.id" class="editor-hint">请先保存帮助文章，再上传正文媒体</small>
+        </div>
+        <div class="article-options">
+          <label class="field">
+            <span>排序</span>
+            <el-input-number v-model="articleDraft.sort" :min="0" />
+          </label>
+          <div class="field">
+            <span>热门</span>
+            <el-switch v-model="articleDraft.isHot" aria-label="热门" />
+          </div>
+        </div>
+        <label class="field">
+          <span>发布状态</span>
+          <el-select v-model="articleDraft.status">
+            <el-option label="已发布" value="published" />
+            <el-option label="已隐藏" value="hidden" />
+          </el-select>
+        </label>
         <div class="drawer-actions">
-          <el-button @click="articleDrawerVisible = false">取消</el-button>
+          <el-button type="primary" plain @click="articleDrawerVisible = false">取消</el-button>
           <el-button type="primary" :loading="Boolean(savingArticleId)" :disabled="editorUploading" @click="handleSaveArticle">
             保存文章
           </el-button>
@@ -165,7 +197,7 @@
           <el-switch v-model="categoryDraft.active" />
         </label>
         <div class="drawer-actions">
-          <el-button @click="categoryDrawerVisible = false">取消</el-button>
+          <el-button type="primary" plain @click="categoryDrawerVisible = false">取消</el-button>
           <el-button type="primary" :loading="savingCategoryId === selectedCategory.id" @click="handleSaveCategory">
             保存分类
           </el-button>
@@ -424,7 +456,7 @@ onMounted(() => {
 .card,
 .article-item {
   border: 1px solid var(--dd-line);
-  border-radius: 24px;
+  border-radius: var(--dd-radius);
   background: var(--dd-card);
 }
 
@@ -448,11 +480,18 @@ onMounted(() => {
 
 .page__actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 12px;
 }
 
+.page__actions :deep(.el-button + .el-button),
+.drawer-actions :deep(.el-button + .el-button) {
+  margin-left: 0;
+}
+
 .eyebrow,
+.page__hero h2,
 .hero-copy,
 .card__header h3,
 .card__header p,
@@ -462,10 +501,16 @@ onMounted(() => {
 
 .eyebrow {
   margin-bottom: 8px;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
   font-size: 12px;
-  color: rgba(22, 33, 47, 0.56);
+  color: var(--dd-nav);
+}
+
+.page__hero h2 {
+  font-size: var(--dd-pc-title);
+}
+
+.card__header h3 {
+  font-size: var(--dd-pc-section);
 }
 
 .hero-copy,
@@ -474,20 +519,15 @@ onMounted(() => {
 .article-item small,
 .category-item small {
   margin-top: 10px;
-  color: rgba(22, 33, 47, 0.72);
+  color: var(--dd-text-secondary);
   line-height: 1.6;
 }
 
-.filter-grid,
-.grid-two {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
-}
-
 .filter-grid {
-  grid-template-columns: 220px 180px minmax(220px, 1fr) auto;
+  display: grid;
+  grid-template-columns: minmax(140px, 220px) minmax(120px, 180px) minmax(160px, 1fr) auto;
   align-items: end;
+  gap: 16px;
 }
 
 .filter-actions {
@@ -503,9 +543,13 @@ onMounted(() => {
   gap: 12px;
 }
 
-.field span {
+.field {
+  min-width: 0;
+}
+
+.field > span {
   font-size: 13px;
-  color: rgba(22, 33, 47, 0.72);
+  color: var(--dd-text-secondary);
 }
 
 .workspace {
@@ -539,31 +583,78 @@ onMounted(() => {
   overflow-wrap: anywhere;
 }
 
+.hot-tag {
+  --el-tag-bg-color: var(--dd-orange-100);
+  --el-tag-border-color: var(--dd-orange-100);
+  --el-tag-text-color: var(--dd-ink);
+}
+
 .category-item {
   display: flex;
   justify-content: space-between;
+  align-items: start;
   gap: 12px;
   width: 100%;
   padding: 14px;
   border: 1px solid var(--dd-line);
-  border-radius: 18px;
-  background: rgba(247, 241, 231, 0.68);
+  border-radius: var(--dd-radius);
+  background: var(--dd-card);
   color: var(--dd-ink);
   text-align: left;
   cursor: pointer;
 }
 
-.category-item span {
+.category-item:hover,
+.category-item:focus-visible {
+  border-color: var(--dd-accent);
+  background: var(--dd-accent-soft);
+}
+
+.category-item > span:first-child {
   display: grid;
   gap: 4px;
 }
 
+.category-item small {
+  margin-top: 0;
+  overflow-wrap: anywhere;
+}
+
 .pager {
   margin-top: 20px;
+  flex-wrap: wrap;
 }
 
 .drawer-form {
   align-content: start;
+}
+
+:global(.help-article-panel.full-page-panel.el-dialog) {
+  background: var(--dd-bg);
+}
+
+.article-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 24px;
+}
+
+.editor-hint {
+  color: var(--dd-text-secondary);
+}
+
+.drawer-form :deep(.rich-editor__toolbar) {
+  background: var(--dd-bg);
+  border-color: var(--dd-line);
+}
+
+.drawer-form :deep(.rich-editor__content) {
+  border-color: var(--dd-line);
+}
+
+.drawer-form :deep(.rich-editor__content:focus) {
+  border-color: var(--dd-orange-600);
 }
 
 .switch-row {
@@ -579,21 +670,23 @@ onMounted(() => {
 }
 
 @media (max-width: 1180px) {
-  .workspace,
-  .filter-grid {
+  .workspace {
     grid-template-columns: 1fr;
   }
 
+  .filter-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
   .page__hero,
-  .card__header,
-  .article-item {
+  .card__header {
     flex-direction: column;
     align-items: stretch;
   }
 }
 
 @media (max-width: 720px) {
-  .grid-two {
+  .filter-grid {
     grid-template-columns: 1fr;
   }
 }

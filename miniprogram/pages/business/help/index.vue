@@ -62,7 +62,7 @@
 					@tap="handleServiceAction()"
 				>
 					<view class="service-icon">
-						<u-icon :name="item.icon" size="28" color="#FF9F29" />
+						<u-icon :name="item.icon" size="28" color="#FF8A1F" />
 					</view>
 					<view class="service-info">
 						<text class="service-title">{{ item.title }}</text>
@@ -77,7 +77,7 @@
 		<view class="hot-section" id="faq-hot">
 			<view class="section-header">
 				<text class="section-title">热门问题</text>
-				<u-icon name="star-fill" size="20" color="#FF9F29" />
+				<u-icon class="brand-icon" name="star-fill" size="20" color="#FF8A1F" />
 			</view>
 			<view class="hot-list">
 				<view
@@ -87,7 +87,7 @@
 					@click="viewArticle(article.id)"
 				>
 					<view class="hot-icon">
-						<u-icon name="question-circle" size="20" color="#FF9F29" />
+						<u-icon class="brand-icon" name="question-circle" size="20" color="#FF8A1F" />
 					</view>
 					<view class="hot-content">
 						<text class="hot-title">{{ article.title }}</text>
@@ -113,7 +113,7 @@
 					@click="viewCategory(category.id, category.name)"
 				>
 					<view class="category-icon">
-						<u-icon :name="getCategoryIcon(category.icon)" size="32" color="#FF9F29" />
+						<u-icon class="brand-icon" :name="getCategoryIcon(category.icon)" size="32" color="#FF8A1F" />
 					</view>
 					<text class="category-name">{{ category.name }}</text>
 					<text class="category-count">{{ category.articleCount }}篇</text>
@@ -150,7 +150,7 @@
 		<view class="contact-section">
 			<view class="contact-card">
 				<view class="contact-icon">
-					<u-icon name="chat-fill" size="40" color="#FF9F29" />
+					<u-icon name="chat-fill" size="40" color="#FF8A1F" />
 				</view>
 				<view class="contact-content">
 					<text class="contact-title">没有找到答案？</text>
@@ -336,16 +336,24 @@ onMounted(() => {
 	padding-bottom: $uni-spacing-xl;
 }
 
+/* 微信端使用随包 SVG，颜色不由 u-icon 的 color 属性控制。 */
+/* #ifdef MP-WEIXIN */
+.brand-icon {
+	filter: brightness(0) invert(45%) sepia(1) saturate(4.68) hue-rotate(-20.9deg) brightness(1.203);
+}
+/* #endif */
+
 // 搜索区域
 .search-section {
-	padding: $uni-spacing-xl;
-	background: $uni-bg-color-card;
+	padding: $uni-spacing-md $uni-spacing-lg;
+	background: $uni-bg-color;
 
 	.search-box {
 		display: flex;
 		align-items: center;
-		padding: $uni-spacing-xl $uni-spacing-xl;
-		background: $uni-bg-color-grey;
+		padding: $uni-spacing-sm $uni-spacing-md;
+		background: $uni-bg-color-card;
+		border: 1rpx solid $uni-border-color;
 		border-radius: $uni-radius-btn;
 
 		.search-input {
@@ -371,16 +379,17 @@ onMounted(() => {
 }
 
 // 通用区块样式
+.search-result-section,
 .hot-section,
 .category-section,
 .article-section,
 .service-section,
 .contact-section {
-	margin: $uni-spacing-xl;
+	margin: $uni-spacing-md $uni-spacing-lg;
 	background: $uni-bg-color-card;
 	border-radius: $uni-radius-lg;
-	padding: $uni-spacing-xl;
-	box-shadow: $uni-shadow-card;
+	padding: $uni-spacing-md;
+	border: 1rpx solid $uni-border-color;
 }
 
 .section-header {
@@ -495,6 +504,7 @@ onMounted(() => {
 
 		.hot-content {
 			flex: 1;
+			min-width: 0;
 
 			.hot-title {
 				display: block;
@@ -523,14 +533,14 @@ onMounted(() => {
 // 帮助分类
 .category-grid {
 	display: grid;
-	grid-template-columns: repeat(3, 1fr);
-	gap: $uni-spacing-xl;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	gap: $uni-spacing-sm;
 
 	.category-item {
 		display: flex;
 		flex-direction: column;
 		align-items: center;
-		padding: $uni-spacing-xl $uni-spacing-xl;
+		padding: $uni-spacing-md $uni-spacing-sm;
 		background: $uni-bg-color-grey;
 		border-radius: $uni-radius-lg;
 		transition: all 0.3s;
@@ -588,8 +598,8 @@ onMounted(() => {
 
 			.article-category {
 				padding: 4rpx $uni-spacing-xl;
-				background: rgba($uni-color-success, 0.12);
-				color: $uni-color-success;
+				background: $dd-teal-100;
+				color: $uni-color-secondary;
 				font-size: $uni-font-size-xs;
 				border-radius: $uni-radius-sm;
 			}
@@ -632,8 +642,8 @@ onMounted(() => {
 .contact-card {
 	display: flex;
 	align-items: center;
-	padding: $uni-spacing-xl;
-	background: linear-gradient(135deg, rgba($uni-color-primary, 0.08) 0%, rgba($uni-color-primary, 0.15) 100%);
+	padding: $uni-spacing-md;
+	background: $dd-teal-50;
 	border-radius: $uni-radius-lg;
 
 	.contact-icon {
@@ -644,11 +654,13 @@ onMounted(() => {
 		display: flex;
 		align-items: center;
 		justify-content: center;
-		margin-right: $uni-spacing-xl;
+		margin-right: $uni-spacing-sm;
+		flex-shrink: 0;
 	}
 
 	.contact-content {
 		flex: 1;
+		min-width: 0;
 
 		.contact-title {
 			display: block;
@@ -666,13 +678,16 @@ onMounted(() => {
 	}
 
 	.contact-btn {
-		padding: $uni-spacing-xl $uni-spacing-xl;
-		background: $uni-color-primary-gradient;
+		flex-shrink: 0;
+		margin: 0 0 0 $uni-spacing-sm;
+		padding: 0 $uni-spacing-sm;
+		line-height: 88rpx;
+		background: $uni-color-primary;
 		color: $uni-text-color-inverse;
 		border-radius: $uni-radius-btn;
-		font-size: $uni-font-size-sm;
+		font-size: $uni-font-size-md;
 		border: none;
-		box-shadow: $uni-shadow-glow;
+		&::after { border: 0; }
 		transition: all 0.2s ease;
 
 		&:active {
