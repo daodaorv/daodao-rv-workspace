@@ -1,19 +1,21 @@
 <template>
-  <view class="page">
+  <view class="screen direction-b-screen">
     <view v-if="error" class="error">{{ error }}</view>
     <template v-if="detailId">
-      <button size="mini" :disabled="busy" @tap="showList">返回主订单列表</button>
-      <button size="mini" :disabled="busy" @tap="load()">刷新详情</button>
+      <view class="toolbar">
+        <button class="action" :disabled="busy" @tap="showList">返回主订单列表</button>
+        <button class="action" :disabled="busy" @tap="load()">刷新详情</button>
+      </view>
       <template v-if="detail">
         <view class="card">
-          <view class="heading">{{ detail.masterOrderNo }}</view>
-          <view v-if="detail.enterpriseRequest">{{ detail.enterpriseRequest.companyName }} · {{ detail.enterpriseRequest.requestNo }}</view>
+          <view class="section-title">{{ detail.masterOrderNo }}</view>
+          <view>{{ detail.enterpriseRequest?.companyName || '企业订单' }}<text v-if="detail.enterpriseRequest"> · {{ detail.enterpriseRequest.requestNo }}</text></view>
           <view>{{ status('master', detail.status) }} · {{ status('payment', detail.paymentStatus) }}</view>
           <view>应收 {{ money(detail.actualAmount) }} · 已收 {{ money(detail.paidAmount) }}</view>
           <view>合同：{{ status('contract', detail.contractStatus) }} · 授信：{{ status('credit', detail.creditStatus) }}</view>
         </view>
         <view class="card">
-          <view class="heading">子订单</view>
+          <view class="section-title">子订单</view>
           <view v-if="!detail.subOrders.length">暂无子订单</view>
           <view v-for="sub in detail.subOrders" :key="sub.id" class="row">
             <view>{{ sub.subOrderNo }} · {{ status('subOrder', sub.status) }}</view>
@@ -22,8 +24,8 @@
           </view>
         </view>
         <view class="card">
-          <view class="heading">共享保证金</view>
-          <view v-if="hasPendingGuarantee">后台余额支付未开放</view>
+          <view class="section-title">共享保证金</view>
+          <view v-if="hasPendingGuarantee" class="support">后台余额支付未开放</view>
           <view v-if="!detail.guaranteeLedgers.length">暂无保证金台账</view>
           <view v-for="row in detail.guaranteeLedgers" :key="row.id" class="row">
             <view>{{ guaranteeType(row.guaranteeType) }} · {{ status('guarantee', row.status) }}</view>
@@ -33,8 +35,8 @@
           </view>
         </view>
         <view class="card">
-          <view class="heading">发票 · {{ status('invoice', detail.invoiceStatus) }}</view>
-          <view>后台开票未开放</view>
+          <view class="section-title">发票 · {{ status('invoice', detail.invoiceStatus) }}</view>
+          <view class="support">后台开票未开放</view>
           <view>最近发票（最多 10 条）</view>
           <view v-if="!detail.invoices.length">暂无开票记录</view>
           <view v-for="invoice in detail.invoices" :key="invoice.id" class="row">
@@ -44,21 +46,21 @@
       </template>
     </template>
     <template v-else>
-      <view class="search">
+      <view class="card search">
         <picker :range="enterpriseMasterStatusOptions" range-key="label" :value="statusIndex" :disabled="busy" @change="filterStatus"><view>{{ enterpriseMasterStatusOptions[statusIndex].label }} ▾</view></picker>
         <input v-model="keyword" maxlength="80" placeholder="输入主订单号" confirm-type="search" @confirm="submitSearch" />
-        <button size="mini" :disabled="busy" @tap="submitSearch">查询</button>
-        <button size="mini" :disabled="busy" @tap="resetSearch">清除条件</button>
+        <button class="action action-primary" :disabled="busy" @tap="submitSearch">查询</button>
+        <button class="action" :disabled="busy" @tap="resetSearch">清除条件</button>
       </view>
       <view v-if="!busy && !error && !items.length">暂无企业主订单</view>
       <view v-for="item in items" :key="item.id" class="card">
-        <view class="heading">{{ item.masterOrderNo }}</view>
+        <view class="section-title">{{ item.masterOrderNo }}</view>
         <view>{{ item.enterpriseRequest?.companyName || '企业订单' }} · {{ status('master', item.status) }}</view>
         <view>应收 {{ money(item.actualAmount) }} · 已收 {{ money(item.paidAmount) }}</view>
         <view>共享保证金 {{ money(item.guaranteeAmount) }} · 子订单 {{ item._count.subOrders }} 个</view>
-        <button size="mini" :disabled="busy" @tap="openDetail(item.id)">查看详情</button>
+        <button class="action" :disabled="busy" @tap="openDetail(item.id)">查看详情</button>
       </view>
-      <button v-if="items.length < total" :disabled="busy" @tap="load(page + 1)">加载更多订单</button>
+      <button class="action" v-if="items.length < total" :disabled="busy" @tap="load(page + 1)">加载更多订单</button>
     </template>
     <view v-if="busy">正在加载</view>
   </view>
@@ -165,11 +167,18 @@ onUnload(() => { revision++ })
 </script>
 
 <style scoped>
-.page { padding: 24rpx; }
-.search { display: flex; align-items: center; gap: 12rpx; }
-.search input { flex: 1; padding: 14rpx; border: 1rpx solid #dce5df; border-radius: 8rpx; }
-.card { margin: 20rpx 0; padding: 22rpx; border: 1rpx solid #dce5df; border-radius: 14rpx; line-height: 1.65; }
-.heading { font-size: 32rpx; font-weight: 600; }
-.row { border-top: 1rpx solid #dce5df; margin-top: 12rpx; padding-top: 12rpx; }
-.error { color: #9e2222; margin-bottom: 12rpx; }
+.toolbar, .search { display: flex; flex-wrap: wrap; align-items: center; gap: 12rpx; margin-bottom: 24rpx; }
+.search input {
+  box-sizing: border-box;
+  flex: 1 1 100%;
+  min-height: 96rpx;
+  padding: 20rpx;
+  border: 1rpx solid var(--dd-line);
+  border-radius: var(--dd-radius);
+  background: var(--dd-surface);
+}
+.search input:focus { border-color: var(--dd-action-primary); }
+.card:not(.search) .action { margin-top: 16rpx; }
+.row { border-top: 1rpx solid var(--dd-line-soft); margin-top: 12rpx; padding-top: 12rpx; }
+.error { margin-bottom: 12rpx; }
 </style>

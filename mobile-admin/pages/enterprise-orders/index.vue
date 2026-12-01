@@ -1,12 +1,12 @@
 <template>
-  <view class="screen">
-    <button size="mini" :disabled="busy" @tap="load(1)">刷新企业订单</button>
+  <view class="screen direction-b-screen">
+    <button class="action refresh-action" :disabled="busy" @tap="load(1)">刷新企业订单</button>
     <view v-if="error" class="error">{{ error }}</view>
     <view v-else-if="!busy && !items.length">暂无本店相关企业订单</view>
     <view v-for="item in items" :key="item.id" class="card">
-      <view>{{ item.masterOrderNo }} · {{ enterpriseRentalStatusLabel('master', item.status) }}</view>
-      <view>本店相关子订单 {{ item.subOrders.length }} 个</view>
-      <button size="mini" :disabled="busy" @tap="toggle(item)">{{ selected?.id === item.id ? '收起详情' : '查看详情' }}</button>
+      <view class="section-title">{{ item.masterOrderNo }} · {{ enterpriseRentalStatusLabel('master', item.status) }}</view>
+      <view class="support">本店相关子订单 {{ item.subOrders.length }} 个</view>
+      <button class="action" :disabled="busy" @tap="toggle(item)">{{ selected?.id === item.id ? '收起详情' : '查看详情' }}</button>
       <template v-if="selected?.id === item.id">
         <view>主单创建时间：{{ formatTime(selected.createdAt) }}</view>
         <view v-for="sub in selected.subOrders" :key="sub.id" class="sub-order">
@@ -14,11 +14,11 @@
           <view>取车门店：{{ sub.pickupStoreName || '待确认' }}</view>
           <view>还车门店：{{ sub.returnStoreName || '待确认' }}</view>
           <view>库存状态：{{ enterpriseRentalStatusLabel('inventory', sub.inventoryStatus) }}</view>
-          <button v-if="sub.canFulfill" size="mini" :disabled="busy" @tap="fulfill(item, sub)">完成履约</button>
+          <button class="action action-primary" v-if="sub.canFulfill" :disabled="busy" @tap="fulfill(item, sub)">完成履约</button>
         </view>
       </template>
     </view>
-    <button v-if="items.length < total" :disabled="busy" @tap="load(page + 1)">加载更多订单</button>
+    <button class="action" v-if="items.length < total" :disabled="busy" @tap="load(page + 1)">加载更多订单</button>
   </view>
 </template>
 
@@ -104,5 +104,13 @@ onShow(() => load(1))
 </script>
 
 <style scoped>
-.sub-order { border-top: 1rpx solid #dce5df; margin-top: 20rpx; padding-top: 16rpx; }
+.direction-b-screen .action { margin-top: 16rpx; }
+.direction-b-screen .refresh-action { margin: 0 0 24rpx; }
+.sub-order {
+  margin-top: 20rpx;
+  padding: 20rpx;
+  border: 1rpx solid var(--dd-line);
+  border-radius: var(--dd-radius);
+  background: var(--dd-bg);
+}
 </style>

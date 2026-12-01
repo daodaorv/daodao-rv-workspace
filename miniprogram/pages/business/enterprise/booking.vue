@@ -54,15 +54,15 @@
     <view class="panel">
       <view class="section-title">资料准备</view>
       <label class="check-row">
-        <checkbox :checked="form.contractRequired" color="#ff9f29" @tap.stop="toggleFlag('contractRequired')" />
+        <checkbox :checked="form.contractRequired" color="#FF8A1F" @tap.stop="toggleFlag('contractRequired')" />
         <text>需要合同</text>
       </label>
       <label class="check-row">
-        <checkbox :checked="form.invoiceRequired" color="#ff9f29" @tap.stop="toggleFlag('invoiceRequired')" />
+        <checkbox :checked="form.invoiceRequired" color="#FF8A1F" @tap.stop="toggleFlag('invoiceRequired')" />
         <text>需要发票</text>
       </label>
       <label class="check-row">
-        <checkbox :checked="form.creditRequired" color="#ff9f29" @tap.stop="toggleFlag('creditRequired')" />
+        <checkbox :checked="form.creditRequired" color="#FF8A1F" @tap.stop="toggleFlag('creditRequired')" />
         <text>需要授信或月结</text>
       </label>
 
@@ -264,12 +264,12 @@ onPullDownRefresh(() => {
 <style scoped lang="scss">
 .page {
   min-height: 100vh;
-  background: #f6f7fb;
+  background: var(--dd-bg);
 }
 
 .hero {
   padding: 44rpx 32rpx 28rpx;
-  background: #ffffff;
+  background: var(--dd-surface);
 }
 
 .hero-title {
@@ -277,7 +277,7 @@ onPullDownRefresh(() => {
   font-size: 42rpx;
   line-height: 1.25;
   font-weight: 700;
-  color: #1f2937;
+  color: var(--dd-ink);
 }
 
 .hero-desc {
@@ -285,34 +285,35 @@ onPullDownRefresh(() => {
   margin-top: 16rpx;
   font-size: 26rpx;
   line-height: 1.7;
-  color: #667085;
+  color: var(--dd-text-secondary);
 }
 
 .panel {
   margin: 24rpx;
   padding: 28rpx;
-  background: #ffffff;
+  background: var(--dd-surface);
   border-radius: 16rpx;
-  border: 1rpx solid #edf0f5;
+  border: 1rpx solid var(--dd-line);
 }
 
 .section-title {
   margin-bottom: 20rpx;
   font-size: 30rpx;
   font-weight: 700;
-  color: #1f2937;
+  color: var(--dd-ink);
 }
 
 .input,
 .textarea {
+  box-sizing: border-box;
   width: 100%;
   min-height: 88rpx;
   margin-top: 18rpx;
   padding: 0 24rpx;
   border-radius: 12rpx;
-  background: #f8fafc;
+  background: var(--dd-bg);
   font-size: 28rpx;
-  color: #1f2937;
+  color: var(--dd-ink);
 }
 
 .textarea {
@@ -338,16 +339,16 @@ onPullDownRefresh(() => {
   justify-content: center;
   padding: 0 16rpx;
   border-radius: 12rpx;
-  background: #f8fafc;
-  border: 1rpx solid #edf0f5;
+  background: var(--dd-bg);
+  border: 1rpx solid var(--dd-line);
   font-size: 26rpx;
-  color: #475467;
+  color: var(--dd-text-secondary);
 }
 
 .option-item.active {
-  background: #fff7ed;
-  border-color: #ff9f29;
-  color: #b45309;
+  background: var(--dd-teal-50);
+  border-color: var(--dd-action-primary);
+  color: var(--dd-nav);
   font-weight: 600;
 }
 
@@ -360,8 +361,8 @@ onPullDownRefresh(() => {
   justify-content: space-between;
   min-height: 84rpx;
   font-size: 28rpx;
-  color: #344054;
-  border-bottom: 1rpx solid #f0f2f5;
+  color: var(--dd-ink);
+  border-bottom: 1rpx solid var(--dd-line-soft);
 }
 
 .counter {
@@ -376,8 +377,8 @@ onPullDownRefresh(() => {
   padding: 0;
   border-radius: 50%;
   line-height: 64rpx;
-  background: #fff7ed;
-  color: #b45309;
+  background: var(--dd-teal-50);
+  color: var(--dd-nav);
   font-size: 34rpx;
 }
 
@@ -396,7 +397,7 @@ onPullDownRefresh(() => {
 }
 
 .bottom-space {
-  height: 132rpx;
+  height: calc(132rpx + env(safe-area-inset-bottom));
 }
 
 .bottom-bar {
@@ -408,24 +409,29 @@ onPullDownRefresh(() => {
   grid-template-columns: 1fr 220rpx;
   gap: 16rpx;
   padding: 20rpx 24rpx calc(20rpx + env(safe-area-inset-bottom));
-  background: #ffffff;
-  box-shadow: 0 -8rpx 24rpx rgba(15, 23, 42, 0.08);
+  background: var(--dd-surface);
+  border-top: 1rpx solid var(--dd-line);
 }
 
 .submit-btn,
 .secondary-btn {
   height: 88rpx;
-  border-radius: 44rpx;
+  border-radius: var(--dd-radius);
+  width: 100%;
   font-size: 30rpx;
 }
 
+.submit-btn::after,
+.secondary-btn::after { border: 0; }
+
 .submit-btn {
-  background: #ff9f29;
-  color: #ffffff;
+  background: var(--dd-action-primary);
+  color: var(--dd-surface);
 }
 
 .secondary-btn {
-  background: #f2f4f7;
-  color: #344054;
+  background: var(--dd-surface);
+  border: 1rpx solid var(--dd-line);
+  color: var(--dd-nav);
 }
 </style>
