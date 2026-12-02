@@ -20,16 +20,9 @@ export function clearSession() {
   uni.removeStorageSync(sessionKey)
 }
 
-function onsiteServicePath(serviceId) {
-  return typeof serviceId === 'string' && /^[a-z\d_-]{1,120}$/i.test(serviceId)
-    ? '/pages/cooperation/onsite?serviceId=' + encodeURIComponent(serviceId)
-    : ''
-}
-
-export function requireSession(onsiteServiceId) {
+export function requireSession() {
   if (uni.getStorageSync(sessionKey)?.token) return true
-  const query = onsiteServicePath(onsiteServiceId) ? '?onsiteServiceId=' + encodeURIComponent(onsiteServiceId) : ''
-  uni.reLaunch({ url: '/pages/login/index' + query })
+  uni.reLaunch({ url: '/pages/login/index' })
   return false
 }
 
@@ -174,7 +167,7 @@ export async function downloadOperationMedia(assetId) {
   throw new Error('无法预览此附件')
 }
 
-export async function login(phone, password, onsiteServiceId) {
+export async function login(phone, password) {
   const result = await request('/v1/auth/login', { method: 'POST', authenticated: false, data: { phone, password } })
   if (!result?.token) throw new Error('登录失败，请检查账号和密码')
   const profile = await send('/v1/users/profile', {}, result.token)
@@ -183,8 +176,7 @@ export async function login(phone, password, onsiteServiceId) {
   }
   sessionVersion++
   uni.setStorageSync(sessionKey, { token: result.token, refreshToken: result.refreshToken || '', accountId: profile.id })
-  const onsitePath = onsiteServicePath(onsiteServiceId)
-  const target = onsitePath ? { accountId: profile.id, urls: [onsitePath] } : loginReturn
+  const target = loginReturn
   loginReturn = null
   openAfterLogin(target, profile.id)
 }

@@ -68,7 +68,6 @@
       </el-form>
       <div v-if="detail && detail.status !== 'pending'">
         <el-button @click="loadRecords">查看现场记录</el-button>
-        <el-button v-if="onsiteUrl" tag="a" :href="onsiteUrl" target="_blank" rel="noopener noreferrer">在移动管理端查看现场单</el-button>
         <el-table v-if="records.length" :data="records">
           <el-table-column prop="taskNo" label="任务单号" />
           <el-table-column label="任务"><template #default="{ row }">{{ row.action === 'pickup' ? '交车' : row.action === 'return' ? '回收' : row.action === 'intake' ? '入库' : '停车' }}</template></el-table-column>
@@ -153,19 +152,6 @@ const orders = ref<CooperationAppointmentOrder[]>([])
 const vehicles = ref<AdminVehicleRecord[]>([])
 const searchingVehicles = ref(false)
 const detail = ref<Booking>()
-const onsiteUrl = computed(() => {
-  const baseUrl = import.meta.env.VITE_MOBILE_ADMIN_H5_URL?.trim()
-  const booking = detail.value
-  if (!baseUrl || !booking || !['confirmed', 'in_progress', 'awaiting_storage', 'completed'].includes(booking.status)) return ''
-  try {
-    const url = new URL(baseUrl)
-    if (!['http:', 'https:'].includes(url.protocol)) return ''
-    url.hash = '/pages/cooperation/onsite?serviceId=' + encodeURIComponent(booking.id)
-    return url.href
-  } catch {
-    return ''
-  }
-})
 const page = ref(1)
 const total = ref(0)
 const error = ref('')

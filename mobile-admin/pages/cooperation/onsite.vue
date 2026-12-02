@@ -67,7 +67,7 @@
 
 <script setup>
 import { computed, ref } from 'vue'
-import { onLoad, onShow, onUnload } from '@dcloudio/uni-app'
+import { onShow, onUnload } from '@dcloudio/uni-app'
 import VehicleAcceptanceDraft from '../../components/VehicleAcceptanceDraft.vue'
 import { getSessionAccountId, request, requireSession } from '../../utils/api.js'
 import { newOperationRequestId } from '../../utils/operation-request-id.mjs'
@@ -80,7 +80,6 @@ const filters = [
 ]
 const stages = { pickup: '验车交车', return: '回收验车', storage: '入库、再上架或待命', completed: '已完成' }
 const activeFilter = ref('pickup')
-let linkedServiceId = ''
 const selectedId = ref('')
 const disposition = ref('')
 const selected = computed(() => items.value.find(item => item.id === selectedId.value))
@@ -316,26 +315,6 @@ async function submit(item, action) {
     if (current()) busy.value = false
   }
 }
-async function openLinkedService(id) {
-  if (!requireSession(id)) return
-  const current = currentSession()
-  try {
-    const item = await request(base + '/' + encodeURIComponent(id))
-    if (!current()) return
-    await changeFilter(stage(item))
-    if (!current()) return
-    if (!items.value.some(row => row.id === id)) items.value.unshift(item)
-    selectedId.value = id
-  } catch (cause) {
-    if (current()) error.value = cause.message
-  }
-}
-
-onLoad(options => {
-  if (typeof options?.serviceId === 'string' && /^[a-z\d_-]{1,120}$/i.test(options.serviceId)) {
-    linkedServiceId = options.serviceId
-  }
-})
 onShow(() => {
   if (!enabled) return
   const current = getSessionAccountId()
@@ -345,11 +324,6 @@ onShow(() => {
     busy.value = false
     error.value = ''
     clearList()
-  }
-  if (linkedServiceId) {
-    const id = linkedServiceId
-    linkedServiceId = ''
-    return openLinkedService(id)
   }
   if (selectedId.value) return refreshItem(selectedId.value)
   return list(1)
