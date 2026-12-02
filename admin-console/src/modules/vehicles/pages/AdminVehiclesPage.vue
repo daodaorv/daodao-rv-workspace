@@ -17,8 +17,20 @@
             <el-option label="使用中" value="in_use" /><el-option label="锁定" value="locked" /><el-option label="退役" value="retired" />
             <el-option label="下线" value="offline" />
           </el-select>
+          <template v-if="!calendarOnly && rentalCommissionEnabled">
+            <el-select v-model="sourceFilter" clearable placeholder="全部来源" @change="loadVehicles">
+              <el-option label="自营" value="self_operated" /><el-option label="托管" value="hosting" /><el-option label="合作供车" value="partner" />
+            </el-select>
+            <el-select v-model="partnerFilter" filterable clearable placeholder="全部合作方" @change="loadVehicles">
+              <el-option v-for="owner in sourceOwners.filter(item => item.type === 'partner')" :key="owner.id" :value="owner.id" :label="owner.label" />
+            </el-select>
+            <el-select v-model="modeFilter" clearable placeholder="全部合作方式" @change="loadVehicles">
+              <el-option label="分润点" value="points" /><el-option label="底价" value="floor" />
+            </el-select>
+            <router-link to="/vehicle-calendar">上架与档期</router-link>
+          </template>
           <el-button type="primary" @click="loadVehicles">刷新</el-button>
-          <el-button v-if="!calendarOnly" type="primary" @click="() => openVehicleCreate()">新增车辆</el-button>
+          <el-button v-if="!calendarOnly" type="primary" @click="() => openVehicleCreate()">录入车辆</el-button>
         </template>
 
       </div>
@@ -284,10 +296,12 @@
           <h3>车辆库</h3>
         <p class="muted">车辆实体、车牌、门店归属、资源状态、锁定与车联网就绪度。</p>
         </div>
-        <el-button type="primary" @click="openVehicleCreate()">新增车辆</el-button>
+        <el-button type="primary" @click="openVehicleCreate()">录入车辆</el-button>
       </div>
       <VehicleLibraryTable
         :vehicles="vehicles"
+        :source-owners="sourceOwners"
+        :current-schedule="currentSchedule"
         :loading="loading"
         :active-vehicle-id="activeVehicleId"
         @detail="loadDetail"
@@ -593,7 +607,8 @@
       </div>
       <div class="drawer-actions">
         <el-button @click="profileVisible = false">取消</el-button>
-        <el-button type="primary" :loading="Boolean(activeVehicleId)" :disabled="profileDescriptionUploading" @click="handleProfileSubmit">保存</el-button>
+        <el-button v-if="rentalCommissionEnabled" :disabled="Boolean(activeVehicleId) || profileDescriptionUploading" @click="handleProfileSubmit(true)">保存并上架</el-button>
+        <el-button type="primary" :loading="Boolean(activeVehicleId)" :disabled="profileDescriptionUploading" @click="handleProfileSubmit()">保存</el-button>
       </div>
     </FullPagePanel>
 
@@ -965,6 +980,7 @@ import { VEHICLE_TYPE_OPTIONS } from '@/shared/vehicle-types'
 import { richContentToHtml } from '@/shared/rich-content'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import { rentalCommissionEnabled } from '@/config/business-features'
 import {
   ElAlert,
   ElButton,
@@ -1107,6 +1123,10 @@ const businessFormFilter = ref('')
 const libraryStoreFilter = ref('')
 const businessForms = [{value:'rental',label:'租赁'},{value:'new_vehicle_sale',label:'新车销售'},{value:'used_vehicle_sale',label:'二手车销售'},{value:'consignment_sale',label:'寄售'},{value:'hosting',label:'托管'},{value:'static_hosting',label:'静态托管'}]
 const inventoryCalendar = ref<AdminVehicleInventoryCalendarPayload>(normalizeAdminVehicleInventoryCalendarPayload({}))
+const currentSchedule = computed(() => Object.fromEntries(inventoryCalendar.value.vehicles.flatMap(vehicle => {
+  const today = vehicle.days.find(day => day.date === defaultInventoryStartDate)
+  return today ? [[vehicle.id, getInventoryDayStatusLabel(today.status)]] : []
+})))
 const inventoryHolidayDays = ref<Record<string, HolidayDay>>({})
 const lockHolidayDays = ref<Record<string, HolidayDay>>({})
 const holidayError = ref('')
@@ -1117,6 +1137,9 @@ const inventoryCityId = ref('')
 const inventoryStoreId = ref('')
 const keyword = ref('')
 const statusFilter = ref('all')
+const sourceFilter = ref('')
+const partnerFilter = ref('')
+const modeFilter = ref<'points' | 'floor'>()
 const loading = ref(false)
 const inventoryLoading = ref(false)
 const errorMessage = ref('')
@@ -1160,7 +1183,7 @@ const profileStructuredDraft = computed({
 const profileDescriptionUploading = ref(false)
 interface IntakeProfile { id: string; brand: string; model: string; vehicleType: string; seats: number; beds: number; transmission: string; fuelType: string; description: string; richContent?: unknown; images: string[]; features: string[]; parameters?: Record<string, unknown>; dimensions?: { lengthMm?: number; widthMm?: number; heightMm?: number }; status: string }
 const intakeProfiles = ref<IntakeProfile[]>([])
-const sourceOwners = ref<Array<{ id: string; type: 'hosting' | 'agency'; label: string }>>([])
+const sourceOwners = ref<Array<{ id: string; type: 'hosting' | 'agency' | 'partner'; label: string }>>([])
 const intakeProfilesLoading = ref(false)
 const intakeUploading = ref(false)
 let intakeSearchVersion = 0
@@ -1788,6 +1811,9 @@ async function loadVehicles() {
   try {
     const payload = await fetchAdminVehicles({
       storeId: libraryStoreFilter.value || undefined,
+      sourceType: sourceFilter.value || undefined,
+      sourceOwnerId: partnerFilter.value || undefined,
+      cooperationMode: modeFilter.value || undefined,
       businessForm: businessFormFilter.value || undefined,
       keyword: keyword.value,
       status: normalizeAdminVehicleStatusFilter(statusFilter.value),
@@ -1873,7 +1899,7 @@ async function loadStoreOptions() {
 
 async function loadSourceOwners() {
   try {
-    const result = await request<{ owners: Array<{ id: string; type: 'hosting' | 'agency'; label: string }> }>('/admin/v1/vehicles/source-owners')
+    const result = await request<{ owners: Array<{ id: string; type: 'hosting' | 'agency' | 'partner'; label: string }> }>('/admin/v1/vehicles/source-owners')
     sourceOwners.value = result.owners
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '来源主体加载失败'
@@ -1980,7 +2006,11 @@ function openVehicleCreate(storeId = '') {
   vehicleCreateVisible.value = true
 }
 
-async function handleProfileSubmit() {
+async function handleProfileSubmit(openListing = false) {
+  if (profileForm.value.sourceType === 'partner' && profileForm.value.termsValid === false) {
+    ElMessage.warning('请填写合作金额或比例，并核对生效日期')
+    return
+  }
   if (profileDescriptionUploading.value) {
     ElMessage.warning('请等待素材上传完成')
     return
@@ -2002,10 +2032,16 @@ async function handleProfileSubmit() {
 
   activeVehicleId.value = plan.vehicleId
   try {
-    selectedVehicle.value = await updateAdminVehicleProfile({ vehicleId: plan.vehicleId, ...plan.payload })
+    selectedVehicle.value = await updateAdminVehicleProfile({
+      vehicleId: plan.vehicleId,
+      ...plan.payload,
+      sourceOwnerId: rentalCommissionEnabled ? profileForm.value.sourceOwnerId : undefined,
+      cooperationTerms: rentalCommissionEnabled && profileForm.value.sourceType === 'partner' ? profileForm.value.cooperationTerms ?? null : undefined,
+    })
     ElMessage.success('车辆资料已更新')
     profileVisible.value = false
     await loadVehicles()
+    if (openListing && selectedVehicle.value) await openOperations(selectedVehicle.value, 'status')
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '车辆资料更新失败'
   } finally {
@@ -2013,7 +2049,11 @@ async function handleProfileSubmit() {
   }
 }
 
-async function handleVehicleCreateSubmit(mediaUploadSessionIds: string[] = []) {
+async function handleVehicleCreateSubmit(mediaUploadSessionIds: string[] = [], openListing = false) {
+  if (vehicleCreateForm.value.sourceType === 'partner' && vehicleCreateForm.value.termsValid === false) {
+    ElMessage.warning('请填写合作金额或比例，并核对生效日期')
+    return
+  }
   if (intakeUploading.value) { ElMessage.warning('请等待图片上传完成'); return }
   const plan = buildVehicleCreatePlan({
     activeVehicleId: activeVehicleId.value,
@@ -2027,10 +2067,15 @@ async function handleVehicleCreateSubmit(mediaUploadSessionIds: string[] = []) {
 
   activeVehicleId.value = 'vehicle-create'
   try {
-    await createAdminVehicle({ ...plan.payload, mediaUploadSessionIds })
+    const vehicle = await createAdminVehicle({
+      ...plan.payload,
+      mediaUploadSessionIds,
+      cooperationTerms: rentalCommissionEnabled && vehicleCreateForm.value.sourceType === 'partner' ? vehicleCreateForm.value.cooperationTerms ?? null : undefined,
+    })
     ElMessage.success('车辆已入库')
     vehicleCreateVisible.value = false
     await loadVehicles()
+    if (openListing) await openOperations(vehicle, 'status')
   } catch (error) {
     const message = error instanceof Error ? error.message : '车辆入库失败'
     errorMessage.value = message
@@ -2434,7 +2479,11 @@ watch(stores, () => {
 onMounted(() => {
   void loadStoreOptions()
   void loadVehicles()
+  if (rentalCommissionEnabled) void loadSourceOwners()
   void loadInventoryCalendar()
+  if (rentalCommissionEnabled && typeof route.query.vehicleId === 'string') {
+    void fetchAdminVehicleDetail(route.query.vehicleId).then(openProfile).catch(() => { errorMessage.value = '指定车辆不存在或无权查看' })
+  }
   if (route.query.create === '1') {
     void nextTick(() => openVehicleCreate(typeof route.query.storeId === 'string' ? route.query.storeId : ''))
   }

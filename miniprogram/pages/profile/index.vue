@@ -71,6 +71,7 @@
 		</view>
 
 		<!-- 订单状态栏 -->
+    <view v-if="cooperationEnabled && isLogin && partnerHandoverEnabled" class="card-container"><button @tap="navigateTo('/pages/profile-sub/cooperation-services')">我的代交接与结算摘要</button></view>
     <view v-if="cooperationEnabled && isLogin" class="card-container"><button @tap="navigateTo('/pages/order/cooperation')">合作车辆交接确认</button></view>
 		<!-- 订单状态栏 -->
 		<view class="card-container order-card">
@@ -147,6 +148,7 @@ import { getOrders } from '@/api/order';
 import { logger } from '@/utils/logger';
 import { resolveAvatarUrl } from '@/utils/image-url';
 import { getWalletSummary } from '@/api/wallet';
+import { partnerHandoverApi } from '@/api/cooperation';
 
 // 获取系统状态栏高度
 const statusBarHeight = ref(0);
@@ -156,6 +158,7 @@ statusBarHeight.value = windowInfo.statusBarHeight || 0;
 
 // 登录状态
 const isLogin = ref(false);
+const partnerHandoverEnabled = ref(false);
 
 // 用户信息
 const userInfo = ref({
@@ -186,7 +189,6 @@ const listMenu = ref([
   { name: '托管收益', icon: 'rmb-circle-fill', path: '/pages/hosting-sub/income/index' },
   { name: '电子合同', icon: 'file-text', path: '/pages/contracts/index' },
 	{ name: '推广中心', icon: 'share-fill', path: '/pages/profile-sub/promotion-center' },
-	{ name: '合作服务预约', icon: 'calendar', path: '/pages/profile-sub/cooperation-services' },
 	{ name: '常用联系人', icon: 'account-fill', path: '/pages/profile-sub/contacts' },
 	{ name: '地址管理', icon: 'map-fill', path: '/pages/profile-sub/address' },
 	{ name: '站内通知', icon: 'bell', path: '/pages/profile-sub/notifications' },
@@ -198,6 +200,13 @@ const listMenu = ref([
 // 页面显示时检查登录状态
 onShow(() => {
 	checkLoginStatus();
+	partnerHandoverEnabled.value = false;
+	if (cooperationEnabled && isLogin.value) {
+		const accountId = userInfo.value.id;
+		void partnerHandoverApi.list().then(() => {
+			partnerHandoverEnabled.value = isLogin.value && userInfo.value.id === accountId;
+		}).catch(() => undefined);
+	}
 	if (isLogin.value) {
 		loadOrderCounts();
 		loadWalletBalance();

@@ -5,23 +5,28 @@ import { createContext, runInContext } from 'node:vm'
 import { parse } from '@vue/compiler-sfc'
 import { newOperationRequestId } from '../utils/operation-request-id.mjs'
 
-function pageScript(path) {
+function pageScript(path, flags = {}) {
   const filename = new URL('../pages/' + path + '.vue', import.meta.url)
   const { descriptor } = parse(readFileSync(filename, 'utf8'))
-  return descriptor.scriptSetup.content.replace(/^import .*$/gm, '')
+  return descriptor.scriptSetup.content.replace(/^import .*$/gm, '').replaceAll('import.meta.env', '(' + JSON.stringify(flags) + ')')
+}
+
+const cooperationTestFlags = {
+  VITE_COOPERATION_MANAGEMENT_ENABLED: 'true',
+  VITE_UNIFIED_ACCEPTANCE_ENABLED: 'true'
 }
 
 test('合作现场下页和刷新失败均保留列表和页码', async () => {
   let fail = false, show
   const calls = []
-  const ctx = createContext({ ref: value => ({ value }), onShow: fn => { show = fn }, onUnload() {},
+  const ctx = createContext({ ref: value => ({ value }), computed: getter => ({ get value() { return getter() } }), onShow: fn => { show = fn }, onUnload() {},
     requireSession: () => true, getSessionAccountId: () => 'staff-a', request: async (_, { data }) => {
       calls.push(data.page)
       if (fail) throw new Error('测试读取失败')
       return { items: [{ id: `service-${data.page}` }], page: data.page, pageSize: 1, total: 3 }
     } })
   const run = code => runInContext(code, ctx)
-  run(pageScript('cooperation/onsite')); await show(); await run('list(2)'); fail = true
+  run(pageScript('cooperation/onsite', cooperationTestFlags)); await show(); await run('list(2)'); fail = true
   await run('list(1)'); await run('list(page.value + 1)')
   assert.equal(run('page.value'), 2)
   assert.equal(run('items.value.length'), 2)
@@ -35,7 +40,7 @@ test('合作现场重复确认仅打开一个弹窗，失败重试沿用原员�
   let signedIn = 'a', show
   const actions = [], prompts = [], storage = new Map()
   const item = { id: 'rental1', version: 2, serviceMode: 'handover_pair', status: 'confirmed', tasks: [] }
-  const ctx = createContext({ ref: value => ({ value }), onShow: fn => { show = fn }, onUnload() {}, item,
+  const ctx = createContext({ ref: value => ({ value }), computed: getter => ({ get value() { return getter() } }), onShow: fn => { show = fn }, onUnload() {}, item,
     newOperationRequestId,
     requireSession: () => true, getSessionAccountId: () => signedIn,
     uni: { showModal: options => prompts.push(options), getStorageSync: key => storage.get(key), setStorageSync: (key, value) => storage.set(key, value), removeStorageSync: key => storage.delete(key) },
@@ -47,15 +52,15 @@ test('合作现场重复确认仅打开一个弹窗，失败重试沿用原员�
       return { ...item, version: 3, status: 'in_progress' }
     } })
   const run = code => runInContext(code, ctx)
-  run(pageScript('cooperation/onsite')); await show()
-  const first = run('submit(item)'); await run('submit(item)')
+  run(pageScript('cooperation/onsite', cooperationTestFlags)); await show()
+  const first = run("submit(item, 'pickup')"); await run("submit(item, 'pickup')")
   assert.equal(prompts.length, 1)
   prompts[0].success({ confirm: true }); await first
-  const retry = run('submit(item)'); prompts[1].success({ confirm: true }); await retry
+  const retry = run("submit(item, 'pickup')"); prompts[1].success({ confirm: true }); await retry
   assert.equal(actions[1].requestId, actions[0].requestId)
   assert.equal(actions[1].confirmedOnSite, true)
   assert.equal(storage.size, 0)
-  const switched = run('submit(item)'); signedIn = 'b'; await show()
+  const switched = run("submit(item, 'pickup')"); signedIn = 'b'; await show()
   prompts[2].success({ confirm: true }); await switched
   assert.equal(actions.length, 2)
 })

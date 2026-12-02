@@ -1,3 +1,4 @@
+import { postRentalCommissionAtCompletion } from './rental-commission.js'
 import { scheduleRentalReturnSms } from './rental-return-sms-service.js'
 import { isRentalVehicleChange, rentalPaidNetAmount } from './rental-payment-progression-service.js'
 import { createNotificationMessage } from './notification-service.js'
@@ -835,7 +836,10 @@ export async function syncFulfillmentOrderAfterTaskCompletion(
       }
     })
 
-    if (returnStatus === 'completed') await captureHostingContractAtCompletion(tx, orderTask.order.id)
+    if (returnStatus === 'completed') {
+      await captureHostingContractAtCompletion(tx, orderTask.order.id)
+      await postRentalCommissionAtCompletion(tx, orderTask.order.id)
+    }
     await createOrderStatusLog(tx, orderTask.order.id, returnStatus, specialOfferChargeId ? '还车验收完成，等待特惠重算补款' : note || 'return handoff record completed')
     await tx.vehicle.update({
       where: { id: orderTask.order.vehicleId },

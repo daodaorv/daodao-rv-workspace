@@ -1,3 +1,4 @@
+import { resolveRentalCommissionAtBooking } from '../../services/rental-commission.js'
 import { loadActiveRentalPriceRules, quoteVehicleRental } from '../../services/vehicle-rental-pricing-service.js'
 import { createHash } from 'node:crypto'
 import { resolveRentalBaseFees } from '../../services/rental-base-fees.js'
@@ -81,6 +82,7 @@ const createSpecialOfferOrderSchema = z.object({
   quoteVersion: z.string().trim().length(64),
   couponCode: z.string().trim().optional(),
   channelCode: z.string().trim().optional(),
+  shareTicket: z.string().regex(/^[A-Za-z0-9_-]{24}$/).optional(),
   remarks: z.string().trim().optional(),
   contactInfo: z.object({
     name: z.string().trim().min(1),
@@ -372,18 +374,29 @@ export async function registerSpecialOfferRoutes(app: FastifyInstance) {
       } as unknown as Prisma.InputJsonValue
       const paymentDeadline = new Date(Date.now() + 30 * 60 * 1000)
       const orderNo = generateOrderNo()
+      const packagePaid = Math.max(price.packageFeeCents - price.discountCents, 0)
+      const includedRoute = Math.min(packagePaid, routeFees.crossStoreReturnFeeCents)
       const commissionFeeItems = [
-        { id: 'special_offer_package', feeType: 'rental_fee', name: '特惠套餐费用', amountCents: Math.max(price.packageFeeCents - price.discountCents, 0) },
-        ...(price.insuranceFeeCents > 0 ? [{ id: 'special_offer_insurance', feeType: 'insurance_fee', name: '保险费用', amountCents: price.insuranceFeeCents }] : []),
-        ...frozenFees.services.map(item => ({ id: item.feeId, feeType: 'service_fee', name: item.name, amountCents: item.amountCents, excludeFromCommission: item.excludeFromCommission })),
+        { id: 'special_offer_package', feeType: 'rental_fee', name: '特惠套餐租赁费', amountCents: packagePaid - includedRoute },
+        ...(includedRoute > 0 ? [{ id: 'cross_store_return_fee', feeType: 'cross_store_return_fee', name: '异地还车费', amountCents: includedRoute, excludeFromCommission: true }] : []),
+        ...(price.insuranceFeeCents > 0 ? [{ id: 'special_offer_insurance', feeType: 'insurance_fee', name: '保险费用', amountCents: price.insuranceFeeCents, excludeFromCommission: true }] : []),
+        ...frozenFees.services.map(item => ({ id: item.feeId, feeType: 'service_fee', name: item.name, amountCents: item.amountCents, excludeFromCommission: item.excludeFromCommission === true })),
         ...(frozenFees.storeFee > 0 ? [{ id: 'store_service_fee', feeType: 'store_service_fee', name: '门店服务费', amountCents: frozenFees.storeFee, excludeFromCommission: true }] : []),
       ]
       const attributionSnapshot = await resolveResourceAttribution(tx, 'vehicle', offer.vehicleId)
-      const channel = await resolveDistributionChannel(tx, body.channelCode)
+      const share = body.shareTicket ? await tx.shareRecord.findFirst({
+        where: { id: body.shareTicket, scene: 'special_offer', businessId: offer.id, accountId: { not: request.user.sub },
+          shareTime: { gt: new Date(Date.now() - 30 * 86400_000) } },
+        select: { id: true, accountId: true }
+      }) : null
+      if (share) await tx.shareRecord.update({ where: { id: share.id }, data: { conversionCount: { increment: 1 } } })
+      const channel = share ? null : await resolveDistributionChannel(tx, body.channelCode)
       if (channel) attributionSnapshot.partners.push({ partnerId: channel.partnerId, relationRole: 'distributor', basisPoints: channel.basisPoints, config: { channelCode: channel.code, channelId: channel.id } })
+      const { rentalSource, feeItems: rentalCommissionFeeItems, ...rentalCommission } = await resolveRentalCommissionAtBooking(tx, offer.vehicleId, pickupTime, commissionFeeItems)
       const order = await tx.order.create({
         data: {
           orderNo,
+          ...rentalCommission,
           accountId: request.user.sub,
           rentalNoticeVersion: notice.version,
           rentalNoticeAcceptedAt: new Date(),
@@ -411,8 +424,8 @@ export async function registerSpecialOfferRoutes(app: FastifyInstance) {
           contactIdCard: body.contactInfo.idCard || null,
           contactDriverLicense: license.licenseNo,
           driverLicenseSnapshot: { name: license.name, licenseNo: license.licenseNo, carClass: license.carClass, validTo: license.validTo.toISOString(), frontAssetId: license.frontAssetId, backAssetId: license.backAssetId, verifiedAt: license.createdAt.toISOString() },
-          commissionFeeSnapshot: commissionFeeItems,
-          attributionSnapshot: attributionSnapshot as unknown as Prisma.InputJsonValue
+          commissionFeeSnapshot: rentalCommissionFeeItems,
+          attributionSnapshot: { ...attributionSnapshot, ...(rentalSource ? { rentalSource } : {}), ...(share ? { shareTicket: share.id, sharerAccountId: share.accountId } : {}) } as unknown as Prisma.InputJsonValue
         }
       })
       const consumed = await tx.driverLicenseOcrSession.deleteMany({ where: { id: license.id, accountId: request.user.sub } })

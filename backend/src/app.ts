@@ -55,6 +55,8 @@ import { registerAdminOrderVehiclePlateRoutes } from './routes/admin-order-vehic
 import { registerAdminOrderAftersaleRoutes } from './routes/admin-order-aftersale.js'
 import { registerAdminStoreRoutes, registerOpsStoreDirectory } from './routes/admin-stores.js'
 import { registerAdminUserRoutes, registerUserDirectory } from './routes/admin-users.js'
+import { registerRentalReconciliationRoutes } from './routes/rental-reconciliation.js'
+import { registerAdminCommissionRoutes } from './routes/admin-commission.js'
 import { registerAdminVehicleRoutes } from './routes/admin-vehicles.js'
 import { registerAdminBrandModelRoutes } from './routes/admin-brand-models.js'
 import { registerAdminVehicleCostRoutes } from './routes/admin-vehicle-costs.js'
@@ -66,6 +68,12 @@ import { registerOpsVehicleOperationRoutes } from './routes/ops-vehicle-operatio
 import { registerOpsValueFeeRoutes } from './routes/ops-value-fees.js'
 import { registerHealthRoutes } from './routes/health.js'
 import { registerCustomerAcceptanceRoutes } from './routes/vehicle-acceptance.js'
+import { registerCooperationManagementRoutes } from './routes/cooperation-management.js'
+import { registerCooperationAccountBindingRoutes } from './routes/cooperation-account-bindings.js'
+import { registerCooperationFinanceRoutes } from './routes/cooperation-finance.js'
+import { registerCooperationServiceOrderRoutes } from './routes/cooperation-service-orders.js'
+import { registerCooperationParkingRoutes } from './routes/cooperation-parking.js'
+import { registerCooperationPartnerServiceRoutes } from './routes/v1/cooperation-partner-services.js'
 import { registerAdminHostingOwnerCarApplicationRoutes } from './routes/hosting-owner-car-applications.js'
 import { registerHostingCostOperations } from './routes/hosting-cost-operations.js'
 import { registerFinanceHostingCosts, registerOwnerHostingCosts } from './routes/hosting-cost-authorization.js'
@@ -177,6 +185,8 @@ export async function buildApp(config: AppConfig) {
 
   const registerV1Routes = async (instance: FastifyInstance) => {
     await registerCustomerAcceptanceRoutes(instance)
+    await registerCooperationParkingRoutes(instance, 'customer')
+    await registerCooperationPartnerServiceRoutes(instance)
     await registerAuthRoutes(instance, { refreshTokenTtlDays: config.refreshTokenTtlDays })
     await registerPublishedAgreementRoutes(instance)
     await registerElectronicContractUserRoutes(instance)
@@ -224,9 +234,16 @@ export async function buildApp(config: AppConfig) {
 
   const registerAdminRoutesPlugin: FastifyPluginAsync = async (instance) => {
     registerAdminActionPermissionHook(instance)
+    await registerCooperationManagementRoutes(instance)
+    await registerCooperationAccountBindingRoutes(instance)
+    await registerCooperationFinanceRoutes(instance)
+    await registerCooperationServiceOrderRoutes(instance)
+    await registerCooperationParkingRoutes(instance, 'admin')
     await registerAdminUserRoutes(instance)
     await registerAdminStoreRoutes(instance)
     await registerAdminVehicleRoutes(instance)
+    await registerAdminCommissionRoutes(instance)
+    await registerRentalReconciliationRoutes(instance)
     await registerAdminBrandModelRoutes(instance)
     await registerAdminVehicleCostRoutes(instance)
     await registerAdminRentalPricingRoutes(instance)
@@ -276,6 +293,7 @@ export async function buildApp(config: AppConfig) {
     registerFinanceHostingCosts(instance, 'mobile_admin')
     registerHostingCostOperations(instance, 'mobile_admin')
     await registerOpsFulfillmentRoutes(instance)
+    await registerCooperationParkingRoutes(instance, 'ops')
     registerAftersaleGetV1OrdersIncidentsReconciliationExportRoute(instance, true)
     registerAftersaleGetV1OrdersIncidentsExpensesRoute(instance, true)
     registerAftersalePostV1OrdersIncidentsByIdExpensesRoute(instance, true)

@@ -35,7 +35,7 @@
         <p>原始费用 {{ money(detail.grossCents) }} · 有效减免 {{ money(detail.netWaivedCents) }} · 净收款 {{ money(detail.netPaidCents) }} · 待收 {{ money(detail.outstandingCents) }}</p>
         <p>累计收款 {{ money(detail.paidCents) }} · 退款 {{ money(detail.refundedCents) }} · 收款冲销 {{ money(detail.reversedReceiptCents) }} · 累计减免 {{ money(detail.waivedCents) }} · 减免冲销 {{ money(detail.reversedWaiverCents) }}</p>
         <p v-if="detail.snapshot.parking">实际停车：{{ date(detail.snapshot.parking.enteredAt) }} 至 {{ date(detail.snapshot.parking.exitedAt) }}，计费{{ detail.snapshot.parking.days }}天</p>
-        <p v-else>收费单位：取车和还车一组，两次交接合计375元。</p>
+        <p v-else>收费单位：取车和还车一组，两次交接合计金额请按已批准规则填写。口头举例 375 元，举例或常用配置，非已生效默认。</p>
         <el-alert v-if="detail.disputed" :title="'费用异议：'+detail.disputeReason" type="warning" :closable="false" />
         <el-button :disabled="working" @click="open(detail.id)">刷新账单</el-button><el-button v-if="review" :disabled="working" @click="dispute">{{ detail.disputed?'记录解决依据并解除异议':'登记费用异议' }}</el-button>
         <h3>收款、减免与调整记录</h3>
@@ -65,6 +65,7 @@ import {getCooperationStatement,type CooperationStatement} from '../../api/coope
 import { useAuthStore } from '../../stores/auth'
 import { listCooperationBills,listUnbilledCooperation,getCooperationBill,issueCooperationBill,submitBillApplication,reviewBillApplication,setBillDispute,uploadBillProof,readBillProof,type CooperationBill,type UnbilledService,type FinanceRequest,type FinanceKind,type BillApplication,isFinanceAdjustment } from '../../api/cooperation-finance'
 import { cooperationManagementEnabled as enabled } from '../../config/business-features'
+const props = defineProps<{ initialBillId?: string }>()
 const auth=useAuthStore()
 const statementVisible=ref(false),statementBusy=ref(false),statementError=ref(''),statementDates=ref<string[]>([]),statement=ref<CooperationStatement|null>(null)
 function showStatement(){statementVisible.value=true}
@@ -119,6 +120,6 @@ async function reviewRequest(item:FinanceRequest,approved:boolean){if(!detail.va
 async function dispute(){if(!detail.value||working.value)return;let reason:string;try{const result=await ElMessageBox.prompt(detail.value.disputed?'请说明核查结果与解决依据':'请说明费用异议原因','费用异议',{inputValidator:v=>Boolean(v&&v.trim().length>=5)||'至少填写5字',confirmButtonText:'确认记录',cancelButtonText:'取消'});reason=result.value}catch{return}working.value=true;try{await setBillDispute(detail.value.id,{expectedVersion:detail.value.version,disputed:!detail.value.disputed,reason});await refreshDetail(detail.value.id)}catch(e){detailError.value=message(e)}finally{working.value=false}}
 function clearProof(){if(proofUrl.value)URL.revokeObjectURL(proofUrl.value);proofUrl.value=''}
 async function proof(assetId:string){if(!detail.value)return;try{const blob=await readBillProof(detail.value.id,assetId);clearProof();proofUrl.value=URL.createObjectURL(blob);proofVisible.value=true}catch(e){detailError.value=message(e)}}
-onBeforeUnmount(clearProof);onMounted(load)
+onBeforeUnmount(clearProof);onMounted(() => { void load(); if (props.initialBillId) void open(props.initialBillId) })
 </script>
 <style scoped>.finance-page{padding:24px}.toolbar{display:flex;gap:12px;margin:20px 0}.toolbar .el-input{max-width:400px}.el-pagination{margin:16px 0}:global(.finance-detail .el-dialog__body){max-height:80vh;overflow-y:auto}</style>

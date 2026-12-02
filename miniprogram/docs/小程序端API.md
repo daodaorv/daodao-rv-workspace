@@ -1,5 +1,12 @@
 # 小程序端 API
 
+## 2026-12-02 合作商代交接和租赁分润明细
+
+- 合作与统一验收开关同时启用时，已绑定合作档案的账号可以调用 `GET /api/v1/cooperation/my-handover`。服务单、候选车辆和平台租赁收益摘要按登录账号关联的档案隔离。
+- `POST /api/v1/cooperation/my-handover` 提交本方外部订单号、车辆库 ID、起租和还车时间及服务项目。取还和停车可以同时出现在一张服务单中，费用依据批准规则快照。
+- 分润开关启用时，`GET /api/v1/commission/my-earnings?rentalPromotion=true` 只查本人分享归因的租赁分润。用 `postedAt` 显示入账，用 `settledAt` 显示已结算。托管收入明细在有效完成快照存在时返回 `revenueSharePercent`。
+- 上述页面和接口已按隔离分支确认结构接入，生产开关保持关闭。
+
 ## 2026-11-23 分享、访问和租赁下单归因
 
 | 接口 | 输入和用途 |

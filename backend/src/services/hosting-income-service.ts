@@ -1,6 +1,9 @@
+import { calculateHostingOwnerShare } from './hosting-commission-basis.js'
 import type { Prisma } from '@prisma/client'
 import { centsToYuan } from './hosting-service.js'
 import { getWalletSummary } from './wallet-service.js'
+
+export { calculateHostingNetIncome, calculateHostingOwnerShare } from './hosting-commission-basis.js'
 
 const VEHICLE_STATUS_TEXT: Record<string, { status: string; statusText: string }> = {
   available: {
@@ -199,6 +202,7 @@ function toHostingWithdrawStatusText(status: string) {
 type OwnerIncomeOrder = HostingIncomeOrderRecord & {
   incomeCents: number
   postedAt: Date | null
+  revenueSharePercent: number | null
 }
 
 async function listHostingIncomeOrders(
@@ -244,7 +248,12 @@ async function listHostingIncomeOrders(
     const amount = payment?.amount ?? (snapshot?.vehicleId === order.vehicleId
       ? calculateHostingOwnerShare(order, snapshot.revenueSharePercent)
       : null)
-    return amount === null ? [] : [{ ...order, incomeCents: amount, postedAt: payment?.createdAt ?? null }]
+    return amount === null ? [] : [{
+      ...order,
+      incomeCents: amount,
+      postedAt: payment?.createdAt ?? null,
+      revenueSharePercent: snapshot?.revenueSharePercent ?? null
+    }]
   })
 }
 
@@ -293,26 +302,6 @@ function buildHostingIncomeMetrics(orders: OwnerIncomeOrder[]) {
     monthEstimate,
     vehicleMap
   }
-}
-
-export function calculateHostingNetIncome(order: Pick<HostingIncomeOrderRecord, 'actualAmount' | 'commissionFeeSnapshot'>) {
-  const snapshot: unknown = order.commissionFeeSnapshot
-  if (!Array.isArray(snapshot) || snapshot.length === 0) return order.actualAmount
-  const excluded = snapshot.reduce<number>((sum, item: unknown) => {
-    if (!item || typeof item !== 'object') return sum
-    const row = item as { amountCents?: unknown; excludeFromCommission?: unknown }
-    return row.excludeFromCommission === true && typeof row.amountCents === 'number' ? sum + row.amountCents : sum
-  }, 0)
-  return Math.max(0, order.actualAmount - excluded)
-}
-
-export function calculateHostingOwnerShare(
-  order: Pick<HostingIncomeOrderRecord, 'actualAmount' | 'commissionFeeSnapshot'>,
-  percent: number | null
-) {
-  return percent !== null && Number.isInteger(percent) && percent >= 0 && percent <= 100
-    ? Math.round(calculateHostingNetIncome(order) * percent / 100)
-    : null
 }
 
 export async function getHostingIncomeSummary(
@@ -402,6 +391,7 @@ export async function getHostingIncomeDetail(
       amount: centsToYuan(order.incomeCents),
       period: formatDateRange(order.pickupTime, order.returnTime),
       settleDate: formatDate(order.postedAt),
+      revenueSharePercent: order.revenueSharePercent,
       status: order.postedAt ? 'completed' : 'pending',
       statusText: order.postedAt ? '已结算' : '待结算'
     })),

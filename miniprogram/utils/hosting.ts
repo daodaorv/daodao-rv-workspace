@@ -369,6 +369,7 @@ export function normalizeHostingIncomeDetailPayload(input: LooseRecord): Hosting
           amount: pickNumber(record.amount),
           period: trimString(record.period),
           settleDate: trimString(record.settleDate),
+          ...(typeof record.revenueSharePercent === 'number' ? { revenueSharePercent: record.revenueSharePercent } : {}),
           status: trimString(record.status),
           statusText: trimString(record.statusText)
         }

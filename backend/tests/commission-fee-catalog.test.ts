@@ -20,3 +20,11 @@ describe('commission fee catalog', () => {
     expect(isCommissionFeeTypeAllowed('service', 'private_cost')).toBe(false)
   })
 })
+
+it('publishes the fixed rental fee policy', () => {
+  const items = listCommissionFeeCatalog('vehicle')
+  expect(items.find(item => item.feeType === 'rental_fee')).toMatchObject({ locked: true, excludeFromCommission: false })
+  for (const feeType of ['insurance_fee', 'store_service_fee', 'cross_store_return_fee', 'handover_fee', 'parking_fee']) {
+    expect(items.find(item => item.feeType === feeType)).toMatchObject({ locked: true, excludeFromCommission: true })
+  }
+})

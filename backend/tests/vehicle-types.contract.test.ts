@@ -8,19 +8,26 @@ import { VEHICLE_TYPE_OPTIONS } from '../src/lib/vehicle-types.js'
 let app: Awaited<ReturnType<typeof createApp>>
 const prefix = `type-${randomUUID()}`
 let token = ''
+let fixtureProfileId: string | undefined
 beforeAll(async () => {
   app = await createApp()
   const login = await app.inject({ method: 'POST', url: '/api/v1/auth/login', payload: { phone: '13900000000', password: 'Passw0rd!' } })
   token = login.json().data.token
-  const { dimensions: _dims, richContent: _richContent, ...template } = await prisma.vehicle.findFirstOrThrow()
+  const { dimensions: _dims, richContent: _richContent, cooperationTerms: _cooperationTerms, ...template } = await prisma.vehicle.findFirstOrThrow()
+  const profile = await prisma.brandModelProfile.create({ data: {
+    brand: '测试车型', model: `${prefix}-A 型车`, vehicleType: 'motorhome_a',
+    rentalBasePriceCents: 52000, images: [], features: [], status: 'active'
+  } })
+  fixtureProfileId = profile.id
   for (const [suffix, type] of [['new', 'motorhome_a'], ['alias', 'A型房车'], ['broad', 'motorhome']]) {
-    await prisma.vehicle.create({ data: { ...template, businessForms: ['rental'], images: [], features: [], parameters: {}, dimensions: {}, tags: [], id: `${prefix}-${suffix}`, vehicleType: type, licensePlate: null, status: 'available' } })
+    await prisma.vehicle.create({ data: { ...template, businessForms: ['rental'], images: [], features: [], parameters: {}, dimensions: {}, tags: [], id: `${prefix}-${suffix}`, brandModelProfileId: profile.id, vehicleType: type, licensePlate: null, status: 'available' } })
   }
 })
 afterAll(async () => {
   await prisma.adminAuditLog.deleteMany({ where: { targetId: { startsWith: prefix } } })
   await prisma.staticParkingPlan.deleteMany({ where: { name: { startsWith: prefix } } })
   await prisma.vehicle.deleteMany({ where: { id: { startsWith: prefix } } })
+  if (fixtureProfileId) await prisma.brandModelProfile.delete({ where: { id: fixtureProfileId } })
   await app?.close()
 })
 

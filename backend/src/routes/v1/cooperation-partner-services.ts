@@ -14,6 +14,20 @@ import { quoteStatuses, quoteSnapshot } from '../../services/cooperation-service
 import { capabilityCoversStores } from '../../services/cooperation-service-capabilities.js'
 import { requireActiveCooperationPartner } from '../../services/cooperation-partner-identity-service.js'
 
+import { cooperationBookingSchema, createCooperationBooking, requireCooperationExecution } from '../../services/cooperation-service-booking.js'
+
+const partnerBookingSchema = z.object({
+  requestId: z.string().uuid(),
+  externalOrderNo: z.string().trim().min(1).max(120),
+  vehicleId: z.string().min(1),
+  services: z.array(z.enum(['handover', 'parking'])).min(1).max(2),
+  expectedStartAt: z.string().datetime({ offset: true }),
+  expectedEndAt: z.string().datetime({ offset: true }),
+  contactName: z.string().optional(),
+  contactPhone: z.string().optional(),
+  remark: z.string().optional()
+}).strict()
+
 const inputSchema = z.object({
   requestId: z.string().uuid(), storeId: z.string().min(1), ruleId: z.string().min(1).optional(), quoteId: z.string().min(1),
   externalOrderNo: z.string().trim().max(120).default(''), vehicleName: z.string().trim().min(2).max(120),
@@ -34,6 +48,62 @@ const quoteInputSchema = z.object({
 }).strict()
 
 export async function registerCooperationPartnerServiceRoutes(app: FastifyInstance) {
+  app.get('/v1/cooperation/my-handover', { preHandler: [app.authenticate] }, async request => {
+    requireCooperationExecution()
+    const partner = await requireActiveCooperationPartner(app.prisma, request.user.sub)
+    if (!partner) throw createHttpError(403, '当前账号未绑定合作方')
+    const query = z.object({
+      page: z.coerce.number().int().positive().default(1),
+      vehicleKeyword: z.string().trim().max(120).default('')
+    }).parse(request.query)
+    const where = { partnerId: partner.id, orderType: 'external' }
+    const [items, total, vehicles, rental] = await Promise.all([
+      app.prisma.cooperationServiceOrder.findMany({
+        where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip: (query.page - 1) * 20, take: 20,
+        select: { id: true, serviceNo: true, externalOrderNo: true, vehicleName: true, licensePlate: true, expectedStartAt: true,
+          expectedEndAt: true, services: true, status: true, handoverAmountCents: true, ruleSnapshot: true,
+          parking: { select: { amountCents: true } },
+          tasks: { select: { taskType: true, status: true } }
+        }
+      }),
+      app.prisma.cooperationServiceOrder.count({ where }),
+      app.prisma.vehicle.findMany({
+        where: { sourceOwnerId: partner.id, sourceType: { in: ['partner', 'agency'] }, status: { in: ['available', 'offline'] },
+          licensePlate: { not: null }, intakeAt: { not: null },
+          ...(partner.storeScopeMode === 'all_stores' ? {} : { storeId: { in: partner.stores.map(store => store.storeId) } }),
+          ...(query.vehicleKeyword ? { OR: [{ name: { contains: query.vehicleKeyword } }, { licensePlate: { contains: query.vehicleKeyword } }] } : {})
+        },
+        orderBy: [{ name: 'asc' }, { id: 'asc' }], take: 50,
+        select: { id: true, name: true, licensePlate: true }
+      }),
+      process.env.COMMISSION_MANAGEMENT_ENABLED === 'true' ? app.prisma.commissionAllocation.findMany({
+        where: { partyId: partner.id, partyRole: { in: ['vehicle_source', 'vehicle_source_floor', 'distributor', 'store', 'operator'] },
+          attributionSnapshot: { path: '$.rentalSource', not: Prisma.AnyNull } },
+        orderBy: [{ settledAt: 'desc' }, { id: 'desc' }], take: 30,
+        select: { id: true, orderId: true, orderNo: true, partyRole: true, amountCents: true, adjustmentCents: true, settledAt: true }
+      }) : []
+    ])
+    const posted = new Set((rental.length ? await app.prisma.order.findMany({
+      where: { id: { in: rental.map(row => row.orderId) }, status: 'completed',
+        attributionSnapshot: { path: '$.rentalCommissionPostedAt', not: Prisma.AnyNull } },
+      select: { id: true }
+    }) : []).map(order => order.id))
+    return success({ items: items.map(({ ruleSnapshot, ...item }) => {
+      const rule = z.object({ config: z.object({ handoverPairCents: z.number(), parkingDayCents: z.number() }) }).safeParse(ruleSnapshot)
+      return { ...item, frozenRates: rule.success ? rule.data.config : null }
+    }), vehicles, rental: rental.map(({ orderId, ...row }) => ({ ...row, posted: posted.has(orderId) })), total, page: query.page, pageSize: 20 })
+  })
+  app.post('/v1/cooperation/my-handover', { preHandler: [app.authenticate] }, async request => {
+    requireCooperationExecution()
+    const partner = await requireActiveCooperationPartner(app.prisma, request.user.sub)
+    if (!partner) throw createHttpError(403, '当前账号未绑定合作方')
+    const input = partnerBookingSchema.safeParse(request.body)
+    if (!input.success) throw createHttpError(400, '请核对外部订单号、车辆、服务项目和预约起止时间')
+    const parsed = cooperationBookingSchema.safeParse({ ...input.data, orderType: 'external' })
+    if (!parsed.success) throw createHttpError(400, parsed.error.issues.find(issue => issue.code === 'custom')?.message ?? '请核对代交接订单资料')
+    const item = await app.prisma.$transaction(tx => createCooperationBooking(tx, parsed.data, { id: request.user.sub, source: 'partner', partnerId: partner.id }))
+    return success({ id: item.id, serviceNo: item.serviceNo })
+  })
   app.get('/v1/cooperation/my-service-quotes', { preHandler: [app.authenticate] }, async request => {
     if (process.env.COOPERATION_MANAGEMENT_ENABLED !== 'true') throw createHttpError(503, '合作业务尚未完成上线验收')
     const partner = await requireActiveCooperationPartner(app.prisma, request.user.sub)

@@ -58,7 +58,7 @@
               <text class="record-title">{{ item.vehicleName || copy.defaultVehicleName }}</text>
               <text class="record-subtitle">{{ copy.orderNoPrefix }} {{ item.orderNo }}</text>
             </view>
-            <text class="status-tag">{{ item.statusText || item.status }}</text>
+          <text class="status-tag">{{ item.statusText || item.status }}</text>
           </view>
 
           <view class="record-grid">
@@ -76,7 +76,9 @@
             </view>
           </view>
 
-          <text class="record-footer">{{ item.settleDate || '--' }} {{ copy.settledSuffix }}</text>
+          <text v-if="item.revenueSharePercent != null" class="record-footer">订单快照锁定比例 {{ item.revenueSharePercent }}%</text>
+          <text v-if="item.settleDate && item.status === 'settled'" class="record-footer">{{ item.settleDate }} 入账</text>
+          <text v-else class="record-footer">订单完成后入账，当前未入账</text>
         </view>
       </view>
 
@@ -171,7 +173,7 @@ type WithdrawMethod = HostingWithdrawForm['method']
 
 const copy = {
   summaryTitle: '托管收益总览',
-  summaryTip: '累计总收益、冻结金额、收益明细与提现记录均来自真实接口。',
+  summaryTip: '按已完成订单查看车主锁定收入。入账状态以收益明细为准。',
   availableBalanceLabel: '可提现余额',
   frozenBalanceLabel: '冻结中',
   todayPendingLabel: '今日待结算',
@@ -187,7 +189,6 @@ const copy = {
   periodLabel: '经营周期',
   orderAmountLabel: '订单金额',
   incomeAmountLabel: '结算收益',
-  settledSuffix: '结算',
   withdrawSuffix: '提现',
   withdrawAmountLabel: '提现金额',
   accountInfoLabel: '收款账号',

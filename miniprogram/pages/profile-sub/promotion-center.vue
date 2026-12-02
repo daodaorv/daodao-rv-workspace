@@ -61,7 +61,7 @@
         </view>
       </view>
 
-      <view class="invite-stats-card commission-card">
+      <view v-if="commissionEnabled" class="invite-stats-card commission-card">
         <view class="card-header"><text class="header-title">订单分润收益</text></view>
         <view class="invite-grid">
           <view class="invite-item"><text class="invite-value">¥{{ (commissionSummary.amountCents / 100).toFixed(2) }}</text><text class="invite-label">累计分润</text></view>
@@ -159,8 +159,8 @@
       <view class="promotion-records-card">
         <view class="card-header">
           <text class="header-title">最近推广记录</text>
-          <view class="header-right" @click="navigateTo('/pages/profile-sub/commission-earnings')">
-            <text class="more-text">查看全部</text>
+          <view v-if="commissionEnabled" class="header-right" @click="openCommissionDetails">
+            <text class="more-text">查看分润明细</text>
             <u-icon name="arrow-right" size="14" color="#0A7483"></u-icon>
           </view>
         </view>
@@ -211,7 +211,7 @@
       @copy-code="handleCopyInviteCode"
       @generate-poster="handleGeneratePoster"
       @share-to-friend="handleShareToFriend"
-      @view-records="navigateTo('/pages/profile-sub/commission-earnings')"
+      @view-records="showInviteRecords"
     />
 
     <!-- 海报预览 -->
@@ -332,6 +332,14 @@ const {
 
 // 邀请统计
 const inviteStats = ref<InviteStats>(createEmptyInviteStats())
+const commissionEnabled = import.meta.env.VITE_COMMISSION_MANAGEMENT_ENABLED === 'true'
+function showInviteRecords() {
+  showInviteSheet.value = false
+  uni.pageScrollTo({ selector: '.promotion-records-card' })
+}
+function openCommissionDetails() {
+  if (commissionEnabled) navigateTo('/pages/profile-sub/commission-earnings')
+}
 const commissionSummary = ref({ amountCents: 0, adjustmentCents: 0, payableCents: 0 })
 
 // 奖励规则
@@ -351,8 +359,9 @@ const loadInviteStats = async () => {
 }
 
 const loadCommissionSummary = async () => {
+  if (!commissionEnabled) return
   try {
-    const res = await shareApi.getMyCommissionEarnings({ page: 1, pageSize: 1 })
+    const res = await shareApi.getMyCommissionEarnings({ rentalPromotion: 'true', page: 1, pageSize: 1 })
     commissionSummary.value = res.data.summary
   } catch (error) {
     commissionSummary.value = { amountCents: 0, adjustmentCents: 0, payableCents: 0 }

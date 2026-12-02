@@ -87,6 +87,10 @@ const expandedGroupKeys = ref(new Set<string>())
 const childError = ref('')
 
 const titleMap: Record<string, { title: string; section: string }> = {
+  'rental-settlements': { title: '分润与结算', section: '财务资金' },
+  'cooperation-profiles': { title: '合作方档案', section: '合作服务' },
+  'cooperation-rules': { title: '取还与停车规则', section: '合作服务' },
+  'cooperation-service-orders': { title: '服务单', section: '合作服务' },
   'settlement-center': { title: '对账与结算中心', section: '财务资金' },
   mall: { title: '房车商城', section: '房车商城' },
   dashboard: { title: '运营工作台', section: '工作台' },

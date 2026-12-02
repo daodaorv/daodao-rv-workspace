@@ -21,6 +21,15 @@ function contractBoundary(date: Date, end: boolean) {
   return milliseconds - 8 * 60 * 60 * 1000 + (end ? dayMilliseconds - 1 : 0)
 }
 
+export function hostingContractIsEffective(
+  binding: Pick<ContractAtCompletion, 'status' | 'contractStatus' | 'terminatedAt' | 'contractStartDate' | 'contractEndDate'>,
+  at: Date
+) {
+  return binding.status === 'active' && binding.contractStatus === 'active' && !binding.terminatedAt
+    && (!binding.contractStartDate || contractBoundary(binding.contractStartDate, false) <= at.getTime())
+    && (!binding.contractEndDate || contractBoundary(binding.contractEndDate, true) >= at.getTime())
+}
+
 // Call after the first transition to completed, inside the same transaction.
 export async function captureHostingContractAtCompletion(tx: Prisma.TransactionClient, orderId: string) {
   const order = await tx.order.findUniqueOrThrow({ where: { id: orderId }, select: { status: true, vehicleId: true } })
@@ -35,9 +44,7 @@ export async function captureHostingContractAtCompletion(tx: Prisma.TransactionC
     FROM HostingVehicleBinding WHERE vehicleId = ${order.vehicleId} FOR UPDATE
   `
   const capturedAt = new Date()
-  const effective = bindings.filter(binding => binding.status === 'active' && binding.contractStatus === 'active' && !binding.terminatedAt
-    && (!binding.contractStartDate || contractBoundary(binding.contractStartDate, false) <= capturedAt.getTime())
-    && (!binding.contractEndDate || contractBoundary(binding.contractEndDate, true) >= capturedAt.getTime()))
+  const effective = bindings.filter(binding => hostingContractIsEffective(binding, capturedAt))
   const contract = effective.length === 1 ? effective[0] : null
   const percent = contract?.revenueSharePercent
   let status = 'no_effective_contract'

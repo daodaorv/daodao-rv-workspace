@@ -272,6 +272,7 @@ export async function registerShareRoutes(app: FastifyInstance) {
 
   app.get('/v1/commission/my-earnings', { preHandler: [app.authenticate] }, async (request) => {
     const query = z.object({
+      rentalPromotion: z.enum(['true']).optional(),
       status: z.string().trim().optional(),
       partyRole: z.string().trim().optional(),
       businessType: z.string().trim().min(1).max(40).optional(),
@@ -281,18 +282,24 @@ export async function registerShareRoutes(app: FastifyInstance) {
       pageSize: z.coerce.number().int().min(1).max(50).default(20)
     }).parse(request.query)
     if (query.partyRole && !['partner', 'supplier', 'vehicle_source', 'distributor', 'store', 'service_provider', 'user'].includes(query.partyRole)) throw createHttpError(400, '收益身份无效')
+    if (query.rentalPromotion && process.env.COMMISSION_MANAGEMENT_ENABLED !== 'true') {
+      throw createHttpError(503, '租赁推广分润尚未开放')
+    }
     const from = query.from ? new Date(query.from) : undefined
     const to = query.to ? new Date(query.to) : undefined
     if ((from && Number.isNaN(from.getTime())) || (to && Number.isNaN(to.getTime()))) throw createHttpError(400, '收益账期日期格式无效')
     if (from && to && from > to) throw createHttpError(400, '收益账期起止日期无效')
-    const partner = await findActiveCooperationPartner(app.prisma, request.user.sub)
-    const partyIds = partner ? [request.user.sub, partner.id] : [request.user.sub]
-    const businessPlans = query.businessType
-      ? await app.prisma.commissionPlan.findMany({ where: { businessType: query.businessType }, select: { id: true } })
+    const partner = query.rentalPromotion ? null : await findActiveCooperationPartner(app.prisma, request.user.sub)
+    const partyIds = !query.rentalPromotion && partner ? [request.user.sub, partner.id] : [request.user.sub]
+    const businessPlans = query.businessType || query.rentalPromotion
+      ? await app.prisma.commissionPlan.findMany({
+        where: { businessType: query.rentalPromotion ? 'vehicle_rental' : query.businessType },
+        select: { id: true }
+      })
       : null
     const where = {
       partyId: { in: partyIds },
-      ...(query.partyRole ? { partyRole: query.partyRole } : {}),
+      ...(query.rentalPromotion ? { partyRole: 'user' } : query.partyRole ? { partyRole: query.partyRole } : {}),
       ...(query.status ? { status: query.status } : {}),
       ...(businessPlans ? { planId: { in: businessPlans.map(plan => plan.id) } } : {}),
       ...((from || to) ? { createdAt: { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) } } : {})
@@ -301,8 +308,8 @@ export async function registerShareRoutes(app: FastifyInstance) {
       app.prisma.commissionAllocation.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip: (query.page - 1) * query.pageSize, take: query.pageSize }),
       app.prisma.commissionAllocation.count({ where }),
       app.prisma.commissionAllocation.aggregate({ where, _sum: { amountCents: true, adjustmentCents: true } }),
-      app.prisma.walletWithdrawal.findMany({ where: { accountId: request.user.sub }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 20, select: { id: true, withdrawalNo: true, amount: true, accountType: true, status: true, reviewRemark: true, reviewedAt: true, createdAt: true } }),
-      app.prisma.walletTransaction.findMany({ where: { accountId: request.user.sub, relatedType: 'commission_allocation', type: 'INCOME', status: 'success' }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 20, select: { id: true, amount: true, balanceAfter: true, relatedId: true, createdAt: true } })
+      query.rentalPromotion ? [] : app.prisma.walletWithdrawal.findMany({ where: { accountId: request.user.sub }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 20, select: { id: true, withdrawalNo: true, amount: true, accountType: true, status: true, reviewRemark: true, reviewedAt: true, createdAt: true } }),
+      query.rentalPromotion ? [] : app.prisma.walletTransaction.findMany({ where: { accountId: request.user.sub, relatedType: 'commission_allocation', type: 'INCOME', status: 'success' }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 20, select: { id: true, amount: true, balanceAfter: true, relatedId: true, createdAt: true } })
     ])
     const planIds = [...new Set(items.map(item => item.planId))]
     const allocationIds = items.map(item => item.id)
@@ -310,6 +317,13 @@ export async function registerShareRoutes(app: FastifyInstance) {
       app.prisma.commissionPlan.findMany({ where: { id: { in: planIds } }, select: { id: true, businessType: true, version: true, settlementCycle: true, refundAdjustmentRule: true } }),
       app.prisma.commissionAdjustment.findMany({ where: { allocationId: { in: allocationIds }, status: { in: ['pending', 'approved'] } }, orderBy: { createdAt: 'desc' }, select: { id: true, allocationId: true, kind: true, amountCents: true, reason: true, status: true, createdAt: true } })
     ])
+    const orders = query.rentalPromotion ? await app.prisma.order.findMany({
+      where: { id: { in: items.map(item => item.orderId) } },
+      select: { id: true, attributionSnapshot: true }
+    }) : []
+    const postedByOrder = new Map(orders.map(order => [
+      order.id, (order.attributionSnapshot as { rentalCommissionPostedAt?: string } | null)?.rentalCommissionPostedAt ?? null
+    ]))
     const planMap = new Map(plans.map(plan => [plan.id, plan]))
     const adjustmentMap = new Map<string, typeof adjustments>()
     for (const adjustment of adjustments) {
@@ -338,6 +352,7 @@ export async function registerShareRoutes(app: FastifyInstance) {
           excludedItems: fees,
           adjustments: (adjustmentMap.get(item.id) ?? []).map(adjustment => ({ ...adjustment, createdAt: adjustment.createdAt.toISOString() })),
           settledAt: item.settledAt?.toISOString() ?? null,
+          ...(query.rentalPromotion ? { postedAt: postedByOrder.get(item.orderId) ?? null } : {}),
           createdAt: item.createdAt.toISOString()
         }
       }),

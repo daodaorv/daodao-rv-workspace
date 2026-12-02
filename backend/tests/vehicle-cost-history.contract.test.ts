@@ -4,7 +4,7 @@ import { prisma } from '../src/lib/prisma.js'
 import { createVehicleCost, reviseVehicleCost, snapshotVehicleCosts } from '../src/services/vehicle-cost-service.js'
 
 it('serializes cost revisions, preserves old amounts and resolves effective date boundaries', async () => {
-  const { dimensions: _dims, richContent: _richContent, ...template } = await prisma.vehicle.findFirstOrThrow()
+  const { dimensions: _dims, richContent: _richContent, cooperationTerms: _cooperationTerms, ...template } = await prisma.vehicle.findFirstOrThrow()
   const vehicleId = `cost-history-${randomUUID()}`
   await prisma.vehicle.create({ data: { ...template, id: vehicleId, licensePlate: null, telematicsDeviceId: null, businessForms: ['rental'], images: [], features: [], parameters: {}, dimensions: {}, tags: [] } })
   try {

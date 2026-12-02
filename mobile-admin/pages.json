@@ -156,7 +156,7 @@
     { "path": "pages/enterprise-orders/platform", "style": { "navigationBarTitleText": "企业主订单" } },
     {
       "path": "pages/cooperation/onsite",
-      "style": { "navigationBarTitleText": "合作车辆现场服务" }
+      "style": { "navigationBarTitleText": "服务商交接" }
     },
     {
       "path": "pages/hosting/static-parking",

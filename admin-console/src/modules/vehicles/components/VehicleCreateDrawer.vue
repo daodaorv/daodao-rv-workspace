@@ -72,13 +72,15 @@
       </div>
       <div class="drawer-actions">
         <el-button @click="$emit('update:visible', false)">取消</el-button>
-        <el-button type="primary" :loading="Boolean(activeId)" :disabled="editorUploading" @click="handleSubmit">保存</el-button>
+        <el-button v-if="rentalCommissionEnabled" :disabled="Boolean(activeId) || editorUploading" @click="handleSubmit(true)">保存并上架</el-button>
+        <el-button type="primary" :loading="Boolean(activeId)" :disabled="editorUploading" @click="handleSubmit()">保存</el-button>
       </div>
     </FullPagePanel>
 </template>
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { rentalCommissionEnabled } from '@/config/business-features'
 import { ElMessage } from 'element-plus'
 import type { AdminVehicleCreateForm } from '../admin-vehicles-page-logic'
 import RichContentEditor from '@/shared/components/RichContentEditor.vue'
@@ -90,7 +92,7 @@ import { useVehicleDraftMediaUpload } from '../composables/use-rich-text-editor'
 type IntakeProfile = { id: string; brand: string; model: string }
 
 const props = defineProps<{ visible: boolean; form: AdminVehicleCreateForm; featureDraft: string; profiles: IntakeProfile[]; profilesLoading: boolean; uploading: boolean; vehicleTypes: readonly { value: string; label: string }[]; featureOptions: string[]; sourceOptions: readonly { value: string; label: string }[]; sourceOwners?: Array<{ id: string; type: 'hosting' | 'agency' | 'partner'; label: string }>; businessFormOptions: { value: string; label: string }[]; storeSelection: string[]; storeOptions: unknown[]; cascaderProps: Record<string, unknown>; activeId: string }>()
-const emit = defineEmits<{ 'update:visible': [value: boolean]; 'update:feature-draft': [value: string]; searchProfiles: [value: string]; applyProfile: [value: string]; addFeature: []; uploadImages: [event: Event]; 'update:store-selection': [value: string[]]; storeChange: [value: unknown]; submitCreate: [mediaUploadSessionIds: string[]] }>()
+const emit = defineEmits<{ 'update:visible': [value: boolean]; 'update:feature-draft': [value: string]; searchProfiles: [value: string]; applyProfile: [value: string]; addFeature: []; uploadImages: [event: Event]; 'update:store-selection': [value: string[]]; storeChange: [value: unknown]; submitCreate: [mediaUploadSessionIds: string[], openListing: boolean] }>()
 const emitSearchProfiles = (value: string) => emit('searchProfiles', value)
 const structuredDraft = computed({
   get: () => { let parameters: Record<string, any> = {}; try { const parsed = JSON.parse(props.form.parametersText || '{}'); if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) parameters = parsed } catch { /* 保存时统一校验 */ } return { ...parameters, fuelType: props.form.fuelType, transmission: props.form.transmission, features: props.form.features, layouts: parameters.layouts ?? [], equipment: parameters.equipment ?? [], berths: parameters.berths ?? [] } },
@@ -106,12 +108,12 @@ watch(() => props.form.brandModelProfileId, id => {
 const mediaDraftKey = computed(() => [props.form, appliedProfileVersion.value])
 const { upload: uploadDraftDetailMedia, getSessionIds } = useVehicleDraftMediaUpload({ domain: 'vehicles', visible: computed(() => props.visible), draftKey: mediaDraftKey })
 
-function handleSubmit() {
+function handleSubmit(openListing = false) {
   if (editorUploading.value) {
     ElMessage.warning('请等待素材上传完成')
     return
   }
-  emit('submitCreate', getSessionIds())
+  emit('submitCreate', getSessionIds(), openListing)
 }
 </script>
 

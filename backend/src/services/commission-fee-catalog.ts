@@ -4,12 +4,18 @@ export interface CommissionFeeCatalogItem {
   feeType: string
   name: string
   description: string
+  excludeFromCommission?: boolean
+  locked?: boolean
 }
 
 const catalog: Record<CommissionFeeCatalogType, CommissionFeeCatalogItem[]> = {
   vehicle: [
-    { feeType: 'rental_fee', name: '租赁费', description: '车辆租赁基础费用' },
-    { feeType: 'insurance_fee', name: '保险费', description: '订单保险及保障服务' },
+    { feeType: 'rental_fee', name: '车辆租赁费', description: '车辆租赁基础费用', excludeFromCommission: false, locked: true },
+    { feeType: 'insurance_fee', name: '保险费', description: '订单保险及保障服务', excludeFromCommission: true, locked: true },
+    { feeType: 'store_service_fee', name: '门店服务费', description: '独立收费，不参与租赁分润', excludeFromCommission: true, locked: true },
+    { feeType: 'cross_store_return_fee', name: '异地还车费', description: '独立收费，不参与租赁分润', excludeFromCommission: true, locked: true },
+    { feeType: 'handover_fee', name: '取还服务费', description: '合作服务单独立结算', excludeFromCommission: true, locked: true },
+    { feeType: 'parking_fee', name: '停车费', description: '合作服务单独立结算', excludeFromCommission: true, locked: true },
     { feeType: 'service_fee', name: '附加服务费', description: '取还车、增值服务等平台收费' },
     { feeType: 'cleaning_fee', name: '清洁整备费', description: '车辆清洁、整备和特殊准备费用' },
     { feeType: 'repair_fee', name: '维修费', description: '车辆维修或故障处理费用' }

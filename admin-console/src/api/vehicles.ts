@@ -7,7 +7,7 @@ import {
   normalizeOptionalStringParam,
   normalizeRequiredStringParam
 } from './params'
-import type { AdminVehicleListPayload, AdminVehicleListQuery, AdminVehicleInventoryCalendarPayload, AdminVehicleInventoryCalendarQuery, AdminVehicleRecord, AdminVehicleTransferRecord, AdminVehicleLockRecord, AdminVehicleOperationRecord, CreateAdminVehicleParams, CreateAdminVehicleLockParams, CreateAdminVehicleOperationRecordParams, ReleaseAdminVehicleLockParams, RetireAdminVehicleParams, RetireAdminVehicleResult, TransferAdminVehicleParams, UpdateAdminVehicleProfileParams, UpdateAdminVehicleStatusParams, UpdateAdminVehicleStatusResult } from './types/vehicles'
+import type { AdminVehicleListPayload, AdminVehicleListQuery, AdminVehicleInventoryCalendarPayload, AdminVehicleInventoryCalendarQuery, AdminVehicleRecord, AdminVehicleTransferRecord, AdminVehicleLockRecord, AdminVehicleOperationRecord, CreateAdminVehicleParams, CreateAdminVehicleLockParams, CreateAdminVehicleOperationRecordParams, ReleaseAdminVehicleLockParams, RetireAdminVehicleParams, RetireAdminVehicleResult, TransferAdminVehicleParams, UpdateAdminVehicleProfileParams, UpdateAdminVehicleStatusParams, UpdateAdminVehicleStatusResult, VehicleCooperationTerms } from './types/vehicles'
 import type { AdminUploadAssetPayload } from './types/shared'
 
 function buildVehicleQuery(params?: AdminVehicleListQuery) {
@@ -16,6 +16,9 @@ function buildVehicleQuery(params?: AdminVehicleListQuery) {
 
   if (input) {
     appendOptionalStringParam(query, 'businessForm', input.businessForm)
+    appendOptionalStringParam(query, 'sourceType', input.sourceType)
+    appendOptionalStringParam(query, 'sourceOwnerId', input.sourceOwnerId)
+    appendOptionalStringParam(query, 'cooperationMode', input.cooperationMode)
     appendOptionalStringParam(query, 'keyword', input.keyword)
     appendOptionalStringParam(query, 'cityId', input.cityId, { omitValues: ['all'] })
     appendOptionalStringParam(query, 'storeId', input.storeId, { omitValues: ['all'] })
@@ -156,6 +159,7 @@ export function createAdminVehicle(data: CreateAdminVehicleParams) {
   appendOptionalBodyString(body, 'status', input?.status)
   appendOptionalBodyString(body, 'licensePlate', input?.licensePlate)
   appendOptionalBodyString(body, 'sourceType', input?.sourceType)
+  if (input?.cooperationTerms !== undefined) body.cooperationTerms = input.cooperationTerms
   appendOptionalBodyString(body, 'sourceOwnerId', input?.sourceOwnerId)
   appendOptionalBodyString(body, 'operationCertificateNo', input?.operationCertificateNo)
   appendOptionalBodyString(body, 'insuranceStatus', input?.insuranceStatus)
@@ -213,6 +217,8 @@ export function updateAdminVehicleProfile(data: UpdateAdminVehicleProfileParams)
   appendOptionalBodyStringArray(body, 'tags', input?.tags)
   appendOptionalBodyString(body, 'licensePlate', input?.licensePlate)
   appendOptionalBodyString(body, 'sourceType', input?.sourceType)
+  appendOptionalBodyString(body, 'sourceOwnerId', input?.sourceOwnerId)
+  if (input?.cooperationTerms !== undefined) body.cooperationTerms = input.cooperationTerms
   appendOptionalBodyString(body, 'operationCertificateNo', input?.operationCertificateNo)
   appendOptionalBodyString(body, 'insuranceStatus', input?.insuranceStatus)
   appendOptionalBodyString(body, 'insuranceExpireAt', input?.insuranceExpireAt)
@@ -352,3 +358,10 @@ export function updateAdminVehicleStatus(data: UpdateAdminVehicleStatusParams) {
   )
 }
 
+
+export function applyVehicleCooperationTerms(vehicleIds: string[], cooperationTerms: VehicleCooperationTerms) {
+  return request<{ updatedCount: number }>('/admin/v1/vehicles/cooperation-terms/apply', {
+    method: 'POST',
+    body: JSON.stringify({ vehicleIds, cooperationTerms }),
+  })
+}

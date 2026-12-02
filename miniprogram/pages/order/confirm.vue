@@ -1132,6 +1132,7 @@ const setupOrderPage = async (options: any) => {
 	channelCode.value = typeof options?.channelCode === 'string' ? options.channelCode.trim() : '';
 	if (options.type === 'special-offer' && options.offerId) {
 		orderType.value = 'special-offer';
+		shareTicket.value = typeof options.shareTicket === 'string' ? options.shareTicket : '';
 		await loadSpecialOfferData(options.offerId);
 		selectedCoupon.value = null;
 	} else if (options.vehicleId) {
@@ -1384,6 +1385,7 @@ const handleSubmit = async () => {
 					quoteVersion: orderParams.quoteVersion,
 					couponCode: orderParams.couponId,
 					channelCode: channelCode.value || undefined,
+					shareTicket: shareTicket.value || undefined,
 					remarks: '',
 					contactInfo: {
 						name: renterInfo.name,

@@ -5,7 +5,7 @@ import { Prisma, type CooperationBill } from '@prisma/client'
 import { z } from 'zod'
 import { success } from '../lib/response.js'
 import { createHttpError, getAdminDataScope } from './admin-helpers.js'
-import { isHandoverPair, isParkingOnly, matchesFrozenHandoverAmount, parkingQuoteFromSnapshot } from '../services/cooperation-parking.js'
+import { isHandoverPair, isParkingOnly, isCooperationBooking, hasHandoverService, hasParkingService, matchesFrozenHandoverAmount, parkingQuoteFromSnapshot } from '../services/cooperation-parking.js'
 import { financeMediaKind, financeProofContent, saveFinanceProof } from '../services/cooperation-finance-media.js'
 import { cooperationBillTotals } from '../services/cooperation-finance.js'
 import { resolveActiveCommissionPlan } from '../services/commission-plan-service.js'
@@ -86,15 +86,23 @@ export async function registerCooperationFinanceRoutes(app:FastifyInstance){
       if(!service)throw createHttpError(404,'服务单不存在')
       if(service.bill)return view(service.bill)
       if(service.status!=='completed'||service.version!==body.expectedVersion||service.tasks.length!==2||service.tasks.some(task=>task.status!=='completed'||task.acceptance?.status!=='completed'))throw createHttpError(409,'服务或双边验收尚未完成，或版本已更新')
-      let grossCents:number
-      if(isParkingOnly(service.services)&&service.parking?.exitedAt){
-        const quote=parkingQuoteFromSnapshot(service.ruleSnapshot,service.parking.enteredAt,service.parking.exitedAt)
-        if(quote.status!=='settled'||quote.amountCents!==service.parking.amountCents||quote.days!==service.parking.days)throw createHttpError(409,'停车计费记录不一致，请核查')
-        grossCents=quote.amountCents
-      }else if(isHandoverPair(service.services)&&service.handoverAmountCents!==null&&matchesFrozenHandoverAmount(service.ruleSnapshot,service.handoverAmountCents)&&service.handoverChargedAt){grossCents=service.handoverAmountCents}
-      else throw createHttpError(409,'缺少可对账的实际费用，不接受预估金额')
+      const currentBooking = isCooperationBooking(service.ruleSnapshot)
+      const chargesParking = currentBooking ? hasParkingService(service.services) : isParkingOnly(service.services)
+      const chargesHandover = currentBooking ? hasHandoverService(service.services) : isHandoverPair(service.services)
+      if (!chargesParking && !chargesHandover) throw createHttpError(409, '缺少可对账的实际费用，不接受预估金额')
+      let grossCents = 0
+      if (chargesParking) {
+        if (!service.parking?.exitedAt) throw createHttpError(409, '停车尚未实际离场')
+        const quote = parkingQuoteFromSnapshot(service.ruleSnapshot, service.parking.enteredAt, service.parking.exitedAt)
+        if (quote.status !== 'settled' || quote.amountCents !== service.parking.amountCents || quote.days !== service.parking.days) throw createHttpError(409, '停车计费记录不一致，请核查')
+        grossCents += quote.amountCents
+      }
+      if (chargesHandover) {
+        if (service.handoverAmountCents === null || !service.handoverChargedAt || !matchesFrozenHandoverAmount(service.ruleSnapshot, service.handoverAmountCents)) throw createHttpError(409, '缺少可对账的取还费用')
+        grossCents += service.handoverAmountCents
+      }
       const bill=await tx.cooperationBill.create({data:{id:'cb-'+randomUUID(),billNo:'CB'+randomUUID().replaceAll('-','').slice(0,20).toUpperCase(),serviceId:service.id,storeId:service.storeId,grossCents,createdById:request.user.sub,snapshot:{serviceNo:service.serviceNo,licensePlate:service.licensePlate,vehicleName:service.vehicleName,services:service.services,payer:service.payer,partner:service.partnerSnapshot,rule:service.ruleSnapshot,parking:service.parking?{enteredAt:service.parking.enteredAt.toISOString(),exitedAt:service.parking.exitedAt?.toISOString()??null,days:service.parking.days,dateDetails:service.parking.dateDetails}:null,acceptances:service.tasks.map(task=>({taskId:task.id,action:task.taskType,...task.acceptance}))} as Prisma.InputJsonValue}})
-      const commissionPlan=await resolveActiveCommissionPlan(tx,'service',[{id:'cooperation-service',feeType:isParkingOnly(service.services)?'parking_fee':'handover_fee',name:isParkingOnly(service.services)?'合作停车费':'取还车服务费',amountCents:grossCents}],'service',service.id)
+      const commissionPlan=currentBooking||service.orderType==='external'?null:await resolveActiveCommissionPlan(tx,'service',[{id:'cooperation-service',feeType:isParkingOnly(service.services)?'parking_fee':'handover_fee',name:isParkingOnly(service.services)?'合作停车费':'取还车服务费',amountCents:grossCents}],'service',service.id)
       if(commissionPlan){
         const plan=await tx.commissionPlan.findUniqueOrThrow({where:{id:commissionPlan.planId}})
         const participants=Array.isArray(plan.participants)?plan.participants as Array<{partyId:string;role:string;basisPoints:number}>:[]

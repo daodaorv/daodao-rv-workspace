@@ -506,6 +506,7 @@ test('推广中心和邀请弹层按海报能力隐藏入口，禁用时拦截�
   const toasts: string[] = []
   const source = stripTypeScriptTypes(page.split('<script setup lang="ts">')[1].split('</script>')[0])
     .replace(/^import .* from .*$/gm, '')
+    .replace('import.meta.env', '{ VITE_COMMISSION_MANAGEMENT_ENABLED: "false" }')
   const { handleGeneratePoster, posterEnabled } = runInNewContext(source + '\n;({ handleGeneratePoster, posterEnabled })', {
     ref: (value: unknown) => ({ value }),
     computed: (getter: () => unknown) => ({ get value() { return getter() } }),

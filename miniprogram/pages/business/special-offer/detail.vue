@@ -216,6 +216,7 @@ import { createEmptySpecialOfferDetail } from '@/utils/special-offer'
 
 // 获取路由参数
 const offerId = ref('')
+const shareTicket = ref('')
 const loading = ref(false)
 
 // 套餐详情数据
@@ -256,6 +257,7 @@ onLoad(async (options) => {
   const landing = await resolveShareLanding(options, '/pages/business/special-offer/detail')
   if (!landing) return
   options = landing
+  shareTicket.value = typeof landing.shareTicket === 'string' ? landing.shareTicket : ''
   offerId.value = typeof options?.id === 'string' ? options.id.trim() : ''
   if (!offerId.value) {
     uni.showToast({
@@ -342,8 +344,9 @@ const bookOffer = () => {
   }
 
   // 跳转到预订页面（复用订单确认页面，传入特惠套餐标识）
+  const attributionQuery = shareTicket.value ? `&shareTicket=${encodeURIComponent(shareTicket.value)}` : ''
   uni.navigateTo({
-    url: `/pages/order/confirm?type=special-offer&offerId=${offerDetail.value.id}`
+    url: `/pages/order/confirm?type=special-offer&offerId=${offerDetail.value.id}${attributionQuery}`
   })
 }
 </script>

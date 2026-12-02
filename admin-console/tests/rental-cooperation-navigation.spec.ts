@@ -1,0 +1,60 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createMemoryHistory, createRouter, type RouteRecordRaw } from 'vue-router'
+
+const permissions = new Set(['vehicles.manage', 'commission.manage', 'cooperation.partners.manage'])
+const planPath = '/finance/rental-settlements/plans'
+const partnersPath = '/cooperation-services/partners'
+const ordersPath = '/cooperation-services/orders'
+const paths = [planPath, partnersPath, ordersPath]
+
+async function loadRoutes(cooperation: string, commission: string, acceptance: string) {
+  vi.resetModules()
+  vi.stubEnv('VITE_COOPERATION_MANAGEMENT_ENABLED', cooperation)
+  vi.stubEnv('VITE_COMMISSION_MANAGEMENT_ENABLED', commission)
+  vi.stubEnv('VITE_UNIFIED_ACCEPTANCE_ENABLED', acceptance)
+  const [{ routes }, { buildAuthorizedMenuItems }] = await Promise.all([
+    import('../src/router/routes'),
+    import('../src/layouts/app-shell-navigation'),
+  ])
+  function withoutComponents(route: RouteRecordRaw): RouteRecordRaw {
+    if (route.redirect) return route
+    return { path: route.path, name: route.name, meta: route.meta, component: {}, children: route.children?.map(withoutComponents) }
+  }
+  const router = createRouter({ routes: routes.map(withoutComponents), history: createMemoryHistory() })
+  const menu = buildAuthorizedMenuItems(permissions).map(item => item.to)
+  return { router, menu }
+}
+
+afterEach(() => {
+  vi.unstubAllEnvs()
+  vi.resetModules()
+})
+
+describe('分润和合作服务导航', () => {
+  it('缺少合作开关时不注册菜单或业务路由', async () => {
+    const { router, menu } = await loadRoutes('', 'true', 'true')
+    expect(menu).toContain('/vehicles')
+    expect(paths.every(path => !menu.includes(path))).toBe(true)
+    expect(router.hasRoute('rental-settlements')).toBe(false)
+    expect(router.hasRoute('cooperation-profiles')).toBe(false)
+    expect(router.hasRoute('cooperation-service-orders')).toBe(false)
+  })
+
+  it('仅启用合作档案与规则时保留分润和服务执行隔离', async () => {
+    const { router, menu } = await loadRoutes('true', 'false', 'false')
+    expect(menu).toContain(partnersPath)
+    expect(router.resolve(partnersPath).name).toBe('cooperation-profiles')
+    expect(menu).not.toContain(planPath)
+    expect(menu).not.toContain(ordersPath)
+    expect(router.hasRoute('rental-settlements')).toBe(false)
+    expect(router.hasRoute('cooperation-service-orders')).toBe(false)
+  })
+
+  it('显式开启三项开关后，导航与路由共用现有权限', async () => {
+    const { router, menu } = await loadRoutes('true', 'true', 'true')
+    expect(paths.every(path => menu.includes(path))).toBe(true)
+    expect(router.resolve(planPath).meta.actionCode).toBe('commission.manage')
+    expect(router.resolve(ordersPath + '/test-service').meta.actionCode).toBe('cooperation.partners.manage')
+    expect(router.resolve(ordersPath + '/test-service').params.id).toBe('test-service')
+  })
+})

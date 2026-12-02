@@ -13,7 +13,19 @@
     <view v-if="error" class="error">{{ error }}</view>
     <button v-if="retry" size="mini" @tap="load">重新查询</button>
     <view v-if="loading">正在读取车辆使用日历</view>
-    <template v-if="calendar">
+    <template v-if="calendar && focusedVehicleId">
+      <view v-if="focusedVehicle" class="card">
+        <view>{{ focusedVehicle.name }} · {{ focusedVehicle.licensePlate || '车牌待登记' }}</view>
+        <view>{{ focusedVehicle.storeName }} · {{ calendar.startDate }} 至 {{ calendar.endDate }}</view>
+        <view v-for="entry in focusedVehicle.days" :key="entry.date" class="record">
+          {{ entry.date }} · {{ states.find(state => state.code === entry.status)?.label || '状态待核查' }}
+        </view>
+        <button size="mini" @tap="openVehicle(focusedVehicle.id)">查看车辆档案</button>
+      </view>
+      <view v-else class="card">当前范围内没有该车档期，请核对门店和车辆。</view>
+      <button size="mini" @tap="focusedVehicleId = ''">查看车辆库全部档期</button>
+    </template>
+    <template v-else-if="calendar">
       <view class="card">
         <view>{{ calendar.startDate }} 至 {{ calendar.endDate }}</view>
         <view>车辆 {{ calendar.summary.vehicleCount }} 辆 · 利用率 {{ calendar.summary.utilizationRate }}%</view>
@@ -69,7 +81,7 @@
 </template>
 <script setup>
 import { computed, ref } from 'vue'
-import { onShow } from '@dcloudio/uni-app'
+import { onLoad, onShow } from '@dcloudio/uni-app'
 import { request, requireSession } from '../../utils/api.js'
 
 const states = [
@@ -88,6 +100,8 @@ const today = Date.now() + 8 * 3600000
 const start = ref(dateKey(today))
 const end = ref(dateKey(today + 6 * dayMs))
 const calendar = ref(null)
+const focusedVehicleId = ref('')
+const focusedVehicle = computed(() => calendar.value?.vehicles.find(vehicle => vehicle.id === focusedVehicleId.value))
 const scope = ref('')
 const directory = ref([])
 const cityId = ref('')
@@ -157,6 +171,9 @@ async function load() {
   } finally { if (current === version) loading.value = false }
 }
 function openVehicle(id) { uni.navigateTo({ url: '/pages/vehicles/detail?id=' + encodeURIComponent(id) }) }
+onLoad(options => {
+  focusedVehicleId.value = typeof options?.vehicleId === 'string' ? options.vehicleId : ''
+})
 onShow(load)
 </script>
 <style scoped>

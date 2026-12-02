@@ -5,7 +5,8 @@ import { Prisma } from '@prisma/client'
 import { z } from 'zod'
 import { success } from '../lib/response.js'
 import { createHttpError, getAdminDataScope } from './admin-helpers.js'
-import { parkingQuoteFromSnapshot, isHandoverPair, isParkingOnly } from '../services/cooperation-parking.js'
+import { parkingQuoteFromSnapshot, isHandoverPair, isParkingOnly, isCooperationBooking, hasHandoverService, hasParkingService, requiresCooperationStorage, completeCooperationParkingAcceptance, frozenHandoverAmount } from '../services/cooperation-parking.js'
+import { readExcludedCommissionFees } from '../services/commission-fee-snapshot.js'
 import { cooperationBillTotals } from '../services/cooperation-finance.js'
 
 type Audience = 'admin' | 'ops' | 'customer'
@@ -19,7 +20,7 @@ function enabled() {
 }
 async function whereFor(app: FastifyInstance, request: FastifyRequest, audience: Audience): Promise<Prisma.CooperationServiceOrderWhereInput> {
   enabled()
-  const actor = await app.prisma.account.findUnique({ where: { id: request.user.sub }, select: { status: true, userType: true } })
+  const actor = await app.prisma.account.findUnique({ where: { id: request.user.sub }, select: { status: true, userType: true, adminStoreId: true } })
   if (!actor || actor.status !== 'active' || actor.userType !== request.user.userType) throw createHttpError(403, '账号已停用或身份已变化，请重新登录')
   if (audience === 'admin') {
     const scope = await getAdminDataScope(app, request)
@@ -27,12 +28,12 @@ async function whereFor(app: FastifyInstance, request: FastifyRequest, audience:
   }
   if (audience === 'ops') {
     if (request.user.userType !== 'mobile_admin') throw createHttpError(403, '仅现场员工可操作')
-    return { assigneeId: request.user.sub }
+    return { assigneeId: request.user.sub, ...(actor.adminStoreId ? { storeId: actor.adminStoreId } : {}) }
   }
   if (request.user.userType !== 'customer') throw createHttpError(403, '请使用被授权的客户账号')
   return { signerAccountId: request.user.sub }
 }
-const include = { bill: true, parking: true, tasks: { orderBy: [{ createdAt: 'asc' as const }, { id: 'asc' as const }], include: { acceptance: { select: { status: true, version: true } } } }, assignedStaff: { select: { nickname: true } } } satisfies Prisma.CooperationServiceOrderInclude
+const include = { bill: true, parking: true, order: { select: { orderNo: true } }, partner: { select: { name: true } }, tasks: { orderBy: [{ createdAt: 'asc' as const }, { id: 'asc' as const }], include: { acceptance: { select: { status: true, version: true } } } }, assignedStaff: { select: { nickname: true } } } satisfies Prisma.CooperationServiceOrderInclude
 type Service = Prisma.CooperationServiceOrderGetPayload<{ include: typeof include }>
 function payload(service: Service, audience: Audience) {
   const parking = service.parking
@@ -40,10 +41,12 @@ function payload(service: Service, audience: Audience) {
   return {
     id: service.id, serviceNo: service.serviceNo, status: service.status, version: service.version,
     vehicleName: service.vehicleName, licensePlate: service.licensePlate, storeId: service.storeId,
+    vehicleId: service.vehicleId, externalOrderNo: service.externalOrderNo, platformOrderNo: service.order?.orderNo ?? null,
+    partnerName: service.partner.name, services: service.services,
     assigneeName: service.assignedStaff?.nickname ?? null,
     expectedStartAt: service.expectedStartAt, expectedEndAt: service.expectedEndAt,
-    serviceMode: isHandoverPair(service.services) ? 'handover_pair' : 'parking',
-    ...(audience === 'admin' && isHandoverPair(service.services) ? { handover: { amountCents: service.handoverAmountCents, chargedAt: service.handoverChargedAt, unit: 'pickup_return_pair', billingStatus: service.handoverAmountCents === null ? 'awaiting_acceptance' : billingStatus } } : {}),
+    serviceMode: hasHandoverService(service.services) ? (hasParkingService(service.services) ? 'combined' : 'handover_pair') : 'parking',
+    ...(audience === 'admin' && hasHandoverService(service.services) ? { handover: { amountCents: service.handoverAmountCents, chargedAt: service.handoverChargedAt, unit: 'pickup_return_pair', billingStatus: service.handoverAmountCents === null ? 'awaiting_acceptance' : billingStatus } } : {}),
     tasks: service.tasks.map(task => ({ id: task.id, taskNo: task.taskNo, action: task.taskType, status: task.status, acceptanceStatus: task.acceptance?.status ?? null })),
     parking: parking ? {
       enteredAt: parking.enteredAt, exitedAt: parking.exitedAt,
@@ -56,10 +59,18 @@ export async function registerCooperationParkingRoutes(app: FastifyInstance, aud
   // 独立执行视图避免给现场人员、签署人暴露后台分润或付款主体资料。
   app.get('/v1/cooperation/parking-services', { preHandler: [app.authenticate] }, async request => {
     const scope = await whereFor(app, request, audience)
-    const parsed = z.object({ page: z.coerce.number().int().min(1).max(100000).default(1) }).safeParse(request.query)
+    const parsed = z.object({ page: z.coerce.number().int().min(1).max(100000).default(1),
+      stage: z.enum(['pickup', 'return', 'storage', 'completed']).optional() }).safeParse(request.query)
     if (!parsed.success) throw createHttpError(400, '分页参数无效')
     const query = parsed.data
-    const where: Prisma.CooperationServiceOrderWhereInput = { AND: [scope, { status: { in: ['confirmed', 'in_progress', 'completed'] } }] }
+    const pickupCompleted = { taskType: { in: ['cooperation_pickup', 'cooperation_intake'] }, status: 'completed' }
+    const stages: Record<NonNullable<typeof query.stage>, Prisma.CooperationServiceOrderWhereInput> = {
+      pickup: { status: { in: ['confirmed', 'in_progress'] }, tasks: { none: pickupCompleted } },
+      return: { status: 'in_progress', tasks: { some: pickupCompleted } },
+      storage: { status: 'awaiting_storage' }, completed: { status: 'completed' }
+    }
+    const where: Prisma.CooperationServiceOrderWhereInput = { AND: [scope, query.stage
+      ? stages[query.stage] : { status: { in: ['confirmed', 'in_progress', 'awaiting_storage', 'completed'] } }] }
     const [items, total] = await Promise.all([app.prisma.cooperationServiceOrder.findMany({ where, include, orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }], skip: (query.page - 1) * 20, take: 20 }), app.prisma.cooperationServiceOrder.count({ where })])
     return success({ items: items.map(service => payload(service, audience)), total, page: query.page, pageSize: 20 })
   })
@@ -81,7 +92,7 @@ export async function registerCooperationParkingRoutes(app: FastifyInstance, aud
         const service = await tx.cooperationServiceOrder.findFirst({ where: { AND: [scope, { id }] } })
         if (!service) throw createHttpError(404, '服务单不存在')
         if (service.status !== 'pending' || service.version !== parsed.data.expectedVersion) throw createHttpError(409, '预约已更新，请刷新核对')
-        if (!(mode === 'parking' ? isParkingOnly(service.services) : isHandoverPair(service.services))) throw createHttpError(409, '请选择对应的独立停车或完整取还车一组服务；混合项目尚未开放执行')
+        if (!(mode === 'parking' ? isParkingOnly(service.services) : isHandoverPair(service.services) || (isCooperationBooking(service.ruleSnapshot) && hasHandoverService(service.services)))) throw createHttpError(409, '请选择与服务项目对应的确认方式')
         await tx.$queryRaw`SELECT \`id\` FROM \`CooperationPartner\` WHERE \`id\` = ${service.partnerId} FOR UPDATE`
         if (!await tx.cooperationPartner.findFirst({ where: { id: service.partnerId, status: 'active', OR: [{ storeScopeMode: 'all_stores' }, { stores: { some: { storeId: service.storeId } } }] } })) throw createHttpError(409, '合作方已暂停或不再适用该门店，不能确认新业务')
         const signer = await tx.account.findFirst({ where: { phone: parsed.data.signerPhone, userType: 'customer', status: 'active' } })
@@ -105,13 +116,17 @@ export async function registerCooperationParkingRoutes(app: FastifyInstance, aud
       await tx.$queryRaw`SELECT \`id\` FROM \`CooperationServiceOrder\` WHERE \`id\` = ${id} FOR UPDATE`
       const service = await tx.cooperationServiceOrder.findFirst({ where: { AND: [scope, { id }] }, include })
       if (!service) throw createHttpError(404, '服务单不存在')
-      if (!isHandoverPair(service.services)) throw createHttpError(409, '此动作仅适用于一组取还车服务')
+      if (!isHandoverPair(service.services) && !(isCooperationBooking(service.ruleSnapshot) && hasHandoverService(service.services))) throw createHttpError(409, '此动作仅适用于一组取还车服务')
       const type = 'cooperation_' + body.action
       const previous = service.tasks.find(task => task.taskType === type)
       if (previous?.id === `cht-${id}-${body.requestId}` && previous.createdById === request.user.sub) return payload(service, audience)
       if (previous || service.version !== body.expectedVersion || !service.signerAccountId || !service.assigneeId) throw createHttpError(409, '服务或节点已更新，请刷新核对，不能重复开单')
       if (body.action === 'pickup' ? service.status !== 'confirmed' : service.status !== 'in_progress' || !service.tasks.some(task => task.taskType === 'cooperation_pickup' && task.status === 'completed')) throw createHttpError(409, '请按顺序执行；取车双方确认完成后才能开始还车验收')
       const now = new Date()
+      if (body.action === 'return' && isCooperationBooking(service.ruleSnapshot) && hasParkingService(service.services)
+        && !service.parking) throw createHttpError(409, '请先记录停车实际入场')
+      if (body.action === 'return' && requiresCooperationStorage(service.ruleSnapshot) && service.expectedEndAt && now < service.expectedEndAt) throw createHttpError(409, '租期结束后才能开始回收验车')
+      if (body.action === 'pickup') await reserveCooperationVehicleForExecution(tx, service, now)
       const task = await tx.fulfillmentTask.create({ data: { id: `cht-${id}-${body.requestId}`, taskNo: 'CHT' + randomUUID().replaceAll('-', '').slice(0,18).toUpperCase(), cooperationServiceId: id, taskType: type, status: 'in_progress', assigneeId: service.assigneeId, createdById: request.user.sub, dueAt: now, acceptedAt: now, startedAt: now } })
       await tx.fulfillmentTaskLog.create({ data: { taskId: task.id, action: 'cooperation_handover_' + body.action, operatorId: request.user.sub, metadata: { serviceId: id, requestId: body.requestId, occurredAt: now.toISOString() } } })
       const saved = await tx.cooperationServiceOrder.update({ where: { id }, data: { status: 'in_progress', version: { increment: 1 }, updatedById: request.user.sub }, include })
@@ -130,7 +145,8 @@ export async function registerCooperationParkingRoutes(app: FastifyInstance, aud
         await tx.$queryRaw`SELECT \`id\` FROM \`CooperationServiceOrder\` WHERE \`id\` = ${id} FOR UPDATE`
         const service = await tx.cooperationServiceOrder.findFirst({ where: { AND: [scope, { id }] }, include })
         if (!service) throw createHttpError(404, '服务单不存在')
-        if (!isParkingOnly(service.services)) throw createHttpError(409, '实际停车进出场必须使用独立停车服务，不以取还验收动作代替')
+        const combined = isCooperationBooking(service.ruleSnapshot) && hasHandoverService(service.services) && hasParkingService(service.services)
+        if (!isParkingOnly(service.services) && !combined) throw createHttpError(409, '该单没有可执行的停车项目')
         const parking = service.parking
         const priorRequest = body.action === 'entry' ? parking?.entryRequestId : parking?.exitRequestId
         const priorActor = body.action === 'entry' ? parking?.enteredById : parking?.exitedById
@@ -139,14 +155,18 @@ export async function registerCooperationParkingRoutes(app: FastifyInstance, aud
         const now = new Date()
         const taskType = body.action === 'entry' ? 'cooperation_intake' : 'cooperation_exit'
         if (body.action === 'entry') {
-          if (service.status !== 'confirmed' || parking) throw createHttpError(409, '此服务单不能重复入场')
+          if ((combined ? service.status !== 'in_progress' : service.status !== 'confirmed') || parking) throw createHttpError(409, '此服务单不能重复入场')
+          if (!combined) await reserveCooperationVehicleForExecution(tx, service, now)
           await acquireTransactionLock(tx, 'cooperation-parking:' + service.licensePlate)
           if (await tx.cooperationParkingInterval.findFirst({ where: { licensePlate: service.licensePlate, exitedAt: null } })) throw createHttpError(409, '该车牌存在未关闭的在场记录，请核验车辆与已有业务，不得重复开单计费')
         } else {
           if (service.status !== 'in_progress' || !parking || parking.exitedAt) throw createHttpError(409, '没有可结束的在场记录')
           if (now < parking.enteredAt) throw createHttpError(409, '系统时间早于实际入场，请联系管理员核查')
         }
-        const task = await tx.fulfillmentTask.create({ data: { id: 'cpt-' + body.requestId, taskNo: 'CPT' + randomUUID().replaceAll('-', '').slice(0, 18).toUpperCase(), cooperationServiceId: id, taskType, status: 'in_progress', assigneeId: service.assigneeId, createdById: request.user.sub, dueAt: now, acceptedAt: now, startedAt: now } })
+        const task = combined
+          ? service.tasks.find(item => item.taskType === (body.action === 'entry' ? 'cooperation_pickup' : 'cooperation_return'))
+          : await tx.fulfillmentTask.create({ data: { id: 'cpt-' + body.requestId, taskNo: 'CPT' + randomUUID().replaceAll('-', '').slice(0, 18).toUpperCase(), cooperationServiceId: id, taskType, status: 'in_progress', assigneeId: service.assigneeId, createdById: request.user.sub, dueAt: now, acceptedAt: now, startedAt: now } })
+        if (!task) throw createHttpError(409, '请先启动当前交接节点再记录实际进出场')
         if (body.action === 'entry') {
           await tx.cooperationParkingInterval.create({ data: { id: 'cpi-' + body.requestId, serviceId: id, licensePlate: service.licensePlate, storeId: service.storeId, enteredAt: now, entryRequestId: body.requestId, entryTaskId: task.id, enteredById: request.user.sub } })
         } else {
@@ -155,7 +175,9 @@ export async function registerCooperationParkingRoutes(app: FastifyInstance, aud
           await tx.cooperationParkingInterval.update({ where: { id: parking!.id }, data: { exitedAt: now, exitRequestId: body.requestId, exitTaskId: task.id, exitedById: request.user.sub, days: quote.days, amountCents: quote.amountCents, dateDetails: quote.dateDetails as unknown as Prisma.InputJsonValue } })
         }
         await tx.fulfillmentTaskLog.create({ data: { taskId: task.id, action: 'cooperation_physical_' + body.action, operatorId: request.user.sub, metadata: { serviceId: id, occurredAt: now.toISOString(), requestId: body.requestId, acceptanceRequired: true } } })
-        const saved = await tx.cooperationServiceOrder.update({ where: { id }, data: { status: 'in_progress', version: { increment: 1 }, updatedById: request.user.sub }, include })
+        await tx.cooperationServiceOrder.update({ where: { id }, data: { status: 'in_progress', version: { increment: 1 }, updatedById: request.user.sub } })
+        if (combined && body.action === 'exit') await completeCooperationParkingAcceptance(tx, id, request.user.sub)
+        const saved = await tx.cooperationServiceOrder.findUniqueOrThrow({ where: { id }, include })
         await tx.adminAuditLog.create({ data: { module: 'cooperation', action: 'cooperation.parking.' + body.action, actorId: request.user.sub, targetType: 'cooperation_service', targetId: id, after: { taskId: task.id, occurredAt: now.toISOString(), version: saved.version } } })
         return payload(saved, audience)
       }))
@@ -164,4 +186,99 @@ export async function registerCooperationParkingRoutes(app: FastifyInstance, aud
       throw error
     }
   })
+  if (audience === 'ops') app.get('/v1/cooperation/store-reconciliation', { preHandler: [app.authenticate] }, async request => {
+    const scope = await whereFor(app, request, audience)
+    if (process.env.COMMISSION_MANAGEMENT_ENABLED !== 'true') throw createHttpError(503, '分润与结算尚未启用')
+    const storeId = typeof scope.storeId === 'string' ? scope.storeId : null
+    if (!storeId) throw createHttpError(403, '当前账号未绑定办理门店')
+    const query = z.object({ page: z.coerce.number().int().positive().max(100000).default(1) }).parse(request.query)
+    const skip = (query.page - 1) * 20
+    const [orders, services] = await Promise.all([
+      app.prisma.order.findMany({ where: { pickupStoreId: storeId, status: { in: ['paid', 'confirmed', 'ready', 'in_use', 'completed', 'settled'] } },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip, take: 21,
+        select: { id: true, orderNo: true, status: true, actualAmount: true, commissionFeeSnapshot: true, attributionSnapshot: true, vehicle: { select: { name: true } } } }),
+      app.prisma.cooperationServiceOrder.findMany({ where: { storeId, status: 'completed' },
+        orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }], skip, take: 21,
+        select: { id: true, serviceNo: true, vehicleName: true, handoverAmountCents: true, parking: { select: { amountCents: true } } } })
+    ])
+    const allocations = await app.prisma.commissionAllocation.findMany({
+      where: { partyRole: 'store', orderId: { in: orders.slice(0, 20).map(order => order.id) } },
+      select: { orderId: true, amountCents: true, adjustmentCents: true }
+    })
+    const basisRows = await app.prisma.commissionAllocation.findMany({
+      where: { orderId: { in: orders.slice(0, 20).map(order => order.id) } },
+      distinct: ['orderId'], orderBy: { id: 'asc' },
+      select: { orderId: true, basisCents: true, feeSnapshot: true }
+    })
+    const basisByOrder = new Map(basisRows.map(row => [row.orderId, row]))
+    const byOrder = new Map<string, number>()
+    for (const row of allocations) byOrder.set(row.orderId, (byOrder.get(row.orderId) ?? 0) + row.amountCents - row.adjustmentCents)
+    return success({ page: query.page, hasMore: orders.length > 20 || services.length > 20,
+      orders: orders.slice(0, 20).map(order => {
+        const row = byOrder.get(order.id)
+        const marker = z.object({ rentalCommissionPostedAt: z.string().min(1) }).safeParse(order.attributionSnapshot)
+        const isPosted = ['completed', 'settled'].includes(order.status) && marker.success
+        const basis = isPosted ? basisByOrder.get(order.id) : undefined
+        const excluded = readExcludedCommissionFees(basis?.feeSnapshot ?? order.commissionFeeSnapshot)
+        return { id: order.id, orderNo: order.orderNo, vehicleName: order.vehicle.name,
+          basisCents: basis?.basisCents ?? Math.max(0, order.actualAmount - excluded.reduce((sum, fee) => sum + fee.amountCents, 0)),
+          storeFeeCents: excluded.filter(fee => fee.id === 'store_service_fee' || fee.feeType === 'store_service_fee').reduce((sum, fee) => sum + fee.amountCents, 0),
+          posted: isPosted,
+          ...(row !== undefined && isPosted ? { remainingShareCents: row } : {})
+        }
+      }),
+      services: services.slice(0, 20)
+    })
+  })
+  if (audience === 'ops') app.post('/v1/cooperation/parking-services/:id/storage', { preHandler: [app.authenticate] }, async request => {
+    const scope = await whereFor(app, request, audience)
+    const { id } = serviceIdFrom(request.params)
+    const parsed = z.object({
+      expectedVersion: z.number().int().positive(), disposition: z.enum(['relist', 'standby']), confirmedInStorage: z.literal(true)
+    }).strict().safeParse(request.body)
+    if (!parsed.success) throw createHttpError(400, '请确认车辆已入库，并选择再上架或待命')
+    const body = parsed.data
+    return success(await app.prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT id FROM CooperationServiceOrder WHERE id = ${id} FOR UPDATE`
+      const service = await tx.cooperationServiceOrder.findFirst({ where: { AND: [scope, { id }] }, include })
+      if (!service) throw createHttpError(404, '服务单不存在')
+      if (service.status !== 'awaiting_storage' || service.version !== body.expectedVersion || !service.vehicleId || !requiresCooperationStorage(service.ruleSnapshot)) throw createHttpError(409, '请先完成回收验车并刷新服务单')
+      const vehicleId = service.vehicleId
+      await tx.$queryRaw`SELECT id FROM Vehicle WHERE id = ${vehicleId} FOR UPDATE`
+      const vehicle = await tx.vehicle.findUnique({ where: { id: vehicleId }, include: { brandModelProfile: { select: { status: true } } } })
+      if (!vehicle || vehicle.storeId !== service.storeId || vehicle.sourceOwnerId !== service.partnerId
+        || vehicle.status !== 'offline') throw createHttpError(409, '车辆归属或状态已变化，请核对车辆库')
+      if (body.disposition === 'relist' && (!Array.isArray(vehicle.businessForms) || !vehicle.businessForms.includes('rental')
+        || vehicle.brandModelProfile?.status !== 'active')) throw createHttpError(409, '车辆需要启用租赁业务并关联有效车型才能再上架')
+      const now = new Date()
+      await tx.vehicle.update({ where: { id: vehicleId }, data: { status: body.disposition === 'relist' ? 'available' : 'offline', intakeAt: now } })
+      await tx.vehicleOperationRecord.create({ data: { vehicleId, title: body.disposition === 'relist' ? '合作车辆入库并再上架' : '合作车辆入库待命',
+        recordType: 'cooperation_storage', occurredAt: now, attachments: [], createdById: request.user.sub, description: service.serviceNo } })
+      const saved = await tx.cooperationServiceOrder.update({ where: { id }, data: {
+        status: 'completed', version: { increment: 1 }, updatedById: request.user.sub,
+        ...(hasHandoverService(service.services) ? { handoverAmountCents: frozenHandoverAmount(service.ruleSnapshot), handoverChargedAt: now } : {})
+      }, include })
+      await tx.adminAuditLog.create({ data: { module: 'cooperation', action: 'cooperation.storage', actorId: request.user.sub, targetType: 'cooperation_service',
+        targetId: id, after: { vehicleId, disposition: body.disposition, version: saved.version } } })
+      return payload(saved, audience)
+    }))
+  })
+
+}
+
+async function reserveCooperationVehicleForExecution(tx: Prisma.TransactionClient, service: Service, now: Date) {
+  if (!requiresCooperationStorage(service.ruleSnapshot) || !service.vehicleId) return
+  const vehicleId = service.vehicleId
+  await tx.$queryRaw`SELECT id FROM Vehicle WHERE id = ${vehicleId} FOR UPDATE`
+  const vehicle = await tx.vehicle.findUnique({ where: { id: vehicleId } })
+  if (!vehicle || vehicle.storeId !== service.storeId || vehicle.sourceOwnerId !== service.partnerId
+    || !['available', 'offline'].includes(vehicle.status)) throw createHttpError(409, '车辆的归属或可用状态已变化，请核对车辆库')
+  const until = service.expectedEndAt && service.expectedEndAt > now ? service.expectedEndAt : now
+  const [otherService, rentalOrder, vehicleLock] = await Promise.all([
+    tx.cooperationServiceOrder.findFirst({ where: { id: { not: service.id }, vehicleId, status: { in: ['in_progress', 'awaiting_storage'] } } }),
+    tx.order.findFirst({ where: { vehicleId, status: { in: ['paid', 'confirmed', 'ready', 'in_use'] }, pickupTime: { lte: until }, returnTime: { gte: now } } }),
+    tx.vehicleLock.findFirst({ where: { vehicleId, releasedAt: null, expiresAt: { gt: now }, startDate: { lte: until }, endDate: { gte: now } } })
+  ])
+  if (otherService || rentalOrder || vehicleLock) throw createHttpError(409, '车辆在该时段已有服务、租赁订单或档期锁定')
+  await tx.vehicle.update({ where: { id: vehicleId }, data: { status: 'offline' } })
 }

@@ -92,19 +92,19 @@ export async function settleServiceWorkOrderCommission(
 }
 
 /** 在支付成功后按订单已冻结方案生成分润分录；没有方案时保持草稿，不猜测比例。 */
-export async function settleOrderCommission(tx: Prisma.TransactionClient, order: OrderCommissionSource, settledAt: Date) {
+export async function settleOrderCommission(tx: Prisma.TransactionClient, order: OrderCommissionSource, settledAt: Date, rentalResult?: ReturnType<typeof calculateCommissionAllocations>) {
   if (!order.commissionPlanId) return { created: false, reason: 'commission_plan_missing' as const }
   const plan = await tx.commissionPlan.findUnique({ where: { id: order.commissionPlanId } })
   if (!plan) throw new Error('订单分润方案不存在，不能入账')
   const participants = [...(plan.participants as unknown as CommissionParticipant[])]
   const attribution = order.attributionSnapshot as { partners?: Array<{ partnerId: string; relationRole: string; basisPoints: number }> } | null | undefined
-  const extraParticipants = (attribution?.partners ?? [])
+  const extraParticipants = (rentalResult ? [] : attribution?.partners ?? [])
     .filter(partner => (partner.relationRole === 'distributor' || partner.relationRole === 'vehicle_source' || partner.relationRole === 'operator') && partner.basisPoints > 0)
     .map(partner => ({ partyId: partner.partnerId, role: partner.relationRole, basisPoints: partner.basisPoints }))
   const feeItems = (order.commissionFeeSnapshot ?? [
     { id: `order:${order.id}`, feeType: 'order_total', name: '订单可分润收入', amountCents: order.actualAmount }
   ]) as CommissionFeeItem[]
-  const baseResult = calculateCommissionAllocations({ feeItems, participants })
+  const baseResult = rentalResult ?? calculateCommissionAllocations({ feeItems, participants })
   const platform = baseResult.allocations.find(allocation => allocation.partyId === 'platform' && allocation.role === 'platform')
   if (extraParticipants.length > 0 && !platform) throw new Error('存在额外来源或渠道分润，但方案未配置平台主体')
   const duplicateBase = new Set(baseResult.allocations.map(allocation => `${allocation.partyId}:${allocation.role}`))
@@ -136,7 +136,7 @@ export async function settleOrderCommission(tx: Prisma.TransactionClient, order:
         orderId: order.id, orderNo: order.orderNo, planId: plan.id, planVersion: plan.version, partyId: allocation.partyId,
         partyRole: allocation.role, basisCents: result.distributableCents, basisPoints: allocation.basisPoints, amountCents: allocation.amountCents,
         status: 'pending_review', feeSnapshot: result as unknown as Prisma.InputJsonValue, planSnapshot: asJsonObject(plan.snapshot) as Prisma.InputJsonValue, attributionSnapshot: asJsonObject(order.attributionSnapshot) as Prisma.InputJsonValue,
-        settledAt
+        settledAt: rentalResult ? null : settledAt
       },
       update: {}
     })
@@ -156,11 +156,16 @@ export async function applyCommissionRefundAdjustment(tx: Prisma.TransactionClie
     if (existing) continue
     const alreadyAdjustedCents = Math.max(0, allocation.adjustmentCents)
     const refundableAllocationCents = Math.max(0, allocation.amountCents - alreadyAdjustedCents)
-    const proportionalCents = Math.floor(allocation.amountCents * commissionableRefundCents / Math.max(allocation.basisCents, 1))
+    const proportionalCents = Number(BigInt(allocation.amountCents) * BigInt(commissionableRefundCents) / BigInt(Math.max(allocation.basisCents, 1)))
     const amountCents = Math.min(refundableAllocationCents, proportionalCents)
     if (amountCents <= 0) continue
     await tx.commissionAdjustment.create({ data: { allocationId: allocation.id, orderId, kind: 'refund', amountCents, reason: '订单退款自动冲减分润', sourceReference: refundId, status: 'approved', submittedById: actorId, reviewedById: actorId, reviewedAt: new Date() } })
-    await tx.commissionAllocation.update({ where: { id: allocation.id }, data: { adjustmentCents: { increment: amountCents }, status: 'adjusted' } })
+    const rental = asJsonObject(allocation.attributionSnapshot).rentalSource
+    await tx.commissionAllocation.update({ where: { id: allocation.id }, data: {
+      adjustmentCents: { increment: amountCents },
+      // A completed payment remains paid. Its reversal is represented by the adjustment, so it cannot be paid again.
+      status: rental ? allocation.status : 'adjusted'
+    } })
     created++
   }
   return { created }
