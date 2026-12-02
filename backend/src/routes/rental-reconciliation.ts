@@ -99,6 +99,7 @@ async function buildRows(app: FastifyInstance, keyword: string) {
   const names = new Map([...partners.map(p => [p.id, p.name] as const), ...accounts.map(a => [a.id, a.nickname ?? a.id] as const)])
   const ordersById = new Map(orders.map(order => [order.id, order]))
   const postedByOrder = new Map(postings.map(posting => [posting.relatedId, posting]))
+  const frozenFeesByOrder = new Map(allocations.map(row => [row.orderId, row.feeSnapshot]))
   const rows: ReconciliationRow[] = []
   function add(row: Omit<ReconciliationRow, 'statusLabel'>) {
     rows.push({ ...row, statusLabel: statusLabels[row.status] ?? '待核对' })
@@ -119,7 +120,7 @@ async function buildRows(app: FastifyInstance, keyword: string) {
   for (const order of orders) {
     if (!postedOrders.has(order.id) && !postedByOrder.has(order.id) && !['completed', 'settled'].includes(order.status)) continue
     const base = { referenceNo: order.orderNo, orderNo: order.orderNo, vehicleName: order.vehicle.name, serviceId: null, billId: null }
-    for (const fee of readExcludedCommissionFees(order.commissionFeeSnapshot)) {
+    for (const fee of readExcludedCommissionFees(frozenFeesByOrder.get(order.id) ?? order.commissionFeeSnapshot)) {
       add({ ...base, id: `${order.id}:${fee.id}`, partyId: null, partyName: '租客',
         subject: excludedSubject(fee.id, fee.feeType), subjectLabel: fee.feeType === 'insurance_fee' ? '保险费' : fee.name, amountCents: fee.amountCents,
         direction: '对照', inPool: false, status: 'reference' })

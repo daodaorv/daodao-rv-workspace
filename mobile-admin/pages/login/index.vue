@@ -12,12 +12,15 @@
 
 <script setup>
 import { ref } from 'vue'
+import { onLoad } from '@dcloudio/uni-app'
 import { login } from '../../utils/api.js'
 
 const phone = ref('')
 const password = ref('')
 const busy = ref(false)
 const error = ref('')
+let onsiteServiceId
+onLoad(options => { onsiteServiceId = options?.onsiteServiceId })
 
 async function submit() {
   if (busy.value) return
@@ -28,7 +31,7 @@ async function submit() {
   busy.value = true
   error.value = ''
   try {
-    await login(phone.value.trim(), password.value)
+    await login(phone.value.trim(), password.value, onsiteServiceId)
   } catch (cause) {
     error.value = cause.message
   } finally {

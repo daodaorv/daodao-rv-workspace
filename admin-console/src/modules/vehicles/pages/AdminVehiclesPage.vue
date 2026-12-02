@@ -2035,7 +2035,6 @@ async function handleProfileSubmit(openListing = false) {
     selectedVehicle.value = await updateAdminVehicleProfile({
       vehicleId: plan.vehicleId,
       ...plan.payload,
-      sourceOwnerId: rentalCommissionEnabled ? profileForm.value.sourceOwnerId : undefined,
       cooperationTerms: rentalCommissionEnabled && profileForm.value.sourceType === 'partner' ? profileForm.value.cooperationTerms ?? null : undefined,
     })
     ElMessage.success('车辆资料已更新')

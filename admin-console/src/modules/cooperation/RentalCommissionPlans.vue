@@ -77,15 +77,14 @@
 import { computed, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { approveCommissionPlan, createCommissionPlan, listCommissionPlans, type CommissionPlan } from '@/api/commission'
-import { listCooperationParties } from '@/api/cooperation'
-import type { RentalPlanTerms } from '@/api/rental-settlements'
+import { listRentalParties, type RentalPlanTerms } from '@/api/rental-settlements'
 import { applyVehicleCooperationTerms, fetchAdminVehicles } from '@/api/vehicles'
 import type { AdminVehicleRecord, VehicleCooperationTerms } from '@/api/types/vehicles'
 import VehicleCooperationTermsFields from '../vehicles/components/VehicleCooperationTermsFields.vue'
 
 const sources: Record<string, string> = { self_operated: '自营', hosting: '托管', partner: '合作供车' }
 const plans = ref<CommissionPlan[]>([])
-const parties = ref<Awaited<ReturnType<typeof listCooperationParties>>['items']>([])
+const parties = ref<Awaited<ReturnType<typeof listRentalParties>>['items']>([])
 const byRole = (role: string) => parties.value.filter(item => item.roles.includes(role))
 const page = ref(1)
 const total = ref(0)
@@ -129,15 +128,15 @@ const planStatus = (plan: CommissionPlan) => plan.effectiveTo ? '已换版' : pl
 async function load() {
   loading.value = true
   try {
-    const [result, options] = await Promise.all([
-      listCommissionPlans({ businessType: 'vehicle_rental', page: String(page.value) }),
-      listCooperationParties(),
-    ])
+    const result = await listCommissionPlans({ businessType: 'vehicle_rental', page: String(page.value) })
     plans.value = result.items
     total.value = result.total
-    parties.value = options.items
   } catch (cause) { error.value = cause instanceof Error ? cause.message : '分润方案加载失败' }
   finally { loading.value = false }
+}
+async function loadParties() {
+  try { parties.value = (await listRentalParties('plan')).items }
+  catch (cause) { formError.value = cause instanceof Error ? cause.message : '合作方选项加载失败' }
 }
 function open(plan?: CommissionPlan) {
   form.value = emptyForm()
@@ -145,6 +144,7 @@ function open(plan?: CommissionPlan) {
   termsValid.value = true
   formError.value = ''
   visible.value = true
+  void loadParties()
   if (!plan) return
   const terms = termsFor(plan)
   const user = plan.participants.find(item => item.role === 'user' || item.role === 'distributor')

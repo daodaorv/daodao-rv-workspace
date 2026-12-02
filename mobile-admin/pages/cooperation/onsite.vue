@@ -53,7 +53,7 @@
         <button size="mini" :disabled="busy" @tap="list(1)">刷新服务单</button>
         <view v-if="loaded && !items.length && !error">暂无该节点待办</view>
         <view v-for="item in items" :key="item.id" class="card">
-          <view>{{ item.serviceNo }} · {{ stages[stage(item)] }}</view>
+          <view>{{ item.serviceNo }} · {{ stage(item) === 'return' && Date.parse(item.expectedEndAt) > Date.now() ? '租期中' : stages[stage(item)] }}</view>
           <view>{{ item.externalOrderNo || item.platformOrderNo || '订单号待核对' }}</view>
           <view>{{ item.licensePlate }} · {{ item.partnerName }} · {{ serviceNames(item) }}</view>
           <view>{{ time(item.expectedStartAt) }} 至 {{ time(item.expectedEndAt) }}</view>
@@ -67,7 +67,7 @@
 
 <script setup>
 import { computed, ref } from 'vue'
-import { onShow, onUnload } from '@dcloudio/uni-app'
+import { onLoad, onShow, onUnload } from '@dcloudio/uni-app'
 import VehicleAcceptanceDraft from '../../components/VehicleAcceptanceDraft.vue'
 import { getSessionAccountId, request, requireSession } from '../../utils/api.js'
 import { newOperationRequestId } from '../../utils/operation-request-id.mjs'
@@ -80,6 +80,7 @@ const filters = [
 ]
 const stages = { pickup: '验车交车', return: '回收验车', storage: '入库、再上架或待命', completed: '已完成' }
 const activeFilter = ref('pickup')
+let linkedServiceId = ''
 const selectedId = ref('')
 const disposition = ref('')
 const selected = computed(() => items.value.find(item => item.id === selectedId.value))
@@ -134,7 +135,8 @@ function nextAction(item) {
   if (item.serviceMode === 'handover_pair' || item.serviceMode === 'combined') {
     if (item.status === 'confirmed' && !item.tasks.length) return 'pickup'
     if (item.status === 'in_progress' && item.tasks.some(t => t.action === 'cooperation_pickup' && t.status === 'completed')
-      && !item.tasks.some(t => t.action === 'cooperation_return')) return 'return'
+      && !item.tasks.some(t => t.action === 'cooperation_return')
+      && (item.serviceMode !== 'combined' || item.parking)) return 'return'
   }
   return ''
 }
@@ -166,7 +168,11 @@ function parkingAction(item) {
 
 function changeFilter(filter) {
   activeFilter.value = filter
-  void list(1)
+  items.value = []
+  page.value = 0
+  hasMore.value = false
+  loaded.value = false
+  return list(1)
 }
 
 function yuan(cents) {
@@ -261,8 +267,11 @@ async function refreshItem(id) {
     if (current()) {
       const old = items.value.find(row => row.id === id)
       replace(item)
-      if (old && stage(old) === 'pickup' && stage(item) === 'return' && !parkingAction(item)
-        || stage(item) === 'completed' && activeFilter.value !== 'completed') {
+      if (old && stage(old) === 'pickup' && stage(item) === 'return') {
+        selectedId.value = ''
+        disposition.value = ''
+        await changeFilter('return')
+      } else if (stage(item) === 'completed' && activeFilter.value !== 'completed') {
         selectedId.value = ''
         items.value = items.value.filter(row => stage(row) === activeFilter.value)
         await list(1)
@@ -307,6 +316,26 @@ async function submit(item, action) {
     if (current()) busy.value = false
   }
 }
+async function openLinkedService(id) {
+  if (!requireSession(id)) return
+  const current = currentSession()
+  try {
+    const item = await request(base + '/' + encodeURIComponent(id))
+    if (!current()) return
+    await changeFilter(stage(item))
+    if (!current()) return
+    if (!items.value.some(row => row.id === id)) items.value.unshift(item)
+    selectedId.value = id
+  } catch (cause) {
+    if (current()) error.value = cause.message
+  }
+}
+
+onLoad(options => {
+  if (typeof options?.serviceId === 'string' && /^[a-z\d_-]{1,120}$/i.test(options.serviceId)) {
+    linkedServiceId = options.serviceId
+  }
+})
 onShow(() => {
   if (!enabled) return
   const current = getSessionAccountId()
@@ -317,6 +346,12 @@ onShow(() => {
     error.value = ''
     clearList()
   }
+  if (linkedServiceId) {
+    const id = linkedServiceId
+    linkedServiceId = ''
+    return openLinkedService(id)
+  }
+  if (selectedId.value) return refreshItem(selectedId.value)
   return list(1)
 })
 onUnload(() => { revision++ })

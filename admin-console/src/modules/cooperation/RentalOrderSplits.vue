@@ -67,15 +67,14 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
-import { request } from '@/api/http'
-import { listRentalOrderAllocations, type RentalOrderAllocation } from '@/api/rental-settlements'
+import { listRentalParties, listRentalOrderAllocations, type RentalOrderAllocation } from '@/api/rental-settlements'
 
 const sources = { self_operated: '自营', hosting: '托管', partner: '合作供车' }
 const roles: Record<string, string> = { user: '分享用户', distributor: '渠道', vehicle_source: '供车合作商', vehicle_source_floor: '供车合作商底价', store: '履约门店', operator: '经营方', platform: '平台' }
 const route = useRoute()
 const filters = ref({ orderNo: '', sourceType: '', partyId: String(route.query.partyId || ''), mode: '', status: '', vehicleId: String(route.query.vehicleId || '') })
 const items = ref<RentalOrderAllocation[]>([])
-const parties = ref<Array<{id: string; label: string; type: string}>>([])
+const parties = ref<Array<{id: string; label: string}>>([])
 const error = ref('')
 const loading = ref(false)
 const total = ref(0)
@@ -108,8 +107,7 @@ async function load() {
 }
 async function loadParties() {
   try {
-    const result = await request<{owners: Array<{id: string; label: string; type: string}>}>('/admin/v1/vehicles/source-owners')
-    parties.value = result.owners.filter(owner => ['hosting', 'partner'].includes(owner.type))
+    parties.value = (await listRentalParties('filter')).items
   } catch (cause) { error.value = cause instanceof Error ? cause.message : '来源主体加载失败' }
 }
 function closeDetail(open: boolean) { if (!open) selected.value = undefined }

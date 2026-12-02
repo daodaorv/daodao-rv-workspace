@@ -54,3 +54,9 @@ export const listRentalReconciliation = (filters: Record<string, string | number
 
 export const exportRentalReconciliation = (keyword: string) =>
   requestText(base + '/rental-reconciliation/export?' + encodeOptionalQuery({ keyword }))
+
+export function listRentalParties(purpose: 'plan' | 'filter') {
+  return request<{ items: Array<{ id: string; name: string; label: string; roles: string[] }> }>(
+    '/admin/v1/commission/rental-parties?' + encodeOptionalQuery({ purpose })
+  )
+}

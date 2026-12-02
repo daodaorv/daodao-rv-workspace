@@ -54,7 +54,7 @@
           <button size="mini" @tap="detail = item">查看详情</button>
         </view>
         <button v-if="page * pageSize < total" :disabled="loading" @tap="load(page + 1)">加载更多</button>
-        <view v-if="rental.length" class="card">
+        <view v-if="commissionEnabled && rental.length" class="card">
           <view class="title">平台租赁结算</view>
           <view v-for="row in rental" :key="row.id">
             {{ row.orderNo }} · {{ rentalRole(row.partyRole) }} · {{ yuan(row.amountCents - row.adjustmentCents) }} · {{ row.posted ? (row.settledAt ? '已打款' : '已入账') : '待入账' }}
@@ -73,6 +73,7 @@ import { getCurrentUser, isLoggedIn, requireLogin } from '@/utils/auth'
 import { createCooperationSubmission } from '@/utils/cooperation-request'
 
 const enabled = import.meta.env.VITE_COOPERATION_MANAGEMENT_ENABLED === 'true' && import.meta.env.VITE_UNIFIED_ACCEPTANCE_ENABLED === 'true'
+const commissionEnabled = import.meta.env.VITE_COMMISSION_MANAGEMENT_ENABLED === 'true'
 const allowed = ref(false)
 const editing = ref(false)
 const detail = ref<PartnerHandover>()
@@ -139,7 +140,7 @@ async function load(nextPage: number) {
     if (actor !== currentAccountId()) return
     vehicles.value = data.vehicles
     if (!selectedVehicle.value) form.value.vehicleId = ''
-    rental.value = data.rental
+    rental.value = commissionEnabled ? data.rental : []
     items.value = nextPage === 1 ? data.items : [...items.value, ...data.items]
     page.value = data.page
     pageSize.value = data.pageSize

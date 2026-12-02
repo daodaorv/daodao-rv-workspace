@@ -58,7 +58,7 @@
               <text class="record-title">{{ item.vehicleName || copy.defaultVehicleName }}</text>
               <text class="record-subtitle">{{ copy.orderNoPrefix }} {{ item.orderNo }}</text>
             </view>
-          <text class="status-tag">{{ item.statusText || item.status }}</text>
+          <text class="status-tag">{{ isPosted(item) ? '已入账' : '待入账' }}</text>
           </view>
 
           <view class="record-grid">
@@ -77,8 +77,9 @@
           </view>
 
           <text v-if="item.revenueSharePercent != null" class="record-footer">订单快照锁定比例 {{ item.revenueSharePercent }}%</text>
-          <text v-if="item.settleDate && item.status === 'settled'" class="record-footer">{{ item.settleDate }} 入账</text>
+          <text v-if="isPosted(item)" class="record-footer">{{ item.settleDate }} 入账</text>
           <text v-else class="record-footer">订单完成后入账，当前未入账</text>
+          <button size="mini" @tap="selectedIncome = item">查看收益详情</button>
         </view>
       </view>
 
@@ -118,6 +119,21 @@
         </view>
       </view>
     </view>
+
+    <u-popup :show="!!selectedIncome" mode="center" :closeable="true" @close="selectedIncome = undefined">
+      <view v-if="selectedIncome" class="dialog">
+        <text class="dialog-title">托管收益详情</text>
+        <view class="record-grid">
+          <text>订单号 {{ selectedIncome.orderNo }}</text>
+          <text>车辆 {{ selectedIncome.vehicleName || copy.defaultVehicleName }}</text>
+          <text>经营周期 {{ selectedIncome.period || '待核对' }}</text>
+          <text>订单金额 ¥{{ formatAmount(selectedIncome.orderAmount) }}</text>
+          <text>车主锁定收益 ¥{{ formatAmount(selectedIncome.amount) }}</text>
+          <text v-if="selectedIncome.revenueSharePercent != null">订单快照锁定比例 {{ selectedIncome.revenueSharePercent }}%</text>
+          <text>{{ isPosted(selectedIncome) ? '已入账 · ' + selectedIncome.settleDate : '订单完成后入账，当前未入账' }}</text>
+        </view>
+      </view>
+    </u-popup>
 
     <u-popup :show="showWithdrawPopup" mode="center" :closeable="true" @close="closeWithdrawDialog">
       <view class="dialog">
@@ -220,6 +236,7 @@ const detailState = ref<HostingIncomeDetailPayload>({
   }
 })
 
+const selectedIncome = ref<HostingIncomeRecord>()
 const pageLoading = ref(false)
 const submittingWithdrawal = ref(false)
 const showWithdrawPopup = ref(false)
@@ -259,6 +276,10 @@ const dialogTipText = computed(
 const methodTipText = computed(
   () => '当前提现方式：' + getAccountTypeLabel(withdrawForm.value.method) + '。审核通过后由后台完成打款，驳回会自动退回余额。'
 )
+
+function isPosted(item: HostingIncomeRecord) {
+  return Boolean(item.settleDate) && ['completed', 'settled'].includes(item.status)
+}
 
 function formatAmount(value: number) {
   return Number(value || 0).toFixed(2)

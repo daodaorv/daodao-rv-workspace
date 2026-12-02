@@ -94,9 +94,13 @@ export async function registerCooperationServiceOrderRoutes(app: FastifyInstance
     const where: Prisma.CooperationServiceOrderWhereInput = {
       ...(scope.type !== 'platform' ? { storeId: scope.storeId ?? '__denied__' } : {}),
       partnerId: query.partnerId,
-      orderType: query.service === 'external' ? 'external' : query.orderType,
+      orderType: query.orderType,
       status: query.status,
-      ...(query.service && query.service !== 'external' ? { services: { array_contains: [query.service] } } : {}),
+      AND: [
+        ...(query.service === 'external' ? [{ orderType: 'external' }] : []),
+        ...(query.service === 'parking' ? [{ services: { array_contains: ['parking'] } }] : []),
+        ...(query.service === 'handover' ? [{ OR: ['handover', 'pickup', 'return'].map(service => ({ services: { array_contains: [service] } })) }] : [])
+      ],
       ...(query.keyword ? { OR: [{ serviceNo: { contains: query.keyword } }, { licensePlate: { contains: query.keyword } }, { externalOrderNo: { contains: query.keyword } }, { order: { orderNo: { contains: query.keyword } } }] } : {})
     }
     const [items, total] = await Promise.all([app.prisma.cooperationServiceOrder.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip: (query.page - 1) * 20, take: 20, include: serviceOrderDetails }), app.prisma.cooperationServiceOrder.count({ where })])

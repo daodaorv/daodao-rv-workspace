@@ -78,6 +78,16 @@ it('creates one frozen combined external service, scopes the list and requires a
   expect(await prisma.cooperationServiceOrder.findUnique({ where: { id: data.id } })).toMatchObject({
     orderId: null, orderType: 'external', settlementDirection: 'receivable', services: body.services, ruleId: rule.id, status: 'pending', handoverAmountCents: null
   })
+  const listPc = (filters: string) => app.inject({ url: pcApi + '?partnerId=' + partner.id + '&' + filters, headers: actorHeaders(admin) })
+  const conflicting = await listPc('service=external&orderType=platform')
+  expect(conflicting.statusCode, conflicting.body).toBe(200)
+  expect(conflicting.json().data).toMatchObject({ total: 0, items: [] })
+  const external = await listPc('service=external&orderType=external')
+  expect(external.json().data.items).toMatchObject([{ id: data.id }])
+  await prisma.cooperationServiceOrder.update({ where: { id: data.id }, data: { services: ['pickup', 'return'] } })
+  const legacy = await listPc('service=handover&orderType=external')
+  expect(legacy.json().data.items).toMatchObject([{ id: data.id }])
+  await prisma.cooperationServiceOrder.update({ where: { id: data.id }, data: { services: body.services } })
   const listing = await app.inject({ url: customerApi, headers: scopes.partner })
   expect(listing.statusCode, listing.body).toBe(200)
   expect(listing.json().data).toMatchObject({ items: [{ id: data.id, frozenRates: { handoverPairCents: 21300, parkingDayCents: 700 } }] })

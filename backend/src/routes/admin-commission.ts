@@ -209,6 +209,34 @@ export async function registerAdminCommissionRoutes(app: FastifyInstance) {
     return success(approved)
   })
 
+  app.get('/v1/commission/rental-parties', { preHandler: [app.authenticate] }, async request => {
+    await platformOnly(app, request)
+    const { purpose } = z.object({ purpose: z.enum(['plan', 'filter']) }).parse(request.query)
+    const planning = purpose === 'plan'
+    const partners = await app.prisma.cooperationPartner.findMany({
+      where: planning ? { status: 'active', roles: { some: { status: 'active', role: { in: ['store', 'operator'] } } } } : {},
+      select: { id: true, name: true, partnerNo: true, roles: { where: { status: 'active' }, select: { role: true } } },
+      orderBy: [{ name: 'asc' }, { id: 'asc' }]
+    })
+    const items = partners.map(partner => ({
+      id: partner.id, name: partner.name, label: `${partner.name} · ${partner.partnerNo}`, roles: partner.roles.map(row => row.role)
+    }))
+    if (planning) return success({ items })
+
+    const [vehicles, snapshots] = await Promise.all([
+      app.prisma.vehicle.findMany({ where: { sourceType: 'hosting', sourceOwnerId: { not: null } }, distinct: ['sourceOwnerId'], select: { sourceOwnerId: true } }),
+      app.prisma.hostingOrderCompletionSnapshot.findMany({ where: { ownerAccountId: { not: null } }, distinct: ['ownerAccountId'], select: { ownerAccountId: true } })
+    ])
+    const ids = [...new Set([...vehicles.map(row => row.sourceOwnerId), ...snapshots.map(row => row.ownerAccountId)])]
+      .filter((id): id is string => Boolean(id))
+    const owners = await app.prisma.account.findMany({
+      where: { id: { in: ids } }, select: { id: true, nickname: true }, orderBy: [{ nickname: 'asc' }, { id: 'asc' }]
+    })
+    return success({ items: [...items, ...owners.map(owner => ({
+      id: owner.id, name: owner.nickname || '未命名车主', label: `${owner.nickname || '未命名车主'} · 托管车主`, roles: []
+    }))] })
+  })
+
   app.get('/v1/commission/rental-orders', { preHandler: [app.authenticate] }, async request => {
     await platformOnly(app, request)
     const query = z.object({
@@ -226,10 +254,24 @@ export async function registerAdminCommissionRoutes(app: FastifyInstance) {
       { attributionSnapshot: { path: '$.rentalSource.sourceType', equals: query.sourceType } },
       { AND: [{ attributionSnapshot: { path: '$.rentalSource', equals: Prisma.AnyNull } }, { vehicle: { sourceType: query.sourceType } }] }
     ] })
-    if (query.partyId) and.push({ OR: [
-      { attributionSnapshot: { path: '$.rentalSource.sourceOwnerId', equals: query.partyId } },
-      { hostingCompletionSnapshot: { ownerAccountId: query.partyId } }
-    ] })
+    if (query.partyId) {
+      const allocations = await app.prisma.commissionAllocation.findMany({
+        where: {
+          partyId: query.partyId, partyRole: { in: ['vehicle_source', 'vehicle_source_floor', 'distributor', 'store', 'operator'] },
+          status: { in: ['pending_review', 'approved', 'settled', 'adjusted'] }
+        },
+        distinct: ['orderId'], select: { orderId: true }
+      })
+      and.push({ OR: [
+        { attributionSnapshot: { path: '$.rentalSource.sourceOwnerId', equals: query.partyId } },
+        { hostingCompletionSnapshot: { ownerAccountId: query.partyId } },
+        { AND: [
+          { attributionSnapshot: { path: '$.rentalSource', equals: Prisma.AnyNull } },
+          { vehicle: { sourceOwnerId: query.partyId } }
+        ] },
+        { id: { in: allocations.map(row => row.orderId) }, attributionSnapshot: { path: '$.rentalCommissionPostedAt', not: Prisma.AnyNull } }
+      ] })
+    }
     if (query.mode) and.push({ attributionSnapshot: { path: '$.rentalSource.terms.mode', equals: query.mode } })
     if (query.status === 'posted') and.push({ attributionSnapshot: { path: '$.rentalCommissionPostedAt', not: Prisma.AnyNull } })
     if (query.status === 'pending') and.push({ OR: [

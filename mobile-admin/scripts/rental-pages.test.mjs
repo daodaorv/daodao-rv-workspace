@@ -19,7 +19,7 @@ const cooperationTestFlags = {
 test('合作现场下页和刷新失败均保留列表和页码', async () => {
   let fail = false, show
   const calls = []
-  const ctx = createContext({ ref: value => ({ value }), computed: getter => ({ get value() { return getter() } }), onShow: fn => { show = fn }, onUnload() {},
+  const ctx = createContext({ ref: value => ({ value }), computed: getter => ({ get value() { return getter() } }), onLoad() {}, onShow: fn => { show = fn }, onUnload() {},
     requireSession: () => true, getSessionAccountId: () => 'staff-a', request: async (_, { data }) => {
       calls.push(data.page)
       if (fail) throw new Error('测试读取失败')
@@ -40,7 +40,7 @@ test('合作现场重复确认仅打开一个弹窗，失败重试沿用原员�
   let signedIn = 'a', show
   const actions = [], prompts = [], storage = new Map()
   const item = { id: 'rental1', version: 2, serviceMode: 'handover_pair', status: 'confirmed', tasks: [] }
-  const ctx = createContext({ ref: value => ({ value }), computed: getter => ({ get value() { return getter() } }), onShow: fn => { show = fn }, onUnload() {}, item,
+  const ctx = createContext({ ref: value => ({ value }), computed: getter => ({ get value() { return getter() } }), onLoad() {}, onShow: fn => { show = fn }, onUnload() {}, item,
     newOperationRequestId,
     requireSession: () => true, getSessionAccountId: () => signedIn,
     uni: { showModal: options => prompts.push(options), getStorageSync: key => storage.get(key), setStorageSync: (key, value) => storage.set(key, value), removeStorageSync: key => storage.delete(key) },
@@ -714,4 +714,31 @@ test('订单详情只向当前员工显示可发起的异常协议，确认后�
   await run('initiateIncidentAgreement(incident, decision)')
   assert.deepEqual(calls, Array(2).fill(['/ops/v1/tasks/task%2Fone/incident-agreement', 'POST', true, true]))
   assert.equal(run('reloads'), 1)
+})
+
+test('组合单完成交车后返回待回收列表并保留停车入场办理', async () => {
+  const pickup = { id: 'combined', version: 1, status: 'in_progress', serviceMode: 'combined',
+    tasks: [{ action: 'cooperation_pickup', status: 'awaiting_signatures' }] }
+  const returned = { ...pickup, version: 2, tasks: [{ action: 'cooperation_pickup', status: 'completed' }] }
+  let show
+  const stages = []
+  const ctx = createContext({
+    ref: value => ({ value }), computed: getter => ({ get value() { return getter() } }),
+    onLoad() {}, onShow(fn) { show = fn }, onUnload() {},
+    requireSession: () => true, getSessionAccountId: () => 'staff',
+    request: async (_, options) => {
+      if (!options) return returned
+      stages.push(options.data.stage)
+      return { items: [options.data.stage === 'pickup' ? pickup : returned], page: 1, pageSize: 20, total: 1 }
+    }
+  })
+  const run = code => runInContext(code, ctx)
+  run(pageScript('cooperation/onsite', cooperationTestFlags))
+  await show()
+  run("selectedId.value = 'combined'")
+  await run("refreshItem('combined')")
+  assert.deepEqual(stages, ['pickup', 'return'])
+  assert.equal(run('selectedId.value'), '')
+  assert.equal(run('parkingAction(items.value[0])'), 'entry')
+  assert.equal(run('nextAction(items.value[0])'), '')
 })
