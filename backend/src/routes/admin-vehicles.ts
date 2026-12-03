@@ -1876,7 +1876,12 @@ function buildVehicleCreateData(body: z.infer<typeof createVehicleSchema>): Pris
   }
 }
 
-export async function createVehicleFromProfile(app: FastifyInstance, actorId: string, body: z.infer<typeof createVehicleSchema>) {
+export async function createVehicleFromProfile(
+  app: FastifyInstance,
+  actorId: string,
+  body: z.infer<typeof createVehicleSchema>,
+  completeIntake?: (tx: Prisma.TransactionClient, vehicle: Prisma.VehicleGetPayload<{ include: typeof vehicleInclude }>) => Promise<void>
+) {
   const vehicleId = body.id || `vehicle_${vehicleIdGenerator()}`
   return saveVehicleRichContentMedia({
     app, actorId, ownerType: 'vehicle', ownerId: vehicleId,
@@ -1899,6 +1904,7 @@ export async function createVehicleFromProfile(app: FastifyInstance, actorId: st
       await syncVehicleSourceBinding(tx, { vehicleId, sourceType: body.sourceType, sourceOwnerId: body.sourceOwnerId ?? undefined, plateNumber: body.licensePlate })
       await tx.adminAuditLog.create({ data: { module: 'vehicles', action: 'vehicles.create', actorId, targetType: 'vehicle', targetId: vehicleId,
         reason: body.reason, after: toAuditVehicleSnapshot(created) as Prisma.InputJsonValue, metadata: { brandModelProfileId: profile.id } } })
+      await completeIntake?.(tx, created)
       return created
     }
   })

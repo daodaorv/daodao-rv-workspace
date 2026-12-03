@@ -73,6 +73,7 @@ import { registerCooperationAccountBindingRoutes } from './routes/cooperation-ac
 import { registerCooperationFinanceRoutes } from './routes/cooperation-finance.js'
 import { registerCooperationServiceOrderRoutes } from './routes/cooperation-service-orders.js'
 import { registerCooperationParkingRoutes } from './routes/cooperation-parking.js'
+import { registerCooperationPartnerPortalLogin } from './services/cooperation-partner-portal-auth.js'
 import { registerCooperationPartnerServiceRoutes } from './routes/v1/cooperation-partner-services.js'
 import { registerAdminHostingOwnerCarApplicationRoutes } from './routes/hosting-owner-car-applications.js'
 import { registerHostingCostOperations } from './routes/hosting-cost-operations.js'
@@ -186,6 +187,7 @@ export async function buildApp(config: AppConfig) {
   const registerV1Routes = async (instance: FastifyInstance) => {
     await registerCustomerAcceptanceRoutes(instance)
     await registerCooperationParkingRoutes(instance, 'customer')
+    await registerCooperationPartnerPortalLogin(instance)
     await registerCooperationPartnerServiceRoutes(instance)
     await registerAuthRoutes(instance, { refreshTokenTtlDays: config.refreshTokenTtlDays })
     await registerPublishedAgreementRoutes(instance)

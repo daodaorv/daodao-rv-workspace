@@ -7,12 +7,18 @@
       <view v-if="error" class="error">{{ error }}</view>
       <button :loading="busy" :disabled="busy" @tap="submit">登录</button>
     </view>
+    <button v-if="partnerServicesEnabled" @tap="openPartnerServices">合作商登录</button>
   </view>
 </template>
 
 <script setup>
 import { ref } from 'vue'
 import { login } from '../../utils/api.js'
+
+const partnerServicesEnabled = import.meta.env.VITE_COOPERATION_MANAGEMENT_ENABLED === 'true' && import.meta.env.VITE_UNIFIED_ACCEPTANCE_ENABLED === 'true'
+function openPartnerServices() {
+  uni.navigateTo({ url: '/pages/cooperation/applications' })
+}
 
 const phone = ref('')
 const password = ref('')

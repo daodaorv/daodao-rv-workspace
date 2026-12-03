@@ -2140,3 +2140,11 @@ PC 与微信平台资源管理员按原收款记录申请营地退款，提交�
 ### 2026-12-03 删除错误的服务单 H5 现场跳转
 
 - 已删除电脑端服务单详情跳转移动管理端 H5 现场单的入口及其打开、登录回跳逻辑。现场办理继续由门店员工从移动管理端待办列表进入，普通登录回跳保持原行为。
+
+### 2026-12-03 合作商服务申请的两种车辆情况
+
+- PC 与移动管理端使用独立合作商会话。`POST /api/v1/cooperation/partner-portal/login` 验证现有账号密码和有效档案绑定。申请、列表、详情和门店车辆选项通过 `/api/v1/cooperation/partner-applications` 及其子路径办理，逐请求校验绑定及档案门店范围。合作商凭证与员工执行凭证隔离。
+- 申请记录合作商订单号、执行门店、租赁起止日期、租客姓名、租客电话及服务项目，取还和停车可同选。库内车选择该门店车辆，无处置字段。库外车提交执行车牌和 `return_to_partner` 或 `intake_to_store`，不从车辆库选车。平台租赁主单独立履约。本申请只结算取还费与停车费。
+- 现场完成服务和双边验收后，库内车完结并继续由车辆库管理。库外车返回合作商时进入待交接，员工实际交回后完结。库外车直接入库时进入待入库，页面显示执行中。执行门店车辆管理员从 `GET /api/ops/v1/vehicles/cooperation-intakes/:id` 获取锁定门店和车牌，在现有入库页补全档案。`POST /api/ops/v1/vehicles` 携带 `cooperationServiceId` 和 `cooperationServiceVersion`，车辆建档、服务单完结与审计同事务提交。
+- MySQL 迁移 `20261203000100_cooperation_service_order_vehicle_cases` 保留原有六种服务单状态，并允许写入待交接 `pending_partner_handover` 和待入库 `pending_intake`。
+- 取还费在完结时按冻结规则计入。停车费按实际离场计费。账单仍要求服务和双边验收完成。小程序 `GET /api/v1/cooperation/my-handover` 仅用于本人结算摘要，取消小程序代交接创建入口。

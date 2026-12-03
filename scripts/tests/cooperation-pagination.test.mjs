@@ -12,7 +12,8 @@ test('customer handover refresh and pagination keep the cursor on failure', asyn
   const requests = []
   let fail = false
   const state = runInNewContext(`${script}\n;({load, items, page, error})`, {
-    env: {}, ref: value => ({ value }), onShow() {},
+    env: { VITE_COOPERATION_MANAGEMENT_ENABLED: 'true', VITE_UNIFIED_ACCEPTANCE_ENABLED: 'true' },
+    ref: value => ({ value }), onShow() {},
     uni: { getStorageSync: () => 'test-token' }, getAccessToken: () => 'test-token',
     get: async (_url, { page }) => {
       requests.push(page)

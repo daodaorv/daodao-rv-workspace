@@ -716,7 +716,7 @@ test('订单详情只向当前员工显示可发起的异常协议，确认后�
   assert.equal(run('reloads'), 1)
 })
 
-test('组合单完成交车后返回待回收列表并保留停车入场办理', async () => {
+test('组合单留在执行中，完成交车后保留停车入场办理', async () => {
   const pickup = { id: 'combined', version: 1, status: 'in_progress', serviceMode: 'combined',
     tasks: [{ action: 'cooperation_pickup', status: 'awaiting_signatures' }] }
   const returned = { ...pickup, version: 2, tasks: [{ action: 'cooperation_pickup', status: 'completed' }] }
@@ -729,16 +729,136 @@ test('组合单完成交车后返回待回收列表并保留停车入场办理',
     request: async (_, options) => {
       if (!options) return returned
       stages.push(options.data.stage)
-      return { items: [options.data.stage === 'pickup' ? pickup : returned], page: 1, pageSize: 20, total: 1 }
+      return { items: [stages.length === 1 ? pickup : returned], page: 1, pageSize: 20, total: 1 }
     }
   })
   const run = code => runInContext(code, ctx)
   run(pageScript('cooperation/onsite', cooperationTestFlags))
   await show()
+  await run("changeFilter('in_progress')")
   run("selectedId.value = 'combined'")
   await run("refreshItem('combined')")
-  assert.deepEqual(stages, ['pickup', 'return'])
-  assert.equal(run('selectedId.value'), '')
+  assert.deepEqual(stages, ['pending', 'in_progress'])
+  assert.equal(run('selectedId.value'), 'combined')
   assert.equal(run('parkingAction(items.value[0])'), 'entry')
   assert.equal(run('nextAction(items.value[0])'), '')
+})
+
+test('合作商申请按库内与库外车辆提交互斥字段，缺处置时不发请求', async () => {
+  const calls = []
+  const ctx = createContext({
+    ref: value => ({ value }), reactive: value => value, computed: getter => ({ get value() { return getter() } }),
+    onUnload() {}, newOperationRequestId,
+    loginCooperationPartner: async () => ({ token: 'partner-token', options: { stores: [{ id: 'store1', name: '一号店' }] } }),
+    requestCooperationApplicationOptions: async (token, query) => {
+      assert.equal(token, 'partner-token')
+      assert.equal(query.storeId, 'store1')
+      return { vehicles: [{ id: 'vehicle1', name: '试用车', licensePlate: '粤A12345' }] }
+    },
+    requestCooperationApplications: async (token, options) => {
+      assert.equal(token, 'partner-token')
+      if (options.method === 'POST') {
+        calls.push(JSON.parse(JSON.stringify(options.data)))
+        if (calls.length === 1) throw new Error('断网')
+        return { serviceNo: 'CS1' }
+      }
+      return { page: 1, pageSize: 20, total: 0, items: [] }
+    }
+  })
+  const run = code => runInContext(code, ctx)
+  run(pageScript('cooperation/applications', cooperationTestFlags))
+  await run("phone.value = '13800000000'; password.value = 'password'; signIn()")
+  const common = "Object.assign(form, { externalOrderNo: 'CO-1', storeId: 'store1', startDate: '2026-12-03', endDate: '2026-12-05', contactName: '租客', contactPhone: '13800000001', services: ['handover', 'parking'] }); showForm.value = true"
+  run(common)
+  await run('loadVehicles()')
+  assert.equal(run('vehicles.value[0].id'), 'vehicle1')
+  await run("form.vehicleId = vehicles.value[0].id; submit()")
+  await run('submit()')
+  assert.equal(calls[0].requestId, calls[1].requestId)
+  assert.equal(calls[1].vehicleId, 'vehicle1')
+  assert.equal(Object.hasOwn(calls[1], 'licensePlate'), false)
+  assert.equal(Object.hasOwn(calls[1], 'disposition'), false)
+  assert.equal(run('submittedNo.value'), 'CS1')
+  assert.equal(run('showForm.value'), false)
+
+  run(common)
+  await run("selectVehicleCase({ detail: { value: 'outside_store' } })")
+  await run("form.licensePlate = '粤A12346'; submit()")
+  assert.equal(calls.length, 2)
+  assert.match(run('error.value'), /选择处置/)
+  await run("form.disposition = 'return_to_partner'; submit()")
+  assert.equal(calls[2].licensePlate, '粤A12346')
+  assert.equal(calls[2].disposition, 'return_to_partner')
+  assert.equal(Object.hasOwn(calls[2], 'vehicleId'), false)
+  assert.deepEqual(calls[2].services, ['handover', 'parking'])
+})
+
+test('现场待交接由员工确认实际交车，直接入库从待办打开原车辆档案表单', async () => {
+  let show
+  const calls = []
+  const navigations = []
+  const item = { id: 'application', version: 2, status: 'pending_partner_handover' }
+  const ctx = createContext({
+    ref: value => ({ value }), computed: getter => ({ get value() { return getter() } }), onShow: fn => { show = fn }, onUnload() {},
+    requireSession: () => true, getSessionAccountId: () => 'staff-a', item,
+    uni: {
+      showModal: options => options.success({ confirm: true }),
+      navigateTo: options => navigations.push(options.url)
+    },
+    request: async (path, options) => {
+      calls.push({ path, options })
+      if (options.method === 'POST') return { ...item, status: 'completed', version: 3 }
+      return { items: [item], page: 1, pageSize: 20, total: 1 }
+    }
+  })
+  const run = code => runInContext(code, ctx)
+  run(pageScript('cooperation/onsite', cooperationTestFlags))
+  await show()
+  assert.equal(calls[0].options.data.stage, 'pending')
+  assert.equal(calls[0].options.data.partnerApplication, 'true')
+  assert.equal(run("stage({ status: 'pending_intake' })"), 'in_progress')
+  assert.equal(run("stage({ status: 'confirmed' })"), 'pending')
+  await run('handBackVehicle(item)')
+  assert.equal(calls[1].path, '/ops/v1/cooperation/parking-services/application/partner-handover')
+  assert.equal(calls[1].options.data.confirmedPhysicalHandover, true)
+  assert.equal(calls[1].options.data.expectedVersion, 2)
+  assert.equal(run('items.value[0].status'), 'completed')
+  run('openVehicleIntake(item)')
+  assert.deepEqual(navigations, ['/pages/vehicles/intake?application=application'])
+})
+
+test('服务单车辆入库从授权详情锁定门店和车牌，使用车辆库接口提交申请版本', async () => {
+  let load, show
+  const calls = []
+  const redirects = []
+  const item = { id: 'application1', version: 4, storeId: 'store1', licensePlate: '粤A22345', status: 'pending_intake', disposition: 'intake_to_store' }
+  const ctx = createContext({
+    ref: value => ({ value }), reactive: value => value,
+    onLoad: fn => { load = fn }, onShow: fn => { show = fn },
+    vehicleStatuses: { offline: '离线' }, createVehicleDescriptionUploads: () => ({ used: [] }),
+    requireSession: () => true, getSessionAccountId: () => 'staff1',
+    uni: { redirectTo: ({ url }) => redirects.push(url) },
+    request: async (path, options) => {
+      calls.push({ path, options })
+      if (path.endsWith('intake-stores')) return { stores: [{ id: 'other-store' }, { id: 'store1' }] }
+      if (path.endsWith('application1')) return item
+      if (path.endsWith('brand-models')) return { items: [{ id: 'profile1', brand: '品牌', model: '型号', status: 'active' }], pagination: { pages: 1 } }
+      return { id: 'vehicle1' }
+    }
+  })
+  const run = code => runInContext(code, ctx)
+  run(pageScript('vehicles/intake'))
+  load({ application: 'application1', storeId: 'other-store', licensePlate: '粤A错误' })
+  await show()
+  assert.equal(calls[1].path, '/ops/v1/vehicles/cooperation-intakes/application1')
+  assert.equal(run('store.value.id'), 'store1')
+  assert.equal(run('plate.value'), '粤A22345')
+  await run("profile.value = profiles.value[0]; name.value = '已核对车辆'; reason.value = '服务完成'; save()")
+  const save = calls.at(-1)
+  assert.equal(save.path, '/ops/v1/vehicles')
+  assert.equal(save.options.data.cooperationServiceId, 'application1')
+  assert.equal(save.options.data.cooperationServiceVersion, 4)
+  assert.equal(save.options.data.storeId, 'store1')
+  assert.equal(save.options.data.licensePlate, '粤A22345')
+  assert.deepEqual(redirects, ['/pages/vehicles/detail?id=vehicle1'])
 })

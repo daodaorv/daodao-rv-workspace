@@ -2,32 +2,37 @@
   <section class="workbench">
     <RentalSettlementNotice />
     <h1>服务单</h1>
-    <p>取还与停车可开在同一张单上。代交接关联合作方外部订单，费用进入结算总表。</p>
+    <p>查看合作商申请及门店办理进度。现场任务在移动管理端待办办理。</p>
     <el-alert v-if="error" :title="error" type="error" :closable="false" />
     <div class="toolbar">
-      <el-input v-model="filters.keyword" clearable placeholder="服务单号、车牌或关联订单" @keyup.enter="search" />
-      <el-select v-model="filters.service" clearable placeholder="全部类型" @change="search">
-        <el-option label="取还" value="handover" /><el-option label="停车" value="parking" /><el-option label="代交接" value="external" />
+      <el-input v-model="filters.keyword" clearable placeholder="服务单号、车牌或订单号" @keyup.enter="search" />
+      <el-select v-model="filters.service" clearable placeholder="全部服务项目" @change="search">
+        <el-option label="取还" value="handover" /><el-option label="停车" value="parking" />
       </el-select>
       <el-select v-model="filters.orderType" clearable placeholder="全部关联方式" @change="search">
-        <el-option label="平台订单" value="platform" /><el-option label="外部订单号" value="external" />
+        <el-option label="平台订单" value="platform" /><el-option label="合作商订单" value="external" />
       </el-select>
-      <el-select v-model="filters.partnerId" clearable filterable placeholder="全部合作方" @change="search">
+      <el-select v-model="filters.storeId" clearable filterable placeholder="全部执行门店" @change="search">
+        <el-option v-for="store in options?.stores" :key="store.id" :value="store.id" :label="store.name" />
+      </el-select>
+      <el-select v-model="filters.partnerId" clearable filterable placeholder="全部合作商" @change="search">
         <el-option v-for="partner in options?.partners" :key="partner.id" :value="partner.id" :label="partner.name" />
       </el-select>
       <el-select v-model="filters.status" clearable placeholder="全部状态" @change="search">
-        <el-option v-for="(label, value) in states" :key="value" :value="value" :label="label" />
+        <el-option v-for="(label, value) in statusFilters" :key="value" :value="value" :label="label" />
       </el-select>
       <el-button @click="search">查询</el-button>
-      <el-button type="primary" @click="openNew">新建服务单</el-button>
     </div>
     <el-table :data="items" v-loading="loading">
       <el-table-column prop="serviceNo" label="服务单号" min-width="145" />
-      <el-table-column label="类型"><template #default="{ row }">{{ row.orderType === 'external' ? '代交接' : serviceNames(row) }}</template></el-table-column>
+      <el-table-column label="类型"><template #default="{ row }">{{ row.ruleSnapshot?.serviceBooking ? '合作商申请' : row.orderType === 'platform' ? '平台订单' : serviceNames(row) }}</template></el-table-column>
       <el-table-column label="关联订单" min-width="130"><template #default="{ row }">{{ orderReference(row) }}</template></el-table-column>
-      <el-table-column label="车辆" min-width="125"><template #default="{ row }">{{ row.licensePlate }} · {{ row.vehicleName }}</template></el-table-column>
+      <el-table-column label="合作商" min-width="125"><template #default="{ row }">{{ partnerName(row) }}</template></el-table-column>
+      <el-table-column label="执行门店" min-width="125"><template #default="{ row }">{{ storeName(row) }}</template></el-table-column>
+      <el-table-column label="车辆" min-width="125"><template #default="{ row }">{{ vehicleLabel(row) }}</template></el-table-column>
+      <el-table-column label="车辆处置" min-width="120"><template #default="{ row }">{{ dispositionLabel(row) }}</template></el-table-column>
       <el-table-column label="服务项目"><template #default="{ row }">{{ serviceNames(row) }}</template></el-table-column>
-      <el-table-column label="预计起止" min-width="176"><template #default="{ row }">{{ displayDate(row.expectedStartAt) }}<br>{{ displayDate(row.expectedEndAt) }}</template></el-table-column>
+      <el-table-column label="租赁起止" min-width="176"><template #default="{ row }">{{ displayDate(row.expectedStartAt) }}<br>{{ displayDate(row.expectedEndAt) }}</template></el-table-column>
       <el-table-column label="费用科目与金额" min-width="170"><template #default="{ row }">{{ displayFees(row) }}</template></el-table-column>
       <el-table-column label="状态"><template #default="{ row }">{{ serviceStatus(row) }}</template></el-table-column>
       <el-table-column label="操作" min-width="180"><template #default="{ row }">
@@ -40,12 +45,17 @@
       <dl v-if="detail">
         <dt>服务单号</dt><dd>{{ detail.serviceNo }}</dd>
         <dt>关联订单</dt><dd>{{ orderReference(detail) }}</dd>
-        <dt>车辆</dt><dd>{{ detail.licensePlate }} · {{ detail.vehicleName }}</dd>
-        <dt>门店</dt><dd>{{ options?.stores.find(store => store.id === detail?.storeId)?.name || '—' }}</dd>
-        <dt>预计起止</dt><dd>{{ displayDate(detail.expectedStartAt) }} 至 {{ displayDate(detail.expectedEndAt) }}</dd>
+        <dt>执行车辆</dt><dd>{{ vehicleLabel(detail) }}</dd>
+        <template v-if="detail.ruleSnapshot?.serviceBooking">
+          <dt>车辆情况</dt><dd>{{ dispositionLabel(detail) }}</dd>
+        </template>
+        <dt>合作商</dt><dd>{{ partnerName(detail) }}</dd>
+        <dt>执行门店</dt><dd>{{ storeName(detail) }}</dd>
+        <dt>租赁起止</dt><dd>{{ displayDate(detail.expectedStartAt) }} 至 {{ displayDate(detail.expectedEndAt) }}</dd>
         <dt>服务项目与费用快照</dt><dd>{{ serviceNames(detail) }} · {{ displayFees(detail) }}</dd>
-        <dt>履约节点</dt><dd>{{ serviceStatus(detail) }}<p>待确认 → 交车 → 回收 → 入库 → 已完成</p></dd>
-        <dt>联系人</dt><dd>{{ [detail.contactName, detail.contactPhone].filter(Boolean).join(' · ') || '—' }}</dd>
+        <dt>办理状态</dt><dd>{{ serviceStatus(detail) }}</dd>
+        <dt>租客姓名</dt><dd>{{ detail.contactName || '—' }}</dd>
+        <dt>租客电话</dt><dd>{{ detail.contactPhone || '—' }}</dd>
         <dt>备注</dt><dd>{{ detail.remark || '—' }}</dd>
       </dl>
       <el-alert v-if="confirmationError" :title="confirmationError" type="error" :closable="false" />
@@ -76,89 +86,36 @@
       </div>
       <router-link v-if="detail && rentalCommissionEnabled" :to="{ path: '/finance/rental-settlements/reconciliation', query: { keyword: detail.serviceNo } }">查看结算总表</router-link>
     </el-dialog>
-    <el-dialog v-model="creating" title="新建服务单" width="680px" :close-on-click-modal="false">
-      <el-alert v-if="formError" :title="formError" type="error" :closable="false" />
-      <el-form label-position="top" :disabled="saving">
-        <el-form-item label="关联方式">
-          <el-radio-group v-model="form.orderType" @change="resetAssociation"><el-radio value="external">代交接</el-radio><el-radio value="platform">平台订单</el-radio></el-radio-group>
-        </el-form-item>
-        <template v-if="form.orderType === 'platform'">
-          <el-form-item label="平台租赁订单号">
-            <el-select v-model="form.orderId" filterable remote :remote-method="searchOrders" placeholder="查找平台订单" @change="selectOrder">
-              <el-option v-for="order in orders" :key="order.id" :value="order.id" :label="order.orderNo + ' · ' + order.vehicleName" />
-            </el-select>
-          </el-form-item>
-          <el-form-item v-if="chosenOrder" label="关联车辆">{{ chosenOrder.licensePlate }} · {{ chosenOrder.vehicleName }}</el-form-item>
-        </template>
-        <template v-else>
-          <el-form-item label="外部订单号"><el-input v-model.trim="form.externalOrderNo" maxlength="120" /></el-form-item>
-        </template>
-        <el-form-item label="服务门店">
-          <el-select v-model="form.storeId" filterable @change="changeStore">
-            <el-option v-for="store in options?.stores" :key="store.id" :value="store.id" :label="store.name" />
-          </el-select>
-        </el-form-item>
-        <template v-if="form.orderType === 'external'">
-          <el-form-item label="车辆库">
-            <el-select v-model="form.vehicleId" filterable remote clearable :disabled="!form.storeId" :loading="searchingVehicles" :remote-method="searchVehicles" placeholder="搜索本门店已入库的合作方车辆">
-              <el-option v-for="vehicle in vehicles" :key="vehicle.id" :value="vehicle.id" :label="vehicle.licensePlate + ' · ' + vehicle.name" />
-            </el-select>
-          </el-form-item>
-          <el-form-item label="联系人"><el-input v-model.trim="form.contactName" maxlength="60" /></el-form-item>
-          <el-form-item label="联系电话"><el-input v-model.trim="form.contactPhone" maxlength="11" /></el-form-item>
-        </template>
-        <el-form-item label="服务项目">
-          <el-checkbox-group v-model="form.services"><el-checkbox value="handover">取还</el-checkbox><el-checkbox value="parking">停车</el-checkbox></el-checkbox-group>
-        </el-form-item>
-        <el-form-item label="预计开始"><el-date-picker v-model="form.expectedStartAt" type="datetime" value-format="YYYY-MM-DDTHH:mm:ss+08:00" /></el-form-item>
-        <el-form-item label="预计结束"><el-date-picker v-model="form.expectedEndAt" type="datetime" value-format="YYYY-MM-DDTHH:mm:ss+08:00" /></el-form-item>
-        <el-form-item label="备注"><el-input v-model="form.remark" type="textarea" maxlength="1000" /></el-form-item>
-      </el-form>
-      <template #footer><el-button :disabled="saving" @click="creating = false">取消</el-button><el-button type="primary" :loading="saving" @click="save">保存服务单</el-button></template>
-    </el-dialog>
   </section>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { confirmCooperationHandover, confirmCooperationParking, fetchCooperationServiceOptions, getCooperationParkingService, type CooperationAppointmentOrder, type CooperationParkingService, type CooperationServiceOptions } from '@/api/cooperation'
+import { confirmCooperationHandover, confirmCooperationParking, fetchCooperationServiceOptions, getCooperationParkingService, type CooperationParkingService, type CooperationServiceOptions } from '@/api/cooperation'
 import { request } from '@/api/http'
 import { encodeOptionalQuery } from '@/api/params'
 import { rentalCommissionEnabled } from '@/config/business-features'
 import RentalSettlementNotice from './RentalSettlementNotice.vue'
-import { fetchAdminVehicles } from '@/api/vehicles'
-import type { AdminVehicleRecord } from '@/api/types/vehicles'
+import { displayDate, displayFees, dispositionLabel, serviceNames, serviceStatus, statusFilters, vehicleLabel, type BookingDisplay } from './partner-service-display'
 
-type Service = 'handover' | 'parking'
-type Booking = {
+type Booking = BookingDisplay & {
   id: string; serviceNo: string; version: number; orderType?: string; order?: { orderNo: string } | null; externalOrderNo?: string;
-  vehicleName: string; licensePlate: string; storeId: string; services: string[]; status: string; expectedStartAt: string;
-  expectedEndAt: string | null; remark?: string; contactName?: string; contactPhone?: string; ruleSnapshot?: { serviceBooking?: boolean; config?: { handoverPairCents?: number; parkingDayCents?: number } };
-  parking?: { amountCents?: number | null } | null; handoverAmountCents?: number | null;
+  storeId: string; storeName?: string; partnerId?: string; partnerSnapshot?: { name?: string }; remark?: string; ruleSnapshot?: BookingDisplay['ruleSnapshot'] & { serviceBooking?: boolean };
 }
 const acceptanceStates: Record<string, string> = { draft: '草稿', pending_signature: '待签署', signed: '已签署', completed: '已完成', confirmed: '已确认' }
-const states: Record<string, string> = {
-  submitted: '待确认', pending: '待确认', confirmed: '待交车', executing: '办理中', in_progress: '办理中',
-  handed_over: '租期中', recovered: '待入库', awaiting_storage: '待入库', completed: '已完成', rejected: '已拒绝', withdrawn: '已撤回',
-}
 const route = useRoute()
 const router = useRouter()
 const base = '/admin/v1/cooperation/services'
-const filters = ref({ keyword: '', orderType: '', service: '', status: '', partnerId: String(route.query.partnerId || '') })
+const filters = ref({ keyword: '', orderType: '', service: '', status: '', storeId: '', partnerId: String(route.query.partnerId || '') })
 const items = ref<Booking[]>([])
 const options = ref<CooperationServiceOptions>()
-const orders = ref<CooperationAppointmentOrder[]>([])
-const vehicles = ref<AdminVehicleRecord[]>([])
-const searchingVehicles = ref(false)
 const detail = ref<Booking>()
 const page = ref(1)
 const total = ref(0)
 const error = ref('')
-const formError = ref('')
 const loading = ref(false)
 const saving = ref(false)
-const creating = ref(false)
 const editing = ref(false)
 const editForm = ref({ expectedStartAt: '', expectedEndAt: '', contactName: '', contactPhone: '', remark: '' })
 const records = ref<CooperationParkingService['tasks']>([])
@@ -166,32 +123,9 @@ const confirmationError = ref('')
 const confirming = ref(false)
 const blankConfirmation = () => ({ signerPhone: '', assigneePhone: '', authorizationRef: '', checkedAuthorization: false })
 const confirmation = ref(blankConfirmation())
-const emptyForm = () => ({
-  orderId: '', orderType: 'external' as 'external' | 'platform', externalOrderNo: '',
-  vehicleId: '', storeId: '', services: [] as Service[], expectedStartAt: '', expectedEndAt: '', remark: '',
-  contactName: '', contactPhone: '',
-})
-const form = ref(emptyForm())
-const chosenOrder = computed(() => orders.value.find(item => item.id === form.value.orderId))
-let requestId = ''
-let vehicleSearch = 0
-
+const storeName = (item: Booking) => item.storeName ?? options.value?.stores.find(store => store.id === item.storeId)?.name ?? '—'
+const partnerName = (item: Booking) => item.partnerSnapshot?.name ?? options.value?.partners.find(partner => partner.id === item.partnerId)?.name ?? '—'
 const orderReference = (item: Booking) => item.order?.orderNo || item.externalOrderNo || '—'
-const serviceStatus = (item: Booking) => states[item.status] || '待核对'
-const serviceNames = (item: Booking) => [
-  item.services.some(value => ['handover', 'pickup', 'return'].includes(value)) ? '取还' : '',
-  item.services.includes('parking') ? '停车' : '',
-].filter(Boolean).join('、') || '—'
-const money = (amount: number | null | undefined) => typeof amount === 'number' ? (amount / 100).toFixed(2) + ' 元' : '待核定'
-function displayFees(item: Booking) {
-  const config = item.ruleSnapshot?.config
-  return [
-    serviceNames(item).includes('取还') ? '取还 ' + money(item.handoverAmountCents ?? config?.handoverPairCents) : '',
-    serviceNames(item).includes('停车') ? '停车 ' + (item.parking?.amountCents != null ? money(item.parking.amountCents) : money(config?.parkingDayCents) + '／天') : '',
-  ].filter(Boolean).join('；') || '—'
-}
-const displayDate = (value?: string | null) => value ? new Date(value).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' }) : '—'
-
 async function load() {
   loading.value = true
   error.value = ''
@@ -240,7 +174,7 @@ async function saveEdit() {
   if (!booking || saving.value) return
   const input = editForm.value
   if (!input.expectedStartAt || !input.expectedEndAt || Date.parse(input.expectedEndAt) < Date.parse(input.expectedStartAt)) {
-    confirmationError.value = '请选择正确的预计起止时间'
+    confirmationError.value = '请选择正确的租赁起止时间'
     return
   }
   if (input.contactPhone && !/^1[3-9]\d{9}$/.test(input.contactPhone)) {
@@ -295,90 +229,14 @@ async function confirmBooking() {
 function closeDetail(open: boolean) {
   if (!open) void router.replace({ path: '/cooperation-services/orders', query: route.query })
 }
-async function searchOrders(keyword: string) {
+onMounted(async () => {
+  void load()
   try {
-    const result = await fetchCooperationServiceOptions(keyword)
-    orders.value = result.orders ?? []
-    if (!options.value) options.value = result
-  } catch (cause) { formError.value = cause instanceof Error ? cause.message : '订单选项加载失败' }
-}
-function resetAssociation() {
-  form.value.orderId = ''
-  form.value.externalOrderNo = ''
-  form.value.contactName = ''
-  form.value.contactPhone = ''
-  form.value.storeId = ''
-  resetVehicleSelection()
-}
-function resetVehicleSelection() {
-  vehicleSearch++
-  form.value.vehicleId = ''
-  vehicles.value = []
-  searchingVehicles.value = false
-}
-function changeStore() {
-  if (form.value.orderType !== 'external') return
-  resetVehicleSelection()
-  void searchVehicles('')
-}
-async function searchVehicles(keyword: string) {
-  const storeId = form.value.storeId
-  if (!storeId || form.value.orderType !== 'external') return
-  const currentSearch = ++vehicleSearch
-  searchingVehicles.value = true
-  try {
-    const matches: AdminVehicleRecord[] = []
-    for (let page = 1; ; page++) {
-      const result = await fetchAdminVehicles({ storeId, keyword, page, pageSize: 50 })
-      if (currentSearch !== vehicleSearch) return
-      matches.push(...result.vehicles.filter(vehicle => vehicle.intakeAt && vehicle.licensePlate && vehicle.sourceOwnerId
-        && ['partner', 'agency'].includes(vehicle.sourceType ?? '') && ['available', 'offline'].includes(vehicle.status ?? '')))
-      if (!result.vehicles.length || page * 50 >= result.pagination.total || matches.length >= 50) break
-    }
-    const selected = vehicles.value.find(vehicle => vehicle.id === form.value.vehicleId)
-    vehicles.value = selected && !matches.some(vehicle => vehicle.id === selected.id) ? [selected, ...matches] : matches
+    options.value = await fetchCooperationServiceOptions()
   } catch (cause) {
-    if (currentSearch === vehicleSearch) formError.value = cause instanceof Error ? cause.message : '车辆选项加载失败'
-  } finally {
-    if (currentSearch === vehicleSearch) searchingVehicles.value = false
+    error.value = cause instanceof Error ? cause.message : '门店和合作商选项加载失败'
   }
-}
-function selectOrder() {
-  if (!chosenOrder.value) return
-  form.value.vehicleId = chosenOrder.value.vehicleId
-  form.value.storeId = chosenOrder.value.storeId
-}
-function openNew() {
-  form.value = emptyForm()
-  resetVehicleSelection()
-  formError.value = ''
-  requestId = crypto.randomUUID()
-  creating.value = true
-}
-async function save() {
-  const input = form.value
-  if (!(input.orderType === 'external' ? input.externalOrderNo : input.orderId) || !input.vehicleId || !input.storeId || !input.services.length || !input.expectedStartAt || !input.expectedEndAt || Date.parse(input.expectedEndAt) < Date.parse(input.expectedStartAt)) {
-    formError.value = '请选择关联订单、车辆、门店和服务项目，填写正确的预计起止时间'
-    return
-  }
-  if (input.contactPhone && !/^1[3-9]\d{9}$/.test(input.contactPhone)) {
-    formError.value = '请填写有效联系电话'
-    return
-  }
-  saving.value = true
-  formError.value = ''
-  try {
-    const result = await request<Booking>(base, {
-      method: 'POST',
-      body: JSON.stringify({ ...input, requestId, orderId: input.orderId || undefined, externalOrderNo: input.externalOrderNo || undefined }),
-    })
-    creating.value = false
-    await router.push('/cooperation-services/orders/' + result.id)
-    await load()
-  } catch (cause) { formError.value = cause instanceof Error ? cause.message : '服务单保存失败' }
-  finally { saving.value = false }
-}
-onMounted(() => { void load(); void searchOrders('') })
+})
 </script>
 
 <style scoped>

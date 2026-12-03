@@ -4,8 +4,7 @@ export interface CooperationServiceQuote { id:string; partnerId:string; serviceC
 export interface CooperationServiceOptions { stores: Array<{ id: string; name: string }>; quotes: CooperationServiceQuote[]; serviceCatalog?: Array<{ serviceCode: string; name: string; version: number }> }
 export const cooperationApi = {
   getMyServices(page = 1, pageSize = 20) { return get<{ items: CooperationServiceOrder[]; total: number; page: number; pageSize: number; options: CooperationServiceOptions }>(`/v1/cooperation/my-services?page=${page}&pageSize=${pageSize}`) },
-  submitServiceQuote(data: Record<string, unknown>) { return post<CooperationServiceQuote>('/v1/cooperation/my-service-quotes', data) },
-  createMyService(data: Record<string, unknown>) { return post<CooperationServiceOrder>('/v1/cooperation/my-services', data) }
+  submitServiceQuote(data: Record<string, unknown>) { return post<CooperationServiceQuote>('/v1/cooperation/my-service-quotes', data) }
 }
 
 export interface PartnerHandover {
@@ -21,21 +20,16 @@ export interface PartnerHandover {
   handoverAmountCents: number | null
   parking: { amountCents: number | null } | null
   frozenRates: { handoverPairCents: number; parkingDayCents: number } | null
-  tasks: Array<{ taskType: string; status: string }>
 }
 
 export const partnerHandoverApi = {
-  list(page = 1, vehicleKeyword = '') {
+  list(page = 1) {
     return get<{
       items: PartnerHandover[]
-      vehicles: Array<{ id: string; name: string; licensePlate: string }>
       rental: Array<{ id: string; orderNo: string | null; partyRole: string; amountCents: number; adjustmentCents: number; posted: boolean; settledAt: string | null }>
       page: number
       pageSize: number
       total: number
-    }>(`/v1/cooperation/my-handover?page=${page}&vehicleKeyword=${encodeURIComponent(vehicleKeyword)}`)
-  },
-  create(data: Record<string, unknown>) {
-    return post<{ id: string; serviceNo: string }>('/v1/cooperation/my-handover', data)
+    }>(`/v1/cooperation/my-handover?page=${page}`)
   }
 }

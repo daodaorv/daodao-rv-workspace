@@ -39,9 +39,10 @@ const listPages = new Set([
 
 function entry(page) {
   const route = page?.route
+  const options = page?.options || page?.$page?.options || {}
+  if (route === 'pages/vehicles/intake' && options.application) return null
   if (tabs.has(route) || listPages.has(route)) return '/' + route
   if (!['pages/vehicles/detail', 'pages/vehicles/operations', 'pages/orders/detail', 'pages/orders/handoff', 'pages/orders/incident', 'pages/enterprise-orders/platform'].includes(route)) return null
-  const options = page.options || page.$page?.options || {}
   const key = route === 'pages/orders/incident' ? 'orderId' : 'id'
   if (typeof options[key] !== 'string' || !/^[a-z\d_-]{1,120}$/i.test(options[key])) return route === 'pages/enterprise-orders/platform' ? '/' + route : null
   let url = `/${route}?${key}=${encodeURIComponent(options[key])}`

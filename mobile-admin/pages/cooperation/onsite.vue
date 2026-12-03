@@ -1,36 +1,39 @@
 <template>
   <view class="screen cooperation-screen">
-    <view class="card notice">这是已确认的页面结构，生产开关保持关闭，不能当成现网已开放办理。</view>
+    <view v-if="!enabled">合作商服务办理暂未开放</view>
     <template v-if="enabled">
       <view v-if="error" class="error">{{ error }}</view>
       <view v-if="selected" class="card">
         <view class="title">{{ stages[stage(selected)] }}</view>
-        <view>{{ selected.serviceNo }} · {{ selected.externalOrderNo || selected.platformOrderNo || '订单号待核对' }}</view>
+        <view>{{ selected.serviceNo }} · {{ selected.externalOrderNo || '合作商订单号待核对' }}</view>
         <view>{{ selected.licensePlate }} · {{ selected.partnerName }} · {{ serviceNames(selected) }}</view>
-        <view>{{ time(selected.expectedStartAt) }} 至 {{ time(selected.expectedEndAt) }}</view>
+        <view>执行门店：{{ selected.storeName }}</view>
+        <view>租赁日期：{{ date(selected.expectedStartAt) }} 至 {{ date(selected.expectedEndAt) }}</view>
+        <view>租客：{{ selected.contactName }} · {{ selected.contactPhone }}</view>
+        <view v-if="vehicleHandling(selected)">{{ vehicleHandling(selected) }}</view>
         <view v-if="selected.parking">实际入场 {{ time(selected.parking.enteredAt) }}</view>
         <view v-if="selected.parking?.exitedAt">实际离场 {{ time(selected.parking.exitedAt) }}</view>
         <button v-if="nextAction(selected)" class="primary" :disabled="busy" @tap="submit(selected, nextAction(selected))">{{ actions[nextAction(selected)] }}</button>
         <button v-if="parkingAction(selected)" :disabled="busy" @tap="submit(selected, parkingAction(selected))">{{ actions[parkingAction(selected)] }}</button>
-        <view v-for="task in visibleTasks(selected)" :key="task.id">
+        <view v-for="task in selected.tasks" :key="task.id">
           <view>{{ taskNames[task.action] }} · {{ statuses[task.acceptanceStatus || task.status] || '待签署' }}</view>
           <VehicleAcceptanceDraft :key="actor + task.id" :task-id="task.id" @refreshed="refreshItem(selected.id)" />
         </view>
-        <view v-if="stage(selected) === 'storage'">
-          <view>核对车辆已回到车辆库并结束代交接在场后，选择车辆接下来怎么用。</view>
-          <radio-group @change="disposition = $event.detail.value">
-            <label><radio value="relist" :checked="disposition === 'relist'" />再上架</label>
-            <label><radio value="standby" :checked="disposition === 'standby'" />待命</label>
-          </radio-group>
-          <button class="primary" :disabled="busy || !disposition" @tap="storeVehicle(selected)">确认入库</button>
+        <view v-if="selected.status === 'pending_intake' && selected.disposition === 'intake_to_store'">
+          <view>请在车辆库补齐档案，保存后同时完成服务单。</view>
+          <button class="primary" :disabled="busy" @tap="openVehicleIntake(selected)">填写车辆入库资料</button>
+        </view>
+        <view v-if="selected.status === 'pending_partner_handover'">
+          <view>车辆暂存在门店，实际交给合作商后确认。</view>
+          <button class="primary" :disabled="busy" @tap="handBackVehicle(selected)">确认已交接给合作商</button>
         </view>
         <button size="mini" @tap="refreshItem(selected.id)">刷新签署及履约状态</button>
-        <button size="mini" @tap="selectedId = ''; disposition = ''">返回待办列表</button>
+        <button size="mini" @tap="backToList()">返回待办列表</button>
       </view>
       <template v-else-if="showReconciliation">
         <view class="title">本店分账查看</view>
         <view>订单完成后入账，退款按比例冲减。正式导出请使用电脑端结算总表。</view>
-        <button @tap="showReconciliation = false">返回交接任务</button>
+        <button @tap="showReconciliation = false">返回待办列表</button>
         <view v-for="row in reconciliation.orders" :key="row.id" class="card">
           <view>{{ row.orderNo }} · {{ row.vehicleName }} · {{ row.posted ? '已入账' : '待入账' }}</view>
           <view>可分润基数 {{ yuan(row.basisCents) }}</view>
@@ -45,7 +48,7 @@
         <button v-if="reconciliation.hasMore" :disabled="busy" @tap="loadReconciliation(reconciliation.page + 1)">加载更多</button>
       </template>
       <template v-else>
-        <view class="title">服务商交接</view>
+        <view class="title">合作商服务待办</view>
         <view class="filters">
           <button v-for="filter in filters" :key="filter.code" size="mini" :class="{ primary: filter.code === activeFilter }" :disabled="busy" @tap="changeFilter(filter.code)">{{ filter.label }}</button>
         </view>
@@ -53,11 +56,13 @@
         <button size="mini" :disabled="busy" @tap="list(1)">刷新服务单</button>
         <view v-if="loaded && !items.length && !error">暂无该节点待办</view>
         <view v-for="item in items" :key="item.id" class="card">
-          <view>{{ item.serviceNo }} · {{ stage(item) === 'return' && Date.parse(item.expectedEndAt) > Date.now() ? '租期中' : stages[stage(item)] }}</view>
-          <view>{{ item.externalOrderNo || item.platformOrderNo || '订单号待核对' }}</view>
+          <view>{{ item.serviceNo }} · {{ stages[stage(item)] }}</view>
+          <view>{{ item.externalOrderNo || '合作商订单号待核对' }}</view>
           <view>{{ item.licensePlate }} · {{ item.partnerName }} · {{ serviceNames(item) }}</view>
-          <view>{{ time(item.expectedStartAt) }} 至 {{ time(item.expectedEndAt) }}</view>
-          <button size="mini" :disabled="busy" @tap="selectedId = item.id">{{ item.status === 'completed' ? '查看记录' : '进入办理' }}</button>
+          <view>{{ date(item.expectedStartAt) }} 至 {{ date(item.expectedEndAt) }}</view>
+          <view v-if="vehicleHandling(item)">{{ vehicleHandling(item) }}</view>
+          <button v-if="item.status === 'pending_intake'" size="mini" :disabled="busy" @tap="openVehicleIntake(item)">填写车辆入库资料</button>
+          <button v-else size="mini" :disabled="busy" @tap="selectedId = item.id">{{ item.status === 'completed' ? '查看记录' : '进入办理' }}</button>
         </view>
         <button v-if="hasMore" :disabled="busy" @tap="list(page + 1)">加载更多</button>
       </template>
@@ -74,14 +79,10 @@ import { newOperationRequestId } from '../../utils/operation-request-id.mjs'
 
 const enabled = import.meta.env.VITE_COOPERATION_MANAGEMENT_ENABLED === 'true' && import.meta.env.VITE_UNIFIED_ACCEPTANCE_ENABLED === 'true'
 const commissionEnabled = import.meta.env.VITE_COMMISSION_MANAGEMENT_ENABLED === 'true'
-const filters = [
-  { code: 'pickup', label: '待交车' }, { code: 'return', label: '待回收' },
-  { code: 'storage', label: '待入库' }, { code: 'completed', label: '已完成' }
-]
-const stages = { pickup: '验车交车', return: '回收验车', storage: '入库、再上架或待命', completed: '已完成' }
-const activeFilter = ref('pickup')
+const stages = { pending: '待执行', in_progress: '执行中', pending_partner_handover: '待交接给合作商', completed: '已完成' }
+const filters = Object.entries(stages).map(([code, label]) => ({ code, label }))
+const activeFilter = ref('pending')
 const selectedId = ref('')
-const disposition = ref('')
 const selected = computed(() => items.value.find(item => item.id === selectedId.value))
 const showReconciliation = ref(false)
 const reconciliation = ref({ orders: [], services: [], hasMore: false, page: 0 })
@@ -113,7 +114,6 @@ function currentSession() {
 function clearList() {
   items.value = []
   selectedId.value = ''
-  disposition.value = ''
   showReconciliation.value = false
   reconciliation.value = { orders: [], services: [], hasMore: false, page: 0 }
   hasMore.value = false
@@ -141,21 +141,23 @@ function nextAction(item) {
 }
 
 function stage(item) {
-  if (item.status === 'completed') return 'completed'
-  if (item.status === 'awaiting_storage') return 'storage'
-  if (item.tasks.some(task => ['cooperation_pickup', 'cooperation_intake'].includes(task.action) && task.status === 'completed')) return 'return'
-  return 'pickup'
+  if (item.status === 'confirmed') return 'pending'
+  if (item.status === 'pending_intake') return 'in_progress'
+  return item.status
+}
+
+function vehicleHandling(item) {
+  if (item.disposition === 'intake_to_store') return '库外车 · 直接入库'
+  if (item.disposition === 'return_to_partner') return '库外车 · 返回合作商'
+  return item.vehicleCase === 'in_library' ? '库内车' : ''
+}
+
+function date(value) {
+  return value ? time(value).slice(0, 10) : '待核对'
 }
 
 function serviceNames(item) {
   return item.services.map(service => service === 'parking' ? '停车' : '取还').filter((service, index, all) => all.indexOf(service) === index).join('、')
-}
-
-function visibleTasks(item) {
-  const currentStage = stage(item)
-  if (currentStage === 'pickup') return item.tasks.filter(task => ['cooperation_pickup', 'cooperation_intake'].includes(task.action))
-  if (currentStage === 'return') return item.tasks.filter(task => ['cooperation_return', 'cooperation_exit'].includes(task.action))
-  return item.tasks
 }
 
 function parkingAction(item) {
@@ -197,34 +199,38 @@ async function loadReconciliation(nextPage) {
   }
 }
 
-async function storeVehicle(item) {
-  if (!disposition.value || busy.value || !enabled || !requireSession()) return
+function backToList() {
+  const filter = selected.value ? stage(selected.value) : activeFilter.value
+  selectedId.value = ''
+  return changeFilter(filter)
+}
+
+function openVehicleIntake(item) {
+  uni.navigateTo({ url: '/pages/vehicles/intake?application=' + encodeURIComponent(item.id) })
+}
+
+async function handBackVehicle(item) {
+  if (busy.value || !enabled || !requireSession()) return
   const current = currentSession()
+  if (!current()) return
   busy.value = true
   error.value = ''
-  const selection = disposition.value
   try {
     const approved = await new Promise(resolve => uni.showModal({
-      title: '确认入库', content: '请确认该车已回到车辆库，现场记录已核对。',
+      title: '确认交接给合作商', content: '请确认车辆已实际交给合作商。',
       success: result => resolve(result.confirm), fail: () => resolve(false)
     }))
     if (!approved || !current()) return
-    const saved = await request(base + '/' + encodeURIComponent(item.id) + '/storage', {
-      method: 'POST', data: { expectedVersion: item.version, disposition: selection, confirmedInStorage: true }
+    const saved = await request(base + '/' + encodeURIComponent(item.id) + '/partner-handover', {
+      method: 'POST', data: { expectedVersion: item.version, confirmedPhysicalHandover: true }
     })
-    if (!current()) return
-    replace(saved)
-    selectedId.value = ''
-    disposition.value = ''
-    items.value = items.value.filter(row => stage(row) === activeFilter.value)
-    if (selection === 'relist') {
-      uni.navigateTo({
-        url: '/pages/vehicles/calendar?vehicleId=' + encodeURIComponent(saved.vehicleId),
-        fail: () => uni.showToast({ title: '已再上架，请到车辆使用日历查看档期', icon: 'none' })
-      })
-    }
+    if (current()) replace(saved)
   } catch (cause) {
-    if (current()) error.value = cause.message
+    if (current()) {
+      if ([401, 403].includes(cause.statusCode)) clearList()
+      else await refreshItem(item.id)
+      error.value = cause.message
+    }
   } finally {
     if (current()) busy.value = false
   }
@@ -237,7 +243,7 @@ async function list(nextPage) {
   busy.value = true
   error.value = ''
   try {
-    const result = await request(base, { data: { page: nextPage, stage: activeFilter.value } })
+    const result = await request(base, { data: { page: nextPage, stage: activeFilter.value, partnerApplication: 'true' } })
     if (!current()) return
     const indexed = new Map((nextPage === 1 ? [] : items.value).map(row => [row.id, row]))
     for (const row of result.items) indexed.set(row.id, row)
@@ -263,19 +269,7 @@ async function refreshItem(id) {
   if (!current()) return
   try {
     const item = await request(base + '/' + encodeURIComponent(id))
-    if (current()) {
-      const old = items.value.find(row => row.id === id)
-      replace(item)
-      if (old && stage(old) === 'pickup' && stage(item) === 'return') {
-        selectedId.value = ''
-        disposition.value = ''
-        await changeFilter('return')
-      } else if (stage(item) === 'completed' && activeFilter.value !== 'completed') {
-        selectedId.value = ''
-        items.value = items.value.filter(row => stage(row) === activeFilter.value)
-        await list(1)
-      }
-    }
+    if (current()) replace(item)
   } catch (cause) {
     if (current()) {
       error.value = cause.message
@@ -334,9 +328,8 @@ onUnload(() => { revision++ })
 <style scoped>
 .cooperation-screen { background: #fff8f0; color: #2d2d2d; }
 .title { margin: 12px 0; font-weight: 700; color: #055e6b; }
-.notice, .card { line-height: 1.7; }
+.card { line-height: 1.7; }
 .primary { background: #ff8a1f; color: #2d2d2d; }
 .error { color: #c93535; }
 .filters { display: flex; flex-wrap: wrap; gap: 8px; }
-radio-group { display: flex; gap: 16px; margin: 10px 0; }
 </style>

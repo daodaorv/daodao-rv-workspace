@@ -51,7 +51,7 @@
         <button v-if="identity?.permissions.includes('value-fees.view')" class="action" @tap="openValueFees">增值费用中心</button>
         <button v-if="identity?.permissions.includes('vehicles.manage')" class="action" @tap="openVehicles">车辆档案</button>
         <button v-if="identity?.permissions.includes('vehicles.manage')" class="action" @tap="openCalendar">车辆使用日历</button>
-        <button v-if="cooperationExecutionEnabled && identity?.hasStore" class="action" @tap="openCooperationExecution">服务商交接</button>
+        <button v-if="cooperationExecutionEnabled && identity?.hasStore" class="action" @tap="openCooperationExecution">合作商服务待办</button>
         <button class="action" @tap="openServiceWorkOrders">整备维修工单</button>
         <button class="action" @tap="openMallTasks">商城现场任务</button>
         <button id="handoff-notifications" class="action" @tap="openNotifications">交接通知</button>

@@ -1704,7 +1704,8 @@ function getLockTypeLabel(lockType: string) {
     manual_unavailable: '手动不可售',
     maintenance: '维修预留',
     reserved: '运营预留',
-    customer_order: '订单占用'
+    customer_order: '订单占用',
+    cooperation_service: '合作服务占用'
   }
 
   return labels[lockType] ?? lockType

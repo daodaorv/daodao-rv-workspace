@@ -9,6 +9,12 @@ export const routes: RouteRecordRaw[] = [
       public: true
     }
   },
+  ...(cooperationServiceEnabled ? [{
+    path: '/cooperation-services/apply',
+    name: 'partner-service-applications',
+    component: () => import('@/modules/cooperation/PartnerServiceApplicationsPage.vue'),
+    meta: { public: true }
+  }] : []),
   {
     path: '/',
     component: () => import('@/layouts/AppShell.vue'),

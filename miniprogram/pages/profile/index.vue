@@ -71,7 +71,7 @@
 		</view>
 
 		<!-- 订单状态栏 -->
-    <view v-if="cooperationEnabled && isLogin && partnerHandoverEnabled" class="card-container"><button @tap="navigateTo('/pages/profile-sub/cooperation-services')">我的代交接与结算摘要</button></view>
+    <view v-if="cooperationEnabled && isLogin && partnerHandoverEnabled" class="card-container"><button @tap="navigateTo('/pages/profile-sub/cooperation-services')">合作商服务结算摘要</button></view>
     <view v-if="cooperationEnabled && isLogin" class="card-container"><button @tap="navigateTo('/pages/order/cooperation')">合作车辆交接确认</button></view>
 		<!-- 订单状态栏 -->
 		<view class="card-container order-card">

@@ -1,5 +1,13 @@
 # 合作方与渠道模块变更记录
 
+## v2026.12.03-partner-service-vehicle-cases · 2026-12-03
+
+- 更新本记录、`docs/contract-sync.md`、`跨端共享业务定义.md` 和 `miniprogram/docs/小程序端API.md`。PC 和移动管理端新增合作商自助登录、申请和本方查询。员工继续使用原凭证确认、验收和执行。小程序保留绑定档案的只读结算摘要。
+- 库内车按执行门店选车辆。执行开始后占用档期至申请租赁结束，提前完结时同事务释放，车辆登记状态沿用车辆库设置。库外车填写车牌并选择返回合作商或直接入库。实际交回后完结，直接入库由执行门店车辆管理员在现有车辆库入库页补资料，建档与完结同事务保存。车辆情况及处置存于服务快照，沿用现有服务单版本、状态及可空车辆关联，新增 MySQL 迁移 `20261203000100_cooperation_service_order_vehicle_cases`，放宽 `CooperationServiceOrder_status_check` 以落库 `pending_partner_handover` 与 `pending_intake`。
+- 合作商服务费仅含取还和停车，沿用完结时冻结费率及实际离场停车计费。既有平台主单的履约、支付、退款和分润计算继续沿用原流程。三个生产开关默认关闭。
+- 验证：仓库 lint、admin-console / mobile-admin / backend typecheck 通过。PC 合作专项 10 文件 70 项通过（含 partner-applications）。移动管理端 37 项通过。后端纯逻辑 32 项通过。MySQL 合同测试 `cooperation-combined-handover.contract.test.ts`、`cooperation-vehicle-intake.contract.test.ts`、`ops-vehicle-library.contract.test.ts` 共 3 文件 19 项通过；临时库已精确清理。小程序和移动管理端需在 HBuilderX 中人工编译验证。
+- 兼容边界为合作商服务申请使用新的自助 API，小程序旧代交接提交路径移除。源码回滚基线为 `ab214465661dad5017a7c948998269cd62837574`。若已应用迁移，恢复旧约束前需按业务流程处置仍在待交接或待入库的服务单，避免旧约束拒绝已有记录。生产数据处置需单独授权。
+
 ## v2026.12.03-remove-onsite-h5-jump · 2026-12-03
 
 - 更新 `docs/contract-sync.md`。删除电脑端服务单详情跳转移动管理端 H5 现场单的入口，以及移动端为该跳转增加的打开和登录回跳参数。现场办理继续从待办列表进入，普通登录回跳保持原行为。

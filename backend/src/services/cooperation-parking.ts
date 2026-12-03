@@ -12,7 +12,24 @@ export const isHandoverPair = (services: Prisma.JsonValue) => Array.isArray(serv
 export const hasParkingService = (services: Prisma.JsonValue) => Array.isArray(services) && services.includes('parking')
 export const hasHandoverService = (services: Prisma.JsonValue) => isHandoverPair(services) || (Array.isArray(services) && services.includes('handover') && services.includes('parking'))
 export const isCooperationBooking = (snapshot: Prisma.JsonValue) => z.object({ serviceBooking: z.literal(true) }).safeParse(snapshot).success
-export const requiresCooperationStorage = (snapshot: Prisma.JsonValue) => z.object({ requiresStorage: z.literal(true) }).safeParse(snapshot).success
+const vehicleCaseSchema = z.object({
+  vehicleCase: z.enum(['in_library', 'outside_library']),
+  disposition: z.enum(['return_to_partner', 'intake_to_store']).nullable()
+})
+
+export function readCooperationVehicleCase(snapshot: Prisma.JsonValue) {
+  const outcome = vehicleCaseSchema.safeParse(snapshot)
+  return outcome.success ? outcome.data : { vehicleCase: null, disposition: null }
+}
+
+export const cooperationVehicleLockId = (serviceId: string) => 'cvl-' + serviceId
+
+export function statusAfterCooperationExecution(snapshot: Prisma.JsonValue) {
+  const { disposition } = readCooperationVehicleCase(snapshot)
+  if (disposition === 'return_to_partner') return 'pending_partner_handover'
+  if (disposition === 'intake_to_store') return 'pending_intake'
+  return 'completed'
+}
 
 export function cooperationExecutionReady(service: { services: Prisma.JsonValue; parking: { exitedAt: Date | null } | null; tasks: { taskType: string; status: string }[] }) {
   if (hasParkingService(service.services) && !service.parking?.exitedAt) return false
@@ -40,7 +57,10 @@ export async function completeCooperationParkingAcceptance(tx: Prisma.Transactio
   const service = await tx.cooperationServiceOrder.findUniqueOrThrow({ where: { id: serviceId }, include: { parking: true, tasks: true } })
   if (isCooperationBooking(service.ruleSnapshot)) {
     if (service.status !== 'in_progress' || !cooperationExecutionReady(service)) return
-    const nextStatus = requiresCooperationStorage(service.ruleSnapshot) ? 'awaiting_storage' : 'completed'
+    const nextStatus = statusAfterCooperationExecution(service.ruleSnapshot)
+    if (nextStatus === 'completed' && service.vehicleId) {
+      await tx.vehicleLock.updateMany({ where: { id: cooperationVehicleLockId(serviceId), releasedAt: null }, data: { releasedAt: new Date() } })
+    }
     await tx.cooperationServiceOrder.update({ where: { id: serviceId }, data: {
       status: nextStatus, version: { increment: 1 }, updatedById: actorId,
       ...(nextStatus === 'completed' && hasHandoverService(service.services) ? {

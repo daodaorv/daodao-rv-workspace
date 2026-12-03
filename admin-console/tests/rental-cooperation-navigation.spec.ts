@@ -5,6 +5,7 @@ const permissions = new Set(['vehicles.manage', 'commission.manage', 'cooperatio
 const planPath = '/finance/rental-settlements/plans'
 const partnersPath = '/cooperation-services/partners'
 const ordersPath = '/cooperation-services/orders'
+const applyPath = '/cooperation-services/apply'
 const paths = [planPath, partnersPath, ordersPath]
 
 async function loadRoutes(cooperation: string, commission: string, acceptance: string) {
@@ -38,6 +39,7 @@ describe('分润和合作服务导航', () => {
     expect(router.hasRoute('rental-settlements')).toBe(false)
     expect(router.hasRoute('cooperation-profiles')).toBe(false)
     expect(router.hasRoute('cooperation-service-orders')).toBe(false)
+    expect(router.hasRoute('partner-service-applications')).toBe(false)
   })
 
   it('仅启用合作档案与规则时保留分润和服务执行隔离', async () => {
@@ -48,6 +50,7 @@ describe('分润和合作服务导航', () => {
     expect(menu).not.toContain(ordersPath)
     expect(router.hasRoute('rental-settlements')).toBe(false)
     expect(router.hasRoute('cooperation-service-orders')).toBe(false)
+    expect(router.hasRoute('partner-service-applications')).toBe(false)
   })
 
   it('显式开启三项开关后，导航与路由共用现有权限', async () => {
@@ -56,5 +59,10 @@ describe('分润和合作服务导航', () => {
     expect(router.resolve(planPath).meta.actionCode).toBe('commission.manage')
     expect(router.resolve(ordersPath + '/test-service').meta.actionCode).toBe('cooperation.partners.manage')
     expect(router.resolve(ordersPath + '/test-service').params.id).toBe('test-service')
+    const apply = router.resolve(applyPath)
+    expect(apply.name).toBe('partner-service-applications')
+    expect(apply.matched).toHaveLength(1)
+    expect(apply.meta).toEqual({ public: true })
+    expect(menu).not.toContain(applyPath)
   })
 })
