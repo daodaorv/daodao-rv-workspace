@@ -38,11 +38,11 @@ export function resolveWechatCli(env = process.env, platform = process.platform,
   }
 
   const localPath = /^[a-z]:|\\/i.test(configuredPath) ? '' : configuredPath
-  const pathEntries = (env.PATH || '').split(path.delimiter).filter(Boolean)
+  const pathEntries = (env.PATH || '').split(path.posix.delimiter).filter(Boolean)
   const candidates = localPath.includes('/')
-    ? [path.resolve(localPath)]
-    : localPath ? pathEntries.map(directory => path.resolve(directory, localPath)) : []
-  candidates.push(...pathEntries.map(directory => path.resolve(directory, 'wechat-devtools-cli')))
+    ? [path.posix.resolve(localPath)]
+    : localPath ? pathEntries.map(directory => path.posix.resolve(directory, localPath)) : []
+  candidates.push(...pathEntries.map(directory => path.posix.resolve(directory, 'wechat-devtools-cli')))
   return candidates.find(isExecutable) || ''
 }
 
