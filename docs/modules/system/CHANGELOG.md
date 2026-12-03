@@ -1,3 +1,9 @@
+## 2026-12-01 · 本地测试启动指南补充两端测试账号
+
+- 更新 `docs/本地测试启动指南.md`，新增「测试账号」章节：PC 管理端 `13900000000`（pc_admin，基础 seed）与 `13900010001/002/003`（财务/内容/门店角色，人工验收 seed）；移动管理端 `13700000000`（mobile_admin，基础 seed）。密码统一 `Passw0rd!`，并注明人工验收 seed 账号需先执行 seed 才能登录。
+- 账号与密码事实核对自 `backend/prisma/seed.ts`、`backend/prisma/manual-verification-seed.ts`（`DEFAULT_PASSWORD`）及 `scripts/test-data-verification.mjs` 的登录用法。纯文档更新，无代码、契约、schema 变更。
+- 验证方式：文档内容与 seed 源码逐项比对。无数据库迁移，无回滚需求（回退本次文档编辑即可）。
+
 ## 2026-11-29 · 叨叨房车还车提醒预约 v1.1
 
 - 还车短信由通知 worker 在预约到期后投递。到期前 24 小时和到期时使用独立模板，未启用或缺模板记跳过。管理端沿用发送记录及短信开关和模板配置。
