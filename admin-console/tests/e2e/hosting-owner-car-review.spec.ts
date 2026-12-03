@@ -193,7 +193,7 @@ async function uploadTaskEvidence(token: string, taskId: string, filename: strin
   return payload.data.id as string
 }
 
-async function createHostingVehicle(adminToken: string, storeId: string) {
+async function createHostingVehicle(adminToken: string, storeId: string, sourceOwnerId: string) {
   const suffix = randomUUID().slice(0, 10)
   const vehicleId = `vehicle_pw_owner_${suffix}`
   const licensePlate = `PW-OWNER-${suffix.toUpperCase()}`
@@ -215,6 +215,7 @@ async function createHostingVehicle(adminToken: string, storeId: string) {
       vehicleType: 'motorhome_c',
       businessForms: ['hosting'],
       sourceType: 'hosting',
+      sourceOwnerId,
       licensePlate,
       status: 'offline',
       reason: '隔离浏览器核验测试创建车辆'
@@ -539,7 +540,7 @@ test('owner-car review approval creates a verification task and keeps verified t
     })
 
     const completionNote = 'playwright owner-car verification completed through pc console'
-    const vehicle = await createHostingVehicle(adminSession.token, 'store_hz_001')
+    const vehicle = await createHostingVehicle(adminSession.token, 'store_hz_001', customerSession.user.id)
     testVehicleId = vehicle.id
     const evidenceIds = await Promise.all([
       uploadTaskEvidence(adminSession.token, taskId, 'owner-photo-1.png'),
