@@ -1,8 +1,6 @@
 name: Deploy production PC and backend
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
     inputs:
       confirm:
@@ -23,7 +21,7 @@ concurrency:
 
 jobs:
   build-and-deploy:
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event.inputs.confirm == 'deploy-production')
+    if: github.ref == 'refs/heads/main' && inputs.confirm == 'deploy-production'
     # This job also installs Chromium with the locked Playwright version.
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -118,7 +116,7 @@ jobs:
       # The legacy server release still backs up PostgreSQL. Keep verification available
       # while preventing MySQL artifacts from reaching that release path.
       - name: Check production database compatibility
-        if: ${{ github.event_name == 'push' || !inputs.test_only }}
+        if: ${{ !inputs.test_only }}
         run: |
           if grep -Eq 'provider[[:space:]]*=[[:space:]]*"mysql"' backend/prisma/schema.prisma; then
             echo '::error::生产发布仍使用 PostgreSQL 备份流程，需先完成并验证 MySQL 生产切换。'
@@ -126,7 +124,7 @@ jobs:
           fi
 
       - name: Configure SSH
-        if: ${{ github.event_name == 'push' || !inputs.test_only }}
+        if: ${{ !inputs.test_only }}
         env:
           DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
           DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
@@ -137,7 +135,7 @@ jobs:
           printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
 
       - name: Upload release package
-        if: ${{ github.event_name == 'push' || !inputs.test_only }}
+        if: ${{ !inputs.test_only }}
         env:
           HOST: ${{ secrets.DEPLOY_HOST }}
           PORT: ${{ secrets.DEPLOY_PORT }}
@@ -148,7 +146,7 @@ jobs:
           rsync -az --delete -e "ssh -i ~/.ssh/deploy_key -p ${PORT:-22}" release/ "$USER@$HOST:$ROOT/incoming/${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}/"
 
       - name: Deploy and verify
-        if: ${{ github.event_name == 'push' || !inputs.test_only }}
+        if: ${{ !inputs.test_only }}
         env:
           HOST: ${{ secrets.DEPLOY_HOST }}
           PORT: ${{ secrets.DEPLOY_PORT }}
@@ -165,7 +163,7 @@ jobs:
             "sudo -n /usr/local/sbin/daodaorv-release '${GITHUB_SHA}' '${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}'"
 
       - name: Deploy and verify H5 sites
-        if: ${{ github.event_name == 'push' || !inputs.test_only }}
+        if: ${{ !inputs.test_only }}
         env:
           HOST: ${{ secrets.DEPLOY_HOST }}
           PORT: ${{ secrets.DEPLOY_PORT }}
