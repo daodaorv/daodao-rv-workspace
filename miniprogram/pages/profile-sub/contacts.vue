@@ -12,10 +12,10 @@
         </view>
         <view class="actions">
           <view class="action-btn edit" @tap="handleEdit(contact)">
-            <u-icon name="edit-pen" size="20" color="#666"></u-icon>
+            <u-icon name="edit-pen" size="20" color="var(--dd-text-secondary)"></u-icon>
           </view>
           <view class="action-btn delete" @tap="handleDelete(contact)">
-            <u-icon name="trash" size="20" color="#F44336"></u-icon>
+            <u-icon name="trash" size="20" color="var(--dd-danger)"></u-icon>
           </view>
         </view>
       </view>
@@ -142,7 +142,7 @@ const maskIdCard = (idCard: string) => {
 <style scoped lang="scss">
 .contacts-page {
   min-height: 100vh;
-  background-color: $uni-bg-color;
+  background-color: var(--dd-bg);
   padding-bottom: 120rpx;
 }
 
@@ -154,13 +154,13 @@ const maskIdCard = (idCard: string) => {
 }
 
 .contact-item {
-  background-color: #FFFFFF;
+  background-color: var(--dd-surface);
   border-radius: $uni-radius-md;
   padding: $uni-spacing-lg;
   display: flex;
   justify-content: space-between;
   align-items: center;
-  box-shadow: $uni-shadow-sm;
+  box-shadow: var(--dd-shadow-card);
 }
 
 .contact-info {
@@ -178,26 +178,26 @@ const maskIdCard = (idCard: string) => {
 .name {
   font-size: 32rpx;
   font-weight: bold;
-  color: $uni-text-color;
+  color: var(--dd-ink);
 }
 
 .tag {
   font-size: 20rpx;
-  color: $uni-color-primary;
-  background-color: rgba(255, 159, 41, 0.1);
+  color: var(--dd-orange-700);
+  background-color: var(--dd-orange-100);
   padding: 2rpx $uni-spacing-xs;
   border-radius: $uni-radius-xs;
 }
 
 .phone {
   font-size: 28rpx;
-  color: $uni-text-color-secondary;
+  color: var(--dd-text-secondary);
 }
 
 .id-card,
 .license {
   font-size: 24rpx;
-  color: $uni-text-color-placeholder;
+  color: var(--dd-text-muted);
 }
 
 .actions {
@@ -229,7 +229,7 @@ const maskIdCard = (idCard: string) => {
 
   .empty-text {
     font-size: 28rpx;
-    color: $uni-text-color-placeholder;
+    color: var(--dd-text-muted);
   }
 }
 
@@ -240,13 +240,13 @@ const maskIdCard = (idCard: string) => {
   right: 0;
   padding: $uni-spacing-md $uni-spacing-lg;
   padding-bottom: calc($uni-spacing-md + env(safe-area-inset-bottom));
-  background-color: #FFFFFF;
+  background-color: var(--dd-surface);
   box-shadow: 0 -2rpx 10rpx rgba(0, 0, 0, 0.05);
 }
 
 .add-btn {
-  background: $uni-color-primary-gradient;
-  color: #FFFFFF;
+  background: var(--dd-action-primary);
+  color: var(--dd-surface);
   font-size: 32rpx;
   border-radius: $uni-radius-btn;
   height: 88rpx;

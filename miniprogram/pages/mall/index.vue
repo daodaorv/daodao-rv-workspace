@@ -2,7 +2,7 @@
   <view class="mall-page">
     <view class="hero"><text class="hero-title">房车商城</text><text class="hero-subtitle">新车、二手车与寄售车源</text></view>
     <view class="entry-grid">
-      <view v-for="entry in entries" :key="entry.title" class="entry" @tap="entry.action"><text class="entry-title">{{ entry.title }}</text><text class="entry-desc">{{ entry.desc }}</text></view>
+      <view v-for="entry in entries" :key="entry.title" class="entry" :class="{ upcoming: entry.upcoming }" @tap="entry.action"><text class="entry-title">{{ entry.title }}</text><text class="entry-desc">{{ entry.desc }}</text></view>
     </view>
     <view class="section-title">精选车源</view>
     <view v-if="loading" class="state">正在加载车源…</view>
@@ -29,8 +29,8 @@ const entries = [
   { title: '新车', desc: '现车与车型预售', action: () => uni.navigateTo({ url: '/pages/mall-sub/index?type=new_stock' }) },
   { title: '二手车', desc: '车况透明可预约', action: () => uni.navigateTo({ url: '/pages/mall-sub/index?type=used' }) },
   { title: '卖车寄售', desc: '提交资料获取评估', action: () => uni.navigateTo({ url: '/pages/mall-sub/sell' }) },
-  { title: '房车配件', desc: '即将开放', action: () => uni.showToast({ title: '房车配件即将开放', icon: 'none' }) },
-  { title: '维修保养', desc: '即将开放', action: () => uni.showToast({ title: '维修保养即将开放', icon: 'none' }) }
+  { title: '房车配件', desc: '即将开放', upcoming: true, action: () => uni.showToast({ title: '房车配件即将开放', icon: 'none' }) },
+  { title: '维修保养', desc: '即将开放', upcoming: true, action: () => uni.showToast({ title: '维修保养即将开放', icon: 'none' }) }
 ]
 
 async function load(listingType?: string) {
@@ -44,6 +44,106 @@ onMounted(() => { void load() })
 onShareAppMessage(() => ({ title: '房车商城｜新车、二手车与寄售', path: '/pages/mall/index' }))
 </script>
 
-<style scoped>
-.mall-page{min-height:100vh;padding:28rpx;background:#f7f8fa}.hero{padding:40rpx 32rpx;border-radius:24rpx;background:linear-gradient(135deg,#ff9f29,#ffbe63);color:#fff}.hero-title{display:block;font-size:44rpx;font-weight:700}.hero-subtitle{display:block;margin-top:12rpx;font-size:26rpx}.entry-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:18rpx;margin:24rpx 0}.entry{padding:26rpx;background:#fff;border-radius:18rpx}.entry-title,.entry-desc,.listing-title,.listing-type,.listing-price{display:block}.entry-title{font-size:30rpx;font-weight:600}.entry-desc{margin-top:8rpx;color:#86909c;font-size:24rpx}.section-title{font-size:32rpx;font-weight:600;margin:26rpx 0 16rpx}.state{text-align:center;padding:70rpx 20rpx;color:#86909c}.error{color:#d03050}.listing{display:flex;gap:20rpx;padding:20rpx;background:#fff;border-radius:18rpx;margin-bottom:16rpx}.listing-image{width:220rpx;height:160rpx;border-radius:12rpx;background:#f2f3f5}.listing-info{flex:1}.listing-title{font-size:30rpx;font-weight:600}.listing-type{margin-top:12rpx;color:#86909c;font-size:24rpx}.listing-price{margin-top:28rpx;color:#f56c6c;font-size:30rpx;font-weight:600}
+<style lang="scss" scoped>
+.mall-page {
+  min-height: 100vh;
+  box-sizing: border-box;
+  padding: 24rpx;
+  background: $uni-bg-color;
+  color: $uni-text-color;
+}
+.hero {
+  padding: 40rpx 32rpx;
+  border-radius: $uni-radius-md;
+  background: $uni-color-secondary;
+  color: $uni-text-color-inverse;
+}
+.hero-title {
+  display: block;
+  font-size: 44rpx;
+  font-weight: 700;
+}
+.hero-subtitle {
+  display: block;
+  margin-top: 12rpx;
+  font-size: $uni-font-size-base;
+}
+.entry-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16rpx;
+  margin: 24rpx 0;
+}
+.entry,
+.listing,
+.state {
+  background: $uni-bg-color-card;
+  border: 1px solid $uni-border-color;
+  border-radius: $uni-radius-sm;
+  padding: 24rpx;
+}
+.entry-title,
+.entry-desc,
+.listing-title,
+.listing-type,
+.listing-price {
+  display: block;
+}
+.entry-title {
+  font-size: 30rpx;
+  font-weight: 600;
+  color: $uni-color-secondary;
+}
+.entry-desc,
+.listing-type {
+  margin-top: 8rpx;
+  color: $uni-text-color-secondary;
+  font-size: $uni-font-size-sm;
+}
+.upcoming {
+  background: $uni-bg-color-grey;
+}
+.upcoming .entry-title {
+  color: $uni-text-color-secondary;
+}
+.section-title {
+  font-size: $uni-font-size-lg;
+  font-weight: 600;
+  margin: 32rpx 0 16rpx;
+}
+.state {
+  text-align: center;
+  color: $uni-text-color-secondary;
+}
+.error {
+  color: $uni-color-error;
+}
+.listing {
+  display: flex;
+  gap: 20rpx;
+  margin-bottom: 16rpx;
+}
+.listing-image {
+  flex: none;
+  width: 220rpx;
+  height: 160rpx;
+  border-radius: $uni-radius-xs;
+}
+.listing-info {
+  flex: 1;
+  min-width: 0;
+}
+.listing-title {
+  font-size: 30rpx;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.listing-price {
+  margin-top: 16rpx;
+  color: $uni-color-primary;
+  font-size: 40rpx;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
 </style>

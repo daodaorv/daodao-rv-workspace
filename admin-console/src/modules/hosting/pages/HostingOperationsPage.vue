@@ -1,8 +1,11 @@
 <template>
-  <div v-if="isStaticParking" class="page"><h2>静态停放托管</h2><StaticParkingConsole /></div>
+  <div v-if="isStaticParking" class="page">
+    <header class="page__hero"><h2>静态停放托管</h2></header>
+    <StaticParkingConsole />
+  </div>
   <div v-else-if="canManageCosts && !canManageOperations" class="page">
     <h2>托管运营台账</h2>
-    <el-tabs v-model="activeTab">
+    <el-tabs v-model="activeTab" class="hosting-tabs">
       <el-tab-pane label="车辆绑定" name="bindings"><HostingCostOperations mode="bindings" /></el-tab-pane>
       <el-tab-pane label="待安排的成本服务" name="cost-services" lazy><HostingCostOperations mode="services" /></el-tab-pane>
     </el-tabs>
@@ -11,8 +14,7 @@
     <section class="page__hero">
       <div>
         <p class="eyebrow">托管运营</p>
-        <h2>{{ isStaticParking ? '静态停放托管台账' : '托管运营台账' }}</h2>
-        <p v-if="isStaticParking" class="mode-note">车主只停不运营，含 24h 监控、月度清洁、电瓶养护、水电补给及会员权益</p>
+        <h2>托管运营台账</h2>
       </div>
 
       <div class="toolbar">
@@ -29,12 +31,11 @@
           placeholder="车牌 / 合同 / 车主"
           @keyup.enter="handleFilterChange"
         />
-        <el-button @click="loadBindings">刷新</el-button>
-        <el-button type="primary" @click="openCreateDrawer">新增绑定</el-button>
+        <el-button type="primary" plain @click="loadBindings">刷新</el-button>
+        <el-button type="primary" :plain="activeTab !== 'bindings'" @click="openCreateDrawer">新增绑定</el-button>
       </div>
     </section>
 
-    <section v-if="isStaticParking" class="static-pricing"><div><strong>露天停放</strong><span>以在售套餐为准</span></div><div><strong>室内停放</strong><span>以在售套餐为准</span></div></section>
     <el-alert v-if="errorMessage" type="error" :closable="false" :title="errorMessage" />
 
     <section class="summary-row">
@@ -86,7 +87,7 @@
       </div>
     </section>
 
-    <el-tabs v-model="activeTab">
+    <el-tabs v-model="activeTab" class="hosting-tabs">
       <el-tab-pane label="车辆绑定" name="bindings">
         <el-table v-loading="loading" :data="bindings" border empty-text="暂无托管车辆绑定">
           <el-table-column prop="plateNumber" label="车牌" min-width="130" />
@@ -199,7 +200,7 @@
           <VehicleLibrarySelect v-model="incomeFilters.vehicleId" />
           <el-date-picker v-model="incomeFilters.startDate" type="date" value-format="YYYY-MM-DD" placeholder="开始日期" />
           <el-date-picker v-model="incomeFilters.endDate" type="date" value-format="YYYY-MM-DD" placeholder="结束日期" />
-          <el-button @click="loadIncomeLedger">查询</el-button>
+          <el-button type="primary" plain @click="loadIncomeLedger">查询</el-button>
         </div>
 
         <el-table v-loading="incomeLoading" :data="incomeLedger.incomeRecords" border empty-text="暂无收益记录">
@@ -806,8 +807,8 @@ onMounted(() => {
   gap: 16px;
   padding: 24px;
   border: 1px solid var(--dd-line);
-  border-radius: 24px;
-  background: var(--dd-card);
+  border-radius: var(--dd-radius-lg);
+  background: var(--dd-surface);
 }
 
 .page__hero h2,
@@ -817,10 +818,8 @@ onMounted(() => {
 
 .eyebrow {
   margin-bottom: 8px;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
   font-size: 12px;
-  color: rgba(22, 33, 47, 0.56);
+  color: var(--dd-nav);
 }
 
 .toolbar {
@@ -852,13 +851,13 @@ onMounted(() => {
   padding: 16px;
   border: 1px solid var(--dd-line);
   border-radius: 16px;
-  background: rgba(22, 33, 47, 0.03);
+  background: var(--dd-surface);
 }
 
 .metric span,
 .metric small,
 .summary span {
-  color: rgba(22, 33, 47, 0.64);
+  color: var(--dd-text-secondary);
 }
 
 .metric strong {
@@ -872,8 +871,8 @@ onMounted(() => {
 }
 
 .metric--risk {
-  border-color: rgba(222, 107, 92, 0.38);
-  background: rgba(222, 107, 92, 0.08);
+  border-color: var(--dd-danger-soft);
+  background: var(--dd-danger-soft);
 }
 
 .risk-strip {
@@ -889,7 +888,7 @@ onMounted(() => {
   padding: 12px 14px;
   border: 1px solid var(--dd-line);
   border-radius: 8px;
-  background: var(--dd-card);
+  background: var(--dd-surface);
 }
 
 .summary {
@@ -935,8 +934,12 @@ onMounted(() => {
     grid-template-columns: 1fr;
   }
 }
-</style>
+.hosting-tabs :deep(.el-tabs__item:hover),
+.hosting-tabs :deep(.el-tabs__item.is-active) {
+  color: var(--dd-nav);
+}
 
-<style scoped>
-.static-pricing{display:flex;gap:16px}.static-pricing div{padding:14px 20px;border:1px solid var(--dd-line);border-radius:12px;display:grid;gap:4px}.static-pricing span{color:#d97706}.mode-note{margin:8px 0 0;color:#64748b}
+.hosting-tabs :deep(.el-tabs__active-bar) {
+  background-color: var(--dd-nav);
+}
 </style>

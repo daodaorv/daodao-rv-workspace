@@ -2,7 +2,7 @@
 	<view class="select-coupon-page">
 		<!-- 顶部提示 -->
 		<view class="tip-section">
-			<u-icon name="info-circle-fill" size="16" color="#FF9F29"></u-icon>
+			<u-icon name="info-circle-fill" size="16" color="var(--dd-orange-600)"></u-icon>
 			<text class="tip-text">选择适用于本订单的优惠券</text>
 		</view>
 
@@ -15,7 +15,7 @@
 		<!-- 智能推荐 -->
 		<view v-if="recommendedCoupon" class="recommend-section">
 			<view class="recommend-header">
-				<u-icon name="star-fill" size="18" color="#FF9F29"></u-icon>
+				<u-icon name="star-fill" size="18" color="var(--dd-orange-600)"></u-icon>
 				<text class="recommend-title">智能推荐</text>
 				<text class="recommend-subtitle">为您推荐最优惠券</text>
 			</view>
@@ -37,7 +37,7 @@
 					<text class="coupon-desc">{{ recommendedCoupon.description }}</text>
 					<text class="coupon-scope">适用：{{ getCouponScopeLabel(recommendedCoupon) }}</text>
 					<view class="recommend-reason">
-						<u-icon name="info" size="14" color="#52C41A"></u-icon>
+						<u-icon name="info" size="14" color="var(--dd-success)"></u-icon>
 						<text class="reason-text">{{ recommendedCoupon.recommendReason }}</text>
 					</view>
 				</view>
@@ -45,7 +45,7 @@
 					<u-icon
 						:name="selectedCouponId === recommendedCoupon.id ? 'checkmark-circle' : 'checkmark-circle'"
 						size="24"
-						:color="selectedCouponId === recommendedCoupon.id ? '#FF9F29' : '#DDD'">
+						:color="selectedCouponId === recommendedCoupon.id ? 'var(--dd-orange-600)' : 'var(--dd-text-muted)'">
 					</u-icon>
 				</view>
 			</view>
@@ -55,7 +55,7 @@
 		<view class="coupon-section">
 			<view class="section-title">可用优惠券 ({{ availableCoupons.length }})</view>
 			<view v-if="availableCoupons.length === 0" class="empty-state">
-				<u-icon name="gift" size="60" color="#DDD"></u-icon>
+				<u-icon name="gift" size="60" color="var(--dd-text-muted)"></u-icon>
 				<text class="empty-text">暂无可用优惠券</text>
 				<button class="go-mall-btn" @tap="goToCouponMall">去领券</button>
 			</view>
@@ -84,7 +84,7 @@
 						<u-icon
 							:name="selectedCouponId === coupon.id ? 'checkmark-circle' : 'checkmark-circle'"
 							size="24"
-							:color="selectedCouponId === coupon.id ? '#FF9F29' : '#DDD'">
+							:color="selectedCouponId === coupon.id ? 'var(--dd-orange-600)' : 'var(--dd-text-muted)'">
 						</u-icon>
 					</view>
 				</view>
@@ -338,8 +338,8 @@ const handleConfirm = () => {
 	align-items: center;
 	gap: $uni-spacing-sm;
 	padding: $uni-spacing-lg $uni-spacing-lg;
-	background-color: rgba(255, 159, 41, 0.08);
-	border-bottom: 1rpx solid rgba(255, 159, 41, 0.2);
+	background-color: $dd-orange-100;
+	border-bottom: 1rpx solid $dd-line;
 }
 
 .tip-text {
@@ -374,9 +374,9 @@ const handleConfirm = () => {
 .recommend-section {
 	margin: 0 $uni-spacing-lg $uni-spacing-lg;
 	padding: $uni-spacing-lg;
-	background: linear-gradient(135deg, rgba(255, 159, 41, 0.08) 0%, rgba(255, 184, 77, 0.12) 100%);
+	background: $dd-orange-100;
 	border-radius: $uni-radius-lg;
-	border: 2rpx solid rgba(255, 159, 41, 0.2);
+	border: 2rpx solid $dd-line;
 }
 
 .recommend-header {
@@ -404,12 +404,12 @@ const handleConfirm = () => {
 	background-color: $uni-bg-color-card;
 	border-radius: $uni-radius-md;
 	overflow: hidden;
-	box-shadow: 0 4rpx 12rpx rgba(255, 159, 41, 0.15);
+	box-shadow: $dd-shadow-card;
 	transition: all 0.3s ease;
 
 	&.selected {
 		border: 2rpx solid $uni-color-primary;
-		box-shadow: 0 4rpx 16rpx rgba(255, 159, 41, 0.3);
+		box-shadow: $dd-shadow-card;
 	}
 }
 
@@ -418,7 +418,7 @@ const handleConfirm = () => {
 	top: 0;
 	left: 0;
 	padding: 6rpx 16rpx;
-	background: $uni-color-primary-gradient;
+	background: $dd-orange-600;
 	color: $uni-text-color-inverse;
 	font-size: $uni-font-size-xs;
 	font-weight: bold;
@@ -471,13 +471,12 @@ const handleConfirm = () => {
 
 .go-mall-btn {
 	padding: $uni-spacing-md $uni-spacing-xl;
-	background: $uni-color-primary-gradient;
-	color: $uni-text-color-inverse;
+	background: $dd-surface;
+	color: $dd-teal-700;
 	border-radius: $uni-radius-btn;
 	font-size: $uni-font-size-base;
 	font-weight: 500;
-	border: none;
-	box-shadow: $uni-shadow-glow;
+	border: 1rpx solid $dd-line;
 	transition: all 0.2s ease;
 
 	&:active {
@@ -507,7 +506,7 @@ const handleConfirm = () => {
 
 	&.selected {
 		border: 2rpx solid $uni-color-primary;
-		box-shadow: 0 4rpx 16rpx rgba(255, 159, 41, 0.2);
+		box-shadow: 0 4rpx 16rpx $dd-line;
 	}
 
 	&.disabled {
@@ -517,7 +516,7 @@ const handleConfirm = () => {
 
 .coupon-left {
 	width: 200rpx;
-	background: $uni-color-primary-gradient;
+	background: $dd-orange-600;
 	display: flex;
 	flex-direction: column;
 	align-items: center;
@@ -614,7 +613,7 @@ const handleConfirm = () => {
 	gap: $uni-spacing-lg;
 	padding: $uni-spacing-md $uni-spacing-lg;
 	padding-bottom: calc(#{$uni-spacing-md} + env(safe-area-inset-bottom));
-	background: linear-gradient(180deg, rgba(255, 255, 255, 0.95) 0%, rgba(255, 255, 255, 1) 100%);
+	background: $dd-surface;
 	backdrop-filter: blur(20rpx);
 	border-top: 1rpx solid $uni-border-color-light;
 	box-shadow: 0 -4rpx 20rpx rgba(0, 0, 0, 0.05);
@@ -626,10 +625,10 @@ const handleConfirm = () => {
 	height: 96rpx;
 	line-height: 96rpx;
 	font-size: $uni-font-size-md;
-	background-color: $uni-bg-color-grey;
-	color: $uni-text-color-secondary;
+	background-color: $dd-surface;
+	color: $dd-teal-700;
 	border-radius: $uni-radius-btn;
-	border: none;
+	border: 1rpx solid $dd-line;
 	transition: all 0.2s ease;
 
 	&:active {
@@ -646,11 +645,10 @@ const handleConfirm = () => {
 	height: 96rpx;
 	line-height: 96rpx;
 	font-size: $uni-font-size-md;
-	background: $uni-color-primary-gradient;
+	background: $dd-orange-600;
 	color: $uni-text-color-inverse;
 	border-radius: $uni-radius-btn;
 	font-weight: 600;
-	box-shadow: $uni-shadow-glow;
 	border: none;
 	transition: all 0.2s ease;
 
@@ -664,7 +662,8 @@ const handleConfirm = () => {
 	}
 
 	&:disabled {
-		opacity: 0.5;
+		background: $dd-line-soft;
+		color: $dd-text-secondary;
 		box-shadow: none;
 	}
 }

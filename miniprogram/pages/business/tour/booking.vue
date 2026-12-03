@@ -122,7 +122,7 @@
         {{ index + 1 }}. {{ item }}
       </view>
       <label class="agreement">
-        <checkbox :checked="agreed" color="#ff9f29" @tap.stop="toggleAgreement" />
+        <checkbox :checked="agreed" color="#FF8A1F" @tap.stop="toggleAgreement" />
         <text>我已阅读并同意本线路预订须知</text>
       </label>
     </view>
@@ -487,21 +487,22 @@ onLoad((options = {}) => {
 <style scoped lang="scss">
 .page {
   min-height: 100vh;
-  background: #f5f7fb;
+  background: $uni-bg-color;
 }
 
 .panel {
   margin: 24rpx;
   padding: 28rpx;
-  border-radius: 24rpx;
-  background: #ffffff;
-  box-shadow: 0 12rpx 36rpx rgba(15, 23, 42, 0.08);
+  border: 1px solid $uni-border-color;
+  border-radius: $uni-radius-lg;
+  background: $uni-bg-color-card;
+  box-shadow: $uni-shadow-card;
 }
 
 .title,
 .section-title,
 .total-price {
-  color: #1d2129;
+  color: $uni-text-color;
 }
 
 .title {
@@ -523,7 +524,7 @@ onLoad((options = {}) => {
   justify-content: space-between;
   gap: 12rpx;
   margin-top: 16rpx;
-  color: #4e5969;
+  color: $uni-text-color-secondary;
   font-size: 24rpx;
 }
 
@@ -534,7 +535,7 @@ onLoad((options = {}) => {
   margin-top: 16rpx;
   padding: 20rpx 22rpx;
   border-radius: 16rpx;
-  background: #f7f8fa;
+  background: $uni-bg-color-grey;
 }
 
 .textarea {
@@ -552,8 +553,8 @@ onLoad((options = {}) => {
   min-width: 72rpx;
   height: 72rpx;
   border-radius: 50%;
-  background: #fff7e8;
-  color: #ad6800;
+  background: $dd-teal-50;
+  color: $uni-color-secondary;
   line-height: 72rpx;
   padding: 0;
 }
@@ -565,7 +566,7 @@ onLoad((options = {}) => {
 
 .helper-text,
 .notice-item {
-  color: #4e5969;
+  color: $uni-text-color-secondary;
   font-size: 24rpx;
   line-height: 1.6;
 }
@@ -582,13 +583,13 @@ onLoad((options = {}) => {
 
 .option-card {
   padding: 20rpx;
-  border: 2rpx solid #e5e6eb;
+  border: 2rpx solid $uni-border-color;
   border-radius: 16rpx;
-  background: #ffffff;
+  background: $uni-bg-color-card;
 }
 
 .option-card.active {
-  border-color: #ff9f29;
+  border-color: $uni-color-primary;
   background: #fff7e8;
 }
 
@@ -597,7 +598,7 @@ onLoad((options = {}) => {
   align-items: center;
   justify-content: space-between;
   gap: 12rpx;
-  color: #1d2129;
+  color: $uni-text-color;
   font-size: 26rpx;
 }
 
@@ -609,7 +610,7 @@ onLoad((options = {}) => {
 
 .divider {
   height: 1rpx;
-  background: #e5e6eb;
+  background: $uni-border-color;
 }
 
 .price-row.total,
@@ -621,7 +622,7 @@ onLoad((options = {}) => {
 
 .error-text {
   margin-top: 16rpx;
-  color: #d03050;
+  color: $uni-color-error;
   font-size: 24rpx;
 }
 
@@ -630,12 +631,12 @@ onLoad((options = {}) => {
   align-items: center;
   gap: 12rpx;
   margin-top: 24rpx;
-  color: #4e5969;
+  color: $uni-text-color-secondary;
   font-size: 24rpx;
 }
 
 .bottom-space {
-  height: 140rpx;
+  height: calc(136rpx + env(safe-area-inset-bottom));
 }
 
 .bottom-bar {
@@ -647,20 +648,27 @@ onLoad((options = {}) => {
   align-items: center;
   justify-content: space-between;
   padding: 20rpx 24rpx calc(20rpx + env(safe-area-inset-bottom));
-  background: #ffffff;
+  background: $uni-bg-color-card;
   box-shadow: 0 -8rpx 24rpx rgba(15, 23, 42, 0.08);
 }
 
 .total-label {
   display: block;
-  color: #4e5969;
+  color: $uni-text-color-secondary;
   font-size: 24rpx;
 }
 
 .submit-btn {
   min-width: 220rpx;
-  border-radius: 999rpx;
-  background: #ff9f29;
-  color: #ffffff;
+  min-height: 88rpx;
+  line-height: 88rpx;
+  margin: 0;
+  border-radius: $uni-radius-btn;
+  background: $uni-color-primary;
+  color: $uni-text-color-inverse;
+
+  &::after {
+    border: none;
+  }
 }
 </style>

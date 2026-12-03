@@ -21,5 +21,5 @@ onMounted(() => {
 </script>
 
 <style scoped>
-.settlement-center { padding: 20px; }
+.settlement-center { min-width: 0; padding: 20px; color: var(--dd-ink); }
 </style>

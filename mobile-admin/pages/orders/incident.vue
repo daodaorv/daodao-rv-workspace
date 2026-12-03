@@ -1,19 +1,21 @@
 <template>
-  <view class="screen">
+  <view class="screen direction-b-screen">
     <view class="title">上报故障或事故</view>
     <view v-if="expired" class="error">原交接会话已结束，请返回订单重新上报。</view>
     <view v-else class="card">
       <picker :range="types" range-key="label" :value="typeIndex" :disabled="busy || Boolean(incident || pendingCreate)" @change="typeIndex = Number($event.detail.value)">
-        <view>异常类型：{{ types[typeIndex].label }}</view>
+        <view class="field">异常类型：{{ types[typeIndex].label }}</view>
       </picker>
-      <textarea v-model="description" maxlength="1000" placeholder="请描述现场情况" :disabled="busy || Boolean(incident || pendingCreate)" />
-      <input :value="address" maxlength="120" placeholder="请输入现场地址" :disabled="busy || locating || Boolean(incident || pendingCreate)" @input="editAddress" />
-      <button v-if="!incident && !pendingCreate" size="mini" :loading="locating" :disabled="busy || locating" @tap="locateAddress">定位现场地址</button>
-      <button size="mini" :disabled="busy || choosing || pendingPhotos.length + uploadedIds.length >= 20" @tap="choosePhoto">拍照或选图</button>
-      <view>待上传 {{ pendingPhotos.length }} 张，已上传 {{ uploadedIds.length }} 张</view>
-      <view v-if="incident">异常单号：{{ incident.reportNo }}</view>
+      <textarea class="field" v-model="description" maxlength="1000" placeholder="请描述现场情况" :disabled="busy || Boolean(incident || pendingCreate)" />
+      <input class="field" :value="address" maxlength="120" placeholder="请输入现场地址" :disabled="busy || locating || Boolean(incident || pendingCreate)" @input="editAddress" />
+      <view class="actions">
+        <button class="action action-secondary" v-if="!incident && !pendingCreate" size="mini" :loading="locating" :disabled="busy || locating" @tap="locateAddress">定位现场地址</button>
+        <button class="action action-secondary" size="mini" :disabled="busy || choosing || pendingPhotos.length + uploadedIds.length >= 20" @tap="choosePhoto">拍照或选图</button>
+      </view>
+      <view class="support">待上传 {{ pendingPhotos.length }} 张，已上传 {{ uploadedIds.length }} 张</view>
+      <view v-if="incident" class="status-pill">异常单号：{{ incident.reportNo }}</view>
       <view v-if="error" class="error">{{ error }}</view>
-      <button :loading="busy" :disabled="busy || locating || choosing" @tap="submit">{{ incident ? '继续上传并返回' : pendingCreate ? '重试原异常上报' : '提交异常' }}</button>
+      <button class="action action-primary" :loading="busy" :disabled="busy || locating || choosing" @tap="submit">{{ incident ? '继续上传并返回' : pendingCreate ? '重试原异常上报' : '提交异常' }}</button>
     </view>
   </view>
 </template>
@@ -135,3 +137,50 @@ onShow(current)
 onUnload(invalidate)
 onLoad(options => { actor = getSessionAccountId(); orderId = typeof options?.orderId === 'string' ? options.orderId : '' })
 </script>
+
+<style scoped>
+.field {
+  box-sizing: border-box;
+  min-height: 96rpx;
+  width: 100%;
+  margin: 16rpx 0;
+  padding: 20rpx;
+  border: 1px solid var(--dd-line);
+  border-radius: var(--dd-radius);
+  background: var(--dd-surface);
+  color: var(--dd-ink);
+}
+
+input.field:focus,
+textarea.field:focus {
+  border-color: var(--dd-orange-600);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12rpx;
+  margin: 16rpx 0;
+}
+
+.direction-b-screen .action-secondary {
+  border-color: var(--dd-nav);
+}
+
+.direction-b-screen .actions .action {
+  font-size: var(--dd-mobile-support);
+}
+
+.direction-b-screen .action[disabled] {
+  border-color: var(--dd-line);
+}
+
+textarea.field {
+  min-height: 208rpx;
+}
+
+.direction-b-screen .card .action-primary {
+  width: 100%;
+  margin-top: 24rpx;
+}
+</style>

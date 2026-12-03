@@ -20,7 +20,7 @@
 
     <el-alert v-if="errorMessage" type="error" :closable="false" :title="errorMessage" />
 
-    <el-dialog v-model="createVisible" title="新增旅游产品" width="620px">
+    <el-dialog class="create-dialog" v-model="createVisible" title="新增旅游产品" width="620px">
       <el-form label-position="top">
         <div class="form-grid">
           <el-form-item label="产品名称"><el-input v-model="createForm.title" /></el-form-item>
@@ -75,9 +75,14 @@
       </el-table-column>
     </el-table>
 
-    <el-drawer v-model="detailVisible" size="720px" title="旅游路线配置">
+    <el-drawer v-model="detailVisible" size="min(720px, 100%)" title="旅游路线配置">
       <div v-if="selectedTour" class="drawer-body">
-        <el-form label-position="top" class="edit-form">
+        <el-form
+          label-position="top"
+          class="edit-form drawer-panel"
+          @focusin="editingSection = 'profile'"
+          @pointerdown="editingSection = 'profile'"
+        >
           <div class="form-grid">
             <el-form-item label="成人价">
               <el-input-number v-model="resourceForm.pricePerPerson" :min="0" :step="100" />
@@ -124,7 +129,7 @@
           <el-button link type="primary" @click="router.push('/value-fees')">进入增值费用中心</el-button>
           <div class="drawer-actions">
             <el-button @click="detailVisible = false">关闭</el-button>
-            <el-button type="primary" :loading="activeTourId === selectedTour.id" @click="saveProfile">
+            <el-button type="primary" :plain="editingSection !== 'profile'" :loading="activeTourId === selectedTour.id" @click="saveProfile">
               保存路线
             </el-button>
           </div>
@@ -134,7 +139,12 @@
         <section class="batches">
           <el-alert type="info" :closable="false" title="图片、团期日历价库存、路线保存会写入后台审计日志，可在系统审计中按 tour 模块追踪。" />
           <h3>图片管理</h3>
-          <el-form label-position="top" class="batch-form">
+          <el-form
+            label-position="top"
+            class="batch-form drawer-panel"
+            @focusin="editingSection = 'images'"
+            @pointerdown="editingSection = 'images'"
+          >
             <el-form-item label="选择媒体图片">
               <el-select v-model="imageForm.url" filterable clearable placeholder="从媒体资源中心选择图片">
                 <el-option v-for="asset in mediaAssets" :key="asset.id" :label="asset.filename" :value="asset.url" />
@@ -148,7 +158,7 @@
                 <input type="file" accept="image/jpeg,image/png,image/webp" :disabled="!canManageResources || activeImageKey !== ''" @change="uploadImage" />
                 上传到旅游目录
               </label>
-              <el-button type="primary" :disabled="!canManageResources" :loading="activeImageKey === `${selectedTour.id}:add`" @click="addImage">
+              <el-button type="primary" :plain="editingSection !== 'images'" :disabled="!canManageResources" :loading="activeImageKey === `${selectedTour.id}:add`" @click="addImage">
                 新增图片
               </el-button>
             </div>
@@ -185,7 +195,13 @@
             </el-table-column>
           </el-table>
 
-          <el-form v-if="selectedBatch" label-position="top" class="batch-form">
+          <el-form
+            v-if="selectedBatch"
+            label-position="top"
+            class="batch-form drawer-panel"
+            @focusin="editingSection = 'batch'"
+            @pointerdown="editingSection = 'batch'"
+          >
             <strong>{{ selectedBatch.departureDate }} · {{ selectedBatch.currentPeople }} 人已报名</strong>
             <el-form-item label="出发日">
               <el-input v-model="batchForm.departureDate" placeholder="YYYY-MM-DD" />
@@ -203,13 +219,19 @@
               </el-select>
             </el-form-item>
             <div class="drawer-actions">
-              <el-button type="primary" :disabled="!canManageResources" :loading="activeBatchId === selectedBatch.id" @click="saveBatch">
+              <el-button type="primary" :plain="editingSection !== 'batch'" :disabled="!canManageResources" :loading="activeBatchId === selectedBatch.id" @click="saveBatch">
                 保存团期
               </el-button>
             </div>
           </el-form>
 
-          <el-form v-if="selectedBatch" label-position="top" class="batch-form">
+          <el-form
+            v-if="selectedBatch"
+            label-position="top"
+            class="batch-form drawer-panel"
+            @focusin="editingSection = 'calendar'"
+            @pointerdown="editingSection = 'calendar'"
+          >
             <h3>日历价 / 库存日历</h3>
             <div class="form-grid">
               <el-form-item label="开始日期">
@@ -225,7 +247,7 @@
             </el-form-item>
             <div class="drawer-actions">
               <el-button :disabled="!canManageResources" :loading="activeCalendarBatchId === selectedBatch.id" @click="loadCalendar">加载日历</el-button>
-              <el-button type="primary" :disabled="!canManageResources" :loading="activeCalendarBatchId === selectedBatch.id" @click="saveCalendar">保存日历价库存</el-button>
+              <el-button type="primary" :plain="editingSection !== 'calendar'" :disabled="!canManageResources" :loading="activeCalendarBatchId === selectedBatch.id" @click="saveCalendar">保存日历价库存</el-button>
             </div>
           </el-form>
         </section>
@@ -300,6 +322,7 @@ const statusFilter = ref('all')
 const loading = ref(false)
 const errorMessage = ref('')
 const detailVisible = ref(false)
+const editingSection = ref<'profile' | 'images' | 'batch' | 'calendar'>('profile')
 const activeTourId = ref('')
 const activeBatchId = ref('')
 const activeImageKey = ref('')
@@ -370,6 +393,7 @@ async function loadDetail(tour: AdminTourRecord) {
     imageForm.value = createTourImageForm()
     calendarForm.value = createTourCalendarEditorForm([])
     mediaAssets.value = (await listMediaAssets({ kind: 'media-library', page: 1, pageSize: 50 })).items.filter(item => item.mimeType.startsWith('image/'))
+    editingSection.value = 'profile'
     detailVisible.value = true
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '旅游详情加载失败'
@@ -435,6 +459,7 @@ async function saveProfile() {
 }
 
 function editBatch(batch: AdminTourBatchRecord) {
+  editingSection.value = 'batch'
   const normalized = normalizeTourBatchPayload(batch)
   selectedBatch.value = normalized
   batchForm.value = createTourBatchForm(normalized)
@@ -637,28 +662,63 @@ onMounted(loadResources)
 }
 
 .toolbar {
-  grid-template-columns: minmax(0, 1fr) auto;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
   align-items: end;
-}
-
-.toolbar__actions,
-.form-grid {
-  display: grid;
-  gap: 10px;
+  padding: 16px;
+  border: 1px solid var(--dd-line);
+  border-radius: var(--dd-radius);
+  background: var(--dd-card);
 }
 
 .toolbar__actions {
-  grid-template-columns: 240px 140px auto;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .form-grid {
+  display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.create-dialog {
+  --el-dialog-border-radius: var(--dd-radius);
+}
+
+.toolbar__actions :deep(.el-input) {
+  width: 240px;
+  max-width: 100%;
+}
+
+.toolbar__actions :deep(.el-select) {
+  width: 140px;
+  max-width: 100%;
+}
+
+.toolbar__actions :deep(.el-button + .el-button),
+.drawer-actions :deep(.el-button + .el-button) {
+  margin-left: 0;
+}
+
+.toolbar h2 {
+  font-size: var(--dd-pc-title);
+  line-height: var(--dd-leading-title);
+}
+
+.drawer-panel {
+  padding: 16px;
+  border: 1px solid var(--dd-line);
+  border-radius: var(--dd-radius);
+  background: var(--dd-card);
 }
 
 .eyebrow {
   margin: 0 0 6px;
-  color: rgba(22, 33, 47, 0.56);
-  font-size: 12px;
+  color: var(--dd-link);
+  font-size: var(--dd-pc-support);
 }
 
 .toolbar h2,
@@ -668,20 +728,34 @@ onMounted(loadResources)
 
 .muted {
   display: block;
-  color: rgba(22, 33, 47, 0.6);
+  color: var(--dd-text-secondary);
 }
 
 .drawer-actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
-  gap: 10px;
+  gap: 8px;
 }
-.upload-media-button { position: relative; display: inline-flex; align-items: center; padding: 8px 14px; border: 1px solid #dcdfe6; border-radius: 4px; cursor: pointer; color: #409eff; background: #fff; }
+.upload-media-button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  padding: 8px 14px;
+  border: 1px solid var(--dd-line);
+  border-radius: var(--dd-radius);
+  cursor: pointer;
+  color: var(--dd-link);
+  background: var(--dd-card);
+}
+
+.upload-media-button:focus-within {
+  outline: 2px solid var(--dd-link);
+  outline-offset: 2px;
+}
 .upload-media-button input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
 
 @media (max-width: 720px) {
-  .toolbar,
-  .toolbar__actions,
   .form-grid {
     grid-template-columns: 1fr;
   }

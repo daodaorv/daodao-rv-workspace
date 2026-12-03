@@ -1,19 +1,19 @@
 <template>
-  <view class="screen">
-    <view class="card">
-      <picker mode="date" :value="from" @change="from = $event.detail.value"><view>起始日期：{{ from || '请选择' }}</view></picker>
-      <picker mode="date" :value="to" @change="to = $event.detail.value"><view>结束日期：{{ to || '请选择' }}</view></picker>
-      <input v-model.trim="orderNo" placeholder="订单号（选填）" />
-      <input v-model.trim="vendorName" placeholder="供应商名称（选填）" />
-      <button :disabled="busy" @tap="generate">生成对账文件</button>
+  <view class="screen direction-b-screen">
+    <view class="card aftersale-fee-stack">
+      <picker class="aftersale-fee-field aftersale-fee-picker" mode="date" :value="from" @change="from = $event.detail.value"><view>起始日期：{{ from || '请选择' }}</view></picker>
+      <picker class="aftersale-fee-field aftersale-fee-picker" mode="date" :value="to" @change="to = $event.detail.value"><view>结束日期：{{ to || '请选择' }}</view></picker>
+      <input class="aftersale-fee-field" v-model.trim="orderNo" placeholder="订单号（选填）" />
+      <input class="aftersale-fee-field" v-model.trim="vendorName" placeholder="供应商名称（选填）" />
+      <button class="action action-primary" :disabled="busy" @tap="generate">生成对账文件</button>
     </view>
     <view v-if="error" class="error">{{ error }}</view>
-    <view v-if="report" class="card">
-      <view>批次 {{ report.exportBatchNo }}</view>
+    <view v-if="report" class="card aftersale-fee-stack">
+      <view class="aftersale-fee-title">批次 {{ report.exportBatchNo }}</view>
       <view>费用 {{ report.summary.expenseCount }} 笔，合计 {{ report.summary.expenseAmount }} 元</view>
       <view>应付 {{ report.summary.settlementCount }} 笔，合计 {{ report.summary.payableAmount }} 元</view>
-      <view v-if="report.summary.expenseCount === 500 || report.summary.settlementCount === 500">已达到单类 500 笔导出上限，请缩小日期范围核对。</view>
-      <button :disabled="busy" @tap="share">分享此批次 CSV</button>
+      <view class="aftersale-fee-warning" v-if="report.summary.expenseCount === 500 || report.summary.settlementCount === 500">已达到单类 500 笔导出上限，请缩小日期范围核对。</view>
+      <button class="action aftersale-fee-secondary" :disabled="busy" @tap="share">分享此批次 CSV</button>
     </view>
   </view>
 </template>
@@ -60,3 +60,5 @@ async function share() {
   }
 }
 </script>
+
+<style scoped src="../../styles/aftersale-ledger-direction-b.css"></style>

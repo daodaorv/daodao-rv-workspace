@@ -66,7 +66,7 @@
 				<view class="payment-item">
 					<view class="payment-info">
 						<view class="icon-box balance">
-							<u-icon name="rmb-circle-fill" size="24" color="#FFFFFF"></u-icon>
+							<u-icon name="rmb-circle-fill" size="24" color="var(--dd-surface)"></u-icon>
 						</view>
 						<view class="payment-text">
 							<text class="name">余额支付</text>
@@ -77,7 +77,7 @@
 						<text v-if="useBalance" class="deduction-text">-¥{{ deductionAmount }}</text>
 						<switch
 							:checked="useBalance"
-							color="#FF9F29"
+							color="#FF8A1F"
 							style="transform:scale(0.8)"
 							@change="toggleBalance"
 							:disabled="userBalance <= 0"
@@ -93,7 +93,7 @@
 				>
 					<view class="payment-info">
 						<view class="icon-box wechat">
-							<u-icon name="weixin-circle-fill" size="24" color="#FFFFFF"></u-icon>
+							<u-icon name="weixin-circle-fill" size="24" color="var(--dd-surface)"></u-icon>
 						</view>
 						<view class="payment-text">
 							<text class="name">微信支付</text>
@@ -104,7 +104,7 @@
 						v-if="!isBalanceCovered"
 						:name="selectedPayment === 'wxpay' ? 'checkmark-circle-fill' : 'checkmark-circle'"
 						size="24"
-						:color="selectedPayment === 'wxpay' ? '#FF9F29' : '#DDD'"
+						:color="selectedPayment === 'wxpay' ? 'var(--dd-action-primary)' : 'var(--dd-line)'"
 					></u-icon>
 				</view>
 				<!-- #endif -->
@@ -128,7 +128,7 @@
 						v-if="!isBalanceCovered"
 						:name="selectedPayment === 'alipay' ? 'checkmark-circle-fill' : 'checkmark-circle'"
 						size="24"
-						:color="selectedPayment === 'alipay' ? '#FF9F29' : '#DDD'"
+						:color="selectedPayment === 'alipay' ? 'var(--dd-action-primary)' : 'var(--dd-line)'"
 					></u-icon>
 				</view>
 				<!-- #endif -->
@@ -396,17 +396,17 @@ onShow(() => {
 <style lang="scss" scoped>
 .purchase-page {
 	min-height: 100vh;
-	background: $uni-bg-color;
+	background: var(--dd-bg);
 	padding-bottom: 160rpx;
 }
 
 // 套餐卡片
 .package-card {
 	margin: $uni-spacing-xl;
-	background: linear-gradient(135deg, #FFD700 0%, #FFA500 100%);
+	background: var(--dd-orange-100);
 	border-radius: $uni-radius-lg;
 	padding: $uni-spacing-xl;
-	box-shadow: $uni-shadow-glow;
+	box-shadow: var(--dd-shadow-card);
 
 	.card-header {
 		display: flex;
@@ -421,7 +421,7 @@ onShow(() => {
 			.name-text {
 				font-size: 36rpx;
 				font-weight: bold;
-				color: $uni-text-color-inverse;
+				color: var(--dd-ink);
 			}
 
 			.crown-icon {
@@ -433,12 +433,12 @@ onShow(() => {
 
 		.package-tag {
 			padding: $uni-spacing-sm $uni-spacing-md;
-			background: rgba(255, 255, 255, 0.3);
+			background: var(--dd-surface);
 			border-radius: $uni-radius-xs;
 
 			text {
 				font-size: $uni-font-size-xs;
-				color: $uni-text-color-inverse;
+				color: var(--dd-ink);
 			}
 		}
 	}
@@ -455,19 +455,19 @@ onShow(() => {
 
 				.currency {
 					font-size: $uni-font-size-lg;
-					color: $uni-text-color-inverse;
+					color: var(--dd-ink);
 				}
 
 				.price {
 					font-size: 72rpx;
 					font-weight: bold;
-					color: $uni-text-color-inverse;
+					color: var(--dd-ink);
 					font-family: 'DIN Alternate', sans-serif;
 				}
 
 				.unit {
 					font-size: $uni-font-size-base;
-					color: rgba(255, 255, 255, 0.9);
+					color: var(--dd-text-secondary);
 					margin-left: $uni-spacing-sm;
 				}
 			}
@@ -477,7 +477,7 @@ onShow(() => {
 
 				text {
 					font-size: $uni-font-size-sm;
-					color: rgba(255, 255, 255, 0.7);
+					color: var(--dd-text-secondary);
 					text-decoration: line-through;
 				}
 			}
@@ -490,12 +490,12 @@ onShow(() => {
 
 			.validity-text {
 				font-size: $uni-font-size-sm;
-				color: rgba(255, 255, 255, 0.9);
+				color: var(--dd-text-secondary);
 			}
 
 			.validity-desc {
 				font-size: $uni-font-size-xs;
-				color: rgba(255, 255, 255, 0.7);
+				color: var(--dd-text-secondary);
 			}
 		}
 	}
@@ -505,10 +505,10 @@ onShow(() => {
 .benefits-section,
 .payment-section {
 	margin: $uni-spacing-xl;
-	background: $uni-bg-color-card;
+	background: var(--dd-surface);
 	border-radius: $uni-radius-lg;
 	padding: $uni-spacing-xl;
-	box-shadow: $uni-shadow-card;
+	box-shadow: var(--dd-shadow-card);
 }
 
 .section-title {
@@ -517,7 +517,7 @@ onShow(() => {
 	text {
 		font-size: $uni-font-size-lg;
 		font-weight: bold;
-		color: $uni-text-color;
+		color: var(--dd-ink);
 	}
 }
 
@@ -527,7 +527,7 @@ onShow(() => {
 		display: flex;
 		align-items: center;
 		padding: $uni-spacing-lg 0;
-		border-bottom: 1rpx solid $uni-border-color-light;
+		border-bottom: 1rpx solid var(--dd-line-soft);
 
 		&:last-child {
 			border-bottom: none;
@@ -540,7 +540,7 @@ onShow(() => {
 			display: flex;
 			align-items: center;
 			justify-content: center;
-			background: rgba(255, 159, 41, 0.1);
+			background: var(--dd-orange-100);
 			border-radius: $uni-radius-circle;
 		}
 
@@ -551,14 +551,14 @@ onShow(() => {
 				display: block;
 				font-size: $uni-font-size-base;
 				font-weight: 500;
-				color: $uni-text-color;
+				color: var(--dd-ink);
 				margin-bottom: $uni-spacing-sm;
 			}
 
 			.benefit-desc {
 				display: block;
 				font-size: $uni-font-size-sm;
-				color: $uni-text-color-placeholder;
+				color: var(--dd-text-muted);
 				line-height: 1.4;
 			}
 		}
@@ -566,7 +566,7 @@ onShow(() => {
 		.benefit-check {
 			width: 40rpx;
 			height: 40rpx;
-			background: $uni-color-success;
+			background: var(--dd-success);
 			border-radius: $uni-radius-circle;
 			display: flex;
 			align-items: center;
@@ -574,7 +574,7 @@ onShow(() => {
 
 			.check-icon {
 				font-size: $uni-font-size-sm;
-				color: $uni-text-color-inverse;
+				color: var(--dd-surface);
 			}
 		}
 	}
@@ -582,7 +582,7 @@ onShow(() => {
 
 // 支付方式
 .payment-list {
-	background-color: $uni-bg-color-card;
+	background-color: var(--dd-surface);
 	border-radius: $uni-radius-lg;
 }
 
@@ -591,7 +591,7 @@ onShow(() => {
 	align-items: center;
 	justify-content: space-between;
 	padding: $uni-spacing-lg 0;
-	border-bottom: 1rpx solid $uni-bg-color-grey;
+	border-bottom: 1rpx solid var(--dd-line-soft);
 	transition: all 0.2s ease;
 
 	&:last-child {
@@ -599,7 +599,7 @@ onShow(() => {
 	}
 
 	&:active {
-		background-color: $uni-bg-color-grey;
+		background-color: var(--dd-line-soft);
 	}
 
 	&.disabled {
@@ -623,7 +623,7 @@ onShow(() => {
 	justify-content: center;
 
 	&.balance {
-		background: $uni-color-primary-gradient;
+		background: var(--dd-action-primary);
 	}
 
 	&.wechat {
@@ -637,7 +637,7 @@ onShow(() => {
 
 .alipay-text {
 	font-size: $uni-font-size-base;
-	color: $uni-text-color-inverse;
+	color: var(--dd-surface);
 	font-weight: bold;
 }
 
@@ -649,12 +649,12 @@ onShow(() => {
 	.name {
 		font-size: $uni-font-size-md;
 		font-weight: 500;
-		color: $uni-text-color;
+		color: var(--dd-ink);
 	}
 
 	.desc {
 		font-size: $uni-font-size-sm;
-		color: $uni-text-color-placeholder;
+		color: var(--dd-text-muted);
 	}
 }
 
@@ -666,7 +666,7 @@ onShow(() => {
 
 .deduction-text {
 	font-size: $uni-font-size-base;
-	color: $uni-color-primary;
+	color: var(--dd-orange-700);
 	font-weight: 500;
 }
 
@@ -681,7 +681,7 @@ onShow(() => {
 		.checkbox {
 			width: 36rpx;
 			height: 36rpx;
-			border: 2rpx solid $uni-border-color;
+			border: 2rpx solid var(--dd-line);
 			border-radius: $uni-radius-xs;
 			display: flex;
 			align-items: center;
@@ -690,22 +690,22 @@ onShow(() => {
 			transition: all 0.3s ease;
 
 			&.checked {
-				background: $uni-color-primary;
-				border-color: $uni-color-primary;
+				background: var(--dd-orange-700);
+				border-color: var(--dd-orange-700);
 
 				.check-icon {
 					font-size: $uni-font-size-xs;
-					color: $uni-text-color-inverse;
+					color: var(--dd-surface);
 				}
 			}
 		}
 
 		.agreement-text {
 			font-size: $uni-font-size-sm;
-			color: $uni-text-color-secondary;
+			color: var(--dd-text-secondary);
 
 			.link-text {
-				color: $uni-color-primary;
+				color: var(--dd-link);
 			}
 		}
 	}
@@ -717,7 +717,7 @@ onShow(() => {
 	bottom: 0;
 	left: 0;
 	right: 0;
-	background: $uni-bg-color-card;
+	background: var(--dd-surface);
 	padding: $uni-spacing-lg $uni-spacing-xl;
 	padding-bottom: calc(#{$uni-spacing-lg} + env(safe-area-inset-bottom));
 	box-shadow: 0 -4rpx 20rpx rgba(0, 0, 0, 0.05);
@@ -732,32 +732,38 @@ onShow(() => {
 
 		.label {
 			font-size: $uni-font-size-sm;
-			color: $uni-text-color-placeholder;
+			color: var(--dd-text-muted);
 			margin-bottom: $uni-spacing-sm;
 		}
 
 		.price {
 			font-size: 40rpx;
 			font-weight: bold;
-			color: $uni-color-primary;
+			color: var(--dd-orange-700);
 			font-family: 'DIN Alternate', sans-serif;
 		}
 	}
 
 	.purchase-btn {
 		padding: $uni-spacing-lg $uni-spacing-xl;
-		background: $uni-color-primary-gradient;
-		color: $uni-text-color-inverse;
+		background: var(--dd-action-primary);
+		color: var(--dd-surface);
 		border-radius: $uni-radius-btn;
 		font-size: $uni-font-size-lg;
 		font-weight: bold;
 		border: none;
-		box-shadow: $uni-shadow-glow;
+		box-shadow: var(--dd-shadow-card);
 		transition: all 0.2s ease;
 
 		&:active {
 			transform: scale(0.98);
 			opacity: 0.9;
+		}
+
+		&[disabled] {
+			background: var(--dd-line-soft);
+			color: var(--dd-text-muted);
+			box-shadow: none;
 		}
 
 		&::after {

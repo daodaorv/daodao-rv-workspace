@@ -11,4 +11,25 @@
 <script setup lang="ts">
 import { VEHICLE_TYPE_OPTIONS } from '@/shared/vehicle-types'
 </script>
-<style scoped>.type-library{padding:24px}.type-library p{color:#667085;margin:16px 0}</style>
+<style scoped>
+.type-library {
+  min-width: 0;
+  padding: 24px;
+  background: var(--dd-bg);
+  color: var(--dd-ink);
+}
+
+.type-library h2 { font-size: var(--dd-pc-title); }
+.type-library p { margin: 16px 0; color: var(--dd-text-secondary); }
+
+.type-library :deep(.el-table) {
+  --el-table-border-color: var(--dd-line);
+  --el-table-header-bg-color: var(--dd-line-soft);
+  --el-table-header-text-color: var(--dd-text-secondary);
+  --el-table-text-color: var(--dd-ink);
+  border: 1px solid var(--dd-line);
+  border-radius: var(--dd-radius);
+}
+
+.type-library :deep(.el-table th) { font-size: var(--dd-pc-support); }
+</style>

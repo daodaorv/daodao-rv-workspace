@@ -164,7 +164,7 @@ onReachBottom(() => {
 <style scoped lang="scss">
 .page {
   min-height: 100vh;
-  background: #f5f7fb;
+  background: $uni-bg-color;
   padding: 24rpx;
 }
 
@@ -181,26 +181,28 @@ onReachBottom(() => {
 .status-tab {
   padding: 14rpx 28rpx;
   border-radius: 999rpx;
-  background: #ffffff;
-  color: #4e5969;
+  background: $uni-bg-color-card;
+  border: 1px solid $uni-border-color;
+  color: $uni-color-secondary;
   font-size: 26rpx;
   white-space: nowrap;
 }
 
 .status-tab.active {
-  background: #ff9f29;
-  color: #ffffff;
+  border-color: $uni-color-primary;
+  background: $dd-orange-100;
+  color: $uni-text-color;
 }
 
 .state-card {
   margin-top: 80rpx;
   padding: 32rpx;
   text-align: center;
-  color: #4e5969;
+  color: $uni-text-color-secondary;
 }
 
 .state-card.error {
-  color: #d03050;
+  color: $uni-color-error;
 }
 
 .list {
@@ -211,9 +213,10 @@ onReachBottom(() => {
 
 .card {
   overflow: hidden;
-  border-radius: 24rpx;
-  background: #ffffff;
-  box-shadow: 0 12rpx 36rpx rgba(15, 23, 42, 0.08);
+  border: 1px solid $uni-border-color;
+  border-radius: $uni-radius-lg;
+  background: $uni-bg-color-card;
+  box-shadow: $uni-shadow-card;
 }
 
 .cover {
@@ -249,7 +252,7 @@ onReachBottom(() => {
   margin-top: 18rpx;
   flex-wrap: wrap;
   justify-content: flex-start;
-  color: #4e5969;
+  color: $uni-text-color-secondary;
   font-size: 24rpx;
 }
 
@@ -261,7 +264,7 @@ onReachBottom(() => {
   flex: 1;
   font-size: 32rpx;
   font-weight: 600;
-  color: #1d2129;
+  color: $uni-text-color;
 }
 
 .hot-tag,
@@ -289,7 +292,7 @@ onReachBottom(() => {
 
 .sub-price,
 .available {
-  color: #4e5969;
+  color: $uni-text-color-secondary;
   font-size: 24rpx;
 }
 
@@ -300,7 +303,7 @@ onReachBottom(() => {
 .more-btn {
   margin-top: 8rpx;
   border-radius: 999rpx;
-  background: #ffffff;
-  color: #1d2129;
+  background: $uni-bg-color-card;
+  color: $uni-color-secondary;
 }
 </style>

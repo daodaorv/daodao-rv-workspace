@@ -4,12 +4,15 @@
     <view v-if="configured !== false" class="reset-box">
       <text class="reset-title">忘记支付密码？短信重置</text>
       <u-input v-model="resetForm.phone" placeholder="手机号" type="number" />
-      <view class="code-row"><u-input v-model="resetForm.code" placeholder="验证码" type="number" /><button size="mini" :disabled="resetSending" @tap="sendResetCode">获取验证码</button></view>
+      <view class="code-row">
+        <view class="code-input"><u-input v-model="resetForm.code" placeholder="验证码" type="number" /></view>
+        <button class="code-btn" size="mini" :disabled="resetSending" @tap="sendResetCode">获取验证码</button>
+      </view>
       <u-input v-model="resetForm.newPassword" placeholder="新的6位数字密码" type="password" maxlength="6" />
       <button class="reset-btn" :loading="resetting" @tap="handleReset">短信重置支付密码</button>
     </view>
     <view class="form-box">
-      <u-form ref="formRef" :model="formData" :rules="rules">
+      <u-form ref="formRef" :model="formData" :rules="rules" label-position="top">
         <u-form-item v-if="configured !== false" label="当前密码" prop="oldPassword" :required="configured === true">
           <u-input v-model="formData.oldPassword" type="password" placeholder="请输入当前支付密码" />
         </u-form-item>
@@ -106,49 +109,82 @@ const handleReset = async () => {
 
 <style scoped lang="scss">
 .password-page {
+  box-sizing: border-box;
   min-height: 100vh;
-  background-color: $uni-bg-color;
-  padding: $uni-spacing-xl;
+  background: $dd-bg;
+  color: $dd-ink;
+  padding: $uni-spacing-md;
 }
 
 .tips {
-  background-color: rgba($uni-color-success, 0.1);
-  color: $uni-color-success;
-  padding: $uni-spacing-lg $uni-spacing-xl;
-  border-radius: $uni-radius-md;
-  font-size: $uni-font-size-sm;
-  line-height: 1.6;
+  background: $dd-teal-100;
+  color: $dd-teal-700;
+  padding: $uni-spacing-md;
+  border-radius: $dd-radius;
+  font-size: $dd-mini-support;
+  line-height: $dd-leading-body;
 }
 
+.reset-box,
 .form-box {
-  margin-top: $uni-spacing-xl;
-  background-color: $uni-bg-color-card;
-  border-radius: $uni-radius-lg;
-  padding: $uni-spacing-xl;
-  box-shadow: $uni-shadow-card;
+  margin-top: $uni-spacing-md;
+  background: $dd-surface;
+  border: 1px solid $dd-line;
+  border-radius: $dd-radius-lg;
+  padding: $uni-spacing-md;
+}
+
+.reset-box {
+  display: flex;
+  flex-direction: column;
+  gap: $uni-spacing-sm;
+}
+
+.reset-title {
+  font-size: $dd-mini-body;
+  font-weight: 600;
+}
+
+.code-row {
+  display: flex;
+  align-items: center;
+  gap: $uni-spacing-sm;
+}
+
+.code-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.code-btn,
+.reset-btn {
+  margin: 0;
+  border: 1px solid $dd-teal-700;
+  border-radius: $dd-radius;
+  background: $dd-surface;
+  color: $dd-teal-700;
 }
 
 .btn-box {
-  margin: 60rpx $uni-spacing-xl;
+  margin: $uni-spacing-lg 0;
 }
 
 .submit-btn {
-  background: $uni-color-primary-gradient;
-  color: $uni-text-color-inverse;
-  font-size: $uni-font-size-lg;
-  border-radius: $uni-radius-btn;
-  height: 88rpx;
-  line-height: 88rpx;
-  box-shadow: $uni-shadow-glow;
-  transition: all 0.2s ease;
+  background: $dd-orange-600;
+  color: $dd-surface;
+  font-size: $dd-mini-button;
+  border-radius: $dd-radius;
+  min-height: 88rpx;
+}
 
-  &:active {
-    transform: scale(0.98);
-    opacity: 0.9;
-  }
+.reset-btn {
+  min-height: 88rpx;
+  font-size: $dd-mini-button;
+}
 
-  &::after {
-    border: none;
-  }
+.code-btn::after,
+.reset-btn::after,
+.submit-btn::after {
+  border: 0;
 }
 </style>

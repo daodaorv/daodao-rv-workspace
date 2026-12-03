@@ -5,7 +5,7 @@
         <h2>车辆价格策略</h2>
         <p>按门店城市、取车日期和车辆计算日租挂牌价。节假日数据仅供参考，调整系数须人工保存。</p>
       </div>
-      <el-button @click="$router.push('/brand-models')">维护品牌型号基础价 B</el-button>
+      <el-button type="primary" plain @click="$router.push('/brand-models')">维护品牌型号基础价 B</el-button>
     </header>
 
     <section class="publication-panel">
@@ -14,7 +14,7 @@
         <p>启用的策略保存后即参与日租报价；缺少必要规则的日期无法报价或下单。可在此预览未来 18 个月的缺口。</p>
         <p v-if="publicationCoverage">覆盖 {{ publicationCoverage.totalVehicles }} 辆车、{{ publicationCoverage.totalDays }} 个车日；缺口 {{ publicationCoverage.missingCount }} 项</p>
       </div>
-      <div class="publication-actions"><el-button :loading="publicationChecking" @click="checkPublicationCoverage">检查未来 18 个月覆盖</el-button></div>
+      <div class="publication-actions"><el-button type="primary" plain :loading="publicationChecking" @click="checkPublicationCoverage">检查未来 18 个月覆盖</el-button></div>
       <el-alert v-if="publicationCoverage && !publicationCoverage.covered" type="warning" :closable="false" :title="`仍有 ${publicationCoverage.missingCount} 项缺口；对应日期无法报价或下单`" />
       <el-table v-if="publicationCoverage?.missing?.length" :data="publicationCoverage.missing" max-height="240" class="publication-gaps"><el-table-column prop="vehicleCode" label="车辆编号／车牌" min-width="150" /><el-table-column prop="vehicleName" label="车辆名称" min-width="190" /><el-table-column prop="date" label="日期" width="130" /><el-table-column prop="reason" label="缺口原因" min-width="220" /></el-table>
     </section>
@@ -30,8 +30,8 @@
           <el-select v-model="holidayYear" class="year-select" @change="loadHolidays" aria-label="节假日年份">
             <el-option v-for="year in yearOptions" :key="year" :label="`${year} 年`" :value="year" />
           </el-select>
-          <el-button :loading="holidayLoading" @click="loadHolidays">查看节假日</el-button>
-          <el-button :loading="holidaySyncing" @click="syncHolidays">从聚美手动同步</el-button>
+          <el-button type="primary" plain :loading="holidayLoading" @click="loadHolidays">查看节假日</el-button>
+          <el-button type="primary" plain :loading="holidaySyncing" @click="syncHolidays">从聚美手动同步</el-button>
           <span class="holiday-status">{{ holidayStatus }}</span>
         </div>
         <el-table :data="holidayRanges" max-height="300" empty-text="该年份尚无已同步的节假日与补班数据">
@@ -84,11 +84,11 @@
         <el-table v-if="preview" :data="preview.days" row-key="date" class="preview-table">
           <el-table-column prop="date" label="日期" width="130" />
           <el-table-column label="分支" width="105"><template #default="{ row }">{{ row.branch === 'replacement' ? '特殊替换' : '普通公式' }}</template></el-table-column>
-          <el-table-column label="B / R"><template #default="{ row }">¥{{ ((row.branch === 'replacement' ? row.replacementCents : row.basePriceCents) || 0) / 100 }}</template></el-table-column>
+          <el-table-column label="B / R" align="right"><template #default="{ row }">¥{{ ((row.branch === 'replacement' ? row.replacementCents : row.basePriceCents) || 0) / 100 }}</template></el-table-column>
           <el-table-column label="C × T"><template #default="{ row }">{{ row.branch === 'replacement' ? '不参与' : `${(row.cityFactorBasisPoints || 0) / 10000} × ${(row.timeFactorBasisPoints || 0) / 10000}` }}</template></el-table-column>
-          <el-table-column label="A"><template #default="{ row }">{{ row.branch === 'replacement' ? '不参与' : `¥${(row.cityAdjustmentCents || 0) / 100}` }}</template></el-table-column>
-          <el-table-column label="V"><template #default="{ row }">¥{{ row.vehicleAdjustmentCents / 100 }}</template></el-table-column>
-          <el-table-column label="挂牌价"><template #default="{ row }"><strong>¥{{ row.finalDailyPriceCents / 100 }}</strong></template></el-table-column>
+          <el-table-column label="A" align="right"><template #default="{ row }">{{ row.branch === 'replacement' ? '不参与' : `¥${(row.cityAdjustmentCents || 0) / 100}` }}</template></el-table-column>
+          <el-table-column label="V" align="right"><template #default="{ row }">¥{{ row.vehicleAdjustmentCents / 100 }}</template></el-table-column>
+          <el-table-column label="挂牌价" align="right"><template #default="{ row }"><strong>¥{{ row.finalDailyPriceCents / 100 }}</strong></template></el-table-column>
         </el-table>
       </el-tab-pane>
     </el-tabs>
@@ -487,7 +487,29 @@ onMounted(() => { void loadOptions(); void loadRuleList(); void loadHolidays(); 
 </script>
 
 <style scoped>
-.pricing-page{padding:24px;max-width:1500px;margin:0 auto}.page-heading,.section-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:16px}.page-heading{margin-bottom:20px}.page-heading h2,.section-heading h3{margin:0 0 7px}.page-heading p,.section-heading p,.muted{margin:0;color:#667085}.page-error{margin-bottom:16px}.section-heading{margin:8px 0 16px}.holiday-toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:18px 0}.year-select{width:145px}.holiday-status{color:#667085;font-size:13px}.marker-heading,.rule-heading{margin-top:26px}.rule-pagination{justify-content:flex-end;margin-top:14px}.preview-form,.two-columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 16px}.preview-form{grid-template-columns:repeat(4,minmax(0,1fr));align-items:end;margin:20px 0}.preview-form .el-button{margin-bottom:18px}.rule-form .el-select,.preview-form .el-select,.rule-form .el-date-editor,.preview-form .el-date-editor{width:100%}.missing-dates{color:#b54708;line-height:1.7;overflow-wrap:anywhere}.preview-table{margin-top:16px}@media(max-width:900px){.preview-form{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:600px){.pricing-page{padding:12px}.page-heading,.section-heading{flex-direction:column}.preview-form,.two-columns{grid-template-columns:1fr}}
-.publication-panel{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;padding:18px;margin-bottom:20px;border:1px solid #d9e2ec;border-radius:12px;background:#f8fafc}.publication-panel h3{margin:0 0 8px}.publication-panel p{margin:4px 0;color:#475467}.publication-actions{display:flex;gap:10px;flex-wrap:wrap}.publication-panel .el-alert,.publication-gaps{width:100%}@media(max-width:600px){.publication-actions{width:100%}}
-.batch-actions{display:flex;align-items:center;justify-content:flex-end;gap:12px;flex-wrap:wrap;margin-top:14px;color:#475467;font-size:13px}.rule-form .muted{margin:0 0 16px;line-height:1.5}
+.pricing-page{padding:24px;max-width:1500px;margin:0 auto}.page-heading,.section-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:16px}.page-heading{margin-bottom:20px}.page-heading h2,.section-heading h3{margin:0 0 7px}.page-heading p,.section-heading p,.muted{margin:0;color:var(--dd-text-secondary)}.page-error{margin-bottom:16px}.section-heading{margin:8px 0 16px}.holiday-toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:18px 0}.year-select{width:145px}.holiday-status{color:var(--dd-text-secondary);font-size:13px}.marker-heading,.rule-heading{margin-top:26px}.rule-pagination{justify-content:flex-end;margin-top:14px}.preview-form,.two-columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 16px}.preview-form{grid-template-columns:repeat(4,minmax(0,1fr));align-items:end;margin:20px 0}.preview-form .el-button{margin-bottom:18px}.rule-form .el-select,.preview-form .el-select,.rule-form .el-date-editor,.preview-form .el-date-editor{width:100%}.missing-dates{color:var(--dd-warning);line-height:1.7;overflow-wrap:anywhere}.preview-table{margin-top:16px}@media(max-width:900px){.preview-form{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:600px){.pricing-page{padding:12px}.page-heading,.section-heading{flex-direction:column}.preview-form,.two-columns{grid-template-columns:1fr}}
+.publication-panel{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;padding:18px;margin-bottom:20px;border:1px solid var(--dd-line);border-radius:var(--dd-radius);background:var(--dd-surface)}.publication-panel h3{margin:0 0 8px}.publication-panel p{margin:4px 0;color:var(--dd-text-secondary)}.publication-actions{display:flex;gap:10px;flex-wrap:wrap}.publication-panel .el-alert,.publication-gaps{width:100%}@media(max-width:600px){.publication-actions{width:100%}}
+.batch-actions{display:flex;align-items:center;justify-content:flex-end;gap:12px;flex-wrap:wrap;margin-top:14px;color:var(--dd-text-secondary);font-size:13px}.rule-form .muted{margin:0 0 16px;line-height:1.5}
+
+.page-heading h2 { font-size: var(--dd-pc-title); }
+
+.publication-panel h3,
+.section-heading h3 { font-size: var(--dd-pc-section); }
+
+.holiday-toolbar .el-button { margin-left: 0; }
+
+.pricing-page :deep(.el-tabs--border-card) {
+  --el-border-color: var(--dd-line);
+  border-radius: var(--dd-radius);
+  background: var(--dd-surface);
+}
+.pricing-page :deep(.el-tabs--border-card > .el-tabs__header) { background: var(--dd-line-soft); }
+.pricing-page :deep(.el-tabs__item.is-active),
+.pricing-page :deep(.el-tabs__item:hover) { color: var(--dd-nav); }
+.pricing-page :deep(.el-table) {
+  --el-table-header-bg-color: var(--dd-line-soft);
+  --el-table-header-text-color: var(--dd-text-secondary);
+  --el-table-text-color: var(--dd-ink);
+}
+.pricing-page :deep(.el-table th) { font-size: var(--dd-pc-support); }
 </style>

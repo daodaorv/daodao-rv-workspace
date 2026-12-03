@@ -1,8 +1,8 @@
 <template>
-  <view class="screen">
+  <view class="screen direction-b-screen">
     <ValueFeeEditor v-if="editor" :key="editor.row?.id || 'new'" :initial="editor.row" :store-id="storeId" @close="editor = null" @saved="saved" @denied="denied" />
     <template v-else>
-      <button v-if="canCreate" size="mini" :disabled="acting" @tap="editor = { row: null }">新增费用</button>
+      <button class="action action-secondary" v-if="canCreate" size="mini" :disabled="acting" @tap="editor = { row: null }">新增费用</button>
       <form class="card" @submit="search">
         <input v-model="keyword" placeholder="费用名称或编码" confirm-type="search" @confirm="search" />
         <picker :range="lines" range-key="label" :value="line" @change="line = Number($event.detail.value)">
@@ -11,7 +11,7 @@
         <picker :range="statuses" range-key="label" :value="status" @change="status = Number($event.detail.value)">
           <view>费用状态：{{ statuses[status].label }}</view>
         </picker>
-        <button size="mini" form-type="submit">查询费用</button>
+        <button class="action action-primary" form-type="submit">查询费用</button>
       </form>
       <view v-for="item in items" :key="item.id" class="card">
         <view>{{ item.name }} · {{ statusLabels[item.status] || '状态待核查' }}</view>
@@ -21,17 +21,17 @@
         <view v-if="item.pricingUnit === 'per_day'">{{ dailyLimit(item) }}</view>
         <view>适用范围：{{ scopeLabel(item) }}</view>
         <view v-if="item.description">{{ item.description }}</view>
-        <button v-if="can(item, 'update')" size="mini" :disabled="acting" @tap="edit(item)">编辑</button>
-        <button v-if="item.status === 'active' && can(item, 'disable')" size="mini" :disabled="acting" @tap="change(item, 'disable')">停用</button>
-        <button v-if="item.status === 'inactive' && can(item, 'update')" size="mini" :disabled="acting" @tap="change(item, 'enable')">启用</button>
-        <button v-if="can(item, 'delete')" size="mini" :disabled="acting" @tap="change(item, 'delete')">删除</button>
+        <button class="action action-secondary" v-if="can(item, 'update')" size="mini" :disabled="acting" @tap="edit(item)">编辑</button>
+        <button class="action action-secondary" v-if="item.status === 'active' && can(item, 'disable')" size="mini" :disabled="acting" @tap="change(item, 'disable')">停用</button>
+        <button class="action action-secondary" v-if="item.status === 'inactive' && can(item, 'update')" size="mini" :disabled="acting" @tap="change(item, 'enable')">启用</button>
+        <button class="action action-secondary" v-if="can(item, 'delete')" size="mini" :disabled="acting" @tap="change(item, 'delete')">删除</button>
       </view>
       <view v-if="actionError" class="error">{{ actionError }}</view>
       <view v-if="error" class="error">{{ error }}</view>
-      <button v-if="error" size="mini" @tap="load(failedPage)">重试</button>
+      <button class="action action-secondary" v-if="error" size="mini" @tap="load(failedPage)">重试</button>
       <view v-else-if="loading">正在查询费用</view>
       <view v-else-if="!items.length">暂无符合条件的费用</view>
-      <button v-else-if="page < pages" size="mini" @tap="load(page + 1)">加载更多费用</button>
+      <button class="action action-secondary" v-else-if="page < pages" size="mini" @tap="load(page + 1)">加载更多费用</button>
     </template>
   </view>
 </template>
@@ -161,6 +161,23 @@ onShow(() => load(1))
 </script>
 
 <style scoped>
-.card { margin-bottom: 20rpx; padding: 24rpx; background: #fff; border-radius: 12rpx; }
-input, picker { padding: 12rpx 0; }
+.direction-b-screen .card > input,
+.direction-b-screen .card > picker,
+.direction-b-screen .card > label input {
+  box-sizing: border-box;
+  min-height: 88rpx;
+  padding: 16rpx 0;
+  margin-bottom: 12rpx;
+  border-bottom: 1px solid var(--dd-line);
+}
+
+.direction-b-screen .card > .action-primary {
+  margin-top: 16rpx;
+}
+
+.direction-b-screen .action-secondary {
+  display: inline-flex;
+  margin: 8rpx 12rpx 8rpx 0;
+  font-size: var(--dd-mobile-support);
+}
 </style>

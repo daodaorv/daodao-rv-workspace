@@ -11,11 +11,11 @@
         <text class="full-address">{{ formatAddress(item) }}</text>
         <view class="card-actions">
           <view class="action" @tap="handleEdit(item)">
-            <u-icon name="edit-pen" size="18" color="#666" />
+            <u-icon name="edit-pen" size="18" color="var(--dd-text-secondary)" />
             <text>编辑</text>
           </view>
           <view class="action delete" @tap="handleDelete(item)">
-            <u-icon name="trash" size="18" color="#F56C6C" />
+            <u-icon name="trash" size="18" color="var(--dd-danger)" />
             <text>删除</text>
           </view>
         </view>
@@ -144,7 +144,7 @@ const formatAddress = (address: Address) => {
 <style scoped lang="scss">
 .address-page {
   min-height: 100vh;
-  background-color: $uni-bg-color;
+  background-color: var(--dd-bg);
   padding-bottom: 120rpx;
 }
 
@@ -156,10 +156,10 @@ const formatAddress = (address: Address) => {
 }
 
 .address-card {
-  background-color: $uni-bg-color-card;
+  background-color: var(--dd-surface);
   border-radius: $uni-radius-lg;
   padding: $uni-spacing-xl;
-  box-shadow: $uni-shadow-card;
+  box-shadow: var(--dd-shadow-card);
   display: flex;
   flex-direction: column;
   gap: $uni-spacing-md;
@@ -179,33 +179,33 @@ const formatAddress = (address: Address) => {
 .name {
   font-size: $uni-font-size-lg;
   font-weight: 600;
-  color: $uni-text-color;
+  color: var(--dd-ink);
 }
 
 .tag {
   font-size: 20rpx;
-  color: $uni-color-primary;
-  background-color: rgba($uni-color-primary, 0.12);
+  color: var(--dd-orange-700);
+  background-color: var(--dd-orange-100);
   padding: 4rpx $uni-spacing-md;
   border-radius: $uni-radius-md;
 }
 
 .default-tag {
   font-size: 20rpx;
-  color: $uni-text-color-inverse;
-  background-color: $uni-color-primary;
+  color: var(--dd-nav);
+  background-color: var(--dd-teal-50);
   padding: 4rpx $uni-spacing-md;
   border-radius: $uni-radius-md;
 }
 
 .phone {
   font-size: $uni-font-size-base;
-  color: $uni-text-color-secondary;
+  color: var(--dd-text-secondary);
 }
 
 .full-address {
   font-size: $uni-font-size-sm;
-  color: $uni-text-color-placeholder;
+  color: var(--dd-text-muted);
   line-height: 1.5;
 }
 
@@ -220,7 +220,7 @@ const formatAddress = (address: Address) => {
   align-items: center;
   gap: $uni-spacing-sm;
   font-size: $uni-font-size-sm;
-  color: $uni-text-color-secondary;
+  color: var(--dd-text-secondary);
   transition: all 0.2s ease;
 
   &:active {
@@ -228,7 +228,7 @@ const formatAddress = (address: Address) => {
   }
 
   &.delete {
-    color: $uni-color-error;
+    color: var(--dd-danger);
   }
 }
 
@@ -248,7 +248,18 @@ const formatAddress = (address: Address) => {
 
 .empty-text {
   font-size: $uni-font-size-base;
-  color: $uni-text-color-placeholder;
+  color: var(--dd-text-muted);
+}
+
+.retry-btn {
+  color: var(--dd-nav);
+  background: var(--dd-surface);
+  border: 1px solid var(--dd-nav);
+  border-radius: var(--dd-radius);
+
+  &::after {
+    border: none;
+  }
 }
 
 .footer-btn {
@@ -258,18 +269,18 @@ const formatAddress = (address: Address) => {
   right: 0;
   padding: $uni-spacing-xl $uni-spacing-xl;
   padding-bottom: calc(#{$uni-spacing-xl} + env(safe-area-inset-bottom));
-  background-color: $uni-bg-color-card;
+  background-color: var(--dd-surface);
   box-shadow: 0 -2rpx 10rpx rgba(0, 0, 0, 0.05);
 }
 
 .add-btn {
-  background: $uni-color-primary-gradient;
-  color: $uni-text-color-inverse;
+  background: var(--dd-action-primary);
+  color: var(--dd-surface);
   font-size: $uni-font-size-lg;
   border-radius: $uni-radius-btn;
   height: 88rpx;
   line-height: 88rpx;
-  box-shadow: $uni-shadow-glow;
+  box-shadow: var(--dd-shadow-card);
   transition: all 0.2s ease;
 
   &:active {

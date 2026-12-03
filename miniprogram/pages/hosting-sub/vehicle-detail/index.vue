@@ -168,6 +168,7 @@ onLoad(async (options: any) => {
 .info-section {
   background: $uni-bg-color-card;
   padding: $uni-spacing-xl;
+  border: 1rpx solid $uni-border-color;
   box-shadow: $uni-shadow-card;
 }
 
@@ -203,6 +204,7 @@ onLoad(async (options: any) => {
   background: $uni-bg-color-card;
   margin-top: $uni-spacing-xl;
   padding: $uni-spacing-xl;
+  border: 1rpx solid $uni-border-color;
   box-shadow: $uni-shadow-card;
 }
 
@@ -230,6 +232,7 @@ onLoad(async (options: any) => {
   background: $uni-bg-color-card;
   margin-top: $uni-spacing-xl;
   padding: $uni-spacing-xl;
+  border: 1rpx solid $uni-border-color;
   box-shadow: $uni-shadow-card;
 }
 

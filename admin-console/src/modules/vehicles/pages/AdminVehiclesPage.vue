@@ -1,38 +1,39 @@
 <template>
-  <div class="page">
-    <section class="toolbar">
+  <div class="page" :class="{ 'calendar-page': calendarOnly }">
+    <section class="toolbar" :class="{ 'toolbar--library': !calendarOnly }">
       <div class="toolbar__context">
+        <h2 v-if="calendarOnly">车辆使用日历</h2>
         <p class="muted">{{ calendarOnly ? '按门店和日期查看车辆占用、维修与锁定情况。' : '统一管理平台车辆台账、状态和调度。' }}</p>
       </div>
-      <div class="toolbar__actions">
-        <template>
-          <el-select v-if="!calendarOnly" v-model="libraryStoreFilter" clearable filterable placeholder="全部门店" @change="loadVehicles"><el-option v-for="item in stores" :key="item.id" :value="item.id" :label="item.name" /></el-select>
-          <el-select v-if="!calendarOnly" v-model="businessFormFilter" clearable placeholder="全部业务形态" @change="loadVehicles"><el-option v-for="item in businessForms" :key="item.value" :value="item.value" :label="item.label" /></el-select>
-          <el-input v-if="!calendarOnly" v-model="keyword" clearable placeholder="车辆 / 品牌 / 型号 / 车牌" @keyup.enter="loadVehicles" />
-          <el-select v-if="!calendarOnly" v-model="statusFilter" placeholder="状态" @change="loadVehicles">
-            <el-option label="全部状态" value="all" />
-            <el-option label="可租" value="available" />
-            <el-option label="维修" value="maintenance" />
-            <el-option label="清洁" value="cleaning" />
-            <el-option label="使用中" value="in_use" /><el-option label="锁定" value="locked" /><el-option label="退役" value="retired" />
-            <el-option label="下线" value="offline" />
+      <div v-if="calendarOnly" class="toolbar__actions">
+        <el-button type="primary" plain @click="loadVehicles">刷新</el-button>
+      </div>
+      <div v-else class="toolbar__actions">
+        <el-select v-model="libraryStoreFilter" clearable filterable placeholder="全部门店" @change="loadVehicles"><el-option v-for="item in stores" :key="item.id" :value="item.id" :label="item.name" /></el-select>
+        <el-select v-model="businessFormFilter" clearable placeholder="全部业务形态" @change="loadVehicles"><el-option v-for="item in businessForms" :key="item.value" :value="item.value" :label="item.label" /></el-select>
+        <el-input v-model="keyword" clearable placeholder="车辆 / 品牌 / 型号 / 车牌" @keyup.enter="loadVehicles" />
+        <el-select v-model="statusFilter" placeholder="状态" @change="loadVehicles">
+          <el-option label="全部状态" value="all" />
+          <el-option label="可租" value="available" />
+          <el-option label="维修" value="maintenance" />
+          <el-option label="清洁" value="cleaning" />
+          <el-option label="使用中" value="in_use" /><el-option label="锁定" value="locked" /><el-option label="退役" value="retired" />
+          <el-option label="下线" value="offline" />
+        </el-select>
+        <template v-if="rentalCommissionEnabled">
+          <el-select v-model="sourceFilter" clearable placeholder="全部来源" @change="loadVehicles">
+            <el-option label="自营" value="self_operated" /><el-option label="托管" value="hosting" /><el-option label="合作供车" value="partner" />
           </el-select>
-          <template v-if="!calendarOnly && rentalCommissionEnabled">
-            <el-select v-model="sourceFilter" clearable placeholder="全部来源" @change="loadVehicles">
-              <el-option label="自营" value="self_operated" /><el-option label="托管" value="hosting" /><el-option label="合作供车" value="partner" />
-            </el-select>
-            <el-select v-model="partnerFilter" filterable clearable placeholder="全部合作方" @change="loadVehicles">
-              <el-option v-for="owner in sourceOwners.filter(item => item.type === 'partner')" :key="owner.id" :value="owner.id" :label="owner.label" />
-            </el-select>
-            <el-select v-model="modeFilter" clearable placeholder="全部合作方式" @change="loadVehicles">
-              <el-option label="分润点" value="points" /><el-option label="底价" value="floor" />
-            </el-select>
-            <router-link to="/vehicle-calendar">上架与档期</router-link>
-          </template>
-          <el-button type="primary" @click="loadVehicles">刷新</el-button>
-          <el-button v-if="!calendarOnly" type="primary" @click="() => openVehicleCreate()">录入车辆</el-button>
+          <el-select v-model="partnerFilter" filterable clearable placeholder="全部合作方" @change="loadVehicles">
+            <el-option v-for="owner in sourceOwners.filter(item => item.type === 'partner')" :key="owner.id" :value="owner.id" :label="owner.label" />
+          </el-select>
+          <el-select v-model="modeFilter" clearable placeholder="全部合作方式" @change="loadVehicles">
+            <el-option label="分润点" value="points" /><el-option label="底价" value="floor" />
+          </el-select>
+          <router-link to="/vehicle-calendar">上架与档期</router-link>
         </template>
-
+        <el-button @click="loadVehicles">刷新</el-button>
+        <el-button type="primary" @click="openVehicleCreate()">录入车辆</el-button>
       </div>
     </section>
 
@@ -41,7 +42,7 @@
     <section v-if="calendarOnly" class="inventory-panel inventory-panel--calendar-only">
       <div class="inventory-panel__header">
         <div>
-          <h3>车辆库存日历</h3>
+          <h3>车辆使用日历</h3>
           <p class="muted">按门店和日期汇总订单占用、维修预留、运营锁定与可出租天数。</p>
         </div>
         <div class="inventory-panel__filters">
@@ -294,9 +295,8 @@
       <div class="vehicle-library-panel__header">
         <div>
           <h3>车辆库</h3>
-        <p class="muted">车辆实体、车牌、门店归属、资源状态、锁定与车联网就绪度。</p>
+          <p class="muted">车辆实体、车牌、门店归属、资源状态、锁定与车联网就绪度。</p>
         </div>
-        <el-button type="primary" @click="openVehicleCreate()">录入车辆</el-button>
       </div>
       <VehicleLibraryTable
         :vehicles="vehicles"
@@ -310,10 +310,9 @@
       />
     </section>
 
-    <FullPagePanel v-model="detailVisible" title="车辆详情">
-      <div v-if="selectedVehicle" class="drawer-stack">
-        <VehicleCostPanel :key="selectedVehicle.id" :vehicle-id="selectedVehicle.id" />
-        <section>
+    <FullPagePanel v-model="detailVisible" title="车辆详情" class="vehicle-library-dialog">
+      <div v-if="selectedVehicle" class="drawer-stack vehicle-detail-stack">
+        <section class="vehicle-detail-wide">
           <h3>{{ selectedVehicle.name }}</h3>
           <p class="muted">{{ selectedVehicle.licensePlate || '-' }}</p>
           <p class="muted">{{ selectedVehicle.store.cityName }} / {{ selectedVehicle.store.name }}</p>
@@ -333,7 +332,7 @@
             </template>
           </el-alert>
         </section>
-        <section class="vehicle-profile-alerts">
+        <section class="vehicle-profile-alerts" :class="{ 'vehicle-detail-wide': selectedVehicle.summary.riskAlerts.length === 0 }">
           <h4>车联网准备度</h4>
           <el-alert
             :type="selectedVehicle.summary.telematicsReadiness.ready ? 'success' : 'warning'"
@@ -395,31 +394,6 @@
             </template>
           </el-calendar>
         </section>
-        <section v-if="lockEditingEnabled" class="lock-editor-panel">
-          <div class="lock-editor-panel__header">
-            <h4>批量设置不可售</h4>
-            <span class="muted">已选 {{ selectedLockDateLabels.length }} 天</span>
-          </div>
-          <div class="form-grid single">
-            <label>锁定类型
-              <el-select v-model="manualLockForm.lockType">
-                <el-option label="手动不可售" value="manual_unavailable" />
-                <el-option label="维修预留" value="maintenance" />
-                <el-option label="运营预留" value="reserved" />
-              </el-select>
-            </label>
-            <label>原因<el-input v-model="manualLockForm.reason" placeholder="例如：节前整备、保养检修、活动预留" /></label>
-          </div>
-          <div v-if="selectedLockDateLabels.length" class="tag-list">
-            <el-tag v-for="date in selectedLockDateLabels" :key="date" closable @close="togglePendingLockDate(date)">
-              {{ date }}
-            </el-tag>
-          </div>
-          <div class="drawer-actions">
-            <el-button @click="pendingLockDates = []">清空日期</el-button>
-            <el-button type="primary" :loading="activeVehicleId === selectedVehicle?.id" @click="handleCalendarLockSubmit">保存不可售</el-button>
-          </div>
-        </section>
         <section>
           <h4>{{ selectedLockDate ? `${selectedLockDate} 不可售安排` : '不可售明细' }}</h4>
           <el-table :data="selectedLockDateEntries" row-key="id" border empty-text="所选日期暂无锁定">
@@ -444,19 +418,44 @@
             </el-table-column>
           </el-table>
         </section>
-        <section>
+        <section v-if="lockEditingEnabled" class="lock-editor-panel vehicle-detail-wide">
+          <div class="lock-editor-panel__header">
+            <h4>批量设置不可售</h4>
+            <span class="muted">已选 {{ selectedLockDateLabels.length }} 天</span>
+          </div>
+          <div class="form-grid single">
+            <label>锁定类型
+              <el-select v-model="manualLockForm.lockType">
+                <el-option label="手动不可售" value="manual_unavailable" />
+                <el-option label="维修预留" value="maintenance" />
+                <el-option label="运营预留" value="reserved" />
+              </el-select>
+            </label>
+            <label>原因<el-input v-model="manualLockForm.reason" placeholder="例如：节前整备、保养检修、活动预留" /></label>
+          </div>
+          <div v-if="selectedLockDateLabels.length" class="tag-list">
+            <el-tag v-for="date in selectedLockDateLabels" :key="date" closable @close="togglePendingLockDate(date)">
+              {{ date }}
+            </el-tag>
+          </div>
+          <div class="drawer-actions">
+            <el-button @click="pendingLockDates = []">清空日期</el-button>
+            <el-button type="primary" :loading="activeVehicleId === selectedVehicle?.id" @click="handleCalendarLockSubmit">保存不可售</el-button>
+          </div>
+        </section>
+        <section class="vehicle-detail-wide">
           <h4>运营记录</h4>
           <el-table :data="selectedVehicle.operationRecords || []" row-key="id" border empty-text="暂无记录">
             <el-table-column label="类型" prop="recordType" min-width="100" />
             <el-table-column label="标题" prop="title" min-width="160" />
             <el-table-column label="状态" prop="status" min-width="100" />
-            <el-table-column label="费用" min-width="90">
+            <el-table-column label="费用" min-width="90" align="right">
               <template #default="{ row }">¥{{ row.cost }}</template>
             </el-table-column>
             <el-table-column label="时间" prop="occurredAt" min-width="170" />
           </el-table>
         </section>
-        <section>
+        <section class="vehicle-detail-wide">
           <h4>调拨记录</h4>
           <el-table :data="selectedVehicle.transferRecords || []" row-key="id" border empty-text="暂无调拨记录">
             <el-table-column label="原门店" min-width="130">
@@ -470,7 +469,7 @@
             <el-table-column label="调拨时间" prop="transferredAt" min-width="170" />
           </el-table>
         </section>
-        <section class="vehicle-overview">
+        <section class="vehicle-overview vehicle-detail-wide">
           <h4>车辆摘要</h4>
           <div class="vehicle-overview__grid">
             <div>
@@ -482,8 +481,9 @@
               <strong>{{ getVehicleSourceTypeLabel(selectedVehicle.sourceType) }}</strong>
             </div>
             <div>
-              <span class="vehicle-overview__label">品牌型号日租基础价</span>
+              <span class="vehicle-overview__label">品牌型号日租基础价 B</span>
               <strong>¥{{ (selectedVehicle.rentalBasePriceCents / 100).toFixed(2) }}</strong>
+              <span class="vehicle-overview__label">用于价格策略计算，挂牌价以实时报价为准。</span>
             </div>
             <div>
               <span class="vehicle-overview__label">配置</span>
@@ -499,10 +499,11 @@
             </div>
           </div>
         </section>
+        <VehicleCostPanel class="vehicle-detail-wide" :key="selectedVehicle.id" :vehicle-id="selectedVehicle.id" />
       </div>
     </FullPagePanel>
 
-    <FullPagePanel v-model="profileVisible" title="车辆资料">
+    <FullPagePanel v-model="profileVisible" title="车辆资料" class="vehicle-library-dialog">
       <div class="drawer-stack">
         <section class="model-hint">
           <div>
@@ -612,7 +613,7 @@
       </div>
     </FullPagePanel>
 
-    <FullPagePanel v-model="operationsVisible" title="车辆运营处置">
+    <FullPagePanel v-model="operationsVisible" title="车辆运营处置" class="vehicle-library-dialog">
       <div v-if="selectedVehicle" class="drawer-stack">
         <section class="operation-hero">
           <div>
@@ -2491,6 +2492,138 @@ onMounted(() => {
 </script>
 
 <style scoped>
+.calendar-page {
+  min-width: 0;
+  background: var(--dd-bg);
+  color: var(--dd-ink);
+}
+
+.calendar-page .toolbar,
+.inventory-panel--calendar-only {
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--dd-line);
+  border-radius: var(--dd-radius);
+  background: var(--dd-surface);
+}
+
+.calendar-page .toolbar h2 {
+  margin: 0 0 4px;
+  font-size: var(--dd-pc-title);
+}
+
+.inventory-panel--calendar-only h3 {
+  margin: 0 0 4px;
+  font-size: var(--dd-pc-section);
+}
+
+.calendar-page .muted { color: var(--dd-text-secondary); }
+.calendar-page .toolbar .muted,
+.inventory-panel--calendar-only .inventory-panel__header .muted { margin: 0; }
+
+.inventory-panel--calendar-only .inventory-panel__header {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.inventory-panel--calendar-only .inventory-panel__filters {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.inventory-panel--calendar-only .inventory-panel__filters > * { max-width: 100%; }
+.inventory-panel--calendar-only .inventory-panel__filters :deep(.el-range-editor) { width: 280px; }
+
+.inventory-panel--calendar-only .inventory-summary {
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+}
+
+.inventory-panel--calendar-only .inventory-summary > div,
+.inventory-panel--calendar-only .inventory-breakdown__item,
+.inventory-panel--calendar-only .transfer-flow-panel {
+  border-color: var(--dd-line);
+  background: var(--dd-surface);
+}
+
+.inventory-panel--calendar-only .inventory-summary span { color: var(--dd-text-secondary); }
+.inventory-panel--calendar-only .inventory-breakdown__bar { background: var(--dd-line-soft); }
+.inventory-panel--calendar-only .inventory-breakdown__bar span { background: var(--dd-nav); }
+.inventory-panel--calendar-only .holiday-calendar-label { color: var(--dd-warning); }
+
+.calendar-page .inventory-panel--calendar-only :deep(.el-table) {
+  min-width: 0;
+  --el-table-border-color: var(--dd-line);
+  --el-table-header-bg-color: var(--dd-line-soft);
+  --el-table-header-text-color: var(--dd-text-secondary);
+  --el-table-text-color: var(--dd-ink);
+}
+
+.inventory-panel--calendar-only :deep(.el-table th) { font-size: var(--dd-pc-support); }
+.inventory-panel--calendar-only :deep(.el-tag--info) {
+  --el-tag-bg-color: var(--dd-teal-50);
+  --el-tag-border-color: var(--dd-teal-100);
+  --el-tag-text-color: var(--dd-nav);
+}
+
+
+.toolbar--library,
+.vehicle-library-panel {
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--dd-line);
+  border-radius: var(--dd-radius);
+  background: var(--dd-surface);
+}
+
+.toolbar--library {
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+}
+
+.toolbar--library .toolbar__actions { justify-content: flex-start; }
+.toolbar--library .toolbar__actions .el-input { max-width: 100%; }
+.toolbar--library .toolbar__actions .el-button { margin-left: 0; }
+.toolbar--library .muted,
+.vehicle-library-panel__header .muted { margin: 0; color: var(--dd-text-secondary); }
+.vehicle-library-panel__header h3 { margin: 0 0 4px; font-size: var(--dd-pc-section); }
+
+:global(.vehicle-library-dialog.el-dialog) {
+  background: var(--dd-bg);
+  color: var(--dd-ink);
+}
+
+:global(.vehicle-library-dialog .el-dialog__header),
+:global(.vehicle-library-dialog .full-page-panel__body .form-grid),
+:global(.vehicle-library-dialog .full-page-panel__body .drawer-stack > section),
+:global(.vehicle-library-dialog .full-page-panel__body .drawer-actions) {
+  border-color: var(--dd-line);
+}
+
+.vehicle-detail-stack > section { min-width: 0; }
+
+@media (min-width: 1120px) {
+  .vehicle-detail-stack { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .vehicle-detail-wide { grid-column: 1 / -1; }
+}
+
+.vehicle-detail-stack h3 { font-size: var(--dd-pc-title); }
+.vehicle-detail-stack h4 { font-size: var(--dd-pc-section); }
+.vehicle-detail-stack .muted { color: var(--dd-text-secondary); }
+.vehicle-detail-stack > section > h4 { margin-bottom: 12px; }
+.vehicle-detail-stack :deep(.el-table) {
+  --el-table-header-bg-color: var(--dd-line-soft);
+  --el-table-header-text-color: var(--dd-text-secondary);
+  --el-table-text-color: var(--dd-ink);
+}
+.vehicle-detail-stack :deep(.el-table th) { font-size: var(--dd-pc-support); }
+.vehicle-detail-stack .lock-calendar { border-color: var(--dd-line); }
+.vehicle-detail-stack .lock-calendar__cell--locked { background: var(--dd-danger-soft); }
+.vehicle-detail-stack .lock-calendar__cell--active { outline-color: var(--dd-nav); }
+.vehicle-detail-stack .lock-calendar__cell--selected { background: var(--dd-teal-100); }
+.vehicle-detail-stack .lock-calendar__day { color: var(--dd-ink); }
+.vehicle-detail-stack .lock-calendar__count { color: var(--dd-danger); }
+.vehicle-detail-stack .lock-calendar__holiday { color: var(--dd-warning); }
+
+
 .model-editor-page { padding: 24px; background: white; border-radius: 12px; max-width: 1200px; width: 100%; box-sizing: border-box; margin: auto; }
 .model-editor-page .drawer-actions { position: sticky; bottom: 0; background: white; padding: 16px 0; z-index: 2; }
 .structured-field :deep(.el-checkbox) { display: inline-flex; align-items: center; }

@@ -27,7 +27,7 @@
 				>
 					<u-icon
 						:name="star <= rating ? 'star-filled' : 'star'"
-						:color="star <= rating ? '#FF9F29' : '#E0E0E0'"
+						:color="star <= rating ? '#FF8A1F' : '#E0E0E0'"
 						size="40"
 					/>
 				</view>
@@ -105,7 +105,7 @@
 		<view class="reward-section">
 			<view class="reward-card">
 				<view class="reward-icon">
-					<u-icon name="gift-fill" color="#FF9F29" size="32" />
+					<u-icon name="gift-fill" color="#FF8A1F" size="32" />
 				</view>
 				<view class="reward-content">
 					<text class="reward-title">评价奖励</text>
@@ -294,7 +294,7 @@ onMounted(() => {
 .rating-create-page {
 	min-height: 100vh;
 	background: $uni-bg-color;
-	padding-bottom: 120rpx;
+	padding-bottom: calc(144rpx + env(safe-area-inset-bottom));
 	overflow-x: hidden;
 	box-sizing: border-box;
 }
@@ -305,6 +305,7 @@ onMounted(() => {
 	background: $uni-bg-color-card;
 	border-radius: $uni-radius-lg;
 	padding: $uni-spacing-xl;
+	border: 1rpx solid $uni-border-color;
 	box-shadow: $uni-shadow-card;
 
 	.info-row {
@@ -345,6 +346,7 @@ onMounted(() => {
 	background: $uni-bg-color-card;
 	border-radius: $uni-radius-lg;
 	padding: $uni-spacing-xl;
+	border: 1rpx solid $uni-border-color;
 	box-shadow: $uni-shadow-card;
 }
 
@@ -535,7 +537,7 @@ onMounted(() => {
 	display: flex;
 	align-items: center;
 	padding: $uni-spacing-xl;
-	background: linear-gradient(135deg, rgba($uni-color-primary, 0.08) 0%, rgba($uni-color-primary, 0.15) 100%);
+	background: $dd-orange-100;
 	border-radius: $uni-radius-lg;
 
 	.reward-icon {
@@ -575,20 +577,25 @@ onMounted(() => {
 	left: 0;
 	right: 0;
 	background: $uni-bg-color-card;
-	padding: $uni-spacing-xl $uni-spacing-xl;
-	box-shadow: 0 -4rpx 16rpx rgba(0, 0, 0, 0.08);
+	padding: $uni-spacing-md $uni-spacing-lg;
+	padding-bottom: calc(#{$uni-spacing-md} + env(safe-area-inset-bottom));
+	border-top: 1rpx solid $uni-border-color;
 	z-index: 100;
 
 	.submit-btn {
 		width: 100%;
-		padding: 28rpx;
-		background: $uni-color-primary-gradient;
+		height: 88rpx;
+		line-height: 88rpx;
+		background: $uni-color-primary;
 		color: $uni-text-color-inverse;
 		border-radius: $uni-radius-btn;
-		font-size: $uni-font-size-lg;
+		font-size: $uni-font-size-md;
 		font-weight: bold;
 		border: none;
-		box-shadow: $uni-shadow-glow;
+
+		&::after {
+			border: none;
+		}
 		transition: all 0.2s ease;
 
 		&:active {

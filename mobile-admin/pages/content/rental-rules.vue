@@ -1,22 +1,32 @@
 <template>
-  <view class="screen">
-    <picker :disabled="busy || editing" :range="types" range-key="label" :value="index" @change="switchType"><view>适用产品：{{ types[index].label }}</view></picker>
+  <view class="screen direction-b-screen">
+    <view class="card">
+      <picker :disabled="busy || editing" :range="types" range-key="label" :value="index" @change="switchType"><view class="field">适用产品：{{ types[index].label }}</view></picker>
+      <button class="action action-secondary" size="mini" :disabled="busy || editing" @tap="refresh">刷新须知</button>
+    </view>
     <view v-if="error" class="error">{{ error }}</view>
-    <button size="mini" :disabled="busy || editing" @tap="refresh">刷新须知</button>
     <view v-if="document">
-      <input :disabled="busy" v-model.trim="document.version" maxlength="40" placeholder="须知版本号" />
+      <view class="card">
+        <input class="field" :disabled="busy" v-model.trim="document.version" maxlength="40" placeholder="须知版本号" />
+      </view>
       <view v-for="(section, i) in document.sections" :key="section.id" class="card">
-        <input :disabled="busy" v-model.trim="section.title" maxlength="60" placeholder="须知标题" />
-        <button size="mini" :disabled="busy || editing" @tap="selected = selected === section.id ? '' : section.id">{{ selected === section.id ? '收起正文' : '编辑正文' }}</button>
-        <button size="mini" :disabled="busy || editing" @tap="remove(i)">删除须知</button>
-        <view v-if="selected === section.id">
-          <BrandDescriptionEditor v-if="!busy" :document="section.richContent" title="须知正文" removable @update="section.richContent = $event" @editing="editing = $event" />
-          <view v-if="!savedIds.includes(section.id)">保存新区块后可上传图片和视频</view>
-          <button v-for="kind in mediaTypes" :key="kind.code" size="mini" :disabled="busy || editing || !savedIds.includes(section.id)" @tap="appendMedia(section, kind.code)">添加{{ kind.label }}</button>
+        <input class="field" :disabled="busy" v-model.trim="section.title" maxlength="60" placeholder="须知标题" />
+        <view class="actions">
+          <button class="action action-secondary" size="mini" :disabled="busy || editing" @tap="selected = selected === section.id ? '' : section.id">{{ selected === section.id ? '收起正文' : '编辑正文' }}</button>
+          <button class="action action-danger" size="mini" :disabled="busy || editing" @tap="remove(i)">删除须知</button>
+        </view>
+        <view v-if="selected === section.id" class="body-editor">
+          <BrandDescriptionEditor v-if="!busy" :document="section.richContent" title="须知正文" rental-rules-theme removable @update="section.richContent = $event" @editing="editing = $event" />
+          <view v-if="!savedIds.includes(section.id)" class="support">保存新区块后可上传图片和视频</view>
+          <view class="actions">
+            <button class="action action-secondary" v-for="kind in mediaTypes" :key="kind.code" size="mini" :disabled="busy || editing || !savedIds.includes(section.id)" @tap="appendMedia(section, kind.code)">添加{{ kind.label }}</button>
+          </view>
         </view>
       </view>
-      <button :disabled="busy || editing" @tap="add">新增须知</button>
-      <button :disabled="busy || editing" @tap="save">保存租车须知</button>
+      <view class="actions form-actions">
+        <button class="action action-secondary" :disabled="busy || editing" @tap="add">新增须知</button>
+        <button class="action action-primary" :disabled="busy || editing" @tap="save">保存租车须知</button>
+      </view>
     </view>
   </view>
 </template>
@@ -101,3 +111,59 @@ async function appendMedia(section, kind) {
 onLoad(load)
 onShow(() => { if (owner !== getSessionAccountId()) load() })
 </script>
+
+<style scoped>
+.field {
+  box-sizing: border-box;
+  min-height: 96rpx;
+  width: 100%;
+  margin: 16rpx 0;
+  padding: 20rpx;
+  border: 1px solid var(--dd-line);
+  border-radius: var(--dd-radius);
+  background: var(--dd-surface);
+  color: var(--dd-ink);
+}
+
+input.field:focus {
+  border-color: var(--dd-orange-600);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12rpx;
+  margin: 16rpx 0;
+}
+
+.direction-b-screen .action-secondary {
+  border-color: var(--dd-nav);
+}
+
+.direction-b-screen .actions .action[size="mini"] {
+  font-size: var(--dd-mobile-support);
+}
+
+.direction-b-screen .action[disabled] {
+  border-color: var(--dd-line);
+}
+
+.body-editor {
+  padding-top: 16rpx;
+  border-top: 1px solid var(--dd-line-soft);
+}
+
+.direction-b-screen .action-danger {
+  border-color: var(--dd-danger);
+  color: var(--dd-danger);
+}
+
+.direction-b-screen .action-danger[disabled] {
+  border-color: var(--dd-line);
+  color: var(--dd-text-secondary);
+}
+
+.form-actions .action {
+  flex: 1 1 auto;
+}
+</style>

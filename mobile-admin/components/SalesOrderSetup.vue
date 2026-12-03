@@ -1,33 +1,34 @@
 <template>
-  <view class="form">
-    <view class="title">{{ orderId ? '关联预售交付车辆' : '新建销售订单' }}</view>
+  <view class="operation-panel">
+    <view class="section-title">{{ orderId ? '关联预售交付车辆' : '新建销售订单' }}</view>
     <template v-if="!orderId">
       <view class="line">
         <input v-model="phone" type="number" maxlength="11" placeholder="买方完整手机号" @input="buyer = null" />
-        <button size="mini" :disabled="busy" @tap="findBuyer">核对买方</button>
+        <button class="action" size="mini" :disabled="busy" @tap="findBuyer">核对买方</button>
       </view>
       <view v-if="buyer">买方 {{ buyer.nickname || '已注册客户' }}</view>
       <picker :disabled="busy" :range="modes" range-key="label" :value="modeIndex" @change="changeMode"><view>{{ mode.label }} ▾</view></picker>
     </template>
     <view class="line">
       <input v-model="keyword" maxlength="80" :placeholder="mode.placeholder" confirm-type="search" @confirm="loadOptions(1)" />
-      <button size="mini" :disabled="busy" @tap="loadOptions(1)">查找</button>
+      <button class="action" size="mini" :disabled="busy" @tap="loadOptions(1)">查找</button>
     </view>
     <view v-if="selected">已选 {{ selected.label }}</view>
     <view v-for="item in items" :key="item.id" class="option">
       <text>{{ item.label }}{{ item.quoteId ? ' · ¥' + (item.amountCents / 100).toFixed(2) : '' }}</text>
-      <button size="mini" :disabled="busy" @tap="pick(item)">{{ selected?.id === item.id ? '已选择' : '选择' }}</button>
+      <button class="action" size="mini" :disabled="busy" @tap="pick(item)">{{ selected?.id === item.id ? '已选择' : '选择' }}</button>
     </view>
-    <button v-if="hasMore" size="mini" :disabled="busy" @tap="loadOptions(page + 1)">加载更多</button>
+    <button class="action" v-if="hasMore" size="mini" :disabled="busy" @tap="loadOptions(page + 1)">加载更多</button>
     <template v-if="!orderId">
       <input v-model="amount" type="digit" maxlength="12" placeholder="成交金额（元）" :disabled="mode.kind === 'listing'" />
       <input v-model="channel" maxlength="120" placeholder="分销渠道码（选填）" />
+      <view class="preorder-note">车型预售不创建虚构车辆；交付车辆确定后再关联真实车辆。</view>
     </template>
     <textarea v-else v-model="reason" maxlength="300" placeholder="填写关联原因" />
     <view v-if="error" class="error">{{ error }}</view>
-    <view class="line">
-      <button size="mini" :disabled="busy" @tap="$emit('cancel')">返回</button>
-      <button size="mini" type="primary" :disabled="busy || !selected || (orderId ? !reason.trim() : !buyer)" @tap="submit">{{ orderId ? '确认关联' : '确认建单' }}</button>
+    <view class="operation-actions">
+      <button class="action" size="mini" :disabled="busy" @tap="$emit('cancel')">返回</button>
+      <button class="action action-primary" size="mini" :disabled="busy || !selected || (orderId ? !reason.trim() : !buyer)" @tap="submit">{{ orderId ? '确认关联' : '确认建单' }}</button>
     </view>
   </view>
 </template>
@@ -143,13 +144,33 @@ function submit() {
 }
 </script>
 
+<style scoped src="../styles/operations-direction-b.css"></style>
+
 <style scoped>
-.form { display: flex; flex-direction: column; gap: 16rpx; margin: 20rpx 0; padding: 22rpx; border: 1rpx solid #dce5df; border-radius: 14rpx; }
-.title { font-size: 32rpx; font-weight: 600; }
-.line, .option { display: flex; gap: 14rpx; align-items: center; }
-.line input, .option text { flex: 1; min-width: 0; }
-input, picker, textarea { padding: 12rpx; border: 1rpx solid #dce5df; }
-textarea { width: auto; min-height: 120rpx; }
-.option { padding-bottom: 12rpx; border-bottom: 1rpx solid #dce5df; }
-.error { color: #9e2222; }
+.line,
+.option {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+}
+
+.line input,
+.option text {
+  flex: 1;
+  min-width: 0;
+}
+
+.option {
+  padding-bottom: 12rpx;
+  border-bottom: 1px solid var(--dd-line);
+}
+
+.preorder-note {
+  padding: 16rpx;
+  border-radius: var(--dd-radius);
+  background: var(--dd-teal-50);
+  color: var(--dd-nav);
+  font-size: var(--dd-mobile-support);
+  line-height: var(--dd-leading-support);
+}
 </style>

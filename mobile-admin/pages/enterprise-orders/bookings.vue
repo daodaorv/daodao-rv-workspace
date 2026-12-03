@@ -1,36 +1,38 @@
 <template>
-  <view class="page">
+  <view class="screen direction-b-screen">
     <view v-if="error" class="error">{{ error }}</view>
     <template v-if="!draft">
-      <view class="toolbar">
-        <button size="mini" :disabled="busy" @tap="createDraft">录入企业需求</button>
-        <button size="mini" :disabled="busy" @tap="refresh(1)">查询</button>
+      <view class="card">
+        <input v-model="keyword" maxlength="80" placeholder="需求编号、企业或联系人" @confirm="refresh(1)" />
+        <picker :range="statusOptions" range-key="label" @change="filter = statusOptions[Number($event.detail.value)].code; refresh(1)"><view>状态：{{ label(statusOptions, filter) }}</view></picker>
+        <view class="toolbar">
+          <button class="action" :disabled="busy" @tap="createDraft">录入企业需求</button>
+          <button class="action action-primary" :disabled="busy" @tap="refresh(1)">查询</button>
+        </view>
       </view>
-      <input v-model="keyword" maxlength="80" placeholder="需求编号、企业或联系人" @confirm="refresh(1)" />
-      <picker :range="statusOptions" range-key="label" @change="filter = statusOptions[Number($event.detail.value)].code; refresh(1)"><view>状态：{{ label(statusOptions, filter) }}</view></picker>
       <view v-if="loaded && !rows.length">暂无匹配的企业需求</view>
       <view v-for="row in rows" :key="row.id" class="card">
-        <view>{{ row.companyName }} · {{ row.statusText }}</view>
+        <view class="section-title">{{ row.companyName }} · {{ row.statusText }}</view>
         <view>{{ row.requestNo }} · {{ label(scenarios, row.businessScenario) }}</view>
         <view>{{ row.vehicleCount }} 辆 · {{ row.attendeeCount }} 人 · {{ time(row.startTime) }} 至 {{ time(row.endTime) }}</view>
         <view>取车：{{ row.pickupStoreName || '待安排' }} · 还车：{{ row.returnStoreName || '待安排' }}</view>
         <view>{{ row.contactName }} · {{ row.contactPhone }}</view>
         <view v-for="item in row.readinessSummary?.items || []" :key="item.code">{{ item.label || readinessLabels[item.code] }}：{{ item.statusText }}</view>
         <view v-if="row.reviewRemark">审核备注：{{ row.reviewRemark }}</view>
-        <view v-if="conversionBlocker(row)">{{ conversionBlocker(row) }}</view>
+        <view v-if="conversionBlocker(row)" class="blocker">{{ conversionBlocker(row) }}</view>
         <view class="toolbar">
-          <button v-if="!['converted','rejected','cancelled'].includes(row.status)" size="mini" :disabled="busy" @tap="editDraft(row)">审核与准备状态</button>
-          <button v-if="row.status === 'approved' || row.status === 'converted'" size="mini" :disabled="busy || !!conversionBlocker(row)" @tap="convert(row)">{{ row.status === 'converted' ? '查看转单结果' : '生成企业订单' }}</button>
+          <button class="action" v-if="!['converted','rejected','cancelled'].includes(row.status)" :disabled="busy" @tap="editDraft(row)">审核与准备状态</button>
+          <button class="action" :class="{ 'action-primary': row.status === 'approved' }" v-if="row.status === 'approved' || row.status === 'converted'" :disabled="busy || !!conversionBlocker(row)" @tap="convert(row)">{{ row.status === 'converted' ? '查看转单结果' : '生成企业订单' }}</button>
         </view>
       </view>
       <view v-if="pages > 1" class="toolbar">
-        <button size="mini" :disabled="busy || page <= 1" @tap="refresh(page - 1)">上一页</button>
+        <button class="action" :disabled="busy || page <= 1" @tap="refresh(page - 1)">上一页</button>
         <text>第 {{ page }} / {{ pages }} 页</text>
-        <button size="mini" :disabled="busy || page >= pages" @tap="refresh(page + 1)">下一页</button>
+        <button class="action" :disabled="busy || page >= pages" @tap="refresh(page + 1)">下一页</button>
       </view>
     </template>
     <view v-else class="card">
-      <button size="mini" :disabled="busy" @tap="draft = null; error = ''">返回需求列表</button>
+      <button class="action return-action" :disabled="busy" @tap="draft = null; error = ''">返回需求列表</button>
       <template v-if="draft.mode === 'create'">
         <input v-model="draft.companyName" maxlength="120" placeholder="企业名称" />
         <input v-model="draft.contactName" maxlength="60" placeholder="联系人姓名" />
@@ -58,7 +60,7 @@
         <textarea v-model="draft.reviewRemark" maxlength="1000" placeholder="审核备注（选填）" />
       </template>
       <textarea v-model="draft.riskNotes" maxlength="1000" placeholder="风险备注（选填）" />
-      <button type="primary" :loading="busy" :disabled="busy" @tap="save">{{ draft.mode === 'create' ? '保存企业需求' : '保存审核结果' }}</button>
+      <button class="action action-primary" :loading="busy" :disabled="busy" @tap="save">{{ draft.mode === 'create' ? '保存企业需求' : '保存审核结果' }}</button>
     </view>
   </view>
 </template>
@@ -186,10 +188,19 @@ onUnload(() => { revision++ })
 </script>
 
 <style scoped>
-.page { padding: 24rpx; }
-.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10rpx; margin: 8rpx 0; }
-.card { padding: 22rpx; margin: 16rpx 0; border: 1px solid #dce5df; background: #fff; border-radius: 16rpx; line-height: 1.65; }
-input, picker, textarea { padding: 12rpx; margin: 8rpx 0; background: #f3f7f4; border-radius: 8rpx; }
-textarea { box-sizing: border-box; width: 100%; height: 145rpx; }
-.error { color: #a22927; margin: 12rpx 0; }
+.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12rpx; margin-top: 16rpx; }
+.direction-b-screen .return-action { margin-bottom: 24rpx; }
+input, picker, textarea {
+  box-sizing: border-box;
+  min-height: 96rpx;
+  margin: 12rpx 0;
+  padding: 20rpx;
+  border: 1rpx solid var(--dd-line);
+  border-radius: var(--dd-radius);
+  background: var(--dd-surface);
+}
+input:focus, textarea:focus { border-color: var(--dd-action-primary); }
+textarea { width: 100%; height: 144rpx; }
+.blocker { color: var(--dd-warning); }
+.error { margin-bottom: 16rpx; }
 </style>

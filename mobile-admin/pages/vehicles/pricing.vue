@@ -1,12 +1,12 @@
 <template>
-  <view class="screen">
-    <VehiclePricePreview v-if="page > 0" />
+  <view class="screen direction-b-screen">
+    <VehiclePricePreview v-if="page > 0" :editing-rule="!!draft" />
     <VehiclePriceMarkers v-if="page > 0" />
     <VehiclePriceHolidays v-if="page > 0 && !draft" :can-sync="identity?.permissions.includes('system.settings.manage')" @choose="holidayRule" />
     <picker :range="kinds" range-key="label" :value="selected" @change="changeKind"><view class="card">规则类型：{{ kinds[selected].label }}</view></picker>
     <picker v-if="page && !draft" :range="creationKinds" range-key="label" @change="newRule"><view class="card">新增价格规则 · 选择类型</view></picker>
     <form v-if="draft" class="card" @submit="saveRule">
-      <view>{{ draft.id ? '编辑' : '新增' }}{{ draft.kindLabel }}</view>
+      <view class="section-title">{{ draft.id ? '编辑' : '新增' }}{{ draft.kindLabel }}</view>
       <label>规则名称<input v-model="draft.name" maxlength="100" /></label>
       <VehiclePriceTargets v-if="draft.kind !== 'time_factor'" :kind="draft.kind" :targets="draft.targets" :names="draft.targetNames" @change="setTargets" />
       <template v-if="draft.kind !== 'city_factor'">
@@ -17,23 +17,23 @@
       <label>调整说明<textarea v-model="draft.reason" maxlength="500" /></label>
       <label>启用规则<switch :checked="draft.active" @change="draft.active = $event.detail.value" /></label>
       <view v-if="draftError" class="error">{{ draftError }}</view>
-      <button size="mini" form-type="submit" :disabled="saving">保存规则</button>
-      <button size="mini" :disabled="saving" @tap="draft = null">取消</button>
+      <button class="action action-primary" size="mini" form-type="submit" :disabled="saving">保存规则</button>
+      <button class="action" size="mini" :disabled="saving" @tap="draft = null">取消</button>
     </form>
     <view v-for="row in rows" :key="row.id" class="card">
-      <view>{{ row.name }} · {{ row.active ? '生效' : '停用' }}</view>
+      <view class="section-title">{{ row.name }} · {{ row.active ? '生效' : '停用' }}</view>
       <view>{{ row.kindLabel }}：{{ row.value }}</view>
       <view>{{ row.startDate || '不限起日' }} 至 {{ row.endDate || '不限止日' }}</view>
       <view v-for="target in row.targetNames" :key="target">{{ target }}</view>
       <view v-if="row.reason">说明：{{ row.reason }}</view>
-      <button size="mini" :disabled="saving || !!draft" @tap="editRule(row)">编辑规则</button>
-      <button size="mini" :disabled="saving" @tap="changeStatus(row)">{{ row.active ? '停用规则' : '启用规则' }}</button>
-      <button size="mini" :disabled="saving" @tap="deleteRule(row)">删除规则</button>
+      <button class="action" size="mini" :disabled="saving || !!draft" @tap="editRule(row)">编辑规则</button>
+      <button class="action" size="mini" :disabled="saving" @tap="changeStatus(row)">{{ row.active ? '停用规则' : '启用规则' }}</button>
+      <button class="action action-danger" size="mini" :disabled="saving" @tap="deleteRule(row)">删除规则</button>
     </view>
-    <view v-if="error" class="error">{{ error }}<button size="mini" @tap="load(page + 1)">重新查询</button></view>
+    <view v-if="error" class="error">{{ error }}<button class="action" size="mini" @tap="load(page + 1)">重新查询</button></view>
     <view v-else-if="loading">正在查询价格规则</view>
     <view v-else-if="!rows.length">暂无价格规则</view>
-    <button v-else-if="page < pages" size="mini" @tap="load(page + 1)">加载更多规则</button>
+    <button class="action" v-else-if="page < pages" size="mini" @tap="load(page + 1)">加载更多规则</button>
   </view>
 </template>
 <script setup>
@@ -172,3 +172,37 @@ async function load(next) {
 }
 onShow(() => { draft.value = null; return load(1) })
 </script>
+
+<style scoped>
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 16rpx;
+}
+.action {
+  align-self: flex-start;
+}
+.action-primary {
+  width: 100%;
+}
+input,
+textarea,
+picker > view:not(.card) {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 96rpx;
+  padding: 16rpx 20rpx;
+  border: 1px solid var(--dd-line);
+  border-radius: var(--dd-radius);
+  background: var(--dd-surface);
+  color: var(--dd-ink);
+}
+input:focus,
+textarea:focus {
+  border-color: var(--dd-action-primary);
+}
+.direction-b-screen .action.action-danger {
+  color: var(--dd-danger);
+  border-color: var(--dd-danger);
+}
+</style>

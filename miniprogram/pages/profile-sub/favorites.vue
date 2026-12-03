@@ -5,7 +5,7 @@
         <view class="card-image-wrapper">
           <image v-if="record.vehicle?.image" :src="resolveVehicleImageUrl(record.vehicle.image)" mode="aspectFill" class="vehicle-image" />
           <view class="fav-action-btn" aria-label="取消收藏" @tap.stop="removeFavorite(record.vehicleId)">
-            <u-icon name="heart-fill" color="#FF4D4F" size="20" />
+            <u-icon name="heart-fill" color="var(--dd-danger)" size="20" />
           </view>
           <text v-if="!record.vehicle" class="status-tag">已不可预订</text>
         </view>
@@ -119,13 +119,12 @@ onReachBottom(() => void loadFavorites())
 <style scoped lang="scss">
 // Tokens
 $card-radius: 24rpx;
-$primary-color: #FF9F29;
-$text-main: #1D2129;
-$text-sub: #86909C;
+$text-main: var(--dd-ink);
+$text-sub: var(--dd-text-muted);
 
 .favorites-page {
   min-height: 100vh;
-  background-color: #F7F8FA;
+  background-color: var(--dd-bg);
   padding: 24rpx;
   box-sizing: border-box;
 }
@@ -137,7 +136,7 @@ $text-sub: #86909C;
 }
 
 .fav-card {
-  background: #FFFFFF;
+  background: var(--dd-surface);
   border-radius: $card-radius;
   overflow: hidden;
   box-shadow: 0 4rpx 16rpx rgba(0, 0, 0, 0.04);
@@ -153,7 +152,7 @@ $text-sub: #86909C;
   position: relative;
   width: 100%;
   height: 360rpx; // Tall image height
-  background: #F2F3F5;
+  background: var(--dd-line-soft);
 }
 
 .vehicle-image {
@@ -186,7 +185,7 @@ $text-sub: #86909C;
   left: 24rpx;
   top: 24rpx;
   background: rgba(0,0,0,0.6);
-  color: #fff;
+  color: var(--dd-surface);
   font-size: 20rpx;
   padding: 4rpx 12rpx;
   border-radius: 8rpx;
@@ -216,7 +215,7 @@ $text-sub: #86909C;
   flex-shrink: 0;
   display: flex;
   align-items: baseline;
-  color: #F53F3F; // Price red
+  color: var(--dd-orange-700);
 }
 
 .currency {
@@ -248,8 +247,8 @@ $text-sub: #86909C;
 
 .tag {
   font-size: 20rpx;
-  color: #4E5969;
-  background: #F7F8FA;
+  color: var(--dd-text-secondary);
+  background: var(--dd-bg);
   padding: 4rpx 12rpx;
   border-radius: 6rpx;
 }
@@ -259,7 +258,7 @@ $text-sub: #86909C;
   display: flex;
   align-items: center;
   padding-top: 20rpx;
-  border-top: 1rpx solid #F2F3F5;
+  border-top: 1rpx solid var(--dd-line-soft);
 }
 
 .spec-item {
@@ -276,7 +275,7 @@ $text-sub: #86909C;
 .spec-divider {
   width: 1rpx;
   height: 20rpx;
-  background: #E5E6EB;
+  background: var(--dd-line);
   margin: 0 16rpx;
 }
 
@@ -304,8 +303,8 @@ $text-sub: #86909C;
     width: 240rpx;
     height: 80rpx;
     line-height: 80rpx;
-    background: linear-gradient(135deg, #FF9F29 0%, #FFB84D 100%);
-    color: #ffffff;
+    background: var(--dd-action-primary);
+    color: var(--dd-surface);
     font-size: 28rpx;
     border-radius: 40rpx;
     font-weight: 600;

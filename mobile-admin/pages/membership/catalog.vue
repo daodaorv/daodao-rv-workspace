@@ -1,21 +1,23 @@
 <template>
-  <view class="screen">
-    <button v-if="identity?.isPlatform" size="mini" @tap="records = !records">{{ records ? '返回套餐与权益模板' : '查询会员业务记录' }}</button>
+  <view class="screen direction-b-screen operation-screen">
+    <button class="action" v-if="identity?.isPlatform" size="mini" @tap="records = !records">{{ records ? '返回套餐与权益模板' : '查询会员业务记录' }}</button>
     <MembershipRecords v-if="records && identity?.isPlatform" :permissions="identity.permissions" />
     <template v-else>
     <form class="card" @submit="load">
       <picker :range="['会员套餐', '权益模板']" :value="tab" @change="selectTab"><view>{{ tab ? '权益模板' : '会员套餐' }} ▾</view></picker>
       <input v-model.trim="keyword" placeholder="输入名称或编号" />
       <picker :range="statusNames" :value="status" @change="status = Number($event.detail.value)"><view>状态：{{ statusNames[status] }}</view></picker>
-      <button size="mini" form-type="submit">查询</button>
-      <button v-if="canEdit && !draft" size="mini" @tap="edit()">{{ tab ? '新增权益' : '新增套餐' }}</button>
+      <view class="operation-actions">
+        <button class="action" size="mini" form-type="submit">查询</button>
+        <button class="action action-primary" v-if="canEdit && !draft" size="mini" @tap="edit()">{{ tab ? '新增权益' : '新增套餐' }}</button>
+      </view>
     </form>
     <MembershipEditor v-if="draft" :key="draftKey" :benefit="Boolean(tab)" :record="draft" @cancel="draft = null" @saved="afterSave" />
     <view v-if="error" class="error">{{ error }}</view>
     <view v-else-if="busy">正在查询</view><view v-else-if="!rows.length">暂无符合条件的记录</view>
     <view v-for="row in rows" :key="row.id" class="card">
-      <view>{{ row.name }} · {{ row.active ? '启用' : '停用' }}</view>
-      <button v-if="canEdit && !draft" size="mini" @tap="edit(row)">修改</button>
+      <view class="section-title">{{ row.name }} · <text class="status-pill">{{ row.active ? '启用' : '停用' }}</text></view>
+      <button class="action" v-if="canEdit && !draft" size="mini" @tap="edit(row)">修改</button>
       <template v-if="!tab">
         <view>售价 ¥{{ row.price }} · 原价 ¥{{ row.originalPrice }} · {{ row.durationMonths }} 个月</view>
         <view v-for="benefit in row.benefits" :key="benefit.id">{{ benefit.name }}：{{ benefit.description }}</view>
@@ -68,3 +70,5 @@ async function load() {
 }
 onShow(load)
 </script>
+
+<style scoped src="../../styles/operations-direction-b.css"></style>

@@ -38,6 +38,124 @@ onLoad((query) => { if (query?.tab && tabs.some(tab => tab.key === query.tab)) a
 onMounted(load)
 </script>
 
-<style scoped>
-.rules-page{min-height:100vh;background:#f7f8fa}.rules-header{height:96rpx;padding:env(safe-area-inset-top) 28rpx 0;display:flex;align-items:center;justify-content:space-between;background:#fff}.back{font-size:56rpx;color:#222;width:80rpx}.title{font-size:38rpx;font-weight:700}.header-spacer{width:80rpx}.tabs{display:flex;background:#fff;border-bottom:1px solid #eee}.tab{flex:1;text-align:center;padding:26rpx 0;color:#777;font-size:30rpx}.tab.active{color:#222;font-weight:700;border-bottom:6rpx solid #ff9f29}.body{height:calc(100vh - 190rpx);padding:30rpx}.section{background:#fff;border-radius:20rpx;padding:28rpx;margin-bottom:24rpx}.section-title{display:block;font-size:34rpx;font-weight:700;margin-bottom:14rpx}.summary,.paragraph,.item-desc{display:block;color:#666;font-size:28rpx;line-height:1.8}.section-image{width:100%;border-radius:12rpx;margin:16rpx 0}.item{padding:18rpx 0;border-top:1px solid #f0f0f0}.item-title{display:block;font-size:30rpx;font-weight:600;margin-bottom:6rpx}.paragraph{margin-top:16rpx}.empty{text-align:center;color:#999;padding:120rpx 0}
+<style scoped lang="scss">
+.rules-page {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  color: $dd-ink;
+  background: $dd-bg;
+}
+
+.rules-header {
+  flex-shrink: 0;
+  height: 96rpx;
+  padding: env(safe-area-inset-top) 28rpx 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: $dd-bg;
+}
+
+.back {
+  display: flex;
+  align-items: center;
+  min-height: 88rpx;
+  width: 88rpx;
+  font-size: 56rpx;
+  color: $dd-teal-700;
+}
+
+.header-spacer {
+  width: 88rpx;
+}
+
+.title,
+.section-title {
+  font-size: $dd-mini-title;
+  font-weight: 700;
+}
+
+.tabs {
+  display: flex;
+  flex-shrink: 0;
+  background: $dd-surface;
+  border-bottom: 1px solid $dd-line;
+}
+
+.tab {
+  flex: 1;
+  padding: 24rpx 0;
+  border-bottom: 6rpx solid transparent;
+  color: $dd-text-secondary;
+  text-align: center;
+  font-size: $dd-mini-body;
+}
+
+.tab.active {
+  border-bottom-color: $dd-orange-600;
+  color: $dd-ink;
+  font-weight: 700;
+}
+
+.body {
+  flex: 1;
+  height: 0;
+  width: 100%;
+}
+
+.section {
+  margin: $uni-spacing-md;
+  padding: $uni-spacing-md;
+  background: $dd-surface;
+  border: 1px solid $dd-line;
+  border-radius: $dd-radius-lg;
+}
+
+.section-title,
+.summary,
+.paragraph,
+.item-desc,
+.item-title {
+  display: block;
+}
+
+.section-title {
+  margin-bottom: $uni-spacing-sm;
+}
+
+.summary,
+.paragraph,
+.item-desc {
+  color: $dd-text-secondary;
+  font-size: $dd-mini-body;
+  line-height: $dd-leading-body;
+}
+
+.section-image {
+  width: 100%;
+  margin: $uni-spacing-sm 0;
+  border-radius: $dd-radius;
+}
+
+.item {
+  padding: $uni-spacing-sm 0;
+  border-top: 1px solid $dd-line-soft;
+}
+
+.item-title {
+  margin-bottom: $uni-spacing-xs;
+  font-size: $dd-mini-body;
+  font-weight: 600;
+}
+
+.paragraph {
+  margin-top: $uni-spacing-sm;
+}
+
+.empty {
+  padding: 120rpx 0;
+  color: $dd-text-secondary;
+  text-align: center;
+}
 </style>

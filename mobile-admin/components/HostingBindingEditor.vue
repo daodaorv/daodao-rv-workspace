@@ -1,14 +1,14 @@
 <template>
-  <view class="binding-editor">
+  <view class="operation-panel">
     <view class="title">{{ binding ? '编辑托管绑定' : '新建托管绑定' }}</view>
-    <view class="field-label">车主：{{ owner?.nickname || '请选择' }}</view>
+    <view class="section-title">车主：{{ owner?.nickname || '请选择' }}</view>
     <input v-model="ownerPhone" maxlength="11" type="number" placeholder="输入车主完整手机号" />
-    <button size="mini" :disabled="busy" @tap="findOwner">核对车主</button>
-    <view class="field-label">车辆：{{ vehicle?.name || '请选择' }}</view>
+    <button class="action" size="mini" :disabled="busy" @tap="findOwner">核对车主</button>
+    <view class="section-title">车辆：{{ vehicle?.name || '请选择' }}</view>
     <input v-model="vehicleKeyword" maxlength="80" placeholder="输入车型名称或车牌" />
-    <button size="mini" :disabled="busy" @tap="findVehicles">查找车辆</button>
+    <button class="action" size="mini" :disabled="busy" @tap="findVehicles">查找车辆</button>
     <view v-if="vehicles.length">
-      <button v-for="item in vehicles" :key="item.id" size="mini" :disabled="busy" @tap="chooseVehicle(item)">{{ item.name }} · {{ item.licensePlate || '待上牌' }} · {{ item.store.name }}</button>
+      <button class="action" v-for="item in vehicles" :key="item.id" size="mini" :disabled="busy" @tap="chooseVehicle(item)">{{ item.name }} · {{ item.licensePlate || '待上牌' }} · {{ item.store.name }}</button>
     </view>
     <input v-model="form.plateNumber" maxlength="40" placeholder="绑定车牌" />
     <picker :range="sourceOptions" range-key="label" @change="form.sourceType = sourceOptions[Number($event.detail.value)].key"><view>来源：{{ label(sourceOptions, form.sourceType) }}</view></picker>
@@ -21,8 +21,8 @@
     <input v-model="form.revenueSharePercent" type="number" maxlength="3" placeholder="车主收益分成百分比（60 或 70）" />
     <textarea v-model="form.reason" maxlength="200" placeholder="填写办理原因" />
     <view v-if="error" class="error">{{ error }}</view>
-    <button type="primary" :loading="busy" :disabled="busy" @tap="save">保存绑定</button>
-    <button size="mini" :disabled="busy" @tap="$emit('close')">取消</button>
+    <button class="action action-primary" :loading="busy" :disabled="busy" @tap="save">保存绑定</button>
+    <button class="action" size="mini" :disabled="busy" @tap="$emit('close')">取消</button>
   </view>
 </template>
 
@@ -101,10 +101,8 @@ function save() {
 </script>
 
 <style scoped>
-.binding-editor { padding: 24rpx; border: 1px solid #dce5df; border-radius: 16rpx; background: #fff; }
 .title { font-weight: 600; margin-bottom: 18rpx; }
-.field-label { margin-top: 16rpx; }
-input, textarea, picker { padding: 12rpx; margin: 10rpx 0; background: #f3f7f4; border-radius: 8rpx; }
 textarea { box-sizing: border-box; width: 100%; height: 130rpx; }
-.error { color: #a22927; margin: 12rpx 0; }
+.error { color: var(--dd-danger); margin: 12rpx 0; }
 </style>
+<style scoped src="../styles/operations-direction-b.css"></style>

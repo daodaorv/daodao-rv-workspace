@@ -1,23 +1,28 @@
 <template>
-  <view class="screen"
-    ><button size="mini" :disabled="busy" @tap="load">刷新托管成本单</button
-    ><view v-if="error" class="error">{{ error }}</view
-    ><view v-if="!busy && !error && !rows.length">暂无收款单</view
-    ><view v-for="row in rows" :key="row.id" class="card"
-      ><view>{{ row.plateNumber }} · {{ row.chargeNo }}</view
-      ><view>{{ row.costType }} · ¥{{ row.amount }} · {{ row.reason }}</view
-      ><view>{{ row.status === 'paid' ? '已收款' : row.authorized ? '车主已授权' : '待有效授权' }}</view
-      ><view v-if="row.authorizationId"><text selectable>授权凭证 {{ row.authorizationId }}</text><view>累计额度 ¥{{ row.authorizationLimit }}，当前剩余 ¥{{ row.authorizationRemaining }}</view></view
-      ><button
+  <view class="screen direction-b-screen operation-screen">
+    <button class="action" size="mini" :disabled="busy" @tap="load">刷新托管成本单</button>
+    <view v-if="error" class="error">{{ error }}</view>
+    <view v-if="!busy && !error && !rows.length">暂无收款单</view>
+    <view v-for="row in rows" :key="row.id" class="card">
+      <view class="section-title">{{ row.plateNumber }} · {{ row.chargeNo }}</view>
+      <view>{{ row.costType }} · ¥{{ row.amount }} · {{ row.reason }}</view>
+      <view><text class="status-pill">{{ row.status === 'paid' ? '已收款' : row.authorized ? '车主已授权' : '待有效授权' }}</text></view>
+      <view v-if="row.authorizationId" class="support">
+        <text selectable>授权凭证 {{ row.authorizationId }}</text>
+        <view>累计额度 ¥{{ row.authorizationLimit }}，当前剩余 ¥{{ row.authorizationRemaining }}</view>
+      </view>
+      <button
         v-if="row.status === 'pending' && row.authorized"
+        class="action"
+        :class="{ 'action-primary': rows.find(item => item.status === 'pending' && item.authorized)?.id === row.id }"
         size="mini"
         :disabled="busy"
         @tap="collect(row)"
       >
         按授权收款
-      </button></view
-    ></view
-  >
+      </button>
+    </view>
+  </view>
 </template>
 <script setup>
 import { ref } from 'vue'
@@ -69,3 +74,4 @@ async function collect(row) {
 }
 onShow(load)
 </script>
+<style scoped src="../../styles/operations-direction-b.css"></style>

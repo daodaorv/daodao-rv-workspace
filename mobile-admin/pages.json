@@ -21,7 +21,9 @@
   "pages": [
     {
       "style": {
-        "navigationBarTitleText": "登录"
+        "navigationBarTitleText": "登录",
+        "navigationBarBackgroundColor": "#055E6B",
+        "navigationBarTextStyle": "white"
       },
       "path": "pages/login/index"
     },
@@ -43,52 +45,70 @@
     },
     {
       "style": {
-        "navigationBarTitleText": "我的"
+        "navigationBarTitleText": "我的",
+        "navigationBarBackgroundColor": "#055E6B",
+        "navigationBarTextStyle": "white"
       },
       "path": "pages/mine/index"
     },
     {
       "path": "pages/coupons/index",
-      "style": { "navigationBarTitleText": "优惠券中心" }
+      "style": { "navigationBarTitleText": "优惠券中心", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" }
     },
-    { "path": "pages/reception/conversations", "style": { "navigationBarTitleText": "统一接待" } },
-    { "path": "pages/marketing/share", "style": { "navigationBarTitleText": "分享推广" } },
-    { "path": "pages/special-offers/index", "style": { "navigationBarTitleText": "特惠租赁产品" } },
-    { "path": "pages/media/index", "style": { "navigationBarTitleText": "媒体资源中心" } },
-    { "path": "pages/campsites/index", "style": { "navigationBarTitleText": "营地管理" } },
+    { "path": "pages/reception/conversations", "style": { "navigationBarTitleText": "统一接待", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" } },
+    { "path": "pages/marketing/share", "style": { "navigationBarTitleText": "分享推广", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" } },
+    { "path": "pages/special-offers/index", "style": { "navigationBarTitleText": "特惠租赁产品", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" } },
+    { "path": "pages/media/index", "style": { "navigationBarTitleText": "媒体资源中心", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" } },
+    { "path": "pages/campsites/index", "style": { "navigationBarTitleText": "营地管理", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" } },
     {
       "path": "pages/notifications/index",
-      "style": { "navigationBarTitleText": "通知中心" }
+      "style": { "navigationBarTitleText": "通知中心", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" }
     },
     {
       "path": "pages/membership/catalog",
-      "style": { "navigationBarTitleText": "会员套餐与权益" }
+      "style": { "navigationBarTitleText": "会员套餐与权益", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" }
     },
-    { "path": "pages/users/index", "style": { "navigationBarTitleText": "用户中心" } },
-    { "path": "pages/content/rental-rules", "style": { "navigationBarTitleText": "租车须知" } },
-    { "path": "pages/finance/center", "style": { "navigationBarTitleText": "财务中心" } },
-    { "path": "pages/finance/operations", "style": { "navigationBarTitleText": "充值运营与资金审核" } },
-    { "path": "pages/finance/reconciliation", "style": { "navigationBarTitleText": "对账与结算" } },
-    { "path": "pages/finance/hosting-costs", "style": { "navigationBarTitleText": "托管成本收款" } },
-    { "path": "pages/content/decoration", "style": { "navigationBarTitleText": "页面装修" } },
-    { "path": "pages/content/help", "style": { "navigationBarTitleText": "帮助中心管理" } },
-    { "path": "pages/content/community-operations", "style": { "navigationBarTitleText": "社区运营" } },
-    { "path": "pages/content/moderation", "style": { "navigationBarTitleText": "内容审核" } },
+    { "path": "pages/users/index", "style": { "navigationBarTitleText": "用户中心", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" } },
+    {
+      "path": "pages/content/rental-rules",
+      "style": {
+        "navigationBarTitleText": "租车须知",
+        "navigationBarBackgroundColor": "#055E6B",
+        "navigationBarTextStyle": "white"
+      }
+    },
+    { "path": "pages/finance/center", "style": { "navigationBarTitleText": "财务中心", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" } },
+    { "path": "pages/finance/operations", "style": { "navigationBarTitleText": "充值运营与资金审核", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" } },
+    { "path": "pages/finance/reconciliation", "style": { "navigationBarTitleText": "对账与结算", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" } },
+    { "path": "pages/finance/hosting-costs", "style": { "navigationBarTitleText": "托管成本收款", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" } },
+    { "path": "pages/content/decoration", "style": { "navigationBarTitleText": "页面装修", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" } },
+    { "path": "pages/content/help", "style": { "navigationBarTitleText": "帮助中心管理", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" } },
+    { "path": "pages/content/community-operations", "style": { "navigationBarTitleText": "社区运营", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" } },
+    { "path": "pages/content/moderation", "style": { "navigationBarTitleText": "内容审核", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" } },
     {
       "path": "pages/tours/index",
-      "style": { "navigationBarTitleText": "旅游管理" }
+      "style": { "navigationBarTitleText": "旅游管理", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" }
     },
     {
       "path": "pages/reception/channels",
-      "style": { "navigationBarTitleText": "接待渠道设置" }
+      "style": { "navigationBarTitleText": "接待渠道设置", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" }
     },
-    { "path": "pages/orders/aftersale-ledger", "style": { "navigationBarTitleText": "售后费用与应付" } },
-    { "path": "pages/orders/aftersale-export", "style": { "navigationBarTitleText": "售后费用对账" } },
-    { "path": "pages/orders/aftersale", "style": { "navigationBarTitleText": "订单售后" } },
+    { "path": "pages/orders/aftersale-ledger", "style": { "navigationBarTitleText": "售后费用与应付", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" } },
+    { "path": "pages/orders/aftersale-export", "style": { "navigationBarTitleText": "售后费用对账", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" } },
+    {
+      "path": "pages/orders/aftersale",
+      "style": {
+        "navigationBarTitleText": "订单售后",
+        "navigationBarBackgroundColor": "#055E6B",
+        "navigationBarTextStyle": "white"
+      }
+    },
     {
       "path": "pages/orders/detail",
       "style": {
-        "navigationBarTitleText": "订单详情"
+        "navigationBarTitleText": "订单详情",
+        "navigationBarBackgroundColor": "#055E6B",
+        "navigationBarTextStyle": "white"
       }
     },
     {
@@ -101,113 +121,122 @@
     },
     {
       "path": "pages/vehicles/pricing",
-      "style": { "navigationBarTitleText": "车辆价格策略" }
+      "style": { "navigationBarTitleText": "车辆价格策略", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" }
     },
     {
       "path": "pages/vehicles/brands",
-      "style": { "navigationBarTitleText": "品牌库" }
+      "style": { "navigationBarTitleText": "品牌库", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" }
     },
     {
       "path": "pages/vehicles/types",
-      "style": { "navigationBarTitleText": "车型库" }
+      "style": { "navigationBarTitleText": "车型库", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" }
     },
     {
       "path": "pages/vehicles/calendar",
-      "style": { "navigationBarTitleText": "车辆使用日历" }
+      "style": { "navigationBarTitleText": "车辆使用日历", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" }
     },
     {
       "path": "pages/vehicles/index",
-      "style": { "navigationBarTitleText": "车辆档案" }
+      "style": { "navigationBarTitleText": "车辆档案", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" }
     },
     {
       "path": "pages/stores/index",
-      "style": { "navigationBarTitleText": "城市门店" }
+      "style": { "navigationBarTitleText": "城市门店", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" }
     },
     {
-      "path": "pages/system/identity", "style": { "navigationBarTitleText": "账号与角色" }
+      "path": "pages/system/identity", "style": { "navigationBarTitleText": "账号与角色", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" }
     },
-    { "path": "pages/system/settings", "style": { "navigationBarTitleText": "系统配置" } },
-    { "path": "pages/system/contracts", "style": { "navigationBarTitleText": "合同与协议中心" } },
+    { "path": "pages/system/settings", "style": { "navigationBarTitleText": "系统配置", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" } },
+    {
+      "path": "pages/system/contracts",
+      "style": {
+        "navigationBarTitleText": "合同与协议中心",
+        "navigationBarBackgroundColor": "#055E6B",
+        "navigationBarTextStyle": "white"
+      }
+    },
     {
       "path": "pages/system/audit-logs",
-      "style": { "navigationBarTitleText": "审计日志" }
+      "style": { "navigationBarTitleText": "审计日志", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" }
     },
     {
       "path": "pages/vehicles/intake",
-      "style": { "navigationBarTitleText": "车辆入库" }
+      "style": { "navigationBarTitleText": "车辆入库", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" }
     },
     {
       "path": "pages/vehicles/operations",
-      "style": { "navigationBarTitleText": "维保与运营记录" }
+      "style": { "navigationBarTitleText": "维保与运营记录", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" }
     },
     {
       "path": "pages/vehicles/detail",
-      "style": { "navigationBarTitleText": "车辆档案详情" }
+      "style": { "navigationBarTitleText": "车辆档案详情", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" }
     },
     {
       "path": "pages/value-fees/index",
-      "style": { "navigationBarTitleText": "增值费用中心" }
+      "style": { "navigationBarTitleText": "增值费用中心", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" }
     },
     {
       "path": "pages/enterprise-orders/index",
-      "style": { "navigationBarTitleText": "企业租赁履约" }
+      "style": { "navigationBarTitleText": "企业租赁履约", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" }
     },
-    { "path": "pages/enterprise-orders/bookings", "style": { "navigationBarTitleText": "企业需求管理" } },
-    { "path": "pages/enterprise-orders/platform", "style": { "navigationBarTitleText": "企业主订单" } },
+    { "path": "pages/enterprise-orders/bookings", "style": { "navigationBarTitleText": "企业需求管理", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" } },
+    { "path": "pages/enterprise-orders/platform", "style": { "navigationBarTitleText": "企业主订单", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" } },
     {
       "path": "pages/cooperation/applications",
-      "style": { "navigationBarTitleText": "合作商服务申请" }
+      "style": { "navigationBarTitleText": "合作商服务申请", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" }
     },
     {
       "path": "pages/cooperation/onsite",
-      "style": { "navigationBarTitleText": "合作商服务待办" }
+      "style": { "navigationBarTitleText": "合作商服务待办", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" }
     },
     {
       "path": "pages/hosting/static-parking",
-      "style": { "navigationBarTitleText": "静态停放托管" }
+      "style": { "navigationBarTitleText": "静态停放托管", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" }
     },
-    { "path": "pages/hosting/static-parking-management", "style": { "navigationBarTitleText": "静态停放管理" } },
-    { "path": "pages/hosting/operations", "style": { "navigationBarTitleText": "托管运营台账" } },
-    { "path": "pages/hosting/purchase", "style": { "navigationBarTitleText": "托管购车审核" } },
-    { "path": "pages/hosting/owner-car", "style": { "navigationBarTitleText": "自有车托管审核" } },
+    { "path": "pages/hosting/static-parking-management", "style": { "navigationBarTitleText": "静态停放管理", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" } },
+    { "path": "pages/hosting/operations", "style": { "navigationBarTitleText": "托管运营台账", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" } },
+    { "path": "pages/hosting/purchase", "style": { "navigationBarTitleText": "托管购车审核", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" } },
+    { "path": "pages/hosting/owner-car", "style": { "navigationBarTitleText": "自有车托管审核", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" } },
     {
       "path": "pages/workbench/notifications",
-      "style": { "navigationBarTitleText": "本店交接通知" }
+      "style": { "navigationBarTitleText": "本店交接通知", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" }
     },
     {
       "path": "pages/hosting/verify",
-      "style": { "navigationBarTitleText": "自有车托管核验" }
+      "style": { "navigationBarTitleText": "自有车托管核验", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" }
     },
     {
-      "path": "pages/mall/leads", "style": { "navigationBarTitleText": "商城销售线索" }
+      "path": "pages/mall/leads", "style": { "navigationBarTitleText": "商城销售线索", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" }
     }, {
-      "path": "pages/mall/appointments", "style": { "navigationBarTitleText": "商城预约管理" }
+      "path": "pages/mall/appointments", "style": { "navigationBarTitleText": "商城预约管理", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" }
     }, {
-      "path": "pages/mall/listings", "style": { "navigationBarTitleText": "商城车源管理" }
+      "path": "pages/mall/listings", "style": { "navigationBarTitleText": "商城车源管理", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" }
     }, {
-      "path": "pages/mall/consignments", "style": { "navigationBarTitleText": "商城寄售与结算" }
+      "path": "pages/mall/consignments", "style": { "navigationBarTitleText": "商城寄售与结算", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" }
     }, {
-      "path": "pages/mall/sales", "style": { "navigationBarTitleText": "商城销售交易" }
+      "path": "pages/mall/sales", "style": { "navigationBarTitleText": "商城销售交易", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" }
     }, {
       "path": "pages/mall/onsite",
-      "style": { "navigationBarTitleText": "商城现场任务" }
+      "style": { "navigationBarTitleText": "商城现场任务", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" }
     },
     {
       "path": "pages/service-work-orders/manage",
-      "style": { "navigationBarTitleText": "服务工单调度" }
+      "style": { "navigationBarTitleText": "服务工单调度", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" }
     },
     {
       "path": "pages/service-work-orders/index",
-      "style": { "navigationBarTitleText": "整备维修工单" }
+      "style": { "navigationBarTitleText": "整备维修工单", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" }
     },
     {
       "path": "pages/finance/refunds",
-      "style": { "navigationBarTitleText": "退款办理" }
+      "style": { "navigationBarTitleText": "退款办理", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" }
     },
     {
       "path": "pages/orders/incident",
       "style": {
-        "navigationBarTitleText": "现场异常"
+        "navigationBarTitleText": "现场异常",
+        "navigationBarBackgroundColor": "#055E6B",
+        "navigationBarTextStyle": "white"
       }
     }
   ]

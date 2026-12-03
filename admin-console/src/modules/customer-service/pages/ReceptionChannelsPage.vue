@@ -4,16 +4,18 @@
     <el-alert v-if="error" :title="error" type="error" :closable="false" />
     <section v-for="(name, channel) in channelNames" :key="channel" class="channel">
       <header><h3>{{ name }}</h3><el-button v-if="canEdit" @click="open(channel)">新增应用</el-button></header>
-      <el-table :data="accounts.filter(item => item.channel === channel)" empty-text="尚未配置应用">
-        <el-table-column prop="displayName" label="应用" />
-        <el-table-column label="环境"><template #default="{row}">{{ row.environment === 'production' ? '生产' : '测试' }}</template></el-table-column>
-        <el-table-column label="接入方式"><template #default="{row}">{{ modeLabel(row.mode) }}</template></el-table-column>
-        <el-table-column label="状态"><template #default="{row}">{{ row.enabled ? '已启用' : '已停用或待启用' }}</template></el-table-column>
-        <el-table-column label="操作"><template #default="{row}"><el-button link type="primary" @click="open(channel,row)">查看设置</el-button></template></el-table-column>
-      </el-table>
+      <div class="channel-table">
+        <el-table :data="accounts.filter(item => item.channel === channel)" empty-text="尚未配置应用">
+          <el-table-column prop="displayName" label="应用" />
+          <el-table-column label="环境"><template #default="{row}">{{ row.environment === 'production' ? '生产' : '测试' }}</template></el-table-column>
+          <el-table-column label="接入方式"><template #default="{row}">{{ modeLabel(row.mode) }}</template></el-table-column>
+          <el-table-column label="状态"><template #default="{row}"><el-tag :type="row.enabled ? 'success' : 'info'" effect="light">{{ row.enabled ? '已启用' : '已停用或待启用' }}</el-tag></template></el-table-column>
+          <el-table-column label="操作"><template #default="{row}"><el-button link type="primary" @click="open(channel,row)">查看设置</el-button></template></el-table-column>
+        </el-table>
+      </div>
     </section>
-    <el-drawer v-model="visible" destroy-on-close size="min(620px, 96vw)" title="渠道应用设置" @closed="clearSecrets">
-      <el-form label-position="top" :disabled="busy || !canEdit">
+    <el-drawer v-model="visible" destroy-on-close header-class="reception-channel-drawer-header" size="min(620px, 96vw)" title="渠道应用设置" @closed="clearSecrets">
+      <el-form class="channel-form" label-position="top" :disabled="busy || !canEdit">
         <el-form-item label="渠道">{{ channelNames[draft.channel] }}</el-form-item>
         <el-form-item label="应用显示名"><el-input v-model="draft.displayName" maxlength="80" /></el-form-item>
         <el-form-item label="小程序应用标识（AppID）"><el-input v-model="draft.appId" :disabled="!!current" placeholder="填写平台开放后台的小程序应用标识" /></el-form-item>
@@ -37,9 +39,9 @@
           <el-form-item :label="draft.channel === 'alipay' ? '支付宝企业编码（tntInstId）' : '绑定的客服账号或实例'"><el-input v-model="draft.platformAccount" :placeholder="draft.channel === 'alipay' ? '复制智能客服配置中的企业编码' : draft.platformProduct === 'douyin_im' ? '填写已绑定的公开客服主管抖音号' : '填写平台账号标识'" /></el-form-item>
         </template>
       </el-form>
-      <section v-if="current"><h3>联调记录</h3><dl><template v-for="[label,time] in observations" :key="label"><dt>{{ label }}</dt><dd>{{ time ? new Date(time).toLocaleString('zh-CN') : '待验证' }}</dd></template></dl><el-button v-if="canEdit && current.lastOutboundAt" @click="confirmReceipt">记录真机收件结果</el-button></section>
+      <section v-if="current" class="channel-observations"><h3>联调记录</h3><dl><template v-for="[label,time] in observations" :key="label"><dt>{{ label }}</dt><dd>{{ time ? new Date(time).toLocaleString('zh-CN') : '待验证' }}</dd></template></dl><el-button v-if="canEdit && current.lastOutboundAt" @click="confirmReceipt">记录真机收件结果</el-button></section>
       <el-alert v-if="error" :title="error" type="error" :closable="false" />
-      <template #footer><el-button v-if="canEdit" :loading="busy" type="primary" @click="save">保存配置</el-button><el-button v-if="current && canEdit" :disabled="busy" @click="transition('verify')">验证已保存配置</el-button><el-button v-if="current && canActivate" :disabled="busy" @click="transition(current.enabled ? 'disable' : 'enable')">{{ current.enabled ? '停用' : '启用' }}</el-button></template>
+      <template #footer><div class="drawer-actions"><el-button v-if="canEdit" :loading="busy" type="primary" @click="save">保存配置</el-button><el-button v-if="current && canEdit" :disabled="busy" @click="transition('verify')">验证已保存配置</el-button><el-button v-if="current && canActivate" :disabled="busy" @click="transition(current.enabled ? 'disable' : 'enable')">{{ current.enabled ? '停用' : '启用' }}</el-button></div></template>
     </el-drawer>
   </section>
 </template>
@@ -100,5 +102,84 @@ async function copyCallback() {
 onMounted(refresh)
 </script>
 <style scoped>
-.settings,.channel{display:grid;gap:16px}.channel{background:white;border:1px solid var(--dd-line);border-radius:12px;padding:20px}.settings header{display:flex;align-items:center;justify-content:space-between}.settings h2,.settings h3{margin:6px 0}.settings dl{display:grid;grid-template-columns:auto 1fr;gap:8px}.settings dd{margin:0}.settings .el-alert{margin-bottom:14px}
+.settings,
+.channel {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.settings {
+  background: var(--dd-bg);
+}
+
+.channel,
+.settings > header {
+  padding: 16px;
+  border: 1px solid var(--dd-line);
+  border-radius: var(--dd-radius);
+  background: var(--dd-surface);
+}
+
+.settings header,
+.drawer-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.settings header {
+  justify-content: space-between;
+}
+
+.settings h2,
+.settings h3 {
+  margin: 4px 0;
+  line-height: var(--dd-leading-title);
+}
+
+.settings h2 { font-size: var(--dd-pc-title); }
+.settings h3 { font-size: var(--dd-pc-section); color: var(--dd-nav); }
+.channel-table { overflow-x: auto; }
+.channel-table .el-table { min-width: 600px; }
+.channel-table :deep(th.el-table__cell) {
+  background: var(--dd-bg);
+  color: var(--dd-text-secondary);
+  font-size: var(--dd-pc-support);
+}
+
+:global(.el-drawer__header.reception-channel-drawer-header) {
+  margin-bottom: 0;
+  padding: 16px 20px;
+  background: var(--dd-nav);
+  color: var(--dd-surface);
+}
+
+:global(.reception-channel-drawer-header .el-drawer__close-btn),
+:global(.reception-channel-drawer-header .el-drawer__close-btn:hover) {
+  color: var(--dd-surface);
+}
+
+.channel-form .el-alert {
+  margin-bottom: 16px;
+}
+
+.channel-observations {
+  margin-bottom: 16px;
+  padding: 16px;
+  border: 1px solid var(--dd-line);
+  border-radius: var(--dd-radius);
+  background: var(--dd-bg);
+}
+
+.channel-observations h3 { color: var(--dd-nav); margin: 0; }
+.channel-observations dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 8px;
+}
+.channel-observations dd { margin: 0; overflow-wrap: anywhere; }
+.drawer-actions { justify-content: flex-end; }
+.drawer-actions .el-button + .el-button { margin-left: 0; }
 </style>

@@ -1,31 +1,32 @@
 <template>
-  <view class="screen">
-    <view class="tabs"><button v-for="item in available" :key="item.key" size="mini" :disabled="busy || tab === item.key" @tap="selectTab(item.key)">{{ item.name }}</button></view>
+  <view class="screen direction-b-screen operation-screen finance-screen">
+    <view class="operation-actions"><button class="action" :class="{ 'tab-active': tab === item.key }" v-for="item in available" :key="item.key" size="mini" :disabled="busy || tab === item.key" @tap="selectTab(item.key)">{{ item.name }}</button></view>
     <view v-if="identityError || error" class="error">{{ identityError || error }}</view>
     <template v-if="current">
-      <view v-if="current.options" class="filters"><picker :range="current.options" range-key="name" @change="filter = current.options[$event.detail.value].value"><view>筛选：{{ current.options.find(item => item.value === filter)?.name || '全部' }}</view></picker></view>
-      <input v-if="current.search" v-model.trim="keyword" :placeholder="current.search" />
-      <button :disabled="busy" size="mini" @tap="query">查询</button>
-      <template v-if="tab === 'campaigns'">
-        <button size="mini" @tap="editing = !editing">{{ editing ? '收起表单' : '新增方案' }}</button>
-        <view v-if="editing" class="card"><input v-model.trim="name" maxlength="80" placeholder="方案名称" /><input v-model="threshold" type="digit" placeholder="充值门槛（元）" />
+      <view class="card">
+        <view v-if="current.options"><picker :range="current.options" range-key="name" @change="filter = current.options[$event.detail.value].value"><view>筛选：{{ current.options.find(item => item.value === filter)?.name || '全部' }}</view></picker></view>
+        <input v-if="current.search" v-model.trim="keyword" :placeholder="current.search" />
+        <button class="action action-primary" :disabled="busy" size="mini" @tap="query">查询</button>
+        <button v-if="tab === 'campaigns'" class="action" size="mini" @tap="editing = !editing">{{ editing ? '收起表单' : '新增方案' }}</button>
+      </view>
+      <view v-if="tab === 'campaigns' && editing" class="card"><input v-model.trim="name" maxlength="80" placeholder="方案名称" /><input v-model="threshold" type="digit" placeholder="充值门槛（元）" />
           <picker :range="['固定金额', '百分比']" @change="percent = Number($event.detail.value) === 1"><view>奖励类型：{{ percent ? '百分比' : '固定金额' }}</view></picker>
           <input v-model="reward" type="digit" :placeholder="percent ? '奖励比例（整数百分比）' : '奖励金额（元）'" />
           <picker mode="date" :value="date" @change="date = $event.detail.value"><view>生效日期：{{ date }}</view></picker><picker mode="time" :value="time" @change="time = $event.detail.value"><view>北京时间：{{ time }}</view></picker>
-          <button :disabled="busy" @tap="createCampaign">保存草稿</button></view>
-      </template>
+          <button class="action action-primary" :disabled="busy" @tap="createCampaign">保存草稿</button>
+      </view>
       <view v-for="row in rows" :key="row.id" class="card">
         <template v-if="tab === 'campaigns'"><view>{{ row.name }} · {{ label(row.status) }}</view><view>满 ¥{{ cents(row.thresholdAmount) }} 奖励 {{ row.rewardType === 'percentage' ? row.rewardAmount + '%' : '¥' + cents(row.rewardAmount) }}</view><view>生效时间：{{ row.startsAt }}{{ row.endsAt ? ' 至 ' + row.endsAt : '' }}</view>
-          <button v-for="action in transitions[row.status] || []" :key="action" :disabled="busy" size="mini" @tap="setCampaign(row, action)">{{ actionLabels[action] }}</button></template>
+          <button class="action" v-for="action in transitions[row.status] || []" :key="action" :disabled="busy" size="mini" @tap="setCampaign(row, action)">{{ actionLabels[action] }}</button></template>
         <template v-else-if="tab === 'ledger'"><view>{{ row.account?.nickname }} · {{ row.type === 'INCOME' ? '收入' : '支出' }} ¥{{ row.amount }}</view><view>{{ label(row.fundingType) }} · 余额 ¥{{ row.balanceAfter }}</view><view>{{ row.relatedId }} {{ row.description }}</view><view>{{ row.createdAt }}</view></template>
         <template v-else-if="tab === 'refunds'"><view>{{ row.refundNo }} · {{ label(row.status) }}</view><view>{{ row.paymentNo }} · 退款本金 ¥{{ cents(row.amount) }}</view><view>{{ row.reason }} {{ row.createdAt }}</view></template>
-        <template v-else-if="tab === 'proofs'"><view>{{ row.orderNo }} · {{ label(row.reviewStatus) }}</view><view>转账金额 ¥{{ cents(row.payment?.amount) }} · {{ row.payment?.paymentNo }}</view><view>{{ row.remark }} {{ row.createdAt }}</view><view>{{ row.reviewRemark }}</view><button v-for="(id, index) in row.assetIds" :key="id" size="mini" @tap="preview(id)">查看凭证 {{ index + 1 }}</button>
-          <template v-if="row.reviewStatus === 'pending' && row.payment?.status === 'pending'"><input v-model.trim="remarks[row.id]" maxlength="200" placeholder="审核意见（驳回时必填）"/><button :disabled="busy" size="mini" @tap="review(row, true)">审核通过</button><button :disabled="busy" size="mini" @tap="review(row, false)">驳回凭证</button></template></template>
+        <template v-else-if="tab === 'proofs'"><view>{{ row.orderNo }} · {{ label(row.reviewStatus) }}</view><view>转账金额 ¥{{ cents(row.payment?.amount) }} · {{ row.payment?.paymentNo }}</view><view>{{ row.remark }} {{ row.createdAt }}</view><view>{{ row.reviewRemark }}</view><button class="action" v-for="(id, index) in row.assetIds" :key="id" size="mini" @tap="preview(id)">查看凭证 {{ index + 1 }}</button>
+          <template v-if="row.reviewStatus === 'pending' && row.payment?.status === 'pending'"><input v-model.trim="remarks[row.id]" maxlength="200" placeholder="审核意见（驳回时必填）"/><button class="action action-success" :disabled="busy" size="mini" @tap="review(row, true)">审核通过</button><button class="action action-danger" :disabled="busy" size="mini" @tap="review(row, false)">驳回凭证</button></template></template>
         <template v-else><view>{{ row.withdrawalNo }} · {{ label(row.status) }} · ¥{{ row.amount }}</view><view>{{ row.applicant?.nickname }} {{ row.applicant?.phone }} · {{ label(row.accountType) }}</view><view>收款信息：{{ formatAccount(row.accountInfo) }}</view><view>{{ row.createdAt }} {{ row.reviewRemark }}</view><view v-if="row.transfer">转账进度：{{ label(row.transfer.status) }} {{ row.transfer.failureMessage }}</view>
-          <template v-if="canReviewWithdrawal && row.status === 'pending'"><input v-model.trim="remarks[row.id]" maxlength="200" placeholder="审核意见（驳回时必填）"/><button :disabled="busy" size="mini" @tap="review(row, true)">审核通过</button><button :disabled="busy" size="mini" @tap="review(row, false)">驳回提现</button></template>
-          <button v-if="canReviewWithdrawal && row.status === 'approved' && row.accountType === 'wechat' && !row.transfer" :disabled="busy" @tap="transfer(row)">提交微信转账</button></template>
+          <template v-if="canReviewWithdrawal && row.status === 'pending'"><input v-model.trim="remarks[row.id]" maxlength="200" placeholder="审核意见（驳回时必填）"/><button class="action action-success" :disabled="busy" size="mini" @tap="review(row, true)">审核通过</button><button class="action action-danger" :disabled="busy" size="mini" @tap="review(row, false)">驳回提现</button></template>
+          <button class="action" v-if="canReviewWithdrawal && row.status === 'approved' && row.accountType === 'wechat' && !row.transfer" :disabled="busy" @tap="transfer(row)">提交微信转账</button></template>
       </view>
-      <view v-if="!busy && !rows.length">暂无记录</view><button v-if="rows.length < total" :disabled="busy" @tap="run(() => load(page + 1))">加载更多</button>
+      <view v-if="!busy && !rows.length">暂无记录</view><button class="action" v-if="rows.length < total" :disabled="busy" @tap="run(() => load(page + 1))">加载更多</button>
     </template>
   </view>
 </template>
@@ -67,4 +68,6 @@ function review(row,approved) { const action=approved?'approve':'reject', remark
 function transfer(row) { return change('确认提交微信转账',row.withdrawalNo+' · ¥'+row.amount,current.value.path+'/'+encodeURIComponent(row.id)+'/transfer','POST',{}) }
 function preview(id) { return run(async()=>{const actor=getSessionAccountId(); const file=await downloadPhoto('/ops/v1/payments/transfer-proof-assets/'+encodeURIComponent(id)+'/content'); if(actor===getSessionAccountId()) uni.previewImage({urls:[file]})}) }
 </script>
-<style scoped>.screen{padding:24rpx}.tabs{display:flex;gap:12rpx;flex-wrap:wrap}.card,.filters{margin:16rpx 0;padding:20rpx;background:white;border:1px solid #ddd}.error{color:#9a2418}input,picker{padding:12rpx}button{margin:8rpx}</style>
+
+<style scoped src="../../styles/operations-direction-b.css"></style>
+<style scoped src="./finance-direction-b.css"></style>

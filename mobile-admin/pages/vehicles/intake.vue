@@ -1,20 +1,20 @@
 <template>
-  <view class="screen">
+  <view class="screen direction-b-screen">
     <view v-if="error" class="error">{{ error }}</view>
-    <button v-if="!ready" :disabled="busy" @tap="initialize">重新加载入库资料</button>
+    <button class="action" v-if="!ready" :disabled="busy" @tap="initialize">重新加载入库资料</button>
     <form v-else class="card" @submit="save">
       <view v-if="application">申请编号：{{ application.serviceNo }}</view>
       <view v-if="application">入库门店：{{ store.label }}</view>
       <picker v-else :range="stores" range-key="label" @change="store = stores[Number($event.detail.value)]"><view>入库门店：{{ store?.label || '请选择' }}</view></picker>
       <input v-model.trim="keyword" placeholder="搜索品牌或型号" confirm-type="search" @confirm="findProfiles(1)" />
-      <button size="mini" :disabled="busy" @tap="findProfiles(1)">查询型号</button>
+      <button class="action" size="mini" :disabled="busy" @tap="findProfiles(1)">查询型号</button>
       <picker :range="profiles" range-key="label" @change="selectProfile"><view>品牌型号：{{ profile?.label || '请选择' }}</view></picker>
-      <button v-if="page < pages" size="mini" :disabled="busy" @tap="findProfiles(page + 1)">更多型号</button>
+      <button class="action" v-if="page < pages" size="mini" :disabled="busy" @tap="findProfiles(page + 1)">更多型号</button>
       <input v-model.trim="name" placeholder="车辆名称" />
       <view v-if="application">车牌号码：{{ application.licensePlate }}</view>
       <input v-else v-model.trim="plate" placeholder="车牌号码" />
       <view v-if="profile">车型默认 {{ profile.seats ?? 0 }} 座、{{ profile.beds ?? 0 }} 卧</view>
-      <button v-if="profile" size="mini" @tap="specification = specification ? null : specificationDraft(profile)">{{ specification ? '恢复沿用型号规格' : '设置本车独立规格' }}</button>
+      <button class="action" v-if="profile" size="mini" @tap="specification = specification ? null : specificationDraft(profile)">{{ specification ? '恢复沿用型号规格' : '设置本车独立规格' }}</button>
       <VehicleSpecificationFields v-if="specification" :draft="specification" />
       <input v-model="seats" type="number" placeholder="实际座位数（留空沿用型号）" /><input v-model="beds" type="number" placeholder="实际卧位数（留空沿用型号）" />
       <view>业务形态</view><checkbox-group @change="forms = $event.detail.value"><label v-for="(title, key) in vehicleForms" :key="key"><checkbox :value="key" :checked="forms.includes(key)" />{{ title }}</label></checkbox-group>
@@ -23,22 +23,22 @@
       <picker :range="sourceTypes" range-key="label" :value="sourceIndex" @change="changeSource"><view>车辆来源：{{ sourceTypes[sourceIndex].label }}</view></picker>
       <view v-if="sourceIndex">
         <input v-model.trim="ownerKeyword" :placeholder="sourceIndex === 1 ? '输入车主完整手机号查询' : '输入来源方名称或编号'" />
-        <button size="mini" :disabled="busy || !ownerKeyword" @tap="searchOwners(1)">查询来源方</button>
+        <button class="action" size="mini" :disabled="busy || !ownerKeyword" @tap="searchOwners(1)">查询来源方</button>
         <picker :range="owners" range-key="label" @change="owner = owners[Number($event.detail.value)]"><view>来源方：{{ owner?.label || '请选择' }}</view></picker>
-        <button v-if="moreOwners" size="mini" :disabled="busy" @tap="searchOwners(ownerPage + 1)">更多来源方</button>
+        <button class="action" v-if="moreOwners" size="mini" :disabled="busy" @tap="searchOwners(ownerPage + 1)">更多来源方</button>
       </view>
       <picker :range="insuranceOptions" range-key="label" :value="insuranceIndex" @change="insuranceIndex = Number($event.detail.value)"><view>保险状态：{{ insuranceOptions[insuranceIndex].label }}</view></picker>
       <view v-for="field in dateFields" :key="field.key">
         <picker mode="date" @change="details[field.key] = $event.detail.value"><view>{{ field.label }}：{{ details[field.key] || '请选择' }}</view></picker>
-        <button v-if="details[field.key]" size="mini" @tap="details[field.key] = ''">清除{{ field.label }}</button>
+        <button class="action" v-if="details[field.key]" size="mini" @tap="details[field.key] = ''">清除{{ field.label }}</button>
       </view>
       <input v-model.trim="details.telematicsProvider" placeholder="车联网服务商" /><input v-model.trim="details.telematicsDeviceId" placeholder="车联网设备编号" />
       <textarea v-model.trim="details.adminNotes" placeholder="后台备注" />
       <BrandDescriptionEditor :document="description" @update="description = $event" @editing="editingDescription = $event" />
-      <button size="mini" :disabled="busy || editingDescription" @tap="addMedia('image')">添加详情图片</button>
-      <button size="mini" :disabled="busy || editingDescription" @tap="addMedia('video')">添加详情视频</button>
+      <button class="action" size="mini" :disabled="busy || editingDescription" @tap="addMedia('image')">添加详情图片</button>
+      <button class="action" size="mini" :disabled="busy || editingDescription" @tap="addMedia('video')">添加详情视频</button>
       <textarea v-model.trim="reason" maxlength="200" placeholder="填写入库原因" />
-      <button form-type="submit" :disabled="busy || editingDescription">{{ application ? '保存入库并完成服务单' : '保存入库' }}</button>
+      <button class="action action-primary" form-type="submit" :disabled="busy || editingDescription">{{ application ? '保存入库并完成服务单' : '保存入库' }}</button>
     </form>
   </view>
 </template>
@@ -163,3 +163,33 @@ onShow(() => {
   if (!ready.value) return initialize()
 })
 </script>
+
+<style scoped>
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 16rpx;
+}
+.action {
+  align-self: flex-start;
+}
+.action-primary {
+  width: 100%;
+}
+input,
+textarea,
+picker > view:not(.card) {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 96rpx;
+  padding: 16rpx 20rpx;
+  border: 1px solid var(--dd-line);
+  border-radius: var(--dd-radius);
+  background: var(--dd-surface);
+  color: var(--dd-ink);
+}
+input:focus,
+textarea:focus {
+  border-color: var(--dd-action-primary);
+}
+</style>

@@ -1,0 +1,25 @@
+.finance-screen .action:not([disabled]):not(.action-primary) {
+  border-color: var(--dd-nav);
+}
+
+.finance-screen .action.action-warning:not([disabled]) {
+  border-color: var(--dd-warning);
+  color: var(--dd-warning);
+}
+
+.finance-screen .action.action-success:not([disabled]) {
+  border-color: var(--dd-success);
+  background: var(--dd-success);
+  color: var(--dd-surface);
+}
+
+.finance-screen .action.action-danger:not([disabled]) {
+  border-color: var(--dd-danger);
+  color: var(--dd-danger);
+}
+
+.finance-screen .action.tab-active[disabled] {
+  border-color: var(--dd-nav);
+  background: var(--dd-teal-100);
+  color: var(--dd-nav);
+}

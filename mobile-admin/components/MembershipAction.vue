@@ -1,6 +1,6 @@
 <template>
-  <form class="card" @submit="confirm">
-    <view>{{ action.label }}</view>
+  <form class="card operation-panel" @submit="confirm">
+    <view class="section-title">{{ action.label }}</view>
     <view v-if="row.orderNo">订单：{{ row.orderNo }}</view><view v-if="row.refundNo">退款单：{{ row.refundNo }}</view>
     <view v-if="row.benefitName">权益：{{ row.benefitName }}</view>
     <view v-if="accountId">会员账号：{{ accountId }}</view>
@@ -8,7 +8,7 @@
     <label v-if="action.number">{{ action.number }}<input v-model="quantity" :type="action.code === 'adjust' ? 'text' : action.code === 'refund' ? 'digit' : 'number'" /></label>
     <label>办理原因<input v-model.trim="reason" maxlength="120" /></label>
     <view v-if="error" class="error">{{ error }}</view>
-    <button form-type="submit" :disabled="busy" size="mini">确认办理</button><button :disabled="busy" size="mini" @tap="$emit('cancel')">取消</button>
+    <button class="action action-primary" form-type="submit" :disabled="busy" size="mini">确认办理</button><button class="action" :disabled="busy" size="mini" @tap="$emit('cancel')">取消</button>
   </form>
 </template>
 <script setup>
@@ -56,3 +56,5 @@ async function confirm() {
   finally { busy.value = false }
 }
 </script>
+
+<style scoped src="../styles/operations-direction-b.css"></style>

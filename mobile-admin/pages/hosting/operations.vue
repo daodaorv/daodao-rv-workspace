@@ -1,38 +1,38 @@
 <template>
-  <view class="page">
+  <view class="screen direction-b-screen operation-screen">
     <HostingCostOperations v-if="costOnly || costView" :binding="costView?.binding" :mode="costOnly ? 'both' : 'services'" :show-back="!costOnly" @close="costView = null" />
     <HostingBindingEditor v-else-if="editor" :binding="editor.binding" @close="editor = null" @saved="afterBindingSaved" />
     <template v-else>
     <view class="toolbar">
-      <button size="mini" :type="tab === 'assets' ? 'primary' : 'default'" :disabled="busy" @tap="switchTab('assets')">托管资产</button>
-      <button size="mini" :type="tab === 'income' ? 'primary' : 'default'" :disabled="busy" @tap="switchTab('income')">收益台账</button>
-      <button size="mini" :disabled="busy" @tap="costView = {}">待安排的成本服务</button>
+      <button class="action" :class="{ 'tab-active': tab === 'assets' }" size="mini" :disabled="busy" @tap="switchTab('assets')">托管资产</button>
+      <button class="action" :class="{ 'tab-active': tab === 'income' }" size="mini" :disabled="busy" @tap="switchTab('income')">收益台账</button>
+      <button class="action" size="mini" :disabled="busy" @tap="costView = {}">待安排的成本服务</button>
     </view>
     <view v-if="tab === 'assets'" class="card">
-      <button size="mini" :disabled="busy" @tap="openBindingEditor(null)">新建托管绑定</button>
+      <button class="action" :class="{ 'action-primary': !payoutDraft }" size="mini" :disabled="busy" @tap="openBindingEditor(null)">新建托管绑定</button>
       <input v-model="keyword" maxlength="80" placeholder="车牌、车辆、车主或合同号" confirm-type="search" @confirm="load(1)" />
       <picker :range="assetFilters" range-key="label" @change="status = assetFilters[Number($event.detail.value)].value"><view>绑定状态：{{ assetFilters.find(item => item.value === status)?.label }}</view></picker>
     </view>
     <view v-else class="card">
-      <view v-if="vehicle.id">车辆：{{ vehicle.name }} <button size="mini" :disabled="busy" @tap="clearVehicle">查看全部车辆</button></view>
+      <view v-if="vehicle.id">车辆：{{ vehicle.name }} <button class="action" size="mini" :disabled="busy" @tap="clearVehicle">查看全部车辆</button></view>
       <picker mode="date" @change="startDate = $event.detail.value"><view>开始日期：{{ startDate || '不限' }}</view></picker>
       <picker mode="date" @change="endDate = $event.detail.value"><view>结束日期：{{ endDate || '不限' }}</view></picker>
-      <button size="mini" :disabled="busy" @tap="clearDates">清除日期</button>
+      <button class="action" size="mini" :disabled="busy" @tap="clearDates">清除日期</button>
     </view>
-    <button size="mini" :loading="busy" :disabled="busy" @tap="load(1)">查询</button>
+    <button class="action" size="mini" :loading="busy" :disabled="busy" @tap="load(1)">查询</button>
     <view v-if="error" class="error">{{ error }}</view>
     <view v-if="summary && tab === 'assets'" class="card">
-      <view>托管资产 {{ summary.totalBindingCount }} 辆 · 有效绑定 {{ summary.activeBindingCount }} 辆</view>
+      <view class="section-title">托管资产 {{ summary.totalBindingCount }} 辆 · 有效绑定 {{ summary.activeBindingCount }} 辆</view>
       <view>风险车辆 {{ summary.assetRiskCount }} 辆 · 合同临期 {{ summary.contractExpiringSoonCount }} 份</view>
       <view v-for="risk in summary.assetRiskRecords" :key="risk.bindingId + risk.riskType">{{ risk.plateNumber || risk.vehicleName }} · {{ risk.message }}</view>
     </view>
     <view v-if="summary && tab === 'income'" class="card">
-      <view>累计收益 {{ money(summary.totalIncome) }}</view>
+      <view class="section-title">累计收益 {{ money(summary.totalIncome) }}</view>
       <view>今日待结 {{ money(summary.todayPending) }} · 本月预估 {{ money(summary.monthEstimate) }}</view>
     </view>
     <view v-for="row in rows" :key="row.id" class="card">
       <template v-if="tab === 'assets'">
-        <view>{{ row.plateNumber || row.vehicle.licensePlate || '车牌待完善' }} · {{ row.vehicle.name }}</view>
+        <view class="section-title">{{ row.plateNumber || row.vehicle.licensePlate || '车牌待完善' }} · {{ row.vehicle.name }}</view>
         <view>{{ row.vehicle.storeName }} · {{ bindingNames[row.status] || '状态待核查' }}</view>
         <view v-if="row.status === 'paused'">已有订单仍按原协议结算</view>
         <view>车主：{{ row.account.nickname || '未设置昵称' }}</view>
@@ -40,26 +40,26 @@
         <view>到期：{{ date(row.contractEndDate) }} · 维保：{{ date(row.nextMaintenanceAt) }}</view>
         <view>保险：{{ row.insuranceStatus || '待核查' }} · 累计收益 {{ money(row.incomeSummary.totalIncome) }}</view>
         <view v-if="['active', 'paused'].includes(row.status)">收益付款：{{ row.incomePayoutPaused ? '已暂停' : '正常' }}</view>
-        <button size="mini" :disabled="busy" @tap="openIncome(row)">查看该车收益</button>
-        <button size="mini" :disabled="busy" @tap="openBindingEditor(row)">编辑绑定</button>
-        <button v-if="row.status === 'active' || row.status === 'paused'" size="mini" :disabled="busy" @tap="openCostBinding(row)">绑定详情 · 开成本单</button>
-        <button v-if="['active', 'paused'].includes(row.status)" size="mini" :disabled="busy" @tap="payoutDraft = { row, reason: '', mode: 'payout' }">{{ row.incomePayoutPaused ? '恢复收益付款' : '暂停收益付款' }}</button>
-        <button v-if="['active', 'paused', 'pending'].includes(row.status)" size="mini" :disabled="busy" @tap="payoutDraft = { row, reason: '', mode: 'availability' }">{{ row.status === 'active' ? '下架' : '上架' }}</button>
-        <button v-if="row.status !== 'terminated'" size="mini" :disabled="busy" @tap="payoutDraft = { row, reason: '', mode: 'terminate' }">终止托管</button>
+        <button class="action" size="mini" :disabled="busy" @tap="openIncome(row)">查看该车收益</button>
+        <button class="action" size="mini" :disabled="busy" @tap="openBindingEditor(row)">编辑绑定</button>
+        <button class="action" v-if="row.status === 'active' || row.status === 'paused'" size="mini" :disabled="busy" @tap="openCostBinding(row)">绑定详情 · 开成本单</button>
+        <button class="action" v-if="['active', 'paused'].includes(row.status)" size="mini" :disabled="busy" @tap="payoutDraft = { row, reason: '', mode: 'payout' }">{{ row.incomePayoutPaused ? '恢复收益付款' : '暂停收益付款' }}</button>
+        <button class="action" v-if="['active', 'paused', 'pending'].includes(row.status)" size="mini" :disabled="busy" @tap="payoutDraft = { row, reason: '', mode: 'availability' }">{{ row.status === 'active' ? '下架' : '上架' }}</button>
+        <button class="action" v-if="row.status !== 'terminated'" size="mini" :disabled="busy" @tap="payoutDraft = { row, reason: '', mode: 'terminate' }">终止托管</button>
         <view v-if="payoutDraft?.row.id === row.id">
           <view v-if="payoutDraft.mode === 'terminate'">终止后，托管合同结束，收益付款暂停。</view>
           <view v-if="payoutDraft.mode === 'availability' && row.status === 'active'">下架后不接新租赁，已有订单仍按原协议结算。</view>
           <textarea v-model="payoutDraft.reason" maxlength="500" placeholder="填写变更原因" />
-          <button size="mini" type="primary" :disabled="busy || !payoutDraft.reason.trim()" @tap="saveBindingAction">{{ payoutDraft.mode === 'terminate' ? '确认终止' : '确认变更' }}</button>
-          <button size="mini" :disabled="busy" @tap="payoutDraft = null">取消</button>
+          <button class="action action-primary" size="mini" :disabled="busy || !payoutDraft.reason.trim()" @tap="saveBindingAction">{{ payoutDraft.mode === 'terminate' ? '确认终止' : '确认变更' }}</button>
+          <button class="action" size="mini" :disabled="busy" @tap="payoutDraft = null">取消</button>
         </view>
       </template>
       <template v-else>
-        <view>{{ row.orderNo }} · {{ row.statusText }}</view>
-        <view>{{ row.plateNumber || '车牌待完善' }} · {{ row.vehicleName }}</view>
+        <view class="section-title">{{ row.orderNo }} · {{ row.statusText }}</view>
+        <view class="section-title">{{ row.plateNumber || '车牌待完善' }} · {{ row.vehicleName }}</view>
         <view>{{ row.period }}</view>
         <view>订单金额 {{ money(row.orderAmount) }} · 实收 {{ money(row.amount) }}</view>
-        <button size="mini" :disabled="busy" @tap="loadSettlementReview(row.id)">核对收益结算</button>
+        <button class="action" size="mini" :disabled="busy" @tap="loadSettlementReview(row.id)">核对收益结算</button>
         <view v-if="settlementReview?.id === row.id">
           <view v-if="settlementReview.ownerName && (settlementReview.posted || settlementReview.ownerShareAmount != null)">{{ settlementReview.posted ? '入账车主' : '完成时合同车主' }}：{{ settlementReview.ownerName }}</view>
           <view v-if="settlementReview.posted">已入账 {{ money(settlementReview.posted.amount) }}</view>
@@ -71,16 +71,16 @@
             </template>
             <view v-else>尚未核实订单完成时的合同分成金额</view>
             <view v-for="reason in settlementReview.blockers" :key="reason">{{ reason }}</view>
-            <button v-if="settlementReview.canSettle === true && settlementReview.ownerShareAmount != null && !settlementReview.blockers.length" :disabled="busy" @tap="postIncome">登记车主收益入账</button>
+            <button class="action action-primary" v-if="settlementReview.canSettle === true && settlementReview.ownerShareAmount != null && !settlementReview.blockers.length" :disabled="busy" @tap="postIncome">登记车主收益入账</button>
           </template>
         </view>
       </template>
     </view>
     <view v-if="loaded && !rows.length">{{ tab === 'assets' ? '暂无托管绑定' : '暂无收益记录' }}</view>
     <view v-if="pagination.pages > 1" class="toolbar">
-      <button size="mini" :disabled="busy || pagination.current <= 1" @tap="load(pagination.current - 1)">上一页</button>
+      <button class="action" size="mini" :disabled="busy || pagination.current <= 1" @tap="load(pagination.current - 1)">上一页</button>
       <text>第 {{ pagination.current }} / {{ pagination.pages }} 页</text>
-      <button size="mini" :disabled="busy || pagination.current >= pagination.pages" @tap="load(pagination.current + 1)">下一页</button>
+      <button class="action" size="mini" :disabled="busy || pagination.current >= pagination.pages" @tap="load(pagination.current + 1)">下一页</button>
     </view>
     </template>
   </view>
@@ -225,11 +225,13 @@ onUnload(() => { pageOpen = false; settlementReview.value = null })
 </script>
 
 <style scoped>
-.page { padding: 24rpx; }
+.direction-b-screen .action.tab-active:not([disabled]) {
+  background: var(--dd-teal-100);
+  border-color: var(--dd-nav);
+  font-weight: 700;
+}
 .toolbar { display: flex; flex-wrap: wrap; gap: 12rpx; align-items: center; }
-.card { padding: 22rpx; margin: 16rpx 0; border: 1px solid #dce5df; background: #fff; border-radius: 16rpx; line-height: 1.65; }
-.card button { margin: 10rpx 0 0; }
-input, picker, textarea { padding: 12rpx; margin: 8rpx 0; background: #f3f7f4; border-radius: 8rpx; }
 textarea { box-sizing: border-box; width: 100%; height: 150rpx; }
-.error { color: #a22927; margin: 12rpx 0; }
+.error { color: var(--dd-danger); margin: 12rpx 0; }
 </style>
+<style scoped src="../../styles/operations-direction-b.css"></style>

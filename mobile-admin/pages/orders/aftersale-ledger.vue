@@ -1,7 +1,7 @@
 <template>
-  <view class="screen">
+  <view class="screen direction-b-screen">
     <view v-if="identityError || error" class="error">{{ identityError || error }}</view>
-    <view v-if="formMode && selected" class="card">
+    <view v-if="formMode && selected" class="card aftersale-fee-stack">
       <AftersaleLedgerForm
         :key="selected.id + formMode"
         :row="selected"
@@ -11,23 +11,23 @@
       />
     </view>
     <template v-else>
-      <view class="card">
-        <picker :range="tabs" range-key="title" :value="tab" @change="switchTab"
+      <view class="card aftersale-fee-stack">
+        <picker class="aftersale-fee-field aftersale-fee-picker" :range="tabs" range-key="title" :value="tab" @change="switchTab"
           ><view>{{ tabs[tab].title }} ▾</view></picker
         >
-        <input v-model.trim="orderNo" placeholder="订单号" /><input
+        <input class="aftersale-fee-field" v-model.trim="orderNo" placeholder="订单号" /><input class="aftersale-fee-field"
           v-model.trim="vendor"
           placeholder="供应商名称"
         />
-        <button size="mini" :disabled="busy" @tap="load(1)">查询</button>
+        <button class="action action-primary aftersale-fee-query" size="mini" :disabled="busy" @tap="load(1)">查询</button>
       </view>
-      <view v-for="r in rows" :key="r.id" class="card">
-        <view>{{ r.expenseNo }} {{ r.settlementNo || '' }} · {{ statuses[r.status] || '状态待核对' }}</view>
-        <view>{{ r.vendorName }} · 订单 {{ r.orderNo }}</view>
-        <button v-for="proof in attachments(r)" :key="proof.id" size="mini" @tap="preview(proof.id)">
+      <view v-for="r in rows" :key="r.id" class="card aftersale-fee-grid">
+        <view class="aftersale-fee-title">{{ r.expenseNo }} {{ r.settlementNo || '' }} · {{ statuses[r.status] || '状态待核对' }}</view>
+        <view class="support">{{ r.vendorName }} · 订单 {{ r.orderNo }}</view>
+        <button class="action aftersale-fee-secondary" v-for="proof in attachments(r)" :key="proof.id" size="mini" @tap="preview(proof.id)">
           {{ proof.label }}
         </button>
-        <view
+        <view class="aftersale-fee-amount"
           >{{ tab ? '应付' : '费用' }} {{ tab ? r.payableAmount : r.amount }} 元 · 税额
           {{ r.taxAmount }} 元</view
         >
@@ -37,8 +37,9 @@
           >
           <view v-if="r.description">{{ r.description }}</view
           ><view v-if="r.reviewRemark">审核说明：{{ r.reviewRemark }}</view>
-          <button v-if="allow('expenses.create')" size="mini" @tap="open(r, 'invoice')">上传票据 PDF</button>
+          <button class="action aftersale-fee-secondary" v-if="allow('expenses.create')" size="mini" @tap="open(r, 'invoice')">上传票据 PDF</button>
           <button
+            class="action action-primary"
             v-if="r.status === 'pending' && allow('expenses.review')"
             size="mini"
             @tap="open(r, 'review')"
@@ -46,6 +47,7 @@
             审核费用
           </button>
           <button
+            class="action aftersale-fee-secondary"
             v-if="r.status === 'approved' && allow('tax_invoices.validate')"
             size="mini"
             @tap="open(r, 'tax')"
@@ -53,6 +55,7 @@
             核验税票
           </button>
           <button
+            class="action aftersale-fee-secondary"
             v-if="r.status === 'approved' && allow('vendor_settlements.create')"
             size="mini"
             @tap="open(r, 'settlement')"
@@ -65,6 +68,7 @@
             >付款流水 {{ r.paymentReferenceNo }} · 已付 {{ r.paidAmount }} 元</view
           >
           <button
+            class="action action-primary"
             v-if="r.status === 'pending' && allow('vendor_settlements.manage')"
             size="mini"
             @tap="open(r, 'confirm')"
@@ -72,6 +76,7 @@
             确认应付
           </button>
           <button
+            class="action aftersale-fee-secondary"
             v-if="r.status === 'confirmed' && allow('vendor_payments.proof')"
             size="mini"
             @tap="open(r, 'payment')"
@@ -79,6 +84,7 @@
             登记付款凭证
           </button>
           <button
+            class="action aftersale-fee-danger"
             v-if="['pending', 'confirmed'].includes(r.status) && allow('vendor_settlements.manage')"
             size="mini"
             @tap="open(r, 'cancel')"
@@ -87,8 +93,8 @@
           </button>
         </template>
       </view>
-      <view v-if="!busy && !error && !rows.length">暂无符合条件的记录</view>
-      <button v-if="page < pages" :disabled="busy" @tap="load(page + 1)">加载更多</button>
+      <view v-if="!busy && !error && !rows.length" class="support aftersale-fee-empty">暂无符合条件的记录</view>
+      <button class="action aftersale-fee-secondary" v-if="page < pages" :disabled="busy" @tap="load(page + 1)">加载更多</button>
     </template>
   </view>
 </template>
@@ -212,3 +218,5 @@ onShow(() => {
   load(1)
 })
 </script>
+
+<style scoped src="../../styles/aftersale-ledger-direction-b.css"></style>

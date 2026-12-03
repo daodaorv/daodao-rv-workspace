@@ -1,8 +1,8 @@
 <template>
-  <view>
-    <view v-if="!mode"><button v-for="key in available" :key="key" size="mini" @tap="begin(key)">{{ label[key] }}</button></view>
+  <view v-if="available.length || mode || error" class="mall-step direction-b-screen">
+    <view v-if="!mode" class="operation-actions"><button class="action" v-for="key in available" :key="key" size="mini" @tap="begin(key)">{{ label[key] }}</button></view>
     <view v-else>
-      <view>{{ label[mode] }}</view>
+      <view class="section-title">{{ label[mode] }}</view>
       <input v-if="mode === 'listing'" v-model="form.title" maxlength="120" placeholder="寄售车源展示标题" />
       <template v-if="mode === 'assessment'">
         <input v-model="form.grade" maxlength="40" placeholder="车况等级" /><input v-model="form.mileage" type="number" placeholder="里程（公里，选填）" />
@@ -10,20 +10,23 @@
       </template>
       <template v-if="mode === 'paper' || mode === 'electronic'">
         <input v-model="form.scope" maxlength="300" placeholder="授权范围" /><picker mode="date" @change="form.until = $event.detail.value"><view>{{ form.until || '选择授权截止日期' }}</view></picker>
-        <template v-if="mode === 'paper'"><input v-model="form.reference" maxlength="120" placeholder="已签纸质协议编号" /><button size="mini" :disabled="busy" @tap="upload">{{ form.asset ? '重新上传协议凭证' : '上传协议凭证' }}</button></template>
-        <template v-else><button size="mini" :disabled="busy" @tap="loadContracts">刷新已签协议</button><picker :range="contracts" range-key="label" @change="form.contract = contracts[Number($event.detail.value)]"><view>{{ form.contract?.label || '选择本委托已签协议' }}</view></picker></template>
+        <template v-if="mode === 'paper'"><input v-model="form.reference" maxlength="120" placeholder="已签纸质协议编号" /><button class="action" size="mini" :disabled="busy" @tap="upload">{{ form.asset ? '重新上传协议凭证' : '上传协议凭证' }}</button></template>
+        <template v-else><button class="action" size="mini" :disabled="busy" @tap="loadContracts">刷新已签协议</button><picker :range="contracts" range-key="label" @change="form.contract = contracts[Number($event.detail.value)]"><view>{{ form.contract?.label || '选择本委托已签协议' }}</view></picker></template>
       </template>
       <textarea v-if="mode !== 'listing'" v-model="form.reason" maxlength="300" placeholder="填写办理原因" />
-      <button size="mini" :disabled="busy" @tap="mode = ''">取消</button><button size="mini" :disabled="busy" @tap="save">确认办理</button>
+      <view class="operation-actions">
+        <button class="action" size="mini" :disabled="busy" @tap="mode = ''">取消</button>
+        <button class="action" size="mini" :class="{ 'action-primary': primary }" :disabled="busy" @tap="save">确认办理</button>
+      </view>
     </view>
-    <view v-if="error">{{ error }}</view>
+    <view v-if="error" class="error">{{ error }}</view>
   </view>
 </template>
 <script setup>
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { getSessionAccountId, request, uploadPhoto } from '../utils/api.js'
-const props = defineProps({ mandate: { type: Object, required: true }, permissions: { type: Array, required: true } })
-const emit = defineEmits(['saved'])
+const props = defineProps({ primary: Boolean, mandate: { type: Object, required: true }, permissions: { type: Array, required: true } })
+const emit = defineEmits(['saved', 'activate'])
 const actor = getSessionAccountId(), mandateId = props.mandate.id
 let mounted = true
 const current = () => mounted && !!actor && actor === getSessionAccountId() && mandateId === props.mandate.id
@@ -46,6 +49,7 @@ async function run(action) {
 function begin(key) {
   if (busy.value || !current() || !available.value.includes(key)) return
   mode.value = key
+  emit('activate')
   error.value = ''
   const evaluation = props.mandate.evaluation || {}
   form.value = { reason: '', grade: evaluation.conditionGrade || '', mileage: String(evaluation.mileage ?? ''), estimate: evaluation.estimatedValueCents ? String(evaluation.estimatedValueCents / 100) : '', findings: evaluation.findings || '', scope: '', until: '', reference: '', asset: '', contract: null }
@@ -109,3 +113,15 @@ function save() {
   })
 }
 </script>
+
+<style scoped src="../styles/operations-direction-b.css"></style>
+
+<style scoped>
+.mall-step {
+  display: flex;
+  flex-direction: column;
+  gap: 16rpx;
+  padding-top: 16rpx;
+  border-top: 1px solid var(--dd-line);
+}
+</style>

@@ -6,7 +6,7 @@
         <el-input v-model="keyword" clearable placeholder="手机号 / 昵称" @keyup.enter="loadAccounts" />
         <el-select v-model="userTypeFilter" placeholder="账号类型" @change="loadAccounts"><el-option label="全部类型" value="all" /><el-option label="PC 管理员" value="pc_admin" /><el-option label="移动管理员" value="mobile_admin" /><el-option label="用户" value="customer" /></el-select>
         <el-select v-model="statusFilter" placeholder="状态" @change="loadAccounts"><el-option label="全部状态" value="all" /><el-option label="正常" value="active" /><el-option label="停用" value="disabled" /><el-option label="冻结" value="frozen" /></el-select>
-        <el-button type="primary" @click="loadAccounts">刷新</el-button><el-button type="success" @click="openInviteDrawer">新增系统账号</el-button>
+        <el-button type="primary" @click="loadAccounts">刷新</el-button><el-button type="primary" plain @click="openInviteDrawer">新增系统账号</el-button>
       </div>
     </section>
     <el-alert v-if="errorMessage" type="error" :closable="false" :title="errorMessage" />
@@ -49,5 +49,65 @@ onMounted(async () => { await Promise.all([loadRoles(), loadAccounts()]) })
 </script>
 
 <style scoped>
-.page,.toolbar,.drawer-form{display:grid;gap:16px}.toolbar{grid-template-columns:minmax(0,1fr) auto;align-items:end}.toolbar__actions{display:grid;grid-template-columns:220px 140px 140px auto auto;gap:10px}.eyebrow{margin:0 0 6px;color:rgba(22,33,47,.56);font-size:12px}.toolbar h2{margin:0}.muted{display:block;color:rgba(22,33,47,.6)}.role-tag{margin:2px 4px 2px 0}@media (max-width:920px){.toolbar{grid-template-columns:1fr}.toolbar__actions{grid-template-columns:1fr}}
+.page,
+.toolbar,
+.drawer-form {
+  display: grid;
+  gap: 16px;
+}
+
+.toolbar {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+}
+
+.toolbar__actions {
+  display: grid;
+  grid-template-columns: minmax(160px, 220px) 140px 140px auto auto;
+  gap: 8px;
+}
+
+.eyebrow {
+  margin: 0 0 6px;
+  color: var(--dd-nav);
+  font-size: var(--dd-pc-support);
+}
+
+.toolbar h2 {
+  margin: 0;
+  font-size: var(--dd-pc-title);
+  line-height: var(--dd-leading-title);
+}
+
+.muted {
+  display: block;
+  color: var(--dd-text-secondary);
+}
+
+.role-tag {
+  margin: 2px 4px 2px 0;
+}
+
+@media (max-width: 1100px) {
+  .toolbar {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .toolbar__actions {
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  }
+}
+.page > :deep(.el-table) {
+  width: 100%;
+  min-width: 0;
+  border-radius: var(--dd-radius-lg);
+  --el-table-header-bg-color: var(--dd-line-soft);
+  --el-table-header-text-color: var(--dd-text-secondary);
+  --el-table-border-color: var(--dd-line);
+  --el-table-text-color: var(--dd-ink);
+}
+
+.page > :deep(.el-table th) {
+  font-size: var(--dd-pc-support);
+}
 </style>

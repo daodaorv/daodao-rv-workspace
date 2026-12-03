@@ -98,7 +98,7 @@
 
       <view class="contact-selector">
         <view class="selector-left">
-          <u-icon name="server-man" size="20" color="#FF9F29"></u-icon>
+          <u-icon name="server-man" size="20" color="#FF8A1F"></u-icon>
           <text class="selector-label">常用联系人</text>
         </view>
         <view class="selector-action" @tap="openContactSelector">
@@ -225,7 +225,7 @@
       <view class="agreement-box">
         <checkbox-group @change="onAgreementChange">
           <label class="agreement-label">
-            <checkbox value="agree" :checked="agreed" color="#FF9F29" />
+            <checkbox value="agree" :checked="agreed" color="#FF8A1F" />
             <text class="agreement-text">我已阅读并同意</text>
             <text class="agreement-link" @tap.stop="viewAgreement">《营地预订协议》</text>
           </label>
@@ -1006,7 +1006,7 @@ const submitBooking = async () => {
 .campsite-booking {
   min-height: 100vh;
   background-color: $uni-bg-color;
-  padding-bottom: 140rpx;
+  padding-bottom: calc(128rpx + env(safe-area-inset-bottom));
 }
 
 // 营地信息卡片
@@ -1526,7 +1526,7 @@ const submitBooking = async () => {
         font-weight: 500;
 
         &.highlight {
-          color: $uni-color-error;
+          color: $uni-color-primary;
           font-weight: 700;
         }
       }
@@ -1551,8 +1551,8 @@ const submitBooking = async () => {
   left: 0;
   right: 0;
   background-color: $uni-bg-color-card;
-  padding: $uni-spacing-lg $uni-spacing-xl;
-  padding-bottom: calc(#{$uni-spacing-lg} + env(safe-area-inset-bottom));
+  padding: $uni-spacing-sm $uni-spacing-md;
+  padding-bottom: calc(#{$uni-spacing-sm} + env(safe-area-inset-bottom));
   box-shadow: 0 -4rpx 20rpx rgba(0, 0, 0, 0.05);
   display: flex;
   align-items: center;
@@ -1575,13 +1575,13 @@ const submitBooking = async () => {
 
       .bar-symbol {
         font-size: $uni-font-size-xs;
-        color: $uni-color-error;
+        color: $uni-color-primary;
         font-weight: 600;
       }
 
       .bar-amount {
         font-size: 44rpx;
-        color: $uni-color-error;
+        color: $uni-color-primary;
         font-weight: 700;
         margin-left: 4rpx;
         font-family: 'DIN Alternate', sans-serif;
@@ -1590,14 +1590,16 @@ const submitBooking = async () => {
   }
 
   .submit-btn {
-    padding: $uni-spacing-lg $uni-spacing-xl;
-    background: $uni-color-primary-gradient;
+    min-height: 88rpx;
+    padding: 0 $uni-spacing-md;
+    line-height: 88rpx;
+    margin: 0;
+    background: $uni-color-primary;
     color: $uni-text-color-inverse;
     border-radius: $uni-radius-btn;
     font-size: $uni-font-size-base;
     font-weight: 600;
     border: none;
-    box-shadow: $uni-shadow-glow;
     transition: all 0.2s ease;
 
     &::after {
@@ -1612,7 +1614,6 @@ const submitBooking = async () => {
     &.disabled {
       background: $uni-bg-color-grey;
       color: $uni-text-color-placeholder;
-      box-shadow: none;
     }
   }
 }

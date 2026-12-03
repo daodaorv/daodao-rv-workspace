@@ -1,30 +1,32 @@
 <template>
-  <view class="screen">
+  <view class="screen direction-b-screen operation-screen">
     <picker :range="['通知模板','发送记录']" :value="tab" :disabled="busy" @change="switchTab"><view>{{ tab ? '发送记录' : '通知模板' }} ▾</view></picker>
     <view v-if="error" class="error">{{ error }}</view><view v-if="busy">正在处理</view>
     <view v-if="tab" class="card">
       <input v-model.trim="keyword" placeholder="搜索标题、正文或接收人" /><input v-model.trim="category" placeholder="通知类型编码" />
       <picker :range="statuses" range-key="name" :value="statusIndex" @change="statusIndex = Number($event.detail.value)"><view>状态：{{ statuses[statusIndex].name }}</view></picker>
     </view>
-    <button size="mini" :disabled="busy" @tap="load(1)">{{ tab ? '查询记录' : '刷新模板' }}</button>
-    <view v-if="allowed && !mode && !tab"><button size="mini" @tap="edit()">新增模板</button><button size="mini" @tap="compose('send')">自定义通知</button></view>
+    <button class="action" :class="{ 'action-primary': tab && !mode }" size="mini" :disabled="busy" @tap="load(1)">{{ tab ? '查询记录' : '刷新模板' }}</button>
+    <view v-if="allowed && !mode && !tab" class="operation-actions"><button class="action action-primary" size="mini" @tap="edit()">新增模板</button><button class="action" size="mini" @tap="compose('send')">自定义通知</button></view>
     <form v-if="mode" class="card" @submit="submit">
-      <view>{{ titles[mode] }}</view>
+      <view class="section-title">{{ titles[mode] }}</view>
       <template v-if="mode === 'edit'"><label>模板编码<input v-model.trim="form.code" maxlength="80" /></label><label>模板名称<input v-model.trim="form.name" maxlength="80" /></label><label>排序<input v-model="form.sort" type="number" /></label><label>启用<switch :checked="form.active" @change="form.active = $event.detail.value" /></label></template>
       <template v-if="mode === 'edit' || (mode === 'send' && !target.id)"><label>类型编码<input v-model.trim="form.type" /></label><label>渠道编码<input v-model.trim="form.channel" /></label><label>标题<input v-model.trim="form.title" maxlength="120" /></label><label>正文<textarea v-model="form.content" maxlength="1000" /></label></template>
       <view v-if="target.name">模板：{{ target.name }}</view>
       <template v-if="mode === 'send' || mode === 'test'"><input v-model.trim="form.recipientAccountId" placeholder="接收人账号编号" /><input v-model.trim="form.storeId" placeholder="或填写接收门店编号" /></template>
       <textarea v-if="['send','test','preview'].includes(mode)" v-model="form.variables" placeholder="变量（JSON 对象，可留空）" />
       <input v-if="mode !== 'preview'" v-model.trim="form.reason" placeholder="办理原因" maxlength="200" />
-      <button size="mini" :disabled="busy" form-type="submit">{{ mode === 'preview' ? '查看预览' : '确认办理' }}</button><button size="mini" :disabled="busy" @tap="close">取消</button>
+      <view class="operation-actions">
+        <button class="action" :class="{ 'action-primary': mode !== 'preview' }" size="mini" :disabled="busy" form-type="submit">{{ mode === 'preview' ? '查看预览' : '确认办理' }}</button><button class="action" size="mini" :disabled="busy" @tap="close">取消</button>
+      </view>
       <view v-if="preview"><view>{{ preview.rendered.title }}</view><view>{{ preview.rendered.content }}</view><view v-for="v in preview.variables" :key="v.key">{{ v.key }}：{{ v.missing ? '待提供' : v.sampleValue }}</view></view>
     </form>
     <view v-if="allowed && !busy && !rows.length">暂无记录</view>
-    <view v-for="row in rows" :key="row.id" class="card"><view>{{ tab ? row.title : row.name }}</view><view>{{ row.content }}</view>
-      <template v-if="tab"><view>{{ statusText(row.status) }} · 重试 {{ row.retryCount }} 次</view><view>{{ row.recipient?.nickname || row.store?.name || row.recipientAccountId || row.storeId }}</view><view v-if="row.failureReason">失败原因：{{ failureText(row.failureReason) }}</view><button v-if="row.status === 'failed' && !mode" size="mini" :disabled="busy" @tap="compose('retry',row)">重试通知</button></template>
-      <template v-else><view>{{ row.active ? '已启用' : '已停用' }} · {{ row.code }}</view><view v-if="!mode"><button size="mini" @tap="edit(row)">编辑</button><button size="mini" @tap="compose('status',row)">{{ row.active ? '停用' : '启用' }}</button><button size="mini" @tap="compose('preview',row)">预览变量</button><button size="mini" @tap="compose('test',row)">测试发送</button><button v-if="row.active" size="mini" @tap="compose('send',row)">发送通知</button></view></template>
+    <view v-for="row in rows" :key="row.id" class="card"><view class="section-title">{{ tab ? row.title : row.name }}</view><view class="support">{{ row.content }}</view>
+      <template v-if="tab"><view><text class="status-pill">{{ statusText(row.status) }}</text> · 重试 {{ row.retryCount }} 次</view><view>{{ row.recipient?.nickname || row.store?.name || row.recipientAccountId || row.storeId }}</view><view v-if="row.failureReason">失败原因：{{ failureText(row.failureReason) }}</view><button class="action" v-if="row.status === 'failed' && !mode" size="mini" :disabled="busy" @tap="compose('retry',row)">重试通知</button></template>
+      <template v-else><view><text class="status-pill">{{ row.active ? '已启用' : '已停用' }}</text> · {{ row.code }}</view><view v-if="!mode" class="operation-actions"><button class="action" size="mini" @tap="edit(row)">编辑</button><button class="action" size="mini" @tap="compose('status',row)">{{ row.active ? '停用' : '启用' }}</button><button class="action" size="mini" @tap="compose('preview',row)">预览变量</button><button class="action" size="mini" @tap="compose('test',row)">测试发送</button><button class="action" v-if="row.active" size="mini" @tap="compose('send',row)">发送通知</button></view></template>
     </view>
-    <button v-if="tab && page < pages" size="mini" :disabled="busy" @tap="load(page + 1)">更多记录</button>
+    <button class="action" v-if="tab && page < pages" size="mini" :disabled="busy" @tap="load(page + 1)">更多记录</button>
   </view>
 </template>
 <script setup>
@@ -97,3 +99,5 @@ async function submit() {
 }
 onShow(()=>load(1))
 </script>
+
+<style scoped src="../../styles/operations-direction-b.css"></style>

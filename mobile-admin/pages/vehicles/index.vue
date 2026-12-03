@@ -1,5 +1,5 @@
 <template>
-  <view class="screen">
+  <view class="screen direction-b-screen">
     <form class="card" @submit="search">
       <input v-model="keyword" maxlength="100" confirm-type="search" placeholder="车辆名称、车牌、品牌、型号或编号" @confirm="search" />
       <picker :range="statuses" range-key="name" :value="statusIndex" @change="statusIndex = Number($event.detail.value)"><view>车辆状态：{{ statuses[statusIndex].name }}</view></picker>
@@ -9,20 +9,20 @@
         <picker :range="stores" range-key="name" :value="storeIndex" @change="storeId = stores[Number($event.detail.value)].id"><view>门店：{{ stores[storeIndex].name }}</view></picker>
       </template>
       <view v-else-if="scopeType === 'store'">查询范围：本店车辆</view>
-      <button size="mini" form-type="submit">查询车辆</button>
+      <button class="action action-primary" form-type="submit">查询车辆</button>
     </form>
-    <button v-if="scopeType" size="mini" @tap="openIntake">新增车辆入库</button>
+    <button class="action action-secondary" v-if="scopeType" size="mini" @tap="openIntake">新增车辆入库</button>
     <view v-if="page">共 {{ total }} 辆</view>
     <view v-for="row in rows" :key="row.id" class="card">
       <view>{{ row.name }} · {{ row.licensePlate || '车牌待登记' }}</view>
       <view>{{ row.store.name }} · {{ label(vehicleStatuses, row.status) }}</view>
-      <button size="mini" @tap="open(row.id)">查看车辆档案</button>
+      <button class="action action-secondary" size="mini" @tap="open(row.id)">查看车辆档案</button>
     </view>
     <view v-if="error" class="error">{{ error }}</view>
-    <button v-if="error" size="mini" :disabled="loading" @tap="load(failedPage)">重新查询</button>
+    <button class="action action-secondary" v-if="error" size="mini" :disabled="loading" @tap="load(failedPage)">重新查询</button>
     <view v-else-if="loading">正在查询车辆</view>
     <view v-else-if="!rows.length">暂无符合条件的车辆</view>
-    <button v-else-if="page < pages" size="mini" @tap="load(page + 1)">加载更多车辆</button>
+    <button class="action action-secondary" v-else-if="page < pages" size="mini" @tap="load(page + 1)">加载更多车辆</button>
   </view>
 </template>
 <script setup>
@@ -101,6 +101,23 @@ function openIntake() { uni.navigateTo({ url: '/pages/vehicles/intake' }) }
 onShow(() => load(1))
 </script>
 <style scoped>
-input, picker { padding: 14rpx 0; }
-.card { margin-bottom: 20rpx; }
+.direction-b-screen .card > input,
+.direction-b-screen .card > picker,
+.direction-b-screen .card > label input {
+  box-sizing: border-box;
+  min-height: 88rpx;
+  padding: 16rpx 0;
+  margin-bottom: 12rpx;
+  border-bottom: 1px solid var(--dd-line);
+}
+
+.direction-b-screen .card > .action-primary {
+  margin-top: 16rpx;
+}
+
+.direction-b-screen .action-secondary {
+  display: inline-flex;
+  margin: 8rpx 12rpx 8rpx 0;
+  font-size: var(--dd-mobile-support);
+}
 </style>

@@ -12,15 +12,15 @@
 		<!-- 快捷入口 -->
 		<view class="quick-entry">
 			<view class="entry-item" @tap="goToNewUserZone">
-				<u-icon name="gift" size="24" color="#FF6B6B"></u-icon>
+				<u-icon name="gift" size="24" color="var(--dd-danger)"></u-icon>
 				<text class="entry-text">新人专区</text>
 			</view>
 			<view class="entry-item" @tap="goToMemberZone">
-				<u-icon name="level" size="24" color="#FFD700"></u-icon>
+				<u-icon name="level" size="24" color="var(--dd-warning)"></u-icon>
 				<text class="entry-text">会员专属</text>
 			</view>
 			<view class="entry-item" @tap="goToExpiringSoon">
-				<u-icon name="clock" size="24" color="#FF9F29"></u-icon>
+				<u-icon name="clock" size="24" color="var(--dd-action-primary)"></u-icon>
 				<text class="entry-text">即将过期</text>
 			</view>
 		</view>
@@ -42,7 +42,7 @@
 		<view class="hot-section" v-if="hotCoupons.length > 0">
 			<view class="section-header">
 				<view class="header-left">
-					<u-icon name="star-fill" size="20" color="#FF6B6B"></u-icon>
+					<u-icon name="star-fill" size="20" color="var(--dd-danger)"></u-icon>
 					<text class="section-title">热门推荐</text>
 				</view>
 			</view>
@@ -108,7 +108,7 @@
 					</view>
 					<view class="coupon-footer">
 						<view class="coupon-validity">
-							<u-icon name="calendar" size="14" color="#999"></u-icon>
+							<u-icon name="calendar" size="14" color="var(--dd-text-muted)"></u-icon>
 							<text class="validity-text">{{ coupon.validity }}</text>
 						</view>
 						<view class="coupon-stock" v-if="coupon.stock">
@@ -118,7 +118,7 @@
 				</view>
 
 				<!-- 操作按钮 -->
-				<view class="coupon-action-btn" @tap.stop="handleCouponAction(coupon)">
+				<view class="coupon-action-btn" :class="{ available: !coupon.claimed && !coupon.soldOut }" @tap.stop="handleCouponAction(coupon)">
 					<text class="btn-text" v-if="coupon.claimed">已领取</text>
 					<text class="btn-text" v-else-if="coupon.soldOut">已售罄</text>
 					<text class="btn-text active" v-else-if="coupon.price === 0">免费领</text>
@@ -467,14 +467,14 @@ onReachBottom(() => {
 <style scoped lang="scss">
 .coupon-mall {
 	min-height: 100vh;
-	background-color: $uni-bg-color;
+	background-color: var(--dd-bg);
 }
 
 // Banner区域
 .banner-section {
 	width: 100%;
 	height: 320rpx;
-	background-color: $uni-bg-color-card;
+	background-color: var(--dd-surface);
 }
 
 .banner-swiper {
@@ -493,10 +493,10 @@ onReachBottom(() => {
 	display: flex;
 	justify-content: space-around;
 	padding: $uni-spacing-xl $uni-spacing-lg;
-	background-color: $uni-bg-color-card;
+	background-color: var(--dd-surface);
 	margin: 0 $uni-spacing-lg $uni-spacing-lg;
 	border-radius: $uni-radius-lg;
-	box-shadow: $uni-shadow-card;
+	box-shadow: var(--dd-shadow-card);
 }
 
 .entry-item {
@@ -514,14 +514,14 @@ onReachBottom(() => {
 
 .entry-text {
 	font-size: $uni-font-size-sm;
-	color: $uni-text-color;
+	color: var(--dd-ink);
 }
 
 // 分类导航
 .category-nav {
 	white-space: nowrap;
 	padding: $uni-spacing-lg $uni-spacing-lg $uni-spacing-lg 0;
-	background-color: $uni-bg-color-card;
+	background-color: var(--dd-surface);
 	margin-bottom: $uni-spacing-lg;
 }
 
@@ -529,14 +529,16 @@ onReachBottom(() => {
 	display: inline-block;
 	padding: $uni-spacing-md $uni-spacing-xl;
 	margin-left: $uni-spacing-lg;
+	border: 1px solid transparent;
 	font-size: $uni-font-size-base;
-	color: $uni-text-color-secondary;
+	color: var(--dd-text-secondary);
 	border-radius: $uni-radius-btn;
 	transition: all 0.3s ease;
 
 	&.active {
-		background-color: $uni-color-primary;
-		color: $uni-text-color-inverse;
+		background-color: var(--dd-teal-50);
+		border-color: var(--dd-nav);
+		color: var(--dd-nav);
 		font-weight: 500;
 	}
 }
@@ -562,7 +564,7 @@ onReachBottom(() => {
 .section-title {
 	font-size: $uni-font-size-lg;
 	font-weight: bold;
-	color: $uni-text-color;
+	color: var(--dd-ink);
 }
 
 .hot-scroll {
@@ -579,13 +581,13 @@ onReachBottom(() => {
 	position: relative;
 	width: 280rpx;
 	padding: $uni-spacing-xl $uni-spacing-lg;
-	background: linear-gradient(135deg, rgba(255, 159, 41, 0.08) 0%, rgba(255, 159, 41, 0.15) 100%);
+	background: var(--dd-surface);
 	border-radius: $uni-radius-lg;
 	display: inline-flex;
 	flex-direction: column;
 	align-items: center;
 	gap: $uni-spacing-md;
-	box-shadow: $uni-shadow-card;
+	box-shadow: var(--dd-shadow-card);
 	transition: all 0.3s ease;
 
 	&:active {
@@ -598,8 +600,8 @@ onReachBottom(() => {
 	top: $uni-spacing-md;
 	right: $uni-spacing-md;
 	padding: $uni-spacing-xs $uni-spacing-md;
-	background-color: $uni-color-error;
-	color: $uni-text-color-inverse;
+	background-color: var(--dd-danger);
+	color: var(--dd-surface);
 	font-size: $uni-font-size-xs;
 	border-radius: $uni-radius-btn;
 }
@@ -607,7 +609,7 @@ onReachBottom(() => {
 .coupon-amount {
 	display: flex;
 	align-items: baseline;
-	color: $uni-color-primary;
+	color: var(--dd-orange-700);
 }
 
 .amount-symbol {
@@ -623,21 +625,21 @@ onReachBottom(() => {
 
 .coupon-name {
 	font-size: $uni-font-size-base;
-	color: $uni-text-color;
+	color: var(--dd-ink);
 	text-align: center;
 }
 
 .coupon-condition {
 	font-size: $uni-font-size-sm;
-	color: $uni-text-color-secondary;
+	color: var(--dd-text-secondary);
 	text-align: center;
 }
 
 .coupon-action {
 	margin-top: $uni-spacing-md;
 	padding: $uni-spacing-md $uni-spacing-xl;
-	background-color: $uni-color-primary;
-	color: $uni-text-color-inverse;
+	background-color: var(--dd-action-primary);
+	color: var(--dd-surface);
 	font-size: $uni-font-size-sm;
 	border-radius: $uni-radius-btn;
 	transition: all 0.2s ease;
@@ -648,7 +650,7 @@ onReachBottom(() => {
 }
 
 .action-price {
-	color: $uni-text-color-inverse;
+	color: var(--dd-surface);
 }
 
 // 优惠券列表
@@ -659,11 +661,11 @@ onReachBottom(() => {
 .coupon-item {
 	position: relative;
 	display: flex;
-	background-color: $uni-bg-color-card;
+	background-color: var(--dd-surface);
 	border-radius: $uni-radius-lg;
 	margin-bottom: $uni-spacing-lg;
 	overflow: hidden;
-	box-shadow: $uni-shadow-card;
+	box-shadow: var(--dd-shadow-card);
 	transition: all 0.3s ease;
 
 	&:active {
@@ -689,35 +691,35 @@ onReachBottom(() => {
 		transform: translateY(-50%);
 		width: 2rpx;
 		height: 80%;
-		background: linear-gradient(to bottom, transparent 0%, transparent 45%, $uni-border-color-light 45%, $uni-border-color-light 55%, transparent 55%, transparent 100%);
+		background: linear-gradient(to bottom, transparent 0%, transparent 45%, var(--dd-line-soft) 45%, var(--dd-line-soft) 55%, transparent 55%, transparent 100%);
 		background-size: 2rpx 20rpx;
 	}
 
 	&.type-discount {
-		background: linear-gradient(135deg, rgba(255, 107, 107, 0.1) 0%, rgba(255, 107, 107, 0.2) 100%);
+		background: var(--dd-orange-100);
 	}
 
 	&.type-rate {
-		background: linear-gradient(135deg, rgba(64, 158, 255, 0.1) 0%, rgba(64, 158, 255, 0.2) 100%);
+		background: var(--dd-teal-100);
 	}
 
 	&.type-daily {
-		background: linear-gradient(135deg, rgba(255, 159, 41, 0.1) 0%, rgba(255, 159, 41, 0.2) 100%);
+		background: var(--dd-warning-soft);
 	}
 
 	&.type-service {
-		background: linear-gradient(135deg, rgba(103, 194, 58, 0.1) 0%, rgba(103, 194, 58, 0.2) 100%);
+		background: var(--dd-success-soft);
 	}
 
 	&.type-special {
-		background: linear-gradient(135deg, rgba(155, 89, 182, 0.1) 0%, rgba(155, 89, 182, 0.2) 100%);
+		background: var(--dd-teal-50);
 	}
 }
 
 .coupon-amount-large {
 	display: flex;
 	align-items: baseline;
-	color: $uni-color-error;
+	color: var(--dd-danger);
 
 	.amount-symbol {
 		font-size: $uni-font-size-lg;
@@ -733,7 +735,7 @@ onReachBottom(() => {
 
 .coupon-type-label {
 	font-size: $uni-font-size-sm;
-	color: $uni-text-color-secondary;
+	color: var(--dd-text-secondary);
 }
 
 .coupon-right {
@@ -753,7 +755,7 @@ onReachBottom(() => {
 .coupon-name {
 	font-size: $uni-font-size-md;
 	font-weight: 500;
-	color: $uni-text-color;
+	color: var(--dd-ink);
 	flex: 1;
 }
 
@@ -766,29 +768,29 @@ onReachBottom(() => {
 .tag {
 	padding: 4rpx $uni-spacing-md;
 	font-size: $uni-font-size-xs;
-	color: $uni-color-error;
-	background-color: rgba(255, 107, 107, 0.1);
+	color: var(--dd-danger);
+	background-color: var(--dd-danger-soft);
 	border-radius: $uni-radius-xs;
 
 	&.vip {
-		color: #FFD700;
-		background-color: rgba(255, 215, 0, 0.1);
+		color: var(--dd-warning);
+		background-color: var(--dd-warning-soft);
 	}
 
 	&.hot {
-		color: $uni-color-primary;
-		background-color: rgba(255, 159, 41, 0.1);
+		color: var(--dd-orange-700);
+		background-color: var(--dd-orange-100);
 	}
 }
 
 .coupon-info {
 	font-size: $uni-font-size-sm;
-	color: $uni-text-color-secondary;
+	color: var(--dd-text-secondary);
 }
 
 .coupon-scope {
 	font-size: $uni-font-size-sm;
-	color: $uni-text-color-placeholder;
+	color: var(--dd-text-muted);
 }
 
 .coupon-footer {
@@ -806,12 +808,12 @@ onReachBottom(() => {
 
 .validity-text {
 	font-size: $uni-font-size-sm;
-	color: $uni-text-color-placeholder;
+	color: var(--dd-text-muted);
 }
 
 .coupon-stock {
 	font-size: $uni-font-size-sm;
-	color: $uni-color-primary;
+	color: var(--dd-orange-700);
 }
 
 .coupon-action-btn {
@@ -819,18 +821,19 @@ onReachBottom(() => {
 	right: $uni-spacing-lg;
 	bottom: $uni-spacing-lg;
 	padding: $uni-spacing-md $uni-spacing-lg;
-	background-color: $uni-bg-color-grey;
+	background-color: var(--dd-line-soft);
 	border-radius: $uni-radius-btn;
 	font-size: $uni-font-size-sm;
-	color: $uni-text-color-secondary;
+	color: var(--dd-text-secondary);
 	transition: all 0.2s ease;
 
 	&:active {
-		background-color: $uni-border-color;
+		background-color: var(--dd-line);
 	}
 
-	.btn-text.active {
-		color: $uni-color-primary;
+	&.available {
+		background-color: var(--dd-action-primary);
+		color: var(--dd-surface);
 		font-weight: 500;
 	}
 }

@@ -2,9 +2,9 @@
   <section class="cost-operations">
     <form v-if="mode === 'bindings'" class="cost-toolbar" @submit.prevent="load(1)">
       <el-input v-model="keyword" clearable placeholder="按车牌或车辆名称查找" />
-      <el-button native-type="submit" :loading="busy">查询</el-button>
+      <el-button type="primary" plain native-type="submit" :loading="busy">查询</el-button>
     </form>
-    <el-button v-else :loading="busy" @click="load(1)">刷新成本服务</el-button>
+    <el-button v-else type="primary" plain :loading="busy" @click="load(1)">刷新成本服务</el-button>
     <el-alert v-if="error" :title="error" type="error" :closable="false" />
     <el-table v-if="mode === 'bindings'" :data="bindings" empty-text="暂无可开单托管绑定">
       <el-table-column prop="plateNumber" label="车牌" />
@@ -143,5 +143,14 @@ onMounted(() => void load(1))
 
 <style scoped>
 .cost-operations { display: grid; gap: 12px; justify-items: start; }
-.cost-toolbar { display: flex; gap: 12px; align-items: center; }
+.cost-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+}
+
+.cost-toolbar :deep(.el-input) {
+  width: 220px;
+}
 </style>

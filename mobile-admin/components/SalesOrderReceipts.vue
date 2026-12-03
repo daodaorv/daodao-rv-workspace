@@ -1,18 +1,18 @@
 <template>
-  <view class="receipts">
-    <view class="heading">收退款登记</view>
-    <view class="actions">
-      <button v-if="canPay" size="mini" :disabled="busy" @tap="begin('payment')">登记已收款</button>
-      <button v-if="canRefund" size="mini" :disabled="busy" @tap="begin('refund')">登记已退款</button>
+  <view class="mall-step direction-b-screen">
+    <view class="section-title">收退款登记</view>
+    <view class="operation-actions">
+      <button class="action" v-if="canPay" size="mini" :disabled="busy" @tap="begin('payment')">登记已收款</button>
+      <button class="action" v-if="canRefund" size="mini" :disabled="busy" @tap="begin('refund')">登记已退款</button>
     </view>
     <view v-if="mode" class="form">
       <view>{{ mode === 'payment' ? '本次最多可登记收款' : '本次最多可登记退款' }} {{ money(limit) }}</view>
-      <view>请核对渠道到账记录后填写实际流水号和金额。提交仅更新销售账务。</view>
+      <view class="support">请核对渠道到账记录后填写实际流水号和金额。提交仅更新销售账务。</view>
       <input v-model="reference" maxlength="120" :disabled="busy" :placeholder="mode === 'payment' ? '支付流水号' : '退款流水号'" />
       <input v-model="amount" type="digit" maxlength="12" :disabled="busy" placeholder="实际金额（元）" />
-      <view class="actions">
-        <button size="mini" :disabled="busy" @tap="mode = ''">取消</button>
-        <button size="mini" type="primary" :disabled="busy" @tap="submit">核对并登记</button>
+      <view class="operation-actions">
+        <button class="action" size="mini" :disabled="busy" @tap="mode = ''; $emit('close')">取消</button>
+        <button class="action" size="mini" :class="{ 'action-primary': primary }" :disabled="busy" @tap="submit">核对并登记</button>
       </view>
     </view>
     <view v-if="error" class="error">{{ error }}</view>
@@ -21,8 +21,8 @@
       <view>{{ row.eventType === 'payment' ? '收款' : '退款' }} {{ money(row.amountCents) }} · {{ formatTime(row.createdAt) }}</view>
       <view>流水号 {{ row.reference }}</view>
     </view>
-    <button v-if="hasMore" size="mini" :disabled="busy" @tap="load(page + 1)">加载更多流水</button>
-    <button v-if="!loaded && !busy" size="mini" @tap="load(1)">刷新流水</button>
+    <button class="action" v-if="hasMore" size="mini" :disabled="busy" @tap="load(page + 1)">加载更多流水</button>
+    <button class="action" v-if="!loaded && !busy" size="mini" @tap="load(1)">刷新流水</button>
   </view>
 </template>
 
@@ -30,8 +30,8 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { getSessionAccountId, request } from '../utils/api.js'
 
-const props = defineProps({ order: { type: Object, required: true } })
-const emit = defineEmits(['saved'])
+const props = defineProps({ primary: Boolean, order: { type: Object, required: true } })
+const emit = defineEmits(['saved', 'activate', 'close'])
 const actor = getSessionAccountId()
 const orderId = props.order.id
 let active = true
@@ -61,6 +61,7 @@ function formatTime(value) {
 
 function begin(kind) {
   mode.value = kind
+  emit('activate')
   reference.value = ''
   amount.value = ''
   error.value = ''
@@ -118,12 +119,24 @@ function submit() {
 onMounted(() => load(1))
 </script>
 
+<style scoped src="../styles/operations-direction-b.css"></style>
+
 <style scoped>
-.receipts { border-top: 1rpx solid #dce5df; margin-top: 16rpx; padding-top: 16rpx; }
-.heading { font-weight: 600; }
-.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12rpx; }
-.form, .record { padding: 12rpx 0; }
-.form input { margin: 10rpx 0; padding: 12rpx; border: 1rpx solid #dce5df; }
-.record { border-bottom: 1rpx solid #dce5df; overflow-wrap: anywhere; }
-.error { color: #9e2222; }
+.mall-step {
+  display: flex;
+  flex-direction: column;
+  gap: 16rpx;
+  padding-top: 16rpx;
+  border-top: 1px solid var(--dd-line);
+}
+
+.form,
+.record {
+  padding: 12rpx 0;
+}
+
+.record {
+  overflow-wrap: anywhere;
+  border-bottom: 1px solid var(--dd-line);
+}
 </style>

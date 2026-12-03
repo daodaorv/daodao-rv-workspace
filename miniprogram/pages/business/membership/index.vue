@@ -96,7 +96,7 @@
 							v-if="isPlusMember"
 							:checked="memberInfo.autoRenew"
 							@change="handleAutoRenewChange"
-							color="#FF9F29"
+							color="#FF8A1F"
 						/>
 					</view>
 				</view>
@@ -388,7 +388,7 @@ onShow(() => {
 <style lang="scss" scoped>
 .membership-page {
 	min-height: 100vh;
-	background: $uni-bg-color;
+	background: var(--dd-bg);
 	padding-bottom: 120rpx;
 }
 
@@ -398,14 +398,14 @@ onShow(() => {
 	margin: $uni-spacing-xl;
 	border-radius: $uni-radius-lg;
 	overflow: hidden;
-	box-shadow: $uni-shadow-float;
+	box-shadow: var(--dd-shadow-card);
 
 	&.plus-member {
-		background: linear-gradient(135deg, #FFD700 0%, #FFA500 100%);
+		background: var(--dd-orange-100);
 	}
 
 	&.normal-member {
-		background: linear-gradient(135deg, #E0E0E0 0%, #BDBDBD 100%);
+		background: var(--dd-surface);
 	}
 
 	.card-bg {
@@ -441,7 +441,7 @@ onShow(() => {
 			.level-text {
 				font-size: 40rpx;
 				font-weight: bold;
-				color: $uni-text-color-inverse;
+				color: var(--dd-ink);
 			}
 
 			.crown-icon {
@@ -454,12 +454,12 @@ onShow(() => {
 		.member-validity {
 			.validity-label {
 				font-size: $uni-font-size-sm;
-				color: rgba(255, 255, 255, 0.8);
+				color: var(--dd-text-secondary);
 			}
 
 			.validity-date {
 				font-size: $uni-font-size-base;
-				color: $uni-text-color-inverse;
+				color: var(--dd-ink);
 				margin-left: $uni-spacing-sm;
 			}
 		}
@@ -467,7 +467,7 @@ onShow(() => {
 		.upgrade-tip {
 			text {
 				font-size: $uni-font-size-sm;
-				color: rgba(255, 255, 255, 0.9);
+				color: var(--dd-text-secondary);
 			}
 		}
 	}
@@ -497,13 +497,14 @@ onShow(() => {
 			}
 
 			&.renew-btn {
-				background: rgba(255, 255, 255, 0.3);
-				color: $uni-text-color-inverse;
+				background: var(--dd-action-primary);
+				color: var(--dd-surface);
 			}
 
 			&.upgrade-btn {
-				background: $uni-bg-color-card;
-				color: $uni-color-primary;
+				background: var(--dd-surface);
+				border: 1px solid var(--dd-nav);
+				color: var(--dd-nav);
 			}
 		}
 	}
@@ -512,10 +513,10 @@ onShow(() => {
 // 权益区域
 .benefits-section {
 	margin: $uni-spacing-xl;
-	background: $uni-bg-color-card;
+	background: var(--dd-surface);
 	border-radius: $uni-radius-lg;
 	padding: $uni-spacing-xl;
-	box-shadow: $uni-shadow-card;
+	box-shadow: var(--dd-shadow-card);
 }
 
 .section-title {
@@ -524,12 +525,12 @@ onShow(() => {
 	.title-text {
 		font-size: $uni-font-size-lg;
 		font-weight: bold;
-		color: $uni-text-color;
+		color: var(--dd-ink);
 	}
 
 	.title-desc {
 		font-size: $uni-font-size-sm;
-		color: $uni-text-color-placeholder;
+		color: var(--dd-text-muted);
 		margin-left: $uni-spacing-md;
 	}
 }
@@ -539,7 +540,7 @@ onShow(() => {
 		display: flex;
 		align-items: flex-start;
 		padding: $uni-spacing-lg 0;
-		border-bottom: 1rpx solid $uni-border-color-light;
+		border-bottom: 1rpx solid var(--dd-line-soft);
 		transition: all 0.2s ease;
 
 		&:last-child {
@@ -551,7 +552,7 @@ onShow(() => {
 		}
 
 		&:active {
-			background-color: $uni-bg-color-grey;
+			background-color: var(--dd-line-soft);
 		}
 
 		.benefit-icon {
@@ -561,7 +562,7 @@ onShow(() => {
 			display: flex;
 			align-items: center;
 			justify-content: center;
-			background: rgba(255, 159, 41, 0.1);
+			background: var(--dd-orange-100);
 			border-radius: $uni-radius-circle;
 		}
 
@@ -572,14 +573,14 @@ onShow(() => {
 				display: block;
 				font-size: $uni-font-size-base;
 				font-weight: 500;
-				color: $uni-text-color;
+				color: var(--dd-ink);
 				margin-bottom: $uni-spacing-sm;
 			}
 
 			.benefit-desc {
 				display: block;
 				font-size: $uni-font-size-sm;
-				color: $uni-text-color-placeholder;
+				color: var(--dd-text-muted);
 				line-height: 1.5;
 			}
 		}
@@ -591,7 +592,7 @@ onShow(() => {
 
 			text {
 				font-size: $uni-font-size-xs;
-				color: $uni-color-success;
+				color: var(--dd-success);
 			}
 		}
 	}
@@ -600,10 +601,10 @@ onShow(() => {
 // 会员说明
 .info-section {
 	margin: $uni-spacing-xl;
-	background: $uni-bg-color-card;
+	background: var(--dd-surface);
 	border-radius: $uni-radius-lg;
 	padding: $uni-spacing-xl;
-	box-shadow: $uni-shadow-card;
+	box-shadow: var(--dd-shadow-card);
 }
 
 .info-list {
@@ -612,7 +613,7 @@ onShow(() => {
 		justify-content: space-between;
 		align-items: center;
 		padding: $uni-spacing-lg 0;
-		border-bottom: 1rpx solid $uni-border-color-light;
+		border-bottom: 1rpx solid var(--dd-line-soft);
 
 		&:last-child {
 			border-bottom: none;
@@ -624,19 +625,19 @@ onShow(() => {
 
 			.label-icon {
 				font-size: $uni-font-size-lg;
-				color: $uni-color-primary;
+				color: var(--dd-orange-700);
 				margin-right: $uni-spacing-md;
 			}
 
 			.label-text {
 				font-size: $uni-font-size-base;
-				color: $uni-text-color;
+				color: var(--dd-ink);
 			}
 		}
 
 		.info-value {
 			font-size: $uni-font-size-base;
-			color: $uni-text-color-secondary;
+			color: var(--dd-text-secondary);
 		}
 
 		.info-value-row {
@@ -650,16 +651,16 @@ onShow(() => {
 // 常见问题
 .faq-section {
 	margin: $uni-spacing-xl;
-	background: $uni-bg-color-card;
+	background: var(--dd-surface);
 	border-radius: $uni-radius-lg;
 	padding: $uni-spacing-xl;
-	box-shadow: $uni-shadow-card;
+	box-shadow: var(--dd-shadow-card);
 }
 
 .faq-list {
 	.faq-item {
 		padding: $uni-spacing-lg 0;
-		border-bottom: 1rpx solid $uni-border-color-light;
+		border-bottom: 1rpx solid var(--dd-line-soft);
 
 		&:last-child {
 			border-bottom: none;
@@ -674,12 +675,12 @@ onShow(() => {
 				flex: 1;
 				font-size: $uni-font-size-base;
 				font-weight: 500;
-				color: $uni-text-color;
+				color: var(--dd-ink);
 			}
 
 			.arrow-icon {
 				font-size: 40rpx;
-				color: $uni-text-color-placeholder;
+				color: var(--dd-text-muted);
 				transform: rotate(0deg);
 				transition: transform 0.3s ease;
 
@@ -692,12 +693,12 @@ onShow(() => {
 		.faq-answer {
 			margin-top: $uni-spacing-md;
 			padding: $uni-spacing-md;
-			background: $uni-bg-color-grey;
+			background: var(--dd-line-soft);
 			border-radius: $uni-radius-md;
 
 			text {
 				font-size: $uni-font-size-sm;
-				color: $uni-text-color-secondary;
+				color: var(--dd-text-secondary);
 				line-height: 1.6;
 			}
 		}
@@ -710,7 +711,7 @@ onShow(() => {
 	bottom: 0;
 	left: 0;
 	right: 0;
-	background: $uni-bg-color-card;
+	background: var(--dd-surface);
 	padding: $uni-spacing-lg $uni-spacing-xl;
 	padding-bottom: calc(#{$uni-spacing-lg} + env(safe-area-inset-bottom));
 	box-shadow: 0 -4rpx 20rpx rgba(0, 0, 0, 0.05);
@@ -725,20 +726,20 @@ onShow(() => {
 
 		.price-label {
 			font-size: $uni-font-size-sm;
-			color: $uni-text-color-placeholder;
+			color: var(--dd-text-muted);
 			margin-right: $uni-spacing-sm;
 		}
 
 		.price-value {
 			font-size: 40rpx;
 			font-weight: bold;
-			color: $uni-color-primary;
+			color: var(--dd-orange-700);
 			font-family: 'DIN Alternate', sans-serif;
 		}
 
 		.price-original {
 			font-size: $uni-font-size-sm;
-			color: $uni-text-color-placeholder;
+			color: var(--dd-text-muted);
 			text-decoration: line-through;
 			margin-left: $uni-spacing-md;
 		}
@@ -746,13 +747,13 @@ onShow(() => {
 
 	.purchase-btn {
 		padding: $uni-spacing-lg $uni-spacing-xl;
-		background: $uni-color-primary-gradient;
-		color: $uni-text-color-inverse;
+		background: var(--dd-action-primary);
+		color: var(--dd-surface);
 		border-radius: $uni-radius-btn;
 		font-size: $uni-font-size-lg;
 		font-weight: bold;
 		border: none;
-		box-shadow: $uni-shadow-glow;
+		box-shadow: var(--dd-shadow-card);
 		transition: all 0.2s ease;
 
 		&:active {

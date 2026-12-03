@@ -1,8 +1,5 @@
 <template>
 	<view class="community-page">
-		<!-- 沉浸式头部背景 -->
-		<view class="header-bg"></view>
-
 		<!-- 顶部占位 / 标题栏 -->
 		<view class="custom-header" :style="{ paddingTop: statusBarHeight + 'px' }">
 			<text class="page-title">社区</text>
@@ -14,15 +11,15 @@
 				v-for="card in businessCards"
 				:key="card.id"
 				class="biz-card"
-				:class="resolveCardThemeClass(card.key)"
+				:class="{ 'has-image': card.image }"
 				@click="navigateTo(card.link)"
 			>
 				<image v-if="card.image" :src="card.image" class="card-bg-image" mode="aspectFill"></image>
-				<view class="card-overlay"></view>
+				<view v-if="card.image" class="card-overlay"></view>
 				<view class="biz-content">
 					<view class="biz-header">
 						<text class="biz-title">{{ card.title }}</text>
-						<u-icon name="arrow-right" color="#FFFFFF" :size="14"></u-icon>
+						<u-icon name="arrow-right" :color="card.image ? '#FFFFFF' : '#055E6B'" :size="14"></u-icon>
 					</view>
 					<text class="biz-desc">{{ card.subtitle }}</text>
 				</view>
@@ -265,10 +262,6 @@ const navigateTo = (url?: string) => {
 	uni.navigateTo({ url })
 }
 
-const resolveCardThemeClass = (key: string) => {
-	return key === 'tour' ? 'tour-card' : 'campsite-card'
-}
-
 onShow(() => {
 	loadBusinessCards()
 })
@@ -279,17 +272,6 @@ onShow(() => {
 	min-height: 100vh;
 	background-color: $uni-bg-color;
 	padding-bottom: 120rpx;
-}
-
-/* 头部背景 */
-.header-bg {
-	position: absolute;
-	top: 0;
-	left: 0;
-	width: 100%;
-	height: 400rpx;
-	background: linear-gradient(180deg, rgba(255, 159, 41, 0.08) 0%, transparent 100%);
-	z-index: 0;
 }
 
 /* 自定义标题栏 */
@@ -321,29 +303,12 @@ onShow(() => {
 	height: 220rpx;
 	border-radius: 24rpx;
 	overflow: hidden;
-	background-color: #E0E0E0;
-	box-shadow: 0 8rpx 24rpx rgba(0, 0, 0, 0.08);
+	background-color: $uni-bg-color-card;
+	border: 1rpx solid $uni-border-color;
+	box-shadow: $uni-shadow-card;
 	transition: transform 0.2s ease;
 
 	&:active { transform: scale(0.98); }
-
-	// 营地预订卡片渐变背景
-	&.campsite-card {
-		background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-	}
-
-	// 房车旅游卡片渐变背景
-	&.tour-card {
-		background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);
-	}
-}
-
-.card-bg {
-	position: absolute;
-	top: 0;
-	left: 0;
-	width: 100%;
-	height: 100%;
 }
 
 .card-bg-image {
@@ -383,17 +348,21 @@ onShow(() => {
 .biz-title {
 	font-size: 32rpx;
 	font-weight: bold;
-	color: #FFFFFF;
-	text-shadow: 0 2rpx 4rpx rgba(0,0,0,0.2);
+	color: $uni-color-secondary;
 }
 
 .biz-desc {
 	font-size: 22rpx;
-	color: rgba(255, 255, 255, 0.9);
+	color: $uni-text-color-secondary;
 	display: block;
 }
 
-/* Sticky Tabs */
+.has-image .biz-title,
+.has-image .biz-desc {
+	color: $uni-text-color-inverse;
+}
+
+/* 分类 */
 .sticky-tabs {
 	position: sticky;
 	top: 0;
@@ -415,14 +384,14 @@ onShow(() => {
 	color: $uni-text-color-secondary;
 	font-size: 28rpx;
 	white-space: nowrap;
-	border: 1rpx solid transparent;
+	border: 1rpx solid $uni-border-color;
 	transition: all 0.2s ease;
 
 	&.active {
-		background-color: $uni-color-primary;
-		color: #FFFFFF;
+		background-color: $dd-teal-50;
+		border-color: $uni-color-secondary;
+		color: $uni-color-secondary;
 		font-weight: bold;
-		box-shadow: 0 4rpx 12rpx rgba(255, 159, 41, 0.3);
 	}
 }
 
@@ -517,7 +486,7 @@ onShow(() => {
 	position: fixed;
 	right: $uni-spacing-lg;
 	bottom: 160rpx;
-	background: $uni-color-primary-gradient;
+	background: $uni-color-primary;
 	color: #FFFFFF;
 	padding: 0 $uni-spacing-lg;
 	height: 88rpx;
@@ -525,7 +494,7 @@ onShow(() => {
 	display: flex;
 	align-items: center;
 	gap: $uni-spacing-xs;
-	box-shadow: 0 8rpx 20rpx rgba(255, 159, 41, 0.4);
+	box-shadow: $uni-shadow-card;
 	z-index: 100;
 	transition: transform 0.2s ease;
 

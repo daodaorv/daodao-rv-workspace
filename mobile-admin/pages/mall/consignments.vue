@@ -1,29 +1,34 @@
 <template>
-  <view class="page">
-    <view class="actions">
-      <button size="mini" :disabled="busy" @tap="openTab('mandates')">寄售委托</button>
-      <button id="mall-sell-applications" size="mini" :disabled="busy" @tap="openTab('applications')">卖车申请</button>
+  <view class="screen direction-b-screen operation-screen">
+    <view class="operation-actions mall-tabs">
+      <button class="action" size="mini" :class="{ 'tab-current': tab === 'mandates' }" :disabled="busy" @tap="openTab('mandates')">寄售委托</button>
+      <button class="action" id="mall-sell-applications" size="mini" :class="{ 'tab-current': tab === 'applications' }" :disabled="busy" @tap="openTab('applications')">卖车申请</button>
     </view>
     <view v-if="error" class="error">{{ error }}</view>
-    <view v-if="!busy && !error && !items.length">暂无{{ tab === 'mandates' ? '寄售委托' : '卖车申请' }}</view>
+    <view v-if="!busy && !error && !items.length" class="card support">暂无{{ tab === 'mandates' ? '寄售委托' : '卖车申请' }}</view>
     <view v-for="row in items" :key="row.id" class="card">
-      <view>{{ row.brandModelText || (tab === 'mandates' ? '寄售委托' : '卖车申请') }} · {{ statusLabels[row.status] || '待核查' }}</view>
-      <view>编号 {{ row.id }}</view>
+      <view class="operation-actions">
+        <text class="section-title">{{ row.brandModelText || (tab === 'mandates' ? '寄售委托' : '卖车申请') }}</text>
+        <text class="status-pill">{{ statusLabels[row.status] || '待核查' }}</text>
+      </view>
+      <view class="support">编号 {{ row.id }}</view>
       <template v-if="tab === 'mandates'">
         <view v-if="row.evaluation?.findings">车况评估 · {{ row.evaluation.findings }}</view>
-        <MallMandateActions :mandate="row" :permissions="permissions" @saved="reload" />
-        <MallSettlementActions :mandate="row" :permissions="permissions" @saved="reload" />
+        <MallMandateActions :mandate="row" :permissions="permissions" :primary="activeForm === 'mandate:' + row.id" @activate="activeForm = 'mandate:' + row.id" @saved="reload" />
+        <MallSettlementActions :mandate="row" :permissions="permissions" :primary="activeForm === 'settlement:' + row.id" @activate="activeForm = 'settlement:' + row.id" @saved="reload" />
       </template>
       <template v-else-if="row.status === 'submitted' && permissions.includes('mall.consignments.manage')">
-        <button v-if="selected !== row.id" size="mini" :disabled="busy" @tap="selectApplication(row)">建立寄售委托</button>
+        <button class="action" v-if="selected !== row.id" size="mini" :disabled="busy" @tap="selectApplication(row)">建立寄售委托</button>
         <view v-else>
           <textarea v-model="reason" maxlength="300" placeholder="填写转为寄售委托的原因" />
-          <button size="mini" :disabled="busy" @tap="selected = ''">取消</button>
-          <button id="confirm-consignment" size="mini" :disabled="busy || !reason.trim()" @tap="convert(row)">确认建立委托</button>
+          <view class="operation-actions">
+            <button class="action" size="mini" :disabled="busy" @tap="selected = ''">取消</button>
+            <button class="action action-primary" id="confirm-consignment" size="mini" :disabled="busy || !reason.trim()" @tap="convert(row)">确认建立委托</button>
+          </view>
         </view>
       </template>
     </view>
-    <button v-if="items.length < total" :disabled="busy" @tap="load(page + 1)">加载更多</button>
+    <button class="action" v-if="items.length < total" :disabled="busy" @tap="load(page + 1)">加载更多</button>
   </view>
 </template>
 
@@ -44,6 +49,7 @@ const items = ref([])
 const total = ref(0)
 const page = ref(1)
 const selected = ref('')
+const activeForm = ref('')
 const reason = ref('')
 const busy = ref(false)
 const error = ref('')
@@ -51,6 +57,7 @@ let actor = '', revision = 0
 
 function clearRows() {
   items.value = []; total.value = 0; page.value = 1; selected.value = ''; reason.value = ''
+  activeForm.value = ''
 }
 
 async function run(action) {
@@ -77,6 +84,7 @@ function reload() { return load(1) }
 function openTab(value) {
   if (busy.value) return
   selected.value = ''
+  activeForm.value = ''
   items.value = []
   total.value = 0
   tab.value = value
@@ -110,9 +118,13 @@ onShow(() => {
 })
 onUnload(() => { revision++; clearRows() })
 </script>
+
+<style scoped src="../../styles/operations-direction-b.css"></style>
+
 <style scoped>
-.page { padding: 24rpx; }
-.actions { display: flex; gap: 16rpx; }
-.card { margin: 18rpx 0; padding: 20rpx; border: 1rpx solid #dce5df; border-radius: 14rpx; line-height: 1.6; }
-.error { color: #9e2222; }
+.mall-tabs .tab-current {
+  color: var(--dd-nav);
+  border-color: var(--dd-nav);
+  background: var(--dd-teal-100);
+}
 </style>

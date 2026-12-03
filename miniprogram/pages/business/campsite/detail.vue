@@ -24,7 +24,7 @@
       <!-- 评分信息 -->
       <view class="rating-section">
         <view class="rating-main">
-          <u-rate :count="5" v-model="campsiteDetail.rating" readonly allowHalf activeColor="#FF9F29" size="18"></u-rate>
+          <u-rate :count="5" v-model="campsiteDetail.rating" readonly allowHalf activeColor="#FF8A1F" size="18"></u-rate>
           <text class="rating-score">{{ campsiteDetail.rating }}</text>
           <text class="rating-count">({{ campsiteDetail.reviewCount }}条评价)</text>
         </view>
@@ -32,7 +32,7 @@
 
       <!-- 位置信息 -->
       <view class="location-section" @tap="openLocation">
-        <u-icon name="map-fill" size="16" color="#FF9F29"></u-icon>
+        <u-icon name="map-fill" size="16" color="#055E6B"></u-icon>
         <text class="location-text">{{ campsiteDetail.address }}</text>
         <text class="distance-text">距离{{ campsiteDetail.distance }}km</text>
         <u-icon name="arrow-right" size="12" color="#999"></u-icon>
@@ -78,7 +78,7 @@
       </view>
       <view class="facility-grid">
         <view class="facility-item" v-for="facility in (campsiteDetail.facilities || [])" :key="facility.name">
-          <u-icon :name="facility.icon" size="24" color="#FF9F29"></u-icon>
+          <u-icon :name="facility.icon" size="24" color="#055E6B"></u-icon>
           <text class="facility-name">{{ facility.name }}</text>
         </view>
       </view>
@@ -120,13 +120,13 @@
               <text class="price-unit">/晚</text>
             </view>
             <u-button 
-                :type="siteType.available > 0 ? 'primary' : 'info'" 
-                shape="checkmark-circle" 
+                :color="siteType.available > 0 ? '#055E6B' : '#8A8A8A'"
+                plain
                 size="small" 
                 :text="siteType.available > 0 ? (selectedSiteTypeId === siteType.id ? '已选中' : '选择营位') : '已满'"
                 :disabled="siteType.available === 0"
                 @click.stop="selectSiteType(siteType)"
-                customStyle="width: 160rpx; height: 60rpx;"
+                customStyle="width: 160rpx; min-height: 72rpx;"
             ></u-button>
           </view>
         </view>
@@ -172,7 +172,7 @@
               <text class="policy-section-title">取消政策</text>
               <view class="policy-item" v-for="policy in (campsiteDetail.cancellationPolicy || [])" :key="policy.condition">
                 <view class="policy-condition">
-                  <u-icon name="info-circle-fill" size="16" color="#FF9F29"></u-icon>
+                  <u-icon name="info-circle-fill" size="16" color="#055E6B"></u-icon>
                   <text class="condition-text">{{ policy.condition }}</text>
                 </view>
                 <text class="policy-result">{{ policy.result }}</text>
@@ -196,7 +196,7 @@
               <text class="policy-section-title">取消政策</text>
               <view class="policy-item" v-for="policy in (campsiteDetail.cancellationPolicy || [])" :key="policy.condition">
                 <view class="policy-condition">
-                  <u-icon name="info-circle-fill" size="16" color="#FF9F29"></u-icon>
+                  <u-icon name="info-circle-fill" size="16" color="#055E6B"></u-icon>
                   <text class="condition-text">{{ policy.condition }}</text>
                 </view>
                 <text class="policy-result">{{ policy.result }}</text>
@@ -220,7 +220,7 @@
             <view class="user-info">
               <text class="user-name">{{ review.userName }}</text>
               <view class="review-rating">
-                <u-rate :count="5" v-model="review.rating" readonly activeColor="#FF9F29" size="12"></u-rate>
+                <u-rate :count="5" v-model="review.rating" readonly activeColor="#FF8A1F" size="12"></u-rate>
               </view>
             </view>
             <text class="review-date">{{ formatDate(review.createdAt) }}</text>
@@ -244,13 +244,13 @@
       </view>
       <view class="bar-actions">
         <view class="action-btn-wrapper">
-            <u-button shape="circle" plain type="warning" icon="share-fill" @click="handleShare"></u-button>
+            <u-button plain color="#055E6B" icon="share-fill" @click="handleShare"></u-button>
         </view>
         <view class="action-btn-wrapper">
-            <u-button shape="circle" plain type="warning" icon="chat" text="咨询" @click="contactService"></u-button>
+            <u-button plain color="#055E6B" icon="chat" text="咨询" @click="contactService"></u-button>
         </view>
         <view class="action-btn-wrapper">
-            <u-button shape="circle" type="primary" text="立即预订" @click="bookNow"></u-button>
+            <u-button type="primary" text="立即预订" customStyle="min-height: 88rpx; white-space: nowrap;" @click="bookNow"></u-button>
         </view>
       </view>
     </view>
@@ -469,7 +469,7 @@ const bookNow = () => {
 .campsite-detail {
   min-height: 100vh;
   background-color: $uni-bg-color;
-  padding-bottom: 120rpx;
+  padding-bottom: calc(128rpx + env(safe-area-inset-bottom));
 }
 
 // 图片轮播
@@ -552,13 +552,13 @@ const bookNow = () => {
 
       .price-symbol {
         font-size: $uni-font-size-lg;
-        color: $uni-color-error;
+        color: $uni-color-primary;
         font-weight: 600;
       }
 
       .price-amount {
         font-size: 56rpx;
-        color: $uni-color-error;
+        color: $uni-color-primary;
         font-weight: 700;
         margin: 0 $uni-spacing-sm;
         font-family: 'DIN Alternate', sans-serif;
@@ -733,7 +733,7 @@ const bookNow = () => {
         .price-amount {
           font-size: 36rpx;
           font-weight: 700;
-          color: $uni-color-error;
+          color: $uni-color-primary;
           font-family: 'DIN Alternate', sans-serif;
         }
 
@@ -741,30 +741,6 @@ const bookNow = () => {
           font-size: $uni-font-size-sm;
           color: $uni-text-color-placeholder;
           margin-left: 4rpx;
-        }
-      }
-
-      .book-btn {
-        padding: $uni-spacing-lg $uni-spacing-xl;
-        background: $uni-color-primary-gradient;
-        color: $uni-text-color-inverse;
-        border-radius: $uni-radius-btn;
-        font-size: $uni-font-size-base;
-        border: none;
-        transition: all 0.2s ease;
-
-        &::after {
-          border: none;
-        }
-
-        &:active {
-          transform: scale(0.98);
-          opacity: 0.9;
-        }
-
-        &.disabled {
-          background: $uni-bg-color-grey;
-          color: $uni-text-color-placeholder;
         }
       }
     }
@@ -968,14 +944,16 @@ const bookNow = () => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: $uni-spacing-lg $uni-spacing-xl;
-  padding-bottom: calc(#{$uni-spacing-lg} + env(safe-area-inset-bottom));
+  gap: $uni-spacing-xs;
+  padding: $uni-spacing-sm $uni-spacing-md;
+  padding-bottom: calc(#{$uni-spacing-sm} + env(safe-area-inset-bottom));
   box-shadow: 0 -4rpx 20rpx rgba(0, 0, 0, 0.05);
   z-index: 100;
 
   .bar-left {
     display: flex;
     align-items: baseline;
+    flex-wrap: wrap;
 
     .bar-price {
       display: flex;
@@ -983,13 +961,13 @@ const bookNow = () => {
 
       .bar-symbol {
         font-size: $uni-font-size-lg;
-        color: $uni-color-error;
+        color: $uni-color-primary;
         font-weight: 600;
       }
 
       .bar-amount {
         font-size: 44rpx;
-        color: $uni-color-error;
+        color: $uni-color-primary;
         font-weight: 700;
         margin: 0 4rpx;
         font-family: 'DIN Alternate', sans-serif;
@@ -1006,51 +984,7 @@ const bookNow = () => {
   .bar-actions {
     display: flex;
     align-items: center;
-    gap: $uni-spacing-md;
-
-    .contact-btn {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      background: none;
-      padding: 0 $uni-spacing-lg;
-      line-height: 1.2;
-      transition: all 0.2s ease;
-
-      &::after { border: none; }
-
-      &:active {
-        opacity: 0.7;
-      }
-
-      text {
-        font-size: $uni-font-size-xs;
-        color: $uni-text-color-secondary;
-        margin-top: 4rpx;
-      }
-    }
-
-    .book-btn {
-      background: $uni-color-primary-gradient;
-      color: $uni-text-color-inverse;
-      font-size: $uni-font-size-base;
-      font-weight: 600;
-      padding: 0 40rpx;
-      height: 68rpx;
-      line-height: 68rpx;
-      border-radius: $uni-radius-btn;
-      margin: 0;
-      box-shadow: $uni-shadow-glow;
-      transition: all 0.2s ease;
-
-      &::after { border: none; }
-
-      &:active {
-        transform: scale(0.98);
-        opacity: 0.9;
-      }
-    }
+    gap: $uni-spacing-xs;
   }
 }
 </style>

@@ -10,7 +10,7 @@
           :class="{ active: reportType === option.value }"
           @tap="reportType = option.value"
         >
-          <u-icon :name="option.icon" size="24" :color="reportType === option.value ? '#FFFFFF' : option.color"></u-icon>
+          <u-icon :name="option.icon" size="24" :color="reportType === option.value ? 'var(--dd-orange-700)' : 'var(--dd-teal-700)'"></u-icon>
           <text>{{ option.label }}</text>
         </view>
       </view>
@@ -42,7 +42,7 @@
           </view>
         </view>
         <view v-if="imageList.length < maxImages" class="upload-btn" @tap="addImages">
-          <u-icon name="photo" size="32" color="#FF9F29"></u-icon>
+          <u-icon name="photo" size="32" color="var(--dd-teal-700)"></u-icon>
           <text>添加照片</text>
         </view>
       </view>
@@ -64,15 +64,15 @@
       <view class="section-title">当前位置</view>
       <view class="location-actions">
         <view
-          class="location-btn primary"
+          class="location-btn location-control"
           :class="{ disabled: locating }"
           @tap="chooseLocation"
         >
-          <u-icon name="map-fill" size="18" color="#ffffff"></u-icon>
+          <u-icon name="map-fill" size="18" color="var(--dd-orange-700)"></u-icon>
           <text>{{ locating ? '定位中...' : '自动定位' }}</text>
         </view>
         <view class="location-btn ghost" v-if="currentAddress" @tap="clearLocation">
-          <u-icon name="close-circle" size="18" color="#FF9F29"></u-icon>
+          <u-icon name="close-circle" size="18" color="var(--dd-teal-700)"></u-icon>
           <text>清空</text>
         </view>
       </view>
@@ -88,7 +88,7 @@
     <view class="submit-section">
       <button class="btn-submit" @tap="submitReport" :loading="submitting">提交申报</button>
       <view class="tips">
-        <u-icon name="info" size="14" color="#999"></u-icon>
+        <u-icon name="info" size="14" color="var(--dd-text-secondary)"></u-icon>
         <text>提交后客服将第一时间联系您，请保持手机畅通</text>
       </view>
     </view>
@@ -107,15 +107,14 @@ interface IncidentReportTypeOption {
   label: string
   text: string
   icon: string
-  color: string
 }
 
 const incidentReportTypeOptions: IncidentReportTypeOption[] = [
-  { value: 'accident', label: '交通事故', text: '事故', icon: 'info-circle-fill', color: '#FF4D4F' },
-  { value: 'breakdown', label: '车辆故障', text: '故障', icon: 'setting-fill', color: '#FF9F29' },
-  { value: 'rescue', label: '道路救援', text: '救援', icon: 'car-fill', color: '#2979FF' },
-  { value: 'violation', label: '违章处理', text: '违章', icon: 'file-text', color: '#8A38F5' },
-  { value: 'dispute', label: '费用争议', text: '争议', icon: 'chat', color: '#00A870' }
+  { value: 'accident', label: '交通事故', text: '事故', icon: 'info-circle-fill' },
+  { value: 'breakdown', label: '车辆故障', text: '故障', icon: 'setting-fill' },
+  { value: 'rescue', label: '道路救援', text: '救援', icon: 'car-fill' },
+  { value: 'violation', label: '违章处理', text: '违章', icon: 'file-text' },
+  { value: 'dispute', label: '费用争议', text: '争议', icon: 'chat' }
 ]
 
 const getIncidentReportTypeText = (value: string) => {
@@ -319,14 +318,17 @@ const submitReport = async () => {
 <style scoped lang="scss">
 .report-page {
   min-height: 100vh;
-  background-color: #f8f8f8;
+  box-sizing: border-box;
+  background: $dd-bg;
+  color: $dd-ink;
   padding: 24rpx;
-  padding-bottom: 140rpx;
+  padding-bottom: calc(188rpx + env(safe-area-inset-bottom));
 }
 
 .form-section {
-  background-color: #ffffff;
-  border-radius: 16rpx;
+  background: $dd-surface;
+  border: 1px solid $dd-line;
+  border-radius: $dd-radius-lg;
   padding: 28rpx;
   margin-bottom: 20rpx;
 }
@@ -344,24 +346,25 @@ const submitReport = async () => {
 }
 
 .type-item {
+  box-sizing: border-box;
   flex: 0 0 calc(50% - 12rpx);
   height: 150rpx;
-  border: 2rpx solid #ffe7d1;
+  border: 1px solid $dd-line;
   border-radius: 16rpx;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 12rpx;
-  color: #ff9f29;
+  color: $dd-teal-700;
   font-size: 28rpx;
 }
 
 .type-item.active {
-  background: linear-gradient(135deg, #ff9f29 0%, #ffb84d 100%);
-  border: none;
-  color: #ffffff;
-  box-shadow: 0 8rpx 20rpx rgba(255, 159, 41, 0.25);
+  background: $dd-orange-100;
+  border-color: $dd-orange-600;
+  color: $dd-ink;
+  font-weight: 600;
 }
 
 .count {
@@ -369,22 +372,23 @@ const submitReport = async () => {
   text-align: right;
   margin-top: 8rpx;
   font-size: 24rpx;
-  color: #999999;
+  color: $dd-text-secondary;
 }
 
 .image-grid {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 20rpx;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: $uni-spacing-sm;
 }
 
 .image-item {
-  width: 210rpx;
-  height: 210rpx;
+  box-sizing: border-box;
+  width: 100%;
+  height: 192rpx;
   border-radius: 12rpx;
   overflow: hidden;
   position: relative;
-  background-color: #f5f5f5;
+  background-color: $dd-line-soft;
 }
 
 .evidence-image {
@@ -406,16 +410,17 @@ const submitReport = async () => {
 }
 
 .upload-btn {
-  width: 210rpx;
-  height: 210rpx;
+  box-sizing: border-box;
+  width: 100%;
+  height: 192rpx;
   border-radius: 12rpx;
-  border: 2rpx dashed rgba(255, 159, 41, 0.4);
+  border: 1px dashed $dd-teal-700;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  color: #ff9f29;
-  background-color: #fff7ef;
+  color: $dd-teal-700;
+  background: $dd-teal-50;
   gap: 12rpx;
 }
 
@@ -428,7 +433,7 @@ const submitReport = async () => {
 
 .location-btn {
   min-width: 200rpx;
-  height: 64rpx;
+  min-height: 72rpx;
   border-radius: 12rpx;
   display: flex;
   align-items: center;
@@ -439,15 +444,16 @@ const submitReport = async () => {
   padding: 0 24rpx;
 }
 
-.location-btn.primary {
-  background: linear-gradient(135deg, #ff9f29 0%, #ffb84d 100%);
-  color: #ffffff;
+.location-btn.location-control {
+  border: 1px solid $dd-orange-600;
+  color: $dd-ink;
+  background: $dd-surface;
 }
 
 .location-btn.ghost {
-  border: 2rpx solid rgba(255, 159, 41, 0.4);
-  color: #ff9f29;
-  background-color: #fff;
+  border: 1px solid $dd-teal-700;
+  color: $dd-teal-700;
+  background: $dd-surface;
 }
 
 .location-btn.disabled {
@@ -458,7 +464,7 @@ const submitReport = async () => {
   display: block;
   margin-top: 12rpx;
   font-size: 24rpx;
-  color: #999;
+  color: $dd-text-secondary;
 }
 
 .submit-section {
@@ -466,7 +472,8 @@ const submitReport = async () => {
   left: 0;
   right: 0;
   bottom: 0;
-  background-color: #ffffff;
+  background: $dd-surface;
+  border-top: 1px solid $dd-line;
   padding: 16rpx 32rpx;
   padding-bottom: calc(16rpx + env(safe-area-inset-bottom));
   box-shadow: 0 -6rpx 16rpx rgba(0, 0, 0, 0.05);
@@ -476,12 +483,17 @@ const submitReport = async () => {
 }
 
 .btn-submit {
-  height: 88rpx;
-  border-radius: 44rpx;
-  font-size: 30rpx;
+  min-height: 88rpx;
+  width: 100%;
+  border-radius: $dd-radius;
+  font-size: $dd-mini-button;
   font-weight: 600;
-  background: linear-gradient(135deg, #ff9f29 0%, #ffb84d 100%);
-  color: #ffffff;
+  background: $dd-orange-600;
+  color: $dd-surface;
+}
+
+.btn-submit::after {
+  border: 0;
 }
 
 .tips {
@@ -490,7 +502,7 @@ const submitReport = async () => {
   justify-content: center;
   gap: 6rpx;
   font-size: 22rpx;
-  color: #999999;
+  color: $dd-text-secondary;
   line-height: 1.4;
 }
 </style>

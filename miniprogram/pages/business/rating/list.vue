@@ -1,6 +1,6 @@
 <template>
 	<view class="rating-list-page">
-		<!-- 筛选标签 -->
+		<!-- 分段筛选 -->
 		<view class="filter-tabs">
 			<view
 				v-for="(tab, index) in filterTabs"
@@ -38,7 +38,7 @@
 							v-for="star in 5"
 							:key="star"
 							:name="star <= rating.rating ? 'star-filled' : 'star'"
-							:color="star <= rating.rating ? '#FF9F29' : '#E0E0E0'"
+							:color="star <= rating.rating ? '#FF8A1F' : '#E0E0E0'"
 							size="20"
 						/>
 					</view>
@@ -134,7 +134,7 @@ import { logger } from '@/utils/logger';
 import { ref, onMounted } from 'vue'
 import { deleteRating, getMyRatings, type Rating, type RatingType, type RatingStatus } from '@/api/rating'
 
-// 筛选标签
+// 分段筛选
 const filterTabs = ref([
 	{ label: '全部', type: null, status: null },
 	{ label: '房车租赁', type: 'VEHICLE', status: null },
@@ -323,33 +323,38 @@ onMounted(() => {
 	background: $uni-bg-color;
 }
 
-// 筛选标签
+// 分段筛选
 .filter-tabs {
 	position: sticky;
 	top: 0;
 	z-index: 10;
 	display: flex;
-	background: $uni-bg-color-card;
-	padding: $uni-spacing-xl $uni-spacing-xl;
-	box-shadow: $uni-shadow-sm;
+	background: $dd-teal-50;
+	margin: 0 $uni-spacing-lg;
+	padding: 4rpx;
+	border: 1rpx solid $uni-border-color;
+	border-radius: $uni-radius-btn;
+	gap: 4rpx;
 
 	.tab-item {
 		flex: 1;
+		min-width: 0;
 		text-align: center;
 		padding: $uni-spacing-lg 0;
 		border-radius: $uni-radius-btn;
 		transition: all 0.3s;
 
 		text {
-			font-size: $uni-font-size-base;
+			font-size: $uni-font-size-sm;
 			color: $uni-text-color-secondary;
 		}
 
 		&.active {
-			background: $uni-color-primary-gradient;
+			background: $uni-bg-color-card;
+			box-shadow: $uni-shadow-sm;
 
 			text {
-				color: $uni-text-color-inverse;
+				color: $uni-color-secondary;
 				font-weight: 500;
 			}
 		}
@@ -365,6 +370,7 @@ onMounted(() => {
 		border-radius: $uni-radius-lg;
 		padding: $uni-spacing-xl;
 		margin-bottom: $uni-spacing-xl;
+		border: 1rpx solid $uni-border-color;
 		box-shadow: $uni-shadow-card;
 
 		&:last-child {
@@ -543,21 +549,24 @@ onMounted(() => {
 			padding: $uni-spacing-md $uni-spacing-xl;
 			font-size: $uni-font-size-sm;
 			border-radius: $uni-radius-btn;
-			border: none;
+			border: 1rpx solid currentColor;
+			background: $uni-bg-color-card;
 			transition: all 0.2s ease;
 
 			&:active {
 				transform: scale(0.95);
 			}
 
+			&::after {
+				border: none;
+			}
+
 			&.edit-btn {
-				background: rgba($uni-color-primary, 0.08);
-				color: $uni-color-primary;
+				color: $uni-color-secondary;
 			}
 
 			&.delete-btn {
-				background: $uni-bg-color-grey;
-				color: $uni-text-color-placeholder;
+				color: $uni-color-error;
 			}
 		}
 	}

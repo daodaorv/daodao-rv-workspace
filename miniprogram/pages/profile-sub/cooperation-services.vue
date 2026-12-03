@@ -140,9 +140,9 @@ onShow(() => {
 </script>
 
 <style scoped>
-.page { min-height: 100vh; padding: 28rpx; background: #fff8f0; color: #2d2d2d; }
-.title { font-size: 34rpx; font-weight: 700; margin-bottom: 20rpx; color: #055e6b; }
-.notice, .card { background: #fff; border-radius: 16rpx; padding: 24rpx; margin-bottom: 24rpx; line-height: 1.7; }
-button { margin: 18rpx 0; }
-.error { color: #c93535; margin-bottom: 18rpx; }
+.page { min-height: 100vh; padding: 28rpx; background: var(--dd-bg); color: var(--dd-ink); }
+.title { font-size: 34rpx; font-weight: 700; margin-bottom: 20rpx; color: var(--dd-nav); }
+.notice, .card { background: var(--dd-surface); border-radius: 16rpx; padding: 24rpx; margin-bottom: 24rpx; line-height: 1.7; }
+button { margin: 18rpx 0; color: var(--dd-nav); background: var(--dd-surface); border: 1px solid var(--dd-nav); border-radius: var(--dd-radius); }
+.error { color: var(--dd-danger); margin-bottom: 18rpx; }
 </style>

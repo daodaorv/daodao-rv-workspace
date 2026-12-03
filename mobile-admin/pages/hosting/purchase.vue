@@ -1,28 +1,29 @@
 <template>
-  <view class="screen">
+  <view class="screen direction-b-screen operation-screen">
     <view class="card">
       <picker :range="statuses" range-key="name" :value="statusIndex" @change="selectStatus">
         <view>审核状态：{{ statuses[statusIndex].name }} ▾</view>
       </picker>
     </view>
     <view v-if="error" class="error">{{ error }}</view>
-    <button v-if="error" :disabled="busy" size="mini" @tap="load(1)">刷新申请</button>
+    <button class="action" v-if="error" :disabled="busy" size="mini" @tap="load(1)">刷新申请</button>
     <view v-if="busy">正在处理</view>
     <view v-else-if="!error && !rows.length">暂无符合条件的申请</view>
     <view v-for="row in rows" :key="row.id" class="card">
-      <view>{{ row.applicationNo }} · {{ statusNames[row.status] || '待核查' }}</view>
+      <view class="section-title">{{ row.applicationNo }}</view>
+      <view><text class="status-pill">{{ statusNames[row.status] || '待核查' }}</text></view>
       <view>{{ sources[row.source] || '购车申请' }} · {{ [row.modelBrand, row.modelName].filter(Boolean).join(' ') || '车型待确认' }}</view>
       <view>{{ row.contactName }} · {{ row.contactPhone }} · {{ row.city || '城市待确认' }}</view>
       <view v-if="row.budget != null">购车预算 ¥{{ row.budget }}</view>
       <view v-if="row.purchaseMethod">购车方式 {{ methods[row.purchaseMethod] || '其他方式' }}</view>
       <view v-if="row.remark">申请备注：{{ row.remark }}</view>
       <view v-if="row.reviewRemark">审核备注：{{ row.reviewRemark }}</view>
-      <template v-if="row.status === 'pending'">
-        <button size="mini" :disabled="busy" @tap="review(row, 'approve')">通过申请</button>
-        <button size="mini" :disabled="busy" @tap="review(row, 'reject')">驳回申请</button>
-      </template>
+      <view v-if="row.status === 'pending'" class="operation-actions">
+        <button class="action" :class="{ 'action-primary': rows.find(item => item.status === 'pending')?.id === row.id }" size="mini" :disabled="busy" @tap="review(row, 'approve')">通过申请</button>
+        <button class="action" size="mini" :disabled="busy" @tap="review(row, 'reject')">驳回申请</button>
+      </view>
     </view>
-    <button v-if="page < pages && !error" :disabled="busy" size="mini" @tap="load(page + 1)">加载更多</button>
+    <button class="action" v-if="page < pages && !error" :disabled="busy" size="mini" @tap="load(page + 1)">加载更多</button>
   </view>
 </template>
 
@@ -97,3 +98,4 @@ async function review(row, action) {
 }
 onShow(() => load(1))
 </script>
+<style scoped src="../../styles/operations-direction-b.css"></style>

@@ -13,8 +13,8 @@
           <el-option label="冻结" value="frozen" />
           <el-option label="停用" value="disabled" />
         </el-select>
-        <el-button :loading="exporting" @click="handleExport">导出</el-button>
-        <el-button type="primary" @click="loadUsers">刷新</el-button>
+        <el-button type="primary" plain :loading="exporting" @click="handleExport">导出</el-button>
+        <el-button type="primary" plain @click="loadUsers">刷新</el-button>
       </div>
     </section>
 
@@ -41,14 +41,14 @@
       <el-table-column label="操作" min-width="240">
         <template #default="{ row }">
           <el-button link type="primary" @click="showDetail(row)">详情</el-button>
-          <el-button link :loading="activeUserId === row.id" @click="handleStatus(row, row.status === 'active' ? 'frozen' : 'active')">
+          <el-button link type="primary" :loading="activeUserId === row.id" @click="handleStatus(row, row.status === 'active' ? 'frozen' : 'active')">
             {{ row.status === 'active' ? '冻结' : '恢复' }}
           </el-button>
         </template>
       </el-table-column>
     </el-table>
 
-    <el-drawer v-model="detailVisible" size="min(560px, 100vw)" title="用户详情">
+    <el-drawer class="direction-b-drawer" v-model="detailVisible" size="min(560px, 100vw)" title="用户详情">
       <div v-if="selectedUserDetail" class="detail-panel">
         <section class="detail-section detail-section--header">
           <div class="detail-header">
@@ -57,8 +57,8 @@
               <p>{{ selectedUserDetail.phone }} / {{ accountStatusLabel(selectedUserDetail.status) }}</p>
             </div>
             <div class="detail-header__actions">
-              <el-button type="success" :disabled="Boolean(activeUserId)" @click="openRechargeDialog">钱包充值</el-button>
-              <el-button type="warning" :disabled="Boolean(activeUserId)" @click="openFreezeDialog">新增冻结</el-button>
+              <el-button type="primary" :disabled="Boolean(activeUserId)" @click="openRechargeDialog">钱包充值</el-button>
+              <el-button type="warning" plain :disabled="Boolean(activeUserId)" @click="openFreezeDialog">新增冻结</el-button>
             </div>
           </div>
         </section>
@@ -88,19 +88,17 @@
               <p>金额 {{ freeze.amount }}，剩余 {{ freeze.remainingAmount }}，已扣减 {{ freeze.deductedAmount || 0 }}，已释放 {{ freeze.releasedAmount || 0 }}</p>
               <p v-if="freeze.relatedType || freeze.relatedId" class="muted">关联{{ getRelatedTypeLabel(freeze.relatedType) }}：{{ freeze.relatedId || '未记录' }}</p>
               <div class="freeze-card__actions">
-                <el-button
+                <el-button type="warning" plain
                   v-if="freeze.status === 'active'"
                   size="small"
-                  type="warning"
                   :loading="activeUserId === selectedUserDetail.id"
                   @click="openFreezeActionDialog(freeze, 'release')"
                 >
                   释放
                 </el-button>
-                <el-button
+                <el-button type="danger" plain
                   v-if="freeze.status === 'active'"
                   size="small"
-                  type="danger"
                   :loading="activeUserId === selectedUserDetail.id"
                   @click="openFreezeActionDialog(freeze, 'deduct')"
                 >
@@ -130,10 +128,10 @@
               {{ selectedUserDetail.invite.relation.remark }}
             </p>
             <div class="invite-governance__actions">
-              <el-button size="small" :loading="activeUserId === selectedUserDetail.id" @click="openInviteRelationDialog('freeze')">冻结关系</el-button>
-              <el-button size="small" type="warning" :loading="activeUserId === selectedUserDetail.id" @click="openInviteRelationDialog('clear')">清除关系</el-button>
-              <el-button size="small" type="success" :loading="activeUserId === selectedUserDetail.id" @click="openInviteRelationDialog('restore')">恢复关系</el-button>
-              <el-button size="small" type="primary" :loading="activeUserId === selectedUserDetail.id" @click="openInviteRelationDialog('rebind')">重新绑定</el-button>
+              <el-button type="primary" plain size="small" :loading="activeUserId === selectedUserDetail.id" @click="openInviteRelationDialog('freeze')">冻结关系</el-button>
+              <el-button type="warning" plain size="small" :loading="activeUserId === selectedUserDetail.id" @click="openInviteRelationDialog('clear')">清除关系</el-button>
+              <el-button type="success" plain size="small" :loading="activeUserId === selectedUserDetail.id" @click="openInviteRelationDialog('restore')">恢复关系</el-button>
+              <el-button type="primary" plain size="small" :loading="activeUserId === selectedUserDetail.id" @click="openInviteRelationDialog('rebind')">重新绑定</el-button>
             </div>
             <div v-if="selectedUserDetail.invite.invitedAccounts.length" class="invite-governance__invited">
               <pre v-for="account in selectedUserDetail.invite.invitedAccounts" :key="String(account.id)">{{ formatDetailRow(account) }}</pre>
@@ -159,7 +157,7 @@
       </div>
     </el-drawer>
 
-    <el-dialog v-model="freezeVisible" width="560px" title="钱包冻结">
+    <el-dialog class="direction-b-dialog" v-model="freezeVisible" width="560px" title="钱包冻结">
       <el-form label-width="100px">
         <el-form-item label="冻结金额">
           <el-input v-model="freezeForm.amount" placeholder="例如 120.5" />
@@ -188,7 +186,7 @@
       </template>
     </el-dialog>
 
-    <el-dialog v-model="freezeActionVisible" width="520px" :title="freezeActionMode === 'release' ? '释放冻结' : '扣减冻结'">
+    <el-dialog class="direction-b-dialog" v-model="freezeActionVisible" width="520px" :title="freezeActionMode === 'release' ? '释放冻结' : '扣减冻结'">
       <el-form label-width="88px">
         <el-form-item label="冻结记录">
           <el-input :model-value="freezeActionTarget?.freezeNo || freezeActionTarget?.id || ''" disabled />
@@ -205,7 +203,7 @@
       </template>
     </el-dialog>
 
-    <el-dialog v-model="inviteRelationVisible" width="540px" :title="getInviteRelationActionLabel(inviteRelationForm.action)">
+    <el-dialog class="direction-b-dialog" v-model="inviteRelationVisible" width="540px" :title="getInviteRelationActionLabel(inviteRelationForm.action)">
       <el-form label-width="96px">
         <el-form-item label="操作">
           <el-radio-group v-model="inviteRelationForm.action">
@@ -232,15 +230,15 @@
         <el-button type="primary" :loading="Boolean(activeUserId)" @click="submitInviteRelationUpdate">确认</el-button>
       </template>
     </el-dialog>
-    <el-dialog v-model="rechargeVisible" width="460px" title="用户钱包充值">
+    <el-dialog class="direction-b-dialog" v-model="rechargeVisible" width="460px" title="用户钱包充值">
       <el-form label-width="90px"><el-form-item label="充值金额"><el-input-number v-model="rechargeForm.amount" :min="0.01" :precision="2" :step="10" /></el-form-item><el-form-item label="充值原因"><el-input v-model="rechargeForm.reason" type="textarea" maxlength="300" show-word-limit /></el-form-item></el-form>
       <p class="muted">充值会立即写入用户钱包余额、钱包流水和管理员审计记录。</p>
       <template #footer><el-button @click="rechargeVisible = false">取消</el-button><el-button type="primary" :loading="Boolean(activeUserId)" @click="submitRecharge">确认充值</el-button></template>
     </el-dialog>
-    <el-dialog v-model="reversalVisible" width="460px" title="钱包充值冲正">
+    <el-dialog class="direction-b-dialog" v-model="reversalVisible" width="460px" title="钱包充值冲正">
       <p>将对原充值流水执行等额冲正，生成独立的支出流水。不能冲正已冲正或余额不足的充值。</p>
       <el-form label-width="90px"><el-form-item label="原充值流水"><el-input :model-value="String(reversalTarget?.id || '')" disabled /></el-form-item><el-form-item label="冲正原因"><el-input v-model="reversalReason" type="textarea" maxlength="300" show-word-limit /></el-form-item></el-form>
-      <template #footer><el-button @click="reversalVisible = false">取消</el-button><el-button type="warning" :loading="Boolean(activeUserId)" @click="submitWalletReversal">确认冲正</el-button></template>
+      <template #footer><el-button @click="reversalVisible = false">取消</el-button><el-button type="primary" :loading="Boolean(activeUserId)" @click="submitWalletReversal">确认冲正</el-button></template>
     </el-dialog>
   </div>
 </template>
@@ -684,6 +682,52 @@ onMounted(loadUsers)
 </script>
 
 <style scoped>
+.page {
+  min-width: 0;
+  background: var(--dd-bg);
+  color: var(--dd-ink);
+}
+
+.page :deep(.el-table),
+.direction-b-drawer :deep(.el-table) {
+  --el-table-bg-color: var(--dd-surface);
+  --el-table-tr-bg-color: var(--dd-surface);
+  --el-table-header-bg-color: var(--dd-line-soft);
+  --el-table-header-text-color: var(--dd-text-secondary);
+  --el-table-border-color: var(--dd-line);
+  --el-table-row-hover-bg-color: var(--dd-teal-50);
+  border-radius: var(--dd-radius);
+}
+
+.direction-b-drawer {
+  --el-drawer-bg-color: var(--dd-surface);
+  max-width: 100vw;
+}
+
+.direction-b-drawer :deep(.el-drawer__header) {
+  margin-bottom: 0;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--dd-line);
+  color: var(--dd-ink);
+}
+
+.direction-b-drawer :deep(.el-drawer__title) {
+  font-size: var(--dd-pc-section);
+  font-weight: 600;
+}
+
+.direction-b-dialog {
+  --el-dialog-bg-color: var(--dd-surface);
+  --el-dialog-border-radius: var(--dd-radius-lg);
+  max-width: calc(100vw - 32px);
+}
+
+.direction-b-dialog :deep(.el-dialog__title) {
+  color: var(--dd-ink);
+  font-size: var(--dd-pc-section);
+  font-weight: 600;
+}
+
 .page,
 .toolbar {
   display: grid;
@@ -697,23 +741,24 @@ onMounted(loadUsers)
 
 .toolbar__actions {
   display: grid;
-  grid-template-columns: 220px 140px 140px auto auto;
+  grid-template-columns: minmax(160px, 220px) 140px auto auto;
   gap: 10px;
 }
 
 .eyebrow {
   margin: 0 0 6px;
-  color: rgba(22, 33, 47, 0.56);
-  font-size: 12px;
+  color: var(--dd-nav);
+  font-size: var(--dd-pc-support);
 }
 
 .toolbar h2 {
   margin: 0;
+  font-size: var(--dd-pc-title);
 }
 
 .muted {
   display: block;
-  color: rgba(22, 33, 47, 0.6);
+  color: var(--dd-text-secondary);
 }
 
 .risk-cell {
@@ -732,10 +777,6 @@ onMounted(loadUsers)
 .detail-section {
   display: grid;
   gap: 10px;
-}
-
-.detail-section--header {
-  padding-top: 0;
 }
 
 .detail-header {
@@ -758,7 +799,14 @@ onMounted(loadUsers)
 
 .detail-section {
   padding: 12px 0;
-  border-bottom: 1px solid rgba(22, 33, 47, 0.08);
+  border-bottom: 1px solid var(--dd-line);
+}
+
+.detail-section--header {
+  padding: 14px;
+  border: 1px solid var(--dd-line);
+  border-radius: var(--dd-radius);
+  background: var(--dd-teal-50);
 }
 
 .detail-section h3,
@@ -782,7 +830,7 @@ onMounted(loadUsers)
   margin: 0;
   padding: 8px;
   border-radius: 6px;
-  background: rgba(22, 33, 47, 0.04);
+  background: var(--dd-line-soft);
   white-space: pre-wrap;
   word-break: break-word;
 }
@@ -801,9 +849,9 @@ onMounted(loadUsers)
   display: grid;
   gap: 6px;
   padding: 12px;
-  border: 1px solid rgba(22, 33, 47, 0.08);
+  border: 1px solid var(--dd-line);
   border-radius: 8px;
-  background: rgba(22, 33, 47, 0.02);
+  background: var(--dd-surface);
 }
 
 .wallet-transaction-card__header {
@@ -817,9 +865,9 @@ onMounted(loadUsers)
   display: grid;
   gap: 8px;
   padding: 12px;
-  border: 1px solid rgba(22, 33, 47, 0.08);
+  border: 1px solid var(--dd-line);
   border-radius: 8px;
-  background: rgba(22, 33, 47, 0.02);
+  background: var(--dd-surface);
 }
 
 .freeze-card__header {
@@ -873,8 +921,35 @@ onMounted(loadUsers)
   margin: 0;
   padding: 8px;
   border-radius: 6px;
-  background: rgba(22, 33, 47, 0.04);
+  background: var(--dd-line-soft);
   white-space: pre-wrap;
   word-break: break-word;
+}
+
+.toolbar__actions :deep(.el-button + .el-button),
+.detail-header__actions :deep(.el-button + .el-button),
+.freeze-card__actions :deep(.el-button + .el-button),
+.invite-governance__actions :deep(.el-button + .el-button) {
+  margin-left: 0;
+}
+
+@media (max-width: 900px) {
+  .toolbar {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .toolbar__actions {
+    grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr));
+  }
+}
+
+@media (max-width: 520px) {
+  .detail-header {
+    flex-direction: column;
+  }
+
+  .invite-governance__status {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 </style>

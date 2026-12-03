@@ -1,28 +1,114 @@
 <template>
-  <view class="screen">
+  <view class="screen direction-b-screen">
     <view v-if="error" class="error">{{ error }}</view>
-    <button size="mini" :disabled="busy" @tap="reload">刷新页面列表</button>
-    <picker :range="pages" range-key="title" :value="index" :disabled="busy" @change="switchPage"><view>选择页面：{{ page?.title || '请选择' }}</view></picker>
-    <view v-if="page">
-      <view>{{ page.description }} · {{ statuses[page.status] }} · 当前发布版本 {{ page.publishedVersionNo || '无' }}</view>
-      <view v-for="(block,i) in page.blocks" :key="block.id" class="card">
-        <view>{{ i + 1 }}. {{ labels[block.type] }}</view>
-        <input v-model="block.title" :disabled="busy" maxlength="80" placeholder="区块标题" />
-        <label>启用 <switch :checked="block.enabled" :disabled="busy" @change="block.enabled = $event.detail.value" /></label>
-        <view v-for="field in fields[block.type]" :key="field"><text>{{ names[field] }}</text><input v-model="block.config[field]" :disabled="busy" :placeholder="names[field]" @input="field === 'image' && deleteAsset(block)" /></view>
-        <template v-if="fields[block.type]?.includes('image')"><image v-if="imageUrl(block.config.image)" :src="imageUrl(block.config.image)" mode="widthFix" /><button size="mini" :disabled="busy" @tap="upload(block)">上传图片</button></template>
-        <textarea v-if="!fields[block.type]" v-model="block.raw" :disabled="busy" maxlength="-1" placeholder="区块配置（对象格式）" />
-        <button size="mini" :disabled="busy || !i" @tap="move(i,-1)">上移</button><button size="mini" :disabled="busy || i===page.blocks.length-1" @tap="move(i,1)">下移</button><button size="mini" :disabled="busy" @tap="page.blocks.splice(i,1)">移除区块</button>
+    <view class="card page-selection">
+      <picker :range="pages" range-key="title" :value="index" :disabled="busy" @change="switchPage">
+        <view>选择页面：{{ page?.title || '请选择' }}</view>
+      </picker>
+      <view v-if="page" class="page-summary">
+        <text class="status-pill">{{ statuses[page.status] }}</text>
+        <text class="support">当前发布版本 {{ page.publishedVersionNo || '无' }}</text>
+        <view v-if="page.description" class="support">{{ page.description }}</view>
       </view>
-      <picker :disabled="busy || page.blocks.length >= 30" :range="typeOptions" range-key="label" @change="add"><view>添加区块</view></picker>
-      <input v-model="remark" maxlength="200" :disabled="busy" placeholder="操作备注（选填）" />
-      <button :disabled="busy" @tap="save(false)">保存草稿</button><button :disabled="busy" @tap="previewLocal">预览当前编辑</button><button :disabled="busy" @tap="previewSaved()">预览已保存草稿</button><button :disabled="busy" @tap="save(true)">发布当前编辑</button>
-      <button size="mini" :disabled="busy" @tap="changeState('offline')">下线页面</button><button size="mini" :disabled="busy" @tap="changeState('archive')">归档页面</button>
-      <view v-for="v in page.versions" :key="v.versionNo" class="card">版本 {{ v.versionNo }} · {{ v.createdAt }} {{ v.remark }}<button size="mini" :disabled="busy" @tap="previewSaved(v.versionNo)">预览版本</button><button size="mini" :disabled="busy" @tap="changeState('rollback',v.versionNo)">回滚到此版本</button></view>
-      <view v-if="preview" class="card"><view>{{ preview.title }}</view><view v-for="issue in preview.errors" :key="issue.blockId+issue.field" class="error">{{ issue.message }}</view><view v-for="b in preview.blocks" :key="b.id"><image v-if="imageUrl(b.config.image)" :src="imageUrl(b.config.image)" mode="widthFix" /><text v-else-if="b.config.image">该内置图片暂无预览</text><view>{{ b.config.title || b.title }}</view><view>{{ b.config.subtitle || b.config.content }}</view><view>{{ b.config.buttonText }}</view></view><button size="mini" @tap="preview=null">关闭预览</button></view>
+      <button class="action action-mini" size="mini" :disabled="busy" @tap="reload">刷新页面列表</button>
+    </view>
+    <view v-if="page">
+      <view v-for="(block, i) in page.blocks" :key="block.id" class="card">
+        <view class="section-title">{{ labels[block.type] }}</view>
+        <input v-model="block.title" :disabled="busy" maxlength="80" placeholder="区块标题" />
+        <label class="switch-row">
+          启用
+          <switch :checked="block.enabled" :disabled="busy" @change="block.enabled = $event.detail.value" />
+        </label>
+        <view v-for="field in fields[block.type]" :key="field">
+          <text>{{ names[field] }}</text>
+          <input
+            v-model="block.config[field]"
+            :disabled="busy"
+            :placeholder="names[field]"
+            @input="field === 'image' && deleteAsset(block)"
+          />
+        </view>
+        <template v-if="fields[block.type]?.includes('image')">
+          <image v-if="imageUrl(block.config.image)" :src="imageUrl(block.config.image)" mode="widthFix" />
+          <button class="action action-mini" size="mini" :disabled="busy" @tap="upload(block)">上传图片</button>
+        </template>
+        <textarea
+          v-if="!fields[block.type]"
+          v-model="block.raw"
+          :disabled="busy"
+          maxlength="-1"
+          placeholder="区块配置（对象格式）"
+        />
+        <view class="actions">
+          <button class="action action-mini" size="mini" :disabled="busy || !i" @tap="move(i, -1)">上移</button>
+          <button
+            class="action action-mini"
+            size="mini"
+            :disabled="busy || i === page.blocks.length - 1"
+            @tap="move(i, 1)"
+          >
+            下移
+          </button>
+          <button class="action action-mini" size="mini" :disabled="busy" @tap="page.blocks.splice(i, 1)">
+            移除区块
+          </button>
+        </view>
+      </view>
+      <view class="card editing-actions">
+        <picker :disabled="busy || page.blocks.length >= 30" :range="typeOptions" range-key="label" @change="add">
+          <view>添加区块</view>
+        </picker>
+        <input v-model="remark" maxlength="200" :disabled="busy" placeholder="操作备注（选填）" />
+        <view class="actions">
+          <button class="action" :disabled="busy" @tap="save(false)">保存草稿</button>
+          <button class="action" :disabled="busy" @tap="previewLocal">预览当前编辑</button>
+          <button class="action" :disabled="busy" @tap="previewSaved()">预览已保存草稿</button>
+          <button class="action action-primary" :disabled="busy" @tap="save(true)">发布当前编辑</button>
+        </view>
+        <view class="actions">
+          <button class="action action-mini" size="mini" :disabled="busy" @tap="changeState('offline')">
+            下线页面
+          </button>
+          <button class="action action-mini" size="mini" :disabled="busy" @tap="changeState('archive')">
+            归档页面
+          </button>
+        </view>
+      </view>
+      <view v-if="preview" class="card preview-card">
+        <view class="section-title">{{ preview.title }}</view>
+        <view v-for="issue in preview.errors" :key="issue.blockId + issue.field" class="error">
+          {{ issue.message }}
+        </view>
+        <view v-for="b in preview.blocks" :key="b.id" class="preview-block">
+          <image v-if="imageUrl(b.config.image)" :src="imageUrl(b.config.image)" mode="widthFix" />
+          <text v-else-if="b.config.image">该内置图片暂无预览</text>
+          <view>{{ b.config.title || b.title }}</view>
+          <view>{{ b.config.subtitle || b.config.content }}</view>
+          <view>{{ b.config.buttonText }}</view>
+        </view>
+        <button class="action action-mini" size="mini" @tap="preview = null">关闭预览</button>
+      </view>
+      <view v-for="v in page.versions" :key="v.versionNo" class="card version-card">
+        <view class="support">版本 {{ v.versionNo }} · {{ v.createdAt }} {{ v.remark }}</view>
+        <view class="actions">
+          <button class="action action-mini" size="mini" :disabled="busy" @tap="previewSaved(v.versionNo)">
+            预览版本
+          </button>
+          <button
+            class="action action-mini"
+            size="mini"
+            :disabled="busy"
+            @tap="changeState('rollback', v.versionNo)"
+          >
+            回滚到此版本
+          </button>
+        </view>
+      </view>
     </view>
   </view>
 </template>
+
 <script setup>
 import { computed, ref, watch } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
@@ -96,5 +182,73 @@ onLoad(start)
 onShow(()=>{if(owner!==getSessionAccountId()) start()})
 </script>
 <style scoped>
-.screen{padding:24rpx}.card{padding:20rpx;margin:18rpx 0;background:#fff;border:1px solid #ddd;border-radius:12rpx}.error{color:#a32424}input,textarea,picker{padding:12rpx;border:1px solid #aaa;margin:8rpx 0}image{width:100%}button{margin:8rpx 4rpx}
+.page-selection,
+.editing-actions,
+.preview-card,
+.version-card {
+  display: grid;
+  gap: 16rpx;
+}
+
+.page-summary,
+.actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12rpx;
+}
+
+.page-summary .support:last-child {
+  flex-basis: 100%;
+}
+
+.direction-b-screen .action-mini {
+  justify-self: start;
+  min-height: 64rpx;
+  font-size: var(--dd-mobile-support);
+}
+
+input,
+textarea,
+picker > view {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 88rpx;
+  margin: 8rpx 0;
+  padding: 16rpx;
+  border: 1px solid var(--dd-line);
+  border-radius: var(--dd-radius);
+  background: var(--dd-surface);
+}
+
+picker > view {
+  display: flex;
+  align-items: center;
+  color: var(--dd-nav);
+}
+
+textarea {
+  min-height: 160rpx;
+}
+
+.switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 12rpx 0;
+}
+
+image {
+  display: block;
+  width: 100%;
+  margin: 12rpx 0;
+  border-radius: var(--dd-radius);
+}
+
+.preview-block {
+  padding: 16rpx;
+  border-radius: var(--dd-radius);
+  background: var(--dd-bg);
+  overflow-wrap: anywhere;
+}
 </style>

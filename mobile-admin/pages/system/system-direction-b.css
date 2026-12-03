@@ -1,0 +1,50 @@
+.system-screen .action:not([disabled]):not(.action-primary) {
+  border-color: var(--dd-nav);
+}
+
+.system-screen .action.tab-active {
+  background: var(--dd-teal-100);
+  font-weight: 700;
+}
+
+.system-screen .action.action-danger:not([disabled]) {
+  border-color: var(--dd-danger);
+  color: var(--dd-danger);
+}
+
+.system-screen .config-field > input,
+.system-screen .config-field > textarea,
+.system-screen .config-field > picker {
+  display: block;
+  margin-top: 8rpx;
+}
+
+.system-screen .switch-field,
+.system-screen .account-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12rpx;
+}
+
+.system-screen .switch-field {
+  justify-content: space-between;
+}
+
+.system-screen .choice {
+  display: block;
+  padding: 16rpx 0;
+}
+
+.system-screen .detail-panel {
+  display: block;
+  padding: 16rpx;
+  border-radius: var(--dd-radius);
+  background: var(--dd-teal-100);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.system-screen .map-keys > .action-primary {
+  margin-bottom: 16rpx;
+}

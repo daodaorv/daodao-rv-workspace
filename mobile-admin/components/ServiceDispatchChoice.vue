@@ -1,12 +1,12 @@
 <template>
-  <view>
+  <view class="direction-b-screen service-order-screen">
     <view v-if="error" class="error">{{ error }}</view>
-    <button v-if="error" size="mini" :disabled="busy" @tap="load(page + 1)">重试</button>
+    <button v-if="error" class="action service-order-secondary" size="mini" :disabled="busy" @tap="load(page + 1)">重试</button>
     <picker v-if="rows.length" :range="rows" range-key="label" @change="select"
-      ><view>{{ chosen?.label || prompt }}</view></picker
+      ><view class="service-order-field service-order-picker">{{ chosen?.label || prompt }}</view></picker
     >
     <view v-else-if="!error && !busy">暂无可选{{ label }}</view>
-    <button v-if="rows.length < total" size="mini" :disabled="busy" @tap="load(page + 1)">
+    <button v-if="rows.length < total" class="action service-order-secondary" size="mini" :disabled="busy" @tap="load(page + 1)">
       更多{{ label }}
     </button>
   </view>
@@ -73,3 +73,5 @@ watch(
   { immediate: true }
 )
 </script>
+
+<style scoped src="../styles/service-work-orders-direction-b.css"></style>

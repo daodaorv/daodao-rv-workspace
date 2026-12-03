@@ -131,6 +131,7 @@ const titleMap: Record<string, { title: string; section: string }> = {
   'reception-channels': { title: '渠道设置', section: '统一接待' },
   'unified-reception': { title: '统一接待', section: '内容与社区' },
   'system-accounts': { title: '系统账号与角色绑定', section: '系统管理' },
+  'system-contract-center': { title: '合同与协议中心', section: '系统管理' },
   'system-settings': { title: '系统基础配置', section: '系统管理' },
   'system-roles': { title: '角色权限配置', section: '系统管理' },
   'system-audit-logs': { title: '后台审计日志', section: '系统管理' }

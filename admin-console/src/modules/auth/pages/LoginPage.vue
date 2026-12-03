@@ -90,10 +90,8 @@ async function handleSubmit() {
   display: flex;
   flex-direction: column;
   justify-content: end;
-  background:
-    radial-gradient(circle at top right, rgba(217, 111, 50, 0.24), transparent 30%),
-    linear-gradient(135deg, #18304d, #223854 58%, #d96f32 140%);
-  color: #fff8ee;
+  background: var(--dd-nav);
+  color: var(--dd-bg);
 }
 
 .hero__eyebrow {
@@ -113,7 +111,6 @@ async function handleSubmit() {
 .hero__copy {
   margin: 20px 0 0;
   max-width: 34rem;
-  color: rgba(255, 248, 238, 0.86);
   line-height: 1.7;
 }
 

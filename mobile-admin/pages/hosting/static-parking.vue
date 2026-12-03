@@ -1,33 +1,35 @@
 <template>
-  <view class="screen">
+  <view class="screen direction-b-screen operation-screen">
     <view v-if="error" class="error">{{ error }}</view>
     <template v-if="!selected">
-      <button size="mini" :disabled="busy" @tap="load">刷新托管任务</button>
+      <button class="action" size="mini" :disabled="busy" @tap="load">刷新托管任务</button>
       <view v-if="loaded && !rows.length && !error">暂无待验车入场或在场托管车辆</view>
       <view v-for="row in rows" :key="row.id" class="card">
-        <view>{{ row.vehicle?.licensePlate || row.licensePlate || '车牌待核对' }} · {{ row.vehicleName }}</view>
+        <view class="section-title">{{ row.vehicle?.licensePlate || row.licensePlate || '车牌待核对' }} · {{ row.vehicleName }}</view>
         <view>{{ row.store?.name }} · {{ statusNames[row.status] || '状态待核查' }}</view>
         <view>{{ row.ownerName }} · {{ row.paymentStatus === 'PAID' ? '已支付' : '未确认支付' }}</view>
-        <button v-if="row.status === 'APPROVED' && row.paymentStatus === 'PAID' && !row.vehicle" size="mini" :disabled="busy" @tap="open(row, 'intake')">验车入场</button>
-        <button v-if="row.vehicle" size="mini" :disabled="busy" @tap="open(row, 'history')">查看托管记录</button>
+        <button class="action" :class="{ 'action-primary': rows.find(item => item.status === 'APPROVED' && item.paymentStatus === 'PAID' && !item.vehicle)?.id === row.id }" v-if="row.status === 'APPROVED' && row.paymentStatus === 'PAID' && !row.vehicle" size="mini" :disabled="busy" @tap="open(row, 'intake')">验车入场</button>
+        <button class="action" v-if="row.vehicle" size="mini" :disabled="busy" @tap="open(row, 'history')">查看托管记录</button>
       </view>
     </template>
     <template v-else>
-      <view class="card">{{ selected.store?.name }} · {{ selected.vehicle?.licensePlate || selected.licensePlate || selected.vehicleName }}</view>
-      <button size="mini" :disabled="busy" @tap="back">{{ mode === 'record' || mode === 'update' ? '返回托管记录' : '返回任务列表' }}</button>
+      <view class="card">
+        <view class="section-title">{{ selected.store?.name }} · {{ selected.vehicle?.licensePlate || selected.licensePlate || selected.vehicleName }}</view>
+      </view>
+      <button class="action" size="mini" :disabled="busy" @tap="back">{{ mode === 'record' || mode === 'update' ? '返回托管记录' : '返回任务列表' }}</button>
       <view v-if="mode === 'history'" class="card">
-        <button size="mini" :disabled="busy" @tap="refreshRecords">刷新记录</button>
-        <button v-if="selected.vehicle?.status === 'parked'" size="mini" :disabled="busy" @tap="edit('record')">登记维护或特殊事件</button>
+        <button class="action" size="mini" :disabled="busy" @tap="refreshRecords">刷新记录</button>
+        <button class="action action-primary" v-if="selected.vehicle?.status === 'parked'" size="mini" :disabled="busy" @tap="edit('record')">登记维护或特殊事件</button>
         <view v-if="!records.length && !busy && !error">暂无服务记录</view>
         <view v-for="record in records" :key="record.id" class="card">
-          <view>{{ categories[record.category] || '现场记录' }} · {{ recordStatuses[record.status] || '状态待核查' }}</view>
+          <view class="section-title">{{ categories[record.category] || '现场记录' }} · {{ recordStatuses[record.status] || '状态待核查' }}</view>
           <view>{{ time(record.occurredAt) }} · {{ record.description }}</view>
-          <button v-for="(asset,index) in record.media" :key="asset.assetId" size="mini" :disabled="busy" @tap="preview(asset)">查看{{ asset.type === 'video' ? '视频' : '照片' }} {{ index + 1 }}</button>
+          <button class="action" v-for="(asset,index) in record.media" :key="asset.assetId" size="mini" :disabled="busy" @tap="preview(asset)">查看{{ asset.type === 'video' ? '视频' : '照片' }} {{ index + 1 }}</button>
           <view v-for="update in record.updates" :key="update.id">
             <view>{{ time(update.createdAt) }} · {{ recordStatuses[update.status] }} · {{ update.description }}</view>
-            <button v-for="(asset,index) in update.media" :key="asset.assetId" size="mini" :disabled="busy" @tap="preview(asset)">查看处理附件 {{ index + 1 }}</button>
+            <button class="action" v-for="(asset,index) in update.media" :key="asset.assetId" size="mini" :disabled="busy" @tap="preview(asset)">查看处理附件 {{ index + 1 }}</button>
           </view>
-          <button v-if="record.kind === 'incident' && ['open','processing'].includes(record.status)" size="mini" :disabled="busy" @tap="edit('update', record.id)">更新处理进度</button>
+          <button class="action" v-if="record.kind === 'incident' && ['open','processing'].includes(record.status)" size="mini" :disabled="busy" @tap="edit('update', record.id)">更新处理进度</button>
         </view>
         <video v-if="video" :src="video" controls />
       </view>
@@ -43,12 +45,12 @@
         </template>
         <picker v-if="mode === 'update'" :range="['处理中','已解决']" :disabled="busy" @change="form.status = Number($event.detail.value) ? 'resolved' : 'processing'"><view>处理状态：{{ recordStatuses[form.status] }}</view></picker>
         <textarea v-model="form.description" maxlength="2000" :disabled="busy" :placeholder="mode === 'intake' ? '填写验车结论' : '填写现场情况或处理结果'" />
-        <button size="mini" :disabled="busy || form.files.length >= 12" @tap="choose">拍摄或选取照片、视频</button>
+        <button class="action" size="mini" :disabled="busy || form.files.length >= 12" @tap="choose">拍摄或选取照片、视频</button>
         <view v-for="(file,index) in form.files" :key="file.path" class="attachment">
           <text>附件 {{ index + 1 }} · {{ file.id ? '已上传' : '待上传' }}</text>
-          <button size="mini" :disabled="busy" @tap="form.files.splice(index,1)">移除</button>
+          <button class="action" size="mini" :disabled="busy" @tap="form.files.splice(index,1)">移除</button>
         </view>
-        <button :loading="busy" :disabled="busy" @tap="submit">{{ mode === 'intake' ? '确认验车入场' : '保存记录' }}</button>
+        <button class="action action-primary" :loading="busy" :disabled="busy" @tap="submit">{{ mode === 'intake' ? '确认验车入场' : '保存记录' }}</button>
       </view>
     </template>
   </view>
@@ -166,3 +168,4 @@ function submit() {
 }
 onShow(() => { if (!selected.value) load(); else if (mode.value === 'history') refreshRecords() })
 </script>
+<style scoped src="../../styles/operations-direction-b.css"></style>

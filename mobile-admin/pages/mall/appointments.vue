@@ -1,18 +1,34 @@
 <template>
-  <view class="screen"><picker :range="filters" range-key="label" @change="changeFilter"><view>预约状态：{{ filters[filter].label }}</view></picker>
-    <button :disabled="busy" @tap="load(1)">刷新预约</button><view v-if="error">{{ error }}</view>
-    <view v-if="!busy && !error && !rows.length">暂无看车预约</view>
-    <view v-for="row in rows" :key="row.id" class="card"><view>{{ time(row.startsAt) }} 至 {{ time(row.endsAt) }}</view><view>{{ labels[row.status] || '待核对' }} · {{ row.id }}</view>
-      <button v-if="['requested','confirmed'].includes(row.status)" size="mini" :disabled="busy" @tap="edit(row)">办理预约</button>
-      <template v-if="selected === row.id"><input v-model.trim="reason" maxlength="300" placeholder="请填写办理说明" />
-        <button v-if="row.status === 'requested'" size="mini" :disabled="busy || !reason" @tap="submit(row,'confirm')">确认看车</button>
-        <button size="mini" :disabled="busy" @tap="loadSlots(row)">查询改期时段</button>
+  <view class="screen direction-b-screen operation-screen">
+    <view class="card">
+      <picker :range="filters" range-key="label" @change="changeFilter">
+        <view>预约状态：{{ filters[filter].label }}</view>
+      </picker>
+      <button class="action" :disabled="busy" @tap="load(1)">刷新预约</button>
+    </view>
+    <view v-if="error" class="error">{{ error }}</view>
+    <view v-if="!busy && !error && !rows.length" class="card support">暂无看车预约</view>
+    <view v-for="row in rows" :key="row.id" class="card">
+      <view class="section-title">{{ time(row.startsAt) }} 至 {{ time(row.endsAt) }}</view>
+      <view class="operation-actions">
+        <text class="status-pill">{{ labels[row.status] || '待核对' }}</text>
+        <text class="support">{{ row.id }}</text>
+      </view>
+      <button class="action" v-if="['requested','confirmed'].includes(row.status)" size="mini" :disabled="busy" @tap="edit(row)">办理预约</button>
+      <view v-if="selected === row.id" class="appointment-form">
+        <input v-model.trim="reason" maxlength="300" placeholder="请填写办理说明" />
+        <button v-if="row.status === 'requested'" class="action action-primary" :disabled="busy || !reason" @tap="submit(row,'confirm')">确认看车</button>
+        <button class="action" size="mini" :disabled="busy" @tap="loadSlots(row)">查询改期时段</button>
         <picker v-if="slots.length" :range="slots" range-key="label" @change="slot = slots[Number($event.detail.value)]"><view>{{ slot?.label || '选择新时段' }}</view></picker>
-        <button v-if="slot" size="mini" :disabled="busy || !reason" @tap="submit(row,'reschedule')">改期并重新确认</button>
-        <template v-if="row.status === 'confirmed'"><button size="mini" :disabled="busy || !reason" @tap="submit(row,'result','completed')">登记已到店</button><button size="mini" :disabled="busy || !reason" @tap="submit(row,'result','no_show')">登记未到店</button></template>
-        <button size="mini" :disabled="busy || !reason" @tap="submit(row,'cancel')">取消预约</button>
-      </template>
-    </view><button v-if="page * 20 < total" :disabled="busy" @tap="load(page + 1)">更多预约</button>
+        <button class="action" v-if="slot" size="mini" :disabled="busy || !reason" @tap="submit(row,'reschedule')">改期并重新确认</button>
+        <view v-if="row.status === 'confirmed'" class="operation-actions">
+          <button class="action" size="mini" :disabled="busy || !reason" @tap="submit(row,'result','completed')">登记已到店</button>
+          <button class="action" size="mini" :disabled="busy || !reason" @tap="submit(row,'result','no_show')">登记未到店</button>
+        </view>
+        <button class="action" size="mini" :disabled="busy || !reason" @tap="submit(row,'cancel')">取消预约</button>
+      </view>
+    </view>
+    <button class="action" v-if="page * 20 < total" :disabled="busy" @tap="load(page + 1)">更多预约</button>
   </view>
 </template>
 <script setup>
@@ -49,3 +65,12 @@ function submit(row, action, status) { return run(async active => {
 }) }
 onShow(() => load(1))
 </script>
+
+<style scoped src="../../styles/operations-direction-b.css"></style>
+
+<style scoped>
+.appointment-form {
+  padding-top: 16rpx;
+  border-top: 1px solid var(--dd-line);
+}
+</style>

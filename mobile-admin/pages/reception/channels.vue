@@ -1,32 +1,43 @@
 <template>
-  <view class="screen">
-    <button size="mini" :disabled="busy" @tap="refresh">刷新渠道</button>
-    <button v-if="canEdit" size="mini" :disabled="busy" @tap="open()">新增渠道应用</button>
-    <view v-if="error" class="error">{{ error }}</view><view v-if="busy">正在处理</view>
-    <view v-for="row in rows" :key="row.id" class="card">
-      <view>{{ row.displayName }} · {{ labels[row.channel] }} · {{ row.enabled ? '启用' : '停用' }}</view>
+  <view class="screen direction-b-screen">
+    <view class="card channel-toolbar">
+      <button class="action" :disabled="busy" @tap="refresh">刷新渠道</button>
+      <button v-if="canEdit" class="action action-primary" :disabled="busy" @tap="open()">新增渠道应用</button>
+    </view>
+    <view v-if="error" class="error">{{ error }}</view>
+    <view v-if="busy" class="support">正在处理</view>
+    <view v-for="row in rows" :key="row.id" class="card channel-card">
+      <view class="channel-heading">
+        <view class="section-title">{{ row.displayName }} · {{ labels[row.channel] }}</view>
+        <text class="status-pill" :class="row.enabled ? 'status-success' : 'status-neutral'">{{ row.enabled ? '启用' : '停用' }}</text>
+      </view>
       <view>{{ row.environment === 'production' ? '正式环境' : '测试环境' }} · {{ labels[row.mode] }}</view>
       <view>应用标识：{{ row.appId }}</view>
-      <view v-for="item in observations" :key="item.key">{{ item.label }}：{{ row[item.key] ? formatTime(row[item.key]) : '暂无记录' }}</view>
+      <view class="support" v-for="item in observations" :key="item.key">{{ item.label }}：{{ row[item.key] ? formatTime(row[item.key]) : '暂无记录' }}</view>
       <view v-if="row.callbackUrl"><text selectable>回调地址：{{ row.callbackUrl }}</text></view>
-      <button v-if="canEdit && !row.enabled" size="mini" :disabled="busy" @tap="open(row)">编辑配置</button>
-      <button v-if="canEdit" size="mini" :disabled="busy" @tap="change(row, 'verify')">验证配置</button>
-      <button v-if="canActivate" size="mini" :disabled="busy" @tap="change(row, row.enabled ? 'disable' : 'enable')">{{ row.enabled ? '停用' : '启用' }}</button>
-      <button v-if="canEdit && row.lastOutboundAt" size="mini" :disabled="busy" @tap="change(row, 'confirm-delivery')">登记真机收件确认</button>
+      <view class="channel-actions">
+        <button v-if="canEdit && !row.enabled" size="mini" class="action action-mini" :disabled="busy" @tap="open(row)">编辑配置</button>
+        <button v-if="canEdit" size="mini" class="action action-mini" :disabled="busy" @tap="change(row, 'verify')">验证配置</button>
+        <button v-if="canActivate" size="mini" class="action action-mini" :disabled="busy" @tap="change(row, row.enabled ? 'disable' : 'enable')">{{ row.enabled ? '停用' : '启用' }}</button>
+        <button v-if="canEdit && row.lastOutboundAt" size="mini" class="action action-mini" :disabled="busy" @tap="change(row, 'confirm-delivery')">登记真机收件确认</button>
+      </view>
     </view>
     <view v-if="loaded && !rows.length">暂无渠道应用</view>
-    <form v-if="draft && canEdit" class="card" @submit="save">
+    <form v-if="draft && canEdit" class="card channel-form" @submit="save">
       <picker :disabled="Boolean(current)" :range="channels" range-key="label" @change="setChannel"><view>渠道：{{ labels[draft.channel] }}</view></picker>
       <label>应用标识<input v-model.trim="draft.appId" :disabled="Boolean(current)" maxlength="100" /></label>
       <picker :disabled="Boolean(current)" :range="['测试环境','正式环境']" @change="draft.environment = Number($event.detail.value) ? 'production' : 'test'"><view>环境：{{ draft.environment === 'test' ? '测试环境' : '正式环境' }}</view></picker>
       <picker :range="modes" range-key="label" @change="draft.mode = modes[Number($event.detail.value)].key"><view>接待方式：{{ labels[draft.mode] }}</view></picker>
       <label v-for="field in fields" :key="field.key">{{ field.label }}<input v-model.trim="draft[field.key]" :maxlength="field.max" /></label>
       <view v-if="draft.channel === 'wechat' && draft.mode === 'native'">
-        <label>沿用应用密钥<switch :checked="draft.reuseAppSecret" @change="draft.reuseAppSecret = $event.detail.value" /></label>
+        <label class="switch-row">沿用应用密钥<switch :checked="draft.reuseAppSecret" @change="draft.reuseAppSecret = $event.detail.value" /></label>
         <label>应用密钥<input v-model.trim="secret" password maxlength="256" :placeholder="current?.hasAppSecret ? '已配置，留空保留' : '输入应用密钥'" /></label>
         <label>回调令牌<input v-model.trim="token" password maxlength="32" :placeholder="current?.hasCallbackToken ? '已配置，留空保留' : '输入回调令牌'" /></label>
       </view>
-      <button form-type="submit" size="mini" :disabled="busy">保存配置</button><button size="mini" :disabled="busy" @tap="close">取消</button>
+      <view class="channel-toolbar">
+        <button form-type="submit" class="action action-primary" :disabled="busy">保存配置</button>
+        <button class="action" :disabled="busy" @tap="close">取消</button>
+      </view>
     </form>
   </view>
 </template>
@@ -87,3 +98,53 @@ function change(row, action) {
 onShow(() => { rows.value = []; loaded.value = false; refresh() })
 onHide(() => { revision++; busy.value = false; close() })
 </script>
+
+<style scoped>
+.channel-card,
+.channel-form {
+  display: grid;
+  gap: 12rpx;
+  overflow-wrap: anywhere;
+}
+
+.channel-toolbar,
+.channel-actions,
+.channel-heading,
+.switch-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12rpx;
+}
+
+.channel-toolbar .action { flex: 1 1 200rpx; }
+.channel-heading,
+.switch-row { justify-content: space-between; }
+.channel-heading .section-title { margin-bottom: 0; }
+
+.direction-b-screen .action-mini {
+  min-height: 64rpx;
+  font-size: var(--dd-mobile-support);
+}
+
+.channel-form label { display: block; }
+.channel-form input { margin: 8rpx 0; }
+.channel-form .switch-row { display: flex; margin-bottom: 12rpx; }
+
+input,
+picker > view {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 96rpx;
+  padding: 16rpx;
+  border: 1px solid var(--dd-line);
+  border-radius: var(--dd-radius);
+  background: var(--dd-surface);
+}
+
+picker > view {
+  display: flex;
+  align-items: center;
+  color: var(--dd-nav);
+}
+</style>

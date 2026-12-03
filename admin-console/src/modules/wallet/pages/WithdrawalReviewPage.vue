@@ -3,7 +3,7 @@
     <section class="page__hero">
       <div>
         <p class="eyebrow">钱包提现</p>
-        <h2>钱包提现审核最小工作台</h2>
+        <h2>钱包提现审核</h2>
       </div>
 
       <div class="toolbar">
@@ -28,7 +28,7 @@
           </div>
         </template>
       </el-table-column>
-      <el-table-column label="提现金额" min-width="120">
+      <el-table-column label="提现金额" min-width="120" align="right">
         <template #default="{ row }">
           {{ formatAmount(row.amount) }}
         </template>
@@ -289,6 +289,7 @@ async function handleReview(withdrawal: WalletWithdrawalRecord, action: 'approve
         '提现审核通过',
         {
           type: 'warning',
+          customClass: 'withdrawal-review-confirm',
           confirmButtonText: '确认通过',
           cancelButtonText: '取消'
         }
@@ -305,6 +306,8 @@ async function handleReview(withdrawal: WalletWithdrawalRecord, action: 'approve
         inputPlaceholder: '例如：收款账号不匹配',
         inputPattern: /\S+/,
         inputErrorMessage: '请填写驳回原因',
+        customClass: 'withdrawal-review-confirm',
+        confirmButtonClass: 'withdrawal-review-reject',
         confirmButtonText: '确认驳回',
         cancelButtonText: '取消'
       }
@@ -366,7 +369,7 @@ async function handleTransfer(withdrawal: WalletWithdrawalRecord) {
     await ElMessageBox.confirm(
       `确认向提现单 ${withdrawal.withdrawalNo} 提交微信商家转账吗？实际出款将受服务端转账开关、场景和限额控制。`,
       '提交微信转账',
-      { type: 'warning', confirmButtonText: '确认提交', cancelButtonText: '取消' }
+      { type: 'warning', customClass: 'withdrawal-review-confirm', confirmButtonText: '确认提交', cancelButtonText: '取消' }
     )
   } catch {
     return
@@ -394,18 +397,23 @@ onMounted(() => {
 <style scoped>
 .page {
   display: grid;
-  gap: 20px;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  color: var(--dd-ink);
+  background: var(--dd-bg);
 }
 
 .page__hero {
   display: flex;
-  align-items: end;
+  align-items: center;
+  flex-wrap: wrap;
   justify-content: space-between;
   gap: 16px;
   padding: 24px;
   border: 1px solid var(--dd-line);
-  border-radius: 24px;
-  background: var(--dd-card);
+  border-radius: var(--dd-radius);
+  background: var(--dd-surface);
 }
 
 .page__hero h2,
@@ -413,12 +421,15 @@ onMounted(() => {
   margin: 0;
 }
 
+.page__hero h2 {
+  font-size: var(--dd-pc-title);
+  line-height: var(--dd-leading-title);
+}
+
 .eyebrow {
-  margin-bottom: 8px;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-  font-size: 12px;
-  color: rgba(22, 33, 47, 0.56);
+  margin-bottom: 4px;
+  font-size: var(--dd-pc-support);
+  color: var(--dd-nav);
 }
 
 .toolbar {
@@ -439,11 +450,50 @@ onMounted(() => {
 
 .applicant span,
 .action-placeholder {
-  color: rgba(22, 33, 47, 0.64);
+  color: var(--dd-text-secondary);
 }
 
 .pagination {
   display: flex;
   justify-content: flex-end;
+}
+.page :deep(.el-table) {
+  --el-table-border-color: var(--dd-line);
+  --el-table-header-bg-color: var(--dd-line-soft);
+  --el-table-header-text-color: var(--dd-text-secondary);
+  --el-table-text-color: var(--dd-ink);
+  border-radius: var(--dd-radius);
+}
+
+.page :deep(.el-table th) {
+  font-size: var(--dd-pc-support);
+}
+
+.toolbar :deep(.el-select) {
+  width: min(160px, 100%);
+}
+
+.toolbar :deep(.el-button) {
+  margin-left: 0;
+}
+
+:global(.withdrawal-review-confirm.el-message-box) {
+  --el-messagebox-title-color: var(--dd-ink);
+  --el-messagebox-content-color: var(--dd-text-secondary);
+  --el-messagebox-border-radius: var(--dd-radius-lg);
+  background: var(--dd-surface);
+  border-color: var(--dd-line);
+}
+
+:global(.withdrawal-review-reject.el-button) {
+  --el-button-text-color: var(--dd-danger);
+  --el-button-border-color: var(--dd-danger);
+  --el-button-bg-color: var(--dd-surface);
+  --el-button-hover-text-color: var(--dd-danger);
+  --el-button-hover-border-color: var(--dd-danger);
+  --el-button-hover-bg-color: var(--dd-danger-soft);
+  --el-button-active-text-color: var(--dd-danger);
+  --el-button-active-border-color: var(--dd-danger);
+  --el-button-active-bg-color: var(--dd-danger-soft);
 }
 </style>

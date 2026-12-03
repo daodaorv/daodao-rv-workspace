@@ -1,10 +1,12 @@
 <template>
-  <view>
-    <view>请车主或授权人在框内签名</view>
+  <view class="operation-panel">
+    <view class="section-title">请车主或授权人在框内签名</view>
     <canvas id="hosting-signature" canvas-id="hosting-signature" class="pad" :disable-scroll="true"
       @touchstart="start" @touchmove.stop.prevent="move" @touchend="end" @touchcancel="clear" />
-    <button size="mini" :disabled="disabled || saving" @tap="clear">清除重写</button>
-    <button size="mini" :disabled="disabled || saving || !hasInk" @tap="save">保存签名</button>
+    <view class="operation-actions">
+      <button class="action" size="mini" :disabled="disabled || saving" @tap="clear">清除重写</button>
+      <button class="action" size="mini" :disabled="disabled || saving || !hasInk" @tap="save">保存签名</button>
+    </view>
     <view v-if="error" class="error">{{ error }}</view>
   </view>
 </template>
@@ -70,5 +72,6 @@ function save() {
 </script>
 
 <style scoped>
-.pad { width: 100%; height: 220px; background: #fff; border: 1px solid #86968e; }
+.pad { width: 100%; height: 220px; background: var(--dd-surface); border: 1px solid var(--dd-line); border-radius: var(--dd-radius); }
 </style>
+<style scoped src="../styles/operations-direction-b.css"></style>

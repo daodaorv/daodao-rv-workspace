@@ -10,8 +10,11 @@
       <el-tab-pane label="会员退款" name="refunds" />
       <el-tab-pane label="成长值台账" name="growth" />
     </el-tabs>
-    <div v-if="workspace === 'config'" class="configuration-switch"><el-button :type="configSection === 'packages' ? 'primary' : 'default'" @click="configSection = 'packages'">会员套餐</el-button><el-button :type="configSection === 'benefits' ? 'primary' : 'default'" @click="configSection = 'benefits'">权益模板</el-button></div>
-    <div v-if="errorMessage" role="alert" class="workspace-error"><el-alert type="error" :closable="false" :title="errorMessage" /><el-button @click="loadActiveWorkspace">重试</el-button></div>
+    <div v-if="workspace === 'config'" class="configuration-switch">
+      <el-button type="primary" plain :aria-pressed="configSection === 'packages'" @click="configSection = 'packages'">会员套餐</el-button>
+      <el-button type="primary" plain :aria-pressed="configSection === 'benefits'" @click="configSection = 'benefits'">权益模板</el-button>
+    </div>
+    <div v-if="errorMessage" role="alert" class="workspace-error"><el-alert type="error" :closable="false" :title="errorMessage" /><el-button type="primary" plain @click="loadActiveWorkspace">重试</el-button></div>
     <section v-if="workspace === 'config' && configSection === 'packages'" class="section workspace-card">
       <div class="toolbar">
         <div>
@@ -26,7 +29,7 @@
             <el-option label="停用" value="inactive" />
           </el-select>
           <el-button v-if="can('membership.packages.manage')" type="primary" @click="openNewPackage">新增套餐</el-button>
-          <el-button @click="loadMembershipData">刷新</el-button>
+          <el-button type="primary" plain @click="loadMembershipData">刷新</el-button>
         </div>
       </div>
 
@@ -102,7 +105,7 @@
             <el-option label="停用" value="inactive" />
           </el-select>
           <el-button v-if="can('membership.benefits.manage')" type="primary" @click="openNewBenefit">新增权益</el-button>
-          <el-button @click="loadMembershipData">刷新</el-button>
+          <el-button type="primary" plain @click="loadMembershipData">刷新</el-button>
         </div>
       </div>
 
@@ -168,9 +171,9 @@
             <el-option label="已通过" value="approved" />
             <el-option label="已拒绝" value="rejected" />
           </el-select>
-          <el-button :loading="operationLoading" @click="loadMembershipOperations">刷新台账</el-button>
+          <el-button type="primary" plain :loading="operationLoading" @click="loadMembershipOperations">刷新台账</el-button>
           <el-button v-if="workspace === 'refunds' && can('membership.refunds.create')" type="primary" @click="openRefundDrawer()">新建退款</el-button>
-          <el-button v-if="workspace === 'growth' && can('membership.growth.adjust')" type="success" @click="openGrowthDrawer()">调整成长值</el-button>
+          <el-button type="primary" v-if="workspace === 'growth' && can('membership.growth.adjust')" @click="openGrowthDrawer()">调整成长值</el-button>
         </div>
       </div>
 
@@ -302,7 +305,7 @@
             placeholder="用户 ID / 手机号 / 昵称"
             @keyup.enter="loadUserEntitlements"
           />
-          <el-button v-if="can('membership.entitlements.view')" type="primary" :loading="entitlementLoading" @click="loadUserEntitlements">查询权益</el-button>
+          <el-button type="primary" plain v-if="can('membership.entitlements.view')" :loading="entitlementLoading" @click="loadUserEntitlements">查询权益</el-button>
         </div>
       </div>
 
@@ -387,7 +390,7 @@
       </el-table>
     </section>
 
-    <el-drawer v-model="refundDrawerVisible" size="min(520px, 100vw)" title="新建会员退款申请">
+    <el-drawer class="direction-b-drawer" v-model="refundDrawerVisible" size="min(520px, 100vw)" title="新建会员退款申请">
       <el-form label-width="110px" class="editor-form">
         <el-form-item label="会员订单号">
           <el-input v-model="newRefundOrderNo" placeholder="MB202605100001" />
@@ -406,7 +409,7 @@
       </el-form>
     </el-drawer>
 
-    <el-drawer v-model="growthDrawerVisible" size="min(520px, 100vw)" title="调整会员成长值">
+    <el-drawer class="direction-b-drawer" v-model="growthDrawerVisible" size="min(520px, 100vw)" title="调整会员成长值">
       <el-form label-width="110px" class="editor-form">
         <el-form-item label="会员账号 ID">
           <el-input v-model="growthAccountId" placeholder="account id" />
@@ -428,7 +431,7 @@
       </el-form>
     </el-drawer>
 
-    <el-drawer v-model="packageDrawerVisible" size="min(520px, 100vw)" :title="editingPackageId ? '编辑会员套餐' : '新增会员套餐'">
+    <el-drawer class="direction-b-drawer" v-model="packageDrawerVisible" size="min(520px, 100vw)" :title="editingPackageId ? '编辑会员套餐' : '新增会员套餐'">
       <el-form label-width="110px" class="editor-form">
         <el-form-item label="套餐编号">
           <strong>{{ editingPackageId }}</strong>
@@ -479,7 +482,7 @@
       </el-form>
     </el-drawer>
 
-    <el-drawer v-model="benefitDrawerVisible" size="min(520px, 100vw)" :title="editingBenefitId ? '编辑会员权益' : '新增会员权益'">
+    <el-drawer class="direction-b-drawer" v-model="benefitDrawerVisible" size="min(520px, 100vw)" :title="editingBenefitId ? '编辑会员权益' : '新增会员权益'">
       <el-form label-width="110px" class="editor-form">
         <el-form-item label="权益编号">
           <strong>{{ editingBenefitId }}</strong>
@@ -1163,6 +1166,44 @@ onMounted(loadActiveWorkspace)
 </script>
 
 <style scoped>
+.page {
+  min-width: 0;
+  background: var(--dd-bg);
+  color: var(--dd-ink);
+}
+
+.page :deep(.el-table) {
+  --el-table-bg-color: var(--dd-surface);
+  --el-table-tr-bg-color: var(--dd-surface);
+  --el-table-header-bg-color: var(--dd-line-soft);
+  --el-table-header-text-color: var(--dd-text-secondary);
+  --el-table-border-color: var(--dd-line);
+  --el-table-row-hover-bg-color: var(--dd-teal-50);
+  border-radius: var(--dd-radius);
+}
+
+.page :deep(.el-tabs__header),
+.page :deep(.el-pagination) {
+  --el-color-primary: var(--dd-nav);
+}
+
+.direction-b-drawer {
+  --el-drawer-bg-color: var(--dd-surface);
+  max-width: 100vw;
+}
+
+.direction-b-drawer :deep(.el-drawer__header) {
+  margin-bottom: 0;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--dd-line);
+  color: var(--dd-ink);
+}
+
+.direction-b-drawer :deep(.el-drawer__title) {
+  font-size: var(--dd-pc-section);
+  font-weight: 600;
+}
+
 .page,
 .section {
   display: grid;
@@ -1187,11 +1228,11 @@ onMounted(loadActiveWorkspace)
 }
 
 .toolbar__actions--packages {
-  grid-template-columns: 220px 130px auto;
+  grid-template-columns: minmax(160px, 220px) 130px auto auto;
 }
 
 .toolbar__actions--benefits {
-  grid-template-columns: 220px 120px 130px auto;
+  grid-template-columns: minmax(160px, 220px) 120px 130px auto auto;
 }
 
 .toolbar__actions--ledger {
@@ -1213,17 +1254,18 @@ onMounted(loadActiveWorkspace)
 
 .eyebrow {
   margin: 0 0 6px;
-  color: rgba(22, 33, 47, 0.56);
-  font-size: 12px;
+  color: var(--dd-nav);
+  font-size: var(--dd-pc-support);
 }
 
 .toolbar h2 {
   margin: 0;
+  font-size: var(--dd-pc-title);
 }
 
 .muted {
   display: block;
-  color: rgba(22, 33, 47, 0.6);
+  color: var(--dd-text-secondary);
 }
 
 .tag-list,
@@ -1244,7 +1286,7 @@ onMounted(loadActiveWorkspace)
   padding: 14px;
   border: 1px solid var(--dd-line);
   border-radius: 12px;
-  background: rgba(58, 111, 248, 0.04);
+  background: var(--dd-teal-50);
 }
 
 .operation-stats {
@@ -1259,7 +1301,7 @@ onMounted(loadActiveWorkspace)
   padding: 14px;
   border: 1px solid var(--dd-line);
   border-radius: 12px;
-  background: #fff;
+  background: var(--dd-surface);
 }
 
 .operation-stats strong {
@@ -1303,12 +1345,23 @@ onMounted(loadActiveWorkspace)
   }
 }
 
-.workspace-header { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 22px; background: linear-gradient(120deg, #f0f5ff, #fff); border: 1px solid var(--dd-line); border-radius: 16px; }
-.workspace-header h1 { margin: 6px 0; font-size: 26px; }
-.workspace-tabs { min-width: 0; background: #fff; border-radius: 12px; padding: 0 16px; }
-.workspace-card { min-width: 0; padding: 20px; background: #fff; border: 1px solid var(--dd-line); border-radius: 12px; }
+.workspace-header { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 22px; background: var(--dd-surface); border: 1px solid var(--dd-line); border-radius: 16px; }
+.workspace-header h1 { margin: 6px 0; font-size: var(--dd-pc-title); }
+.workspace-tabs { min-width: 0; background: var(--dd-surface); border-radius: 12px; padding: 0 16px; }
+.workspace-card { min-width: 0; padding: 20px; background: var(--dd-surface); border: 1px solid var(--dd-line); border-radius: 12px; }
 .section + .section { margin-top: 0; padding-top: 20px; }
 .workspace-error, .configuration-switch, .workspace-pagination, .entitlement-filters { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.configuration-switch :deep(.el-button[aria-pressed='true']) {
+  --el-button-text-color: var(--dd-nav);
+  --el-button-border-color: var(--dd-nav);
+  --el-button-bg-color: var(--dd-teal-50);
+}
+
+.toolbar__actions :deep(.el-button + .el-button),
+.configuration-switch :deep(.el-button + .el-button) {
+  margin-left: 0;
+}
+
 .workspace-pagination { justify-content: flex-end; margin-top: 16px; }
 .entitlement-filters { margin: 12px 0; }
 .entitlement-filters :deep(.el-select) { width: 160px; }

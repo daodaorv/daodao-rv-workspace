@@ -1,11 +1,27 @@
 <template>
-  <view class="card">
-    <label>上传目录<input v-model.trim="directory" placeholder="例如 营地/夏季" /></label>
-    <button :disabled="busy" size="mini" @tap="pick(false)">选择照片和视频</button><button :disabled="busy" size="mini" @tap="pick(true)">从聊天文件选择</button>
-    <view v-for="file in files" :key="file.path"><label>相对文件路径<input v-model.trim="file.name" :disabled="busy || file.done" /></label><text>{{ file.status }}</text></view>
-    <button v-if="files.length" :disabled="busy" @tap="upload">上传未完成文件</button><view v-if="message">{{ message }}</view>
+  <view class="media-panel">
+    <label>
+      上传目录
+      <input v-model.trim="directory" placeholder="例如 营地/夏季" />
+    </label>
+    <view class="media-panel__actions">
+      <button class="media-button" :disabled="busy" size="mini" @tap="pick(false)">选择照片和视频</button>
+      <button class="media-button" :disabled="busy" size="mini" @tap="pick(true)">从聊天文件选择</button>
+    </view>
+    <view v-for="file in files" :key="file.path" class="media-panel__item">
+      <label>
+        相对文件路径
+        <input v-model.trim="file.name" :disabled="busy || file.done" />
+      </label>
+      <text>{{ file.status }}</text>
+    </view>
+    <button class="media-button media-button--primary" v-if="files.length" :disabled="busy" @tap="upload">
+      上传未完成文件
+    </button>
+    <view v-if="message">{{ message }}</view>
   </view>
 </template>
+
 <script setup>
 import { onUnmounted, ref } from 'vue'
 import { getSessionAccountId, uploadPhoto } from '../utils/api.js'
@@ -45,3 +61,5 @@ async function upload() {
   } finally { busy.value = false }
 }
 </script>
+
+<style scoped src="./media-library-panel.css"></style>

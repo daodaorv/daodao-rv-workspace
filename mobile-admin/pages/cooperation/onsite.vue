@@ -1,5 +1,5 @@
 <template>
-  <view class="screen cooperation-screen">
+  <view class="screen direction-b-screen service-order-screen cooperation-screen">
     <view v-if="!enabled">合作商服务办理暂未开放</view>
     <template v-if="enabled">
       <view v-if="error" class="error">{{ error }}</view>
@@ -13,22 +13,22 @@
         <view v-if="vehicleHandling(selected)">{{ vehicleHandling(selected) }}</view>
         <view v-if="selected.parking">实际入场 {{ time(selected.parking.enteredAt) }}</view>
         <view v-if="selected.parking?.exitedAt">实际离场 {{ time(selected.parking.exitedAt) }}</view>
-        <button v-if="nextAction(selected)" class="primary" :disabled="busy" @tap="submit(selected, nextAction(selected))">{{ actions[nextAction(selected)] }}</button>
+        <button v-if="nextAction(selected)" class="action action-primary primary" :disabled="busy" @tap="submit(selected, nextAction(selected))">{{ actions[nextAction(selected)] }}</button>
         <button v-if="parkingAction(selected)" :disabled="busy" @tap="submit(selected, parkingAction(selected))">{{ actions[parkingAction(selected)] }}</button>
         <view v-for="task in selected.tasks" :key="task.id">
           <view>{{ taskNames[task.action] }} · {{ statuses[task.acceptanceStatus || task.status] || '待签署' }}</view>
-          <VehicleAcceptanceDraft :key="actor + task.id" :task-id="task.id" @refreshed="refreshItem(selected.id)" />
+          <VehicleAcceptanceDraft :key="actor + task.id" :task-id="task.id" direction-b-handoff @refreshed="refreshItem(selected.id)" />
         </view>
         <view v-if="selected.status === 'pending_intake' && selected.disposition === 'intake_to_store'">
           <view>请在车辆库补齐档案，保存后同时完成服务单。</view>
-          <button class="primary" :disabled="busy" @tap="openVehicleIntake(selected)">填写车辆入库资料</button>
+          <button class="action action-primary primary" :disabled="busy" @tap="openVehicleIntake(selected)">填写车辆入库资料</button>
         </view>
         <view v-if="selected.status === 'pending_partner_handover'">
           <view>车辆暂存在门店，实际交给合作商后确认。</view>
-          <button class="primary" :disabled="busy" @tap="handBackVehicle(selected)">确认已交接给合作商</button>
+          <button class="action action-primary primary" :disabled="busy" @tap="handBackVehicle(selected)">确认已交接给合作商</button>
         </view>
-        <button size="mini" @tap="refreshItem(selected.id)">刷新签署及履约状态</button>
-        <button size="mini" @tap="backToList()">返回待办列表</button>
+        <button class="action service-order-secondary" size="mini" @tap="refreshItem(selected.id)">刷新签署及履约状态</button>
+        <button class="action service-order-secondary" size="mini" @tap="backToList()">返回待办列表</button>
       </view>
       <template v-else-if="showReconciliation">
         <view class="title">本店分账查看</view>
@@ -53,7 +53,7 @@
           <button v-for="filter in filters" :key="filter.code" size="mini" :class="{ primary: filter.code === activeFilter }" :disabled="busy" @tap="changeFilter(filter.code)">{{ filter.label }}</button>
         </view>
         <button v-if="commissionEnabled" size="mini" :disabled="busy" @tap="loadReconciliation(1)">查看本店分账</button>
-        <button size="mini" :disabled="busy" @tap="list(1)">刷新服务单</button>
+        <button class="action service-order-secondary" size="mini" :disabled="busy" @tap="list(1)">刷新服务单</button>
         <view v-if="loaded && !items.length && !error">暂无该节点待办</view>
         <view v-for="item in items" :key="item.id" class="card">
           <view>{{ item.serviceNo }} · {{ stages[stage(item)] }}</view>
@@ -325,6 +325,7 @@ onShow(() => {
 onUnload(() => { revision++ })
 </script>
 
+<style scoped src="../../styles/service-work-orders-direction-b.css"></style>
 <style scoped>
 .cooperation-screen { background: #fff8f0; color: #2d2d2d; }
 .title { margin: 12px 0; font-weight: 700; color: #055e6b; }

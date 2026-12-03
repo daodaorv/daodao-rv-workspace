@@ -14,7 +14,7 @@
           <el-option label="已通过" value="approved" />
           <el-option label="已驳回" value="rejected" />
         </el-select>
-        <el-button @click="loadApplications">刷新</el-button>
+        <el-button type="primary" plain @click="loadApplications">刷新</el-button>
       </div>
     </section>
 
@@ -114,7 +114,7 @@
           <el-button
             v-if="row.status === 'pending'"
             link
-            type="success"
+            type="primary"
             :loading="activeApplicationId === row.id && activeAction === 'approve'"
             @click="handleReview(row, 'approve')"
           >
@@ -132,7 +132,7 @@
           <el-button
             v-if="row.fulfillmentTaskId && row.status === 'verify_pending'"
             link
-            type="success"
+            type="primary"
             data-testid="owner-car-pc-verification-button"
             :loading="verifyingTaskId === row.fulfillmentTaskId"
             @click="startCompleteVerification(row)"
@@ -325,8 +325,8 @@
       </div>
 
       <template #footer>
-        <el-button @click="closeVerificationDialog">取消</el-button>
-        <el-button data-testid="owner-car-pc-verification-submit" type="success" :loading="Boolean(verifyingTaskId)" :disabled="uploadingVerificationAsset" @click="submitCompleteVerification">
+        <el-button type="primary" plain @click="closeVerificationDialog">取消</el-button>
+        <el-button data-testid="owner-car-pc-verification-submit" type="primary" :loading="Boolean(verifyingTaskId)" :disabled="uploadingVerificationAsset" @click="submitCompleteVerification">
           完成核验并入库
         </el-button>
       </template>
@@ -780,8 +780,8 @@ onMounted(() => {
   gap: 16px;
   padding: 24px;
   border: 1px solid var(--dd-line);
-  border-radius: 24px;
-  background: var(--dd-card);
+  border-radius: var(--dd-radius-lg);
+  background: var(--dd-surface);
 }
 
 .page__hero h2,
@@ -791,10 +791,8 @@ onMounted(() => {
 
 .eyebrow {
   margin-bottom: 8px;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
   font-size: 12px;
-  color: rgba(22, 33, 47, 0.56);
+  color: var(--dd-nav);
 }
 
 .toolbar {
@@ -817,7 +815,7 @@ onMounted(() => {
 .action-placeholder,
 .placeholder,
 .photo-list__count {
-  color: rgba(22, 33, 47, 0.64);
+  color: var(--dd-text-secondary);
 }
 
 .media-cell,
@@ -835,7 +833,7 @@ onMounted(() => {
   border-radius: 12px;
   border: 1px solid var(--dd-line);
   overflow: hidden;
-  background: rgba(22, 33, 47, 0.04);
+  background: var(--dd-bg);
 }
 
 .pagination {
@@ -869,10 +867,10 @@ onMounted(() => {
   padding: 12px 14px;
   border: 1px solid var(--dd-line);
   border-radius: 12px;
-  background: rgba(22, 33, 47, 0.03);
+  background: var(--dd-teal-50);
 }
 
 .assign-dialog__summary span {
-  color: rgba(22, 33, 47, 0.64);
+  color: var(--dd-text-secondary);
 }
 </style>

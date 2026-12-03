@@ -56,12 +56,12 @@ onMounted(loadMore)
 </script>
 
 <style scoped>
-.page { min-height: 100vh; padding: 24rpx; background: #fff8f0; color: #2d2d2d; }
-.notice { margin-bottom: 24rpx; color: #055e6b; padding: 20rpx; background: #fff; border-radius: 16rpx; }
-.error { color: #c93535; }
-.row { display: flex; justify-content: space-between; align-items: center; gap: 12rpx; background: #fff; padding: 24rpx; border-bottom: 1rpx solid #fff8f0; }
+.page { min-height: 100vh; padding: 24rpx; background: var(--dd-bg); color: var(--dd-ink); }
+.notice { margin-bottom: 24rpx; color: var(--dd-nav); padding: 20rpx; background: var(--dd-surface); border-radius: 16rpx; }
+.error { color: var(--dd-danger); }
+.row { display: flex; justify-content: space-between; align-items: center; gap: 12rpx; background: var(--dd-surface); padding: 24rpx; border-bottom: 1rpx solid var(--dd-line-soft); }
 .order, .meta { display: block; }
-.meta { margin-top: 8rpx; color: #055e6b; font-size: 24rpx; }
-.amount { color: #2d2d2d; font-weight: 700; }
-button { margin-top: 24rpx; background: #ff8a1f; color: #2d2d2d; }
+.meta { margin-top: 8rpx; color: var(--dd-nav); font-size: 24rpx; }
+.amount { color: var(--dd-ink); font-weight: 700; }
+button { margin-top: 24rpx; background: var(--dd-action-primary); color: var(--dd-surface); }
 </style>

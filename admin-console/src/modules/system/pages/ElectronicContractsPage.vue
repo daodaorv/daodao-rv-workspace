@@ -3,9 +3,11 @@
     <h3>签署记录</h3>
     <p>当前使用已发布 PDF 标准模板。先核对模板参数和当事人，再发起签署；签约不代表付款、交车或过户完成。</p>
     <el-alert v-if="message" :title="message" :closable="false" />
-    <el-button @click="load">刷新合同</el-button>
-    <el-button @click="editing = !editing">准备合同</el-button>
-    <section v-if="editing">
+    <div class="contracts-actions">
+      <el-button @click="load">刷新合同</el-button>
+      <el-button type="primary" :plain="editing" @click="editing = !editing">准备合同</el-button>
+    </div>
+    <section v-if="editing" class="contract-editor">
       <el-select v-model="templateKey" placeholder="选择合同模板" @change="fields = {}">
         <el-option v-for="item in templates" :key="item.id+':'+item.version" :label="item.title + ' · 第'+item.version+'版'" :value="item.id+':'+item.version" :disabled="!item.available" />
       </el-select>
@@ -22,7 +24,7 @@
         <el-form-item label="企业名称"><el-input v-model="enterprise.fullName" /></el-form-item>
         <el-form-item label="统一社会信用代码"><el-input v-model="enterprise.identityCard" /></el-form-item>
         <el-form-item label="君子签认证邮箱"><el-input v-model="enterprise.email" /></el-form-item>
-        <el-button :loading="busy" @click="create">保存冻结版本</el-button>
+        <el-button type="primary" :loading="busy" @click="create">保存冻结版本</el-button>
       </el-form>
     </section>
     <div class="contracts-table" role="region" aria-label="合同签署记录表" tabindex="0">
@@ -33,15 +35,15 @@
       <el-table-column label="签约状态"><template #default="{ row }">{{ (Object.hasOwn(statusLabels, row.status) && statusLabels[row.status]) || '待核实' }}</template></el-table-column>
       <el-table-column label="归档"><template #default="{ row }">{{ row.archiveStatus === 'archived' ? '已归档' : row.archiveStatus === 'failed' ? '待重试' : '待归档' }}</template></el-table-column>
       <el-table-column label="操作" width="320"><template #default="{ row }">
-        <el-button text @click="preview(row.id)">查看模板参数</el-button>
-        <el-button v-if="row.status === 'draft'" text :disabled="busy" @click="act(row.id, 'send')">发起沙箱签约</el-button>
-        <el-button text :disabled="busy" @click="act(row.id, 'sync')">同步状态</el-button>
-        <el-button v-if="['pending','signed'].includes(row.status)" text @click="sign(row.id)">本人签署</el-button>
-        <el-button v-if="row.archiveStatus === 'archived'" text @click="download(row.id)">下载合同</el-button>
+        <el-button link type="primary" @click="preview(row.id)">查看模板参数</el-button>
+        <el-button v-if="row.status === 'draft'" link type="primary" :disabled="busy" @click="act(row.id, 'send')">发起沙箱签约</el-button>
+        <el-button link type="primary" :disabled="busy" @click="act(row.id, 'sync')">同步状态</el-button>
+        <el-button v-if="['pending','signed'].includes(row.status)" link type="primary" @click="sign(row.id)">本人签署</el-button>
+        <el-button v-if="row.archiveStatus === 'archived'" link type="primary" @click="download(row.id)">下载合同</el-button>
       </template></el-table-column>
       </el-table>
     </div>
-    <el-dialog v-model="previewVisible" title="冻结 PDF 模板参数" width="min(840px, calc(100vw - 24px))"><pre class="preview">{{ html }}</pre></el-dialog>
+    <el-dialog class="contract-preview-dialog" v-model="previewVisible" title="冻结 PDF 模板参数" width="min(840px, calc(100vw - 24px))"><pre class="preview">{{ html }}</pre></el-dialog>
   </section>
 </template>
 <script setup lang="ts">
@@ -86,4 +88,72 @@ async function sign(id:string) {try{const result=await request<{url:string}>(`${
 async function download(id:string){try{const response=await requestText(`${base}/${id}/file`);const url=URL.createObjectURL(await response.blob());const a=document.createElement('a');a.href=url;a.download='电子合同.pdf';a.click();setTimeout(()=>URL.revokeObjectURL(url),30000)}catch{message.value='合同尚不可下载'}}
 onMounted(()=>{if(typeof route.query.businessId==='string'){businessId.value=route.query.businessId;customer.value.accountId=typeof route.query.accountId==='string'?route.query.accountId:'';editing.value=true}void load()})
 </script>
-<style scoped>.contracts{padding:24px}.contracts p{margin:12px 0}.contracts .el-form{max-width:800px;margin-top:20px}.contracts{min-width:0}.contracts-table{max-width:100%;overflow-x:auto}.contracts-table :deep(.el-table){min-width:760px}.preview{max-width:100%;max-height:65vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}</style>
+<style scoped>
+.contracts {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  padding: clamp(12px, 3vw, 24px);
+  border: 1px solid var(--dd-line);
+  border-radius: var(--dd-radius);
+  background: var(--dd-surface);
+}
+
+.contracts h3,
+.contracts p {
+  margin: 0;
+}
+
+.contracts h3 { font-size: var(--dd-pc-section); }
+.contracts p { color: var(--dd-text-secondary); }
+
+.contracts-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.contracts-actions :deep(.el-button + .el-button) { margin-left: 0; }
+
+.contract-editor {
+  max-width: 800px;
+  padding: clamp(12px, 3vw, 20px);
+  border: 1px solid var(--dd-line);
+  border-radius: var(--dd-radius);
+  background: var(--dd-bg);
+}
+
+.contract-editor :deep(.el-form) { margin-top: 16px; }
+.contract-editor h3 { margin: 16px 0 8px; }
+
+.contracts-table {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.contracts-table :deep(.el-table) {
+  --el-table-border-color: var(--dd-line);
+  --el-table-header-bg-color: var(--dd-line-soft);
+  --el-table-header-text-color: var(--dd-text-secondary);
+  --el-table-text-color: var(--dd-ink);
+  min-width: 760px;
+  border: 1px solid var(--dd-line);
+  border-radius: var(--dd-radius);
+}
+
+.contracts-table :deep(th) { font-size: var(--dd-pc-support); }
+
+.contract-preview-dialog {
+  --el-dialog-bg-color: var(--dd-surface);
+  --el-dialog-border-radius: var(--dd-radius-lg);
+}
+
+.preview {
+  max-width: 100%;
+  max-height: 65vh;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+</style>

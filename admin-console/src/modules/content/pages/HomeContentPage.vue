@@ -11,8 +11,8 @@
         </p>
       </div>
       <div class="hero-actions">
-        <el-button :loading="loading" @click="loadPageRegistry">刷新</el-button>
-        <el-button :loading="saving" @click="saveDraft">保存草稿</el-button>
+        <el-button type="primary" plain :loading="loading" @click="loadPageRegistry">刷新</el-button>
+        <el-button type="primary" plain :loading="saving" @click="saveDraft">保存草稿</el-button>
         <el-button type="success" :loading="saving" @click="publishCurrentPage">发布</el-button>
       </div>
     </section>
@@ -82,8 +82,8 @@
           <h3>页面基础信息</h3>
         </div>
         <div class="panel-actions">
-          <el-button :loading="saving" @click="restoreDefaultBlocks">恢复默认区块</el-button>
-          <el-button type="warning" :disabled="pageState.status !== 'published'" :loading="saving" @click="offlinePage">
+          <el-button type="primary" plain :loading="saving" @click="restoreDefaultBlocks">恢复默认区块</el-button>
+          <el-button type="warning" plain :disabled="pageState.status !== 'published'" :loading="saving" @click="offlinePage">
             下线页面
           </el-button>
         </div>
@@ -114,8 +114,8 @@
           <el-select v-model="newBlockType" style="width: 220px">
             <el-option v-for="item in availableBlockTypes" :key="item.value" :label="item.label" :value="item.value" />
           </el-select>
-          <el-button @click="addBlock">新增区块</el-button>
-          <el-button @click="previewDraft">预览校验</el-button>
+          <el-button type="primary" @click="addBlock">新增区块</el-button>
+          <el-button type="primary" plain @click="previewDraft">预览校验</el-button>
         </div>
       </div>
 
@@ -160,7 +160,7 @@
               <span>图片地址</span>
               <div class="asset-row">
                 <el-input v-model="block.config.image" placeholder="上传后自动回填图片地址" />
-                <el-button @click="uploadBlockImage(block, 'image')">上传图片</el-button>
+                <el-button type="primary" plain @click="uploadBlockImage(block, 'image')">上传图片</el-button>
               </div>
               <img v-if="block.config.image" class="asset-preview" :src="block.config.image" alt="banner preview" />
             </label>
@@ -190,7 +190,7 @@
               <span>背景图</span>
               <div class="asset-row">
                 <el-input v-model="block.config.image" />
-                <el-button @click="uploadBlockImage(block, 'image')">上传图片</el-button>
+                <el-button type="primary" plain @click="uploadBlockImage(block, 'image')">上传图片</el-button>
               </div>
               <img v-if="block.config.image" class="asset-preview" :src="block.config.image" alt="hero preview" />
             </label>
@@ -209,7 +209,7 @@
               <span>卡片背景图</span>
               <div class="asset-row">
                 <el-input v-model="block.config.image" />
-                <el-button @click="uploadBlockImage(block, 'image')">上传图片</el-button>
+                <el-button type="primary" plain @click="uploadBlockImage(block, 'image')">上传图片</el-button>
               </div>
               <img v-if="block.config.image" class="asset-preview" :src="block.config.image" alt="feature preview" />
             </label>
@@ -236,7 +236,7 @@
               <span>空状态图片</span>
               <div class="asset-row">
                 <el-input v-model="block.config.image" />
-                <el-button @click="uploadBlockImage(block, 'image')">上传图片</el-button>
+                <el-button type="primary" plain @click="uploadBlockImage(block, 'image')">上传图片</el-button>
               </div>
               <img v-if="block.config.image" class="asset-preview" :src="block.config.image" alt="empty preview" />
             </label>
@@ -263,7 +263,7 @@
               <span>海报底图</span>
               <div class="asset-row">
                 <el-input v-model="block.config.image" />
-                <el-button @click="uploadBlockImage(block, 'image')">上传图片</el-button>
+                <el-button type="primary" plain @click="uploadBlockImage(block, 'image')">上传图片</el-button>
               </div>
               <img v-if="block.config.image" class="asset-preview" :src="block.config.image" alt="poster preview" />
             </label>
@@ -309,7 +309,7 @@
           <h3>版本记录</h3>
         </div>
       </div>
-      <el-table :data="versions" empty-text="暂无版本">
+      <el-table class="version-table" :data="versions" empty-text="暂无版本">
         <el-table-column prop="versionNo" label="版本" width="90" />
         <el-table-column prop="status" label="状态" width="120" />
         <el-table-column prop="sourceVersionNo" label="来源版本" width="120" />
@@ -703,7 +703,9 @@ onMounted(() => {
 <style scoped>
 .page {
   display: grid;
+  min-width: 0;
   gap: 20px;
+  background: var(--dd-bg);
 }
 
 .hero,
@@ -712,13 +714,15 @@ onMounted(() => {
 .page-card,
 .block-card {
   border: 1px solid var(--dd-line);
-  border-radius: 8px;
-  background: #ffffff;
+  border-radius: var(--dd-radius);
+  background: var(--dd-surface);
 }
 
 .hero,
 .panel {
+  min-width: 0;
   padding: 20px;
+  box-shadow: var(--dd-shadow-card);
 }
 
 .hero,
@@ -742,13 +746,30 @@ onMounted(() => {
 
 .hero {
   align-items: flex-start;
+  border-top: 3px solid var(--dd-nav);
 }
 
 .hero-actions,
 .panel-actions,
 .block-card__actions,
 .asset-row {
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.hero-actions,
+.panel-actions {
+  flex-shrink: 0;
+}
+
+.hero-actions :deep(.el-button + .el-button),
+.panel-actions :deep(.el-button + .el-button),
+.block-card__actions :deep(.el-button + .el-button) {
+  margin-left: 0;
+}
+
+.panel-header {
+  margin-bottom: 16px;
 }
 
 .eyebrow {
@@ -756,12 +777,22 @@ onMounted(() => {
   font-size: 12px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--dd-text-secondary);
+  color: var(--dd-nav);
 }
 
 .hero h2,
 .panel h3 {
   margin: 0;
+}
+
+.panel h3,
+.summary-card strong,
+.block-card__header strong {
+  color: var(--dd-nav);
+}
+
+.summary-card strong {
+  font-size: 20px;
 }
 
 .hero-copy {
@@ -804,13 +835,60 @@ onMounted(() => {
   display: grid;
   gap: 12px;
   padding: 16px;
+  color: var(--dd-ink);
   text-align: left;
   cursor: pointer;
 }
 
+.page-card:hover,
 .page-card--active {
-  border-color: var(--el-color-primary);
-  box-shadow: 0 0 0 1px rgba(64, 158, 255, 0.16);
+  border-color: var(--dd-link);
+  background: var(--dd-teal-50);
+}
+
+.page-card p {
+  margin: 0;
+}
+
+.block-card {
+  background: var(--dd-bg);
+}
+
+.version-table {
+  --el-table-header-bg-color: var(--dd-teal-50);
+  --el-table-header-text-color: var(--dd-nav);
+}
+
+.panel :deep(.preview-device__frame) {
+  background: var(--dd-nav);
+  box-shadow: none;
+}
+
+.panel :deep(.preview-device__status) {
+  color: var(--dd-surface);
+}
+
+.panel :deep(.preview-device__screen) {
+  background: var(--dd-bg);
+}
+
+.panel :deep(.preview-side__card:not(.preview-side__raw)) {
+  background: var(--dd-success-soft);
+}
+
+.panel :deep(.preview-side__card--error) {
+  border-color: var(--dd-warning);
+  background: var(--dd-warning-soft);
+}
+
+.panel :deep(.preview-banner__thumb-badge) {
+  background: var(--dd-teal-100);
+  color: var(--dd-nav);
+}
+
+.panel :deep(.preview-empty button) {
+  background: var(--dd-action-primary);
+  color: var(--dd-surface);
 }
 
 .page-card__top {
@@ -874,7 +952,7 @@ onMounted(() => {
   max-width: 280px;
   max-height: 160px;
   border: 1px solid var(--dd-line);
-  border-radius: 8px;
+  border-radius: var(--dd-radius);
   object-fit: cover;
 }
 
@@ -885,7 +963,7 @@ onMounted(() => {
 .empty {
   padding: 20px;
   border: 1px dashed var(--dd-line);
-  border-radius: 8px;
+  border-radius: var(--dd-radius);
   color: var(--dd-text-secondary);
 }
 

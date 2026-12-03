@@ -191,10 +191,10 @@
     </el-tabs>
 
     <RentalIncidentCorrectionDrawer :resolution-id="correctionResolutionId" :can-review="canRunAftersaleAction('finance.refunds.review')" @close="correctionResolutionId = undefined" />
-    <el-drawer v-model="aftersaleDetailDrawerVisible" :title="aftersaleDetailTitle" size="min(100%, 560px)">
+    <el-drawer class="aftersale-drawer" v-model="aftersaleDetailDrawerVisible" :title="aftersaleDetailTitle" size="min(100%, 560px)">
       <div v-if="selectedAftersaleDetail" class="detail-stack">
         <div class="detail-actions">
-          <el-button type="primary" :disabled="!selectedAftersaleOrderNo" @click="openSelectedAftersaleOrderDetail">
+          <el-button type="primary" plain :disabled="!selectedAftersaleOrderNo" @click="openSelectedAftersaleOrderDetail">
             进入订单详情
           </el-button>
         </div>
@@ -231,7 +231,7 @@
       </div>
     </el-drawer>
 
-    <el-drawer v-model="incidentCreateDrawerVisible" title="新建异常单" size="min(100%, 420px)">
+    <el-drawer class="aftersale-drawer" v-model="incidentCreateDrawerVisible" title="新建异常单" size="min(100%, 420px)">
       <el-form label-position="top">
         <el-form-item label="订单号或订单 ID">
           <el-input v-model="incidentCreateForm.orderIdOrOrderNo" placeholder="输入订单号或订单 ID" />
@@ -270,7 +270,7 @@
       </el-form>
     </el-drawer>
 
-    <el-drawer v-model="workOrderDrawerVisible" title="异常工单处理" size="min(100%, 420px)">
+    <el-drawer class="aftersale-drawer" v-model="workOrderDrawerVisible" title="异常工单处理" size="min(100%, 420px)">
       <el-form label-position="top">
         <el-form-item label="工单类型">
           <el-select v-model="incidentWorkOrderForm.taskType">
@@ -331,7 +331,7 @@
       </el-form>
     </el-drawer>
 
-    <el-drawer v-model="resolutionDrawerVisible" title="理赔/赔付处理方案" size="min(100%, 460px)">
+    <el-drawer class="aftersale-drawer" v-model="resolutionDrawerVisible" title="理赔/赔付处理方案" size="min(100%, 460px)">
       <el-form label-position="top">
         <el-form-item label="责任判断">
           <el-select v-model="resolutionForm.responsibility">
@@ -386,7 +386,7 @@
       </el-form>
     </el-drawer>
 
-    <el-drawer v-model="expenseDrawerVisible" title="费用凭证" size="min(100%, 460px)">
+    <el-drawer class="aftersale-drawer" v-model="expenseDrawerVisible" title="费用凭证" size="min(100%, 460px)">
       <el-form label-position="top">
         <el-form-item label="凭证类型">
           <el-select v-model="expenseForm.expenseType">
@@ -433,7 +433,7 @@
       </el-form>
     </el-drawer>
 
-    <el-drawer v-model="vendorSettlementDrawerVisible" title="供应商应付结算" size="min(100%, 460px)">
+    <el-drawer class="aftersale-drawer" v-model="vendorSettlementDrawerVisible" title="供应商应付结算" size="min(100%, 460px)">
       <el-form label-position="top">
         <el-form-item label="应付金额">
           <el-input-number v-model="vendorSettlementForm.payableAmount" :min="0" :precision="2" />
@@ -481,7 +481,7 @@
       </el-form>
     </el-drawer>
 
-    <el-drawer v-model="vendorPaymentProofDrawerVisible" title="供应商付款凭证" size="min(100%, 460px)">
+    <el-drawer class="aftersale-drawer" v-model="vendorPaymentProofDrawerVisible" title="供应商付款凭证" size="min(100%, 460px)">
       <el-form label-position="top">
         <el-form-item label="实付金额">
           <el-input-number v-model="vendorPaymentProofForm.paidAmount" :min="0" :precision="2" />
@@ -516,7 +516,7 @@
       </el-form>
     </el-drawer>
 
-    <el-drawer v-model="resolutionClaimCallbackDrawerVisible" title="保险理赔回调" size="min(100%, 460px)">
+    <el-drawer class="aftersale-drawer" v-model="resolutionClaimCallbackDrawerVisible" title="保险理赔回调" size="min(100%, 460px)">
       <el-form label-position="top">
         <el-form-item label="回调渠道">
           <el-input v-model="resolutionClaimCallbackForm.channel" />
@@ -560,7 +560,7 @@
       </el-form>
     </el-drawer>
 
-    <el-drawer v-model="vendorPaymentCallbackDrawerVisible" title="供应商付款渠道回调" size="min(100%, 460px)">
+    <el-drawer class="aftersale-drawer" v-model="vendorPaymentCallbackDrawerVisible" title="供应商付款渠道回调" size="min(100%, 460px)">
       <el-form label-position="top">
         <el-form-item label="实付金额">
           <el-input-number v-model="vendorPaymentCallbackForm.paidAmount" :min="0" :precision="2" />
@@ -1953,11 +1953,27 @@ onMounted(loadAll)
 
 .page {
   grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  color: var(--dd-ink);
+  background: var(--dd-bg);
 }
 
 .page :deep(.el-table) {
+  --el-table-border-color: var(--dd-line);
+  --el-table-header-bg-color: var(--dd-line-soft);
+  --el-table-header-text-color: var(--dd-text-secondary);
+  --el-table-text-color: var(--dd-ink);
   min-width: 0;
   width: 100%;
+  border-radius: var(--dd-radius);
+}
+
+.page :deep(.el-table th) {
+  font-size: var(--dd-pc-support);
+}
+
+.page :deep(.el-tabs__item.is-active) {
+  color: var(--dd-nav);
 }
 
 .toolbar {
@@ -1978,12 +1994,14 @@ onMounted(loadAll)
 
 .eyebrow {
   margin: 0 0 6px;
-  color: rgba(22, 33, 47, 0.56);
+  color: var(--dd-nav);
   font-size: 12px;
 }
 
 .toolbar h2 {
   margin: 0;
+  font-size: var(--dd-pc-title);
+  line-height: var(--dd-leading-title);
 }
 
 .toolbar-actions {
@@ -2019,7 +2037,7 @@ onMounted(loadAll)
   padding: 14px;
   border: 1px solid var(--dd-line);
   border-radius: 8px;
-  background: rgba(248, 250, 252, 0.92);
+  background: var(--dd-teal-50);
 }
 
 .detail-block h3,
@@ -2033,7 +2051,7 @@ onMounted(loadAll)
 
 .detail-block p,
 .attachment-list a {
-  color: rgba(22, 33, 47, 0.72);
+  color: var(--dd-text-secondary);
   line-height: 1.6;
 }
 
@@ -2046,15 +2064,55 @@ onMounted(loadAll)
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  color: rgba(22, 33, 47, 0.68);
+  color: var(--dd-text-secondary);
   font-size: 12px;
   line-height: 1.5;
 }
 
 .collaboration-summary {
-  color: rgba(22, 33, 47, 0.72);
+  color: var(--dd-text-secondary);
   font-size: 12px;
   line-height: 1.5;
   white-space: normal;
+}
+.toolbar-actions {
+  flex-wrap: wrap;
+}
+
+.toolbar-actions :deep(.el-input) {
+  width: min(180px, 100%);
+}
+
+.toolbar-actions :deep(.el-button + .el-button) {
+  margin-left: 0;
+}
+
+.attachment-link {
+  text-align: left;
+  color: var(--dd-link);
+  background: var(--dd-surface);
+  border: 1px solid var(--dd-line);
+  border-radius: var(--dd-radius);
+  padding: 8px 12px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.attachment-link:hover {
+  color: var(--dd-teal-800);
+  border-color: var(--dd-link);
+}
+
+:global(.aftersale-drawer.el-drawer) {
+  --el-drawer-bg-color: var(--dd-surface);
+  --el-drawer-padding-primary: 24px;
+  color: var(--dd-ink);
+}
+
+:global(.aftersale-drawer .el-drawer__header) {
+  border-bottom: 1px solid var(--dd-line);
+  color: var(--dd-ink);
+  padding-bottom: 12px;
+  margin-bottom: 0;
 }
 </style>

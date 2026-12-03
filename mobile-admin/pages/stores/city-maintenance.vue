@@ -1,34 +1,35 @@
 <template>
   <view class="card">
-    <button size="mini" :disabled="busy" @tap="toggle">{{ opened ? '收起城市管理' : '城市管理' }}</button>
+    <button class="action" size="mini" :disabled="busy" @tap="toggle">{{ opened ? '收起城市管理' : '城市管理' }}</button>
     <view v-if="opened">
-      <button size="mini" :disabled="busy" @tap="edit(null)">新增城市</button>
+      <button class="action" size="mini" :disabled="busy" @tap="edit(null)">新增城市</button>
       <view v-for="city in cities" :key="city.id">
         <text>{{ city.name }} · {{ city.storeCount }} 家门店</text>
-        <button size="mini" :disabled="busy" @tap="emit('filter-city', city)">查看该市门店</button>
-        <button size="mini" :disabled="busy" @tap="edit(city)">修改名称</button>
-        <button size="mini" :disabled="busy" @tap="startStore(city)">在此建店</button>
-        <button size="mini" :disabled="busy || city.storeCount > 0" @tap="remove(city)">删除城市</button>
+        <button class="action" size="mini" :disabled="busy" @tap="emit('filter-city', city)">查看该市门店</button>
+        <button class="action" size="mini" :disabled="busy" @tap="edit(city)">修改名称</button>
+        <button class="action" size="mini" :disabled="busy" @tap="startStore(city)">在此建店</button>
+        <button class="action" size="mini" :disabled="busy || city.storeCount > 0" @tap="remove(city)">删除城市</button>
       </view>
-      <form v-if="storeDraft" @submit="saveStore">
-        <view>在{{ storeDraft.cityName }}新增门店</view>
+      <form v-if="storeDraft" class="store-form" @submit="saveStore">
+        <view class="section-title">在{{ storeDraft.cityName }}新增门店</view>
         <label v-for="field in storeFields" :key="field.key">{{ field.label }}<input v-model.trim="storeDraft[field.key]" :maxlength="field.max" /></label>
         <picker :range="storeTypes" range-key="label" @change="setType(Number($event.detail.value))"><view>门店类型：{{ storeTypes[typeIndex].label }}</view></picker>
         <view v-if="typeIndex">
           <input v-model.trim="ownerKeyword" placeholder="合作方名称或编号" />
-          <button size="mini" :disabled="busy" @tap="findOwners">查询合作方</button>
+          <button class="action" size="mini" :disabled="busy" @tap="findOwners">查询合作方</button>
           <picker :range="owners" range-key="name" @change="ownerIndex = Number($event.detail.value)"><view>所属合作方：{{ owners[ownerIndex]?.name || '请选择' }}</view></picker>
         </view>
-        <button size="mini" form-type="submit" :disabled="busy">确认建店</button><button size="mini" :disabled="busy" @tap="storeDraft = null">取消建店</button>
+        <button class="action action-primary" size="mini" form-type="submit" :disabled="busy">确认建店</button><button class="action" size="mini" :disabled="busy" @tap="storeDraft = null">取消建店</button>
       </form>
       <view v-if="error">{{ error }}</view>
     </view>
   </view>
 </template>
 <script setup>
-import { ref } from 'vue'
+import { onUnmounted, ref, watch } from 'vue'
 import { request, getSessionAccountId, requireSession } from '../../utils/api.js'
 const emit = defineEmits(['changed', 'filter-city'])
+const creating = defineModel('creating', { type: Boolean })
 const opened = ref(false), busy = ref(false), error = ref(''), cities = ref([])
 const path = '/ops/v1/stores/cities'
 const storeFields = [
@@ -38,6 +39,8 @@ const storeFields = [
 ]
 const storeTypes = [{ code: 'direct', label: '直营' }, { code: 'agency', label: '代理' }, { code: 'partner', label: '合作' }]
 const storeDraft = ref(null), typeIndex = ref(0), ownerKeyword = ref(''), owners = ref([]), ownerIndex = ref(-1)
+watch(() => opened.value && Boolean(storeDraft.value), value => { creating.value = value }, { flush: 'sync' })
+onUnmounted(() => { creating.value = false })
 function setType(index) {
   typeIndex.value = index; ownerIndex.value = -1; owners.value = []; ownerKeyword.value = ''
 }
@@ -113,3 +116,38 @@ async function remove(city) {
   finally { busy.value = false }
 }
 </script>
+
+<style scoped>
+.card,
+.store-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16rpx;
+}
+.action {
+  align-self: flex-start;
+}
+.action-primary {
+  width: 100%;
+}
+input,
+textarea,
+picker > view:not(.card) {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 96rpx;
+  padding: 16rpx 20rpx;
+  border: 1px solid var(--dd-line);
+  border-radius: var(--dd-radius);
+  background: var(--dd-surface);
+  color: var(--dd-ink);
+}
+input:focus,
+textarea:focus {
+  border-color: var(--dd-action-primary);
+}
+.direction-b-screen .action.action-danger {
+  color: var(--dd-danger);
+  border-color: var(--dd-danger);
+}
+</style>

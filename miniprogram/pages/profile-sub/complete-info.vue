@@ -57,7 +57,7 @@
 					:class="{ active: userInfo.gender === 1 }"
 					@click="handleGenderChange(1)"
 				>
-					<u-icon name="man" size="24" :color="userInfo.gender === 1 ? '#FF9F29' : '#999999'" />
+					<u-icon name="man" size="24" :color="userInfo.gender === 1 ? 'var(--dd-orange-700)' : 'var(--dd-text-secondary)'" />
 					<text class="gender-text">男</text>
 				</view>
 				<view
@@ -65,7 +65,7 @@
 					:class="{ active: userInfo.gender === 2 }"
 					@click="handleGenderChange(2)"
 				>
-					<u-icon name="woman" size="24" :color="userInfo.gender === 2 ? '#FF9F29' : '#999999'" />
+					<u-icon name="woman" size="24" :color="userInfo.gender === 2 ? 'var(--dd-orange-700)' : 'var(--dd-text-secondary)'" />
 					<text class="gender-text">女</text>
 				</view>
 			</view>
@@ -337,18 +337,18 @@ const handleSkip = async () => {
 <style lang="scss" scoped>
 .complete-info-page {
 	min-height: 100vh;
-	background: linear-gradient(180deg, rgba($uni-color-primary, 0.08) 0%, $uni-bg-color-card 30%);
-	padding: 0 48rpx;
+	background: $dd-bg;
+	padding: 0 $uni-spacing-md;
 }
 
 // 顶部提示
 .header-tip {
-	padding: 80rpx 0 60rpx;
+	padding: $uni-spacing-xl 0 $uni-spacing-lg;
 	text-align: center;
 
 	.tip-title {
 		display: block;
-		font-size: 48rpx;
+		font-size: $dd-mini-title;
 		font-weight: bold;
 		color: $uni-text-color;
 		margin-bottom: $uni-spacing-lg;
@@ -363,7 +363,11 @@ const handleSkip = async () => {
 
 // 信息区块
 .info-section {
-	margin-bottom: 48rpx;
+	margin-bottom: $uni-spacing-md;
+	padding: $uni-spacing-md;
+	background: $dd-surface;
+	border: 1px solid $dd-line;
+	border-radius: $dd-radius-lg;
 
 	.section-title {
 		font-size: $uni-font-size-lg;
@@ -373,8 +377,8 @@ const handleSkip = async () => {
 	}
 
 	.section-tip {
-		font-size: $uni-font-size-xs;
-		color: $uni-text-color-placeholder;
+		font-size: $dd-mini-support;
+		color: $dd-text-secondary;
 		margin-top: $uni-spacing-lg;
 	}
 }
@@ -383,7 +387,7 @@ const handleSkip = async () => {
 .avatar-wrapper {
 	display: flex;
 	justify-content: center;
-	padding: $uni-spacing-xl 0;
+	padding: $uni-spacing-sm 0;
 
 	.avatar-btn {
 		position: relative;
@@ -437,7 +441,7 @@ const handleSkip = async () => {
 	background: $uni-bg-color-card;
 	border-radius: $uni-radius-lg;
 	padding: $uni-spacing-xl $uni-spacing-xl;
-	box-shadow: $uni-shadow-card;
+	border: 1px solid $dd-line;
 
 	.nickname-input {
 		font-size: $uni-font-size-lg;
@@ -464,13 +468,12 @@ const handleSkip = async () => {
 		padding: $uni-spacing-xl;
 		background: $uni-bg-color-card;
 		border-radius: $uni-radius-lg;
-		box-shadow: $uni-shadow-card;
-		border: 2rpx solid transparent;
+		border: 1px solid $dd-line;
 		transition: all 0.3s;
 
 		&.active {
-			border-color: $uni-color-primary;
-			background: rgba($uni-color-primary, 0.08);
+			border-color: $dd-ink;
+			background: $dd-orange-100;
 		}
 
 		.gender-text {
@@ -480,7 +483,7 @@ const handleSkip = async () => {
 		}
 
 		&.active .gender-text {
-			color: $uni-color-primary;
+			color: $dd-ink;
 			font-weight: 500;
 		}
 	}
@@ -488,20 +491,19 @@ const handleSkip = async () => {
 
 // 按钮区域
 .button-wrapper {
-	margin-top: 80rpx;
+	margin-top: $uni-spacing-lg;
 	padding-bottom: 48rpx;
 
 	.save-btn {
 		width: 100%;
 		height: 88rpx;
-		background: $uni-color-primary-gradient;
+		background: $dd-orange-600;
 		color: $uni-text-color-inverse;
 		font-size: $uni-font-size-lg;
 		font-weight: 500;
 		border-radius: $uni-radius-btn;
 		border: none;
 		margin-bottom: $uni-spacing-xl;
-		box-shadow: $uni-shadow-glow;
 		transition: all 0.2s ease;
 
 		&:active {
@@ -518,11 +520,11 @@ const handleSkip = async () => {
 	.skip-btn {
 		width: 100%;
 		height: 88rpx;
-		background: transparent;
-		color: $uni-text-color-placeholder;
+		background: $dd-surface;
+		color: $dd-teal-700;
 		font-size: $uni-font-size-base;
 		border-radius: $uni-radius-btn;
-		border: 2rpx solid $uni-border-color-light;
+		border: 1px solid $dd-teal-700;
 		transition: all 0.2s ease;
 
 		&:active {
@@ -530,4 +532,10 @@ const handleSkip = async () => {
 		}
 	}
 }
+
+.save-btn::after,
+.skip-btn::after {
+  border: 0;
+}
+
 </style>

@@ -38,7 +38,7 @@
         <text class="amount">￥{{ totalPrice }}</text>
       </view>
       <view class="tip">
-        <u-icon name="info" color="#FF9F29" size="14"></u-icon>
+        <u-icon name="info" color="var(--dd-teal-700)" size="14"></u-icon>
         <text>提交后由门店人工核查档期并确认，确认后才可支付；确认后30分钟未支付申请自动作废</text>
       </view>
     </view>
@@ -338,9 +338,9 @@ const formatDateTime = (value?: string) => {
 }
 
 .amount {
-  font-size: 40rpx;
+  font-size: $dd-mini-price;
   font-weight: 700;
-  color: $uni-color-error;
+  color: $dd-orange-600;
   font-family: 'DIN Alternate', sans-serif;
 }
 
@@ -353,7 +353,7 @@ const formatDateTime = (value?: string) => {
   color: $uni-text-color-placeholder;
   line-height: 1.5;
   padding: $uni-spacing-sm $uni-spacing-md;
-  background-color: rgba(255, 159, 41, 0.08);
+  background-color: $dd-teal-50;
   border-radius: $uni-radius-sm;
 }
 
@@ -395,18 +395,17 @@ const formatDateTime = (value?: string) => {
 }
 
 .primary-btn {
-  background: $uni-color-primary-gradient;
+  background: $dd-orange-600;
   color: $uni-text-color-inverse;
-  box-shadow: $uni-shadow-glow;
 }
 
 .ghost-btn {
   background-color: $uni-bg-color-card;
-  color: $uni-color-primary;
-  border: 2rpx solid rgba(255, 159, 41, 0.4);
+  color: $dd-teal-700;
+  border: 1rpx solid $dd-line;
 
   &:active {
-    background-color: rgba(255, 159, 41, 0.08);
+    background-color: $dd-teal-50;
   }
 }
 </style>

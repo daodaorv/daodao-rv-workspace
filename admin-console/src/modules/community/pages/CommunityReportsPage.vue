@@ -6,7 +6,7 @@
         <h2>评论与举报处理</h2>
       </div>
       <div class="toolbar__actions">
-        <el-button type="primary" @click="refreshAll">刷新</el-button>
+        <el-button type="primary" plain @click="refreshAll">刷新</el-button>
       </div>
     </section>
 
@@ -28,7 +28,7 @@
             <el-option label="活动" value="ACTIVITY" />
             <el-option label="问答" value="QA" />
           </el-select>
-          <el-button @click="loadComments">查询</el-button>
+          <el-button type="primary" plain @click="loadComments">查询</el-button>
         </section>
 
         <el-table v-loading="commentsLoading" :data="comments" row-key="id" border empty-text="暂无社区评论">
@@ -109,7 +109,7 @@
             <el-option label="违法违规" value="illegal" />
             <el-option label="其他" value="other" />
           </el-select>
-          <el-button @click="loadReports">查询</el-button>
+          <el-button type="primary" plain @click="loadReports">查询</el-button>
         </section>
 
         <el-table v-loading="reportsLoading" :data="reports" row-key="id" border empty-text="暂无社区举报">
@@ -409,16 +409,17 @@ onMounted(refreshAll)
 </script>
 
 <style scoped>
-.page,
-.toolbar,
-.filters {
+.page {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
 }
 
 .toolbar {
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: end;
+  padding: 20px;
+  border: 1px solid var(--dd-line);
+  border-radius: var(--dd-radius);
+  background: var(--dd-card);
 }
 
 .toolbar h2,
@@ -427,19 +428,50 @@ onMounted(refreshAll)
 }
 
 .eyebrow {
-  color: rgba(22, 33, 47, 0.56);
-  font-size: 12px;
+  margin-bottom: 6px;
+  color: var(--dd-link);
+  font-size: var(--dd-pc-support);
+}
+
+.toolbar h2 {
+  font-size: var(--dd-pc-title);
+  line-height: var(--dd-leading-title);
+}
+
+.page :deep(.el-tabs__header) {
+  --el-color-primary: var(--dd-link);
 }
 
 .filters {
-  grid-template-columns: minmax(220px, 1fr) 140px 140px 140px auto;
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  gap: 10px;
   margin-bottom: 14px;
+  padding: 12px;
+  border: 1px solid var(--dd-line);
+  border-radius: var(--dd-radius);
+  background: var(--dd-card);
+}
+
+.filters .el-input {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.filters .el-select {
+  width: 140px;
+  max-width: 100%;
+}
+
+.page :deep(.el-table) {
+  min-width: 0;
+  border-radius: var(--dd-radius);
 }
 
 .muted {
   display: block;
-  color: rgba(22, 33, 47, 0.6);
+  color: var(--dd-text-secondary);
 }
 
 .pagination {
@@ -448,10 +480,4 @@ onMounted(refreshAll)
   margin-top: 16px;
 }
 
-@media (max-width: 980px) {
-  .toolbar,
-  .filters {
-    grid-template-columns: 1fr;
-  }
-}
 </style>

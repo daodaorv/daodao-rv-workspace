@@ -1,26 +1,26 @@
 <template>
-  <view class="screen">
+  <view class="screen direction-b-screen operation-screen system-screen">
     <form class="card" @submit="load(1)">
       <picker :range="modules" range-key="label" :value="moduleIndex" @change="moduleIndex = Number($event.detail.value)"><view>模块：{{ modules[moduleIndex].label }}</view></picker>
       <input v-model.trim="action" placeholder="动作编码" /><input v-model.trim="targetId" placeholder="目标编号" />
       <input v-model.trim="actorId" placeholder="操作人编号" />
       <picker mode="date" :value="from" :end="to || undefined" @change="from = $event.detail.value"><view>开始日期：{{ from || '不限' }}</view></picker>
       <picker mode="date" :value="to" :start="from || undefined" @change="to = $event.detail.value"><view>结束日期：{{ to || '不限' }}</view></picker>
-      <button v-if="from || to" size="mini" @tap="clearDates">清除日期</button>
+      <button class="action" v-if="from || to" size="mini" @tap="clearDates">清除日期</button>
       <picker :range="targets" range-key="label" :value="targetIndex" @change="targetIndex = Number($event.detail.value)"><view>目标：{{ targets[targetIndex].label }}</view></picker>
-      <button size="mini" form-type="submit" :disabled="busy">查询日志</button>
-      <button v-if="allowed" size="mini" :disabled="busy" @tap="exportCsv">导出当前筛选结果</button>
+      <button class="action action-primary" size="mini" form-type="submit" :disabled="busy">查询日志</button>
+      <button class="action" v-if="allowed" size="mini" :disabled="busy" @tap="exportCsv">导出当前筛选结果</button>
     </form>
     <view v-if="error" class="error">{{ error }}</view>
     <view v-if="busy">正在处理</view><view v-else-if="allowed && !rows.length">暂无符合条件的日志</view>
     <view v-for="row in rows" :key="row.id" class="card">
-      <view>{{ row.action }} · {{ displayDate(row.createdAt) }}</view>
+      <view class="section-title">{{ row.action }} · {{ displayDate(row.createdAt) }}</view>
       <view>操作人：{{ row.actorName || row.actorPhone || row.actorId || '系统' }}</view>
       <view>目标：{{ row.targetType }} {{ row.targetId }}</view><view v-if="row.reason">原因：{{ row.reason }}</view>
-      <button size="mini" @tap="detail = detail === row.id ? '' : row.id">{{ detail === row.id ? '收起详情' : '查看详情' }}</button>
-      <text v-if="detail === row.id" selectable>{{ row.detailText }}</text>
+      <button class="action" size="mini" @tap="detail = detail === row.id ? '' : row.id">{{ detail === row.id ? '收起详情' : '查看详情' }}</button>
+      <text v-if="detail === row.id" class="detail-panel" selectable>{{ row.detailText }}</text>
     </view>
-    <button v-if="page < pages" size="mini" :disabled="busy" @tap="load(page + 1)">更多日志</button>
+    <button class="action" v-if="page < pages" size="mini" :disabled="busy" @tap="load(page + 1)">更多日志</button>
   </view>
 </template>
 <script setup>
@@ -84,3 +84,6 @@ async function exportCsv() {
 }
 onShow(() => load(1))
 </script>
+
+<style scoped src="../../styles/operations-direction-b.css"></style>
+<style scoped src="./system-direction-b.css"></style>

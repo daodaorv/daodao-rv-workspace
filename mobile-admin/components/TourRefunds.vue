@@ -1,19 +1,19 @@
 <template>
-  <view>
+  <view class="direction-b-screen">
     <view v-for="item in booking.refunds" :key="item.refundNo">
       <view>{{ item.refundNo }} · ¥{{ item.amount }} · {{ item.statusText || refundLabels[item.status] || '待核对' }}</view>
-      <template v-if="manage && item.status === 'pending'">
-        <button size="mini" :disabled="busy" @tap="review(item, 'approve')">批准原路退款</button>
-        <button size="mini" :disabled="busy" @tap="review(item, 'reject')">驳回退款</button>
-      </template>
-      <button v-if="manage && ['processing','needs_review'].includes(item.status)" size="mini" :disabled="busy" @tap="query(item)">核对渠道</button>
+      <view v-if="manage && item.status === 'pending'" class="operation-actions">
+        <button class="action action-primary" :disabled="busy" @tap="review(item, 'approve')">批准原路退款</button>
+        <button class="action refund-reject" :disabled="busy" @tap="review(item, 'reject')">驳回退款</button>
+      </view>
+      <button class="action" v-if="manage && ['processing','needs_review'].includes(item.status)" size="mini" :disabled="busy" @tap="query(item)">核对渠道</button>
     </view>
     <template v-if="manage && booking.status === 'paid' && booking.paymentStatus === 'success'">
-      <button v-if="!editing" size="mini" @tap="editing = true">发起退款</button>
+      <button class="action" v-if="!editing" size="mini" @tap="editing = true">发起退款</button>
       <view v-else>
         <input v-model="amount" type="digit" placeholder="退款金额（元）" />
         <input v-model.trim="reason" maxlength="300" placeholder="退款原因" />
-        <button size="mini" :disabled="busy || !reason || !(Number(amount) > 0)" @tap="create">提交退款申请</button>
+        <button class="action" size="mini" :disabled="busy || !reason || !(Number(amount) > 0)" @tap="create">提交退款申请</button>
       </view>
     </template>
     <view v-if="error" class="error">{{ error }}</view>
@@ -48,3 +48,12 @@ function create() {
 function review(item, action) { return run(action === 'approve' ? `确认原路退回 ¥${item.amount}` : '驳回退款申请', 'refunds/' + encodeURIComponent(item.refundNo) + '/review', 'PATCH', { action }) }
 function query(item) { return run('核对退款渠道状态', 'refunds/' + encodeURIComponent(item.refundNo) + '/query', 'POST', {}) }
 </script>
+
+<style scoped>
+.refund-reject:not([disabled]) {
+  border-color: var(--dd-danger);
+  color: var(--dd-danger);
+}
+</style>
+
+<style scoped src="../styles/operations-direction-b.css"></style>
