@@ -1,10 +1,12 @@
 <template>
-  <view class="card">
-    <view>{{ campsite ? '营地图片' : '线路图片' }}</view>
-    <view v-for="(url, index) in tour.images" :key="url"><image :src="url" mode="aspectFit" /><text v-if="url === tour.coverImage">封面</text>
-      <button v-if="index" :disabled="busy" size="mini" @tap="move(index)">向前移动</button><button v-if="url !== tour.coverImage" :disabled="busy" size="mini" @tap="remove(url)">移除图片</button>
+  <view class="direction-b-screen">
+    <view class="card">
+      <view>{{ campsite ? '营地图片' : '线路图片' }}</view>
+      <view v-for="(url, index) in tour.images" :key="url"><image :src="url" mode="aspectFit" /><text v-if="url === tour.coverImage">封面</text>
+        <button class="action" v-if="index" :disabled="busy" size="mini" @tap="move(index)">向前移动</button><button class="action" v-if="url !== tour.coverImage" :disabled="busy" size="mini" @tap="remove(url)">移除图片</button>
+      </view>
+      <button class="action" :disabled="busy" size="mini" @tap="upload('cover')">上传封面</button><button class="action" :disabled="busy" size="mini" @tap="upload('gallery')">上传轮播图</button><view v-if="error" class="error">{{ error }}</view>
     </view>
-    <button :disabled="busy" size="mini" @tap="upload('cover')">上传封面</button><button :disabled="busy" size="mini" @tap="upload('gallery')">上传轮播图</button><view v-if="error" class="error">{{ error }}</view>
   </view>
 </template>
 <script setup>
@@ -36,3 +38,5 @@ async function remove(url) {
   if (ok) return run(() => request(path(), { method: 'DELETE', data: { url } }))
 }
 </script>
+
+<style scoped src="../styles/operations-direction-b.css"></style>

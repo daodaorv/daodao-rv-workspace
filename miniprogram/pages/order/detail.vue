@@ -10,10 +10,10 @@
 		<scroll-view scroll-y class="detail-scroll">
 			<view v-if="orderLoaded" class="content-container">
 				<!-- 状态卡片 -->
-				<view class="status-card">
+				<view class="status-card" :class="`status-${normalizeStatus(order.status)}`">
 					<view class="status-main">
-						<view class="status-icon" :style="{ color: statusMeta.color }">
-							<u-icon :name="statusMeta.icon" size="22" :color="statusMeta.color"></u-icon>
+						<view class="status-icon">
+							<u-icon :name="statusMeta.icon" size="22" color="var(--order-status-icon)"></u-icon>
 						</view>
 						<text class="status-title">{{ statusMeta.title }}</text>
 					</view>
@@ -877,8 +877,7 @@ const statusMeta = computed(() => {
 	return {
 		title: config.name,
 		desc: config.description || '',
-		icon: config.icon,
-		color: config.color
+		icon: config.icon
 	};
 });
 
@@ -1076,7 +1075,7 @@ const copyText = (text: string) => {
 <style scoped lang="scss">
 .order-detail-page {
 	height: 100vh;
-	background-color: #f5f6f8;
+	background-color: $uni-bg-color;
 	display: flex;
 	flex-direction: column;
 }
@@ -1087,8 +1086,8 @@ const copyText = (text: string) => {
 	align-items: center;
 	height: 44px;
 	box-sizing: content-box;
-	background: #fff;
-	border-bottom: 1rpx solid #ebeef2;
+	background: $uni-bg-color-card;
+	border-bottom: 1rpx solid $uni-border-color;
 	padding-left: 16rpx;
 }
 
@@ -1107,7 +1106,7 @@ const copyText = (text: string) => {
 
 .nav-title {
 	font-size: 32rpx;
-	color: #20242b;
+	color: $uni-text-color;
 	font-weight: 600;
 }
 
@@ -1121,11 +1120,29 @@ const copyText = (text: string) => {
 }
 
 .status-card {
+	--order-status-icon: #{$dd-text-secondary};
+	--order-status-background: #{$dd-line-soft};
+
+	&.status-pending {
+		--order-status-icon: #{$dd-orange-600};
+		--order-status-background: #{$dd-orange-100};
+	}
+
+	&.status-in_use {
+		--order-status-icon: #{$dd-teal-700};
+		--order-status-background: #{$dd-teal-100};
+	}
+
+	&.status-suspended,
+	&.status-settled_pending_payment {
+		--order-status-icon: #{$dd-warning};
+		--order-status-background: #{$dd-warning-soft};
+	}
 	padding: 32rpx;
 	margin-bottom: 20rpx;
 	border-radius: 24rpx;
-	background: #fff;
-	border: 1rpx solid #ebeef2;
+	background: $uni-bg-color-card;
+	border: 1rpx solid $uni-border-color;
 
 	.status-main {
 		display: flex;
@@ -1140,7 +1157,8 @@ const copyText = (text: string) => {
 		width: 72rpx;
 		height: 72rpx;
 		flex: 0 0 72rpx;
-		border: 1rpx solid currentColor;
+		border: 1rpx solid var(--order-status-icon);
+		background: var(--order-status-background);
 		border-radius: 50%;
 	}
 
@@ -1148,7 +1166,7 @@ const copyText = (text: string) => {
 		font-size: 38rpx;
 		font-weight: 700;
 		line-height: 1.3;
-		color: #20242b;
+		color: $uni-text-color;
 	}
 
 	.status-desc {
@@ -1156,14 +1174,14 @@ const copyText = (text: string) => {
 		margin-top: 16rpx;
 		font-size: 26rpx;
 		line-height: 1.55;
-		color: #536071;
+		color: $uni-text-color-secondary;
 	}
 }
 
 .detail-card {
-	background-color: #fff;
+	background-color: $uni-bg-color-card;
 	border-radius: 20rpx;
-	border: 1rpx solid #ebeef2;
+	border: 1px solid $uni-border-color;
 	padding: 28rpx;
 	margin-bottom: 20rpx;
 }
@@ -1174,7 +1192,7 @@ const copyText = (text: string) => {
 
 .refund-total {
 	padding-bottom: 20rpx;
-	border-bottom: 1rpx solid #ebeef2;
+	border-bottom: 1rpx solid $uni-border-color;
 }
 
 .refund-status {
@@ -1192,7 +1210,7 @@ const copyText = (text: string) => {
 	align-items: flex-start;
 	gap: 16rpx;
 	font-size: 26rpx;
-	color: #536071;
+	color: $uni-text-color-secondary;
 }
 
 .details-section .info-item {
@@ -1202,7 +1220,7 @@ const copyText = (text: string) => {
 .details-section + .details-section {
 	margin-top: 20rpx;
 	padding-top: 20rpx;
-	border-top: 1rpx solid #ebeef2;
+	border-top: 1rpx solid $uni-border-color;
 }
 
 .detail-empty {
@@ -1211,7 +1229,7 @@ const copyText = (text: string) => {
 }
 
 .detail-warning {
-	color: #9a4b10;
+	color: $uni-color-warning;
 }
 
 .inline-btn,
@@ -1221,8 +1239,9 @@ const copyText = (text: string) => {
 	min-height: 64rpx;
 	line-height: 64rpx;
 	font-size: 25rpx;
-	color: #80501e;
-	background: #fff4e5;
+	color: $uni-color-secondary;
+	background: $dd-teal-50;
+	border: 1rpx solid $uni-color-secondary;
 	border-radius: 12rpx;
 
 	&::after { border: 0; }
@@ -1235,18 +1254,18 @@ const copyText = (text: string) => {
 	border: 2rpx solid transparent;
 
 	&.tone-info {
-		background: #f6fbff;
-		border-color: #d9ecff;
+		background: $dd-teal-50;
+		border-color: $dd-teal-100;
 	}
 
 	&.tone-success {
-		background: #f4fff6;
-		border-color: #d7f2dd;
+		background: $dd-success-soft;
+		border-color: $dd-success-soft;
 	}
 
 	&.tone-warning {
-		background: #fff7f7;
-		border-color: #ffd7d7;
+		background: $dd-danger-soft;
+		border-color: $dd-danger-soft;
 	}
 }
 
@@ -1280,19 +1299,19 @@ const copyText = (text: string) => {
 	border-radius: 999rpx;
 	font-size: 22rpx;
 	font-weight: 600;
-	color: #2563eb;
-	background: rgba(37, 99, 235, 0.12);
+	color: $uni-color-secondary;
+	background: $dd-teal-100;
 	white-space: nowrap;
 }
 
 .payment-review-card.tone-success .payment-review-pill {
-	color: #15803d;
-	background: rgba(21, 128, 61, 0.12);
+	color: $uni-color-success;
+	background: $dd-success-soft;
 }
 
 .payment-review-card.tone-warning .payment-review-pill {
-	color: #dc2626;
-	background: rgba(220, 38, 38, 0.12);
+	color: $uni-color-error;
+	background: $dd-danger-soft;
 }
 
 .payment-review-remark {
@@ -1323,9 +1342,9 @@ const copyText = (text: string) => {
 	border-radius: 40rpx;
 	font-size: 28rpx;
 	font-weight: 600;
-	background: $uni-color-primary-gradient;
-	color: #FFFFFF;
-	border: none;
+	background: $uni-bg-color-card;
+	color: $uni-color-secondary;
+	border: 1rpx solid $uni-color-secondary;
 
 	&::after {
 		border: none;
@@ -1497,7 +1516,7 @@ const copyText = (text: string) => {
 	gap: 8rpx;
 
 	.v-name { font-size: 30rpx; font-weight: 600; color: $uni-text-color; overflow-wrap: anywhere; }
-	.v-spec { font-size: 24rpx; color: #536071; }
+	.v-spec { font-size: 24rpx; color: $uni-text-color-secondary; }
 }
 
 /* 行程卡片 */
@@ -1516,19 +1535,22 @@ const copyText = (text: string) => {
 	gap: 4rpx;
 	padding: 20rpx;
 	border-radius: 14rpx;
-	background: #f5f6f8;
+	background: $uni-bg-color-grey;
 	
 	&.right { align-items: flex-end; text-align: right; }
 	
 	.time-label { font-size: 22rpx; color: $uni-text-color-secondary; margin-bottom: 4rpx; }
 	.time-val { font-size: 36rpx; font-weight: bold; color: $uni-text-color; font-family: 'DIN Alternate'; }
 	.date-val { font-size: 24rpx; color: $uni-text-color; margin-bottom: 4rpx; }
-	.store-val { font-size: 24rpx; color: #536071; overflow-wrap: anywhere; }
+	.store-val { font-size: 24rpx; color: $uni-text-color-secondary; overflow-wrap: anywhere; }
 }
 
 .day-badge {
+	padding: 4rpx 12rpx;
+	border-radius: 999rpx;
+	background: $dd-teal-100;
 	font-size: 24rpx;
-	color: #536071;
+	color: $uni-color-secondary;
 }
 
 /* 费用卡片 */
@@ -1545,7 +1567,7 @@ const copyText = (text: string) => {
 	gap: 16rpx;
 	font-size: 26rpx;
 	line-height: 1.45;
-	color: #536071;
+	color: $uni-text-color-secondary;
 
 	&.discount { color: #FF4D4F; }
 
@@ -1557,7 +1579,7 @@ const copyText = (text: string) => {
 	flex-direction: column;
 	gap: 12rpx;
 	padding: 16rpx;
-	background: #f5f6f8;
+	background: $uni-bg-color-grey;
 	border-radius: 12rpx;
 }
 
@@ -1567,7 +1589,7 @@ const copyText = (text: string) => {
 	gap: 16rpx;
 	font-size: 26rpx;
 	font-weight: 600;
-	color: #20242b;
+	color: $uni-text-color;
 }
 
 .divider {
@@ -1582,7 +1604,7 @@ const copyText = (text: string) => {
 	align-items: center;
 
 	.total-label { font-size: 28rpx; font-weight: bold; color: $uni-text-color; }
-	.total-amount { font-size: 36rpx; font-weight: bold; color: #9a4b10; font-family: 'DIN Alternate'; }
+	.total-amount { font-size: 36rpx; font-weight: bold; color: $uni-color-primary; font-family: 'DIN Alternate'; }
 }
 
 /* 信息卡片 */
@@ -1610,8 +1632,8 @@ const copyText = (text: string) => {
 
 	.copy-btn {
 		font-size: 20rpx;
-		color: $uni-color-primary;
-		border: 1rpx solid $uni-color-primary;
+		color: $uni-color-secondary;
+		border: 1rpx solid $uni-color-secondary;
 		padding: 2rpx 10rpx;
 		border-radius: 6rpx;
 	}
@@ -1622,7 +1644,7 @@ const copyText = (text: string) => {
 	background-color: #FFFFFF;
 	padding: 16rpx 28rpx;
 	padding-bottom: calc(16rpx + env(safe-area-inset-bottom));
-	border-top: 1rpx solid #ebeef2;
+	border-top: 1rpx solid $uni-border-color;
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
@@ -1637,7 +1659,7 @@ const copyText = (text: string) => {
 	min-height: 72rpx;
 	justify-content: center;
 	font-size: 22rpx;
-	color: #536071;
+	color: $uni-text-color-secondary;
 }
 
 .action-group {
@@ -1647,27 +1669,28 @@ const copyText = (text: string) => {
 
 .btn {
 	margin: 0;
-	height: 80rpx;
-	line-height: 80rpx;
+	height: 88rpx;
+	line-height: 86rpx;
 	padding: 0 28rpx;
-	border-radius: 16rpx;
+	border-radius: $uni-radius-btn;
 	font-size: 26rpx;
 
 	&.ghost {
 		background: #FFFFFF;
 		color: $uni-text-color;
-		border: 1rpx solid $uni-border-color-light;
+		border: 1rpx solid $uni-border-color;
 	}
 
 	&.primary {
-		background: #ff9f29;
-		color: #26201a;
-		border: none;
+		background: $uni-color-primary;
+		color: $uni-text-color-inverse;
+		border: 1rpx solid $uni-color-primary;
 		font-weight: bold;
+
+		&:active { background: $dd-orange-700; }
 	}
 
 	&:active {
-		opacity: 0.8;
 		transform: scale(0.98);
 	}
 

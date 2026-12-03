@@ -5,6 +5,7 @@
 
 		<!-- 用户信息区 -->
 		<view class="user-section" :style="{ paddingTop: (statusBarHeight + 44) + 'px' }" @tap="handleLogin">
+			<image class="profile-wordmark" src="/static/brand/wordmark-official-transparent.png" mode="aspectFit" aria-label="叨叨房车" />
 			<view class="user-row">
 				<view class="avatar-box">
 					<image
@@ -70,8 +71,10 @@
 			</view>
 		</view>
 
-		<!-- 订单状态栏 -->
-    <view v-if="cooperationEnabled && isLogin" class="card-container"><button @tap="navigateTo('/pages/order/cooperation')">合作车辆交接确认</button></view>
+		<view v-if="cooperationEnabled && isLogin" class="card-container cooperation-card">
+			<button v-if="partnerHandoverEnabled" class="cooperation-btn" @tap="navigateTo('/pages/profile-sub/cooperation-services')">合作商服务结算摘要</button>
+			<button class="cooperation-btn" @tap="navigateTo('/pages/order/cooperation')">合作车辆交接确认</button>
+		</view>
 		<!-- 订单状态栏 -->
 		<view class="card-container order-card">
 			<view class="card-header" @tap="navigateToOrders('all')">
@@ -87,14 +90,14 @@
 						<u-icon name="rmb" size="28" color="#1D2129"></u-icon>
 						<view v-if="orderCounts.pending > 0" class="dot-badge"></view>
 					</view>
-					<text class="status-text">待付款</text>
+					<text class="status-text">待支付</text>
 				</view>
 				<view class="status-item" @tap="navigateToOrders('paid')">
 					<view class="icon-box">
 						<u-icon name="bag" size="28" color="#1D2129"></u-icon>
 						<view v-if="orderCounts.paid > 0" class="dot-badge"></view>
 					</view>
-					<text class="status-text">待确认</text>
+					<text class="status-text">已支付</text>
 				</view>
 				<view class="status-item" @tap="navigateToOrders('ready')">
 					<view class="icon-box">
@@ -108,7 +111,7 @@
 						<u-icon name="car" size="28" color="#1D2129"></u-icon>
 						<view v-if="orderCounts.in_use > 0" class="dot-badge"></view>
 					</view>
-					<text class="status-text">租赁中</text>
+					<text class="status-text">使用中</text>
 				</view>
 			</view>
 		</view>
@@ -147,6 +150,7 @@ import { getOrders } from '@/api/order';
 import { logger } from '@/utils/logger';
 import { resolveAvatarUrl } from '@/utils/image-url';
 import { getWalletSummary } from '@/api/wallet';
+import { partnerHandoverApi } from '@/api/cooperation';
 
 // 获取系统状态栏高度
 const statusBarHeight = ref(0);
@@ -156,6 +160,7 @@ statusBarHeight.value = windowInfo.statusBarHeight || 0;
 
 // 登录状态
 const isLogin = ref(false);
+const partnerHandoverEnabled = ref(false);
 
 // 用户信息
 const userInfo = ref({
@@ -186,7 +191,6 @@ const listMenu = ref([
   { name: '托管收益', icon: 'rmb-circle-fill', path: '/pages/hosting-sub/income/index' },
   { name: '电子合同', icon: 'file-text', path: '/pages/contracts/index' },
 	{ name: '推广中心', icon: 'share-fill', path: '/pages/profile-sub/promotion-center' },
-	{ name: '合作服务预约', icon: 'calendar', path: '/pages/profile-sub/cooperation-services' },
 	{ name: '常用联系人', icon: 'account-fill', path: '/pages/profile-sub/contacts' },
 	{ name: '地址管理', icon: 'map-fill', path: '/pages/profile-sub/address' },
 	{ name: '站内通知', icon: 'bell', path: '/pages/profile-sub/notifications' },
@@ -198,6 +202,13 @@ const listMenu = ref([
 // 页面显示时检查登录状态
 onShow(() => {
 	checkLoginStatus();
+	partnerHandoverEnabled.value = false;
+	if (cooperationEnabled && isLogin.value) {
+		const accountId = userInfo.value.id;
+		void partnerHandoverApi.list().then(() => {
+			partnerHandoverEnabled.value = isLogin.value && userInfo.value.id === accountId;
+		}).catch(() => undefined);
+	}
 	if (isLogin.value) {
 		loadOrderCounts();
 		loadWalletBalance();
@@ -336,20 +347,27 @@ const navigateTo = (url: string) => {
 	left: 0;
 	width: 100%;
 	height: 500rpx;
-	background: linear-gradient(180deg, #FFF8E1 0%, #F8F9FC 100%);
+	background: linear-gradient(180deg, $dd-orange-100 0%, $dd-bg 100%);
 	z-index: 0;
 }
 
 .user-section {
 	position: relative;
 	z-index: 1;
-	padding: 0 $uni-spacing-lg 40rpx;
+	padding: 0 $uni-spacing-lg $uni-spacing-md;
+}
+
+.profile-wordmark {
+	display: block;
+	width: 230rpx;
+	height: 60rpx;
+	margin-bottom: $uni-spacing-sm;
 }
 
 .user-row {
 	display: flex;
 	align-items: center;
-	margin-bottom: 40rpx;
+	margin-bottom: $uni-spacing-md;
 }
 
 .avatar-box {
@@ -413,7 +431,7 @@ const navigateTo = (url: string) => {
 	background: linear-gradient(90deg, #1A1A1A 0%, #333333 100%);
 	border-radius: 20rpx;
 	padding: $uni-spacing-md $uni-spacing-lg;
-	box-shadow: 0 8rpx 20rpx rgba(0,0,0,0.15);
+	box-shadow: $uni-shadow-card;
 	
 	.vip-content {
 		display: flex;
@@ -446,7 +464,8 @@ const navigateTo = (url: string) => {
 }
 
 .card-container {
-	background-color: #FFFFFF;
+	background-color: $uni-bg-color-card;
+	border: 1px solid $uni-border-color;
 	border-radius: $uni-radius-lg;
 	margin: 0 $uni-spacing-lg $uni-spacing-md;
 	padding: $uni-spacing-lg;
@@ -481,7 +500,7 @@ const navigateTo = (url: string) => {
 		font-family: 'DIN Alternate', sans-serif;
 		font-size: 32rpx;
 		font-weight: bold;
-		color: $uni-text-color;
+		color: $uni-color-primary;
 	}
 }
 
@@ -522,14 +541,13 @@ const navigateTo = (url: string) => {
 .login-btn {
 	margin-top: 16rpx;
 	padding: 0 64rpx;
-	height: 72rpx;
-	line-height: 72rpx;
-	background: $uni-color-primary-gradient;
+	height: 88rpx;
+	line-height: 88rpx;
+	background: $uni-color-primary;
 	color: #FFFFFF;
 	font-size: 28rpx;
 	font-weight: 600;
-	border-radius: 36rpx;
-	box-shadow: 0 8rpx 20rpx rgba(255, 159, 41, 0.3);
+	border-radius: $uni-radius-btn;
 
 	&::after {
 		border: none;
@@ -537,8 +555,25 @@ const navigateTo = (url: string) => {
 
 	&:active {
 		transform: scale(0.98);
-		opacity: 0.9;
+		background: $dd-orange-700;
 	}
+}
+
+.cooperation-card {
+	padding: $uni-spacing-sm;
+}
+
+.cooperation-btn {
+	margin: 0;
+	min-height: 80rpx;
+	line-height: 80rpx;
+	border: 1px solid $uni-color-secondary;
+	border-radius: $uni-radius-btn;
+	background: $uni-bg-color-card;
+	color: $uni-color-secondary;
+	font-size: $uni-font-size-base;
+
+	&::after { border: 0; }
 }
 
 /* Order Card */
@@ -560,7 +595,7 @@ const navigateTo = (url: string) => {
 	align-items: center;
 	gap: 4rpx;
 	font-size: 24rpx;
-	color: $uni-text-color-secondary;
+	color: $uni-color-secondary;
 }
 
 .status-grid {
@@ -622,7 +657,7 @@ const navigateTo = (url: string) => {
 .grid-icon-box {
 	width: 80rpx;
 	height: 80rpx;
-	background-color: #F7F8FA;
+	background-color: $dd-teal-50;
 	border-radius: 24rpx;
 	display: flex;
 	align-items: center;
@@ -640,8 +675,7 @@ const navigateTo = (url: string) => {
 	
 	.logout-text {
 		font-size: 28rpx;
-		color: $uni-text-color-secondary;
-		text-decoration: underline;
+		color: $uni-color-error;
 	}
 }
 </style>

@@ -6,21 +6,21 @@
         <h2>话题标签与推荐位</h2>
         <p>管理社区话题标签和各业务场景的内容推荐位。</p>
       </div>
-      <el-button type="primary" :loading="loading" @click="loadAll">刷新</el-button>
+      <el-button type="primary" plain :loading="loading" @click="loadAll">刷新</el-button>
     </section>
 
     <el-alert v-if="errorMessage" type="error" :closable="false" :title="errorMessage" />
 
     <el-tabs v-model="activeTab">
       <el-tab-pane label="话题标签" name="topics">
-        <section class="table-toolbar table-toolbar--topics">
+        <section class="table-toolbar">
           <el-select v-model="topicFilters.status" placeholder="状态" @change="loadTopics">
             <el-option label="全部状态" value="all" />
             <el-option label="启用" value="active" />
             <el-option label="停用" value="inactive" />
           </el-select>
           <el-input v-model="topicFilters.keyword" clearable placeholder="话题名称/描述" @keyup.enter="loadTopics" />
-          <el-button :loading="topicsLoading" @click="loadTopics">查询</el-button>
+          <el-button type="primary" plain :loading="topicsLoading" @click="loadTopics">查询</el-button>
           <el-button type="primary" @click="openTopicEditor()">新建话题</el-button>
         </section>
 
@@ -47,7 +47,7 @@
       </el-tab-pane>
 
       <el-tab-pane label="推荐位" name="recommendations">
-        <section class="table-toolbar table-toolbar--recommendations">
+        <section class="table-toolbar">
           <el-select v-model="recommendationFilters.status" placeholder="状态" @change="handleRecommendationFilter">
             <el-option label="全部状态" value="all" />
             <el-option label="启用" value="active" />
@@ -55,7 +55,7 @@
           </el-select>
           <el-input v-model="recommendationFilters.slot" clearable placeholder="推荐位编码" @keyup.enter="handleRecommendationFilter" />
           <el-input v-model="recommendationFilters.keyword" clearable placeholder="帖子 ID/标题/理由" @keyup.enter="handleRecommendationFilter" />
-          <el-button :loading="recommendationsLoading" @click="handleRecommendationFilter">查询</el-button>
+          <el-button type="primary" plain :loading="recommendationsLoading" @click="handleRecommendationFilter">查询</el-button>
           <el-button type="primary" @click="openRecommendationEditor()">新建推荐</el-button>
         </section>
 
@@ -95,20 +95,22 @@
       </el-tab-pane>
     </el-tabs>
 
-    <el-drawer v-model="topicDrawerVisible" :title="editingTopicId ? '编辑话题' : '新建话题'" size="420px">
+    <el-drawer v-model="topicDrawerVisible" :title="editingTopicId ? '编辑话题' : '新建话题'" size="min(420px, 100vw)">
       <div class="drawer-form">
         <label class="field"><span>话题名称</span><el-input v-model="topicDraft.name" maxlength="40" /></label>
         <label class="field"><span>描述</span><el-input v-model="topicDraft.description" type="textarea" :rows="3" maxlength="200" /></label>
         <label class="field"><span>排序</span><el-input-number v-model="topicDraft.sort" :min="0" /></label>
         <div class="switch-row"><span>启用话题</span><el-switch v-model="topicDraft.active" /></div>
+      </div>
+      <template #footer>
         <div class="drawer-actions">
-          <el-button @click="topicDrawerVisible = false">取消</el-button>
+          <el-button type="primary" plain @click="topicDrawerVisible = false">取消</el-button>
           <el-button type="primary" :loading="Boolean(activeTopicId)" @click="handleSaveTopic">保存</el-button>
         </div>
-      </div>
+      </template>
     </el-drawer>
 
-    <el-drawer v-model="recommendationDrawerVisible" :title="editingRecommendationId ? '编辑推荐位' : '新建推荐位'" size="520px">
+    <el-drawer v-model="recommendationDrawerVisible" :title="editingRecommendationId ? '编辑推荐位' : '新建推荐位'" size="min(520px, 100vw)">
       <div class="drawer-form">
         <div class="grid-two">
           <label class="field"><span>推荐位编码</span><el-input v-model="recommendationDraft.slot" placeholder="home_top" /></label>
@@ -122,11 +124,13 @@
         </div>
         <label class="field"><span>排序</span><el-input-number v-model="recommendationDraft.sort" :min="0" /></label>
         <div class="switch-row"><span>启用推荐位</span><el-switch v-model="recommendationDraft.active" /></div>
+      </div>
+      <template #footer>
         <div class="drawer-actions">
-          <el-button @click="recommendationDrawerVisible = false">取消</el-button>
+          <el-button type="primary" plain @click="recommendationDrawerVisible = false">取消</el-button>
           <el-button type="primary" :loading="Boolean(activeRecommendationId)" @click="handleSaveRecommendation">保存</el-button>
         </div>
-      </div>
+      </template>
     </el-drawer>
   </div>
 </template>
@@ -300,19 +304,28 @@ onMounted(() => {
 </script>
 
 <style scoped>
-.page { display: grid; gap: 18px; }
-.toolbar, .table-toolbar, .drawer-form { border: 1px solid var(--dd-line); border-radius: 16px; background: #fff; }
-.toolbar { display: flex; align-items: end; justify-content: space-between; gap: 16px; padding: 18px; }
+.page { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.toolbar, .table-toolbar, .drawer-form { border: 1px solid var(--dd-line); border-radius: var(--dd-radius); background: var(--dd-card); }
+.toolbar { padding: 20px; }
 .toolbar h2, .toolbar p, .eyebrow { margin: 0; }
-.eyebrow, .muted, .field span, .switch-row span { color: rgba(22, 33, 47, 0.58); }
-.table-toolbar { display: grid; gap: 10px; margin-bottom: 12px; padding: 12px; }
-.table-toolbar--topics { grid-template-columns: 160px minmax(220px, 1fr) auto auto; }
-.table-toolbar--recommendations { grid-template-columns: 150px 180px minmax(220px, 1fr) auto auto; }
-.muted { display: block; margin-top: 4px; font-size: 12px; }
+.toolbar h2 { font-size: var(--dd-pc-title); line-height: var(--dd-leading-title); }
+.toolbar .eyebrow { margin-bottom: 6px; color: var(--dd-link); font-size: var(--dd-pc-support); }
+.toolbar h2 + p { margin-top: 8px; }
+.toolbar p, .muted, .field span, .switch-row span { color: var(--dd-text-secondary); }
+.page :deep(.el-tabs__header) { --el-color-primary: var(--dd-link); }
+.page :deep(.el-table) { min-width: 0; border-radius: var(--dd-radius); }
+.table-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 12px; padding: 12px; }
+.table-toolbar .el-select { width: 150px; max-width: 100%; }
+.table-toolbar .el-input { flex: 1 1 220px; min-width: 0; }
+.table-toolbar .el-button + .el-button { margin-left: 0; }
+.muted { display: block; margin-top: 4px; font-size: var(--dd-pc-support); }
 .pager { margin-top: 14px; justify-content: flex-end; }
+.drawer-form { padding: 16px; }
 .drawer-form, .field { display: grid; gap: 12px; }
 .grid-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-.switch-row, .drawer-actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.drawer-actions { justify-content: flex-end; }
-@media (max-width: 960px) { .toolbar, .table-toolbar--topics, .table-toolbar--recommendations, .grid-two { display: grid; grid-template-columns: 1fr; } }
+.switch-row, .drawer-actions { display: flex; align-items: center; gap: 10px; }
+.switch-row { justify-content: space-between; }
+.drawer-actions { justify-content: flex-end; flex-wrap: wrap; }
+.drawer-actions :deep(.el-button + .el-button) { margin-left: 0; }
+@media (max-width: 480px) { .grid-two { grid-template-columns: minmax(0, 1fr); } }
 </style>

@@ -1,24 +1,148 @@
 <template>
-  <view class="page"><view class="title">合作服务预约</view><view class="form quote-panel"><view class="field">提交合作方报价（平台审核通过后方可用于新订单）</view><picker :range="serviceOptions" range-key="name" @change="quoteServiceIndex = Number($event.detail.value)"><view class="field">服务项目：{{ serviceOptions[quoteServiceIndex]?.name || '请选择' }}</view></picker><input v-model="quotePriceYuan" class="input" type="digit" placeholder="报价（元）" /><button size="mini" :loading="quoteSubmitting" @click="submitQuote">提交报价审核</button></view><view class="form">
-    <picker :range="stores" range-key="name" @change="storeIndex = Number($event.detail.value)"><view class="field">门店：{{ stores[storeIndex]?.name || '请选择' }}</view></picker>
-    <picker :range="approvedQuotes" range-key="quoteLabel" @change="quoteIndex = Number($event.detail.value)"><view class="field">平台已审核报价：{{ approvedQuotes[quoteIndex]?.quoteLabel || '请选择' }}</view></picker>
-    <input v-model="form.vehicleName" class="input" placeholder="车辆名称" /><input v-model="form.licensePlate" class="input" placeholder="车牌号" /><input v-model="form.vehicleType" class="input" placeholder="车型编码" />
-    <input v-model="form.contactName" class="input" placeholder="联系人" /><input v-model="form.contactPhone" class="input" type="number" placeholder="联系电话" />
-    <view class="field">服务项目</view><checkbox-group @change="selectedServices = $event.detail.value"><label v-for="option in serviceOptions" :key="option.serviceCode" class="check"><checkbox :value="option.serviceCode" :checked="selectedServices.includes(option.serviceCode)" />{{ option.name }}</label></checkbox-group>
-    <picker mode="date" :value="date" @change="date = $event.detail.value"><view class="field">预计开始：{{ date || '请选择日期' }}</view></picker>
-    <button type="primary" :loading="submitting" @click="submit">提交预约</button>
-  </view><view class="section-title">我的服务单</view><view v-for="item in items" :key="item.id" class="item"><view class="item-title">{{ item.serviceNo }} · {{ item.vehicleName }}</view><view class="muted">{{ item.licensePlate }} · {{ serviceName(item.serviceCode) }} · {{ item.status }}</view><view class="muted">统一工单：{{ item.workOrderNo || '待生成' }} · {{ workOrderStatus(item.workOrderStatus) }}</view><view v-if="item.acceptanceSnapshot" class="muted">已完成验收</view><view class="muted">{{ item.expectedStartAt }}</view></view><u-empty v-if="!loading && !items.length" mode="list" text="暂无服务单" /></view>
+  <view class="page">
+    <view class="notice">请在电脑端或移动管理端发起合作商服务申请。</view>
+    <view v-if="error" class="error">{{ error }}</view>
+    <view v-if="allowed && enabled">
+      <view v-if="detail" class="card">
+        <view class="title">合作商服务详情</view>
+        <view>合作商订单号 {{ detail.externalOrderNo }}</view>
+        <view>服务单号 {{ detail.serviceNo }}</view>
+        <view>{{ detail.vehicleName }} · {{ detail.licensePlate }}</view>
+        <view>{{ time(detail.expectedStartAt) }} 至 {{ time(detail.expectedEndAt) }}</view>
+        <view>{{ serviceNames(detail) }} · {{ state(detail) }}</view>
+        <view v-if="detail.services.includes('handover') && detail.frozenRates">冻结取还单价 {{ yuan(detail.frozenRates.handoverPairCents) }}／组</view>
+        <view v-if="detail.services.includes('parking') && detail.frozenRates">冻结停车单价 {{ yuan(detail.frozenRates.parkingDayCents) }}／天</view>
+        <view v-if="detail.handoverAmountCents !== null">取还费 {{ yuan(detail.handoverAmountCents) }}</view>
+        <view v-if="detail.parking?.amountCents != null">停车费 {{ yuan(detail.parking.amountCents) }}</view>
+        <view>如需修改，请联系平台处理服务单。</view>
+        <button @tap="detail = undefined">返回结算摘要</button>
+      </view>
+      <template v-else>
+        <view class="title">合作商服务结算摘要</view>
+        <view v-if="!loading && !items.length" class="card">暂无合作商服务记录</view>
+        <view v-for="item in items" :key="item.id" class="card">
+          <view>{{ item.externalOrderNo }} · {{ state(item) }}</view>
+          <view>{{ item.vehicleName }} · {{ item.licensePlate }}</view>
+          <view>{{ time(item.expectedStartAt) }} 至 {{ time(item.expectedEndAt) }}</view>
+          <view>{{ serviceNames(item) }}</view>
+          <view v-if="item.handoverAmountCents === null && item.services.includes('handover') && item.frozenRates">冻结取还单价 {{ yuan(item.frozenRates.handoverPairCents) }}／组</view>
+          <view v-if="item.handoverAmountCents !== null">取还费 {{ yuan(item.handoverAmountCents) }}</view>
+          <view v-if="item.parking?.amountCents == null && item.services.includes('parking') && item.frozenRates">冻结停车单价 {{ yuan(item.frozenRates.parkingDayCents) }}／天</view>
+          <view v-if="item.parking?.amountCents != null">停车费 {{ yuan(item.parking.amountCents) }}</view>
+          <button size="mini" @tap="detail = item">查看详情</button>
+        </view>
+        <button v-if="page * pageSize < total" :disabled="loading" @tap="load(page + 1)">加载更多</button>
+        <view v-if="commissionEnabled && rental.length" class="card">
+          <view class="title">平台租赁结算</view>
+          <view v-for="row in rental" :key="row.id">
+            {{ row.orderNo }} · {{ rentalRole(row.partyRole) }} · {{ yuan(row.amountCents - row.adjustmentCents) }} · {{ row.posted ? (row.settledAt ? '已打款' : '已入账') : '待入账' }}
+          </view>
+        </view>
+      </template>
+    </view>
+  </view>
 </template>
+
 <script setup lang="ts">
-import { ref, computed } from 'vue'; import { onLoad, onShow } from '@dcloudio/uni-app'; import { cooperationApi, type CooperationServiceOrder, type CooperationServiceOptions } from '@/api/cooperation'; import { buildRedirectUrl, isLoggedIn, requireLogin } from '@/utils/auth'; import { createCooperationSubmission } from '@/utils/cooperation-request'
-const items=ref<CooperationServiceOrder[]>([]), stores=ref<CooperationServiceOptions['stores']>([]), quotes=ref<CooperationServiceOptions['quotes']>([]), serviceOptions=ref<NonNullable<CooperationServiceOptions['serviceCatalog']>>([]), storeIndex=ref(0), quoteIndex=ref(0), quoteServiceIndex=ref(0), quotePriceYuan=ref(''), quoteSubmitting=ref(false), selectedServices=ref<string[]>([]), date=ref(''), loading=ref(false), submitting=ref(false); const form=ref({vehicleName:'',licensePlate:'',vehicleType:'motorhome_c',contactName:'',contactPhone:''})
-const approvedQuotes=computed(()=>quotes.value.filter(quote=>quote.status==='approved').map(quote=>({...quote,quoteLabel:`${quote.serviceCatalogItem.name} · ${(quote.priceCents/100).toFixed(2)}元/${({per_service:'次',per_day:'天',per_hour:'小时',per_item:'件',fixed:'固定价'} as Record<string,string>)[quote.pricingUnit] || quote.pricingUnit}`})))
-const load=async()=>{loading.value=true;try{const r=await cooperationApi.getMyServices();items.value=r.data.items;stores.value=r.data.options.stores;quotes.value=r.data.options.quotes || [];serviceOptions.value=r.data.options.serviceCatalog || [];if (!selectedServices.value.length && serviceOptions.value.length) selectedServices.value=[serviceOptions.value[0].serviceCode]}finally{loading.value=false}}
-const prepareSubmission=createCooperationSubmission()
-const serviceName=(code?:string|null)=>serviceOptions.value.find(item=>item.serviceCode===code)?.name || code || '服务项目'
-const submitQuote=async()=>{const service=serviceOptions.value[quoteServiceIndex.value];const price=Number(quotePriceYuan.value);if(!service||!Number.isFinite(price)||price<0)return uni.showToast({title:'请选择服务并填写有效报价',icon:'none'});quoteSubmitting.value=true;try{await cooperationApi.submitServiceQuote({serviceCode:service.serviceCode,storeScopeMode:'all_stores',storeIds:[],priceCents:Math.round(price*100),pricingUnit:'per_service'});quotePriceYuan.value='';uni.showToast({title:'报价已提交平台审核',icon:'success'});await load()}catch{uni.showToast({title:'报价提交失败，请稍后重试',icon:'none'})}finally{quoteSubmitting.value=false}}
-const workOrderStatus=(status?:string|null)=>({pending_source:'待生成执行',published:'待接单',accepted:'已接单',pending_acceptance:'待验收',returned_for_rework:'整改中',completed:'已完成',cancelled:'已取消'} as Record<string,string>)[status || ''] || '待同步'
-const submit=async()=>{const quote=approvedQuotes.value[quoteIndex.value];if(!stores.value[storeIndex.value]||!quote||!date.value||selectedServices.value.length===0||Object.values(form.value).some(v=>!v.trim()))return uni.showToast({title:'请选择平台已审核报价并完整填写预约信息',icon:'none'});submitting.value=true;try{const payload={storeId:stores.value[storeIndex.value].id,quoteId:quote.id,...form.value,services:[...selectedServices.value].sort(),expectedStartAt:`${date.value}T09:00:00+08:00`,expectedEndAt:null,remark:''};await cooperationApi.createMyService(prepareSubmission(payload));uni.showToast({title:'提交成功',icon:'success'});await load()}catch{uni.showToast({title:'提交失败，请稍后重试',icon:'none'})}finally{submitting.value=false}}
-onLoad((o:any)=>{if(!isLoggedIn())requireLogin(buildRedirectUrl('/pages/profile-sub/cooperation-services',o||{}))});onShow(()=>{if(isLoggedIn())load()})
+import { ref } from 'vue'
+import { onShow } from '@dcloudio/uni-app'
+import { partnerHandoverApi, type PartnerHandover } from '@/api/cooperation'
+import { getCurrentUser, isLoggedIn, requireLogin } from '@/utils/auth'
+
+const enabled = import.meta.env.VITE_COOPERATION_MANAGEMENT_ENABLED === 'true' && import.meta.env.VITE_UNIFIED_ACCEPTANCE_ENABLED === 'true'
+const commissionEnabled = import.meta.env.VITE_COMMISSION_MANAGEMENT_ENABLED === 'true'
+const allowed = ref(false)
+const detail = ref<PartnerHandover>()
+const loading = ref(false)
+const error = ref('')
+const items = ref<PartnerHandover[]>([])
+type List = Awaited<ReturnType<typeof partnerHandoverApi.list>>['data']
+const rental = ref<List['rental']>([])
+const page = ref(1)
+const pageSize = ref(20)
+const total = ref(0)
+let accountId: string | null = null
+
+function currentAccountId() {
+  return isLoggedIn() ? getCurrentUser()?.id ?? null : null
+}
+
+function serviceNames(item: PartnerHandover) {
+  return item.services.map(service => service === 'parking' ? '停车' : '取还').join('、')
+}
+
+function state(item: PartnerHandover) {
+  const statuses: Record<string, string> = {
+    pending: '待执行',
+    confirmed: '待执行',
+    in_progress: '执行中',
+    pending_intake: '执行中',
+    pending_partner_handover: '待交接给合作商',
+    completed: '已完成',
+    rejected: '已驳回',
+    withdrawn: '已撤回'
+  }
+  return statuses[item.status] ?? '待核对'
+}
+
+function rentalRole(role: string) {
+  const labels: Record<string, string> = { vehicle_source: '合作商分润', vehicle_source_floor: '按天底价', distributor: '渠道分润', store: '履约分润', operator: '经营分润' }
+  return labels[role] ?? '平台租赁分润'
+}
+
+function time(value: string | null) {
+  return value ? new Date(Date.parse(value) + 8 * 3600000).toISOString().slice(0, 16).replace('T', ' ') : '待核对'
+}
+
+function yuan(cents: number) {
+  return (cents / 100).toFixed(2) + ' 元'
+}
+
+async function load(nextPage: number) {
+  const actor = accountId
+  if (!enabled || !actor || loading.value) return
+  loading.value = true
+  error.value = ''
+  try {
+    const { data } = await partnerHandoverApi.list(nextPage)
+    if (actor !== currentAccountId()) return
+    rental.value = commissionEnabled ? data.rental : []
+    items.value = nextPage === 1 ? data.items : [...items.value, ...data.items]
+    page.value = data.page
+    pageSize.value = data.pageSize
+    total.value = data.total
+    allowed.value = true
+  } catch (cause) {
+    if (actor !== currentAccountId()) return
+    error.value = cause instanceof Error ? cause.message : '读取结算摘要失败，请重试'
+    if (nextPage === 1) allowed.value = false
+  } finally {
+    if (actor === accountId) loading.value = false
+  }
+}
+
+onShow(() => {
+  if (!enabled) return
+  const actor = currentAccountId()
+  if (actor !== accountId) {
+    accountId = actor
+    allowed.value = false
+    detail.value = undefined
+    error.value = ''
+    loading.value = false
+    items.value = []
+    rental.value = []
+    total.value = 0
+  }
+  if (!actor) { requireLogin('/pages/profile-sub/cooperation-services'); return }
+  void load(1)
+})
 </script>
-<style lang="scss" scoped>.page{min-height:100vh;padding:28rpx;background:$uni-bg-color}.title,.section-title{font-size:34rpx;font-weight:700;margin:12rpx 0 20rpx}.form,.item{background:$uni-bg-color-card;border-radius:12rpx;padding:24rpx;margin-bottom:20rpx}.field,.input{min-height:84rpx;line-height:84rpx;border-bottom:1rpx solid #eee;color:$uni-text-color}.input{box-sizing:border-box;padding:0 8rpx}.check{display:inline-flex;align-items:center;margin:14rpx 22rpx 10rpx 0}button{margin-top:24rpx}.item-title{font-weight:700;margin-bottom:12rpx}.muted{color:#888;font-size:26rpx;line-height:1.8}</style>
+
+<style scoped>
+.page { min-height: 100vh; padding: 28rpx; background: var(--dd-bg); color: var(--dd-ink); }
+.title { font-size: 34rpx; font-weight: 700; margin-bottom: 20rpx; color: var(--dd-nav); }
+.notice, .card { background: var(--dd-surface); border-radius: 16rpx; padding: 24rpx; margin-bottom: 24rpx; line-height: 1.7; }
+button { margin: 18rpx 0; color: var(--dd-nav); background: var(--dd-surface); border: 1px solid var(--dd-nav); border-radius: var(--dd-radius); }
+.error { color: var(--dd-danger); margin-bottom: 18rpx; }
+</style>

@@ -1,9 +1,11 @@
-export const settlementTabs = [
-  { key: 'receivables', label: '合作应收', actionCode: 'cooperation.finance.view' },
-  { key: 'commission', label: '分润管理', actionCode: 'commission.manage' }
-]
-
-export function authorizedSettlementTabs(permissions: ReadonlySet<string>, cooperationEnabled: boolean, commissionEnabled: boolean) {
-  return settlementTabs.filter(tab => permissions.has(tab.actionCode) &&
-    cooperationEnabled && (tab.key !== 'commission' || commissionEnabled))
+export function settlementDestination(
+  permissions: ReadonlySet<string>,
+  enabled: boolean,
+  tab: unknown,
+  panel: unknown,
+) {
+  if (!enabled || !permissions.has('commission.manage')) return undefined
+  return tab === 'commission' && panel !== 'statements'
+    ? '/finance/rental-settlements/plans'
+    : '/finance/rental-settlements/reconciliation'
 }

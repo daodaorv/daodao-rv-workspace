@@ -44,7 +44,7 @@
         提现
       </button>
       <view v-else class="withdraw-tip">
-        <u-icon name="info-circle" size="14" color="#FF9800"></u-icon>
+        <u-icon name="info-circle" size="14" color="var(--dd-warning)"></u-icon>
         <text>满100元可提现</text>
       </view>
     </view>
@@ -104,7 +104,7 @@
             @click="selectFilter(option.value)"
           >
             <text class="option-text">{{ option.label }}</text>
-            <u-icon v-if="currentFilter === option.value" name="checkbox-mark" size="18" color="#2979FF"></u-icon>
+            <u-icon v-if="currentFilter === option.value" name="checkbox-mark" size="18" color="var(--dd-teal-700)"></u-icon>
           </view>
         </view>
       </view>
@@ -320,13 +320,13 @@ const handleWithdraw = async () => {
 <style scoped lang="scss">
 .income-detail-page {
   min-height: 100vh;
-  background-color: #F8F9FC;
+  background-color: var(--dd-bg);
   padding-bottom: 40rpx;
 }
 
 .error-card {
-  background: #FFF7E8;
-  border: 1rpx solid #FFD8A8;
+  background: var(--dd-warning-soft);
+  border: 1rpx solid var(--dd-line);
   padding: 24rpx;
   margin: 24rpx;
   border-radius: 16rpx;
@@ -334,7 +334,7 @@ const handleWithdraw = async () => {
 
 .error-text {
   display: block;
-  color: #D46B08;
+  color: var(--dd-warning);
   font-size: 26rpx;
   line-height: 1.5;
   margin-bottom: 16rpx;
@@ -343,16 +343,16 @@ const handleWithdraw = async () => {
 .retry-btn {
   height: 64rpx;
   line-height: 64rpx;
-  background: #FFFFFF;
-  border: 1rpx solid #FF9800;
-  color: #D46B08;
+  background: var(--dd-surface);
+  border: 1rpx solid var(--dd-nav);
+  color: var(--dd-nav);
   border-radius: 32rpx;
   font-size: 26rpx;
 }
 
 // 项目信息
 .project-section {
-  background: #FFFFFF;
+  background: var(--dd-surface);
   padding: 24rpx;
   margin-bottom: 20rpx;
   display: flex;
@@ -362,7 +362,7 @@ const handleWithdraw = async () => {
     width: 160rpx;
     height: 120rpx;
     border-radius: 12rpx;
-    background: #F0F0F0;
+    background: var(--dd-line-soft);
   }
 
   .project-info {
@@ -374,7 +374,7 @@ const handleWithdraw = async () => {
     .project-title {
       font-size: 28rpx;
       font-weight: 600;
-      color: #1D2129;
+      color: var(--dd-ink);
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
@@ -383,7 +383,7 @@ const handleWithdraw = async () => {
     .project-meta {
       .meta-text {
         font-size: 24rpx;
-        color: #86909C;
+        color: var(--dd-text-muted);
       }
     }
 
@@ -396,8 +396,8 @@ const handleWithdraw = async () => {
         font-weight: 600;
 
         &.status-hosting {
-          background: rgba(33, 150, 243, 0.1);
-          color: #2196F3;
+          background: var(--dd-teal-100);
+          color: var(--dd-teal-700);
         }
       }
     }
@@ -410,12 +410,12 @@ const handleWithdraw = async () => {
   margin-bottom: 20rpx;
 
   .stats-card {
-    background: linear-gradient(135deg, #2979FF 0%, #00B578 100%);
+    background: var(--dd-nav);
     border-radius: 16rpx;
     padding: 32rpx 24rpx;
     display: flex;
     align-items: center;
-    box-shadow: 0 8rpx 24rpx rgba(156, 39, 176, 0.3);
+    box-shadow: var(--dd-shadow-card);
     margin-bottom: 24rpx;
 
     .stat-item {
@@ -425,7 +425,7 @@ const handleWithdraw = async () => {
       .stat-value {
         font-size: 32rpx;
         font-weight: 700;
-        color: #FFFFFF;
+        color: var(--dd-surface);
         display: block;
         margin-bottom: 8rpx;
 
@@ -450,13 +450,13 @@ const handleWithdraw = async () => {
   .withdraw-btn {
     width: 100%;
     height: 88rpx;
-    background: linear-gradient(135deg, #00B578 0%, #00D68F 100%);
-    color: #FFFFFF;
-    border-radius: 44rpx;
+    background: var(--dd-action-primary);
+    color: var(--dd-surface);
+    border-radius: var(--dd-radius);
     font-size: 30rpx;
     font-weight: 600;
     border: none;
-    box-shadow: 0 4rpx 12rpx rgba(0, 181, 120, 0.3);
+    box-shadow: var(--dd-shadow-card);
 
     &::after {
       border: none;
@@ -469,19 +469,19 @@ const handleWithdraw = async () => {
     justify-content: center;
     gap: 8rpx;
     padding: 20rpx;
-    background: rgba(255, 152, 0, 0.1);
+    background: var(--dd-warning-soft);
     border-radius: 12rpx;
 
     text {
       font-size: 24rpx;
-      color: #FF9800;
+      color: var(--dd-warning);
     }
   }
 }
 
 // 收益明细
 .income-list-section {
-  background: #FFFFFF;
+  background: var(--dd-surface);
   padding: 32rpx;
 
   .section-header {
@@ -493,7 +493,7 @@ const handleWithdraw = async () => {
     .section-title {
       font-size: 28rpx;
       font-weight: 600;
-      color: #1D2129;
+      color: var(--dd-ink);
     }
 
     .filter-btn {
@@ -501,12 +501,12 @@ const handleWithdraw = async () => {
       align-items: center;
       gap: 8rpx;
       padding: 8rpx 16rpx;
-      background: #F8F9FC;
+      background: var(--dd-bg);
       border-radius: 32rpx;
 
       .filter-text {
         font-size: 24rpx;
-        color: #4E5969;
+        color: var(--dd-text-secondary);
       }
     }
   }
@@ -521,7 +521,7 @@ const handleWithdraw = async () => {
       justify-content: space-between;
       align-items: center;
       padding: 24rpx 0;
-      border-bottom: 1rpx solid #F2F3F5;
+      border-bottom: 1rpx solid var(--dd-line-soft);
 
       &:last-child {
         border-bottom: none;
@@ -535,13 +535,13 @@ const handleWithdraw = async () => {
 
         .income-title {
           font-size: 28rpx;
-          color: #1D2129;
+          color: var(--dd-ink);
           font-weight: 500;
         }
 
         .income-time {
           font-size: 22rpx;
-          color: #86909C;
+          color: var(--dd-text-muted);
         }
       }
 
@@ -552,11 +552,11 @@ const handleWithdraw = async () => {
         }
 
         &.income-type .amount-text {
-          color: #00B578;
+          color: var(--dd-success);
         }
 
         &.withdraw-type .amount-text {
-          color: #86909C;
+          color: var(--dd-text-muted);
         }
       }
     }
@@ -573,7 +573,7 @@ const handleWithdraw = async () => {
 
   .loading-text {
     font-size: 24rpx;
-    color: #86909C;
+    color: var(--dd-text-muted);
   }
 }
 
@@ -592,13 +592,13 @@ const handleWithdraw = async () => {
 
   .empty-text {
     font-size: 28rpx;
-    color: #86909C;
+    color: var(--dd-text-muted);
   }
 }
 
 // 弹窗
 .popup-content {
-  background: #FFFFFF;
+  background: var(--dd-surface);
   border-radius: 20rpx 20rpx 0 0;
   padding: 32rpx;
 
@@ -611,7 +611,7 @@ const handleWithdraw = async () => {
     .popup-title {
       font-size: 32rpx;
       font-weight: 700;
-      color: #1D2129;
+      color: var(--dd-ink);
     }
   }
 
@@ -625,7 +625,7 @@ const handleWithdraw = async () => {
       justify-content: space-between;
       align-items: center;
       padding: 24rpx 0;
-      border-bottom: 1rpx solid #F2F3F5;
+      border-bottom: 1rpx solid var(--dd-line-soft);
 
       &:last-child {
         border-bottom: none;
@@ -633,11 +633,11 @@ const handleWithdraw = async () => {
 
       .option-text {
         font-size: 28rpx;
-        color: #1D2129;
+        color: var(--dd-ink);
       }
 
       &.active .option-text {
-        color: #2979FF;
+        color: var(--dd-teal-700);
         font-weight: 600;
       }
     }

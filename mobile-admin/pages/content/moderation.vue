@@ -1,47 +1,63 @@
 <template>
-  <view class="screen">
+  <view class="screen direction-b-screen operation-screen">
     <view v-if="identityError || error" class="error">{{ error || identityError }}</view>
     <view v-if="identity && !tabs.length">当前账号没有内容审核权限</view>
+    <view v-if="selected" class="mode-tabs">
+      <button
+        v-for="(tab, position) in tabs"
+        :key="tab.key"
+        class="action"
+        :class="{ 'mode-selected': selected === tab }"
+        :aria-pressed="selected === tab"
+        :disabled="busy"
+        @tap="index = position"
+      >{{ tab.label }}</button>
+    </view>
     <view v-if="selected" class="card">
-      <picker :disabled="busy" :range="tabs" range-key="label" :value="index" @change="switchTab"
-        ><view>{{ selected.label }} ▾</view></picker
-      >
       <input v-model.trim="keyword" placeholder="搜索关键词" />
       <picker
         :range="statuses"
         range-key="label"
         :value="status"
         @change="status = Number($event.detail.value)"
-        ><view>状态：{{ statuses[status]?.label }}</view></picker
-      >
-      <picker :range="types" range-key="label" :value="type" @change="type = Number($event.detail.value)"
-        ><view>类型：{{ types[type]?.label }}</view></picker
-      >
-      <button size="mini" :disabled="busy" @tap="load(1)">查询</button>
+      ><view>状态：{{ statuses[status]?.label }}</view></picker>
+      <picker :range="types" range-key="label" :value="type" @change="type = Number($event.detail.value)">
+        <view>类型：{{ types[type]?.label }}</view>
+      </picker>
+      <button class="action action-primary" :disabled="busy" @tap="load(1)">查询</button>
     </view>
-    <view v-if="busy">正在处理</view><view v-else-if="selected && !error && !rows.length">暂无记录</view>
+    <view v-if="busy">正在处理</view>
+    <view v-else-if="selected && !error && !rows.length">暂无记录</view>
     <view v-for="row in rows" :key="row.id" class="card">
-      <view
-        >{{ row.title || row.targetName || row.post?.title || row.target?.post?.title || selected.label }} ·
-        {{ labels[row.status] }}</view
-      >
-      <view>{{ row.author?.nickname || row.account?.nickname || row.reporter?.nickname }}</view>
-      <view v-if="row.rating">{{ row.rating }} 星</view
-      ><view>{{ row.content || row.description || row.target?.comment?.content }}</view
-      ><view v-if="row.reason">举报原因：{{ row.reason }}</view>
-      <view v-if="row.richContent"
-        ><view v-for="(node, n) in row.richContent.nodes" :key="n"
-          ><text v-if="node.type === 'text'">{{ node.text }}</text
-          ><image v-else-if="node.type === 'image'" :src="asset(row, node.assetId)" mode="widthFix" /><video
-            v-else-if="node.type === 'video'"
-            :src="asset(row, node.assetId)" /><rich-text v-else :nodes="node.html" /></view
-      ></view>
+      <view class="section-title">
+        {{ row.title || row.targetName || row.post?.title || row.target?.post?.title || selected.label }} ·
+        {{ labels[row.status] }}
+      </view>
+      <view class="support">{{ row.author?.nickname || row.account?.nickname || row.reporter?.nickname }}</view>
+      <view v-if="row.rating">{{ row.rating }} 星</view>
+      <view>{{ row.content || row.description || row.target?.comment?.content }}</view>
+      <view v-if="row.reason">举报原因：{{ row.reason }}</view>
+      <view v-if="row.richContent">
+        <view v-for="(node, n) in row.richContent.nodes" :key="n">
+          <text v-if="node.type === 'text'">{{ node.text }}</text>
+          <image v-else-if="node.type === 'image'" :src="asset(row, node.assetId)" mode="widthFix" />
+          <video v-else-if="node.type === 'video'" :src="asset(row, node.assetId)" />
+          <rich-text v-else :nodes="node.html" />
+        </view>
+      </view>
       <image v-for="url in row.images || []" :key="url" :src="url" mode="widthFix" />
-      <button v-for="code in actions(row)" :key="code" :disabled="busy" size="mini" @tap="review(row, code)">
-        {{ labels[code] }}
-      </button>
+      <view class="operation-actions">
+        <button
+          v-for="code in actions(row)"
+          :key="code"
+          class="action"
+          :class="reviewActionClass(code)"
+          :disabled="busy"
+          @tap="review(row, code)"
+        >{{ labels[code] }}</button>
+      </view>
     </view>
-    <button v-if="page < pages" :disabled="busy" size="mini" @tap="load(page + 1)">更多记录</button>
+    <button v-if="page < pages" class="action" :disabled="busy" @tap="load(page + 1)">更多记录</button>
   </view>
 </template>
 <script setup>
@@ -136,9 +152,6 @@ let revision = 0,
 function asset(row, id) {
   return row.richContent.assets.find((x) => x.assetId === id)?.url || ''
 }
-function switchTab(e) {
-  index.value = Number(e.detail.value)
-}
 watch(selected, (tab) => {
   revision++
   rows.value = []
@@ -198,6 +211,13 @@ function actions(row) {
       return []
   }
 }
+function reviewActionClass(code) {
+  if (selected.value?.key === 'comments' || ['approve', 'publish', 'resolve'].includes(code)) {
+    return 'action-primary'
+  }
+  if (['reject', 'hide', 'hide_comment', 'take_down_post'].includes(code)) return 'action-danger'
+  return ''
+}
 async function review(row, code) {
   if (busy.value) return
   const tab = selected.value,
@@ -240,3 +260,21 @@ async function review(row, code) {
   }
 }
 </script>
+
+<style scoped src="../../styles/operations-direction-b.css"></style>
+<style scoped src="../../styles/tour-mode-tabs.css"></style>
+<style scoped>
+.operation-screen .mode-tabs .action {
+  min-width: 0;
+  padding: 12rpx 4rpx;
+  font-size: var(--dd-mobile-support);
+}
+.operation-screen .action-danger:not([disabled]) {
+  color: var(--dd-danger);
+  border-color: var(--dd-danger);
+}
+.card image,
+.card video {
+  max-width: 100%;
+}
+</style>

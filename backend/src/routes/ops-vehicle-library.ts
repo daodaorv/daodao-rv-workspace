@@ -4,6 +4,8 @@ import { z } from 'zod'
 import { success } from '../lib/response.js'
 import { getVehicleTypeLabel, normalizeVehicleType } from '../lib/vehicle-types.js'
 import { buildVehicleWhere, listVehiclesQuerySchema } from '../services/vehicle-library-query.js'
+import { completeCooperationVehicleIntake, cooperationIntakeFields, getCooperationIntakeStore } from '../services/cooperation-vehicle-intake.js'
+import { requireCooperationExecution } from '../services/cooperation-service-booking.js'
 import { vehicleStaffScope } from '../services/vehicle-staff-scope.js'
 import { requiredVehicleSourceRoles } from '../services/vehicle-source-rules.js'
 import { buildVehicleInventoryCalendarPayload, createVehicleFromProfile, createVehicleSchema, createVehicleTransferSchema, inventoryCalendarQuerySchema, updateVehicleStatusSchema } from './admin-vehicles.js'
@@ -55,13 +57,37 @@ export async function registerOpsVehicleLibraryRoutes(app: FastifyInstance) {
     })
     return success({ stores: stores.map(storeSummary) })
   })
+  app.get('/v1/vehicles/cooperation-intakes/:id', { preHandler: app.authenticate }, async request => {
+    requireCooperationExecution()
+    const scope = await vehicleStaffScope(app, request)
+    const { id } = z.object({ id: z.string().trim().min(1).max(100) }).parse(request.params)
+    const storeId = await getCooperationIntakeStore(app.prisma, request.user.sub)
+    const service = await app.prisma.cooperationServiceOrder.findFirst({
+      where: { id, storeId, store: { cityId: scope.cityId ?? undefined }, status: 'pending_intake', vehicleId: null },
+      select: { id: true, serviceNo: true, storeId: true, licensePlate: true, version: true, status: true }
+    })
+    if (!service) throw createHttpError(404, '本店待入库服务单不存在')
+    return success({ ...service, disposition: 'intake_to_store' })
+  })
   app.post('/v1/vehicles', { preHandler: app.authenticate }, async request => {
     const scope = await vehicleStaffScope(app, request)
-    const body = createVehicleSchema.parse(request.body)
+    const { cooperationServiceId, cooperationServiceVersion, ...vehicleInput } = cooperationIntakeFields.parse(request.body)
+    const body = createVehicleSchema.parse(vehicleInput)
+    if (cooperationServiceId) {
+      requireCooperationExecution()
+      const intakeStoreId = await getCooperationIntakeStore(app.prisma, request.user.sub)
+      if (intakeStoreId !== body.storeId) throw createHttpError(403, '仅执行门店员工可为本申请入库')
+      if (body.cooperationTerms !== undefined) throw createHttpError(400, '请在车辆档案中按权限维护合作方式')
+      body.licensePlate = body.licensePlate.toUpperCase()
+      body.intakeAt = new Date().toISOString()
+    }
     if (scope.storeId && scope.storeId !== body.storeId) throw createHttpError(403, '只能向所属门店登记车辆')
     const store = await app.prisma.store.findFirst({ where: { id: body.storeId, cityId: scope.cityId ?? undefined }, select: { id: true } })
     if (!store) throw createHttpError(404, '未找到可办理入库的门店')
-    const vehicle = await createVehicleFromProfile(app, request.user.sub, body)
+    const actorId = request.user.sub
+    const vehicle = await createVehicleFromProfile(app, actorId, body, cooperationServiceId && cooperationServiceVersion
+      ? (tx, created) => completeCooperationVehicleIntake(tx, { id: cooperationServiceId, version: cooperationServiceVersion, actorId, vehicle: created })
+      : undefined)
     return success({ id: vehicle.id, storeId: vehicle.storeId, status: vehicle.status })
   })
   app.get('/v1/vehicles/intake-source-owners', { preHandler: app.authenticate }, async request => {

@@ -20,7 +20,7 @@
           <el-option label="活动" value="ACTIVITY" />
           <el-option label="问答" value="QA" />
         </el-select>
-        <el-button type="primary" @click="loadPosts">刷新</el-button>
+        <el-button type="primary" plain @click="loadPosts">刷新</el-button>
       </div>
     </section>
 
@@ -77,7 +77,7 @@
       />
     </div>
 
-    <el-drawer v-model="detailVisible" size="680px" title="社区帖子审核">
+    <el-drawer v-model="detailVisible" size="min(680px, 100vw)" title="社区帖子审核">
       <div v-if="selectedPost" class="drawer-body">
         <section class="post-detail">
           <div>
@@ -101,23 +101,6 @@
           <el-form-item label="审核备注">
             <el-input v-model="reviewRemark" type="textarea" :rows="3" />
           </el-form-item>
-          <div class="drawer-actions">
-            <el-button @click="detailVisible = false">关闭</el-button>
-            <el-button
-              type="danger"
-              :loading="activePostId === selectedPost.id"
-              @click="reviewPost('reject')"
-            >
-              驳回
-            </el-button>
-            <el-button
-              type="primary"
-              :loading="activePostId === selectedPost.id"
-              @click="reviewPost('approve')"
-            >
-              通过
-            </el-button>
-          </div>
         </el-form>
 
         <section class="comments">
@@ -136,6 +119,27 @@
           </el-table>
         </section>
       </div>
+      <template #footer>
+        <div v-if="selectedPost" class="drawer-actions">
+          <el-button type="primary" plain @click="detailVisible = false">关闭</el-button>
+          <el-button
+            class="reject-action"
+            type="danger"
+            plain
+            :loading="activePostId === selectedPost.id"
+            @click="reviewPost('reject')"
+          >
+            驳回
+          </el-button>
+          <el-button
+            type="primary"
+            :loading="activePostId === selectedPost.id"
+            @click="reviewPost('approve')"
+          >
+            通过
+          </el-button>
+        </div>
+      </template>
     </el-drawer>
   </div>
 </template>
@@ -295,30 +299,42 @@ onMounted(loadPosts)
 
 <style scoped>
 .page,
-.toolbar,
 .drawer-body,
 .post-detail,
-.review-form,
 .comments {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
 }
 
 .toolbar {
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: end;
+  padding: 20px;
+  border: 1px solid var(--dd-line);
+  border-radius: var(--dd-radius);
+  background: var(--dd-card);
 }
 
 .toolbar__actions {
-  display: grid;
-  grid-template-columns: 240px 140px 140px auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 10px;
+}
+
+.toolbar__actions .el-input {
+  width: 240px;
+  max-width: 100%;
+}
+
+.toolbar__actions .el-select {
+  width: 140px;
+  max-width: 100%;
 }
 
 .eyebrow {
   margin: 0 0 6px;
-  color: rgba(22, 33, 47, 0.56);
-  font-size: 12px;
+  color: var(--dd-link);
+  font-size: var(--dd-pc-support);
 }
 
 .toolbar h2,
@@ -328,14 +344,32 @@ onMounted(loadPosts)
   margin: 0;
 }
 
+.toolbar h2 {
+  font-size: var(--dd-pc-title);
+  line-height: var(--dd-leading-title);
+}
+
+.page :deep(.el-table),
+.comments :deep(.el-table) {
+  min-width: 0;
+  border-radius: var(--dd-radius);
+}
+
 .post-detail {
-  padding-bottom: 14px;
-  border-bottom: 1px solid var(--dd-line);
+  padding: 16px;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--dd-line);
+  border-radius: var(--dd-radius);
+  background: var(--dd-card);
+}
+
+.post-detail .eyebrow {
+  margin-bottom: 6px;
 }
 
 .muted {
   display: block;
-  color: rgba(22, 33, 47, 0.6);
+  color: var(--dd-text-secondary);
 }
 
 .tags,
@@ -351,10 +385,16 @@ onMounted(loadPosts)
   justify-content: flex-end;
 }
 
-@media (max-width: 860px) {
-  .toolbar,
-  .toolbar__actions {
-    grid-template-columns: 1fr;
-  }
+.drawer-actions :deep(.el-button + .el-button) {
+  margin-left: 0;
+}
+
+.reject-action {
+  --el-button-bg-color: var(--dd-surface);
+  --el-button-text-color: var(--dd-danger);
+  --el-button-border-color: var(--dd-danger);
+  --el-button-hover-bg-color: var(--dd-danger-soft);
+  --el-button-hover-text-color: var(--dd-danger);
+  --el-button-hover-border-color: var(--dd-danger);
 }
 </style>

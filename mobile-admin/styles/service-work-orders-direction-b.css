@@ -1,0 +1,84 @@
+.service-order-screen,
+.service-order-screen .card,
+.service-order-screen .service-order-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 16rpx;
+}
+
+.service-order-screen > .card,
+.service-order-screen .card .card {
+  margin-bottom: 0;
+}
+
+.service-order-screen .service-order-title {
+  color: var(--dd-nav);
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.service-order-screen .service-order-detail {
+  border-top: 1px solid var(--dd-line);
+  padding-top: 24rpx;
+}
+
+.service-order-screen .service-order-warning {
+  color: var(--dd-warning);
+  background: var(--dd-warning-soft);
+  padding: 12rpx 16rpx;
+  border-radius: var(--dd-radius);
+}
+
+.service-order-screen .service-order-switch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12rpx;
+}
+
+.service-order-screen .action.service-order-secondary:not([disabled]) {
+  border-color: var(--dd-nav);
+}
+
+.service-order-screen .action.service-order-danger:not([disabled]) {
+  color: var(--dd-danger);
+  border-color: var(--dd-danger);
+}
+
+.service-order-screen .service-order-field {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 96rpx;
+  padding: 16rpx 20rpx;
+  border: 1px solid var(--dd-line);
+  border-radius: var(--dd-radius);
+  background: var(--dd-surface);
+  color: var(--dd-ink);
+}
+
+.service-order-screen .service-order-field:focus {
+  border-color: var(--dd-action-primary);
+}
+
+.service-order-screen .service-order-picker {
+  display: flex;
+  align-items: center;
+  color: var(--dd-nav);
+  background: var(--dd-teal-100);
+}
+
+.service-order-screen .service-order-toolbar {
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 12rpx;
+}
+
+.service-order-toolbar > input,
+.service-order-toolbar > picker,
+.service-order-toolbar > .service-order-toolbar-panel {
+  width: 100%;
+}
+
+.service-order-screen .service-order-toolbar > .action {
+  flex: 1 1 auto;
+}

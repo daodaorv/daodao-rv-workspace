@@ -10,6 +10,7 @@
 
     <section class="panel">
       <h2>登录管理端</h2>
+      <router-link v-if="cooperationServiceEnabled" :to="{ name: 'partner-service-applications' }">合作商服务申请</router-link>
       <el-alert v-if="errorMessage" type="error" :closable="false" :title="errorMessage" />
       <el-alert v-if="successMessage" type="success" :closable="false" :title="successMessage" />
       <el-form @submit.prevent="handleSubmit">
@@ -32,6 +33,7 @@ import { reactive, ref } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { ElAlert, ElButton, ElForm, ElFormItem, ElInput } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
+import { cooperationServiceEnabled } from '@/config/business-features'
 
 const router = useRouter()
 const route = useRoute()
@@ -88,10 +90,8 @@ async function handleSubmit() {
   display: flex;
   flex-direction: column;
   justify-content: end;
-  background:
-    radial-gradient(circle at top right, rgba(217, 111, 50, 0.24), transparent 30%),
-    linear-gradient(135deg, #18304d, #223854 58%, #d96f32 140%);
-  color: #fff8ee;
+  background: var(--dd-nav);
+  color: var(--dd-bg);
 }
 
 .hero__eyebrow {
@@ -111,7 +111,6 @@ async function handleSubmit() {
 .hero__copy {
   margin: 20px 0 0;
   max-width: 34rem;
-  color: rgba(255, 248, 238, 0.86);
   line-height: 1.7;
 }
 

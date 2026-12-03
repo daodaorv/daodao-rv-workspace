@@ -1,30 +1,32 @@
 <template>
-  <view class="screen">
+  <view class="screen direction-b-screen operation-screen">
     <view v-if="identityError" class="error">{{ identityError }}</view>
     <view class="card">
-      <button v-if="canBook" size="mini" @tap="choose('bookings')">旅游订单</button>
-      <button v-if="canManage" size="mini" @tap="choose('products')">旅游产品</button>
+      <view v-if="canBook || canManage" class="mode-tabs">
+        <button v-if="canBook" class="action" :class="{ 'mode-selected': mode === 'bookings' }" :aria-pressed="mode === 'bookings'" @tap="choose('bookings')">旅游订单</button>
+        <button v-if="canManage" class="action" :class="{ 'mode-selected': mode === 'products' }" :aria-pressed="mode === 'products'" @tap="choose('products')">旅游产品</button>
+      </view>
       <form v-if="mode" @submit="load(1)">
         <input v-if="mode === 'products'" v-model.trim="keyword" placeholder="线路名称或目的地" />
         <input v-else v-model.trim="tourId" placeholder="旅游产品编号（选填）" />
         <picker v-if="mode === 'bookings'" :range="batchFilters" range-key="name" :value="batchFilter" @change="batchFilter = Number($event.detail.value)"><view>团期状态：{{ batchFilters[batchFilter].name }}</view></picker>
         <picker :range="states" range-key="name" :value="filter" @change="filter = Number($event.detail.value)"><view>筛选状态：{{ states[filter].name }}</view></picker>
-        <button size="mini" form-type="submit" :disabled="busy">查询</button>
+        <button class="action" :class="{ 'action-primary': !detail && !creating }" form-type="submit" :disabled="busy">查询</button>
       </form>
     </view>
-    <TourCreate v-if="mode === 'products' && canManage" @created="load(1)" />
+    <TourCreate v-if="mode === 'products' && canManage" :primary="!detail" @editing="creating = $event" @created="load(1)" />
     <view v-if="error" class="error">{{ error }}</view><view v-if="busy">正在处理</view><view v-else-if="mode && !rows.length">暂无符合条件的记录</view>
     <view v-for="row in rows" :key="row.id" class="card">
       <template v-if="mode === 'bookings'">
-        <view>{{ row.tourTitle }} · {{ row.statusText }}</view><view>订单号：{{ row.orderNo }}</view><view>团期：{{ row.batchDate }} · {{ row.batchStatusText }}</view>
+        <view class="section-title">{{ row.tourTitle }} · {{ row.statusText }}</view><view>订单号：{{ row.orderNo }}</view><view>团期：{{ row.batchDate }} · {{ row.batchStatusText }}</view>
         <view>成人 {{ row.adults }} 人 · 儿童 {{ row.children }} 人 · 实付 ¥{{ row.actualAmount }}</view>
         <view>联系人：{{ row.contactName }} {{ row.contactPhone }}</view>
         <TourRefunds :booking="row" :manage="canManage" @changed="load(1)" />
-        <button v-if="canManage && next[row.status] && next[row.status].code === row.batchStatus" size="mini" :disabled="busy" @tap="advance(row)">{{ next[row.status].name }}</button>
+        <button class="action" v-if="canManage && next[row.status] && next[row.status].code === row.batchStatus" size="mini" :disabled="busy" @tap="advance(row)">{{ next[row.status].name }}</button>
       </template>
       <template v-else>
-        <view>{{ row.title }} · {{ row.status === 'active' ? '已上架' : '已下架' }}</view><view>{{ row.destination }} · {{ row.days }} 天 · ¥{{ row.minPrice }} 起</view>
-        <button size="mini" :disabled="busy" @tap="openProduct(row.id)">查看线路和团期</button>
+        <view class="section-title">{{ row.title }} · {{ row.status === 'active' ? '已上架' : '已下架' }}</view><view>{{ row.destination }} · {{ row.days }} 天 · ¥{{ row.minPrice }} 起</view>
+        <button class="action" size="mini" :disabled="busy" @tap="openProduct(row.id)">查看线路和团期</button>
         <template v-if="detail?.id === row.id">
           <label>成人价（元）<input v-model="detail.pricePerPerson" type="digit" /></label>
           <label>儿童价（元）<input v-model="detail.childPrice" type="digit" /></label>
@@ -33,21 +35,21 @@
           <label>线路公告<textarea v-model="detail.announcement" /></label>
           <label>热门线路<switch :checked="detail.isHot" @change="detail.isHot = $event.detail.value" /></label>
           <label v-for="field in textFields" :key="field.key">{{ field.label }}（每行一条）<textarea v-model="textDraft[field.key]" /></label>
-          <view>取消规则</view><view v-for="(policy, i) in detail.cancellationPolicy" :key="i"><input v-model.trim="policy.condition" placeholder="适用条件" /><input v-model.trim="policy.result" placeholder="处理结果" /><button size="mini" @tap="detail.cancellationPolicy.splice(i,1)">移除此规则</button></view>
-          <button size="mini" @tap="addPolicy">添加取消规则</button>
+          <view>取消规则</view><view v-for="(policy, i) in detail.cancellationPolicy" :key="i"><input v-model.trim="policy.condition" placeholder="适用条件" /><input v-model.trim="policy.result" placeholder="处理结果" /><button class="action" size="mini" @tap="detail.cancellationPolicy.splice(i,1)">移除此规则</button></view>
+          <button class="action" size="mini" @tap="addPolicy">添加取消规则</button>
           <label>上架销售<switch :checked="detail.status === 'active'" @change="detail.status = $event.detail.value ? 'active' : 'inactive'" /></label>
-          <button size="mini" :disabled="busy" @tap="saveProduct">保存产品</button>
+          <button class="action action-primary" :disabled="busy" @tap="saveProduct">保存产品</button>
           <TourImages :tour="detail" @images="applyImages" />
           <view v-for="batch in detail.batches" :key="batch.id" class="card"><view>已报名 {{ batch.currentPeople }} 人</view>
             <picker mode="date" :value="batch.departureDate" @change="batch.departureDate = $event.detail.value"><view>出发日期：{{ batch.departureDate }}</view></picker>
             <picker :range="batches" range-key="name" :value="batchIndex(batch.status)" @change="batch.status = batches[Number($event.detail.value)].code"><view>团期状态：{{ batchLabel(batch.status) }}</view></picker>
-            <label>人数上限<input v-model="batch.maxPeople" type="number" /></label><button size="mini" :disabled="busy" @tap="saveBatch(batch)">保存团期</button>
+            <label>人数上限<input v-model="batch.maxPeople" type="number" /></label><button class="action" size="mini" :disabled="busy" @tap="saveBatch(batch)">保存团期</button>
             <TourCalendar :key="batch.id" :batch="batch" :tour="detail" />
           </view>
         </template>
       </template>
     </view>
-    <button v-if="page < pages" size="mini" :disabled="busy" @tap="load(page + 1)">更多订单</button>
+    <button class="action" v-if="page < pages" size="mini" :disabled="busy" @tap="load(page + 1)">更多订单</button>
   </view>
 </template>
 <script setup>
@@ -72,16 +74,17 @@ const textDraft = ref({})
 function addPolicy() { detail.value.cancellationPolicy.push({ condition: '', result: '' }) }
 const next = { paid: { code: 'confirmed', name: '确认成团' }, confirmed: { code: 'departed', name: '确认出发' }, departed: { code: 'completed', name: '完成行程' } }
 const mode = ref(''), filter = ref(0), keyword = ref(''), tourId = ref(''), detail = ref(null), rows = ref([]), busy = ref(false), error = ref(''), page = ref(0), pages = ref(0)
+const creating = ref(false)
 const states = computed(() => mode.value === 'products' ? products : bookings)
 let version = 0, applied = {}
 const base = '/ops/v1/tours'
 function applyImages(result) { if (detail.value?.id === result.id) { detail.value.images = result.images; detail.value.coverImage = result.coverImage } }
 function batchIndex(code) { return Math.max(0, batches.findIndex(item => item.code === code)) }
 function batchLabel(code) { return batches.find(item => item.code === code)?.name || '待核对' }
-function choose(value) { mode.value = value; filter.value = 0; load(1) }
+function choose(value) { if (value !== 'products') creating.value = false; mode.value = value; filter.value = 0; load(1) }
 watch([canManage, canBook], () => {
   if (canBook.value || canManage.value) choose(canBook.value ? 'bookings' : 'products')
-  else { version++; rows.value = []; detail.value = null; mode.value = ''; busy.value = false }
+  else { version++; rows.value = []; detail.value = null; mode.value = ''; creating.value = false; busy.value = false }
 })
 async function load(n) {
   const current = ++version, product = mode.value === 'products'
@@ -120,3 +123,6 @@ function saveProduct() {
 }
 function saveBatch(batch) { return patch('/batches/' + encodeURIComponent(batch.id), { departureDate: batch.departureDate, maxPeople: Number(batch.maxPeople), status: batch.status }, '保存旅游团期') }
 </script>
+
+<style scoped src="../../styles/operations-direction-b.css"></style>
+<style scoped src="../../styles/tour-mode-tabs.css"></style>

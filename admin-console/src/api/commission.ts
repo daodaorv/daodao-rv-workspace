@@ -1,7 +1,8 @@
+import type { RentalPlanTerms } from './rental-settlements'
 import { encodeOptionalQuery } from './params'
 import { request, requestText } from './http'
 export interface CommissionPlanScope { id:string; resourceType:string; resourceId:string|null; role:string|null }
-export interface CommissionPlan { id:string; planNo:string; version:number; businessType:string; status:string; basisType:string; participants:Array<{partyId:string;role:string;basisPoints:number}>; applicableFeeTypes:string[]; excludedFeeTypes:string[]; settlementTrigger:string; settlementCycle:string; refundAdjustmentRule:string; scopes:CommissionPlanScope[]; createdAt:string }
+export interface CommissionPlan { rentalTerms?: RentalPlanTerms | null; snapshot?: { rentalTerms?: RentalPlanTerms }; effectiveTo?: string | null; id:string; planNo:string; version:number; businessType:string; status:string; basisType:string; participants:Array<{partyId:string;role:string;basisPoints:number}>; applicableFeeTypes:string[]; excludedFeeTypes:string[]; settlementTrigger:string; settlementCycle:string; refundAdjustmentRule:string; scopes:CommissionPlanScope[]; createdAt:string }
 export interface FeeItem { id:string; feeType:string; name:string; amountCents:number; excludeFromCommission?:boolean }
 export interface CommissionExcludedItem { id:string; feeType:string; name:string; amountCents:number }
 export type CommissionSettlementMethod = 'bank_transfer' | 'wallet' | 'internal'
@@ -30,7 +31,7 @@ export const payCommissionSettlementBatch=(id:string,paymentReference:string,pay
 export const uploadCommissionSettlementPaymentProof=async(id:string,file:File)=>{const form=new FormData();form.append('file',file);return request<{id:string;mimeType:string;url:string}>(`/admin/v1/commission/settlement-batches/${encodeURIComponent(id)}/payment-proofs`,{method:'POST',body:form})}
 export const previewCommission=(body:{feeItems:FeeItem[];participants:CommissionPlan['participants']})=>request<{orderTotalCents:number;excludedCents:number;distributableCents:number;excludedItems:FeeItem[];allocations:Array<{partyId:string;role:string;basisPoints:number;amountCents:number}>}>('/admin/v1/commission/preview',{method:'POST',body:JSON.stringify(body)})
 export interface CommissionFeeRule { id:string; resourceType:string; resourceId:string; feeType:string; excludeFromCommission:boolean; version:number; status:string }
-export interface CommissionFeeCatalogItem { feeType:string; name:string; description:string }
+export interface CommissionFeeCatalogItem { feeType:string; name:string; description:string; locked?:boolean; excludeFromCommission?:boolean }
 export const listCommissionFeeCatalog=(resourceType:'vehicle'|'campsite'|'tour'|'service')=>request<CommissionFeeCatalogItem[]>(`/admin/v1/commission/fee-catalog?resourceType=${encodeURIComponent(resourceType)}`)
 export const listCommissionFeeRules=(resourceType:string,resourceId:string)=>request<CommissionFeeRule[]>(`/admin/v1/commission/fee-rules?resourceType=${encodeURIComponent(resourceType)}&resourceId=${encodeURIComponent(resourceId)}`)
 export const saveCommissionFeeRule=(body:{resourceType:'vehicle'|'campsite'|'tour'|'service';resourceId:string;feeType:string;excludeFromCommission:boolean;expectedVersion?:number})=>request<CommissionFeeRule>('/admin/v1/commission/fee-rules',{method:'PUT',body:JSON.stringify(body)})

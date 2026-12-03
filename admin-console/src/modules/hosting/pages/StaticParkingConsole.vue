@@ -1,6 +1,10 @@
 <template>
   <section class="parking-console">
     <el-alert v-if="error" :title="error" type="error" :closable="false" />
+    <p class="parking-pricing">
+      <strong>单月户外 598 元 / 室内 998 元</strong>
+      <span>可叠加增值服务</span>
+    </p>
     <el-tabs v-model="tab">
       <el-tab-pane label="托管车辆" name="vehicles" />
       <el-tab-pane label="申请与验车" name="applications" />
@@ -20,7 +24,7 @@
         <el-input v-model="keyword" placeholder="车牌 / 车主 / 申请号" clearable />
         <el-select v-model="storeFilter" placeholder="交付门店" clearable><el-option v-for="s in stores" :key="s.id" :value="s.id" :label="s.name" /></el-select>
         <el-select v-model="statusFilter" placeholder="申请状态" clearable><el-option v-for="(name,code) in statusNames" :key="code" :value="code" :label="name" /></el-select>
-        <el-button :loading="loading" @click="load">刷新</el-button>
+        <el-button type="primary" plain :loading="loading" @click="load">刷新</el-button>
       </div>
       <el-table :data="visibleRows" v-loading="loading" row-key="id">
         <el-table-column label="车辆" min-width="160"><template #default="{row}"><strong>{{row.vehicle?.licensePlate || row.licensePlate || '待补车牌'}}</strong><div>{{row.vehicle?.vehicleName || row.vehicleName || '待补车辆'}}</div></template></el-table-column>
@@ -30,10 +34,10 @@
         <el-table-column label="状态" min-width="100"><template #default="{row}">{{statusNames[row.status] || '状态待核查'}}<div>{{row.paymentStatus==='REFUNDED'?'已退款':row.paymentStatus==='PAID'?'已支付':'未支付'}}</div></template></el-table-column>
         <el-table-column label="到期时间" min-width="150"><template #default="{row}">{{row.endAt ? new Date(row.endAt).toLocaleDateString() : '入场后起算'}}</template></el-table-column>
         <el-table-column label="操作" min-width="200"><template #default="{row}">
-          <el-button v-if="canManage && !row.vehicle && row.paymentStatus==='UNPAID' && ['PENDING_REVIEW','APPROVED'].includes(row.status)" size="small" @click="openDelivery(row)">交付资料</el-button>
-          <template v-if="canManage && row.status==='PENDING_REVIEW'"><el-button size="small" :disabled="busy" @click="review(row,'APPROVED')">通过</el-button><el-button size="small" :disabled="busy" @click="review(row,'REJECTED')">驳回</el-button></template>
-          <el-button v-if="row.status==='APPROVED' && row.paymentStatus==='PAID'" size="small" @click="openIntake(row)">验车入场</el-button>
-          <el-button v-if="row.vehicle" size="small" @click="openRecords(row)">维护与事件</el-button>
+          <el-button v-if="canManage && !row.vehicle && row.paymentStatus==='UNPAID' && ['PENDING_REVIEW','APPROVED'].includes(row.status)" size="small" type="primary" link @click="openDelivery(row)">交付资料</el-button>
+          <template v-if="canManage && row.status==='PENDING_REVIEW'"><el-button size="small" type="primary" link :disabled="busy" @click="review(row,'APPROVED')">通过</el-button><el-button size="small" type="danger" link :disabled="busy" @click="review(row,'REJECTED')">驳回</el-button></template>
+          <el-button v-if="row.status==='APPROVED' && row.paymentStatus==='PAID'" size="small" type="primary" link @click="openIntake(row)">验车入场</el-button>
+          <el-button v-if="row.vehicle" size="small" type="primary" link @click="openRecords(row)">维护与事件</el-button>
         </template></el-table-column>
       </el-table>
     </template>
@@ -192,5 +196,67 @@ function submitRecord(){void run(async()=>{const id=selected.value!.id;const med
 onMounted(load)
 </script>
 <style scoped>
-.parking-console{min-width:0}.parking-toolbar{display:flex;gap:12px;flex-wrap:wrap;margin:12px 0}.parking-toolbar>*{max-width:240px}.parking-media{display:flex;gap:12px;flex-wrap:wrap;margin:12px 0}.parking-media img,.parking-media video{width:180px;height:120px;object-fit:contain;background:#f2f4f7}.parking-description{white-space:pre-wrap}.parking-history article{border-top:1px solid #d0d5dd;padding:16px 0}.parking-console :deep(.el-table .cell){overflow-wrap:anywhere}
+.parking-console {
+  min-width: 0;
+}
+
+.parking-pricing {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 16px;
+  margin: 0 0 12px;
+  padding: 12px 16px;
+  border: 1px solid var(--dd-teal-100);
+  border-radius: var(--dd-radius);
+  background: var(--dd-teal-50);
+  color: var(--dd-nav);
+  font-variant-numeric: tabular-nums;
+}
+
+.parking-pricing span {
+  color: var(--dd-text-secondary);
+}
+
+.parking-console :deep(.el-tabs__item:hover),
+.parking-console :deep(.el-tabs__item.is-active) {
+  color: var(--dd-nav);
+}
+
+.parking-console :deep(.el-tabs__active-bar) {
+  background-color: var(--dd-nav);
+}
+
+.parking-toolbar,
+.parking-media {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 12px 0;
+}
+
+.parking-toolbar > * {
+  max-width: 240px;
+}
+
+.parking-media img,
+.parking-media video {
+  width: 180px;
+  height: 120px;
+  object-fit: contain;
+  background: var(--dd-bg);
+}
+
+.parking-description {
+  white-space: pre-wrap;
+}
+
+.parking-history article {
+  border-top: 1px solid var(--dd-line);
+  padding: 16px 0;
+}
+
+.parking-console :deep(.el-table .cell) {
+  overflow-wrap: anywhere;
+}
 </style>

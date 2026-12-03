@@ -1,30 +1,135 @@
 <template>
-  <view class="screen">
+  <view class="screen direction-b-screen media-screen">
     <view v-if="identityError || error" class="error">{{ identityError || error }}</view>
     <template v-if="permitted">
-      <button size="mini" @tap="tab = 'assets'">媒体资源</button><button size="mini" @tap="tab = 'upload'">批量上传</button><button size="mini" @tap="tab = 'operations'">存储与处理</button>
+      <view class="media-tabs">
+        <button class="action" :class="{ 'tab-active': tab === 'assets' }" size="mini" @tap="tab = 'assets'">
+          媒体资源
+        </button>
+        <button class="action" :class="{ 'tab-active': tab === 'upload' }" size="mini" @tap="tab = 'upload'">
+          批量上传
+        </button>
+        <button
+          class="action"
+          :class="{ 'tab-active': tab === 'operations' }"
+          size="mini"
+          @tap="tab = 'operations'"
+        >
+          存储与处理
+        </button>
+      </view>
       <MediaLibraryUpload v-show="tab === 'upload'" @uploaded="load(1)" />
-      <MediaOssSettings v-if="tab === 'operations' && identity.isPlatform && identity.permissions.includes('system.settings.manage')" />
+      <MediaOssSettings
+        direction-b
+        v-if="
+          tab === 'operations' && identity.isPlatform && identity.permissions.includes('system.settings.manage')
+        "
+      />
       <MediaLibraryOperations v-if="tab === 'operations'" :platform="identity.isPlatform" />
       <template v-if="tab === 'assets'">
-        <view class="card"><input v-model.trim="keyword" placeholder="文件名或路径" /><picker :range="filterFolders" range-key="name" :value="folderIndex" @change="folderIndex = Number($event.detail.value)"><view>文件夹：{{ filterFolders[folderIndex].name }}</view></picker>
-          <picker :range="domains" range-key="name" :value="domain" @change="domain = Number($event.detail.value)"><view>业务域：{{ domains[domain].name }}</view></picker><label>实体编号<input v-model.trim="entityId" /></label><picker :range="purposes" range-key="name" :value="purpose" @change="purpose = Number($event.detail.value)"><view>用途：{{ purposes[purpose].name }}</view></picker>
-          <picker :range="visibilityOptions" range-key="name" :value="visibility" @change="visibility = Number($event.detail.value)"><view>可见性：{{ visibilityOptions[visibility].name }}</view></picker>
-          <button size="mini" :disabled="busy" @tap="load(1)">查询</button><button size="mini" :disabled="busy" @tap="reset">重置筛选</button>
-          <label>文件夹名称<input v-model.trim="folderName" /></label><button size="mini" :disabled="busy" @tap="createFolder">新建文件夹</button>
+        <view class="card filter-card">
+          <input v-model.trim="keyword" placeholder="文件名或路径" />
+          <picker
+            :range="filterFolders"
+            range-key="name"
+            :value="folderIndex"
+            @change="folderIndex = Number($event.detail.value)"
+          >
+            <view>文件夹：{{ filterFolders[folderIndex].name }}</view>
+          </picker>
+          <picker :range="domains" range-key="name" :value="domain" @change="domain = Number($event.detail.value)">
+            <view>业务域：{{ domains[domain].name }}</view>
+          </picker>
+          <label>
+            实体编号
+            <input v-model.trim="entityId" />
+          </label>
+          <picker
+            :range="purposes"
+            range-key="name"
+            :value="purpose"
+            @change="purpose = Number($event.detail.value)"
+          >
+            <view>用途：{{ purposes[purpose].name }}</view>
+          </picker>
+          <picker
+            :range="visibilityOptions"
+            range-key="name"
+            :value="visibility"
+            @change="visibility = Number($event.detail.value)"
+          >
+            <view>可见性：{{ visibilityOptions[visibility].name }}</view>
+          </picker>
+          <view class="media-actions">
+            <button class="action action-primary" size="mini" :disabled="busy" @tap="load(1)">查询</button>
+            <button class="action" size="mini" :disabled="busy" @tap="reset">重置筛选</button>
+          </view>
         </view>
-        <view v-if="browsing" class="card"><view>上传目录：{{ prefix || '根目录' }}</view><button v-if="prefix" size="mini" :disabled="busy" @tap="parentDirectory">返回上一级</button>
-          <button v-for="dir in directories" :key="dir.path" size="mini" :disabled="busy" @tap="openDirectory(dir.path)">{{ dir.name }}（{{ dir.count }}）</button></view>
-        <view v-for="row in rows" :key="row.id" class="card"><view>{{ row.filename }}</view><view>{{ row.relativePath || '根目录' }} · {{ row.mimeType }} · {{ row.size }} 字节</view><view>{{ mirror(row.mirrorStatus) }} · {{ row.createdAt }}</view>
-          <picker :range="moveFolders" range-key="name" :disabled="busy" @change="move(row, Number($event.detail.value))"><view>归档文件夹：{{ folderLabel(row.folderId) }}</view></picker>
-          <button size="mini" :disabled="busy" @tap="preview(row)">预览</button><button size="mini" :disabled="busy" @tap="references(row)">查看业务引用</button><button size="mini" :disabled="busy || row.mirrorStatus === 'synced'" @tap="sync(row)">同步 OSS</button><button size="mini" :disabled="busy || row.references?.length > 0" @tap="remove(row)">删除</button>
-          <view v-if="selected === row.id"><view v-if="!refsList.length">暂无业务引用</view><view v-for="reference in refsList" :key="reference.id">{{ reference.ownerType }} · {{ reference.ownerId }} · {{ reference.field }} · {{ reference.purpose }} · {{ reference.visibility === 'private' ? '私有' : '公开' }}</view></view>
-        </view><view v-if="!busy && !rows.length && !directories.length">暂无媒体资源</view><button v-if="page < pages" size="mini" :disabled="busy" @tap="load(page+1)">更多资源</button>
+        <view class="card filter-card">
+          <label>
+            文件夹名称
+            <input v-model.trim="folderName" />
+          </label>
+          <button class="action" size="mini" :disabled="busy" @tap="createFolder">新建文件夹</button>
+        </view>
+        <view v-if="browsing" class="card directory-card">
+          <view class="section-title">上传目录：{{ prefix || '根目录' }}</view>
+          <view class="media-actions">
+            <button v-if="prefix" size="mini" :disabled="busy" @tap="parentDirectory">返回上一级</button>
+            <button
+              v-for="dir in directories"
+              :key="dir.path"
+              size="mini"
+              :disabled="busy"
+              @tap="openDirectory(dir.path)"
+            >
+              {{ dir.name }}（{{ dir.count }}）
+            </button>
+          </view>
+        </view>
+        <view v-for="row in rows" :key="row.id" class="card asset-card">
+          <view class="section-title">{{ row.filename }}</view>
+          <view class="support">
+            {{ row.relativePath || '根目录' }} · {{ row.mimeType }} · {{ row.size }} 字节
+          </view>
+          <view class="asset-meta">
+            <text class="status-pill">{{ mirror(row.mirrorStatus) }}</text>
+            <text class="support">{{ row.createdAt }}</text>
+          </view>
+          <picker
+            :range="moveFolders"
+            range-key="name"
+            :disabled="busy"
+            @change="move(row, Number($event.detail.value))"
+          >
+            <view>归档文件夹：{{ folderLabel(row.folderId) }}</view>
+          </picker>
+          <view class="media-actions">
+            <button class="action" size="mini" :disabled="busy" @tap="preview(row)">预览</button>
+            <button class="action" size="mini" :disabled="busy" @tap="references(row)">查看业务引用</button>
+            <button class="action" size="mini" :disabled="busy || row.mirrorStatus === 'synced'" @tap="sync(row)">
+              同步 OSS
+            </button>
+            <button class="action" size="mini" :disabled="busy || row.references?.length > 0" @tap="remove(row)">
+              删除
+            </button>
+          </view>
+          <view v-if="selected === row.id" class="reference-list support">
+            <view v-if="!refsList.length">暂无业务引用</view>
+            <view v-for="reference in refsList" :key="reference.id">
+              {{ reference.ownerType }} · {{ reference.ownerId }} · {{ reference.field }} ·
+              {{ reference.purpose }} · {{ reference.visibility === 'private' ? '私有' : '公开' }}
+            </view>
+          </view>
+        </view>
+        <view v-if="!busy && !rows.length && !directories.length" class="card support">暂无媒体资源</view>
+        <button v-if="page < pages" size="mini" :disabled="busy" @tap="load(page + 1)">更多资源</button>
       </template>
     </template>
-    <view v-else-if="identity">当前账号没有媒体资源管理权限</view>
+    <view v-else-if="identity" class="card support">当前账号没有媒体资源管理权限</view>
   </view>
 </template>
+
 <script setup>
 import { computed, ref, watch } from 'vue'
 import { request, downloadOperationMedia, getSessionAccountId, requireSession } from '../../utils/api.js'
@@ -84,3 +189,72 @@ function sync(row) { return run(async active => { await request(path(row) + '/sy
 function remove(row) { return run(async active => { const items = await request(path(row) + '/references'); if (!active()) return; row.references = items; if (items.length) throw Error('媒体已被业务引用，无法删除'); const yes = await new Promise(resolve => uni.showModal({ title: '删除媒体', content: `确认删除 ${row.filename} 及其存储对象？`, success: r => resolve(r.confirm), fail: () => resolve(false) })); if (!yes || !active()) return; await request(path(row), { method: 'DELETE' }); if (active()) await fetchPage(1,active) }) }
 function preview(row) { return run(async active => { let url = row.url; if (!/^https?:\/\//i.test(url)) url = (await downloadOperationMedia(row.id)).path; if (!active()) return; if (row.mimeType.startsWith('image/')) uni.previewImage({ urls: [url] }); else wx.previewMedia({ sources: [{ url, type: 'video' }] }) }) }
 </script>
+
+<style scoped>
+.media-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8rpx;
+  margin-bottom: 24rpx;
+}
+
+.media-screen .media-tabs .action {
+  width: 100%;
+  padding-inline: 8rpx;
+  font-size: var(--dd-mobile-support);
+}
+
+.media-screen .media-tabs .tab-active {
+  border-color: var(--dd-nav);
+  background: var(--dd-teal-100);
+  font-weight: 700;
+}
+
+.filter-card,
+.asset-card {
+  display: grid;
+  gap: 12rpx;
+  overflow-wrap: anywhere;
+}
+
+.media-actions,
+.asset-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12rpx;
+}
+
+input,
+picker > view {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 88rpx;
+  padding: 16rpx;
+  border: 1px solid var(--dd-line);
+  border-radius: var(--dd-radius);
+  background: var(--dd-surface);
+}
+
+picker > view {
+  display: flex;
+  align-items: center;
+  color: var(--dd-nav);
+}
+
+.filter-card label input {
+  margin-top: 8rpx;
+}
+
+.asset-card .section-title {
+  margin-bottom: 0;
+}
+
+.reference-list {
+  display: grid;
+  gap: 8rpx;
+  padding: 16rpx;
+  border-radius: var(--dd-radius);
+  background: var(--dd-teal-50);
+}
+</style>

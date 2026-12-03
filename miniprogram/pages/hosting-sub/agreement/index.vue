@@ -110,7 +110,7 @@ export default {
 .hosting-agreement-page {
   min-height: 100vh;
   background: $uni-bg-color;
-  padding: $uni-spacing-xl $uni-spacing-xl 80rpx;
+  padding: $uni-spacing-md $uni-spacing-md 80rpx;
   box-sizing: border-box;
 }
 
@@ -120,8 +120,9 @@ export default {
 .contact-card {
   background: $uni-bg-color-card;
   border-radius: $uni-radius-lg;
-  padding: $uni-spacing-xl;
-  margin-bottom: $uni-spacing-xl;
+  padding: $uni-spacing-lg;
+  border: 1rpx solid $uni-border-color;
+  margin-bottom: $uni-spacing-md;
   box-shadow: $uni-shadow-card;
 }
 
@@ -154,8 +155,8 @@ export default {
 
 .section-tag {
   font-size: $uni-font-size-xs;
-  color: $uni-color-primary;
-  background: rgba($uni-color-primary, 0.1);
+  color: $dd-teal-700;
+  background: $dd-teal-100;
   padding: $uni-spacing-xs $uni-spacing-lg;
   border-radius: $uni-radius-btn;
 }

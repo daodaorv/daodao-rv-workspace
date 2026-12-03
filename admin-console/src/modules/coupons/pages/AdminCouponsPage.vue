@@ -25,7 +25,7 @@
         </el-select>
         <el-input v-model="lifecycleReason" clearable placeholder="生命周期操作原因" />
         <el-button type="primary" @click="openCreateCoupon">新增优惠券</el-button>
-        <el-button type="primary" :loading="loading" @click="loadCoupons">查询</el-button>
+        <el-button type="primary" plain :loading="loading" @click="loadCoupons">查询</el-button>
       </div>
     </section>
 
@@ -74,7 +74,7 @@
         <template #default="{ row }">
           <el-button link type="primary" @click="showDetail(row)">详情</el-button>
           <el-button link type="primary" :loading="operationLoadingId === row.id" @click="showOperations(row)">运营</el-button>
-          <el-button link :loading="previewLoadingId === row.id" @click="handlePreview(row)">预览</el-button>
+          <el-button link type="primary" :loading="previewLoadingId === row.id" @click="handlePreview(row)">预览</el-button>
           <el-button link type="primary" :disabled="!canManageLifecycle" :loading="copyLoadingId === row.id" @click="handleCopy(row)">复制</el-button>
           <el-button
             v-for="action in getRowLifecycleActions(row)"
@@ -91,11 +91,11 @@
       </el-table-column>
     </el-table>
 
-    <el-drawer v-model="detailVisible" size="min(560px, 100vw)" title="优惠券详情">
+    <el-drawer class="direction-b-drawer" v-model="detailVisible" size="min(560px, 100vw)" title="优惠券详情">
       <pre class="detail-json">{{ selectedCouponDetail }}</pre>
     </el-drawer>
 
-    <el-drawer v-model="operationsVisible" size="min(560px, 100vw)" title="优惠券运营摘要">
+    <el-drawer class="direction-b-drawer" v-model="operationsVisible" size="min(560px, 100vw)" title="优惠券运营摘要">
       <section v-if="operationSummary" class="drawer-section">
         <el-descriptions :column="2" border>
           <el-descriptions-item label="生命周期">{{ operationSummary.lifecycle.statusText }}</el-descriptions-item>
@@ -114,7 +114,7 @@
       </section>
     </el-drawer>
 
-    <el-drawer v-model="previewVisible" size="min(560px, 100vw)" title="优惠券使用预览">
+    <el-drawer class="direction-b-drawer" v-model="previewVisible" size="min(560px, 100vw)" title="优惠券使用预览">
       <section v-if="selectedCouponForPreview?.type === 'daily_rental_day'" class="drawer-section">
         <p>每张券抵扣 1 个租赁日，具体可抵扣天数及金额以房车租赁结算为准。</p>
       </section>
@@ -130,7 +130,7 @@
           </label>
         </div>
         <div class="drawer-actions">
-          <el-button type="primary" :loading="Boolean(previewLoadingId)" @click="handlePreview(selectedCouponForPreview)">重新预览</el-button>
+          <el-button type="primary" plain :loading="Boolean(previewLoadingId)" @click="handlePreview(selectedCouponForPreview)">重新预览</el-button>
         </div>
         <el-divider />
         <template v-if="previewResult">
@@ -152,7 +152,7 @@
       </section>
     </el-drawer>
 
-    <el-drawer v-model="couponDrawerVisible" size="min(620px, 100vw)" title="新增优惠券">
+    <el-drawer class="direction-b-drawer" v-model="couponDrawerVisible" size="min(620px, 100vw)" title="新增优惠券">
       <el-form label-width="100px" class="drawer-form">
         <el-form-item label="名称"><el-input v-model="couponDraft.name" /></el-form-item>
             <el-form-item label="类型"><el-select v-model="couponDraft.type"><el-option label="满减券" value="discount" /><el-option label="会员券" value="membership" /><el-option label="日租抵用券" value="daily_rental_day" /></el-select></el-form-item>
@@ -465,6 +465,39 @@ onMounted(loadCoupons)
 </script>
 
 <style scoped>
+.page {
+  min-width: 0;
+  background: var(--dd-bg);
+  color: var(--dd-ink);
+}
+
+.page :deep(.el-table) {
+  --el-table-bg-color: var(--dd-surface);
+  --el-table-tr-bg-color: var(--dd-surface);
+  --el-table-header-bg-color: var(--dd-line-soft);
+  --el-table-header-text-color: var(--dd-text-secondary);
+  --el-table-border-color: var(--dd-line);
+  --el-table-row-hover-bg-color: var(--dd-teal-50);
+  border-radius: var(--dd-radius);
+}
+
+.direction-b-drawer {
+  --el-drawer-bg-color: var(--dd-surface);
+  max-width: 100vw;
+}
+
+.direction-b-drawer :deep(.el-drawer__header) {
+  margin-bottom: 0;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--dd-line);
+  color: var(--dd-ink);
+}
+
+.direction-b-drawer :deep(.el-drawer__title) {
+  font-size: var(--dd-pc-section);
+  font-weight: 600;
+}
+
 .page,
 .toolbar {
   display: grid;
@@ -478,23 +511,24 @@ onMounted(loadCoupons)
 
 .toolbar__actions {
   display: grid;
-  grid-template-columns: 220px 130px 130px 180px auto;
+  grid-template-columns: minmax(160px, 220px) 130px 130px minmax(140px, 180px) auto auto;
   gap: 10px;
 }
 
 .eyebrow {
   margin: 0 0 6px;
-  color: rgba(22, 33, 47, 0.56);
-  font-size: 12px;
+  color: var(--dd-nav);
+  font-size: var(--dd-pc-support);
 }
 
 .toolbar h2 {
   margin: 0;
+  font-size: var(--dd-pc-title);
 }
 
 .muted {
   display: block;
-  color: rgba(22, 33, 47, 0.6);
+  color: var(--dd-text-secondary);
 }
 
 .flags {
@@ -504,8 +538,18 @@ onMounted(loadCoupons)
 }
 
 .detail-json {
+  margin: 0;
+  padding: 14px;
+  border: 1px solid var(--dd-line);
+  border-radius: var(--dd-radius);
+  background: var(--dd-line-soft);
+  color: var(--dd-ink);
   white-space: pre-wrap;
   word-break: break-word;
+}
+
+.toolbar__actions :deep(.el-button + .el-button) {
+  margin-left: 0;
 }
 
 .drawer-section {
@@ -522,7 +566,7 @@ onMounted(loadCoupons)
 .field {
   display: grid;
   gap: 6px;
-  color: rgba(22, 33, 47, 0.72);
+  color: var(--dd-text-secondary);
 }
 
 .drawer-actions {
@@ -533,11 +577,11 @@ onMounted(loadCoupons)
 .hint-list {
   margin: 0;
   padding-left: 18px;
-  color: rgba(22, 33, 47, 0.72);
+  color: var(--dd-text-secondary);
 }
 
 .danger {
-  color: #c45656;
+  color: var(--dd-danger);
 }
 .page, .toolbar, .drawer-form, .drawer-section, .field {
   min-width: 0;
@@ -550,7 +594,6 @@ onMounted(loadCoupons)
 @media (max-width: 1100px) {
   .toolbar { grid-template-columns: minmax(0, 1fr); }
   .toolbar__actions { grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr)); }
-  .toolbar__actions :deep(.el-button) { margin-left: 0; }
 }
 
 @media (max-width: 620px) {

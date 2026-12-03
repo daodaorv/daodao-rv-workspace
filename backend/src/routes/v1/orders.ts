@@ -1,3 +1,4 @@
+import { resolveRentalCommissionAtBooking } from '../../services/rental-commission.js'
 import { scheduleRentalReturnSms } from '../../services/rental-return-sms-service.js'
 import { hostingAllowsNewRental, requireListedHostingForRental } from '../../services/hosting-rental-admission.js'
 import { queryOnlinePayment } from '../../services/online-payment-gateway.js'
@@ -2261,13 +2262,14 @@ export async function registerOrderRoutes(app: FastifyInstance) {
       const commissionFeeItems = [
         { id: 'store_service_fee', feeType: 'basic_service', name: '门店服务费', amountCents: frozenBaseFees.storeServiceFeeCents, excludeFromCommission: true },
         { id: 'rental_fee', feeType: 'rental_fee', name: '车辆租赁费', amountCents: price.rentalFee },
-        { id: 'insurance_fee', feeType: 'insurance_fee', name: '保险费', amountCents: price.insuranceFee },
+        { id: 'insurance_fee', feeType: 'insurance_fee', name: '保险费', amountCents: price.insuranceFee, excludeFromCommission: true },
         ...(frozenCrossStoreReturnCharge ? [{ id: 'cross_store_return_fee', feeType: 'cross_store_return_fee', name: '异地还车费', amountCents: frozenCrossStoreReturnCharge.amountCents, excludeFromCommission: true }] : []),
         ...additionalServices.map((service) => ({
           id: `service_fee:${service.id}`,
           feeType: 'service_fee',
           name: service.name,
-          amountCents: yuanToCents(service.totalPrice)
+          amountCents: yuanToCents(service.totalPrice),
+          excludeFromCommission: frozenDynamic?.services.find(item => item.feeId === service.id)?.excludeFromCommission === true
         }))
       ]
       const attributionSnapshot = await resolveResourceAttribution(tx, 'vehicle', body.vehicleId)
@@ -2278,11 +2280,13 @@ export async function registerOrderRoutes(app: FastifyInstance) {
         select: { id: true, accountId: true }
       }) : null
       if (share) await tx.shareRecord.update({ where: { id: share.id }, data: { conversionCount: { increment: 1 } } })
-      const channel = await resolveDistributionChannel(tx, body.channelCode)
+      const channel = share ? null : await resolveDistributionChannel(tx, body.channelCode)
       if (channel) attributionSnapshot.partners.push({ partnerId: channel.partnerId, relationRole: 'distributor', basisPoints: channel.basisPoints, config: { channelCode: channel.code, channelId: channel.id } })
+      const { rentalSource, feeItems: rentalCommissionFeeItems, ...rentalCommission } = await resolveRentalCommissionAtBooking(tx, body.vehicleId, pickupTime, commissionFeeItems)
       const order = await tx.order.create({
         data: {
           orderNo,
+          ...rentalCommission,
           accountId: request.user.sub,
           vehicleId: body.vehicleId,
           pickupStoreId: body.pickupStoreId,
@@ -2310,8 +2314,8 @@ export async function registerOrderRoutes(app: FastifyInstance) {
           contactDriverLicense: license.licenseNo,
           driverLicenseSnapshot: { name: license.name, licenseNo: license.licenseNo, carClass: license.carClass, validTo: license.validTo.toISOString(), frontAssetId: license.frontAssetId, backAssetId: license.backAssetId, verifiedAt: license.createdAt.toISOString() },
           // Keep the fee-item audit snapshot as part of the order pricing record.
-          commissionFeeSnapshot: commissionFeeItems,
-          attributionSnapshot: { ...attributionSnapshot, ...(share ? { shareTicket: share.id, sharerAccountId: share.accountId } : {}) } as unknown as Prisma.InputJsonValue
+          commissionFeeSnapshot: rentalCommissionFeeItems,
+          attributionSnapshot: { ...attributionSnapshot, ...(rentalSource ? { rentalSource } : {}), ...(share ? { shareTicket: share.id, sharerAccountId: share.accountId } : {}) } as unknown as Prisma.InputJsonValue
         }
       })
       const membershipBenefits = await reserveRentalMembershipBenefits(tx, { benefitSelection: body.benefitSelection ?? [] })

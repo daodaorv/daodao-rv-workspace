@@ -1,0 +1,20 @@
+.mode-tabs {
+  display: flex;
+  gap: 8rpx;
+  padding: 8rpx;
+  border: 1px solid var(--dd-line);
+  border-radius: var(--dd-radius);
+  background: var(--dd-surface);
+}
+
+.operation-screen .mode-tabs .action {
+  flex: 1;
+  margin: 0;
+  border-color: transparent;
+}
+
+.operation-screen .mode-tabs .mode-selected {
+  border-color: var(--dd-nav);
+  background: var(--dd-teal-100);
+  font-weight: 700;
+}

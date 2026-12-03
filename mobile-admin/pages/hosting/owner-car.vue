@@ -1,16 +1,17 @@
 <template>
-  <view class="screen">
+  <view class="screen direction-b-screen operation-screen">
     <view class="card">
       <picker :range="statuses" range-key="label" :value="statusIndex" @change="selectStatus">
         <view>审核状态：{{ statuses[statusIndex].label }} ▾</view>
       </picker>
     </view>
     <view v-if="error" class="error">{{ error }}</view>
-    <button v-if="error" size="mini" :disabled="busy" @tap="load(1)">刷新申请</button>
+    <button class="action" v-if="error" size="mini" :disabled="busy" @tap="load(1)">刷新申请</button>
     <view v-if="busy">正在处理</view>
     <view v-else-if="!error && !rows.length">暂无符合条件的申请</view>
     <view v-for="row in rows" :key="row.id" class="card">
-      <view>{{ row.applicationNo }} · {{ statusNames[row.status] || '待核查' }}</view>
+      <view class="section-title">{{ row.applicationNo }}</view>
+      <view><text class="status-pill">{{ statusNames[row.status] || '待核查' }}</text></view>
       <view>{{ row.ownerName }} · {{ row.phone }}</view>
       <view>{{ row.cityName || '城市待确认' }} · {{ row.storeName || '门店待确认' }}</view>
       <view v-if="row.fulfillmentTaskNo">核验单 {{ row.fulfillmentTaskNo }} · {{ taskNames[row.fulfillmentTaskStatus] || '待核查' }}</view>
@@ -19,18 +20,18 @@
       <view v-if="row.contractNo">合同编号 {{ row.contractNo }}</view>
       <view v-if="row.reviewRemark">审核备注：{{ row.reviewRemark }}</view>
       <view v-if="row.mediaStatus !== 'ready'">{{ row.mediaStatus === 'failed' ? '附件处理失败' : '附件处理中' }}</view>
-      <view class="actions">
-        <button v-if="row.licenseAssetId" size="mini" :disabled="busy" @tap="preview(row.licenseAssetId)">查看驾驶证</button>
-        <button v-for="(id, index) in row.photoAssetIds" :key="id" size="mini" :disabled="busy" @tap="preview(id)">车辆照片 {{ index + 1 }}</button>
-        <button v-if="row.contractFileAssetId" size="mini" :disabled="busy" @tap="preview(row.contractFileAssetId, true)">查看合同</button>
-        <button v-if="row.signatureAssetId" size="mini" :disabled="busy" @tap="preview(row.signatureAssetId)">查看签名</button>
+      <view class="operation-actions">
+        <button class="action" v-if="row.licenseAssetId" size="mini" :disabled="busy" @tap="preview(row.licenseAssetId)">查看驾驶证</button>
+        <button class="action" v-for="(id, index) in row.photoAssetIds" :key="id" size="mini" :disabled="busy" @tap="preview(id)">车辆照片 {{ index + 1 }}</button>
+        <button class="action" v-if="row.contractFileAssetId" size="mini" :disabled="busy" @tap="preview(row.contractFileAssetId, true)">查看合同</button>
+        <button class="action" v-if="row.signatureAssetId" size="mini" :disabled="busy" @tap="preview(row.signatureAssetId)">查看签名</button>
       </view>
-      <view v-if="row.status === 'pending'" class="actions">
-        <button type="primary" size="mini" :disabled="busy || row.mediaStatus !== 'ready'" @tap="review(row, 'approve')">通过并生成核验任务</button>
-        <button size="mini" :disabled="busy" @tap="review(row, 'reject')">驳回申请</button>
+      <view v-if="row.status === 'pending'" class="operation-actions">
+        <button class="action" :class="{ 'action-primary': !dispatch && rows.find(item => item.status === 'pending' && item.mediaStatus === 'ready')?.id === row.id }" size="mini" :disabled="busy || row.mediaStatus !== 'ready'" @tap="review(row, 'approve')">通过并生成核验任务</button>
+        <button class="action" size="mini" :disabled="busy" @tap="review(row, 'reject')">驳回申请</button>
       </view>
       <view v-if="canDispatch(row)">
-        <button size="mini" :disabled="busy" @tap="openDispatch(row)">{{ row.fulfillmentAssigneeId ? '改派核验' : '指派核验' }}</button>
+        <button class="action" size="mini" :disabled="busy" @tap="openDispatch(row)">{{ row.fulfillmentAssigneeId ? '改派核验' : '指派核验' }}</button>
         <view v-if="dispatch?.rowId === row.id" class="dispatch">
           <picker :range="dispatch.assignees" range-key="label" :disabled="busy" @change="dispatch.person = Number($event.detail.value)">
             <view>核验人员：{{ dispatch.assignees[dispatch.person]?.label || '请选择' }} ▾</view>
@@ -41,14 +42,14 @@
           <picker v-if="dispatch.date" mode="time" :value="dispatch.time" :disabled="busy" @change="dispatch.time = $event.detail.value">
             <view>截止时间：{{ dispatch.time }}（北京时间） ▾</view>
           </picker>
-          <view class="actions">
-            <button type="primary" size="mini" :disabled="busy || dispatch.person < 0" @tap="submitDispatch">保存指派</button>
-            <button size="mini" :disabled="busy" @tap="dispatch = null">取消</button>
+          <view class="operation-actions">
+            <button class="action action-primary" size="mini" :disabled="busy || dispatch.person < 0" @tap="submitDispatch">保存指派</button>
+            <button class="action" size="mini" :disabled="busy" @tap="dispatch = null">取消</button>
           </view>
         </view>
       </view>
     </view>
-    <button v-if="page < pages && !error" size="mini" :disabled="busy" @tap="load(page + 1)">加载更多</button>
+    <button class="action" v-if="page < pages && !error" size="mini" :disabled="busy" @tap="load(page + 1)">加载更多</button>
   </view>
 </template>
 
@@ -190,7 +191,6 @@ onHide(() => { ++revision; clearRows() })
 </script>
 
 <style scoped>
-.actions { display: flex; flex-wrap: wrap; gap: 12rpx; margin-top: 16rpx; }
-.actions button { margin: 0; }
-.dispatch picker { padding: 14rpx 0; }
+.dispatch { margin-top: 16rpx; }
 </style>
+<style scoped src="../../styles/operations-direction-b.css"></style>

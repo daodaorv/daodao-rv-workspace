@@ -1,36 +1,36 @@
 <template>
   <scroll-view scroll-y class="page">
-    <view v-if="order" class="panel hero">
+    <view v-if="order" class="panel">
       <view class="title-row"><text class="title">{{ order.masterOrderNo }}</text><text class="status">{{ enterpriseRentalStatusLabel('master', order.status) }}</text></view>
-      <view class="amount">¥{{ yuan(order.actualAmount) }}</view>
+      <view class="amount">{{ yuan(order.actualAmount) }}</view>
       <text class="muted">创建于 {{ formatDate(order.createdAt) }}</text>
       <button v-if="canPay" class="primary-btn" :loading="paying" @tap="payByWallet">余额支付</button>
     </view>
     <view v-if="order" class="panel">
       <view class="section-title">订单金额</view>
-      <view class="row"><text>报价金额</text><text>¥{{ yuan(order.totalAmount) }}</text></view>
-      <view class="row"><text>最终应收</text><text>¥{{ yuan(order.actualAmount) }}</text></view>
-      <view class="row"><text>已支付</text><text>¥{{ yuan(order.paidAmount) }}</text></view>
-      <view class="row"><text>保证金</text><text>¥{{ yuan(order.guaranteeAmount) }}</text></view>
+      <view class="row"><text>报价金额</text><text>{{ yuan(order.totalAmount) }}</text></view>
+      <view class="row"><text>最终应收</text><text>{{ yuan(order.actualAmount) }}</text></view>
+      <view class="row"><text>已支付</text><text>{{ yuan(order.paidAmount) }}</text></view>
+      <view class="row"><text>保证金</text><text>{{ yuan(order.guaranteeAmount) }}</text></view>
     </view>
     <view v-if="order" class="panel">
       <view class="section-title">租赁子订单</view>
       <view v-for="item in order.subOrders" :key="item.id" class="sub-order">
         <view class="row"><text>{{ item.subOrderNo }}</text><text>{{ enterpriseRentalStatusLabel('subOrder', item.status) }}</text></view>
-        <view class="row muted"><text>库存：{{ enterpriseRentalStatusLabel('inventory', item.inventoryStatus) }}</text><text>¥{{ yuan(item.actualAmount || item.quoteAmount) }}</text></view>
+        <view class="row muted"><text>库存：{{ enterpriseRentalStatusLabel('inventory', item.inventoryStatus) }}</text><text>{{ yuan(item.actualAmount || item.quoteAmount) }}</text></view>
       </view>
       <view v-if="!order.subOrders.length" class="muted">暂无子订单</view>
     </view>
     <view v-if="order" class="panel">
       <view class="section-title">保证金记录</view>
       <view v-for="item in order.guaranteeLedgers" :key="item.id" class="row">
-        <text>{{ enterpriseGuaranteeTypeLabel(item.guaranteeType) }}</text><text>{{ enterpriseRentalStatusLabel('guarantee', item.status) }} ¥{{ yuan(item.amount) }}</text>
+        <text>{{ enterpriseGuaranteeTypeLabel(item.guaranteeType) }}</text><text>{{ enterpriseRentalStatusLabel('guarantee', item.status) }} {{ yuan(item.amount) }}</text>
       </view>
       <view v-if="!order.guaranteeLedgers.length" class="muted">暂无保证金记录</view>
     </view>
     <view v-if="order?.invoices?.length" class="panel">
       <view class="section-title">发票</view>
-      <view v-for="invoice in order.invoices" :key="invoice.id" class="row"><text>{{ invoice.invoiceNo }}</text><text>¥{{ yuan(invoice.amount) }} · {{ enterpriseRentalStatusLabel('invoice', invoice.status) }}</text></view>
+      <view v-for="invoice in order.invoices" :key="invoice.id" class="row"><text>{{ invoice.invoiceNo }}</text><text>{{ yuan(invoice.amount) }} · {{ enterpriseRentalStatusLabel('invoice', invoice.status) }}</text></view>
     </view>
   </scroll-view>
 </template>
@@ -46,7 +46,7 @@ const order = ref<EnterpriseMasterOrderRecord | null>(null)
 const paying = ref(false)
 const orderId = ref('')
 const canPay = computed(() => !!order.value && ['quoted', 'pending_payment'].includes(order.value.status) && order.value.actualAmount > order.value.paidAmount)
-const yuan = (cents: number) => (Number(cents || 0) / 100).toFixed(2)
+const yuan = (cents: number) => Number.isFinite(cents) ? `¥${(cents / 100).toFixed(2)}` : '待核查'
 const formatDate = (value: string) => new Date(value).toLocaleString()
 
 async function load() {
@@ -64,5 +64,62 @@ onLoad((query) => { orderId.value = String(query?.id || ''); if (!requireLogin(b
 </script>
 
 <style scoped>
-.page{min-height:100vh;background:#f6f7f9;padding:24rpx;box-sizing:border-box}.panel{background:#fff;border-radius:20rpx;padding:28rpx;margin-bottom:20rpx}.hero{background:linear-gradient(135deg,#243b53,#486581);color:#fff}.title-row,.row{display:flex;justify-content:space-between;align-items:center;gap:16rpx}.title{font-size:32rpx;font-weight:700}.status{font-size:24rpx}.amount{font-size:56rpx;font-weight:700;margin:28rpx 0 8rpx}.muted{color:#829ab1;font-size:24rpx}.hero .muted{color:#d9e2ec}.section-title{font-size:30rpx;font-weight:700;margin-bottom:20rpx}.row{padding:16rpx 0;font-size:28rpx}.sub-order{border-top:1rpx solid #e4e7eb;padding:12rpx 0}.primary-btn{margin-top:24rpx;background:#ff9f29;color:#fff}.status{color:#ffcf80}
+.page {
+  box-sizing: border-box;
+  min-height: 100vh;
+  padding: 24rpx;
+  background: var(--dd-bg);
+  color: var(--dd-ink);
+}
+
+.panel {
+  margin-bottom: 24rpx;
+  padding: 28rpx;
+  border: 1rpx solid var(--dd-line);
+  border-radius: var(--dd-radius-lg);
+  background: var(--dd-surface);
+}
+
+.title-row, .row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12rpx 16rpx;
+}
+
+.title, .section-title {
+  color: var(--dd-nav);
+  font-size: 32rpx;
+  font-weight: 700;
+}
+
+.status {
+  padding: 4rpx 12rpx;
+  border-radius: var(--dd-radius);
+  background: var(--dd-teal-100);
+  color: var(--dd-nav);
+  font-size: 24rpx;
+}
+
+.amount {
+  margin: 24rpx 0 8rpx;
+  color: var(--dd-action-primary);
+  font-size: 56rpx;
+  font-weight: 700;
+}
+
+.muted { color: var(--dd-text-secondary); font-size: 24rpx; }
+.section-title { margin-bottom: 16rpx; }
+.row { padding: 16rpx 0; }
+.sub-order { border-top: 1rpx solid var(--dd-line-soft); }
+
+.primary-btn {
+  min-height: 88rpx;
+  margin-top: 24rpx;
+  border-radius: var(--dd-radius);
+  background: var(--dd-action-primary);
+  color: var(--dd-surface);
+}
+.primary-btn::after { border: 0; }
 </style>

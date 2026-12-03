@@ -1,5 +1,11 @@
 <template>
-	<view v-if="agreementType" class="article-page"><view class="article-content"><text>{{agreementType==='user_agreement'?'用户协议':'隐私政策'}}</text><text>{{pdfMessage}}</text><button @click="openAgreementPdf">打开PDF协议</button></view></view>
+	<view v-if="agreementType" class="article-page">
+		<view class="agreement-card">
+			<text class="article-title">{{ agreementType === 'user_agreement' ? '用户协议' : '隐私政策' }}</text>
+			<text class="agreement-message">{{ pdfMessage }}</text>
+			<button class="primary-action" @click="openAgreementPdf">打开PDF协议</button>
+		</view>
+	</view>
 	<view v-else class="article-page">
 		<!-- 文章头部 -->
 		<view class="article-header">
@@ -35,7 +41,7 @@
 					:class="isHelpful === true ? 'active' : ''"
 					@click="markHelpful(true)"
 				>
-					<u-icon name="thumb-up" size="20" :color="isHelpful === true ? '#FFFFFF' : '#FF9F29'" />
+					<u-icon name="thumb-up" size="20" :color="isHelpful === true ? '#055E6B' : '#5C5C5C'" />
 					<text>有帮助</text>
 				</button>
 				<button
@@ -43,7 +49,7 @@
 					:class="isHelpful === false ? 'active' : ''"
 					@click="markHelpful(false)"
 				>
-					<u-icon name="thumb-down" size="20" :color="isHelpful === false ? '#FFFFFF' : '#999999'" />
+					<u-icon name="thumb-down" size="20" :color="isHelpful === false ? '#055E6B' : '#5C5C5C'" />
 					<text>没帮助</text>
 				</button>
 			</view>
@@ -74,7 +80,7 @@
 					<text class="contact-title">还有疑问？</text>
 					<text class="contact-desc">联系客服获取更多帮助</text>
 				</view>
-				<button class="contact-btn" @click="contactService">
+				<button class="primary-action" @click="contactService">
 					联系客服
 				</button>
 			</view>
@@ -221,24 +227,25 @@ onLoad((options = {}) => {
 <style lang="scss" scoped>
 .article-page {
 	min-height: 100vh;
+	box-sizing: border-box;
 	background: $uni-bg-color;
-	padding-bottom: $uni-spacing-xl;
+	padding: $uni-spacing-md $uni-spacing-lg $uni-spacing-lg;
 }
 
 // 文章头部
 .article-header {
 	background: $uni-bg-color-card;
-	padding: $uni-spacing-xl;
-	margin-bottom: $uni-spacing-xl;
+	padding: $uni-spacing-md;
+	margin-bottom: $uni-spacing-md;
 
 	.category-tag {
 		display: inline-block;
 		padding: 4rpx $uni-spacing-xl;
-		background: rgba($uni-color-success, 0.12);
-		color: $uni-color-success;
+		background: $dd-teal-100;
+		color: $uni-color-secondary;
 		font-size: $uni-font-size-xs;
 		border-radius: $uni-radius-sm;
-		margin-bottom: $uni-spacing-xl;
+		margin-bottom: $uni-spacing-md;
 	}
 
 	.article-title {
@@ -247,7 +254,7 @@ onLoad((options = {}) => {
 		font-weight: bold;
 		color: $uni-text-color;
 		line-height: 1.5;
-		margin-bottom: $uni-spacing-xl;
+		margin-bottom: $uni-spacing-md;
 	}
 
 	.article-meta {
@@ -270,8 +277,8 @@ onLoad((options = {}) => {
 // 文章内容
 .article-content {
 	background: $uni-bg-color-card;
-	padding: $uni-spacing-xl;
-	margin-bottom: $uni-spacing-xl;
+	padding: $uni-spacing-md;
+	margin-bottom: $uni-spacing-md;
 	line-height: 1.8;
 
 	:deep(.article-rich-heading-1) {
@@ -318,12 +325,12 @@ onLoad((options = {}) => {
 // 反馈区域
 .feedback-section {
 	background: $uni-bg-color-card;
-	padding: $uni-spacing-xl;
-	margin-bottom: $uni-spacing-xl;
+	padding: $uni-spacing-md;
+	margin-bottom: $uni-spacing-md;
 
 	.feedback-title {
 		text-align: center;
-		margin-bottom: $uni-spacing-xl;
+		margin-bottom: $uni-spacing-md;
 
 		text {
 			font-size: $uni-font-size-base;
@@ -340,9 +347,11 @@ onLoad((options = {}) => {
 			display: flex;
 			align-items: center;
 			gap: $uni-spacing-lg;
-			padding: $uni-spacing-xl $uni-spacing-xl;
+			margin: 0;
+			padding: $uni-spacing-xs $uni-spacing-sm;
 			background: $uni-bg-color-grey;
-			border: 2rpx solid transparent;
+			border: 2rpx solid $uni-border-color;
+			&::after { border: 0; }
 			border-radius: $uni-radius-btn;
 			font-size: $uni-font-size-sm;
 			color: $uni-text-color-secondary;
@@ -353,9 +362,9 @@ onLoad((options = {}) => {
 			}
 
 			&.active {
-				background: $uni-color-primary-gradient;
-				border-color: $uni-color-primary;
-				color: $uni-text-color-inverse;
+				background: $dd-teal-50;
+				border-color: $uni-color-secondary;
+				color: $uni-color-secondary;
 			}
 		}
 	}
@@ -364,11 +373,11 @@ onLoad((options = {}) => {
 // 相关文章
 .related-section {
 	background: $uni-bg-color-card;
-	padding: $uni-spacing-xl;
-	margin-bottom: $uni-spacing-xl;
+	padding: $uni-spacing-md;
+	margin-bottom: $uni-spacing-md;
 
 	.section-title {
-		margin-bottom: $uni-spacing-xl;
+		margin-bottom: $uni-spacing-md;
 
 		text {
 			font-size: $uni-font-size-lg;
@@ -405,14 +414,12 @@ onLoad((options = {}) => {
 
 // 联系客服
 .contact-section {
-	margin: 0 $uni-spacing-xl;
-
 	.contact-card {
 		display: flex;
-		justify-content: space-between;
-		align-items: center;
-		padding: $uni-spacing-xl;
-		background: linear-gradient(135deg, rgba($uni-color-primary, 0.08) 0%, rgba($uni-color-primary, 0.15) 100%);
+		flex-direction: column;
+		gap: $uni-spacing-md;
+		padding: $uni-spacing-md;
+		background: $dd-teal-50;
 		border-radius: $uni-radius-lg;
 
 		.contact-content {
@@ -432,25 +439,47 @@ onLoad((options = {}) => {
 				color: $uni-text-color-placeholder;
 			}
 		}
-
-		.contact-btn {
-			padding: $uni-spacing-xl $uni-spacing-xl;
-			background: $uni-color-primary-gradient;
-			color: $uni-text-color-inverse;
-			border-radius: $uni-radius-btn;
-			font-size: $uni-font-size-sm;
-			border: none;
-			box-shadow: $uni-shadow-glow;
-			transition: all 0.2s ease;
-
-			&:active {
-				transform: scale(0.98);
-				opacity: 0.9;
-			}
-		}
 	}
 }
+
+.article-header,
+.article-content,
+.feedback-section,
+.related-section,
+.agreement-card {
+	border: 1rpx solid $uni-border-color;
+	border-radius: $uni-radius-lg;
+}
+
+.agreement-card {
+	display: grid;
+	gap: $uni-spacing-md;
+	padding: $uni-spacing-lg;
+	background: $uni-bg-color-card;
+
+	.article-title {
+		font-size: $uni-font-size-lg;
+		font-weight: 600;
+		color: $uni-text-color;
+	}
+
+	.agreement-message {
+		font-size: $uni-font-size-base;
+		color: $uni-text-color-secondary;
+	}
+}
+
+.primary-action {
+	margin: 0;
+	padding: 0 $uni-spacing-md;
+	line-height: 88rpx;
+	background: $uni-color-primary;
+	color: $uni-text-color-inverse;
+	border-radius: $uni-radius-btn;
+	font-size: $uni-font-size-md;
+
+	&::after { border: 0; }
+
+	&:active { background: $dd-orange-700; }
+}
 </style>
-
-
-

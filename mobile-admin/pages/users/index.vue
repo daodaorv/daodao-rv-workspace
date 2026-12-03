@@ -1,24 +1,26 @@
 <template>
-  <view class="screen">
+  <view class="screen direction-b-screen operation-screen">
     <form class="card" @submit="search(1)">
       <input v-model.trim="keyword" placeholder="手机号、昵称或邀请码" />
       <picker :range="statusNames" :value="filter" @change="filter = Number($event.detail.value)"><view>账号状态：{{ statusNames[filter] }}</view></picker>
-      <button size="mini" form-type="submit">查询用户</button>
-      <button v-if="rows.length" size="mini" :disabled="saving" @tap="exportCsv">导出用户</button>
+      <view class="operation-actions">
+        <button class="action" :class="{ 'action-primary': !detail }" size="mini" form-type="submit">查询用户</button>
+        <button class="action" v-if="rows.length" size="mini" :disabled="saving" @tap="exportCsv">导出用户</button>
+      </view>
     </form>
     <view v-if="error" class="error">{{ error }}</view>
     <view v-if="loading">正在查询</view>
     <view v-else-if="detail" class="card">
-      <button size="mini" @tap="search(page)">返回用户列表</button>
-      <view>{{ detail.nickname || '未设置昵称' }} · {{ detail.phone }}</view>
-      <view>账号状态：{{ label(detail.status) }}</view>
+      <button class="action" size="mini" @tap="search(page)">返回用户列表</button>
+      <view class="section-title">{{ detail.nickname || '未设置昵称' }} · {{ detail.phone }}</view>
+      <view>账号状态：<text class="status-pill">{{ label(detail.status) }}</text></view>
       <view>会员：{{ detail.member.tagName || '普通用户' }}</view>
       <view>邀请人编号：{{ detail.referredById || '无' }}</view>
-      <view>账号与邀请关系办理</view>
+      <view class="section-title">账号与邀请关系办理</view>
       <picker :range="actionOptions" :value="actionIndex" @change="actionIndex = Number($event.detail.value)"><view>{{ actionOptions[actionIndex] }} ▾</view></picker>
       <input v-if="actionIndex === 4" v-model.trim="inviteCode" placeholder="新邀请人的邀请码" />
       <input v-model.trim="reason" placeholder="填写操作原因" maxlength="200" />
-      <button size="mini" :disabled="saving || !reason || (actionIndex === 4 && !inviteCode)" @tap="confirmAction">确认办理</button>
+      <button class="action action-primary" size="mini" :disabled="saving || !reason || (actionIndex === 4 && !inviteCode)" @tap="confirmAction">确认办理</button>
       <view>余额 ¥{{ detail.wallet.balance }} · 可用 ¥{{ detail.wallet.availableBalance }} · 冻结 ¥{{ detail.wallet.frozenAmount }}</view>
       <view>最近钱包流水（共 {{ detail.assetOverview.walletTransactionCount }} 笔）</view>
       <view v-for="entry in detail.walletTransactions" :key="entry.id">{{ entry.description || '钱包交易' }} · ¥{{ entry.amount }} · 交易后余额 ¥{{ entry.balanceAfter }}</view>
@@ -41,14 +43,14 @@
     <template v-else>
       <view v-if="!rows.length && !error">暂无符合条件的用户</view>
       <view v-for="row in rows" :key="row.id" class="card">
-        <view>{{ row.nickname || '未设置昵称' }} · {{ row.phone }}</view>
-        <view>{{ label(row.status) }} · {{ row.summary.orderCount }} 笔订单</view>
-        <button size="mini" @tap="open(row.id)">查看用户详情</button>
+        <view class="section-title">{{ row.nickname || '未设置昵称' }} · {{ row.phone }}</view>
+        <view><text class="status-pill">{{ label(row.status) }}</text> · {{ row.summary.orderCount }} 笔订单</view>
+        <button class="action" size="mini" @tap="open(row.id)">查看用户详情</button>
       </view>
-      <view v-if="pages > 1">
-        <button size="mini" :disabled="page <= 1" @tap="search(page - 1)">上一页</button>
+      <view v-if="pages > 1" class="operation-actions">
+        <button class="action" size="mini" :disabled="page <= 1" @tap="search(page - 1)">上一页</button>
         <text>{{ page }} / {{ pages }}</text>
-        <button size="mini" :disabled="page >= pages" @tap="search(page + 1)">下一页</button>
+        <button class="action" size="mini" :disabled="page >= pages" @tap="search(page + 1)">下一页</button>
       </view>
     </template>
   </view>
@@ -140,3 +142,5 @@ async function confirmAction() {
 }
 onShow(() => search(1))
 </script>
+
+<style scoped src="../../styles/operations-direction-b.css"></style>

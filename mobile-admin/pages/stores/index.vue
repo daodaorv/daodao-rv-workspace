@@ -1,29 +1,29 @@
 <template>
-  <view class="screen">
-    <CityMaintenance v-if="canManageCities" @changed="filterCity(null)" @filter-city="filterCity" />
+  <view class="screen direction-b-screen">
+    <CityMaintenance v-if="canManageCities" v-model:creating="creatingStore" @changed="filterCity(null)" @filter-city="filterCity" />
     <form class="card" @submit="load(1)">
       <input v-model.trim="keyword" placeholder="搜索城市、门店、地址或电话" />
-      <view v-if="cityFilter">{{ cityFilter.name }} <button size="mini" @tap="filterCity(null)">查看全部城市</button></view>
+      <view v-if="cityFilter">{{ cityFilter.name }} <button class="action" size="mini" @tap="filterCity(null)">查看全部城市</button></view>
       <picker :range="statuses" range-key="label" :value="statusIndex" @change="statusIndex = Number($event.detail.value)"><view>状态：{{ statuses[statusIndex].label }}</view></picker>
-      <button form-type="submit" size="mini" :disabled="loading">查询门店</button>
+      <button class="action" :class="{ 'action-primary': draft?.id !== selected && config?.id !== selected && !creatingStore }" form-type="submit" size="mini" :disabled="loading">查询门店</button>
     </form>
     <view v-if="error" class="error">{{ error }}</view>
     <view v-if="loading">正在读取门店</view><view v-else-if="!error && !rows.length">暂无符合条件的门店</view>
     <view v-for="row in rows" :key="row.id" class="card">
-      <view>{{ row.cityName }} · {{ row.name }} · {{ row.status === 'active' ? '启用' : '停用' }}</view>
+      <view class="section-title">{{ row.cityName }} · {{ row.name }} · {{ row.status === 'active' ? '启用' : '停用' }}</view>
       <view>{{ row.address }}</view><view v-if="row.phone">门店电话：{{ row.phone }}</view>
-      <button size="mini" @tap="selected = selected === row.id ? '' : row.id">{{ selected === row.id ? '收起详情' : '查看门店详情' }}</button>
+      <button class="action" size="mini" @tap="selected = selected === row.id ? '' : row.id">{{ selected === row.id ? '收起详情' : '查看门店详情' }}</button>
       <view v-if="selected === row.id">
-        <button size="mini" :disabled="loading" @tap="changeStatus(row)">{{ row.status === 'active' ? '停用门店' : '启用门店' }}</button>
-        <button size="mini" :disabled="loading" @tap="editProfile(row)">修改门店资料</button>
-        <form v-if="draft && draft.id === row.id" @submit="saveProfile(row)">
+        <button class="action" size="mini" :disabled="loading" @tap="changeStatus(row)">{{ row.status === 'active' ? '停用门店' : '启用门店' }}</button>
+        <button class="action" size="mini" :disabled="loading" @tap="editProfile(row)">修改门店资料</button>
+        <form v-if="draft && draft.id === row.id" class="store-form" @submit="saveProfile(row)">
           <label v-for="field in profileFields" :key="field.key">{{ field.label }}<input v-model.trim="draft[field.key]" :maxlength="field.max" /></label>
           <view v-if="canManageCities">
             <picker :range="ownershipCities" range-key="name" @change="selectCity(Number($event.detail.value))"><view>归属城市：{{ draft.cityName }}</view></picker>
             <picker :range="ownershipTypes" range-key="label" @change="selectOwnershipType(Number($event.detail.value))"><view>门店类型：{{ ownershipLabel(draft.storeType) }}</view></picker>
             <view v-if="draft.storeType !== 'direct'">
               <input v-model.trim="ownerKeyword" placeholder="合作方名称或编号" />
-              <button size="mini" :disabled="loading" @tap="loadOwnerOptions">查询合作方</button>
+              <button class="action" size="mini" :disabled="loading" @tap="loadOwnerOptions">查询合作方</button>
               <picker :range="ownerOptions" range-key="name" @change="selectOwner(Number($event.detail.value))"><view>所属合作方：{{ draft.ownerName || '请选择' }}</view></picker>
             </view>
           </view>
@@ -35,36 +35,36 @@
           <label>服务范围（公里）<input v-model="draft.radiusKm" type="digit" /></label>
           <label>服务范围说明<input v-model.trim="draft.areaDescription" maxlength="300" /></label>
           <label>修改原因<input v-model.trim="draft.reason" maxlength="200" /></label>
-          <button size="mini" form-type="submit" :disabled="loading">保存资料</button><button size="mini" :disabled="loading" @tap="draft = null">取消编辑</button>
+          <button class="action" :class="{ 'action-primary': !creatingStore }" size="mini" form-type="submit" :disabled="loading">保存资料</button><button class="action" size="mini" :disabled="loading" @tap="draft = null">取消编辑</button>
         </form>
-        <button size="mini" :disabled="loading" @tap="startConfig(row)">维护门店配置</button>
-        <form v-if="config && config.id === row.id" @submit="saveConfig(row)">
+        <button class="action" size="mini" :disabled="loading" @tap="startConfig(row)">维护门店配置</button>
+        <form v-if="config && config.id === row.id" class="store-form" @submit="saveConfig(row)">
           <label>同时看车接待容量<input v-model="config.capacity" type="number" /></label>
           <view v-for="(item, index) in config.capabilities" :key="index">
             <input v-model.trim="item.code" placeholder="服务编码" maxlength="40" /><input v-model.trim="item.name" placeholder="服务名称" maxlength="60" />
             <input v-model.trim="item.description" placeholder="服务说明" maxlength="200" />
             <label>启用<switch :checked="item.enabled" @change="item.enabled = $event.detail.value" /></label>
-            <button size="mini" @tap="config.capabilities.splice(index, 1)">移除此项服务</button>
+            <button class="action" size="mini" @tap="config.capabilities.splice(index, 1)">移除此项服务</button>
           </view>
-          <button size="mini" :disabled="config.capabilities.length >= 20" @tap="config.capabilities.push({ code: '', name: '', enabled: true, description: '' })">增加服务</button>
+          <button class="action" size="mini" :disabled="config.capabilities.length >= 20" @tap="config.capabilities.push({ code: '', name: '', enabled: true, description: '' })">增加服务</button>
           <view v-if="config.options">
             <view>通知接收人</view>
             <view v-for="(receiver, index) in config.receivers" :key="index">
               <picker :range="config.options.notificationAccounts" range-key="nickname" @change="setReceiver(receiver, Number($event.detail.value))"><view>{{ receiver.name || '选择接收账号' }}</view></picker>
               <checkbox-group @change="receiver.channels = $event.detail.value"><label v-for="channel in config.options.channelOptions" :key="channel.code"><checkbox :value="channel.code" :checked="receiver.channels.includes(channel.code)" />{{ channel.name }}</label></checkbox-group>
-              <button size="mini" @tap="config.receivers.splice(index, 1)">移除接收人</button>
+              <button class="action" size="mini" @tap="config.receivers.splice(index, 1)">移除接收人</button>
             </view>
-            <button size="mini" :disabled="config.receivers.length >= 20" @tap="config.receivers.push({ channels: [] })">增加接收人</button>
+            <button class="action" size="mini" :disabled="config.receivers.length >= 20" @tap="config.receivers.push({ channels: [] })">增加接收人</button>
             <view>默认任务执行人</view>
             <view v-for="(assignee, index) in config.assignees" :key="index">
               <picker :range="config.options.taskTypeOptions" range-key="name" @change="assignee.taskType = config.options.taskTypeOptions[Number($event.detail.value)].code"><view>{{ taskName(assignee.taskType) }}</view></picker>
               <picker :range="config.options.assignees" range-key="nickname" @change="setAssignee(assignee, Number($event.detail.value))"><view>{{ assignee.assigneeName || '选择执行人' }}</view></picker>
-              <button size="mini" @tap="config.assignees.splice(index, 1)">移除执行人</button>
+              <button class="action" size="mini" @tap="config.assignees.splice(index, 1)">移除执行人</button>
             </view>
-            <button size="mini" :disabled="config.assignees.length >= 20" @tap="config.assignees.push({})">增加执行人</button>
+            <button class="action" size="mini" :disabled="config.assignees.length >= 20" @tap="config.assignees.push({})">增加执行人</button>
           </view>
           <input v-model.trim="config.reason" maxlength="200" placeholder="修改原因" />
-          <button size="mini" form-type="submit" :disabled="loading">保存配置</button><button size="mini" :disabled="loading" @tap="config = null">取消配置</button>
+          <button class="action" :class="{ 'action-primary': draft?.id !== row.id && !creatingStore }" size="mini" form-type="submit" :disabled="loading">保存配置</button><button class="action" size="mini" :disabled="loading" @tap="config = null">取消配置</button>
         </form>
         <view>营业时间：{{ row.businessHours || '未填写' }}</view><view>异地还车：{{ row.supportsCrossStoreReturn ? '支持' : '不支持' }}</view>
         <view v-if="row.ownerPartner">所属合作方：{{ row.ownerPartner.name }}</view><view v-if="row.description">门店介绍：{{ row.description }}</view>
@@ -77,15 +77,15 @@
           <view>操作人：{{ log.operatorId || '未记录' }}</view>
           <view>原因：{{ defaultReasons[log.reason] || log.reason || '未填写' }}</view>
         </view>
-        <button size="mini" :disabled="loading" @tap="addImage(row)">上传门店图片</button>
+        <button class="action" size="mini" :disabled="loading" @tap="addImage(row)">上传门店图片</button>
         <view v-for="(url, index) in row.images" :key="url">
           <image mode="widthFix" :src="url" />
-          <button v-if="index > 0" size="mini" :disabled="loading" @tap="updateImages(row, url, true)">设为封面</button>
-          <button size="mini" :disabled="loading" @tap="updateImages(row, url, false)">移除图片</button>
+          <button class="action" v-if="index > 0" size="mini" :disabled="loading" @tap="updateImages(row, url, true)">设为封面</button>
+          <button class="action" size="mini" :disabled="loading" @tap="updateImages(row, url, false)">移除图片</button>
         </view>
       </view>
     </view>
-    <button v-if="page < pages" size="mini" :disabled="loading" @tap="load(page + 1)">更多门店</button>
+    <button class="action" v-if="page < pages" size="mini" :disabled="loading" @tap="load(page + 1)">更多门店</button>
   </view>
 </template>
 <script setup>
@@ -103,6 +103,7 @@ function auditTime(value) {
 }
 const keyword = ref(''), statusIndex = ref(0), rows = ref([]), selected = ref(''), loading = ref(false), error = ref(''), page = ref(0), pages = ref(0)
 const cityFilter = ref(null)
+const creatingStore = ref(false)
 function filterCity(city) {
   cityFilter.value = city
   return load(1)
@@ -314,3 +315,34 @@ async function load(next) {
 }
 onShow(() => filterCity(null))
 </script>
+
+<style scoped>
+.card,
+.store-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16rpx;
+}
+.action {
+  align-self: flex-start;
+}
+.action-primary {
+  width: 100%;
+}
+input,
+textarea,
+picker > view:not(.card) {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 96rpx;
+  padding: 16rpx 20rpx;
+  border: 1px solid var(--dd-line);
+  border-radius: var(--dd-radius);
+  background: var(--dd-surface);
+  color: var(--dd-ink);
+}
+input:focus,
+textarea:focus {
+  border-color: var(--dd-action-primary);
+}
+</style>

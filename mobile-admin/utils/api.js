@@ -180,3 +180,27 @@ export async function login(phone, password) {
   loginReturn = null
   openAfterLogin(target, profile.id)
 }
+
+const cooperationApplicationsPath = '/v1/cooperation/partner-applications'
+
+export async function loginCooperationPartner(phone, password) {
+  const result = await send('/v1/cooperation/partner-portal/login', { method: 'POST', data: { phone, password }, showPermissionAndNotFoundMessages: true })
+  if (!result?.accessToken) throw new Error('登录失败，请检查账号和密码')
+  const options = await requestCooperationApplicationOptions(result.accessToken)
+  return { token: result.accessToken, options }
+}
+
+export function requestCooperationApplications(token, options) {
+  if (!token) return Promise.reject(new Error('请先登录合作商账号'))
+  return send(cooperationApplicationsPath, { ...options, showPermissionAndNotFoundMessages: true }, token)
+}
+
+export function requestCooperationApplicationOptions(token, data) {
+  if (!token) return Promise.reject(new Error('请先登录合作商账号'))
+  return send(cooperationApplicationsPath + '/options', { data, showPermissionAndNotFoundMessages: true }, token)
+}
+
+export function requestCooperationApplication(token, id) {
+  if (!token) return Promise.reject(new Error('请先登录合作商账号'))
+  return send(cooperationApplicationsPath + '/' + encodeURIComponent(id), { showPermissionAndNotFoundMessages: true }, token)
+}

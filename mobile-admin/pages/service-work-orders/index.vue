@@ -1,24 +1,24 @@
 <template>
-  <view class="screen">
-    <button size="mini" :disabled="busy" @tap="load(1)">刷新工单</button>
+  <view class="screen direction-b-screen service-order-screen">
+    <button class="action service-order-secondary" size="mini" :disabled="busy" @tap="load(1)">刷新工单</button>
     <view v-if="error" class="error">{{ error }}</view>
     <view v-else-if="!busy && !items.length">暂无可执行工单</view>
     <view v-for="item in items" :key="item.id" class="card">
-      <view>{{ item.workOrderNo }} · {{ serviceLabels[item.serviceCode || item.serviceType] || '服务工单' }}</view>
+      <view class="service-order-title">{{ item.workOrderNo }} · {{ serviceLabels[item.serviceCode || item.serviceType] || '服务工单' }}</view>
       <view>{{ statuses[item.status] || '状态待核查' }} · 执行费 ¥{{ (item.executorAmountCents / 100).toFixed(2) }}</view>
       <view v-if="item.sourceNo">来源单号：{{ item.sourceNo }}</view>
       <view v-if="item.requirementSnapshot?.packageSnapshot">套餐：{{ item.requirementSnapshot.packageSnapshot.name }}</view>
       <view>{{ item.requirementSnapshot?.copy || '请按工单要求完成服务并上传凭证' }}</view>
-      <view v-if="item.requirementSnapshot?.lastReworkNote">整改要求：{{ item.requirementSnapshot.lastReworkNote }}</view>
-      <button v-if="item.status === 'published'" size="mini" :disabled="busy" @tap="act(item, 'accept')">接单</button>
-      <button v-if="item.status === 'returned_for_rework'" size="mini" :disabled="busy" @tap="act(item, 'rework-accept')">接单整改</button>
+      <view v-if="item.requirementSnapshot?.lastReworkNote" class="service-order-warning">整改要求：{{ item.requirementSnapshot.lastReworkNote }}</view>
+      <button v-if="item.status === 'published'" class="action action-primary" size="mini" :disabled="busy" @tap="act(item, 'accept')">接单</button>
+      <button v-if="item.status === 'returned_for_rework'" class="action action-primary" size="mini" :disabled="busy" @tap="act(item, 'rework-accept')">接单整改</button>
       <template v-if="item.status === 'accepted'">
         <view>已上传 {{ evidence[item.id]?.length || 0 }} 张</view>
-        <button size="mini" :disabled="busy || (evidence[item.id]?.length || 0) >= 30" @tap="capture(item)">拍照或选图</button>
-        <button size="mini" :disabled="busy || !evidence[item.id]?.length" @tap="complete(item)">提交完成</button>
+        <button class="action" :class="evidence[item.id]?.length ? 'service-order-secondary' : 'action-primary'" size="mini" :disabled="busy || (evidence[item.id]?.length || 0) >= 30" @tap="capture(item)">拍照或选图</button>
+        <button class="action" :class="{ 'action-primary': evidence[item.id]?.length }" size="mini" :disabled="busy || !evidence[item.id]?.length" @tap="complete(item)">提交完成</button>
       </template>
     </view>
-    <button v-if="items.length < total" size="mini" :disabled="busy" @tap="load(page + 1)">加载更多</button>
+    <button v-if="items.length < total" class="action service-order-secondary" size="mini" :disabled="busy" @tap="load(page + 1)">加载更多</button>
   </view>
 </template>
 
@@ -110,3 +110,5 @@ function complete(item) {
 onShow(() => load(1))
 onUnload(() => reset(''))
 </script>
+
+<style scoped src="../../styles/service-work-orders-direction-b.css"></style>

@@ -135,14 +135,14 @@ function goToProjectDetail(id: string) {
 .page {
   min-height: 100vh;
   padding: 24rpx;
-  background: #f6f8fb;
+  background: var(--dd-bg);
 }
 
 .stats-card,
 .tab-bar,
 .card,
 .empty-card {
-  background: #ffffff;
+  background: var(--dd-surface);
   border-radius: 24rpx;
 }
 
@@ -150,8 +150,8 @@ function goToProjectDetail(id: string) {
   display: flex;
   gap: 12rpx;
   padding: 28rpx 20rpx;
-  background: linear-gradient(135deg, #1f6fff 0%, #00b578 100%);
-  color: #ffffff;
+  background: var(--dd-nav);
+  color: var(--dd-surface);
 }
 
 .stats-item {
@@ -183,13 +183,13 @@ function goToProjectDetail(id: string) {
   text-align: center;
   padding: 18rpx 0;
   border-radius: 18rpx;
-  color: #5f6472;
+  color: var(--dd-text-secondary);
   font-size: 26rpx;
 }
 
 .tab-item.active {
-  background: #edf4ff;
-  color: #1f6fff;
+  background: var(--dd-teal-100);
+  color: var(--dd-teal-700);
   font-weight: 600;
 }
 
@@ -211,32 +211,32 @@ function goToProjectDetail(id: string) {
   flex: 1;
   font-size: 30rpx;
   font-weight: 700;
-  color: #1d2129;
+  color: var(--dd-ink);
 }
 
 .card-subtitle,
 .meta-row {
   font-size: 24rpx;
-  color: #5f6472;
+  color: var(--dd-text-secondary);
 }
 
 .status-chip {
   padding: 8rpx 16rpx;
   border-radius: 999rpx;
-  background: #edf4ff;
-  color: #1f6fff;
+  background: var(--dd-teal-100);
+  color: var(--dd-teal-700);
   font-size: 22rpx;
 }
 
 .highlight {
-  color: #00b578;
+  color: var(--dd-orange-600);
   font-weight: 700;
 }
 
 .empty-card {
   padding: 40rpx 28rpx;
   text-align: center;
-  color: #5f6472;
+  color: var(--dd-text-secondary);
   font-size: 26rpx;
 }
 </style>

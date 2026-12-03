@@ -269,7 +269,7 @@ function goToLogin() {
 .crowdfunding-page {
   min-height: 100vh;
   padding: 24rpx 24rpx 48rpx;
-  background: #f6f8fb;
+  background: var(--dd-bg);
 }
 
 .hero-banner,
@@ -278,14 +278,14 @@ function goToLogin() {
 .empty-card,
 .stats-card,
 .tab-bar {
-  background: #ffffff;
+  background: var(--dd-surface);
   border-radius: 24rpx;
 }
 
 .hero-banner {
   padding: 36rpx 32rpx;
-  background: linear-gradient(135deg, #1f6fff 0%, #00b578 100%);
-  color: #ffffff;
+  background: var(--dd-nav);
+  color: var(--dd-surface);
 }
 
 .hero-title {
@@ -305,7 +305,7 @@ function goToLogin() {
 .notice-card {
   margin-top: 20rpx;
   padding: 24rpx;
-  color: #ff9800;
+  color: var(--dd-warning);
   font-size: 24rpx;
   line-height: 1.5;
 }
@@ -322,13 +322,13 @@ function goToLogin() {
   text-align: center;
   padding: 18rpx 0;
   border-radius: 18rpx;
-  color: #5f6472;
+  color: var(--dd-text-secondary);
   font-size: 26rpx;
 }
 
 .tab-item.active {
-  background: #edf4ff;
-  color: #1f6fff;
+  background: var(--dd-teal-100);
+  color: var(--dd-teal-700);
   font-weight: 600;
 }
 
@@ -352,11 +352,11 @@ function goToLogin() {
 .section-title {
   font-size: 30rpx;
   font-weight: 700;
-  color: #1d2129;
+  color: var(--dd-ink);
 }
 
 .section-link {
-  color: #1f6fff;
+  color: var(--dd-teal-700);
   font-size: 24rpx;
 }
 
@@ -367,7 +367,7 @@ function goToLogin() {
 .card-image {
   width: 100%;
   height: 280rpx;
-  background: #e9edf2;
+  background: var(--dd-line);
 }
 
 .card-body {
@@ -388,11 +388,11 @@ function goToLogin() {
   flex: 1;
   font-size: 30rpx;
   font-weight: 700;
-  color: #1d2129;
+  color: var(--dd-ink);
 }
 
 .card-subtitle {
-  color: #5f6472;
+  color: var(--dd-text-secondary);
   font-size: 24rpx;
 }
 
@@ -400,37 +400,37 @@ function goToLogin() {
 .status-chip {
   padding: 8rpx 16rpx;
   border-radius: 999rpx;
-  background: #edf4ff;
-  color: #1f6fff;
+  background: var(--dd-teal-100);
+  color: var(--dd-teal-700);
   font-size: 22rpx;
 }
 
 .meta-row {
   font-size: 24rpx;
-  color: #5f6472;
+  color: var(--dd-text-secondary);
 }
 
 .highlight {
-  color: #00b578;
+  color: var(--dd-orange-600);
   font-weight: 700;
 }
 
 .progress-track {
   height: 12rpx;
-  background: #edf1f5;
+  background: var(--dd-line-soft);
   border-radius: 999rpx;
   overflow: hidden;
 }
 
 .progress-fill {
   height: 100%;
-  background: linear-gradient(90deg, #1f6fff 0%, #00b578 100%);
+  background: var(--dd-orange-600);
 }
 
 .stats-card {
   padding: 28rpx 24rpx;
-  background: linear-gradient(135deg, #1f6fff 0%, #00b578 100%);
-  color: #ffffff;
+  background: var(--dd-nav);
+  color: var(--dd-surface);
 }
 
 .stats-item {
@@ -454,7 +454,7 @@ function goToLogin() {
 .empty-card {
   padding: 40rpx 28rpx;
   text-align: center;
-  color: #5f6472;
+  color: var(--dd-text-secondary);
   font-size: 26rpx;
   line-height: 1.6;
 }
@@ -466,8 +466,9 @@ function goToLogin() {
 
 .primary-button {
   margin-top: 12rpx;
-  border-radius: 999rpx;
-  background: #1f6fff;
-  color: #ffffff;
+  border-radius: var(--dd-radius);
+  background: var(--dd-action-primary);
+  color: var(--dd-surface);
+  min-height: 88rpx;
 }
 </style>

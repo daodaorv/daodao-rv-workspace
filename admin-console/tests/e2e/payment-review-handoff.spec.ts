@@ -739,7 +739,7 @@ test('order detail handover photo and print support keyboard at four viewport wi
     }))
     await page.route(`${acceptance}/print?*`, route => route.fulfill({ json: { code: 0, data: { html: `<!doctype html><html lang="zh-CN"><body>${new URL(route.request().url()).searchParams.get('format') === 'thermal80' ? '80mm' : 'A4'}验收单预览</body></html>` } } }))
     await page.getByRole('button', { name: '统一验收资料' }).first().press('Enter')
-    const editor = page.getByRole('dialog', { name: '订单节点验收资料' })
+    const editor = page.getByRole('dialog', { name: '取车交付验收资料', exact: true })
     const photo = editor.getByRole('button', { name: '查看照片' })
     const print = editor.getByRole('button', { name: 'A4完整验收单' })
     const thermal = editor.getByRole('button', { name: '80mm热敏交接摘要' })

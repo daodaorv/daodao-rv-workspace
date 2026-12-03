@@ -1,19 +1,19 @@
 <template>
-  <view class="screen">
+  <view class="screen direction-b-screen">
     <form class="card" @submit="search">
       <input v-model="keyword" placeholder="品牌或型号" confirm-type="search" @confirm="search" />
       <picker :range="types" range-key="label" :value="selected" @change="selected = Number($event.detail.value)"><view>车型：{{ types[selected].label }}</view></picker>
-      <button size="mini" form-type="submit">查询品牌型号</button>
+      <button class="action" :class="{ 'action-primary': !draft }" form-type="submit">查询品牌型号</button>
     </form>
-    <button v-if="canManage && !draft" size="mini" @tap="edit()">新增品牌型号</button>
-    <button v-if="canManage && !draft" size="mini" :disabled="saving" @tap="chooseSpreadsheet">从微信聊天导入表格</button>
+    <button class="action action-secondary" v-if="canManage && !draft" size="mini" @tap="edit()">新增品牌型号</button>
+    <button class="action action-secondary" v-if="canManage && !draft" size="mini" :disabled="saving" @tap="chooseSpreadsheet">从微信聊天导入表格</button>
     <view v-if="canManage && importResult" class="card">
       <view>新增 {{ importResult.created }} 条，更新 {{ importResult.updated }} 条，失败 {{ importResult.errors.length }} 条</view>
       <view v-for="item in importResult.errors.slice(0, shownErrors)" :key="item.row">第 {{ item.row }} 行：{{ item.message }}</view>
-      <button v-if="shownErrors < importResult.errors.length" size="mini" @tap="shownErrors += 20">查看更多错误</button>
+      <button class="action action-secondary" v-if="shownErrors < importResult.errors.length" size="mini" @tap="shownErrors += 20">查看更多错误</button>
     </view>
     <form v-if="canManage && draft" class="card" @submit="saveProfile">
-      <view>{{ draft.id ? '编辑品牌型号' : '新增品牌型号' }}</view>
+      <view class="section-title">{{ draft.id ? '编辑品牌型号' : '新增品牌型号' }}</view>
       <label>品牌<input v-model="draft.brand" maxlength="80" /></label>
       <label>型号<input v-model="draft.model" maxlength="120" /></label>
       <picker :range="VEHICLE_TYPE_OPTIONS" range-key="label" :value="draft.typeIndex" @change="draft.typeIndex = Number($event.detail.value)"><view>车型：{{ VEHICLE_TYPE_OPTIONS[draft.typeIndex]?.label || '请选择' }}</view></picker>
@@ -26,15 +26,15 @@
       <view v-for="(image, index) in draft.images" :key="image">
         <image class="thumbnail" :src="image" mode="aspectFill" @tap="preview(draft.images, index)" />
         <view>{{ index === 0 ? '主图' : '轮播图 ' + (index + 1) }}</view>
-        <button v-if="index" size="mini" :disabled="saving" @tap="setCover(index)">设为主图</button>
-        <button size="mini" :disabled="saving" @tap="removeImage(index)">移除图片</button>
+        <button class="action action-secondary" v-if="index" size="mini" :disabled="saving" @tap="setCover(index)">设为主图</button>
+        <button class="action action-secondary" size="mini" :disabled="saving" @tap="removeImage(index)">移除图片</button>
       </view>
       <BrandDescriptionEditor :document="draft.description" @update="updateDescription" @editing="draft.editingDescription = $event" />
-      <button size="mini" :disabled="saving || draft.editingDescription" @tap="appendMedia('image')">插入详情图片</button>
-      <button size="mini" :disabled="saving || draft.editingDescription" @tap="appendMedia('video')">插入详情视频</button>
+      <button class="action action-secondary" size="mini" :disabled="saving || draft.editingDescription" @tap="appendMedia('image')">插入详情图片</button>
+      <button class="action action-secondary" size="mini" :disabled="saving || draft.editingDescription" @tap="appendMedia('video')">插入详情视频</button>
       <view v-if="formError" class="error">{{ formError }}</view>
-      <button size="mini" form-type="submit" :disabled="saving || draft.editingDescription">保存</button>
-      <button size="mini" :disabled="saving" @tap="draft = null">取消</button>
+      <button class="action action-primary" form-type="submit" :disabled="saving || draft.editingDescription">保存</button>
+      <button class="action action-secondary" size="mini" :disabled="saving" @tap="draft = null">取消</button>
     </form>
     <view v-for="row in rows" :key="row.id" class="card">
       <image v-if="row.images?.length" class="thumbnail" :src="row.images[0]" mode="aspectFill" @tap="preview(row.images, 0)" />
@@ -42,17 +42,17 @@
       <view>{{ getVehicleTypeLabel(row.vehicleType) }} · {{ row.status === 'active' ? '已启用' : '已停用' }}</view>
       <view>{{ row.seats }} 座 · {{ row.beds }} 卧 · 基础日租金 {{ (row.rentalBasePriceCents / 100).toFixed(2) }} 元</view>
       <view v-if="canManage">
-        <button size="mini" :disabled="saving || !!draft" @tap="edit(row)">编辑资料</button>
-        <button size="mini" :disabled="saving" @tap="choosePhoto(row, 'cover')">上传封面</button>
-        <button size="mini" :disabled="saving || row.images?.length >= 5" @tap="choosePhoto(row, 'gallery')">添加轮播图</button>
-        <button size="mini" :disabled="saving" @tap="confirmAction(row, 'status')">{{ row.status === 'active' ? '停用' : '启用' }}</button>
-        <button size="mini" :disabled="saving" @tap="confirmAction(row, 'delete')">删除</button>
+        <button class="action action-secondary" size="mini" :disabled="saving || !!draft" @tap="edit(row)">编辑资料</button>
+        <button class="action action-secondary" size="mini" :disabled="saving" @tap="choosePhoto(row, 'cover')">上传封面</button>
+        <button class="action action-secondary" size="mini" :disabled="saving || row.images?.length >= 5" @tap="choosePhoto(row, 'gallery')">添加轮播图</button>
+        <button class="action action-secondary" size="mini" :disabled="saving" @tap="confirmAction(row, 'status')">{{ row.status === 'active' ? '停用' : '启用' }}</button>
+        <button class="action action-secondary" size="mini" :disabled="saving" @tap="confirmAction(row, 'delete')">删除</button>
       </view>
     </view>
-    <view v-if="error" class="error">{{ error }}<button size="mini" @tap="load(page + 1)">重新查询</button></view>
+    <view v-if="error" class="error">{{ error }}<button class="action action-secondary" size="mini" @tap="load(page + 1)">重新查询</button></view>
     <view v-else-if="loading">正在查询品牌型号</view>
     <view v-else-if="!rows.length">暂无符合条件的品牌型号</view>
-    <button v-else-if="page < pages" size="mini" @tap="load(page + 1)">加载更多</button>
+    <button class="action action-secondary" v-else-if="page < pages" size="mini" @tap="load(page + 1)">加载更多</button>
   </view>
 </template>
 <script setup>
@@ -230,5 +230,24 @@ onShow(() => {
 })
 </script>
 <style scoped>
+.direction-b-screen .card > input,
+.direction-b-screen .card > picker,
+.direction-b-screen .card > label input {
+  box-sizing: border-box;
+  min-height: 88rpx;
+  padding: 16rpx 0;
+  margin-bottom: 12rpx;
+  border-bottom: 1px solid var(--dd-line);
+}
+
+.direction-b-screen .card > .action-primary {
+  margin-top: 16rpx;
+}
 .thumbnail { width: 180rpx; height: 120rpx; border-radius: 8rpx; }
+
+.direction-b-screen .action-secondary {
+  display: inline-flex;
+  margin: 8rpx 12rpx 8rpx 0;
+  font-size: var(--dd-mobile-support);
+}
 </style>

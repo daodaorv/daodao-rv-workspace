@@ -101,7 +101,7 @@
     <!-- 定价建议 -->
     <view class="suggestion-section">
       <view class="suggestion-header">
-        <u-icon name="lightbulb" size="18" color="#2196F3"></u-icon>
+        <u-icon name="lightbulb" size="18" color="var(--dd-teal-700)"></u-icon>
         <text class="suggestion-title">定价建议</text>
       </view>
       <view class="suggestion-content">
@@ -115,7 +115,7 @@
     <!-- 交易说明 -->
     <view class="notice-section">
       <view class="notice-header">
-        <u-icon name="info-circle" size="18" color="#2196F3"></u-icon>
+        <u-icon name="info-circle" size="18" color="var(--dd-teal-700)"></u-icon>
         <text class="notice-title">交易说明</text>
       </view>
       <view class="notice-content">
@@ -129,7 +129,7 @@
     <!-- 风险提示 -->
     <view class="risk-section">
       <view class="risk-header">
-        <u-icon name="warning" size="18" color="#FF9800"></u-icon>
+        <u-icon name="warning" size="18" color="var(--dd-warning)"></u-icon>
         <text class="risk-title">{{ exitRuleDisclosure.title || '众筹份额转让规则' }}</text>
         <text v-if="exitRuleDisclosure.version" class="exit-version">{{ exitRuleDisclosure.version }}</text>
       </view>
@@ -380,13 +380,13 @@ const handleSubmit = async () => {
 <style scoped lang="scss">
 .sell-share-page {
   min-height: 100vh;
-  background-color: #F8F9FC;
+  background-color: var(--dd-bg);
   padding-bottom: 160rpx;
 }
 
 .error-card {
-  background: #FFF7E8;
-  border: 1rpx solid #FFD8A8;
+  background: var(--dd-warning-soft);
+  border: 1rpx solid var(--dd-line);
   padding: 24rpx;
   margin: 24rpx;
   border-radius: 16rpx;
@@ -394,7 +394,7 @@ const handleSubmit = async () => {
 
 .error-text {
   display: block;
-  color: #D46B08;
+  color: var(--dd-warning);
   font-size: 26rpx;
   line-height: 1.5;
   margin-bottom: 16rpx;
@@ -403,16 +403,16 @@ const handleSubmit = async () => {
 .retry-btn {
   height: 64rpx;
   line-height: 64rpx;
-  background: #FFFFFF;
-  border: 1rpx solid #FF9800;
-  color: #D46B08;
+  background: var(--dd-surface);
+  border: 1rpx solid var(--dd-nav);
+  color: var(--dd-nav);
   border-radius: 32rpx;
   font-size: 26rpx;
 }
 
 // 项目信息
 .project-section {
-  background: #FFFFFF;
+  background: var(--dd-surface);
   padding: 24rpx;
   margin-bottom: 20rpx;
   display: flex;
@@ -422,7 +422,7 @@ const handleSubmit = async () => {
     width: 160rpx;
     height: 120rpx;
     border-radius: 12rpx;
-    background: #F0F0F0;
+    background: var(--dd-line-soft);
   }
 
   .project-info {
@@ -434,7 +434,7 @@ const handleSubmit = async () => {
     .project-title {
       font-size: 28rpx;
       font-weight: 600;
-      color: #1D2129;
+      color: var(--dd-ink);
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
@@ -443,7 +443,7 @@ const handleSubmit = async () => {
     .project-meta {
       .meta-text {
         font-size: 24rpx;
-        color: #86909C;
+        color: var(--dd-text-muted);
       }
     }
 
@@ -456,8 +456,8 @@ const handleSubmit = async () => {
         font-weight: 600;
 
         &.status-hosting {
-          background: rgba(33, 150, 243, 0.1);
-          color: #2196F3;
+          background: var(--dd-teal-100);
+          color: var(--dd-teal-700);
         }
       }
     }
@@ -466,14 +466,14 @@ const handleSubmit = async () => {
 
 // 持有信息
 .holding-section {
-  background: #FFFFFF;
+  background: var(--dd-surface);
   padding: 32rpx;
   margin-bottom: 20rpx;
 
   .section-title {
     font-size: 28rpx;
     font-weight: 600;
-    color: #1D2129;
+    color: var(--dd-ink);
     margin-bottom: 24rpx;
   }
 
@@ -483,14 +483,14 @@ const handleSubmit = async () => {
     gap: 24rpx;
 
     .holding-item {
-      background: #F8F9FC;
+      background: var(--dd-bg);
       border-radius: 12rpx;
       padding: 24rpx;
       text-align: center;
 
       .holding-label {
         font-size: 24rpx;
-        color: #86909C;
+        color: var(--dd-text-muted);
         display: block;
         margin-bottom: 12rpx;
       }
@@ -498,10 +498,10 @@ const handleSubmit = async () => {
       .holding-value {
         font-size: 32rpx;
         font-weight: 700;
-        color: #1D2129;
+        color: var(--dd-ink);
 
         &.highlight {
-          color: #00B578;
+          color: var(--dd-orange-600);
         }
       }
     }
@@ -510,14 +510,14 @@ const handleSubmit = async () => {
 
 // 出售设置
 .sell-section {
-  background: #FFFFFF;
+  background: var(--dd-surface);
   padding: 32rpx;
   margin-bottom: 20rpx;
 
   .section-title {
     font-size: 28rpx;
     font-weight: 600;
-    color: #1D2129;
+    color: var(--dd-ink);
     margin-bottom: 24rpx;
   }
 
@@ -526,7 +526,7 @@ const handleSubmit = async () => {
 
     .form-label {
       font-size: 26rpx;
-      color: #4E5969;
+      color: var(--dd-text-secondary);
       display: block;
       margin-bottom: 16rpx;
     }
@@ -543,13 +543,13 @@ const handleSubmit = async () => {
 
       .reference-text {
         font-size: 24rpx;
-        color: #2979FF;
+        color: var(--dd-teal-700);
       }
     }
   }
 
   .price-comparison {
-    background: #F8F9FC;
+    background: var(--dd-bg);
     border-radius: 12rpx;
     padding: 24rpx;
     margin-bottom: 24rpx;
@@ -566,20 +566,20 @@ const handleSubmit = async () => {
 
       .comparison-label {
         font-size: 26rpx;
-        color: #86909C;
+        color: var(--dd-text-muted);
       }
 
       .comparison-value {
         font-size: 28rpx;
         font-weight: 600;
-        color: #1D2129;
+        color: var(--dd-ink);
 
         &.price-up {
-          color: #FF6B6B;
+          color: var(--dd-danger);
         }
 
         &.price-down {
-          color: #00B578;
+          color: var(--dd-success);
         }
 
         .change-text {
@@ -591,7 +591,7 @@ const handleSubmit = async () => {
   }
 
   .total-card {
-    background: linear-gradient(135deg, rgba(156, 39, 176, 0.05) 0%, rgba(186, 104, 200, 0.05) 100%);
+    background: var(--dd-orange-100);
     border-radius: 12rpx;
     padding: 24rpx;
 
@@ -602,7 +602,7 @@ const handleSubmit = async () => {
 
       .total-label {
         font-size: 28rpx;
-        color: #86909C;
+        color: var(--dd-text-muted);
       }
 
       .total-value {
@@ -612,13 +612,13 @@ const handleSubmit = async () => {
 
         .currency {
           font-size: 28rpx;
-          color: #2979FF;
+          color: var(--dd-orange-600);
         }
 
         .amount {
           font-size: 40rpx;
           font-weight: 700;
-          color: #2979FF;
+          color: var(--dd-orange-600);
         }
       }
     }
@@ -627,7 +627,7 @@ const handleSubmit = async () => {
 
 // 定价建议
 .suggestion-section {
-  background: #FFFFFF;
+  background: var(--dd-surface);
   padding: 32rpx;
   margin-bottom: 20rpx;
 
@@ -640,7 +640,7 @@ const handleSubmit = async () => {
     .suggestion-title {
       font-size: 28rpx;
       font-weight: 600;
-      color: #2196F3;
+      color: var(--dd-teal-700);
     }
   }
 
@@ -651,7 +651,7 @@ const handleSubmit = async () => {
 
     .suggestion-item {
       font-size: 24rpx;
-      color: #86909C;
+      color: var(--dd-text-muted);
       line-height: 1.6;
     }
   }
@@ -659,7 +659,7 @@ const handleSubmit = async () => {
 
 // 交易说明
 .notice-section {
-  background: #FFFFFF;
+  background: var(--dd-surface);
   padding: 32rpx;
   margin-bottom: 20rpx;
 
@@ -672,7 +672,7 @@ const handleSubmit = async () => {
     .notice-title {
       font-size: 28rpx;
       font-weight: 600;
-      color: #2196F3;
+      color: var(--dd-teal-700);
     }
   }
 
@@ -683,7 +683,7 @@ const handleSubmit = async () => {
 
     .notice-item {
       font-size: 24rpx;
-      color: #86909C;
+      color: var(--dd-text-muted);
       line-height: 1.6;
     }
   }
@@ -691,7 +691,7 @@ const handleSubmit = async () => {
 
 // 风险提示
 .risk-section {
-  background: #FFFFFF;
+  background: var(--dd-surface);
   padding: 32rpx;
   margin-bottom: 20rpx;
 
@@ -704,13 +704,13 @@ const handleSubmit = async () => {
     .risk-title {
       font-size: 28rpx;
       font-weight: 600;
-      color: #FF9800;
+      color: var(--dd-warning);
     }
 
     .exit-version {
       font-size: 22rpx;
-      color: #B26A00;
-      background: #FFF7E8;
+      color: var(--dd-warning);
+      background: var(--dd-warning-soft);
       border-radius: 8rpx;
       padding: 4rpx 10rpx;
     }
@@ -723,13 +723,13 @@ const handleSubmit = async () => {
 
     .risk-item {
       font-size: 24rpx;
-      color: #86909C;
+      color: var(--dd-text-muted);
       line-height: 1.6;
     }
 
     .risk-summary {
       font-size: 24rpx;
-      color: #4E5969;
+      color: var(--dd-text-secondary);
       line-height: 1.6;
     }
 
@@ -737,12 +737,12 @@ const handleSubmit = async () => {
       display: flex;
       align-items: flex-start;
       gap: 12rpx;
-      background: #FFF7E8;
+      background: var(--dd-warning-soft);
       border-radius: 12rpx;
       padding: 20rpx;
       margin-top: 8rpx;
       font-size: 24rpx;
-      color: #4E5969;
+      color: var(--dd-text-secondary);
       line-height: 1.5;
     }
   }
@@ -754,7 +754,7 @@ const handleSubmit = async () => {
   bottom: 0;
   left: 0;
   right: 0;
-  background: #FFFFFF;
+  background: var(--dd-surface);
   padding: 20rpx 32rpx;
   padding-bottom: calc(20rpx + env(safe-area-inset-bottom));
   box-shadow: 0 -4rpx 12rpx rgba(0, 0, 0, 0.04);
@@ -768,7 +768,7 @@ const handleSubmit = async () => {
 
     .total-label {
       font-size: 24rpx;
-      color: #86909C;
+      color: var(--dd-text-muted);
       display: block;
       margin-bottom: 4rpx;
     }
@@ -780,13 +780,13 @@ const handleSubmit = async () => {
 
       .currency {
         font-size: 24rpx;
-        color: #2979FF;
+        color: var(--dd-orange-600);
       }
 
       .amount {
         font-size: 36rpx;
         font-weight: 700;
-        color: #2979FF;
+        color: var(--dd-orange-600);
       }
     }
   }
@@ -794,9 +794,9 @@ const handleSubmit = async () => {
   .submit-btn {
     width: 240rpx;
     height: 88rpx;
-    background: linear-gradient(135deg, #2979FF 0%, #00B578 100%);
-    color: #FFFFFF;
-    border-radius: 44rpx;
+    background: var(--dd-action-primary);
+    color: var(--dd-surface);
+    border-radius: var(--dd-radius);
     font-size: 30rpx;
     font-weight: 600;
     border: none;

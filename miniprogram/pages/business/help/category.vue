@@ -113,15 +113,15 @@ onReachBottom(() => {
 .category-page {
   min-height: 100vh;
   background-color: $uni-bg-color;
-  padding-bottom: $uni-spacing-xl;
+  padding: $uni-spacing-md 0 $uni-spacing-lg;
 }
 
 .category-header {
-  padding: $uni-spacing-xl;
+  padding: $uni-spacing-md;
   background-color: $uni-bg-color-card;
-  margin: 0 $uni-spacing-xl $uni-spacing-xl;
+  margin: 0 $uni-spacing-lg $uni-spacing-lg;
   border-radius: $uni-radius-lg;
-  box-shadow: $uni-shadow-card;
+  border: 1rpx solid $uni-border-color;
 
   .category-title {
     font-size: 36rpx;
@@ -138,15 +138,15 @@ onReachBottom(() => {
 }
 
 .article-list {
-  margin: 0 $uni-spacing-xl;
+  margin: 0 $uni-spacing-lg;
   background-color: $uni-bg-color-card;
   border-radius: $uni-radius-lg;
-  padding: 0 $uni-spacing-xl;
-  box-shadow: $uni-shadow-card;
+  padding: 0 $uni-spacing-lg;
+  border: 1rpx solid $uni-border-color;
 }
 
 .article-item {
-  padding: $uni-spacing-xl 0;
+  padding: $uni-spacing-lg 0;
   border-bottom: 1rpx solid $uni-border-color-light;
   transition: all 0.2s ease;
 
@@ -159,6 +159,7 @@ onReachBottom(() => {
   }
 
   .article-title {
+    display: block;
     font-size: 30rpx;
     font-weight: 600;
     color: $uni-text-color;
@@ -166,13 +167,14 @@ onReachBottom(() => {
   }
 
   .article-summary {
+    display: block;
     font-size: $uni-font-size-sm;
     color: $uni-text-color-placeholder;
     line-height: 1.6;
   }
 
   .article-meta {
-    margin-top: $uni-spacing-xl;
+    margin-top: $uni-spacing-lg;
     display: flex;
     justify-content: space-between;
     align-items: center;
@@ -189,22 +191,22 @@ onReachBottom(() => {
 
 .loading-text {
   text-align: center;
-  padding: $uni-spacing-xl 0 $uni-spacing-xl;
+  padding: $uni-spacing-lg 0 $uni-spacing-lg;
   font-size: $uni-font-size-sm;
   color: $uni-text-color-placeholder;
 }
 
 .empty-state {
-  margin: 160rpx $uni-spacing-xl;
-  padding: 60rpx $uni-spacing-xl;
+  margin: 160rpx $uni-spacing-lg;
+  padding: 60rpx $uni-spacing-lg;
   border-radius: $uni-radius-lg;
   background-color: $uni-bg-color-card;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: $uni-spacing-xl;
+  gap: $uni-spacing-lg;
   color: $uni-text-color-placeholder;
   font-size: $uni-font-size-sm;
-  box-shadow: $uni-shadow-card;
+  border: 1rpx solid $uni-border-color;
 }
 </style>

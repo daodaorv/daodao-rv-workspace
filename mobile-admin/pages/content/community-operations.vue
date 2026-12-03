@@ -1,67 +1,80 @@
 <template>
-  <view class="screen">
+  <view class="screen direction-b-screen operation-screen">
     <view v-if="identityError || error" class="error">{{ identityError || error }}</view>
     <view v-if="identity && !allowed">无社区运营权限</view>
     <template v-if="allowed">
-      <view class="buttons"
-        ><button size="mini" :disabled="busy || topics" @tap="switchTab(true)">话题标签</button
-        ><button size="mini" :disabled="busy || !topics" @tap="switchTab(false)">推荐位</button></view
-      >
+      <view class="mode-tabs">
+        <button
+          class="action"
+          :class="{ 'mode-selected': topics }"
+          :aria-pressed="topics"
+          :disabled="busy"
+          @tap="switchTab(true)"
+        >话题标签</button>
+        <button
+          class="action"
+          :class="{ 'mode-selected': !topics }"
+          :aria-pressed="!topics"
+          :disabled="busy"
+          @tap="switchTab(false)"
+        >推荐位</button>
+      </view>
       <template v-if="!draft">
-        <input v-model.trim="keyword" :placeholder="topics ? '话题名称或描述' : '帖子编号、标题或推荐理由'" />
-        <input v-if="!topics" v-model.trim="slot" placeholder="推荐位编码" />
-        <picker
-          :range="statuses"
-          range-key="label"
-          :value="status"
-          @change="status = Number($event.detail.value)"
-          ><view>状态：{{ statuses[status].label }}</view></picker
-        >
-        <view class="buttons"
-          ><button size="mini" :disabled="busy" @tap="load(1)">查询</button
-          ><button size="mini" :disabled="busy" @tap="edit()">
-            {{ topics ? '新建话题' : '新建推荐' }}
-          </button></view
-        >
-        <view v-for="row in rows" :key="row.id" class="card">
-          <view>{{ topics ? row.name : row.post?.title || row.title || row.postId }}</view>
-          <view v-if="topics">{{ row.description }} · {{ row.postCount }} 篇帖子</view>
-          <template v-else
-            ><view>{{ row.slot }} · 帖子 {{ row.postId }}</view
-            ><view>{{ row.reason }}</view></template
-          >
-          <view>{{ row.active ? '启用' : '停用' }} · 排序 {{ row.sort }}</view>
-          <view class="buttons"
-            ><button size="mini" :disabled="busy" @tap="edit(row)">编辑</button
-            ><button v-if="!topics" size="mini" :disabled="busy" @tap="remove(row)">删除推荐</button></view
-          >
+        <view class="card">
+          <input v-model.trim="keyword" :placeholder="topics ? '话题名称或描述' : '帖子编号、标题或推荐理由'" />
+          <input v-if="!topics" v-model.trim="slot" placeholder="推荐位编码" />
+          <picker
+            :range="statuses"
+            range-key="label"
+            :value="status"
+            @change="status = Number($event.detail.value)"
+          ><view>状态：{{ statuses[status].label }}</view></picker>
+          <view class="operation-actions">
+            <button class="action action-primary" :disabled="busy" @tap="load(1)">查询</button>
+            <button class="action" :disabled="busy" @tap="edit()">{{ topics ? '新建话题' : '新建推荐' }}</button>
+          </view>
         </view>
-        <view v-if="!busy && !rows.length">暂无记录</view
-        ><button v-if="page < pages" :disabled="busy" @tap="load(page + 1)">加载更多</button>
+        <view v-for="row in rows" :key="row.id" class="card">
+          <view class="section-title">{{ topics ? row.name : row.post?.title || row.title || row.postId }}</view>
+          <view v-if="topics" class="support">{{ row.description }} · {{ row.postCount }} 篇帖子</view>
+          <template v-else>
+            <view class="support">{{ row.slot }} · 帖子 {{ row.postId }}</view>
+            <view>{{ row.reason }}</view>
+          </template>
+          <view>{{ row.active ? '启用' : '停用' }} · 排序 {{ row.sort }}</view>
+          <view class="operation-actions">
+            <button class="action" :disabled="busy" @tap="edit(row)">编辑</button>
+            <button v-if="!topics" class="action action-danger" :disabled="busy" @tap="remove(row)">删除推荐</button>
+          </view>
+        </view>
+        <view v-if="!busy && !rows.length">暂无记录</view>
+        <button v-if="page < pages" class="action" :disabled="busy" @tap="load(page + 1)">加载更多</button>
       </template>
       <view v-else class="card">
-        <template v-if="topics"
-          ><label>话题名称<input v-model.trim="draft.name" maxlength="30" /></label
-          ><label>描述<textarea v-model.trim="draft.description" maxlength="200" /></label
-        ></template>
-        <template v-else>
-          <label>推荐位编码<input v-model.trim="draft.slot" maxlength="60" /></label
-          ><label>帖子编号<input v-model.trim="draft.postId" :disabled="!!draft.id" /></label>
-          <label>展示标题<input v-model.trim="draft.title" maxlength="80" /></label
-          ><label>推荐理由<textarea v-model.trim="draft.reason" maxlength="200" /></label>
-          <label
-            >开始时间（北京时间，可留空）<input v-model.trim="draft.startsAt" placeholder="年-月-日 时:分:秒"
-          /></label>
-          <label
-            >结束时间（北京时间，可留空）<input v-model.trim="draft.endsAt" placeholder="年-月-日 时:分:秒"
-          /></label>
+        <template v-if="topics">
+          <label>话题名称<input v-model.trim="draft.name" maxlength="30" /></label>
+          <label>描述<textarea v-model.trim="draft.description" maxlength="200" /></label>
         </template>
-        <label>排序<input v-model="draft.sort" type="number" /></label
-        ><label>启用<switch :checked="draft.active" @change="draft.active = $event.detail.value" /></label>
-        <view class="buttons"
-          ><button :disabled="busy" @tap="draft = null">取消</button
-          ><button :disabled="busy" @tap="save">保存</button></view
-        >
+        <template v-else>
+          <label>推荐位编码<input v-model.trim="draft.slot" maxlength="60" /></label>
+          <label>帖子编号<input v-model.trim="draft.postId" :disabled="!!draft.id" /></label>
+          <label>展示标题<input v-model.trim="draft.title" maxlength="80" /></label>
+          <label>推荐理由<textarea v-model.trim="draft.reason" maxlength="200" /></label>
+          <label>
+            开始时间（北京时间，可留空）<input v-model.trim="draft.startsAt" placeholder="年-月-日 时:分:秒" />
+          </label>
+          <label>
+            结束时间（北京时间，可留空）<input v-model.trim="draft.endsAt" placeholder="年-月-日 时:分:秒" />
+          </label>
+        </template>
+        <label>排序<input v-model="draft.sort" type="number" /></label>
+        <label class="switch-field">
+          启用<switch :checked="draft.active" @change="draft.active = $event.detail.value" />
+        </label>
+        <view class="operation-actions">
+          <button class="action" :disabled="busy" @tap="draft = null">取消</button>
+          <button class="action action-primary" :disabled="busy" @tap="save">保存</button>
+        </view>
       </view>
     </template>
   </view>
@@ -93,6 +106,7 @@ const path = computed(() => '/ops/v1/community/' + (topics.value ? 'topics' : 'r
 let revision = 0,
   filters = {}
 function switchTab(value) {
+  if (topics.value === value) return
   topics.value = value
   keyword.value = ''
   slot.value = ''
@@ -223,37 +237,16 @@ function remove(row) {
   })
 }
 </script>
+<style scoped src="../../styles/operations-direction-b.css"></style>
+<style scoped src="../../styles/tour-mode-tabs.css"></style>
 <style scoped>
-.screen,
-.card {
-  padding: 24rpx;
+.operation-screen .action-danger:not([disabled]) {
+  color: var(--dd-danger);
+  border-color: var(--dd-danger);
 }
-.screen label {
-  display: block;
-  margin: 18rpx 0;
-}
-.screen input,
-.screen textarea,
-.screen picker {
-  padding: 14rpx;
-  background: #f5f6f8;
-  margin: 10rpx 0;
-}
-.buttons {
+.switch-field {
   display: flex;
-  flex-wrap: wrap;
-  gap: 12rpx;
-  margin: 16rpx 0;
-}
-.buttons button {
-  margin: 0;
-}
-.card {
-  margin: 16rpx 0;
-  border: 1px solid #ddd;
-  border-radius: 12rpx;
-}
-.error {
-  color: #942622;
+  align-items: center;
+  justify-content: space-between;
 }
 </style>

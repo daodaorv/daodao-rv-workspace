@@ -51,7 +51,7 @@
 
             <view class="campsite-meta">
               <view class="rating">
-                <u-icon name="star-fill" size="14" color="#FF9F29"></u-icon>
+                <u-icon name="star-fill" size="14" color="#FF8A1F"></u-icon>
                 <text class="rating-text">{{ item.rating }}</text>
                 <text class="review-count">({{ item.reviewCount }}条评价)</text>
               </view>
@@ -103,7 +103,7 @@
               v-if="item.value === currentFilterValue"
               name="checkbox-mark"
               size="18"
-              color="#FF9F29"
+              color="#FF8A1F"
             ></u-icon>
           </view>
         </view>
@@ -336,6 +336,7 @@ const viewDetail = (item: { id: string }) => {
   border-radius: $uni-radius-lg;
   overflow: hidden;
   margin-bottom: $uni-spacing-lg;
+  border: 1px solid $uni-border-color;
   box-shadow: $uni-shadow-card;
   transition: all 0.3s ease;
 
@@ -437,7 +438,7 @@ const viewDetail = (item: { id: string }) => {
     .price {
       font-size: 36rpx;
       font-weight: bold;
-      color: $uni-color-error;
+      color: $uni-color-primary;
       font-family: 'DIN Alternate', sans-serif;
     }
 

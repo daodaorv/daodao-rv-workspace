@@ -1,58 +1,77 @@
 <template>
-  <view class="screen">
-    <view v-if="message">{{ message }}</view>
-    <button size="mini" :disabled="busy" @tap="refresh">刷新合同中心</button>
+  <view class="screen direction-b-screen">
+    <view v-if="message" class="card">{{ message }}</view>
+    <view class="actions">
+      <button class="action action-secondary" size="mini" :disabled="busy" @tap="refresh">刷新合同中心</button>
+    </view>
     <view v-if="ready">
       <view class="card">
-        <view>标准模板与阅读协议</view>
-        <picker :range="definitions" range-key="title" @change="definitionIndex = Number($event.detail.value)"><view>{{ definitions[definitionIndex]?.title || '选择业务模板' }}</view></picker>
-        <input v-model="newVersion" type="number" placeholder="新模板版本号" />
-        <button :disabled="busy" @tap="upload">选择 PDF 并上传草稿</button>
+        <view class="section-title">标准模板与阅读协议</view>
+        <picker :range="definitions" range-key="title" @change="definitionIndex = Number($event.detail.value)"><view class="field">{{ definitions[definitionIndex]?.title || '选择业务模板' }}</view></picker>
+        <input class="field" v-model="newVersion" type="number" placeholder="新模板版本号" />
+        <button class="action" :class="!showPublishForm && !usable.length ? 'action-primary' : 'action-secondary'" :disabled="busy" @tap="upload">选择 PDF 并上传草稿</button>
       </view>
       <view v-for="item in templates" :key="item.id + ':' + item.version" class="card">
-        <view>{{ item.title }} · 第 {{ item.version }} 版 · {{ item.status === 'published' ? '已发布' : '草稿' }}</view>
-        <button size="mini" @tap="openPdf(templateBase + '/file?' + query(item))">查看模板文件</button>
-        <button v-if="item.status !== 'published'" size="mini" @tap="selectPublish(item)">发布此版</button>
+        <view class="row-heading">
+          <text class="section-title">{{ item.title }} · 第 {{ item.version }} 版</text>
+          <text class="status-pill">{{ item.status === 'published' ? '已发布' : '草稿' }}</text>
+        </view>
+        <view class="actions">
+          <button class="action action-secondary" size="mini" @tap="openPdf(templateBase + '/file?' + query(item))">查看模板文件</button>
+          <button class="action action-secondary" v-if="item.status !== 'published'" size="mini" @tap="selectPublish(item)">发布此版</button>
+        </view>
         <view v-if="publishing === item">
-          <input v-if="!reading(item)" v-model.trim="provider" placeholder="君子签模板编号" />
-          <input v-if="legal(item)" v-model.trim="review" placeholder="法务审定记录编号" />
-          <button :disabled="busy" @tap="publish(item)">已核对文件与签署位置，确认发布</button>
+          <input class="field" v-if="!reading(item)" v-model.trim="provider" placeholder="君子签模板编号" />
+          <input class="field" v-if="legal(item)" v-model.trim="review" placeholder="法务审定记录编号" />
+          <button class="action action-primary" :disabled="busy" @tap="publish(item)">已核对文件与签署位置，确认发布</button>
         </view>
       </view>
       <view class="card">
-        <view>准备合同</view>
-        <picker :range="usable" range-key="label" @change="selectedIndex = Number($event.detail.value)"><view>{{ usable[selectedIndex]?.label || '暂无可签署模板' }}</view></picker>
-        <input v-model.trim="businessId" placeholder="关联业务编号" /><input v-model="version" type="number" placeholder="内容版本" />
-        <input v-model.trim="customer.accountId" placeholder="客户账号编号" /><input v-model.trim="customer.fullName" placeholder="客户姓名" />
-        <input v-model.trim="customer.identityCard" password placeholder="客户身份证号" /><input v-model.trim="customer.mobile" placeholder="客户手机号" />
-        <input v-model.trim="enterprise.fullName" placeholder="企业名称" /><input v-model.trim="enterprise.identityCard" placeholder="统一社会信用代码" /><input v-model.trim="enterprise.email" placeholder="企业认证邮箱" />
-        <button :disabled="busy || !usable.length" @tap="create">保存冻结版本</button>
+        <view class="section-title">准备合同</view>
+        <picker :range="usable" range-key="label" @change="selectedIndex = Number($event.detail.value)"><view class="field">{{ usable[selectedIndex]?.label || '暂无可签署模板' }}</view></picker>
+        <input class="field" v-model.trim="businessId" placeholder="关联业务编号" />
+        <input class="field" v-model="version" type="number" placeholder="内容版本" />
+        <input class="field" v-model.trim="customer.accountId" placeholder="客户账号编号" />
+        <input class="field" v-model.trim="customer.fullName" placeholder="客户姓名" />
+        <input class="field" v-model.trim="customer.identityCard" password placeholder="客户身份证号" />
+        <input class="field" v-model.trim="customer.mobile" placeholder="客户手机号" />
+        <input class="field" v-model.trim="enterprise.fullName" placeholder="企业名称" />
+        <input class="field" v-model.trim="enterprise.identityCard" placeholder="统一社会信用代码" />
+        <input class="field" v-model.trim="enterprise.email" placeholder="企业认证邮箱" />
+        <button class="action" :class="showPublishForm || !usable.length ? 'action-secondary' : 'action-primary'" :disabled="busy || !usable.length" @tap="create">保存冻结版本</button>
       </view>
       <view v-for="item in records" :key="item.id" class="card">
-        <view>{{ item.title }} · 第 {{ item.version }} 版 · {{ status[item.status] || '待核实' }}</view><view>业务编号：{{ item.businessId }}</view>
-        <button size="mini" @tap="preview(item)">查看冻结参数</button>
-        <text v-if="detailId === item.id" selectable>{{ detail }}</text>
-        <button v-if="item.status === 'draft'" size="mini" @tap="act(item,'send')">发起沙箱签约</button>
-        <button size="mini" @tap="act(item,'sync')">同步签署状态</button>
-        <button v-if="['pending','signed'].includes(item.status)" size="mini" @tap="sign(item)">复制本人签署链接</button>
-        <button v-if="item.archiveStatus === 'archived'" size="mini" @tap="openPdf(recordPath(item) + '/file')">查看归档合同</button>
+        <view class="row-heading">
+          <text class="section-title">{{ item.title }} · 第 {{ item.version }} 版</text>
+          <text class="status-pill">{{ status[item.status] || '待核实' }}</text>
+        </view>
+        <view class="support">业务编号：{{ item.businessId }}</view>
+        <button class="action action-secondary" size="mini" @tap="preview(item)">查看冻结参数</button>
+        <text v-if="detailId === item.id" class="contract-detail" selectable>{{ detail }}</text>
+        <view class="actions">
+          <button class="action action-secondary" v-if="item.status === 'draft'" size="mini" @tap="act(item,'send')">发起沙箱签约</button>
+          <button class="action action-secondary" size="mini" @tap="act(item,'sync')">同步签署状态</button>
+          <button class="action action-secondary" v-if="['pending','signed'].includes(item.status)" size="mini" @tap="sign(item)">复制本人签署链接</button>
+          <button class="action action-secondary" v-if="item.archiveStatus === 'archived'" size="mini" @tap="openPdf(recordPath(item) + '/file')">查看归档合同</button>
+        </view>
       </view>
       <view class="card">
-        <view>{{ readiness.provider }} · {{ readiness.environment === 'sandbox' ? '沙箱' : '待核验环境' }}</view>
-        <view>签约{{ readiness.signingEnabled ? '已开启' : '未开启' }}，回调{{ readiness.callbackConfigured ? '已配置' : '待配置' }}</view>
-        <button :disabled="busy" @tap="check">检查君子签连接</button>
+        <view class="section-title">{{ readiness.provider }} · {{ readiness.environment === 'sandbox' ? '沙箱' : '待核验环境' }}</view>
+        <view class="support">签约{{ readiness.signingEnabled ? '已开启' : '未开启' }}，回调{{ readiness.callbackConfigured ? '已配置' : '待配置' }}</view>
+        <button class="action action-secondary" :disabled="busy" @tap="check">检查君子签连接</button>
       </view>
     </view>
   </view>
 </template>
 <script setup>
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { onShow, onHide } from '@dcloudio/uni-app'
 import { downloadPhoto, getSessionAccountId, request, requireSession, uploadPhoto } from '../../utils/api.js'
 const templateBase = '/ops/v1/system/contract-templates', recordBase = '/ops/v1/electronic-contracts'
 const ready = ref(false), busy = ref(false), message = ref(''), templates = ref([]), definitions = ref([]), records = ref([]), usable = ref([]), readiness = ref({})
 const definitionIndex = ref(0), selectedIndex = ref(0), newVersion = ref('1'), version = ref('1'), businessId = ref(''), detailId = ref(''), detail = ref('')
 const publishing = ref(null), provider = ref(''), review = ref(''), customer = ref({}), enterprise = ref({})
+const showPublishForm = computed(() => templates.value.includes(publishing.value))
 const status = { draft:'待发起',sending:'发起中',uncertain:'发起待核实',pending:'待签署',signed:'已签待保全',preserved:'已保全',refused:'已拒签',voided:'已作废',superseded:'换车前合同' }
 const reading = row => ['user_agreement','privacy_policy'].includes(row.businessType)
 const legal = row => ['rental','rental_incident'].includes(row.businessType)
@@ -106,7 +125,67 @@ function check() { return run(async()=>{ const result = await request('/ops/v1/s
 onShow(refresh)
 onHide(()=>{detail.value=''; detailId.value=''})
 </script>
+
 <style scoped>
-.screen { padding: 24rpx; background: #f5f6f8; }
-.card { background: white; margin: 20rpx 0; padding: 24rpx; border-radius: 16rpx; } input,picker { margin: 18rpx 0; }
+.field {
+  box-sizing: border-box;
+  min-height: 96rpx;
+  width: 100%;
+  margin: 16rpx 0;
+  padding: 20rpx;
+  border: 1px solid var(--dd-line);
+  border-radius: var(--dd-radius);
+  background: var(--dd-surface);
+  color: var(--dd-ink);
+}
+
+input.field:focus {
+  border-color: var(--dd-orange-600);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12rpx;
+  margin: 16rpx 0;
+}
+
+.direction-b-screen .action-secondary {
+  border-color: var(--dd-nav);
+}
+
+.direction-b-screen .actions .action[size="mini"] {
+  font-size: var(--dd-mobile-support);
+}
+
+.direction-b-screen .action[disabled] {
+  border-color: var(--dd-line);
+}
+
+.row-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12rpx;
+  overflow-wrap: anywhere;
+}
+
+.row-heading .section-title {
+  margin-bottom: 0;
+}
+
+.contract-detail {
+  display: block;
+  margin-top: 16rpx;
+  padding: 16rpx;
+  border: 1px solid var(--dd-line);
+  border-radius: var(--dd-radius);
+  background: var(--dd-teal-50);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.direction-b-screen .card > .action {
+  margin-top: 16rpx;
+}
 </style>

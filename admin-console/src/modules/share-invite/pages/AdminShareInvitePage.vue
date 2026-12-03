@@ -7,7 +7,7 @@
       </div>
       <div class="toolbar__actions">
         <el-input v-model="keyword" clearable placeholder="手机号 / 昵称 / 邀请码" @keyup.enter="loadShareInviteData" />
-        <el-button type="primary" @click="loadShareInviteData">刷新</el-button>
+        <el-button type="primary" plain @click="loadShareInviteData">刷新</el-button>
       </div>
     </section>
 
@@ -143,7 +143,7 @@
             <el-option label="已撤销" value="revoked" />
             <el-option label="已冻结" value="frozen" />
           </el-select>
-          <el-button @click="loadRewards">查询奖励</el-button>
+          <el-button type="primary" plain @click="loadRewards">查询奖励</el-button>
         </section>
 
         <el-table v-loading="loading" :data="inviteRewards" row-key="id" border empty-text="暂无邀请奖励">
@@ -211,7 +211,7 @@
             <el-option label="旅游" value="tour" />
             <el-option label="托管" value="hosting" />
           </el-select>
-          <el-button @click="loadShareRecords">查询分享</el-button>
+          <el-button type="primary" plain @click="loadShareRecords">查询分享</el-button>
         </section>
 
         <el-table v-loading="loading" :data="shareRecords" row-key="id" border empty-text="暂无分享记录">
@@ -234,9 +234,9 @@
       </el-tab-pane>
 
       <el-tab-pane label="邀请奖励规则" name="rules">
-        <section class="table-toolbar table-toolbar--rules">
+        <section class="table-toolbar">
           <el-button type="primary" @click="openInviteRewardRuleEditor()">新建规则</el-button>
-          <el-button @click="loadInviteRewardRules">刷新规则</el-button>
+          <el-button type="primary" plain @click="loadInviteRewardRules">刷新规则</el-button>
         </section>
 
         <el-table v-loading="loading" :data="inviteRewardRules" row-key="id" border empty-text="暂无邀请奖励规则">
@@ -286,8 +286,8 @@
       </el-tab-pane>
 
       <el-tab-pane label="操作日志" name="logs">
-        <section class="table-toolbar table-toolbar--rules">
-          <el-button @click="loadOperationLogs">刷新日志</el-button>
+        <section class="table-toolbar">
+          <el-button type="primary" plain @click="loadOperationLogs">刷新日志</el-button>
         </section>
         <el-table v-loading="loading" :data="operationLogs" row-key="id" border empty-text="暂无分享推广操作日志">
           <el-table-column label="动作" min-width="220" prop="action" />
@@ -330,7 +330,7 @@
       </el-tab-pane>
     </el-tabs>
 
-    <el-dialog v-model="rewardDialogVisible" title="更新邀请奖励状态" width="420px">
+    <el-dialog class="direction-b-dialog" v-model="rewardDialogVisible" title="更新邀请奖励状态" width="420px">
       <el-form label-width="90px">
         <el-form-item label="状态">
           <el-select v-model="rewardDraft.status">
@@ -351,7 +351,7 @@
       </template>
     </el-dialog>
 
-    <el-drawer v-model="achievementDrawerVisible" size="460px" title="编辑分享成就规则">
+    <el-drawer class="direction-b-drawer" v-model="achievementDrawerVisible" size="460px" title="编辑分享成就规则">
       <el-form label-width="90px" class="editor-form">
         <el-form-item label="规则ID">
           <strong>{{ editingAchievementId }}</strong>
@@ -383,7 +383,7 @@
       </el-form>
     </el-drawer>
 
-    <el-drawer v-model="ruleDrawerVisible" size="520px" :title="editingRuleId ? '编辑邀请奖励规则' : '新建邀请奖励规则'">
+    <el-drawer class="direction-b-drawer" v-model="ruleDrawerVisible" size="520px" :title="editingRuleId ? '编辑邀请奖励规则' : '新建邀请奖励规则'">
       <el-form label-width="120px" class="editor-form">
         <el-form-item label="规则ID">
           <el-input v-if="!editingRuleId" v-model="ruleDraft.id" />
@@ -869,6 +869,56 @@ onMounted(loadShareInviteData)
 </script>
 
 <style scoped>
+.page {
+  min-width: 0;
+  background: var(--dd-bg);
+  color: var(--dd-ink);
+}
+
+.page :deep(.el-table) {
+  --el-table-bg-color: var(--dd-surface);
+  --el-table-tr-bg-color: var(--dd-surface);
+  --el-table-header-bg-color: var(--dd-line-soft);
+  --el-table-header-text-color: var(--dd-text-secondary);
+  --el-table-border-color: var(--dd-line);
+  --el-table-row-hover-bg-color: var(--dd-teal-50);
+  border-radius: var(--dd-radius);
+}
+
+.page :deep(.el-tabs__header),
+.page :deep(.el-pagination) {
+  --el-color-primary: var(--dd-nav);
+}
+
+.direction-b-drawer {
+  --el-drawer-bg-color: var(--dd-surface);
+  max-width: 100vw;
+}
+
+.direction-b-drawer :deep(.el-drawer__header) {
+  margin-bottom: 0;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--dd-line);
+  color: var(--dd-ink);
+}
+
+.direction-b-drawer :deep(.el-drawer__title) {
+  font-size: var(--dd-pc-section);
+  font-weight: 600;
+}
+
+.direction-b-dialog {
+  --el-dialog-bg-color: var(--dd-surface);
+  --el-dialog-border-radius: var(--dd-radius-lg);
+  max-width: calc(100vw - 32px);
+}
+
+.direction-b-dialog :deep(.el-dialog__title) {
+  color: var(--dd-ink);
+  font-size: var(--dd-pc-section);
+  font-weight: 600;
+}
+
 .page,
 .toolbar,
 .table-toolbar,
@@ -884,13 +934,31 @@ onMounted(loadShareInviteData)
 
 .toolbar__actions,
 .table-toolbar {
-  grid-template-columns: 240px auto;
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  gap: 10px;
 }
 
-.table-toolbar--rules {
-  grid-template-columns: auto auto 1fr;
-  justify-content: start;
+.toolbar__actions :deep(.el-input),
+.table-toolbar :deep(.el-input) {
+  width: min(240px, 100%);
+}
+
+.table-toolbar :deep(.el-select) {
+  width: min(160px, 100%);
+}
+
+.table-toolbar {
+  padding: 12px;
+  margin-bottom: 12px;
+  border: 1px solid var(--dd-line);
+  border-radius: var(--dd-radius);
+  background: var(--dd-surface);
+}
+
+.table-toolbar :deep(.el-button + .el-button) {
+  margin-left: 0;
 }
 
 .metric-grid {
@@ -905,7 +973,8 @@ onMounted(loadShareInviteData)
   gap: 10px;
   padding: 12px;
   border: 1px solid var(--dd-line);
-  border-radius: 8px;
+  border-radius: var(--dd-radius);
+  background: var(--dd-surface);
 }
 
 .quality-strip div {
@@ -914,8 +983,8 @@ onMounted(loadShareInviteData)
 }
 
 .quality-strip span {
-  color: rgba(22, 33, 47, 0.6);
-  font-size: 12px;
+  color: var(--dd-text-secondary);
+  font-size: var(--dd-pc-support);
 }
 
 .quality-strip strong {
@@ -934,31 +1003,35 @@ onMounted(loadShareInviteData)
   gap: 6px;
   padding: 14px;
   border: 1px solid var(--dd-line);
-  border-radius: 8px;
+  border-radius: var(--dd-radius);
+  background: var(--dd-surface);
 }
 
 .metric span,
-.eyebrow,
+.metric small,
 .muted {
-  color: rgba(22, 33, 47, 0.6);
+  color: var(--dd-text-secondary);
 }
 
 .metric strong {
-  font-size: 24px;
+  font-size: var(--dd-pc-kpi);
+  font-variant-numeric: tabular-nums;
 }
 
 .eyebrow {
+  color: var(--dd-nav);
   margin: 0 0 6px;
-  font-size: 12px;
+  font-size: var(--dd-pc-support);
 }
 
 .toolbar h2 {
   margin: 0;
+  font-size: var(--dd-pc-title);
 }
 
 .insight-panel h3 {
   margin: 0;
-  font-size: 16px;
+  font-size: var(--dd-pc-section);
 }
 
 .muted {
@@ -981,9 +1054,7 @@ onMounted(loadShareInviteData)
   .metric-grid,
   .quality-strip,
   .insight-grid,
-  .toolbar,
-  .toolbar__actions,
-  .table-toolbar {
+  .toolbar {
     grid-template-columns: 1fr;
   }
 }

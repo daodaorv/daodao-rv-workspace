@@ -1,20 +1,29 @@
 <template>
-  <view class="screen">
-    <picker :range="filters" range-key="name" @change="selectFilter"><view>线索阶段：{{ filters[filter].name }}</view></picker>
-    <button :disabled="busy" @tap="load(1)">刷新线索</button>
-    <view v-if="error">{{ error }}</view>
-    <view v-if="!busy && !rows.length && !error">暂无线索</view>
+  <view class="screen direction-b-screen operation-screen">
+    <view class="card">
+      <picker :range="filters" range-key="name" @change="selectFilter">
+        <view>线索阶段：{{ filters[filter].name }}</view>
+      </picker>
+      <button class="action" :disabled="busy" @tap="load(1)">刷新线索</button>
+    </view>
+    <view v-if="error" class="error">{{ error }}</view>
+    <view v-if="!busy && !rows.length && !error" class="card support">暂无线索</view>
     <view v-for="row in rows" :key="row.id" class="card">
-      <view>{{ row.id }} · {{ labels[row.status] || '待核对' }}</view>
-      <button size="mini" :disabled="busy" @tap="open(row)">办理线索</button>
-      <template v-if="editing === row.id">
+      <view class="operation-actions">
+        <text class="section-title">{{ row.id }}</text>
+        <text class="status-pill">{{ labels[row.status] || '待核对' }}</text>
+      </view>
+      <button class="action" size="mini" :disabled="busy" @tap="open(row)">办理线索</button>
+      <view v-if="editing === row.id" class="lead-form">
         <picker v-if="assignees.length" :range="assignees" range-key="nickname" @change="assignee = assignees[Number($event.detail.value)]"><view>接待人：{{ assignee?.nickname || '请选择' }}</view></picker>
         <input v-model.trim="reason" maxlength="300" placeholder="填写办理原因" />
-        <button size="mini" :disabled="busy || !assignee || !reason" @tap="save(row, 'assign', assignee.id)">确认分配</button>
-        <button v-for="stage in stages[row.status] || []" :key="stage" size="mini" :disabled="busy || !reason || !row.assigneeId" @tap="save(row, 'stage', stage)">转为{{ labels[stage] }}</button>
-      </template>
+        <button class="action action-primary" :disabled="busy || !assignee || !reason" @tap="save(row, 'assign', assignee.id)">确认分配</button>
+        <view class="operation-actions">
+          <button class="action" v-for="stage in stages[row.status] || []" :key="stage" size="mini" :disabled="busy || !reason || !row.assigneeId" @tap="save(row, 'stage', stage)">转为{{ labels[stage] }}</button>
+        </view>
+      </view>
     </view>
-    <button v-if="page * 20 < total" :disabled="busy" @tap="load(page + 1)">更多线索</button>
+    <button class="action" v-if="page * 20 < total" :disabled="busy" @tap="load(page + 1)">更多线索</button>
   </view>
 </template>
 <script setup>
@@ -58,3 +67,12 @@ function save(row, action, value) {
 }
 onShow(() => load(1))
 </script>
+
+<style scoped src="../../styles/operations-direction-b.css"></style>
+
+<style scoped>
+.lead-form {
+  padding-top: 16rpx;
+  border-top: 1px solid var(--dd-line);
+}
+</style>

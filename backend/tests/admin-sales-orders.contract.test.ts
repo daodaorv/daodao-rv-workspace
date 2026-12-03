@@ -17,7 +17,7 @@ beforeAll(async () => {
   const login = await app.inject({ method: 'POST', url: '/api/v1/auth/login', payload: { phone: '13900000000', password: 'Passw0rd!' } })
   token = login.json().data.token
   buyerAccountId = (await app.prisma.account.findUniqueOrThrow({ where: { phone: '13800000000' } })).id
-  const { dimensions: _dims, richContent: _richContent, ...template } = await app.prisma.vehicle.findFirstOrThrow()
+  const { dimensions: _dims, richContent: _richContent, cooperationTerms: _cooperationTerms, ...template } = await app.prisma.vehicle.findFirstOrThrow()
   saleVehicleId = `sales-fixture-${randomUUID()}`
   await app.prisma.vehicle.create({ data: { ...template, id: saleVehicleId,
     brandModelProfileId: null, licensePlate: null,

@@ -17,7 +17,7 @@
 		<!-- 使用统计卡片 -->
 		<view class="stats-card">
 			<view class="stats-header">
-				<u-icon name="list" size="20" color="#FF9F29"></u-icon>
+				<u-icon name="list" size="20" color="var(--dd-action-primary)"></u-icon>
 				<text class="stats-title">优惠券统计</text>
 			</view>
 			<view class="stats-content">
@@ -42,7 +42,7 @@
 		<scroll-view class="coupons-list" scroll-y="true">
 			<!-- 空状态 -->
 			<view v-if="filteredCoupons.length === 0" class="empty-state">
-				<u-icon name="gift" size="80" color="#DDD"></u-icon>
+				<u-icon name="gift" size="80" color="var(--dd-line)"></u-icon>
 				<text class="empty-text">暂无{{ tabs[currentTab].name }}优惠券</text>
 			</view>
 
@@ -56,7 +56,7 @@
 				>
 					<!-- 即将过期标签 -->
 					<view v-if="isExpiringSoon(coupon)" class="expiring-badge">
-						<u-icon name="info-circle-fill" size="14" color="#FF4D4F"></u-icon>
+						<u-icon name="info-circle-fill" size="14" color="var(--dd-danger)"></u-icon>
 						<text class="badge-text">即将过期</text>
 					</view>
 
@@ -284,17 +284,17 @@ const getDaysUntilExpiry = (coupon: UserCouponItem) => {
 <style lang="scss" scoped>
 .coupons-page {
 	min-height: 100vh;
-	background-color: $uni-bg-color;
+	background-color: var(--dd-bg);
 	display: flex;
 	flex-direction: column;
 }
 
 // Tab头部
 .tabs-header {
-	background-color: #FFFFFF;
+	background-color: var(--dd-surface);
 	display: flex;
 	padding: 0 $uni-spacing-lg;
-	border-bottom: 2rpx solid $uni-border-color-light;
+	border-bottom: 2rpx solid var(--dd-line-soft);
 
 	.tab-item {
 		flex: 1;
@@ -304,23 +304,23 @@ const getDaysUntilExpiry = (coupon: UserCouponItem) => {
 
 		.tab-text {
 			font-size: 30rpx;
-			color: $uni-text-color-secondary;
+			color: var(--dd-text-secondary);
 		}
 
 		.tab-count {
 			font-size: 24rpx;
-			color: $uni-text-color-placeholder;
+			color: var(--dd-text-muted);
 			margin-left: $uni-spacing-xs;
 		}
 
 		&.active {
 			.tab-text {
-				color: $uni-color-primary;
+				color: var(--dd-orange-700);
 				font-weight: 600;
 			}
 
 			.tab-count {
-				color: $uni-color-primary;
+				color: var(--dd-orange-700);
 			}
 
 			&::after {
@@ -331,7 +331,7 @@ const getDaysUntilExpiry = (coupon: UserCouponItem) => {
 				transform: translateX(-50%);
 				width: 60rpx;
 				height: 4rpx;
-				background-color: $uni-color-primary;
+				background-color: var(--dd-orange-700);
 				border-radius: 2rpx;
 			}
 		}
@@ -342,9 +342,9 @@ const getDaysUntilExpiry = (coupon: UserCouponItem) => {
 .stats-card {
 	margin: $uni-spacing-md;
 	padding: $uni-spacing-lg;
-	background: linear-gradient(135deg, #FFF9F0 0%, #FFF5E6 100%);
+	background: var(--dd-surface);
 	border-radius: $uni-radius-lg;
-	border: 2rpx solid #FFE8CC;
+	border: 2rpx solid var(--dd-line);
 }
 
 .stats-header {
@@ -357,7 +357,7 @@ const getDaysUntilExpiry = (coupon: UserCouponItem) => {
 .stats-title {
 	font-size: 30rpx;
 	font-weight: bold;
-	color: $uni-color-primary;
+	color: var(--dd-orange-700);
 }
 
 .stats-content {
@@ -376,18 +376,18 @@ const getDaysUntilExpiry = (coupon: UserCouponItem) => {
 .stat-value {
 	font-size: 48rpx;
 	font-weight: bold;
-	color: $uni-color-primary;
+	color: var(--dd-orange-700);
 }
 
 .stat-label {
 	font-size: 24rpx;
-	color: $uni-text-color-placeholder;
+	color: var(--dd-text-muted);
 }
 
 .stat-divider {
 	width: 2rpx;
 	height: 80rpx;
-	background-color: #FFE8CC;
+	background-color: var(--dd-line);
 }
 
 // 优惠券列表
@@ -406,7 +406,7 @@ const getDaysUntilExpiry = (coupon: UserCouponItem) => {
 
 	.empty-text {
 		font-size: 28rpx;
-		color: $uni-text-color-placeholder;
+		color: var(--dd-text-muted);
 		margin-top: $uni-spacing-md;
 	}
 }
@@ -415,24 +415,24 @@ const getDaysUntilExpiry = (coupon: UserCouponItem) => {
 .coupon-cards {
 	.coupon-card {
 		position: relative;
-		background-color: #FFFFFF;
+		background-color: var(--dd-surface);
 		border-radius: $uni-radius-md;
 		margin-bottom: $uni-spacing-md;
 		display: flex;
 		overflow: hidden;
-		box-shadow: $uni-shadow-card;
+		box-shadow: var(--dd-shadow-card);
 
 		&.disabled {
 			opacity: 0.6;
 		}
 
 		&.expiring-soon {
-			border: 2rpx solid #FF4D4F;
+			border: 2rpx solid var(--dd-danger);
 		}
 
 		.coupon-left {
 			width: 220rpx;
-			background: $uni-color-primary-gradient;
+			background: var(--dd-orange-100);
 			display: flex;
 			flex-direction: column;
 			align-items: center;
@@ -448,12 +448,12 @@ const getDaysUntilExpiry = (coupon: UserCouponItem) => {
 				transform: translateY(-50%);
 				width: 24rpx;
 				height: 24rpx;
-				background-color: $uni-bg-color;
+				background-color: var(--dd-bg);
 				border-radius: 50%;
 			}
 
 			.coupon-amount {
-				color: #FFFFFF;
+				color: var(--dd-orange-700);
 				display: flex;
 				align-items: baseline;
 				margin-bottom: $uni-spacing-xs;
@@ -470,7 +470,7 @@ const getDaysUntilExpiry = (coupon: UserCouponItem) => {
 			}
 
 			.coupon-condition {
-				color: rgba(255, 255, 255, 0.9);
+				color: var(--dd-text-secondary);
 				font-size: 22rpx;
 			}
 		}
@@ -484,13 +484,13 @@ const getDaysUntilExpiry = (coupon: UserCouponItem) => {
 			align-items: center;
 			gap: 4rpx;
 			padding: 6rpx $uni-spacing-sm;
-			background-color: rgba(255, 77, 79, 0.1);
+			background-color: var(--dd-danger-soft);
 			border-radius: $uni-radius-xs;
 			z-index: 1;
 
 			.badge-text {
 				font-size: 20rpx;
-				color: #FF4D4F;
+				color: var(--dd-danger);
 				font-weight: 500;
 			}
 		}
@@ -504,13 +504,13 @@ const getDaysUntilExpiry = (coupon: UserCouponItem) => {
 			.coupon-name {
 				font-size: 32rpx;
 				font-weight: 600;
-				color: $uni-text-color;
+				color: var(--dd-ink);
 				margin-bottom: $uni-spacing-xs;
 			}
 
 			.coupon-desc {
 				font-size: 24rpx;
-				color: $uni-text-color-secondary;
+				color: var(--dd-text-secondary);
 				margin-bottom: $uni-spacing-md;
 			}
 
@@ -523,12 +523,12 @@ const getDaysUntilExpiry = (coupon: UserCouponItem) => {
 
 			.coupon-time {
 				font-size: 22rpx;
-				color: $uni-text-color-placeholder;
+				color: var(--dd-text-muted);
 			}
 
 			.expiring-days {
 				font-size: 22rpx;
-				color: #FF4D4F;
+				color: var(--dd-danger);
 				font-weight: 500;
 			}
 
@@ -537,8 +537,8 @@ const getDaysUntilExpiry = (coupon: UserCouponItem) => {
 
 				.use-btn {
 					padding: $uni-spacing-sm $uni-spacing-lg;
-					background: $uni-color-primary-gradient;
-					color: #FFFFFF;
+					background: var(--dd-action-primary);
+					color: var(--dd-surface);
 					border-radius: $uni-radius-lg;
 					font-size: 26rpx;
 					border: none;
@@ -557,13 +557,13 @@ const getDaysUntilExpiry = (coupon: UserCouponItem) => {
 					font-size: 24rpx;
 
 					&.used {
-						background-color: $uni-bg-color;
-						color: $uni-text-color-placeholder;
+						background-color: var(--dd-bg);
+						color: var(--dd-text-muted);
 					}
 
 					&.expired {
-						background-color: rgba(255, 77, 79, 0.1);
-						color: #FF4D4F;
+						background-color: var(--dd-danger-soft);
+						color: var(--dd-danger);
 					}
 				}
 			}
@@ -573,24 +573,28 @@ const getDaysUntilExpiry = (coupon: UserCouponItem) => {
 
 // 底部兑换入口
 .exchange-footer {
-	background-color: #FFFFFF;
+	background-color: var(--dd-surface);
 	padding: $uni-spacing-md $uni-spacing-lg;
 	box-shadow: 0 -4rpx 12rpx rgba(0, 0, 0, 0.05);
 
 	.exchange-btn {
 		width: 100%;
 		padding: $uni-spacing-md;
-		background: $uni-color-primary-gradient;
-		color: #FFFFFF;
+		background: var(--dd-surface);
+		border: 1px solid var(--dd-nav);
+		color: var(--dd-nav);
 		border-radius: $uni-radius-btn;
 		font-size: 32rpx;
 		font-weight: 600;
-		border: none;
 		transition: all 0.3s ease;
 
 		&:active {
 			opacity: 0.8;
 			transform: scale(0.98);
+		}
+
+		&::after {
+			border: none;
 		}
 	}
 }
@@ -598,7 +602,7 @@ const getDaysUntilExpiry = (coupon: UserCouponItem) => {
 // 兑换弹窗
 .exchange-dialog {
 	width: 560rpx;
-	background-color: #FFFFFF;
+	background-color: var(--dd-surface);
 	border-radius: $uni-radius-md;
 	padding: 48rpx $uni-spacing-lg $uni-spacing-lg;
 
@@ -607,14 +611,14 @@ const getDaysUntilExpiry = (coupon: UserCouponItem) => {
 		text-align: center;
 		font-size: 36rpx;
 		font-weight: 600;
-		color: $uni-text-color;
+		color: var(--dd-ink);
 		margin-bottom: 40rpx;
 	}
 
 	.exchange-input {
 		width: 100%;
 		padding: $uni-spacing-md;
-		border: 2rpx solid $uni-border-color-light;
+		border: 2rpx solid var(--dd-line-soft);
 		border-radius: $uni-radius-sm;
 		font-size: 28rpx;
 		margin-bottom: 40rpx;
@@ -639,13 +643,13 @@ const getDaysUntilExpiry = (coupon: UserCouponItem) => {
 		}
 
 		.cancel-btn {
-			background-color: $uni-bg-color;
-			color: $uni-text-color-secondary;
+			background-color: var(--dd-bg);
+			color: var(--dd-text-secondary);
 		}
 
 		.confirm-btn {
-			background: $uni-color-primary-gradient;
-			color: #FFFFFF;
+			background: var(--dd-action-primary);
+			color: var(--dd-surface);
 		}
 	}
 }

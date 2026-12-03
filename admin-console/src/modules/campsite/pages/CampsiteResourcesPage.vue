@@ -61,9 +61,14 @@
       </el-table-column>
     </el-table>
 
-    <el-drawer v-model="detailVisible" size="680px" title="营地资源配置">
+    <el-drawer v-model="detailVisible" size="min(680px, 100%)" title="营地资源配置">
       <div v-if="selectedCampsite" class="drawer-body">
-        <el-form label-position="top" class="edit-form">
+        <el-form
+          label-position="top"
+          class="edit-form drawer-panel"
+          @focusin="editingSection = 'profile'"
+          @pointerdown="editingSection = 'profile'"
+        >
           <el-form-item label="责任门店"><el-select v-model="resourceForm.responsibleStoreId" filterable placeholder="请选择责任门店"><el-option v-for="store in storeOptions" :key="store.id" :label="store.name" :value="store.id" /></el-select></el-form-item>
           <el-form-item label="起价">
             <el-input-number v-model="resourceForm.minPrice" :min="0" :step="10" />
@@ -97,7 +102,7 @@
           </el-form-item>
           <div class="drawer-actions">
             <el-button @click="detailVisible = false">关闭</el-button>
-            <el-button type="primary" :loading="activeCampsiteId === selectedCampsite.id" @click="saveProfile">
+            <el-button type="primary" :plain="editingSection !== 'profile'" :loading="activeCampsiteId === selectedCampsite.id" @click="saveProfile">
               保存营地
             </el-button>
           </div>
@@ -113,7 +118,12 @@
             <el-button :disabled="!canManageResources || creatingSite" @click="addSite">新增营位</el-button>
           </el-form>
           <h3>图片管理</h3>
-          <el-form label-position="top" class="site-type-form">
+          <el-form
+            label-position="top"
+            class="site-type-form drawer-panel"
+            @focusin="editingSection = 'images'"
+            @pointerdown="editingSection = 'images'"
+          >
             <el-form-item label="新增图片地址">
               <el-input v-model="imageForm.url" placeholder="https://..." />
             </el-form-item>
@@ -125,7 +135,7 @@
                 <input type="file" accept="image/jpeg,image/png,image/webp" :disabled="!canManageResources || activeImageKey !== ''" @change="uploadImage" />
                 上传到营地目录
               </label>
-              <el-button type="primary" :disabled="!canManageResources" :loading="activeImageKey === `${selectedCampsite.id}:add`" @click="addImage">
+              <el-button type="primary" :plain="editingSection !== 'images'" :disabled="!canManageResources" :loading="activeImageKey === `${selectedCampsite.id}:add`" @click="addImage">
                 新增图片
               </el-button>
             </div>
@@ -159,7 +169,13 @@
             </el-table-column>
           </el-table>
 
-          <el-form v-if="selectedSiteType" label-position="top" class="site-type-form">
+          <el-form
+            v-if="selectedSiteType"
+            label-position="top"
+            class="site-type-form drawer-panel"
+            @focusin="editingSection = 'site'"
+            @pointerdown="editingSection = 'site'"
+          >
             <strong>{{ selectedSiteType.name }}</strong>
             <el-form-item label="价格">
               <el-input-number v-model="siteTypeForm.price" :min="0" :step="10" />
@@ -174,13 +190,19 @@
               </el-select>
             </el-form-item>
             <div class="drawer-actions">
-              <el-button type="primary" :disabled="!canManageResources" :loading="activeSiteTypeId === selectedSiteType.id" @click="saveSiteType">
+              <el-button type="primary" :plain="editingSection !== 'site'" :disabled="!canManageResources" :loading="activeSiteTypeId === selectedSiteType.id" @click="saveSiteType">
                 保存营位
               </el-button>
             </div>
           </el-form>
 
-          <el-form v-if="selectedSiteType" label-position="top" class="site-type-form">
+          <el-form
+            v-if="selectedSiteType"
+            label-position="top"
+            class="site-type-form drawer-panel"
+            @focusin="editingSection = 'calendar'"
+            @pointerdown="editingSection = 'calendar'"
+          >
             <h3>日历价 / 库存日历</h3>
             <div class="form-grid">
               <el-form-item label="开始日期">
@@ -196,14 +218,14 @@
             </el-form-item>
             <div class="drawer-actions">
               <el-button :disabled="!canManageResources" :loading="activeCalendarSiteTypeId === selectedSiteType.id" @click="loadCalendar">加载日历</el-button>
-              <el-button type="primary" :disabled="!canManageResources" :loading="activeCalendarSiteTypeId === selectedSiteType.id" @click="saveCalendar">保存日历价库存</el-button>
+              <el-button type="primary" :plain="editingSection !== 'calendar'" :disabled="!canManageResources" :loading="activeCalendarSiteTypeId === selectedSiteType.id" @click="saveCalendar">保存日历价库存</el-button>
             </div>
           </el-form>
         </section>
       </div>
     </el-drawer>
 
-    <el-drawer v-model="createVisible" size="520px" title="新增营地">
+    <el-drawer v-model="createVisible" size="min(520px, 100%)" title="新增营地">
       <el-form label-position="top" class="edit-form">
         <el-form-item label="责任门店"><el-select v-model="createForm.responsibleStoreId" filterable placeholder="请选择责任门店"><el-option v-for="store in storeOptions" :key="store.id" :label="store.name" :value="store.id" /></el-select></el-form-item>
         <el-form-item label="营地名称"><el-input v-model="createForm.name" /></el-form-item>
@@ -286,6 +308,7 @@ const resourceStatusLabel = (status?: string) => ({ active: '上架', inactive: 
 const loading = ref(false)
 const errorMessage = ref('')
 const detailVisible = ref(false)
+const editingSection = ref<'profile' | 'images' | 'site' | 'calendar'>('profile')
 const createVisible = ref(false)
 const creatingCampsite = ref(false)
 const activeCampsiteId = ref('')
@@ -364,6 +387,7 @@ async function loadDetail(campsite: AdminCampsiteRecord) {
     siteTypeForm.value = createCampsiteSiteTypeForm(selectedSiteType.value)
     imageForm.value = createCampsiteImageForm()
     calendarForm.value = createCampsiteCalendarEditorForm([])
+    editingSection.value = 'profile'
     detailVisible.value = true
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '营地详情加载失败'
@@ -400,6 +424,7 @@ async function saveProfile() {
 }
 
 function editSiteType(siteType: AdminCampsiteSiteTypeRecord) {
+  editingSection.value = 'site'
   const normalized = normalizeCampsiteSiteTypePayload(siteType)
   selectedSiteType.value = normalized
   siteTypeForm.value = createCampsiteSiteTypeForm(normalized)
@@ -616,20 +641,59 @@ onMounted(async () => {
 }
 
 .toolbar {
-  grid-template-columns: minmax(0, 1fr) auto;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
   align-items: end;
+  padding: 16px;
+  border: 1px solid var(--dd-line);
+  border-radius: var(--dd-radius);
+  background: var(--dd-card);
 }
 
 .toolbar__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.form-grid {
   display: grid;
-  grid-template-columns: 240px 140px auto;
-  gap: 10px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.toolbar__actions :deep(.el-input) {
+  width: 240px;
+  max-width: 100%;
+}
+
+.toolbar__actions :deep(.el-select) {
+  width: 140px;
+  max-width: 100%;
+}
+
+.toolbar__actions :deep(.el-button + .el-button),
+.drawer-actions :deep(.el-button + .el-button) {
+  margin-left: 0;
+}
+
+.toolbar h2 {
+  font-size: var(--dd-pc-title);
+  line-height: var(--dd-leading-title);
+}
+
+.drawer-panel {
+  padding: 16px;
+  border: 1px solid var(--dd-line);
+  border-radius: var(--dd-radius);
+  background: var(--dd-card);
 }
 
 .eyebrow {
   margin: 0 0 6px;
-  color: rgba(22, 33, 47, 0.56);
-  font-size: 12px;
+  color: var(--dd-link);
+  font-size: var(--dd-pc-support);
 }
 
 .toolbar h2,
@@ -639,14 +703,35 @@ onMounted(async () => {
 
 .muted {
   display: block;
-  color: rgba(22, 33, 47, 0.6);
+  color: var(--dd-text-secondary);
 }
 
 .drawer-actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
-  gap: 10px;
+  gap: 8px;
 }
-.upload-media-button { position: relative; display: inline-flex; align-items: center; padding: 8px 14px; border: 1px solid #dcdfe6; border-radius: 4px; cursor: pointer; color: #409eff; background: #fff; }
+.upload-media-button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  padding: 8px 14px;
+  border: 1px solid var(--dd-line);
+  border-radius: var(--dd-radius);
+  cursor: pointer;
+  color: var(--dd-link);
+  background: var(--dd-card);
+}
+
+.upload-media-button:focus-within {
+  outline: 2px solid var(--dd-link);
+  outline-offset: 2px;
+}
 .upload-media-button input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+@media (max-width: 600px) {
+  .form-grid {
+    grid-template-columns: 1fr;
+  }
+}
 </style>

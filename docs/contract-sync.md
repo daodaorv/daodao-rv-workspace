@@ -2118,3 +2118,33 @@ PC 与微信平台资源管理员按原收款记录申请营地退款，提交�
 ## 2026-11-30 特惠订单备注
 
 特惠订单由 `specialOfferId` 或已冻结的特惠计价快照识别。创建订单时，`remarks` 仅保存提交的普通备注，未提交时为空。已有备注原文保持原样。订单 `returnStoreId` 继续表示还车门店。
+
+## 2026-12-02 分润与合作服务合看线框
+
+- PC 在车辆库录入合作供车并绑定已启用的车辆来源方档案。车辆资料的 `cooperationTerms` 为互斥对象，`points` 使用整数 `platformBasisPoints`，`floor` 使用整数 `dailyCents`。两者均须填 `startsAt`、`endsAt`，格式为 `YYYY-MM-DD`。`null` 清空。以车辆当前保存的值为准。按天底价与内部成本 `rental_daily` 分开存储。
+- `POST /api/admin/v1/vehicles/cooperation-terms/apply` 在同一事务内为一批车辆写入合作方式，需通过车辆管理及门店范围校验。车辆列表支持 `sourceType`、`sourceOwnerId`、`cooperationMode` 筛选。合作条款读写需同时启用合作与分润开关。
+- 普通租赁和特惠的创单快照排除门店服务费、异地还车费和保险费。订单完成后才入账，退款按比例冲减。先按既有托管链路或车辆合作方式计算供车方锁定额，再从平台剩余分给获客及其他参与方。分享与渠道互斥。门店服务费和可选门店剩余分润分科目。
+- `GET /api/admin/v1/commission/rental-reconciliation` 返回分页总表。科目筛选只作用于页面列表，`/export` 保留关键词范围内所有科目并在一个 CSV 文件中分列。合作服务应收、车主应付、合作商应付和租客费用对照分别显示。分润及结算总表使用 `commission.manage`，合作档案与 PC 服务使用 `cooperation.partners.manage`。合作服务的账单、调整和复核沿用各自的 `cooperation.finance.*` 权限。已有自定义角色的权限记录需单独配置。
+- `GET /api/v1/commission/my-earnings?rentalPromotion=true` 按登录账号隔离，仅列本人分享所得的租赁订单分润。小程序托管收益复用既有入账链路并展示订单快照中的锁定比例。移动端现场交接经开关与门店范围校验。
+- `/api/v1/cooperation/my-handover` 用于档案已绑定的合作商查询本方车辆和服务单，以及提交代交接。开单须选择已入库的车辆，提供外部订单号、预计起止时间与服务项目，可同时选择取还与停车。PC 通过 `POST /api/admin/v1/cooperation/services` 开单，外部订单号及平台订单 ID 两者只填一项。费用按批准规则快照计算。待确认的新服务单可按 `expectedVersion` 修改预计起止时间、联系人、电话和备注，费用快照及关联继续沿用开单记录。
+- 现场端从 `/api/ops/v1/cooperation/parking-services` 办理双签、停车进出场和入库。入库请求的 `disposition` 取 `relist` 或 `standby`，同一事务更新服务单与车辆库状态。本店分账使用 `/api/ops/v1/cooperation/store-reconciliation`。
+- 本记录对应未合入隔离分支的已确认页面结构。生产及示例开关默认关闭。小程序和移动管理端需在 HBuilderX 中人工编译验证。
+
+### 2026-12-02 本机线框缺陷修正
+
+- `GET /api/admin/v1/commission/rental-parties?purpose=plan|filter` 受分润开关、`commission.manage` 及平台范围约束。方案用途返回具有有效门店或经营方身份的有效合作方。筛选用途返回合作档案和现有车辆或完单快照关联的托管车主，仅提供标识、名称及选项展示字段。既有车辆来源和合作档案接口保留原权限。
+- 订单分账按来源主体、托管车主或已入账租赁分录中的指定参与方筛选。结算总表及 CSV 优先读取完单分录的费用快照，缺少完单分录的历史订单仍读取原费用记录。
+- 服务单列表的项目类型和关联方式取交集。取还包含 `handover`、`pickup` 和 `return`。
+- 小程序代交接摘要的租赁分账区还需小程序分润开关。托管收益沿用既有收入响应，以入账日期和记录状态展示已入账，并可查看逐单只读详情。移动端交车完成后进入待回收列表，组合单保留停车办理。
+
+### 2026-12-03 删除错误的服务单 H5 现场跳转
+
+- 已删除电脑端服务单详情跳转移动管理端 H5 现场单的入口及其打开、登录回跳逻辑。现场办理继续由门店员工从移动管理端待办列表进入，普通登录回跳保持原行为。
+
+### 2026-12-03 合作商服务申请的两种车辆情况
+
+- PC 与移动管理端使用独立合作商会话。`POST /api/v1/cooperation/partner-portal/login` 验证现有账号密码和有效档案绑定。申请、列表、详情和门店车辆选项通过 `/api/v1/cooperation/partner-applications` 及其子路径办理，逐请求校验绑定及档案门店范围。合作商凭证与员工执行凭证隔离。
+- 申请记录合作商订单号、执行门店、租赁起止日期、租客姓名、租客电话及服务项目，取还和停车可同选。库内车选择该门店车辆，无处置字段。库外车提交执行车牌和 `return_to_partner` 或 `intake_to_store`，不从车辆库选车。平台租赁主单独立履约。本申请只结算取还费与停车费。
+- 现场完成服务和双边验收后，库内车完结并继续由车辆库管理。库外车返回合作商时进入待交接，员工实际交回后完结。库外车直接入库时进入待入库，页面显示执行中。执行门店车辆管理员从 `GET /api/ops/v1/vehicles/cooperation-intakes/:id` 获取锁定门店和车牌，在现有入库页补全档案。`POST /api/ops/v1/vehicles` 携带 `cooperationServiceId` 和 `cooperationServiceVersion`，车辆建档、服务单完结与审计同事务提交。
+- MySQL 迁移 `20261203000100_cooperation_service_order_vehicle_cases` 保留原有六种服务单状态，并允许写入待交接 `pending_partner_handover` 和待入库 `pending_intake`。
+- 取还费在完结时按冻结规则计入。停车费按实际离场计费。账单仍要求服务和双边验收完成。小程序 `GET /api/v1/cooperation/my-handover` 仅用于本人结算摘要，取消小程序代交接创建入口。

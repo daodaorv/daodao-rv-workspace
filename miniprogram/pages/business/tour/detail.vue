@@ -219,7 +219,7 @@ onLoad((options = {}) => {
 <style scoped lang="scss">
 .page {
   min-height: 100vh;
-  background: #f5f7fb;
+  background: $uni-bg-color;
 }
 
 .gallery {
@@ -235,9 +235,10 @@ onLoad((options = {}) => {
 .panel {
   margin: 24rpx;
   padding: 28rpx;
-  border-radius: 24rpx;
-  background: #ffffff;
-  box-shadow: 0 12rpx 36rpx rgba(15, 23, 42, 0.08);
+  border: 1px solid $uni-border-color;
+  border-radius: $uni-radius-lg;
+  background: $uni-bg-color-card;
+  box-shadow: $uni-shadow-card;
 }
 
 .title-row,
@@ -254,7 +255,7 @@ onLoad((options = {}) => {
   flex: 1;
   font-size: 36rpx;
   font-weight: 700;
-  color: #1d2129;
+  color: $uni-text-color;
 }
 
 .hot-tag,
@@ -281,7 +282,7 @@ onLoad((options = {}) => {
 }
 
 .meta-list {
-  color: #4e5969;
+  color: $uni-text-color-secondary;
   font-size: 24rpx;
 }
 
@@ -297,7 +298,7 @@ onLoad((options = {}) => {
 .item-extra,
 .bullet-item,
 .batch-meta {
-  color: #4e5969;
+  color: $uni-text-color-secondary;
   font-size: 24rpx;
 }
 
@@ -310,7 +311,7 @@ onLoad((options = {}) => {
   margin-bottom: 18rpx;
   font-size: 30rpx;
   font-weight: 600;
-  color: #1d2129;
+  color: $uni-text-color;
 }
 
 .batch-list {
@@ -321,7 +322,7 @@ onLoad((options = {}) => {
 
 .batch-card {
   padding: 20rpx;
-  border: 2rpx solid #e5e6eb;
+  border: 2rpx solid $uni-border-color;
   border-radius: 18rpx;
 }
 
@@ -348,7 +349,7 @@ onLoad((options = {}) => {
 }
 
 .batch-card.active {
-  border-color: #ff9f29;
+  border-color: $uni-color-primary;
   background: #fff7e8;
 }
 
@@ -360,7 +361,7 @@ onLoad((options = {}) => {
 .item-title {
   font-size: 28rpx;
   font-weight: 600;
-  color: #1d2129;
+  color: $uni-text-color;
 }
 
 .section-item + .section-item,
@@ -369,11 +370,11 @@ onLoad((options = {}) => {
 }
 
 .warning {
-  color: #d03050;
+  color: $uni-color-error;
 }
 
 .bottom-space {
-  height: 140rpx;
+  height: calc(136rpx + env(safe-area-inset-bottom));
 }
 
 .bottom-bar {
@@ -385,14 +386,25 @@ onLoad((options = {}) => {
   align-items: center;
   justify-content: space-between;
   padding: 20rpx 24rpx calc(20rpx + env(safe-area-inset-bottom));
-  background: #ffffff;
+  background: $uni-bg-color-card;
   box-shadow: 0 -8rpx 24rpx rgba(15, 23, 42, 0.08);
 }
 
 .book-btn {
   min-width: 220rpx;
-  border-radius: 999rpx;
-  background: #ff9f29;
-  color: #ffffff;
+  min-height: 88rpx;
+  line-height: 88rpx;
+  margin: 0;
+  border-radius: $uni-radius-btn;
+  background: $uni-color-primary;
+  color: $uni-text-color-inverse;
+
+  &::after {
+    border: none;
+  }
+}
+.book-btn[disabled] {
+  background: $uni-bg-color-grey;
+  color: $uni-text-color-placeholder;
 }
 </style>

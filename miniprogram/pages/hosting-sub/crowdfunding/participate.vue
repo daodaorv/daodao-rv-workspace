@@ -258,13 +258,13 @@ async function submitParticipation() {
 .page {
   min-height: 100vh;
   padding: 24rpx 24rpx 160rpx;
-  background: #f6f8fb;
+  background: var(--dd-bg);
 }
 
 .section {
   margin-bottom: 20rpx;
   padding: 28rpx;
-  background: #ffffff;
+  background: var(--dd-surface);
   border-radius: 24rpx;
 }
 
@@ -277,7 +277,7 @@ async function submitParticipation() {
   width: 180rpx;
   height: 140rpx;
   border-radius: 18rpx;
-  background: #e9edf2;
+  background: var(--dd-line);
 }
 
 .project-info {
@@ -290,12 +290,12 @@ async function submitParticipation() {
 .project-title {
   font-size: 30rpx;
   font-weight: 700;
-  color: #1d2129;
+  color: var(--dd-ink);
 }
 
 .project-subtitle,
 .project-meta {
-  color: #5f6472;
+  color: var(--dd-text-secondary);
   font-size: 24rpx;
 }
 
@@ -306,7 +306,7 @@ async function submitParticipation() {
 .form-label {
   display: block;
   margin-bottom: 12rpx;
-  color: #1d2129;
+  color: var(--dd-ink);
   font-size: 26rpx;
   font-weight: 600;
 }
@@ -315,7 +315,7 @@ async function submitParticipation() {
 .form-textarea {
   display: block;
   width: auto;
-  background: #f7f9fc;
+  background: var(--dd-line-soft);
   border-radius: 18rpx;
   padding: 22rpx 20rpx;
   font-size: 26rpx;
@@ -334,11 +334,11 @@ async function submitParticipation() {
   display: flex;
   justify-content: space-between;
   font-size: 24rpx;
-  color: #5f6472;
+  color: var(--dd-text-secondary);
 }
 
 .highlight {
-  color: #00b578;
+  color: var(--dd-orange-600);
   font-weight: 700;
 }
 
@@ -355,18 +355,18 @@ async function submitParticipation() {
 }
 
 .risk-title {
-  color: #1d2129;
+  color: var(--dd-ink);
   font-size: 28rpx;
   font-weight: 700;
 }
 
 .risk-version {
-  color: #86909c;
+  color: var(--dd-text-muted);
   font-size: 22rpx;
 }
 
 .risk-summary {
-  color: #5f6472;
+  color: var(--dd-text-secondary);
   font-size: 24rpx;
   line-height: 1.6;
 }
@@ -380,7 +380,7 @@ async function submitParticipation() {
 .risk-item {
   display: flex;
   gap: 12rpx;
-  color: #4e5969;
+  color: var(--dd-text-secondary);
   font-size: 24rpx;
   line-height: 1.55;
 }
@@ -391,22 +391,22 @@ async function submitParticipation() {
   height: 10rpx;
   margin-top: 14rpx;
   border-radius: 50%;
-  background: #ff7d00;
+  background: var(--dd-warning);
 }
 
 .agreement-row {
   display: flex;
   gap: 18rpx;
   align-items: center;
-  color: #5f6472;
+  color: var(--dd-text-secondary);
   font-size: 24rpx;
   line-height: 1.6;
 }
 
 .final-confirm {
   padding-top: 12rpx;
-  border-top: 1rpx solid #edf0f5;
-  color: #1d2129;
+  border-top: 1rpx solid var(--dd-line-soft);
+  color: var(--dd-ink);
   font-weight: 600;
 }
 
@@ -420,8 +420,9 @@ async function submitParticipation() {
 }
 
 .primary-button {
-  border-radius: 999rpx;
-  background: #1f6fff;
-  color: #ffffff;
+  border-radius: var(--dd-radius);
+  background: var(--dd-action-primary);
+  color: var(--dd-surface);
+  min-height: 88rpx;
 }
 </style>

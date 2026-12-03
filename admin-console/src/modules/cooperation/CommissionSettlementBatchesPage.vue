@@ -28,6 +28,7 @@
 import { computed, ref, reactive } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { listCommissionAllocations, listCommissionSettlementBatches, getCommissionSettlementBatch, reviewCommissionSettlementBatch, payCommissionSettlementBatch, uploadCommissionSettlementPaymentProof, type CommissionSettlementBatch, type CommissionSettlementMethod } from '../../api/commission'
+const props = defineProps<{ initialBatchId?: string }>()
 const roleLabels:Record<string,string>={distributor:'分销商',store:'合作门店',vehicle_source:'车辆来源方',partner:'合作商',supplier:'供应商',user:'用户',service_provider:'服务执行方'}
 const statusLabels:Record<string,string>={draft:'草稿',approved:'待付款',paid:'已付款'}
 const page=ref(1), total=ref(0)
@@ -38,7 +39,7 @@ const paymentBusy=ref(false), uploadingProof=ref(false), reviewBusy=ref(false), 
 const selectedSettlementMethod=ref<CommissionSettlementMethod|null>(null)
 const busy=computed(()=>paymentBusy.value || uploadingProof.value || reviewBusy.value || detailBusy.value)
 function closeDetail(done:()=>void){if(!busy.value)done()}
-async function openDetail(row:CommissionSettlementBatch){
+async function openDetail(row:Pick<CommissionSettlementBatch, 'id'>){
   if(busy.value)return
   detailBusy.value=true;error.value='';selectedSettlementMethod.value=null
   try{
@@ -90,6 +91,7 @@ async function paySelected(){
 }
 
 void load()
+if (props.initialBatchId) void openDetail({ id: props.initialBatchId })
 </script>
 <style scoped>.settlement-page{display:grid;gap:18px;padding:24px}.page-header{display:flex;justify-content:space-between;align-items:flex-start}.page-header h2,.page-header p{margin:0}.page-header p{margin-top:8px;color:var(--dd-muted)}.el-select{width:180px}.payment-form{display:flex;gap:12px;align-items:center;margin:16px 0}.drawer-actions{display:flex;justify-content:flex-end;margin-top:16px}</style>
 

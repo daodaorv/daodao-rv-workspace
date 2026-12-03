@@ -1,6 +1,6 @@
 <template>
   <el-form label-position="top" @submit.prevent="submit">
-    <p>{{ vehicle }} · {{ store }}</p>
+    <p class="cost-binding">{{ vehicle }} · {{ store }}</p>
     <el-form-item label="成本类型">
       <el-select v-model="costType">
         <el-option v-for="type in costTypes" :key="type" :label="type" :value="type" />
@@ -12,7 +12,7 @@
     <el-form-item label="原因说明">
       <el-input v-model="reason" maxlength="1000" type="textarea" show-word-limit />
     </el-form-item>
-    <p>成本单不关联租赁订单。车主支付后，车辆所属门店可安排服务。</p>
+    <p class="cost-note">成本单不关联租赁订单。车主支付后，车辆所属门店可安排服务。</p>
     <el-alert v-if="error" :title="error" type="error" :closable="false" />
     <el-button type="primary" native-type="submit" :loading="busy" :disabled="!amount || !reason.trim()">
       提交成本单，通知车主确认
@@ -57,3 +57,17 @@ async function submit() {
   }
 }
 </script>
+
+<style scoped>
+.cost-binding {
+  padding: 12px 14px;
+  border-radius: var(--dd-radius);
+  background: var(--dd-teal-50);
+  color: var(--dd-nav);
+  overflow-wrap: anywhere;
+}
+
+.cost-note {
+  color: var(--dd-text-secondary);
+}
+</style>

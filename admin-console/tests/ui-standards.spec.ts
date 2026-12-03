@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest'
 const rootDir = path.resolve(import.meta.dirname, '../..')
 const mainSource = fs.readFileSync(path.join(rootDir, 'admin-console/src/main.ts'), 'utf8')
 const stylesSource = fs.readFileSync(path.join(rootDir, 'admin-console/src/styles/main.css'), 'utf8')
+const themeSource = fs.readFileSync(path.join(rootDir, 'shared/ui/direction-b.css'), 'utf8')
 const standardSource = fs.readFileSync(path.join(rootDir, 'docs/ui-design-standards.md'), 'utf8')
 
 describe('ui design standards', () => {
@@ -13,7 +14,9 @@ describe('ui design standards', () => {
   })
 
   it('keeps admin surfaces on the documented 8px radius system', () => {
-    expect(stylesSource).toContain('--dd-radius: 8px;')
+    expect(mainSource).toContain("import '../../shared/ui/direction-b.css'")
+    expect(themeSource).toContain('--dd-radius: 8px;')
+    expect(stylesSource).toContain('border-radius: var(--dd-radius)')
     expect(stylesSource).not.toContain('border-radius: 24px')
     expect(stylesSource).not.toContain('border-radius: 999px')
   })

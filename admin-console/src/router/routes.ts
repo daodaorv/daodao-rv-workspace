@@ -1,4 +1,5 @@
 import type { RouteRecordRaw } from 'vue-router'
+import { cooperationManagementEnabled, cooperationServiceEnabled, rentalCommissionEnabled } from '@/config/business-features'
 export const routes: RouteRecordRaw[] = [
   {
     path: '/login',
@@ -8,10 +9,32 @@ export const routes: RouteRecordRaw[] = [
       public: true
     }
   },
+  ...(cooperationServiceEnabled ? [{
+    path: '/cooperation-services/apply',
+    name: 'partner-service-applications',
+    component: () => import('@/modules/cooperation/PartnerServiceApplicationsPage.vue'),
+    meta: { public: true }
+  }] : []),
   {
     path: '/',
     component: () => import('@/layouts/AppShell.vue'),
     children: [
+      ...(rentalCommissionEnabled ? [{
+        path: 'finance/rental-settlements/:panel(fees|plans|orders|reconciliation)?',
+        name: 'rental-settlements',
+        component: () => import('@/modules/cooperation/RentalSettlementsPage.vue'),
+        meta: { requiresAuth: true, moduleCode: 'commission', actionCode: 'commission.manage', dataScopeType: 'platform' }
+      }] : []),
+      ...(cooperationManagementEnabled ? [
+        { path: 'cooperation-services/partners', name: 'cooperation-profiles', component: () => import('@/modules/cooperation/CooperationProfilesPage.vue'), meta: { requiresAuth: true, moduleCode: 'cooperation', actionCode: 'cooperation.partners.manage', dataScopeType: 'platform' } },
+        { path: 'cooperation-services/rules', name: 'cooperation-rules', component: () => import('@/modules/cooperation/CooperationRulesPage.vue'), meta: { requiresAuth: true, moduleCode: 'cooperation', actionCode: 'cooperation.partners.manage', dataScopeType: 'platform' } },
+      ] : []),
+      ...(cooperationServiceEnabled ? [{
+        path: 'cooperation-services/orders/:id?',
+        name: 'cooperation-service-orders',
+        component: () => import('@/modules/cooperation/CooperationServiceOrdersPage.vue'),
+        meta: { requiresAuth: true, moduleCode: 'cooperation', actionCode: 'cooperation.partners.manage', dataScopeType: 'store_or_above' }
+      }] : []),
       { path: 'finance/settlements', name: 'settlement-center', component: () => import('@/modules/finance/pages/SettlementCenterPage.vue'), meta: { requiresAuth: true, moduleCode: 'finance', actionCode: 'finance.view', dataScopeType: 'store_or_above' } },
       { path: 'mall', name: 'mall', component: () => import('@/modules/finance/pages/SalesOrdersPage.vue'), meta: { requiresAuth: true, moduleCode: 'mall', actionCode: 'finance.view', anyActionCodes: ['finance.view', 'mall.listings.view', 'mall.leads.manage', 'mall.appointments.manage', 'mall.consignments.view'], dataScopeType: 'store_or_above' } },
       { path: 'value-fees', name: 'value-fees', component: () => import('@/modules/value-fees/pages/ValueFeeCenterPage.vue'), meta: { requiresAuth: true, moduleCode: 'value-fees', actionCode: 'value-fees.view', dataScopeType: 'platform' } },

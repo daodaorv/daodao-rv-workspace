@@ -1,14 +1,14 @@
 <template>
-  <view class="card">
+  <view class="card operation-panel">
     <picker :range="tabs" range-key="label" :value="index" @change="select"><view>查询内容：{{ selected.label }}</view></picker>
     <input v-model.trim="keyword" :placeholder="selected.path === 'user-entitlements' ? '请输入会员账号、手机号或昵称' : '输入单号、姓名或手机号'" />
     <picker v-if="selected.filters" :range="selected.filters" range-key="label" :value="filter" @change="filter = Number($event.detail.value)"><view>筛选：{{ selected.filters[filter].label }}</view></picker>
-    <button size="mini" @tap="load(1)">查询</button>
+    <button class="action" :class="{ 'action-primary': !action }" size="mini" @tap="load(1)">查询</button>
     <view v-if="error" class="error">{{ error }}</view><view v-else-if="busy">正在查询</view><view v-else-if="searched && !rows.length">暂无符合条件的记录</view>
     <view v-if="account">会员：{{ account.nickname }} · {{ account.phone }}</view>
-    <view v-if="account && !action">
-      <button v-if="permissions.includes('membership.packages.manage')" size="mini" @tap="begin('grant', { account })">发放会员套餐</button>
-      <button v-if="permissions.includes('membership.growth.adjust')" size="mini" @tap="begin('adjust', { account })">调整成长值</button>
+    <view v-if="account && !action" class="operation-actions">
+      <button class="action" v-if="permissions.includes('membership.packages.manage')" size="mini" @tap="begin('grant', { account })">发放会员套餐</button>
+      <button class="action" v-if="permissions.includes('membership.growth.adjust')" size="mini" @tap="begin('adjust', { account })">调整成长值</button>
     </view>
     <MembershipAction v-if="action" :key="action.code + (target.id || target.account?.id)" :action="action" :row="target" @cancel="action = null" @saved="refreshAfterAction" />
     <view v-for="row in rows" :key="row.id" class="card">
@@ -17,9 +17,9 @@
       <template v-else-if="selected.path === 'refunds'"><view>{{ row.refundNo }} · {{ row.statusText }}</view><view>订单 {{ row.orderNo }} · ¥{{ Number(row.amount).toFixed(2) }}</view><view>原因：{{ row.reason }}</view></template>
       <template v-else-if="selected.path === 'growth-ledgers'"><view>成长值变动：{{ row.points }} · 变动后：{{ row.balanceAfter }}</view><view>{{ row.reason }}</view></template>
       <template v-else><view>{{ row.benefitName }} · {{ entitlementStatus[row.status] || '状态待核对' }}</view><view>可用 {{ row.remainingQuantity }} · 已用 {{ row.usedQuantity }} · 预留 {{ row.reservedQuantity }}</view></template>
-      <view v-if="!action"><button v-for="code in actionsFor(row)" :key="code" size="mini" @tap="begin(code, row)">{{ actions[code].label }}</button></view>
+      <view v-if="!action" class="operation-actions"><button class="action" v-for="code in actionsFor(row)" :key="code" size="mini" @tap="begin(code, row)">{{ actions[code].label }}</button></view>
     </view>
-    <button v-if="page < pages" size="mini" :disabled="busy" @tap="load(page + 1)">加载更多</button>
+    <button class="action" v-if="page < pages" size="mini" :disabled="busy" @tap="load(page + 1)">加载更多</button>
   </view>
 </template>
 <script setup>
@@ -75,3 +75,5 @@ async function load(next) {
   finally { if (version === current) busy.value = false }
 }
 </script>
+
+<style scoped src="../styles/operations-direction-b.css"></style>

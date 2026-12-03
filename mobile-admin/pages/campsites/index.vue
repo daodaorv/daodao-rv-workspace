@@ -1,24 +1,28 @@
 <template>
-  <view class="screen">
-    <button v-if="canView" size="mini" @tap="choose(false)">营地预订</button>
-    <button v-if="canManage" size="mini" @tap="choose(true)">营地资源</button>
+  <view class="screen direction-b-screen operation-screen">
+    <view v-if="canView || canManage" class="mode-tabs">
+      <button v-if="canView" class="action" :class="{ 'mode-selected': !resources }" :aria-pressed="!resources" @tap="choose(false)">营地预订</button>
+      <button v-if="canManage" class="action" :class="{ 'mode-selected': resources }" :aria-pressed="resources" @tap="choose(true)">营地资源</button>
+    </view>
     <view v-if="identityError || error" class="error">{{ identityError || error }}</view>
     <template v-if="canView || canManage">
-      <button v-if="resources" :disabled="busy" @tap="create">新建营地</button>
-      <input v-if="resources" v-model.trim="keyword" placeholder="营地名称或地址" />
-      <picker v-else :range="bookingOptions" range-key="name" :value="campsiteIndex" @change="campsiteIndex = Number($event.detail.value)"><view>营地：{{ bookingOptions[campsiteIndex].name }}</view></picker>
-      <picker :range="filters" range-key="name" :value="filterIndex" @change="filterIndex = Number($event.detail.value)"><view>状态：{{ filters[filterIndex].name }}</view></picker>
-      <button :disabled="busy" @tap="load(1)">查询列表</button>
+      <view class="card">
+        <button class="action" v-if="resources" :disabled="busy" @tap="create">新建营地</button>
+        <input v-if="resources" v-model.trim="keyword" placeholder="营地名称或地址" />
+        <picker v-else :range="bookingOptions" range-key="name" :value="campsiteIndex" @change="campsiteIndex = Number($event.detail.value)"><view>营地：{{ bookingOptions[campsiteIndex].name }}</view></picker>
+        <picker :range="filters" range-key="name" :value="filterIndex" @change="filterIndex = Number($event.detail.value)"><view>状态：{{ filters[filterIndex].name }}</view></picker>
+        <button class="action" :class="{ 'action-primary': !draft }" :disabled="busy" @tap="load(1)">查询列表</button>
+      </view>
       <view v-for="item in rows" :key="item.id" class="card">
-        <button v-if="resources" :disabled="busy" @tap="open(item.id)">{{ item.name }}</button>
-        <template v-else><view>{{ item.campsiteName }} · {{ item.siteTypeName }}</view><view>{{ item.orderNo }} · {{ item.statusText }}</view>
+        <button class="action" v-if="resources" :disabled="busy" @tap="open(item.id)">{{ item.name }}</button>
+        <template v-else><view class="section-title">{{ item.campsiteName }} · {{ item.siteTypeName }}</view><view>{{ item.orderNo }} · {{ item.statusText }}</view>
           <view>{{ item.checkInDate.slice(0,10) }} 至 {{ item.checkOutDate.slice(0,10) }} · {{ item.guests }} 人</view>
           <view>{{ item.contactName }} {{ item.contactPhone }}</view>
           <TourRefunds campsite :booking="item" :manage="canManage" @changed="load(1)" />
-          <button v-if="canOperate && item.canOperate && next[item.status]" :disabled="busy" size="mini" @tap="advance(item)">{{ next[item.status].name }}</button>
+          <button class="action" v-if="canOperate && item.canOperate && next[item.status]" :disabled="busy" size="mini" @tap="advance(item)">{{ next[item.status].name }}</button>
         </template>
       </view>
-      <view v-if="!rows.length && !busy">暂无记录</view><button v-if="page < pages" :disabled="busy" @tap="load(page + 1)">更多订单</button>
+      <view v-if="!rows.length && !busy">暂无记录</view><button class="action" v-if="page < pages" :disabled="busy" @tap="load(page + 1)">更多订单</button>
       <view v-if="resources && draft" class="card">
         <label>营地名称<input v-model.trim="draft.name" /></label><label>类型<input v-model.trim="draft.type" /></label><label>地址<input v-model.trim="draft.address" /></label>
         <picker :range="stores" range-key="name" @change="draft.responsibleStoreId = stores[Number($event.detail.value)].id"><view>责任门店：{{ storeName }}</view></picker>
@@ -29,16 +33,16 @@
         <template v-if="draft.id">
           <label>公告<textarea v-model.trim="draft.announcement" /></label>
           <label v-for="field in textFields" :key="field.key">{{ field.label }}（每行一项）<textarea v-model="textDraft[field.key]" /></label>
-          <view v-for="(item, i) in draft.facilities" :key="i"><label>设施名称<input v-model.trim="item.name" /></label><label>设施图标<input v-model.trim="item.icon" /></label><button size="mini" @tap="draft.facilities.splice(i, 1)">移除设施</button></view>
-          <button size="mini" @tap="addFacility">新增设施</button>
-          <view v-for="(item, i) in draft.cancellationPolicy" :key="i"><label>退订条件<input v-model.trim="item.condition" /></label><label>退订结果<input v-model.trim="item.result" /></label><button size="mini" @tap="draft.cancellationPolicy.splice(i, 1)">移除退订规则</button></view>
-          <button size="mini" @tap="addPolicy">新增退订规则</button>
+          <view v-for="(item, i) in draft.facilities" :key="i"><label>设施名称<input v-model.trim="item.name" /></label><label>设施图标<input v-model.trim="item.icon" /></label><button class="action" size="mini" @tap="draft.facilities.splice(i, 1)">移除设施</button></view>
+          <button class="action" size="mini" @tap="addFacility">新增设施</button>
+          <view v-for="(item, i) in draft.cancellationPolicy" :key="i"><label>退订条件<input v-model.trim="item.condition" /></label><label>退订结果<input v-model.trim="item.result" /></label><button class="action" size="mini" @tap="draft.cancellationPolicy.splice(i, 1)">移除退订规则</button></view>
+          <button class="action" size="mini" @tap="addPolicy">新增退订规则</button>
         </template>
-        <button :disabled="busy" @tap="save">保存营地</button>
+        <button class="action action-primary" :disabled="busy" @tap="save">保存营地</button>
         <template v-if="draft.id"><TourImages :key="draft.id" campsite :tour="draft" @images="updateImages" />
-          <button :disabled="busy" @tap="addSite">新增营位类型</button>
+          <button class="action" :disabled="busy" @tap="addSite">新增营位类型</button>
           <view v-for="site in draft.siteTypes" :key="site.id" class="card"><label>营位名称<input v-model.trim="site.name" /></label><label>营位描述<input v-model.trim="site.description" /></label><label>面积（平方米）<input v-model="site.area" type="number" /></label><label>可住人数<input v-model="site.capacity" type="number" /></label><label>价格（元）<input v-model="site.price" type="digit" /></label><label>库存<input v-model="site.totalStock" type="number" /></label><label>开放营位<switch :checked="site.status === 'active'" @change="site.status = $event.detail.value ? 'active' : 'inactive'" /></label>
-            <button :disabled="busy" @tap="saveSite(site)">保存营位</button><TourCalendar v-if="site.id" campsite :batch="site" :tour="draft" /></view>
+            <button class="action" :disabled="busy" @tap="saveSite(site)">保存营位</button><TourCalendar v-if="site.id" campsite :batch="site" :tour="draft" /></view>
         </template>
       </view>
     </template>
@@ -114,3 +118,6 @@ function advance(item) { return run(async active => {
   if (ok && active()) { await request(base + '/bookings/' + encodeURIComponent(item.orderNo) + '/status', { method: 'PATCH', data: { status: action.status } }); if (active()) await fetchPage(1, active) }
 }) }
 </script>
+
+<style scoped src="../../styles/operations-direction-b.css"></style>
+<style scoped src="../../styles/tour-mode-tabs.css"></style>

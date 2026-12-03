@@ -7,17 +7,20 @@
         <p class="hero-copy">统一承接企业租车、团建活动、长期用车和活动保障需求，跟踪合同、发票、授信与对公结算准备度。</p>
       </div>
 
-      <div class="page__filters">
-        <el-input v-model="filters.keyword" clearable placeholder="企业 / 单号 / 联系人" @change="handleFilterChange" />
-        <el-select v-model="filters.status" placeholder="状态" @change="handleFilterChange">
-          <el-option v-for="option in statusOptions" :key="option.value" :label="option.label" :value="option.value" />
-        </el-select>
-        <el-select v-model="filters.businessScenario" placeholder="场景" @change="handleFilterChange">
-          <el-option v-for="option in scenarioOptions" :key="option.value" :label="option.label" :value="option.value" />
-        </el-select>
+      <div class="page__actions">
         <el-button :loading="loading" @click="loadPage">刷新</el-button>
         <el-button type="primary" @click="openCreateDrawer">新增需求</el-button>
       </div>
+    </section>
+
+    <section class="page__filters">
+      <el-input v-model="filters.keyword" clearable placeholder="企业 / 单号 / 联系人" @change="handleFilterChange" />
+      <el-select v-model="filters.status" placeholder="状态" @change="handleFilterChange">
+        <el-option v-for="option in statusOptions" :key="option.value" :label="option.label" :value="option.value" />
+      </el-select>
+      <el-select v-model="filters.businessScenario" placeholder="场景" @change="handleFilterChange">
+        <el-option v-for="option in scenarioOptions" :key="option.value" :label="option.label" :value="option.value" />
+      </el-select>
     </section>
 
     <el-alert v-if="errorMessage" type="error" :closable="false" :title="errorMessage" />
@@ -117,7 +120,7 @@
       />
     </div>
 
-    <el-drawer v-model="createVisible" title="新增企业团建需求" size="min(100%, 520px)">
+    <el-drawer class="direction-b-drawer" v-model="createVisible" title="新增企业团建需求" size="min(100%, 520px)">
       <el-form label-position="top">
         <el-form-item label="企业名称">
           <el-input v-model="createDraft.companyName" placeholder="请输入企业或组织名称" />
@@ -175,7 +178,7 @@
       </template>
     </el-drawer>
 
-    <el-drawer v-model="reviewVisible" title="需求评估与准备度" size="min(100%, 520px)">
+    <el-drawer class="direction-b-drawer" v-model="reviewVisible" title="需求评估与准备度" size="min(100%, 520px)">
       <el-form v-if="selectedRequest" label-position="top">
         <el-form-item label="需求单号">
           <el-input :model-value="selectedRequest.requestNo" disabled />
@@ -427,7 +430,7 @@ onMounted(() => {
 
 .eyebrow {
   margin: 0 0 6px;
-  color: #64748b;
+  color: var(--dd-nav);
   font-size: 13px;
 }
 
@@ -438,18 +441,29 @@ h2 {
 
 .hero-copy {
   max-width: 720px;
-  color: #475569;
+  color: var(--dd-text-secondary);
 }
 
+.page__actions,
 .page__filters {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px;
-  justify-content: flex-end;
+  gap: 12px;
+}
+
+.page__actions { flex-shrink: 0; }
+.page__actions :deep(.el-button + .el-button) { margin-left: 0; }
+
+.page__filters {
+  padding: 16px;
+  border: 1px solid var(--dd-line);
+  border-radius: var(--dd-radius);
+  background: var(--dd-surface);
 }
 
 .page__filters :deep(.el-input),
 .page__filters :deep(.el-select) {
+  width: 220px;
   max-width: 100%;
 }
 
@@ -465,22 +479,22 @@ h2 {
 }
 
 .summary-item {
-  border: 1px solid #dbe3ef;
+  border: 1px solid var(--dd-line);
   border-radius: 6px;
   padding: 12px;
-  background: #fff;
+  background: var(--dd-surface);
 }
 
 .summary-item span {
   display: block;
-  color: #64748b;
+  color: var(--dd-text-secondary);
   font-size: 13px;
 }
 
 .summary-item strong {
   display: block;
   margin-top: 6px;
-  color: #0f172a;
+  color: var(--dd-ink);
   font-size: 20px;
 }
 
@@ -491,7 +505,7 @@ h2 {
 }
 
 .cell-stack span {
-  color: #64748b;
+  color: var(--dd-text-secondary);
 }
 
 .readiness-tags {
@@ -508,6 +522,21 @@ h2 {
 .pagination :deep(.el-pagination) {
   flex-wrap: wrap;
   max-width: 100%;
+}
+
+.direction-b-drawer :deep(.el-drawer__header) {
+  margin-bottom: 0;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--dd-line);
+}
+
+.direction-b-drawer :deep(.el-drawer__title) {
+  color: var(--dd-nav);
+  font-weight: 700;
+}
+
+.direction-b-drawer :deep(.el-drawer__footer) {
+  border-top: 1px solid var(--dd-line);
 }
 
 .form-row,

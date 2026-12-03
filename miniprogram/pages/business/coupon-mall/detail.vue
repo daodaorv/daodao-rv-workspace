@@ -24,7 +24,7 @@
 		<!-- 优惠说明 -->
 		<view class="section">
 			<view class="section-title">
-				<u-icon name="info" size="20" color="#FF9F29"></u-icon>
+				<u-icon name="info" size="20" color="var(--dd-action-primary)"></u-icon>
 				<text class="title-text">优惠说明</text>
 			</view>
 			<view class="section-content">
@@ -35,7 +35,7 @@
 		<!-- 使用规则 -->
 		<view class="section">
 			<view class="section-title">
-				<u-icon name="list" size="20" color="#FF9F29"></u-icon>
+				<u-icon name="list" size="20" color="var(--dd-action-primary)"></u-icon>
 				<text class="title-text">使用规则</text>
 			</view>
 			<view class="section-content">
@@ -65,7 +65,7 @@
 		<!-- 获取信息 -->
 		<view class="section">
 			<view class="section-title">
-				<u-icon name="gift" size="20" color="#FF9F29"></u-icon>
+				<u-icon name="gift" size="20" color="var(--dd-action-primary)"></u-icon>
 				<text class="title-text">获取信息</text>
 			</view>
 			<view class="section-content">
@@ -87,7 +87,7 @@
 		<!-- 使用说明 -->
 		<view class="section">
 			<view class="section-title">
-				<u-icon name="question-circle" size="20" color="#FF9F29"></u-icon>
+				<u-icon name="question-circle" size="20" color="var(--dd-action-primary)"></u-icon>
 				<text class="title-text">使用说明</text>
 			</view>
 			<view class="section-content">
@@ -103,7 +103,7 @@
 		<!-- 常见问题 -->
 		<view class="section">
 			<view class="section-title">
-				<u-icon name="chat" size="20" color="#FF9F29"></u-icon>
+				<u-icon name="chat" size="20" color="var(--dd-action-primary)"></u-icon>
 				<text class="title-text">常见问题</text>
 			</view>
 			<view class="section-content">
@@ -126,7 +126,7 @@
 		<!-- 底部操作栏 -->
 		<view class="bottom-bar">
 			<button class="share-btn" @tap="handleShare">
-				<u-icon name="reload" size="20" color="#666"></u-icon>
+				<u-icon name="reload" size="20" color="var(--dd-nav)"></u-icon>
 				<text class="share-text">分享</text>
 			</button>
 			<view class="bar-right">
@@ -414,7 +414,7 @@ onLoad(async (options) => {
 <style scoped lang="scss">
 .coupon-detail {
 	min-height: 100vh;
-	background-color: $uni-bg-color;
+	background-color: var(--dd-bg);
 	padding-bottom: 120rpx;
 }
 
@@ -423,7 +423,7 @@ onLoad(async (options) => {
 	margin: $uni-spacing-lg;
 	border-radius: $uni-radius-lg;
 	overflow: hidden;
-	box-shadow: $uni-shadow-float;
+	box-shadow: var(--dd-shadow-card);
 }
 
 .card-bg {
@@ -431,23 +431,23 @@ onLoad(async (options) => {
 	position: relative;
 
 	&.type-discount {
-		background: linear-gradient(135deg, #FF6B6B 0%, #FF8E8E 100%);
+		background: var(--dd-orange-100);
 	}
 
 	&.type-rate {
-		background: linear-gradient(135deg, #4A90E2 0%, #6BA3E8 100%);
+		background: var(--dd-teal-100);
 	}
 
 	&.type-daily {
-		background: $uni-color-primary-gradient;
+		background: var(--dd-warning-soft);
 	}
 
 	&.type-service {
-		background: linear-gradient(135deg, $uni-color-success 0%, #73D13D 100%);
+		background: var(--dd-success-soft);
 	}
 
 	&.type-special {
-		background: linear-gradient(135deg, #9B59B6 0%, #B370CF 100%);
+		background: var(--dd-teal-50);
 	}
 }
 
@@ -465,10 +465,9 @@ onLoad(async (options) => {
 .tag {
 	padding: $uni-spacing-sm $uni-spacing-md;
 	font-size: $uni-font-size-xs;
-	color: $uni-text-color-inverse;
-	background-color: rgba(255, 255, 255, 0.3);
+	color: var(--dd-ink);
+	background-color: var(--dd-surface);
 	border-radius: $uni-radius-btn;
-	backdrop-filter: blur(10rpx);
 }
 
 .card-content {
@@ -481,7 +480,7 @@ onLoad(async (options) => {
 .coupon-amount {
 	display: flex;
 	align-items: baseline;
-	color: $uni-text-color-inverse;
+	color: var(--dd-ink);
 }
 
 .amount-symbol {
@@ -498,13 +497,13 @@ onLoad(async (options) => {
 .coupon-name {
 	font-size: 36rpx;
 	font-weight: 500;
-	color: $uni-text-color-inverse;
+	color: var(--dd-ink);
 	text-align: center;
 }
 
 .coupon-condition {
 	font-size: $uni-font-size-base;
-	color: rgba(255, 255, 255, 0.9);
+	color: var(--dd-text-secondary);
 	text-align: center;
 }
 
@@ -512,9 +511,9 @@ onLoad(async (options) => {
 .section {
 	margin: $uni-spacing-lg;
 	padding: $uni-spacing-xl;
-	background-color: $uni-bg-color-card;
+	background-color: var(--dd-surface);
 	border-radius: $uni-radius-lg;
-	box-shadow: $uni-shadow-card;
+	box-shadow: var(--dd-shadow-card);
 }
 
 .section-title {
@@ -527,7 +526,7 @@ onLoad(async (options) => {
 .title-text {
 	font-size: $uni-font-size-lg;
 	font-weight: bold;
-	color: $uni-text-color;
+	color: var(--dd-ink);
 }
 
 .section-content {
@@ -538,7 +537,7 @@ onLoad(async (options) => {
 
 .content-text {
 	font-size: $uni-font-size-base;
-	color: $uni-text-color-secondary;
+	color: var(--dd-text-secondary);
 	line-height: 1.6;
 }
 
@@ -546,7 +545,7 @@ onLoad(async (options) => {
 .rule-item {
 	display: flex;
 	padding: $uni-spacing-md 0;
-	border-bottom: 1rpx solid $uni-border-color-light;
+	border-bottom: 1rpx solid var(--dd-line-soft);
 
 	&:last-child {
 		border-bottom: none;
@@ -557,13 +556,13 @@ onLoad(async (options) => {
 	flex-shrink: 0;
 	width: 180rpx;
 	font-size: $uni-font-size-base;
-	color: $uni-text-color-secondary;
+	color: var(--dd-text-secondary);
 }
 
 .rule-value {
 	flex: 1;
 	font-size: $uni-font-size-base;
-	color: $uni-text-color;
+	color: var(--dd-ink);
 	line-height: 1.5;
 }
 
@@ -571,7 +570,7 @@ onLoad(async (options) => {
 .info-item {
 	display: flex;
 	padding: $uni-spacing-md 0;
-	border-bottom: 1rpx solid $uni-border-color-light;
+	border-bottom: 1rpx solid var(--dd-line-soft);
 
 	&:last-child {
 		border-bottom: none;
@@ -582,16 +581,16 @@ onLoad(async (options) => {
 	flex-shrink: 0;
 	width: 180rpx;
 	font-size: $uni-font-size-base;
-	color: $uni-text-color-secondary;
+	color: var(--dd-text-secondary);
 }
 
 .info-value {
 	flex: 1;
 	font-size: $uni-font-size-base;
-	color: $uni-text-color;
+	color: var(--dd-ink);
 
 	&.stock {
-		color: $uni-color-primary;
+		color: var(--dd-orange-700);
 		font-weight: 500;
 	}
 }
@@ -616,8 +615,8 @@ onLoad(async (options) => {
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	background-color: $uni-color-primary;
-	color: $uni-text-color-inverse;
+	background-color: var(--dd-teal-100);
+	color: var(--dd-nav);
 	font-size: $uni-font-size-sm;
 	font-weight: bold;
 	border-radius: $uni-radius-circle;
@@ -626,14 +625,14 @@ onLoad(async (options) => {
 .step-text {
 	flex: 1;
 	font-size: $uni-font-size-base;
-	color: $uni-text-color;
+	color: var(--dd-ink);
 	line-height: 48rpx;
 }
 
 // FAQ
 .faq-item {
 	padding: $uni-spacing-lg 0;
-	border-bottom: 1rpx solid $uni-border-color-light;
+	border-bottom: 1rpx solid var(--dd-line-soft);
 
 	&:last-child {
 		border-bottom: none;
@@ -649,14 +648,14 @@ onLoad(async (options) => {
 	flex-shrink: 0;
 	font-size: $uni-font-size-base;
 	font-weight: bold;
-	color: $uni-color-primary;
+	color: var(--dd-orange-700);
 }
 
 .question-text {
 	flex: 1;
 	font-size: $uni-font-size-base;
 	font-weight: 500;
-	color: $uni-text-color;
+	color: var(--dd-ink);
 	line-height: 1.5;
 }
 
@@ -668,13 +667,13 @@ onLoad(async (options) => {
 .answer-mark {
 	flex-shrink: 0;
 	font-size: $uni-font-size-base;
-	color: $uni-text-color-secondary;
+	color: var(--dd-text-secondary);
 }
 
 .answer-text {
 	flex: 1;
 	font-size: $uni-font-size-base;
-	color: $uni-text-color-secondary;
+	color: var(--dd-text-secondary);
 	line-height: 1.6;
 }
 
@@ -694,8 +693,8 @@ onLoad(async (options) => {
 	gap: $uni-spacing-lg;
 	padding: $uni-spacing-lg;
 	padding-bottom: calc(#{$uni-spacing-lg} + env(safe-area-inset-bottom));
-	background-color: $uni-bg-color-card;
-	border-top: 1rpx solid $uni-border-color-light;
+	background-color: var(--dd-surface);
+	border-top: 1rpx solid var(--dd-line-soft);
 	box-shadow: 0 -4rpx 20rpx rgba(0, 0, 0, 0.05);
 	z-index: 100;
 }
@@ -708,13 +707,13 @@ onLoad(async (options) => {
 	align-items: center;
 	justify-content: center;
 	gap: 4rpx;
-	background-color: $uni-bg-color-grey;
+	background-color: var(--dd-surface);
+	border: 1px solid var(--dd-nav);
 	border-radius: $uni-radius-btn;
-	border: none;
 	transition: all 0.2s ease;
 
 	&:active {
-		background-color: $uni-border-color;
+		background-color: var(--dd-line);
 	}
 
 	&::after {
@@ -724,7 +723,7 @@ onLoad(async (options) => {
 
 .share-text {
 	font-size: $uni-font-size-sm;
-	color: $uni-text-color-secondary;
+	color: var(--dd-nav);
 }
 
 .bar-right {
@@ -735,13 +734,13 @@ onLoad(async (options) => {
 	width: 100%;
 	height: 88rpx;
 	line-height: 88rpx;
-	background: $uni-color-primary-gradient;
-	color: $uni-text-color-inverse;
+	background: var(--dd-action-primary);
+	color: var(--dd-surface);
 	font-size: $uni-font-size-lg;
 	font-weight: 500;
 	border-radius: $uni-radius-btn;
 	border: none;
-	box-shadow: $uni-shadow-glow;
+	box-shadow: var(--dd-shadow-card);
 	transition: all 0.2s ease;
 
 	&:active {
@@ -750,8 +749,8 @@ onLoad(async (options) => {
 	}
 
 	&[disabled] {
-		background: $uni-bg-color-grey;
-		color: $uni-text-color-placeholder;
+		background: var(--dd-line-soft);
+		color: var(--dd-text-muted);
 		box-shadow: none;
 	}
 

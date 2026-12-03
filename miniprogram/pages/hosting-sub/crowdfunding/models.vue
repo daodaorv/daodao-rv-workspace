@@ -138,7 +138,7 @@ function formatWan(value: number) {
 .page {
   min-height: 100vh;
   padding: 24rpx;
-  background: #f6f8fb;
+  background: var(--dd-bg);
 }
 
 .toolbar {
@@ -151,19 +151,19 @@ function formatWan(value: number) {
 .toolbar-chip,
 .card,
 .empty-card {
-  background: #ffffff;
+  background: var(--dd-surface);
   border-radius: 24rpx;
 }
 
 .toolbar-chip {
   padding: 14rpx 24rpx;
   font-size: 24rpx;
-  color: #5f6472;
+  color: var(--dd-text-secondary);
 }
 
 .toolbar-chip.active {
-  background: #edf4ff;
-  color: #1f6fff;
+  background: var(--dd-teal-100);
+  color: var(--dd-teal-700);
   font-weight: 600;
 }
 
@@ -175,7 +175,7 @@ function formatWan(value: number) {
 .card-image {
   width: 100%;
   height: 260rpx;
-  background: #e9edf2;
+  background: var(--dd-line);
 }
 
 .card-body {
@@ -195,32 +195,32 @@ function formatWan(value: number) {
   flex: 1;
   font-size: 30rpx;
   font-weight: 700;
-  color: #1d2129;
+  color: var(--dd-ink);
 }
 
 .card-subtitle,
 .meta-row {
-  color: #5f6472;
+  color: var(--dd-text-secondary);
   font-size: 24rpx;
 }
 
 .badge {
   padding: 8rpx 16rpx;
   border-radius: 999rpx;
-  background: #edf4ff;
-  color: #1f6fff;
+  background: var(--dd-teal-100);
+  color: var(--dd-teal-700);
   font-size: 22rpx;
 }
 
 .highlight {
-  color: #00b578;
+  color: var(--dd-orange-600);
   font-weight: 700;
 }
 
 .empty-card {
   padding: 40rpx 28rpx;
   text-align: center;
-  color: #5f6472;
+  color: var(--dd-text-secondary);
   font-size: 26rpx;
 }
 </style>

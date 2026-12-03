@@ -1,57 +1,60 @@
 <template>
-  <view class="screen">
+  <view class="screen direction-b-screen order-detail-screen">
     <view v-if="error" class="error">{{ error }}</view>
-    <button v-if="error" size="mini" @tap="load">重试</button>
+    <button v-if="error" class="action" @tap="load">重试</button>
     <view v-if="order">
-      <view class="title">{{ order.orderNo }}</view>
+      <view class="order-heading">
+        <view class="title">{{ order.orderNo }}</view>
+        <view class="status-pill">{{ order.statusName }}</view>
+      </view>
       <view class="card">
-        <view>{{ order.statusName }}</view>
+        <view class="section-title">订单与车辆</view>
         <view>{{ order.vehicle.name }} · {{ order.vehicle.licensePlate || '车牌待登记' }}</view>
         <view>车辆状态：{{ vehicleStatuses[order.vehicle.status] || '状态待核查' }}</view>
         <view v-if="order.canRegisterVehiclePlate">
           <input v-model="plateDraft" maxlength="20" placeholder="请输入当前交付车辆的车牌号" :disabled="plateBusy" />
-          <button size="mini" :disabled="plateBusy" @tap="registerPlate">补录车牌</button>
+          <button class="action" :disabled="plateBusy" @tap="registerPlate">补录车牌</button>
         </view>
         <view v-if="plateError" class="error">{{ plateError }}</view>
         <view>取车门店：{{ order.pickupStore.name }} · {{ formatTime(order.pickupTime) }}</view>
         <view>还车门店：{{ order.returnStore.name }} · {{ formatTime(order.returnTime) }}</view>
         <view>客户手机号：{{ order.contactPhoneMasked || '暂无' }}</view>
-        <button v-if="order.canCallCustomer" size="mini" :disabled="callBusy" @tap="callCustomer">联系客户</button>
+        <button v-if="order.canCallCustomer" class="action" :disabled="callBusy" @tap="callCustomer">联系客户</button>
         <view v-if="callError" class="error">{{ callError }}</view>
       </view>
       <view v-if="order.canReviewInventory" class="card">
-        <view>库存确认</view>
+        <view class="section-title">库存确认</view>
         <input v-model="inventoryReason" maxlength="300" placeholder="填写原因，驳回时必填" />
-        <button size="mini" :disabled="inventoryBusy" @tap="reviewInventory('approve')">确认有库存</button>
-        <button size="mini" :disabled="inventoryBusy" @tap="reviewInventory('reject')">驳回库存确认</button>
+        <button class="action action-primary" :disabled="inventoryBusy" @tap="reviewInventory('approve')">确认有库存</button>
+        <button class="action action-danger" :disabled="inventoryBusy" @tap="reviewInventory('reject')">驳回库存确认</button>
         <view v-if="inventoryMessage">{{ inventoryMessage }}</view>
       </view>
       <view v-if="order.canChangeDeliveryVehicle" class="card">
-        <view>交车前换车</view>
-        <button size="mini" :disabled="swapBusy" @tap="loadCandidates">查询可选车辆</button>
+        <view class="section-title">交车前换车</view>
+        <button class="action" :disabled="swapBusy" @tap="loadCandidates">查询可选车辆</button>
         <picker v-if="candidates.length" :range="candidates" range-key="label" :disabled="swapBusy" @change="chooseVehicle">
           <view>{{ selectedVehicle?.label || '请选择车辆' }}</view>
         </picker>
         <input v-if="selectedVehicle" v-model="swapReason" maxlength="300" placeholder="请输入换车原因" />
-        <button v-if="selectedVehicle" size="mini" :disabled="swapBusy" @tap="quoteVehicle">计算差价</button>
+        <button v-if="selectedVehicle" class="action" :disabled="swapBusy" @tap="quoteVehicle">计算差价</button>
         <view v-if="quote">
           <view>原应付 ¥{{ quote.oldAmount }} · 新应付 ¥{{ quote.newAmount }}</view>
           <view>待补 ¥{{ quote.topUpAmount }} · 待退 ¥{{ quote.refundAmount }}</view>
-          <button size="mini" :disabled="swapBusy" @tap="confirmVehicle">确认换车</button>
+          <button class="action action-primary" :disabled="swapBusy" @tap="confirmVehicle">确认换车</button>
         </view>
         <view v-if="swapMessage">{{ swapMessage }}</view>
       </view>
       <view v-if="order.additionalCharges" class="card">
-        <view>附加费用</view>
+        <view class="section-title">附加费用</view>
         <view v-if="order.canCreateDeliveryCharge">
-          <button size="mini" :disabled="chargeBusy" @tap="loadChargeOptions">选择费用项目</button>
+          <button class="action" :disabled="chargeBusy" @tap="loadChargeOptions">选择费用项目</button>
           <picker v-if="chargeOptions.length" :range="chargeOptions" range-key="label" :disabled="chargeBusy" @change="selectChargeOption">
             <view>{{ selectedCharge?.label || '请选择收费项目' }}</view>
           </picker>
           <view v-if="selectedCharge">
             <input v-if="selectedCharge.pricingUnit !== 'per_order'" v-model="chargeQuantity" type="number" placeholder="请输入数量" />
             <view>预计费用：¥{{ (selectedCharge.amountCents * (Number(chargeQuantity) || 0) / 100).toFixed(2) }}</view>
-            <button size="mini" :disabled="chargeBusy" @tap="createDeliveryCharge">提交给客户确认</button>
+            <button class="action action-primary" :disabled="chargeBusy" @tap="createDeliveryCharge">提交给客户确认</button>
           </view>
         </view>
         <view v-if="chargeError" class="error">{{ chargeError }}</view>
@@ -59,11 +62,11 @@
         <view v-for="charge in order.additionalCharges" :key="charge.id">
           <view>{{ charge.reason }}</view>
           <view>¥{{ (charge.amount / 100).toFixed(2) }} · {{ chargeStatuses[charge.status] || '状态待核查' }}</view>
-          <button v-if="charge.canCancel" size="mini" :disabled="chargeBusy" @tap="cancelCharge(charge)">撤销费用</button>
+          <button v-if="charge.canCancel" class="action action-danger" :disabled="chargeBusy" @tap="cancelCharge(charge)">撤销费用</button>
         </view>
       </view>
       <view v-if="order.refundSummary" class="card">
-        <view>退款进度</view>
+        <view class="section-title">退款进度</view>
         <view v-if="order.refundSummary.latestStatus">
           <view>最近一笔：{{ refundStatuses[order.refundSummary.latestStatus] || '状态待核查' }}</view>
           <view>退款总额：¥{{ order.refundSummary.totalAmount.toFixed(2) }}</view>
@@ -73,22 +76,22 @@
         <view v-else>暂无退款记录</view>
       </view>
       <view v-if="order.renewals" class="card">
-        <view>续租申请</view>
+        <view class="section-title">续租申请</view>
         <view v-if="!order.renewals.length">暂无续租申请</view>
         <view v-for="renewal in order.renewals" :key="renewal.id">
           <view>{{ renewal.extensionNo }} · {{ renewalStatuses[renewal.status] || '状态待核查' }}</view>
           <view>还车时间：{{ formatTime(renewal.originalReturnTime) }} → {{ formatTime(renewal.newReturnTime) }}</view>
           <view>续租 {{ renewal.requestedDays }} 天 · ¥{{ renewal.totalAmount.toFixed(2) }}</view>
           <template v-if="order.canReviewRenewals && ['pending', 'submitted'].includes(renewal.status)">
-            <button size="mini" :disabled="renewalBusy" @tap="reviewRenewal(renewal.id, 'approve')">通过</button>
-            <button size="mini" :disabled="renewalBusy" @tap="reviewRenewal(renewal.id, 'reject')">驳回</button>
+            <button class="action" :disabled="renewalBusy" @tap="reviewRenewal(renewal.id, 'approve')">通过</button>
+            <button class="action action-danger" :disabled="renewalBusy" @tap="reviewRenewal(renewal.id, 'reject')">驳回</button>
           </template>
         </view>
         <view v-if="renewalError" class="error">{{ renewalError }}</view>
       </view>
       <view class="card">
-        <view>故障与事故进度</view>
-        <button v-if="order.canReportIncident" size="mini" @tap="openIncident(order.id)">上报异常</button>
+        <view class="section-title">故障与事故进度</view>
+        <button v-if="order.canReportIncident" class="action" @tap="openIncident(order.id)">上报异常</button>
         <view v-if="!order.incidentReports?.length">暂无异常记录</view>
         <view v-for="incident in order.incidentReports" :id="'incident-' + incident.id" :key="incident.id">
           <view>{{ incidentTypes[incident.reportType] || '异常' }} · {{ incident.reportNo }}</view>
@@ -100,20 +103,20 @@
               <view>保证金抵扣金额：¥{{ resolution.deductGuaranteeAmount.toFixed(2) }}{{ resolution.hasIssuedTopUp ? ' · 已发起补款' : '' }}</view>
               <view v-if="resolution.requiresPcSettlement">该方案含赔付，请在 PC 管理端处理</view>
               <template v-else-if="!resolution.hasIssuedTopUp && ['draft', 'confirmed'].includes(resolution.status)">
-                <button v-if="resolution.status === 'draft'" size="mini" :disabled="resolutionBusy" @tap="updateResolution(resolution.id, 'confirmed')">确认金额</button>
-                <button v-else size="mini" :disabled="resolutionBusy" @tap="updateResolution(resolution.id, 'settled')">执行结算</button>
-                <button size="mini" :disabled="resolutionBusy" @tap="updateResolution(resolution.id, 'cancelled')">取消方案</button>
+                <button v-if="resolution.status === 'draft'" class="action" :disabled="resolutionBusy" @tap="updateResolution(resolution.id, 'confirmed')">确认金额</button>
+                <button v-else class="action" :disabled="resolutionBusy" @tap="updateResolution(resolution.id, 'settled')">执行结算</button>
+                <button class="action action-danger" :disabled="resolutionBusy" @tap="updateResolution(resolution.id, 'cancelled')">取消方案</button>
               </template>
-              <button v-if="canInitiateIncidentAgreement(incident, resolution)" size="mini" :disabled="resolutionBusy" @tap="initiateIncidentAgreement(incident, resolution)">发起异常协议</button>
+              <button v-if="canInitiateIncidentAgreement(incident, resolution)" class="action" :disabled="resolutionBusy" @tap="initiateIncidentAgreement(incident, resolution)">发起异常协议</button>
             </view>
             <IncidentResolutionForm v-if="!incident.resolutions?.some(item => item.status !== 'cancelled')" :incident-id="incident.id" @saved="load" />
           </template>
         </view>
         <view v-if="resolutionError" class="error">{{ resolutionError }}</view>
       </view>
-      <view v-for="handoff in order.handoffs" :key="handoff.id" :id="`handoff-${handoff.id}`" class="card">
-        <button v-if="handoff.canOpen" size="mini" @tap="openHandoff(handoff.id)">查看交接</button>
-        {{ handoff.taskType === 'pickup' ? '交车' : '收车' }} · {{ handoff.statusName }}
+      <view v-for="handoff in order.handoffs" :key="handoff.id" :id="`handoff-${handoff.id}`" class="card handoff-card">
+        <view>{{ handoff.taskType === 'pickup' ? '交车' : '收车' }} · {{ handoff.statusName }}</view>
+        <button v-if="handoff.canOpen" class="action action-primary" @tap="openHandoff(handoff.id)">查看交接</button>
       </view>
     </view>
   </view>
@@ -132,7 +135,18 @@ const chargeOptions = ref([])
 const selectedCharge = ref(null)
 const chargeQuantity = ref('1')
 const chargeStatuses = { pending_confirmation: '待客户确认', pending_payment: '待补款', paid: '已支付', cancelled: '已撤销' }
-const vehicleStatuses = { available: '可用', rented: '租用中', maintenance: '维修中', locked: '已锁定', inactive: '已停用', offline: '已下线', in_use: '使用中', cleaning: '清洁中', pending: '待启用' }
+const vehicleStatuses = {
+  available: '可租',
+  locked: '锁定待交付',
+  in_use: '订单使用中',
+  maintenance: '维修维保',
+  cleaning: '整备清洁',
+  offline: '暂停下线',
+  retired: '正式退役',
+  rented: '订单使用中',
+  inactive: '暂停下线',
+  pending: '待启用'
+}
 const refundStatuses = { pending: '待处理', approved: '已审核', processing: '退款处理中', succeeded: '退款成功', failed: '退款失败', rejected: '已驳回', cancelled: '已取消' }
 const order = ref(null)
 const plateDraft = ref('')
@@ -542,3 +556,49 @@ onUnload(() => {
   clearOrder()
 })
 </script>
+
+<style scoped>
+.order-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12rpx 20rpx;
+  margin-bottom: 24rpx;
+}
+.handoff-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12rpx;
+}
+.order-heading .title {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.order-detail-screen .action {
+  display: inline-flex;
+  max-width: 100%;
+  margin: 12rpx 12rpx 0 0;
+  vertical-align: middle;
+}
+.order-detail-screen .handoff-card .action {
+  margin: 0;
+}
+.order-detail-screen .action:not(.action-primary):not([disabled]) {
+  border-color: currentColor;
+}
+.order-detail-screen .action-danger:not([disabled]) {
+  color: var(--dd-danger);
+}
+.order-detail-screen input,
+.order-detail-screen picker {
+  box-sizing: border-box;
+  min-height: 96rpx;
+  margin: 12rpx 0;
+  padding: 20rpx;
+  border: 1px solid var(--dd-line);
+  border-radius: var(--dd-radius);
+  background: var(--dd-bg);
+}
+</style>

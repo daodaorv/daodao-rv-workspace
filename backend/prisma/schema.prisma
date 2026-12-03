@@ -1178,6 +1178,7 @@ model Vehicle {
   licensePlate            String?                   @unique
   sourceType              String                    @default("self_operated")
   sourceOwnerId           String? @db.LongText
+  cooperationTerms        Json?
   intakeAt                DateTime?
   operationCertificateNo  String? @db.LongText
   insuranceStatus         String? @db.LongText

@@ -1,0 +1,79 @@
+.aftersale-fee-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16rpx;
+}
+
+.aftersale-fee-title {
+  color: var(--dd-nav);
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.aftersale-fee-amount {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.aftersale-fee-field {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 88rpx;
+  padding: 16rpx 20rpx;
+  border: 1px solid var(--dd-line);
+  border-radius: var(--dd-radius);
+  background: var(--dd-surface);
+  color: var(--dd-ink);
+}
+
+textarea.aftersale-fee-field {
+  height: 160rpx;
+}
+
+.aftersale-fee-picker {
+  display: flex;
+  align-items: center;
+  color: var(--dd-nav);
+}
+
+.direction-b-screen .action.aftersale-fee-secondary:not([disabled]) {
+  border-color: var(--dd-nav);
+}
+
+.direction-b-screen .action.aftersale-fee-danger:not([disabled]) {
+  color: var(--dd-danger);
+  border-color: var(--dd-danger);
+}
+
+.aftersale-fee-empty {
+  margin: 24rpx 0;
+  text-align: center;
+}
+
+.aftersale-fee-warning {
+  padding: 12rpx 16rpx;
+  border-radius: var(--dd-radius);
+  color: var(--dd-warning);
+  background: var(--dd-warning-soft);
+}
+
+.aftersale-fee-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16rpx;
+}
+
+.aftersale-fee-grid > :not(.action),
+.aftersale-fee-grid > .aftersale-fee-file {
+  grid-column: 1 / -1;
+}
+
+.aftersale-fee-grid > .action {
+  width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.aftersale-fee-query {
+  align-self: flex-start;
+  min-width: 176rpx;
+}

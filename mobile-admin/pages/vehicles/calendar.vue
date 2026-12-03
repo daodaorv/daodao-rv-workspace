@@ -1,5 +1,5 @@
 <template>
-  <view class="screen">
+  <view class="screen direction-b-screen">
     <view class="card">
       <picker mode="date" :value="start" @change="start = $event.detail.value"><view>开始日期：{{ start }}</view></picker>
       <picker mode="date" :value="end" @change="end = $event.detail.value"><view>结束日期：{{ end }}</view></picker>
@@ -8,12 +8,24 @@
         <picker :range="stores" range-key="name" :value="storeIndex" @change="storeId = stores[Number($event.detail.value)].id"><view>门店：{{ stores[storeIndex].name }}</view></picker>
       </template>
       <view v-if="scope === 'store'">查询范围：本店车辆</view>
-      <button size="mini" @tap="load">查询日历</button>
+      <button class="action action-primary" @tap="load">查询日历</button>
     </view>
     <view v-if="error" class="error">{{ error }}</view>
-    <button v-if="retry" size="mini" @tap="load">重新查询</button>
+    <button class="action action-secondary" v-if="retry" size="mini" @tap="load">重新查询</button>
     <view v-if="loading">正在读取车辆使用日历</view>
-    <template v-if="calendar">
+    <template v-if="calendar && focusedVehicleId">
+      <view v-if="focusedVehicle" class="card">
+        <view>{{ focusedVehicle.name }} · {{ focusedVehicle.licensePlate || '车牌待登记' }}</view>
+        <view>{{ focusedVehicle.storeName }} · {{ calendar.startDate }} 至 {{ calendar.endDate }}</view>
+        <view v-for="entry in focusedVehicle.days" :key="entry.date" class="record">
+          {{ entry.date }} · {{ states.find(state => state.code === entry.status)?.label || '状态待核查' }}
+        </view>
+        <button size="mini" @tap="openVehicle(focusedVehicle.id)">查看车辆档案</button>
+      </view>
+      <view v-else class="card">当前范围内没有该车档期，请核对门店和车辆。</view>
+      <button size="mini" @tap="focusedVehicleId = ''">查看车辆库全部档期</button>
+    </template>
+    <template v-else-if="calendar">
       <view class="card">
         <view>{{ calendar.startDate }} 至 {{ calendar.endDate }}</view>
         <view>车辆 {{ calendar.summary.vehicleCount }} 辆 · 利用率 {{ calendar.summary.utilizationRate }}%</view>
@@ -38,7 +50,7 @@
           <view>订单占用率 {{ row.utilizationRate }}% · 可租率 {{ row.availableRate }}% · 非订单占用率 {{ row.nonOrderBlockedRate }}%</view>
           <view>订单 {{ row.occupiedDays }} / 可租 {{ row.availableDays }} / 非订单占用 {{ row.nonOrderBlockedDays }} 车日</view>
         </view>
-        <button v-if="shown < calendar.summary.vehicleUtilization.length" size="mini" @tap="shown += 20">显示更多车辆</button>
+        <button class="action action-secondary" v-if="shown < calendar.summary.vehicleUtilization.length" size="mini" @tap="shown += 20">显示更多车辆</button>
       </view>
       <view v-if="section === 3" class="card">
         <view>调拨 {{ flow.transferCount }} 次 · {{ flow.vehicleCount }} 辆 · {{ flow.routeCount }} 条路线 · 在途 {{ flow.inTransitVehicleDays }} 车日</view>
@@ -48,7 +60,7 @@
           <view>已排期 {{ route.plannedTransferCount }} · 未排期 {{ route.missingScheduleCount }} · 当日完成 {{ route.sameDayCompletedCount }} · 提前完成 {{ route.earlyCompletedCount }} · 跨日 {{ route.extendedTransferCount }}</view>
           <view class="metrics"><text v-for="item in route.statusBreakdown" :key="item.status">{{ item.label }} {{ item.count }} 次</text></view>
         </view>
-        <button v-if="shown < flow.routeRecords.length" size="mini" @tap="shown += 20">显示更多路线</button>
+        <button class="action action-secondary" v-if="shown < flow.routeRecords.length" size="mini" @tap="shown += 20">显示更多路线</button>
       </view>
       <view v-if="section === 0 && !calendar.vehicles.length">当前范围内暂无车辆</view>
       <template v-else-if="section === 0">
@@ -60,16 +72,16 @@
           <view>{{ item.row.name }} · {{ item.row.licensePlate || '车牌待登记' }}</view>
           <view>{{ item.row.cityName }} · {{ item.row.storeName }}</view>
           <view>{{ item.state }} · {{ item.source }}</view>
-          <button size="mini" @tap="openVehicle(item.row.id)">查看车辆档案</button>
+          <button class="action action-secondary" size="mini" @tap="openVehicle(item.row.id)">查看车辆档案</button>
         </view>
-        <button v-if="shown < calendar.vehicles.length" size="mini" @tap="shown += 20">显示更多车辆</button>
+        <button class="action action-secondary" v-if="shown < calendar.vehicles.length" size="mini" @tap="shown += 20">显示更多车辆</button>
       </template>
     </template>
   </view>
 </template>
 <script setup>
 import { computed, ref } from 'vue'
-import { onShow } from '@dcloudio/uni-app'
+import { onLoad, onShow } from '@dcloudio/uni-app'
 import { request, requireSession } from '../../utils/api.js'
 
 const states = [
@@ -88,6 +100,8 @@ const today = Date.now() + 8 * 3600000
 const start = ref(dateKey(today))
 const end = ref(dateKey(today + 6 * dayMs))
 const calendar = ref(null)
+const focusedVehicleId = ref('')
+const focusedVehicle = computed(() => calendar.value?.vehicles.find(vehicle => vehicle.id === focusedVehicleId.value))
 const scope = ref('')
 const directory = ref([])
 const cityId = ref('')
@@ -157,11 +171,31 @@ async function load() {
   } finally { if (current === version) loading.value = false }
 }
 function openVehicle(id) { uni.navigateTo({ url: '/pages/vehicles/detail?id=' + encodeURIComponent(id) }) }
+onLoad(options => {
+  focusedVehicleId.value = typeof options?.vehicleId === 'string' ? options.vehicleId : ''
+})
 onShow(load)
 </script>
 <style scoped>
-.record { padding: 15rpx 0; border-top: 1px solid #dce4e0; }
-.card { margin-bottom: 20rpx; }
-picker { padding: 14rpx 0; }
+.direction-b-screen .card > input,
+.direction-b-screen .card > picker,
+.direction-b-screen .card > label input {
+  box-sizing: border-box;
+  min-height: 88rpx;
+  padding: 16rpx 0;
+  margin-bottom: 12rpx;
+  border-bottom: 1px solid var(--dd-line);
+}
+
+.direction-b-screen .card > .action-primary {
+  margin-top: 16rpx;
+}
+.record { padding: 15rpx 0; border-top: 1px solid var(--dd-line-soft); }
 .metrics { display: flex; flex-wrap: wrap; gap: 8rpx 22rpx; margin-top: 12rpx; }
+
+.direction-b-screen .action-secondary {
+  display: inline-flex;
+  margin: 8rpx 12rpx 8rpx 0;
+  font-size: var(--dd-mobile-support);
+}
 </style>

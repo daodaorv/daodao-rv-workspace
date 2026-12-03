@@ -1,11 +1,11 @@
 <template>
-  <view class="screen">
+  <view class="screen direction-b-screen operation-screen finance-screen">
     <view v-if="error" class="error">{{ error }}</view>
-    <button v-if="error && !capabilities" size="mini" @tap="load">重试</button>
+    <button class="action" v-if="error && !capabilities" size="mini" @tap="load">重试</button>
     <view v-if="capabilities?.canCreate" class="card">
-      <view>创建原渠道退款</view>
+      <view class="section-title">创建原渠道退款</view>
       <input v-model="paymentNo" placeholder="支付单号" :disabled="busy || confirmation?.method === 'POST'" />
-      <button size="mini" :disabled="busy || !paymentNo.trim()" @tap="loadRefundPreview">核对原支付单</button>
+      <button class="action" size="mini" :disabled="busy || !paymentNo.trim()" @tap="loadRefundPreview">核对原支付单</button>
       <template v-if="preview?.paymentNo === paymentNo.trim()">
         <view>订单 {{ preview.orderNo }} · 剩余可退 ¥{{ (preview.remainingCents / 100).toFixed(2) }}</view>
         <view v-for="item in preview.feeItems" :key="item.id">
@@ -16,11 +16,11 @@
       </template>
       <input v-model="amount" type="digit" placeholder="退款金额（元）" :disabled="busy || confirmation?.method === 'POST'" />
       <textarea v-model="reason" maxlength="300" placeholder="退款原因" :disabled="busy || confirmation?.method === 'POST'" />
-      <button size="mini" :disabled="busy || preview?.paymentNo !== paymentNo.trim()" @tap="createRefund">创建退款单</button>
+      <button class="action action-primary" size="mini" :disabled="busy || preview?.paymentNo !== paymentNo.trim()" @tap="createRefund">创建退款单</button>
     </view>
     <view v-if="capabilities?.canView" class="card">
       <input v-model="orderNo" placeholder="按订单号查找" :disabled="busy" />
-      <button size="mini" :disabled="busy" @tap="loadList(1, true)">查询</button>
+      <button class="action action-primary" size="mini" :disabled="busy" @tap="loadList(1, true)">查询</button>
     </view>
     <view v-for="refund in refunds" :key="refund.id" class="card">
       <view>{{ refund.refundNo }} · {{ statuses[refund.status] || '状态待核查' }}</view>
@@ -29,25 +29,25 @@
       <view v-for="item in refund.feeItems" :key="item.id">{{ item.name }} ¥{{ (item.amountCents / 100).toFixed(2) }}{{ item.excludeFromCommission ? ' · 不参与分润' : '' }}</view>
       <view v-if="refund.reason">{{ refund.reason }}</view>
       <template v-if="capabilities?.canReview && refund.status === 'pending'">
-        <button size="mini" :disabled="busy" @tap="prepareReview(refund, 'approve')">通过审核</button>
-        <button size="mini" :disabled="busy" @tap="prepareReview(refund, 'reject')">驳回审核</button>
+        <button class="action action-success" size="mini" :disabled="busy" @tap="prepareReview(refund, 'approve')">通过审核</button>
+        <button class="action action-danger" size="mini" :disabled="busy" @tap="prepareReview(refund, 'reject')">驳回审核</button>
       </template>
-      <button v-if="canQueryChannel(refund)" size="mini" :disabled="busy" @tap="queryRefund(refund)">查询渠道进度</button>
+      <button class="action" v-if="canQueryChannel(refund)" size="mini" :disabled="busy" @tap="queryRefund(refund)">查询渠道进度</button>
     </view>
     <view v-if="capabilities?.canView && !busy && !refunds.length">暂无退款单</view>
     <view v-if="pagination.pages > 1">
-      <button size="mini" :disabled="busy || pagination.current <= 1" @tap="loadList(pagination.current - 1)">上一页</button>
+      <button class="action" size="mini" :disabled="busy || pagination.current <= 1" @tap="loadList(pagination.current - 1)">上一页</button>
       <text>第 {{ pagination.current }} / {{ pagination.pages }} 页</text>
-      <button size="mini" :disabled="busy || pagination.current >= pagination.pages" @tap="loadList(pagination.current + 1)">下一页</button>
+      <button class="action" size="mini" :disabled="busy || pagination.current >= pagination.pages" @tap="loadList(pagination.current + 1)">下一页</button>
     </view>
     <view v-if="confirmation" id="refund-confirmation" class="card">
-      <view>{{ confirmation.text }}</view>
+      <view class="section-title">{{ confirmation.text }}</view>
       <view>{{ confirmation.summary }}</view>
       <input v-if="confirmation.needsBankReference" v-model="bankReference" maxlength="100" placeholder="银行退款流水号" :disabled="busy" />
       <textarea v-if="confirmation.method === 'PATCH'" v-model="remark" maxlength="300" placeholder="审核意见（选填）" :disabled="busy" />
       <input v-model="confirmText" placeholder="请输入上方确认文字" :disabled="busy" />
-      <button size="mini" :disabled="busy || confirmText.trim() !== confirmation.text" @tap="submit">确认提交</button>
-      <button size="mini" :disabled="busy" @tap="confirmation = null">取消</button>
+      <button class="action action-primary" size="mini" :disabled="busy || confirmText.trim() !== confirmation.text" @tap="submit">确认提交</button>
+      <button class="action" size="mini" :disabled="busy" @tap="confirmation = null">取消</button>
     </view>
   </view>
 </template>
@@ -222,3 +222,6 @@ function queryRefund(refund) {
 onShow(load)
 onUnload(() => { revision++; clearPrivateData() })
 </script>
+
+<style scoped src="../../styles/operations-direction-b.css"></style>
+<style scoped src="./finance-direction-b.css"></style>

@@ -115,7 +115,7 @@
             @click="selectSort(option.value)"
           >
             <text class="option-text">{{ option.label }}</text>
-            <u-icon v-if="currentSort === option.value" name="checkbox-mark" size="18" color="#2979FF"></u-icon>
+            <u-icon v-if="currentSort === option.value" name="checkbox-mark" size="18" color="var(--dd-teal-700)"></u-icon>
           </view>
         </view>
       </view>
@@ -137,7 +137,7 @@
             @click="selectPriceFilter(option.value)"
           >
             <text class="option-text">{{ option.label }}</text>
-            <u-icon v-if="currentPriceFilter === option.value" name="checkbox-mark" size="18" color="#2979FF"></u-icon>
+            <u-icon v-if="currentPriceFilter === option.value" name="checkbox-mark" size="18" color="var(--dd-teal-700)"></u-icon>
           </view>
         </view>
       </view>
@@ -276,13 +276,13 @@ const goToDetail = (id: string) => {
 <style scoped lang="scss">
 .share-market-page {
   min-height: 100vh;
-  background-color: #F8F9FC;
+  background-color: var(--dd-bg);
   padding-bottom: 40rpx;
 }
 
 // 筛选栏
 .filter-bar {
-  background: #FFFFFF;
+  background: var(--dd-surface);
   padding: 24rpx 32rpx;
   display: flex;
   gap: 20rpx;
@@ -293,12 +293,12 @@ const goToDetail = (id: string) => {
     align-items: center;
     gap: 8rpx;
     padding: 12rpx 24rpx;
-    background: #F8F9FC;
+    background: var(--dd-bg);
     border-radius: 32rpx;
 
     .filter-text {
       font-size: 26rpx;
-      color: #1D2129;
+      color: var(--dd-ink);
     }
   }
 }
@@ -312,7 +312,7 @@ const goToDetail = (id: string) => {
 }
 
 .share-card {
-  background: #FFFFFF;
+  background: var(--dd-surface);
   border-radius: 16rpx;
   overflow: hidden;
   box-shadow: 0 4rpx 12rpx rgba(0, 0, 0, 0.04);
@@ -321,13 +321,13 @@ const goToDetail = (id: string) => {
     display: flex;
     gap: 20rpx;
     padding: 24rpx;
-    border-bottom: 1rpx solid #F2F3F5;
+    border-bottom: 1rpx solid var(--dd-line-soft);
 
     .share-img {
       width: 120rpx;
       height: 90rpx;
       border-radius: 12rpx;
-      background: #F0F0F0;
+      background: var(--dd-line-soft);
     }
 
     .share-info {
@@ -339,7 +339,7 @@ const goToDetail = (id: string) => {
       .share-title {
         font-size: 28rpx;
         font-weight: 600;
-        color: #1D2129;
+        color: var(--dd-ink);
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
@@ -348,7 +348,7 @@ const goToDetail = (id: string) => {
       .share-meta {
         .meta-text {
           font-size: 24rpx;
-          color: #86909C;
+          color: var(--dd-text-muted);
         }
       }
 
@@ -361,18 +361,18 @@ const goToDetail = (id: string) => {
           font-weight: 600;
 
           &.status-funding {
-            background: rgba(156, 39, 176, 0.1);
-            color: #2979FF;
+            background: var(--dd-teal-50);
+            color: var(--dd-teal-700);
           }
 
           &.status-hosting {
-            background: rgba(33, 150, 243, 0.1);
-            color: #2196F3;
+            background: var(--dd-teal-100);
+            color: var(--dd-teal-700);
           }
 
           &.status-success {
-            background: rgba(0, 181, 120, 0.1);
-            color: #00B578;
+            background: var(--dd-success-soft);
+            color: var(--dd-success);
           }
         }
       }
@@ -381,7 +381,7 @@ const goToDetail = (id: string) => {
 
   .share-details {
     padding: 24rpx;
-    background: #F8F9FC;
+    background: var(--dd-bg);
 
     .detail-row {
       display: flex;
@@ -395,16 +395,16 @@ const goToDetail = (id: string) => {
 
       .detail-label {
         font-size: 24rpx;
-        color: #86909C;
+        color: var(--dd-text-muted);
       }
 
       .detail-value {
         font-size: 26rpx;
         font-weight: 600;
-        color: #1D2129;
+        color: var(--dd-ink);
 
         &.reference {
-          color: #86909C;
+          color: var(--dd-text-muted);
           font-weight: 400;
         }
       }
@@ -417,7 +417,7 @@ const goToDetail = (id: string) => {
         .price-value {
           font-size: 28rpx;
           font-weight: 700;
-          color: #2979FF;
+          color: var(--dd-teal-700);
         }
 
         .price-change {
@@ -430,13 +430,13 @@ const goToDetail = (id: string) => {
           font-weight: 600;
 
           &.up {
-            background: rgba(255, 107, 107, 0.1);
-            color: #FF6B6B;
+            background: var(--dd-danger-soft);
+            color: var(--dd-danger);
           }
 
           &.down {
-            background: rgba(0, 181, 120, 0.1);
-            color: #00B578;
+            background: var(--dd-success-soft);
+            color: var(--dd-success);
           }
         }
       }
@@ -447,8 +447,8 @@ const goToDetail = (id: string) => {
     display: flex;
     align-items: center;
     padding: 20rpx 24rpx;
-    border-top: 1rpx solid #F2F3F5;
-    border-bottom: 1rpx solid #F2F3F5;
+    border-top: 1rpx solid var(--dd-line-soft);
+    border-bottom: 1rpx solid var(--dd-line-soft);
 
     .stat-item {
       flex: 1;
@@ -456,7 +456,7 @@ const goToDetail = (id: string) => {
 
       .stat-label {
         font-size: 22rpx;
-        color: #86909C;
+        color: var(--dd-text-muted);
         display: block;
         margin-bottom: 8rpx;
       }
@@ -464,10 +464,10 @@ const goToDetail = (id: string) => {
       .stat-value {
         font-size: 26rpx;
         font-weight: 600;
-        color: #1D2129;
+        color: var(--dd-ink);
 
         &.highlight {
-          color: #00B578;
+          color: var(--dd-orange-600);
           font-size: 28rpx;
         }
       }
@@ -476,7 +476,7 @@ const goToDetail = (id: string) => {
     .stat-divider {
       width: 1rpx;
       height: 40rpx;
-      background: #E5E6EB;
+      background: var(--dd-line);
     }
   }
 
@@ -495,12 +495,12 @@ const goToDetail = (id: string) => {
         width: 48rpx;
         height: 48rpx;
         border-radius: 50%;
-        background: #E5E6EB;
+        background: var(--dd-line);
       }
 
       .seller-name {
         font-size: 24rpx;
-        color: #4E5969;
+        color: var(--dd-text-secondary);
       }
     }
 
@@ -509,7 +509,7 @@ const goToDetail = (id: string) => {
 
       .total-label {
         font-size: 22rpx;
-        color: #86909C;
+        color: var(--dd-text-muted);
         display: block;
         margin-bottom: 4rpx;
       }
@@ -517,7 +517,7 @@ const goToDetail = (id: string) => {
       .total-value {
         font-size: 28rpx;
         font-weight: 700;
-        color: #2979FF;
+        color: var(--dd-teal-700);
       }
     }
   }
@@ -533,7 +533,7 @@ const goToDetail = (id: string) => {
 
   .loading-text {
     font-size: 24rpx;
-    color: #86909C;
+    color: var(--dd-text-muted);
   }
 }
 
@@ -552,7 +552,7 @@ const goToDetail = (id: string) => {
 
   .empty-text {
     font-size: 28rpx;
-    color: #86909C;
+    color: var(--dd-text-muted);
     margin-bottom: 24rpx;
     text-align: center;
     padding: 0 48rpx;
@@ -563,15 +563,16 @@ const goToDetail = (id: string) => {
   height: 64rpx;
   line-height: 64rpx;
   padding: 0 40rpx;
-  background: #2979FF;
-  color: #FFFFFF;
+  background: var(--dd-surface);
+  color: var(--dd-nav);
   border-radius: 32rpx;
   font-size: 26rpx;
+  border: 1rpx solid var(--dd-nav);
 }
 
 // 弹窗
 .popup-content {
-  background: #FFFFFF;
+  background: var(--dd-surface);
   border-radius: 20rpx 20rpx 0 0;
   padding: 32rpx;
 
@@ -584,7 +585,7 @@ const goToDetail = (id: string) => {
     .popup-title {
       font-size: 32rpx;
       font-weight: 700;
-      color: #1D2129;
+      color: var(--dd-ink);
     }
   }
 
@@ -598,7 +599,7 @@ const goToDetail = (id: string) => {
       justify-content: space-between;
       align-items: center;
       padding: 24rpx 0;
-      border-bottom: 1rpx solid #F2F3F5;
+      border-bottom: 1rpx solid var(--dd-line-soft);
 
       &:last-child {
         border-bottom: none;
@@ -606,11 +607,11 @@ const goToDetail = (id: string) => {
 
       .option-text {
         font-size: 28rpx;
-        color: #1D2129;
+        color: var(--dd-ink);
       }
 
       &.active .option-text {
-        color: #2979FF;
+        color: var(--dd-teal-700);
         font-weight: 600;
       }
     }

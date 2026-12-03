@@ -1,0 +1,114 @@
+.media-panel {
+  display: grid;
+  justify-items: start;
+  gap: 16rpx;
+  margin-bottom: 24rpx;
+  padding: 24rpx;
+  border: 1px solid var(--dd-line);
+  border-radius: var(--dd-radius-lg);
+  background: var(--dd-surface);
+  box-shadow: var(--dd-shadow-card);
+  overflow-wrap: anywhere;
+}
+
+.media-panel label,
+.media-panel .media-panel__form {
+  display: grid;
+  width: 100%;
+  gap: 8rpx;
+}
+
+.media-panel .media-panel__form {
+  gap: 16rpx;
+}
+
+.media-panel .media-panel__switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.media-panel input,
+.media-panel picker > view {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 88rpx;
+  padding: 16rpx;
+  border: 1px solid var(--dd-line);
+  border-radius: var(--dd-radius);
+  background: var(--dd-surface);
+}
+
+.media-panel picker,
+.media-panel__item {
+  box-sizing: border-box;
+  width: 100%;
+}
+
+.media-panel picker > view {
+  display: flex;
+  align-items: center;
+  color: var(--dd-nav);
+}
+
+.media-panel__item {
+  display: grid;
+  gap: 8rpx;
+  padding: 16rpx;
+  border-radius: var(--dd-radius);
+  background: var(--dd-teal-50);
+}
+
+.media-panel__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12rpx;
+}
+
+.media-panel .media-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  justify-self: start;
+  min-height: 88rpx;
+  margin: 0;
+  padding: 12rpx 20rpx;
+  color: var(--dd-nav);
+  border: 1px solid var(--dd-line);
+  border-radius: var(--dd-radius);
+  background: var(--dd-surface);
+  font-size: var(--dd-mobile-button);
+  line-height: var(--dd-leading-title);
+  white-space: normal;
+}
+
+.media-panel .media-button::after {
+  border: 0;
+}
+
+.media-panel .media-button--primary {
+  background: var(--dd-action-primary);
+  border-color: var(--dd-action-primary);
+  color: var(--dd-surface);
+}
+
+.media-panel > .media-button--primary {
+  width: 100%;
+}
+
+.media-panel .media-button--primary:active {
+  background: var(--dd-orange-700);
+  border-color: var(--dd-orange-700);
+}
+
+.media-panel .media-button--warning {
+  color: var(--dd-warning);
+  border-color: var(--dd-warning);
+  background: var(--dd-warning-soft);
+}
+
+.media-panel .media-button[disabled] {
+  color: var(--dd-text-secondary);
+  background: var(--dd-line-soft);
+  border-color: var(--dd-line);
+}

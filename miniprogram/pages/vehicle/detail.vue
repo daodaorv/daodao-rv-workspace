@@ -6,7 +6,7 @@
 			:autoplay="false" 
 			:circular="true"
 			indicator-color="rgba(255,255,255,0.6)" 
-			indicator-active-color="#FF9F29"
+			indicator-active-color="#FF8A1F"
 			:duration="500"
 		>
 			<swiper-item v-for="(image, index) in vehicleImages" :key="index">
@@ -27,7 +27,7 @@
 					<view class="title-wrap">
 						<text class="vehicle-name">{{ vehicle.name }}</text>
 						<view class="store-tag">
-							<u-icon name="map-fill" size="12" color="#FF9F29"></u-icon>
+							<u-icon name="map-fill" size="12" color="var(--dd-teal-700)"></u-icon>
 							<text>{{ vehicle.storeName }}</text>
 						</view>
 					</view>
@@ -45,6 +45,7 @@
 							<text class="unit">/日</text>
 						</view>
 					</view>
+					<text class="price-note">日租由价格策略实时计算</text>
 				</view>
 
 				<!-- 公告栏 -->
@@ -53,29 +54,29 @@
 				<!-- 核心规格 (Grid) -->
 				<view class="specs-grid">
 					<view class="spec-box">
-						<view class="spec-icon bg-blue">
-							<u-icon name="car-fill" size="20" color="#2196F3"></u-icon>
+						<view class="spec-icon">
+							<u-icon name="car-fill" size="20" color="var(--dd-teal-700)"></u-icon>
 						</view>
 						<text class="spec-val">{{ vehicle.type || '房车' }}</text>
 						<text class="spec-label">车型</text>
 					</view>
 					<view class="spec-box">
-						<view class="spec-icon bg-green">
-							<u-icon name="account-fill" size="20" color="#4CAF50"></u-icon>
+						<view class="spec-icon">
+							<u-icon name="account-fill" size="20" color="var(--dd-teal-700)"></u-icon>
 						</view>
 						<text class="spec-val">{{ vehicle.seats }}座</text>
 						<text class="spec-label">荷载</text>
 					</view>
 					<view class="spec-box">
-						<view class="spec-icon bg-orange">
-							<u-icon name="home-fill" size="20" color="#FF9800"></u-icon>
+						<view class="spec-icon">
+							<u-icon name="home-fill" size="20" color="var(--dd-teal-700)"></u-icon>
 						</view>
 						<text class="spec-val">{{ vehicle.beds }}卧</text>
 						<text class="spec-label">床位</text>
 					</view>
 					<view class="spec-box">
-						<view class="spec-icon bg-purple">
-							<u-icon name="setting-fill" size="20" color="#9C27B0"></u-icon>
+						<view class="spec-icon">
+							<u-icon name="setting-fill" size="20" color="var(--dd-teal-700)"></u-icon>
 						</view>
 						<text class="spec-val">{{ vehicle.transmission }}</text>
 						<text class="spec-label">排挡</text>
@@ -629,7 +630,8 @@ const handleBook = () => {
 	background-color: $uni-bg-color-card;
 	border-radius: $uni-radius-lg;
 	padding: $uni-spacing-xl $uni-spacing-lg;
-	box-shadow: $uni-shadow-float;
+	border: 1px solid $uni-border-color;
+	box-shadow: $uni-shadow-card;
 	margin-bottom: $uni-spacing-md;
 }
 
@@ -650,13 +652,13 @@ const handleBook = () => {
 	display: inline-flex;
 	align-items: center;
 	gap: 6rpx;
-	background-color: rgba(255, 159, 41, 0.1);
+	background-color: $dd-teal-50;
 	padding: 6rpx 16rpx;
 	border-radius: $uni-radius-xs;
 
 	text {
 		font-size: $uni-font-size-xs;
-		color: $uni-color-primary;
+		color: $uni-color-secondary;
 		font-weight: 500;
 	}
 }
@@ -698,14 +700,14 @@ const handleBook = () => {
 	gap: 16rpx;
 	margin-top: 24rpx;
 	padding: 12rpx 20rpx;
-	background: #fff7ed;
+	background: $dd-orange-50;
 	border-radius: $uni-radius-sm;
 }
 
 .price-value {
 	display: flex;
 	align-items: baseline;
-	color: $uni-color-error;
+	color: $uni-color-primary;
 }
 
 .currency {
@@ -714,7 +716,7 @@ const handleBook = () => {
 }
 
 .price {
-	font-size: 56rpx;
+	font-size: $dd-mini-price;
 	font-weight: 800;
 	font-family: 'DIN Alternate', sans-serif;
 	margin: 0 4rpx;
@@ -723,6 +725,14 @@ const handleBook = () => {
 .unit {
 	font-size: $uni-font-size-sm;
 	color: $uni-text-color-placeholder;
+}
+
+.price-note {
+	display: block;
+	margin-top: 8rpx;
+	font-size: $uni-font-size-sm;
+	color: $uni-text-color-secondary;
+	text-align: right;
 }
 
 .price-label,
@@ -762,22 +772,7 @@ const handleBook = () => {
 	align-items: center;
 	justify-content: center;
 	margin-bottom: $uni-spacing-sm;
-
-	&.bg-blue {
-		background-color: rgba(33, 150, 243, 0.1);
-	}
-
-	&.bg-green {
-		background-color: rgba(76, 175, 80, 0.1);
-	}
-
-	&.bg-orange {
-		background-color: rgba(255, 152, 0, 0.1);
-	}
-
-	&.bg-purple {
-		background-color: rgba(156, 39, 176, 0.1);
-	}
+	background-color: $dd-teal-100;
 }
 
 .spec-val {
@@ -851,7 +846,7 @@ const handleBook = () => {
 .parameter-table {
 	border-radius: 20rpx;
 	overflow: hidden;
-	background: #f7f8fa;
+	background: $dd-line;
 }
 
 .parameter-row {
@@ -867,7 +862,7 @@ const handleBook = () => {
 	width: 35%;
 	box-sizing: border-box;
 	padding: 20rpx 18rpx;
-	background: #f4f7fb;
+	background: $uni-bg-color-grey;
 	color: $uni-text-color-secondary;
 	font-size: $uni-font-size-sm;
 	font-weight: 500;
@@ -1059,7 +1054,7 @@ const handleBook = () => {
 	flex: 1;
 	margin-left: $uni-spacing-xl;
 	height: 96rpx;
-	background: $uni-color-primary-gradient;
+	background: $uni-color-primary;
 	border-radius: $uni-radius-btn;
 	color: $uni-text-color-inverse;
 	font-size: $uni-font-size-md;
@@ -1067,12 +1062,11 @@ const handleBook = () => {
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	box-shadow: $uni-shadow-glow;
-	transition: transform 0.2s ease, opacity 0.2s ease;
+	transition: transform 0.2s ease;
 
 	&:active {
 		transform: scale(0.98);
-		opacity: 0.9;
+		background: $dd-orange-700;
 	}
 
 	&::after {

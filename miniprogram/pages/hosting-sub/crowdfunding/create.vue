@@ -209,13 +209,13 @@ async function submitProject() {
 .page {
   min-height: 100vh;
   padding: 24rpx 24rpx 160rpx;
-  background: #f6f8fb;
+  background: var(--dd-bg);
 }
 
 .section {
   margin-bottom: 20rpx;
   padding: 28rpx;
-  background: #ffffff;
+  background: var(--dd-surface);
   border-radius: 24rpx;
 }
 
@@ -223,13 +223,13 @@ async function submitProject() {
   display: block;
   font-size: 32rpx;
   font-weight: 700;
-  color: #1d2129;
+  color: var(--dd-ink);
 }
 
 .section-desc {
   display: block;
   margin-top: 12rpx;
-  color: #5f6472;
+  color: var(--dd-text-secondary);
   font-size: 24rpx;
 }
 
@@ -242,7 +242,7 @@ async function submitProject() {
   width: 180rpx;
   height: 140rpx;
   border-radius: 18rpx;
-  background: #e9edf2;
+  background: var(--dd-line);
 }
 
 .model-info {
@@ -255,12 +255,12 @@ async function submitProject() {
 .model-name {
   font-size: 30rpx;
   font-weight: 700;
-  color: #1d2129;
+  color: var(--dd-ink);
 }
 
 .model-brand,
 .model-meta {
-  color: #5f6472;
+  color: var(--dd-text-secondary);
   font-size: 24rpx;
 }
 
@@ -272,7 +272,7 @@ async function submitProject() {
 .form-label {
   display: block;
   margin-bottom: 12rpx;
-  color: #1d2129;
+  color: var(--dd-ink);
   font-size: 26rpx;
   font-weight: 600;
 }
@@ -281,7 +281,7 @@ async function submitProject() {
 .form-textarea {
   display: block;
   width: auto;
-  background: #f7f9fc;
+  background: var(--dd-line-soft);
   border-radius: 18rpx;
   padding: 22rpx 20rpx;
   font-size: 26rpx;
@@ -299,18 +299,18 @@ async function submitProject() {
 .preview-title {
   font-size: 28rpx;
   font-weight: 700;
-  color: #1d2129;
+  color: var(--dd-ink);
 }
 
 .preview-row {
   display: flex;
   justify-content: space-between;
   font-size: 24rpx;
-  color: #5f6472;
+  color: var(--dd-text-secondary);
 }
 
 .highlight {
-  color: #00b578;
+  color: var(--dd-orange-600);
   font-weight: 700;
 }
 
@@ -318,7 +318,7 @@ async function submitProject() {
   display: flex;
   gap: 18rpx;
   align-items: center;
-  color: #5f6472;
+  color: var(--dd-text-secondary);
   font-size: 24rpx;
   line-height: 1.6;
 }
@@ -333,8 +333,9 @@ async function submitProject() {
 }
 
 .primary-button {
-  border-radius: 999rpx;
-  background: #1f6fff;
-  color: #ffffff;
+  border-radius: var(--dd-radius);
+  background: var(--dd-action-primary);
+  color: var(--dd-surface);
+  min-height: 88rpx;
 }
 </style>

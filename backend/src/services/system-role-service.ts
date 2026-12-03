@@ -93,6 +93,13 @@ export const permissionCatalog: SystemPermissionCatalogItem[] = [
     riskLevel: 'high',
     requiresSecondConfirm: true
   },
+  { actionCode: 'commission.manage', moduleCode: 'finance', label: '分润与结算管理', dataScopeType: 'platform', riskLevel: 'high' },
+  { actionCode: 'cooperation.partners.manage', moduleCode: 'cooperation', label: '合作方档案与服务管理', dataScopeType: 'platform' },
+  { actionCode: 'cooperation.finance.view', moduleCode: 'finance', label: '合作服务账单查看', dataScopeType: 'store_or_above' },
+  { actionCode: 'cooperation.finance.manage', moduleCode: 'finance', label: '合作服务账单登记', dataScopeType: 'store_or_above', riskLevel: 'high' },
+  { actionCode: 'cooperation.finance.review', moduleCode: 'finance', label: '合作服务收款复核', dataScopeType: 'store_or_above', riskLevel: 'high' },
+  { actionCode: 'cooperation.finance.adjustment.manage', moduleCode: 'finance', label: '合作服务账单调整', dataScopeType: 'store_or_above', riskLevel: 'high' },
+  { actionCode: 'cooperation.finance.adjustment.review', moduleCode: 'finance', label: '合作服务账单调整复核', dataScopeType: 'store_or_above', riskLevel: 'high' },
   { actionCode: 'finance.view', moduleCode: 'finance', label: '财务中心查看', dataScopeType: 'platform' },
   { actionCode: 'finance.hosting_cost.collect', moduleCode: 'finance', label: '托管成本授权收款', dataScopeType: 'platform', riskLevel: 'high', requiresSecondConfirm: true },
   { actionCode: 'finance.wallet.adjust', moduleCode: 'finance', label: '钱包充值与冲正', dataScopeType: 'platform', riskLevel: 'high', requiresSecondConfirm: true },

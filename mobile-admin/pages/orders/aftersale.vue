@@ -1,35 +1,42 @@
 <template>
-  <view class="screen">
+  <view class="screen direction-b-screen">
     <view class="card">
       <picker :range="sections" range-key="name" :value="sectionIndex" @change="changeSection">
-        <view>{{ section.name }} ▾</view>
+        <view class="field section-title">{{ section.name }} ▾</view>
       </picker>
       <picker :range="statusOptions" range-key="name" :value="statusIndex" @change="changeStatus">
-        <view>状态：{{ statusOptions[statusIndex].name }}</view>
+        <view class="field">状态：{{ statusOptions[statusIndex].name }}</view>
       </picker>
       <picker v-if="sectionIndex === 1" :range="typeOptions" range-key="name" :value="typeIndex" @change="changeType">
-        <view>类型：{{ typeOptions[typeIndex].name }}</view>
+        <view class="field">类型：{{ typeOptions[typeIndex].name }}</view>
       </picker>
       <view v-if="sectionIndex === 1">
-        <input v-model.trim="orderId" placeholder="订单 ID" maxlength="100" confirm-type="search" @confirm="searchIncidents" />
-        <input v-model.trim="reportNo" placeholder="完整异常单号" maxlength="100" confirm-type="search" @confirm="searchIncidents" />
-        <button size="mini" @tap="searchIncidents">查询异常单</button>
-        <button v-if="orderId || reportNo || applied.orderId || applied.reportNo" size="mini" @tap="clearSearch">清除查询条件</button>
+        <input class="field" v-model.trim="orderId" placeholder="订单 ID" maxlength="100" confirm-type="search" @confirm="searchIncidents" />
+        <input class="field" v-model.trim="reportNo" placeholder="完整异常单号" maxlength="100" confirm-type="search" @confirm="searchIncidents" />
+        <view class="actions">
+          <button class="action action-primary" size="mini" @tap="searchIncidents">查询异常单</button>
+          <button class="action action-secondary" v-if="orderId || reportNo || applied.orderId || applied.reportNo" size="mini" @tap="clearSearch">清除查询条件</button>
+        </view>
       </view>
     </view>
     <view v-if="error" class="error">{{ error }}</view>
-    <button v-if="error" size="mini" :disabled="busy" @tap="load(failedPage)">重试</button>
-    <view v-if="busy">正在读取售后记录</view>
-    <view v-else-if="!error && rows.length === 0">暂无符合条件的售后记录</view>
+    <button class="action action-secondary" v-if="error" size="mini" :disabled="busy" @tap="load(failedPage)">重试</button>
+    <view v-if="busy" class="card">正在读取售后记录</view>
+    <view v-else-if="!error && rows.length === 0" class="card">暂无符合条件的售后记录</view>
     <view v-for="row in rows" :key="row.id" class="card">
-      <view>{{ row.extensionNo || row.reportNo }} · {{ section.statuses[row.status] || '状态待核查' }}</view>
-      <view>订单 {{ row.orderNo }}</view>
+      <view class="row-heading">
+        <text class="section-title">{{ row.extensionNo || row.reportNo }}</text>
+        <text class="status-pill">{{ section.statuses[row.status] || '状态待核查' }}</text>
+      </view>
+      <view class="support">订单 {{ row.orderNo }}</view>
       <view v-if="sectionIndex === 0">续租 {{ row.requestedDays }} 天 · ¥{{ row.totalAmount }}</view>
       <view v-if="sectionIndex === 1">{{ incidentTypes[row.reportType] || '其他异常' }}</view>
-      <button v-if="sectionIndex === 1 && identity?.permissions.includes('orders.aftersale.expenses.create')" size="mini" @tap="openExpense(row)">登记费用凭证</button>
-      <button size="mini" @tap="openOrder(row)">{{ sectionIndex === 1 ? '查看异常办理进度' : '查看订单办理' }}</button>
+      <view class="actions">
+        <button class="action action-secondary" v-if="sectionIndex === 1 && identity?.permissions.includes('orders.aftersale.expenses.create')" size="mini" @tap="openExpense(row)">登记费用凭证</button>
+        <button class="action action-secondary" size="mini" @tap="openOrder(row)">{{ sectionIndex === 1 ? '查看异常办理进度' : '查看订单办理' }}</button>
+      </view>
     </view>
-    <button v-if="!error && page < pages" size="mini" :disabled="busy" @tap="load(page + 1)">加载更多</button>
+    <button class="action action-secondary" v-if="!error && page < pages" size="mini" :disabled="busy" @tap="load(page + 1)">加载更多</button>
   </view>
 </template>
 
@@ -139,3 +146,52 @@ onShow(() => {
   return load(1)
 })
 </script>
+
+<style scoped>
+.field {
+  box-sizing: border-box;
+  min-height: 96rpx;
+  width: 100%;
+  margin: 16rpx 0;
+  padding: 20rpx;
+  border: 1px solid var(--dd-line);
+  border-radius: var(--dd-radius);
+  background: var(--dd-surface);
+  color: var(--dd-ink);
+}
+
+input.field:focus {
+  border-color: var(--dd-orange-600);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12rpx;
+  margin: 16rpx 0;
+}
+
+.direction-b-screen .action-secondary {
+  border-color: var(--dd-nav);
+}
+
+.direction-b-screen .actions .action[size="mini"] {
+  font-size: var(--dd-mobile-support);
+}
+
+.direction-b-screen .action[disabled] {
+  border-color: var(--dd-line);
+}
+
+.row-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12rpx;
+  overflow-wrap: anywhere;
+}
+
+.row-heading .section-title {
+  margin-bottom: 0;
+}
+</style>

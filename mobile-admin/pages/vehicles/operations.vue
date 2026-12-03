@@ -1,10 +1,10 @@
 <template>
-  <view class="screen">
+  <view class="screen direction-b-screen">
     <view v-if="error" class="error">{{ error }}</view>
-    <button v-if="!authorized && !loading" @tap="load(1)">重新读取记录</button>
+    <button class="action" v-if="!authorized && !loading" @tap="load(1)">重新读取记录</button>
     <template v-if="authorized">
-      <button v-if="!draft" size="mini" :disabled="busy" @tap="start(false)">登记车辆运营记录</button>
-      <button v-if="!draft" size="mini" :disabled="busy" @tap="start(true)">办理车辆下线或退役</button>
+      <button class="action action-primary" v-if="!draft" size="mini" :disabled="busy" @tap="start(false)">登记车辆运营记录</button>
+      <button class="action" v-if="!draft" size="mini" :disabled="busy" @tap="start(true)">办理车辆下线或退役</button>
       <form v-if="draft" class="card" @submit="save">
         <template v-if="draft.retirement">
           <view>当前车辆状态：{{ vehicleStatuses[draft.previousStatus] }}</view>
@@ -23,18 +23,18 @@
           <input v-model="draft.handlerName" maxlength="80" placeholder="经办人" />
         </template>
         <textarea v-model="draft.description" maxlength="5000" placeholder="填写办理说明" />
-        <button v-if="draft.retirement" size="mini" :disabled="busy" @tap="fillArchiveTemplate">填入标准归档模板</button>
-        <button v-if="draft.retirement" size="mini" :disabled="busy" @tap="exportArchiveTemplate">导出归档单</button>
-        <view v-for="(asset, i) in draft.assets" :key="asset">附件 {{ i + 1 }} <button size="mini" :disabled="busy" @tap="draft.assets.splice(i, 1)">移除</button></view>
-        <button size="mini" :disabled="busy || draft.assets.length >= 20" @tap="attach">添加现场照片或视频</button>
-        <button size="mini" form-type="submit" :disabled="busy">{{ draft.retirement ? '确认办理' : '保存记录' }}</button><button size="mini" :disabled="busy" @tap="draft = null">取消</button>
+        <button class="action" v-if="draft.retirement" size="mini" :disabled="busy" @tap="fillArchiveTemplate">填入标准归档模板</button>
+        <button class="action" v-if="draft.retirement" size="mini" :disabled="busy" @tap="exportArchiveTemplate">导出归档单</button>
+        <view v-for="(asset, i) in draft.assets" :key="asset">附件 {{ i + 1 }} <button class="action" size="mini" :disabled="busy" @tap="draft.assets.splice(i, 1)">移除</button></view>
+        <button class="action" size="mini" :disabled="busy || draft.assets.length >= 20" @tap="attach">添加现场照片或视频</button>
+        <button class="action action-primary" size="mini" form-type="submit" :disabled="busy">{{ draft.retirement ? '确认办理' : '保存记录' }}</button><button class="action" size="mini" :disabled="busy" @tap="draft = null">取消</button>
       </form>
       <view v-for="row in rows" :key="row.id" class="card">
         <view>{{ row.title }} · {{ label(types, row.recordType) }}</view><view>{{ time(row.occurredAt) }} · {{ label(row.recordType === 'retire' ? retireTypes : statuses, row.status) }}</view>
         <view v-if="row.recordType !== 'retire'">费用 {{ row.cost }} 元 · 里程 {{ row.mileage ?? '未登记' }}</view><view v-if="row.handlerName">经办人：{{ row.handlerName }}</view>
-        <view v-if="row.description">{{ row.description }}</view><button v-for="(assetId,i) in row.assetIds" :key="assetId" size="mini" :disabled="busy" @tap="preview(assetId)">查看附件 {{ i + 1 }}</button>
+        <view v-if="row.description">{{ row.description }}</view><button class="action" v-for="(assetId,i) in row.assetIds" :key="assetId" size="mini" :disabled="busy" @tap="preview(assetId)">查看附件 {{ i + 1 }}</button>
       </view>
-      <view v-if="!rows.length">暂无运营记录</view><button v-if="page < pages" size="mini" :disabled="loading" @tap="load(page + 1)">更多记录</button>
+      <view v-if="!rows.length">暂无运营记录</view><button class="action" v-if="page < pages" size="mini" :disabled="loading" @tap="load(page + 1)">更多记录</button>
       <video v-if="videoPath" :src="videoPath" controls />
     </template>
   </view>
@@ -165,3 +165,33 @@ async function save() {
 onLoad(options => { id.value = options?.id || '' })
 onShow(() => { const actor = getSessionAccountId(); if (!actor || actor !== account) draft.value = null; account = actor; return load(1) })
 </script>
+
+<style scoped>
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 16rpx;
+}
+.action {
+  align-self: flex-start;
+}
+.action-primary {
+  width: 100%;
+}
+input,
+textarea,
+picker > view:not(.card) {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 96rpx;
+  padding: 16rpx 20rpx;
+  border: 1px solid var(--dd-line);
+  border-radius: var(--dd-radius);
+  background: var(--dd-surface);
+  color: var(--dd-ink);
+}
+input:focus,
+textarea:focus {
+  border-color: var(--dd-action-primary);
+}
+</style>

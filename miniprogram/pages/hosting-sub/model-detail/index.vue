@@ -6,7 +6,7 @@
 			:autoplay="false"
 			:circular="true"
 			indicator-color="rgba(255,255,255,0.6)"
-			indicator-active-color="#FF9F29"
+			indicator-active-color="#FF8A1F"
 			:duration="500"
 		>
 			<swiper-item v-for="(image, index) in model.images" :key="index">
@@ -55,28 +55,28 @@
 				<view class="specs-grid">
 					<view class="spec-box">
 						<view class="spec-icon bg-blue">
-							<u-icon name="account-fill" size="20" color="#2196F3"></u-icon>
+							<u-icon name="account-fill" size="20" color="var(--dd-teal-700)"></u-icon>
 						</view>
 						<text class="spec-val">{{ model.specs.seats }}座</text>
 						<text class="spec-label">座位</text>
 					</view>
 					<view class="spec-box">
 						<view class="spec-icon bg-green">
-							<u-icon name="home-fill" size="20" color="#4CAF50"></u-icon>
+							<u-icon name="home-fill" size="20" color="var(--dd-success)"></u-icon>
 						</view>
 						<text class="spec-val">{{ model.specs.beds }}卧</text>
 						<text class="spec-label">床位</text>
 					</view>
 					<view class="spec-box">
 						<view class="spec-icon bg-orange">
-							<u-icon name="setting-fill" size="20" color="#FF9800"></u-icon>
+							<u-icon name="setting-fill" size="20" color="var(--dd-nav)"></u-icon>
 						</view>
 						<text class="spec-val">{{ model.specs.transmission }}</text>
 						<text class="spec-label">排挡</text>
 					</view>
 					<view class="spec-box">
 						<view class="spec-icon bg-purple">
-							<u-icon name="car-fill" size="20" color="#9C27B0"></u-icon>
+							<u-icon name="car-fill" size="20" color="var(--dd-nav)"></u-icon>
 						</view>
 						<text class="spec-val">{{ model.specs.length }}mm</text>
 						<text class="spec-label">车长</text>
@@ -90,7 +90,7 @@
 					</view>
 					<view class="features-grid">
 						<view v-for="(feature, index) in model.detailedFeatures" :key="index" class="feature-item">
-							<u-icon name="checkmark-circle-fill" size="16" color="#FF9F29"></u-icon>
+							<u-icon name="checkmark-circle-fill" size="16" color="var(--dd-action-primary)"></u-icon>
 							<text class="feature-text">{{ feature }}</text>
 						</view>
 					</view>
@@ -120,11 +120,11 @@
 						</view>
 						<view class="policy-list">
 							<view class="policy-item">
-								<u-icon name="checkmark-circle" size="16" color="#4CAF50"></u-icon>
+								<u-icon name="checkmark-circle" size="16" color="var(--dd-success)"></u-icon>
 								<text>可在托管收益中查看入账结果</text>
 							</view>
 							<view class="policy-item">
-								<u-icon name="checkmark-circle" size="16" color="#4CAF50"></u-icon>
+								<u-icon name="checkmark-circle" size="16" color="var(--dd-success)"></u-icon>
 								<text>{{ model.hostingInfo.insurance }}</text>
 							</view>
 						</view>
@@ -179,11 +179,11 @@
 		<view class="bottom-bar">
 			<view class="bar-left">
 				<CustomerServiceEntry class="action-btn">
-					<u-icon name="kefu-ermai" size="24" color="#666"></u-icon>
+					<u-icon name="kefu-ermai" size="24" color="var(--dd-link)"></u-icon>
 					<text>客服</text>
 				</CustomerServiceEntry>
 				<view class="action-btn">
-					<u-icon name="star-fill" size="24" color="#666"></u-icon>
+					<u-icon name="star-fill" size="24" color="var(--dd-link)"></u-icon>
 					<text>收藏</text>
 				</view>
 			</view>
@@ -504,7 +504,7 @@ export default {
   margin-bottom: $uni-spacing-lg;
 
   &.bg-blue {
-    background: #E3F2FD;
+    background: var(--dd-teal-100);
   }
 
   &.bg-green {
@@ -516,7 +516,7 @@ export default {
   }
 
   &.bg-purple {
-    background: #F3E5F5;
+    background: var(--dd-teal-100);
   }
 }
 
@@ -574,7 +574,7 @@ export default {
 
 // 托管收益说明
 .hosting-info-card {
-  background: linear-gradient(135deg, rgba($uni-color-primary, 0.08) 0%, $uni-bg-color-card 100%);
+  background: $dd-orange-100;
 }
 
 .info-row {
@@ -704,7 +704,7 @@ export default {
 .booking-btn {
   width: 240rpx;
   height: 72rpx;
-  background: $uni-color-primary-gradient;
+  background: $uni-color-primary;
   color: $uni-text-color-inverse;
   border-radius: $uni-radius-btn;
   font-size: $uni-font-size-base;
@@ -812,12 +812,13 @@ export default {
 }
 
 .cancel-btn {
-  background: $uni-bg-color-grey;
-  color: $uni-text-color-secondary;
+  background: $uni-bg-color-card;
+  color: $dd-teal-700;
+  border: 1rpx solid $dd-teal-700;
 }
 
 .submit-btn {
-  background: $uni-color-primary-gradient;
+  background: $uni-color-primary;
   color: $uni-text-color-inverse;
   box-shadow: $uni-shadow-glow;
 }

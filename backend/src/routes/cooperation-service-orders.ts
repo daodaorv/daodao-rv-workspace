@@ -13,6 +13,16 @@ import { ensureUnifiedServiceWorkOrder } from '../services/service-work-order-se
 import { quoteSnapshot } from '../services/cooperation-service-quotes.js'
 import { capabilityCoversStores } from '../services/cooperation-service-capabilities.js'
 
+import { bookingStatusFilter, requireCooperationExecution } from '../services/cooperation-service-booking.js'
+import { isCooperationBooking, readCooperationVehicleCase } from '../services/cooperation-parking.js'
+
+const serviceOrderDetails = {
+  order: { select: { orderNo: true } },
+  parking: true,
+  store: { select: { name: true } },
+  workOrder: { select: { id: true, workOrderNo: true, status: true, serviceCode: true, acceptanceSnapshot: true } }
+} satisfies Prisma.CooperationServiceOrderInclude
+
 const payerSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('partner'), partnerId: z.string().min(1) }).strict(),
   z.object({ kind: z.literal('other'), name: z.string().trim().min(2).max(120) }).strict()
@@ -60,10 +70,10 @@ export async function registerCooperationServiceOrderRoutes(app: FastifyInstance
     const [partners, quotes, stores, platformOrders] = await Promise.all([
       app.prisma.cooperationPartner.findMany({ where: { status: 'active', ...(scope.type !== 'platform' ? { OR: [{ storeScopeMode: 'all_stores' }, { stores: { some: { storeId: scope.storeId ?? '__denied__' } } }] } : {}), ...(query.keyword ? { AND: [{ OR: [{ name: { contains: query.keyword } }, { partnerNo: { contains: query.keyword } }] }] } : {}) }, select: { id: true, name: true, partnerNo: true, storeScopeMode: true, stores: { select: { storeId: true } } }, take: 50, orderBy: { name: 'asc' } }),
       app.prisma.cooperationPartnerServiceQuote.findMany({ where: { status: 'approved', serviceCatalogItem: { status: 'active', category: 'cooperation' } }, include: { serviceCatalogItem: { select: { serviceCode: true, name: true } }, partner: { select: { id: true } } }, orderBy: [{ updatedAt: 'desc' }, { version: 'desc' }], take: 200 }),
-      app.prisma.store.findMany({ where: { status: 'active' }, select: { id: true, name: true }, orderBy: { name: 'asc' }, take: 200 }),
+      app.prisma.store.findMany({ where: { status: 'active', ...(scope.type !== 'platform' ? { id: scope.storeId ?? '__denied__' } : {}) }, select: { id: true, name: true }, orderBy: { name: 'asc' }, take: 200 }),
       app.prisma.order.findMany({ where: { ...(scope.type !== 'platform' ? { OR: [{ pickupStoreId: scope.storeId ?? '__denied__' }, { returnStoreId: scope.storeId ?? '__denied__' }] } : {}), ...(query.keyword ? { orderNo: { contains: query.keyword } } : {}) }, select: { id: true, orderNo: true, vehicleId: true, pickupStoreId: true, returnStoreId: true, contactName: true, contactPhone: true, vehicle: { select: { id: true, name: true, licensePlate: true, vehicleType: true, sourceType: true, sourceOwnerId: true, storeId: true } } }, orderBy: { createdAt: 'desc' }, take: 100 })
     ])
-    const allStoreIds = partners.some(partner => partner.storeScopeMode === 'all_stores') ? (await app.prisma.store.findMany({ select: { id: true } })).map(store => store.id) : []
+    const allStoreIds = stores.map(store => store.id)
     const sourceOwnerIds = [...new Set(platformOrders.map(order => order.vehicle.sourceOwnerId).filter((id): id is string => Boolean(id)))]
     const sourceOwners = sourceOwnerIds.length ? await app.prisma.cooperationPartner.findMany({ where: { id: { in: sourceOwnerIds } }, select: { id: true, name: true } }) : []
     const sourceNames = new Map(sourceOwners.map(owner => [owner.id, owner.name]))
@@ -77,13 +87,76 @@ export async function registerCooperationServiceOrderRoutes(app: FastifyInstance
   })
   app.get('/v1/cooperation/services', { preHandler: [app.authenticate] }, async request => {
     const scope = await scopeFor(app, request)
-    const query = z.object({ page: z.coerce.number().int().positive().default(1), keyword: z.string().trim().max(120).default('') }).parse(request.query)
+    const query = z.object({
+      page: z.coerce.number().int().positive().default(1), keyword: z.string().trim().max(120).default(''),
+      orderType: z.enum(['external', 'platform']).optional(), partnerId: z.string().optional(), storeId: z.string().min(1).optional(),
+      status: z.string().optional(), service: z.enum(['handover', 'parking', 'external']).optional()
+    }).parse(request.query)
     const where: Prisma.CooperationServiceOrderWhereInput = {
       ...(scope.type !== 'platform' ? { storeId: scope.storeId ?? '__denied__' } : {}),
-      ...(query.keyword ? { OR: [{ serviceNo: { contains: query.keyword } }, { licensePlate: { contains: query.keyword } }, { externalOrderNo: { contains: query.keyword } }] } : {})
+      partnerId: query.partnerId,
+      orderType: query.orderType,
+      status: query.status ? bookingStatusFilter(query.status) : undefined,
+      AND: [
+        ...(query.storeId ? [{ storeId: query.storeId }] : []),
+        ...(query.service === 'external' ? [{ orderType: 'external' }] : []),
+        ...(query.service === 'parking' ? [{ services: { array_contains: ['parking'] } }] : []),
+        ...(query.service === 'handover' ? [{ OR: ['handover', 'pickup', 'return'].map(service => ({ services: { array_contains: [service] } })) }] : [])
+      ],
+      ...(query.keyword ? { OR: [{ serviceNo: { contains: query.keyword } }, { licensePlate: { contains: query.keyword } }, { externalOrderNo: { contains: query.keyword } }, { contactName: { contains: query.keyword } }, { contactPhone: { contains: query.keyword } }, { order: { orderNo: { contains: query.keyword } } }] } : {})
     }
-    const [items, total] = await Promise.all([app.prisma.cooperationServiceOrder.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip: (query.page - 1) * 20, take: 20, include: { workOrder: { select: { id: true, workOrderNo: true, status: true, serviceCode: true, acceptanceSnapshot: true } } } }), app.prisma.cooperationServiceOrder.count({ where })])
-    return success({ items: items.map(item => ({ ...item, workOrderId: item.workOrder?.id ?? null, workOrderNo: item.workOrder?.workOrderNo ?? null, workOrderStatus: item.workOrder?.status ?? null, workOrderServiceCode: item.workOrder?.serviceCode ?? null, acceptanceSnapshot: item.workOrder?.acceptanceSnapshot ?? null })), total, page: query.page, pageSize: 20 })
+    const [items, total] = await Promise.all([app.prisma.cooperationServiceOrder.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip: (query.page - 1) * 20, take: 20, include: serviceOrderDetails }), app.prisma.cooperationServiceOrder.count({ where })])
+    return success({ items: items.map(item => ({ ...item, storeName: item.store.name, ...readCooperationVehicleCase(item.ruleSnapshot), workOrderId: item.workOrder?.id ?? null, workOrderNo: item.workOrder?.workOrderNo ?? null, workOrderStatus: item.workOrder?.status ?? null, workOrderServiceCode: item.workOrder?.serviceCode ?? null, acceptanceSnapshot: item.workOrder?.acceptanceSnapshot ?? null })), total, page: query.page, pageSize: 20 })
+  })
+  app.get('/v1/cooperation/services/:id', { preHandler: [app.authenticate] }, async request => {
+    requireCooperationExecution()
+    const scope = await scopeFor(app, request)
+    const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
+    const row = await app.prisma.cooperationServiceOrder.findFirst({
+      where: { id, ...(scope.type !== 'platform' ? { storeId: scope.storeId ?? '__denied__' } : {}) },
+      include: serviceOrderDetails
+    })
+    if (!row) throw createHttpError(404, '服务单不存在')
+    return success({ ...row, storeName: row.store.name, ...readCooperationVehicleCase(row.ruleSnapshot) })
+  })
+  app.patch('/v1/cooperation/services/:id', { preHandler: [app.authenticate] }, async request => {
+    requireCooperationExecution()
+    const scope = await scopeFor(app, request)
+    const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
+    const parsed = z.object({
+      expectedVersion: z.number().int().positive(),
+      expectedStartAt: z.string().datetime({ offset: true }),
+      expectedEndAt: z.string().datetime({ offset: true }),
+      contactName: z.string().trim().max(60).optional(),
+      contactPhone: z.union([z.literal(''), z.string().regex(/^1[3-9]\d{9}$/)]).optional(),
+      remark: z.string().trim().max(1000).optional()
+    }).strict().safeParse(request.body)
+    if (!parsed.success) throw createHttpError(400, '请核对服务单版本、起止时间、联系人及备注')
+    const { expectedVersion, expectedStartAt, expectedEndAt, ...fields } = parsed.data
+    if (Date.parse(expectedEndAt) < Date.parse(expectedStartAt)) throw createHttpError(400, '还车时间不能早于起租时间')
+    return success(await app.prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT id FROM CooperationServiceOrder WHERE id = ${id} FOR UPDATE`
+      const where = { id, ...(scope.type !== 'platform' ? { storeId: scope.storeId ?? '__denied__' } : {}) }
+      const service = await tx.cooperationServiceOrder.findFirst({ where })
+      if (!service) throw createHttpError(404, '服务单不存在')
+      if (!isCooperationBooking(service.ruleSnapshot) || service.status !== 'pending' || service.version !== expectedVersion) {
+        throw createHttpError(409, '仅可修改待确认的预约，请刷新核对服务单版本')
+      }
+      if (readCooperationVehicleCase(service.ruleSnapshot).vehicleCase && (fields.contactName === '' || fields.contactPhone === '')) {
+        throw createHttpError(400, '请填写租客姓名与电话')
+      }
+      const saved = await tx.cooperationServiceOrder.update({ where: { id }, data: {
+        expectedStartAt: new Date(expectedStartAt), expectedEndAt: new Date(expectedEndAt),
+        ...fields, version: { increment: 1 }, updatedById: request.user.sub
+      }, include: serviceOrderDetails })
+      await tx.adminAuditLog.create({ data: {
+        module: 'cooperation', action: 'cooperation.service.update', actorId: request.user.sub,
+        targetType: 'cooperation_service', targetId: id,
+        before: { version: service.version, expectedStartAt: service.expectedStartAt.toISOString(), expectedEndAt: service.expectedEndAt?.toISOString() ?? null },
+        after: { version: saved.version, expectedStartAt, expectedEndAt, updatedFields: Object.keys(fields) }
+      } })
+      return saved
+    }))
   })
   app.post('/v1/cooperation/services', { preHandler: [app.authenticate] }, async request => {
     const scope = await scopeFor(app, request)

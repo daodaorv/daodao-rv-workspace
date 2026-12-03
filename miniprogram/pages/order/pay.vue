@@ -2,7 +2,7 @@
   <view class="pay-page">
     <view class="pay-nav" :style="{ paddingTop: statusBarHeight + 'px' }">
       <button class="pay-exit" aria-label="返回我的订单" @tap="exitPayment">
-        <u-icon name="arrow-left" size="20" color="#1D2129" />
+        <u-icon name="arrow-left" size="20" color="var(--dd-ink)" />
         <text>退出</text>
       </button>
       <text class="pay-nav-title">收银台</text>
@@ -14,8 +14,8 @@
         :hour="0"
         :minute="countdownMinutes"
         :second="countdownSeconds"
-        color="#FF9F29"
-        splitor-color="#1D2129"
+        color="var(--dd-orange-600)"
+        splitor-color="var(--dd-ink)"
         @timeup="onTimeUp"
       />
       <view class="hero-amount">
@@ -31,7 +31,7 @@
       <view class="payment-row">
         <view class="payment-meta">
           <view class="payment-icon balance">
-            <u-icon name="rmb-circle-fill" size="24" color="#FFFFFF"></u-icon>
+            <u-icon name="rmb-circle-fill" size="24" color="var(--dd-surface)"></u-icon>
           </view>
           <view class="payment-copy">
             <text class="payment-name">余额支付</text>
@@ -44,7 +44,7 @@
           <text v-if="useBalance" class="deduction">-¥{{ deductionAmount.toFixed(2) }}</text>
           <switch
             :checked="useBalance"
-            color="#FF9F29"
+            color="#FF8A1F"
             style="transform: scale(0.84)"
             :disabled="!canUseBalance"
             @change="toggleBalance"
@@ -60,7 +60,7 @@
       >
         <view class="payment-meta">
           <view class="payment-icon wechat">
-            <u-icon name="weixin-circle-fill" size="24" color="#FFFFFF"></u-icon>
+            <u-icon name="weixin-circle-fill" size="24" color="var(--dd-surface)"></u-icon>
           </view>
           <view class="payment-copy">
             <text class="payment-name">微信支付</text>
@@ -71,7 +71,7 @@
           v-if="!isBalanceCovered"
           :name="selectedPayment === 'wechat' ? 'checkmark-circle-fill' : 'checkmark-circle'"
           size="24"
-          :color="selectedPayment === 'wechat' ? '#FF9F29' : '#D0D4DC'"
+          :color="selectedPayment === 'wechat' ? 'var(--dd-orange-600)' : 'var(--dd-text-muted)'"
         />
       </view>
 
@@ -94,7 +94,7 @@
           v-if="!isBalanceCovered"
           :name="selectedPayment === 'alipay' ? 'checkmark-circle-fill' : 'checkmark-circle'"
           size="24"
-          :color="selectedPayment === 'alipay' ? '#FF9F29' : '#D0D4DC'"
+          :color="selectedPayment === 'alipay' ? 'var(--dd-orange-600)' : 'var(--dd-text-muted)'"
         />
       </view>
 
@@ -106,18 +106,18 @@
       >
         <view class="payment-meta">
           <view class="payment-icon transfer">
-            <u-icon name="file-text-fill" size="24" color="#FFFFFF"></u-icon>
+            <u-icon name="file-text-fill" size="24" color="var(--dd-surface)"></u-icon>
           </view>
           <view class="payment-copy">
             <text class="payment-name">线下转账</text>
-            <text class="payment-desc">转账后上传凭证，审核通过后进入已支付待确认</text>
+            <text class="payment-desc">转账后上传凭证，审核通过后进入已支付，待确认</text>
           </view>
         </view>
         <u-icon
           v-if="!isBalanceCovered"
           :name="selectedPayment === 'bank_transfer' ? 'checkmark-circle-fill' : 'checkmark-circle'"
           size="24"
-          :color="selectedPayment === 'bank_transfer' ? '#FF9F29' : '#D0D4DC'"
+          :color="selectedPayment === 'bank_transfer' ? 'var(--dd-orange-600)' : 'var(--dd-text-muted)'"
         />
       </view>
 
@@ -702,7 +702,7 @@ onUnmounted(() => {
 .pay-page {
   min-height: 100vh;
   padding: 24rpx 24rpx 180rpx;
-  background: #f6f7fb;
+  background: $dd-bg;
 }
 
 .pay-nav {
@@ -715,11 +715,12 @@ onUnmounted(() => {
   min-height: 44px;
   box-sizing: content-box;
   margin: -24rpx -24rpx 24rpx;
-  background: #fff;
-  color: #1d2129;
+  background: $dd-surface;
+  color: $dd-ink;
 }
 
 .pay-exit {
+  color: $dd-teal-700;
   display: flex;
   align-items: center;
   justify-self: start;
@@ -742,10 +743,11 @@ onUnmounted(() => {
 
 .hero-card,
 .section-card {
-  background: #ffffff;
-  border-radius: 24rpx;
+  background: $dd-surface;
+  border: 1rpx solid $dd-line;
+  border-radius: $dd-radius-lg;
   padding: 32rpx;
-  box-shadow: 0 12rpx 40rpx rgba(15, 23, 42, 0.06);
+  box-shadow: $dd-shadow-card;
 }
 
 .hero-card {
@@ -761,7 +763,7 @@ onUnmounted(() => {
 .payment-desc,
 .hint-box,
 .label {
-  color: #6b7280;
+  color: $dd-text-secondary;
   font-size: 24rpx;
 }
 
@@ -775,21 +777,21 @@ onUnmounted(() => {
 .hero-amount .currency,
 .price .currency {
   font-size: 28rpx;
-  color: #ff9f29;
+  color: $dd-orange-600;
 }
 
 .hero-amount .amount,
 .price .value {
-  font-size: 56rpx;
+  font-size: $dd-mini-price;
   font-weight: 700;
-  color: #1f2937;
+  color: $dd-orange-600;
 }
 
 .section-title {
   margin-bottom: 24rpx;
   font-size: 30rpx;
   font-weight: 600;
-  color: #1f2937;
+  color: $dd-ink;
 }
 
 .payment-row {
@@ -797,7 +799,7 @@ onUnmounted(() => {
   align-items: center;
   justify-content: space-between;
   padding: 24rpx 0;
-  border-bottom: 1rpx solid #eef1f6;
+  border-bottom: 1rpx solid $dd-line;
 }
 
 .payment-row:last-of-type {
@@ -809,7 +811,7 @@ onUnmounted(() => {
 }
 
 .payment-row.selectable.active {
-  background: linear-gradient(90deg, rgba(255, 159, 41, 0.08), rgba(255, 159, 41, 0));
+  background: $dd-orange-100;
 }
 
 .payment-meta {
@@ -830,23 +832,23 @@ onUnmounted(() => {
 }
 
 .payment-icon.balance {
-  background: linear-gradient(135deg, #ffb74d, #fb8c00);
+  background: $dd-orange-600;
 }
 
 .payment-icon.wechat {
-  background: linear-gradient(135deg, #34d399, #10b981);
+  background: $dd-success;
 }
 
 .payment-icon.alipay {
-  background: linear-gradient(135deg, #60a5fa, #2563eb);
+  background: $dd-teal-600;
 }
 
 .payment-icon.transfer {
-  background: linear-gradient(135deg, #f59e0b, #d97706);
+  background: $dd-teal-700;
 }
 
 .alipay-text {
-  color: #ffffff;
+  color: $dd-surface;
   font-size: 32rpx;
   font-weight: 700;
 }
@@ -860,7 +862,7 @@ onUnmounted(() => {
 .payment-name {
   font-size: 28rpx;
   font-weight: 600;
-  color: #1f2937;
+  color: $dd-ink;
 }
 
 .payment-action {
@@ -870,7 +872,7 @@ onUnmounted(() => {
 }
 
 .deduction {
-  color: #ff9f29;
+  color: $dd-orange-600;
   font-size: 24rpx;
   font-weight: 600;
 }
@@ -879,7 +881,7 @@ onUnmounted(() => {
   margin-top: 24rpx;
   padding: 20rpx 24rpx;
   border-radius: 18rpx;
-  background: #fff8ef;
+  background: $dd-teal-50;
   line-height: 1.6;
 }
 
@@ -893,8 +895,8 @@ onUnmounted(() => {
   justify-content: space-between;
   gap: 24rpx;
   padding: 24rpx;
-  background: rgba(255, 255, 255, 0.96);
-  border-top: 1rpx solid #eef1f6;
+  background: $dd-surface;
+  border-top: 1rpx solid $dd-line;
   backdrop-filter: blur(16rpx);
 }
 
@@ -907,9 +909,9 @@ onUnmounted(() => {
 .pay-btn {
   min-width: 240rpx;
   height: 88rpx;
-  border-radius: 999rpx;
-  background: linear-gradient(135deg, #ffb74d, #fb8c00);
-  color: #ffffff;
+  border-radius: $dd-radius;
+  background: $dd-orange-600;
+  color: $dd-surface;
   font-size: 30rpx;
   font-weight: 600;
   border: none;

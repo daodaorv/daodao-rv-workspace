@@ -1,3 +1,4 @@
+import { postRentalCommissionAtCompletion } from './rental-commission.js'
 import { scheduleRentalReturnSms } from './rental-return-sms-service.js'
 import type { Prisma } from '@prisma/client'
 import { captureHostingContractAtCompletion } from './hosting-completion-snapshot.js'
@@ -33,6 +34,7 @@ export async function advanceRentalAfterIncidentTopUp(tx: Prisma.TransactionClie
   if (changed.count && status === 'completed') {
     if (repriceCharge && !hasException) await releaseRentalGuaranteeAfterClean(tx, orderId, order.orderNo, order.accountId)
     await captureHostingContractAtCompletion(tx, orderId)
+    await postRentalCommissionAtCompletion(tx, orderId)
   }
   if (changed.count) await tx.orderStatusLog.create({ data: {
     orderId, status, message: status === 'completed' ? '补款已付清，租赁订单已完成'

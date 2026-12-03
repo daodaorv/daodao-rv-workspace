@@ -1,0 +1,62 @@
+import { request, requestText } from './http'
+import { encodeOptionalQuery } from './params'
+import type { CommissionAllocation, FeeItem } from './commission'
+import type { VehicleCooperationTerms } from './types/vehicles'
+
+export interface RentalPlanTerms {
+  sourceType: 'self_operated' | 'hosting' | 'partner'
+  ownerBasisPoints?: number
+  cooperationTerms?: VehicleCooperationTerms
+}
+
+export interface RentalOrderAllocation {
+  id: string
+  orderNo: string
+  vehicle: { id: string; name: string; licensePlate: string | null }
+  sourceType: string
+  sourceOwnerId?: string | null
+  terms?: VehicleCooperationTerms | null
+  hostingOwnerCents?: number | null
+  hostingOwnerBasisPoints?: number | null
+  orderTotalCents: number
+  distributableCents: number
+  platformRemainderCents: number | null
+  excludedItems: FeeItem[]
+  status: 'posted' | 'pending'
+  allocations: CommissionAllocation[]
+}
+
+export interface RentalReconciliationRow {
+  id: string
+  referenceNo: string
+  partyId?: string
+  partyName?: string
+  vehicleName?: string
+  orderNo?: string
+  subject: string
+  subjectLabel: string
+  amountCents: number
+  direction: string
+  inPool: boolean
+  status: string
+  statusLabel: string
+  serviceId?: string
+  billId?: string | null
+  settlementBatchId?: string | null
+}
+
+const base = '/admin/v1/commission'
+export const listRentalOrderAllocations = (filters: Record<string, string | number | undefined>) =>
+  request<{ items: RentalOrderAllocation[]; total: number }>(base + '/rental-orders?' + encodeOptionalQuery(Object.fromEntries(Object.entries(filters).map(([key, value]) => [key, value == null ? undefined : String(value)]))))
+
+export const listRentalReconciliation = (filters: Record<string, string | number | undefined>) =>
+  request<{ items: RentalReconciliationRow[]; total: number }>(base + '/rental-reconciliation?' + encodeOptionalQuery(Object.fromEntries(Object.entries(filters).map(([key, value]) => [key, value == null ? undefined : String(value)]))))
+
+export const exportRentalReconciliation = (keyword: string) =>
+  requestText(base + '/rental-reconciliation/export?' + encodeOptionalQuery({ keyword }))
+
+export function listRentalParties(purpose: 'plan' | 'filter') {
+  return request<{ items: Array<{ id: string; name: string; label: string; roles: string[] }> }>(
+    '/admin/v1/commission/rental-parties?' + encodeOptionalQuery({ purpose })
+  )
+}

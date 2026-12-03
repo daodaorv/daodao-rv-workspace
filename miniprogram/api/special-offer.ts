@@ -22,6 +22,7 @@ interface SpecialOfferOrderPayload {
   quoteVersion?: string
   couponCode?: string
   channelCode?: string
+  shareTicket?: string
   remarks?: string
   contactInfo: {
     name: string

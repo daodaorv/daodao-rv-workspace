@@ -1,32 +1,45 @@
 <template>
-  <view class="page">
-    <view class="filters">
-      <picker :range="typeOptions" range-key="label" @change="setFilter('type', typeOptions, $event)"><view>{{ currentLabel(typeOptions, type) }} ▾</view></picker>
-      <picker :range="stateOptions" range-key="label" @change="setFilter('state', stateOptions, $event)"><view>{{ currentLabel(stateOptions, state) }} ▾</view></picker>
-      <button size="mini" :disabled="busy" @tap="load(1)">刷新</button>
+  <view class="screen direction-b-screen operation-screen">
+    <view class="card">
+      <view class="operation-actions">
+        <picker :range="typeOptions" range-key="label" @change="setFilter('type', typeOptions, $event)"><view>{{ currentLabel(typeOptions, type) }} ▾</view></picker>
+        <picker :range="stateOptions" range-key="label" @change="setFilter('state', stateOptions, $event)"><view>{{ currentLabel(stateOptions, state) }} ▾</view></picker>
+      </view>
+      <view class="operation-actions">
+        <button class="action" size="mini" :disabled="busy" @tap="load(1)">刷新</button>
+        <button v-if="identity?.permissions?.includes('mall.listings.edit') && !creation" class="action" :class="{ 'action-primary': !editor && !draft }" size="mini" :disabled="busy" @tap="startCreation">新建车源</button>
+      </view>
     </view>
     <view v-if="error" class="error">{{ error }}</view>
-    <button v-if="identity?.permissions?.includes('mall.listings.edit') && !creation" size="mini" :disabled="busy" @tap="startCreation">新建车源</button>
     <view v-if="creation" class="card">
+      <view class="section-title">新建车源</view>
       <picker :disabled="busy" :range="createTypes" range-key="label" @change="changeCreateType"><view>车源类型 · {{ currentLabel(createTypes, creation.type) }} ▾</view></picker>
+      <label>展示标题</label>
       <input v-model="creation.title" maxlength="120" placeholder="展示标题" />
+      <label>初始报价（元，选填）</label>
       <input v-model="creation.amount" type="digit" placeholder="初始报价（元，选填）" />
       <view>{{ creation.type === 'new_preorder' ? '选择预售车型' : '选择库存车辆' }}</view>
       <input v-model="creation.keyword" maxlength="80" placeholder="输入名称或关键字" />
-      <button size="mini" :disabled="busy" @tap="findOptions(1)">查询</button>
-      <button v-for="item in creation.options" :key="item.id" size="mini" :disabled="busy" @tap="creation.selected = item">{{ item.label }}</button>
-      <button v-if="creation.hasMore" size="mini" :disabled="busy" @tap="findOptions(creation.page + 1)">更多结果</button>
+      <button class="action" size="mini" :disabled="busy" @tap="findOptions(1)">查询</button>
+      <button class="action" v-for="item in creation.options" :key="item.id" size="mini" :disabled="busy" @tap="creation.selected = item">{{ item.label }}</button>
+      <button class="action" v-if="creation.hasMore" size="mini" :disabled="busy" @tap="findOptions(creation.page + 1)">更多结果</button>
       <view v-if="creation.selected">已选择 · {{ creation.selected.label }}</view>
       <view v-else-if="creation.page && !creation.options.length">未找到匹配资料</view>
-      <button size="mini" :disabled="busy" @tap="creation = null">取消</button>
-      <button type="primary" size="mini" :disabled="busy || !creation.selected || !creation.title.trim()" @tap="saveCreation">保存草稿</button>
+      <view class="operation-actions">
+        <button class="action" size="mini" :disabled="busy" @tap="creation = null">取消</button>
+        <button class="action action-primary" size="mini" :disabled="busy || !creation.selected || !creation.title.trim()" @tap="saveCreation">保存草稿</button>
+      </view>
     </view>
-    <view v-if="!busy && !error && !items.length">暂无符合条件的车源</view>
+    <view v-if="!busy && !error && !items.length" class="card support">暂无符合条件的车源</view>
     <view v-for="row in items" :key="row.id" class="card">
-      <view class="title">{{ row.title }}</view>
-      <view>{{ currentLabel(typeOptions, row.listingType) }} · {{ currentLabel(stateOptions, row.status) }} · {{ row.sourceType === 'consignment' ? '寄售' : '自营' }}</view>
-      <view>{{ row.currentQuote ? `当前报价 ${money(row.currentQuote.amountCents)}` : '未维护报价' }}</view>
-      <view v-if="row.publishedRevision">已发布版本 {{ row.publishedRevision.version }}</view>
+      <view class="section-title">{{ row.title }}</view>
+      <view class="operation-actions">
+        <text>{{ currentLabel(typeOptions, row.listingType) }} · {{ row.sourceType === 'consignment' ? '寄售' : '自营' }}</text>
+        <text class="status-pill">{{ currentLabel(stateOptions, row.status) }}</text>
+      </view>
+      <view v-if="row.currentQuote">当前报价 <text class="quote">{{ money(row.currentQuote.amountCents) }}</text></view>
+      <view v-else>未维护报价</view>
+      <view v-if="row.publishedRevision" class="support">已发布版本 {{ row.publishedRevision.version }}</view>
       <view v-if="row.pendingRevision" class="revision">
         <view>展示版本 {{ row.pendingRevision.version }} · {{ row.pendingRevision.status === 'approved' ? '待发布' : '待审核' }}</view>
         <view>{{ row.pendingRevision.title }}</view>
@@ -34,27 +47,31 @@
         <view v-if="row.pendingRevision.quote">待审报价 {{ money(row.pendingRevision.quote.amountCents) }} · 定金 {{ money(row.pendingRevision.quote.depositCents || 0) }}</view>
       </view>
       <view v-if="editor?.id === row.id" class="draft">
-        <view>更新展示资料</view>
+        <view class="section-title">更新展示资料</view>
         <text>展示标题</text><input v-model="editor.title" maxlength="120" />
         <text>车源描述</text><textarea v-model="editor.description" />
         <text>报价（元）</text><input v-model="editor.amount" type="digit" />
         <text>定金（元）</text><input v-model="editor.deposit" type="digit" />
         <textarea v-model="editor.reason" maxlength="300" placeholder="填写更新原因" />
-        <button size="mini" :disabled="busy" @tap="editor = null">取消</button>
-        <button size="mini" type="primary" :disabled="busy" @tap="saveRevision(row)">提交展示版本</button>
+        <view class="operation-actions">
+          <button class="action" size="mini" :disabled="busy" @tap="editor = null">取消</button>
+          <button class="action" size="mini" :class="{ 'action-primary': !creation }" :disabled="busy" @tap="saveRevision(row)">提交展示版本</button>
+        </view>
       </view>
       <view v-else-if="draft?.id === row.id" class="draft">
-        <view>{{ draft.label }}</view>
+        <view class="section-title">{{ draft.label }}</view>
         <textarea v-model="reason" maxlength="300" placeholder="填写办理原因" />
-        <button size="mini" :disabled="busy" @tap="draft = null">取消</button>
-        <button size="mini" type="primary" :disabled="busy || !reason.trim()" @tap="submit">确认办理</button>
+        <view class="operation-actions">
+          <button class="action" size="mini" :disabled="busy" @tap="draft = null">取消</button>
+          <button class="action" size="mini" :class="{ 'action-primary': !creation }" :disabled="busy || !reason.trim()" @tap="submit">确认办理</button>
+        </view>
       </view>
-      <view v-else class="actions">
-        <button v-if="canEdit(row)" size="mini" :disabled="busy" @tap="edit(row)">更新展示资料</button>
-        <button v-for="action in actionsFor(row)" :key="action.label" size="mini" :disabled="busy" @tap="choose(row, action)">{{ action.label }}</button>
+      <view v-else class="operation-actions">
+        <button class="action" v-if="canEdit(row)" size="mini" :disabled="busy" @tap="edit(row)">更新展示资料</button>
+        <button class="action" v-for="action in actionsFor(row)" :key="action.label" size="mini" :disabled="busy" @tap="choose(row, action)">{{ action.label }}</button>
       </view>
     </view>
-    <button v-if="items.length < total" :disabled="busy" @tap="load(page + 1)">加载更多</button>
+    <button class="action" v-if="items.length < total" :disabled="busy" @tap="load(page + 1)">加载更多</button>
   </view>
 </template>
 
@@ -259,12 +276,18 @@ function submit() {
 onShow(() => load(1))
 </script>
 
+<style scoped src="../../styles/operations-direction-b.css"></style>
+
 <style scoped>
-.page { padding: 24rpx; }
-.filters, .actions { display: flex; flex-wrap: wrap; gap: 14rpx; align-items: center; }
-.card { margin: 20rpx 0; padding: 22rpx; border: 1rpx solid #dce5df; border-radius: 14rpx; line-height: 1.65; }
-.title { font-size: 32rpx; font-weight: 600; }
-.revision, .draft { border-top: 1rpx solid #dce5df; margin-top: 12rpx; padding-top: 12rpx; }
-.draft textarea { width: 100%; min-height: 112rpx; }
-.error { color: #9e2222; margin: 16rpx 0; }
+.revision,
+.draft {
+  padding-top: 16rpx;
+  border-top: 1px solid var(--dd-line);
+}
+
+.quote {
+  color: var(--dd-action-primary);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
 </style>

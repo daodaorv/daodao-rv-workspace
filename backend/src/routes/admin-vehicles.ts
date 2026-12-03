@@ -3,7 +3,8 @@ import { vehicleTypeSchema } from '../lib/vehicle-type-schema.js'
 import { vehicleParametersSchema, inheritVehicleSpecification } from '../lib/vehicle-spec-schema.js'
 import { normalizeVehicleType, getVehicleTypeLabel } from '../lib/vehicle-types.js'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
-import type { Prisma } from '@prisma/client'
+import { Prisma } from '@prisma/client'
+import { vehicleCooperationTermsEnabled, vehicleCooperationTermsSchema } from '../services/vehicle-cooperation-terms.js'
 import { customAlphabet } from 'nanoid'
 import { z } from 'zod'
 import { success } from '../lib/response.js'
@@ -75,6 +76,7 @@ const updateVehicleProfileSchema = z.object({
   licensePlate: optionalText,
   sourceType: vehicleSourceTypeSchema.optional(),
   sourceOwnerId: optionalText,
+  cooperationTerms: vehicleCooperationTermsSchema.nullable().optional(),
   intakeAt: optionalText,
   operationCertificateNo: optionalText,
   insuranceStatus: optionalText,
@@ -144,7 +146,7 @@ export const createVehicleSchema = updateVehicleProfileSchema.extend({
   richContent: richContentSchema.optional(), image: optionalText,
   images: z.array(z.string().trim()).optional(), features: z.array(z.string().trim()).optional(), tags: z.array(z.string().trim()).optional(),
   parameters: vehicleParametersSchema.optional(),
-  sourceType: vehicleSourceTypeSchema.optional(), sourceOwnerId: optionalText, intakeAt: optionalText, operationCertificateNo: optionalText, insuranceStatus: optionalText,
+  sourceType: vehicleSourceTypeSchema.optional(), sourceOwnerId: optionalText, cooperationTerms: vehicleCooperationTermsSchema.nullable().optional(), intakeAt: optionalText, operationCertificateNo: optionalText, insuranceStatus: optionalText,
   insuranceExpireAt: optionalText, inspectionExpireAt: optionalText, nextMaintenanceAt: optionalText, adminNotes: optionalText,
   telematicsProvider: optionalText, telematicsDeviceId: optionalText, telematicsBindingStatus: z.enum(['unbound', 'pending', 'bound', 'suspended']).optional(),
   telematicsActivatedAt: optionalText, telematicsLastEventAt: optionalText,
@@ -171,7 +173,7 @@ async function validateVehicleSourceOwner(tx: Prisma.TransactionClient, sourceTy
   }
   const requiredRoles = requiredVehicleSourceRoles(sourceType)
   const partner = await tx.cooperationPartner.findFirst({ where: { id: sourceOwnerId, status: 'active', AND: requiredRoles.map(role => ({ roles: { some: { role, status: 'active' } } })) }, select: { id: true, name: true } })
-  if (!partner) throw createHttpError(400, sourceType === 'agency' ? '代理商须同时具备有效代理商与车辆来源方身份' : '合作商不存在或未登记车辆来源方身份')
+  if (!partner) throw createHttpError(400, sourceType === 'agency' ? '代理商须同时具备有效代理商与车辆来源方身份' : '请先到合作服务建立档案并登记车辆来源方身份')
   return { kind: 'partner' as const, partner }
 }
 
@@ -603,6 +605,7 @@ function toAuditVehicleSnapshot(vehicle: VehicleWithRelations) {
     licensePlate: vehicle.licensePlate,
     sourceType: vehicle.sourceType,
     sourceOwnerId: vehicle.sourceOwnerId,
+    ...(vehicleCooperationTermsEnabled() ? { cooperationTerms: vehicle.cooperationTerms } : {}),
     intakeAt: toIsoString(vehicle.intakeAt),
     operationCertificateNo: vehicle.operationCertificateNo,
     insuranceStatus: vehicle.insuranceStatus,
@@ -817,6 +820,7 @@ async function toVehicleListItem(app: FastifyInstance, vehicle: VehicleWithRelat
     licensePlate: vehicle.licensePlate,
     sourceType: vehicle.sourceType,
     sourceOwnerId: vehicle.sourceOwnerId,
+    ...(vehicleCooperationTermsEnabled() ? { cooperationTerms: vehicle.cooperationTerms } : {}),
     intakeAt: toIsoString(vehicle.intakeAt),
     operationCertificateNo: vehicle.operationCertificateNo,
     insuranceStatus: vehicle.insuranceStatus,
@@ -846,6 +850,7 @@ async function toVehicleListItem(app: FastifyInstance, vehicle: VehicleWithRelat
       ownerName: binding.account.nickname,
       ownerPhone: binding.account.phone,
       status: binding.status,
+      ...(vehicleCooperationTermsEnabled() ? { revenueSharePercent: binding.revenueSharePercent } : {}),
       sourceType: binding.sourceType,
       plateNumber: binding.plateNumber,
       insuranceStatus: binding.insuranceStatus,
@@ -1787,6 +1792,7 @@ function buildVehicleProfileUpdateData(body: z.infer<typeof updateVehicleProfile
   assignStringField(data, 'licensePlate', body.licensePlate, { nullable: true })
   assignStringField(data, 'sourceType', body.sourceType, { nullable: false })
   assignStringField(data, 'sourceOwnerId', body.sourceOwnerId, { nullable: true })
+  if (body.cooperationTerms !== undefined) data.cooperationTerms = body.cooperationTerms ?? Prisma.DbNull
   assignDateField(data, 'intakeAt', body.intakeAt)
   if (body.businessForms) data.businessForms = [...new Set(body.businessForms)]
   assignStringField(data, 'operationCertificateNo', body.operationCertificateNo, { nullable: true })
@@ -1854,6 +1860,7 @@ function buildVehicleCreateData(body: z.infer<typeof createVehicleSchema>): Pris
     licensePlate: body.licensePlate,
     sourceType: body.sourceType || 'self_operated',
     sourceOwnerId: body.sourceOwnerId || null,
+    cooperationTerms: body.cooperationTerms ?? Prisma.DbNull,
     intakeAt: parseDateOrThrow(body.intakeAt, 'intakeAt'),
     operationCertificateNo: body.operationCertificateNo || null,
     insuranceStatus: body.insuranceStatus || null,
@@ -1869,7 +1876,12 @@ function buildVehicleCreateData(body: z.infer<typeof createVehicleSchema>): Pris
   }
 }
 
-export async function createVehicleFromProfile(app: FastifyInstance, actorId: string, body: z.infer<typeof createVehicleSchema>) {
+export async function createVehicleFromProfile(
+  app: FastifyInstance,
+  actorId: string,
+  body: z.infer<typeof createVehicleSchema>,
+  completeIntake?: (tx: Prisma.TransactionClient, vehicle: Prisma.VehicleGetPayload<{ include: typeof vehicleInclude }>) => Promise<void>
+) {
   const vehicleId = body.id || `vehicle_${vehicleIdGenerator()}`
   return saveVehicleRichContentMedia({
     app, actorId, ownerType: 'vehicle', ownerId: vehicleId,
@@ -1892,6 +1904,7 @@ export async function createVehicleFromProfile(app: FastifyInstance, actorId: st
       await syncVehicleSourceBinding(tx, { vehicleId, sourceType: body.sourceType, sourceOwnerId: body.sourceOwnerId ?? undefined, plateNumber: body.licensePlate })
       await tx.adminAuditLog.create({ data: { module: 'vehicles', action: 'vehicles.create', actorId, targetType: 'vehicle', targetId: vehicleId,
         reason: body.reason, after: toAuditVehicleSnapshot(created) as Prisma.InputJsonValue, metadata: { brandModelProfileId: profile.id } } })
+      await completeIntake?.(tx, created)
       return created
     }
   })
@@ -1969,6 +1982,10 @@ export function registerVehicleAssetUpload(app: FastifyInstance, authorize: (req
 
 }
 
+function requireCooperationTermsEnabled() {
+  if (!vehicleCooperationTermsEnabled()) throw createHttpError(503, '车辆合作方式尚未开放')
+}
+
 function registerRemainingVehicleRoutes(app: FastifyInstance) {
   // 运营与退役附件属于车辆私有媒体；先按车辆稳定 ID 上传，保存记录时再按运营记录 ID 建立引用。
   app.post('/v1/vehicles/:id/operation-assets/upload', { preHandler: [app.authenticate] }, async (request) => {
@@ -1991,6 +2008,7 @@ function registerRemainingVehicleRoutes(app: FastifyInstance) {
   app.get('/v1/vehicles', { preHandler: [app.authenticate] }, async (request) => {
     ensurePcAdminUser(request)
     const query = listVehiclesQuerySchema.parse(request.query)
+    if (query.cooperationMode) requireCooperationTermsEnabled()
     const scope = await getAdminDataScope(app, request)
     const where = applyAdminStoreScopeToWhere(buildVehicleWhere(query), scope)
     const skip = (query.page - 1) * query.pageSize
@@ -2014,6 +2032,42 @@ function registerRemainingVehicleRoutes(app: FastifyInstance) {
         total
       })
     })
+  })
+
+  app.post('/v1/vehicles/cooperation-terms/apply', { preHandler: [app.authenticate] }, async request => {
+    ensurePcAdminUser(request)
+    requireCooperationTermsEnabled()
+    const { vehicleIds, cooperationTerms } = z.object({
+      vehicleIds: z.array(z.string().trim().min(1)).min(1).max(100),
+      cooperationTerms: vehicleCooperationTermsSchema
+    }).strict().parse(request.body)
+    const scope = await getAdminDataScope(app, request)
+    const ids = [...new Set(vehicleIds)].sort()
+    const vehicles = await app.prisma.vehicle.findMany({ where: { id: { in: ids } }, include: { store: true } })
+    if (vehicles.length !== ids.length) throw createHttpError(404, '部分车辆不存在')
+    for (const vehicle of vehicles) {
+      await ensureAdminStoreScope(app, request, scope, {
+        actionCode: 'vehicles.manage', targetType: 'vehicle', targetId: vehicle.id,
+        storeId: vehicle.storeId, organizationId: vehicle.store.cityId
+      })
+    }
+    await app.prisma.$transaction(async tx => {
+      for (const id of ids) {
+        const vehicle = vehicles.find(item => item.id === id)!
+        if (vehicle.sourceType !== 'partner' || !vehicle.sourceOwnerId) throw createHttpError(400, '只能向已绑定合作方的车辆套用合作方式')
+        await validateVehicleSourceOwner(tx, 'partner', vehicle.sourceOwnerId)
+        const result = await tx.vehicle.updateMany({
+          where: { id, sourceType: 'partner', sourceOwnerId: vehicle.sourceOwnerId, storeId: vehicle.storeId },
+          data: { cooperationTerms }
+        })
+        if (result.count !== 1) throw createHttpError(409, '车辆来源或门店已变化，请刷新后重试')
+        await tx.adminAuditLog.create({ data: {
+          module: 'vehicles', action: 'vehicles.cooperation-terms.apply', actorId: request.user.sub,
+          targetType: 'vehicle', targetId: id, after: cooperationTerms
+        } })
+      }
+    })
+    return success({ updatedCount: ids.length })
   })
 
   app.get('/v1/vehicles/source-owners', { preHandler: [app.authenticate] }, async request => {
@@ -2055,6 +2109,9 @@ function registerRemainingVehicleRoutes(app: FastifyInstance) {
   app.post('/v1/vehicles', { preHandler: [app.authenticate] }, async (request) => {
     ensurePcAdminUser(request)
     const body = createVehicleSchema.parse(request.body)
+    if (body.cooperationTerms !== undefined) requireCooperationTermsEnabled()
+    if (body.cooperationTerms && body.sourceType !== 'partner') throw createHttpError(400, '仅合作供车可填写合作方式')
+    if (vehicleCooperationTermsEnabled() && body.sourceType === 'hosting' && !body.sourceOwnerId) throw createHttpError(400, '请选择托管车主')
     const scope = await getAdminDataScope(app, request)
     const store = await ensureStoreExists(app, body.storeId)
     await ensureAdminStoreScope(app, request, scope, {
@@ -2178,6 +2235,7 @@ function registerRemainingVehicleRoutes(app: FastifyInstance) {
     ensurePcAdminUser(request)
     const { id } = request.params as { id: string }
     const body = updateVehicleProfileSchema.parse(request.body)
+    if (body.cooperationTerms !== undefined) requireCooperationTermsEnabled()
     const beforeVehicle = await findVehicleOrThrow(app, id)
     const scope = await getAdminDataScope(app, request)
     await ensureAdminStoreScope(app, request, scope, {
@@ -2230,7 +2288,14 @@ function registerRemainingVehicleRoutes(app: FastifyInstance) {
               (current.sourceType !== beforeVehicle.sourceType || current.sourceOwnerId !== beforeVehicle.sourceOwnerId)) {
             throw createHttpError(409, '车辆来源已变化，请刷新车辆资料后重试')
           }
+          const sourceType = body.sourceType ?? current.sourceType
+          const sourceOwnerId = body.sourceOwnerId === undefined ? current.sourceOwnerId : body.sourceOwnerId
+          if (body.cooperationTerms && sourceType !== 'partner') throw createHttpError(400, '仅合作供车可填写合作方式')
+          if (vehicleCooperationTermsEnabled() && sourceType === 'hosting' && !sourceOwnerId) throw createHttpError(400, '请选择托管车主')
+          if (body.cooperationTerms && !sourceOwnerId) throw createHttpError(400, '请先到合作服务建立档案并绑定合作方')
+          const sourceChanged = sourceType !== current.sourceType || sourceOwnerId !== current.sourceOwnerId
           const updated = await tx.vehicle.update({ where: { id }, data: {
+            ...(sourceChanged ? { cooperationTerms: Prisma.DbNull } : {}),
             ...data, ...(body.richContent !== undefined || body.mediaUploadSessionIds?.length ? { richContent: content as Prisma.InputJsonValue } : {})
           }, include: { store: true } })
           if (updated.sourceType !== current.sourceType || updated.sourceOwnerId !== current.sourceOwnerId) {

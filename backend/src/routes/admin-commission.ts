@@ -1,3 +1,5 @@
+import { buildRentalCommissionFees, readRentalPlanTerms, rentalTermsSchema } from '../services/rental-commission.js'
+import { calculateExcludedFeeSummary } from '../services/commission-calculation.js'
 import { acquireTransactionLock } from '../lib/transaction-lock.js'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { readExcludedCommissionFees } from '../services/commission-fee-snapshot.js'
@@ -33,11 +35,11 @@ function validateParticipants(value: unknown) {
     throw createHttpError(400, error instanceof Error ? error.message : '分润参与方配置无效')
   }
 }
-async function validateParticipantParties(app: FastifyInstance, value: unknown) {
+async function validateParticipantParties(app: FastifyInstance, value: unknown, rental = false) {
   const participants = z.array(participantSchema).min(1).max(100).parse(value)
   const platformRows = participants.filter(item => item.role === 'platform')
   if (platformRows.length !== 1 || platformRows[0]?.partyId !== 'platform') throw createHttpError(400, '分润方案必须且只能包含一个平台主体')
-  const partnerRows = participants.filter(item => item.role !== 'platform' && item.role !== 'user')
+  const partnerRows = participants.filter(item => !(rental && item.partyId === 'attributed') && item.role !== 'platform' && item.role !== 'user')
   const partnerIds = [...new Set(partnerRows.map(item => item.partyId))]
   const partners = await app.prisma.cooperationPartner.findMany({
     where: { id: { in: partnerIds }, status: 'active' },
@@ -48,7 +50,7 @@ async function validateParticipantParties(app: FastifyInstance, value: unknown) 
   for (const participant of partnerRows) {
     if (!partnerRoles.get(participant.partyId)?.has(roleMapping[participant.role]!)) throw createHttpError(400, `分润主体未登记有效的${participant.role}身份`)
   }
-  const userIds = [...new Set(participants.filter(item => item.role === 'user').map(item => item.partyId))]
+  const userIds = [...new Set(participants.filter(item => item.role === 'user' && !(rental && item.partyId === 'attributed')).map(item => item.partyId))]
   if (userIds.length > 0 && await app.prisma.account.count({ where: { id: { in: userIds }, status: 'active' } }) !== userIds.length) throw createHttpError(400, '用户分润主体不存在或已停用')
 }
 type PlanScope = { resourceType: string; resourceId: string | null; role: string | null }
@@ -65,8 +67,22 @@ const planSchema = z.object({
   participants: z.array(participantSchema).min(1).max(100), applicableFeeTypes: z.array(z.string().trim().min(1).max(80)).max(100).default([]),
   excludedFeeTypes: z.array(z.string().trim().min(1).max(80)).max(100).default([]),
   settlementTrigger: z.string().trim().min(1).max(80), settlementCycle: z.string().trim().min(1).max(80), refundAdjustmentRule: z.string().trim().min(1).max(120),
+  rentalTerms: rentalTermsSchema.optional(),
   scopes: z.array(z.object({ resourceType: z.enum(['product_line', 'vehicle', 'campsite', 'tour', 'service']), resourceId: z.string().trim().min(1).max(120), role: z.string().trim().max(60).optional() }).strict()).max(200).default([])
 }).strict().superRefine((plan, context) => {
+  if (plan.businessType === 'vehicle_rental') {
+    const terms = plan.rentalTerms
+    const validTerms = terms && (terms.sourceType === 'hosting' ? terms.ownerBasisPoints != null && !terms.cooperationTerms
+      : terms.sourceType === 'partner' ? terms.ownerBasisPoints == null && !!terms.cooperationTerms
+      : terms.ownerBasisPoints == null && !terms.cooperationTerms)
+    const acquisition = plan.participants.filter(item => ['user', 'distributor'].includes(item.role))
+    if (plan.excludedFeeTypes.includes('rental_fee')) context.addIssue({ code: z.ZodIssueCode.custom, message: '车辆租赁费必须进入分润池' })
+    if (!validTerms || plan.settlementTrigger !== 'order_completed') context.addIssue({ code: z.ZodIssueCode.custom, message: '请填写对应车辆来源的锁定条件，租赁订单完成后入账' })
+    if (acquisition.length > 1 || acquisition.some(item => item.partyId !== 'attributed')) context.addIssue({ code: z.ZodIssueCode.custom, message: '分享用户与渠道分润只能选一项，主体由订单归因带入' })
+    if (plan.participants.some(item => !['platform', 'store', 'operator', 'user', 'distributor'].includes(item.role))) context.addIssue({ code: z.ZodIssueCode.custom, message: '供车方独立锁定，不可重复参与平台剩余分润' })
+  } else if (plan.rentalTerms) {
+    context.addIssue({ code: z.ZodIssueCode.custom, message: '车辆锁定条件仅适用于租赁方案' })
+  }
   const keys = new Set<string>()
   for (const [index, scope] of plan.scopes.entries()) {
     const key = `${scope.resourceType}:${scope.resourceId}:${scope.role ?? ''}`
@@ -120,6 +136,8 @@ export async function registerAdminCommissionRoutes(app: FastifyInstance) {
     await platformOnly(app, request)
     const body = z.object({ resourceType: z.enum(['vehicle', 'campsite', 'tour', 'service']), resourceId: z.string().trim().min(1), feeType: z.string().trim().min(1).max(80), excludeFromCommission: z.boolean(), expectedVersion: z.number().int().positive().optional() }).strict().parse(request.body)
     if (!isCommissionFeeTypeAllowed(body.resourceType, body.feeType)) throw createHttpError(400, `收费项不在${body.resourceType}标准目录中：${body.feeType}`)
+    const catalogItem = listCommissionFeeCatalog(body.resourceType).find(item => item.feeType === body.feeType)
+    if (catalogItem?.locked && body.excludeFromCommission !== catalogItem.excludeFromCommission) throw createHttpError(400, '该收费项的进池口径已固定')
     const current = await app.prisma.commissionFeeRule.findUnique({ where: { resourceType_resourceId_feeType: { resourceType: body.resourceType, resourceId: body.resourceId, feeType: body.feeType } } })
     if (current && body.expectedVersion !== current.version) throw createHttpError(409, '收费项规则已更新，请刷新后重试')
     const saved = await app.prisma.commissionFeeRule.upsert({
@@ -135,7 +153,7 @@ export async function registerAdminCommissionRoutes(app: FastifyInstance) {
     await platformOnly(app, request)
     const body = parsePlan(request.body)
     validateParticipants(body.participants)
-    await validateParticipantParties(app, body.participants)
+    await validateParticipantParties(app, body.participants, body.businessType === 'vehicle_rental')
     const last = await app.prisma.commissionPlan.findFirst({ where: { planNo: body.planNo }, orderBy: { version: 'desc' } })
     const version = (last?.version ?? 0) + 1
     const created = await app.prisma.commissionPlan.create({ data: {
@@ -162,7 +180,7 @@ export async function registerAdminCommissionRoutes(app: FastifyInstance) {
     const plan = await app.prisma.commissionPlan.findUnique({ where: { id }, include: { scopes: true } })
     if (!plan || plan.status !== 'draft') throw createHttpError(409, '方案不存在或已审批')
     validateParticipants(plan.participants)
-    await validateParticipantParties(app, plan.participants)
+    await validateParticipantParties(app, plan.participants, plan.businessType === 'vehicle_rental')
     const approved = await app.prisma.$transaction(async tx => {
       await acquireTransactionLock(tx, `commission-plan:${plan.businessType}`)
       const now = new Date()
@@ -174,7 +192,13 @@ export async function registerAdminCommissionRoutes(app: FastifyInstance) {
         },
         include: { scopes: true }
       })
-      const conflicting = activePlans.find(candidate => candidate.planNo !== plan.planNo && planScopesOverlap(plan.scopes, candidate.scopes))
+      const terms = readRentalPlanTerms(plan.snapshot)
+      const conflicting = activePlans.find(candidate => {
+        if (candidate.planNo === plan.planNo) return false
+        const other = readRentalPlanTerms(candidate.snapshot)
+        const sameRentalScope = terms?.sourceType === other?.sourceType && terms?.ownerBasisPoints === other?.ownerBasisPoints
+        return (plan.businessType !== 'vehicle_rental' || sameRentalScope) && planScopesOverlap(plan.scopes, candidate.scopes)
+      })
       if (conflicting) throw createHttpError(409, `适用范围与已生效方案${conflicting.planNo}重叠，请先调整范围或结束旧方案`)
       await tx.commissionPlan.updateMany({ where: { planNo: plan.planNo, status: 'approved', id: { not: id } }, data: { effectiveTo: now } })
       const updated = await tx.commissionPlan.updateMany({ where: { id, status: 'draft' }, data: { status: 'approved', approvedById: request.user.sub, approvedAt: now, effectiveFrom: now } })
@@ -183,6 +207,112 @@ export async function registerAdminCommissionRoutes(app: FastifyInstance) {
       return tx.commissionPlan.findUniqueOrThrow({ where: { id } })
     })
     return success(approved)
+  })
+
+  app.get('/v1/commission/rental-parties', { preHandler: [app.authenticate] }, async request => {
+    await platformOnly(app, request)
+    const { purpose } = z.object({ purpose: z.enum(['plan', 'filter']) }).parse(request.query)
+    const planning = purpose === 'plan'
+    const partners = await app.prisma.cooperationPartner.findMany({
+      where: planning ? { status: 'active', roles: { some: { status: 'active', role: { in: ['store', 'operator'] } } } } : {},
+      select: { id: true, name: true, partnerNo: true, roles: { where: { status: 'active' }, select: { role: true } } },
+      orderBy: [{ name: 'asc' }, { id: 'asc' }]
+    })
+    const items = partners.map(partner => ({
+      id: partner.id, name: partner.name, label: `${partner.name} · ${partner.partnerNo}`, roles: partner.roles.map(row => row.role)
+    }))
+    if (planning) return success({ items })
+
+    const [vehicles, snapshots] = await Promise.all([
+      app.prisma.vehicle.findMany({ where: { sourceType: 'hosting', sourceOwnerId: { not: null } }, distinct: ['sourceOwnerId'], select: { sourceOwnerId: true } }),
+      app.prisma.hostingOrderCompletionSnapshot.findMany({ where: { ownerAccountId: { not: null } }, distinct: ['ownerAccountId'], select: { ownerAccountId: true } })
+    ])
+    const ids = [...new Set([...vehicles.map(row => row.sourceOwnerId), ...snapshots.map(row => row.ownerAccountId)])]
+      .filter((id): id is string => Boolean(id))
+    const owners = await app.prisma.account.findMany({
+      where: { id: { in: ids } }, select: { id: true, nickname: true }, orderBy: [{ nickname: 'asc' }, { id: 'asc' }]
+    })
+    return success({ items: [...items, ...owners.map(owner => ({
+      id: owner.id, name: owner.nickname || '未命名车主', label: `${owner.nickname || '未命名车主'} · 托管车主`, roles: []
+    }))] })
+  })
+
+  app.get('/v1/commission/rental-orders', { preHandler: [app.authenticate] }, async request => {
+    await platformOnly(app, request)
+    const query = z.object({
+      orderNo: z.string().trim().optional(),
+      vehicleId: z.string().trim().optional(),
+      sourceType: z.enum(['self_operated', 'hosting', 'partner']).optional(),
+      partyId: z.string().trim().optional(),
+      mode: z.enum(['points', 'floor']).optional(),
+      status: z.enum(['posted', 'pending']).optional(),
+      page: z.coerce.number().int().min(1).default(1),
+      pageSize: z.coerce.number().int().min(1).max(100).default(50)
+    }).parse(request.query)
+    const and: Prisma.OrderWhereInput[] = []
+    if (query.sourceType) and.push({ OR: [
+      { attributionSnapshot: { path: '$.rentalSource.sourceType', equals: query.sourceType } },
+      { AND: [{ attributionSnapshot: { path: '$.rentalSource', equals: Prisma.AnyNull } }, { vehicle: { sourceType: query.sourceType } }] }
+    ] })
+    if (query.partyId) {
+      const allocations = await app.prisma.commissionAllocation.findMany({
+        where: {
+          partyId: query.partyId, partyRole: { in: ['vehicle_source', 'vehicle_source_floor', 'distributor', 'store', 'operator'] },
+          status: { in: ['pending_review', 'approved', 'settled', 'adjusted'] }
+        },
+        distinct: ['orderId'], select: { orderId: true }
+      })
+      and.push({ OR: [
+        { attributionSnapshot: { path: '$.rentalSource.sourceOwnerId', equals: query.partyId } },
+        { hostingCompletionSnapshot: { ownerAccountId: query.partyId } },
+        { AND: [
+          { attributionSnapshot: { path: '$.rentalSource', equals: Prisma.AnyNull } },
+          { vehicle: { sourceOwnerId: query.partyId } }
+        ] },
+        { id: { in: allocations.map(row => row.orderId) }, attributionSnapshot: { path: '$.rentalCommissionPostedAt', not: Prisma.AnyNull } }
+      ] })
+    }
+    if (query.mode) and.push({ attributionSnapshot: { path: '$.rentalSource.terms.mode', equals: query.mode } })
+    if (query.status === 'posted') and.push({ attributionSnapshot: { path: '$.rentalCommissionPostedAt', not: Prisma.AnyNull } })
+    if (query.status === 'pending') and.push({ OR: [
+      { attributionSnapshot: { equals: Prisma.DbNull } },
+      { attributionSnapshot: { path: '$.rentalCommissionPostedAt', equals: Prisma.AnyNull } }
+    ] })
+    const where: Prisma.OrderWhereInput = {
+      ...(query.orderNo ? { orderNo: { contains: query.orderNo } } : {}),
+      ...(query.vehicleId ? { vehicleId: query.vehicleId } : {}),
+      AND: and
+    }
+    const [orders, total] = await Promise.all([
+      app.prisma.order.findMany({ where, include: {
+        vehicle: { select: { id: true, name: true, licensePlate: true, sourceType: true, sourceOwnerId: true } },
+        hostingCompletionSnapshot: { select: { status: true, ownerAccountId: true, revenueSharePercent: true } }
+      }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip: (query.page - 1) * query.pageSize, take: query.pageSize }),
+      app.prisma.order.count({ where })
+    ])
+    const allocations = await app.prisma.commissionAllocation.findMany({ where: { orderId: { in: orders.map(order => order.id) } }, orderBy: [{ orderId: 'asc' }, { partyRole: 'asc' }] })
+    const partyIds = [...new Set(allocations.map(row => row.partyId).concat(orders.flatMap(order => [order.vehicle.sourceOwnerId, order.hostingCompletionSnapshot?.ownerAccountId ?? null].filter((id): id is string => Boolean(id)))))]
+    const [partners, accounts] = await Promise.all([
+      app.prisma.cooperationPartner.findMany({ where: { id: { in: partyIds } }, select: { id: true, name: true } }),
+      app.prisma.account.findMany({ where: { id: { in: partyIds } }, select: { id: true, nickname: true } })
+    ])
+    const names = new Map<string, string>([['platform', '平台'], ...partners.map(partner => [partner.id, partner.name] as const), ...accounts.map(account => [account.id, account.nickname || '分享用户'] as const)])
+    return success({ items: orders.map(order => {
+      const rows = allocations.filter(row => row.orderId === order.id).map(row => ({ ...row, partyName: names.get(row.partyId) ?? row.partyId }))
+      const hosting = order.hostingCompletionSnapshot
+      const postedAt = (order.attributionSnapshot as { rentalCommissionPostedAt?: string } | null)?.rentalCommissionPostedAt
+      const ownerBasisPoints = hosting?.status === 'eligible' && hosting.revenueSharePercent != null ? hosting.revenueSharePercent * 100 : null
+      const snapshot = (postedAt ? rows[0]?.feeSnapshot : undefined) as unknown as ReturnType<typeof calculateExcludedFeeSummary> & { sourceCents?: number; platformRemainderCents?: number } | undefined
+      const source = (order.attributionSnapshot as { rentalSource?: { sourceType?: string; sourceOwnerId?: string; terms?: { mode: string; platformBasisPoints?: number; dailyCents?: number } } } | null)?.rentalSource
+      const { orderTotalCents, distributableCents, excludedItems } = snapshot ?? calculateExcludedFeeSummary(buildRentalCommissionFees(order.commissionFeeSnapshot, order.actualAmount))
+      return { id: order.id, orderNo: order.orderNo, vehicle: order.vehicle, sourceType: source?.sourceType ?? order.vehicle.sourceType,
+        sourceOwnerId: hosting?.ownerAccountId ?? source?.sourceOwnerId ?? order.vehicle.sourceOwnerId,
+        sourceOwnerName: names.get(hosting?.ownerAccountId ?? source?.sourceOwnerId ?? order.vehicle.sourceOwnerId ?? '') ?? null,
+        mode: source?.terms?.mode ?? null, terms: source?.terms ?? null,
+        orderTotalCents, excludedItems, distributableCents, platformRemainderCents: snapshot?.platformRemainderCents ?? null,
+        hostingOwnerBasisPoints: ownerBasisPoints, hostingOwnerCents: source?.sourceType === 'hosting' ? snapshot?.sourceCents ?? null : null, orderStatus: order.status,
+        status: postedAt && rows.length ? 'posted' : 'pending', allocations: postedAt ? rows : [] }
+    }), total, page: query.page, pageSize: query.pageSize })
   })
 
   app.get('/v1/commission/allocations', { preHandler: [app.authenticate] }, async request => {

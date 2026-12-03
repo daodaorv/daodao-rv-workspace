@@ -24,7 +24,7 @@
 
 仓库：[daodaorv/daodao-rv-workspace](https://github.com/daodaorv/daodao-rv-workspace)。本地修改只有提交并推送到 `main` 后才成为发布候选；未提交文件不会上传。生产密钥、`.env`、数据库与私有文件不进入仓库。
 
-工作流：`.github/workflows/deploy-production.yml`。首次真实发布验收已通过，现启用 `main` push 自动发布；手动运行默认 `test_only=true`，仅验证。手动正式发布必须输入 `confirm=deploy-production` 和 `test_only=false`。通过检查的代码才可进入部署阶段，失败时在 Actions 查看具体步骤。
+工作流：`.github/workflows/deploy-production.yml`。生产发布仅允许在 `main` 上手动触发；手动运行默认 `test_only=true`，仅验证。手动正式发布必须输入 `confirm=deploy-production` 和 `test_only=false`。通过检查的代码才可进入部署阶段，失败时在 Actions 查看具体步骤。
 
 ```text
 提交并推送 main

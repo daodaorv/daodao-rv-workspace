@@ -37,18 +37,18 @@
     <section class="card">
       <div class="card__header">
         <div><h3>须知文章</h3><p>统一使用内容编辑模板，支持文字排版、图片和视频。</p></div>
-        <el-button type="primary" @click="appendSection">新增须知</el-button>
+        <el-button type="primary" plain @click="appendSection">新增须知</el-button>
       </div>
       <div v-if="sections.length" class="article-list">
         <article v-for="(row, index) in sectionRows" :key="row.display.rowKey" class="article-row">
           <div><strong>{{ row.display.title }}</strong><p>{{ richContentToPlainText(htmlToRichContentDocument(row.item.draftText || '')) || row.item.summary || '暂无正文' }}</p></div>
-          <div class="row-actions"><el-button @click="editSection(index)">编辑</el-button><el-button link type="danger" @click="removeSection(index)">删除</el-button></div>
+          <div class="row-actions"><el-button link type="primary" @click="editSection(index)">编辑</el-button><el-button link type="danger" @click="removeSection(index)">删除</el-button></div>
         </article>
       </div>
       <el-empty v-else description="暂无须知，点击“新增须知”开始录入" />
     </section>
 
-    <FullPagePanel :model-value="editorVisible" :title="editingIndex === null ? '新增租车须知' : '编辑租车须知'" @update:model-value="closeEditor">
+    <FullPagePanel class="rental-rules-editor" :model-value="editorVisible" :title="editingIndex === null ? '新增租车须知' : '编辑租车须知'" @update:model-value="closeEditor">
       <div v-if="editorSection" class="drawer-form">
         <label class="field"><span>标题</span><el-input v-model="editorSection.title" maxlength="60" show-word-limit placeholder="例如：取还车流程" /></label>
         <label class="field"><span>正文</span><RichContentEditor :model-value="editorSection.draftText || ''" :visible="editorVisible" :draft-key="editorSection.id" :upload="uploadRentalAsset" @update:model-value="editorSection.draftText = $event" @uploading="editorUploading = $event" /></label>
@@ -209,142 +209,102 @@ onMounted(() => {
 </script>
 
 <style scoped>
-.hidden-file-input{display:none}.image-list{display:flex;gap:12px;flex-wrap:wrap;align-items:center}.image-item{display:flex;flex-direction:column;gap:4px}.image-item img{width:120px;height:80px;object-fit:cover;border-radius:8px;border:1px solid var(--dd-line)}
 .page {
   min-width: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
   overflow-wrap: anywhere;
-  gap: 20px;
+  color: var(--dd-ink);
+  background: var(--dd-bg);
 }
 
 .page__hero,
 .card,
-.item,
-.nested-card {
+.drawer-form {
+  padding: clamp(12px, 3vw, 24px);
   border: 1px solid var(--dd-line);
-  border-radius: 24px;
-  background: var(--dd-card);
+  border-radius: var(--dd-radius);
+  background: var(--dd-surface);
 }
 
 .page__hero,
 .card__header,
-.item__header,
-.nested-card__header {
-  display: flex;
-  justify-content: space-between;
-  gap: 16px;
-}
-
-.page__hero,
-.card {
-  padding: 24px;
-}
-
-.page__hero {
-  align-items: end;
-}
-
-.page__actions {
+.article-row {
   display: flex;
   flex-wrap: wrap;
+  justify-content: space-between;
   align-items: center;
-  gap: 12px;
+  gap: 16px;
 }
 
-.eyebrow,
-.hero-copy,
-.card__header h3,
-.card__header p {
+.page__hero h2,
+.card__header h3 {
   margin: 0;
+  line-height: var(--dd-leading-title);
 }
+
+.page__hero h2 { font-size: var(--dd-pc-title); }
+.card__header h3 { font-size: var(--dd-pc-section); }
 
 .eyebrow {
-  margin-bottom: 8px;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-  font-size: 12px;
-  color: rgba(22, 33, 47, 0.56);
+  margin: 0 0 4px;
+  color: var(--dd-nav);
+  font-size: var(--dd-pc-support);
 }
 
 .hero-copy,
-.card__header p {
-  margin-top: 10px;
-  color: rgba(22, 33, 47, 0.72);
-  line-height: 1.6;
+.card__header p,
+.article-row p {
+  margin: 4px 0 0;
+  color: var(--dd-text-secondary);
 }
 
-.meta-grid,
-.list,
-.nested-list {
-  display: grid;
-  gap: 16px;
-}
-
-.meta-grid,
-.list {
-  margin-top: 20px;
-}
-
-.item,
-.nested-card {
-  padding: 18px;
-}
-
-.item {
-  display: grid;
-  gap: 16px;
-}
-
-.grid-two {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
-}
-
-.field {
-  display: grid;
+.page__actions,
+.row-actions {
+  display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
-.field span {
-  font-size: 13px;
-  color: rgba(22, 33, 47, 0.72);
+.page__actions :deep(.el-button + .el-button),
+.row-actions :deep(.el-button + .el-button) {
+  margin-left: 0;
 }
 
-.nested-card {
+.meta-grid,
+.article-list {
+  margin-top: 16px;
+}
+
+.article-row {
+  padding: 12px 0;
+  border-top: 1px solid var(--dd-line);
+}
+
+.field,
+.drawer-form {
   display: grid;
-  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
 }
 
-.nested-card__header {
-  align-items: center;
+.meta-grid { max-width: 320px; }
+.drawer-form { gap: 16px; }
+
+.card__header :deep(.el-radio-button) {
+  --el-radio-button-checked-bg-color: var(--dd-teal-100);
+  --el-radio-button-checked-text-color: var(--dd-nav);
+  --el-radio-button-checked-border-color: var(--dd-nav);
 }
 
-.nested-item {
-  display: grid;
-  gap: 10px;
-  padding: 14px;
-  border-radius: 18px;
-  background: rgba(247, 241, 231, 0.68);
+:global(.full-page-panel.el-dialog.rental-rules-editor) {
+  background: var(--dd-bg);
 }
 
-.nested-actions {
-  display: flex;
-  justify-content: flex-end;
-}
-
-@media (max-width: 1100px) {
-  .page__hero,
-  .card__header,
-  .item__header,
-  .nested-card__header {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
-  .grid-two {
-    grid-template-columns: 1fr;
-  }
+:global(.rental-rules-editor .el-dialog__header),
+.rental-rules-editor .drawer-actions {
+  border-color: var(--dd-line);
+  background: var(--dd-surface);
 }
 </style>

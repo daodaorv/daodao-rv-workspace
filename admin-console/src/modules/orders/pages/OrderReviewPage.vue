@@ -12,7 +12,7 @@
 
     <el-alert v-if="errorMessage" type="error" :closable="false" :title="errorMessage" />
 
-    <el-table v-loading="loading" :data="reviewOrders" border empty-text="暂无待跟进支付订单">
+    <el-table :scrollbar-tabindex="0" v-loading="loading" :data="reviewOrders" border empty-text="暂无待跟进支付订单">
       <el-table-column prop="orderNo" label="订单号" min-width="180" />
       <el-table-column label="订单状态" min-width="120">
         <template #default="{ row }">
@@ -40,7 +40,7 @@
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="金额" min-width="120">
+      <el-table-column label="金额" align="right" min-width="120">
         <template #default="{ row }">
           {{ formatAmount(row.paymentSummary?.amount ?? row.actualAmount) }}
         </template>
@@ -77,7 +77,7 @@
             驳回
           </el-button>
           <el-button link type="primary" @click="openDetail(row)">查看详情</el-button>
-          <el-button link @click="loadOrders">刷新</el-button>
+          <el-button link type="primary" @click="loadOrders">刷新</el-button>
         </template>
       </el-table-column>
     </el-table>
@@ -389,7 +389,8 @@ onMounted(() => {
 <style scoped>
 .page {
   display: grid;
-  gap: 20px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
 }
 
 .page__summary {
@@ -397,7 +398,7 @@ onMounted(() => {
   gap: 8px;
   padding: 24px;
   border: 1px solid var(--dd-line);
-  border-radius: 24px;
+  border-radius: var(--dd-radius);
   background: var(--dd-card);
 }
 
@@ -407,13 +408,48 @@ onMounted(() => {
 }
 
 .eyebrow {
-  margin: 0 0 8px;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-  font-size: 12px;
-  color: rgba(22, 33, 47, 0.56);
+  color: var(--dd-nav);
+  font-size: var(--dd-pc-support);
 }
-.proof-card { padding: 16px 0; border-bottom: 1px solid var(--dd-line); }
+
+.page__summary h2 {
+  font-size: var(--dd-pc-title);
+  line-height: var(--dd-leading-title);
+}
+
+.page__summary > p {
+  color: var(--dd-text-secondary);
+}
+
+.page :deep(.el-table) {
+  --el-table-border-color: var(--dd-line);
+  --el-table-header-bg-color: var(--dd-line-soft);
+  --el-table-header-text-color: var(--dd-text-secondary);
+  --el-table-text-color: var(--dd-ink);
+  width: 100%;
+  min-width: 0;
+  border-radius: var(--dd-radius);
+}
+
+.page :deep(.el-table th) {
+  font-size: var(--dd-pc-support);
+}
+
+.page :deep(.el-table__body-wrapper .el-scrollbar__wrap:focus-visible) {
+  outline: 2px solid var(--dd-accent);
+  outline-offset: -2px;
+}
+
+.proof-card {
+  padding: 16px;
+  border: 1px solid var(--dd-line);
+  border-radius: var(--dd-radius);
+  background: var(--dd-surface);
+}
+
+.proof-card + .proof-card {
+  margin-top: 12px;
+}
 .proof-card p { margin: 4px 0; overflow-wrap: anywhere; }
 .proof-images { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: 12px; margin-top: 12px; }
 </style>

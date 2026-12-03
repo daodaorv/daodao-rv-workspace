@@ -9,6 +9,13 @@ interface AdminActionRule {
 }
 
 const adminActionRules: AdminActionRule[] = [
+  { pattern: /^\/v1\/commission(?:\/.*)?$/, actionCode: 'commission.manage' },
+  { methods: ['GET'], pattern: /^\/v1\/finance\/cooperation(?:\/.*)?$/, actionCode: 'cooperation.finance.view' },
+  { methods: ['POST'], pattern: /^\/v1\/finance\/cooperation\/bills\/[^/]+\/adjustments\/[^/]+\/review$/, actionCode: 'cooperation.finance.adjustment.review' },
+  { methods: ['POST'], pattern: /^\/v1\/finance\/cooperation\/bills\/[^/]+\/adjustments(?:\/proofs)?$/, actionCode: 'cooperation.finance.adjustment.manage' },
+  { methods: ['POST'], pattern: /^\/v1\/finance\/cooperation\/bills\/[^/]+\/requests\/[^/]+\/review$/, actionCode: 'cooperation.finance.review' },
+  { methods: ['POST'], pattern: /^\/v1\/finance\/cooperation(?:\/.*)?$/, actionCode: 'cooperation.finance.manage' },
+  { pattern: /^\/v1\/cooperation(?:\/.*)?$/, actionCode: 'cooperation.partners.manage' },
   { methods:['GET'], pattern:/^\/v1\/reception-channels(?:\/.*)?$/, actionCode:'content.reception_channels.view' },
   { methods:['POST'], pattern:/^\/v1\/reception-channels\/[^/]+\/(?:enable|disable)$/, actionCode:'content.reception_channels.activate' },
   { pattern:/^\/v1\/reception-channels(?:\/.*)?$/, actionCode:'content.reception_channels.edit' },

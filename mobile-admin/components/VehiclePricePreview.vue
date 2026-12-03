@@ -1,20 +1,20 @@
 <template>
   <view class="card">
-    <button size="mini" :disabled="checking" @tap="checkAll">检查可出租车辆价格覆盖</button>
+    <button class="action" size="mini" :disabled="checking" @tap="checkAll">检查可出租车辆价格覆盖</button>
     <view v-if="coverageError" class="error">{{ coverageError }}</view>
     <view v-if="overall">
       <view>车辆 {{ overall.totalVehicles }} 辆，检查 {{ overall.totalDays }} 天，缺价 {{ overall.missingCount }} 项</view>
       <view v-for="item in overall.missing.slice(0, visibleMissing)" :key="item.vehicleId + item.date">{{ item.vehicleName }} · {{ item.date }} · {{ item.reason }}</view>
-      <button v-if="visibleMissing < overall.missing.length" size="mini" @tap="visibleMissing += 20">查看更多缺价记录</button>
+      <button class="action" v-if="visibleMissing < overall.missing.length" size="mini" @tap="visibleMissing += 20">查看更多缺价记录</button>
     </view>
-    <view>逐日报价预览</view>
+    <view class="section-title">逐日报价预览</view>
     <input v-model="keyword" placeholder="输入车辆名称或车牌" confirm-type="search" @confirm="search" />
-    <button size="mini" @tap="search">查找车辆</button>
+    <button class="action" size="mini" @tap="search">查找车辆</button>
     <picker v-if="vehicles.length" :range="vehicles" range-key="label" @change="selectVehicle"><view>{{ selected?.label || '请选择车辆' }}</view></picker>
-    <button v-if="vehiclePage < vehiclePages" size="mini" @tap="find(vehiclePage + 1)">更多车辆</button>
+    <button class="action" v-if="vehiclePage < vehiclePages" size="mini" @tap="find(vehiclePage + 1)">更多车辆</button>
     <picker mode="date" :value="start" @change="start = $event.detail.value"><view>起始日期：{{ start || '请选择' }}</view></picker>
     <picker mode="date" :value="end" :start="start" @change="end = $event.detail.value"><view>结束日期：{{ end || '请选择' }}</view></picker>
-    <button size="mini" :disabled="!selected || !start || !end || busy" @tap="calculate">检查覆盖并计算</button>
+    <button class="action" :class="{ 'action-primary': !editingRule }" size="mini" :disabled="!selected || !start || !end || busy" @tap="calculate">检查覆盖并计算</button>
     <view v-if="error" class="error">{{ error }}</view>
     <view v-if="missing.length">缺价日期：{{ missing.join('、') }}</view>
     <view v-if="quote">
@@ -31,6 +31,7 @@
 <script setup>
 import { ref, watch } from 'vue'
 import { request } from '../utils/api.js'
+defineProps({ editingRule: Boolean })
 const keyword = ref(''), vehicles = ref([]), selected = ref(null), vehiclePage = ref(0), vehiclePages = ref(0)
 const start = ref(''), end = ref(''), quote = ref(null), missing = ref([]), error = ref(''), busy = ref(false)
 const branches = { standard: '普通公式', replacement: '特殊替换', frozen: '锁定价' }
@@ -81,5 +82,35 @@ async function calculate() {
 }
 </script>
 <style scoped>
-.day { padding: 12rpx 0; }
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 16rpx;
+}
+.action {
+  align-self: flex-start;
+}
+.action-primary {
+  width: 100%;
+}
+input,
+textarea,
+picker > view:not(.card) {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 96rpx;
+  padding: 16rpx 20rpx;
+  border: 1px solid var(--dd-line);
+  border-radius: var(--dd-radius);
+  background: var(--dd-surface);
+  color: var(--dd-ink);
+}
+input:focus,
+textarea:focus {
+  border-color: var(--dd-action-primary);
+}
+.day {
+  padding: 12rpx 0;
+  border-top: 1px solid var(--dd-line);
+}
 </style>

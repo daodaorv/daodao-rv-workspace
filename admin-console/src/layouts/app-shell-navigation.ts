@@ -1,3 +1,5 @@
+import { cooperationManagementEnabled, cooperationServiceEnabled, rentalCommissionEnabled } from '@/config/business-features'
+
 export interface AppShellMenuItem {
   to: string
   label: string
@@ -51,6 +53,17 @@ export const menuGroups: AppShellMenuGroup[] = [
     { to: '/vehicles', label: '车辆库', helper: '车辆台账、资源状态与锁定', actionCode: 'vehicles.manage' },
     { to: '/vehicle-calendar', label: '车辆使用日历', helper: '订单占用、调拨、整备和利用率', actionCode: 'vehicles.manage' },
   ] },
+  ...(rentalCommissionEnabled ? [{ key: 'rental-settlements', label: '分润与结算', helper: '租赁订单和合作服务对账', items: [
+    { to: '/finance/rental-settlements/fees', label: '费用是否进池', helper: '核对分润费用标记', actionCode: 'commission.manage' },
+    { to: '/finance/rental-settlements/plans', label: '分润与合作方案', helper: '维护供车方与平台剩余分配', actionCode: 'commission.manage' },
+    { to: '/finance/rental-settlements/orders', label: '订单分账', helper: '核对租赁主单分账', actionCode: 'commission.manage' },
+    { to: '/finance/rental-settlements/reconciliation', label: '结算明细与导出', helper: '按科目查阅及导出总表', actionCode: 'commission.manage' },
+  ] }] : []),
+  ...(cooperationManagementEnabled ? [{ key: 'cooperation-services', label: '合作服务', helper: '合作方建档和履约', items: [
+    { to: '/cooperation-services/partners', label: '合作方档案', helper: '组织、用途和结算账户', actionCode: 'cooperation.partners.manage' },
+    { to: '/cooperation-services/rules', label: '取还与停车规则', helper: '冻结服务计费版本', actionCode: 'cooperation.partners.manage' },
+    ...(cooperationServiceEnabled ? [{ to: '/cooperation-services/orders', label: '服务单', helper: '取还、停车及合作商申请进度', actionCode: 'cooperation.partners.manage' }] : []),
+  ] }] : []),
   { key: 'stores', label: '门店网络', helper: '城市、门店与服务网络', items: [
     { to: '/stores', label: '城市门店', helper: '门店与资源配置', actionCode: 'stores.view' },
   ] },

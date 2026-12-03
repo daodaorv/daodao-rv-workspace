@@ -28,7 +28,7 @@
       </view>
 
       <view class="summary-actions">
-        <button class="action-btn light-btn" :disabled="withdrawDisabled" @tap="openWithdrawDialog">
+        <button class="action-btn withdraw-btn" :disabled="withdrawDisabled" @tap="openWithdrawDialog">
           {{ withdrawButtonText }}
         </button>
         <button class="action-btn ghost-btn" :loading="pageLoading" @tap="loadIncomePage">{{ copy.refresh }}</button>
@@ -47,7 +47,7 @@
 
     <view v-else-if="activeTab === 'income'" class="panel">
       <view v-if="incomeRecords.length === 0" class="state-card">
-        <u-icon name="coupon" size="64" color="#dddddd"></u-icon>
+        <u-icon name="coupon" size="64" color="var(--dd-text-muted)"></u-icon>
         <text class="state-text">{{ copy.emptyIncome }}</text>
       </view>
 
@@ -58,7 +58,7 @@
               <text class="record-title">{{ item.vehicleName || copy.defaultVehicleName }}</text>
               <text class="record-subtitle">{{ copy.orderNoPrefix }} {{ item.orderNo }}</text>
             </view>
-            <text class="status-tag">{{ item.statusText || item.status }}</text>
+          <text class="status-tag">{{ isPosted(item) ? '已入账' : '待入账' }}</text>
           </view>
 
           <view class="record-grid">
@@ -76,7 +76,10 @@
             </view>
           </view>
 
-          <text class="record-footer">{{ item.settleDate || '--' }} {{ copy.settledSuffix }}</text>
+          <text v-if="item.revenueSharePercent != null" class="record-footer">订单快照锁定比例 {{ item.revenueSharePercent }}%</text>
+          <text v-if="isPosted(item)" class="record-footer">{{ item.settleDate }} 入账</text>
+          <text v-else class="record-footer">订单完成后入账，当前未入账</text>
+          <button size="mini" @tap="selectedIncome = item">查看收益详情</button>
         </view>
       </view>
 
@@ -85,7 +88,7 @@
 
     <view v-else class="panel">
       <view v-if="withdrawRecords.length === 0" class="state-card">
-        <u-icon name="wallet" size="64" color="#dddddd"></u-icon>
+        <u-icon name="wallet" size="64" color="var(--dd-text-muted)"></u-icon>
         <text class="state-text">{{ copy.emptyWithdraw }}</text>
       </view>
 
@@ -116,6 +119,21 @@
         </view>
       </view>
     </view>
+
+    <u-popup :show="!!selectedIncome" mode="center" :closeable="true" @close="selectedIncome = undefined">
+      <view v-if="selectedIncome" class="dialog">
+        <text class="dialog-title">托管收益详情</text>
+        <view class="record-grid">
+          <text>订单号 {{ selectedIncome.orderNo }}</text>
+          <text>车辆 {{ selectedIncome.vehicleName || copy.defaultVehicleName }}</text>
+          <text>经营周期 {{ selectedIncome.period || '待核对' }}</text>
+          <text>订单金额 ¥{{ formatAmount(selectedIncome.orderAmount) }}</text>
+          <text>车主锁定收益 ¥{{ formatAmount(selectedIncome.amount) }}</text>
+          <text v-if="selectedIncome.revenueSharePercent != null">订单快照锁定比例 {{ selectedIncome.revenueSharePercent }}%</text>
+          <text>{{ isPosted(selectedIncome) ? '已入账 · ' + selectedIncome.settleDate : '订单完成后入账，当前未入账' }}</text>
+        </view>
+      </view>
+    </u-popup>
 
     <u-popup :show="showWithdrawPopup" mode="center" :closeable="true" @close="closeWithdrawDialog">
       <view class="dialog">
@@ -171,7 +189,7 @@ type WithdrawMethod = HostingWithdrawForm['method']
 
 const copy = {
   summaryTitle: '托管收益总览',
-  summaryTip: '累计总收益、冻结金额、收益明细与提现记录均来自真实接口。',
+  summaryTip: '按已完成订单查看车主锁定收入。入账状态以收益明细为准。',
   availableBalanceLabel: '可提现余额',
   frozenBalanceLabel: '冻结中',
   todayPendingLabel: '今日待结算',
@@ -187,7 +205,6 @@ const copy = {
   periodLabel: '经营周期',
   orderAmountLabel: '订单金额',
   incomeAmountLabel: '结算收益',
-  settledSuffix: '结算',
   withdrawSuffix: '提现',
   withdrawAmountLabel: '提现金额',
   accountInfoLabel: '收款账号',
@@ -219,6 +236,7 @@ const detailState = ref<HostingIncomeDetailPayload>({
   }
 })
 
+const selectedIncome = ref<HostingIncomeRecord>()
 const pageLoading = ref(false)
 const submittingWithdrawal = ref(false)
 const showWithdrawPopup = ref(false)
@@ -258,6 +276,10 @@ const dialogTipText = computed(
 const methodTipText = computed(
   () => '当前提现方式：' + getAccountTypeLabel(withdrawForm.value.method) + '。审核通过后由后台完成打款，驳回会自动退回余额。'
 )
+
+function isPosted(item: HostingIncomeRecord) {
+  return Boolean(item.settleDate) && ['completed', 'settled'].includes(item.status)
+}
 
 function formatAmount(value: number) {
   return Number(value || 0).toFixed(2)
@@ -390,7 +412,7 @@ onPullDownRefresh(() => {
 <style scoped lang="scss">
 .income-page {
   min-height: 100vh;
-  background: #f7f8fb;
+  background: var(--dd-bg);
   padding: 20rpx 24rpx 48rpx;
 }
 
@@ -398,9 +420,9 @@ onPullDownRefresh(() => {
   margin-bottom: 24rpx;
   padding: 36rpx 32rpx;
   border-radius: 28rpx;
-  background: linear-gradient(135deg, #ff9f29 0%, #ffb84d 100%);
-  color: #ffffff;
-  box-shadow: 0 16rpx 40rpx rgba(255, 159, 41, 0.22);
+  background: var(--dd-nav);
+  color: var(--dd-surface);
+  box-shadow: var(--dd-shadow-card);
 }
 
 .summary-title,
@@ -482,20 +504,20 @@ onPullDownRefresh(() => {
   margin-bottom: 16rpx;
   overflow: hidden;
   border-radius: 20rpx;
-  background: #ffffff;
+  background: var(--dd-surface);
 }
 
 .tab {
   flex: 1;
   padding: 22rpx 0;
   text-align: center;
-  color: #86909c;
+  color: var(--dd-text-muted);
   font-size: 28rpx;
 
   &.active {
-    color: #ff9f29;
+    color: var(--dd-orange-600);
     font-weight: 700;
-    border-bottom: 4rpx solid #ff9f29;
+    border-bottom: 4rpx solid var(--dd-orange-600);
   }
 }
 
@@ -504,7 +526,7 @@ onPullDownRefresh(() => {
 .record-card,
 .dialog {
   border-radius: 24rpx;
-  background: #ffffff;
+  background: var(--dd-surface);
 }
 
 .panel {
@@ -527,7 +549,7 @@ onPullDownRefresh(() => {
 .record-footer,
 .record-value,
 .dialog-tip {
-  color: #86909c;
+  color: var(--dd-text-muted);
 }
 
 .list {
@@ -537,34 +559,34 @@ onPullDownRefresh(() => {
 
 .record-card {
   padding: 24rpx;
-  background: #fdfdfd;
-  box-shadow: inset 0 0 0 2rpx #f1f2f5;
+  background: var(--dd-surface);
+  box-shadow: inset 0 0 0 2rpx var(--dd-line-soft);
 }
 
 .record-title {
   display: block;
   font-size: 30rpx;
   font-weight: 700;
-  color: #1d2129;
+  color: var(--dd-ink);
 }
 
 .status-tag {
   padding: 8rpx 18rpx;
   border-radius: 999rpx;
   background: rgba(255, 159, 41, 0.12);
-  color: #ff9f29;
+  color: var(--dd-orange-600);
   font-size: 22rpx;
 
   &.status-approved,
   &.status-success {
     background: rgba(82, 196, 26, 0.12);
-    color: #52c41a;
+    color: var(--dd-success);
   }
 
   &.status-rejected,
   &.status-failed {
     background: rgba(255, 77, 79, 0.12);
-    color: #ff4d4f;
+    color: var(--dd-danger);
   }
 }
 
@@ -579,12 +601,12 @@ onPullDownRefresh(() => {
 }
 
 .record-highlight {
-  color: #ff9f29;
+  color: var(--dd-orange-600);
   font-size: 30rpx;
   font-weight: 700;
 
   &.negative {
-    color: #ff4d4f;
+    color: var(--dd-danger);
   }
 }
 
@@ -603,12 +625,12 @@ onPullDownRefresh(() => {
   margin-top: 20rpx;
   padding: 20rpx;
   border-radius: 16rpx;
-  background: #f7f8fb;
+  background: var(--dd-bg);
 }
 
 .dialog-line {
   display: block;
-  color: #1d2129;
+  color: var(--dd-ink);
   font-size: 28rpx;
   font-weight: 600;
 }
@@ -624,13 +646,13 @@ onPullDownRefresh(() => {
   padding: 18rpx 0;
   text-align: center;
   border-radius: 16rpx;
-  background: #f2f3f5;
-  color: #4e5969;
+  background: var(--dd-line-soft);
+  color: var(--dd-text-secondary);
   font-size: 26rpx;
 
   &.active {
     background: rgba(255, 159, 41, 0.12);
-    color: #ff9f29;
+    color: var(--dd-orange-600);
     font-weight: 700;
   }
 }
@@ -640,7 +662,7 @@ onPullDownRefresh(() => {
   margin-top: 16rpx;
   padding: 20rpx;
   border-radius: 16rpx;
-  background: #f7f8fb;
+  background: var(--dd-bg);
   font-size: 28rpx;
 }
 
@@ -652,29 +674,26 @@ onPullDownRefresh(() => {
 .action-btn {
   flex: 1;
   border: none;
-  border-radius: 999rpx;
+  border-radius: var(--dd-radius);
   font-size: 28rpx;
+  min-height: 88rpx;
 }
 
-.light-btn,
+.withdraw-btn,
 .submit-btn {
-  background: #ffffff;
-  color: #ff9f29;
+  background: var(--dd-action-primary);
+  color: var(--dd-surface);
+}
+
+.withdraw-btn[disabled] {
+  background: var(--dd-teal-100);
+  color: var(--dd-text-secondary);
 }
 
 .ghost-btn,
 .cancel-btn {
-  background: rgba(255, 255, 255, 0.16);
-  color: #ffffff;
-}
-
-.cancel-btn {
-  background: #f2f3f5;
-  color: #4e5969;
-}
-
-.submit-btn {
-  background: linear-gradient(135deg, #ff9f29 0%, #ffb84d 100%);
-  color: #ffffff;
+  background: var(--dd-surface);
+  border: 1rpx solid var(--dd-nav);
+  color: var(--dd-nav);
 }
 </style>

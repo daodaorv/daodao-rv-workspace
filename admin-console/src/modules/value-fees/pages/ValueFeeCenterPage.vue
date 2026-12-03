@@ -31,15 +31,15 @@
       <el-table-column label="费用类型" min-width="130"><template #default="{ row }">{{ feeTypeLabel(row.feeType) }}</template></el-table-column>
       <el-table-column label="业务线" width="110"><template #default="{ row }">{{ businessLineLabel(row.businessLine) }}</template></el-table-column>
       <el-table-column label="计价单位" width="110"><template #default="{ row }">{{ pricingUnitLabel(row.pricingUnit) }}</template></el-table-column>
-      <el-table-column label="现价 / 收费上限" min-width="250"><template #default="{ row }">{{ valueFeePriceLabel(row) }}</template></el-table-column>
+      <el-table-column label="现价 / 收费上限" align="right" min-width="250"><template #default="{ row }">{{ valueFeePriceLabel(row) }}</template></el-table-column>
       <el-table-column label="适用范围" min-width="180"><template #default="{ row }">{{ scopeLabel(row) }}</template></el-table-column>
       <el-table-column label="状态" width="90"><template #default="{ row }"><el-tag :type="row.status === 'active' ? 'success' : 'info'">{{ row.businessLine === 'static_parking' ? (row.status === 'active' ? '已上架' : '已下架') : (row.status === 'active' ? '启用' : '停用') }}</el-tag></template></el-table-column>
       <el-table-column label="操作" width="230" fixed="right"><template #default="{ row }"><el-button v-if="row.actions.includes('value-fees.update')" link type="primary" @click="openEdit(row)">编辑</el-button><el-button v-if="row.status === 'active' && row.actions.includes('value-fees.disable')" link type="danger" @click="disable(row)">停用</el-button><el-button v-if="row.status === 'inactive' && row.actions.includes('value-fees.update')" link type="success" @click="enable(row)">启用</el-button><el-button v-if="row.actions.includes('value-fees.delete')" link type="danger" :loading="deletingId === row.id" :disabled="Boolean(deletingId)" @click="remove(row)">删除</el-button></template></el-table-column>
     </el-table>
     <el-pagination v-model:current-page="filters.page" v-model:page-size="filters.pageSize" layout="total, prev, pager, next, sizes" :total="total" @current-change="load" @size-change="load" />
 
-    <el-drawer v-model="drawerVisible" size="560px" :title="editing ? '编辑增值费用' : '新增增值费用'">
-      <el-form label-width="105px">
+    <el-drawer v-model="drawerVisible" class="value-fee-drawer" size="min(560px, 100vw)" :title="editing ? '编辑增值费用' : '新增增值费用'">
+      <el-form label-position="top">
         <el-form-item label="费用编码"><el-input v-model="draft.code" disabled placeholder="保存时自动生成" /></el-form-item>
         <el-form-item label="费用名称" required><el-input v-model="draft.name" /></el-form-item>
         <el-form-item label="业务线" required><el-select v-model="draft.businessLine" @change="changeBusinessLine"><el-option label="租车" value="rental" /><el-option label="营地" value="campsite" /><el-option label="旅游" value="tour" /><el-option label="合作服务" value="cooperation" /><el-option label="托管" value="hosting" /><el-option v-if="!storeScoped" label="静态停放保管增值" value="static_parking" /></el-select></el-form-item>
@@ -156,7 +156,60 @@ onMounted(load)
 </script>
 
 <style scoped>
-.value-fee-page { display: flex; flex-direction: column; gap: 16px; }
-.value-fee-page .muted { display: block; color: var(--el-text-color-secondary); font-size: 12px; }
-.value-fee-page .el-pagination { justify-content: flex-end; }
+.value-fee-page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  background: var(--dd-bg);
+  color: var(--dd-ink);
+}
+
+.value-fee-page .toolbar {
+  display: grid;
+  gap: 16px;
+  padding: 16px;
+  border: 1px solid var(--dd-line);
+  border-radius: var(--dd-radius);
+  background: var(--dd-surface);
+}
+
+.value-fee-page .toolbar h2 { margin: 4px 0; font-size: var(--dd-pc-title); }
+.value-fee-page .eyebrow { margin: 0; color: var(--dd-nav); }
+.value-fee-page .muted,
+.value-fee-drawer .muted { display: block; color: var(--dd-text-secondary); font-size: var(--dd-pc-support); }
+
+.toolbar__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.toolbar__actions .el-input { width: min(100%, 260px); }
+.toolbar__actions .el-select { width: min(100%, 180px); }
+.value-fee-page .el-pagination { justify-content: flex-end; flex-wrap: wrap; }
+
+.value-fee-page :deep(.el-table) {
+  min-width: 0;
+  --el-table-border-color: var(--dd-line);
+  --el-table-header-bg-color: var(--dd-line-soft);
+  --el-table-header-text-color: var(--dd-text-secondary);
+  --el-table-text-color: var(--dd-ink);
+}
+
+.value-fee-page :deep(.el-table th) { font-size: var(--dd-pc-support); }
+
+:global(.value-fee-drawer.el-drawer) {
+  --el-drawer-bg-color: var(--dd-bg);
+  color: var(--dd-ink);
+}
+
+:global(.value-fee-drawer .el-drawer__body) {
+  background: var(--dd-surface);
+}
+
+:global(.value-fee-drawer .el-drawer__footer) {
+  border-top: 1px solid var(--dd-line);
+}
 </style>

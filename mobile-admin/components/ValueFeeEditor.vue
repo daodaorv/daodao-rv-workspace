@@ -1,5 +1,5 @@
 <template>
-  <view class="card">
+  <view class="fee-editor">
     <view class="title">{{ row ? '编辑费用' : '新增费用' }}</view>
     <view v-if="row">费用编码：{{ row.code }}</view>
     <label>费用名称<input v-model="draft.name" maxlength="100" placeholder="填写费用名称" /></label>
@@ -21,8 +21,8 @@
     <label>费用说明<textarea v-model="draft.description" maxlength="1000" /></label>
     <view v-if="error" class="error">{{ error }}</view>
     <button v-if="conflict" size="mini" :disabled="busy" @tap="refresh">读取最新配置</button>
-    <button size="mini" :disabled="busy || conflict" :loading="busy" @tap="save">保存配置</button>
-    <button size="mini" :disabled="busy" @tap="$emit('close')">取消编辑</button>
+    <button class="fee-action fee-action--primary" :disabled="busy || conflict" :loading="busy" @tap="save">保存配置</button>
+    <button class="fee-action" size="mini" :disabled="busy" @tap="$emit('close')">取消编辑</button>
   </view>
 </template>
 <script setup>
@@ -79,9 +79,51 @@ async function save() {
 }
 </script>
 <style scoped>
-.card { background: white; padding: 24rpx; margin-bottom: 20rpx; border-radius: 12rpx; }
-label, picker { display: block; margin: 24rpx 0; }
-input, textarea { padding: 12rpx 0; border-bottom: 1px solid #dce2df; }
+.fee-editor {
+  padding: 24rpx;
+  border: 1px solid var(--dd-line);
+  border-radius: var(--dd-radius-lg);
+  background: var(--dd-surface);
+}
+
+label, picker {
+  display: block;
+  margin: 24rpx 0;
+}
+
+input, textarea, picker {
+  box-sizing: border-box;
+  min-height: 88rpx;
+  padding: 16rpx 0;
+  border-bottom: 1px solid var(--dd-line);
+}
+
 switch { margin-left: 18rpx; }
-button { margin: 8rpx; }
+
+.fee-action {
+  min-height: 88rpx;
+  margin: 8rpx 12rpx 8rpx 0;
+  border: 1px solid var(--dd-line);
+  border-radius: var(--dd-radius);
+  background: var(--dd-surface);
+  color: var(--dd-nav);
+}
+
+.fee-action::after { border: 0; }
+
+.fee-action--primary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-color: var(--dd-action-primary);
+  background: var(--dd-action-primary);
+  color: var(--dd-surface);
+  font-size: var(--dd-mobile-button);
+}
+
+.fee-action[disabled] {
+  border-color: var(--dd-line);
+  background: var(--dd-line-soft);
+  color: var(--dd-text-secondary);
+}
 </style>

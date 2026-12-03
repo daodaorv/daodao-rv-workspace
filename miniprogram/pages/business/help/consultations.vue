@@ -1,18 +1,38 @@
 <template>
   <view class="page">
-    <view v-if="error" class="error">{{ error }} <text @tap="refresh">重试</text></view>
+    <view v-if="error" class="error">{{ error }} <text class="text-action" @tap="refresh">重试</text></view>
     <template v-if="!composing && !active">
-      <button type="primary" :disabled="!canCompose" @tap="compose">发起咨询</button>
-      <view v-for="row in items" :key="row.id" class="row" @tap="select(row.id)">
-        <text>{{ row.subject || '在线咨询' }}</text><text>{{ row.unreadCount ? '有新回复 · ' : '' }}{{ row.status === 'closed' ? '已关闭' : '接待中' }}</text>
+      <button class="primary-action" :disabled="!canCompose" @tap="compose">发起咨询</button>
+      <view v-for="row in items" :key="row.id" class="card row" @tap="select(row.id)">
+        <text class="subject">{{ row.subject || '在线咨询' }}</text>
+        <text class="status" :class="{ closed: row.status === 'closed' }">
+          {{ row.unreadCount ? '有新回复 · ' : '' }}{{ row.status === 'closed' ? '已关闭' : '接待中' }}
+        </text>
       </view>
-      <text v-if="!items.length && !loading && !error">暂无咨询记录</text>
+      <view v-if="!items.length && !loading && !error" class="card empty">暂无咨询记录</view>
     </template>
     <template v-else>
-      <view class="row"><text>{{ active?.subject || '新咨询' }}</text><text @tap="back">我的咨询</text></view>
-      <view v-for="msg in active?.messages || []" :key="msg.id" class="message"><text class="author">{{ msg.direction === 'outbound' ? '客服' : '我' }}</text><text selectable>{{ msg.content }}</text></view>
-      <view v-if="active?.status === 'closed'">本次咨询已关闭 <text @tap="compose">重新发起</text></view>
-      <template v-else><textarea v-model="body" :disabled="sending" maxlength="5000" placeholder="输入咨询内容"/><button type="primary" :disabled="sending || !body.trim()" @tap="send">发送</button></template>
+      <view class="card row">
+        <text class="subject">{{ active?.subject || '新咨询' }}</text>
+        <text class="text-action" @tap="back">我的咨询</text>
+      </view>
+      <view
+        v-for="msg in active?.messages || []"
+        :key="msg.id"
+        class="card message"
+        :class="{ 'own-message': msg.direction !== 'outbound' }"
+      >
+        <text class="author">{{ msg.direction === 'outbound' ? '客服' : '我' }}</text>
+        <text selectable>{{ msg.content }}</text>
+      </view>
+      <view v-if="active?.status === 'closed'" class="card row">
+        <text>本次咨询已关闭</text>
+        <text class="text-action" @tap="compose">重新发起</text>
+      </view>
+      <view v-else class="card composer">
+        <textarea v-model="body" :disabled="sending" maxlength="5000" placeholder="输入咨询内容" />
+        <button class="primary-action" :disabled="sending || !body.trim()" @tap="send">发送</button>
+      </view>
     </template>
   </view>
 </template>
@@ -67,6 +87,103 @@ onShow(() => { stop(); if (!requireLogin('/pages/business/help/consultations')) 
 onHide(stop)
 onUnload(stop)
 </script>
-<style scoped>
-.page{padding:32rpx;display:grid;gap:24rpx}.row{display:flex;justify-content:space-between;gap:16rpx;padding:24rpx;background:#fff}.message{padding:16rpx;display:grid;gap:8rpx;background:#f6f7f9;white-space:pre-wrap}.author{font-size:24rpx;color:#59677a}.error{color:#a13526}textarea{width:100%;padding:16rpx;box-sizing:border-box;background:#f6f7f9}
+<style scoped lang="scss">
+.page {
+  min-height: 100vh;
+  box-sizing: border-box;
+  display: grid;
+  align-content: start;
+  gap: $uni-spacing-sm;
+  padding: $uni-spacing-lg;
+  background: $uni-bg-color;
+  color: $uni-text-color;
+  font-size: $uni-font-size-base;
+}
+
+.card {
+  padding: $uni-spacing-md;
+  border: 1rpx solid $uni-border-color;
+  border-radius: $uni-radius-lg;
+  background: $uni-bg-color-card;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: $uni-spacing-sm;
+}
+
+.subject {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+
+.status,
+.text-action {
+  flex-shrink: 0;
+  color: $uni-color-secondary;
+  font-size: $uni-font-size-sm;
+}
+
+.status {
+  padding: 4rpx $uni-spacing-xs;
+  border-radius: $uni-radius-xs;
+  background: $dd-teal-100;
+
+  &.closed {
+    background: $uni-bg-color-grey;
+    color: $uni-text-color-secondary;
+  }
+}
+
+.message,
+.composer {
+  display: grid;
+  gap: $uni-spacing-sm;
+}
+
+.message {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.own-message { background: $dd-teal-50; }
+
+.author,
+.empty {
+  color: $uni-text-color-secondary;
+  font-size: $uni-font-size-sm;
+}
+
+.empty { text-align: center; }
+.error { color: $uni-color-error; }
+
+textarea {
+  width: 100%;
+  min-height: 144rpx;
+  padding: $uni-spacing-sm;
+  box-sizing: border-box;
+  border: 1rpx solid $uni-border-color;
+  border-radius: $uni-radius-btn;
+  background: $uni-bg-color-card;
+}
+
+.primary-action {
+  width: 100%;
+  margin: 0;
+  line-height: 88rpx;
+  border-radius: $uni-radius-btn;
+  background: $uni-color-primary;
+  color: $uni-text-color-inverse;
+  font-size: $uni-font-size-md;
+
+  &::after { border: 0; }
+  &:active { background: $dd-orange-700; }
+  &[disabled] {
+    background: $uni-bg-color-grey;
+    color: $uni-text-color-placeholder;
+  }
+}
 </style>

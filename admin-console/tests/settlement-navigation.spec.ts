@@ -2,16 +2,16 @@ import { describe, expect, it } from 'vitest'
 import { createMemoryHistory, createRouter, type RouteRecordRaw } from 'vue-router'
 import { routes } from '../src/router/routes'
 import { canAccessRoute } from '../src/router/permission'
-import { authorizedSettlementTabs } from '../src/modules/finance/settlement-navigation'
+import { settlementDestination } from '../src/modules/finance/settlement-navigation'
 
 describe('统一结算入口与兼容链接', () => {
-  it('按原权限隔离应收、佣金和成本', () => {
-    expect(authorizedSettlementTabs(new Set(['commission.manage']), true, true).map(t => t.key)).toEqual(['commission'])
-    expect(authorizedSettlementTabs(new Set(['finance.view']), true, true).map(t => t.key)).toEqual([])
-    expect(authorizedSettlementTabs(new Set(['cooperation.finance.view']), true, true).map(t => t.key)).toEqual(['receivables'])
-    expect(authorizedSettlementTabs(new Set(['commission.earnings.self']), true, true)).toEqual([])
-    expect(authorizedSettlementTabs(new Set(['commission.manage']), true, false)).toEqual([])
-    expect(authorizedSettlementTabs(new Set(['finance.view', 'commission.manage', 'cooperation.finance.view']), true, true).map(tab => tab.key)).toEqual(['receivables', 'commission'])
+  it('旧结算入口只向有权限的账号导向分润与结算', () => {
+    expect(settlementDestination(new Set(['commission.manage']), true, 'commission', 'plans')).toBe('/finance/rental-settlements/plans')
+    expect(settlementDestination(new Set(['finance.view', 'commission.manage']), true, 'receivables', undefined)).toBe('/finance/rental-settlements/reconciliation')
+    expect(settlementDestination(new Set(['finance.view', 'commission.manage']), true, 'commission', 'statements')).toBe('/finance/rental-settlements/reconciliation')
+    expect(settlementDestination(new Set(['commission.manage']), false, undefined, undefined)).toBeUndefined()
+    expect(settlementDestination(new Set(['cooperation.finance.view']), true, undefined, undefined)).toBeUndefined()
+    expect(settlementDestination(new Set(['finance.view']), true, undefined, undefined)).toBeUndefined()
     const hub = routes.flatMap(r => r.children ?? []).find(r => r.name === 'settlement-center')
     expect(canAccessRoute(hub, new Set(['finance.view']))).toBe(true)
     expect(canAccessRoute(hub, new Set(['commission.manage']))).toBe(false)

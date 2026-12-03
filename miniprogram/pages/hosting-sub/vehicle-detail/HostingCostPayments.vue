@@ -21,7 +21,7 @@
         </radio-group>
         <input v-if="method === 'balance'" v-model="password" password type="number" maxlength="6" placeholder="请输入6位数字支付密码" />
         <view class="cost-heading">
-          <button size="mini" type="primary" :disabled="busy" @tap="pay(item)">确认支付 {{ money(item.amount) }} 元</button>
+          <button size="mini" class="confirm-btn" :disabled="busy" @tap="pay(item)">确认支付 {{ money(item.amount) }} 元</button>
           <button size="mini" :disabled="busy" @tap="dismiss">取消</button>
         </view>
       </view>
@@ -140,9 +140,58 @@ watch(() => props.vehicleId, () => {
 </script>
 
 <style scoped>
-.cost-panel { margin: 20rpx 0; padding: 24rpx; background: #fff; border-radius: 16rpx; }
-.cost-heading { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; }
-.cost-heading button { margin: 0; }
-.cost-item { display: flex; flex-direction: column; gap: 12rpx; margin-top: 16rpx; padding: 16rpx; background: #f8fafc; border-radius: 12rpx; }
-.cost-error { color: #b91c1c; }
+.cost-panel {
+  margin: 20rpx 0;
+  padding: 24rpx;
+  background: var(--dd-surface);
+  border: 1rpx solid var(--dd-line);
+  border-radius: var(--dd-radius-lg);
+}
+
+.cost-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12rpx;
+}
+
+.cost-item {
+  display: flex;
+  flex-direction: column;
+  gap: 12rpx;
+  margin-top: 16rpx;
+  padding: 16rpx;
+  background: var(--dd-teal-50);
+  border-radius: var(--dd-radius);
+}
+
+.cost-panel button {
+  margin: 0;
+  border: 1rpx solid var(--dd-nav);
+  border-radius: var(--dd-radius);
+  background: var(--dd-surface);
+  color: var(--dd-nav);
+}
+
+.cost-panel button::after {
+  border: none;
+}
+
+.cost-panel .confirm-btn {
+  min-height: 88rpx;
+  background: var(--dd-action-primary);
+  border-color: transparent;
+  color: var(--dd-surface);
+}
+
+.cost-panel button[disabled] {
+  border-color: var(--dd-line);
+  background: var(--dd-line-soft);
+  color: var(--dd-text-secondary);
+}
+
+.cost-error {
+  color: var(--dd-danger);
+}
 </style>

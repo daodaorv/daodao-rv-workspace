@@ -6,7 +6,7 @@
 				v-model="searchKeyword"
 				placeholder="搜索门店名称或地址"
 				:show-action="false"
-				bg-color="#F5F5F5"
+				bg-color="var(--dd-line-soft)"
 				@search="handleSearch"
 				@clear="handleClear"
 			></u-search>
@@ -72,23 +72,23 @@
 						<view class="store-header">
 							<text class="store-name">{{ store.name }}</text>
 							<view class="rating-box">
-								<u-icon name="star-fill" size="12" color="#FFB800"></u-icon>
+								<u-icon name="star-fill" size="12" color="var(--dd-warning)"></u-icon>
 								<text class="rating">{{ store.rating }}</text>
 							</view>
 						</view>
 
 						<view class="store-address">
-							<u-icon name="map-fill" size="14" color="#999999"></u-icon>
+							<u-icon name="map-fill" size="14" color="var(--dd-text-muted)"></u-icon>
 							<text class="address-text">{{ store.address }}</text>
 						</view>
 
 						<view class="store-meta">
 							<view class="meta-item">
-								<u-icon name="clock" size="14" color="#666666"></u-icon>
+								<u-icon name="clock" size="14" color="var(--dd-text-secondary)"></u-icon>
 								<text>{{ store.businessHours }}</text>
 							</view>
 							<view class="meta-item">
-								<u-icon name="car" size="14" color="#666666"></u-icon>
+								<u-icon name="car" size="14" color="var(--dd-text-secondary)"></u-icon>
 								<text>{{ store.vehicleCount }}辆车</text>
 							</view>
 						</view>
@@ -108,11 +108,11 @@
 					<!-- 操作按钮 -->
 					<view class="store-actions">
 						<view class="action-btn" @click.stop="callStore(store.phone)">
-							<u-icon name="phone" size="18" color="#1989FA"></u-icon>
+							<u-icon name="phone" size="18" color="var(--dd-link)"></u-icon>
 							<text>电话</text>
 						</view>
 						<view class="action-btn" @click.stop="navigateToStore(store)">
-							<u-icon name="map" size="18" color="#1989FA"></u-icon>
+							<u-icon name="map" size="18" color="var(--dd-link)"></u-icon>
 							<text>导航</text>
 						</view>
 					</view>
@@ -288,19 +288,19 @@ function navigateToStore(store: any) {
 	display: flex;
 	flex-direction: column;
 	height: 100vh;
-	background-color: #F5F5F5;
+	background-color: var(--dd-bg);
 }
 
 /* 搜索栏 */
 .search-bar {
 	padding: 20rpx;
-	background-color: #FFFFFF;
+	background-color: var(--dd-surface);
 }
 
 /* 城市选择器 */
 .city-selector {
-	background-color: #FFFFFF;
-	border-bottom: 1rpx solid #EEEEEE;
+	background-color: var(--dd-surface);
+	border-bottom: 1rpx solid var(--dd-line);
 }
 
 .city-scroll {
@@ -318,33 +318,30 @@ function navigateToStore(store: any) {
 	align-items: center;
 	padding: 16rpx 24rpx;
 	margin-right: 20rpx;
-	border-radius: 12rpx;
-	background-color: #F5F5F5;
-	transition: all 0.3s;
+	border: 1px solid var(--dd-line);
+	border-radius: var(--dd-radius);
+	background: var(--dd-surface);
 
 	&.active {
-		background-color: #1989FA;
+		background: var(--dd-teal-50);
+		border-color: var(--dd-nav);
 
-		.city-name {
-			color: #FFFFFF;
-			font-weight: 500;
-		}
-
+		.city-name,
 		.store-count {
-			color: rgba(255, 255, 255, 0.8);
+			color: var(--dd-nav);
 		}
 	}
 }
 
 .city-name {
 	font-size: 28rpx;
-	color: #333333;
+	color: var(--dd-ink);
 	margin-bottom: 4rpx;
 }
 
 .store-count {
 	font-size: 22rpx;
-	color: #999999;
+	color: var(--dd-text-muted);
 }
 
 /* 门店列表滚动区 */
@@ -361,10 +358,11 @@ function navigateToStore(store: any) {
 
 /* 门店卡片 */
 .store-card {
-	background-color: #FFFFFF;
+	background-color: var(--dd-surface);
 	border-radius: 16rpx;
 	overflow: hidden;
-	box-shadow: 0 2rpx 12rpx rgba(0, 0, 0, 0.08);
+	border: 1px solid var(--dd-line);
+	box-shadow: var(--dd-shadow-card);
 }
 
 .store-image {
@@ -382,10 +380,10 @@ function navigateToStore(store: any) {
 		top: 20rpx;
 		right: 20rpx;
 		padding: 8rpx 16rpx;
-		background: linear-gradient(135deg, #FF6B6B 0%, #FF8E53 100%);
+		background: var(--dd-orange-100);
 		border-radius: 20rpx;
 		font-size: 22rpx;
-		color: #FFFFFF;
+		color: var(--dd-ink);
 	}
 }
 
@@ -404,7 +402,7 @@ function navigateToStore(store: any) {
 .store-name {
 	font-size: 32rpx;
 	font-weight: 600;
-	color: #333333;
+	color: var(--dd-ink);
 }
 
 .rating-box {
@@ -415,7 +413,7 @@ function navigateToStore(store: any) {
 
 .rating {
 	font-size: 24rpx;
-	color: #FFB800;
+	color: var(--dd-warning);
 	font-weight: 500;
 }
 
@@ -429,7 +427,7 @@ function navigateToStore(store: any) {
 .address-text {
 	flex: 1;
 	font-size: 26rpx;
-	color: #666666;
+	color: var(--dd-text-secondary);
 	line-height: 1.5;
 }
 
@@ -444,7 +442,7 @@ function navigateToStore(store: any) {
 	align-items: center;
 	gap: 8rpx;
 	font-size: 24rpx;
-	color: #666666;
+	color: var(--dd-text-secondary);
 }
 
 /* 设施标签 */
@@ -456,16 +454,16 @@ function navigateToStore(store: any) {
 
 .facility-tag {
 	padding: 8rpx 16rpx;
-	background-color: #F0F9FF;
+	background-color: var(--dd-teal-50);
 	border-radius: 8rpx;
 	font-size: 22rpx;
-	color: #1989FA;
+	color: var(--dd-link);
 }
 
 /* 操作按钮 */
 .store-actions {
 	display: flex;
-	border-top: 1rpx solid #EEEEEE;
+	border-top: 1rpx solid var(--dd-line);
 }
 
 .action-btn {
@@ -477,10 +475,10 @@ function navigateToStore(store: any) {
 	padding: 24rpx;
 	gap: 8rpx;
 	font-size: 24rpx;
-	color: #1989FA;
+	color: var(--dd-link);
 
 	&:first-child {
-		border-right: 1rpx solid #EEEEEE;
+		border-right: 1rpx solid var(--dd-line);
 	}
 }
 
@@ -492,7 +490,7 @@ function navigateToStore(store: any) {
 	justify-content: center;
 	padding: 40rpx;
 	font-size: 24rpx;
-	color: #999999;
+	color: var(--dd-text-muted);
 	gap: 16rpx;
 }
 </style>

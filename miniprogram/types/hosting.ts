@@ -130,6 +130,7 @@ export interface HostingIncomeRecord {
   amount: number
   period: string
   settleDate: string
+  revenueSharePercent?: number | null
   status: string
   statusText: string
 }

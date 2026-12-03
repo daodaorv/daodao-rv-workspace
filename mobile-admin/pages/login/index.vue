@@ -1,18 +1,24 @@
 <template>
-  <view class="screen">
+  <view class="screen direction-b-screen">
     <view class="title">员工登录</view>
     <view class="card">
       <input id="staff-login-phone" v-model="phone" type="number" maxlength="11" placeholder="请输入手机号" />
       <input id="staff-login-password" v-model="password" password placeholder="请输入密码" confirm-type="done" @confirm="submit" />
       <view v-if="error" class="error">{{ error }}</view>
-      <button :loading="busy" :disabled="busy" @tap="submit">登录</button>
+      <button class="action action-primary" :loading="busy" :disabled="busy" @tap="submit">登录</button>
     </view>
+    <button v-if="partnerServicesEnabled" @tap="openPartnerServices">合作商登录</button>
   </view>
 </template>
 
 <script setup>
 import { ref } from 'vue'
 import { login } from '../../utils/api.js'
+
+const partnerServicesEnabled = import.meta.env.VITE_COOPERATION_MANAGEMENT_ENABLED === 'true' && import.meta.env.VITE_UNIFIED_ACCEPTANCE_ENABLED === 'true'
+function openPartnerServices() {
+  uni.navigateTo({ url: '/pages/cooperation/applications' })
+}
 
 const phone = ref('')
 const password = ref('')
@@ -38,6 +44,12 @@ async function submit() {
 </script>
 
 <style scoped>
-input { padding: 24rpx 0; border-bottom: 1px solid #e0e6e3; }
-button { margin-top: 28rpx; }
+input {
+  padding: 24rpx 0;
+  border-bottom: 1px solid var(--dd-line);
+}
+
+.direction-b-screen .action {
+  margin-top: 28rpx;
+}
 </style>

@@ -1,3 +1,4 @@
+import type { VehicleCooperationTerms } from '@/api/types/vehicles'
 import type { AdminVehicleListPayload, AdminVehicleInventoryCalendarDay, AdminVehicleInventoryCalendarPayload, AdminVehicleInventoryCalendarQuery, AdminVehicleInventoryCalendarSummary, AdminVehicleInventoryCalendarStoreBreakdownItem, AdminVehicleInventoryCalendarStoreRiskAlert, AdminVehicleInventoryCalendarTransferFlowRouteRecord, AdminVehicleInventoryCalendarTransferFlowSummary, AdminVehicleInventoryCalendarTransferFlowStatusItem, AdminVehicleInventoryCalendarVehicle, AdminVehicleInventoryCalendarVehicleDay, AdminVehicleInventoryCalendarVehicleUtilizationItem, AdminVehicleLockRecord, AdminVehicleOperationRecord, AdminVehicleProfileRiskAlert, AdminVehicleRecord, AdminVehicleTelematicsReadiness, AdminVehicleTransferRecord, CreateAdminVehicleParams, CreateAdminVehicleLockParams, CreateAdminVehicleOperationRecordParams, RetireAdminVehicleParams, TransferAdminVehicleParams, UpdateAdminVehicleProfileParams } from '@/api/types/vehicles'
 import type { PaginationPayload } from '@/api/types/shared'
 import { htmlToRichContentDocument, normalizeRichContentHtml, richContentToHtml, type RichContentDocument } from '@/shared/rich-content'
@@ -271,6 +272,7 @@ export function normalizeAdminVehiclePayload(value: unknown): AdminVehicleRecord
     businessForms: Array.isArray(source.businessForms) ? source.businessForms.filter((v): v is string => typeof v === 'string') : [],
     sourceType: normalizeVehicleSourceType(source.sourceType),
     sourceOwnerId: normalizeString(source.sourceOwnerId) || null,
+    cooperationTerms: (source.cooperationTerms as VehicleCooperationTerms | null | undefined) ?? null,
     intakeAt: normalizeString(source.intakeAt) || null,
     operationCertificateNo: normalizeString(source.operationCertificateNo) || null,
     insuranceStatus: normalizeString(source.insuranceStatus) || null,
@@ -598,6 +600,8 @@ export interface AdminVehicleProfileForm {
   tagsText: string
   licensePlate: string
   sourceType: string
+  termsValid?: boolean
+  cooperationTerms?: VehicleCooperationTerms | null
   sourceOwnerId: string
   intakeAt: string
   operationCertificateNo: string
@@ -670,6 +674,8 @@ export interface AdminVehicleCreateForm {
   status?: string
   licensePlate: string
   sourceType?: string
+  termsValid?: boolean
+  cooperationTerms?: VehicleCooperationTerms | null
   sourceOwnerId?: string
   intakeAt?: string
   operationCertificateNo?: string
@@ -853,6 +859,7 @@ export function buildVehicleProfileForm(vehicle: AdminVehicleRecord | undefined)
     businessForms: vehicle?.businessForms ?? [],
     sourceType: normalizeVehicleSourceType(vehicle?.sourceType),
     sourceOwnerId: normalizeString(vehicle?.sourceOwnerId),
+    cooperationTerms: vehicle?.cooperationTerms,
     intakeAt: normalizeDateTimeInput(vehicle?.intakeAt),
     operationCertificateNo: vehicle?.operationCertificateNo ?? '',
     insuranceStatus: vehicle?.insuranceStatus ?? '',

@@ -95,7 +95,7 @@
         </view>
       </view>
       <view class="income-tip">
-        <u-icon name="info-circle" size="14" color="#2196F3"></u-icon>
+        <u-icon name="info-circle" size="14" color="var(--dd-teal-700)"></u-icon>
         <text>以上为基于当前收益率的预估，实际收益可能存在差异</text>
       </view>
     </view>
@@ -109,7 +109,7 @@
           <text class="seller-name">{{ share.seller.name }}</text>
           <view class="seller-meta">
             <view class="meta-item">
-              <u-icon name="clock" size="14" color="#86909C"></u-icon>
+              <u-icon name="clock" size="14" color="var(--dd-text-muted)"></u-icon>
               <text>{{ formatTime(share.listedAt) }}</text>
             </view>
           </view>
@@ -120,7 +120,7 @@
     <!-- 交易说明 -->
     <view class="notice-section">
       <view class="notice-header">
-        <u-icon name="info-circle" size="18" color="#2196F3"></u-icon>
+        <u-icon name="info-circle" size="18" color="var(--dd-teal-700)"></u-icon>
         <text class="notice-title">交易说明</text>
       </view>
       <view class="notice-content">
@@ -134,7 +134,7 @@
     <!-- 风险提示 -->
     <view class="risk-section">
       <view class="risk-header">
-        <u-icon name="warning" size="18" color="#FF9800"></u-icon>
+        <u-icon name="warning" size="18" color="var(--dd-warning)"></u-icon>
         <text class="risk-title">风险提示</text>
       </view>
       <view class="risk-content">
@@ -147,7 +147,7 @@
     <!-- 底部操作栏 -->
     <view class="bottom-bar">
       <view class="contact-btn" @click="contactSeller">
-        <u-icon name="chat" size="24" color="#2979FF"></u-icon>
+        <u-icon name="chat" size="24" color="var(--dd-teal-700)"></u-icon>
         <text>联系卖家</text>
       </view>
       <button class="buy-btn" @click="handleBuy">
@@ -360,13 +360,13 @@ const handleBuy = async () => {
 <style scoped lang="scss">
 .share-detail-page {
   min-height: 100vh;
-  background-color: #F8F9FC;
+  background-color: var(--dd-bg);
   padding-bottom: 120rpx;
 }
 
 .error-card {
-  background: #FFF7E8;
-  border: 1rpx solid #FFD8A8;
+  background: var(--dd-warning-soft);
+  border: 1rpx solid var(--dd-line);
   padding: 24rpx;
   margin: 24rpx;
   border-radius: 16rpx;
@@ -374,7 +374,7 @@ const handleBuy = async () => {
 
 .error-text {
   display: block;
-  color: #D46B08;
+  color: var(--dd-warning);
   font-size: 26rpx;
   line-height: 1.5;
   margin-bottom: 16rpx;
@@ -383,16 +383,16 @@ const handleBuy = async () => {
 .retry-btn {
   height: 64rpx;
   line-height: 64rpx;
-  background: #FFFFFF;
-  border: 1rpx solid #FF9800;
-  color: #D46B08;
+  background: var(--dd-surface);
+  border: 1rpx solid var(--dd-nav);
+  color: var(--dd-nav);
   border-radius: 32rpx;
   font-size: 26rpx;
 }
 
 // 项目信息
 .project-section {
-  background: #FFFFFF;
+  background: var(--dd-surface);
   padding: 24rpx;
   margin-bottom: 20rpx;
   display: flex;
@@ -402,7 +402,7 @@ const handleBuy = async () => {
     width: 160rpx;
     height: 120rpx;
     border-radius: 12rpx;
-    background: #F0F0F0;
+    background: var(--dd-line-soft);
   }
 
   .project-info {
@@ -414,7 +414,7 @@ const handleBuy = async () => {
     .project-title {
       font-size: 28rpx;
       font-weight: 600;
-      color: #1D2129;
+      color: var(--dd-ink);
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
@@ -423,7 +423,7 @@ const handleBuy = async () => {
     .project-meta {
       .meta-text {
         font-size: 24rpx;
-        color: #86909C;
+        color: var(--dd-text-muted);
       }
     }
 
@@ -439,24 +439,24 @@ const handleBuy = async () => {
         font-weight: 600;
 
         &.status-funding {
-          background: rgba(41, 121, 255, 0.1);
-          color: #2979FF;
+          background: var(--dd-teal-100);
+          color: var(--dd-teal-700);
         }
 
         &.status-hosting {
-          background: rgba(33, 150, 243, 0.1);
-          color: #2196F3;
+          background: var(--dd-teal-100);
+          color: var(--dd-teal-700);
         }
 
         &.status-success {
-          background: rgba(0, 181, 120, 0.1);
-          color: #00B578;
+          background: var(--dd-success-soft);
+          color: var(--dd-success);
         }
       }
 
       .progress-text {
         font-size: 22rpx;
-        color: #86909C;
+        color: var(--dd-text-muted);
       }
     }
   }
@@ -464,7 +464,7 @@ const handleBuy = async () => {
 
 // 价格信息
 .price-section {
-  background: #FFFFFF;
+  background: var(--dd-surface);
   padding: 32rpx;
   margin-bottom: 20rpx;
 
@@ -477,7 +477,7 @@ const handleBuy = async () => {
     .section-title {
       font-size: 28rpx;
       font-weight: 600;
-      color: #1D2129;
+      color: var(--dd-ink);
     }
 
     .price-change {
@@ -490,19 +490,19 @@ const handleBuy = async () => {
       font-weight: 600;
 
       &.up {
-        background: rgba(255, 107, 107, 0.1);
-        color: #FF6B6B;
+        background: var(--dd-danger-soft);
+        color: var(--dd-danger);
       }
 
       &.down {
-        background: rgba(0, 181, 120, 0.1);
-        color: #00B578;
+        background: var(--dd-success-soft);
+        color: var(--dd-success);
       }
     }
   }
 
   .price-card {
-    background: linear-gradient(135deg, rgba(41, 121, 255, 0.05) 0%, rgba(0, 181, 120, 0.05) 100%);
+    background: var(--dd-orange-100);
     border-radius: 16rpx;
     padding: 24rpx;
 
@@ -519,7 +519,7 @@ const handleBuy = async () => {
 
       .price-label {
         font-size: 26rpx;
-        color: #86909C;
+        color: var(--dd-text-muted);
       }
 
       .price-value {
@@ -529,20 +529,20 @@ const handleBuy = async () => {
 
         .currency {
           font-size: 24rpx;
-          color: #2979FF;
+          color: var(--dd-orange-600);
         }
 
         .amount {
           font-size: 32rpx;
           font-weight: 700;
-          color: #2979FF;
+          color: var(--dd-orange-600);
         }
       }
 
       .price-value-text {
         font-size: 28rpx;
         font-weight: 600;
-        color: #1D2129;
+        color: var(--dd-ink);
       }
 
       &.main {
@@ -562,7 +562,7 @@ const handleBuy = async () => {
 
         .price-label {
           font-size: 28rpx;
-          color: #1D2129;
+          color: var(--dd-ink);
           font-weight: 600;
         }
 
@@ -576,14 +576,14 @@ const handleBuy = async () => {
 
 // 份额详情
 .share-info-section {
-  background: #FFFFFF;
+  background: var(--dd-surface);
   padding: 32rpx;
   margin-bottom: 20rpx;
 
   .section-title {
     font-size: 28rpx;
     font-weight: 600;
-    color: #1D2129;
+    color: var(--dd-ink);
     margin-bottom: 24rpx;
   }
 
@@ -593,14 +593,14 @@ const handleBuy = async () => {
     gap: 24rpx;
 
     .info-item {
-      background: #F8F9FC;
+      background: var(--dd-bg);
       border-radius: 12rpx;
       padding: 24rpx;
       text-align: center;
 
       .info-label {
         font-size: 24rpx;
-        color: #86909C;
+        color: var(--dd-text-muted);
         display: block;
         margin-bottom: 12rpx;
       }
@@ -608,10 +608,10 @@ const handleBuy = async () => {
       .info-value {
         font-size: 32rpx;
         font-weight: 700;
-        color: #1D2129;
+        color: var(--dd-ink);
 
         &.highlight {
-          color: #00B578;
+          color: var(--dd-orange-600);
         }
       }
     }
@@ -620,14 +620,14 @@ const handleBuy = async () => {
 
 // 收益预估
 .income-section {
-  background: #FFFFFF;
+  background: var(--dd-surface);
   padding: 32rpx;
   margin-bottom: 20rpx;
 
   .section-title {
     font-size: 28rpx;
     font-weight: 600;
-    color: #1D2129;
+    color: var(--dd-ink);
     margin-bottom: 24rpx;
   }
 
@@ -638,14 +638,14 @@ const handleBuy = async () => {
 
     .income-item {
       flex: 1;
-      background: #F8F9FC;
+      background: var(--dd-bg);
       border-radius: 12rpx;
       padding: 24rpx;
       text-align: center;
 
       .income-label {
         font-size: 24rpx;
-        color: #86909C;
+        color: var(--dd-text-muted);
         display: block;
         margin-bottom: 12rpx;
       }
@@ -653,10 +653,10 @@ const handleBuy = async () => {
       .income-value {
         font-size: 32rpx;
         font-weight: 700;
-        color: #1D2129;
+        color: var(--dd-ink);
 
         &.highlight {
-          color: #00B578;
+          color: var(--dd-orange-600);
           font-size: 40rpx;
         }
       }
@@ -668,13 +668,13 @@ const handleBuy = async () => {
     align-items: center;
     gap: 8rpx;
     padding: 16rpx;
-    background: rgba(33, 150, 243, 0.1);
+    background: var(--dd-teal-100);
     border-radius: 12rpx;
 
     text {
       flex: 1;
       font-size: 22rpx;
-      color: #2196F3;
+      color: var(--dd-teal-700);
       line-height: 1.6;
     }
   }
@@ -682,14 +682,14 @@ const handleBuy = async () => {
 
 // 卖家信息
 .seller-section {
-  background: #FFFFFF;
+  background: var(--dd-surface);
   padding: 32rpx;
   margin-bottom: 20rpx;
 
   .section-title {
     font-size: 28rpx;
     font-weight: 600;
-    color: #1D2129;
+    color: var(--dd-ink);
     margin-bottom: 24rpx;
   }
 
@@ -698,14 +698,14 @@ const handleBuy = async () => {
     align-items: center;
     gap: 20rpx;
     padding: 24rpx;
-    background: #F8F9FC;
+    background: var(--dd-bg);
     border-radius: 12rpx;
 
     .seller-avatar {
       width: 80rpx;
       height: 80rpx;
       border-radius: 50%;
-      background: #E5E6EB;
+      background: var(--dd-line);
     }
 
     .seller-info {
@@ -714,7 +714,7 @@ const handleBuy = async () => {
       .seller-name {
         font-size: 28rpx;
         font-weight: 600;
-        color: #1D2129;
+        color: var(--dd-ink);
         display: block;
         margin-bottom: 8rpx;
       }
@@ -725,7 +725,7 @@ const handleBuy = async () => {
           align-items: center;
           gap: 6rpx;
           font-size: 24rpx;
-          color: #86909C;
+          color: var(--dd-text-muted);
         }
       }
     }
@@ -734,7 +734,7 @@ const handleBuy = async () => {
 
 // 交易说明
 .notice-section {
-  background: #FFFFFF;
+  background: var(--dd-surface);
   padding: 32rpx;
   margin-bottom: 20rpx;
 
@@ -747,7 +747,7 @@ const handleBuy = async () => {
     .notice-title {
       font-size: 28rpx;
       font-weight: 600;
-      color: #2196F3;
+      color: var(--dd-teal-700);
     }
   }
 
@@ -758,7 +758,7 @@ const handleBuy = async () => {
 
     .notice-item {
       font-size: 24rpx;
-      color: #86909C;
+      color: var(--dd-text-muted);
       line-height: 1.6;
     }
   }
@@ -766,7 +766,7 @@ const handleBuy = async () => {
 
 // 风险提示
 .risk-section {
-  background: #FFFFFF;
+  background: var(--dd-surface);
   padding: 32rpx;
   margin-bottom: 20rpx;
 
@@ -779,7 +779,7 @@ const handleBuy = async () => {
     .risk-title {
       font-size: 28rpx;
       font-weight: 600;
-      color: #FF9800;
+      color: var(--dd-warning);
     }
   }
 
@@ -790,7 +790,7 @@ const handleBuy = async () => {
 
     .risk-item {
       font-size: 24rpx;
-      color: #86909C;
+      color: var(--dd-text-muted);
       line-height: 1.6;
     }
   }
@@ -802,7 +802,7 @@ const handleBuy = async () => {
   bottom: 0;
   left: 0;
   right: 0;
-  background: #FFFFFF;
+  background: var(--dd-surface);
   padding: 20rpx 32rpx;
   padding-bottom: calc(20rpx + env(safe-area-inset-bottom));
   box-shadow: 0 -4rpx 12rpx rgba(0, 0, 0, 0.04);
@@ -811,10 +811,12 @@ const handleBuy = async () => {
   z-index: 100;
 
   .contact-btn {
-    width: 88rpx;
-    height: 88rpx;
-    background: rgba(41, 121, 255, 0.1);
-    border-radius: 50%;
+    border: 1rpx solid var(--dd-nav);
+    min-width: 120rpx;
+    min-height: 88rpx;
+    padding: 0 16rpx;
+    background: var(--dd-surface);
+    border-radius: var(--dd-radius);
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -823,16 +825,16 @@ const handleBuy = async () => {
 
     text {
       font-size: 20rpx;
-      color: #2979FF;
+      color: var(--dd-teal-700);
     }
   }
 
   .buy-btn {
     flex: 1;
     height: 88rpx;
-    background: linear-gradient(135deg, #2979FF 0%, #00B578 100%);
-    color: #FFFFFF;
-    border-radius: 44rpx;
+    background: var(--dd-action-primary);
+    color: var(--dd-surface);
+    border-radius: var(--dd-radius);
     font-size: 30rpx;
     font-weight: 600;
     border: none;
