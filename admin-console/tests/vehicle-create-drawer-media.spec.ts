@@ -63,7 +63,6 @@ beforeEach(() => {
 
 afterEach(() => {
   document.body.innerHTML = ''
-  vi.unstubAllGlobals()
 })
 
 describe('vehicle create rich media draft', () => {
