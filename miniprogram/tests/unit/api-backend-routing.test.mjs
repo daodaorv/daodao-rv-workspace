@@ -31,8 +31,7 @@ for (const [name, operation, path, expectedData] of [
   ['hosting', api => api.createHostingUploadSession('gallery'), '/v1/media-upload-sessions'],
   ['value-fees', api => api.getCustomerValueFees('rental'), '/v1/value-fees/options'],
   ['tour', api => api.createTourBooking(tourBooking), '/v1/tours/bookings', tourBooking],
-  ['campsite', api => api.createCampsiteBooking(campsiteBooking), '/v1/campsites/bookings', campsiteBooking],
-  ['crowdfunding', api => api.getCrowdfundingModels(), '/v1/crowdfunding/models']
+  ['campsite', api => api.createCampsiteBooking(campsiteBooking), '/v1/campsites/bookings', campsiteBooking]
 ]) {
   test(`${name} requests use the current backend despite a retired environment variable`, async () => {
     const requests = []

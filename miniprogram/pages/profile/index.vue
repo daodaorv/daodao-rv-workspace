@@ -242,8 +242,6 @@ const checkLoginStatus = () => {
 					levelName = '自有车托管用户';
 				} else if (roleCode === 'hosting_purchase') {
 					levelName = '购车托管用户';
-				} else if (roleCode === 'hosting_crowdfunding') {
-					levelName = '众筹托管用户';
 				}
 			}
 

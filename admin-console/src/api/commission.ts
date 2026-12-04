@@ -2,7 +2,7 @@ import type { RentalPlanTerms } from './rental-settlements'
 import { encodeOptionalQuery } from './params'
 import { request, requestText } from './http'
 export interface CommissionPlanScope { id:string; resourceType:string; resourceId:string|null; role:string|null }
-export interface CommissionPlan { rentalTerms?: RentalPlanTerms | null; snapshot?: { rentalTerms?: RentalPlanTerms }; effectiveTo?: string | null; id:string; planNo:string; version:number; businessType:string; status:string; basisType:string; participants:Array<{partyId:string;role:string;basisPoints:number}>; applicableFeeTypes:string[]; excludedFeeTypes:string[]; settlementTrigger:string; settlementCycle:string; refundAdjustmentRule:string; scopes:CommissionPlanScope[]; createdAt:string }
+export interface CommissionPlan { rentalTerms?: RentalPlanTerms | null; snapshot?: { rentalTerms?: RentalPlanTerms }; effectiveTo?: string | null; id:string; planNo:string; version:number; businessType:string; status:string; basisType:string; participants:Array<{partyId:string;role:string;basisPoints:number}>; applicableFeeTypes:string[]; excludedFeeTypes:string[]; settlementTrigger:string; settlementCycle:string; refundAdjustmentRule:string; refundWindowDays:number; scopes:CommissionPlanScope[]; createdAt:string }
 export interface FeeItem { id:string; feeType:string; name:string; amountCents:number; excludeFromCommission?:boolean }
 export interface CommissionExcludedItem { id:string; feeType:string; name:string; amountCents:number }
 export type CommissionSettlementMethod = 'bank_transfer' | 'wallet' | 'internal'

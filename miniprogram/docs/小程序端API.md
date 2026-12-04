@@ -517,68 +517,14 @@
   - `miniprogram/tests/contract/p2-hosting-contract.test.mjs`
   - `miniprogram/scripts/real-api-smoke.mjs`
 
-## 2026-04-20 P2 众筹现行契约覆盖说明
+## 众筹契约（已下线，2026-12-04）
 
-若与当前实现冲突，请优先以本节为准。
-
-### 当前最小闭环接口
-
-- `GET /api/v1/crowdfunding/models?page&pageSize`
-- `GET /api/v1/crowdfunding/models/{id}`
-- `POST /api/v1/crowdfunding/projects`
-- `GET /api/v1/crowdfunding/projects?modelId?&status?&sortBy?&page&pageSize`
-- `GET /api/v1/crowdfunding/projects/{id}`
-- `POST /api/v1/crowdfunding/participate`
-- `GET /api/v1/crowdfunding/my-projects`
-- `GET /api/v1/crowdfunding/my-shares`
-- `GET /api/v1/crowdfunding/statistics`
-- `GET /api/v1/crowdfunding/shares/{id}`
-- `POST /api/v1/crowdfunding/shares/sell`
-- `GET /api/v1/crowdfunding/share-market?page&pageSize&projectId?`
-- `POST /api/v1/crowdfunding/shares/{id}/buy`
-- `POST /api/v1/crowdfunding/shares/{id}/cancel`
-- `GET /api/v1/crowdfunding/income-records?projectId?&page&pageSize`
-- `POST /api/v1/crowdfunding/withdraw`
-- `GET /api/admin/v1/crowdfunding/projects?status&page&pageSize`
-- `POST /api/admin/v1/crowdfunding/projects/{id}/review`
-
-### 当前共享字段约束
-
-- 金额字段继续返回“元”：`purchasePrice`、`suggestedPricePerShare`、`estimatedMonthlyIncome`、`pricePerShare`、`targetAmount`、`myInvestment`、`amount`、`totalInvestment`。
-- 众筹项目状态现行使用 `pending` / `funding` / `success` / `rejected`。
-- 列表排序字段现行使用 `time` / `progress` / `return`。
-- 项目列表和详情返回 `riskDisclosure`：包含 `version=crowdfunding-risk-v1`、`title`、`summary`、`projectSnapshot`、`items`、`suitabilityQuestions` 和 `requiredConfirmText`。小程序认购页必须展示该材料，完成全部适当性问题确认后再提交。
-- `POST /api/v1/crowdfunding/participate` 除 `projectId`、`shareCount`、联系人和可选备注外，必须提交 `riskDisclosureVersion`、`riskConfirmed=true`、`riskConfirmText=我已阅读并理解众筹风险揭示`、`suitabilityAnswers[]`；缺失、版本不匹配、确认语不匹配或任一必答问题未确认时，后端 400 拒绝且不创建订阅、不增加已售份额。
-- 份额详情返回 `exitRuleDisclosure`：包含 `version=crowdfunding-exit-v1`、`title`、`summary`、`projectSnapshot`、`items` 和 `requiredConfirmText=我已阅读并理解众筹份额转让规则`。小程序挂牌页必须展示该材料，用户确认后再提交。
-- `POST /api/v1/crowdfunding/shares/sell` 除 `shareId`、`projectId?`、`shares|quantity` 和 `pricePerShare` 外，必须提交 `exitRuleVersion`、`exitConfirmed=true`、`exitConfirmText=我已阅读并理解众筹份额转让规则`；缺失、版本不匹配或确认语不匹配时，后端 400 拒绝且不创建挂单。
-- 份额交易挂单对象返回 `listing` / `completed` / `cancelled` 及中文 `statusText`；购买仅支持 `paymentMethod=wallet`，非 wallet、余额不足、购买自己挂单、重复购买等仍由 backend 返回 400 中文失败态。
-- 收益记录返回 `amount`、`availableAmount`、`withdrawnAmount`、`pendingWithdrawalAmount`；提现成功创建 `pending` 状态的 `CrowdfundingIncomeWithdrawal` 并冻结可用收益，超额或重复提现返回 400。
-- `my-projects.myIncome`、`my-shares.totalIncome`、份额详情 `totalIncome` 和统计 `totalIncome` 均来自当前登录用户真实 `CrowdfundingIncomeRecord.amount` 聚合；公开份额市场不暴露卖家累计收益，买家受让份额后不继承卖家历史收益摘要。
-- 累计收益摘要表达历史已产生收益，提现只改变 `availableAmount/withdrawnAmount/pendingWithdrawalAmount`，不会把累计收益摘要清零；真实收益分配、监管结算和电子签章仍需后续外部条件。
-- 自用预约成功返回 `bookingNo`、`status=pending`、`days`、`quota`；无份额、日期重叠、月度额度不足或门店无效返回 400。
-- 小程序众筹页现行锚点：
-  - `pages/hosting-sub/crowdfunding/index.vue`
-  - `pages/hosting-sub/crowdfunding/models.vue`
-  - `pages/hosting-sub/crowdfunding/model-detail.vue`
-  - `pages/hosting-sub/crowdfunding/create.vue`
-  - `pages/hosting-sub/crowdfunding/projects.vue`
-  - `pages/hosting-sub/crowdfunding/project-detail.vue`
-  - `pages/hosting-sub/crowdfunding/participate.vue`
-  - `pages/hosting-sub/crowdfunding/my-crowdfunding.vue`
-
-### 历史冲突收口
-
-- 统计接口现行路径是 `GET /api/v1/crowdfunding/statistics`，旧路径 `GET /api/v1/crowdfunding/stats` 作废。
-- **2026-05-08 DDR-19/DDR-20 更新**：小程序份额市场、份额详情、出售、购买、取消、收益/提现、自用预约页统一消费真实 `/api/v1/crowdfunding/*` 接口；backend DDR-19 已提供真实挂牌/成交/取消、钱包余额约束、并发重复购买保护、收益提现额度冻结和自用预约月度额度校验。旧描述“当前不提供”或“前端 mock”不再准确。
-- `mobile-admin` 不承接众筹页面与流程，保持角色边界。
-
-### 当前真实联调状态
-
-- 众筹车型列表/详情、项目创建、项目列表/详情、认购、我的项目、我的份额、统计、份额详情、份额市场、份额出售/购买/取消、收益记录/提现、自用可用日期/预约：已接真实 backend 成功态、失败态和空态边界。
-- PC 管理端 `/crowdfunding/projects` 已支持项目审核。
-- `backend/tests/crowdfunding.contract.test.ts`、`miniprogram/tests/contract/p2-crowdfunding-contract.test.mjs`、`miniprogram/tests/unit/crowdfunding.test.ts`、`admin-console/tests/crowdfunding.api.spec.ts`、`admin-console/tests/e2e/crowdfunding-project-review.spec.ts` 覆盖项目/认购/份额/统计，以及 DDR-19/DDR-20 份额交易、自用预约、收益提现的真实成功态、空态和失败态边界。
+- 众筹业务已整体下线：`/api/v1/crowdfunding/*` 与 `/api/admin/v1/crowdfunding/*` 一律返回 404，小程序 12 个众筹页面与导航入口已移除。
+- 历史路径与字段约束仅作演进留档，不再作为现行契约；不得据此恢复入口或新增实现。
+- `miniprogram/tests/contract/p2-crowdfunding-contract.test.mjs` 保留作为"入口不可访问"的回归证据。
 
 ---
+
 ## 2026-04-20 P2 营地现行契约覆盖说明
 
 若与当前实现冲突，请优先以本节为准。
@@ -813,20 +759,10 @@
 
 ---
 
-## DDR-19 众筹份额交易 / 收益提现 / 自用预约真实契约补充（2026-05-08）
+## DDR-19 众筹份额交易 / 收益提现 / 自用预约契约（已下线，2026-12-04）
 
-以下接口已从占位或 Mock 口径改为真实后端业务，均保持 `/api/v1` 用户端边界：
-
-- `GET /api/v1/crowdfunding/share-market?page&pageSize&projectId`：返回挂牌中份额，响应为 `{ list,total,page,pageSize,hasMore }`，列表项包含 `id/listingNo/projectId/shareId/seller/shares/pricePerShare/referencePrice/priceChange/status/listedAt`。
-- `GET /api/v1/crowdfunding/shares/{shareId}`：返回当前用户持仓详情，并下发挂牌前 `exitRuleDisclosure`。小程序挂牌页必须使用该材料完成转让规则确认。
-- `POST /api/v1/crowdfunding/shares/sell`：请求 `{ shareId, projectId?, shares|quantity, pricePerShare, exitRuleVersion, exitConfirmed, exitConfirmText }`，校验当前登录用户持仓、项目状态、已挂牌冻结量和转让规则确认；成功返回 `status: "listing"` 的挂单，并返回 `exitRuleVersion/exitConfirmedAt/exitConfirmText`。
-- `POST /api/v1/crowdfunding/shares/{listingId}/buy`：请求 `{ paymentMethod: "wallet" }`，校验挂单仍为 `listing`、不能自买、买家钱包可用余额充足；成交后写买家持仓、卖家钱包流水和卖家可提现收益，同一挂单重复/并发购买只能成功一次。
-- `POST /api/v1/crowdfunding/shares/{listingId}/cancel`：仅卖家可取消 `listing` 状态挂单；重复取消返回 400。
-- `GET /api/v1/crowdfunding/income-records?page&pageSize&projectId`：返回当前用户众筹收益记录，列表项包含 `amount/availableAmount/withdrawnAmount/pendingWithdrawalAmount/type/status/statusText/createdAt`。
-- `GET /api/v1/crowdfunding/my-projects`、`GET /api/v1/crowdfunding/my-shares`、`GET /api/v1/crowdfunding/shares/{shareId}` 和 `GET /api/v1/crowdfunding/statistics`：收益摘要字段来自当前登录用户真实 `CrowdfundingIncomeRecord.amount` 聚合；公开市场不返回卖家累计收益，提现不清零累计收益。
-- `POST /api/v1/crowdfunding/withdraw`：请求 `{ amount, method, account, projectId? }`，按可用众筹收益额度冻结提现金额，成功返回 `withdrawalNo/status: "pending"/availableIncome`；超过可用收益或重复占用额度返回 400。
-
-后端契约覆盖：`backend/tests/crowdfunding.contract.test.ts` 覆盖出售、购买、取消、余额不足、并发重复购买、收益提现额度冻结、重复提现和自用预约额度/重复提交。
+- 该节历史契约已整体失效。众筹后端路由与小程序页面均已移除，`/api/v1/crowdfunding/*` 返回 404。
+- 接口路径与字段仅作演进留档，不作为现行契约；不得据此恢复入口或新增实现。
 
 ## 2026-05-10 DDR-39 帮助反馈补充契约
 

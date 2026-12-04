@@ -1,4 +1,5 @@
 import fs from 'node:fs'
+import { createMemoryHistory, createRouter } from 'vue-router'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
@@ -106,14 +107,12 @@ describe('app shell navigation', () => {
   })
 
   it('keeps every sidebar permission aligned with its routed page permission', () => {
-    const routeActionByPath = new Map(
-      routes
-        .flatMap((route) => route.children ?? [])
-        .map((route) => [`/${route.path}`.replace(/\/+/g, '/'), route.meta?.actionCode])
-    )
+    const router = createRouter({ history: createMemoryHistory(), routes })
 
     for (const item of menuItems) {
-      expect(item.actionCode, item.to).toBe(routeActionByPath.get(item.to))
+      const resolved = router.resolve(item.to)
+      expect(resolved.matched.length, item.to).toBeGreaterThan(0)
+      expect(resolved.meta.actionCode, item.to).toBe(item.actionCode)
     }
   })
 

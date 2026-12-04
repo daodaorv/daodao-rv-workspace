@@ -112,6 +112,27 @@ textarea:focus-visible,
   }
 }
 
+:root {
+  --dd-sidebar-width: 280px;
+}
+
+@media (max-width: 900px) {
+  :root {
+    --dd-sidebar-width: 0px;
+  }
+}
+
+.el-overlay.is-drawer,
+.workspace-panel-overlay,
+.workspace-panel-overlay > .el-overlay-dialog {
+  left: var(--dd-sidebar-width);
+}
+
+/* Element Plus writes each drawer's requested width inline. */
+.el-overlay.is-drawer > .el-drawer {
+  width: 100% !important;
+}
+
 .app-shell {
   min-height: 100vh;
 }

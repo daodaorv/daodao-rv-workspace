@@ -114,8 +114,6 @@ test('user-visible miniprogram pages do not contain known mojibake fragments', (
 test('real input and textarea selectors avoid H5 box-sizing focus risk', () => {
   const files = [
     'pages/community-sub/publish.vue',
-    'pages/hosting-sub/crowdfunding/participate.vue',
-    'pages/hosting-sub/crowdfunding/create.vue',
     'pages/business/tour/booking.vue',
     'pages/hosting-sub/old-car/index.vue'
   ]

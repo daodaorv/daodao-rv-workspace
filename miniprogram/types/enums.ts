@@ -280,40 +280,6 @@ export enum MembershipTier {
 }
 
 // ============================================
-// 众筹相关枚举
-// ============================================
-
-/**
- * 众筹项目状态
- */
-export enum CrowdfundingProjectStatus {
-  /** 筹备中 */
-  PREPARING = 'preparing',
-  /** 众筹中 */
-  FUNDING = 'funding',
-  /** 众筹成功 */
-  SUCCESS = 'success',
-  /** 众筹失败 */
-  FAILED = 'failed',
-  /** 运营中 */
-  OPERATING = 'operating',
-  /** 已关闭 */
-  CLOSED = 'closed'
-}
-
-/**
- * 众筹份额状态
- */
-export enum CrowdfundingShareStatus {
-  /** 持有中 */
-  ACTIVE = 'active',
-  /** 已转让 */
-  TRANSFERRED = 'transferred',
-  /** 已赎回 */
-  REDEEMED = 'redeemed'
-}
-
-// ============================================
 // 优惠券相关枚举
 // ============================================
 

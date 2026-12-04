@@ -235,7 +235,7 @@ function handleLogout() {
 <style scoped>
 .app-shell {
   display: grid;
-  grid-template-columns: 280px minmax(0, 1fr);
+  grid-template-columns: var(--dd-sidebar-width) minmax(0, 1fr);
   height: 100vh;
   overflow: hidden;
 }

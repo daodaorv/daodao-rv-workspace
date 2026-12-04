@@ -1604,6 +1604,7 @@ model Order {
   commissionPlanVersion     Int?
   commissionFeeSnapshot     Json?
   commissionFrozenAt        DateTime?
+  commissionRefundWindowEndsAt DateTime?
   attributionSnapshot       Json?
   insuranceType             String? @db.LongText
   insurancePlanName         String? @db.LongText
@@ -4025,6 +4026,7 @@ model CommissionPlan {
   settlementTrigger    String @db.LongText
   settlementCycle      String @db.LongText
   refundAdjustmentRule String @db.LongText
+  refundWindowDays     Int    @default(0)
   snapshot             Json
   createdById          String @db.LongText
   approvedById         String? @db.LongText

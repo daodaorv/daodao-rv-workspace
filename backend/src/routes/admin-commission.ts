@@ -66,7 +66,7 @@ const planSchema = z.object({
   planNo: z.string().trim().min(3).max(80), businessType: z.string().trim().min(1).max(80), basisType: z.string().trim().min(1).max(80),
   participants: z.array(participantSchema).min(1).max(100), applicableFeeTypes: z.array(z.string().trim().min(1).max(80)).max(100).default([]),
   excludedFeeTypes: z.array(z.string().trim().min(1).max(80)).max(100).default([]),
-  settlementTrigger: z.string().trim().min(1).max(80), settlementCycle: z.string().trim().min(1).max(80), refundAdjustmentRule: z.string().trim().min(1).max(120),
+  settlementTrigger: z.literal('order_completed_refund_window'), settlementCycle: z.string().trim().min(1).max(80), refundAdjustmentRule: z.string().trim().min(1).max(120), refundWindowDays: z.number().int().min(0).max(3650),
   rentalTerms: rentalTermsSchema.optional(),
   scopes: z.array(z.object({ resourceType: z.enum(['product_line', 'vehicle', 'campsite', 'tour', 'service']), resourceId: z.string().trim().min(1).max(120), role: z.string().trim().max(60).optional() }).strict()).max(200).default([])
 }).strict().superRefine((plan, context) => {
@@ -77,7 +77,7 @@ const planSchema = z.object({
       : terms.ownerBasisPoints == null && !terms.cooperationTerms)
     const acquisition = plan.participants.filter(item => ['user', 'distributor'].includes(item.role))
     if (plan.excludedFeeTypes.includes('rental_fee')) context.addIssue({ code: z.ZodIssueCode.custom, message: '车辆租赁费必须进入分润池' })
-    if (!validTerms || plan.settlementTrigger !== 'order_completed') context.addIssue({ code: z.ZodIssueCode.custom, message: '请填写对应车辆来源的锁定条件，租赁订单完成后入账' })
+    if (!validTerms) context.addIssue({ code: z.ZodIssueCode.custom, message: '请填写对应车辆来源的锁定条件' })
     if (acquisition.length > 1 || acquisition.some(item => item.partyId !== 'attributed')) context.addIssue({ code: z.ZodIssueCode.custom, message: '分享用户与渠道分润只能选一项，主体由订单归因带入' })
     if (plan.participants.some(item => !['platform', 'store', 'operator', 'user', 'distributor'].includes(item.role))) context.addIssue({ code: z.ZodIssueCode.custom, message: '供车方独立锁定，不可重复参与平台剩余分润' })
   } else if (plan.rentalTerms) {
@@ -136,8 +136,6 @@ export async function registerAdminCommissionRoutes(app: FastifyInstance) {
     await platformOnly(app, request)
     const body = z.object({ resourceType: z.enum(['vehicle', 'campsite', 'tour', 'service']), resourceId: z.string().trim().min(1), feeType: z.string().trim().min(1).max(80), excludeFromCommission: z.boolean(), expectedVersion: z.number().int().positive().optional() }).strict().parse(request.body)
     if (!isCommissionFeeTypeAllowed(body.resourceType, body.feeType)) throw createHttpError(400, `收费项不在${body.resourceType}标准目录中：${body.feeType}`)
-    const catalogItem = listCommissionFeeCatalog(body.resourceType).find(item => item.feeType === body.feeType)
-    if (catalogItem?.locked && body.excludeFromCommission !== catalogItem.excludeFromCommission) throw createHttpError(400, '该收费项的进池口径已固定')
     const current = await app.prisma.commissionFeeRule.findUnique({ where: { resourceType_resourceId_feeType: { resourceType: body.resourceType, resourceId: body.resourceId, feeType: body.feeType } } })
     if (current && body.expectedVersion !== current.version) throw createHttpError(409, '收费项规则已更新，请刷新后重试')
     const saved = await app.prisma.commissionFeeRule.upsert({
@@ -160,7 +158,7 @@ export async function registerAdminCommissionRoutes(app: FastifyInstance) {
       planNo: body.planNo, version, businessType: body.businessType, basisType: body.basisType,
       participants: body.participants as Prisma.InputJsonValue, applicableFeeTypes: body.applicableFeeTypes, excludedFeeTypes: body.excludedFeeTypes,
       settlementTrigger: body.settlementTrigger, settlementCycle: body.settlementCycle,
-      refundAdjustmentRule: body.refundAdjustmentRule, snapshot: body as unknown as Prisma.InputJsonValue, createdById: request.user.sub,
+      refundAdjustmentRule: body.refundAdjustmentRule, refundWindowDays: body.refundWindowDays, snapshot: body as unknown as Prisma.InputJsonValue, createdById: request.user.sub,
       scopes: { create: body.scopes.map(scope => ({ resourceType: scope.resourceType, resourceId: scope.resourceId ?? null, role: scope.role ?? null })) }
     } })
     await app.prisma.adminAuditLog.create({ data: { module: 'commission', action: 'commission.plan.create', actorId: request.user.sub, targetType: 'commission_plan', targetId: created.id, after: created as unknown as Prisma.InputJsonValue } })

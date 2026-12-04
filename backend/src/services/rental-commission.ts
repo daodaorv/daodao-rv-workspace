@@ -18,12 +18,10 @@ export function readRentalPlanTerms(snapshot: unknown) {
   return rentalTermsSchema.safeParse((snapshot as { rentalTerms?: unknown } | null)?.rentalTerms).data
 }
 
-const permanentExclusions = new Set(['insurance_fee', 'basic_service', 'store_service_fee', 'cross_store_return_fee', 'parking_fee', 'handover_fee'])
-
 export function buildRentalCommissionFees(snapshot: unknown, actualAmount: number) {
   const items = (Array.isArray(snapshot) ? snapshot as CommissionFeeItem[] : []).map(item => ({
     ...item,
-    excludeFromCommission: item.excludeFromCommission === true || permanentExclusions.has(item.feeType)
+    excludeFromCommission: item.excludeFromCommission === true
   }))
   const listedCents = items.reduce((sum, item) => sum + item.amountCents, 0)
   if (actualAmount === listedCents) return items
@@ -89,6 +87,7 @@ export async function resolveRentalCommissionAtBooking(tx: Prisma.TransactionCli
   commissionPlanId?: string
   commissionPlanVersion?: number
   commissionFrozenAt?: Date
+  commissionRefundWindowEndsAt?: Date
 }> {
   if (process.env.COMMISSION_MANAGEMENT_ENABLED !== 'true') return { feeItems }
   const vehicle = await tx.vehicle.findUniqueOrThrow({ where: { id: vehicleId }, select: { sourceType: true, sourceOwnerId: true, cooperationTerms: true } })
@@ -126,8 +125,8 @@ export async function resolveRentalCommissionAtBooking(tx: Prisma.TransactionCli
   const chinaDay = new Date(pickupTime.getTime() + 8 * 60 * 60 * 1000).toISOString().slice(0, 10)
   const effectiveTerms = terms && chinaDay >= terms.startsAt && chinaDay <= terms.endsAt ? terms : null
   return {
-    feeItems: feeItems.map(item => ({ ...item, excludeFromCommission: item.excludeFromCommission === true || permanentExclusions.has(item.feeType) || (item.feeType !== 'rental_fee' && exclusions.has(item.feeType)) })),
-    ...plan ? { commissionPlanId: plan.id, commissionPlanVersion: plan.version, commissionFrozenAt: now } : {},
+    feeItems: feeItems.map(item => ({ ...item, excludeFromCommission: item.excludeFromCommission === true || (item.feeType !== 'rental_fee' && exclusions.has(item.feeType)) })),
+    ...plan ? { commissionPlanId: plan.id, commissionPlanVersion: plan.version, commissionFrozenAt: now, commissionRefundWindowEndsAt: new Date(now.getTime() + plan.refundWindowDays * 86400000) } : {},
     rentalSource: { sourceType, sourceOwnerId: vehicle.sourceOwnerId, terms: effectiveTerms }
   }
 }
@@ -136,6 +135,7 @@ export async function postRentalCommissionAtCompletion(tx: Prisma.TransactionCli
   if (process.env.COMMISSION_MANAGEMENT_ENABLED !== 'true') return
   const order = await tx.order.findUniqueOrThrow({ where: { id: orderId }, include: { hostingCompletionSnapshot: true, rentalAdditionalCharges: { where: { status: 'paid' } } } })
   if (!['completed', 'settled'].includes(order.status) || !order.commissionPlanId) return
+  if (order.commissionRefundWindowEndsAt && order.commissionRefundWindowEndsAt > new Date()) return
   if (await tx.commissionAllocation.findFirst({ where: { orderId }, select: { id: true } })) return
   const plan = await tx.commissionPlan.findUniqueOrThrow({ where: { id: order.commissionPlanId } })
   const attribution = order.attributionSnapshot as {

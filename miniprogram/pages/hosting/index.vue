@@ -250,13 +250,6 @@ const {
 
 const featureItems = [
   {
-    key: 'crowdfunding',
-    title: '众筹托管',
-    subtitle: '按份额共享房车经营收益',
-    badge: '低门槛参与',
-    action: goToCrowdfunding
-  },
-  {
     key: 'new-car',
     title: '购车托管',
     subtitle: '委托平台运营房车并按约定分成',
@@ -446,19 +439,6 @@ function goToStaticParkingHosting() {
     return
   }
   uni.navigateTo({ url: '/pages/hosting-sub/static-parking/index' })
-}
-
-function goToCrowdfunding() {
-  if (!ensureLogin()) {
-    uni.navigateTo({
-      url: '/pages/auth/login?redirect=/pages/hosting-sub/crowdfunding/index'
-    })
-    return
-  }
-
-  uni.navigateTo({
-    url: '/pages/hosting-sub/crowdfunding/index'
-  })
 }
 
 function handleShare() {

@@ -1,20 +1,22 @@
 services:
-  postgres:
-    image: postgres:16-alpine
-    container_name: daodao-postgres
+  mysql:
+    image: mysql:8.4
+    container_name: daodao-mysql
     environment:
-      POSTGRES_DB: ${POSTGRES_DB:-daodao_dev}
-      POSTGRES_USER: ${POSTGRES_USER:-daodao}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-daodao_dev_password}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-daodao_dev}
+      MYSQL_USER: ${MYSQL_USER:-daodao}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-daodao_dev_password}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-daodao_root_password}
+    command: --default-authentication-plugin=mysql_native_password --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      - "${MYSQL_PORT:-13307}:3306"
     volumes:
-      - daodao-postgres-data:/var/lib/postgresql/data
+      - daodao-mysql-data:/var/lib/mysql
     healthcheck:
       test:
         [
           "CMD-SHELL",
-          "pg_isready -U ${POSTGRES_USER:-daodao} -d ${POSTGRES_DB:-daodao_dev}"
+          "mysqladmin ping -h 127.0.0.1 -u root -p\"$$MYSQL_ROOT_PASSWORD\" --silent"
         ]
       interval: 5s
       timeout: 3s
@@ -38,7 +40,7 @@ services:
       COOPERATION_MANAGEMENT_ENABLED: ${COOPERATION_MANAGEMENT_ENABLED:-false}
       COMMISSION_MANAGEMENT_ENABLED: ${COMMISSION_MANAGEMENT_ENABLED:-false}
       PORT: 3001
-      DATABASE_URL: postgresql://${POSTGRES_USER:-daodao}:${POSTGRES_PASSWORD:-daodao_dev_password}@postgres:5432/${POSTGRES_DB:-daodao_dev}?schema=public
+      DATABASE_URL: mysql://${MYSQL_USER:-daodao}:${MYSQL_PASSWORD:-daodao_dev_password}@mysql:3306/${MYSQL_DATABASE:-daodao_dev}
       JWT_SECRET: ${JWT_SECRET:-daodao-dev-jwt-secret}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-}
       WECHAT_MINIPROGRAM_APP_ID: ${WECHAT_MINIPROGRAM_APP_ID:-}
@@ -67,12 +69,12 @@ services:
       - daodao-acceptance-private:/app/storage/private-vehicle-acceptance
       - daodao-cooperation-finance-private:/app/storage/private-cooperation-finance
     depends_on:
-      postgres:
+      mysql:
         condition: service_healthy
 
 volumes:
   daodao-cooperation-finance-private:
   daodao-acceptance-private:
   daodao-contract-private:
-  daodao-postgres-data:
+  daodao-mysql-data:
   daodao-backend-uploads:

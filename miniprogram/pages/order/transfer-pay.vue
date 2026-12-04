@@ -151,12 +151,8 @@ import { logger } from '@/utils/logger'
 import { API_BASE_URL } from '@/config/api'
 import { getTransferProofReviewSummary, type TransferProofReviewSummary } from './payment-review'
 
-type OrderType = 'rental' | 'crowdfunding'
-
 const orderNo = ref('')
 const orderAmount = ref(0)
-const orderType = ref<OrderType>('rental')
-const projectId = ref('')
 const remark = ref('')
 const submitting = ref(false)
 const reviewSummary = ref<TransferProofReviewSummary | null>(null)
@@ -167,9 +163,7 @@ const uploadList = ref<Array<{ url: string; assetId: string; uploading: boolean 
   { url: '', assetId: '', uploading: false }
 ])
 
-const orderTypeText = computed(() => {
-  return orderType.value === 'crowdfunding' ? '众筹托管' : '车辆租赁'
-})
+const orderTypeText = '车辆租赁'
 
 const uploadedCount = computed(() => uploadList.value.filter((item) => item.assetId).length)
 
@@ -305,13 +299,6 @@ const addUploadSlot = () => {
 }
 
 const goBackToOrder = () => {
-  if (orderType.value === 'crowdfunding' && projectId.value) {
-    uni.redirectTo({
-      url: `/pages/hosting-sub/crowdfunding/project-detail?id=${projectId.value}`
-    })
-    return
-  }
-
   uni.redirectTo({
     url: `/pages/order/detail?orderNo=${orderNo.value}`
   })
@@ -387,8 +374,6 @@ onLoad((options = {}) => {
   void getTransferRecipient().then(value => { recipient.value = value }).catch(error => { logger.error('加载转账收款账户失败', error) })
   orderNo.value = options.orderNo || ''
   orderAmount.value = Number(options.amount || 0)
-  orderType.value = options.orderType === 'crowdfunding' ? 'crowdfunding' : 'rental'
-  projectId.value = options.projectId || ''
 
   if (orderNo.value) {
     void loadOrderSummary(orderNo.value)
