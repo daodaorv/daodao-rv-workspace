@@ -52,7 +52,7 @@ npm.cmd test
 
 根级 `npm test` 包含运行脚本门禁、后端、三端单元测试及隔离 HTTP。所有可写自动化通过 MySQL 创建本次 `daodao_test_run_*` 临时库，测试后精确删除并查询确认；禁止指向开发库播种或执行可写测试。HTTP 测试使用独立动态端口，写入前核对 `/ready/identity` 的临时库身份，拒绝当前开发端口 39217、自定义开发端口及旧端口 3001、3201。PC 浏览器、小程序真实契约和移动端探针统一由 `npm.cmd run test:isolated-http` 编排。
 
-Docker Compose 文件和原发布入口继续留档，但原 PostgreSQL Compose 拓扑不适用于当前 MySQL 工作区。当前开发验收不执行 `docker:up`；`quality-gate.yml`、`unified-reception-test.yml` 已使用 MySQL，`deploy-production.yml` 的验证使用临时 MySQL 服务，远程发布仍依赖 PostgreSQL 备份流程，MySQL 制品在配置 SSH 前会被阻断。生产数据库与发布方式转换需单独实施和验收。小程序及移动管理端产物仍由 HBuilderX 生成，真机与第三方验收独立记录。
+Docker Compose 已切换为 MySQL 8.4 拓扑（服务名 `mysql`、容器 `daodao-mysql`、数据卷 `daodao-mysql-data`、宿主端口默认 13307），`docker-compose.yml` 与服务器发布入口不再引用 PostgreSQL。当前开发验收仍以本机 Node/Vite 为主，不依赖 `docker:up`；三个工作流统一使用 MySQL 8.4，`deploy-production.yml` 的验证与服务器备份链路均为 MySQL。生产切换仍须单独完成整库备份恢复演练、真实生产账号验收后才会启用。小程序及移动管理端产物仍由 HBuilderX 生成，真机与第三方验收独立记录。
 
 W0 迁移复查可在配置好本机隔离测试源后执行 `node scripts/verify-w0-migrations.mjs`。该脚本在新建临时库上核对 MySQL 8.4、指定 12 条迁移的校验和与结构标记，第二次部署后比较迁移台账，再精确删除临时库并确认已清理。
 
@@ -269,7 +269,7 @@ Docker Compose已透传上述环境变量；已有容器须按常规构建/重�
 
 ## 当前可运行工程
 
-- `backend`：Fastify + Prisma + PostgreSQL，负责统一后端接口与合同测试
+- `backend`：Fastify + Prisma + MySQL，负责统一后端接口与合同测试
 - `miniprogram`：uni-app 小程序工程，已接真实 API 与合同/冒烟验证
 - `admin-console`：Vue 3 + Vite PC 管理端，已接真实管理端接口
 - `mobile-admin`：uni-app 移动管理端，已接真实履约与托管核验接口
@@ -296,10 +296,11 @@ Get-Content -Raw -Encoding UTF8 docs\development-environment.md
 
 根级 `.env.example` / `.env` 维护跨工程公共变量：
 
-- `POSTGRES_DB`
-- `POSTGRES_USER`
-- `POSTGRES_PASSWORD`
-- `POSTGRES_PORT`
+- `MYSQL_DATABASE`
+- `MYSQL_USER`
+- `MYSQL_PASSWORD`
+- `MYSQL_ROOT_PASSWORD`
+- `MYSQL_PORT`
 - `BACKEND_PORT`
 - `BACKEND_BASE_IMAGE`
 - `BACKEND_BASE_IMAGE_SOURCE`
@@ -467,7 +468,9 @@ npm run test:contract
 npm run test:smoke
 ```
 
-### 并发索引迁移失败恢复
+### 并发索引迁移失败恢复（历史 PostgreSQL 流程，当前 MySQL 不适用）
+
+> 注意：本节是针对 **PostgreSQL 历史迁移** 的事故处置档案，其中的 `pg_get_indexdef`、`CREATE INDEX CONCURRENTLY` 和 `postgresql://` 连接串均只适用于旧 PostgreSQL 库。当前 Prisma provider 为 MySQL，遇到迁移失败时不要套用本节；MySQL 迁移须在临时库重放并按 MySQL 错误诊断。保留本节仅为历史追溯。
 
 本手册只适用于下面两个只含一条 `CREATE INDEX CONCURRENTLY` 的迁移：
 

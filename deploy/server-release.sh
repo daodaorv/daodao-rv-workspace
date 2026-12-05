@@ -104,9 +104,12 @@ trap rollback ERR
 # Pause application writes for a consistent database + media snapshot.
 STOPPED=1
 docker compose stop backend
-docker exec daodaorv-prod-postgres sh -ec 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > "$BACKUP/production.dump"
-test -s "$BACKUP/production.dump"
-docker exec -i daodaorv-prod-postgres pg_restore --list < "$BACKUP/production.dump" > "$BACKUP/production.dump.list"
+# MySQL logical backup with a single-transaction consistent snapshot.
+# Credentials are read from the container's own environment, never rendered on the host command line.
+docker exec daodaorv-prod-mysql sh -c 'mysqldump -u root -p"$MYSQL_ROOT_PASSWORD" --single-transaction --routines --triggers --databases "$MYSQL_DATABASE"' > "$BACKUP/production.sql"
+test -s "$BACKUP/production.sql"
+# Structural sanity check: a valid dump must contain DDL, not just an error payload.
+grep -q 'CREATE TABLE' "$BACKUP/production.sql"
 while IFS= read -r volume; do
  docker run --rm --network none -v "$volume:/source:ro" -v "$BACKUP:/backup" "$BASE" tar -czf "/backup/$volume.tgz" -C /source .
  tar -tzf "$BACKUP/$volume.tgz" >/dev/null

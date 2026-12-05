@@ -13,6 +13,7 @@ type RewardSettlementInput = {
   orderId?: string | null
   orderNo?: string | null
   settledAt?: Date
+  orderAmountCents?: number
 }
 
 function isUniqueLedgerConflict(error: unknown) {
@@ -128,7 +129,9 @@ export async function settleInviteRewardForTrigger(
       data: {
         inviterAccountId: input.inviterAccountId,
         invitedAccountId: input.invitedAccountId,
-        rewardAmount: rule.rewardAmount,
+        rewardAmount: rule.rewardMode === 'order_rate' && input.orderAmountCents != null && rule.orderRateBps != null
+          ? Math.floor(input.orderAmountCents * rule.orderRateBps / 10000)
+          : rule.rewardAmount,
         rewardStatus,
         rewardSource: input.triggerEvent,
         rewardType: rule.rewardType,
@@ -179,6 +182,7 @@ export async function settleFirstOrderInviteReward(
     invitedAccountId: string
     orderId: string
     orderNo: string
+    orderAmountCents?: number
     settledAt?: Date
   }
 ) {
@@ -211,6 +215,8 @@ export async function settleFirstOrderInviteReward(
     return { ledger: null, created: false }
   }
 
+  const order = await tx.order.findUnique({ where: { id: input.orderId }, select: { actualAmount: true, totalAmount: true } })
+
   return settleInviteRewardForTrigger(tx, {
     inviterAccountId: invited.referredById,
     invitedAccountId: input.invitedAccountId,
@@ -218,5 +224,6 @@ export async function settleFirstOrderInviteReward(
     orderId: input.orderId,
     orderNo: input.orderNo,
     settledAt: input.settledAt
+    ,orderAmountCents: order?.actualAmount ?? order?.totalAmount ?? undefined
   })
 }

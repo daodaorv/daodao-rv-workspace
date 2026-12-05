@@ -150,6 +150,7 @@ function buildShareAchievementUpdatePayload(params: UpdateAdminShareAchievementP
 function buildInviteRewardRuleCreatePayload(params: CreateAdminInviteRewardRuleParams) {
   const input = params && typeof params === 'object' ? (params as unknown as Record<string, unknown>) : {}
   const rewardType = normalizeInviteRewardRuleRewardType(input.rewardType)
+  const rewardMode = input.rewardMode === 'order_rate' ? 'order_rate' : 'fixed'
   const couponId = normalizeOptionalStringParam(input.couponId)
 
   if (rewardType === 'coupon' && !couponId) {
@@ -168,6 +169,8 @@ function buildInviteRewardRuleCreatePayload(params: CreateAdminInviteRewardRuleP
     triggerEvent: normalizeInviteRewardRuleTriggerEvent(input.triggerEvent),
     rewardType,
     rewardAmount: normalizeRequiredNonNegativeNumber(input.rewardAmount, 'rewardAmount'),
+    rewardMode,
+    orderRateBps: input.orderRateBps == null ? null : normalizeRequiredNonNegativeNumber(input.orderRateBps, 'orderRateBps'),
     active: typeof input.active === 'boolean' ? input.active : true
   } as CreateAdminInviteRewardRuleParams
 
@@ -202,6 +205,8 @@ function buildInviteRewardRuleUpdatePayload(params: UpdateAdminInviteRewardRuleP
   if (input.triggerEvent !== undefined) payload.triggerEvent = normalizeInviteRewardRuleTriggerEvent(input.triggerEvent)
   if (input.rewardType !== undefined) payload.rewardType = normalizeInviteRewardRuleRewardType(input.rewardType)
   if (input.rewardAmount !== undefined) payload.rewardAmount = normalizeRequiredNonNegativeNumber(input.rewardAmount, 'rewardAmount')
+  if (input.rewardMode !== undefined) payload.rewardMode = input.rewardMode === 'order_rate' ? 'order_rate' : 'fixed'
+  if (input.orderRateBps !== undefined) payload.orderRateBps = input.orderRateBps == null ? null : normalizeRequiredNonNegativeNumber(input.orderRateBps, 'orderRateBps')
   if (input.couponId !== undefined) payload.couponId = couponId ?? null
   if (input.startsAt !== undefined) payload.startsAt = startsAt ?? null
   if (input.endsAt !== undefined) payload.endsAt = endsAt ?? null

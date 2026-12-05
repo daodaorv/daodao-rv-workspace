@@ -18,16 +18,16 @@ it('does not expose private fields or accept invalid amounts', () => {
   expect(readExcludedCommissionFees(null)).toEqual([])
 })
 
-it('keeps insurance and store charges out of both rental snapshots and deducts discounts from the pool', () => {
+it('uses each fee item marker when building rental snapshots', () => {
   for (const [rentId, insuranceId] of [['rental_fee', 'insurance_fee'], ['special_offer_package', 'special_offer_insurance']]) {
     const fees = buildRentalCommissionFees([
       { id: rentId!, feeType: 'rental_fee', name: '租赁费', amountCents: 10000 },
-      { id: insuranceId!, feeType: 'insurance_fee', name: '保险费', amountCents: 2000 },
-      { id: 'store_service_fee', feeType: 'basic_service', name: '门店服务费', amountCents: 1000 }
+      { id: insuranceId!, feeType: 'insurance_fee', name: '保险费', amountCents: 2000, excludeFromCommission: true },
+      { id: 'store_service_fee', feeType: 'basic_service', name: '门店服务费', amountCents: 1000, excludeFromCommission: false }
     ], 11000)
     const result = calculateCommissionAllocations({ feeItems: fees, participants: [{ partyId: 'platform', role: 'platform', basisPoints: 10000 }] })
     expect(result.orderTotalCents).toBe(11000)
-    expect(result.distributableCents).toBe(8000)
-    expect(readExcludedCommissionFees(fees).map(fee => fee.feeType)).toEqual(['insurance_fee', 'basic_service'])
+    expect(result.distributableCents).toBe(9000)
+    expect(readExcludedCommissionFees(fees).map(fee => fee.feeType)).toEqual(['insurance_fee'])
   }
 })

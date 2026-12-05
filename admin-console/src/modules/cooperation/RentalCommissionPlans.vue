@@ -1,8 +1,8 @@
 <template>
   <section>
-    <h2>分润与合作方案</h2>
-    <p>订单完成后入账，退款按比例冲减。先锁定供车方，再分配平台剩余。未发生的贡献归平台。</p>
-    <p>普通用户与 Plus 会员通过下单归因参与推广。本期按所选获客规则结算。</p>
+    <h2>B端分润方案</h2>
+    <p>车辆结算规则读取车辆详情；订单服务方按执行门店分配，平台自动取得最终剩余。</p>
+    <p>收费项是否参与分润仅由费用中心维护，本页面不重复配置。C端订单推广奖励读取“营销与通知 → 分享推广与邀请奖励”。</p>
     <el-alert v-if="error" :title="error" type="error" :closable="false" />
     <el-button type="primary" @click="open()">新建方案</el-button>
     <router-link class="secondary-link" to="/vehicles">去车辆库核对车上的值</router-link>
@@ -18,7 +18,7 @@
       </template></el-table-column>
     </el-table>
     <el-pagination v-model:current-page="page" :page-size="20" :total="total" layout="prev,pager,next,total" @current-change="load" />
-    <el-dialog v-model="visible" title="分润与合作方案" width="720px" :close-on-click-modal="false">
+    <el-dialog v-model="visible" title="B端分润方案" width="720px" :close-on-click-modal="false">
       <el-alert v-if="formError" :title="formError" type="error" :closable="false" />
       <el-form label-position="top" :disabled="saving">
         <el-form-item label="方案名称"><el-input v-model.trim="form.planNo" maxlength="80" /></el-form-item>
@@ -36,19 +36,14 @@
           <p>方案可以批量套到车辆，生效值以车辆当前保存的合作方式为准。</p>
         </template>
         <p v-else>自营车辆没有供车方锁定金额，全部可分润基数进入待分配池。</p>
-        <h3>平台剩余再分</h3>
-        <el-form-item label="获客方式">
-          <el-radio-group v-model="form.acquisition" @change="form.acquisitionPercent = undefined">
-            <el-radio value="">无</el-radio><el-radio value="user">分享用户</el-radio><el-radio value="distributor">渠道</el-radio>
-          </el-radio-group>
-        </el-form-item>
-        <el-form-item v-if="form.acquisition" label="获客比例（%）"><el-input-number v-model="form.acquisitionPercent" :min="0" :max="100" :precision="2" /></el-form-item>
-        <el-checkbox v-model="form.storeEnabled">履约门店参与平台剩余分润</el-checkbox>
-        <p>门店服务费照收，剩余分润从平台剩余计算。两项分列。</p>
-        <template v-if="form.storeEnabled">
-          <el-form-item label="履约门店"><el-select v-model="form.storeId" filterable><el-option v-for="party in byRole('store')" :key="party.id" :label="party.name" :value="party.id" /></el-select></el-form-item>
-          <el-form-item label="履约门店比例（%）"><el-input-number v-model="form.storePercent" :min="0" :max="100" :precision="2" /></el-form-item>
-        </template>
+        <h3>订单服务方分润</h3>
+        <p>Ｃ端订单推广奖励只读取“营销与通知 → 分享推广与邀请奖励”，本方案不重复配置。</p>
+        <p>服务方由订单执行门店自动归因，不在方案中手工选择具体门店。</p>
+        <el-form-item label="直营门店服务比例（%）"><el-input-number v-model="form.directStorePercent" :min="0" :max="100" :precision="2" /></el-form-item>
+        <el-form-item label="加盟门店服务比例（%）"><el-input-number v-model="form.franchiseStorePercent" :min="0" :max="100" :precision="2" /></el-form-item>
+        <el-form-item label="渠道商门店服务比例（%）"><el-input-number v-model="form.channelStorePercent" :min="0" :max="100" :precision="2" /></el-form-item>
+        <el-form-item label="异地还车发车门店比例（%）"><el-input-number v-model="form.departureStorePercent" :min="0" :max="100" :precision="2" /></el-form-item>
+        <el-form-item label="异地还车还车门店比例（%）"><el-input-number v-model="form.returnStorePercent" :min="0" :max="100" :precision="2" /></el-form-item>
         <el-form-item label="经营方">
           <el-select v-model="form.operatorId" filterable clearable placeholder="无">
             <el-option v-for="party in byRole('operator')" :key="party.id" :label="party.name" :value="party.id" />
@@ -102,19 +97,18 @@ const vehicles = ref<AdminVehicleRecord[]>([])
 const emptyForm = () => ({
   planNo: '', sourceType: 'self_operated' as RentalPlanTerms['sourceType'], ownerPercent: undefined as number | undefined,
   cooperationTerms: undefined as VehicleCooperationTerms | null | undefined,
-  acquisition: '' as '' | 'user' | 'distributor', acquisitionPercent: undefined as number | undefined,
-  storeEnabled: false, storeId: '', storePercent: undefined as number | undefined,
+  directStorePercent: undefined as number | undefined, franchiseStorePercent: undefined as number | undefined, channelStorePercent: undefined as number | undefined,
+  departureStorePercent: undefined as number | undefined, returnStorePercent: undefined as number | undefined,
   operatorId: '', operatorPercent: undefined as number | undefined,
 })
 const form = ref(emptyForm())
 const scale = (percent: number | null | undefined) => Math.round((percent ?? 0) * 100)
 const shareRows = computed(() => [
-  { partyId: 'attributed', role: form.value.acquisition, basisPoints: form.value.acquisition ? scale(form.value.acquisitionPercent) : 0 },
-  { partyId: form.value.storeId, role: 'store', basisPoints: form.value.storeEnabled ? scale(form.value.storePercent) : 0 },
   { partyId: form.value.operatorId, role: 'operator', basisPoints: form.value.operatorId ? scale(form.value.operatorPercent) : 0 },
 ].filter(item => item.basisPoints > 0))
 const platformBasisPoints = computed(() => 10000 - shareRows.value.reduce((sum, row) => sum + row.basisPoints, 0))
 const termsFor = (plan: CommissionPlan) => plan.snapshot?.rentalTerms ?? plan.rentalTerms
+const serviceRulesFor = (plan: CommissionPlan) => plan.snapshot?.serviceRules ?? plan.serviceRules
 function describe(terms: RentalPlanTerms | null | undefined) {
   if (!terms) return '待填写'
   if (terms.sourceType === 'hosting') return terms.ownerBasisPoints == null ? '待填写' : '车主锁定 ' + terms.ownerBasisPoints / 100 + '%'
@@ -147,15 +141,17 @@ function open(plan?: CommissionPlan) {
   void loadParties()
   if (!plan) return
   const terms = termsFor(plan)
-  const user = plan.participants.find(item => item.role === 'user' || item.role === 'distributor')
-  const store = plan.participants.find(item => item.role === 'store')
+  const serviceRules = serviceRulesFor(plan)
   const operator = plan.participants.find(item => item.role === 'operator')
   form.value = {
     ...form.value, planNo: plan.planNo, sourceType: terms?.sourceType ?? 'self_operated',
     ownerPercent: terms?.ownerBasisPoints == null ? undefined : terms.ownerBasisPoints / 100,
     cooperationTerms: terms?.cooperationTerms,
-    acquisition: user ? (user.role as 'user' | 'distributor') : '', acquisitionPercent: user ? user.basisPoints / 100 : undefined,
-    storeEnabled: !!store, storeId: store?.partyId ?? '', storePercent: store ? store.basisPoints / 100 : undefined,
+    directStorePercent: serviceRules?.directBps == null ? undefined : serviceRules.directBps / 100,
+    franchiseStorePercent: serviceRules?.franchiseBps == null ? undefined : serviceRules.franchiseBps / 100,
+    channelStorePercent: serviceRules?.channelBps == null ? undefined : serviceRules.channelBps / 100,
+    departureStorePercent: serviceRules?.departureBps == null ? undefined : serviceRules.departureBps / 100,
+    returnStorePercent: serviceRules?.returnBps == null ? undefined : serviceRules.returnBps / 100,
     operatorId: operator?.partyId ?? '', operatorPercent: operator ? operator.basisPoints / 100 : undefined,
   }
 }
@@ -168,11 +164,12 @@ async function approve(plan: CommissionPlan) {
 }
 async function save() {
   const input = form.value
+  const returnSplitTotal = (input.departureStorePercent ?? 0) + (input.returnStorePercent ?? 0)
   if (!input.planNo || platformBasisPoints.value < 0 || shareRows.value.some(row => !row.partyId) ||
     (input.sourceType === 'hosting' && input.ownerPercent == null) ||
     (input.sourceType === 'partner' && (!input.cooperationTerms || !termsValid.value)) ||
-    (input.acquisition && input.acquisitionPercent == null) || (input.storeEnabled && (!input.storeId || input.storePercent == null)) ||
-    (input.operatorId && input.operatorPercent == null)) {
+    (input.operatorId && input.operatorPercent == null) ||
+    ((input.departureStorePercent != null || input.returnStorePercent != null) && returnSplitTotal !== 100)) {
     formError.value = '请完整填写方案，核对参与主体、合作方式及比例合计'
     return
   }
@@ -184,8 +181,14 @@ async function save() {
   try {
     await createCommissionPlan({
       planNo: input.planNo, businessType: 'vehicle_rental', basisType: 'fee_items',
-      settlementTrigger: 'order_completed', settlementCycle: 'monthly', refundAdjustmentRule: 'proportional',
-      rentalTerms, participants: [...shareRows.value, { partyId: 'platform', role: 'platform', basisPoints: platformBasisPoints.value }],
+      settlementTrigger: 'order_completed_refund_window', settlementCycle: 'monthly', refundAdjustmentRule: 'proportional', refundWindowDays: 0,
+      rentalTerms,
+      serviceRules: {
+        directBps: scale(input.directStorePercent), franchiseBps: scale(input.franchiseStorePercent), channelBps: scale(input.channelStorePercent),
+        departureBps: input.departureStorePercent == null ? undefined : scale(input.departureStorePercent),
+        returnBps: input.returnStorePercent == null ? undefined : scale(input.returnStorePercent),
+      },
+      participants: [...shareRows.value, { partyId: 'platform', role: 'platform', basisPoints: platformBasisPoints.value }],
     })
     visible.value = false
     ElMessage.success('方案已保存，请批准后使用')

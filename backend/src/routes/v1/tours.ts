@@ -624,7 +624,7 @@ export async function registerTourRoutes(app: FastifyInstance) {
             }
           })
 
-          await settleFirstOrderInviteReward(tx, { invitedAccountId: result.booking.accountId, orderId: result.booking.id, orderNo: result.booking.orderNo, settledAt: createdPayment.paidAt! })
+          await settleFirstOrderInviteReward(tx, { invitedAccountId: result.booking.accountId, orderId: result.booking.id, orderNo: result.booking.orderNo, orderAmountCents: createdPayment.amount, settledAt: createdPayment.paidAt! })
           return createdPayment
         })
 

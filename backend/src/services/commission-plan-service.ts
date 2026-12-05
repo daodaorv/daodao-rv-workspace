@@ -50,6 +50,7 @@ export async function resolveActiveCommissionPlan(tx: Prisma.TransactionClient |
   return {
     planId: plan.id,
     planVersion: plan.version,
+    refundWindowDays: plan.refundWindowDays,
     feeSnapshot: feeItems.map(item => ({ ...item, excludeFromCommission: item.excludeFromCommission === true || excluded.has(item.feeType) })) as unknown as Prisma.InputJsonValue
   }
 }

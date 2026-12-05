@@ -59,6 +59,9 @@ describe('分润和合作服务导航', () => {
     expect(router.resolve(planPath).meta.actionCode).toBe('commission.manage')
     expect(router.resolve(ordersPath + '/test-service').meta.actionCode).toBe('cooperation.partners.manage')
     expect(router.resolve(ordersPath + '/test-service').params.id).toBe('test-service')
+    for (const path of [...menu, ...router.getRoutes().map(route => route.path)]) {
+      expect(path).not.toMatch(/supplier|crowdfunding/i)
+    }
     const apply = router.resolve(applyPath)
     expect(apply.name).toBe('partner-service-applications')
     expect(apply.matched).toHaveLength(1)

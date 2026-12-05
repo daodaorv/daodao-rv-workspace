@@ -5,6 +5,7 @@ import {
   type CommissionFeeItem
 } from '../src/services/commission-calculation.js'
 import { isCommissionPlanApplicable } from '../src/services/commission-plan-service.js'
+import { calculateRentalServiceAllocations } from '../src/services/rental-commission.js'
 
 const fees: CommissionFeeItem[] = [
   { id: 'rent', feeType: 'rent', name: '租金', amountCents: 10000 },
@@ -69,5 +70,18 @@ describe('commission calculation', () => {
     })
     expect(result.allocations.reduce((sum, item) => sum + item.amountCents, 0)).toBe(101)
     expect(result.allocations.find(item => item.partyId === 'a')?.amountCents).toBe(34)
+  })
+
+  it('splits service-party share by configurable cross-store return ratios', () => {
+    const result = calculateRentalServiceAllocations({
+      distributableCents: 100000,
+      serviceRules: { franchiseBps: 1500, departureBps: 7000, returnBps: 3000 },
+      serviceParty: { partyId: 'pickup', role: 'franchise_store' },
+      returnServiceParty: { partyId: 'return', role: 'franchise_store' }
+    })
+    expect(result).toEqual([
+      { partyId: 'pickup', role: 'store', amountCents: 10500, basisPoints: 1050 },
+      { partyId: 'return', role: 'store', amountCents: 4500, basisPoints: 450 }
+    ])
   })
 })

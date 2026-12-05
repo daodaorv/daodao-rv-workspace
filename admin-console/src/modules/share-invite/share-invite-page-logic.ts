@@ -473,6 +473,8 @@ export function buildAdminInviteRewardRuleCreatePlan(options: {
   triggerEvent: unknown
   rewardType: unknown
   rewardAmount: unknown
+  rewardMode?: unknown
+  orderRateBps?: unknown
   couponId?: unknown
   startsAt?: unknown
   endsAt?: unknown
@@ -511,6 +513,9 @@ export function buildAdminInviteRewardRuleCreatePlan(options: {
   if (!Number.isFinite(rewardAmount) || rewardAmount < 0) {
     return { status: 'invalid', message: 'reward amount must be non-negative' } as const
   }
+  const rewardMode = options.rewardMode === 'order_rate' ? 'order_rate' : 'fixed'
+  const orderRateBps = options.orderRateBps == null || options.orderRateBps === '' ? null : Number(options.orderRateBps)
+  if (rewardMode === 'order_rate' && (triggerEvent !== 'first_order_completed' || orderRateBps == null || !Number.isInteger(orderRateBps) || orderRateBps < 0 || orderRateBps > 10000)) return { status: 'invalid', message: '订单比例奖励需配置首单事件和有效比例' } as const
 
   const couponId = normalizeString(options.couponId)
   if (rewardType === 'coupon' && !couponId) {
@@ -543,6 +548,8 @@ export function buildAdminInviteRewardRuleCreatePlan(options: {
     triggerEvent: triggerEvent as AdminInviteRewardRuleTriggerEvent,
     rewardType: rewardType as AdminInviteRewardRuleRewardType,
     rewardAmount,
+    rewardMode,
+    orderRateBps,
     active: normalizeBoolean(options.active, true)
   } as CreateAdminInviteRewardRuleParams
 
@@ -568,6 +575,8 @@ export function buildAdminInviteRewardRuleUpdatePlan(options: {
   triggerEvent?: unknown
   rewardType?: unknown
   rewardAmount?: unknown
+  rewardMode?: unknown
+  orderRateBps?: unknown
   couponId?: unknown
   startsAt?: unknown
   endsAt?: unknown
@@ -616,6 +625,12 @@ export function buildAdminInviteRewardRuleUpdatePlan(options: {
       return { status: 'invalid', message: 'reward amount must be non-negative' } as const
     }
     payload.rewardAmount = rewardAmount
+  }
+  if (options.rewardMode !== undefined || options.orderRateBps !== undefined) {
+    const rewardMode = options.rewardMode === 'order_rate' ? 'order_rate' : 'fixed'
+    const orderRateBps = options.orderRateBps == null || options.orderRateBps === '' ? null : Number(options.orderRateBps)
+    if (rewardMode === 'order_rate' && (orderRateBps == null || !Number.isInteger(orderRateBps) || orderRateBps < 0 || orderRateBps > 10000)) return { status: 'invalid', message: '请输入有效订单奖励比例' } as const
+    payload.rewardMode = rewardMode; payload.orderRateBps = orderRateBps
   }
   if (options.couponId !== undefined) payload.couponId = couponId || null
   if (options.startsAt !== undefined) payload.startsAt = startsAt || null

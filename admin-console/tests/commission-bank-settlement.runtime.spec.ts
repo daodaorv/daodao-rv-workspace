@@ -102,18 +102,17 @@ it('复核确认等待中和请求中均禁止重复复核', async () => {
   expect(ElMessageBox.confirm).toHaveBeenCalledTimes(1)
   confirm(); await pending; expect(writes()).toHaveLength(1); expect(state.reviewBusy).toBe(false)
 })
-it('用户钱包批次保留原结算能力，不要求银行凭证或标成银行付款', async () => {
+it('合作方批次统一走银行结算，不提供钱包入账能力', async () => {
   const read = api.request.getMockImplementation()!
   api.request.mockImplementation((path: string, init?: RequestInit) => path.includes('/allocations?partyId=') ? Promise.resolve({ items: [allocation('p1', 'wallet')], total: 1 }) : read(path, init))
   await mountPage('batches'); await state.openDetail(batch())
   state.paymentReference = 'WALLET-001'
   await flush()
   const drawer = document.body.querySelector('.el-drawer')!
-  expect(drawer.textContent).toContain('结算入钱包')
-  expect(drawer.textContent).not.toContain('至少1张')
+  expect(drawer.textContent).toContain('登记银行付款')
+  expect(drawer.textContent).toContain('至少1张')
   await state.paySelected()
-  expect(writes()).toHaveLength(1)
-  expect(JSON.parse(writes()[0][1].body)).toEqual({ paymentReference: 'WALLET-001', paymentProofAssetIds: [] })
+  expect(writes()).toHaveLength(0)
 })
 it('无法确认结算方式时不允许登记付款', async () => {
   const read = api.request.getMockImplementation()!

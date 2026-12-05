@@ -1,7 +1,7 @@
 <template>
   <section>
     <h2>费用是否进池</h2>
-    <p>可分润基数等于订单收费合计减去标记为不进池的费用。取还服务费和停车费单列到结算总表。</p>
+    <p>可分润基数等于订单收费合计减去标记为不进池的费用。</p>
     <el-alert v-if="error" :title="error" type="error" :closable="false" />
     <el-table v-loading="loading" :data="rows">
       <el-table-column prop="name" label="费用科目" min-width="140" />
@@ -25,7 +25,6 @@ const rows = ref<Array<CommissionFeeCatalogItem & { excluded: boolean; saved: bo
 const loading = ref(false)
 const saving = ref(false)
 const error = ref('')
-const fixedFees = new Set(['rental_fee', 'insurance_fee', 'basic_service', 'store_service_fee', 'cross_store_return_fee', 'handover_fee', 'parking_fee'])
 
 async function load() {
   loading.value = true
@@ -33,8 +32,8 @@ async function load() {
     const [catalog, rules] = await Promise.all([listCommissionFeeCatalog('vehicle'), listCommissionFeeRules('vehicle', 'rental')])
     rows.value = catalog.map(fee => {
       const matchedRule = rules.find(rule => rule.feeType === fee.feeType)
-      const locked = fee.locked || fixedFees.has(fee.feeType)
-      const excluded = locked ? (fee.excludeFromCommission ?? fee.feeType !== 'rental_fee') : (matchedRule?.excludeFromCommission ?? fee.excludeFromCommission ?? false)
+      const locked = fee.locked === true
+      const excluded = matchedRule?.excludeFromCommission ?? fee.excludeFromCommission ?? false
       return { ...fee, locked, excluded, saved: excluded, version: matchedRule?.version }
     })
   } catch (cause) { error.value = cause instanceof Error ? cause.message : '费用标记加载失败' }

@@ -92,6 +92,6 @@ export async function progressRentalPayment(tx: Prisma.TransactionClient, orderI
     pickupTaskCreated = task.created
   }
   if (order.status !== saved.status) await tx.orderStatusLog.create({ data: { orderId, status: saved.status, message: saved.status === 'ready' ? '付款与库存确认完成，已锁定车辆并生成取车交付记录' : '付款已到账，待平台确认库存' } })
-  await settleFirstOrderInviteReward(tx, { invitedAccountId: order.accountId, orderId, orderNo: order.orderNo, settledAt: payments.find(payment => payment.paidAt)?.paidAt ?? new Date() })
+  await settleFirstOrderInviteReward(tx, { invitedAccountId: order.accountId, orderId, orderNo: order.orderNo, orderAmountCents: order.actualAmount, settledAt: payments.find(payment => payment.paidAt)?.paidAt ?? new Date() })
   return { order: saved, ...decision, pickupTask, pickupTaskCreated }
 }

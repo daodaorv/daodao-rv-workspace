@@ -6,6 +6,7 @@ import { calculateHostingOwnerShare } from './hosting-commission-basis.js'
 import { specialOfferOrderSnapshot } from './special-offer-settlement.js'
 import { calculateCommissionAllocations, calculateExcludedFeeSummary, type CommissionFeeItem, type CommissionParticipant } from './commission-calculation.js'
 import { applyCommissionRefundAdjustment, settleOrderCommission } from './commission-settlement-service.js'
+import { calculateVehicleCostAmountCents } from './vehicle-cost-service.js'
 
 const basisPoints = z.number().int().min(0).max(10000)
 export const rentalTermsSchema = z.object({
@@ -18,12 +19,10 @@ export function readRentalPlanTerms(snapshot: unknown) {
   return rentalTermsSchema.safeParse((snapshot as { rentalTerms?: unknown } | null)?.rentalTerms).data
 }
 
-const permanentExclusions = new Set(['insurance_fee', 'basic_service', 'store_service_fee', 'cross_store_return_fee', 'parking_fee', 'handover_fee'])
-
 export function buildRentalCommissionFees(snapshot: unknown, actualAmount: number) {
   const items = (Array.isArray(snapshot) ? snapshot as CommissionFeeItem[] : []).map(item => ({
     ...item,
-    excludeFromCommission: item.excludeFromCommission === true || permanentExclusions.has(item.feeType)
+    excludeFromCommission: item.excludeFromCommission === true
   }))
   const listedCents = items.reduce((sum, item) => sum + item.amountCents, 0)
   if (actualAmount === listedCents) return items
@@ -77,6 +76,27 @@ export function calculateRentalCommission(input: {
   return { ...summary, sourceCents, platformRemainderCents, allocations: positiveAllocations }
 }
 
+/** Calculates service-party amounts from the order's executable service structure. */
+export function calculateRentalServiceAllocations(input: {
+  distributableCents: number
+  serviceRules?: { directBps?: number; franchiseBps?: number; channelBps?: number; departureBps?: number; returnBps?: number }
+  serviceParty?: { partyId: string; role: 'direct_store' | 'franchise_store' | 'channel_store' } | null
+  returnServiceParty?: { partyId: string; role: 'direct_store' | 'franchise_store' | 'channel_store' } | null
+}) {
+  const rules = input.serviceRules ?? {}
+  const rate = input.serviceParty?.role === 'direct_store' ? rules.directBps : input.serviceParty?.role === 'franchise_store' ? rules.franchiseBps : rules.channelBps
+  const totalBps = Math.max(0, Math.min(10000, rate ?? 0))
+  if (!input.serviceParty || totalBps === 0) return []
+  if (!input.returnServiceParty || input.returnServiceParty.partyId === input.serviceParty.partyId) return [{ partyId: input.serviceParty.partyId, role: 'store', amountCents: Math.floor(input.distributableCents * totalBps / 10000), basisPoints: totalBps }]
+  const departureBps = Math.max(0, Math.min(10000, rules.departureBps ?? 0))
+  const returnBps = Math.max(0, Math.min(10000, rules.returnBps ?? 0))
+  if (departureBps + returnBps !== 10000) throw new Error('异地还车服务方比例必须合计100%')
+  return [
+    { partyId: input.serviceParty.partyId, role: 'store', amountCents: Math.floor(input.distributableCents * totalBps * departureBps / 100000000), basisPoints: Math.floor(totalBps * departureBps / 10000) },
+    { partyId: input.returnServiceParty.partyId, role: 'store', amountCents: Math.floor(input.distributableCents * totalBps * returnBps / 100000000), basisPoints: Math.floor(totalBps * returnBps / 10000) }
+  ].filter(item => item.amountCents > 0)
+}
+
 type RentalSourceSnapshot = {
   sourceType: string
   sourceOwnerId: string | null
@@ -89,6 +109,7 @@ export async function resolveRentalCommissionAtBooking(tx: Prisma.TransactionCli
   commissionPlanId?: string
   commissionPlanVersion?: number
   commissionFrozenAt?: Date
+  commissionRefundWindowEndsAt?: Date
 }> {
   if (process.env.COMMISSION_MANAGEMENT_ENABLED !== 'true') return { feeItems }
   const vehicle = await tx.vehicle.findUniqueOrThrow({ where: { id: vehicleId }, select: { sourceType: true, sourceOwnerId: true, cooperationTerms: true } })
@@ -126,8 +147,8 @@ export async function resolveRentalCommissionAtBooking(tx: Prisma.TransactionCli
   const chinaDay = new Date(pickupTime.getTime() + 8 * 60 * 60 * 1000).toISOString().slice(0, 10)
   const effectiveTerms = terms && chinaDay >= terms.startsAt && chinaDay <= terms.endsAt ? terms : null
   return {
-    feeItems: feeItems.map(item => ({ ...item, excludeFromCommission: item.excludeFromCommission === true || permanentExclusions.has(item.feeType) || (item.feeType !== 'rental_fee' && exclusions.has(item.feeType)) })),
-    ...plan ? { commissionPlanId: plan.id, commissionPlanVersion: plan.version, commissionFrozenAt: now } : {},
+    feeItems: feeItems.map(item => ({ ...item, excludeFromCommission: item.excludeFromCommission === true || (item.feeType !== 'rental_fee' && exclusions.has(item.feeType)) })),
+    ...plan ? { commissionPlanId: plan.id, commissionPlanVersion: plan.version, commissionFrozenAt: now, commissionRefundWindowEndsAt: new Date(now.getTime() + plan.refundWindowDays * 86400000) } : {},
     rentalSource: { sourceType, sourceOwnerId: vehicle.sourceOwnerId, terms: effectiveTerms }
   }
 }
@@ -136,6 +157,7 @@ export async function postRentalCommissionAtCompletion(tx: Prisma.TransactionCli
   if (process.env.COMMISSION_MANAGEMENT_ENABLED !== 'true') return
   const order = await tx.order.findUniqueOrThrow({ where: { id: orderId }, include: { hostingCompletionSnapshot: true, rentalAdditionalCharges: { where: { status: 'paid' } } } })
   if (!['completed', 'settled'].includes(order.status) || !order.commissionPlanId) return
+  if (order.commissionRefundWindowEndsAt && order.commissionRefundWindowEndsAt > new Date()) return
   if (await tx.commissionAllocation.findFirst({ where: { orderId }, select: { id: true } })) return
   const plan = await tx.commissionPlan.findUniqueOrThrow({ where: { id: order.commissionPlanId } })
   const attribution = order.attributionSnapshot as {
@@ -159,7 +181,10 @@ export async function postRentalCommissionAtCompletion(tx: Prisma.TransactionCli
     if (!terms || !rentalSource.sourceOwnerId) return
     const returnedAt = specialOfferOrderSnapshot(order.pricingSnapshot).specialOfferReturnSettlement?.actualReturnedAt
     const days = Math.max(1, Math.ceil(((returnedAt ? new Date(returnedAt) : order.returnTime).getTime() - order.pickupTime.getTime()) / 86400000))
-    source = terms.mode === 'points'
+    const vehicleCost = await tx.vehicleCostRecord.findFirst({ where: { vehicleId: order.vehicleId, costType: 'rental_daily', effectiveFrom: { lte: new Date() }, OR: [{ effectiveTo: null }, { effectiveTo: { gt: new Date() } }] }, orderBy: [{ priority: 'desc' }, { effectiveFrom: 'desc' }] })
+    source = vehicleCost
+      ? { partyId: rentalSource.sourceOwnerId, role: 'vehicle_source', fixedCents: calculateVehicleCostAmountCents(vehicleCost, calculateExcludedFeeSummary(buildRentalCommissionFees((Array.isArray(order.commissionFeeSnapshot) ? order.commissionFeeSnapshot as unknown as CommissionFeeItem[] : []), order.actualAmount)).distributableCents) }
+      : terms.mode === 'points'
       ? { partyId: rentalSource.sourceOwnerId, role: 'vehicle_source', basisPoints: 10000 - terms.platformBasisPoints }
       : { partyId: rentalSource.sourceOwnerId, role: 'vehicle_source_floor', fixedCents: terms.dailyCents * days }
   }
@@ -194,9 +219,18 @@ export async function postRentalCommissionAtCompletion(tx: Prisma.TransactionCli
     select: { id: true }
   }) : []
   const storeIds = new Set(stores.map(store => store.id))
+  const serviceRules = (plan.snapshot as { serviceRules?: { directBps?: number; franchiseBps?: number; channelBps?: number; departureBps?: number; returnBps?: number } } | null)?.serviceRules
+  const servicePartners = storeParties.length ? await tx.cooperationPartner.findMany({ where: { id: { in: storeParties }, status: 'active' }, select: { id: true, roles: { where: { status: 'active' }, select: { role: true } }, stores: { where: { storeId: { in: [order.pickupStoreId, order.returnStoreId] } }, select: { storeId: true } }, ownedStores: { where: { id: { in: [order.pickupStoreId, order.returnStoreId] } }, select: { id: true } } } }) : []
+  const resolveServiceParty = (storeId: string) => {
+    const partner = servicePartners.find(item => item.stores.some(row => row.storeId === storeId) || item.ownedStores.some(row => row.id === storeId))
+    if (!partner) return { partyId: storeId, role: 'direct_store' as const }
+    const role = partner.roles.some(item => item.role === 'store') ? 'franchise_store' : partner.roles.some(item => item.role === 'distributor') ? 'channel_store' : 'direct_store'
+    return { partyId: partner.id, role: role as 'direct_store' | 'franchise_store' | 'channel_store' }
+  }
+  const serviceAllocations = calculateRentalServiceAllocations({ distributableCents: calculateExcludedFeeSummary(buildRentalCommissionFees([...fees, ...additionalFees], chargedCents)).distributableCents, serviceRules, serviceParty: resolveServiceParty(order.pickupStoreId), returnServiceParty: order.returnStoreId !== order.pickupStoreId ? resolveServiceParty(order.returnStoreId) : null })
   const result = calculateRentalCommission({
     feeItems: buildRentalCommissionFees([...fees, ...additionalFees], chargedCents),
-    participants: participants.map(item => item.role === 'store' && !storeIds.has(item.partyId) ? { ...item, partyId: 'platform', role: 'platform' } : item),
+    participants: [...participants.filter(item => item.role !== 'store'), ...serviceAllocations.map(item => ({ partyId: item.partyId, role: item.role, basisPoints: item.basisPoints })) , ...participants.filter(item => item.role === 'store' && !storeIds.has(item.partyId)).map(item => ({ ...item, partyId: 'platform', role: 'platform' }))],
     source,
     sharerAccountId: attribution?.sharerAccountId,
     channelPartnerId: attribution?.partners?.find(item => item.relationRole === 'distributor' && item.config?.channelId)?.partnerId
