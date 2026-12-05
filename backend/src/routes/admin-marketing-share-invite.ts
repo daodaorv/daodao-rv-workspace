@@ -54,6 +54,8 @@ const createInviteRewardRuleSchema = z
     name: z.string().trim().min(1).max(80),
     triggerEvent: z.preprocess(normalizeOptionalQueryString, z.enum(inviteRewardTriggerEvents)),
     rewardType: z.preprocess(normalizeOptionalQueryString, z.enum(inviteRewardTypes)),
+    rewardMode: z.enum(['fixed', 'order_rate']).default('fixed'),
+    orderRateBps: z.coerce.number().int().min(0).max(10000).optional(),
     rewardAmount: z.coerce.number().min(0),
     couponId: z.string().trim().optional(),
     startsAt: z.preprocess(normalizeOptionalQueryString, z.coerce.date().optional()),
@@ -68,13 +70,15 @@ const createInviteRewardRuleSchema = z
   .refine((data) => data.rewardType !== 'coupon' || Boolean(data.couponId), {
     path: ['couponId'],
     message: 'couponId is required for coupon rewards'
-  })
+  }).refine((data) => data.rewardMode !== 'order_rate' || (data.triggerEvent === 'first_order_completed' && data.orderRateBps != null), { path: ['orderRateBps'], message: '订单比例奖励必须配置订单比例' })
 
 const updateInviteRewardRuleSchema = z
   .object({
     name: z.string().trim().min(1).max(80).optional(),
     triggerEvent: z.preprocess(normalizeOptionalQueryString, z.enum(inviteRewardTriggerEvents).optional()),
     rewardType: z.preprocess(normalizeOptionalQueryString, z.enum(inviteRewardTypes).optional()),
+    rewardMode: z.enum(['fixed', 'order_rate']).optional(),
+    orderRateBps: z.coerce.number().int().min(0).max(10000).nullable().optional(),
     rewardAmount: z.coerce.number().min(0).optional(),
     couponId: z.string().trim().nullable().optional(),
     startsAt: z.preprocess(normalizeOptionalQueryString, z.coerce.date().nullable().optional()),
@@ -256,6 +260,8 @@ function toInviteRewardRulePayload(rule: {
   name: string
   triggerEvent: string
   rewardType: string
+  rewardMode?: string | null
+  orderRateBps?: number | null
   rewardAmount: number
   couponId?: string | null
   startsAt?: Date | null
@@ -273,6 +279,8 @@ function toInviteRewardRulePayload(rule: {
     name: rule.name,
     triggerEvent: rule.triggerEvent,
     rewardType: rule.rewardType,
+    rewardMode: rule.rewardMode ?? 'fixed',
+    orderRateBps: rule.orderRateBps ?? null,
     rewardAmount: centsToYuan(rule.rewardAmount),
     couponId: rule.couponId ?? '',
     startsAt: toIsoString(rule.startsAt ?? null),
@@ -373,6 +381,8 @@ function buildInviteRewardRuleCreateData(body: z.infer<typeof createInviteReward
     name: body.name,
     triggerEvent: body.triggerEvent,
     rewardType: body.rewardType,
+    rewardMode: body.rewardMode,
+    orderRateBps: body.orderRateBps ?? null,
     rewardAmount: Math.round(body.rewardAmount * 100),
     ...(body.couponId ? { coupon: { connect: { id: body.couponId } } } : {}),
     startsAt: body.startsAt ?? null,
@@ -391,6 +401,8 @@ function buildInviteRewardRuleUpdateData(body: z.infer<typeof updateInviteReward
   if (typeof body.name === 'string') data.name = body.name
   if (typeof body.triggerEvent === 'string') data.triggerEvent = body.triggerEvent
   if (typeof body.rewardType === 'string') data.rewardType = body.rewardType
+  if (typeof body.rewardMode === 'string') data.rewardMode = body.rewardMode
+  if (body.orderRateBps !== undefined) data.orderRateBps = body.orderRateBps
   if (typeof body.rewardAmount === 'number') data.rewardAmount = Math.round(body.rewardAmount * 100)
   if (body.couponId !== undefined) {
     data.coupon = body.couponId ? { connect: { id: body.couponId } } : { disconnect: true }

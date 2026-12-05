@@ -1,12 +1,12 @@
 <template>
   <section v-if="auth.permissionSet.has('finance.view')">
     <h4>车辆成本</h4>
-    <p>租赁按日均成本记录，寄售按车主结算基准记录。未录入不等于零成本。</p>
+    <p>车辆结算规则仅供平台内部经营与结算使用；可按固定金额或订单可分配金额比例配置。</p>
     <el-button @click="edit()">录入成本</el-button>
     <el-alert v-if="error" :title="error" type="error" :closable="false" />
     <el-table v-loading="loading" :data="records" empty-text="暂无成本记录，请补录">
       <el-table-column label="成本类别"><template #default="{ row }">{{ labels[row.costType] }}</template></el-table-column>
-      <el-table-column label="金额（元）"><template #default="{ row }">{{ (row.amountCents / 100).toFixed(2) }}</template></el-table-column>
+      <el-table-column label="结算方式"><template #default="{ row }">{{ row.pricingMode === 'percentage' ? `按比例 ${((row.rateBps || 0) / 100).toFixed(2)}%` : `固定 ${(row.amountCents / 100).toFixed(2)} 元` }}</template></el-table-column>
       <el-table-column label="生效时间"><template #default="{ row }">{{ formatTime(row.effectiveFrom) }}</template></el-table-column>
       <el-table-column label="截止时间"><template #default="{ row }">{{ row.effectiveTo ? formatTime(row.effectiveTo) : '持续有效' }}</template></el-table-column>
       <el-table-column prop="source" label="成本依据" /><el-table-column prop="remark" label="说明" />
@@ -15,7 +15,9 @@
     <el-dialog v-model="visible" title="车辆成本录入" width="520px" append-to-body>
       <el-form label-position="top">
         <el-form-item label="成本类别"><el-select v-model="draft.costType" :disabled="Boolean(previousId)"><el-option v-for="(label, code) in labels" :key="code" :label="label" :value="code" /></el-select></el-form-item>
-        <el-form-item label="金额（元）"><el-input-number v-model="draft.amount" :min="0" :precision="2" :max="21474836.47" /></el-form-item>
+        <el-form-item label="结算方式"><el-radio-group v-model="draft.pricingMode"><el-radio value="fixed">固定金额</el-radio><el-radio value="percentage">按可分配金额比例</el-radio></el-radio-group></el-form-item>
+        <el-form-item v-if="draft.pricingMode === 'fixed'" label="固定金额（元）"><el-input-number v-model="draft.amount" :min="0" :precision="2" :max="21474836.47" /></el-form-item>
+        <el-form-item v-else label="结算比例（%）"><el-input-number v-model="draft.ratePercent" :min="0" :max="100" :precision="2" /></el-form-item>
         <el-form-item label="生效时间"><el-date-picker v-model="draft.effectiveFrom" type="datetime" /></el-form-item>
         <el-form-item label="成本依据"><el-input v-model="draft.source" maxlength="200" /></el-form-item>
         <el-form-item label="调整说明"><el-input v-model="draft.remark" type="textarea" maxlength="1000" /></el-form-item>
@@ -32,9 +34,9 @@ import { useAuthStore } from '@/stores/auth'
 const props = defineProps<{ vehicleId: string }>()
 const auth = useAuthStore()
 const labels: Record<string, string> = { new_vehicle_sale: '新车销售成本', used_vehicle_sale: '二手车销售成本', consignment_settlement: '寄售车主结算基准', rental_daily: '租赁日均成本' }
-interface Cost { id: string; costType: string; amountCents: number; effectiveFrom: string; effectiveTo: string | null; source: string; remark: string }
+interface Cost { id: string; costType: string; pricingMode?: 'fixed' | 'percentage'; amountCents: number; rateBps?: number | null; effectiveFrom: string; effectiveTo: string | null; source: string; remark: string }
 const records = ref<Cost[]>([]), loading = ref(false), saving = ref(false), visible = ref(false), error = ref(''), formError = ref(''), previousId = ref('')
-const draft = ref({ costType: 'rental_daily', amount: undefined as number | undefined, effectiveFrom: new Date(), source: '', remark: '' })
+const draft = ref({ costType: 'rental_daily', pricingMode: 'fixed' as 'fixed' | 'percentage', amount: undefined as number | undefined, ratePercent: undefined as number | undefined, effectiveFrom: new Date(), source: '', remark: '' })
 const base = () => `/admin/v1/vehicles/${encodeURIComponent(props.vehicleId)}/costs`
 const formatTime = (value: string) => new Date(value).toLocaleString('zh-CN')
 async function load() {
@@ -45,14 +47,14 @@ async function load() {
 }
 function edit(row?: Cost) {
   previousId.value = row?.id ?? ''; formError.value = ''
-  draft.value = { costType: row?.costType ?? 'rental_daily', amount: row ? row.amountCents / 100 : undefined, effectiveFrom: new Date(), source: '', remark: '' }; visible.value = true
+  draft.value = { costType: row?.costType ?? 'rental_daily', pricingMode: row?.pricingMode ?? 'fixed', amount: row ? row.amountCents / 100 : undefined, ratePercent: row?.rateBps == null ? undefined : row.rateBps / 100, effectiveFrom: new Date(), source: row?.source ?? '', remark: '', }; visible.value = true
 }
 async function save() {
   const value = draft.value
-  if (value.amount === undefined || !Number.isFinite(value.amount) || !value.effectiveFrom || !value.source.trim() || !value.remark.trim()) { formError.value = '请完整填写成本、时间、依据和说明'; return }
+  if ((value.pricingMode === 'fixed' && (value.amount === undefined || !Number.isFinite(value.amount))) || (value.pricingMode === 'percentage' && (value.ratePercent === undefined || !Number.isFinite(value.ratePercent))) || !value.effectiveFrom || !value.source.trim() || !value.remark.trim()) { formError.value = '请完整填写结算方式、金额/比例、时间、依据和说明'; return }
   saving.value = true; formError.value = ''
   try {
-    await request(`${base()}${previousId.value ? `/${encodeURIComponent(previousId.value)}/revisions` : ''}`, { method: 'POST', body: JSON.stringify({ costType: value.costType, amountCents: Math.round(value.amount * 100), effectiveFrom: new Date(value.effectiveFrom).toISOString(), effectiveTo: null, source: value.source, remark: value.remark }) })
+    await request(`${base()}${previousId.value ? `/${encodeURIComponent(previousId.value)}/revisions` : ''}`, { method: 'POST', body: JSON.stringify({ costType: value.costType, pricingMode: value.pricingMode, amountCents: value.pricingMode === 'fixed' ? Math.round((value.amount || 0) * 100) : 0, rateBps: value.pricingMode === 'percentage' ? Math.round((value.ratePercent || 0) * 100) : null, priority: 0, effectiveFrom: new Date(value.effectiveFrom).toISOString(), effectiveTo: null, source: value.source, remark: value.remark }) })
     visible.value = false; await load()
   } catch(e) { formError.value = e instanceof Error ? e.message : '成本保存失败' } finally { saving.value = false }
 }

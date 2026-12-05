@@ -54,8 +54,7 @@ export const menuGroups: AppShellMenuGroup[] = [
     { to: '/vehicle-calendar', label: '车辆使用日历', helper: '订单占用、调拨、整备和利用率', actionCode: 'vehicles.manage' },
   ] },
   ...(rentalCommissionEnabled ? [{ key: 'rental-settlements', label: '分润与结算', helper: '租赁订单和合作服务对账', items: [
-    { to: '/finance/rental-settlements/fees', label: '费用是否进池', helper: '核对分润费用标记', actionCode: 'commission.manage' },
-    { to: '/finance/rental-settlements/plans', label: '分润与合作方案', helper: '维护供车方与平台剩余分配', actionCode: 'commission.manage' },
+    { to: '/finance/rental-settlements/plans', label: 'B端分润方案', helper: '维护车辆结算与服务方分润', actionCode: 'commission.manage' },
     { to: '/finance/rental-settlements/orders', label: '订单分账', helper: '核对租赁主单分账', actionCode: 'commission.manage' },
     { to: '/finance/rental-settlements/reconciliation', label: '结算明细与导出', helper: '按科目查阅及导出总表', actionCode: 'commission.manage' },
   ] }] : []),

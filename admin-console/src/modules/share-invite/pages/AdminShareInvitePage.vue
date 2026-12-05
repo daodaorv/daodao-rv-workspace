@@ -404,9 +404,13 @@
             <el-option label="优惠券" value="coupon" />
           </el-select>
         </el-form-item>
-        <el-form-item label="奖励金额">
-          <el-input-number v-model="ruleDraft.rewardAmount" :min="0" />
+        <el-form-item label="奖励方式">
+          <el-select v-model="ruleDraft.rewardMode"><el-option label="固定金额" value="fixed"/><el-option label="按首单金额比例" value="order_rate"/></el-select>
         </el-form-item>
+        <el-form-item label="奖励金额">
+          <el-input-number v-model="ruleDraft.rewardAmount" :min="0" :disabled="ruleDraft.rewardMode === 'order_rate'" />
+        </el-form-item>
+        <el-form-item v-if="ruleDraft.rewardMode === 'order_rate'" label="订单奖励比例（%）"><el-input-number v-model="ruleDraft.orderRatePercent" :min="0" :max="100" :precision="2" /></el-form-item>
         <el-form-item v-if="ruleDraft.rewardType === 'coupon'" label="优惠券ID">
           <el-input v-model="ruleDraft.couponId" />
         </el-form-item>
@@ -579,6 +583,8 @@ const ruleDraft = ref({
   triggerEvent: 'register' as AdminInviteRewardRuleTriggerEvent,
   rewardType: 'cash' as AdminInviteRewardRuleRewardType,
   rewardAmount: 0,
+  rewardMode: 'fixed' as 'fixed' | 'order_rate',
+  orderRatePercent: undefined as number | undefined,
   couponId: '',
   startsAt: '',
   endsAt: '',
@@ -797,6 +803,7 @@ function openInviteRewardRuleEditor(rule?: AdminInviteRewardRuleRecord) {
     triggerEvent: rule?.triggerEvent ?? 'register',
     rewardType: rule?.rewardType ?? 'cash',
     rewardAmount: rule?.rewardAmount ?? 0,
+    rewardMode: rule?.rewardMode ?? 'fixed', orderRatePercent: rule?.orderRateBps == null ? undefined : rule.orderRateBps / 100,
     couponId: rule?.couponId ?? '',
     startsAt: rule?.startsAt ?? '',
     endsAt: rule?.endsAt ?? '',
@@ -827,6 +834,7 @@ async function saveInviteRewardRule() {
         triggerEvent: ruleDraft.value.triggerEvent,
         rewardType: ruleDraft.value.rewardType,
         rewardAmount: ruleDraft.value.rewardAmount,
+        rewardMode: ruleDraft.value.rewardMode, orderRateBps: ruleDraft.value.orderRatePercent == null ? null : Math.round(ruleDraft.value.orderRatePercent * 100),
         couponId: ruleDraft.value.couponId,
         startsAt: ruleDraft.value.startsAt,
         endsAt: ruleDraft.value.endsAt,

@@ -181,10 +181,10 @@ export async function settleOnlinePayment(notice: PaymentNotice) {
     if (reviewRequired) return // Never revive a cancelled/closed order on a late payment.
     if (business === 'campsite') {
       await tx.campsiteBooking.update({ where: { id: businessId }, data: { status: 'paid' } })
-      await settleFirstOrderInviteReward(tx, { invitedAccountId: target.accountId, orderId: businessId, orderNo: target.orderNo, settledAt: notice.paidAt })
+      await settleFirstOrderInviteReward(tx, { invitedAccountId: target.accountId, orderId: businessId, orderNo: target.orderNo, orderAmountCents: notice.amount, settledAt: notice.paidAt })
     } else {
       await tx.tourBooking.update({ where: { id: businessId }, data: { status: 'paid' } })
-      await settleFirstOrderInviteReward(tx, { invitedAccountId: target.accountId, orderId: businessId, orderNo: target.orderNo, settledAt: notice.paidAt })
+      await settleFirstOrderInviteReward(tx, { invitedAccountId: target.accountId, orderId: businessId, orderNo: target.orderNo, orderAmountCents: notice.amount, settledAt: notice.paidAt })
     }
   }, { timeout: 4500, maxWait: 1000 })
   if (receipt) await reconcileRentalReceipt(receipt.orderId, receipt.paymentId, notice)

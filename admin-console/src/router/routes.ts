@@ -20,7 +20,7 @@ export const routes: RouteRecordRaw[] = [
     component: () => import('@/layouts/AppShell.vue'),
     children: [
       ...(rentalCommissionEnabled ? [{
-        path: 'finance/rental-settlements/:panel(fees|plans|orders|reconciliation)?',
+        path: 'finance/rental-settlements/:panel(plans|orders|reconciliation)?',
         name: 'rental-settlements',
         component: () => import('@/modules/cooperation/RentalSettlementsPage.vue'),
         meta: { requiresAuth: true, moduleCode: 'commission', actionCode: 'commission.manage', dataScopeType: 'platform' }

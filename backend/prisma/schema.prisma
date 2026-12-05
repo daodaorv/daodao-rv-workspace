@@ -1250,7 +1250,10 @@ model VehicleCostRecord {
   id            String    @id @default(cuid())
   vehicleId     String
   costType      String
+  pricingMode   String    @default("fixed")
   amountCents   Int
+  rateBps       Int?
+  priority      Int       @default(0)
   effectiveFrom DateTime
   effectiveTo   DateTime?
   source        String? @db.LongText
@@ -3942,6 +3945,8 @@ model InviteRewardRule {
   name            String @db.LongText
   triggerEvent    String
   rewardType      String    @default("cash")
+  rewardMode      String    @default("fixed")
+  orderRateBps    Int?
   rewardAmount    Int       @default(0)
   couponId        String?
   startsAt        DateTime?
@@ -4105,6 +4110,7 @@ model CommissionSettlementBatch {
   partyRole            String
   periodFrom           DateTime?
   periodTo             DateTime?
+  settlementDueAt      DateTime?
   totalCents           Int
   status               String                        @default("draft")
   createdById          String @db.LongText
