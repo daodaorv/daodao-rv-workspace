@@ -1,3 +1,5 @@
+import type { RichContentDocument } from '@/shared/rich-content'
+
 export const pricingUnitLabels = {
   per_order: '元/单',
   per_day: '元/日',
@@ -45,7 +47,7 @@ export function buildValueFeeQuery(input: { keyword?: string; businessLine?: str
   return encoded ? `?${encoded}` : ''
 }
 
-export function normalizeValueFeeDraft(input: { name: string; businessLine: string; feeType: string; quantityUnit?: string | null; maxQuantity?: number | null; excludeFromCommission?: boolean | null; pricingUnit: string; priceYuan: number; scopeType: string; scope: Record<string, unknown>; description?: string; required?: boolean; defaultSelected?: boolean; maxDays?: number | null; sort?: number }) {
+export function normalizeValueFeeDraft(input: { name: string; businessLine: string; feeType: string; quantityUnit?: string | null; maxQuantity?: number | null; excludeFromCommission?: boolean | null; pricingUnit: string; priceYuan: number; scopeType: string; scope: Record<string, unknown>; description?: string; descriptionContent?: RichContentDocument; mediaUploadSessionIds?: string[]; required?: boolean; defaultSelected?: boolean; maxDays?: number | null; sort?: number }) {
   return {
     name: input.name.trim(),
     businessLine: input.businessLine,
@@ -58,6 +60,8 @@ export function normalizeValueFeeDraft(input: { name: string; businessLine: stri
     scopeType: input.scopeType,
     scope: input.scope,
     description: input.description?.trim() || '',
+    descriptionContent: input.descriptionContent,
+    mediaUploadSessionIds: input.mediaUploadSessionIds,
     required: Boolean(input.required),
     defaultSelected: Boolean(input.defaultSelected),
     maxDays: input.pricingUnit === 'per_day' ? input.maxDays ?? null : null,

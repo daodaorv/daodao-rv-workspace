@@ -21,7 +21,7 @@ export function listStaticParkingAddons(db: Db) {
       required: false, defaultSelected: false
     },
     orderBy: [{ sort: 'asc' }, { id: 'asc' }],
-    select: { id: true, version: true, code: true, name: true, description: true, businessLine: true,
+    select: { id: true, version: true, code: true, name: true, description: true, descriptionContent: true, businessLine: true,
       feeType: true, pricingUnit: true, priceCents: true, scopeType: true, scope: true,
       required: true, defaultSelected: true, sort: true, maxDays: true, status: true }
   })

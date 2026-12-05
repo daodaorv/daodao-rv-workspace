@@ -85,6 +85,7 @@ export interface TourDetail {
 }
 
 export interface TourFeeCatalogItem {
+  descriptionContent?: unknown
   id: string
   name: string
   description: string

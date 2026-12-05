@@ -1,6 +1,12 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { menuItems } from '../src/layouts/app-shell-navigation'
 import { routes } from '../src/router/routes'
+
+vi.mock('@/config/business-features', () => ({
+  cooperationManagementEnabled: false,
+  rentalCommissionEnabled: false,
+  cooperationServiceEnabled: false
+}))
 
 function routePaths(value: unknown): string[] {
   if (!Array.isArray(value)) return []
@@ -15,7 +21,7 @@ function routePaths(value: unknown): string[] {
 }
 
 describe('business domain hard reset boundaries', () => {
-  it('does not expose supplier, partner, commission, or crowdfunding admin entries', () => {
+  it('does not expose supplier, partner, commission, or crowdfunding admin entries when cooperation features are disabled', () => {
     const menuText = JSON.stringify(menuItems)
     const paths = routePaths(routes).join('|')
 

@@ -1,4 +1,5 @@
 import fs from 'node:fs'
+import { createMemoryHistory, createRouter } from 'vue-router'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
@@ -106,14 +107,12 @@ describe('app shell navigation', () => {
   })
 
   it('keeps every sidebar permission aligned with its routed page permission', () => {
-    const routeActionByPath = new Map(
-      routes
-        .flatMap((route) => route.children ?? [])
-        .map((route) => [`/${route.path}`.replace(/\/+/g, '/'), route.meta?.actionCode])
-    )
+    const router = createRouter({ history: createMemoryHistory(), routes })
 
     for (const item of menuItems) {
-      expect(item.actionCode, item.to).toBe(routeActionByPath.get(item.to))
+      const resolved = router.resolve(item.to)
+      expect(resolved.matched.length, item.to).toBeGreaterThan(0)
+      expect(resolved.meta.actionCode, item.to).toBe(item.actionCode)
     }
   })
 
@@ -282,7 +281,9 @@ describe('app shell navigation', () => {
   })
 
   it('keeps the PC shell in a left-right layout for desktop validation widths', () => {
-    expect(appShellSource).toContain('grid-template-columns: 280px minmax(0, 1fr);')
+    const layoutStyles = fs.readFileSync(path.resolve(import.meta.dirname, '../src/styles/main.css'), 'utf8')
+    expect(layoutStyles).toContain('--dd-sidebar-width: 280px')
+    expect(appShellSource).toContain('grid-template-columns: var(--dd-sidebar-width) minmax(0, 1fr)')
     expect(appShellSource).toContain('@media (max-width: 900px)')
     expect(appShellSource).not.toContain('@media (max-width: 1080px)')
   })

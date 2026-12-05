@@ -93,6 +93,7 @@ type MediaSession = {
 const PROMOTION_LEASE_MS = 15 * 60 * 1000
 
 const MEDIA_ENTITY_DOMAINS: Record<string, string> = {
+  value_fee: 'value-fees',
   community_post: 'community',
   rating: 'ratings',
   vehicle_model: 'vehicle-models',

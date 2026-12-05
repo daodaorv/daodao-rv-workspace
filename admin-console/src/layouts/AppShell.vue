@@ -46,7 +46,7 @@
       </nav>
     </aside>
 
-    <main class="content">
+    <main id="admin-workspace" class="content">
       <header class="content__top">
         <div class="account account--header" aria-label="当前登录状态">
           <div class="account__avatar" aria-hidden="true">{{ authStore.displayName.slice(0, 1) || '管' }}</div>
@@ -235,7 +235,7 @@ function handleLogout() {
 <style scoped>
 .app-shell {
   display: grid;
-  grid-template-columns: 280px minmax(0, 1fr);
+  grid-template-columns: var(--dd-sidebar-width) minmax(0, 1fr);
   height: 100vh;
   overflow: hidden;
 }
@@ -444,6 +444,7 @@ function handleLogout() {
 }
 
 .content {
+  position: relative;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
   gap: 16px;

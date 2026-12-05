@@ -11,6 +11,7 @@ export interface CustomerValueFeeOption {
   required: boolean
   defaultSelected: boolean
   price?: number
+  descriptionContent?: unknown
   description?: string
   unitLabel?: string
 }
@@ -29,6 +30,7 @@ export function normalizeValueFeeOptions(input: Array<Record<string, unknown>>):
     required: Boolean(fee.required),
     defaultSelected: Boolean(fee.defaultSelected),
     ...(fee.priceCents == null && fee.price == null ? {} : { price: fee.priceCents == null ? Number(fee.price) : Number(fee.priceCents) / 100 }),
+    ...(fee.descriptionContent ? { descriptionContent: fee.descriptionContent } : {}),
     ...(fee.description == null ? {} : { description: String(fee.description) }),
     ...(fee.unitLabel == null ? {} : { unitLabel: String(fee.unitLabel) })
   }))

@@ -1,5 +1,5 @@
 <template>
-    <FullPagePanel :model-value="visible" @update:model-value="$emit('update:visible', $event)" title="新增车辆">
+    <FullPagePanel workspace :model-value="visible" @update:model-value="$emit('update:visible', $event)" title="新增车辆">
       <div class="form-grid single">
         <h3 class="full">基础资料</h3><label class="full">品牌型号（必选，日租基础价由品牌型号统一设置）
           <el-select v-model="form.brandModelProfileId" filterable remote clearable :remote-method="emitSearchProfiles" :loading="profilesLoading" placeholder="请选择已维护日租基础价的品牌型号" @change="$emit('applyProfile', $event)">
@@ -70,11 +70,11 @@
         <label>后台备注<el-input v-model="form.adminNotes" type="textarea" :rows="3" /></label>
         <label>入库原因<el-input v-model="form.reason" /></label>
       </div>
-      <div class="drawer-actions">
+      <template #footer>
         <el-button @click="$emit('update:visible', false)">取消</el-button>
         <el-button v-if="rentalCommissionEnabled" :disabled="Boolean(activeId) || editorUploading" @click="handleSubmit(true)">保存并上架</el-button>
         <el-button type="primary" :loading="Boolean(activeId)" :disabled="editorUploading" @click="handleSubmit()">保存</el-button>
-      </div>
+      </template>
     </FullPagePanel>
 </template>
 

@@ -1,5 +1,5 @@
 <template>
-  <div class="page" :class="{ 'calendar-page': calendarOnly }">
+  <div class="page" :class="{ 'calendar-page': calendarOnly, 'library-page': !calendarOnly }">
     <section class="toolbar" :class="{ 'toolbar--library': !calendarOnly }">
       <div class="toolbar__context">
         <h2 v-if="calendarOnly">车辆使用日历</h2>
@@ -310,7 +310,7 @@
       />
     </section>
 
-    <FullPagePanel v-model="detailVisible" title="车辆详情" class="vehicle-library-dialog">
+    <FullPagePanel workspace v-model="detailVisible" title="车辆详情" class="vehicle-library-dialog">
       <div v-if="selectedVehicle" class="drawer-stack vehicle-detail-stack">
         <section class="vehicle-detail-wide">
           <h3>{{ selectedVehicle.name }}</h3>
@@ -503,7 +503,7 @@
       </div>
     </FullPagePanel>
 
-    <FullPagePanel v-model="profileVisible" title="车辆资料" class="vehicle-library-dialog">
+    <FullPagePanel workspace v-model="profileVisible" title="车辆资料" class="vehicle-library-dialog">
       <div class="drawer-stack">
         <section class="model-hint">
           <div>
@@ -606,14 +606,14 @@
         <label class="full">变更原因<el-input v-model="profileForm.reason" /></label>
         </div>
       </div>
-      <div class="drawer-actions">
+      <template #footer>
         <el-button @click="profileVisible = false">取消</el-button>
         <el-button v-if="rentalCommissionEnabled" :disabled="Boolean(activeVehicleId) || profileDescriptionUploading" @click="handleProfileSubmit(true)">保存并上架</el-button>
         <el-button type="primary" :loading="Boolean(activeVehicleId)" :disabled="profileDescriptionUploading" @click="handleProfileSubmit()">保存</el-button>
-      </div>
+      </template>
     </FullPagePanel>
 
-    <FullPagePanel v-model="operationsVisible" title="车辆运营处置" class="vehicle-library-dialog">
+    <FullPagePanel workspace v-model="operationsVisible" title="车辆运营处置" class="vehicle-library-dialog">
       <div v-if="selectedVehicle" class="drawer-stack">
         <section class="operation-hero">
           <div>
@@ -848,7 +848,7 @@
       </div>
     </FullPagePanel>
 
-    <FullPagePanel v-model="manualLockVisible" title="手动不可售">
+    <FullPagePanel workspace v-model="manualLockVisible" title="手动不可售">
       <div class="form-grid single">
         <label>锁定类型
           <el-select v-model="manualLockForm.lockType">
@@ -867,7 +867,7 @@
       </div>
     </FullPagePanel>
 
-    <FullPagePanel v-model="operationRecordVisible" title="运营记录">
+    <FullPagePanel workspace v-model="operationRecordVisible" title="运营记录">
       <div class="form-grid single">
         <label>记录类型
           <el-select v-model="operationRecordForm.recordType">
@@ -892,7 +892,7 @@
       </div>
     </FullPagePanel>
 
-    <FullPagePanel v-model="transferVisible" title="车辆调拨">
+    <FullPagePanel workspace v-model="transferVisible" title="车辆调拨">
       <div class="form-grid single">
         <label>目标门店
           <el-cascader
@@ -924,7 +924,7 @@
       </div>
     </FullPagePanel>
 
-    <FullPagePanel v-model="retireVisible" title="车辆退役/下线">
+    <FullPagePanel workspace v-model="retireVisible" title="车辆退役/下线">
       <div class="form-grid single">
         <label>处理类型
           <el-select v-model="retireForm.retireType">
@@ -1539,7 +1539,20 @@ function downloadRetireTemplate() {
     return
   }
 
-  const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>车辆处置归档单</title><style>body{font-family:Arial,"Microsoft YaHei",sans-serif;padding:32px;line-height:1.8;color:#18222f;}h1{font-size:22px;margin:0 0 16px;}p,li{font-size:14px;} .meta{margin-bottom:20px;color:#44556b;}</style></head><body><h1>车辆退役/下线归档单</h1><div class="meta"><p>车辆：${selectedVehicle.value.name}</p><p>门店：${selectedVehicle.value.store.cityName || ''} / ${selectedVehicle.value.store.name}</p><p>处理类型：${retireForm.value.retireType === 'offline' ? '下线' : '退役'}</p><p>处理原因：${retireForm.value.reason || '待补充'}</p><p>发生时间：${retireForm.value.occurredAt || '待补充'}</p></div>${retireForm.value.description || buildRetireArchiveTemplate(selectedVehicle.value)}</body></html>`
+  const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>车辆处置归档单</title><style>body{font-family:Arial,"Microsoft YaHei",sans-serif;padding:32px;line-height:1.8;color:#18222f;}h1{font-size:22px;margin:0 0 16px;}p,li{font-size:14px;} .meta{margin-bottom:20px;color:#44556b;}
+@media (min-width: 901px) {
+  .library-page {
+    min-height: 100%;
+    display: flex;
+    flex-direction: column;
+  }
+  .library-page > .vehicle-library-panel {
+    flex: 1;
+    grid-template-rows: auto 1fr;
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+</style></head><body><h1>车辆退役/下线归档单</h1><div class="meta"><p>车辆：${selectedVehicle.value.name}</p><p>门店：${selectedVehicle.value.store.cityName || ''} / ${selectedVehicle.value.store.name}</p><p>处理类型：${retireForm.value.retireType === 'offline' ? '下线' : '退役'}</p><p>处理原因：${retireForm.value.reason || '待补充'}</p><p>发生时间：${retireForm.value.occurredAt || '待补充'}</p></div>${retireForm.value.description || buildRetireArchiveTemplate(selectedVehicle.value)}</body></html>`
   const blob = new Blob([html], { type: 'text/html;charset=utf-8' })
   const url = URL.createObjectURL(blob)
   const anchor = document.createElement('a')

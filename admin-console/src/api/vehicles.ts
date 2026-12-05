@@ -64,7 +64,7 @@ export function uploadAdminVehicleAsset(file: File) {
   })
 }
 
-export function createVehicleMediaUploadSession(domain: 'vehicle-models' | 'vehicles', kind: 'image' | 'video') {
+export function createVehicleMediaUploadSession(domain: 'vehicle-models' | 'vehicles' | 'value-fees', kind: 'image' | 'video') {
   return request<{ sessionId: string; expiresAt: string; status: string }>('/v1/media-upload-sessions', {
     method: 'POST',
     body: JSON.stringify({ domain, purpose: kind === 'video' ? 'video' : 'detail', visibility: 'public', ttlMinutes: 1440 })
