@@ -40,7 +40,7 @@ function fixture() {
       update: vi.fn(async ({ where, data }: any) => { const asset = state.assets.find(asset => asset.id === where.id)!; Object.assign(asset, data); return asset }),
       findMany: vi.fn(async ({ where }: any) => state.assets.filter(asset => where.id.in.includes(asset.id)))
     },
-    fileAssetReference: { createMany: vi.fn(async ({ data }: any) => { state.references.push(...data); return { count: data.length } }) }
+    fileAssetReference: { findMany: vi.fn(async () => state.references), deleteMany: vi.fn(async () => ({ count: 0 })), createMany: vi.fn(async ({ data }: any) => { state.references.push(...data); return { count: data.length } }) }
   }
   const prisma = {
     ...tx,
@@ -65,6 +65,17 @@ function fixture() {
 beforeEach(() => mocks.createOssAssetMover.mockReset())
 
 describe('车辆详情保存与媒体晋升', () => {
+  it('binds uploaded fee images and videos to the new fee and returns permanent URLs', async () => {
+    const f = fixture()
+    for (const session of f.state().sessions) session.domain = 'value-fees'
+    const saved = await media.saveVehicleRichContentMedia({ ...f.input, ownerType: 'value_fee', ownerId: 'fee-1',
+      richContent: { ...f.input.richContent, nodes: [{ type: 'image', assetId: 'asset-image' }, { type: 'video', assetId: 'asset-video' }] }
+    })
+    expect(f.state().references).toHaveLength(2)
+    expect(f.state().references).toEqual(expect.arrayContaining([expect.objectContaining({ ownerId: 'fee-1', ownerType: 'value_fee', field: 'descriptionContent' })]))
+    expect(saved.richContent.assets.every((asset: { url: string }) => asset.url.includes('/public/value-fees/fee-1/'))).toBe(true)
+  })
+
   it.each(['vehicle', 'vehicle_model'] as const)('saves all fifty detail images and a separate video for %s', async ownerType => {
     const f = fixture()
     for (const session of f.state().sessions) session.domain = ownerType === 'vehicle' ? 'vehicles' : 'vehicle-models'

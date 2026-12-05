@@ -44,6 +44,25 @@ export function richContentToPlainText(document: RichContentDocument): string { 
 export function richContentToEditorHtml(document: RichContentDocument | null | undefined): string { if (!document) return ''; const html = richContentToHtml(document); return document.nodes.length === 1 && document.nodes[0].type === 'paragraph' ? richContentToPlainText(document) : html }
 export function richContentPlainText(value: unknown): string { return value && typeof value === 'object' && 'nodes' in value ? richContentToPlainText(value as RichContentDocument) : '' }
 export function richContentFromPlainText(text: string): RichContentDocument { const value = text.trim(); return createRichContentDocument(value ? [{ type: 'paragraph', html: `<p>${value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\n/g, '<br/>')}</p>` }] : []) }
-export function richContentToHtml(document: RichContentDocument): string { if (!document || !Array.isArray(document.nodes) || !Array.isArray(document.assets)) return ''; const find = (id: string) => document.assets.find((a) => a.assetId === id); return document.nodes.map((n) => n.type === 'text' ? n.text : n.type === 'image' ? `<p><img data-asset-id="${n.assetId}"${find(n.assetId)?.url ? ` src="${find(n.assetId)?.url}"` : ''} alt="${n.alt ?? ''}" /></p>` : n.type === 'video' ? `<p><video controls data-asset-id="${n.assetId}"${find(n.assetId)?.url ? ` src="${find(n.assetId)?.url}"` : ''}></video></p>` : n.html).join('') }
+function escapeHtml(value: string) {
+  return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;')
+}
+
+export function richContentToHtml(document: RichContentDocument): string {
+  if (!document || !Array.isArray(document.nodes) || !Array.isArray(document.assets)) return ''
+  const assets = new Map(document.assets.map(asset => [asset.assetId, asset]))
+  return document.nodes.map(node => {
+    if (node.type === 'text') return escapeHtml(node.text)
+    if ('html' in node) return node.html
+    const asset = assets.get(node.assetId)
+    const id = escapeHtml(node.assetId)
+    const src = asset?.url ? ` src="${escapeHtml(asset.url)}"` : ''
+    const metadata = (asset?.version ? ` data-version="${escapeHtml(asset.version)}"` : '') +
+      (asset?.hash ? ` data-hash="${escapeHtml(asset.hash)}"` : '')
+    return node.type === 'image'
+      ? `<p><img data-asset-id="${id}"${src}${metadata} alt="${escapeHtml(node.alt ?? '')}" /></p>`
+      : `<p><video controls data-asset-id="${id}"${src}${metadata}></video></p>`
+  }).join('')
+}
 export function createRichContentDocument(nodes: RichContentNode[] = []): RichContentDocument { return { schema: 'daodaorv.rich-content', version: 1, nodes, assets: [] } }
 export function normalizeRichContentHtml(value: unknown): string { const s = typeof value === 'string' ? value.trim() : ''; if (!s) return ''; const t = s.replace(/<br\s*\/?>(?=\s*)/gi, '').replace(/&nbsp;/gi, '').replace(/<[^>]+>/g, '').trim(); return /<(img|video|audio|iframe)\b/i.test(s) || Boolean(t) ? s : '' }

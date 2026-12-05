@@ -73,6 +73,31 @@ describe('增值费用删除和封顶接口', () => {
     expect((await prisma.valueFee.findUniqueOrThrow({ where: { id: item.id } })).pricingUnit).toBe('per_day')
   })
 
+  it('keeps formatted fee instructions intact when a staff update omits both description fields', async () => {
+    const headers = { authorization: `Bearer ${token}` }
+    const descriptionContent = { schema: 'daodaorv.rich-content', version: 1, nodes: [{ type: 'paragraph', html: '<p><strong>儿童座椅</strong></p>' }], assets: [] }
+    const created = await app.inject({ method: 'POST', url: '/api/admin/v1/value-fees', headers, payload: { ...input, code: 'rich-fee', descriptionContent } })
+    expect(created.statusCode).toBe(200)
+    const fee = created.json().data
+    expect(fee).toMatchObject({ description: '儿童座椅', descriptionContent })
+    const update = await app.inject({ method: 'PATCH', url: `/api/admin/v1/value-fees/${fee.id}`, headers, payload: { ...input, version: fee.version, sort: 2 } })
+    expect(update.statusCode).toBe(200)
+    expect(update.json().data).toMatchObject({ description: '儿童座椅', descriptionContent })
+    const options = await app.inject({ method: 'GET', url: '/api/v1/value-fees/options?businessLine=rental&scene=rental' })
+    expect(options.statusCode).toBe(200)
+    expect(options.json().data.items).toContainEqual(expect.objectContaining({ id: fee.id, descriptionContent }))
+  })
+
+  it('rejects inline media URLs and missing assets', async () => {
+    for (const node of [{ type: 'paragraph', html: '<img src="https://invalid.example/product.png">' }, { type: 'image', assetId: 'missing' }]) {
+      const response = await app.inject({
+        method: 'POST', url: '/api/admin/v1/value-fees', headers: { authorization: `Bearer ${token}` },
+        payload: { ...input, descriptionContent: { schema: 'daodaorv.rich-content', version: 1, nodes: [node], assets: [] } }
+      })
+      expect(response.statusCode).toBe(400)
+    }
+  })
+
   it('accepts the sort field sent by the admin create form', async () => {
     const response = await app.inject({ method: 'POST', url: '/api/admin/v1/value-fees', headers: { authorization: `Bearer ${token}` }, payload: { ...input, sort: 2 } })
     expect(response.statusCode).toBe(200)

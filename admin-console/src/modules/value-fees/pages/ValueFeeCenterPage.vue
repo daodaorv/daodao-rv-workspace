@@ -57,9 +57,11 @@
         <el-form-item label="收费预览"><span>{{ valueFeePriceLabel({ priceCents: Math.round(draft.priceYuan * 100), pricingUnit: draft.pricingUnit, maxDays: draft.maxDays ?? null }) }}</span></el-form-item>
         <el-form-item v-if="!isParkingAddon" label="必选"><el-switch v-model="draft.required" /></el-form-item>
         <el-form-item v-if="!isParkingAddon" label="默认选中"><el-switch v-model="draft.defaultSelected" /></el-form-item>
-        <el-form-item label="费用说明"><el-input v-model="draft.description" type="textarea" :rows="4" /></el-form-item>
+        <el-form-item label="费用说明">
+          <RichContentEditor v-model="descriptionHtml" :visible="drawerVisible" :draft-key="editing?.id" :disabled="saving" :upload="upload" @uploading="editorUploading = $event" />
+        </el-form-item>
       </el-form>
-      <template #footer><el-button @click="drawerVisible = false">取消</el-button><el-button type="primary" :loading="saving" @click="save">{{ isParkingAddon && !editing ? '保存并上架' : '保存' }}</el-button></template>
+      <template #footer><el-button @click="drawerVisible = false">取消</el-button><el-button type="primary" :loading="saving" :disabled="editorUploading" @click="save">{{ isParkingAddon && !editing ? '保存并上架' : '保存' }}</el-button></template>
     </el-drawer>
   </div>
 </template>
@@ -68,6 +70,9 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { createValueFee, deleteValueFee, disableValueFee, enableValueFee, fetchValueFees, updateValueFee, type ValueFeeListItem } from '@/api/value-fees'
+import RichContentEditor from '@/shared/components/RichContentEditor.vue'
+import { useVehicleDraftMediaUpload } from '@/modules/vehicles/composables/use-rich-text-editor'
+import { readFeeDescription, writeFeeDescription } from '../fee-description'
 import { feeTypeLabel, feeTypeLabels, pricingUnitLabel, pricingUnitLabels, staticParkingAddonCategory, valueFeePriceLabel } from '../value-fee-page-logic'
 
 const items = ref<ValueFeeListItem[]>([])
@@ -77,6 +82,11 @@ const saving = ref(false)
 const errorMessage = ref('')
 const drawerVisible = ref(false)
 const editing = ref<ValueFeeListItem | null>(null)
+const descriptionHtml = ref('')
+const editorUploading = ref(false)
+const { upload, getSessionIds } = useVehicleDraftMediaUpload({
+  domain: 'value-fees', visible: drawerVisible, draftKey: computed(() => editing.value?.id)
+})
 const filters = reactive({ keyword: '', businessLine: 'all', status: 'active', page: 1, pageSize: 20 })
 const draft = reactive({ code: '', name: '', businessLine: 'rental', feeType: 'value_added_service', quantityUnit: null as string | null, maxQuantity: null as number | null, excludeFromCommission: false, pricingUnit: 'per_order', priceYuan: 0, scopeType: 'platform', scope: {} as Record<string, unknown>, description: '', required: false, defaultSelected: false, maxDays: null as number | null, sort: 0 })
 const isParkingAddon = computed(() => draft.businessLine === 'static_parking')
@@ -120,7 +130,9 @@ async function load() {
     errorMessage.value = error instanceof Error ? error.message : '费用加载失败'
   } finally { loading.value = false }
 }
-function resetDraft(row?: ValueFeeListItem) { Object.assign(draft, row ? { ...row, priceYuan: row.priceCents / 100, code: row.code, scope: row.scope, excludeFromCommission: row.excludeFromCommission === true } : { code: '', name: '', businessLine: 'rental', feeType: 'value_added_service', quantityUnit: null, maxQuantity: null, excludeFromCommission: false, pricingUnit: 'per_order', priceYuan: 0, scopeType: 'platform', scope: {}, description: '', required: false, defaultSelected: false, maxDays: null, sort: 0 }); storeIdsText.value = row?.scope?.storeIds instanceof Array ? (row.scope.storeIds as string[]).join(',') : '' }
+function resetDraft(row?: ValueFeeListItem) {
+  descriptionHtml.value = readFeeDescription(row?.descriptionContent, row?.description)
+  Object.assign(draft, row ? { ...row, priceYuan: row.priceCents / 100, code: row.code, scope: row.scope, excludeFromCommission: row.excludeFromCommission === true } : { code: '', name: '', businessLine: 'rental', feeType: 'value_added_service', quantityUnit: null, maxQuantity: null, excludeFromCommission: false, pricingUnit: 'per_order', priceYuan: 0, scopeType: 'platform', scope: {}, description: '', required: false, defaultSelected: false, maxDays: null, sort: 0 }); storeIdsText.value = row?.scope?.storeIds instanceof Array ? (row.scope.storeIds as string[]).join(',') : '' }
 function openCreate() {
   if (!canCreate.value) return
   editing.value = null
@@ -136,7 +148,28 @@ function openCreate() {
   drawerVisible.value = true
 }
 function openEdit(row: ValueFeeListItem) { editing.value = row; resetDraft(row); drawerVisible.value = true }
-async function save() { saving.value = true; try { const scope = draft.scopeType === 'store' ? { storeIds: storeIdsText.value.split(',').map(value => value.trim()).filter(Boolean) } : draft.scope; const payload = { ...draft, scope, priceYuan: Number(draft.priceYuan) }; const result = editing.value ? await updateValueFee(editing.value.id, editing.value.version, payload) : await createValueFee(payload); ElMessage.success(editing.value ? '增值费用已更新' : '增值费用已创建'); drawerVisible.value = false; await load(); return result } catch (error) { ElMessage.error(error instanceof Error ? error.message : '保存失败') } finally { saving.value = false } }
+async function save() {
+  if (saving.value || editorUploading.value) return
+  saving.value = true
+  try {
+    const scope = draft.scopeType === 'store'
+      ? { storeIds: storeIdsText.value.split(',').map(value => value.trim()).filter(Boolean) }
+      : draft.scope
+    const payload = {
+      ...draft, scope, priceYuan: Number(draft.priceYuan),
+      ...writeFeeDescription(descriptionHtml.value), mediaUploadSessionIds: getSessionIds()
+    }
+    if (editing.value) await updateValueFee(editing.value.id, editing.value.version, payload)
+    else await createValueFee(payload)
+    ElMessage.success(editing.value ? '增值费用已更新' : '增值费用已创建')
+    drawerVisible.value = false
+    await load()
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '保存失败')
+  } finally {
+    saving.value = false
+  }
+}
 async function disable(row: ValueFeeListItem) { try { await ElMessageBox.confirm(`停用“${row.name}”后，新订单不可再选择，历史快照不受影响。`, '确认停用', { type: 'warning' }); await disableValueFee(row.id, row.version, '统一增值费用中心停用'); ElMessage.success('费用已停用'); await load() } catch (error) { if (error !== 'cancel' && error !== 'close') ElMessage.error(error instanceof Error ? error.message : '停用失败') } }
 async function enable(row: ValueFeeListItem) { try { await enableValueFee(row.id, row.version); ElMessage.success('费用已启用'); await load() } catch (error) { ElMessage.error(error instanceof Error ? error.message : '启用失败') } }
 async function remove(row: ValueFeeListItem) {

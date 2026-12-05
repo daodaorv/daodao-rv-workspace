@@ -180,10 +180,9 @@
           @tap="selectInsurance(index)"
         >
           <view class="option-header">
-            <text class="option-name">{{ plan.name }}</text>
+            <view><text class="option-name">{{ plan.name }}</text><FeeDescriptionButton :fee="plan" @open="activeFee = $event" /></view>
             <text class="option-price">+¥{{ plan.price }}{{ plan.perPerson ? '/人' : '/单' }}</text>
           </view>
-          <text class="option-desc">{{ plan.description }}</text>
         </view>
       </view>
     </view>
@@ -203,10 +202,9 @@
           @tap="toggleService(index)"
         >
           <view class="service-header">
-            <text class="service-name">{{ service.name }}</text>
+            <view><text class="service-name">{{ service.name }}</text><FeeDescriptionButton :fee="service" @open="activeFee = $event" /></view>
             <text class="service-price">+¥{{ service.price }}{{ service.perPerson ? '/人' : '/单' }}</text>
           </view>
-          <text class="service-desc">{{ service.description }}</text>
         </view>
       </view>
     </view>
@@ -312,6 +310,7 @@
       </button>
     </view>
 
+    <FeeDescriptionPopup :fee="activeFee" @close="activeFee = null" />
     <RentDatePicker
       ref="rentDatePickerRef"
       title-text="选择入住/离店日期"
@@ -326,6 +325,10 @@
 </template>
 
 <script setup lang="ts">
+import FeeDescriptionButton from '@/components/business/FeeDescriptionButton.vue'
+import FeeDescriptionPopup from '@/components/business/FeeDescriptionPopup.vue'
+import type { FeeDescription } from '@/utils/fee-description'
+
 import { logger } from '@/utils/logger';
 import { ref, computed, onUnmounted, watch } from 'vue';
 import { onLoad, onShow } from '@dcloudio/uni-app';
@@ -341,6 +344,8 @@ import {
 import { requireLogin, isLoggedIn, buildRedirectUrl } from '@/utils/auth';
 import { useContactStore } from '@/stores/contact';
 import { buildCampsiteOrderCache, getCampsiteOrderCacheKey } from '@/utils/campsite';
+
+const activeFee = ref<FeeDescription | null>(null)
 
 // 获取路由参数
 const campsiteId = ref('');

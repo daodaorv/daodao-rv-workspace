@@ -22,10 +22,10 @@ const createSchema = z.object({
 })
 
 const CUSTOMER_DRAFT_DOMAINS = new Set(['community', 'ratings', 'hosting'])
-const ADMIN_DRAFT_DOMAINS = new Set(['vehicle-models', 'vehicles', 'campsites', 'tours', 'stores', 'content-pages', 'help', 'rental-rules'])
+const ADMIN_DRAFT_DOMAINS = new Set(['vehicle-models', 'vehicles', 'campsites', 'tours', 'stores', 'content-pages', 'help', 'rental-rules', 'value-fees'])
 const PRIVATE_DIRECT_DOMAINS = new Set(['users', 'vehicle-documents', 'finance', 'payments', 'fulfillment', 'service-work-orders', 'vehicle-acceptance', 'static-parking', 'aftersale', 'contracts'])
 const SESSION_ENTITY_DOMAINS: Record<string, string> = {
-  community_post: 'community', rating: 'ratings', vehicle_model: 'vehicle-models', vehicle: 'vehicles',
+  value_fee: 'value-fees', community_post: 'community', rating: 'ratings', vehicle_model: 'vehicle-models', vehicle: 'vehicles',
   campsite: 'campsites', tour: 'tours', store: 'stores', content_page: 'content-pages', help_article: 'help',
   rental_rule: 'rental-rules', special_offer: 'special-offers', media_asset: 'media-library', hosting_owner_car_application: 'hosting'
 }

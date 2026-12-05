@@ -18,7 +18,12 @@
     <label v-if="draft.businessLine === 'rental'">不参与分润和优惠<switch :checked="draft.excludeFromCommission" @change="draft.excludeFromCommission = $event.detail.value" /></label>
     <label>必选<switch :checked="draft.required" @change="draft.required = $event.detail.value" /></label>
     <label>默认选中<switch :checked="draft.defaultSelected" @change="draft.defaultSelected = $event.detail.value" /></label>
-    <label>费用说明<textarea v-model="draft.description" maxlength="1000" /></label>
+    <view v-if="row?.descriptionContent" class="rich-description">
+      <view>费用说明</view>
+      <view v-if="row.description">{{ row.description }}</view>
+      <view>请在 PC 管理端编辑富文本说明。</view>
+    </view>
+    <label v-else>费用说明<textarea v-model="draft.description" maxlength="1000" /></label>
     <view v-if="error" class="error">{{ error }}</view>
     <button v-if="conflict" size="mini" :disabled="busy" @tap="refresh">读取最新配置</button>
     <button class="fee-action fee-action--primary" :disabled="busy || conflict" :loading="busy" @tap="save">保存配置</button>

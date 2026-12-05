@@ -3113,6 +3113,7 @@ model TourFeeCatalogItem {
 }
 
 model ValueFee {
+  descriptionContent Json?
   id              String   @id @default(cuid())
   code            String   @unique
   name            String @db.LongText

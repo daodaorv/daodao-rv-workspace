@@ -173,16 +173,8 @@
 								<text class="insurance-name">{{ plan.name }}</text>
 								<text class="insurance-price">+¥{{ plan.price }}/天</text>
 							</view>
-							<text class="insurance-desc">{{ plan.description }}</text>
 						</view>
-						<view class="insurance-detail-trigger" @tap.stop="openDetailPopup({
-							title: plan.name,
-							subtitle: `+¥${plan.price}/天`,
-							content: plan.description
-						})">
-							<u-icon name="info-circle" size="20" color="#999"></u-icon>
-							<text class="insurance-detail-text">详情</text>
-						</view>
+						<FeeDescriptionButton :fee="plan" @open="activeFee = $event" />
 					</view>
 				</view>
 				<view class="services-list">
@@ -203,14 +195,7 @@
 							<text class="service-name">{{ service.name }}</text>
 							<text class="service-price">+¥{{ service.price }}/{{ service.unit }}</text>
 						</view>
-						<view class="service-detail-trigger" @tap.stop="openDetailPopup({
-							title: service.name,
-							subtitle: `+¥${service.price}/${service.unit}`,
-							content: service.description || '暂无详情信息'
-						})">
-							<u-icon name="info-circle" size="20" color="#999"></u-icon>
-							<text class="service-detail-text">详情</text>
-						</view>
+						<FeeDescriptionButton :fee="service" @open="activeFee = $event" />
 					</view>
 				</view>
 			</view>
@@ -375,22 +360,7 @@
 			<view class="bottom-placeholder"></view>
 		</scroll-view>
 
-		<!-- 功能详情弹窗 -->
-		<view v-if="detailPopup.visible" class="detail-popup-overlay" @tap="closeDetailPopup">
-			<view class="detail-popup-container" @tap.stop>
-				<view class="detail-popup-header">
-					<view class="detail-popup-title">
-						<text class="popup-title-text">{{ detailPopup.title }}</text>
-						<text v-if="detailPopup.subtitle" class="popup-subtitle-text">{{ detailPopup.subtitle }}</text>
-					</view>
-					<u-icon name="close" size="22" color="#999" @tap="closeDetailPopup"></u-icon>
-				</view>
-				<scroll-view scroll-y class="detail-popup-body">
-					<text class="detail-popup-content">{{ detailPopup.content }}</text>
-				</scroll-view>
-				<button class="detail-popup-btn" @tap="closeDetailPopup">我知道了</button>
-			</view>
-		</view>
+		<FeeDescriptionPopup :fee="activeFee" @close="activeFee = null" />
 
 		<view v-if="noticePopupVisible" class="notice-popup-overlay" @tap="closeNoticePopup">
 			<view class="notice-popup-container" @tap.stop>
@@ -431,7 +401,7 @@
 		</view>
 
 		<!-- 底部操作栏 -->
-		<view v-if="!detailPopup.visible && !noticePopupVisible" class="bottom-bar">
+		<view v-if="!activeFee && !noticePopupVisible" class="bottom-bar">
 			<view class="total-info">
 				<text class="total-label">总计</text>
 				<view class="total-price">
@@ -446,6 +416,10 @@
 </template>
 
 <script setup lang="ts">
+import FeeDescriptionButton from '@/components/business/FeeDescriptionButton.vue'
+import FeeDescriptionPopup from '@/components/business/FeeDescriptionPopup.vue'
+import type { FeeDescription } from '@/utils/fee-description'
+
 import { renderRichContent } from '@/utils/rich-content'
 import { getApplicableRentalCouponDays } from '@/utils/coupon';
 import { getVehicleTypeLabel } from '@/types/vehicle-types';
@@ -625,12 +599,12 @@ const licenseFields: Array<{ type: LicenseSide; label: string; placeholder: stri
 ] ;
 
 // 保险方案
-const insurancePlans = ref<Array<{ code: string; name: string; price: number; description: string }>>([]);
+const insurancePlans = ref<Array<{ code: string; name: string; price: number; description: string; descriptionContent?: unknown }>>([]);
 
 const selectedInsurance = ref(0); // 默认选择基础险
 
 // 附加服务
-const additionalServices = ref<Array<{ id: string; name: string; price: number; unit: string; selected: boolean; description: string; feeType?: string }>>([]);
+const additionalServices = ref<Array<{ id: string; name: string; price: number; unit: string; selected: boolean; description: string; descriptionContent?: unknown; feeType?: string }>>([]);
 const serviceFeeGroups = computed(() => {
 	const groups = new Map<string, typeof additionalServices.value>()
 	for (const item of additionalServices.value) {
@@ -649,10 +623,10 @@ const loadCustomerFeeOptions = async () => {
 		const insurance = response.data.filter(item => item.feeType === '保障服务');
 		const services = response.data.filter(item => item.feeType !== '保障服务');
 		if (insurance.length) {
-			insurancePlans.value = insurance.map(item => ({ code: item.feeId, name: item.name, price: item.price || 0, description: item.description || '' }));
+			insurancePlans.value = insurance.map(item => ({ code: item.feeId, name: item.name, price: item.price || 0, description: item.description || '', descriptionContent: item.descriptionContent }));
 			selectedInsurance.value = Math.max(0, insurance.findIndex(item => item.defaultSelected || item.required));
 		}
-		additionalServices.value = services.map(item => ({ id: item.feeId, name: item.name, price: item.price || 0, unit: item.unitLabel || (item.pricingUnit === 'per_day' ? '天' : item.pricingUnit === 'per_night' ? '晚' : item.pricingUnit === 'per_person' ? '人' : '次'), selected: item.defaultSelected || item.required, description: item.description || '', feeType: item.feeType }));
+		additionalServices.value = services.map(item => ({ id: item.feeId, name: item.name, price: item.price || 0, unit: item.unitLabel || (item.pricingUnit === 'per_day' ? '天' : item.pricingUnit === 'per_night' ? '晚' : item.pricingUnit === 'per_person' ? '人' : '次'), selected: item.defaultSelected || item.required, description: item.description || '', descriptionContent: item.descriptionContent, feeType: item.feeType }));
 	} catch (error) {
 		insurancePlans.value = [];
 		additionalServices.value = [];
@@ -664,13 +638,7 @@ const loadCustomerFeeOptions = async () => {
 // 优惠券
 const selectedCoupon = ref<any>(null);
 
-// 详情弹窗
-const detailPopup = ref({
-	visible: false,
-	title: '',
-	subtitle: '',
-	content: ''
-});
+const activeFee = ref<FeeDescription | null>(null)
 const serverPriceDetail = ref<PriceDetail | null>(null);
 const quoteLoading = ref(false);
 const quoteError = ref('');
@@ -1249,19 +1217,6 @@ const toggleService = (feeId: string) => {
 	if (service) service.selected = !service.selected;
 };
 
-const openDetailPopup = (payload: { title: string; subtitle?: string; content: string }) => {
-	detailPopup.value = {
-		visible: true,
-		title: payload.title,
-		subtitle: payload.subtitle || '',
-		content: payload.content || '暂无详情信息'
-	};
-};
-
-const closeDetailPopup = () => {
-	detailPopup.value.visible = false;
-};
-
 const selectCoupon = () => {
 	const productType = isSpecialOffer.value ? 'special-offer' : 'vehicle';
 	const amount = Number(totalPrice.value) + couponDiscount.value;
@@ -1838,25 +1793,6 @@ const handleSubmit = async () => {
 	font-weight: 600;
 }
 
-.insurance-desc {
-	font-size: var(--dd-mini-support);
-	color: $uni-text-color-placeholder;
-	line-height: 1.6;
-}
-
-.insurance-detail-trigger {
-	display: flex;
-	align-items: center;
-	gap: 4rpx;
-	color: $uni-text-color-placeholder;
-	padding-left: 8rpx;
-}
-
-.insurance-detail-text {
-	font-size: var(--dd-mini-support);
-	color: $uni-text-color-placeholder;
-}
-
 // 附加服务
 .services-list {
 	display: flex;
@@ -1897,19 +1833,6 @@ const handleSubmit = async () => {
 }
 
 .service-price {
-	font-size: var(--dd-mini-support);
-	color: $uni-text-color-placeholder;
-}
-
-.service-detail-trigger {
-	display: flex;
-	align-items: center;
-	gap: 4rpx;
-	color: $uni-text-color-placeholder;
-	padding-left: 12rpx;
-}
-
-.service-detail-text {
 	font-size: var(--dd-mini-support);
 	color: $uni-text-color-placeholder;
 }
@@ -2329,78 +2252,10 @@ const handleSubmit = async () => {
 	}
 }
 
-// 功能详情弹窗
-.detail-popup-overlay {
-	position: fixed;
-	left: 0;
-	right: 0;
-	top: 0;
-	bottom: 0;
-	background-color: rgba(0, 0, 0, 0.4);
-	display: flex;
-	align-items: flex-end;
-	justify-content: center;
-	padding: 40rpx 32rpx;
-	z-index: 200;
-}
-
-.detail-popup-container {
-	width: 100%;
-	background-color: #FFFFFF;
-	border-radius: 24rpx 24rpx 0 0;
-	padding: 32rpx;
-	box-shadow: 0 -12rpx 24rpx rgba(0, 0, 0, 0.1);
-}
-
-.detail-popup-header {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	margin-bottom: 16rpx;
-}
-
-.detail-popup-title {
-	display: flex;
-	flex-direction: column;
-	gap: 8rpx;
-}
-
 .popup-title-text {
 	font-size: 32rpx;
 	font-weight: bold;
 	color: $uni-text-color;
-}
-
-.popup-subtitle-text {
-	font-size: 26rpx;
-	color: var(--dd-link);
-}
-
-.detail-popup-body {
-	max-height: 300rpx;
-	margin-bottom: 24rpx;
-}
-
-.detail-popup-content {
-	font-size: 26rpx;
-	color: $uni-text-color-secondary;
-	line-height: 1.6;
-}
-
-.detail-popup-btn {
-	width: 100%;
-	height: 88rpx;
-	line-height: 88rpx;
-	background: var(--dd-action-primary);
-	color: #FFFFFF;
-	border-radius: var(--dd-radius);
-	font-size: var(--dd-mini-button);
-	font-weight: bold;
-	border: none;
-
-	&::after {
-		border: none;
-	}
 }
 
 // 优惠券

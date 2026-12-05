@@ -167,6 +167,7 @@ export function normalizeTourDetail(input: unknown) {
             id: trimString(item.id),
             name: trimString(item.name),
             description: trimString(item.description),
+            ...(item.descriptionContent ? { descriptionContent: item.descriptionContent } : {}),
             feeType: trimString(item.feeType),
             pricingUnit: trimString(item.pricingUnit),
             price: pickNumber(item.price),

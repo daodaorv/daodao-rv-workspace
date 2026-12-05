@@ -1,3 +1,4 @@
+import type { RichContentDocument } from '@/shared/rich-content'
 import { request } from './http'
 import { buildValueFeeQuery, normalizeValueFeeDraft } from '@/modules/value-fees/value-fee-page-logic'
 
@@ -6,6 +7,7 @@ export interface ValueFeeItem {
   code: string
   name: string
   description: string | null
+  descriptionContent?: RichContentDocument | null
   businessLine: string
   feeType: string
   quantityUnit: string | null
