@@ -47,6 +47,47 @@ beforeEach(() => {
 afterEach(async () => { app?.unmount(); app = undefined; ElMessageBox.close(); ElMessage.closeAll(); document.body.innerHTML = ''; await flush() })
 
 describe('增值费用运行时交互', () => {
+  it('回显旧说明为文字，保存排版、已上传媒体顺序与纯文字摘要', async () => {
+    records[0].description = '旧说明 <示例>'
+    await mount()
+    button('编辑', host).click()
+    await flush()
+    const drawer = document.querySelector('.el-drawer')!
+    const editor = drawer.querySelector<HTMLElement>('[contenteditable="true"]')!
+    expect(editor.textContent).toBe('旧说明 <示例>')
+    editor.innerHTML = '<h2>保障项目</h2><p>费用 &amp; 项目<img data-asset-id="image-1" src="https://media.example/image.jpg">说明</p><p><video controls data-asset-id="video-1" src="https://media.example/video.mp4"></video></p>'
+    editor.dispatchEvent(new Event('input', { bubbles: true }))
+    await flush()
+    button('保存', drawer).click()
+    await vi.waitFor(() => expect(api.request.mock.calls.some(([, init]) => init?.method === 'PATCH')).toBe(true))
+    const [, init] = api.request.mock.calls.find(([, options]) => options?.method === 'PATCH')!
+    const payload = JSON.parse(String(init.body))
+    expect(payload.description).toBe('保障项目 费用 & 项目 说明')
+    expect(payload.descriptionContent.nodes.map((node: { type: string }) => node.type)).toEqual(['heading', 'paragraph', 'image', 'paragraph', 'video'])
+    expect(payload.descriptionContent.assets.map((asset: { assetId: string }) => asset.assetId)).toEqual(['image-1', 'video-1'])
+    await vi.waitFor(() => expect(host.textContent).toContain(payload.description))
+    button('编辑', host).click()
+    await flush()
+    expect(editor.querySelector('h2')?.textContent).toBe('保障项目')
+    expect(editor.querySelectorAll('img,video')).toHaveLength(2)
+  })
+  it('重开时保留媒体 URL、替代文字和纯文字中的特殊字符', async () => {
+    const url = 'https://media.example/photo.png?label="标题"&n=1'
+    const alt = '“说明” "内容" <费用>'
+    records[0].descriptionContent = {
+      schema: 'daodaorv.rich-content', version: 1,
+      nodes: [{ type: 'text', text: '<价格 & 内容>' }, { type: 'image', assetId: 'photo', alt }],
+      assets: [{ assetId: 'photo', url, version: '', hash: '' }]
+    }
+    await mount()
+    button('编辑', host).click()
+    await flush()
+    const editor = document.querySelector('[contenteditable="true"]')!
+    expect(editor.textContent).toBe('<价格 & 内容>')
+    const image = editor.querySelector('img')!
+    expect(image.getAttribute('src')).toBe(url)
+    expect(image.getAttribute('alt')).toBe(alt)
+  })
   it('为门店新增费用固定本店范围，公共费用只读', async () => {
     storeId = 'store-test'
     await mount(false)

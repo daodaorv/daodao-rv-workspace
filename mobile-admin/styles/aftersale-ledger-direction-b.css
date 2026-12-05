@@ -63,7 +63,8 @@ textarea.aftersale-fee-field {
   gap: 16rpx;
 }
 
-.aftersale-fee-grid > :not(.action),
+.aftersale-fee-grid > view,
+.aftersale-fee-grid > .aftersale-fee-field,
 .aftersale-fee-grid > .aftersale-fee-file {
   grid-column: 1 / -1;
 }

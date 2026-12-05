@@ -179,7 +179,7 @@ export async function registerHostingRoutes(app: FastifyInstance) {
 
   app.get('/v1/hosting/static-parking/addons', async () => {
     const fees = await listStaticParkingAddons(app.prisma)
-    return success({ items: fees.map(({ id, version, name, priceCents }) => ({ id, version, name, priceCents })) })
+    return success({ items: fees.map(({ id, version, name, priceCents, description, descriptionContent }) => ({ id, version, name, priceCents, description, descriptionContent })) })
   })
 
   app.post('/v1/hosting/static-parking/apply', { preHandler: [app.authenticate] }, async (request, reply) => {

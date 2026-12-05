@@ -139,6 +139,10 @@ PC 和微信平台财务分别使用 `/api/admin` 与 `/api/ops` 下的 `/v1/hos
 - 在职员工凭 `vehicles.manage` 通过 `GET /api/ops/v1/vehicles` 查询车辆，通过 `GET /api/ops/v1/vehicles/:id` 打开档案。列表和详情按当前车辆归属限定门店，设置了组织的门店员工同时受组织约束。车辆调走后，旧门店再次打开详情返回 404。门店范围的账号未绑定门店时返回 403。
 - 列表支持关键字、车辆状态、业务形态、门店、城市和分页，返回 `vehicles` 和 `pagination`。档案展示车辆基本参数、归属、保险、年检和保养日期。车主联系方式及关联订单的客户资料仍由各自业务入口授权。
 
+## 2026-12-04 增值费用说明
+
+费用目录的 `description` 提供纯文字，`descriptionContent` 提供可选的结构化富文本。客户可按原有费用选择流程查看说明，点击说明图标独立于勾选、数量和报价。移动管理端编辑含富文本的费用时省略两个说明字段，服务端保留原内容。
+
 ## 2026-11-26 增值费用配置维护
 
 - PC 和微信费用列表返回当前 `scopeType`、`storeId`、费用权限 `permissions` 以及每条记录可执行的 `actions`。服务端对每次操作重新校验权限、当前范围和版本。门店人员仅可维护独属于本店的收费配置，创建和编辑时同样检查提交的目标范围。
@@ -843,9 +847,7 @@ PC与现场 `POST {prefix}/v1/cooperation/parking-services/:id/movements` 严格
 - 社区图片上传现行路径是 `POST /api/v1/community/upload/image`，不是旧文档中的 `POST /api/v1/community/upload-image`。
 - 社区图片上传现行请求体是 `multipart/form-data` + `file`，不再接受 JSON `{ filePath }` 假上传。
 - 首页社区精选直接复用 `GET /api/v1/community/posts?featured=true&page=1&pageSize=4`，不再单造首页精选接口。
-- 众筹统计现行路径是 `GET /api/v1/crowdfunding/statistics`，不是旧草案中的 `GET /api/v1/crowdfunding/stats`。
-- 2026-05-10 历史快照曾标注众筹份额市场、收益提现、自用预约仍是 400 占位；当前有效路径包括 `GET /api/v1/crowdfunding/shares/{id}`、`GET /api/v1/crowdfunding/share-market`、`POST /api/v1/crowdfunding/shares/sell`、`POST /api/v1/crowdfunding/shares/:id/buy`、`POST /api/v1/crowdfunding/shares/:id/cancel`、`GET /api/v1/crowdfunding/income-records`、`POST /api/v1/crowdfunding/withdraw`。众筹自用预约实体已删除，旧 self-use 路由不再注册。
-- `GET /api/v1/users/crowdfunding/assets` 不存在；不要按旧草案补这个入口。
+- 众筹业务已于 2026-12-04 整体下线：`/api/v1/crowdfunding/*` 及 `GET /api/v1/users/crowdfunding/assets` 一律返回 404，不得按旧草案补入口。历史路径（`statistics`、`shares`、`share-market`、`income-records`、`withdraw` 等）仅作演进留档，不作为现行契约。`p2-crowdfunding-contract.test.mjs` 保留作为 404 回归证据。
 
 ### 2.6 UI 约束
 
@@ -877,7 +879,7 @@ PC与现场 `POST {prefix}/v1/cooperation/parking-services/:id/movements` 严格
 | 钱包与提现审核 | 已闭环，提现审核已接入高风险二次确认、后端固定确认语校验和审计 metadata 留痕 |
 | 托管购车、自有车托管、车主自用 | 已闭环 |
 | PC 托管资产运营摘要 | 已闭环，基于真实托管绑定、合同字段、车辆档案和收益订单返回只读运营摘要与合同/保险/维保提示 |
-| 众筹项目、认购、份额交易、收益提现、自用预约 | 已闭环，用户侧收益摘要已基于真实 `CrowdfundingIncomeRecord` 聚合回显 |
+| 众筹项目、认购、份额交易、收益提现、自用预约 | 已于 2026-12-04 整体下线，四端入口与后端路由均已移除，404 回归测试保留 |
 | 企业团建需求 | 已闭环为 readiness 台账，用户侧可提交和查询企业租车、团建活动、活动保障、长期用车需求，PC 管理端可创建、筛选、审核并维护合同、发票、授信和对公结算准备度 |
 | 营地与旅游预订工作台 | 已闭环，保险方案、附加服务、保险费和服务费已在用户侧详情、PC 管理端列表和人工验收数据中可追溯 |
 | 页面装修（首页、优惠券商城、会员、社区、托管、推广中心）、租车须知、社区、帮助、评价、分享推广 | 已闭环 |

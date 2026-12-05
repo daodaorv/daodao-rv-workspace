@@ -184,7 +184,7 @@ async function save() {
   try {
     await createCommissionPlan({
       planNo: input.planNo, businessType: 'vehicle_rental', basisType: 'fee_items',
-      settlementTrigger: 'order_completed', settlementCycle: 'monthly', refundAdjustmentRule: 'proportional',
+      settlementTrigger: 'order_completed_refund_window', settlementCycle: 'monthly', refundAdjustmentRule: 'proportional', refundWindowDays: 0,
       rentalTerms, participants: [...shareRows.value, { partyId: 'platform', role: 'platform', basisPoints: platformBasisPoints.value }],
     })
     visible.value = false

@@ -21,6 +21,7 @@ export async function registerCustomerValueFeeRoutes(app: FastifyInstance) {
       version: item.version,
       name: item.name,
       description: item.description,
+      descriptionContent: item.descriptionContent,
       businessLine: item.businessLine,
       feeType: item.feeType,
       quantityUnit: item.quantityUnit,

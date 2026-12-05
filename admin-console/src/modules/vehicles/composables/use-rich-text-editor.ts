@@ -6,7 +6,7 @@ import { createVehicleMediaUploadSession, uploadVehicleDraftMedia } from '@/api/
 
 /** A new vehicle/profile can upload detail media before it has a database ID. */
 export function useVehicleDraftMediaUpload(options: {
-  domain: 'vehicle-models' | 'vehicles'
+  domain: 'vehicle-models' | 'vehicles' | 'value-fees'
   visible: Ref<boolean>
   draftKey: Ref<unknown>
 }) {

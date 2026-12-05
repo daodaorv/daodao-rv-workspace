@@ -49,6 +49,7 @@ export function feePayload(draft, row) {
     scopeType: draft.scopeType, scope, quantityUnit,
     maxQuantity: quantityUnit && draft.pricingUnit !== 'per_order' ? optionalCount(draft.maxQuantity, 1000, '单笔数量上限') : null,
     excludeFromCommission: rental ? draft.excludeFromCommission : null, required: draft.required, defaultSelected: draft.defaultSelected,
-    description: draft.description.trim(), sort: draft.sort, ...(row ? { version: row.version } : {}),
+    ...(row?.descriptionContent ? {} : { description: draft.description.trim() }),
+    sort: draft.sort, ...(row ? { version: row.version } : {}),
   }
 }

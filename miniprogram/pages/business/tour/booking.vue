@@ -1,4 +1,5 @@
 <template>
+  <view>
   <scroll-view scroll-y class="page">
     <view class="panel">
       <view class="title">{{ tour.title }}</view>
@@ -44,10 +45,9 @@
           @tap="selectInsurance(index)"
         >
           <view class="option-row">
-            <text>{{ plan.name }}</text>
+            <view><text>{{ plan.name }}</text><FeeDescriptionButton :fee="plan" @open="activeFee = $event" /></view>
             <text>+¥{{ plan.price }}/人</text>
           </view>
-          <text class="helper-text">{{ plan.description }}</text>
         </view>
       </view>
     </view>
@@ -63,10 +63,9 @@
           @tap="toggleService(index)"
         >
           <view class="option-row">
-            <text>{{ service.name }}</text>
+            <view><text>{{ service.name }}</text><FeeDescriptionButton :fee="service" @open="activeFee = $event" /></view>
             <text>+¥{{ service.price }}{{ service.perPerson ? '/人' : '/单' }}</text>
           </view>
-          <text class="helper-text">{{ service.description }}</text>
         </view>
       </view>
     </view>
@@ -136,9 +135,15 @@
       <button class="submit-btn" :loading="submitting" @tap="submitBooking">提交预订</button>
     </view>
   </scroll-view>
+  <FeeDescriptionPopup :fee="activeFee" @close="activeFee = null" />
+  </view>
 </template>
 
 <script setup lang="ts">
+import FeeDescriptionButton from '@/components/business/FeeDescriptionButton.vue'
+import FeeDescriptionPopup from '@/components/business/FeeDescriptionPopup.vue'
+import type { FeeDescription } from '@/utils/fee-description'
+
 import { computed, reactive, ref, watch } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import {
@@ -151,6 +156,8 @@ import {
 import { buildRedirectUrl, isLoggedIn, requireLogin } from '@/utils/auth'
 import { logger } from '@/utils/logger'
 import { buildTourOrderCache, getTourOrderCacheKey } from '@/utils/tour'
+
+const activeFee = ref<FeeDescription | null>(null)
 
 const tourId = ref('')
 const batchId = ref('')
@@ -168,7 +175,7 @@ const tour = reactive({
   bookingNotices: [] as string[],
   pricePerPerson: 0,
   childPrice: 0,
-  fees: [] as Array<{ id: string; name: string; description: string; feeType: string; pricingUnit: string; price: number; excludeFromCommission: boolean }>
+  fees: [] as Array<{ id: string; name: string; description: string; descriptionContent?: unknown; feeType: string; pricingUnit: string; price: number; excludeFromCommission: boolean }>
 })
 
 const batch = reactive({
@@ -190,14 +197,13 @@ const form = reactive({
 })
 
 const insurancePlans = computed(() => tour.fees
-  .filter((fee) => fee.feeType === 'insurance_fee')
-  .map((fee) => ({ ...fee, price: fee.price, description: fee.description || '以旅游产品费用目录说明为准' })))
+  .filter((fee) => fee.feeType === 'insurance_fee'))
 
 const selectedInsurance = ref(0)
 
 const selectedInsurancePlan = computed(() => insurancePlans.value[selectedInsurance.value] || insurancePlans.value[0] || { id: '', name: '不购买保险', price: 0, description: '' })
 
-const additionalServices = ref<Array<{ id: string; name: string; price: number; description: string; perPerson: boolean; selected: boolean }>>([])
+const additionalServices = ref<Array<{ id: string; name: string; price: number; description: string; descriptionContent?: unknown; perPerson: boolean; selected: boolean }>>([])
 
 const selectedAdditionalServices = computed(() =>
   additionalServices.value
@@ -279,7 +285,7 @@ const loadBookingContext = async () => {
 
     additionalServices.value = tour.fees
       .filter((fee) => fee.feeType === 'services_fee')
-      .map((fee) => ({ id: fee.id, name: fee.name, price: fee.price, description: fee.description || '以旅游产品费用目录说明为准', perPerson: fee.pricingUnit === 'per_person' || fee.pricingUnit === 'per_child', selected: false }))
+      .map((fee) => ({ id: fee.id, name: fee.name, price: fee.price, description: fee.description, descriptionContent: fee.descriptionContent, perPerson: fee.pricingUnit === 'per_person' || fee.pricingUnit === 'per_child', selected: false }))
 
     batch.id = selectedBatch.id
     batch.departureDate = selectedBatch.departureDate

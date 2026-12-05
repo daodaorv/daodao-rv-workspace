@@ -7,12 +7,12 @@ import { createOssClient, type OssRuntimeConfig, ossObjectKey, resolveOssConfig 
 
 const MEDIA_LIBRARY_PUBLIC_DOMAINS = new Set([
   'media-library', 'vehicle-models', 'vehicles', 'campsites', 'tours', 'community', 'ratings',
-  'content-pages', 'help', 'rental-rules', 'stores', 'special-offers', 'mall'
+  'content-pages', 'help', 'rental-rules', 'value-fees', 'stores', 'special-offers', 'mall'
 ])
 
 const PUBLIC_SYNC_KINDS = new Set([
   'media-library', 'vehicle-models', 'vehicles', 'campsites', 'tours', 'community', 'ratings',
-  'content-pages', 'help', 'rental-rules', 'stores', 'special-offers'
+  'content-pages', 'help', 'rental-rules', 'value-fees', 'stores', 'special-offers'
 ])
 
 export function isMediaLibraryPublicDomain(domain: string) {

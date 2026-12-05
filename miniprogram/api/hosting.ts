@@ -154,6 +154,8 @@ export function getStaticParkingRenewalOptions(application: Pick<StaticParkingAp
 }
 
 export interface StaticParkingAddon {
+  description?: string
+  descriptionContent?: unknown
   id: string
   version: number
   name: string

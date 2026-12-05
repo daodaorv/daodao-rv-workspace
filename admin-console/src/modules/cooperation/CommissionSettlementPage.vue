@@ -322,6 +322,7 @@ const planTerms = ref({
   settlementTrigger: "completed_after_dispute",
   settlementCycle: "monthly",
   refundAdjustmentRule: "next_period",
+  refundWindowDays: 0,
 });
 const tab = ref(props.mode === "suppliers" ? "suppliers" : props.initialTab),
   planVisible = ref(false),
@@ -390,7 +391,7 @@ const loadPlans = async () => {
 const openNewPlan = async () => {
   copiedPlanVersion.value = null;
   plan.value = { planNo: "", businessType: "vehicle_rental" };
-  planTerms.value = { basisType: "fee_items", applicableFeeTypes: [], excludedFeeTypes: [], settlementTrigger: "completed_after_dispute", settlementCycle: "monthly", refundAdjustmentRule: "next_period" };
+  planTerms.value = { basisType: "fee_items", applicableFeeTypes: [], excludedFeeTypes: [], settlementTrigger: "order_completed_refund_window", settlementCycle: "monthly", refundAdjustmentRule: "next_period", refundWindowDays: 0 };
   platformPoints.value = 7000;
   participants.value = [{ partyId: "", role: "partner", basisPoints: 3000 }];
   planScopes.value = [{ resourceType: "product_line", resourceId: "vehicle_rental", role: "" }];
@@ -408,7 +409,8 @@ const copyPlan = async (source: CommissionPlan) => {
     basisType: source.basisType,
     applicableFeeTypes: [...source.applicableFeeTypes],
     excludedFeeTypes: [...source.excludedFeeTypes],
-    settlementTrigger: source.settlementTrigger,
+    settlementTrigger: 'order_completed_refund_window',
+    refundWindowDays: source.refundWindowDays,
     settlementCycle: source.settlementCycle,
     refundAdjustmentRule: source.refundAdjustmentRule,
   };

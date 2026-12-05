@@ -113,13 +113,13 @@ jobs:
           (cd release && find . -type f -printf '%P\0' | sort -z | xargs -0 sha256sum > ../SHA256SUMS)
           mv SHA256SUMS release/SHA256SUMS
 
-      # The legacy server release still backs up PostgreSQL. Keep verification available
-      # while preventing MySQL artifacts from reaching that release path.
+      # Production release path is MySQL 8.4 end to end (schema, migrate, backup).
+      # Fail fast if the artifact is not a MySQL build, so a mismatched provider never reaches the server.
       - name: Check production database compatibility
         if: ${{ !inputs.test_only }}
         run: |
-          if grep -Eq 'provider[[:space:]]*=[[:space:]]*"mysql"' backend/prisma/schema.prisma; then
-            echo '::error::生产发布仍使用 PostgreSQL 备份流程，需先完成并验证 MySQL 生产切换。'
+          if ! grep -Eq 'provider[[:space:]]*=[[:space:]]*"mysql"' backend/prisma/schema.prisma; then
+            echo '::error::生产发布要求 Prisma provider=mysql，当前制品不是 MySQL 构建。'
             exit 1
           fi
 

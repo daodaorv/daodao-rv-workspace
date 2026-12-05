@@ -2,15 +2,15 @@
 
 本文件是 PC 管理端、后端与数据库表结构的唯一发布操作说明。小程序和移动管理端小程序仍独立提交微信平台。
 
-## 当前适用边界（2026-11-01 复核）
+## 当前适用边界（2026-12-04 复核）
 
-| 工作流 | 当前数据库服务 | 本次确认范围 |
+| 工作流 | 数据库服务 | 说明 |
 | --- | --- | --- |
-| `quality-gate.yml` | MySQL 8.4 | 源码配置已转换；本次未触发远端运行 |
-| `unified-reception-test.yml` | MySQL 8.4 | 源码配置已转换；本次未触发远端运行 |
-| `deploy-production.yml` | PostgreSQL 16 | 与当前 MySQL Prisma provider 不一致，发布链路尚未完成转换验收 |
+| `quality-gate.yml` | MySQL 8.4 | runner 内临时服务 + 按次隔离测试库 |
+| `unified-reception-test.yml` | MySQL 8.4 | runner 内临时服务 + 按次隔离测试库 |
+| `deploy-production.yml` | MySQL 8.4 | 发布链路已统一为 MySQL：验证服务、Prisma provider、服务器备份均一致 |
 
-下文自动发布、服务器、备份和公网验收是原发布流程及历史结果，不代表当前 MySQL 源码已具备发布条件。本次未修改工作流、推送代码或操作生产环境；重新启用发布前须单独核对数据库、镜像、迁移与回滚方案。
+下文自动发布、服务器、备份和公网验收描述的是当前 MySQL 发布流程。发布前仍须单独核对数据库引擎版本、镜像、迁移、备份恢复演练与回滚方案；未做真实生产账号验收和整库恢复演练前，不把"代码就绪"等同于"生产验收通过"。
 
 ## 体检新增发布门禁（2026-10-02）
 
@@ -28,7 +28,7 @@
 
 ```text
 提交并推送 main
-  → Linux 临时 PostgreSQL + 按次创建的隔离测试库
+  → Linux 临时 MySQL 8.4 + 按次创建的隔离测试库
   → lint / typecheck / 四端测试 / PC 覆盖率 / 发布失败恢复测试
   → 构建 PC（VITE_API_BASE_URL=/api）并生成 SHA256SUMS
   → SSH 上传带 commit、run ID、attempt 的唯一发布包
@@ -61,7 +61,7 @@ GitHub `production` Environment 保存 `DEPLOY_HOST`、`DEPLOY_PORT`、`DEPLOY_U
 
 ## 独立测试库：绝不使用生产连接
 
-两个验证工作流创建 runner 内的 MySQL 8.4 服务，发布工作流仍配置 PostgreSQL 16；不得把三者混称为同一数据库拓扑。初始 `daodao_dev` 仅提供 runner 内的本机数据库连接。后端测试由 `scripts/run-backend-tests.mjs`、跨端真实 API 测试由 `scripts/run-isolated-http-tests.mjs` 各自按次创建 `daodao_test_run_*` 数据库，在其中迁移、seed、测试并尝试精确回收。工作流不使用固定测试库或生产 Secret，也不对初始库运行写入型测试。
+三个工作流统一创建 runner 内的 MySQL 8.4 服务，与服务器生产 MySQL 8.4 同引擎。初始 `daodao_dev` 仅提供 runner 内的本机数据库连接。后端测试由 `scripts/run-backend-tests.mjs`、跨端真实 API 测试由 `scripts/run-isolated-http-tests.mjs` 各自按次创建 `daodao_test_run_*` 数据库，在其中迁移、seed、测试并尝试精确回收。工作流不使用固定测试库或生产 Secret，也不对初始库运行写入型测试。
 
 真实 API 编排器启动独立后端并在写入前通过 `/ready/identity` 核对数据库；PC 浏览器、移动管理端和小程序合同检查共用该运行的隔离目标。质量门禁与发布前验证显式安装 Playwright Chromium。发布工作流独立运行完整根级测试和 PC 覆盖率检查；GitHub Actions 的质量门禁与发布仍为并行工作流，生产迁移/恢复边界另按本文件的备份与发布章节核验。
 
@@ -76,7 +76,7 @@ GitHub `production` Environment 保存 `DEPLOY_HOST`、`DEPLOY_PORT`、`DEPLOY_U
 - `/www/wwwroot/zulin.daodaorv.com/releases/<编号>`：前端构建。
 - `/opt/daodaorv-prod/backups/<编号>`：私有发布前快照，目录权限 700。
 
-备份必须包含 `production.dump`、四个实际挂载的 uploads/contracts/acceptance/finance 卷压缩包、Compose、`.env`、旧镜像 ID 和旧前端目标。数据库归档执行 `pg_restore --list` 检查；媒体归档执行目录校验。备份失败立即停止发布并恢复应用。此检查不等于已完成全量数据库灾难恢复演练。
+备份必须包含 `production.sql`（mysqldump 单事务快照）、四个实际挂载的 uploads/contracts/acceptance/finance 卷压缩包、Compose、`.env`、旧镜像 ID 和旧前端目标。数据库归档执行 `CREATE TABLE` 结构检查；媒体归档执行目录校验。备份失败立即停止发布并恢复应用。此检查不等于已完成全量数据库灾难恢复演练。
 
 后端以不可变版本标签构建，并记录 commit 镜像标签。失败恢复按旧镜像 **ID** 重建应用，不能按已被覆盖的 `release` 标签恢复。前端通过临时符号链接加原子重命名切换；公网版本、首页内容或资源检查失败时恢复旧链接与旧镜像。
 

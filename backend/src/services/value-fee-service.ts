@@ -1,5 +1,6 @@
 import type { Prisma, PrismaClient, ValueFee } from '@prisma/client'
 import { insensitiveWhere } from '../lib/mysql-search.js'
+import { feeDescriptionSchema } from '../lib/value-fee-description.js'
 import { z } from 'zod'
 import { staticParkingAddonCategory } from './static-parking-addons.js'
 import { createHttpError } from '../routes/admin-helpers.js'
@@ -64,7 +65,9 @@ export function getRentalFeeConfigurationIssues(value: Pick<ValueFee, 'businessL
 export const valueFeeBaseSchema = z.object({
   code: z.string().trim().min(1).max(80).optional(),
   name: z.string().trim().min(1).max(100),
-  description: z.string().trim().max(1000).default(''),
+  description: z.string().trim().max(1000).optional(),
+  descriptionContent: feeDescriptionSchema.optional(),
+  mediaUploadSessionIds: z.array(z.string().trim().min(1)).max(4).optional(),
   businessLine: z.enum(['rental', 'campsite', 'tour', 'cooperation', 'hosting', 'static_parking']),
   feeType: z.string().trim().min(1).max(80),
   quantityUnit: z.enum(rentalQuantityUnits).nullable().optional(),
@@ -81,6 +84,7 @@ export const valueFeeBaseSchema = z.object({
 }).strict()
 
 export function validateValueFeeRules(value: z.infer<typeof valueFeeBaseSchema>, ctx: z.RefinementCtx) {
+  if (value.mediaUploadSessionIds?.length && !value.descriptionContent) ctx.addIssue({ code: 'custom', path: ['descriptionContent'], message: '绑定媒体需要提交费用说明' })
   if (value.businessLine === 'static_parking' || value.feeType === staticParkingAddonCategory) {
     if (value.businessLine !== 'static_parking' || value.feeType !== staticParkingAddonCategory ||
       value.pricingUnit !== 'per_order' || value.scopeType !== 'platform' || Object.keys(value.scope).length ||
@@ -129,7 +133,7 @@ export function normalizeValueFeeCode(code: string | undefined, name: string, bu
   return [prefix, normalized].filter(Boolean).join('-') || 'value-fee'
 }
 
-export function toValueFeePayload(item: Pick<ValueFee, 'id' | 'code' | 'name' | 'description' | 'businessLine' | 'feeType' | 'quantityUnit' | 'pricingUnit' | 'priceCents' | 'maxQuantity' | 'excludeFromCommission' | 'scopeType' | 'scope' | 'required' | 'defaultSelected' | 'maxDays' | 'sourceType' | 'sourceId' | 'version' | 'status' | 'createdAt' | 'updatedAt'>) {
+export function toValueFeePayload(item: Pick<ValueFee, 'id' | 'code' | 'name' | 'description' | 'descriptionContent' | 'businessLine' | 'feeType' | 'quantityUnit' | 'pricingUnit' | 'priceCents' | 'maxQuantity' | 'excludeFromCommission' | 'scopeType' | 'scope' | 'required' | 'defaultSelected' | 'maxDays' | 'sourceType' | 'sourceId' | 'version' | 'status' | 'createdAt' | 'updatedAt'>) {
   const payload = item
   return {
     ...payload,

@@ -32,9 +32,10 @@
     <view v-if="selected && addons.length" class="summary">
       <text class="label">静态停放保管增值（可选，单独计费）</text>
       <checkbox-group @change="changeAddons">
-        <label v-for="addon in addons" :key="addon.id" class="store-option">
-          <checkbox :value="addon.id" :checked="addonIds.includes(addon.id)" />{{ addon.name }} · {{ money(addon.priceCents) }} 元
-        </label>
+        <view v-for="addon in addons" :key="addon.id" class="store-option">
+          <label><checkbox :value="addon.id" :checked="addonIds.includes(addon.id)" />{{ addon.name }} · {{ money(addon.priceCents) }} 元</label>
+          <FeeDescriptionButton :fee="addon" @open="activeFee = $event" />
+        </view>
       </checkbox-group>
       <text class="price">合计 {{ money(selected.packageFee + addonTotal) }} 元</text>
     </view>
@@ -57,9 +58,10 @@
         <view v-if="renewalSelection && addons.length">
           <text class="label">静态停放保管增值（可选，单独计费）</text>
           <checkbox-group @change="changeRenewalAddons">
-            <label v-for="addon in addons" :key="addon.id" class="store-option">
-              <checkbox :value="addon.id" :checked="renewalAddonIds.includes(addon.id)" />{{ addon.name }} · {{ money(addon.priceCents) }} 元
-            </label>
+            <view v-for="addon in addons" :key="addon.id" class="store-option">
+              <label><checkbox :value="addon.id" :checked="renewalAddonIds.includes(addon.id)" />{{ addon.name }} · {{ money(addon.priceCents) }} 元</label>
+              <FeeDescriptionButton :fee="addon" @open="activeFee = $event" />
+            </view>
           </checkbox-group>
         </view>
         <text v-if="renewalSelection" class="price">本次续费 {{ renewalSelection.months }} 个月 · 合计 {{ money(renewalSelection.packageFee + renewalAddonTotal) }} 元</text>
@@ -69,9 +71,14 @@
       <button v-if="item.vehicle" @tap="viewRecords(item.vehicle.id)">查看维护与事件记录</button>
     </view>
     <button v-if="applicationPage < applicationPages" size="mini" :disabled="loading || loadingMore" @tap="loadMore">{{loadingMore?'加载中…':'加载更多申请'}}</button>
+    <FeeDescriptionPopup :fee="activeFee" @close="activeFee = null" />
   </view>
 </template>
 <script setup lang="ts">
+import FeeDescriptionButton from '@/components/business/FeeDescriptionButton.vue'
+import FeeDescriptionPopup from '@/components/business/FeeDescriptionPopup.vue'
+import type { FeeDescription } from '@/utils/fee-description'
+
 import { computed, ref } from 'vue'
 import ParkingDeliveryActions from './ParkingDeliveryActions.vue'
 import { getNativePaymentProvider, getPaymentAuthCode } from '@/utils/native-payment'
@@ -92,6 +99,8 @@ const base='/v1/hosting/static-parking'
 const plans=ref<Plan[]>([]), applications=ref<Application[]>([]), site=ref('outdoor'), vehicleType=ref(''), months=ref(1), planId=ref(''), busy=ref(false), loading=ref(false), error=ref('')
 const applicationPage=ref(0), applicationPages=ref(0), loadingMore=ref(false)
 const renewingId=ref(''), renewalMonths=ref<StaticParkingMonths>(1), renewalMethod=ref<StaticParkingPaymentMethod>('balance'), renewalKey=ref('')
+const activeFee = ref<FeeDescription | null>(null)
+
 const addons = ref<StaticParkingAddon[]>([])
 const addonIds = ref<string[]>([])
 const renewalAddonIds = ref<string[]>([])

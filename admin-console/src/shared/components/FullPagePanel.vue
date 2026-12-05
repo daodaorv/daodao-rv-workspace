@@ -1,5 +1,5 @@
 <template>
-  <el-dialog :model-value="modelValue" :title="title" fullscreen class="full-page-panel" :close-on-click-modal="false" destroy-on-close @update:model-value="$emit('update:modelValue', $event)">
+  <el-dialog :model-value="modelValue" :title="title" fullscreen modal-class="workspace-panel-overlay" class="full-page-panel" :close-on-click-modal="false" destroy-on-close @update:model-value="$emit('update:modelValue', $event)">
     <div class="full-page-panel__body"><slot /></div>
   </el-dialog>
 </template>
