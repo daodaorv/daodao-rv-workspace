@@ -64,12 +64,15 @@ function planScopesOverlap(left: PlanScope[], right: PlanScope[]) {
 }
 const planSchema = z.object({
   planNo: z.string().trim().min(3).max(80), businessType: z.string().trim().min(1).max(80), basisType: z.string().trim().min(1).max(80),
+  serviceRules: z.object({ directBps: z.number().int().min(0).max(10000).optional(), franchiseBps: z.number().int().min(0).max(10000).optional(), channelBps: z.number().int().min(0).max(10000).optional(), departureBps: z.number().int().min(0).max(10000).optional(), returnBps: z.number().int().min(0).max(10000).optional() }).strict().optional(),
   participants: z.array(participantSchema).min(1).max(100), applicableFeeTypes: z.array(z.string().trim().min(1).max(80)).max(100).default([]),
   excludedFeeTypes: z.array(z.string().trim().min(1).max(80)).max(100).default([]),
   settlementTrigger: z.literal('order_completed_refund_window'), settlementCycle: z.string().trim().min(1).max(80), refundAdjustmentRule: z.string().trim().min(1).max(120), refundWindowDays: z.number().int().min(0).max(3650),
   rentalTerms: rentalTermsSchema.optional(),
   scopes: z.array(z.object({ resourceType: z.enum(['product_line', 'vehicle', 'campsite', 'tour', 'service']), resourceId: z.string().trim().min(1).max(120), role: z.string().trim().max(60).optional() }).strict()).max(200).default([])
 }).strict().superRefine((plan, context) => {
+  const split = plan.serviceRules
+  if ((split?.departureBps != null || split?.returnBps != null) && (split?.departureBps ?? 0) + (split?.returnBps ?? 0) !== 10000) context.addIssue({ code: z.ZodIssueCode.custom, path: ['serviceRules'], message: '异地还车发车与还车比例必须合计100%' })
   if (plan.businessType === 'vehicle_rental') {
     const terms = plan.rentalTerms
     const validTerms = terms && (terms.sourceType === 'hosting' ? terms.ownerBasisPoints != null && !terms.cooperationTerms
@@ -100,6 +103,7 @@ function parsePlan(value: unknown) {
 }
 const allocationQuerySchema = z.object({ orderId: z.string().trim().optional(), partyId: z.string().trim().optional(), partyRole: z.string().trim().optional(), businessType: z.string().trim().optional(), planId: z.string().trim().optional(), status: z.string().trim().optional(), page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(100).default(50) })
 function dateEndExclusive(value?: string) { if (!value) return undefined; const date = new Date(`${value}T00:00:00.000Z`); date.setUTCDate(date.getUTCDate() + 1); return date }
+function nextMonthFifteenth(value?: Date | null) { const base = value ? new Date(value) : new Date(); return new Date(Date.UTC(base.getUTCFullYear(), base.getUTCMonth() + 1, 15, 0, 0, 0, 0)) }
 
 async function platformOnly(app: FastifyInstance, request: FastifyRequest) {
   if (process.env.COMMISSION_MANAGEMENT_ENABLED !== 'true') throw createHttpError(503, '分润管理尚未完成上线验收')
@@ -394,7 +398,8 @@ export async function registerAdminCommissionRoutes(app: FastifyInstance) {
        const partner = await tx.cooperationPartner.findUnique({ where: { id: first.partyId }, select: { id: true, status: true, settlementAccounts: { where: { status: 'active', isDefault: true, accountType: 'bank' }, take: 1, select: { id: true, accountName: true, accountNumber: true, bankName: true } } } })
        const bank = partner?.settlementAccounts[0]
        if (partner && (partner.status !== 'active' || !bank?.accountName.trim() || !bank.accountNumber.trim() || !bank.bankName?.trim())) throw createHttpError(409, '合作方未启用或尚未配置有效的默认银行结算账户')
-       const batch = await tx.commissionSettlementBatch.create({ data: { statementNo: `CS-${new Date().toISOString().slice(0, 10).replaceAll('-', '')}-${randomUUID().replaceAll('-', '').slice(0, 10).toUpperCase()}`, partyId: first.partyId, partyRole: first.partyRole, periodFrom: body.periodFrom ? new Date(body.periodFrom) : null, periodTo: body.periodTo ? new Date(body.periodTo) : null, totalCents, settlementAccountId: partner?.settlementAccounts[0]?.id ?? null, createdById: request.user.sub } })
+       const periodTo = body.periodTo ? new Date(body.periodTo) : null
+       const batch = await tx.commissionSettlementBatch.create({ data: { statementNo: `CS-${new Date().toISOString().slice(0, 10).replaceAll('-', '')}-${randomUUID().replaceAll('-', '').slice(0, 10).toUpperCase()}`, partyId: first.partyId, partyRole: first.partyRole, periodFrom: body.periodFrom ? new Date(body.periodFrom) : null, periodTo, settlementDueAt: nextMonthFifteenth(periodTo), totalCents, settlementAccountId: partner?.settlementAccounts[0]?.id ?? null, createdById: request.user.sub } })
       const attached = await tx.commissionAllocation.updateMany({ where: { id: { in: allocations.map(item => item.id) }, status: 'approved', settlementBatchId: null }, data: { settlementBatchId: batch.id } })
       if (attached.count !== allocations.length) throw createHttpError(409, '分润记录已变化，请刷新后重试')
       await tx.adminAuditLog.create({ data: { module: 'commission', action: 'commission.settlement_batch.create', actorId: request.user.sub, targetType: 'commission_settlement_batch', targetId: batch.id, after: { totalCents, settlementAccountId: batch.settlementAccountId, allocationIds: allocations.map(item => item.id) } } })

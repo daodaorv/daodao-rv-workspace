@@ -163,6 +163,8 @@ export interface AdminInviteRewardRuleRecord {
   triggerEvent: AdminInviteRewardRuleTriggerEvent
   rewardType: AdminInviteRewardRuleRewardType
   rewardAmount: number
+  rewardMode?: 'fixed' | 'order_rate'
+  orderRateBps?: number | null
   couponId?: string | null
   startsAt?: string | null
   endsAt?: string | null
@@ -186,6 +188,8 @@ export interface CreateAdminInviteRewardRuleParams {
   triggerEvent: AdminInviteRewardRuleTriggerEvent
   rewardType: AdminInviteRewardRuleRewardType
   rewardAmount: number
+  rewardMode?: 'fixed' | 'order_rate'
+  orderRateBps?: number | null
   couponId?: string | null
   startsAt?: string | null
   endsAt?: string | null
@@ -202,6 +206,8 @@ export interface UpdateAdminInviteRewardRuleParams {
   triggerEvent?: AdminInviteRewardRuleTriggerEvent
   rewardType?: AdminInviteRewardRuleRewardType
   rewardAmount?: number
+  rewardMode?: 'fixed' | 'order_rate'
+  orderRateBps?: number | null
   couponId?: string | null
   startsAt?: string | null
   endsAt?: string | null
