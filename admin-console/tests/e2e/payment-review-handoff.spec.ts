@@ -420,8 +420,8 @@ async function expectFocusedStoreHandover(
   expect(opsTask?.orderNo).toBe(input.orderNo)
   expect(opsTask?.taskType).toBe('pickup')
 
-  const evidenceButton = taskRow.getByRole('button', { name: /录入交付资料|继续填写资料/ })
-  const evidenceDialog = page.getByRole('dialog', { name: /资料填报/ })
+  const evidenceButton = taskRow.getByRole('button', { name: '统一验收资料', exact: true })
+  const evidenceDialog = page.getByRole('dialog', { name: '取车交付验收资料', exact: true })
   const originalViewport = page.viewportSize()
   try {
     await evidenceButton.focus()
@@ -768,6 +768,48 @@ test('order detail handover photo and print support keyboard at four viewport wi
       }
     }
     expect(acceptanceWrites).toEqual([])
+  } finally {
+    await cleanupOrder(customer.token, order.id)
+  }
+})
+
+test('订单首屏办理交车，附加车况照可预览并随草稿重新打开', async ({ page }) => {
+  test.setTimeout(120_000)
+  const admin = await login(ADMIN_PHONE)
+  const customer = await login(CUSTOMER_PHONE)
+  const order = await createTransferProofOrder(customer.token, 48)
+  try {
+    await seedAdminSession(page, admin)
+    await approvePaymentReview(page, order.orderNo)
+    const { taskId } = await confirmOrderFromDetail(page, order.orderNo)
+    await page.goto(`/orders/${order.orderNo}`)
+    const open = page.getByRole('button', { name: '办理交车', exact: true })
+    await open.click()
+    const editor = page.getByRole('dialog').filter({ has: page.getByRole('navigation', { name: '验收项目' }) })
+    const inventory = editor.getByRole('button', { name: '钥匙证件与工具', exact: true })
+    await inventory.click()
+    await expect(editor.getByRole('heading', { name: '随车钥匙' })).toBeVisible()
+    await editor.getByPlaceholder('实物状态').first().fill('钥匙齿完好')
+    const photos = editor.getByRole('button', { name: '外观与损伤', exact: true })
+    await photos.click()
+    await editor.locator('input[type=file][multiple]').setInputFiles({ name: '车顶.png', mimeType: 'image/png', buffer: TEST_PNG })
+    await editor.getByPlaceholder('部位，例如车顶').fill('车顶天窗')
+    const thumb = editor.getByRole('img', { name: '车顶天窗' })
+    await expect(thumb).toBeVisible()
+    await thumb.click()
+    const preview = page.getByRole('dialog', { name: '验收照片', exact: true })
+    await expect(preview.getByRole('img', { name: '车辆验收照片' })).toBeVisible()
+    await page.keyboard.press('Escape')
+    const saved = page.waitForResponse(response => response.url().endsWith(`/tasks/${taskId}/acceptance`) && response.request().method() === 'PUT')
+    await editor.getByRole('button', { name: '保存验收草稿' }).click()
+    expect((await saved).ok()).toBe(true)
+    await page.reload()
+    await open.click()
+    await photos.click()
+    await expect(thumb).toBeVisible()
+    await expect(editor.getByPlaceholder('部位，例如车顶')).toHaveValue('车顶天窗')
+    await inventory.click()
+    await expect(editor.getByPlaceholder('实物状态').first()).toHaveValue('钥匙齿完好')
   } finally {
     await cleanupOrder(customer.token, order.id)
   }

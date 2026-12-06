@@ -89,10 +89,12 @@ async function withSession(operation) {
     if (error.statusCode !== 401 || version !== sessionVersion) throw error
   }
   if (version === sessionVersion) {
-    loginReturn = captureLoginReturn(getCurrentPages(), current?.accountId)
+    const pages = getCurrentPages()
+    const atLogin = pages[pages.length - 1]?.route === 'pages/login/index'
+    if (!atLogin) loginReturn = captureLoginReturn(pages, current?.accountId)
     sessionVersion++
     uni.removeStorageSync(sessionKey)
-    requireSession()
+    if (!atLogin) requireSession()
   }
   const error = new Error('登录已失效，请重新登录')
   error.statusCode = 401
@@ -178,7 +180,7 @@ export async function login(phone, password) {
   uni.setStorageSync(sessionKey, { token: result.token, refreshToken: result.refreshToken || '', accountId: profile.id })
   const target = loginReturn
   loginReturn = null
-  openAfterLogin(target, profile.id)
+  await openAfterLogin(target, profile.id)
 }
 
 const cooperationApplicationsPath = '/v1/cooperation/partner-applications'

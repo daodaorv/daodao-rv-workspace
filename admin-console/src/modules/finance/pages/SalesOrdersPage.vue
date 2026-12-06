@@ -33,7 +33,7 @@
         <el-table v-loading="consignmentLoading" :data="consignments"><el-table-column prop="id" label="委托编号"/><el-table-column prop="ownerAccountId" label="车主账号"/><el-table-column prop="vehicleId" label="车辆"/><el-table-column prop="status" label="状态"/><el-table-column label="结算状态"><template #default="{row}">{{ String(row.settlement?.status || '未申请') }}</template></el-table-column><el-table-column prop="createdAt" label="提交时间"/><el-table-column label="操作" min-width="520"><template #default="{row}"><el-button v-for="next in (mallAuth.hasPermission('mall.consignments.manage') ? nextMandateStatuses(row.status) : [])" :key="next.value" link @click="advanceMandate(row,next.value,next.label)">{{ next.label }}</el-button><el-button v-if="row.status==='sold' && mallAuth.hasPermission('mall.settlements.submit')" link type="primary" @click="submitSettlement(row)">申请结算</el-button><template v-if="row.status==='settlement_pending' && row.settlement?.status==='pending_review' && mallAuth.hasPermission('mall.settlements.review')">
       <el-button link type="warning" @click="reviewSettlement(row, true)">复核通过</el-button>
       <el-button link type="danger" @click="reviewSettlement(row, false)">拒绝结算复核</el-button>
-    </template><MallConsignmentEvidence :mandate="row" @changed="loadConsignments" /></template></el-table-column></el-table><el-pagination v-model:current-page="consignmentPage" :page-size="20" :total="consignmentTotal" layout="prev,pager,next,total" @current-change="loadConsignments"/>
+    </template><VehicleIntakePanel scene="consignment" :source-id="row.id" :store-id="row.storeId" :vehicle-id="row.vehicleId" button-label="办理实车入场"/><MallConsignmentEvidence :mandate="row" @changed="loadConsignments" /></template></el-table-column></el-table><el-pagination v-model:current-page="consignmentPage" :page-size="20" :total="consignmentTotal" layout="prev,pager,next,total" @current-change="loadConsignments"/>
       </section>
       <section class="workspace-card" aria-labelledby="mall-sell-applications">
         <h3 id="mall-sell-applications">卖车申请转寄售</h3>
@@ -84,6 +84,7 @@
   </section>
 </template>
 <script setup lang="ts">
+import VehicleIntakePanel from '@/modules/fulfillment/VehicleIntakePanel.vue'
 import { computed, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'

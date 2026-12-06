@@ -1567,6 +1567,25 @@ describe('admin orders contract', () => {
     }
   })
 
+  it('keeps physical custody and reviewed return charges separate from completing the rental', async () => {
+    const order = await createArchiveOrderFixture({ status: 'in_use' })
+    const task = await app.prisma.fulfillmentTask.create({ data: { orderId: order.id, taskNo: `${order.orderNo}-receive`, taskType: 'return', status: 'in_progress' } })
+    const url = `/api/admin/v1/orders/${order.id}`
+    const headers = { authorization: `Bearer ${adminToken}` }
+    const receiptPayload = { taskId: task.id, vehicleId: order.vehicleId, note: '已接车，钥匙数量待核实' }
+    const post = (path: string, payload: object) => app.inject({ method: 'POST', url: url + path, headers, payload })
+    expect((await post('/return-receipt', { ...receiptPayload, vehicleId: 'another-car' })).statusCode).toBe(409)
+    const [receipt, retried] = await Promise.all([post('/return-receipt', receiptPayload), post('/return-receipt', receiptPayload)])
+    expect(receipt.statusCode, receipt.body).toBe(200)
+    expect(retried.json().data.id).toBe(receipt.json().data.id)
+    const chargePayload = { taskId: task.id, differenceKey: 'key:living', unitPriceCents: 5000, quantity: 1, reason: '起居室钥匙缺少一把' }
+    const charge = await post('/return-charges', chargePayload)
+    expect(charge.statusCode, charge.body).toBe(200)
+    expect(charge.json().data).toMatchObject({ status: 'pending_review', amount: 5000 })
+    expect((await post('/return-charges', chargePayload)).json().data.id).toBe(charge.json().data.id)
+    expect((await post(`/return-charges/${charge.json().data.id}/review`, { approve: true, reason: '已核实' })).statusCode).toBe(403)
+    expect((await app.prisma.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe('in_use')
+  })
   it('expires only unpaid delivery charges past their deadline', async () => {
     const order = await createArchiveOrderFixture({ status: 'ready' })
     const now = new Date()

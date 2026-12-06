@@ -13,7 +13,9 @@
 
 <script setup>
 import { ref } from 'vue'
-import { login } from '../../utils/api.js'
+import { onLoad } from '@dcloudio/uni-app'
+import { clearSession, getAccessToken, login, request } from '../../utils/api.js'
+import { openAfterLogin } from '../../utils/login-return.mjs'
 
 const partnerServicesEnabled = import.meta.env.VITE_COOPERATION_MANAGEMENT_ENABLED === 'true' && import.meta.env.VITE_UNIFIED_ACCEPTANCE_ENABLED === 'true'
 function openPartnerServices() {
@@ -24,6 +26,23 @@ const phone = ref('')
 const password = ref('')
 const busy = ref(false)
 const error = ref('')
+
+onLoad(async () => {
+  if (!getAccessToken()) return
+  busy.value = true
+  try {
+    const profile = await request('/v1/users/profile')
+    if (profile.userType !== 'mobile_admin') {
+      clearSession()
+      throw new Error('请使用已授权的移动管理端员工账号')
+    }
+    await openAfterLogin(null, profile.id)
+  } catch (cause) {
+    error.value = cause.message
+  } finally {
+    busy.value = false
+  }
+})
 
 async function submit() {
   if (busy.value) return

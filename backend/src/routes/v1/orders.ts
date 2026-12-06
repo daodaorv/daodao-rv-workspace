@@ -1867,8 +1867,7 @@ export async function registerOrderRoutes(app: FastifyInstance) {
       await createWalletTransaction(tx, { ...scope, type: 'EXPENSE', source: 'ORDER_PAYMENT', status: 'success', balanceAfter: consumed.balanceAfter })
       const paid = await tx.rentalAdditionalCharge.update({ where: { id }, data: { status: 'paid', paidAt: new Date() } })
       const order = await tx.order.findUniqueOrThrow({ where: { id: paid.orderId } })
-      const settlement = specialOfferOrderSnapshot(order.pricingSnapshot).specialOfferReturnSettlement
-      if (order.status === 'settled_pending_payment' && settlement?.additionalChargeId === paid.id) await advanceRentalAfterIncidentTopUp(tx, order.id)
+      if (order.status === 'settled_pending_payment') await advanceRentalAfterIncidentTopUp(tx, order.id)
       return paid
     })
     return success({ id, status: result.status })

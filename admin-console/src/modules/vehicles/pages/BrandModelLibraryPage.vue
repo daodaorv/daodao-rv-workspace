@@ -12,7 +12,7 @@
           <span v-else class="image-placeholder image-placeholder--empty">暂无图片</span>
         </template></el-table-column>
         <el-table-column prop="brand" label="品牌" /><el-table-column prop="model" label="型号" /><el-table-column label="车型"><template #default="{ row }">{{ typeLabels[row.vehicleType] || row.vehicleType }}</template></el-table-column><el-table-column label="日租基础价" align="right"><template #default="{ row }">¥{{ (row.rentalBasePriceCents / 100).toFixed(2) }}</template></el-table-column><el-table-column prop="seats" label="座位" /><el-table-column prop="beds" label="卧位" /><el-table-column label="状态"><template #default="{ row }">{{ row.status === 'active' ? '启用' : '停用' }}</template></el-table-column>
-        <el-table-column label="操作" width="140"><template #default="{ row }"><el-button link type="primary" :disabled="Boolean(deletingId)" @click="edit(row)">编辑</el-button><el-button link type="danger" :loading="deletingId === row.id" :disabled="Boolean(deletingId)" @click="remove(row)">删除</el-button></template></el-table-column>
+        <el-table-column label="操作" width="140"><template #default="{ row }"><VehicleIntakePanel v-if="row.status === 'active'" scene="showroom" :brand-model-profile-id="row.id" button-label="样车接收"/><el-button link type="primary" :disabled="Boolean(deletingId)" @click="edit(row)">编辑</el-button><el-button link type="danger" :loading="deletingId === row.id" :disabled="Boolean(deletingId)" @click="remove(row)">删除</el-button></template></el-table-column>
       </el-table>
       <el-pagination :current-page="page" :page-size="20" :total="total" :disabled="Boolean(deletingId)" layout="prev, pager, next, total" @current-change="load" />
     </template>
@@ -38,6 +38,7 @@
   </section>
 </template>
 <script setup lang="ts">
+import VehicleIntakePanel from '@/modules/fulfillment/VehicleIntakePanel.vue'
 import { VEHICLE_TYPE_OPTIONS } from '@/shared/vehicle-types'
 import { computed, onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'

@@ -17,7 +17,7 @@
         <button v-if="parkingAction(selected)" :disabled="busy" @tap="submit(selected, parkingAction(selected))">{{ actions[parkingAction(selected)] }}</button>
         <view v-for="task in selected.tasks" :key="task.id">
           <view>{{ taskNames[task.action] }} · {{ statuses[task.acceptanceStatus || task.status] || '待签署' }}</view>
-          <VehicleAcceptanceDraft :key="actor + task.id" :task-id="task.id" direction-b-handoff @refreshed="refreshItem(selected.id)" />
+          <VehicleAcceptanceDraft :key="actor + task.id" :taskId="task.id" :directionBHandoff="true" @refreshed="refreshItem(selected.id)" />
         </view>
         <view v-if="selected.status === 'pending_intake' && selected.disposition === 'intake_to_store'">
           <view>请在车辆库补齐档案，保存后同时完成服务单。</view>
@@ -206,7 +206,7 @@ function backToList() {
 }
 
 function openVehicleIntake(item) {
-  uni.navigateTo({ url: '/pages/vehicles/intake?application=' + encodeURIComponent(item.id) })
+  uni.navigateTo({ url: '/pages/vehicles/acceptance?scene=cooperation_service&sourceId=' + encodeURIComponent(item.id) + '&storeId=' + encodeURIComponent(item.storeId || '') + '&licensePlate=' + encodeURIComponent(item.licensePlate || '') })
 }
 
 async function handBackVehicle(item) {

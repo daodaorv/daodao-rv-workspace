@@ -16,6 +16,38 @@ const cooperationTestFlags = {
   VITE_UNIFIED_ACCEPTANCE_ENABLED: 'true'
 }
 
+test('还车照片对照通过本任务的基准入口读取同机位交车照片，保留各自的预览', async () => {
+  const filename = new URL('../components/AcceptanceV2Fields.vue', import.meta.url)
+  const script = parse(readFileSync(filename, 'utf8')).descriptor.scriptSetup.content.replace(/^import .*$/gm, '')
+  const path = '/ops/v1/tasks/return-1/acceptance'
+  const urls = []
+  let renderPhotos
+  const ctx = createContext({
+    defineProps: () => ({ path, content: { photos: [{ assetId: 'after', position: 'front' }] },
+      payload: { baseline: { content: { photos: [{ assetId: 'before', position: 'front' }], damages: [] } } } }),
+    defineEmits: () => () => {}, ref: value => ({ value }), computed: get => ({ get value() { return get() } }),
+    getCurrentInstance() {}, getSessionAccountId: () => 'staff', onBeforeUnmount() {}, watch: (_, cb) => { renderPhotos = cb },
+    downloadPhoto: async url => { urls.push(url); return 'local:' + url }
+  })
+  runInContext(script + '\nstep.value = 3', ctx)
+  await renderPhotos()
+  assert.deepEqual(urls.sort(), [path + '/baseline/photos/before', path + '/photos/after'])
+  assert.equal(runInContext("images.value['base:before']", ctx), 'local:' + path + '/baseline/photos/before')
+  assert.equal(runInContext('images.value.after', ctx), 'local:' + path + '/photos/after')
+})
+
+test('微信验收组件的三个页面入口使用原名 taskId 传递对应任务编号', () => {
+  for (const [page, expression] of Object.entries({
+    'orders/handoff': 'handoff.taskId',
+    'cooperation/onsite': 'task.id',
+    'vehicles/acceptance': 'openedTask'
+  })) {
+    const source = readFileSync(new URL(`../pages/${page}.vue`, import.meta.url), 'utf8')
+    const tag = parse(source).descriptor.template.content.match(/<VehicleAcceptanceDraft\b[^>]*>/)?.[0]
+    assert.ok(tag?.includes(`:taskId="${expression}"`), `${page} 缺少微信端任务编号绑定`)
+  }
+})
+
 test('合作现场下页和刷新失败均保留列表和页码', async () => {
   let fail = false, show
   const calls = []
@@ -195,7 +227,7 @@ test('工作台在权限拒绝后清空待办、汇总及通知', async () => {
       if (denied) throw Object.assign(new Error('当前账号没有操作权限'), { statusCode: 403 })
       return path.endsWith('tasks')
         ? { tasks: [{ id: 'task-1' }], pagination: { pages: 2 } }
-        : { summary: { pending: 1 }, notifications: [{ id: 'notice-1' }] }
+        : { rentalSummary: { pending: 1 }, notifications: [{ id: 'notice-1' }] }
     },
   })
   const run = expression => runInContext(expression, ctx)
@@ -793,7 +825,7 @@ test('合作商申请按库内与库外车辆提交互斥字段，缺处置时�
   assert.deepEqual(calls[2].services, ['handover', 'parking'])
 })
 
-test('现场待交接由员工确认实际交车，直接入库从待办打开原车辆档案表单', async () => {
+test('现场待交接由员工确认实际交车，直接入库从待办打开对应来源的验收表单', async () => {
   let show
   const calls = []
   const navigations = []
@@ -824,7 +856,7 @@ test('现场待交接由员工确认实际交车，直接入库从待办打开�
   assert.equal(calls[1].options.data.expectedVersion, 2)
   assert.equal(run('items.value[0].status'), 'completed')
   run('openVehicleIntake(item)')
-  assert.deepEqual(navigations, ['/pages/vehicles/intake?application=application'])
+  assert.equal(navigations.length,1); const url=new URL(navigations[0],'https://localhost');assert.equal(url.pathname,'/pages/vehicles/acceptance');assert.equal(url.searchParams.get('scene'),'cooperation_service');assert.equal(url.searchParams.get('sourceId'),'application')
 })
 
 test('服务单车辆入库从授权详情锁定门店和车牌，使用车辆库接口提交申请版本', async () => {
@@ -861,4 +893,136 @@ test('服务单车辆入库从授权详情锁定门店和车牌，使用车辆�
   assert.equal(save.options.data.storeId, 'store1')
   assert.equal(save.options.data.licensePlate, '粤A22345')
   assert.deepEqual(redirects, ['/pages/vehicles/detail?id=vehicle1'])
+})
+
+test('验收表单保存断网后按员工、任务和原版本恢复，再次同步清除暂存', async () => {
+  const storage = new Map()
+  let online = false
+  const ctx = createContext({ref:value=>({value}), defineProps:()=>({taskId:'task1'}),defineEmits:()=>()=>{},onBeforeUnmount(){},getSessionAccountId:()=>'staff1',
+    uni:{setStorageSync:(k,v)=>storage.set(k,v),getStorageSync:k=>storage.get(k),removeStorageSync:k=>storage.delete(k),showModal:opts=>opts.success({confirm:true})},
+    request:async(url,options)=>{
+      if (!online) throw new Error('网络中断')
+      if (options?.method==='PUT') return {version:3,readiness:[]}
+      return {editable:true,record:{version:2,status:'draft',content:{templateVersion:'vehicle-acceptance-v2',mileage:100}},readiness:[]}
+    }})
+  const run=expr=>runInContext(expr,ctx)
+  run(pageScript('../components/VehicleAcceptanceDraft'))
+  run("v2.value=true; version.value=2; content.value={templateVersion:'vehicle-acceptance-v2',mileage:150}")
+  await run('save()')
+  assert.equal(storage.get('acceptance-draft:staff1:task1').content.mileage,150)
+  online=true
+  await run('refresh()')
+  assert.equal(run('content.value.mileage'),150)
+  await run('save()')
+  assert.equal(storage.size,0)
+})
+
+test('移动验收按冻结模板分组清点，核对状态差异和本次待客户确认金额', () => {
+  const payload = {
+    definitions: { checks: [{code:'lamp',label:'车灯'}], inventory: [{ code: 'key', group: '随车钥匙', label: '车钥匙' }, { code: 'card', group: '车辆证件', label: '行驶证' }] },
+    fees: [{ amount: 1200, status: 'pending_confirmation' }, { amount: 600, status: 'pending_review' }, { amount: 300, status: 'paid' }],
+    baseline: { content: { inventory: [{ code: 'key', quantity: 1, state: '完好' }], checks: [{code:'lamp',result:'abnormal'}] } }
+  }
+  const content = { inventory: [{ code: 'key', quantity: 1, state: '损坏' }, { code: 'card', quantity: 1 }], checks: [{code:'lamp',result:'normal',remark:'已修复'}], damages: [] }
+  const ctx = createContext({ defineProps: () => ({ content, payload }), defineEmits: () => () => {},
+    ref: value => ({value}), computed: get => ({ get value() { return get() } }), getCurrentInstance() {}, onBeforeUnmount() {}, watch() {}, getSessionAccountId: () => 'staff' })
+  runInContext(pageScript('../components/AcceptanceV2Fields'), ctx)
+  assert.equal(runInContext('inventoryGroups.value.map(g => g.name).join(",")', ctx), '随车钥匙,车辆证件')
+  assert.equal(runInContext('diff.value[0]', ctx), '车钥匙：交出完好，收回损坏')
+  assert.equal(runInContext('diff.value[1]', ctx), '车灯：交车异常，还车正常 已修复')
+  assert.equal(runInContext('pendingFeeTotal.value', ctx), '12.00')
+})
+
+test('交车验收步骤按收费项目版本提交数量并刷新费用，取消确认不提交', async () => {
+  let confirm = false
+  const calls = [], events = []
+  const ctx = createContext({ defineProps: () => ({ orderId: 'order-1' }), defineEmits: () => event => events.push(event),
+    ref: value => ({ value }), computed: get => ({ get value() { return get() } }), getSessionAccountId: () => 'staff',
+    uni: { showModal: opts => opts.success({ confirm }) },
+    request: async (url, options) => { calls.push({ url, options }); return [{ feeId: 'item', version: 4, name: '桌椅', pricingUnit: 'fixed', amountCents: 2500 }] } })
+  const run = expr => runInContext(expr, ctx)
+  run(pageScript('../components/PickupChargePanel'))
+  await run('load()')
+  run("select({detail:{value:0}}); quantity.value='2'")
+  await run('submit()')
+  assert.equal(calls.length, 1)
+  confirm = true
+  await run('submit()')
+  assert.equal(calls[1].url, '/ops/v1/orders/order-1/delivery-additional-charges')
+  assert.deepEqual(JSON.parse(JSON.stringify(calls[1].options.data)), { feeId: 'item', version: 4, quantity: 2 })
+  assert.deepEqual(events, ['charged'])
+})
+
+test('费用变动只刷新本次费用，保留尚未同步的验收输入', async () => {
+  const ctx = createContext({ ref: value => ({value}), defineProps: () => ({ taskId: 'task' }), defineEmits: () => () => {},
+    onBeforeUnmount() {}, getSessionAccountId: () => 'staff', request: async () => ({ contextToken: 'after-fee', fees: [{ id: 'charge' }], record: { content: { mileage: 12 } } }) })
+  const run = expr => runInContext(expr, ctx)
+  run(pageScript('../components/VehicleAcceptanceDraft'))
+  await run('payload.value = { fees: [] }; content.value = { mileage: 23 }; reloadFees()')
+  assert.equal(run('payload.value.fees[0].id'), 'charge')
+  assert.equal(run('content.value.mileage'), 23)
+  assert.equal(run('payload.value.contextToken'), 'after-fee')
+  await run("payload.value.context = { vehicleId: 'original-vehicle' }; payload.value.contextToken = 'original-token'; reloadFees()")
+  assert.equal(run('stale.value'), true)
+  assert.equal(run('payload.value.contextToken'), 'original-token')
+  assert.equal(run('content.value.mileage'), 23)
+})
+
+test('工作台状态指标筛到同一批任务，点击交接卡保留订单和任务编号', async () => {
+  const calls = []
+  const urls = []
+  const ctx = createContext({ ref: value => ({ value }), computed: getter => ({ get value() { return getter() } }),
+    onShow() {}, requireSession: () => true, useStaffIdentity: () => ({}), uni: { navigateTo: ({ url }) => urls.push(url) },
+    request: async (path, options) => { calls.push(options.data); return { tasks: [], pagination: { pages: 1 } } },
+  })
+  const run = code => runInContext(code, ctx)
+  run(pageScript('workbench/index'))
+  await run("selectStatus('active')")
+  await run('selectNode(2)')
+  assert.equal(calls[0].workbenchStatus, 'active')
+  assert.equal(calls[1].workbenchStatus, 'active')
+  assert.equal(calls[1].taskType, 'return')
+  run("openTask({orderId: 'order/1', id: 'task/2', taskType:'return'})")
+  assert.deepEqual(urls, ['/pages/orders/detail?id=order%2F1&taskId=task%2F2'])
+})
+
+test('订单节点跟随真实交接记录并区分草稿、异议、签署和结束', () => {
+  const ctx = createContext({ ref: value => ({ value }), onShow() {}, onLoad() {}, onUnload() {} })
+  const run = code => runInContext(code, ctx)
+  run(pageScript('orders/detail'))
+  run(`const pickup = {taskType:'pickup', status:'completed', acceptance:{status:'completed'}}
+    const returned = {taskType:'return', status:'in_progress', canOpen:true, acceptance:{status:'draft'}}
+    const data = {status:'in_use', handoffs:[pickup, returned]}`)
+  assert.equal(run('orderWorkflow(data).task === returned'), true)
+  assert.equal(run('orderWorkflow(data).pickupSigned'), true)
+  assert.equal(run('handoffAction(returned)'), '继续办理验收')
+  assert.equal(run("returned.acceptance.status = 'awaiting_signatures'; handoffAction(returned)"), '查看并办理签署')
+  assert.equal(run("returned.acceptance.status = 'disputed'; handoffAction(returned)"), '处理签署异议')
+  assert.equal(run("orderWorkflow({...data,status:'completed'}).index"), 4)
+  assert.equal(run("orderWorkflow({...data,status:'cancelled'}).task"), undefined)
+})
+
+test('可编辑旧稿展示服务端六步提案，冻结旧单仍按其原始版本查看', async () => {
+  let editable = true
+  const old = { templateVersion: 'vehicle-acceptance-v1', checks: Array(5).fill({}) }
+  const proposal = { templateVersion: 'vehicle-acceptance-v2', checks: Array(32).fill({result:'unchecked'}) }
+  const calls = []
+  const ctx = createContext({ ref: value => ({ value }), defineProps: () => ({ taskId:'t' }), defineEmits: () => () => {}, onBeforeUnmount() {}, getSessionAccountId: () => 'staff',
+    uni: {getStorageSync: () => null}, request: async (path, options) => { calls.push(options?.method || 'GET'); return { editable, contextToken:'token', draftContent:proposal, record:{ version:3, content:old, status:editable?'draft':'completed' }, readiness:[] } } })
+  const run = expr => runInContext(expr, ctx)
+  run(pageScript('../components/VehicleAcceptanceDraft'))
+  await run('refresh()'); assert.equal(run('v2.value'),true); assert.equal(run('content.value.checks.length'),32)
+  editable = false; await run('refresh()'); assert.equal(run('v2.value'),false); assert.equal(run('content.value.checks.length'),5)
+  assert.deepEqual(calls,['GET','GET'])
+})
+
+test('旧损伤没有坐标时隐藏标点，现场点选后补录同一条记录', () => {
+  const content = { damages:[{ id:'old',x:null,y:null,type:null,overviewAssetId:'photo' }] }
+  const query = { in:() => query, select:() => query, boundingClientRect(cb){ cb({left:10,top:20,width:100,height:100});return query }, exec(){} }
+  const ctx = createContext({ defineProps: () => ({content,payload:{}}), defineEmits: () => () => {}, ref:value=>({value}), computed:get=>({get value(){return get()}}), getCurrentInstance:()=>({proxy:{}}), getSessionAccountId:()=>'staff', onBeforeUnmount(){}, watch(){}, uni:{createSelectorQuery:()=>query} })
+  const run = expr => runInContext(expr, ctx)
+  run(pageScript('../components/AcceptanceV2Fields')); assert.equal(run('pins.value.length'),0)
+  run("markTarget.value='old'; placeMark({changedTouches:[{clientX:35,clientY:70}]})")
+  assert.equal(content.damages.length,1); assert.equal(content.damages[0].x,0.25); assert.equal(content.damages[0].y,0.5)
+  assert.equal(content.damages[0].type,null); assert.equal(content.damages[0].overviewAssetId,'photo'); assert.equal(run('pins.value.length'),1)
 })

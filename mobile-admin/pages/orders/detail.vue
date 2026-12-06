@@ -7,8 +7,43 @@
         <view class="title">{{ order.orderNo }}</view>
         <view class="status-pill">{{ order.statusName }}</view>
       </view>
+      <view class="card" v-if="workflow">
+        <view class="support">当前办理节点</view>
+        <view class="section-title">{{ workflow.title }}</view>
+        <view v-if="workflow.task">{{ workflow.task.taskType === 'pickup' ? order.pickupStore.name : order.returnStore.name }} · {{ formatTime(workflow.task.taskType === 'pickup' ? order.pickupTime : order.returnTime) }}</view>
+        <button v-if="workflow.task?.canOpen" class="action action-primary" @tap="openHandoff(workflow.task.id)">{{ handoffAction(workflow.task) }}</button>
+        <view v-else-if="workflow.task" class="support">请由对应门店办理</view>
+        <view class="handoff-timeline" aria-label="履约时间线">
+          <text v-for="(node, index) in timeline" :key="node" :class="{ reached: index <= workflow.index }">{{ node }}</text>
+        </view>
+      </view>
+      <view v-if="workflow?.task?.taskType === 'pickup' && order.pickupChecks" class="card">
+        <view class="section-title">交车条件</view>
+        <view>库存确认 · {{ order.pickupChecks.inventoryReady ? '已确认' : '待确认' }}</view>
+        <view>租金到账 · {{ order.pickupChecks.rentalReady ? '已到账' : '待核对' }}</view>
+        <view v-for="item in order.pickupChecks.guarantees" :key="item.type">{{ item.type === 'rental_deposit' ? '车辆保证金' : '违章保证金' }} · {{ item.configured ? (item.ready ? '已满足' : '待足额支付') : '配置待核实' }}</view>
+        <view>租赁合同 · {{ contractStatuses[order.pickupChecks.contractStatus] || (order.pickupChecks.contractStatus ? '状态待核查' : '尚未发起') }}</view>
+      </view>
+      <view v-if="workflow?.task?.taskType === 'return'" class="card">
+        <view class="section-title">还车准备</view>
+        <view>交车单 · {{ workflow.pickupSigned ? '已双签' : '待核实交车记录' }}</view>
+        <view>当前交付车辆 · {{ order.vehicle.name }} · {{ order.vehicle.licensePlate || '车牌待核实' }}</view>
+        <view>还车门店权限 · {{ workflow.task.canOpen ? '本店可办理' : '请由还车门店办理' }}</view>
+      </view>
+      <view v-if="order.handoffs?.length" class="card">
+        <view class="section-title">交接记录</view>
+        <view v-for="handoff in order.handoffs" :key="handoff.id" :id="`handoff-${handoff.id}`" class="handoff-card">
+          <view>{{ handoff.taskType === 'pickup' ? '交车' : '还车' }}验收单 · {{ handoff.statusName }}<text v-if="handoff.acceptance"> · 版本 {{ handoff.acceptance.version }}</text></view>
+          <button v-if="handoff.canOpen && handoff.status !== 'cancelled'" class="action" @tap="openHandoff(handoff.id)">{{ handoffAction(handoff) }}</button><text v-else-if="!handoff.canOpen">请由对应门店办理</text>
+        </view>
+      </view>
       <view class="card">
         <view class="section-title">订单与车辆</view>
+        <image v-if="order.vehicle.image" :src="order.vehicle.image" mode="aspectFit" class="order-vehicle-image" />
+        <view v-if="order.vehicle.vin">车架号：{{ order.vehicle.vin }}</view>
+        <view v-if="order.renterNameMasked">承租人：{{ order.renterNameMasked }}</view>
+        <view v-if="order.amounts && order.amounts.rentalCents != null">租金 ¥{{ (order.amounts.rentalCents / 100).toFixed(2) }}</view>
+        <view v-if="order.amounts">订单应付 ¥{{ (order.amounts.payableCents / 100).toFixed(2) }} · 增值服务 ¥{{ (order.amounts.serviceFeeCents / 100).toFixed(2) }} · 订单净实收 ¥{{ (order.amounts.netPaidCents / 100).toFixed(2) }}</view>
         <view>{{ order.vehicle.name }} · {{ order.vehicle.licensePlate || '车牌待登记' }}</view>
         <view>车辆状态：{{ vehicleStatuses[order.vehicle.status] || '状态待核查' }}</view>
         <view v-if="order.canRegisterVehiclePlate">
@@ -114,10 +149,7 @@
         </view>
         <view v-if="resolutionError" class="error">{{ resolutionError }}</view>
       </view>
-      <view v-for="handoff in order.handoffs" :key="handoff.id" :id="`handoff-${handoff.id}`" class="card handoff-card">
-        <view>{{ handoff.taskType === 'pickup' ? '交车' : '收车' }} · {{ handoff.statusName }}</view>
-        <button v-if="handoff.canOpen" class="action action-primary" @tap="openHandoff(handoff.id)">查看交接</button>
-      </view>
+
     </view>
   </view>
 </template>
@@ -134,7 +166,7 @@ const chargeError = ref('')
 const chargeOptions = ref([])
 const selectedCharge = ref(null)
 const chargeQuantity = ref('1')
-const chargeStatuses = { pending_confirmation: '待客户确认', pending_payment: '待补款', paid: '已支付', cancelled: '已撤销' }
+import { chargeStatuses } from '../../utils/rental-charge-status.mjs'
 const vehicleStatuses = {
   available: '可租',
   locked: '锁定待交付',
@@ -148,6 +180,26 @@ const vehicleStatuses = {
   pending: '待启用'
 }
 const refundStatuses = { pending: '待处理', approved: '已审核', processing: '退款处理中', succeeded: '退款成功', failed: '退款失败', rejected: '已驳回', cancelled: '已取消' }
+const timeline = ['订单确认', '交车验收', '租赁使用', '还车验收', '结算归档']
+const contractStatuses = { draft: '待发起', sending: '发起中', uncertain: '待核查', pending: '等待客户签署', signed: '已签署', preserved: '已归档', refused: '已拒签', voided: '已作废', superseded: '已被替代' }
+const workflow = ref(null)
+function handoffAction(task) {
+  if (task.status === 'completed') return task.acceptance?.status === 'completed' ? '查看已签验收单' : '查看交接记录'
+  if (task.acceptance?.status === 'disputed') return '处理签署异议'
+  if (task.acceptance?.status === 'awaiting_signatures') return '查看并办理签署'
+  if (task.acceptance?.status === 'draft' || task.status === 'in_progress') return '继续办理验收'
+  return task.taskType === 'pickup' ? '办理交车' : '办理还车'
+}
+function orderWorkflow(detail) {
+  const records = detail.handoffs || []
+  if (['cancelled', 'refunded'].includes(detail.status)) return { title: detail.statusName, index: -1 }
+  if (detail.status === 'completed') return { title: '结算归档', index: 4 }
+  const open = records.filter(task => ['pending', 'accepted', 'in_progress'].includes(task.status))
+  const task = open.find(task => task.taskType === (detail.status === 'in_use' ? 'return' : 'pickup'))
+  if (task) return { title: task.taskType === 'pickup' ? '交车验收' : '还车验收', index: task.taskType === 'pickup' ? 1 : 3, task,
+    pickupSigned: records.some(prior => prior.taskType === 'pickup' && prior.acceptance?.status === 'completed') }
+  return detail.status === 'in_use' ? { title: '租赁使用', index: 2 } : { title: detail.statusName, index: 0 }
+}
 const order = ref(null)
 const plateDraft = ref('')
 const plateError = ref('')
@@ -322,9 +374,10 @@ async function load() {
       plateDraft.value = ''
       plateError.value = ''
     }
+    workflow.value = orderWorkflow(refreshed)
     order.value = refreshed
     let selector = ''
-    if (taskId && refreshed.handoffs.some(handoff => handoff.id === taskId)) selector = '#handoff-' + taskId
+    if (taskId && workflow.value.task?.id !== taskId && refreshed.handoffs.some(handoff => handoff.id === taskId)) selector = '#handoff-' + taskId
     else if (incidentId && refreshed.incidentReports?.some(incident => incident.id === incidentId)) selector = '#incident-' + incidentId
     if (selector) {
       await nextTick()
@@ -558,6 +611,10 @@ onUnload(() => {
 </script>
 
 <style scoped>
+.handoff-timeline { display: flex; flex-wrap: wrap; gap: 12rpx; margin-top: 20rpx; }
+.handoff-timeline text { border-top: 4rpx solid #d8d5d0; padding-top: 6rpx; font-size: 24rpx; }
+.handoff-timeline .reached { border-color: var(--dd-nav); color: var(--dd-nav); }
+.order-vehicle-image { width: 100%; height: 220rpx; }
 .order-heading {
   display: flex;
   flex-wrap: wrap;

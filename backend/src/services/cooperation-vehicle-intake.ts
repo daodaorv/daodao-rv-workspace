@@ -27,10 +27,13 @@ export async function completeCooperationVehicleIntake(tx: Prisma.TransactionCli
   id: string
   version: number
   actorId: string
+  acceptanceTaskId?: string
   vehicle: { id: string; storeId: string; licensePlate: string | null; name: string; vehicleType: string }
 }) {
   const { id, version, actorId, vehicle } = input
   await tx.$queryRaw`SELECT id FROM CooperationServiceOrder WHERE id = ${id} FOR UPDATE`
+  const activeIntake = await tx.vehicleIntake.findFirst({where:{scene:'cooperation_service',sourceId:id},orderBy:{attempt:'desc'},select:{taskId:true}})
+  if (activeIntake && activeIntake.taskId !== input.acceptanceTaskId) throw createBusinessHttpError(409, '该服务单已有现场验收记录，请从该记录完成入库')
   const service = await tx.cooperationServiceOrder.findFirst({
     where: { id, storeId: vehicle.storeId },
     include: { tasks: true, parking: true }

@@ -209,7 +209,7 @@ export interface RentalAdditionalCharge {
   id: string
   amount: number
   reason: string
-  status: 'pending_confirmation' | 'pending_payment' | 'paid'
+  status: 'pending_review' | 'pending_confirmation' | 'pending_payment' | 'paid' | 'cancelled'
 }
 
 export function getRentalAdditionalCharges(orderId: string) {

@@ -21,6 +21,7 @@
       <button v-if="handoff.action === 'return' && handoff.canReportIncident" class="action" @tap="openIncident(handoff.orderId)">上报异常</button>
       <button v-if="handoff.orderId" class="action" @tap="openOrder">查看订单</button>
     </view>
+    <view v-show="verified"><VehicleAcceptanceDraft v-if="handoff && handoff.taskStatus !== 'pending'" :key="actor + handoff.taskId" :taskId="handoff.taskId" :orderId="handoff.orderId" :autoOpen="true" :directionBHandoff="true" @refreshed="applyAcceptanceProgress" /></view>
     <view v-show="verified" v-if="handoff?.action === 'return'" class="card">
       <view class="section-title">故障与事故进度</view>
       <view v-if="incidentError" class="error">{{ incidentError }}</view>
@@ -47,7 +48,6 @@
       <button class="action" :disabled="contractBusy" @tap="loadContracts">刷新合同</button>
       <button v-if="canSendContract" class="action" :disabled="contractBusy" @tap="sendContract">发起租赁合同</button>
     </view>
-    <view v-show="verified"><VehicleAcceptanceDraft v-if="handoff && handoff.taskStatus !== 'pending'" :key="actor + handoff.taskId" :task-id="handoff.taskId" direction-b-handoff @refreshed="applyAcceptanceProgress" /></view>
   </view>
 </template>
 

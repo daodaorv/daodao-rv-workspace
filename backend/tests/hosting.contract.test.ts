@@ -328,7 +328,8 @@ async function seedHostingIncomeFixtures() {
     orderId: eligible.id, capturedAt: now, status: 'eligible', vehicleId: eligible.vehicleId,
     bindingId: binding.id, ownerAccountId: customerAccountId, revenueSharePercent: 60
   } })
-  return { totalIncome: 480, todayPending: 0, monthEstimate: 480 }
+  const returnedToday = historicalReturn.toISOString().slice(0, 10) === now.toISOString().slice(0, 10)
+  return { totalIncome: 480, todayPending: returnedToday ? 480 : 0, monthEstimate: 480 }
 }
 
 beforeAll(async () => {

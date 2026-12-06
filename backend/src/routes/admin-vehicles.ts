@@ -1,3 +1,4 @@
+import { acceptanceActionLabel } from '../services/acceptance-print.js'
 import { businessFormSchema, listVehiclesQuerySchema, buildVehicleWhere } from '../services/vehicle-library-query.js'
 import { vehicleTypeSchema } from '../lib/vehicle-type-schema.js'
 import { vehicleParametersSchema, inheritVehicleSpecification } from '../lib/vehicle-spec-schema.js'
@@ -16,6 +17,7 @@ import {
   buildPagination,
   centsToYuan,
   createHttpError,
+  ensureAdminActionPermission,
   ensureAdminStoreScope,
   ensurePcAdminUser,
   getAdminDataScope,
@@ -2135,6 +2137,68 @@ function registerRemainingVehicleRoutes(app: FastifyInstance) {
     return success(await buildVehicleInventoryCalendarPayload(app.prisma, query, applyAdminStoreScopeToWhere<Prisma.VehicleWhereInput>({}, scope)))
   })
 
+  app.get('/v1/vehicles/:id/acceptance-history', { preHandler: [app.authenticate] }, async (request) => {
+    ensurePcAdminUser(request)
+    await ensureAdminActionPermission(app, request, 'fulfillment.dispatch')
+    if (process.env.UNIFIED_ACCEPTANCE_ENABLED !== 'true') throw createHttpError(503, '统一验收尚未启用')
+    const { id } = request.params as { id: string }
+    const { page } = z.object({ page: z.coerce.number().int().min(1).max(1000000).default(1) }).parse(request.query)
+    const vehicle = await findVehicleOrThrow(app, id)
+    const scope = await getAdminDataScope(app, request)
+    await ensureAdminStoreScope(app, request, scope, {
+      actionCode: 'vehicles.manage', targetType: 'vehicle', targetId: id,
+      storeId: vehicle.storeId, organizationId: vehicle.store.cityId
+    })
+    if (scope.type === 'store' && !scope.storeId) throw createHttpError(403, '员工未绑定门店')
+    const taskScope: Prisma.FulfillmentTaskWhereInput = {}
+    if (process.env.COOPERATION_MANAGEMENT_ENABLED !== 'true') {
+      taskScope.cooperationServiceId = null
+      taskScope.NOT = { intake: { scene: 'cooperation_service' } }
+    }
+    const legacySnapshot: Prisma.FulfillmentTaskLogWhereInput = {
+      metadata: { path: '$.snapshot', equals: Prisma.AnyNull }
+    }
+    const where: Prisma.FulfillmentTaskLogWhereInput = {
+      action: 'acceptance_frozen',
+      task: taskScope,
+      OR: [
+        { metadata: { path: '$.snapshot.context.vehicleId', equals: id } },
+        { task: { intake: { vehicleId: id } } },
+        { ...legacySnapshot, task: { completionResult: { metrics: { path: '$.vehicleId', equals: id } } } }
+      ]
+    }
+    if (scope.storeId) {
+      const storeId = scope.storeId
+      taskScope.OR = [
+        { intake: { storeId } },
+        { cooperationService: { storeId } },
+        { taskType: 'pickup', order: { pickupStoreId: storeId } },
+        { taskType: 'return', order: { returnStoreId: storeId } },
+        { hostingOwnerCarApplication: { storeId } }
+      ]
+      where.AND = { OR: [legacySnapshot, { metadata: { path: '$.snapshot.context.storeId', equals: storeId } }] }
+    }
+    const pageSize = 10
+    const logs = await app.prisma.fulfillmentTaskLog.findMany({
+      where,
+      select: {
+        id: true, taskId: true, createdAt: true, metadata: true,
+        task: { select: { taskNo: true, taskType: true, intake: { select: { scene: true } } } }
+      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      skip: (page - 1) * pageSize,
+      take: pageSize + 1
+    })
+    const items = logs.slice(0, pageSize).flatMap(log => {
+      const meta = log.metadata
+      if (!meta || typeof meta !== 'object' || Array.isArray(meta) || typeof meta.version !== 'number') return []
+      return [{
+        id: log.id, taskId: log.taskId, taskNo: log.task.taskNo, version: meta.version,
+        actionLabel: acceptanceActionLabel(log.task.intake?.scene ?? log.task.taskType), frozenAt: log.createdAt
+      }]
+    })
+    return success({ hasMore: logs.length > pageSize, items })
+  })
   app.get('/v1/vehicles/:id', { preHandler: [app.authenticate] }, async (request) => {
     ensurePcAdminUser(request)
     const { id } = request.params as { id: string }

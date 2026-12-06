@@ -1,14 +1,14 @@
 <template>
   <view class="acceptance-draft" :class="{ 'direction-b-handoff': directionBHandoff }">
-    <button size="mini" :class="{ 'handoff-primary': !shown }" :disabled="busy" @click="load">{{ !shown ? '统一验收资料' : payload?.editable ? '重新加载验收草稿' : '刷新验收进度' }}</button>
+    <button v-if="!autoOpen || !shown || !payload?.editable || stale" size="mini" :class="{ 'handoff-primary': !shown }" :disabled="busy" @click="load">{{ !shown ? '统一验收资料' : payload?.editable ? '重新加载验收草稿' : '刷新验收进度' }}</button>
     <text v-if="message" class="acceptance-note">{{ message }}</text>
     <view v-if="shown && content">
       <text class="acceptance-note">{{ payload.taskNo }} · 版本{{ version }} · 保存不代表完成订单</text>
-      <view class="acceptance-steps">
+      <view v-if="!v2" class="acceptance-steps">
         <button v-for="(label,index) in steps" :key="label" size="mini" :type="step === index && !directionBHandoff ? 'primary' : 'default'" :class="{ 'handoff-step-active': step === index }" :disabled="busy" @click="goStep(index)">{{ index + 1 }}. {{ label }}</button>
       </view>
-      <text class="acceptance-note">第 {{ step + 1 }} 步，共 {{ steps.length }} 步：{{ steps[step] }}</text>
-      <view v-if="step === 0">
+      <AcceptanceV2Fields v-if="v2" :content="content" :payload="payload" :version="version" :disabled="!payload.editable || busy" :path="path()" @pending="pendingPhotos=$event" @save="save" @freeze="freeze"><template #fees><PickupChargePanel v-if="orderId && payload.editable && payload.action === 'pickup' && payload.orderStatus === 'ready'" :orderId="orderId" @charged="reloadFees"/><ReturnChargePanel v-if="orderId && payload.action === 'return'" :orderId="orderId" :taskId="taskId" :editable="payload.editable && !busy" :canReceive="['in_use','suspended','settled_pending_payment'].includes(payload.orderStatus) && !['completed','cancelled'].includes(payload.taskStatus)" :vehicleId="payload.context?.vehicleId" @charged="reloadFees"/><slot name="fees"/></template></AcceptanceV2Fields><text v-else class="acceptance-note">第 {{ step + 1 }} 步，共 {{ steps.length }} 步：{{ steps[step] }}</text>
+      <view v-if="!v2 && step === 0">
       <view v-for="field in fields" :key="field.key" class="acceptance-field">
         <text>{{ field.label }}</text>
         <input type="digit" :disabled="!payload.editable || busy" :value="content[field.key] == null ? '' : String(content[field.key])" @input="setNumber(field.key, $event.detail.value)" />
@@ -20,9 +20,9 @@
       </view>
       <textarea v-model="content.remark" :disabled="!payload.editable || busy" placeholder="交接说明" :maxlength="2000" />
       </view>
-      <view v-if="step === 1">
+      <view v-if="!v2 && step === 1">
       <picker :range="photoLabels" :value="photoPosition" :disabled="busy || !payload.editable" @change="photoPosition=Number($event.detail.value)"><view class="acceptance-choice">照片部位：{{ photoLabels[photoPosition] }}</view></picker>
-      <button class="handoff-primary handoff-photo" :disabled="busy || !payload.editable" @click="uploadPhoto">拍照或选择照片</button>
+      <button class="handoff-primary handoff-photo" :disabled="busy || !payload.editable" @click="uploadPhoto">从相册补传照片</button>
       <view v-for="(photo,index) in content.photos" :key="photo.assetId" class="acceptance-field">
         <text>照片{{ index+1 }} · {{ photoLabels[photoCodes.indexOf(photo.position)] }}</text>
         <input v-model="photo.remark" :disabled="busy || !payload.editable" placeholder="照片说明" :maxlength="500" />
@@ -40,18 +40,18 @@
         <button size="mini" :disabled="busy || !payload.editable" @click="content.damages.splice(index,1)">移除损坏记录</button>
       </view>
       </view>
-      <view v-show="step === 2">
+      <view v-show="v2 || step === 2">
       <text class="acceptance-note">已记录 {{ content.photos.length }} 张照片、{{ content.damages.length }} 处局部损坏，可返回前两步核对。</text>
-      <picker :disabled="busy || !payload.editable" :range="['待检查','正常交接','有异常待处理','拒绝确认']" @change="content.conclusion=['pending','normal','exception','refused'][Number($event.detail.value)]"><view class="acceptance-choice">验收结论：{{ {pending:'待检查',normal:'正常交接',exception:'有异常待处理',refused:'拒绝确认'}[content.conclusion] }}</view></picker>
+      <picker v-if="!v2" :disabled="busy || !payload.editable" :range="['待检查','正常交接','有异常待处理','拒绝确认']" @change="content.conclusion=['pending','normal','exception','refused'][Number($event.detail.value)]"><view class="acceptance-choice">验收结论：{{ {pending:'待检查',normal:'正常交接',exception:'有异常待处理',refused:'拒绝确认'}[content.conclusion] }}</view></picker>
       <text v-for="issue in readiness" :key="issue" class="acceptance-note">{{ issue }}</text>
 
-      <button v-if="payload.editable && version" class="handoff-primary" :disabled="busy" @click="freeze">核对并冻结签署版本</button>
-      <AcceptanceSignaturePad v-if="payload.record?.status === 'awaiting_signatures' && !payload.record.staffSigned" :version="version" :content-hash="payload.record.contentHash" :submit-signature="sign" :direction-b-handoff="directionBHandoff" @signed="afterSign" />
-      <text v-if="payload.record?.status === 'awaiting_signatures' && payload.record.staffSigned" class="acceptance-note">工作人员已签署，等待客户本人确认</text>
-      <text v-if="payload.record?.status === 'completed'" class="acceptance-note">双方已签署，订单节点已完成</text>
-      <text v-if="payload.record?.status === 'disputed'" class="acceptance-note">客户异议：{{ payload.disputeReason || '请联系客户核实' }}。订单节点未完成，请联系有权限的管理人员核实并建立更正版本。</text>
+      <button v-if="!v2 && payload.editable && version" class="handoff-primary" :disabled="busy || pendingPhotos" @click="freeze">核对并冻结签署版本</button>
+      <AcceptanceSignaturePad v-if="payload.record?.status === 'awaiting_signatures' && !payload.record.staffSigned" :version="version" :contentHash="payload.record.contentHash" :submitSignature="sign" :directionBHandoff="directionBHandoff" @signed="afterSign" />
+      <text v-if="payload.record?.status === 'awaiting_signatures' && payload.record.staffSigned" class="acceptance-note">工作人员已签署，等待授权交接人确认</text>
+      <text v-if="payload.record?.status === 'completed'" class="acceptance-note">双方已签署，本次交接验收已完成</text>
+      <text v-if="['disputed','awaiting_signatures'].includes(payload.record?.status)" class="acceptance-note">此版本已冻结。如需修改验收资料或费用，请联系有权限的 PC 管理员建立更正版本。</text><text v-if="payload.record?.status === 'disputed'" class="acceptance-note">客户异议：{{ payload.disputeReason || '请联系客户核实' }}。订单节点未完成，请核实异议并联系 PC 管理员处理。</text>
       </view>
-      <view class="acceptance-steps">
+      <view v-if="!v2" class="acceptance-steps">
         <button v-if="step > 0" size="mini" :disabled="busy" @click="goStep(step - 1)">上一步</button>
         <button v-if="step < steps.length - 1" size="mini" :disabled="busy" @click="goStep(step + 1)">下一步</button>
         <button v-if="payload.editable" size="mini" :class="{ 'handoff-primary': step === 0 || (step === 2 && !version) }" :disabled="busy" @click="save">保存验收草稿</button>
@@ -65,13 +65,17 @@ import { getSessionAccountId, request, uploadPhoto as uploadAcceptancePhoto, dow
 const get = path => request(path)
 const put = (path, data) => request(path, { method: 'PUT', data })
 const post = (path, data) => request(path, { method: 'POST', data })
+import PickupChargePanel from './PickupChargePanel.vue'
+import ReturnChargePanel from './ReturnChargePanel.vue'
+import AcceptanceV2Fields from './AcceptanceV2Fields.vue'
 import AcceptanceSignaturePad from './AcceptanceSignaturePad.vue'
 const emit = defineEmits(['refreshed'])
 const props = defineProps({
   taskId: { type: String, required: true },
-  directionBHandoff: Boolean,
+  directionBHandoff: Boolean, orderId:String, autoOpen:Boolean,
 })
 const shown=ref(false),busy=ref(false),message=ref(''),content=ref(null),payload=ref(null),version=ref(0),readiness=ref([])
+const v2=ref(false);const pendingPhotos=ref(false);const stale=ref(false)
 const steps = ['车辆检查', '照片与损坏', '结论与签署']
 const step = ref(0)
 function goStep(index) {
@@ -84,19 +88,48 @@ const fields=[{key:'mileage',label:'里程（公里）'},{key:'fuelPercent',labe
 const photoPosition=ref(0),photoLabels=['车头','车尾','左侧','右侧','内饰','仪表','设备','局部特写或其他'],photoCodes=['front','rear','left','right','interior','dashboard','equipment','other']
 const path=()=>`/ops/v1/tasks/${encodeURIComponent(props.taskId)}/acceptance`
 const actor = getSessionAccountId(), task = props.taskId
+const offlineKey = 'acceptance-draft:' + actor + ':' + task
+if (props.autoOpen) Promise.resolve().then(load)
 let active = true
 onBeforeUnmount(() => { active = false })
 function ensureCurrent() {
   if (!active || !actor || actor !== getSessionAccountId() || task !== props.taskId) throw new Error('交接记录或登录员工已变更，请重新打开')
 }
 const sign = body => { ensureCurrent(); return post(path()+'/sign', body) }
+async function reloadFees() {
+  try {
+    ensureCurrent()
+    const latest = await get(path())
+    ensureCurrent()
+    if (latest.editable === false || JSON.stringify([payload.value.context, payload.value.baseline]) !== JSON.stringify([latest.context, latest.baseline])) {
+      stale.value = true
+      message.value = '交接资料已变化，请重新加载并核对实车及交车基准'
+      return
+    }
+    payload.value.fees = latest.fees
+    payload.value.contextToken = latest.contextToken
+  } catch (error) {
+    message.value = error.message || '费用已提交，刷新金额失败，请重新读取'
+  }
+}
 async function refresh() {
   ensureCurrent()
   const data = await get(path())
   ensureCurrent()
+  stale.value = false
   payload.value = data
-  content.value = data.record?.content ?? data.template
+  content.value = (data.editable ? data.draftContent : null) ?? data.record?.content ?? data.template
+  v2.value=content.value?.templateVersion==='vehicle-acceptance-v2'
   version.value = data.record?.version ?? 0
+  const local = v2.value && data.editable ? uni.getStorageSync(offlineKey) : null
+  if (local && data.editable && local.version === version.value && local.contextToken === data.contextToken && local.content?.templateVersion === content.value.templateVersion) {
+    const choice = await new Promise(resolve => uni.showModal({title:'发现本机草稿',content:'上次保存未同步，是否恢复本机填写的内容？',confirmText:'恢复草稿',cancelText:'用服务器版',success:resolve,fail:()=>resolve({})}))
+    ensureCurrent()
+    if (choice.confirm) content.value = local.content
+    else if (choice.cancel) uni.removeStorageSync(offlineKey)
+  } else if (local && (!data.editable || local.version !== version.value || local.contextToken !== data.contextToken)) {
+    message.value = '服务器版本已更新，已加载当前版本'
+  }
   readiness.value = data.readiness
   if (data.record && ['awaiting_signatures','completed','disputed'].includes(data.record.status)) step.value = 2
   shown.value = true
@@ -109,7 +142,7 @@ async function afterSign() {
     message.value = error.message || '刷新验收进度失败'
   }
 }
-async function freeze(){if(busy.value)return;busy.value=true;message.value='';try{ensureCurrent();const saved=await put(path(),{expectedVersion:version.value,content:content.value});ensureCurrent();version.value=saved.version;await post(path()+'/freeze',{expectedVersion:version.value});await refresh()}catch(e){message.value=e.message||'冻结失败，请核对资料'}finally{busy.value=false}}
+async function freeze(){if(busy.value)return;busy.value=true;message.value='';try{ensureCurrent();const saved=await put(path(),{expectedVersion:version.value,expectedContextToken:payload.value?.contextToken,content:content.value});ensureCurrent();version.value=saved.version;await post(path()+'/freeze',{expectedVersion:version.value});await refresh()}catch(e){stale.value=e.statusCode===409;message.value=stale.value ? (e.message+'。请重新加载并核对当前版本') : (e.message||'冻结失败，请核对资料')}finally{busy.value=false}}
 function photoNumber(id){const index=content.value.photos.findIndex(photo=>photo.assetId===id);return index<0?'请选择照片':'照片'+(index+1)}
 function addDamage(){content.value.damages.push({id:'damage-'+Date.now()+'-'+Math.random().toString(36).slice(2),position:'',description:'',comparison:'unverified',overviewAssetId:null,detailAssetId:null})}
 async function uploadPhoto(){
@@ -117,10 +150,10 @@ async function uploadPhoto(){
   busy.value=true;message.value=''
   try{
     ensureCurrent()
-    const selected=await new Promise((resolve,reject)=>uni.chooseImage({count:1,sizeType:['compressed'],sourceType:['camera','album'],success:resolve,fail:reject}))
+    const selected=await new Promise((resolve,reject)=>uni.chooseImage({count:1,sizeType:['compressed'],sourceType:['album'],success:resolve,fail:reject}))
     ensureCurrent()
     const position=photoCodes[photoPosition.value]
-    const photo = await uploadAcceptancePhoto(path() + '/photos', selected.tempFilePaths[0])
+    const photo = await uploadAcceptancePhoto(path() + '/photos?source=album&label='+encodeURIComponent(photoLabels[photoPosition.value])+'&requestKey='+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2), selected.tempFilePaths[0])
     ensureCurrent()
     content.value.photos.push({assetId:photo.id,position,remark:''});message.value='照片已上传，请保存草稿'
   }catch(e){message.value=(e.errMsg||'').includes('cancel')?'已取消拍照':e.message||'照片上传失败，请重试'}finally{busy.value=false}
@@ -148,7 +181,29 @@ async function load(){
   try{await refresh()}
   catch(e){message.value=e.message||'加载失败'}finally{busy.value=false}
 }
-async function save(){if(busy.value)return;busy.value=true;message.value='';try{ensureCurrent();const data=await put(path(),{expectedVersion:version.value,content:content.value});ensureCurrent();version.value=data.version;readiness.value=data.readiness;message.value='草稿已保存，订单状态未变更'}catch(e){message.value=e.message||'保存失败，当前输入已保留'}finally{busy.value=false}}
+async function save() {
+  if (busy.value) return
+  busy.value = true
+  message.value = ''
+  try {
+    ensureCurrent()
+    const data = await put(path(), {expectedVersion: version.value, expectedContextToken: payload.value?.contextToken, content: content.value})
+    ensureCurrent()
+    version.value = data.version
+    readiness.value = data.readiness
+    uni.removeStorageSync(offlineKey)
+    message.value = '草稿已保存，订单状态未变更'
+  } catch (e) {
+    stale.value = e.statusCode === 409
+    message.value = stale.value ? (e.message + '。请重新加载并核对当前版本') : (e.message || '保存失败')
+    if (!e.statusCode && active && actor && actor === getSessionAccountId() && task === props.taskId && v2.value) {
+      try {
+        uni.setStorageSync(offlineKey, {version: version.value, contextToken: payload.value?.contextToken, content: JSON.parse(JSON.stringify(content.value))})
+        message.value += '。表单已暂存在本机，请恢复网络后重新保存'
+      } catch { message.value += '。本机暂存失败，请保留页面重试' }
+    }
+  } finally { busy.value = false }
+}
 </script>
 <style scoped>
 .acceptance-draft { margin: 16rpx 0; }

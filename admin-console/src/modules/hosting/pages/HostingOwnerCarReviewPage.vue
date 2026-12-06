@@ -120,7 +120,7 @@
           >
             通过并生成核验任务
           </el-button>
-          <el-button
+          <VehicleIntakePanel v-if="row.status === 'verify_pending'" scene="hosting_owner" :source-id="row.id" :store-id="row.storeId" :vehicle-id="row.vehicleId" button-label="托管接收入库"/><el-button
             v-if="row.fulfillmentTaskId && row.status === 'verify_pending'"
             link
             type="primary"
@@ -335,6 +335,7 @@
 </template>
 
 <script setup lang="ts">
+import VehicleIntakePanel from '@/modules/fulfillment/VehicleIntakePanel.vue'
 import { computed, onMounted, ref } from 'vue'
 import { assignFulfillmentTask, fetchFulfillmentAssignees, updateFulfillmentTaskStatus, uploadFulfillmentTaskEvidence } from '@/api/fulfillment'
 import {

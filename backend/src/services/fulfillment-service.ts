@@ -1,3 +1,4 @@
+import { hasUnresolvedReturnDamage, needsReturnRepair } from './return-condition.js'
 import { postRentalCommissionAtCompletion } from './rental-commission.js'
 import { scheduleRentalReturnSms } from './rental-return-sms-service.js'
 import { isRentalVehicleChange, rentalPaidNetAmount } from './rental-payment-progression-service.js'
@@ -793,31 +794,33 @@ export async function syncFulfillmentOrderAfterTaskCompletion(
     }
     const openCharge = await tx.rentalAdditionalCharge.findFirst({
       where: {
-        orderId: orderTask.order.id, status: { in: ['pending_confirmation', 'pending_payment'] },
+        orderId: orderTask.order.id, status: { in: ['pending_review', 'pending_confirmation', 'pending_payment'] },
         OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }]
       },
       select: { id: true }
     })
-    if (openCharge) throw createServiceError(409, '附加费用尚未结清，不能完成还车')
+    const isVersionTwoReturn = completionResult?.metrics?.templateVersion === 'vehicle-acceptance-v2'
+    if (openCharge && !isVersionTwoReturn) throw createServiceError(409, '附加费用尚未结清，不能完成还车')
     const openTopUp = await tx.orderIncidentTopUp.findFirst({
       where: { orderId: orderTask.order.id, status: { in: ['pending', 'expired'] } },
       select: { id: true }
     })
-    if (openTopUp) throw createServiceError(409, '异常补款尚未付清，不能完成还车')
+    if (openTopUp && !isVersionTwoReturn) throw createServiceError(409, '异常补款尚未付清，不能完成还车')
     const specialOffer = isSpecialOfferOrder(orderTask.order)
     const specialOfferChargeId = await finalizeSpecialOfferReturn(tx, orderTask.order.id, orderTask.completedAt ?? new Date())
     const issueReports = Array.isArray(completionResult?.issueReports) ? completionResult.issueReports : []
     const damages = completionResult?.metrics && typeof completionResult.metrics === 'object' && Array.isArray((completionResult.metrics as Record<string, unknown>).damages)
       ? (completionResult.metrics as Record<string, unknown>).damages as unknown[]
       : []
-    const hasDamage = damages.length > 0 || issueReports.some(item => typeof item === 'object' && item !== null && ((item as Record<string, unknown>).type === 'damage' || (item as Record<string, unknown>).category === 'damage'))
+    const hasDamage = hasUnresolvedReturnDamage(damages) || issueReports.some(item => typeof item === 'object' && item !== null && ((item as Record<string, unknown>).type === 'damage' || (item as Record<string, unknown>).category === 'damage'))
     const hasException = hasDamage || issueReports.length > 0
+    const needsRepair = isVersionTwoReturn ? needsReturnRepair(damages) : hasDamage
     if (hasException) {
       await tx.order.update({ where: { id: orderTask.order.id }, data: { status: 'suspended' } })
       await createOrderStatusLog(tx, orderTask.order.id, 'suspended',
-        hasDamage ? '还车验收发现车损，订单挂起等待维修和异常费用处理' : '还车验收存在其他异常，订单挂起等待处理')
+        needsRepair ? '还车验收发现车损，订单挂起等待维修和异常费用处理' : '车辆已收回，验收差异待核实')
       await tx.vehicle.update({ where: { id: orderTask.order.vehicleId }, data: { status: hasDamage || specialOffer ? 'maintenance' : 'available', ...(specialOffer ? { storeId: orderTask.order.returnStoreId } : {}) } })
-      if (hasDamage) {
+      if (needsRepair) {
         await createOrReuseOrderTask(tx, { orderId: orderTask.order.id, taskType: 'repair', dueAt: new Date(), assigneeId: onsiteStaffId, operatorId: onsiteStaffId ?? orderTask.createdById ?? null, note: '还车验收发现车损，进入维修处理' })
       }
       return
@@ -827,8 +830,9 @@ export async function syncFulfillmentOrderAfterTaskCompletion(
       select: { id: true }
     })
     if (openIncident) throw createServiceError(409, '订单仍有待处理异常，不能按正常还车结清')
-    const returnStatus = specialOfferChargeId ? 'settled_pending_payment' : 'completed'
-    if (!specialOfferChargeId) await releaseRentalGuaranteeAfterClean(tx, orderTask.order.id, orderTask.order.orderNo, orderTask.order.accountId)
+    const hasPendingPayment = Boolean(openCharge || openTopUp || specialOfferChargeId)
+    const returnStatus = hasPendingPayment ? 'settled_pending_payment' : 'completed'
+    if (!hasPendingPayment) await releaseRentalGuaranteeAfterClean(tx, orderTask.order.id, orderTask.order.orderNo, orderTask.order.accountId)
     await tx.order.update({
       where: { id: orderTask.order.id },
       data: {
@@ -840,7 +844,7 @@ export async function syncFulfillmentOrderAfterTaskCompletion(
       await captureHostingContractAtCompletion(tx, orderTask.order.id)
       await postRentalCommissionAtCompletion(tx, orderTask.order.id)
     }
-    await createOrderStatusLog(tx, orderTask.order.id, returnStatus, specialOfferChargeId ? '还车验收完成，等待特惠重算补款' : note || 'return handoff record completed')
+    await createOrderStatusLog(tx, orderTask.order.id, returnStatus, specialOfferChargeId ? '还车验收完成，等待特惠重算补款' : hasPendingPayment ? '车辆已收回，费用待结清' : note || 'return handoff record completed')
     await tx.vehicle.update({
       where: { id: orderTask.order.vehicleId },
       data: {

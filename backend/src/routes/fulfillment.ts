@@ -1,8 +1,10 @@
+import { isRentalVehicleChange, rentalPaidNetAmount } from '../services/rental-payment-progression-service.js'
 import { rentalSourceSchema, rentalSourceWhere } from '../services/rental-order-source.js'
 import { specialOfferOrderSnapshot } from '../services/special-offer-settlement.js'
 import { ensurePlatformStaffPermission, getAdminDataScope } from './admin-helpers.js'
 import { plateRegistrationOpen } from './admin-order-vehicle-plate.js'
 import { canOperateMobileTask, isRentalHandoff, mobileTaskScope, rentalStaffStore } from '../services/rental-handoff-scope.js'
+import { intakeStoreScope } from './vehicle-intakes.js'
 import { resolveRolePermissions } from '../services/system-role-service.js'
 import { toMobileRenewalPayload } from './aftersale/renewals.js'
 import { toMobileIncidentResolutionPayload } from './aftersale/resolutions.js'
@@ -21,6 +23,7 @@ import {
   assertFulfillmentTaskStatusTransition,
   buildFulfillmentTaskStatusLogCreateInput,
   resolveFulfillmentOperatorSource,
+  readPickupGuaranteeReadiness,
   syncFulfillmentOrderAfterTaskCompletion,
   syncFulfillmentOrderAfterTaskProgress,
   syncHostingAssetIntake,
@@ -99,6 +102,10 @@ const ORDER_STATUS_NAMES = new Map<string, string>(ORDER_STATUS_DEFINITIONS.map(
 const CONTACTABLE_RENTAL_STATUSES = new Set(['pending', 'paid', 'confirmed', 'ready', 'in_use', 'suspended', 'settled_pending_payment'])
 
 const OPEN_TASK_STATUSES = ['pending', 'accepted', 'in_progress'] as const
+const rentalWorkbenchTasks: Prisma.FulfillmentTaskWhereInput = {
+  orderId: { not: null }, cooperationServiceId: null, taskType: { in: ['pickup', 'return', 'incident_followup'] }
+}
+
 const MOBILE_ADMIN_USER_TYPE = 'mobile_admin'
 
 const createTaskSchema = z.object({
@@ -814,13 +821,38 @@ async function updateTaskStatusForActor(
   assertVinFreeJson(body)
   const task = await findTaskOrThrow(taskId)
 
-  await assertTaskAccessibleForActor(task, request.user)
-  await assertPcHandoffStore(app, request, task)
+  const intakeRecord = await prisma.vehicleIntake.findUnique({ where: { taskId }, select: { storeId: true } })
+  if (intakeRecord) {
+    const store = await intakeStoreScope(app, request)
+    if (store && store !== intakeRecord.storeId) throw createHttpError(404, '未找到本店入场验收任务')
+    if (!(task.taskType === 'hosting_verify' && task.status === 'completed' && body.status === 'completed' && body.assetIntake)) throw createHttpError(409, '请从统一验收单办理车辆入场')
+  } else {
+    await assertTaskAccessibleForActor(task, request.user)
+    await assertPcHandoffStore(app, request, task)
+  }
 
+  if (task.taskType === 'hosting_verify' && task.status === 'completed' && body.status === 'completed' && body.assetIntake) {
+    const contract = body.assetIntake
+    const updatedTask = await prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT id FROM FulfillmentTask WHERE id = ${task.id} FOR UPDATE`
+      const current = await tx.fulfillmentTask.findUniqueOrThrow({ where: { id: task.id }, include: taskInclude })
+      const intake = await tx.vehicleIntake.findUnique({ where: { taskId: task.id } })
+      if (current.status !== 'completed' || !current.hostingOwnerCarApplication || intake?.status !== 'accepted' || intake.vehicleId !== contract.vehicleId) throw createHttpError(409, '签约车辆必须通过本次托管入场验收')
+      if (current.hostingOwnerCarApplication.assetStatus === 'onboarded') {
+        if (current.hostingOwnerCarApplication.contractNo !== contract.contractNo) throw createHttpError(409, '该申请已完成其他合同的托管签约')
+        return current
+      }
+      await bindFulfillmentPrivateAssets(tx, task.id, request.user.sub, completionAssetIds(body))
+      await syncHostingAssetIntake(tx, current, contract, current.lastNote ?? '已通过托管入场验收')
+      await tx.fulfillmentTaskLog.create({ data: buildFulfillmentTaskStatusLogCreateInput({ taskId: task.id, operatorId: request.user.sub, operatorSource: resolveFulfillmentOperatorSource(request.user.userType), previousStatus: 'completed', nextStatus: 'completed', note: '完成托管签约', assetIntake: contract }) })
+      return tx.fulfillmentTask.findUniqueOrThrow({ where: { id: task.id }, include: taskInclude })
+    })
+    return toTaskPayload(updatedTask)
+  }
   if (isRentalHandoff(task) && body.status === 'accepted') throw createHttpError(409, '取还车记录由对应门店直接办理')
   assertFulfillmentTaskStatusTransition(task.status, body.status)
   const acceptance = body.status === 'completed' ? await prisma.vehicleAcceptance.findUnique({ where: { taskId } }) : null
-  const requiresUnifiedAcceptance = isRentalHandoff(task)
+  const requiresUnifiedAcceptance = isRentalHandoff(task) || Boolean(intakeRecord)
   if (body.status === 'completed' && requiresUnifiedAcceptance && !acceptance) throw createHttpError(409, '请从订单节点完成统一验收及双方确认')
   if (acceptance && acceptance.status !== 'completed') throw createHttpError(409, '统一验收尚未完成必要角色确认，不能完成订单节点')
   if (!acceptance) assertCompletionEvidence(task, body)
@@ -852,7 +884,7 @@ async function updateTaskStatusForActor(
           resultType: 'unified_vehicle_acceptance', summary: content.remark || '统一车辆验收双方已确认',
           mileage: content.mileage ?? undefined, costCents: 0,
           checklist: content.checks.map(item => ({ ...item, passed: item.result === 'normal', assetIds: [] })),
-          metrics: { acceptanceId: currentAcceptance.id, acceptanceVersion: currentAcceptance.version, contentHash: currentAcceptance.contentHash, photos: content.photos, damages: content.damages },
+          metrics: { templateVersion: content.templateVersion, acceptanceId: currentAcceptance.id, acceptanceVersion: currentAcceptance.version, contentHash: currentAcceptance.contentHash, photos: content.photos, damages: content.damages },
           assetIds: [], issueReports: []
         }
       }
@@ -1247,9 +1279,9 @@ export async function registerOpsFulfillmentRoutes(app: FastifyInstance) {
       where: { id, OR: [{ pickupStoreId: storeId }, { returnStoreId: storeId }] },
       select: {
         id: true, orderNo: true, status: true, inventoryDecisionStatus: true,
-        pickupTime: true, returnTime: true, contactPhone: true, pickupStoreId: true, returnStoreId: true, cancellationRequestStatus: true, archivedAt: true, pricingSnapshot: true,
+        accountId: true, contactName: true, actualAmount: true, serviceFee: true, pickupTime: true, returnTime: true, contactPhone: true, pickupStoreId: true, returnStoreId: true, cancellationRequestStatus: true, archivedAt: true, pricingSnapshot: true,
         pickupStore: { select: { name: true } }, returnStore: { select: { name: true } },
-        vehicle: { select: { id: true, storeId: true, name: true, licensePlate: true, status: true } },
+        vehicle: { select: { id: true, storeId: true, name: true, image: true, intakeVin: true, licensePlate: true, status: true } },
         incidentReports: {
           select: {
             id: true, reportNo: true, reportType: true, status: true, updatedAt: true, followUpTaskId: true,
@@ -1259,13 +1291,13 @@ export async function registerOpsFulfillmentRoutes(app: FastifyInstance) {
         },
         fulfillmentTasks: {
           where: { taskType: { in: ['pickup', 'return'] }, cooperationServiceId: null },
-          select: { id: true, taskType: true, status: true, completedAt: true },
+          select: { id: true, taskType: true, status: true, completedAt: true, acceptance: { select: { status: true, version: true } } },
           orderBy: [{ createdAt: 'asc' }, { id: 'asc' }]
         }
       }
     })
     if (!order) throw createHttpError(404, '未找到本店订单')
-    const { contactPhone, fulfillmentTasks, pickupStoreId, returnStoreId, cancellationRequestStatus, incidentReports, vehicle, archivedAt, pricingSnapshot, ...detail } = order
+    const { accountId, contactName, actualAmount, serviceFee, contactPhone, fulfillmentTasks, pickupStoreId, returnStoreId, cancellationRequestStatus, incidentReports, vehicle, archivedAt, pricingSnapshot, ...detail } = order
     const settlementChargeId = specialOfferOrderSnapshot(pricingSnapshot).specialOfferReturnSettlement?.additionalChargeId
     const inventoryActor = await prisma.account.findFirst({ where: { id: request.user.sub, adminStoreId: storeId, userType: 'mobile_admin', status: 'active' }, select: { roles: true } })
     const permissions = inventoryActor ? await resolveRolePermissions(prisma, inventoryActor.roles) : []
@@ -1294,9 +1326,25 @@ export async function registerOpsFulfillmentRoutes(app: FastifyInstance) {
       select: { id: true, amount: true, status: true, reason: true },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }]
     }) : null
+    const rentalCents = pricingSnapshot && typeof pricingSnapshot === 'object' && !Array.isArray(pricingSnapshot) && typeof pricingSnapshot.rentalFeeCents === 'number'
+      ? pricingSnapshot.rentalFeeCents : null
+    const pickupView = pickupStoreId === storeId
+    const openPickup = pickupView && fulfillmentTasks.some(task => task.taskType === 'pickup' && OPEN_TASK_STATUSES.some(status => status === task.status))
+    const [netPaidCents, guarantees, contract] = await Promise.all([
+      pickupView ? rentalPaidNetAmount(prisma, order.id) : null,
+      openPickup ? readPickupGuaranteeReadiness(prisma, { id: order.id, accountId, pricingSnapshot }) : null,
+      openPickup ? prisma.electronicContract.findFirst({ where: { businessType: 'rental', businessId: order.id }, orderBy: [{ createdAt: 'desc' }, { version: 'desc' }], select: { status: true } }) : null
+    ])
     return success({
       ...detail,
-      vehicle: { id: vehicle.id, name: vehicle.name, licensePlate: vehicle.licensePlate, status: vehicle.status },
+      renterNameMasked: contactName.trim() ? Array.from(contactName.trim())[0] + '**' : null,
+      amounts: pickupView ? { rentalCents, payableCents: actualAmount, serviceFeeCents: serviceFee, netPaidCents } : null,
+      pickupChecks: openPickup ? {
+        inventoryReady: order.inventoryDecisionStatus === 'confirmed',
+        rentalReady: isRentalVehicleChange(pricingSnapshot) ? Number(netPaidCents) >= actualAmount : ['paid', 'ready'].includes(order.status),
+        guarantees, contractStatus: contract?.status ?? null
+      } : null,
+      vehicle: { id: vehicle.id, name: vehicle.name, image: vehicle.image, vin: vehicle.intakeVin, licensePlate: vehicle.licensePlate, status: vehicle.status },
       canRegisterVehiclePlate: canManageInventory && plateRegistrationOpen({ ...detail, archivedAt, cancellationRequestStatus })
         && vehicle.storeId === pickupStoreId && !vehicle.licensePlate?.trim(),
       canManageIncidentResolutions,
@@ -1344,7 +1392,7 @@ export async function registerOpsFulfillmentRoutes(app: FastifyInstance) {
     }
 
     const storeId = await rentalStaffStore(prisma, request.user.sub)
-    const [total, pending, accepted, inProgress, completed, recentTasks, notifications] = await Promise.all([
+    const [total, pending, accepted, inProgress, completed, recentTasks, notifications, rentalStatuses] = await Promise.all([
       prisma.fulfillmentTask.count({ where }),
       prisma.fulfillmentTask.count({ where: { ...where, status: 'pending' } }),
       prisma.fulfillmentTask.count({ where: { ...where, status: 'accepted' } }),
@@ -1359,7 +1407,8 @@ export async function registerOpsFulfillmentRoutes(app: FastifyInstance) {
       storeId ? prisma.notificationMessage.findMany({
         ...handoffNotificationQuery(storeId),
         take: 5
-      }) : []
+      }) : [],
+      prisma.fulfillmentTask.groupBy({ by: ['status'], where: { AND: [where, rentalWorkbenchTasks], status: { in: [...OPEN_TASK_STATUSES] } }, _count: true })
     ])
 
     return success({
@@ -1369,6 +1418,10 @@ export async function registerOpsFulfillmentRoutes(app: FastifyInstance) {
         accepted,
         inProgress,
         completed
+      },
+      rentalSummary: {
+        pending: rentalStatuses.find(row => row.status === 'pending')?._count ?? 0,
+        inProgress: rentalStatuses.reduce((count, row) => count + (row.status === 'pending' ? 0 : row._count), 0)
       },
       recentTasks: recentTasks.map(toTaskPayload),
       notifications
@@ -1398,16 +1451,13 @@ export async function registerOpsFulfillmentRoutes(app: FastifyInstance) {
 
   app.get('/v1/tasks', { preHandler: [app.authenticate] }, async (request) => {
     ensureOpsUser(request)
-    const query = listTasksSchema.extend({ view: z.literal('workbench').optional() }).parse(request.query)
+    const query = listTasksSchema.extend({ view: z.literal('workbench').optional(), workbenchStatus: z.enum(['pending', 'active']).optional() }).parse(request.query)
     const pageSize = query.pageSize
     const skip = (query.page - 1) * pageSize
     const scope = await mobileTaskScope(prisma, request.user.sub)
-    const dayEnd = rentalOrderDay(new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString().slice(0, 10)).lt
+    const workbenchStatuses = query.workbenchStatus === 'active' ? ['accepted', 'in_progress'] : query.workbenchStatus === 'pending' ? ['pending'] : [...OPEN_TASK_STATUSES]
     const where = query.view === 'workbench'
-      ? { AND: [scope, { taskType: query.taskType, cooperationServiceId: null, status: { in: [...OPEN_TASK_STATUSES] }, OR: [
-        { taskType: { in: ['pickup', 'return'] }, dueAt: { lt: dayEnd } },
-        { taskType: 'incident_followup' }
-      ] }] }
+      ? { AND: [scope, rentalWorkbenchTasks, { taskType: query.taskType, status: { in: workbenchStatuses } }] }
       : buildTaskWhere(query, scope)
 
     const [total, tasks] = await Promise.all([

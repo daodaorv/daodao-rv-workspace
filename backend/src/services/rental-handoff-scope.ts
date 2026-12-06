@@ -6,6 +6,7 @@ type TaskScope = {
   taskType: string
   assigneeId: string | null
   cooperationServiceId?: string | null
+  intake?: { storeId: string } | null
   order?: { pickupStoreId: string; returnStoreId: string } | null
 }
 
@@ -22,6 +23,7 @@ export function isRentalHandoff(task: TaskScope) {
 }
 
 export async function canOperateMobileTask(db: Pick<PrismaClient, 'account'>, actorId: string, task: TaskScope) {
+  if (task.intake) return (await rentalStaffStore(db, actorId)) === task.intake.storeId
   if (!isRentalHandoff(task)) return task.assigneeId === actorId
   const storeId = await rentalStaffStore(db, actorId)
   const taskStoreId = task.taskType === 'return' ? task.order?.returnStoreId : task.order?.pickupStoreId

@@ -71,7 +71,7 @@ function buildProject(project) {
   }
   const requiredRentalPages = project === 'miniprogram'
     ? ['pages/order/list', 'pages/order/detail', 'pages/order/confirm', 'pages/order/pay', 'pages/order/renewal', 'pages/order/acceptance', 'pages/order/report', 'pages/order/select-coupon', 'pages/order/transfer-pay', 'pages/order/cooperation', 'pages/profile-sub/password-pay']
-    : ['pages/tasks/index', 'pages/cooperation/index', 'pages/service-work-orders/index', 'pages/value-fees/index']
+    : ['pages/workbench/index', 'pages/orders/detail', 'pages/orders/handoff', 'pages/cooperation/onsite', 'pages/service-work-orders/index', 'pages/value-fees/index']
   for (const page of requiredRentalPages) {
     if (!registeredPages.includes(page)) {
       throw new Error(`租赁验收入口未完整进入构建产物：${page}`)

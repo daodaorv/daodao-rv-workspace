@@ -1,3 +1,4 @@
+import { hasUnresolvedReturnDamage } from './return-condition.js'
 import { postRentalCommissionAtCompletion } from './rental-commission.js'
 import { scheduleRentalReturnSms } from './rental-return-sms-service.js'
 import type { Prisma } from '@prisma/client'
@@ -18,21 +19,27 @@ export async function advanceRentalAfterIncidentTopUp(tx: Prisma.TransactionClie
   const result = returned?.completionResult
   const metrics = result?.metrics
   const hasException = (Array.isArray(result?.issueReports) && result.issueReports.length > 0) ||
-    (metrics !== null && typeof metrics === 'object' && !Array.isArray(metrics) && Array.isArray(metrics.damages) && metrics.damages.length > 0)
+    (metrics !== null && typeof metrics === 'object' && !Array.isArray(metrics) && hasUnresolvedReturnDamage(metrics.damages))
   const settledAfterReturn = returned?.completedAt && hasException ? await tx.orderIncidentTopUp.findFirst({
     where: { orderId, status: 'paid', resolution: { incident: { createdAt: { gte: returned.completedAt } }, status: 'settled' } },
     select: { id: true }
   }) : null
   // A completed return task is not proof of a clean handover. Existing debt
   // payment cannot close the additional issue documented during that return.
-  const status = !returned ? 'in_use' : hasException && !settledAfterReturn ? 'suspended' : 'completed'
+  const unresolvedIncident = returned ? await tx.orderIncidentReport.findFirst({
+    where: { orderId, status: { in: ['reported', 'processing'] }, OR: [
+      { resolutionLedgers: { none: { status: 'settled' } } },
+      { resolutionLedgers: { some: { status: { notIn: ['settled', 'cancelled'] } } } }
+    ] }, select: { id: true }
+  }) : null
+  const status = !returned ? 'in_use' : unresolvedIncident || (hasException && !settledAfterReturn) ? 'suspended' : 'completed'
   const changed = await tx.order.updateMany({
-    where: { id: orderId, status: 'settled_pending_payment', incidentTopUps: { none: { status: { in: ['pending', 'expired'] } } } },
+    where: { id: orderId, status: 'settled_pending_payment', rentalAdditionalCharges: { none: { status: { in: ['pending_review', 'pending_confirmation', 'pending_payment'] }, OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] } }, incidentTopUps: { none: { status: { in: ['pending', 'expired'] } } } },
     data: { status }
   })
   if (changed.count && status === 'in_use') await scheduleRentalReturnSms(tx, order)
   if (changed.count && status === 'completed') {
-    if (repriceCharge && !hasException) await releaseRentalGuaranteeAfterClean(tx, orderId, order.orderNo, order.accountId)
+    if (!hasException) await releaseRentalGuaranteeAfterClean(tx, orderId, order.orderNo, order.accountId)
     await captureHostingContractAtCompletion(tx, orderId)
     await postRentalCommissionAtCompletion(tx, orderId)
   }

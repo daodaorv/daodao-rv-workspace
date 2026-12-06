@@ -6,7 +6,7 @@ const refundStatuses = new Map([
 
 const settlementStatuses = new Map([['completed', '已结算'], ['pending', '待结算'], ['processing', '结算处理中'], ['failed', '结算失败']])
 
-const additionalChargeStatuses = new Map([['pending_confirmation', '待客户确认'], ['pending_payment', '待支付'], ['paid', '已支付'], ['cancelled', '已撤销']])
+const additionalChargeStatuses = new Map([['pending_review', '待员工复核'],['pending_confirmation', '待客户确认'], ['pending_payment', '待支付'], ['paid', '已支付'], ['cancelled', '已撤销']])
 
 export function getAdditionalChargeStatusName(status?: string | null) {
   return additionalChargeStatuses.get(status?.trim().toLowerCase() ?? '') ?? '费用状态待核查'

@@ -1155,6 +1155,7 @@ model StoreOperationLog {
 }
 
 model Vehicle {
+  intakeVin String? @unique @db.VarChar(17)
   id                      String                    @id
   vehicleType             String                    @default("")
   businessForms           Json                      @default("[\"rental\"]")
@@ -2678,6 +2679,7 @@ model TransferProof {
 }
 
 model FulfillmentTask {
+  intake VehicleIntake?
   cooperationParkingEntry      CooperationParkingInterval?      @relation("CooperationParkingEntry")
   cooperationParkingExit       CooperationParkingInterval?      @relation("CooperationParkingExit")
   id                           String                           @id @default(cuid())
@@ -3409,6 +3411,7 @@ model VehicleAcceptanceSignature {
 }
 
 model FileAsset {
+  acceptancePhotoEvidence AcceptancePhotoEvidence?
   id              String               @id @default(cuid())
   kind            String
   url             String @db.LongText
@@ -4611,4 +4614,52 @@ model HolidayCalendarYear {
   year      Int      @id
   items     Json
   fetchedAt DateTime @default(now())
+}
+
+// 现场证据保留原文件和采集事实；对外展示图由这些不可变字段生成。
+model AcceptancePhotoEvidence {
+  assetId       String    @id
+  asset         FileAsset @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  source        String
+  capturedAt    DateTime?
+  receivedAt    DateTime
+  latitude      Float?
+  longitude     Float?
+  accuracy      Float?
+  locationAt    DateTime?
+  place         String?
+  label         String
+  vehicleLabel  String
+  action        String
+  requestKey    String?   @unique
+}
+
+model VehicleIntake {
+  id                  String @id @default(cuid())
+  taskId              String @unique
+  task                FulfillmentTask @relation(fields: [taskId], references: [id], onDelete: Restrict)
+  scene               String
+  sourceId            String
+  attempt             Int @default(1)
+  previousIntakeId    String? @unique
+  sourceVersion       Int?
+  storeId             String
+  signerAccountId     String
+  vehicleId           String?
+  brandModelProfileId String?
+  partnerId           String?
+  vin                 String? @db.VarChar(17)
+  licensePlate        String?
+  details             Json
+  status              String @default("pending")
+  receivedAt          DateTime?
+  receivedById        String?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  @@unique([scene, sourceId, attempt])
+  @@index([storeId, status, createdAt])
+  @@index([signerAccountId, createdAt])
+  @@index([vehicleId, createdAt])
+  @@index([vin, createdAt])
 }

@@ -117,7 +117,7 @@
 		</view>
 
 		<!-- 功能宫格 -->
-		<view class="card-container menu-card">
+		<view class="card-container menu-card"><button v-if="acceptanceEnabled && isLogin" class="cooperation-btn" @tap="navigateTo('/pages/order/acceptance')">我的车辆入场验收单</button>
 			<view class="menu-grid">
 				<view
 					v-for="(item, index) in listMenu"
@@ -154,6 +154,7 @@ import { partnerHandoverApi } from '@/api/cooperation';
 
 // 获取系统状态栏高度
 const statusBarHeight = ref(0);
+const acceptanceEnabled=import.meta.env.VITE_UNIFIED_ACCEPTANCE_ENABLED==='true';
 const cooperationEnabled=import.meta.env.VITE_COOPERATION_MANAGEMENT_ENABLED==='true'&&import.meta.env.VITE_UNIFIED_ACCEPTANCE_ENABLED==='true';
 const windowInfo = getWindowInfo();
 statusBarHeight.value = windowInfo.statusBarHeight || 0;

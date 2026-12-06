@@ -2150,3 +2150,20 @@ PC 与微信平台资源管理员按原收款记录申请营地退款，提交�
 - 现场完成服务和双边验收后，库内车完结并继续由车辆库管理。库外车返回合作商时进入待交接，员工实际交回后完结。库外车直接入库时进入待入库，页面显示执行中。执行门店车辆管理员从 `GET /api/ops/v1/vehicles/cooperation-intakes/:id` 获取锁定门店和车牌，在现有入库页补全档案。`POST /api/ops/v1/vehicles` 携带 `cooperationServiceId` 和 `cooperationServiceVersion`，车辆建档、服务单完结与审计同事务提交。
 - MySQL 迁移 `20261203000100_cooperation_service_order_vehicle_cases` 保留原有六种服务单状态，并允许写入待交接 `pending_partner_handover` 和待入库 `pending_intake`。
 - 取还费在完结时按冻结规则计入。停车费按实际离场计费。账单仍要求服务和双边验收完成。小程序 `GET /api/v1/cooperation/my-handover` 仅用于本人结算摘要，取消小程序代交接创建入口。
+
+## 车辆验收 V2 · 2026-12-05
+
+管理端在还车门店权限范围内通过 GET/POST `orders/:id/return-receipt` 查询或登记实物收车。通过 GET `return-charge-options` 查询适用收费项目，通过 POST `return-charges` 关联还车任务与差异项。目录外费用进入 `pending_review`，由其他具备审核权限的人员通过 `return-charges/:chargeId/review` 处理。以上费用路径均位于 `orders/:id/` 下。
+门店入场支持按场景暂停新建。后端环境变量 `VEHICLE_INTAKE_PAUSED_SCENES` 使用英文逗号分隔 `partner_supply`、`cooperation_service`、`hosting_owner`、`showroom`、`consignment`。现有入场单可继续由原任务入口办理。
+
+车辆入场验收 V2 的 `content.decision` 为 `conditional` 时，冻结前填写车辆保管人 `custodyContact` 和整改跟进人 `followupContact`。草稿和历史已冻结版本允许缺少这两个字段。双方查看、签署及打印使用本版记录。外部签署详情展示交货清单、配置和车况披露等交接事项，门店库位仅供管理端查看。
+
+PC 车辆档案的 `GET /admin/v1/vehicles/:id/acceptance-history?page=1` 按冻结时间倒序，每页最多 10 个版本，返回 `items` 与 `hasMore`。前端使用任务编号及版本读取历史 A4 验收单。该列表按实车及门店权限查询，已换车的订单不能凭订单当前车辆推定历史归属。
+还车损伤可在 `content.damages[].disposition` 记录 `repair`。原状旧伤不能转维修；新增、加重或待核实损伤可根据现场处置选择转维修。缺省时沿用核实流程。签署及打印保留当版本的处置选择。
+
+## v2026.12.06-handover-review · 2026-12-06
+
+V2 验收单的 `content.inventory[].state` 保存逐件现场状态。草稿允许缺项，冻结要求完成清点并填写状态。草稿返回本次办理的实时费用，客户确认和打印使用冻结版本的费用。管理端按当前版本的 `record.customerSigned`、`record.staffSigned` 展示签署进度。
+
+员工端读取可编辑 V2 单据时取得 `contextToken`，保存草稿将其作为 `expectedContextToken` 一并提交。服务端在保存和冻结事务内核对实车、门店、授权人、合同、交车基线及本次费用，变化返回 409。原有未冻结草稿重新打开后可续填。
+员工接口 GET 的 `draftContent` 仅在可编辑且从未冻结的 V1 草稿上提供 V2 编辑内容。`record.content` 保留原版。`legacyReview` 提供原五项检查和损伤等记录。继续保存时沿用乐观版本号及上下文核对，原冻结历史继续按原模板展示。

@@ -13,7 +13,7 @@
       </view>
       <view class="support">编号 {{ row.id }}</view>
       <template v-if="tab === 'mandates'">
-        <view v-if="row.evaluation?.findings">车况评估 · {{ row.evaluation.findings }}</view>
+        <button class="action" size="mini" @tap="openIntake(row)">办理实车入场</button><view v-if="row.evaluation?.findings">车况评估 · {{ row.evaluation.findings }}</view>
         <MallMandateActions :mandate="row" :permissions="permissions" :primary="activeForm === 'mandate:' + row.id" @activate="activeForm = 'mandate:' + row.id" @saved="reload" />
         <MallSettlementActions :mandate="row" :permissions="permissions" :primary="activeForm === 'settlement:' + row.id" @activate="activeForm = 'settlement:' + row.id" @saved="reload" />
       </template>
@@ -33,6 +33,7 @@
 </template>
 
 <script setup>
+function openIntake(row){uni.navigateTo({url:'/pages/vehicles/acceptance?scene=consignment&sourceId='+encodeURIComponent(row.id)+'&storeId='+encodeURIComponent(row.storeId || '')+'&vehicleId='+encodeURIComponent(row.vehicleId || '')})}
 import { computed, ref } from 'vue'
 import { onShow, onUnload } from '@dcloudio/uni-app'
 import { getSessionAccountId, request, requireSession } from '../../utils/api.js'

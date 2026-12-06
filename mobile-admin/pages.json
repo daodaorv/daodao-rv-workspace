@@ -27,6 +27,7 @@
       },
       "path": "pages/login/index"
     },
+    {"path":"pages/vehicles/acceptance","style":{"navigationBarTitleText":"车辆入场验收"}},
     {
       "style": {
         "navigationBarTitleText": "工作台",

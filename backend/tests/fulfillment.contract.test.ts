@@ -5,7 +5,7 @@ import { Prisma } from '@prisma/client'
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
 import { setPaymentPassword } from '../src/services/payment-password-service.js'
-import { acceptanceContentHash, emptyAcceptanceContent } from '../src/services/vehicle-acceptance-content.js'
+import { acceptanceContentHash, legacyAcceptanceContent } from '../src/services/vehicle-acceptance-content.js'
 
 let app: Awaited<ReturnType<typeof createApp>>
 let customerToken = ''
@@ -371,7 +371,7 @@ async function getCustomerOrders() {
 }
 
 async function signHandoff(taskId: string, staffToken: string, staffId: string) {
-  const content = emptyAcceptanceContent()
+  const content = legacyAcceptanceContent()
   content.mileage = 100
   content.conclusion = 'normal'
   content.checks = content.checks.map(check => ({ ...check, result: 'normal' }))
@@ -574,6 +574,7 @@ async function getOpsWorkbenchData() {
 
   return payload.data as {
     summary: OpsWorkbenchSummary
+    rentalSummary: { pending: number; inProgress: number }
     recentTasks: Array<Record<string, unknown>>
   }
 }
@@ -1070,12 +1071,18 @@ describe('fulfillment contract', () => {
     expect(response.statusCode, response.body).toBe(200)
     expect(response.json().data.tasks).toMatchObject([{ id: pickupTaskId, taskType: 'pickup', pickupStoreId: 'store_hz_001' }])
     const workbench = await getOpsWorkbenchData()
+    await prisma.fulfillmentTask.update({ where: { id: pickupTaskId }, data: { dueAt: new Date(Date.now() + 7 * 86400000) } })
     const pending = workbench.summary.pending
     const update = await app.inject({ method: 'PUT', url: '/api/ops/v1/tasks/' + pickupTaskId + '/status', headers, payload: { status: 'in_progress' } })
     expect(update.statusCode, update.body).toBe(200)
     const updated = await getOpsWorkbenchData()
     expect(updated.summary.pending).toBe(pending - 1)
     expect(updated.summary.inProgress).toBe(workbench.summary.inProgress + 1)
+    const active = await app.inject({ method: 'GET', url: '/api/ops/v1/tasks?view=workbench&workbenchStatus=active&pageSize=50', headers })
+    expect(active.statusCode, active.body).toBe(200)
+    expect(active.json().data.pagination.total).toBe(updated.rentalSummary.inProgress)
+    expect(active.json().data.tasks).toEqual(expect.arrayContaining([expect.objectContaining({ id: pickupTaskId })]))
+    expect(updated.rentalSummary.pending).toBe(workbench.rentalSummary.pending - 1)
   })
 
   it('includes pending payment reviews and wallet withdrawals in pc admin workbench summary', async () => {

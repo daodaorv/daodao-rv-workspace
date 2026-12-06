@@ -53,15 +53,7 @@ Core rule:
 - “兼容历史数据”不等于“保留旧实现”：确需保留的数据应通过一次性迁移或明确的数据转换处理，业务代码和新契约仍以最新需求为准。无法证明存在真实依赖的旧实现按无依赖处理，优先删除而不是继续兜底。
 - 本规则不授权发布、删除生产数据或执行不可逆外部操作；涉及真实线上环境时，必须先单独确认数据、回滚和发布边界。
 
-For TypeScript, Vue, Node, shared-contract, or backend code changes, run the relevant verification from the repository root:
-
-```powershell
-Set-Location -LiteralPath (git rev-parse --show-toplevel)
-npm run lint
-npm run typecheck
-```
-
-`daodao_dev` is the only persistent project database for development and controlled manual acceptance. Read-only checks and pure unit tests do not need a test database. `npm test` is the full verification gate: its write-capable backend and HTTP suites must use a fresh `daodao_test_run_*` database through their repository orchestrators and attempt exact cleanup on exit. Never point automated seed, reset, migration, cleanup, or write-capable tests at `daodao_dev`, the development backend, or a recreated fixed `daodao_test`. Before HTTP writes, verify `/ready/identity` identifies that run's temporary database; if identity, connectivity, or cleanup cannot be verified, fail closed and report the failed gate. `dev:refresh` checks migration status without applying migrations. Review pending migrations and back up the target when required before running a separately authorized deploy. See `docs/development-environment.md` for commands and recovery checks.
+持久开发库 `daodao_dev` 可用于受控的人工验收。执行数据库迁移需单独授权，先审查待执行迁移，并按需备份目标库。运行入口及故障恢复见 `docs/development-environment.md`。
 
 Do not reintroduce the old public `node:24-alpine` Docker default. The backend build uses the local alias configured through `BACKEND_BASE_IMAGE`.
 

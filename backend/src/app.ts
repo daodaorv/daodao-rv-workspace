@@ -1,3 +1,4 @@
+import { registerVehicleIntakeRoutes, registerCustomerIntakeRoutes } from './routes/vehicle-intakes.js'
 import { registerAftersaleGetV1OrdersIncidentsVendorSettlementsRoute, registerAftersalePostV1OrdersIncidentsExpensesByIdVendorSettlementRoute, registerAftersalePatchV1OrdersIncidentsVendorSettlementsByIdPaymentProofRoute, registerAftersalePatchV1OrdersIncidentsVendorSettlementsByIdStatusRoute } from './routes/aftersale/vendor-settlements.js'
 import { registerAftersaleGetV1OrdersIncidentsExpensesRoute, registerAftersalePostV1OrdersIncidentsByIdExpensesRoute, registerAftersalePatchV1OrdersIncidentsExpensesByIdReviewRoute, registerAftersalePatchV1OrdersIncidentsExpensesByIdTaxValidationRoute } from './routes/aftersale/expenses.js'
 import { registerAftersaleGetV1OrdersIncidentsReconciliationExportRoute } from './routes/aftersale/reconciliation.js'
@@ -186,6 +187,7 @@ export async function buildApp(config: AppConfig) {
 
   const registerV1Routes = async (instance: FastifyInstance) => {
     await registerCustomerAcceptanceRoutes(instance)
+    await registerCustomerIntakeRoutes(instance)
     await registerCooperationParkingRoutes(instance, 'customer')
     await registerCooperationPartnerPortalLogin(instance)
     await registerCooperationPartnerServiceRoutes(instance)
@@ -244,6 +246,7 @@ export async function buildApp(config: AppConfig) {
     await registerAdminUserRoutes(instance)
     await registerAdminStoreRoutes(instance)
     await registerAdminVehicleRoutes(instance)
+    await registerVehicleIntakeRoutes(instance)
     await registerAdminCommissionRoutes(instance)
     await registerRentalReconciliationRoutes(instance)
     await registerAdminBrandModelRoutes(instance)
@@ -332,6 +335,7 @@ export async function buildApp(config: AppConfig) {
     registerOpsEnterpriseBookingManagement(instance)
     await registerOpsValueFeeRoutes(instance)
     await registerOpsVehicleLibraryRoutes(instance)
+    await registerVehicleIntakeRoutes(instance)
     registerOpsCouponRoutes(instance)
     registerOpsHelpRoutes(instance)
     await registerOpsContentRoutes(instance)

@@ -2,7 +2,7 @@ import { ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { request, requireSession } from './api.js'
 
-export function useStaffIdentity() {
+export function useStaffIdentity({ loadOnShow = true } = {}) {
   const identity = ref(null)
   const identityError = ref('')
   let version = 0
@@ -28,13 +28,15 @@ export function useStaffIdentity() {
         const store = await request('/v1/stores/' + encodeURIComponent(profile.adminStoreId))
         if (current === version) identity.value.store = store.name
       }
+      return current === version
     } catch (cause) {
       if (current !== version) return
       if (identity.value) identity.value.store = '门店资料暂不可用'
       identityError.value = cause.message
+      return Boolean(identity.value)
     }
   }
 
-  onShow(loadIdentity)
+  if (loadOnShow) onShow(loadIdentity)
   return { identity, identityError, loadIdentity }
 }

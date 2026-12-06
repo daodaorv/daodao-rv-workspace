@@ -16,11 +16,13 @@
       </div>
 
       <div class="hero-actions">
+        <VehicleAcceptanceDraft v-if="currentHandover && unifiedAcceptanceEnabled && currentHandover.canOperate !== false && detail?.cancellationRequestStatus !== 'pending'" :key="currentHandover.id" :task-id="currentHandover.id" :button-label="currentHandover.taskType === 'return' ? '办理还车' : '办理交车'" primary><template v-if="detail" #fees="{ editable, refreshFees }"><el-button v-if="currentHandover.taskType === 'pickup' && editable && canCreateAdditionalCharge(detail, 'ready')" @click="openDeliveryCharge(refreshFees)">登记交车附加费用</el-button><ReturnChargePanel v-if="currentHandover.taskType === 'return'" :editable="editable" :order-id="detail.id" :task-id="currentHandover.id" :vehicle-id="detail.vehicleId || undefined" @changed="refreshFees(); loadDetail({force:true})" /></template></VehicleAcceptanceDraft>
+        <span v-else-if="currentHandover">{{ detail?.cancellationRequestStatus === 'pending' ? '取消审核中，暂停交接' : !unifiedAcceptanceEnabled ? '验收功能尚未启用' : '请由该节点的经办门店办理' }}</span>
         <el-button @click="goBack">返回列表</el-button>
         <el-button v-if="detail && canAdjustOrderAmount(detail)" :loading="busy" @click="handleAdjustOrderAmount">
           修改订单价格
         </el-button>
-        <el-button v-if="detail && canCreateAdditionalCharge(detail, 'ready')" :loading="busy" @click="openDeliveryCharge">交车附加费用</el-button>
+        <el-button v-if="detail && canCreateAdditionalCharge(detail, 'ready')" :loading="busy" @click="openDeliveryCharge()">交车附加费用</el-button>
         <el-button v-if="detail && canCreateAdditionalCharge(detail)" :loading="busy" @click="handleCreateAdditionalCharge">
           新增附加费用
         </el-button>
@@ -73,9 +75,9 @@
               <el-table-column label="状态" width="120">
                 <template #default="{ row }">{{ getAdditionalChargeStatusName(row.status) }}</template>
               </el-table-column>
-              <el-table-column v-if="auth.hasPermission('orders.amount.adjust')" label="操作" width="110">
+              <el-table-column v-if="auth.hasPermission('orders.amount.adjust') || auth.hasPermission('orders.aftersale.expenses.review')" label="操作" width="110">
                 <template #default="{ row }">
-                  <el-button v-if="row.id !== detail.specialOfferReturnSettlement?.additionalChargeId && ['pending_confirmation', 'pending_payment'].includes(row.status)" link type="danger" :disabled="busy" @click="handleCancelAdditionalCharge(row.id)">撤销费用</el-button>
+                  <el-button v-if="row.status === 'pending_review' && auth.hasPermission('orders.aftersale.expenses.review')" link @click="reviewCharge(row.id,true)">通过</el-button><el-button v-if="row.status === 'pending_review' && auth.hasPermission('orders.aftersale.expenses.review')" link @click="reviewCharge(row.id,false)">驳回</el-button><el-button v-if="auth.hasPermission('orders.amount.adjust') && row.id !== detail.specialOfferReturnSettlement?.additionalChargeId && ['pending_confirmation', 'pending_payment'].includes(row.status)" link type="danger" :disabled="busy" @click="handleCancelAdditionalCharge(row.id)">撤销费用</el-button>
                 </template>
               </el-table-column>
             </el-table>
@@ -398,7 +400,7 @@
                             <dt>订单金额</dt><dd>{{ formatAmount(detail.actualAmount) }}</dd>
                           </dl>
                         </template>
-                      </VehicleAcceptanceDraft>
+                        <template v-if="detail" #fees="{ editable, refreshFees }"><el-button v-if="row.task.taskType === 'pickup' && editable && canCreateAdditionalCharge(detail, 'ready')" @click="openDeliveryCharge(refreshFees)">登记交车附加费用</el-button><ReturnChargePanel v-if="row.task.taskType === 'return'" :editable="editable" :order-id="detail.id" :task-id="row.task.id" :vehicle-id="detail.vehicleId || undefined" @changed="refreshFees(); loadDetail({force:true})" /></template></VehicleAcceptanceDraft>
                       <el-button
                         v-if="!row.isHandover && row.task.canOperate !== false && row.display.canAssign"
                         link
@@ -417,7 +419,7 @@
                         {{ row.display.nextActionLabel }}
                       </el-button>
                       <el-button
-                        v-if="row.task.canOperate !== false && row.display.canComplete"
+                        v-if="!row.isHandover && row.task.canOperate !== false && row.display.canComplete"
                         link
                         type="success"
                         :loading="fulfillmentActingTaskId === row.task.id && fulfillmentActionKind === 'complete'"
@@ -814,6 +816,8 @@
 import { queryAdminFinanceRefund, reviewAdminFinanceRefund } from '@/api/finance'
 import type { RefundSummaryItem } from '@/api/types/orders'
 import { FINANCE_REFUND_APPROVE_SECOND_CONFIRM_TEXT } from '../../finance/finance-page-logic'
+import ReturnChargePanel from '../../fulfillment/ReturnChargePanel.vue'
+import { request as requestAcceptance } from '../../../api/http'
 import VehicleAcceptanceDraft from '../../fulfillment/VehicleAcceptanceDraft.vue'
 const unifiedAcceptanceEnabled = import.meta.env.VITE_UNIFIED_ACCEPTANCE_ENABLED === 'true'
 import { computed, onMounted, ref, watch } from 'vue'
@@ -989,6 +993,9 @@ const fulfillmentTaskRows = computed(() =>
     display: createFulfillmentTaskCardDisplay(task)
   }))
 )
+const currentHandover = computed(() => fulfillmentTasks.value.find(task =>
+  isRentalHandover(task) && ['pending', 'accepted', 'in_progress'].includes(task.status.code)
+))
 const activeFulfillmentActionTask = computed(() =>
   fulfillmentTasks.value.find((task) => task.id === fulfillmentEditingActionTaskId.value) ?? null
 )
@@ -1946,7 +1953,8 @@ const deliveryChargeId = ref('')
 const deliveryChargeQuantity = ref<number | undefined>(1)
 const deliveryChargeOption = computed(() => deliveryChargeOptions.value.find(option => option.feeId === deliveryChargeId.value))
 
-async function openDeliveryCharge() {
+let refreshAcceptanceFees: (() => Promise<void>) | undefined
+async function openDeliveryCharge(refreshFees?: () => Promise<void>) {
   const order = detail.value
   if (!order?.id || busy.value) return
   busy.value = true
@@ -1956,6 +1964,7 @@ async function openDeliveryCharge() {
       ElMessage.info('当前订单暂无可追加的费用项目')
       return
     }
+    refreshAcceptanceFees = refreshFees
     deliveryChargeOptions.value = options
     deliveryChargeId.value = ''
     deliveryChargeQuantity.value = 1
@@ -1976,6 +1985,7 @@ async function submitDeliveryCharge() {
   try {
     await createDeliveryCharge(orderId, { feeId: option.feeId, version: option.version, quantity })
     deliveryChargeOpen.value = false
+    await refreshAcceptanceFees?.()
     ElMessage.success('费用单已创建，等待客户确认')
     await loadDetail({ force: true })
   } catch (error) {
@@ -1985,6 +1995,11 @@ async function submitDeliveryCharge() {
   }
 }
 
+async function reviewCharge(chargeId:string,approve:boolean){
+  try{const {value}=await ElMessageBox.prompt('请输入审核意见','还车费用复核',{inputValidator:v=>Boolean(v&&v.trim().length>=2)||'请填写审核意见'})
+    await requestAcceptance(`/admin/v1/orders/${encodeURIComponent(detail.value!.id)}/return-charges/${encodeURIComponent(chargeId)}/review`,{method:'POST',body:JSON.stringify({approve,reason:value})});await loadDetail({force:true})
+  }catch(e){if(e instanceof Error)ElMessage.error(e.message)}
+}
 async function handleCancelAdditionalCharge(chargeId: string) {
   const orderId = detail.value?.id
   if (!orderId || busy.value || !auth.hasPermission('orders.amount.adjust')) return
@@ -2016,6 +2031,7 @@ async function handleCreateAdditionalCharge() {
     }).catch(() => null)
     if (!reason) return
     await createRentalAdditionalCharge(order.id, { amountCents: Math.round(Number(amount.value) * 100), reason: reason.value.trim() })
+    await refreshAcceptanceFees?.()
     ElMessage.success('费用单已创建，等待客户确认')
     await loadDetail({ force: true })
   } catch (error) {

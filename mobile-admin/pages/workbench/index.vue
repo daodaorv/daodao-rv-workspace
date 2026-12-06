@@ -5,19 +5,19 @@
       <view v-if="identity" class="store-name">{{ identity.store }}</view>
     </view>
     <view v-if="identityError" class="error">{{ identityError }}</view>
-    <button v-if="identityError" class="action" @tap="loadIdentity">重新读取门店</button>
+    <button v-if="identityError" class="action" @tap="refresh">重新读取门店</button>
     <view v-if="error" class="error">{{ error }}</view>
     <button v-if="error" class="action" @tap="load">重试</button>
 
     <view v-if="summary" class="metrics">
-      <view class="card metric">
+      <button class="card metric" :class="{ selected: statusFilter === 'pending' }" :aria-pressed="statusFilter === 'pending'" @tap="selectStatus('pending')">
         <view>待办理</view>
         <text class="metric-count">{{ summary.pending }}</text>
-      </view>
-      <view class="card metric">
+      </button>
+      <button class="card metric" :class="{ selected: statusFilter === 'active' }" :aria-pressed="statusFilter === 'active'" @tap="selectStatus('active')">
         <view>办理中</view>
         <text class="metric-count">{{ summary.inProgress }}</text>
-      </view>
+      </button>
     </view>
     <view class="node-filter" aria-label="待办节点">
       <button
@@ -34,7 +34,7 @@
       <view class="section-title">{{ group.label }}</view>
       <view v-if="page && page >= totalPages && !group.tasks.length" class="support">暂无待办</view>
       <button v-for="task in group.tasks" :key="task.id" class="card action task-card" @tap="openTask(task)">
-        <text class="status-pill">{{ group.label }}</text>
+        <text class="status-pill">{{ group.label }} · {{ task.status.name }}</text>
         <text class="task-order">{{ task.orderNo || task.taskNo }}</text>
         <text>{{ task.vehicleName || '车辆待确认' }}</text>
         <text v-if="task.taskType !== 'incident_followup'" class="support">{{ appointmentLabel(task) }}</text>
@@ -84,7 +84,7 @@
           <button v-if="identity?.permissions.includes('mall.listings.view')" class="action" @tap="openMallListings">商城车源管理</button>
           <button v-if="identity?.isPlatform && identity.permissions.includes('mall.consignments.view')" class="action" @tap="openConsignments">商城寄售与结算</button>
           <button v-if="identity?.isPlatform && identity.permissions.includes('finance.view')" class="action" @tap="openMallSales">商城销售交易</button>
-          <button class="action" @tap="openHostingVerification">自有车托管核验</button>
+          <button v-if="identity?.permissions.includes('vehicles.manage')" class="action" @tap="openIntakes">车辆入场验收</button><button class="action" @tap="openHostingVerification">自有车托管核验</button>
           <button v-if="identity?.isPlatform && identity.permissions.includes('hosting.purchase.review')" class="action" @tap="openHostingPurchase">托管购车审核</button>
           <button v-if="identity?.isPlatform && identity.permissions.includes('hosting.owner_car.review')" class="action" @tap="openOwnerCarReview">自有车托管审核</button>
           <button v-if="identity?.isPlatform && identity.permissions.includes('hosting.operations.manage')" class="action" @tap="openParkingManagement">静态停放管理</button>
@@ -122,8 +122,9 @@ import { onShow } from '@dcloudio/uni-app'
 import { getSessionAccountId, request, requireSession } from '../../utils/api.js'
 import { useStaffIdentity } from '../../utils/staff-identity.js'
 
+function openIntakes(){uni.navigateTo({url:'/pages/vehicles/acceptance'})}
 const summary = ref(null)
-const { identity, identityError, loadIdentity } = useStaffIdentity()
+const { identity, identityError, loadIdentity } = useStaffIdentity({ loadOnShow: false })
 const canModerate = computed(() => identity.value?.isPlatform && identity.value.permissions.some(code =>
   ['community.posts.review', 'community.reports.handle', 'content.ratings.review'].includes(code)))
 const notifications = ref([])
@@ -139,6 +140,7 @@ let summaryRequestVersion = 0
 let displayedAccount = ''
 const refreshedAt = ref(Date.now())
 const nodeIndex = ref(0)
+const statusFilter = ref('')
 const showAllFunctions = ref(false)
 const nodeOptions = [
   { code: '', label: '全部' },
@@ -149,9 +151,19 @@ const nodeOptions = [
 const groups = computed(() => nodeOptions.filter((node, index) => index && (!nodeIndex.value || index === nodeIndex.value))
   .map(group => ({ ...group, tasks: tasks.value.filter(task => task.taskType === group.code && task.orderId) })))
 
+function selectStatus(status) {
+  statusFilter.value = statusFilter.value === status ? '' : status
+  nodeIndex.value = 0
+  return resetTasks()
+}
+
 function selectNode(index) {
   if (nodeIndex.value === index) return
   nodeIndex.value = index
+  return resetTasks()
+}
+
+function resetTasks() {
   tasks.value = []
   page.value = 0
   totalPages.value = 0
@@ -165,7 +177,7 @@ async function loadTasks(nextPage) {
   taskError.value = ''
   try {
     const taskType = nodeOptions[nodeIndex.value].code
-    const result = await request('/ops/v1/tasks', { data: { view: 'workbench', page: nextPage, pageSize: 20, ...(taskType ? { taskType } : {}) } })
+    const result = await request('/ops/v1/tasks', { data: { view: 'workbench', page: nextPage, pageSize: 20, ...(statusFilter.value ? { workbenchStatus: statusFilter.value } : {}), ...(taskType ? { taskType } : {}) } })
     if (version !== taskRequestVersion) return
     refreshedAt.value = Date.now()
     tasks.value = nextPage === 1 ? result.tasks : [...tasks.value, ...result.tasks]
@@ -192,7 +204,7 @@ async function load() {
   try {
     const result = await request('/ops/v1/workbench')
     if (version !== summaryRequestVersion) return
-    summary.value = result.summary
+    summary.value = result.rentalSummary
     notifications.value = result.notifications || []
   } catch (cause) {
     if (version !== summaryRequestVersion) return
@@ -216,7 +228,7 @@ function openTask(task) {
     openOrder(task.orderId)
     return
   }
-  uni.navigateTo({ url: '/pages/orders/handoff?id=' + encodeURIComponent(task.id) })
+  openOrder(task.orderId, task.id)
 }
 
 const cooperationExecutionEnabled = import.meta.env.VITE_COOPERATION_MANAGEMENT_ENABLED === 'true' && import.meta.env.VITE_UNIFIED_ACCEPTANCE_ENABLED === 'true'
@@ -303,7 +315,7 @@ function openOrder(id, taskId) {
   uni.navigateTo({ url: '/pages/orders/detail?id=' + encodeURIComponent(id) + target })
 }
 
-function refresh() {
+async function refresh() {
   const account = getSessionAccountId()
   if (displayedAccount !== account) {
     summaryRequestVersion++
@@ -314,13 +326,14 @@ function refresh() {
     page.value = 0
     totalPages.value = 0
     nodeIndex.value = 0
+    statusFilter.value = ''
     showAllFunctions.value = false
     error.value = ''
     taskError.value = ''
     loading.value = false
     displayedAccount = account
   }
-  return Promise.all([load(), loadTasks(1)])
+  if (await loadIdentity()) return Promise.all([load(), loadTasks(1)])
 }
 
 onShow(refresh)
@@ -343,6 +356,7 @@ onShow(refresh)
 }
 .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .metric { text-align: center; color: var(--dd-nav); }
+.metric.selected { outline: 3rpx solid var(--dd-nav); }
 .metric-count {
   display: block;
   color: var(--dd-ink);

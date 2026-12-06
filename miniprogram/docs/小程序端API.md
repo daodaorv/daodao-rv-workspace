@@ -895,3 +895,13 @@ PC 管理端客户增值费用统一由 `ValueFee` 目录维护，包含租车�
 租车与特惠费用选项（`GET /v1/value-fees/options`）及静态停放增值服务（`GET /v1/hosting/static-parking/addons`）的说明由 `description` 纯文字和可选的 `descriptionContent`（`daodaorv.rich-content` v1）组成。说明仅用于展示。选中项目仍按原有的费用标识及版本提交。
 
 小程序在有可显示说明的费用旁提供信息图标。点击后按文档顺序显示文字、图片与视频，图片支持预览，视频由用户手动播放。纯文字费用保留原说明；空说明隐藏图标。营地和旅游预订沿用各自的费用选项来源，查看说明不会改变保险或服务选择。
+
+## 车辆验收 V2 · 2026-12-05
+
+客户通过本人身份查询 `GET /api/v1/vehicle-intakes` 获取关联的入场签署任务。租赁还车手工收费须先完成管理端审核，客户仅在费用进入待确认状态后办理确认。
+
+车辆验收详情的 `content.custodyContact`（车辆保管人）和 `content.followupContact`（整改跟进人）用于展示附问题入场接收的责任约定，历史版本可能无值。客户入场详情不返回内部门店库位。签署后重新读取本人列表及对应任务版本。
+
+## v2026.12.06-handover-review · 2026-12-06
+
+客户验收页从冻结单的 `content.inventory[].state` 读取实物状态，与对应交车基准对照。`fees` 为本版本费用依据，仅将 `pending_confirmation` 纳入冻结时待客户确认合计。

@@ -24,6 +24,23 @@ describe('统一验收打印', () => {
     expect(html).toContain('&lt;script&gt;')
     expect(html).not.toContain('<img src=x')
   })
+  it.each([
+    ['partner_supply', '合作方授权移交人'],
+    ['cooperation_service', '合作方授权移交人'],
+    ['hosting_owner', '托管车主或授权移交人'],
+    ['showroom', '供方授权移交人'],
+    ['consignment', '寄售委托人或授权移交人']
+  ])('入场单 %s 按业务身份标记双方签字栏', (action, signer) => {
+    const html = renderAcceptancePrint({ ...fixture(), action })
+    expect(html).toContain(`${signer}签字`)
+    expect(html).toContain('门店接收人签字')
+  })
+  it('附问题接收打印冻结的保管人及整改跟进人', () => {
+    const content = { ...emptyAcceptanceContent(), decision: 'conditional' as const, custodyContact: '保管<甲>', followupContact: '跟进乙' }
+    const html = renderAcceptancePrint({ ...fixture(), action: 'showroom', content })
+    expect(html).toContain('车辆保管人：保管&lt;甲&gt;')
+    expect(html).toContain('整改跟进人：跟进乙')
+  })
   it('80mm摘要明确不是完整证据，不输出签字区或遗漏照片的完整单据', () => {
     const html = renderAcceptancePrint({ ...fixture(), format: 'thermal80', photos: {} })
     expect(html).toContain('@page{size:auto;margin:4mm}')

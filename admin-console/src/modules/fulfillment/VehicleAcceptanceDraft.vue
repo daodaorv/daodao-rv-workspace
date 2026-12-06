@@ -1,5 +1,5 @@
 <template>
-  <el-button @click="open">统一验收资料</el-button>
+  <el-button :type="primary ? 'primary' : undefined" @click="open">{{ buttonLabel || '统一验收资料' }}</el-button>
   <el-dialog
     v-model="visible"
     class="acceptance-editor-dialog"
@@ -7,10 +7,11 @@
     append-to-body
     top="5vh"
     :title="$slots['pickup-summary'] ? '取车交付验收资料' : '订单节点验收资料'"
-    :width="$slots['pickup-summary'] ? 'min(1040px, 94vw)' : 'min(760px, 94vw)'"
+    :fullscreen="content?.templateVersion === 'vehicle-acceptance-v2'" :width="$slots['pickup-summary'] ? 'min(1040px, 94vw)' : 'min(760px, 94vw)'"
     :close-on-click-modal="false"
   >
     <el-alert v-if="error" :title="error" type="error" :closable="false" />
+    <el-button v-if="error && !loading && !saving" @click="reloadAfterError">重新加载验收资料</el-button>
     <p v-if="loading">正在加载订单节点资料…</p>
     <template v-if="payload && content">
       <aside v-if="$slots['pickup-summary']" class="pickup-acceptance-summary-card">
@@ -18,7 +19,12 @@
       </aside>
       <p>{{ payload.taskNo }} · {{ actionLabels[payload.action] || '车辆交接' }} · 资料版本 {{ version }}</p>
       <el-alert title="保存草稿不完成订单；冻结资料后双方签字，系统自动推进对应订单节点。打印不是必经步骤。" type="info" :closable="false" />
-      <el-form label-position="top" :disabled="!payload.editable || saving">
+      <el-alert v-if="payload.draftContent" type="info" :closable="false" title="已载入原草稿。请按新版清单核验，保存后可从两端继续办理。" />
+      <details v-if="payload.legacyReview"><summary>查看原草稿第 {{ payload.legacyReview.version }} 版检查与损伤记录</summary>
+        <p v-for="item in payload.legacyReview.checks" :key="item.code">{{ item.label }} · {{ results.find(result => result.value === item.result)?.label }} {{ item.remark }}</p>
+        <p v-for="damage in payload.legacyReview.damages" :key="damage.id">{{ damage.position }} · {{ damage.description }}</p>
+      </details>
+      <AcceptanceV2Fields v-if="content.templateVersion === 'vehicle-acceptance-v2'" :content="content" :payload="payload" :version="version" :path="path()" :disabled="!payload.editable || saving" @pending="pendingPhotos = $event"><template #fees><slot name="fees" :editable="payload.editable && !saving" :refresh-fees="refreshFees" /></template></AcceptanceV2Fields><el-form v-else label-position="top" :disabled="!payload.editable || saving">
         <div class="acceptance-fields">
           <el-form-item label="实际里程（公里）"><el-input-number v-model="content.mileage" :min="0" :max="10000000" :precision="0" /></el-form-item>
           <el-form-item v-for="item in energyFields" :key="item.key" :label="item.label"><el-input-number v-model="content[item.key]" :min="0" :max="100" /></el-form-item>
@@ -55,13 +61,13 @@
       <p v-if="notice" role="status">{{ notice }}</p>
       <ul v-if="readiness.length"><li v-for="item in readiness" :key="item">{{ item }}</li></ul>
       <el-button v-if="payload.editable" type="primary" :loading="saving" @click="save">保存验收草稿</el-button>
-      <el-button v-if="payload.editable && version" :disabled="saving" @click="freeze">核对并冻结签署版本</el-button>
+      <el-button v-if="payload.editable && version" :disabled="saving || pendingPhotos" @click="freeze">核对并冻结签署版本</el-button>
       <template v-if="payload.record?.status === 'awaiting_signatures' && !payload.record.staffSigned">
         <p>客户需在本人小程序订单中阅读并签署，员工不能代签。</p>
         <AcceptanceSignaturePad :path="path()+'/sign'" :version="version" :content-hash="payload.record.contentHash" @signed="open" />
       </template>
-      <p v-if="payload.record?.status === 'awaiting_signatures' && payload.record.staffSigned">工作人员已签署，等待客户本人确认。</p>
-      <p v-if="payload.record?.status === 'completed'">双方已确认，订单执行节点已完成。</p>
+      <p v-if="payload.record?.status === 'awaiting_signatures' && payload.record.staffSigned">工作人员已签署，等待授权交接人确认。</p>
+      <p v-if="payload.record?.status === 'completed'">双方已确认，本次交接验收已完成。</p>
       <el-alert v-if="payload.record?.status === 'disputed'" :title="'客户异议：'+(payload.disputeReason || '请联系客户核实')+'；订单节点未完成。'" type="warning" :closable="false" />
       <el-button v-if="['awaiting_signatures','disputed'].includes(payload.record?.status || '')" :disabled="saving" @click="reopen">更正资料并重新签署</el-button>
       <template v-if="payload.record && payload.record.status !== 'draft'">
@@ -84,24 +90,10 @@ import { ElMessageBox } from 'element-plus'
 import { request, requestText } from '../../api/http'
 import AcceptanceSignaturePad from './AcceptanceSignaturePad.vue'
 
-interface Content {
-  templateVersion: string
-  mileage: number | null
-  fuelPercent: number | null
-  batteryPercent: number | null
-  waterPercent: number | null
-  checks: Array<{ code: string; result: string; remark: string }>
-  photos: Array<{ assetId: string; position: string; remark: string }>
-  damages: Array<{ id: string; position: string; description: string; comparison: string; overviewAssetId: string | null; detailAssetId: string | null }>
-  conclusion: string
-  remark: string
-}
-interface Payload {
-  disputeReason?: string | null
-  taskNo: string; action: string; editable: boolean; template: Content; readiness: string[]
-  record: { version: number; content: Content; status: string; contentHash: string; staffSigned: boolean } | null
-}
-const props = defineProps<{ taskId: string }>()
+import AcceptanceV2Fields from './AcceptanceV2Fields.vue'
+import type { AcceptanceContent as Content, AcceptancePayload as Payload } from './acceptance-types'
+const props = defineProps<{taskId:string; buttonLabel?:string; primary?:boolean}>()
+const pendingPhotos=ref(false)
 const actionLabels:Record<string,string>={pickup:'取车交付',return:'还车接收',hosting_verify:'托管接收',cooperation_intake:'合作车辆入场接收',cooperation_exit:'合作车辆离场交付',cooperation_pickup:'合作车辆取车交付',cooperation_return:'合作车辆还车接收'}
 const visible = ref(false), loading = ref(false), saving = ref(false)
 const printing = ref(false), printVisible = ref(false), printReady = ref(false), printHtml = ref(''), printFrame = ref<HTMLIFrameElement | null>(null)
@@ -141,7 +133,7 @@ async function freeze() {
   saving.value=true;error.value=''
   try {
     // 保存当前表单后冻结该版本，不能冻结尚未显示在界面的陈旧资料。
-    const saved=await request<{version:number}>(path(),{method:'PUT',body:JSON.stringify({expectedVersion:version.value,content:content.value})})
+    const saved=await request<{version:number}>(path(),{method:'PUT',body:JSON.stringify({expectedVersion:version.value,expectedContextToken:payload.value?.contextToken,content:content.value})})
     version.value=saved.version
     await request(path()+'/freeze',{method:'POST',body:JSON.stringify({expectedVersion:version.value})})
     await open()
@@ -160,23 +152,49 @@ async function uploadPhoto(event: Event) {
   if (file.size > 5 * 1024 * 1024) { error.value = '照片不得超过5MB'; input.value = ''; return }
   saving.value = true; error.value = ''
   const position = photoPosition.value
-  try { const form = new FormData(); form.append('file', file); const asset = await request<{id:string}>(`${path()}/photos`, {method:'POST',body:form}); content.value.photos.push({assetId:asset.id,position,remark:''}); notice.value = '照片已上传，请保存草稿以关联本次版本' }
+  try { const form = new FormData(); form.append('file', file); const asset = await request<{id:string}>(`${path()}/photos?${new URLSearchParams({source:'pc',label:photoPositions.find(p=>p.value===position)?.label||'车况照片',requestKey:crypto.randomUUID()})}`, {method:'POST',body:form}); content.value.photos.push({assetId:asset.id,position,remark:''}); notice.value = '照片已上传，请保存草稿以关联本次版本' }
   catch(e) { error.value = e instanceof Error ? e.message : '上传失败，请重试' }
   finally { saving.value = false; input.value = '' }
+}
+async function refreshFees() {
+  const current = payload.value
+  if (!current?.editable) return
+  try {
+    const updated = await request<Payload>(path())
+    if (payload.value !== current) return
+    if (!updated.editable || JSON.stringify([current.context, current.baseline]) !== JSON.stringify([updated.context, updated.baseline])) {
+      error.value = '交接资料已变化，请重新加载并核对实车及交车基准'
+      return
+    }
+    current.fees = updated.fees
+    current.contextToken = updated.contextToken
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : '费用刷新失败，请重新核对'
+  }
+}
+async function reloadAfterError() {
+  if (payload.value?.editable) {
+    try {
+      await ElMessageBox.confirm('重新加载会替换当前未保存的填写内容。', '重新核对验收资料', { confirmButtonText: '重新加载', cancelButtonText: '保留填写' })
+    } catch { return }
+  }
+  await open()
 }
 async function open() {
   visible.value = true; loading.value = true; error.value = ''; notice.value = ''; payload.value = null
   try {
     const result = await request<Payload>(path())
-    payload.value = result; content.value = result.record?.content ?? result.template; version.value = result.record?.version ?? 0; readiness.value = result.readiness
+    payload.value = result; content.value = result.draftContent ?? result.record?.content ?? result.template; version.value = result.record?.version ?? 0; readiness.value = result.readiness
   } catch (e) { error.value = e instanceof Error ? e.message : '加载失败' }
   finally { loading.value = false }
 }
 async function save() {
   saving.value = true; error.value = ''; notice.value = ''
   try {
-    const result = await request<{ version: number; readiness: string[] }>(path(), { method: 'PUT', body: JSON.stringify({ expectedVersion: version.value, content: content.value }) })
-    version.value = result.version; readiness.value = result.readiness; notice.value = '草稿已保存，订单状态未变更'
+    const result = await request<{ version: number; readiness: string[] }>(path(), { method: 'PUT', body: JSON.stringify({ expectedVersion: version.value, expectedContextToken: payload.value?.contextToken, content: content.value }) })
+    version.value = result.version; readiness.value = result.readiness
+    if (payload.value?.draftContent) payload.value.draftContent = null
+    notice.value = '草稿已保存，订单状态未变更'
   } catch (e) { error.value = e instanceof Error ? e.message : '保存失败，请保留当前内容重试' }
   finally { saving.value = false }
 }

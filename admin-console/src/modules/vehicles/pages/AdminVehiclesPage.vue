@@ -9,7 +9,7 @@
         <el-button type="primary" plain @click="loadVehicles">刷新</el-button>
       </div>
       <div v-else class="toolbar__actions">
-        <el-select v-model="libraryStoreFilter" clearable filterable placeholder="全部门店" @change="loadVehicles"><el-option v-for="item in stores" :key="item.id" :value="item.id" :label="item.name" /></el-select>
+        <VehicleIntakePanel :store-id="libraryStoreFilter || undefined"/><el-select v-model="libraryStoreFilter" clearable filterable placeholder="全部门店" @change="loadVehicles"><el-option v-for="item in stores" :key="item.id" :value="item.id" :label="item.name" /></el-select>
         <el-select v-model="businessFormFilter" clearable placeholder="全部业务形态" @change="loadVehicles"><el-option v-for="item in businessForms" :key="item.value" :value="item.value" :label="item.label" /></el-select>
         <el-input v-model="keyword" clearable placeholder="车辆 / 品牌 / 型号 / 车牌" @keyup.enter="loadVehicles" />
         <el-select v-model="statusFilter" placeholder="状态" @change="loadVehicles">
@@ -317,6 +317,7 @@
           <p class="muted">{{ selectedVehicle.licensePlate || '-' }}</p>
           <p class="muted">{{ selectedVehicle.store.cityName }} / {{ selectedVehicle.store.name }}</p>
         </section>
+        <VehicleAcceptanceHistory v-if="detailVisible" :key="selectedVehicle.id" :vehicle-id="selectedVehicle.id" class="vehicle-detail-wide" />
         <section v-if="selectedVehicle.summary.riskAlerts.length > 0" class="vehicle-profile-alerts">
           <h4>档案健康提示</h4>
           <el-alert
@@ -972,6 +973,8 @@
 </template>
 
 <script setup lang="ts">
+import VehicleAcceptanceHistory from '../components/VehicleAcceptanceHistory.vue'
+import VehicleIntakePanel from '@/modules/fulfillment/VehicleIntakePanel.vue'
 import { request, requestBlob } from '@/api/http'
 import { fetchHolidayCalendar, holidayDayLabel, type HolidayDay } from '@/api/holidays'
 import VehicleCostPanel from '../components/VehicleCostPanel.vue'

@@ -3,8 +3,9 @@
   "name": "叨叨房车移动管理端",
   "mp-weixin": {
     "appid": "wx22adb9162e896132",
+    "libVersion": "3.17.2",
     "permission": {
-      "scope.userLocation": { "desc": "用于填写异常上报的现场地址" }
+      "scope.userLocation": { "desc": "用于车辆验收拍照时标记现场位置及异常上报" }
     },
     "requiredPrivateInfos": ["getLocation"],
     "setting": {

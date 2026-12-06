@@ -75,5 +75,19 @@ export function openAfterLogin(target, accountId) {
     const url = urls.shift()
     if (url) uni.navigateTo({ url, success: openNext, fail: () => uni.showToast({ title: '请从工作台重新进入办理', icon: 'none' }) })
   }
-  uni.switchTab({ url: tab, success: openNext })
+  return new Promise((resolve, reject) => {
+    function enteredTab() {
+      openNext()
+      resolve()
+    }
+    uni.switchTab({
+      url: tab,
+      success: enteredTab,
+      fail: () => uni.reLaunch({
+        url: tab,
+        success: enteredTab,
+        fail: () => reject(new Error('登录成功，但页面未能打开，请重新点击登录'))
+      })
+    })
+  })
 }

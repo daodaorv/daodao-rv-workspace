@@ -1,4 +1,5 @@
 import { createApp, nextTick, type App } from 'vue'
+import { createPinia } from 'pinia'
 import ElementPlus, { ElMessage, ElMessageBox } from 'element-plus'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import BrandModelLibraryPage from '@/modules/vehicles/pages/BrandModelLibraryPage.vue'
@@ -46,7 +47,7 @@ async function mountPage() {
   host = document.createElement('div')
   document.body.append(host)
   app = createApp(BrandModelLibraryPage)
-  app.use(ElementPlus).mount(host)
+  app.use(createPinia()).use(ElementPlus).mount(host)
   await vi.waitFor(() => expect(host.textContent).toContain(records[0]?.model ?? '品牌库'))
   await flush()
 }

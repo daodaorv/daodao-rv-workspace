@@ -1,3 +1,4 @@
+import { advanceRentalAfterIncidentTopUp } from './rental-incident-top-up.js'
 import { progressRentalPayment } from './rental-payment-progression-service.js'
 import type { FastifyInstance } from 'fastify'
 import type { PrismaClient } from '@prisma/client'
@@ -170,10 +171,19 @@ export async function expireIncidentTopUps(prisma: PrismaClient, now = new Date(
 }
 
 export async function expireDeliveryAdditionalCharges(prisma: PrismaClient, now = new Date()) {
-  return prisma.rentalAdditionalCharge.updateMany({
-    where: { expiresAt: { lte: now }, status: { in: ['pending_confirmation', 'pending_payment'] } },
-    data: { status: 'cancelled' }
-  })
+  const expired = { expiresAt: { lte: now }, status: { in: ['pending_confirmation', 'pending_payment'] } }
+  const orders = await prisma.rentalAdditionalCharge.findMany({ where: expired, select: { orderId: true }, distinct: ['orderId'], take: 100 })
+  let count = 0
+  for (const { orderId } of orders) {
+    count += await prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT id FROM \`Order\` WHERE id = ${orderId} FOR UPDATE`
+      const changed = await tx.rentalAdditionalCharge.updateMany({ where: { orderId, ...expired }, data: { status: 'cancelled' } })
+      const order = await tx.order.findUniqueOrThrow({ where: { id: orderId }, select: { status: true } })
+      if (changed.count && order.status === 'settled_pending_payment') await advanceRentalAfterIncidentTopUp(tx, orderId)
+      return changed.count
+    })
+  }
+  return { count }
 }
 
 export function startOrderTimeoutWorker(app: FastifyInstance) {

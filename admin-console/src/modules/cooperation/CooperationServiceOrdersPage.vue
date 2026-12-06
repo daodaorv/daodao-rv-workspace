@@ -36,7 +36,7 @@
       <el-table-column label="费用科目与金额" min-width="170"><template #default="{ row }">{{ displayFees(row) }}</template></el-table-column>
       <el-table-column label="状态"><template #default="{ row }">{{ serviceStatus(row) }}</template></el-table-column>
       <el-table-column label="操作" min-width="180"><template #default="{ row }">
-        <router-link :to="'/cooperation-services/orders/' + row.id">打开详情</router-link>
+        <VehicleIntakePanel v-if="row.status === 'pending_intake'" scene="cooperation_service" :source-id="row.id" :store-id="row.storeId" :license-plate="row.licensePlate" button-label="办理车辆入库"/><router-link :to="'/cooperation-services/orders/' + row.id">打开详情</router-link>
         <router-link v-if="rentalCommissionEnabled" :to="{ path: '/finance/rental-settlements/reconciliation', query: { keyword: row.serviceNo } }">结算总表</router-link>
       </template></el-table-column>
     </el-table>
@@ -90,6 +90,7 @@
 </template>
 
 <script setup lang="ts">
+import VehicleIntakePanel from '@/modules/fulfillment/VehicleIntakePanel.vue'
 import { onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { confirmCooperationHandover, confirmCooperationParking, fetchCooperationServiceOptions, getCooperationParkingService, type CooperationParkingService, type CooperationServiceOptions } from '@/api/cooperation'

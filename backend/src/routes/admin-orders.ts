@@ -1,3 +1,4 @@
+import { advanceRentalAfterIncidentTopUp } from '../services/rental-incident-top-up.js'
 import { scheduleRentalReturnSms } from '../services/rental-return-sms-service.js'
 import { hostingAllowsNewRental, requireListedHostingForRental } from '../services/hosting-rental-admission.js'
 import { rentalSourceSchema, rentalSourceWhere } from '../services/rental-order-source.js'
@@ -967,7 +968,7 @@ export async function registerAdminOrderRoutes(app: FastifyInstance) {
         throw createHttpError(409, '异常补款尚未付清，订单不能归档')
       }
       const openAdditionalCharge = {
-        status: { in: ['pending_confirmation', 'pending_payment'] },
+        status: { in: ['pending_review', 'pending_confirmation', 'pending_payment'] },
         OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }]
       }
       const openAdditionalCharges = await tx.rentalAdditionalCharge.count({ where: { orderId: order.id, ...openAdditionalCharge } })
@@ -1413,6 +1414,7 @@ export async function registerAdminOrderRoutes(app: FastifyInstance) {
   })
 
   registerInventoryDecisionRoute(app, false)
+  registerReturnChargeRoutes(app, false)
   registerAdditionalChargeCancellationRoute(app, false)
 
   registerVehicleChangeRoutes(app, false)
@@ -1432,9 +1434,117 @@ export async function getMobileInventoryScope(db: Pick<Prisma.TransactionClient,
 
 export function registerOpsInventoryDecisionRoute(app: FastifyInstance) {
   registerInventoryDecisionRoute(app, true)
+  registerReturnChargeRoutes(app, true)
   registerAdditionalChargeCancellationRoute(app, true)
 }
 
+const returnChargeFields = {
+  taskId: z.string().trim().min(1), differenceKey: z.string().trim().min(1).max(120),
+  reason: z.string().trim().min(2).max(500), quantity: z.number().int().min(1).max(100)
+}
+const returnChargeSchema = z.union([
+  z.object({ ...returnChargeFields, feeId: z.string().min(1), version: z.number().int().positive() }).strict(),
+  z.object({ ...returnChargeFields, unitPriceCents: z.number().int().positive().max(2147483647) }).strict()
+])
+
+function registerReturnChargeRoutes(app: FastifyInstance, mobile: boolean) {
+  const action = 'orders.amount.adjust'
+  const scopeFor = async (request: import('fastify').FastifyRequest, permission = action) => {
+    if (mobile) return getMobileInventoryScope(app.prisma, request.user.sub, request.user.userType, permission)
+    await ensureAdminActionPermission(app, request, permission)
+    return getAdminDataScope(app, request)
+  }
+  async function returnOrder(db: Prisma.TransactionClient, id: string, scope: AdminDataScopeContext) {
+    const order = await db.order.findFirst({ where: { id, ...(scope.type === 'platform' ? {} : { returnStoreId: scope.storeId ?? '__denied__' }) } })
+    if (!order) throw createHttpError(404, '未找到本门店的还车订单')
+    return order
+  }
+  async function catalog(db: Prisma.TransactionClient, order: Awaited<ReturnType<typeof returnOrder>>) {
+    const context = { businessLine: 'rental', scene: isSpecialOfferOrder(order) ? 'special-offer' : 'rental', storeId: order.returnStoreId, resourceType: 'vehicle', resourceId: order.vehicleId }
+    const fees = (await listCustomerValueFeeOptions(db, context)).filter(fee => !fee.required && fee.priceCents > 0 && ['fixed', 'per_order'].includes(fee.pricingUnit) && fee.feeType !== '保障服务')
+    return { context, fees }
+  }
+  const custodyFields = { taskId: z.string().min(1), vehicleId: z.string().min(1), note: z.string().trim().min(2).max(500) }
+  app.get('/v1/orders/:id/return-receipt', { preHandler: [app.authenticate] }, async request => {
+    const scope = await scopeFor(request, 'orders.decision.review')
+    const { id } = request.params as { id: string }
+    await returnOrder(app.prisma, id, scope)
+    return success(await app.prisma.fulfillmentTaskLog.findFirst({ where: { action: 'return_vehicle_received', task: { orderId: id, taskType: 'return' } }, orderBy: { createdAt: 'desc' }, select: { taskId: true, createdAt: true, operatorId: true, note: true, metadata: true } }))
+  })
+  app.post('/v1/orders/:id/return-receipt', { preHandler: [app.authenticate] }, async request => {
+    const scope = await scopeFor(request, 'orders.decision.review')
+    const { id } = request.params as { id: string }
+    const body = z.object(custodyFields).strict().parse(request.body)
+    return success(await app.prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT id FROM \`Order\` WHERE id = ${id} FOR UPDATE`
+      const order = await returnOrder(tx, id, scope)
+      const task = await tx.fulfillmentTask.findFirst({ where: { id: body.taskId, orderId: id, taskType: 'return' } })
+      if (!task || order.vehicleId !== body.vehicleId) throw createHttpError(409, '车辆或还车记录已经变更')
+      const where = { taskId: task.id, action: 'return_vehicle_received' }
+      const previous = await tx.fulfillmentTaskLog.findFirst({ where })
+      if (previous) return previous
+      if (!['in_use', 'suspended', 'settled_pending_payment'].includes(order.status) || ['completed', 'cancelled'].includes(task.status)) throw createHttpError(409, '当前还车节点不可登记接收')
+      return tx.fulfillmentTaskLog.create({ data: { ...where, status: task.status, note: body.note, operatorId: request.user.sub, operatorSource: mobile ? 'mobile_admin' : 'admin_console', metadata: { vehicleId: order.vehicleId, storeId: order.returnStoreId } } })
+    }))
+  })
+  app.get('/v1/orders/:id/return-charge-options', { preHandler: [app.authenticate] }, async request => {
+    const scope = await scopeFor(request)
+    const { id } = request.params as { id: string }
+    const order = await returnOrder(app.prisma, id, scope)
+    const { context, fees } = await catalog(app.prisma, order)
+    return success(fees.map(fee => quoteCustomerValueFees({ ...context, fees: [fee], measures: {}, selections: [{ feeId: fee.id, version: fee.version, quantity: 1 }] }).items[0]))
+  })
+  app.post('/v1/orders/:id/return-charges', { preHandler: [app.authenticate] }, async request => {
+    const scope = await scopeFor(request)
+    const { id } = request.params as { id: string }
+    const body = returnChargeSchema.parse(request.body)
+    return success(await app.prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT id FROM \`Order\` WHERE id = ${id} FOR UPDATE`
+      const order = await returnOrder(tx, id, scope)
+      if (!['in_use','suspended'].includes(order.status)) throw createHttpError(409, '当前订单不可登记还车费用')
+      const task = await tx.fulfillmentTask.findFirst({ where: { id: body.taskId, orderId: id, taskType: 'return', status: { notIn: ['cancelled','completed'] } }, select: { id: true } })
+      if (!task) throw createHttpError(409, '还车节点已变更')
+      const existing = await tx.rentalAdditionalCharge.findFirst({ where: { orderId: id, status: { not: 'cancelled' }, AND: [{ feeSnapshot: { path: '$.differenceKey', equals: body.differenceKey } }, { feeSnapshot: { path: '$.taskId', equals: task.id } }] } })
+      if (existing) {
+        const saved = existing.feeSnapshot
+        const same = saved && typeof saved === 'object' && !Array.isArray(saved) && saved.quantity === body.quantity && existing.reason === body.reason &&
+          ('feeId' in body ? saved.feeId === body.feeId && saved.version === body.version : saved.unitPriceCents === body.unitPriceCents)
+        if (!same) throw createHttpError(409, '这项差异已有费用记录，请核对原单')
+        return existing
+      }
+      const acceptance = await tx.vehicleAcceptance.findUnique({ where: { taskId: task.id }, select: { status: true } })
+      if (acceptance && acceptance.status !== 'draft') throw createHttpError(409, '验收单已冻结，请先办理更正再调整费用')
+      const evidence = { stage: 'return', taskId: task.id, differenceKey: body.differenceKey, quantity: body.quantity }
+      if ('feeId' in body) {
+        const { context, fees } = await catalog(tx, order)
+        const fee = fees.find(item => item.id === body.feeId)
+        if (!fee) throw createHttpError(409, '无法使用该还车收费项目')
+        const [item] = quoteCustomerValueFees({ ...context, fees: [fee], measures: {}, selections: [body] }).items
+        if (!item || item.amountCents <= 0 || item.amountCents > 2147483647) throw createHttpError(400, '费用金额无效')
+        return tx.rentalAdditionalCharge.create({ data: { orderId: id, amount: item.amountCents, reason: body.reason, createdById: request.user.sub, feeSnapshot: { ...item, ...evidence } } })
+      }
+      const amount = body.quantity * body.unitPriceCents
+      if (amount > 2147483647) throw createHttpError(400, '费用金额超出范围')
+      return tx.rentalAdditionalCharge.create({ data: { orderId: id, amount, reason: body.reason, status: 'pending_review', createdById: request.user.sub, feeSnapshot: { ...evidence, unitPriceCents: body.unitPriceCents } } })
+    }))
+  })
+  app.post('/v1/orders/:id/return-charges/:chargeId/review', { preHandler: [app.authenticate] }, async request => {
+    const scope = await scopeFor(request, 'orders.aftersale.expenses.review')
+    const { id, chargeId } = request.params as { id: string; chargeId: string }
+    const body = z.object({ approve: z.boolean(), reason: z.string().trim().min(2).max(500) }).strict().parse(request.body)
+    return success(await app.prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT id FROM \`Order\` WHERE id = ${id} FOR UPDATE`
+      const order = await returnOrder(tx, id, scope)
+      const charge = await tx.rentalAdditionalCharge.findFirst({ where: { id: chargeId, orderId: id, status: 'pending_review', feeSnapshot: { path: '$.stage', equals: 'return' } } })
+      if (!charge) throw createHttpError(409, '费用不在待审核状态')
+      if (charge.createdById === request.user.sub) throw createHttpError(403, '请由其他有权限的人员审核')
+      const reviewed = await tx.rentalAdditionalCharge.update({ where: { id: chargeId }, data: { status: body.approve ? 'pending_confirmation' : 'cancelled' } })
+      await tx.orderStatusLog.create({ data: { orderId: id, status: order.status, message: `还车费用 ${chargeId} ${body.approve ? '审核通过' : '已驳回'}，审核人 ${request.user.sub}：${body.reason}` } })
+      if (!body.approve && order.status === 'settled_pending_payment') await advanceRentalAfterIncidentTopUp(tx, id)
+      return reviewed
+    }))
+  })
+}
 function registerAdditionalChargeCancellationRoute(app: FastifyInstance, mobile: boolean) {
   const action = 'orders.amount.adjust'
   app.get('/v1/orders/:id/additional-charge-options', { preHandler: [app.authenticate] }, async request => {
@@ -1487,10 +1597,14 @@ function registerAdditionalChargeCancellationRoute(app: FastifyInstance, mobile:
       const currentScope = scope ?? await getMobileInventoryScope(tx, request.user.sub, request.user.userType, action)
       await tx.$queryRaw`SELECT id FROM \`Order\` WHERE id = ${id} FOR UPDATE`
       const order = await tx.order.findFirst({ where: applyAdminOrderDataScope({ id }, currentScope) })
-      if (!order || (currentScope.type !== 'platform' && currentScope.storeId !== order.pickupStoreId)) throw createHttpError(404, '租赁订单不存在')
+      if (!order) throw createHttpError(404, '租赁订单不存在')
       await tx.$queryRaw`SELECT id FROM \`RentalAdditionalCharge\` WHERE id = ${chargeId} AND orderId = ${id} FOR UPDATE`
       const charge = await tx.rentalAdditionalCharge.findFirst({ where: { id: chargeId, orderId: id } })
       if (!charge) throw createHttpError(404, '附加费用单不存在')
+      const snapshot = charge.feeSnapshot
+      const isReturnCharge = snapshot && typeof snapshot === 'object' && !Array.isArray(snapshot) && snapshot.stage === 'return'
+      const chargingStoreId = isReturnCharge ? order.returnStoreId : order.pickupStoreId
+      if (currentScope.type !== 'platform' && currentScope.storeId !== chargingStoreId) throw createHttpError(404, '附加费用单不存在')
       if (specialOfferOrderSnapshot(order.pricingSnapshot).specialOfferReturnSettlement?.additionalChargeId === charge.id) {
         throw createHttpError(409, '特惠还车结算费用不能从此入口撤销')
       }
@@ -1498,6 +1612,7 @@ function registerAdditionalChargeCancellationRoute(app: FastifyInstance, mobile:
       if (!['pending_confirmation', 'pending_payment'].includes(charge.status)) throw createHttpError(409, '只有未付款的附加费用可以撤销')
       await tx.rentalAdditionalCharge.update({ where: { id: charge.id }, data: { status: 'cancelled' } })
       await tx.orderStatusLog.create({ data: { orderId: id, status: order.status, message: `附加费用 ${charge.id} 已由员工 ${request.user.sub} 撤销` } })
+      if (order.status === 'settled_pending_payment') await advanceRentalAfterIncidentTopUp(tx, id)
       return { id: charge.id, status: 'cancelled' }
     }))
   })

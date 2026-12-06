@@ -59,6 +59,7 @@ export function getIncidentPaymentStatusText(item: { status: string; expiresAt: 
 }
 
 const additionalChargeStatusLabels = new Map([
+  ['pending_review', '待门店审核'],
   ['pending_confirmation', '待确认'], ['pending_payment', '待支付'], ['paid', '已支付']
 ])
 

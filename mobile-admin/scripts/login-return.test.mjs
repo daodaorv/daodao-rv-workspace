@@ -89,3 +89,43 @@ test('合作商使用专用登录并校验绑定，员工请求继续使用独�
     delete globalThis.uni
   }
 })
+
+test('登录后切换工作台失败会重试，两次失败时向表单返回原因', async () => {
+  const paths = []
+  globalThis.uni = {
+    switchTab(options) { paths.push(options.url); options.fail() },
+    reLaunch(options) { paths.push(options.url); options.success() }
+  }
+  try {
+    await openAfterLogin(null, 'staff')
+    assert.deepEqual(paths, ['/pages/workbench/index', '/pages/workbench/index'])
+    globalThis.uni.reLaunch = options => options.fail()
+    await assert.rejects(openAfterLogin(null, 'staff'), /登录成功，但页面未能打开/)
+  } finally { delete globalThis.uni }
+})
+
+test('登录页缓存和刷新令牌均失效时清空会话并留在表单', async () => {
+  const source = readFileSync(new URL('../utils/api.js', import.meta.url), 'utf8')
+    .replace('import.meta.env.VITE_API_BASE_URL', JSON.stringify('http://localhost/api'))
+    .replace('./login-return.mjs', new URL('../utils/login-return.mjs', import.meta.url).href)
+  const { request } = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`)
+  const calls = []
+  let session = { token: 'expired', refreshToken: 'revoked', accountId: 'staff' }
+  globalThis.getCurrentPages = () => [{ route: 'pages/login/index' }]
+  globalThis.uni = {
+    getStorageSync: () => session,
+    removeStorageSync() { session = null },
+    request(options) {
+      calls.push(new URL(options.url).pathname)
+      options.success({ statusCode: 401, data: {} })
+    }
+  }
+  try {
+    await assert.rejects(request('/v1/users/profile'), /登录已失效，请重新登录/)
+    assert.equal(session, null)
+    assert.deepEqual(calls, ['/api/v1/users/profile', '/api/v1/auth/refresh-token'])
+  } finally {
+    delete globalThis.getCurrentPages
+    delete globalThis.uni
+  }
+})

@@ -14,7 +14,7 @@
       <view><text class="status-pill">{{ statusNames[row.status] || '待核查' }}</text></view>
       <view>{{ row.ownerName }} · {{ row.phone }}</view>
       <view>{{ row.cityName || '城市待确认' }} · {{ row.storeName || '门店待确认' }}</view>
-      <view v-if="row.fulfillmentTaskNo">核验单 {{ row.fulfillmentTaskNo }} · {{ taskNames[row.fulfillmentTaskStatus] || '待核查' }}</view>
+      <button class="action" size="mini" @tap="openIntake(row)">办理实车入场</button><view v-if="row.fulfillmentTaskNo">核验单 {{ row.fulfillmentTaskNo }} · {{ taskNames[row.fulfillmentTaskStatus] || '待核查' }}</view>
       <view v-if="row.fulfillmentAssigneeName">核验人员 {{ row.fulfillmentAssigneeName }}</view>
       <view v-if="row.vehicleId">入库车辆 {{ row.vehicleId }}</view>
       <view v-if="row.contractNo">合同编号 {{ row.contractNo }}</view>
@@ -54,6 +54,7 @@
 </template>
 
 <script setup>
+function openIntake(row){uni.navigateTo({url:'/pages/vehicles/acceptance?scene=hosting_owner&sourceId='+encodeURIComponent(row.id)+'&storeId='+encodeURIComponent(row.storeId || '')+'&vehicleId='+encodeURIComponent(row.vehicleId || '')})}
 import { ref } from 'vue'
 import { onHide, onShow } from '@dcloudio/uni-app'
 import { downloadPhoto, getSessionAccountId, request, requireSession } from '../../utils/api.js'
