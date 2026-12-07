@@ -321,3 +321,45 @@ describe('rental return SMS contract', () => {
     }
   })
 })
+
+describe('外部通知投递结果', () => {
+  it('使用各自的退款短信模板，并按微信实际响应记录投递结果', async () => {
+    const where = { category: 'notification' }
+    const previous = await prisma.systemConfig.findUnique({ where })
+    const value = {
+      smsEnabled: true, smsSignName: '测试签名', smsTemplateRefundFailed: 'FAILED',
+      smsTemplateRefundProgress: 'PROGRESS', smsTemplateRefundSuccess: 'SUCCESS',
+      wechatSubscribeEnabled: true, wechatSubscribeAppId: 'wx-delivery-test', wechatSubscribeTemplateOrderStatus: 'ORDER'
+    }
+    const fetchMock = vi.fn<typeof fetch>()
+    vi.stubGlobal('fetch', fetchMock)
+    vi.stubEnv('WECHAT_MINIPROGRAM_APP_SECRET', 'test-secret')
+    vi.stubEnv('ALIYUN_SMS_ACCESS_KEY_ID', 'test-key')
+    vi.stubEnv('ALIYUN_SMS_ACCESS_KEY_SECRET', 'test-secret')
+    try {
+      await prisma.systemConfig.upsert({ where, create: { ...where, value }, update: { value } })
+      for (const [type, expected] of Object.entries({ refund_failed: 'FAILED', refund_progress: 'PROGRESS', refund_success: 'SUCCESS' })) {
+        const message = await createNotificationMessage(prisma, { recipientAccountId: customerAccountId, type, channel: 'sms', title: '测试', content: '测试', metadata: { phone: '13800000000' } })
+        fetchMock.mockResolvedValueOnce(Response.json({ Code: 'OK' }))
+        expect((await processNotificationMessage(prisma, message.id)).status).toBe('sent')
+        expect(new URL(String(fetchMock.mock.lastCall?.[0])).searchParams.get('TemplateCode')).toBe(expected)
+      }
+      fetchMock.mockResolvedValueOnce(Response.json({ access_token: 'test-token' }))
+      for (const [body, http, attempts, expected] of [
+        ['', 200, 0, 'pending'], ['{}', 200, 4, 'failed'], ['null', 200, 0, 'pending'],
+        ['{"errcode":"0"}', 200, 0, 'pending'], ['{"errcode":43101}', 200, 0, 'pending'],
+        ['{"errcode":0}', 500, 0, 'pending'], ['{"errcode":0}', 200, 0, 'sent']
+      ] as const) {
+        const message = await createNotificationMessage(prisma, { recipientAccountId: customerAccountId, type: 'order_status', channel: 'wechat', title: '测试', content: '测试', metadata: { openid: 'test-openid', wechatData: { thing1: '测试' }, deliveryAttempts: attempts } })
+        fetchMock.mockResolvedValueOnce(new Response(body, { status: http }))
+        expect((await processNotificationMessage(prisma, message.id)).status).toBe(expected)
+        expect(await prisma.notificationMessage.findUniqueOrThrow({ where: { id: message.id } })).toMatchObject({ status: expected, sentAt: expected === 'sent' ? expect.any(Date) : null, metadata: { deliveryAttempts: attempts + 1 } })
+      }
+    } finally {
+      vi.unstubAllGlobals()
+      vi.unstubAllEnvs()
+      if (previous && previous.value !== null) await prisma.systemConfig.update({ where, data: { value: previous.value } })
+      else await prisma.systemConfig.deleteMany({ where })
+    }
+  })
+})
