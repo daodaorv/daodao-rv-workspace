@@ -1,3 +1,5 @@
+import { saveBusinessMedia, uploadBusinessDraft } from '../services/business-draft-media.js'
+import { resolveGalleryAssets } from '../services/gallery-media-references.js'
 import { richContentSchema } from '../lib/rich-content.js'
 import { customAlphabet } from 'nanoid'
 import { Prisma } from '@prisma/client'
@@ -41,7 +43,7 @@ const cancellationPolicySchema = z.object({
 
 async function syncCampsiteImageReferences(prisma: Prisma.TransactionClient | PrismaClient, campsiteId: string, images: string[], coverImage: string) {
   const urls = [...new Set([...images, coverImage])]
-  const assets = await prisma.fileAsset.findMany({ where: { url: { in: urls } }, select: { id: true, url: true } })
+  const assets = await resolveGalleryAssets(prisma, urls)
   await prisma.fileAssetReference.deleteMany({ where: { ownerType: 'campsite', ownerId: campsiteId } })
   const data = assets.flatMap(asset => [
     ...(images.includes(asset.url) ? [{ assetId: asset.id, ownerType: 'campsite', ownerId: campsiteId, field: 'images', purpose: 'gallery', sort: images.indexOf(asset.url), visibility: 'public' }] : []),
@@ -343,14 +345,21 @@ export async function registerAdminCampsiteRoutes(app: FastifyInstance, mobile =
     })
   })
 
+  app.post('/v1/campsites/assets/draft', { preHandler: [app.authenticate] }, async request => {
+    await authorize(request)
+    return success(await uploadBusinessDraft(app, request, 'campsites'))
+  })
+
   app.post('/v1/campsites', { preHandler: [app.authenticate] }, async request => {
     await authorize(request)
     const body = createCampsiteSchema.parse(request.body)
-    const created = await app.prisma.$transaction(async tx => {
+    const id = body.id ?? `campsite_${Date.now()}`
+    const created = await saveBusinessMedia(app, request.user.sub, 'campsites', [{ ownerId: id, title: body.name, urls: [body.coverImage] }], async (tx, urls) => {
+      const cover = urls.get(body.coverImage) ?? body.coverImage
       if (!(await tx.store.findFirst({ where: { id: body.responsibleStoreId, status: 'active' } }))) throw createHttpError(400, '请选择有效责任门店')
       const created = await tx.campsite.create({
         data: {
-          id: body.id ?? `campsite_${Date.now()}`,
+          id,
           responsibleStore: { connect: { id: body.responsibleStoreId } },
           ...(body.cityId ? { city: { connect: { id: body.cityId } } } : {}),
           name: body.name,
@@ -358,12 +367,12 @@ export async function registerAdminCampsiteRoutes(app: FastifyInstance, mobile =
           address: body.address,
           latitude: body.latitude,
           longitude: body.longitude,
-          coverImage: body.coverImage,
+          coverImage: cover,
           minPrice: yuanToCents(body.minPrice),
           description: body.description,
           status: body.status,
           isHot: body.isHot,
-          images: [body.coverImage],
+          images: [cover],
           tags: [],
           features: [],
           facilities: [],
@@ -373,7 +382,7 @@ export async function registerAdminCampsiteRoutes(app: FastifyInstance, mobile =
         },
         include: { city: { select: { id: true, name: true } }, siteTypes: true, _count: { select: { bookings: true } } }
       })
-      await syncCampsiteImageReferences(tx, created.id, [body.coverImage], body.coverImage)
+      await syncCampsiteImageReferences(tx, created.id, [cover], cover)
       await createAdminAuditLog({ prisma: tx }, { ...getActor(request), module: 'campsite', action: 'campsite.create', targetType: 'campsite', targetId: created.id, after: toAdminCampsiteDetailPayload(created) })
       return created
     })
@@ -420,6 +429,8 @@ export async function registerAdminCampsiteRoutes(app: FastifyInstance, mobile =
     const campsite = await app.prisma.campsite.findUnique({ where: { id } })
     if (!campsite) return reply.status(404).send({ code: 404, message: '营地不存在', data: null })
     const uploaded = await persistMultipartUpload(app, request, `campsite-${id}`, {
+      allowLibrarySelection: true,
+      archive: { domain: 'campsites', ownerId: id, title: campsite.name },
       mediaOnly: true,
       maxBytes: 50 * 1024 * 1024,
       mediaDescriptor: { domain: 'campsites', entityId: id, purpose: query.purpose, visibility: 'public' }
@@ -585,18 +596,21 @@ export async function registerAdminCampsiteRoutes(app: FastifyInstance, mobile =
 
     const beforeImages = pickImages(campsite.images)
     const nextImages = insertImage(beforeImages, body.url, body.sort)
-    const updated = await app.prisma.campsite.update({
-      where: { id },
-      data: {
-        images: nextImages
-      },
-      include: {
-        city: { select: { id: true, name: true } },
-        siteTypes: { orderBy: { sort: 'asc' } },
-        _count: { select: { bookings: true } }
-      }
+    const updated = await app.prisma.$transaction(async tx => {
+      const saved = await tx.campsite.update({
+        where: { id },
+        data: {
+          images: nextImages
+        },
+        include: {
+          city: { select: { id: true, name: true } },
+          siteTypes: { orderBy: { sort: 'asc' } },
+          _count: { select: { bookings: true } }
+        }
+      })
+      await syncCampsiteImageReferences(tx, id, nextImages, saved.coverImage)
+      return saved
     })
-    await syncCampsiteImageReferences(app.prisma, id, nextImages, updated.coverImage)
 
     await createAdminAuditLog(app, {
       ...getActor(request),
@@ -629,16 +643,19 @@ export async function registerAdminCampsiteRoutes(app: FastifyInstance, mobile =
       return reply.status(400).send({ code: 400, message: '图片排序包含不存在的图片', data: null })
     }
 
-    const updated = await app.prisma.campsite.update({
-      where: { id },
-      data: { images: body.images },
-      include: {
-        city: { select: { id: true, name: true } },
-        siteTypes: { orderBy: { sort: 'asc' } },
-        _count: { select: { bookings: true } }
-      }
+    const updated = await app.prisma.$transaction(async tx => {
+      const saved = await tx.campsite.update({
+        where: { id },
+        data: { images: body.images },
+        include: {
+          city: { select: { id: true, name: true } },
+          siteTypes: { orderBy: { sort: 'asc' } },
+          _count: { select: { bookings: true } }
+        }
+      })
+      await syncCampsiteImageReferences(tx, id, body.images, saved.coverImage)
+      return saved
     })
-    await syncCampsiteImageReferences(app.prisma, id, body.images, updated.coverImage)
 
     await createAdminAuditLog(app, {
       ...getActor(request),
@@ -669,16 +686,19 @@ export async function registerAdminCampsiteRoutes(app: FastifyInstance, mobile =
 
     const beforeImages = pickImages(campsite.images)
     const nextImages = beforeImages.filter((item) => item !== body.url)
-    const updated = await app.prisma.campsite.update({
-      where: { id },
-      data: { images: nextImages },
-      include: {
-        city: { select: { id: true, name: true } },
-        siteTypes: { orderBy: { sort: 'asc' } },
-        _count: { select: { bookings: true } }
-      }
+    const updated = await app.prisma.$transaction(async tx => {
+      const saved = await tx.campsite.update({
+        where: { id },
+        data: { images: nextImages },
+        include: {
+          city: { select: { id: true, name: true } },
+          siteTypes: { orderBy: { sort: 'asc' } },
+          _count: { select: { bookings: true } }
+        }
+      })
+      await syncCampsiteImageReferences(tx, id, nextImages, saved.coverImage)
+      return saved
     })
-    await syncCampsiteImageReferences(app.prisma, id, nextImages, updated.coverImage)
 
     await createAdminAuditLog(app, {
       ...getActor(request),

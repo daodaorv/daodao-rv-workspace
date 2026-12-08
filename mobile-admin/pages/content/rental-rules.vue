@@ -1,5 +1,6 @@
 <template>
   <view class="screen direction-b-screen">
+    <MediaSourcePicker ref="mediaPicker" />
     <view class="card">
       <picker :disabled="busy || editing" :range="types" range-key="label" :value="index" @change="switchType"><view class="field">适用产品：{{ types[index].label }}</view></picker>
       <button class="action action-secondary" size="mini" :disabled="busy || editing" @tap="refresh">刷新须知</button>
@@ -16,11 +17,7 @@
           <button class="action action-danger" size="mini" :disabled="busy || editing" @tap="remove(i)">删除须知</button>
         </view>
         <view v-if="selected === section.id" class="body-editor">
-          <BrandDescriptionEditor v-if="!busy" :document="section.richContent" title="须知正文" rental-rules-theme removable @update="section.richContent = $event" @editing="editing = $event" />
-          <view v-if="!savedIds.includes(section.id)" class="support">保存新区块后可上传图片和视频</view>
-          <view class="actions">
-            <button class="action action-secondary" v-for="kind in mediaTypes" :key="kind.code" size="mini" :disabled="busy || editing || !savedIds.includes(section.id)" @tap="appendMedia(section, kind.code)">添加{{ kind.label }}</button>
-          </view>
+          <BrandDescriptionEditor :media-busy="busy" @insert-media="appendMedia(section, $event.kind, $event.position)" v-if="!busy" :document="section.richContent" title="须知正文" rental-rules-theme removable @update="section.richContent = $event" @editing="editing = $event" />
         </view>
       </view>
       <view class="actions form-actions">
@@ -31,19 +28,20 @@
   </view>
 </template>
 <script setup>
+import { appendRichMedia } from '../../utils/media-source.js'
+import MediaSourcePicker from '../../components/MediaSourcePicker.vue'
 import { ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import BrandDescriptionEditor from '../../components/BrandDescriptionEditor.vue'
 import { getSessionAccountId, request, requireSession, uploadPhoto } from '../../utils/api.js'
+const mediaPicker = ref(null)
 const path = '/ops/v1/rules/rental'
 const types = [{ code: 'vehicle', label: '普通租车' }, { code: 'special-offer', label: '特惠租车' }]
-const mediaTypes = [{ code: 'image', label: '图片' }, { code: 'video', label: '视频' }]
-const index = ref(0), document = ref(null), selected = ref(''), savedIds = ref([])
+const index = ref(0), document = ref(null), selected = ref('')
 const busy = ref(false), editing = ref(false), error = ref('')
 let owner = '', baseline = '', revision = 0
 function accept(data) {
   document.value = data
-  savedIds.value = data.sections.map(section => section.id)
   baseline = JSON.stringify(data)
 }
 async function load() {
@@ -93,18 +91,16 @@ async function save() {
   } catch (cause) { if (current === revision) error.value = cause.message }
   finally { if (current === revision) busy.value = false }
 }
-async function appendMedia(section, kind) {
+async function appendMedia(section, kind, position) {
   if (busy.value || !requireSession()) return
   const current = revision
   busy.value = true; error.value = ''
   try {
-    const picked = await new Promise((resolve, reject) => uni.chooseMedia({ count: 1, mediaType: [kind], success: resolve, fail: reject }))
-    if (current !== revision || owner !== getSessionAccountId()) return
+    const source = await mediaPicker.value.choose(kind, section.title)
+    if (!source || current !== revision || owner !== getSessionAccountId()) return
     const purpose = kind === 'image' ? 'gallery' : 'video'
-    const asset = await uploadPhoto(`${path}/assets/upload?productType=${types[index.value].code}&sectionId=${encodeURIComponent(section.id)}&purpose=${purpose}`, picked.tempFiles[0].tempFilePath, '须知媒体上传失败，请重试')
-    if (current !== revision || owner !== getSessionAccountId()) return
-    if (!section.richContent.assets.some(entry => entry.assetId === asset.id)) section.richContent.assets.push({ assetId: asset.id, url: asset.url, version: '', hash: '' })
-    section.richContent.nodes.push({ type: kind, assetId: asset.id })
+    const asset = source.asset || await uploadPhoto(path + '/assets/draft?purpose=' + purpose, source.file, '须知媒体上传失败，请重试')
+    if (current === revision && owner === getSessionAccountId()) appendRichMedia(section.richContent, kind, asset, position)
   } catch (cause) { if (current === revision && !String(cause.errMsg || '').includes('cancel')) error.value = cause.message || '选择媒体失败，请重试' }
   finally { if (current === revision) busy.value = false }
 }

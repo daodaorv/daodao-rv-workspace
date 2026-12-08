@@ -58,7 +58,7 @@
         <el-form-item v-if="!isParkingAddon" label="必选"><el-switch v-model="draft.required" /></el-form-item>
         <el-form-item v-if="!isParkingAddon" label="默认选中"><el-switch v-model="draft.defaultSelected" /></el-form-item>
         <el-form-item label="费用说明">
-          <RichContentEditor v-model="descriptionHtml" :visible="drawerVisible" :draft-key="editing?.id" :disabled="saving" :upload="upload" @uploading="editorUploading = $event" />
+          <RichContentEditor :folder-name="draft.name" folder-domain="value-fees" :owner-id="editing?.id" v-model="descriptionHtml" :visible="drawerVisible" :draft-key="editing?.id" :disabled="saving" :upload="upload" @uploading="editorUploading = $event" />
         </el-form-item>
       </el-form>
       <template #footer><el-button @click="drawerVisible = false">取消</el-button><el-button type="primary" :loading="saving" :disabled="editorUploading" @click="save">{{ isParkingAddon && !editing ? '保存并上架' : '保存' }}</el-button></template>

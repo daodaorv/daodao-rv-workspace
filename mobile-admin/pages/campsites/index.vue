@@ -1,5 +1,6 @@
 <template>
   <view class="screen direction-b-screen operation-screen">
+    <MediaSourcePicker ref="mediaPicker" />
     <view v-if="canView || canManage" class="mode-tabs">
       <button v-if="canView" class="action" :class="{ 'mode-selected': !resources }" :aria-pressed="!resources" @tap="choose(false)">营地预订</button>
       <button v-if="canManage" class="action" :class="{ 'mode-selected': resources }" :aria-pressed="resources" @tap="choose(true)">营地资源</button>
@@ -26,7 +27,7 @@
       <view v-if="resources && draft" class="card">
         <label>营地名称<input v-model.trim="draft.name" /></label><label>类型<input v-model.trim="draft.type" /></label><label>地址<input v-model.trim="draft.address" /></label>
         <picker :range="stores" range-key="name" @change="draft.responsibleStoreId = stores[Number($event.detail.value)].id"><view>责任门店：{{ storeName }}</view></picker>
-        <template v-if="!draft.id"><label>纬度<input v-model="draft.latitude" type="text" /></label><label>经度<input v-model="draft.longitude" type="text" /></label><label>封面图片地址<input v-model.trim="draft.coverImage" /></label></template>
+        <template v-if="!draft.id"><label>纬度<input v-model="draft.latitude" type="text" /></label><label>经度<input v-model="draft.longitude" type="text" /></label><label>封面图片地址<input v-model.trim="draft.coverImage" /></label><button class="action" :disabled="busy" size="mini" @tap="chooseCover">选择封面图片</button><image v-if="draft.coverImage" :src="draft.coverImage" mode="aspectFit" /></template>
         <label>营地描述<textarea v-model.trim="draft.description" /></label><label>起价（元）<input v-model="draft.minPrice" type="digit" /></label>
         <label>上架<switch :checked="draft.status === 'active'" @change="draft.status = $event.detail.value ? 'active' : 'inactive'" /></label>
         <label>热门营地<switch :checked="draft.isHot" @change="draft.isHot = $event.detail.value" /></label>
@@ -49,12 +50,14 @@
   </view>
 </template>
 <script setup>
+import MediaSourcePicker from '../../components/MediaSourcePicker.vue'
 import { computed, ref, watch } from 'vue'
 import { useStaffIdentity } from '../../utils/staff-identity.js'
-import { request } from '../../utils/api.js'
+import { request, uploadPhoto } from '../../utils/api.js'
 import TourImages from '../../components/TourImages.vue'
 import TourCalendar from '../../components/TourCalendar.vue'
 import TourRefunds from '../../components/TourRefunds.vue'
+const mediaPicker = ref(null)
 const { identity, identityError } = useStaffIdentity()
 const canView = computed(() => identity.value?.permissions.includes('campsite.bookings.view'))
 const canManage = computed(() => identity.value?.isPlatform && identity.value.permissions.includes('campsite.resources.manage'))
@@ -94,6 +97,13 @@ async function fetchPage(n, active) {
   if (product) { const options = await request(base + '/store-options'); if (active()) stores.value = options }
 }
 function load(n) { return run(active => fetchPage(n, active)) }
+function chooseCover() { return run(async active => {
+  const item = draft.value
+  const source = await mediaPicker.value.choose('image', item.name)
+  if (!source || !active() || draft.value !== item) return
+  const asset = source.asset || await uploadPhoto('/ops/v1/campsites/assets/draft', source.file)
+  if (active() && draft.value === item) item.coverImage = asset.url
+}) }
 function create() { draft.value = { name: '', type: '', address: '', latitude: '', longitude: '', coverImage: '', description: '', minPrice: '', status: 'inactive', isHot: false, responsibleStoreId: '' } }
 function open(id) { return run(async active => { const result = await request(base + '/' + encodeURIComponent(id)); if (active()) draft.value = result }) }
 function updateImages(result) { if (draft.value?.id === result.id) { draft.value.images = result.images; draft.value.coverImage = result.coverImage } }

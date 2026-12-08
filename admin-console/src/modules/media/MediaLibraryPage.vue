@@ -2,141 +2,191 @@
   <div class="media-library-page">
     <section class="media-toolbar">
       <div class="media-heading">
-        <p class="eyebrow">内容与资源</p>
         <h2>媒体资源中心</h2>
-        <p class="muted">统一查看本地上传和 OSS 镜像资源，业务页面通过资产选择器引用。</p>
       </div>
       <div class="toolbar__actions">
-        <el-select v-model="folderId" clearable class="folder-filter" placeholder="全部文件夹" @change="load">
-          <el-option v-for="folder in folders" :key="folder.id" :label="folder.name" :value="folder.id" />
-        </el-select>
         <el-input
           v-model="keyword"
           clearable
           class="keyword-filter"
           placeholder="文件名 / 对象路径"
-          @keyup.enter="load"
+          @clear="refresh"
+          @keyup.enter="refresh"
         />
       </div>
       <div class="toolbar__actions">
         <el-button type="primary" plain @click="load">刷新</el-button>
-        <el-button type="primary" plain @click="createFolder">新建文件夹</el-button>
+
+      </div>
+    </section>
+    <details>
+      <summary>业务筛选与维护</summary>
+      <section class="media-filters" aria-label="媒体业务筛选">
+        <el-select v-model="domain" clearable filterable placeholder="业务域" @change="refresh">
+          <el-option v-for="value in mediaDomains" :key="value" :label="value" :value="value" />
+        </el-select>
+        <el-input v-model="entityId" clearable placeholder="实体 ID" @keyup.enter="refresh" />
+        <el-select v-model="purpose" clearable filterable placeholder="用途" @change="refresh">
+          <el-option v-for="value in mediaPurposes" :key="value" :label="value" :value="value" />
+        </el-select>
+        <el-select v-model="visibility" clearable placeholder="可见性" @change="refresh">
+          <el-option label="公开" value="public" />
+          <el-option label="私有" value="private" />
+        </el-select>
         <el-button type="primary" plain @click="openOssSettings">配置 OSS</el-button>
         <el-button type="primary" plain @click="testConnection">测试连接</el-button>
         <el-button type="primary" plain @click="loadOss">查看 OSS 目录</el-button>
-        <el-button type="primary" plain @click="pickFile">上传文件</el-button>
-        <el-button type="primary" @click="pickFolder">上传文件夹</el-button>
-        <input ref="fileInput" type="file" accept="image/*,video/*" hidden @change="upload" />
-        <input
-          ref="folderInput"
-          type="file"
-          accept="image/*,video/*"
-          webkitdirectory
-          directory
-          multiple
-          hidden
-          @change="uploadFolder"
-        />
-      </div>
-    </section>
-    <section class="media-filters" aria-label="媒体业务筛选">
-      <el-select v-model="domain" clearable filterable placeholder="业务域" @change="load">
-        <el-option v-for="value in mediaDomains" :key="value" :label="value" :value="value" />
-      </el-select>
-      <el-input v-model="entityId" clearable placeholder="实体 ID" @keyup.enter="load" />
-      <el-select v-model="purpose" clearable filterable placeholder="用途" @change="load">
-        <el-option v-for="value in mediaPurposes" :key="value" :label="value" :value="value" />
-      </el-select>
-      <el-select v-model="visibility" clearable placeholder="可见性" @change="load">
-        <el-option label="公开" value="public" />
-        <el-option label="私有" value="private" />
-      </el-select>
-      <el-button type="primary" plain @click="resetFilters">清空业务筛选</el-button>
-      <el-button type="primary" plain @click="inspectCleanup">检查过期草稿</el-button>
-      <el-button type="warning" plain @click="executeCleanup">执行清理</el-button>
-      <el-button type="primary" plain @click="openCleanupAudit">清理审计</el-button>
-      <el-button type="primary" plain @click="promotionsVisible = true">媒体处理任务</el-button>
-    </section>
+        <el-button type="primary" plain @click="resetFilters">清空业务筛选</el-button>
+        <el-button type="primary" plain @click="inspectCleanup">检查过期草稿</el-button>
+        <el-button type="warning" plain @click="executeCleanup">执行清理</el-button>
+        <el-button type="primary" plain @click="openCleanupAudit">清理审计</el-button>
+        <el-button type="primary" plain @click="promotionsVisible = true">媒体处理任务</el-button>
+      </section>
+    </details>
     <el-alert v-if="error" type="error" :closable="false" :title="error" />
-    <section class="folder-directory">
-      <div class="folder-directory__header">
-        <h3>上传目录</h3>
-        <span class="muted">{{ directoryPrefix ? '当前目录' : `${directoryFolders.length} 个目录` }}</span>
-      </div>
-      <div class="directory-breadcrumb">
-        <el-button link :disabled="!directoryPrefix" @click="openDirectory('')">全部资源</el-button>
-        <span v-for="crumb in directoryCrumbs" :key="crumb.path">
-          <span class="muted">/</span>
-          <el-button link @click="openDirectory(crumb.path)">{{ crumb.name }}</el-button>
-        </span>
-      </div>
-      <div v-if="directoryFolders.length" class="folder-directory__list">
-        <el-button
-          v-for="directory in directoryFolders"
-          :key="directory.path"
-          @click="openDirectory(directory.path)"
-        >
-          📁 {{ directory.name }}
-          <span class="directory-count">{{ directory.count }}</span>
-        </el-button>
-      </div>
-      <p v-else-if="!directoryPrefix && !items.length" class="muted">暂无上传目录。</p>
-    </section>
-    <el-table class="media-table" v-loading="loading" :data="items" border row-key="id" empty-text="暂无媒体资源">
-      <el-table-column prop="filename" label="文件名" min-width="220" />
-      <el-table-column prop="relativePath" label="上传目录索引" min-width="260">
-        <template #default="{ row }">{{ row.relativePath || '根目录' }}</template>
-      </el-table-column>
-      <el-table-column prop="kind" label="来源目录" width="180" />
-      <el-table-column label="文件夹" width="180">
-        <template #default="{ row }">
-          <el-select
-            :model-value="row.folderId || ''"
-            clearable
-            placeholder="未归档"
-            @change="(value) => move(row, value || null)"
+    <div class="library-layout">
+      <aside class="library-folders">
+        <h3>素材目录</h3>
+        <div class="folder-actions">
+          <el-button plain @click="createFolder">新建目录</el-button>
+          <el-button plain :disabled="importing" @click="importInput?.click()">批量导入目录</el-button>
+        </div>
+        <small v-if="importing" role="status">已处理 {{ importProgress }}</small>
+        <input ref="importInput" type="file" webkitdirectory multiple hidden @change="upload($event, true, true)" />
+        <div class="folder-list">
+          <button
+            v-for="folder in directoryOptions"
+            :key="folder.id"
+            type="button"
+            :aria-current="folderId === folder.id ? 'true' : undefined"
+            @click="chooseFolder(folder.id)"
           >
-            <el-option v-for="folder in folders" :key="folder.id" :label="folder.name" :value="folder.id" />
-          </el-select>
-        </template>
-      </el-table-column>
-      <el-table-column prop="mimeType" label="类型" width="160" />
-      <el-table-column label="镜像状态" width="120">
-        <template #default="{ row }">{{ mirrorLabel(row.mirrorStatus) }}</template>
-      </el-table-column>
-      <el-table-column label="预览" width="110">
-        <template #default="{ row }">
-          <img v-if="row.mimeType.startsWith('image/')" :src="row.url" class="preview" />
-          <el-link v-else :href="row.url" target="_blank">打开</el-link>
-        </template>
-      </el-table-column>
-      <el-table-column label="业务引用" min-width="260">
-        <template #default="{ row }">
-          <div v-if="row.references?.length" class="reference-summary">
-            <el-tag v-for="reference in row.references.slice(0, 2)" :key="reference.id" size="small">
-              {{ reference.ownerType }}/{{ reference.ownerId }} · {{ reference.field }}
-            </el-tag>
-            <el-button link type="primary" @click="openReferences(row)">
-              查看全部（{{ row.references.length }}）
-            </el-button>
-          </div>
-          <span v-else class="muted">未绑定</span>
-        </template>
-      </el-table-column>
-      <el-table-column prop="createdAt" label="上传时间" width="190" />
-      <el-table-column label="操作" width="220">
-        <template #default="{ row }">
-          <el-button link type="primary" @click="sync(row)" :disabled="row.mirrorStatus === 'synced'">
-            同步 OSS
-          </el-button>
-          <el-button link type="primary" @click="openReferences(row)">引用详情</el-button>
-          <span v-if="row.references?.length" title="已被业务引用，不能删除">
-            <el-button link type="danger" disabled>删除</el-button>
-          </span>
-          <el-button v-else link type="danger" @click="remove(row)">删除</el-button>
-        </template>
-      </el-table-column>
-    </el-table>
+            {{ folder.name }}
+          </button>
+        </div>
+      </aside>
+      <section class="library-results" v-loading="loading">
+        <div class="toolbar__actions">
+          <h3>{{ activeFolder?.name || (folderId ? '未分组' : '全部素材') }}</h3>
+          <el-button
+            v-if="activeFolder"
+            type="danger"
+            link
+            @click="previewDeletion({ folderId }, activeFolder.name)"
+            >删除目录</el-button
+          >
+        </div>
+        <div class="toolbar__actions">
+          <el-radio-group v-model="mediaType" aria-label="素材类型" @change="refresh"
+            ><el-radio-button value="image">图片</el-radio-button
+            ><el-radio-button value="video">视频</el-radio-button></el-radio-group
+          >
+          <el-button type="primary" :disabled="importing" @click="pickFile">{{ mediaType === 'image' ? '上传图片' : '上传视频' }}</el-button>
+          <el-button plain :disabled="importing" @click="pickFolder">上传文件夹</el-button>
+          <input ref="fileInput" type="file" :accept="mediaType === 'image' ? 'image/*' : 'video/*'" :multiple="mediaType === 'image'" hidden @change="upload($event)" />
+          <input
+            ref="folderInput"
+            type="file"
+            accept="image/*,video/*"
+            webkitdirectory
+            directory
+            multiple
+            hidden
+            @change="upload($event, true, !activeFolder)"
+          />
+          <el-button :disabled="loading || selecting || !total" @click="selectAllResults">全选筛选结果（{{ total }}）</el-button>
+          <el-button v-if="selected.length" @click="selected = []">取消全选</el-button>
+          <el-button
+            :disabled="selecting || !selected.length"
+            type="danger"
+            plain
+            @click="previewDeletion({ assetIds: selected })"
+            >删除选中（{{ selected.length }}）</el-button
+          >
+          <el-button
+            v-if="pending.length"
+            @click="previewDeletion({ assetIds: pending.map((item) => item.id) })"
+            >重试未完成的删除（{{ pending.length }}）</el-button
+          >
+        </div>
+        <div class="library-grid">
+          <article v-for="row in items" :key="row.id" class="asset-card">
+            <button v-if="row.mimeType.startsWith('image/')" class="image-preview" type="button" :aria-label="`放大查看${row.filename}`" @click="previewUrl = row.url">
+              <img :src="row.url" :alt="row.filename" loading="lazy" />
+            </button>
+            <video v-else :src="row.url" controls preload="metadata" />
+            <label><input v-model="selected" type="checkbox" :value="row.id" /> {{ row.filename }}</label>
+            <small v-if="!folderId">所属目录：{{ folderNames.get(row.folderId || '') || '未分组' }}</small>
+            <div>
+              <el-button link @click="openReferences(row)">业务引用</el-button
+              ><el-button link type="danger" @click="previewDeletion({ assetIds: [row.id] })">删除</el-button>
+            </div>
+            <details>
+              <summary>素材管理</summary>
+              <el-select
+                :model-value="row.folderId || ''"
+                clearable
+                placeholder="未分组"
+                @change="(value: string) => move(row, value || null)"
+                ><el-option
+                  v-for="folder in folders"
+                  :key="folder.id"
+                  :label="folder.name"
+                  :value="folder.id"
+              /></el-select>
+              <el-button v-if="row.mirrorStatus !== 'synced'" link @click="sync(row)">同步 OSS</el-button>
+            </details>
+          </article>
+        </div>
+        <el-image-viewer v-if="previewUrl" :url-list="[previewUrl]" teleported @close="previewUrl = ''" />
+        <el-empty v-if="!loading && !items.length" description="暂无媒体资源" />
+        <el-pagination
+          v-if="total > 24"
+          v-model:current-page="page"
+          :total="total"
+          :page-size="24"
+          layout="total, prev, pager, next"
+          @current-change="load(true)"
+        />
+      </section>
+    </div>
+    <el-dialog
+      v-model="deleteVisible"
+      append-to-body
+      :close-on-click-modal="false"
+      :show-close="!deleting"
+      :close-on-press-escape="!deleting"
+      title="删除素材"
+      width="min(620px, 94vw)"
+    >
+      <p v-if="deleteResult">
+        {{ deleteFolderName ? '目录「' + deleteFolderName + '」' : '已选素材' }}包含
+        {{ imageCount }} 张图片、{{ videoCount }} 个视频。{{
+          deleteResult.blocked ? '请先移除或替换下列引用，再重新检查。' : '确认后将同时删除存储中的文件。'
+        }}
+      </p>
+      <ul v-if="deleteResult" class="deletion-list">
+        <li v-for="item in deleteResult.items" :key="item.id">
+          <strong>{{ item.filename }}</strong
+          ><span v-if="item.error"> · {{ item.error }}</span>
+          <ul v-if="item.references?.length">
+            <li v-for="ref in item.references" :key="ref.location">{{ ref.location }}</li>
+          </ul>
+        </li>
+      </ul>
+      <el-alert v-if="deleteError" type="error" :title="deleteError" :closable="false" />
+      <template #footer
+        ><el-button :disabled="deleting" @click="deleteVisible = false">关闭</el-button
+        ><el-button :loading="deleting" @click="runDeletion('preview')">重新检查引用</el-button
+        ><el-button
+          type="danger"
+          :disabled="!deleteResult || deleteResult.blocked || Boolean(deleteError)"
+          :loading="deleting"
+          @click="runDeletion('execute')"
+          >确认删除</el-button
+        ></template
+      >
+    </el-dialog>
     <el-drawer class="media-library-drawer" v-model="ossVisible" title="OSS 对象目录" size="60%">
       <el-alert
         v-if="ossConfigured === false"
@@ -183,7 +233,9 @@
         <el-table-column label="结果">
           <template #default="{ row }">
             {{
-              row.after ? `检查 ${row.after.inspected} 个会话，清理 ${row.after.cleanedAssets} 个资产` : '无结果'
+              row.after
+                ? `检查 ${row.after.inspected} 个会话，清理 ${row.after.cleanedAssets} 个资产`
+                : '无结果'
             }}
           </template>
         </el-table-column>
@@ -201,57 +253,563 @@
     <el-drawer class="media-library-drawer" v-model="referencesVisible" title="业务引用详情" size="45%">
       <p v-if="referencesAsset" class="muted">{{ referencesAsset.filename }}（{{ referencesAsset.id }}）</p>
       <el-table :data="references" empty-text="该资产暂无业务引用">
-        <el-table-column prop="ownerType" label="业务类型" />
-        <el-table-column prop="ownerId" label="实体 ID" />
-        <el-table-column prop="field" label="字段" />
-        <el-table-column prop="purpose" label="用途" />
-        <el-table-column prop="visibility" label="可见性" />
+        <el-table-column prop="location" label="引用位置" />
       </el-table>
     </el-drawer>
   </div>
 </template>
 
 <script setup lang="ts">
+import { RateLimitError } from '@/api/http'
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { ElButton, ElInput, ElLink, ElMessage, ElTable, ElTableColumn, ElAlert, ElSelect, ElOption, ElMessageBox, ElDescriptions, ElDescriptionsItem } from 'element-plus'
-import { listMediaAssets, listMediaFolders, createMediaFolder, listMediaDirectory, listOssObjects, uploadMediaAsset, syncMediaAsset, deleteMediaAsset, moveMediaAsset, listMediaAssetReferences, runMediaCleanup, listMediaCleanupAudit, type MediaAsset, type MediaAssetFolder, type MediaAssetReference, type MediaCleanupResult, type MediaCleanupAudit } from '@/api/media-library'
-import { testOssConnection } from '@/api/media-library'
+import {
+  ElButton,
+  ElInput,
+  ElMessage,
+  ElTable,
+  ElTableColumn,
+  ElAlert,
+  ElSelect,
+  ElOption,
+  ElMessageBox,
+  ElDescriptions,
+  ElDescriptionsItem
+} from 'element-plus'
+import {
+  listMediaAssets,
+  listMediaFolders,
+  createMediaFolder,
+  listOssObjects,
+  uploadMediaAsset,
+  syncMediaAsset,
+  moveMediaAsset,
+  listMediaAssetReferences,
+  runMediaCleanup,
+  listMediaCleanupAudit,
+  type MediaAsset,
+  type MediaAssetFolder,
+  type MediaReferenceLocation,
+  type MediaCleanupResult,
+  type MediaCleanupAudit
+} from '@/api/media-library'
+import {
+  checkMediaDeletion,
+  listPendingMediaDeletions,
+  type MediaDeletionItem,
+  type MediaDeletionResult,
+  type MediaDeletionSelection,
+  testOssConnection
+} from '@/api/media-library'
 import MediaPromotionPanel from './MediaPromotionPanel.vue'
-const promotionsVisible=ref(false)
+const promotionsVisible = ref(false)
 const router = useRouter()
-const mediaDomains=['media-library','vehicle-models','vehicles','campsites','tours','community','ratings','content-pages','help','rental-rules','stores','special-offers','mall','users','fulfillment','service-work-orders','vehicle-acceptance','static-parking','finance','payments','aftersale','contracts','vehicle-documents']
-const mediaPurposes=['gallery','cover','detail','location','video','avatar','identity','driver-license','business-license','evidence','transfer-proof','authorization','settlement','invoice','archive','attachment','photo','check-in','custody','check-out','template','signed']
-const keyword=ref(''), folderId=ref(''), domain=ref(''), entityId=ref(''), purpose=ref(''), visibility=ref<'public'|'private'|''>(''), folders=ref<MediaAssetFolder[]>([]), directoryPrefix=ref(''), directoryFolders=ref<Array<{name:string;path:string;count:number}>>([]), loading=ref(false), error=ref(''), items=ref<MediaAsset[]>([]), fileInput=ref<HTMLInputElement|null>(null), folderInput=ref<HTMLInputElement|null>(null)
-const ossVisible=ref(false), ossConfigured=ref<boolean|undefined>(), ossObjects=ref<Array<{key:string;size:number;lastModified?:string}>>([])
-const hasAssetFilters = computed(() => Boolean(folderId.value || domain.value || entityId.value || purpose.value || visibility.value || keyword.value))
-const referencesVisible=ref(false), references=ref<MediaAssetReference[]>([]), referencesAsset=ref<MediaAsset|null>(null)
-const cleanupVisible=ref(false), cleanupResult=ref<MediaCleanupResult|null>(null), cleanupAuditVisible=ref(false), cleanupAudit=ref<MediaCleanupAudit[]>([])
-async function load(){loading.value=true;error.value='';try{if(hasAssetFilters.value){const result=await listMediaAssets({folderId:folderId.value,domain:domain.value,entityId:entityId.value,purpose:purpose.value,visibility:visibility.value || undefined,keyword:keyword.value,page:1,pageSize:50});items.value=result.items;directoryFolders.value=[]}else{const result=await listMediaDirectory(directoryPrefix.value,keyword.value);items.value=result.items;directoryFolders.value=result.folders}}catch(e){error.value=e instanceof Error?e.message:'媒体资源加载失败'}finally{loading.value=false}}
-async function loadFolders(){folders.value=await listMediaFolders()}
-async function createFolder(){const result=await ElMessageBox.prompt('请输入文件夹名称','新建媒体文件夹',{confirmButtonText:'保存',cancelButtonText:'取消'}).catch(()=>null);if(!result)return;try{const created=await createMediaFolder(result.value);folders.value=[...folders.value.filter(folder=>folder.id!==created.id),created].sort((a,b)=>a.name.localeCompare(b.name));await loadFolders();ElMessage.success('文件夹已创建')}catch(e){error.value=e instanceof Error?e.message:'文件夹创建失败'}}
-function pickFile(){fileInput.value?.click()}
-function pickFolder(){folderInput.value?.click()}
-function openDirectory(prefix:string){directoryPrefix.value=prefix;folderId.value='';void load()}
-function resetFilters(){domain.value='';entityId.value='';purpose.value='';visibility.value='';directoryPrefix.value='';void load()}
-const directoryCrumbs = computed(() => { const parts=directoryPrefix.value.split('/').filter(Boolean); return parts.map((name,index)=>({name,path:`${parts.slice(0,index+1).join('/')}/`})) })
-async function loadOss(){try{const result=await listOssObjects();ossConfigured.value=result.configured;ossObjects.value=result.items;ossVisible.value=true}catch(e){error.value=e instanceof Error?e.message:'OSS 目录加载失败'}}
-function openOssSettings(){void router.push({path:'/system/settings',query:{tab:'oss'}})}
-async function testConnection(){try{const result=await testOssConnection();ElMessage.success(`OSS 已连接：${result.bucket}`)}catch(e){error.value=e instanceof Error?e.message:'OSS 连接测试失败'}}
-async function upload(event:Event){const input=event.target as HTMLInputElement;const file=input.files?.[0];if(!file)return;try{await uploadMediaAsset(file);ElMessage.success('媒体已上传');await load()}catch(e){error.value=e instanceof Error?e.message:'媒体上传失败'}finally{input.value=''}}
-async function uploadFolder(event:Event){const input=event.target as HTMLInputElement;const files=Array.from(input.files||[]);if(!files.length)return;const mediaFiles=files.filter(file=>file.type.startsWith('image/')||file.type.startsWith('video/'));try{if(!mediaFiles.length)throw new Error('所选文件夹中没有支持的图片或视频');let uploaded=0;const failed:string[]=[];for(const file of mediaFiles){try{await uploadMediaAsset(file,file.webkitRelativePath||file.name);uploaded++}catch{failed.push(file.webkitRelativePath||file.name)}}if(failed.length)throw new Error(`已上传 ${uploaded} 个，失败 ${failed.length} 个：${failed.slice(0,3).join('、')}`);ElMessage.success(`文件夹上传完成，共 ${uploaded} 个文件，目录索引已保留`);await load()}catch(e){error.value=e instanceof Error?e.message:'文件夹上传失败'}finally{input.value=''}}
-function mirrorLabel(status?:string){return ({synced:'已同步',pending:'待同步',not_configured:'未配置'} as Record<string,string>)[status||'']||status||'未知'}
-async function sync(row:MediaAsset){try{await syncMediaAsset(row.id);ElMessage.success('OSS 同步完成');await load()}catch(e){error.value=e instanceof Error?e.message:'OSS 同步失败'}}
-async function move(row:MediaAsset, folderId:string|null){try{await moveMediaAsset(row.id,folderId);row.folderId=folderId;ElMessage.success('文件夹已更新')}catch(e){error.value=e instanceof Error?e.message:'文件夹更新失败'}}
-async function openReferences(row:MediaAsset){referencesAsset.value=row;references.value=[];referencesVisible.value=true;try{references.value=await listMediaAssetReferences(row.id)}catch(e){referencesVisible.value=false;error.value=e instanceof Error?e.message:'引用详情加载失败'}}
-async function inspectCleanup(){try{cleanupResult.value=await runMediaCleanup(true);cleanupVisible.value=true}catch(e){error.value=e instanceof Error?e.message:'媒体清理检查失败'}}
-async function executeCleanup(){try{await ElMessageBox.confirm('将删除已过期且未被引用的草稿媒体对象，是否继续？','执行媒体清理',{confirmButtonText:'执行清理',cancelButtonText:'取消',type:'warning'});cleanupResult.value=await runMediaCleanup(false);cleanupVisible.value=true;await openCleanupAudit()}catch(e){if(e !== 'cancel') error.value=e instanceof Error?e.message:'媒体清理失败'}}
-async function openCleanupAudit(){try{cleanupAudit.value=await listMediaCleanupAudit();cleanupAuditVisible.value=true}catch(e){error.value=e instanceof Error?e.message:'清理审计加载失败'}}
-async function remove(row:MediaAsset){try{if(!row.references){row.references=await listMediaAssetReferences(row.id)}if(row.references.length){ElMessage.warning('已被业务引用，不能删除');return}await deleteMediaAsset(row.id);ElMessage.success('媒体已删除');await load()}catch(e){error.value=e instanceof Error?e.message:'媒体删除失败'}}
-onMounted(async()=>{try{await loadFolders()}catch(e){error.value=e instanceof Error?e.message:'文件夹加载失败'}await load()})
+const mediaDomains = [
+  'media-library',
+  'vehicle-models',
+  'vehicles',
+  'campsites',
+  'tours',
+  'community',
+  'ratings',
+  'content-pages',
+  'help',
+  'rental-rules',
+  'stores',
+  'special-offers',
+  'mall',
+  'users',
+  'fulfillment',
+  'service-work-orders',
+  'vehicle-acceptance',
+  'static-parking',
+  'finance',
+  'payments',
+  'aftersale',
+  'contracts',
+  'vehicle-documents'
+]
+const mediaPurposes = [
+  'gallery',
+  'cover',
+  'detail',
+  'location',
+  'video',
+  'avatar',
+  'identity',
+  'driver-license',
+  'business-license',
+  'evidence',
+  'transfer-proof',
+  'authorization',
+  'settlement',
+  'invoice',
+  'archive',
+  'attachment',
+  'photo',
+  'check-in',
+  'custody',
+  'check-out',
+  'template',
+  'signed'
+]
+const keyword = ref(''),
+  folderId = ref(''),
+  domain = ref(''),
+  entityId = ref(''),
+  purpose = ref(''),
+  visibility = ref<'public' | 'private' | ''>(''),
+  folders = ref<MediaAssetFolder[]>([]),
+  loading = ref(false),
+  error = ref(''),
+  items = ref<MediaAsset[]>([]),
+  fileInput = ref<HTMLInputElement | null>(null),
+  folderInput = ref<HTMLInputElement | null>(null)
+const ossVisible = ref(false),
+  ossConfigured = ref<boolean | undefined>(),
+  ossObjects = ref<Array<{ key: string; size: number; lastModified?: string }>>([])
+
+const referencesVisible = ref(false),
+  references = ref<MediaReferenceLocation[]>([]),
+  referencesAsset = ref<MediaAsset | null>(null)
+const cleanupVisible = ref(false),
+  cleanupResult = ref<MediaCleanupResult | null>(null),
+  cleanupAuditVisible = ref(false),
+  cleanupAudit = ref<MediaCleanupAudit[]>([])
+const previewUrl = ref('')
+const importInput = ref<HTMLInputElement | null>(null)
+const importing = ref(false)
+const importProgress = ref('')
+const mediaType = ref<'image' | 'video'>('image'),
+  page = ref(1),
+  total = ref(0),
+  selected = ref<string[]>([])
+const directoryOptions = computed(() => [
+  { id: '', name: '全部素材' },
+  { id: '__ungrouped', name: '未分组' },
+  ...folders.value
+])
+const activeFolder = computed(() => folders.value.find((folder) => folder.id === folderId.value))
+const currentFilters = () => ({
+      folderId: activeFolder.value?.id,
+      ungrouped: folderId.value === '__ungrouped' || undefined,
+      mediaType: mediaType.value,
+      domain: domain.value,
+      entityId: entityId.value,
+      purpose: purpose.value,
+      visibility: visibility.value || undefined,
+      keyword: keyword.value
+})
+const folderNames = computed(() => new Map(folders.value.map(f => [f.id, f.name])))
+const selecting = ref(false)
+let loadedFilters = currentFilters()
+let requestId = 0
+async function selectAllResults() {
+  if (total.value > 1000) {
+    error.value = '单次最多选择 1000 项，请按目录或关键词缩小范围'
+    return
+  }
+  const version = requestId
+  selecting.value = true
+  try {
+    const ids = new Set<string>()
+    for (let n = 1; ; n++) {
+      const result = await listMediaAssets({ ...loadedFilters, page: n, pageSize: 50 })
+      if (version !== requestId) return
+      if (result.pagination.total !== total.value) throw new Error('素材数量已变化，请刷新后重新全选')
+      result.items.forEach(asset => ids.add(asset.id))
+      if (n >= result.pagination.pages) break
+    }
+    if (ids.size !== total.value) throw new Error('素材列表已变化，请刷新后重新全选')
+    selected.value = [...ids]
+  } catch (e) {
+    if (version === requestId) error.value = e instanceof Error ? e.message : '全选失败'
+  } finally {
+    selecting.value = false
+  }
+}
+async function load(keepSelection: boolean | Event = false) {
+  const id = ++requestId
+  loading.value = true
+  error.value = ''
+  const filters = currentFilters()
+  if (keepSelection !== true || JSON.stringify(filters) !== JSON.stringify(loadedFilters)) selected.value = []
+  try {
+    const result = await listMediaAssets({
+      ...filters,
+      page: page.value,
+      pageSize: 24
+    })
+    if (id === requestId) {
+      loadedFilters = filters
+      items.value = result.items
+      total.value = result.pagination.total
+    }
+  } catch (e) {
+    if (id === requestId) {
+      items.value = []
+      error.value = e instanceof Error ? e.message : '媒体资源加载失败'
+    }
+  } finally {
+    if (id === requestId) loading.value = false
+  }
+}
+function refresh() {
+  page.value = 1
+  void load()
+}
+function chooseFolder(value: string) {
+  folderId.value = value
+  refresh()
+}
+const pending = ref<MediaDeletionItem[]>([]),
+  deleteVisible = ref(false),
+  deleting = ref(false),
+  deleteError = ref(''),
+  deleteFolderName = ref('')
+const deleteResult = ref<MediaDeletionResult>(),
+  deleteSelection = ref<MediaDeletionSelection>()
+const imageCount = computed(
+  () => deleteResult.value?.items.filter((item) => item.mimeType.startsWith('image/')).length || 0
+)
+const videoCount = computed(
+  () => deleteResult.value?.items.filter((item) => item.mimeType.startsWith('video/')).length || 0
+)
+async function loadPending() {
+  pending.value = await listPendingMediaDeletions()
+}
+function previewDeletion(selection: MediaDeletionSelection, name = '') {
+  deleteSelection.value = selection
+  deleteFolderName.value = name
+  deleteResult.value = undefined
+  deleteVisible.value = true
+  void runDeletion('preview')
+}
+async function runDeletion(action: 'preview' | 'execute') {
+  if (!deleteSelection.value || deleting.value) return
+  deleting.value = true
+  deleteError.value = ''
+  try {
+    let selection = deleteSelection.value
+    if (action === 'execute' && 'folderId' in selection)
+      selection = { ...selection, previewToken: deleteResult.value?.previewToken }
+    const result = await checkMediaDeletion(action, selection)
+    deleteResult.value = result
+    if (action === 'execute' && !result.blocked) {
+      const failed = result.items.filter((item) => item.status === 'failed')
+      if (failed.length) deleteError.value = '部分文件删除失败。请重新检查后重试。'
+      else if ('folderId' in selection && !result.folderDeleted)
+        deleteError.value = '目录内容已变化，请重新检查。'
+      else {
+        deleteVisible.value = false
+        ElMessage.success('删除完成')
+        if (result.folderDeleted) folderId.value = ''
+      }
+      if (failed.length && 'assetIds' in selection)
+        deleteSelection.value = { assetIds: failed.map((item) => item.id) }
+      await Promise.all([loadFolders(), loadPending()])
+      await load()
+    }
+  } catch (e) {
+    deleteError.value = e instanceof Error ? e.message : '删除检查失败'
+  } finally {
+    deleting.value = false
+  }
+}
+async function loadFolders() {
+  folders.value = await listMediaFolders()
+}
+async function createFolder() {
+  const result = await ElMessageBox.prompt('请输入文件夹名称', '新建媒体文件夹', {
+    confirmButtonText: '保存',
+    cancelButtonText: '取消'
+  }).catch(() => null)
+  if (!result) return
+  try {
+    const created = await createMediaFolder(result.value)
+    folders.value = [...folders.value.filter((folder) => folder.id !== created.id), created].sort((a, b) =>
+      a.name.localeCompare(b.name)
+    )
+    await loadFolders()
+    chooseFolder(created.id)
+    ElMessage.success('文件夹已创建')
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : '文件夹创建失败'
+  }
+}
+function pickFile() {
+  fileInput.value?.click()
+}
+function pickFolder() {
+  folderInput.value?.click()
+}
+function resetFilters() {
+  domain.value = ''
+  entityId.value = ''
+  purpose.value = ''
+  visibility.value = ''
+  refresh()
+}
+async function loadOss() {
+  try {
+    const result = await listOssObjects()
+    ossConfigured.value = result.configured
+    ossObjects.value = result.items
+    ossVisible.value = true
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : 'OSS 目录加载失败'
+  }
+}
+function openOssSettings() {
+  void router.push({ path: '/system/settings', query: { tab: 'oss' } })
+}
+async function testConnection() {
+  try {
+    const result = await testOssConnection()
+    ElMessage.success(`OSS 已连接：${result.bucket}`)
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : 'OSS 连接测试失败'
+  }
+}
+const waitForUpload = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
+let nextUploadAt = 0
+async function withLimitWait<T>(send: () => Promise<T>, progress: string): Promise<T> {
+  for (;;) {
+    try {
+      return await send()
+    } catch (e) {
+      if (!(e instanceof RateLimitError)) throw e
+      importProgress.value = `${progress}，限流等待 ${Math.ceil(e.retryAfterMs / 1000)} 秒后继续`
+      await waitForUpload(e.retryAfterMs)
+      importProgress.value = progress
+    }
+  }
+}
+async function upload(event: Event, fromFolder = false, groupByDirectory = false) {
+  const targetFolderId = activeFolder.value?.id
+  const input = event.target as HTMLInputElement
+  const files = Array.from(input.files || [])
+  input.value = ''
+  if (!files.length || importing.value) return
+  const mediaFiles = fromFolder
+    ? files.filter(file => file.type.startsWith('image/') || file.type.startsWith('video/'))
+    : files
+  if (!mediaFiles.length) {
+    error.value = '所选文件夹中没有支持的图片或视频'
+    return
+  }
+  const failed: string[] = []
+  const byName = new Map(folders.value.map(folder => [folder.name, folder.id]))
+  importing.value = true
+  importProgress.value = `0/${mediaFiles.length}`
+  try {
+    for (const [index, file] of mediaFiles.entries()) {
+      try {
+        let destination = targetFolderId
+        if (groupByDirectory) {
+          const parts = file.webkitRelativePath.split('/')
+          const name = (parts.length > 2 ? parts[1] : parts[0]).trim()
+          if (!name || parts.length < 2) throw new Error('缺少目录名称')
+          destination = byName.get(name)
+          if (!destination) {
+            const folder = await withLimitWait(() => createMediaFolder(name), `${index}/${mediaFiles.length}`)
+            destination = folder.id
+            byName.set(name, folder.id)
+            folders.value = [...folders.value, folder]
+          }
+        }
+        await withLimitWait(async () => {
+          const delay = nextUploadAt - Date.now()
+          if (delay > 0) await waitForUpload(delay)
+          // The media endpoint permits 30 uploads per minute.
+          nextUploadAt = Date.now() + 2050
+          return uploadMediaAsset(file, fromFolder ? file.webkitRelativePath || file.name : undefined, destination)
+        }, `${index}/${mediaFiles.length}`)
+      } catch {
+        failed.push(file.webkitRelativePath || file.name)
+      }
+      importProgress.value = `${index + 1}/${mediaFiles.length}`
+    }
+    if (groupByDirectory) await loadFolders()
+    await load()
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : '素材目录刷新失败'
+    return
+  } finally {
+    importing.value = false
+  }
+  const uploaded = mediaFiles.length - failed.length
+  if (failed.length) error.value = `已上传 ${uploaded} 个，失败 ${failed.length} 个：${failed.join('、')}`
+  else ElMessage.success(fromFolder ? `文件夹上传完成，共 ${uploaded} 个文件，目录索引已保留` : `已上传 ${uploaded} 个文件`)
+}
+async function sync(row: MediaAsset) {
+  try {
+    await syncMediaAsset(row.id)
+    ElMessage.success('OSS 同步完成')
+    await load()
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : 'OSS 同步失败'
+  }
+}
+async function move(row: MediaAsset, folderId: string | null) {
+  try {
+    await moveMediaAsset(row.id, folderId)
+    row.folderId = folderId
+    await load()
+    ElMessage.success('文件夹已更新')
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : '文件夹更新失败'
+  }
+}
+async function openReferences(row: MediaAsset) {
+  referencesAsset.value = row
+  references.value = []
+  referencesVisible.value = true
+  try {
+    references.value = await listMediaAssetReferences(row.id)
+  } catch (e) {
+    referencesVisible.value = false
+    error.value = e instanceof Error ? e.message : '引用详情加载失败'
+  }
+}
+async function inspectCleanup() {
+  try {
+    cleanupResult.value = await runMediaCleanup(true)
+    cleanupVisible.value = true
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : '媒体清理检查失败'
+  }
+}
+async function executeCleanup() {
+  try {
+    await ElMessageBox.confirm('将删除已过期且未被引用的草稿媒体对象，是否继续？', '执行媒体清理', {
+      confirmButtonText: '执行清理',
+      cancelButtonText: '取消',
+      type: 'warning'
+    })
+    cleanupResult.value = await runMediaCleanup(false)
+    cleanupVisible.value = true
+    await openCleanupAudit()
+  } catch (e) {
+    if (e !== 'cancel') error.value = e instanceof Error ? e.message : '媒体清理失败'
+  }
+}
+async function openCleanupAudit() {
+  try {
+    cleanupAudit.value = await listMediaCleanupAudit()
+    cleanupAuditVisible.value = true
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : '清理审计加载失败'
+  }
+}
+onMounted(async () => {
+  try {
+    await Promise.all([loadFolders(), loadPending()])
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : '文件夹加载失败'
+  }
+  await load()
+})
 </script>
 
 <style scoped>
+.library-layout {
+  display: grid;
+  grid-template-columns: minmax(160px, 220px) minmax(0, 1fr);
+  gap: 16px;
+}
+.library-folders,
+.library-results {
+  background: var(--dd-surface);
+  padding: 16px;
+  border: 1px solid var(--dd-line);
+  border-radius: var(--dd-radius-lg);
+}
+.library-folders {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+}
+.folder-actions {
+  display: grid;
+  gap: 6px;
+}
+.folder-actions .el-button {
+  width: 100%;
+  height: 32px;
+  margin: 0;
+}
+.folder-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 60vh;
+  overflow-y: auto;
+}
+.folder-list button {
+  flex-shrink: 0;
+  text-align: left;
+  background: transparent;
+  color: inherit;
+  padding: 9px;
+  border: 0;
+  cursor: pointer;
+}
+.library-folders button[aria-current='true'] {
+  background: var(--dd-teal-50);
+  font-weight: bold;
+}
+.library-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(165px, 1fr));
+  gap: 12px;
+  margin: 16px 0;
+}
+.asset-card {
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--dd-line);
+  border-radius: 6px;
+  overflow-wrap: anywhere;
+}
+.image-preview {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  cursor: zoom-in;
+}
+.image-preview img,
+.asset-card > video {
+  width: 100%;
+  height: 110px;
+  object-fit: contain;
+  background: var(--dd-bg);
+}
+.asset-card label {
+  display: block;
+  margin: 8px 0;
+}
+.deletion-list {
+  max-height: 48vh;
+  overflow: auto;
+}
+.deletion-list > li {
+  margin: 8px 0;
+}
+.media-library-page summary {
+  cursor: pointer;
+}
+@media (max-width: 720px) {
+  .library-layout {
+    grid-template-columns: 1fr;
+  }
+  .folder-list {
+    max-height: 190px;
+  }
+}
+
 .media-library-page {
   display: grid;
   min-width: 0;
@@ -260,8 +818,7 @@ onMounted(async()=>{try{await loadFolders()}catch(e){error.value=e instanceof Er
 }
 
 .media-toolbar,
-.media-filters,
-.folder-directory {
+.media-filters {
   min-width: 0;
   padding: 16px;
   border: 1px solid var(--dd-line);
@@ -277,12 +834,8 @@ onMounted(async()=>{try{await loadFolders()}catch(e){error.value=e instanceof Er
 }
 
 .media-heading h2,
-.folder-directory__header h3 {
+.library-results h3 {
   margin: 0;
-  color: var(--dd-nav);
-}
-
-.media-heading .eyebrow {
   color: var(--dd-nav);
 }
 
@@ -291,10 +844,7 @@ onMounted(async()=>{try{await loadFolders()}catch(e){error.value=e instanceof Er
 }
 
 .toolbar__actions,
-.media-filters,
-.folder-directory__list,
-.directory-breadcrumb,
-.reference-summary {
+.media-filters {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -302,12 +852,10 @@ onMounted(async()=>{try{await loadFolders()}catch(e){error.value=e instanceof Er
 }
 
 .toolbar__actions :deep(.el-button + .el-button),
-.media-filters :deep(.el-button + .el-button),
-.folder-directory__list :deep(.el-button + .el-button) {
+.media-filters :deep(.el-button + .el-button) {
   margin-left: 0;
 }
 
-.folder-filter,
 .media-filters .el-select {
   width: min(180px, 100%);
 }
@@ -315,36 +863,6 @@ onMounted(async()=>{try{await loadFolders()}catch(e){error.value=e instanceof Er
 .keyword-filter,
 .media-filters .el-input {
   width: min(240px, 100%);
-}
-
-.folder-directory__header {
-  display: flex;
-  align-items: baseline;
-  gap: 12px;
-  margin-bottom: 8px;
-}
-
-.folder-directory__list {
-  margin-top: 12px;
-}
-
-.directory-count {
-  margin-left: 6px;
-  color: var(--dd-nav);
-}
-
-.media-table {
-  width: 100%;
-  border-radius: var(--dd-radius-lg);
-  --el-table-header-bg-color: var(--dd-teal-50);
-  --el-table-header-text-color: var(--dd-nav);
-}
-
-.preview {
-  width: 64px;
-  height: 48px;
-  object-fit: cover;
-  border-radius: var(--dd-radius-sm);
 }
 
 :global(.media-library-drawer.el-drawer) {

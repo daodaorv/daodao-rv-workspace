@@ -182,6 +182,8 @@
           </el-form-item>
           <el-form-item v-if="editingOfferId" class="full-span" label="套餐媒体">
             <input ref="mediaFileInput" class="hidden-file-input" type="file" accept="image/jpeg,image/png,image/webp" @change="handleSpecialOfferFile" />
+            <LibraryMediaPicker label="从素材库选择封面" :folder-name="draft.routeKey" folder-domain="special-offers" :owner-id="editingOfferId" :disabled="mediaUploading" :accept="['image/jpeg','image/png','image/webp']" @select="assets => selectOfferMedia(assets[0].id, 'cover')" />
+            <LibraryMediaPicker label="从素材库选择相册图片" :folder-name="draft.routeKey" folder-domain="special-offers" :owner-id="editingOfferId" :disabled="mediaUploading" :accept="['image/jpeg','image/png','image/webp']" @select="assets => selectOfferMedia(assets[0].id, 'gallery')" />
             <el-button :loading="mediaUploading" @click="chooseOfferImage('cover')">上传封面</el-button>
             <el-button :loading="mediaUploading" @click="chooseOfferImage('gallery')">上传相册图片</el-button>
           </el-form-item>
@@ -199,6 +201,7 @@
 </template>
 
 <script setup lang="ts">
+import LibraryMediaPicker from '@/shared/components/LibraryMediaPicker.vue'
 import VehicleLibrarySelect from '@/modules/vehicles/components/VehicleLibrarySelect.vue'
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
@@ -420,6 +423,16 @@ async function saveSpecialOffer() {
 function chooseOfferImage(purpose: 'cover' | 'gallery') {
   mediaPurpose.value = purpose
   mediaFileInput.value?.click()
+}
+
+async function selectOfferMedia(assetId: string, purpose: 'cover' | 'gallery') {
+  if (!editingOfferId.value || mediaUploading.value) return
+  mediaUploading.value = true
+  try {
+    await uploadAdminSpecialOfferAsset(editingOfferId.value, { assetId }, purpose)
+    ElMessage.success('套餐图片已保存')
+  } catch (reason) { errorMessage.value = reason instanceof Error ? reason.message : '套餐图片保存失败' }
+  finally { mediaUploading.value = false }
 }
 
 async function handleSpecialOfferFile(event: Event) {

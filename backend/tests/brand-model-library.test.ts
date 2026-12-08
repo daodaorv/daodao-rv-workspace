@@ -36,6 +36,7 @@ function buildMemoryApp(seed: { profiles?: Profile[]; vehicleProfileIds?: readon
     },
     mediaUploadSession: { findMany: async () => [] },
     fileAsset: { findMany: async () => [] },
+    mediaDeletionObject: { findFirst: async () => null },
     fileAssetReference: {
       deleteMany: async ({ where }: any) => {
         const before = refs.length

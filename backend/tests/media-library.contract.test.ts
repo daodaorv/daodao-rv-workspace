@@ -100,6 +100,106 @@ describe('media library API contract', () => {
     expect(directories.json()).toMatchObject({ code: 0, data: { prefix: '', folders: expect.any(Array), items: expect.any(Array), pagination: expect.objectContaining({ current: 1 }) } })
   })
 
+  it('整批复查旧 URL、富文本位置，拒绝未预览的目录变更，并保留 OSS 失败项供重试', async () => {
+    const { memoryOss } = await import('./fixtures/oss-config-mock.js')
+    const headers = { authorization: `Bearer ${adminToken}` }
+    const base = '/api/admin/v1/media-library/deletions/'
+    const request = (action: string, payload: object) => app.inject({ method: 'POST', url: base + action, headers, payload })
+    const folder = await prisma.mediaAssetFolder.create({ data: { name: '删除恢复测试目录' } })
+    const add = async (name: string) => {
+      const objectKey = 'public/media-library/deletion-test/gallery/' + name
+      await memoryOss.put(objectKey, Buffer.from(name))
+      return prisma.fileAsset.create({ data: { filename: name, mimeType: 'image/jpeg', kind: 'media-library', objectKey, url: 'https://media.test/' + objectKey, path: objectKey, size: 10, storageProvider: 'oss', folderId: folder.id } })
+    }
+    const asset = await add('reference.jpg')
+    const category = await prisma.helpCategory.create({ data: { id: 'media-delete-category', name: '测试分类' } })
+    await prisma.helpArticle.create({ data: { id: 'media-delete-article', categoryId: category.id, title: '首次取车指南', summary: '', richContent: { nodes: [{ type: 'html', html: '<p>准备</p>' }, { type: 'image', assetId: asset.id }] } } })
+    const model = await prisma.brandModelProfile.create({ data: { brand: '测试', model: '80B43', vehicleType: 'rv', features: [], images: [asset.url + '?v=1'] } })
+    const proof = await prisma.transferProof.create({ data: { orderNo: 'media-reference-contract', assetIds: [asset.id] } })
+    const selection = { folderId: folder.id }
+    try {
+      const initial = await request('preview', selection)
+      expect(initial.statusCode, initial.body).toBe(200)
+      const { items, previewToken } = initial.json().data
+      expect(items[0].references.map((ref: { location: string }) => ref.location)).toEqual(expect.arrayContaining(['车型 → 80B43 → 车型相册第 1 张', '帮助文章 → 首次取车指南 → 正文第 2 段', `转账凭证 → ${proof.id} → 凭证第 1 项`]))
+      expect((await request('execute', { ...selection, previewToken })).json().data.blocked).toBe(true)
+      expect(memoryOss.has(asset.objectKey!)).toBe(true)
+      await prisma.transferProof.delete({ where: { id: proof.id } })
+      await prisma.brandModelProfile.update({ where: { id: model.id }, data: { images: [] } })
+      await prisma.helpArticle.update({ where: { id: 'media-delete-article' }, data: { richContent: { nodes: [] } } })
+      await add('another.jpg')
+      expect((await request('execute', { ...selection, previewToken })).statusCode).toBe(409)
+      const next = (await request('preview', selection)).json().data
+      const erase = memoryOss.delete.bind(memoryOss)
+      const failOne = vi.spyOn(memoryOss, 'delete').mockImplementation(async key => {
+        if (key === asset.objectKey) throw new Error('模拟对象删除失败')
+        return erase(key)
+      })
+      const failed = (await request('execute', { ...selection, previewToken: next.previewToken })).json().data
+      expect(failed.items.map((item: { status: string }) => item.status).sort()).toEqual(['deleted', 'failed'])
+      expect(failed.folderDeleted).toBe(false)
+      expect(await prisma.mediaDeletionObject.count({ where: { folderId: folder.id, status: 'pending' } })).toBe(1)
+      await expect(prisma.fileAssetReference.create({ data: { assetId: asset.id, ownerType: 'test', ownerId: 'test', field: 'cover' } })).rejects.toThrow()
+      failOne.mockRestore()
+      // Storage succeeded before an interrupted acknowledgement. Replay the exact key.
+      await memoryOss.delete(asset.objectKey!)
+      const retried = await request('execute', { assetIds: [asset.id] })
+      expect(retried.json().data.items[0].status).toBe('deleted')
+      expect(await prisma.mediaAssetFolder.findUnique({ where: { id: folder.id } })).toBeNull()
+      expect(memoryOss.has(asset.objectKey!)).toBe(false)
+      expect(await prisma.mediaDeletionObject.count({ where: { folderId: folder.id, status: 'deleted' } })).toBe(2)
+    } finally {
+      vi.restoreAllMocks()
+      memoryOss.clearFailure()
+      await prisma.transferProof.deleteMany({ where: { id: proof.id } })
+      await prisma.helpArticle.deleteMany({ where: { categoryId: category.id } })
+      await prisma.helpCategory.delete({ where: { id: category.id } })
+      await prisma.brandModelProfile.delete({ where: { id: model.id } })
+      await prisma.fileAsset.deleteMany({ where: { folderId: folder.id } })
+      await prisma.mediaDeletionObject.deleteMany({ where: { folderId: folder.id } })
+      await prisma.mediaAssetFolder.deleteMany({ where: { id: folder.id } })
+    }
+  })
+  it('选库只列稳定的公开运营图片，不返回业务引用和磁盘路径', async () => {
+    const headers = { authorization: `Bearer ${adminToken}` }
+    const prefix = 'picker-contract'
+    const files = ['public/media-library/item/gallery/a.jpg', 'private/vehicles/item/evidence/a.jpg', 'public/draft/session/gallery/a.jpg', 'public/community/post/gallery/a.jpg', 'public/media-library/item/video/a.mp4']
+    const rows = await Promise.all(files.map(objectKey => prisma.fileAsset.create({ data: { filename: prefix + objectKey.split('/').pop(), kind: 'media-library', objectKey, storageProvider: 'oss', path: objectKey, url: 'https://media.test/' + objectKey, size: 20, mimeType: objectKey.endsWith('.mp4') ? 'video/mp4' : 'image/jpeg' } })))
+    try {
+      const response = await app.inject({ url: `/api/admin/v1/media-library/assets?selectable=true&visibility=public&mediaType=image&keyword=${prefix}`, headers })
+      expect(response.statusCode, response.body).toBe(200)
+      const items = response.json().data.items
+      expect(items.map((item: { id: string }) => item.id)).toEqual([rows[0].id])
+      expect(items[0]).not.toHaveProperty('references')
+      expect(items[0]).not.toHaveProperty('path')
+    } finally {
+      await prisma.fileAsset.deleteMany({ where: { id: { in: rows.map(row => row.id) } } })
+    }
+  })
+  it('有版本号的 OSS 素材按确认版本删除，重试沿用原版本', async () => {
+    const { memoryOss } = await import('./fixtures/oss-config-mock.js')
+    const key = 'public/media-library/versioned/gallery/car.jpg'
+    await memoryOss.put(key, 'test')
+    const asset = await prisma.fileAsset.create({ data: { url: 'https://media.test/' + key, path: key, objectKey: key, storageProvider: 'oss', mimeType: 'image/jpeg', filename: 'car.jpg', kind: 'media-library', size: 4 } })
+    const head = memoryOss.head.bind(memoryOss)
+    const headSpy = vi.spyOn(memoryOss, 'head').mockImplementation(async name => {
+      const result = await head(name)
+      return { ...result, res: { ...result.res, headers: { 'x-oss-version-id': 'original-v1' } } }
+    })
+    const del = vi.spyOn(memoryOss, 'delete').mockRejectedValueOnce(new Error('稍后重试'))
+    const execute = () => app.inject({ method: 'POST', url: '/api/admin/v1/media-library/deletions/execute', headers: { authorization: `Bearer ${adminToken}` }, payload: { assetIds: [asset.id] } })
+    try {
+      expect((await execute()).json().data.items[0].status).toBe('failed')
+      expect(await prisma.mediaDeletionObject.findUnique({ where: { id: asset.id } })).toMatchObject({ status: 'pending', objectVersion: 'original-v1' })
+      expect((await execute()).json().data.items[0].status).toBe('deleted')
+      expect(del).toHaveBeenLastCalledWith(key, expect.objectContaining({ versionId: 'original-v1' }))
+      expect(headSpy).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.restoreAllMocks()
+      await prisma.mediaDeletionObject.deleteMany({ where: { id: asset.id } })
+      await prisma.fileAsset.deleteMany({ where: { id: asset.id } })
+    }
+  })
   it('rejects deletion of a missing asset without mutating data', async () => {
     const response = await app.inject({ method: 'DELETE', url: '/api/admin/v1/media-library/assets/not-found-asset', headers: { authorization: `Bearer ${adminToken}` } })
     expect(response.statusCode).toBe(404)

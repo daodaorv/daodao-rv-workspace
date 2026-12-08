@@ -24,20 +24,20 @@ describe('媒体资源中心页面契约', () => {
     expect(page).toContain('webkitdirectory')
     expect(page).toContain('webkitRelativePath')
     expect(page).toContain('目录索引已保留')
-    expect(page).toContain('上传目录')
-    expect(page).toContain('openDirectory')
-    expect(page).toContain('listMediaDirectory')
+    expect(page).toContain('素材目录')
+    expect(page).toContain('chooseFolder')
+    expect(page).toContain('删除目录')
     expect(page).toContain('查看 OSS 目录')
     expect(page).toContain('同步 OSS')
-    expect(page).toContain('deleteMediaAsset')
+    expect(page).toContain('checkMediaDeletion')
   })
 
   it('提供业务筛选、引用详情和已引用删除保护提示', () => {
-    for (const label of ['业务域', '实体 ID', '用途', '可见性', '业务引用', '已被业务引用，不能删除']) {
+    for (const label of ['业务域', '实体 ID', '用途', '可见性', '业务引用', '请先移除或替换下列引用']) {
       expect(page).toContain(label)
     }
     expect(page).toContain('listMediaAssetReferences')
-    expect(page).toContain('row.references?.length')
+    expect(page).toContain('deleteResult.blocked')
   })
 
   it('将媒体中心筛选参数传给现有列表和引用接口', () => {

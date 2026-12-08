@@ -236,6 +236,8 @@ async function waitForBoundPromotion(input: PromoteDraftAssetsInput, attempts = 
 }
 
 export interface PromoteDraftAssetsInput {
+  archiveModelId?: string
+  archiveFolder?: { id: string; name: string }
   prisma: any
   sessionId: string
   actorId: string
@@ -293,7 +295,7 @@ export async function promoteDraftAssets(input: PromoteDraftAssetsInput) {
 
   const plans = assets.map((asset: MediaSessionAsset) => {
     const sourceKey = asset.objectKey as string
-    const targetKey = getStableObjectKey(sourceKey, { domain: session.domain as MediaDescriptor['domain'], entityId: input.ownerId, purpose: purpose as MediaDescriptor['purpose'], visibility }, asset.filename, session.id)
+    const targetKey = getStableObjectKey(sourceKey, { domain: input.archiveModelId ? 'vehicle-models' : session.domain as MediaDescriptor['domain'], entityId: input.archiveModelId ?? input.ownerId, archiveFolderName: input.archiveFolder?.name, purpose: purpose as MediaDescriptor['purpose'], visibility }, asset.filename, session.id)
     return { asset, sourceKey, targetKey }
   })
   const moved: Array<{ sourceKey: string; targetKey: string; mimeType: string }> = []
@@ -325,6 +327,7 @@ export async function promoteDraftAssets(input: PromoteDraftAssetsInput) {
       const now = new Date()
       for (const plan of plans) {
         await tx.fileAsset.update({ where: { id: plan.asset.id }, data: {
+          ...(input.archiveFolder ? { folderId: input.archiveFolder.id } : {}),
           objectKey: plan.targetKey,
           path: plan.targetKey,
           url: replaceObjectKeyInUrl(plan.asset.url, plan.sourceKey, plan.targetKey),

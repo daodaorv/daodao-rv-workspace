@@ -1,5 +1,6 @@
 <template>
   <view class="screen direction-b-screen">
+    <MediaSourcePicker ref="mediaPicker" />
     <form class="card" @submit="search">
       <input v-model="keyword" placeholder="品牌或型号" confirm-type="search" @confirm="search" />
       <picker :range="types" range-key="label" :value="selected" @change="selected = Number($event.detail.value)"><view>车型：{{ types[selected].label }}</view></picker>
@@ -29,9 +30,8 @@
         <button class="action action-secondary" v-if="index" size="mini" :disabled="saving" @tap="setCover(index)">设为主图</button>
         <button class="action action-secondary" size="mini" :disabled="saving" @tap="removeImage(index)">移除图片</button>
       </view>
-      <BrandDescriptionEditor :document="draft.description" @update="updateDescription" @editing="draft.editingDescription = $event" />
-      <button class="action action-secondary" size="mini" :disabled="saving || draft.editingDescription" @tap="appendMedia('image')">插入详情图片</button>
-      <button class="action action-secondary" size="mini" :disabled="saving || draft.editingDescription" @tap="appendMedia('video')">插入详情视频</button>
+      <button class="action action-secondary" size="mini" :disabled="saving || draft.images.length >= 5" @tap="addDraftImage">添加车型图片</button>
+      <BrandDescriptionEditor :media-busy="saving" @insert-media="appendMedia($event.kind, $event.position)" removable :document="draft.description" @update="updateDescription" @editing="draft.editingDescription = $event" />
       <view v-if="formError" class="error">{{ formError }}</view>
       <button class="action action-primary" form-type="submit" :disabled="saving || draft.editingDescription">保存</button>
       <button class="action action-secondary" size="mini" :disabled="saving" @tap="draft = null">取消</button>
@@ -43,7 +43,7 @@
       <view>{{ row.seats }} 座 · {{ row.beds }} 卧 · 基础日租金 {{ (row.rentalBasePriceCents / 100).toFixed(2) }} 元</view>
       <view v-if="canManage">
         <button class="action action-secondary" size="mini" :disabled="saving || !!draft" @tap="edit(row)">编辑资料</button>
-        <button class="action action-secondary" size="mini" :disabled="saving" @tap="choosePhoto(row, 'cover')">上传封面</button>
+        <button class="action action-secondary" size="mini" :disabled="saving" @tap="choosePhoto(row, 'cover')">选择封面</button>
         <button class="action action-secondary" size="mini" :disabled="saving || row.images?.length >= 5" @tap="choosePhoto(row, 'gallery')">添加轮播图</button>
         <button class="action action-secondary" size="mini" :disabled="saving" @tap="confirmAction(row, 'status')">{{ row.status === 'active' ? '停用' : '启用' }}</button>
         <button class="action action-secondary" size="mini" :disabled="saving" @tap="confirmAction(row, 'delete')">删除</button>
@@ -56,13 +56,16 @@
   </view>
 </template>
 <script setup>
+import { appendRichMedia, saveMediaSource, uploadDraftMedia } from '../../utils/media-source.js'
+import MediaSourcePicker from '../../components/MediaSourcePicker.vue'
 import { ref } from 'vue'
 import VehicleSpecificationFields from '../../components/VehicleSpecificationFields.vue'
 import { specificationPayload } from '../../utils/vehicle-specification.mjs'
 import BrandDescriptionEditor from '../../components/BrandDescriptionEditor.vue'
 import { onShow } from '@dcloudio/uni-app'
-import { getSessionAccountId, importBrandModels, request, requireSession, uploadPhoto } from '../../utils/api.js'
+import { getSessionAccountId, importBrandModels, request, requireSession } from '../../utils/api.js'
 import { VEHICLE_TYPE_OPTIONS, getVehicleTypeLabel } from '../../utils/vehicle-types.mjs'
+const mediaPicker = ref(null)
 const types = [{ label: '全部', value: '' }, ...VEHICLE_TYPE_OPTIONS]
 const selected = ref(0)
 const keyword = ref('')
@@ -111,9 +114,9 @@ async function choosePhoto(row, purpose) {
   const actor = getSessionAccountId()
   saving.value = true
   try {
-    const photo = await new Promise((resolve, reject) => uni.chooseImage({ count: 1, sizeType: ['compressed'], success: resolve, fail: reject }))
-    if (!photo.tempFilePaths?.length || !actor || getSessionAccountId() !== actor) return
-    await uploadPhoto('/ops/v1/brand-models/' + encodeURIComponent(row.id) + '/assets/upload?purpose=' + purpose, photo.tempFilePaths[0])
+    const source = await mediaPicker.value.choose('image', row.model)
+    if (!source || !actor || getSessionAccountId() !== actor) return
+    await saveMediaSource('/ops/v1/brand-models/' + encodeURIComponent(row.id) + '/assets/upload?purpose=' + purpose, source)
     await load(1)
   } catch (cause) {
     if (!String(cause.errMsg || '').includes('cancel')) uni.showModal({ title: '图片上传失败', content: cause.message || '请检查相册权限后重试', showCancel: false })
@@ -122,35 +125,43 @@ async function choosePhoto(row, purpose) {
 function edit(row) {
   formError.value = ''
   draft.value = { id: row?.id, brand: row?.brand || '', model: row?.model || '', price: row ? (row.rentalBasePriceCents / 100).toFixed(2) : '',
-    description: row?.richContent?.schema === 'daodaorv.rich-content' ? row.richContent : { schema: 'daodaorv.rich-content', version: 1, nodes: [], assets: [] }, descriptionChanged: false, editingDescription: false, sessions: {}, usedSessions: [],
+    description: row?.richContent?.schema === 'daodaorv.rich-content' ? JSON.parse(JSON.stringify(row.richContent)) : { schema: 'daodaorv.rich-content', version: 1, nodes: [], assets: [] }, descriptionChanged: false, editingDescription: false, sessions: {}, usedSessions: [],
     typeIndex: VEHICLE_TYPE_OPTIONS.findIndex(type => type.value === row?.vehicleType), seats: String(row?.seats ?? 0), beds: String(row?.beds ?? 0),
     fuelType: row?.fuelType || '', transmission: row?.transmission || '', dimensions: { ...row?.dimensions }, parameters: { ...row?.parameters }, images: [...(row?.images || [])], imagesChanged: false,
     equipment: (row?.parameters?.equipment || []).join('\n'), layouts: (row?.parameters?.layouts || []).join('\n'), berths: (row?.parameters?.berths || []).map(berth => ({ ...berth })) }
   uni.pageScrollTo({ scrollTop: 0 })
 }
+async function addDraftImage() {
+  const item = draft.value, actor = getSessionAccountId()
+  if (!item || !actor || saving.value || item.images.length >= 5 || !canManage.value) return
+  saving.value = true; formError.value = ''
+  const current = () => item === draft.value && actor === getSessionAccountId()
+  try {
+    const source = await mediaPicker.value.choose('image', item.model)
+    if (!source || !current()) return
+    const asset = source.asset || await uploadDraftMedia(item.sessions, 'vehicle-models', 'gallery', source.file, current)
+    if (!asset || !current() || item.images.includes(asset.url)) return
+    item.images.push(asset.url); item.imagesChanged = true
+    if (source.file && !item.usedSessions.includes(item.sessions.gallery)) item.usedSessions.push(item.sessions.gallery)
+  } catch (cause) { if (current()) formError.value = cause.message || '添加车型图片失败' }
+  finally { saving.value = false }
+}
 function updateDescription(document) { draft.value.description = document; draft.value.descriptionChanged = true }
-async function appendMedia(kind) {
+async function appendMedia(kind, position) {
   const item = draft.value
   const actor = getSessionAccountId()
   if (!actor || !item || saving.value || !canManage.value) return
   saving.value = true
   try {
-    const file = await new Promise((resolve, reject) => {
-      if (kind === 'video') uni.chooseVideo({ success: result => resolve(result.tempFilePath), fail: reject })
-      else uni.chooseImage({ count: 1, success: result => resolve(result.tempFilePaths[0]), fail: reject })
-    })
-    if (!file || draft.value !== item || actor !== getSessionAccountId()) return
+    const source = await mediaPicker.value.choose(kind, item.model)
+    if (!source || draft.value !== item || actor !== getSessionAccountId()) return
+    const current = () => draft.value === item && actor === getSessionAccountId()
     const purpose = kind === 'video' ? 'video' : 'detail'
-    if (!item.sessions[purpose]) {
-      const result = await request('/v1/media-upload-sessions', { method: 'POST', data: { domain: 'vehicle-models', purpose, visibility: 'public' } })
-      item.sessions[purpose] = result.sessionId
-    }
-    const sessionId = item.sessions[purpose]
-    const asset = await uploadPhoto('/v1/media-upload-sessions/' + encodeURIComponent(sessionId) + '/assets', file)
-    if (draft.value !== item || actor !== getSessionAccountId()) return
-    const doc = item.description
-    updateDescription({ ...doc, nodes: [...doc.nodes, { type: kind, assetId: asset.id }], assets: [...doc.assets, { assetId: asset.id, url: asset.url, version: '', hash: '' }] })
-    if (!item.usedSessions.includes(sessionId)) item.usedSessions.push(sessionId)
+    const asset = source.asset || await uploadDraftMedia(item.sessions, 'vehicle-models', purpose, source.file, current)
+    if (!asset || !current()) return
+    appendRichMedia(item.description, kind, asset, position)
+    updateDescription(item.description)
+    if (source.file && !item.usedSessions.includes(item.sessions[purpose])) item.usedSessions.push(item.sessions[purpose])
   } catch (cause) {
     if (!String(cause.errMsg || '').includes('cancel')) formError.value = cause.message || '详情素材上传失败'
   } finally { saving.value = false }

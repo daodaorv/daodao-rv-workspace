@@ -200,6 +200,7 @@
                   <option value="gallery">相册</option>
                   <option value="location">位置辅助图</option>
                 </select>
+                <LibraryMediaPicker :accept="['image/jpeg','image/png','image/webp']" :folder-name="selectedStoreDetail.name" folder-domain="stores" :owner-id="selectedStoreDetail.id" :disabled="storeImageUploading || Boolean(activeStoreId)" @select="assets => selectStoreImage(assets[0].id)" />
                 <label for="store-image-file">从本地上传图片</label>
                 <input id="store-image-file" type="file" accept="image/jpeg,image/png,image/webp" :disabled="storeImageUploading || Boolean(activeStoreId)" @change="uploadStoreImage" />
               </div>
@@ -400,6 +401,7 @@
 </template>
 
 <script setup lang="ts">
+import LibraryMediaPicker from '@/shared/components/LibraryMediaPicker.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 const router = useRouter()
@@ -1133,6 +1135,19 @@ async function loadDetail(store: AdminStoreRecord) {
   } finally {
     activeStoreId.value = ''
   }
+}
+
+async function selectStoreImage(assetId: string) {
+  const store = selectedStoreDetail.value
+  if (!store || storeImageUploading.value) return
+  storeImageUploading.value = true
+  storeImageError.value = ''
+  try {
+    const result = await uploadAdminStoreImage(store.id, { assetId }, storeImagePurpose.value)
+    if (selectedStoreDetail.value?.id === store.id) selectedStoreDetail.value = normalizeAdminStorePayload(result.store)
+    await loadStores(pagination.value.current)
+  } catch (reason) { storeImageError.value = reason instanceof Error ? reason.message : '门店图片保存失败' }
+  finally { storeImageUploading.value = false }
 }
 
 async function uploadStoreImage(event: Event) {

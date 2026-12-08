@@ -30,7 +30,19 @@ function fixture() {
   })
   mocks.createOssAssetMover.mockResolvedValue({ move })
   const tx = {
-    $queryRaw: vi.fn(async () => []),
+    $queryRaw: vi.fn(async (sql: TemplateStringsArray, ...values: unknown[]) => {
+      if (sql.join('').includes('SELECT id, url, mimeType, objectKey')) {
+        const ids = (values[0] as { values: string[] }).values
+        return state.assets.filter(asset => ids.includes(asset.id))
+      }
+      return []
+    }),
+    mediaDeletionObject: { findFirst: vi.fn(async () => null) },
+    systemConfig: { findUnique: vi.fn(async () => null) },
+    mediaAssetFolder: {
+      findUnique: vi.fn(async () => null),
+      upsert: vi.fn(async ({ create }) => create)
+    },
     mediaUploadSession: {
       findMany: vi.fn(async ({ where }: any) => state.sessions.filter(session => where.id.in.includes(session.id)).map(session => ({ ...session, assets: state.assets.filter(asset => asset.uploadSessionId === session.id) }))),
       findUnique: vi.fn(async ({ where }: any) => { const session = state.sessions.find(session => session.id === where.id); return session ? { ...session, assets: state.assets.filter(asset => asset.uploadSessionId === session.id) } : null }),
@@ -38,7 +50,7 @@ function fixture() {
     },
     fileAsset: {
       update: vi.fn(async ({ where, data }: any) => { const asset = state.assets.find(asset => asset.id === where.id)!; Object.assign(asset, data); return asset }),
-      findMany: vi.fn(async ({ where }: any) => state.assets.filter(asset => where.id.in.includes(asset.id)))
+      findMany: vi.fn(async ({ where }: any) => state.assets.filter(asset => where.url ? where.url.in.includes(asset.url) : where.id.in.includes(asset.id)).map(asset => ({ ...asset })))
     },
     fileAssetReference: { findMany: vi.fn(async () => state.references), deleteMany: vi.fn(async () => ({ count: 0 })), createMany: vi.fn(async ({ data }: any) => { state.references.push(...data); return { count: data.length } }) }
   }
@@ -65,6 +77,29 @@ function fixture() {
 beforeEach(() => mocks.createOssAssetMover.mockReset())
 
 describe('车辆详情保存与媒体晋升', () => {
+  it('archives article drafts under the title supplied at save, with shared image and video directory', async () => {
+    const f = fixture()
+    for (const session of f.state().sessions) session.domain = 'help'
+    const saved = await media.saveVehicleRichContentMedia({ ...f.input, ownerType: 'help_article', ownerId: 'article-1', archiveTitle: '取车指南', sessionIds: undefined })
+    expect(saved.richContent.assets.map((asset: { url: string }) => asset.url)).toEqual([
+      'https://media.test/public/help/article-1/取车指南/image.png',
+      'https://media.test/public/help/article-1/取车指南/video.mp4'
+    ])
+    expect(f.state().assets.map(asset => asset.objectKey)).toEqual([...f.objects])
+    expect(f.tx.mediaAssetFolder.upsert).toHaveBeenCalledWith(expect.objectContaining({ create: expect.objectContaining({ name: '取车指南' }) }))
+  })
+
+  it('promotes new gallery images at save and preserves the order and URL of reused photos', async () => {
+    const f = fixture()
+    Object.assign(f.state().sessions[0], { domain: 'vehicle-models', purpose: 'gallery' })
+    const reused = 'https://media.test/public/media-library/existing/cover/photo.jpg'
+    const images = await media.saveVehicleRichContentMedia({ ...f.input, ownerType: 'vehicle_model', ownerId: 'model-1', archiveTitle: '家庭版',
+      galleryUrls: [reused, f.state().assets[0].url], sessionIds: undefined, richContent: emptyRichContent(), save: async (_tx, _content, gallery) => gallery })
+    expect(images).toEqual([reused, 'https://media.test/public/vehicle-models/model-1/家庭版/image.png'])
+    expect(f.move).toHaveBeenCalledTimes(1)
+    expect(f.state().references).toContainEqual(expect.objectContaining({ field: 'images', purpose: 'gallery' }))
+  })
+
   it('binds uploaded fee images and videos to the new fee and returns permanent URLs', async () => {
     const f = fixture()
     for (const session of f.state().sessions) session.domain = 'value-fees'

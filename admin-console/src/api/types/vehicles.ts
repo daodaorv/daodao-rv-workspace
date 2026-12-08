@@ -5,6 +5,7 @@ export type VehicleCooperationTerms = { startsAt: string; endsAt: string } & (
 )
 
 export interface AdminVehicleRecord {
+  brandModelProfileId?: string | null
   cooperationTerms?: VehicleCooperationTerms | null
   businessForms?: string[]
   id: string

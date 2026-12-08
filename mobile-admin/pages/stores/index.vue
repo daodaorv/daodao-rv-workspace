@@ -1,5 +1,6 @@
 <template>
   <view class="screen direction-b-screen">
+    <MediaSourcePicker ref="mediaPicker" />
     <CityMaintenance v-if="canManageCities" v-model:creating="creatingStore" @changed="filterCity(null)" @filter-city="filterCity" />
     <form class="card" @submit="load(1)">
       <input v-model.trim="keyword" placeholder="搜索城市、门店、地址或电话" />
@@ -77,7 +78,7 @@
           <view>操作人：{{ log.operatorId || '未记录' }}</view>
           <view>原因：{{ defaultReasons[log.reason] || log.reason || '未填写' }}</view>
         </view>
-        <button class="action" size="mini" :disabled="loading" @tap="addImage(row)">上传门店图片</button>
+        <button class="action" size="mini" :disabled="loading" @tap="addImage(row)">添加门店图片</button>
         <view v-for="(url, index) in row.images" :key="url">
           <image mode="widthFix" :src="url" />
           <button class="action" v-if="index > 0" size="mini" :disabled="loading" @tap="updateImages(row, url, true)">设为封面</button>
@@ -89,10 +90,13 @@
   </view>
 </template>
 <script setup>
+import { saveMediaSource } from '../../utils/media-source.js'
+import MediaSourcePicker from '../../components/MediaSourcePicker.vue'
 import { ref } from 'vue'
 import CityMaintenance from './city-maintenance.vue'
 import { onShow } from '@dcloudio/uni-app'
-import { getSessionAccountId, request, requireSession, uploadPhoto } from '../../utils/api.js'
+import { getSessionAccountId, request, requireSession } from '../../utils/api.js'
+const mediaPicker = ref(null)
 const statuses = [{ code: '', label: '全部' }, { code: 'active', label: '启用' }, { code: 'disabled', label: '停用' }]
 const auditActions = { create: '创建门店', update_configuration: '修改运营配置', update_profile: '修改门店资料', update_status: '调整门店状态' }
 const defaultReasons = { 'store created': '创建门店', 'configuration updated': '更新运营配置', 'profile updated': '更新门店资料' }
@@ -253,10 +257,10 @@ async function addImage(row) {
   loading.value = true; error.value = ''
   try {
     const { tapIndex } = await new Promise((resolve, reject) => uni.showActionSheet({ itemList: ['门店封面', '门店相册', '位置指引'], success: resolve, fail: reject }))
-    const result = await new Promise((resolve, reject) => uni.chooseImage({ count: 1, success: resolve, fail: reject }))
-    if (actor !== getSessionAccountId() || !result.tempFilePaths[0]) return
+    const source = await mediaPicker.value.choose('image', row.name)
+    if (!source || actor !== getSessionAccountId()) return
     const purpose = ['cover', 'gallery', 'location'][tapIndex]
-    await uploadPhoto('/ops/v1/stores/' + encodeURIComponent(row.id) + '/images/upload?purpose=' + purpose, result.tempFilePaths[0], '门店图片上传失败')
+    await saveMediaSource('/ops/v1/stores/' + encodeURIComponent(row.id) + '/images/upload?purpose=' + purpose, source, '门店图片上传失败')
     if (actor === getSessionAccountId()) await load(1)
   } catch (cause) {
     if (actor === getSessionAccountId() && !cause.errMsg?.includes('cancel')) error.value = cause.message || '门店图片上传失败'

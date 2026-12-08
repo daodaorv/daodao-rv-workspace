@@ -1,0 +1,21 @@
+CREATE TABLE `MediaDeletionObject` (
+    `id` VARCHAR(191) NOT NULL,
+    `filename` LONGTEXT NOT NULL,
+    `mimeType` LONGTEXT NOT NULL,
+    `folderId` VARCHAR(191) NULL,
+    `storageProvider` VARCHAR(191) NOT NULL,
+    `objectKey` LONGTEXT NULL,
+    `path` LONGTEXT NOT NULL,
+    `url` LONGTEXT NOT NULL,
+    `deleteFolder` BOOLEAN NOT NULL DEFAULT false,
+    `bucket` VARCHAR(191) NULL,
+    `endpoint` VARCHAR(191) NULL,
+    `objectVersion` TEXT NULL,
+    `status` VARCHAR(191) NOT NULL DEFAULT 'pending',
+    `error` LONGTEXT NULL,
+    `createdAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    `updatedAt` DATETIME(3) NOT NULL,
+    INDEX `MediaDeletionObject_folderId_status_idx`(`folderId`, `status`),
+    INDEX `MediaDeletionObject_status_updatedAt_idx`(`status`, `updatedAt`),
+    PRIMARY KEY (`id`)
+) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;

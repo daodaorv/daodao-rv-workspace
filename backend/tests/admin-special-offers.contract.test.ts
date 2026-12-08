@@ -1,6 +1,8 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
+import { resolveOssConfig } from '../src/services/oss-config-service.js'
+import { publicLibraryPrefixes } from '../src/lib/media-library-selection.js'
 
 vi.mock('../src/services/oss-config-service.js', async importOriginal => ({
   ...await importOriginal<typeof import('../src/services/oss-config-service.js')>(),
@@ -139,6 +141,33 @@ afterAll(async () => {
 })
 
 describe('admin special offers contract', () => {
+  it('替换封面只解除旧封面引用，可单独移除同图的相册引用', async () => {
+    const prefix = publicLibraryPrefixes((await resolveOssConfig(prisma)).pathPrefix)[0]
+    const assetIds = ['offer-library-cover-a', 'offer-library-cover-b']
+    const headers = { authorization: 'Bearer ' + adminToken }
+    const base = '/api/admin/v1/special-offers/' + TEST_OFFER_ID + '/assets'
+    const select = async (assetId: string, purpose: string) => {
+      const response = await app.inject({ method: 'POST', url: base + '/upload?purpose=' + purpose, headers, payload: { assetId } })
+      expect(response.statusCode, response.body).toBe(200)
+    }
+    await prisma.fileAsset.createMany({ data: assetIds.map(id => ({ id, kind: 'image', filename: id + '.jpg', objectKey: prefix + id + '.jpg', url: '/fixture/' + id, path: id, mimeType: 'image/jpeg', size: 12 })) })
+    try {
+      await select(assetIds[0], 'cover')
+      await select(assetIds[0], 'gallery')
+      await select(assetIds[0], 'gallery')
+      await select(assetIds[1], 'cover')
+      const listed = await app.inject({ url: base, headers })
+      expect(listed.json().data).toHaveLength(2)
+      expect(listed.json().data).toEqual(expect.arrayContaining([expect.objectContaining({ assetId: assetIds[0], purpose: 'gallery' }), expect.objectContaining({ assetId: assetIds[1], purpose: 'cover' })]))
+      const unlink = await app.inject({ method: 'DELETE', url: base + '/' + assetIds[0] + '?purpose=gallery', headers })
+      expect(unlink.statusCode).toBe(200)
+      expect(await prisma.fileAssetReference.count({ where: { assetId: assetIds[0], ownerId: TEST_OFFER_ID } })).toBe(0)
+      expect(await prisma.fileAsset.count({ where: { id: { in: assetIds } } })).toBe(2)
+    } finally {
+      await prisma.fileAssetReference.deleteMany({ where: { assetId: { in: assetIds } } })
+      await prisma.fileAsset.deleteMany({ where: { id: { in: assetIds } } })
+    }
+  })
   it('微信平台员工可维护套餐，撤权后原会话不能读写', async () => {
     const roles = [{ id: 1, code: 'pc_admin', name: '平台管理员', type: 'admin' }]
     const employee = await prisma.account.create({ data: { phone: '13900176542', passwordHash: 'disabled', nickname: '特惠配置测试', userType: 'mobile_admin', roles } })

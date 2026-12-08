@@ -1,5 +1,6 @@
 <template>
   <view class="screen direction-b-screen">
+    <MediaSourcePicker ref="mediaPicker" />
     <view v-if="vehicle" class="card">
       <view class="title">{{ vehicle.name }}</view>
       <button class="action action-secondary" size="mini" @tap="openOperations">维保与运营记录</button>
@@ -29,6 +30,8 @@
   </view>
 </template>
 <script setup>
+import { saveMediaSource } from '../../utils/media-source.js'
+import MediaSourcePicker from '../../components/MediaSourcePicker.vue'
 import { computed, ref } from 'vue'
 import VehicleManualLocks from '../../components/VehicleManualLocks.vue'
 import VehicleTransfers from '../../components/VehicleTransfers.vue'
@@ -39,8 +42,9 @@ import VehicleGalleryEditor from '../../components/VehicleGalleryEditor.vue'
 import VehicleRegistrationEditor from '../../components/VehicleRegistrationEditor.vue'
 import VehicleBasicEditor from '../../components/VehicleBasicEditor.vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
-import { getSessionAccountId, request, requireSession, uploadPhoto } from '../../utils/api.js'
+import { getSessionAccountId, request, requireSession } from '../../utils/api.js'
 import { vehicleFacts, vehicleStatuses } from '../../utils/vehicle-profile.mjs'
+const mediaPicker = ref(null)
 const vehicleId = ref('')
 const vehicle = ref(null)
 const error = ref('')
@@ -74,9 +78,9 @@ async function uploadVehicleImage(purpose) {
   const actor = getSessionAccountId(), id = vehicle.value.id
   saving.value = true
   try {
-    const file = await new Promise((resolve, reject) => uni.chooseImage({ count: 1, success: result => resolve(result.tempFilePaths[0]), fail: reject }))
-    if (!file || actor !== getSessionAccountId() || vehicleId.value !== id) return
-    await uploadPhoto('/ops/v1/vehicles/' + encodeURIComponent(id) + '/assets/upload?purpose=' + purpose, file)
+    const source = await mediaPicker.value.choose('image', vehicle.value.model)
+    if (!source || actor !== getSessionAccountId() || vehicleId.value !== id) return
+    await saveMediaSource('/ops/v1/vehicles/' + encodeURIComponent(id) + '/assets/upload?purpose=' + purpose, source)
     await load()
   } catch (cause) {
     if (!String(cause.errMsg || '').includes('cancel')) error.value = cause.message || '车辆图片上传失败'

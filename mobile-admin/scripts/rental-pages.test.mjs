@@ -1026,3 +1026,73 @@ test('旧损伤没有坐标时隐藏标点，现场点选后补录同一条记�
   assert.equal(content.damages.length,1); assert.equal(content.damages[0].x,0.25); assert.equal(content.damages[0].y,0.5)
   assert.equal(content.damages[0].type,null); assert.equal(content.damages[0].overviewAssetId,'photo'); assert.equal(run('pins.value.length'),1)
 })
+
+test('运营编辑选择本地视频时保留手机来源，取消不读取素材目录', async () => {
+  const filename = new URL('../components/MediaSourcePicker.vue', import.meta.url)
+  const script = parse(readFileSync(filename, 'utf8')).descriptor.scriptSetup.content.replace(/^import .*$/gm, '')
+  let chooseSource = 0, expose
+  const api = { showActionSheet(options) { assert.deepEqual([...options.itemList], ['从手机上传', '从素材库选择']); if (chooseSource === null) options.fail({ errMsg: 'cancel' }); else options.success({ tapIndex: chooseSource }) }, chooseVideo(options) { options.success({ tempFilePath: 'local.mp4' }) } }
+  runInContext(script, createContext({ ref: value => ({value}), defineExpose(value) { expose = value }, onUnmounted() {}, getSessionAccountId: () => 'staff', uni: api, request: () => { throw Error('不应读取素材库') } }))
+  assert.equal((await expose.choose('video')).file, 'local.mp4')
+  chooseSource = null
+  assert.equal(await expose.choose('image'), null)
+})
+
+test('运营选库默认打开业务目录，可跨目录选取并返回原资产', async () => {
+  const filename = new URL('../components/MediaSourcePicker.vue', import.meta.url)
+  const script = parse(readFileSync(filename, 'utf8')).descriptor.scriptSetup.content.replace(/^import .*$/gm, '')
+  const image = { id: 'library-image', mimeType: 'image/png', filename: '门店封面', url: 'https://media.example/image' }
+  const requests = []
+  const ctx = createContext({ ref: value => ({value}), defineExpose() {}, onUnmounted() {}, getSessionAccountId: () => 'staff', uni: { showActionSheet(o) { o.success({ tapIndex: 1 }) } }, request: async (path, options) => {
+    if (path.endsWith('/folders')) return [{ id: 'model', name: '家庭版' }]
+    requests.push(options.data)
+    return { items: [image], pagination: { pages: 1 } }
+  } })
+  runInContext(script, ctx)
+  const picked = runInContext("choose('image','家庭版')", ctx)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(requests[0].folderId, 'model')
+  assert.equal(requests[0].mediaType, 'image')
+  runInContext('changeFolder({detail:{value:0}})', ctx)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(requests[1].folderId, undefined)
+  runInContext('select(assets.value[0])', ctx)
+  assert.equal((await picked).asset.id, image.id)
+})
+
+test('帮助文章从素材库复用两次时保留两个段落，只保存一个资产，取消编辑后忽略迟到的选择', async () => {
+  const source = readFileSync(new URL('../utils/media-source.js', import.meta.url), 'utf8').replace(/^import .*$/gm, '').replace(/^export /gm, '')
+  let resolveChoice
+  const library = { id: 'photo', url: 'https://media.example/photo' }
+  const ctx = createContext({ ref: value => ({value}), computed: get => ({ get value() { return get() } }), onShow() {}, getSessionAccountId: () => 'staff', choose: () => new Promise(resolve => { resolveChoice = resolve }), uploadPhoto() { throw Error('素材库选择不应重新上传') } })
+  const run = expression => runInContext(expression, ctx)
+  run(source + '\n' + pageScript('content/help'))
+  run("owner = 'staff'; mediaPicker.value = { choose }; categories.value = [{id:'category',name:'使用指南'}]; edit()")
+  for (let i = 0; i < 2; i++) {
+    const operation = run("upload('image')")
+    resolveChoice({ asset: library }); await operation
+  }
+  assert.equal(run('draft.value.richContent.assets.length'), 1)
+  assert.equal(run('draft.value.richContent.nodes.length'), 2)
+  assert.equal(run('draft.value.richContent.assets[0].url'), library.url)
+  run("draft.value.richContent.nodes.push({type:'text',text:'尾段'})")
+  const inserted = run("upload('image', 1)")
+  resolveChoice({ asset: {...library, id:'second'} }); await inserted
+  assert.equal(run('draft.value.richContent.nodes[1].assetId'), 'second')
+  assert.equal(run('draft.value.richContent.nodes[3].text'), '尾段')
+  const operation = run("upload('image')")
+  run('cancel()'); resolveChoice({ asset: library }); await operation
+  assert.equal(run('draft.value'), null)
+})
+
+test('业务页选库提交原资产编号，本地文件仍走原业务上传，二者都使用相同用途', async () => {
+  const script = readFileSync(new URL('../utils/media-source.js', import.meta.url), 'utf8').replace(/^import .*$/gm, '').replace(/^export /gm, '')
+  const calls = []
+  const ctx = createContext({ request: async (url, opts) => { calls.push({url, id: opts.data.assetId, method: opts.method}); return {url:'existing'} }, uploadPhoto: async (url, file) => { calls.push({url, file}); return {url:'uploaded'} } })
+  runInContext(script, ctx)
+  const path = '/ops/v1/brand-models/model/assets/upload?purpose=gallery'
+  ctx.path = path
+  assert.equal((await runInContext("saveMediaSource(path, {asset:{id:'saved'}})", ctx)).url, 'existing')
+  assert.equal((await runInContext("saveMediaSource(path, {file:'phone.jpg'})", ctx)).url, 'uploaded')
+  assert.deepEqual(calls, [{url:path,id:'saved',method:'POST'},{url:path,file:'phone.jpg'}])
+})

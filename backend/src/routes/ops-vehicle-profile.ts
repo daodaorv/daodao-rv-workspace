@@ -1,3 +1,5 @@
+import { resolveOssConfig } from '../services/oss-config-service.js'
+import { publicLibraryPrefixes } from '../lib/media-library-selection.js'
 import { isDeepStrictEqual } from 'node:util'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import type { Prisma } from '@prisma/client'
@@ -67,12 +69,15 @@ export function registerOpsVehicleProfileRoutes(app: FastifyInstance) {
       if (!current) throw createHttpError(404, '未找到可办理的车辆')
       if (!isDeepStrictEqual(current, previous)) throw createHttpError(409, '车辆图片已更新，请重新核对后保存')
       const allowed = new Set([previous.image, ...previous.images])
-      if (new Set(changes.images).size !== changes.images.length || [...changes.images, changes.image].some(url => url && !allowed.has(url))) throw createHttpError(400, '请选择该车辆已有的图片')
+      const additions = [...new Set([changes.image, ...changes.images].filter(url => url && !allowed.has(url)))]
+      const publicAssets = additions.length ? await tx.fileAsset.findMany({ where: { url: { in: additions }, mimeType: { startsWith: 'image/' }, OR: publicLibraryPrefixes((await resolveOssConfig(tx)).pathPrefix).map(prefix => ({ objectKey: { startsWith: prefix } })) }, select: { id: true, url: true } }) : []
+      for (const asset of publicAssets) allowed.add(asset.url)
+      if (new Set(changes.images).size !== changes.images.length || [...changes.images, changes.image].some(url => url && !allowed.has(url))) throw createHttpError(400, '请选择车辆已有图片或公开素材库图片')
       const refs = await tx.fileAssetReference.findMany({ where: { ownerType: 'vehicle', ownerId: id, field: 'images', purpose: { in: ['cover', 'gallery'] } }, select: { id: true, assetId: true, asset: { select: { url: true } } } })
-      if (refs.length) {
+      if (refs.length || publicAssets.length) {
         await tx.fileAssetReference.deleteMany({ where: { id: { in: refs.map(ref => ref.id) } } })
         const data = []
-        for (const [assetId, url] of new Map(refs.map(ref => [ref.assetId, ref.asset.url]))) {
+        for (const [assetId, url] of new Map([...refs.map(ref => [ref.assetId, ref.asset.url] as const), ...publicAssets.map(asset => [asset.id, asset.url] as const)])) {
           const ref = { ownerType: 'vehicle', ownerId: id, field: 'images', assetId, visibility: 'public' }
           if (changes.image && changes.image === url) data.push({ ...ref, purpose: 'cover', sort: 0 })
           const sort = changes.images.indexOf(url)
@@ -111,8 +116,10 @@ export function registerOpsVehicleProfileRoutes(app: FastifyInstance) {
   app.patch('/v1/vehicles/:id/description', { preHandler: app.authenticate }, async request => {
     const { id, where } = await target(request)
     const body = z.object({ previous: richContentSchema, richContent: richContentSchema, mediaUploadSessionIds: z.array(z.string().min(1)).max(4).optional() }).strict().parse(request.body)
-    if (!await app.prisma.vehicle.findFirst({ where, select: { id: true } })) throw createHttpError(404, '未找到可办理的车辆')
+    const vehicle = await app.prisma.vehicle.findFirst({ where, select: { model: true, brandModelProfileId: true } })
+    if (!vehicle) throw createHttpError(404, '未找到可办理的车辆')
     return saveVehicleRichContentMedia({ app, actorId: request.user.sub, ownerType: 'vehicle', ownerId: id,
+      archiveTitle: vehicle.model, archiveModelId: vehicle.brandModelProfileId,
       richContent: body.richContent, sessionIds: body.mediaUploadSessionIds, save: async (tx, content) => {
         await tx.$queryRaw`SELECT id FROM Vehicle WHERE id = ${id} FOR UPDATE`
         const current = await tx.vehicle.findFirst({ where, select: { richContent: true } })

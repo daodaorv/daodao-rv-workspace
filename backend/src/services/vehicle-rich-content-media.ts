@@ -1,10 +1,14 @@
+import { resolveGalleryAssets } from './gallery-media-references.js'
+import { publicLibraryPrefixes } from '../lib/media-library-selection.js'
+import { resolveOssConfig } from './oss-config-service.js'
+import { businessMediaFolder } from './business-media-folder.js'
 import type { FastifyInstance } from 'fastify'
 import type { Prisma } from '@prisma/client'
 import type { RichContentDocument } from '../lib/rich-content.js'
 import { createBusinessHttpError } from '../lib/http-error.js'
 import { promoteDraftAssets, createOssAssetMover, createOssMoveJournal } from './media-asset-service.js'
 
-type VehicleRichContentOwner = 'vehicle' | 'vehicle_model' | 'value_fee'
+type VehicleRichContentOwner = 'vehicle' | 'vehicle_model' | 'value_fee' | 'help_article'
 
 type DraftAsset = {
   id: string
@@ -19,6 +23,7 @@ type DraftAsset = {
 }
 
 const ownerDomains: Record<VehicleRichContentOwner, string> = {
+  help_article: 'help',
   value_fee: 'value-fees',
   vehicle: 'vehicles',
   vehicle_model: 'vehicle-models'
@@ -58,14 +63,24 @@ export function replaceRichContentMediaUrls(document: RichContentDocument, repla
 export async function saveVehicleRichContentMedia<T>(input: {
   app: Pick<FastifyInstance, 'prisma'>
   actorId: string
+  galleryUrls?: readonly string[]
+  coverUrl?: string | null
+  archiveModelId?: string | null
+  archiveTitle?: string
   ownerType: VehicleRichContentOwner
   ownerId: string
   sessionIds?: readonly string[]
   richContent: RichContentDocument
-  save: (tx: Prisma.TransactionClient, content: RichContentDocument) => Promise<T>
+  save: (tx: Prisma.TransactionClient, content: RichContentDocument, gallery: string[], cover: string | null | undefined) => Promise<T>
 }): Promise<T> {
   const field = input.ownerType === 'value_fee' ? 'descriptionContent' : 'richContent'
-  const ids = [...new Set((input.sessionIds ?? []).map(id => id.trim()).filter(Boolean))].sort()
+  const articleDrafts = input.ownerType === 'help_article' && input.richContent.assets.length
+    ? await input.app.prisma.fileAsset.findMany({ where: { id: { in: input.richContent.assets.map(asset => asset.assetId) }, uploadSession: { status: 'draft' } }, select: { uploadSessionId: true } })
+    : []
+  const draftUrls = [...(input.galleryUrls ?? []), ...(input.coverUrl ? [input.coverUrl] : [])].filter(hasDraftMediaUrl)
+  const draftGallery = draftUrls.length ? await input.app.prisma.fileAsset.findMany({ where: { url: { in: draftUrls } }, select: { id: true, url: true, uploadSessionId: true } }) : []
+  if (draftUrls.some(url => !draftGallery.some(asset => asset.url === url && asset.uploadSessionId))) throw createBusinessHttpError(400, '相册草稿图片不存在，请重新上传')
+  const ids = [...new Set([...draftGallery.flatMap(asset => asset.uploadSessionId ? [asset.uploadSessionId] : []), ...(input.sessionIds ?? []), ...articleDrafts.flatMap(asset => asset.uploadSessionId ? [asset.uploadSessionId] : [])].map(id => id.trim()).filter(Boolean))].sort()
   if (ids.length > 4) throw createBusinessHttpError(400, '富文本详情媒体上传会话不能超过 4 个')
   let journal: ReturnType<typeof createOssMoveJournal> | undefined
   const rollback = async (error: unknown): Promise<never> => {
@@ -99,7 +114,7 @@ export async function saveVehicleRichContentMedia<T>(input: {
         const domain = ownerDomains[input.ownerType]
         for (const session of sessions) {
           if (session.createdBy !== input.actorId) throw createBusinessHttpError(403, '富文本详情媒体上传会话不属于当前管理员')
-          if (session.domain !== domain || !['detail', 'video'].includes(session.purpose) || session.visibility !== 'public') {
+          if (session.domain !== domain || !(['detail', 'video'].includes(session.purpose) || ((input.galleryUrls || input.coverUrl) && session.purpose === 'gallery' && ['vehicle', 'vehicle_model'].includes(input.ownerType))) || session.visibility !== 'public') {
             throw createBusinessHttpError(400, '富文本详情媒体上传会话用途或业务域无效')
           }
           if (!session.assets.length) throw createBusinessHttpError(400, '富文本详情媒体上传会话没有可绑定的媒体')
@@ -132,7 +147,14 @@ export async function saveVehicleRichContentMedia<T>(input: {
           })
           const permitted = new Set([...existing.map(ref => ref.assetId), ...sessions.flatMap(session => session.assets.map(asset => asset.id))])
           const types = new Map(assets.map(asset => [asset.id, asset.mimeType]))
-          if (assets.some(asset => !permitted.has(asset.id))) throw createBusinessHttpError(403, '费用说明包含未绑定当前费用的媒体')
+          const reused = assets.filter(asset => !permitted.has(asset.id))
+          if (reused.length) {
+            const prefixes = publicLibraryPrefixes((await resolveOssConfig(tx)).pathPrefix)
+            if (reused.some(asset => !prefixes.some(prefix => asset.objectKey?.startsWith(prefix)) || !/^(image|video)\//.test(asset.mimeType))) {
+              throw createBusinessHttpError(403, '费用说明只能引用公开素材库中的图片和视频')
+            }
+            await tx.fileAssetReference.createMany({ data: reused.map(asset => ({ assetId: asset.id, ownerType: input.ownerType, ownerId: input.ownerId, field, visibility: 'public', purpose: asset.mimeType.startsWith('video/') ? 'video' : 'detail', sort: assetIds.indexOf(asset.id) })), skipDuplicates: true })
+          }
           for (const node of input.richContent.nodes) {
             if ((node.type === 'image' || node.type === 'video') && !types.get(node.assetId)?.startsWith(node.type + '/')) throw createBusinessHttpError(400, '费用说明的媒体类型不匹配')
             if (node.type === 'video' && node.posterAssetId && !types.get(node.posterAssetId)?.startsWith('image/')) throw createBusinessHttpError(400, '视频封面必须为图片')
@@ -141,12 +163,14 @@ export async function saveVehicleRichContentMedia<T>(input: {
         if (sessions.some(session => session.status === 'draft')) journal = createOssMoveJournal(await createOssAssetMover(input.app.prisma))
         for (const session of sessions) {
           await promoteDraftAssets({
+            archiveFolder: input.archiveTitle && session.status === 'draft' ? await businessMediaFolder(tx, input.archiveModelId ? 'vehicle-models' : domain, input.archiveModelId ?? input.ownerId, input.archiveTitle) : undefined,
+            archiveModelId: input.archiveModelId ?? undefined,
             prisma: tx,
             sessionId: session.id,
             actorId: input.actorId,
             ownerType: input.ownerType,
             ownerId: input.ownerId,
-            field,
+            field: session.purpose === 'gallery' ? 'images' : field,
             purpose: session.purpose,
             visibility: 'public',
             assetIds: session.assets.map(asset => asset.id),
@@ -170,10 +194,31 @@ export async function saveVehicleRichContentMedia<T>(input: {
         if (content.assets.some(asset => hasDraftMediaUrl(asset.url)) || content.nodes.some(node => 'html' in node && hasDraftHtmlMedia(node.html))) {
           throw createBusinessHttpError(400, '富文本详情仍有未绑定的草稿媒体，请重新上传后保存')
         }
-        if (input.ownerType === 'value_fee') {
-          await tx.fileAssetReference.deleteMany({ where: { ownerType: input.ownerType, ownerId: input.ownerId, field, ...(assetIds.length ? { assetId: { notIn: assetIds } } : {}) } })
+        const ownerTypes = input.ownerType === 'vehicle_model' ? ['vehicle_model', 'brand_model_profile'] : [input.ownerType]
+        await tx.fileAssetReference.deleteMany({ where: { ownerType: { in: ownerTypes }, ownerId: input.ownerId, field, ...(assetIds.length ? { assetId: { notIn: assetIds } } : {}) } })
+        const archivedGallery = draftGallery.length ? await tx.fileAsset.findMany({ where: { id: { in: draftGallery.map(asset => asset.id) } }, select: { id: true, url: true } }) : []
+        const archivedUrls = new Map(archivedGallery.map(asset => [asset.id, asset.url]))
+        const archiveUrl = (url: string) => {
+          if (!hasDraftMediaUrl(url)) return url
+          const draft = draftGallery.find(asset => asset.url === url)
+          const saved = draft && archivedUrls.get(draft.id)
+          if (!saved || hasDraftMediaUrl(saved)) throw createBusinessHttpError(409, '相册图片尚未归档，请重试')
+          return saved
         }
-        return await input.save(tx, content)
+        const gallery = (input.galleryUrls ?? []).map(archiveUrl)
+        const cover = input.coverUrl ? archiveUrl(input.coverUrl) : input.coverUrl
+        if (input.galleryUrls) {
+          const galleryAssets = await resolveGalleryAssets(tx, gallery)
+          const purposes = input.ownerType === 'vehicle_model' ? ['gallery', 'cover'] : ['gallery']
+          await tx.fileAssetReference.deleteMany({ where: { ownerType: { in: ownerTypes }, ownerId: input.ownerId, field: 'images', purpose: { in: purposes } } })
+          if (galleryAssets.length) await tx.fileAssetReference.createMany({ data: galleryAssets.map(asset => ({ assetId: asset.id, ownerType: input.ownerType, ownerId: input.ownerId, field: 'images', purpose: 'gallery', visibility: 'public', sort: gallery.indexOf(asset.url) })), skipDuplicates: true })
+        }
+        if (input.coverUrl !== undefined) {
+          const assets = await resolveGalleryAssets(tx, cover ? [cover] : [])
+          await tx.fileAssetReference.deleteMany({ where: { ownerType: input.ownerType, ownerId: input.ownerId, purpose: 'cover', field: { in: ['image', 'images'] } } })
+          if (assets.length) await tx.fileAssetReference.create({ data: { assetId: assets[0].id, ownerType: input.ownerType, ownerId: input.ownerId, field: 'image', purpose: 'cover', visibility: 'public' } })
+        }
+        return await input.save(tx, content, gallery, cover)
       } catch (error) { return rollback(error) }
     }, { maxWait: 10000, timeout: 180000 })
   } catch (error) { return rollback(error) }

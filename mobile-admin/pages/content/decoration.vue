@@ -1,5 +1,6 @@
 <template>
   <view class="screen direction-b-screen">
+    <MediaSourcePicker ref="mediaPicker" />
     <view v-if="error" class="error">{{ error }}</view>
     <view class="card page-selection">
       <picker :range="pages" range-key="title" :value="index" :disabled="busy" @change="switchPage">
@@ -31,7 +32,7 @@
         </view>
         <template v-if="fields[block.type]?.includes('image')">
           <image v-if="imageUrl(block.config.image)" :src="imageUrl(block.config.image)" mode="widthFix" />
-          <button class="action action-mini" size="mini" :disabled="busy" @tap="upload(block)">上传图片</button>
+          <button class="action action-mini" size="mini" :disabled="busy" @tap="upload(block)">添加图片</button>
         </template>
         <textarea
           v-if="!fields[block.type]"
@@ -110,9 +111,11 @@
 </template>
 
 <script setup>
+import MediaSourcePicker from '../../components/MediaSourcePicker.vue'
 import { computed, ref, watch } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import { getSessionAccountId, request, requireSession, uploadPhoto } from '../../utils/api.js'
+const mediaPicker = ref(null)
 const base = '/ops/v1/content/pages'
 const labels = { banner:'轮播图', notice:'公告条', visual_hero:'视觉主图', feature_card:'入口卡片', empty_state:'空状态图', poster_template:'海报底图', vehicle_recommendation:'车辆推荐', activity_entry:'活动入口', campsite_recommendation:'营地推荐', article_list:'文章列表', customer_service:'客服入口' }
 const fields = { banner:['image','title','link'], notice:['content','link'], visual_hero:['image','title','subtitle'], feature_card:['image','key','title','subtitle','link'], empty_state:['image','title','buttonText','subtitle','link'], poster_template:['image','title','subtitle'] }
@@ -169,8 +172,10 @@ function blocks(){return page.value.blocks.map(({id,type,title,enabled,config,ra
 })}
 const path=()=>base+'/'+encodeURIComponent(page.value.key)
 async function upload(block){await run(async valid=>{
-  const picked=await new Promise((resolve,reject)=>uni.chooseImage({count:1,success:resolve,fail:reject})); if(!valid()) return
-  const asset=await uploadPhoto('/ops/v1/content/assets/upload?pageKey='+encodeURIComponent(page.value.key)+'&purpose=gallery',picked.tempFilePaths[0],'页面图片上传失败'); if(valid()) Object.assign(block.config,{image:asset.url,imageAssetId:asset.id})
+  const source = await mediaPicker.value.choose('image', page.value.title)
+  if (!source || !valid()) return
+  const asset = source.asset || await uploadPhoto('/ops/v1/content/assets/upload?pageKey='+encodeURIComponent(page.value.key)+'&purpose=gallery',source.file,'页面图片上传失败')
+  if (valid()) Object.assign(block.config, { image: asset.url, imageAssetId: asset.id })
 })}
 function previewLocal(){try{preview.value={title:'当前编辑预览',blocks:blocks().filter(b=>b.enabled),errors:[]}}catch(e){error.value=e.message}}
 async function previewSaved(versionNo){await run(async valid=>{const data=await request(path()+'/preview',{data:versionNo?{versionNo}:{}});if(valid()) preview.value={title:versionNo?'版本 '+versionNo:'已保存草稿',blocks:data.blocks.filter(b=>b.enabled),errors:data.validation.errors}})}

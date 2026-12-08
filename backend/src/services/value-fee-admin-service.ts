@@ -15,10 +15,10 @@ export async function listUnconfiguredRentalFees(db: Db) {
   return items.map(item => ({ ...toValueFeePayload(item), configurationIssues: getRentalFeeConfigurationIssues(item) }))
 }
 
-async function saveFeeDescription<T>(db: PrismaClient, ownerId: string, actorId: string, content: RichContentDocument | undefined, sessionIds: string[] | undefined, save: (tx: Prisma.TransactionClient, fields: { descriptionContent?: RichContentDocument; description?: string }) => Promise<T>) {
+async function saveFeeDescription<T>(db: PrismaClient, ownerId: string, actorId: string, archiveTitle: string, content: RichContentDocument | undefined, sessionIds: string[] | undefined, save: (tx: Prisma.TransactionClient, fields: { descriptionContent?: RichContentDocument; description?: string }) => Promise<T>) {
   if (!content) return db.$transaction(tx => save(tx, {}))
   return saveVehicleRichContentMedia({
-    app: { prisma: db }, actorId, ownerType: 'value_fee', ownerId, sessionIds, richContent: content,
+    app: { prisma: db }, actorId, ownerType: 'value_fee', ownerId, archiveTitle, sessionIds, richContent: content,
     save: (tx, validated) => save(tx, { descriptionContent: validated, description: richContentPlainText(validated).slice(0, 1000) })
   })
 }
@@ -27,7 +27,7 @@ export async function createValueFee(db: PrismaClient, input: { body: unknown; a
   const body = valueFeeCreateSchema.parse(input.body)
   const { descriptionContent, mediaUploadSessionIds, ...data } = body
   const id = randomUUID()
-  return saveFeeDescription(db, id, input.actorId, descriptionContent, mediaUploadSessionIds, async (tx, fields) => {
+  return saveFeeDescription(db, id, input.actorId, data.name, descriptionContent, mediaUploadSessionIds, async (tx, fields) => {
     const base = normalizeValueFeeCode(data.code, data.name, data.businessLine)
     let code = base
     let suffix = 2
@@ -41,7 +41,7 @@ export async function createValueFee(db: PrismaClient, input: { body: unknown; a
 export async function updateValueFee(db: PrismaClient, input: { id: string; body: unknown; actorId: string }): Promise<ReturnType<typeof toValueFeePayload>> {
   const body = valueFeeUpdateSchema.parse(input.body)
   const { version, code, descriptionContent, mediaUploadSessionIds, ...data } = body
-  return saveFeeDescription(db, input.id, input.actorId, descriptionContent, mediaUploadSessionIds, async (tx, fields) => {
+  return saveFeeDescription(db, input.id, input.actorId, data.name, descriptionContent, mediaUploadSessionIds, async (tx, fields) => {
     const current = await tx.valueFee.findUnique({ where: { id: input.id } })
     if (!current) throw createHttpError(404, '增值费用不存在')
     assertValueFeeVersion(current, version)

@@ -266,7 +266,7 @@
               <el-input v-model="alipayConfig.merchantPrivateKey" type="password" show-password placeholder="请输入支付宝商户私钥" />
             </el-form-item>
             <el-form-item label="支付宝公钥" class="form-grid__full">
-              <el-input v-model="alipayConfig.alipayPublicKey" type="password" show-password placeholder="请输入支付宝公钥" />
+              <el-input v-model="alipayConfig.alipayPublicKey" type="password" show-password placeholder="请输入支付宝开放平台为当前应用提供的支付宝公钥" />
             </el-form-item>
             <el-form-item label="回调地址" class="form-grid__full">
               <el-input v-model="alipayConfig.notifyUrl" placeholder="请输入支付宝支付回调地址" />
@@ -282,6 +282,9 @@
             <el-button type="primary" :loading="savingCategory === 'alipay'" @click="saveCategory('alipay', alipayConfig)">
               保存支付宝配置
             </el-button>
+            <el-button :loading="checkingAlipay" :disabled="loading || savingCategory === 'alipay' || alipayDirty" @click="checkAlipay">测试支付宝连接</el-button>
+            <small class="muted">{{ alipayDirty ? '配置已修改，请保存后再测试。' : '使用已保存的配置查询测试单号并验证支付宝响应签名。' }}</small>
+            <el-alert v-if="alipayCheck" :type="alipayCheck.available ? 'success' : 'error'" :title="alipayCheck.message" :closable="false" />
           </div>
         </section>
       </el-tab-pane>
@@ -491,7 +494,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import {
   ElAlert,
@@ -508,7 +511,7 @@ import {
   ElTag,
   ElTabs
 } from 'element-plus'
-import { checkWechatConnection, clearSystemTestData, fetchMapKeyHealth, fetchSystemSettings, saveWechatConnection, seedSystemTestData, updateSystemSetting } from '@/api/system'
+import { checkAlipayConnection, checkWechatConnection, clearSystemTestData, fetchMapKeyHealth, fetchSystemSettings, saveWechatConnection, seedSystemTestData, updateSystemSetting } from '@/api/system'
 import type { MapKeyHealthPayload, SystemAlipaySettings, SystemMapSettings, SystemNotificationSettings, SystemOssSettings, SystemPaymentSettings, SystemTelematicsSettings, SystemSettingsCategory, SystemWechatSettings } from '@/api/types/system'
 import {
   buildSystemSettingsSavePlan,
@@ -561,6 +564,15 @@ const wechatError = ref('')
 const savingWechat = ref(false)
 const checkingWechat = ref(false)
 const alipayConfig = reactive<SystemAlipaySettings>({ ...alipaySetting.value.config })
+const alipayDirty = computed(() => (Object.keys(alipayConfig) as (keyof SystemAlipaySettings)[])
+  .some(key => alipayConfig[key] !== alipaySetting.value.config[key]))
+const checkingAlipay = ref(false)
+const alipayCheck = ref<{ available: boolean; message: string } | null>(null)
+let alipayRevision = 0
+watch([alipayConfig, alipaySetting], () => {
+  alipayRevision++
+  alipayCheck.value = null
+}, { flush: 'sync' })
 const notificationConfig = reactive<SystemNotificationSettings>({ ...notificationSetting.value.config })
 const ossConfig = reactive<SystemOssSettings>({ ...ossSetting.value.config })
 const telematicsConfig = reactive<SystemTelematicsSettings>({ ...telematicsSetting.value.config })
@@ -642,6 +654,28 @@ async function checkWechat() {
     wechatError.value = error instanceof Error ? error.message : '微信连接检测失败'
   } finally {
     checkingWechat.value = false
+  }
+}
+
+async function checkAlipay() {
+  if (alipayDirty.value || checkingAlipay.value) return
+  const revision = alipayRevision
+  checkingAlipay.value = true
+  alipayCheck.value = null
+  try {
+    const result = await checkAlipayConnection()
+    if (revision === alipayRevision) {
+      alipayCheck.value = {
+        available: result.available,
+        message: result.available ? '支付宝连接测试通过，网关响应签名已验证。' : result.message || '支付宝连接测试失败'
+      }
+    }
+  } catch (error) {
+    if (revision === alipayRevision) {
+      alipayCheck.value = { available: false, message: error instanceof Error ? error.message : '支付宝连接测试失败' }
+    }
+  } finally {
+    checkingAlipay.value = false
   }
 }
 

@@ -1,11 +1,13 @@
+import { publicLibraryPrefixes } from './media-library-selection.js'
 import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
+import { businessMediaFolder } from '../services/business-media-folder.js'
 import { nanoid } from 'nanoid'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { env } from '../config/env.js'
 import { createOssClient, isOssConfigUsable, ossObjectKey, resolveOssConfig } from '../services/oss-config-service.js'
 import { persistOssAsset, type MediaAssetDatabase } from '../services/media-asset-service.js'
-import type { MediaDescriptor } from './media-contract.js'
+import type { MediaDescriptor, MediaDomain } from './media-contract.js'
 import { isActiveUpload, isPublicUploadPath } from './public-upload-policy.js'
 import { createBusinessHttpError } from './http-error.js'
 
@@ -29,13 +31,24 @@ export async function persistMultipartUpload(
   options?: {
     mediaOnly: boolean
     maxBytes: number
+    allowLibrarySelection?: boolean
     imageOnly?: boolean
+    archive?: { domain: MediaDomain; ownerId: string; title: string }
     mediaDescriptor?: MediaDescriptor
     persistMediaAsset?: MediaAssetDatabase['create']
     allowedMimeTypes?: readonly string[]
     validateFile?: (input: { filename: string; mimetype: string; buffer: Buffer }) => void
   }
 ) {
+  if (options?.allowLibrarySelection && options.mediaDescriptor?.visibility === 'public' && request.headers['content-type']?.split(';')[0].trim() === 'application/json') {
+    const body = request.body as { assetId?: unknown } | null
+    if (typeof body?.assetId !== 'string' || !body.assetId.trim()) throw createBadRequest('请选择素材')
+    const config = await resolveOssConfig(app.prisma)
+    const asset = await app.prisma.fileAsset.findFirst({ where: { id: body.assetId, OR: publicLibraryPrefixes(config.pathPrefix).map(prefix => ({ objectKey: { startsWith: prefix } })) }, select: { id: true, mimeType: true, url: true } })
+    if (!asset?.url || !/^(image|video)\//.test(asset.mimeType)) throw createBadRequest('素材不存在或不可选用')
+    if (options.imageOnly && !asset.mimeType.startsWith('image/')) throw createBadRequest('该位置只支持图片')
+    return { ...asset, publicPath: '', cleanup: undefined }
+  }
   const part = await request.file(options ? { limits: { fileSize: options.maxBytes, files: 1 } } : undefined)
   if (!part) {
     throw createBadRequest('缺少上传文件')
@@ -72,8 +85,15 @@ export async function persistMultipartUpload(
     const ossConfig = await resolveOssConfig(app.prisma)
     const client = createOssClient(ossConfig)
     if (!client || !isOssConfigUsable(ossConfig)) throw createBusinessHttpError(503, 'OSS 当前不可用，媒体上传失败')
+    const archive = options.archive
+    const selectedField = kind === 'media-library' ? part.fields?.folderId : undefined
+    const selectedId = selectedField && !Array.isArray(selectedField) && selectedField.type === 'field' ? String(selectedField.value).trim() : ''
+    const selectedFolder = selectedId ? await app.prisma.mediaAssetFolder.findUnique({ where: { id: selectedId } }) : null
+    if (selectedId && !selectedFolder) throw createBadRequest('所选素材目录已不存在，请刷新后重试')
+    const folder = archive ? await businessMediaFolder(app.prisma, archive.domain, archive.ownerId, archive.title) : selectedFolder
     const stored = await persistOssAsset({
-      descriptor: options.mediaDescriptor,
+      descriptor: { ...options.mediaDescriptor, domain: archive?.domain ?? options.mediaDescriptor.domain,
+        entityId: archive?.ownerId ?? selectedFolder?.id ?? options.mediaDescriptor.entityId, archiveFolderName: folder?.name },
       filename: part.filename,
       mimeType: part.mimetype,
       buffer,
@@ -85,7 +105,7 @@ export async function persistMultipartUpload(
         put: async (key, content, uploadOptions) => { await client.put(key, content, uploadOptions) },
         delete: async key => { await client.delete(key) }
       },
-      database: { create: options.persistMediaAsset ?? (async data => { const asset = await app.prisma.fileAsset.create({ data: { ...data, ...(kind === 'media-library' ? { relativePath } : {}) } }); return { ...data, id: asset.id } }) }
+      database: { create: options.persistMediaAsset ?? (async data => { const asset = await app.prisma.fileAsset.create({ data: { ...data, ...(folder ? { folderId: folder.id } : {}), ...(kind === 'media-library' ? { relativePath } : {}) } }); return { ...data, id: asset.id } }) }
     })
     return {
       id: stored.id,

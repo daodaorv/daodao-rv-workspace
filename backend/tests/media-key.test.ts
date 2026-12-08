@@ -7,6 +7,13 @@ describe('media object key', () => {
       .toBe('public/campsites/cmp_123/gallery/front-photo.jpg')
   })
 
+  it('archives model images and videos together and treats titles as one safe segment', () => {
+    const descriptor = { domain: 'vehicle-models', entityId: 'model-1', visibility: 'public', archiveFolderName: '家庭版/两卧..' } as const
+    expect(buildMediaObjectKey({ ...descriptor, purpose: 'gallery' }, '主图.jpg')).toBe('public/vehicle-models/model-1/家庭版-两卧-/主图.jpg')
+    expect(buildMediaObjectKey({ ...descriptor, purpose: 'video' }, '介绍.mp4')).toBe('public/vehicle-models/model-1/家庭版-两卧-/介绍.mp4')
+    expect(buildMediaObjectKey({ ...descriptor, purpose: 'gallery', draftSessionId: 'draft-1' }, '主图.jpg')).toBe('public/draft/draft-1/gallery/主图.jpg')
+  })
+
   it('builds a private key and normalizes a filename without using a title', () => {
     expect(buildMediaObjectKey({ domain: 'users', entityId: 'acc_123', purpose: 'identity', visibility: 'private' }, '身份证/正面.png'))
       .toBe('private/users/acc_123/identity/正面.png')

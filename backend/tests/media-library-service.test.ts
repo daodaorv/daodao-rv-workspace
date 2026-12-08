@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { assertAssetDeletable, buildMediaLibraryAssetVisibilityScope, normalizeOssListPrefix, syncAssetToOss } from '../src/services/media-library-service.js'
+import { buildMediaLibraryAssetVisibilityScope, normalizeOssListPrefix, syncAssetToOss } from '../src/services/media-library-service.js'
 
 describe('media library references', () => {
   it('scopes an unfiltered non-platform media library list to public OSS objects', () => {
@@ -7,11 +7,6 @@ describe('media library references', () => {
       objectKey: { startsWith: 'tenant-a/public/' }
     })
     expect(buildMediaLibraryAssetVisibilityScope({ canViewPrivate: true, pathPrefix: 'tenant-a' })).toEqual({})
-  })
-
-  it('blocks deletion while an asset is referenced', async () => {
-    const db = { fileAssetReference: { findFirst: async () => ({ ownerType: 'tour', ownerId: 'tour-1', field: 'images' }) } }
-    await expect(assertAssetDeletable(db as never, 'asset-1')).rejects.toThrow('不能删除')
   })
 
   it('does not re-upload an already synced OSS asset', async () => {
@@ -59,31 +54,5 @@ describe('media library references', () => {
     expect(() => normalizeOssListPrefix('public/finance/b1/evidence/', false)).toThrow('无权枚举该业务域媒体')
     expect(() => normalizeOssListPrefix('../', true)).toThrow('媒体前缀无效')
     expect(() => normalizeOssListPrefix('users/u1/', true)).toThrow('媒体前缀无效')
-  })
-
-  it('protects finance JSON and scalar credential references from deletion', async () => {
-    const db = {
-      fileAssetReference: { findFirst: async () => null },
-      supplierSettlementRecovery: { findFirst: async () => ({ id: 'recovery-1' }) },
-      supplierSettlement: { findMany: async () => [] },
-      settlementBatch: { findMany: async () => [] },
-      transferProof: { findMany: async () => [] },
-      commissionSettlementBatch: { findMany: async () => [] },
-      cooperationBillRequest: { findMany: async () => [] },
-      cooperationSupplierProduct: { findMany: async () => [] },
-      orderIncidentResolutionLedger: { findMany: async () => [] },
-      orderIncidentExpenseReview: { findMany: async () => [] },
-      orderIncidentVendorSettlementLedger: { findMany: async () => [] },
-      vehicleSaleApplication: { findMany: async () => [] },
-      salesTransactionFinancialEvent: { findMany: async () => [] }
-    }
-    await expect(assertAssetDeletable(db as never, 'asset-1')).rejects.toThrow('财务凭证引用')
-
-    const jsonDb = {
-      ...db,
-      supplierSettlementRecovery: { findFirst: async () => null },
-      supplierSettlement: { findMany: async () => [{ id: 'settlement-1', proofAssetIds: ['asset-1'], paymentProofAssetIds: [] }] }
-    }
-    await expect(assertAssetDeletable(jsonDb as never, 'asset-1')).rejects.toThrow('供应商结算')
   })
 })

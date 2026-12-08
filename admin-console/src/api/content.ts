@@ -187,12 +187,12 @@ export function fetchRentalRules(productType: RentalRuleProductType) {
   return request<RentalRuleDocument>(`/v1/rules/rental?${query.toString()}`)
 }
 
-export function uploadRentalRuleAsset(productType: RentalRuleProductType, sectionId: string, file: File, kind: 'image' | 'video' = 'image') {
+export function uploadRentalRuleAsset(file: File, kind: 'image' | 'video' = 'image') {
   const formData = new FormData()
   formData.append('file', file)
   const purpose = kind === 'video' ? 'video' : 'gallery'
-  const query = new URLSearchParams({ productType, sectionId, purpose }).toString()
-  return request<AdminUploadAssetPayload & { assetId: string }>(`/v1/rules/rental/assets/upload?${query}`, { method: 'POST', body: formData })
+  const query = new URLSearchParams({ purpose }).toString()
+  return request<AdminUploadAssetPayload & { assetId: string }>(`/v1/rules/rental/assets/draft?${query}`, { method: 'POST', body: formData })
 }
 
 export function saveRentalRules(document: RentalRuleDocument) {

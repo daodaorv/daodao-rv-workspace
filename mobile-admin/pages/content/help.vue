@@ -1,5 +1,6 @@
 <template>
   <view class="screen direction-b-screen">
+    <MediaSourcePicker ref="mediaPicker" />
     <view v-if="error" class="error">{{ error }}</view>
     <form v-if="!draft" class="card help-form" @submit="load(1)">
       <picker :range="tabs" range-key="label" :value="index" @change="switchTab">
@@ -41,17 +42,13 @@
           </picker>
         </label>
         <label class="field-label">摘要<textarea v-model.trim="draft.summary" class="field" maxlength="180" /></label>
-        <BrandDescriptionEditor
+        <BrandDescriptionEditor :media-busy="busy" @insert-media="upload($event.kind, $event.position)"
           title="文章正文"
           removable
           :document="draft.richContent"
           @update="draft.richContent = $event"
           @editing="editing = $event"
         />
-        <view v-if="draft.id" class="actions">
-          <button class="action" :disabled="busy || editing" @tap="upload('image')">上传图片</button>
-          <button class="action" :disabled="busy || editing" @tap="upload('video')">上传视频</button>
-        </view>
       </template>
       <label v-else class="field-label">
         分类图标<input v-model.trim="draft.icon" class="field" maxlength="40" />
@@ -103,10 +100,13 @@
   </view>
 </template>
 <script setup>
+import { appendRichMedia, uploadDraftMedia } from '../../utils/media-source.js'
+import MediaSourcePicker from '../../components/MediaSourcePicker.vue'
 import { computed, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import BrandDescriptionEditor from '../../components/BrandDescriptionEditor.vue'
-import { request, requireSession, getSessionAccountId, uploadPhoto } from '../../utils/api.js'
+import { request, requireSession, getSessionAccountId } from '../../utils/api.js'
+const mediaPicker = ref(null)
 const tabs = [
   { label: '帮助文章', key: 'articles', states: { published: '已发布', hidden: '已隐藏' } },
   { label: '文章分类', key: 'categories', states: { active: '启用', inactive: '停用' } },
@@ -186,6 +186,7 @@ function edit(row) {
     index.value === 0
       ? {
           id: row?.id,
+          mediaSessions: {},
           name: row?.title || '',
           categoryId: row?.categoryId || categories.value[0]?.id,
           summary: row?.summary || '',
@@ -263,29 +264,18 @@ async function remove(row) {
     if (v === version) busy.value = false
   }
 }
-async function upload(kind) {
-  if (busy.value || !draft.value?.id) return
+async function upload(kind, position) {
+  if (busy.value || !draft.value) return
   const v = version,
     d = draft.value
   busy.value = true
   error.value = ''
   try {
-    const picked = await new Promise((resolve, reject) =>
-      uni.chooseMedia({ count: 1, mediaType: [kind], success: resolve, fail: reject })
-    )
-    if (v !== version) return
-    const media = await uploadPhoto(
-      base +
-        'articles/' +
-        encodeURIComponent(d.id) +
-        '/assets/upload?purpose=' +
-        (kind === 'video' ? 'video' : 'gallery'),
-      picked.tempFiles[0].tempFilePath
-    )
-    if (v !== version) return
-    if (!d.richContent.assets.some((x) => x.assetId === media.id))
-      d.richContent.assets.push({ assetId: media.id, url: media.url, version: '', hash: '' })
-    d.richContent.nodes.push({ type: kind, assetId: media.id })
+    const source = await mediaPicker.value.choose(kind, d.name)
+    if (!source || v !== version || d !== draft.value) return
+    const current = () => v === version && d === draft.value && owner === getSessionAccountId()
+    const media = source.asset || await uploadDraftMedia(d.mediaSessions, 'help', kind === 'video' ? 'video' : 'detail', source.file, current)
+    if (media && current()) appendRichMedia(d.richContent, kind, media, position)
   } catch (cause) {
     if (v === version && !String(cause.errMsg).includes('cancel')) error.value = cause.message || '上传失败'
   } finally {

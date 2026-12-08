@@ -6,7 +6,7 @@ import { createVehicleMediaUploadSession, uploadVehicleDraftMedia } from '@/api/
 
 /** A new vehicle/profile can upload detail media before it has a database ID. */
 export function useVehicleDraftMediaUpload(options: {
-  domain: 'vehicle-models' | 'vehicles' | 'value-fees'
+  domain: 'vehicle-models' | 'vehicles' | 'value-fees' | 'help'
   visible: Ref<boolean>
   draftKey: Ref<unknown>
 }) {
@@ -15,12 +15,12 @@ export function useVehicleDraftMediaUpload(options: {
     sessionId?: string
     hasUploads?: boolean
   }
-  let sessions = new Map<'image' | 'video', Session>()
+  let sessions = new Map<'image' | 'video' | 'gallery', Session>()
   const reset = () => { sessions = new Map() }
   watch([options.visible, options.draftKey], reset, { flush: 'sync' })
   onScopeDispose(reset)
 
-  async function upload(file: File, kind: 'image' | 'video') {
+  async function upload(file: File, kind: 'image' | 'video' | 'gallery') {
     if (!options.visible.value) throw new Error('当前资料已关闭，请重新打开后上传')
     const currentSessions = sessions
     let session = currentSessions.get(kind)
@@ -33,7 +33,8 @@ export function useVehicleDraftMediaUpload(options: {
       if (currentSessions !== sessions) throw new Error('当前草稿已切换，请重新选择文件')
       session.sessionId = created.sessionId
       const uploaded = await uploadVehicleDraftMedia(created.sessionId, file)
-      if (currentSessions === sessions) session.hasUploads = true
+      if (currentSessions !== sessions) throw new Error('当前草稿已切换，请重新选择文件')
+      session.hasUploads = true
       return uploaded
     } catch (error) {
       // Failed session creation can be retried without retaining a rejected promise.
@@ -244,6 +245,15 @@ export function useRichTextEditor(options: UseRichTextEditorOptions) {
     syncField()
   }
 
+  function insertMedia(kind: 'image' | 'video', id: string, url: string) {
+    const media = document.createElement(kind === 'image' ? 'img' : 'video')
+    media.setAttribute('data-asset-id', id)
+    media.setAttribute('src', url)
+    if (kind === 'video') media.setAttribute('controls', '')
+    else media.setAttribute('alt', '')
+    insertHtml(`<p>${media.outerHTML}</p>`)
+  }
+
   async function handleUpload(event: Event) {
     const input = event.target as HTMLInputElement
     const files = Array.from(input.files ?? [])
@@ -264,11 +274,7 @@ export function useRichTextEditor(options: UseRichTextEditorOptions) {
         if (currentSession !== sessionId) {
           break
         }
-        insertHtml(
-          isVideo
-            ? `<p><video controls data-asset-id="${uploaded.assetId}" src="${uploaded.url}"></video></p>`
-            : `<p><img data-asset-id="${uploaded.assetId}" src="${uploaded.url}" alt="" /></p>`
-        )
+        insertMedia(isVideo ? 'video' : 'image', uploaded.assetId, uploaded.url)
       }
       if (currentSession === sessionId) {
         ElMessage.success(`已插入 ${files.length} 个${isVideo ? '视频' : '图片'}`)
@@ -311,6 +317,7 @@ export function useRichTextEditor(options: UseRichTextEditorOptions) {
     applyCommand,
     clear,
     insertHtml,
+    insertMedia,
     handleUpload,
     triggerUpload
   }

@@ -57,6 +57,17 @@ describe('admin system api', () => {
     expect(fetchMock.mock.calls[0]?.[1]?.method).toBe('POST')
   })
 
+  it('checks saved Alipay settings without sending credentials and preserves the diagnostic', async () => {
+    const { checkAlipayConnection } = await import('@/api/system')
+    const result = { available: false, checkedAt: '2026-12-07T00:00:00Z', message: '请核对支付宝公钥' }
+    fetchMock.mockResolvedValueOnce(createSuccessPayload(result))
+    expect(await checkAlipayConnection()).toEqual(result)
+    const [url, init] = fetchMock.mock.calls[0]!
+    expect(url).toBe('http://127.0.0.1:3201/api/admin/v1/system/settings/alipay/connection/check')
+    expect(init?.method).toBe('POST')
+    expect(init?.body).toBeUndefined()
+  })
+
   it('reads the map key pool and reports a browser map failure', async () => {
     const { fetchMapClientConfig, fetchMapKeyHealth, reportMapClientFailure } = await import('@/api/system')
     fetchMock

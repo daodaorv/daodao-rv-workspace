@@ -560,7 +560,8 @@
         <label>设备激活时间<el-date-picker v-model="profileForm.telematicsActivatedAt" type="datetime" value-format="YYYY-MM-DDTHH:mm:ss.000Z" /></label>
         <label>最近事件时间<el-date-picker v-model="profileForm.telematicsLastEventAt" type="datetime" value-format="YYYY-MM-DDTHH:mm:ss.000Z" /></label>
         <label>封面图上传
-          <input ref="profileCoverInput" class="file-input" type="file" accept="image/*" @change="handleProfileCoverUpload" />
+          <LibraryMediaPicker :folder-name="profileForm.model" :folder-domain="selectedVehicle?.brandModelProfileId ? 'vehicle-models' : 'vehicles'" :owner-id="selectedVehicle?.brandModelProfileId || selectedVehicle?.id" :disabled="profileMediaBusy" @select="assets => setProfileCover(assets[0].url)" />
+          <input ref="profileCoverInput" :disabled="profileMediaBusy" class="file-input" type="file" accept="image/*" @change="handleProfileCoverUpload" />
         </label>
         <div class="full asset-preview" v-if="profileForm.image">
           <img :src="profileForm.image" alt="车辆封面图预览" />
@@ -570,10 +571,11 @@
           </div>
         </div>
         <label class="full">车辆详情
-          <RichContentEditor v-model="profileForm.description" :visible="profileVisible" :draft-key="selectedVehicle?.id" :disabled="Boolean(activeVehicleId)" :upload="uploadProfileDetailMedia" @uploading="profileDescriptionUploading = $event" />
+          <RichContentEditor :folder-name="profileForm.model" :folder-domain="selectedVehicle?.brandModelProfileId ? 'vehicle-models' : 'vehicles'" :owner-id="selectedVehicle?.brandModelProfileId || selectedVehicle?.id" v-model="profileForm.description" :visible="profileVisible" :draft-key="selectedVehicle?.id" :disabled="Boolean(activeVehicleId)" :upload="uploadProfileDetailMedia" @uploading="profileDescriptionUploading = $event" />
         </label>
           <label class="full">车辆主轮播图（共 5 张：全景图、左前、右前、左后、右后）
-          <input class="file-input" type="file" accept="image/*" multiple @change="handleProfileImagesUpload" />
+          <LibraryMediaPicker :folder-name="profileForm.model" :folder-domain="selectedVehicle?.brandModelProfileId ? 'vehicle-models' : 'vehicles'" :owner-id="selectedVehicle?.brandModelProfileId || selectedVehicle?.id" :disabled="Boolean(activeVehicleId)" :limit="5 - profileImageList.length" @select="assets => addProfileLibraryImages(assets.map(asset => asset.url))" />
+          <input class="file-input" type="file" accept="image/*" multiple :disabled="profileMediaBusy" @change="handleProfileImagesUpload" />
           <div class="asset-gallery">
               <div v-for="(image, index) in profileImageList" :key="`${image}-${index}`" class="asset-gallery__item" draggable="true" @dragstart="startProfileImageDrag(index)" @dragend="profileImageDragIndex = null" @dragover.prevent @drop="dropProfileImage(index)">
               <img :src="image" alt="车辆图片" />
@@ -609,8 +611,8 @@
       </div>
       <template #footer>
         <el-button @click="profileVisible = false">取消</el-button>
-        <el-button v-if="rentalCommissionEnabled" :disabled="Boolean(activeVehicleId) || profileDescriptionUploading" @click="handleProfileSubmit(true)">保存并上架</el-button>
-        <el-button type="primary" :loading="Boolean(activeVehicleId)" :disabled="profileDescriptionUploading" @click="handleProfileSubmit()">保存</el-button>
+        <el-button v-if="rentalCommissionEnabled" :disabled="profileMediaBusy" @click="handleProfileSubmit(true)">保存并上架</el-button>
+        <el-button type="primary" :loading="Boolean(activeVehicleId)" :disabled="profileMediaBusy" @click="handleProfileSubmit()">保存</el-button>
       </template>
     </FullPagePanel>
 
@@ -973,12 +975,14 @@
 </template>
 
 <script setup lang="ts">
+import LibraryMediaPicker from '@/shared/components/LibraryMediaPicker.vue'
 import VehicleAcceptanceHistory from '../components/VehicleAcceptanceHistory.vue'
 import VehicleIntakePanel from '@/modules/fulfillment/VehicleIntakePanel.vue'
 import { request, requestBlob } from '@/api/http'
 import { fetchHolidayCalendar, holidayDayLabel, type HolidayDay } from '@/api/holidays'
 import VehicleCostPanel from '../components/VehicleCostPanel.vue'
 import RichContentEditor from '@/shared/components/RichContentEditor.vue'
+import { useVehicleDraftMediaUpload } from '../composables/use-rich-text-editor'
 import FullPagePanel from '@/shared/components/FullPagePanel.vue'
 import { VEHICLE_TYPE_OPTIONS } from '@/shared/vehicle-types'
 import { richContentToHtml } from '@/shared/rich-content'
@@ -1017,8 +1021,6 @@ import {
   releaseAdminVehicleLock,
   retireAdminVehicle,
   transferAdminVehicle,
-  uploadAdminVehicleAsset,
-  uploadAdminVehicleEntityAsset,
   uploadAdminVehicleOperationAsset,
 
   updateAdminVehicleProfile,
@@ -1157,6 +1159,8 @@ const transferVisible = ref(false)
 const retireVisible = ref(false)
 const vehicleCreateVisible = ref(false)
 const selectedVehicle = ref<AdminVehicleRecord | null>(null)
+const profileMedia = useVehicleDraftMediaUpload({ domain: 'vehicles', visible: profileVisible, draftKey: computed(() => selectedVehicle.value?.id) })
+
 const operationsTab = ref<VehicleActionTab>('status')
 const cities = ref<CityItem[]>([])
 const stores = ref<StoreItem[]>([])
@@ -1185,6 +1189,8 @@ const profileStructuredDraft = computed({
   set: (value: Record<string, any>) => { const { features, fuelType, transmission, ...parameters } = value; profileForm.value.fuelType = typeof fuelType === 'string' ? fuelType : ''; profileForm.value.transmission = typeof transmission === 'string' ? transmission : ''; profileForm.value.featuresText = Array.isArray(features) ? features.join('\n') : ''; profileForm.value.parametersText = JSON.stringify(parameters) }
 })
 const profileDescriptionUploading = ref(false)
+const profileGalleryUploading = ref(false)
+const profileMediaBusy = computed(() => Boolean(activeVehicleId.value) || profileGalleryUploading.value || profileDescriptionUploading.value)
 interface IntakeProfile { id: string; brand: string; model: string; vehicleType: string; seats: number; beds: number; transmission: string; fuelType: string; description: string; richContent?: unknown; images: string[]; features: string[]; parameters?: Record<string, unknown>; dimensions?: { lengthMm?: number; widthMm?: number; heightMm?: number }; status: string }
 const intakeProfiles = ref<IntakeProfile[]>([])
 const sourceOwners = ref<Array<{ id: string; type: 'hosting' | 'agency' | 'partner'; label: string }>>([])
@@ -1226,8 +1232,8 @@ async function uploadIntakeImages(event: Event) {
   const draft = vehicleCreateForm.value
   intakeUploading.value = true
   try {
-    for (const file of Array.from(input.files ?? [])) {
-      const asset = await uploadAdminVehicleAsset(file)
+    for (const file of Array.from(input.files ?? []).slice(0, 5 - draft.images.length)) {
+      const asset = await intakeMedia.upload(file, 'gallery')
       draft.images.push(asset.url)
     }
   } catch (error) { ElMessage.error(error instanceof Error ? error.message : '图片上传失败') }
@@ -1255,6 +1261,7 @@ const vehicleCreateForm = ref<AdminVehicleCreateForm>({
   telematicsLastEventAt: '',
   reason: ''
 })
+const intakeMedia = useVehicleDraftMediaUpload({ domain: 'vehicles', visible: vehicleCreateVisible, draftKey: computed(() => vehicleCreateForm.value.brandModelProfileId) })
 const vehicleCreateFeatureDraft = ref('')
 
 function addVehicleCreateFeature() {
@@ -2029,7 +2036,7 @@ async function handleProfileSubmit(openListing = false) {
     ElMessage.warning('请填写合作金额或比例，并核对生效日期')
     return
   }
-  if (profileDescriptionUploading.value) {
+  if (profileMediaBusy.value) {
     ElMessage.warning('请等待素材上传完成')
     return
   }
@@ -2053,6 +2060,7 @@ async function handleProfileSubmit(openListing = false) {
     selectedVehicle.value = await updateAdminVehicleProfile({
       vehicleId: plan.vehicleId,
       ...plan.payload,
+      mediaUploadSessionIds: profileMedia.getSessionIds(),
       cooperationTerms: rentalCommissionEnabled && profileForm.value.sourceType === 'partner' ? profileForm.value.cooperationTerms ?? null : undefined,
     })
     ElMessage.success('车辆资料已更新')
@@ -2327,14 +2335,12 @@ async function handleReleaseLock(lockId: string) {
 }
 
 async function uploadVehicleAsset(file: File) {
-  const uploaded = await uploadAdminVehicleAsset(file)
+  const uploaded = await profileMedia.upload(file, 'gallery')
   return uploaded.url
 }
 
 function uploadProfileDetailMedia(file: File, kind: 'image' | 'video') {
-  const id = selectedVehicle.value?.id
-  if (!id) return Promise.reject(new Error('请先选择车辆'))
-  return uploadAdminVehicleEntityAsset(id, file, kind === 'video' ? 'video' : 'detail')
+  return profileMedia.upload(file, kind)
 }
 
 async function handleProfileCoverUpload(event: Event) {
@@ -2345,12 +2351,14 @@ async function handleProfileCoverUpload(event: Event) {
     return
   }
 
+  if (profileMediaBusy.value) return
+  profileGalleryUploading.value = true
   try {
     profileForm.value.image = await uploadVehicleAsset(file)
     ElMessage.success('车辆封面图已上传')
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '车辆封面图上传失败'
-  }
+  } finally { profileGalleryUploading.value = false }
 }
 
 function replaceProfileImage() {
@@ -2369,6 +2377,8 @@ async function handleProfileImagesUpload(event: Event) {
     return
   }
 
+  if (profileMediaBusy.value) return
+  profileGalleryUploading.value = true
   try {
     const remaining = Math.max(0, 5 - profileImageList.value.length)
     const uploaded = await Promise.all(files.slice(0, remaining).map((file) => uploadVehicleAsset(file)))
@@ -2377,7 +2387,12 @@ async function handleProfileImagesUpload(event: Event) {
     ElMessage.success('车辆图片已上传')
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '车辆图片上传失败'
-  }
+  } finally { profileGalleryUploading.value = false }
+}
+
+function addProfileLibraryImages(urls: string[]) {
+  profileImageList.value = [...profileImageList.value, ...urls].slice(0, 5)
+  profileForm.value.imagesText = profileImageList.value.join('\n')
 }
 
 function setProfileCover(image: string) {

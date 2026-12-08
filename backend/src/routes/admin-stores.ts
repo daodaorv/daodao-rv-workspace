@@ -1,3 +1,4 @@
+import { resolveGalleryAssets } from '../services/gallery-media-references.js'
 import { acquireTransactionLock } from '../lib/transaction-lock.js'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { randomUUID } from 'node:crypto'
@@ -497,7 +498,7 @@ function toStorePayload(store: StoreWithRelations) {
 
 async function syncStoreImageReferences(prisma: Prisma.TransactionClient | PrismaClient, storeId: string, images: string[]) {
   const urls = [...new Set(images)]
-  const assets = await prisma.fileAsset.findMany({ where: { url: { in: urls } }, select: { id: true, url: true } })
+  const assets = await resolveGalleryAssets(prisma, urls)
   await prisma.fileAssetReference.deleteMany({ where: { ownerType: 'store', ownerId: storeId, field: 'images' } })
   const data = assets.flatMap(asset => {
     const sort = images.indexOf(asset.url)
@@ -562,7 +563,11 @@ async function validateStoreOwnerOrThrow(
 }
 
 async function uploadStoreImage(app: FastifyInstance, request: FastifyRequest, id: string, purpose: 'cover' | 'gallery' | 'location', scope: Prisma.StoreWhereInput) {
+    const store = await app.prisma.store.findFirst({ where: { AND: [{ id }, scope] }, select: { name: true } })
+    if (!store) throw createHttpError(404, '门店不存在')
     const uploaded = await persistMultipartUpload(app, request, `store-${id}`, {
+      allowLibrarySelection: true,
+      archive: { domain: 'stores', ownerId: id, title: store.name },
       mediaOnly: true,
       imageOnly: true,
       maxBytes: 20 * 1024 * 1024,
@@ -617,6 +622,7 @@ async function createStore(app: FastifyInstance, storeId: string, actorId: strin
           mallViewingCapacity: body.mallViewingCapacity ?? 1
         }
       })
+      await syncStoreImageReferences(tx, storeId, body.images)
       const created = await tx.store.findUniqueOrThrow({
         where: { id: storeId },
         include: storeInclude
@@ -1092,6 +1098,7 @@ export async function registerAdminStoreRoutes(app: FastifyInstance) {
         include: storeInclude
       })
 
+      if (body.images !== undefined) await syncStoreImageReferences(tx, id, body.images)
       await tx.storeOperationLog.create({
         data: {
           storeId: id,

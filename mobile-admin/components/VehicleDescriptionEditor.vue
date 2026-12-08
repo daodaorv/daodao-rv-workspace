@@ -1,10 +1,9 @@
 <template>
   <view class="card">
+    <MediaSourcePicker ref="mediaPicker" />
     <button v-if="!draft" size="mini" @tap="edit">编辑车辆详情图文</button>
     <view v-else>
-      <BrandDescriptionEditor :document="draft" @update="draft = $event" @editing="editing = $event" />
-      <button size="mini" :disabled="busy || editing" @tap="add('image')">添加详情图片</button>
-      <button size="mini" :disabled="busy || editing" @tap="add('video')">添加详情视频</button>
+      <BrandDescriptionEditor :media-busy="busy" @insert-media="add($event.kind, $event.position)" removable :document="draft" @update="draft = $event" @editing="editing = $event" />
       <view v-if="error" class="error">{{ error }}</view>
       <button size="mini" :disabled="busy || editing" @tap="save">保存车辆详情</button>
       <button size="mini" :disabled="busy" @tap="cancel">取消编辑</button>
@@ -12,10 +11,12 @@
   </view>
 </template>
 <script setup>
+import MediaSourcePicker from './MediaSourcePicker.vue'
 import { ref } from 'vue'
 import BrandDescriptionEditor from './BrandDescriptionEditor.vue'
 import { getSessionAccountId, request } from '../utils/api.js'
 import { createVehicleDescriptionUploads } from '../utils/vehicle-description-uploads.js'
+const mediaPicker = ref(null)
 const props = defineProps({ vehicle: { type: Object, required: true } })
 const emit = defineEmits(['refresh', 'drafting'])
 const draft = ref(null), busy = ref(false), editing = ref(false), error = ref('')
@@ -32,10 +33,10 @@ function cancel() {
   draft.value = null
   emit('drafting', false)
 }
-async function add(kind) {
+async function add(kind, position) {
   if (busy.value || editing.value) return
   busy.value = true
-  try { await uploads.add(kind, draft.value, actor) }
+  try { await uploads.add(kind, draft.value, actor, mediaPicker.value, props.vehicle.model, position) }
   catch (cause) { if (!String(cause.errMsg || '').includes('cancel')) error.value = cause.message || '详情媒体上传失败' }
   finally { busy.value = false }
 }
