@@ -55,5 +55,6 @@ export interface MediaDescriptor {
   entityId: string
   purpose: MediaPurpose
   visibility: MediaVisibility
+  archiveFolderName?: string
   draftSessionId?: string
 }

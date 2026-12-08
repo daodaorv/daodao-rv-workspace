@@ -129,9 +129,9 @@ export function createAdminSpecialOffer(params: CreateAdminSpecialOfferParams | 
   })
 }
 
-export function uploadAdminSpecialOfferAsset(offerId: string, file: File | Blob, purpose: 'cover' | 'gallery' | 'detail' | 'video' = 'gallery') {
-  const formData = new FormData()
-  formData.set('file', file)
+export function uploadAdminSpecialOfferAsset(offerId: string, file: File | Blob | { assetId: string }, purpose: 'cover' | 'gallery' | 'detail' | 'video' = 'gallery') {
+  const formData = 'assetId' in file ? JSON.stringify({ assetId: file.assetId }) : new FormData()
+  if (formData instanceof FormData) formData.set('file', file as Blob)
   return request<{ assetId: string; url: string; purpose: string }>(
     `/admin/v1/special-offers/${encodeRequiredPathParam(offerId, 'offerId')}/assets/upload?purpose=${encodeURIComponent(purpose)}`,
     { method: 'POST', body: formData }

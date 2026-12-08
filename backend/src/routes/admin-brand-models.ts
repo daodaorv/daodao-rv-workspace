@@ -93,9 +93,9 @@ export async function registerAdminBrandModelRoutes(
     const id = randomUUID()
     const item = await saveVehicleRichContentMedia({
       app, actorId: request.user.sub, ownerType: 'vehicle_model', ownerId: id,
-      sessionIds: mediaUploadSessionIds, richContent: profile.richContent ?? emptyRichContent(),
-      save: (tx, content) => tx.brandModelProfile.create({ data: {
-        ...profile, id, richContent: content as Prisma.InputJsonValue,
+      galleryUrls: profile.images, archiveTitle: profile.model, sessionIds: mediaUploadSessionIds, richContent: profile.richContent ?? emptyRichContent(),
+      save: (tx, content, images) => tx.brandModelProfile.create({ data: {
+        ...profile, id, images, richContent: content as Prisma.InputJsonValue,
         parameters: profile.parameters as Prisma.InputJsonValue, source: profile.source as Prisma.InputJsonValue
       } })
     })
@@ -110,9 +110,9 @@ export async function registerAdminBrandModelRoutes(
     const before = await app.prisma.brandModelProfile.findUniqueOrThrow({ where: { id } })
     const item = await saveVehicleRichContentMedia({
       app, actorId: request.user.sub, ownerType: 'vehicle_model', ownerId: id,
-      sessionIds: mediaUploadSessionIds, richContent: (richContent ?? before.richContent ?? emptyRichContent()) as z.infer<typeof richContentSchema>,
-      save: (tx, content) => tx.brandModelProfile.update({ where: { id }, data: {
-        ...rest, ...(richContent !== undefined || mediaUploadSessionIds?.length ? { richContent: content as Prisma.InputJsonValue } : {}),
+      galleryUrls: rest.images, archiveTitle: rest.model ?? before.model, sessionIds: mediaUploadSessionIds, richContent: (richContent ?? before.richContent ?? emptyRichContent()) as z.infer<typeof richContentSchema>,
+      save: (tx, content, images) => tx.brandModelProfile.update({ where: { id }, data: {
+        ...rest, ...(rest.images ? { images } : {}), ...(richContent !== undefined || mediaUploadSessionIds?.length ? { richContent: content as Prisma.InputJsonValue } : {}),
         ...(parameters ? { parameters: parameters as Prisma.InputJsonValue } : {}), ...(source ? { source: source as Prisma.InputJsonValue } : {})
       } })
     })
@@ -123,9 +123,11 @@ export async function registerAdminBrandModelRoutes(
     await authorize(request, true)
     const { id } = z.object({ id: z.string().trim().min(1) }).parse(request.params)
     const purpose = z.object({ purpose: z.enum(['cover', 'gallery', 'detail', 'video']).default('gallery') }).parse(request.query).purpose
-    const profile = await app.prisma.brandModelProfile.findUnique({ where: { id }, select: { id: true, images: true } })
+    const profile = await app.prisma.brandModelProfile.findUnique({ where: { id }, select: { id: true, model: true, images: true } })
     if (!profile) throw createHttpError(404, '品牌车型不存在')
     const uploaded = await persistMultipartUpload(app, request, `vehicle-model-${id}`, {
+      allowLibrarySelection: true,
+      archive: { domain: 'vehicle-models', ownerId: id, title: profile.model },
       mediaOnly: true, maxBytes: 100 * 1024 * 1024, imageOnly: purpose !== 'video',
       mediaDescriptor: { domain: 'vehicle-models', entityId: id, purpose, visibility: 'public' }
     })
@@ -142,11 +144,11 @@ export async function registerAdminBrandModelRoutes(
         const saved = ['cover', 'gallery'].includes(purpose)
           ? await tx.brandModelProfile.update({ where: { id }, data: { images: nextImages }, select: { images: true } })
           : current
-        await tx.fileAssetReference.create({ data: {
+        await tx.fileAssetReference.createMany({ data: [{
           assetId: uploaded.id, ownerType: 'brand_model_profile', ownerId: id,
           field: ['detail', 'video'].includes(purpose) ? 'richContent' : 'images', purpose,
           sort: ['detail', 'video'].includes(purpose) ? 0 : Math.max(0, nextImages.indexOf(uploaded.url)), visibility: 'public'
-        } })
+        }], skipDuplicates: true })
         return saved
       })
       return success({ assetId: uploaded.id, url: uploaded.url, purpose, profile: result })
@@ -200,6 +202,7 @@ export async function registerAdminBrandModelRoutes(
 }
 
 export function buildBrandModelImages(images: string[], uploadedUrl: string, purpose: 'cover' | 'gallery' | 'detail' | 'video') {
+  if (purpose === 'gallery' && images.includes(uploadedUrl)) return images
   if (purpose === 'gallery' && images.length >= 5) throw createHttpError(409, '品牌车型图片最多 5 张，请先删除图片后再上传')
   if (purpose === 'cover') return [uploadedUrl, ...images.filter(image => image !== uploadedUrl)].slice(0, 5)
   return ['cover', 'gallery'].includes(purpose) ? [...images, uploadedUrl] : images

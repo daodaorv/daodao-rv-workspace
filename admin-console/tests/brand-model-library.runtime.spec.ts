@@ -9,8 +9,8 @@ vi.mock('@/api/http', () => ({ request: api.request }))
 vi.mock('@/api/vehicles', () => ({
   uploadAdminBrandModelAsset: api.upload,
   uploadAdminVehicleAsset: api.upload,
-  createVehicleMediaUploadSession: vi.fn(),
-  uploadVehicleDraftMedia: vi.fn()
+  createVehicleMediaUploadSession: vi.fn(async () => ({sessionId: 'test-session'})),
+  uploadVehicleDraftMedia: api.upload
 }))
 
 type Profile = {
@@ -70,6 +70,12 @@ beforeEach(() => {
   records = [profile()]
   deleteFailure = ''
   api.request.mockReset().mockImplementation(async (path: string, init?: RequestInit) => {
+    if (path === '/admin/v1/media-library/folders?selectable=true') return [{ id: 'folder-model', name: 'model-1' }]
+    if (path.startsWith('/admin/v1/media-library/assets?')) {
+      const query = new URLSearchParams(path.split('?')[1]); const kind = query.get('mediaType')
+      expect(query.get('folderId')).toBe('folder-model'); expect(query.get('selectable')).toBe('true')
+      return { items: [{ id: 'library-asset', url: 'https://media.test/shared', filename: '共享素材', mimeType: kind + (kind === 'video' ? '/mp4' : '/png') }], pagination: { total: 1 } }
+    }
     if (init?.method === 'PATCH') {
       const body = JSON.parse(String(init.body))
       const record = records.find(item => path.endsWith(`/${encodeURIComponent(item.id)}`))!
@@ -231,4 +237,23 @@ describe('品牌库图片与删除运行时流程', () => {
     expect(host.querySelector('.el-pager .is-active')?.textContent?.trim()).toBe('1')
     expect(host.textContent).not.toContain('model-21')
   })
+})
+
+it('从当前车型目录复用相册图片和正文视频，保存时保留素材 ID 与原地址', async () => {
+  await mountPage(); await openEditor()
+  for (const label of ['从素材库选择', '视频']) {
+    button(label, host).click()
+    const dialogForKind = () => Array.from(document.querySelectorAll<HTMLElement>('.el-dialog')).find(el => el.getAttribute('aria-label') === (label === '视频' ? '选择视频' : '选择图片') || el.querySelector('.el-dialog__title')?.textContent === (label === '视频' ? '选择视频' : '选择图片'))
+    await vi.waitFor(() => expect(dialogForKind()?.querySelector('.picker-item')).toBeTruthy())
+    const dialog = dialogForKind()!
+    button('共享素材', dialog).click(); await flush(); button('确认选择', dialog).click(); await flush()
+    if (label === '从素材库选择') await vi.waitFor(() => expect(cards().length).toBe(4))
+    else await vi.waitFor(() => expect(host.querySelector('.rich-editor__content video')?.getAttribute('data-asset-id')).toBe('library-asset'))
+  }
+  button('保存', host).click()
+  await vi.waitFor(() => expect(requestCalls('PATCH')).toHaveLength(1))
+  const body = JSON.parse(requestCalls('PATCH')[0][1].body)
+  expect(body.images.at(-1)).toBe('https://media.test/shared')
+  expect(body.richContent.assets).toEqual(expect.arrayContaining([expect.objectContaining({ assetId: 'library-asset', url: 'https://media.test/shared' })]))
+  expect(api.upload).not.toHaveBeenCalled()
 })

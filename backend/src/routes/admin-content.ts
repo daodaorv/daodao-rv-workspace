@@ -1,7 +1,9 @@
-﻿import { randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import type { Prisma } from '@prisma/client'
 import { z } from 'zod'
+import { resolveGalleryAssets } from '../services/gallery-media-references.js'
+import { createBusinessHttpError } from '../lib/http-error.js'
 import { success } from '../lib/response.js'
 import { persistMultipartUpload } from '../lib/upload-asset.js'
 import { buildPagination, ensureAdminActionPermission, ensurePlatformStaffPermission } from './admin-helpers.js'
@@ -580,7 +582,18 @@ async function getNextVersionNo(client: RawClient, pageKey: string) {
   )
   return Number(rows[0]?.nextVersionNo ?? 1)
 }
-async function replaceDraftBlocks(client: RawClient, pageKey: string, blocks: NormalizedContentBlock[]) {
+async function checkBlockMedia(client: Prisma.TransactionClient, blocks: Array<NormalizedContentBlock | ContentPageBlockRow>) {
+  const images = blocks.map(block => toRecord(block.config)).filter(config => typeof config.image === 'string' && !config.image.startsWith('/static/'))
+  if (!images.length) return
+  const assets = await resolveGalleryAssets(client, images.map(config => String(config.image)))
+  const byUrl = new Map(assets.map(asset => [asset.url, asset.id]))
+  for (const image of images) {
+    const assetId = byUrl.get(String(image.image))
+    if (assetId && image.imageAssetId !== assetId) throw createBusinessHttpError(409, '图片地址与素材不符，请重新选择')
+  }
+}
+async function replaceDraftBlocks(client: Prisma.TransactionClient, pageKey: string, blocks: NormalizedContentBlock[]) {
+  await checkBlockMedia(client, blocks)
   await client.$executeRawUnsafe("DELETE FROM `ContentPageBlock` WHERE `pageKey` = ?", pageKey)
   for (const block of blocks) {
     await client.$executeRawUnsafe(
@@ -602,6 +615,7 @@ async function publishBlocks(app: FastifyInstance, page: ContentPageRow, blocks:
   sourceVersionNo?: number | null
 }) {
   return app.prisma.$transaction(async (transaction) => {
+    await checkBlockMedia(transaction, blocks)
     const nextVersionNo = await getNextVersionNo(transaction, page.key)
     const versionId = createId('content_version')
     const publicationId = createId('content_publication')
@@ -704,7 +718,11 @@ async function registerContentManagementRoutes(app: FastifyInstance, staff: bool
     if (!staff) await ensureAdminActionPermission(app, request, 'content.page_decoration.manage')
     await ensureContentDecorationTables(app)
     const query = contentAssetUploadQuerySchema.parse(request.query)
+    const page = await findPage(app.prisma, query.pageKey)
+    if (!page) throw createBusinessHttpError(404, '装修页面不存在')
     const uploaded = await persistMultipartUpload(app, request, 'content-pages', {
+      allowLibrarySelection: true,
+      archive: { domain: 'content-pages', ownerId: query.pageKey, title: page.title },
       mediaOnly: true,
       maxBytes: 50 * 1024 * 1024,
       mediaDescriptor: {

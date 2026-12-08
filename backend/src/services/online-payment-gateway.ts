@@ -1,5 +1,5 @@
 import { createBusinessHttpError } from '../lib/http-error.js'
-import { constants, createDecipheriv, privateDecrypt, publicEncrypt, randomBytes, sign } from 'node:crypto'
+import { constants, createDecipheriv, createPrivateKey, createPublicKey, privateDecrypt, publicEncrypt, randomBytes, sign } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { AlipaySdk } from 'alipay-sdk'
 import { z } from 'zod'
@@ -57,11 +57,32 @@ export async function wechatConfig(): Promise<WechatRuntimeConfig> {
     publicKeyId: required(config.publicKeyId, '微信支付公钥 ID')
   }
 }
+function alipayPrivatePem(value: string) {
+  for (const type of ['pkcs8', 'pkcs1'] as const) {
+    try {
+      const key = value.includes('-----BEGIN') ? createPrivateKey(value) : createPrivateKey({ key: Buffer.from(value, 'base64'), format: 'der', type })
+      if (key.asymmetricKeyType === 'rsa') return key.export({ format: 'pem', type: 'pkcs8' }).toString()
+    } catch { /* Try the other supported RSA encoding. */ }
+  }
+  throw paymentError('支付宝应用私钥格式错误，请核对当前应用的 RSA 私钥', 503)
+}
 export async function alipayConfig(): Promise<AlipayRuntimeConfig> {
   const { config } = await getSystemSettingPayload(prisma, 'alipay')
   if (config.signType !== 'RSA2') throw paymentError('正式支付仅支持 RSA2', 503)
-  const privateKey = keyFile('ALIPAY_PRIVATE_KEY_PATH')
   const certificateMode = Boolean(process.env.ALIPAY_APP_CERT_PATH)
+  const privateKey = alipayPrivatePem(certificateMode ? keyFile('ALIPAY_PRIVATE_KEY_PATH') : config.merchantPrivateKey)
+  let alipayPublicKey = ''
+  if (!certificateMode) {
+    const value = required(config.alipayPublicKey, '支付宝公钥')
+    try {
+      const key = value.includes('-----BEGIN PUBLIC KEY-----') ? createPublicKey(value) : createPublicKey({ key: Buffer.from(value, 'base64'), format: 'der', type: 'spki' })
+      if (key.asymmetricKeyType !== 'rsa') throw new Error()
+      alipayPublicKey = key.export({ type: 'spki', format: 'pem' }).toString()
+    } catch { throw paymentError('支付宝公钥格式错误，请使用开放平台提供的支付宝公钥', 503) }
+    if (alipayPublicKey === createPublicKey(privateKey).export({ format: 'pem', type: 'spki' }).toString()) {
+      throw paymentError('支付宝公钥栏填入了应用公钥，请在开放平台的开发设置中复制支付宝公钥', 503)
+    }
+  }
   const sdk = new AlipaySdk({
     appId: required(config.appId, '支付宝 AppID'), privateKey,
     keyType: privateKey.includes('BEGIN RSA PRIVATE KEY') ? 'PKCS1' : 'PKCS8',
@@ -70,9 +91,20 @@ export async function alipayConfig(): Promise<AlipayRuntimeConfig> {
       appCertPath: required(process.env.ALIPAY_APP_CERT_PATH, '支付宝应用公钥证书'),
       alipayPublicCertPath: required(process.env.ALIPAY_PUBLIC_CERT_PATH, '支付宝公钥证书'),
       alipayRootCertPath: required(process.env.ALIPAY_ROOT_CERT_PATH, '支付宝根证书')
-    } : { alipayPublicKey: keyFile('ALIPAY_PUBLIC_KEY_PATH') })
+    } : { alipayPublicKey })
   })
   return { ...config, refundNotifyUrl: config.refundNotifyUrl || undefined, merchantId: required(process.env.ALIPAY_SELLER_ID, '支付宝商家 PID'), sdk }
+}
+
+export async function checkAlipayConnection() {
+  const { sdk } = await alipayConfig()
+  if (!sdk.config.alipayPublicKey) throw paymentError('缺少支付宝验签公钥', 503)
+  const outTradeNo = 'CHECK' + randomBytes(12).toString('hex')
+  const result = await sdk.exec('alipay.trade.query', { bizContent: { outTradeNo } }, { validateSign: true })
+  if (result.code !== '40004' || result.subCode !== 'ACQ.TRADE_NOT_EXIST') {
+    throw paymentError('支付宝未返回预期的查询结果，请核对应用签约及查询权限', 502)
+  }
+  return { available: true, checkedAt: new Date().toISOString() }
 }
 
 type WechatConfig = WechatRuntimeConfig

@@ -30,12 +30,12 @@
           <el-form-item label="儿童价"><el-input-number v-model="createForm.childPrice" :min="0" /></el-form-item>
           <el-form-item label="最小成团"><el-input-number v-model="createForm.minPeople" :min="1" /></el-form-item>
           <el-form-item label="路线容量"><el-input-number v-model="createForm.maxPeople" :min="1" /></el-form-item>
-          <el-form-item label="封面图片"><el-select v-model="createForm.coverImage" filterable placeholder="从媒体资源中心选择图片"><el-option v-for="asset in mediaAssets" :key="asset.id" :label="asset.filename" :value="asset.url" /></el-select></el-form-item>
+          <el-form-item label="封面图片"><DraftCoverPicker v-if="createVisible" v-model="createForm.coverImage" domain="tours" :folder-name="createForm.title" @uploading="coverUploading = $event" /></el-form-item>
         </div>
       </el-form>
       <template #footer>
         <el-button @click="createVisible = false">取消</el-button>
-        <el-button type="primary" :loading="creating" @click="createTour">保存</el-button>
+        <el-button type="primary" :loading="creating" :disabled="coverUploading" @click="createTour">保存</el-button>
       </template>
     </el-dialog>
 
@@ -146,9 +146,7 @@
             @pointerdown="editingSection = 'images'"
           >
             <el-form-item label="选择媒体图片">
-              <el-select v-model="imageForm.url" filterable clearable placeholder="从媒体资源中心选择图片">
-                <el-option v-for="asset in mediaAssets" :key="asset.id" :label="asset.filename" :value="asset.url" />
-              </el-select>
+              <LibraryMediaPicker :accept="['image/jpeg','image/png','image/webp']" :folder-name="selectedTour.title" folder-domain="tours" :owner-id="selectedTour.id" :disabled="!canManageResources || Boolean(activeImageKey)" @select="assets => imageForm.url=assets[0].url" /><img v-if="imageForm.url" :src="imageForm.url" alt="已选图片" width="80" />
             </el-form-item>
             <el-form-item label="插入位置">
               <el-input-number v-model="imageForm.sort" :min="0" :step="1" />
@@ -257,6 +255,8 @@
 </template>
 
 <script setup lang="ts">
+import DraftCoverPicker from '@/shared/components/DraftCoverPicker.vue'
+import LibraryMediaPicker from '@/shared/components/LibraryMediaPicker.vue'
 import { onMounted, ref } from 'vue'
 import HolidayRangeHint from '@/components/HolidayRangeHint.vue'
 import { useRouter } from 'vue-router'
@@ -293,7 +293,6 @@ import {
 } from '@/api/tour'
 import type { AdminTourBatchRecord, AdminTourDetailPayload, AdminTourRecord } from '@/api/types/tours'
 import { useAuthStore } from '@/stores/auth'
-import { listMediaAssets, type MediaAsset } from '@/api/media-library'
 import { formatAmount } from '@/modules/orders/order-utils'
 import {
   buildTourBatchUpdatePlan,
@@ -328,8 +327,8 @@ const activeBatchId = ref('')
 const activeImageKey = ref('')
 const activeCalendarBatchId = ref('')
 const selectedTour = ref<AdminTourDetailPayload | null>(null)
-const mediaAssets = ref<MediaAsset[]>([])
 const createVisible = ref(false)
+const coverUploading = ref(false)
 const creating = ref(false)
 const createForm = ref({ title: '', destination: '', days: 1, minPeople: 1, maxPeople: 10, pricePerPerson: 0, childPrice: 0, coverImage: '' })
 const selectedBatch = ref<AdminTourBatchRecord | null>(null)
@@ -392,7 +391,6 @@ async function loadDetail(tour: AdminTourRecord) {
     batchForm.value = createTourBatchForm(selectedBatch.value)
     imageForm.value = createTourImageForm()
     calendarForm.value = createTourCalendarEditorForm([])
-    mediaAssets.value = (await listMediaAssets({ kind: 'media-library', page: 1, pageSize: 50 })).items.filter(item => item.mimeType.startsWith('image/'))
     editingSection.value = 'profile'
     detailVisible.value = true
   } catch (error) {
@@ -403,7 +401,6 @@ async function loadDetail(tour: AdminTourRecord) {
 }
 
 async function openCreateTour() {
-  try { mediaAssets.value = (await listMediaAssets({ kind: 'media-library', page: 1, pageSize: 50 })).items.filter(item => item.mimeType.startsWith('image/')) } catch { mediaAssets.value = [] }
   createForm.value = { title: '', destination: '', days: 1, minPeople: 1, maxPeople: 10, pricePerPerson: 0, childPrice: 0, coverImage: '' }
   createVisible.value = true
 }

@@ -144,13 +144,13 @@
           <span>正文</span>
           <RichContentEditor
             v-model="articleDraft.draftText"
+            :folder-name="articleDraft.title" folder-domain="help" :owner-id="selectedArticle?.id"
             :visible="articleDrawerVisible"
             :draft-key="selectedArticle?.id"
-            :media-enabled="Boolean(selectedArticle?.id)"
+
             :upload="uploadHelpAsset"
             @uploading="editorUploading = $event"
           />
-          <small v-if="!selectedArticle?.id" class="editor-hint">请先保存帮助文章，再上传正文媒体</small>
         </div>
         <div class="article-options">
           <label class="field">
@@ -224,7 +224,8 @@ import {
   ElSwitch,
   ElTag
 } from 'element-plus'
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
+import { useVehicleDraftMediaUpload } from '@/modules/vehicles/composables/use-rich-text-editor'
 import {
   createAdminHelpArticle,
   fetchAdminHelpArticleDetail,
@@ -233,7 +234,6 @@ import {
   updateAdminHelpArticle,
   updateAdminHelpCategory
 } from '@/api/help'
-import { uploadAdminHelpArticleAsset } from '@/api/help'
 import type { AdminHelpArticleRecord, AdminHelpCategoryRecord } from '@/api/types/help'
 import {
   buildHelpArticleUpdatePlan,
@@ -257,10 +257,8 @@ const fallbackPagination = {
 const loading = ref(false)
 const errorMessage = ref('')
 
-async function uploadHelpAsset(file: File, kind: 'image' | 'video') {
-  const articleId = selectedArticle.value?.id
-  if (!articleId) throw new Error('请先保存帮助文章，再上传正文媒体')
-  return uploadAdminHelpArticleAsset(articleId, file, kind)
+function uploadHelpAsset(file: File, kind: 'image' | 'video') {
+  return articleUploads.upload(file, kind)
 }
 const savingArticleId = ref('')
 const savingCategoryId = ref('')
@@ -276,6 +274,7 @@ const selectedArticle = ref<AdminHelpArticleRecord | null>(null)
 const selectedCategory = ref<AdminHelpCategoryRecord | null>(null)
 const editorUploading = ref(false)
 const articleDrawerVisible = ref(false)
+const articleUploads = useVehicleDraftMediaUpload({ domain: 'help', visible: articleDrawerVisible, draftKey: computed(() => selectedArticle.value?.id) })
 const categoryDrawerVisible = ref(false)
 const articleDraft = ref<EditableHelpArticleDraft>(createEditableHelpArticleDraft(null))
 const categoryDraft = ref<EditableHelpCategoryDraft>(createEditableHelpCategoryDraft(null))

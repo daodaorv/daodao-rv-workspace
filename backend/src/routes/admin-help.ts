@@ -1,3 +1,4 @@
+import { saveVehicleRichContentMedia } from '../services/vehicle-rich-content-media.js'
 import { authorizeOpsContent } from './ops-content-permissions.js'
 import type { FastifyRequest } from 'fastify'
 import { richContentSchema, normalizeRichContent } from '../lib/rich-content.js'
@@ -400,10 +401,11 @@ function registerHelpContent(app: FastifyInstance, authorize: (request: FastifyR
     await authorize(request, 'content.help_articles.manage')
     const { id } = z.object({ id: z.string().trim().min(1) }).parse(request.params)
     const query = z.object({ purpose: z.enum(['gallery', 'video']).default('gallery') }).parse(request.query)
-    const article = await app.prisma.helpArticle.findUnique({ where: { id }, select: { id: true } })
+    const article = await app.prisma.helpArticle.findUnique({ where: { id }, select: { id: true, title: true } })
     if (!article) return reply.status(404).send({ code: 404, message: 'help article not found', data: null })
     const uploaded = await persistMultipartUpload(app, request, `help-${id}`, {
       mediaOnly: true,
+      archive: { domain: 'help', ownerId: id, title: article.title },
       maxBytes: 50 * 1024 * 1024,
       mediaDescriptor: {
         domain: 'help',
@@ -496,18 +498,22 @@ function registerHelpContent(app: FastifyInstance, authorize: (request: FastifyR
       return reply.status(409).send({ code: 409, message: 'help article already exists', data: null })
     }
 
-    const article = await app.prisma.helpArticle.create({
-      data: {
-        id,
-        categoryId: body.categoryId,
-        title: body.title,
-        summary: body.summary,
-        richContent: body.richContent,
-        isHot: body.isHot,
-        status: body.status,
-        sort: body.sort
-      },
-      include: { category: true }
+    const article = await saveVehicleRichContentMedia({
+      app, actorId: request.user.sub, ownerType: 'help_article', ownerId: id,
+      archiveTitle: body.title, richContent: body.richContent,
+      save: (tx, richContent) => tx.helpArticle.create({
+        data: {
+          id,
+          categoryId: body.categoryId,
+          title: body.title,
+          summary: body.summary,
+          richContent,
+          isHot: body.isHot,
+          status: body.status,
+          sort: body.sort
+        },
+        include: { category: true }
+      })
     })
     await writeHelpAuditLog(app, request, {
       action: 'content.help_article.create',
@@ -596,11 +602,12 @@ function registerHelpContent(app: FastifyInstance, authorize: (request: FastifyR
       }
     }
 
-    const updated = await app.prisma.helpArticle.update({
-      where: { id },
-      data: body,
-      include: { category: true }
-    })
+    const update = (db: Pick<Prisma.TransactionClient, 'helpArticle'>, data: typeof body) => db.helpArticle.update({ where: { id }, data, include: { category: true } })
+    const updated = body.richContent ? await saveVehicleRichContentMedia({
+      app, actorId: request.user.sub, ownerType: 'help_article', ownerId: id,
+      archiveTitle: body.title ?? existing.title, richContent: body.richContent,
+      save: (tx, richContent) => update(tx, { ...body, richContent })
+    }) : await update(app.prisma, body)
     await writeHelpAuditLog(app, request, {
       action: 'content.help_article.update',
       targetType: 'help_article',
@@ -621,7 +628,10 @@ function registerHelpContent(app: FastifyInstance, authorize: (request: FastifyR
       return reply.status(404).send({ code: 404, message: 'help article not found', data: null })
     }
 
-    await app.prisma.helpArticle.delete({ where: { id } })
+    await app.prisma.$transaction(async tx => {
+      await tx.helpArticle.delete({ where: { id } })
+      await tx.fileAssetReference.deleteMany({ where: { ownerType: 'help_article', ownerId: id } })
+    })
     await writeHelpAuditLog(app, request, {
       action: 'content.help_article.delete',
       targetType: 'help_article',

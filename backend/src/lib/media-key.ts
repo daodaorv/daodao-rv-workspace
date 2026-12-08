@@ -26,6 +26,10 @@ export function buildMediaObjectKey(descriptor: MediaDescriptor, filename: strin
     assertSegment(descriptor.draftSessionId, '上传会话标识无效')
     return `${descriptor.visibility}/draft/${descriptor.draftSessionId}/${descriptor.purpose}/${normalizeFilename(filename)}`
   }
+  if (descriptor.archiveFolderName && descriptor.visibility === 'public') {
+    const folder = descriptor.archiveFolderName.normalize('NFC').replace(/[^\p{L}\p{N}_-]+/gu, '-').slice(0, 120) || '素材'
+    return `public/${descriptor.domain}/${descriptor.entityId}/${folder}/${normalizeFilename(filename)}`
+  }
   return `${descriptor.visibility}/${descriptor.domain}/${descriptor.entityId}/${descriptor.purpose}/${normalizeFilename(filename)}`
 }
 

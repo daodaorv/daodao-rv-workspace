@@ -1,5 +1,4 @@
-import { readFile, unlink } from 'node:fs/promises'
-import path from 'node:path'
+import { readFile } from 'node:fs/promises'
 import type { PrismaClient } from '@prisma/client'
 import { env } from '../config/env.js'
 import { MEDIA_DOMAINS } from '../lib/media-contract.js'
@@ -88,90 +87,4 @@ export async function syncAssetToOss(db: PrismaClient, assetId: string) {
   const buffer = await readFile(asset.path)
   await client.put(key, buffer, { mime: asset.mimeType })
   return db.fileAsset.update({ where: { id: assetId }, data: { objectKey: key, storageProvider: 'oss', mirrorStatus: 'synced', path: key, url: `${config.mediaBaseUrl}/${key}` } })
-}
-
-type MediaReferenceDb = Pick<PrismaClient, 'fileAssetReference' | 'supplierSettlementRecovery' | 'supplierSettlement' | 'settlementBatch' | 'transferProof' | 'commissionSettlementBatch' | 'cooperationBillRequest' | 'cooperationSupplierProduct' | 'orderIncidentResolutionLedger' | 'orderIncidentExpenseReview' | 'orderIncidentVendorSettlementLedger' | 'vehicleSaleApplication' | 'salesTransactionFinancialEvent'>
-
-function containsAssetId(value: unknown, assetId: string): boolean {
-  if (value === assetId) return true
-  if (Array.isArray(value)) return value.some(item => containsAssetId(item, assetId))
-  if (value && typeof value === 'object') return Object.values(value).some(item => containsAssetId(item, assetId))
-  return false
-}
-
-async function findStructuredReference(db: MediaReferenceDb, assetId: string) {
-  const scalar = await db.supplierSettlementRecovery.findFirst({ where: { proofAssetId: assetId }, select: { id: true } })
-  if (scalar) return `财务凭证引用 supplierSettlementRecovery:${scalar.id}`
-
-  const collections: Array<{ model: keyof MediaReferenceDb; fields: string[]; label: string }> = [
-    { model: 'supplierSettlement', fields: ['proofAssetIds', 'paymentProofAssetIds'], label: '供应商结算' },
-    { model: 'settlementBatch', fields: ['paymentProofAssetIds'], label: '供应商结算批次' },
-    { model: 'transferProof', fields: ['assetIds'], label: '转账凭证' },
-    { model: 'commissionSettlementBatch', fields: ['paymentProofAssetIds'], label: '分润结算批次' },
-    { model: 'cooperationBillRequest', fields: ['assetIds'], label: '合作财务凭证' },
-    { model: 'cooperationSupplierProduct', fields: ['assetIds'], label: '供应商产品凭证' },
-    { model: 'orderIncidentResolutionLedger', fields: ['attachments'], label: '售后结算附件' },
-    { model: 'orderIncidentExpenseReview', fields: ['attachments', 'taxValidationAttachments'], label: '售后费用凭证' },
-    { model: 'orderIncidentVendorSettlementLedger', fields: ['attachments', 'paymentProofAttachments'], label: '供应商付款凭证' },
-    { model: 'vehicleSaleApplication', fields: ['imageAssetIds'], label: '卖车申请媒体' },
-    { model: 'salesTransactionFinancialEvent', fields: ['evidence'], label: '交易财务凭证' }
-  ]
-
-  for (const collection of collections) {
-    const model = db[collection.model] as unknown as { findMany?: (args: { select: Record<string, boolean> }) => Promise<Array<Record<string, unknown>>> }
-    if (!model?.findMany) continue
-    const select = Object.fromEntries(['id', ...collection.fields].map(field => [field, true]))
-    const rows = await model.findMany({ select })
-    const row = rows.find(item => collection.fields.some(field => containsAssetId(item[field], assetId)))
-    if (row) return `财务凭证引用 ${collection.label}:${String(row.id)}`
-  }
-  return null
-}
-
-export async function assertAssetDeletable(db: PrismaClient | MediaReferenceDb, assetId: string) {
-  const reference = await db.fileAssetReference.findFirst({ where: { assetId }, select: { ownerType: true, ownerId: true, field: true } })
-  if (reference) throw new Error(`媒体资产已被${reference.ownerType} ${reference.ownerId} 的 ${reference.field} 引用，不能删除`)
-  const structuredReference = await findStructuredReference(db as MediaReferenceDb, assetId)
-  if (structuredReference) throw new Error(`${structuredReference}，媒体资产不能删除`)
-}
-
-export async function deleteAssetStorage(db: PrismaClient, assetId: string) {
-  const asset = await db.fileAsset.findUnique({ where: { id: assetId } })
-  if (!asset) throw new Error('媒体资产不存在')
-
-  if (asset.storageProvider === 'oss' || asset.objectKey) {
-    const config = await resolveOssConfig(db)
-    const client = createOssClient(config)
-    if (!client || !asset.objectKey) throw new Error('OSS 配置不完整，无法删除对象')
-    await client.delete(asset.objectKey)
-    return
-  }
-
-  const uploadRoot = path.resolve(env.UPLOAD_BASE_DIR)
-  const assetPath = path.resolve(asset.path)
-  const relative = path.relative(uploadRoot, assetPath)
-  const isWithinUploadRoot = relative === '' || (relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative))
-  if (isWithinUploadRoot) {
-    await unlink(asset.path).catch(error => {
-      const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined
-      if (code !== 'ENOENT') throw error
-    })
-  }
-}
-
-/**
- * Lock the asset row while checking references and deleting storage/DB state.
- * InnoDB foreign-key inserts acquire a shared record lock, so a concurrent
- * business transaction cannot create a new reference after this lock is taken.
- */
-export async function deleteAssetAndStorage(db: PrismaClient, assetId: string) {
-  return db.$transaction(async tx => {
-    await tx.$queryRaw`SELECT \`id\` FROM \`FileAsset\` WHERE \`id\` = ${assetId} FOR UPDATE`
-    const asset = await tx.fileAsset.findUnique({ where: { id: assetId } })
-    if (!asset) throw new Error('媒体资产不存在')
-    await assertAssetDeletable(tx as unknown as PrismaClient, assetId)
-    await deleteAssetStorage(tx as unknown as PrismaClient, assetId)
-    await tx.fileAsset.delete({ where: { id: assetId } })
-    return { deleted: true }
-  })
 }

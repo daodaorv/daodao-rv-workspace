@@ -1,13 +1,16 @@
+import { publicLibraryPrefixes } from '../lib/media-library-selection.js'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import type { Prisma } from '@prisma/client'
 import { z } from 'zod'
 import { success } from '../lib/response.js'
 import { createHttpError, getAdminAuthorizationContext } from './admin-helpers.js'
 import { persistMultipartUpload } from '../lib/upload-asset.js'
-import { buildMediaLibraryAssetVisibilityScope, deleteAssetAndStorage, isMediaLibraryPublicDomain, isPublicMediaObjectKey, listOssObjects, syncAssetToOss } from '../services/media-library-service.js'
+import { buildMediaLibraryAssetVisibilityScope, isMediaLibraryPublicDomain, isPublicMediaObjectKey, listOssObjects, syncAssetToOss } from '../services/media-library-service.js'
 import { createOssClient, isOssConfigUsable, resolveOssConfig } from '../services/oss-config-service.js'
 import { runMediaUploadSessionCleanup } from '../services/media-upload-session-worker.js'
 import { normalizeRoleValues, resolveRolePermissions } from '../services/system-role-service.js'
+import { deleteMediaSelection, deletionSelection } from '../services/media-deletion-service.js'
+import { findMediaLocations } from '../services/media-reference-locations.js'
 import { nanoid } from 'nanoid'
 import { retryMediaPromotionJob } from '../services/media-promotion-service.js'
 
@@ -25,6 +28,14 @@ export async function registerAdminMediaLibraryRoutes(app: FastifyInstance, mobi
     }
     const auth = await getAdminAuthorizationContext(app, request, permission)
     return auth.roles.some(role => role.code === 'pc_admin')
+  }
+  async function authorizePicker(request: FastifyRequest) {
+    const editable = new Set(['content.page_decoration.manage', 'vehicles.manage', 'vehicles.profile.update', 'value-fees.create', 'value-fees.update', 'content.help_articles.manage', 'content.rental_rules', 'tour.resources.manage', 'campsite.resources.manage', 'stores.view', 'mall.listings.edit', 'hosting.operations.manage'])
+    const expectedType = mobile ? 'mobile_admin' : 'pc_admin'
+    if (request.user.userType !== expectedType) throw createHttpError(403, '请使用管理端账号')
+    const staff = await app.prisma.account.findFirst({ where: { id: request.user.sub, userType: expectedType, status: 'active' }, select: { roles: true } })
+    const permissions = staff ? await resolveRolePermissions(app.prisma, normalizeRoleValues(staff.roles)) : []
+    if (!permissions.some(permission => editable.has(permission))) throw createHttpError(403, '没有业务素材选择权限')
   }
   app.get('/v1/media-library/promotions', { preHandler: [app.authenticate] }, async (request, reply) => {
     const isPlatform = await authorize(request)
@@ -48,7 +59,9 @@ export async function registerAdminMediaLibraryRoutes(app: FastifyInstance, mobi
   })
 
   app.get('/v1/media-library/folders', { preHandler: [app.authenticate] }, async request => {
-    await authorize(request)
+    const { selectable } = z.object({ selectable: z.enum(['true', 'false']).optional() }).parse(request.query)
+    if (selectable === 'true') await authorizePicker(request)
+    else await authorize(request)
     return success(await app.prisma.mediaAssetFolder.findMany({ orderBy: [{ name: 'asc' }, { id: 'asc' }] }))
   })
 
@@ -61,10 +74,11 @@ export async function registerAdminMediaLibraryRoutes(app: FastifyInstance, mobi
   })
 
   app.get('/v1/media-library/assets', { preHandler: [app.authenticate] }, async (request, reply) => {
-    const isPlatform = await authorize(request)
-    const canViewPrivate = isPlatform
+    const query = z.object({ selectable: z.enum(['true','false']).optional(), mediaType: z.enum(['image','video']).optional(), ungrouped: z.enum(['true','false']).optional(), kind: z.string().trim().max(80).optional(), folderId: z.string().trim().max(80).optional(), domain: z.string().trim().max(60).optional(), entityId: z.string().trim().max(120).optional(), purpose: z.string().trim().max(60).optional(), visibility: z.enum(['public', 'private']).optional(), ownerType: z.string().trim().max(60).optional(), ownerId: z.string().trim().max(120).optional(), keyword: z.string().trim().max(120).optional(), page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(50).default(20) }).parse(request.query)
+    const picker = query.selectable === 'true'
+    if (picker) await authorizePicker(request)
+    const canViewPrivate = picker ? false : await authorize(request)
     const ossConfig = await resolveOssConfig(app.prisma)
-    const query = z.object({ kind: z.string().trim().max(80).optional(), folderId: z.string().trim().max(80).optional(), domain: z.string().trim().max(60).optional(), entityId: z.string().trim().max(120).optional(), purpose: z.string().trim().max(60).optional(), visibility: z.enum(['public', 'private']).optional(), ownerType: z.string().trim().max(60).optional(), ownerId: z.string().trim().max(120).optional(), keyword: z.string().trim().max(120).optional(), page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(50).default(20) }).parse(request.query)
     if (query.visibility === 'private' && !canViewPrivate) return reply.status(403).send({ code: 403, message: '无权查看私有媒体元数据', data: null })
     if (!canViewPrivate && query.domain && !isMediaLibraryPublicDomain(query.domain)) return reply.status(403).send({ code: 403, message: '无权查看该业务域媒体元数据', data: null })
     if ((query.entityId || query.purpose) && !query.domain) return reply.status(400).send({ code: 400, message: '按实体或用途筛选时必须提供业务域', data: null })
@@ -74,17 +88,23 @@ export async function registerAdminMediaLibraryRoutes(app: FastifyInstance, mobi
       ? visibilityValues.map(visibility => [ossConfig.pathPrefix, visibility, query.domain, query.entityId, query.purpose].filter(Boolean).join('/') + '/')
       : []
     const andFilters = [] as Array<Record<string, unknown>>
+    if (picker) {
+
+      andFilters.push({ OR: publicLibraryPrefixes(ossConfig.pathPrefix).map(prefix => ({ objectKey: { startsWith: prefix } })) },
+        { OR: [{ mimeType: { startsWith: 'image/' } }, { mimeType: { startsWith: 'video/' } }] }, { url: { not: '' } })
+    }
     const objectKeyScope = objectPrefixes.length === 1
       ? { objectKey: { startsWith: objectPrefixes[0] } }
       : objectPrefixes.length > 1
         ? (andFilters.push({ OR: objectPrefixes.map(prefix => ({ objectKey: { startsWith: prefix } })) }), {})
         : buildMediaLibraryAssetVisibilityScope({ canViewPrivate, pathPrefix: ossConfig.pathPrefix })
     if (query.keyword) andFilters.push({ OR: [{ filename: { contains: query.keyword } }, { path: { contains: query.keyword } }, { relativePath: { contains: query.keyword } }] })
-    const where = { ...(query.kind ? { kind: query.kind } : {}), ...(query.folderId ? { folderId: query.folderId } : {}), ...objectKeyScope, ...(query.ownerType || query.ownerId ? { references: { some: { ...(query.ownerType ? { ownerType: query.ownerType } : {}), ...(query.ownerId ? { ownerId: query.ownerId } : {}) } } } : {}), ...(andFilters.length ? { AND: andFilters } : {}) }
-    const [items, total] = await Promise.all([
-      app.prisma.fileAsset.findMany({ where, include: { references: { orderBy: [{ ownerType: 'asc' }, { ownerId: 'asc' }, { sort: 'asc' }] } }, orderBy: { createdAt: 'desc' }, skip: (query.page - 1) * query.pageSize, take: query.pageSize }),
-      app.prisma.fileAsset.count({ where })
-    ])
+    const where = { ...(query.mediaType ? { mimeType: { startsWith: query.mediaType + '/' } } : {}), ...(query.ungrouped === 'true' ? { folderId: null } : {}), ...(query.kind ? { kind: query.kind } : {}), ...(query.folderId ? { folderId: query.folderId } : {}), ...objectKeyScope, ...(query.ownerType || query.ownerId ? { references: { some: { ...(query.ownerType ? { ownerType: query.ownerType } : {}), ...(query.ownerId ? { ownerId: query.ownerId } : {}) } } } : {}), ...(andFilters.length ? { AND: andFilters } : {}) }
+    const pageArgs = { where, orderBy: [{ createdAt: 'desc' as const }, { id: 'asc' as const }], skip: (query.page - 1) * query.pageSize, take: query.pageSize }
+    const rows = picker
+      ? app.prisma.fileAsset.findMany({ ...pageArgs, select: { id: true, folderId: true, filename: true, mimeType: true, url: true } })
+      : app.prisma.fileAsset.findMany({ ...pageArgs, include: { references: { orderBy: [{ ownerType: 'asc' }, { ownerId: 'asc' }, { sort: 'asc' }] } } })
+    const [items, total] = await Promise.all([rows, app.prisma.fileAsset.count({ where })])
     return success({ items, pagination: { current: query.page, pageSize: query.pageSize, total, pages: Math.ceil(total / query.pageSize) } })
   })
 
@@ -92,10 +112,12 @@ export async function registerAdminMediaLibraryRoutes(app: FastifyInstance, mobi
     const isPlatform = await authorize(request)
     const canViewPrivate = isPlatform
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
-    const asset = await app.prisma.fileAsset.findUnique({ where: { id }, select: { id: true, objectKey: true } })
+    const asset = await app.prisma.fileAsset.findUnique({ where: { id }, select: { id: true, url: true, objectKey: true } })
     if (!asset) return reply.status(404).send({ code: 404, message: '媒体资产不存在', data: null })
-    if (!canViewPrivate && !isPublicMediaObjectKey(asset.objectKey, (await resolveOssConfig(app.prisma)).pathPrefix)) return reply.status(403).send({ code: 403, message: '无权查看私有媒体引用', data: null })
-    return success(await app.prisma.fileAssetReference.findMany({ where: { assetId: id }, orderBy: [{ ownerType: 'asc' }, { ownerId: 'asc' }, { sort: 'asc' }] }))
+    const publicAsset = isPublicMediaObjectKey(asset.objectKey, (await resolveOssConfig(app.prisma)).pathPrefix)
+    if (!canViewPrivate && !publicAsset) return reply.status(403).send({ code: 403, message: '无权查看私有媒体引用', data: null })
+    const refs = (await findMediaLocations(app.prisma, [asset])).get(id) ?? []
+    return success(refs.map((ref, index) => ({ ...ref, id: ref.referenceId || `${id}:${index}`, assetId: id, sort: ref.sort ?? index, purpose: ref.purpose ?? ref.field, visibility: ref.visibility ?? (publicAsset ? 'public' : 'private') })))
   })
 
   app.patch('/v1/media-library/assets/:id/folder', { preHandler: [app.authenticate] }, async (request, reply) => {
@@ -103,7 +125,7 @@ export async function registerAdminMediaLibraryRoutes(app: FastifyInstance, mobi
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
     const body = z.object({ folderId: z.string().trim().min(1).nullable() }).strict().parse(request.body)
     const canViewPrivate = isPlatform
-    const asset = await app.prisma.fileAsset.findUnique({ where: { id }, select: { id: true, objectKey: true } })
+    const asset = await app.prisma.fileAsset.findUnique({ where: { id }, select: { id: true, url: true, objectKey: true } })
     if (!asset) return reply.status(404).send({ code: 404, message: '媒体资产不存在', data: null })
     if (!canViewPrivate && !isPublicMediaObjectKey(asset.objectKey, (await resolveOssConfig(app.prisma)).pathPrefix)) return reply.status(403).send({ code: 403, message: '无权修改私有媒体', data: null })
     if (body.folderId) {
@@ -224,22 +246,34 @@ export async function registerAdminMediaLibraryRoutes(app: FastifyInstance, mobi
     }))
   })
 
-  app.delete('/v1/media-library/assets/:id', { preHandler: [app.authenticate] }, async (request, reply) => {
-    const isPlatform = await authorize(request)
+  for (const action of ['preview', 'execute'] as const) {
+    app.post(`/v1/media-library/deletions/${action}`, { preHandler: [app.authenticate] }, async request => {
+      const platform = await authorize(request)
+      if (mobile) throw createHttpError(403, '请在 PC 管理端管理素材删除')
+      return success(await deleteMediaSelection(app.prisma, deletionSelection.parse(request.body), action === 'execute', platform))
+    })
+  }
+
+  app.get('/v1/media-library/deletions/pending', { preHandler: [app.authenticate] }, async request => {
+    const platform = await authorize(request)
+    if (mobile) throw createHttpError(403, '请在 PC 管理端管理素材删除')
+    const config = await resolveOssConfig(app.prisma)
+    const entries = await app.prisma.mediaDeletionObject.findMany({
+      where: { status: 'pending', ...buildMediaLibraryAssetVisibilityScope({ canViewPrivate: platform, pathPrefix: config.pathPrefix }) },
+      select: { id: true, filename: true, mimeType: true, folderId: true, error: true }, orderBy: { createdAt: 'asc' }
+    })
+    return success(entries.map(entry => ({ ...entry, status: 'failed', error: entry.error || '等待继续删除' })))
+  })
+
+  app.delete('/v1/media-library/assets/:id', { preHandler: [app.authenticate] }, async request => {
+    const platform = await authorize(request)
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
     const asset = await app.prisma.fileAsset.findUnique({ where: { id } })
-    if (!asset) return reply.status(404).send({ code: 404, message: '媒体资产不存在', data: null })
-    const canViewPrivate = isPlatform
-    if (!canViewPrivate && !isPublicMediaObjectKey(asset.objectKey, (await resolveOssConfig(app.prisma)).pathPrefix)) return reply.status(403).send({ code: 403, message: '无权删除私有媒体', data: null })
-    try {
-      await deleteAssetAndStorage(app.prisma, id)
-    } catch (error) {
-      const message = error instanceof Error ? error.message : '媒体资产删除失败'
-      if (message.includes('不能删除') || message.includes('引用')) return reply.status(409).send({ code: 409, message, data: null })
-      if (message.includes('OSS') || message.includes('对象')) return reply.status(502).send({ code: 502, message: `OSS 对象删除失败：${message}`, data: null })
-      if (message === '媒体资产不存在') return reply.status(404).send({ code: 404, message, data: null })
-      throw error
-    }
+    if (!asset) throw createHttpError(404, '媒体资产不存在')
+    if (!platform && !isPublicMediaObjectKey(asset.objectKey, (await resolveOssConfig(app.prisma)).pathPrefix)) throw createHttpError(403, '无权删除私有媒体')
+    const result = await deleteMediaSelection(app.prisma, { assetIds: [id] }, true, platform)
+    if (result.blocked) throw createHttpError(409, '媒体资产不能删除，已被以下位置引用：' + result.items[0].references.map(ref => ref.location).join('、'))
+    if (result.items[0].status === 'failed') throw createHttpError(502, result.items[0].error || '文件删除失败')
     return success({ deleted: true })
   })
 }

@@ -21,9 +21,10 @@
         <label>车宽（米）<el-input-number v-model="form.dimensions.widthMm" :min="0" :controls="false" placeholder="米" /></label>
         <label>车高（米）<el-input-number v-model="form.dimensions.heightMm" :min="0" :controls="false" placeholder="米" /></label>
         <label class="full">车辆详情
-          <RichContentEditor v-model="form.description" :visible="visible" :draft-key="mediaDraftKey" :disabled="Boolean(activeId)" :upload="uploadDraftDetailMedia" @uploading="editorUploading = $event" />
+          <RichContentEditor :folder-name="form.model" folder-domain="vehicle-models" :owner-id="form.brandModelProfileId" v-model="form.description" :visible="visible" :draft-key="mediaDraftKey" :disabled="Boolean(activeId)" :upload="uploadDraftDetailMedia" @uploading="editorUploading = $event" />
         </label>
         <label>车辆主轮播图（共 5 张：全景图、左前、右前、左后、右后）<input type="file" accept="image/*" multiple :disabled="uploading || form.images.length >= 5" @change="$emit('uploadImages', $event)" /></label>
+        <LibraryMediaPicker :folder-name="form.model" folder-domain="vehicle-models" :owner-id="form.brandModelProfileId" :disabled="uploading || Boolean(activeId)" :limit="5 - form.images.length" @select="assets => form.images.push(...assets.map(asset => asset.url))" />
         <div v-for="(src, index) in form.images" :key="index"><img :src="src" alt="车辆图片" style="width:120px;height:90px;object-fit:cover" /><el-button @click="form.images.splice(index, 1)">移除</el-button></div>
         <h3 class="full">车辆档案与运营资料</h3><label>所属门店
           <el-cascader
@@ -79,6 +80,7 @@
 </template>
 
 <script setup lang="ts">
+import LibraryMediaPicker from '@/shared/components/LibraryMediaPicker.vue'
 import { computed, ref, watch } from 'vue'
 import { rentalCommissionEnabled } from '@/config/business-features'
 import { ElMessage } from 'element-plus'

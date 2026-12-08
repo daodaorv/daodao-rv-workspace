@@ -131,20 +131,42 @@ export async function registerAdminSpecialOfferRoutes(app: FastifyInstance, mobi
     const options = kind === 'stores' ? await app.prisma.store.findMany({ ...pageArgs, where: { status: 'active', name: { contains: keyword } }, select: { id: true, name: true } }) : await app.prisma.vehicle.findMany({ ...pageArgs, where: { businessForms: { array_contains: 'rental' }, status: { not: 'retired' }, OR: [{ name: { contains: keyword } }, { licensePlate: { contains: keyword } }] }, select: { id: true, name: true, licensePlate: true, storeId: true, store: { select: { name: true } } } })
     return success({ items: options.slice(0, 30), more: options.length > 30 })
   })
+  app.get('/v1/special-offers/:id/assets', { preHandler: [app.authenticate] }, async request => {
+    await authorize(request)
+    const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
+    const refs = await app.prisma.fileAssetReference.findMany({ where: { ownerType: 'special_offer', ownerId: id, field: 'media' }, select: { assetId: true, purpose: true, asset: { select: { url: true, filename: true } } }, orderBy: [{ sort: 'asc' }, { createdAt: 'asc' }] })
+    return success(refs.map(ref => ({ assetId: ref.assetId, purpose: ref.purpose, ...ref.asset })))
+  })
+  app.delete('/v1/special-offers/:id/assets/:assetId', { preHandler: [app.authenticate] }, async request => {
+    await authorize(request)
+    const { id, assetId } = z.object({ id: z.string().min(1), assetId: z.string().min(1) }).parse(request.params)
+    const { purpose } = z.object({ purpose: z.enum(['cover', 'gallery', 'detail', 'video']) }).parse(request.query)
+    await app.prisma.fileAssetReference.deleteMany({ where: { ownerType: 'special_offer', ownerId: id, field: 'media', assetId, purpose } })
+    return success({ removed: true })
+  })
+
   app.post('/v1/special-offers/:id/assets/upload', { preHandler: [app.authenticate] }, async (request, reply) => {
     await authorize(request)
     const { id } = z.object({ id: z.string().trim().min(1) }).parse(request.params)
     const purpose = z.object({ purpose: z.enum(['cover', 'gallery', 'detail', 'video']).default('gallery') }).parse(request.query).purpose
-    const offer = await app.prisma.specialOfferProduct.findUnique({ where: { id }, select: { id: true } })
+    const offer = await app.prisma.specialOfferProduct.findUnique({ where: { id }, select: { routeKey: true } })
     if (!offer) return reply.status(404).send({ code: 404, message: '特惠套餐不存在', data: null })
     const uploaded = await persistMultipartUpload(app, request, `special-offer-${id}`, {
+      allowLibrarySelection: true,
+      archive: { domain: 'special-offers', ownerId: id, title: offer.routeKey },
       mediaOnly: true,
       imageOnly: purpose !== 'video',
       maxBytes: 50 * 1024 * 1024,
       mediaDescriptor: { domain: 'special-offers', entityId: id, purpose, visibility: 'public' }
     })
     try {
-      await app.prisma.fileAssetReference.create({ data: { assetId: uploaded.id, ownerType: 'special_offer', ownerId: id, field: 'media', purpose, sort: 0, visibility: 'public' } })
+      if (purpose === 'video' && !uploaded.mimeType.startsWith('video/')) throw createHttpError(400, '该位置只支持视频')
+      await app.prisma.$transaction(async tx => {
+        await tx.$queryRaw`SELECT id FROM SpecialOfferProduct WHERE id = ${id} FOR UPDATE`
+        const binding = { assetId: uploaded.id, ownerType: 'special_offer', ownerId: id, field: 'media', purpose }
+        if (purpose === 'cover') await tx.fileAssetReference.deleteMany({ where: { ownerType: binding.ownerType, ownerId: id, field: binding.field, purpose, assetId: { not: binding.assetId } } })
+        await tx.fileAssetReference.upsert({ where: { assetId_ownerType_ownerId_field_purpose: binding }, create: { ...binding, sort: 0, visibility: 'public' }, update: {} })
+      })
     } catch (error) {
       try { await uploaded.cleanup?.() } catch (cleanupError) { throw new AggregateError([error, cleanupError], '特惠媒体绑定失败且 OSS 补偿清理失败') }
       throw error

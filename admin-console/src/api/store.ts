@@ -308,9 +308,9 @@ export function updateAdminStoreProfile(data: UpdateAdminStoreProfileParams) {
   )
 }
 
-export function uploadAdminStoreImage(storeId: string, file: File, purpose: 'cover' | 'gallery' | 'location' = 'gallery') {
-  const body = new FormData()
-  body.append('file', file)
+export function uploadAdminStoreImage(storeId: string, file: File | { assetId: string }, purpose: 'cover' | 'gallery' | 'location' = 'gallery') {
+  const body = typeof file === 'object' && 'assetId' in file ? JSON.stringify({ assetId: file.assetId }) : new FormData()
+  if (body instanceof FormData) body.append('file', file as File)
   return request<{ assetId: string; url: string; store: AdminStoreDetailPayload }>(
     `/admin/v1/stores/${encodeRequiredPathParam(storeId, 'storeId')}/images/upload?purpose=${encodeURIComponent(purpose)}`,
     { method: 'POST', body }

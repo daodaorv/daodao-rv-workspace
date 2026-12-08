@@ -51,7 +51,7 @@
     <FullPagePanel class="rental-rules-editor" :model-value="editorVisible" :title="editingIndex === null ? '新增租车须知' : '编辑租车须知'" @update:model-value="closeEditor">
       <div v-if="editorSection" class="drawer-form">
         <label class="field"><span>标题</span><el-input v-model="editorSection.title" maxlength="60" show-word-limit placeholder="例如：取还车流程" /></label>
-        <label class="field"><span>正文</span><RichContentEditor :model-value="editorSection.draftText || ''" :visible="editorVisible" :draft-key="editorSection.id" :upload="uploadRentalAsset" @update:model-value="editorSection.draftText = $event" @uploading="editorUploading = $event" /></label>
+        <label class="field"><span>正文</span><RichContentEditor :folder-name="editorSection.title" folder-domain="rental-rules" :owner-id="`${productType}:${editorSection.id}`" :model-value="editorSection.draftText || ''" :visible="editorVisible" :draft-key="editorSection.id" :upload="uploadRentalAsset" @update:model-value="editorSection.draftText = $event" @uploading="editorUploading = $event" /></label>
         <div class="drawer-actions"><el-button @click="closeEditor">取消</el-button><el-button type="primary" :disabled="editorUploading" @click="commitEditor">完成</el-button></div>
       </div>
     </FullPagePanel>
@@ -85,9 +85,7 @@ import {
 const loading = ref(false)
 
 async function uploadRentalAsset(file: File, kind: 'image' | 'video') {
-  const section = editorSection.value
-  if (!section?.id) throw new Error('请先填写并保存当前须知区块，再上传正文媒体')
-  return uploadRentalRuleAsset(productType.value, section.id, file, kind)
+  return uploadRentalRuleAsset(file, kind)
 }
 const saving = ref(false)
 const errorMessage = ref('')

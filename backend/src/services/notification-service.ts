@@ -297,6 +297,7 @@ function templateCodeForMessage(config: {
   smsTemplateRefundFailed: string
 }, type: string) {
   if (type.includes('refund') && (type.includes('success') || type.includes('succeeded'))) return config.smsTemplateRefundSuccess
+  if (type.includes('refund') && type.includes('fail')) return config.smsTemplateRefundFailed
   if (type.includes('refund')) return config.smsTemplateRefundProgress
   if (type.includes('payment') && (type.includes('success') || type.includes('succeeded'))) return config.smsTemplatePaymentSuccess
   if (type.includes('pickup')) return config.smsTemplatePickupReminder
@@ -365,8 +366,9 @@ async function sendWechatSubscribe(prisma: Prisma.TransactionClient, message: No
     body: JSON.stringify(payload),
     signal: AbortSignal.timeout(8000)
   })
-  const body = await response.json().catch(() => ({})) as { errcode?: number; errmsg?: string }
-  if (!response.ok || (body.errcode ?? 0) !== 0) throw new Error(`微信订阅消息发送失败：${body.errcode ?? response.status} ${body.errmsg ?? ''}`.trim())
+  const body = await response.json().catch(() => null) as { errcode?: number; errmsg?: string } | null
+  if (typeof body?.errcode !== 'number') throw new Error('微信订阅消息响应缺少有效的结果码')
+  if (!response.ok || body.errcode !== 0) throw new Error(`微信订阅消息发送失败：HTTP ${response.status}，结果码 ${body.errcode} ${body.errmsg ?? ''}`.trim())
 }
 
 function wechatTemplateCodeForMessage(config: {

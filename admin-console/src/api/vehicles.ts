@@ -64,10 +64,10 @@ export function uploadAdminVehicleAsset(file: File) {
   })
 }
 
-export function createVehicleMediaUploadSession(domain: 'vehicle-models' | 'vehicles' | 'value-fees', kind: 'image' | 'video') {
+export function createVehicleMediaUploadSession(domain: 'vehicle-models' | 'vehicles' | 'value-fees' | 'help', kind: 'image' | 'video' | 'gallery') {
   return request<{ sessionId: string; expiresAt: string; status: string }>('/v1/media-upload-sessions', {
     method: 'POST',
-    body: JSON.stringify({ domain, purpose: kind === 'video' ? 'video' : 'detail', visibility: 'public', ttlMinutes: 1440 })
+    body: JSON.stringify({ domain, purpose: kind === 'image' ? 'detail' : kind, visibility: 'public', ttlMinutes: 1440 })
   })
 }
 

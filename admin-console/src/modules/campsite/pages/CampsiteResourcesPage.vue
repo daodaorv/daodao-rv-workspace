@@ -125,7 +125,7 @@
             @pointerdown="editingSection = 'images'"
           >
             <el-form-item label="新增图片地址">
-              <el-input v-model="imageForm.url" placeholder="https://..." />
+              <LibraryMediaPicker :accept="['image/jpeg','image/png','image/webp']" :folder-name="selectedCampsite.name" folder-domain="campsites" :owner-id="selectedCampsite.id" :disabled="!canManageResources || Boolean(activeImageKey)" @select="assets => imageForm.url=assets[0].url" /><el-input v-model="imageForm.url" placeholder="https://..." />
             </el-form-item>
             <el-form-item label="插入位置">
               <el-input-number v-model="imageForm.sort" :min="0" :step="1" />
@@ -232,17 +232,19 @@
         <el-form-item label="营地类型"><el-input v-model="createForm.type" placeholder="房车营地" /></el-form-item>
         <el-form-item label="地址"><el-input v-model="createForm.address" /></el-form-item>
         <div class="form-grid"><el-form-item label="纬度"><el-input-number v-model="createForm.latitude" :min="-90" :max="90" :precision="6" /></el-form-item><el-form-item label="经度"><el-input-number v-model="createForm.longitude" :min="-180" :max="180" :precision="6" /></el-form-item></div>
-        <el-form-item label="封面图片"><el-input v-model="createForm.coverImage" placeholder="https://..." /></el-form-item>
+        <el-form-item label="封面图片"><DraftCoverPicker v-if="createVisible" v-model="createForm.coverImage" domain="campsites" :folder-name="createForm.name" @uploading="coverUploading = $event" /></el-form-item>
         <el-form-item label="起价"><el-input-number v-model="createForm.minPrice" :min="0" :precision="2" /></el-form-item>
         <el-form-item label="描述"><el-input v-model="createForm.description" type="textarea" :rows="4" /></el-form-item>
         <el-form-item label="状态"><el-select v-model="createForm.status"><el-option label="下架" value="inactive" /><el-option label="上架" value="active" /></el-select></el-form-item>
-        <div class="drawer-actions"><el-button @click="createVisible = false">取消</el-button><el-button type="primary" :loading="creatingCampsite" @click="saveNewCampsite">保存营地</el-button></div>
+        <div class="drawer-actions"><el-button @click="createVisible = false">取消</el-button><el-button type="primary" :loading="creatingCampsite" :disabled="coverUploading" @click="saveNewCampsite">保存营地</el-button></div>
       </el-form>
     </el-drawer>
   </div>
 </template>
 
 <script setup lang="ts">
+import DraftCoverPicker from '@/shared/components/DraftCoverPicker.vue'
+import LibraryMediaPicker from '@/shared/components/LibraryMediaPicker.vue'
 import { onMounted, ref } from 'vue'
 import HolidayRangeHint from '@/components/HolidayRangeHint.vue'
 import {
@@ -310,6 +312,7 @@ const errorMessage = ref('')
 const detailVisible = ref(false)
 const editingSection = ref<'profile' | 'images' | 'site' | 'calendar'>('profile')
 const createVisible = ref(false)
+const coverUploading = ref(false)
 const creatingCampsite = ref(false)
 const activeCampsiteId = ref('')
 const activeSiteTypeId = ref('')

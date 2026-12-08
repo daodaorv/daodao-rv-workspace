@@ -799,6 +799,7 @@ function toTransferRecordPayload(record: {
 async function toVehicleListItem(app: FastifyInstance, vehicle: VehicleWithRelations) {
   return {
     id: vehicle.id,
+    brandModelProfileId: vehicle.brandModelProfileId,
     businessForms: vehicle.businessForms,
     storeId: vehicle.storeId,
     name: vehicle.name,
@@ -1886,9 +1887,9 @@ export async function createVehicleFromProfile(
 ) {
   const vehicleId = body.id || `vehicle_${vehicleIdGenerator()}`
   return saveVehicleRichContentMedia({
-    app, actorId, ownerType: 'vehicle', ownerId: vehicleId,
+    app, actorId, ownerType: 'vehicle', ownerId: vehicleId, galleryUrls: body.images, coverUrl: body.image, archiveTitle: body.model, archiveModelId: body.brandModelProfileId,
     sessionIds: body.mediaUploadSessionIds, richContent: body.richContent ?? emptyRichContent(),
-    save: async (tx, content) => {
+    save: async (tx, content, images, cover) => {
       const profile = await tx.brandModelProfile.findUnique({ where: { id: body.brandModelProfileId } })
       if (!profile || profile.status !== 'active') throw createHttpError(409, '品牌型号资料不存在或已停用')
       const normalize = (value: string) => value.normalize('NFKC').trim().toLowerCase()
@@ -1901,7 +1902,7 @@ export async function createVehicleFromProfile(
         parameters: profile.parameters && typeof profile.parameters === 'object' && !Array.isArray(profile.parameters) ? profile.parameters : {},
         dimensions: profile.dimensions && typeof profile.dimensions === 'object' && !Array.isArray(profile.dimensions) ? profile.dimensions as { lengthMm?: number; widthMm?: number; heightMm?: number } : {}
       })
-      const merged = { ...body, id: vehicleId, richContent: content, ...inherited, parameters: inherited.parameters ?? {}, features: inherited.features ?? [], dimensions: inherited.dimensions ?? {} }
+      const merged = { ...body, images, image: cover, id: vehicleId, richContent: content, ...inherited, parameters: inherited.parameters ?? {}, features: inherited.features ?? [], dimensions: inherited.dimensions ?? {} }
       const created = await tx.vehicle.create({ data: { ...buildVehicleCreateData(merged), brandModelProfileId: profile.id }, include: vehicleInclude })
       await syncVehicleSourceBinding(tx, { vehicleId, sourceType: body.sourceType, sourceOwnerId: body.sourceOwnerId ?? undefined, plateNumber: body.licensePlate })
       await tx.adminAuditLog.create({ data: { module: 'vehicles', action: 'vehicles.create', actorId, targetType: 'vehicle', targetId: vehicleId,
@@ -1945,7 +1946,10 @@ export function registerVehicleAssetUpload(app: FastifyInstance, authorize: (req
     }).parse(request.query).purpose
     if (galleryOnly && purpose !== 'cover' && purpose !== 'gallery') throw createHttpError(400, '请选择封面或轮播图用途')
 
+    const vehicle = await app.prisma.vehicle.findFirstOrThrow({ where, select: { model: true, brandModelProfileId: true } })
     const uploaded = await persistMultipartUpload(app, request, `vehicle-${id}`, {
+      allowLibrarySelection: true,
+      archive: { domain: vehicle.brandModelProfileId ? 'vehicle-models' : 'vehicles', ownerId: vehicle.brandModelProfileId ?? id, title: vehicle.model },
       mediaOnly: true,
       maxBytes: 100 * 1024 * 1024,
       imageOnly: purpose !== 'video',
@@ -1962,15 +1966,15 @@ export function registerVehicleAssetUpload(app: FastifyInstance, authorize: (req
         const current = await tx.vehicle.findFirst({ where, select: { images: true, image: true } })
         if (!current) throw createHttpError(404, '未找到可维护的车辆')
         const currentImages = Array.isArray(current.images) ? current.images.filter((item): item is string => typeof item === 'string') : []
-        const nextImages = ['cover', 'gallery'].includes(purpose) ? [...currentImages, uploaded.url].slice(-5) : currentImages
+        const nextImages = ['cover', 'gallery'].includes(purpose) ? [...new Set([...currentImages, uploaded.url])].slice(-5) : currentImages
         const saved = ['cover', 'gallery'].includes(purpose)
           ? await tx.vehicle.update({ where: { id }, data: { images: nextImages, ...(purpose === 'cover' ? { image: uploaded.url } : {}) }, select: { images: true, image: true } })
           : current
-        await tx.fileAssetReference.create({ data: {
+        await tx.fileAssetReference.createMany({ data: [{
           assetId: uploaded.id, ownerType: 'vehicle', ownerId: id,
           field: ['detail', 'video'].includes(purpose) ? 'richContent' : 'images', purpose,
           sort: ['detail', 'video'].includes(purpose) ? 0 : Math.max(0, nextImages.indexOf(uploaded.url)), visibility: 'public'
-        } })
+        }], skipDuplicates: true })
         return saved
       })
       return success({ assetId: uploaded.id, url: uploaded.url, purpose, vehicle: result })
@@ -2342,8 +2346,9 @@ function registerRemainingVehicleRoutes(app: FastifyInstance) {
 
     await saveVehicleRichContentMedia({
         app, actorId: request.user.sub, ownerType: 'vehicle', ownerId: id,
+        galleryUrls: body.images, coverUrl: body.image, archiveTitle: body.model ?? beforeVehicle.model, archiveModelId: body.brandModelProfileId ?? beforeVehicle.brandModelProfileId,
         sessionIds: body.mediaUploadSessionIds, richContent: (body.richContent ?? beforeVehicle.richContent ?? emptyRichContent()) as z.infer<typeof richContentSchema>,
-        save: async (tx, content) => {
+        save: async (tx, content, images, cover) => {
           const [current] = await tx.$queryRaw<Array<{ sourceType: string; sourceOwnerId: string | null; licensePlate: string | null }>>`
             SELECT sourceType, sourceOwnerId, licensePlate FROM Vehicle WHERE id = ${id} FOR UPDATE
           `
@@ -2360,7 +2365,7 @@ function registerRemainingVehicleRoutes(app: FastifyInstance) {
           const sourceChanged = sourceType !== current.sourceType || sourceOwnerId !== current.sourceOwnerId
           const updated = await tx.vehicle.update({ where: { id }, data: {
             ...(sourceChanged ? { cooperationTerms: Prisma.DbNull } : {}),
-            ...data, ...(body.richContent !== undefined || body.mediaUploadSessionIds?.length ? { richContent: content as Prisma.InputJsonValue } : {})
+            ...data, ...(body.images ? { images } : {}), ...(cover !== undefined ? { image: cover ?? '' } : {}), ...(body.richContent !== undefined || body.mediaUploadSessionIds?.length ? { richContent: content as Prisma.InputJsonValue } : {})
           }, include: { store: true } })
           if (updated.sourceType !== current.sourceType || updated.sourceOwnerId !== current.sourceOwnerId) {
             await syncVehicleSourceBinding(tx, {

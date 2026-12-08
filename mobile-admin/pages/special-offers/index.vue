@@ -1,5 +1,6 @@
 <template>
   <view class="screen direction-b-screen">
+    <MediaSourcePicker ref="mediaPicker" />
     <view v-if="error" class="error">{{ error }}</view>
     <template v-if="!draft">
       <view class="card">
@@ -72,15 +73,23 @@
           {{ media.label }}
         </button></view
       >
+      <view v-for="item in mediaItems" :key="item.purpose + item.assetId">
+        {{ item.filename }}
+        <button class="action" size="mini" :disabled="busy" @tap="unlinkMedia(item)">移除引用</button>
+      </view>
       <button class="action action-primary" :disabled="busy" @tap="save">保存套餐</button
       ><button class="action" :disabled="busy" @tap="draft = null">返回列表</button>
     </view>
   </view>
 </template>
 <script setup>
+import { saveMediaSource } from '../../utils/media-source.js'
+import MediaSourcePicker from '../../components/MediaSourcePicker.vue'
 import { ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
-import { request, requireSession, uploadPhoto } from '../../utils/api.js'
+import { request, requireSession } from '../../utils/api.js'
+const mediaPicker = ref(null)
+const mediaItems = ref([])
 const base = '/ops/v1/special-offers'
 const fields = Object.entries({
   routeKey: '线路编号',
@@ -107,8 +116,8 @@ const statuses = [
   { label: '已停用', value: 'inactive' }
 ]
 const mediaTypes = [
-  { key: 'cover', label: '上传封面' },
-  { key: 'gallery', label: '上传相册图片' }
+  { key: 'cover', label: '选择封面' },
+  { key: 'gallery', label: '添加相册图片' }
 ]
 const offers = ref([]),
   keyword = ref(''),
@@ -156,6 +165,8 @@ function edit(offer) {
   return run(async () => {
     const o = offer ? await request(base + '/' + encodeURIComponent(offer.id)) : null
     id.value = o?.id || ''
+    mediaItems.value = []
+    if (id.value) await loadMedia()
     selector.value = ''
     vehicleName.value = o?.vehicle.name || ''
     pickupName.value = o?.pickupStore.name || ''
@@ -243,17 +254,25 @@ function save() {
     uni.showToast({ title: '套餐已保存' })
   })
 }
+function mediaPath() {
+  return base + '/' + encodeURIComponent(id.value) + '/assets'
+}
+async function loadMedia() {
+  mediaItems.value = await request(mediaPath())
+}
+function unlinkMedia(item) {
+  return run(async () => {
+    await request(mediaPath() + '/' + encodeURIComponent(item.assetId) + '?purpose=' + encodeURIComponent(item.purpose), { method: 'DELETE' })
+    await loadMedia()
+  })
+}
 function upload(purpose) {
   return run(async () => {
-    const photo = await new Promise((resolve) =>
-      uni.chooseImage({ count: 1, success: resolve, fail: () => resolve(null) })
-    )
-    if (!photo) return
-    await uploadPhoto(
-      base + '/' + encodeURIComponent(id.value) + '/assets/upload?purpose=' + purpose,
-      photo.tempFilePaths[0]
-    )
-    uni.showToast({ title: '图片已上传' })
+    const source = await mediaPicker.value.choose('image', draft.value?.routeKey)
+    if (!source) return
+    await saveMediaSource(mediaPath() + '/upload?purpose=' + purpose, source)
+    await loadMedia()
+    uni.showToast({ title: '图片已添加' })
   })
 }
 onShow(() => {

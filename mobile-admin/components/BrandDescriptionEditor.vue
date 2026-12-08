@@ -10,6 +10,11 @@
       <button v-if="removable" size="mini" :disabled="active >= 0" @tap="remove(index)">移除此段</button>
       <button v-if="index > 0" size="mini" @tap="moveUp(index)">上移</button>
     </view>
+    <view v-if="active < 0" class="media-insert">
+      <picker v-if="document.nodes.length" :range="positions" :disabled="mediaBusy" :value="mediaPosition" @change="mediaPosition = Number($event.detail.value)"><view>插入位置 · {{ positions[mediaPosition] || positions[0] }} ▾</view></picker>
+      <button size="mini" :disabled="mediaBusy || document.nodes.length >= 500" @tap="insertMedia('image')">插入图片</button>
+      <button size="mini" :disabled="mediaBusy || document.nodes.length >= 500" @tap="insertMedia('video')">插入视频</button>
+    </view>
     <button size="mini" :disabled="document.nodes.length >= 500" @tap="open(document.nodes.length)">添加段落</button>
     <view v-if="active >= 0" :key="generation" class="block">
       <button v-for="format in formats" :key="format.label" size="mini" @tap="editor?.format(format.name, format.value)">{{ format.label }}</button>
@@ -20,11 +25,17 @@
   </view>
 </template>
 <script setup>
-import { getCurrentInstance, ref, shallowRef } from 'vue'
-const props = defineProps({ document: { type: Object, required: true }, title: { type: String, default: '车辆详情' }, removable: Boolean, rentalRulesTheme: Boolean })
-const emit = defineEmits(['update', 'editing'])
+import { computed, getCurrentInstance, ref, shallowRef } from 'vue'
+const props = defineProps({ document: { type: Object, required: true }, title: { type: String, default: '车辆详情' }, removable: Boolean, mediaBusy: Boolean, rentalRulesTheme: Boolean })
+const emit = defineEmits(['update', 'editing', 'insert-media'])
 const instance = getCurrentInstance()
 const active = ref(-1)
+const mediaPosition = ref(0)
+const positions = computed(() => ['正文末尾', ...props.document.nodes.map((_, i) => '第 ' + (i + 1) + ' 段之前')])
+function insertMedia(kind) {
+  const position = mediaPosition.value > 0 && mediaPosition.value <= props.document.nodes.length ? mediaPosition.value - 1 : props.document.nodes.length
+  emit('insert-media', { kind, position })
+}
 const generation = ref(0)
 const changed = ref(false)
 const editor = shallowRef(null)

@@ -538,7 +538,7 @@ describe('admin content page decoration contracts', () => {
     expect(uploadResponse.json()).toMatchObject({
       code: 0,
       data: {
-        url: expect.stringContaining('https://media.test/public/content-pages/home/gallery/'),
+        url: expect.stringContaining('/首页装修/'),
         publicPath: ''
       }
     })

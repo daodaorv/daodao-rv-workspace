@@ -2035,6 +2035,8 @@ PC 门店新增、编辑统一使用营业时间范围选择器，按 `HH:mm-HH:
 - PC「系统配置 → 微信配置」通过 `POST /api/admin/v1/system/settings/wechat/connection` 一次提交 `enabled`、`mchId`、`appId`、`appSecret`、`apiV3Key`、`callbackOrigin`、`publicKeyId`、`reason` 及 multipart 文件 `merchantCert`、`merchantKey`、`wechatPublicKey`。商户证书与私钥成对替换，证书序列号由 X.509 解析；文件保存在后端私有目录。
 - `GET /api/admin/v1/system/settings/wechat` 只返回敏感字段掩码及文件元数据，不返回 PEM 内容。支付、退款和转账回调路径由同一个 HTTPS `callbackOrigin` 派生。微信支付应答和通知须按配置的公钥 ID 验签，再使用 APIv3 密钥解密通知。
 - `POST /api/admin/v1/system/settings/wechat/connection/check` 使用微信支付官方 `/v3/security/echo` 做无扣款连接测试；不传 `notify_url`，不创建订单。仅系统管理员可执行。
+- 支付宝配置保存后可调用 `POST /api/admin/v1/system/settings/alipay/connection/check`。返回 `available`、`checkedAt`，失败附中文 `message`。普通公钥模式与实际支付共用系统配置。测试查询随机单号，校验网关响应签名和交易不存在业务码。
+
 ## 租赁订单独立附加费用
 
 微信取车门店订单详情的 `additionalCharges[].canCancel` 表示当前员工可撤销该笔费用，同时校验 `orders.amount.adjust`、待客户确认或待支付状态，并排除特惠还车结算关联的费用。PC 使用结算记录的 `additionalChargeId` 识别同一笔费用。提交时后端继续核对实时权限和费用状态。
@@ -2167,3 +2169,9 @@ V2 验收单的 `content.inventory[].state` 保存逐件现场状态。草稿允
 
 员工端读取可编辑 V2 单据时取得 `contextToken`，保存草稿将其作为 `expectedContextToken` 一并提交。服务端在保存和冻结事务内核对实车、门店、授权人、合同、交车基线及本次费用，变化返回 409。原有未冻结草稿重新打开后可续填。
 员工接口 GET 的 `draftContent` 仅在可编辑且从未冻结的 V1 草稿上提供 V2 编辑内容。`record.content` 保留原版。`legacyReview` 提供原五项检查和损伤等记录。继续保存时沿用乐观版本号及上下文核对，原冻结历史继续按原模板展示。
+
+## 2026-12-08 · 运营素材选择及 PC 删除
+
+PC 使用 `/admin/v1/media-library`，移动管理端使用 `/ops/v1/media-library`。编辑器通过 `GET /folders?selectable=true` 与 `GET /assets?selectable=true` 浏览公开运营素材。支持 `mediaType=image|video`、目录、关键字和分页。选库返回资产 ID 与地址，本地上传仍可使用。
+
+PC 通过 `POST /deletions/preview` 提交 `assetIds` 或 `folderId`，返回各文件的引用位置。解除引用后重新预检。目录删除须将最近一次的 `previewToken` 提交至 `POST /deletions/execute`。执行端复查引用，任一项有引用即阻止整批删除。通过 `GET /deletions/pending` 查找未完成的对象删除。

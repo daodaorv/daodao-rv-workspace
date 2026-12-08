@@ -1,3 +1,5 @@
+import { saveBusinessMedia, uploadBusinessDraft } from '../services/business-draft-media.js'
+import { resolveGalleryAssets } from '../services/gallery-media-references.js'
 import { customAlphabet } from 'nanoid'
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { Prisma } from '@prisma/client'
@@ -202,7 +204,7 @@ function toTourRefundPayload(refund: {
 
 async function syncTourImageReferences(prisma: Prisma.TransactionClient | PrismaClient, tourId: string, images: string[], coverImage: string) {
   const urls = [...new Set([...images, coverImage])]
-  const assets = await prisma.fileAsset.findMany({ where: { url: { in: urls } }, select: { id: true, url: true } })
+  const assets = await resolveGalleryAssets(prisma, urls)
   await prisma.fileAssetReference.deleteMany({ where: { ownerType: 'tour', ownerId: tourId } })
   const data = assets.flatMap(asset => [
     ...(images.includes(asset.url) ? [{ assetId: asset.id, ownerType: 'tour', ownerId: tourId, field: 'images' }] : []),
@@ -515,35 +517,45 @@ function registerTourOperations(app: FastifyInstance, authorize: (request: Fasti
     return success({ orderNo, status: body.status, batchStatus: booking.batch.status, remark: body.remark ?? null })
   })
 
+  app.post('/v1/tours/assets/draft', { preHandler: [app.authenticate] }, async request => {
+    await authorize(request, 'tour.resources.manage')
+    return success(await uploadBusinessDraft(app, request, 'tours'))
+  })
+
   app.post('/v1/tours', { preHandler: [app.authenticate] }, async (request, reply) => {
     await authorize(request, 'tour.resources.manage')
     const body = createTourSchema.parse(request.body)
     if (body.maxPeople < body.minPeople) return reply.status(400).send({ code: 400, message: 'maxPeople must be greater than or equal to minPeople', data: null })
     const id = body.id ?? `tour_${customAlphabet('0123456789abcdefghijklmnopqrstuvwxyz', 12)()}`
-    const created = await app.prisma.tour.create({
-      data: {
-        id,
-        title: body.title,
-        destination: body.destination,
-        coverImage: body.coverImage,
-        images: body.images,
-        tags: body.tags,
-        days: body.days,
-        minPeople: body.minPeople,
-        maxPeople: body.maxPeople,
-        pricePerPerson: yuanToCents(body.pricePerPerson),
-        childPrice: yuanToCents(body.childPrice),
-        announcement: body.announcement ?? null,
-        itinerary: body.itinerary as Prisma.InputJsonValue,
-        priceIncludes: body.priceIncludes,
-        priceExcludes: body.priceExcludes,
-        bookingNotices: body.bookingNotices,
-        cancellationPolicy: body.cancellationPolicy,
-        status: body.status
-      },
-      include: { batches: { orderBy: { departureDate: 'asc' } }, _count: { select: { bookings: true } } }
+    const created = await saveBusinessMedia(app, request.user.sub, 'tours', [{ ownerId: id, title: body.title, urls: [body.coverImage, ...body.images] }], async (tx, urls) => {
+      const cover = urls.get(body.coverImage) ?? body.coverImage
+      const images = body.images.map(url => urls.get(url) ?? url)
+      const created = await tx.tour.create({
+        data: {
+          id,
+          title: body.title,
+          destination: body.destination,
+          coverImage: cover,
+          images,
+          tags: body.tags,
+          days: body.days,
+          minPeople: body.minPeople,
+          maxPeople: body.maxPeople,
+          pricePerPerson: yuanToCents(body.pricePerPerson),
+          childPrice: yuanToCents(body.childPrice),
+          announcement: body.announcement ?? null,
+          itinerary: body.itinerary as Prisma.InputJsonValue,
+          priceIncludes: body.priceIncludes,
+          priceExcludes: body.priceExcludes,
+          bookingNotices: body.bookingNotices,
+          cancellationPolicy: body.cancellationPolicy,
+          status: body.status
+        },
+        include: { batches: { orderBy: { departureDate: 'asc' } }, _count: { select: { bookings: true } } }
+      })
+      await syncTourImageReferences(tx, id, images, cover)
+      return created
     })
-    await syncTourImageReferences(app.prisma, id, body.images, body.coverImage)
     await createAdminAuditLog(app, { ...getActor(request), module: 'tour', action: 'tour.create', targetType: 'tour', targetId: id, after: { title: body.title, status: body.status } })
     return success(toAdminTourDetailPayload(created as Parameters<typeof toAdminTourDetailPayload>[0]))
   })
@@ -556,6 +568,8 @@ function registerTourOperations(app: FastifyInstance, authorize: (request: Fasti
     const tour = await app.prisma.tour.findUnique({ where: { id } })
     if (!tour) return reply.status(404).send({ code: 404, message: '旅游线路不存在', data: null })
     const uploaded = await persistMultipartUpload(app, request, `tour-${id}`, {
+      allowLibrarySelection: true,
+      archive: { domain: 'tours', ownerId: id, title: tour.title },
       mediaOnly: true,
       maxBytes: 50 * 1024 * 1024,
       mediaDescriptor: { domain: 'tours', entityId: id, purpose: query.purpose, visibility: 'public' }

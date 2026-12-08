@@ -1,0 +1,26 @@
+{
+  "temporaryPath": "C:\\Users\\luck\\AppData\\Local\\Temp\\ablation-Hs6ici",
+  "manifests": [
+    {
+      "condition": "A",
+      "commit": "254c078c520a64e4758f5407958e48b7a71bed55",
+      "tree": "516ddd3796765f9b7abb04c0ca0d92ea345909b6",
+      "count": 3051,
+      "clean": true
+    },
+    {
+      "condition": "B",
+      "commit": "b9d7716cfced309fa4af2d56b734df41989cd52b",
+      "tree": "a6f4248fa7ae1646a19ce74df9c1596839c009f5",
+      "count": 2730,
+      "clean": true
+    },
+    {
+      "condition": "C",
+      "commit": "be4c15f31ff804f31cc1ba5ff42d31ca045b3164",
+      "tree": "70b0abf940b3732421bb155ba73ef96c6b64125e",
+      "count": 2729,
+      "clean": true
+    }
+  ]
+}

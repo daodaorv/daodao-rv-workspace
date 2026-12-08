@@ -1,5 +1,6 @@
 <template>
   <view class="screen direction-b-screen">
+    <MediaSourcePicker ref="mediaPicker" />
     <view v-if="error" class="error">{{ error }}</view>
     <button class="action" v-if="!ready" :disabled="busy" @tap="initialize">重新加载入库资料</button>
     <form v-else class="card" @submit="save">
@@ -34,15 +35,14 @@
       </view>
       <input v-model.trim="details.telematicsProvider" placeholder="车联网服务商" /><input v-model.trim="details.telematicsDeviceId" placeholder="车联网设备编号" />
       <textarea v-model.trim="details.adminNotes" placeholder="后台备注" />
-      <BrandDescriptionEditor :document="description" @update="description = $event" @editing="editingDescription = $event" />
-      <button class="action" size="mini" :disabled="busy || editingDescription" @tap="addMedia('image')">添加详情图片</button>
-      <button class="action" size="mini" :disabled="busy || editingDescription" @tap="addMedia('video')">添加详情视频</button>
+      <BrandDescriptionEditor :media-busy="busy" @insert-media="addMedia($event.kind, $event.position)" removable :document="description" @update="description = $event" @editing="editingDescription = $event" />
       <textarea v-model.trim="reason" maxlength="200" placeholder="填写入库原因" />
       <button class="action action-primary" form-type="submit" :disabled="busy || editingDescription">{{ application ? '保存入库并完成服务单' : '保存入库' }}</button>
     </form>
   </view>
 </template>
 <script setup>
+import MediaSourcePicker from '../../components/MediaSourcePicker.vue'
 import { reactive, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import { getSessionAccountId, request, requireSession } from '../../utils/api.js'
@@ -51,15 +51,16 @@ import { createVehicleDescriptionUploads } from '../../utils/vehicle-description
 import BrandDescriptionEditor from '../../components/BrandDescriptionEditor.vue'
 import VehicleSpecificationFields from '../../components/VehicleSpecificationFields.vue'
 import { specificationDraft, specificationPayload } from '../../utils/vehicle-specification.mjs'
+const mediaPicker = ref(null)
 const description = ref({ schema: 'daodaorv.rich-content', version: 1, nodes: [], assets: [] }), editingDescription = ref(false)
 const seats = ref(''), beds = ref('')
 const uploads = createVehicleDescriptionUploads()
-async function addMedia(kind) {
+async function addMedia(kind, position) {
   if (busy.value || editingDescription.value || actor !== getSessionAccountId()) return
   busy.value = true; error.value = ''
 
   try {
-    await uploads.add(kind, description.value, actor)
+    await uploads.add(kind, description.value, actor, mediaPicker.value, profile.value?.model, position)
   } catch (cause) {
     if (!String(cause.errMsg || '').includes('cancel')) error.value = cause.message || '详情媒体上传失败'
   } finally { busy.value = false }

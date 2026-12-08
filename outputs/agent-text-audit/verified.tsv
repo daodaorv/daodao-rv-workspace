@@ -1,0 +1,8 @@
+基线位置	陈述	分类	核实的依据	处置
+AGENTS.md:5	四端可见文案使用中文	部分可机制化	动态接口错误和通知模板不受单一模板文本扫描器覆盖	待开发有误报基线的分端探针，暂保留
+AGENTS.md:6	交付前运行静态检查及构建	可机制化	.github/workflows/quality-gate.yml 的 Static checks 和 Admin console tests and build 步骤	删除后文重复命令段；人工交付与 PR 时点不同，未删除全部要求
+AGENTS.md:7	在 HBuilderX 中验证移动端产物	判断	本地 Node 测试不能证明真机或 IDE 编译成功	等待消融，保留待决
+AGENTS.md:64	自动化写入限制在按次创建的测试库	可机制化	scripts/test-data-mutation-guard.test.mjs 覆盖生产环境、持久库、缺少明确 opt-in 及临时库名称	把已有 test:runtime 接入 PR CI；移除重复长段
+AGENTS.md:64	HTTP 写入前校验目标与隔离身份	可机制化	scripts/run-isolated-http-tests.test.mjs 覆盖开发 HTTP 目标拒绝及隔离身份传递；scripts/isolated-http-test.lib.test.mjs 覆盖隔离库身份	同上；工程自动化仅约束经过相应入口的调用
+AGENTS.md:64	人工开发库验收和迁移批准	判断	是否授权取决于具体用户任务	保留简短边界，消融待决
+docs/modules/vehicles/CHANGELOG.md:202	车辆规格字典曾通过同步检查	历史验证记录	当前 npm run check:vehicle-spec 在 backend/src/lib/vehicle-spec-format.ts 失败	按历史记录解释，不作当前通过证据，不自动覆盖四端文件

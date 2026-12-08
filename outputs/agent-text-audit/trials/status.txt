@@ -1,0 +1,8 @@
+已完成预登记基线的三个独立无父提交。fixtures.json 为物理目录与树标识；三个仓库均无远端、无 alternates、无历史父提交，已确认 git status --porcelain 为空。未将账户认证文件复制到实验目录。
+
+C 条件先做与任务无关的仪器校验。使用临时工作区和实际已认证 CLI，session_meta 后的 developer 输入列出了 engineering-workflow-router，user 输入同时含全局 AGENTS 标题、全局技能名称及 C 的单句。此回合零工具调用，输出 OK，输入 36,087 tokens。这是模型输入记录里的注入，不能计为模型主动打开这些文件。
+
+控制试验将 CODEX_HOME 指向独立空目录，并附加 --ignore-user-config；user 输入中全局根指令已消失，C 单句保留。developer 输入依然出现 Available skills 和 engineering-workflow-router。重试后服务返回 HTTP 401 缺少认证。两个校验的原始会话仅存本机，不把身份或其它私人文本提交到仓库。
+
+预登记明确要求 C 为零额外技能且须验证实际访问。C 的仪器校验失败。尚无有效编码重复、产物、盲评或可比较分数。按预登记规则不做去留推断。
+文件读取边界另行实测：在 C 仓库的父目录生成一次性随机 canary，已认证 CLI 以 -s read-only 在 C 中用 shell 读取。JSONL 工具结果和最终输出均精确包含源 canary。只读配置允许读取实验工作区以外文件。

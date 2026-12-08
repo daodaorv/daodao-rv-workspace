@@ -261,6 +261,10 @@ export function checkWechatConnection() {
   return request<{ available: boolean; checkedAt: string; message?: string }>('/admin/v1/system/settings/wechat/connection/check', { method: 'POST' })
 }
 
+export function checkAlipayConnection() {
+  return request<{ available: boolean; checkedAt: string; message?: string }>('/admin/v1/system/settings/alipay/connection/check', { method: 'POST' })
+}
+
 export function fetchMapClientConfig() {
   return request<{ keys: Array<{ id: string; key: string }> }>('/admin/v1/system/settings/map/client-config')
 }

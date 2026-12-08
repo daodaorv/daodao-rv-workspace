@@ -28,7 +28,8 @@ import {
 } from '../services/system-settings-service.js'
 import { healthyMapKeys, maskedMapKey, recordMapKeyFailure, recordMapKeySuccess, testMapKey, type MapErrorType } from '../services/map-key-pool.js'
 import { deleteWechatPem, merchantKeyMatchesCertificate, parseMerchantCertificate, saveWechatPem, validateWechatPublicKeyPem } from '../services/wechat-key-material.js'
-import { checkWechatConnection, wechatConfig } from '../services/online-payment-gateway.js'
+import { BusinessHttpError } from '../lib/http-error.js'
+import { checkAlipayConnection, checkWechatConnection, wechatConfig } from '../services/online-payment-gateway.js'
 import {
   clearManualVerificationData,
   seedManualVerificationTestData
@@ -766,6 +767,16 @@ function registerSettingsRoutes(app: FastifyInstance, authorize: (request: Fasti
       return success(result)
     } catch {
       return success({ available: false, checkedAt, message: '微信支付连接测试失败，请核对商户凭证、公钥 ID 和网络连接' })
+    }
+  })
+
+  app.post('/v1/system/settings/alipay/connection/check', { preHandler: [app.authenticate] }, async (request) => {
+    await authorize(request)
+    try {
+      return success(await checkAlipayConnection())
+    } catch (error) {
+      const message = error instanceof BusinessHttpError ? error.message : '支付宝连接测试失败，请检查配置和网络连接'
+      return success({ available: false, checkedAt: new Date().toISOString(), message })
     }
   })
 

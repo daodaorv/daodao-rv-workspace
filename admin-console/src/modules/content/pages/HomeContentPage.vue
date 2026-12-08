@@ -160,6 +160,7 @@
               <span>图片地址</span>
               <div class="asset-row">
                 <el-input v-model="block.config.image" placeholder="上传后自动回填图片地址" />
+                <LibraryMediaPicker :folder-name="pageState.title" folder-domain="content-pages" :owner-id="currentPageKey" @select="assets => { block.config.image = assets[0].url; block.config.imageAssetId = assets[0].id }" />
                 <el-button type="primary" plain @click="uploadBlockImage(block, 'image')">上传图片</el-button>
               </div>
               <img v-if="block.config.image" class="asset-preview" :src="block.config.image" alt="banner preview" />
@@ -190,6 +191,7 @@
               <span>背景图</span>
               <div class="asset-row">
                 <el-input v-model="block.config.image" />
+                <LibraryMediaPicker :folder-name="pageState.title" folder-domain="content-pages" :owner-id="currentPageKey" @select="assets => { block.config.image = assets[0].url; block.config.imageAssetId = assets[0].id }" />
                 <el-button type="primary" plain @click="uploadBlockImage(block, 'image')">上传图片</el-button>
               </div>
               <img v-if="block.config.image" class="asset-preview" :src="block.config.image" alt="hero preview" />
@@ -209,6 +211,7 @@
               <span>卡片背景图</span>
               <div class="asset-row">
                 <el-input v-model="block.config.image" />
+                <LibraryMediaPicker :folder-name="pageState.title" folder-domain="content-pages" :owner-id="currentPageKey" @select="assets => { block.config.image = assets[0].url; block.config.imageAssetId = assets[0].id }" />
                 <el-button type="primary" plain @click="uploadBlockImage(block, 'image')">上传图片</el-button>
               </div>
               <img v-if="block.config.image" class="asset-preview" :src="block.config.image" alt="feature preview" />
@@ -236,6 +239,7 @@
               <span>空状态图片</span>
               <div class="asset-row">
                 <el-input v-model="block.config.image" />
+                <LibraryMediaPicker :folder-name="pageState.title" folder-domain="content-pages" :owner-id="currentPageKey" @select="assets => { block.config.image = assets[0].url; block.config.imageAssetId = assets[0].id }" />
                 <el-button type="primary" plain @click="uploadBlockImage(block, 'image')">上传图片</el-button>
               </div>
               <img v-if="block.config.image" class="asset-preview" :src="block.config.image" alt="empty preview" />
@@ -263,6 +267,7 @@
               <span>海报底图</span>
               <div class="asset-row">
                 <el-input v-model="block.config.image" />
+                <LibraryMediaPicker :folder-name="pageState.title" folder-domain="content-pages" :owner-id="currentPageKey" @select="assets => { block.config.image = assets[0].url; block.config.imageAssetId = assets[0].id }" />
                 <el-button type="primary" plain @click="uploadBlockImage(block, 'image')">上传图片</el-button>
               </div>
               <img v-if="block.config.image" class="asset-preview" :src="block.config.image" alt="poster preview" />
@@ -326,6 +331,7 @@
 </template>
 
 <script setup lang="ts">
+import LibraryMediaPicker from '@/shared/components/LibraryMediaPicker.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import DecorationPagePreview from '../components/DecorationPagePreview.vue'

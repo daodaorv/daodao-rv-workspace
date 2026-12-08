@@ -4663,3 +4663,25 @@ model VehicleIntake {
   @@index([vehicleId, createdAt])
   @@index([vin, createdAt])
 }
+// Storage deletion receipts outlive the referenceable asset and support exact-key retry.
+model MediaDeletionObject {
+  id              String   @id
+  filename        String   @db.LongText
+  mimeType        String   @db.LongText
+  folderId        String?
+  storageProvider String
+  objectKey       String?  @db.LongText
+  path            String   @db.LongText
+  url             String   @db.LongText
+  deleteFolder    Boolean  @default(false)
+  bucket          String?
+  endpoint        String?
+  objectVersion   String? @db.Text
+  status          String   @default("pending")
+  error           String?  @db.LongText
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([folderId, status])
+  @@index([status, updatedAt])
+}

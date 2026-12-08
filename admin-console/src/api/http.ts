@@ -93,11 +93,19 @@ async function fetchWithAuth(url: string, init: RequestInit) {
   }
   return response
 }
+export class RateLimitError extends Error {
+  constructor(readonly retryAfterMs: number) { super('请求过于频繁，请稍后重试') }
+}
 export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers || {})
   const isFormData = typeof FormData !== 'undefined' && init?.body instanceof FormData
   if (typeof init?.body !== 'undefined' && !isFormData) headers.set('content-type', 'application/json')
   const response = await fetchWithAuth(`${API_BASE_URL}${path}`, { ...init, headers })
+  if (response.status === 429) {
+    const header = response.headers.get('retry-after')?.trim() || ''
+    const delay = /^\d+$/.test(header) ? Number(header) * 1000 : Date.parse(header) - Date.now()
+    throw new RateLimitError(Number.isFinite(delay) ? Math.max(1000, delay) : 60000)
+  }
   const payload = (await response.json()) as ApiResponse<T>
   if (!response.ok || payload.code !== 0)
     throw new Error(payload.message || `request failed: ${response.status}`)

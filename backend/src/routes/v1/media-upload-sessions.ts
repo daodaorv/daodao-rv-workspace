@@ -1,3 +1,4 @@
+import { authorizeOpsContent } from '../ops-content-permissions.js'
 import { vehicleStaffScope } from '../../services/vehicle-staff-scope.js'
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
@@ -44,9 +45,13 @@ export async function registerMediaUploadSessionRoutes(app: FastifyInstance) {
       ? new Set([...ADMIN_DRAFT_DOMAINS, 'hosting'])
       : CUSTOMER_DRAFT_DOMAINS
     let permitted = allowedDomains.has(body.domain)
-    if (request.user.userType === 'mobile_admin' && ['vehicles', 'vehicle-models'].includes(body.domain) && ['detail', 'video'].includes(body.purpose)) {
+    if (request.user.userType === 'mobile_admin' && ['vehicles', 'vehicle-models'].includes(body.domain) && ['detail', 'video', 'gallery'].includes(body.purpose)) {
       const scope = await vehicleStaffScope(app, request)
       permitted = body.domain === 'vehicle-models' ? scope.scopeType === 'platform' : !body.ownerId && !body.entity
+    }
+    if (request.user.userType === 'mobile_admin' && body.domain === 'help' && ['detail', 'video'].includes(body.purpose)) {
+      await authorizeOpsContent(app, request, 'content.help_articles.manage')
+      permitted = true
     }
     if (!permitted) return reply.status(403).send({ code: 403, message: '当前账号不能创建该业务媒体上传会话', data: null })
     const ownerType = body.ownerType ?? body.entity?.type
@@ -74,6 +79,7 @@ export async function registerMediaUploadSessionRoutes(app: FastifyInstance) {
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
     const session = await app.prisma.mediaUploadSession.findUnique({ where: { id } })
     if (!session || session.createdBy !== request.user.sub) return reply.status(404).send({ code: 404, message: '上传会话不存在', data: null })
+    if (session.domain === 'help' && request.user.userType === 'mobile_admin') await authorizeOpsContent(app, request, 'content.help_articles.manage')
     if (session.domain === 'vehicles' && request.user.userType === 'mobile_admin') await vehicleStaffScope(app, request)
     if (session.domain === 'vehicle-models' && request.user.userType === 'mobile_admin' && (await vehicleStaffScope(app, request)).scopeType !== 'platform') {
       return reply.status(403).send({ code: 403, message: '只有平台车辆管理员可以上传品牌资料', data: null })
