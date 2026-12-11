@@ -58,23 +58,34 @@ describe('订单交付车牌补录', () => {
     const roleCode = `plate-role-${fixtureId}`
     const staffId = `plate-staff-${fixtureId}`
     const roles = [{ id: 99, code: roleCode, name: '现场车牌测试', type: 'admin' }]
-    const staffToken = app.jwt.sign({ sub: staffId, phone: '', roles: [], userType: 'mobile_admin' })
-    const mobileHeaders = { authorization: `Bearer ${staffToken}` }
+    const mobileHeaders = { authorization: '' }
+    const selectStore = async (storeId: string) => {
+      const result = await app.inject({ method: 'PUT', url: '/api/v1/auth/workspace', headers: mobileHeaders, payload: { storeId } })
+      expect(result.statusCode, result.body).toBe(200)
+    }
     const detail = () => app.inject({ method: 'GET', url: `/api/ops/v1/rental-orders/${orderId}`, headers: mobileHeaders })
     const plate = `粤B${fixtureId.slice(0, 5).toUpperCase()}`
     const submit = (vehicle = vehicleId) => app.inject({ method: 'PATCH', url: `/api/ops/v1/rental-orders/${orderId}/vehicle-license-plate`, headers: mobileHeaders, payload: { vehicleId: vehicle, licensePlate: plate } })
     try {
       await db.vehicle.update({ where: { id: vehicleId }, data: { licensePlate: null } })
       await db.adminRolePermission.create({ data: { roleCode, roleName: '车牌补录测试', permissions: ['orders.decision.review'] } })
-      await db.account.create({ data: { id: staffId, phone: staffId, nickname: '现场员工', passwordHash: 'unused', userType: 'mobile_admin', roles: [], adminStoreId: 'store_hz_001' } })
+      const { passwordHash } = await db.account.findUniqueOrThrow({ where: { phone: '13900000000' }, select: { passwordHash: true } })
+      const phone = '13900009684'
+      await db.account.create({ data: { id: staffId, phone, nickname: '现场员工', passwordHash, userType: 'staff', staffScope: 'store', roles: [], staffStores: { create: [{ storeId: 'store_hz_001' }, { storeId: 'store_hz_002' }] } } })
+      const login = await app.inject({ method: 'POST', url: '/api/v1/auth/login', payload: { phone, password: 'Passw0rd!' } })
+      expect(login.statusCode, login.body).toBe(200)
+      mobileHeaders.authorization = `Bearer ${login.json().data.token}`
+      await selectStore('store_hz_001')
       const read = async () => { const response = await detail(); expect(response.statusCode, response.body).toBe(200); return response.json().data }
       expect((await read()).canRegisterVehiclePlate).toBe(false)
       expect((await submit()).statusCode).toBe(403)
-      await db.account.update({ where: { id: staffId }, data: { roles, adminStoreId: 'store_hz_002' } })
+      await db.account.update({ where: { id: staffId }, data: { roles } })
+      await selectStore('store_hz_002')
       expect((await read()).canRegisterVehiclePlate).toBe(false)
       expect((await submit()).statusCode).toBe(404)
-      await db.account.update({ where: { id: staffId }, data: { adminStoreId: 'store_hz_001', status: 'disabled' } })
-      expect((await submit()).statusCode).toBe(403)
+      await selectStore('store_hz_001')
+      await db.account.update({ where: { id: staffId }, data: { status: 'disabled' } })
+      expect((await submit()).statusCode).toBe(401)
       await db.account.update({ where: { id: staffId }, data: { status: 'active' } })
       for (const blocked of [{ status: 'completed' }, { status: 'ready', archivedAt: new Date() }, { archivedAt: null, cancellationRequestStatus: 'pending' }]) {
         await db.order.update({ where: { id: orderId }, data: blocked })

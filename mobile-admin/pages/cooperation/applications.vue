@@ -12,7 +12,7 @@
       </view>
       <template v-else>
         <view class="toolbar">
-          <button size="mini" :disabled="busy" @tap="toggleForm">{{ showForm ? '查看我的申请' : '发起申请' }}</button>
+          <button v-if="!handoffEnabled" size="mini" :disabled="busy" @tap="toggleForm">{{ showForm ? '查看我的申请' : '发起申请' }}</button>
           <button size="mini" :disabled="busy" @tap="signOut">退出合作商登录</button>
         </view>
         <form v-if="showForm" class="card" @submit="submit">
@@ -118,6 +118,7 @@ const selected = ref(null)
 const vehicleKeyword = ref('')
 const vehicleCase = ref('in_store')
 const showForm = ref(false)
+const handoffEnabled = import.meta.env.VITE_HANDOFF_SERVICES_ENABLED === 'true'
 const submittedNo = ref('')
 const page = ref(1)
 const hasMore = ref(false)

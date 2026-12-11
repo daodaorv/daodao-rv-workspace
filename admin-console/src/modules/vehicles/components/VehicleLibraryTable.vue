@@ -4,11 +4,9 @@
     <el-table-column label="门店" min-width="160"><template #default="{ row }">{{ row.store.name }}</template></el-table-column>
     <el-table-column label="来源" min-width="130"><template #default="{ row }">{{ getVehicleSourceTypeLabel(row.sourceType) }}</template></el-table-column>
     <el-table-column v-if="rentalCommissionEnabled" label="来源主体" min-width="110"><template #default="{ row }">{{ sourceOwners.find(owner => owner.id === row.sourceOwnerId)?.label || '—' }}</template></el-table-column>
-    <el-table-column v-if="rentalCommissionEnabled" label="合作方式与已保存价格" min-width="170"><template #default="{ row }">
-      <template v-if="row.cooperationTerms?.mode === 'points'">按订单分润点 · {{ row.cooperationTerms.platformBasisPoints / 100 }}%</template>
-      <template v-else-if="row.cooperationTerms?.mode === 'floor'">按天底价 · {{ row.cooperationTerms.dailyCents / 100 }} 元</template>
-      <template v-else-if="row.sourceType === 'hosting'">{{ hostingRatio(row) }}</template>
-      <template v-else-if="row.sourceType === 'partner'">待填写</template><template v-else>—</template>
+    <el-table-column v-if="rentalCommissionEnabled" label="供车结算依据" min-width="170"><template #default="{ row }">
+      <template v-if="row.sourceType === 'hosting'">{{ hostingRatio(row) }}</template>
+      <template v-else-if="row.sourceType === 'partner'">车辆租赁成本</template><template v-else>—</template>
     </template></el-table-column>
     <el-table-column v-if="rentalCommissionEnabled" label="当前档期" min-width="105"><template #default="{ row }">{{ currentSchedule[row.id] || '待查询' }}</template></el-table-column>
     <el-table-column label="证照" min-width="220"><template #default="{ row }"><span>{{ row.operationCertificateNo || '未录入运营证' }}</span><small class="muted">保险 {{ row.insuranceStatus || '-' }} / 年检 {{ row.inspectionExpireAt || '-' }}</small></template></el-table-column>

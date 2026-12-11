@@ -289,14 +289,18 @@ describe('rental return SMS contract', () => {
       await prisma.notificationMessage.createMany({ data: future })
       try {
         await runNotificationDeliveryCycle(prisma, latePickup)
+        expect(await prisma.notificationMessage.count({ where: { id: { in: future.map(row => row.id) }, status: 'pending' } })).toBe(future.length)
       } finally {
         await prisma.notificationMessage.deleteMany({ where: { id: { in: future.map(row => row.id) } } })
       }
       expect(await prisma.notificationMessage.findUnique({ where: { id: lateNotice.id } })).toMatchObject({ status: 'sent' })
-      expect(fetchMock).toHaveBeenCalledTimes(2)
-      expect(request(1).get('TemplateCode')).toBe('TEST-AFTER')
-      expect(request(1).get('PhoneNumbers')).toBe(order.contactPhone)
-      expect(JSON.parse(request(1).get('TemplateParam') ?? '')).toEqual({ order_sn: order.orderNo })
+      // The delivery cycle drains the whole database queue, including other orders.
+      const orderRequests = fetchMock.mock.calls.map((_, index) => request(index)).filter(params =>
+        JSON.parse(params.get('TemplateParam') ?? '{}').order_sn === order.orderNo)
+      expect(orderRequests).toHaveLength(2)
+      expect(orderRequests[1].get('TemplateCode')).toBe('TEST-AFTER')
+      expect(orderRequests[1].get('PhoneNumbers')).toBe(order.contactPhone)
+      expect(JSON.parse(orderRequests[1].get('TemplateParam') ?? '')).toEqual({ order_sn: order.orderNo })
 
       const list = await app.inject({ method: 'GET', url: '/api/v1/notifications', headers })
       expect(list.statusCode).toBe(200)

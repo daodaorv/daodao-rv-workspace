@@ -13,7 +13,7 @@ export async function registerMallLeadActions(app: FastifyInstance) {
     const lead = await app.prisma.salesLead.findUnique({ where: { id }, include: { listing: { select: { storeId: true } } } })
     if (!lead) throw createHttpError(404, '销售线索不存在')
     if (scope.type === 'store' && (!scope.storeId || lead.listing?.storeId !== scope.storeId)) throw createHttpError(403, '不能查看其他门店接待人员')
-    return success(await app.prisma.account.findMany({ where: { userType: { in: ['pc_admin', 'mobile_admin'] }, status: 'active', OR: [{ userType: 'pc_admin', adminStoreId: null }, ...(lead.listing?.storeId ? [{ adminStoreId: lead.listing.storeId }] : [])], ...(keyword ? await insensitiveWhere(app.prisma, 'Account', ['nickname'], keyword) : {}) }, select: { id: true, nickname: true }, take: 50, orderBy: [{ nickname: 'asc' }, { id: 'asc' }] }))
+    return success(await app.prisma.account.findMany({ where: { userType: 'staff', status: 'active', OR: [{ staffScope: 'headquarters' }, ...(lead.listing?.storeId ? [{ staffScope: 'store', staffStores: { some: { storeId: lead.listing.storeId } } }] : [])], ...(keyword ? await insensitiveWhere(app.prisma, 'Account', ['nickname'], keyword) : {}) }, select: { id: true, nickname: true }, take: 50, orderBy: [{ nickname: 'asc' }, { id: 'asc' }] }))
   })
   for (const action of ['assign', 'stage'] as const) {
     app.post(`/v1/mall/leads/:id/${action}`, { preHandler: [app.authenticate] }, async (request: FastifyRequest) => {
@@ -28,10 +28,9 @@ export async function registerMallLeadActions(app: FastifyInstance) {
         if (lead.updatedAt.getTime() !== body.expectedVersion.getTime()) throw createHttpError(409, '线索已被其他人员修改，请刷新后重试')
         if (action === 'assign') {
           if (!body.assigneeId || body.status) throw createHttpError(400, '请指定接待负责人')
-          const assignee = await tx.account.findUnique({ where: { id: body.assigneeId }, select: { status: true, userType: true, adminStoreId: true } })
-          if (!assignee || assignee.status !== 'active' || !['pc_admin','mobile_admin'].includes(assignee.userType)) throw createHttpError(400, '接待负责人不存在、已停用或不是管理人员')
-          if (assignee.userType === 'mobile_admin' && assignee.adminStoreId !== lead.listing?.storeId) throw createHttpError(403, '现场接待人员须绑定线索所在门店')
-          if (assignee.adminStoreId && assignee.adminStoreId !== lead.listing?.storeId) throw createHttpError(403, '负责人不属于线索所在门店')
+          const assignee = await tx.account.findUnique({ where: { id: body.assigneeId }, select: { status: true, userType: true, staffScope: true, staffStores: { select: { storeId: true } } } })
+          if (!assignee || assignee.status !== 'active' || assignee.userType !== 'staff') throw createHttpError(400, '接待负责人不存在、已停用或不是管理人员')
+          if (assignee.staffScope !== 'headquarters' && !(assignee.staffScope === 'store' && assignee.staffStores.some(binding => binding.storeId === lead.listing?.storeId))) throw createHttpError(403, '负责人不属于线索所在门店')
         } else {
           const transitions: Record<string, string[]> = { new: ['contacted', 'lost'], contacted: ['viewing', 'negotiating', 'lost'], viewing: ['negotiating', 'lost'], negotiating: ['lost'], won: [], lost: [] }
           if (body.assigneeId || !body.status || !transitions[lead.status]?.includes(body.status)) throw createHttpError(409, '线索阶段不允许该变更；成交须关联真实交易')

@@ -2040,42 +2040,6 @@ function registerRemainingVehicleRoutes(app: FastifyInstance) {
     })
   })
 
-  app.post('/v1/vehicles/cooperation-terms/apply', { preHandler: [app.authenticate] }, async request => {
-    ensurePcAdminUser(request)
-    requireCooperationTermsEnabled()
-    const { vehicleIds, cooperationTerms } = z.object({
-      vehicleIds: z.array(z.string().trim().min(1)).min(1).max(100),
-      cooperationTerms: vehicleCooperationTermsSchema
-    }).strict().parse(request.body)
-    const scope = await getAdminDataScope(app, request)
-    const ids = [...new Set(vehicleIds)].sort()
-    const vehicles = await app.prisma.vehicle.findMany({ where: { id: { in: ids } }, include: { store: true } })
-    if (vehicles.length !== ids.length) throw createHttpError(404, '部分车辆不存在')
-    for (const vehicle of vehicles) {
-      await ensureAdminStoreScope(app, request, scope, {
-        actionCode: 'vehicles.manage', targetType: 'vehicle', targetId: vehicle.id,
-        storeId: vehicle.storeId, organizationId: vehicle.store.cityId
-      })
-    }
-    await app.prisma.$transaction(async tx => {
-      for (const id of ids) {
-        const vehicle = vehicles.find(item => item.id === id)!
-        if (vehicle.sourceType !== 'partner' || !vehicle.sourceOwnerId) throw createHttpError(400, '只能向已绑定合作方的车辆套用合作方式')
-        await validateVehicleSourceOwner(tx, 'partner', vehicle.sourceOwnerId)
-        const result = await tx.vehicle.updateMany({
-          where: { id, sourceType: 'partner', sourceOwnerId: vehicle.sourceOwnerId, storeId: vehicle.storeId },
-          data: { cooperationTerms }
-        })
-        if (result.count !== 1) throw createHttpError(409, '车辆来源或门店已变化，请刷新后重试')
-        await tx.adminAuditLog.create({ data: {
-          module: 'vehicles', action: 'vehicles.cooperation-terms.apply', actorId: request.user.sub,
-          targetType: 'vehicle', targetId: id, after: cooperationTerms
-        } })
-      }
-    })
-    return success({ updatedCount: ids.length })
-  })
-
   app.get('/v1/vehicles/source-owners', { preHandler: [app.authenticate] }, async request => {
     ensurePcAdminUser(request)
     const query = sourceOwnersQuerySchema.parse(request.query)
@@ -2142,7 +2106,7 @@ function registerRemainingVehicleRoutes(app: FastifyInstance) {
   })
 
   app.get('/v1/vehicles/:id/acceptance-history', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+    await ensureAdminActionPermission(app, request, 'vehicles.manage')
     await ensureAdminActionPermission(app, request, 'fulfillment.dispatch')
     if (process.env.UNIFIED_ACCEPTANCE_ENABLED !== 'true') throw createHttpError(503, '统一验收尚未启用')
     const { id } = request.params as { id: string }
@@ -2444,7 +2408,8 @@ function registerRemainingVehicleRoutes(app: FastifyInstance) {
     const lock = await app.prisma.vehicleLock.findFirst({
       where: {
         id: lockId,
-        vehicleId: id
+        vehicleId: id,
+        orderNo: 'ADMIN_MANUAL_UNAVAILABLE'
       }
     })
 

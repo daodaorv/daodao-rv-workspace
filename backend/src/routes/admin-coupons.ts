@@ -1,4 +1,4 @@
-import { normalizeRoleValues, resolveRolePermissions } from '../services/system-role-service.js'
+import { authorizeOpsContent } from './ops-content-permissions.js'
 import { randomUUID } from 'node:crypto'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import type { Prisma } from '@prisma/client'
@@ -298,11 +298,8 @@ export async function registerAdminCouponRoutes(app: FastifyInstance) {
 
 export function registerOpsCouponRoutes(app: FastifyInstance) {
   registerCouponHandlers(app, async request => {
-    if (request.user.userType !== 'mobile_admin') throw createHttpError(403, '请使用员工账号')
-    const account = await app.prisma.account.findFirst({ where: { id: request.user.sub, userType: 'mobile_admin', status: 'active' }, select: { roles: true } })
-    const roles = normalizeRoleValues(account?.roles)
     const permission = request.method === 'GET' ? 'coupon.templates.view' : 'coupon.templates.manage'
-    if (!roles.some(role => role.code === 'pc_admin') || !(await resolveRolePermissions(app.prisma, roles)).includes(permission)) throw createHttpError(403, '无优惠券操作权限')
+    await authorizeOpsContent(app, request, permission)
   })
 }
 

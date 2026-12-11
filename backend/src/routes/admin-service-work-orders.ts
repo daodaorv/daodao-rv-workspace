@@ -4,8 +4,7 @@ import { insensitiveWhere } from '../lib/mysql-search.js'
 import { Prisma } from '@prisma/client'
 import { z } from 'zod'
 import { success } from '../lib/response.js'
-import { createHttpError, getAdminDataScope, resolveDataScope } from './admin-helpers.js'
-import { normalizeRoleValues, resolveRolePermissions } from '../services/system-role-service.js'
+import { createHttpError, getAdminAuthorizationContext } from './admin-helpers.js'
 import { applyCommissionRefundAdjustment, settleServiceWorkOrderCommission } from '../services/commission-settlement-service.js'
 import { resolveResourceAttribution } from '../services/cooperation-attribution-service.js'
 import { resolveActiveCommissionPlan } from '../services/commission-plan-service.js'
@@ -16,8 +15,11 @@ import { readOssAssetContent } from '../services/media-asset-service.js'
 import { createOssClient, isOssConfigUsable, resolveOssConfig } from '../services/oss-config-service.js'
 import { validateFixedServicePackage } from '../services/service-package.js'
 
+import { isRentalInventoryWindowAvailable } from '../services/special-offer-service.js'
+
 const createSchema = z.object({
   serviceType: z.enum(['cleaning', 'repair', 'maintenance', 'inspection']), vehicleId: z.string().trim().optional(), storeId: z.string().trim().optional(), sourceId: z.string().trim().optional(), sourceNo: z.string().trim().min(1).max(120).optional(),
+  inventoryStartAt: z.string().datetime({offset:true}).optional(), inventoryEndAt: z.string().datetime({offset:true}).optional(),
   publishedAmountCents: z.number().int().nonnegative().max(2147483647), executorAmountCents: z.number().int().nonnegative().max(2147483647), platformFeeCents: z.number().int().nonnegative().max(2147483647).default(0), materialAmountCents: z.number().int().nonnegative().max(2147483647).default(0),
   feeSnapshot: z.array(z.object({ id: z.string().trim().min(1), feeType: z.string().trim().min(1), name: z.string().trim().min(1), amountCents: z.number().int().nonnegative(), excludeFromCommission: z.boolean().default(false) }).strict()).max(50).optional(), executorDirectoryId: z.string().trim().min(1).optional(),
   requirementSnapshot: z.record(z.unknown()).default({}), packageId: z.string().trim().min(1).optional()
@@ -34,19 +36,8 @@ const packageInputSchema = z.object({
   evidenceRules: z.record(z.unknown()).default({}),
 }).strict()
 
-async function platformOrStore(app: FastifyInstance, request: Parameters<typeof getAdminDataScope>[1]) {
-  if (request.url.startsWith('/api/ops/')) {
-    if (request.user.userType !== 'mobile_admin') throw createHttpError(403, '请使用员工账号')
-    const staff = await app.prisma.account.findFirst({ where: { id: request.user.sub, userType: 'mobile_admin', status: 'active' }, select: { roles: true, adminStoreId: true, adminOrganizationId: true } })
-    const roles = normalizeRoleValues(staff?.roles)
-    if (!staff || !(await resolveRolePermissions(app.prisma, roles)).includes('fulfillment.dispatch')) throw createHttpError(403, '当前员工没有工单派发权限')
-    if (!roles.some(role => role.code === 'pc_admin') && !staff.adminStoreId) throw createHttpError(403, '当前员工未绑定可管理门店')
-    return resolveDataScope(staff)
-  }
-  if (request.user.userType !== 'pc_admin') throw createHttpError(403, '仅管理端可以发布服务工单')
-  const scope = await getAdminDataScope(app, request)
-  if (scope.type !== 'platform' && !scope.storeId) throw createHttpError(403, '当前账号未绑定可管理门店')
-  return scope
+async function platformOrStore(app: FastifyInstance, request: Parameters<typeof getAdminAuthorizationContext>[1]) {
+  return (await getAdminAuthorizationContext(app, request, 'fulfillment.dispatch')).dataScope
 }
 
 export async function registerAdminServiceWorkOrderRoutes(app: FastifyInstance) {
@@ -125,7 +116,7 @@ export async function registerAdminServiceWorkOrderRoutes(app: FastifyInstance) 
     if (body.packageId && !selectedPackage) throw createHttpError(400, '整备套餐不存在、已停用或不适用于当前门店')
     const packageSnapshotInput = selectedPackage ? { id: selectedPackage.id, version: selectedPackage.version, name: selectedPackage.name, fixedAmountCents: selectedPackage.fixedAmountCents, items: selectedPackage.items as Array<{ code: string; name: string; required?: boolean }> } : undefined
     const packageSnapshot = validateFixedServicePackage({ serviceCode: body.serviceType, executorAmountCents: body.executorAmountCents, packageSnapshot: packageSnapshotInput })
-    const { packageId: _packageId, ...workOrderBody } = body
+    const { packageId: _packageId, inventoryStartAt, inventoryEndAt, ...workOrderBody } = body
     const catalogItem = await requireActiveServiceCatalogItem(app.prisma, body.serviceType)
     if (!catalogItem || !['fulfillment', 'aftersale'].includes(catalogItem.category)) throw createHttpError(400, '服务项目未在统一服务目录中启用')
     if (scope.type !== 'platform' && storeId !== scope.storeId) throw createHttpError(403, '只能向所属门店发布工单')
@@ -148,6 +139,14 @@ export async function registerAdminServiceWorkOrderRoutes(app: FastifyInstance) 
     if (body.feeSnapshot && feeSnapshot.filter(item => item.feeType === 'material_fee').reduce((sum, item) => sum + item.amountCents, 0) !== body.materialAmountCents) throw createHttpError(400, '材料费收费项快照与金额不一致')
     const row = await app.prisma.$transaction(async tx => {
       const id = randomUUID()
+      if (body.vehicleId) {
+        await tx.$queryRaw`SELECT id FROM Vehicle WHERE id = ${body.vehicleId} FOR UPDATE`
+        const startDate = inventoryStartAt ? new Date(inventoryStartAt) : new Date()
+        const endDate = inventoryEndAt ? new Date(inventoryEndAt) : new Date('9999-12-31T00:00:00Z')
+        if (endDate <= startDate) throw createHttpError(400, '占用结束时间须晚于开始时间')
+        if (!await isRentalInventoryWindowAvailable(tx, body.vehicleId, startDate, endDate)) throw createHttpError(409, '车辆在工单占用时段内不可用')
+        await tx.vehicleLock.create({data:{vehicleId:body.vehicleId, accountId:request.user.sub, orderNo:workOrderNo, lockType:'maintenance', startDate, endDate, expiresAt:endDate}})
+      }
       const resolved = await resolveActiveCommissionPlan(tx, 'service', feeSnapshot, 'service', id)
       const plan = resolved ? await tx.commissionPlan.findUniqueOrThrow({ where: { id: resolved.planId } }) : null
       const attribution = body.vehicleId ? await resolveResourceAttribution(tx, 'vehicle', body.vehicleId) : { partners: [] }
@@ -185,13 +184,18 @@ export async function registerAdminServiceWorkOrderRoutes(app: FastifyInstance) 
       const workOrder = await tx.serviceWorkOrder.findFirst({ where: { id, ...(scope.type === 'store' && scope.storeId ? { storeId: scope.storeId } : {}) } })
       if (!workOrder) throw createHttpError(404, '服务工单不存在')
       if (workOrder.status === 'completed') return workOrder
-      if (workOrder.status !== 'pending_acceptance' || !workOrder.assigneeId || !workOrder.executorDirectoryId) throw createHttpError(409, '工单尚未绑定有效执行主体或没有提交完成')
+      if (workOrder.status !== 'pending_acceptance' || !workOrder.executorDirectoryId) throw createHttpError(409, '工单尚未绑定有效执行主体或没有提交完成')
       const directory = await tx.serviceExecutorDirectory.findUnique({ where: { id: workOrder.executorDirectoryId } }); if (!directory) throw createHttpError(409, '执行主体不存在，不能生成应付')
-      const acceptanceSnapshot = { acceptedById: request.user.sub, acceptedAt: new Date().toISOString(), note: body.note, executorDirectoryId: directory.id, executorAmountCents: workOrder.executorAmountCents, evidence: workOrder.evidence }
+      const completion = await tx.adminAuditLog.findFirst({
+        where: { targetType: 'service_work_order', targetId: id, action: { in: ['service_work_order.complete', 'service_work_order.proxy_complete'] } },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], select: { id: true }
+      })
+      const acceptanceSnapshot = { acceptedById: request.user.sub, acceptedAt: new Date().toISOString(), note: body.note, completionRecordId: completion?.id ?? null, executorDirectoryId: directory.id, executorAmountCents: workOrder.executorAmountCents, evidence: workOrder.evidence }
       const updated = await tx.serviceWorkOrder.update({ where: { id }, data: { status: 'completed', acceptanceSnapshot } })
+      await tx.vehicleLock.updateMany({where:{vehicleId:workOrder.vehicleId ?? '',orderNo:workOrder.workOrderNo,lockType:'maintenance',releasedAt:null},data:{releasedAt:new Date()}})
       const serviceCode = workOrder.serviceCode ?? workOrder.serviceType
       const payableSourceType = serviceCode === 'cleaning' ? 'cleaning' : serviceCode === 'repair' ? 'repair' : 'maintenance'
-      const payableSubjectId = directory.subjectType === 'partner' ? directory.partnerId! : directory.accountId!
+      const payableSubjectId = directory.subjectType === 'technician' ? directory.id : directory.subjectType === 'partner' ? directory.partnerId! : directory.accountId!
       await tx.supplierSettlement.upsert({
         where: { subjectId_sourceType_sourceId: { subjectId: payableSubjectId, sourceType: payableSourceType, sourceId: workOrder.id } },
         create: { subjectId: payableSubjectId, subjectType: directory.subjectType, sourceType: payableSourceType, sourceId: workOrder.id, sourceNo: workOrder.workOrderNo, quotedCents: workOrder.executorAmountCents, approvedCents: workOrder.executorAmountCents, privateCostSnapshot: { workOrderNo: workOrder.workOrderNo, serviceType: serviceCode, executorDirectoryId: directory.id, subjectType: directory.subjectType, subjectId: payableSubjectId, assigneeId: workOrder.assigneeId, executorAmountCents: workOrder.executorAmountCents, note: body.note }, createdById: request.user.sub },
@@ -264,6 +268,7 @@ export async function registerAdminServiceWorkOrderRoutes(app: FastifyInstance) 
       if (['completed', 'cancelled'].includes(workOrder.status)) throw createHttpError(409, '当前工单不能取消')
       const requirementSnapshot = { ...(workOrder.requirementSnapshot as Record<string, unknown>), cancelNote: body.note, cancelledAt: new Date().toISOString() }
       const row = await tx.serviceWorkOrder.update({ where: { id }, data: { status: 'cancelled', requirementSnapshot } })
+      await tx.vehicleLock.updateMany({where:{vehicleId:workOrder.vehicleId ?? '',orderNo:workOrder.workOrderNo,lockType:'maintenance',releasedAt:null},data:{releasedAt:new Date()}})
       await tx.adminAuditLog.create({ data: { module: 'fulfillment', action: 'service_work_order.cancel', actorId: request.user.sub, targetType: 'service_work_order', targetId: id, reason: body.note, before: { status: workOrder.status }, after: { status: row.status, requirementSnapshot } } })
       return row
     }))
@@ -276,9 +281,13 @@ export async function registerAdminServiceWorkOrderRoutes(app: FastifyInstance) 
     if (!workOrder) throw createHttpError(404, '服务工单不存在')
     const operations = await app.prisma.adminAuditLog.findMany({
       where: { targetType: 'service_work_order', targetId: id }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-      select: { id: true, action: true, reason: true, createdAt: true },
+      select: { id: true, action: true, reason: true, createdAt: true, actorId: true, after: true },
     })
-    return success({ workOrder, operations, events: workOrder.fulfillmentTasks.flatMap(task => task.logs.map(log => ({ ...log, taskNo: task.taskNo }))) })
+    const timeline = operations.map(({ after, ...operation }) => {
+      if (operation.action !== 'service_work_order.proxy_complete' || !after || typeof after !== 'object' || Array.isArray(after)) return operation
+      return { ...operation, recording: { actualWorker: after.actualWorker, result: after.result, serviceDocumentNo: after.serviceDocumentNo, partnerId: after.partnerId, evidence: after.evidence } }
+    })
+    return success({ workOrder, operations: timeline, events: workOrder.fulfillmentTasks.flatMap(task => task.logs.map(log => ({ ...log, taskNo: task.taskNo }))) })
   })
 
   app.post('/v1/service-work-orders/:id/commission-refund-adjustment', { preHandler: [app.authenticate] }, async request => {

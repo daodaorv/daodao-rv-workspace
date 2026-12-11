@@ -1,5 +1,5 @@
 import type { RouteRecordRaw } from 'vue-router'
-import { cooperationManagementEnabled, cooperationServiceEnabled, rentalCommissionEnabled } from '@/config/business-features'
+import { handoffServicesEnabled, cooperationManagementEnabled, cooperationServiceEnabled, rentalCommissionEnabled } from '@/config/business-features'
 export const routes: RouteRecordRaw[] = [
   {
     path: '/login',
@@ -9,11 +9,15 @@ export const routes: RouteRecordRaw[] = [
       public: true
     }
   },
-  ...(cooperationServiceEnabled ? [{
+  ...(cooperationServiceEnabled || handoffServicesEnabled ? [{
     path: '/cooperation-services/apply',
     name: 'partner-service-applications',
-    component: () => import('@/modules/cooperation/PartnerServiceApplicationsPage.vue'),
+    component: handoffServicesEnabled ? () => import('@/modules/cooperation/PartnerHandoffPage.vue') : () => import('@/modules/cooperation/PartnerServiceApplicationsPage.vue'),
     meta: { public: true }
+  }] : []),
+  ...(cooperationServiceEnabled && handoffServicesEnabled ? [{
+    path: '/cooperation-services/apply/history', name: 'partner-service-history',
+    component: () => import('@/modules/cooperation/PartnerServiceApplicationsPage.vue'), meta: { public: true }
   }] : []),
   {
     path: '/',
@@ -27,7 +31,10 @@ export const routes: RouteRecordRaw[] = [
       }] : []),
       ...(cooperationManagementEnabled ? [
         { path: 'cooperation-services/partners', name: 'cooperation-profiles', component: () => import('@/modules/cooperation/CooperationProfilesPage.vue'), meta: { requiresAuth: true, moduleCode: 'cooperation', actionCode: 'cooperation.partners.manage', dataScopeType: 'platform' } },
-        { path: 'cooperation-services/rules', name: 'cooperation-rules', component: () => import('@/modules/cooperation/CooperationRulesPage.vue'), meta: { requiresAuth: true, moduleCode: 'cooperation', actionCode: 'cooperation.partners.manage', dataScopeType: 'platform' } },
+      ] : []),
+      ...(handoffServicesEnabled || cooperationManagementEnabled ? [
+        { path: 'cooperation-services/rules', redirect: '/value-fees/handoff-services' },
+        { path: 'value-fees/handoff-services', name: 'cooperation-rules', component: handoffServicesEnabled ? () => import('@/modules/value-fees/pages/HandoffServicesPage.vue') : () => import('@/modules/cooperation/CooperationRulesPage.vue'), meta: { requiresAuth: true, moduleCode: handoffServicesEnabled ? 'value-fees' : 'cooperation', anyActionCodes: handoffServicesEnabled ? ['handoff.finance.view','handoff.orders.view','handoff.orders.create','handoff.discounts.manage','handoff.catalog.manage'] : undefined, actionCode: handoffServicesEnabled ? 'handoff.catalog.manage' : 'cooperation.partners.manage', dataScopeType: handoffServicesEnabled ? 'store_or_above' : 'platform' } },
       ] : []),
       ...(cooperationServiceEnabled ? [{
         path: 'cooperation-services/orders/:id?',

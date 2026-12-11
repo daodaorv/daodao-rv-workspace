@@ -59,13 +59,14 @@ export function partnerApplicationInput(form: PartnerApplicationForm, requestId:
 
 export class PartnerSessionExpired extends Error {}
 
-async function requestPartner<T>(path: string, token: string, body?: object): Promise<T> {
+export async function requestPartner<T>(path: string, token: string, body?: object): Promise<T> {
   const headers = new Headers()
   if (token) headers.set('authorization', 'Bearer ' + token)
   if (body) headers.set('content-type', 'application/json')
   const response = await fetch(API_BASE_URL + path, { headers, method: body ? 'POST' : 'GET', body: body ? JSON.stringify(body) : undefined })
   if (token && response.status === 401) throw new PartnerSessionExpired('登录状态已失效，请重新登录')
   const result = await response.json() as ApiResponse<T>
+  if (token && response.status === 403 && path.startsWith('/v1/handoff-services/partner/')) throw new PartnerSessionExpired(result.message || '合作方授权已变更，请重新登录')
   if (!response.ok || result.code !== 0) throw new Error(result.message || '合作商服务申请请求失败')
   return result.data
 }

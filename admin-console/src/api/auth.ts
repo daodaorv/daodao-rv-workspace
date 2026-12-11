@@ -60,6 +60,17 @@ export async function loginWithPassword(params: LoginParams): Promise<LoginPaylo
   }
 }
 
+export function fetchWorkspace() {
+  return request<{ scope: 'store' | 'headquarters'; currentStoreId: string | null; stores: { id: string; name: string }[] }>('/v1/auth/workspace')
+}
+
+export function switchWorkspace(storeId: string) {
+  return request<{ currentStoreId: string }>('/v1/auth/workspace', {
+    method: 'PUT',
+    body: JSON.stringify({ storeId })
+  })
+}
+
 export async function fetchProfile(): Promise<UserProfile> {
   const data = await request<any>('/v1/users/profile')
   return normalizeProfile(data)

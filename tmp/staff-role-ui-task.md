@@ -1,0 +1,1 @@
+Own admin-console staff invite and edit forms, client API and frontend tests. Implement platform plus store multi-role assignments, bulk apply and per-store override. Inspect actual backend routes for existing shape; coordinate missing fields with backend worker via tmp/staff-role-contract.md. Preserve concurrent edits.

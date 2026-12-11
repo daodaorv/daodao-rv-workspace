@@ -5,7 +5,9 @@
       <view class="section-title">{{ notice.title }}</view>
       <view v-if="notice.sentAt" class="support">{{ formatTime(notice.sentAt) }}</view>
       <view class="notice-content">{{ notice.content }}</view>
-      <button class="action action-primary notice-card-action" v-if="notice.metadata?.applicationId" size="mini" @tap="openParking">查看静态停放任务</button>
+      <text v-if="notice.readAt" class="support">已读</text>
+      <button v-else class="action" size="mini" @tap="markRead(notice)">标为已读</button>
+      <button class="action action-primary notice-card-action" v-if="notice.metadata?.applicationId && canAccessParkingCustody(identity)" size="mini" @tap="openParking">查看静态停放任务</button>
       <button class="action action-primary notice-card-action" v-else-if="notice.metadata?.orderId" size="mini" @tap="openOrder(notice.metadata.orderId)">查看订单</button>
     </view>
     <view v-if="error" class="error notice-error">{{ error }}</view>
@@ -17,6 +19,8 @@
 </template>
 
 <script setup>
+import { useStaffIdentity, canAccessParkingCustody } from '../../utils/staff-identity.js'
+const { identity } = useStaffIdentity()
 import { ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { request, requireSession } from '../../utils/api.js'
@@ -60,6 +64,14 @@ async function load(nextPage) {
     error.value = cause.message
   } finally {
     if (current === version) loading.value = false
+  }
+}
+async function markRead(notice) {
+  try {
+    const result = await request('/ops/v1/handoff-notifications/' + encodeURIComponent(notice.id) + '/read', { method: 'PUT', data: {} })
+    notice.readAt = result.readAt
+  } catch (cause) {
+    uni.showToast({ title: cause.message || '标记已读失败', icon: 'none' })
   }
 }
 function openParking() {

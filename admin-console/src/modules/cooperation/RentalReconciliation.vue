@@ -19,6 +19,7 @@
       <el-table-column prop="vehicleName" label="车辆" min-width="110" />
       <el-table-column prop="orderNo" label="关联订单" min-width="140" />
       <el-table-column prop="subjectLabel" label="科目" min-width="140" />
+      <el-table-column label="分润基数" min-width="110"><template #default="{ row }">{{ row.basisCents == null ? '—' : (row.basisCents / 100).toFixed(2) + ' 元' }}</template></el-table-column>
       <el-table-column label="金额" min-width="100"><template #default="{ row }">{{ (row.amountCents / 100).toFixed(2) }} 元</template></el-table-column>
       <el-table-column prop="direction" label="方向" />
       <el-table-column label="进租金分润池" min-width="110"><template #default="{ row }">{{ row.inPool ? '是' : '否' }}</template></el-table-column>
@@ -52,8 +53,8 @@ import { exportRentalReconciliation, listRentalReconciliation, type RentalReconc
 const CommissionSettlementBatchesPage = defineAsyncComponent(() => import('./CommissionSettlementBatchesPage.vue'))
 const CooperationFinancePage = defineAsyncComponent(() => import('./CooperationFinancePage.vue'))
 const subjects = {
-  hosting: '托管应付', partner_points: '合作商分润应付', partner_floor: '底价应付', promotion: '推广剩余分润',
-  channel: '渠道剩余分润', store_commission: '履约门店剩余分润', operator: '经营方剩余分润', platform: '平台最终所得',
+  hosting: '托管应付', partner_points: '合作商分润应付', partner_floor: '底价应付', promotion: '订单推广分润',
+  channel: '渠道剩余分润', store_commission: '履约门店分润', operator: '经营方剩余分润', platform: '平台最终所得',
   handover: '取还服务费', parking: '停车费', excluded_basic_service: '基础服务费（对照）',
   excluded_store_service_fee: '门店服务费（对照）', excluded_cross_store_return_fee: '异地还车费（对照）', excluded_insurance_fee: '保险费（对照）',
 }
@@ -74,7 +75,7 @@ const billId = ref('')
 function openBill(id = '') { billId.value = id; collection.value = true }
 const rows = ref<RentalReconciliationRow[]>([])
 const canPrepare = (row: RentalReconciliationRow) =>
-  !row.settlementBatchId && ['partner_points', 'partner_floor', 'promotion', 'channel', 'store_commission', 'operator'].includes(row.subject)
+  !row.internal && !row.settlementBatchId && ['partner_points', 'partner_floor', 'promotion', 'channel', 'store_commission', 'operator'].includes(row.subject)
     && ['pending_review', 'approved'].includes(row.status) && row.amountCents > 0
 
 async function load() {

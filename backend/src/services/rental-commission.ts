@@ -1,8 +1,10 @@
 import type { Prisma } from '@prisma/client'
+import { createBusinessHttpError } from '../lib/http-error.js'
 import { z } from 'zod'
 import { vehicleCooperationTermsSchema } from './vehicle-cooperation-terms.js'
-import { hostingContractIsEffective } from './hosting-completion-snapshot.js'
+import { calculateHostingDistribution, HostingDistributionReview, type HostingDistributionInput, type HostingStore } from './rental-hosting-distribution.js'
 import { calculateHostingOwnerShare } from './hosting-commission-basis.js'
+import { calculateSegmentedRentalDistribution, readRentalSupplySegments } from './rental-segment-distribution.js'
 import { specialOfferOrderSnapshot } from './special-offer-settlement.js'
 import { calculateCommissionAllocations, calculateExcludedFeeSummary, type CommissionFeeItem, type CommissionParticipant } from './commission-calculation.js'
 import { applyCommissionRefundAdjustment, settleOrderCommission } from './commission-settlement-service.js'
@@ -11,12 +13,18 @@ import { calculateVehicleCostAmountCents } from './vehicle-cost-service.js'
 const basisPoints = z.number().int().min(0).max(10000)
 export const rentalTermsSchema = z.object({
   sourceType: z.enum(['self_operated', 'hosting', 'partner']),
+  hostingBasis: z.literal('order_distributable').optional(),
+  distributionBasis: z.literal('order_distributable').optional(),
   ownerBasisPoints: basisPoints.optional(),
   cooperationTerms: vehicleCooperationTermsSchema.optional()
 }).strict()
 
 export function readRentalPlanTerms(snapshot: unknown) {
   return rentalTermsSchema.safeParse((snapshot as { rentalTerms?: unknown } | null)?.rentalTerms).data
+}
+
+export function usesUnifiedRentalBasis(terms: ReturnType<typeof readRentalPlanTerms>) {
+  return (terms?.sourceType === 'hosting' ? terms.hostingBasis : terms?.distributionBasis) === 'order_distributable'
 }
 
 export function buildRentalCommissionFees(snapshot: unknown, actualAmount: number) {
@@ -103,7 +111,7 @@ type RentalSourceSnapshot = {
   terms: z.infer<typeof vehicleCooperationTermsSchema> | null
 }
 
-export async function resolveRentalCommissionAtBooking(tx: Prisma.TransactionClient, vehicleId: string, pickupTime: Date, feeItems: Array<CommissionFeeItem & Prisma.InputJsonObject>): Promise<{
+export async function resolveRentalCommissionAtBooking(tx: Prisma.TransactionClient, vehicleId: string, _pickupTime: Date, feeItems: Array<CommissionFeeItem & Prisma.InputJsonObject>): Promise<{
   feeItems: Prisma.InputJsonArray
   rentalSource?: RentalSourceSnapshot
   commissionPlanId?: string
@@ -112,7 +120,7 @@ export async function resolveRentalCommissionAtBooking(tx: Prisma.TransactionCli
   commissionRefundWindowEndsAt?: Date
 }> {
   if (process.env.COMMISSION_MANAGEMENT_ENABLED !== 'true') return { feeItems }
-  const vehicle = await tx.vehicle.findUniqueOrThrow({ where: { id: vehicleId }, select: { sourceType: true, sourceOwnerId: true, cooperationTerms: true } })
+  const vehicle = await tx.vehicle.findUniqueOrThrow({ where: { id: vehicleId }, select: { sourceType: true, sourceOwnerId: true } })
   const sourceType = vehicle.sourceType === 'agency' ? 'partner' : vehicle.sourceType
   const now = new Date()
   const plans = await tx.commissionPlan.findMany({
@@ -120,19 +128,17 @@ export async function resolveRentalCommissionAtBooking(tx: Prisma.TransactionCli
     include: { scopes: true },
     orderBy: [{ effectiveFrom: 'desc' }, { id: 'asc' }]
   })
-  const bindings = sourceType === 'hosting' ? await tx.hostingVehicleBinding.findMany({
-    where: { vehicleId, status: 'active', contractStatus: 'active', terminatedAt: null },
-    select: { status: true, contractStatus: true, terminatedAt: true, contractStartDate: true, contractEndDate: true, revenueSharePercent: true }
-  }) : []
-  const effectiveBindings = bindings.filter(binding => hostingContractIsEffective(binding, pickupTime))
-  const hostingSharePercent = effectiveBindings.length === 1 ? effectiveBindings[0]?.revenueSharePercent : null
   const matching = plans.filter(plan => {
-    const planTerms = readRentalPlanTerms(plan.snapshot)
-    if (planTerms?.sourceType !== sourceType) return false
-    return sourceType !== 'hosting' || (hostingSharePercent != null && planTerms.ownerBasisPoints === hostingSharePercent * 100)
+    const terms = readRentalPlanTerms(plan.snapshot)
+    return terms?.sourceType === sourceType && usesUnifiedRentalBasis(terms)
   })
   const plan = matching.find(item => item.scopes.some(scope => scope.resourceType === 'vehicle' && scope.resourceId === vehicleId))
     ?? matching.find(item => item.scopes.length === 0 || item.scopes.some(scope => scope.resourceType === 'product_line' && scope.resourceId === 'vehicle_rental'))
+  // Keep the selected version alive until the booking transaction stores its reference.
+  if (plan) {
+    const active = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM CommissionPlan WHERE id = ${plan.id} AND status = 'approved' AND (effectiveTo IS NULL OR effectiveTo > ${now}) FOR SHARE`
+    if (!active.length) throw createBusinessHttpError(409, '分润方案已变更，请重新提交订单')
+  }
   const exclusions = new Set(Array.isArray(plan?.excludedFeeTypes) ? plan.excludedFeeTypes.filter((item): item is string => typeof item === 'string') : [])
   const rules = await tx.commissionFeeRule.findMany({
     where: { resourceType: 'vehicle', resourceId: { in: ['rental', vehicleId] }, status: 'active' }
@@ -143,34 +149,66 @@ export async function resolveRentalCommissionAtBooking(tx: Prisma.TransactionCli
       else exclusions.delete(rule.feeType)
     }
   }
-  const terms = vehicleCooperationTermsSchema.safeParse(vehicle.cooperationTerms).data
-  const chinaDay = new Date(pickupTime.getTime() + 8 * 60 * 60 * 1000).toISOString().slice(0, 10)
-  const effectiveTerms = terms && chinaDay >= terms.startsAt && chinaDay <= terms.endsAt ? terms : null
   return {
     feeItems: feeItems.map(item => ({ ...item, excludeFromCommission: item.excludeFromCommission === true || (item.feeType !== 'rental_fee' && exclusions.has(item.feeType)) })),
     ...plan ? { commissionPlanId: plan.id, commissionPlanVersion: plan.version, commissionFrozenAt: now, commissionRefundWindowEndsAt: new Date(now.getTime() + plan.refundWindowDays * 86400000) } : {},
-    rentalSource: { sourceType, sourceOwnerId: vehicle.sourceOwnerId, terms: effectiveTerms }
+    rentalSource: { sourceType, sourceOwnerId: vehicle.sourceOwnerId, terms: null }
   }
 }
 
 export async function postRentalCommissionAtCompletion(tx: Prisma.TransactionClient, orderId: string) {
   if (process.env.COMMISSION_MANAGEMENT_ENABLED !== 'true') return
+  await tx.$queryRaw`SELECT id FROM \`Order\` WHERE id = ${orderId} FOR UPDATE`
   const order = await tx.order.findUniqueOrThrow({ where: { id: orderId }, include: { hostingCompletionSnapshot: true, rentalAdditionalCharges: { where: { status: 'paid' } } } })
-  if (!['completed', 'settled'].includes(order.status) || !order.commissionPlanId) return
+  if (!['completed', 'settled'].includes(order.status)) return
+  if (!order.commissionPlanId) {
+    const frozen = order.attributionSnapshot as { rentalSource?: RentalSourceSnapshot } | null
+    if (frozen?.rentalSource) await tx.order.update({ where: { id: orderId }, data: { attributionSnapshot: {
+      ...frozen, rentalCommissionReviewReason: frozen.rentalSource.sourceType === 'hosting' ? '订单缺少已批准的托管分润方案' : '订单缺少已批准的租赁分润方案'
+    } as Prisma.InputJsonValue } })
+    return
+  }
   if (order.commissionRefundWindowEndsAt && order.commissionRefundWindowEndsAt > new Date()) return
-  if (await tx.commissionAllocation.findFirst({ where: { orderId }, select: { id: true } })) return
   const plan = await tx.commissionPlan.findUniqueOrThrow({ where: { id: order.commissionPlanId } })
   const attribution = order.attributionSnapshot as {
+    rentalCommissionPostedAt?: string
+    rentalFulfillmentSegments?: unknown
+    hostingPickup?: { vehicleId?: string; pickup?: HostingStore; dropoff?: HostingStore }
+    rentalShareReward?: { status?: string; reason?: string; ruleId?: string; sharerAccountId?: string; basisPoints?: number }
     sharerAccountId?: string
-    partners?: Array<{ partnerId: string; relationRole: string; config?: { channelId?: string } }>
+    partners?: Array<{ partnerId: string; relationRole: string; basisPoints?: number; config?: { channelId?: string } }>
     rentalSource?: RentalSourceSnapshot
   } | null
   const rentalSource = attribution?.rentalSource
   if (!rentalSource) return
+  const planTerms = readRentalPlanTerms(plan.snapshot)
+  const unified = usesUnifiedRentalBasis(planTerms)
+  const vehicleCostBasis = unified && planTerms?.sourceType !== 'hosting'
+  if (attribution?.rentalCommissionPostedAt) return
+  const markReview = async (reason: string) => {
+    await tx.order.update({ where: { id: orderId }, data: { attributionSnapshot: { ...attribution, rentalCommissionReviewReason: reason } as Prisma.InputJsonValue } })
+  }
+  const existing = await tx.commissionAllocation.findFirst({ where: { orderId }, select: { id: true } })
+  if (existing && !unified) return
   const hosting = order.hostingCompletionSnapshot
   const terms = rentalSource.terms
   let source: Parameters<typeof calculateRentalCommission>[0]['source'] = null
-  if (rentalSource.sourceType === 'hosting') {
+  let segments: ReturnType<typeof readRentalSupplySegments> | undefined
+  if (unified && attribution?.rentalFulfillmentSegments !== undefined) {
+    try {
+      segments = readRentalSupplySegments(attribution.rentalFulfillmentSegments, attribution.hostingPickup?.vehicleId, order.vehicleId)
+    } catch (cause) {
+      if (!(cause instanceof HostingDistributionReview)) throw cause
+      await markReview(cause.message); return
+    }
+  } else if (vehicleCostBasis) {
+    await markReview('缺少实际交车时的车辆结算凭据'); return
+  } else if (unified) {
+    if (!hosting || hosting.status !== 'eligible' || !hosting.ownerAccountId || hosting.revenueSharePercent == null || attribution?.hostingPickup?.vehicleId !== order.vehicleId || hosting.vehicleId !== order.vehicleId) {
+      await markReview('交车合同、车主比例或实际履约车辆待核对')
+      return
+    }
+  } else if (rentalSource.sourceType === 'hosting') {
     if (hosting?.status !== 'eligible' || !hosting.ownerAccountId || hosting.revenueSharePercent == null) return
     const basisPoints = hosting.revenueSharePercent * 100
     if (readRentalPlanTerms(plan.snapshot)?.ownerBasisPoints !== basisPoints) return
@@ -204,42 +242,86 @@ export async function postRentalCommissionAtCompletion(tx: Prisma.TransactionCli
   })
   const fees = Array.isArray(order.commissionFeeSnapshot) ? order.commissionFeeSnapshot : []
   const chargedCents = order.actualAmount + order.rentalAdditionalCharges.reduce((sum, charge) => sum + charge.amount, 0)
-  const participants = plan.participants as unknown as CommissionParticipant[]
-  const storeParties = participants.filter(item => item.role === 'store').map(item => item.partyId)
-  const stores = storeParties.length ? await tx.cooperationPartner.findMany({
-    where: {
-      id: { in: storeParties },
-      status: 'active',
-      OR: [
-        { storeScopeMode: 'all_stores' },
-        { stores: { some: { storeId: order.pickupStoreId } } },
-        { ownedStores: { some: { id: order.pickupStoreId } } }
-      ]
-    },
-    select: { id: true }
-  }) : []
-  const storeIds = new Set(stores.map(store => store.id))
-  const serviceRules = (plan.snapshot as { serviceRules?: { directBps?: number; franchiseBps?: number; channelBps?: number; departureBps?: number; returnBps?: number } } | null)?.serviceRules
-  const servicePartners = storeParties.length ? await tx.cooperationPartner.findMany({ where: { id: { in: storeParties }, status: 'active' }, select: { id: true, roles: { where: { status: 'active' }, select: { role: true } }, stores: { where: { storeId: { in: [order.pickupStoreId, order.returnStoreId] } }, select: { storeId: true } }, ownedStores: { where: { id: { in: [order.pickupStoreId, order.returnStoreId] } }, select: { id: true } } } }) : []
-  const resolveServiceParty = (storeId: string) => {
-    const partner = servicePartners.find(item => item.stores.some(row => row.storeId === storeId) || item.ownedStores.some(row => row.id === storeId))
-    if (!partner) return { partyId: storeId, role: 'direct_store' as const }
-    const role = partner.roles.some(item => item.role === 'store') ? 'franchise_store' : partner.roles.some(item => item.role === 'distributor') ? 'channel_store' : 'direct_store'
-    return { partyId: partner.id, role: role as 'direct_store' | 'franchise_store' | 'channel_store' }
+  let result: ReturnType<typeof calculateRentalCommission>
+  let settledSegments: ReturnType<typeof calculateSegmentedRentalDistribution>['segments'] | undefined
+  if (unified && (segments || (hosting?.ownerAccountId && hosting.revenueSharePercent != null))) {
+    const pickup = attribution?.hostingPickup?.pickup
+    const dropoff = attribution?.hostingPickup?.dropoff
+    let promotion: HostingDistributionInput['promotion']
+    const reward = attribution?.rentalShareReward
+    const channel = vehicleCostBasis ? undefined : attribution?.partners?.find(item => item.relationRole === 'distributor' && item.config?.channelId)
+    if (!pickup || !dropoff || pickup.id !== order.pickupStoreId || dropoff.id !== (reprice?.actualReturnStoreId ?? order.returnStoreId)) {
+      await markReview('实际取还门店与交车锁定的归属待核对'); return
+    }
+    if (attribution?.sharerAccountId) {
+      if (channel || !reward?.ruleId || reward.sharerAccountId !== attribution.sharerAccountId || reward.basisPoints == null) {
+        await markReview(reward?.reason ?? '订单推广规则或归因待核对'); return
+      }
+      promotion = { role: 'user', partyId: attribution.sharerAccountId, basisPoints: reward.basisPoints }
+    } else if (channel) {
+      if (channel.basisPoints == null) { await markReview('订单渠道比例待核对'); return }
+      promotion = { role: 'distributor', partyId: channel.partnerId, basisPoints: channel.basisPoints }
+    }
+    try {
+      const input = { fees: buildRentalCommissionFees([...fees, ...additionalFees], chargedCents), pickup, dropoff, promotion, serviceRules: (plan.snapshot as { serviceRules?: HostingDistributionInput['serviceRules'] })?.serviceRules ?? {} }
+      if (segments) {
+        const segmented = calculateSegmentedRentalDistribution(input, segments)
+        result = segmented
+        settledSegments = segmented.segments
+      } else {
+        result = calculateHostingDistribution({ ...input, ownerId: hosting!.ownerAccountId!, ownerPercent: hosting!.revenueSharePercent! })
+      }
+    } catch (cause) {
+      if (!(cause instanceof HostingDistributionReview)) throw cause
+      await markReview(cause.message); return
+    }
+  } else {
+    const participants = plan.participants as unknown as CommissionParticipant[]
+    const storeParties = participants.filter(item => item.role === 'store').map(item => item.partyId)
+    const stores = storeParties.length ? await tx.cooperationPartner.findMany({
+      where: {
+        id: { in: storeParties },
+        status: 'active',
+        OR: [
+          { storeScopeMode: 'all_stores' },
+          { stores: { some: { storeId: order.pickupStoreId } } },
+          { ownedStores: { some: { id: order.pickupStoreId } } }
+        ]
+      },
+      select: { id: true }
+    }) : []
+    const storeIds = new Set(stores.map(store => store.id))
+    const serviceRules = (plan.snapshot as { serviceRules?: { directBps?: number; franchiseBps?: number; channelBps?: number; departureBps?: number; returnBps?: number } } | null)?.serviceRules
+    const servicePartners = storeParties.length ? await tx.cooperationPartner.findMany({ where: { id: { in: storeParties }, status: 'active' }, select: { id: true, roles: { where: { status: 'active' }, select: { role: true } }, stores: { where: { storeId: { in: [order.pickupStoreId, order.returnStoreId] } }, select: { storeId: true } }, ownedStores: { where: { id: { in: [order.pickupStoreId, order.returnStoreId] } }, select: { id: true } } } }) : []
+    const resolveServiceParty = (storeId: string) => {
+      const partner = servicePartners.find(item => item.stores.some(row => row.storeId === storeId) || item.ownedStores.some(row => row.id === storeId))
+      if (!partner) return { partyId: storeId, role: 'direct_store' as const }
+      const role = partner.roles.some(item => item.role === 'store') ? 'franchise_store' : partner.roles.some(item => item.role === 'distributor') ? 'channel_store' : 'direct_store'
+      return { partyId: partner.id, role: role as 'direct_store' | 'franchise_store' | 'channel_store' }
+    }
+    const serviceAllocations = calculateRentalServiceAllocations({ distributableCents: calculateExcludedFeeSummary(buildRentalCommissionFees([...fees, ...additionalFees], chargedCents)).distributableCents, serviceRules, serviceParty: resolveServiceParty(order.pickupStoreId), returnServiceParty: order.returnStoreId !== order.pickupStoreId ? resolveServiceParty(order.returnStoreId) : null })
+    result = calculateRentalCommission({
+      feeItems: buildRentalCommissionFees([...fees, ...additionalFees], chargedCents),
+      participants: [...participants.filter(item => item.role !== 'store'), ...serviceAllocations.map(item => ({ partyId: item.partyId, role: item.role, basisPoints: item.basisPoints })) , ...participants.filter(item => item.role === 'store' && !storeIds.has(item.partyId)).map(item => ({ ...item, partyId: 'platform', role: 'platform' }))],
+      source,
+      sharerAccountId: attribution?.sharerAccountId,
+      channelPartnerId: attribution?.partners?.find(item => item.relationRole === 'distributor' && item.config?.channelId)?.partnerId
+    })
   }
-  const serviceAllocations = calculateRentalServiceAllocations({ distributableCents: calculateExcludedFeeSummary(buildRentalCommissionFees([...fees, ...additionalFees], chargedCents)).distributableCents, serviceRules, serviceParty: resolveServiceParty(order.pickupStoreId), returnServiceParty: order.returnStoreId !== order.pickupStoreId ? resolveServiceParty(order.returnStoreId) : null })
-  const result = calculateRentalCommission({
-    feeItems: buildRentalCommissionFees([...fees, ...additionalFees], chargedCents),
-    participants: [...participants.filter(item => item.role !== 'store'), ...serviceAllocations.map(item => ({ partyId: item.partyId, role: item.role, basisPoints: item.basisPoints })) , ...participants.filter(item => item.role === 'store' && !storeIds.has(item.partyId)).map(item => ({ ...item, partyId: 'platform', role: 'platform' }))],
-    source,
-    sharerAccountId: attribution?.sharerAccountId,
-    channelPartnerId: attribution?.partners?.find(item => item.relationRole === 'distributor' && item.config?.channelId)?.partnerId
-  })
+  if (existing && unified) {
+    const prior = await tx.commissionAllocation.findMany({ where: { orderId }, select: { partyId: true, partyRole: true, basisCents: true, basisPoints: true, amountCents: true, planId: true, planVersion: true } })
+    const agreesWithSnapshot = prior.every(row => row.planId === plan.id && row.planVersion === plan.version && row.basisCents === result.distributableCents &&
+      result.allocations.some(item => item.partyId === row.partyId && item.role === row.partyRole && item.amountCents === row.amountCents && item.basisPoints === row.basisPoints))
+    if (!agreesWithSnapshot) {
+      await markReview('已有分录与本单冻结依据不一致，请先核对历史入账')
+      return
+    }
+  }
   const postedAt = new Date()
   await settleOrderCommission(tx, order, postedAt, result)
   await tx.order.update({
     where: { id: orderId },
-    data: { attributionSnapshot: { ...attribution, rentalCommissionPostedAt: postedAt.toISOString() } as Prisma.InputJsonValue }
+    data: { attributionSnapshot: { ...attribution, ...(settledSegments ? { rentalCommissionSegments: settledSegments } : {}), rentalCommissionReviewReason: null, rentalCommissionPostedAt: postedAt.toISOString() } as unknown as Prisma.InputJsonValue }
   })
   const refunds = await tx.paymentRefund.findMany({ where: { orderId, status: 'succeeded' }, orderBy: [{ succeededAt: 'asc' }, { id: 'asc' }] })
   for (const refund of refunds) {

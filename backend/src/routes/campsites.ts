@@ -6,7 +6,6 @@ import { Prisma } from '@prisma/client'
 import type { PrismaClient } from '@prisma/client'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { z } from 'zod'
-import { normalizeRoleValues, resolveRolePermissions } from '../services/system-role-service.js'
 import { success } from '../lib/response.js'
 import {
   toAdminCampsiteBookingPayload,
@@ -16,7 +15,7 @@ import {
 } from '../services/campsite-service.js'
 import { createAdminAuditLog } from './admin-system.js'
 import { requestCampsiteRefund, reviewCampsiteRefund, refreshCampsiteRefund } from '../services/campsite-refund-service.js'
-import { createHttpError, resolveDataScope } from './admin-helpers.js'
+import { createHttpError, getAdminAuthorizationContext } from './admin-helpers.js'
 import { persistMultipartUpload } from '../lib/upload-asset.js'
 
 const listAdminCampsitesQuerySchema = z.object({
@@ -228,27 +227,15 @@ function toCampsiteRefundPayload(refund: {
 
 export async function registerAdminCampsiteRoutes(app: FastifyInstance, mobile = false) {
   async function authorize(request: FastifyRequest, action = 'campsite.resources.manage') {
-    const userType = mobile ? 'mobile_admin' : 'pc_admin'
-    if (request.user.userType !== userType) throw createHttpError(403, '需要管理端权限')
-    const staff = await app.prisma.account.findFirst({ where: { id: request.user.sub, userType, status: 'active' }, select: { roles: true, adminStoreId: true } })
-    if (!staff) throw createHttpError(403, '需要在职员工账号')
-    const roles = normalizeRoleValues(staff.roles)
-    if (!mobile) {
-      const storeScope = resolveDataScope(staff).type === 'store'
-      if (action === 'campsite.bookings.operate') {
-        const archive = (request.body as { status?: string } | undefined)?.status === 'completed'
-        if (archive && !storeScope) return null
-        if (archive || !staff.adminStoreId) throw createHttpError(403, '需要责任门店的在职员工办理')
-        return staff.adminStoreId
-      }
-      if (!storeScope) return null
-      if (action !== 'campsite.bookings.view' || !staff.adminStoreId) throw createHttpError(403, '需要平台资源管理权限')
-      return staff.adminStoreId
+    const { dataScope } = await getAdminAuthorizationContext(app, request, action)
+    if (action === 'campsite.bookings.operate') {
+      const archive = (request.body as { status?: string } | undefined)?.status === 'completed'
+      if (archive && !mobile && dataScope.type === 'platform') return null
+      if (archive || !dataScope.storeId) throw createHttpError(403, '需要责任门店的在职员工办理')
+    } else if (dataScope.type === 'store' && action !== 'campsite.bookings.view') {
+      throw createHttpError(403, '需要平台资源管理权限')
     }
-    if (!(await resolveRolePermissions(app.prisma, roles)).includes(action)) throw createHttpError(403, '无营地操作权限')
-    if (action !== 'campsite.bookings.operate' && roles.some(role => role.code === 'pc_admin')) return null
-    if (action === 'campsite.resources.manage' || !staff.adminStoreId) throw createHttpError(403, '需要有效责任门店授权')
-    return staff.adminStoreId
+    return dataScope.storeId
   }
   app.get('/v1/campsites/store-options', { preHandler: [app.authenticate] }, async request => {
     await authorize(request)
@@ -313,7 +300,7 @@ export async function registerAdminCampsiteRoutes(app: FastifyInstance, mobile =
       ...(query.campsiteId ? { campsiteId: query.campsiteId } : {})
     }
 
-    const [total, bookings, actor] = await Promise.all([
+    const [total, bookings] = await Promise.all([
       app.prisma.campsiteBooking.count({ where }),
       app.prisma.campsiteBooking.findMany({
         where,
@@ -330,12 +317,11 @@ export async function registerAdminCampsiteRoutes(app: FastifyInstance, mobile =
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         skip,
         take: query.pageSize
-      }),
-      app.prisma.account.findUnique({ where: { id: request.user.sub }, select: { adminStoreId: true } })
+      })
     ])
 
     return success({
-      bookings: bookings.map(booking => ({ ...toAdminCampsiteBookingPayload(booking), refunds: booking.refunds.map(toCampsiteRefundPayload), canOperate: (!mobile && !storeId && booking.status === 'checked_out') || Boolean(actor?.adminStoreId && actor.adminStoreId === booking.campsite.responsibleStoreId) })),
+      bookings: bookings.map(booking => ({ ...toAdminCampsiteBookingPayload(booking), refunds: booking.refunds.map(toCampsiteRefundPayload), canOperate: (!mobile && !storeId && booking.status === 'checked_out') || Boolean(storeId && storeId === booking.campsite.responsibleStoreId) })),
       pagination: {
         current: query.page,
         pageSize: query.pageSize,

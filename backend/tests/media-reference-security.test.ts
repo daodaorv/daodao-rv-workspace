@@ -15,7 +15,8 @@ function asset(overrides: Record<string, unknown> = {}) {
 
 function appFor(records: Record<string, unknown>, options: { adminStoreId?: string | null; adminOrganizationId?: string | null; permissions?: string[]; account?: Record<string, unknown>; fulfillmentTaskFirst?: Record<string, unknown> | null } = {}) {
   const adminAccount = {
-    userType: 'pc_admin',
+    userType: 'staff',
+    staffScope: 'store',
     roles: [{ id: 2, code: 'store_operator', name: '门店运营', type: 'admin' }],
     adminStoreId: options.adminStoreId ?? 'store-a',
     adminOrganizationId: options.adminOrganizationId ?? 'city-a',
@@ -25,7 +26,8 @@ function appFor(records: Record<string, unknown>, options: { adminStoreId?: stri
   }
   return {
     prisma: {
-      account: { findUnique: vi.fn(async () => adminAccount) },
+      account: { findUnique: vi.fn(async () => adminAccount), findFirst: vi.fn(async ({ where }: any) => where.staffScope && where.staffScope !== adminAccount.staffScope ? null : adminAccount) },
+      session: { findFirst: vi.fn(async () => ({ currentStoreId: adminAccount.adminStoreId, account: { staffStores: [{ storeId: adminAccount.adminStoreId }] } })) },
       adminRolePermission: { findMany: vi.fn(async () => [{ roleCode: 'store_operator', permissions: options.permissions ?? ['vehicles.manage', 'orders.aftersale.view', 'fulfillment.dispatch', 'payment.review', 'hosting.owner_car.review'] }]) },
       adminAuditLog: { create: vi.fn(async () => undefined) },
       orderIncidentReport: { findUnique: vi.fn(async ({ where }: any) => records[where.id] ?? null) },
@@ -104,16 +106,13 @@ describe('private media reference authorization', () => {
     const record = { id: 'record-1', attachments: ['asset-1'], vehicle: { id: 'vehicle-1', storeId: 'store-a', store: { cityId: 'city-a' } } }
     const allowedApp = appFor({ 'record-1': record }, { adminStoreId: 'store-a', permissions: ['vehicles.manage'] })
     const operationAsset = asset({ uploadedBy: 'admin-a', objectKey: 'private/vehicles/vehicle-1/attachment/asset-1.jpg', references: [reference] })
-    await expect(authorizePrivateMediaAssetRead(allowedApp, { user: { sub: 'admin-a', userType: 'pc_admin' } }, operationAsset)).resolves.toBe(true)
-    await expect(authorizePrivateMediaAssetRead(allowedApp, { user: { sub: 'admin-a', userType: 'pc_admin' } }, { ...operationAsset, objectKey: 'private/vehicles/record-1/attachment/asset-1.jpg' })).resolves.toBe(false)
+    await expect(authorizePrivateMediaAssetRead(allowedApp, { user: { sub: 'admin-a', userType: 'staff', sessionId: 'session-a' } }, operationAsset)).resolves.toBe(true)
+    await expect(authorizePrivateMediaAssetRead(allowedApp, { user: { sub: 'admin-a', userType: 'staff', sessionId: 'session-a' } }, { ...operationAsset, objectKey: 'private/vehicles/record-1/attachment/asset-1.jpg' })).resolves.toBe(false)
     const crossStoreApp = appFor({ 'record-1': record }, { adminStoreId: 'store-b', permissions: ['vehicles.manage'] })
-    await expect(authorizePrivateMediaAssetRead(crossStoreApp, { user: { sub: 'admin-b', userType: 'pc_admin' } }, { ...operationAsset, uploadedBy: 'admin-b' })).resolves.toBe(false)
-    const employee = { user: { sub: 'employee', userType: 'mobile_admin' } }
-    for (const [app, storeId, expected] of [[allowedApp, 'store-a', true], [crossStoreApp, 'store-b', false]] as const) {
-      app.prisma.account.findFirst = vi.fn(async () => ({ roles: [{ id: 2, code: 'store_operator', name: '门店运营', type: 'admin' }], adminStoreId: storeId, adminOrganizationId: 'city-a' }))
-      app.prisma.vehicle = { findFirst: vi.fn(async ({ where }: { where: { id: string; storeId: string; store: { cityId: string } } }) => where.id === record.vehicle.id && where.storeId === record.vehicle.storeId && where.store.cityId === record.vehicle.store.cityId ? { id: where.id } : null) }
-      await expect(authorizePrivateMediaAssetRead(app, employee, operationAsset)).resolves.toBe(expected)
-    }
+    await expect(authorizePrivateMediaAssetRead(crossStoreApp, { user: { sub: 'admin-b', userType: 'staff', sessionId: 'session-b' } }, { ...operationAsset, uploadedBy: 'admin-b' })).resolves.toBe(false)
+    const noPermission = appFor({ 'record-1': record }, { permissions: [] })
+    await expect(authorizePrivateMediaAssetRead(noPermission, { user: { sub: 'admin-a', userType: 'staff', sessionId: 'session-a' } }, operationAsset)).resolves.toBe(false)
+    await expect(authorizePrivateMediaAssetRead(allowedApp, { user: { sub: 'admin-a', userType: 'mobile_admin' } }, operationAsset)).resolves.toBe(false)
   })
 
   it('allows the assigned mobile executor only when the fulfillment result still contains the asset', async () => {
@@ -136,6 +135,7 @@ describe('private media reference authorization', () => {
       assetSnapshot: { contractFileAssetId: 'asset-1', signatureAssetId: 'asset-2' }
     }
     const app = appFor({ 'application-1': application }, {
+      account: { staffScope: 'headquarters' },
       fulfillmentTaskFirst: {
         id: 'hosting-task-1',
         completionResult: { assetIntake: { contractFileAssetId: 'asset-1', signatureAssetId: 'asset-2' } }
@@ -146,14 +146,14 @@ describe('private media reference authorization', () => {
       objectKey: 'private/fulfillment/hosting-task-1/evidence/asset-1.pdf',
       references: [reference]
     })
-    await expect(authorizePrivateMediaAssetRead(app, { user: { sub: 'admin-a', userType: 'pc_admin' } }, signedAsset)).resolves.toBe(true)
+    await expect(authorizePrivateMediaAssetRead(app, { user: { sub: 'admin-a', userType: 'staff', sessionId: 'session-a' } }, signedAsset)).resolves.toBe(true)
 
-    await expect(authorizePrivateMediaAssetRead(app, { user: { sub: 'admin-a', userType: 'pc_admin' } }, {
+    await expect(authorizePrivateMediaAssetRead(app, { user: { sub: 'admin-a', userType: 'staff', sessionId: 'session-a' } }, {
       ...signedAsset,
       objectKey: 'private/hosting/application-1/signed/asset-1.pdf'
     })).resolves.toBe(false)
 
-    await expect(authorizePrivateMediaAssetRead(app, { user: { sub: 'admin-a', userType: 'pc_admin' } }, {
+    await expect(authorizePrivateMediaAssetRead(app, { user: { sub: 'admin-a', userType: 'staff', sessionId: 'session-a' } }, {
       ...signedAsset,
       id: 'asset-2'
     })).resolves.toBe(false)

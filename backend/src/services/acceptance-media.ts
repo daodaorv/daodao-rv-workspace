@@ -2,7 +2,7 @@ import sharp from 'sharp'
 import { createHash } from 'node:crypto'
 import { Prisma } from '@prisma/client'
 import { evidenceQuery, watermarkedPhoto } from './acceptance-watermark.js'
-import { canOperateMobileTask } from './rental-handoff-scope.js'
+import { canEditAcceptanceTask } from './rental-handoff-scope.js'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { createHttpError } from '../routes/admin-helpers.js'
 import { createOssClient, isOssConfigUsable, resolveOssConfig } from './oss-config-service.js'
@@ -16,7 +16,8 @@ export async function saveAcceptancePhoto(
   request: FastifyRequest,
   taskId: string,
   vehicleLabel: string,
-  action: string
+  action: string,
+  channel: 'mobile' | 'pc'
 ) {
   const part = await request.file({ limits: { files: 1, fileSize: 5 * 1024 * 1024 } })
   if (!part) throw createHttpError(400, '请选择车况照片')
@@ -34,7 +35,7 @@ export async function saveAcceptancePhoto(
   const parsed = evidenceQuery.safeParse(request.query)
   if (!parsed.success) throw createHttpError(400, '请提供有效的照片来源、部位和采集信息')
   const { source, capturedAt, latitude, longitude, accuracy, locationAt, place, label } = parsed.data
-  if (source === 'camera' && request.user.userType !== 'mobile_admin')
+  if (source === 'camera' && (channel !== 'mobile' || request.user.userType !== 'staff'))
     throw createHttpError(400, '现场拍摄仅支持移动管理端')
   const receivedAt = new Date()
   if (capturedAt && Date.parse(capturedAt) > receivedAt.getTime() + 60000)
@@ -57,14 +58,14 @@ export async function saveAcceptancePhoto(
     await tx.$queryRaw`SELECT \`id\` FROM \`FulfillmentTask\` WHERE \`id\` = ${taskId} FOR UPDATE`
     const task = await tx.fulfillmentTask.findUniqueOrThrow({
       where: { id: taskId },
-      include: { order: true }
+      include: { order: true, intake: { select: { storeId: true } } }
     })
     if (!['pending', 'accepted', 'in_progress'].includes(task.status))
       throw createHttpError(409, '任务已结束，不能上传验收照片')
     const acceptance = await tx.vehicleAcceptance.findUnique({ where: { taskId }, select: { status: true } })
     if (acceptance && acceptance.status !== 'draft')
       throw createHttpError(409, '验收资料已冻结，不能再上传照片')
-    if (request.user.userType === 'mobile_admin' && !(await canOperateMobileTask(tx, request.user.sub, task)))
+    if (request.user.userType === 'staff' && !(await canEditAcceptanceTask(tx, request.user.sub, task, request.user.sessionId)))
       throw createHttpError(409, '订单节点权限已变化，请刷新')
     if ((await tx.fileAsset.count({ where: { kind } })) >= 100)
       throw createHttpError(409, '本次验收照片已达到100张上限')

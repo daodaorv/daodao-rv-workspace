@@ -2126,7 +2126,7 @@ PC 与微信平台资源管理员按原收款记录申请营地退款，提交�
 ## 2026-12-02 分润与合作服务合看线框
 
 - PC 在车辆库录入合作供车并绑定已启用的车辆来源方档案。车辆资料的 `cooperationTerms` 为互斥对象，`points` 使用整数 `platformBasisPoints`，`floor` 使用整数 `dailyCents`。两者均须填 `startsAt`、`endsAt`，格式为 `YYYY-MM-DD`。`null` 清空。以车辆当前保存的值为准。按天底价与内部成本 `rental_daily` 分开存储。
-- `POST /api/admin/v1/vehicles/cooperation-terms/apply` 在同一事务内为一批车辆写入合作方式，需通过车辆管理及门店范围校验。车辆列表支持 `sourceType`、`sourceOwnerId`、`cooperationMode` 筛选。合作条款读写需同时启用合作与分润开关。
+- 合作供车结算条款在执行车辆的成本记录中按生效时间维护。方案管理不提供批量覆盖车辆成本的接口。
 - 普通租赁和特惠的创单快照排除门店服务费、异地还车费和保险费。订单完成后才入账，退款按比例冲减。先按既有托管链路或车辆合作方式计算供车方锁定额，再从平台剩余分给获客及其他参与方。分享与渠道互斥。门店服务费和可选门店剩余分润分科目。
 - `GET /api/admin/v1/commission/rental-reconciliation` 返回分页总表。科目筛选只作用于页面列表，`/export` 保留关键词范围内所有科目并在一个 CSV 文件中分列。合作服务应收、车主应付、合作商应付和租客费用对照分别显示。分润及结算总表使用 `commission.manage`，合作档案与 PC 服务使用 `cooperation.partners.manage`。合作服务的账单、调整和复核沿用各自的 `cooperation.finance.*` 权限。已有自定义角色的权限记录需单独配置。
 - `GET /api/v1/commission/my-earnings?rentalPromotion=true` 按登录账号隔离，仅列本人分享所得的租赁订单分润。小程序托管收益复用既有入账链路并展示订单快照中的锁定比例。移动端现场交接经开关与门店范围校验。
@@ -2175,3 +2175,44 @@ V2 验收单的 `content.inventory[].state` 保存逐件现场状态。草稿允
 PC 使用 `/admin/v1/media-library`，移动管理端使用 `/ops/v1/media-library`。编辑器通过 `GET /folders?selectable=true` 与 `GET /assets?selectable=true` 浏览公开运营素材。支持 `mediaType=image|video`、目录、关键字和分页。选库返回资产 ID 与地址，本地上传仍可使用。
 
 PC 通过 `POST /deletions/preview` 提交 `assetIds` 或 `folderId`，返回各文件的引用位置。解除引用后重新预检。目录删除须将最近一次的 `previewToken` 提交至 `POST /deletions/execute`。执行端复查引用，任一项有引用即阻止整批删除。通过 `GET /deletions/pending` 查找未完成的对象删除。
+
+## 2026-12-09 托管租赁订单推广与退款核算
+
+托管租赁的订单分享事件为 `hosting_rental_shared_order`。管理端在「营销与通知 → 分享推广与邀请奖励」维护现金比例和生效期；注册邀请、首单邀请各自保留原事件。普通租赁和特惠订单校验分享票后，在订单归因快照的 `rentalShareReward` 保存分享人、规则 ID、规则更新时间、万分比。查询时有效规则缺失或重叠须保留核对原因；同一笔订单分享仅由租赁分润路径计提。生效比例为 0 与缺少配置含义不同。
+
+新托管方案以 `rentalTerms.hostingBasis=order_distributable` 标记统一基数。车主、门店和推广各自按可分配金额计提，异地取还的两店仅拆分本单门店服务费。对该版本，退款分录的 `refundBasisCents` 记录本次退款中参与分润的金额，累计计算已退应冲金额后只记本次增量。因取整导致单次冲减为零时保留退款依据；纯排除费用退款不增加可分润退款累计值。
+## 托管租赁与租期中换车分账（2026-12-09）
+
+普通租赁在租期中实际交接车辆时，由 PC 或移动管理端调用 `PUT /v1/orders/:id/in-use-vehicle`，分别使用管理或运营 API 前缀。请求包含原车辆 `previousVehicleId`、替换车辆 `vehicleId` 和交接原因 `reason`。服务端在订单锁内登记交接时间，关闭上一履约段并锁定下一段车辆及供车条款。收车确认时关闭最后一段。托管段使用交接时的合同，直营段无供车应付，合作段使用合作协议约定的比例或每日底价。
+
+订单的可分配金额按实际履约时长拆到各段，门店和推广按整单基数计算一次，平台取得余款。PC 分账明细的 `segments` 以及 CSV 履约分段列记录每段车辆、起止时间、合同或协议、基数和金额。每名托管车主有独立应付分录，托管结算事务按车主分别记入钱包。退款按原分录累计计算冲减，已入钱包的金额从原资金批次冲回，原批次不足时在调整原因中记录待追偿金额。
+
+### 2026-12-09 直营与合作供车租赁分润
+
+直营和合作供车的新版本使用 `rentalTerms.distributionBasis = order_distributable`。直营车辆供车收益归平台。合作车辆按每段实际开始时有效的车辆租赁成本结算，百分比表示供车商所得，日底价按实际时长折算。交车、换车和还车记录界定履约段。门店按发车门店类型选档，异地还车在一笔门店服务费内拆分。分享奖励按订单冻结的推广规则从整单可分配金额计提，平台取得最终余款。各方应付超过可分配金额时转人工核对并暂缓入账。
+
+方案版本管理按业务引用决定操作。未引用的版本可删除，已引用的版本停用后退出新订单匹配，已冻结该版本的订单继续据此结算。
+## 2026-12-09 · 门店工单代录与验收
+
+- 移动工作台通过 `GET /api/ops/v1/service-work-orders/recordable` 分页读取当前会话门店可代录的工单。维修和合作服务分别使用 `fulfillment.repair.record`、`fulfillment.partner.record`。
+- 按工单上传私有凭证后，调用 `POST /api/ops/v1/service-work-orders/:id/complete`，提交 `assetIds`、`proxy.actualWorker` 和 `proxy.result`。合作方代录另须提交 `proxy.serviceDocumentNo`。执行主体已有有效合作账号时，门店代录返回 409。
+- 提交成功进入 `pending_acceptance`。每轮代录在工单时间线保留独立记录。验收通过后，`acceptanceSnapshot.completionRecordId` 指向最近一次完工登记。历史验收记录可能缺少该字段。
+
+### 移动工作台：整备维修执行入口（2026-12-10）
+- `GET /api/v1/users/profile` 对员工返回布尔字段 `canExecuteServiceWorkOrders`。仅在有效员工账号直接绑定启用的执行目录，或其有效合作方绑定启用目录时为真。工作台仅在字段为真时展示「整备维修工单」；缺省不展示。该字段用于展示，不代替 `/api/ops/v1/service-work-orders/mine` 的实时授权，与门店工单代录权限独立。
+## 2026-12-11 · 取还车服务
+
+- 员工服务单列表接受可选的 `storeName`（执行门店）和 `payerName`（合作方或临时付款方）部分名称筛选。门店范围先于筛选生效；按其他店名称查询不扩大可见服务明细。
+- 总部「今日待办」按需读取 `GET /api/admin/v1/handoff-services/discount-requests/pending?page=1`。需总部工作范围及 `handoff.discount.review`，排除本人申请，只返回待审记录；按申请时间从早到晚排列，每页最多 20 项，`hasMore` 指示后页。批准或驳回仍走现有决议接口，不因查询待办改变折扣。
+
+- 移动门店员工在服务单内登记停车，不另开工作台。读取 `orders/:id/parking` 核对实际出入时间及本店金额；收费入场从 `orders/:id/parking-projects` 选择项目版本，免费入场不传项目。出场原因 `pickup` 为实际发车、`departure` 为自行离场。门店端不展示对外价；时间展示为北京时间。
+- 外部委托的单次减免按服务明细申请。门店从 `lines/:id/discount-requests` 查询或提交，`discountBps: 0` 表示申请全免而非已经免单；申请人可从 `discount-requests/:id/decision` 提交 `withdraw` 并填写原因。两组路径均相对于 `/api/ops/v1/handoff-services`。审批仍与申请分离。
+
+- 移动员工代录：从「工作台 → 取还车服务单 → 新建外部服务单」进入。`handoff.orders.create` 可调用 `GET /api/ops/v1/handoff-services/order-options` 与 `POST /api/ops/v1/handoff-services/orders`，不隐含列表查看权。选项仅返回可用项目版本、执行门店和付款合作方，不含报价。每行提交 `code`、`version`、`storeId`；只选收车时提交 `plannedReturnAt`，不要求 `plannedPickupAt`。临时付款方提交名称和联系方式，无需账号。同一表单因网络失败重试时沿用 `requestKey`，避免重复建单。合作方自助仍走独立门户，不使用此员工接口。
+
+- 合作方服务单明细使用整数分。`revision.externalCents` 为项目标价，停车项目取对外日价。`parkingSubtotalCents` 为实际出场时按停放时长算出的折前小计。`estimatedPayableCents` 为预计应付，`postedPayableCents` 为计费与调整入账后的累计应付。客户端用 `null` 判断待计费或待入账，保留全免时的数值 `0`。
+- 员工服务单的 `postedStoreCents` 为该项目入账后的门店应结，可与 `revision.storeCents` 的标准价对照。仅授权可看门店金额的工作范围返回此字段。财务只读账号使用 `GET /api/admin/v1/handoff-services/finance/orders` 查询授权范围内的服务单。
+
+- 员工的 PC 和移动入口分别以 `/api/admin/v1/handoff-services` 和 `/api/ops/v1/handoff-services` 为前缀，读取 `orders` 时按当前门店裁剪服务明细与价格。系统按项目版本保存报价和验收依据。合作商由 `/api/v1/handoff-services/partner` 登录和查询本组织委托。
+- 实际发生的特殊清洁由办理门店从 `GET orders/:id/extra-projects` 选择，`POST` 同一路径携带项目编码、版本和请求编号。明细进入待办理；员工通过 `lines/:id/start` 接单，通过 `lines/:id/evidence/upload` 上传凭证，最后通过 `lines/:id/complete` 提交结果和凭证编号。平台租赁交还车的签署与停车计时分别使用对应的交接和入出场操作。
+- 对外单的合作商名单折扣按实际付款方在建单时锁定。单次减免在 `lines/:id/discount-requests` 申请，总部在 `discount-requests/:id/decision` 审核。财务在 `orders/:id/finance` 核对应收与门店应付，按实际发生的收款、退款、付款、收回分别登记凭据。

@@ -1,6 +1,7 @@
 import { vi } from 'vitest'
 vi.mock('../src/services/oss-config-service.js', () => import('./fixtures/oss-config-mock.js'))
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { hashPassword } from '../src/lib/auth.js'
 import { createApp } from '../src/app.js'
 import { randomUUID } from 'node:crypto'
 
@@ -10,6 +11,12 @@ let listingId = ''
 let reviewerToken = ''
 let reviewerId = ''
 let viewingSlots: Array<{ id: string; startsAt: string }> = []
+
+async function loginStaff(phone: string) {
+  const response = await app.inject({ method: 'POST', url: '/api/v1/auth/login', payload: { phone, password: 'Passw0rd!' } })
+  expect(response.statusCode, response.body).toBe(200)
+  return response.json().data.token as string
+}
 
 function proofUpload(url: string, authorization: string, filename: string, mimeType: string, bytes: Buffer) {
   const boundary = 'isolated-mall-proof'
@@ -21,9 +28,9 @@ beforeAll(async () => {
   app = await createApp()
   const login = await app.inject({ method: 'POST', url: '/api/v1/auth/login', payload: { phone: '13900000000', password: 'Passw0rd!' } })
   token = login.json().data.token
-  const reviewer = await app.prisma.account.create({ data: { phone: `mall-review-${randomUUID()}`, passwordHash: 'unused-test-password', nickname: '商城独立审核测试人员', userType: 'pc_admin', roles: [{ id: 2, code: 'pc_admin', name: 'PC管理员', type: 'admin' }] } })
+  const reviewer = await app.prisma.account.create({ data: { phone: '13900560001', passwordHash: await hashPassword('Passw0rd!'), nickname: '商城独立审核测试人员', userType: 'staff', staffScope: 'headquarters', roles: [{ id: 2, code: 'pc_admin', name: 'PC管理员', type: 'admin' }] } })
   reviewerId = reviewer.id
-  reviewerToken = app.jwt.sign({ sub: reviewer.id, phone: reviewer.phone, userType: 'pc_admin', roles: [{ id: 2, code: 'pc_admin', name: 'PC管理员', type: 'admin' }] })
+  reviewerToken = await loginStaff(reviewer.phone)
   listingId = `mall-test-${randomUUID()}`
   const store = await app.prisma.store.findFirstOrThrow()
   await app.prisma.salesListing.create({ data: { id: listingId, storeId: store.id, listingType: 'new_preorder', status: 'published', title: '测试预售房车', publicSnapshot: { description: '测试车源', ownerPhone: 'PRIVATE-PHONE', cost: 123, commissionFloor: 456 }, media: [{ url: '/public/car.jpg', ownerPhone: 'PRIVATE-PHONE' }], createdById: 'test' } })
@@ -164,10 +171,10 @@ describe('mall public contracts', () => {
     const mandate = await app.prisma.consignmentMandate.create({ data: { ownerAccountId: owner.id, status: 'sold', evaluation: {}, authorization: { reviewedById: reviewerId }, settlement: {} } })
     const order = await app.prisma.salesTransactionOrder.create({ data: { orderNo: `CONSIGN-SETTLE-${randomUUID()}`, businessType: 'consignment_sale', consignmentMandateId: mandate.id, totalAmountCents: 100000, paidAmountCents: 100000, status: 'delivered', resourceSnapshot: {}, feeSnapshot: [], createdById: 'test' } })
     const roles = [{ id: 2, code: 'pc_admin', name: '平台管理员', type: 'admin' }]
-    const employee = await app.prisma.account.create({ data: { phone: 'wx-settlement-' + randomUUID(), passwordHash: 'unused', nickname: '微信结算复核员', userType: 'mobile_admin', roles } })
-    const headers = { authorization: 'Bearer ' + app.jwt.sign({ sub: employee.id, phone: employee.phone, userType: 'mobile_admin', roles }) }
-    const payer = await app.prisma.account.create({ data: { phone: 'wx-settlement-pay-' + randomUUID(), passwordHash: 'unused', nickname: '微信登记付款员', userType: 'mobile_admin', roles } })
-    const payerHeaders = { authorization: 'Bearer ' + app.jwt.sign({ sub: payer.id, phone: payer.phone, userType: 'mobile_admin', roles }) }
+    const employee = await app.prisma.account.create({ data: { phone: '13900560002', passwordHash: await hashPassword('Passw0rd!'), nickname: '微信结算复核员', userType: 'staff', staffScope: 'headquarters', roles } })
+    const headers = { authorization: 'Bearer ' + await loginStaff(employee.phone) }
+    const payer = await app.prisma.account.create({ data: { phone: '13900560003', passwordHash: await hashPassword('Passw0rd!'), nickname: '微信登记付款员', userType: 'staff', staffScope: 'headquarters', roles } })
+    const payerHeaders = { authorization: 'Bearer ' + await loginStaff(payer.phone) }
     try {
       const submit = await app.inject({ method: 'POST', url: `/api/admin/v1/mall/consignment-mandates/${mandate.id}/settlement`, headers: { authorization: `Bearer ${token}` }, payload: { commissionPercentBps: 1000, expenseCents: 5000, minimumOwnerCents: 80000, reason: '按已交付订单计算车主应付' } })
       expect(submit.statusCode, submit.body).toBe(200)
@@ -283,10 +290,11 @@ describe('mall public contracts', () => {
     const stores = await app.prisma.store.findMany({ take: 2 })
     const roleCode = `mall-store-${randomUUID()}`
     const permission = await app.prisma.adminRolePermission.create({ data: { roleCode, roleName: '测试门店车源人员', permissions: ['mall.listings.view', 'mall.listings.edit'] } })
-    const account = await app.prisma.account.create({ data: { phone: `mall-store-${randomUUID()}`, passwordHash: 'unused', nickname: '门店车源测试', userType: 'pc_admin', adminStoreId: stores[0].id, roles: [{ id: 30, code: roleCode, name: '测试门店车源人员', type: 'admin' }] } })
+    const account = await app.prisma.account.create({ data: { phone: '13900560004', passwordHash: await hashPassword('Passw0rd!'), nickname: '门店车源测试', userType: 'staff', staffScope: 'store', staffStores: { create: { storeId: stores[0].id } }, roles: [{ id: 30, code: roleCode, name: '测试门店车源人员', type: 'admin' }] } })
     const own = await app.prisma.salesListing.create({ data: { listingType: 'new_preorder', title: '本店车源', storeId: stores[0].id, media: [], publicSnapshot: {}, createdById: reviewerId } })
     const other = await app.prisma.salesListing.create({ data: { listingType: 'new_preorder', title: '他店车源', storeId: stores[1].id, media: [], publicSnapshot: {}, createdById: reviewerId } })
-    const storeToken = app.jwt.sign({ sub: account.id, phone: account.phone, userType: 'pc_admin', roles: [{ id: 30, code: roleCode, name: '测试门店车源人员', type: 'admin' }] })
+    const storeToken = await loginStaff(account.phone)
+    expect((await app.inject({ method: 'PUT', url: '/api/v1/auth/workspace', headers: { authorization: `Bearer ${storeToken}` }, payload: { storeId: stores[0].id } })).statusCode).toBe(200)
     const headers = { authorization: `Bearer ${storeToken}` }
     try {
       const list = await app.inject({ method: 'GET', url: '/api/admin/v1/mall/listings', headers })
@@ -324,8 +332,8 @@ describe('mall public contracts', () => {
     expect(create.statusCode, create.body).toBe(200)
     const revisionId = create.json().data.id
     const roles = [{ id: 2, code: 'pc_admin', name: '平台管理员', type: 'admin' }]
-    const staff = await app.prisma.account.create({ data: { phone: `mall-mobile-${randomUUID()}`, passwordHash: 'unused-test-password', nickname: '商城微信审核人员', userType: 'mobile_admin', roles } })
-    const headers = { authorization: `Bearer ${app.jwt.sign({ sub: staff.id, phone: staff.phone, userType: 'mobile_admin', roles })}` }
+    const staff = await app.prisma.account.create({ data: { phone: '13900560005', passwordHash: await hashPassword('Passw0rd!'), nickname: '商城微信审核人员', userType: 'staff', staffScope: 'headquarters', roles } })
+    const headers = { authorization: `Bearer ${await loginStaff(staff.phone)}` }
     const ops = '/api/ops/v1/mall/listings'
     try {
       const candidates = await app.inject({ url: ops + '/options?kind=profile', headers })
@@ -447,8 +455,8 @@ describe('mall public contracts', () => {
     const mandate = await app.prisma.consignmentMandate.create({ data: { ownerAccountId: owner.id, status: 'pending_authorization', evaluation: {}, authorization: {}, settlement: {} } })
     const evidence = await app.prisma.fileAsset.create({ data: { kind: `mall-consignment-authorization-${mandate.id}`, url: '', path: 'private/test-document.pdf', filename: 'test-document.pdf', mimeType: 'application/pdf', size: 12, uploadedBy: owner.id } })
     const roles = [{ id: 2, code: 'pc_admin', name: '平台管理员', type: 'admin' }]
-    const reviewer = await app.prisma.account.create({ data: { phone: 'wx-authorization-' + randomUUID(), passwordHash: 'unused', nickname: '微信授权复核员', userType: 'mobile_admin', roles } })
-    const mobileBearer = 'Bearer ' + app.jwt.sign({ sub: reviewer.id, phone: reviewer.phone, userType: 'mobile_admin', roles })
+    const reviewer = await app.prisma.account.create({ data: { phone: '13900560006', passwordHash: await hashPassword('Passw0rd!'), nickname: '微信授权复核员', userType: 'staff', staffScope: 'headquarters', roles } })
+    const mobileBearer = 'Bearer ' + await loginStaff(reviewer.phone)
     try {
       const mandateUrl = `/api/ops/v1/mall/consignment-mandates/${mandate.id}`
       const authorize = (authorization?: Record<string, unknown>) => app.inject({ method: 'POST', url: mandateUrl + '/status', headers: { authorization: mobileBearer }, payload: { status: 'authorized', message: '核对纸质委托协议', authorization } })

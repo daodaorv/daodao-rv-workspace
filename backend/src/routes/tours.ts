@@ -7,7 +7,7 @@ import type { PrismaClient } from '@prisma/client'
 import { z } from 'zod'
 import { resolveOssConfig } from '../services/oss-config-service.js'
 import { buildMediaLibraryAssetVisibilityScope } from '../services/media-library-service.js'
-import { normalizeRoleValues, resolveRolePermissions } from '../services/system-role-service.js'
+import { authorizeOpsContent } from './ops-content-permissions.js'
 import { success } from '../lib/response.js'
 import {
   toAdminTourBookingPayload,
@@ -750,12 +750,7 @@ function registerTourOperations(app: FastifyInstance, authorize: (request: Fasti
 }
 
 export function registerOpsTourRoutes(app: FastifyInstance) {
-  registerTourOperations(app, async (request, action) => {
-    if (request.user.userType !== 'mobile_admin') throw createHttpError(403, '请使用员工账号')
-    const account = await app.prisma.account.findFirst({ where: { id: request.user.sub, status: 'active', userType: 'mobile_admin' }, select: { roles: true } })
-    const roles = normalizeRoleValues(account?.roles)
-    if (!roles.some(role => role.code === 'pc_admin') || !(await resolveRolePermissions(app.prisma, roles)).includes(action)) throw createHttpError(403, '无旅游管理权限')
-  })
+  registerTourOperations(app, (request, action) => authorizeOpsContent(app, request, action))
 }
 
 export async function registerAdminTourRoutes(app: FastifyInstance) {
@@ -768,9 +763,7 @@ export async function registerAdminTourRoutes(app: FastifyInstance) {
   app.all('/v1/tours/:id/fees/:feeId', { preHandler: [app.authenticate] }, migratedTourFees)
 
   app.post('/v1/tours/:id/images', { preHandler: [app.authenticate] }, async (request, reply) => {
-    if (request.user.userType !== 'pc_admin') {
-      return reply.status(403).send({ code: 403, message: 'pc admin permission required', data: null })
-    }
+    await ensureAdminActionPermission(app, request, 'tour.resources.manage')
 
     const { id } = request.params as { id: string }
     const body = imageSchema.parse(request.body)

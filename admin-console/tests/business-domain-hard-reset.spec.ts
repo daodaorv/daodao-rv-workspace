@@ -3,6 +3,7 @@ import { menuItems } from '../src/layouts/app-shell-navigation'
 import { routes } from '../src/router/routes'
 
 vi.mock('@/config/business-features', () => ({
+  handoffServicesEnabled: false,
   cooperationManagementEnabled: false,
   rentalCommissionEnabled: false,
   cooperationServiceEnabled: false

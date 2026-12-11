@@ -5,7 +5,7 @@ import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
 import { memoryOss } from './fixtures/oss-config-mock.js'
 import { hashPassword } from '../src/lib/auth.js'
-import { captureHostingContractAtCompletion } from '../src/services/hosting-completion-snapshot.js'
+import { captureHostingContractAtPickup } from '../src/services/hosting-completion-snapshot.js'
 
 let app: Awaited<ReturnType<typeof createApp>>
 let accessToken = ''
@@ -325,9 +325,10 @@ async function seedHostingIncomeFixtures() {
     where: { accountId: customerAccountId, vehicleId: eligible.vehicleId, status: 'active' }
   })
   await prisma.hostingOrderCompletionSnapshot.create({ data: {
-    orderId: eligible.id, capturedAt: now, status: 'eligible', vehicleId: eligible.vehicleId,
+    orderId: eligible.id, capturedAt: historicalPickup, status: 'eligible', vehicleId: eligible.vehicleId,
     bindingId: binding.id, ownerAccountId: customerAccountId, revenueSharePercent: 60
   } })
+  await prisma.order.update({ where: { id: eligible.id }, data: { attributionSnapshot: { hostingPickup: { vehicleId: eligible.vehicleId, capturedAt: historicalPickup.toISOString() } } } })
   const returnedToday = historicalReturn.toISOString().slice(0, 10) === now.toISOString().slice(0, 10)
   return { totalIncome: 480, todayPending: returnedToday ? 480 : 0, monthEstimate: 480 }
 }
@@ -365,6 +366,8 @@ beforeAll(async () => {
   accessToken = await login('13800000000')
   adminToken = await login('13900000000')
   mobileAdminToken = await login('13700000000')
+  const selected = await app.inject({ method: 'PUT', url: '/api/v1/auth/workspace', headers: { authorization: `Bearer ${mobileAdminToken}` }, payload: { storeId: 'store_hz_001' } })
+  expect(selected.statusCode, selected.body).toBe(200)
 })
 
 beforeEach(async () => {
@@ -558,7 +561,7 @@ describe('hosting contract', () => {
       await prisma.account.update({ where: { id: employee.id }, data: { roles: [] } })
       expect((await mobileList()).statusCode).toBe(403)
       await prisma.account.update({ where: { id: employee.id }, data: {
-        roles: [{ id: 2, code: 'pc_admin', name: '平台管理员', type: 'admin' }]
+        staffScope: 'headquarters', roles: [{ id: 2, code: 'pc_admin', name: '平台管理员', type: 'admin' }]
       } })
       const authorized = await mobileList()
       expect(authorized.statusCode, authorized.body).toBe(200)
@@ -574,7 +577,7 @@ describe('hosting contract', () => {
       await prisma.account.update({ where: { id: employee.id }, data: { roles: [] } })
       expect((await mobileList()).statusCode).toBe(403)
     } finally {
-      await prisma.account.update({ where: { id: employee.id }, data: { roles: employee.roles ?? [] } })
+      await prisma.account.update({ where: { id: employee.id }, data: { staffScope: employee.staffScope, roles: employee.roles ?? [] } })
       await prisma.hostingPurchaseApplication.update({ where: { id: applicationId }, data: {
         status: 'pending', reviewRemark: null, reviewedAt: null, reviewedById: null
       } })
@@ -686,7 +689,7 @@ describe('hosting contract', () => {
     })
   })
 
-  it('creates owner-car applications with real store data and allows admin review', async () => {
+  it('creates owner-car applications with real store data and allows admin review', async ({ onTestFinished }) => {
     const contractNo = 'HOC-CONTRACT-20260509-01'
     const storeListResponse = await app.inject({
       method: 'GET',
@@ -993,6 +996,15 @@ describe('hosting contract', () => {
       url: candidateUrl,
       headers: { authorization: `Bearer ${token}` }
     })
+    expect((await readCandidates(mobileAdminToken)).statusCode).toBe(403)
+    const intakeRole = { id: 9402, code: 'hosting_test_vehicle_intake', type: 'admin', name: '托管车辆入场' }
+    const employee = await prisma.account.findUniqueOrThrow({ where: { id: mobileAdminId } })
+    await prisma.adminRolePermission.create({ data: { roleCode: intakeRole.code, roleName: intakeRole.name, roleType: intakeRole.type, permissions: ['vehicles.manage'] } })
+    onTestFinished(async () => {
+      await prisma.account.update({ where: { id: employee.id }, data: { roles: employee.roles ?? [] } })
+      await prisma.adminRolePermission.deleteMany({ where: { roleCode: intakeRole.code } })
+    })
+    await prisma.account.update({ where: { id: employee.id }, data: { roles: [...(Array.isArray(employee.roles) ? employee.roles : []), intakeRole] } })
     const candidateResponse = await readCandidates(mobileAdminToken)
     expect(candidateResponse.statusCode, candidateResponse.body).toBe(200)
     expect(candidateResponse.json().data.vehicles).toEqual(expect.arrayContaining([
@@ -1002,7 +1014,7 @@ describe('hosting contract', () => {
     expect((await readCandidates(adminToken)).statusCode).toBe(403)
     expect((await readCandidates(accessToken)).statusCode).toBe(403)
     const unrelatedCandidateReaderToken = app.jwt.sign({ sub: 'unrelated-mobile-admin', phone: '13700009998', userType: 'mobile_admin', roles: [] })
-    expect((await readCandidates(unrelatedCandidateReaderToken)).statusCode).toBe(404)
+    expect((await readCandidates(unrelatedCandidateReaderToken)).statusCode).toBe(401)
     expect((await rejectIntake({ revenueSharePercent: 65 })).statusCode).toBe(400)
     expect((await rejectIntake({ vehicleId: '' })).statusCode).toBe(400)
     expect((await rejectIntake({ vehicleId: 'vehicle_missing_hosting' })).statusCode).toBe(409)
@@ -1174,7 +1186,9 @@ describe('hosting contract', () => {
       expect.objectContaining({ assetId: contractFileAssetId, field: 'contractFileAssetId', purpose: 'signed', visibility: 'private' }),
       expect.objectContaining({ assetId: signatureAssetId, field: 'signatureAssetId', purpose: 'signed', visibility: 'private' })
     ]))
-    const unrelatedMobileToken = app.jwt.sign({ sub: 'unrelated-mobile-admin', phone: '13700009998', userType: 'mobile_admin', roles: [] })
+    const unrelated = await prisma.account.create({ data: { phone: '13700009998', passwordHash: await hashPassword('Passw0rd!'), userType: 'staff', staffScope: 'store', roles: [], nickname: '无审核权限员工' } })
+    onTestFinished(async () => { await prisma.account.delete({ where: { id: unrelated.id } }) })
+    const unrelatedMobileToken = await login(unrelated.phone)
     for (const assetId of [signatureAssetId, contractFileAssetId]) {
       const adminRead = await app.inject({ method: 'GET', url: `/api/v1/media-assets/${assetId}/content`, headers: { authorization: `Bearer ${adminToken}` } })
       expect(adminRead.statusCode, adminRead.body).toBe(200)
@@ -1189,10 +1203,13 @@ describe('hosting contract', () => {
     const opsHeaders = { authorization: `Bearer ${mobileAdminToken}` }
     const snapshotRental = async (orderNo: string) => {
       const order = await createHostingIncomeOrder({
-        orderNo, vehicleId: masterVehicleId, status: 'settled', totalAmount: 80000, actualAmount: 80000,
+        orderNo, vehicleId: masterVehicleId, status: 'in_use', totalAmount: 80000, actualAmount: 80000,
         pickupTime: new Date('2026-11-01T00:00:00.000Z'), returnTime: new Date('2026-11-02T00:00:00.000Z')
       })
-      await prisma.$transaction(tx => captureHostingContractAtCompletion(tx, order.id))
+      await prisma.$transaction(async tx => {
+        await captureHostingContractAtPickup(tx, order.id)
+        await tx.order.update({ where: { id: order.id }, data: { status: 'settled' } })
+      })
       return order.id
     }
     const oldRentalId = await snapshotRental('HOST-TEST-RESIGN-OLD')

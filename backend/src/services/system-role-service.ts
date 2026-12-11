@@ -52,7 +52,7 @@ export const permissionCatalog: SystemPermissionCatalogItem[] = [
   { actionCode: 'dashboard.view', moduleCode: 'dashboard', label: '履约工作台', dataScopeType: 'self_or_store' },
   { actionCode: 'stores.view', moduleCode: 'stores', label: '城市门店查看', dataScopeType: 'store_or_above' },
   { actionCode: 'campsite.bookings.operate', moduleCode: 'campsite', label: '营地预订办理', dataScopeType: 'store' },
-  { actionCode: 'campsite.bookings.view', moduleCode: 'campsite', label: '营地预订查看', dataScopeType: 'platform' },
+  { actionCode: 'campsite.bookings.view', moduleCode: 'campsite', label: '营地预订查看', dataScopeType: 'store_or_above' },
   { actionCode: 'campsite.resources.manage', moduleCode: 'campsite', label: '营地资源管理', dataScopeType: 'platform' },
   { actionCode: 'tour.bookings.view', moduleCode: 'tour', label: '旅游订单查看', dataScopeType: 'platform' },
   { actionCode: 'tour.resources.manage', moduleCode: 'tour', label: '旅游资源管理', dataScopeType: 'platform' },
@@ -65,7 +65,7 @@ export const permissionCatalog: SystemPermissionCatalogItem[] = [
     actionCode: 'orders.amount.adjust',
     moduleCode: 'orders',
     label: '订单金额调整',
-    dataScopeType: 'platform',
+    dataScopeType: 'store_or_above',
     riskLevel: 'high',
     requiresSecondConfirm: true
   },
@@ -123,7 +123,7 @@ export const permissionCatalog: SystemPermissionCatalogItem[] = [
     actionCode: 'finance.guarantees.manage',
     moduleCode: 'finance',
     label: '保证金 / 订单金额调整',
-    dataScopeType: 'platform',
+    dataScopeType: 'store_or_above',
     riskLevel: 'high',
     requiresSecondConfirm: true
   },
@@ -166,10 +166,19 @@ export const permissionCatalog: SystemPermissionCatalogItem[] = [
   { actionCode: 'membership.refunds.create', moduleCode: 'membership', label: '会员退款申请', dataScopeType: 'platform', riskLevel: 'high', requiresSecondConfirm: true },
   { actionCode: 'membership.refunds.review', moduleCode: 'membership', label: '会员退款审核', dataScopeType: 'platform', riskLevel: 'high', requiresSecondConfirm: true },
   { actionCode: 'membership.growth.adjust', moduleCode: 'membership', label: '会员成长值调整', dataScopeType: 'platform', riskLevel: 'high', requiresSecondConfirm: true },
-  { actionCode: 'value-fees.view', moduleCode: 'value-fees', label: '增值费用查看', dataScopeType: 'platform' },
-  { actionCode: 'value-fees.create', moduleCode: 'value-fees', label: '增值费用新增', dataScopeType: 'platform', riskLevel: 'high' },
-  { actionCode: 'value-fees.update', moduleCode: 'value-fees', label: '增值费用编辑', dataScopeType: 'platform', riskLevel: 'high' },
-  { actionCode: 'value-fees.disable', moduleCode: 'value-fees', label: '增值费用停用', dataScopeType: 'platform', riskLevel: 'high', requiresSecondConfirm: true },
+  { actionCode: 'handoff.orders.view', moduleCode: 'value-fees', label: '取还车服务单查看', dataScopeType: 'store_or_above' },
+  { actionCode: 'handoff.finance.view', moduleCode: 'value-fees', label: '查看取还车服务账务', dataScopeType: 'store_or_above' },
+  { actionCode: 'handoff.finance.record', moduleCode: 'value-fees', label: '登记取还车服务收付款凭证', dataScopeType: 'platform', riskLevel: 'high' },
+  { actionCode: 'handoff.orders.execute', moduleCode: 'value-fees', label: '办理本店取还车服务', dataScopeType: 'store' },
+  { actionCode: 'handoff.orders.create', moduleCode: 'value-fees', label: '取还车服务单代录', dataScopeType: 'store_or_above' },
+  { actionCode: 'handoff.catalog.manage', moduleCode: 'value-fees', label: '取还车项目与双价维护', dataScopeType: 'platform', riskLevel: 'high' },
+  { actionCode: 'handoff.discounts.manage', moduleCode: 'value-fees', label: '取还车付款方折扣名单维护', dataScopeType: 'platform', riskLevel: 'high' },
+  { actionCode: 'handoff.discount.apply', moduleCode: 'value-fees', label: '门店申请服务项目减免', dataScopeType: 'store_or_above' },
+  { actionCode: 'handoff.discount.review', moduleCode: 'value-fees', label: '总部审核服务项目减免', dataScopeType: 'platform', riskLevel:'high' },
+  { actionCode: 'value-fees.view', moduleCode: 'value-fees', label: '增值费用查看', dataScopeType: 'store_or_above' },
+  { actionCode: 'value-fees.create', moduleCode: 'value-fees', label: '增值费用新增', dataScopeType: 'store_or_above', riskLevel: 'high' },
+  { actionCode: 'value-fees.update', moduleCode: 'value-fees', label: '增值费用编辑', dataScopeType: 'store_or_above', riskLevel: 'high' },
+  { actionCode: 'value-fees.disable', moduleCode: 'value-fees', label: '增值费用停用', dataScopeType: 'store_or_above', riskLevel: 'high', requiresSecondConfirm: true },
   { actionCode: 'value-fees.delete', moduleCode: 'value-fees', label: '增值费用删除', dataScopeType: 'platform', riskLevel: 'high', requiresSecondConfirm: true },
   { actionCode: 'special-offer.products.manage', moduleCode: 'special-offer', label: '特惠租车配置', dataScopeType: 'platform' },
   { actionCode: 'marketing.share_invite.manage', moduleCode: 'marketing', label: '分享推广管理', dataScopeType: 'platform' },
@@ -198,11 +207,21 @@ export const permissionCatalog: SystemPermissionCatalogItem[] = [
 
 const pcAdminRoleCodes = new Set(['pc_admin', 'store_operator', 'finance_admin', 'content_admin'])
 const additionalPermissionCatalogItems: SystemPermissionCatalogItem[] = [
+  { actionCode: 'fulfillment.acceptance.reopen', moduleCode: 'fulfillment', label: '更正冻结验收版本', dataScopeType: 'store_or_above', riskLevel: 'high' },
+  { actionCode: 'hosting.cost.manage', moduleCode: 'hosting', label: '办理托管成本单与服务', dataScopeType: 'store_or_above', riskLevel: 'high' },
+  { actionCode: 'rental.handoff.delegation.request', moduleCode: 'fulfillment', label: '总部发起取还车代办', dataScopeType: 'platform', riskLevel: 'high' },
+  { actionCode: 'rental.handoff.delegation.review', moduleCode: 'fulfillment', label: '总部复核取还车代办', dataScopeType: 'platform', riskLevel: 'high' },
+  { actionCode: 'fulfillment.repair.record', moduleCode: 'fulfillment', label: '代录本店维修完工', dataScopeType: 'store' },
+  { actionCode: 'fulfillment.partner.record', moduleCode: 'fulfillment', label: '代录本店合作服务履约', dataScopeType: 'store' },
+  { actionCode: 'hosting.parking.intake', moduleCode: 'fulfillment', label: '办理本店静态停放入场', dataScopeType: 'store' },
+  { actionCode: 'ops.fulfillment.view', moduleCode: 'fulfillment', label: '查看本店履约任务', dataScopeType: 'store' },
+  { actionCode: 'ops.fulfillment.update', moduleCode: 'fulfillment', label: '处理本店履约任务', dataScopeType: 'store' },
+  { actionCode: 'rental.handoff.operate', moduleCode: 'fulfillment', label: '办理本店取还车', dataScopeType: 'store' },
   {
     actionCode: 'orders.decision.review',
     moduleCode: 'orders',
     label: '订单确认 / 拒单',
-    dataScopeType: 'platform',
+    dataScopeType: 'store_or_above',
     riskLevel: 'high',
     requiresSecondConfirm: true
   }
@@ -211,12 +230,19 @@ const additionalPermissionCatalogItems: SystemPermissionCatalogItem[] = [
 permissionCatalog.push(...additionalPermissionCatalogItems)
 
 const allPcAdminPermissions = permissionCatalog.map((item) => item.actionCode)
+const storeBusinessPermissions = permissionCatalog.filter(item => ['store', 'store_or_above', 'self_or_store'].includes(item.dataScopeType)).map(item => item.actionCode)
+
+export function allowsStaffRoleScope(code: string, scope: string) {
+  if (['store_manager', 'regional_manager', 'store_finance', 'store_customer_service', 'store_operator', 'mobile_admin'].includes(code)) return scope === 'store'
+  if (['platform_customer_service', 'finance_admin', 'pc_admin'].includes(code)) return scope === 'headquarters'
+  return true
+}
 
 export const roleDefinitions: SystemRoleDefinition[] = [
   {
     id: 2,
     code: 'pc_admin',
-    name: 'PC管理员',
+    name: '平台管理员',
     type: 'admin',
     description: '平台全量后台管理角色',
     defaultPermissions: allPcAdminPermissions
@@ -224,10 +250,12 @@ export const roleDefinitions: SystemRoleDefinition[] = [
   {
     id: 3,
     code: 'mobile_admin',
-    name: '移动管理员',
+    name: '现场员工',
     type: 'admin',
     description: '移动履约执行角色',
-    defaultPermissions: [
+    defaultPermissions: ['handoff.orders.view', 'handoff.orders.create',
+      'handoff.orders.execute', 'handoff.discount.apply', 'hosting.parking.intake',
+      'rental.handoff.operate',
       'ops.fulfillment.view',
       'ops.fulfillment.update',
       'value-fees.view',
@@ -258,16 +286,46 @@ export const roleDefinitions: SystemRoleDefinition[] = [
     name: '门店运营',
     type: 'admin',
     description: '门店资料、任务与现场履约协同角色',
-    defaultPermissions: ['stores.view', 'fulfillment.dispatch', 'orders.view', 'value-fees.view', 'value-fees.create', 'value-fees.update', 'value-fees.disable']
+    defaultPermissions: ['handoff.discount.apply', 'handoff.orders.view', 'handoff.orders.create', 'handoff.orders.execute', 'hosting.parking.intake', 'rental.handoff.operate', 'stores.view', 'fulfillment.dispatch', 'orders.view', 'orders.detail', 'value-fees.view', 'value-fees.create', 'value-fees.update', 'value-fees.disable']
+  },
+  {
+    id: 11, code: 'store_customer_service', name: '门店客服', type: 'admin',
+    description: '处理本店客户订单和现场取还车',
+    defaultPermissions: ['handoff.discount.apply', 'handoff.orders.view', 'handoff.orders.create', 'handoff.orders.execute', 'orders.view', 'rental.handoff.operate']
+  },
+  {
+    id: 12, code: 'platform_customer_service', name: '平台客服', type: 'admin',
+    description: '处理全平台客服工单、订单咨询和售后，不办理门店取还车',
+    defaultPermissions: ['handoff.orders.view', 'handoff.orders.create', 'content.customer_service.manage', 'orders.view', 'orders.detail', 'orders.contact.call', 'orders.aftersale.view', 'orders.aftersale.renewals.review', 'orders.aftersale.incidents.handle', 'orders.aftersale.work_orders.create']
+  },
+  {
+    id: 14, code: 'store_manager', name: '门店经理', type: 'admin',
+    description: '管理授权门店的业务及财务审核，不包含平台专属操作',
+    defaultPermissions: [...storeBusinessPermissions]
+  },
+  {
+    id: 15, code: 'regional_manager', name: '区域经理', type: 'admin',
+    description: '管理明确授权的多家门店，与门店经理使用相同业务权限，不自动获得其他门店权限',
+    defaultPermissions: [...storeBusinessPermissions]
+  },
+  {
+    id: 13, code: 'store_finance', name: '门店财务', type: 'admin',
+    description: '处理授权门店的合作账单登记、调整与独立复核，不授予平台钱包权限',
+    defaultPermissions: ['handoff.finance.view', 'payment.review', 'cooperation.finance.view', 'cooperation.finance.manage', 'cooperation.finance.review', 'cooperation.finance.adjustment.manage', 'cooperation.finance.adjustment.review']
   },
   {
     id: 6,
     code: 'finance_admin',
-    name: '财务管理员',
+    name: '总部财务',
     type: 'admin',
     description: '支付单、退款、钱包与对账处理角色',
     defaultPermissions: [
+      'payment.review',
+      'cooperation.finance.view',
+      'cooperation.finance.review',
+      'cooperation.finance.adjustment.review',
       'finance.view',
+      'handoff.finance.view', 'handoff.finance.record',
       'finance.hosting_cost.collect',
       'finance.wallet.adjust',
       'finance.refunds.create',
@@ -461,8 +519,10 @@ export async function resolveRolePermissionSources(
 
 export async function resolveRolePermissions(
   client: Pick<Prisma.TransactionClient, 'adminRolePermission'>,
-  rolesInput: unknown
+  rolesInput: unknown,
+  workspaceScope?: string | null
 ) {
   const sources = await resolveRolePermissionSources(client, rolesInput)
-  return normalizePermissionValues(sources.map((source) => source.actionCode))
+  const permissions = normalizePermissionValues(sources.map((source) => source.actionCode))
+  return workspaceScope === 'store' ? permissions.filter(code => storeBusinessPermissions.includes(code)) : permissions
 }

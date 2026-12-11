@@ -246,7 +246,7 @@
               <small class="muted">{{ row.id }}</small>
             </template>
           </el-table-column>
-          <el-table-column label="触发事件" min-width="150" prop="triggerEvent" />
+          <el-table-column label="触发事件" min-width="150"><template #default="{ row }">{{ row.triggerEvent === 'hosting_rental_shared_order' ? '租赁订单分享' : row.triggerEvent === 'first_order_completed' ? '首单完成' : '注册绑定' }}</template></el-table-column>
           <el-table-column label="奖励" min-width="150">
             <template #default="{ row }">
               <strong>{{ row.rewardType }}</strong>
@@ -393,18 +393,19 @@
           <el-input v-model="ruleDraft.name" />
         </el-form-item>
         <el-form-item label="触发事件">
-          <el-select v-model="ruleDraft.triggerEvent">
+          <el-select v-model="ruleDraft.triggerEvent" @change="applyRentalShareDefaults">
             <el-option label="注册绑定" value="register" />
+            <el-option label="租赁订单分享" value="hosting_rental_shared_order" />
             <el-option label="首单完成" value="first_order_completed" />
           </el-select>
         </el-form-item>
-        <el-form-item label="奖励类型">
+        <el-form-item v-if="ruleDraft.triggerEvent !== 'hosting_rental_shared_order'" label="奖励类型">
           <el-select v-model="ruleDraft.rewardType">
             <el-option label="现金" value="cash" />
             <el-option label="优惠券" value="coupon" />
           </el-select>
         </el-form-item>
-        <el-form-item label="奖励方式">
+        <el-form-item v-if="ruleDraft.triggerEvent !== 'hosting_rental_shared_order'" label="奖励方式">
           <el-select v-model="ruleDraft.rewardMode"><el-option label="固定金额" value="fixed"/><el-option label="按首单金额比例" value="order_rate"/></el-select>
         </el-form-item>
         <el-form-item label="奖励金额">
@@ -423,13 +424,13 @@
         <el-form-item label="活动结束">
           <el-input v-model="ruleDraft.endsAt" placeholder="2026-06-10T23:59:59.000Z，留空表示长期有效" />
         </el-form-item>
-        <el-form-item label="适用人群">
+        <el-form-item v-if="ruleDraft.triggerEvent !== 'hosting_rental_shared_order'" label="适用人群">
           <el-input v-model="ruleDraft.audienceType" placeholder="all / new_user / member 等" />
         </el-form-item>
-        <el-form-item label="渠道参数">
+        <el-form-item v-if="ruleDraft.triggerEvent !== 'hosting_rental_shared_order'" label="渠道参数">
           <el-input v-model="ruleDraft.channelParamsText" type="textarea" :rows="4" placeholder='{ "channel": "wechat", "campaign": "spring" }' />
         </el-form-item>
-        <el-form-item label="每人上限">
+        <el-form-item v-if="ruleDraft.triggerEvent !== 'hosting_rental_shared_order'" label="每人上限">
           <el-input-number v-model="ruleDraft.limitPerInviter" :min="1" />
         </el-form-item>
         <el-form-item label="排序">
@@ -591,7 +592,7 @@ const ruleDraft = ref({
   audienceType: 'all',
   channelParamsText: '{}',
   active: true,
-  limitPerInviter: 100,
+  limitPerInviter: 100 as number | undefined,
   sort: 0,
   reason: ''
 })
@@ -795,6 +796,11 @@ async function saveAchievement() {
   }
 }
 
+function applyRentalShareDefaults() {
+  if (ruleDraft.value.triggerEvent !== 'hosting_rental_shared_order') return
+  Object.assign(ruleDraft.value, { rewardMode: 'order_rate', rewardType: 'cash', limitPerInviter: undefined, audienceType: 'all', channelParamsText: '{}', rewardAmount: 0, couponId: '' })
+}
+
 function openInviteRewardRuleEditor(rule?: AdminInviteRewardRuleRecord) {
   editingRuleId.value = rule?.id ?? ''
   ruleDraft.value = {
@@ -810,7 +816,7 @@ function openInviteRewardRuleEditor(rule?: AdminInviteRewardRuleRecord) {
     audienceType: rule?.audienceType ?? 'all',
     channelParamsText: JSON.stringify(rule?.channelParams ?? {}, null, 2),
     active: rule?.active ?? true,
-    limitPerInviter: rule?.limitPerInviter ?? 100,
+    limitPerInviter: rule ? rule.limitPerInviter ?? undefined : 100,
     sort: rule?.sort ?? 0,
     reason: ''
   }
@@ -841,13 +847,14 @@ async function saveInviteRewardRule() {
         audienceType: ruleDraft.value.audienceType,
         channelParams,
         active: ruleDraft.value.active,
-        limitPerInviter: ruleDraft.value.limitPerInviter,
+        limitPerInviter: ruleDraft.value.triggerEvent === 'hosting_rental_shared_order' ? null : ruleDraft.value.limitPerInviter,
         sort: ruleDraft.value.sort,
         reason: ruleDraft.value.reason
       })
     : buildAdminInviteRewardRuleCreatePlan({
         activeRuleId: activeRuleId.value,
         ...ruleDraft.value,
+        orderRateBps: ruleDraft.value.orderRatePercent == null ? null : Math.round(ruleDraft.value.orderRatePercent * 100),
         channelParams
       })
 

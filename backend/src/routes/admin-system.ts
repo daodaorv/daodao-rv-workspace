@@ -5,15 +5,12 @@ import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { success } from '../lib/response.js'
 import { hashPassword } from '../lib/auth.js'
-import { buildPagination, createHttpError, ensurePcAdminUser, toIsoString } from './admin-helpers.js'
+import { buildPagination, createHttpError, ensurePlatformStaffPermission, toIsoString } from './admin-helpers.js'
 import {
   findSystemRoleDefinition,
-  isStaffApplicationRoleAllowed,
+  allowsStaffRoleScope,
   normalizePermissionValues,
-  normalizeRoleValues,
-  resolveRolePermissions,
   permissionCatalog,
-  resolveAccountUserTypeForRole,
   resolveRolePermissionSources,
   roleDefinitions,
   toPermissionCatalogPayload,
@@ -109,15 +106,22 @@ const listAccountsQuerySchema = z.object({
 
 const accountPasswordSchema = z.string().trim().min(8).max(64)
 
-const createAccountInvitationSchema = z.object({
+const codeSchema = z.string().trim().min(1).max(64)
+const assignmentsSchema = z.object({
+  headquartersRoleCodes: z.array(codeSchema).max(64),
+  stores: z.array(z.object({storeId: z.string().trim().min(1), roleCodes: z.array(codeSchema).min(1).max(64)}).strict()).max(500)
+}).strict().refine(v => v.headquartersRoleCodes.length || v.stores.length, '至少配置一个工作范围').refine(v => new Set(v.stores.map(s => s.storeId)).size === v.stores.length, '不能重复配置同一门店')
+const invitationIdentity = z.object({
   phone: z.string().trim().min(6).max(20),
   nickname: z.string().trim().min(1).max(64),
-  targetUserType: z.enum(['pc_admin', 'mobile_admin']),
-  roleCode: z.string().trim().min(1).max(64),
-  storeId: z.string().trim().optional(),
   password: accountPasswordSchema,
   reason: z.string().trim().min(1).max(200)
 })
+const createAccountInvitationSchema = z.union([invitationIdentity.extend({ assignments: assignmentsSchema }).strict(), invitationIdentity.extend({
+  staffScope: z.enum(['headquarters', 'store']),
+  storeIds: z.array(z.string().trim().min(1)),
+  roleCode: codeSchema
+}).strict()])
 
 const resetAccountPasswordSchema = z.object({
   password: accountPasswordSchema,
@@ -130,10 +134,12 @@ const updateAccountStatusSchema = z.object({
   reason: z.string().trim().min(1).max(200)
 })
 
-const updateAccountRolesSchema = z.object({
+const updateAccountRolesSchema = z.union([z.object({ assignments: assignmentsSchema, reason: z.string().trim().min(1).max(200) }).strict(), z.object({
+  staffScope: z.enum(['headquarters','store']),
+  storeIds: z.array(z.string().trim().min(1)),
   roles: z.array(roleSchema).min(1).max(10),
   reason: z.string().trim().min(1).max(200)
-})
+}).strict()])
 
 const updateRolePermissionsSchema = z.object({
   permissions: z.array(z.string().trim().min(1).max(100)).min(1).max(200),
@@ -350,6 +356,10 @@ async function toSystemAccountPayload(app: FastifyInstance, account: {
   userType: string
   status: string
   roles: Prisma.JsonValue
+  staffScope: string | null
+  staffStores?: { store: { id: string; name: string }; roleGrants?: {roleCode:string}[] }[]
+  headquartersRoleGrants?: {roleCode:string}[]
+  usesScopedRoleGrants?: boolean
   adminStoreId: string | null
   adminOrganizationId: string | null
   createdAt: Date
@@ -380,6 +390,9 @@ async function toSystemAccountPayload(app: FastifyInstance, account: {
     userType: account.userType,
     status: account.status,
     roles: normalizeRoles(account.roles),
+    assignments: readStaffAssignments(account),
+    staffScope: account.staffScope,
+    stores: (account.staffStores ?? []).map(binding => binding.store),
     adminStoreId: account.adminStoreId,
     adminOrganizationId: account.adminOrganizationId,
     sessionSummary: {
@@ -399,6 +412,8 @@ async function toSystemAccountPermissionExplanationPayload(app: FastifyInstance,
   userType: string
   status: string
   roles: Prisma.JsonValue
+  staffScope: string | null
+  staffStores?: { store: { id: string; name: string } }[]
   adminStoreId: string | null
   adminOrganizationId: string | null
 }) {
@@ -440,7 +455,9 @@ async function toSystemAccountPermissionExplanationPayload(app: FastifyInstance,
       userType: account.userType,
       status: account.status,
       roles,
-      adminStoreId: account.adminStoreId,
+      staffScope: account.staffScope,
+    stores: (account.staffStores ?? []).map(binding => binding.store),
+    adminStoreId: account.adminStoreId,
       adminOrganizationId: account.adminOrganizationId
     },
     roles,
@@ -451,11 +468,7 @@ async function toSystemAccountPermissionExplanationPayload(app: FastifyInstance,
       visible: sourceByActionCode.has(item.actionCode),
       sourceRoleCodes: (sourceByActionCode.get(item.actionCode) ?? []).map((source) => source.role.code)
     })),
-    dataScope: roles.some((role) => role.code === 'pc_admin')
-      ? { type: 'platform', storeId: null, organizationId: null }
-      : roles.some((role) => role.code === 'store_operator') || account.adminStoreId
-        ? { type: 'store', storeId: account.adminStoreId, organizationId: account.adminOrganizationId }
-        : { type: 'platform', storeId: null, organizationId: null },
+    dataScope: { type: account.staffScope === 'headquarters' ? 'platform' : 'store', storeIds: (account.staffStores ?? []).map(binding => binding.store.id) },
     highRiskMissingPermissions: permissionCatalog
       .filter((item) => item.riskLevel === 'high' && !sourceByActionCode.has(item.actionCode))
       .map(toPermissionCatalogPayload)
@@ -465,7 +478,7 @@ async function toSystemAccountPermissionExplanationPayload(app: FastifyInstance,
 async function findAccountOrThrow(app: FastifyInstance, id: string) {
   const account = await app.prisma.account.findUnique({
     where: { id },
-    include: { avatarAsset: true }
+    include: accountRelations
   })
 
   if (!account) {
@@ -475,32 +488,18 @@ async function findAccountOrThrow(app: FastifyInstance, id: string) {
   return account
 }
 
-async function resolveAdminAccountBinding(
-  client: Pick<Prisma.TransactionClient, 'store'>,
-  roleCode: string,
-  storeId: string | null
-) {
-  if (roleCode !== 'store_operator') {
-    return { adminStoreId: null, adminOrganizationId: null }
-  }
+const accountRelations = { avatarAsset: true, headquartersRoleGrants: { select: { roleCode: true } }, staffStores: { select: { roleGrants: {select: {roleCode:true}}, store: { select: { id: true, name: true } } } } } as const
 
-  if (!storeId) {
-    throw createHttpError(400, 'staff account application store binding required')
-  }
+function readStaffAssignments(account: { usesScopedRoleGrants?: boolean; roles: Prisma.JsonValue; staffScope: string|null; headquartersRoleGrants?: {roleCode:string}[]; staffStores?: {store:{id:string};roleGrants?:{roleCode:string}[]}[] }) {
+  const legacy = normalizeRoles(account.roles).filter(role => role.type === 'admin').map(role => role.code)
+  return {headquartersRoleCodes: account.usesScopedRoleGrants ? (account.headquartersRoleGrants ?? []).map(r => r.roleCode) : account.staffScope === 'headquarters' ? legacy : [], stores: (account.staffStores ?? []).map(s => ({storeId:s.store.id, roleCodes:account.usesScopedRoleGrants ? (s.roleGrants ?? []).map(r => r.roleCode) : legacy}))}
+}
 
-  const store = await client.store.findUnique({
-    where: { id: storeId },
-    select: { id: true, cityId: true }
-  })
-
-  if (!store) {
-    throw createHttpError(404, 'store not found')
-  }
-
-  return {
-    adminStoreId: store.id,
-    adminOrganizationId: store.cityId
-  }
+async function validateStaffStores(client: Pick<Prisma.TransactionClient, 'store'>, scope: string, ids: string[]) {
+  const storeIds = [...new Set(ids)]
+  if ((scope === 'store') !== (storeIds.length > 0)) throw createHttpError(400, '门店员工须绑定门店，总部员工无需绑定门店')
+  if (await client.store.count({ where: { id: { in: storeIds } } }) !== storeIds.length) throw createHttpError(400, '所选门店不存在')
+  return storeIds
 }
 
 function getActor(request: FastifyRequest) {
@@ -549,10 +548,9 @@ export async function createAdminAuditLog(
 export async function registerAdminSystemRoutes(app: FastifyInstance) {
   await registerContractTemplateRoutes(app)
 
-  registerSystemIdentityRoutes(app, ensurePcAdminUser)
-
-  registerSettingsRoutes(app, ensurePcAdminUser, false)
-  registerAuditLogRoutes(app, ensurePcAdminUser)
+  registerSystemIdentityRoutes(app, (request, action) => ensurePlatformStaffPermission(app, request, action))
+  registerSettingsRoutes(app, request => ensurePlatformStaffPermission(app, request, 'system.settings.manage'), false)
+  registerAuditLogRoutes(app, request => ensurePlatformStaffPermission(app, request, 'system.audit.view'))
 }
 
 const mobilePem = z.object({ name: z.string().max(200).regex(/\.pem$/i), content: z.string().min(1).max(65536) })
@@ -829,34 +827,71 @@ function registerSettingsRoutes(app: FastifyInstance, authorize: (request: Fasti
 
 }
 
+function customDefinition(row: {id: number; code: string; name: string; description: string}) {
+  return { ...row, type: 'admin' as const, defaultPermissions: [] as string[] }
+}
+async function staffRoleDefinition(app: FastifyInstance, code: string) {
+  if (!code.startsWith('custom_')) return findSystemRoleDefinition(code)
+  const row = await app.prisma.customStaffRole.findUnique({ where: { code } })
+  return row ? customDefinition(row) : undefined
+}
 function registerSystemIdentityRoutes(app: FastifyInstance, authorize: (request: FastifyRequest, action: string) => void | Promise<void>) {
+  async function resolveAssignments(input: z.infer<typeof assignmentsSchema>) {
+    const headquartersRoleCodes = uniqueStrings(input.headquartersRoleCodes)
+    const stores = input.stores.map(s => ({ storeId: s.storeId, roleCodes: uniqueStrings(s.roleCodes) }))
+    const codes = uniqueStrings([...headquartersRoleCodes, ...stores.flatMap(s => s.roleCodes)])
+    const roles = await Promise.all(codes.map(async code => {
+      const role = await staffRoleDefinition(app, code)
+      if (!role || role.type !== 'admin' || (headquartersRoleCodes.includes(code) && !allowsStaffRoleScope(code, 'headquarters')) || (stores.some(s => s.roleCodes.includes(code)) && !allowsStaffRoleScope(code, 'store'))) throw createHttpError(400, '员工岗位与工作范围不匹配')
+      return toSystemRoleRecord(role)
+    }))
+    const storeIds = stores.map(s => s.storeId)
+    if (storeIds.length) await validateStaffStores(app.prisma, 'store', storeIds)
+    return { roles, staffScope: headquartersRoleCodes.length ? 'headquarters' : 'store', storeIds, assignments: {headquartersRoleCodes, stores},
+      headquarters: headquartersRoleCodes.map(roleCode => ({roleCode})), bindings: stores.map(s => ({storeId: s.storeId, roleGrants: {create: s.roleCodes.map(roleCode => ({roleCode}))}})) }
+  }
+  async function legacyAssignments(scope: string, storeIds: string[], roleCodes: string[]) {
+    const ids = await validateStaffStores(app.prisma, scope, storeIds)
+    return {headquartersRoleCodes:scope === 'headquarters' ? roleCodes : [], stores:ids.map(storeId => ({storeId, roleCodes}))}
+  }
+  app.post('/v1/system/roles', { preHandler: [app.authenticate] }, async request => {
+    await authorize(request, 'system.roles.manage')
+    const body = updateRolePermissionsSchema.extend({ name: z.string().trim().min(1).max(80), description: z.string().trim().max(191).default('') }).strict().parse(request.body)
+    const permissions = uniqueStrings(body.permissions)
+    if (permissions.some(code => !permissionCatalog.some(item => item.actionCode === code))) throw createHttpError(400, '包含未知权限')
+    const code = `custom_${randomUUID()}`
+    const role = await app.prisma.$transaction(async tx => {
+      const row = await tx.customStaffRole.create({ data: { code, name: body.name, description: body.description } })
+      await tx.adminRolePermission.create({ data: { roleCode: code, roleName: row.name, roleType: 'admin', permissions } })
+      await tx.adminAuditLog.create({ data: { ...getActor(request), module: 'system', action: 'system.role.create', targetType: 'role', targetId: code, reason: body.reason, after: { name: row.name, permissions } } })
+      return row
+    })
+    return success({ ...customDefinition(role), permissions })
+  })
   app.post('/v1/system/account-invitations', { preHandler: [app.authenticate] }, async (request) => {
     await authorize(request, 'system.accounts.manage')
     const body = createAccountInvitationSchema.parse(request.body)
-    const role = findSystemRoleDefinition(body.roleCode)
-
-    if (!role || !isStaffApplicationRoleAllowed(body.targetUserType, body.roleCode)) {
-      throw createHttpError(400, 'staff account invitation role invalid')
-    }
+    const assignment = await resolveAssignments('assignments' in body ? body.assignments : await legacyAssignments(body.staffScope, body.storeIds, [body.roleCode]))
 
     const existing = await app.prisma.account.findUnique({ where: { phone: body.phone } })
     if (existing) {
       throw createHttpError(409, 'account already exists')
     }
 
-    const binding = await resolveAdminAccountBinding(app.prisma, role.code, body.storeId ?? null)
-    const roleRecord = toSystemRoleRecord(role)
     const account = await app.prisma.account.create({
       data: {
         phone: body.phone,
         passwordHash: await hashPassword(body.password),
         nickname: body.nickname,
-        userType: resolveAccountUserTypeForRole(role.code),
+        userType: 'staff',
         status: 'active',
-        roles: [roleRecord] as unknown as Prisma.InputJsonValue,
-        adminStoreId: binding.adminStoreId,
-        adminOrganizationId: binding.adminOrganizationId
-      }
+        roles: assignment.roles as unknown as Prisma.InputJsonValue,
+        staffScope: assignment.staffScope,
+        usesScopedRoleGrants: true,
+        headquartersRoleGrants: {create: assignment.headquarters},
+        staffStores: { create: assignment.bindings }
+      },
+      include: accountRelations
     })
 
     await createAdminAuditLog(app, {
@@ -870,13 +905,14 @@ function registerSystemIdentityRoutes(app: FastifyInstance, authorize: (request:
         accountId: account.id,
         phone: account.phone,
         userType: account.userType,
-        roles: [roleRecord],
-        adminStoreId: account.adminStoreId,
-        adminOrganizationId: account.adminOrganizationId
+        roles: assignment.roles,
+        staffScope: assignment.staffScope,
+        storeIds: assignment.storeIds,
+        assignments: assignment.assignments
       } as unknown as Prisma.InputJsonValue,
       metadata: {
-        targetUserType: body.targetUserType,
-        roleCode: body.roleCode,
+        targetUserType: 'staff',
+        roleCodes: assignment.roles.map(r => r.code),
         issuedPassword: AUDIT_REDACTED_TEXT
       }
     })
@@ -950,6 +986,7 @@ function registerSystemIdentityRoutes(app: FastifyInstance, authorize: (request:
       app.prisma.account.count({ where }),
       app.prisma.account.findMany({
         where,
+        include: accountRelations,
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         skip,
         take: query.pageSize
@@ -1014,9 +1051,15 @@ function registerSystemIdentityRoutes(app: FastifyInstance, authorize: (request:
     const account = await findAccountOrThrow(app, id)
     const beforeRoles = normalizeRoles(account.roles)
 
+    if (account.userType !== 'staff') throw createHttpError(400, '请选择员工账号')
+    if (!('assignments' in body) && account.usesScopedRoleGrants) throw createHttpError(409, '请按工作范围分别编辑岗位')
+    const assignment = await resolveAssignments('assignments' in body ? body.assignments : await legacyAssignments(body.staffScope, body.storeIds, body.roles.map(r => r.code)))
     const updated = await app.prisma.account.update({
       where: { id },
-      data: { roles: body.roles }
+      data: { roles: assignment.roles as unknown as Prisma.InputJsonValue, staffScope: assignment.staffScope, usesScopedRoleGrants:true,
+        headquartersRoleGrants: { deleteMany: {}, create: assignment.headquarters },
+        staffStores: { deleteMany: {}, create: assignment.bindings } },
+      include: accountRelations
     })
 
     const afterRoles = normalizeRoles(updated.roles)
@@ -1027,8 +1070,8 @@ function registerSystemIdentityRoutes(app: FastifyInstance, authorize: (request:
       targetType: 'account',
       targetId: id,
       reason: body.reason,
-      before: { roles: beforeRoles },
-      after: { roles: afterRoles }
+      before: { roles: beforeRoles, staffScope: account.staffScope, storeIds: account.staffStores.map(binding => binding.store.id), assignments: readStaffAssignments(account) },
+      after: { roles: afterRoles, staffScope: updated.staffScope, storeIds:assignment.storeIds, assignments: assignment.assignments }
     })
 
     return success({
@@ -1036,6 +1079,7 @@ function registerSystemIdentityRoutes(app: FastifyInstance, authorize: (request:
       phone: updated.phone,
       userType: updated.userType,
       roles: afterRoles,
+      assignments: assignment.assignments,
       reason: body.reason,
       updatedAt: updated.updatedAt.toISOString()
     })
@@ -1048,7 +1092,7 @@ function registerSystemIdentityRoutes(app: FastifyInstance, authorize: (request:
 
     return success({
       permissionCatalog: permissionCatalog.map(toPermissionCatalogPayload),
-      roles: roleDefinitions.map((definition) => {
+      roles: [...roleDefinitions, ...(await app.prisma.customStaffRole.findMany()).map(customDefinition)].map((definition) => {
         const record = recordByCode.get(definition.code)
         const permissions = record
           ? normalizePermissionValues(record.permissions)
@@ -1059,6 +1103,7 @@ function registerSystemIdentityRoutes(app: FastifyInstance, authorize: (request:
           code: definition.code,
           name: definition.name,
           type: definition.type,
+          assignmentScopes: definition.type === 'admin' ? ['headquarters', 'store'].filter(scope => allowsStaffRoleScope(definition.code, scope)) : [],
           description: definition.description,
           permissions,
           updatedAt: toIsoString(record?.updatedAt)
@@ -1071,13 +1116,14 @@ function registerSystemIdentityRoutes(app: FastifyInstance, authorize: (request:
     await authorize(request, 'system.roles.manage')
     const { code } = request.params as { code: string }
     const roleCode = code.trim()
-    const definition = roleDefinitions.find((role) => role.code === roleCode)
+    const definition = await staffRoleDefinition(app, roleCode)
     if (!definition) {
       throw createHttpError(404, 'role not found')
     }
 
     const body = updateRolePermissionsSchema.parse(request.body)
     const permissions = uniqueStrings(body.permissions)
+    if (permissions.some(code => !permissionCatalog.some(item => item.actionCode === code))) throw createHttpError(400, '包含未知权限')
     if (permissions.length === 0) {
       throw createHttpError(400, 'permissions are required')
     }
@@ -1134,17 +1180,15 @@ function registerSystemIdentityRoutes(app: FastifyInstance, authorize: (request:
 
 export function registerOpsSystemRoutes(app: FastifyInstance) {
   async function authorize(request: FastifyRequest, action: string) {
-    if (request.user.userType !== 'mobile_admin') throw createHttpError(403, '请使用员工账号')
-    const account = await app.prisma.account.findFirst({ where: { id: request.user.sub, userType: 'mobile_admin', status: 'active' }, select: { roles: true } })
-    const roles = normalizeRoleValues(account?.roles)
-    if (!roles.some(role => role.code === 'pc_admin') || !(await resolveRolePermissions(app.prisma, roles)).includes(action)) throw createHttpError(403, '无对应的平台系统管理权限')
+    await ensurePlatformStaffPermission(app, request, action)
   }
   registerSettingsRoutes(app, request => authorize(request, 'system.settings.manage'), true)
   registerSystemIdentityRoutes(app, authorize)
   registerAuditLogRoutes(app, request => authorize(request, 'system.audit.view'))
   app.get('/v1/system/account-role-options', { preHandler: [app.authenticate] }, async request => {
     await authorize(request, 'system.accounts.manage')
-    return success({ roles: roleDefinitions.map(role => ({ ...toSystemRoleRecord(role), userTypes: ['pc_admin', 'mobile_admin'].filter(type => isStaffApplicationRoleAllowed(type, role.code)) })) })
+    const definitions = [...roleDefinitions, ...(await app.prisma.customStaffRole.findMany()).map(customDefinition)]
+    return success({ roles: definitions.filter(role => role.type === 'admin').map(role => ({ ...toSystemRoleRecord(role), userTypes: ['staff'] })) })
   })
 }
 

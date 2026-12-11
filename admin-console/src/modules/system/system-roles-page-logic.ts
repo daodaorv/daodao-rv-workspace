@@ -75,6 +75,7 @@ export function normalizeSystemRoleListPayload(payload: unknown) {
         code: text(input.code),
         name: text(input.name),
         type: text(input.type) === 'customer' ? 'customer' as const : 'admin' as const,
+        ...(Array.isArray(input.assignmentScopes) ? { assignmentScopes: input.assignmentScopes.filter(scope => scope === 'headquarters' || scope === 'store') } : {}),
         description: text(input.description),
         permissions: normalizePermissionList(input.permissions),
         updatedAt: text(input.updatedAt)

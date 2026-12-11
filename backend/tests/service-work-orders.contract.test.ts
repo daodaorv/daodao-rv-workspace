@@ -7,17 +7,23 @@ import { randomUUID } from 'node:crypto'
 
 let app: Awaited<ReturnType<typeof createApp>>, admin = '', executor = '', workOrderId = '', commissionPlanId = '', executorDirectoryId = '', packageId = ''
 let dispatcherId = '', dispatchToken = ''
+async function sessionFor(accountId: string, currentStoreId: string | null = 'store_hz_001') {
+  const session = await prisma.session.create({ data: { accountId, currentStoreId, refreshTokenHash: randomUUID(), expiresAt: new Date(Date.now() + 600000) } })
+  return session.id
+}
 beforeAll(async () => {
   app = await createApp()
   const roles = [{ id: 2, code: 'pc_admin', name: '平台管理', type: 'admin' }]
-  const dispatcher = await prisma.account.create({ data: { phone: `dispatch-${randomUUID()}`, passwordHash: 'unused', nickname: '微信调度', roles, userType: 'mobile_admin' } })
+  const dispatcher = await prisma.account.create({ data: { phone: `dispatch-${randomUUID()}`, passwordHash: 'unused', nickname: '微信调度', roles, userType: 'staff', staffScope: 'headquarters' } })
   dispatcherId = dispatcher.id
-  dispatchToken = app.jwt.sign({ sub: dispatcher.id, phone: dispatcher.phone, userType: 'mobile_admin', roles })
+  dispatchToken = app.jwt.sign({ sub: dispatcher.id, sessionId: await sessionFor(dispatcher.id, null), phone: dispatcher.phone, userType: 'staff', roles })
   for (const phone of ['13900000000', '13700000000']) {
     const result = await app.inject({ method: 'POST', url: '/api/v1/auth/login', payload: { phone, password: 'Passw0rd!' } })
     if (phone === '13900000000') admin = result.json().data.token
     else executor = result.json().data.token
   }
+  const workspace = await app.inject({ method: 'PUT', url: '/api/v1/auth/workspace', headers: { authorization: `Bearer ${executor}` }, payload: { storeId: 'store_hz_001' } })
+  expect(workspace.statusCode, workspace.body).toBe(200)
   const adminAccount = await prisma.account.findFirstOrThrow({ where: { phone: '13900000000' }, select: { id: true } })
   const packageRow = await prisma.servicePackage.create({ data: {
     packageNo: `TEST-PKG-${Date.now()}`,
@@ -33,6 +39,32 @@ beforeAll(async () => {
     updatedById: adminAccount.id,
   } })
   packageId = packageRow.id
+})
+it('同车同档期并发维修只发布一单，取消后释放该单占用', async () => {
+  const headers = { authorization: `Bearer ${admin}` }
+  const url = '/api/admin/v1/service-work-orders'
+  const vehicleId = 'vehicle_001'
+  const payload = { serviceType: 'repair', vehicleId, publishedAmountCents: 0, executorAmountCents: 0,
+    inventoryStartAt: '2098-03-10T10:00:00Z', inventoryEndAt: '2098-03-10T12:00:00Z' }
+  const responses = await Promise.all([1,2].map(() => app.inject({ method:'POST', url, headers, payload })))
+  expect(responses.map(r=>r.statusCode).sort(), responses.map(r=>r.body).join(' / ')).toEqual([200,409])
+  const winner = responses.find(r=>r.statusCode===200)!.json().data
+  const lock = await prisma.vehicleLock.findFirstOrThrow({where:{vehicleId,orderNo:winner.workOrderNo,releasedAt:null}})
+  const cancel = await app.inject({method:'POST',url:`${url}/${winner.id}/cancel`,headers,payload:{note:'取消本次维修'}})
+  expect(cancel.statusCode,cancel.body).toBe(200)
+  expect((await prisma.vehicleLock.findUniqueOrThrow({where:{id:lock.id}})).releasedAt).not.toBeNull()
+})
+it('未填写完工日期的维修持续阻止未来预订，直到取消',async()=>{
+  const {isRentalInventoryWindowAvailable}=await import('../src/services/special-offer-service.js')
+  const headers={authorization:'Bearer '+admin},url='/api/admin/v1/service-work-orders',vehicleId='vehicle_001'
+  const start=new Date('2099-03-10T10:00:00Z'),end=new Date('2099-03-12T10:00:00Z')
+  expect(await isRentalInventoryWindowAvailable(prisma,vehicleId,start,end)).toBe(true)
+  const opened=await app.inject({method:'POST',url,headers,payload:{serviceType:'repair',vehicleId,publishedAmountCents:0,executorAmountCents:0,inventoryStartAt:'2098-08-10T10:00:00Z'}})
+  expect(opened.statusCode,opened.body).toBe(200)
+  expect(await isRentalInventoryWindowAvailable(prisma,vehicleId,start,end)).toBe(false)
+  const cancelled=await app.inject({method:'POST',url:url+'/'+opened.json().data.id+'/cancel',headers,payload:{note:'取消长期维修'}})
+  expect(cancelled.statusCode,cancelled.body).toBe(200)
+  expect(await isRentalInventoryWindowAvailable(prisma,vehicleId,start,end)).toBe(true)
 })
 afterAll(async () => {
   if (workOrderId) {
@@ -53,8 +85,9 @@ describe('整备维修服务工单', () => {
     const roleCode = `dispatch-${randomUUID()}`
     await prisma.adminRolePermission.create({ data: { roleCode, roleName: '工单派发测试', permissions: ['fulfillment.dispatch'] } })
     const roles = [{ id: 12, code: roleCode, name: '派发测试', type: 'admin' }]
-    const staff = await prisma.account.create({ data: { phone: roleCode, passwordHash: 'unused', nickname: '门店派发', roles, userType: 'mobile_admin', adminStoreId: 'store_hz_001' } })
-    const headers = { authorization: `Bearer ${app.jwt.sign({ sub: staff.id, phone: staff.phone, userType: 'mobile_admin', roles })}` }
+    const staff = await prisma.account.create({ data: { phone: roleCode, passwordHash: 'unused', nickname: '门店派发', roles, userType: 'staff', staffScope: 'store', staffStores: { create: { storeId: 'store_hz_001' } } } })
+    const session = await prisma.session.create({ data: { accountId: staff.id, currentStoreId: 'store_hz_001', refreshTokenHash: randomUUID(), expiresAt: new Date(Date.now() + 600000) } })
+    const headers = { authorization: `Bearer ${app.jwt.sign({ sub: staff.id, phone: staff.phone, userType: 'staff', sessionId: session.id, roles })}` }
     const base = '/api/ops/v1/service-work-orders'
     let id = ''
     try {
@@ -161,9 +194,9 @@ describe('整备维修服务工单', () => {
     try {
       const tokens: string[] = []
       for (let i = 0; i < 2; i++) {
-        const account = await prisma.account.create({ data: { phone: `claim-${Date.now()}-${i}`, passwordHash: 'not-a-login-hash', nickname: '整备抢单测试', userType: 'mobile_admin', roles: [] } })
+        const account = await prisma.account.create({ data: { phone: `claim-${Date.now()}-${i}`, passwordHash: 'not-a-login-hash', nickname: '整备抢单测试', staffStores: { create: [{ storeId: 'store_hz_001' }, { storeId: foreignStore.id }] }, userType: 'staff', staffScope: 'store', roles: [] } })
         accounts.push(account.id)
-        tokens.push(app.jwt.sign({ sub: account.id, phone: account.phone, userType: 'mobile_admin', roles: [] }))
+        tokens.push(app.jwt.sign({ sub: account.id, sessionId: await sessionFor(account.id), phone: account.phone, userType: 'staff', roles: [] }))
         for (const [catalogId, storeId] of [[cleaning.id, 'store_hz_001'], [repair.id, foreignStore.id]]) {
           const directory = await prisma.serviceExecutorDirectory.create({ data: { name: '门店限定测试目录', subjectType: 'account', accountId: account.id, status: 'active', createdById: account.id, types: { create: { serviceCatalogItemId: catalogId } }, stores: { create: { storeId } } } })
           directoryIds.push(directory.id)
@@ -201,14 +234,26 @@ describe('整备维修服务工单', () => {
     const id = created.json().data.id as string
     let temporaryAccountId: string | undefined
     try {
-      const account = await prisma.account.create({ data: { phone: `scope-${id}`, passwordHash: 'not-a-login-hash', nickname: '工单权限测试', userType: 'mobile_admin', roles: [], adminStoreId: 'store_hz_001' } })
+      const account = await prisma.account.create({ data: { phone: `scope-${id}`, passwordHash: 'not-a-login-hash', nickname: '工单权限测试', userType: 'staff', staffScope: 'store', roles: [], staffStores: { create: { storeId: 'store_hz_001' } } } })
       temporaryAccountId = account.id
-      const token = app.jwt.sign({ sub: account.id, phone: account.phone, userType: 'mobile_admin', roles: [] })
+      const token = app.jwt.sign({ sub: account.id, sessionId: await sessionFor(account.id), phone: account.phone, userType: 'staff', roles: [] })
       const headers = { authorization: `Bearer ${token}` }
       const listed = await app.inject({ method: 'GET', url: '/api/ops/v1/service-work-orders/mine', headers })
       expect(listed.statusCode).toBe(403)
       const claimed = await app.inject({ method: 'POST', url: `/api/ops/v1/service-work-orders/${id}/accept`, headers })
       expect(claimed.statusCode, claimed.body).toBe(403)
+      const eligibility = async () => (await app.inject({ method: 'GET', url: '/api/v1/users/profile', headers })).json().data.canExecuteServiceWorkOrders
+      expect(await eligibility()).toBe(false)
+      const directory = await prisma.serviceExecutorDirectory.create({ data: { name: '执行入口验收', accountId: account.id, createdById: account.id } })
+      try {
+        expect(await eligibility()).toBe(true)
+        expect((await app.inject({ method: 'GET', url: '/api/ops/v1/service-work-orders/mine', headers })).statusCode).toBe(200)
+        await prisma.serviceExecutorDirectory.update({ where: { id: directory.id }, data: { status: 'disabled' } })
+        expect(await eligibility()).toBe(false)
+        expect((await app.inject({ method: 'GET', url: '/api/ops/v1/service-work-orders/mine', headers })).statusCode).toBe(403)
+      } finally {
+        await prisma.serviceExecutorDirectory.delete({ where: { id: directory.id } })
+      }
       const unchanged = await prisma.serviceWorkOrder.findUniqueOrThrow({ where: { id } })
       expect(unchanged.status).toBe('published')
       expect(unchanged.assigneeId).toBeNull()
@@ -227,9 +272,9 @@ describe('整备维修服务工单', () => {
     const phone = `cleaning-scope-${id}`
     let accountId = ''
     try {
-      const account = await prisma.account.create({ data: { phone, passwordHash: 'not-a-login-hash', nickname: '整备权限测试', userType: 'mobile_admin', roles: ['service_cleaning_executor'], adminStore: { connect: { id: 'store_hz_001' } } } })
+      const account = await prisma.account.create({ data: { phone, passwordHash: 'not-a-login-hash', nickname: '整备权限测试', userType: 'staff', staffScope: 'store', roles: ['service_cleaning_executor'], staffStores: { create: { storeId: 'store_hz_001' } } } })
       accountId = account.id
-      const token = app.jwt.sign({ sub: account.id, phone, userType: 'mobile_admin', roles: ['service_cleaning_executor'] as any })
+      const token = app.jwt.sign({ sub: account.id, sessionId: await sessionFor(account.id), phone, userType: 'staff', roles: ['service_cleaning_executor'] as any })
       const headers = { authorization: `Bearer ${token}` }
       const listed = await app.inject({ method: 'GET', url: '/api/ops/v1/service-work-orders/mine', headers })
       expect(listed.statusCode).toBe(403)
@@ -261,9 +306,11 @@ describe('整备维修服务工单', () => {
     expect(boundCleaning.statusCode, boundCleaning.body).toBe(400)
     const plan = await prisma.commissionPlan.create({ data: { planNo: `SERVICE-TEST-${Date.now()}`, version: 1, businessType: 'service', status: 'approved', basisType: 'gross_excluded_fee', participants: [{ partyId: 'platform', role: 'platform', basisPoints: 7000 }, { partyId: 'partner-test', role: 'partner', basisPoints: 3000 }], snapshot: { purpose: 'service work order contract test' }, createdById: adminAccount.id, approvedById: adminAccount.id, approvedAt: new Date(), effectiveFrom: new Date(Date.now() - 60_000), settlementTrigger: 'acceptance', settlementCycle: 'manual', refundAdjustmentRule: 'proportional' } })
     commissionPlanId = plan.id
-    const created = await app.inject({ method: 'POST', url: '/api/admin/v1/service-work-orders', headers: adminHeaders, payload: { serviceType: 'cleaning', packageId, storeId: 'store_hz_001', publishedAmountCents: 7000, executorAmountCents: 6000, platformFeeCents: 1000, requirementSnapshot: { copy: '整备车辆' } } })
+    const created = await app.inject({ method: 'POST', url: '/api/admin/v1/service-work-orders', headers: adminHeaders, payload: { serviceType: 'cleaning', packageId, storeId: 'store_hz_001', publishedAmountCents: 7000, executorAmountCents: 6000, platformFeeCents: 1000, vehicleId:'vehicle_001', inventoryStartAt:'2097-07-01T10:00:00Z', inventoryEndAt:'2097-07-01T12:00:00Z', requirementSnapshot: { copy: '整备车辆' } } })
     expect(created.statusCode, created.body).toBe(200)
     workOrderId = created.json().data.id
+    const activeLocks=()=>prisma.vehicleLock.count({where:{orderNo:created.json().data.workOrderNo, vehicleId:'vehicle_001',lockType:'maintenance',releasedAt:null}})
+    expect(await activeLocks()).toBe(1)
     expect(created.json().data.executorDirectoryId).toBeNull()
     expect(created.json().data.feeSnapshot).toEqual(expect.arrayContaining([
       expect.objectContaining({ feeType: 'executor_fee', amountCents: 6000, excludeFromCommission: true }),
@@ -301,6 +348,7 @@ describe('整备维修服务工单', () => {
     const completed = await app.inject({ method: 'POST', url: `/api/ops/v1/service-work-orders/${workOrderId}/complete`, headers, payload: { assetIds: [evidenceAssetId] } })
     expect(completed.statusCode).toBe(200)
     expect(completed.json().data.status).toBe('pending_acceptance')
+    expect(await activeLocks()).toBe(1)
     const dispatchHeaders = { authorization: `Bearer ${dispatchToken}` }
     const returned = await app.inject({ method: 'POST', url: `/api/ops/v1/service-work-orders/${workOrderId}/return`, headers: dispatchHeaders, payload: { note: '请补充车内清洁照片并重新处理' } })
     expect(returned.statusCode).toBe(200)
@@ -310,6 +358,7 @@ describe('整备维修服务工单', () => {
     const recompleted = await app.inject({ method: 'POST', url: `/api/ops/v1/service-work-orders/${workOrderId}/complete`, headers, payload: { assetIds: [evidenceAssetId] } })
     expect(recompleted.statusCode).toBe(200)
     expect(recompleted.json().data.status).toBe('pending_acceptance')
+    expect(await activeLocks()).toBe(1)
     const evidenceRead = await app.inject({ method: 'GET', url: `/api/ops/v1/service-work-orders/${workOrderId}/evidence/${evidenceAssetId}/content`, headers: dispatchHeaders })
     expect(evidenceRead.statusCode, evidenceRead.body).toBe(200)
     expect(evidenceRead.headers['cache-control']).toBe('private, no-store')
@@ -321,6 +370,7 @@ describe('整备维修服务工单', () => {
     const approved = await app.inject({ method: 'POST', url: `/api/ops/v1/service-work-orders/${workOrderId}/approve`, headers: dispatchHeaders, payload: { note: '已核验整备照片和结果' } })
     expect(approved.statusCode).toBe(200)
     expect(approved.json().data.status).toBe('completed')
+    expect(await activeLocks()).toBe(0)
     const assigned = await prisma.serviceWorkOrder.findUniqueOrThrow({ where: { id: workOrderId }, select: { assigneeId: true } })
     const payable = await prisma.supplierSettlement.findUnique({ where: { subjectId_sourceType_sourceId: { subjectId: assigned.assigneeId!, sourceType: 'cleaning', sourceId: workOrderId } } })
     expect(payable?.approvedCents).toBe(6000)

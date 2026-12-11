@@ -15,7 +15,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { fetchAdminVehicles } from '@/api/vehicles'
 import type { AdminVehicleRecord } from '@/api/types/vehicles'
 const props = withDefaults(defineProps<{ modelValue?: string; disabled?: boolean; store?: string; businessForm?: string; allowedIds?: string[]; allowedSourceTypes?: string[] }>(), { modelValue: '', disabled: false, store: '' })
-const emit = defineEmits<{ 'update:modelValue': [value: string]; change: [vehicle: AdminVehicleRecord | undefined] }>()
+const emit = defineEmits<{ 'update:modelValue': [value: string]; change: [vehicle: AdminVehicleRecord | undefined]; restored: [vehicle: AdminVehicleRecord] }>()
 const vehicles = ref<AdminVehicleRecord[]>([])
 const storeId = ref(props.store), loading = ref(false), error = ref('')
 const stores = computed(() => [...new Map(vehicles.value.filter(v => !props.store || v.storeId === props.store).map(v => [v.storeId, { id: v.storeId, name: v.store?.name || v.storeId }])).values()])
@@ -23,7 +23,7 @@ const options = computed(() => vehicles.value.filter(v => v.storeId === storeId.
 function clearVehicle() { emit('update:modelValue', ''); emit('change', undefined) }
 function changeStore() { clearVehicle() }
 function selectVehicle(value: string | undefined) { emit('update:modelValue', value || ''); emit('change', vehicles.value.find(v => v.id === value)) }
-function restore() { const vehicle = vehicles.value.find(v => v.id === props.modelValue); if (vehicle) { storeId.value = vehicle.storeId } }
+function restore() { const vehicle = vehicles.value.find(v => v.id === props.modelValue); if (vehicle) { storeId.value = vehicle.storeId; emit('restored', vehicle) } }
 let requestVersion = 0
 async function load() {
   const version = ++requestVersion

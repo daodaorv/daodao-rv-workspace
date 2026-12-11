@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { createApp } from '../src/app.js'
+import { hashPassword } from '../src/lib/auth.js'
 import { prisma } from '../src/lib/prisma.js'
 
 let app: Awaited<ReturnType<typeof createApp>>
@@ -96,10 +97,10 @@ afterAll(async () => {
 describe('admin notifications contract', () => {
   it('微信平台员工预览模板后能从 PC 回读，撤权后旧凭证无法读取或发送', async () => {
     const role = { id: 1, code: 'pc_admin', name: '平台管理员', type: 'admin' }
-    const employee = await prisma.account.create({ data: { phone: '13900174621', passwordHash: 'disabled', nickname: '通知中心测试', userType: 'mobile_admin', roles: [role] } })
+    const employee = await prisma.account.create({ data: { phone: '13900174621', passwordHash: await hashPassword('Passw0rd!'), nickname: '通知中心测试', userType: 'staff', staffScope: 'headquarters', roles: [role] } })
     const base = '/api/ops/v1/notifications'
     try {
-      const token = app.jwt.sign({ sub: employee.id, phone: employee.phone, userType: 'mobile_admin', roles: [role] })
+      const token = await login(employee.phone)
       const headers = { authorization: `Bearer ${token}` }
       const response = await app.inject({ method: 'POST', url: base + '/templates', headers, payload: { id: TEST_TEMPLATE_ID, name: '微信模板', code: 'mobile_notice_fixture', type: 'general', title: '提醒', content: '请核对通知', reason: '隔离验收' } })
       expect(response.statusCode, response.body).toBe(200)

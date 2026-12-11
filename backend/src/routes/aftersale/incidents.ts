@@ -8,7 +8,7 @@ import { buildPagination, centsToYuan, createHttpError, ensurePcAdminUser, toIso
 import { createAdminAuditLog } from ".././admin-system.js";
 import { ensureUnifiedServiceWorkOrder } from "../../services/service-work-order-service.js";
 import { persistMultipartUpload } from '../../lib/upload-asset.js'
-import { resolveRolePermissions } from '../../services/system-role-service.js'
+import { requireAftersaleStore } from './mobile-scope.js'
 import { getMobileAftersaleReadScope } from './mobile-scope.js'
 import { type IncidentWithRelations, toOperationRecordPayload, toCustomerSummary, toVehicleSummary, toStoreSummary, toOrderSummary, incidentInclude, normalizeStringArray, findIncidentOrThrow, parseOptionalDate, yuanToCents, bindAftersalePrivateAssets } from './shared.js'
 
@@ -512,18 +512,9 @@ export function registerAftersaleGetV1OrdersIncidentsRoute(app: FastifyInstance,
 }
 
 export function registerAftersalePostV1OrdersIncidentsRoute(app: FastifyInstance, mobile = false) {
-  async function mobileStore(actorId: string) {
-    const account = await app.prisma.account.findFirst({ where: { id: actorId, status: 'active', userType: 'mobile_admin' }, select: { adminStoreId: true, roles: true } })
-    if (!account?.adminStoreId || !(await resolveRolePermissions(app.prisma, account.roles)).includes('orders.aftersale.incidents.handle')) {
-      throw createHttpError(403, '当前账号没有现场异常办理权限')
-    }
-    return account.adminStoreId
-  }
-
-
   app.post('/v1/orders/incidents', { preHandler: [app.authenticate] }, async (request) => {
     if (!mobile) ensurePcAdminUser(request)
-    const storeId = mobile ? await mobileStore(request.user.sub) : null
+    const storeId = mobile ? await requireAftersaleStore(app, request, 'orders.aftersale.incidents.handle') : null
     const body = createIncidentReportSchema.parse(request.body)
     if (mobile && (body.imageAssetIds.length || body.status !== 'reported')) throw createHttpError(400, '请先提交异常，再上传现场证据')
     const order = await app.prisma.order.findFirst({
@@ -639,7 +630,7 @@ export function registerAftersalePostV1OrdersIncidentsRoute(app: FastifyInstance
 
   app.post('/v1/orders/incidents/:id/assets/upload', { preHandler: [app.authenticate] }, async (request) => {
     if (!mobile) ensurePcAdminUser(request)
-    const storeId = mobile ? await mobileStore(request.user.sub) : null
+    const storeId = mobile ? await requireAftersaleStore(app, request, 'orders.aftersale.incidents.handle') : null
     const { id } = z.object({ id: z.string().trim().min(1) }).parse(request.params)
     const query = z.object({ purpose: z.enum(['evidence', 'attachment']).default('evidence') }).parse(request.query)
     if (mobile && query.purpose !== 'evidence') throw createHttpError(400, '现场仅可上传异常证据')
@@ -654,7 +645,7 @@ export function registerAftersalePostV1OrdersIncidentsRoute(app: FastifyInstance
 
   app.post('/v1/orders/incidents/:id/assets', { preHandler: [app.authenticate] }, async (request) => {
     if (!mobile) ensurePcAdminUser(request)
-    const storeId = mobile ? await mobileStore(request.user.sub) : null
+    const storeId = mobile ? await requireAftersaleStore(app, request, 'orders.aftersale.incidents.handle') : null
     const { id } = z.object({ id: z.string().trim().min(1) }).parse(request.params)
     const body = z.object({ assetIds: z.array(z.string().trim()).max(20) }).parse(request.body)
     const incident = await app.prisma.$transaction(async tx => {
@@ -711,17 +702,31 @@ export function registerAftersalePatchV1OrdersIncidentsByIdStatusRoute(app: Fast
           : null
 
       if (task) {
+        const [parent] = await tx.$queryRaw<Array<{vehicleId:string;orderNo:string}>>`SELECT vehicleId, orderNo FROM \`Order\` WHERE id = ${incident.orderId} FOR UPDATE`
+        if (!parent) throw createHttpError(409, '关联租车订单已变化')
         const workOrder = await ensureUnifiedServiceWorkOrder(tx, {
           serviceCode: taskType,
           sourceType: 'order_incident_report',
           sourceId: incident.id,
           sourceNo: incident.reportNo,
           incidentReportId: incident.id,
-          vehicleId: incident.order.vehicleId,
+          vehicleId: parent.vehicleId,
           createdById: request.user.sub,
           status: 'published',
           requirementSnapshot: { incidentId: incident.id, taskType, remark: body.remark ?? null }
         })
+        if (taskType !== 'incident_followup') {
+          if (workOrder.serviceCode !== taskType || workOrder.vehicleId !== parent.vehicleId || ['cancelled','completed'].includes(workOrder.status)) throw createHttpError(409,'已有工单与本次任务不匹配')
+          await tx.$queryRaw`SELECT id FROM Vehicle WHERE id = ${parent.vehicleId} FOR UPDATE`
+          const existing = await tx.vehicleLock.findFirst({where:{vehicleId:parent.vehicleId,orderNo:workOrder.workOrderNo,lockType:'maintenance',releasedAt:null}})
+          if (!existing) {
+            const startDate = new Date(), endDate = new Date('9999-12-31T00:00:00Z')
+            const otherLock = await tx.vehicleLock.findFirst({where:{vehicleId:parent.vehicleId,releasedAt:null,expiresAt:{gt:startDate},endDate:{gt:startDate},OR:[{orderNo:null},{orderNo:{not:parent.orderNo}},{lockType:{not:'customer_order'}}]},select:{id:true}})
+            const otherOrder = await tx.order.findFirst({where:{vehicleId:parent.vehicleId,id:{not:incident.orderId},status:{notIn:['completed','refunded','cancelled']},returnTime:{gt:startDate}},select:{id:true}})
+            if (otherOrder || otherLock) throw createHttpError(409,'车辆已有其他占用，请先调整冲突档期')
+            await tx.vehicleLock.create({data:{vehicleId:parent.vehicleId,accountId:request.user.sub,orderNo:workOrder.workOrderNo,lockType:'maintenance',startDate,endDate,expiresAt:endDate}})
+          }
+        }
         await tx.fulfillmentTask.update({ where: { id: task.id }, data: { serviceWorkOrderId: workOrder.id } })
       }
 
@@ -800,7 +805,7 @@ export function registerAftersalePatchV1OrdersIncidentsByIdStatusRoute(app: Fast
         task,
         operationRecord
       }
-    })
+    }, { isolationLevel:'ReadCommitted' })
 
     await createAdminAuditLog(app, {
       module: 'orders',

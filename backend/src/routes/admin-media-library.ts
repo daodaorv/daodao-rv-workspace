@@ -8,7 +8,6 @@ import { persistMultipartUpload } from '../lib/upload-asset.js'
 import { buildMediaLibraryAssetVisibilityScope, isMediaLibraryPublicDomain, isPublicMediaObjectKey, listOssObjects, syncAssetToOss } from '../services/media-library-service.js'
 import { createOssClient, isOssConfigUsable, resolveOssConfig } from '../services/oss-config-service.js'
 import { runMediaUploadSessionCleanup } from '../services/media-upload-session-worker.js'
-import { normalizeRoleValues, resolveRolePermissions } from '../services/system-role-service.js'
 import { deleteMediaSelection, deletionSelection } from '../services/media-deletion-service.js'
 import { findMediaLocations } from '../services/media-reference-locations.js'
 import { nanoid } from 'nanoid'
@@ -19,22 +18,12 @@ const promotionSelect = { id: true, ownerType: true, ownerId: true, status: true
 export async function registerAdminMediaLibraryRoutes(app: FastifyInstance, mobile = false) {
   async function authorize(request: FastifyRequest) {
     const permission = 'content.page_decoration.manage'
-    if (mobile) {
-      if (request.user.userType !== 'mobile_admin') throw createHttpError(403, '请使用员工账号')
-      const staff = await app.prisma.account.findFirst({ where: { id: request.user.sub, userType: 'mobile_admin', status: 'active' }, select: { roles: true } })
-      const roles = normalizeRoleValues(staff?.roles)
-      if (!staff || !(await resolveRolePermissions(app.prisma, roles)).includes(permission)) throw createHttpError(403, '没有媒体资源管理权限')
-      return roles.some(role => role.code === 'pc_admin')
-    }
     const auth = await getAdminAuthorizationContext(app, request, permission)
-    return auth.roles.some(role => role.code === 'pc_admin')
+    return auth.dataScope.type === 'platform' && auth.roles.some(role => role.code === 'pc_admin')
   }
   async function authorizePicker(request: FastifyRequest) {
     const editable = new Set(['content.page_decoration.manage', 'vehicles.manage', 'vehicles.profile.update', 'value-fees.create', 'value-fees.update', 'content.help_articles.manage', 'content.rental_rules', 'tour.resources.manage', 'campsite.resources.manage', 'stores.view', 'mall.listings.edit', 'hosting.operations.manage'])
-    const expectedType = mobile ? 'mobile_admin' : 'pc_admin'
-    if (request.user.userType !== expectedType) throw createHttpError(403, '请使用管理端账号')
-    const staff = await app.prisma.account.findFirst({ where: { id: request.user.sub, userType: expectedType, status: 'active' }, select: { roles: true } })
-    const permissions = staff ? await resolveRolePermissions(app.prisma, normalizeRoleValues(staff.roles)) : []
+    const { permissions } = await getAdminAuthorizationContext(app, request)
     if (!permissions.some(permission => editable.has(permission))) throw createHttpError(403, '没有业务素材选择权限')
   }
   app.get('/v1/media-library/promotions', { preHandler: [app.authenticate] }, async (request, reply) => {

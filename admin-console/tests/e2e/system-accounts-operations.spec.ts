@@ -67,6 +67,7 @@ test('system account operations page shows invitation and password reset flows',
   test.setTimeout(60_000)
   const adminSession = await login()
   const uniquePhone = `138${String(Date.now()).slice(-8)}`
+  const customName = `接待兼岗${uniquePhone.slice(-6)}`
 
   const invitation = await requestJson<InviteSystemAccountResult>(`${API_BASE_URL}/admin/v1/system/account-invitations`, {
     method: 'POST',
@@ -76,9 +77,9 @@ test('system account operations page shows invitation and password reset flows',
     body: JSON.stringify({
       phone: uniquePhone,
       nickname: 'Playwright 门店运营',
-      targetUserType: 'pc_admin',
+      staffScope: 'store',
       roleCode: 'store_operator',
-      storeId: 'store_hz_001',
+      storeIds: ['store_hz_001'],
       password: 'IssuePass9!',
       reason: 'playwright 未注册手机号邀请'
     })
@@ -109,6 +110,16 @@ test('system account operations page shows invitation and password reset flows',
     }
   )
 
+  await page.goto('/system/roles')
+  await page.getByRole('button', { name: '新建自定义角色' }).click()
+  const createDrawer = page.getByRole('dialog', { name: '新建自定义角色' })
+  await createDrawer.getByPlaceholder('角色名称').fill(customName)
+  await createDrawer.getByText('搜索并选择操作权限', { exact: true }).click()
+  await page.getByRole('option', { name: /订单列表查看 · orders\.view/ }).click()
+  await createDrawer.getByPlaceholder('变更原因').fill('验证自定义职能回显')
+  await createDrawer.getByRole('button', { name: '保存权限' }).click()
+  await expect(createDrawer).not.toBeVisible()
+  await expect(page.getByRole('row').filter({ hasText: customName })).toBeVisible()
   await page.goto('/system/accounts')
 
   await expect(page.getByRole('heading', { name: '账号状态与角色绑定' })).toBeVisible()
@@ -120,4 +131,20 @@ test('system account operations page shows invitation and password reset flows',
   await expect(invitedRow).toBeVisible()
   await expect(invitedRow).toContainText('门店运营')
   await expect(invitedRow.getByRole('button', { name: '重置密码' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await invitedRow.getByRole('button', { name: '编辑授权', exact: true }).click()
+  const drawer = page.getByRole('dialog', { name: '编辑平台与门店授权' })
+  await drawer.getByText('选择平台职能或自定义角色', { exact: true }).click()
+  await expect(page.getByRole('option', { name: '门店财务', exact: true })).toHaveCount(0)
+  await page.getByRole('option', { name: '平台客服', exact: true }).click()
+  await drawer.getByPlaceholder('变更原因').click()
+  await drawer.getByRole('combobox', { name: '调整门店职能：store_hz_001' }).press('Enter')
+  await page.getByRole('listbox', {name:'调整门店职能：store_hz_001'}).getByRole('option', { name: customName, exact: true }).click()
+  await drawer.getByPlaceholder('变更原因').fill('保留本店运营，兼任平台客服')
+  await drawer.getByRole('button', { name: '保存授权' }).click()
+  await expect(drawer).not.toBeVisible()
+  await invitedRow.getByRole('button', { name: '编辑授权', exact: true }).click()
+  await expect(drawer.getByText('平台客服', {exact:true})).toBeVisible()
+  await expect(drawer.locator('.store-row').getByText('门店运营', {exact:true})).toBeVisible()
+  await expect(drawer.locator('.store-row').getByText(customName, {exact:true})).toBeVisible()
 })

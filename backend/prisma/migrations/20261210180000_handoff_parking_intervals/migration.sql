@@ -1,0 +1,20 @@
+CREATE TABLE HandoffParkingInterval (
+  id VARCHAR(191) NOT NULL PRIMARY KEY,
+  serviceOrderId VARCHAR(191) NOT NULL,
+  storeId VARCHAR(191) COLLATE utf8mb4_bin NOT NULL,
+  parkingLineId VARCHAR(191) NULL UNIQUE,
+  openPlate VARCHAR(191) NULL UNIQUE,
+  enteredAt DATETIME(3) NOT NULL,
+  exitedAt DATETIME(3) NULL,
+  enteredBy VARCHAR(191) NOT NULL,
+  exitedBy VARCHAR(191) NULL,
+  entryKey VARCHAR(191) NOT NULL,
+  exitKey VARCHAR(191) NULL,
+  exitReason VARCHAR(191) NULL,
+  externalCents INT NULL,
+  storeCents INT NULL,
+  UNIQUE INDEX HandoffParkingInterval_enteredBy_entryKey_key (enteredBy, entryKey),
+  INDEX HandoffParkingInterval_serviceOrderId_storeId_enteredAt_idx (serviceOrderId,storeId,enteredAt),
+  CONSTRAINT HandoffParkingInterval_serviceOrderId_fkey FOREIGN KEY (serviceOrderId) REFERENCES HandoffServiceOrder(id) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT HandoffParkingInterval_parkingLineId_fkey FOREIGN KEY (parkingLineId) REFERENCES HandoffServiceLine(id) ON DELETE RESTRICT ON UPDATE CASCADE
+) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;

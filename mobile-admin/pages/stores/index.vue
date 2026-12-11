@@ -48,22 +48,6 @@
             <button class="action" size="mini" @tap="config.capabilities.splice(index, 1)">移除此项服务</button>
           </view>
           <button class="action" size="mini" :disabled="config.capabilities.length >= 20" @tap="config.capabilities.push({ code: '', name: '', enabled: true, description: '' })">增加服务</button>
-          <view v-if="config.options">
-            <view>通知接收人</view>
-            <view v-for="(receiver, index) in config.receivers" :key="index">
-              <picker :range="config.options.notificationAccounts" range-key="nickname" @change="setReceiver(receiver, Number($event.detail.value))"><view>{{ receiver.name || '选择接收账号' }}</view></picker>
-              <checkbox-group @change="receiver.channels = $event.detail.value"><label v-for="channel in config.options.channelOptions" :key="channel.code"><checkbox :value="channel.code" :checked="receiver.channels.includes(channel.code)" />{{ channel.name }}</label></checkbox-group>
-              <button class="action" size="mini" @tap="config.receivers.splice(index, 1)">移除接收人</button>
-            </view>
-            <button class="action" size="mini" :disabled="config.receivers.length >= 20" @tap="config.receivers.push({ channels: [] })">增加接收人</button>
-            <view>默认任务执行人</view>
-            <view v-for="(assignee, index) in config.assignees" :key="index">
-              <picker :range="config.options.taskTypeOptions" range-key="name" @change="assignee.taskType = config.options.taskTypeOptions[Number($event.detail.value)].code"><view>{{ taskName(assignee.taskType) }}</view></picker>
-              <picker :range="config.options.assignees" range-key="nickname" @change="setAssignee(assignee, Number($event.detail.value))"><view>{{ assignee.assigneeName || '选择执行人' }}</view></picker>
-              <button class="action" size="mini" @tap="config.assignees.splice(index, 1)">移除执行人</button>
-            </view>
-            <button class="action" size="mini" :disabled="config.assignees.length >= 20" @tap="config.assignees.push({})">增加执行人</button>
-          </view>
           <input v-model.trim="config.reason" maxlength="200" placeholder="修改原因" />
           <button class="action" :class="{ 'action-primary': draft?.id !== row.id && !creatingStore }" size="mini" form-type="submit" :disabled="loading">保存配置</button><button class="action" size="mini" :disabled="loading" @tap="config = null">取消配置</button>
         </form>
@@ -203,25 +187,9 @@ async function saveProfile(row) {
   } finally { loading.value = false }
 }
 const config = ref(null)
-async function startConfig(row) {
+function startConfig(row) {
   draft.value = null
-  config.value = { id: row.id, capacity: row.mallViewingCapacity, capabilities: row.serviceCapabilities.map(item => ({ ...item })), receivers: row.notificationReceivers.map(item => ({ ...item, channels: [...item.channels] })), assignees: row.defaultAssignees.map(item => ({ ...item })), options: null, reason: '' }
-  const actor = getSessionAccountId()
-  try {
-    const options = await request('/ops/v1/stores/' + encodeURIComponent(row.id) + '/configuration-options')
-    if (config.value?.id === row.id && actor === getSessionAccountId()) config.value.options = options
-  } catch (cause) { if (actor === getSessionAccountId()) error.value = cause.message || '读取门店人员选项失败' }
-}
-function setReceiver(receiver, index) {
-  const item = config.value.options.notificationAccounts[index]
-  Object.assign(receiver, { accountId: item.id, name: item.nickname, phone: item.phone, role: item.roleName })
-}
-function setAssignee(assignee, index) {
-  const item = config.value.options.assignees[index]
-  Object.assign(assignee, { assigneeId: item.id, assigneeName: item.nickname, assigneePhone: item.phone })
-}
-function taskName(code) {
-  return config.value.options.taskTypeOptions.find(item => item.code === code)?.name || '请选择任务类型'
+  config.value = { id: row.id, capacity: row.mallViewingCapacity, capabilities: row.serviceCapabilities.map(item => ({ ...item })), reason: '' }
 }
 async function saveConfig(row) {
   if (loading.value || !config.value || !requireSession()) return
@@ -232,14 +200,6 @@ async function saveConfig(row) {
   const data = { reason, previousUpdatedAt: row.updatedAt }
   if (mallViewingCapacity !== row.mallViewingCapacity) data.mallViewingCapacity = mallViewingCapacity
   if (JSON.stringify(capabilities) !== JSON.stringify(row.serviceCapabilities)) data.serviceCapabilities = capabilities
-  if (JSON.stringify(config.value.receivers) !== JSON.stringify(row.notificationReceivers)) {
-    if (config.value.receivers.some(item => !item.accountId || !item.channels.length)) { error.value = '请为每条通知选择接收账号和渠道'; return }
-    data.notificationReceivers = config.value.receivers
-  }
-  if (JSON.stringify(config.value.assignees) !== JSON.stringify(row.defaultAssignees)) {
-    if (config.value.assignees.some(item => !item.assigneeId || !item.taskType)) { error.value = '请选择每条指派的任务和执行人'; return }
-    data.defaultAssignees = config.value.assignees
-  }
   if (Object.keys(data).length === 2) { error.value = '请先修改配置'; return }
   loading.value = true; error.value = ''
   try {

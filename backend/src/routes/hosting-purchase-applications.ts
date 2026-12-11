@@ -19,12 +19,6 @@ const reviewHostingPurchaseApplicationSchema = z.object({
   remark: z.string().trim().max(200).optional()
 })
 
-function ensurePcAdminUser(request: { user: { userType: string } }) {
-  if (request.user.userType !== 'pc_admin') {
-    throw new Error('pc admin permission required')
-  }
-}
-
 function sendError(reply: { status: (code: number) => { send: (payload: unknown) => unknown } }, statusCode: number, message: string) {
   return reply.status(statusCode).send({
     code: statusCode,
@@ -35,9 +29,8 @@ function sendError(reply: { status: (code: number) => { send: (payload: unknown)
 
 export async function registerAdminHostingPurchaseApplicationRoutes(app: FastifyInstance, mobile = false) {
   app.get('/v1/hosting/purchase-applications', { preHandler: [app.authenticate] }, async (request, reply) => {
-    if (mobile) await ensurePlatformStaffPermission(app, request, 'hosting.purchase.review')
+    await ensurePlatformStaffPermission(app, request, 'hosting.purchase.review')
     try {
-      if (!mobile) ensurePcAdminUser(request)
       const query = listHostingPurchaseApplicationsQuerySchema.parse(request.query)
       const skip = (query.page - 1) * query.pageSize
       const where = query.status
@@ -92,9 +85,8 @@ export async function registerAdminHostingPurchaseApplicationRoutes(app: Fastify
   })
 
   app.post('/v1/hosting/purchase-applications/:id/review', { preHandler: [app.authenticate] }, async (request, reply) => {
-    if (mobile) await ensurePlatformStaffPermission(app, request, 'hosting.purchase.review')
+    await ensurePlatformStaffPermission(app, request, 'hosting.purchase.review')
     try {
-      if (!mobile) ensurePcAdminUser(request)
       const { id } = request.params as { id: string }
       const body = reviewHostingPurchaseApplicationSchema.parse(request.body)
 

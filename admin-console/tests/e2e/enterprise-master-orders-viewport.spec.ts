@@ -1,9 +1,7 @@
-import { expect, test } from '@playwright/test'
+import { expect } from '@playwright/test'
+import { test } from './admin-session'
 
-test('enterprise rental order table scrolls independently and opens details by keyboard', async ({ page, request }) => {
-  const login = await request.post(`${process.env.ADMIN_CONSOLE_E2E_API_BASE_URL}/v1/auth/login`, { data: { phone: '13900000000', password: 'Passw0rd!' } })
-  expect(login.ok()).toBeTruthy()
-  const { data } = await login.json()
+test('enterprise rental order table scrolls independently and opens details by keyboard', async ({ page, adminSession: data }) => {
   await page.addInitScript(session => localStorage.setItem('daodao-admin-auth', JSON.stringify(session)), { token: data.token, refreshToken: data.refreshToken, profile: data.user })
   const order = { id: 'viewport-master', masterOrderNo: 'EM-VIEWPORT', status: 'partially_fulfilled', actualAmount: 10000, paidAmount: 10000, guaranteeAmount: 1000 }
   await page.route('**/api/admin/v1/enterprise-master-orders?*', route => route.fulfill({ json: { code: 0, data: { items: [order, { ...order, id: 'viewport-settled', masterOrderNo: 'EM-SETTLED', status: 'settled' }], total: 2 } } }))
@@ -32,11 +30,8 @@ test('enterprise rental order table scrolls independently and opens details by k
   await expect(table.getByText('违章保证金', { exact: true })).toHaveCount(0)
 })
 
-test('enterprise pending guarantee remains read-only when admin wallet payment is closed', async ({ page, request }) => {
+test('enterprise pending guarantee remains read-only when admin wallet payment is closed', async ({ page, adminSession: data }) => {
   test.skip(process.env.ADMIN_CONSOLE_E2E_ISOLATED !== '1', 'Requires isolated backend')
-  const login = await request.post(`${process.env.ADMIN_CONSOLE_E2E_API_BASE_URL}/v1/auth/login`, { data: { phone: '13900000000', password: 'Passw0rd!' } })
-  expect(login.ok()).toBeTruthy()
-  const { data } = await login.json()
   await page.addInitScript(session => localStorage.setItem('daodao-admin-auth', JSON.stringify(session)), { token: data.token, refreshToken: data.refreshToken, profile: data.user })
   const order = { id: 'payment-master', masterOrderNo: 'EM-PAYMENT', status: 'paid', actualAmount: 10000, paidAmount: 10000, guaranteeAmount: 1500 }
   const guarantees = [{ id: 'pending-vehicle', guaranteeType: 'vehicle', amount: 1000, status: 'pending' }, { id: 'frozen-traffic', guaranteeType: 'traffic', amount: 500, status: 'frozen' }]

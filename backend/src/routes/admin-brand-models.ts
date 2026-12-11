@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto'
 import * as XLSX from '@e965/xlsx'
 import { success } from '../lib/response.js'
 import { createHttpError } from './admin-helpers.js'
+import { vehicleStaffScope } from '../services/vehicle-staff-scope.js'
 import { persistMultipartUpload } from '../lib/upload-asset.js'
 import { saveVehicleRichContentMedia } from '../services/vehicle-rich-content-media.js'
 
@@ -46,8 +47,10 @@ const MAX_IMPORT_ROWS = 10_000
 
 export async function registerAdminBrandModelRoutes(
   app: FastifyInstance,
-  authorize: (request: FastifyRequest, write: boolean) => void | Promise<boolean> = request => {
-    if (request.user.userType !== 'pc_admin') throw createHttpError(403, '无权管理品牌型号')
+  authorize: (request: FastifyRequest, write: boolean) => void | Promise<boolean> = async (request, write) => {
+    const scope = await vehicleStaffScope(app, request)
+    if (write && scope.scopeType !== 'platform') throw createHttpError(403, '只有平台车辆管理员可以维护品牌型号')
+    return scope.scopeType === 'platform'
   }
 ) {
   app.get('/v1/brand-models', { preHandler: [app.authenticate] }, async (request) => {

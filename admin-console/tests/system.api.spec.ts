@@ -17,6 +17,15 @@ function createSuccessPayload<T>(data: T) {
 }
 
 describe('admin system api', () => {
+  it('sends explicit scoped roles without legacy role/store fields for invite and edit', async () => {
+    const { inviteSystemAccount, updateSystemAccountRoles } = await import('@/api/system')
+    fetchMock.mockResolvedValue(createSuccessPayload({}))
+    const assignments = { headquartersRoleCodes: ['headquarters_service'], stores: [{ storeId: 'a', roleCodes: ['field', 'store_finance'] }, { storeId: 'b', roleCodes: ['custom_content'] }] }
+    const invite = { phone: '13800000000', nickname: '员工', assignments, password: 'Initial123!', reason: '入职' }
+    await inviteSystemAccount(invite)
+    await updateSystemAccountRoles({ accountId: 'worker', assignments, reason: '换岗' })
+    expect(fetchMock.mock.calls.map(([, init]) => JSON.parse(String(init?.body)))).toEqual([invite, { assignments, reason: '换岗' }])
+  })
   beforeEach(() => {
     fetchMock.mockReset()
     localStorage.clear()

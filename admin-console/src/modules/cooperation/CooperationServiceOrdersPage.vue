@@ -1,7 +1,8 @@
 <template>
   <section class="workbench">
     <RentalSettlementNotice />
-    <h1>服务单</h1>
+    <h1>合作服务单（旧业务）</h1>
+    <router-link v-if="showHandoff" to="/value-fees/handoff-services">进入取还车服务 · 服务项目与服务单</router-link>
     <p>查看合作商申请及门店办理进度。现场任务在移动管理端待办办理。</p>
     <el-alert v-if="error" :title="error" type="error" :closable="false" />
     <div class="toolbar">
@@ -91,14 +92,18 @@
 
 <script setup lang="ts">
 import VehicleIntakePanel from '@/modules/fulfillment/VehicleIntakePanel.vue'
-import { onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { confirmCooperationHandover, confirmCooperationParking, fetchCooperationServiceOptions, getCooperationParkingService, type CooperationParkingService, type CooperationServiceOptions } from '@/api/cooperation'
 import { request } from '@/api/http'
 import { encodeOptionalQuery } from '@/api/params'
-import { rentalCommissionEnabled } from '@/config/business-features'
+import { useAuthStore } from '@/stores/auth'
+import { handoffServicesEnabled, rentalCommissionEnabled } from '@/config/business-features'
 import RentalSettlementNotice from './RentalSettlementNotice.vue'
 import { displayDate, displayFees, dispositionLabel, serviceNames, serviceStatus, statusFilters, vehicleLabel, type BookingDisplay } from './partner-service-display'
+
+const auth = useAuthStore()
+const showHandoff = computed(() => handoffServicesEnabled && ['handoff.orders.view','handoff.catalog.manage','handoff.finance.view','handoff.orders.create','handoff.discounts.manage'].some(code=>auth.hasPermission(code)))
 
 type Booking = BookingDisplay & {
   id: string; serviceNo: string; version: number; orderType?: string; order?: { orderNo: string } | null; externalOrderNo?: string;

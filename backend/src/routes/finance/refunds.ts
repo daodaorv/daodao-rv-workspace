@@ -12,7 +12,7 @@ import { queryOnlineRefund, submitOnlineRefund } from '../../services/online-pay
 import { lockPaymentBusiness, settleOnlineRefund } from '../../services/online-payment-service.js'
 import { syncCancellationRefundStatus } from '../../services/rental-cancellation-refund-status.js'
 import { acquireTransactionLock } from '../../lib/transaction-lock.js'
-import { buildPagination, centsToYuan, createHttpError, ensurePcAdminUser, toIsoString } from '../admin-helpers.js'
+import { buildPagination, centsToYuan, createHttpError, toIsoString } from '../admin-helpers.js'
 import { normalizeRoleValues, resolveRolePermissions } from '../../services/system-role-service.js'
 import { refundInclude, toRefundPayload, writeFinanceAuditLog, sendError } from './shared.js'
 import { readRefundFeeItems } from './refund-fee-items.js'
@@ -28,15 +28,15 @@ const FINANCE_REFUND_APPROVE_SECOND_CONFIRM_TEXT = '确认通过退款审核'
 const FINANCE_REFUND_REJECT_SECOND_CONFIRM_TEXT = '确认驳回退款审核'
 
 async function getMobileRefundCapabilities(app: FastifyInstance, request: FastifyRequest) {
-  if (request.user.userType !== 'mobile_admin') throw createHttpError(403, '请使用移动管理端员工账号')
+  if (request.user.userType !== 'staff') throw createHttpError(403, '请使用移动管理端员工账号')
   const account = await app.prisma.account.findFirst({
-    where: { id: request.user.sub, userType: 'mobile_admin', status: 'active' },
-    select: { roles: true, adminStoreId: true }
+    where: { id: request.user.sub, userType: 'staff', status: 'active' },
+    select: { roles: true, staffScope: true }
   })
   if (!account) throw createHttpError(403, '当前员工账号不可用')
 
   const roles = normalizeRoleValues(account.roles)
-  const isPlatform = !account.adminStoreId && !roles.some(role => role.code === 'store_operator')
+  const isPlatform = account.staffScope === 'headquarters'
   const permissions = isPlatform ? await resolveRolePermissions(app.prisma, roles) : []
   const canReview = permissions.includes('finance.refunds.review')
   return {
@@ -51,8 +51,8 @@ async function getMobileRefundCapabilities(app: FastifyInstance, request: Fastif
   }
 }
 
-async function requireRefundAccess(app: FastifyInstance, request: FastifyRequest, mobile: boolean, capability: 'canView' | 'canCreate' | 'canReview') {
-  if (!mobile) return ensurePcAdminUser(request)
+async function requireRefundAccess(app: FastifyInstance, request: FastifyRequest, _mobile: boolean, capability: 'canView' | 'canCreate' | 'canReview') {
+
   const capabilities = await getMobileRefundCapabilities(app, request)
   if (!capabilities[capability]) throw createHttpError(403, '当前账号没有平台退款权限')
 }

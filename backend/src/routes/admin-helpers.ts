@@ -1,9 +1,9 @@
-import { canHandleParkingCustody, parkingCustodyPermission } from '../services/static-parking-access.js'
-import { canManageHostingCosts, hostingCostManage } from '../services/hosting-cost-access.js'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { createBusinessHttpError } from '../lib/http-error.js'
 import type { Prisma } from '@prisma/client'
-import { normalizeRoleValues, resolveRolePermissions } from '../services/system-role-service.js'
+import { resolveRolePermissions } from '../services/system-role-service.js'
+import { scopedSessionStore, staffScopeRoles } from '../services/staff-scope-roles.js'
+import { rentalStaffStore } from '../services/rental-handoff-scope.js'
 import { requireActiveCooperationPartner, partnerSelfPermissions } from '../services/cooperation-partner-identity-service.js'
 
 export function centsToYuan(value: number) {
@@ -14,9 +14,9 @@ export function createHttpError(statusCode: number, message: string) {
   return createBusinessHttpError(statusCode, message)
 }
 
-export function ensurePcAdminUser(request: { user: { userType: string } }) {
-  if (request.user.userType !== 'pc_admin') {
-    throw createHttpError(403, 'pc admin permission required')
+export function ensurePcAdminUser(request: { user: { userType: string; staffScope?: string | null } }) {
+  if (request.user.userType !== 'staff' || request.user.staffScope !== 'headquarters') {
+    throw createHttpError(403, '此操作需要总部员工权限')
   }
 }
 
@@ -34,17 +34,15 @@ interface AdminAuthorizationContext {
 
 export function resolveDataScope(input: {
   roles: unknown
+  staffScope?: string | null
   adminStoreId?: string | null
   adminOrganizationId?: string | null
 }): AdminDataScopeContext {
-  const roles = normalizeRoleValues(input.roles)
-  const roleCodes = new Set(roles.map((role) => role.code))
-
-  if (roleCodes.has('pc_admin')) {
+  if (input.staffScope === 'headquarters') {
     return { type: 'platform', storeId: null, organizationId: null }
   }
 
-  if (roleCodes.has('store_operator') || input.adminStoreId) {
+  if (input.staffScope === 'store' && input.adminStoreId) {
     return {
       type: 'store',
       storeId: input.adminStoreId ?? null,
@@ -52,10 +50,10 @@ export function resolveDataScope(input: {
     }
   }
 
-  return { type: 'platform', storeId: null, organizationId: null }
+  throw createHttpError(403, '请先选择已获授权的工作门店')
 }
 
-async function createPermissionDeniedAuditLog(
+export async function createPermissionDeniedAuditLog(
   app: FastifyInstance,
   request: FastifyRequest,
   input: {
@@ -89,7 +87,7 @@ export async function getAdminAuthorizationContext(
     await requireActiveCooperationPartner(app.prisma, request.user.sub)
     return { roles: [], permissions: [...partnerSelfPermissions], dataScope: { type: 'store', storeId: null, organizationId: null } }
   }
-  ensurePcAdminUser(request)
+  if (request.user.userType !== 'staff') throw createHttpError(403, '请使用员工账号')
 
   const account = await app.prisma.account.findUnique({
     where: { id: request.user.sub },
@@ -97,24 +95,29 @@ export async function getAdminAuthorizationContext(
       userType: true,
       status: true,
       roles: true,
+      usesScopedRoleGrants: true,
+      staffScope: true,
       adminStoreId: true,
       adminOrganizationId: true
     }
   })
 
-  if (account && account.userType !== 'pc_admin') {
+  if (!account || account.userType !== 'staff' || account.status !== 'active') {
     await createPermissionDeniedAuditLog(app, request, {
       reason: 'pc admin permission required',
       targetType: 'admin_route',
       metadata: { actionCode: actionCode ?? null }
     })
-    throw createHttpError(403, 'pc admin permission required')
+    throw createHttpError(403, '当前员工账号不可用')
   }
 
-  const roles = normalizeRoleValues(account?.roles ?? request.user.roles)
-  const permissions = await resolveRolePermissions(app.prisma, roles)
-  if (account && canManageHostingCosts(account)) permissions.push(hostingCostManage)
-  if (account && canHandleParkingCustody(account)) permissions.push(parkingCustodyPermission)
+  let storeId: string | null = null
+  if (account.usesScopedRoleGrants) {
+    storeId = await scopedSessionStore(app.prisma, request.user.sub, request.user.sessionId)
+  } else if (account.staffScope === 'store') storeId = await rentalStaffStore(app.prisma, request.user.sub, request.user.sessionId)
+  const effectiveScope = storeId ? 'store' : account.staffScope
+  const roles = await staffScopeRoles(app.prisma, request.user.sub, account, effectiveScope, storeId)
+  const permissions = await resolveRolePermissions(app.prisma, roles, effectiveScope)
   if (actionCode && !permissions.includes(actionCode)) {
     await createPermissionDeniedAuditLog(app, request, {
       reason: 'admin action permission required',
@@ -134,19 +137,21 @@ export async function getAdminAuthorizationContext(
     permissions,
     dataScope: resolveDataScope({
       roles,
-      adminStoreId: account?.adminStoreId ?? null,
+      staffScope: effectiveScope,
+      adminStoreId: storeId,
       adminOrganizationId: account?.adminOrganizationId ?? null
     })
   }
 }
 
-export async function ensurePlatformStaffPermission(app: FastifyInstance, request: { user: { sub: string; userType?: string } }, action: string) {
-  if (request.user.userType !== 'mobile_admin') throw createHttpError(403, '请使用员工账号')
+export async function ensurePlatformStaffPermission(app: FastifyInstance, request: { user: { sub: string; userType?: string; sessionId?: string } }, action: string) {
+  if (request.user.userType !== 'staff') throw createHttpError(403, '请使用员工账号')
   const account = await app.prisma.account.findFirst({
-    where: { id: request.user.sub, userType: 'mobile_admin', status: 'active' }, select: { roles: true }
+    where: { id: request.user.sub, userType: 'staff', staffScope: 'headquarters', status: 'active' }, select: { roles: true, usesScopedRoleGrants: true }
   })
-  const roles = normalizeRoleValues(account?.roles)
-  if (!roles.some(role => role.code === 'pc_admin') || !(await resolveRolePermissions(app.prisma, roles)).includes(action)) {
+  if (account?.usesScopedRoleGrants && await scopedSessionStore(app.prisma, request.user.sub, request.user.sessionId)) throw createHttpError(403, '请先切换到总部工作台')
+  const roles = account ? await staffScopeRoles(app.prisma, request.user.sub, account, 'headquarters', null) : []
+  if (!account || !(await resolveRolePermissions(app.prisma, roles)).includes(action)) {
     throw createHttpError(403, '当前账号没有平台操作权限')
   }
 }
@@ -156,6 +161,10 @@ export async function ensureAdminActionPermission(
   request: FastifyRequest,
   actionCode: string
 ) {
+  if (actionCode === 'finance.view' && request.method === 'GET' && /^\/api\/admin\/v1\/finance\/guarantees\/?(?:\?|$)/.test(request.url)) {
+    const context = await getAdminAuthorizationContext(app, request)
+    if (context.dataScope.type === 'store' && context.permissions.includes('finance.guarantees.manage')) return
+  }
   await getAdminAuthorizationContext(app, request, actionCode)
 }
 

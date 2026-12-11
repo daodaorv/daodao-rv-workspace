@@ -11,6 +11,7 @@ import { startOrderTimeoutWorker } from './services/order-timeout-worker.js'
 import { startOnlinePaymentReconciliationWorker } from './services/online-payment-reconciliation-worker.js'
 import { startMediaUploadSessionCleanupWorker } from './services/media-upload-session-worker.js'
 import { startMediaPromotionWorker } from './services/media-promotion-worker.js'
+import { startHandoffScheduleWorker } from './services/handoff-schedule-worker.js'
 
 const config = getConfig()
 await verifyMySqlDatabase(prisma, config.databaseUrl)
@@ -26,6 +27,7 @@ if (!isTest) {
   startOnlinePaymentReconciliationWorker(app)
   startMediaUploadSessionCleanupWorker(app)
   startMediaPromotionWorker(app)
+  if (process.env.HANDOFF_SERVICES_ENABLED === 'true') startHandoffScheduleWorker(app)
 }
 
 try {

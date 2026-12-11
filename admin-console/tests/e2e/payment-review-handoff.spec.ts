@@ -450,6 +450,11 @@ test('approval creates store pickup handover and opens order records', async ({ 
   const adminSession = await login(ADMIN_PHONE)
   const customerSession = await login(CUSTOMER_PHONE)
   const mobileAdminSession = await login(MOBILE_ADMIN_PHONE)
+  await requestJson(`${API_BASE_URL}/v1/auth/workspace`, {
+    method: 'PUT',
+    headers: { Authorization: `Bearer ${mobileAdminSession.token}` },
+    body: JSON.stringify({ storeId: 'store_hz_001' })
+  })
   const order = await createTransferProofOrder(customerSession.token, 30)
 
   await seedAdminSession(page, adminSession)
@@ -773,17 +778,32 @@ test('order detail handover photo and print support keyboard at four viewport wi
   }
 })
 
-test('订单首屏办理交车，附加车况照可预览并随草稿重新打开', async ({ page }) => {
+test('订单首屏办理交车，附加车况照可预览并随草稿重新打开', async ({ page: reviewPage, browser }) => {
   test.setTimeout(120_000)
   const admin = await login(ADMIN_PHONE)
   const customer = await login(CUSTOMER_PHONE)
   const order = await createTransferProofOrder(customer.token, 48)
+  const storeContext = await browser.newContext()
   try {
-    await seedAdminSession(page, admin)
-    await approvePaymentReview(page, order.orderNo)
-    const { taskId } = await confirmOrderFromDetail(page, order.orderNo)
-    await page.goto(`/orders/${order.orderNo}`)
+    await seedAdminSession(reviewPage, admin)
+    await approvePaymentReview(reviewPage, order.orderNo)
+    const { taskId } = await confirmOrderFromDetail(reviewPage, order.orderNo)
+    // This PC journey needs both order visibility and store handover permission.
+    const operatorPhone = `139${Date.now().toString().slice(-8)}`
+    await requestJson(`${API_BASE_URL}/admin/v1/system/account-invitations`, {
+      method: 'POST', headers: { Authorization: `Bearer ${admin.token}` },
+      body: JSON.stringify({ phone: operatorPhone, nickname: '交车测试门店运营', staffScope: 'store', storeIds: ['store_hz_001'], roleCode: 'store_operator', password: DEFAULT_PASSWORD, reason: '隔离环境交车验收' })
+    })
+    const staff = await login(operatorPhone)
+    await requestJson(`${API_BASE_URL}/v1/auth/workspace`, { method: 'PUT', headers: { Authorization: `Bearer ${staff.token}` }, body: JSON.stringify({ storeId: 'store_hz_001' }) })
+    const page = await storeContext.newPage()
+    const storeProfile = await requestJson<LoginPayload['user']>(`${API_BASE_URL}/v1/users/profile`, { headers: { Authorization: `Bearer ${staff.token}` } })
+    await seedAdminSession(page, { ...staff, user: storeProfile })
+    await page.goto(new URL(`/orders/${order.orderNo}`, reviewPage.url()).href)
     const open = page.getByRole('button', { name: '办理交车', exact: true })
+    await expect(open).toBeVisible().catch(async error => {
+      throw new Error(`门店交车入口不可见：${new URL(page.url()).pathname}\n${(await page.locator('body').innerText()).slice(-2500)}`, { cause: error })
+    })
     await open.click()
     const editor = page.getByRole('dialog').filter({ has: page.getByRole('navigation', { name: '验收项目' }) })
     const inventory = editor.getByRole('button', { name: '钥匙证件与工具', exact: true })
@@ -811,6 +831,7 @@ test('订单首屏办理交车，附加车况照可预览并随草稿重新打�
     await inventory.click()
     await expect(editor.getByPlaceholder('实物状态').first()).toHaveValue('钥匙齿完好')
   } finally {
+    await storeContext.close()
     await cleanupOrder(customer.token, order.id)
   }
 })

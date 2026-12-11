@@ -1,3 +1,5 @@
+import { DEFAULT_BACKEND_PORT } from './dev-runtime-config.mjs'
+
 const ISOLATED_DATABASE_PREFIX = 'daodao_test_run_'
 const ISOLATED_DATABASE_PATTERN = /^daodao_test_run_[a-z0-9][a-z0-9-]{2,47}$/
 
@@ -26,9 +28,18 @@ export function assertCooperationScriptTarget(databaseUrl, token) {
   return name
 }
 
-export async function verifyCooperationBackendIdentity(databaseUrl, token, fetchImpl = fetch) {
+export function cooperationTestBackendOrigin(port = '3119') {
+  const value = String(port)
+  if (!/^[1-9]\d{0,4}$/.test(value) || Number(value) > 65535 || ['3001', '3201', DEFAULT_BACKEND_PORT, process.env.BACKEND_PORT].includes(value)) {
+    throw new Error('invalid isolated cooperation backend port')
+  }
+  return `http://127.0.0.1:${value}`
+}
+
+export async function verifyCooperationBackendIdentity(databaseUrl, token, fetchImpl = fetch, port = '3119') {
   const databaseName = assertCooperationScriptTarget(databaseUrl, token)
-  const response = await fetchImpl('http://127.0.0.1:3119/ready/identity', {
+  const response = await fetchImpl(cooperationTestBackendOrigin(port) + '/ready/identity', {
+    redirect: 'error',
     headers: { 'x-isolated-test-token': token }
   })
   const payload = await response.json()

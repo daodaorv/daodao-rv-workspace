@@ -251,101 +251,6 @@
             <p class="field-hint">默认不参与所有分润和优惠。</p>
           </section>
 
-          <section class="sub-section">
-            <div class="sub-section__header">
-              <h3 class="section-title">通知接收人</h3>
-              <el-button type="primary" plain @click="appendNotificationReceiver">新增接收人</el-button>
-            </div>
-            <div v-if="configForm.notificationReceivers.length === 0" class="empty-hint">请选择门店通知接收账号，保存后同步到任务与消息提醒。</div>
-            <div
-              v-for="(receiver, index) in configForm.notificationReceivers"
-              :key="`${receiver.accountId || receiver.phone || 'receiver'}-${index}`"
-              class="repeat-card"
-            >
-              <div class="inline-actions">
-                <strong>接收人 {{ index + 1 }}</strong>
-                <el-button link type="danger" @click="removeNotificationReceiver(index)">删除</el-button>
-              </div>
-              <div class="form-grid">
-                <el-form-item label="选择账号">
-                  <el-select
-                    v-model="receiver.accountId"
-                    filterable
-                    placeholder="从系统账号中选择"
-                    @change="applyNotificationReceiverAccount(receiver, receiver.accountId)"
-                  >
-                    <el-option
-                      v-for="option in notificationAccountOptions"
-                      :key="option.id"
-                      :label="`${option.nickname} / ${option.phone}`"
-                      :value="option.id"
-                    />
-                  </el-select>
-                </el-form-item>
-                <el-form-item label="通知渠道">
-                  <el-select v-model="receiver.channels" multiple collapse-tags placeholder="选择通知渠道">
-                    <el-option v-for="channel in channelOptions" :key="channel.code" :label="channel.name" :value="channel.code" />
-                  </el-select>
-                </el-form-item>
-                <el-form-item label="姓名">
-                  <el-input v-model="receiver.name" disabled />
-                </el-form-item>
-                <el-form-item label="电话">
-                  <el-input v-model="receiver.phone" disabled />
-                </el-form-item>
-                <el-form-item label="角色">
-                  <el-input v-model="receiver.role" disabled />
-                </el-form-item>
-              </div>
-            </div>
-          </section>
-
-          <section class="sub-section">
-            <div class="sub-section__header">
-              <h3 class="section-title">默认指派</h3>
-              <el-button type="primary" plain @click="appendDefaultAssignee">新增指派</el-button>
-            </div>
-            <div v-if="configForm.defaultAssignees.length === 0" class="empty-hint">请选择默认执行人，取车、还车与核验任务会优先按此规则分配。</div>
-            <div
-              v-for="(assignee, index) in configForm.defaultAssignees"
-              :key="`${assignee.assigneeId || assignee.assigneePhone || 'assignee'}-${index}`"
-              class="repeat-card"
-            >
-              <div class="inline-actions">
-                <strong>指派 {{ index + 1 }}</strong>
-                <el-button link type="danger" @click="removeDefaultAssignee(index)">删除</el-button>
-              </div>
-              <div class="form-grid">
-                <el-form-item label="任务类型">
-                  <el-select v-model="assignee.taskType" placeholder="选择任务类型">
-                    <el-option v-for="option in taskTypeOptions" :key="option.code" :label="option.name" :value="option.code" />
-                  </el-select>
-                </el-form-item>
-                <el-form-item label="选择账号">
-                  <el-select
-                    v-model="assignee.assigneeId"
-                    filterable
-                    placeholder="从移动管理员中选择"
-                    @change="applyDefaultAssigneeAccount(assignee, assignee.assigneeId)"
-                  >
-                    <el-option
-                      v-for="option in assigneeOptions"
-                      :key="option.id"
-                      :label="`${option.nickname} / ${option.phone}`"
-                      :value="option.id"
-                    />
-                  </el-select>
-                </el-form-item>
-                <el-form-item label="姓名">
-                  <el-input v-model="assignee.assigneeName" disabled />
-                </el-form-item>
-                <el-form-item label="电话">
-                  <el-input v-model="assignee.assigneePhone" disabled />
-                </el-form-item>
-              </div>
-            </div>
-          </section>
-
           <h3 v-if="!createVisible" class="section-title">操作审计</h3>
           <el-table v-if="!createVisible && selectedStoreDetail" :data="selectedStoreDetail.auditLogs" size="small" border empty-text="暂无审计记录">
             <el-table-column prop="action" label="动作" min-width="130" />
@@ -433,7 +338,6 @@ import {
   createAdminCity,
   createAdminStore,
   deleteAdminCity,
-  fetchAdminStoreConfigurationOptions,
   fetchAdminStoreDetail,
   fetchAdminStoreOwnerPartners,
   fetchAdminStores,
@@ -447,7 +351,7 @@ import {
 } from '@/api/store'
 import { fetchMapClientConfig, reportMapClientFailure, reportMapClientSuccess } from '@/api/system'
 import { fetchAdminVehicles, updateAdminVehicleProfile, updateAdminVehicleStatus } from '@/api/vehicles'
-import type { AdminStoreConfigurationOptionsPayload, AdminStoreOwnerPartnerOption, AdminStoreRecord, CityItem, LocationGeocodePayload } from '@/api/types/stores'
+import type { AdminStoreOwnerPartnerOption, AdminStoreRecord, CityItem, LocationGeocodePayload } from '@/api/types/stores'
 import {
   buildAdminCityDeletePlan,
   buildAdminCityUpdatePlan,
@@ -497,7 +401,6 @@ let storeMapMarker: any = null
 let mapScriptPromise: Promise<void> | null = null
 let loadedMapScriptKey = ''
 let mapScriptElement: HTMLScriptElement | null = null
-const storeConfigurationOptions = ref<AdminStoreConfigurationOptionsPayload | null>(null)
 const selectedStoreDetail = ref<AdminStoreRecord | null>(null)
 const storeImagePurpose = ref<'cover' | 'gallery' | 'location'>('gallery')
 const storeImageUploading = ref(false)
@@ -521,10 +424,6 @@ const cityCards = computed(() =>
     display: createCityCardDisplay(city)
   }))
 )
-const notificationAccountOptions = computed(() => storeConfigurationOptions.value?.notificationAccounts ?? [])
-const assigneeOptions = computed(() => storeConfigurationOptions.value?.assignees ?? [])
-const channelOptions = computed(() => storeConfigurationOptions.value?.channelOptions ?? [])
-const taskTypeOptions = computed(() => storeConfigurationOptions.value?.taskTypeOptions ?? [])
 const ownerPartnerOptions = ref<AdminStoreOwnerPartnerOption[]>([])
 const ownerPartnerKeyword = ref('')
 const ownerPartnerLoading = ref(false)
@@ -591,71 +490,6 @@ async function saveStoreVehicleEdit() {
   }
 }
 
-function createEmptyNotificationReceiver() {
-  return {
-    accountId: '',
-    name: '',
-    phone: '',
-    role: '',
-    channels: [] as string[]
-  }
-}
-
-function createEmptyDefaultAssignee() {
-  return {
-    taskType: '',
-    assigneeId: '',
-    assigneeName: '',
-    assigneePhone: ''
-  }
-}
-
-function appendNotificationReceiver() {
-  configForm.value.notificationReceivers.push(createEmptyNotificationReceiver())
-}
-
-function removeNotificationReceiver(index: number) {
-  configForm.value.notificationReceivers.splice(index, 1)
-}
-
-function appendDefaultAssignee() {
-  configForm.value.defaultAssignees.push(createEmptyDefaultAssignee())
-}
-
-function removeDefaultAssignee(index: number) {
-  configForm.value.defaultAssignees.splice(index, 1)
-}
-
-function applyNotificationReceiverAccount(receiver: typeof configForm.value.notificationReceivers[number], accountId: string) {
-  const selected = notificationAccountOptions.value.find((item) => item.id === accountId)
-  if (!selected) {
-    receiver.accountId = ''
-    receiver.name = ''
-    receiver.phone = ''
-    receiver.role = ''
-    return
-  }
-
-  receiver.accountId = selected.id
-  receiver.name = selected.nickname
-  receiver.phone = selected.phone
-  receiver.role = selected.roleName || selected.roleCode || ''
-}
-
-function applyDefaultAssigneeAccount(assignee: typeof configForm.value.defaultAssignees[number], assigneeId: string) {
-  const selected = assigneeOptions.value.find((item) => item.id === assigneeId)
-  if (!selected) {
-    assignee.assigneeId = ''
-    assignee.assigneeName = ''
-    assignee.assigneePhone = ''
-    return
-  }
-
-  assignee.assigneeId = selected.id
-  assignee.assigneeName = selected.nickname
-  assignee.assigneePhone = selected.phone
-}
-
 async function loadCities() {
   try {
     const cityItems = await fetchCities()
@@ -665,14 +499,6 @@ async function loadCities() {
     }).cities
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '城市列表加载失败'
-  }
-}
-
-async function loadStoreConfigurationOptions() {
-  try {
-    storeConfigurationOptions.value = await fetchAdminStoreConfigurationOptions()
-  } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : '门店统一配置选项加载失败'
   }
 }
 
@@ -942,7 +768,6 @@ function geocodeSelectedStoreAddress() {
 async function openCreateDrawer() {
   disposeStoreMap()
   coordinateSource.value = '坐标来源：待定位'
-  await loadStoreConfigurationOptions()
   detailVisible.value = false
   configForm.value = createAdminStoreConfigurationForm(null)
   createForm.value = createAdminStoreCreateForm(null)
@@ -1120,7 +945,6 @@ async function loadDetail(store: AdminStoreRecord) {
   errorMessage.value = ''
 
   try {
-    await loadStoreConfigurationOptions()
     createVisible.value = false
     const detail = normalizeAdminStorePayload(await fetchAdminStoreDetail(store.id))
     selectedStoreDetail.value = detail
@@ -1208,6 +1032,8 @@ async function saveCreatedStore() {
 
   try {
     const created = normalizeAdminStorePayload(await createAdminStore(plan.payload))
+    // The keyed edit form gets a new map container after creation.
+    disposeStoreMap()
     createVisible.value = false
     selectedStoreDetail.value = created
     editForm.value = createAdminStoreProfileForm(created)
@@ -1215,6 +1041,8 @@ async function saveCreatedStore() {
     detailVisible.value = true
     locatedEditAddress.value = normalizeAddressInput(created.address)
     storeImageError.value = ''
+    await nextTick()
+    void renderStoreMap(editForm.value)
     ElMessage.success('门店已创建，可以继续上传图片')
     await Promise.all([loadCities(), loadStores(1)])
   } catch (error) {
@@ -1339,7 +1167,7 @@ async function saveStoreConfiguration() {
 }
 
 onMounted(async () => {
-  await Promise.all([loadCities(), loadStores(1), loadStoreConfigurationOptions()])
+  await Promise.all([loadCities(), loadStores(1)])
 })
 </script>
 

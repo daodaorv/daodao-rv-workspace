@@ -16,6 +16,68 @@ const cooperationTestFlags = {
   VITE_UNIFIED_ACCEPTANCE_ENABLED: 'true'
 }
 
+test('合作商新版门户按所选收车项目提交并读取本组织服务单', async () => {
+  const calls=[]
+  const ctx=createContext({
+    ref:value=>({value}),computed:get=>({get value(){return get()}}),newOperationRequestId:()=> 'handoff-mobile-request',
+    requestPartnerHandoff:async(path,token,options={})=>{
+      calls.push({path,token,options})
+      if(path==='/login')return {accessToken:'portal-token',partnerName:'合作商'}
+      if(path==='/order-options')return {stores:[{id:'s',name:'门店'}],projects:[{code:'return',version:2,trigger:'return'}]}
+      return {items:[],hasMore:false}
+    }
+  })
+  const run=source=>runInContext(source,ctx)
+  run(pageScript('cooperation/handoff',{VITE_HANDOFF_SERVICES_ENABLED:'true'}))
+  await run('login()');await run('start()')
+  run("form.value={externalOrderNo:'LC01',vehiclePlate:'测A1'}; toggle(projects.value[0]); dates.value.plannedReturnAt='2027-01-01'; times.value.plannedReturnAt='08:00'")
+  await run('submit()')
+  const created=calls.find(call=>call.options.method==='POST' && call.path==='/orders')
+  assert.equal(created.token,'portal-token')
+  assert.deepEqual(JSON.parse(JSON.stringify(created.options.data)),{
+    requestKey:'handoff-mobile-request',externalOrderNo:'LC01',vehiclePlate:'测A1',plannedReturnAt:'2027-01-01T08:00:00+08:00',lines:[{code:'return',version:2,storeId:'s'}]
+  })
+  assert.equal(calls.at(-1).path,'/orders')
+})
+
+test('员工代录仅还车单校验临时付款方，网络失败后以相同请求重试', async () => {
+  const posts=[], events=[]
+  const ctx=createContext({ref:value=>({value}),computed:get=>({get value(){return get()}}),
+    defineEmits:()=>event=>events.push(event), uni:{showToast(){}}, newOperationRequestId:()=>'staff-retry',
+    request:async(path, options)=>{
+      if(path==='/ops/v1/handoff-services/order-options')return {partners:[],stores:[{id:'s'}],projects:[{code:'r',version:2,trigger:'return'}]}
+      assert.equal(path,'/ops/v1/handoff-services/orders'); posts.push(JSON.parse(JSON.stringify(options)))
+      if(posts.length===1)throw new Error('网络异常')
+    }})
+  const run=code=>runInContext(code,ctx)
+  run(pageScript('value-fees/StaffExternalOrderForm')); await run('start()')
+  run("toggle(projects.value[0]);form.value={vehiclePlate:'测A1',externalOrderNo:'X1'};name.value='临时委托方';dates.value.plannedReturnAt='2027-01-01';times.value.plannedReturnAt='08:00'")
+  await run('submit()'); assert.equal(posts.length,0); assert.match(run('error.value'),/联系方式/)
+  run("contact.value='测试联系方式'"); await run('submit()'); assert.equal(run('creating.value'),true)
+  await run('submit()'); assert.deepEqual(posts[0],posts[1]); assert.deepEqual(posts[1],{method:'POST',data:{payer:{type:'temporary',name:'临时委托方',contact:'测试联系方式'},vehiclePlate:'测A1',externalOrderNo:'X1',plannedReturnAt:'2027-01-01T08:00:00+08:00',requestKey:'staff-retry',lines:[{code:'r',version:2,storeId:'s'}]}})
+  assert.deepEqual(events,['created'])
+})
+
+test('静态停放旧链接按当前工作身份决定是否请求托管任务', async () => {
+  const identity = { value: null }, urls = []
+  let show
+  const ctx = createContext({ ref: value => ({ value }), onShow: cb => { show = cb },
+    requireSession: () => true, request: async url => { urls.push(url); return [] } })
+  const identityScript = readFileSync(new URL('../utils/staff-identity.js', import.meta.url), 'utf8')
+  runInContext(identityScript.replace(/^import .*$/gm, '').replaceAll('export function', 'function'), ctx)
+  ctx.useStaffIdentity = () => ({ identity, loadIdentity: async () => Boolean(identity.value) })
+  runInContext(pageScript('hosting/static-parking'), ctx)
+  for (const [profile, expected] of [[null, 0], [{ hasStore: true, permissions: [] }, 0],
+    [{ hasStore: false, permissions: ['hosting.parking.intake'] }, 0],
+    [{ hasStore: true, permissions: ['hosting.parking.intake'] }, 1],
+    [{ isPlatform: true, permissions: ['hosting.parking.intake'] }, 1]]) {
+    identity.value = profile
+    urls.length = 0
+    await show()
+    assert.deepEqual(urls, expected ? ['/ops/v1/hosting/static-parking/workbench'] : [])
+  }
+})
+
 test('还车照片对照通过本任务的基准入口读取同机位交车照片，保留各自的预览', async () => {
   const filename = new URL('../components/AcceptanceV2Fields.vue', import.meta.url)
   const script = parse(readFileSync(filename, 'utf8')).descriptor.scriptSetup.content.replace(/^import .*$/gm, '')
@@ -199,6 +261,7 @@ for (const [path, field] of [['orders/index', 'orders'], ['workbench/notificatio
     const ctx = createContext({
       ref: value => ({ value }), onShow() {}, requireSession: () => true,
       rentalLifecycleStatuses: [], rentalLifecycleLabels: {},
+      useStaffIdentity: () => ({ identity: { value: null } }),
       request: async () => {
         if (failure) throw failure
         return { [field]: [{ id: 'one' }], pagination: { total: 21, current: 1, pages: 2 } }
@@ -336,7 +399,7 @@ test('企业主单撤权清除已有金额，切换账号后迟到的详情不�
 
 test('工单相机返回时员工已切换，不上传上一位员工的照片；撤权清空凭证', async () => {
   let account = 'staff-a', show, unload, choose, deny = false, uploads = 0
-  const ctx = createContext({ ref: value => ({ value }), onShow: cb => { show = cb }, onUnload: cb => { unload = cb },
+  const ctx = createContext({ ref: value => ({ value }), onLoad: cb => cb({}), onShow: cb => { show = cb }, onUnload: cb => { unload = cb },
     requireSession: () => true, getSessionAccountId: () => account,
     request: async () => {
       if (deny) throw Object.assign(new Error('未授权'), { statusCode: 403 })
@@ -1095,4 +1158,79 @@ test('业务页选库提交原资产编号，本地文件仍走原业务上传�
   assert.equal((await runInContext("saveMediaSource(path, {asset:{id:'saved'}})", ctx)).url, 'existing')
   assert.equal((await runInContext("saveMediaSource(path, {file:'phone.jpg'})", ctx)).url, 'uploaded')
   assert.deepEqual(calls, [{url:path,id:'saved',method:'POST'},{url:path,file:'phone.jpg'}])
+})
+
+test('移动员工直达取还车服务单：停用不发请求，只有代录权限不查列表', async () => {
+  for(const [enabled,permissions,expected] of [['false',['handoff.orders.view'],[]],['true',['handoff.orders.create'],['身份']],['true',['handoff.orders.view'],['身份','/ops/v1/handoff-services/orders']]]){
+    const calls=[];let show
+    const ctx=createContext({ref:value=>({value}),onShow:cb=>{show=cb},requireSession:()=>true,
+      useStaffIdentity:()=>({identity:{value:{permissions}},loadIdentity:async()=>{calls.push('身份')}}),
+      request:async path=>{calls.push(path);return {items:[],hasMore:false}}})
+    runInContext(pageScript('value-fees/handoff-orders',{VITE_HANDOFF_SERVICES_ENABLED:enabled}),ctx)
+    await show();assert.deepEqual(calls,expected)
+  }
+})
+
+test('移动门店默认免费入场，响应丢失时沿用请求编号，按实际原因出场', async()=>{
+  let records=[],tries=0;const writes=[]
+  const ctx=createContext({ref:value=>({value}),computed:get=>({get value(){return get()}}),defineProps:()=>({orderId:'o'}),newOperationRequestId:()=>`key-${writes.length}`,
+    request:async(path,options)=>{
+      if(!options)return path.endsWith('parking-projects')?{projects:[]}:records
+      writes.push([path,JSON.parse(JSON.stringify(options.data))]);if(path.endsWith('parking-entry')){if(!tries++)throw new Error('网络中断');records=[{id:'p',billable:false,exitedAt:null}]}else records=[{id:'p',exitedAt:'2026-12-11T12:00:00Z'}]
+    }})
+  const run=code=>runInContext(code,ctx);run(pageScript('value-fees/StaffParkingPanel'));await run('refresh()');await run('enter()');await run('enter()')
+  assert.deepEqual(writes[0],writes[1]);assert.deepEqual(writes[0][1],{billable:false,requestKey:'key-0'});assert.equal(run('hasOpen.value'),true)
+  await run('exit(rows.value[0])');assert.deepEqual(writes[2],['/ops/v1/handoff-services/parking/p/exit',{reason:'departure',requestKey:'key-2'}]);assert.equal(run('hasOpen.value'),false)
+})
+
+test('收费停车保留项目版本，停车中无需读取入场目录也能登记实际发车', async()=>{
+  const writes=[];let records=[],reads=0
+  const ctx=createContext({ref:value=>({value}),computed:get=>({get value(){return get()}}),defineProps:()=>({orderId:'paid'}),newOperationRequestId:()=>`op-${writes.length}`,
+    request:async(path,options)=>{
+      if(!options){if(path.endsWith('parking-projects')){if(++reads>1)throw new Error('项目不可用');return {projects:[{code:'P',version:3,name:'停车'}]}}return records}
+      writes.push(JSON.parse(JSON.stringify(options.data)));records=path.endsWith('parking-entry')?[{id:'p',exitedAt:null}]:[{id:'p',exitedAt:'2026-12-11T12:00:00Z',storeCents:500}]
+    }})
+  const run=code=>runInContext(code,ctx);run(pageScript('value-fees/StaffParkingPanel'));await run('refresh()');run('billable.value=true;selected.value=0');await run('enter()')
+  assert.equal(run("beijingTime('2026-12-11T16:00:01Z')"),'2026-12-12 00:00:01');assert.equal(run('beijingTime(undefined)'),'未记录')
+  assert.deepEqual(writes[0].project,{code:'P',version:3});assert.equal(reads,1);run('reason.value=1');await run('exit(rows.value[0])');assert.equal(writes[1].reason,'pickup')
+  assert.equal(run('rows.value[0].storeCents'),500);assert.equal(run('opened.value'),true);assert.equal(run('canEnter.value'),false)
+})
+
+test('门店申请全免不等于审批，失败重试沿用请求编号，并可撤回待审申请', async()=>{
+  const writes=[];let rows=[],tries=0
+  const ctx=createContext({ref:value=>({value}),computed:get=>({get value(){return get()}}),defineProps:()=>({lineId:'l',lineStatus:'pending',accountId:'a'}),newOperationRequestId:()=>'discount-request-001',request:async(path,options)=>{
+    if(!options)return rows;writes.push([path,JSON.parse(JSON.stringify(options.data))]);if(path.endsWith('/decision')){rows=[];return}if(!tries++)throw new Error('连接中断');rows=[{id:'d',applicantId:'a',status:'pending'}]
+  }})
+  const run=code=>runInContext(code,ctx);run(pageScript('value-fees/StaffDiscountPanel'));await run('refresh()');run("discount.value='0';reason.value='设备故障'");await run('apply()');await run('apply()');assert.deepEqual(writes[0],writes[1]);assert.equal(writes[0][1].discountBps,0);assert.equal(run('pending.value'),true)
+  run("withdrawReason.value='原因更正'");await run('withdraw(rows.value[0])');assert.deepEqual(writes[2],['/ops/v1/handoff-services/discount-requests/d/decision',{action:'withdraw',reason:'原因更正'}])
+})
+
+for (const [page,staff] of [['value-fees/StaffExternalOrderForm',true],['cooperation/handoff',false]]) {
+  test(page+'：独立查验按服务行提交约定时间，不生成交车时间',async()=>{
+    let payload
+    const reply=(path,opts)=>{
+      if(path.endsWith('/order-options'))return {partners:[],stores:[{id:'s'}],projects:[{code:'inspect',name:'专项',version:1,trigger:'before_pickup_48h'}]}
+      if(opts?.method==='POST')payload=JSON.parse(JSON.stringify(opts.data))
+      return {items:[],hasMore:false}
+    }
+    const ctx=createContext({ref:value=>({value}),computed:get=>({get value(){return get()}}),defineEmits:()=>()=>{},uni:{showToast(){}},newOperationRequestId:()=>'independent-inspection',request:reply,requestPartnerHandoff:(path,token,opts)=>reply(path,opts)})
+    const run=code=>runInContext(code,ctx)
+    run(pageScript(page,{VITE_HANDOFF_SERVICES_ENABLED:'true'}));await run('start()')
+    run("toggle(projects.value[0]);form.value={vehiclePlate:'临查',externalOrderNo:'I'}")
+    if(staff)run("name.value='临时';contact.value='测试'")
+    await run('submit()');assert.equal(payload,undefined)
+    run("dates.value['inspection:inspect']='2028-06-01';times.value['inspection:inspect']='09:25'");await run('submit()')
+    assert.equal(payload.plannedPickupAt,undefined);assert.deepEqual(payload.lines,[{code:'inspect',version:1,storeId:'s',agreedAt:'2028-06-01T09:25:00+08:00'}])
+  })
+}
+
+test('门店完工响应丢失可原样重试；满20张不再打开选择器',async()=>{
+  const writes=[],toasts=[];let picks=0
+  const ctx=createContext({ref:value=>({value}),onShow(){},useStaffIdentity:()=>({identity:{value:null}}),uni:{showToast:r=>toasts.push(r.title),chooseImage(){picks++}},request:async(path,opts)=>{writes.push(JSON.parse(JSON.stringify(opts.data)));if(writes.length===1)throw new Error('响应丢失');return {}}})
+  const run=code=>runInContext(code,ctx)
+  run(pageScript('value-fees/handoff-orders',{VITE_HANDOFF_SERVICES_ENABLED:'true'}))
+  run("const testLine={id:'line',version:3,revision:{trigger:'return'}};notes.value.line='已签收';photos.value.line=Array.from({length:20},(_,i)=>'asset-'+i)")
+  await run('addPhoto(testLine)');assert.equal(picks,0);assert.match(toasts[0],/20/)
+  await run('finish(testLine)');assert.equal(run('photos.value.line.length'),20)
+  await run('finish(testLine)');assert.equal(writes[0].signedReceiptId,'asset-0');assert.deepEqual(writes[0],writes[1]);assert.equal(run('photos.value.line'),undefined)
 })

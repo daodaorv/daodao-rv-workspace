@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, mkdtempSync, readdirSync } from 'node:fs'
+import { existsSync, readFileSync, mkdtempSync, readdirSync, watch as watchFiles } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -17,6 +17,8 @@ const cli = path.join(pluginDir, 'node_modules', '@dcloudio', 'vite-plugin-uni',
 if (!existsSync(runtime) || !existsSync(cli)) throw new Error('HBuilderX配套Node或uni-app编译插件缺失')
 const target = process.argv[2] || 'all'
 if (!['all', 'miniprogram', 'mobile-admin'].includes(target)) throw new Error('目标仅支持all、miniprogram、mobile-admin')
+const watch = process.argv[4] === '--watch'
+if (watch && target === 'all') throw Error('监听模式每个终端指定一个项目')
 const platform = process.argv[3] || 'mp-weixin'
 if (!['mp-weixin', 'h5'].includes(platform)) throw new Error('平台仅支持mp-weixin、h5')
 const pluginsRoot = path.dirname(pluginDir)
@@ -39,11 +41,11 @@ if (!pluginPaths['compile-typescript'] && process.env.WECHAT_USE_WORKSPACE_TYPES
   console.log('隔离编译使用工作区 TypeScript，不代表 HBuilderX 官方插件或人工编译验收通过。')
 }
 function buildProject(project) {
-  const output = mkdtempSync(path.join(tmpdir(), `rv-${project}-verification-`))
+  const output = watch ? path.join(root, project, 'unpackage/dist/dev', platform) : mkdtempSync(path.join(tmpdir(), `rv-${project}-verification-`))
   console.log(`[${project}] 隔离微信构建输出：${output}`)
   const result = spawnSync(runtime, [cli, 'build', '-p', platform], {
     cwd: pluginDir,
-    env: { ...process.env, HX_PLUGIN_PATHS: process.env.HX_PLUGIN_PATHS || JSON.stringify(pluginPaths), UNI_INPUT_DIR: path.join(root, project), UNI_OUTPUT_DIR: output, VITE_UNIFIED_ACCEPTANCE_ENABLED: 'true', VITE_COOPERATION_MANAGEMENT_ENABLED: 'true' },
+    env: { ...process.env, HX_PLUGIN_PATHS: process.env.HX_PLUGIN_PATHS || JSON.stringify(pluginPaths), ...(watch ? {VITE_API_BASE_URL: `http://127.0.0.1:${localEnv.PORT || 39217}/api`} : {}), UNI_INPUT_DIR: path.join(root, project), UNI_OUTPUT_DIR: output, VITE_HANDOFF_SERVICES_ENABLED: 'true', VITE_UNIFIED_ACCEPTANCE_ENABLED: 'true', VITE_COOPERATION_MANAGEMENT_ENABLED: 'true' },
     stdio: 'inherit', windowsHide: true
   })
   if (result.error) throw result.error
@@ -95,4 +97,14 @@ for (const project of target === 'all' ? ['miniprogram', 'mobile-admin'] : [targ
     console.error(`[${project}] ${error.message}`)
     process.exitCode = 1
   }
+}
+
+if (watch && !process.exitCode) {
+  let timer
+  watchFiles(path.join(root,target), {recursive:true}, (_,filename)=>{
+    if (!filename || /^(unpackage|dist|node_modules|\.git)([\\/]|$)/.test(filename)) return
+    clearTimeout(timer)
+    timer=setTimeout(()=>{ try { buildProject(target) } catch(error){ console.error(error.message) } },350)
+  })
+  console.log('已监听本地源码，保存后重新编译。')
 }

@@ -123,7 +123,7 @@
                 width="200"
                 ><template #default="s"
                   ><el-button
-                    v-if="s.row.status === 'pending_review'"
+                    v-if="s.row.status === 'pending_review' && s.row.partyRole !== 'hosting_owner'"
                     link
                     type="primary"
                     @click="approveAllocation(String(s.row.id))"
@@ -556,7 +556,7 @@ const createBatch = async () => {
 const selectedAllocations = ref<CommissionAllocation[]>([]);
 const creatingStatement = ref(false);
 const settlingAllocation = ref(false);
-const canAddToStatement = (row: CommissionAllocation) => row.status === 'approved' && !row.settlementBatchId && row.partyId !== 'platform' && row.partyRole !== 'platform' && row.payableCents > 0;
+const canAddToStatement = (row: CommissionAllocation) => row.status === 'approved' && !row.settlementBatchId && row.partyId !== 'platform' && row.partyRole !== 'platform' && row.partyRole !== 'hosting_owner' && row.payableCents > 0;
 const canSettleToWallet = (row: CommissionAllocation) => canAddToStatement(row) && row.settlementMethod === 'wallet';
 async function createStatement() {
   if (creatingStatement.value || !selectedAllocations.value.length) return;

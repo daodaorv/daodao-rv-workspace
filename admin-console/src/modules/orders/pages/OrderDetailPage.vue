@@ -18,7 +18,9 @@
       <div class="hero-actions">
         <VehicleAcceptanceDraft v-if="currentHandover && unifiedAcceptanceEnabled && currentHandover.canOperate !== false && detail?.cancellationRequestStatus !== 'pending'" :key="currentHandover.id" :task-id="currentHandover.id" :button-label="currentHandover.taskType === 'return' ? '办理还车' : '办理交车'" primary><template v-if="detail" #fees="{ editable, refreshFees }"><el-button v-if="currentHandover.taskType === 'pickup' && editable && canCreateAdditionalCharge(detail, 'ready')" @click="openDeliveryCharge(refreshFees)">登记交车附加费用</el-button><ReturnChargePanel v-if="currentHandover.taskType === 'return'" :editable="editable" :order-id="detail.id" :task-id="currentHandover.id" :vehicle-id="detail.vehicleId || undefined" @changed="refreshFees(); loadDetail({force:true})" /></template></VehicleAcceptanceDraft>
         <span v-else-if="currentHandover">{{ detail?.cancellationRequestStatus === 'pending' ? '取消审核中，暂停交接' : !unifiedAcceptanceEnabled ? '验收功能尚未启用' : '请由该节点的经办门店办理' }}</span>
+        <HandoffDelegationRequest v-if="currentHandover && unifiedAcceptanceEnabled && detail?.cancellationRequestStatus !== 'pending' && auth.hasPermission('rental.handoff.delegation.request')" :key="currentHandover.id" :task-id="currentHandover.id" />
         <el-button @click="goBack">返回列表</el-button>
+        <HandoffDelegationReview v-if="currentHandover && unifiedAcceptanceEnabled && auth.hasPermission('rental.handoff.delegation.review')" :key="'review-' + currentHandover.id" :task-id="currentHandover.id" />
         <el-button v-if="detail && canAdjustOrderAmount(detail)" :loading="busy" @click="handleAdjustOrderAmount">
           修改订单价格
         </el-button>
@@ -265,7 +267,7 @@
             <div class="fulfillment-panel">
               <article v-if="canChangeDeliveryVehicle" class="fulfillment-form-card">
                 <div class="fulfillment-form-card__header">
-                  <h4>更换交付车辆</h4>
+                  <h4>{{ duringRental ? '租期中换车' : '更换交付车辆' }}</h4>
                   <el-button v-if="!deliveryVehicleEditorVisible" size="small" @click="openDeliveryVehicleEditor">选择车辆</el-button>
                 </div>
                 <template v-if="deliveryVehicleEditorVisible">
@@ -279,9 +281,10 @@
                       <el-input v-model="deliveryVehicleReason" maxlength="300" />
                     </el-form-item>
                   </el-form>
+                  <p v-if="duringRental">请在实际交接时确认，系统将按确认时间切换车辆分润。</p>
                   <div class="fulfillment-form-actions">
-                    <el-button :disabled="!deliveryVehicleId || deliveryVehicleSaving" :loading="deliveryVehicleQuoting" @click="previewDeliveryVehicle">核算差价</el-button>
-                    <el-button type="primary" :disabled="!deliveryVehicleQuote || deliveryVehicleQuoting" :loading="deliveryVehicleSaving" @click="saveDeliveryVehicle">确认更换</el-button>
+                    <el-button v-if="!duringRental" :disabled="!deliveryVehicleId || deliveryVehicleSaving" :loading="deliveryVehicleQuoting" @click="previewDeliveryVehicle">核算差价</el-button>
+                    <el-button type="primary" :disabled="(duringRental ? !deliveryVehicleId || !deliveryVehicleReason.trim() : !deliveryVehicleQuote) || deliveryVehicleQuoting" :loading="deliveryVehicleSaving" @click="saveDeliveryVehicle">确认更换</el-button>
                     <el-button :disabled="deliveryVehicleSaving" @click="deliveryVehicleEditorVisible = false">取消</el-button>
                   </div>
                   <el-descriptions v-if="deliveryVehicleQuote" :column="1" border>
@@ -819,6 +822,8 @@ import { FINANCE_REFUND_APPROVE_SECOND_CONFIRM_TEXT } from '../../finance/financ
 import ReturnChargePanel from '../../fulfillment/ReturnChargePanel.vue'
 import { request as requestAcceptance } from '../../../api/http'
 import VehicleAcceptanceDraft from '../../fulfillment/VehicleAcceptanceDraft.vue'
+import HandoffDelegationRequest from '../../fulfillment/HandoffDelegationRequest.vue'
+import HandoffDelegationReview from '../../fulfillment/HandoffDelegationReview.vue'
 const unifiedAcceptanceEnabled = import.meta.env.VITE_UNIFIED_ACCEPTANCE_ENABLED === 'true'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -861,6 +866,7 @@ import type { AdminVehicleRecord } from '@/api/types/vehicles'
 import {
   archiveOrder,
   changeOrderFulfillmentVehicle,
+  replaceVehicleDuringRental,
   previewOrderFulfillmentVehicle,
   adjustAdminOrderAmount,
   createRentalAdditionalCharge,
@@ -980,8 +986,9 @@ const orderIdOrOrderNo = computed(() =>
 const fulfillmentQueryPlan = computed(() => buildOrderDetailFulfillmentQuery(detail.value))
 const lifecycleStep = computed(() => buildOrderLifecycleStep(detail.value))
 const specialOfferReturnTaskId = computed(() => fulfillmentTasks.value.find(task => task.taskType === 'return')?.id)
+const duringRental = computed(() => detail.value?.status === 'in_use')
 const canChangeDeliveryVehicle = computed(() => Boolean(
-  detail.value && !detail.value.isSpecialOffer && !detail.value.specialOfferId && ['paid', 'ready'].includes(lifecycleStep.value.currentStatus) &&
+  detail.value && !detail.value.isSpecialOffer && !detail.value.specialOfferId && (duringRental.value || ['paid', 'ready'].includes(lifecycleStep.value.currentStatus)) &&
   detail.value.canChangeDeliveryVehicle !== false && detail.value.cancellationRequestStatus !== 'pending' &&
   auth.hasPermission('fulfillment.dispatch')
 ))
@@ -1474,11 +1481,17 @@ async function saveDeliveryVehicle() {
   const order = detail.value
   const vehicleId = deliveryVehicleId.value
   const quote = deliveryVehicleQuote.value
-  if (!order || !vehicleId || !quote || deliveryVehicleSaving.value || !canChangeDeliveryVehicle.value) return
+  if (!order || !vehicleId || (!duringRental.value && !quote) || deliveryVehicleSaving.value || !canChangeDeliveryVehicle.value) return
 
   deliveryVehicleSaving.value = true
   try {
-    await changeOrderFulfillmentVehicle({ orderIdOrOrderNo: order.orderNo, vehicleId, reason: deliveryVehicleReason.value, quoteVersion: quote.quoteVersion })
+    if (duringRental.value) {
+      const previousVehicleId = order.vehicleId || order.vehicle?.id
+      if (!previousVehicleId || !deliveryVehicleReason.value.trim()) return
+      await replaceVehicleDuringRental(order.orderNo, previousVehicleId, vehicleId, deliveryVehicleReason.value.trim())
+    } else if (quote) {
+      await changeOrderFulfillmentVehicle({ orderIdOrOrderNo: order.orderNo, vehicleId, reason: deliveryVehicleReason.value, quoteVersion: quote.quoteVersion })
+    }
     if (detail.value?.id === order.id) {
       deliveryVehicleEditorVisible.value = false
       ElMessage.success('交付车辆已更换')

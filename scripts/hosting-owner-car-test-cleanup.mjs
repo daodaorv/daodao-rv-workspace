@@ -87,6 +87,15 @@ export async function cleanupOwnerCarTestArtifacts({ customerPhone, testVehicleI
 
     await prisma.$transaction(async (tx) => {
       if (uniqueApplicationIds.length) {
+        const tasks = await tx.fulfillmentTask.findMany({
+          where: { hostingOwnerCarApplicationId: { in: uniqueApplicationIds }, taskType: 'hosting_verify' },
+          select: { id: true }
+        })
+        const taskId = { in: tasks.map(task => task.id) }
+        await tx.vehicleAcceptanceSignature.deleteMany({ where: { acceptance: { taskId } } })
+        await tx.vehicleAcceptanceRevision.deleteMany({ where: { acceptance: { taskId } } })
+        await tx.vehicleAcceptance.deleteMany({ where: { taskId } })
+        await tx.vehicleIntake.deleteMany({ where: { taskId, scene: 'hosting_owner', sourceId: { in: uniqueApplicationIds } } })
         await tx.hostingOwnerCarApplication.deleteMany({
           where: {
             id: { in: uniqueApplicationIds }

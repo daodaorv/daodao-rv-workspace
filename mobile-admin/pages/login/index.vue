@@ -17,9 +17,10 @@ import { onLoad } from '@dcloudio/uni-app'
 import { clearSession, getAccessToken, login, request } from '../../utils/api.js'
 import { openAfterLogin } from '../../utils/login-return.mjs'
 
-const partnerServicesEnabled = import.meta.env.VITE_COOPERATION_MANAGEMENT_ENABLED === 'true' && import.meta.env.VITE_UNIFIED_ACCEPTANCE_ENABLED === 'true'
+const handoffEnabled = import.meta.env.VITE_HANDOFF_SERVICES_ENABLED === 'true'
+const partnerServicesEnabled = handoffEnabled || (import.meta.env.VITE_COOPERATION_MANAGEMENT_ENABLED === 'true' && import.meta.env.VITE_UNIFIED_ACCEPTANCE_ENABLED === 'true')
 function openPartnerServices() {
-  uni.navigateTo({ url: '/pages/cooperation/applications' })
+  uni.navigateTo({ url: handoffEnabled ? '/pages/cooperation/handoff' : '/pages/cooperation/applications' })
 }
 
 const phone = ref('')
@@ -32,9 +33,9 @@ onLoad(async () => {
   busy.value = true
   try {
     const profile = await request('/v1/users/profile')
-    if (profile.userType !== 'mobile_admin') {
+    if (profile.userType !== 'staff') {
       clearSession()
-      throw new Error('请使用已授权的移动管理端员工账号')
+      throw new Error('请使用已授权的员工账号')
     }
     await openAfterLogin(null, profile.id)
   } catch (cause) {

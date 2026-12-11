@@ -120,7 +120,7 @@ describe('admin community moderation contract', () => {
     expect(response.statusCode).toBe(403)
     expect(response.json()).toMatchObject({
       code: 403,
-      message: 'pc admin permission required'
+      message: '请使用员工账号'
     })
   })
 

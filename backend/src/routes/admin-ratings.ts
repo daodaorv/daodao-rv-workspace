@@ -1,5 +1,5 @@
 import { authorizeOpsContent } from './ops-content-permissions.js'
-import { createHttpError, ensureAdminActionPermission } from './admin-helpers.js'
+import { createHttpError } from './admin-helpers.js'
 import type { FastifyRequest } from 'fastify'
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
@@ -15,7 +15,7 @@ const querySchema = z.object({
 const reviewSchema = z.object({ action: z.enum(['publish', 'hide', 'reject']) })
 
 export function registerAdminRatingRoutes(app: FastifyInstance) {
-  registerRatingRoutes(app, request => ensureAdminActionPermission(app, request, 'content.ratings.review'))
+  registerRatingRoutes(app, request => authorizeOpsContent(app, request, 'content.ratings.review'))
 }
 
 export function registerOpsRatingRoutes(app: FastifyInstance) {

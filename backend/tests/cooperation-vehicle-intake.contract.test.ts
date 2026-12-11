@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 import { createApp } from '../src/app.js'
+import { hashPassword } from '../src/lib/auth.js'
 
 let app: Awaited<ReturnType<typeof createApp>>
 
@@ -29,7 +30,7 @@ it('核验车辆入库权限、版本及车牌，在车辆库登记事务内完�
   const role = { id: 93, code: `intake-${id}`, name: '车辆档案测试', type: 'admin' }
   await db.adminRolePermission.create({ data: { roleCode: role.code, roleName: role.name, permissions: ['vehicles.manage'] } })
   const actor = await db.account.create({ data: {
-    phone: `intake-${id}`, nickname: '车辆管理员', passwordHash: 'unused', userType: 'mobile_admin', roles: [role], adminStoreId: storeId
+    phone: '13900889944', nickname: '车辆管理员', passwordHash: await hashPassword('Passw0rd!'), userType: 'staff', roles: [role], staffScope: 'store', staffStores: { create: [storeId, 'store_hz_001'].map(storeId => ({ storeId })) }
   } })
   const partner = await db.cooperationPartner.create({ data: {
     partnerNo: id, name: '测试合作方', entityType: 'company', entityName: '测试主体', status: 'active',
@@ -52,7 +53,19 @@ it('核验车辆入库权限、版本及车牌，在车辆库登记事务内完�
   const profile = await db.brandModelProfile.create({ data: {
     brand: id, model: '入库车型', vehicleType: 'motorhome_c', rentalBasePriceCents: 30000, images: [], features: []
   } })
-  const token = app.jwt.sign({ sub: actor.id, userType: actor.userType, phone: actor.phone, roles: [role] })
+  const login = await app.inject({ method: 'POST', url: '/api/v1/auth/login', payload: { phone: actor.phone, password: 'Passw0rd!' } })
+  expect(login.statusCode, login.body).toBe(200)
+  const token = login.json().data.token
+  const headers = { authorization: `Bearer ${token}` }
+  const selectStore = async (storeId: string) => {
+    const result = await app.inject({ method: 'PUT', url: '/api/v1/auth/workspace', headers, payload: { storeId } })
+    expect(result.statusCode, result.body).toBe(200)
+  }
+  const pending = () => app.inject({ url: `/api/ops/v1/vehicles/cooperation-intakes/${id}`, headers })
+  await selectStore('store_hz_001')
+  expect((await pending()).statusCode).toBe(404)
+  await selectStore(storeId)
+  expect((await pending()).json().data).toMatchObject({ id, storeId, status: 'pending_intake' })
   const body = {
     id: `vehicle-${id}`, storeId, name: '真实车辆档案', brandModelProfileId: profile.id,
     brand: profile.brand, model: profile.model, vehicleType: profile.vehicleType, licensePlate: plate,
@@ -81,4 +94,5 @@ it('核验车辆入库权限、版本及车牌，在车辆库登记事务内完�
     storeId, licensePlate: plate, name: body.name, intakeAt: expect.any(Date)
   })
   expect(await db.vehicleOperationRecord.count({ where: { vehicleId: body.id, recordType: 'cooperation_storage' } })).toBe(1)
+  expect((await pending()).statusCode).toBe(404)
 })

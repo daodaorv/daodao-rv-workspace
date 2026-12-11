@@ -377,6 +377,11 @@ test('owner-car review approval creates a verification task and keeps verified t
   const adminSession = await login(ADMIN_PHONE)
   const customerSession = await login(CUSTOMER_PHONE)
   const mobileAdminSession = await login(MOBILE_ADMIN_PHONE)
+  await requestJson(`${API_BASE_URL}/v1/auth/workspace`, {
+    method: 'PUT',
+    headers: { Authorization: `Bearer ${mobileAdminSession.token}` },
+    body: JSON.stringify({ storeId: 'store_hz_001' })
+  })
   const mobileAdminAssignee = await fetchMobileAdminAssignee(adminSession.token)
 
   const application = await createOwnerCarApplication(customerSession.token)
@@ -535,13 +540,67 @@ test('owner-car review approval creates a verification task and keeps verified t
     expect(mobileAdminCompletionResponse.status).toBe(403)
     expect(mobileAdminCompletionPayload).toMatchObject({
       code: 403,
-      message: 'pc admin permission required',
+      message: 'admin action permission required',
       data: null
     })
 
     const completionNote = 'playwright owner-car verification completed through pc console'
     const vehicle = await createHostingVehicle(adminSession.token, 'store_hz_001', customerSession.user.id)
     testVehicleId = vehicle.id
+    await expect(reloadedVerifyPendingRow.getByTestId('owner-car-pc-verification-button')).toHaveCount(0)
+    await reloadedVerifyPendingRow.getByRole('button', { name: '托管接收入库' }).click()
+    const intakeDialog = page.getByRole('dialog', { name: '车辆入场验收' })
+    await intakeDialog.getByLabel('已有车辆档案编号').fill(vehicle.id)
+    const intakeRequest = page.waitForResponse(response => response.url().endsWith('/api/admin/v1/vehicle-intakes') && response.request().method() === 'POST')
+    await intakeDialog.getByRole('button', { name: '建立或继续验收单' }).click()
+    const intakeResponse = await intakeRequest
+    expect(intakeResponse.status(), await intakeResponse.text()).toBe(200)
+    expect((await intakeResponse.json()).data).toMatchObject({ taskId, sourceId: application.id, vehicleId: vehicle.id })
+    await intakeDialog.getByRole('button', { name: '打开验收单' }).click()
+    const editor = page.getByRole('dialog', { name: '订单节点验收资料' })
+    await editor.getByRole('button', { name: '钥匙证件与工具', exact: true }).click()
+    await editor.getByPlaceholder('实物状态').first().fill('接车时已核对钥匙')
+    const acceptancePath = `/tasks/${encodeURIComponent(taskId)}/acceptance`
+    const draftSaved = page.waitForResponse(response => response.url().endsWith(acceptancePath) && response.request().method() === 'PUT')
+    await editor.getByRole('button', { name: '保存验收草稿' }).click()
+    const savedResponse = await draftSaved
+    expect(savedResponse.status(), await savedResponse.text()).toBe(200)
+    const storedDraft = await page.request.get(savedResponse.url(), { headers: { Authorization: `Bearer ${adminSession.token}` } })
+    expect(storedDraft.ok()).toBe(true)
+    const draft = (await storedDraft.json()).data
+    const content = draft.record.content
+    expect(content.inventory[0].state).toBe('接车时已核对钥匙')
+    const staffHeaders = { Authorization: `Bearer ${adminSession.token}` }
+    const ownerHeaders = { Authorization: `Bearer ${customerSession.token}` }
+    Object.assign(content, { mileage: 12, fuelPercent: 60, urea: 'full', handoverAt: new Date().toISOString(), decision: 'accepted', remark: '现场双方核对记录' })
+    content.acknowledgements.inspection = content.acknowledgements.terms = true
+    for (const item of content.inventory) { item.quantity = 1; item.state ||= '完好' }
+    for (const check of content.checks) check.result = 'normal'
+    for (const position of ['front', 'rear', 'left', 'right', 'interior', 'dashboard']) {
+      const query = new URLSearchParams({ source: 'pc', label: '车况', requestKey: `${taskId}-${position}` })
+      const photo = await page.request.post(`${savedResponse.url()}/photos?${query}`, { headers: staffHeaders, multipart: { file: { name: `${position}.png`, mimeType: 'image/png', buffer: VALID_PNG } } })
+      expect(photo.ok(), await photo.text()).toBe(true)
+      content.photos.push({ position, assetId: (await photo.json()).data.id, label: '车况', remark: '' })
+    }
+    const completedDraft = await page.request.put(savedResponse.url(), { headers: staffHeaders, data: { expectedVersion: draft.record.version, expectedContextToken: draft.contextToken, content } })
+    expect(completedDraft.ok(), await completedDraft.text()).toBe(true)
+    const expectedVersion = (await completedDraft.json()).data.version
+    const freeze = await page.request.post(`${savedResponse.url()}/freeze`, { headers: staffHeaders, data: { expectedVersion } })
+    expect(freeze.ok(), await freeze.text()).toBe(true)
+    const ownerUrl = `${API_BASE_URL}/v1/vehicle-acceptances/${taskId}`
+    const ownerView = await page.request.get(ownerUrl, { headers: ownerHeaders })
+    expect(ownerView.ok()).toBe(true)
+    const { contentHash } = (await freeze.json()).data
+    expect((await ownerView.json()).data).toMatchObject({ version: expectedVersion, contentHash })
+    const signature = { expectedVersion, contentHash, confirmed: true, strokes: [Array.from({ length: 20 }, (_, i) => ({ x: i / 20, y: (i % 3) / 3 }))] }
+    const ownerSign = await page.request.post(`${ownerUrl}/sign`, { headers: ownerHeaders, data: signature })
+    expect(ownerSign.ok(), await ownerSign.text()).toBe(true)
+    expect((await ownerSign.json()).data.status).toBe('awaiting_signatures')
+    const staffSign = await page.request.post(`${savedResponse.url()}/sign`, { headers: staffHeaders, data: signature })
+    expect(staffSign.ok(), await staffSign.text()).toBe(true)
+    expect((await staffSign.json()).data.status).toBe('completed')
+    await page.reload()
+    await switchStatusFilter(page, '已核验')
     const evidenceIds = await Promise.all([
       uploadTaskEvidence(adminSession.token, taskId, 'owner-photo-1.png'),
       uploadTaskEvidence(adminSession.token, taskId, 'owner-photo-2.png'),
@@ -600,9 +659,9 @@ test('owner-car review approval creates a verification task and keeps verified t
       }
     })
     expect(completePayload.completionResult).toMatchObject({
-      resultType: 'pc_admin_hosting_verification',
-      summary: completionNote,
-      assetIds: evidenceIds.slice(0, 2)
+      resultType: 'unified_vehicle_acceptance',
+      summary: content.remark,
+      metrics: { contentHash, version: expectedVersion }
     })
     expect(completePayload.completionResult.assetIntake).toMatchObject({
       vehicleId: vehicle.id,

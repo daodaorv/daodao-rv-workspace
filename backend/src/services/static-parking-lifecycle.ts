@@ -1,3 +1,5 @@
+import { resolveRolePermissions } from './system-role-service.js'
+import { parkingCustodyPermission } from './static-parking-access.js'
 import { randomUUID } from 'node:crypto'
 import type { BusinessOnlinePayment, Prisma } from '@prisma/client'
 import { z } from 'zod'
@@ -61,6 +63,19 @@ export async function notifyParkingStorePaid(tx: Tx, application: { id: string; 
     content: '申请 {{applicationNo}} 已付款，请在静态停放工作台验车入场',
     metadata: { applicationId: application.id, applicationNo: application.applicationNo }
   })
+  const staff = await tx.account.findMany({ where: { userType: 'staff', status: 'active', staffScope: 'store', staffStores: { some: { storeId: application.storeId } } }, select: { roles: true } })
+  for (const employee of staff) {
+    if ((await resolveRolePermissions(tx, employee.roles)).includes(parkingCustodyPermission)) return
+  }
+  const headquarters = await tx.account.findMany({ where: { userType: 'staff', status: 'active', staffScope: 'headquarters' }, select: { id: true, roles: true } })
+  for (const coordinator of headquarters) {
+    if (!(await resolveRolePermissions(tx, coordinator.roles)).includes('fulfillment.dispatch')) continue
+    await createNotificationMessage(tx, {
+      recipientAccountId: coordinator.id, type: 'static_parking_needs_staff', title: '门店缺少入场验车人员',
+      content: '静态停放申请 {{applicationNo}} 已付款，交付门店暂无可办理员工，请安排人员。',
+      metadata: { applicationId: application.id, applicationNo: application.applicationNo, storeId: application.storeId }
+    })
+  }
 }
 
 export async function queueParkingChannelCancellation(tx: Tx, applicationId: string, payment: BusinessOnlinePayment) {

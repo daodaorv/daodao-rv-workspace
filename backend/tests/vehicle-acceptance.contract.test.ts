@@ -6,11 +6,12 @@ import { unlink } from 'node:fs/promises'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
+import { hashPassword } from '../src/lib/auth.js'
 import { acceptanceContentHash, emptyAcceptanceContent, legacyAcceptanceContent } from '../src/services/vehicle-acceptance-content.js'
 import { acceptanceMediaKind } from '../src/services/acceptance-media.js'
 
 let app: Awaited<ReturnType<typeof createApp>>
-let adminToken = '', opsToken = '', otherStoreToken = '', customerToken = ''
+let adminToken = '', pcStoreToken = '', opsToken = '', otherStoreToken = '', customerToken = ''
 let taskId = '', unassignedTaskId = '', orderId = ''
 const fixtureStaffIds: string[] = []
 let originalVehicleStatus = ''
@@ -25,16 +26,18 @@ async function login(phone: string) {
 async function createStoreStaff(storeId: string) {
   const staff = await prisma.account.create({
     data: {
-      phone: `acceptance-${randomUUID()}`,
-      passwordHash: 'disabled',
+      phone: `139${Date.now().toString().slice(-8)}`,
+      passwordHash: await hashPassword('Passw0rd!'),
       nickname: '车辆验收测试员工',
-      userType: 'mobile_admin',
-      roles: [],
-      adminStoreId: storeId
+      userType: 'staff', staffScope: 'store',
+      roles: [{ id: 11, code: 'store_customer_service', name: '门店客服', type: 'admin' }],
+      staffStores: { create: { storeId } }
     }
   })
   fixtureStaffIds.push(staff.id)
-  const token = app.jwt.sign({ sub: staff.id, phone: staff.phone, userType: 'mobile_admin', roles: [] })
+  const token = await login(staff.phone)
+  const selected = await app.inject({ method: 'PUT', url: '/api/v1/auth/workspace', headers: { authorization: `Bearer ${token}` }, payload: { storeId } })
+  expect(selected.statusCode, selected.body).toBe(200)
   return { id: staff.id, token }
 }
 beforeAll(async () => {
@@ -46,6 +49,9 @@ beforeAll(async () => {
   // 系统账号套件会更改种子员工的门店，验收使用本套件创建的明确门店身份。
   const ops = await createStoreStaff('store_hz_001')
   opsToken = ops.token
+  const pcStaff = await prisma.account.findUniqueOrThrow({ where: { id: ops.id } })
+  pcStoreToken = await login(pcStaff.phone)
+  expect((await app.inject({ method: 'PUT', url: '/api/v1/auth/workspace', headers: { authorization: `Bearer ${pcStoreToken}` }, payload: { storeId: 'store_hz_001' } })).statusCode).toBe(200)
   otherStoreToken = (await createStoreStaff('store_hz_002')).token
   const vehicle = await prisma.vehicle.findUniqueOrThrow({ where: { id: 'vehicle_001' } })
   originalVehicleStatus = vehicle.status
@@ -105,7 +111,7 @@ afterAll(async () => {
   await app?.close(); await prisma.$disconnect()
 })
 const path = () => `/api/admin/v1/fulfillment/tasks/${taskId}/acceptance`
-const headers = () => ({ authorization: `Bearer ${adminToken}` })
+const headers = () => ({ authorization: `Bearer ${pcStoreToken}` })
 const opsPath = (id = taskId) => `/api/ops/v1/tasks/${id}/acceptance`
 const opsHeaders = () => ({ authorization: `Bearer ${opsToken}` })
 
@@ -136,7 +142,8 @@ describe('订单驱动统一验收草稿', () => {
     expect(response.statusCode).toBe(200)
     expect(response.json().data).toMatchObject({ taskId, orderId, vehicleId: 'vehicle_001', action: 'pickup', record: null, editable: true })
     expect(response.json().data.template.checks).toHaveLength(32)
-    expect((await app.inject({method:'PUT',url:`/api/admin/v1/fulfillment/tasks/${taskId}/status`,headers:headers(),payload:{status:'completed'}})).statusCode).toBe(409)
+    expect((await app.inject({method:'PUT',url:`/api/admin/v1/fulfillment/tasks/${taskId}/status`,headers:headers(),payload:{status:'completed'}})).statusCode).toBe(403)
+    expect((await app.inject({method:'PUT',url:`/api/ops/v1/tasks/${taskId}/status`,headers:opsHeaders(),payload:{status:'completed'}})).statusCode).toBe(409)
     expect((await app.inject({method:'GET',url:`${path()}/print?format=a4&version=1`,headers:headers()})).statusCode).toBe(409)
   })
   it('旧版未冻结单在员工端显示六步提案，仅显式保存升级，冻结过的单据沿用原模板', async () => {
@@ -217,11 +224,13 @@ describe('订单驱动统一验收草稿', () => {
     const draft = await app.inject({ method: 'PUT', url: opsUrl, headers: opsHeaders(), payload: { expectedVersion: 0, expectedContextToken: await getContextToken(opsUrl, opsHeaders()), content: emptyAcceptanceContent() } })
     expect(draft.statusCode, draft.body).toBe(200)
     expect(draft.json().data.version).toBe(1)
+    expect(await prisma.fulfillmentTaskLog.findFirstOrThrow({ where: { taskId: unassignedTaskId, action: 'acceptance_draft_saved' } })).toMatchObject({ operatorSource: 'mobile_admin' })
   })
   it('保存并跨端读取，重复请求不新增版本，订单状态不变', async () => {
     const payload = { expectedVersion: 0, expectedContextToken: await getContextToken(), content: emptyAcceptanceContent() }
     const first = await app.inject({ method: 'PUT', url: path(), headers: headers(), payload })
     expect(first.statusCode, first.body).toBe(200)
+    expect(await prisma.fulfillmentTaskLog.findFirstOrThrow({ where: { taskId, action: 'acceptance_draft_saved' } })).toMatchObject({ operatorSource: 'admin_console' })
     const retry = await app.inject({ method: 'PUT', url: path(), headers: headers(), payload })
     expect(retry.statusCode, retry.body).toBe(200)
     expect(retry.json().data.version).toBe(1)
@@ -254,7 +263,7 @@ describe('订单驱动统一验收草稿', () => {
   })
   it('冻结内容后双角色签署，防空白、防串角色、防篡改，旧完成接口不能绕过', async () => {
     await prisma.fulfillmentTask.update({ where: { id: taskId }, data: { status: 'pending' } })
-    const blocked = await app.inject({ method: 'PUT', url: `/api/admin/v1/fulfillment/tasks/${taskId}/status`, headers: headers(), payload: { status: 'completed' } })
+    const blocked = await app.inject({ method: 'PUT', url: `/api/ops/v1/tasks/${taskId}/status`, headers: opsHeaders(), payload: { status: 'completed' } })
     expect(blocked.statusCode).toBe(409)
     const content = emptyAcceptanceContent()
     content.handoverAt = new Date().toISOString()
@@ -366,6 +375,9 @@ describe('订单驱动统一验收草稿', () => {
     const uploadHeaders = { ...opsHeaders(), 'content-type': `multipart/form-data; boundary=${boundary}` }
     expect((await app.inject({method:'POST',url:`${opsPath()}/photos?source=album&label=photo&requestKey=test-1`,headers:uploadHeaders,payload:multipart(Buffer.from('not an image'))})).statusCode).toBe(400)
     const png = await sharp({create:{width:64,height:64,channels:3,background:'white'}}).png().toBuffer()
+    const camera = `photos?source=camera&label=photo&requestKey=camera-1&capturedAt=${encodeURIComponent(new Date().toISOString())}`
+    const captured = await app.inject({ method: 'POST', url: `${opsPath()}/${camera}`, headers: uploadHeaders, payload: multipart(png) })
+    expect(captured.statusCode, captured.body).toBe(200)
     const uploaded = await app.inject({method:'POST',url:`${opsPath()}/photos?source=album&label=photo&requestKey=test-1`,headers:uploadHeaders,payload:multipart(png)})
     expect(uploaded.statusCode,uploaded.body).toBe(200)
     const id=uploaded.json().data.id
@@ -384,10 +396,10 @@ describe('订单驱动统一验收草稿', () => {
     taskId = completedTaskId
     expect((await app.inject({method:'POST',url:`${opsPath()}/photos?source=album&label=photo&requestKey=test-1`,headers:uploadHeaders,payload:multipart(png)})).statusCode).toBe(409)
   })
-  it('还车客户先签、员工后签自动完成订单，重复签署不重复生成整备任务', async () => {
+  it('还车客户先签、员工后签自动完成订单，重复签署不重复生成整备任务', async ({ onTestFinished }) => {
     const task = await prisma.fulfillmentTask.findFirstOrThrow({ where: { orderId, taskType: 'return' } })
     const legacyStatus = () => app.inject({
-      method: 'PUT', url: `/api/admin/v1/fulfillment/tasks/${task.id}/status`, headers: headers(),
+      method: 'PUT', url: `/api/ops/v1/tasks/${task.id}/status`, headers: opsHeaders(),
       payload: { status: 'completed' }
     })
     process.env.UNIFIED_ACCEPTANCE_ENABLED = 'false'
@@ -425,7 +437,13 @@ describe('订单驱动统一验收草稿', () => {
     const reopenPayload = { expectedVersion: 1, reason: '客户异议核实后更正' }
     const opsReopen = await app.inject({ method: 'POST', url: opsPath(task.id) + '/reopen', headers: opsHeaders(), payload: reopenPayload })
     expect(opsReopen.statusCode, opsReopen.body).toBe(403)
-    const reopened = await app.inject({ method: 'POST', url: url + '/reopen', headers: headers(), payload: reopenPayload })
+    expect((await app.inject({ method: 'POST', url: url + '/reopen', headers: headers(), payload: reopenPayload })).statusCode).toBe(403)
+    const reviewer = await createStoreStaff('store_hz_001')
+    const role = { id: 9409, code: 'acceptance_test_reviewer', type: 'admin', name: '验收更正人员' }
+    await prisma.adminRolePermission.create({ data: { roleCode: role.code, roleName: role.name, roleType: role.type, permissions: ['rental.handoff.operate', 'fulfillment.acceptance.reopen'] } })
+    onTestFinished(async () => { await prisma.adminRolePermission.deleteMany({ where: { roleCode: role.code } }) })
+    await prisma.account.update({ where: { id: reviewer.id }, data: { roles: [role] } })
+    const reopened = await app.inject({ method: 'POST', url: url + '/reopen', headers: { authorization: `Bearer ${reviewer.token}` }, payload: reopenPayload })
     expect(reopened.statusCode, reopened.body).toBe(200)
     expect(reopened.json().data).toMatchObject({ version: 2, status: 'draft' })
     const history = await app.inject({ method: 'GET', url: url + '/print?format=thermal80&version=1', headers: headers() })

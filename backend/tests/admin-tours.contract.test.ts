@@ -5,6 +5,7 @@ import { createFinancialPosting } from '../src/services/financial-posting-servic
 import * as gateway from '../src/services/online-payment-gateway.js'
 import { settleTourRefund } from '../src/services/tour-refund-service.js'
 import { createApp } from '../src/app.js'
+import { hashPassword } from '../src/lib/auth.js'
 import { prisma } from '../src/lib/prisma.js'
 
 let app: Awaited<ReturnType<typeof createApp>>
@@ -180,9 +181,9 @@ afterAll(async () => {
 describe('admin tours contract', () => {
   it('微信旅游目录按平台员工实时权限读取，撤权后旧凭证不能维护团期', async () => {
     const role = { id: 1, code: 'pc_admin', name: '平台管理员', type: 'admin' }
-    const staff = await prisma.account.create({ data: { phone: '13908664398', nickname: '旅游测试', passwordHash: 'disabled', userType: 'mobile_admin', roles: [role] } })
+    const staff = await prisma.account.create({ data: { phone: '13908664398', nickname: '旅游测试', passwordHash: await hashPassword('Passw0rd!'), userType: 'staff', staffScope: 'headquarters', roles: [role] } })
     try {
-      const token = app.jwt.sign({ sub: staff.id, phone: staff.phone, userType: 'mobile_admin', roles: [role] })
+      const token = await login(staff.phone)
       const headers = { authorization: 'Bearer ' + token }
       for (const path of ['/v1/tours?status=all', '/v1/tours/' + TOUR_ID, '/v1/tours/bookings']) {
         const pc = await app.inject({ url: '/api/admin' + path, headers: { authorization: 'Bearer ' + adminToken } })

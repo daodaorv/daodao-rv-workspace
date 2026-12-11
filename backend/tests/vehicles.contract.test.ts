@@ -6,12 +6,12 @@ let app: Awaited<ReturnType<typeof createApp>>
 let customerAccountId = ''
 let accessToken = ''
 
-async function login() {
+async function login(phone = '13800000000') {
   const response = await app.inject({
     method: 'POST',
     url: '/api/v1/auth/login',
     payload: {
-      phone: '13800000000',
+      phone,
       password: 'Passw0rd!'
     }
   })
@@ -118,7 +118,7 @@ describe('vehicles contract', () => {
     const setFavorite = (favorited: boolean) => app.inject({ method: 'PUT', url, headers, payload: { favorited } })
     const list = () => app.inject({ method: 'GET', url: '/api/v1/vehicles/favorites?page=1&pageSize=10', headers })
     expect((await app.inject({ method: 'GET', url })).statusCode).toBe(401)
-    const staffHeaders = { authorization: `Bearer ${app.jwt.sign({ sub: 'staff-favorite-test', userType: 'pc_admin', phone: '13800009998', roles: [] })}` }
+    const staffHeaders = { authorization: `Bearer ${await login('13900000000')}` }
     expect((await app.inject({ method: 'GET', url, headers: staffHeaders })).statusCode).toBe(403)
     expect((await app.inject({ method: 'PUT', url, headers: staffHeaders, payload: { favorited: true } })).statusCode).toBe(403)
     expect((await app.inject({ method: 'GET', url: '/api/v1/vehicles/favorites', headers: staffHeaders })).statusCode).toBe(403)

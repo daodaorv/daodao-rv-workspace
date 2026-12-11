@@ -251,7 +251,7 @@ export async function registerElectronicContractOpsRoutes(app: FastifyInstance) 
   const taskCreateSchema = z.object({ send: z.boolean().default(true) }).strict()
 
   app.post('/v1/tasks/:id/incident-agreement', { preHandler: [app.authenticate] }, async req => {
-    if (req.user.userType !== 'mobile_admin') throw createHttpError(403, '需要现场员工权限')
+    if (req.user.userType !== 'staff') throw createHttpError(403, '需要现场员工权限')
     const { id } = z.object({ id: z.string().min(1) }).parse(req.params)
     const body = taskCreateSchema.parse(req.body)
     const template = contractTemplates.find(item => item.id === 'rental-incident-pdf-v1')!
@@ -292,9 +292,9 @@ export async function registerElectronicContractOpsRoutes(app: FastifyInstance) 
   })
 
   app.post('/v1/tasks/:id/electronic-contracts', { preHandler: [app.authenticate] }, async req => {
-    if (req.user.userType !== 'mobile_admin') throw createHttpError(403, '需要现场员工权限')
+    if (req.user.userType !== 'staff') throw createHttpError(403, '需要现场员工权限')
     const task = await app.prisma.fulfillmentTask.findFirst({ where: { id: (req.params as { id: string }).id }, include: { order: { include: { vehicle: true } } } })
-    if (!task || !task.order || !await canOperateMobileTask(app.prisma, req.user.sub, task)) throw createHttpError(404, '未找到可办理合同的现场记录')
+    if (!task || !task.order || !await canOperateMobileTask(app.prisma, req.user.sub, task, req.user.sessionId)) throw createHttpError(404, '未找到可办理合同的现场记录')
     if (task.order.cancellationRequestStatus === 'pending') throw createHttpError(409, '取消申请待审核，暂不能发起租赁合同')
     if (!['pending', 'accepted', 'in_progress'].includes(task.status) || task.order.status !== 'ready') throw createHttpError(409, '当前任务或订单状态不能发起租赁合同')
     if (task.taskType !== 'pickup') throw createHttpError(409, '只有取车任务可以发起租赁主合同')
@@ -328,7 +328,7 @@ export async function registerElectronicContractOpsRoutes(app: FastifyInstance) 
       if (current.status !== 'ready' || current.pricingVersion !== order.pricingVersion || current.vehicleId !== order.vehicleId) throw createHttpError(409, '订单状态、车辆或价格已变化，请刷新任务')
       if (current.cancellationRequestStatus === 'pending') throw createHttpError(409, '取消申请待审核，暂不能发起租赁合同')
       const currentTask = await tx.fulfillmentTask.findUnique({ where: { id: task.id }, include: { order: true } })
-      if (!currentTask || !await canOperateMobileTask(tx, req.user.sub, currentTask) || currentTask.taskType !== 'pickup' || !['pending', 'accepted', 'in_progress'].includes(currentTask.status)) {
+      if (!currentTask || !await canOperateMobileTask(tx, req.user.sub, currentTask, req.user.sessionId) || currentTask.taskType !== 'pickup' || !['pending', 'accepted', 'in_progress'].includes(currentTask.status)) {
         throw createHttpError(409, '任务已更新，请刷新后重新发起合同')
       }
       const prior = await tx.electronicContract.findFirst({ where: { businessType: 'rental', businessId: order.id }, orderBy: [{ createdAt: 'desc' }, { version: 'desc' }] })
@@ -340,9 +340,9 @@ export async function registerElectronicContractOpsRoutes(app: FastifyInstance) 
   })
 
   app.get('/v1/tasks/:id/electronic-contracts', { preHandler: [app.authenticate] }, async req => {
-    if (req.user.userType !== 'mobile_admin') throw createHttpError(403, '需要现场员工权限')
+    if (req.user.userType !== 'staff') throw createHttpError(403, '需要现场员工权限')
     const task = await app.prisma.fulfillmentTask.findFirst({ where: { id: (req.params as { id: string }).id }, include: { order: true } })
-    if (!task || !await canOperateMobileTask(app.prisma, req.user.sub, task)) throw createHttpError(404, '未找到可查看的现场记录')
+    if (!task || !await canOperateMobileTask(app.prisma, req.user.sub, task, req.user.sessionId)) throw createHttpError(404, '未找到可查看的现场记录')
     if (!task.orderId) return success([])
     const resolutions = await app.prisma.orderIncidentResolutionLedger.findMany({
       where: { orderId: task.orderId, incident: { followUpTaskId: task.id } }, select: { id: true }

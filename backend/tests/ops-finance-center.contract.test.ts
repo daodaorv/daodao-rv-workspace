@@ -11,19 +11,22 @@ const base = '/api/ops/v1/finance/'
 beforeAll(async () => {
   app = await createApp()
   await app.ready()
+  const { passwordHash } = await prisma.account.findUniqueOrThrow({ where: { phone: '13900000000' }, select: { passwordHash: true } })
   const staff = await prisma.account.create({
     data: {
       nickname: '平台财务',
       phone: '13800009672',
-      passwordHash: 'unused',
-      userType: 'mobile_admin',
+      passwordHash,
+      userType: 'staff',
+      staffScope: 'headquarters',
       status: 'active',
       roles
     }
   })
   staffId = staff.id
-  authorization =
-    'Bearer ' + app.jwt.sign({ sub: staff.id, phone: staff.phone, userType: 'mobile_admin', roles })
+  const login = await app.inject({ method: 'POST', url: '/api/v1/auth/login', payload: { phone: staff.phone, password: 'Passw0rd!' } })
+  expect(login.statusCode).toBe(200)
+  authorization = 'Bearer ' + login.json().data.token
   const customer = await prisma.account.create({
     data: {
       nickname: '客户',
@@ -137,11 +140,11 @@ it('员工导出产生可下载文件和审计，账号撤权即时生效', asyn
         headers: { authorization: 'Bearer ' + pcToken }
       })
     ).statusCode
-  ).toBe(403)
+  ).toBe(401)
   await prisma.account.update({ where: { id: staffId }, data: { status: 'disabled' } })
-  expect((await app.inject({ method: 'GET', url: base + 'payments', headers })).statusCode).toBe(403)
+  expect((await app.inject({ method: 'GET', url: base + 'payments', headers })).statusCode).toBe(401)
   await prisma.account.update({ where: { id: staffId }, data: { status: 'active' } })
   const store = await prisma.store.findFirstOrThrow()
-  await prisma.account.update({ where: { id: staffId }, data: { adminStoreId: store.id } })
+  await prisma.account.update({ where: { id: staffId }, data: { staffScope: 'store', adminStoreId: store.id } })
   expect((await app.inject({ method: 'GET', url: base + 'payments', headers })).statusCode).toBe(403)
 })

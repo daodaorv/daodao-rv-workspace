@@ -45,7 +45,8 @@ const defs = [
   {key:'proofs', name:'转账凭证审核', permission:'payment.review', path:'/payments/review', options:opts(['pending','approved','rejected']), search:'订单号'},
   {key:'withdrawals', name:'提现审核', permission:'wallet.withdrawals.view', path:'/wallet/withdrawals', options:['pending','approved','rejected'].map(value => ({value,name:label(value)}))}
 ]
-const available = computed(() => identity.value?.isPlatformStaff ? defs.filter(item => identity.value.permissions.includes(item.permission)) : [])
+const available = computed(() => defs.filter(item => identity.value?.permissions.includes(item.permission) &&
+  (identity.value.isPlatformStaff || (identity.value.hasStore && item.key === 'proofs'))))
 const canReviewWithdrawal = computed(() => identity.value?.permissions.includes('wallet.withdrawals.review'))
 const tab = ref(''), current = computed(() => available.value.find(item => item.key === tab.value))
 const rows = ref([]), page = ref(1), total = ref(0), filter = ref(''), keyword = ref(''), applied = ref({}), busy = ref(false), error = ref(''), remarks = ref({})

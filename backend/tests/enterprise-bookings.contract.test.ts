@@ -78,11 +78,12 @@ afterAll(async () => {
 describe('enterprise booking request contract', () => {
   it('lets live platform staff record and review demands and converts once across both clients', async () => {
     const roles = [{ id: 2, code: 'pc_admin', type: 'admin', name: '平台管理员' }]
-    const staff = await prisma.account.create({ data: { phone: '13800008996', userType: 'mobile_admin', nickname: '企业运营', passwordHash: 'unused', roles } })
-    const headers = { authorization: 'Bearer ' + app.jwt.sign({ sub: staff.id, userType: 'mobile_admin', phone: staff.phone, roles }) }
+    const { passwordHash } = await prisma.account.findUniqueOrThrow({ where: { phone: '13900000000' }, select: { passwordHash: true } })
+    const staff = await prisma.account.create({ data: { phone: '13800008996', userType: 'staff', staffScope: 'headquarters', nickname: '企业运营', passwordHash, roles } })
     const data = { companyName: ADMIN_ENTERPRISE_COMPANY, contactName: '需求负责人', contactPhone: '13800000000', businessScenario: 'enterprise_rental', vehicleCount: 2, attendeeCount: 8, contractRequired: false, startTime: '2026-12-01T09:00:00+08:00', endTime: '2026-12-02T18:00:00+08:00', pickupStoreId: 'store_hz_001', returnStoreId: 'store_hz_001' }
     let requestId: string | undefined
     try {
+      const headers = { authorization: 'Bearer ' + await login(staff.phone) }
       const mobileBase = '/api/ops/v1/enterprise-bookings'
       const create = (payload: object) => app.inject({ method: 'POST', url: mobileBase, headers, payload })
       expect((await create({ ...data, contactPhone: '13800008995' })).statusCode).toBe(404)

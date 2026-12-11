@@ -146,11 +146,11 @@ async function createArchiveStoreOperatorFixture() {
       phone: ARCHIVE_STORE_OPERATOR_PHONE,
       passwordHash,
       nickname: '订单归档门店测试账号',
-      userType: 'pc_admin',
+      userType: 'staff',
+      staffScope: 'store',
       status: 'active',
       roles: [ARCHIVE_STORE_ROLE],
-      adminStoreId: 'store_hz_001',
-      adminOrganizationId: '330100'
+      staffStores: { create: ['store_hz_001', 'store_hz_002', 'store_sh_001'].map(storeId => ({ storeId })) }
     }
   })
 
@@ -159,18 +159,9 @@ async function createArchiveStoreOperatorFixture() {
 }
 
 async function setArchiveStoreOperatorScope(storeId: string) {
-  const store = await app.prisma.store.findUniqueOrThrow({
-    where: { id: storeId },
-    select: { cityId: true }
-  })
-
-  await app.prisma.account.update({
-    where: { id: archiveStoreOperatorId },
-    data: {
-      adminStoreId: storeId,
-      adminOrganizationId: store.cityId
-    }
-  })
+  const response = await app.inject({ method: 'PUT', url: '/api/v1/auth/workspace',
+    headers: { authorization: `Bearer ${archiveStoreOperatorToken}` }, payload: { storeId } })
+  expect(response.statusCode, response.body).toBe(200)
 }
 
 async function createArchiveOrderFixture(options: {

@@ -136,9 +136,9 @@ async function createApprovedStoreOperator() {
     payload: {
       phone: STORE_OPERATOR_PHONE,
       nickname: '数据范围门店运营',
-      targetUserType: 'pc_admin',
+      staffScope: 'store',
       roleCode: STORE_OPERATOR_ROLE.code,
-      storeId: 'store_hz_001',
+      storeIds: ['store_hz_001'],
       password: 'Passw0rd!',
       reason: '管理端分配杭州一店车辆管理岗位'
     }
@@ -188,14 +188,20 @@ describe('admin data scope contract', () => {
     const storeOperator = await createApprovedStoreOperator()
     expect(storeOperator.approvePayload.account).toMatchObject({
       phone: STORE_OPERATOR_PHONE,
-      userType: 'pc_admin',
-      adminStoreId: 'store_hz_001',
-      adminOrganizationId: '330100'
+      userType: 'staff',
+      staffScope: 'store',
+      stores: [{ id: 'store_hz_001' }]
     })
 
+    const workspace = await app.inject({
+      method: 'PUT', url: '/api/v1/auth/workspace',
+      headers: { authorization: `Bearer ${storeOperator.token}` },
+      payload: { storeId: 'store_hz_001' }
+    })
+    expect(workspace.statusCode).toBe(200)
     const listResponse = await app.inject({
       method: 'GET',
-      url: '/api/admin/v1/vehicles?page=1&pageSize=50',
+      url: '/api/ops/v1/vehicles?page=1&pageSize=50',
       headers: {
         authorization: `Bearer ${storeOperator.token}`
       }
@@ -208,27 +214,28 @@ describe('admin data scope contract', () => {
 
     const crossStoreReadResponse = await app.inject({
       method: 'GET',
-      url: `/api/admin/v1/vehicles/${encodeURIComponent(CROSS_STORE_VEHICLE_ID)}`,
+      url: `/api/ops/v1/vehicles/${encodeURIComponent(CROSS_STORE_VEHICLE_ID)}`,
       headers: {
         authorization: `Bearer ${storeOperator.token}`
       }
     })
-    expect(crossStoreReadResponse.statusCode).toBe(403)
-    expect(crossStoreReadResponse.json().message).toBe('admin data scope denied')
+    expect(crossStoreReadResponse.statusCode).toBe(404)
+    expect(crossStoreReadResponse.json().message).toBe('未找到可查看的车辆档案')
 
     const crossOrganizationWriteResponse = await app.inject({
       method: 'PATCH',
-      url: '/api/admin/v1/vehicles/vehicle_002/status',
+      url: '/api/ops/v1/vehicles/vehicle_002/status',
       headers: {
         authorization: `Bearer ${storeOperator.token}`
       },
       payload: {
+        previousStatus: 'available',
         status: 'maintenance',
         reason: '跨组织越权写入验证'
       }
     })
-    expect(crossOrganizationWriteResponse.statusCode).toBe(403)
-    expect(crossOrganizationWriteResponse.json().message).toBe('admin data scope denied')
+    expect(crossOrganizationWriteResponse.statusCode).toBe(404)
+    expect(crossOrganizationWriteResponse.json().message).toBe('未找到可办理的车辆')
 
     const vehicle = await prisma.vehicle.findUnique({ where: { id: 'vehicle_002' } })
     expect(vehicle?.status).toBe('available')
@@ -250,7 +257,6 @@ describe('admin data scope contract', () => {
       actionCode: 'vehicles.manage',
       dataScopeType: 'store',
       allowedStoreId: 'store_hz_001',
-      allowedOrganizationId: '330100',
       deniedStoreId: 'store_sh_001',
       deniedOrganizationId: '310000'
     })

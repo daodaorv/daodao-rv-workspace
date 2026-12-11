@@ -8,8 +8,19 @@ import {
   ensureTemporaryDatabase,
   dropTemporaryDatabase,
   assertCooperationScriptTarget,
+  cooperationTestBackendOrigin,
   verifyCooperationBackendIdentity
 } from './isolated-http-test.lib.mjs'
+
+test('checks the selected loopback port before trusting the backend', async () => {
+  for (const port of ['3001','3201','39217','0','65536','5180/path']) assert.throws(() => cooperationTestBackendOrigin(port))
+  const name = 'daodao_test_run_run-abc123'
+  await verifyCooperationBackendIdentity(`mysql://localhost/${name}`, 'token', async (url, options) => {
+    assert.equal(url, 'http://127.0.0.1:41567/ready/identity')
+    assert.equal(options.redirect, 'error')
+    return { ok: true, json: async () => ({data:{databaseName:name}}) }
+  }, '41567')
+})
 
 test('cooperation scripts reject preserved databases and missing run token', () => {
   const url = 'mysql://tester:secret@127.0.0.1:3306/daodao_test_run_run-abc123'

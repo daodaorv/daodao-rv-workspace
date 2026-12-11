@@ -198,9 +198,10 @@ afterAll(async () => {
 describe('admin membership contract', () => {
   it('微信平台员工可查与 PC 一致的会员目录，撤权后两个入口均拒绝旧凭证', async () => {
     const role = { id: 1, code: 'pc_admin', name: '平台管理员', type: 'admin' }
-    const employee = await prisma.account.create({ data: { phone: '13900176542', passwordHash: 'disabled', nickname: '会员目录测试', userType: 'mobile_admin', roles: [role] } })
+    const { passwordHash } = await prisma.account.findUniqueOrThrow({ where: { phone: '13900000000' }, select: { passwordHash: true } })
+    const employee = await prisma.account.create({ data: { phone: '13900176542', passwordHash, nickname: '会员目录测试', userType: 'staff', staffScope: 'headquarters', roles: [role] } })
     try {
-      const token = app.jwt.sign({ sub: employee.id, phone: employee.phone, userType: 'mobile_admin', roles: [role] })
+      const token = (await login(employee.phone))
       const headers = { authorization: `Bearer ${token}` }
       for (const key of ['packages', 'benefits']) {
         const path = `/v1/membership/${key}?keyword=membership_admin_contract`
@@ -223,6 +224,7 @@ describe('admin membership contract', () => {
         expect((await app.inject({ method: 'POST', url: `/api/ops/v1/membership/${key}`, headers, payload: {} })).statusCode).toBe(403)
       }
     } finally {
+      await prisma.session.deleteMany({ where: { accountId: employee.id } })
       await prisma.account.delete({ where: { id: employee.id } })
     }
   })
@@ -244,7 +246,7 @@ describe('admin membership contract', () => {
     expect(nonAdmin.statusCode).toBe(403)
     expect(nonAdmin.json()).toMatchObject({
       code: 403,
-      message: 'pc admin permission required'
+      message: '请使用员工账号'
     })
   })
 

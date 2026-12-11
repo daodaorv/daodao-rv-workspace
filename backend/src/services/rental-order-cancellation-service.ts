@@ -4,6 +4,7 @@ import { queueCancelledOrderGuaranteeRefunds } from './unified-business-payment-
 import { releaseCouponForCancelledOrder } from './coupon-service.js'
 import { restoreMembershipEntitlementForRentalCancellation } from './membership-service.js'
 import { cancelOpenPickupTasksForOrder } from './order-fulfillment-service.js'
+import { notifyHandoffStore } from './handoff-store-notification.js'
 import { customAlphabet } from 'nanoid'
 import { createBusinessHttpError } from '../lib/http-error.js'
 import { calculateSpecialOfferCancellation, specialOfferOrderSnapshot } from './special-offer-settlement.js'
@@ -148,6 +149,15 @@ export async function cancelRentalOrderInTransaction(tx: Prisma.TransactionClien
         )
     `
     const cancelledPickupTasks = await cancelOpenPickupTasksForOrder(tx, { orderId: order.id, operatorId: input.actorId, note: input.reason })
+    const openHandoff = { serviceOrder: { platformOrderId: order.id }, status: { in: ['pending', 'scheduled'] } }
+    const sites = await tx.handoffServiceLine.findMany({where:openHandoff, distinct:['storeId'], select:{storeId:true,serviceOrderId:true}})
+    for (const site of sites) {
+      const cancelled = await tx.handoffServiceLine.updateMany({where:{...openHandoff,storeId:site.storeId},data:{status:'cancelled',version:{increment:1}}})
+      if (cancelled.count) await notifyHandoffStore(tx,site.storeId,{
+        type:'handoff_order_cancelled',title:'平台订单已取消',content:'本店尚未开始的取还车任务已取消，已完成记录保留。',sentAt:now,
+        metadata:{orderId:site.serviceOrderId,storeId:site.storeId}
+      })
+    }
     await queueCancelledOrderGuaranteeRefunds(tx, order.id)
     if (order.couponId) {
       await releaseCouponForCancelledOrder(tx, { orderId: order.id, couponId: order.couponId, days: snapshot?.dailyRentalRedeemedDays ?? 0 })

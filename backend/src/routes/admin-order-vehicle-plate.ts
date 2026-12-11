@@ -24,7 +24,7 @@ export async function registerAdminOrderVehiclePlateRoutes(app: FastifyInstance,
 
     try {
       const result = await app.prisma.$transaction(async tx => {
-        const scope = pcScope ?? await getMobileInventoryScope(tx, request.user.sub, request.user.userType)
+        const scope = pcScope ?? await getMobileInventoryScope(tx, request.user.sub, request.user.userType, request.user.sessionId)
         const [locked] = await tx.$queryRaw<Array<{ id: string }>>`
           SELECT id FROM \`Order\` WHERE id = ${id} OR orderNo = ${id} ORDER BY (id = ${id}) DESC LIMIT 1 FOR UPDATE`
         const order = locked && await tx.order.findUnique({ where: { id: locked.id } })

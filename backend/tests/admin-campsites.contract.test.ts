@@ -186,10 +186,11 @@ afterAll(async () => {
 describe('admin campsites contract', () => {
   it('微信新增营地及营位后 PC 读取同一责任门店、库存与价格', async () => {
     const role = { id: 2, code: 'pc_admin', name: '平台管理员', type: 'admin' }
-    const staff = await prisma.account.create({ data: { phone: '13900174568', passwordHash: 'disabled', nickname: '营地资源员工', userType: 'mobile_admin', roles: [role] } })
+    const { passwordHash } = await prisma.account.findUniqueOrThrow({ where: { phone: '13900000000' }, select: { passwordHash: true } })
+    const staff = await prisma.account.create({ data: { phone: '13900174568', passwordHash, nickname: '营地资源员工', userType: 'staff', staffScope: 'headquarters', roles: [role] } })
     const id = 'mobile_campsite_test_fixture'
     try {
-      const headers = { authorization: 'Bearer ' + app.jwt.sign({ sub: staff.id, phone: staff.phone, userType: 'mobile_admin', roles: [role] }) }
+      const headers = { authorization: 'Bearer ' + await login(staff.phone) }
       const base = '/api/ops/v1/campsites'
       const options = await app.inject({ url: base + '/store-options', headers })
       const responsibleStoreId = options.json().data[0].id
@@ -210,20 +211,26 @@ describe('admin campsites contract', () => {
     const stores = await prisma.store.findMany({ where: { status: 'active' }, select: { id: true }, take: 2 })
     const role = { id: 95, code: 'campsite_fixture_staff', name: '营地工作人员', type: 'admin' }
     await prisma.adminRolePermission.create({ data: { roleCode: role.code, roleName: role.name, permissions: ['campsite.bookings.view', 'campsite.bookings.operate'] } })
-    const staff = await prisma.account.create({ data: { phone: '13900174569', passwordHash: 'disabled', nickname: '营地员工', userType: 'mobile_admin', roles: [role], adminStoreId: stores[1].id } })
+    const { passwordHash } = await prisma.account.findUniqueOrThrow({ where: { phone: '13900000000' }, select: { passwordHash: true } })
+    const staff = await prisma.account.create({ data: { phone: '13900174569', passwordHash, nickname: '营地员工', userType: 'staff', staffScope: 'store', roles: [role], staffStores: { create: { storeId: stores[1].id } } } })
     const prior = await prisma.campsite.findUniqueOrThrow({ where: { id: CAMPSITE_ID } })
     try {
       const booking = await seedPaidCampsiteBooking()
       const pc = { authorization: 'Bearer ' + adminToken }
       const binding = await app.inject({ method: 'PATCH', url: '/api/admin/v1/campsites/' + CAMPSITE_ID, headers: pc, payload: { responsibleStoreId: stores[0].id } })
       expect(binding.json().data.responsibleStoreId).toBe(stores[0].id)
-      const headers = { authorization: 'Bearer ' + app.jwt.sign({ sub: staff.id, phone: staff.phone, userType: 'mobile_admin', roles: [role] }) }
+      const headers = { authorization: 'Bearer ' + await login(staff.phone) }
       const base = '/api/ops/v1/campsites/bookings'
+      const selectStore = (storeId: string) => app.inject({ method: 'PUT', url: '/api/v1/auth/workspace', headers, payload: { storeId } })
+      expect((await selectStore(stores[1].id)).statusCode).toBe(200)
       const list = () => app.inject({ url: base + '?campsiteId=' + CAMPSITE_ID, headers })
       const step = (status: string) => app.inject({ method: 'PATCH', url: base + '/' + booking.orderNo + '/status', headers, payload: { status } })
-      expect((await list()).json().data.bookings).toHaveLength(0)
+      const outside = await list()
+      expect(outside.statusCode, outside.body).toBe(200)
+      expect(outside.json().data.bookings).toHaveLength(0)
       expect((await step('confirmed')).statusCode).toBe(404)
-      await prisma.account.update({ where: { id: staff.id }, data: { adminStoreId: stores[0].id } })
+      await prisma.account.update({ where: { id: staff.id }, data: { staffStores: { create: { storeId: stores[0].id } } } })
+      expect((await selectStore(stores[0].id)).statusCode).toBe(200)
       expect((await list()).json().data.bookings.map((item: { orderNo: string }) => item.orderNo)).toContain(booking.orderNo)
       expect((await Promise.all([step('confirmed'), step('confirmed')])).map(item => item.statusCode).sort()).toEqual([200, 409])
       expect(await prisma.adminAuditLog.count({ where: { actorId: staff.id, targetId: booking.id } })).toBe(1)

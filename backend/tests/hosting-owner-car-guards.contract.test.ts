@@ -69,7 +69,7 @@ async function ensureOtherMobileAdmin() {
     update: {
       passwordHash,
       nickname: 'other mobile admin',
-      userType: 'mobile_admin',
+      userType: 'staff', staffScope: 'store',
       roles: [{ id: 31, code: 'mobile_admin', name: 'Other mobile admin', type: 'admin' }],
       status: 'active'
     },
@@ -77,7 +77,7 @@ async function ensureOtherMobileAdmin() {
       phone: '13700009999',
       passwordHash,
       nickname: 'other mobile admin',
-      userType: 'mobile_admin',
+      userType: 'staff', staffScope: 'store',
       roles: [{ id: 31, code: 'mobile_admin', name: 'Other mobile admin', type: 'admin' }],
       status: 'active'
     },
@@ -86,6 +86,7 @@ async function ensureOtherMobileAdmin() {
     }
   })
 
+  await prisma.staffStoreBinding.upsert({ where: { accountId_storeId: { accountId: account.id, storeId: 'store_hz_001' } }, update: {}, create: { accountId: account.id, storeId: 'store_hz_001' } })
   return account.id
 }
 
@@ -202,7 +203,7 @@ describe('owner-car hosting guard regressions', () => {
     const candidates = () => app.inject({ method: 'GET', url: `${base}/assignees`, headers })
     const assign = (assigneeId: string) => app.inject({ method: 'PUT', url: `${base}/assign`, headers, payload: { assigneeId, expectedUpdatedAt: task.updatedAt.toISOString(), dueAt: '2026-12-01T10:00:00+08:00' } })
     try {
-      await prisma.account.update({ where: { id: employee.id }, data: { roles: [{ id: 2, code: 'pc_admin', name: '平台管理员', type: 'admin' }] } })
+      await prisma.account.update({ where: { id: employee.id }, data: { staffScope: 'headquarters', roles: [{ id: 2, code: 'pc_admin', name: '平台管理员', type: 'admin' }] } })
       const list = await candidates()
       expect(list.statusCode, list.body).toBe(200)
       expect(list.json().data).toMatchObject({ updatedAt: task.updatedAt.toISOString(), assignees: expect.arrayContaining([expect.objectContaining({ id: otherMobileAdminId })]) })
@@ -215,7 +216,7 @@ describe('owner-car hosting guard regressions', () => {
       expect((await candidates()).statusCode).toBe(403)
       expect((await assign(primaryMobileAdminId)).statusCode).toBe(403)
     } finally {
-      await prisma.account.update({ where: { id: employee.id }, data: { roles: employee.roles ?? [] } })
+      await prisma.account.update({ where: { id: employee.id }, data: { staffScope: employee.staffScope, roles: employee.roles ?? [] } })
     }
   })
 
@@ -239,7 +240,7 @@ describe('owner-car hosting guard regressions', () => {
       expect((await attachment()).statusCode).toBe(403)
       expect((await review(true)).statusCode).toBe(403)
       await prisma.account.update({ where: { id: employee.id }, data: {
-        roles: [{ id: 2, code: 'pc_admin', name: '平台管理员', type: 'admin' }]
+        staffScope: 'headquarters', roles: [{ id: 2, code: 'pc_admin', name: '平台管理员', type: 'admin' }]
       } })
       const authorized = await list()
       expect(authorized.statusCode, authorized.body).toBe(200)
@@ -265,7 +266,7 @@ describe('owner-car hosting guard regressions', () => {
       expect((await list()).statusCode).toBe(403)
       expect((await attachment()).statusCode).toBe(403)
     } finally {
-      await prisma.account.update({ where: { id: employee.id }, data: { roles: employee.roles ?? [] } })
+      await prisma.account.update({ where: { id: employee.id }, data: { staffScope: employee.staffScope, roles: employee.roles ?? [] } })
     }
   })
 
@@ -322,7 +323,7 @@ describe('owner-car hosting guard regressions', () => {
     }
   })
 
-  it('rejects owner-car review from non-PC admin users', async () => {
+  it('rejects owner-car review from store staff without headquarters authority', async () => {
     const application = await createOwnerCarApplication()
 
     const response = await app.inject({
@@ -333,16 +334,17 @@ describe('owner-car hosting guard regressions', () => {
       },
       payload: {
         action: 'approve',
-        remark: 'mobile admin should not review'
+        remark: 'store staff cannot approve headquarters applications'
       }
     })
 
     expect(response.statusCode).toBe(403)
     expect(response.json()).toMatchObject({
       code: 403,
-      message: 'pc admin permission required',
+      message: 'admin action permission required',
       data: null
     })
+    expect(await prisma.hostingOwnerCarApplication.findUniqueOrThrow({ where: { id: application.id } })).toMatchObject({ status: 'pending', reviewedById: null })
   })
 
   it('does not create a verification task for an owner-car rejection', async () => {
@@ -393,7 +395,7 @@ describe('owner-car hosting guard regressions', () => {
     expect(taskCount).toBe(1)
   })
 
-  it('prevents a different mobile admin from seeing or updating an assigned hosting verification task', async () => {
+  it('hides tasks before store selection and does not let a same-store employee who is not assigned complete verification', async () => {
     const application = await createOwnerCarApplication()
     const approved = await approveOwnerCarApplication(application.id)
 
@@ -422,6 +424,13 @@ describe('owner-car hosting guard regressions', () => {
     const otherTasks = otherListResponse.json().data.tasks as Array<{ id: string }>
     expect(otherTasks.some((task) => task.id === approved.fulfillmentTaskId)).toBe(false)
 
+    const otherHeaders = { authorization: `Bearer ${otherMobileAdminToken}` }
+    const selected = await app.inject({ method: 'PUT', url: '/api/v1/auth/workspace', headers: otherHeaders, payload: { storeId: 'store_hz_001' } })
+    expect(selected.statusCode, selected.body).toBe(200)
+    const sharedList = await app.inject({ method: 'GET', url: '/api/ops/v1/tasks?taskType=hosting_verify&page=1&pageSize=50', headers: otherHeaders })
+    expect(sharedList.statusCode).toBe(200)
+    expect(sharedList.json().data.tasks).toContainEqual(expect.objectContaining({ id: approved.fulfillmentTaskId }))
+
     const otherUpdateResponse = await app.inject({
       method: 'PUT',
       url: `/api/ops/v1/tasks/${approved.fulfillmentTaskId}/status`,
@@ -434,10 +443,10 @@ describe('owner-car hosting guard regressions', () => {
       }
     })
 
-    expect(otherUpdateResponse.statusCode).toBe(404)
+    expect(otherUpdateResponse.statusCode).toBe(403)
     expect(otherUpdateResponse.json()).toMatchObject({
-      code: 404,
-      message: 'task not found',
+      code: 403,
+      message: '当前账号无权办理此任务',
       data: null
     })
 
@@ -452,7 +461,7 @@ describe('owner-car hosting guard regressions', () => {
     expect(task.status).toBe('pending')
   })
 
-  it('rejects mobile admin users from the PC fulfillment status endpoint even when assigned', async () => {
+  it('does not grant the PC dispatch action merely because the employee is assigned', async () => {
     const application = await createOwnerCarApplication()
     const approved = await approveOwnerCarApplication(application.id)
 
@@ -484,7 +493,7 @@ describe('owner-car hosting guard regressions', () => {
     expect(mobileAdminResponse.statusCode).toBe(403)
     expect(mobileAdminResponse.json()).toMatchObject({
       code: 403,
-      message: 'pc admin permission required',
+      message: 'admin action permission required',
       data: null
     })
 

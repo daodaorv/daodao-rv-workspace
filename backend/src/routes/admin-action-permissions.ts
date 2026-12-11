@@ -9,6 +9,28 @@ interface AdminActionRule {
 }
 
 const adminActionRules: AdminActionRule[] = [
+  { methods:['GET','POST'], pattern:/^\/v1\/handoff-services\/orders\/[^/]+\/extra-projects$/, actionCode:'handoff.orders.execute' },
+  { methods:['POST'], pattern:/^\/v1\/handoff-services\/lines\/[^/]+\/(?:start|evidence\/upload|complete)$/, actionCode:'handoff.orders.execute' },
+  { methods: ['GET'], pattern: /^\/v1\/handoff-services\/(?:orders\/[^/]+\/finance|finance\/(?:orders|export))$/, actionCode: 'handoff.finance.view' },
+  { methods: ['POST'], pattern: /^\/v1\/handoff-services\/lines\/[^/]+\/finance-movements$/, actionCode: 'handoff.finance.record' },
+  { methods:['GET'], pattern:/^\/v1\/handoff-services\/discount-requests\/pending$/, actionCode:'handoff.discount.review' },
+  { methods:['GET'], pattern:/^\/v1\/handoff-services\/lines\/[^/]+\/discount-requests$/, actionCode:'handoff.orders.view' },
+  { methods:['POST'], pattern:/^\/v1\/handoff-services\/lines\/[^/]+\/discount-requests$/, actionCode:'handoff.discount.apply' },
+  { pattern: /^\/v1\/handoff-services\/payer-discounts(?:\/[^/]+)?$/, actionCode: 'handoff.discounts.manage' },
+  { methods: ['GET'], pattern: /^\/v1\/handoff-services\/orders\/[^/]+\/parking-projects$/, actionCode: 'handoff.orders.execute' },
+  { methods: ['GET'], pattern: /^\/v1\/handoff-services\/(?:orders\/[^/]+\/parking|parking\/[^/]+\/quote)$/, actionCode: 'handoff.orders.view' },
+  { methods: ['POST'], pattern: /^\/v1\/handoff-services\/(?:orders\/[^/]+\/parking-entry|parking\/[^/]+\/exit)$/, actionCode: 'handoff.orders.execute' },
+  { methods: ['GET'], pattern: /^\/v1\/handoff-services\/order-options$/, actionCode: 'handoff.orders.create' },
+  { methods: ['GET'], pattern: /^\/v1\/handoff-services\/orders(?:\/[^/]+)?$/, actionCode: 'handoff.orders.view' },
+  { methods: ['POST'], pattern: /^\/v1\/handoff-services\/orders$/, actionCode: 'handoff.orders.create' },
+  { methods: ['POST'], pattern: /^\/v1\/handoff-services\/orders\/[^/]+\/cancel$/, actionCode: 'handoff.orders.create' },
+  { methods: ['PATCH'], pattern: /^\/v1\/handoff-services\/orders\/[^/]+\/schedule$/, actionCode: 'handoff.orders.create' },
+  { pattern: /^\/v1\/handoff-services\/projects(?:\/[^/]+)?$/, actionCode: 'handoff.catalog.manage' },
+  { methods: ['GET'], pattern: /^\/v1\/handoff-delegations$/, actionCode: 'rental.handoff.delegation.review' },
+  { methods: ['GET'], pattern: /^\/v1\/handoff-delegations\/[^/]+\/[^/]+\/evidence\/[^/]+$/, actionCode: 'rental.handoff.delegation.review' },
+  { methods: ['GET'], pattern: /^\/v1\/handoff-delegations\/[^/]+\/pending$/, actionCode: 'rental.handoff.delegation.review' },
+  { methods: ['POST'], pattern: /^\/v1\/handoff-delegations\/[^/]+\/[^/]+\/review$/, actionCode: 'rental.handoff.delegation.review' },
+  { methods: ['POST'], pattern: /^\/v1\/handoff-delegations\/[^/]+(?:\/evidence)?$/, actionCode: 'rental.handoff.delegation.request' },
   { pattern: /^\/v1\/commission(?:\/.*)?$/, actionCode: 'commission.manage' },
   { methods: ['GET'], pattern: /^\/v1\/finance\/cooperation(?:\/.*)?$/, actionCode: 'cooperation.finance.view' },
   { methods: ['POST'], pattern: /^\/v1\/finance\/cooperation\/bills\/[^/]+\/adjustments\/[^/]+\/review$/, actionCode: 'cooperation.finance.adjustment.review' },
@@ -48,7 +70,7 @@ const adminActionRules: AdminActionRule[] = [
   { methods: ['POST'], pattern: /^\/v1\/orders\/[^/]+\/special-offer\/(?:wrong-return|transfer-complete)$/, actionCode: 'orders.amount.adjust' },
   { methods: ['POST'], pattern: /^\/v1\/orders\/[^/]+\/decision$/, actionCode: 'orders.decision.review' },
   { methods: ['PATCH'], pattern: /^\/v1\/orders\/[^/]+\/vehicle-license-plate$/, actionCode: 'orders.decision.review' },
-  { methods: ['PUT'], pattern: /^\/v1\/orders\/[^/]+\/fulfillment-vehicle$/, actionCode: 'orders.decision.review' },
+  { methods: ['PUT'], pattern: /^\/v1\/orders\/[^/]+\/(?:fulfillment-vehicle|in-use-vehicle)$/, actionCode: 'orders.decision.review' },
   { methods: ['POST'], pattern: /^\/v1\/orders\/[^/]+\/fulfillment-vehicle\/quote$/, actionCode: 'orders.decision.review' },
   { methods: ['POST'], pattern: /^\/v1\/orders\/renewals\/[^/]+\/review$/, actionCode: 'orders.aftersale.renewals.review' },
   { methods: ['POST'], pattern: /^\/v1\/orders\/incidents$/, actionCode: 'orders.aftersale.incidents.handle' },
@@ -144,6 +166,8 @@ const adminActionRules: AdminActionRule[] = [
   { pattern: /^\/v1\/special-offers(?:\/.*)?$/, actionCode: 'special-offer.products.manage' },
   { pattern: /^\/v1\/marketing(?:\/.*)?$/, actionCode: 'marketing.share_invite.manage' },
   { pattern: /^\/v1\/notifications(?:\/.*)?$/, actionCode: 'notifications.manage' },
+  { methods: ['GET'], pattern: /^\/v1\/ratings$/, actionCode: 'content.ratings.review' },
+  { methods: ['PATCH'], pattern: /^\/v1\/ratings\/[^/]+\/review$/, actionCode: 'content.ratings.review' },
   { pattern: /^\/v1\/community\/posts(?:\/.*)?$/, actionCode: 'community.posts.review' },
 
   { pattern: /^\/v1\/community\/(?:topics|recommendations)(?:\/.*)?$/, actionCode: 'community.operations.manage' },
@@ -175,6 +199,9 @@ function normalizeAdminPath(rawUrl: string) {
 export function resolveAdminActionCode(method: string, rawUrl: string, body?: unknown) {
   const normalizedMethod = method.toUpperCase()
   const normalizedPath = normalizeAdminPath(rawUrl)
+  if (normalizedMethod === 'POST' && /^\/v1\/handoff-services\/discount-requests\/[^/]+\/decision$/.test(normalizedPath)) {
+    return (body as {action?:string} | undefined)?.action === 'withdraw' ? 'handoff.discount.apply' : 'handoff.discount.review'
+  }
   if (normalizedMethod === 'POST' && /^\/v1\/mall\/consignment-mandates\/[^/]+\/status$/.test(normalizedPath) && (body as { status?: string } | undefined)?.status === 'authorized') return 'mall.consignments.review'
   if (/^\/v1\/electronic-contracts(?:\/.*)?$/.test(normalizedPath)) return 'system.settings.manage'
   if (normalizedMethod === 'POST' && /^\/v1\/orders\/incidents\/expenses\/[^/]+\/assets\/upload$/.test(normalizedPath) && new URLSearchParams(rawUrl.split('?')[1]).get('purpose') === 'evidence') return 'orders.aftersale.tax_invoices.validate'
@@ -189,7 +216,19 @@ export function registerAdminActionPermissionHook(app: FastifyInstance) {
   app.addHook('preHandler', async (request) => {
     await app.authenticate(request)
 
-    const actionCode = resolveAdminActionCode(request.method, request.url, request.body)
+    let actionCode = resolveAdminActionCode(request.method, request.url, request.body)
+    const acceptance = /^\/v1\/fulfillment\/tasks\/[^/]+\/acceptance(?:\/|$)/.test(normalizeAdminPath(request.url))
+    if (acceptance && actionCode === 'fulfillment.dispatch') {
+      const path = normalizeAdminPath(request.url)
+      if (/\/acceptance\/delegations\/[^/]+\/sign$/.test(path)) {
+        actionCode = 'rental.handoff.delegation.request'
+      } else {
+        const { id } = request.params as { id: string }
+        const task = await app.prisma.fulfillmentTask.findUnique({ where: { id }, select: { taskType: true, orderId: true, cooperationServiceId: true, intake: { select: { id: true } } } })
+        if (task?.intake) actionCode = 'vehicles.manage'
+        else if (task?.orderId && !task.cooperationServiceId && ['pickup', 'return'].includes(task.taskType)) actionCode = 'rental.handoff.operate'
+      }
+    }
     if (!actionCode) {
       throw createHttpError(403, 'admin action permission required')
     }

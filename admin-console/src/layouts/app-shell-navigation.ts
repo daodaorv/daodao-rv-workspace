@@ -1,4 +1,4 @@
-import { cooperationManagementEnabled, cooperationServiceEnabled, rentalCommissionEnabled } from '@/config/business-features'
+import { handoffServicesEnabled, cooperationManagementEnabled, cooperationServiceEnabled, rentalCommissionEnabled } from '@/config/business-features'
 
 export interface AppShellMenuItem {
   to: string
@@ -22,6 +22,7 @@ export const menuGroups: AppShellMenuGroup[] = [
   ] },
   { key: 'value-fees', label: '费用与增值', helper: '所有客户增值费用统一配置', items: [
     { to: '/value-fees', label: '增值费用中心', helper: '保险、附加服务、门店服务与异地还车费用', actionCode: 'value-fees.view' },
+    ...(handoffServicesEnabled || cooperationManagementEnabled ? [{ to: '/value-fees/handoff-services', label: '取还车服务', helper: handoffServicesEnabled ? '服务项目、服务单与逐项结算' : '取还与停车计费规则', anyActionCodes: handoffServicesEnabled ? ['handoff.finance.view','handoff.orders.view','handoff.orders.create','handoff.discounts.manage','handoff.catalog.manage'] : undefined, actionCode: handoffServicesEnabled ? 'handoff.catalog.manage' : 'cooperation.partners.manage' }] : []),
   ] },
   { key: 'leasing', label: '租赁运营', helper: '普通租赁、特惠产品与订单履约', items: [
     { to: '/orders', label: '租赁订单', helper: '支付确认、取还车节点与订单流转', actionCode: 'orders.view' },
@@ -60,7 +61,6 @@ export const menuGroups: AppShellMenuGroup[] = [
   ] }] : []),
   ...(cooperationManagementEnabled ? [{ key: 'cooperation-services', label: '合作服务', helper: '合作方建档和履约', items: [
     { to: '/cooperation-services/partners', label: '合作方档案', helper: '组织、用途和结算账户', actionCode: 'cooperation.partners.manage' },
-    { to: '/cooperation-services/rules', label: '取还与停车规则', helper: '冻结服务计费版本', actionCode: 'cooperation.partners.manage' },
     ...(cooperationServiceEnabled ? [{ to: '/cooperation-services/orders', label: '服务单', helper: '取还、停车及合作商申请进度', actionCode: 'cooperation.partners.manage' }] : []),
   ] }] : []),
   { key: 'stores', label: '门店网络', helper: '城市、门店与服务网络', items: [

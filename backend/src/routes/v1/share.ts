@@ -1,3 +1,4 @@
+import { hasOrderDistributionBasis } from '../../services/rental-distribution-basis.js'
 import { findActiveCooperationPartner, requireActiveCooperationPartner } from '../../services/cooperation-partner-identity-service.js'
 import { readExcludedCommissionFees } from '../../services/commission-fee-snapshot.js'
 import { createHash } from 'node:crypto'
@@ -340,6 +341,8 @@ export async function registerShareRoutes(app: FastifyInstance) {
           orderId: item.orderId,
           orderNo: item.orderNo,
           partyRole: item.partyRole,
+          ...(query.rentalPromotion && hasOrderDistributionBasis(item.planSnapshot)
+            ? { distributableBasisCents: item.basisCents, shareBasisPoints: item.basisPoints } : {}),
           amountCents: item.amountCents,
           adjustmentCents: item.adjustmentCents,
           payableCents: Math.max(0, item.amountCents - item.adjustmentCents),

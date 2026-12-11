@@ -46,6 +46,7 @@ export function buildIsolatedHttpEnvironment(sourceEnv = process.env, runId = ra
       MINIPROGRAM_TEST_BASE_URL: apiBaseUrl,
       MOBILE_ADMIN_REQUIRE_REAL_API: '1',
       MOBILE_ADMIN_TEST_BASE_URL: apiBaseUrl,
+      HANDOFF_SERVICES_ENABLED: sourceEnv.HANDOFF_SERVICES_ENABLED === 'true' ? 'true' : 'false',
       COOPERATION_MANAGEMENT_ENABLED: 'true',
       COMMISSION_MANAGEMENT_ENABLED: 'true',
       UNIFIED_ACCEPTANCE_ENABLED: 'true',
@@ -67,6 +68,7 @@ export function buildAdminE2EEnvironment(isolated) {
     ADMIN_CONSOLE_E2E_EXTERNAL_BACKEND: '1',
     ADMIN_CONSOLE_E2E_API_BASE_URL: isolated.apiBaseUrl,
     ADMIN_CONSOLE_E2E_BACKEND_PORT: String(isolated.env.PORT),
+    VITE_HANDOFF_SERVICES_ENABLED: isolated.env.HANDOFF_SERVICES_ENABLED,
     VITE_COOPERATION_MANAGEMENT_ENABLED: 'true',
     VITE_COMMISSION_MANAGEMENT_ENABLED: 'true',
     VITE_API_BASE_URL: isolated.apiBaseUrl

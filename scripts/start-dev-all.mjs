@@ -53,13 +53,13 @@ try {
   process.once('SIGTERM', () => { process.exitCode = 143; stop() })
   if (!backendReady) {
     start('后端', ['node_modules/tsx/dist/cli.mjs', 'watch', 'src/index.ts'], {
-      cwd: path.join(rootPath, 'backend'), env: { ...process.env, PORT: config.port }
+      cwd: path.join(rootPath, 'backend'), env: { ...process.env, HANDOFF_SERVICES_ENABLED: 'true', PORT: config.port }
     })
     await waitReady(config.readyUrl, config.readyTimeoutMs)
   }
   if (!adminReady) {
     start('PC 管理端', ['node_modules/vite/bin/vite.js', '--host', '0.0.0.0', '--port', '5183', '--strictPort'], {
-      cwd: path.join(rootPath, 'admin-console'), env: { ...process.env, VITE_API_BASE_URL: config.apiBaseUrl }
+      cwd: path.join(rootPath, 'admin-console'), env: { ...process.env, VITE_HANDOFF_SERVICES_ENABLED: 'true', VITE_API_BASE_URL: config.apiBaseUrl }
     })
     await waitReady(config.adminUrl, config.readyTimeoutMs)
   }

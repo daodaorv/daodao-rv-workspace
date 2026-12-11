@@ -4,7 +4,7 @@ import type { PaginationPayload } from '@/api/types/shared'
 type UnsafeRecord = Record<string, unknown>
 
 const rewardStatuses = ['pending', 'approved', 'granted', 'revoked', 'frozen'] as const
-const inviteRewardRuleTriggerEvents = ['register', 'first_order_completed'] as const
+const inviteRewardRuleTriggerEvents = ['register', 'first_order_completed', 'hosting_rental_shared_order'] as const
 const inviteRewardRuleRewardTypes = ['cash', 'coupon'] as const
 
 function isRecord(value: unknown): value is UnsafeRecord {
@@ -307,6 +307,7 @@ export function normalizeAdminInviteRewardRulePayload(value: unknown): AdminInvi
     id: normalizeString(source.id),
     name: normalizeString(source.name),
     triggerEvent: normalizeInviteRewardRuleTriggerEvent(source.triggerEvent),
+    ...(source.rewardMode === 'order_rate' ? { rewardMode: 'order_rate' as const, orderRateBps: source.orderRateBps == null ? null : Number(source.orderRateBps) } : {}),
     rewardType: normalizeInviteRewardRuleRewardType(source.rewardType),
     rewardAmount: normalizeNumber(source.rewardAmount),
     couponId: normalizeString(source.couponId),
@@ -515,7 +516,7 @@ export function buildAdminInviteRewardRuleCreatePlan(options: {
   }
   const rewardMode = options.rewardMode === 'order_rate' ? 'order_rate' : 'fixed'
   const orderRateBps = options.orderRateBps == null || options.orderRateBps === '' ? null : Number(options.orderRateBps)
-  if (rewardMode === 'order_rate' && (triggerEvent !== 'first_order_completed' || orderRateBps == null || !Number.isInteger(orderRateBps) || orderRateBps < 0 || orderRateBps > 10000)) return { status: 'invalid', message: '订单比例奖励需配置首单事件和有效比例' } as const
+  if (rewardMode === 'order_rate' && (triggerEvent === 'register' || orderRateBps == null || !Number.isInteger(orderRateBps) || orderRateBps < 0 || orderRateBps > 10000)) return { status: 'invalid', message: '请选用订单事件并填写有效奖励比例' } as const
 
   const couponId = normalizeString(options.couponId)
   if (rewardType === 'coupon' && !couponId) {
@@ -638,7 +639,9 @@ export function buildAdminInviteRewardRuleUpdatePlan(options: {
   if (options.audienceType !== undefined && audienceType) payload.audienceType = audienceType
   if (options.channelParams !== undefined) payload.channelParams = channelParams
   if (typeof options.active === 'boolean') payload.active = options.active
-  if (options.limitPerInviter !== undefined && options.limitPerInviter !== '') {
+  if (options.limitPerInviter === null) {
+    payload.limitPerInviter = null
+  } else if (options.limitPerInviter !== undefined && options.limitPerInviter !== '') {
     const limitPerInviter = Number(options.limitPerInviter)
     if (!Number.isInteger(limitPerInviter) || limitPerInviter < 1) {
       return { status: 'invalid', message: 'limit per inviter must be positive' } as const

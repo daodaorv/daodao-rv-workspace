@@ -1,4 +1,4 @@
-import type { AdminStoreAuditLog, AdminStoreListPayload, AdminStoreRecord, AdminStoreDefaultAssignee, AdminStoreNotificationReceiver, AdminStoreServiceArea, AdminStoreServiceCapability, AdminStoreSummary, CityItem, CreateAdminStoreParams, UpdateAdminCityParams, StoreItem, UpdateAdminStoreConfigurationParams, UpdateAdminStoreProfileParams, UpdateAdminStoreStatusParams } from '@/api/types/stores'
+import type { AdminStoreAuditLog, AdminStoreListPayload, AdminStoreRecord, AdminStoreServiceArea, AdminStoreServiceCapability, AdminStoreSummary, CityItem, CreateAdminStoreParams, UpdateAdminCityParams, StoreItem, UpdateAdminStoreConfigurationParams, UpdateAdminStoreProfileParams, UpdateAdminStoreStatusParams } from '@/api/types/stores'
 import type { PaginationPayload } from '@/api/types/shared'
 
 type UnsafeRecord = Record<string, unknown>
@@ -85,23 +85,6 @@ export type AdminStoreServiceCapabilityForm = AdminStoreServiceCapability
 export type AdminStoreConfigurationForm = {
   mallViewingCapacity: number
   serviceCapabilities: AdminStoreServiceCapabilityForm[]
-  notificationReceivers: AdminStoreNotificationReceiverForm[]
-  defaultAssignees: AdminStoreDefaultAssigneeForm[]
-}
-
-export type AdminStoreNotificationReceiverForm = {
-  accountId: string
-  name: string
-  phone: string
-  role: string
-  channels: string[]
-}
-
-export type AdminStoreDefaultAssigneeForm = {
-  taskType: string
-  assigneeId: string
-  assigneeName: string
-  assigneePhone: string
 }
 
 export type AdminStoreConfigurationSummaryDisplay = {
@@ -307,53 +290,12 @@ function normalizeAuditLogs(value: unknown): AdminStoreAuditLog[] {
   })
 }
 
-function normalizeNotificationReceivers(value: unknown): AdminStoreNotificationReceiver[] {
-  return normalizeObjectArray(value, (item) => {
-    const accountId = normalizeString(item.accountId)
-    const name = normalizeString(item.name)
-    const phone = normalizeString(item.phone)
-    const role = normalizeString(item.role)
-    if ((!accountId && !name) || !phone || !role) {
-      return null
-    }
-
-    return {
-      accountId,
-      name,
-      phone,
-      role,
-      channels: normalizeStringArray(item.channels)
-    }
-  })
-}
-
-function normalizeDefaultAssignees(value: unknown): AdminStoreDefaultAssignee[] {
-  return normalizeObjectArray(value, (item) => {
-    const taskType = normalizeString(item.taskType)
-    const assigneeId = normalizeString(item.assigneeId)
-    const assigneeName = normalizeString(item.assigneeName)
-    const assigneePhone = normalizeString(item.assigneePhone)
-    if (!taskType || !assigneeId || !assigneeName || !assigneePhone) {
-      return null
-    }
-
-    return {
-      taskType,
-      assigneeId,
-      assigneeName,
-      assigneePhone
-    }
-  })
-}
-
 export function normalizeAdminStoreConfiguration(value: unknown) {
   const source = isPlainRecord(value) ? value : {}
 
   return {
     mallViewingCapacity: typeof source.mallViewingCapacity === 'number' && Number.isInteger(source.mallViewingCapacity) && source.mallViewingCapacity >= 1 && source.mallViewingCapacity <= 50 ? source.mallViewingCapacity : 1,
     serviceCapabilities: normalizeServiceCapabilities(source.serviceCapabilities),
-    notificationReceivers: normalizeNotificationReceivers(source.notificationReceivers),
-    defaultAssignees: normalizeDefaultAssignees(source.defaultAssignees)
   }
 }
 
@@ -385,47 +327,6 @@ function mergeServiceCapabilitySelections(value: unknown): AdminStoreServiceCapa
   }
 
   return catalog
-}
-
-export function normalizeNotificationReceiverRows(value: unknown): AdminStoreNotificationReceiver[] {
-  return Array.isArray(value)
-    ? value
-        .filter(isPlainRecord)
-        .map((item) => {
-          const accountId = normalizeString(item.accountId)
-          const name = normalizeString(item.name)
-          const phone = normalizeString(item.phone)
-          const role = normalizeString(item.role)
-          return {
-            accountId,
-            name,
-            phone,
-            role,
-            channels: normalizeStringArray(item.channels)
-          }
-        })
-        .filter((item) => (item.accountId || item.name) && item.phone && item.role)
-    : []
-}
-
-export function normalizeDefaultAssigneeRows(value: unknown): AdminStoreDefaultAssignee[] {
-  return Array.isArray(value)
-    ? value
-        .filter(isPlainRecord)
-        .map((item) => {
-          const taskType = normalizeString(item.taskType)
-          const assigneeId = normalizeString(item.assigneeId)
-          const assigneeName = normalizeString(item.assigneeName)
-          const assigneePhone = normalizeString(item.assigneePhone)
-          return {
-            taskType,
-            assigneeId,
-            assigneeName,
-            assigneePhone
-          }
-        })
-        .filter((item) => item.taskType && item.assigneeId && item.assigneeName && item.assigneePhone)
-    : []
 }
 
 export function normalizeSelectedCityId(value: unknown) {
@@ -722,8 +623,6 @@ export function createAdminStoreConfigurationForm(store: AdminStoreRecord | null
     return {
       mallViewingCapacity: 1,
       serviceCapabilities: createCapabilitySelectionCatalog(),
-      notificationReceivers: [],
-      defaultAssignees: []
     }
   }
 
@@ -732,19 +631,6 @@ export function createAdminStoreConfigurationForm(store: AdminStoreRecord | null
   return {
     mallViewingCapacity: normalizedStore.mallViewingCapacity ?? 1,
     serviceCapabilities: mergeServiceCapabilitySelections(normalizedStore.serviceCapabilities),
-    notificationReceivers: normalizedStore.notificationReceivers.map((item) => ({
-      accountId: normalizeString(item.accountId),
-      name: item.name,
-      phone: item.phone,
-      role: item.role,
-      channels: [...item.channels]
-    })),
-    defaultAssignees: normalizedStore.defaultAssignees.map((item) => ({
-      taskType: item.taskType,
-      assigneeId: item.assigneeId,
-      assigneeName: item.assigneeName,
-      assigneePhone: item.assigneePhone
-    }))
   }
 }
 
@@ -879,8 +765,6 @@ export function buildAdminStoreCreatePlan(options: {
   if (options.configuration) {
     payload.mallViewingCapacity = options.configuration.mallViewingCapacity
     payload.serviceCapabilities = normalizeServiceCapabilities(options.configuration.serviceCapabilities)
-    payload.notificationReceivers = normalizeNotificationReceiverRows(options.configuration.notificationReceivers)
-    payload.defaultAssignees = normalizeDefaultAssigneeRows(options.configuration.defaultAssignees)
   }
   if (id) {
     payload.id = id
@@ -957,8 +841,6 @@ export function buildAdminStoreConfigurationUpdatePlan(options: {
     storeId,
     ...(form.mallViewingCapacity !== undefined ? { mallViewingCapacity: Number(form.mallViewingCapacity) } : {}),
     serviceCapabilities: normalizeServiceCapabilities(form.serviceCapabilities),
-    notificationReceivers: normalizeNotificationReceiverRows(form.notificationReceivers),
-    defaultAssignees: normalizeDefaultAssigneeRows(form.defaultAssignees)
   }
 
   return {

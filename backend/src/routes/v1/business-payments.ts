@@ -1,3 +1,4 @@
+import { ensurePlatformStaffPermission } from '../admin-helpers.js'
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { success } from '../../lib/response.js'
@@ -31,7 +32,7 @@ export async function registerBusinessPaymentRoutes(app: FastifyInstance) {
   })
 
   app.patch('/v1/business-payments/refunds/:refundNo/review', { preHandler: [app.authenticate] }, async (request, reply) => {
-    if (request.user.userType !== 'pc_admin') return reply.status(403).send({ code: 403, message: '仅平台管理员可以审核退款', data: null })
+    await ensurePlatformStaffPermission(app, request, 'finance.refunds.review')
     try {
       const body = z.object({ approved: z.boolean() }).parse(request.body)
       const { refundNo } = z.object({ refundNo: z.string().trim().min(1) }).parse(request.params)

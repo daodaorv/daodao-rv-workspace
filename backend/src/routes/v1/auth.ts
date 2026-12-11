@@ -192,6 +192,31 @@ async function updateBoundPhone(app: FastifyInstance, accountId: string, phone: 
 }
 
 export async function registerAuthRoutes(app: FastifyInstance, options: { refreshTokenTtlDays: number }) {
+  app.get('/v1/auth/workspace', { preHandler: [app.authenticate] }, async (request, reply) => {
+    const { sub, sessionId, userType } = request.user
+    if (userType !== 'staff' || !sessionId) return reply.code(403).send({ message: '仅员工可访问工作台' })
+    const session = await prisma.session.findFirst({
+      where: { id: sessionId, accountId: sub, revokedAt: null, expiresAt: { gt: new Date() }, account: { status: 'active', userType: 'staff' } },
+      select: { currentStoreId: true, account: { select: { staffScope: true, staffStores: { select: { store: { select: { id: true, name: true } } }, orderBy: { storeId: 'asc' } } } } }
+    })
+    if (!session) return reply.code(401).send({ message: '员工会话已失效' })
+    const stores = session.account.staffStores.map(binding => binding.store)
+    const currentStoreId = stores.some(store => store.id === session.currentStoreId) ? session.currentStoreId : null
+    return success({ scope: currentStoreId ? 'store' : session.account.staffScope, headquartersAvailable: session.account.staffScope === 'headquarters', stores, currentStoreId })
+  })
+
+  app.put('/v1/auth/workspace', { preHandler: [app.authenticate] }, async (request, reply) => {
+    const { sub, sessionId, userType } = request.user
+    if (userType !== 'staff' || !sessionId) return reply.code(403).send({ message: '仅员工可切换工作门店' })
+    const { storeId } = z.object({ storeId: z.string().trim().min(1).nullable() }).strict().parse(request.body)
+    const changed = await prisma.session.updateMany({
+      where: { id: sessionId, accountId: sub, revokedAt: null, expiresAt: { gt: new Date() },
+        account: { userType: 'staff', status: 'active', ...(storeId === null ? { staffScope: 'headquarters' } : { OR: [{ staffScope: 'store' }, { usesScopedRoleGrants: true }], staffStores: { some: { storeId } } }) } },
+      data: { currentStoreId: storeId }
+    })
+    if (!changed.count) return reply.code(403).send({ message: '当前会话无法切换到该门店' })
+    return success({ currentStoreId: storeId })
+  })
   app.post('/v1/auth/send-code', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (request) => {
     const body = sendCodeSchema.parse(request.body)
     const type = body.type === 'reset_password' ? 'reset-password' : body.type

@@ -163,9 +163,9 @@ beforeAll(async () => {
   adminAccountId = admin.id
 
   const roles = [{ id: 1, code: 'pc_admin', name: '平台管理员', type: 'admin' }]
-  const staff = await prisma.account.create({ data: { phone: '13900009497', passwordHash: 'unused', nickname: '页面装修验收', userType: 'mobile_admin', roles } })
+  const staff = await prisma.account.create({ data: { phone: '13900009497', passwordHash: admin.passwordHash, nickname: '页面装修验收', userType: 'staff', staffScope: 'headquarters', roles } })
   staffId = staff.id
-  staffToken = app.jwt.sign({ sub: staff.id, phone: staff.phone, userType: 'mobile_admin', roles })
+  staffToken = await login(staff.phone)
   await ensurePcAdminContentDecorationPermission()
 
   adminToken = await login('13900000000')
@@ -188,7 +188,10 @@ afterAll(async () => {
       data: { permissions: originalPcAdminPermissions as any }
     })
   }
-  if (staffId) await prisma.account.delete({ where: { id: staffId } })
+  if (staffId) {
+    await prisma.session.deleteMany({ where: { accountId: staffId } })
+    await prisma.account.delete({ where: { id: staffId } })
+  }
   await app.close()
 })
 

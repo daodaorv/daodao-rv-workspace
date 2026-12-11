@@ -3,3 +3,5 @@ export const cooperationManagementEnabled = import.meta.env.VITE_COOPERATION_MAN
 
 export const rentalCommissionEnabled = cooperationManagementEnabled && import.meta.env.VITE_COMMISSION_MANAGEMENT_ENABLED === 'true'
 export const cooperationServiceEnabled = cooperationManagementEnabled && import.meta.env.VITE_UNIFIED_ACCEPTANCE_ENABLED === 'true'
+
+export const handoffServicesEnabled = import.meta.env.VITE_HANDOFF_SERVICES_ENABLED === 'true'

@@ -341,7 +341,7 @@ describe('hosting owner-car page flow guards', () => {
       buildHostingOwnerCarVerificationCompletionPlan({
         acting: false,
         application: createApplication({
-          status: 'verify_pending',
+          status: 'verified', fulfillmentTaskStatus: 'completed',
           fulfillmentTaskId: ' task-hosting-1 ',
           photoAssetIds: ['asset-car-1']
         }),
@@ -443,7 +443,7 @@ describe('hosting owner-car page flow guards', () => {
     ).toEqual({
       status: 'invalid',
       reason: 'invalid_status',
-      message: '只有待现场核验的申请可以在 PC 端完成核验'
+      message: '仅可为已完成入场验收且尚未入库签约的申请录入合同'
     })
   })
 
@@ -456,7 +456,7 @@ describe('hosting owner-car page flow guards', () => {
   ] as const)('rejects invalid selected hosting vehicle: %s', (selectedVehicle, reason) => {
     const result = buildHostingOwnerCarVerificationCompletionPlan({
       acting: false,
-      application: createApplication({ status: 'verify_pending', fulfillmentTaskId: 'task-1' }),
+      application: createApplication({ status: 'verified', fulfillmentTaskStatus: 'completed', fulfillmentTaskId: 'task-1' }),
       draft: { ...buildDefaultHostingOwnerCarVerificationDraft(), vehicleId: 'vehicle-1', licensePlate: '浙A12345' },
       selectedVehicle
     })

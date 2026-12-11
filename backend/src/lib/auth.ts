@@ -22,6 +22,7 @@ export async function signAccessToken(
   app: FastifyInstance,
   payload: {
     sub: string
+    sessionId?: string
     phone: string
     userType: string
     roles: Array<{ id: number; code: string; name: string; type: string }>

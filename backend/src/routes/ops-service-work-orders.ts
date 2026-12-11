@@ -1,8 +1,8 @@
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyRequest } from "fastify";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { success } from "../lib/response.js";
-import { createHttpError } from "./admin-helpers.js";
+import { createHttpError, getAdminAuthorizationContext } from "./admin-helpers.js";
 import { persistMultipartUpload } from "../lib/upload-asset.js";
 import { matchesMediaObjectKey } from "../lib/media-key.js";
 import { resolveOssConfig } from "../services/oss-config-service.js";
@@ -90,7 +90,35 @@ function publicWorkOrder(row: {
   };
 }
 
+async function authorizeProxy(app: FastifyInstance, request: FastifyRequest, id: string) {
+  const order = await app.prisma.serviceWorkOrder.findUnique({ where: { id }, include: { executorDirectory: true } })
+  const directory = order?.executorDirectory
+  if (!order || !directory || directory.status !== 'active') throw createHttpError(404, '未找到有效工单和执行主体')
+  const partner = directory.subjectType === 'partner' && directory.partnerId
+  if (directory.subjectType === 'technician' && directory.accountId) throw createHttpError(409, '该技师已绑定账号，请由技师提交')
+  if (!partner && (directory.subjectType !== 'technician' || order.serviceType !== 'repair')) throw createHttpError(403, '该工单应由执行人自行提交')
+  const { dataScope } = await getAdminAuthorizationContext(app, request, partner ? 'fulfillment.partner.record' : 'fulfillment.repair.record')
+  if (dataScope.type !== 'store' || !dataScope.storeId || dataScope.storeId !== order.storeId) throw createHttpError(403, '仅执行门店可办理代录')
+  if (partner && await app.prisma.cooperationPartnerAccountBinding.count({ where: { partnerId: partner, status: 'active', account: { status: 'active' } } })) throw createHttpError(409, '该合作方已有账号，请由合作方提交')
+  if (!['published', 'returned_for_rework'].includes(order.status)) throw createHttpError(409, '当前工单不能代录完工')
+  return { order, directory }
+}
+
 export async function registerOpsServiceWorkOrderRoutes(app: FastifyInstance) {
+  app.get('/v1/service-work-orders/recordable', { preHandler: [app.authenticate] }, async request => {
+    const { dataScope, permissions } = await getAdminAuthorizationContext(app, request)
+    const choices: Prisma.ServiceWorkOrderWhereInput[] = []
+    if (permissions.includes('fulfillment.repair.record')) choices.push({ serviceType: 'repair', executorDirectory: { status: 'active', subjectType: 'technician', accountId: null } })
+    if (permissions.includes('fulfillment.partner.record')) choices.push({ executorDirectory: { status: 'active', subjectType: 'partner', partner: { accountBindings: { none: { status: 'active', account: { status: 'active' } } } } } })
+    if (!dataScope.storeId || !choices.length) throw createHttpError(403, '当前账号没有本店工单代录权限')
+    const { page, pageSize } = z.object({ page: z.coerce.number().int().positive().default(1), pageSize: z.coerce.number().int().min(1).max(50).default(20) }).parse(request.query)
+    const where: Prisma.ServiceWorkOrderWhereInput = { storeId: dataScope.storeId, assigneeId: null, status: { in: ['published', 'returned_for_rework'] }, OR: choices }
+    const [total, items] = await app.prisma.$transaction([
+      app.prisma.serviceWorkOrder.count({ where }),
+      app.prisma.serviceWorkOrder.findMany({ where, select: { id: true, workOrderNo: true, serviceType: true, serviceCode: true, status: true, sourceNo: true, executorDirectory: { select: { name: true, subjectType: true } } }, orderBy: { id: 'asc' }, skip: (page - 1) * pageSize, take: pageSize })
+    ])
+    return success({ items, page, total })
+  })
   app.get(
     "/v1/service-work-orders/mine",
     { preHandler: [app.authenticate] },
@@ -249,11 +277,12 @@ export async function registerOpsServiceWorkOrderRoutes(app: FastifyInstance) {
         },
       });
       if (!workOrder) throw createHttpError(404, "服务工单不存在");
-      if (workOrder.assigneeId !== request.user.sub)
-        throw createHttpError(403, "只能上传本人已接单工单的证据");
-      await requireExecutorDirectory(app, request.user.sub, workOrder);
-      if (workOrder.status !== "accepted")
-        throw createHttpError(409, "只有已接单工单可以上传证据");
+      if (workOrder.assigneeId !== request.user.sub) {
+        await authorizeProxy(app, request, id)
+      } else {
+        await requireExecutorDirectory(app, request.user.sub, workOrder);
+        if (workOrder.status !== "accepted") throw createHttpError(409, "只有已接单工单可以上传证据");
+      }
       return success(
         await persistMultipartUpload(app, request, "service-work-order-evidence", {
           mediaOnly: true,
@@ -295,7 +324,8 @@ export async function registerOpsServiceWorkOrderRoutes(app: FastifyInstance) {
     async (request) => {
       const { id } = z.object({ id: z.string().min(1) }).parse(request.params);
       const body = z
-        .object({ assetIds: z.array(z.string().trim().min(1)).min(1).max(30) })
+        .object({ assetIds: z.array(z.string().trim().min(1)).min(1).max(30),
+          proxy: z.object({ actualWorker: z.string().trim().min(1).max(120), result: z.string().trim().min(1).max(2000), serviceDocumentNo: z.string().trim().min(1).max(120).optional() }).strict().optional() })
         .strict()
         .parse(request.body);
       const workOrder = await app.prisma.serviceWorkOrder.findUnique({
@@ -303,7 +333,9 @@ export async function registerOpsServiceWorkOrderRoutes(app: FastifyInstance) {
         select: { executorDirectoryId: true, serviceType: true, storeId: true },
       });
       if (!workOrder) throw createHttpError(404, "服务工单不存在");
-      await requireExecutorDirectory(app, request.user.sub, workOrder);
+      const proxy = body.proxy ? await authorizeProxy(app, request, id) : null
+      if (!proxy) await requireExecutorDirectory(app, request.user.sub, workOrder);
+      if (proxy?.directory.subjectType === 'partner' && !body.proxy?.serviceDocumentNo) throw createHttpError(400, '请填写合作服务单号并上传对应凭证')
       await app.prisma.$transaction(async tx => {
         const assetIds = [...new Set(body.assetIds)]
         const pathPrefix = tx.systemConfig ? (await resolveOssConfig(tx as any)).pathPrefix : ''
@@ -314,11 +346,21 @@ export async function registerOpsServiceWorkOrderRoutes(app: FastifyInstance) {
         })
         const assets = candidates.filter(asset => matchesMediaObjectKey(asset.objectKey, { domain: 'service-work-orders', entityId: id, purpose: 'evidence', visibility: 'private' }, pathPrefix))
         if (assets.length !== assetIds.length) throw createHttpError(400, '工单证据必须使用当前人员上传的私有 OSS 资产，不得提交 URL 或本地临时路径')
-        const row = await tx.serviceWorkOrder.updateMany({ where: { id, executorDirectoryId: workOrder.executorDirectoryId, assigneeId: request.user.sub, status: "accepted" }, data: { status: "pending_acceptance", evidence: assetIds, completedAt: new Date() } });
-        if (row.count !== 1) throw createHttpError(409, "只有已接单工单可以提交完成");
+        const executorCondition: Prisma.ServiceWorkOrderWhereInput = proxy ? {
+          status: proxy.order.status,
+          assigneeId: null,
+          executorDirectory: proxy.directory.subjectType === 'partner'
+            ? { status: 'active', subjectType: 'partner', partnerId: proxy.directory.partnerId, partner: { accountBindings: { none: { status: 'active', account: { status: 'active' } } } } }
+            : { status: 'active', subjectType: 'technician', accountId: null }
+        } : { assigneeId: request.user.sub, status: 'accepted' }
+        const row = await tx.serviceWorkOrder.updateMany({
+          where: { id, executorDirectoryId: workOrder.executorDirectoryId, storeId: workOrder.storeId, ...executorCondition },
+          data: { status: 'pending_acceptance', evidence: assetIds, completedAt: new Date() }
+        })
+        if (row.count !== 1) throw createHttpError(409, '工单状态或执行主体已变化，请刷新后重新办理')
         await tx.fileAssetReference.deleteMany({ where: { ownerType: 'service_work_order', ownerId: id, field: 'evidence' } })
         await tx.fileAssetReference.createMany({ data: assetIds.map((assetId, sort) => ({ assetId, ownerType: 'service_work_order', ownerId: id, field: 'evidence', purpose: 'evidence', sort, visibility: 'private' })), skipDuplicates: true })
-        await tx.adminAuditLog.create({ data: { module: 'fulfillment', action: 'service_work_order.complete', actorId: request.user.sub, targetType: 'service_work_order', targetId: id, before: { status: 'accepted' }, after: { status: 'pending_acceptance', evidenceCount: assetIds.length } } });
+        await tx.adminAuditLog.create({ data: { module: 'fulfillment', action: proxy ? 'service_work_order.proxy_complete' : 'service_work_order.complete', actorId: request.user.sub, targetType: 'service_work_order', targetId: id, before: { status: proxy?.order.status ?? 'accepted' }, after: { status: 'pending_acceptance', evidence: assetIds, ...(proxy && body.proxy ? { ...body.proxy, executorDirectoryId: proxy.directory.id, partnerId: proxy.directory.partnerId } : {}) } } });
       });
       return success(
         publicWorkOrder(

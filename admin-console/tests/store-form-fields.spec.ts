@@ -92,7 +92,9 @@ it('新增和编辑运营配置使用相同规范化规则', () => {
     expect(create.payload.mallViewingCapacity).toBe(2)
     expect(edit.payload.mallViewingCapacity).toBe(2)
     expect(create.payload.serviceCapabilities).toEqual(edit.payload.serviceCapabilities)
-    expect(create.payload.notificationReceivers).toEqual(edit.payload.notificationReceivers)
-    expect(create.payload.defaultAssignees).toEqual(edit.payload.defaultAssignees)
+    expect(create.payload).not.toHaveProperty('notificationReceivers')
+    expect(edit.payload).not.toHaveProperty('notificationReceivers')
+    expect(create.payload).not.toHaveProperty('defaultAssignees')
+    expect(edit.payload).not.toHaveProperty('defaultAssignees')
   }
 })

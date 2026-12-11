@@ -1,8 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { z } from 'zod'
 import { success } from '../lib/response.js'
-import { buildPagination, createHttpError, resolveDataScope } from './admin-helpers.js'
-import { normalizeRoleValues, resolveRolePermissions } from '../services/system-role-service.js'
+import { buildPagination, createHttpError, getAdminAuthorizationContext } from './admin-helpers.js'
 import { assertAdminValueFeeApplicable, assertManageableFeeScope, feeActions, assertValueFeeVersion, isAdminValueFeeApplicable, listValueFees, toValueFeePayload, valueFeeCreateSchema } from '../services/value-fee-service.js'
 import { createValueFee, deleteValueFee, disableValueFee, enableValueFee, listUnconfiguredRentalFees, updateValueFee, valueFeeUpdateSchema } from '../services/value-fee-admin-service.js'
 
@@ -17,14 +16,8 @@ const reason = z.string().trim().min(1).max(500)
 
 export async function registerOpsValueFeeRoutes(app: FastifyInstance) {
   async function authorize(request: FastifyRequest, action: string) {
-    const account = await app.prisma.account.findUnique({ where: { id: request.user.sub }, select: { userType: true, status: true, roles: true, adminStoreId: true } })
-    if (!account || account.status !== 'active' || !['pc_admin', 'mobile_admin'].includes(account.userType)) throw createHttpError(403, '需要有效管理端账号')
-    const roles = normalizeRoleValues(account.roles)
-    const permissions = await resolveRolePermissions(app.prisma, roles)
-    if (!permissions.includes(action)) throw createHttpError(403, '无费用中心操作权限')
-    const scopeType = account.userType === 'mobile_admin' && !roles.some(role => role.code === 'pc_admin')
-      ? 'store' : resolveDataScope({ roles, adminStoreId: account.adminStoreId }).type
-    return { permissions: permissions.filter(code => code.startsWith('value-fees.')), scope: { scopeType, storeId: scopeType === 'store' ? account.adminStoreId : null } }
+    const { permissions, dataScope } = await getAdminAuthorizationContext(app, request, action)
+    return { permissions: permissions.filter(code => code.startsWith('value-fees.')), scope: { scopeType: dataScope.type, storeId: dataScope.storeId } }
   }
   async function scopedFee(request: FastifyRequest, action: string) {
     const { scope, permissions } = await authorize(request, action)

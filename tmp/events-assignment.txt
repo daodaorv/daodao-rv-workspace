@@ -1,0 +1,1 @@
+请实际实施到期和改期换店的站内通知、漏派补偿；限对应门店具备办理权限的员工，幂等。负责 backend/src/services/handoff-schedule-worker.ts、handoff-platform-plan.ts 和新建通知服务与测试。运行隔离测试。

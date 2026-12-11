@@ -2,15 +2,11 @@ import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { Prisma } from '@prisma/client'
 import { z } from 'zod'
 import { success } from '../lib/response.js'
-import { createHttpError, ensureAdminActionPermission, getAdminDataScope } from './admin-helpers.js'
-import { vehicleStaffScope } from '../services/vehicle-staff-scope.js'
+import { createHttpError, getAdminAuthorizationContext } from './admin-helpers.js'
 import { createVehicleIntake, intakeInput, intakeScenes } from '../services/vehicle-intake.js'
 
 export async function intakeStoreScope(app: FastifyInstance, request: FastifyRequest) {
-  if (request.user.userType === 'mobile_admin') return (await vehicleStaffScope(app, request)).storeId
-  if (request.user.userType !== 'pc_admin') throw createHttpError(403, '请使用门店员工账号')
-  await ensureAdminActionPermission(app, request, 'vehicles.manage')
-  const scope = await getAdminDataScope(app, request)
+  const { dataScope: scope } = await getAdminAuthorizationContext(app, request, 'vehicles.manage')
   if (scope.type !== 'platform' && !scope.storeId) throw createHttpError(403, '员工未绑定门店')
   return scope.storeId
 }

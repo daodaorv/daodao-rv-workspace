@@ -12,8 +12,8 @@ const pagination = z.object({
 
 export function registerOpsEnterpriseOrders(app: FastifyInstance) {
   async function currentStore(request: FastifyRequest) {
-    if (request.user.userType !== 'mobile_admin') throw createHttpError(403, '仅限移动管理端员工查询')
-    const storeId = await rentalStaffStore(app.prisma, request.user.sub)
+    if (request.user.userType !== 'staff') throw createHttpError(403, '仅限移动管理端员工查询')
+    const storeId = await rentalStaffStore(app.prisma, request.user.sub, request.user.sessionId)
     if (!storeId) throw createHttpError(403, '当前账号未绑定可用门店或已停用')
     return storeId
   }

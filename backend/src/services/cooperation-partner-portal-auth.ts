@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { verifyPassword } from '../lib/auth.js'
 import { createBusinessHttpError } from '../lib/http-error.js'
 import { success } from '../lib/response.js'
-import { requireActiveCooperationPartner } from './cooperation-partner-identity-service.js'
+import { findActivePartnerBinding } from './cooperation-partner-identity-service.js'
 import { requireCooperationExecution } from './cooperation-service-booking.js'
 
 declare module 'fastify' {
@@ -17,9 +17,13 @@ declare module 'fastify' {
 
 export async function authenticateCooperationPartnerPortal(app: FastifyInstance, request: FastifyRequest) {
   requireCooperationExecution()
+  return authenticateBoundPartnerPortal(app, request)
+}
+
+export async function authenticateBoundPartnerPortal(app: FastifyInstance, request: FastifyRequest) {
   const session = await request.cooperationPortalJwtVerify()
-  const partner = await requireActiveCooperationPartner(app.prisma, session.sub)
-  if (partner.id !== session.partnerId) throw createBusinessHttpError(403, '合作方绑定已变更，请重新登录')
+  const partner = await findActivePartnerBinding(app.prisma, session.sub)
+  if (!partner || partner.id !== session.partnerId) throw createBusinessHttpError(403, '合作方绑定已变更，请重新登录')
   return { ...partner, accountId: session.sub }
 }
 
@@ -29,8 +33,12 @@ const credentials = z.object({
 }).strict()
 
 export async function registerCooperationPartnerPortalLogin(app: FastifyInstance) {
-  app.post('/v1/cooperation/partner-portal/login', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (request, reply) => {
-    requireCooperationExecution()
+  registerBoundPartnerLogin(app, '/v1/cooperation/partner-portal/login', requireCooperationExecution)
+}
+
+export function registerBoundPartnerLogin(app: FastifyInstance, path: string, requireEnabled?: () => void) {
+  app.post(path, { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (request, reply) => {
+    requireEnabled?.()
     const parsed = credentials.safeParse(request.body)
     if (!parsed.success) throw createBusinessHttpError(400, '请填写账号和密码')
     const account = await app.prisma.account.findUnique({
@@ -40,7 +48,8 @@ export async function registerCooperationPartnerPortalLogin(app: FastifyInstance
     if (!account || !(await verifyPassword(parsed.data.password, account.passwordHash))) {
       throw createBusinessHttpError(401, '账号或密码错误')
     }
-    const partner = await requireActiveCooperationPartner(app.prisma, account.id)
+    const partner = await findActivePartnerBinding(app.prisma, account.id)
+    if (!partner) throw createBusinessHttpError(403, '当前账号未绑定有效合作方')
     const accessToken = await reply.cooperationPortalJwtSign({ sub: account.id, partnerId: partner.id })
     return success({ accessToken, partnerName: partner.name })
   })

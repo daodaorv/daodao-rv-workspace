@@ -99,11 +99,12 @@ describe('admin users contract', () => {
 
   it('reads customer details only while the mobile employee retains platform permission', async () => {
     const roles = [{ id: 1, code: 'pc_admin', name: '平台管理员', type: 'admin' }]
+    const { passwordHash } = await prisma.account.findUniqueOrThrow({ where: { phone: '13900000000' }, select: { passwordHash: true } })
     const staff = await prisma.account.create({ data: {
-      phone: '13900009492', passwordHash: 'unused', nickname: '用户中心验收', userType: 'mobile_admin', roles
+      phone: '13900009492', passwordHash, nickname: '用户中心验收', userType: 'staff', staffScope: 'headquarters', roles
     } })
     try {
-      const token = app.jwt.sign({ sub: staff.id, phone: staff.phone, userType: 'mobile_admin', roles })
+      const token = await login(staff.phone)
       const headers = { authorization: 'Bearer ' + token }
       const list = await app.inject({ method: 'GET', url: '/api/ops/v1/users?keyword=13800000000', headers })
       expect(list.statusCode).toBe(200)

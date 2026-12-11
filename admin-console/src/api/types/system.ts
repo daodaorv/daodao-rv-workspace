@@ -8,7 +8,20 @@ export interface SystemAccountSessionSummary {
   lastLoginAt?: string | null
 }
 
+export interface StaffAssignment {
+  staffScope: 'headquarters' | 'store'
+  storeIds: string[]
+}
+
+export interface ScopedStaffAssignments {
+  headquartersRoleCodes: string[]
+  stores: { storeId: string; roleCodes: string[] }[]
+}
+
 export interface SystemAccountRecord {
+  assignments?: ScopedStaffAssignments
+  staffScope?: StaffAssignment['staffScope']
+  stores?: { id: string; name: string }[]
   id: string
   phone: string
   nickname: string
@@ -88,7 +101,7 @@ export interface UpdateSystemAccountStatusResult {
   updatedAt?: string
 }
 
-export interface UpdateSystemAccountRolesParams {
+export interface UpdateSystemAccountRolesParams extends StaffAssignment {
   accountId: string
   roles: UserRole[]
   reason: string
@@ -103,12 +116,10 @@ export interface UpdateSystemAccountRolesResult {
   updatedAt?: string
 }
 
-export interface InviteSystemAccountParams {
+export interface InviteSystemAccountParams extends StaffAssignment {
   phone: string
   nickname: string
-  targetUserType: string
   roleCode: string
-  storeId?: string | null
   password: string
   reason: string
 }
@@ -324,6 +335,7 @@ export interface SystemTestDataClearResult {
 }
 
 export interface SystemRoleRecord extends UserRole {
+  assignmentScopes?: string[]
   description?: string
   permissions: string[]
   updatedAt?: string | null

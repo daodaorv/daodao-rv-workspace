@@ -197,7 +197,7 @@ export const shareApi = {
       .join('&')
     const url = queryString ? `/v1/commission/my-earnings?${queryString}` : '/v1/commission/my-earnings'
 
-    return get<{ items: Array<{ id: string; orderId: string; orderNo?: string | null; partyRole: string; amountCents: number; adjustmentCents: number; payableCents: number; status: string; settledAt?: string | null; postedAt?: string | null; createdAt: string }>; total: number; page: number; pageSize: number; summary: { amountCents: number; adjustmentCents: number; payableCents: number }; settlements: Array<{ id: string; allocationId?: string | null; amountCents: number; balanceAfterCents: number; createdAt: string }>; withdrawals: Array<{ id: string; withdrawalNo: string; amountCents: number; accountType: string; status: string; reviewRemark?: string | null; reviewedAt?: string | null; createdAt: string }> }>(url)
+    return get<{ items: Array<{ id: string; orderId: string; orderNo?: string | null; partyRole: string; distributableBasisCents?: number; shareBasisPoints?: number; amountCents: number; adjustmentCents: number; payableCents: number; status: string; settledAt?: string | null; postedAt?: string | null; createdAt: string }>; total: number; page: number; pageSize: number; summary: { amountCents: number; adjustmentCents: number; payableCents: number }; settlements: Array<{ id: string; allocationId?: string | null; amountCents: number; balanceAfterCents: number; createdAt: string }>; withdrawals: Array<{ id: string; withdrawalNo: string; amountCents: number; accountType: string; status: string; reviewRemark?: string | null; reviewedAt?: string | null; createdAt: string }> }>(url)
   },
   /**
    * 记录分享行为

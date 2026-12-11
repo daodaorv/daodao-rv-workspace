@@ -10,9 +10,9 @@ describe('media library private asset administration', () => {
       findUnique: vi.fn(async () => asset),
       update: vi.fn(async () => { throw new Error('private asset must not be updated') })
     }
-    app.decorate('authenticate', async (request: any) => { request.user = { sub: 'content-user', phone: '13800000000', userType: 'pc_admin', roles: [] } })
+    app.decorate('authenticate', async (request: any) => { request.user = { sub: 'content-user', phone: '13800000000', userType: 'staff', staffScope: 'headquarters', status: 'active', roles: [] } })
     app.decorate('prisma', {
-      account: { findUnique: async () => ({ userType: 'pc_admin', roles: [{ id: 1, code: 'content_admin', name: '内容管理员', type: 'admin' }], adminStoreId: null, adminOrganizationId: null }) },
+      account: { findUnique: async () => ({ userType: 'staff', staffScope: 'headquarters', status: 'active', roles: [{ id: 1, code: 'content_admin', name: '内容管理员', type: 'admin' }], adminStoreId: null, adminOrganizationId: null }) },
       adminRolePermission: { findMany: async () => [{ roleCode: 'content_admin', permissions: ['content.page_decoration.manage'] }] },
       adminAuditLog: { create: async () => undefined, findMany: async () => [] },
       fileAsset,
@@ -39,9 +39,9 @@ describe('media library private asset administration', () => {
 
   it('keeps content managers from inspecting the private cleanup queue', async () => {
     const app = Fastify()
-    app.decorate('authenticate', async (request: any) => { request.user = { sub: 'content-user', phone: '13800000000', userType: 'pc_admin', roles: [] } })
+    app.decorate('authenticate', async (request: any) => { request.user = { sub: 'content-user', phone: '13800000000', userType: 'staff', staffScope: 'headquarters', status: 'active', roles: [] } })
     app.decorate('prisma', {
-      account: { findUnique: async () => ({ userType: 'pc_admin', roles: [{ id: 1, code: 'content_admin', name: '内容管理员', type: 'admin' }], adminStoreId: null, adminOrganizationId: null }) },
+      account: { findUnique: async () => ({ userType: 'staff', staffScope: 'headquarters', status: 'active', roles: [{ id: 1, code: 'content_admin', name: '内容管理员', type: 'admin' }], adminStoreId: null, adminOrganizationId: null }) },
       adminRolePermission: { findMany: async () => [{ roleCode: 'content_admin', permissions: ['content.page_decoration.manage'] }] },
       adminAuditLog: { create: async () => undefined, findMany: async () => [] },
       systemConfig: { findUnique: async () => null }

@@ -23,7 +23,7 @@ export function canAccessRoute(route: Pick<RouteRecordRaw, 'meta'> | null | unde
 
 export function getFirstAccessibleRouteLocation(permissionSet: Set<string>): RouteLocationRaw {
   const protectedChildren = routes.flatMap((route) => route.children ?? [])
-  const accessible = protectedChildren.find((route) => canAccessRoute(route, permissionSet))
+  const accessible = protectedChildren.find((route) => route.name && !route.redirect && canAccessRoute(route, permissionSet))
 
   return accessible?.name ? { name: accessible.name } : { name: 'dashboard' }
 }

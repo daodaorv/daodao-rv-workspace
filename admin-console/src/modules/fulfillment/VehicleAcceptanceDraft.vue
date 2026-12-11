@@ -69,7 +69,7 @@
       <p v-if="payload.record?.status === 'awaiting_signatures' && payload.record.staffSigned">工作人员已签署，等待授权交接人确认。</p>
       <p v-if="payload.record?.status === 'completed'">双方已确认，本次交接验收已完成。</p>
       <el-alert v-if="payload.record?.status === 'disputed'" :title="'客户异议：'+(payload.disputeReason || '请联系客户核实')+'；订单节点未完成。'" type="warning" :closable="false" />
-      <el-button v-if="['awaiting_signatures','disputed'].includes(payload.record?.status || '')" :disabled="saving" @click="reopen">更正资料并重新签署</el-button>
+      <el-button v-if="auth.hasPermission('fulfillment.acceptance.reopen') && ['awaiting_signatures','disputed'].includes(payload.record?.status || '')" :disabled="saving" @click="reopen">更正资料并重新签署</el-button>
       <template v-if="payload.record && payload.record.status !== 'draft'">
         <el-button :loading="printing" @click="preparePrint('a4', $event)">A4完整验收单</el-button>
         <el-button :loading="printing" @click="preparePrint('thermal80', $event)">80mm热敏交接摘要</el-button>
@@ -87,12 +87,14 @@
 <script setup lang="ts">
 import { ref, onBeforeUnmount } from 'vue'
 import { ElMessageBox } from 'element-plus'
+import { useAuthStore } from '@/stores/auth'
 import { request, requestText } from '../../api/http'
 import AcceptanceSignaturePad from './AcceptanceSignaturePad.vue'
 
 import AcceptanceV2Fields from './AcceptanceV2Fields.vue'
 import type { AcceptanceContent as Content, AcceptancePayload as Payload } from './acceptance-types'
 const props = defineProps<{taskId:string; buttonLabel?:string; primary?:boolean}>()
+const auth = useAuthStore()
 const pendingPhotos=ref(false)
 const actionLabels:Record<string,string>={pickup:'取车交付',return:'还车接收',hosting_verify:'托管接收',cooperation_intake:'合作车辆入场接收',cooperation_exit:'合作车辆离场交付',cooperation_pickup:'合作车辆取车交付',cooperation_return:'合作车辆还车接收'}
 const visible = ref(false), loading = ref(false), saving = ref(false)

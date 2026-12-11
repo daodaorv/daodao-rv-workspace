@@ -7,8 +7,18 @@ import { createAdminAuditLog } from './admin-system.js'
 
 const rewardStatuses = ['pending', 'approved', 'granted', 'revoked', 'frozen'] as const
 const rewardStatusFilters = ['all', ...rewardStatuses] as const
-const inviteRewardTriggerEvents = ['register', 'first_order_completed'] as const
+const inviteRewardTriggerEvents = ['register', 'first_order_completed', 'hosting_rental_shared_order'] as const
 const inviteRewardTypes = ['cash', 'coupon'] as const
+const rentalShareRuleError = '租赁订单推广须设置现金比例，适用全部用户，无渠道限制或邀请次数上限'
+function invalidRentalShareRule(rule: {
+  triggerEvent: string; rewardType: string; rewardMode: string; orderRateBps?: number | null
+  audienceType: string; channelParams: unknown; limitPerInviter?: number | null
+}) {
+  return rule.triggerEvent === 'hosting_rental_shared_order' && (
+    rule.rewardType !== 'cash' || rule.rewardMode !== 'order_rate' || rule.orderRateBps == null ||
+    rule.audienceType !== 'all' || Object.keys(rule.channelParams ?? {}).length > 0 || rule.limitPerInviter != null
+  )
+}
 const paidOrderStatuses = ['paid', 'confirmed', 'ready', 'in_progress', 'in_use', 'completed']
 const completedOrderStatuses = ['completed']
 
@@ -55,7 +65,7 @@ const createInviteRewardRuleSchema = z
     triggerEvent: z.preprocess(normalizeOptionalQueryString, z.enum(inviteRewardTriggerEvents)),
     rewardType: z.preprocess(normalizeOptionalQueryString, z.enum(inviteRewardTypes)),
     rewardMode: z.enum(['fixed', 'order_rate']).default('fixed'),
-    orderRateBps: z.coerce.number().int().min(0).max(10000).optional(),
+    orderRateBps: z.coerce.number().int().min(0).max(10000).nullish(),
     rewardAmount: z.coerce.number().min(0),
     couponId: z.string().trim().optional(),
     startsAt: z.preprocess(normalizeOptionalQueryString, z.coerce.date().optional()),
@@ -70,7 +80,7 @@ const createInviteRewardRuleSchema = z
   .refine((data) => data.rewardType !== 'coupon' || Boolean(data.couponId), {
     path: ['couponId'],
     message: 'couponId is required for coupon rewards'
-  }).refine((data) => data.rewardMode !== 'order_rate' || (data.triggerEvent === 'first_order_completed' && data.orderRateBps != null), { path: ['orderRateBps'], message: '订单比例奖励必须配置订单比例' })
+  }).refine((data) => data.rewardMode !== 'order_rate' || (data.triggerEvent !== 'register' && data.orderRateBps != null), { path: ['orderRateBps'], message: '订单比例奖励必须配置订单比例' })
 
 const updateInviteRewardRuleSchema = z
   .object({
@@ -989,6 +999,7 @@ export async function registerAdminMarketingShareInviteRoutes(app: FastifyInstan
   app.post('/v1/marketing/invite-reward-rules', { preHandler: [app.authenticate] }, async (request, reply) => {
     await authorize(request)
     const body = createInviteRewardRuleSchema.parse(request.body)
+    if (invalidRentalShareRule(body)) return reply.status(400).send({ code: 400, message: rentalShareRuleError, data: null })
     const data = buildInviteRewardRuleCreateData(body)
 
     if (body.couponId) {
@@ -1031,6 +1042,7 @@ export async function registerAdminMarketingShareInviteRoutes(app: FastifyInstan
       return reply.status(404).send(createNotFoundPayload('invite reward rule not found'))
     }
 
+    if (invalidRentalShareRule({ ...existing, ...body })) return reply.status(400).send({ code: 400, message: rentalShareRuleError, data: null })
     const data = buildInviteRewardRuleUpdateData(body)
     const finalRewardType = body.rewardType ?? existing.rewardType
     const finalCouponId = body.couponId === undefined ? existing.couponId : body.couponId || null

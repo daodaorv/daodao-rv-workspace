@@ -1,3 +1,4 @@
+import { hashPassword } from '../src/lib/auth.js'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
@@ -8,8 +9,9 @@ const platform = { id: 2, code: 'pc_admin', name: '平台管理员', type: 'admi
 const staffId = `${prefix}-staff`
 const root = '/api/ops/v1/vehicles'
 let app: Awaited<ReturnType<typeof createApp>>
-function get(path = '', userType = 'mobile_admin') {
-  const token = app.jwt.sign({ sub: staffId, userType, phone: '', roles: [platform] })
+let staffToken: string
+function get(path = '', userType = 'staff') {
+  const token = userType === 'staff' ? staffToken : app.jwt.sign({ sub: staffId, userType, phone: '', roles: [platform] })
   return app.inject({ method: 'GET', url: root + path, headers: { authorization: `Bearer ${token}` } })
 }
 
@@ -17,7 +19,11 @@ describe('微信员工车辆档案', () => {
   beforeAll(async () => {
     app = await createApp()
     await prisma.adminRolePermission.create({ data: { roleCode: role.code, roleName: role.name, permissions: ['vehicles.manage'] } })
-    await prisma.account.create({ data: { id: staffId, phone: prefix, nickname: '车辆管理员', passwordHash: 'unused', userType: 'mobile_admin', roles: [role], adminStoreId: 'store_sh_001' } })
+    await prisma.account.create({ data: { id: staffId, phone: '13900889943', nickname: '车辆管理员', passwordHash: await hashPassword('Passw0rd!'), userType: 'staff', roles: [role], staffScope: 'store', staffStores: { create: { storeId: 'store_sh_001' } } } })
+    const login = await app.inject({ method: 'POST', url: '/api/v1/auth/login', payload: { phone: '13900889943', password: 'Passw0rd!' } })
+    expect(login.statusCode, login.body).toBe(200)
+    staffToken = login.json().data.token
+    expect((await app.inject({ method: 'PUT', url: '/api/v1/auth/workspace', headers: { authorization: 'Bearer ' + staffToken }, payload: { storeId: 'store_sh_001' } })).statusCode).toBe(200)
     for (const [suffix, storeId] of [['a', 'store_sh_001'], ['b', 'store_sh_001'], ['c', 'store_hz_001']]) {
       await prisma.vehicle.create({ data: { id: `${prefix}-${suffix}`, name: prefix, brand: '品牌', model: '车型', vehicleType: 'type_c', storeId,
         licensePlate: `${prefix}-${suffix}`, businessForms: ['rental'], status: 'available', seats: 4, beds: 2, transmission: '自动', fuelType: '柴油',
@@ -33,7 +39,7 @@ describe('微信员工车辆档案', () => {
   it('入库只开放本店，继承品牌型号资料并可从档案回读', async () => {
     const id = `${prefix}-intake`
     const profile = await prisma.brandModelProfile.create({ data: { brand: prefix, model: '入库车型', vehicleType: 'motorhome_c', rentalBasePriceCents: 30000, seats: 5, images: [], features: [] } })
-    const token = app.jwt.sign({ sub: staffId, userType: 'mobile_admin', phone: '', roles: [platform] })
+    const token = staffToken
     const create = (storeId: string) => app.inject({ method: 'POST', url: root, headers: { authorization: `Bearer ${token}` }, payload: {
       id, storeId, name: '本店入库车辆', brandModelProfileId: profile.id, brand: prefix, model: profile.model, vehicleType: profile.vehicleType,
       licensePlate: id, businessForms: ['rental'], reason: '门店验收入库'
@@ -52,7 +58,7 @@ describe('微信员工车辆档案', () => {
     }
   })
   it('本店车辆管理员可准备入库媒体，不能指定已有车辆或在撤权后继续上传', async () => {
-    const token = app.jwt.sign({ sub: staffId, userType: 'mobile_admin', phone: '', roles: [role] })
+    const token = staffToken
     const headers = { authorization: `Bearer ${token}` }
     const url = '/api/v1/media-upload-sessions'
     expect((await app.inject({ method: 'POST', url: `${root}/${prefix}-c/assets/upload?purpose=cover`, headers })).statusCode).toBe(404)
@@ -66,13 +72,13 @@ describe('微信员工车辆档案', () => {
       await prisma.account.update({ where: { id: staffId }, data: { roles: [] } })
       expect((await app.inject({ method: 'POST', url: `${url}/${id}/assets`, headers })).statusCode).toBe(403)
     } finally {
-      await prisma.account.update({ where: { id: staffId }, data: { roles: [role] } })
+      await prisma.account.update({ where: { id: staffId }, data: { staffScope: 'store', roles: [role] } })
       await prisma.mediaUploadSession.delete({ where: { id } })
     }
   })
   it('门店可查询品牌，平台可维护，收回权限后旧凭证立即失效', async () => {
     const url = '/api/ops/v1/brand-models'
-    const token = app.jwt.sign({ sub: staffId, userType: 'mobile_admin', phone: '', roles: [platform] })
+    const token = staffToken
     const headers = { authorization: `Bearer ${token}` }
     const payload = { brand: prefix, model: '现场型号', rentalBasePriceCents: 25000, vehicleType: 'motorhome_c' }
     const createSession = () => app.inject({ method: 'POST', url: '/api/v1/media-upload-sessions', headers, payload: { domain: 'vehicle-models', purpose: 'detail' } })
@@ -85,7 +91,7 @@ describe('微信员工车辆档案', () => {
     expect((await app.inject({ method: 'GET', url, headers })).json().data.canManage).toBe(false)
     expect((await app.inject({ method: 'POST', url, headers, payload })).statusCode).toBe(403)
     try {
-      await prisma.account.update({ where: { id: staffId }, data: { roles: [platform] } })
+      await prisma.account.update({ where: { id: staffId }, data: { staffScope: 'headquarters', roles: [platform] } })
       expect((await app.inject({ method: 'GET', url, headers })).json().data.canManage).toBe(true)
       expect((await app.inject({ method: 'GET', url: pricingRules, headers })).statusCode).toBe(200)
       const directory = await app.inject({ method: 'GET', url: pricingLocations, headers })
@@ -103,7 +109,7 @@ describe('微信员工车辆档案', () => {
     } finally {
       await prisma.mediaUploadSession.deleteMany({ where: { createdBy: staffId } })
       await prisma.brandModelProfile.deleteMany({ where: { brand: prefix } })
-      await prisma.account.update({ where: { id: staffId }, data: { roles: [role] } })
+      await prisma.account.update({ where: { id: staffId }, data: { staffScope: 'store', roles: [role] } })
     }
   })
   it('基于归属门店先筛选后分页，详情仅包含现场档案字段', async () => {
@@ -128,7 +134,7 @@ describe('微信员工车辆档案', () => {
     }
   })
   it('仅本店可人工锁车，相交时段互斥，重复解锁仅生成一次审计', async () => {
-    const token = app.jwt.sign({ sub: staffId, userType: 'mobile_admin', phone: '', roles: [role] })
+    const token = staffToken
     const headers = { authorization: `Bearer ${token}` }
     const vehicleId = `${prefix}-a`, url = `${root}/${vehicleId}/locks`
     const payload = { startDate: '2090-03-01T01:00:00Z', endDate: '2090-03-03T02:00:00Z', lockType: 'maintenance', reason: '保养检修' }
@@ -147,7 +153,7 @@ describe('微信员工车辆档案', () => {
     }
   })
   it('车辆运营记录按当前门店办理，附件错误时不产生记录和审计', async () => {
-    const token = app.jwt.sign({ sub: staffId, userType: 'mobile_admin', phone: '', roles: [role] })
+    const token = staffToken
     const headers = { authorization: `Bearer ${token}` }, vehicleId = `${prefix}-a`, url = `${root}/${vehicleId}/operation-records`
     const payload = { recordType: 'maintenance', title: '保养更换机油', cost: 321.45, mileage: 38200, handlerName: '测试经办人' }
     try {
@@ -163,7 +169,7 @@ describe('微信员工车辆档案', () => {
     }
   })
   it('车辆状态调整校验归属与原状态，并记录真实操作人', async () => {
-    const token = app.jwt.sign({ sub: staffId, userType: 'mobile_admin', phone: '', roles: [role] })
+    const token = staffToken
     const vehicleId = `${prefix}-a`
     const change = (id: string) => app.inject({ method: 'PATCH', url: `${root}/${id}/status`, headers: { authorization: `Bearer ${token}` }, payload: { previousStatus: 'available', status: 'cleaning', reason: '安排整备' } })
     try {
@@ -177,7 +183,7 @@ describe('微信员工车辆档案', () => {
     }
   })
   it('登记资料校验版本、门店和来源主体，托管绑定与资料同时提交', async () => {
-    const headers = { authorization: `Bearer ${app.jwt.sign({ sub: staffId, userType: 'mobile_admin', phone: '', roles: [role] })}` }
+    const headers = { authorization: `Bearer ${staffToken}` }
     const id = `${prefix}-a`, path = `/${id}/registration`
     const original = (await get(path)).json().data
     const owner = await prisma.account.findUniqueOrThrow({ where: { phone: '13800000000' }, select: { id: true } })
@@ -199,7 +205,7 @@ describe('微信员工车辆档案', () => {
     }
   })
   it('车辆已有轮播图可调整顺序和封面，拒绝任意外部图片并同步资产引用', async () => {
-    const headers = { authorization: `Bearer ${app.jwt.sign({ sub: staffId, userType: 'mobile_admin', phone: '', roles: [role] })}` }
+    const headers = { authorization: `Bearer ${staffToken}` }
     const id = `${prefix}-a`, first = '/vehicle/gallery/1', second = '/vehicle/gallery/2'
     const previous = { image: first, images: [first, second] }
     const asset = await prisma.fileAsset.create({ data: { kind: 'image', url: second, path: second, filename: '二.png', mimeType: 'image/png', size: 1 } })
@@ -219,7 +225,7 @@ describe('微信员工车辆档案', () => {
     }
   })
   it('车辆规格可独立覆盖且保留布置和设备，拒绝无效尺寸及过期写入', async () => {
-    const headers = { authorization: `Bearer ${app.jwt.sign({ sub: staffId, userType: 'mobile_admin', phone: '', roles: [role] })}` }
+    const headers = { authorization: `Bearer ${staffToken}` }
     const id = `${prefix}-a`, path = `/${id}/specification`
     expect((await get(`/${prefix}-c/specification`)).statusCode).toBe(404)
     const previous = (await get(path)).json().data
@@ -235,7 +241,7 @@ describe('微信员工车辆档案', () => {
     }
   })
   it('车辆详情图文同店保存，旧版和失效草稿不能覆盖现有内容', async () => {
-    const token = app.jwt.sign({ sub: staffId, userType: 'mobile_admin', phone: '', roles: [role] })
+    const token = staffToken
     const id = `${prefix}-a`
     const previous = (await get(`/${id}`)).json().data.richContent
     const updated = { ...previous, nodes: [{ type: 'text', text: '床铺说明' }] }
@@ -252,7 +258,7 @@ describe('微信员工车辆档案', () => {
     }
   })
   it('本店车辆基本资料保存后可回读，拒绝跨店及过期原值', async () => {
-    const token = app.jwt.sign({ sub: staffId, userType: 'mobile_admin', phone: '', roles: [role] })
+    const token = staffToken
     const id = `${prefix}-a`
     const { name } = await prisma.vehicle.findUniqueOrThrow({ where: { id }, select: { name: true } })
     const change = (target: string) => app.inject({ method: 'PATCH', url: `${root}/${target}/basic-profile`, headers: { authorization: `Bearer ${token}` }, payload: { previous: { name }, changes: { name: '更新后的车辆名称' } } })
@@ -268,7 +274,7 @@ describe('微信员工车辆档案', () => {
     }
   })
   it('保险和年检资料可分字段修改与清除，拒绝跨店和覆盖已变更日期', async () => {
-    const token = app.jwt.sign({ sub: staffId, userType: 'mobile_admin', phone: '', roles: [role] })
+    const token = staffToken
     const change = (suffix: string, previous: string | null, value: string | null) => app.inject({ method: 'PATCH', url: `${root}/${prefix}-${suffix}/compliance`, headers: { authorization: `Bearer ${token}` }, payload: { previous: { inspectionExpireAt: previous }, changes: { inspectionExpireAt: value } } })
     expect((await change('c', null, '2028-02-29')).statusCode).toBe(404)
     expect((await change('a', null, '2028-02-30')).statusCode).toBe(400)
@@ -280,7 +286,7 @@ describe('微信员工车辆档案', () => {
     await prisma.adminAuditLog.deleteMany({ where: { actorId: staffId, targetId: `${prefix}-a`, action: 'vehicles.profile.update' } })
   })
   it('退役办理按归属和原状态提交，附件校验失败回滚，并发只登记一次', async () => {
-    const token = app.jwt.sign({ sub: staffId, userType: 'mobile_admin', phone: '', roles: [role] })
+    const token = staffToken
     const vehicleId = `${prefix}-a`
     const retire = (id: string, assetIds: string[] = []) => app.inject({ method: 'POST', url: `${root}/${id}/retire`, headers: { authorization: `Bearer ${token}` },
       payload: { previousStatus: 'available', retireType: 'retired', reason: '车辆退役', assetIds } })
@@ -302,7 +308,7 @@ describe('微信员工车辆档案', () => {
     }
   })
   it('登记调拨立即转移车辆归属，并发重复提交只生成一条调拨和审计', async () => {
-    const token = app.jwt.sign({ sub: staffId, userType: 'mobile_admin', phone: '', roles: [role] })
+    const token = staffToken
     const headers = { authorization: `Bearer ${token}` }
     const vehicleId = `${prefix}-a`, url = `${root}/${vehicleId}/transfers`
     const payload = { fromStoreId: 'store_sh_001', toStoreId: 'store_hz_001', statusAfterTransfer: 'cleaning', reason: '车源调拨' }
@@ -348,24 +354,23 @@ describe('微信员工车辆档案', () => {
     for (const invalid of ['startDate=2027-02-30&endDate=2027-03-01', 'startDate=2027-01-01&endDate=2027-03-04']) expect((await get(`/inventory-calendar?${invalid}`)).statusCode).toBe(400)
     expect((await get('/inventory-calendar?startDate=2027-01-01&endDate=2027-03-03')).statusCode).toBe(200)
   })
-  it('检查当前账号权限、在职状态和组织范围，显式平台角色可跨店读取', async () => {
+  it('解绑立即收回车辆范围，仅在职且获授权的总部员工可跨店读取', async () => {
     expect((await app.inject({ method: 'GET', url: root })).statusCode).toBe(401)
-    expect((await get('', 'pc_admin')).statusCode).toBe(403)
-    await prisma.account.update({ where: { id: staffId }, data: { adminOrganizationId: '330100' } })
-    expect((await get(`?keyword=${prefix}`)).json().data.pagination.total).toBe(0)
-    expect((await get(`/${prefix}-a`)).statusCode).toBe(404)
-    expect((await get('/inventory-calendar?startDate=2027-01-01&endDate=2027-01-02')).json().data.summary.vehicleCount).toBe(0)
-    await prisma.account.update({ where: { id: staffId }, data: { adminOrganizationId: null, adminStoreId: null } })
-    expect((await get()).statusCode).toBe(403)
+    expect((await get('', 'pc_admin')).statusCode).toBe(401)
+    await prisma.staffStoreBinding.delete({ where: { accountId_storeId: { accountId: staffId, storeId: 'store_sh_001' } } })
+    expect((await get(`/${prefix}-a`)).statusCode).toBe(403)
+    expect((await get('/inventory-calendar?startDate=2027-01-01&endDate=2027-01-02')).statusCode).toBe(403)
     await prisma.account.update({ where: { id: staffId }, data: { roles: [platform] } })
+    expect((await get()).statusCode).toBe(403)
+    await prisma.account.update({ where: { id: staffId }, data: { staffScope: 'headquarters', roles: [platform] } })
     expect((await get(`?keyword=${prefix}`)).json().data).toMatchObject({ scopeType: 'platform', pagination: { total: 3 } })
     const emptyPage = (await get('?keyword=not-a-vehicle-zzz&pageSize=1')).json().data
     expect(emptyPage.vehicles).toEqual([])
     expect(emptyPage.scopeStores).toEqual(expect.arrayContaining([expect.objectContaining({ id: 'store_sh_001' }), expect.objectContaining({ id: 'store_hz_001' })]))
     expect(Object.keys(emptyPage.scopeStores[0]).sort()).toEqual(['cityId', 'cityName', 'id', 'name'])
     await prisma.account.update({ where: { id: staffId }, data: { status: 'disabled' } })
-    expect((await get()).statusCode).toBe(403)
-    await prisma.account.update({ where: { id: staffId }, data: { roles: [], status: 'active', adminStoreId: 'store_sh_001' } })
+    expect((await get()).statusCode).toBe(401)
+    await prisma.account.update({ where: { id: staffId }, data: { roles: [], status: 'active' } })
     expect((await get('/inventory-calendar?startDate=2027-01-01&endDate=2027-01-02')).statusCode).toBe(403)
     expect((await get()).statusCode).toBe(403)
   })

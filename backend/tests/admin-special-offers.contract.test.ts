@@ -170,10 +170,11 @@ describe('admin special offers contract', () => {
   })
   it('微信平台员工可维护套餐，撤权后原会话不能读写', async () => {
     const roles = [{ id: 1, code: 'pc_admin', name: '平台管理员', type: 'admin' }]
-    const employee = await prisma.account.create({ data: { phone: '13900176542', passwordHash: 'disabled', nickname: '特惠配置测试', userType: 'mobile_admin', roles } })
-    const headers = { authorization: 'Bearer ' + app.jwt.sign({ sub: employee.id, phone: employee.phone, userType: 'mobile_admin', roles }) }
+    const { passwordHash } = await prisma.account.findUniqueOrThrow({ where: { phone: '13900000000' }, select: { passwordHash: true } })
+    const employee = await prisma.account.create({ data: { phone: '13900176542', passwordHash, nickname: '特惠配置测试', userType: 'staff', staffScope: 'headquarters', roles } })
     const base = '/api/ops/v1/special-offers'
     try {
+      const headers = { authorization: 'Bearer ' + await login(employee.phone) }
       for (const kind of ['vehicles','stores']) {
         const response = await app.inject({ url: base + '/resources?kind=' + kind, headers })
         expect(response.statusCode, response.body).toBe(200)
@@ -206,7 +207,7 @@ describe('admin special offers contract', () => {
     expect(nonAdmin.statusCode).toBe(403)
     expect(nonAdmin.json()).toMatchObject({
       code: 403,
-      message: 'pc admin permission required'
+      message: '请使用员工账号'
     })
   })
 

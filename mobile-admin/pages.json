@@ -176,12 +176,17 @@
       "path": "pages/value-fees/index",
       "style": { "navigationBarTitleText": "增值费用中心", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" }
     },
+    { "path": "pages/value-fees/handoff-orders", "style": { "navigationBarTitleText": "取还车服务单" } },
     {
       "path": "pages/enterprise-orders/index",
       "style": { "navigationBarTitleText": "企业租赁履约", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" }
     },
     { "path": "pages/enterprise-orders/bookings", "style": { "navigationBarTitleText": "企业需求管理", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" } },
     { "path": "pages/enterprise-orders/platform", "style": { "navigationBarTitleText": "企业主订单", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" } },
+    {
+      "path": "pages/cooperation/handoff",
+      "style": { "navigationBarTitleText": "合作商取还车服务", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" }
+    },
     {
       "path": "pages/cooperation/applications",
       "style": { "navigationBarTitleText": "合作商服务申请", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" }
@@ -198,6 +203,9 @@
     { "path": "pages/hosting/operations", "style": { "navigationBarTitleText": "托管运营台账", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" } },
     { "path": "pages/hosting/purchase", "style": { "navigationBarTitleText": "托管购车审核", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" } },
     { "path": "pages/hosting/owner-car", "style": { "navigationBarTitleText": "自有车托管审核", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" } },
+    {
+      "path": "pages/workbench/delegations", "style": { "navigationBarTitleText": "总部代办复核" }
+    },
     {
       "path": "pages/workbench/notifications",
       "style": { "navigationBarTitleText": "本店交接通知", "navigationBarBackgroundColor": "#055E6B", "navigationBarTextStyle": "white" }

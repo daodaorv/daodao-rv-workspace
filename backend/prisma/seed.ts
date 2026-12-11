@@ -73,6 +73,7 @@ async function upsertAccount(input: {
   password: string
   nickname: string
   userType: string
+  staffScope?: 'store' | 'headquarters'
   roles: Array<{ id: number; code: string; name: string; type: string }>
   inviteCode?: string
 }) {
@@ -84,6 +85,7 @@ async function upsertAccount(input: {
       passwordHash,
       nickname: input.nickname,
       userType: input.userType,
+      staffScope: input.staffScope,
       roles: asJson(input.roles),
       inviteCode: input.inviteCode,
       balance: input.userType === 'customer' ? 500_000 : 0
@@ -93,6 +95,7 @@ async function upsertAccount(input: {
       passwordHash,
       nickname: input.nickname,
       userType: input.userType,
+      staffScope: input.staffScope,
       roles: asJson(input.roles),
       inviteCode: input.inviteCode,
       balance: input.userType === 'customer' ? 500_000 : 0
@@ -1917,22 +1920,6 @@ const storeConfigurationPresets = {
       freeDistanceKm: 30,
       description: '\u5f02\u5e97\u8fd8\u8f66\u6309\u91cc\u7a0b\u89c4\u5219\u8ba1\u8d39'
     }),
-    notificationReceivers: asJson([
-      {
-        name: '西湖门店值班',
-        phone: '0571-12345678',
-        role: 'store_manager',
-        channels: ['sms', 'in_app']
-      }
-    ]),
-    defaultAssignees: asJson([
-      {
-        taskType: 'pickup',
-        assigneeId: 'mobile-admin-seed',
-        assigneeName: '现场执行员',
-        assigneePhone: '13700000000'
-      }
-    ])
   },
   hangzhouScenic: {
     serviceCapabilities: asJson([
@@ -1967,22 +1954,6 @@ const storeConfigurationPresets = {
       freeDistanceKm: 20,
       description: '\u5f02\u5e97\u8fd8\u8f66\u6309\u56fa\u5b9a\u89c4\u5219\u8ba1\u8d39'
     }),
-    notificationReceivers: asJson([
-      {
-        name: '千岛湖门店值班',
-        phone: '0571-87654321',
-        role: 'store_manager',
-        channels: ['sms']
-      }
-    ]),
-    defaultAssignees: asJson([
-      {
-        taskType: 'return',
-        assigneeId: 'mobile-admin-seed',
-        assigneeName: '现场执行员',
-        assigneePhone: '13700000000'
-      }
-    ])
   },
   shanghaiCore: {
     serviceCapabilities: asJson([
@@ -2023,22 +1994,6 @@ const storeConfigurationPresets = {
       freeDistanceKm: 30,
       description: '\u5f02\u5e97\u8fd8\u8f66\u6309\u91cc\u7a0b\u89c4\u5219\u8ba1\u8d39'
     }),
-    notificationReceivers: asJson([
-      {
-        name: '虹桥门店值班',
-        phone: '021-88888888',
-        role: 'store_manager',
-        channels: ['sms', 'in_app']
-      }
-    ]),
-    defaultAssignees: asJson([
-      {
-        taskType: 'pickup',
-        assigneeId: 'mobile-admin-seed',
-        assigneeName: '现场执行员',
-        assigneePhone: '13700000000'
-      }
-    ])
   }
 }
 
@@ -2117,14 +2072,16 @@ async function main() {
       phone: '13900000000',
       password: 'Passw0rd!',
       nickname: '平台管理员',
-      userType: 'pc_admin',
+      userType: 'staff',
+      staffScope: 'headquarters',
       roles: [{ id: 2, code: 'pc_admin', name: 'PC管理员', type: 'admin' }]
     }),
     upsertAccount({
       phone: '13700000000',
       password: 'Passw0rd!',
       nickname: '现场执行员',
-      userType: 'mobile_admin',
+      userType: 'staff',
+      staffScope: 'store',
       roles: [{ id: 3, code: 'mobile_admin', name: '移动管理员', type: 'admin' }]
     })
   ])
@@ -2276,7 +2233,7 @@ async function main() {
     }
   })
 
-  await prisma.account.update({ where: { phone: '13700000000' }, data: { adminStoreId: 'store_hz_001' } })
+  await prisma.staffStoreBinding.createMany({ data: ['store_hz_001', 'store_sh_001'].map(storeId => ({ accountId: mobileAdmin.id, storeId })), skipDuplicates: true })
 
   await prisma.brandModelProfile.upsert({ where: { id: 'seed-brand-price-1' }, update: { rentalBasePriceCents: 68000 }, create: { id: 'seed-brand-price-1', brand: '依维柯', model: '欧胜 C 型', vehicleType: 'motorhome_c', rentalBasePriceCents: 68000, images: [], features: [] } })
 
