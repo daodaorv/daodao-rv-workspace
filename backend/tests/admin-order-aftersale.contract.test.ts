@@ -19,6 +19,7 @@ let renewalId = ''
 let incidentId = ''
 
 const ORDER_NO = 'ADMIN_AFTERSALE_ORDER'
+const AFTERSALE_VEHICLE_ID = 'admin-aftersale-vehicle'
 
 type FinancialPostingRow = {
   postingType: string
@@ -200,7 +201,7 @@ async function cleanupAftersaleFixture() {
   })
   await prisma.vehicleOperationRecord.deleteMany({
     where: {
-      vehicleId: 'vehicle_001',
+      vehicleId: AFTERSALE_VEHICLE_ID,
       title: {
         contains: 'Admin aftersale repair'
       }
@@ -242,7 +243,7 @@ async function cleanupAftersaleFixture() {
     }
   })
   await prisma.vehicle.updateMany({
-    where: { id: 'vehicle_001' },
+    where: { id: AFTERSALE_VEHICLE_ID },
     data: { status: 'available' }
   })
 }
@@ -280,7 +281,7 @@ async function createAftersaleFixture() {
     data: {
       orderNo: ORDER_NO,
       accountId: customerId,
-      vehicleId: 'vehicle_001',
+      vehicleId: AFTERSALE_VEHICLE_ID,
       pickupStoreId: 'store_hz_001',
       returnStoreId: 'store_hz_001',
       pickupTime: new Date('2026-05-10T10:00:00.000Z'),
@@ -344,6 +345,19 @@ beforeAll(async () => {
   expect(identity.statusCode).toBe(200)
   expect(identity.json().data.databaseName).toBe(databaseName)
 
+  // Renewal and open-ended repair locks must not overlap bookings from other suites.
+  const template = await prisma.vehicle.findUniqueOrThrow({
+    where: { id: 'vehicle_001' },
+    select: {
+      brandModelProfileId: true, vehicleType: true, brand: true, model: true,
+      seats: true, beds: true, transmission: true, fuelType: true
+    }
+  })
+  await prisma.vehicle.create({ data: {
+    ...template, id: AFTERSALE_VEHICLE_ID, name: '售后契约测试车辆', storeId: 'store_hz_001',
+    status: 'available', image: '', images: [], features: [], tags: []
+  } })
+
   const [customer, mobileAdmin] = await Promise.all([
     prisma.account.findUnique({ where: { phone: '13800000000' } }),
     prisma.account.findUnique({ where: { phone: '13700000000' } })
@@ -371,6 +385,7 @@ afterEach(async () => {
 
 afterAll(async () => {
   await cleanupAftersaleFixture()
+  await prisma.vehicle.deleteMany({ where: { id: AFTERSALE_VEHICLE_ID } })
   await app.close()
 })
 
@@ -671,7 +686,7 @@ describe('admin order aftersale contract', () => {
               id: customerId
             }),
             vehicle: expect.objectContaining({
-              id: 'vehicle_001'
+              id: AFTERSALE_VEHICLE_ID
             })
           })
         ]),
@@ -962,7 +977,7 @@ describe('admin order aftersale contract', () => {
               id: customerId
             }),
             vehicle: expect.objectContaining({
-              id: 'vehicle_001'
+              id: AFTERSALE_VEHICLE_ID
             }),
             resolutionSummary: expect.objectContaining({
               total: 1,
@@ -1147,7 +1162,7 @@ describe('admin order aftersale contract', () => {
       }
     })
 
-    expect(statusResponse.statusCode).toBe(200)
+    expect(statusResponse.statusCode, statusResponse.body).toBe(200)
     const repairOrder = await prisma.serviceWorkOrder.findFirstOrThrow({where:{incidentReportId:incidentId}})
     const occupancy = await prisma.vehicleLock.findFirstOrThrow({where:{orderNo:repairOrder.workOrderNo,lockType:'maintenance',releasedAt:null}})
     expect(occupancy.vehicleId).toBe(repairOrder.vehicleId)
@@ -1164,7 +1179,7 @@ describe('admin order aftersale contract', () => {
           assigneeId: mobileAdminId
         }),
         operationRecord: expect.objectContaining({
-          vehicleId: 'vehicle_001',
+          vehicleId: AFTERSALE_VEHICLE_ID,
           recordType: 'maintenance',
           title: 'Admin aftersale repair - air conditioner',
           status: 'pending',
@@ -1184,7 +1199,7 @@ describe('admin order aftersale contract', () => {
     expect(linkedRows[0]?.operationRecordId).toBe(responsePayload.data.operationRecord.id)
 
     const vehicle = await prisma.vehicle.findUnique({
-      where: { id: 'vehicle_001' }
+      where: { id: AFTERSALE_VEHICLE_ID }
     })
     expect(vehicle?.status).toBe('maintenance')
 
@@ -1980,7 +1995,7 @@ describe('admin order aftersale contract', () => {
         }
       }
     })
-    expect(workOrderResponse.statusCode).toBe(200)
+    expect(workOrderResponse.statusCode, workOrderResponse.body).toBe(200)
     const operationRecordId = workOrderResponse.json().data.operationRecord.id as string
     const refundCountBefore = await prisma.paymentRefund.count({ where: { orderNo: ORDER_NO } })
     const guaranteeCountBefore = await prisma.orderGuaranteeLedger.count({ where: { orderNo: ORDER_NO } })

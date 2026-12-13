@@ -1,13 +1,13 @@
 <template>
   <main class="applications">
-    <header>
+    <header v-if="!props.embeddedToken">
       <h1>合作商服务申请</h1>
       <el-button v-if="token" @click="signOut">退出合作商账号</el-button>
       <router-link v-else :to="{ name: 'login' }">员工登录</router-link>
     </header>
     <el-alert v-if="error" :title="error" type="error" :closable="false" />
     <el-alert v-if="success" :title="success" type="success" :closable="false" />
-    <el-form v-if="!token" class="login-form" label-position="top" @submit.prevent="signIn">
+    <el-form v-if="!token && !props.embeddedToken" class="login-form" label-position="top" @submit.prevent="signIn">
       <el-form-item label="手机号">
         <el-input v-model.trim="login.phone" autocomplete="username" maxlength="11" />
       </el-form-item>
@@ -16,7 +16,7 @@
       </el-form-item>
       <el-button native-type="submit" type="primary" :loading="busy">合作商登录</el-button>
     </el-form>
-    <template v-else>
+    <template v-else-if="token">
       <div class="toolbar">
         <el-input v-model.trim="filters.keyword" placeholder="申请单号、合作商订单号或车牌" clearable @keyup.enter="search" />
         <el-select v-model="filters.storeId" placeholder="全部执行门店" clearable @change="search">
@@ -118,7 +118,8 @@ import {
 import { displayDate, displayFees, dispositionLabel, serviceNames, serviceStatus, statusFilters, vehicleLabel } from './partner-service-display'
 
 const sessionKey = 'daodao-partner-service-session'
-const token = ref(sessionStorage.getItem(sessionKey) ?? '')
+const props = defineProps<{embeddedToken?:string}>()
+const token = ref(props.embeddedToken ?? sessionStorage.getItem(sessionKey) ?? '')
 const login = reactive({ phone: '', password: '' })
 const items = ref<PartnerApplication[]>([])
 const stores = ref<PartnerApplicationOptions['stores']>([])

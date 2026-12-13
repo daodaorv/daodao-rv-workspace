@@ -48,6 +48,10 @@ export async function replaceInUseVehicle(tx: Prisma.TransactionClient, order: O
   await tx.vehicle.update({ where: { id: vehicle.id }, data: { status: 'rented' } })
   await tx.order.update({ where: { id: order.id }, data: { vehicleId: vehicle.id, attributionSnapshot: { ...evidence, rentalFulfillmentSegments: segments } as Prisma.InputJsonObject } })
   await tx.orderStatusLog.create({ data: { orderId: order.id, status: order.status, message: '租期中实际换车：' + input.reason } })
+  await tx.handoffServiceOrder.updateMany({
+    where: { platformOrderId: order.id, source: 'platform' },
+    data: { vehiclePlate: vehicle.licensePlate ?? '', version: { increment: 1 } }
+  })
   return { vehicleId: vehicle.id, effectiveAt: startedAt }
 }
 

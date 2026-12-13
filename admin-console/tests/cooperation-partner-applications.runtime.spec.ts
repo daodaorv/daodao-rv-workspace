@@ -4,6 +4,12 @@ import ElementPlus from 'element-plus'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import PartnerServiceApplicationsPage from '@/modules/cooperation/PartnerServiceApplicationsPage.vue'
 
+// This suite exercises the legacy application form before the handoff cutover.
+vi.mock('@/config/business-features', async importOriginal => ({
+  ...await importOriginal<typeof import('@/config/business-features')>(),
+  handoffServicesEnabled: false,
+}))
+
 let app: App | undefined
 let denied: boolean
 const base = '/v1/cooperation/partner-applications'

@@ -1,4 +1,4 @@
-import type { HandoffFinanceEntry, Prisma, PrismaClient } from '@prisma/client'
+import { Prisma, type HandoffFinanceEntry, type PrismaClient } from '@prisma/client'
 import { priceExternalHandoffLines } from './handoff-line-settlement.js'
 import { createHttpError } from '../routes/admin-helpers.js'
 
@@ -22,7 +22,7 @@ export async function accrueHandoffOrder(tx: Prisma.TransactionClient, orderId: 
     where:{id:orderId},select:{source:true,payerDiscountBps:true,discountVersion:true,lines:{
       where:{status:'completed'},select:{id:true,projectCode:true,projectVersion:true,approvedDiscountBps:true,
         revision:{select:{trigger:true,externalCents:true,storeCents:true,currency:true}},
-        parkingInterval:{select:{exitedAt:true,externalCents:true,storeCents:true}},financeEntries:true}
+        parkingInterval:{select:{exitedAt:true,externalCents:true,storeCents:true}},financeEntries:{orderBy:{accrualVersion:'desc'}}}
     }}
   })
   const charges = order.lines.flatMap(line => {
@@ -42,16 +42,38 @@ export async function accrueHandoffOrder(tx: Prisma.TransactionClient, orderId: 
     const storeDelta = amount.storeCents-posted.storeCents
     const platformDelta = amount.platformCents-posted.platformCents
     const fundingDelta = (order.source === 'platform' ? amount.storeCents : 0)-posted.fundingCents
-    if (accruals.length && !payerDelta && !storeDelta && !platformDelta && !fundingDelta) continue
+    const appliedBps = order.source === 'external' ? line.approvedDiscountBps ?? order.payerDiscountBps : null
+    const lastSnapshot = accruals[0]?.snapshot as Prisma.JsonObject | null | undefined
+    if (accruals.length && !payerDelta && !storeDelta && !platformDelta && !fundingDelta &&
+      (order.source !== 'external' || lastSnapshot?.appliedBps === appliedBps)) continue
     await tx.handoffFinanceEntry.create({data:{lineId:line.id,kind:accruals.length ? 'adjustment':'accrual',accrualVersion:accruals.length+1,
       payerDelta,storeDelta,platformDelta,fundingDelta,snapshot:{source:order.source,code:line.projectCode,version:line.projectVersion,
-        discountVersion:order.discountVersion,appliedBps:order.source === 'external' ? line.approvedDiscountBps ?? order.payerDiscountBps : null,
+        discountVersion:order.discountVersion,appliedBps,
         currency:line.revision.currency,externalStandard:line.externalCents,storeStandard:line.storeCents}}})
   }
 }
 
 export async function scanHandoffAccruals(db: PrismaClient, after?: string) {
-  const orders = await db.handoffServiceOrder.findMany({where:{id:after ? {gt:after}:undefined,lines:{some:{status:'completed'}}},select:{id:true},orderBy:{id:'asc'},take:50})
+  // A new line or a changed discount can redistribute rounding across the whole order.
+  const orders = await db.$queryRaw<{id:string}[]>`
+    SELECT o.id FROM HandoffServiceOrder o
+    WHERE EXISTS (
+      SELECT 1 FROM HandoffServiceLine l
+      JOIN HandoffProjectRevision r ON r.projectCode = l.projectCode AND r.version = l.projectVersion
+      LEFT JOIN HandoffParkingInterval p ON p.parkingLineId = l.id
+      LEFT JOIN HandoffFinanceEntry e ON e.lineId = l.id AND e.accrualVersion = (
+        SELECT MAX(f.accrualVersion) FROM HandoffFinanceEntry f WHERE f.lineId = l.id
+      )
+      WHERE l.serviceOrderId = o.id AND l.status = 'completed'
+        AND (r.\`trigger\` <> 'parking_entry' OR
+          (p.exitedAt IS NOT NULL AND p.externalCents IS NOT NULL AND p.storeCents IS NOT NULL))
+        AND (e.id IS NULL OR (o.source = 'external' AND NOT (
+          CAST(JSON_UNQUOTE(JSON_EXTRACT(e.snapshot, '$.appliedBps')) AS SIGNED)
+          <=> COALESCE(l.approvedDiscountBps, o.payerDiscountBps)
+        )))
+    )
+    ${after ? Prisma.sql`AND o.id > ${after}` : Prisma.empty}
+    ORDER BY o.id LIMIT 50`
   const failures: unknown[] = []
   for (const order of orders) {
     try { await db.$transaction(tx => accrueHandoffOrder(tx, order.id)) }

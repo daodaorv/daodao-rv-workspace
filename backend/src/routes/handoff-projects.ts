@@ -13,6 +13,12 @@ const fields = z.object({
   unit: z.enum(['occurrence', 'vehicle', 'day']),
   externalCents: cents, storeCents: cents
 }).strict()
+// Only replace untouched defaults. Later edits keep the assigned node by project code.
+const defaultNodes = new Map([
+  ['发车','pickup'], ['收车','return'], ['车辆查验','before_pickup_48h'],
+  ['清洁整备','before_pickup_24h'], ['停车收费','parking_entry'], ['特殊清洁','on_occurrence']
+])
+const untouched = { currentVersion: 1, revisions: { some: { version: 1, actorId: 'system:handoff' } } }
 const latest = { revisions: { orderBy: { version: 'desc' as const }, take: 1 } }
 
 function validateParkingUnit(revision: z.infer<typeof fields>, trigger:string) {
@@ -54,7 +60,7 @@ export async function registerHandoffProjectRoutes(app: FastifyInstance) {
   }
   app.get(base, opts, async req => {
     await authorize(req)
-    return success(await app.prisma.handoffProject.findMany({ include: latest, orderBy: { code: 'asc' } }))
+    return success(await app.prisma.handoffProject.findMany({ where: { NOT: { ...untouched, active: false } }, include: latest, orderBy: { code: 'asc' } }))
   })
   app.post(base + '/preview', opts, async req => {
     await authorize(req)
@@ -66,8 +72,16 @@ export async function registerHandoffProjectRoutes(app: FastifyInstance) {
     await authorize(req)
     const { code, ...revision } = fields.extend({ code: projectCode }).parse(req.body)
     try {
-      return success(await app.prisma.handoffProject.create({ data: { code, currentVersion: 1,
-        revisions: { create: { ...revision, trigger: 'on_demand', version: 1, actorId: req.user.sub } } }, include: latest }))
+      return success(await app.prisma.$transaction(async tx => {
+        const node = defaultNodes.get(revision.name)
+        const replaced = node && await tx.handoffProject.updateMany({
+          where: { ...untouched, code: 'system_handoff_' + node, active: true }, data: { active: false }
+        })
+        const trigger = replaced && replaced.count ? node! : 'on_demand'
+        validateParkingUnit(revision, trigger)
+        return tx.handoffProject.create({ data: { code, currentVersion: 1,
+          revisions: { create: { ...revision, trigger, version: 1, actorId: req.user.sub } } }, include: latest })
+      }))
     } catch (err) {
       if ((err as { code?: string }).code === 'P2002') throw createHttpError(409, '项目编码已存在')
       throw err

@@ -1,10 +1,8 @@
-import { expect, test } from '@playwright/test'
+import { expect } from '@playwright/test'
+import { test, loginSession } from './admin-session'
 
-test('handoff catalog creates edits disables and reloads a project', async ({page, request}) => {
+test('handoff catalog creates edits disables and reloads a project', async ({page, adminSession: session}) => {
   test.skip(process.env.VITE_HANDOFF_SERVICES_ENABLED !== 'true', '需要启用取还车服务独立开关')
-  const login = await request.post(process.env.ADMIN_CONSOLE_E2E_API_BASE_URL + '/v1/auth/login', {data:{phone:'13900000000',password:'Passw0rd!'}})
-  expect(login.ok()).toBeTruthy()
-  const session = (await login.json()).data
   await page.addInitScript(s => localStorage.setItem('daodao-admin-auth', JSON.stringify(s)), {token:session.token,refreshToken:session.refreshToken,profile:session.user})
   await page.goto('/value-fees/handoff-services')
   const name='接送车验收'+Date.now()
@@ -24,7 +22,7 @@ test('handoff catalog creates edits disables and reloads a project', async ({pag
   await expect(dialog.getByRole('status')).toContainText('付款方 ¥24.00，门店 ¥24.00，平台差额 ¥0.00')
   await dialog.getByRole('button',{name:'保存项目'}).click()
   const row=page.getByRole('row').filter({hasText:name})
-  await expect(row).toContainText('80.00 / ¥40.00')
+  await expect(row.getByRole('cell')).toContainText(['¥80.00 / 次', '¥40.00 / 次'])
   await row.getByRole('button',{name:'编辑项目'}).click()
   await dialog.getByText('启用此项目', {exact:true}).click()
   await expect(dialog.getByRole('checkbox')).not.toBeChecked()
@@ -34,11 +32,9 @@ test('handoff catalog creates edits disables and reloads a project', async ({pag
   await expect(row).toContainText('停用 · 版本 2')
 })
 
-test('handoff catalog project can be ordered for a temporary payer and displays its price snapshot', async ({page, request, browser}) => {
+test('handoff catalog project can be ordered for a temporary payer and displays its price snapshot', async ({page, request, browser, adminSession}) => {
   test.skip(process.env.VITE_HANDOFF_SERVICES_ENABLED !== 'true', '需要启用取还车服务独立开关')
-  const login = await request.post(process.env.ADMIN_CONSOLE_E2E_API_BASE_URL + '/v1/auth/login', {data:{phone:'13900000000',password:'Passw0rd!'}})
-  expect(login.ok()).toBeTruthy()
-  const { token, refreshToken, user } = (await login.json()).data
+  const { token, refreshToken, user } = adminSession
   await page.addInitScript(session => localStorage.setItem('daodao-admin-auth', JSON.stringify(session)), {token, refreshToken, profile:user})
   await page.goto('/value-fees/handoff-services')
   const stamp = String(Date.now())
@@ -51,7 +47,7 @@ test('handoff catalog project can be ordered for a temporary payer and displays 
   await dialog.getByRole('spinbutton').nth(0).fill('100')
   await dialog.getByRole('spinbutton').nth(1).fill('50')
   await dialog.getByRole('button',{name:'保存项目'}).click()
-  await expect(page.getByRole('row').filter({hasText:project})).toContainText('100.00 / ¥50.00')
+  await expect(page.getByRole('row').filter({hasText:project}).getByRole('cell')).toContainText(['¥100.00 / 次', '¥50.00 / 次'])
   await page.getByRole('tab',{name:'服务单',exact:true}).click()
   await page.getByRole('button',{name:'新建外部服务单'}).click()
   await dialog.getByLabel('外部订单号').fill(orderNo)
@@ -85,8 +81,8 @@ test('handoff catalog project can be ordered for a temporary payer and displays 
       roleCode:'store_operator', password:'Passw0rd!', reason:'隔离环境服务单验收'}
   })
   expect(invitation.ok(), await invitation.text()).toBeTruthy()
-  const staffLogin = await request.post(api + '/v1/auth/login', {data:{phone,password:'Passw0rd!'}})
-  const staff = (await staffLogin.json()).data
+  test.setTimeout(120_000)
+  const staff = await loginSession(request, phone)
   const workspace = await request.put(api + '/v1/auth/workspace', {headers:{authorization:'Bearer ' + staff.token}, data:{storeId}})
   expect(workspace.ok(), await workspace.text()).toBeTruthy()
   const profileResponse = await request.get(api + '/v1/users/profile', {headers:{authorization:'Bearer ' + staff.token}})

@@ -20,20 +20,20 @@ it('平台异店订单按交还时刻和项目版本建单，重复执行沿用�
     returnStoreId:stores[1].id,pickupTime,returnTime,status:'ready',totalAmount:1000,actualAmount:1000,
     contactName:'测试',contactPhone:'测试联系方式'
   }})
-  for (const trigger of ['before_pickup_48h','before_pickup_24h','pickup','return','on_occurrence','parking_entry']) {
-    await db.handoffProject.create({data:{code:'platform_'+trigger,currentVersion:1,revisions:{create:{
-      version:1,name:trigger,acceptance:'验收',unit:'occurrence',trigger,externalCents:10000,storeCents:5000,actorId:account.id
-    }}}})
-  }
+  const defaults = await db.handoffProject.findMany({where:{active:true,code:{startsWith:'system_handoff_'}}})
+  expect(defaults.map(p=>p.code).sort()).toEqual([
+    'system_handoff_before_pickup_24h','system_handoff_before_pickup_48h','system_handoff_on_occurrence',
+    'system_handoff_parking_entry','system_handoff_pickup','system_handoff_return'
+  ])
   await db.$transaction(tx => createPlatformHandoffPlan(tx, order))
   await db.$transaction(tx => createPlatformHandoffPlan(tx, order))
   const service = await db.handoffServiceOrder.findUniqueOrThrow({where:{platformOrderId:order.id},include:{lines:true}})
-  const lines = service.lines.filter(line => line.projectCode.startsWith('platform_'))
+  const lines = service.lines.filter(line => line.projectCode.startsWith('system_handoff_'))
   expect(lines).toHaveLength(4)
   for (const [trigger, hours] of [['before_pickup_48h',48],['before_pickup_24h',24],['pickup',0]] as const) {
-    expect(lines).toContainEqual(expect.objectContaining({projectCode:'platform_'+trigger,storeId:stores[0].id,dueAt:new Date(pickupTime.getTime()-hours*3_600_000)}))
+    expect(lines).toContainEqual(expect.objectContaining({projectCode:'system_handoff_'+trigger,storeId:stores[0].id,dueAt:new Date(pickupTime.getTime()-hours*3_600_000)}))
   }
-  expect(lines).toContainEqual(expect.objectContaining({projectCode:'platform_return',storeId:stores[1].id,dueAt:returnTime}))
+  expect(lines).toContainEqual(expect.objectContaining({projectCode:'system_handoff_return',storeId:stores[1].id,dueAt:returnTime}))
   const extended = new Date(returnTime.getTime() + 86_400_000)
   const returnWorker = await db.account.create({data:{phone:'13981111238',passwordHash:'disabled-test-login',nickname:'收车员工',userType:'staff',staffScope:'store',roles:[{id:5,code:'store_operator',name:'门店运营',type:'admin'}],staffStores:{create:{storeId:stores[1].id}}}})
   await db.$transaction(tx => reschedulePlatformReturn(tx, order.id, extended))
@@ -41,15 +41,15 @@ it('平台异店订单按交还时刻和项目版本建单，重复执行沿用�
   const updated = await db.handoffServiceOrder.findUniqueOrThrow({where:{platformOrderId:order.id},include:{lines:true}})
   expect(updated).toMatchObject({plannedReturnAt:extended,version:2})
   expect(await db.notificationMessage.count({where:{recipientAccountId:returnWorker.id,type:'handoff_return_rescheduled',metadata:{path:'$.orderId',equals:service.id}}})).toBe(1)
-  expect(updated.lines).toContainEqual(expect.objectContaining({projectCode:'platform_return',dueAt:extended,version:2}))
-  expect(updated.lines).toContainEqual(expect.objectContaining({projectCode:'platform_pickup',dueAt:pickupTime,version:1}))
+  expect(updated.lines).toContainEqual(expect.objectContaining({projectCode:'system_handoff_return',dueAt:extended,version:2}))
+  expect(updated.lines).toContainEqual(expect.objectContaining({projectCode:'system_handoff_pickup',dueAt:pickupTime,version:1}))
   await db.order.update({where:{id:order.id},data:{returnStoreId:stores[0].id}})
   const storeStaff = { passwordHash:'disabled-test-login', userType:'staff', staffScope:'store', staffStores:{create:{storeId:stores[0].id}} }
   const newWorker = await db.account.create({data:{...storeStaff, phone:'13981111236', nickname:'新店办理员', roles:[{id:5,code:'store_operator',name:'门店运营',type:'admin'}]}})
   const observer = await db.account.create({data:{...storeStaff, phone:'13981111237', nickname:'无办理权限员工', roles:[]}})
   await reconcileReturnStores(db)
   await reconcileReturnStores(db)
-  expect(await db.handoffServiceLine.findFirstOrThrow({where:{serviceOrderId:service.id,projectCode:'platform_return'}})).toMatchObject({storeId:stores[0].id,version:3})
+  expect(await db.handoffServiceLine.findFirstOrThrow({where:{serviceOrderId:service.id,projectCode:'system_handoff_return'}})).toMatchObject({storeId:stores[0].id,version:3})
   expect(await db.notificationMessage.count({where:{recipientAccountId:returnWorker.id,type:'handoff_return_store_changed',metadata:{path:'$.orderId',equals:service.id}}})).toBe(1)
   const notices = await db.notificationMessage.findMany({where:{recipientAccountId:{in:[newWorker.id,observer.id]},type:'handoff_return_store_changed',metadata:{path:'$.orderId',equals:service.id}},select:{recipientAccountId:true,storeId:true}})
   expect(notices).toEqual([{recipientAccountId:newWorker.id,storeId:stores[0].id}])
@@ -58,7 +58,7 @@ it('平台异店订单按交还时刻和项目版本建单，重复执行沿用�
     status:'ready',totalAmount:1000,actualAmount:1000,contactName:'测试',contactPhone:'测试联系方式'}})
   await db.$transaction(tx=>createPlatformHandoffPlan(tx,shortNotice))
   await db.$transaction(tx=>createPlatformHandoffPlan(tx,shortNotice))
-  const early = await db.handoffServiceLine.findMany({where:{serviceOrder:{platformOrderId:shortNotice.id},projectCode:{in:['platform_before_pickup_48h','platform_before_pickup_24h']}}})
+  const early = await db.handoffServiceLine.findMany({where:{serviceOrder:{platformOrderId:shortNotice.id},projectCode:{in:['system_handoff_before_pickup_48h','system_handoff_before_pickup_24h']}}})
   expect(early).toHaveLength(2)
   for (const line of early) {
     expect(line.status).toBe('pending')
@@ -72,8 +72,8 @@ it('平台异店订单按交还时刻和项目版本建单，重复执行沿用�
     await reschedulePlatformReturn(db, order.id, revisedReturn)
     await completePlatformHandoff(db,order.id,'pickup',newWorker.id,completedAt)
     const existingPlanLines = await db.handoffServiceLine.findMany({where:{serviceOrderId:service.id}})
-    expect(existingPlanLines).toContainEqual(expect.objectContaining({projectCode:'platform_return',dueAt:revisedReturn}))
-    expect(existingPlanLines).toContainEqual(expect.objectContaining({projectCode:'platform_pickup',status:'completed',executorId:newWorker.id}))
+    expect(existingPlanLines).toContainEqual(expect.objectContaining({projectCode:'system_handoff_return',dueAt:revisedReturn}))
+    expect(existingPlanLines).toContainEqual(expect.objectContaining({projectCode:'system_handoff_pickup',status:'completed',executorId:newWorker.id}))
     const cancel = () => cancelRentalOrder(db,{orderId:shortNotice.id,actorId:account.id,source:'admin',reason:'确认取消'})
     expect((await cancel()).created).toBe(true)
     expect((await cancel()).created).toBe(false)
@@ -321,4 +321,18 @@ it('独立查验无需交车：约定时间可改，换车不丢时间，不接�
   expect((await patch(2,{unknown:later})).statusCode).toBe(400)
   expect((await patch(2,{[saved.id]:later})).statusCode).toBe(200)
   expect((await line()).dueAt).toEqual(new Date(later))
+})
+
+it('录入发车后开单只使用已录入的发车项目和价格', async () => {
+  const headers = await login('13900000000')
+  const code = 'catalog_pickup'
+  const payload = {code,name:'发车',acceptance:'验车签收',unit:'vehicle',externalCents:10000,storeCents:3000}
+  const saved = await app.inject({method:'POST',url,headers,payload})
+  expect(saved.statusCode,saved.body).toBe(200)
+  expect(saved.json().data.revisions[0]).toMatchObject({trigger:'pickup',externalCents:10000,storeCents:3000})
+  const catalog = await app.inject({url,headers})
+  expect(catalog.json().data.map((p:{code:string})=>p.code)).not.toContain('system_handoff_pickup')
+  const options = await app.inject({url:'/api/admin/v1/handoff-services/order-options',headers})
+  expect(options.json().data.projects.filter((p:{trigger:string})=>p.trigger==='pickup'))
+    .toEqual([{code,name:'发车',version:1,trigger:'pickup'}])
 })

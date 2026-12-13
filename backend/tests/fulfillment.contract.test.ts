@@ -518,6 +518,7 @@ async function cleanupTestOrders() {
       }
     })
 
+    await tx.handoffServiceOrder.deleteMany({ where: { creatorId: 'test-swap', platformOrderId: { in: orderIds } } })
     await tx.order.deleteMany({
       where: {
         id: {
@@ -1675,7 +1676,7 @@ it.each(['普通租赁', '特惠租赁'])('%s从预订付款、交还车到分�
   const original = await prisma.vehicle.findUniqueOrThrow({ where: { id: 'vehicle_001' } })
   const token = randomUUID().slice(0, 8)
   const owners = await Promise.all([0, 1].map(i => prisma.account.create({ data: { nickname: '换车验收' + i, phone: 'swap-' + token + i, passwordHash: 'test', userType: 'customer', roles: [] } })))
-  const replacement = await prisma.vehicle.create({ data: { id: 'swap-' + token, storeId: original.storeId, name: '换车验收车辆', sourceType: 'hosting', brand: '测试', model: '测试', status: 'available', seats: 2, beds: 1, transmission: 'automatic', fuelType: 'diesel', image: '', images: [], features: [], tags: [] } })
+  const replacement = await prisma.vehicle.create({ data: { id: 'swap-' + token, storeId: original.storeId, name: '换车验收车辆', licensePlate: '浙' + token, sourceType: 'hosting', brand: '测试', model: '测试', status: 'available', seats: 2, beds: 1, transmission: 'automatic', fuelType: 'diesel', image: '', images: [], features: [], tags: [] } })
   const prior = await prisma.hostingVehicleBinding.findFirst({ where: { vehicleId: original.id, status: 'active', terminatedAt: null } })
   const plan = await prisma.commissionPlan.create({ data: { planNo: '换车验收-' + token, version: 1, businessType: 'vehicle_rental', status: 'approved', effectiveFrom: new Date(0), basisType: 'order_distributable', participants: [], settlementTrigger: 'completion', settlementCycle: 'order', refundAdjustmentRule: 'proportional', createdById: adminId, snapshot: { rentalTerms: { sourceType: 'hosting', hostingBasis: 'order_distributable' }, serviceRules: { directBps: 1000, franchiseBps: 1000, channelBps: 1000 } }, scopes: { create: { resourceType: 'vehicle', resourceId: original.id } } } })
   const shareTicket = token.repeat(3)
@@ -1697,6 +1698,9 @@ it.each(['普通租赁', '特惠租赁'])('%s从预订付款、交还车到分�
     const headers = { authorization: `Bearer ${adminToken}` }
     const swap = () => app.inject({ method: 'PUT', url: '/api/admin/v1/orders/' + orderId + '/in-use-vehicle', headers, payload: { previousVehicleId: original.id, vehicleId: replacement.id, reason: '现场交接替换车辆' } })
     if (!special) {
+      await prisma.handoffServiceOrder.upsert({ where: { platformOrderId: orderId }, update: {}, create: {
+        platformOrderId: orderId, source: 'platform', vehiclePlate: original.licensePlate ?? '', creatorId: 'test-swap', requestKey: orderId, requestHash: '0'.repeat(64)
+      } })
       const originalLocks = await prisma.vehicleLock.findMany({where:{orderNo,vehicleId:original.id,releasedAt:null}})
       const beforeSwap=await prisma.order.findUniqueOrThrow({where:{id:orderId},select:{vehicleId:true,pickupTime:true,returnTime:true,status:true}})
       expect(beforeSwap).toMatchObject({vehicleId:original.id,status:'in_use'})
@@ -1711,6 +1715,7 @@ it.each(['普通租赁', '特惠租赁'])('%s从预订付款、交还车到分�
       } finally { await prisma.vehicleLock.delete({where:{id:occupied.id}}) }
       const swapped = await swap()
       expect(swapped.statusCode, swapped.body).toBe(200)
+      expect(await prisma.handoffServiceOrder.findUniqueOrThrow({where:{platformOrderId:orderId}})).toMatchObject({vehiclePlate:replacement.licensePlate})
       expect((await swap()).json().data).toEqual(swapped.json().data)
     }
     const task = await prisma.fulfillmentTask.findFirstOrThrow({ where: { orderId, taskType: 'return' } })

@@ -1,21 +1,13 @@
-import { test, expect } from '@playwright/test'
+import { createHandoffProject } from './handoff-fixture'
+import { expect } from '@playwright/test'
+import { test } from './admin-session'
 
-let session:{token:string;refreshToken:string;user:Record<string,unknown>}
-// Both scenarios exercise the same headquarters role against one isolated API.
-test.beforeAll(async({request})=>{
-  if(process.env.VITE_HANDOFF_SERVICES_ENABLED!=='true')return
-  const login=await request.post(process.env.ADMIN_CONSOLE_E2E_API_BASE_URL+'/v1/auth/login',{data:{phone:'13900000000',password:'Passw0rd!'}})
-  expect(login.ok(),await login.text()).toBeTruthy()
-  session=(await login.json()).data
-})
-
-test('handoff schedule moves inventory only after a successful edit', async ({page,request})=>{
+test('handoff schedule moves inventory only after a successful edit', async ({page,request,adminSession:session})=>{
   test.skip(process.env.VITE_HANDOFF_SERVICES_ENABLED!=='true','需启用取还车服务')
   const api=process.env.ADMIN_CONSOLE_E2E_API_BASE_URL
   const headers={authorization:'Bearer '+session.token}
   const base=api+'/admin/v1/handoff-services', code='sched_'+Date.now(), plate='浙A-RV001'
-  const project=await request.post(base+'/projects',{headers,data:{code,name:'改期收车',unit:'occurrence',acceptance:'验收',externalCents:100,storeCents:50,trigger:'return'}})
-  expect(project.ok(),await project.text()).toBeTruthy()
+  await createHandoffProject(code, '改期收车', 'return')
   function create(slot:string,no:string){return request.post(base+'/orders',{headers,data:{requestKey:crypto.randomUUID(),externalOrderNo:no,vehiclePlate:plate,payer:{type:'temporary',name:'测试',contact:'验收'},inventoryStartAt:slot+'T01:00:00Z',plannedReturnAt:slot+'T10:00:00Z',lines:[{code,version:1,storeId:'store_hz_001'}]}})}
   const old='2094-07-10', next='2094-07-15', initial=await create(old,code)
   expect(initial.ok(),await initial.text()).toBeTruthy()
@@ -41,11 +33,11 @@ test('handoff schedule moves inventory only after a successful edit', async ({pa
   const reclaimed=await create(old,code+'-旧档期'); expect(reclaimed.ok(),await reclaimed.text()).toBeTruthy()
 })
 
-test('handoff standalone inspection keeps pickup empty through creation and rescheduling',async({page,request})=>{
+test('handoff standalone inspection keeps pickup empty through creation and rescheduling',async({page,request,adminSession:session})=>{
   test.skip(process.env.VITE_HANDOFF_SERVICES_ENABLED!=='true','需启用取还车服务')
   const api=process.env.ADMIN_CONSOLE_E2E_API_BASE_URL, stamp=String(Date.now()), code='inspect_'+stamp, name='专项'+stamp
   const headers={authorization:'Bearer '+session.token}, base=api+'/admin/v1/handoff-services'
-  expect((await request.post(base+'/projects',{headers,data:{code,name,unit:'occurrence',acceptance:'查验',externalCents:100,storeCents:50,trigger:'before_pickup_48h'}})).ok()).toBeTruthy()
+  await createHandoffProject(code, name, 'before_pickup_48h')
   await page.addInitScript(s=>localStorage.setItem('daodao-admin-auth',JSON.stringify(s)),{token:session.token,refreshToken:session.refreshToken,profile:session.user})
   await page.goto('/value-fees/handoff-services'); await page.getByRole('tab',{name:'服务单',exact:true}).click()
   await page.getByRole('button',{name:'新建外部服务单'}).click()

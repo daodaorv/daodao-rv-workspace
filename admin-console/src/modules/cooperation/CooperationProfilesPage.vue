@@ -1,6 +1,5 @@
 <template>
   <section class="workbench">
-    <RentalSettlementNotice />
     <h1>合作方档案</h1>
     <p>供车、渠道、履约门店或加盟，以及经营方均在这里建档。车辆资料回车辆库维护，方案和打款登记在分润与结算办理。</p>
     <el-alert v-if="error" :title="error" type="error" :closable="false" />
@@ -73,7 +72,6 @@
 import { computed, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { fetchStores } from '@/api/store'
-import RentalSettlementNotice from './RentalSettlementNotice.vue'
 import { cooperationServiceEnabled, rentalCommissionEnabled } from '@/config/business-features'
 import {
   changePartnerStatus, getPartnerProfile, listPartnerAccountOptions, listPartners, removePartnerRole,

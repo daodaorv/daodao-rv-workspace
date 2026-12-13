@@ -30,7 +30,7 @@ function asJson(value: Prisma.InputJsonValue) {
 }
 
 async function resetPublicSchema() {
-  // Restore the migration's original, inactive catalog after clearing test data.
+  // Restore the migration's original catalog after clearing test data.
   const systemRevisions = await prisma.handoffProjectRevision.findMany({
     where: { actorId: 'system:handoff', version: 1, projectCode: { startsWith: 'system_handoff_' } }
   })
@@ -52,7 +52,7 @@ async function resetPublicSchema() {
     }
     for (const { projectCode, ...revision } of systemRevisions) {
       await tx.handoffProject.create({ data: {
-        code: projectCode, currentVersion: 1, active: false, revisions: { create: revision }
+        code: projectCode, currentVersion: 1, active: true, revisions: { create: revision }
       } })
     }
   }, { timeout: 60000 })

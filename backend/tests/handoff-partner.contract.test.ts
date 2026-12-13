@@ -28,6 +28,28 @@ it('合作方独立登录并按项目委托，只能看到自己的单和对外�
     return {account,partner,headers:{authorization:'Bearer '+login.json().data.accessToken}}
   }
   const [own, other] = await Promise.all([fixture('13900015001'),fixture('13900015002')])
+  const login = await app.inject({method:'POST',url:'/api/v1/auth/login',payload:{phone:own.account.phone,password}})
+  expect(login.json().data.user.permissions).toContain('handoff.orders.self')
+  const deniedEdit = await app.inject({method:'PATCH',url:'/api/admin/v1/handoff-services/projects/test',
+    headers:{authorization:'Bearer '+login.json().data.token},payload:{active:false,expectedVersion:1}})
+  expect(deniedEdit.statusCode).toBe(403)
+  const session = await app.inject({method:'POST',url:base+'/session',headers:{authorization:'Bearer '+login.json().data.token}})
+  expect(session.statusCode,session.body).toBe(200)
+  own.headers.authorization='Bearer '+session.json().data.accessToken
+  const vehicle = await app.prisma.vehicle.findFirstOrThrow()
+  const binding = await app.prisma.cooperationResourceBinding.create({data:{
+    partnerId:own.partner.id,resourceType:'vehicle',resourceId:vehicle.id,relationRole:'vehicle_source'
+  }})
+  await app.prisma.order.create({data:{orderNo:'PARTNER-PORTAL-RENTAL',vehicleId:vehicle.id,accountId:other.account.id,
+    pickupStoreId:store.id,returnStoreId:otherStore.id,pickupTime:new Date(),returnTime:new Date(Date.now()+86400000),
+    status:'ready',totalAmount:1000,actualAmount:1000,contactName:'测试',contactPhone:'不可见'}})
+  const rentals = (headers:typeof own.headers) => app.inject({url:base+'/vehicle-orders',headers})
+  const result = await rentals(own.headers)
+  expect(result.json().data.items).toContainEqual(expect.objectContaining({orderNo:'PARTNER-PORTAL-RENTAL'}))
+  expect(result.body).not.toContain('contactPhone')
+  expect((await rentals(other.headers)).json().data.items).toEqual([])
+  await app.prisma.cooperationResourceBinding.update({where:{id:binding.id},data:{status:'inactive'}})
+  expect((await rentals(own.headers)).json().data.items).toEqual([])
   const staff = await app.inject({method:'POST',url:'/api/v1/auth/login',payload:{phone:'13900000000',password:'Passw0rd!'}})
   const configureDiscount = (expectedVersion:number,discountBps:number) => app.inject({
     method:'PUT',url:'/api/admin/v1/handoff-services/payer-discounts/'+own.partner.id,
@@ -134,6 +156,8 @@ it('合作方独立登录并按项目委托，只能看到自己的单和对外�
   expect((await submit(body)).json().data.id).toBe(id)
   expect((await configureDiscount(1,0)).statusCode).toBe(200)
   expect(await app.prisma.handoffServiceOrder.findUniqueOrThrow({where:{id}})).toMatchObject({payerPartnerId:own.partner.id,creatorId:own.account.id,payerDiscountBps:8000,discountVersion:1})
+  const staffDetail = await app.inject({url:'/api/admin/v1/handoff-services/orders/'+id,headers:{authorization:'Bearer '+staff.json().data.token}})
+  expect(staffDetail.json().data).toMatchObject({id, externalOrderNo:body.externalOrderNo})
   const detail=await app.inject({url:base+'/orders/'+id,headers:own.headers})
   expect(detail.json().data.lines[0].revision.externalCents).toBe(10000)
   expect(detail.json().data.lines[0].estimatedPayableCents).toBe(8000)

@@ -2216,3 +2216,6 @@ PC 通过 `POST /deletions/preview` 提交 `assetIds` 或 `folderId`，返回各
 - 员工的 PC 和移动入口分别以 `/api/admin/v1/handoff-services` 和 `/api/ops/v1/handoff-services` 为前缀，读取 `orders` 时按当前门店裁剪服务明细与价格。系统按项目版本保存报价和验收依据。合作商由 `/api/v1/handoff-services/partner` 登录和查询本组织委托。
 - 实际发生的特殊清洁由办理门店从 `GET orders/:id/extra-projects` 选择，`POST` 同一路径携带项目编码、版本和请求编号。明细进入待办理；员工通过 `lines/:id/start` 接单，通过 `lines/:id/evidence/upload` 上传凭证，最后通过 `lines/:id/complete` 提交结果和凭证编号。平台租赁交还车的签署与停车计时分别使用对应的交接和入出场操作。
 - 对外单的合作商名单折扣按实际付款方在建单时锁定。单次减免在 `lines/:id/discount-requests` 申请，总部在 `discount-requests/:id/decision` 审核。财务在 `orders/:id/finance` 核对应收与门店应付，按实际发生的收款、退款、付款、收回分别登记凭据。
+
+- 平台租赁订单在交车前或用车中换车后，服务单同步显示新车牌，后续停车入场采用该车牌。
+- 移动员工调整独立查验时间时，以服务明细 ID 为键提交 `inspectionTimes`，保留空的 `plannedPickupAt`。设置约定交车时间后，服务端按交车时间计算查验档期。

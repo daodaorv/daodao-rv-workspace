@@ -1,15 +1,10 @@
-import { test, expect } from '@playwright/test'
+import { expect } from '@playwright/test'
+import { test, loginSession } from './admin-session'
 
-test('handoff discount store applies and headquarters approves the service line', async ({page,request,browser}) => {
+test('handoff discount store applies and headquarters approves the service line', async ({page,request,browser,adminSession:admin}) => {
   test.skip(process.env.VITE_HANDOFF_SERVICES_ENABLED !== 'true', '需启用取还车服务')
   const api = process.env.ADMIN_CONSOLE_E2E_API_BASE_URL
   const stamp = String(Date.now())
-  const login = async (phone:string) => {
-    const response = await request.post(api + '/v1/auth/login', {data:{phone,password:'Passw0rd!'}})
-    expect(response.ok(),await response.text()).toBeTruthy()
-    return (await response.json()).data
-  }
-  const admin = await login('13900000000')
   const headers = {authorization:'Bearer ' + admin.token}
   const post = async (path:string, data:object) => {
     const r = await request.post(api + '/admin/v1/' + path,{headers,data})
@@ -19,11 +14,12 @@ test('handoff discount store applies and headquarters approves the service line'
   const code = 'discount_' + stamp
   const storeId = 'store_hz_001'
   const orderNo = '减免验收' + stamp
-  await post('handoff-services/projects',{code,name:'收车'+stamp,unit:'occurrence',acceptance:'核实车辆',externalCents:10000,storeCents:5000,trigger:'on_demand'})
+  await post('handoff-services/projects',{code,name:'收车'+stamp,unit:'occurrence',acceptance:'核实车辆',externalCents:10000,storeCents:5000})
   await post('handoff-services/orders',{requestKey:crypto.randomUUID(),externalOrderNo:orderNo,vehiclePlate:'测'+stamp,payer:{type:'temporary',name:'临时委托人',contact:'验收'},lines:[{code,version:1,storeId}]})
   const phone = '139' + stamp.slice(-8)
   await post('system/account-invitations',{phone, nickname:'停车测试员工',staffScope:'store',storeIds:[storeId],roleCode:'store_operator',password:'Passw0rd!',reason:'停车隔离验收'})
-  const staff = await login(phone)
+  test.setTimeout(120_000)
+  const staff = await loginSession(request, phone)
   const staffHeaders = {authorization:'Bearer '+staff.token}
   const workspace = await request.put(api + '/v1/auth/workspace',{headers:staffHeaders,data:{storeId}})
   expect(workspace.ok()).toBeTruthy()

@@ -10,7 +10,7 @@
 
     <section class="panel">
       <h2>登录管理端</h2>
-      <router-link v-if="cooperationServiceEnabled || handoffServicesEnabled" :to="{ name: 'partner-service-applications' }">合作商服务申请</router-link>
+      <router-link v-if="cooperationServiceEnabled && !handoffServicesEnabled" :to="{ name: 'partner-service-applications' }">合作商服务申请</router-link>
       <el-alert v-if="errorMessage" type="error" :closable="false" :title="errorMessage" />
       <el-alert v-if="successMessage" type="success" :closable="false" :title="successMessage" />
       <el-form @submit.prevent="handleSubmit">
@@ -59,7 +59,7 @@ async function handleSubmit() {
     })
 
     const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : '/'
-    router.push(redirect)
+    router.push(authStore.permissionSet.has('handoff.orders.self') ? '/cooperation-services/orders' : redirect)
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '登录失败'
   } finally {

@@ -1,6 +1,6 @@
 import {afterAll,beforeAll,expect,it,vi} from 'vitest'
 import {createApp} from '../src/app.js'
-import {accrueHandoffOrder} from '../src/services/handoff-finance.js'
+import {accrueHandoffOrder, scanHandoffAccruals} from '../src/services/handoff-finance.js'
 import {hashPassword} from '../src/lib/auth.js'
 
 let app: Awaited<ReturnType<typeof createApp>>
@@ -40,7 +40,7 @@ it('完工分账、重试、独立收付款、减免后冲销及按门店导出'
   expect((await view()).json().data.lines).toContainEqual(expect.objectContaining({paidCents:0,storeBalanceCents:5000,receivedCents:8000}))
   expect((await move('payout',5000)).statusCode).toBe(200)
   await app.prisma.handoffServiceLine.update({where:{id:lineId},data:{approvedDiscountBps:3000}})
-  await accrue()
+  expect((await scanHandoffAccruals(app.prisma)).failures).toEqual([])
   const adjusted=(await view()).json().data
   expect(adjusted.entries).toContainEqual(expect.objectContaining({kind:'adjustment',payerDelta:-5000,storeDelta:-2000,platformDelta:-3000}))
   expect(adjusted.lines).toContainEqual(expect.objectContaining({id:lineId,payerBalanceCents:-5000,storeBalanceCents:-2000}))
@@ -65,4 +65,26 @@ it('完工分账、重试、独立收付款、减免后冲销及按门店导出'
   expect(exportFile.body).toContain('门店应结变动')
   expect(exportFile.body).not.toContain('应收变动')
   expect(exportFile.body).not.toContain(platform.id)
+})
+
+it('已记账的历史单不占用扫描批次，新完工行在本批入账', async () => {
+  const db = app.prisma
+  const store = await db.store.findFirstOrThrow()
+  const code = 'scan_batch_test'
+  await db.handoffProject.create({data:{code,currentVersion:1,revisions:{create:{
+    version:1,name:'扫描测试',acceptance:'完工',unit:'occurrence',trigger:'on_demand',
+    externalCents:100,storeCents:80,actorId:'test'
+  }}}})
+  const ids = Array.from({length:51}, (_, i) => 'scan-test-' + String(i).padStart(2,'0'))
+  await db.handoffServiceOrder.createMany({data:ids.map(id => ({
+    id,source:'platform',creatorId:'scan-test',requestKey:id,requestHash:'a'.repeat(64),vehiclePlate:'测试'
+  }))})
+  await db.handoffServiceLine.createMany({data:ids.map(id => ({
+    id,serviceOrderId:id,storeId:store.id,projectCode:code,projectVersion:1,status:'completed'
+  }))})
+  await db.handoffFinanceEntry.createMany({data:ids.slice(0,50).map(id => ({
+    lineId:id,kind:'accrual',accrualVersion:1,storeDelta:80,fundingDelta:80
+  }))})
+  expect(await scanHandoffAccruals(db,'scan-test-')).toEqual({after:undefined,failures:[]})
+  expect(await db.handoffFinanceEntry.findFirstOrThrow({where:{lineId:ids[50]}})).toMatchObject({storeDelta:80})
 })

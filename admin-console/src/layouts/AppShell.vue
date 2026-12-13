@@ -60,7 +60,7 @@
           <div class="account__avatar" aria-hidden="true">{{ authStore.displayName.slice(0, 1) || '管' }}</div>
           <div class="account__meta">
             <strong>{{ authStore.displayName }}</strong>
-            <span>{{ authStore.profile?.phone || '平台管理员' }}</span>
+            <span>{{ authStore.profile?.phone || (isPartner ? '服务商' : '平台管理员') }}</span>
           </div>
           <button class="account-logout" type="button" @click="handleLogout">退出</button>
         </div>
@@ -71,7 +71,7 @@
           <p>{{ childError }}</p>
           <button type="button" class="ghost-button" @click="reloadCurrentPage">重新加载</button>
         </div>
-        <el-config-provider v-else-if="!switching && (workspace?.scope === 'headquarters' || workspace?.currentStoreId)" :locale="zhCn"><RouterView :key="workspace?.currentStoreId || 'headquarters'" /></el-config-provider>
+        <el-config-provider v-else-if="!switching && (isPartner || workspace?.scope === 'headquarters' || workspace?.currentStoreId)" :locale="zhCn"><RouterView :key="workspace?.currentStoreId || 'headquarters'" /></el-config-provider>
       </section>
       <footer class="app-version">版本 {{ APP_VERSION }}</footer>
     </main>
@@ -129,7 +129,8 @@ async function changeStore(event: Event) {
     switching.value = false
   }
 }
-onMounted(loadWorkspace)
+const isPartner = computed(() => authStore.permissionSet.has('handoff.orders.self'))
+onMounted(() => { if (!isPartner.value) void loadWorkspace() })
 
 const expandedGroupKeys = ref(new Set<string>())
 const childError = ref('')
