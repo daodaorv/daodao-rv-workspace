@@ -322,3 +322,17 @@ it('独立查验无需交车：约定时间可改，换车不丢时间，不接�
   expect((await patch(2,{[saved.id]:later})).statusCode).toBe(200)
   expect((await line()).dueAt).toEqual(new Date(later))
 })
+
+it('录入发车后开单只使用已录入的发车项目和价格', async () => {
+  const headers = await login('13900000000')
+  const code = 'catalog_pickup'
+  const payload = {code,name:'发车',acceptance:'验车签收',unit:'vehicle',externalCents:10000,storeCents:3000}
+  const saved = await app.inject({method:'POST',url,headers,payload})
+  expect(saved.statusCode,saved.body).toBe(200)
+  expect(saved.json().data.revisions[0]).toMatchObject({trigger:'pickup',externalCents:10000,storeCents:3000})
+  const catalog = await app.inject({url,headers})
+  expect(catalog.json().data.map((p:{code:string})=>p.code)).not.toContain('system_handoff_pickup')
+  const options = await app.inject({url:'/api/admin/v1/handoff-services/order-options',headers})
+  expect(options.json().data.projects.filter((p:{trigger:string})=>p.trigger==='pickup'))
+    .toEqual([{code,name:'发车',version:1,trigger:'pickup'}])
+})
