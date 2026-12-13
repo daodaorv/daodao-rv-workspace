@@ -6,7 +6,7 @@ import { createBusinessHttpError } from '../lib/http-error.js'
 import { lockRentalOrder, progressRentalPayment } from '../services/rental-payment-progression-service.js'
 import { cancelOpenPickupTasksForOrder } from '../services/order-fulfillment-service.js'
 
-import { requireFinanceAccess } from './finance/mobile-access.js'
+import { getAdminAuthorizationContext, ensureAdminStoreScope } from './admin-helpers.js'
 
 const reviewPaymentSchema = z.object({
   orderNo: z.string().trim().min(1),
@@ -17,13 +17,14 @@ const reviewPaymentSchema = z.object({
 
 export async function registerAdminPaymentReviewRoutes(app: FastifyInstance, mobile = false) {
   if (mobile) app.get('/v1/payments/review', { preHandler: app.authenticate }, async request => {
-    await requireFinanceAccess(app, request, true, 'payment.review')
+    const { dataScope } = await getAdminAuthorizationContext(app, request, 'payment.review')
     const { page, status, orderNo } = z.object({
       page: z.coerce.number().int().positive().default(1),
       status: z.enum(['pending', 'approved', 'rejected']).optional(),
       orderNo: z.string().trim().max(120).optional()
     }).parse(request.query)
-    const where = { reviewStatus: status, orderNo: orderNo ? { contains: orderNo } : undefined }
+    const where = { reviewStatus: status, orderNo: orderNo ? { contains: orderNo } : undefined,
+      ...(dataScope.type === 'platform' ? {} : { payment: { order: { pickupStoreId: dataScope.storeId!, pickupStore: { cityId: dataScope.organizationId ?? undefined } } } }) }
     const [total, proofs] = await Promise.all([
       app.prisma.transferProof.count({ where }),
       app.prisma.transferProof.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip: (page - 1) * 20, take: 20,
@@ -32,13 +33,15 @@ export async function registerAdminPaymentReviewRoutes(app: FastifyInstance, mob
     return success({ proofs, total })
   })
   app.post('/v1/payments/review', { preHandler: [app.authenticate] }, async request => {
-    await requireFinanceAccess(app, request, mobile, 'payment.review')
+    const { dataScope } = await getAdminAuthorizationContext(app, request, 'payment.review')
     const body = reviewPaymentSchema.parse(request.body)
     const target = await prisma.order.findUnique({ where: { orderNo: body.orderNo } })
     if (!target) throw createBusinessHttpError(404, '订单不存在')
     const reviewedAt = new Date()
     const result = await prisma.$transaction(async tx => {
       const order = await lockRentalOrder(tx, target.id)
+      const store = await tx.store.findUnique({ where: { id: order.pickupStoreId }, select: { cityId: true } })
+      await ensureAdminStoreScope(app, request, dataScope, { actionCode: 'payment.review', targetType: 'order', targetId: order.id, storeId: order.pickupStoreId, organizationId: store?.cityId })
       if (!['pending', 'paid', 'confirmed', 'ready'].includes(order.status) || !['pending', 'confirmed'].includes(order.inventoryDecisionStatus)) throw createBusinessHttpError(409, '当前订单状态不可审核转账凭证')
       const payment = await tx.payment.findFirst({ where: { orderId: order.id, paymentMethod: 'bank_transfer' }, orderBy: { createdAt: 'desc' } })
       if (!payment || payment.status !== 'pending') throw createBusinessHttpError(409, '没有待审核的转账凭证')

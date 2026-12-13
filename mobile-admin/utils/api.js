@@ -173,8 +173,8 @@ export async function login(phone, password) {
   const result = await request('/v1/auth/login', { method: 'POST', authenticated: false, data: { phone, password } })
   if (!result?.token) throw new Error('登录失败，请检查账号和密码')
   const profile = await send('/v1/users/profile', {}, result.token)
-  if (profile?.userType !== 'mobile_admin') {
-    throw new Error('请使用已授权的移动管理端员工账号')
+  if (profile?.userType !== 'staff') {
+    throw new Error('请使用已授权的员工账号')
   }
   sessionVersion++
   uni.setStorageSync(sessionKey, { token: result.token, refreshToken: result.refreshToken || '', accountId: profile.id })
@@ -184,6 +184,11 @@ export async function login(phone, password) {
 }
 
 const cooperationApplicationsPath = '/v1/cooperation/partner-applications'
+
+export function requestPartnerHandoff(path, token, options = {}) {
+  if (!token && path !== '/login') return Promise.reject(new Error('请先登录合作商账号'))
+  return send('/v1/handoff-services/partner' + path, { ...options, showPermissionAndNotFoundMessages: true }, token)
+}
 
 export async function loginCooperationPartner(phone, password) {
   const result = await send('/v1/cooperation/partner-portal/login', { method: 'POST', data: { phone, password }, showPermissionAndNotFoundMessages: true })

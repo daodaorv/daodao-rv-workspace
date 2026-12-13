@@ -10,7 +10,7 @@ import {
 import type { AdminInviteRewardListPayload, AdminInviteRewardListQuery, AdminInviteRewardRuleListPayload, AdminInviteRewardRuleRewardType, AdminInviteRewardRuleRecord, AdminInviteRewardRuleTriggerEvent, AdminMarketingShareInviteOperationLogListPayload, AdminMarketingShareInviteOperationLogListQuery, AdminShareAchievementListPayload, AdminShareAchievementRecord, AdminShareInviteSummaryPayload, AdminShareRecordListPayload, AdminShareRecordListQuery, CreateAdminInviteRewardRuleParams, UpdateAdminInviteRewardRuleParams, UpdateAdminInviteRewardStatusParams, UpdateAdminInviteRewardStatusResult, UpdateAdminShareAchievementParams } from './types/marketing'
 
 const rewardStatuses = ['pending', 'approved', 'granted', 'revoked', 'frozen'] as const
-const inviteRewardRuleTriggerEvents = ['register', 'first_order_completed'] as const
+const inviteRewardRuleTriggerEvents = ['register', 'first_order_completed', 'hosting_rental_shared_order'] as const
 const inviteRewardRuleRewardTypes = ['cash', 'coupon'] as const
 
 function normalizeOptionalNonNegativeInteger(value: unknown) {

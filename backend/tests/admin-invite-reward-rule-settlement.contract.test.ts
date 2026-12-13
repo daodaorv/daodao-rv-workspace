@@ -207,6 +207,25 @@ afterAll(async () => {
 })
 
 describe('admin invite reward rule settlement contract', () => {
+  it('托管订单分享规则只接受现金比例，变更后保留原订单快照', async () => {
+    const url = '/api/admin/v1/marketing/invite-reward-rules'
+    const headers = { authorization: 'Bearer ' + adminToken }
+    const id = 'hosting-order-rule-contract'
+    const payload = { id, name: '托管订单分享', triggerEvent: 'hosting_rental_shared_order', rewardMode: 'order_rate', rewardType: 'cash', rewardAmount: 0, orderRateBps: 500, reason: '验证订单分享规则' }
+    try {
+      expect((await app.inject({ method: 'POST', url, headers, payload: { ...payload, rewardMode: 'fixed' } })).statusCode).toBe(400)
+      expect((await app.inject({ method: 'POST', url, headers, payload })).statusCode).toBe(200)
+      const { freezeRentalShareReward } = await import('../src/services/rental-share-reward.js')
+      const original = await app.prisma.$transaction(tx => freezeRentalShareReward(tx, '受益人'))
+      expect(original).toMatchObject({ ruleId: id, basisPoints: 500 })
+      expect((await app.inject({ method: 'PATCH', url: url + '/' + id, headers, payload: { orderRateBps: 600, reason: '调整下单时冻结比例' } })).statusCode).toBe(200)
+      expect(await app.prisma.$transaction(tx => freezeRentalShareReward(tx, '受益人'))).toMatchObject({ basisPoints: 600 })
+      expect(original).toMatchObject({ basisPoints: 500 })
+    } finally {
+      await app.prisma.inviteRewardRule.deleteMany({ where: { id } })
+    }
+  })
+
   it('lists and guards invite reward rules', async () => {
     const unauthenticated = await app.inject({
       method: 'GET',

@@ -1,7 +1,6 @@
-import { canHandleParkingCustody, parkingCustodyPermission } from './static-parking-access.js'
-import { canManageHostingCosts, hostingCostManage } from './hosting-cost-access.js'
 import type { Account, FileAsset, Prisma } from '@prisma/client'
 import { prisma } from '../lib/prisma.js'
+import { scopedSessionStore, staffScopeRoles } from './staff-scope-roles.js'
 import { normalizeRoleValues, resolveRolePermissions } from './system-role-service.js'
 import { matchesMediaObjectKey } from '../lib/media-key.js'
 import { resolveOssConfig } from './oss-config-service.js'
@@ -89,11 +88,13 @@ export async function updateProfile(
   })
 }
 
-export async function toUserPayload(account: AccountWithLicense) {
-  const roles = normalizeRoleValues(account.roles) as RoleRecord
-  const permissions = await resolveRolePermissions(prisma, roles)
-  if (canManageHostingCosts(account)) permissions.push(hostingCostManage)
-  if (canHandleParkingCustody(account)) permissions.push(parkingCustodyPermission)
+export async function toUserPayload(account: AccountWithLicense, sessionId?: string) {
+  const scoped = account.userType === 'staff' && account.usesScopedRoleGrants
+  const selectedStore = scoped && sessionId ? await scopedSessionStore(prisma, account.id, sessionId) : null
+  const roles = scoped
+    ? await staffScopeRoles(prisma, account.id, account, selectedStore ? 'store' : account.staffScope, selectedStore)
+    : normalizeRoleValues(account.roles) as RoleRecord
+  const permissions = await resolveRolePermissions(prisma, roles, account.userType === 'staff' ? (selectedStore ? 'store' : account.staffScope) : null)
   const partner = await findActiveCooperationPartner(prisma, account.id)
   if (partner) {
     for (const action of partnerSelfPermissions) {
@@ -113,6 +114,9 @@ export async function toUserPayload(account: AccountWithLicense) {
     balance: Number((account.balance / 100).toFixed(2)),
     roles,
     permissions,
+    ...(account.userType === 'staff' ? { canExecuteServiceWorkOrders: account.status === 'active' && Boolean(await prisma.serviceExecutorDirectory.findFirst({
+      where: { status: 'active', OR: [{ accountId: account.id }, ...(partner ? [{ partnerId: partner.id }] : [])] }, select: { id: true }
+    })) } : {}),
     adminStoreId: account.adminStoreId ?? null,
     adminOrganizationId: account.adminOrganizationId ?? null
   }

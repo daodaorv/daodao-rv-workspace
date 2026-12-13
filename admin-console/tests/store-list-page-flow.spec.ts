@@ -381,22 +381,6 @@ describe('store list page flow guards', () => {
               enabled: true,
               description: '支持到店取车'
             }
-          ],
-          notificationReceivers: [
-            {
-              name: '门店值班',
-              phone: '0571-12345678',
-              role: 'store_manager',
-              channels: ['sms', 'in_app']
-            }
-          ],
-          defaultAssignees: [
-            {
-              taskType: 'pickup',
-              assigneeId: 'mobile-admin-seed',
-              assigneeName: '现场执行员',
-              assigneePhone: '13700000000'
-            }
           ]
         }
       ],
@@ -492,8 +476,7 @@ describe('store list page flow guards', () => {
           description: expect.any(String)
         }
       ]),
-      notificationReceivers: [],
-      defaultAssignees: []
+      mallViewingCapacity: 1
     })
     expect(createSystemStoreFeeSummaryDisplay({ perKmFeeCents: 350 })).toEqual({
       enabledText: '系统配置',
@@ -605,23 +588,6 @@ describe('store list page flow guards', () => {
           enabled: true,
           description: '支持到店取车'
         }
-      ],
-      notificationReceivers: [
-        {
-          accountId: '',
-          name: '门店值班',
-          phone: '0571-12345678',
-          role: 'store_manager',
-          channels: ['sms']
-        }
-      ],
-      defaultAssignees: [
-        {
-          taskType: 'pickup',
-          assigneeId: 'mobile-admin-seed',
-          assigneeName: '现场执行员',
-          assigneePhone: '13700000000'
-        }
       ]
     })
 
@@ -701,23 +667,6 @@ describe('store list page flow guards', () => {
             name: '道路救援',
             enabled: false,
             description: '仅咨询'
-          }
-        ],
-        notificationReceivers: [
-          {
-            accountId: 'account-1',
-            name: '门店店长',
-            phone: '0571-88990000',
-            role: 'store_manager',
-            channels: ['sms', 'in_app']
-          }
-        ],
-        defaultAssignees: [
-          {
-            taskType: 'return',
-            assigneeId: 'mobile-admin-seed',
-            assigneeName: '现场执行员',
-            assigneePhone: '13700000000'
           }
         ]
       }
@@ -844,8 +793,7 @@ describe('store list page flow guards', () => {
         ...item,
         enabled: false
       })),
-      notificationReceivers: [],
-      defaultAssignees: []
+      mallViewingCapacity: 1
     })
     expect(SERVICE_CAPABILITIES_TEMPLATE).toContain('pickup|取车交付|enabled')
 

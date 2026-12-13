@@ -46,12 +46,24 @@ test('增值费用按日封顶保存回显，删除取消不生效且确认后�
   await field('费用说明').getByRole('button', { name: '加粗' }).click()
   await expect(editor.locator('b,strong')).toHaveText(description)
   await editor.press('End')
+  const uploadResponses: string[] = []
+  page.on('response', response => {
+    const path = new URL(response.url()).pathname
+    if (response.request().method() === 'POST' && path.includes('/media-upload-sessions')) {
+      uploadResponses.push(`${response.status()} ${path}`)
+    }
+  })
   await field('费用说明').locator('input[accept="image/*"]').setInputFiles({
     name: 'fee-description.png', mimeType: 'image/png',
     buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64')
   })
   const image = editor.locator('img')
-  await expect(image).toHaveAttribute('data-asset-id', /.+/)
+  try {
+    await expect(image).toHaveAttribute('data-asset-id', /.+/)
+  } catch (error) {
+    await test.info().attach('费用说明图片上传请求', { body: uploadResponses.join('\n') || '未收到上传响应', contentType: 'text/plain' })
+    throw error
+  }
   const assetId = await image.getAttribute('data-asset-id')
   const created = page.waitForResponse(response => response.request().method() === 'POST' && response.url().endsWith('/value-fees'))
   await drawer.getByRole('button', { name: '保存', exact: true }).click()

@@ -14,15 +14,6 @@ const intakeDisposition = z.object({
   disposition: z.literal('intake_to_store')
 })
 
-export async function getCooperationIntakeStore(db: Prisma.TransactionClient, actorId: string) {
-  const actor = await db.account.findFirst({
-    where: { id: actorId, userType: 'mobile_admin', status: 'active' },
-    select: { adminStoreId: true }
-  })
-  if (!actor?.adminStoreId) throw createBusinessHttpError(403, '仅执行门店员工可为本申请入库')
-  return actor.adminStoreId
-}
-
 export async function completeCooperationVehicleIntake(tx: Prisma.TransactionClient, input: {
   id: string
   version: number

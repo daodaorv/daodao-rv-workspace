@@ -8,6 +8,11 @@ datasource db {
 }
 
 model Account {
+  staffNoticeReads StaffNoticeRead[]
+  staffScope String?
+  staffStores StaffStoreBinding[]
+  headquartersRoleGrants StaffHeadquartersRoleGrant[]
+  usesScopedRoleGrants Boolean @default(false)
   mallSalesLeads                          SalesLead[]                           @relation("MallLeadCustomer")
   assignedMallSalesLeads                  SalesLead[]                           @relation("MallLeadAssignee")
   cooperationPartnerAccountBinding        CooperationPartnerAccountBinding?
@@ -130,6 +135,13 @@ model Account {
   @@index([inviteRelationStatus, inviteRelationUpdatedAt])
   @@index([adminStoreId])
   @@index([adminOrganizationId])
+}
+
+model CustomStaffRole {
+  id Int @id @default(autoincrement())
+  code String @unique
+  name String
+  description String
 }
 
 model AdminRolePermission {
@@ -638,7 +650,34 @@ model SpecialOfferProduct {
   @@index([pickupStoreId])
 }
 
+model StaffStoreBinding {
+  roleGrants StaffStoreRoleGrant[]
+  accountId String
+  storeId String
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  store Store @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  @@id([accountId, storeId])
+  @@index([storeId])
+}
+
+model StaffHeadquartersRoleGrant {
+  accountId String
+  roleCode String
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  @@id([accountId, roleCode])
+}
+
+model StaffStoreRoleGrant {
+  accountId String
+  storeId String
+  roleCode String
+  binding StaffStoreBinding @relation(fields: [accountId, storeId], references: [accountId, storeId], onDelete: Cascade)
+  @@id([accountId, storeId, roleCode])
+}
+
 model Session {
+  currentStoreId String?
+  currentStore Store? @relation(fields: [currentStoreId], references: [id], onDelete: SetNull)
   id               String    @id @default(cuid())
   accountId        String
   refreshTokenHash String    @unique
@@ -1029,6 +1068,9 @@ model SpecialOfferReturnStore {
 }
 
 model Store {
+  handoffServiceLines HandoffServiceLine[]
+  staffBindings StaffStoreBinding[]
+  workingSessions Session[]
   responsibleCampsites Campsite[]
   mallViewingCapacity             Int                             @default(1)
   mallViewingSlots                MallViewingSlot[]
@@ -1061,8 +1103,6 @@ model Store {
   serviceFeeRules                 Json?
   crossStoreReturnRules           Json?
   rentalServiceFeeCents           Int                             @default(0)
-  notificationReceivers           Json?
-  defaultAssignees                Json?
   status                          String                          @default("active")
   serviceArea                     Json?
   vehicleCount                    Int                             @default(0)
@@ -1575,6 +1615,7 @@ model VehicleLock {
 }
 
 model Order {
+  handoffServiceOrder HandoffServiceOrder?
   hostingCompletionSnapshot HostingOrderCompletionSnapshot?
   specialOfferId            String?
   specialOffer              SpecialOfferProduct? @relation(fields: [specialOfferId], references: [id], onDelete: SetNull)
@@ -2779,6 +2820,8 @@ model VehicleAcceptance {
 }
 
 model CooperationPartner {
+  handoffDiscounts HandoffPayerDiscount[]
+  handoffServiceOrders HandoffServiceOrder[]
   id                  String                                @id @default(cuid())
   partnerNo           String                                @unique
   name                String @db.LongText
@@ -3688,6 +3731,7 @@ model NotificationTemplate {
 }
 
 model NotificationMessage {
+  staffReads         StaffNoticeRead[]
   id                 String                @id @default(cuid())
   templateId         String?
   recipientAccountId String?
@@ -3711,6 +3755,17 @@ model NotificationMessage {
   @@index([storeId, createdAt])
   @@index([type, status, createdAt])
   @@index([templateId, createdAt])
+}
+
+model StaffNoticeRead {
+  accountId String
+  messageId String
+  readAt DateTime @default(now())
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  message NotificationMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@id([accountId, messageId])
+  @@index([messageId])
 }
 
 model HelpCategory {
@@ -4137,6 +4192,7 @@ model CommissionAdjustment {
   orderId         String
   kind            String @db.LongText
   amountCents     Int
+  refundBasisCents Int?
   reason          String @db.LongText
   sourceReference String?
   status          String    @default("pending")
@@ -4684,4 +4740,152 @@ model MediaDeletionObject {
 
   @@index([folderId, status])
   @@index([status, updatedAt])
+}
+
+// Handoff revisions are immutable. Existing orders reference a specific revision,
+// never the catalog's mutable display name or the legacy handover pair price.
+model HandoffProject {
+  code            String @id @db.VarChar(64)
+  currentVersion  Int
+  active          Boolean @default(true)
+  revisions       HandoffProjectRevision[]
+}
+
+model HandoffProjectRevision {
+  currency        String @default("CNY") @db.Char(3)
+  serviceLines    HandoffServiceLine[]
+  projectCode     String @db.VarChar(64)
+  version         Int
+  name            String @db.VarChar(100)
+  acceptance      String @db.Text
+  unit            String @db.VarChar(16)
+  trigger         String @db.VarChar(32)
+  externalCents   Int
+  storeCents      Int
+  effectiveAt     DateTime @default(now())
+  actorId         String
+  project         HandoffProject @relation(fields: [projectCode], references: [code], onDelete: Restrict)
+  @@id([projectCode, version])
+}
+
+model HandoffServiceOrder {
+  payerDiscountBps Int @default(10000)
+  discountVersion Int?
+  id                String @id @default(cuid())
+  source            String @db.VarChar(16)
+  platformOrderId   String? @unique
+  platformOrder     Order? @relation(fields: [platformOrderId], references: [id], onDelete: Restrict)
+  externalOrderNo   String?
+  payerPartnerId    String?
+  payerPartner      CooperationPartner? @relation(fields: [payerPartnerId], references: [id], onDelete: Restrict)
+  temporaryPayer    String?
+  payerContact      String?
+  vehiclePlate      String
+  creatorId         String
+  requestKey        String
+  requestHash       String @db.Char(64)
+  createdAt         DateTime @default(now())
+  plannedPickupAt   DateTime?
+  plannedReturnAt   DateTime?
+  version           Int @default(1)
+  lines             HandoffServiceLine[]
+  parkingIntervals  HandoffParkingInterval[]
+  @@unique([creatorId, requestKey])
+  @@index([payerPartnerId, createdAt])
+  @@index([externalOrderNo])
+}
+
+model HandoffPayerDiscount {
+  partnerId String
+  version Int
+  discountBps Int
+  actorId String
+  createdAt DateTime @default(now())
+  partner CooperationPartner @relation(fields: [partnerId], references: [id], onDelete: Restrict)
+  @@id([partnerId, version])
+}
+
+model HandoffServiceLine {
+  financeEntries HandoffFinanceEntry[]
+  discountRequests HandoffDiscountRequest[]
+  approvedDiscountBps Int?
+  id              String @id @default(cuid())
+  serviceOrderId  String
+  serviceOrder    HandoffServiceOrder @relation(fields: [serviceOrderId], references: [id], onDelete: Restrict)
+  projectCode     String @db.VarChar(64)
+  projectVersion  Int
+  revision        HandoffProjectRevision @relation(fields: [projectCode, projectVersion], references: [projectCode, version], onDelete: Restrict)
+  storeId         String
+  store           Store @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  occurrence      Int @default(1)
+  dueAt           DateTime?
+  status          String @default("scheduled") @db.VarChar(32)
+  version         Int @default(1)
+  completedAt     DateTime?
+  executorId      String?
+  parkingInterval HandoffParkingInterval?
+  @@unique([serviceOrderId, projectCode, occurrence])
+  @@index([storeId, status, dueAt])
+}
+
+model HandoffDiscountRequest {
+  id String @id @default(cuid())
+  lineId String
+  line HandoffServiceLine @relation(fields: [lineId], references: [id], onDelete: Restrict)
+  applicantId String
+  requestKey String
+  reason String @db.VarChar(500)
+  discountBps Int
+  status String @default("pending")
+  decidedBy String?
+  decisionReason String? @db.VarChar(500)
+  decidedAt DateTime?
+  createdAt DateTime @default(now())
+  @@unique([applicantId, requestKey])
+  @@index([lineId, status])
+}
+
+model HandoffParkingInterval {
+  id                String @id @default(cuid())
+  serviceOrderId    String
+  serviceOrder      HandoffServiceOrder @relation(fields: [serviceOrderId], references: [id], onDelete: Restrict)
+  storeId           String
+  parkingLineId     String? @unique
+  parkingLine       HandoffServiceLine? @relation(fields: [parkingLineId], references: [id], onDelete: Restrict)
+  openPlate         String? @unique
+  enteredAt         DateTime
+  exitedAt          DateTime?
+  enteredBy         String
+  exitedBy          String?
+  entryKey          String
+  exitKey           String?
+  exitReason        String?
+  externalCents     Int?
+  storeCents        Int?
+  @@unique([enteredBy, entryKey])
+  @@index([serviceOrderId, storeId, enteredAt])
+}
+
+model HandoffFinanceEntry {
+  id String @id @default(cuid())
+  lineId String
+  line HandoffServiceLine @relation(fields:[lineId], references:[id], onDelete:Restrict)
+  // Consecutive immutable accrual revisions. Manual movements leave this null.
+  accrualVersion Int?
+  kind String @db.VarChar(24)
+  payerDelta Int @default(0)
+  storeDelta Int @default(0)
+  platformDelta Int @default(0)
+  fundingDelta Int @default(0)
+  receivedDelta Int @default(0)
+  paidDelta Int @default(0)
+  actorId String?
+  requestKey String?
+  reference String?
+  snapshot Json?
+  createdAt DateTime @default(now())
+  @@unique([lineId, accrualVersion])
+  @@unique([actorId, requestKey])
+  @@unique([lineId,kind,reference])
+  @@index([createdAt,id])
 }

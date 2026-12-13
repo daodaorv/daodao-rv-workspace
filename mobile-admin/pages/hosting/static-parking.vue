@@ -1,5 +1,10 @@
 <template>
   <view class="screen direction-b-screen operation-screen">
+    <view v-if="!canAccessParkingCustody(identity)" class="support">
+      <view>{{ identityError || (identity ? '当前工作范围没有静态停放托管权限。请在工作台确认门店；如果门店正确，请联系管理员核对该门店的托管权限。' : '正在核对权限') }}</view>
+      <navigator v-if="identity || identityError" class="action" open-type="switchTab" url="/pages/workbench/index">返回工作台</navigator>
+    </view>
+    <template v-else>
     <view v-if="error" class="error">{{ error }}</view>
     <template v-if="!selected">
       <button class="action" size="mini" :disabled="busy" @tap="load">刷新托管任务</button>
@@ -53,15 +58,18 @@
         <button class="action action-primary" :loading="busy" :disabled="busy" @tap="submit">{{ mode === 'intake' ? '确认验车入场' : '保存记录' }}</button>
       </view>
     </template>
+    </template>
   </view>
 </template>
 
 <script setup>
 import { ref } from 'vue'
+import { useStaffIdentity, canAccessParkingCustody } from '../../utils/staff-identity.js'
 import { onShow } from '@dcloudio/uni-app'
 import { downloadPhoto, request, requireSession, uploadPhoto } from '../../utils/api.js'
 
 const base = '/ops/v1/hosting/static-parking'
+const { identity, identityError, loadIdentity } = useStaffIdentity({ loadOnShow: false })
 const statusNames = { PENDING_REVIEW: '待审核', APPROVED: '待验车入场', ACTIVE: '托管中', REJECTED: '已驳回', COMPLETED: '已完成', CANCELLED: '已取消' }
 const recordStatuses = { open: '待处理', processing: '处理中', resolved: '已解决', completed: '已完成' }
 const categories = { cleaning: '清洁', battery: '电池', utilities: '水电', inspection: '检查', repair: '维修', damage: '损坏', accident: '事故', weather: '天气', theft: '失窃', other: '其他' }
@@ -166,6 +174,9 @@ function submit() {
     }
   })
 }
-onShow(() => { if (!selected.value) load(); else if (mode.value === 'history') refreshRecords() })
+onShow(async () => {
+  if (!await loadIdentity() || !canAccessParkingCustody(identity.value)) { selected.value = null; rows.value = []; return }
+  if (!selected.value) load(); else if (mode.value === 'history') refreshRecords()
+})
 </script>
 <style scoped src="../../styles/operations-direction-b.css"></style>

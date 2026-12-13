@@ -57,19 +57,20 @@
       <template v-else>
         <view class="section-title">{{ row.orderNo }} · {{ row.statusText }}</view>
         <view class="section-title">{{ row.plateNumber || '车牌待完善' }} · {{ row.vehicleName }}</view>
+        <view v-if="row.ownerNames?.length">车主：{{ row.ownerNames.join('、') }}</view>
         <view>{{ row.period }}</view>
         <view>订单金额 {{ money(row.orderAmount) }} · 实收 {{ money(row.amount) }}</view>
         <button class="action" size="mini" :disabled="busy" @tap="loadSettlementReview(row.id)">核对收益结算</button>
         <view v-if="settlementReview?.id === row.id">
-          <view v-if="settlementReview.ownerName && (settlementReview.posted || settlementReview.ownerShareAmount != null)">{{ settlementReview.posted ? '入账车主' : '完成时合同车主' }}：{{ settlementReview.ownerName }}</view>
+          <view v-if="settlementReview.ownerName && (settlementReview.posted || settlementReview.ownerShareAmount != null)">{{ settlementReview.posted ? '入账车主' : '合同快照车主' }}：{{ settlementReview.ownerName }}</view>
           <view v-if="settlementReview.posted">已入账 {{ money(settlementReview.posted.amount) }}</view>
           <template v-else>
             <view>参加分成的订单费用 {{ money(settlementReview.rentalFeeBase) }}</view>
             <template v-if="settlementReview.ownerShareAmount != null">
-              <view>完成时合同分成比例：{{ settlementReview.registeredSharePercent == null ? '待核查' : `${settlementReview.registeredSharePercent}%` }}</view>
+              <view>合同快照分成比例：{{ settlementReview.registeredSharePercent == null ? '待核查' : `${settlementReview.registeredSharePercent}%` }}</view>
               <view>车主应得：{{ money(settlementReview.ownerShareAmount) }}</view>
             </template>
-            <view v-else>尚未核实订单完成时的合同分成金额</view>
+            <view v-else>待核实合同快照及车主分成金额</view>
             <view v-for="reason in settlementReview.blockers" :key="reason">{{ reason }}</view>
             <button class="action action-primary" v-if="settlementReview.canSettle === true && settlementReview.ownerShareAmount != null && !settlementReview.blockers.length" :disabled="busy" @tap="postIncome">登记车主收益入账</button>
           </template>

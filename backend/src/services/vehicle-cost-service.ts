@@ -68,3 +68,18 @@ export async function reviseVehicleCost(tx: Prisma.TransactionClient, vehicleId:
   await tx.vehicleCostRecord.update({ where: { id: previous.id }, data: { effectiveTo: input.effectiveFrom } })
   return createVehicleCost(tx, vehicleId, createdById, input)
 }
+
+/** Locks and effective interval are shared with vehicle cost revision. */
+export async function capturePartnerSupplyCost(tx: Prisma.TransactionClient, vehicleId: string, partyId: string | null, at: Date): Promise<Prisma.InputJsonObject> {
+  const rows = await tx.$queryRaw<Array<{ id: string; pricingMode: string; amountCents: number; rateBps: number | null; effectiveFrom: Date; effectiveTo: Date | null }>>`
+    SELECT id, pricingMode, amountCents, rateBps, effectiveFrom, effectiveTo FROM VehicleCostRecord
+    WHERE vehicleId = ${vehicleId} AND costType = 'rental_daily' AND effectiveFrom <= ${at}
+      AND (effectiveTo IS NULL OR effectiveTo > ${at}) ORDER BY id LIMIT 2 FOR UPDATE
+  `
+  const record = rows[0]
+  if (!partyId || rows.length !== 1 || !record) return { partyId, reviewReason: '交车时缺少唯一有效的合作车辆成本或供车商' }
+  const evidence = { partyId, costRecordId: record.id, effectiveFrom: record.effectiveFrom.toISOString(), effectiveTo: record.effectiveTo?.toISOString() ?? null }
+  if (record.pricingMode === 'fixed') return { ...evidence, role: 'vehicle_source_floor', dailyCents: record.amountCents }
+  if (record.pricingMode === 'percentage' && record.rateBps != null) return { ...evidence, role: 'vehicle_source', basisPoints: record.rateBps }
+  return { ...evidence, reviewReason: '合作车辆成本结算方式或比例待核对' }
+}

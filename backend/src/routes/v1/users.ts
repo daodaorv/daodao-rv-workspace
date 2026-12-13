@@ -16,7 +16,7 @@ export async function registerUserRoutes(app: FastifyInstance) {
     if (!account) {
       return reply.status(404).send({ code: 404, message: '用户不存在', data: null })
     }
-    return success(await toUserPayload(account))
+    return success(await toUserPayload(account, request.user.sessionId))
   })
 
   app.put('/v1/users/profile', { preHandler: [app.authenticate] }, async (request, reply) => {
@@ -25,7 +25,7 @@ export async function registerUserRoutes(app: FastifyInstance) {
     if (!account) {
       return reply.status(404).send({ code: 404, message: '用户不存在', data: null })
     }
-    return success(await toUserPayload(account))
+    return success(await toUserPayload(account, request.user.sessionId))
   })
 
   app.get('/v1/users/wallet', { preHandler: [app.authenticate] }, async (request, reply) => {

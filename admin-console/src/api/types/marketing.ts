@@ -153,7 +153,7 @@ export interface UpdateAdminInviteRewardStatusResult extends AdminInviteRewardRe
   previousStatus: string
 }
 
-export type AdminInviteRewardRuleTriggerEvent = 'register' | 'first_order_completed'
+export type AdminInviteRewardRuleTriggerEvent = 'register' | 'first_order_completed' | 'hosting_rental_shared_order'
 
 export type AdminInviteRewardRuleRewardType = 'cash' | 'coupon'
 

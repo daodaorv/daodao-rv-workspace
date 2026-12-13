@@ -26,10 +26,11 @@ beforeAll(async () => {
 afterAll(async () => { await app?.close() })
 it('微信渠道配置复用版本校验和脱敏响应，撤权后旧凭证无法读取或维护', async () => {
   const role = { id: 1, code: 'pc_admin', type: 'admin', name: '平台管理员' }
-  const employee = await app.prisma.account.create({ data: { phone: '13900176543', passwordHash: 'disabled', nickname: '渠道配置测试', userType: 'mobile_admin', roles: [role] } })
-  const auth = headers(app.jwt.sign({ sub: employee.id, userType: 'mobile_admin', phone: employee.phone, roles: [role] }))
+  const { passwordHash } = await app.prisma.account.findUniqueOrThrow({ where: { phone: '13900000000' }, select: { passwordHash: true } })
+  const employee = await app.prisma.account.create({ data: { phone: '13900176543', passwordHash, nickname: '渠道配置测试', userType: 'staff', staffScope: 'headquarters', roles: [role] } })
   const url = '/api/ops/v1/reception-channels'
   try {
+    const auth = headers(await login(employee.phone))
     const created = await app.inject({ method: 'POST', url, headers: auth, payload: { channel: 'wechat', appId: randomUUID(), environment: 'test', displayName: '微信渠道测试', mode: 'inbox' } })
     expect(created.statusCode, created.body).toBe(200)
     const row = created.json().data

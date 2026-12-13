@@ -72,6 +72,7 @@ export function buildTemporaryBackendTestEnvironment(env = process.env, runId, d
     env: {
       ...neutralizedDotenv,
       ...processEnv,
+      ...(env.HANDOFF_H5_DIST ? { HANDOFF_H5_DIST: env.HANDOFF_H5_DIST } : {}),
       NODE_ENV: 'test',
       DATABASE_URL: databaseUrl,
       TEST_DATABASE_URL: databaseUrl,

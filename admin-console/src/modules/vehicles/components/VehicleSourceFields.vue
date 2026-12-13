@@ -12,19 +12,17 @@
     <small>{{ qualificationHint }}</small>
     <router-link v-if="cooperationManagementEnabled && sourceType === 'partner'" to="/cooperation-services/partners">去合作服务建档</router-link>
   </label>
-  <VehicleCooperationTermsFields v-if="rentalCommissionEnabled && sourceType === 'partner'" v-model="form.cooperationTerms" @validity="valid => form.termsValid = valid" />
-  <router-link v-if="rentalCommissionEnabled && sourceType === 'hosting'" to="/finance/rental-settlements/plans">到分润与合作方案设置车主锁定比例</router-link>
+  <p v-if="rentalCommissionEnabled && sourceType === 'partner'">合作车辆的租赁结算规则在车辆详情的“车辆成本”中维护。</p>
+  <p v-if="rentalCommissionEnabled && sourceType === 'hosting'">车主分润比例按实际交车时生效的托管合同执行。</p>
 </template>
 
 <script setup lang="ts">
 import { computed } from 'vue'
 import { cooperationManagementEnabled, rentalCommissionEnabled } from '@/config/business-features'
-import type { VehicleCooperationTerms } from '@/api/types/vehicles'
-import VehicleCooperationTermsFields from './VehicleCooperationTermsFields.vue'
 import { VEHICLE_SOURCE_TYPE_OPTIONS } from '../admin-vehicles-page-logic'
 
 const props = withDefaults(defineProps<{
-  form: { sourceType?: string; sourceOwnerId?: string; cooperationTerms?: VehicleCooperationTerms | null; termsValid?: boolean }
+  form: { sourceType?: string; sourceOwnerId?: string }
   owners?: Array<{ id: string; type: string; label: string }>
   options?: readonly { value: string; label: string }[]
 }>(), { owners: () => [], options: () => VEHICLE_SOURCE_TYPE_OPTIONS })
@@ -35,8 +33,6 @@ const filteredOwners = computed(() => props.owners.filter(owner => owner.type ==
 const placeholder = computed(() => sourceType.value === 'agency' ? '选择具备供车资格的代理商' : sourceType.value === 'hosting' ? '选择托管车主' : '选择合作商')
 function changeSource() {
   props.form.sourceOwnerId = ''
-  props.form.cooperationTerms = null
-  props.form.termsValid = true
 }
 
 const qualificationHint = computed(() => sourceType.value === 'agency'

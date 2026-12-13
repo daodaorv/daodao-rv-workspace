@@ -32,18 +32,22 @@ it('creates one frozen combined external service, scopes the list and requires a
   const prisma = app.prisma
   const reference = randomUUID()
   const store = await prisma.store.findFirstOrThrow({ where: { status: 'active' } })
-  const password = randomUUID()
+  const password: string = randomUUID()
   const passwordHash = await hashPassword(password)
-  const makeAccount = (userType: 'customer' | 'mobile_admin') => prisma.account.create({ data: {
+  const makeAccount = (userType: 'customer' | 'staff') => prisma.account.create({ data: {
     phone: '139' + randomInt(10_000_000, 99_999_999), passwordHash,
-    nickname: '代交接测试账号', userType, roles: [], ...(userType === 'mobile_admin' ? { adminStoreId: store.id } : {})
+    nickname: '代交接测试账号', userType, roles: [], ...(userType === 'staff' ? { staffScope: 'store', staffStores: { create: { storeId: store.id } } } : {})
   } })
-  const [partnerUser, otherUser, worker] = await Promise.all([makeAccount('customer'), makeAccount('customer'), makeAccount('mobile_admin')])
-  const actorHeaders = (actor: { id: string; phone: string; userType: string }) => ({
-    authorization: 'Bearer ' + app.jwt.sign({ sub: actor.id, phone: actor.phone, userType: actor.userType, roles: [] })
-  })
-  const scopes = { partner: actorHeaders(partnerUser), unrelated: actorHeaders(otherUser), worker: actorHeaders(worker) }
-  const admin = await prisma.account.findFirstOrThrow({ where: { phone: '13900000000', userType: 'pc_admin', status: 'active' } })
+  const [partnerUser, otherUser, worker] = await Promise.all([makeAccount('customer'), makeAccount('customer'), makeAccount('staff')])
+  const loginHeaders = async (phone: string, secret = password) => {
+    const result = await app.inject({ method: 'POST', url: '/api/v1/auth/login', payload: { phone, password: secret } })
+    expect(result.statusCode, result.body).toBe(200)
+    return { authorization: 'Bearer ' + result.json().data.token }
+  }
+  const scopes = { partner: await loginHeaders(partnerUser.phone), unrelated: await loginHeaders(otherUser.phone), worker: await loginHeaders(worker.phone) }
+  expect((await app.inject({ method: 'PUT', url: '/api/v1/auth/workspace', headers: scopes.worker, payload: { storeId: store.id } })).statusCode).toBe(200)
+  const admin = await prisma.account.findUniqueOrThrow({ where: { phone: '13900000000' } })
+  const adminHeaders = await loginHeaders(admin.phone, 'Passw0rd!')
   const partner = await prisma.cooperationPartner.create({ data: {
     partnerNo: reference, name: '代交接测试合作方', entityType: 'company', entityName: '测试主体',
     contactName: '测试联系人', contactPhone: '', status: 'active', storeScopeMode: 'selected_stores', stores: { create: { storeId: store.id } }, createdById: admin.id, updatedById: admin.id,
@@ -90,7 +94,22 @@ it('creates one frozen combined external service, scopes the list and requires a
   expect((await app.inject({ url: partnerApi + '/options?storeId=unassigned-store', headers: portalHeaders })).statusCode).toBe(403)
   expect((await app.inject({ method: 'POST', url: partnerApi, headers: portalHeaders, payload: { ...body, orderId: 'test-main-order' } })).statusCode).toBe(400)
   expect((await app.inject({ method: 'POST', url: partnerApi, headers: portalHeaders, payload: { ...body, storeId: 'unassigned-store' } })).statusCode).toBe(403)
-  const created = await app.inject({ method: 'POST', url: partnerApi, headers: portalHeaders, payload: body })
+  vi.stubEnv('HANDOFF_SERVICES_ENABLED','true')
+  vi.stubEnv('HANDOFF_EXTERNAL_PILOT_STORE_ID',store.id)
+  vi.stubEnv('HANDOFF_EXTERNAL_PILOT_PARTNER_ID','')
+  const legacySubmit = () => app.inject({method:'POST',url:partnerApi,headers:portalHeaders,payload:body})
+  const pcRequestId=randomUUID()
+  const pcSubmit=()=>app.inject({method:'POST',url:pcApi,headers:adminHeaders,payload:{requestId:pcRequestId,orderType:'external',externalOrderNo:'pc-'+reference,vehicleId:vehicle.id,storeId:store.id,serviceCode:'handover',expectedStartAt:body.expectedStartAt}})
+  await prisma.vehicle.update({where:{id:vehicle.id},data:{sourceType:'partner',sourceOwnerId:partner.id}})
+  expect((await pcSubmit()).statusCode).toBe(409)
+  expect((await legacySubmit()).statusCode).toBe(409)
+  vi.stubEnv('HANDOFF_EXTERNAL_PILOT_PARTNER_ID',partner.id)
+  expect((await pcSubmit()).statusCode).toBe(409)
+  expect(await prisma.cooperationServiceOrder.count({where:{id:'cs-'+pcRequestId}})).toBe(0)
+  expect((await legacySubmit()).statusCode).toBe(409)
+  vi.stubEnv('HANDOFF_EXTERNAL_PILOT_PARTNER_ID','other-pilot-partner')
+  await prisma.vehicle.update({where:{id:vehicle.id},data:{sourceType:'self_operated',sourceOwnerId:null}})
+  const created = await legacySubmit()
   expect(created.statusCode, created.body).toBe(200)
   const data = created.json().data
   expect((await app.inject({ method: 'POST', url: partnerApi, headers: portalHeaders, payload: body })).json().data.id).toBe(data.id)
@@ -101,7 +120,7 @@ it('creates one frozen combined external service, scopes the list and requires a
   expect(await prisma.cooperationServiceOrder.findUnique({ where: { id: data.id } })).toMatchObject({
     orderId: null, orderType: 'external', settlementDirection: 'receivable', services: body.services, ruleId: rule.id, status: 'pending', handoverAmountCents: null
   })
-  const listPc = (filters: string) => app.inject({ url: pcApi + '?partnerId=' + partner.id + '&' + filters, headers: actorHeaders(admin) })
+  const listPc = (filters: string) => app.inject({ url: pcApi + '?partnerId=' + partner.id + '&' + filters, headers: adminHeaders })
   const conflicting = await listPc('service=external&orderType=platform')
   expect(conflicting.statusCode, conflicting.body).toBe(200)
   expect(conflicting.json().data).toMatchObject({ total: 0, items: [] })
@@ -115,18 +134,18 @@ it('creates one frozen combined external service, scopes the list and requires a
   expect(listing.statusCode, listing.body).toBe(200)
   expect(listing.json().data).toMatchObject({ items: [{ id: data.id, frozenRates: { handoverPairCents: 21300, parkingDayCents: 700 } }] })
   const updated = await app.inject({
-    method: 'PATCH', url: pcApi + '/' + data.id, headers: actorHeaders(admin),
+    method: 'PATCH', url: pcApi + '/' + data.id, headers: adminHeaders,
     payload: { expectedVersion: 1, expectedStartAt: body.expectedStartAt, expectedEndAt: body.expectedEndAt, remark: '更新交接说明' }
   })
   expect(updated.statusCode, updated.body).toBe(200)
   expect(updated.json().data).toMatchObject({ version: 2, remark: '更新交接说明', ruleId: rule.id, externalOrderNo: body.externalOrderNo })
   const staleUpdate = await app.inject({
-    method: 'PATCH', url: pcApi + '/' + data.id, headers: actorHeaders(admin),
+    method: 'PATCH', url: pcApi + '/' + data.id, headers: adminHeaders,
     payload: { expectedVersion: 1, expectedStartAt: body.expectedStartAt, expectedEndAt: body.expectedEndAt, remark: '过期更新' }
   })
   expect(staleUpdate.statusCode).toBe(409)
   const assignment = await app.inject({
-    method: 'POST', url: pcApi + '/' + data.id + '/confirm-handover', headers: actorHeaders(admin),
+    method: 'POST', url: pcApi + '/' + data.id + '/confirm-handover', headers: adminHeaders,
     payload: { expectedVersion: 2, signerPhone: partnerUser.phone, assigneePhone: worker.phone, authorizationRef: '测试授权档案', checkedAuthorization: true }
   })
   expect(assignment.statusCode, assignment.body).toBe(200)
@@ -171,6 +190,35 @@ it('creates one frozen combined external service, scopes the list and requires a
   expect(await prisma.cooperationServiceOrder.findUnique({ where: { id: outsideId } })).toMatchObject({ handoverAmountCents: config.handoverPairCents })
   expect(await prisma.vehicle.findUnique({ where: { licensePlate: outsideOrder.licensePlate.toUpperCase() } })).toBeNull()
 
+  await prisma.vehicle.update({where:{id:vehicle.id},data:{sourceType:'partner',sourceOwnerId:partner.id}})
+  const pcCreated=await pcSubmit()
+  expect(pcCreated.statusCode,pcCreated.body).toBe(200)
+  expect(pcCreated.json().data.partnerId).toBe(partner.id)
+  const otherStore=await prisma.store.findFirstOrThrow({where:{id:{not:store.id},status:'active'}})
+  const rental=await prisma.order.create({data:{orderNo:'cut-'+reference.slice(0,16),accountId:partnerUser.id,vehicleId:vehicle.id,pickupStoreId:store.id,returnStoreId:store.id,pickupTime:new Date(body.expectedStartAt),returnTime:new Date(body.expectedEndAt),status:'ready',totalAmount:100,actualAmount:100,contactName:body.contactName,contactPhone:body.contactPhone}})
+  const platformRequest=randomUUID()
+  const submitPlatform=(orderId=rental.id,requestId=platformRequest)=>app.inject({method:'POST',url:pcApi,headers:adminHeaders,payload:{requestId,orderType:'platform',orderId,vehicleId:vehicle.id,storeId:store.id,serviceCode:'handover',expectedStartAt:body.expectedStartAt}})
+  vi.stubEnv('HANDOFF_PLATFORM_PILOT_STORE_ID',store.id)
+  vi.stubEnv('HANDOFF_SERVICES_CUTOVER_AT',rental.createdAt.toISOString())
+  expect((await submitPlatform()).statusCode).toBe(409)
+  expect(await prisma.cooperationServiceOrder.count({where:{id:'cs-'+platformRequest}})).toBe(0)
+  await prisma.order.update({where:{id:rental.id},data:{returnStoreId:otherStore.id}})
+  const planned=await prisma.handoffServiceOrder.create({data:{source:'platform',platformOrderId:rental.id,vehiclePlate:vehicle.licensePlate!,creatorId:admin.id,requestKey:randomUUID(),requestHash:'a'.repeat(64)}})
+  const duplicate=await submitPlatform()
+  expect(duplicate.statusCode,duplicate.body).toBe(409)
+  expect(duplicate.json().message).toContain('已有取还车服务单')
+  expect(await prisma.cooperationServiceOrder.count({where:{orderId:rental.id}})).toBe(0)
+  await prisma.handoffServiceOrder.delete({where:{id:planned.id}})
+  try {
+    await prisma.store.update({where:{id:store.id},data:{ownerPartnerId:partner.id}})
+    const nonPilot=await submitPlatform()
+    expect(nonPilot.statusCode,nonPilot.body).toBe(200)
+    expect(nonPilot.json().data.orderId).toBe(rental.id)
+    const historical=await prisma.order.create({data:{orderNo:'old-'+reference.slice(0,16),accountId:partnerUser.id,vehicleId:vehicle.id,pickupStoreId:store.id,returnStoreId:store.id,pickupTime:rental.pickupTime,returnTime:rental.returnTime,status:'ready',totalAmount:100,actualAmount:100,contactName:body.contactName,contactPhone:body.contactPhone,createdAt:new Date(rental.createdAt.getTime()-1000)}})
+    const legacy=await submitPlatform(historical.id,randomUUID())
+    expect(legacy.statusCode,legacy.body).toBe(200)
+    expect(legacy.json().data.orderId).toBe(historical.id)
+  } finally { await prisma.store.update({where:{id:store.id},data:{ownerPartnerId:store.ownerPartnerId}}) }
   await prisma.cooperationPartnerAccountBinding.update({ where: { accountId: partnerUser.id }, data: { status: 'inactive' } })
   for (const url of [partnerApi, partnerApi + '/options', partnerApi + '/' + data.id]) {
     expect((await app.inject({ url, headers: portalHeaders })).statusCode).toBe(403)

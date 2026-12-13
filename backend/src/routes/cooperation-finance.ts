@@ -18,8 +18,6 @@ const pageSchema=z.object({page:z.coerce.number().int().min(1).max(100000).defau
 function parse<T extends z.ZodTypeAny>(schema:T,value:unknown):z.output<T> {const parsed=schema.safeParse(value);if(!parsed.success)throw createHttpError(400,'提交内容不完整或格式无效，请核对');return parsed.data}
 async function scopeFor(app:FastifyInstance,request:FastifyRequest) {
   if(process.env.COOPERATION_MANAGEMENT_ENABLED!=='true')throw createHttpError(503,'合作财务尚未启用')
-  const actor=await app.prisma.account.findUnique({where:{id:request.user.sub},select:{userType:true,status:true}})
-  if(!actor||actor.status!=='active'||actor.userType!=='pc_admin')throw createHttpError(403,'仅有效的PC财务授权账号可操作')
   const scope=await getAdminDataScope(app,request)
   return scope.type==='platform'?{}:{storeId:scope.storeId??'__denied__'}
 }

@@ -1,0 +1,22 @@
+CREATE TABLE HandoffFinanceEntry (
+  id VARCHAR(191) NOT NULL PRIMARY KEY,
+  lineId VARCHAR(191) NOT NULL,
+  accrualVersion INT NULL,
+  kind VARCHAR(24) NOT NULL,
+  payerDelta INT NOT NULL DEFAULT 0,
+  storeDelta INT NOT NULL DEFAULT 0,
+  platformDelta INT NOT NULL DEFAULT 0,
+  fundingDelta INT NOT NULL DEFAULT 0,
+  receivedDelta INT NOT NULL DEFAULT 0,
+  paidDelta INT NOT NULL DEFAULT 0,
+  actorId VARCHAR(191) NULL,
+  requestKey VARCHAR(191) NULL,
+  reference VARCHAR(191) NULL,
+  snapshot JSON NULL,
+  createdAt DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  UNIQUE INDEX HandoffFinanceEntry_lineId_accrualVersion_key (lineId,accrualVersion),
+  UNIQUE INDEX HandoffFinanceEntry_actorId_requestKey_key (actorId,requestKey),
+  UNIQUE INDEX HandoffFinanceEntry_lineId_kind_reference_key (lineId,kind,reference),
+  INDEX HandoffFinanceEntry_createdAt_id_idx (createdAt,id),
+  CONSTRAINT HandoffFinanceEntry_lineId_fkey FOREIGN KEY (lineId) REFERENCES HandoffServiceLine(id) ON DELETE RESTRICT ON UPDATE CASCADE
+) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;

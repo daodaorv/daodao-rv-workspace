@@ -30,7 +30,7 @@
           <el-option v-for="(label, value) in statusFilters" :key="value" :label="label" :value="value" />
         </el-select>
         <el-button @click="search">查询</el-button>
-        <el-button type="primary" @click="openNew">发起申请</el-button>
+        <el-button v-if="!handoffServicesEnabled" type="primary" @click="openNew">发起申请</el-button>
       </div>
       <el-table v-loading="busy" :data="items">
         <el-table-column prop="serviceNo" label="申请单号" min-width="160" />
@@ -109,6 +109,7 @@
 </template>
 
 <script setup lang="ts">
+import { handoffServicesEnabled } from '@/config/business-features'
 import { onMounted, reactive, ref } from 'vue'
 import {
   getPartnerApplication, getPartnerApplicationOptions, listPartnerApplications, loginPartner, partnerApplicationInput, PartnerSessionExpired, submitPartnerApplication,

@@ -1,5 +1,15 @@
 # 托管模块变更记录
 
+## v2026.12.09-hosting-order-basis · 2026-12-09
+
+- 普通租赁及特惠租赁在交车事务锁定实际车辆、合同、车主、比例和取还门店依据。交车前改派重新匹配车辆适用方案，重复完单及异常补收只使用已有依据。
+- 新版车主应付取统一基数分录，逐单收益入钱包时引用扣除累计退款冲减后的金额。PC、移动管理端及小程序按同一份分账依据展示；历史入账流水可查。
+- PC 托管收益复核接口 `POST /api/admin/v1/hosting/income-ledger/:orderId/review-contract` 接收原托管申请编号 applicationNo 与复核理由 reason。平台权限、双方签署交车记录、实际车辆、已归档签约资料、合同有效期、原始附件均需匹配。复核保留人员、原因和修改前后内容；已有分录及流水的订单走冲正。
+- 文档为本记录与 miniprogram/docs/小程序端API.md；共用分账契约以 docs/contract-sync.md 为准。托管履约与收益读取复用已有快照表及订单归因 JSON；此项无需改托管表结构。
+- 验证命令 npm.cmd test --prefix backend -- hosting-completion-snapshot.contract.test.ts admin-hosting-operations.contract.test.ts hosting.contract.test.ts hosting-pickup-review.test.ts，隔离 MySQL 4 文件 28 项通过。小程序及移动管理端需在 HBuilderX 中人工编译验证。
+- 回滚时停用新版方案，保留已冻结合同、分录、审核和钱包流水；已入账资金使用财务冲正。待核对订单禁止读取当前合同倒推历史。
+
+
 ## v2026.12.02-commission-cooperation · 2026-12-02
 
 - 变更文档包括本记录、`docs/contract-sync.md` 和 `miniprogram/docs/小程序端API.md`。
@@ -173,3 +183,10 @@
 - 代码/schema/API：移动管理端现场任务删除“扫码填入”入口、`scanCode`/`scanSource` 现场结果字段和扫码工具导出；托管核验继续使用 `vehicleId`、车牌、门店和业务形态，不再保留 VIN 输入或 VIN 测试 fixture。拍照、定位、签名、离线草稿、检查项和异常记录不变。
 - 验证：`npm.cmd --prefix mobile-admin run test:unit`，200/200 通过；运行代码、移动端测试和商城只读审计测试不再生成业务 VIN 数据。
 - 兼容/回滚：这是未正式运营阶段的直接契约收口；不提供旧扫码/VIN 字段兼容。回滚前必须重新获得产品确认并恢复对应四端契约、测试和权限边界。
+## v2026.12.09-hosting-segment-payout · 2026-12-09
+
+- `docs/contract-sync.md` 同步换车段、车主应付、分配依据、CSV 和退款冲减口径。托管结算以每名车主的原分录支付。已支付且发生退款时，冲回原钱包资金批次并留存调整流水，余额不足部分记录待追偿。
+- 两车主隔离库专项 `hosting-segment-payout.contract.test.ts` 通过，覆盖并发支付、重复退款及累计冲减。单车历史流水仍可核查，已入账款项通过审核冲正处理。HBuilderX 编译、真机和真实支付待验证。
+- 钱包原批次仅余 5 元、应冲 35 元时，隔离测试确认实际扣回 5 元并登记剩余 30 元待追偿；另一位车主按自己的分录扣回 30 元。并发重放同笔退款只产生一次调整。
+- PC 与移动端收益台账按订单展示车主名单。隔离接口验收分别以原车及其车主、新车及其车主筛选同一换车订单，均能检索并核对两名车主。
+- 最终门禁依次执行 `npm.cmd run lint`、`npm.cmd run typecheck`、`npm.cmd run build --prefix admin-console` 和 `npm.cmd test`，总退出码 0。后端 210 个文件、1,265 项通过、4 项跳过，PC 136 个文件、916 项通过，Chromium 35 项通过。隔离测试库精确清理。统一基数及分段专项 11 项通过，覆盖零基数、比例恰满 100% 与尾差。需在 HBuilderX 中人工编译验证；微信真机及真实支付未覆盖。

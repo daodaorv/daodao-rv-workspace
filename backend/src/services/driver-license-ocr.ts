@@ -35,7 +35,7 @@ export function parseDriverLicenseValidTo(value: string) {
 }
 
 async function notifyOcrAdmins(db: PrismaClient, errorType: string) {
-  const admins = await db.account.findMany({ where: { userType: 'pc_admin', status: 'active' }, select: { id: true, roles: true } })
+  const admins = await db.account.findMany({ where: { userType: 'staff', staffScope: 'headquarters', status: 'active' }, select: { id: true, roles: true } })
   for (const admin of admins) {
     const permissions = await resolveRolePermissions(db, admin.roles)
     if (!permissions.includes('system.settings.manage')) continue
@@ -75,6 +75,7 @@ export async function recognizeDriverLicense(db: PrismaClient, accountId: string
   const image = await readOssAssetContent({ objectKey: front.objectKey!, storage: { get: async key => client.get(key) } })
   if (image.length >= MAX_IMAGE_BYTES) throw createBusinessHttpError(400, '驾驶证照片需小于 2MB')
   let result: { errcode?: number; errmsg?: string; id_num?: string; name?: string; car_class?: string; valid_to?: string }
+  let failureKind: 'quota' | 'upstream' = 'upstream'
   try {
     const token = await getWechatToken(db)
     const form = new FormData()
@@ -84,12 +85,12 @@ export async function recognizeDriverLicense(db: PrismaClient, accountId: string
     if (!response.ok || result.errcode) {
       const quota = [45009, 45011].includes(result.errcode ?? 0)
       const unavailable = quota || response.status >= 500 || [40001, 40013, 41001, 42001, 48001].includes(result.errcode ?? 0)
-      if (unavailable) await notifyOcrAdmins(db, quota ? 'quota' : 'upstream')
+      if (quota) failureKind = 'quota'
       throw createBusinessHttpError(unavailable ? 503 : 422, quota ? '驾驶证识别额度暂不可用，请稍后重试' : unavailable ? '驾驶证识别服务暂不可用，请稍后重试' : '驾驶证识别失败，请重拍')
     }
   } catch (error) {
     if (error instanceof Error && 'statusCode' in error) {
-      if (Number((error as { statusCode: number }).statusCode) === 503) await notifyOcrAdmins(db, 'upstream')
+      if (Number((error as { statusCode: number }).statusCode) === 503) await notifyOcrAdmins(db, failureKind)
       throw error
     }
     await notifyOcrAdmins(db, 'upstream')

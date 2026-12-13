@@ -2,20 +2,31 @@ import { vi } from 'vitest'
 vi.mock('../src/services/oss-config-service.js', () => import('./fixtures/oss-config-mock.js'))
 import { describe, expect, it } from 'vitest'
 import { randomUUID } from 'node:crypto'
+import { hashPassword } from '../src/lib/auth.js'
 import { createApp } from '../src/app.js'
 
 it('现场人员只读取本人门店的分配预约并登记真实到店结果', async () => {
   const app = await createApp()
-  const stores = await app.prisma.store.findMany({ take: 2 })
-  const staff = await app.prisma.account.create({ data: { phone: `mall-ops-${randomUUID()}`, nickname: '看车接待', passwordHash: 'unused', userType: 'mobile_admin', adminStoreId: stores[0].id, roles: [] } })
+  const stores = await app.prisma.store.findMany({ where: { status: 'active' }, take: 2 })
+  const staff = await app.prisma.account.create({ data: { phone: '13900452988', nickname: '看车接待', passwordHash: await hashPassword('Passw0rd!'), userType: 'staff', staffScope: 'store', staffStores: { create: stores.map(({ id }) => ({ storeId: id })) }, roles: [] } })
   const listing = await app.prisma.salesListing.create({ data: { listingType: 'new_preorder', title: '现场预约', storeId: stores[0].id, media: [], publicSnapshot: {}, createdById: staff.id } })
   const lead = await app.prisma.salesLead.create({ data: { accountId: staff.id, assigneeId: staff.id, listingId: listing.id } })
   const appointment = await app.prisma.vehicleViewingAppointment.create({ data: { accountId: staff.id, leadId: lead.id, listingId: listing.id, storeId: stores[0].id, startsAt: new Date(Date.now()-7200000), endsAt: new Date(Date.now()-3600000), contact: {}, status: 'confirmed' } })
-  const token = app.jwt.sign({ sub: staff.id, phone: staff.phone, userType: 'mobile_admin', roles: [] })
+  const login = async (phone: string) => {
+    const response = await app.inject({ method: 'POST', url: '/api/v1/auth/login', payload: { phone, password: 'Passw0rd!' } })
+    expect(response.statusCode, response.body).toBe(200)
+    return response.json().data.token as string
+  }
+  const token = await login(staff.phone)
+  const selectStore = async (storeId: string) => {
+    const response = await app.inject({ method: 'PUT', url: '/api/v1/auth/workspace', headers: { authorization: `Bearer ${token}` }, payload: { storeId } })
+    expect(response.statusCode, response.body).toBe(200)
+  }
+  await selectStore(stores[0].id)
   const headers = { authorization: `Bearer ${token}` }
   try {
     const admin = await app.prisma.account.findUniqueOrThrow({ where: { phone: '13900000000' } })
-    const adminToken = app.jwt.sign({ sub: admin.id, phone: admin.phone, userType: 'pc_admin', roles: [] })
+    const adminToken = await login(admin.phone)
     const officeUrl = `/api/ops/v1/mall/leads/${lead.id}/assignees`
     expect((await app.inject({ method: 'GET', url: officeUrl, headers })).statusCode).toBe(403)
     await app.prisma.account.update({ where: { id: staff.id }, data: { roles: JSON.parse(JSON.stringify(admin.roles)) } })
@@ -30,10 +41,10 @@ it('现场人员只读取本人门店的分配预约并登记真实到店结果'
     const list = await app.inject({ method: 'GET', url: '/api/ops/v1/mall/appointments', headers })
     expect(list.statusCode, list.body).toBe(200)
     expect(list.json().data.items.map((item: any)=>item.id)).toContain(appointment.id)
-    await app.prisma.account.update({ where: { id: staff.id }, data: { adminStoreId: stores[1].id } })
+    await selectStore(stores[1].id)
     const cross = await app.inject({ method: 'POST', url: `/api/ops/v1/mall/appointments/${appointment.id}/result`, headers, payload: { status: 'completed', expectedVersion: appointment.updatedAt.toISOString(), reason: '到店核验' } })
     expect(cross.statusCode).toBe(404)
-    await app.prisma.account.update({ where: { id: staff.id }, data: { adminStoreId: stores[0].id } })
+    await selectStore(stores[0].id)
     await app.prisma.salesLead.update({ where: { id: lead.id }, data: { assigneeId: null } })
     expect((await app.inject({ method: 'GET', url: '/api/ops/v1/mall/appointments', headers })).json().data.items).toEqual([])
     await app.prisma.salesLead.update({ where: { id: lead.id }, data: { assigneeId: staff.id } })
@@ -53,11 +64,15 @@ it('现场人员只读取本人门店的分配预约并登记真实到店结果'
 
 it('交付凭证上传严格绑定当前人员和任务', async () => {
   const app = await createApp()
-  const store = await app.prisma.store.findFirstOrThrow()
-  const staff = await app.prisma.account.create({ data: { phone: `mall-delivery-${randomUUID()}`, nickname: '交付人员', passwordHash: 'unused', userType: 'mobile_admin', adminStoreId: store.id, roles: [] } })
+  const store = await app.prisma.store.findFirstOrThrow({ where: { status: 'active' } })
+  const staff = await app.prisma.account.create({ data: { phone: '13900452987', nickname: '交付人员', passwordHash: await hashPassword('Passw0rd!'), userType: 'staff', staffScope: 'store', staffStores: { create: { storeId: store.id } }, roles: [] } })
   const order = await app.prisma.salesTransactionOrder.create({ data: { orderNo: `OPS-${randomUUID()}`, businessType: 'used_vehicle_sale', buyerAccountId: staff.id, status: 'paid', totalAmountCents: 100, paidAmountCents: 100, resourceSnapshot: {}, feeSnapshot: [], createdById: staff.id } })
   const task = await app.prisma.mallDeliveryTask.create({ data: { orderId: order.id, storeId: store.id, assigneeId: staff.id, status: 'in_progress' } })
-  const token = app.jwt.sign({ sub: staff.id, phone: staff.phone, userType: 'mobile_admin', roles: [] })
+  const login = await app.inject({ method: 'POST', url: '/api/v1/auth/login', payload: { phone: staff.phone, password: 'Passw0rd!' } })
+  expect(login.statusCode, login.body).toBe(200)
+  const token = login.json().data.token
+  const workspace = await app.inject({ method: 'PUT', url: '/api/v1/auth/workspace', headers: { authorization: `Bearer ${token}` }, payload: { storeId: store.id } })
+  expect(workspace.statusCode, workspace.body).toBe(200)
   const boundary = 'mall-delivery-boundary'
   const payload = Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="delivery.txt"\r\nContent-Type: text/plain\r\n\r\ndelivery evidence\r\n--${boundary}--\r\n`)
   try {

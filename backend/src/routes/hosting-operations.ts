@@ -1,3 +1,6 @@
+import { reviewSegmentedHostingPayout } from '../services/hosting-segment-payout.js'
+import { reviewHostingPickupEvidence } from '../services/hosting-pickup-review.js'
+import { postRentalCommissionAtCompletion } from '../services/rental-commission.js'
 import { staticParkingMonthlyFee } from '../lib/static-parking-pricing.js'
 import { createBusinessHttpError } from '../lib/http-error.js'
 import { vehicleTypeSchema } from '../lib/vehicle-type-schema.js'
@@ -124,12 +127,6 @@ type HostingAssetRiskRecord = {
   riskLevel: HostingAssetRiskLevel
   message: string
   dueAt: string | null
-}
-
-function ensurePcAdminUser(request: { user: { userType: string } }) {
-  if (request.user.userType !== 'pc_admin') {
-    throw new Error('pc admin permission required')
-  }
 }
 
 function sendError(reply: { status: (code: number) => { send: (payload: unknown) => unknown } }, statusCode: number, message: string) {
@@ -827,8 +824,7 @@ export const registerOpsStaticParkingManagement = (app: FastifyInstance) => regi
 
 async function registerHostingLedgerReads(app: FastifyInstance, mobile: boolean) {
   const authorize = async (request: FastifyRequest) => {
-    if (mobile) await ensurePlatformStaffPermission(app, request, 'hosting.operations.manage')
-    else ensurePcAdminUser(request)
+    await ensurePlatformStaffPermission(app, request, 'hosting.operations.manage')
   }
   app.get('/v1/hosting/vehicle-bindings', { preHandler: [app.authenticate, authorize] }, async (request, reply) => {
     try {
@@ -932,18 +928,26 @@ async function registerHostingLedgerReads(app: FastifyInstance, mobile: boolean)
       const active = bindings.filter(b => b.status === 'active')
       const currentOwner = new Map<string,string | null>()
       for (const b of active) currentOwner.set(b.vehicleId, currentOwner.has(b.vehicleId) ? null : b.accountId)
-      const orders = await listIncomeOrders(app, { vehicleIds: [], startDate, endDate, scope: { ...vehicleFilter, OR: [
+      const orders = await listIncomeOrders(app, { vehicleIds: [], startDate, endDate, scope: { ...(query.vehicleId ? { AND: [{ OR: [{ vehicleId: query.vehicleId }, { attributionSnapshot: { path: '$.rentalFulfillmentSegments[*].vehicleId', array_contains: query.vehicleId } }] }] } : {}), OR: [
         { id: { in: postedIds } }, { hostingCompletionSnapshot: { is: { bindingId: { not: null } } } },
         { vehicleId: { in: [...new Set(bindings.map(b => b.vehicleId))] } }
       ] } })
       const snapshots = await app.prisma.hostingOrderCompletionSnapshot.findMany({ where: { orderId: { in: orders.map(o => o.id) } }, select: { orderId: true, ownerAccountId: true } })
       const captured = new Map(snapshots.map(row => [row.orderId, row.ownerAccountId]))
       const ownerFor = (row: typeof orders[number]) => postedOwners.get(row.id) ?? (captured.has(row.id) ? captured.get(row.id) : ['completed','settled'].includes(row.status) ? null : currentOwner.get(row.vehicleId)) ?? null
-      const filtered = query.accountId ? orders.filter(row => ownerFor(row) === query.accountId) : orders
+      const ownerRows = await app.prisma.commissionAllocation.findMany({ where: { orderId: { in: orders.map(order => order.id) }, partyRole: 'hosting_owner' }, select: { partyId: true, orderId: true } })
+      const beneficiaries = new Map<string, string[]>()
+      for (const row of ownerRows) {
+        const ids = beneficiaries.get(row.orderId) ?? []
+        ids.push(row.partyId)
+        beneficiaries.set(row.orderId, ids)
+      }
+      const ownersFor = (order: typeof orders[number]) => beneficiaries.get(order.id) ?? [ownerFor(order)].filter((id): id is string => id !== null)
+      const filtered = query.accountId ? orders.filter(row => ownersFor(row).includes(query.accountId!)) : orders
       const metrics = buildIncomeMetrics(filtered)
       const skip = (query.page - 1) * query.pageSize
       const pagedOrders = filtered.slice(skip, skip + query.pageSize)
-      const ownerIds = pagedOrders.map(ownerFor).filter((id): id is string => id !== null)
+      const ownerIds = pagedOrders.flatMap(ownersFor)
       const accounts = await app.prisma.account.findMany({ where: { id: { in: [...new Set(ownerIds)] } }, select: { id: true, nickname: true, phone: !mobile } })
       const owners = new Map(accounts.map(row => [row.id, row]))
 
@@ -952,8 +956,9 @@ async function registerHostingLedgerReads(app: FastifyInstance, mobile: boolean)
         incomeRecords: pagedOrders.map((order) => ({
           id: order.id,
           orderNo: order.orderNo,
-          accountId: ownerFor(order),
-          account: owners.get(ownerFor(order) ?? '') ?? null,
+          accountId: ownersFor(order).length === 1 ? ownersFor(order)[0] : null,
+          account: ownersFor(order).length === 1 ? owners.get(ownersFor(order)[0]) ?? null : null,
+          ownerNames: ownersFor(order).map(id => owners.get(id)?.nickname || id),
           vehicleId: order.vehicleId,
           vehicleName: order.vehicle.name,
           plateNumber: order.vehicle.licensePlate,
@@ -1221,19 +1226,31 @@ function registerHostingSettlementReview(app: FastifyInstance, mobile: boolean) 
   }
   app.get('/v1/hosting/income-ledger/:orderId/settlement-review', { preHandler: [app.authenticate, authorize] }, async request => {
     const { orderId } = z.object({ orderId: z.string().trim().min(1) }).parse(request.params)
-    const result = await app.prisma.$transaction(tx => hostingOrderSettlementBasis(tx, orderId, false))
+    const result = await app.prisma.$transaction(async tx => await reviewSegmentedHostingPayout(tx, orderId) ?? await hostingOrderSettlementBasis(tx, orderId, false))
     return success(result.review)
+  })
+  if (!mobile) app.post('/v1/hosting/income-ledger/:orderId/review-contract', { preHandler: [app.authenticate, authorize] }, async request => {
+    const { orderId } = z.object({ orderId: z.string().trim().min(1) }).parse(request.params)
+    const body = z.object({ applicationNo: z.string().trim().min(1).max(100), reason: z.string().trim().min(5).max(300) }).strict().parse(request.body)
+    await app.prisma.$transaction(async tx => {
+      await reviewHostingPickupEvidence(tx, orderId, body.applicationNo, request.user.sub, body.reason)
+      await postRentalCommissionAtCompletion(tx, orderId)
+    })
+    return success({ orderId })
   })
   app.post('/v1/hosting/income-ledger/:orderId/settle', { preHandler: [app.authenticate, authorize] }, async (request, reply) => {
     const { orderId } = z.object({ orderId: z.string().trim().min(1) }).parse(request.params)
     const result = await app.prisma.$transaction(async tx => {
-      const { order, snapshot, posted, feeBase, amount, review } = await hostingOrderSettlementBasis(tx, orderId, true)
+      const segmented = await reviewSegmentedHostingPayout(tx, orderId, request.user.sub)
+      if (segmented) return { id: orderId, amount: segmented.amount, accountId: null }
+      const { order, snapshot, posted, feeBase, amount, allocationId, review } = await hostingOrderSettlementBasis(tx, orderId, true)
       if (posted) return { id: orderId, amount: posted.amount, accountId: posted.accountId }
-      if (!review.canSettle || amount == null || !snapshot?.bindingId || !snapshot.ownerAccountId) throw createBusinessHttpError(409, review.blockers.join('、') || '缺少订单完成时的有效合同依据')
+      if (!review.canSettle || amount == null || !snapshot?.bindingId || !snapshot.ownerAccountId) throw createBusinessHttpError(409, review.blockers.join('、') || '缺少有效的履约合同依据')
       await creditWalletFunding(tx, { accountId: snapshot.ownerAccountId, fundingType: 'commission', amount, sourceType: 'hosting_order_income', sourceId: order.id, refundable: false, withdrawable: true, description: `托管订单 ${order.orderNo} 逐单收益结算`, relatedType: 'hosting_order_income', relatedId: order.id })
+      if (allocationId) await tx.commissionAllocation.update({ where: { id: allocationId }, data: { status: 'settled', settledAt: new Date() } })
       const summary = await getWalletAvailability(tx, snapshot.ownerAccountId)
       await createWalletTransaction(tx, { accountId: snapshot.ownerAccountId, type: 'INCOME', source: 'COMMISSION', status: 'success', amount, balanceAfter: summary?.balance ?? amount, description: `托管订单 ${order.orderNo} 逐单收益结算`, relatedType: 'hosting_order_income', relatedId: order.id })
-      await writeHostingBindingAudit(tx, { action: 'income_payout.settle', actorId: request.user.sub, targetId: snapshot.bindingId, after: { orderId: order.id, accountId: snapshot.ownerAccountId, amountCents: amount, feeBaseCents: feeBase, revenueSharePercent: snapshot.revenueSharePercent, completedAt: snapshot.capturedAt.toISOString(), contractNo: snapshot.contractNo } })
+      await writeHostingBindingAudit(tx, { action: 'income_payout.settle', actorId: request.user.sub, targetId: snapshot.bindingId, after: { orderId: order.id, accountId: snapshot.ownerAccountId, amountCents: amount, feeBaseCents: feeBase, revenueSharePercent: snapshot.revenueSharePercent, contractCapturedAt: snapshot.capturedAt.toISOString(), contractNo: snapshot.contractNo } })
       return { id: order.id, amount, accountId: snapshot.ownerAccountId }
     })
     return reply.send(success({ id: result.id, ...(mobile ? {} : { accountId: result.accountId }), amount: centsToYuan(result.amount) }))

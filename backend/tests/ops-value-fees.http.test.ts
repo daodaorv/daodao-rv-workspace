@@ -5,12 +5,16 @@ import { prisma } from '../src/lib/prisma.js'
 let app: Awaited<ReturnType<typeof createApp>>
 let pcToken: string
 let mobileToken: string
+async function sessionFor(accountId: string, currentStoreId: string | null = 'store_sh_001') {
+  const session = await prisma.session.create({ data: { accountId, currentStoreId, refreshTokenHash: crypto.randomUUID(), expiresAt: new Date(Date.now() + 600000) } })
+  return session.id
+}
 
 describe('PC 与移动费用中心权限一致性', () => {
   beforeAll(async () => {
     app = await createApp()
     const pc = await app.inject({ method: 'POST', url: '/api/v1/auth/login', payload: { phone: '13900000000', password: 'Passw0rd!' } })
-    const mobile = await app.inject({ method: 'POST', url: '/api/v1/auth/login', payload: { phone: '13700000000', password: 'Passw0rd!' } })
+    const mobile = await app.inject({ method: 'POST', url: '/api/v1/auth/login', payload: { phone: '13900000000', password: 'Passw0rd!' } })
     expect(pc.statusCode).toBe(200)
     expect(mobile.statusCode).toBe(200)
     pcToken = pc.json().data.token
@@ -20,8 +24,8 @@ describe('PC 与移动费用中心权限一致性', () => {
 
   it('rejects unauthenticated and no-action requests', async () => {
     expect((await app.inject({ method: 'GET', url: '/api/ops/v1/value-fees?businessLine=rental' })).statusCode).toBe(401)
-    const limited = await prisma.account.create({ data: { phone: `limited-fee-${Date.now()}`, passwordHash: 'unused', nickname: '无费用权限', userType: 'mobile_admin', roles: [{ id: 99, code: 'content_admin', name: '内容管理员', type: 'admin' }] } })
-    const token = app.jwt.sign({ sub: limited.id, userType: 'mobile_admin', roles: limited.roles as any, phone: limited.phone })
+    const limited = await prisma.account.create({ data: { phone: `limited-fee-${Date.now()}`, passwordHash: 'unused', nickname: '无费用权限', userType: 'staff', staffScope: 'headquarters', roles: [{ id: 99, code: 'content_admin', name: '内容管理员', type: 'admin' }] } })
+    const token = app.jwt.sign({ sub: limited.id, userType: 'staff', sessionId: await sessionFor(limited.id, null), roles: limited.roles as any, phone: limited.phone })
     expect((await app.inject({ method: 'GET', url: '/api/ops/v1/value-fees?businessLine=rental', headers: { authorization: `Bearer ${token}` } })).statusCode).toBe(403)
     await prisma.account.delete({ where: { id: limited.id } })
   })
@@ -45,11 +49,11 @@ describe('PC 与移动费用中心权限一致性', () => {
     ])
     const platform = await prisma.valueFee.create({ data: { code: `${keyword}-platform`, name: '全国费用', sort: 1, businessLine: 'rental', feeType: 'service', pricingUnit: 'per_order', priceCents: 100, scopeType: 'platform', scope: {} } })
     const nested = await prisma.valueFee.create({ data: { code: `${keyword}-nested`, name: '错误的门店范围', sort: 3, businessLine: 'rental', feeType: 'service', pricingUnit: 'per_order', priceCents: 100, scopeType: 'store', scope: { storeIds: [['store_sh_001']] } } })
-    const account = await prisma.account.create({ data: { phone: `scope-admin-${Date.now()}`, passwordHash: 'unused', nickname: '门店范围管理员', userType: 'mobile_admin', adminStoreId: 'store_sh_001', roles: [{ id: 5, code: 'store_operator', name: '门店运营', type: 'admin' }] } })
-    const pcAccount = await prisma.account.create({ data: { phone: `scope-pc-${Date.now()}`, passwordHash: 'unused', nickname: 'PC门店范围管理员', userType: 'pc_admin', adminStoreId: 'store_sh_001', roles: [{ id: 5, code: 'store_operator', name: '门店运营', type: 'admin' }] } })
+    const account = await prisma.account.create({ data: { phone: `scope-admin-${Date.now()}`, passwordHash: 'unused', nickname: '门店范围管理员', userType: 'staff', staffScope: 'store', staffStores: { create: { storeId: 'store_sh_001' } }, roles: [{ id: 5, code: 'store_operator', name: '门店运营', type: 'admin' }] } })
+    const pcAccount = await prisma.account.create({ data: { phone: `scope-pc-${Date.now()}`, passwordHash: 'unused', nickname: 'PC门店范围管理员', userType: 'staff', staffScope: 'store', staffStores: { create: { storeId: 'store_sh_001' } }, roles: [{ id: 5, code: 'store_operator', name: '门店运营', type: 'admin' }] } })
     try {
-      const token = app.jwt.sign({ sub: account.id, userType: 'mobile_admin', roles: account.roles as any, phone: account.phone })
-      const storePcToken = app.jwt.sign({ sub: pcAccount.id, userType: 'pc_admin', roles: pcAccount.roles as any, phone: pcAccount.phone })
+      const token = app.jwt.sign({ sub: account.id, userType: 'staff', sessionId: await sessionFor(account.id), roles: account.roles as any, phone: account.phone })
+      const storePcToken = app.jwt.sign({ sub: pcAccount.id, userType: 'staff', sessionId: await sessionFor(pcAccount.id), roles: pcAccount.roles as any, phone: pcAccount.phone })
       const response = await app.inject({ method: 'GET', url: '/api/ops/v1/value-fees?businessLine=rental&page=1&pageSize=50', headers: { authorization: `Bearer ${token}` } })
       const pcResponse = await app.inject({ method: 'GET', url: '/api/admin/v1/value-fees?businessLine=rental&page=1&pageSize=50', headers: { authorization: `Bearer ${storePcToken}` } })
       expect(response.statusCode).toBe(200)
@@ -103,8 +107,12 @@ describe('PC 与移动费用中心权限一致性', () => {
       await expectPages('admin', pcToken, [other.id, platform.id, own.id, nested.id])
       await expectPages('admin', storePcToken, [platform.id, own.id])
       await expectPages('ops', token, [platform.id, own.id])
-      await prisma.account.update({ where: { id: account.id }, data: { adminStoreId: null } })
-      await expectPages('ops', token, [platform.id])
+      await prisma.account.update({ where: { id: account.id }, data: { staffStores: { deleteMany: { storeId: 'store_sh_001' } } } })
+      for (const prefix of ['ops', 'admin']) {
+        const revoked = await app.inject({ method: 'GET', url: `/api/${prefix}/v1/value-fees?keyword=${keyword}`, headers: { authorization: `Bearer ${token}` } })
+        expect(revoked.statusCode, revoked.body).toBe(403)
+        expect(revoked.json().data).toBeNull()
+      }
     } finally {
       await prisma.account.delete({ where: { id: account.id } })
       await prisma.account.delete({ where: { id: pcAccount.id } })

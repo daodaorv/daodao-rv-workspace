@@ -1,4 +1,5 @@
 import { customAlphabet } from 'nanoid'
+import { notifyRentalTaskCreated } from './rental-task-notifications.js'
 import type { Prisma } from '@prisma/client'
 
 const taskNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 6)
@@ -60,6 +61,7 @@ export async function createOrReusePickupTaskForOrder(
     }
   })
 
+  await notifyRentalTaskCreated(tx, { id: task.id, orderId: input.orderId, taskType: 'pickup' })
   return {
     task,
     created: true

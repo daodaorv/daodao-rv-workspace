@@ -130,14 +130,14 @@
             {{ row.fulfillmentAssigneeId ? '改派核验人' : '指派核验人' }}
           </el-button>
           <el-button
-            v-if="row.fulfillmentTaskId && row.status === 'verify_pending'"
+            v-if="row.fulfillmentTaskId && row.status === 'verified' && row.fulfillmentTaskStatus === 'completed' && row.assetStatus !== 'onboarded'"
             link
             type="primary"
             data-testid="owner-car-pc-verification-button"
             :loading="verifyingTaskId === row.fulfillmentTaskId"
             @click="startCompleteVerification(row)"
           >
-            PC 录入核验
+            录入托管签约
           </el-button>
           <el-button
             v-if="row.status === 'pending'"
@@ -209,7 +209,7 @@
 
     <el-dialog
       v-model="verificationDialogVisible"
-      title="PC 录入自有车核验结果"
+      title="验收后录入托管签约"
       width="760px"
       destroy-on-close
     >
@@ -222,7 +222,7 @@
         <el-alert title="请先在车辆库完成录入并勾选托管业务形态；核验时选择本门店车辆并核对车牌。车辆品牌、配置和租赁价格统一在车辆库维护。" type="info" :closable="false" />
         <el-form :model="verificationDraft" label-position="top" class="verify-form">
           <el-form-item label="托管车辆">
-            <VehicleLibrarySelect v-model="verificationDraft.vehicleId" :store="activeVerificationApplication?.storeId || ''" business-form="hosting" @change="selectVerificationVehicle" />
+            <VehicleLibrarySelect v-model="verificationDraft.vehicleId" :store="activeVerificationApplication?.storeId || ''" business-form="hosting" :allowed-ids="activeVerificationApplication?.vehicleId ? [activeVerificationApplication.vehicleId] : undefined" @restored="selectVerificationVehicle" @change="selectVerificationVehicle" />
           </el-form-item>
           <el-form-item label="车牌号">
             <el-input data-testid="owner-car-verification-license-plate" v-model="verificationDraft.licensePlate" readonly placeholder="选择车辆后显示车牌号" />

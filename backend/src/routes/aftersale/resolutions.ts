@@ -10,7 +10,7 @@ import { verifyChannelCallbackPayload } from "../../services/channel-callback-se
 import { createWalletTransaction } from "../../services/wallet-service.js";
 import { createNotificationMessage } from '../../services/notification-service.js'
 import { createRentalIncidentCorrection } from '../../services/rental-incident-correction.js'
-import { resolveRolePermissions } from '../../services/system-role-service.js'
+import { requireAftersaleStore } from './mobile-scope.js'
 import { refreshRentalIncidentCorrectionRefund, reviewUnifiedBusinessRefund } from '../../services/unified-business-payment-service.js'
 import { buildPagination, centsToYuan, createHttpError, ensureAdminStoreScope, ensurePcAdminUser, getAdminDataScope, toIsoString } from ".././admin-helpers.js";
 import { createAdminAuditLog } from ".././admin-system.js";
@@ -56,15 +56,7 @@ async function resolutionPickupStore(app: FastifyInstance, request: FastifyReque
     const scope = await getAdminDataScope(app, request)
     return scope.type === 'platform' ? undefined : scope.storeId ?? '__none__'
   }
-  if (request.user.userType !== 'mobile_admin') throw createHttpError(403, '当前账号没有异常金额确认权限')
-  const actor = await app.prisma.account.findFirst({
-    where: { id: request.user.sub, userType: 'mobile_admin', status: 'active' },
-    select: { adminStoreId: true, roles: true }
-  })
-  if (!actor?.adminStoreId || !(await resolveRolePermissions(app.prisma, actor.roles)).includes('orders.aftersale.resolutions.manage')) {
-    throw createHttpError(403, '当前账号没有异常金额确认权限')
-  }
-  return actor.adminStoreId
+  return requireAftersaleStore(app, request, 'orders.aftersale.resolutions.manage')
 }
 
 function assertResolutionPickupStore(scope: string | undefined, pickupStoreId: string | undefined) {

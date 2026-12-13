@@ -5,6 +5,9 @@
     <view v-else-if="!busy && !items.length">暂无可执行工单</view>
     <view v-for="item in items" :key="item.id" class="card">
       <view class="service-order-title">{{ item.workOrderNo }} · {{ serviceLabels[item.serviceCode || item.serviceType] || '服务工单' }}</view>
+      <view v-if="proxyMode">执行主体：{{ item.executorDirectory.name }}</view>
+      <ServiceCompletionRecord v-if="proxyMode" :order-id="item.id" :partner="item.executorDirectory.subjectType === 'partner'" @saved="load(1)" />
+      <template v-else>
       <view>{{ statuses[item.status] || '状态待核查' }} · 执行费 ¥{{ (item.executorAmountCents / 100).toFixed(2) }}</view>
       <view v-if="item.sourceNo">来源单号：{{ item.sourceNo }}</view>
       <view v-if="item.requirementSnapshot?.packageSnapshot">套餐：{{ item.requirementSnapshot.packageSnapshot.name }}</view>
@@ -17,6 +20,7 @@
         <button class="action" :class="evidence[item.id]?.length ? 'service-order-secondary' : 'action-primary'" size="mini" :disabled="busy || (evidence[item.id]?.length || 0) >= 30" @tap="capture(item)">拍照或选图</button>
         <button class="action" :class="{ 'action-primary': evidence[item.id]?.length }" size="mini" :disabled="busy || !evidence[item.id]?.length" @tap="complete(item)">提交完成</button>
       </template>
+      </template>
     </view>
     <button v-if="items.length < total" class="action service-order-secondary" size="mini" :disabled="busy" @tap="load(page + 1)">加载更多</button>
   </view>
@@ -24,10 +28,13 @@
 
 <script setup>
 import { ref } from 'vue'
-import { onShow, onUnload } from '@dcloudio/uni-app'
+import { onLoad, onShow, onUnload } from '@dcloudio/uni-app'
+import ServiceCompletionRecord from '../../components/ServiceCompletionRecord.vue'
 import { getSessionAccountId, request, requireSession, uploadPhoto } from '../../utils/api.js'
 
 const base = '/ops/v1/service-work-orders'
+const proxyMode = ref(false)
+onLoad(query => { proxyMode.value = query?.mode === 'record' })
 const items = ref([])
 const evidence = ref({})
 const busy = ref(false)
@@ -67,7 +74,7 @@ async function run(operation) {
 }
 
 async function fetchPage(nextPage, active) {
-  const result = await request(`${base}/mine`, { data: { page: nextPage, pageSize: 20 } })
+  const result = await request(`${base}/${proxyMode.value ? 'recordable' : 'mine'}`, { data: { page: nextPage, pageSize: 20 } })
   if (!active()) return
   items.value = nextPage === 1 ? result.items : [...items.value, ...result.items]
   page.value = result.page

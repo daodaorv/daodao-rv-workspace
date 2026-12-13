@@ -38,6 +38,8 @@ it('rolls back the profile references when deleting the profile fails', async ()
   // Only the transaction client exposes mutation methods. Using the outer client
   // would fail before reaching the deliberate database failure below.
   app.decorate('prisma', {
+    account: { findFirst: async () => ({ staffScope: 'headquarters', roles: [{ id: 2, code: 'pc_admin', name: '平台管理员', type: 'admin' }] }) },
+    adminRolePermission: { findMany: async () => [] },
     $transaction: async (operation: (client: typeof tx) => Promise<unknown>) => {
       const snapshot = structuredClone(references)
       try { return await operation(tx) }
@@ -45,7 +47,7 @@ it('rolls back the profile references when deleting the profile fails', async ()
     }
   } as any)
   app.decorate('authenticate', async (request: any) => {
-    request.user = { sub: 'admin-1', userType: 'pc_admin' }
+    request.user = { sub: 'admin-1', userType: 'staff', staffScope: 'headquarters', status: 'active' }
   })
   try {
     await registerAdminBrandModelRoutes(app)

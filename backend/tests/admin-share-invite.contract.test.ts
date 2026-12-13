@@ -220,8 +220,9 @@ afterAll(async () => {
 describe('admin share invite contract', () => {
   it('按员工当前平台权限维护分享成就，并在原令牌撤权后拒绝写入', async () => {
     const roles = [{ id: 1, code: 'pc_admin', name: '平台管理员', type: 'admin' }]
-    const employee = await prisma.account.create({ data: { phone: '13900176544', passwordHash: 'disabled', nickname: '分享推广验收', userType: 'mobile_admin', roles } })
-    const headers = { authorization: 'Bearer ' + app.jwt.sign({ sub: employee.id, phone: employee.phone, userType: 'mobile_admin', roles }) }
+    const { passwordHash } = await prisma.account.findUniqueOrThrow({ where: { phone: '13900000000' }, select: { passwordHash: true } })
+    const employee = await prisma.account.create({ data: { phone: '13900176544', passwordHash, nickname: '分享推广验收', userType: 'staff', staffScope: 'headquarters', roles } })
+    const headers = { authorization: 'Bearer ' + (await login(employee.phone)) }
     const path = '/api/ops/v1/marketing/share-achievements'
     const row = await prisma.shareAchievementDefinition.findFirstOrThrow()
     try {
@@ -235,6 +236,7 @@ describe('admin share invite contract', () => {
       expect((await app.inject({ url: path, headers })).statusCode).toBe(403)
     } finally {
       await prisma.shareAchievementDefinition.update({ where: { id: row.id }, data: { target: row.target } })
+      await prisma.session.deleteMany({ where: { accountId: employee.id } })
       await prisma.account.delete({ where: { id: employee.id } })
     }
   })
@@ -256,7 +258,7 @@ describe('admin share invite contract', () => {
     expect(nonAdmin.statusCode).toBe(403)
     expect(nonAdmin.json()).toMatchObject({
       code: 403,
-      message: 'pc admin permission required'
+      message: '请使用员工账号'
     })
   })
 

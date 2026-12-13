@@ -4,14 +4,17 @@ import { registerAdminServiceWorkOrderRoutes } from '../src/routes/admin-service
 
 vi.mock('../src/routes/admin-helpers.js', async importOriginal => ({
   ...await importOriginal<typeof import('../src/routes/admin-helpers.js')>(),
-  getAdminDataScope: vi.fn(async () => ({ type: 'store', storeId: 'store-a' }))
+  getAdminAuthorizationContext: vi.fn(async (_app, _request, permission) => {
+    expect(permission).toBe('fulfillment.dispatch')
+    return { dataScope: { type: 'store', storeId: 'store-a' } }
+  })
 }))
 
 describe('service work order publishing scope', () => {
   it('rejects another store and defaults omitted store to the authorized store', async () => {
     const app = Fastify()
     const create = vi.fn().mockImplementation(async ({ data }) => data)
-    app.decorate('authenticate', async (request: any) => { request.user = { sub: 'publisher', userType: 'pc_admin' } })
+    app.decorate('authenticate', async (request: any) => { request.user = { sub: 'publisher', userType: 'staff', sessionId: 'publisher-session' } })
     const catalogItem = { serviceCode: 'cleaning', category: 'fulfillment', version: 1, status: 'active' }
     const tx = { serviceWorkOrder: { create }, commissionPlan: { findMany: vi.fn().mockResolvedValue([]) }, serviceCatalogItem: { findUnique: vi.fn().mockResolvedValue(catalogItem) } }
     const servicePackage = { id: 'package-a', name: '标准整备', version: 1, fixedAmountCents: 6000, items: [{ code: 'clean', name: '清洁' }] }

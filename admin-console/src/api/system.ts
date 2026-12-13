@@ -1,3 +1,4 @@
+import type { ScopedStaffAssignments } from './types/system'
 import { request } from './http'
 
 export interface JunziqianReadiness {
@@ -147,7 +148,8 @@ export function updateSystemAccountStatus(data: UpdateSystemAccountStatusParams)
   )
 }
 
-export function updateSystemAccountRoles(data: UpdateSystemAccountRolesParams) {
+export function updateSystemAccountRoles(data: UpdateSystemAccountRolesParams | { accountId: string; assignments: ScopedStaffAssignments; reason: string }) {
+  if (data && 'assignments' in data) return request<UpdateSystemAccountRolesResult>(`/admin/v1/system/accounts/${encodeRequiredPathParam(data.accountId, 'accountId')}/roles`, { method: 'PATCH', body: JSON.stringify({ assignments: data.assignments, reason: normalizeRequiredStringParam(data.reason, 'reason') }) })
   const input = data as Partial<UpdateSystemAccountRolesParams> | null | undefined
   const roles = normalizeRoleList(input?.roles)
   if (roles.length === 0) {
@@ -160,20 +162,24 @@ export function updateSystemAccountRoles(data: UpdateSystemAccountRolesParams) {
       method: 'PATCH',
       body: JSON.stringify({
         roles,
+        staffScope: input?.staffScope,
+        storeIds: input?.storeIds,
         reason: normalizeRequiredStringParam(input?.reason, 'reason')
       })
     }
   )
 }
 
-export function inviteSystemAccount(data: InviteSystemAccountParams) {
+export function inviteSystemAccount(data: InviteSystemAccountParams | { phone: string; nickname: string; assignments: ScopedStaffAssignments; password: string; reason: string }) {
+  if (data && 'assignments' in data) return request<InviteSystemAccountResult>('/admin/v1/system/account-invitations', { method: 'POST', body: JSON.stringify({ assignments: data.assignments, phone: normalizeRequiredStringParam(data.phone, 'phone'), nickname: normalizeRequiredStringParam(data.nickname, 'nickname'), password: normalizeRequiredStringParam(data.password, 'password'), reason: normalizeRequiredStringParam(data.reason, 'reason') }) })
   const input = data as Partial<InviteSystemAccountParams> | null | undefined
   const body = {
     phone: normalizeRequiredStringParam(input?.phone, 'phone'),
     nickname: normalizeRequiredStringParam(input?.nickname, 'nickname'),
-    targetUserType: normalizeRequiredStringParam(input?.targetUserType, 'targetUserType'),
+    staffScope: input?.staffScope,
+    storeIds: input?.storeIds,
     roleCode: normalizeRequiredStringParam(input?.roleCode, 'roleCode'),
-    storeId: normalizeOptionalStringParam(input?.storeId),
+
     password: normalizeRequiredStringParam(input?.password, 'password'),
     reason: normalizeRequiredStringParam(input?.reason, 'reason')
   }
@@ -201,6 +207,10 @@ export function resetSystemAccountPassword(data: ResetSystemAccountPasswordParam
 
 export function fetchSystemRoles() {
   return request<SystemRoleListPayload>('/admin/v1/system/roles')
+}
+
+export function createSystemRole(data: { name: string; description: string; permissions: string[]; reason: string }) {
+  return request('/admin/v1/system/roles', { method: 'POST', body: JSON.stringify(data) })
 }
 
 export function fetchSystemSettings() {

@@ -1,7 +1,8 @@
 <template>
   <section v-if="auth.permissionSet.has('finance.view')">
     <h4>车辆成本</h4>
-    <p>车辆结算规则仅供平台内部经营与结算使用；可按固定金额或订单可分配金额比例配置。</p>
+    <p v-if="sourceType === 'partner'">合作车辆按交车或换车时生效的租赁成本结算。比例表示合作方所得，固定日额按实际履约时长折算。</p>
+    <p v-else>车辆成本供平台内部经营与结算使用。</p>
     <el-button @click="edit()">录入成本</el-button>
     <el-alert v-if="error" :title="error" type="error" :closable="false" />
     <el-table v-loading="loading" :data="records" empty-text="暂无成本记录，请补录">
@@ -16,8 +17,8 @@
       <el-form label-position="top">
         <el-form-item label="成本类别"><el-select v-model="draft.costType" :disabled="Boolean(previousId)"><el-option v-for="(label, code) in labels" :key="code" :label="label" :value="code" /></el-select></el-form-item>
         <el-form-item label="结算方式"><el-radio-group v-model="draft.pricingMode"><el-radio value="fixed">固定金额</el-radio><el-radio value="percentage">按可分配金额比例</el-radio></el-radio-group></el-form-item>
-        <el-form-item v-if="draft.pricingMode === 'fixed'" label="固定金额（元）"><el-input-number v-model="draft.amount" :min="0" :precision="2" :max="21474836.47" /></el-form-item>
-        <el-form-item v-else label="结算比例（%）"><el-input-number v-model="draft.ratePercent" :min="0" :max="100" :precision="2" /></el-form-item>
+        <el-form-item v-if="draft.pricingMode === 'fixed'" :label="draft.costType === 'rental_daily' ? '固定日额（元／天）' : '固定金额（元）'"><el-input-number v-model="draft.amount" :min="0" :precision="2" :max="21474836.47" /></el-form-item>
+        <el-form-item v-else :label="sourceType === 'partner' && draft.costType === 'rental_daily' ? '合作方分润比例（%）' : '结算比例（%）'"><el-input-number v-model="draft.ratePercent" :min="0" :max="100" :precision="2" /></el-form-item>
         <el-form-item label="生效时间"><el-date-picker v-model="draft.effectiveFrom" type="datetime" /></el-form-item>
         <el-form-item label="成本依据"><el-input v-model="draft.source" maxlength="200" /></el-form-item>
         <el-form-item label="调整说明"><el-input v-model="draft.remark" type="textarea" maxlength="1000" /></el-form-item>
@@ -31,7 +32,7 @@
 import { ref, watch } from 'vue'
 import { request } from '@/api/http'
 import { useAuthStore } from '@/stores/auth'
-const props = defineProps<{ vehicleId: string }>()
+const props = defineProps<{ vehicleId: string; sourceType?: string | null }>()
 const auth = useAuthStore()
 const labels: Record<string, string> = { new_vehicle_sale: '新车销售成本', used_vehicle_sale: '二手车销售成本', consignment_settlement: '寄售车主结算基准', rental_daily: '租赁日均成本' }
 interface Cost { id: string; costType: string; pricingMode?: 'fixed' | 'percentage'; amountCents: number; rateBps?: number | null; effectiveFrom: string; effectiveTo: string | null; source: string; remark: string }

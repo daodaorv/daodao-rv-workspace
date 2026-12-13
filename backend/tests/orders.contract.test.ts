@@ -563,6 +563,44 @@ afterAll(async () => {
 })
 
 describe('orders contract', () => {
+  it('正式租车下单与外部委托并发时只有一个入口能占车', async () => {
+    vi.stubEnv('HANDOFF_SERVICES_ENABLED','true')
+    const pilot = await createApp()
+    try {
+      const vehicle=await prisma.vehicle.findUniqueOrThrow({where:{id:'vehicle_001'}})
+      expect(vehicle.licensePlate).toBeTruthy()
+      const storeId=vehicle.storeId, code='order_race_external', notice=await prisma.rentalRuleDocument.findUniqueOrThrow({where:{productType:'vehicle'}})
+      await prisma.handoffProject.create({data:{code,currentVersion:1,revisions:{create:{version:1,name:'整备',acceptance:'验收',unit:'occurrence',trigger:'before_pickup_24h',externalCents:200,storeCents:100,actorId:customerAccountId}}}})
+      const contactInfo={name:'张三',phone:'13800000000',ocrToken:await createOcrToken()}
+      const [rental,external]=await Promise.all([
+        pilot.inject({method:'POST',url:'/api/v1/orders',headers:{authorization:`Bearer ${accessToken}`},payload:{vehicleId:vehicle.id,pickupStoreId:storeId,returnStoreId:storeId,pickupTime:'2027-05-20 10:00:00',returnTime:'2027-05-22 10:00:00',rentalNoticeVersion:notice.version,rentalNoticeAccepted:true,insuranceType:'basic',contactInfo}}),
+        pilot.inject({method:'POST',url:'/api/admin/v1/handoff-services/orders',headers:{authorization:`Bearer ${adminToken}`},payload:{requestKey:'formal-order-race-external',externalOrderNo:'race-external',vehiclePlate:vehicle.licensePlate,payer:{type:'temporary',name:'委托人',contact:'测试'},plannedPickupAt:'2027-05-20T10:00:00+08:00',plannedReturnAt:'2027-05-22T10:00:00+08:00',lines:[{code,version:1,storeId}]}})
+      ])
+      expect([rental.statusCode,external.statusCode].sort(),[rental.body,external.body].join(' / ')).toEqual([200,409])
+    } finally { await pilot.close(); vi.unstubAllEnvs() }
+  })
+  it('正式租车下单与门店维修抢占同一车辆时只能成功一笔', async () => {
+    const start='2027-04-20T10:00:00+08:00', end='2027-04-22T10:00:00+08:00'
+    const headers={authorization:`Bearer ${accessToken}`}
+    const vehicleId='vehicle_001', storeId='store_hz_001'
+    const notice=await prisma.rentalRuleDocument.findUniqueOrThrow({where:{productType:'vehicle'}})
+    const contactInfo={name:'张三',phone:'13800000000',idCard:'330102199001011234',ocrToken:await createOcrToken()}
+    const rental=()=>app.inject({method:'POST',url:'/api/v1/orders',headers,payload:{vehicleId,pickupStoreId:storeId,returnStoreId:storeId,pickupTime:'2027-04-20 10:00:00',returnTime:'2027-04-22 10:00:00',rentalNoticeVersion:notice.version,rentalNoticeAccepted:true,insuranceType:'basic',contactInfo}})
+    const ops={authorization:`Bearer ${adminToken}`}
+    const repair=()=>app.inject({method:'POST',url:'/api/admin/v1/service-work-orders',headers:ops,payload:{serviceType:'repair',vehicleId,publishedAmountCents:0,executorAmountCents:0,inventoryStartAt:start,inventoryEndAt:end}})
+    const [order,work]=await Promise.all([rental(),repair()])
+    try {
+      expect([order.statusCode,work.statusCode].sort(),[order.body,work.body].join(' / ')).toEqual([200,409])
+      if(order.statusCode===200) expect((await repair()).statusCode).toBe(409)
+      else {
+        const retry=await rental()
+        expect(retry.statusCode).toBe(409)
+        expect(retry.json().message).toContain('库存已锁定')
+      }
+    } finally {
+      if(work.statusCode===200) await app.inject({method:'POST',url:`/api/admin/v1/service-work-orders/${work.json().data.id}/cancel`,headers:ops,payload:{note:'结束库存并发测试'}})
+    }
+  })
   it('rejects unaccepted, outdated or empty rental notices without creating an order', async () => {
     const notice = await prisma.rentalRuleDocument.findUniqueOrThrow({ where: { productType: 'vehicle' } })
     const before = await prisma.order.count({ where: { accountId: customerAccountId } })

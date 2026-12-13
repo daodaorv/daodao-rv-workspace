@@ -4,7 +4,10 @@ import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { z } from 'zod'
 import { createBusinessHttpError as fail } from '../lib/http-error.js'
 import { success } from '../lib/response.js'
-import { canManageHostingCosts, isHostingCostPlatformAdmin } from '../services/hosting-cost-access.js'
+import { hostingCostManage } from '../services/hosting-cost-access.js'
+import { rentalStaffStore } from '../services/rental-handoff-scope.js'
+import { scopedSessionStore, staffScopeRoles } from '../services/staff-scope-roles.js'
+import { resolveRolePermissions } from '../services/system-role-service.js'
 import { hostingCostDetails, lockHostingCost, presentHostingCost } from '../services/hosting-cost-payment.js'
 import { createNotificationMessage } from '../services/notification-service.js'
 
@@ -22,17 +25,21 @@ const serviceBody = z.object({
   expectedUpdatedAt: z.string().datetime()
 }).strict()
 
-export function registerHostingCostOperations(app: FastifyInstance, client: 'pc_admin' | 'mobile_admin') {
+export function registerHostingCostOperations(app: FastifyInstance) {
   async function actor(tx: Prisma.TransactionClient, request: FastifyRequest, lock = false) {
-    if (request.user.userType !== client) throw fail(403, '请使用员工账号')
+    if (request.user.userType !== 'staff') throw fail(403, '请使用员工账号')
     if (lock) await tx.$queryRaw`SELECT id FROM Account WHERE id = ${request.user.sub} FOR UPDATE`
     const account = await tx.account.findFirst({
-      where: { id: request.user.sub, userType: client },
-      select: { status: true, userType: true, roles: true, adminStoreId: true, adminStore: { select: { status: true } } }
+      where: { id: request.user.sub, userType: 'staff', status: 'active' },
+      select: { roles: true, staffScope: true, usesScopedRoleGrants: true }
     })
-    if (!account || !canManageHostingCosts(account)) throw fail(403, '需要在职门店员工或平台管理员')
-    const platform = isHostingCostPlatformAdmin(account.roles)
-    const storeId = account.adminStore?.status === 'active' ? account.adminStoreId : null
+    if (!account) throw fail(403, '需要托管成本管理权限')
+    const storeId = account.usesScopedRoleGrants ? await scopedSessionStore(tx, request.user.sub, request.user.sessionId)
+      : account.staffScope === 'headquarters' ? null : await rentalStaffStore(tx, request.user.sub, request.user.sessionId)
+    const platform = !storeId && account.staffScope === 'headquarters'
+    const roles = await staffScopeRoles(tx, request.user.sub, account, platform ? 'headquarters' : 'store', storeId)
+    if (!(await resolveRolePermissions(tx, roles)).includes(hostingCostManage)) throw fail(403, '需要托管成本管理权限')
+    if (storeId && !(await tx.store.findFirst({ where: { id: storeId, status: 'active' }, select: { id: true } }))) throw fail(403, '所属门店当前不可办理')
     if (!platform && !storeId) throw fail(403, '所属门店当前不可办理')
     return { platform, storeId }
   }

@@ -101,48 +101,6 @@ function normalizeStoreStatusBody(value: unknown) {
   return normalized
 }
 
-function normalizeNotificationReceiverArrayBody(value: unknown) {
-  return Array.isArray(value)
-    ? value
-        .filter(isRecord)
-        .map((item) => {
-          const accountId = normalizeOptionalStringParam(item.accountId) ?? ''
-          const name = normalizeOptionalStringParam(item.name) ?? ''
-          const phone = normalizeOptionalStringParam(item.phone) ?? ''
-          const role = normalizeOptionalStringParam(item.role) ?? ''
-
-          return {
-            accountId,
-            name,
-            phone,
-            role,
-            channels: normalizeStringArrayBody(item.channels) ?? []
-          }
-        })
-        .filter((item) => (item.accountId || item.name) && item.phone && item.role)
-    : undefined
-}
-
-function normalizeDefaultAssigneeArrayBody(value: unknown) {
-  return Array.isArray(value)
-    ? value
-        .filter(isRecord)
-        .map((item) => {
-          const taskType = normalizeOptionalStringParam(item.taskType) ?? ''
-          const assigneeId = normalizeOptionalStringParam(item.assigneeId) ?? ''
-          const assigneeName = normalizeOptionalStringParam(item.assigneeName) ?? ''
-          const assigneePhone = normalizeOptionalStringParam(item.assigneePhone) ?? ''
-
-          return {
-            taskType,
-            assigneeId,
-            assigneeName,
-            assigneePhone
-          }
-        })
-        .filter((item) => item.taskType && item.assigneeId && item.assigneeName && item.assigneePhone)
-    : undefined
-}
 
 export function fetchAdminStores(params?: AdminStoreListQuery) {
   return request<AdminStoreListPayload>(`/admin/v1/stores${buildAdminStoreQuery(params)}`)
@@ -218,11 +176,7 @@ export function createAdminStore(data: CreateAdminStoreParams) {
   if (input && Object.prototype.hasOwnProperty.call(input, 'ownerPartnerId')) body.ownerPartnerId = normalizeOptionalStringParam(input.ownerPartnerId) ?? null
   if (input && Object.prototype.hasOwnProperty.call(input, 'supportsCrossStoreReturn')) body.supportsCrossStoreReturn = normalizeBooleanBody(input.supportsCrossStoreReturn)
   const serviceCapabilities = normalizeCapabilityArrayBody(input?.serviceCapabilities)
-  const notificationReceivers = normalizeNotificationReceiverArrayBody(input?.notificationReceivers)
-  const defaultAssignees = normalizeDefaultAssigneeArrayBody(input?.defaultAssignees)
   if (serviceCapabilities) body.serviceCapabilities = serviceCapabilities
-  if (notificationReceivers) body.notificationReceivers = notificationReceivers
-  if (defaultAssignees) body.defaultAssignees = defaultAssignees
   if (input?.mallViewingCapacity !== undefined) body.mallViewingCapacity = input.mallViewingCapacity
   const id = normalizeOptionalStringParam(input?.id)
   if (id) {
@@ -354,15 +308,6 @@ export function updateAdminStoreConfiguration(data: UpdateAdminStoreConfiguratio
     body.serviceCapabilities = serviceCapabilities
   }
 
-  const notificationReceivers = normalizeNotificationReceiverArrayBody(input?.notificationReceivers)
-  if (notificationReceivers) {
-    body.notificationReceivers = notificationReceivers
-  }
-
-  const defaultAssignees = normalizeDefaultAssigneeArrayBody(input?.defaultAssignees)
-  if (defaultAssignees) {
-    body.defaultAssignees = defaultAssignees
-  }
 
   return request<AdminStoreDetailPayload>(
     `/admin/v1/stores/${encodeRequiredPathParam(input?.storeId, 'storeId')}/configuration`,

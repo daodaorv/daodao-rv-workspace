@@ -2,31 +2,34 @@ import { ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { request, requireSession } from './api.js'
 
+export function canAccessParkingCustody(identity) {
+  return Boolean((identity?.isPlatform || identity?.hasStore) && identity.permissions?.includes('hosting.parking.intake'))
+}
+
 export function useStaffIdentity({ loadOnShow = true } = {}) {
   const identity = ref(null)
   const identityError = ref('')
   let version = 0
 
-  async function loadIdentity() {
+  async function loadIdentity(knownWorkspace) {
     const current = ++version
     identity.value = null
     identityError.value = ''
     if (!requireSession()) return
     try {
-      const profile = await request('/v1/users/profile')
+      const [profile, workspace] = await Promise.all([request('/v1/users/profile'), knownWorkspace?.scope ? knownWorkspace : request('/v1/auth/workspace')])
       if (current !== version) return
+      const store = workspace.stores.find(item => item.id === workspace.currentStoreId)
       identity.value = {
+        accountId: profile.id,
         nickname: profile.nickname || '员工账号',
         roles: profile.roles.map(role => role.name).join('、') || '未配置角色',
         permissions: profile.permissions || [],
-        hasStore: Boolean(profile.adminStoreId),
-        isPlatformStaff: !profile.adminStoreId && !profile.roles.some(role => role.code === 'store_operator'),
-        isPlatform: profile.roles.some(role => role.code === 'pc_admin'),
-        store: profile.adminStoreId ? '正在读取' : '未绑定门店',
-      }
-      if (profile.adminStoreId) {
-        const store = await request('/v1/stores/' + encodeURIComponent(profile.adminStoreId))
-        if (current === version) identity.value.store = store.name
+        canExecuteServiceWorkOrders: profile.canExecuteServiceWorkOrders === true,
+        hasStore: workspace.scope === 'store' && Boolean(store),
+        isPlatformStaff: workspace.scope === 'headquarters',
+        isPlatform: workspace.scope === 'headquarters',
+        store: store?.name || (workspace.scope === 'headquarters' ? '总部' : '请选择工作门店'),
       }
       return current === version
     } catch (cause) {

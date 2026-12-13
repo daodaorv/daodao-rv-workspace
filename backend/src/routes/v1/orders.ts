@@ -1,5 +1,7 @@
+import { freezeRentalShareReward } from '../../services/rental-share-reward.js'
 import { resolveRentalCommissionAtBooking } from '../../services/rental-commission.js'
 import { scheduleRentalReturnSms } from '../../services/rental-return-sms-service.js'
+import { reschedulePlatformReturn } from '../../services/handoff-platform-plan.js'
 import { hostingAllowsNewRental, requireListedHostingForRental } from '../../services/hosting-rental-admission.js'
 import { queryOnlinePayment } from '../../services/online-payment-gateway.js'
 import { toCustomerRentalPayment, toCustomerRentalRefund } from '../../services/customer-rental-transactions.js'
@@ -21,7 +23,7 @@ import { getCouponAvailability, reserveDailyRentalCoupon } from '../../services/
 import { calculateDailyRentalRedemption } from '../../services/daily-rental-coupon.js'
 import { prisma } from '../../lib/prisma.js'
 import { success } from '../../lib/response.js'
-import { createHttpError, ensureAdminActionPermission } from '../admin-helpers.js'
+import { createHttpError, getAdminAuthorizationContext } from '../admin-helpers.js'
 import { resolveResourceAttribution } from '../../services/cooperation-attribution-service.js'
 import { resolveDistributionChannel } from '../../services/distribution-channel-service.js'
 import { findActiveValueFeeByCode } from '../../services/value-fee-service.js'
@@ -547,18 +549,16 @@ function buildStatusPayload(status: string) {
   return buildRentalLifecycleStatusPayload(normalized ?? status)
 }
 
-function isAdminUser(request: { user: { userType: string } }) {
-  return request.user.userType === 'pc_admin' || request.user.userType === 'mobile_admin'
-}
-
-async function ensurePcAdminSharedOrderAction(
+async function sharedOrderReadScope(
   app: FastifyInstance,
   request: FastifyRequest,
   actionCode: string
-) {
-  if (request.user.userType === 'pc_admin') {
-    await ensureAdminActionPermission(app, request, actionCode)
-  }
+): Promise<Prisma.OrderWhereInput> {
+  if (request.user.userType !== 'staff') return { accountId: request.user.sub }
+  const { dataScope } = await getAdminAuthorizationContext(app, request, actionCode)
+  if (dataScope.type === 'platform') return {}
+  if (!dataScope.storeId) throw createHttpError(403, '请选择已获授权的工作门店')
+  return { OR: [{ pickupStoreId: dataScope.storeId }, { returnStoreId: dataScope.storeId }] }
 }
 
 function getOrderListPageSize(query: z.infer<typeof listOrdersSchema>) {
@@ -581,7 +581,7 @@ function buildOrderWhere(
     where.status = normalizedStatus
   }
 
-  if (!isAdminUser(request)) {
+  if (request.user.userType !== 'staff') {
     where.accountId = request.user.sub
     if (query.visibility === 'visible') {
       where.customerHiddenAt = null
@@ -1560,10 +1560,12 @@ async function assertRenewalWindowAvailable(
 
 async function assertOrderAccess(
   request: { user: { sub: string; userType: string } },
-  orderIdOrOrderNo: string
+  orderIdOrOrderNo: string,
+  scope: Prisma.OrderWhereInput = { accountId: request.user.sub }
 ) {
   const order = await prisma.order.findFirst({
     where: {
+      AND: [scope],
       OR: [
         { id: orderIdOrOrderNo },
         { orderNo: orderIdOrOrderNo }
@@ -1591,14 +1593,6 @@ async function assertOrderAccess(
   })
 
   if (!order) {
-    return {
-      ok: false as const,
-      statusCode: 404,
-      message: '订单不存在'
-    }
-  }
-
-  if (!isAdminUser(request) && order.accountId !== request.user.sub) {
     return {
       ok: false as const,
       statusCode: 404,
@@ -2314,7 +2308,7 @@ export async function registerOrderRoutes(app: FastifyInstance) {
           driverLicenseSnapshot: { name: license.name, licenseNo: license.licenseNo, carClass: license.carClass, validTo: license.validTo.toISOString(), frontAssetId: license.frontAssetId, backAssetId: license.backAssetId, verifiedAt: license.createdAt.toISOString() },
           // Keep the fee-item audit snapshot as part of the order pricing record.
           commissionFeeSnapshot: rentalCommissionFeeItems,
-          attributionSnapshot: { ...attributionSnapshot, ...(rentalSource ? { rentalSource } : {}), ...(share ? { shareTicket: share.id, sharerAccountId: share.accountId } : {}) } as unknown as Prisma.InputJsonValue
+          attributionSnapshot: { ...attributionSnapshot, ...(rentalSource ? { rentalSource } : {}),  ...(share ? { shareTicket: share.id, sharerAccountId: share.accountId, ...(rentalSource ? { rentalShareReward: await freezeRentalShareReward(tx, share.accountId) } : {}) } : {}) } as unknown as Prisma.InputJsonValue
         }
       })
       const membershipBenefits = await reserveRentalMembershipBenefits(tx, { benefitSelection: body.benefitSelection ?? [] })
@@ -2380,7 +2374,7 @@ export async function registerOrderRoutes(app: FastifyInstance) {
   })
 
   app.get('/v1/orders', { preHandler: [app.authenticate] }, async (request, reply) => {
-    await ensurePcAdminSharedOrderAction(app, request, 'orders.view')
+    const scope = await sharedOrderReadScope(app, request, 'orders.view')
     const queryResult = listOrdersSchema.safeParse(request.query)
     if (!queryResult.success) {
       return reply.status(400).send({ code: 400, message: '订单列表参数错误', data: null })
@@ -2388,7 +2382,7 @@ export async function registerOrderRoutes(app: FastifyInstance) {
     const query = queryResult.data
     const pageSize = getOrderListPageSize(query)
     const skip = (query.page - 1) * pageSize
-    const where = buildOrderWhere(request, query)
+    const where = { AND: [scope, buildOrderWhere(request, query)] }
 
     const [total, orders] = await Promise.all([
       prisma.order.count({ where }),
@@ -2430,7 +2424,7 @@ export async function registerOrderRoutes(app: FastifyInstance) {
   })
 
   app.get('/v1/orders/statuses', { preHandler: [app.authenticate] }, async (request) => {
-    await ensurePcAdminSharedOrderAction(app, request, 'orders.view')
+    await sharedOrderReadScope(app, request, 'orders.view')
     return success(ORDER_STATUS_DEFINITIONS.map((item) => ({
       code: item.code,
       name: item.name
@@ -2438,9 +2432,9 @@ export async function registerOrderRoutes(app: FastifyInstance) {
   })
 
   app.get('/v1/orders/:orderIdOrOrderNo', { preHandler: [app.authenticate] }, async (request, reply) => {
-    await ensurePcAdminSharedOrderAction(app, request, 'orders.detail')
+    const scope = await sharedOrderReadScope(app, request, 'orders.detail')
     const params = request.params as { orderIdOrOrderNo: string }
-    const result = await assertOrderAccess(request, params.orderIdOrOrderNo)
+    const result = await assertOrderAccess(request, params.orderIdOrOrderNo, scope)
 
     if (!result.ok) {
       return reply.status(result.statusCode).send({ code: result.statusCode, message: result.message, data: null })
@@ -2545,7 +2539,7 @@ export async function registerOrderRoutes(app: FastifyInstance) {
   })
 
   app.post('/v1/orders/:id/cancel', { preHandler: [app.authenticate] }, async (request, reply) => {
-    await ensurePcAdminSharedOrderAction(app, request, 'orders.detail')
+    await sharedOrderReadScope(app, request, 'orders.detail')
     const params = request.params as { id: string }
     const body = cancelOrderSchema.parse(request.body)
     const result = await assertOrderAccess(request, params.id)
@@ -2714,6 +2708,7 @@ export async function registerOrderRoutes(app: FastifyInstance) {
       const consumed = await consumeWalletFunds(tx, { accountId: locked.order.accountId, amount: locked.totalAmount, relatedType: 'order_extension_request', relatedId: locked.id, description: `订单 ${locked.order.orderNo} 续租支付` })
       await createWalletTransaction(tx, { accountId: locked.order.accountId, type: 'EXPENSE', source: 'ORDER_PAYMENT', status: 'success', amount: locked.totalAmount, balanceAfter: consumed.balanceAfter, description: `订单 ${locked.order.orderNo} 续租支付`, relatedType: 'order_extension_request', relatedId: locked.id })
       await tx.order.update({ where: { id: locked.order.id }, data: { returnTime: locked.newReturnTime } })
+      await reschedulePlatformReturn(tx, locked.order.id, locked.newReturnTime)
       await scheduleRentalReturnSms(tx, { ...locked.order, returnTime: locked.newReturnTime })
       await tx.vehicleLock.updateMany({
         where: { orderNo: locked.order.orderNo, releasedAt: null },

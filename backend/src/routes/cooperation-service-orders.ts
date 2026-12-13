@@ -12,6 +12,7 @@ import { normalizeCooperationServiceCodes, requireActiveServiceCatalogItem, supp
 import { ensureUnifiedServiceWorkOrder } from '../services/service-work-order-service.js'
 import { quoteSnapshot } from '../services/cooperation-service-quotes.js'
 import { capabilityCoversStores } from '../services/cooperation-service-capabilities.js'
+import { requireLegacyHandoffCreation, requireLegacyPlatformHandoffCreation } from '../services/handoff-cutover.js'
 
 import { bookingStatusFilter, requireCooperationExecution } from '../services/cooperation-service-booking.js'
 import { isCooperationBooking, readCooperationVehicleCase } from '../services/cooperation-parking.js'
@@ -171,6 +172,7 @@ export async function registerCooperationServiceOrderRoutes(app: FastifyInstance
           const existing = await tx.cooperationServiceOrder.findUnique({ where: { id }, include: { workOrder: { select: { id: true, workOrderNo: true, status: true, serviceCode: true, acceptanceSnapshot: true } } } })
           if (existing) return { ...existing, workOrderId: existing.workOrder?.id ?? null, workOrderNo: existing.workOrder?.workOrderNo ?? null, workOrderStatus: existing.workOrder?.status ?? null, workOrderServiceCode: existing.workOrder?.serviceCode ?? null, acceptanceSnapshot: existing.workOrder?.acceptanceSnapshot ?? null }
 
+          const isHandoff = ['handover', 'parking', 'pickup', 'return'].includes(body.serviceCode)
           const catalogItem = await requireActiveServiceCatalogItem(tx, body.serviceCode)
           if (!catalogItem || !supportedServiceFlows(catalogItem).includes('appointment')) throw createHttpError(400, '所选服务项目未启用合作服务预约')
           const vehicle = await tx.vehicle.findUnique({ where: { id: body.vehicleId }, include: { store: { select: { id: true, name: true, ownerPartnerId: true } } } })
@@ -183,6 +185,7 @@ export async function registerCooperationServiceOrderRoutes(app: FastifyInstance
           if (body.orderType === 'platform') {
             platformOrder = await tx.order.findUnique({ where: { id: body.orderId! }, select: { id: true, orderNo: true, vehicleId: true, pickupStoreId: true, returnStoreId: true, contactName: true, contactPhone: true } })
             if (!platformOrder || platformOrder.vehicleId !== body.vehicleId || ![platformOrder.pickupStoreId, platformOrder.returnStoreId].includes(body.storeId)) throw createHttpError(400, '平台订单与车辆或服务门店不一致')
+            if (isHandoff) await requireLegacyPlatformHandoffCreation(tx, platformOrder)
             const serviceStore = await tx.store.findUnique({ where: { id: body.storeId }, select: { id: true, ownerPartnerId: true } })
             partnerId = serviceStore?.ownerPartnerId ?? null
             if (!partnerId) throw createHttpError(400, '服务门店尚未绑定合作方，无法形成合作方应付')
@@ -190,6 +193,7 @@ export async function registerCooperationServiceOrderRoutes(app: FastifyInstance
           } else {
             if (!['partner', 'agency'].includes(vehicle.sourceType) || !vehicle.sourceOwnerId) throw createHttpError(400, '外部订单车辆必须绑定合作商或代理商来源')
             partnerId = vehicle.sourceOwnerId
+            if (isHandoff) requireLegacyHandoffCreation({storeId: body.storeId, payerPartnerId: partnerId})
             payer = { kind: 'partner', partnerId }
           }
           const partner = await tx.cooperationPartner.findFirst({ where: { id: partnerId, status: 'active' }, select: { id: true, name: true, partnerNo: true, entityName: true } })
@@ -243,6 +247,7 @@ export async function registerCooperationServiceOrderRoutes(app: FastifyInstance
         for (const partyId of partyIds) await tx.$queryRaw`SELECT \`id\` FROM \`CooperationPartner\` WHERE \`id\` = ${partyId} FOR UPDATE`
         const partners = await tx.cooperationPartner.findMany({ where: { id: { in: partyIds }, status: 'active', OR: [{ storeScopeMode: 'all_stores' }, { stores: { some: { storeId: body.storeId } } }] } })
         if (partners.length !== partyIds.length) throw createHttpError(400, '合作方或付款方不在该门店的有效授权范围')
+        if (body.orderType !== 'platform') requireLegacyHandoffCreation({storeId: body.storeId, payerPartnerId: payer.kind === 'partner' ? payer.partnerId : null})
         const partner = partners.find(item => item.id === body.partnerId)!
         const primaryServiceCode = input.services.includes('handover') ? 'handover' : 'parking'
         const catalogItem = await requireActiveServiceCatalogItem(tx as never, primaryServiceCode)
@@ -264,6 +269,7 @@ export async function registerCooperationServiceOrderRoutes(app: FastifyInstance
         if (body.orderType === 'platform') {
           const platformOrder = await tx.order.findUnique({ where: { id: body.orderId! } })
           if (!platformOrder || platformOrder.vehicleId !== body.vehicleId || ![platformOrder.pickupStoreId, platformOrder.returnStoreId].includes(body.storeId)) throw createHttpError(400, '平台订单与车辆或服务门店不一致')
+          await requireLegacyPlatformHandoffCreation(tx, platformOrder)
         }
         const attribution = vehicle ? await resolveResourceAttribution(tx, 'vehicle', vehicle.id) : null
         const saved = await tx.cooperationServiceOrder.create({ data: { id, ...input, ruleId: body.ruleId ?? null, quoteId: quote.id, serviceCode: catalogItem.serviceCode, serviceCatalogVersion: catalogItem.version, serviceNo: 'CS' + randomUUID().replaceAll('-', '').slice(0, 20).toUpperCase(), payer: payerSnapshot, partnerSnapshot: { name: partner.name, partnerNo: partner.partnerNo, entityName: partner.entityName }, ruleSnapshot: { ...(pricingRule ? { id: pricingRule.id, version: pricingRule.version, config: pricingRule.config } : {}), quoteSnapshot: quoteSnapshot(quote), vehicleId: vehicle?.id ?? null, attribution, legacyServices }, createdById: request.user.sub, updatedById: request.user.sub } })

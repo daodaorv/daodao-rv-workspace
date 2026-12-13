@@ -29,3 +29,8 @@ it('returns unknown for incomplete attribution or missing matching entries', () 
   expect(calculatePlatformCommissionBalance({ ...platform, attributionSnapshot: {} }, [source])).toBeNull()
   expect(calculatePlatformCommissionBalance({ ...platform, attributionSnapshot: {} }, [source])).toBeNull()
 })
+it('保留合作供车统一分账后的平台余额，退款按平台自身调整额扣减', () => {
+  const planSnapshot = { rentalTerms: { sourceType: 'partner', distributionBasis: 'order_distributable' } }
+  expect(calculatePlatformCommissionBalance({ ...platform, amountCents: 15000, adjustmentCents: 1500, planSnapshot }, [source]))
+    .toEqual({ operatingCents: 13500, extraCommissionCents: 0, retainedCents: 13500 })
+})

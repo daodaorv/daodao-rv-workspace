@@ -5,6 +5,8 @@
       <el-button type="primary" :loading="loading || ordersLoading" @click="refreshDashboard">刷新</el-button>
     </header>
 
+    <StaffNoticePanel v-if="authStore.profile?.permissions.some(code => noticePermissions.includes(code))" />
+
     <section class="hero-card" aria-label="运营概览">
       <div class="hero-card__side">
         <article v-for="item in overviewCards" :key="item.title" class="hero-stat">
@@ -66,6 +68,7 @@
         </div>
 
         <div class="todo-grid">
+          <HandoffReviewQueue v-if="handoffServicesEnabled && authStore.hasPermission('handoff.discount.review')" />
           <RouterLink
             v-for="item in todoItems"
             :key="item.key"
@@ -152,6 +155,9 @@
 </template>
 
 <script setup lang="ts">
+import HandoffReviewQueue from '../../value-fees/pages/HandoffReviewQueue.vue'
+import {handoffServicesEnabled} from '@/config/business-features'
+import StaffNoticePanel from './StaffNoticePanel.vue'
 import { ElAlert, ElButton, ElTable, ElTableColumn, ElTag } from 'element-plus'
 import { computed, onMounted, ref } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
@@ -173,6 +179,7 @@ import {
   normalizeAdminWorkbenchPayload
 } from '../workbench-page-logic'
 
+const noticePermissions = ['rental.handoff.operate', 'hosting.parking.intake', 'fulfillment.dispatch']
 const authStore = useAuthStore()
 const router = useRouter()
 const canViewOrders = computed(() => canAccessRoute(router.resolve({ name: 'orders' }), authStore.permissionSet))

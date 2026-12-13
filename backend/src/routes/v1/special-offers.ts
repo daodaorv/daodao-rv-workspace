@@ -1,3 +1,4 @@
+import { freezeRentalShareReward } from '../../services/rental-share-reward.js'
 import { resolveRentalCommissionAtBooking } from '../../services/rental-commission.js'
 import { loadActiveRentalPriceRules, quoteVehicleRental } from '../../services/vehicle-rental-pricing-service.js'
 import { createHash } from 'node:crypto'
@@ -425,7 +426,7 @@ export async function registerSpecialOfferRoutes(app: FastifyInstance) {
           contactDriverLicense: license.licenseNo,
           driverLicenseSnapshot: { name: license.name, licenseNo: license.licenseNo, carClass: license.carClass, validTo: license.validTo.toISOString(), frontAssetId: license.frontAssetId, backAssetId: license.backAssetId, verifiedAt: license.createdAt.toISOString() },
           commissionFeeSnapshot: rentalCommissionFeeItems,
-          attributionSnapshot: { ...attributionSnapshot, ...(rentalSource ? { rentalSource } : {}), ...(share ? { shareTicket: share.id, sharerAccountId: share.accountId } : {}) } as unknown as Prisma.InputJsonValue
+          attributionSnapshot: { ...attributionSnapshot, ...(rentalSource ? { rentalSource } : {}),  ...(share ? { shareTicket: share.id, sharerAccountId: share.accountId, ...(rentalSource ? { rentalShareReward: await freezeRentalShareReward(tx, share.accountId) } : {}) } : {}) } as unknown as Prisma.InputJsonValue
         }
       })
       const consumed = await tx.driverLicenseOcrSession.deleteMany({ where: { id: license.id, accountId: request.user.sub } })

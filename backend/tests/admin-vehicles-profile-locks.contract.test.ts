@@ -197,9 +197,7 @@ afterAll(async () => {
 describe('admin vehicle profile, locks and operation records contract', () => {
   it('preserves hosting lifecycle when PC and mobile try to change the vehicle source', async () => {
     const binding = await prisma.hostingVehicleBinding.findUniqueOrThrow({ where: { id: seededBindingId } })
-    const roles = [{ id: 2, code: 'pc_admin', type: 'admin', name: '平台管理员' }]
-    const staff = await prisma.account.create({ data: { phone: '13800008997', userType: 'mobile_admin', nickname: '车辆运营', passwordHash: 'unused', roles } })
-    const mobileHeaders = { authorization: 'Bearer ' + app.jwt.sign({ sub: staff.id, userType: 'mobile_admin', phone: staff.phone, roles }) }
+    const mobileHeaders = { authorization: `Bearer ${adminToken}` }
     const pcHeaders = { authorization: `Bearer ${adminToken}` }
     const path = '/api/ops/v1/vehicles/vehicle_001/registration'
     const pc = (payload: object) => app.inject({ method: 'PATCH', url: '/api/admin/v1/vehicles/vehicle_001/profile', headers: pcHeaders, payload: { reason: '核对车辆来源', ...payload } })
@@ -223,7 +221,7 @@ describe('admin vehicle profile, locks and operation records contract', () => {
       expect(await prisma.hostingVehicleBinding.findUnique({ where: { id: binding.id } })).toMatchObject({ status: 'terminated', incomePayoutPaused: true })
     } finally {
       await prisma.hostingVehicleBinding.update({ where: { id: binding.id }, data: { status: binding.status, incomePayoutPaused: binding.incomePayoutPaused, plateNumber: binding.plateNumber } })
-      await prisma.account.delete({ where: { id: staff.id } })
+
     }
   })
   it('revokes either agency supply qualification for new attribution without rewriting a persisted order snapshot', async () => {
@@ -487,6 +485,22 @@ describe('admin vehicle profile, locks and operation records contract', () => {
         })
       ])
     )
+
+    const manualLock = await prisma.vehicleLock.findUniqueOrThrow({ where: { id: lockId } })
+    const businessLock = await prisma.vehicleLock.create({ data: {
+      vehicleId: manualLock.vehicleId, accountId: manualLock.accountId,
+      startDate: manualLock.startDate, endDate: manualLock.endDate, expiresAt: manualLock.expiresAt,
+      orderNo: 'TEST_REPAIR_WORK_ORDER', lockType: 'maintenance'
+    } })
+    try {
+      const rejected = await app.inject({ method: 'PATCH',
+        url: `/api/admin/v1/vehicles/vehicle_001/locks/${businessLock.id}/release`,
+        headers: { authorization: `Bearer ${adminToken}` }, payload: { reason: 'manual release attempt' } })
+      expect(rejected.statusCode).toBe(404)
+      expect((await prisma.vehicleLock.findUniqueOrThrow({ where: { id: businessLock.id } })).releasedAt).toBeNull()
+    } finally {
+      await prisma.vehicleLock.delete({ where: { id: businessLock.id } })
+    }
 
     const releaseResponse = await app.inject({
       method: 'PATCH',

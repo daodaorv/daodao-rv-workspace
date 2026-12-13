@@ -199,10 +199,15 @@ export function fetchHostingSettlementReview(orderId: string) {
     registeredSharePercent: number | null
     ownerShareAmount?: number | null
     canSettle?: boolean
-    completedAt?: string | null
+    canReviewContract?: boolean
+    contractCapturedAt?: string | null
     blockers: string[]
     posted: { id: string; amount: number; createdAt: string } | null
   }>(`/admin/v1/hosting/income-ledger/${id}/settlement-review`)
+}
+
+export function reviewHostingPickupContract(orderId: string, applicationNo: string, reason: string) {
+  return request<{ orderId: string }>(`/admin/v1/hosting/income-ledger/${encodeRequiredPathParam(orderId, 'orderId')}/review-contract`, { method: 'POST', body: JSON.stringify({ applicationNo, reason }) })
 }
 
 export function postHostingOrderIncome(orderId: string) {

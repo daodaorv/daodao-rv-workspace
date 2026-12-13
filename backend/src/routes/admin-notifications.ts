@@ -3,7 +3,7 @@ import type { Prisma } from '@prisma/client'
 import { z } from 'zod'
 import { success } from '../lib/response.js'
 import { applyAdminStoreScopeToWhere, buildPagination, createHttpError, ensurePcAdminUser, getAdminDataScope, toIsoString } from './admin-helpers.js'
-import { normalizeRoleValues, resolveRolePermissions } from '../services/system-role-service.js'
+import { authorizeOpsContent } from './ops-content-permissions.js'
 import { createAdminAuditLog } from './admin-system.js'
 import {
   buildNotificationTemplatePreview,
@@ -324,14 +324,7 @@ export async function registerAdminNotificationRoutes(app: FastifyInstance) {
 }
 
 export function registerOpsNotificationRoutes(app: FastifyInstance) {
-  registerNotificationManagement(app, async request => {
-    if (request.user.userType !== 'mobile_admin') throw createHttpError(403, '请使用员工账号')
-    const staff = await app.prisma.account.findFirst({ where: { id: request.user.sub, userType: 'mobile_admin', status: 'active' }, select: { roles: true } })
-    const roles = normalizeRoleValues(staff?.roles)
-    if (!roles.some(role => role.code === 'pc_admin') || !(await resolveRolePermissions(app.prisma, roles)).includes('notifications.manage')) {
-      throw createHttpError(403, '无平台通知管理权限')
-    }
-  }, async () => ({ type: 'platform', storeId: null, organizationId: null }))
+  registerNotificationManagement(app, request => authorizeOpsContent(app, request, 'notifications.manage'), async () => ({ type: 'platform', storeId: null, organizationId: null }))
 }
 
 function registerNotificationManagement(app: FastifyInstance, authorize: (request: FastifyRequest) => void | Promise<void>, scope: (request: FastifyRequest) => ReturnType<typeof getAdminDataScope>) {

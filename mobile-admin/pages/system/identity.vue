@@ -20,9 +20,13 @@
     <view v-if="editor" class="card">
       <view class="section-title">{{ titles[editor] }} · {{ target.nickname || target.name || '新员工' }}</view>
       <template v-if="editor === 'invite'"><input v-model.trim="phone" placeholder="手机号" /><input v-model.trim="nickname" placeholder="姓名" />
-        <picker :range="staffTypes" range-key="label" :value="staffType" @change="staffType = Number($event.detail.value); inviteRole = 0"><view>目标端：{{ staffTypes[staffType].label }}</view></picker>
         <picker :range="inviteOptions" range-key="name" :value="inviteRole" @change="inviteRole = Number($event.detail.value)"><view>角色：{{ inviteOptions[inviteRole]?.name || '暂无可用角色' }}</view></picker>
-        <input v-model.trim="storeId" placeholder="门店编号（门店运营必填）" />
+      </template>
+      <template v-if="editor === 'invite' || editor === 'assignment'">
+        <picker :range="scopes" range-key="label" :value="scopeIndex" @change="scopeIndex = Number($event.detail.value)"><view>账号归属：{{ scopes[scopeIndex].label }}</view></picker>
+        <checkbox-group v-if="scopeIndex === 0" @change="storeIds = $event.detail.value">
+          <label v-for="store in stores" :key="store.id" class="choice"><checkbox :value="store.id" :checked="storeIds.includes(store.id)" />{{ store.name }}</label>
+        </checkbox-group>
       </template>
       <input v-if="editor === 'invite' || editor === 'password'" v-model="password" password maxlength="64" placeholder="设置 8 至 64 位密码" />
       <picker v-if="editor === 'status'" :range="states" range-key="label" :value="newStatus" @change="newStatus = Number($event.detail.value)"><view>目标状态：{{ states[newStatus].label }}</view></picker>
@@ -46,7 +50,7 @@
         <view class="operation-actions">
           <button class="action" :disabled="busy" size="mini" @tap="inspect(item)">权限说明</button>
           <button class="action" :disabled="busy" size="mini" @tap="edit('status',item)">修改状态</button>
-          <button class="action" :disabled="busy" size="mini" @tap="edit('assignment',item)">分配角色</button>
+          <button class="action" :disabled="busy" size="mini" v-if="item.userType === 'staff'" @tap="edit('assignment',item)">分配角色</button>
           <button class="action" :disabled="busy" size="mini" @tap="edit('password',item)">重置密码</button>
         </view>
         <view v-if="explanation?.account.id === item.id" class="detail-panel"><view>数据范围：{{ explanation.dataScope.type === 'platform' ? '平台' : '门店' }}</view><view v-for="permission in explanation.permissions" :key="permission.actionCode">{{ permission.label }} · {{ roleNames(permission.sourceRoles) }}</view></view>
@@ -62,16 +66,16 @@ import { onShow, onHide } from '@dcloudio/uni-app'
 import { request, requireSession } from '../../utils/api.js'
 const base = '/ops/v1/system/'
 const states = [{ value: 'active', label: '启用' }, { value: 'disabled', label: '停用' }, { value: 'frozen', label: '冻结' }]
-const staffTypes = [{ value: 'pc_admin', label: '电脑管理端' }, { value: 'mobile_admin', label: '微信管理端' }]
-const statuses = [{ value: '', label: '全部' }, ...states], types = [{ value: '', label: '全部' }, ...staffTypes, { value: 'customer', label: '客户' }]
+const scopes = [{ value: 'store', label: '门店' }, { value: 'headquarters', label: '总部' }]
+const statuses = [{ value: '', label: '全部' }, ...states], types = [{ value: '', label: '全部' }, { value: 'staff', label: '员工' }, { value: 'customer', label: '客户' }]
 const titles = { invite: '新增账号', password: '重置密码', status: '修改账号状态', assignment: '分配角色', permissions: '配置角色权限' }
 const statusLabel = code => states.find(item => item.value === code)?.label || '状态待核对'
 const typeLabel = code => types.find(item => item.value === code)?.label || '其他账号'
 const roleNames = roles => roles.map(role => role.name).join('、')
 const tab = ref('accounts'), canAccounts = ref(false), canRoles = ref(false), accounts = ref([]), roles = ref([]), options = ref([]), catalog = ref([]), explanation = ref(null)
 const page = ref(0), pages = ref(0), keyword = ref(''), statusIndex = ref(0), typeIndex = ref(0), busy = ref(false), error = ref('')
-const editor = ref(''), target = ref({}), checked = ref([]), reason = ref(''), password = ref(''), phone = ref(''), nickname = ref(''), storeId = ref(''), staffType = ref(0), inviteRole = ref(0), newStatus = ref(0)
-const inviteOptions = computed(() => options.value.filter(role => role.userTypes.includes(staffTypes[staffType.value].value)))
+const editor = ref(''), target = ref({}), checked = ref([]), reason = ref(''), password = ref(''), phone = ref(''), nickname = ref(''), stores = ref([]), storeIds = ref([]), scopeIndex = ref(0), inviteRole = ref(0), newStatus = ref(0)
+const inviteOptions = computed(() => options.value.filter(role => role.userTypes.includes('staff')))
 const choices = computed(() => editor.value === 'assignment' ? options.value.map(role => ({ value: role.code, label: role.name })) : catalog.value.map(item => ({ value: item.actionCode, label: item.label })))
 let version = 0, applied = {}
 function close() { editor.value = ''; password.value = ''; reason.value = ''; target.value = {} }
@@ -81,11 +85,11 @@ async function refresh() {
   if (!requireSession()) return
   busy.value = true
   try {
-    const profile = await request('/v1/users/profile'); if (version !== current) return
-    if (!profile.roles.some(role => role.code === 'pc_admin')) throw new Error('当前账号无平台系统管理权限')
+    const [profile, workspace] = await Promise.all([request('/v1/users/profile'), request('/v1/auth/workspace')]); if (version !== current) return
+    if (workspace.scope !== 'headquarters') throw new Error('当前账号无平台系统管理权限')
     canAccounts.value = profile.permissions.includes('system.accounts.manage'); canRoles.value = profile.permissions.includes('system.roles.manage')
     if (!canAccounts.value && !canRoles.value) throw new Error('当前账号无系统管理权限')
-    if (canAccounts.value) { const result = await request(base + 'account-role-options'); if (version !== current) return; options.value = result.roles }
+    if (canAccounts.value) { const [result, availableStores] = await Promise.all([request(base + 'account-role-options'), request('/v1/stores')]); if (version !== current) return; options.value = result.roles; stores.value = availableStores }
     if (!canAccounts.value) tab.value = 'roles'; else if (!canRoles.value) tab.value = 'accounts'
     await load(1)
   } catch (cause) { if (current === version) error.value = cause.message }
@@ -103,7 +107,7 @@ async function load(next) {
 }
 function edit(kind, item = {}) {
   close(); error.value = ''; editor.value = kind; target.value = item; checked.value = kind === 'permissions' ? [...item.permissions] : (item.roles || []).map(role => role.code)
-  newStatus.value = Math.max(0, states.findIndex(state => state.value === item.status)); phone.value = ''; nickname.value = ''; storeId.value = ''; staffType.value = 0; inviteRole.value = 0
+  newStatus.value = Math.max(0, states.findIndex(state => state.value === item.status)); phone.value = ''; nickname.value = ''; storeIds.value = (item.stores || []).map(store => store.id); scopeIndex.value = item.staffScope === 'headquarters' ? 1 : 0; inviteRole.value = 0
 }
 async function inspect(item) {
   if (explanation.value?.account.id === item.id) { explanation.value = null; return }
@@ -117,8 +121,13 @@ async function save() {
   if (!note) { error.value = '请填写操作原因'; return }
   if (['password','invite'].includes(kind) && password.value.trim().length < 8) { error.value = '密码至少需要八位'; return }
   const data = { reason: note }; let path, method = 'PATCH'
+  if (kind === 'invite' || kind === 'assignment') {
+    data.staffScope = scopes[scopeIndex.value].value
+    data.storeIds = data.staffScope === 'store' ? storeIds.value : []
+    if (data.staffScope === 'store' && !data.storeIds.length) { error.value = '请选择授权门店'; return }
+  }
   switch (kind) {
-    case 'invite': path = 'account-invitations'; method = 'POST'; Object.assign(data, { phone: phone.value, nickname: nickname.value, roleCode: inviteOptions.value[inviteRole.value]?.code, targetUserType: staffTypes[staffType.value].value, storeId: storeId.value || undefined, password: password.value }); break
+    case 'invite': path = 'account-invitations'; method = 'POST'; Object.assign(data, { phone: phone.value, nickname: nickname.value, roleCode: inviteOptions.value[inviteRole.value]?.code, password: password.value }); break
     case 'password': path = `accounts/${encodeURIComponent(row.id)}/password-reset`; method = 'POST'; data.password = password.value; break
     case 'status': path = `accounts/${encodeURIComponent(row.id)}/status`; data.status = states[newStatus.value].value; break
     case 'assignment': path = `accounts/${encodeURIComponent(row.id)}/roles`; data.roles = options.value.filter(role => checked.value.includes(role.code)).map(({ id, code, name, type }) => ({ id, code, name, type })); break

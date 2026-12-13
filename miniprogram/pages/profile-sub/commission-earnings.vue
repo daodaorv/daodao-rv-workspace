@@ -2,11 +2,13 @@
   <view class="page">
     <view v-if="!enabled" class="notice">租赁推广分润尚未开放</view>
     <template v-else>
-      <view class="notice">页面结构已确认，生产开关保持关闭。订单完成后入账，退款按比例冲减。</view>
+      <view class="notice">订单完成并满足结算条件后入账。退款时按参与分润的金额冲减。</view>
       <view v-for="item in items" :key="item.id" class="row">
         <view>
           <text class="order">{{ item.orderNo || item.orderId }}</text>
           <text class="meta">分享推广 · {{ statusLabel(item) }}</text>
+          <text v-if="item.distributableBasisCents != null && item.shareBasisPoints != null" class="meta">可分配金额 ¥{{ (item.distributableBasisCents / 100).toFixed(2) }} · 推广比例 {{ item.shareBasisPoints / 100 }}%</text>
+          <text v-if="item.adjustmentCents" class="meta">已冲减 ¥{{ (item.adjustmentCents / 100).toFixed(2) }}</text>
         </view>
         <text class="amount">¥{{ (item.payableCents / 100).toFixed(2) }}</text>
       </view>

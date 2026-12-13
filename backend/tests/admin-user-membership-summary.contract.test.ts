@@ -7,7 +7,7 @@ let app: Awaited<ReturnType<typeof createApp>>
 let token = ''
 let adminId = ''
 let permissions: Prisma.JsonValue
-let adminState: { roles: Prisma.JsonValue; adminStoreId: string | null }
+let adminState: { roles: Prisma.JsonValue; staffScope: string | null; adminStoreId: string | null }
 const ACCOUNT = 'membership-summary-account'
 const BENEFIT = 'membership-summary-benefit'
 const url = `/api/admin/v1/users/${ACCOUNT}/membership-summary`
@@ -19,7 +19,7 @@ beforeAll(async () => {
   permissions = (await prisma.adminRolePermission.findUniqueOrThrow({ where: { roleCode: 'pc_admin' } })).permissions
   const admin = await prisma.account.findUniqueOrThrow({ where: { phone: '13900000000' } })
   adminId = admin.id
-  adminState = { roles: admin.roles, adminStoreId: admin.adminStoreId }
+  adminState = { roles: admin.roles, staffScope: admin.staffScope, adminStoreId: admin.adminStoreId }
   const response = await app.inject({ method: 'POST', url: '/api/v1/auth/login', payload: { phone: admin.phone, password: 'Passw0rd!' } })
   expect(response.statusCode).toBe(200)
   token = response.json().data.token
@@ -29,11 +29,11 @@ beforeAll(async () => {
 beforeEach(async () => {
   await prisma.membershipEntitlement.deleteMany({ where: { accountId: ACCOUNT } })
   await prisma.account.update({ where: { id: ACCOUNT }, data: { memberTagName: 'PLUS会员', memberStartedAt: new Date(Date.now() - 86400000), memberEndsAt: new Date(Date.now() + 86400000 * 30) } })
-  await prisma.account.update({ where: { id: adminId }, data: { roles: adminState.roles as Prisma.InputJsonValue, adminStoreId: adminState.adminStoreId } })
+  await prisma.account.update({ where: { id: adminId }, data: { roles: adminState.roles as Prisma.InputJsonValue, staffScope: adminState.staffScope, adminStoreId: adminState.adminStoreId } })
   await prisma.adminRolePermission.update({ where: { roleCode: 'pc_admin' }, data: { permissions: ['membership.entitlements.view'] } })
 })
 afterAll(async () => {
-  await prisma.account.update({ where: { id: adminId }, data: { roles: adminState.roles as Prisma.InputJsonValue, adminStoreId: adminState.adminStoreId } })
+  await prisma.account.update({ where: { id: adminId }, data: { roles: adminState.roles as Prisma.InputJsonValue, staffScope: adminState.staffScope, adminStoreId: adminState.adminStoreId } })
   await prisma.adminRolePermission.update({ where: { roleCode: 'pc_admin' }, data: { permissions: permissions as Prisma.InputJsonValue } })
   await prisma.account.deleteMany({ where: { id: ACCOUNT } })
   await prisma.membershipBenefit.deleteMany({ where: { id: BENEFIT } })
@@ -90,7 +90,7 @@ describe('user membership summary', () => {
   it('denies store-scoped operators before reading or organizing global membership assets', async () => {
     await right('summary-store-expired', 'active', new Date(Date.now() - 1000))
     const store = await prisma.store.findFirstOrThrow()
-    await prisma.account.update({ where: { id: adminId }, data: { roles: [{ id: 5, code: 'store_operator', name: '门店运营', type: 'admin' }], adminStoreId: store.id } })
+    await prisma.account.update({ where: { id: adminId }, data: { roles: [{ id: 5, code: 'store_operator', name: '门店运营', type: 'admin' }], staffScope: 'store', adminStoreId: store.id } })
     const saved = await prisma.adminRolePermission.findUniqueOrThrow({ where: { roleCode: 'store_operator' } })
     try {
       await prisma.adminRolePermission.update({ where: { roleCode: 'store_operator' }, data: { permissions: ['membership.entitlements.view'] } })

@@ -464,22 +464,6 @@ async function seedOperationalResources(
         { code: 'return', name: 'Return Inspection', enabled: true },
         { code: 'consulting', name: 'Usage Consulting', enabled: true }
       ]),
-      notificationReceivers: json([
-        {
-          name: `${TEST_MARK} Shanghai Agency Duty`,
-          phone: '021-60000011',
-          role: 'store_manager',
-          channels: ['sms', 'in_app']
-        }
-      ]),
-      defaultAssignees: json([
-        {
-          taskType: 'pickup',
-          assigneeId: accounts.storeOperatorId,
-          assigneeName: `${TEST_MARK} Store Operator`,
-          assigneePhone: '13900010003'
-        }
-      ]),
       serviceArea: json({
         radiusKm: 30,
         description: `${TEST_MARK} Shanghai agency local delivery coverage.`
@@ -508,22 +492,6 @@ async function seedOperationalResources(
         { code: 'pickup', name: 'Pickup Delivery', enabled: true },
         { code: 'return', name: 'Return Inspection', enabled: true },
         { code: 'consulting', name: 'Usage Consulting', enabled: true }
-      ]),
-      notificationReceivers: json([
-        {
-          name: `${TEST_MARK} Shanghai Agency Duty`,
-          phone: '021-60000011',
-          role: 'store_manager',
-          channels: ['sms', 'in_app']
-        }
-      ]),
-      defaultAssignees: json([
-        {
-          taskType: 'pickup',
-          assigneeId: accounts.storeOperatorId,
-          assigneeName: `${TEST_MARK} Store Operator`,
-          assigneePhone: '13900010003'
-        }
       ]),
       serviceArea: json({
         radiusKm: 30,
@@ -557,22 +525,6 @@ async function seedOperationalResources(
         { code: 'return', name: 'Return Inspection', enabled: true },
         { code: 'maintenance', name: 'Maintenance Support', enabled: true }
       ]),
-      notificationReceivers: json([
-        {
-          name: `${TEST_MARK} Hangzhou Partner Duty`,
-          phone: '0571-60000012',
-          role: 'store_manager',
-          channels: ['sms', 'in_app']
-        }
-      ]),
-      defaultAssignees: json([
-        {
-          taskType: 'return',
-          assigneeId: accounts.storeOperatorId,
-          assigneeName: `${TEST_MARK} Store Operator`,
-          assigneePhone: '13900010003'
-        }
-      ]),
       serviceArea: json({
         radiusKm: 25,
         description: `${TEST_MARK} Hangzhou partner dispatch coverage.`
@@ -601,22 +553,6 @@ async function seedOperationalResources(
         { code: 'pickup', name: 'Pickup Delivery', enabled: true },
         { code: 'return', name: 'Return Inspection', enabled: true },
         { code: 'maintenance', name: 'Maintenance Support', enabled: true }
-      ]),
-      notificationReceivers: json([
-        {
-          name: `${TEST_MARK} Hangzhou Partner Duty`,
-          phone: '0571-60000012',
-          role: 'store_manager',
-          channels: ['sms', 'in_app']
-        }
-      ]),
-      defaultAssignees: json([
-        {
-          taskType: 'return',
-          assigneeId: accounts.storeOperatorId,
-          assigneeName: `${TEST_MARK} Store Operator`,
-          assigneePhone: '13900010003'
-        }
       ]),
       serviceArea: json({
         radiusKm: 25,

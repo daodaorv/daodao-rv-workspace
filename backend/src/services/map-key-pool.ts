@@ -32,7 +32,7 @@ export function maskedMapKey(row: Pick<MapKey, 'key'>) {
 }
 
 async function notifyMapAdmins(db: Db, title: string, content: string, metadata: Record<string, string>) {
-  const admins = await db.account.findMany({ where: { userType: 'pc_admin', status: 'active' }, select: { id: true, roles: true } })
+  const admins = await db.account.findMany({ where: { userType: 'staff', staffScope: 'headquarters', status: 'active' }, select: { id: true, roles: true } })
   for (const admin of admins) {
     const permissions = await resolveRolePermissions(db, admin.roles)
     if (!permissions.includes('system.settings.manage')) continue

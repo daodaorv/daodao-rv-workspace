@@ -511,8 +511,8 @@ describe('租赁保证金在线支付', () => {
         for (const reply of replies) expect(reply.statusCode, reply.body).toBe(200)
         await expect(prisma.order.findUnique({ where: { id: order.id } })).resolves.toMatchObject({ status: returned ? 'completed' : 'in_use' })
         const contractAtCompletion = await prisma.hostingOrderCompletionSnapshot.findUnique({ where: { orderId: order.id } })
-        if (returned) expect(contractAtCompletion).toMatchObject({ orderId: order.id, vehicleId: order.vehicleId })
-        else expect(contractAtCompletion).toBeNull()
+        // 补款不生成交车合同依据。
+      expect(contractAtCompletion).toBeNull()
         const after = await walletSnapshot()
         const replay = await pay('123456')
         expect(replay.statusCode, replay.body).toBe(200)
@@ -542,8 +542,8 @@ describe('租赁保证金在线支付', () => {
       expect((await app.inject({ url: `${url}/payment-status`, headers })).json().data.status).toBe('paid')
       await expect(prisma.order.findUnique({ where: { id: order.id } })).resolves.toMatchObject({ status: returned ? 'completed' : 'in_use' })
       const contractAtCompletion = await prisma.hostingOrderCompletionSnapshot.findUnique({ where: { orderId: order.id } })
-      if (returned) expect(contractAtCompletion).toMatchObject({ orderId: order.id, vehicleId: order.vehicleId })
-      else expect(contractAtCompletion).toBeNull()
+      // 补款不生成交车合同依据。
+      expect(contractAtCompletion).toBeNull()
       expect(await prisma.businessOnlinePayment.count({ where: { ...scope, status: 'success' } })).toBe(1)
       const original = await prisma.businessOnlinePayment.findUniqueOrThrow({ where: { paymentNo } })
       const refund = await prisma.businessOnlineRefund.create({ data: {
@@ -987,7 +987,7 @@ describe('payments contract', () => {
       method: 'GET',
       url: '/api/v1/orders?page=1&pageSize=50',
       headers: {
-        authorization: `Bearer ${adminToken}`
+        authorization: `Bearer ${accessToken}`
       }
     })
 
@@ -1461,7 +1461,7 @@ describe('payments contract', () => {
       method: 'GET',
       url: '/api/v1/orders?page=1&pageSize=50',
       headers: {
-        authorization: `Bearer ${adminToken}`
+        authorization: `Bearer ${accessToken}`
       }
     })
 

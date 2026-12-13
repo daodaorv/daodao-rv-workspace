@@ -11,6 +11,8 @@ function buildMemoryApp(seed: { profiles?: Profile[]; vehicleProfileIds?: readon
   const salesOrderProfileIds = [...(seed.salesOrderProfileIds ?? [])]
   const refs = [...(seed.refs ?? [{ ownerType: 'brand_model_profile', ownerId: 'p-1' }, { ownerType: 'vehicle_model', ownerId: 'p-1' }, { ownerType: 'other', ownerId: 'p-1' }])]
   const prisma = {
+    account: { findFirst: async () => ({ staffScope: 'headquarters', roles: [{ id: 2, code: 'pc_admin', name: '平台管理员', type: 'admin' }] }) },
+    adminRolePermission: { findMany: async () => [] },
     $queryRaw: async () => [],
     $transaction: async <T>(fn: (tx: any) => Promise<T>) => fn(prisma),
     brandModelProfile: {
@@ -54,7 +56,7 @@ function buildMemoryApp(seed: { profiles?: Profile[]; vehicleProfileIds?: readon
   app.decorateRequest('user', null as any)
   app.decorate('authenticate', async (request: any) => {
     if (request.headers['x-test-auth'] !== 'ok') throw Object.assign(new Error('未登录'), { statusCode: 401 })
-    request.user = { userType: request.headers['x-test-role'] === 'customer' ? 'customer' : 'pc_admin', sub: 'admin-1' }
+    request.user = { userType: request.headers['x-test-role'] === 'customer' ? 'customer' : 'staff', sub: 'admin-1' }
   })
   return { app, profiles, refs }
 }
@@ -70,7 +72,7 @@ describe('品牌型号库删除与主图顺序', () => {
     expect((await app.inject({ method: 'DELETE', url: '/v1/brand-models/p-1' })).statusCode).toBe(401)
     const forbidden = await app.inject({ method: 'DELETE', url: '/v1/brand-models/p-1', headers: { 'x-test-auth': 'ok', 'x-test-role': 'customer' } })
     expect(forbidden.statusCode).toBe(403)
-    expect(forbidden.json().message).toBe('无权管理品牌型号')
+    expect(forbidden.json().message).toBe('请使用员工账号')
     expect((await app.inject({ method: 'DELETE', url: '/v1/brand-models/missing', headers: { 'x-test-auth': 'ok' } })).statusCode).toBe(404)
     const result = await app.inject({ method: 'DELETE', url: '/v1/brand-models/p-1', headers: { 'x-test-auth': 'ok' } })
     expect(result.statusCode).toBe(200)

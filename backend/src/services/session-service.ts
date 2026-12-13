@@ -12,15 +12,17 @@ export async function createSession(
     roles: Array<{ id: number; code: string; name: string; type: string }>
   },
   refreshTokenTtlDays: number,
-  db: Pick<Prisma.TransactionClient, 'session'> = prisma
+  db: Pick<Prisma.TransactionClient, 'session'> = prisma,
+  currentStoreId: string | null = null
 ) {
   const refreshToken = createRefreshToken()
   const refreshTokenHash = hashRefreshToken(refreshToken)
   const expiresAt = new Date(Date.now() + refreshTokenTtlDays * 24 * 60 * 60 * 1000)
 
-  await db.session.create({
+  const session = await db.session.create({
     data: {
       accountId: account.id,
+      currentStoreId,
       refreshTokenHash,
       expiresAt
     }
@@ -28,6 +30,7 @@ export async function createSession(
 
   const token = await signAccessToken(app, {
     sub: account.id,
+    sessionId: session.id,
     phone: account.phone,
     userType: account.userType,
     roles: account.roles
@@ -60,7 +63,7 @@ export async function rotateSession(
       phone: session.account.phone,
       userType: session.account.userType,
       roles: session.account.roles as Array<{ id: number; code: string; name: string; type: string }>
-    }, refreshTokenTtlDays, tx)
+    }, refreshTokenTtlDays, tx, session.currentStoreId)
   })
 }
 

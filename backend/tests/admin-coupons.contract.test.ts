@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { createApp } from '../src/app.js'
+import { hashPassword } from '../src/lib/auth.js'
 import { prisma } from '../src/lib/prisma.js'
 
 let app: Awaited<ReturnType<typeof createApp>>
@@ -136,8 +137,8 @@ afterAll(async () => {
 describe('admin coupon contract', () => {
   it('微信平台员工可查看领用明细、办理暂停，撤权后旧凭证失效', async () => {
     const role = { id: 1, code: 'pc_admin', name: '平台管理员', type: 'admin' }
-    const staff = await prisma.account.create({ data: { nickname: '优惠券测试', phone: '13900272651', passwordHash: 'disabled', userType: 'mobile_admin', roles: [role] } })
-    const headers = { authorization: `Bearer ${app.jwt.sign({ sub: staff.id, phone: staff.phone, userType: 'mobile_admin', roles: [role] })}` }
+    const staff = await prisma.account.create({ data: { nickname: '优惠券测试', phone: '13900272651', passwordHash: await hashPassword('Passw0rd!'), userType: 'staff', staffScope: 'headquarters', roles: [role] } })
+    const headers = { authorization: `Bearer ${await login(staff.phone)}` }
     const path = `/api/ops/v1/coupons/${COUPON_ID}`
     try {
       const claims = await app.inject({ url: path + '/claims', headers })

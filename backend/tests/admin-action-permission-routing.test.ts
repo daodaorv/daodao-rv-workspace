@@ -3,6 +3,16 @@ import { resolveAdminActionCode } from '../src/routes/admin-action-permissions.j
 import { findSystemRoleDefinition, permissionCatalog } from '../src/services/system-role-service.js'
 
 describe('admin write-action permission routing', () => {
+  it('keeps cooperation finance reads, changes and approvals separately authorized', () => {
+    const bill = '/api/admin/v1/finance/cooperation/bills/bill'
+    for (const [method, suffix, action] of [
+      ['GET', '', 'view'], ['POST', '/requests', 'manage'],
+      ['POST', '/requests/request/review', 'review'],
+      ['POST', '/adjustments/proofs', 'adjustment.manage'],
+      ['POST', '/adjustments/adjustment/review', 'adjustment.review']
+    ]) expect(resolveAdminActionCode(method, bill + suffix)).toBe('cooperation.finance.' + action)
+  })
+
   it('routes membership reads and mutations to their separate permissions', () => {
     const cases = [
       ['GET', '/api/admin/v1/membership/packages', 'membership.view'],

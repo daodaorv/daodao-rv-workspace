@@ -13,12 +13,15 @@ declare module '@fastify/jwt' {
   interface FastifyJWT {
     payload: {
       sub: string
+      sessionId?: string
       phone: string
       userType: string
       roles: Array<{ id: number; code: string; name: string; type: string }>
     }
     user: {
+      staffScope?: string | null
       sub: string
+      sessionId?: string
       phone: string
       userType: string
       roles: Array<{ id: number; code: string; name: string; type: string }>

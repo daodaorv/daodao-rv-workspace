@@ -1,4 +1,4 @@
-import { requireFinanceAccess } from './mobile-access.js'
+import { ensureAdminActionPermission, ensurePlatformStaffPermission } from '../admin-helpers.js'
 import type { Prisma } from '@prisma/client'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { z } from 'zod'
@@ -159,7 +159,7 @@ async function findScopedGuaranteeRefund(app: FastifyInstance, request: FastifyR
 
 export function registerFinanceGuaranteeRoutes(app: FastifyInstance, mobile = false) {
   app.get('/v1/finance/guarantees', { preHandler: [app.authenticate] }, async request => {
-    await requireFinanceAccess(app, request, mobile, 'finance.view')
+    await (mobile ? ensurePlatformStaffPermission : ensureAdminActionPermission)(app, request, 'finance.view')
     const query = listGuaranteesQuerySchema.parse(request.query)
     const scope = mobile ? { type: 'platform' as const, storeId: null, organizationId: null } : await getAdminDataScope(app, request)
     const where = buildGuaranteesWhere(scope)
@@ -201,7 +201,7 @@ export function registerFinanceGuaranteeRoutes(app: FastifyInstance, mobile = fa
 
   app.patch('/v1/finance/guarantees/:id/refunds/:refundNo/review', { preHandler: [app.authenticate] }, async request => {
     const body = reviewGuaranteeRefundSchema.parse(request.body)
-    await requireFinanceAccess(app, request, mobile, 'finance.guarantees.manage')
+    await (mobile ? ensurePlatformStaffPermission : ensureAdminActionPermission)(app, request, 'finance.guarantees.manage')
     const refund = await findScopedGuaranteeRefund(app, request, mobile)
     const reviewed = await reviewUnifiedBusinessRefund({
       refundNo: refund.refundNo,
@@ -214,7 +214,7 @@ export function registerFinanceGuaranteeRoutes(app: FastifyInstance, mobile = fa
   })
 
   app.post('/v1/finance/guarantees/:id/refunds/:refundNo/refresh', { preHandler: [app.authenticate] }, async request => {
-    await requireFinanceAccess(app, request, mobile, 'finance.guarantees.manage')
+    await (mobile ? ensurePlatformStaffPermission : ensureAdminActionPermission)(app, request, 'finance.guarantees.manage')
     const refund = await findScopedGuaranteeRefund(app, request, mobile)
     const refreshed = await refreshOrderGuaranteeRefund(refund.refundNo)
     return success(toGuaranteeRefundPayload(refreshed, refund.payment.paymentNo))

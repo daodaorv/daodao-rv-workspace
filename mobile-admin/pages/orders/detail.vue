@@ -65,13 +65,14 @@
         <view v-if="inventoryMessage">{{ inventoryMessage }}</view>
       </view>
       <view v-if="order.canChangeDeliveryVehicle" class="card">
-        <view class="section-title">交车前换车</view>
+        <view class="section-title">{{ order.status === 'in_use' ? '租期中换车' : '交车前换车' }}</view>
         <button class="action" :disabled="swapBusy" @tap="loadCandidates">查询可选车辆</button>
         <picker v-if="candidates.length" :range="candidates" range-key="label" :disabled="swapBusy" @change="chooseVehicle">
           <view>{{ selectedVehicle?.label || '请选择车辆' }}</view>
         </picker>
         <input v-if="selectedVehicle" v-model="swapReason" maxlength="300" placeholder="请输入换车原因" />
-        <button v-if="selectedVehicle" class="action" :disabled="swapBusy" @tap="quoteVehicle">计算差价</button>
+        <button v-if="selectedVehicle && order.status === 'in_use'" class="action action-primary" :disabled="swapBusy" @tap="confirmVehicle">确认实际换车交接</button>
+        <button v-else-if="selectedVehicle" class="action" :disabled="swapBusy" @tap="quoteVehicle">计算差价</button>
         <view v-if="quote">
           <view>原应付 ¥{{ quote.oldAmount }} · 新应付 ¥{{ quote.newAmount }}</view>
           <view>待补 ¥{{ quote.topUpAmount }} · 待退 ¥{{ quote.refundAmount }}</view>
@@ -568,7 +569,8 @@ async function quoteVehicle() {
 }
 
 async function confirmVehicle() {
-  if (swapBusy.value || !quote.value || !selectedVehicle.value) return
+  const duringRental = order.value?.status === 'in_use'
+  if (swapBusy.value || (!duringRental && !quote.value) || !selectedVehicle.value) return
   const reason = swapReason.value.trim()
   if (!reason) {
     swapMessage.value = '请填写换车原因'
@@ -579,11 +581,13 @@ async function confirmVehicle() {
   try {
     const version = refreshVersion
     const confirm = await new Promise(resolve => uni.showModal({
-      title: '确认更换交付车辆', content: '按当前报价提交换车。',
+      title: '确认更换交付车辆', content: duringRental ? '按当前实际交接时间切换车辆分润。' : '按当前报价提交换车。',
       success: result => resolve(result.confirm), fail: () => resolve(false),
     }))
     if (!confirm || !isCurrentDetail(version)) return
-    await request(swapPath(), { method: 'PUT', data: { vehicleId: selectedVehicle.value.id, quoteVersion: quote.value.quoteVersion, reason } })
+    if (duringRental) {
+      await request('/ops/v1/orders/' + encodeURIComponent(orderId) + '/in-use-vehicle', { method: 'PUT', data: { vehicleId: selectedVehicle.value.id, previousVehicleId: order.value.vehicle.id, reason } })
+    } else await request(swapPath(), { method: 'PUT', data: { vehicleId: selectedVehicle.value.id, quoteVersion: quote.value.quoteVersion, reason } })
     selectedVehicle.value = null
     candidates.value = []
     swapReason.value = ''

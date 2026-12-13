@@ -2,7 +2,6 @@ import { hasUnresolvedReturnDamage } from './return-condition.js'
 import { postRentalCommissionAtCompletion } from './rental-commission.js'
 import { scheduleRentalReturnSms } from './rental-return-sms-service.js'
 import type { Prisma } from '@prisma/client'
-import { captureHostingContractAtCompletion } from './hosting-completion-snapshot.js'
 import { releaseRentalGuaranteeAfterClean } from './fulfillment-service.js'
 import { specialOfferOrderSnapshot } from './special-offer-settlement.js'
 
@@ -40,7 +39,6 @@ export async function advanceRentalAfterIncidentTopUp(tx: Prisma.TransactionClie
   if (changed.count && status === 'in_use') await scheduleRentalReturnSms(tx, order)
   if (changed.count && status === 'completed') {
     if (!hasException) await releaseRentalGuaranteeAfterClean(tx, orderId, order.orderNo, order.accountId)
-    await captureHostingContractAtCompletion(tx, orderId)
     await postRentalCommissionAtCompletion(tx, orderId)
   }
   if (changed.count) await tx.orderStatusLog.create({ data: {

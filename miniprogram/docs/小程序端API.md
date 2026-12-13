@@ -4,7 +4,7 @@
 
 - 合作与统一验收开关同时启用时，已绑定合作档案的账号可以调用 `GET /api/v1/cooperation/my-handover`。服务单按已绑定档案及当前门店范围过滤，平台租赁收益摘要按档案隔离。
 - 小程序只提供只读摘要。请在电脑端或移动管理端发起合作商服务申请。
-- 分润开关启用时，`GET /api/v1/commission/my-earnings?rentalPromotion=true` 只查本人分享归因的租赁分润。用 `postedAt` 显示入账，用 `settledAt` 显示已结算。托管收入明细在有效完成快照存在时返回 `revenueSharePercent`。
+- 分润开关启用时，`GET /api/v1/commission/my-earnings?rentalPromotion=true` 只查本人分享归因的租赁分润。用 `postedAt` 显示入账，用 `settledAt` 显示已结算。托管收入明细按履约合同快照返回 `revenueSharePercent`。
 - 上述页面和接口已按隔离分支确认结构接入，生产开关保持关闭。
 
 ## 2026-11-23 分享、访问和租赁下单归因
@@ -112,14 +112,14 @@
 
 ## 托管客户契约（2026-11-29，W3 后续）
 
-- 自有车托管申请提交 `revenueSharePercent:70|60`。已终止的同一车主、同一辆车须在现有验车、签约流程生成新绑定，旧订单收益仍依其完成快照。
+- 自有车托管申请提交 `revenueSharePercent:70|60`。已终止的同一车主、同一辆车须在现有验车、签约流程生成新绑定，已入账订单仍按原始分录与流水追溯。
 - `GET /api/v1/hosting/cost-charges` 查询本人的车主确认成本单。`POST /api/v1/hosting/cost-charges/:id/pay` 按后端存储金额支付，余额提交支付密码，微信及支付宝提交对应登录授权码。付款验证完成后门店才可安排服务。
 - `PUT /api/v1/hosting/static-parking/:id/delivery` 提交交车资料和 `expectedUpdatedAt`，首期付款前可修改。`POST /api/v1/hosting/static-parking/:id/cancel` 提交空对象，入场前取消并按实际付款原路全额退款，渠道结果以系统退款状态为准。
 - `GET /api/v1/hosting/static-parking/addons` 返回 `{items:[{id,version,name,priceCents}]}`。申请及现有续费支持 `feeSelections:[{feeId,version}]` 与正整数分 `confirmedAmount`，后端复核上架状态、版本和总额后冻结 `feeSnapshot`。无可选项目时页面隐藏可选区。
 
 ## 托管客户契约（2026-11-29，W3）
 
-- `GET /api/v1/hosting/income` 和 `GET /api/v1/hosting/income/detail` 以本人订单完成快照和成功入账流水为依据。待入账按合同快照比例核算；有成功流水时显示流水金额、入账状态及日期。
+- `GET /api/v1/hosting/income` 和 `GET /api/v1/hosting/income/detail` 按本人订单交车合同快照与钱包流水查询。统一基数方案在整单记账后返回可分配金额 distributableAmount、车主原始分润 grossOwnerAmount、退款累计冲减 refundAdjustment、净应得金额 amount 及合同编号 contractNo（金额单位为元）。成功流水决定入账状态及日期；历史已入账原始记录可追溯。
 - `GET /api/v1/hosting/models/:id` 中 `hostingInfo` 仅提供 `insurance`。购车托管申请与车型预约只接受当前有效客户，成功响应表示待审核。
 - 静态停放公开套餐和新申请仅接受户外 59800 分、室内 99800 分的在售单月套餐。其他周期沿用已配置独立整价，新申请的金额从服务端套餐冻结。
 - 本人保管记录及进度的 `media[]` 项为 `{assetId,type}`。使用登录态调用 `GET /api/v1/media-assets/:id/content` 读取本人记录附件，响应不提供永久公开地址。
@@ -905,3 +905,7 @@ PC 管理端客户增值费用统一由 `ValueFee` 目录维护，包含租车�
 ## v2026.12.06-handover-review · 2026-12-06
 
 客户验收页从冻结单的 `content.inventory[].state` 读取实物状态，与对应交车基准对照。`fees` 为本版本费用依据，仅将 `pending_confirmation` 纳入冻结时待客户确认合计。
+
+## 2026-12-09 托管租赁推广收益
+
+本人分享的托管租赁订单采用统一可分配金额方案时，收益明细返回 `distributableBasisCents`（分）和 `shareBasisPoints`（万分比），与原分润金额、累计退款冲减、净应付一并展示。历史方案可以缺少这两个字段。订单分享奖励取创建订单时的营销规则快照，首单邀请奖励沿用独立事件。

@@ -93,6 +93,8 @@ async function cleanupAftersaleFixture() {
       select: { id: true }
     })
   ])
+  const repairWorkOrders = await prisma.serviceWorkOrder.findMany({where:{incidentReportId:{in:incidentIds.map(row=>row.id)}},select:{workOrderNo:true}})
+  if (repairWorkOrders.length) await prisma.vehicleLock.deleteMany({where:{lockType:'maintenance',orderNo:{in:repairWorkOrders.map(row=>row.workOrderNo)}}})
   await prisma.$executeRawUnsafe("DELETE FROM `FinancialPostingLedger` WHERE `orderNo` = ?", ORDER_NO).catch(() => undefined)
   await prisma.$executeRawUnsafe("DELETE FROM `ChannelCallbackJob` WHERE `relatedType` IN (?, ?)", 'order_incident_resolution_ledger', 'order_incident_vendor_settlement_ledger').catch(() => undefined)
   await prisma.walletTransaction.deleteMany({
@@ -750,8 +752,9 @@ describe('admin order aftersale contract', () => {
     const role = { id: 399, code: 'test_incident_retry', type: 'admin', name: '现场异常测试' }
     const staff = await prisma.account.findUniqueOrThrow({ where: { id: mobileAdminId } })
     await prisma.adminRolePermission.create({ data: { roleCode: role.code, roleName: role.name, permissions: ['orders.aftersale.incidents.handle'] } })
-    await prisma.account.update({ where: { id: staff.id }, data: { adminStoreId: 'store_hz_001', roles: [role] } })
-    const token = app.jwt.sign({ sub: staff.id, phone: staff.phone, userType: 'mobile_admin', roles: [role] })
+    await prisma.account.update({ where: { id: staff.id }, data: { roles: [role] } })
+    const session = await prisma.session.create({ data: { accountId: staff.id, currentStoreId: 'store_hz_001', refreshTokenHash: crypto.randomUUID(), expiresAt: new Date(Date.now() + 600000) } })
+    const token = app.jwt.sign({ sub: staff.id, phone: staff.phone, userType: 'staff', sessionId: session.id, roles: [role] })
     const description = '同一提交请求只登记一次'
     const payload = { requestId: crypto.randomUUID(), orderIdOrOrderNo: orderId, reportType: 'rescue', description }
     const submit = (body = payload) => app.inject({ method: 'POST', url: '/api/ops/v1/orders/incidents', headers: { authorization: `Bearer ${token}` }, payload: body })
@@ -765,7 +768,8 @@ describe('admin order aftersale contract', () => {
       expect(await prisma.adminAuditLog.count({ where: { action: 'orders.incident.create', targetId: original.id, actorId: staff.id } })).toBe(1)
       expect((await submit({ ...payload, description: '改变原请求内容' })).statusCode).toBe(409)
     } finally {
-      await prisma.account.update({ where: { id: staff.id }, data: { adminStoreId: staff.adminStoreId, roles: staff.roles ?? undefined } })
+      await prisma.session.delete({ where: { id: session.id } })
+      await prisma.account.update({ where: { id: staff.id }, data: { roles: staff.roles ?? undefined } })
       await prisma.adminRolePermission.delete({ where: { roleCode: role.code } })
     }
   })
@@ -1144,6 +1148,10 @@ describe('admin order aftersale contract', () => {
     })
 
     expect(statusResponse.statusCode).toBe(200)
+    const repairOrder = await prisma.serviceWorkOrder.findFirstOrThrow({where:{incidentReportId:incidentId}})
+    const occupancy = await prisma.vehicleLock.findFirstOrThrow({where:{orderNo:repairOrder.workOrderNo,lockType:'maintenance',releasedAt:null}})
+    expect(occupancy.vehicleId).toBe(repairOrder.vehicleId)
+    expect(occupancy.endDate.getUTCFullYear()).toBe(9999)
     const responsePayload = statusResponse.json()
     expect(responsePayload).toMatchObject({
       code: 0,
@@ -3236,16 +3244,17 @@ describe('admin order aftersale contract', () => {
     })
 
     const roles = [{ id: 2, code: 'pc_admin', name: '平台管理员', type: 'admin' }]
-    const reviewer = await prisma.account.create({ data: { phone: 'wx-aftersale-export', nickname: '对账员工', passwordHash: 'unused', userType: 'mobile_admin', roles } })
+    const reviewer = await prisma.account.create({ data: { phone: 'wx-aftersale-export', nickname: '对账员工', passwordHash: 'unused', userType: 'staff', staffScope: 'headquarters', roles } })
     try {
-      const authorization = 'Bearer ' + app.jwt.sign({ sub: reviewer.id, phone: reviewer.phone, userType: 'mobile_admin', roles })
+      const session = await prisma.session.create({ data: { accountId: reviewer.id, refreshTokenHash: crypto.randomUUID(), expiresAt: new Date(Date.now() + 600000) } })
+      const authorization = 'Bearer ' + app.jwt.sign({ sub: reviewer.id, phone: reviewer.phone, userType: 'staff', sessionId: session.id, roles })
       const exportMobile = () => app.inject({ method: 'GET', url: '/api/ops/v1/orders/incidents/reconciliation/export?orderNo=' + ORDER_NO, headers: { authorization } })
       const exported = await exportMobile()
       expect(exported.statusCode, exported.body).toBe(200)
       expect(exported.json().data.rows.map((row: { recordId: string }) => row.recordId)).toEqual(expect.arrayContaining([expenseId, settlementId]))
-      await prisma.account.update({ where: { id: reviewer.id }, data: { adminStoreId: 'store_hz_001' } })
+      await prisma.account.update({ where: { id: reviewer.id }, data: { staffScope: 'store', staffStores: { create: { storeId: 'store_hz_001' } } } })
       expect((await exportMobile()).statusCode).toBe(403)
-      await prisma.account.update({ where: { id: reviewer.id }, data: { adminStoreId: null, roles: [] } })
+      await prisma.account.update({ where: { id: reviewer.id }, data: { staffScope: 'headquarters', staffStores: { deleteMany: {} }, roles: [] } })
       expect((await exportMobile()).statusCode).toBe(403)
     } finally {
       await prisma.account.delete({ where: { id: reviewer.id } })
@@ -3321,8 +3330,9 @@ describe('admin order aftersale contract', () => {
 
 it('微信售后费用从登记、税验到应付确认，付款必须使用正确动作并实时校验权限', async () => {
   const roles = [{ id: 2, code: 'pc_admin', type: 'admin', name: '平台管理员' }]
-  const staff = await prisma.account.create({ data: { phone: 'ops-expense-test', nickname: '微信售后', passwordHash: 'unused', userType: 'mobile_admin', roles } })
-  const headers = { authorization: 'Bearer ' + app.jwt.sign({ sub: staff.id, phone: staff.phone, userType: 'mobile_admin', roles }) }
+  const staff = await prisma.account.create({ data: { phone: 'ops-expense-test', nickname: '微信售后', passwordHash: 'unused', userType: 'staff', staffScope: 'headquarters', roles } })
+  const session = await prisma.session.create({ data: { accountId: staff.id, refreshTokenHash: crypto.randomUUID(), expiresAt: new Date(Date.now() + 600000) } })
+  const headers = { authorization: 'Bearer ' + app.jwt.sign({ sub: staff.id, phone: staff.phone, userType: 'staff', sessionId: session.id, roles }) }
   const base = '/api/ops/v1/orders/incidents'
   try {
     const expense = await app.inject({ method: 'POST', url: `${base}/${incidentId}/expenses`, headers, payload: { expenseType: 'repair_invoice', vendorName: '维修单位', invoiceNo: 'FP-01', amount: 100 } })
@@ -3336,28 +3346,29 @@ it('微信售后费用从登记、税验到应付确认，付款必须使用正�
       objectKey: [pathPrefix, `private/aftersale/${expenseId}/invoice/proof.pdf`].filter(Boolean).join('/'),
       references: [{ visibility: 'private', ownerType: 'order_incident_expense', ownerId: expenseId, field: 'assetIds', purpose: 'invoice' }]
     }
-    const canPreview = () => authorizePrivateMediaAssetRead(app, { user: { sub: staff.id, userType: 'mobile_admin' } }, proof)
+    const canPreview = () => authorizePrivateMediaAssetRead(app, { user: { sub: staff.id, userType: 'staff', sessionId: session.id } }, proof)
     await prisma.orderIncidentExpenseReview.update({ where: { id: expenseId }, data: { attachments: [proof.id] } })
     expect(await canPreview()).toBe(true)
     const storeRole = { id: 390, code: 'test_expense_store', type: 'admin', name: '测试门店费用' }
     const otherStore = await prisma.store.findFirstOrThrow({ where: { id: { not: 'store_hz_001' } }, select: { id: true } })
     await prisma.adminRolePermission.create({ data: { roleCode: storeRole.code, roleName: storeRole.name, permissions: ['orders.aftersale.view', 'orders.aftersale.expenses.create', 'orders.aftersale.expenses.review'] } })
     try {
-      await prisma.account.update({ where: { id: staff.id }, data: { roles: [storeRole], adminStoreId: otherStore.id } })
+      await prisma.account.update({ where: { id: staff.id }, data: { roles: [storeRole], staffScope: 'store', staffStores: { create: [{ storeId: otherStore.id }, { storeId: 'store_hz_001' }] } } })
+      await prisma.session.update({ where: { id: session.id }, data: { currentStoreId: otherStore.id } })
       const other = await app.inject({ method: 'GET', url: `${base}/expenses?orderNo=${ORDER_NO}`, headers })
       expect(other.statusCode, other.body).toBe(200)
       expect(other.json().data.expenses).toHaveLength(0)
       expect(await canPreview()).toBe(false)
       const outside = await app.inject({ method: 'POST', url: `${base}/${incidentId}/expenses`, headers, payload: { expenseType: 'repair_invoice', vendorName: '其他门店', amount: 10 } })
       expect(outside.statusCode).toBe(404)
-      await prisma.account.update({ where: { id: staff.id }, data: { adminStoreId: 'store_hz_001' } })
+      await prisma.session.update({ where: { id: session.id }, data: { currentStoreId: 'store_hz_001' } })
       const own = await app.inject({ method: 'GET', url: `${base}/expenses?orderNo=${ORDER_NO}`, headers })
       expect(own.json().data.expenses).toHaveLength(1)
       expect(await canPreview()).toBe(true)
       const storeReview = await app.inject({ method: 'PATCH', url: expenseUrl + '/review', headers, payload: { action: 'approve' } })
       expect(storeReview.statusCode).toBe(403)
     } finally {
-      await prisma.account.update({ where: { id: staff.id }, data: { roles, adminStoreId: null } })
+      await prisma.account.update({ where: { id: staff.id }, data: { roles, staffScope: 'headquarters', staffStores: { deleteMany: {} } } })
       await prisma.adminRolePermission.delete({ where: { roleCode: storeRole.code } })
     }
     const review = await app.inject({ method: 'PATCH', url: expenseUrl + '/review', headers, payload: { action: 'approve' } })
@@ -3374,7 +3385,7 @@ it('微信售后费用从登记、税验到应付确认，付款必须使用正�
     await prisma.account.update({ where: { id: staff.id }, data: { status: 'disabled' } })
     const denied = await app.inject({ method: 'PATCH', url: settlementUrl + '/payment-proof', headers, payload: { paidAmount: 100, paymentMethod: 'bank_transfer', paymentReferenceNo: 'PAY-01' } })
     expect(await canPreview()).toBe(false)
-    expect(denied.statusCode).toBe(403)
+    expect(denied.statusCode).toBe(401)
     expect((await prisma.orderIncidentVendorSettlementLedger.findUniqueOrThrow({ where: { id: settlement.json().data.id } })).status).toBe('confirmed')
   } finally {
     await prisma.account.update({ where: { id: staff.id }, data: { phone: 'used-' + staff.id } })

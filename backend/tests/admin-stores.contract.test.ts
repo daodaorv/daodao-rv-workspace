@@ -1,3 +1,4 @@
+import { hashPassword } from '../src/lib/auth.js'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
@@ -60,24 +61,6 @@ const baseCrossStoreReturnRules = {
   description: '\u5f02\u5e97\u8fd8\u8f66\u6309\u91cc\u7a0b\u89c4\u5219\u8ba1\u8d39'
 }
 
-const baseNotificationReceivers = [
-  {
-    name: '西湖门店值班',
-    phone: '0571-12345678',
-    role: 'store_manager',
-    channels: ['sms', 'in_app']
-  }
-]
-
-const baseDefaultAssignees = [
-  {
-    taskType: 'pickup',
-    assigneeId: 'mobile-admin-seed',
-    assigneeName: '现场执行员',
-    assigneePhone: '13700000000'
-  }
-]
-
 async function login(phone: string, password = 'Passw0rd!') {
   const response = await app.inject({
     method: 'POST',
@@ -111,8 +94,6 @@ async function resetStoreFixture() {
       serviceCapabilities: baseServiceCapabilities,
       serviceFeeRules: baseServiceFeeRules,
       crossStoreReturnRules: baseCrossStoreReturnRules,
-      notificationReceivers: baseNotificationReceivers,
-      defaultAssignees: baseDefaultAssignees,
       status: 'active',
       serviceArea: {
         radiusKm: 35,
@@ -168,11 +149,13 @@ describe('admin stores contract', () => {
     const id = 'test-mobile-store-directory'
     const role = { id: 3, code: 'store_operator', name: '门店运营', type: 'admin' }
     const before = await prisma.store.findUniqueOrThrow({ where: { id: STORE_ID } })
-    await prisma.account.create({ data: { id, phone: id, nickname: '门店测试员工', passwordHash: 'unused', userType: 'mobile_admin', roles: [role], adminStoreId: STORE_ID, adminOrganizationId: before.cityId } })
-    const headers = { authorization: 'Bearer ' + app.jwt.sign({ sub: id, userType: 'mobile_admin', phone: '', roles: [] }) }
+    await prisma.account.create({ data: { id, phone: '13980000001', nickname: '门店测试员工', passwordHash: await hashPassword('Passw0rd!'), userType: 'staff', roles: [role], staffScope: 'store', staffStores: { create: { storeId: STORE_ID } } } })
+    const headers = { authorization: 'Bearer ' + await login('13980000001') }
     const status = before.status === 'active' ? 'disabled' : 'active'
     const update = (storeId: string) => app.inject({ method: 'PATCH', url: `/api/ops/v1/stores/${storeId}/status`, headers, payload: { previousStatus: before.status, status, reason: '门店状态测试' } })
     try {
+      const selection = await app.inject({ method: 'PUT', url: '/api/v1/auth/workspace', headers, payload: { storeId: STORE_ID } })
+      expect(selection.statusCode, selection.body).toBe(200)
       const response = await app.inject({ method: 'GET', url: '/api/ops/v1/stores', headers })
       expect(response.statusCode, response.body).toBe(200)
       expect(response.json().data.stores.map((store: { id: string }) => store.id)).toEqual([STORE_ID])
@@ -181,8 +164,7 @@ describe('admin stores contract', () => {
       expect((await app.inject({ method: 'POST', url: '/api/ops/v1/stores', headers, payload: {} })).statusCode).toBe(403)
       expect((await app.inject({ method: 'POST', url: '/api/ops/v1/stores/store_sh_001/images/upload', headers })).statusCode).toBe(404)
       const options = await app.inject({ method: 'GET', url: `/api/ops/v1/stores/${STORE_ID}/configuration-options`, headers })
-      expect(options.statusCode, options.body).toBe(200)
-      expect(options.json().data.assignees.map((person: { id: string }) => person.id)).toContain(id)
+      expect(options.statusCode, options.body).toBe(404)
       const badConfig = await app.inject({ method: 'PATCH', url: `/api/ops/v1/stores/${STORE_ID}/configuration`, headers, payload: { previousUpdatedAt: before.updatedAt.toISOString(), reason: '无效账号', defaultAssignees: [{ taskType: 'pickup', assigneeId: '不在候选范围', assigneeName: '假名', assigneePhone: '10000' }] } })
       expect(badConfig.statusCode, badConfig.body).toBe(400)
       const reassign = await app.inject({ method: 'PATCH', url: `/api/ops/v1/stores/${STORE_ID}/profile`, headers, payload: { cityId: before.cityId, previousUpdatedAt: before.updatedAt.toISOString(), reason: '门店归属' } })
@@ -200,6 +182,9 @@ describe('admin stores contract', () => {
       expect(saved.json().data.description).toBe('门店资料专项')
       expect((await edit(STORE_ID)).statusCode).toBe(409)
       expect(await prisma.storeOperationLog.count({ where: { operatorId: id, action: 'update_profile' } })).toBe(1)
+      await prisma.staffStoreBinding.delete({ where: { accountId_storeId: { accountId: id, storeId: STORE_ID } } })
+      expect((await edit(STORE_ID)).statusCode).toBe(403)
+      expect(await prisma.storeOperationLog.count({ where: { operatorId: id, action: 'update_profile' } })).toBe(1)
     } finally {
       await prisma.storeOperationLog.deleteMany({ where: { operatorId: id } })
       await prisma.store.update({ where: { id: STORE_ID }, data: { status: before.status, description: before.description } })
@@ -208,8 +193,8 @@ describe('admin stores contract', () => {
   })
   it('微信平台员工维护城市和建店后可回读，关联门店阻止删除城市', async () => {
     const actorId = 'test-mobile-store-platform', cityId = 'test-mobile-store-city', storeId = 'test-mobile-store-create'
-    await prisma.account.create({ data: { id: actorId, phone: actorId, nickname: '平台测试员工', passwordHash: 'unused', userType: 'mobile_admin', roles: [{ id: 1, code: 'pc_admin', name: '平台管理员', type: 'admin' }] } })
-    const headers = { authorization: 'Bearer ' + app.jwt.sign({ sub: actorId, userType: 'mobile_admin', phone: '', roles: [] }) }
+    await prisma.account.create({ data: { id: actorId, phone: '13980000002', nickname: '平台测试员工', passwordHash: await hashPassword('Passw0rd!'), userType: 'staff', staffScope: 'headquarters', roles: [{ id: 1, code: 'pc_admin', name: '平台管理员', type: 'admin' }] } })
+    const headers = { authorization: 'Bearer ' + await login('13980000002') }
     const path = '/api/ops/v1/stores'
     try {
       const createdCity = await app.inject({ method: 'POST', url: `${path}/cities`, headers, payload: { id: cityId, name: '测试城市' } })
@@ -376,10 +361,10 @@ describe('admin stores contract', () => {
     expect(createResponse.statusCode).toBe(200)
     const createdStore = createResponse.json().data
     createdCrudStoreId = createdStore.id
+    expect(createdStore).not.toHaveProperty('notificationReceivers')
+    expect(createdStore).not.toHaveProperty('defaultAssignees')
     expect(createdStore).toMatchObject({
       serviceCapabilities: [expect.objectContaining({ code: 'pickup', enabled: false })],
-      notificationReceivers: [expect.objectContaining({ name: '店长', channels: ['in_app'] })],
-      defaultAssignees: [expect.objectContaining({ taskType: 'pickup', assigneeId: 'mobile-admin-seed' })],
       id: expect.stringMatching(/^store_/),
       cityId: createdCrudCityId,
       cityName: 'Test Store CRUD City',
@@ -561,6 +546,8 @@ describe('admin stores contract', () => {
     })
 
     expect(detailResponse.statusCode).toBe(200)
+    expect(detailResponse.json().data).not.toHaveProperty('notificationReceivers')
+    expect(detailResponse.json().data).not.toHaveProperty('defaultAssignees')
     expect(detailResponse.json()).toMatchObject({
       code: 0,
       data: {
@@ -587,18 +574,6 @@ describe('admin stores contract', () => {
           freeDistanceKm: 30,
           description: '\u5f02\u5e97\u8fd8\u8f66\u6309\u91cc\u7a0b\u89c4\u5219\u8ba1\u8d39'
         }),
-        notificationReceivers: expect.arrayContaining([
-          expect.objectContaining({
-            name: '西湖门店值班',
-            channels: ['sms', 'in_app']
-          })
-        ]),
-        defaultAssignees: expect.arrayContaining([
-          expect.objectContaining({
-            taskType: 'pickup',
-            assigneePhone: '13700000000'
-          })
-        ])
       }
     })
 
@@ -631,7 +606,7 @@ describe('admin stores contract', () => {
     })
   })
 
-  it('updates service capabilities and selector-based store receivers', async () => {
+  it('updates service capabilities without restoring obsolete staff assignments', async () => {
     const response = await app.inject({
       method: 'PATCH',
       url: `/api/admin/v1/stores/${STORE_ID}/configuration`,
@@ -674,6 +649,8 @@ describe('admin stores contract', () => {
     })
 
     expect(response.statusCode).toBe(200)
+    expect(response.json().data).not.toHaveProperty('notificationReceivers')
+    expect(response.json().data).not.toHaveProperty('defaultAssignees')
     expect(response.json()).toMatchObject({
       code: 0,
       data: {
@@ -682,25 +659,11 @@ describe('admin stores contract', () => {
           expect.objectContaining({ code: 'pickup', enabled: true }),
           expect.objectContaining({ code: 'rescue', enabled: true })
         ],
-        notificationReceivers: [
-          expect.objectContaining({
-            accountId: 'pc-admin-seed',
-            name: '门店店长',
-            phone: '0571-88990000',
-            channels: ['sms']
-          })
-        ],
-        defaultAssignees: [
-          expect.objectContaining({
-            taskType: 'return',
-            assigneeName: '现场执行员'
-          })
-        ]
       }
     })
   })
 
-  it('returns store configuration options with system fee, notification accounts and assignees', async () => {
+  it('门店建档不再提供通知人或指派候选接口', async () => {
     const response = await app.inject({
       method: 'GET',
       url: '/api/admin/v1/stores/configuration-options',
@@ -709,38 +672,6 @@ describe('admin stores contract', () => {
       }
     })
 
-    expect(response.statusCode).toBe(200)
-    expect(response.json()).toMatchObject({
-      code: 0,
-      data: {
-        storeFee: expect.objectContaining({
-          enabled: expect.any(Boolean),
-          serviceFeeRules: expect.any(Array),
-          crossStoreReturnRules: expect.any(Object)
-        }),
-        notificationAccounts: expect.arrayContaining([
-          expect.objectContaining({
-            id: expect.any(String),
-            nickname: expect.any(String),
-            phone: expect.any(String),
-            roleCode: 'pc_admin'
-          })
-        ]),
-        assignees: expect.arrayContaining([
-          expect.objectContaining({
-            id: expect.any(String),
-            nickname: expect.any(String),
-            phone: expect.any(String),
-            roleCode: 'mobile_admin'
-          })
-        ]),
-        channelOptions: expect.arrayContaining([
-          expect.objectContaining({ code: 'sms', name: '短信' })
-        ]),
-        taskTypeOptions: expect.arrayContaining([
-          expect.objectContaining({ code: 'pickup', name: '取车交付' })
-        ])
-      }
-    })
+    expect(response.statusCode).toBe(404)
   })
 })

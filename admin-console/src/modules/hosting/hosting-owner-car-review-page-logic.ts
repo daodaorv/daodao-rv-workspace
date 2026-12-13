@@ -325,11 +325,11 @@ export function buildHostingOwnerCarVerificationCompletionPlan(options: {
     }
   }
 
-  if (options.application.status !== 'verify_pending') {
+  if (options.application.status !== 'verified' || options.application.fulfillmentTaskStatus !== 'completed' || options.application.assetStatus === 'onboarded') {
     return {
       status: 'invalid',
       reason: 'invalid_status',
-      message: '只有待现场核验的申请可以在 PC 端完成核验'
+      message: '仅可为已完成入场验收且尚未入库签约的申请录入合同'
     }
   }
 

@@ -174,6 +174,12 @@ export function createDeliveryCharge(orderId: string, data: { feeId: string; ver
   return request<{ id: string }>(`/admin/v1/orders/${encodeRequiredPathParam(orderId, 'orderId')}/delivery-additional-charges`, { method: 'POST', body: JSON.stringify(data) })
 }
 
+export function replaceVehicleDuringRental(orderNo: string, previousVehicleId: string, vehicleId: string, reason: string) {
+  return request('/admin/v1/orders/' + encodeRequiredPathParam(orderNo, 'orderNo') + '/in-use-vehicle', {
+    method: 'PUT', body: JSON.stringify({ previousVehicleId, vehicleId, reason })
+  })
+}
+
 export function previewOrderFulfillmentVehicle(orderIdOrOrderNo: string, vehicleId: string) {
   return request<FulfillmentVehicleQuote>(
     `/admin/v1/orders/${encodeRequiredPathParam(orderIdOrOrderNo, 'orderIdOrOrderNo')}/fulfillment-vehicle/quote`,

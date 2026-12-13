@@ -1,3 +1,4 @@
+import { readHostingOrderPayables } from './hosting-order-payables.js'
 import { calculateHostingOwnerShare } from './hosting-commission-basis.js'
 import type { Prisma } from '@prisma/client'
 import { centsToYuan } from './hosting-service.js'
@@ -60,7 +61,7 @@ type HostingIncomeOrderRecord = Prisma.OrderGetPayload<{
   }
 }>
 
-type HostingReadClient = Pick<Prisma.TransactionClient, 'order' | 'walletWithdrawal' | 'walletTransaction'>
+type HostingReadClient = Pick<Prisma.TransactionClient, 'order' | 'walletWithdrawal' | 'walletTransaction' | 'commissionAllocation' | 'commissionPlan'>
 
 
 function normalizeVehicleStatus(vehicleStatus: string) {
@@ -201,6 +202,10 @@ function toHostingWithdrawStatusText(status: string) {
 
 type OwnerIncomeOrder = HostingIncomeOrderRecord & {
   incomeCents: number
+  basisCents: number | null
+  grossOwnerCents: number | null
+  refundAdjustmentCents: number | null
+  contractNo: string | null
   postedAt: Date | null
   revenueSharePercent: number | null
 }
@@ -215,42 +220,71 @@ async function listHostingIncomeOrders(
     where: { ...incomePosting, accountId: input.accountId, relatedId: { not: null } },
     select: { relatedId: true }
   })
+  const ownerAllocations = await tx.commissionAllocation.findMany({ where: { partyId: input.accountId, partyRole: 'hosting_owner' }, select: { orderId: true } })
+  const allocationOrderIds = ownerAllocations.map(row => row.orderId)
   const postedOrderIds = ownerPostings.flatMap(row => row.relatedId ? [row.relatedId] : [])
   const orders = await tx.order.findMany({
     where: {
       OR: [
         { id: { in: postedOrderIds } },
+        { id: { in: allocationOrderIds } },
         { status: { in: ['completed', 'settled'] }, hostingCompletionSnapshot: { ownerAccountId: input.accountId, status: 'eligible' } }
       ],
-      ...(input.vehicleIds ? { vehicleId: { in: input.vehicleIds } } : {}),
+      ...(input.vehicleIds ? { AND: [{ OR: [{ vehicleId: { in: input.vehicleIds } }, { id: { in: allocationOrderIds } }] }] } : {}),
       ...(input.startDate ? { returnTime: { gte: input.startDate } } : {}),
       ...(input.endDate ? { pickupTime: { lte: input.endDate } } : {})
     },
     select: {
-      id: true, orderNo: true, vehicleId: true, totalAmount: true, actualAmount: true,
+      id: true, orderNo: true, vehicleId: true, commissionPlanId: true, attributionSnapshot: true, totalAmount: true, actualAmount: true,
       commissionFeeSnapshot: true, pickupTime: true, returnTime: true, status: true, remarks: true, createdAt: true,
       vehicle: { select: { name: true } },
-      hostingCompletionSnapshot: { select: { revenueSharePercent: true, vehicleId: true } }
+      hostingCompletionSnapshot: { select: { revenueSharePercent: true, vehicleId: true, contractNo: true } }
     },
     orderBy: [{ pickupTime: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }]
   })
   if (!orders.length) return []
   const postings = await tx.walletTransaction.findMany({
-    where: { ...incomePosting, relatedId: { in: orders.map(order => order.id) } },
+    where: { ...incomePosting, accountId: input.accountId, relatedId: { in: orders.map(order => order.id) } },
     select: { relatedId: true, accountId: true, amount: true, createdAt: true },
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }]
   })
   const posted = new Map(postings.map(row => [row.relatedId, row]))
+  const payables = await readHostingOrderPayables(tx, orders, input.accountId)
   return orders.flatMap(order => {
+    const segments = (order.attributionSnapshot as { rentalCommissionSegments?: Array<{ partyId?: string; role?: string; vehicleId: string; contractNo?: string; basisPoints?: number; amountCents: number; basisCents: number }> } | null)?.rentalCommissionSegments
+    const ownSegments = segments?.filter(row => row.role === 'hosting_owner' && row.partyId === input.accountId)
+    if (input.vehicleIds && !(ownSegments?.length ? ownSegments.some(row => input.vehicleIds!.includes(row.vehicleId)) : input.vehicleIds.includes(order.vehicleId))) return []
     const payment = posted.get(order.id)
     if (payment && payment.accountId !== input.accountId) return []
     const snapshot = order.hostingCompletionSnapshot
-    const amount = payment?.amount ?? (snapshot?.vehicleId === order.vehicleId
+    const frozen = order.attributionSnapshot as { hostingPickup?: unknown; rentalCommissionPostedAt?: string; rentalSource?: { sourceType?: string } } | null
+    if (!payment && (!frozen?.hostingPickup || (payables.has(order.id) && !frozen.rentalCommissionPostedAt) || (!order.commissionPlanId && frozen.rentalSource?.sourceType === 'hosting'))) return []
+    const payable = payables.get(order.id)
+    const amount = payables.has(order.id)
+      ? payable?.ownerId === input.accountId ? Math.max(0, payable.amountCents - payable.adjustmentCents) : null
+      : payment?.amount ?? (snapshot?.vehicleId === order.vehicleId
       ? calculateHostingOwnerShare(order, snapshot.revenueSharePercent)
       : null)
+    if (ownSegments?.length && payable) {
+      let cumulativeGross = 0
+      let previousAdjustment = 0
+      return ownSegments.flatMap(segment => {
+        cumulativeGross += segment.amountCents
+        const cumulativeAdjustment = payable.amountCents ? Number(BigInt(cumulativeGross) * BigInt(payable.adjustmentCents) / BigInt(payable.amountCents)) : 0
+        const adjustment = cumulativeAdjustment - previousAdjustment
+        previousAdjustment = cumulativeAdjustment
+        if (input.vehicleIds && !input.vehicleIds.includes(segment.vehicleId)) return []
+        return [{ ...order, vehicleId: segment.vehicleId, vehicle: { name: segment.vehicleId === order.vehicleId ? order.vehicle.name : segment.vehicleId },
+          incomeCents: segment.amountCents - adjustment, basisCents: segment.basisCents, grossOwnerCents: segment.amountCents,
+          refundAdjustmentCents: adjustment, contractNo: segment.contractNo ?? null, postedAt: payment?.createdAt ?? null,
+          revenueSharePercent: segment.basisPoints == null ? null : segment.basisPoints / 100 }]
+      })
+    }
     return amount === null ? [] : [{
       ...order,
       incomeCents: amount,
+      basisCents: payable?.basisCents ?? null, grossOwnerCents: payable?.amountCents ?? null,
+      refundAdjustmentCents: payable?.adjustmentCents ?? null, contractNo: snapshot?.contractNo ?? null,
       postedAt: payment?.createdAt ?? null,
       revenueSharePercent: snapshot?.revenueSharePercent ?? null
     }]
@@ -389,6 +423,10 @@ export async function getHostingIncomeDetail(
       vehicleName: order.vehicle.name,
       orderAmount: centsToYuan(order.totalAmount),
       amount: centsToYuan(order.incomeCents),
+      distributableAmount: order.basisCents == null ? null : centsToYuan(order.basisCents),
+      grossOwnerAmount: order.grossOwnerCents == null ? null : centsToYuan(order.grossOwnerCents),
+      refundAdjustment: order.refundAdjustmentCents == null ? null : centsToYuan(order.refundAdjustmentCents),
+      contractNo: order.contractNo,
       period: formatDateRange(order.pickupTime, order.returnTime),
       settleDate: formatDate(order.postedAt),
       revenueSharePercent: order.revenueSharePercent,

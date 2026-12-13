@@ -454,6 +454,7 @@ export async function registerCooperationManagementRoutes(app: FastifyInstance) 
     const body=z.object({name:z.string().trim().min(2).max(120),config:cooperationRuleSchema}).strict().safeParse(request.body)
     if(!body.success)throw createHttpError(400,body.error.issues.map(issue=>issue.message).join('；'))
     const {name,config}=body.data
+    if (config.businessType === 'temporary') requireLegacyHandoffCreation()
     const partnerIds=config.revenueShare.map(p=>p.partyId).filter(id=>id!=='platform')
     const parties=await app.prisma.cooperationPartner.findMany({where:{id:{in:partnerIds},status:'active'},select:{id:true,name:true,entityName:true}})
     if(parties.length!==partnerIds.length)throw createHttpError(400,'分润主体须为平台或有效合作方')
@@ -477,6 +478,7 @@ export async function registerCooperationManagementRoutes(app: FastifyInstance) 
       const rule=await tx.cooperationBusinessRule.findUnique({where:{id}})
       if(!rule)throw createHttpError(404,'规则版本不存在')
       if(rule.status==='approved')return rule
+      if (rule.businessType === 'temporary') requireLegacyHandoffCreation()
       const config=rule.config as {revenueShare:Array<{partyId:string}>}
       const ids=config.revenueShare.map(p=>p.partyId).filter(id=>id!=='platform').sort()
       for(const partnerId of ids)await tx.$queryRaw`SELECT \`id\` FROM \`CooperationPartner\` WHERE \`id\` = ${partnerId} FOR UPDATE`
@@ -487,3 +489,4 @@ export async function registerCooperationManagementRoutes(app: FastifyInstance) 
     }))
   })
 }
+import { requireLegacyHandoffCreation } from '../services/handoff-cutover.js'

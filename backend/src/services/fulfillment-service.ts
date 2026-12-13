@@ -1,3 +1,7 @@
+import { closeParkingAtPickup } from './handoff-parking-exit.js'
+import { completePlatformHandoff } from './handoff-platform-plan.js'
+import { notifyRentalTaskCreated } from './rental-task-notifications.js'
+import { closeRentalSupplySegment } from './rental-in-use-vehicle.js'
 import { hasUnresolvedReturnDamage, needsReturnRepair } from './return-condition.js'
 import { postRentalCommissionAtCompletion } from './rental-commission.js'
 import { scheduleRentalReturnSms } from './rental-return-sms-service.js'
@@ -9,7 +13,7 @@ import { customAlphabet } from 'nanoid'
 import { createBusinessHttpError } from '../lib/http-error.js'
 import type { Prisma, PrismaClient } from '@prisma/client'
 import { finalizeDailyRentalCoupon } from './coupon-service.js'
-import { captureHostingContractAtCompletion } from './hosting-completion-snapshot.js'
+import { captureHostingContractAtPickup } from './hosting-completion-snapshot.js'
 import { resolveOssConfig } from './oss-config-service.js'
 import { matchesMediaObjectKey } from '../lib/media-key.js'
 import { queueOrderGuaranteeRefund } from './unified-business-payment-service.js'
@@ -406,6 +410,7 @@ async function createOrReuseOrderTask(
     }
   })
 
+  if (input.taskType === 'return') await notifyRentalTaskCreated(tx, { id: task.id, orderId: input.orderId, taskType: 'return' })
   return task
 }
 
@@ -470,7 +475,8 @@ export async function writeFulfillmentTaskCompletionResult(
   })
 }
 
-export function resolveFulfillmentOperatorSource(userType: string): FulfillmentOperatorSource {
+export function resolveFulfillmentOperatorSource(userType: string, url?: string): FulfillmentOperatorSource {
+  if (userType === 'staff') return url?.startsWith('/api/admin/') ? 'admin_console' : 'mobile_admin'
   if (userType === 'pc_admin') {
     return 'admin_console'
   }
@@ -751,6 +757,14 @@ export async function syncFulfillmentOrderAfterTaskCompletion(
       }
     })
 
+    if (current.vehicle?.licensePlate?.trim()) {
+      await closeParkingAtPickup(tx, {
+        plate:current.vehicle.licensePlate, storeId:current.pickupStoreId,
+        actorId:task.handoffStaffId ?? task.assigneeId ?? null, taskId:task.id ?? current.id, at:task.completedAt ?? new Date()
+      })
+    }
+    await captureHostingContractAtPickup(tx, current.id)
+    await completePlatformHandoff(tx,current.id,'pickup',task.handoffStaffId ?? task.assigneeId ?? null,task.completedAt ?? new Date())
     await scheduleRentalReturnSms(tx, current)
     await createOrderStatusLog(tx, orderTask.order.id, 'in_use', note || 'pickup handoff record completed')
     await tx.vehicle.update({
@@ -807,6 +821,8 @@ export async function syncFulfillmentOrderAfterTaskCompletion(
     })
     if (openTopUp && !isVersionTwoReturn) throw createServiceError(409, '异常补款尚未付清，不能完成还车')
     const specialOffer = isSpecialOfferOrder(orderTask.order)
+    await closeRentalSupplySegment(tx, orderTask.order.id, orderTask.completedAt ?? new Date())
+    await completePlatformHandoff(tx,orderTask.order.id,'return',onsiteStaffId,orderTask.completedAt ?? new Date())
     const specialOfferChargeId = await finalizeSpecialOfferReturn(tx, orderTask.order.id, orderTask.completedAt ?? new Date())
     const issueReports = Array.isArray(completionResult?.issueReports) ? completionResult.issueReports : []
     const damages = completionResult?.metrics && typeof completionResult.metrics === 'object' && Array.isArray((completionResult.metrics as Record<string, unknown>).damages)
@@ -841,7 +857,6 @@ export async function syncFulfillmentOrderAfterTaskCompletion(
     })
 
     if (returnStatus === 'completed') {
-      await captureHostingContractAtCompletion(tx, orderTask.order.id)
       await postRentalCommissionAtCompletion(tx, orderTask.order.id)
     }
     await createOrderStatusLog(tx, orderTask.order.id, returnStatus, specialOfferChargeId ? '还车验收完成，等待特惠重算补款' : hasPendingPayment ? '车辆已收回，费用待结清' : note || 'return handoff record completed')

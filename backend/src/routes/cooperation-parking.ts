@@ -1,3 +1,5 @@
+import { rentalStaffStore } from '../services/rental-handoff-scope.js'
+import { guardParkingEntry } from '../services/handoff-parking-guard.js'
 import { acquireTransactionLock } from '../lib/transaction-lock.js'
 import { randomUUID } from 'node:crypto'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
@@ -29,8 +31,10 @@ async function whereFor(app: FastifyInstance, request: FastifyRequest, audience:
     return scope.type === 'platform' ? {} : { storeId: scope.storeId ?? '__denied__' }
   }
   if (audience === 'ops') {
-    if (request.user.userType !== 'mobile_admin') throw createHttpError(403, '仅现场员工可操作')
-    return { assigneeId: request.user.sub, ...(actor.adminStoreId ? { storeId: actor.adminStoreId } : {}) }
+    if (request.user.userType !== 'staff') throw createHttpError(403, '仅现场员工可操作')
+    const storeId = await rentalStaffStore(app.prisma, request.user.sub, request.user.sessionId)
+    if (!storeId) throw createHttpError(403, '请选择有权限的办理门店')
+    return { assigneeId: request.user.sub, storeId }
   }
   if (request.user.userType !== 'customer') throw createHttpError(403, '请使用被授权的客户账号')
   return { signerAccountId: request.user.sub }
@@ -116,9 +120,8 @@ export async function registerCooperationParkingRoutes(app: FastifyInstance, aud
         await tx.$queryRaw`SELECT \`id\` FROM \`CooperationPartner\` WHERE \`id\` = ${service.partnerId} FOR UPDATE`
         if (!await tx.cooperationPartner.findFirst({ where: { id: service.partnerId, status: 'active', OR: [{ storeScopeMode: 'all_stores' }, { stores: { some: { storeId: service.storeId } } }] } })) throw createHttpError(409, '合作方已暂停或不再适用该门店，不能确认新业务')
         const signer = await tx.account.findFirst({ where: { phone: parsed.data.signerPhone, userType: 'customer', status: 'active' } })
-        const staff = await tx.account.findFirst({ where: { phone: parsed.data.assigneePhone, userType: 'mobile_admin', status: 'active' } })
-        const requiresStoreBinding = readCooperationVehicleCase(service.ruleSnapshot).vehicleCase !== null
-        if (!signer || !staff || ((requiresStoreBinding || staff.adminStoreId) && staff.adminStoreId !== service.storeId)) {
+        const staff = await tx.account.findFirst({ where: { phone: parsed.data.assigneePhone, userType: 'staff', staffScope: 'store', status: 'active', staffStores: { some: { storeId: service.storeId } } } })
+        if (!signer || !staff) {
           throw createHttpError(400, '签署人或现场员工账号不可用，或员工不属于该门店')
         }
         const saved = await tx.cooperationServiceOrder.update({ where: { id }, data: { status: 'confirmed', signerAccountId: signer.id, assigneeId: staff.id, authorizationRef: parsed.data.authorizationRef, confirmedAt: new Date(), confirmedById: request.user.sub, updatedById: request.user.sub, version: { increment: 1 } }, include })
@@ -180,6 +183,7 @@ export async function registerCooperationParkingRoutes(app: FastifyInstance, aud
         if (body.action === 'entry') {
           if ((combined ? service.status !== 'in_progress' : service.status !== 'confirmed') || parking) throw createHttpError(409, '此服务单不能重复入场')
           if (!combined) await reserveCooperationVehicleForExecution(tx, service, now)
+          if (process.env.HANDOFF_SERVICES_ENABLED === 'true') await guardParkingEntry(tx, service.licensePlate, 'cooperation')
           await acquireTransactionLock(tx, 'cooperation-parking:' + service.licensePlate)
           if (await tx.cooperationParkingInterval.findFirst({ where: { licensePlate: service.licensePlate, exitedAt: null } })) throw createHttpError(409, '该车牌存在未关闭的在场记录，请核验车辆与已有业务，不得重复开单计费')
         } else {

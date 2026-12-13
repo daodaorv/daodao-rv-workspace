@@ -34,8 +34,6 @@ describe('store api', () => {
     const configuration = {
       mallViewingCapacity: 2,
       serviceCapabilities: [{ code: 'pickup', name: '取车交付', enabled: false, description: '' }],
-      notificationReceivers: [{ accountId: 'pc', name: '店长', phone: '13900000000', role: 'pc_admin', channels: ['in_app'] }],
-      defaultAssignees: [{ taskType: 'pickup', assigneeId: 'mobile', assigneeName: '执行员', assigneePhone: '13700000000' }]
     }
     await createAdminStore({ cityId: 'city', name: '门店', address: '地址', phone: '123', latitude: 30, longitude: 120,
       businessHours: '09:00-18:00', ...configuration })
@@ -353,23 +351,6 @@ describe('store api', () => {
           enabled: true
         }
       ],
-      notificationReceivers: [
-        {
-          accountId: ' account-pc-1 ',
-          name: ' 门店店长 ',
-          phone: ' 0571-88990000 ',
-          role: ' store_manager ',
-          channels: [' sms ', '', 1 as any]
-        }
-      ],
-      defaultAssignees: [
-        {
-          taskType: ' return ',
-          assigneeId: ' mobile-admin-seed ',
-          assigneeName: ' 现场执行员 ',
-          assigneePhone: ' 13700000000 '
-        }
-      ]
     })
 
     expect(fetchMock).toHaveBeenCalledTimes(2)
@@ -386,23 +367,6 @@ describe('store api', () => {
             description: '支持到店取车'
           }
         ],
-        notificationReceivers: [
-          {
-            accountId: 'account-pc-1',
-            name: '门店店长',
-            phone: '0571-88990000',
-            role: 'store_manager',
-            channels: ['sms']
-          }
-        ],
-        defaultAssignees: [
-          {
-            taskType: 'return',
-            assigneeId: 'mobile-admin-seed',
-            assigneeName: '现场执行员',
-            assigneePhone: '13700000000'
-          }
-        ]
       })
     )
   })

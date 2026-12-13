@@ -152,7 +152,7 @@ describe('admin community comment report moderation contract', () => {
     expect(commentsResponse.statusCode).toBe(403)
     expect(commentsResponse.json()).toMatchObject({
       code: 403,
-      message: 'pc admin permission required'
+      message: '请使用员工账号'
     })
 
     const reportsResponse = await app.inject({
@@ -165,7 +165,7 @@ describe('admin community comment report moderation contract', () => {
     expect(reportsResponse.statusCode).toBe(403)
     expect(reportsResponse.json()).toMatchObject({
       code: 403,
-      message: 'pc admin permission required'
+      message: '请使用员工账号'
     })
   })
 

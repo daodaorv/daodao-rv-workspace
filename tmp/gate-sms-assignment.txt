@@ -1,0 +1,1 @@
+调查并修复 tmp/handoff-full-check-3.log 中 notifications.contract.test.ts 期望两次短信实际三次的回归。只改短信路径或相应测试，隔离验证并报告。

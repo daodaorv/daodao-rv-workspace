@@ -62,6 +62,14 @@ import { registerAdminVehicleRoutes } from './routes/admin-vehicles.js'
 import { registerAdminBrandModelRoutes } from './routes/admin-brand-models.js'
 import { registerAdminVehicleCostRoutes } from './routes/admin-vehicle-costs.js'
 import { registerAdminRentalPricingRoutes } from './routes/admin-rental-pricing.js'
+import { registerHandoffExtras } from './routes/handoff-extras.js'
+import { registerHandoffExecution } from './routes/handoff-execution.js'
+import { registerHandoffOrderRoutes } from './routes/handoff-orders.js'
+import { registerPartnerHandoffRoutes } from './routes/v1/partner-handoff-services.js'
+import { registerHandoffFinanceRoutes } from './routes/handoff-finance.js'
+import { registerHandoffParkingRoutes } from './routes/handoff-parking.js'
+import { registerHandoffProjectRoutes } from './routes/handoff-projects.js'
+import { registerHandoffDiscountRequests } from './routes/handoff-discount-requests.js'
 import { registerAdminValueFeeRoutes } from './routes/admin-value-fees.js'
 import { registerOpsVehicleLibraryRoutes } from './routes/ops-vehicle-library.js'
 import { registerOpsVehicleLockRoutes } from './routes/ops-vehicle-locks.js'
@@ -190,6 +198,7 @@ export async function buildApp(config: AppConfig) {
     await registerCustomerIntakeRoutes(instance)
     await registerCooperationParkingRoutes(instance, 'customer')
     await registerCooperationPartnerPortalLogin(instance)
+    if (process.env.HANDOFF_SERVICES_ENABLED === 'true') await registerPartnerHandoffRoutes(instance)
     await registerCooperationPartnerServiceRoutes(instance)
     await registerAuthRoutes(instance, { refreshTokenTtlDays: config.refreshTokenTtlDays })
     await registerPublishedAgreementRoutes(instance)
@@ -253,6 +262,15 @@ export async function buildApp(config: AppConfig) {
     await registerAdminVehicleCostRoutes(instance)
     await registerAdminRentalPricingRoutes(instance)
     await registerAdminValueFeeRoutes(instance)
+    if (process.env.HANDOFF_SERVICES_ENABLED === 'true') {
+      await registerHandoffProjectRoutes(instance)
+      await registerHandoffDiscountRequests(instance)
+      await registerHandoffExtras(instance)
+      await registerHandoffExecution(instance)
+      await registerHandoffOrderRoutes(instance)
+      await registerHandoffParkingRoutes(instance)
+      await registerHandoffFinanceRoutes(instance)
+    }
     await registerAdminOrderRoutes(instance)
     await registerAdminOrderVehiclePlateRoutes(instance)
     await registerAdminOrderAftersaleRoutes(instance)
@@ -282,8 +300,8 @@ export async function buildApp(config: AppConfig) {
     await registerAdminFulfillmentRoutes(instance)
     await registerAdminHostingOwnerCarApplicationRoutes(instance)
     await registerAdminHostingOperationsRoutes(instance)
-    registerFinanceHostingCosts(instance, 'pc_admin')
-    registerHostingCostOperations(instance, 'pc_admin')
+    registerFinanceHostingCosts(instance)
+    registerHostingCostOperations(instance)
     await registerAdminStaticParkingCustody(instance)
     await registerAdminHostingPurchaseApplicationRoutes(instance)
     await registerAdminPaymentReviewRoutes(instance)
@@ -291,12 +309,20 @@ export async function buildApp(config: AppConfig) {
   }
 
   const registerOpsRoutesPlugin: FastifyPluginAsync = async (instance) => {
+    if (process.env.HANDOFF_SERVICES_ENABLED === 'true') {
+      await registerHandoffExtras(instance)
+      await registerHandoffExecution(instance)
+      await registerHandoffOrderRoutes(instance)
+      await registerHandoffParkingRoutes(instance)
+      await registerHandoffFinanceRoutes(instance)
+      await registerHandoffDiscountRequests(instance)
+    }
     await registerElectronicContractOpsRoutes(instance)
     await registerContractTemplateRoutes(instance, true)
     await registerElectronicContractAdminRoutes(instance, true)
     await registerJunziqianReadinessRoutes(instance, true)
-    registerFinanceHostingCosts(instance, 'mobile_admin')
-    registerHostingCostOperations(instance, 'mobile_admin')
+    registerFinanceHostingCosts(instance)
+    registerHostingCostOperations(instance)
     await registerOpsFulfillmentRoutes(instance)
     await registerCooperationParkingRoutes(instance, 'ops')
     registerAftersaleGetV1OrdersIncidentsReconciliationExportRoute(instance, true)
@@ -314,7 +340,7 @@ export async function buildApp(config: AppConfig) {
     registerAftersalePostV1OrdersRenewalsByIdReviewRoute(instance, true)
     registerAftersalePostV1OrdersIncidentsByIdResolutionRoute(instance, true)
     registerAftersalePatchV1OrdersIncidentsResolutionsByIdStatusRoute(instance, true)
-    registerPaymentReviewAssetRoute(instance, true)
+    registerPaymentReviewAssetRoute(instance)
     await registerAdminWalletWithdrawalRoutes(instance, true)
     await registerAdminPaymentReviewRoutes(instance, true)
     registerOpsFinanceCenter(instance)
@@ -348,7 +374,7 @@ export async function buildApp(config: AppConfig) {
     registerUserDirectory(instance, true)
     await registerAdminSpecialOfferRoutes(instance, true)
     await registerAdminMarketingShareInviteRoutes(instance, true)
-    await registerAdminConversationRoutes(instance, true)
+    await registerAdminConversationRoutes(instance)
     await registerAdminMediaLibraryRoutes(instance, true)
     registerOpsOssSettings(instance)
     registerOpsMembershipRoutes(instance)

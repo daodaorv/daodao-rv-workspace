@@ -1,3 +1,6 @@
+import { rentalStaffStore } from '../services/rental-handoff-scope.js'
+import { replaceInUseVehicle } from '../services/rental-in-use-vehicle.js'
+import { rebindChangedRentalCommission } from '../services/rental-vehicle-change-commission.js'
 import { advanceRentalAfterIncidentTopUp } from '../services/rental-incident-top-up.js'
 import { scheduleRentalReturnSms } from '../services/rental-return-sms-service.js'
 import { hostingAllowsNewRental, requireListedHostingForRental } from '../services/hosting-rental-admission.js'
@@ -14,7 +17,8 @@ import { createOrReusePickupTaskForOrder } from '../services/order-fulfillment-s
 import { yuanToCents } from '../services/wallet-service.js'
 import { centsToYuan, createHttpError, ensureAdminActionPermission, ensurePcAdminUser, getAdminDataScope } from './admin-helpers.js'
 import type { AdminDataScopeContext } from './admin-helpers.js'
-import { normalizeRoleValues, resolveRolePermissions } from '../services/system-role-service.js'
+import { resolveRolePermissions } from '../services/system-role-service.js'
+import { staffScopeRoles } from '../services/staff-scope-roles.js'
 import { createAdminAuditLog } from './admin-system.js'
 import { listCustomerValueFeeOptions, quoteCustomerValueFees } from '../services/customer-value-fee-service.js'
 import { calculateOrderPricingReconciliation } from '../services/order-pricing-reconciliation.js'
@@ -647,7 +651,7 @@ export async function registerAdminOrderRoutes(app: FastifyInstance) {
   })
 
   app.get('/v1/orders', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+    await ensureAdminActionPermission(app, request, 'orders.view')
     const query = parseAdminListOrdersQuery(request.query)
     const scope = await getAdminDataScope(app, request)
     const baseWhere = applyAdminOrderDataScope(await buildAdminOrderBaseWhere(app, query), scope)
@@ -850,7 +854,7 @@ export async function registerAdminOrderRoutes(app: FastifyInstance) {
   })
 
   app.get('/v1/orders/:id', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+    await ensureAdminActionPermission(app, request, 'orders.detail')
     const { id } = request.params as { id: string }
     const scope = await getAdminDataScope(app, request)
     const order = await app.prisma.order.findFirst({
@@ -946,7 +950,7 @@ export async function registerAdminOrderRoutes(app: FastifyInstance) {
   })
 
   app.post('/v1/orders/:id/archive', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+    await ensureAdminActionPermission(app, request, 'orders.archive')
     const { id } = request.params as { id: string }
     const body = parseArchiveOrderBody(request.body ?? {})
     const scope = await getAdminDataScope(app, request)
@@ -1043,7 +1047,7 @@ export async function registerAdminOrderRoutes(app: FastifyInstance) {
   })
 
   app.post('/v1/orders/:id/unarchive', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+    await ensureAdminActionPermission(app, request, 'orders.archive')
     const { id } = request.params as { id: string }
     const scope = await getAdminDataScope(app, request)
     const targetWhere = buildAdminArchiveTargetWhere(id, scope)
@@ -1118,7 +1122,7 @@ export async function registerAdminOrderRoutes(app: FastifyInstance) {
   })
 
   app.post('/v1/orders/:id/cancel', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+    await ensureAdminActionPermission(app, request, 'orders.detail')
     const { id } = request.params as { id: string }
     const body = z.object({ reason: z.string().trim().max(300).optional() }).parse(request.body ?? {})
     const scope = await getAdminDataScope(app, request)
@@ -1283,7 +1287,7 @@ export async function registerAdminOrderRoutes(app: FastifyInstance) {
   })
 
   app.patch('/v1/orders/:id/amount', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+    await ensureAdminActionPermission(app, request, 'orders.amount.adjust')
     const { id } = request.params as { id: string }
     const body = adjustOrderAmountSchema.parse(request.body)
     const scope = await getAdminDataScope(app, request)
@@ -1420,16 +1424,18 @@ export async function registerAdminOrderRoutes(app: FastifyInstance) {
   registerVehicleChangeRoutes(app, false)
 }
 
-export async function getMobileInventoryScope(db: Pick<Prisma.TransactionClient, 'account' | 'adminRolePermission'>, actorId: string, userType: string, actionCode = 'orders.decision.review'): Promise<AdminDataScopeContext> {
-  if (userType !== 'mobile_admin') throw createHttpError(403, '需要移动管理端权限')
+export async function getMobileInventoryScope(db: Pick<Prisma.TransactionClient, 'account' | 'adminRolePermission' | 'session' | 'staffStoreRoleGrant' | 'staffHeadquartersRoleGrant'>, actorId: string, userType: string, sessionId: string | undefined, actionCode = 'orders.decision.review'): Promise<AdminDataScopeContext> {
+  if (userType !== 'staff') throw createHttpError(403, '请使用员工账号')
+  const storeId = await rentalStaffStore(db, actorId, sessionId)
   const account = await db.account.findFirst({
-    where: { id: actorId, userType: 'mobile_admin', status: 'active' },
-    select: { adminStoreId: true, roles: true }
+    where: { id: actorId, userType: 'staff', status: 'active' },
+    select: { usesScopedRoleGrants: true, roles: true }
   })
-  if (!account?.adminStoreId) throw createHttpError(403, '当前账号未绑定门店')
-  const permissions = await resolveRolePermissions(db, normalizeRoleValues(account.roles))
+  if (!account || !storeId) throw createHttpError(403, '当前账号未绑定门店')
+  const roles = await staffScopeRoles(db, actorId, account, 'store', storeId)
+  const permissions = await resolveRolePermissions(db, roles, 'store')
   if (!permissions.includes(actionCode)) throw createHttpError(403, '当前账号没有对应订单操作权限')
-  return { type: 'store', storeId: account.adminStoreId, organizationId: null }
+  return { type: 'store', storeId, organizationId: null }
 }
 
 export function registerOpsInventoryDecisionRoute(app: FastifyInstance) {
@@ -1450,7 +1456,7 @@ const returnChargeSchema = z.union([
 function registerReturnChargeRoutes(app: FastifyInstance, mobile: boolean) {
   const action = 'orders.amount.adjust'
   const scopeFor = async (request: import('fastify').FastifyRequest, permission = action) => {
-    if (mobile) return getMobileInventoryScope(app.prisma, request.user.sub, request.user.userType, permission)
+    if (mobile) return getMobileInventoryScope(app.prisma, request.user.sub, request.user.userType, request.user.sessionId, permission)
     await ensureAdminActionPermission(app, request, permission)
     return getAdminDataScope(app, request)
   }
@@ -1549,7 +1555,7 @@ function registerAdditionalChargeCancellationRoute(app: FastifyInstance, mobile:
   const action = 'orders.amount.adjust'
   app.get('/v1/orders/:id/additional-charge-options', { preHandler: [app.authenticate] }, async request => {
     if (!mobile) await ensureAdminActionPermission(app, request, action)
-    const scope = mobile ? await getMobileInventoryScope(app.prisma, request.user.sub, request.user.userType, action) : await getAdminDataScope(app, request)
+    const scope = mobile ? await getMobileInventoryScope(app.prisma, request.user.sub, request.user.userType, request.user.sessionId, action) : await getAdminDataScope(app, request)
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
     const order = await app.prisma.order.findFirst({ where: applyAdminOrderDataScope({ id }, scope) })
     if (!order || (scope.type !== 'platform' && scope.storeId !== order.pickupStoreId)) throw createHttpError(404, '租赁订单不存在')
@@ -1569,7 +1575,7 @@ function registerAdditionalChargeCancellationRoute(app: FastifyInstance, mobile:
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
     const selection = z.object({ feeId: z.string().min(1), version: z.number().int().positive(), quantity: z.number().int().positive() }).strict().parse(request.body)
     return success(await app.prisma.$transaction(async tx => {
-      const currentScope = scope ?? await getMobileInventoryScope(tx, request.user.sub, request.user.userType, action)
+      const currentScope = scope ?? await getMobileInventoryScope(tx, request.user.sub, request.user.userType, request.user.sessionId, action)
       await tx.$queryRaw`SELECT id FROM \`Order\` WHERE id = ${id} FOR UPDATE`
       const order = await tx.order.findFirst({ where: applyAdminOrderDataScope({ id }, currentScope) })
       if (!order || (currentScope.type !== 'platform' && currentScope.storeId !== order.pickupStoreId)) throw createHttpError(404, '租赁订单不存在')
@@ -1594,7 +1600,7 @@ function registerAdditionalChargeCancellationRoute(app: FastifyInstance, mobile:
     const { id, chargeId } = z.object({ id: z.string().min(1), chargeId: z.string().min(1) }).parse(request.params)
     const scope = mobile ? null : await getAdminDataScope(app, request)
     return success(await app.prisma.$transaction(async tx => {
-      const currentScope = scope ?? await getMobileInventoryScope(tx, request.user.sub, request.user.userType, action)
+      const currentScope = scope ?? await getMobileInventoryScope(tx, request.user.sub, request.user.userType, request.user.sessionId, action)
       await tx.$queryRaw`SELECT id FROM \`Order\` WHERE id = ${id} FOR UPDATE`
       const order = await tx.order.findFirst({ where: applyAdminOrderDataScope({ id }, currentScope) })
       if (!order) throw createHttpError(404, '租赁订单不存在')
@@ -1620,8 +1626,8 @@ function registerAdditionalChargeCancellationRoute(app: FastifyInstance, mobile:
 
 function registerInventoryDecisionRoute(app: FastifyInstance, mobile: boolean) {
   app.post('/v1/orders/:id/decision', { preHandler: [app.authenticate] }, async (request) => {
-    if (!mobile) ensurePcAdminUser(request)
-    const scope = mobile ? await getMobileInventoryScope(app.prisma, request.user.sub, request.user.userType) : await getAdminDataScope(app, request)
+    if (!mobile) await ensureAdminActionPermission(app, request, 'orders.decision.review')
+    const scope = mobile ? await getMobileInventoryScope(app.prisma, request.user.sub, request.user.userType, request.user.sessionId) : await getAdminDataScope(app, request)
     const { id } = request.params as { id: string }
     const body = orderDecisionSchema.parse(request.body)
 
@@ -1648,7 +1654,7 @@ function registerInventoryDecisionRoute(app: FastifyInstance, mobile: boolean) {
     const decisionResult = await app.prisma.$transaction(async (tx) => {
       const order = await lockRentalOrder(tx, orderId)
       if (mobile) {
-        const currentScope = await getMobileInventoryScope(tx, request.user.sub, request.user.userType)
+        const currentScope = await getMobileInventoryScope(tx, request.user.sub, request.user.userType, request.user.sessionId)
         if (currentScope.storeId !== order.pickupStoreId) throw createHttpError(404, '订单不存在')
       }
       if (scope.type !== 'platform' && scope.storeId !== order.pickupStoreId) {
@@ -1727,9 +1733,9 @@ export function registerOpsVehicleChangeRoutes(app: FastifyInstance) {
 function registerVehicleChangeRoutes(app: FastifyInstance, mobile: boolean) {
   if (mobile) {
     app.get('/v1/orders/:id/fulfillment-vehicle/candidates', { preHandler: [app.authenticate] }, async request => {
-      const scope = await getMobileInventoryScope(app.prisma, request.user.sub, request.user.userType)
+      const scope = await getMobileInventoryScope(app.prisma, request.user.sub, request.user.userType, request.user.sessionId)
       const { id } = request.params as { id: string }
-      const order = await app.prisma.order.findFirst({ where: { id, pickupStoreId: scope.storeId!, status: { in: ['paid', 'ready'] } } })
+      const order = await app.prisma.order.findFirst({ where: { id, pickupStoreId: scope.storeId!, status: { in: ['paid', 'ready', 'in_use'] } } })
       if (!order) throw createHttpError(404, '订单不存在或当前不能换车')
       const vehicles = await app.prisma.vehicle.findMany({
         where: { ...hostingAllowsNewRental, id: { not: order.vehicleId }, storeId: order.pickupStoreId, status: 'available', businessForms: { array_contains: ['rental'] } },
@@ -1739,6 +1745,20 @@ function registerVehicleChangeRoutes(app: FastifyInstance, mobile: boolean) {
       return success(vehicles)
     })
   }
+
+  app.put('/v1/orders/:id/in-use-vehicle', { preHandler: [app.authenticate] }, async request => {
+    if (!mobile) await ensureAdminActionPermission(app, request, 'orders.decision.review')
+    const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
+    const input = z.object({ vehicleId: z.string().min(1), previousVehicleId: z.string().min(1), reason: z.string().trim().min(1).max(300) }).strict().parse(request.body)
+    const scope = mobile ? await getMobileInventoryScope(app.prisma, request.user.sub, request.user.userType, request.user.sessionId) : await getAdminDataScope(app, request)
+    const result = await app.prisma.$transaction(async tx => {
+      const [locked] = await tx.$queryRaw<Array<{ id: string }>>`SELECT id FROM \`Order\` WHERE id = ${id} OR orderNo = ${id} ORDER BY (id = ${id}) DESC LIMIT 1 FOR UPDATE`
+      const order = locked && await tx.order.findFirst({ where: applyAdminOrderDataScope({ id: locked.id }, scope) })
+      if (!order || (scope.type !== 'platform' && scope.storeId !== order.pickupStoreId)) throw createHttpError(404, '订单不存在')
+      return replaceInUseVehicle(tx, order, input, request.user.sub)
+    }, { isolationLevel:'ReadCommitted' })
+    return success(result)
+  })
 
   function vehicleChangeAmounts(order: { actualAmount: number }, quote: Awaited<ReturnType<typeof priceRentalVehicleChange>>) {
     return {
@@ -1779,10 +1799,10 @@ function registerVehicleChangeRoutes(app: FastifyInstance, mobile: boolean) {
   }
 
   app.post('/v1/orders/:id/fulfillment-vehicle/quote', { preHandler: [app.authenticate] }, async (request) => {
-    if (!mobile) ensurePcAdminUser(request)
+    if (!mobile) await ensureAdminActionPermission(app, request, 'orders.decision.review')
     const { id } = request.params as { id: string }
     const { vehicleId } = orderFulfillmentVehicleSchema.pick({ vehicleId: true }).parse(request.body)
-    const scope = mobile ? await getMobileInventoryScope(app.prisma, request.user.sub, request.user.userType) : await getAdminDataScope(app, request)
+    const scope = mobile ? await getMobileInventoryScope(app.prisma, request.user.sub, request.user.userType, request.user.sessionId) : await getAdminDataScope(app, request)
     const order = await app.prisma.order.findFirst({ where: applyAdminOrderDataScope({ OR: [{ id }, { orderNo: id }] }, scope) })
     if (!order || (scope.type !== 'platform' && scope.storeId !== order.pickupStoreId)) throw createHttpError(404, '订单不存在')
     await assertVehicleChangeAllowed(app.prisma, order, vehicleId)
@@ -1793,10 +1813,10 @@ function registerVehicleChangeRoutes(app: FastifyInstance, mobile: boolean) {
   })
 
   app.put('/v1/orders/:id/fulfillment-vehicle', { preHandler: [app.authenticate] }, async (request) => {
-    if (!mobile) ensurePcAdminUser(request)
+    if (!mobile) await ensureAdminActionPermission(app, request, 'orders.decision.review')
     const { id } = request.params as { id: string }
     const body = orderFulfillmentVehicleSchema.parse(request.body)
-    const scope = mobile ? await getMobileInventoryScope(app.prisma, request.user.sub, request.user.userType) : await getAdminDataScope(app, request)
+    const scope = mobile ? await getMobileInventoryScope(app.prisma, request.user.sub, request.user.userType, request.user.sessionId) : await getAdminDataScope(app, request)
 
     const vehicleChange = await app.prisma.$transaction(async (tx) => {
       const [lockedOrder] = await tx.$queryRaw<Array<{ id: string }>>`
@@ -1807,7 +1827,7 @@ function registerVehicleChangeRoutes(app: FastifyInstance, mobile: boolean) {
         throw createHttpError(404, '订单不存在')
       }
 
-      if (mobile && (await getMobileInventoryScope(tx, request.user.sub, request.user.userType)).storeId !== order.pickupStoreId) throw createHttpError(404, '订单不存在')
+      if (mobile && (await getMobileInventoryScope(tx, request.user.sub, request.user.userType, request.user.sessionId)).storeId !== order.pickupStoreId) throw createHttpError(404, '订单不存在')
 
       await tx.$queryRaw`SELECT id FROM \`Vehicle\` WHERE id IN (${order.vehicleId}, ${body.vehicleId}) ORDER BY id FOR UPDATE`
       await requireListedHostingForRental(tx, body.vehicleId)
@@ -1834,6 +1854,19 @@ function registerVehicleChangeRoutes(app: FastifyInstance, mobile: boolean) {
       const previousVehicleId = order.vehicleId
 
       if (previousVehicleId !== vehicle.id) {
+        // Parking entry takes the same lock. Use current reads even under repeatable read.
+        const [service] = await tx.$queryRaw<Array<{ id: string }>>`
+          SELECT id FROM HandoffServiceOrder WHERE platformOrderId = ${order.id} AND source = 'platform' FOR UPDATE`
+        if (service) {
+          const parked = await tx.$queryRaw<Array<{ id: string }>>`
+            SELECT id FROM HandoffParkingInterval WHERE serviceOrderId = ${service.id} AND openPlate IS NOT NULL FOR UPDATE`
+          if (parked.length) throw createHttpError(409, '原车辆仍在场，请先办理停车出场再换车')
+          const started = await tx.$queryRaw<Array<{ id: string }>>`
+            SELECT id FROM HandoffServiceLine WHERE serviceOrderId = ${service.id} AND status NOT IN ('scheduled','pending','cancelled') FOR UPDATE`
+          if (started.length) throw createHttpError(409, '原车辆已有执行记录，请先处理取还车服务单')
+          await tx.handoffServiceOrder.update({ where: { id: service.id },
+            data: { vehiclePlate: vehicle.licensePlate ?? '', version: { increment: 1 } } })
+        }
         await tx.vehicleLock.updateMany({
           where: {
             orderNo: order.orderNo,
@@ -1861,6 +1894,7 @@ function registerVehicleChangeRoutes(app: FastifyInstance, mobile: boolean) {
         },
         data: {
           vehicleId: vehicle.id,
+          ...await rebindChangedRentalCommission(tx, order, vehicle.id, quote.rental.rentalFeeCents),
           totalAmount: quote.totalAmount,
           actualAmount: quote.actualAmount,
           pricingVersion: { increment: 1 },
@@ -1870,6 +1904,13 @@ function registerVehicleChangeRoutes(app: FastifyInstance, mobile: boolean) {
       })
 
       let remainingRefund = quote.refundAmount
+      if (order.commissionPlanId && order.commissionPlanId !== updatedOrder.commissionPlanId) {
+        await tx.adminAuditLog.create({ data: {
+          module: 'commission', action: 'commission.plan.order_reassigned', actorId: request.user.sub,
+          targetType: 'commission_plan', targetId: order.commissionPlanId,
+          metadata: { orderId: order.id, previousVersion: order.commissionPlanVersion, replacementPlanId: updatedOrder.commissionPlanId }
+        } })
+      }
       for (const payment of quote.payments) {
         if (!remainingRefund) break
         const refunded = quote.refunds.reduce((sum, refund) => sum + (refund.paymentId === payment.id ? refund.amount : 0), 0)

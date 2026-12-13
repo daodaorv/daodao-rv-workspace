@@ -1,7 +1,7 @@
 import { isRentalVehicleChange, rentalPaidNetAmount } from '../services/rental-payment-progression-service.js'
 import { rentalSourceSchema, rentalSourceWhere } from '../services/rental-order-source.js'
-import { specialOfferOrderSnapshot } from '../services/special-offer-settlement.js'
-import { ensurePlatformStaffPermission, getAdminDataScope } from './admin-helpers.js'
+import { isSpecialOfferOrder, specialOfferOrderSnapshot } from '../services/special-offer-settlement.js'
+import { ensurePlatformStaffPermission, getAdminAuthorizationContext, getAdminDataScope } from './admin-helpers.js'
 import { plateRegistrationOpen } from './admin-order-vehicle-plate.js'
 import { canOperateMobileTask, isRentalHandoff, mobileTaskScope, rentalStaffStore } from '../services/rental-handoff-scope.js'
 import { intakeStoreScope } from './vehicle-intakes.js'
@@ -16,6 +16,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { z } from 'zod'
 import { prisma } from '../lib/prisma.js'
 import { persistMultipartUpload } from '../lib/upload-asset.js'
+import { consumeHandoffDelegation, registerHandoffDelegations } from './handoff-delegations.js'
 import { success } from '../lib/response.js'
 import { registerVehicleAcceptanceDraftRoutes } from './vehicle-acceptance.js'
 import { acceptanceContentSchema } from '../services/vehicle-acceptance-content.js'
@@ -199,6 +200,7 @@ const assetIntakeSchema = z.object({
 }).strict()
 
 const updateTaskStatusSchema = z.object({
+  delegationId: z.string().trim().min(1).optional(),
   status: z.enum(['accepted', 'in_progress', 'completed', 'cancelled']),
   note: z.string().trim().max(200).optional(),
   completionResult: completionResultSchema.optional(),
@@ -267,8 +269,8 @@ function ensurePcAdminUser(request: { user: { userType: string } }) {
 }
 
 function ensureOpsUser(request: { user: { userType: string } }) {
-  if (!['mobile_admin', 'pc_admin'].includes(request.user.userType)) {
-    throw createHttpError(403, 'ops permission required')
+  if (request.user.userType !== 'staff') {
+    throw createHttpError(403, '请使用员工账号')
   }
 }
 
@@ -655,12 +657,18 @@ function assertTaskAssignable(task: TaskWithRelations) {
   if (!OPEN_TASK_STATUSES.some(status => status === task.status)) throw createHttpError(409, '仅可指派尚未结束的任务')
 }
 
+function eligibleDispatchStaff(task: TaskWithRelations): Prisma.AccountWhereInput {
+  const storeId = task.hostingOwnerCarApplication?.storeId
+  return { userType: 'staff', staffScope: 'store', status: 'active',
+    ...(task.taskType === 'hosting_verify' ? { staffStores: { some: { storeId: storeId ?? '__denied__', store: { status: 'active' } } } } : {}) }
+}
+
 async function assignFulfillmentTask(task: TaskWithRelations, body: z.infer<typeof assignTaskSchema>, operatorId: string) {
   assertTaskAssignable(task)
   const dueAt = parseDateTime(body.dueAt)
   if (body.dueAt && !dueAt) throw createHttpError(400, '请填写有效的核验截止时间')
   return prisma.$transaction(async tx => {
-    const assignee = await tx.account.findFirst({ where: { id: body.assigneeId, userType: MOBILE_ADMIN_USER_TYPE, status: 'active' }, select: { id: true } })
+    const assignee = await tx.account.findFirst({ where: { id: body.assigneeId, ...eligibleDispatchStaff(task) }, select: { id: true } })
     if (!assignee) throw createHttpError(404, '未找到在职的移动员工')
     const changed = await tx.fulfillmentTask.updateMany({
       where: { id: task.id, status: task.status, assigneeId: task.assigneeId, dueAt: task.dueAt, updatedAt: task.updatedAt },
@@ -692,7 +700,7 @@ function registerOpsHostingVerificationDispatch(app: FastifyInstance) {
   app.get(`${path}/assignees`, { preHandler: [app.authenticate] }, async request => {
     const task = await loadTask(request)
     const assignees = await prisma.account.findMany({
-      where: { userType: MOBILE_ADMIN_USER_TYPE, status: 'active' },
+      where: eligibleDispatchStaff(task),
       select: { id: true, nickname: true, phone: true },
       orderBy: [{ nickname: 'asc' }, { id: 'asc' }]
     })
@@ -707,9 +715,15 @@ function registerOpsHostingVerificationDispatch(app: FastifyInstance) {
   })
 }
 
-async function assertTaskAccessibleForActor(task: TaskWithRelations, actor: { sub: string; userType: string }) {
-  if (actor.userType !== 'pc_admin' && !await canOperateMobileTask(prisma, actor.sub, task)) {
-    throw createHttpError(404, 'task not found')
+async function assertTaskAccessibleForActor(task: TaskWithRelations, actor: { sub: string; userType: string; sessionId?: string }) {
+  if (actor.userType !== 'staff') throw createHttpError(403, '请使用员工账号')
+  if (!await canOperateMobileTask(prisma, actor.sub, task, actor.sessionId)) {
+    if (isRentalHandoff(task)) {
+      const selected = await rentalStaffStore(prisma, actor.sub, actor.sessionId)
+      const responsibleStore = task.taskType === 'return' ? task.order?.returnStoreId : task.order?.pickupStoreId
+      if (selected && selected !== responsibleStore) throw createHttpError(404, '未找到本店交接任务')
+    }
+    throw createHttpError(403, '当前账号无权办理此任务')
   }
 }
 
@@ -822,7 +836,10 @@ async function updateTaskStatusForActor(
   const task = await findTaskOrThrow(taskId)
 
   const intakeRecord = await prisma.vehicleIntake.findUnique({ where: { taskId }, select: { storeId: true } })
-  if (intakeRecord) {
+  if (body.delegationId) {
+    if (intakeRecord || !isRentalHandoff(task) || body.status !== 'completed') throw createHttpError(400, '代办申请仅用于完成对应取还车任务')
+    await ensurePlatformStaffPermission(app, request, 'rental.handoff.delegation.request')
+  } else if (intakeRecord) {
     const store = await intakeStoreScope(app, request)
     if (store && store !== intakeRecord.storeId) throw createHttpError(404, '未找到本店入场验收任务')
     if (!(task.taskType === 'hosting_verify' && task.status === 'completed' && body.status === 'completed' && body.assetIntake)) throw createHttpError(409, '请从统一验收单办理车辆入场')
@@ -843,8 +860,11 @@ async function updateTaskStatusForActor(
         return current
       }
       await bindFulfillmentPrivateAssets(tx, task.id, request.user.sub, completionAssetIds(body))
-      await syncHostingAssetIntake(tx, current, contract, current.lastNote ?? '已通过托管入场验收')
-      await tx.fulfillmentTaskLog.create({ data: buildFulfillmentTaskStatusLogCreateInput({ taskId: task.id, operatorId: request.user.sub, operatorSource: resolveFulfillmentOperatorSource(request.user.userType), previousStatus: 'completed', nextStatus: 'completed', note: '完成托管签约', assetIntake: contract }) })
+      const snapshot = await syncHostingAssetIntake(tx, current, contract, body.completionResult?.summary ?? current.lastNote ?? '已通过托管入场验收')
+      // Attach the contract without replacing the signed inspection's checklist and hash.
+      await tx.fulfillmentTaskCompletionResult.update({ where: { taskId: task.id }, data: { assetIntake: snapshot } })
+      if (body.note) await tx.fulfillmentTask.update({ where: { id: task.id }, data: { lastNote: body.note } })
+      await tx.fulfillmentTaskLog.create({ data: buildFulfillmentTaskStatusLogCreateInput({ taskId: task.id, operatorId: request.user.sub, operatorSource: resolveFulfillmentOperatorSource(request.user.userType, request.url), previousStatus: 'completed', nextStatus: 'completed', note: '完成托管签约', assetIntake: contract }) })
       return tx.fulfillmentTask.findUniqueOrThrow({ where: { id: task.id }, include: taskInclude })
     })
     return toTaskPayload(updatedTask)
@@ -857,14 +877,14 @@ async function updateTaskStatusForActor(
   if (acceptance && acceptance.status !== 'completed') throw createHttpError(409, '统一验收尚未完成必要角色确认，不能完成订单节点')
   if (!acceptance) assertCompletionEvidence(task, body)
 
-  const operatorSource = resolveFulfillmentOperatorSource(request.user.userType)
+  const operatorSource = resolveFulfillmentOperatorSource(request.user.userType, request.url)
   const now = new Date()
 
   const updatedTask = await prisma.$transaction(async (tx) => {
     if (task.orderId && isRentalHandoff(task)) {
       await tx.$queryRaw`SELECT id FROM \`Order\` WHERE id = ${task.orderId} FOR UPDATE`
       const order = await tx.order.findUniqueOrThrow({ where: { id: task.orderId } })
-      if (request.user.userType === 'mobile_admin' && !await canOperateMobileTask(tx, request.user.sub, { ...task, order })) {
+      if (!body.delegationId && request.user.userType === 'staff' && !await canOperateMobileTask(tx, request.user.sub, { ...task, order }, request.user.sessionId)) {
         throw createHttpError(404, '未找到可办理的现场记录')
       }
       if (task.taskType === 'pickup' && body.status !== 'cancelled' && order.cancellationRequestStatus === 'pending') {
@@ -873,6 +893,7 @@ async function updateTaskStatusForActor(
     }
     await tx.$queryRaw`SELECT \`id\` FROM \`FulfillmentTask\` WHERE \`id\` = ${task.id} FOR UPDATE`
     const currentTask = await tx.fulfillmentTask.findUniqueOrThrow({ where: { id: task.id } })
+    if (body.delegationId) await consumeHandoffDelegation(tx, task.id, body.delegationId, request.user.sub)
     if (currentTask.status !== task.status || (!isRentalHandoff(task) && currentTask.assigneeId !== task.assigneeId)) throw createHttpError(409, '任务已更新，请刷新后重试')
     if (body.status === 'completed') {
       const currentAcceptance = await tx.vehicleAcceptance.findUnique({ where: { taskId: task.id } })
@@ -945,7 +966,7 @@ async function updateTaskStatusForActor(
         assetIntake: assetIntakeSnapshot,
         operatorId: request.user.sub
       })
-      await syncFulfillmentOrderAfterTaskCompletion(tx, { ...nextTask, handoffStaffId: request.user.userType === 'mobile_admin' ? request.user.sub : null }, body.note, body.completionResult)
+      await syncFulfillmentOrderAfterTaskCompletion(tx, { ...nextTask, handoffStaffId: request.user.userType === 'staff' ? request.user.sub : null }, body.note, body.completionResult)
     }
 
     if (operatorSource === 'admin_console') {
@@ -991,9 +1012,10 @@ async function updateTaskStatusForActor(
 }
 
 export async function registerAdminFulfillmentRoutes(app: FastifyInstance) {
+  registerHandoffDelegations(app)
   await registerVehicleAcceptanceDraftRoutes(app, '/v1/fulfillment/tasks')
   app.get('/v1/workbench', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+    await ensurePlatformStaffPermission(app, request, 'dashboard.view')
 
     const [total, pending, accepted, inProgress, completed, unassigned, pendingPaymentReviews, pendingWalletWithdrawals, recentTasks] = await Promise.all([
       prisma.fulfillmentTask.count({ where: { cooperationServiceId: null } }),
@@ -1042,13 +1064,16 @@ export async function registerAdminFulfillmentRoutes(app: FastifyInstance) {
   })
 
   app.get('/v1/fulfillment/assignees', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+    await ensurePlatformStaffPermission(app, request, 'fulfillment.dispatch')
 
     const assignees = await prisma.account.findMany({
       where: {
-        userType: MOBILE_ADMIN_USER_TYPE,
+        userType: 'staff',
+        staffScope: 'store',
+        staffStores: { some: { store: { status: 'active' } } },
         status: 'active'
       },
+      select: { id: true, nickname: true, phone: true },
       orderBy: [{ nickname: 'asc' }, { createdAt: 'asc' }]
     })
 
@@ -1062,17 +1087,11 @@ export async function registerAdminFulfillmentRoutes(app: FastifyInstance) {
   })
 
   app.get('/v1/fulfillment/tasks', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+    const { dataScope: scope } = await getAdminAuthorizationContext(app, request, 'fulfillment.dispatch')
     const query = listTasksSchema.parse(request.query)
     const pageSize = query.pageSize
     const skip = (query.page - 1) * pageSize
-    const scope = await getAdminDataScope(app, request)
-    const where = buildTaskWhere(query, scope.type === 'platform' ? {} : {
-      OR: [
-        { orderId: null },
-        { order: { OR: [{ pickupStoreId: scope.storeId ?? '__denied__' }, { returnStoreId: scope.storeId ?? '__denied__' }] } }
-      ]
-    })
+    const where = buildTaskWhere(query, scope.type === 'platform' ? {} : await mobileTaskScope(prisma, request.user.sub, request.user.sessionId))
 
     const [total, tasks] = await Promise.all([
       prisma.fulfillmentTask.count({ where }),
@@ -1158,28 +1177,34 @@ export async function registerAdminFulfillmentRoutes(app: FastifyInstance) {
   })
 
   app.put('/v1/fulfillment/tasks/:id/assign', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+    await ensurePlatformStaffPermission(app, request, 'fulfillment.dispatch')
     const { id } = request.params as { id: string }
+    const task = await findTaskOrThrow(id)
+    if (task.taskType === 'hosting_verify') await ensurePlatformStaffPermission(app, request, 'hosting.owner_car.review')
     const body = assignTaskSchema.parse(request.body)
-    return success(toTaskPayload(await assignFulfillmentTask(await findTaskOrThrow(id), body, request.user.sub)))
+    return success(toTaskPayload(await assignFulfillmentTask(task, body, request.user.sub)))
   })
 
   app.put('/v1/fulfillment/tasks/:id/status', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+    if (request.user.userType !== 'staff') throw createHttpError(403, '请使用员工账号')
 
     const { id } = request.params as { id: string }
     return success(await updateTaskStatusForActor(app, request, id))
   })
 
   app.post('/v1/fulfillment/tasks/:id/evidence/upload', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
+    await ensurePlatformStaffPermission(app, request, 'fulfillment.dispatch')
 
     const { id } = request.params as { id: string }
     const task = await findTaskOrThrow(id)
     await assertPcHandoffStore(app, request, task)
 
     if (!OPEN_TASK_STATUSES.includes(task.status as (typeof OPEN_TASK_STATUSES)[number])) {
-      throw createHttpError(409, '现场资料只能在执行记录未完成时上传')
+      // Intake signatures finish the task before the separate hosting contract is recorded.
+      const awaitingContract = task.taskType === 'hosting_verify' && task.status === 'completed' &&
+        task.hostingOwnerCarApplication?.status === 'verified' && task.hostingOwnerCarApplication.assetStatus !== 'onboarded' &&
+        await app.prisma.vehicleIntake.findFirst({ where: { taskId: id, status: 'accepted' }, select: { id: true } })
+      if (!awaitingContract) throw createHttpError(409, '现场资料只能在执行记录未完成时上传')
     }
 
     return success(await persistMultipartUpload(app, request, 'fulfillment-evidence', {
@@ -1190,33 +1215,64 @@ export async function registerAdminFulfillmentRoutes(app: FastifyInstance) {
   })
 }
 
-function handoffNotificationQuery(storeId: string) {
+async function handoffNotificationQuery(tx: Prisma.TransactionClient, storeId: string | null, accountId: string) {
+  let where: Prisma.NotificationMessageWhereInput
+  if (storeId) {
+    const employee = await tx.account.findFirst({ where: { id: accountId, userType: 'staff', status: 'active', staffScope: 'store', staffStores: { some: { storeId } } }, select: { roles: true } })
+    const permissions = employee ? await resolveRolePermissions(tx, employee.roles) : []
+    const types = [
+      ...(permissions.includes('rental.handoff.operate') ? ['rental_task_created', 'rental_cross_store_pickup_completed'] : []),
+      ...(permissions.includes('hosting.parking.intake') ? ['static_parking_paid'] : [])
+    ]
+    where = { storeId, OR: [{ recipientAccountId: null }, { recipientAccountId: accountId }], type: { in: types } }
+  } else {
+    const coordinator = await tx.account.findFirst({ where: { id: accountId, userType: 'staff', status: 'active', staffScope: 'headquarters' }, select: { roles: true } })
+    const canCoordinate = coordinator && (await resolveRolePermissions(tx, coordinator.roles)).includes('fulfillment.dispatch')
+    where = canCoordinate ? { storeId: null, recipientAccountId: accountId, type: { in: ['rental_task_needs_staff', 'static_parking_needs_staff'] } } : { id: { in: [] } }
+  }
   return {
-    where: { storeId, type: { in: ['rental_cross_store_pickup_completed', 'static_parking_paid'] }, status: 'sent' },
-    select: { id: true, title: true, content: true, sentAt: true, metadata: true },
+    where: { ...where, status: 'sent' },
+    select: { id: true, title: true, content: true, sentAt: true, metadata: true, staffReads: { where: { accountId }, select: { readAt: true } } },
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }]
   } satisfies Prisma.NotificationMessageFindManyArgs
 }
 
+function withPersonalReadTime<T extends { staffReads: { readAt: Date }[] }>({ staffReads, ...notice }: T) {
+  return { ...notice, readAt: staffReads[0]?.readAt ?? null }
+}
+
 export async function registerOpsFulfillmentRoutes(app: FastifyInstance) {
+  registerHandoffDelegations(app)
   registerOpsHostingVerificationDispatch(app)
   app.get('/v1/handoff-notifications', { preHandler: [app.authenticate] }, async (request) => {
-    ensureOpsUser(request)
+    if (request.user.userType !== 'staff') throw createHttpError(403, '请使用员工账号')
     const { page, pageSize } = handoffNoticePageSchema.parse(request.query)
-    const storeId = await rentalStaffStore(prisma, request.user.sub)
-    if (!storeId) return success({ items: [], pagination: { current: page, pageSize, total: 0, pages: 0 } })
-
-    const query = handoffNotificationQuery(storeId)
+    const storeId = await rentalStaffStore(prisma, request.user.sub, request.user.sessionId)
+    const query = await handoffNotificationQuery(prisma, storeId, request.user.sub)
     const [total, items] = await prisma.$transaction([
       prisma.notificationMessage.count({ where: query.where }),
       prisma.notificationMessage.findMany({ ...query, skip: (page - 1) * pageSize, take: pageSize })
     ])
-    return success({ items, pagination: { current: page, pageSize, total, pages: Math.ceil(total / pageSize) } })
+    return success({ items: items.map(withPersonalReadTime), pagination: { current: page, pageSize, total, pages: Math.ceil(total / pageSize) } })
+  })
+
+  app.put('/v1/handoff-notifications/:id/read', { preHandler: [app.authenticate] }, async request => {
+    const { id } = request.params as { id: string }
+    const { sub: accountId, sessionId } = request.user
+    if (request.user.userType !== 'staff') throw createHttpError(403, '请使用员工账号')
+    return prisma.$transaction(async tx => {
+      const storeId = await rentalStaffStore(tx, accountId, sessionId)
+      const query = await handoffNotificationQuery(tx, storeId, accountId)
+      const notice = await tx.notificationMessage.findFirst({ where: { AND: [query.where, { id }] }, select: { id: true } })
+      if (!notice) throw createHttpError(404, '未找到可查看的通知')
+      await tx.staffNoticeRead.createMany({ data: [{ accountId, messageId: id }], skipDuplicates: true })
+      return success(await tx.staffNoticeRead.findUniqueOrThrow({ where: { accountId_messageId: { accountId, messageId: id } }, select: { readAt: true } }))
+    })
   })
 
   await registerVehicleAcceptanceDraftRoutes(app, '/v1/tasks')
   app.get('/v1/rental-orders', { preHandler: [app.authenticate] }, async request => {
-    const storeId = await rentalStaffStore(prisma, request.user.sub)
+    const storeId = await rentalStaffStore(prisma, request.user.sub, request.user.sessionId)
     if (!storeId) throw createHttpError(403, '当前账号未绑定门店')
     const { page, pageSize, status, storeRole, pickupDate, returnDate, keyword, rentalSource } = listRentalOrdersSchema.parse(request.query)
     const where: Prisma.OrderWhereInput = {
@@ -1272,13 +1328,13 @@ export async function registerOpsFulfillmentRoutes(app: FastifyInstance) {
   })
 
   app.get('/v1/rental-orders/:id', { preHandler: [app.authenticate] }, async request => {
-    const storeId = await rentalStaffStore(prisma, request.user.sub)
+    const storeId = await rentalStaffStore(prisma, request.user.sub, request.user.sessionId)
     if (!storeId) throw createHttpError(403, '当前账号未绑定门店')
     const { id } = z.object({ id: z.string().trim().min(1).max(120) }).parse(request.params)
     const order = await prisma.order.findFirst({
       where: { id, OR: [{ pickupStoreId: storeId }, { returnStoreId: storeId }] },
       select: {
-        id: true, orderNo: true, status: true, inventoryDecisionStatus: true,
+        id: true, orderNo: true, status: true, specialOfferId: true, inventoryDecisionStatus: true,
         accountId: true, contactName: true, actualAmount: true, serviceFee: true, pickupTime: true, returnTime: true, contactPhone: true, pickupStoreId: true, returnStoreId: true, cancellationRequestStatus: true, archivedAt: true, pricingSnapshot: true,
         pickupStore: { select: { name: true } }, returnStore: { select: { name: true } },
         vehicle: { select: { id: true, storeId: true, name: true, image: true, intakeVin: true, licensePlate: true, status: true } },
@@ -1299,8 +1355,9 @@ export async function registerOpsFulfillmentRoutes(app: FastifyInstance) {
     if (!order) throw createHttpError(404, '未找到本店订单')
     const { accountId, contactName, actualAmount, serviceFee, contactPhone, fulfillmentTasks, pickupStoreId, returnStoreId, cancellationRequestStatus, incidentReports, vehicle, archivedAt, pricingSnapshot, ...detail } = order
     const settlementChargeId = specialOfferOrderSnapshot(pricingSnapshot).specialOfferReturnSettlement?.additionalChargeId
-    const inventoryActor = await prisma.account.findFirst({ where: { id: request.user.sub, adminStoreId: storeId, userType: 'mobile_admin', status: 'active' }, select: { roles: true } })
-    const permissions = inventoryActor ? await resolveRolePermissions(prisma, inventoryActor.roles) : []
+    const employee = await prisma.account.findFirst({ where: { id: request.user.sub, userType: 'staff', status: 'active', staffScope: 'store', staffStores: { some: { storeId } } }, select: { roles: true } })
+    if (!employee) throw createHttpError(403, '当前门店授权已变更，请刷新工作台')
+    const permissions = await resolveRolePermissions(prisma, employee.roles)
     const canManageInventory = pickupStoreId === storeId && permissions.includes('orders.decision.review')
     const canAdjustAmount = pickupStoreId === storeId && permissions.includes('orders.amount.adjust')
     const canManageIncidentResolutions = pickupStoreId === storeId && permissions.includes('orders.aftersale.resolutions.manage')
@@ -1361,7 +1418,7 @@ export async function registerOpsFulfillmentRoutes(app: FastifyInstance) {
       renewals,
       statusName: ORDER_STATUS_NAMES.get(order.status) ?? '待核查',
       canReviewInventory: canManageInventory && order.inventoryDecisionStatus === 'pending' && ['pending', 'paid', 'confirmed'].includes(order.status),
-      canChangeDeliveryVehicle: canManageInventory && ['paid', 'ready'].includes(order.status) && order.inventoryDecisionStatus !== 'rejected',
+      canChangeDeliveryVehicle: canManageInventory && !isSpecialOfferOrder(order) && !archivedAt && cancellationRequestStatus !== 'pending' && ['paid', 'ready', 'in_use'].includes(order.status) && order.inventoryDecisionStatus !== 'rejected',
       canCancelAdditionalCharges: canAdjustAmount,
       canReportIncident: ['paid', 'confirmed', 'ready', 'in_use', 'completed'].includes(order.status) && permissions.includes('orders.aftersale.incidents.handle'),
       canCreateDeliveryCharge: canAdjustAmount && order.status === 'ready' && cancellationRequestStatus !== 'pending',
@@ -1384,14 +1441,14 @@ export async function registerOpsFulfillmentRoutes(app: FastifyInstance) {
   })
 
   app.get('/v1/workbench', { preHandler: [app.authenticate] }, async (request) => {
-    ensureOpsUser(request)
+    if (request.user.userType !== 'staff') throw createHttpError(403, '请使用员工账号')
 
     const where: Prisma.FulfillmentTaskWhereInput = {
       cooperationServiceId: null,
-      ...await mobileTaskScope(prisma, request.user.sub)
+      ...await mobileTaskScope(prisma, request.user.sub, request.user.sessionId)
     }
 
-    const storeId = await rentalStaffStore(prisma, request.user.sub)
+    const storeId = await rentalStaffStore(prisma, request.user.sub, request.user.sessionId)
     const [total, pending, accepted, inProgress, completed, recentTasks, notifications, rentalStatuses] = await Promise.all([
       prisma.fulfillmentTask.count({ where }),
       prisma.fulfillmentTask.count({ where: { ...where, status: 'pending' } }),
@@ -1404,10 +1461,10 @@ export async function registerOpsFulfillmentRoutes(app: FastifyInstance) {
         orderBy: [{ updatedAt: 'desc' }, { createdAt: 'desc' }],
         take: 5
       }),
-      storeId ? prisma.notificationMessage.findMany({
-        ...handoffNotificationQuery(storeId),
+      prisma.notificationMessage.findMany({
+        ...await handoffNotificationQuery(prisma, storeId, request.user.sub),
         take: 5
-      }) : [],
+      }),
       prisma.fulfillmentTask.groupBy({ by: ['status'], where: { AND: [where, rentalWorkbenchTasks], status: { in: [...OPEN_TASK_STATUSES] } }, _count: true })
     ])
 
@@ -1424,18 +1481,19 @@ export async function registerOpsFulfillmentRoutes(app: FastifyInstance) {
         inProgress: rentalStatuses.reduce((count, row) => count + (row.status === 'pending' ? 0 : row._count), 0)
       },
       recentTasks: recentTasks.map(toTaskPayload),
-      notifications
+      notifications: notifications.map(withPersonalReadTime)
     })
   })
 
   app.get('/v1/rental-orders/:id/customer-contact', { preHandler: [app.authenticate] }, async (request, reply) => {
     reply.header('Cache-Control', 'no-store')
+    const storeId = await rentalStaffStore(prisma, request.user.sub, request.user.sessionId)
+    if (!storeId) throw createHttpError(403, '请选择已获授权的工作门店')
     const actor = await prisma.account.findFirst({
-      where: { id: request.user.sub, userType: 'mobile_admin', status: 'active' },
-      select: { adminStoreId: true, roles: true }
+      where: { id: request.user.sub, userType: 'staff', status: 'active', staffStores: { some: { storeId } } },
+      select: { roles: true }
     })
-    const storeId = actor?.adminStoreId
-    if (!actor || !storeId || !(await resolveRolePermissions(prisma, actor.roles)).includes('orders.contact.call')) {
+    if (!actor || !(await resolveRolePermissions(prisma, actor.roles)).includes('orders.contact.call')) {
       throw createHttpError(403, '当前账号没有联系客户权限')
     }
     const { id } = z.object({ id: z.string().trim().min(1).max(120) }).parse(request.params)
@@ -1450,11 +1508,11 @@ export async function registerOpsFulfillmentRoutes(app: FastifyInstance) {
   })
 
   app.get('/v1/tasks', { preHandler: [app.authenticate] }, async (request) => {
-    ensureOpsUser(request)
+    if (request.user.userType !== 'staff') throw createHttpError(403, '请使用员工账号')
     const query = listTasksSchema.extend({ view: z.literal('workbench').optional(), workbenchStatus: z.enum(['pending', 'active']).optional() }).parse(request.query)
     const pageSize = query.pageSize
     const skip = (query.page - 1) * pageSize
-    const scope = await mobileTaskScope(prisma, request.user.sub)
+    const scope = await mobileTaskScope(prisma, request.user.sub, request.user.sessionId)
     const workbenchStatuses = query.workbenchStatus === 'active' ? ['accepted', 'in_progress'] : query.workbenchStatus === 'pending' ? ['pending'] : [...OPEN_TASK_STATUSES]
     const where = query.view === 'workbench'
       ? { AND: [scope, rentalWorkbenchTasks, { taskType: query.taskType, status: { in: workbenchStatuses } }] }
@@ -1487,16 +1545,11 @@ export async function registerOpsFulfillmentRoutes(app: FastifyInstance) {
 
     const { id } = request.params as { id: string }
     const task = await findTaskOrThrow(id)
-    if (request.user.userType !== 'mobile_admin') {
-      throw createHttpError(403, 'mobile admin permission required')
-    }
-    if (task.assigneeId !== request.user.sub) {
-      throw createHttpError(404, 'task not found')
-    }
-
     if (task.taskType !== 'hosting_verify' || !task.hostingOwnerCarApplication) {
-      throw createHttpError(404, 'task not found')
+      throw createHttpError(404, '未找到托管核验任务')
     }
+    const storeId = await intakeStoreScope(app, request)
+    if (!storeId || storeId !== task.hostingOwnerCarApplication.storeId) throw createHttpError(403, '请由执行门店办理托管核验')
 
     if (!OPEN_TASK_STATUSES.includes(task.status as (typeof OPEN_TASK_STATUSES)[number])) {
       throw createHttpError(409, '车辆候选只在未完成的托管核验任务中可用')
@@ -1529,7 +1582,7 @@ export async function registerOpsFulfillmentRoutes(app: FastifyInstance) {
   })
 
   app.put('/v1/tasks/:id/status', { preHandler: [app.authenticate] }, async (request) => {
-    ensureOpsUser(request)
+    if (request.user.userType !== 'staff') throw createHttpError(403, '请使用员工账号')
 
     const { id } = request.params as { id: string }
     return success(await updateTaskStatusForActor(app, request, id))

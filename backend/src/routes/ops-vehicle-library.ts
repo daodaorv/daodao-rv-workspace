@@ -1,22 +1,29 @@
-import type { FastifyInstance } from 'fastify'
+import type { FastifyInstance, FastifyRequest } from 'fastify'
 import type { Prisma } from '@prisma/client'
 import { z } from 'zod'
 import { success } from '../lib/response.js'
 import { getVehicleTypeLabel, normalizeVehicleType } from '../lib/vehicle-types.js'
 import { buildVehicleWhere, listVehiclesQuerySchema } from '../services/vehicle-library-query.js'
-import { completeCooperationVehicleIntake, cooperationIntakeFields, getCooperationIntakeStore } from '../services/cooperation-vehicle-intake.js'
+import { completeCooperationVehicleIntake, cooperationIntakeFields } from '../services/cooperation-vehicle-intake.js'
 import { requireCooperationExecution } from '../services/cooperation-service-booking.js'
 import { vehicleStaffScope } from '../services/vehicle-staff-scope.js'
 import { requiredVehicleSourceRoles } from '../services/vehicle-source-rules.js'
 import { buildVehicleInventoryCalendarPayload, createVehicleFromProfile, createVehicleSchema, createVehicleTransferSchema, inventoryCalendarQuerySchema, updateVehicleStatusSchema } from './admin-vehicles.js'
 import { registerOpsVehicleProfileRoutes } from './ops-vehicle-profile.js'
 import { registerAdminBrandModelRoutes } from './admin-brand-models.js'
-import { buildPagination, createHttpError } from './admin-helpers.js'
+import { buildPagination, createHttpError, createPermissionDeniedAuditLog } from './admin-helpers.js'
 
 const storeFields = { id: true, name: true, cityId: true, city: { select: { name: true } } } satisfies Prisma.StoreSelect
 const dateOnly = z.string().date().nullable()
 const complianceFields = z.object({ insuranceStatus: z.enum(['insured', 'uninsured']).nullable(), insuranceExpireAt: dateOnly, inspectionExpireAt: dateOnly, nextMaintenanceAt: dateOnly }).partial().strict()
 
+async function auditVehicleScopeMiss(app: FastifyInstance, request: FastifyRequest, id: string, storeId: string | null) {
+  if (!storeId) return
+  const target = await app.prisma.vehicle.findUnique({ where: { id }, select: { storeId: true, store: { select: { cityId: true } } } })
+  if (!target || target.storeId === storeId) return
+  await createPermissionDeniedAuditLog(app, request, { reason: 'admin data scope denied', targetType: 'vehicle', targetId: id,
+    metadata: { actionCode: 'vehicles.manage', dataScopeType: 'store', allowedStoreId: storeId, deniedStoreId: target.storeId, deniedOrganizationId: target.store.cityId } })
+}
 function storeSummary(store: Prisma.StoreGetPayload<{ select: typeof storeFields }>) {
   return { id: store.id, name: store.name, cityId: store.cityId, cityName: store.city.name }
 }
@@ -61,7 +68,8 @@ export async function registerOpsVehicleLibraryRoutes(app: FastifyInstance) {
     requireCooperationExecution()
     const scope = await vehicleStaffScope(app, request)
     const { id } = z.object({ id: z.string().trim().min(1).max(100) }).parse(request.params)
-    const storeId = await getCooperationIntakeStore(app.prisma, request.user.sub)
+    const storeId = scope.storeId
+    if (!storeId) throw createHttpError(403, '仅执行门店员工可为本申请入库')
     const service = await app.prisma.cooperationServiceOrder.findFirst({
       where: { id, storeId, store: { cityId: scope.cityId ?? undefined }, status: 'pending_intake', vehicleId: null },
       select: { id: true, serviceNo: true, storeId: true, licensePlate: true, version: true, status: true }
@@ -75,7 +83,7 @@ export async function registerOpsVehicleLibraryRoutes(app: FastifyInstance) {
     const body = createVehicleSchema.parse(vehicleInput)
     if (cooperationServiceId) {
       requireCooperationExecution()
-      const intakeStoreId = await getCooperationIntakeStore(app.prisma, request.user.sub)
+      const intakeStoreId = scope.storeId
       if (intakeStoreId !== body.storeId) throw createHttpError(403, '仅执行门店员工可为本申请入库')
       if (body.cooperationTerms !== undefined) throw createHttpError(400, '请在车辆档案中按权限维护合作方式')
       body.licensePlate = body.licensePlate.toUpperCase()
@@ -172,15 +180,20 @@ export async function registerOpsVehicleLibraryRoutes(app: FastifyInstance) {
     const scope = await vehicleStaffScope(app, request)
     const { id } = z.object({ id: z.string().min(1).max(191) }).parse(request.params)
     const body = updateVehicleStatusSchema.extend({ previousStatus: z.string().min(1) }).parse(request.body)
-    return app.prisma.$transaction(async tx => {
+    const response = await app.prisma.$transaction(async tx => {
       await tx.$queryRaw`SELECT id FROM Vehicle WHERE id = ${id} FOR UPDATE`
       const current = await tx.vehicle.findFirst({ where: { id, ...scope.where }, select: { status: true } })
-      if (!current) throw createHttpError(404, '未找到可办理的车辆')
+      if (!current) return null
       if (body.previousStatus !== current.status) throw createHttpError(409, '车辆状态已变更，请重新读取档案')
       const result = await tx.vehicle.update({ where: { id }, data: { status: body.status }, select: { id: true, status: true, updatedAt: true } })
       await tx.adminAuditLog.create({ data: { module: 'vehicles', action: 'vehicles.status.update', actorId: request.user.sub, targetType: 'vehicle', targetId: id, reason: body.reason, before: current, after: { status: result.status } } })
       return success(result)
     })
+    if (!response) {
+      await auditVehicleScopeMiss(app, request, id, scope.storeId)
+      throw createHttpError(404, '未找到可办理的车辆')
+    }
+    return response
   })
   app.post('/v1/vehicles/:id/transfers', { preHandler: app.authenticate }, async request => {
     const scope = await vehicleStaffScope(app, request)
@@ -221,7 +234,10 @@ export async function registerOpsVehicleLibraryRoutes(app: FastifyInstance) {
     const scope = await vehicleStaffScope(app, request)
     const { id } = z.object({ id: z.string().trim().min(1).max(191) }).parse(request.params)
     const vehicle = await app.prisma.vehicle.findFirst({ where: { id, ...scope.where }, select: { ...fields, richContent: true, image: true, images: true } })
-    if (!vehicle) throw createHttpError(404, '未找到可查看的车辆档案')
+    if (!vehicle) {
+      await auditVehicleScopeMiss(app, request, id, scope.storeId)
+      throw createHttpError(404, '未找到可查看的车辆档案')
+    }
     return success(toVehicle(vehicle))
   })
 }

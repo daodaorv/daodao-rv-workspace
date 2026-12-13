@@ -5,7 +5,7 @@
         <p class="eyebrow">角色权限</p>
         <h2>角色与动作权限</h2>
       </div>
-      <el-button type="primary" @click="loadRoles">刷新</el-button>
+      <div><el-button @click="loadRoles">刷新</el-button><el-button type="primary" :disabled="loading || !permissionCatalog.length" @click="openCreateDrawer">新建自定义角色</el-button></div>
     </section>
 
     <el-alert v-if="errorMessage" type="error" :closable="false" :title="errorMessage" />
@@ -25,17 +25,15 @@
       </el-table-column>
     </el-table>
 
-    <el-drawer v-model="permissionDrawerVisible" size="520px" title="权限配置">
+    <el-drawer v-model="permissionDrawerVisible" size="520px" :title="selectedRole ? '权限配置' : '新建自定义角色'">
       <div class="drawer-form">
-        <strong>{{ selectedRole?.name }}</strong>
-        <section v-if="permissionCatalog.length" class="permission-catalog">
-          <el-tag v-for="item in permissionCatalog" :key="item.actionCode" size="small" :type="item.riskLevel === 'high' ? 'danger' : 'info'">
-            {{ item.actionCode }} · {{ item.label }}{{ item.requiresSecondConfirm ? ' · 二次确认' : '' }}
-          </el-tag>
-        </section>
-        <el-input v-model="permissionText" type="textarea" :rows="12" placeholder="每行一个 actionCode" />
+        <strong v-if="selectedRole">{{ selectedRole.name }}</strong>
+        <template v-else><el-input v-model="roleName" maxlength="80" placeholder="角色名称" /><el-input v-model="description" maxlength="191" placeholder="角色说明（选填）" /></template>
+        <el-select v-model="permissions" multiple filterable placeholder="搜索并选择操作权限" aria-label="操作权限">
+          <el-option v-for="item in permissionCatalog" :key="item.actionCode" :value="item.actionCode" :label="`${item.label} · ${item.actionCode}${item.riskLevel === 'high' ? ' · 高风险' : ''}${item.requiresSecondConfirm ? ' · 二次确认' : ''}`" />
+        </el-select>
         <el-input v-model="permissionReason" type="textarea" :rows="3" placeholder="变更原因" />
-        <el-button type="primary" :loading="activeRoleCode === selectedRole?.code" @click="savePermissions">
+        <el-button type="primary" :loading="Boolean(activeRoleCode)" @click="savePermissions">
           保存权限
         </el-button>
       </div>
@@ -45,8 +43,8 @@
 
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
-import { ElAlert, ElButton, ElDrawer, ElInput, ElMessage, ElTable, ElTableColumn, ElTag } from 'element-plus'
-import { fetchSystemRoles, updateSystemRolePermissions } from '@/api/system'
+import { ElAlert, ElButton, ElDrawer, ElInput, ElMessage, ElTable, ElTableColumn, ElSelect, ElOption } from 'element-plus'
+import { createSystemRole, fetchSystemRoles, updateSystemRolePermissions } from '@/api/system'
 import type { SystemPermissionCatalogItem, SystemRoleRecord } from '@/api/types/system'
 import {
   buildSystemRolePermissionUpdatePlan,
@@ -60,7 +58,8 @@ const errorMessage = ref('')
 const activeRoleCode = ref('')
 const selectedRole = ref<SystemRoleRecord | null>(null)
 const permissionDrawerVisible = ref(false)
-const permissionText = ref('')
+const permissions = ref<string[]>([])
+const roleName = ref(''), description = ref('')
 const permissionReason = ref('')
 
 async function loadRoles() {
@@ -77,18 +76,37 @@ async function loadRoles() {
   }
 }
 
+function openCreateDrawer() {
+  selectedRole.value = null
+  roleName.value = description.value = permissionReason.value = ''
+  permissions.value = []
+  permissionDrawerVisible.value = true
+}
 function openPermissionDrawer(role: SystemRoleRecord) {
   selectedRole.value = role
-  permissionText.value = role.permissions.join('\n')
+  permissions.value = [...role.permissions]
   permissionReason.value = ''
   permissionDrawerVisible.value = true
 }
 
 async function savePermissions() {
+  if (activeRoleCode.value) return
+  if (!selectedRole.value) {
+    if (!roleName.value.trim() || !permissions.value.length || !permissionReason.value.trim()) return ElMessage.warning('请填写角色名称、操作权限和变更原因')
+    activeRoleCode.value = 'creating'
+    try {
+      await createSystemRole({ name: roleName.value.trim(), description: description.value.trim(), permissions: permissions.value, reason: permissionReason.value.trim() })
+      permissionDrawerVisible.value = false
+      ElMessage.success('角色已创建，尚未分配给员工')
+      await loadRoles()
+    } catch (error) { ElMessage.error(error instanceof Error ? error.message : '角色创建失败') }
+    finally { activeRoleCode.value = '' }
+    return
+  }
   const plan = buildSystemRolePermissionUpdatePlan({
     activeRoleCode: activeRoleCode.value,
     role: selectedRole.value,
-    permissions: permissionText.value.split('\n'),
+    permissions: permissions.value,
     reason: permissionReason.value
   })
 

@@ -2,7 +2,10 @@
   <view class="screen direction-b-screen workbench-screen">
     <view class="workbench-heading">
       <image class="workbench-wordmark" src="/static/brand/wordmark-official-transparent.png" mode="aspectFit" aria-label="叨叨房车" />
-      <view v-if="identity" class="store-name">{{ identity.store }}</view>
+      <picker v-if="workspace?.scope === 'store' || workspace?.stores?.length" :range="workspaceOptions" :value="selectedWorkspaceIndex" range-key="name" :disabled="switching" @change="changeStore">
+        <view class="store-name">{{ selectedStoreName }} ▾</view>
+      </picker>
+      <view v-else-if="workspace?.scope === 'headquarters'" class="store-name">总部工作台</view>
     </view>
     <view v-if="identityError" class="error">{{ identityError }}</view>
     <button v-if="identityError" class="action" @tap="refresh">重新读取门店</button>
@@ -48,11 +51,14 @@
       <view class="section-title">常用功能</view>
       <view class="quick-grid">
         <button v-if="identity?.hasStore && identity.permissions.includes('orders.aftersale.view')" class="action" @tap="openAftersale">订单售后</button>
+        <button v-if="identity?.isPlatform && identity.permissions.includes('rental.handoff.delegation.review')" class="action" @tap="openDelegations">总部代办复核</button>
         <button v-if="identity?.permissions.includes('value-fees.view')" class="action" @tap="openValueFees">增值费用中心</button>
+        <button v-if="handoffEnabled && identity?.permissions.some(code => ['handoff.orders.view','handoff.orders.create'].includes(code))" class="action" @tap="openHandoffOrders">取还车服务单</button>
         <button v-if="identity?.permissions.includes('vehicles.manage')" class="action" @tap="openVehicles">车辆档案</button>
         <button v-if="identity?.permissions.includes('vehicles.manage')" class="action" @tap="openCalendar">车辆使用日历</button>
         <button v-if="cooperationExecutionEnabled && identity?.hasStore" class="action" @tap="openCooperationExecution">合作商服务待办</button>
-        <button class="action" @tap="openServiceWorkOrders">整备维修工单</button>
+        <button v-if="identity?.canExecuteServiceWorkOrders" class="action" @tap="openServiceWorkOrders">整备维修工单</button>
+        <button v-if="identity?.hasStore && identity.permissions.some(code => ['fulfillment.repair.record','fulfillment.partner.record'].includes(code))" class="action" @tap="openServiceRecords">门店工单代录</button>
         <button class="action" @tap="openMallTasks">商城现场任务</button>
         <button id="handoff-notifications" class="action" @tap="openNotifications">交接通知</button>
         <button class="action" :aria-expanded="showAllFunctions" @tap="showAllFunctions = !showAllFunctions">{{ showAllFunctions ? '收起功能' : '全部功能' }}</button>
@@ -71,6 +77,7 @@
           <button v-if="identity?.permissions.includes('finance.hosting_cost.collect')" class="action" @tap="openHostingCosts">托管成本收款</button>
           <button v-if="identity?.isPlatformStaff && identity.permissions.includes('finance.view')" class="action" @tap="openFinanceCenter">财务中心</button>
           <button v-if="identity?.isPlatformStaff && ['finance.view','payment.review','wallet.withdrawals.view'].some(code => identity.permissions.includes(code))" class="action" @tap="openFinanceOperations">充值运营与资金审核</button>
+          <button v-if="identity?.hasStore && identity.permissions.includes('payment.review')" class="action" @tap="openFinanceOperations">本店转账凭证审核</button>
           <button v-if="identity?.isPlatformStaff && identity.permissions.includes('finance.reconciliation.export')" class="action" @tap="openReconciliation">对账与结算</button>
           <button v-if="identity?.isPlatform && identity.permissions.includes('community.operations.manage')" class="action" @tap="openCommunityOperations">社区运营</button>
           <button v-if="canModerate" class="action" @tap="openModeration">内容审核</button>
@@ -89,7 +96,7 @@
           <button v-if="identity?.isPlatform && identity.permissions.includes('hosting.owner_car.review')" class="action" @tap="openOwnerCarReview">自有车托管审核</button>
           <button v-if="identity?.isPlatform && identity.permissions.includes('hosting.operations.manage')" class="action" @tap="openParkingManagement">静态停放管理</button>
           <button v-if="identity?.permissions.includes('hosting.cost.manage') || (identity?.isPlatform && identity.permissions.includes('hosting.operations.manage'))" class="action" @tap="openHostingOperations">托管运营台账</button>
-          <button class="action" @tap="openStaticParking">静态停放托管</button>
+          <button v-if="canAccessParkingCustody(identity)" class="action" @tap="openStaticParking">静态停放托管</button>
           <button class="action" @tap="openEnterpriseOrders">企业租赁履约</button>
           <button v-if="identity?.isPlatform && identity.permissions.includes('enterprise.bookings.manage')" class="action" @tap="openEnterpriseBookings">企业需求管理</button>
           <button v-if="identity?.isPlatform && identity.permissions.includes('enterprise.bookings.manage')" class="action" @tap="openEnterprisePlatformOrders">企业主订单</button>
@@ -120,7 +127,7 @@
 import { computed, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { getSessionAccountId, request, requireSession } from '../../utils/api.js'
-import { useStaffIdentity } from '../../utils/staff-identity.js'
+import { useStaffIdentity, canAccessParkingCustody } from '../../utils/staff-identity.js'
 
 function openIntakes(){uni.navigateTo({url:'/pages/vehicles/acceptance'})}
 const summary = ref(null)
@@ -138,6 +145,27 @@ const failedPage = ref(1)
 let taskRequestVersion = 0
 let summaryRequestVersion = 0
 let displayedAccount = ''
+const workspace = ref(null)
+const switching = ref(false)
+const workspaceOptions = computed(() => [
+  ...(workspace.value?.headquartersAvailable ? [{ id: null, name: '总部工作台' }] : []),
+  ...(workspace.value?.stores || [])
+])
+const selectedWorkspaceIndex = computed(() => workspaceOptions.value.findIndex(option => option.id === workspace.value?.currentStoreId))
+const selectedStoreName = computed(() => workspaceOptions.value[selectedWorkspaceIndex.value]?.name || '请选择工作门店')
+async function changeStore(event) {
+  const selected = workspaceOptions.value[Number(event.detail.value)]
+  if (!selected || switching.value) return
+  switching.value = true
+  try {
+    await request('/v1/auth/workspace', { method: 'PUT', data: { storeId: selected.id } })
+  } catch (err) {
+    uni.showToast({ title: err.message || '切换门店失败', icon: 'none' })
+  } finally {
+    await refresh()
+    switching.value = false
+  }
+}
 const refreshedAt = ref(Date.now())
 const nodeIndex = ref(0)
 const statusFilter = ref('')
@@ -237,6 +265,8 @@ function openCooperationExecution() { uni.navigateTo({ url: '/pages/cooperation/
 function openServiceWorkOrders() {
   uni.navigateTo({ url: '/pages/service-work-orders/index' })
 }
+function openServiceRecords() { uni.navigateTo({ url: '/pages/service-work-orders/index?mode=record' }) }
+function openDelegations() { uni.navigateTo({ url: '/pages/workbench/delegations' }) }
 function openServiceDispatch() { uni.navigateTo({ url: '/pages/service-work-orders/manage' }) }
 
 function openCalendar() { uni.navigateTo({ url: '/pages/vehicles/calendar' }) }
@@ -275,6 +305,8 @@ function openVehicles() { uni.navigateTo({ url: '/pages/vehicles/index' }) }
 function openValueFees() {
   uni.navigateTo({ url: '/pages/value-fees/index' })
 }
+const handoffEnabled = import.meta.env.VITE_HANDOFF_SERVICES_ENABLED === 'true'
+function openHandoffOrders() { uni.navigateTo({url:'/pages/value-fees/handoff-orders'}) }
 
 function openNotifications() {
   uni.navigateTo({ url: '/pages/workbench/notifications' })
@@ -316,8 +348,17 @@ function openOrder(id, taskId) {
 }
 
 async function refresh() {
-  const account = getSessionAccountId()
+  if (!requireSession()) return
+  try {
+    workspace.value = await request('/v1/auth/workspace')
+  } catch (err) {
+    workspace.value = null
+    identityError.value = err.message || '读取工作门店失败'
+  }
+  const accountId = getSessionAccountId()
+  const account = JSON.stringify([accountId, workspace.value?.scope, workspace.value?.currentStoreId])
   if (displayedAccount !== account) {
+    identity.value = null
     summaryRequestVersion++
     taskRequestVersion++
     summary.value = null
@@ -333,7 +374,8 @@ async function refresh() {
     loading.value = false
     displayedAccount = account
   }
-  if (await loadIdentity()) return Promise.all([load(), loadTasks(1)])
+  if (!workspace.value || (workspace.value.scope === 'store' && !workspace.value.currentStoreId)) return
+  if (await loadIdentity(workspace.value)) return Promise.all([load(), loadTasks(1)])
 }
 
 onShow(refresh)

@@ -64,7 +64,7 @@ async function ensureLimitedAdminAccount() {
     update: {
       passwordHash,
       nickname: '受限后台测试账号',
-      userType: 'pc_admin',
+      userType: 'staff', staffScope: 'headquarters',
       status: 'active',
       roles: [LIMITED_ROLE]
     },
@@ -72,7 +72,7 @@ async function ensureLimitedAdminAccount() {
       phone: LIMITED_PHONE,
       passwordHash,
       nickname: '受限后台测试账号',
-      userType: 'pc_admin',
+      userType: 'staff', staffScope: 'headquarters',
       status: 'active',
       roles: [LIMITED_ROLE]
     }
@@ -565,7 +565,9 @@ describe('admin rbac backend action enforcement contract', () => {
         headers,
         payload: { action: 'reject', remark: '保证金范围测试' }
       }
-      await prisma.account.update({ where: { phone: LIMITED_PHONE }, data: { adminStoreId: 'store_hz_002' } })
+      await prisma.account.update({ where: { phone: LIMITED_PHONE }, data: { staffScope: 'store', staffStores: { create: [{ storeId: 'store_hz_002' }, { storeId: order.returnStoreId }] } } })
+      const selectStore = (storeId: string) => app.inject({ method: 'PUT', url: '/api/v1/auth/workspace', headers, payload: { storeId } })
+      expect((await selectStore('store_hz_002')).statusCode).toBe(200)
       const deniedList = await app.inject(list)
       expect(deniedList.statusCode).toBe(200)
       expect(deniedList.json().data.guarantees).toEqual([])
@@ -573,7 +575,7 @@ describe('admin rbac backend action enforcement contract', () => {
       expect((await app.inject({ method: 'POST', url: review.url.replace(/\/review$/, '/refresh'), headers })).statusCode).toBe(404)
       expect((await prisma.businessOnlineRefund.findUniqueOrThrow({ where: { id: refund.id } })).status).toBe('PENDING_REVIEW')
 
-      await prisma.account.update({ where: { phone: LIMITED_PHONE }, data: { adminStoreId: order.returnStoreId } })
+      expect((await selectStore(order.returnStoreId)).statusCode).toBe(200)
       const allowedList = await app.inject(list)
       expect(allowedList.statusCode).toBe(200)
       expect(allowedList.json().data.guarantees).toEqual([
@@ -581,7 +583,7 @@ describe('admin rbac backend action enforcement contract', () => {
       ])
       expect((await app.inject(review)).statusCode).toBe(200)
     } finally {
-      await prisma.account.update({ where: { phone: LIMITED_PHONE }, data: { adminStoreId: null } })
+      await prisma.account.update({ where: { phone: LIMITED_PHONE }, data: { staffScope: 'headquarters', staffStores: { deleteMany: {} } } })
       await prisma.businessOnlineRefund.delete({ where: { id: refund.id } })
       await prisma.businessOnlinePayment.delete({ where: { id: payment.id } })
       await prisma.orderGuaranteeLedger.delete({ where: { id: guarantee.id } })

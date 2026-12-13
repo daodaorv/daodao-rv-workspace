@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { vi } from 'vitest'
 vi.mock('../src/services/oss-config-service.js', () => import('./fixtures/oss-config-mock.js'))
+import { hashPassword } from '../src/lib/auth.js'
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
 
@@ -25,9 +26,11 @@ afterAll(async () => { await prisma.adminRolePermission.update({ where: { roleCo
 describe('media library API contract', () => {
   it('微信批量上传单项保留相对目录、PC 回读文件夹与索引，撤权后旧会话不能删除或清理', async () => {
     const role = { id: 2, code: 'pc_admin', name: '平台管理员', type: 'admin' }
-    const staff = await prisma.account.create({ data: { phone: '13900174869', passwordHash: 'disabled', nickname: '媒体员工', userType: 'mobile_admin', roles: [role] } })
+    const staff = await prisma.account.create({ data: { phone: '13900174869', passwordHash: await hashPassword('Passw0rd!'), nickname: '媒体员工', userType: 'staff', staffScope: 'headquarters', roles: [role] } })
     const base = '/api/ops/v1/media-library'
-    const headers = { authorization: 'Bearer ' + app.jwt.sign({ sub: staff.id, phone: staff.phone, userType: 'mobile_admin', roles: [role] }) }
+    const login = await app.inject({ method: 'POST', url: '/api/v1/auth/login', payload: { phone: staff.phone, password: 'Passw0rd!' } })
+    expect(login.statusCode).toBe(200)
+    const headers = { authorization: 'Bearer ' + login.json().data.token }
     const name = '微信媒体测试目录'
     let assetId = '', folderId = ''
     try {
@@ -58,9 +61,11 @@ describe('media library API contract', () => {
   it('微信对象存储配置写入保护原密钥、脱敏回读、校验版本及系统权限', async () => {
     const previous = await prisma.systemConfig.findUnique({ where: { category: 'oss' } })
     const role = { id: 2, code: 'pc_admin', name: '平台管理员', type: 'admin' }
-    const staff = await prisma.account.create({ data: { phone: '13900174873', passwordHash: 'disabled', nickname: '存储配置员工', userType: 'mobile_admin', roles: [role] } })
+    const staff = await prisma.account.create({ data: { phone: '13900174873', passwordHash: await hashPassword('Passw0rd!'), nickname: '存储配置员工', userType: 'staff', staffScope: 'headquarters', roles: [role] } })
     const path = '/api/ops/v1/system/settings/oss'
-    const headers = { authorization: 'Bearer ' + app.jwt.sign({ sub: staff.id, phone: staff.phone, userType: 'mobile_admin', roles: [role] }) }
+    const login = await app.inject({ method: 'POST', url: '/api/v1/auth/login', payload: { phone: staff.phone, password: 'Passw0rd!' } })
+    expect(login.statusCode).toBe(200)
+    const headers = { authorization: 'Bearer ' + login.json().data.token }
     try {
       const before = (await app.inject({ url: path, headers })).json().data
       const config = { ...before.config, enabled: false, accessKeySecret: 'isolated-storage-fixture' }

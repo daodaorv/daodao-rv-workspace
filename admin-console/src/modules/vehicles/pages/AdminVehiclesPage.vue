@@ -27,9 +27,6 @@
           <el-select v-model="partnerFilter" filterable clearable placeholder="全部合作方" @change="loadVehicles">
             <el-option v-for="owner in sourceOwners.filter(item => item.type === 'partner')" :key="owner.id" :value="owner.id" :label="owner.label" />
           </el-select>
-          <el-select v-model="modeFilter" clearable placeholder="全部合作方式" @change="loadVehicles">
-            <el-option label="分润点" value="points" /><el-option label="底价" value="floor" />
-          </el-select>
           <router-link to="/vehicle-calendar">上架与档期</router-link>
         </template>
         <el-button @click="loadVehicles">刷新</el-button>
@@ -500,7 +497,7 @@
             </div>
           </div>
         </section>
-        <VehicleCostPanel class="vehicle-detail-wide" :key="selectedVehicle.id" :vehicle-id="selectedVehicle.id" />
+        <VehicleCostPanel class="vehicle-detail-wide" :key="selectedVehicle.id" :vehicle-id="selectedVehicle.id" :source-type="selectedVehicle.sourceType" />
       </div>
     </FullPagePanel>
 
@@ -1145,7 +1142,6 @@ const keyword = ref('')
 const statusFilter = ref('all')
 const sourceFilter = ref('')
 const partnerFilter = ref('')
-const modeFilter = ref<'points' | 'floor'>()
 const loading = ref(false)
 const inventoryLoading = ref(false)
 const errorMessage = ref('')
@@ -1838,7 +1834,6 @@ async function loadVehicles() {
       storeId: libraryStoreFilter.value || undefined,
       sourceType: sourceFilter.value || undefined,
       sourceOwnerId: partnerFilter.value || undefined,
-      cooperationMode: modeFilter.value || undefined,
       businessForm: businessFormFilter.value || undefined,
       keyword: keyword.value,
       status: normalizeAdminVehicleStatusFilter(statusFilter.value),
@@ -1941,7 +1936,7 @@ async function refreshSelectedVehicle() {
   syncSelectedVehicleViews(detail)
 }
 
-async function loadDetail(vehicle: AdminVehicleRecord) {
+async function loadDetail(vehicle: Pick<AdminVehicleRecord, 'id'>) {
   try {
     const detail = await fetchAdminVehicleDetail(vehicle.id)
     selectedVehicle.value = detail
@@ -2032,10 +2027,6 @@ function openVehicleCreate(storeId = '') {
 }
 
 async function handleProfileSubmit(openListing = false) {
-  if (profileForm.value.sourceType === 'partner' && profileForm.value.termsValid === false) {
-    ElMessage.warning('请填写合作金额或比例，并核对生效日期')
-    return
-  }
   if (profileMediaBusy.value) {
     ElMessage.warning('请等待素材上传完成')
     return
@@ -2061,7 +2052,6 @@ async function handleProfileSubmit(openListing = false) {
       vehicleId: plan.vehicleId,
       ...plan.payload,
       mediaUploadSessionIds: profileMedia.getSessionIds(),
-      cooperationTerms: rentalCommissionEnabled && profileForm.value.sourceType === 'partner' ? profileForm.value.cooperationTerms ?? null : undefined,
     })
     ElMessage.success('车辆资料已更新')
     profileVisible.value = false
@@ -2075,10 +2065,6 @@ async function handleProfileSubmit(openListing = false) {
 }
 
 async function handleVehicleCreateSubmit(mediaUploadSessionIds: string[] = [], openListing = false) {
-  if (vehicleCreateForm.value.sourceType === 'partner' && vehicleCreateForm.value.termsValid === false) {
-    ElMessage.warning('请填写合作金额或比例，并核对生效日期')
-    return
-  }
   if (intakeUploading.value) { ElMessage.warning('请等待图片上传完成'); return }
   const plan = buildVehicleCreatePlan({
     activeVehicleId: activeVehicleId.value,
@@ -2095,7 +2081,6 @@ async function handleVehicleCreateSubmit(mediaUploadSessionIds: string[] = [], o
     const vehicle = await createAdminVehicle({
       ...plan.payload,
       mediaUploadSessionIds,
-      cooperationTerms: rentalCommissionEnabled && vehicleCreateForm.value.sourceType === 'partner' ? vehicleCreateForm.value.cooperationTerms ?? null : undefined,
     })
     ElMessage.success('车辆已入库')
     vehicleCreateVisible.value = false
@@ -2514,7 +2499,8 @@ onMounted(() => {
   if (rentalCommissionEnabled) void loadSourceOwners()
   void loadInventoryCalendar()
   if (rentalCommissionEnabled && typeof route.query.vehicleId === 'string') {
-    void fetchAdminVehicleDetail(route.query.vehicleId).then(openProfile).catch(() => { errorMessage.value = '指定车辆不存在或无权查看' })
+    if (route.query.panel === 'cost') void loadDetail({ id: route.query.vehicleId })
+    else void fetchAdminVehicleDetail(route.query.vehicleId).then(openProfile).catch(() => { errorMessage.value = '指定车辆不存在或无权查看' })
   }
   if (route.query.create === '1') {
     void nextTick(() => openVehicleCreate(typeof route.query.storeId === 'string' ? route.query.storeId : ''))

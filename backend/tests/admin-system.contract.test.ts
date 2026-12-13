@@ -13,6 +13,7 @@ let app: Awaited<ReturnType<typeof createApp>>
 let adminToken = ''
 let customerToken = ''
 let mobileAdminId = ''
+let originalMobileAdminIdentity: { userType: string; staffScope: string | null; usesScopedRoleGrants: boolean; status: string; adminStoreId: string | null; adminOrganizationId: string | null }
 let originalMobileAdminRoles: unknown
 let originalStoreOperatorRolePermission: {
   roleCode: string
@@ -62,15 +63,17 @@ async function login(phone: string, password = 'Passw0rd!') {
   return payload.data.token as string
 }
 
+async function loginHeadquartersFixture() {
+  await prisma.account.update({ where: { id: mobileAdminId }, data: { staffScope: 'headquarters' } })
+  return login('13700000000')
+}
+
 async function resetMobileAdminState() {
   await prisma.account.update({
     where: { id: mobileAdminId },
     data: {
-      userType: 'mobile_admin',
-      status: 'active',
-      roles: originalMobileAdminRoles as any,
-      adminStoreId: null,
-      adminOrganizationId: null
+      ...originalMobileAdminIdentity,
+      roles: originalMobileAdminRoles as any
     }
   })
 }
@@ -142,6 +145,8 @@ beforeAll(async () => {
   }
 
   mobileAdminId = mobileAdmin.id
+  const { userType, staffScope, usesScopedRoleGrants, status, adminStoreId, adminOrganizationId } = mobileAdmin
+  originalMobileAdminIdentity = { userType, staffScope, usesScopedRoleGrants, status, adminStoreId, adminOrganizationId }
   originalMobileAdminRoles = mobileAdmin.roles
   originalStoreOperatorRolePermission = getRolePermissionFixture('store_operator')
   originalPcAdminRolePermission = getRolePermissionFixture('pc_admin')
@@ -178,9 +183,56 @@ afterAll(async () => {
 })
 
 describe('admin system rbac audit contract', () => {
+  it('按总部和具体门店保存同一员工的自定义及预置岗位，重配不合并各店权限', async () => {
+    const headers = { authorization: `Bearer ${adminToken}` }
+    const base = '/api/admin/v1/system'
+    const custom = await app.inject({ method: 'POST', url: `${base}/roles`, headers, payload: { name: '接待与总部配置', permissions: ['orders.view','system.roles.manage'], reason: '岗位验收' } })
+    expect(custom.statusCode).toBe(200)
+    const code = custom.json().data.code
+    const [{id:a}, {id:b}] = await prisma.store.findMany({select:{id:true},orderBy:{id:'asc'},take:2})
+    const phone = `19${Date.now().toString().slice(-9)}`
+    const assignments = {headquartersRoleCodes:['platform_customer_service'],stores:[{storeId:a,roleCodes:[code,'store_finance']},{storeId:b,roleCodes:['store_operator']}]}
+    try {
+      const invite = await app.inject({method:'POST', url:`${base}/account-invitations`,headers,payload:{phone,nickname:'多门店测试员工',password:'TempStaff-009!',reason:'组合权限测试',assignments}})
+      expect(invite.statusCode, invite.body).toBe(200)
+      const id = invite.json().data.account.id
+      expect(await prisma.staffStoreRoleGrant.count({where:{accountId:id,storeId:a}})).toBe(2)
+      expect(await prisma.staffStoreRoleGrant.count({where:{accountId:id,storeId:b}})).toBe(1)
+      // This fixture represents the employee's device, separate from the administrator's browser.
+      const login = await app.inject({ remoteAddress: '192.0.2.24', method: 'POST', url: '/api/v1/auth/login', payload: { phone, password: 'TempStaff-009!' } })
+      expect(login.statusCode, login.body).toBe(200)
+      const employee = { authorization: `Bearer ${login.json().data.token}` }
+      for (const [storeId, expected] of [[b, 200], [a, 403], [null, 403]] as const) {
+        const select = await app.inject({ method: 'PUT', url: '/api/v1/auth/workspace', headers: employee, payload: { storeId } })
+        expect(select.statusCode, select.body).toBe(200)
+        const profile = await app.inject({ url: '/api/v1/users/profile', headers: employee })
+        expect(profile.statusCode, profile.body).toBe(200)
+        expect(profile.json().data.permissions).not.toContain('system.roles.manage')
+        expect(profile.json().data.permissions.includes('hosting.parking.intake')).toBe(expected === 200)
+        const parking = await app.inject({ url: '/api/ops/v1/hosting/static-parking/workbench', headers: employee })
+        expect(parking.statusCode, parking.body).toBe(expected)
+      }
+      const updated = { headquartersRoleCodes:[], stores:[{storeId:b,roleCodes:[code]}] }
+      const patch = await app.inject({method:'PATCH',url:`${base}/accounts/${id}/roles`,headers,payload:{assignments:updated,reason:'移除总部及原门店授权'}})
+      expect(patch.statusCode, patch.body).toBe(200)
+      expect(patch.json().data.assignments).toEqual(updated)
+      const reselect = await app.inject({ method: 'PUT', url: '/api/v1/auth/workspace', headers: employee, payload: { storeId: b } })
+      expect(reselect.statusCode, reselect.body).toBe(200)
+      const revokedParking = await app.inject({ url: '/api/ops/v1/hosting/static-parking/workbench', headers: employee })
+      expect(revokedParking.statusCode, revokedParking.body).toBe(403)
+      expect(await prisma.staffHeadquartersRoleGrant.count({where:{accountId:id}})).toBe(0)
+      expect(await prisma.staffStoreRoleGrant.findMany({where:{accountId:id},select:{storeId:true,roleCode:true}})).toEqual([{storeId:b,roleCode:code}])
+      const legacy = await app.inject({method:'PATCH',url:`${base}/accounts/${id}/roles`,headers,payload:{staffScope:'store',storeIds:[a,b],roles:[{id:5,name:'门店运营',type:'admin',code:'store_operator'}],reason:'旧编辑器'}})
+      expect(legacy.statusCode).toBe(409)
+    } finally {
+      await prisma.account.deleteMany({where:{phone}})
+      await prisma.adminRolePermission.deleteMany({where:{roleCode:code}})
+      await prisma.customStaffRole.deleteMany({where:{code}})
+    }
+  })
   it('微信平台员工配置原值脱敏、保留密钥、合同目录读取和实时撤权', async () => {
     const role = roleDefinitions.find(item => item.code === 'pc_admin')!
-    const headers = { authorization: 'Bearer ' + app.jwt.sign({ sub: mobileAdminId, userType: 'mobile_admin', phone: '', roles: [role] }) }
+    const headers = { authorization: 'Bearer ' + await loginHeadquartersFixture() }
     await prisma.account.update({ where: { id: mobileAdminId }, data: { roles: [{ id: role.id, code: role.code, name: role.name, type: role.type }] } })
     const root = '/api/ops/v1/system', path = root + '/settings/payment'
     const prior = (await app.inject({ url: path, headers })).json().data
@@ -279,7 +331,7 @@ describe('admin system rbac audit contract', () => {
           expect.objectContaining({
             id: mobileAdminId,
             phone: '13700000000',
-            userType: 'mobile_admin',
+            userType: 'staff',
             status: 'active',
             roles: expect.any(Array),
             sessionSummary: expect.objectContaining({
@@ -344,6 +396,7 @@ describe('admin system rbac audit contract', () => {
   })
 
   it('updates account roles and records an audit log', async () => {
+    const staff = await prisma.account.findUniqueOrThrow({ where: { id: mobileAdminId }, include: { staffStores: true } })
     const rolePayload = [
       { id: 3, code: 'mobile_admin', name: '移动管理员', type: 'admin' },
       { id: 5, code: 'store_operator', name: '门店运营', type: 'admin' }
@@ -356,6 +409,8 @@ describe('admin system rbac audit contract', () => {
         authorization: `Bearer ${adminToken}`
       },
       payload: {
+        staffScope: staff.staffScope,
+        storeIds: staff.staffStores.map(binding => binding.storeId),
         roles: rolePayload,
         reason: 'contract test role binding'
       }
@@ -378,7 +433,7 @@ describe('admin system rbac audit contract', () => {
     const account = await prisma.account.findUnique({
       where: { id: mobileAdminId }
     })
-    expect(account?.roles).toEqual(rolePayload)
+    expect(account?.roles).toEqual([{ ...rolePayload[0], name: '现场员工' }, rolePayload[1]])
 
     const auditResponse = await app.inject({
       method: 'GET',
@@ -937,7 +992,7 @@ describe('admin system rbac audit contract', () => {
     const role = roleDefinitions.find(item => item.code === 'pc_admin')!
     const roles = [{ id: role.id, code: role.code, name: role.name, type: role.type }]
     await prisma.account.update({ where: { id: mobileAdminId }, data: { roles } })
-    const mobileToken = app.jwt.sign({ sub: mobileAdminId, userType: 'mobile_admin', phone: '', roles })
+    const mobileToken = await loginHeadquartersFixture()
     const mobileResponse = await app.inject({
       method: 'GET',
       url: '/api/ops/v1/system/settings/notification',
@@ -1242,7 +1297,7 @@ describe('admin system rbac audit contract', () => {
 
   it('微信须知保存后公开端可读取，撤权后旧凭证不能保存或上传', async () => {
     const role = roleDefinitions.find(item => item.code === 'pc_admin')!
-    const headers = { authorization: `Bearer ${app.jwt.sign({ sub: mobileAdminId, userType: 'mobile_admin', phone: '', roles: [role] })}` }
+    const headers = { authorization: `Bearer ${await loginHeadquartersFixture()}` }
     const url = '/api/ops/v1/rules/rental'
     const productType = 'special-offer'
     const original = await prisma.rentalRuleDocument.findUnique({ where: { productType } })
@@ -1268,7 +1323,7 @@ describe('admin system rbac audit contract', () => {
   })
   it('微信账号管理和角色权限分别授权，修改留痕且旧凭证立即失权', async () => {
     const role = roleDefinitions.find(item => item.code === 'pc_admin')!
-    const headers = { authorization: 'Bearer ' + app.jwt.sign({ sub: mobileAdminId, userType: 'mobile_admin', phone: '', roles: [role] }) }
+    const headers = { authorization: 'Bearer ' + await loginHeadquartersFixture() }
     const base = '/api/ops/v1/system/'
     await prisma.account.update({ where: { id: mobileAdminId }, data: { roles: [{ id: role.id, code: role.code, name: role.name, type: role.type }] } })
     await prisma.adminRolePermission.update({ where: { roleCode: role.code }, data: { permissions: ['system.accounts.manage'] } })
@@ -1281,8 +1336,9 @@ describe('admin system rbac audit contract', () => {
     const result = await app.inject({ method: 'PATCH', url, headers, payload: { status: 'disabled', reason: '微信停用专项' } })
     expect(result.statusCode).toBe(200)
     expect(await prisma.adminAuditLog.count({ where: { actorId: mobileAdminId, targetId: mobileAdminId, action: 'system.account.status.update', reason: '微信停用专项' } })).toBeGreaterThan(0)
-    expect((await app.inject({ url: base + 'accounts', headers })).statusCode).toBe(403)
+    expect((await app.inject({ url: base + 'accounts', headers })).statusCode).toBe(401)
     await prisma.account.update({ where: { id: mobileAdminId }, data: { status: 'active' } })
+    headers.authorization = 'Bearer ' + await loginHeadquartersFixture()
     await prisma.adminRolePermission.update({ where: { roleCode: role.code }, data: { permissions: ['system.roles.manage'] } })
     expect((await app.inject({ url: base + 'accounts', headers })).statusCode).toBe(403)
     const changed = await app.inject({ method: 'PATCH', url: base + 'roles/pc_admin/permissions', headers, payload: { permissions: ['dashboard.view'], reason: '微信撤回角色配置权限' } })
@@ -1292,7 +1348,7 @@ describe('admin system rbac audit contract', () => {
 
   it('微信平台审计按实时角色授权，列表与导出使用相同的脱敏规则', async () => {
     const role = roleDefinitions.find(item => item.code === 'pc_admin')!
-    const token = app.jwt.sign({ sub: mobileAdminId, userType: 'mobile_admin', phone: '', roles: [role] })
+    const token = await loginHeadquartersFixture()
     const headers = { authorization: `Bearer ${token}` }
     const url = '/api/ops/v1/system/audit-logs'
     const action = 'system.mobile.audit.fixture'

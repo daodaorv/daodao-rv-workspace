@@ -51,7 +51,7 @@ describe('车辆唯一来源表单（真实Vue）', () => {
     const choices = await options('vehicle-source-type')
     choices.find(node => node.textContent?.trim() === '自有车辆')!.click(); await flush()
     expect(form).toEqual({
-      sourceType: 'self_operated', sourceOwnerId: '', cooperationTerms: null, termsValid: true,
+      sourceType: 'self_operated', sourceOwnerId: '',
     })
     expect(host.querySelector('[data-testid="vehicle-source-owner"]')).toBeNull()
   })

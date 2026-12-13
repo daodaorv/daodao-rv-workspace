@@ -470,7 +470,7 @@ export async function registerVehicleRoutes(app: FastifyInstance) {
         vehicleId: body.vehicleId, accountId: request.user.sub, orderNo: body.orderNo,
         startDate, endDate, expiresAt: new Date(Date.now() + 15 * 60 * 1000), lockType: 'customer_temporary'
       } })
-    })
+    }, { isolationLevel: 'ReadCommitted' })
 
     return success(
       {

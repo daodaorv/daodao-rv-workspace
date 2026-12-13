@@ -6,7 +6,6 @@ export type VehicleCooperationTerms = { startsAt: string; endsAt: string } & (
 
 export interface AdminVehicleRecord {
   brandModelProfileId?: string | null
-  cooperationTerms?: VehicleCooperationTerms | null
   businessForms?: string[]
   id: string
   storeId: string
@@ -129,7 +128,6 @@ export interface AdminVehicleOperationRecord {
 export interface AdminVehicleListQuery {
   sourceType?: string
   sourceOwnerId?: string
-  cooperationMode?: VehicleCooperationTerms['mode']
   businessForm?: string
   keyword?: string
   cityId?: string
@@ -357,7 +355,6 @@ export interface UpdateAdminVehicleStatusResult {
 }
 
 export interface UpdateAdminVehicleProfileParams {
-  cooperationTerms?: VehicleCooperationTerms | null
   businessForms?: string[]
   mileage?: number
   vehicleId: string

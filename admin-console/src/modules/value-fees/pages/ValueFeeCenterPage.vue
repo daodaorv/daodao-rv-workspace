@@ -7,6 +7,7 @@
         <p class="muted">维护保障、增值及其他服务费用。门店服务费在门店管理配置，异地还车费在系统配置维护。</p>
       </div>
       <div class="toolbar__actions">
+        <router-link v-if="handoffServicesEnabled ? (auth.hasPermission('handoff.catalog.manage') || (auth.hasPermission('handoff.orders.view') || auth.hasPermission('handoff.finance.view')) || auth.hasPermission('handoff.orders.create') || auth.hasPermission('handoff.discounts.manage')) : (cooperationManagementEnabled && auth.hasPermission('cooperation.partners.manage'))" to="/value-fees/handoff-services">取还车服务</router-link>
         <el-input v-model="filters.keyword" clearable placeholder="费用名称 / 编码" @keyup.enter="load" />
         <el-select v-model="filters.businessLine" placeholder="业务线" @change="load">
           <el-option label="全部业务线" value="all" />
@@ -67,6 +68,9 @@
 </template>
 
 <script setup lang="ts">
+import { handoffServicesEnabled, cooperationManagementEnabled } from '@/config/business-features'
+import { useAuthStore } from '@/stores/auth'
+const auth = useAuthStore()
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { createValueFee, deleteValueFee, disableValueFee, enableValueFee, fetchValueFees, updateValueFee, type ValueFeeListItem } from '@/api/value-fees'

@@ -10,7 +10,7 @@
 
     <section class="panel">
       <h2>登录管理端</h2>
-      <router-link v-if="cooperationServiceEnabled" :to="{ name: 'partner-service-applications' }">合作商服务申请</router-link>
+      <router-link v-if="cooperationServiceEnabled || handoffServicesEnabled" :to="{ name: 'partner-service-applications' }">合作商服务申请</router-link>
       <el-alert v-if="errorMessage" type="error" :closable="false" :title="errorMessage" />
       <el-alert v-if="successMessage" type="success" :closable="false" :title="successMessage" />
       <el-form @submit.prevent="handleSubmit">
@@ -33,7 +33,7 @@ import { reactive, ref } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { ElAlert, ElButton, ElForm, ElFormItem, ElInput } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
-import { cooperationServiceEnabled } from '@/config/business-features'
+import { cooperationServiceEnabled, handoffServicesEnabled } from '@/config/business-features'
 
 const router = useRouter()
 const route = useRoute()

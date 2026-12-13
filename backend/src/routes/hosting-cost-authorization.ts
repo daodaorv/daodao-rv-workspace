@@ -4,10 +4,10 @@ import { z } from 'zod'
 import { createBusinessHttpError as fail } from '../lib/http-error.js'
 import { success } from '../lib/response.js'
 import { verifyPaymentPassword } from '../services/payment-password-service.js'
-import { resolveRolePermissions, normalizeRoleValues } from '../services/system-role-service.js'
+import { resolveRolePermissions } from '../services/system-role-service.js'
+import { scopedSessionStore, staffScopeRoles } from '../services/staff-scope-roles.js'
 import { createWalletTransaction, getWalletAvailability } from '../services/wallet-service.js'
 import { consumeWalletFunds } from '../services/wallet-funding-service.js'
-import { resolveDataScope } from './admin-helpers.js'
 import { hostingCostDetails, hostingCostPaymentType, lockHostingCost, presentHostingCost, readPayableHostingCost, recordHostingCostPayment } from '../services/hosting-cost-payment.js'
 import { createUnifiedBusinessPayment } from '../services/unified-business-payment-service.js'
 
@@ -79,21 +79,17 @@ async function lockCharge(tx: Prisma.TransactionClient, id: string) {
 }
 async function requireFinance(
   tx: Prisma.TransactionClient,
-  request: FastifyRequest,
-  client: 'pc_admin' | 'mobile_admin'
+  request: FastifyRequest
 ) {
-  if (request.user.userType !== client) throw fail(403, '请使用平台财务账号')
+  if (request.user.userType !== 'staff') throw fail(403, '请使用平台财务账号')
   const account = await tx.account.findFirst({
-    where: { id: request.user.sub, userType: client, status: 'active' },
-    select: { roles: true, adminStoreId: true }
+    where: { id: request.user.sub, userType: 'staff', staffScope: 'headquarters', status: 'active' },
+    select: { roles: true, usesScopedRoleGrants: true }
   })
-  const roles = normalizeRoleValues(account?.roles)
-  if (
-    !account ||
-    resolveDataScope({ roles, adminStoreId: account.adminStoreId }).type !== 'platform' ||
-    !roles.some((r) => ['pc_admin', 'finance_admin'].includes(r.code)) ||
-    !(await resolveRolePermissions(tx, roles)).includes(permission)
-  )
+  if (!account || (account.usesScopedRoleGrants && await scopedSessionStore(tx, request.user.sub, request.user.sessionId)))
+    throw fail(403, '请在总部工作范围办理收款')
+  const roles = await staffScopeRoles(tx, request.user.sub, account, 'headquarters', null)
+  if (!(await resolveRolePermissions(tx, roles)).includes(permission))
     throw fail(403, '需要平台财务收款权限')
 }
 function audit(
@@ -299,9 +295,9 @@ export function registerOwnerHostingCosts(app: FastifyInstance) {
     })
   )
 }
-export function registerFinanceHostingCosts(app: FastifyInstance, client: 'pc_admin' | 'mobile_admin') {
+export function registerFinanceHostingCosts(app: FastifyInstance) {
   app.get(path, { preHandler: [app.authenticate] }, async (request) => {
-    await requireFinance(app.prisma, request, client)
+    await requireFinance(app.prisma, request)
     const query = z
       .object({ ownerId: z.string().optional(), status: z.enum(['pending', 'paid']).optional() })
       .parse(request.query)
@@ -318,7 +314,7 @@ export function registerFinanceHostingCosts(app: FastifyInstance, client: 'pc_ad
       .parse(request.body ?? {})
     return app.prisma.$transaction(
       async (tx) => {
-        await requireFinance(tx, request, client)
+        await requireFinance(tx, request)
         const c = await lockCharge(tx, params.parse(request.params).id)
         if (c.ownerConfirmationRequired) throw fail(409, '成本单须由车主确认并支付')
         if (c.status === 'paid') return success(present(c))

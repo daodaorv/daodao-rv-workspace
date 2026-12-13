@@ -1,0 +1,1 @@
+Backend role_configuration: own admin staff invite/update routes, persistence, custom role APIs and backend route tests. Inspect existing scoped grants implementation first. Document actual request contract here for frontend. scoped_grants: own audit and fixes in session/scope resolution and business authorization only, with tests. Preserve concurrent edits.

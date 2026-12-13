@@ -1,6 +1,7 @@
 import type { Prisma } from '@prisma/client'
 import { createBusinessHttpError } from '../lib/http-error.js'
 import { createOrReusePickupTaskForOrder } from './order-fulfillment-service.js'
+import { createPlatformHandoffPlan } from './handoff-platform-plan.js'
 
 export function rentalPaymentProgressionDecision(input: {
   status: string; inventoryDecisionStatus: string; actualAmount: number;
@@ -90,6 +91,7 @@ export async function progressRentalPayment(tx: Prisma.TransactionClient, orderI
     const task = await createOrReusePickupTaskForOrder(tx, { orderId, pickupTime: order.pickupTime, operatorId: operatorId ?? order.accountId, note: '付款与库存确认完成，生成取车交付记录' })
     pickupTask = { id: task.task.id, taskNo: task.task.taskNo }
     pickupTaskCreated = task.created
+    if (order.status !== 'ready') await createPlatformHandoffPlan(tx, saved)
   }
   if (order.status !== saved.status) await tx.orderStatusLog.create({ data: { orderId, status: saved.status, message: saved.status === 'ready' ? '付款与库存确认完成，已锁定车辆并生成取车交付记录' : '付款已到账，待平台确认库存' } })
   await settleFirstOrderInviteReward(tx, { invitedAccountId: order.accountId, orderId, orderNo: order.orderNo, orderAmountCents: order.actualAmount, settledAt: payments.find(payment => payment.paidAt)?.paidAt ?? new Date() })

@@ -1,14 +1,17 @@
+import { guardParkingEntry } from '../services/handoff-parking-guard.js'
 import { parkingDeliverySchema, updateParkingDelivery } from '../services/static-parking-lifecycle.js'
 import type { FastifyError, FastifyInstance, FastifyRequest } from 'fastify'
 import type { Prisma } from '@prisma/client'
 import { z } from 'zod'
 import { success } from '../lib/response.js'
 import { persistMultipartUpload } from '../lib/upload-asset.js'
-import { createHttpError, getAdminDataScope, ensureAdminActionPermission, ensurePlatformStaffPermission } from './admin-helpers.js'
+import { createHttpError, getAdminAuthorizationContext, getAdminDataScope, ensureAdminActionPermission, ensurePlatformStaffPermission } from './admin-helpers.js'
 import { createOssClient, isOssConfigUsable, resolveOssConfig } from '../services/oss-config-service.js'
 import { readOssAssetContent } from '../services/media-asset-service.js'
 import { matchesMediaObjectKey } from '../lib/media-key.js'
-import { canHandleParkingCustody } from '../services/static-parking-access.js'
+import { parkingCustodyPermission } from '../services/static-parking-access.js'
+import { resolveRolePermissions } from '../services/system-role-service.js'
+import { staffScopeRoles } from '../services/staff-scope-roles.js'
 import { addStaticParkingPeriods } from '../lib/static-parking-months.js'
 
 const base = '/v1/hosting/static-parking'
@@ -23,15 +26,10 @@ export function matchesStaticParkingMediaKey(objectKey: string | null | undefine
 }
 
 export async function parkingStaffScope(app: FastifyInstance, request: FastifyRequest): Promise<Prisma.StaticParkingApplicationWhereInput> {
-  const account = await app.prisma.account.findUnique({ where: { id: request.user.sub } })
-  if (!account || !canHandleParkingCustody(account)) throw createHttpError(403, '账号不可用或没有托管现场权限')
-  if (request.user.userType === 'pc_admin' && account.userType === 'pc_admin') {
-    const scope = await getAdminDataScope(app, request)
-    if (account.adminStoreId) return { storeId: account.adminStoreId }
-    return scope.type === 'store' ? { storeId: scope.storeId || '__none__' } : {}
-  }
-  if (request.user.userType !== 'mobile_admin' || account.userType !== 'mobile_admin') throw createHttpError(403, '需要现场人员权限')
-  return account.adminStoreId ? { storeId: account.adminStoreId } : {}
+  const { dataScope } = await getAdminAuthorizationContext(app, request, parkingCustodyPermission)
+  if (dataScope.type === 'platform') return {}
+  if (!dataScope.storeId) throw createHttpError(403, '请选择已授权的门店')
+  return { storeId: dataScope.storeId }
 }
 
 async function staffApplication(app: FastifyInstance, request: FastifyRequest, id: string) {
@@ -187,8 +185,15 @@ async function defineStaffStaticParkingCustody(app: FastifyInstance) {
       const parkingType = a.parkingType || a.plan.parkingType
       const [store] = await tx.$queryRaw<Array<{ id: string }>>`SELECT id FROM Store WHERE id = ${a.storeId} AND status = 'active' AND IF(${parkingType} = 'indoor', staticParkingIndoor, staticParkingOutdoor) FOR UPDATE`
       if (!store) throw createHttpError(409, '交付门店当前不能提供该场地服务，请联系管理人员')
-      const [worker] = await tx.$queryRaw<Array<{ userType: string; status: string; adminStoreId: string | null; roles: Prisma.JsonValue }>>`SELECT userType, status, adminStoreId, roles FROM Account WHERE id = ${request.user.sub} AND status = 'active' AND userType = ${request.user.userType} AND (adminStoreId = ${a.storeId} OR adminStoreId IS NULL) FOR UPDATE`
-      if (!worker || !canHandleParkingCustody(worker)) throw createHttpError(403, '仅交付门店在职员工或无所属门店的平台员工可验车入场')
+      const [worker] = await tx.$queryRaw<Array<{ roles: Prisma.JsonValue; usesScopedRoleGrants: boolean }>>`
+        SELECT a.roles, a.usesScopedRoleGrants FROM Account a
+        JOIN Session s ON s.accountId = a.id
+        JOIN StaffStoreBinding b ON b.accountId = a.id AND b.storeId = s.currentStoreId
+        WHERE a.id = ${request.user.sub} AND a.status = 'active' AND a.userType = 'staff' AND (a.staffScope = 'store' OR a.usesScopedRoleGrants = TRUE)
+        AND s.id = ${request.user.sessionId ?? ''} AND s.revokedAt IS NULL AND s.expiresAt > ${new Date()}
+        AND b.storeId = ${a.storeId} FOR UPDATE`
+      const roles = worker ? await staffScopeRoles(tx, request.user.sub, worker, 'store', a.storeId) : []
+      if (!(await resolveRolePermissions(tx, roles)).includes(parkingCustodyPermission)) throw createHttpError(403, '仅已获入场权限的交付门店员工可验车入场')
       const startAt = new Date()
       const prepaidRenewals = await tx.staticParkingRenewal.findMany({ where: { applicationId: id, status: 'PAID' }, select: { months: true }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] })
       const endAt = addStaticParkingPeriods(startAt, [a.months, ...prepaidRenewals.map(renewal => renewal.months)])
@@ -201,6 +206,7 @@ async function defineStaffStaticParkingCustody(app: FastifyInstance) {
       if (libraryVehicle.storeId !== a.storeId || libraryVehicle.licensePlate !== body.licensePlate) throw createHttpError(409, '车辆库中的门店或车牌与交付资料不一致')
       const uses = Array.isArray(libraryVehicle.businessForms) ? libraryVehicle.businessForms.filter((v): v is string => typeof v === 'string') : []
       if (uses.includes('rental')) throw createHttpError(409, '已开放租赁运营的车辆不能验收入场')
+      if (process.env.HANDOFF_SERVICES_ENABLED === 'true') await guardParkingEntry(tx, body.licensePlate, 'static')
       const [occupied] = await tx.$queryRaw<Array<{ id: string }>>`
         SELECT id FROM StaticParkingVehicle WHERE libraryVehicleId = ${libraryVehicle.id} AND status = 'parked' FOR UPDATE
       `

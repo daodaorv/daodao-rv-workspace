@@ -15,23 +15,28 @@ import { settleUnifiedBusinessPayment, settleUnifiedBusinessRefund } from '../sr
 
 let app: Awaited<ReturnType<typeof createApp>>
 const key = randomUUID(), fundsOwnerId = `funds-owner-${key}`, pcWorkerId = `pc-worker-${key}`, ownerId = `owner-${key}`, workerId = `worker-${key}`, nearId = `near-${key}`, farId = `far-${key}`, offId = `off-${key}`, planId = `plan-${key}`
+const custodyPlate = '测C' + key.slice(0, 5).toUpperCase()
 let owner = '', worker = '', pcWorker = '', admin = '', applicationId = '', vehicleId = '', libraryVehicleId = ''
 const api = '/api/v1/hosting/static-parking', pc = '/api/admin/v1/hosting/static-parking', ops = '/api/ops/v1/hosting/static-parking'
 const headers = (token: string) => ({ authorization: `Bearer ${token}` })
+async function staffToken(id: string, phone: string, currentStoreId: string | null) {
+  const session = await prisma.session.create({ data: { accountId: id, currentStoreId, refreshTokenHash: randomUUID(), expiresAt: new Date(Date.now() + 600000) } })
+  return app.jwt.sign({ sub: id, phone, sessionId: session.id, userType: 'staff', roles: [] })
+}
 beforeAll(async () => {
   app = await createApp()
-  const manager = await prisma.account.findFirstOrThrow({ where: { phone: '13900000000', userType: 'pc_admin' } })
-  admin = app.jwt.sign({ sub: manager.id, phone: manager.phone, userType: 'pc_admin', roles: [] })
+  const manager = await prisma.account.findFirstOrThrow({ where: { phone: '13900000000', userType: 'staff', staffScope: 'headquarters' } })
+  admin = await staffToken(manager.id, manager.phone, null)
   const template = await prisma.store.findFirstOrThrow()
   for (const [id, latitude, outdoor] of [[nearId, 31, true], [farId, 32, true], [offId, 30, false]] as const) {
     await prisma.store.create({ data: { id, cityId: template.cityId, name: id, address: '测试地址', phone: '13800000000', businessHours: '全天', images: [], facilities: [], services: [], status: 'active', latitude, longitude: 121, staticParkingOutdoor: outdoor, staticParkingIndoor: false } })
   }
-  for (const [id, userType] of [[ownerId, 'customer'], [workerId, 'mobile_admin']]) await prisma.account.create({ data: { id, phone: id, passwordHash: 'unused', nickname: id, roles: [], userType, balance: 1000000, ...(id === workerId ? { adminStoreId: nearId } : {}) } })
+  for (const [id, userType] of [[ownerId, 'customer'], [workerId, 'staff']]) await prisma.account.create({ data: { id, phone: id, passwordHash: 'unused', nickname: id, roles: [], userType, balance: 1000000, ...(id === workerId ? { roles: [{ id: 5, code: 'store_operator', name: '门店运营', type: 'admin' }], staffScope: 'store', staffStores: { create: [{ storeId: nearId }, { storeId: farId }] } } : {}) } })
   owner = app.jwt.sign({ sub: ownerId, phone: ownerId, userType: 'customer', roles: [] })
   await prisma.account.update({ where: { id: ownerId }, data: { paymentPasswordHash: await hashPassword('123456') } })
-  worker = app.jwt.sign({ sub: workerId, phone: workerId, userType: 'mobile_admin', roles: [] })
-  await prisma.account.create({ data: { id: pcWorkerId, phone: pcWorkerId, passwordHash: 'unused', nickname: '门店验车员工', roles: ['store_operator'], userType: 'pc_admin', adminStoreId: nearId } })
-  pcWorker = app.jwt.sign({ sub: pcWorkerId, phone: pcWorkerId, userType: 'pc_admin', roles: [] })
+  worker = await staffToken(workerId, workerId, nearId)
+  await prisma.account.create({ data: { id: pcWorkerId, phone: pcWorkerId, passwordHash: 'unused', nickname: '门店验车员工', roles: [{ id: 5, code: 'store_operator', name: '门店运营', type: 'admin' }], userType: 'staff', staffScope: 'store', staffStores: { create: [{ storeId: nearId }, { storeId: farId }] } } })
+  pcWorker = await staffToken(pcWorkerId, pcWorkerId, nearId)
   libraryVehicleId = `static-library-${key}`
   await prisma.vehicle.create({ data: {
     id: libraryVehicleId,
@@ -51,7 +56,7 @@ beforeAll(async () => {
     parameters: {},
     dimensions: {},
     tags: [],
-    licensePlate: '测B12345',
+    licensePlate: custodyPlate,
     businessForms: []
   } })
   await prisma.staticParkingPlan.create({ data: { id: planId, code: planId, name: '现场测试季套餐', packageFee: 179400, months: 3, vehicleType: '测试车型', parkingType: 'outdoor', benefits: ['月度清洁'] } })
@@ -97,7 +102,7 @@ it('recommends only capable active stores and rejects incomplete location or uns
   expect(await indoorStores()).toContainEqual(expect.objectContaining({ id: nearId }))
   expect((await configure(admin, false)).statusCode).toBe(200)
   expect((await app.inject({ url: `${api}/stores?parkingType=outdoor&latitude=31` })).statusCode).toBe(400)
-  const delivery = { planId, storeId: offId, ownerName: '车主', contactPhone: '13800000000', licensePlate: '测B12345', vehicleName: '测试房车' }
+  const delivery = { planId, storeId: offId, ownerName: '车主', contactPhone: '13800000000', licensePlate: custodyPlate, vehicleName: '测试房车' }
   expect((await app.inject({ method: 'POST', url: `${api}/apply`, headers: headers(owner), payload: delivery })).statusCode).toBe(400)
   const applied = await app.inject({ method: 'POST', url: `${api}/apply`, headers: headers(owner), payload: { ...delivery, storeId: nearId } })
   expect(applied.statusCode).toBe(200)
@@ -116,7 +121,7 @@ it('allows actual in-scope operators without assignment and enforces paid status
   expect((await app.inject({ url: `${ops}/workbench`, headers: headers(worker) })).json().data).not.toContainEqual(expect.objectContaining({ id: applicationId }))
   const list = () => app.inject({ url: `${ops}/applications`, headers: headers(worker) })
   expect((await list()).statusCode).toBe(403)
-  await prisma.account.update({ where: { id: workerId }, data: { roles: [{ id: 2, code: 'pc_admin', name: '平台管理员', type: 'admin' }] } })
+  await prisma.account.update({ where: { id: workerId }, data: { staffScope: 'headquarters', roles: [{ id: 2, code: 'pc_admin', name: '平台管理员', type: 'admin' }] } })
   try {
     const response = await list()
     expect(response.statusCode, response.body).toBe(200)
@@ -130,10 +135,10 @@ it('allows actual in-scope operators without assignment and enforces paid status
     const retiredAssignment = await app.inject({ method: 'POST', url: `${ops}/${applicationId}/assign`, headers: headers(worker), payload: { assigneeId: workerId } })
     expect(retiredAssignment.statusCode).toBe(404)
   } finally {
-    await prisma.account.update({ where: { id: workerId }, data: { roles: [] } })
+    await prisma.account.update({ where: { id: workerId }, data: { staffScope: 'store', roles: [{ id: 5, code: 'store_operator', name: '门店运营', type: 'admin' }] } })
   }
   expect((await list()).statusCode).toBe(403)
-  const intake = { vehicleId: libraryVehicleId, licensePlate: '测B12345', vehicleName: '测试房车', mileage: 123, signerName: '车主', description: '车身无新增损伤，水电及设备正常', mediaIds: ['unknown'] }
+  const intake = { vehicleId: libraryVehicleId, licensePlate: custodyPlate, vehicleName: '测试房车', mileage: 123, signerName: '车主', description: '车身无新增损伤，水电及设备正常', mediaIds: ['unknown'] }
   expect((await app.inject({ method: 'POST', url: `${ops}/${applicationId}/intake`, headers: headers(worker), payload: intake })).statusCode).toBe(409)
   await prisma.staticParkingApplication.update({ where: { id: applicationId }, data: { assigneeId: null } })
   const payment = await app.inject({ method: 'POST', url: `${api}/${applicationId}/pay`, headers: headers(owner), payload: { method: 'balance', paymentPassword: '123456' } })
@@ -154,12 +159,13 @@ it('allows actual in-scope operators without assignment and enforces paid status
   expect(pcCandidates.json().data).toContainEqual(expect.objectContaining({ id: libraryVehicleId }))
   const invalidMedia = await app.inject({ method: 'POST', url: `${pc}/${applicationId}/intake`, headers: headers(pcWorker), payload: intake })
   expect(invalidMedia.statusCode).toBe(400)
-  await prisma.account.update({ where: { id: pcWorkerId }, data: { adminStoreId: farId } })
+  await prisma.session.updateMany({ where: { accountId: pcWorkerId }, data: { currentStoreId: farId } })
   expect((await app.inject({ method: 'POST', url: `${pc}/${applicationId}/intake`, headers: headers(pcWorker), payload: intake })).statusCode).toBe(404)
-  await prisma.account.update({ where: { id: workerId }, data: { adminStoreId: farId } })
+  await prisma.session.updateMany({ where: { accountId: workerId }, data: { currentStoreId: farId } })
   expect((await app.inject({ method: 'POST', url: `${ops}/${applicationId}/intake`, headers: headers(worker), payload: intake })).statusCode).toBe(404)
-  await prisma.account.update({ where: { id: workerId }, data: { status: 'disabled', adminStoreId: nearId } })
-  expect((await app.inject({ method: 'POST', url: `${ops}/${applicationId}/intake`, headers: headers(worker), payload: intake })).statusCode).toBe(403)
+  await prisma.session.updateMany({ where: { accountId: workerId }, data: { currentStoreId: nearId } })
+  await prisma.account.update({ where: { id: workerId }, data: { status: 'disabled' } })
+  expect((await app.inject({ method: 'POST', url: `${ops}/${applicationId}/intake`, headers: headers(worker), payload: intake })).statusCode).toBe(401)
   await prisma.account.update({ where: { id: workerId }, data: { status: 'active' } })
   expect((await app.inject({ method: 'POST', url: `${ops}/${applicationId}/intake`, headers: headers(worker), payload: intake })).statusCode).toBe(400)
   expect((await prisma.staticParkingApplication.findUniqueOrThrow({ where: { id: applicationId } })).status).toBe('APPROVED')
@@ -176,12 +182,14 @@ it('allows actual in-scope operators without assignment and enforces paid status
   expect((await submitIntake()).statusCode).toBe(409)
   expect(await prisma.staticParkingVehicle.count({ where: { applicationId } })).toBe(0)
   await prisma.vehicle.update({ where: { id: libraryVehicleId }, data: { businessForms: [] } })
-  await prisma.account.update({ where: { id: workerId }, data: { adminStoreId: null } })
+  await prisma.account.update({ where: { id: workerId }, data: { staffScope: 'headquarters' } })
   const vehicles = await app.inject({ url: `${ops}/workbench/vehicles?applicationId=${applicationId}`, headers: headers(worker) })
   expect(vehicles.statusCode, vehicles.body).toBe(200)
   expect(vehicles.json().data).toContainEqual(expect.objectContaining({ id: libraryVehicleId }))
+  const officeIntake = await submitIntake()
+  expect(officeIntake.statusCode, officeIntake.body).toBe(403)
+  await prisma.account.update({ where: { id: workerId }, data: { staffScope: 'store' } })
   const result = await submitIntake()
-  await prisma.account.update({ where: { id: workerId }, data: { adminStoreId: nearId } })
   expect(result.statusCode, result.body).toBe(200)
   expect(result.json().data.inspectorId).toBe(workerId)
   expect((await app.inject({ method: 'POST', url: `${api}/${applicationId}/cancel`, headers: headers(owner) })).statusCode).toBe(409)
@@ -211,7 +219,7 @@ it('rejects another business refund at both parking review entries and allows a 
   try {
     const wrong = await prisma.businessOnlineRefund.create({ data: { ...fixture, refundNo: randomUUID(), idempotencyKey: randomUUID(), businessType: 'wallet' } })
     const parking = await prisma.businessOnlineRefund.create({ data: { ...fixture, refundNo: randomUUID(), idempotencyKey: randomUUID(), businessType: 'static_parking_renewal' } })
-    await prisma.account.update({ where: { id: workerId }, data: { roles: [{ id: 2, code: 'pc_admin', name: '平台管理员', type: 'admin' }] } })
+    await prisma.account.update({ where: { id: workerId }, data: { staffScope: 'headquarters', roles: [{ id: 2, code: 'pc_admin', name: '平台管理员', type: 'admin' }] } })
     const review = (base: string, token: string, refundNo: string, secondConfirmText = '确认驳回退款审核') => app.inject({ method: 'PATCH', url: `${base}/refunds/${refundNo}/review`, headers: headers(token), payload: { decision: 'REJECTED', secondConfirmText } })
     expect((await review(pc, admin, wrong.refundNo)).statusCode).toBe(409)
     expect((await review(ops, worker, wrong.refundNo)).statusCode).toBe(409)
@@ -221,7 +229,7 @@ it('rejects another business refund at both parking review entries and allows a 
     expect(reviewed.statusCode, reviewed.body).toBe(200)
     expect(reviewed.json().data.status).toBe('REJECTED')
   } finally {
-    await prisma.account.update({ where: { id: workerId }, data: { roles: [] } })
+    await prisma.account.update({ where: { id: workerId }, data: { staffScope: 'store', roles: [{ id: 5, code: 'store_operator', name: '门店运营', type: 'admin' }] } })
     await prisma.businessOnlineRefund.deleteMany({ where: { paymentId: payment.id } })
     await prisma.businessOnlinePayment.delete({ where: { id: payment.id } })
   }
@@ -266,7 +274,7 @@ async function parkingApplication(status = 'PENDING_REVIEW', accountId = ownerId
   return prisma.staticParkingApplication.create({
     data: {
       id: randomUUID(), applicationNo: randomUUID(), accountId, planId, months: 3, totalFee: 179400, status,
-      storeId: nearId, ownerName: '测试车主', contactPhone: '13800000000', licensePlate: '测B12345', vehicleName: '测试房车'
+      storeId: nearId, ownerName: '测试车主', contactPhone: '13800000000', licensePlate: custodyPlate, vehicleName: '测试房车'
     }
   })
 }

@@ -1,7 +1,8 @@
 <template>
   <section class="rules-page">
     <RentalSettlementNotice />
-    <h1>取还与停车规则</h1>
+    <h1>取还车服务</h1>
+    <h2>取还与停车规则</h2>
     <p>规则批准后冻结，服务单按开单时保存的金额计费。两项费用均不进租金分润池。</p>
     <el-alert v-if="error" :title="error" type="error" :closable="false" />
     <el-button type="primary" @click="open">新建规则</el-button>

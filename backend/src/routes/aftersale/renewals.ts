@@ -3,7 +3,7 @@ import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { loadVehicleRentalQuote } from '../../services/vehicle-rental-pricing-service.js'
 import { isSpecialOfferOrder } from '../../services/special-offer-settlement.js'
-import { resolveRolePermissions } from '../../services/system-role-service.js'
+import { requireAftersaleStore } from './mobile-scope.js'
 import { success } from "../../lib/response.js";
 import { buildPagination, centsToYuan, createHttpError, ensurePcAdminUser, getAdminDataScope } from '../admin-helpers.js'
 import { createAdminAuditLog } from ".././admin-system.js";
@@ -106,14 +106,7 @@ export function registerAftersalePostV1OrdersRenewalsByIdReviewRoute(app: Fastif
   app.post('/v1/orders/renewals/:id/review', { preHandler: [app.authenticate] }, async (request) => {
     let pickupStoreId: string | undefined
     if (mobile) {
-      const actor = await app.prisma.account.findFirst({
-        where: { id: request.user.sub, userType: 'mobile_admin', status: 'active' },
-        select: { adminStoreId: true, roles: true }
-      })
-      if (!actor?.adminStoreId || !(await resolveRolePermissions(app.prisma, actor.roles)).includes('orders.aftersale.renewals.review')) {
-        throw createHttpError(403, '当前账号没有续租审核权限')
-      }
-      pickupStoreId = actor.adminStoreId
+      pickupStoreId = await requireAftersaleStore(app, request, 'orders.aftersale.renewals.review')
     } else {
       ensurePcAdminUser(request)
       const scope = await getAdminDataScope(app, request)

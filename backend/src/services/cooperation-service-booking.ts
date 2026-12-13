@@ -5,6 +5,7 @@ import { z } from 'zod'
 import { acquireTransactionLock } from '../lib/transaction-lock.js'
 import { createHttpError } from '../routes/admin-helpers.js'
 import { requireActiveServiceCatalogItem } from './service-catalog.js'
+import { requireLegacyHandoffCreation } from './handoff-cutover.js'
 
 export const cooperationBookingSchema = z.object({
   requestId: z.string().uuid(),
@@ -71,6 +72,7 @@ export async function createCooperationBooking(
     if (!same) throw createHttpError(409, '该提交编号已用于其他资料，请刷新核对')
     return existing
   }
+  requireLegacyHandoffCreation({storeId, payerPartnerId: partnerId})
   const vehicle = body.vehicleId ? await tx.vehicle.findFirst({ where: { id: body.vehicleId, ...bookingVehicleWhere(storeId) } }) : null
   if (body.vehicleId && !vehicle) throw createHttpError(400, '请选择执行门店车辆库中已登记车牌的车辆')
   if (body.licensePlate && await tx.vehicle.findUnique({ where: { licensePlate: body.licensePlate }, select: { id: true } })) {

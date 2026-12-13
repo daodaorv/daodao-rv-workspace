@@ -1,9 +1,10 @@
-import { expect, test } from '@playwright/test'
+import { expect } from '@playwright/test'
+import { test } from './admin-session'
 import { withIsolatedDatabase } from './rental-fixture'
 
-const api = process.env.ADMIN_CONSOLE_E2E_API_BASE_URL
 
-test('托管收益台账按完成时合同向原车主入账并展示流水', async ({ page, request }) => {
+
+test('托管收益台账按交车时合同向原车主入账并展示流水', async ({ page, adminSession: session }) => {
   const fixture = await withIsolatedDatabase(async tx => {
     const owner = await tx.account.findUniqueOrThrow({ where: { phone: '13800000000' } })
     const admin = await tx.account.findUniqueOrThrow({ where: { phone: '13900000000' } })
@@ -19,17 +20,13 @@ test('托管收益台账按完成时合同向原车主入账并展示流水', as
       totalAmount: 80000, actualAmount: 80000, insuranceType: 'basic', contactName: '测试租车人', contactPhone: owner.phone
     } })
     await tx.hostingOrderCompletionSnapshot.create({ data: {
-      orderId: order.id, capturedAt: order.returnTime, vehicleId: vehicle.id, bindingId: binding.id,
+      orderId: order.id, capturedAt: order.pickupTime, vehicleId: vehicle.id, bindingId: binding.id,
       ownerAccountId: owner.id, revenueSharePercent: 70, contractNo: '托管测试合同', status: 'eligible'
     } })
+    await tx.order.update({ where: { id: order.id }, data: { attributionSnapshot: { hostingPickup: { vehicleId: vehicle.id, capturedAt: order.pickupTime.toISOString() } } } })
     return { order, ownerId: owner.id, ownerBalance: owner.balance, adminId: admin.id, adminBalance: admin.balance }
   })
 
-  const login = await request.post(`${api}/v1/auth/login`, {
-    data: { phone: '13900000000', password: 'Passw0rd!' }
-  })
-  expect(login.ok()).toBe(true)
-  const session = (await login.json()).data
   await page.addInitScript(auth => localStorage.setItem('daodao-admin-auth', JSON.stringify(auth)), {
     token: session.token, refreshToken: session.refreshToken, profile: session.user
   })

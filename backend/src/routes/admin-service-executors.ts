@@ -10,7 +10,7 @@ const types = z
 const input = z
   .object({
     name: z.string().trim().min(2).max(120),
-    subjectType: z.enum(["account", "partner"]),
+    subjectType: z.enum(["account", "partner", "technician"]),
     accountId: z.string().trim().nullable().optional(),
     partnerId: z.string().trim().nullable().optional(),
     status: z.enum(["active", "inactive"]).default("active"),
@@ -42,6 +42,9 @@ async function validateSubject(
       throw createHttpError(400, "只能绑定有效账号");
     if (data.partnerId)
       throw createHttpError(400, "账号主体不能同时绑定合作方");
+  } else if (data.subjectType === "technician") {
+    if (data.accountId || data.partnerId || !data.serviceTypes.includes("repair"))
+      throw createHttpError(400, "无账号技师应登记维修服务并使用独立人员档案");
   } else {
     if (!data.partnerId) throw createHttpError(400, "合作方主体必须绑定合作方");
     const partner = await app.prisma.cooperationPartner.findUnique({

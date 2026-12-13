@@ -34,7 +34,6 @@ try {
   headers = { authorization: `Bearer ${await page.evaluate(() => JSON.parse(localStorage.getItem('daodao-admin-auth')!).token)}`, 'content-type': 'application/json' }
   // Only the external map response is simulated; all store writes and reads use the running backend.
   await page.route('**/v1/location/geocode?**', (route: any) => route.fulfill({ json: { code: 0, data: { status: 0, result: { location: { lat: 30.25, lng: 120.16 } } } } }))
-  const configOptions = await api('/admin/v1/stores/configuration-options')
   await page.goto('http://localhost:5174/stores')
   await page.getByRole('button', { name: '新增门店', exact: true }).click()
   const drawer = page.locator('.el-drawer')
@@ -57,15 +56,8 @@ try {
   await expect(drawer.getByPlaceholder('开始营业')).toHaveValue('09:00')
   await expect(drawer.getByPlaceholder('结束营业')).toHaveValue('18:30')
   await drawer.locator('.capability-option').filter({ hasText: '取车交付' }).locator('label').click()
-  await drawer.getByRole('button', { name: '新增接收人' }).click()
-  await drawer.locator('.repeat-card').first().locator('.el-select__wrapper').first().click()
-  await page.getByRole('option', { name: `${configOptions.notificationAccounts[0].nickname} / ${configOptions.notificationAccounts[0].phone}`, exact: true }).click()
-  await drawer.getByRole('button', { name: '新增指派' }).click()
-  const assignee = drawer.locator('.repeat-card').last()
-  await assignee.locator('.el-select__wrapper').first().click()
-  await page.locator('.el-select-dropdown:visible').getByRole('option', { name: '取车交付', exact: true }).click()
-  await assignee.locator('.el-select__wrapper').last().click()
-  await page.getByRole('option', { name: `${configOptions.assignees[0].nickname} / ${configOptions.assignees[0].phone}`, exact: true }).click()
+  await expect(drawer.getByRole('button', { name: '新增接收人' })).toHaveCount(0)
+  await expect(drawer.getByRole('button', { name: '新增指派' })).toHaveCount(0)
   const createResponse = page.waitForResponse((r: any) => r.request().method() === 'POST' && r.url().endsWith('/admin/v1/stores'))
   await drawer.getByRole('button', { name: '创建门店', exact: true }).click()
   const createdResponse = await createResponse
@@ -74,8 +66,8 @@ try {
   storeId = created.id
   assert.ok(await prisma.store.findFirst({ where: { id: storeId, name: marker } }), '浏览器后端须连接隔离测试库')
   assert.equal(created.serviceCapabilities.find((c: any) => c.code === 'pickup').enabled, true)
-  assert.equal(created.notificationReceivers.length, 1)
-  assert.equal(created.defaultAssignees.length, 1)
+  assert.equal('notificationReceivers' in created, false)
+  assert.equal('defaultAssignees' in created, false)
   assert.equal(created.businessHours, '09:00-18:30')
   await page.getByPlaceholder('门店 / 地址 / 电话').fill(marker)
   await page.getByPlaceholder('门店 / 地址 / 电话').press('Enter')

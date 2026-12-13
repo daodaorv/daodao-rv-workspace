@@ -1,6 +1,7 @@
+import { hashPassword } from '../src/lib/auth.js'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { resetPaymentPassword } from '../src/services/payment-password-service.js'
-import { captureHostingContractAtCompletion } from '../src/services/hosting-completion-snapshot.js'
+import { captureHostingContractAtPickup } from '../src/services/hosting-completion-snapshot.js'
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
 
@@ -105,8 +106,9 @@ async function cleanupHostingOpsFixtures() {
 
 async function completeHostingOrder(orderId: string) {
   await prisma.$transaction(async tx => {
+    await tx.order.update({where:{id:orderId},data:{status:'in_use'}})
+    await captureHostingContractAtPickup(tx, orderId)
     await tx.order.update({where:{id:orderId},data:{status:'completed'}})
-    await captureHostingContractAtCompletion(tx, orderId)
   })
 }
 
@@ -278,8 +280,8 @@ describe('admin hosting operations contract', () => {
     await resetPaymentPassword(prisma, owner.id, '123456')
     const ownerHeaders = { authorization: 'Bearer ' + app.jwt.sign({ sub: owner.id, userType: 'customer', phone: owner.phone, roles: [] }) }
     const roles = [{ id: 6, code: 'finance_admin', type: 'admin', name: '财务管理员' }]
-    const staff = await prisma.account.create({ data: { phone: '13800008892', userType: 'mobile_admin', nickname: '平台财务', passwordHash: 'unused', roles } })
-    const staffHeaders = { authorization: 'Bearer ' + app.jwt.sign({ sub: staff.id, userType: 'mobile_admin', phone: staff.phone, roles }) }
+    const staff = await prisma.account.create({ data: { phone: '13800008892', userType: 'staff', staffScope: 'headquarters', nickname: '平台财务', passwordHash: await hashPassword('Passw0rd!'), roles } })
+    const staffHeaders = { authorization: 'Bearer ' + await login(staff.phone) }
     const binding = await createAdminBindingDirect({ accountId: owner.id, vehicleId: 'vehicle_002' })
     const grantsUrl='/api/v1/hosting/vehicles/'+binding.vehicleId+'/cost-authorizations'
     const mandate = {requestId:'hosting-test-mandate-001',paymentPassword:'123456',costType:'维修',amountCents:2100,expiresAt:new Date(Date.now()+3600000).toISOString()}
@@ -296,12 +298,15 @@ describe('admin hosting operations contract', () => {
       expect((await collect(wrong.id)).statusCode).toBe(409)
       await prisma.account.update({where:{id:staff.id},data:{roles:[]}})
       expect((await collect(c.id,true)).statusCode).toBe(403)
-      await prisma.account.update({where:{id:staff.id},data:{roles}})
+      const custom = { id: 9794, code: 'contract_hq_collector', name: '总部托管收款员', type: 'admin' }
+      await prisma.adminRolePermission.create({data:{roleCode:custom.code,roleName:custom.name,roleType:custom.type,permissions:['finance.hosting_cost.collect']}})
+      await prisma.account.update({where:{id:staff.id},data:{roles:[custom],usesScopedRoleGrants:true,headquartersRoleGrants:{create:{roleCode:custom.code}}}})
       await prisma.account.update({where:{id:owner.id},data:{balance:100}})
       expect((await collect(c.id)).statusCode).toBe(409)
       expect((await prisma.hostingChargeAuthorization.findUniqueOrThrow({where:{id:mandate.requestId}})).remainingAmount).toBe(2100)
       await prisma.account.update({where:{id:owner.id},data:{balance:5200}})
-      expect((await Promise.all([collect(c.id),collect(c.id,true)])).map(r=>r.statusCode)).toEqual([200,200])
+      const collections = await Promise.all([collect(c.id,true),collect(c.id,true)])
+      expect(collections.map(r=>r.statusCode), collections.map(r=>r.body).join('\n')).toEqual([200,200])
       expect(await prisma.walletTransaction.count({where:{relatedId:c.id}})).toBe(1)
       expect(await prisma.adminAuditLog.count({where:{action:'hosting.cost.collect',targetId:c.id}})).toBe(1)
       expect((await Promise.all([collect(d.id),collect(e.id,true)])).map(r=>r.statusCode).sort()).toEqual([200,409])
@@ -321,6 +326,7 @@ describe('admin hosting operations contract', () => {
       await prisma.hostingChargeAuthorization.deleteMany({where:{bindingId:binding.id}})
       await prisma.walletFundingMovement.deleteMany({where:{accountId:owner.id}})
       await prisma.walletFundingLot.deleteMany({where:{accountId:owner.id}})
+      await prisma.adminRolePermission.deleteMany({where:{roleCode:'contract_hq_collector'}})
     }
   })
 
@@ -355,8 +361,8 @@ describe('admin hosting operations contract', () => {
 
   it('shares binding creation, versioned edits and ownership protections with mobile staff', async () => {
     const roles = [{ id: 2, code: 'pc_admin', name: '平台管理员', type: 'admin' }]
-    const staff = await prisma.account.create({ data: { phone: '13800008896', userType: 'mobile_admin', nickname: '托管运营', passwordHash: 'unused', roles } })
-    const opsHeaders = { authorization: 'Bearer ' + app.jwt.sign({ sub: staff.id, userType: 'mobile_admin', phone: staff.phone, roles }) }
+    const staff = await prisma.account.create({ data: { phone: '13800008896', userType: 'staff', staffScope: 'headquarters', nickname: '托管运营', passwordHash: await hashPassword('Passw0rd!'), roles } })
+    const opsHeaders = { authorization: 'Bearer ' + await login(staff.phone) }
     const pcHeaders = { authorization: `Bearer ${adminToken}` }
     const base = '/v1/hosting/vehicle-bindings'
     const data = { vehicleId: 'vehicle_002', sourceType: BINDING_SOURCE, plateNumber: '沪A-HOST2', reason: '核对托管资料' }
@@ -404,8 +410,8 @@ describe('admin hosting operations contract', () => {
     const binding = await prisma.hostingVehicleBinding.findUniqueOrThrow({ where: { id } })
     const order = await createIncomeOrder({ orderNo: `${ORDER_NO_PREFIX}TERMINATION`, vehicleId: binding.vehicleId, actualAmount: 10000, status: 'in_use', pickupTime: new Date('2026-11-01T00:00:00Z'), returnTime: new Date('2026-11-02T00:00:00Z') })
     const roles = [{ id: 2, code: 'pc_admin', name: '平台管理员', type: 'admin' }]
-    const staff = await prisma.account.create({ data: { phone: '13800008895', userType: 'mobile_admin', nickname: '托管运营', passwordHash: 'unused', roles } })
-    const mobileHeaders = { authorization: 'Bearer ' + app.jwt.sign({ sub: staff.id, userType: 'mobile_admin', phone: staff.phone, roles }) }
+    const staff = await prisma.account.create({ data: { phone: '13800008895', userType: 'staff', staffScope: 'headquarters', nickname: '托管运营', passwordHash: await hashPassword('Passw0rd!'), roles } })
+    const mobileHeaders = { authorization: 'Bearer ' + await login(staff.phone) }
     const pcHeaders = { authorization: `Bearer ${adminToken}` }
     const reason = '合同到期，完成托管交接'
     const terminate = (mobile: boolean) => app.inject({ method: 'POST', url: `/api/${mobile ? 'ops' : 'admin'}/v1/hosting/bindings/${id}/terminate`, headers: mobile ? mobileHeaders : pcHeaders, payload: { reason, expectedUpdatedAt: binding.updatedAt.toISOString() } })
@@ -529,8 +535,8 @@ describe('admin hosting operations contract', () => {
     const order = await createIncomeOrder({ orderNo: `${ORDER_NO_PREFIX}MOBILE`, vehicleId: 'vehicle_002', actualAmount: 80000, status: 'in_use', pickupTime: new Date('2026-11-01T00:00:00Z'), returnTime: new Date('2026-11-02T00:00:00Z') })
     await completeHostingOrder(order.id)
     const roles = [{ id: 2, code: 'pc_admin', name: '平台管理员', type: 'admin' }]
-    const staff = await prisma.account.create({ data: { phone: '13800008893', userType: 'mobile_admin', nickname: '托管运营', passwordHash: 'unused', roles } })
-    const headers = { authorization: 'Bearer ' + app.jwt.sign({ sub: staff.id, userType: 'mobile_admin', phone: staff.phone, roles }) }
+    const staff = await prisma.account.create({ data: { phone: '13800008893', userType: 'staff', staffScope: 'headquarters', nickname: '托管运营', passwordHash: await hashPassword('Passw0rd!'), roles } })
+    const headers = { authorization: 'Bearer ' + await login(staff.phone) }
     try {
       const base = '/api/ops/v1/hosting'
       const paths = [`/vehicle-bindings?keyword=${contractNo}&pageSize=1`, '/income-ledger?vehicleId=vehicle_002&startDate=2026-11-01&endDate=2026-11-03&pageSize=1']
@@ -555,13 +561,38 @@ describe('admin hosting operations contract', () => {
     }
   })
 
+  it('统一托管分账按原单应付分录确认基数和累计冲减后的车主金额', async () => {
+    const binding = await createAdminBindingDirect({ vehicleId: 'vehicle_002' })
+    const order = await createIncomeOrder({ orderNo: ORDER_NO_PREFIX + 'ORDER-BASIS', vehicleId: binding.vehicleId, actualAmount: 110000,
+      status: 'in_use', pickupTime: new Date(), returnTime: new Date() })
+    await completeHostingOrder(order.id)
+    const plan = await prisma.commissionPlan.create({ data: { planNo: order.orderNo, version: 1, businessType: 'vehicle_rental', basisType: 'fee_items',
+      participants: [], settlementTrigger: 'order_completed_refund_window', settlementCycle: 'monthly', refundAdjustmentRule: 'proportional',
+      snapshot: { rentalTerms: { sourceType: 'hosting', hostingBasis: 'order_distributable' } }, createdById: customerId } })
+    const review = async () => (await app.inject({ url: '/api/admin/v1/hosting/income-ledger/' + order.id + '/settlement-review',
+      headers: { authorization: 'Bearer ' + adminToken } })).json().data
+    try {
+      await prisma.order.update({ where: { id: order.id }, data: { commissionPlanId: plan.id, commissionPlanVersion: 1 } })
+      expect(await review()).toMatchObject({ canSettle: false, ownerShareAmount: null })
+      await prisma.commissionAllocation.create({ data: { orderId: order.id, planId: plan.id, planVersion: 1, partyId: binding.accountId, partyRole: 'hosting_owner',
+        basisCents: 100000, basisPoints: 7000, amountCents: 70000, adjustmentCents: 7000, feeSnapshot: {}, planSnapshot: plan.snapshot! } })
+      expect(await review()).toMatchObject({ canSettle: false })
+      const frozen = await prisma.order.findUniqueOrThrow({ where: { id: order.id }, select: { attributionSnapshot: true } })
+      await prisma.order.update({ where: { id: order.id }, data: { attributionSnapshot: { ...(frozen.attributionSnapshot as Record<string, string>), rentalCommissionPostedAt: new Date().toISOString() } } })
+      expect(await review()).toMatchObject({ rentalFeeBase: 1000, ownerShareAmount: 630, canSettle: true })
+    } finally {
+      await prisma.commissionAllocation.deleteMany({ where: { orderId: order.id } })
+      await prisma.commissionPlan.delete({ where: { id: plan.id } })
+    }
+  })
+
   it('shares payouts pause across both clients and denies settlement while paused', async () => {
     const todayInChina = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10)
     const binding = await createAdminBindingDirect({ vehicleId: 'vehicle_002', contractEndDate: new Date(todayInChina) })
     const order = await createIncomeOrder({ orderNo: `${ORDER_NO_PREFIX}PAUSED`, vehicleId: binding.vehicleId, actualAmount: 80000, status: 'completed', pickupTime: new Date('2026-11-01T00:00:00Z'), returnTime: new Date('2026-11-02T00:00:00Z') })
     const roles = [{ id: 2, code: 'pc_admin', name: '平台管理员', type: 'admin' }]
-    const staff = await prisma.account.create({ data: { phone: '13800008894', userType: 'mobile_admin', nickname: '托管运营', passwordHash: 'unused', roles } })
-    const mobileHeaders = { authorization: 'Bearer ' + app.jwt.sign({ sub: staff.id, userType: 'mobile_admin', phone: staff.phone, roles }) }
+    const staff = await prisma.account.create({ data: { phone: '13800008894', userType: 'staff', staffScope: 'headquarters', nickname: '托管运营', passwordHash: await hashPassword('Passw0rd!'), roles } })
+    const mobileHeaders = { authorization: 'Bearer ' + await login(staff.phone) }
     const pcHeaders = { authorization: `Bearer ${adminToken}` }
     const path = `/v1/hosting/bindings/${binding.id}/income-payout-pause`
     const pause = (prefix: 'ops' | 'admin', paused: boolean, expectedUpdatedAt?: string) => app.inject({ method: 'POST', url: `/api/${prefix}${path}`, headers: prefix === 'ops' ? mobileHeaders : pcHeaders, payload: { paused, reason: '核对托管结算', expectedUpdatedAt } })
@@ -570,7 +601,7 @@ describe('admin hosting operations contract', () => {
     const ownerBefore = await prisma.account.findUniqueOrThrow({ where: { id: binding.accountId }, select: { balance: true } })
     try {
       expect((await settle()).statusCode).toBe(409)
-      expect((await review()).json().data).toMatchObject({ ownerShareAmount: null, canSettle: false, blockers: expect.arrayContaining(['缺少订单完成时的托管合同快照，不能按当前合同入账']) })
+      expect((await review()).json().data).toMatchObject({ ownerShareAmount: null, canSettle: false, blockers: expect.arrayContaining(['缺少订单履约时锁定的托管合同记录，请核对交车凭证']) })
       await prisma.order.update({where:{id:order.id},data:{status:'in_use'}})
       await completeHostingOrder(order.id)
       const paused = await pause('ops', true, binding.updatedAt.toISOString())
@@ -935,10 +966,22 @@ describe('owner-confirmed hosting costs', () => {
     const binding = await createAdminBindingDirect({ accountId: owner.id, vehicleId: 'vehicle_002' })
     const vehicle = await prisma.vehicle.findUniqueOrThrow({ where: { id: binding.vehicleId } })
     const otherStore = await prisma.store.findFirstOrThrow({ where: { id: { not: vehicle.storeId }, status: 'active' } })
-    const staff = await prisma.account.create({ data: { phone: '13800019793', roles: [], userType: 'mobile_admin', nickname: '托管门店员工', adminStoreId: vehicle.storeId, passwordHash: 'unused' } })
-    const wrongStoreStaff = await prisma.account.create({ data: { phone: '13800019794', roles: [], userType: 'mobile_admin', nickname: '异店员工', adminStoreId: otherStore.id, passwordHash: 'unused' } })
-    const pcStoreStaff = await prisma.account.create({ data: { phone: '13800019795', roles: [], userType: 'pc_admin', nickname: '托管门店运营', adminStoreId: vehicle.storeId, passwordHash: 'unused' } })
-    const token = (account: typeof owner) => ({ authorization: 'Bearer ' + app.jwt.sign({ sub: account.id, userType: account.userType, phone: account.phone, roles: [] }) })
+    const role = { id: 9793, code: 'hosting_cost_contract', name: '托管成本经办', type: 'admin' }
+    await prisma.adminRolePermission.create({ data: { roleCode: role.code, roleName: role.name, roleType: role.type, permissions: ['hosting.cost.manage'] } })
+    const sessions = new Map<string, string>()
+    const passwordHash = await hashPassword('Passw0rd!')
+    const staffAt = async (phone: string, storeId: string) => {
+      const account = await prisma.account.create({ data: { phone, roles: [role], userType: 'staff', staffScope: 'store', nickname: '托管成本测试员工', passwordHash, staffStores: { create: { storeId } } } })
+      const session = await login(phone)
+      const selected = await app.inject({ method: 'PUT', url: '/api/v1/auth/workspace', headers: { authorization: 'Bearer ' + session }, payload: { storeId } })
+      expect(selected.statusCode, selected.body).toBe(200)
+      sessions.set(account.id, session)
+      return account
+    }
+    const staff = await staffAt('13800019793', vehicle.storeId)
+    const wrongStoreStaff = await staffAt('13800019794', otherStore.id)
+    const pcStoreStaff = await staffAt('13800019795', vehicle.storeId)
+    const token = (account: typeof owner) => ({ authorization: 'Bearer ' + (account.id === owner.id ? app.jwt.sign({ sub: owner.id, userType: owner.userType, phone: owner.phone, roles: [] }) : sessions.get(account.id)) })
     const body = { costType: '维修', amount: 12.34, reason: '更换车辆配件', requestId: 'hosting-owner-bill-001' }
     const ops = '/api/ops/v1/hosting'
     const issue = (headers: ReturnType<typeof token>, payload = body, base = ops) => app.inject({
@@ -948,6 +991,14 @@ describe('owner-confirmed hosting costs', () => {
     const services = (account: typeof owner) => app.inject({ method: 'GET', url: operations + '/services', headers: token(account) })
     const chargeIds: string[] = []
     try {
+      await prisma.account.update({ where: { id: staff.id }, data: {
+        usesScopedRoleGrants: true, staffStores: { create: { storeId: otherStore.id } }
+      } })
+      await prisma.staffStoreRoleGrant.create({ data: { accountId: staff.id, storeId: vehicle.storeId, roleCode: role.code } })
+      const switchStore = (storeId: string) => app.inject({ method: 'PUT', url: '/api/v1/auth/workspace', headers: token(staff), payload: { storeId } })
+      expect((await switchStore(otherStore.id)).statusCode).toBe(200)
+      expect((await services(staff)).statusCode).toBe(403)
+      expect((await switchStore(vehicle.storeId)).statusCode).toBe(200)
       const staffBindings = await app.inject({ method: 'GET', url: operations + '/bindings', headers: token(staff) })
       expect(staffBindings.statusCode).toBe(200)
       expect(staffBindings.json().data.items).toEqual(expect.arrayContaining([expect.objectContaining({ id: binding.id })]))
@@ -956,7 +1007,7 @@ describe('owner-confirmed hosting costs', () => {
       expect((await issue(token(wrongStoreStaff))).statusCode).toBe(403)
       expect((await issue(token(staff), { ...body, orderId: 'rental-fixture' } as typeof body)).statusCode).toBe(400)
       await prisma.account.update({ where: { id: staff.id }, data: { status: 'inactive' } })
-      expect((await issue(token(staff))).statusCode).toBe(403)
+      expect((await issue(token(staff))).statusCode).toBe(401)
       await prisma.account.update({ where: { id: staff.id }, data: { status: 'active' } })
 
       const issued = await issue(token(staff))
@@ -997,6 +1048,9 @@ describe('owner-confirmed hosting costs', () => {
       expect(paidServices).toEqual([expect.objectContaining({ id: charge.id, serviceStatus: 'pending', paymentMethod: 'balance' })])
       expect((await services(wrongStoreStaff)).json().data.items).toEqual([])
       expect((await progress(wrongStoreStaff, paidServices[0].updatedAt)).statusCode).toBe(403)
+      await prisma.staffStoreBinding.delete({ where: { accountId_storeId: { accountId: pcStoreStaff.id, storeId: vehicle.storeId } } })
+      expect((await progress(pcStoreStaff, paidServices[0].updatedAt)).statusCode).toBe(403)
+      expect((await prisma.hostingCostCharge.findUniqueOrThrow({ where: { id: charge.id } })).serviceStatus).toBe('pending')
       expect((await progress(staff, paidServices[0].updatedAt, 'completed')).statusCode).toBe(409)
       const arranged = await progress(staff, paidServices[0].updatedAt)
       expect(arranged.statusCode, arranged.body).toBe(200)

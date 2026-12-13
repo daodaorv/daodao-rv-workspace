@@ -267,6 +267,7 @@ export interface SubmitHostingVehicleBindingParams {
 }
 
 export interface HostingIncomeLedgerRecord {
+  ownerNames?: string[]
   id: string
   orderNo: string
   accountId?: string

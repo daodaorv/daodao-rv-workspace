@@ -1,0 +1,108 @@
+import { expect, test } from '@playwright/test'
+
+test('handoff catalog creates edits disables and reloads a project', async ({page, request}) => {
+  test.skip(process.env.VITE_HANDOFF_SERVICES_ENABLED !== 'true', '需要启用取还车服务独立开关')
+  const login = await request.post(process.env.ADMIN_CONSOLE_E2E_API_BASE_URL + '/v1/auth/login', {data:{phone:'13900000000',password:'Passw0rd!'}})
+  expect(login.ok()).toBeTruthy()
+  const session = (await login.json()).data
+  await page.addInitScript(s => localStorage.setItem('daodao-admin-auth', JSON.stringify(s)), {token:session.token,refreshToken:session.refreshToken,profile:session.user})
+  await page.goto('/value-fees/handoff-services')
+  const name='接送车验收'+Date.now()
+  await page.getByRole('button',{name:'新增服务项目'}).click()
+  const dialog=page.getByRole('dialog')
+  await dialog.getByLabel('项目名称').fill(name)
+  await dialog.getByLabel('服务内容及验收要求').fill('双方确认交接签收')
+  await dialog.getByRole('spinbutton').nth(0).fill('80')
+  await dialog.getByRole('spinbutton').nth(1).fill('40')
+  const discount=dialog.getByRole('spinbutton').nth(2)
+  const preview=dialog.getByRole('button',{name:'预览每单位分账'})
+  await discount.fill('80'); await preview.click()
+  await expect(dialog.getByRole('status')).toContainText('付款方 ¥64.00，门店 ¥40.00，平台差额 ¥24.00')
+  await discount.fill('30'); await discount.press('Tab')
+  await expect(dialog.getByRole('status')).toHaveCount(0)
+  await preview.click()
+  await expect(dialog.getByRole('status')).toContainText('付款方 ¥24.00，门店 ¥24.00，平台差额 ¥0.00')
+  await dialog.getByRole('button',{name:'保存项目'}).click()
+  const row=page.getByRole('row').filter({hasText:name})
+  await expect(row).toContainText('80.00 / ¥40.00')
+  await row.getByRole('button',{name:'编辑项目'}).click()
+  await dialog.getByText('启用此项目', {exact:true}).click()
+  await expect(dialog.getByRole('checkbox')).not.toBeChecked()
+  await dialog.getByRole('button',{name:'保存项目'}).click()
+  await expect(row).toContainText('停用 · 版本 2')
+  await page.reload()
+  await expect(row).toContainText('停用 · 版本 2')
+})
+
+test('handoff catalog project can be ordered for a temporary payer and displays its price snapshot', async ({page, request, browser}) => {
+  test.skip(process.env.VITE_HANDOFF_SERVICES_ENABLED !== 'true', '需要启用取还车服务独立开关')
+  const login = await request.post(process.env.ADMIN_CONSOLE_E2E_API_BASE_URL + '/v1/auth/login', {data:{phone:'13900000000',password:'Passw0rd!'}})
+  expect(login.ok()).toBeTruthy()
+  const { token, refreshToken, user } = (await login.json()).data
+  await page.addInitScript(session => localStorage.setItem('daodao-admin-auth', JSON.stringify(session)), {token, refreshToken, profile:user})
+  await page.goto('/value-fees/handoff-services')
+  const stamp = String(Date.now())
+  const project = '服务单验车' + stamp
+  const orderNo = '外部-' + stamp
+  await page.getByRole('button',{name:'新增服务项目'}).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('项目名称').fill(project)
+  await dialog.getByLabel('服务内容及验收要求').fill('核对并记录交车情况')
+  await dialog.getByRole('spinbutton').nth(0).fill('100')
+  await dialog.getByRole('spinbutton').nth(1).fill('50')
+  await dialog.getByRole('button',{name:'保存项目'}).click()
+  await expect(page.getByRole('row').filter({hasText:project})).toContainText('100.00 / ¥50.00')
+  await page.getByRole('tab',{name:'服务单',exact:true}).click()
+  await page.getByRole('button',{name:'新建外部服务单'}).click()
+  await dialog.getByLabel('外部订单号').fill(orderNo)
+  await dialog.getByLabel('车牌').fill('测A12345')
+  await dialog.getByLabel('付款方类型').selectOption('temporary')
+  await dialog.getByLabel('委托方名称').fill('临时委托人')
+  await dialog.getByLabel('联系方式').fill('线下服务凭证')
+  await dialog.getByRole('checkbox',{name:project}).check()
+  const [storeId] = await dialog.getByLabel('执行门店').selectOption({index:1})
+  const storeName = (await dialog.getByLabel('执行门店').locator('option:checked').innerText()).trim()
+  await dialog.getByRole('button',{name:'创建服务单'}).click()
+  const row = page.getByRole('row').filter({hasText:orderNo})
+  await expect(row).toBeVisible()
+  await page.getByLabel('执行门店名称').fill(storeName)
+  await page.getByLabel('付款方名称').fill('不匹配'+stamp)
+  await page.getByRole('button',{name:'查询服务单'}).click()
+  await expect(row).toHaveCount(0)
+  await page.getByLabel('付款方名称').fill('临时委托')
+  await page.getByRole('button',{name:'查询服务单'}).click()
+  await expect(row).toBeVisible()
+  await row.locator('.el-table__expand-icon').click()
+  const detail = page.getByRole('row').filter({hasText:project}).last()
+  await expect(detail).toContainText('对外 ¥100.00')
+  await expect(detail).toContainText('本店标准 ¥50.00')
+
+  const api = process.env.ADMIN_CONSOLE_E2E_API_BASE_URL
+  const phone = '139' + stamp.slice(-8)
+  const invitation = await request.post(api + '/admin/v1/system/account-invitations', {
+    headers: {authorization: 'Bearer ' + token},
+    data: {phone, nickname:'服务单测试员工', staffScope:'store', storeIds:[storeId],
+      roleCode:'store_operator', password:'Passw0rd!', reason:'隔离环境服务单验收'}
+  })
+  expect(invitation.ok(), await invitation.text()).toBeTruthy()
+  const staffLogin = await request.post(api + '/v1/auth/login', {data:{phone,password:'Passw0rd!'}})
+  const staff = (await staffLogin.json()).data
+  const workspace = await request.put(api + '/v1/auth/workspace', {headers:{authorization:'Bearer ' + staff.token}, data:{storeId}})
+  expect(workspace.ok(), await workspace.text()).toBeTruthy()
+  const profileResponse = await request.get(api + '/v1/users/profile', {headers:{authorization:'Bearer ' + staff.token}})
+  const profile = (await profileResponse.json()).data
+  expect(profile.permissions).toContain('handoff.orders.view')
+  const context = await browser.newContext()
+  try {
+    await context.addInitScript(s => localStorage.setItem('daodao-admin-auth', JSON.stringify(s)), {token:staff.token,refreshToken:staff.refreshToken,profile})
+    const storePage = await context.newPage()
+    await storePage.goto(new URL('/value-fees/handoff-services',page.url()).href)
+    const storeRow = storePage.getByRole('row').filter({hasText:orderNo})
+    await storeRow.locator('.el-table__expand-icon').click()
+    const storeDetail = storePage.getByRole('row').filter({hasText:project}).last()
+    await expect(storeDetail).toContainText('本店标准 ¥50.00')
+    await expect(storeDetail).not.toContainText('对外')
+  } finally {
+    await context.close()
+  }
+})

@@ -216,7 +216,7 @@
           <el-table-column label="车主" min-width="180">
             <template #default="{ row }">
               <div class="summary">
-                <strong>{{ row.account?.nickname || row.accountId || '--' }}</strong>
+                <strong>{{ row.ownerNames?.join('、') || row.account?.nickname || row.accountId || '--' }}</strong>
                 <span>{{ row.account?.phone || '--' }}</span>
               </div>
             </template>
@@ -362,6 +362,7 @@ import {
   createHostingVehicleBinding,
   fetchHostingIncomeLedger,
   fetchHostingSettlementReview,
+  reviewHostingPickupContract,
   postHostingOrderIncome,
   fetchHostingVehicleBindings,
   setHostingPayoutPause,
@@ -399,13 +400,20 @@ async function openSettlementReview(id: string) {
     const owner = result.ownerName || '待核查'
     const details = result.posted
       ? `车主 ${owner}，已入账 ${formatMoney(result.posted.amount)}。`
-      : `参加分成的订单费用 ${formatMoney(result.rentalFeeBase)}。${result.ownerShareAmount == null ? '尚未核实订单完成时的合同分成金额。' : `完成时合同车主 ${owner}，分成比例 ${result.registeredSharePercent ?? '待核查'}%，车主应得 ${formatMoney(result.ownerShareAmount)}。`}${result.blockers.join('、')}`
+      : `参加分成的订单费用 ${formatMoney(result.rentalFeeBase)}。${result.ownerShareAmount == null ? '待核实合同快照及车主分成金额。' : `合同快照车主 ${owner}，分成比例 ${result.registeredSharePercent ?? '待核查'}%，车主应得 ${formatMoney(result.ownerShareAmount)}。`}${result.blockers.join('、')}`
     if (!stillCurrent()) return
     if (actor && !result.posted && result.canSettle === true && result.ownerShareAmount != null && !result.blockers.length) {
       const confirmed = await ElMessageBox.confirm(details, `确认向车主钱包入账 · ${result.orderNo}`, { confirmButtonText: '确认入账', cancelButtonText: '暂不入账' }).then(() => true, () => false)
       if (!confirmed || !stillCurrent()) return
       const posted = await postHostingOrderIncome(id)
       if (stillCurrent()) ElMessage.success(`已入账 ${formatMoney(posted.amount)}`)
+    } else if (result.canReviewContract) {
+      const application = await ElMessageBox.prompt(details + '。请输入原车主签约申请编号，系统将与双方签署的交车凭证核对。', '复核托管合同归档', { confirmButtonText: '继续核对', cancelButtonText: '关闭', inputPattern: /\S/, inputErrorMessage: '请填写签约申请编号' }).catch(() => null)
+      if (!application || !stillCurrent()) return
+      const reason = await ElMessageBox.prompt('请记录签约归档与交车凭证的核对依据。', '确认复核记录', { confirmButtonText: '保存复核并重算', cancelButtonText: '取消', inputPattern: /^.{5,300}$/, inputErrorMessage: '请填写 5 至 300 字复核依据' }).catch(() => null)
+      if (!reason || !stillCurrent()) return
+      await reviewHostingPickupContract(id, application.value.trim(), reason.value.trim())
+      if (stillCurrent()) ElMessage.success('已保存复核记录，请重新查看订单分账结果')
     } else await ElMessageBox.alert(details, `结算核对 ${result.orderNo}`, { confirmButtonText: '关闭' }).catch(() => undefined)
   } catch (error) {
     if (stillCurrent()) errorMessage.value = error instanceof Error ? error.message : '收益结算核对失败，请重新核对流水'

@@ -1,3 +1,5 @@
+import { hasOrderDistributionBasis } from './rental-distribution-basis.js'
+import { reverseWalletFundingSource } from './wallet-funding-service.js'
 import type { Prisma } from '@prisma/client'
 import { calculateCommissionAllocations, type CommissionFeeItem, type CommissionParticipant } from './commission-calculation.js'
 import { resolveActiveCommissionPlan } from './commission-plan-service.js'
@@ -156,10 +158,40 @@ export async function applyCommissionRefundAdjustment(tx: Prisma.TransactionClie
     if (existing) continue
     const alreadyAdjustedCents = Math.max(0, allocation.adjustmentCents)
     const refundableAllocationCents = Math.max(0, allocation.amountCents - alreadyAdjustedCents)
-    const proportionalCents = Number(BigInt(allocation.amountCents) * BigInt(commissionableRefundCents) / BigInt(Math.max(allocation.basisCents, 1)))
+    const usesOrderBasis = hasOrderDistributionBasis(allocation.planSnapshot)
+    let proportionalCents = Number(BigInt(allocation.amountCents) * BigInt(commissionableRefundCents) / BigInt(Math.max(allocation.basisCents, 1)))
+    if (usesOrderBasis) {
+      if (!commissionableRefundCents || !allocation.basisCents) continue
+      const previous = await tx.commissionAdjustment.aggregate({
+        where: { allocationId: allocation.id, kind: 'refund', status: 'approved', refundBasisCents: { not: null } },
+        _sum: { refundBasisCents: true, amountCents: true }
+      })
+      const cumulativeBasis = Math.min(allocation.basisCents, (previous._sum.refundBasisCents ?? 0) + commissionableRefundCents)
+      const target = Number(BigInt(allocation.amountCents) * BigInt(cumulativeBasis) / BigInt(allocation.basisCents))
+      proportionalCents = Math.max(0, target - (previous._sum.amountCents ?? 0))
+    }
     const amountCents = Math.min(refundableAllocationCents, proportionalCents)
-    if (amountCents <= 0) continue
-    await tx.commissionAdjustment.create({ data: { allocationId: allocation.id, orderId, kind: 'refund', amountCents, reason: '订单退款自动冲减分润', sourceReference: refundId, status: 'approved', submittedById: actorId, reviewedById: actorId, reviewedAt: new Date() } })
+    if (!usesOrderBasis && amountCents <= 0) continue
+    const adjustment = await tx.commissionAdjustment.create({ data: { allocationId: allocation.id, orderId, kind: 'refund', amountCents, ...(usesOrderBasis ? { refundBasisCents: commissionableRefundCents } : {}), reason: '订单退款自动冲减分润', sourceReference: refundId, status: 'approved', submittedById: actorId, reviewedById: actorId, reviewedAt: new Date() } })
+    if (usesOrderBasis && allocation.status === 'settled' && amountCents > 0 && ['hosting_owner', 'user'].includes(allocation.partyRole)) {
+      const accountId = allocation.partyId
+      await tx.$queryRaw`SELECT id FROM Account WHERE id = ${accountId} FOR UPDATE`
+      const sourceType = allocation.partyRole === 'hosting_owner' ? 'hosting_order_income' : 'commission_allocation'
+      const sourceIds = allocation.partyRole === 'hosting_owner' ? [allocation.id, orderId] : [allocation.id]
+      const lots = await tx.walletFundingLot.findMany({ where: { accountId, sourceType, sourceId: { in: sourceIds }, status: 'active', remainingAmount: { gt: 0 } } })
+      const available = lots.reduce((sum, lot) => sum + lot.remainingAmount, 0)
+      const recovered = Math.min(amountCents, available)
+      let remaining = recovered
+      const description = '订单退款冲回已入账分润'
+      for (const lot of lots) {
+        if (!remaining) break
+        const amount = Math.min(remaining, lot.remainingAmount)
+        const wallet = await reverseWalletFundingSource(tx, { accountId, sourceType, sourceId: lot.sourceId, amount, relatedType: 'commission_refund_recovery', relatedId: adjustment.id, description })
+        await tx.walletTransaction.create({ data: { accountId, amount, balanceAfter: wallet.balance, type: 'EXPENSE', source: 'COMMISSION', status: 'success', relatedType: 'commission_refund_recovery', relatedId: adjustment.id, description } })
+        remaining -= amount
+      }
+      if (recovered < amountCents) await tx.commissionAdjustment.update({ where: { id: adjustment.id }, data: { reason: '订单退款，已冲回' + recovered + '分，剩余' + (amountCents - recovered) + '分待追偿' } })
+    }
     const rental = asJsonObject(allocation.attributionSnapshot).rentalSource
     await tx.commissionAllocation.update({ where: { id: allocation.id }, data: {
       adjustmentCents: { increment: amountCents },

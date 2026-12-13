@@ -5,6 +5,8 @@ import type { VehicleCooperationTerms } from './types/vehicles'
 
 export interface RentalPlanTerms {
   sourceType: 'self_operated' | 'hosting' | 'partner'
+  distributionBasis?: 'order_distributable'
+  hostingBasis?: 'order_distributable'
   ownerBasisPoints?: number
   cooperationTerms?: VehicleCooperationTerms
 }
@@ -16,18 +18,32 @@ export interface RentalOrderAllocation {
   sourceType: string
   sourceOwnerId?: string | null
   terms?: VehicleCooperationTerms | null
+  sourceOwnerName?: string | null
+  planName?: string | null
+  planVersion?: number | null
+  pickupStoreName?: string
+  returnStoreName?: string
+  contractNo?: string | null
+  contractCapturedAt?: string | null
+  reviewReason?: string | null
+  segments?: Array<{ vehicleId: string; startedAt: string; endedAt: string; sourceType: string; contractNo?: string; costRecordId?: string; partyId?: string | null; basisPoints?: number; dailyCents?: number; basisCents: number; amountCents: number }>
+  storeShares?: Array<{ id: string; name: string; amountCents: number; basisPoints: number; storeType: string }>
+  promotionRule?: { ruleId: string; basisPoints: number; ruleUpdatedAt: string } | null
+  unifiedBasis?: boolean
   hostingOwnerCents?: number | null
   hostingOwnerBasisPoints?: number | null
   orderTotalCents: number
   distributableCents: number
   platformRemainderCents: number | null
   excludedItems: FeeItem[]
-  status: 'posted' | 'pending'
+  orderStatus?: string
+  status: 'posted' | 'pending' | 'review'
   allocations: CommissionAllocation[]
 }
 
 export interface RentalReconciliationRow {
   id: string
+  internal?: boolean
   referenceNo: string
   partyId?: string
   partyName?: string
@@ -48,6 +64,9 @@ export interface RentalReconciliationRow {
 const base = '/admin/v1/commission'
 export const listRentalOrderAllocations = (filters: Record<string, string | number | undefined>) =>
   request<{ items: RentalOrderAllocation[]; total: number }>(base + '/rental-orders?' + encodeOptionalQuery(Object.fromEntries(Object.entries(filters).map(([key, value]) => [key, value == null ? undefined : String(value)]))))
+
+export const retryRentalOrderSplit = (id: string, reason: string) =>
+  request<{ posted: boolean; reason: string | null }>(base + '/rental-orders/' + encodeURIComponent(id) + '/retry', { method: 'POST', body: JSON.stringify({ reason }) })
 
 export const listRentalReconciliation = (filters: Record<string, string | number | undefined>) =>
   request<{ items: RentalReconciliationRow[]; total: number }>(base + '/rental-reconciliation?' + encodeOptionalQuery(Object.fromEntries(Object.entries(filters).map(([key, value]) => [key, value == null ? undefined : String(value)]))))

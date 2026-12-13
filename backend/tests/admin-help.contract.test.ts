@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { createApp } from '../src/app.js'
+import { hashPassword } from '../src/lib/auth.js'
 import { prisma } from '../src/lib/prisma.js'
 
 let app: Awaited<ReturnType<typeof createApp>>
@@ -158,22 +159,28 @@ describe('admin help article contract', () => {
   it('checks the active employee platform role again for each ops content request', async () => {
     const roles = [{ id: 1, code: 'pc_admin', name: '平台管理员', type: 'admin' }]
     const staff = await prisma.account.create({ data: {
-      phone: '13900009491', passwordHash: 'unused', nickname: '内容审核测试', userType: 'mobile_admin', roles
+      phone: '13900009491', passwordHash: await hashPassword('Passw0rd!'), nickname: '内容审核测试', userType: 'staff', staffScope: 'headquarters', roles
     } })
     try {
-      const token = app.jwt.sign({ sub: staff.id, phone: staff.phone, userType: 'mobile_admin', roles })
+      const token = await login(staff.phone)
       const headers = { authorization: `Bearer ${token}` }
       const paths = ['help/articles', 'community/posts', 'community/comments', 'community/reports', 'ratings']
       for (const path of paths) {
         const response = await app.inject({ method: 'GET', url: `/api/ops/v1/${path}`, headers })
         expect(response.statusCode, path).toBe(200)
       }
+      const draft = () => app.inject({ method: 'POST', url: '/api/v1/media-upload-sessions', headers, payload: { domain: 'help', purpose: 'detail' } })
+      const session = await draft()
+      expect(session.statusCode, session.body).toBe(200)
       await prisma.account.update({ where: { id: staff.id }, data: { roles: [] } })
+      expect((await draft()).statusCode).toBe(403)
+      expect((await app.inject({ method: 'POST', url: `/api/v1/media-upload-sessions/${session.json().data.sessionId}/assets`, headers })).statusCode).toBe(403)
       for (const path of paths) {
         const response = await app.inject({ method: 'GET', url: `/api/ops/v1/${path}`, headers })
         expect(response.statusCode, path).toBe(403)
       }
     } finally {
+      await prisma.mediaUploadSession.deleteMany({ where: { createdBy: staff.id } })
       await prisma.account.delete({ where: { id: staff.id } })
     }
   })
@@ -195,7 +202,7 @@ describe('admin help article contract', () => {
     expect(nonAdmin.statusCode).toBe(403)
     expect(nonAdmin.json()).toMatchObject({
       code: 403,
-      message: 'pc admin permission required'
+      message: '请使用员工账号'
     })
   })
 

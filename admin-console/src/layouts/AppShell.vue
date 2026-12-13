@@ -48,6 +48,14 @@
 
     <main id="admin-workspace" class="content">
       <header class="content__top">
+        <label v-if="workspace?.scope === 'store'">工作门店
+          <select :value="workspace.currentStoreId || ''" :disabled="switching" @change="changeStore">
+            <option disabled value="">请选择工作门店</option>
+            <option v-for="store in workspace.stores" :key="store.id" :value="store.id">{{ store.name }}</option>
+          </select>
+        </label>
+        <span v-if="workspace?.scope === 'headquarters'">总部工作台</span>
+        <button v-if="workspaceError" type="button" @click="loadWorkspace">{{ workspaceError }}，重新读取</button>
         <div class="account account--header" aria-label="当前登录状态">
           <div class="account__avatar" aria-hidden="true">{{ authStore.displayName.slice(0, 1) || '管' }}</div>
           <div class="account__meta">
@@ -63,7 +71,7 @@
           <p>{{ childError }}</p>
           <button type="button" class="ghost-button" @click="reloadCurrentPage">重新加载</button>
         </div>
-        <el-config-provider v-else :locale="zhCn"><RouterView /></el-config-provider>
+        <el-config-provider v-else-if="!switching && (workspace?.scope === 'headquarters' || workspace?.currentStoreId)" :locale="zhCn"><RouterView :key="workspace?.currentStoreId || 'headquarters'" /></el-config-provider>
       </section>
       <footer class="app-version">版本 {{ APP_VERSION }}</footer>
     </main>
@@ -71,7 +79,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onErrorCaptured, ref, watch } from 'vue'
+import { computed, onErrorCaptured, onMounted, ref, watch } from 'vue'
+import { fetchWorkspace, switchWorkspace } from '@/api/auth'
 import zhCn from 'element-plus/es/locale/lang/zh-cn'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
@@ -82,6 +91,45 @@ import wordmark from '@/assets/wordmark-official-transparent.png'
 const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
+const workspace = ref<Awaited<ReturnType<typeof fetchWorkspace>>>()
+const workspaceError = ref('')
+const switching = ref(false)
+
+async function loadWorkspace() {
+  workspaceError.value = ''
+  try {
+    workspace.value = await fetchWorkspace()
+  } catch {
+    workspace.value = undefined
+    workspaceError.value = '工作门店读取失败'
+  }
+}
+
+async function changeStore(event: Event) {
+  const storeId = (event.target as HTMLSelectElement).value
+  switching.value = true
+  workspaceError.value = ''
+  try {
+    await switchWorkspace(storeId)
+    try {
+      await authStore.refreshProfile()
+    } catch (error) {
+      authStore.logout()
+      await router.replace({ name: 'login' })
+      throw error
+    }
+    await router.replace({ name: 'dashboard' })
+    childError.value = ''
+  } catch {
+    workspaceError.value = '切换门店失败'
+  } finally {
+    const switchError = workspaceError.value
+    await loadWorkspace()
+    workspaceError.value ||= switchError
+    switching.value = false
+  }
+}
+onMounted(loadWorkspace)
 
 const expandedGroupKeys = ref(new Set<string>())
 const childError = ref('')
@@ -89,7 +137,7 @@ const childError = ref('')
 const titleMap: Record<string, { title: string; section: string }> = {
   'rental-settlements': { title: '分润与结算', section: '财务资金' },
   'cooperation-profiles': { title: '合作方档案', section: '合作服务' },
-  'cooperation-rules': { title: '取还与停车规则', section: '合作服务' },
+  'cooperation-rules': { title: '取还车服务', section: '增值费用中心' },
   'cooperation-service-orders': { title: '服务单', section: '合作服务' },
   'settlement-center': { title: '对账与结算中心', section: '财务资金' },
   mall: { title: '房车商城', section: '房车商城' },

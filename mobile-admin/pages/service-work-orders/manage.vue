@@ -48,6 +48,17 @@
           >取消原因：{{ detail.requirementSnapshot.cancelNote }}</view
         >
         <view v-if="detail.executorSnapshot?.name">执行主体：{{ detail.executorSnapshot.name }}</view>
+        <view v-for="operation in records" :key="operation.id" class="service-order-detail">
+          <view>{{ operationLabels[operation.action] }} · {{ stamp(operation.createdAt) }}</view>
+          <view>经办账号：{{ operation.actorId }}</view>
+          <template v-if="operation.recording">
+            <view>实际服务人员：{{ operation.recording.actualWorker }}</view>
+            <view>完工结果：{{ operation.recording.result }}</view>
+            <view v-if="operation.recording.serviceDocumentNo">服务单号：{{ operation.recording.serviceDocumentNo }}</view>
+          </template>
+          <view v-if="operation.reason">办理意见：{{ operation.reason }}</view>
+        </view>
+        <ServiceCompletionRecord v-if="canRecord(detail)" :key="detail.id" :order-id="detail.id" :partner="detail.executorSnapshot.subjectType === 'partner'" @saved="search" />
         <view v-for="task in detail.fulfillmentTasks" :key="task.id">履约任务：{{ task.taskNo }}</view>
         <view v-if="detail.incidentReport">异常单：{{ detail.incidentReport.reportNo }}</view>
         <view v-for="entry in detail.cooperationServiceOrders" :key="entry.id"
@@ -102,11 +113,20 @@ import { ref } from 'vue'
 import { onShow, onUnload } from '@dcloudio/uni-app'
 import { downloadPhoto, getSessionAccountId, request, requireSession } from '../../utils/api.js'
 import ServiceDispatchCreate from '../../components/ServiceDispatchCreate.vue'
+import ServiceCompletionRecord from '../../components/ServiceCompletionRecord.vue'
 import { useStaffIdentity } from '../../utils/staff-identity.js'
 import ServiceCleaningPackages from '../../components/ServiceCleaningPackages.vue'
 import ServiceDispatchChoice from '../../components/ServiceDispatchChoice.vue'
 const { identity } = useStaffIdentity()
+function canRecord(order) {
+  if (!identity.value?.hasStore || !['published', 'returned_for_rework'].includes(order.status) || order.assigneeId) return false
+  const executor = order.executorSnapshot
+  if (executor?.subjectType === 'partner') return identity.value.permissions.includes('fulfillment.partner.record')
+  return executor?.subjectType === 'technician' && !executor.accountId && order.serviceType === 'repair' && identity.value.permissions.includes('fulfillment.repair.record')
+}
 const showPackages = ref(false)
+const records = ref([])
+const operationLabels = { 'service_work_order.proxy_complete': '门店代录完工', 'service_work_order.complete': '执行人提交完工', 'service_work_order.return': '退回整改', 'service_work_order.approve': '验收通过' }
 const base = '/ops/v1/service-work-orders'
 const typeNames = {
   cleaning: '整备清洁',
@@ -155,6 +175,7 @@ function togglePackages() {
 }
 function closeDetail() {
   detail.value = null
+  records.value = []
   events.value = []
   assigning.value = false
   note.value = ''
@@ -219,6 +240,7 @@ function open(row) {
     const data = await request(`${base}/${encodeURIComponent(row.id)}/timeline`)
     if (!active()) return
     detail.value = data.workOrder
+    records.value = (data.operations || []).filter(operation => operationLabels[operation.action])
     events.value = data.events
   })
 }

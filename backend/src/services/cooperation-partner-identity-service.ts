@@ -1,4 +1,4 @@
-import type { PrismaClient } from '@prisma/client'
+import type { Prisma, PrismaClient } from '@prisma/client'
 import { createBusinessHttpError } from '../lib/http-error.js'
 
 export const partnerSelfPermissions = ['commission.earnings.self', 'cooperation.inquiries.self', 'cooperation.vehicles.self'] as const
@@ -6,6 +6,10 @@ export const partnerSelfPermissions = ['commission.earnings.self', 'cooperation.
 // Resolve from live database state on every request; JWT claims cannot revive a binding.
 export async function findActiveCooperationPartner(db: PrismaClient, accountId: string) {
   if (process.env.COOPERATION_MANAGEMENT_ENABLED !== 'true') return null
+  return findActivePartnerBinding(db, accountId)
+}
+
+export async function findActivePartnerBinding(db: Prisma.TransactionClient, accountId: string) {
   const binding = await db.cooperationPartnerAccountBinding.findUnique({
     where: { accountId },
     include: { account: { select: { status: true } }, partner: { include: { stores: { select: { storeId: true } } } } }

@@ -48,9 +48,17 @@ describe('增值费用删除和封顶接口', () => {
 
   it('rejects an administrator without the delete action permission', async () => {
     const item = await createFee('test-delete-no-permission')
-    const limitedToken = app.jwt.sign({ sub: 'test-no-delete-account', userType: 'pc_admin', roles: [{ id: 5, code: 'content_admin', name: '内容管理员', type: 'admin' }], phone: '13900009999' })
-    expect((await remove(item.id, 1, limitedToken)).statusCode).toBe(403)
-    expect(await prisma.valueFee.findUnique({ where: { id: item.id } })).not.toBeNull()
+    const { passwordHash } = await prisma.account.findUniqueOrThrow({ where: { phone: '13900000000' }, select: { passwordHash: true } })
+    const employee = await prisma.account.create({ data: { phone: '13900009999', passwordHash, nickname: '费用权限测试', userType: 'staff', staffScope: 'headquarters', roles: [{ id: 5, code: 'content_admin', name: '内容管理员', type: 'admin' }] } })
+    try {
+      const login = await app.inject({ method: 'POST', url: '/api/v1/auth/login', payload: { phone: employee.phone, password: 'Passw0rd!' } })
+      expect(login.statusCode).toBe(200)
+      expect((await remove(item.id, 1, login.json().data.token)).statusCode).toBe(403)
+      expect(await prisma.valueFee.findUnique({ where: { id: item.id } })).not.toBeNull()
+    } finally {
+      await prisma.account.delete({ where: { id: employee.id } })
+      await prisma.valueFee.deleteMany({ where: { id: item.id } })
+    }
   })
 
   it('rolls back deletion when persistence of the audit snapshot fails', async () => {

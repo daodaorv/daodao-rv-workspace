@@ -56,10 +56,11 @@ afterAll(async () => { await cleanup(); await app.close() })
 describe('unified reception conversation contract', () => {
   it('微信平台客服记录回复时复用原消息，撤权后无法继续接待', async () => {
     const roles = [{ id: 1, code: 'pc_admin', name: '平台管理员', type: 'admin' }]
-    const staff = await prisma.account.create({ data: { phone: '13900176547', passwordHash: 'disabled', nickname: '移动接待验收', userType: 'mobile_admin', roles } })
-    const headers = { authorization: 'Bearer ' + app.jwt.sign({ sub: staff.id, phone: staff.phone, userType: 'mobile_admin', roles }) }
+    const { passwordHash } = await prisma.account.findUniqueOrThrow({ where: { phone: '13900000000' }, select: { passwordHash: true } })
+    const staff = await prisma.account.create({ data: { phone: '13900176547', passwordHash, nickname: '移动接待验收', userType: 'staff', staffScope: 'headquarters', roles } })
     const path = '/api/ops/v1/conversations/' + CONVERSATION_ID
     try {
+      const headers = { authorization: 'Bearer ' + await login(staff.phone) }
       const send = { method: 'POST' as const, url: path + '/replies', headers, payload: { requestId: 'isolated-mobile-reply', content: '本地验收回复' } }
       const response = await app.inject(send)
       expect(response.statusCode, response.body).toBe(200)

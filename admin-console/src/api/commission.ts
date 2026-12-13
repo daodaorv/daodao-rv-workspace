@@ -5,9 +5,13 @@ export interface CommissionPlanScope { id:string; resourceType:string; resourceI
 export interface CommissionPlan { rentalTerms?: RentalPlanTerms | null; serviceRules?: { directBps?: number; franchiseBps?: number; channelBps?: number; departureBps?: number; returnBps?: number } | null; snapshot?: { rentalTerms?: RentalPlanTerms; serviceRules?: CommissionPlan['serviceRules'] }; effectiveTo?: string | null; id:string; planNo:string; version:number; businessType:string; status:string; basisType:string; participants:Array<{partyId:string;role:string;basisPoints:number}>; applicableFeeTypes:string[]; excludedFeeTypes:string[]; settlementTrigger:string; settlementCycle:string; refundAdjustmentRule:string; refundWindowDays:number; scopes:CommissionPlanScope[]; createdAt:string }
 export interface FeeItem { id:string; feeType:string; name:string; amountCents:number; excludeFromCommission?:boolean }
 export interface CommissionExcludedItem { id:string; feeType:string; name:string; amountCents:number }
-export type CommissionSettlementMethod = 'bank_transfer' | 'wallet' | 'internal'
+export type CommissionSettlementMethod = 'bank_transfer' | 'wallet' | 'internal' | 'hosting_income'
 export interface CommissionAllocation { settlementMethod:CommissionSettlementMethod; settlementBatchId?:string|null; platformBalance?:{operatingCents:number;extraCommissionCents:number;retainedCents:number}|null; id:string; orderId:string; orderNo?:string|null; partyId:string; partyRole:string; partyName?:string; businessType?:string|null; basisCents:number; basisPoints:number; amountCents:number; adjustmentCents:number; payableCents:number; excludedCents:number; excludedItems:CommissionExcludedItem[]; status:string; settledAt?:string|null; createdAt:string }
-export const listCommissionPlans=(params={})=>request<{items:CommissionPlan[];total:number}>('/admin/v1/commission/plans?'+encodeOptionalQuery(params))
+export type CommissionPlanRemoval = 'deleted' | 'disabled'
+export type ListedCommissionPlan = CommissionPlan & { isReferenced: boolean }
+export const listCommissionPlans=(params={})=>request<{items:ListedCommissionPlan[];total:number}>('/admin/v1/commission/plans?'+encodeOptionalQuery(params))
+export const removeCommissionPlan = (id: string, expectedAction: CommissionPlanRemoval) =>
+  request<{ action: CommissionPlanRemoval }>(`/admin/v1/commission/plans/${encodeURIComponent(id)}?expectedAction=${expectedAction}`, { method: 'DELETE' })
 export const createCommissionPlan=(body:Record<string,unknown>)=>request<CommissionPlan>('/admin/v1/commission/plans',{method:'POST',body:JSON.stringify(body)})
 export const approveCommissionPlan=(id:string,reason:string)=>request<CommissionPlan>(`/admin/v1/commission/plans/${id}/approve`,{method:'POST',body:JSON.stringify({reason})})
 export const listCommissionAllocations=(params: {orderId?:string;partyId?:string;partyRole?:string;businessType?:string;planId?:string;status?:string;page?:string;pageSize?:string}={})=>{

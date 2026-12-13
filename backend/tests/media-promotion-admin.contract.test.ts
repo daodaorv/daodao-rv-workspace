@@ -11,10 +11,10 @@ vi.mock('../src/services/media-promotion-service.js', () => ({
 function buildApp(input: { roles: Array<{ id: number; code: string; name: string; type: string }>; jobs?: unknown[]; total?: number }) {
   const app = Fastify()
   app.decorate('authenticate', async (request: any) => {
-    request.user = { sub: 'operator-1', phone: '13800000000', userType: 'pc_admin', roles: [] }
+    request.user = { sub: 'operator-1', phone: '13800000000', userType: 'staff', staffScope: 'headquarters', status: 'active', roles: [] }
   })
   app.decorate('prisma', {
-    account: { findUnique: vi.fn(async () => ({ userType: 'pc_admin', roles: input.roles, adminStoreId: null, adminOrganizationId: null })) },
+    account: { findUnique: vi.fn(async () => ({ userType: 'staff', staffScope: 'headquarters', status: 'active', roles: input.roles, adminStoreId: null, adminOrganizationId: null })) },
     adminRolePermission: { findMany: vi.fn(async () => [{ roleCode: 'content_admin', permissions: ['content.page_decoration.manage'] }, { roleCode: 'pc_admin', permissions: ['content.page_decoration.manage'] }]) },
     mediaPromotionJob: {
       findMany: vi.fn(async () => input.jobs ?? []),

@@ -8,12 +8,12 @@ import { z } from 'zod'
 import { success } from '../lib/response.js'
 import { persistMultipartUpload } from '../lib/upload-asset.js'
 import { validateStoreOwnerSelection } from '../services/store-ownership-rules.js'
-import { normalizeRoleValues, resolveRolePermissions } from '../services/system-role-service.js'
 import {
   buildPagination,
   createHttpError,
   ensureAdminStoreScope,
   ensurePcAdminUser,
+  getAdminAuthorizationContext,
   getAdminDataScope,
   toIsoString,
   type AdminDataScopeContext
@@ -74,21 +74,6 @@ const serviceCapabilitySchema = z.object({
   description: z.string().trim().max(200).optional().default('')
 })
 
-const notificationReceiverSchema = z.object({
-  accountId: z.string().trim().min(1).max(80).optional(),
-  name: z.string().trim().min(1).max(60),
-  phone: z.string().trim().min(1).max(40),
-  role: z.string().trim().min(1).max(40),
-  channels: z.array(z.string().trim().min(1).max(30)).max(10).default([])
-})
-
-const defaultAssigneeSchema = z.object({
-  taskType: z.string().trim().min(1).max(40),
-  assigneeId: z.string().trim().min(1).max(80),
-  assigneeName: z.string().trim().min(1).max(60),
-  assigneePhone: z.string().trim().min(1).max(40)
-})
-
 const updateStoreSchema = z.object({
   cityId: z.string().trim().min(1).max(40).optional(),
   storeType: z.enum(['direct', 'agency', 'partner']).optional(),
@@ -113,8 +98,6 @@ const updateStoreSchema = z.object({
 const updateStoreConfigurationSchema = z.object({
   mallViewingCapacity: z.number().int().min(1).max(50).optional(),
   serviceCapabilities: z.array(serviceCapabilitySchema).max(20).optional(),
-  notificationReceivers: z.array(notificationReceiverSchema).max(20).optional(),
-  defaultAssignees: z.array(defaultAssigneeSchema).max(20).optional(),
   reason: z.string().trim().max(200).optional().default('')
 })
 
@@ -323,54 +306,13 @@ function normalizeServiceArea(value: unknown) {
   }
 }
 
-function normalizeNotificationReceivers(value: unknown) {
-  return normalizeJsonObjectArray(value, (item) => {
-    const accountId = normalizeString(item.accountId)
-    const name = normalizeString(item.name)
-    const phone = normalizeString(item.phone)
-    const role = normalizeString(item.role)
-    if ((!accountId && !name) || !phone || !role) {
-      return null
-    }
-
-    return {
-      accountId,
-      name,
-      phone,
-      role,
-      channels: normalizeJsonStringArray(item.channels)
-    }
-  })
-}
-
-function normalizeDefaultAssignees(value: unknown) {
-  return normalizeJsonObjectArray(value, (item) => {
-    const taskType = normalizeString(item.taskType)
-    const assigneeId = normalizeString(item.assigneeId)
-    const assigneeName = normalizeString(item.assigneeName)
-    const assigneePhone = normalizeString(item.assigneePhone)
-    if (!taskType || !assigneeId || !assigneeName || !assigneePhone) {
-      return null
-    }
-
-    return {
-      taskType,
-      assigneeId,
-      assigneeName,
-      assigneePhone
-    }
-  })
-}
-
-function normalizeStoreConfiguration(store: Pick<StoreWithRelations, 'mallViewingCapacity' | 'serviceCapabilities' | 'serviceFeeRules' | 'crossStoreReturnRules' | 'notificationReceivers' | 'defaultAssignees' | 'rentalServiceFeeCents'>) {
+function normalizeStoreConfiguration(store: Pick<StoreWithRelations, 'mallViewingCapacity' | 'serviceCapabilities' | 'serviceFeeRules' | 'crossStoreReturnRules' | 'rentalServiceFeeCents'>) {
   return {
     rentalServiceFeeCents: store.rentalServiceFeeCents,
     mallViewingCapacity: store.mallViewingCapacity,
     serviceCapabilities: normalizeServiceCapabilities(store.serviceCapabilities),
     serviceFeeRules: normalizeServiceFeeRules(store.serviceFeeRules),
     crossStoreReturnRules: normalizeCrossStoreReturnRules(store.crossStoreReturnRules),
-    notificationReceivers: normalizeNotificationReceivers(store.notificationReceivers),
-    defaultAssignees: normalizeDefaultAssignees(store.defaultAssignees)
   }
 }
 
@@ -617,8 +559,6 @@ async function createStore(app: FastifyInstance, storeId: string, actorId: strin
           serviceArea: body.serviceArea ? toJsonInput(body.serviceArea) : Prisma.DbNull,
           status: body.status,
           serviceCapabilities: toJsonInput(body.serviceCapabilities ?? []),
-          notificationReceivers: toJsonInput(body.notificationReceivers ?? []),
-          defaultAssignees: toJsonInput(body.defaultAssignees ?? []),
           mallViewingCapacity: body.mallViewingCapacity ?? 1
         }
       })
@@ -761,8 +701,6 @@ async function saveStoreConfiguration(app: FastifyInstance, id: string, actorId:
         where: { id },
         data: {
           ...(body.serviceCapabilities !== undefined ? { serviceCapabilities: toJsonInput(body.serviceCapabilities) } : {}),
-          ...(body.notificationReceivers !== undefined ? { notificationReceivers: toJsonInput(body.notificationReceivers) } : {}),
-          ...(body.defaultAssignees !== undefined ? { defaultAssignees: toJsonInput(body.defaultAssignees) } : {}),
           ...(body.mallViewingCapacity !== undefined ? { mallViewingCapacity: body.mallViewingCapacity } : {})
         },
         include: storeInclude
@@ -791,74 +729,12 @@ async function saveStoreConfiguration(app: FastifyInstance, id: string, actorId:
     })
 }
 
-async function storeConfigurationOptions(app: FastifyInstance, accountScope: Prisma.AccountWhereInput) {
-    const activeAccounts = await app.prisma.account.findMany({
-        where: {
-          ...accountScope, status: 'active',
-          userType: { in: ['pc_admin', 'mobile_admin'] }
-        },
-        select: {
-          id: true,
-          phone: true,
-          nickname: true,
-          roles: true,
-          userType: true
-        },
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-        take: 200
-      })
-    const notificationAccounts = activeAccounts
-      .filter((account) => account.userType === 'pc_admin')
-      .map((account) => ({
-        id: account.id,
-        nickname: account.nickname,
-        phone: account.phone,
-        roleCode: 'pc_admin',
-        roleName: 'PC管理员'
-      }))
-    const assignees = activeAccounts
-      .filter((account) => account.userType === 'mobile_admin')
-      .map((account) => ({
-        id: account.id,
-        nickname: account.nickname,
-        phone: account.phone,
-        roleCode: 'mobile_admin',
-        roleName: '移动管理员'
-      }))
-
-
-
-    return success({
-      storeFee: {
-        enabled: true,
-        serviceFeeRules: [],
-        crossStoreReturnRules: { enabled: true, pricingMode: 'distance', baseFee: 0, perKmFee: 0, freeDistanceKm: 0, description: '异地还车费用请到系统配置维护。' },
-        description: '门店服务费由门店收费设置维护；异地还车费由系统配置维护。'
-      },
-      notificationAccounts,
-      assignees,
-      channelOptions: [
-        { code: 'sms', name: '短信' },
-        { code: 'in_app', name: '站内信' },
-        { code: 'wechat', name: '微信' }
-      ],
-      taskTypeOptions: [
-        { code: 'pickup', name: '取车交付' },
-        { code: 'return', name: '还车验收' },
-        { code: 'hosting_verify', name: '托管核验' }
-      ]
-    })
-}
-
 export function registerOpsStoreDirectory(app: FastifyInstance) {
   async function storeScope(request: FastifyRequest): Promise<Prisma.StoreWhereInput> {
-    if (request.user.userType !== 'mobile_admin') throw createHttpError(403, '请使用员工账号')
-    const staff = await app.prisma.account.findFirst({ where: { id: request.user.sub, userType: 'mobile_admin', status: 'active' }, select: { roles: true, adminStoreId: true, adminOrganizationId: true } })
-    const roles = normalizeRoleValues(staff?.roles)
-    if (!staff || !(await resolveRolePermissions(app.prisma, roles)).includes('stores.view')) throw createHttpError(403, '无城市门店权限')
-    const platform = roles.some(role => role.code === 'pc_admin')
-    if (!platform && !staff.adminStoreId) throw createHttpError(403, '当前员工未绑定门店')
-    return platform ? {} : { id: staff.adminStoreId!, cityId: staff.adminOrganizationId ?? undefined }
+    const { dataScope } = await getAdminAuthorizationContext(app, request, 'stores.view')
+    if (dataScope.type === 'platform') return {}
+    if (!dataScope.storeId) throw createHttpError(403, '请选择有权限的门店')
+    return { id: dataScope.storeId }
   }
   async function authorizeCityMaintenance(request: FastifyRequest) {
     const scope = await storeScope(request)
@@ -895,35 +771,15 @@ export function registerOpsStoreDirectory(app: FastifyInstance) {
     if (!store) throw createHttpError(404, '未找到可维护的门店')
     return uploadStoreImage(app, request, id, purpose, scope)
   })
-  app.get('/v1/stores/:id/configuration-options', { preHandler: app.authenticate }, async request => {
-    const scope = await storeScope(request)
-    const { id } = z.object({ id: z.string().min(1).max(191) }).parse(request.params)
-    const store = await app.prisma.store.findFirst({ where: { AND: [{ id }, scope] }, select: { cityId: true } })
-    if (!store) throw createHttpError(404, '未找到可维护的门店')
-    return storeConfigurationOptions(app, scope.id ? { adminStoreId: id, OR: [{ adminOrganizationId: null }, { adminOrganizationId: store.cityId }] } : {})
-  })
   app.patch('/v1/stores/:id/configuration', { preHandler: app.authenticate }, async request => {
     const scope = await storeScope(request)
     const { id } = z.object({ id: z.string().min(1).max(191) }).parse(request.params)
     const { previousUpdatedAt, ...body } = updateStoreConfigurationSchema.extend({
       previousUpdatedAt: z.string().datetime(), reason: z.string().trim().min(1).max(200)
     }).strict().parse(request.body)
-    if (body.mallViewingCapacity === undefined && !body.serviceCapabilities && !body.notificationReceivers && !body.defaultAssignees) throw createHttpError(400, '请填写要更新的门店配置')
+    if (body.mallViewingCapacity === undefined && !body.serviceCapabilities) throw createHttpError(400, '请填写要更新的门店配置')
     const store = await app.prisma.store.findFirst({ where: { AND: [{ id }, scope] }, select: { cityId: true } })
     if (!store) throw createHttpError(404, '未找到可维护的门店')
-    if (body.notificationReceivers || body.defaultAssignees) {
-      const { data: options } = await storeConfigurationOptions(app, scope.id ? { adminStoreId: id, OR: [{ adminOrganizationId: null }, { adminOrganizationId: store.cityId }] } : {})
-      if (body.notificationReceivers) body.notificationReceivers = body.notificationReceivers.map(receiver => {
-        const account = options.notificationAccounts.find(item => item.id === receiver.accountId)
-        if (!account || receiver.channels.some(channel => !options.channelOptions.some(item => item.code === channel))) throw createHttpError(400, '请选择有效的通知接收人和渠道')
-        return { accountId: account.id, name: account.nickname, phone: account.phone, role: account.roleName, channels: [...new Set(receiver.channels)] }
-      })
-      if (body.defaultAssignees) body.defaultAssignees = body.defaultAssignees.map(assignee => {
-        const account = options.assignees.find(item => item.id === assignee.assigneeId)
-        if (!account || !options.taskTypeOptions.some(item => item.code === assignee.taskType)) throw createHttpError(400, '请选择有效的任务和执行人')
-        return { taskType: assignee.taskType, assigneeId: account.id, assigneeName: account.nickname, assigneePhone: account.phone }
-      })
-    }
     return saveStoreConfiguration(app, id, request.user.sub, body, scope, previousUpdatedAt)
   })
   app.patch('/v1/stores/:id/profile', { preHandler: app.authenticate }, async request => {
@@ -990,11 +846,6 @@ export async function registerAdminStoreRoutes(app: FastifyInstance) {
 
   registerOwnerOptions(app, ensurePcAdminUser)
 
-  app.get('/v1/stores/configuration-options', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
-    await getAdminDataScope(app, request)
-    return storeConfigurationOptions(app, {})
-  })
 
   app.post('/v1/stores', { preHandler: [app.authenticate] }, async (request) => {
     ensurePcAdminUser(request)

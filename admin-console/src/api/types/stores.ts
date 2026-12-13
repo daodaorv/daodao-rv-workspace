@@ -77,21 +77,6 @@ export interface AdminStoreServiceCapability {
   description?: string
 }
 
-export interface AdminStoreNotificationReceiver {
-  accountId?: string
-  name: string
-  phone: string
-  role: string
-  channels: string[]
-}
-
-export interface AdminStoreDefaultAssignee {
-  taskType: string
-  assigneeId: string
-  assigneeName: string
-  assigneePhone: string
-}
-
 export interface AdminStoreContactOption {
   id: string
   nickname: string
@@ -122,8 +107,6 @@ export interface AdminStoreRecord extends StoreItem {
   reviewCount: number
   serviceArea: AdminStoreServiceArea
   serviceCapabilities: AdminStoreServiceCapability[]
-  notificationReceivers: AdminStoreNotificationReceiver[]
-  defaultAssignees: AdminStoreDefaultAssignee[]
   auditLogs: AdminStoreAuditLog[]
   summary: AdminStoreSummary
   createdAt: string
@@ -213,8 +196,6 @@ export interface UpdateAdminStoreConfigurationParams {
   mallViewingCapacity?: number
   storeId: string
   serviceCapabilities?: AdminStoreServiceCapability[]
-  notificationReceivers?: AdminStoreNotificationReceiver[]
-  defaultAssignees?: AdminStoreDefaultAssignee[]
 }
 
 export interface UpdateAdminStoreStatusParams {

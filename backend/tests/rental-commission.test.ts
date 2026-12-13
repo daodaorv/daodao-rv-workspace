@@ -1,3 +1,4 @@
+import { calculateHostingDistribution } from '../src/services/rental-hosting-distribution.js'
 import type { Prisma } from '@prisma/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { calculateRentalCommission, postRentalCommissionAtCompletion, resolveRentalCommissionAtBooking } from '../src/services/rental-commission.js'
@@ -32,19 +33,69 @@ describe('租赁分润', () => {
     expect(() => calculateRentalCommission({ feeItems: fees, participants, source: null, sharerAccountId: 'sharer', channelPartnerId: 'channel' })).toThrow('同一订单只能归属分享用户或渠道')
   })
 
-  it('托管方案按有效合同的配置比例选择，不影响合同本身', async () => {
+  it('托管预约按方案范围匹配，与车主比例无关', async () => {
     vi.stubEnv('COMMISSION_MANAGEMENT_ENABLED', 'true')
-    const binding = { status: 'active', contractStatus: 'active', terminatedAt: null, contractStartDate: null, contractEndDate: null, revenueSharePercent: 70 }
-    const plan = (percent: number) => ({ id: `plan-${percent}`, version: 1, snapshot: { rentalTerms: { sourceType: 'hosting', ownerBasisPoints: percent * 100 } }, scopes: [] })
+    const plan = { id: 'general', version: 2, snapshot: { rentalTerms: { sourceType: 'hosting', hostingBasis: 'order_distributable' } }, scopes: [] }
     const tx = {
-      vehicle: { findUniqueOrThrow: vi.fn().mockResolvedValue({ sourceType: 'hosting', sourceOwnerId: 'owner' }) },
-      commissionPlan: { findMany: vi.fn().mockResolvedValue([plan(60), plan(70)]) },
-      hostingVehicleBinding: { findMany: vi.fn().mockResolvedValue([binding]) },
+      $queryRaw: vi.fn().mockResolvedValue([{ id: plan.id }]),
+      vehicle: { findUniqueOrThrow: vi.fn().mockResolvedValue({ sourceType: 'hosting' }) },
+      commissionPlan: { findMany: vi.fn().mockResolvedValue([plan, { ...plan, id: 'specific', scopes: [{ resourceType: 'vehicle', resourceId: 'A' }] }]) },
       commissionFeeRule: { findMany: vi.fn().mockResolvedValue([]) }
     } as unknown as Prisma.TransactionClient
-    expect(await resolveRentalCommissionAtBooking(tx, 'vehicle', new Date('2026-12-02T01:00:00Z'), [])).toMatchObject({ commissionPlanId: 'plan-70' })
-    binding.revenueSharePercent = 68
-    expect(await resolveRentalCommissionAtBooking(tx, 'vehicle', new Date('2026-12-02T01:00:00Z'), [])).not.toHaveProperty('commissionPlanId')
+    expect((await resolveRentalCommissionAtBooking(tx, 'A', new Date(), [])).commissionPlanId).toBe('specific')
+    expect((await resolveRentalCommissionAtBooking(tx, 'B', new Date(), [])).commissionPlanId).toBe('general')
+  })
+
+  it.each(['self_operated', 'partner'])('新预约跳过旧版 %s 方案并使用同来源的统一基数版本', async sourceType => {
+    vi.stubEnv('COMMISSION_MANAGEMENT_ENABLED', 'true')
+    const legacy = { id: 'old', version: 1, refundWindowDays: 0, scopes: [], snapshot: { rentalTerms: { sourceType } } }
+    const current = { ...legacy, id: 'new', version: 2, snapshot: { rentalTerms: { sourceType, distributionBasis: 'order_distributable' } } }
+    const findMany = vi.fn().mockResolvedValueOnce([legacy]).mockResolvedValueOnce([legacy, current])
+    const tx = { vehicle: { findUniqueOrThrow: vi.fn().mockResolvedValue({ sourceType, sourceOwnerId: 'supplier' }) },
+      commissionPlan: { findMany }, commissionFeeRule: { findMany: vi.fn().mockResolvedValue([]) }, $queryRaw: vi.fn().mockResolvedValue([{ id: 'new' }]) } as unknown as Prisma.TransactionClient
+    expect((await resolveRentalCommissionAtBooking(tx, 'car', new Date(), [])).commissionPlanId).toBeUndefined()
+    expect(await resolveRentalCommissionAtBooking(tx, 'car', new Date(), [])).toMatchObject({ commissionPlanId: 'new', commissionPlanVersion: 2, rentalSource: { sourceType, terms: null } })
+  })
+
+  it('托管各方共用实收基数，门店按服务费拆分且保留同一收款人的两个门店', () => {
+    const pickup = { id: 'A', name: '发车店', storeType: 'partner', ownerPartnerId: 'franchise' }
+    const input = { fees, ownerId: 'owner', ownerPercent: 70, pickup, dropoff: { ...pickup, id: 'B' }, serviceRules: { franchiseBps: 1000, departureBps: 6000, returnBps: 4000 } }
+    const promoted = calculateHostingDistribution({ ...input, promotion: { role: 'user', partyId: 'customer', basisPoints: 500 } })
+    expect(promoted.sourceCents).toBe(70000)
+    expect(promoted.allocations.map(row => row.amountCents)).toEqual([15000, 70000, 10000, 5000])
+    expect(promoted.stores.map(store => store.amountCents)).toEqual([6000, 4000])
+    expect(calculateHostingDistribution(input).platformRemainderCents).toBe(20000)
+    expect(() => calculateHostingDistribution({ ...input, ownerPercent: 95 })).toThrow('超过')
+    const full = calculateHostingDistribution({ ...input, ownerPercent: 90 })
+    expect(full.platformRemainderCents).toBe(0)
+    expect(full.allocations.reduce((total, row) => total + row.amountCents, 0)).toBe(full.distributableCents)
+    const zero = calculateHostingDistribution({ ...input, fees: [fees[1]] })
+    expect(zero.distributableCents).toBe(0)
+    expect(zero.allocations.every(row => row.amountCents === 0)).toBe(true)
+    const penny = calculateHostingDistribution({ ...input, ownerPercent: 0, fees: [{ ...fees[0]!, amountCents: 19 }] })
+    expect(penny.stores.map(store => store.amountCents)).toEqual([0, 1])
+  })
+
+  it('完单读取交车合同及门店快照，计入已付附加费，重复调用沿用已入账结果', async () => {
+    vi.stubEnv('COMMISSION_MANAGEMENT_ENABLED', 'true')
+    const store = { id: 'pickup', name: '直营店', storeType: 'direct', ownerPartnerId: null }
+    const order = {
+      id: 'order', orderNo: 'N1', status: 'completed', commissionPlanId: 'plan', actualAmount: 95000,
+      vehicleId: 'B', pickupStoreId: store.id, returnStoreId: store.id,
+      commissionFeeSnapshot: [{ id: 'rent', feeType: 'rental_fee', name: '租金', amountCents: 95000 }],
+      rentalAdditionalCharges: [{ id: 'extra', amount: 5000, feeSnapshot: { name: '可分润附加项' } }],
+      hostingCompletionSnapshot: { vehicleId: 'B', status: 'eligible', ownerAccountId: 'owner', revenueSharePercent: 60 },
+      attributionSnapshot: { sharerAccountId: 'ref', rentalSource: { sourceType: 'hosting' }, hostingPickup: { vehicleId: 'B', pickup: store, dropoff: store }, rentalShareReward: { ruleId: 'r', sharerAccountId: 'ref', basisPoints: 500 } }
+    }
+    const plan = { id: 'plan', version: 1, participants: [], snapshot: { rentalTerms: { sourceType: 'hosting', hostingBasis: 'order_distributable' }, serviceRules: { directBps: 1000 } } }
+    const insert = vi.fn()
+    const db = { $queryRaw: vi.fn(), order: { findUniqueOrThrow: vi.fn().mockResolvedValue(order), update: vi.fn().mockImplementation(({ data }) => Object.assign(order, data)) }, commissionPlan: { findUniqueOrThrow: vi.fn().mockResolvedValue(plan), findUnique: vi.fn().mockResolvedValue(plan) }, commissionAllocation: { findFirst: vi.fn().mockResolvedValue({ id: 'prior' }), findMany: vi.fn().mockResolvedValue([{ partyId: 'ref', partyRole: 'user', amountCents: 5000, basisCents: 100000, basisPoints: 500, planId: 'plan', planVersion: 1 }]), upsert: insert }, paymentRefund: { findMany: vi.fn().mockResolvedValue([]) } }
+    const tx = db as unknown as Prisma.TransactionClient
+    await postRentalCommissionAtCompletion(tx, order.id)
+    await postRentalCommissionAtCompletion(tx, order.id)
+    expect(insert.mock.calls.map(([args]) => [args.create.partyRole, args.create.amountCents, args.create.basisCents])).toEqual([
+      ['platform', 25000, 100000], ['hosting_owner', 60000, 100000], ['store', 10000, 100000], ['user', 5000, 100000]
+    ])
   })
 
   it('未完成不写分录，完成后生成分录且退款仅冲减已生成金额', async () => {

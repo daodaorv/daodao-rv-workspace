@@ -1938,10 +1938,11 @@ describe('admin finance contract', () => {
 
   it('allows platform mobile finance but rejects store accounts on every refund action', async () => {
     const staff = await prisma.account.create({ data: {
-      phone: '13700000179', passwordHash: 'isolated-test', nickname: '退款验收员工', status: 'active', userType: 'mobile_admin',
+      phone: '13700000179', passwordHash: 'isolated-test', nickname: '退款验收员工', status: 'active', userType: 'staff', staffScope: 'headquarters',
       roles: [{ id: 6, code: 'finance_admin', name: '财务管理员', type: 'admin' }]
     } })
-    const headers = { authorization: `Bearer ${app.jwt.sign({ sub: staff.id, userType: 'mobile_admin', phone: staff.phone, roles: [] })}` }
+    const session = await prisma.session.create({ data: { accountId: staff.id, refreshTokenHash: crypto.randomUUID(), expiresAt: new Date(Date.now() + 600000) } })
+    const headers = { authorization: `Bearer ${app.jwt.sign({ sub: staff.id, userType: 'staff', sessionId: session.id, phone: staff.phone, roles: [] })}` }
     const url = '/api/ops/v1/finance/refunds'
     try {
       const capabilities = await app.inject({ method: 'GET', url: `${url}/capabilities`, headers })
@@ -1952,7 +1953,13 @@ describe('admin finance contract', () => {
         paymentNo: 'isolated-test', amount: 1, reason: '验证二次确认', secondConfirmText: '错误确认'
       } })
       expect(invalid.statusCode, invalid.body).toBe(400)
-      await prisma.account.update({ where: { id: staff.id }, data: { adminStoreId: 'store_hz_001' } })
+      await prisma.account.update({ where: { id: staff.id }, data: { staffScope: 'store', staffStores: { create: { storeId: 'store_hz_001' } } } })
+      await prisma.staffStoreRoleGrant.create({ data: { accountId: staff.id, storeId: 'store_hz_001', roleCode: 'finance_admin' } })
+      await prisma.account.update({ where: { id: staff.id }, data: { staffScope: 'headquarters', usesScopedRoleGrants: true } })
+      const scoped = await app.inject({ method: 'GET', url: url + '/capabilities', headers })
+      expect(scoped.json().data).toMatchObject({ canView: false, canCreate: false, canReview: false })
+      expect((await app.inject({ method: 'PATCH', url: url + '/test/review', headers })).statusCode).toBe(403)
+      await prisma.account.update({ where: { id: staff.id }, data: { staffScope: 'store', usesScopedRoleGrants: false } })
       for (const [method, suffix] of [['GET', ''], ['GET', '/preview?paymentNo=PMADMIN001'], ['POST', ''], ['PATCH', '/test/review'], ['POST', '/test/query']] as const) {
         const denied = await app.inject({ method, url: url + suffix, headers })
         expect(denied.statusCode, denied.body).toBe(403)
@@ -1964,10 +1971,11 @@ describe('admin finance contract', () => {
 
   it('微信退款预览与 PC 使用同一收费项，退款快照以服务端标记为准', async () => {
     const staff = await prisma.account.create({ data: {
-      phone: '13700000180', passwordHash: 'isolated-test', nickname: '退款收费项验收', status: 'active', userType: 'mobile_admin',
+      phone: '13700000180', passwordHash: 'isolated-test', nickname: '退款收费项验收', status: 'active', userType: 'staff', staffScope: 'headquarters',
       roles: [{ id: 6, code: 'finance_admin', name: '财务管理员', type: 'admin' }]
     } })
-    const mobileHeaders = { authorization: `Bearer ${app.jwt.sign({ sub: staff.id, userType: 'mobile_admin', phone: staff.phone, roles: [] })}` }
+    const session = await prisma.session.create({ data: { accountId: staff.id, refreshTokenHash: crypto.randomUUID(), expiresAt: new Date(Date.now() + 600000) } })
+    const mobileHeaders = { authorization: `Bearer ${app.jwt.sign({ sub: staff.id, userType: 'staff', sessionId: session.id, phone: staff.phone, roles: [] })}` }
     const payment = await prisma.payment.findUniqueOrThrow({ where: { paymentNo: 'PMADMIN001' } })
     const fee = { id: 'store_service_fee', feeType: 'basic_service', name: '门店服务费', amountCents: 3000, excludeFromCommission: true }
     const rentalFee = { id: 'rental_fee', feeType: 'rental_fee', name: '车辆租赁费', amountCents: 10000, excludeFromCommission: false }

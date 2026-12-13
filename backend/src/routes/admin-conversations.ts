@@ -6,7 +6,7 @@ import { insensitiveWhere } from '../lib/mysql-search.js'
 import type { Prisma } from '@prisma/client'
 import { z } from 'zod'
 import { success } from '../lib/response.js'
-import { buildPagination, createHttpError, ensurePcAdminUser, ensurePlatformStaffPermission } from './admin-helpers.js'
+import { buildPagination, createHttpError, ensurePlatformStaffPermission } from './admin-helpers.js'
 import { sendFailureMetadata, sendWechatText, WechatCustomerError } from '../services/wechat-customer-channel.js'
 
 const listSchema = z.object({
@@ -71,10 +71,9 @@ async function requireConversation(app: FastifyInstance, id: string) {
   return conversation
 }
 
-export async function registerAdminConversationRoutes(app: FastifyInstance, mobile = false) {
+export async function registerAdminConversationRoutes(app: FastifyInstance) {
   async function authorize(request: FastifyRequest) {
-    if (mobile) await ensurePlatformStaffPermission(app, request, 'content.customer_service.manage')
-    else ensurePcAdminUser(request)
+    await ensurePlatformStaffPermission(app, request, 'content.customer_service.manage')
   }
   app.get('/v1/conversations', { preHandler: [app.authenticate] }, async (request) => {
     await authorize(request)

@@ -19,12 +19,6 @@ const reviewHostingOwnerCarApplicationSchema = z.object({
   remark: z.string().trim().max(200).optional()
 })
 
-function ensurePcAdminUser(request: { user: { userType: string } }) {
-  if (request.user.userType !== 'pc_admin') {
-    throw new Error('pc admin permission required')
-  }
-}
-
 function sendError(reply: { status: (code: number) => { send: (payload: unknown) => unknown } }, statusCode: number, message: string) {
   return reply.status(statusCode).send({
     code: statusCode,
@@ -35,9 +29,8 @@ function sendError(reply: { status: (code: number) => { send: (payload: unknown)
 
 export async function registerAdminHostingOwnerCarApplicationRoutes(app: FastifyInstance, mobile = false) {
   app.get('/v1/hosting/owner-car-applications', { preHandler: [app.authenticate] }, async (request, reply) => {
-    if (mobile) await ensurePlatformStaffPermission(app, request, 'hosting.owner_car.review')
+    await ensurePlatformStaffPermission(app, request, 'hosting.owner_car.review')
     try {
-      if (!mobile) ensurePcAdminUser(request)
       const query = listHostingOwnerCarApplicationsQuerySchema.parse(request.query)
       const skip = (query.page - 1) * query.pageSize
       const where = query.status
@@ -128,9 +121,8 @@ export async function registerAdminHostingOwnerCarApplicationRoutes(app: Fastify
   })
 
   app.post('/v1/hosting/owner-car-applications/:id/review', { preHandler: [app.authenticate] }, async (request, reply) => {
-    if (mobile) await ensurePlatformStaffPermission(app, request, 'hosting.owner_car.review')
+    await ensurePlatformStaffPermission(app, request, 'hosting.owner_car.review')
     try {
-      if (!mobile) ensurePcAdminUser(request)
       const { id } = request.params as { id: string }
       const body = reviewHostingOwnerCarApplicationSchema.parse(request.body)
 

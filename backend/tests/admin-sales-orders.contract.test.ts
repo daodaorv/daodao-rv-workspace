@@ -11,6 +11,11 @@ let orderId = ''
 let commissionPlanId = ''
 let saleVehicleId = ''
 
+async function staffHeaders(staff: { id: string; phone: string }, roles: {id:number;code:string;type:string;name:string}[]) {
+  const session = await app.prisma.session.create({ data: { accountId: staff.id, refreshTokenHash: randomUUID(), expiresAt: new Date(Date.now()+3600000) } })
+  return { authorization: `Bearer ${app.jwt.sign({ sub: staff.id, phone: staff.phone, userType: 'staff', sessionId: session.id, roles })}` }
+}
+
 beforeAll(async () => {
   process.env.COMMISSION_MANAGEMENT_ENABLED = 'true'
   app = await createApp()
@@ -29,9 +34,9 @@ afterAll(async () => { if (orderId) { const settlements = await app.prisma.suppl
 describe('sales transaction orders', () => {
   it('uploads and registers mobile transfer proof, then completes delivery with one cross-client write', async () => {
     const roles = [{ id: 2, code: 'pc_admin', type: 'admin', name: '平台管理员' }]
-    const staff = await app.prisma.account.create({ data: { phone: `sales-transfer-${randomUUID()}`, passwordHash: 'unused', nickname: '微信销售交付员工', roles, userType: 'mobile_admin' } })
+    const staff = await app.prisma.account.create({ data: { phone: `sales-transfer-${randomUUID()}`, passwordHash: 'unused', nickname: '微信销售交付员工', roles, userType: 'staff', staffScope: 'headquarters' } })
     const order = await app.prisma.salesTransactionOrder.create({ data: { orderNo: `TRANSFER-MOBILE-${randomUUID()}`, businessType: 'used_vehicle_sale', buyerAccountId, status: 'paid', resourceSnapshot: {}, feeSnapshot: [], totalAmountCents: 10000, paidAmountCents: 10000, createdById: 'test' } })
-    const headers = { authorization: `Bearer ${app.jwt.sign({ sub: staff.id, phone: staff.phone, userType: 'mobile_admin', roles })}` }
+    const headers = await staffHeaders(staff, roles)
     const base = `/api/ops/v1/sales-orders/${order.id}`
     const pcBase = `/api/admin/v1/sales-orders/${order.id}`
     const pc = { authorization: `Bearer ${token}` }
@@ -57,15 +62,16 @@ describe('sales transaction orders', () => {
       await app.prisma.salesTransactionFinancialEvent.deleteMany({ where: { orderId: order.id } })
       await app.prisma.fileAsset.deleteMany({ where: { kind: `mall-transfer-${order.id}` } })
       await app.prisma.salesTransactionOrder.delete({ where: { id: order.id } })
+      await app.prisma.session.deleteMany({ where: { accountId: staff.id } })
       await app.prisma.account.delete({ where: { id: staff.id } })
     }
   })
 
   it('registers one receipt across PC and mobile, and serializes distinct refund references against the remaining amount', async () => {
     const roles = [{ id: 2, code: 'pc_admin', type: 'admin', name: '平台管理员' }]
-    const staff = await app.prisma.account.create({ data: { phone: `sales-receipts-${randomUUID()}`, passwordHash: 'unused', nickname: '微信销售收退款员工', roles, userType: 'mobile_admin' } })
+    const staff = await app.prisma.account.create({ data: { phone: `sales-receipts-${randomUUID()}`, passwordHash: 'unused', nickname: '微信销售收退款员工', roles, userType: 'staff', staffScope: 'headquarters' } })
     const order = await app.prisma.salesTransactionOrder.create({ data: { orderNo: `RECEIPTS-${randomUUID()}`, businessType: 'used_vehicle_sale', buyerAccountId, status: 'pending_payment', resourceSnapshot: {}, feeSnapshot: [], totalAmountCents: 10000, createdById: 'test' } })
-    const headers = { authorization: `Bearer ${app.jwt.sign({ sub: staff.id, phone: staff.phone, userType: 'mobile_admin', roles })}` }
+    const headers = await staffHeaders(staff, roles)
     const base = `/api/ops/v1/sales-orders/${order.id}`
     const record = (kind: 'payment' | 'refund', mobile: boolean, reference: string, amountCents: number) => app.inject({ method: 'POST', url: mobile ? `${base}/${kind}` : `/api/admin/v1/sales-orders/${order.id}/${kind}`, headers: mobile ? headers : { authorization: `Bearer ${token}` }, payload: { reference, amountCents, evidence: { source: 'isolated_test' } } })
     try {
@@ -87,22 +93,24 @@ describe('sales transaction orders', () => {
       expect(events[0]).not.toHaveProperty('evidence')
       expect(await app.prisma.adminAuditLog.count({ where: { targetId: order.id, action: { in: ['sales_order.payment.record', 'sales_order.refund.record'] } } })).toBe(3)
       await app.prisma.account.update({ where: { id: staff.id }, data: { status: 'inactive' } })
-      expect((await app.inject({ url: `${base}/financial-events`, headers })).statusCode).toBe(403)
-      expect((await record('refund', true, 'BANK-REFUND-DENIED', 1)).statusCode).toBe(403)
+      expect((await app.inject({ url: `${base}/financial-events`, headers })).statusCode).toBe(401)
+      expect((await record('refund', true, 'BANK-REFUND-DENIED', 1)).statusCode).toBe(401)
+      expect(await app.prisma.salesTransactionFinancialEvent.count({ where: { orderId: order.id } })).toBe(3)
     } finally {
       await app.prisma.adminAuditLog.deleteMany({ where: { targetId: order.id } })
       await app.prisma.salesTransactionFinancialEvent.deleteMany({ where: { orderId: order.id } })
       await app.prisma.salesTransactionOrder.delete({ where: { id: order.id } })
+      await app.prisma.session.deleteMany({ where: { accountId: staff.id } })
       await app.prisma.account.delete({ where: { id: staff.id } })
     }
   })
 
   it('creates a mobile preorder for a verified buyer and only links a matching real vehicle', async () => {
     const roles = [{ id: 2, code: 'pc_admin', type: 'admin', name: '平台管理员' }]
-    const staff = await app.prisma.account.create({ data: { phone: `sales-setup-${randomUUID()}`, passwordHash: 'unused', nickname: '微信商城建单员工', roles, userType: 'mobile_admin' } })
+    const staff = await app.prisma.account.create({ data: { phone: `sales-setup-${randomUUID()}`, passwordHash: 'unused', nickname: '微信商城建单员工', roles, userType: 'staff', staffScope: 'headquarters' } })
     const profile = await app.prisma.brandModelProfile.create({ data: { brand: '测试品牌', model: `预售核对-${randomUUID()}`, vehicleType: 'motorhome', images: [], features: [] } })
     const base = '/api/ops/v1/sales-orders'
-    const headers = { authorization: `Bearer ${app.jwt.sign({ sub: staff.id, phone: staff.phone, userType: 'mobile_admin', roles })}` }
+    const headers = await staffHeaders(staff, roles)
     const createdIds: string[] = []
     try {
       const buyer = await app.inject({ method: 'POST', url: `${base}/buyer`, headers, payload: { phone: '13800000000' } })
@@ -137,18 +145,19 @@ describe('sales transaction orders', () => {
       await app.prisma.salesTransactionOrder.deleteMany({ where: { id: { in: createdIds } } })
       await app.prisma.vehicle.update({ where: { id: saleVehicleId }, data: { brandModelProfileId: null, businessForms: ['used_vehicle_sale'] } })
       await app.prisma.brandModelProfile.delete({ where: { id: profile.id } })
+      await app.prisma.session.deleteMany({ where: { accountId: staff.id } })
       await app.prisma.account.delete({ where: { id: staff.id } })
     }
   })
 
   it('accepts a published listing quote once and rejects stale mobile checkout data', async () => {
     const roles = [{ id: 2, code: 'pc_admin', type: 'admin', name: '平台管理员' }]
-    const staff = await app.prisma.account.create({ data: { phone: `sales-listing-${randomUUID()}`, passwordHash: 'unused', nickname: '微信商城签单员工', roles, userType: 'mobile_admin' } })
+    const staff = await app.prisma.account.create({ data: { phone: `sales-listing-${randomUUID()}`, passwordHash: 'unused', nickname: '微信商城签单员工', roles, userType: 'staff', staffScope: 'headquarters' } })
     const listing = await app.prisma.salesListing.create({ data: { listingType: 'used', title: `已发布现车-${randomUUID()}`, status: 'published', vehicleId: saleVehicleId, media: [], publicSnapshot: {}, createdById: staff.id } })
     const quote = await app.prisma.salesListingQuote.create({ data: { listingId: listing.id, version: 1, amountCents: 18000, status: 'published', snapshot: {}, createdById: staff.id } })
     await app.prisma.salesListing.update({ where: { id: listing.id }, data: { currentQuoteId: quote.id } })
     const base = '/api/ops/v1/sales-orders'
-    const headers = { authorization: `Bearer ${app.jwt.sign({ sub: staff.id, phone: staff.phone, userType: 'mobile_admin', roles })}` }
+    const headers = await staffHeaders(staff, roles)
     const create = (overrides = {}) => app.inject({ method: 'POST', url: base, headers, payload: { kind: 'listing', selectedId: listing.id, quoteId: quote.id, buyerAccountId, amountCents: 18000, ...overrides } })
     try {
       const candidates = await app.inject({ url: `${base}/options?kind=listing&keyword=${encodeURIComponent(listing.title)}`, headers })
@@ -166,19 +175,20 @@ describe('sales transaction orders', () => {
       await app.prisma.salesListing.update({ where: { id: listing.id }, data: { currentQuoteId: null } })
       await app.prisma.salesListingQuote.delete({ where: { id: quote.id } })
       await app.prisma.salesListing.delete({ where: { id: listing.id } })
+      await app.prisma.session.deleteMany({ where: { accountId: staff.id } })
       await app.prisma.account.delete({ where: { id: staff.id } })
     }
   })
 
   it('lets mobile platform staff reserve and advance a sale once with a live permission check', async () => {
     const roles = [{ id: 2, code: 'pc_admin', type: 'admin', name: '平台管理员' }]
-    const staff = await app.prisma.account.create({ data: { phone: `sales-staff-${randomUUID()}`, passwordHash: 'unused', nickname: '微信商城交易员工', roles, userType: 'mobile_admin' } })
+    const staff = await app.prisma.account.create({ data: { phone: `sales-staff-${randomUUID()}`, passwordHash: 'unused', nickname: '微信商城交易员工', roles, userType: 'staff', staffScope: 'headquarters' } })
     const order = await app.prisma.salesTransactionOrder.create({ data: {
       orderNo: `MOBILE-${randomUUID()}`, businessType: 'used_vehicle_sale', buyerAccountId, vehicleId: saleVehicleId,
       resourceSnapshot: {}, feeSnapshot: [], totalAmountCents: 1000, createdById: 'test'
     } })
     const base = '/api/ops/v1/sales-orders'
-    const headers = { authorization: `Bearer ${app.jwt.sign({ sub: staff.id, phone: staff.phone, userType: 'mobile_admin', roles })}` }
+    const headers = await staffHeaders(staff, roles)
     const pc = { authorization: `Bearer ${token}` }
     const detail = `${base}/${order.id}`
     try {
@@ -211,6 +221,7 @@ describe('sales transaction orders', () => {
       await app.prisma.adminAuditLog.deleteMany({ where: { targetId: order.id } })
       await app.prisma.vehicleSalesReservation.deleteMany({ where: { orderId: order.id } })
       await app.prisma.salesTransactionOrder.delete({ where: { id: order.id } })
+      await app.prisma.session.deleteMany({ where: { accountId: staff.id } })
       await app.prisma.account.delete({ where: { id: staff.id } })
     }
   })

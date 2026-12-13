@@ -128,7 +128,11 @@
           <text>车辆 {{ selectedIncome.vehicleName || copy.defaultVehicleName }}</text>
           <text>经营周期 {{ selectedIncome.period || '待核对' }}</text>
           <text>订单金额 ¥{{ formatAmount(selectedIncome.orderAmount) }}</text>
-          <text>车主锁定收益 ¥{{ formatAmount(selectedIncome.amount) }}</text>
+          <text v-if="selectedIncome.contractNo">托管合同 {{ selectedIncome.contractNo }}</text>
+          <text v-if="selectedIncome.distributableAmount != null">订单可分配金额 ¥{{ formatAmount(selectedIncome.distributableAmount) }}</text>
+          <text v-if="selectedIncome.grossOwnerAmount != null">车主原始分润 ¥{{ formatAmount(selectedIncome.grossOwnerAmount) }}</text>
+          <text v-if="selectedIncome.refundAdjustment">退款冲减 ¥{{ formatAmount(selectedIncome.refundAdjustment) }}</text>
+          <text>车主应得收益 ¥{{ formatAmount(selectedIncome.amount) }}</text>
           <text v-if="selectedIncome.revenueSharePercent != null">订单快照锁定比例 {{ selectedIncome.revenueSharePercent }}%</text>
           <text>{{ isPosted(selectedIncome) ? '已入账 · ' + selectedIncome.settleDate : '订单完成后入账，当前未入账' }}</text>
         </view>

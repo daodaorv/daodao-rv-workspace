@@ -1,10 +1,19 @@
 import { randomInt, randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
+import { createSession } from '../src/services/session-service.js'
 import { createApp } from '../src/app.js'
 
 import { acceptanceContentSchema, acceptanceReadiness, emptyAcceptanceContent } from '../src/services/vehicle-acceptance-content.js'
 
 let app: Awaited<ReturnType<typeof createApp>>
+async function staffToken(actor: { id: string; phone: string; userType: string }, storeId: string | null = null) {
+  return (await createSession(app, { ...actor, roles: [] }, 1, app.prisma, storeId)).token
+}
+async function createIntakeEmployee() {
+  const role = { id: 983, code: 'intake_' + randomUUID(), type: 'admin', name: '门店入场经办人' }
+  await app.prisma.adminRolePermission.create({ data: { roleCode: role.code, roleType: role.type, roleName: role.name, permissions: ['vehicles.manage', 'fulfillment.dispatch'] } })
+  return app.prisma.account.create({ data: { phone: randomUUID(), nickname: role.name, passwordHash: 'unused', userType: 'staff', staffScope: 'store', roles: [role], staffStores: { create: { storeId: 'store_hz_001' } } } })
+}
 beforeAll(async () => {
   vi.stubEnv('UNIFIED_ACCEPTANCE_ENABLED', 'true')
   vi.stubEnv('COOPERATION_MANAGEMENT_ENABLED', 'true')
@@ -31,8 +40,8 @@ it('档案仅向授权门店展示本店冻结版本，换车后历史仍属于�
   await db.vehicle.createMany({ data: [{ ...vehicle, id: original }, { ...vehicle, id: replacement }] })
   const role = { id: 982, code: 'history_' + randomUUID(), type: 'admin', name: '验收历史测试门店' }
   await db.adminRolePermission.create({ data: { roleCode: role.code, roleName: role.name, roleType: role.type, permissions: ['vehicles.manage', 'fulfillment.dispatch'] } })
-  const operator = await db.account.create({data: {phone: randomUUID(), passwordHash: 'unused', nickname: '档案经办人', userType: 'pc_admin', roles: [role], adminStoreId: local}})
-  const admin = await db.account.findFirstOrThrow({ where: { phone: '13900000000', userType: 'pc_admin' } })
+  const operator = await db.account.create({data: {phone: randomUUID(), passwordHash: 'unused', nickname: '档案经办人', userType: 'staff', staffScope: 'store', roles: [role], staffStores: { create: { storeId: local } }}})
+  const admin = await db.account.findFirstOrThrow({ where: { phone: '13900000000', userType: 'staff' } })
   const owner = await db.account.findFirstOrThrow({ where: { userType: 'customer', status: 'active' } })
   const order = await db.order.create({data: {orderNo: randomUUID(), accountId: owner.id, vehicleId: original,
     pickupStoreId: local, returnStoreId: remote, pickupTime: new Date(), returnTime: new Date(Date.now()+86400000),
@@ -45,9 +54,9 @@ it('档案仅向授权门店展示本店冻结版本，换车后历史仍属于�
     }}})
     tasks.push(task.id)
   }
-  const history = (actor: typeof admin, id: string) => app.inject({
+  const history = async (actor: typeof admin, id: string) => app.inject({
     url: `/api/admin/v1/vehicles/${id}/acceptance-history`,
-    headers: {authorization: 'Bearer '+app.jwt.sign({sub: actor.id, userType: actor.userType, phone: actor.phone, roles: []})}
+    headers: {authorization: 'Bearer '+await staffToken(actor, actor.id === operator.id ? local : null)}
   })
   const readIds = async (actor: typeof admin, id: string) => {
     const response = await history(actor,id)
@@ -103,7 +112,7 @@ it.each(['showroom', 'partner_supply', 'cooperation_service'] as const)(
   async (scene) => {
     const db = app.prisma,
       ref = randomUUID()
-    const staff = await db.account.findFirstOrThrow({ where: { phone: '13900000000', userType: 'pc_admin' } })
+    const staff = await createIntakeEmployee()
     const owner = await db.account.create({
       data: {
         phone: '139' + randomInt(10000000, 99999999),
@@ -130,7 +139,7 @@ it.each(['showroom', 'partner_supply', 'cooperation_service'] as const)(
         accountBindings: { create: { accountId: owner.id, createdById: staff.id, updatedById: staff.id } }
       }
     })
-    const store = await db.store.findFirstOrThrow({ where: { status: 'active' } })
+    const store = await db.store.findFirstOrThrow({ where: { status: 'active', staffBindings: { some: { accountId: staff.id } } } })
     const profile = await db.brandModelProfile.create({
       data: { brand: '验收品牌', model: ref, vehicleType: 'rv', images: [], features: [] }
     })
@@ -194,7 +203,7 @@ it.each(['showroom', 'partner_supply', 'cooperation_service'] as const)(
     }
     const headers = {
       authorization:
-        'Bearer ' + app.jwt.sign({ sub: staff.id, userType: staff.userType, phone: staff.phone, roles: [] })
+        'Bearer ' + await staffToken(staff, store.id)
     }
     const post = (input: object) =>
       app.inject({ url: '/api/admin/v1/vehicle-intakes', method: 'POST', headers, payload: input })
@@ -208,6 +217,17 @@ it.each(['showroom', 'partner_supply', 'cooperation_service'] as const)(
     expect((await post({ ...body, licensePlate: '测另车牌' })).statusCode).toBe(409)
     expect(await db.vehicleIntake.count({ where: { scene, sourceId: ref } })).toBe(1)
     expect(await db.vehicle.findUnique({ where: { intakeVin: vin } })).toBeNull()
+    if (scene === 'showroom') {
+      const url = `/api/admin/v1/fulfillment/tasks/${intake.taskId}/acceptance`
+      const opened = await app.inject({ url, headers })
+      expect(opened.statusCode, opened.body).toBe(200)
+      const before = await db.vehicleAcceptance.findUnique({ where: { taskId: intake.taskId } })
+      await db.account.update({ where: { id: staff.id }, data: { roles: [] } })
+      const denied = await app.inject({ url, method: 'PUT', headers, payload: { expectedVersion: before?.version ?? 0, expectedContextToken: opened.json().data.contextToken, content: emptyAcceptanceContent() } })
+      expect(denied.statusCode, denied.body).toBe(403)
+      expect(await db.vehicleAcceptance.findUnique({ where: { taskId: intake.taskId } })).toEqual(before)
+      await db.account.update({ where: { id: staff.id }, data: { roles: staff.roles! } })
+    }
     await signIntake(intake, headers, owner, 'accepted')
     const vehicle = await db.vehicle.findUniqueOrThrow({ where: { intakeVin: vin } })
     const history = await app.inject({ url: `/api/admin/v1/vehicles/${vehicle.id}/acceptance-history`, headers })
@@ -237,8 +257,8 @@ it.each(['showroom', 'partner_supply', 'cooperation_service'] as const)(
 it('卖车估价保持未入场，寄售委托绑定本车主，拒收保留资料且不建档', async () => {
   const db = app.prisma
   const owner = await db.account.findFirstOrThrow({ where: { userType: 'customer', status: 'active' } })
-  const staff = await db.account.findFirstOrThrow({ where: { phone: '13900000000' } })
-  const store = await db.store.findFirstOrThrow({ where: { status: 'active' } })
+  const staff = await createIntakeEmployee()
+  const store = await db.store.findFirstOrThrow({ where: { status: 'active', staffBindings: { some: { accountId: staff.id } } } })
   const mandate = await db.consignmentMandate.create({
     data: {
       storeId: store.id,
@@ -252,7 +272,7 @@ it('卖车估价保持未入场，寄售委托绑定本车主，拒收保留资�
   expect(await db.vehicleIntake.count({ where: { scene: 'consignment', sourceId: mandate.id } })).toBe(0)
   const headers = {
     authorization:
-      'Bearer ' + app.jwt.sign({ sub: staff.id, phone: staff.phone, userType: 'pc_admin', roles: [] })
+      'Bearer ' + await staffToken(staff, store.id)
   }
   const r = await app.inject({
     method: 'POST',
@@ -277,9 +297,9 @@ it('卖车估价保持未入场，寄售委托绑定本车主，拒收保留资�
 
 it('托管使用原核验任务并保留车主和申请的合同准入边界', async () => {
   const db = app.prisma
-  const staff = await db.account.findFirstOrThrow({ where: { phone: '13900000000' } })
+  const staff = await createIntakeEmployee()
   const owner = await db.account.findFirstOrThrow({ where: { userType: 'customer', status: 'active' } })
-  const store = await db.store.findFirstOrThrow({ where: { status: 'active' } })
+  const store = await db.store.findFirstOrThrow({ where: { status: 'active', staffBindings: { some: { accountId: staff.id } } } })
   const profile = await db.brandModelProfile.findFirstOrThrow({ where: { status: 'active' } })
   const source = await db.hostingOwnerCarApplication.create({
     data: {
@@ -298,7 +318,7 @@ it('托管使用原核验任务并保留车主和申请的合同准入边界', a
   })
   const headers = {
     authorization:
-      'Bearer ' + app.jwt.sign({ sub: staff.id, userType: staff.userType, phone: staff.phone, roles: [] })
+      'Bearer ' + await staffToken(staff, store.id)
   }
   const response = await app.inject({
     method: 'POST',

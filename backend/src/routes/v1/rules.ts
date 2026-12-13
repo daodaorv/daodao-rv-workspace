@@ -12,7 +12,7 @@ import { createHttpError, ensureAdminActionPermission } from '../admin-helpers.j
 import { persistMultipartUpload } from '../../lib/upload-asset.js'
 import type { MediaPurpose } from '../../lib/media-contract.js'
 
-import { normalizeRoleValues, resolveRolePermissions } from '../../services/system-role-service.js'
+import { authorizeOpsContent } from '../ops-content-permissions.js'
 
 const rentalRuleProductTypeSchema = z.enum(['vehicle', 'special-offer'])
 
@@ -54,14 +54,7 @@ export async function registerRuleRoutes(app: FastifyInstance) {
 }
 
 export function registerOpsRentalRuleRoutes(app: FastifyInstance) {
-  registerRentalRuleHandlers(app, async request => {
-    if (request.user.userType !== 'mobile_admin') throw createHttpError(403, '请使用员工账号')
-    const account = await app.prisma.account.findFirst({ where: { id: request.user.sub, userType: 'mobile_admin', status: 'active' }, select: { roles: true } })
-    const roles = normalizeRoleValues(account?.roles)
-    if (!account || !(await resolveRolePermissions(app.prisma, roles)).includes('content.rental_rules')) {
-      throw createHttpError(403, '无租车须知管理权限')
-    }
-  }, true)
+  registerRentalRuleHandlers(app, request => authorizeOpsContent(app, request, 'content.rental_rules'), true)
 }
 
 function registerRentalRuleHandlers(app: FastifyInstance, authorize: (request: FastifyRequest) => Promise<void>, protectRead = false) {

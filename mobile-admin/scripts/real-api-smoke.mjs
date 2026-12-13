@@ -100,6 +100,15 @@ if (!required) {
   })
   const staffToken = staffLogin.ok ? (await staffLogin.json())?.data?.token : null
   if (!staffToken) throw new Error(`mobile staff login failed: ${staffLogin.status}`)
+  const staffHeaders = { authorization: `Bearer ${staffToken}` }
+  const workspaceResponse = await fetch(`${target}/v1/auth/workspace`, { headers: staffHeaders, signal: AbortSignal.timeout(5_000) })
+  const workspace = workspaceResponse.ok ? (await workspaceResponse.json()).data : null
+  if (workspace?.scope !== 'store' || !workspace.stores.some(store => store.id === 'store_hz_001')) throw new Error('测试员工缺少杭州门店授权')
+  const selection = await fetch(`${target}/v1/auth/workspace`, {
+    method: 'PUT', headers: { ...staffHeaders, 'content-type': 'application/json' },
+    body: JSON.stringify({ storeId: 'store_hz_001' }), signal: AbortSignal.timeout(5_000)
+  })
+  if (!selection.ok || (await selection.json()).data.currentStoreId !== 'store_hz_001') throw new Error('测试员工选择工作门店失败')
   const workbench = await fetch(`${target}/ops/v1/workbench`, {
     headers: { authorization: `Bearer ${staffToken}` }, signal: AbortSignal.timeout(5_000)
   })
@@ -108,11 +117,10 @@ if (!required) {
     throw new Error(`mobile staff workbench response invalid: ${workbench.status}`)
   }
 
-  const staffHeaders = { authorization: `Bearer ${staffToken}` }
   const profileResponse = await fetch(`${target}/v1/users/profile`, { headers: staffHeaders, signal: AbortSignal.timeout(5_000) })
   const profile = profileResponse.ok ? (await profileResponse.json()).data : null
-  if (profile?.userType !== 'mobile_admin' || profile.adminStoreId !== 'store_hz_001') {
-    throw new Error(`门店员工身份或所属门店不符：${profileResponse.status}`)
+  if (profile?.userType !== 'staff') {
+    throw new Error(`门店员工身份不符：${profileResponse.status}`)
   }
   const platformOfficePaths = [
     '/enterprise-bookings/master-orders', '/orders/incidents/reconciliation/export',
