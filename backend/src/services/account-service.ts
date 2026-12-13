@@ -5,7 +5,7 @@ import { normalizeRoleValues, resolveRolePermissions } from './system-role-servi
 import { matchesMediaObjectKey } from '../lib/media-key.js'
 import { resolveOssConfig } from './oss-config-service.js'
 import { createBusinessHttpError } from '../lib/http-error.js'
-import { findActiveCooperationPartner, partnerSelfPermissions } from './cooperation-partner-identity-service.js'
+import { findActivePartnerBinding, findActiveCooperationPartner, partnerSelfPermissions } from './cooperation-partner-identity-service.js'
 
 type RoleRecord = Array<{ id: number; code: string; name: string; type: string }>
 export type AccountWithLicense = Account & { avatarAsset: FileAsset | null }
@@ -96,6 +96,10 @@ export async function toUserPayload(account: AccountWithLicense, sessionId?: str
     : normalizeRoleValues(account.roles) as RoleRecord
   const permissions = await resolveRolePermissions(prisma, roles, account.userType === 'staff' ? (selectedStore ? 'store' : account.staffScope) : null)
   const partner = await findActiveCooperationPartner(prisma, account.id)
+  if (account.userType !== 'staff' && process.env.HANDOFF_SERVICES_ENABLED === 'true' &&
+      (partner || await findActivePartnerBinding(prisma, account.id))) {
+    permissions.push('handoff.orders.self')
+  }
   if (partner) {
     for (const action of partnerSelfPermissions) {
       if (!permissions.includes(action)) permissions.push(action)

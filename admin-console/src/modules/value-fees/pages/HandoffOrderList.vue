@@ -1,6 +1,6 @@
 <template>
   <section aria-label="服务单">
-    <h2>服务单</h2><HandoffFinanceExport/>
+    <h2 v-if="!embedded">服务单</h2><HandoffFinanceExport/>
     <form @submit.prevent="load(1)">
       <select v-model="source" aria-label="订单来源"><option value="">全部来源</option><option value="platform">平台订单</option><option value="external">外部委托</option></select>
       <select v-model="status" aria-label="执行状态">
@@ -44,6 +44,7 @@
   </section>
 </template>
 <script setup lang="ts">
+defineProps<{embedded?:boolean}>()
 import HandoffFinancePanel from './HandoffFinancePanel.vue'
 import HandoffFinanceExport from './HandoffFinanceExport.vue'
 import HandoffDiscountRequests from './HandoffDiscountRequests.vue'

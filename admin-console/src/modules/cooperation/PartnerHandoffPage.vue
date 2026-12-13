@@ -1,40 +1,31 @@
 <template>
   <main class="portal">
-    <h1>合作商取还车服务</h1>
-    <router-link v-if="cooperationServiceEnabled" :to="{name:'partner-service-history'}">查询旧服务申请</router-link>
     <p v-if="error" role="alert">{{ error }}</p>
-    <form v-if="!token" @submit.prevent="login">
-      <label>手机号<input v-model.trim="phone" autocomplete="username" required /></label>
-      <label>密码<input v-model="password" type="password" autocomplete="current-password" required /></label>
-      <button :disabled="busy">登录</button>
-    </form>
-    <template v-else>
-      <header><strong>{{ partnerName }}</strong><button :disabled="busy" @click="logout">退出登录</button></header>
-      <button v-if="!creating" :disabled="busy" @click="start">新建服务委托</button>
-      <form v-if="creating" @submit.prevent="submit">
-        <h2>新建服务委托</h2>
-        <label>外部订单号<input v-model.trim="form.externalOrderNo" required maxlength="191" /></label>
-        <label>车牌<input v-model.trim="form.vehiclePlate" required maxlength="191" /></label>
-        <fieldset><legend>服务项目与执行门店</legend>
-          <div v-for="p in options.projects" :key="p.code">
-            <label><input v-model="selected" type="checkbox" :value="p.code" />
-              {{ p.name }} ¥{{ money(p.externalCents) }} / {{ units[p.unit] }}
-            </label>
-            <small>{{ p.acceptance }}</small>
-            <label v-if="selected.includes(p.code)">执行门店
-              <select v-model="storeIds[p.code]" required><option value="">请选择</option><option v-for="s in options.stores" :key="s.id" :value="s.id">{{ s.name }}</option></select>
-            </label>
-          </div>
-        </fieldset>
-        <label v-if="pickup">约定交车时间<input v-model="form.pickup" type="datetime-local" :required="requiresPickup" /></label>
-        <template v-if="!form.pickup && !requiresPickup"><label v-for="p in chosen.filter(p=>p.trigger==='before_pickup_48h')" :key="p.code">{{p.name}}约定查验时间<input v-model="agreed[p.code]" type="datetime-local" required /></label></template>
-        <label v-if="drop">约定还车时间<input v-model="form.drop" type="datetime-local" required /></label>
-        <label>库存占用开始（默认取交车时间）<input v-model="form.inventoryStartAt" type="datetime-local"></label>
-        <label>库存占用结束（默认取还车时间）<input v-model="form.inventoryEndAt" type="datetime-local"></label>
-        <button :disabled="busy || !selected.length">提交委托</button>
-        <button type="button" :disabled="busy" @click="creating=false">返回服务单</button>
-      </form>
-      <section v-else>
+    <button v-if="error && !token" :disabled="busy" @click="connect">重新加载</button>
+    <template v-if="token">
+      <strong>{{ partnerName }}</strong>
+      <nav>
+        <button :disabled="busy" :aria-pressed="!vehicles && !applications" @click="turn(1);vehicles=false;applications=false">我的服务单</button>
+        <button :disabled="busy" :aria-pressed="vehicles" @click="applications=false;loadVehicles(1)">车辆订单</button>
+        <button v-if="cooperationServiceEnabled" :disabled="busy" :aria-pressed="applications" @click="applications=true;vehicles=false">合作申请</button>
+      </nav>
+      <PartnerServiceApplicationsPage v-if="applications" :embedded-token="token" />
+      <section v-else-if="vehicles">
+        <h2>本组织车辆订单</h2>
+        <button :disabled="busy" @click="loadVehicles(vehiclePage)">刷新订单</button>
+        <p v-if="!rentals.length && !busy && !error">暂无车辆订单</p>
+        <article v-for="r in rentals" :key="r.orderNo">
+          <strong>{{ r.vehicle.licensePlate }} · {{ r.vehicle.name }}</strong>
+          <p>{{ r.orderNo }} · {{ rentalStates[r.status] || r.status }}</p>
+          <p>取车 {{ date(r.pickupTime) }} · {{ r.pickupStore.name }}</p>
+          <p>还车 {{ date(r.returnTime) }} · {{ r.returnStore.name }}</p>
+        </article>
+        <div><button :disabled="busy || vehiclePage===1" @click="loadVehicles(vehiclePage-1)">上一页</button>
+        第 {{ vehiclePage }} 页 <button :disabled="busy || !vehicleMore" @click="loadVehicles(vehiclePage+1)">下一页</button></div>
+      </section>
+      <template v-else>
+      <HandoffExternalOrderForm label="新增服务单" :partner="{token,name:partnerName}" @created="turn(1)" @expired="logout" />
+      <section>
         <h2>本组织服务单</h2>
         <button :disabled="busy" @click="turn(page)">刷新服务单</button>
         <p v-if="!orders.length && !busy && !error">暂无服务单</p>
@@ -45,32 +36,37 @@
         <button :disabled="busy || page===1" @click="turn(page-1)">上一页</button>
         第 {{ page }} 页 <button :disabled="busy || !hasMore" @click="turn(page+1)">下一页</button>
       </section>
+      </template>
     </template>
   </main>
 </template>
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { onMounted, ref } from 'vue'
+import { request } from '@/api/http'
 import { cooperationServiceEnabled } from '@/config/business-features'
+import PartnerServiceApplicationsPage from './PartnerServiceApplicationsPage.vue'
+const applications = ref(false)
 import { PartnerSessionExpired, requestPartner } from '@/api/partner-service-applications'
 const base = '/v1/handoff-services/partner'
 interface Project { code:string; name:string; trigger:string; version:number; externalCents:number; acceptance:string; unit:string }
-interface Options { projects:Project[]; stores:{id:string;name:string}[] }
+import HandoffExternalOrderForm from '@/modules/value-fees/pages/HandoffExternalOrderForm.vue'
 interface Order { id:string; externalOrderNo:string; vehiclePlate:string; payerDiscountBps:number; lines:{id:string;status:string;estimatedPayableCents:number|null;postedPayableCents:number|null;parkingSubtotalCents:number|null;revision:Project;store:{name:string}}[] }
 const units:Record<string,string>={occurrence:'次',vehicle:'辆',day:'天'}
 const states:Record<string,string>={scheduled:'已计划',pending:'待办理',in_progress:'办理中',completed:'已完成',cancelled:'已取消'}
 const money=(cents:number)=>(cents/100).toFixed(2)
 const discount=(bps:number)=>bps===10000?'原价':bps===0?'全免':(bps/1000)+'折'
-const phone=ref(''),password=ref(''),token=ref(''),partnerName=ref(''),error=ref(''),busy=ref(false),creating=ref(false)
-const options=ref<Options>({projects:[],stores:[]}),orders=ref<Order[]>([]),page=ref(1),hasMore=ref(false)
-const selected=ref<string[]>([]),storeIds=ref<Record<string,string>>({})
-const chosen=computed(()=>options.value.projects.filter(p=>selected.value.includes(p.code)))
-const pickup=computed(()=>chosen.value.some(p=>['pickup','before_pickup_48h','before_pickup_24h'].includes(p.trigger)))
-const agreed=ref<Record<string,string>>({})
-const requiresPickup=computed(()=>chosen.value.some(p=>['pickup','before_pickup_24h'].includes(p.trigger)))
-const drop=computed(()=>chosen.value.some(p=>p.trigger==='return'))
-const form=reactive({externalOrderNo:'',vehiclePlate:'',pickup:'',drop:'',inventoryStartAt:'',inventoryEndAt:''})
-let requestKey=''
-function logout(){token.value='';partnerName.value='';creating.value=false;orders.value=[];options.value={stores:[],projects:[]};error.value='';password.value=''}
+const token=ref(''),partnerName=ref(''),error=ref(''),busy=ref(false)
+const orders=ref<Order[]>([]),page=ref(1),hasMore=ref(false)
+interface Rental {orderNo:string;status:string;pickupTime:string;returnTime:string;vehicle:{name:string;licensePlate:string|null};pickupStore:{name:string};returnStore:{name:string}}
+const rentals=ref<Rental[]>([]),vehicles=ref(false),vehiclePage=ref(1),vehicleMore=ref(false)
+const rentalStates:Record<string,string>={pending:'待付款',pending_payment:'待付款',paid:'已付款',ready:'待取车',in_use:'用车中',returned:'已还车',completed:'已完成',cancelled:'已取消',refunded:'已退款'}
+const date=(value:string)=>new Date(value).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false})
+function loadVehicles(target:number){return perform(async()=>{
+  vehicles.value=true
+  const data=await requestPartner<{items:Rental[];hasMore:boolean}>(base+'/vehicle-orders?page='+target,token.value)
+  rentals.value=data.items;vehiclePage.value=target;vehicleMore.value=data.hasMore
+})}
+function logout(){vehicles.value=false;rentals.value=[];vehiclePage.value=1;vehicleMore.value=false;token.value='';partnerName.value='';orders.value=[];error.value='登录已失效，请重新加载'}
 async function perform(action:()=>Promise<void>){
   if(busy.value)return
   busy.value=true;error.value=''
@@ -80,27 +76,18 @@ async function load(target:number){
   const data=await requestPartner<{items:Order[];hasMore:boolean}>(base+'/orders?page='+target,token.value)
   orders.value=data.items;hasMore.value=data.hasMore;page.value=target
 }
-function login(){return perform(async()=>{
-  const result=await requestPartner<{accessToken:string;partnerName:string}>(base+'/login','',{phone:phone.value,password:password.value})
-  password.value='';token.value=result.accessToken;partnerName.value=result.partnerName;await load(1)
+function connect(){return perform(async()=>{
+  const result=await request<{accessToken:string;partnerName:string}>(base+'/session',{method:'POST'})
+  token.value=result.accessToken;partnerName.value=result.partnerName;await load(1)
 })}
-function start(){return perform(async()=>{
-  options.value=await requestPartner<Options>(base+'/order-options',token.value)
-  agreed.value={};selected.value=[];storeIds.value=Object.fromEntries(options.value.projects.map(p=>[p.code,options.value.stores.length===1?options.value.stores[0]!.id:'']))
-  Object.assign(form,{externalOrderNo:'',vehiclePlate:'',pickup:'',drop:'',inventoryStartAt:'',inventoryEndAt:''});requestKey=crypto.randomUUID();creating.value=true
-})}
+onMounted(connect)
 function turn(target:number){return perform(()=>load(target))}
-function submit(){return perform(async()=>{
-  await requestPartner(base+'/orders',token.value,{requestKey,externalOrderNo:form.externalOrderNo,vehiclePlate:form.vehiclePlate,
-    inventoryStartAt: form.inventoryStartAt ? new Date(form.inventoryStartAt).toISOString() : undefined,
-    inventoryEndAt: form.inventoryEndAt ? new Date(form.inventoryEndAt).toISOString() : undefined,
-    ...(pickup.value && form.pickup?{plannedPickupAt:new Date(form.pickup).toISOString()}:{}),...(drop.value?{plannedReturnAt:new Date(form.drop).toISOString()}:{}),
-    lines:chosen.value.map(p=>({code:p.code,version:p.version,storeId:storeIds.value[p.code],agreedAt:!form.pickup && p.trigger==='before_pickup_48h'?new Date(agreed.value[p.code]).toISOString():undefined}))})
-  creating.value=false;await load(1)
-})}
 </script>
 <style scoped>
-.portal{max-width:760px;margin:2rem auto;padding:1.5rem;color:#1d3435}
+nav{display:flex;gap:1rem;align-items:center;flex-wrap:wrap;margin-bottom:1rem}
+button[aria-pressed=true]{background:#04545b;color:white}
+article,details{padding:1rem;border:1px solid #d3e3df;border-radius:8px;background:white}
+.portal{padding:1rem 0;color:#1d3435}
 form,section,fieldset{display:grid;gap:1rem}label{display:flex;align-items:center;gap:.75rem}
 header,fieldset>div{display:flex;align-items:center;flex-wrap:wrap;gap:.75rem}header{justify-content:space-between;margin-bottom:1rem}
 button,select,input{font:inherit;padding:.45rem}button{width:fit-content}summary{cursor:pointer}[role=alert]{color:#a32929}

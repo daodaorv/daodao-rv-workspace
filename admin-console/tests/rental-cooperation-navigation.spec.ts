@@ -20,7 +20,7 @@ async function loadRoutes(cooperation: string, commission: string, acceptance: s
   ])
   function withoutComponents(route: RouteRecordRaw): RouteRecordRaw {
     if (route.redirect) return route
-    return { path: route.path, name: route.name, meta: route.meta, component: {}, children: route.children?.map(withoutComponents) }
+    return { path: route.path, ...(route.alias ? { alias: route.alias } : {}), name: route.name, meta: route.meta, component: {}, children: route.children?.map(withoutComponents) }
   }
   const router = createRouter({ routes: routes.map(withoutComponents), history: createMemoryHistory() })
   const menu = buildAuthorizedMenuItems(permissions).map(item => item.to)
@@ -33,12 +33,15 @@ afterEach(() => {
 })
 
 describe('分润和合作服务导航', () => {
-  it('取还车服务独立启用合作商入口，旧服务同时开启时才提供历史页', async () => {
-    const current = await loadRoutes('', '', '', 'true')
-    expect(current.router.resolve(applyPath).name).toBe('partner-service-applications')
-    expect(current.router.hasRoute('partner-service-history')).toBe(false)
-    const both = await loadRoutes('true', 'true', 'true', 'true')
-    expect(both.router.resolve(applyPath + '/history').name).toBe('partner-service-history')
+  it('服务商与员工共用受保护的服务单路由，服务商只显示服务单', async () => {
+    const both = await loadRoutes('true','true','true','true')
+    const page = both.router.resolve(ordersPath)
+    expect(page.meta.requiresAuth).toBe(true)
+    expect(page.meta.anyActionCodes).toEqual(expect.arrayContaining(['handoff.orders.self','handoff.orders.view','cooperation.partners.manage']))
+    expect(both.router.resolve(ordersPath+'/example').meta.actionCode).toBe('cooperation.partners.manage')
+    expect(both.router.resolve(applyPath).matched[0]?.redirect).toBe(ordersPath)
+    const { buildAuthorizedMenuItems } = await import('../src/layouts/app-shell-navigation')
+    expect(buildAuthorizedMenuItems(new Set(['handoff.orders.self','vehicles.manage'])).map(item=>item.to)).toEqual([ordersPath])
   })
 
   it('缺少合作开关时不注册菜单或业务路由', async () => {

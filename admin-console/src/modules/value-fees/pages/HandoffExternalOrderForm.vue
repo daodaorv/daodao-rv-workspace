@@ -1,6 +1,6 @@
 <template>
-  <el-button type="primary" @click="open">新建外部服务单</el-button>
-  <el-drawer v-model="visible" title="新建外部服务单" size="min(600px, 100vw)" :close-on-click-modal="!saving" :close-on-press-escape="!saving" :show-close="!saving">
+  <el-button type="primary" @click="open">{{ label ?? '新建外部服务单' }}</el-button>
+  <el-drawer v-model="visible" :title="label ?? '新建外部服务单'" size="min(600px, 100vw)" :close-on-click-modal="!saving" :close-on-press-escape="!saving" :show-close="!saving">
     <p v-if="loading" role="status">正在读取可选项目和门店…</p>
     <p v-if="error" role="alert">{{ error }}</p>
     <button v-if="!loading && !options" @click="load">重新读取</button>
@@ -9,6 +9,8 @@
         <legend>委托信息</legend>
         <label>外部订单号<input v-model.trim="draft.externalOrderNo" required maxlength="191"></label>
         <label>车牌<input v-model.trim="draft.vehiclePlate" required maxlength="191"></label>
+        <p v-if="partner">付款合作商：{{ partner.name }}</p>
+        <template v-else>
         <label>付款方类型<select v-model="draft.payerType"><option value="partner">合作商</option><option value="temporary">临时委托方</option></select></label>
         <label v-if="draft.payerType === 'partner'">付款合作商
           <select v-model="draft.partnerId" required><option disabled value="">请选择合作商</option><option v-for="partner in options.partners" :key="partner.id" :value="partner.id">{{ partner.name }}</option></select>
@@ -17,6 +19,7 @@
           <label>委托方名称<input v-model.trim="draft.name" required maxlength="191"></label>
           <label>联系方式<input v-model.trim="draft.contact" required maxlength="191"></label>
         </template>
+        </template>
       </fieldset>
       <fieldset :disabled="saving">
         <legend>服务项目与执行门店</legend>
@@ -24,6 +27,7 @@
         <p v-if="!options.stores.length">当前工作范围暂无可办理的门店</p>
         <div v-for="project in options.projects" :key="project.code" class="project">
           <label><input v-model="draft.codes" type="checkbox" :value="project.code"> {{ project.name }}</label>
+          <small v-if="partner && project.externalCents != null">¥{{ (project.externalCents / 100).toFixed(2) }} / {{ units[project.unit ?? ''] }} · {{ project.acceptance }}</small>
           <label v-if="draft.codes.includes(project.code)">执行门店
             <select v-model="draft.stores[project.code]" required>
               <option disabled value="">请选择门店</option>
@@ -46,11 +50,15 @@ import { computed, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { request } from '@/api/http'
 
-interface Project { code: string; version: number; name: string; trigger: string }
+import { requestPartner, PartnerSessionExpired } from '@/api/partner-service-applications'
+const props = defineProps<{label?:string;partner?:{token:string;name:string}}>()
+const partnerBase = '/v1/handoff-services/partner'
+const units:Record<string,string> = {occurrence:'次',vehicle:'辆',day:'天'}
+interface Project { externalCents?:number;unit?:string;acceptance?:string; code: string; version: number; name: string; trigger: string }
 interface Choice { id: string; name: string }
 interface Options { projects: Project[]; stores: Choice[]; partners: Choice[] }
 
-const emit = defineEmits<{ created: [] }>()
+const emit = defineEmits<{ created: []; expired: [] }>()
 const visible = ref(false)
 const saving = ref(false)
 const loading = ref(false)
@@ -80,14 +88,17 @@ async function load() {
   error.value = ''
   options.value = undefined
   try {
-    const result = await request<Options>('/admin/v1/handoff-services/order-options')
+    const result = props.partner
+      ? { ...await requestPartner<Omit<Options,'partners'>>(partnerBase+'/order-options', props.partner.token), partners: [] }
+      : await request<Options>('/admin/v1/handoff-services/order-options')
     if (current !== generation) return
     options.value = result
     for (const project of result.projects) {
       draft.value.stores[project.code] = result.stores.length === 1 ? result.stores[0].id : ''
     }
-    if (!result.partners.length) draft.value.payerType = 'temporary'
+    if (!props.partner && !result.partners.length) draft.value.payerType = 'temporary'
   } catch (e) {
+    if (e instanceof PartnerSessionExpired) { emit('expired'); return }
     if (current === generation) error.value = e instanceof Error ? e.message : '读取代录选项失败'
   } finally {
     if (current === generation) loading.value = false
@@ -106,18 +117,21 @@ async function submit() {
   error.value = ''
   saving.value = true
   try {
-    await request('/admin/v1/handoff-services/orders', { method: 'POST', body: JSON.stringify({
+    const payload = {
       requestKey, externalOrderNo: d.externalOrderNo, vehiclePlate: d.vehiclePlate,
-      payer: d.payerType === 'partner' ? { type: 'partner', partnerId: d.partnerId } : { type: 'temporary', name: d.name, contact: d.contact },
+      payer: props.partner ? undefined : d.payerType === 'partner' ? { type: 'partner', partnerId: d.partnerId } : { type: 'temporary', name: d.name, contact: d.contact },
     inventoryStartAt: d.inventoryStartAt ? new Date(d.inventoryStartAt).toISOString() : undefined,
     inventoryEndAt: d.inventoryEndAt ? new Date(d.inventoryEndAt).toISOString() : undefined,
       plannedPickupAt, plannedReturnAt,
       lines: chosen.value.map(p => ({ code: p.code, version: p.version, storeId: d.stores[p.code], agreedAt: !plannedPickupAt && p.trigger === 'before_pickup_48h' ? new Date(d.agreed[p.code]).toISOString() : undefined }))
-    }) })
+    }
+    if (props.partner) await requestPartner(partnerBase+'/orders', props.partner.token, payload)
+    else await request('/admin/v1/handoff-services/orders', { method:'POST', body:JSON.stringify(payload) })
     visible.value = false
     ElMessage.success('外部服务单已创建')
     emit('created')
   } catch (e) {
+    if (e instanceof PartnerSessionExpired) { emit('expired'); return }
     error.value = e instanceof Error ? e.message : '创建服务单失败'
   } finally {
     saving.value = false

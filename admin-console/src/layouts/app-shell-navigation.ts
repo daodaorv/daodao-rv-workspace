@@ -59,9 +59,9 @@ export const menuGroups: AppShellMenuGroup[] = [
     { to: '/finance/rental-settlements/orders', label: '订单分账', helper: '核对租赁主单分账', actionCode: 'commission.manage' },
     { to: '/finance/rental-settlements/reconciliation', label: '结算明细与导出', helper: '按科目查阅及导出总表', actionCode: 'commission.manage' },
   ] }] : []),
-  ...(cooperationManagementEnabled ? [{ key: 'cooperation-services', label: '合作服务', helper: '合作方建档和履约', items: [
-    { to: '/cooperation-services/partners', label: '合作方档案', helper: '组织、用途和结算账户', actionCode: 'cooperation.partners.manage' },
-    ...(cooperationServiceEnabled ? [{ to: '/cooperation-services/orders', label: '服务单', helper: '取还、停车及合作商申请进度', actionCode: 'cooperation.partners.manage' }] : []),
+  ...(cooperationManagementEnabled || handoffServicesEnabled ? [{ key: 'cooperation-services', label: '合作服务', helper: '合作方建档和履约', items: [
+    ...(cooperationManagementEnabled ? [{ to: '/cooperation-services/partners', label: '合作方档案', helper: '组织、用途和结算账户', actionCode: 'cooperation.partners.manage' }] : []),
+    ...(cooperationServiceEnabled || handoffServicesEnabled ? [{ to: '/cooperation-services/orders', label: '服务单', helper: '服务进度、费用与车辆订单', actionCode: 'cooperation.partners.manage', anyActionCodes: handoffServicesEnabled ? [...(cooperationServiceEnabled ? ['cooperation.partners.manage'] : []),'handoff.orders.view','handoff.orders.create','handoff.finance.view','handoff.orders.self'] : undefined }] : []),
   ] }] : []),
   { key: 'stores', label: '门店网络', helper: '城市、门店与服务网络', items: [
     { to: '/stores', label: '城市门店', helper: '门店与资源配置', actionCode: 'stores.view' },
@@ -105,6 +105,7 @@ export const menuGroups: AppShellMenuGroup[] = [
 
 export const menuItems: AppShellMenuItem[] = menuGroups.flatMap(group => group.items)
 function visible(item: AppShellMenuItem, permissions: Set<string>) {
+  if (permissions.has('handoff.orders.self')) return item.to === '/cooperation-services/orders'
   return (item.anyActionCodes ?? [item.actionCode]).some(code => permissions.has(code))
 }
 export function buildAuthorizedMenuItems(permissionSet: Set<string>) {

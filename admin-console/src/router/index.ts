@@ -11,6 +11,11 @@ export const router = createRouter({
 router.beforeEach((to) => {
   const authStore = useAuthStore()
 
+  if (authStore.isAuthenticated && authStore.permissionSet.has('handoff.orders.self') &&
+      router.hasRoute('cooperation-service-orders') && to.name !== 'cooperation-service-orders') {
+    return { name: 'cooperation-service-orders' }
+  }
+
   if (to.meta.requiresAuth && !authStore.isAuthenticated) {
     return { name: 'login', query: { redirect: to.fullPath } }
   }

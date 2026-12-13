@@ -1,7 +1,6 @@
 <template>
   <section class="workbench">
-    <RentalSettlementNotice />
-    <h1>合作服务单（旧业务）</h1>
+    <h1>合作服务单</h1>
     <router-link v-if="showHandoff" to="/value-fees/handoff-services">进入取还车服务 · 服务项目与服务单</router-link>
     <p>查看合作商申请及门店办理进度。现场任务在移动管理端待办办理。</p>
     <el-alert v-if="error" :title="error" type="error" :closable="false" />
@@ -99,7 +98,6 @@ import { request } from '@/api/http'
 import { encodeOptionalQuery } from '@/api/params'
 import { useAuthStore } from '@/stores/auth'
 import { handoffServicesEnabled, rentalCommissionEnabled } from '@/config/business-features'
-import RentalSettlementNotice from './RentalSettlementNotice.vue'
 import { displayDate, displayFees, dispositionLabel, serviceNames, serviceStatus, statusFilters, vehicleLabel, type BookingDisplay } from './partner-service-display'
 
 const auth = useAuthStore()

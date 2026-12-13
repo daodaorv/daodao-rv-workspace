@@ -1,3 +1,4 @@
+import { findActivePartnerBinding } from '../../services/cooperation-partner-identity-service.js'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { z } from 'zod'
 import { priceExternalHandoffLines } from '../../services/handoff-line-settlement.js'
@@ -12,6 +13,12 @@ const publicRevision = { name: true, acceptance: true, trigger: true, version: t
 
 export async function registerPartnerHandoffRoutes(app: FastifyInstance) {
   registerBoundPartnerLogin(app, base + '/login')
+  app.post(base + '/session', { preHandler: [app.authenticate] }, async (request, reply) => {
+    const partner = request.user.userType !== 'staff' && await findActivePartnerBinding(app.prisma, request.user.sub)
+    if (!partner) throw createBusinessHttpError(403, '当前账号未绑定有效服务商')
+    const accessToken = await reply.cooperationPortalJwtSign({ sub: request.user.sub, partnerId: partner.id })
+    return success({ accessToken, partnerName: partner.name })
+  })
   app.get(base + '/order-options', async request => {
     const partner = await authenticateBoundPartnerPortal(app, request)
     const pilotPartner=process.env.HANDOFF_EXTERNAL_PILOT_PARTNER_ID?.trim()
@@ -35,6 +42,25 @@ export async function registerPartnerHandoffRoutes(app: FastifyInstance) {
     return success(await createHandoffExternalOrder(app.prisma, partner.accountId, {
       ...body, payer: { type: 'partner', partnerId: partner.id }
     }, partner.id))
+  })
+  app.get(base + '/vehicle-orders', async request => {
+    const partner = await authenticateBoundPartnerPortal(app, request)
+    const { page } = z.object({ page: z.coerce.number().int().min(1).max(100000).default(1) }).strict().parse(request.query)
+    const now = new Date()
+    const bindings = await app.prisma.cooperationResourceBinding.findMany({
+      where: { partnerId: partner.id, resourceType: 'vehicle', relationRole: 'vehicle_source', status: 'active',
+        AND: [{ OR: [{ effectiveFrom: null }, { effectiveFrom: { lte: now } }] },
+          { OR: [{ effectiveTo: null }, { effectiveTo: { gt: now } }] }] },
+      select: { resourceId: true, effectiveFrom: true, createdAt: true }
+    })
+    const rows = bindings.length ? await app.prisma.order.findMany({
+      where: { OR: bindings.map(b => ({ vehicleId: b.resourceId, createdAt: { gte: b.effectiveFrom ?? b.createdAt } })) },
+      select: { orderNo: true, status: true, pickupTime: true, returnTime: true,
+        vehicle: { select: { name: true, licensePlate: true } },
+        pickupStore: { select: { name: true } }, returnStore: { select: { name: true } } },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip: (page - 1) * 30, take: 31
+    }) : []
+    return success({ items: rows.slice(0, 30), page, hasMore: rows.length > 30 })
   })
   async function read(request: FastifyRequest, id?: string) {
     const partner = await authenticateBoundPartnerPortal(app, request)
