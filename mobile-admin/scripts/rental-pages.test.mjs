@@ -1234,3 +1234,29 @@ test('门店完工响应丢失可原样重试；满20张不再打开选择器',a
   await run('finish(testLine)');assert.equal(run('photos.value.line.length'),20)
   await run('finish(testLine)');assert.equal(writes[0].signedReceiptId,'asset-0');assert.deepEqual(writes[0],writes[1]);assert.equal(run('photos.value.line'),undefined)
 })
+test('移动端改期按查验行提交时间，保留原时间精度并支持切换为约定交车', async () => {
+  const calls = []
+  const order = {id:'o1',version:3,vehiclePlate:'测A1',plannedPickupAt:null,lines:[
+    {id:'a',revision:{trigger:'before_pickup_48h',name:'车辆查验'},dueAt:'2027-02-01T18:12:15.321Z'},
+    {id:'b',revision:{trigger:'before_pickup_48h',name:'设备查验'},dueAt:'2027-02-04T09:00:00.000Z'},
+    {id:'c',revision:{trigger:'return',name:'还车'},dueAt:'2027-02-10T01:00:00Z'}
+  ],plannedReturnAt:'2027-02-10T01:00:00Z'}
+  const ctx = createContext({ref:value=>({value}),defineProps:()=>({order}),defineEmits:()=>()=>{},
+    uni:{showToast(){}},request:async(path,options)=>calls.push({path,options:JSON.parse(JSON.stringify(options))})})
+  const run = code=>runInContext(code,ctx)
+  run(pageScript('value-fees/StaffScheduleForm'))
+  run("open(); draft.value.reason='调整查验'; draft.value.inspections[1].when.time=''")
+  await run('save()')
+  assert.equal(calls.length,0)
+  assert.match(run('error.value'),/设备查验/)
+  assert.equal(run('draft.value.inspections[0].when.date'),'2027-02-02')
+  run("draft.value.inspections[1].when.time='15:40'")
+  await run('save()')
+  assert.equal(calls[0].path,'/ops/v1/handoff-services/orders/o1/schedule')
+  assert.equal(calls[0].options.data.plannedPickupAt,null)
+  assert.deepEqual(calls[0].options.data.inspectionTimes,{a:order.lines[0].dueAt,b:'2027-02-04T15:40:00+08:00'})
+  run("open(); draft.value.reason='改为约定交车'; draft.value.plannedPickupAt.date='2027-02-05'; draft.value.plannedPickupAt.time='10:00'")
+  await run('save()')
+  assert.equal(calls[1].options.data.plannedPickupAt,'2027-02-05T10:00:00+08:00')
+  assert.equal('inspectionTimes' in calls[1].options.data,false)
+})

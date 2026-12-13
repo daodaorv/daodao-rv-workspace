@@ -123,8 +123,8 @@ it('总部维护双价、旧版本不变，门店账号不能查看双价目录'
 it('仅还车的临时委托按选定版本开单，重复提交不建第二单', async () => {
   const headers = await login('13900000000')
   const code = 'contract_external_return'
-  const project = {name:'还车验收', acceptance:'交接签收', unit:'occurrence',trigger:'return', externalCents:7500, storeCents:3000}
-  expect((await app.inject({method:'POST',url,headers,payload:{code,...project}})).statusCode).toBe(200)
+  const project = {name:'还车验收', acceptance:'交接签收', unit:'occurrence', externalCents:7500, storeCents:3000}
+  await app.prisma.handoffProject.create({data:{code,currentVersion:1,revisions:{create:{...project,trigger:'return',version:1,actorId:'test'}}}})
   const store=await app.prisma.store.findFirstOrThrow({where:{status:'active'}})
   const body={requestKey:'external-return-request-1', externalOrderNo:'LC001',vehiclePlate:'测试A',payer:{type:'temporary',name:'临时委托方',contact:'测试联系方式'},plannedReturnAt:new Date(Date.now() + 86_400_000).toISOString(),lines:[{code,version:1,storeId:store.id}]}
   const submit=(input:object)=>app.inject({method:'POST',url:'/api/admin/v1/handoff-services/orders',headers,payload:input})
@@ -228,8 +228,7 @@ it('跨店服务单只向门店提供本站任务及门店价', async () => {
   expect(page.json().data.lines[0].revision).not.toHaveProperty('externalCents')
   const localLine = page.json().data.lines[0].id
   const extraCode='contract_special_clean'
-  const catalogItem=await app.inject({method:'POST',url,headers:admin,payload:{code:extraCode,name:'特殊清洁',acceptance:'现场照片',unit:'occurrence',trigger:'on_occurrence',externalCents:12000,storeCents:6000}})
-  expect(catalogItem.statusCode,catalogItem.body).toBe(200)
+  await app.prisma.handoffProject.create({data:{code:extraCode,currentVersion:1,revisions:{create:{version:1,actorId:'test',name:'特殊清洁',acceptance:'现场照片',unit:'occurrence',trigger:'on_occurrence',externalCents:12000,storeCents:6000}}}})
   const extras='/api/ops/v1/handoff-services/orders/'+opened.json().data.id+'/extra-projects'
   const choices=await app.inject({url:extras,headers})
   expect(choices.json().data).toContainEqual(expect.objectContaining({code:extraCode,storeCents:6000}))
@@ -307,8 +306,7 @@ it('跨店服务单只向门店提供本站任务及门店价', async () => {
 it('独立查验无需交车：约定时间可改，换车不丢时间，不接受其他行编号',async()=>{
   const headers=await login('13900000000'), code='contract_independent_check'
   const store=await app.prisma.store.findFirstOrThrow({where:{status:'active'}})
-  const project=await app.inject({method:'POST',url,headers,payload:{code,name:'独立查验',acceptance:'查验清单',unit:'occurrence',trigger:'before_pickup_48h',externalCents:100,storeCents:50}})
-  expect(project.statusCode,project.body).toBe(200)
+  await app.prisma.handoffProject.create({data:{code,currentVersion:1,revisions:{create:{version:1,actorId:'test',name:'独立查验',acceptance:'查验清单',unit:'occurrence',trigger:'before_pickup_48h',externalCents:100,storeCents:50}}}})
   const orders='/api/admin/v1/handoff-services/orders', agreedAt='2090-05-18T03:00:00Z'
   const created=await app.inject({method:'POST',url:orders,headers,payload:{externalOrderNo:'inspection-only',requestKey:'inspection-only-test-order',vehiclePlate:'临查验',payer:{type:'temporary',name:'测试',contact:'测试'},lines:[{code,version:1,storeId:store.id,agreedAt}]}})
   expect(created.statusCode,created.body).toBe(200)

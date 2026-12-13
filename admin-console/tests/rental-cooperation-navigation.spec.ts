@@ -8,8 +8,9 @@ const ordersPath = '/cooperation-services/orders'
 const applyPath = '/cooperation-services/apply'
 const paths = [planPath, partnersPath, ordersPath]
 
-async function loadRoutes(cooperation: string, commission: string, acceptance: string) {
+async function loadRoutes(cooperation: string, commission: string, acceptance: string, handoff = 'false') {
   vi.resetModules()
+  vi.stubEnv('VITE_HANDOFF_SERVICES_ENABLED', handoff)
   vi.stubEnv('VITE_COOPERATION_MANAGEMENT_ENABLED', cooperation)
   vi.stubEnv('VITE_COMMISSION_MANAGEMENT_ENABLED', commission)
   vi.stubEnv('VITE_UNIFIED_ACCEPTANCE_ENABLED', acceptance)
@@ -32,6 +33,14 @@ afterEach(() => {
 })
 
 describe('分润和合作服务导航', () => {
+  it('取还车服务独立启用合作商入口，旧服务同时开启时才提供历史页', async () => {
+    const current = await loadRoutes('', '', '', 'true')
+    expect(current.router.resolve(applyPath).name).toBe('partner-service-applications')
+    expect(current.router.hasRoute('partner-service-history')).toBe(false)
+    const both = await loadRoutes('true', 'true', 'true', 'true')
+    expect(both.router.resolve(applyPath + '/history').name).toBe('partner-service-history')
+  })
+
   it('缺少合作开关时不注册菜单或业务路由', async () => {
     const { router, menu } = await loadRoutes('', 'true', 'true')
     expect(menu).toContain('/vehicles')

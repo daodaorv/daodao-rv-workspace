@@ -1,28 +1,24 @@
-import { test, expect } from '@playwright/test'
+import { createHandoffProject } from './handoff-fixture'
+import { expect } from '@playwright/test'
+import { test, loginSession } from './admin-session'
 
-test('handoff finance registers independent receipts and store payments and exports dated entries',async({page,request})=>{
+test('handoff finance registers independent receipts and store payments and exports dated entries',async({page,request,adminSession:admin})=>{
   test.skip(process.env.VITE_HANDOFF_SERVICES_ENABLED!=='true','需启用取还车服务')
   test.setTimeout(150_000)
   const api=process.env.ADMIN_CONSOLE_E2E_API_BASE_URL
   const stamp=String(Date.now()), storeId='store_hz_001',code='finance_'+stamp
-  async function login(phone:string){
-    const response=await request.post(api+'/v1/auth/login',{data:{phone,password:'Passw0rd!'}})
-    expect(response.ok(),await response.text()).toBeTruthy()
-    return (await response.json()).data
-  }
-  const admin=await login('13900000000')
   const auth=(token:string)=>({authorization:'Bearer '+token})
   async function post(path:string,data:object,token=admin.token){
     const response=await request.post(api+'/admin/v1/'+path,{headers:auth(token),data})
     expect(response.ok(),await response.text()).toBeTruthy()
     return (await response.json()).data
   }
-  await post('handoff-services/projects',{code,name:'停车财务验收',unit:'day',acceptance:'登记离场',externalCents:24000,storeCents:12000,trigger:'parking_entry'})
+  await createHandoffProject(code, '停车财务验收', 'parking_entry')
   const orderNo='财务'+stamp
   const order=await post('handoff-services/orders',{requestKey:crypto.randomUUID(),externalOrderNo:orderNo,vehiclePlate:'测'+stamp,payer:{type:'temporary',name:'临时付款方',contact:'验收'},lines:[{code,version:1,storeId}]})
   const phone='139'+stamp.slice(-8)
   await post('system/account-invitations',{phone,nickname:'停车履约员',staffScope:'store',storeIds:[storeId],roleCode:'store_operator',password:'Passw0rd!',reason:'财务隔离验收'})
-  const staff=await login(phone)
+  const staff=await loginSession(request, phone)
   expect((await request.put(api+'/v1/auth/workspace',{headers:auth(staff.token),data:{storeId}})).ok()).toBeTruthy()
   const interval=await post(`handoff-services/orders/${order.id}/parking-entry`,{requestKey:crypto.randomUUID(),billable:true,project:{code,version:1}},staff.token)
   await post(`handoff-services/parking/${interval.id}/exit`,{requestKey:crypto.randomUUID(),reason:'departure'},staff.token)

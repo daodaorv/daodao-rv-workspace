@@ -13,6 +13,7 @@ let adminToken = ''
 let mobileAdminToken = ''
 let customerAccountId = ''
 let mobileAdminId = ''
+const hostingOrderIds = new Set<string>()
 
 function formatDate(offsetDays: number, hour: string) {
   const date = new Date()
@@ -118,9 +119,11 @@ async function cleanupHostingArtifacts() {
   const lot = await prisma.walletFundingLot.create({ data: { accountId: customerAccountId, fundingType: 'commission', sourceType: 'hosting_contract_fixture', sourceId: `hosting-${Date.now()}`, originalAmount: 500_000, remainingAmount: 500_000, refundableAmount: 0, withdrawableAmount: 500_000, status: 'active' } })
   await prisma.walletFundingMovement.create({ data: { accountId: customerAccountId, lotId: lot.id, movementType: 'credit', amount: 500_000, relatedType: 'hosting_contract_fixture', relatedId: lot.id, description: '托管合同测试分润资金' } })
 
+  // Other suites use the same customer and may have signed fulfillment tasks.
   const orders = await prisma.order.findMany({
     where: {
-      accountId: customerAccountId
+      accountId: customerAccountId,
+      id: { in: [...hostingOrderIds] }
     },
     select: {
       id: true,
@@ -187,9 +190,11 @@ async function cleanupHostingArtifacts() {
 
   await prisma.vehicleLock.deleteMany({
     where: {
-      accountId: customerAccountId
+      accountId: customerAccountId,
+      orderNo: { in: orderNos }
     }
   })
+  hostingOrderIds.clear()
 }
 
 async function ensureHostingVehicleBinding(vehicleId = 'vehicle_001') {
@@ -261,6 +266,7 @@ async function createHostingIncomeOrder(input: {
     }
   })
 
+  hostingOrderIds.add(order.id)
   await prisma.orderStatusLog.create({
     data: {
       orderId: order.id,

@@ -10,6 +10,7 @@ let token = ''
 let listingId = ''
 let reviewerToken = ''
 let reviewerId = ''
+const viewingStoreId = `viewing-mall-${randomUUID()}`
 let viewingSlots: Array<{ id: string; startsAt: string }> = []
 
 async function loginStaff(phone: string) {
@@ -32,7 +33,13 @@ beforeAll(async () => {
   reviewerId = reviewer.id
   reviewerToken = await loginStaff(reviewer.phone)
   listingId = `mall-test-${randomUUID()}`
-  const store = await app.prisma.store.findFirstOrThrow()
+  const store = await app.prisma.store.create({
+    data: {
+      id: viewingStoreId, cityId: '310000', name: '商城预约测试门店', address: '测试地址',
+      phone: '13800000000', latitude: 31, longitude: 121, status: 'active',
+      businessHours: '09:00-18:00', mallViewingCapacity: 1, images: [], facilities: [], services: []
+    }
+  })
   await app.prisma.salesListing.create({ data: { id: listingId, storeId: store.id, listingType: 'new_preorder', status: 'published', title: '测试预售房车', publicSnapshot: { description: '测试车源', ownerPhone: 'PRIVATE-PHONE', cost: 123, commissionFloor: 456 }, media: [{ url: '/public/car.jpg', ownerPhone: 'PRIVATE-PHONE' }], createdById: 'test' } })
   const quote = await app.prisma.salesListingQuote.create({ data: { listingId, version: 1, amountCents: 12000000, snapshot: { amountCents: 12000000 }, status: 'published', createdById: 'test' } })
   await app.prisma.salesListing.update({ where: { id: listingId }, data: { currentQuoteId: quote.id } })
@@ -40,7 +47,20 @@ beforeAll(async () => {
   expect(slots.statusCode, slots.body).toBe(200)
   viewingSlots = slots.json().data.items
 })
-afterAll(async () => { if (!app) return; await app.prisma.vehicleViewingAppointment.deleteMany({ where: { listingId } }); await app.prisma.salesLead.deleteMany({ where: { listingId } }); await app.prisma.salesListingQuote.deleteMany({ where: { listingId } }); await app.prisma.salesListing.deleteMany({ where: { id: listingId } }); if (reviewerId) await app.prisma.account.delete({ where: { id: reviewerId } }); await app.close() })
+afterAll(async () => {
+  if (!app) return
+  try {
+    await app.prisma.vehicleViewingAppointment.deleteMany({ where: { listingId } })
+    await app.prisma.salesLead.deleteMany({ where: { listingId } })
+    await app.prisma.salesListingQuote.deleteMany({ where: { listingId } })
+    await app.prisma.salesListing.deleteMany({ where: { id: listingId } })
+    await app.prisma.mallViewingSlot.deleteMany({ where: { storeId: viewingStoreId } })
+    await app.prisma.store.deleteMany({ where: { id: viewingStoreId } })
+    if (reviewerId) await app.prisma.account.delete({ where: { id: reviewerId } })
+  } finally {
+    await app.close()
+  }
+})
 
 describe('mall public contracts', () => {
   it('rejects client supplied sell application image URLs', async () => {

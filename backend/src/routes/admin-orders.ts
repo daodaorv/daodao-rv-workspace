@@ -1890,6 +1890,13 @@ function registerVehicleChangeRoutes(app: FastifyInstance, mobile: boolean) {
         }
       })
 
+      if (previousVehicleId !== vehicle.id) {
+        await tx.handoffServiceOrder.updateMany({
+          where: { platformOrderId: order.id, source: 'platform' },
+          data: { vehiclePlate: vehicle.licensePlate ?? '', version: { increment: 1 } }
+        })
+      }
+
       let remainingRefund = quote.refundAmount
       if (order.commissionPlanId && order.commissionPlanId !== updatedOrder.commissionPlanId) {
         await tx.adminAuditLog.create({ data: {

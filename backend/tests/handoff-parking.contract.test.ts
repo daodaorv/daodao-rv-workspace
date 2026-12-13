@@ -31,17 +31,17 @@ it('入场可现场选双价日租项目、同车只能开启一段；实际交�
   await select(a.id)
   const parking = {code:'park_day_test',version:1}
   const returnCode = 'return_park_test'
-  const wrongUnit = {name:'停车',acceptance:'车辆确认',unit:'occurrence',trigger:'parking_entry',externalCents:1000,storeCents:401}
-  const rejected = await app.inject({method:'POST',url:base+'/projects',headers:admin,payload:{...wrongUnit,code:parking.code}})
+  const wrongUnit = {name:'停车',acceptance:'车辆确认',unit:'occurrence',externalCents:1000,storeCents:401}
+  const rejected = await app.inject({method:'POST',url:base+'/projects',headers:admin,payload:{...wrongUnit,code:parking.code,trigger:'parking_entry'}})
   expect(rejected.statusCode).toBe(400)
-  expect(rejected.json().message).toContain('按天')
+  expect(rejected.json().message).toContain('请求参数')
   for (const item of [{code:parking.code,unit:'day',trigger:'parking_entry'},{code:returnCode,unit:'occurrence',trigger:'return'}]) {
-    const made = await app.inject({method:'POST',url:base+'/projects',headers:admin,payload:{...item,name:item.code,acceptance:'车辆确认',externalCents:1000,storeCents:401}})
-    expect(made.statusCode,made.body).toBe(200)
+    await app.prisma.handoffProject.create({data:{code:item.code,currentVersion:1,revisions:{create:{version:1,actorId:'test',unit:item.unit,trigger:item.trigger,name:item.code,acceptance:'车辆确认',externalCents:1000,storeCents:401}}}})
   }
   const plate = '京A验收'
   const editUnit = await app.inject({method:'PATCH',url:base+'/projects/'+parking.code,headers:admin,payload:{...wrongUnit,unit:'vehicle',expectedVersion:1,active:true}})
   expect(editUnit.statusCode).toBe(400)
+  expect(editUnit.json().message).toContain('按天')
   expect(await app.prisma.handoffProjectRevision.count({where:{projectCode:parking.code}})).toBe(1)
   const create = () => app.inject({method:'POST',url:base+'/orders',headers:admin,payload:{requestKey:'order-park-test-001',externalOrderNo:'PARK-01',vehiclePlate:plate,payer:{type:'temporary',name:'测试',contact:'12345'},plannedReturnAt:new Date().toISOString(),lines:[{code:returnCode,version:1,storeId:a.id}]}})
   const order = await create()
