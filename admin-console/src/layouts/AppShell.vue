@@ -111,6 +111,13 @@ async function changeStore(event: Event) {
   workspaceError.value = ''
   try {
     await switchWorkspace(storeId)
+    try {
+      await authStore.refreshProfile()
+    } catch (error) {
+      authStore.logout()
+      await router.replace({ name: 'login' })
+      throw error
+    }
     await router.replace({ name: 'dashboard' })
     childError.value = ''
   } catch {

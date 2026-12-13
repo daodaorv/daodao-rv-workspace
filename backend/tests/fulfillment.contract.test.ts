@@ -636,6 +636,7 @@ function getTaskStatusCode(task: Record<string, unknown> | undefined) {
   return status?.code ?? ''
 }
 
+let originalVehicleStatus: string | undefined
 let originalMobileAdminStoreId: string | null = null
 
 beforeAll(async () => {
@@ -682,6 +683,7 @@ beforeAll(async () => {
   originalPaymentConfig = await prisma.systemConfig.findUnique({ where: { category: 'payment' }, select: { value: true } })
   await prisma.systemConfig.upsert({ where: { category: 'payment' }, create: { category: 'payment', value: { enabled: true, bankAccountName: '履约测试收款户', bankAccountNo: 'FULFILLMENT-TEST', bankName: '测试银行' } }, update: { value: { enabled: true, bankAccountName: '履约测试收款户', bankAccountNo: 'FULFILLMENT-TEST', bankName: '测试银行' } } })
   const vehicle = await prisma.vehicle.findUniqueOrThrow({ where: { id: 'vehicle_001' }, include: { store: true } })
+  originalVehicleStatus = vehicle.status
   const sharedRule = { active: true, reason: '履约契约测试价格', createdById: admin.id }
   await prisma.vehicleRentalPriceRule.create({ data: {
     id: 'fulfillment-time', name: '履约时段', kind: 'time_factor', factorBasisPoints: 10000, amountCents: null,
@@ -719,6 +721,7 @@ afterEach(async () => {
 
 afterAll(async () => {
   vi.unstubAllEnvs()
+  if (originalVehicleStatus) await prisma.vehicle.update({ where: { id: 'vehicle_001' }, data: { status: originalVehicleStatus } })
   if (mobileAdminId) await prisma.account.update({ where: { id: mobileAdminId }, data: { adminStoreId: originalMobileAdminStoreId } })
   await cleanupTestOrders()
   await cleanupWalletArtifacts(customerAccountId)
@@ -1165,6 +1168,20 @@ describe('fulfillment contract', () => {
       }
     })
 
+    const service = await prisma.handoffServiceOrder.create({ data: {
+      platformOrderId: orderId, source: 'platform', vehiclePlate: '原车牌', creatorId: 'test-swap',
+      requestKey: orderId, requestHash: '0'.repeat(64)
+    } })
+    const parking = await prisma.handoffParkingInterval.create({ data: {
+      serviceOrderId: service.id, storeId: order.pickupStoreId, openPlate: service.vehiclePlate,
+      enteredAt: new Date(), enteredBy: 'test-swap', entryKey: orderId
+    } })
+    const blocked = await app.inject({ method: 'PUT', url, headers, payload: {
+      vehicleId: replacementId, quoteVersion: quoted.json().data.quoteVersion, reason: '停车时不得换车'
+    } })
+    expect(blocked.statusCode, blocked.body).toBe(409)
+    expect(blocked.json().message).toContain('停车出场')
+    await prisma.handoffParkingInterval.update({ where: { id: parking.id }, data: { openPlate: null, exitedAt: new Date() } })
     const assignResponse = await app.inject({
       method: 'PUT',
       url,
@@ -1177,6 +1194,8 @@ describe('fulfillment contract', () => {
     })
 
     expect(assignResponse.statusCode).toBe(200)
+    expect(await prisma.handoffServiceOrder.findUniqueOrThrow({ where: { id: service.id } }))
+      .toMatchObject({ vehiclePlate: originalAlternative.licensePlate ?? '', version: 2 })
     expect(assignResponse.json()).toMatchObject({
       code: 0,
       data: {
@@ -1242,6 +1261,8 @@ describe('fulfillment contract', () => {
       expect(await prisma.fulfillmentTaskLog.count({ where: { taskId: pickupTask.id } })).toBe(logsBeforeRejection)
     }
     } finally {
+      await prisma.handoffParkingInterval.deleteMany({ where: { enteredBy: 'test-swap', entryKey: orderId } })
+      await prisma.handoffServiceOrder.deleteMany({ where: { creatorId: 'test-swap', platformOrderId: orderId } })
       await prisma.vehicleRentalPriceRuleTarget.delete({ where: { id: replacementTarget.id } })
       const { storeId, status, businessForms, brandModelProfileId } = originalAlternative
       await prisma.vehicle.update({ where: { id: replacementId }, data: { storeId, status, businessForms: businessForms ?? Prisma.JsonNull, brandModelProfileId } })
@@ -1657,6 +1678,7 @@ it.each(['普通租赁', '特惠租赁'])('%s从预订付款、交还车到分�
   const replacement = await prisma.vehicle.create({ data: { id: 'swap-' + token, storeId: original.storeId, name: '换车验收车辆', sourceType: 'hosting', brand: '测试', model: '测试', status: 'available', seats: 2, beds: 1, transmission: 'automatic', fuelType: 'diesel', image: '', images: [], features: [], tags: [] } })
   const prior = await prisma.hostingVehicleBinding.findFirst({ where: { vehicleId: original.id, status: 'active', terminatedAt: null } })
   const plan = await prisma.commissionPlan.create({ data: { planNo: '换车验收-' + token, version: 1, businessType: 'vehicle_rental', status: 'approved', effectiveFrom: new Date(0), basisType: 'order_distributable', participants: [], settlementTrigger: 'completion', settlementCycle: 'order', refundAdjustmentRule: 'proportional', createdById: adminId, snapshot: { rentalTerms: { sourceType: 'hosting', hostingBasis: 'order_distributable' }, serviceRules: { directBps: 1000, franchiseBps: 1000, channelBps: 1000 } }, scopes: { create: { resourceType: 'vehicle', resourceId: original.id } } } })
+  const shareTicket = token.repeat(3)
   const prevFlag = process.env.COMMISSION_MANAGEMENT_ENABLED
   process.env.COMMISSION_MANAGEMENT_ENABLED = 'true'
   try {
@@ -1664,7 +1686,6 @@ it.each(['普通租赁', '特惠租赁'])('%s从预订付款、交还车到分�
     if (prior) await prisma.hostingVehicleBinding.update({ where: { id: prior.id }, data: { status: 'inactive', terminatedAt: new Date() } })
     for (const [i, vehicleId] of [original.id, replacement.id].entries()) await prisma.hostingVehicleBinding.create({ data: { vehicleId, accountId: owners[i].id, sourceType: 'test', plateNumber: 'T' + token + i, contractNo: token + i, revenueSharePercent: i ? 60 : 70 } })
     const special = kind === '特惠租赁'
-    const shareTicket = token.repeat(3)
     if (special) {
       await prisma.shareRecord.create({ data: { id: shareTicket, accountId: owners[1].id, businessId: 'offer_hz_qdh_3d', scene: 'special_offer', method: 'friend' } })
       await prisma.inviteRewardRule.create({ data: { id: token, triggerEvent: 'hosting_rental_shared_order', name: '验收推广', rewardType: 'cash', rewardMode: 'order_rate', orderRateBps: 500 } })
@@ -1720,6 +1741,7 @@ it.each(['普通租赁', '特惠租赁'])('%s从预订付款、交还车到分�
     expect(report.statusCode, report.body).toBe(200)
     for (const [i, owner] of owners.entries()) { expect(report.body).toContain(owner.nickname); if (!special || i === 0) expect(report.body).toContain(token + i) }
   } finally {
+    await prisma.shareRecord.deleteMany({ where: { id: shareTicket, accountId: owners[1].id } })
     await prisma.inviteRewardRule.deleteMany({ where: { id: token } })
     if (prevFlag === undefined) delete process.env.COMMISSION_MANAGEMENT_ENABLED
     else process.env.COMMISSION_MANAGEMENT_ENABLED = prevFlag
