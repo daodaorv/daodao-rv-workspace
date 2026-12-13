@@ -12,8 +12,7 @@ import { queryOnlineRefund, submitOnlineRefund } from '../../services/online-pay
 import { lockPaymentBusiness, settleOnlineRefund } from '../../services/online-payment-service.js'
 import { syncCancellationRefundStatus } from '../../services/rental-cancellation-refund-status.js'
 import { acquireTransactionLock } from '../../lib/transaction-lock.js'
-import { buildPagination, centsToYuan, createHttpError, toIsoString } from '../admin-helpers.js'
-import { normalizeRoleValues, resolveRolePermissions } from '../../services/system-role-service.js'
+import { buildPagination, centsToYuan, createHttpError, getAdminAuthorizationContext, toIsoString } from '../admin-helpers.js'
 import { refundInclude, toRefundPayload, writeFinanceAuditLog, sendError } from './shared.js'
 import { readRefundFeeItems } from './refund-fee-items.js'
 
@@ -29,15 +28,8 @@ const FINANCE_REFUND_REJECT_SECOND_CONFIRM_TEXT = '确认驳回退款审核'
 
 async function getMobileRefundCapabilities(app: FastifyInstance, request: FastifyRequest) {
   if (request.user.userType !== 'staff') throw createHttpError(403, '请使用移动管理端员工账号')
-  const account = await app.prisma.account.findFirst({
-    where: { id: request.user.sub, userType: 'staff', status: 'active' },
-    select: { roles: true, staffScope: true }
-  })
-  if (!account) throw createHttpError(403, '当前员工账号不可用')
-
-  const roles = normalizeRoleValues(account.roles)
-  const isPlatform = account.staffScope === 'headquarters'
-  const permissions = isPlatform ? await resolveRolePermissions(app.prisma, roles) : []
+  const context = await getAdminAuthorizationContext(app, request)
+  const permissions = context.dataScope.type === 'platform' ? context.permissions : []
   const canReview = permissions.includes('finance.refunds.review')
   return {
     canView: canReview || permissions.includes('finance.view'),

@@ -29,20 +29,20 @@ it('入场可现场选双价日租项目、同车只能开启一段；实际交�
     expect(result.statusCode,result.body).toBe(200)
   }
   await select(a.id)
-  const parking = {code:'park_day_test',version:1}
+  const parking = {code:'system_handoff_parking_entry',version:2}
   const returnCode = 'return_park_test'
-  const wrongUnit = {name:'停车',acceptance:'车辆确认',unit:'occurrence',externalCents:1000,storeCents:401}
-  const rejected = await app.inject({method:'POST',url:base+'/projects',headers:admin,payload:{...wrongUnit,code:parking.code,trigger:'parking_entry'}})
+  const item = {name:'停车',acceptance:'车辆确认',unit:'day',externalCents:1000,storeCents:401}
+  const rejected = await app.inject({method:'POST',url:base+'/projects',headers:admin,payload:{...item,code:'park_day_test',trigger:'parking_entry'}})
   expect(rejected.statusCode).toBe(400)
-  expect(rejected.json().message).toContain('请求参数')
-  for (const item of [{code:parking.code,unit:'day',trigger:'parking_entry'},{code:returnCode,unit:'occurrence',trigger:'return'}]) {
-    await app.prisma.handoffProject.create({data:{code:item.code,currentVersion:1,revisions:{create:{version:1,actorId:'test',unit:item.unit,trigger:item.trigger,name:item.code,acceptance:'车辆确认',externalCents:1000,storeCents:401}}}})
-  }
-  const plate = '京A验收'
-  const editUnit = await app.inject({method:'PATCH',url:base+'/projects/'+parking.code,headers:admin,payload:{...wrongUnit,unit:'vehicle',expectedVersion:1,active:true}})
+  const edit = (unit:string) => app.inject({method:'PATCH',url:base+'/projects/'+parking.code,headers:admin,payload:{...item,unit,expectedVersion:1,active:true}})
+  const editUnit = await edit('vehicle')
   expect(editUnit.statusCode).toBe(400)
   expect(editUnit.json().message).toContain('按天')
   expect(await app.prisma.handoffProjectRevision.count({where:{projectCode:parking.code}})).toBe(1)
+  const made = await edit('day')
+  expect(made.statusCode,made.body).toBe(200)
+  await app.prisma.handoffProject.create({data:{code:returnCode,currentVersion:1,revisions:{create:{...item,name:returnCode,unit:'occurrence',trigger:'return',version:1,actorId:'test'}}}})
+  const plate = '京A验收'
   const create = () => app.inject({method:'POST',url:base+'/orders',headers:admin,payload:{requestKey:'order-park-test-001',externalOrderNo:'PARK-01',vehiclePlate:plate,payer:{type:'temporary',name:'测试',contact:'12345'},plannedReturnAt:new Date().toISOString(),lines:[{code:returnCode,version:1,storeId:a.id}]}})
   const order = await create()
   expect(order.statusCode,order.body).toBe(200)
@@ -51,7 +51,7 @@ it('入场可现场选双价日租项目、同车只能开启一段；实际交�
   const enter = (payload:object,headers=staff) => app.inject({method:'POST',url:url+'/parking-entry',headers,payload})
   expect((await enter(body,admin)).statusCode).toBe(403)
   const options = await app.inject({url:url+'/parking-projects',headers:staff})
-  expect(options.json().data.projects).toContainEqual({...parking,name:parking.code})
+  expect(options.json().data.projects).toContainEqual({...parking,name:item.name})
   const plan = await app.prisma.staticParkingPlan.create({data:{id:'parking-test-plan',code:'parking-test-plan',vehicleType:'测试房车',months:3,name:'停车',packageFee:100,benefits:[]}})
   const application = await app.prisma.staticParkingApplication.create({data:{id:'parking-application',applicationNo:'T-PARK',accountId:worker.id,planId:plan.id,months:3,totalFee:100,storeId:a.id}})
   const staticVehicle = await app.prisma.staticParkingVehicle.create({data:{applicationId:application.id,licensePlate:plate,vehicleName:'测试',mileage:0,inspectorId:worker.id}})

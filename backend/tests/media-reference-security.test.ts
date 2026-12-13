@@ -92,11 +92,13 @@ describe('private media reference authorization', () => {
   })
 
   it('requires the referenced driver license image to match the order snapshot', async () => {
-    const app = appFor({})
-    app.prisma.order = { findUnique: vi.fn(async () => ({ accountId: 'owner-a', driverLicenseSnapshot: { frontAssetId: 'asset-1', backAssetId: 'other-asset' } })) }
+    const app = appFor({}, { permissions: ['orders.view'], account: { status: 'active' } })
+    app.prisma.order = { findUnique: vi.fn(async () => ({ accountId: 'owner-a', pickupStoreId:'store-a', pickupStore:{cityId:'city-a'}, driverLicenseSnapshot: { frontAssetId: 'asset-1', backAssetId: 'other-asset' } })) }
     const reference = { visibility: 'private', ownerType: 'order', ownerId: 'order-1', field: 'driverLicenseFront', purpose: 'driver-license' }
     const user = { user: { sub: 'owner-a', userType: 'customer' } }
     const objectKey = 'private/users/owner-a/driver-license/front.jpg'
+    const staff = { user: { sub: 'admin-a', userType: 'staff', sessionId: 'session-a' } }
+    await expect(authorizePrivateMediaAssetRead(app, staff, asset({ objectKey, references: [reference] }))).resolves.toBe(true)
     await expect(authorizePrivateMediaAssetRead(app, user, asset({ objectKey, references: [reference] }))).resolves.toBe(true)
     await expect(authorizePrivateMediaAssetRead(app, user, asset({ objectKey, references: [{ ...reference, field: 'driverLicenseBack' }] }))).resolves.toBe(false)
   })
@@ -120,8 +122,8 @@ describe('private media reference authorization', () => {
     const task = { id: 'task-1', assigneeId: 'mobile-a', taskType: 'pickup', completionResult: { attachments: ['asset-1'], issueReports: [], checklist: [], assetIntake: null }, order: null, cooperationService: null, serviceWorkOrder: null, hostingOwnerCarApplication: null }
     const app = appFor({ 'task-1': task })
     const fulfillmentAsset = asset({ uploadedBy: 'mobile-a', objectKey: 'private/fulfillment/task-1/evidence/asset-1.jpg', references: [{ ...reference, purpose: 'evidence' }] })
-    await expect(authorizePrivateMediaAssetRead(app, { user: { sub: 'mobile-a', userType: 'mobile_admin' } }, fulfillmentAsset)).resolves.toBe(true)
-    await expect(authorizePrivateMediaAssetRead(app, { user: { sub: 'mobile-b', userType: 'mobile_admin' } }, { ...fulfillmentAsset, uploadedBy: 'mobile-b' })).resolves.toBe(false)
+    await expect(authorizePrivateMediaAssetRead(app, { user: { sub: 'mobile-a', userType: 'staff' } }, fulfillmentAsset)).resolves.toBe(true)
+    await expect(authorizePrivateMediaAssetRead(app, { user: { sub: 'mobile-b', userType: 'staff' } }, { ...fulfillmentAsset, uploadedBy: 'mobile-b' })).resolves.toBe(false)
   })
 
   it('binds hosting signed assets to the completed verification task evidence key', async () => {

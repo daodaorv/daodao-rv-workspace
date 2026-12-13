@@ -1854,6 +1854,19 @@ function registerVehicleChangeRoutes(app: FastifyInstance, mobile: boolean) {
       const previousVehicleId = order.vehicleId
 
       if (previousVehicleId !== vehicle.id) {
+        // Parking entry takes the same lock. Use current reads even under repeatable read.
+        const [service] = await tx.$queryRaw<Array<{ id: string }>>`
+          SELECT id FROM HandoffServiceOrder WHERE platformOrderId = ${order.id} AND source = 'platform' FOR UPDATE`
+        if (service) {
+          const parked = await tx.$queryRaw<Array<{ id: string }>>`
+            SELECT id FROM HandoffParkingInterval WHERE serviceOrderId = ${service.id} AND openPlate IS NOT NULL FOR UPDATE`
+          if (parked.length) throw createHttpError(409, '原车辆仍在场，请先办理停车出场再换车')
+          const started = await tx.$queryRaw<Array<{ id: string }>>`
+            SELECT id FROM HandoffServiceLine WHERE serviceOrderId = ${service.id} AND status NOT IN ('scheduled','pending','cancelled') FOR UPDATE`
+          if (started.length) throw createHttpError(409, '原车辆已有执行记录，请先处理取还车服务单')
+          await tx.handoffServiceOrder.update({ where: { id: service.id },
+            data: { vehiclePlate: vehicle.licensePlate ?? '', version: { increment: 1 } } })
+        }
         await tx.vehicleLock.updateMany({
           where: {
             orderNo: order.orderNo,
@@ -1889,13 +1902,6 @@ function registerVehicleChangeRoutes(app: FastifyInstance, mobile: boolean) {
             deliveryVehicleChange: { vehicleId: vehicle.id, previousVehicleId, pricingVersion: order.pricingVersion + 1, quoteVersion: quote.quoteVersion } }
         }
       })
-
-      if (previousVehicleId !== vehicle.id) {
-        await tx.handoffServiceOrder.updateMany({
-          where: { platformOrderId: order.id, source: 'platform' },
-          data: { vehiclePlate: vehicle.licensePlate ?? '', version: { increment: 1 } }
-        })
-      }
 
       let remainingRefund = quote.refundAmount
       if (order.commissionPlanId && order.commissionPlanId !== updatedOrder.commissionPlanId) {

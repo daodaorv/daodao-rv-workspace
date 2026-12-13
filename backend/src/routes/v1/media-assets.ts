@@ -54,7 +54,7 @@ async function authorizeUnboundPrivateObjectKey(app: FastifyInstance, request: M
     const order = await app.prisma.order.findUnique({ where: { id: entityId }, select: { id: true, accountId: true, pickupStoreId: true, pickupStore: { select: { cityId: true } } } })
     if (!order || !matchesMediaObjectKey(asset.objectKey, { domain: 'payments', entityId, purpose: 'transfer-proof', visibility: 'private' }, config.pathPrefix)) return false
     if (order.accountId === request.user.sub) return true
-    if (request.user.userType !== 'pc_admin') return false
+    if (request.user.userType !== 'staff') return false
     await ensureAdminActionPermission(app, request as any, 'payment.review')
     const scope = await getAdminDataScope(app, request as any)
     await ensureAdminStoreScope(app, request as any, scope, { actionCode: 'payment.review', targetType: 'order', targetId: order.id, storeId: order.pickupStoreId, organizationId: order.pickupStore.cityId })
@@ -62,7 +62,7 @@ async function authorizeUnboundPrivateObjectKey(app: FastifyInstance, request: M
   }
 
   if (domain === 'vehicles' && purpose === 'attachment') {
-    if (!matchesMediaObjectKey(asset.objectKey, { domain: 'vehicles', entityId, purpose: 'attachment', visibility: 'private' }, config.pathPrefix) || request.user.userType !== 'pc_admin') return false
+    if (!matchesMediaObjectKey(asset.objectKey, { domain: 'vehicles', entityId, purpose: 'attachment', visibility: 'private' }, config.pathPrefix) || request.user.userType !== 'staff') return false
     const vehicle = await app.prisma.vehicle.findUnique({ where: { id: entityId }, select: { id: true, storeId: true, store: { select: { cityId: true } } } })
     if (!vehicle) return false
     await ensureAdminActionPermission(app, request as any, 'vehicles.manage')
@@ -75,7 +75,7 @@ async function authorizeUnboundPrivateObjectKey(app: FastifyInstance, request: M
     if (!matchesMediaObjectKey(asset.objectKey, { domain: 'fulfillment', entityId, purpose: purpose as any, visibility: 'private' }, config.pathPrefix)) return false
     const task = await app.prisma.fulfillmentTask.findUnique({ where: { id: entityId }, select: { id: true, assigneeId: true, taskType: true, cooperationServiceId: true, order: { select: { pickupStoreId: true, returnStoreId: true, returnStore: { select: { cityId: true } }, pickupStore: { select: { cityId: true } } } } } })
     if (!task) return false
-    if (request.user.userType === 'mobile_admin' && await canOperateMobileTask(app.prisma, request.user.sub, task, request.user.sessionId)) return true
+    if (request.user.userType === 'staff' && await canOperateMobileTask(app.prisma, request.user.sub, task, request.user.sessionId)) return true
     if (request.user.userType !== 'staff') return false
     await ensureAdminActionPermission(app, request as any, 'fulfillment.dispatch')
     const scope = await getAdminDataScope(app, request as any)
@@ -154,7 +154,7 @@ export async function authorizePrivateMediaAssetRead(app: FastifyInstance, reque
           : undefined
       if (!report || !entityId || !containsAsset(report.imageUrls, asset.id) || !matchesMediaObjectKey(asset.objectKey, { domain: 'aftersale', entityId, purpose: 'evidence', visibility: 'private' }, config.pathPrefix)) return false
       if (report.order.accountId === request.user.sub) return true
-      if (request.user.userType !== 'pc_admin') return false
+      if (request.user.userType !== 'staff') return false
       await ensureAdminActionPermission(app, request as any, 'orders.aftersale.view')
       const scope = await getAdminDataScope(app, request as any)
       await ensureAdminStoreScope(app, request as any, scope, {
@@ -208,7 +208,7 @@ export async function authorizePrivateMediaAssetRead(app: FastifyInstance, reque
         return reference.field === 'paymentProofAssetIds' && reference.purpose === 'transfer-proof' && containsAsset(entry.paymentProofAttachments, asset.id)
       }
       if (entry.order.accountId === request.user.sub) return true
-      if (request.user.userType !== 'pc_admin') return false
+      if (request.user.userType !== 'staff') return false
       await ensureAdminActionPermission(app, request as any, 'orders.aftersale.view')
       const scope = await getAdminDataScope(app, request as any)
       await ensureAdminStoreScope(app, request as any, scope, {
@@ -257,7 +257,7 @@ export async function authorizePrivateMediaAssetRead(app: FastifyInstance, reque
       } })
       const config = await resolveOssConfig(app.prisma)
       if (!task || ![task.completionResult?.attachments, task.completionResult?.issueReports, task.completionResult?.checklist, task.completionResult?.assetIntake].some(value => containsAsset(value, asset.id)) || !matchesMediaObjectKey(asset.objectKey, { domain: 'fulfillment', entityId: reference.ownerId, purpose: (reference.purpose ?? 'attachment') as any, visibility: 'private' }, config.pathPrefix)) return false
-      if (request.user.userType === 'mobile_admin' && await canOperateMobileTask(app.prisma, request.user.sub, task, request.user.sessionId)) return true
+      if (request.user.userType === 'staff' && await canOperateMobileTask(app.prisma, request.user.sub, task, request.user.sessionId)) return true
       if (request.user.userType !== 'staff') return false
       await ensureAdminActionPermission(app, request as any, 'fulfillment.dispatch')
       const scope = await getAdminDataScope(app, request as any)
@@ -275,7 +275,7 @@ export async function authorizePrivateMediaAssetRead(app: FastifyInstance, reque
       const config = await resolveOssConfig(app.prisma)
       if (!matchesMediaObjectKey(asset.objectKey, { domain: 'users', entityId: order.accountId, purpose: 'driver-license', visibility: 'private' }, config.pathPrefix)) return false
       if (order.accountId === request.user.sub) return true
-      if (request.user.userType !== 'pc_admin' && request.user.userType !== 'mobile_admin') return false
+      if (request.user.userType !== 'staff') return false
       await ensureAdminActionPermission(app, request as any, 'orders.view')
       const scope = await getAdminDataScope(app, request as any)
       await ensureAdminStoreScope(app, request as any, scope, { actionCode: 'orders.view', targetType: 'order', targetId: reference.ownerId, storeId: order.pickupStoreId, organizationId: order.pickupStore.cityId })
@@ -288,7 +288,7 @@ export async function authorizePrivateMediaAssetRead(app: FastifyInstance, reque
       if (!order || !containsAsset(order.evidenceAssetIds, asset.id) || !matchesMediaObjectKey(asset.objectKey, { domain: 'cooperation-procurement-orders', entityId: order.id, purpose: 'completion-evidence', visibility: 'private' }, config.pathPrefix)) return false
       const partner = await findActiveCooperationPartner(app.prisma, request.user.sub)
       if (partner?.id === order.partnerId) return true
-      if (request.user.userType !== 'pc_admin') return false
+      if (request.user.userType !== 'staff') return false
       await ensureAdminActionPermission(app, request as any, 'cooperation.services.manage')
       return true
     }))

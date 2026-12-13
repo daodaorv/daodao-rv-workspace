@@ -1954,6 +1954,12 @@ describe('admin finance contract', () => {
       } })
       expect(invalid.statusCode, invalid.body).toBe(400)
       await prisma.account.update({ where: { id: staff.id }, data: { staffScope: 'store', staffStores: { create: { storeId: 'store_hz_001' } } } })
+      await prisma.staffStoreRoleGrant.create({ data: { accountId: staff.id, storeId: 'store_hz_001', roleCode: 'finance_admin' } })
+      await prisma.account.update({ where: { id: staff.id }, data: { staffScope: 'headquarters', usesScopedRoleGrants: true } })
+      const scoped = await app.inject({ method: 'GET', url: url + '/capabilities', headers })
+      expect(scoped.json().data).toMatchObject({ canView: false, canCreate: false, canReview: false })
+      expect((await app.inject({ method: 'PATCH', url: url + '/test/review', headers })).statusCode).toBe(403)
+      await prisma.account.update({ where: { id: staff.id }, data: { staffScope: 'store', usesScopedRoleGrants: false } })
       for (const [method, suffix] of [['GET', ''], ['GET', '/preview?paymentNo=PMADMIN001'], ['POST', ''], ['PATCH', '/test/review'], ['POST', '/test/query']] as const) {
         const denied = await app.inject({ method, url: url + suffix, headers })
         expect(denied.statusCode, denied.body).toBe(403)

@@ -23,7 +23,7 @@ it.each([true,false])('新增服务单按身份提交同一组项目，合作商
     const form = document.querySelector('form')!
     expect(form.textContent?.includes('付款方类型')).toBe(!self)
     if(self) expect(form.textContent).toContain('合作商甲')
-    for(const input of form.querySelectorAll('input:not([type])')){
+    for(const input of form.querySelectorAll<HTMLInputElement>('input:not([type])')){
       input.value='测试'
       input.dispatchEvent(new Event('input'))
     }
