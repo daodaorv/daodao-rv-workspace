@@ -4,7 +4,7 @@
 		<view class="header">
 			<image class="icon" src="/static/icons/phone-bind.png" mode="aspectFit" />
 			<text class="title">绑定手机号</text>
-			<text class="subtitle">为了您的账号安全，请绑定手机号</text>
+			<text class="subtitle">{{ subtitle }}</text>
 		</view>
 
 		<!-- 绑定表单 -->
@@ -70,7 +70,7 @@
 			</button>
 
 			<!-- 跳过按钮 -->
-			<button class="skip-btn" @click="handleSkip">暂不绑定</button>
+			<button class="skip-btn" @click="handleSkip">{{ source ? '暂不绑定，返回上一页' : '暂不绑定' }}</button>
 		</view>
 
 		<!-- 安全说明 -->
@@ -99,9 +99,36 @@
 
 <script setup lang="ts">
 import { ref, computed, onUnmounted } from 'vue'
+import { onLoad } from '@dcloudio/uni-app'
+import { useUserStore } from '@/stores/user'
+import { backToTab } from '@/utils/business-phone'
 import { bindPhone, sendCode } from '@/api/auth'
 import { validatePhone } from '@/utils/validation'
 import { VALIDATION_MESSAGES } from '@/constants/messages'
+
+const user = useUserStore()
+const source = ref<'enterprise' | 'cooperation'>()
+const subtitle = computed(() => {
+  if (source.value === 'enterprise') return '请绑定真实手机号，完成后将返回企业用车申请页'
+  if (source.value === 'cooperation') return '请绑定真实手机号，完成后将返回合作方服务页'
+  return '为了您的账号安全，请绑定手机号'
+})
+const allowedRedirects = new Set([
+  '/pages/business/enterprise/booking',
+  '/pages/profile-sub/cooperation-services',
+  '/pages/order/cooperation'
+])
+let redirect = ''
+onLoad(query => {
+  if (query?.from === 'enterprise' || query?.from === 'cooperation') source.value = query.from
+  if (typeof query?.redirect !== 'string') return
+  try {
+    const path = decodeURIComponent(query.redirect)
+    if (allowedRedirects.has(path)) redirect = path
+  } catch {
+    redirect = ''
+  }
+})
 
 // 表单数据
 const formData = ref({
@@ -182,32 +209,21 @@ const handleBind = async () => {
 			code: formData.value.code
 		})
 
-		// 更新本地存储的用户信息
-		const userInfo = uni.getStorageSync('userInfo')
-		if (userInfo) {
-			userInfo.phone = formData.value.phone
-			uni.setStorageSync('userInfo', userInfo)
-		}
+		user.syncUserInfoFromStorage()
+		user.updateUserInfo({ phone: formData.value.phone })
 
 		uni.showToast({
 			title: '绑定成功',
 			icon: 'success'
 		})
 
-		// 延迟跳转
-		setTimeout(() => {
-			// 获取来源页面
-			const pages = getCurrentPages()
-			if (pages.length > 1) {
-				// 返回上一页
-				uni.navigateBack()
-			} else {
-				// 跳转到首页
-				uni.switchTab({
-					url: '/pages/index/index'
-				})
-			}
-		}, 1500)
+    setTimeout(() => {
+      if (getCurrentPages().length > 1 || !redirect) {
+        backToTab('/pages/index/index')
+      } else {
+        uni.redirectTo({ url: redirect, fail: () => backToTab('/pages/index/index') })
+      }
+    }, 1500)
 	} catch (error: any) {
 		uni.showToast({
 			title: error.message || '绑定失败',
@@ -220,6 +236,10 @@ const handleBind = async () => {
 
 // 跳过绑定
 const handleSkip = () => {
+	if (source.value) {
+		backToTab('/pages/index/index')
+		return
+	}
 	uni.showModal({
 		title: '提示',
 		content: '暂不绑定手机号将无法进行预订等业务操作，确定要跳过吗？',

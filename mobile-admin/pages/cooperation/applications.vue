@@ -162,7 +162,7 @@ function applyList(data, nextPage) {
 
 async function signIn() {
   if (!enabled || busy.value) return
-  if (!/^1\d{10}$/.test(phone.value) || !password.value) {
+  if (!/^1[3-9]\d{9}$/.test(phone.value) || !password.value) {
     error.value = '请输入有效手机号和密码'
     return
   }

@@ -1,7 +1,9 @@
+import { hasMainlandMobile, mainlandMobilePattern } from '../../lib/business-phone.js'
 import { customAlphabet } from 'nanoid'
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { hashPassword, verifyPassword } from '../../lib/auth.js'
+import { createBusinessHttpError } from '../../lib/http-error.js'
 import { success } from '../../lib/response.js'
 import {
   type AccountWithLicense,
@@ -22,7 +24,7 @@ import { sendVerificationCodeSms } from '../../services/notification-service.js'
 const inviteAlphabet = customAlphabet('ABCDEFGHJKLMNPQRSTUVWXYZ23456789', 8)
 
 const sendCodeSchema = z.object({
-  phone: z.string().regex(/^1[3-9]\d{9}$/, '请输入有效的手机号'),
+  phone: z.string().regex(mainlandMobilePattern, '请输入有效的手机号'),
   type: z.enum(['login', 'register', 'bind', 'reset_password', 'reset-password', 'payment-password-reset']).default('login')
 })
 
@@ -67,7 +69,7 @@ const refreshTokenSchema = z.object({
 })
 
 const bindPhoneSchema = z.object({
-  phone: z.string().min(11),
+  phone: z.string().regex(mainlandMobilePattern, '请输入11位有效手机号'),
   code: z.string().optional()
 })
 
@@ -185,7 +187,7 @@ async function updateBoundPhone(app: FastifyInstance, accountId: string, phone: 
     })
   } catch (error) {
     if (error && typeof error === 'object' && 'code' in error && error.code === 'P2002') {
-      throw Object.assign(new Error('该手机号已绑定其他账号'), { statusCode: 409 })
+      throw createBusinessHttpError(409, '该手机号已绑定其他账号')
     }
     throw error
   }
@@ -405,6 +407,9 @@ export async function registerAuthRoutes(app: FastifyInstance, options: { refres
     const { response: phoneResponse, payload: phonePayload } = phoneUpstream
     if (!phoneResponse.ok || phonePayload.errcode || !phonePayload.phone_info?.phoneNumber) return reply.status(502).send({ code: 502, message: phonePayload.errmsg || '微信手机号授权失败，请重试', data: null })
     const phone = phonePayload.phone_info.phoneNumber
+    if (request.user.userType === 'staff' && !hasMainlandMobile(phone)) {
+      return reply.status(400).send({ code: 400, message: '请输入11位有效手机号', data: null })
+    }
     await updateBoundPhone(app, request.user.sub, phone)
     return success({ phone })
   })
@@ -473,7 +478,14 @@ export async function registerAuthRoutes(app: FastifyInstance, options: { refres
   })
 
   app.post('/v1/auth/bind-phone', { preHandler: [app.authenticate] }, async (request, reply) => {
-    const body = bindPhoneSchema.parse(request.body)
+    const parsed = bindPhoneSchema.safeParse(request.body)
+    if (!parsed.success) {
+      if (parsed.error.issues.some(issue => issue.path[0] === 'phone')) {
+        return reply.status(400).send({ code: 400, message: '请输入11位有效手机号', data: null })
+      }
+      throw parsed.error
+    }
+    const body = parsed.data
     if (!consumeVerificationCode(body.phone, body.code ?? '', 'bind')) {
       return reply.status(400).send({ code: 400, message: '验证码无效或已过期', data: null })
     }

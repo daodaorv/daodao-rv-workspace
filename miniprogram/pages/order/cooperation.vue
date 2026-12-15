@@ -1,6 +1,8 @@
 <template>
   <view class="cooperation-page">
     <text class="title">合作车辆交接确认</text>
+    <CooperationPhoneGuide v-if="needsPhone" description="合作车辆交接确认仅面向已绑定真实手机号的授权账号。请先绑定手机号后再查看交接任务。" />
+    <template v-else>
     <text v-if="error" class="line">{{ error }}</text>
     <button class="action" :disabled="busy || !enabled" @tap="load()">刷新我的交接</button>
     <text v-if="!busy && !items.length" class="line">暂无授权给您的合作车辆服务</text>
@@ -21,10 +23,15 @@
   </view>
 </template>
 <script setup>
+import CooperationPhoneGuide from '@/components/CooperationPhoneGuide.vue'
+import { useUserStore } from '@/stores/user'
+import { cooperationPhoneRequired, hasMainlandMobile } from '@/utils/business-phone'
 import { computed, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { get } from '../../utils/request'
 const enabled = import.meta.env.VITE_COOPERATION_MANAGEMENT_ENABLED === 'true' && import.meta.env.VITE_UNIFIED_ACCEPTANCE_ENABLED === 'true'
+const user = useUserStore()
+const needsPhone = ref(false)
 const items=ref([]),total=ref(0),page=ref(1),busy=ref(false),error=ref('')
 const statuses=new Map(Object.entries({confirmed:'待现场执行',in_progress:'履约中',completed:'验收完成',draft:'验收草稿',awaiting_signatures:'待双方确认',disputed:'异议待处理'}))
 const actionLabels=new Map(Object.entries({cooperation_intake:'入场接收',cooperation_exit:'离场交付',cooperation_pickup:'取车交付',cooperation_return:'还车接收'}))
@@ -39,18 +46,32 @@ async function load(append=false){
     return
   }
   if(!uni.getStorageSync('token')){uni.navigateTo({url:'/pages/auth/login?redirect='+encodeURIComponent('/pages/order/cooperation')});return}
-  if(busy.value)return
+  if(busy.value || needsPhone.value)return
   const nextPage=append?page.value+1:1
   busy.value=true;error.value=''
   try{
     const {data}=await get('/v1/cooperation/parking-services',{page:nextPage})
     items.value=append?[...items.value,...data.items]:data.items
     total.value=data.total;page.value=nextPage
-  }catch(e){error.value=e.message||'读取失败'}finally{busy.value=false}
+  } catch (e) {
+    if (e.message === cooperationPhoneRequired) {
+      needsPhone.value = true
+      items.value = []
+      total.value = 0
+    } else {
+      error.value = e.message || '读取失败'
+    }
+  } finally {
+    busy.value = false
+  }
 }
 function more(){void load(true)}
 const open=id=>uni.navigateTo({url:'/pages/order/acceptance?taskId='+encodeURIComponent(id)})
-onShow(() => { void load() })
+onShow(() => {
+  user.syncUserInfoFromStorage()
+  needsPhone.value = enabled && Boolean(uni.getStorageSync('token')) && !hasMainlandMobile(user.userInfo?.phone)
+  if (!needsPhone.value) void load()
+})
 </script>
 <style scoped>
 .cooperation-page {

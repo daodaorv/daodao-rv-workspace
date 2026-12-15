@@ -5,6 +5,12 @@
       <text class="hero-desc">提交企业租车、团建活动、长期用车或活动保障需求后，运营会在后台评估合同、发票、授信和对公结算准备度。</text>
     </view>
 
+    <view v-if="needsPhone" class="phone-warning">
+      <text class="phone-warning-title">办理企业用车需先绑定手机号</text>
+      <text>当前账号尚未绑定真实手机号，请先绑定后再提交企业用车需求。</text>
+      <button @tap="openBusinessPhoneBinding('enterprise')">去绑定手机号</button>
+    </view>
+
     <view class="panel">
       <view class="section-title">企业信息</view>
       <input v-model="form.companyName" class="input" maxlength="120" placeholder="企业或组织名称" />
@@ -107,7 +113,7 @@
 
 <script setup lang="ts">
 import { reactive, ref } from 'vue'
-import { onLoad, onPullDownRefresh } from '@dcloudio/uni-app'
+import { onShow, onPullDownRefresh } from '@dcloudio/uni-app'
 import {
   createEnterpriseBooking,
   getMyEnterpriseBookings,
@@ -117,12 +123,16 @@ import {
 } from '@/api/enterprise'
 import { buildRedirectUrl, isLoggedIn, requireLogin } from '@/utils/auth'
 import { buildEnterpriseBookingPayload } from '@/utils/enterprise'
+import { useUserStore } from '@/stores/user'
+import { enterprisePhoneRequired, hasMainlandMobile, openBusinessPhoneBinding } from '@/utils/business-phone'
 import { logger } from '@/utils/logger'
 
 type CountField = 'vehicleCount' | 'attendeeCount'
 type FlagField = 'contractRequired' | 'invoiceRequired' | 'creditRequired'
 
 const redirectUrl = '/pages/business/enterprise/booking'
+const user = useUserStore()
+const needsPhone = ref(false)
 const submitting = ref(false)
 const loadingList = ref(false)
 const latestRequest = ref<EnterpriseBookingRequestRecord | null>(null)
@@ -168,14 +178,15 @@ function toggleFlag(field: FlagField) {
 }
 
 async function loadLatestRequest() {
-  if (!isLoggedIn()) {
+  if (!isLoggedIn() || needsPhone.value || loadingList.value) {
+    uni.stopPullDownRefresh()
     return
   }
 
   loadingList.value = true
   try {
     const response = await getMyEnterpriseBookings({ page: 1, pageSize: 1 })
-    latestRequest.value = response.data.requests[0] ?? null
+    if (!needsPhone.value) latestRequest.value = response.data.requests[0] ?? null
   } catch (error) {
     logger.error('加载企业团建需求进度失败', error)
     uni.showToast({
@@ -188,10 +199,27 @@ async function loadLatestRequest() {
   }
 }
 
+function promptPhoneBinding() {
+  uni.showModal({
+    title: '需先绑定手机号',
+    content: enterprisePhoneRequired,
+    confirmText: '去绑定',
+    cancelText: '稍后再说',
+    confirmColor: '#FF8A1F',
+    success: ({ confirm }) => { if (confirm) openBusinessPhoneBinding('enterprise') }
+  })
+}
+
 async function submitRequest() {
   if (!requireLogin(buildRedirectUrl(redirectUrl))) {
     return
   }
+
+  if (needsPhone.value) {
+    promptPhoneBinding()
+    return
+  }
+  if (submitting.value) return
 
   let payload
   try {
@@ -238,6 +266,12 @@ async function submitRequest() {
       icon: 'success'
     })
   } catch (error) {
+    if (error instanceof Error && error.message === enterprisePhoneRequired) {
+      needsPhone.value = true
+      latestRequest.value = null
+      promptPhoneBinding()
+      return
+    }
     logger.error('提交企业团建需求失败', error)
     uni.showToast({
       title: error instanceof Error ? error.message : '提交失败，请重试',
@@ -248,12 +282,15 @@ async function submitRequest() {
   }
 }
 
-onLoad(() => {
+onShow(() => {
+  user.syncUserInfoFromStorage()
+  needsPhone.value = isLoggedIn() && !hasMainlandMobile(user.userInfo?.phone)
   if (!isLoggedIn()) {
     requireLogin(buildRedirectUrl(redirectUrl))
     return
   }
-  loadLatestRequest()
+  if (needsPhone.value) latestRequest.value = null
+  void loadLatestRequest()
 })
 
 onPullDownRefresh(() => {
@@ -265,6 +302,26 @@ onPullDownRefresh(() => {
 .page {
   min-height: 100vh;
   background: var(--dd-bg);
+}
+
+.phone-warning {
+  display: flex;
+  flex-direction: column;
+  gap: 12rpx;
+  margin-bottom: 24rpx;
+  padding: 24rpx;
+  border-left: 6rpx solid var(--dd-warning);
+  border-radius: 16rpx;
+  background: var(--dd-warning-soft);
+  color: var(--dd-ink);
+}
+.phone-warning-title { font-weight: 700; }
+.phone-warning button {
+  align-self: flex-start;
+  margin: 0;
+  background: var(--dd-action-primary);
+  color: var(--dd-ink);
+  font-size: var(--dd-mini-button);
 }
 
 .hero {

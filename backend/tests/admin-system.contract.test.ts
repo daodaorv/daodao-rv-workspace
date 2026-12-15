@@ -193,8 +193,16 @@ describe('admin system rbac audit contract', () => {
     const phone = `19${Date.now().toString().slice(-9)}`
     const assignments = {headquartersRoleCodes:['platform_customer_service'],stores:[{storeId:a,roleCodes:[code,'store_finance']},{storeId:b,roleCodes:['store_operator']}]}
     try {
-      const invite = await app.inject({method:'POST', url:`${base}/account-invitations`,headers,payload:{phone,nickname:'多门店测试员工',password:'TempStaff-009!',reason:'组合权限测试',assignments}})
+      const invitePayload = { phone, nickname: '多门店测试员工', password: 'TempStaff-009!', reason: '组合权限测试', assignments }
+      const inviteEmployee = (number: string) => app.inject({ method: 'POST', url: base + '/account-invitations', headers, payload: { ...invitePayload, phone: number } })
+      const invalid = await inviteEmployee('12900000000')
+      expect(invalid.statusCode).toBe(400)
+      expect(invalid.json().message).toBe('请输入11位有效手机号')
+      const invite = await inviteEmployee(phone)
       expect(invite.statusCode, invite.body).toBe(200)
+      const duplicate = await inviteEmployee(phone)
+      expect(duplicate.statusCode).toBe(409)
+      expect(duplicate.json().message).toBe('该手机号已注册账号')
       const id = invite.json().data.account.id
       expect(await prisma.staffStoreRoleGrant.count({where:{accountId:id,storeId:a}})).toBe(2)
       expect(await prisma.staffStoreRoleGrant.count({where:{accountId:id,storeId:b}})).toBe(1)
@@ -202,6 +210,9 @@ describe('admin system rbac audit contract', () => {
       const login = await app.inject({ remoteAddress: '192.0.2.24', method: 'POST', url: '/api/v1/auth/login', payload: { phone, password: 'TempStaff-009!' } })
       expect(login.statusCode, login.body).toBe(200)
       const employee = { authorization: `Bearer ${login.json().data.token}` }
+      const invalidChange = await app.inject({ method: 'POST', url: '/api/v1/auth/bind-phone', headers: employee, payload: { phone: '12900000000', code: '123456' } })
+      expect(invalidChange.statusCode).toBe(400)
+      expect(invalidChange.json().message).toBe('请输入11位有效手机号')
       for (const [storeId, expected] of [[b, 200], [a, 403], [null, 403]] as const) {
         const select = await app.inject({ method: 'PUT', url: '/api/v1/auth/workspace', headers: employee, payload: { storeId } })
         expect(select.statusCode, select.body).toBe(200)

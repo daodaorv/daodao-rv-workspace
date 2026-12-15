@@ -1,5 +1,7 @@
 <template>
   <view class="page">
+    <CooperationPhoneGuide v-if="needsPhone" description="合作方账号须使用真实手机号。请先为当前账号绑定手机号，再联系叨叨房车平台完成合作方账号授权。" />
+    <template v-else>
     <view class="notice">请在电脑端或移动管理端发起合作商服务申请。</view>
     <view v-if="error" class="error">{{ error }}</view>
     <view v-if="allowed && enabled">
@@ -44,6 +46,9 @@
 </template>
 
 <script setup lang="ts">
+import CooperationPhoneGuide from '@/components/CooperationPhoneGuide.vue'
+import { useUserStore } from '@/stores/user'
+import { cooperationPhoneRequired, hasMainlandMobile } from '@/utils/business-phone'
 import { ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { partnerHandoverApi, type PartnerHandover } from '@/api/cooperation'
@@ -51,6 +56,8 @@ import { getCurrentUser, isLoggedIn, requireLogin } from '@/utils/auth'
 
 const enabled = import.meta.env.VITE_COOPERATION_MANAGEMENT_ENABLED === 'true' && import.meta.env.VITE_UNIFIED_ACCEPTANCE_ENABLED === 'true'
 const commissionEnabled = import.meta.env.VITE_COMMISSION_MANAGEMENT_ENABLED === 'true'
+const user = useUserStore()
+const needsPhone = ref(false)
 const allowed = ref(false)
 const detail = ref<PartnerHandover>()
 const loading = ref(false)
@@ -100,7 +107,7 @@ function yuan(cents: number) {
 
 async function load(nextPage: number) {
   const actor = accountId
-  if (!enabled || !actor || loading.value) return
+  if (!enabled || !actor || needsPhone.value || loading.value) return
   loading.value = true
   error.value = ''
   try {
@@ -114,6 +121,12 @@ async function load(nextPage: number) {
     allowed.value = true
   } catch (cause) {
     if (actor !== currentAccountId()) return
+    if (cause instanceof Error && cause.message === cooperationPhoneRequired) {
+      needsPhone.value = true
+      allowed.value = false
+      detail.value = undefined
+      return
+    }
     error.value = cause instanceof Error ? cause.message : '读取结算摘要失败，请重试'
     if (nextPage === 1) allowed.value = false
   } finally {
@@ -122,6 +135,8 @@ async function load(nextPage: number) {
 }
 
 onShow(() => {
+  user.syncUserInfoFromStorage()
+  needsPhone.value = enabled && isLoggedIn() && !hasMainlandMobile(user.userInfo?.phone)
   if (!enabled) return
   const actor = currentAccountId()
   if (actor !== accountId) {
@@ -135,7 +150,7 @@ onShow(() => {
     total.value = 0
   }
   if (!actor) { requireLogin('/pages/profile-sub/cooperation-services'); return }
-  void load(1)
+  if (!needsPhone.value) void load(1)
 })
 </script>
 

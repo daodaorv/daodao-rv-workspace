@@ -19,7 +19,7 @@
     <view v-if="busy">正在处理</view>
     <view v-if="editor" class="card">
       <view class="section-title">{{ titles[editor] }} · {{ target.nickname || target.name || '新员工' }}</view>
-      <template v-if="editor === 'invite'"><input v-model.trim="phone" placeholder="手机号" /><input v-model.trim="nickname" placeholder="姓名" />
+      <template v-if="editor === 'invite'"><input v-model.trim="phone" type="number" maxlength="11" placeholder="请输入11位有效手机号" /><input v-model.trim="nickname" placeholder="姓名" />
         <picker :range="inviteOptions" range-key="name" :value="inviteRole" @change="inviteRole = Number($event.detail.value)"><view>角色：{{ inviteOptions[inviteRole]?.name || '暂无可用角色' }}</view></picker>
       </template>
       <template v-if="editor === 'invite' || editor === 'assignment'">

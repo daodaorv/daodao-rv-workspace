@@ -1,3 +1,4 @@
+import { cooperationPhoneRequired, hasMainlandMobile, mainlandMobilePattern } from '../lib/business-phone.js'
 import { rentalStaffStore } from '../services/rental-handoff-scope.js'
 import { guardParkingEntry } from '../services/handoff-parking-guard.js'
 import { acquireTransactionLock } from '../lib/transaction-lock.js'
@@ -24,7 +25,7 @@ function enabled() {
 }
 async function whereFor(app: FastifyInstance, request: FastifyRequest, audience: Audience): Promise<Prisma.CooperationServiceOrderWhereInput> {
   enabled()
-  const actor = await app.prisma.account.findUnique({ where: { id: request.user.sub }, select: { status: true, userType: true, adminStoreId: true } })
+  const actor = await app.prisma.account.findUnique({ where: { id: request.user.sub }, select: { status: true, userType: true, adminStoreId: true, phone: true } })
   if (!actor || actor.status !== 'active' || actor.userType !== request.user.userType) throw createHttpError(403, '账号已停用或身份已变化，请重新登录')
   if (audience === 'admin') {
     const scope = await getAdminDataScope(app, request)
@@ -37,6 +38,7 @@ async function whereFor(app: FastifyInstance, request: FastifyRequest, audience:
     return { assigneeId: request.user.sub, storeId }
   }
   if (request.user.userType !== 'customer') throw createHttpError(403, '请使用被授权的客户账号')
+  if (!hasMainlandMobile(actor.phone)) throw createHttpError(403, cooperationPhoneRequired)
   return { signerAccountId: request.user.sub }
 }
 const include = { bill: true, parking: true, order: { select: { orderNo: true } }, partner: { select: { name: true } }, store: { select: { name: true } }, tasks: { orderBy: [{ createdAt: 'asc' as const }, { id: 'asc' as const }], include: { acceptance: { select: { status: true, version: true } } } }, assignedStaff: { select: { nickname: true } } } satisfies Prisma.CooperationServiceOrderInclude
@@ -109,7 +111,7 @@ export async function registerCooperationParkingRoutes(app: FastifyInstance, aud
     for (const mode of ['parking', 'handover'] as const) app.post(`/v1/cooperation/services/:id/confirm-${mode}`, { preHandler: [app.authenticate] }, async request => {
       const scope = await whereFor(app, request, audience)
       const { id } = serviceIdFrom(request.params)
-      const parsed = z.object({ expectedVersion: z.number().int().positive(), signerPhone: z.string().regex(/^1[3-9]\d{9}$/), assigneePhone: z.string().regex(/^1[3-9]\d{9}$/), authorizationRef: z.string().trim().min(5).max(500), checkedAuthorization: z.literal(true) }).strict().safeParse(request.body)
+      const parsed = z.object({ expectedVersion: z.number().int().positive(), signerPhone: z.string().regex(mainlandMobilePattern), assigneePhone: z.string().regex(mainlandMobilePattern), authorizationRef: z.string().trim().min(5).max(500), checkedAuthorization: z.literal(true) }).strict().safeParse(request.body)
       if (!parsed.success) throw createHttpError(400, '请核验授权材料，填写签署人、现场员工手机号和授权档案编号/保管位置')
       return success(await app.prisma.$transaction(async tx => {
         await tx.$queryRaw`SELECT \`id\` FROM \`CooperationServiceOrder\` WHERE \`id\` = ${id} FOR UPDATE`

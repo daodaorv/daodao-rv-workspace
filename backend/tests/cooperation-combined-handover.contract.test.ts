@@ -7,6 +7,7 @@ import { createApp } from '../src/app.js'
 let app: Awaited<ReturnType<typeof createApp>>
 
 beforeAll(async () => {
+  vi.stubEnv('HANDOFF_SERVICES_ENABLED', 'true')
   app = await createApp()
   const identity = await app.inject({
     url: '/ready/identity',
@@ -80,6 +81,32 @@ it('creates one frozen combined external service, scopes the list and requires a
   expect((await app.inject({ method: 'POST', url: partnerApi, headers: scopes.partner, payload: body })).statusCode).toBe(503)
   vi.stubEnv('UNIFIED_ACCEPTANCE_ENABLED', 'true')
   vi.stubEnv('COMMISSION_MANAGEMENT_ENABLED', 'true')
+  const bindings = '/api/admin/v1/cooperation/partners/' + partner.id + '/account-bindings'
+  const existing = await prisma.cooperationPartnerAccountBinding.findUniqueOrThrow({ where: { accountId: partnerUser.id } })
+  try {
+    await prisma.account.update({ where: { id: partnerUser.id }, data: { phone: 'wechat_cooperation_placeholder' } })
+    await prisma.account.update({ where: { id: otherUser.id }, data: { phone: 'alipay_cooperation_placeholder' } })
+    const batch = await app.inject({ method: 'POST', url: bindings + '/batch', headers: adminHeaders, payload: { accountIds: [otherUser.id] } })
+    expect(batch.statusCode, batch.body).toBe(400)
+    expect(batch.json().message).toBe('该账号未绑定手机号，请先让对方绑定手机号')
+    expect(await prisma.cooperationPartnerAccountBinding.count({ where: { accountId: otherUser.id } })).toBe(0)
+    const disabled = await app.inject({ method: 'PATCH', url: bindings + '/' + existing.id, headers: adminHeaders, payload: { status: 'inactive' } })
+    expect(disabled.statusCode, disabled.body).toBe(200)
+    const restore = await app.inject({ method: 'PATCH', url: bindings + '/' + existing.id, headers: adminHeaders, payload: { status: 'active' } })
+    expect(restore.statusCode, restore.body).toBe(400)
+    expect(restore.json().message).toBe('该账号未绑定手机号，请先让对方绑定手机号')
+    for (const [method, url] of [
+      ['GET', customerApi], ['GET', '/api/v1/cooperation/parking-services'], ['POST', '/api/v1/handoff-services/partner/session']
+    ] as const) {
+      const response = await app.inject({ method, url, headers: scopes.partner })
+      expect(response.statusCode, response.body).toBe(403)
+      expect(response.json().message).toBe('该账号未绑定手机号，请先让对方绑定手机号')
+    }
+  } finally {
+    await prisma.account.update({ where: { id: partnerUser.id }, data: { phone: partnerUser.phone } })
+    await prisma.account.update({ where: { id: otherUser.id }, data: { phone: otherUser.phone } })
+    await prisma.cooperationPartnerAccountBinding.update({ where: { id: existing.id }, data: { status: 'active' } })
+  }
   expect((await app.inject({ url: customerApi, headers: scopes.unrelated })).statusCode).toBe(403)
   expect((await app.inject({ method: 'POST', url: customerApi, headers: scopes.partner, payload: body })).statusCode).toBe(404)
   expect((await app.inject({ url: partnerApi, headers: scopes.partner })).statusCode).toBe(401)
@@ -158,6 +185,15 @@ it('creates one frozen combined external service, scopes the list and requires a
     payload: { requestId: randomUUID(), expectedVersion: 3, action: 'pickup', confirmedOnSite: true }
   })
   expect(pickup.statusCode, pickup.body).toBe(200)
+  const task = await prisma.fulfillmentTask.findFirstOrThrow({ where: { cooperationServiceId: data.id, taskType: 'cooperation_pickup' } })
+  await prisma.account.update({ where: { id: partnerUser.id }, data: { phone: 'wechat_cooperation_placeholder' } })
+  try {
+    const direct = await app.inject({ url: '/api/v1/vehicle-acceptances/' + task.id, headers: scopes.partner })
+    expect(direct.statusCode, direct.body).toBe(403)
+    expect(direct.json().message).toBe('该账号未绑定手机号，请先让对方绑定手机号')
+  } finally {
+    await prisma.account.update({ where: { id: partnerUser.id }, data: { phone: partnerUser.phone } })
+  }
   expect(await prisma.vehicle.findUnique({ where: { id: vehicle.id } })).toMatchObject({ status: 'available' })
   expect(await prisma.vehicleLock.findUnique({ where: { id: cooperationVehicleLockId(data.id) } })).toMatchObject({
     vehicleId: vehicle.id, lockType: 'cooperation_service', releasedAt: null, endDate: new Date(body.expectedEndAt)

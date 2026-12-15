@@ -47,8 +47,9 @@
             <el-button v-for="action in transitions[selected.status] ?? []" :key="action" link type="primary" @click="changeStatus(action)">{{ transitionLabels[action] }}</el-button>
           </el-form-item>
           <el-form-item v-if="selected.status === 'active'" label="绑定登录账号">
+            <p>仅支持已绑定真实手机号的账号。</p>
             <el-select v-model="accountIds" multiple filterable remote clearable :remote-method="searchAccounts" placeholder="搜索昵称或手机号码" @visible-change="handleAccountDropdown">
-              <el-option v-for="account in accountOptions" :key="account.id" :value="account.id" :label="account.nickname + ' · ' + account.phone" :disabled="!!account.boundPartnerId && account.boundPartnerId !== selected.id" />
+              <el-option v-for="account in accountOptions" :key="account.id" :value="account.id" :label="(account.nickname || '未设置昵称') + ' · ' + (/^1[3-9]\d{9}$/.test(account.phone) ? account.phone : '未绑定手机号')" :disabled="!/^1[3-9]\d{9}$/.test(account.phone) || !!account.boundPartnerId && account.boundPartnerId !== selected.id" />
             </el-select>
           </el-form-item>
           <h3>结算银行账户</h3>
@@ -202,7 +203,9 @@ async function save() {
       ...chosenRoles.filter(role => !currentRoles.includes(role)).map(role => savePartnerRole(record.id, role)),
       ...currentRoles.filter(role => !chosenRoles.includes(role)).map(role => removePartnerRole(record.id, role)),
     ])
-    if (record.status === 'active') await savePartnerAccountBindings(record.id, accountIds.value)
+    const boundIds = new Set(saved.accountBindings?.map(item => item.accountId))
+    const newIds = accountIds.value.filter(id => !boundIds.has(id))
+    if (record.status === 'active' && newIds.length) await savePartnerAccountBindings(record.id, newIds)
     if (Object.values(bank.value).some(Boolean)) {
       await savePartnerAccount(record.id, { ...bank.value, accountType: 'bank', isDefault: true })
       bank.value = makeBank()

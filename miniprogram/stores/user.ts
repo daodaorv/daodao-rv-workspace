@@ -39,10 +39,14 @@ export const useUserStore = defineStore('user', () => {
         return stored as UserInfo;
     };
 
+    const syncUserInfoFromStorage = () => {
+        userInfo.value = parseStoredUserInfo(uni.getStorageSync('userInfo'));
+    };
+
     const init = () => {
         token.value = uni.getStorageSync('token') || '';
         refreshToken.value = uni.getStorageSync('refreshToken') || '';
-        userInfo.value = parseStoredUserInfo(uni.getStorageSync('userInfo'));
+        syncUserInfoFromStorage();
 
         // 恢复角色列表
         const storedRoles = uni.getStorageSync('userRoles');
@@ -152,6 +156,7 @@ export const useUserStore = defineStore('user', () => {
         doWechatLogin,
         fetchUserInfo,
         logout,
-        updateUserInfo
+        updateUserInfo,
+        syncUserInfoFromStorage
     };
 });

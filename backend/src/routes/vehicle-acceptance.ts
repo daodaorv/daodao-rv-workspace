@@ -1,4 +1,5 @@
 import { staffScopeRoles } from '../services/staff-scope-roles.js'
+import { cooperationPhoneRequired, hasMainlandMobile } from '../lib/business-phone.js'
 import { intakeStoreScope } from './vehicle-intakes.js'
 import { assertVehicleIntakeOpen, completeVehicleIntake } from '../services/vehicle-intake.js'
 import { canEditAcceptanceTask, rentalStaffStore } from '../services/rental-handoff-scope.js'
@@ -84,8 +85,9 @@ async function accessibleTask(app: FastifyInstance, request: FastifyRequest, tas
   if (!task || !task.intake && !['pickup', 'return', 'hosting_verify'].includes(task.taskType) && !isCooperationParkingTask(task.taskType)) throw createHttpError(404, '未找到可验收的订单执行节点')
   if (task.cooperationServiceId && process.env.COOPERATION_MANAGEMENT_ENABLED !== 'true') throw createHttpError(503, '合作业务尚未启用')
   if (task.cooperationServiceId) {
-    const actor = await app.prisma.account.findUnique({ where: { id: request.user.sub }, select: { status: true, userType: true } })
+    const actor = await app.prisma.account.findUnique({ where: { id: request.user.sub }, select: { status: true, userType: true, phone: true } })
     if (!actor || actor.status !== 'active' || actor.userType !== request.user.userType) throw createHttpError(403, '账号已停用或身份已变化，请重新登录')
+    if (customer && request.user.userType === 'customer' && customerIdFor(task) === request.user.sub && !hasMainlandMobile(actor.phone)) throw createHttpError(403, cooperationPhoneRequired)
   }
   if (customer) {
     if (request.user.userType !== 'customer' || customerIdFor(task) !== request.user.sub) throw createHttpError(404, '未找到本人订单验收单')

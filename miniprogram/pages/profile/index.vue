@@ -151,6 +151,7 @@ import { logger } from '@/utils/logger';
 import { resolveAvatarUrl } from '@/utils/image-url';
 import { getWalletSummary } from '@/api/wallet';
 import { partnerHandoverApi } from '@/api/cooperation';
+import { hasMainlandMobile } from '@/utils/business-phone';
 
 // 获取系统状态栏高度
 const statusBarHeight = ref(0);
@@ -204,7 +205,7 @@ const listMenu = ref([
 onShow(() => {
 	checkLoginStatus();
 	partnerHandoverEnabled.value = false;
-	if (cooperationEnabled && isLogin.value) {
+	if (cooperationEnabled && isLogin.value && hasMainlandMobile(getCurrentUser()?.phone)) {
 		const accountId = userInfo.value.id;
 		void partnerHandoverApi.list().then(() => {
 			partnerHandoverEnabled.value = isLogin.value && userInfo.value.id === accountId;

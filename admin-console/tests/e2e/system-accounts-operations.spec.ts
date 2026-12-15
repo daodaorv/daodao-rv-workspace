@@ -124,8 +124,13 @@ test('system account operations page shows invitation and password reset flows',
 
   await expect(page.getByRole('heading', { name: '账号状态与角色绑定' })).toBeVisible()
   await page.getByRole('button', { name: '新增系统账号' }).click()
-  await expect(page.getByRole('textbox', { name: '手机号', exact: true })).toBeVisible()
-  await expect(page.getByRole('button', { name: '发送邀请并发放密码' })).toBeVisible()
+  const invitationDrawer = page.getByRole('dialog', { name: '新增系统账号' })
+  const invitationPhone = invitationDrawer.getByRole('textbox', { name: '手机号', exact: true })
+  await expect(invitationPhone).toHaveAttribute('placeholder', '请输入11位有效手机号')
+  await expect(invitationPhone).toHaveAttribute('maxlength', '11')
+  await invitationPhone.fill('12900000000')
+  await invitationDrawer.getByRole('button', { name: '发送邀请并发放密码' }).click()
+  await expect(invitationDrawer.getByRole('alert')).toContainText('请输入11位有效手机号')
 
   const invitedRow = page.locator('tr').filter({ hasText: uniquePhone }).first()
   await expect(invitedRow).toBeVisible()
