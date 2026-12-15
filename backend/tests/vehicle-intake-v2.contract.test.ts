@@ -1,3 +1,4 @@
+import { issueTestCustomerToken } from './helpers/customer-session.js'
 import { randomInt, randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 import { createSession } from '../src/services/session-service.js'
@@ -7,7 +8,7 @@ import { acceptanceContentSchema, acceptanceReadiness, emptyAcceptanceContent } 
 
 let app: Awaited<ReturnType<typeof createApp>>
 async function staffToken(actor: { id: string; phone: string; userType: string }, storeId: string | null = null) {
-  return (await createSession(app, { ...actor, roles: [] }, 1, app.prisma, storeId)).token
+  return (await createSession(app, { ...actor, roles: [] }, 1, storeId)).token
 }
 async function createIntakeEmployee() {
   const role = { id: 983, code: 'intake_' + randomUUID(), type: 'admin', name: '门店入场经办人' }
@@ -402,7 +403,7 @@ async function signIntake(
   expect(frozen.statusCode, frozen.body).toBe(200)
   const ownerHeaders = {
     authorization:
-      'Bearer ' + app.jwt.sign({ sub: owner.id, userType: 'customer', phone: owner.phone, roles: [] })
+      'Bearer ' + await issueTestCustomerToken(app, owner.id)
   }
   const customerView = await app.inject({ url: `/api/v1/vehicle-acceptances/${intake.taskId}`, headers: ownerHeaders })
   expect(customerView.statusCode, customerView.body).toBe(200)

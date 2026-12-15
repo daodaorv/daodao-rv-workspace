@@ -182,7 +182,7 @@ async function getOptionalViewerId(request: FastifyRequest) {
   }
 
   try {
-    await request.jwtVerify()
+    await request.server.authenticate(request)
     return request.user.sub
   } catch {
     return undefined

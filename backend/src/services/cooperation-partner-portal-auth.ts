@@ -1,17 +1,18 @@
-import type { FastifyInstance, FastifyRequest } from 'fastify'
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { z } from 'zod'
 import { verifyPassword } from '../lib/auth.js'
 import { createBusinessHttpError } from '../lib/http-error.js'
 import { success } from '../lib/response.js'
 import { findActivePartnerBinding } from './cooperation-partner-identity-service.js'
 import { requireCooperationExecution } from './cooperation-service-booking.js'
+import { authenticateSession, createPartnerPortalSession, lockSessionAccount, requireActiveAccount } from './session-service.js'
 
 declare module 'fastify' {
   interface FastifyRequest {
-    cooperationPortalJwtVerify: () => Promise<{ sub: string; partnerId: string }>
+    cooperationPortalJwtVerify: () => Promise<{ sub: string; partnerId: string; sessionId?: string }>
   }
   interface FastifyReply {
-    cooperationPortalJwtSign: (payload: { sub: string; partnerId: string }) => Promise<string>
+    cooperationPortalJwtSign: (payload: { sub: string; partnerId: string; sessionId: string }) => Promise<string>
   }
 }
 
@@ -22,9 +23,27 @@ export async function authenticateCooperationPartnerPortal(app: FastifyInstance,
 
 export async function authenticateBoundPartnerPortal(app: FastifyInstance, request: FastifyRequest) {
   const session = await request.cooperationPortalJwtVerify()
+  await authenticateSession(app.prisma, session.sub, session.sessionId)
   const partner = await findActivePartnerBinding(app.prisma, session.sub)
   if (!partner || partner.id !== session.partnerId) throw createBusinessHttpError(403, '合作方绑定已变更，请重新登录')
   return { ...partner, accountId: session.sub }
+}
+
+export async function issueBoundPartnerSession(
+  app: FastifyInstance, reply: FastifyReply, accountId: string, source?: { sessionId?: string }
+) {
+  return app.prisma.$transaction(async tx => {
+    const account = await lockSessionAccount(tx, accountId)
+    requireActiveAccount(account?.status, source ? 401 : 403)
+    if (source) await authenticateSession(tx, accountId, source.sessionId)
+    const partner = await findActivePartnerBinding(tx, accountId)
+    if (!partner || (source && account?.userType === 'staff')) {
+      throw createBusinessHttpError(403, source ? '当前账号未绑定有效服务商' : '当前账号未绑定有效合作方')
+    }
+    const sessionId = await createPartnerPortalSession(tx, accountId)
+    const accessToken = await reply.cooperationPortalJwtSign({ sub: accountId, partnerId: partner.id, sessionId })
+    return success({ accessToken, partnerName: partner.name })
+  })
 }
 
 const credentials = z.object({
@@ -48,9 +67,6 @@ export function registerBoundPartnerLogin(app: FastifyInstance, path: string, re
     if (!account || !(await verifyPassword(parsed.data.password, account.passwordHash))) {
       throw createBusinessHttpError(401, '账号或密码错误')
     }
-    const partner = await findActivePartnerBinding(app.prisma, account.id)
-    if (!partner) throw createBusinessHttpError(403, '当前账号未绑定有效合作方')
-    const accessToken = await reply.cooperationPortalJwtSign({ sub: account.id, partnerId: partner.id })
-    return success({ accessToken, partnerName: partner.name })
+    return issueBoundPartnerSession(app, reply, account.id)
   })
 }

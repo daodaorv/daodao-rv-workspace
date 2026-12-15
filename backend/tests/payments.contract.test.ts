@@ -1,3 +1,4 @@
+import { issueTestCustomerToken } from './helpers/customer-session.js'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { createApp } from '../src/app.js'
@@ -1538,7 +1539,7 @@ describe('托管成本在线支付', () => {
       expect(issue.statusCode, issue.body).toBe(200)
       chargeId = issue.json().data.id
       const url = `/api/v1/hosting/cost-charges/${chargeId}/pay`
-      const headers = { authorization: 'Bearer ' + app.jwt.sign({ sub: owner.id, userType: 'customer', phone: owner.phone, roles: [] }) }
+      const headers = { authorization: 'Bearer ' + await issueTestCustomerToken(app, owner.id) }
       const payload = { method: 'wechat', authCode: 'fixture-code' }
       expect((await app.inject({ method: 'POST', url, headers: { authorization: `Bearer ${accessToken}` }, payload })).statusCode).toBe(404)
       expect(prepareOnlinePayment).not.toHaveBeenCalled()

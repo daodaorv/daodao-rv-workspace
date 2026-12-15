@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { success } from '../lib/response.js'
 import { hashPassword } from '../lib/auth.js'
+import { lockSessionAccount, updateAccountStatus } from '../services/session-service.js'
 import { buildPagination, createHttpError, ensurePlatformStaffPermission, toIsoString } from './admin-helpers.js'
 import {
   findSystemRoleDefinition,
@@ -1012,23 +1013,21 @@ function registerSystemIdentityRoutes(app: FastifyInstance, authorize: (request:
     await authorize(request, 'system.accounts.manage')
     const { id } = request.params as { id: string }
     const body = updateAccountStatusSchema.parse(request.body)
-    const account = await findAccountOrThrow(app, id)
-    const before = { status: account.status }
-
-    const updated = await app.prisma.account.update({
-      where: { id },
-      data: { status: body.status }
-    })
-
-    await createAdminAuditLog(app, {
-      ...getActor(request),
-      module: 'system',
-      action: 'system.account.status.update',
-      targetType: 'account',
-      targetId: id,
-      reason: body.reason,
-      before,
-      after: { status: updated.status }
+    const updated = await app.prisma.$transaction(async tx => {
+      const account = await lockSessionAccount(tx, id)
+      if (!account) throw createHttpError(404, '账号不存在')
+      const updated = await updateAccountStatus(tx, id, account.status, body.status)
+      await createAdminAuditLog({ prisma: tx }, {
+        ...getActor(request),
+        module: 'system',
+        action: 'system.account.status.update',
+        targetType: 'account',
+        targetId: id,
+        reason: body.reason,
+        before: { status: account.status },
+        after: { status: updated.status }
+      })
+      return updated
     })
 
     return success({

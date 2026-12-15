@@ -1,3 +1,4 @@
+import { issueTestCustomerToken } from './helpers/customer-session.js'
 import { randomUUID } from 'node:crypto'
 import { beforeAll, afterAll, expect, it } from 'vitest'
 import { createApp } from '../src/app.js'
@@ -17,7 +18,7 @@ beforeAll(async () => {
   expect(login.statusCode).toBe(200)
   adminToken = login.json().data.token
   await prisma.account.create({ data: { id, phone: `test-${id}`, passwordHash: 'unused', paymentPasswordHash: await hashPassword('123456'), nickname: '套餐合同测试', userType: 'customer', roles: ['customer'], balance: 1000000 } })
-  customerToken = app.jwt.sign({ sub: id, phone: `test-${id}`, userType: 'customer', roles: [] })
+  customerToken = await issueTestCustomerToken(app, id)
   const template = await prisma.store.findFirstOrThrow()
   storeId = `parking-store-${id}`
   await prisma.store.create({ data: { id: storeId, cityId: template.cityId, name: '套餐测试交付门店', address: '测试地址', phone: '13800000000', latitude: 31, longitude: 121, businessHours: '全天', images: [], facilities: [], services: [], staticParkingIndoor: true } })

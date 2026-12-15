@@ -1,3 +1,4 @@
+import { issueTestCustomerToken } from './helpers/customer-session.js'
 import { vi } from 'vitest'
 vi.mock('../src/services/oss-config-service.js', () => import('./fixtures/oss-config-mock.js'))
 vi.mock('../src/services/online-payment-gateway.js', async importOriginal => ({
@@ -32,7 +33,7 @@ beforeAll(async () => {
     await prisma.store.create({ data: { id, cityId: template.cityId, name: id, address: '测试地址', phone: '13800000000', businessHours: '全天', images: [], facilities: [], services: [], status: 'active', latitude, longitude: 121, staticParkingOutdoor: outdoor, staticParkingIndoor: false } })
   }
   for (const [id, userType] of [[ownerId, 'customer'], [workerId, 'staff']]) await prisma.account.create({ data: { id, phone: id, passwordHash: 'unused', nickname: id, roles: [], userType, balance: 1000000, ...(id === workerId ? { roles: [{ id: 5, code: 'store_operator', name: '门店运营', type: 'admin' }], staffScope: 'store', staffStores: { create: [{ storeId: nearId }, { storeId: farId }] } } : {}) } })
-  owner = app.jwt.sign({ sub: ownerId, phone: ownerId, userType: 'customer', roles: [] })
+  owner = await issueTestCustomerToken(app, ownerId)
   await prisma.account.update({ where: { id: ownerId }, data: { paymentPasswordHash: await hashPassword('123456') } })
   worker = await staffToken(workerId, workerId, nearId)
   await prisma.account.create({ data: { id: pcWorkerId, phone: pcWorkerId, passwordHash: 'unused', nickname: '门店验车员工', roles: [{ id: 5, code: 'store_operator', name: '门店运营', type: 'admin' }], userType: 'staff', staffScope: 'store', staffStores: { create: [{ storeId: nearId }, { storeId: farId }] } } })
@@ -260,8 +261,11 @@ it('shares maintenance evidence only with the owner and appends incident resolut
   expect((await app.inject({ url: photo, headers: headers(worker) })).statusCode).toBe(403)
   expect((await app.inject({ url: photo })).statusCode).toBe(401)
   await prisma.account.update({ where: { id: ownerId }, data: { status: 'disabled' } })
-  expect((await app.inject({ url: photo, headers: headers(owner) })).statusCode).toBe(403)
-  await prisma.account.update({ where: { id: ownerId }, data: { status: 'active' } })
+  try {
+    expect((await app.inject({ url: photo, headers: headers(owner) })).statusCode).toBe(401)
+  } finally {
+    await prisma.account.update({ where: { id: ownerId }, data: { status: 'active' } })
+  }
 })
 function upload(mime: string, buffer: Buffer, targetApplicationId = applicationId) {
   const boundary = `boundary-${key}`
@@ -374,7 +378,7 @@ it('returns the exact wallet rights to the original principal and commission lot
     id: fundsOwnerId, phone: fundsOwnerId, userType: 'customer', roles: [], balance: 179400,
     nickname: '资金凭证测试', passwordHash: 'unused', paymentPasswordHash: await hashPassword('123456')
   } })
-  const token = app.jwt.sign({ sub: fundsOwnerId, phone: fundsOwnerId, userType: 'customer', roles: [] })
+  const token = await issueTestCustomerToken(app, fundsOwnerId)
   const principal = await prisma.walletFundingLot.create({ data: {
     accountId: fundsOwnerId, sourceType: 'wallet_recharge', sourceId: randomUUID(), fundingType: 'recharge_principal',
     originalAmount: 130400, remainingAmount: 130400, refundableAmount: 100000
