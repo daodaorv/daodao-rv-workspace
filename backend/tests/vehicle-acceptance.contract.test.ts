@@ -121,6 +121,53 @@ async function getContextToken(url = path(), author = headers()): Promise<string
   return response.json().data.contextToken
 }
 describe('订单驱动统一验收草稿', () => {
+  it('合作服务入场验收要求本人绑定有效手机号，普通入场验收不受影响', async () => {
+    const signer = await prisma.account.findUniqueOrThrow({ where: { phone: '13800000000' } })
+    const intakeTaskIds: string[] = []
+    const content = emptyAcceptanceContent()
+    const contentHash = acceptanceContentHash(content)
+    const makeIntake = async (scene: 'cooperation_service' | 'showroom') => {
+      const task = await prisma.fulfillmentTask.create({ data: {
+        taskNo: `${prefix}-${scene}`, taskType: 'vehicle_intake', status: 'in_progress'
+      } })
+      intakeTaskIds.push(task.id)
+      await prisma.vehicleIntake.create({ data: {
+        taskId: task.id, scene, sourceId: `${prefix}-${scene}`, storeId: 'store_hz_001', signerAccountId: signer.id, details: {}
+      } })
+      await prisma.vehicleAcceptance.create({ data: {
+        taskId: task.id, status: 'awaiting_signatures', content, contentHash, createdById: signer.id, updatedById: signer.id
+      } })
+      return `/api/v1/vehicle-acceptances/${task.id}`
+    }
+    const customerHeaders = { authorization: `Bearer ${customerToken}` }
+    try {
+      const cooperation = await makeIntake('cooperation_service')
+      const ordinary = await makeIntake('showroom')
+      const allowed = await app.inject({ method: 'GET', url: cooperation, headers: customerHeaders })
+      expect(allowed.statusCode, allowed.body).toBe(200)
+
+      await prisma.account.update({ where: { id: signer.id }, data: { phone: `WX_${randomUUID().slice(0, 8)}` } })
+      const cooperationRequests = [
+        { method: 'GET', url: cooperation },
+        { method: 'GET', url: `${cooperation}/photos/fixture` },
+        { method: 'POST', url: `${cooperation}/sign`, payload: {} },
+        { method: 'POST', url: `${cooperation}/refuse`, payload: { expectedVersion: 1, contentHash, reason: '需要更正验收内容' } }
+      ] as const
+      for (const request of cooperationRequests) {
+        const rejected = await app.inject({ ...request, headers: customerHeaders })
+        expect(rejected.statusCode, rejected.body).toBe(403)
+        expect(rejected.body).toContain('该账号未绑定手机号，请先让对方绑定手机号')
+      }
+      const ordinaryResult = await app.inject({ method: 'GET', url: ordinary, headers: customerHeaders })
+      expect(ordinaryResult.statusCode, ordinaryResult.body).toBe(200)
+    } finally {
+      await prisma.account.update({ where: { id: signer.id }, data: { phone: signer.phone } })
+      const taskId = { in: intakeTaskIds }
+      await prisma.vehicleAcceptance.deleteMany({ where: { taskId } })
+      await prisma.vehicleIntake.deleteMany({ where: { taskId } })
+      await prisma.fulfillmentTask.deleteMany({ where: { id: taskId } })
+    }
+  })
   it('员工和客户的旧纸签路由均未注册', () => {
     for (const prefix of ['/api/admin/v1/fulfillment/tasks/:id', '/api/ops/v1/tasks/:id']) {
       const url = prefix + '/acceptance/paper'

@@ -91,6 +91,10 @@ async function accessibleTask(app: FastifyInstance, request: FastifyRequest, tas
   }
   if (customer) {
     if (request.user.userType !== 'customer' || customerIdFor(task) !== request.user.sub) throw createHttpError(404, '未找到本人订单验收单')
+    if (!task.cooperationServiceId && task.intake?.scene === 'cooperation_service') {
+      const actor = await app.prisma.account.findUnique({ where: { id: request.user.sub }, select: { phone: true } })
+      if (!hasMainlandMobile(actor?.phone)) throw createHttpError(403, cooperationPhoneRequired)
+    }
   } else if (task.intake) {
     const store = await intakeStoreScope(app, request)
     if (store && store !== task.intake.storeId) throw createHttpError(404, '未找到本店入场验收单')
