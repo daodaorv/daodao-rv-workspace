@@ -1,3 +1,4 @@
+import { reviewRentalSchedule } from './rental-inventory-risk.js'
 import { advanceRentalAfterIncidentTopUp } from './rental-incident-top-up.js'
 import { progressRentalPayment } from './rental-payment-progression-service.js'
 import type { FastifyInstance } from 'fastify'
@@ -191,7 +192,7 @@ export function startOrderTimeoutWorker(app: FastifyInstance) {
   const timer = setInterval(async () => {
     if (busy) return
     busy = true
-    try { await cancelExpiredRentalOrders(app.prisma); await cancelExpiredRenewalRequests(app.prisma); await releaseExpiredViolationGuarantees(app.prisma); await autoSettleExpiredIncidentResolutions(app.prisma); await expireIncidentTopUps(app.prisma); await expireDeliveryAdditionalCharges(app.prisma) }
+    try { await cancelExpiredRentalOrders(app.prisma); await cancelExpiredRenewalRequests(app.prisma); await releaseExpiredViolationGuarantees(app.prisma); await autoSettleExpiredIncidentResolutions(app.prisma); await expireIncidentTopUps(app.prisma); await expireDeliveryAdditionalCharges(app.prisma); await reviewRentalSchedule(app.prisma) }
     catch { app.log.warn('租赁订单超时取消检查失败，将在下一周期重试') }
     finally { busy = false }
   }, 60000)

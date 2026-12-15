@@ -174,6 +174,11 @@ PC 和微信平台财务分别使用 `/api/admin` 与 `/api/ops` 下的 `/v1/hos
 
 ## 2026-11-24 特惠租车
 
+- 2026-12-15 更新。PC `/api/admin/v1/special-offers` 与移动 `/api/ops/v1/special-offers` 共用 `GET /template`、`GET /options`、`POST /estimate`、`GET /:id/schedule`。只有 PC 可 `PUT /template` 带当前 `version` 发布新版本。
+- `GET /options?kind=stores` 独立读取启用门店。`kind=vehicles` 要求 `pickupStoreId`，根据在库门店和后续还车排期筛选候选车辆。两个分支均支持 `keyword`、`page`、`pageSize`，返回 `items` 和 `pagination`（`current`、`pageSize`、`total`、`pages`）。上架时核对所选日期及候选路线至少有一条可履约档期。
+- `POST /estimate` 接收 `vehicleId`、`pickupStoreId`、`availableStartDate`、`availableEndDate`、`rentalDays`，返回以元为单位的 `averageDailyPrice` 和 `originalPrice`。取车日期区间含首尾，按车辆在取车店的普通日租规则取均值后乘固定租期。套餐保存时由后端计算展示原价。历史套餐原价为空，重新保存后按当前配置生成。小程序所选实际租期的普通参考价仍用于报价展示。
+- 编辑带 `expectedUpdatedAt`，版本冲突返回 409。移除 `routeKey`、`routeFrom`、`routeTo`、`originalPrice`、`announcement`、`packageIncludes`、`bookingNotices` 的逐套餐写入。四端同步切换，升级前导出旧文案核对差异。
+
 - PC 套餐配置使用 `returnStoreIds`，公开详情返回 `returnStores`。报价和下单使用所选的 `returnStoreId`，订单保存实际门店、`specialOfferId` 及成交快照。公共订单仍走租赁支付与履约，返回 `isSpecialOffer` 和适用的 `specialOfferReturnSettlement`。
 - PC 订单可按 `rentalSource` 筛选特惠和还车异常。错还登记和调拨完成分别通过 `POST /api/admin/v1/orders/:id/special-offer/wrong-return` 和 `POST /api/admin/v1/orders/:id/special-offer/transfer-complete` 办理，费用仍由原订单补款流程收取。
 - 套餐、取消、原路线费用和错还费用的计算边界见 `docs/modules/rental/特惠租车业务规则.md`。

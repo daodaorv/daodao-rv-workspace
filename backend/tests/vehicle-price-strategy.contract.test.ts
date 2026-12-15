@@ -1,5 +1,4 @@
 import { afterAll, beforeAll, expect, it } from 'vitest'
-import { Prisma } from '@prisma/client'
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
 import { compileRentalPriceRules } from '../src/services/vehicle-rental-pricing-service.js'
@@ -28,18 +27,26 @@ afterAll(async () => {
 
 it('启用策略立即报价和下单，规则修改即时生效，聚美日历自身不改价', async ({ onTestFinished }) => {
   const auth = { authorization: `Bearer ${token}` }
-  const vehicleId = 'vehicle_001'
-  const previous = await prisma.vehicle.findUniqueOrThrow({ where: { id: vehicleId }, select: {
-    status: true, businessForms: true, storeId: true, brandModelProfileId: true
+  const vehicleId = 'vehicle_price_strategy_contract'
+  const vehicleDetails = await prisma.vehicle.findUniqueOrThrow({ where: { id: 'vehicle_001' }, select: {
+    vehicleType: true, brand: true, model: true, seats: true, beds: true, transmission: true,
+    fuelType: true, image: true
   } })
   const profile = await prisma.brandModelProfile.create({ data: {
     brand: '测试品牌', model: '价格策略用例', vehicleType: 'motorhome_c', rentalBasePriceCents: 68000, images: [], features: []
   } })
   onTestFinished(async () => {
-    await prisma.vehicle.update({ where: { id: vehicleId }, data: { ...previous, businessForms: previous.businessForms ?? Prisma.JsonNull } })
+    const orders = await prisma.order.findMany({ where: { vehicleId }, select: { id: true } })
+    const orderIds = orders.map(({ id }) => id)
+    await prisma.fileAssetReference.deleteMany({ where: { ownerType: 'order', ownerId: { in: orderIds } } })
+    await prisma.orderStatusLog.deleteMany({ where: { orderId: { in: orderIds } } })
+    await prisma.vehicleLock.deleteMany({ where: { vehicleId } })
+    await prisma.order.deleteMany({ where: { vehicleId } })
+    await prisma.vehicle.deleteMany({ where: { id: vehicleId } })
     await prisma.brandModelProfile.delete({ where: { id: profile.id } })
   })
-  await prisma.vehicle.update({ where: { id: vehicleId }, data: {
+  await prisma.vehicle.create({ data: {
+    ...vehicleDetails, id: vehicleId, name: '价格策略测试车', images: [], features: [], tags: [],
     status: 'available', businessForms: ['rental'], storeId: 'store_hz_001', brandModelProfileId: profile.id
   } })
   const before = await app.inject({ method: 'GET', url: `/api/v1/vehicles/${vehicleId}?startDate=2038-11-20` })

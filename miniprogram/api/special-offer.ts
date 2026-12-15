@@ -1,3 +1,4 @@
+import type { SpecialOfferQuote } from '@/utils/rental-quote'
 import { logger } from '@/utils/logger'
 import { request } from '@/utils/request'
 import {
@@ -51,13 +52,16 @@ interface SpecialOfferOrderResult {
 }
 
 export async function calculateSpecialOfferQuote(payload: Pick<SpecialOfferOrderPayload, 'offerId' | 'returnStoreId' | 'pickupDate' | 'pickupTime' | 'insuranceType' | 'feeSelections' | 'couponCode'>) {
-  const response = await request<{ packageFee: number; insuranceFee: number; serviceFee: number; discount: number; totalAmount: number; vehicleDepositAmount: number; violationDepositAmount: number; quoteVersion?: string; valueFees?: Array<{ feeId: string; feeType: string; name: string; amountCents: number }> }>({
+  const response = await request<SpecialOfferQuote>({
     url: '/v1/special-offers/calculate-price', method: 'POST', data: payload
   })
   return response.data
 }
 
+export interface SpecialOfferCity { id: string; name: string }
+
 interface SpecialOfferListResponse {
+  cities: SpecialOfferCity[]
   list: unknown[]
   pagination?: {
     page?: number
@@ -68,6 +72,7 @@ interface SpecialOfferListResponse {
 }
 
 interface SpecialOfferListResult {
+  cities: SpecialOfferCity[]
   list: SpecialOfferListItem[]
   pagination: {
     page: number
@@ -97,6 +102,7 @@ export async function getSpecialOfferList(params: SpecialOfferListParams): Promi
 
   return {
     list,
+    cities: Array.isArray(payload.cities) ? payload.cities : [],
     pagination: {
       page: payload.pagination?.page ?? sanitizedParams.page ?? 1,
       limit: payload.pagination?.limit ?? sanitizedParams.limit ?? 20,
@@ -112,11 +118,11 @@ export async function getSpecialOfferList(params: SpecialOfferListParams): Promi
 export async function getSpecialOfferDetail(id: string): Promise<SpecialOfferDetail> {
   const offerId = typeof id === 'string' ? id.trim() : ''
   if (!offerId) {
-    throw new Error('特惠套餐ID不能为空')
+    throw new Error('特惠套餐编号不能为空')
   }
 
   const response = await request<unknown>({
-    url: `/v1/special-offers/${offerId}`,
+    url: `/v1/special-offers/${encodeURIComponent(offerId)}`,
     method: 'GET'
   })
 
@@ -132,21 +138,27 @@ export async function getSpecialOfferDetail(id: string): Promise<SpecialOfferDet
 /**
  * 检查套餐可用性
  */
-export async function checkSpecialOfferAvailability(offerId: string, pickupDate: string) {
+export async function checkSpecialOfferAvailability(offerId: string, pickupDate: string, pickupTime: string, returnStoreId?: string) {
   const normalizedOfferId = typeof offerId === 'string' ? offerId.trim() : ''
   const normalizedPickupDate = typeof pickupDate === 'string' ? pickupDate.trim() : ''
 
   if (!normalizedOfferId) {
-    throw new Error('特惠套餐ID不能为空')
+    throw new Error('特惠套餐编号不能为空')
   }
   if (!normalizedPickupDate) {
     throw new Error('取车日期不能为空')
   }
 
-  return request<{ available?: boolean; remainingQuota?: number; message?: string }>({
-    url: `/v1/special-offers/${normalizedOfferId}/availability`,
+  return request<{
+    available: boolean
+    remainingQuota: number
+    reason: string
+    message: string
+    returnOptions: Array<{ storeId: string; available: boolean; message: string }>
+  }>({
+    url: `/v1/special-offers/${encodeURIComponent(normalizedOfferId)}/availability`,
     method: 'GET',
-    data: { pickupDate: normalizedPickupDate }
+    data: { pickupDate: normalizedPickupDate, pickupTime, returnStoreId: returnStoreId || undefined }
   }).then((result) => result.data)
 }
 

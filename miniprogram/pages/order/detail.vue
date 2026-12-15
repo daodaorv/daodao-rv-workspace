@@ -15,7 +15,7 @@
 						<view class="status-icon">
 							<u-icon :name="statusMeta.icon" size="22" color="var(--order-status-icon)"></u-icon>
 						</view>
-						<text class="status-title">{{ statusMeta.title }}</text>
+						<text class="status-title">{{ order.isSpecialOffer ? '特惠租车 · ' : '' }}{{ statusMeta.title }}</text>
 					</view>
 					<text v-if="statusMeta.desc && !isClosedOrder" class="status-desc">{{ statusMeta.desc }}</text>
 					<text v-if="order.cancellationRequestStatus === 'pending'" class="detail-warning">取消申请待审核，当前订单暂停交付</text>
@@ -392,6 +392,8 @@ import { getNativePaymentProvider, getPaymentAuthCode } from '@/utils/native-pay
 import { getCampsiteOrderCacheKey } from '@/utils/campsite';
 import { getTourOrderCacheKey } from '@/utils/tour';
 import { resolveVehicleImageUrl } from '@/utils/image-url';
+import { specialOrderIdentity } from '@/utils/special-offer';
+import { rebookRental } from './rebook-rental';
 import { returnToOrderList } from '@/utils/order-list-navigation';
 import type { OrderTransaction } from '@/api/wallet';
 import { getOrderTransactionMethod, getOrderTransactionStatus } from '@/utils/order-transaction-display';
@@ -540,7 +542,7 @@ const applyOrderPayload = (orderData: any) => {
 		orderNo: orderData.orderNo,
 		status: typeof orderData.status === 'string' ? orderData.status : orderData.status?.code,
 		orderType: orderData.orderType || routeOrderType.value,
-		isSpecialOffer: orderData.isSpecialOffer === true,
+		...specialOrderIdentity(orderData),
 		specialOfferReturnSettlement: orderData.specialOfferReturnSettlement ?? null,
 		vehicleName: orderData.vehicleName || orderData.vehicle?.name || (isCampsiteOrder ? '未知营位' : '未知车辆'),
 		vehicleImage: resolveVehicleImageUrl(orderData.vehicle?.images?.[0] || orderData.vehicle?.image),
@@ -564,7 +566,7 @@ const applyOrderPayload = (orderData: any) => {
 		createdAt: dayjs(orderData.createdAt).format('YYYY-MM-DD HH:mm:ss'),
 		contactName: orderData.contactName || '未知',
 		contactPhone: orderData.contactPhone || '未知',
-		vehicleId: orderData.vehicle?.id || '',
+		vehicleId: orderData.vehicleId || orderData.vehicle?.id || '',
 		paymentSummary: orderData.paymentSummary ?? null,
 		paymentItems: Array.isArray(orderData.paymentItems) ? orderData.paymentItems : [],
 		refundItems: Array.isArray(orderData.refundItems) ? orderData.refundItems : [],
@@ -764,7 +766,7 @@ async function submitAdditionalChargePayment(item: RentalAdditionalCharge) {
 const renewalPassword = ref('')
 const renewalPaying = ref(false)
 const renewalPayment = computed(() => {
-	if (!isOrderInProgress(order.value?.status)) return null
+	if (order.value?.isSpecialOffer || !isOrderInProgress(order.value?.status)) return null
 	const item = order.value?.aftersaleSummary?.renewals?.payable
 	return typeof item?.id === 'string' && typeof item.totalAmount === 'number' && item.paymentDeadline ? item : null
 })
@@ -1016,16 +1018,8 @@ const rebook = () => {
 		});
 		return;
 	}
-	if (!order.value.vehicleId) {
-		uni.showToast({ title: '缺少车辆信息', icon: 'none' });
-		return;
-	}
-	uni.navigateTo({
-		url: `/pages/vehicle/detail?id=${order.value.vehicleId}`
-	});
+	void rebookRental(order.value);
 };
-
-
 
 const goToVehicle = () => {
 	if (order.value.orderType === 'campsite') {
@@ -1051,7 +1045,7 @@ const goToVehicle = () => {
 
 // 租赁中状态的操作方法
 const goToRenewal = () => {
-	if (!isOrderInProgress(order.value.status)) return;
+	if (order.value.isSpecialOffer || !isOrderInProgress(order.value.status)) return;
 	uni.navigateTo({
 		url: `/pages/order/renewal?orderId=${order.value.id}&orderNo=${order.value.orderNo}`
 	});

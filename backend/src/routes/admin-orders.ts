@@ -1,3 +1,4 @@
+import { checkRentalInventory } from '../services/rental-inventory.js'
 import { rentalStaffStore } from '../services/rental-handoff-scope.js'
 import { replaceInUseVehicle } from '../services/rental-in-use-vehicle.js'
 import { rebindChangedRentalCommission } from '../services/rental-vehicle-change-commission.js'
@@ -1787,12 +1788,11 @@ function registerVehicleChangeRoutes(app: FastifyInstance, mobile: boolean) {
     if (vehicle.storeId !== order.pickupStoreId) throw createHttpError(409, '执行车辆必须属于订单取车门店')
     if (!Array.isArray(vehicle.businessForms) || !vehicle.businessForms.includes('rental')) throw createHttpError(409, '执行车辆未启用租赁业务形态')
     if (vehicle.status !== 'available') throw createHttpError(409, '执行车辆当前不可用，不能用于该订单')
-    const overlappingLock = await tx.vehicleLock.findFirst({ where: {
-      vehicleId, releasedAt: null, expiresAt: { gt: new Date() },
-      startDate: { lt: order.returnTime }, endDate: { gt: order.pickupTime },
-      OR: [{ orderNo: null }, { orderNo: { not: order.orderNo } }]
-    } })
-    if (overlappingLock) throw createHttpError(409, '执行车辆在订单时间内已有占用')
+    const inventory = await checkRentalInventory(tx, {
+      vehicleId, pickupStoreId: order.pickupStoreId, returnStoreId: order.returnStoreId,
+      pickupTime: order.pickupTime, returnTime: order.returnTime
+    })
+    if (!inventory.available) throw createHttpError(409, inventory.reason === 'locked' ? '执行车辆在订单时间内已有占用' : inventory.message)
     const acceptance = await tx.vehicleAcceptance.findFirst({ where: { task: { orderId: order.id, taskType: 'pickup' } }, select: { id: true } })
     if (acceptance) throw createHttpError(409, '订单已录入交车验收资料，请先处理验收记录')
     return vehicle
@@ -2014,7 +2014,7 @@ function registerVehicleChangeRoutes(app: FastifyInstance, mobile: boolean) {
         amounts: vehicleChangeAmounts(order, quote),
         dueAt
       }
-    })
+    }, { isolationLevel: 'ReadCommitted' })
 
     await createAdminAuditLog(app, {
       module: 'orders',

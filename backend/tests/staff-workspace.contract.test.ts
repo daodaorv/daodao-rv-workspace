@@ -82,7 +82,12 @@ it('双端门店独立，解绑收回工作范围，退出和停用使旧员工�
   const loadWorkbench = () => app.inject({ url: '/api/ops/v1/workbench', headers: { authorization: 'Bearer ' + mobile.token } })
   expect((await loadWorkbench()).statusCode).toBe(200)
   expect((await workspace(pc.token)).json().data.currentStoreId).toBe(a.id)
-  const vehicle = await app.prisma.vehicle.findFirstOrThrow()
+  // 跨店还车会变更车辆属店并创建待整备任务，不能借用其他套件的种子车辆。
+  const vehicle = await app.prisma.vehicle.create({ data: {
+    id: 'workspace-' + account.id, storeId: a.id, name: '工作台跨店验收专车', brand: '测试', model: '测试',
+    vehicleType: 'motorhome_c', status: 'rented', seats: 4, beds: 2, transmission: 'automatic', fuelType: 'diesel',
+    image: '', images: [], features: [], tags: [], businessForms: ['rental']
+  } })
   const customer = await app.prisma.account.findUniqueOrThrow({ where: { phone: '13800000000' } })
   const order = await app.prisma.order.create({ data: {
     orderNo: 'workspace-' + account.id, accountId: customer.id, vehicleId: vehicle.id,

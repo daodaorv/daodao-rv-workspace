@@ -216,6 +216,8 @@ export interface OrderAftersaleTimelineItem {
 }
 
 export interface OrderRecord {
+  specialOfferId?: string | null
+  isSpecialOffer?: boolean
   id: string
   orderNo: string
   customerHiddenAt?: string | null
@@ -330,6 +332,12 @@ export interface CalculatePriceParams extends Record<string, unknown> {
 }
 
 export interface PriceDetail {
+  templateVersion?: number
+  announcement?: string
+  packageIncludes?: Array<{ name: string; description: string }>
+  bookingNotices?: string[]
+  ordinaryReferencePrice?: number
+  quoteVersion?: string
   storeServiceFee?: number
   valueFees?: Array<{ feeId: string; feeType: string; name: string; amountCents: number }>
   rentalFee: number

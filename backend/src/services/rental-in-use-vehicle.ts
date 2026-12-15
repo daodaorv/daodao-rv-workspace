@@ -4,7 +4,7 @@ import { hostingContractIsEffective } from './hosting-completion-snapshot.js'
 import { capturePartnerSupplyCost } from './vehicle-cost-service.js'
 import { requireListedHostingForRental } from './hosting-rental-admission.js'
 import { isSpecialOfferOrder } from './special-offer-settlement.js'
-import { isRentalInventoryWindowAvailable } from './special-offer-service.js'
+import { checkRentalInventory } from './rental-inventory.js'
 
 export async function replaceInUseVehicle(tx: Prisma.TransactionClient, order: Order, input: { previousVehicleId: string; vehicleId: string; reason: string }, actorId: string) {
   const fail = (message: string): never => { throw createBusinessHttpError(409, message) }
@@ -20,7 +20,8 @@ export async function replaceInUseVehicle(tx: Prisma.TransactionClient, order: O
   const vehicle = await tx.vehicle.findUniqueOrThrow({ where: { id: input.vehicleId } })
   if (vehicle.storeId !== order.pickupStoreId || vehicle.status !== 'available' || !Array.isArray(vehicle.businessForms) || !vehicle.businessForms.includes('rental')) fail('请选择执行门店当前可租的车辆')
   await requireListedHostingForRental(tx, vehicle.id)
-  if (!await isRentalInventoryWindowAvailable(tx, vehicle.id, now, order.returnTime, now)) fail('替换车辆在剩余租期内已被占用')
+  const inventory = await checkRentalInventory(tx, { vehicleId: vehicle.id, pickupStoreId: order.pickupStoreId, returnStoreId: order.returnStoreId, pickupTime: now, returnTime: order.returnTime, now })
+  if (!inventory.available) fail(inventory.reason === 'locked' ? '替换车辆在剩余租期内已被占用' : inventory.message)
   if (!segments.length) {
     const original = await tx.hostingOrderCompletionSnapshot.findUnique({ where: { orderId: order.id } })
     if (!original || original.vehicleId !== order.vehicleId || original.status !== 'eligible' || !evidence.hostingPickup) throw createBusinessHttpError(409, '缺少原车实际交车时的分润依据，请先核对交车记录')

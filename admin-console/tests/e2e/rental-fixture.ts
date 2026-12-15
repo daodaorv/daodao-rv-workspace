@@ -56,15 +56,7 @@ export async function prepareRentalFixture(returnTime: string, customerPhone: st
         create: { category: 'payment', value: payment },
         update: { value: payment }
       })
-      const rule = { active: true, reason: '浏览器租赁交接测试', createdById: account.id }
-      await tx.vehicleRentalPriceRule.upsert({ where: { id: 'pc-e2e-rental-store' }, update: {}, create: {
-        ...rule, id: 'pc-e2e-rental-store', name: '交接测试门店价', kind: 'replacement', amountCents: 68000,
-        targets: { create: { targetKey: 'handoff-store', storeId: vehicle.storeId, brandModelProfileId: vehicle.brandModelProfileId } }
-      } })
-      await tx.vehicleRentalPriceRule.upsert({ where: { id: 'pc-e2e-rental-vehicle' }, update: {}, create: {
-        ...rule, id: 'pc-e2e-rental-vehicle', name: '交接测试车辆差额', kind: 'vehicle_add', amountCents: 0,
-        targets: { create: { targetKey: 'handoff-vehicle', vehicleId: vehicle.id } }
-      } })
+      await ensureRentalPrices(tx, account.id)
       const assets = await Promise.all(['front', 'back'].map(side => tx.fileAsset.create({ data: {
         kind: 'image', url: `https://example.test/${side}.png`, path: `${side}.png`, filename: `${side}.png`,
         mimeType: 'image/png', size: 68, uploadedBy: account.id, storageProvider: 'oss',
@@ -89,4 +81,18 @@ export async function preparePendingSalesFixture() {
       resourceSnapshot: {}, feeSnapshot: [{ id: 'sale-total', name: '成交价', feeType: 'sale_total', amountCents: 5000 }]
     }, select: { orderNo: true } })
   })
+}
+
+export async function ensureRentalPrices(tx: Prisma.TransactionClient, accountId: string) {
+  const vehicle = await tx.vehicle.findUniqueOrThrow({ where: { id: 'vehicle_001' } })
+  if (!vehicle.brandModelProfileId) throw new Error('missing rental fixture brand model')
+  const rule = { active: true, reason: '浏览器租赁交接测试', createdById: accountId }
+  await tx.vehicleRentalPriceRule.upsert({ where: { id: 'pc-e2e-rental-store' }, update: {}, create: {
+    ...rule, id: 'pc-e2e-rental-store', name: '交接测试门店价', kind: 'replacement', amountCents: 68000,
+    targets: { create: { targetKey: 'handoff-store', storeId: vehicle.storeId, brandModelProfileId: vehicle.brandModelProfileId } }
+  } })
+  await tx.vehicleRentalPriceRule.upsert({ where: { id: 'pc-e2e-rental-vehicle' }, update: {}, create: {
+    ...rule, id: 'pc-e2e-rental-vehicle', name: '交接测试车辆差额', kind: 'vehicle_add', amountCents: 0,
+    targets: { create: { targetKey: 'handoff-vehicle', vehicleId: vehicle.id } }
+  } })
 }

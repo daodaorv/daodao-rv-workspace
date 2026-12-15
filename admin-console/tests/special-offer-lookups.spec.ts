@@ -1,44 +1,33 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { loadSpecialOfferLookups } from '../src/modules/special-offers/special-offer-lookups'
+import { loadOfferOptions } from '../src/modules/special-offers/special-offer-lookups'
+import { fetchOfferOptions } from '../src/api/special-offers'
 
-vi.mock('../src/api/vehicles', () => ({ fetchAdminVehicles: vi.fn() }))
-vi.mock('../src/api/store', () => ({ fetchAdminStores: vi.fn() }))
-import { fetchAdminVehicles } from '../src/api/vehicles'
-import { fetchAdminStores } from '../src/api/store'
+vi.mock('../src/api/special-offers', () => ({ fetchOfferOptions: vi.fn() }))
 
-describe('特惠套餐选项分页', () => {
+describe('特惠套餐门店与车辆', () => {
   beforeEach(() => vi.resetAllMocks())
-  it('遵守接口每页50条限制并保留后续页车辆和门店', async () => {
-    const vehicles = Array.from({ length: 101 }, (_, i) => ({ id: `v${i}` }))
-    const stores = Array.from({ length: 51 }, (_, i) => ({ id: `s${i}` }))
-    function response(items: { id: string }[], key: string, query: any) {
-      expect(query.pageSize).toBeLessThanOrEqual(50)
-      return { [key]: items.slice((query.page - 1) * query.pageSize, query.page * query.pageSize),
-        pagination: { current: query.page, pageSize: query.pageSize, total: items.length, pages: Math.ceil(items.length / query.pageSize) } }
-    }
-    vi.mocked(fetchAdminVehicles).mockImplementation(async query => response(vehicles, 'vehicles', query) as any)
-    vi.mocked(fetchAdminStores).mockImplementation(async query => response(stores, 'stores', query) as any)
-    const result = await loadSpecialOfferLookups()
-    expect(result.vehicles).toEqual(vehicles)
-    expect(result.stores).toEqual(stores)
-    expect(fetchAdminVehicles).toHaveBeenCalledTimes(3)
-    expect(fetchAdminStores).toHaveBeenCalledTimes(2)
+  it('门店独立加载，未入库车辆不影响柏龙门店显示', async () => {
+    const items = [{ id: 'a', name: '柏龙房车城店' }]
+    vi.mocked(fetchOfferOptions).mockResolvedValueOnce({ items, pagination: { current: 1, pageSize: 50, total: 1, pages: 1 } })
+    expect(await loadOfferOptions({ kind: 'stores' })).toEqual(items)
+    expect(fetchOfferOptions).toHaveBeenCalledExactlyOnceWith({ kind: 'stores', page: 1, pageSize: 50 })
   })
-
-  it('空列表只请求首页', async () => {
-    const pagination = { current: 1, pageSize: 50, total: 0, pages: 0 }
-    vi.mocked(fetchAdminVehicles).mockResolvedValue({ vehicles: [], pagination })
-    vi.mocked(fetchAdminStores).mockResolvedValue({ stores: [], pagination })
-    expect(await loadSpecialOfferLookups()).toEqual({ vehicles: [], stores: [] })
-    expect(fetchAdminVehicles).toHaveBeenCalledTimes(1)
-    expect(fetchAdminStores).toHaveBeenCalledTimes(1)
+  it('按取车店逐页拉取可交付车辆，不用车辆所属门店再次过滤', async () => {
+    const items = Array.from({ length: 101 }, (_, i) => ({ id: String(i), name: '测试车', storeId: 'b' }))
+    vi.mocked(fetchOfferOptions).mockImplementation(async ({ page, pageSize, ...params }) => {
+      expect(params).toEqual({ kind: 'vehicles', pickupStoreId: 'a' })
+      return { items: items.slice((page - 1) * pageSize, page * pageSize), pagination: { current: page, pageSize, total: items.length, pages: 3 } }
+    })
+    expect(await loadOfferOptions({ kind: 'vehicles', pickupStoreId: 'a' })).toEqual(items)
+    expect(fetchOfferOptions).toHaveBeenCalledTimes(3)
   })
-
-  it('后续页失败时向页面报告错误，不返回不完整选项', async () => {
-    vi.mocked(fetchAdminVehicles)
-      .mockResolvedValueOnce({ vehicles: [], pagination: { current: 1, pageSize: 50, total: 51, pages: 2 } })
+  it('无车与查询失败分开处理', async () => {
+    const query = { kind: 'vehicles', pickupStoreId: 'a' } as const
+    vi.mocked(fetchOfferOptions)
+      .mockResolvedValueOnce({ items: [], pagination: { current: 1, pageSize: 50, total: 0, pages: 0 } })
+      .mockResolvedValueOnce({ items: [], pagination: { current: 1, pageSize: 50, total: 51, pages: 2 } })
       .mockRejectedValueOnce(new Error('车辆加载失败'))
-    vi.mocked(fetchAdminStores).mockResolvedValue({ stores: [], pagination: { current: 1, pageSize: 50, total: 0, pages: 0 } })
-    await expect(loadSpecialOfferLookups()).rejects.toThrow('车辆加载失败')
+    expect(await loadOfferOptions(query)).toEqual([])
+    await expect(loadOfferOptions(query)).rejects.toThrow('车辆加载失败')
   })
 })

@@ -2,8 +2,8 @@
   <view class="special-offer-page">
     <!-- 顶部筛选栏 -->
     <view class="filter-bar">
-      <view class="filter-item" @tap="showRouteFilter">
-        <text class="filter-text">{{ currentRoute || '全部路线' }}</text>
+      <view class="filter-item" @tap="showCityFilter">
+        <text class="filter-text">{{ currentCity || '全部出发地' }}</text>
         <u-icon name="arrow-down" size="12" color="var(--dd-text-secondary)"></u-icon>
       </view>
       <view class="filter-item" @tap="showPriceFilter">
@@ -28,8 +28,9 @@
       <!-- 空状态 -->
       <view v-if="offers.length === 0 && !loading" class="empty-state">
         <u-icon name="gift" size="80" color="var(--dd-line)"></u-icon>
-        <text class="empty-text">暂无特惠套餐</text>
-        <text class="empty-tip">敬请期待更多优惠活动</text>
+        <text class="empty-text">{{ loadFailed ? '套餐加载失败' : '暂无符合条件的特惠套餐' }}</text>
+        <button v-if="loadFailed" size="mini" @tap="onRefresh">重新加载</button>
+        <text v-else class="empty-tip">可调整出发地或价格后再试</text>
       </view>
 
       <!-- 套餐卡片列表 -->
@@ -44,14 +45,15 @@
           <view class="card-image-wrapper">
             <image
               class="card-image"
-              :src="offer.vehicle.image || offer.vehicle.images?.[0] || '/static/logo.png'"
+              :src="offer.vehicle.image || offer.vehicle.images?.[0] || '/static/default-vehicle.png'"
               mode="aspectFill"
             ></image>
             <!-- 限量标签 -->
-            <view v-if="offer.remainingQuota <= 5 && offer.remainingQuota > 0" class="quota-badge hot">
+            <view v-if="offer.remainingQuota === 0" class="quota-badge">已售罄</view>
+            <view v-else-if="offer.remainingQuota <= 5" class="quota-badge hot">
               仅剩{{ offer.remainingQuota }}个名额
             </view>
-            <view v-else-if="offer.remainingQuota <= 10 && offer.remainingQuota > 0" class="quota-badge">
+            <view v-else-if="offer.remainingQuota <= 10" class="quota-badge">
               剩余{{ offer.remainingQuota }}个名额
             </view>
             <!-- 特惠标签 -->
@@ -83,7 +85,7 @@
             <!-- 时间段信息 -->
             <view class="time-info">
               <u-icon name="calendar" size="14" color="var(--dd-text-muted)"></u-icon>
-              <text class="time-text">{{ formatDateRange(offer.availableTimeRange) }}</text>
+              <text class="time-text">可取车日期：{{ formatDateRange(offer.availableTimeRange) }}</text>
             </view>
 
             <!-- 价格和操作 -->
@@ -95,11 +97,12 @@
                   <text class="price-unit">/套餐</text>
                 </view>
                 <text class="price-original" v-if="offer.originalPrice > 0">
-                  原价¥{{ offer.originalPrice }}
+                  套餐原价 ¥{{ offer.originalPrice }}
                 </text>
+                <text class="price-original" v-if="specialOfferSavings(offer) > 0">优惠 ¥{{ specialOfferSavings(offer) }}</text>
               </view>
-              <view class="action-btn" :class="{ 'action-primary': index === 0 }">
-                <text class="btn-text">立即预订</text>
+              <view class="action-btn" :class="{ 'action-primary': index === 0 && offer.remainingQuota > 0, 'sold-out': !offer.remainingQuota }">
+                <text class="btn-text">{{ offer.remainingQuota ? '查看套餐' : '已售罄' }}</text>
               </view>
             </view>
           </view>
@@ -124,7 +127,7 @@
           <text class="popup-title">{{ filterTitle }}</text>
           <u-icon name="close" size="20" color="var(--dd-text-secondary)" @tap="closeFilter"></u-icon>
         </view>
-        <view class="popup-content">
+        <scroll-view scroll-y class="popup-content">
           <view
             v-for="item in filterOptions"
             :key="item.value"
@@ -135,7 +138,7 @@
             <text class="option-text">{{ item.label }}</text>
             <u-icon v-if="item.value === currentFilterValue" name="checkbox-mark" size="18" color="var(--dd-nav)"></u-icon>
           </view>
-        </view>
+        </scroll-view>
       </view>
     </uni-popup>
   </view>
@@ -145,23 +148,26 @@
 import { ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import { logger } from '@/utils/logger'
-import { getSpecialOfferList } from '@/api/special-offer'
-import type { SpecialOfferListItem } from '@/utils/special-offer'
+import { getSpecialOfferList, type SpecialOfferCity } from '@/api/special-offer'
+import { specialOfferSavings, type SpecialOfferListItem } from '@/utils/special-offer'
 
 const DEFAULT_LIMIT = 20
 
 // 状态管理
 const offers = ref<SpecialOfferListItem[]>([])
 const loading = ref(false)
+const loadFailed = ref(false)
+const cities = ref<SpecialOfferCity[]>([])
+let requestVersion = 0
 const refreshing = ref(false)
 const hasMore = ref(true)
 const page = ref(1)
 
 // 筛选状态
-const currentRoute = ref('')
+const currentCity = ref('')
 const currentPrice = ref('')
 const currentSort = ref('')
-const currentRouteValue = ref('')
+const currentCityValue = ref('')
 const currentPriceValue = ref('')
 const currentSortValue = ref('')
 const filterPopup = ref<any>(null)
@@ -171,7 +177,7 @@ const currentFilterValue = ref('')
 const currentFilterType = ref('')
 
 const buildQueryParams = (targetPage: number) => ({
-  route: currentRouteValue.value || undefined,
+  cityId: currentCityValue.value || undefined,
   priceRange: currentPriceValue.value || undefined,
   sortBy: currentSortValue.value || undefined,
   page: targetPage,
@@ -188,11 +194,15 @@ const loadOffers = async (isRefresh = false) => {
   if (loading.value && !isRefresh) return
 
   const targetPage = isRefresh ? 1 : page.value
+  const requestId = ++requestVersion
+  loadFailed.value = false
 
   try {
     loading.value = true
 
     const response = await getSpecialOfferList(buildQueryParams(targetPage))
+    if (requestId !== requestVersion) return
+    cities.value = response.cities
     const offerData = Array.isArray(response.list) ? response.list : []
     const pagination = response.pagination
 
@@ -207,6 +217,12 @@ const loadOffers = async (isRefresh = false) => {
     hasMore.value = targetPage < totalPages && offerData.length > 0
     page.value = targetPage
   } catch (error) {
+    if (requestId !== requestVersion) return
+    if (isRefresh) {
+      loadFailed.value = true
+      offers.value = []
+      hasMore.value = false
+    }
     logger.error('加载套餐列表失败:', error)
     if (!isRefresh && targetPage > 1) {
       page.value = Math.max(1, targetPage - 1)
@@ -216,8 +232,10 @@ const loadOffers = async (isRefresh = false) => {
       icon: 'none'
     })
   } finally {
-    loading.value = false
-    refreshing.value = false
+    if (requestId === requestVersion) {
+      loading.value = false
+      refreshing.value = false
+    }
   }
 }
 
@@ -250,17 +268,14 @@ const formatDateRange = (range: { start?: string; end?: string }) => {
   return `${start.getMonth() + 1}月${start.getDate()}日 - ${end.getMonth() + 1}月${end.getDate()}日`
 }
 
-// 显示路线筛选
-const showRouteFilter = () => {
-  filterTitle.value = '选择路线'
-  currentFilterType.value = 'route'
-  currentFilterValue.value = currentRouteValue.value
+// 显示出发地筛选
+const showCityFilter = () => {
+  filterTitle.value = '选择出发城市'
+  currentFilterType.value = 'city'
+  currentFilterValue.value = currentCityValue.value
   filterOptions.value = [
-    { label: '全部路线', value: '' },
-    { label: '杭州出发', value: 'hangzhou' },
-    { label: '上海出发', value: 'shanghai' },
-    { label: '南京出发', value: 'nanjing' },
-    { label: '苏州出发', value: 'suzhou' }
+    { label: '全部出发地', value: '' },
+    ...cities.value.map(city => ({ label: city.name + '出发', value: city.id }))
   ]
   filterPopup.value?.open()
 }
@@ -298,9 +313,9 @@ const showSortFilter = () => {
 const selectFilter = (item: { label: string; value: string }) => {
   currentFilterValue.value = item.value
 
-  if (currentFilterType.value === 'route') {
-    currentRouteValue.value = item.value
-    currentRoute.value = item.value ? item.label : ''
+  if (currentFilterType.value === 'city') {
+    currentCityValue.value = item.value
+    currentCity.value = item.value ? item.label : ''
   } else if (currentFilterType.value === 'price') {
     currentPriceValue.value = item.value
     currentPrice.value = item.value ? item.label : ''
@@ -331,7 +346,7 @@ const goToDetail = (offerId: string) => {
   }
 
   uni.navigateTo({
-    url: `/pages/business/special-offer/detail?id=${normalizedOfferId}`
+    url: `/pages/business/special-offer/detail?id=${encodeURIComponent(normalizedOfferId)}`
   })
 }
 </script>
@@ -575,6 +590,7 @@ const goToDetail = (offerId: string) => {
         }
 
         .action-btn {
+          &.sold-out { opacity: .6; }
           min-height: 88rpx;
           box-sizing: border-box;
           border: 1px solid var(--dd-nav);
@@ -649,7 +665,7 @@ const goToDetail = (offerId: string) => {
   }
 
   .popup-content {
-    max-height: 600rpx;
+    max-height: 62vh;
     overflow-y: auto;
 
     .filter-option {

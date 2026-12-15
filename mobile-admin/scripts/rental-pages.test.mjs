@@ -1260,3 +1260,154 @@ test('移动端改期按查验行提交时间，保留原时间精度并支持�
   assert.equal(calls[1].options.data.plannedPickupAt,'2027-02-05T10:00:00+08:00')
   assert.equal('inspectionTimes' in calls[1].options.data,false)
 })
+
+test('移动特惠套餐先选取车店再按门店查车，异店车辆不覆盖取车店，只提交业务字段', async () => {
+  const writes = []
+  const context = createContext({
+    ref:value=>({value}), computed:get=>({get value(){return get()}}), watch:()=>{}, onShow:()=>{}, requireSession:()=>true,
+    uni:{showToast:()=>{}},
+    request:async (path,options={})=>{
+      if (path.endsWith('/options')) {
+        if (options.data.kind === 'stores') return {items:[{id:'x',name:'新店'}],pagination:{pages:1}}
+        assert.equal(options.data.pickupStoreId,'x')
+        return {items:[{id:'v2',storeId:'c',name:'丙车'}],pagination:{pages:1}}
+      }
+      if (options.method === 'PATCH') { writes.push(options.data); return {id:'o',updatedAt:'v2'} }
+      if (path.endsWith('/template')) return {version:1,announcement:'欢迎',bookingNotices:[],packageIncludes:[]}
+      if (path.endsWith('/assets')) return []
+      if (path.endsWith('/o')) return {id:'o',vehicle:{id:'v',name:'甲车'},pickupStore:{id:'a',name:'甲店'},
+        availableTimeRange:{start:'2028-01-01',end:'2028-02-01'},returnStores:[{id:'b',name:'乙店'}],updatedAt:'v1',
+        totalQuota:3,bookedCount:0,rentalDays:2,packagePrice:900,active:false,announcement:'旧',routeKey:'legacy'}
+      return {offers:[],pagination:{pages:1}}
+    }
+  })
+  runInContext(pageScript('special-offers/index'),context)
+  await runInContext("edit({id:'o'})",context)
+  await runInContext("openSelector('pickup')",context)
+  await runInContext("selectOption(options.value[0])",context)
+  assert.equal(runInContext('draft.value.vehicleId',context),'')
+  assert.equal(runInContext('selector.value',context),'vehicles')
+  runInContext("choose(options.value[0])",context)
+  assert.equal(runInContext('returns.value.length',context),0)
+  assert.equal(runInContext('draft.value.pickupStoreId',context),'x')
+  runInContext("selector.value='returns';choose({id:'d',name:'丁店'})",context)
+  await runInContext("save()",context)
+  assert.equal(writes[0].expectedUpdatedAt,'v1')
+  assert.equal(writes[0].vehicleId,'v2')
+  assert.equal(writes[0].pickupStoreId,'x')
+  assert.equal(writes[0].returnStoreIds[0],'d')
+  for(const key of ['routeKey','routeFrom','routeTo','originalPrice','announcement','packageIncludes','bookingNotices']) assert.equal(key in writes[0],false)
+})
+
+function offerPage(dependencies) {
+  const ctx = createContext({
+    ref: value => ({ value }), computed: get => ({ get value() { return get() } }),
+    watch() {}, onShow() {}, requireSession: () => true, uni: { showToast() {} }, ...dependencies
+  })
+  const run = expression => runInContext(expression, ctx)
+  run(pageScript('special-offers/index'))
+  return run
+}
+
+const offerTemplate = {
+  version: 2, announcement: '{取车门店}到{还车门店}',
+  packageIncludes: [{ name: '{租期天数}天', description: '{套餐价}元' }], bookingNotices: ['到店取车']
+}
+const fillOffer = `
+  selector.value='pickup'; choose({id:'a',name:'甲店',cityId:'city'})
+  selector.value='vehicles'; choose({id:'v',name:'车',storeId:'a',store:{name:'甲店',cityId:'city'}})
+  selector.value='returns'; choose({id:'b',name:'乙店',cityId:'city'})
+  changeDate('availableStartDate','2030-01-01'); changeDate('availableEndDate','2030-01-02')
+  draft.value.packagePrice=899; draft.value.rentalDays=2
+`
+test('移动特惠套餐自动计算区间原价，忽略迟到的旧报价，撤权后保留表单', async () => {
+  const calls = []
+  let recalculate, timer, cleanup, finishOldEstimate
+  const run = offerPage({ watch: (source, callback) => { recalculate = () => { cleanup?.(); callback(source.value, undefined, next => { cleanup = next }) } },
+    setTimeout: fn => { timer = fn }, clearTimeout() {}, request: async (path, options = {}) => {
+    calls.push([path, options])
+    if (path.endsWith('/template')) return offerTemplate
+    if (path.endsWith('/estimate')) {
+      if (options.data.rentalDays === 2) return new Promise(resolve => { finishOldEstimate = resolve })
+      return { originalPrice: 900 * options.data.rentalDays, averageDailyPrice: 900 }
+    }
+    throw Object.assign(new Error('权限已撤回'), { statusCode: 403 })
+  } })
+  await run('edit()')
+  run(fillOffer)
+  assert.equal(run('rendered.value.announcement'), '甲店到乙店')
+  assert.equal(run('rendered.value.includes[0]'), '2天 · 899元')
+  assert.equal(run("eligible({id:'z',cityId:'other',supportsCrossStoreReturn:false})"), false)
+  recalculate()
+  const oldEstimate = timer()
+  assert.equal(calls[1][1].data.availableEndDate, '2030-01-02')
+  assert.equal('returnStoreId' in calls[1][1].data,false)
+  run('draft.value.rentalDays=10')
+  recalculate()
+  assert.equal(run('quote.value'), null)
+  await timer()
+  assert.equal(run('quote.value.originalPrice'), 9000)
+  finishOldEstimate({ originalPrice: 1800, averageDailyPrice: 900 })
+  await oldEstimate
+  assert.equal(run('quote.value.originalPrice'), 9000)
+  run('draft.value.active=true;draft.value.totalQuota=0')
+  await run('save()')
+  assert.equal(calls.length, 3)
+  run('draft.value.totalQuota=2')
+  await run('save()')
+  assert.equal(run('error.value'), '权限已撤回')
+  assert.equal(run('draft.value.vehicleId'), 'v')
+  assert.equal(calls[3][1].method, 'POST')
+  assert.equal('expectedUpdatedAt' in calls[3][1].data, false)
+})
+
+test('移动特惠套餐保存停用草稿，放弃仅解绑本次选择的素材', async () => {
+  const deletions = []
+  const run = offerPage({
+    saveMediaSource: async () => ({ assetId: 'new' }),
+    request: async (path, options = {}) => {
+      if (path.endsWith('/template')) return offerTemplate
+      if (path.endsWith('/assets')) return [{ assetId: 'other', purpose: 'gallery' }, { assetId: 'new', purpose: 'gallery' }]
+      if (options.method === 'DELETE') return deletions.push(path)
+      if (options.method === 'POST') assert.equal(options.data.active, false)
+      if (path.endsWith('/draft') || options.method === 'POST') return { id: 'draft', updatedAt: 'v1', active: false }
+      return { offers: [], pagination: { pages: 0 } }
+    }
+  })
+  await run('edit()')
+  run(fillOffer + ';draft.value.active=true')
+  await run('save(true)')
+  assert.equal(run('draft.value.active'), false)
+  await run("mediaPicker.value={choose:async()=>({asset:{id:'new'}})};upload('gallery')")
+  await run('discard()')
+  assert.deepEqual(deletions, ['/ops/v1/special-offers/draft/assets/new?purpose=gallery'])
+})
+
+test('移动特惠套餐排期跳转原订单，异常入口按当前账号筛选且只消费一次', async () => {
+  let onShow, target, filter
+  const storage = new Map()
+  const dependencies = {
+    ref: value => ({ value }), requireSession: () => true, onShow: fn => { onShow = fn }, getSessionAccountId: () => 'staff',
+    rentalLifecycleStatuses: [], rentalLifecycleLabels: {}, useStaffIdentity: () => ({ identity: { value: null } }),
+    uni: {
+      setStorageSync: (key, value) => storage.set(key, value), removeStorageSync: key => storage.delete(key), getStorageSync: key => storage.get(key),
+      navigateTo: ({ url }) => { target = url }, switchTab: ({ url }) => { target = url }
+    },
+    request: async (path, options) => {
+      if (path.endsWith('/schedule')) return { items: [{ start:'2030-01-01T03:00:00Z', end:null, orderId:'order/1' }] }
+      filter = options.data.rentalSource
+      return { orders: [], pagination: { total: 0 } }
+    }
+  }
+  const run = offerPage(dependencies)
+  await run("openSchedule('o')")
+  assert.equal(run('schedule.value.items[0].range'), '2030-01-01 11:00 至 待确认')
+  run('openOrder(schedule.value.items[0].orderId)')
+  assert.equal(target, '/pages/orders/detail?id=order%2F1')
+  run('openExceptions()')
+  assert.equal(target, '/pages/orders/index')
+  runInContext(pageScript('orders/index'), createContext(dependencies))
+  await onShow()
+  assert.equal(filter, 'special-offer-return-exception')
+  assert.equal(storage.size, 0)
+})

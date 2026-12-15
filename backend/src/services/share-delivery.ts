@@ -29,8 +29,8 @@ export async function requirePublicShareTarget(db: PrismaClient, scene: string, 
     const vehicle = await db.vehicle.findFirst({ where: { id, ...hostingAllowsNewRental, status: 'available', businessForms: { array_contains: ['rental'] }, brandModelProfile: { is: { status: 'active' } } }, select: { name: true, image: true } })
     if (vehicle) return vehicle
   } else if (scene === 'special_offer') {
-    const offer = await db.specialOfferProduct.findFirst({ where: { id, active: true }, select: { routeFrom: true, routeTo: true, vehicle: { select: { image: true } } } })
-    if (offer) return { name: offer.routeFrom + '至' + offer.routeTo, image: offer.vehicle.image }
+    const offer = await db.specialOfferProduct.findFirst({ where: { id, active: true }, select: { pickupStore: { select: { city: true } }, returnStores: { where: { store: { status: 'active' } }, select: { store: { select: { city: true } } } }, vehicle: { select: { image: true } } } })
+    if (offer) return { name: offer.pickupStore.city.name + '至' + [...new Set(offer.returnStores.map(row => row.store.city.name))].join('、'), image: offer.vehicle.image }
   } else if (scene === 'campsite') {
     const camp = await db.campsite.findFirst({ where: { id, status: 'active' }, select: { name: true, coverImage: true } })
     if (camp) return { name: camp.name, image: camp.coverImage }

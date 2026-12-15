@@ -50,12 +50,19 @@ export function specialOfferOrderSnapshot(value: unknown) {
     specialOfferWrongReturn?: WrongSpecialOfferReturn
     specialOfferReturnSettlement?: ReturnType<typeof calculateSpecialOfferReturnSettlement> & {
       actualReturnedAt: string; actualReturnStoreId: string; reason: 'overdue' | 'wrong_store'; additionalChargeId: string | null
+      rentalQuote?: ReturnType<typeof quoteVehicleRental>
     }
   }
 }
 
 export async function finalizeSpecialOfferReturn(tx: Prisma.TransactionClient, orderId: string, receivedAt: Date) {
-  const order = await tx.order.findUniqueOrThrow({ where: { id: orderId } })
+  // 锁定读取当前快照，避免并发重试沿用事务早期读到的未结算版本。
+  const [order] = await tx.$queryRaw<Array<{
+    specialOfferId: string | null; pricingSnapshot: Prisma.JsonValue
+    pickupTime: Date; returnTime: Date; returnStoreId: string
+  }>>`SELECT specialOfferId, pricingSnapshot, pickupTime, returnTime, returnStoreId
+      FROM \`Order\` WHERE id = ${orderId} FOR UPDATE`
+  if (!order) throw createBusinessHttpError(404, '租赁订单不存在')
   if (!isSpecialOfferOrder(order)) return
   const snapshot = specialOfferOrderSnapshot(order.pricingSnapshot)
   const wrongReturn = snapshot.specialOfferWrongReturn
@@ -86,7 +93,7 @@ export async function finalizeSpecialOfferReturn(tx: Prisma.TransactionClient, o
   await tx.order.update({ where: { id: orderId }, data: { pricingSnapshot: {
     ...snapshot,
     specialOfferReturnSettlement: {
-      ...settlement, actualReturnStoreId: wrongReturn?.actualReturnStoreId ?? order.returnStoreId,
+      ...settlement, rentalQuote: rental, actualReturnStoreId: wrongReturn?.actualReturnStoreId ?? order.returnStoreId,
       actualReturnedAt: returnedAt.toISOString(), reason: wrongReturn ? 'wrong_store' : 'overdue', additionalChargeId: charge?.id ?? null
     }
   } as unknown as Prisma.InputJsonValue } })

@@ -56,7 +56,7 @@
 					<view class="card-content">
 						<!-- 头部：车辆信息 & 状态 -->
 						<view class="card-header">
-							<text class="vehicle-name">{{ order.vehicleName }}</text>
+							<text class="vehicle-name">{{ order.isSpecialOffer ? '特惠 · ' : '' }}{{ order.vehicleName }}</text>
 							<text class="status-text">
 								{{ order.cancellationRequestStatus === 'pending' ? '取消待审核' : order.statusText }}
 							</text>
@@ -129,6 +129,8 @@ import { logger } from '@/utils/logger';
 import { ref, onMounted } from 'vue';
 import dayjs from 'dayjs';
 import { onLoad, onReady, onShow } from '@dcloudio/uni-app';
+import { specialOrderIdentity } from '@/utils/special-offer';
+import { rebookRental } from './rebook-rental';
 import { takeOrderListFilterReset } from '@/utils/order-list-navigation';
 import { getUserOrders, cancelOrder, hideOrder, unhideOrder } from '@/api/order';
 import { requireLogin, isLoggedIn, buildRedirectUrl } from '@/utils/auth';
@@ -196,6 +198,7 @@ const loadOrders = async (append = false) => {
 		const list = Array.isArray(res?.orders) ? res.orders : (Array.isArray(res?.list) ? res.list : []);
 		const nextOrders = list.map((order: any) => ({
 				id: order.id,
+				...specialOrderIdentity(order),
 				orderNo: order.orderNo || order.order_no,
 				customerHiddenAt: order.customerHiddenAt ?? null,
 				cancellationRequestStatus: order.cancellationRequestStatus ?? null,
@@ -207,7 +210,7 @@ const loadOrders = async (append = false) => {
 				returnTime: order.returnTime || order.endDate,
 				pickupStoreName: order.pickupStore?.name || '未知门店',
 				totalAmount: order.actualAmount ?? order.totalAmount ?? 0,
-				vehicleId: order.vehicle?.id || '',
+				vehicleId: order.vehicleId || order.vehicle?.id || '',
 				storePhone: order.pickupStore?.phone || '',
 				paymentSummary: order.paymentSummary ?? null,
 				transferProofSubmitted: Boolean(order.transferProofSubmitted),
@@ -361,7 +364,9 @@ const handleCancel = async (order: any) => {
 	try {
 		const res = await uni.showModal({
 			title: '确认取消',
-			content: '确定要取消该订单吗？',
+			content: order.isSpecialOffer
+				? '未付款取消将释放车辆。已付款后主动取消将扣留套餐费，已付增选收费原路退回。确定提交取消申请吗？'
+				: '确定要取消该订单吗？',
 			confirmText: '确认取消',
 			cancelText: '我再想想'
 		});
@@ -396,7 +401,7 @@ const handleContact = (order: any) => {
 
 // 续租
 const handleRenew = (order: any) => {
-	if (!isOrderInProgress(order.status)) return;
+	if (order.isSpecialOffer || !isOrderInProgress(order.status)) return;
 	uni.navigateTo({
 		url: `/pages/order/renewal?orderNo=${order.orderNo}`
 	});
@@ -451,16 +456,7 @@ const handleUnhide = async (order: any) => {
 };
 
 // 再次预订
-const handleRebook = (order: any) => {
-	if (!order.vehicleId) {
-		uni.showToast({ title: '车辆信息缺失', icon: 'none' });
-		return;
-	}
-
-	uni.navigateTo({
-		url: `/pages/vehicle/detail?id=${order.vehicleId}`
-	});
-};
+const handleRebook = rebookRental;
 
 const goToDetail = (order: any) => {
 	uni.navigateTo({

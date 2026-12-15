@@ -6,7 +6,7 @@ import {
   encodeRequiredPathParam,
   normalizeOptionalStringParam
 } from './params'
-import type { AdminSpecialOfferDetailPayload, AdminSpecialOfferListPayload, AdminSpecialOfferListQuery, CreateAdminSpecialOfferParams, UpdateAdminSpecialOfferParams } from './types/special-offers'
+import type { OfferTemplate, OfferTemplateWithHistory, OfferSchedule, OfferAsset, OfferEstimate, OfferEstimateParams, OfferOptionByKind, OfferOptionsPage, OfferOptionsFilter, AdminSpecialOfferDetailPayload, AdminSpecialOfferListPayload, AdminSpecialOfferListQuery, CreateAdminSpecialOfferParams, UpdateAdminSpecialOfferParams } from './types/special-offers'
 
 function buildSpecialOfferQuery(params?: AdminSpecialOfferListQuery) {
   const query = new URLSearchParams()
@@ -28,41 +28,15 @@ function normalizeStringArrayBody(value: unknown) {
     : undefined
 }
 
-function normalizePackageIncludesBody(value: unknown) {
-  if (!Array.isArray(value)) {
-    return undefined
-  }
-
-  const items = value
-    .map((item) => {
-      const record = item && typeof item === 'object' && !Array.isArray(item) ? (item as Record<string, unknown>) : null
-      const name = normalizeOptionalStringParam(record?.name)
-      const description = normalizeOptionalStringParam(record?.description)
-
-      if (!name && !description) {
-        return null
-      }
-
-      if (!name || !description) {
-        return null
-      }
-
-      return { name, description }
-    })
-    .filter((item): item is { name: string; description: string } => Boolean(item))
-
-  return items.length > 0 ? items : []
-}
-
 function buildSpecialOfferUpdatePayload(params: UpdateAdminSpecialOfferParams) {
   const input = params as Partial<UpdateAdminSpecialOfferParams> | null | undefined
   const payload: UpdateAdminSpecialOfferParams = {}
 
-  const stringFields = ['routeKey', 'routeFrom', 'routeTo', 'vehicleId', 'pickupStoreId', 'availableStartDate', 'availableEndDate'] as const
+  const stringFields = ['expectedUpdatedAt', 'vehicleId', 'pickupStoreId', 'availableStartDate', 'availableEndDate'] as const
   for (const field of stringFields) {
     const normalized = normalizeOptionalStringParam(input?.[field])
     if (normalized) {
-      payload[field] = field === 'routeKey' ? normalized.toLowerCase() : normalized
+      payload[field] = normalized
     }
   }
 
@@ -72,33 +46,17 @@ function buildSpecialOfferUpdatePayload(params: UpdateAdminSpecialOfferParams) {
   if (typeof input?.packagePrice === 'number' && Number.isFinite(input.packagePrice)) {
     payload.packagePrice = input.packagePrice
   }
-  if (typeof input?.originalPrice === 'number' && Number.isFinite(input.originalPrice)) {
-    payload.originalPrice = input.originalPrice
-  }
   if (typeof input?.rentalDays === 'number' && Number.isFinite(input.rentalDays)) {
     payload.rentalDays = input.rentalDays
   }
   if (typeof input?.totalQuota === 'number' && Number.isFinite(input.totalQuota)) {
     payload.totalQuota = input.totalQuota
   }
-  if (typeof input?.announcement === 'string' && input.announcement.trim()) {
-    payload.announcement = input.announcement.trim()
-  }
   if (typeof input?.active === 'boolean') {
     payload.active = input.active
   }
   if (typeof input?.sort === 'number' && Number.isFinite(input.sort)) {
     payload.sort = input.sort
-  }
-
-  const packageIncludes = normalizePackageIncludesBody(input?.packageIncludes)
-  if (packageIncludes) {
-    payload.packageIncludes = packageIncludes
-  }
-
-  const bookingNotices = normalizeStringArrayBody(input?.bookingNotices)
-  if (bookingNotices) {
-    payload.bookingNotices = bookingNotices
   }
 
   return payload
@@ -136,4 +94,33 @@ export function uploadAdminSpecialOfferAsset(offerId: string, file: File | Blob 
     `/admin/v1/special-offers/${encodeRequiredPathParam(offerId, 'offerId')}/assets/upload?purpose=${encodeURIComponent(purpose)}`,
     { method: 'POST', body: formData }
   )
+}
+
+const base = '/admin/v1/special-offers'
+export function fetchSpecialOfferTemplate() {
+  return request<OfferTemplateWithHistory>(base + '/template')
+}
+export function saveSpecialOfferTemplate(input: OfferTemplate) {
+  const { version, announcement, packageIncludes, bookingNotices, turnaroundMinutes } = input
+  return request<OfferTemplateWithHistory>(base + '/template', {
+    method: 'PUT', body: JSON.stringify({ version, announcement, packageIncludes, bookingNotices, turnaroundMinutes })
+  })
+}
+export function fetchSpecialOfferSchedule(id: string) {
+  return request<OfferSchedule>(base + '/' + encodeRequiredPathParam(id, 'offerId') + '/schedule')
+}
+export function fetchOfferOptions<T extends OfferOptionsFilter>(params: T & { page: number; pageSize: number }) {
+  const query = new URLSearchParams({ kind: params.kind, page: String(params.page), pageSize: String(params.pageSize) })
+  if (params.kind === 'vehicles') query.set('pickupStoreId', params.pickupStoreId)
+  return request<OfferOptionsPage<OfferOptionByKind[T['kind']]>>(base + '/options' + buildQueryString(query))
+}
+export function estimateSpecialOffer(params: OfferEstimateParams) {
+  return request<OfferEstimate>(base + '/estimate', { method: 'POST', body: JSON.stringify(params) })
+}
+export function fetchSpecialOfferAssets(id: string) {
+  return request<OfferAsset[]>(base + '/' + encodeRequiredPathParam(id, 'offerId') + '/assets')
+}
+export function unlinkSpecialOfferAsset(id: string, asset: OfferAsset) {
+  const path = base + '/' + encodeRequiredPathParam(id, 'offerId') + '/assets/' + encodeRequiredPathParam(asset.assetId, 'assetId')
+  return request<{removed: boolean}>(path + '?purpose=' + encodeURIComponent(asset.purpose), {method:'DELETE'})
 }

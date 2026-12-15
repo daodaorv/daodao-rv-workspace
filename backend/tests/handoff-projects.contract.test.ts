@@ -12,7 +12,12 @@ it('平台异店订单按交还时刻和项目版本建单，重复执行沿用�
   const stores = await db.store.findMany({ where: { status: 'active' }, take: 2 })
   expect(stores).toHaveLength(2)
   const account = await db.account.create({data:{phone:'13981111235',passwordHash:'disabled-test-login',nickname:'平台服务单测试客户',userType:'user',roles:[]}})
-  const vehicle = await db.vehicle.findFirstOrThrow()
+  // 本场景保留未来跨店订单，避免影响共用种子车的后续排期。
+  const vehicle = await db.vehicle.create({ data: {
+    id: 'handoff-' + account.id, storeId: stores[0].id, name: '跨店服务计划专车', brand: '测试', model: '测试',
+    vehicleType: 'motorhome_c', status: 'available', seats: 4, beds: 2, transmission: 'automatic', fuelType: 'diesel',
+    image: '', images: [], features: [], tags: [], businessForms: ['rental']
+  } })
   const pickupTime = new Date(Date.now() + 72 * 3_600_000)
   const returnTime = new Date(pickupTime.getTime() + 24 * 3_600_000)
   const order = await db.order.create({data:{

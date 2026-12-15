@@ -99,23 +99,36 @@ describe('特惠租赁结算', () => {
     expect(calculateSpecialOfferReturnSettlement({ rentalCents: 180000, paidPackageCents: 120000, scheduledRouteCents: 30000, wrongRouteCents: 40000, transportCents: 50000 })).toMatchObject({ rentalCreditCents: 120000, amountDueCents: 180000 })
     expect(calculateSpecialOfferReturnSettlement({ rentalCents: 10000, paidPackageCents: 120000, scheduledRouteCents: 30000, wrongRouteCents: 0, transportCents: 0 })).toMatchObject({ rentalCreditCents: 10000, amountDueCents: 30000 })
   })
+  it('四天套餐券后取消只留实付部分，错还兼逾期只抵扣一次', () => {
+    const paid = 188000 - 8000
+    expect(calculateSpecialOfferCancellation(paid, paid + 15000, true)).toEqual({ retainedCents: 180000, refundCents: 15000 })
+    expect(calculateSpecialOfferCancellation(paid, 50000, true)).toEqual({ retainedCents: 50000, refundCents: 0 })
+    expect(calculateSpecialOfferReturnSettlement({ rentalCents: 250000, paidPackageCents: paid, scheduledRouteCents: 12000,
+      wrongRouteCents: 15000, transportCents: 6000 })).toMatchObject({ rentalCreditCents: 180000, amountDueCents: 103000 })
+  })
   it('区分客户取消、平台取消和未支付', () => {
     expect(calculateSpecialOfferCancellation(120000, 135000, true)).toEqual({ retainedCents: 120000, refundCents: 15000 })
     expect(calculateSpecialOfferCancellation(120000, 135000, false)).toEqual({ retainedCents: 0, refundCents: 135000 })
     expect(calculateSpecialOfferCancellation(120000, 0, true)).toEqual({ retainedCents: 0, refundCents: 0 })
   })
-  it('仅逾期全程重算，复用冻结日价并避免重复生成补款', async () => {
+  it('仅逾期全程重算，使用冻结的分段日租规则并保留逐日明细', async () => {
     const pickupTime = new Date('2026-12-01T10:00:00+08:00')
     const returnTime = new Date('2026-12-04T10:00:00+08:00')
+    const rentalRules = [
+      { id: 'vehicle-adjustment', version: 3, kind: 'vehicle_add', amountCents: 0, vehicleId: 'vehicle' },
+      { id: 'ordinary-price', version: 2, kind: 'replacement', amountCents: 60000, storeId: 'pickup', brandModelProfileId: 'model', endDate: '2026-12-03' },
+      { id: 'holiday-price', version: 4, kind: 'replacement', amountCents: 80000, storeId: 'pickup', brandModelProfileId: 'model', startDate: '2026-12-04' }
+    ]
     const order: { pickupTime: Date; returnTime: Date; returnStoreId: string; specialOfferId: string; pricingSnapshot: unknown } = {
       pickupTime, returnTime, returnStoreId: 'return', specialOfferId: 'offer',
       pricingSnapshot: { specialOffer: { packageFeeCents: 120000, packagePaidCents: 120000, originalRouteFeeCents: 30000,
-        ordinaryPricingBasis: { vehicleId: 'vehicle', brandModelProfileId: 'model', cityId: 'city', cityName: '北京', basePriceCents: 60000, frozenDailyPriceCents: 60000, rules: [] } } }
+        ordinaryPricingBasis: { vehicleId: 'vehicle', brandModelProfileId: 'model', cityId: 'city', cityName: '北京', storeId: 'pickup', basePriceCents: 60000, rules: rentalRules } } }
     }
     const update = vi.fn()
     const create = vi.fn(async () => ({ id: 'charge' }))
     const tx = {
-      order: { findUniqueOrThrow: vi.fn(async () => order), update },
+      $queryRaw: vi.fn(async () => [order]),
+      order: { update },
       fulfillmentTask: { findFirst: vi.fn(async () => ({ completedAt: pickupTime })) },
       payment: { aggregate: vi.fn(async () => ({ _sum: { amount: 120000 } })) },
       paymentRefund: { aggregate: vi.fn(async () => ({ _sum: { amount: null } })) },
@@ -125,9 +138,15 @@ describe('特惠租赁结算', () => {
     expect(create).not.toHaveBeenCalled()
     const overdue = new Date('2026-12-04T15:00:00+08:00')
     await expect(finalizeSpecialOfferReturn(tx, 'order', overdue)).resolves.toBe('charge')
-    expect(create).toHaveBeenCalledWith({ data: expect.objectContaining({ amount: 150000 }) })
+    expect(create).toHaveBeenCalledWith({ data: expect.objectContaining({ amount: 170000 }) })
     const repriced = update.mock.calls[0]![0].data.pricingSnapshot
-    expect(repriced.specialOfferReturnSettlement).toMatchObject({ reason: 'overdue', actualReturnStoreId: 'return', rentalCents: 240000, rentalCreditCents: 120000 })
+    expect(repriced.specialOfferReturnSettlement).toMatchObject({ reason: 'overdue', actualReturnStoreId: 'return', rentalCents: 260000, rentalCreditCents: 120000,
+      rentalQuote: { days: [
+        { date: '2026-12-01', finalDailyPriceCents: 60000 },
+        { date: '2026-12-02', finalDailyPriceCents: 60000 },
+        { date: '2026-12-03', finalDailyPriceCents: 60000 },
+        { date: '2026-12-04', finalDailyPriceCents: 80000, ruleSnapshots: [{ id: 'holiday-price', version: 4 }, { id: 'vehicle-adjustment', version: 3 }] }
+      ] } })
     order.pricingSnapshot = repriced
     await expect(finalizeSpecialOfferReturn(tx, 'order', overdue)).resolves.toBe('charge')
     expect(create).toHaveBeenCalledTimes(1)

@@ -119,6 +119,7 @@ import { displayDate, displayFees, dispositionLabel, serviceNames, serviceStatus
 
 const sessionKey = 'daodao-partner-service-session'
 const props = defineProps<{embeddedToken?:string}>()
+const emit = defineEmits<{ expired: [] }>()
 const token = ref(props.embeddedToken ?? sessionStorage.getItem(sessionKey) ?? '')
 const login = reactive({ phone: '', password: '' })
 const items = ref<PartnerApplication[]>([])
@@ -147,7 +148,7 @@ function emptyForm(): PartnerApplicationForm {
 const form = ref(emptyForm())
 
 function signOut() {
-  sessionStorage.removeItem(sessionKey)
+  if (!props.embeddedToken) sessionStorage.removeItem(sessionKey)
   token.value = ''
   detail.value = undefined
   creating.value = false
@@ -163,7 +164,10 @@ function signOut() {
 }
 
 function report(cause: unknown, fallback: string) {
-  if (cause instanceof PartnerSessionExpired) signOut()
+  if (cause instanceof PartnerSessionExpired) {
+    signOut()
+    if (props.embeddedToken) emit('expired')
+  }
   return cause instanceof Error ? cause.message : fallback
 }
 

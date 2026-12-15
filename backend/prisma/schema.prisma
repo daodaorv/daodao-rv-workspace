@@ -619,22 +619,26 @@ model MembershipGrowthLedger {
   @@index([operatorId, createdAt])
 }
 
+model SpecialOfferTemplate {
+  version           Int      @id
+  announcement      String   @db.LongText
+  packageIncludes   Json
+  bookingNotices    Json
+  turnaroundMinutes Int?
+  createdById       String?
+  createdAt         DateTime @default(now())
+}
+
 model SpecialOfferProduct {
   id                 String   @id
-  routeKey           String
-  routeFrom          String @db.LongText
-  routeTo            String @db.LongText
   vehicleId          String
   pickupStoreId      String
   packagePriceCents  Int
-  originalPriceCents Int
+  originalPriceCents Int?
   rentalDays         Int
   totalQuota         Int
   availableStartDate String @db.LongText
   availableEndDate   String @db.LongText
-  announcement       String @db.LongText
-  packageIncludes    Json
-  bookingNotices     Json
   active             Boolean  @default(true)
   sort               Int      @default(0)
   createdAt          DateTime @default(now())
@@ -644,7 +648,6 @@ model SpecialOfferProduct {
   returnStores       SpecialOfferReturnStore[]
   orders             Order[]
 
-  @@index([routeKey, active, sort])
   @@index([active, sort])
   @@index([vehicleId])
   @@index([pickupStoreId])

@@ -334,6 +334,8 @@ function buildHostingDomainFilters(): Prisma.FulfillmentTaskWhereInput[] {
     {
       order: {
         remarks: {
+          // 租赁列表会取此条件的反集，显式排除 NULL，避免无备注订单被 SQL 三值逻辑漏掉。
+          not: null,
           startsWith: 'hosting-owner-car:'
         }
       }
@@ -1221,7 +1223,7 @@ async function handoffNotificationQuery(tx: Prisma.TransactionClient, storeId: s
     const employee = await tx.account.findFirst({ where: { id: accountId, userType: 'staff', status: 'active', staffScope: 'store', staffStores: { some: { storeId } } }, select: { roles: true } })
     const permissions = employee ? await resolveRolePermissions(tx, employee.roles) : []
     const types = [
-      ...(permissions.includes('rental.handoff.operate') ? ['rental_task_created', 'rental_cross_store_pickup_completed'] : []),
+      ...(permissions.includes('rental.handoff.operate') ? ['rental_task_created', 'rental_cross_store_pickup_completed', 'rental_schedule_risk'] : []),
       ...(permissions.includes('hosting.parking.intake') ? ['static_parking_paid'] : [])
     ]
     where = { storeId, OR: [{ recipientAccountId: null }, { recipientAccountId: accountId }], type: { in: types } }
