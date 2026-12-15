@@ -40,7 +40,7 @@
 - `/api/ops/v1/*`：移动管理端现场执行接口。
 - 金额内部以“分”存储，对外接口展示“元”。
 - PC 管理端支付审核归入“财务资金”语义，不要混成普通订单页功能。
-- 移动管理端只承接现场动作，不承接支付审核、提现审核、内容配置、众筹审核、会员运营等 PC 管理职责。
+- 移动管理端只承接现场动作，不承接支付审核、提现审核、内容配置、会员运营等 PC 管理职责。
 - 页面装修当前统一由 PC 管理端 `/content/home` 管理，小程序通过 `GET /api/v1/content/pages/{pageKey}` 读取，当前 `pageKey` 包括 `home`、`coupon_mall`、`membership`、`community`、`hosting`、`promotion_center`。
 
 ## 4. 开发纪律

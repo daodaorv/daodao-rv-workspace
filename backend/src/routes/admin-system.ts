@@ -782,13 +782,10 @@ function registerSettingsRoutes(app: FastifyInstance, authorize: (request: Fasti
     await authorize(request)
     const { category: rawCategory } = request.params as { category: string }
     const category = rawCategory.trim()
-    const body = updateSystemSettingSchema.parse(request.body)
-
-    if (!isSystemSettingsCategory(category)) {
+    if (!isSystemSettingsCategory(category) || category === 'wechat') {
       throw createHttpError(404, 'system setting category not found')
     }
-    if (category === 'wechat') throw createHttpError(410, '请使用微信支付连接配置入口')
-
+    const body = updateSystemSettingSchema.parse(request.body)
 
     const before = await getSystemSettingPayload(app.prisma, category)
     if (mobile && category !== 'map') {

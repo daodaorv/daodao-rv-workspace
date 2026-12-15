@@ -577,54 +577,6 @@ async function assertOwnerCarSeedVisibility(baseUrl, adminHeaders) {
   )
 }
 
-async function fetchFirstCrowdfundingModelId(baseUrl) {
-  const payload = await requestJson(`${baseUrl}/v1/crowdfunding/models?page=1&pageSize=10`)
-  const models = Array.isArray(payload?.data?.list) ? payload.data.list : []
-  return models[0]?.id ?? null
-}
-
-async function createCrowdfundingProject(baseUrl, customerHeaders, modelId) {
-  const suffix = Date.now().toString().slice(-6)
-
-  return requestJson(`${baseUrl}/v1/crowdfunding/projects`, {
-    method: 'POST',
-    headers: customerHeaders,
-    body: JSON.stringify({
-      modelId,
-      title: `admin-console smoke crowdfunding ${suffix}`,
-      description: 'admin-console smoke crowdfunding project',
-      totalShares: 10,
-      pricePerShare: 2.5,
-      durationDays: 30,
-      contactName: 'admin-console smoke initiator',
-      contactPhone: '13800000000'
-    })
-  })
-}
-
-async function cleanupPendingCrowdfundingProjects(baseUrl, adminHeaders) {
-  const payload = await requestJson(`${baseUrl}/admin/v1/crowdfunding/projects?status=pending&page=1&pageSize=50`, {
-    headers: adminHeaders
-  }).catch(() => null)
-
-  const projects = Array.isArray(payload?.data?.projects) ? payload.data.projects : []
-
-  for (const project of projects) {
-    if (!String(project?.title ?? '').startsWith('admin-console smoke crowdfunding')) {
-      continue
-    }
-
-    await requestJson(`${baseUrl}/admin/v1/crowdfunding/projects/${project.id}/review`, {
-      method: 'POST',
-      headers: adminHeaders,
-      body: JSON.stringify({
-        action: 'reject',
-        remark: 'admin-console smoke cleanup reject'
-      })
-    }).catch(() => null)
-  }
-}
-
 async function fetchFirstCampsiteSite(baseUrl) {
   const listPayload = await requestJson(`${baseUrl}/v1/campsites?page=1&pageSize=10`)
   const campsites = Array.isArray(listPayload?.data?.list) ? listPayload.data.list : []
@@ -882,7 +834,6 @@ await cleanupPendingWithdrawals(normalizedBaseUrl, adminHeaders)
 await cleanupPendingHostingApplications(normalizedBaseUrl, adminHeaders)
 await cleanupPendingOwnerCarApplications(normalizedBaseUrl, adminHeaders)
 await cleanupPendingSelfUseRequests(normalizedBaseUrl, adminHeaders)
-await cleanupPendingCrowdfundingProjects(normalizedBaseUrl, adminHeaders)
 await cleanupPendingCampsiteBookings(normalizedBaseUrl, adminHeaders)
 await cleanupPendingTourBookings(normalizedBaseUrl, adminHeaders)
 await assertOwnerCarSeedVisibility(normalizedBaseUrl, adminHeaders)
@@ -1399,56 +1350,6 @@ const customerOrderIdsAfterRejectedSelfUse = customerOrdersAfterRejectedSelfUse
 
 if (customerOrderIdsAfterRejectedSelfUse !== customerOrderIdsBeforeRejectedSelfUse) {
   throw new Error('admin self-use reject should not create a new order')
-}
-
-const crowdfundingModelId = await fetchFirstCrowdfundingModelId(normalizedBaseUrl)
-if (!crowdfundingModelId) {
-  throw new Error('crowdfunding model response missing seeded model')
-}
-
-const crowdfundingProjectPayload = await createCrowdfundingProject(
-  normalizedBaseUrl,
-  customerHeaders,
-  crowdfundingModelId
-)
-
-if (crowdfundingProjectPayload?.data?.status !== 'pending') {
-  throw new Error('crowdfunding project create response invalid')
-}
-
-const pendingCrowdfundingProjectsPayload = await requestJson(
-  `${normalizedBaseUrl}/admin/v1/crowdfunding/projects?status=pending&page=1&pageSize=20`,
-  {
-    headers: adminHeaders
-  }
-)
-
-const pendingCrowdfundingProjects = Array.isArray(pendingCrowdfundingProjectsPayload?.data?.projects)
-  ? pendingCrowdfundingProjectsPayload.data.projects
-  : []
-const pendingCrowdfundingProject = pendingCrowdfundingProjects.find((item) => item.id === crowdfundingProjectPayload.data.id)
-
-if (!pendingCrowdfundingProject) {
-  throw new Error('admin crowdfunding project list response missing pending project')
-}
-
-const reviewedCrowdfundingProjectPayload = await requestJson(
-  `${normalizedBaseUrl}/admin/v1/crowdfunding/projects/${crowdfundingProjectPayload.data.id}/review`,
-  {
-    method: 'POST',
-    headers: adminHeaders,
-    body: JSON.stringify({
-      action: 'approve',
-      remark: 'admin-console smoke approve crowdfunding project'
-    })
-  }
-)
-
-if (
-  reviewedCrowdfundingProjectPayload?.data?.status !== 'funding' ||
-  reviewedCrowdfundingProjectPayload?.data?.reviewRemark !== 'admin-console smoke approve crowdfunding project'
-) {
-  throw new Error('admin crowdfunding project review response invalid')
 }
 
 const campsiteSeed = await fetchFirstCampsiteSite(normalizedBaseUrl)
@@ -1995,7 +1896,6 @@ await cleanupPendingHostingApplications(normalizedBaseUrl, adminHeaders)
 await cleanupPendingOwnerCarApplications(normalizedBaseUrl, adminHeaders)
 await cleanupOwnerCarTestArtifacts()
 await cleanupPendingSelfUseRequests(normalizedBaseUrl, adminHeaders)
-await cleanupPendingCrowdfundingProjects(normalizedBaseUrl, adminHeaders)
 await cleanupPendingCampsiteBookings(normalizedBaseUrl, adminHeaders)
 await cleanupPendingTourBookings(normalizedBaseUrl, adminHeaders)
 
@@ -2026,8 +1926,6 @@ console.log(
       selfUseFulfillmentTaskNo: reviewedSelfUseApplicationPayload.data.fulfillmentTaskNo,
       rejectedSelfUseApplicationNo: rejectedSelfUseApplicationPayload.data.applicationNo,
       rejectedSelfUseReviewStatus: reviewedRejectedSelfUseApplicationPayload.data.status,
-      crowdfundingProjectNo: crowdfundingProjectPayload.data.projectNo,
-      crowdfundingReviewStatus: reviewedCrowdfundingProjectPayload.data.status,
       campsiteCount: adminCampsites.length,
       campsiteBookingOrderNo: campsiteBookingPayload.data.orderNo,
       campsiteBookingStatus: pendingCampsiteBooking.status,

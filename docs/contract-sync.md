@@ -1,3 +1,10 @@
+## 2026-12-15 · 现行业务与退役入口
+
+- 合作方、租赁分润、供应商应付和取还车继续维护。工单验收、销售完成与退款冲减分润沿用现行写入路径。众筹已于 2026-12-04 下线。
+- 客户及 PC 订单物理删除、PC 旧文本协议新增和修改、PC/移动微信分类通用设置写入、PC 旅游产品旧费用入口已退役。订单可见性与归档、旧协议读取、合同与协议 PDF、微信支付连接配置及检查、增值费用目录和旅游算价仍使用现行入口。
+- 对应的 `DELETE /api/v1/orders/:id`、`DELETE /api/admin/v1/orders/:id`、`POST /api/admin/v1/help/agreements`、`PATCH /api/admin/v1/help/agreements/:id`、`PUT /api/{admin,ops}/v1/system/settings/wechat` 和 PC 的 `/api/admin/v1/tours/:id/fees[/:feeId]` 返回 404。
+- 旧服务项目目录管理、服务人员目录管理、采购询价及采购履约、车辆经营分配、供应商结算批次及退费和追回路由已移除。下文相关路径和历史验收结果仅作追溯。现行 PC 合作方档案、租赁分润、合作服务单、工单及取还车依照本文件 12 月契约和实际注册路由使用。
+
 ## 2026-11-29 · W3 托管口径
 
 - 动态托管按订单收益分成。七三由车主承担维保，车主分七成；六四由平台承担维保，车主分六成。托管绑定与核验填写比例时仅接受 70 或 60。已终止合同不能通过绑定编辑、收益付款恢复或核验操作重启。
@@ -266,7 +273,7 @@ PC 和微信平台财务分别使用 `/api/admin` 与 `/api/ops` 下的 `/v1/hos
 - 小程序目录封装解包 `{ items }` 并将 `priceCents` 转为展示元；请求统一使用当前配置的 API 基址，不再提供独立 Next 链路切换。
 - 本批尚未完成营地/旅游订单接入、完整小程序选择 UI 与全量隔离 HTTP/浏览器验收；合作方结算和托管套餐保持原逻辑。
 
-## 2026-10-16 合作与服务信息架构调整（实施验收中）
+## 2026-10-16 合作与服务信息架构调整（历史记录）
 
 - PC 入口收敛为合作方档案、平台服务项目目录、服务履约中心。原独立车辆经营、采购询价、服务预约及工单页面路由移除，能力由档案或履约中心面板承接，不新增旧路由兼容别名。平台询价入口为 `/cooperation/service-center?tab=inquiries`，采购履约为 `tab=procurements`，工单为 `tab=work-orders`；合作方本人询价仍为 `/partner/service-inquiries`。
 - 档案车辆以 `Vehicle.sourceType in [partner,agency]` 与 `sourceOwnerId` 为准，不再由通用资源绑定反推来源。profile 支持 `vehiclesPage/vehiclesPageSize` 并返回对应分页字段及 `vehiclesTotal`。经营及历史使用现有 assignments 分页接口；通用 operator 车辆绑定不再提供分配旁路。
@@ -278,7 +285,7 @@ PC 和微信平台财务分别使用 `/api/admin` 与 `/api/ops` 下的 `/v1/hos
 
 > 当前数据库与历史数据边界（2026-10-14）：固定 `daodao_test` 已删除，写入型测试仅使用按次创建的 `daodao_test_run_*` 临时库；当前合同模板、业务 schema 和运行代码不再使用 VIN。历史 migration/changelog 作为演进证据保留，仓内可写归档和备份按用户确认范围清理，外部 OSS/第三方签署归档需在对应平台逐对象核验。
 
-## 2026-10-15 供应商采购询价契约（本轮增量，整体业务仍在开发）
+## 2026-10-15 供应商采购询价契约（历史记录，旧入口已退役）
 
 - 平台接口：`GET/POST /api/admin/v1/cooperation/service-inquiries`；`GET .../options?serviceType=repair|maintenance|campsite|tour&storeIds=门店ID逗号分隔`；`POST .../:id/select`（`responseId/reason`）；`POST .../:id/cancel`（`reason`）。平台范围与 `cooperation.services.manage` 权限同时校验，沿用合作业务开关。
 - 新建请求包含 `businessType`（`service|campsite|tour`）、`serviceType`、`serviceName`、非空 `storeIds/partnerIds`、`requirement.description` 和可选 `responseDueAt`；维修/维保使用 `service` 业务类型。整备 `cleaning` 明确拒绝。供应商须启用、覆盖全部询价门店，维修/维保具有有效服务能力，营地/旅游具有有效对应供应产品。
@@ -326,7 +333,7 @@ PC 和微信平台财务分别使用 `/api/admin` 与 `/api/ops` 下的 `/v1/hos
 
 - 品牌型号的 `images` 最多 5 张，`images[0]` 为主图。PC 列表展示主图缩略图并支持全部图片预览；编辑时“设为主图”将所选图片移到第一位，沿用 `PATCH /api/admin/v1/brand-models/:id` 保存完整顺序，不增加独立主图字段。取消固定角度标签，图片顺序不代表拍摄角度。
 - 新建车辆必须选择品牌型号，复制其当前图片顺序，车辆 `image` 沿用第一张图片；品牌资料更新不覆盖已录入车辆的独立图片与详情。品牌型号新增与编辑维护 `rentalBasePriceCents`（分/日）；日租基础价是品牌型号的共享字段，车辆只读展示关联型号的当前价格，车辆创建和资料编辑不接受独立价格写入。车辆品牌、型号、车型须与关联型号一致；订单报价按当次型号价格生成并冻结，续租沿用原订单快照中的基础单价。
-- `DELETE /api/admin/v1/brand-models/:id` 沿用 PC 管理员及 `vehicles.manage` 门禁。型号不存在返回中文 404；被 `Vehicle`、`SalesListing` 或 `SalesTransactionOrder` 引用时返回中文 409；无引用时删除型号和该型号自身的媒体引用，保留媒体资产及 OSS 对象。托管和众筹不直接引用 `BrandModelProfile`。
+- `DELETE /api/admin/v1/brand-models/:id` 沿用 PC 管理员及 `vehicles.manage` 门禁。型号不存在返回中文 404；被 `Vehicle`、`SalesListing` 或 `SalesTransactionOrder` 引用时返回中文 409；无引用时删除型号和该型号自身的媒体引用，保留媒体资产及 OSS 对象。托管不直接引用 `BrandModelProfile`。
 - 删除与商城车源、销售订单的型号引用创建使用同一型号行的互斥/共享锁，引用创建在锁内验证型号仍存在。上传 `gallery` 追加到末尾，达到 5 张时返回中文 409，保留既有主图及全部图片；`cover` 明确指定新上传图片为主图，放在首位并最多保留 5 张。
 - PC 上传或保存期间禁止主图重排、移除图片和离开编辑器；删除前显示中文确认，取消不发送请求，拒绝删除保留列表记录，删除末页最后一条后回到有效页。
 - 本批不改变数据库 schema 或小程序、移动管理端的 API 字段。验证及回滚记录见 `docs/modules/vehicles/CHANGELOG.md` 的 `v2026.10.10-brand-library-images-delete`。
@@ -473,7 +480,7 @@ PC 管理端的“租车须知”和“帮助文章”录入统一采用列表�
 
 ## 2026-09-22 合同与协议中心（当前口径）
 
-PC唯一入口为“系统管理 → 合同与协议中心” `/system/contract-center`，按 `tab=templates|records|connection` 展示模板与协议、签署记录、电子签对接。旧 `/system/contracts` 与 `/system/contract-templates` 分别跳转签署记录和模板页签。系统配置中的电子合同页仅保留跳转；帮助与反馈中的旧文本协议仅供历史查询，其 POST/PATCH 写入返回410，不能继续发布文本协议。
+PC唯一入口为“系统管理 → 合同与协议中心” `/system/contract-center`，按 `tab=templates|records|connection` 展示模板与协议、签署记录、电子签对接。旧 `/system/contracts` 与 `/system/contract-templates` 分别跳转签署记录和模板页签。系统配置中的电子合同页仅保留跳转；帮助与反馈中的旧文本协议仅供历史查询，其 POST/PATCH 写入入口已移除。
 
 模板资产与签署实例职责分开，但使用同一模板登记源。模板上传要求已登记业务、整数版本和15MB以内的PDF文件（检查文件头，内容、表单域与签署位置仍需人工核对），保存在合同私有目录的templates子目录。同一版本不能覆盖；发布须确认核对，电子签模板必须绑定君子签PDF模板编号，阅读协议无需供应商编号。发布后不可改绑，修改需新版本。模板保存使用事务锁防止并发更新丢失；新车/二手车/寄售可维护模板，但签约业务创建仍只开放租赁和托管。
 
@@ -512,7 +519,7 @@ PC唯一入口为“系统管理 → 合同与协议中心” `/system/contract-
 
 新增 `POST /api/admin/v1/supplier-settlements/:id/recoveries/:recoveryId/reverse`。只有已核销记录可冲正，冲正锁定应付、保留原到账凭证/流水/复核记录并写入审计，状态改为`reversed`；同一记录不能重复冲正。列表只累计approved记录，冲正后恢复`recoveryDueCents`，不改原付款金额、不触发资金退回。PC支持冲正并展示原因。专项与Edge验证通过；冲正后的重新登记和银行流水对账仍需正式流程。
 
-## 2026-09-21 供应商退回款登记与核销
+## 2026-09-21 供应商退回款登记与核销（历史记录，旧入口已退役）
 
 新增平台财务接口：`GET/POST /api/admin/v1/supplier-settlements/:id/recoveries`、`POST .../recoveries/:recoveryId/review`及该应付的`recovery-proofs`上传/鉴权下载。登记必须提供到账流水号、金额、时间、当前应付所属凭证和说明。相同应付的相同流水号幂等，内容变化拒绝；同一凭证不能重复登记。提交仅为pending，复核通过才计入已核销金额，驳回不改变余额；复核时重新检查余额并锁定应付，防止并发超额。
 
@@ -522,13 +529,13 @@ PC唯一入口为“系统管理 → 合同与协议中心” `/system/contract-
 
 供应商付款凭证原有鉴权接口不能阻止直接访问公开上传目录。本轮静态文件策略禁止公开读取`supplier-settlement-*`及预留`supplier-recovery-*`目录，包括编码和大小写变体；原文件及数据库记录保留。上传响应不再返回公开地址，改为受保护的批次凭证接口地址；只有已绑定该批次的凭证可通过财务权限读取，响应为private/no-store。实际上传测试验证公开404、未登录401、未绑定404、绑定后文件内容一致。普通产品媒体不受此规则影响。退回款登记与核销现已接入该受保护目录，当前接口与边界见本页最新节点。
 
-## 2026-09-21 未付款供应商批次撤回
+## 2026-09-21 未付款供应商批次撤回（历史记录，旧入口已退役）
 
 新增 `POST /api/admin/v1/settlement-batches/:id/cancel`，平台财务填写撤回原因。仅draft/approved且全部明细未付款时可撤回；批次保留为cancelled，应付明细解除批次关联，金额不变，可退费调整后重新组批。审计保存撤回前状态、总额与明细快照；批次详情通过cancellation字段展示原因和历史明细，不以已释放的当前关系伪造历史。
 
 付款登记与撤回先锁相同批次，避免并发同时成功；已付款和已撤回均拒绝再次撤回。PC批次行新增撤回按钮和历史详情。实际资金退回、收款凭证及核销仍不属于撤回操作。
 
-## 2026-09-21 供应商退费调整复核
+## 2026-09-21 供应商退费调整复核（历史记录，旧入口已退役）
 
 新增财务权限下 `GET/POST /api/admin/v1/supplier-settlements/:id/credits` 与 `POST .../:creditId/review`。提交供应商确认的退费金额、编号与依据；同应付同编号幂等，内容不同拒绝。提交不改金额；通过复核才减少当前应付，驳回保留原金额。保留原报价、实际付款与批次付款记录，以及申请人、复核人、意见和时间。已付大于调整后应付时返回 `recoveryDueCents` 待追回，未付返回 `remainingPayableCents`，不登记虚假收款。PC供应商结算行新增退费调整入口和待追回列。
 
@@ -935,7 +942,7 @@ npm test
   - `POST /api/admin/v1/system/test-data/clear` 只按 `[TEST]`、`TEST-`、`test_`、`manual_verification_seed` 标记清除人工验收数据
   - 两个动作均要求 `system.settings.manage` 权限，并写入 `system.test_data.seed` / `system.test_data.clear` 审计日志
 - 2026-05-31 起，一键补齐响应的 `summary` 保留 `orders`、`payments`、`fulfillmentTasks`、`accounts` 兼容字段，并新增 `domainsReady`、`domainsTotal`、`totalRecords`、`domains[]` 业务域 readiness 摘要；`domains[]` 当前覆盖系统配置、账号、门店车辆与库存资源、车联网准备度、会员、租赁订单、财务资金、现场履约、售后异常、托管、众筹、营地与旅游、企业团建、内容社区与营销、运营分析摘要、审批权限与审计。
-- 根命令 `npm run test-data:verify` 会通过真实 API 检查订单、履约、托管、众筹、企业团建、车联网测试设备绑定、财务、经营报表税务准备度、售后、内容、通知、系统账号、车辆库存日历运营摘要、分享邀请增长摘要和移动管理端现场任务代表性样例，并通过数据库计数检查 16 个业务域达到人工验收 seed 的最低覆盖数量；同步校验 `TEST-ORDER-001`、`TEST-CAMP-ORDER-001` 与 `TEST-TOUR-ORDER-001` 带可展示保险方案和附加服务，且移动管理员账号可从 `/api/ops/v1/workbench` 与 `/api/ops/v1/tasks` 看到 `TEST-TASK-001`、`TEST-TASK-014`；旧命令 `npm run test-data:verify:orders` 保留为兼容入口。
+- 根命令 `npm run test-data:verify` 会通过真实 API 检查订单、履约、托管、企业团建、车联网测试设备绑定、财务、经营报表税务准备度、售后、内容、通知、系统账号、车辆库存日历运营摘要、分享邀请增长摘要和移动管理端现场任务代表性样例，并通过数据库计数检查 16 个业务域达到人工验收 seed 的最低覆盖数量；同步校验 `TEST-ORDER-001`、`TEST-CAMP-ORDER-001` 与 `TEST-TOUR-ORDER-001` 带可展示保险方案和附加服务，且移动管理员账号可从 `/api/ops/v1/workbench` 与 `/api/ops/v1/tasks` 看到 `TEST-TASK-001`、`TEST-TASK-014`；旧命令 `npm run test-data:verify:orders` 保留为兼容入口。
 - PC 管理端一键添加测试数据响应的 `domains[]` 当前包含 `checks`、`required` 和 `missing`，系统配置页会展示逐业务域“就绪 / 待补”状态；清除测试数据仍不删除 `SystemConfig`。
 - 测试数据清除动作不删除 `SystemConfig`，避免误删本地真实联调参数；系统配置 readiness 由一键添加和完整重置命令补齐。
 
@@ -1020,8 +1027,8 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
 
 - `GET /api/v1/content/pages/hosting` 不应因为默认装修数据处于缺失或未发布状态导致页面崩溃；小程序 `getHostingDecoration()` 对 404 返回空装修并继续使用本地托管公告/空状态兜底。
 - 当前本地 Docker 后端已按最新代码重建，`/api/v1/content/pages/hosting` 返回 200；默认托管装修 block 由后端统一初始化。
-- 页面装修、社区、众筹、营地、旅游、门店和托管车辆等用户可见图片若来自 `example.com` 占位域名，小程序 API/数据归一化边界统一替换为本地静态图，避免渲染层 404 图片噪声。
-- 社区、众筹、营地、旅游、门店等列表/详情数据在进入页面渲染前统一把 `null` 或非数组列表归一化为空数组，避免 `object null is not iterable` 从 `v-for`、列表追加或展开语法处冒出。
+- 页面装修、社区、营地、旅游、门店和托管车辆等用户可见图片若来自 `example.com` 占位域名，小程序 API/数据归一化边界统一替换为本地静态图，避免渲染层 404 图片噪声。
+- 社区、营地、旅游、门店等列表/详情数据在进入页面渲染前统一把 `null` 或非数组列表归一化为空数组，避免 `object null is not iterable` 从 `v-for`、列表追加或展开语法处冒出。
 - 优惠券用户侧列表遵守后端分页上限，`/api/v1/coupons/my` 的 `pageSize` 最大为 50；小程序“我的优惠券”不再发送 `pageSize=100`，旧客户端超限请求由后端返回 400 而不是 500。
 - `closeSocket:fail ... code must be 1000 or between 3000 and 4999` 属于开发模式日志通道 WebSocket 连接失败噪声；业务处理优先关注真实 `/api/v1/*` 接口错误、空值归一化和本地后端状态。
 - HBuilderX 重新生成 `miniprogram/unpackage/dist/dev/mp-weixin` 后，生成目录只作为可再生构建产物使用，不执行已移除的产物补丁脚本；出现运行时异常时回到源码、依赖版本和 HBuilderX 编译日志定位，再用微信开发者工具或真机复核。
@@ -1953,7 +1960,7 @@ PC 门店新增、编辑统一使用营业时间范围选择器，按 `HH:mm-HH:
 
 - PC 管理端客户增值费用统一进入 `/value-fees`：租车保险/服务费/异地还车费、营地客户附加服务、旅游保险与附加服务、合作业务客户附加费均使用 `ValueFee` 目录；费用按 `businessLine`、作用域、计价单位、适用门店和版本管理。
 - 优惠券、分润规则、售后成本、静态停放套餐、会员套餐明确排除在客户增值费用目录之外，继续由各自业务模块维护。
-- 原门店费用编辑页、旅游费用编辑器全部取消；`store_fee` 仅返回运行时摘要，写入返回 410；旅游旧费用管理接口返回 410。订单下单和详情继续使用冻结费用快照，不改变历史订单金额。
+- 原门店费用编辑页、旅游费用编辑器全部取消；`store_fee` 仅返回运行时摘要，写入返回 410；旅游旧费用管理接口已移除。订单下单和详情继续使用冻结费用快照，不改变历史订单金额。
 - 后台接口为 `GET/POST /api/admin/v1/value-fees`、`GET/PATCH/DELETE /api/admin/v1/value-fees/:id` 与 `POST /api/admin/v1/value-fees/:id/disable`，权限为 `value-fees.view/create/update/delete/disable`。删除请求提交 `{ version }`，校验权限、版本与运行时引用，删除和审计同事务；被现有计费链路引用的费用不允许删除。金额数据库保存分，PC 表单展示元；删除、停用均不修改历史快照。
 - 2026-10-22：PC 费用类型使用中文选项，内部编码不变，未知类型明确标为待确认；计价单位为元/单、元/日、元/公里、元/人、元/次。`maxDays` 是可选的收费封顶天数（1～365 的整数），仅 `per_day` 可设置，空值不封顶；50 元/日、5 日封顶时按 `5000 × min(实际计费天数, 5)` 分计算，3 日 150 元、5 日及以上 250 元。规则由服务端用于普通租赁附加服务及普通/特惠保险计费，新订单冻结规则与金额，不追溯修改已有订单；现有续租不收保险和附加服务，本次不新增续租收费。
 - 迁移无法识别的旧费用写入 `ValueFeeMigrationIssue`，禁止静默丢弃；发布前必须核对台账和隔离库迁移结果。

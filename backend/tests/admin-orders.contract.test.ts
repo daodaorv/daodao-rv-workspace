@@ -746,14 +746,6 @@ describe('admin orders contract', () => {
       new Error('admin physical deletion must not create an audit log')
     )
 
-    const expectedResponse = {
-      code: 410,
-      message: 'order deletion is disabled; use visibility or archive actions',
-      data: {
-        reasonCode: 'ORDER_DELETE_DISABLED'
-      }
-    }
-
     try {
       for (const orderId of [order.id, UNKNOWN_ORDER_ID]) {
         const response = await app.inject({
@@ -764,8 +756,7 @@ describe('admin orders contract', () => {
           }
         })
 
-        expect(response.statusCode).toBe(410)
-        expect(response.json()).toEqual(expectedResponse)
+        expect(response.statusCode).toBe(404)
       }
 
       expect(orderLookupSpy).not.toHaveBeenCalled()

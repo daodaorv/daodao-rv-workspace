@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { matchesMallApplicationAttachmentKey } from '../src/routes/v1/mall.js'
 import { matchesCommissionSettlementProofKey } from '../src/routes/admin-commission.js'
-import { matchesSupplierSettlementProofKey } from '../src/routes/admin-supplier-settlements.js'
 import { matchesStaticParkingMediaKey } from '../src/routes/static-parking-custody.js'
 import { matchesContractTemplateKey } from '../src/routes/contract-template-management.js'
 import { matchesContractArchiveKey, matchesContractTemplateAssetKey } from '../src/services/electronic-contract-service.js'
@@ -23,9 +22,6 @@ describe('private media route key hardening', () => {
     expect(matchesCommissionSettlementProofKey('private/finance/batch-1/transfer-proof/proof.png', 'batch-1')).toBe(true)
     expect(matchesCommissionSettlementProofKey('dev/private/finance/batch-1/transfer-proof/proof.png', 'batch-1', 'dev')).toBe(true)
     expect(matchesCommissionSettlementProofKey('dev/private/finance/batch-2/transfer-proof/proof.png', 'batch-1', 'dev')).toBe(false)
-    expect(matchesSupplierSettlementProofKey('private/finance/batch-1/settlement/proof.png', 'batch-1')).toBe(true)
-    expect(matchesSupplierSettlementProofKey('private/finance/batch-1/transfer-proof/proof.png', 'batch-1')).toBe(false)
-    expect(matchesSupplierSettlementProofKey('private/finance/batch-1/settlement/nested/proof.png', 'batch-1')).toBe(false)
   })
 
   it('allows only known static parking media purposes for the application', () => {

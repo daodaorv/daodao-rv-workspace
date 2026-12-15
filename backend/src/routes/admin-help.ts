@@ -689,12 +689,6 @@ export function registerOpsHelpRoutes(app: FastifyInstance) {
 
 export async function registerAdminHelpRoutes(app: FastifyInstance) {
   registerHelpContent(app, request => ensurePcAdminUser(request))
-  for (const method of ['POST', 'PATCH'] as const) {
-    app.route({method,url:method==='POST'?'/v1/help/agreements':'/v1/help/agreements/:id',preHandler:[app.authenticate],handler:async(request,reply)=>{
-      ensurePcAdminUser(request)
-      return reply.status(410).send({code:410,message:'旧文本协议维护已停用，请到合同与协议中心上传PDF新版本',data:null})
-    }})
-  }
 
   app.get('/v1/help/feedback', { preHandler: [app.authenticate] }, async (request) => {
     ensurePcAdminUser(request)

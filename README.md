@@ -6,7 +6,7 @@
 
 本仓库是 `miniprogram`、`backend`、`admin-console`、`mobile-admin` 四端同步开发与验证工作区。当前事实以源码、运行结果和下方结果文档为准；仍保留的历史计划、规格与验收记录用于追溯，不作为现行接口事实源。
 
-2026-11-01 按用户选择退役独立 Next 重建体系，删除 `backend-next`、`admin-console-next` 及小程序专属适配与配置，继续维护现有四端。历史证据见[Next 退役留档](docs/modules/platform-next/CHANGELOG.md)，本批不删除数据库。2026-10-27 六域调整仍在实施，旧合作方、供应商、通用分润与众筹的入口、调用、模型和数据库尚未同步清除。当前复核结果及清理候选见[治理结果](docs/项目治理基线与清理计划.md)。
+独立 Next 重建体系已于 2026-11-01 退役，继续维护现有四端。历史证据见[Next 退役留档](docs/modules/platform-next/CHANGELOG.md)。众筹已于 2026-12-04 下线，现行业务范围见[项目现状总览](docs/项目现状总览.md)。
 
 ## 当前文档入口
 

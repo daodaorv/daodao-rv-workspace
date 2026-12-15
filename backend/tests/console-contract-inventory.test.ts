@@ -20,7 +20,7 @@ describe('运营控制台旧契约清理', () => {
     expect(cooperation).not.toContain('/v1/cooperation/directories')
     expect(existsSync(resolve(root, 'admin-console/src/modules/cooperation/CooperationDirectoriesPage.vue'))).toBe(false)
     expect(existsSync(resolve(root, 'admin-console/src/modules/cooperation/SupplierCostRulesPage.vue'))).toBe(false)
-    expect(read('admin-console/src/api/supplier-settlements.ts')).not.toContain('supplier-cost-rules')
+    expect(existsSync(resolve(root, 'admin-console/src/api/supplier-settlements.ts'))).toBe(false)
   })
 
   it('removes the deprecated approval-flow and SLA surface', () => {
