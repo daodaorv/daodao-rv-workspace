@@ -15,6 +15,10 @@ import { retryMediaPromotionJob } from '../services/media-promotion-service.js'
 
 const promotionSelect = { id: true, ownerType: true, ownerId: true, status: true, attempts: true, nextAttemptAt: true, leaseUntil: true, createdAt: true, updatedAt: true } as const
 
+function escapeObjectKeyPattern(segment: string) {
+  return segment.replace(/[\\%_]/g, '\\$&')
+}
+
 export async function registerAdminMediaLibraryRoutes(app: FastifyInstance, mobile = false) {
   async function authorize(request: FastifyRequest) {
     const permission = 'content.page_decoration.manage'
@@ -22,7 +26,7 @@ export async function registerAdminMediaLibraryRoutes(app: FastifyInstance, mobi
     return auth.dataScope.type === 'platform' && auth.roles.some(role => role.code === 'pc_admin')
   }
   async function authorizePicker(request: FastifyRequest) {
-    const editable = new Set(['content.page_decoration.manage', 'vehicles.manage', 'vehicles.profile.update', 'value-fees.create', 'value-fees.update', 'content.help_articles.manage', 'content.rental_rules', 'tour.resources.manage', 'campsite.resources.manage', 'stores.view', 'mall.listings.edit', 'hosting.operations.manage'])
+    const editable = new Set(['content.page_decoration.manage', 'vehicles.manage', 'vehicles.profile.update', 'value-fees.create', 'value-fees.update', 'content.help_articles.manage', 'content.rental_rules', 'tour.resources.manage', 'campsite.resources.manage', 'stores.view', 'mall.listings.edit', 'hosting.operations.manage', 'special-offer.products.manage'])
     const { permissions } = await getAdminAuthorizationContext(app, request)
     if (!permissions.some(permission => editable.has(permission))) throw createHttpError(403, '没有业务素材选择权限')
   }
@@ -74,21 +78,43 @@ export async function registerAdminMediaLibraryRoutes(app: FastifyInstance, mobi
     const hasObjectScope = Boolean(query.visibility || query.domain || query.entityId || query.purpose)
     const visibilityValues = query.visibility ? [query.visibility] : canViewPrivate ? ['public', 'private'] : ['public']
     const objectPrefixes = hasObjectScope
-      ? visibilityValues.map(visibility => [ossConfig.pathPrefix, visibility, query.domain, query.entityId, query.purpose].filter(Boolean).join('/') + '/')
+      ? visibilityValues.map(visibility => [ossConfig.pathPrefix, visibility, query.domain, query.entityId].filter((segment): segment is string => Boolean(segment)).map(escapeObjectKeyPattern).join('/') + '/')
       : []
-    const andFilters = [] as Array<Record<string, unknown>>
+    const andFilters: Prisma.FileAssetWhereInput[] = []
     if (picker) {
 
       andFilters.push({ OR: publicLibraryPrefixes(ossConfig.pathPrefix).map(prefix => ({ objectKey: { startsWith: prefix } })) },
         { OR: [{ mimeType: { startsWith: 'image/' } }, { mimeType: { startsWith: 'video/' } }] }, { url: { not: '' } })
     }
-    const objectKeyScope = objectPrefixes.length === 1
-      ? { objectKey: { startsWith: objectPrefixes[0] } }
-      : objectPrefixes.length > 1
-        ? (andFilters.push({ OR: objectPrefixes.map(prefix => ({ objectKey: { startsWith: prefix } })) }), {})
-        : buildMediaLibraryAssetVisibilityScope({ canViewPrivate, pathPrefix: ossConfig.pathPrefix })
+    const referenceOwner = { ownerType: query.ownerType, ownerId: query.ownerId }
+    const hasReferenceOwner = Boolean(query.ownerType || query.ownerId)
+    if (query.purpose) {
+      const purpose = query.purpose
+      andFilters.push({ OR: visibilityValues.map((visibility, index) => {
+        const scope = { objectKey: { startsWith: objectPrefixes[index] } }
+        const legacyPrefix = objectPrefixes[index] + (query.entityId ? '' : '%/') + escapeObjectKeyPattern(purpose) + '/'
+        return {
+          ...scope,
+          OR: [
+            { references: { some: { ...referenceOwner, purpose, visibility } } },
+            ...(!hasReferenceOwner ? [
+              { uploadSession: { is: { status: 'bound', purpose, visibility } } },
+              // Archived keys use a folder in this position. Only infer purpose from older keys without metadata.
+              { objectKey: { startsWith: legacyPrefix }, references: { none: {} }, uploadSessionId: null }
+            ] : [])
+          ]
+        }
+      }) })
+    } else if (objectPrefixes.length) {
+      andFilters.push({ OR: objectPrefixes.map(prefix => ({ objectKey: { startsWith: prefix } })) })
+    } else {
+      andFilters.push(buildMediaLibraryAssetVisibilityScope({ canViewPrivate, pathPrefix: ossConfig.pathPrefix }))
+    }
+    if (!query.purpose && hasReferenceOwner) {
+      andFilters.push({ references: { some: referenceOwner } })
+    }
     if (query.keyword) andFilters.push({ OR: [{ filename: { contains: query.keyword } }, { path: { contains: query.keyword } }, { relativePath: { contains: query.keyword } }] })
-    const where = { ...(query.mediaType ? { mimeType: { startsWith: query.mediaType + '/' } } : {}), ...(query.ungrouped === 'true' ? { folderId: null } : {}), ...(query.kind ? { kind: query.kind } : {}), ...(query.folderId ? { folderId: query.folderId } : {}), ...objectKeyScope, ...(query.ownerType || query.ownerId ? { references: { some: { ...(query.ownerType ? { ownerType: query.ownerType } : {}), ...(query.ownerId ? { ownerId: query.ownerId } : {}) } } } : {}), ...(andFilters.length ? { AND: andFilters } : {}) }
+    const where = { ...(query.mediaType ? { mimeType: { startsWith: query.mediaType + '/' } } : {}), ...(query.ungrouped === 'true' ? { folderId: null } : {}), ...(query.kind ? { kind: query.kind } : {}), ...(query.folderId ? { folderId: query.folderId } : {}), AND: andFilters }
     const pageArgs = { where, orderBy: [{ createdAt: 'desc' as const }, { id: 'asc' as const }], skip: (query.page - 1) * query.pageSize, take: query.pageSize }
     const rows = picker
       ? app.prisma.fileAsset.findMany({ ...pageArgs, select: { id: true, folderId: true, filename: true, mimeType: true, url: true } })
