@@ -486,15 +486,17 @@ afterAll(async () => {
 })
 
 describe('admin orders contract', () => {
-  it('登记特惠错还，记录车辆实际位置并只允许调回约定门店', async () => {
+  it.each([0, 8000])('特惠错还兼逾期，券抵扣 %i 分，费率变化和并发重试不重复补款', async discount => {
     const vehicle = await app.prisma.vehicle.findUniqueOrThrow({ where: { id: 'vehicle_001' }, select: { storeId: true, status: true } })
     const order = await createArchiveOrderFixture({ status: 'in_use' })
-    await app.prisma.order.update({ where: { id: order.id }, data: { pricingSnapshot: { specialOffer: {
-      packageFeeCents: 120000, packagePaidCents: 120000, originalRouteFeeCents: 30000,
+    const paid = 120000 - discount
+    await app.prisma.order.update({ where: { id: order.id }, data: { totalAmount: 120000, actualAmount: paid, pricingSnapshot: { couponDiscountCents: discount, specialOffer: {
+      packageFeeCents: 120000, packagePaidCents: paid, originalRouteFeeCents: 30000,
+      originalRouteFee: { perKmFeeCents: 150, distanceKm: 200, amountCents: 30000 },
       ordinaryPricingBasis: { vehicleId: order.vehicleId, brandModelProfileId: 'contract-model', cityId: 'contract-city', cityName: '杭州', basePriceCents: 60000, frozenDailyPriceCents: 60000, rules: [] }
     } } } })
     await app.prisma.payment.create({ data: { orderId: order.id, orderNo: order.orderNo,
-      paymentNo: `${order.orderNo}-special`, paymentMethod: 'wechat', amount: 120000, status: 'success' } })
+      paymentNo: `${order.orderNo}-special`, paymentMethod: 'wechat', amount: paid, status: 'success' } })
     const url = `/api/admin/v1/orders/${order.id}/special-offer`
     const headers = { authorization: `Bearer ${adminToken}` }
     const returnTask = await app.prisma.fulfillmentTask.create({ data: { orderId: order.id, taskNo: `${order.orderNo}-return`, taskType: 'return', status: 'pending' } })
@@ -544,6 +546,7 @@ describe('admin orders contract', () => {
       expect(routes[0]?.searchParams.get('from')).toBe(`${from!.latitude},${from!.longitude}`)
       expect(routes[0]?.searchParams.get('to')).toBe(`${to!.latitude},${to!.longitude}`)
       const requestsBeforeRetry = fetcher.mock.calls.length
+      await app.prisma.systemConfig.update({ where: { category }, data: { value: { perKmFeeCents: 300 } } })
       fetcher.mockRejectedValue(new Error('地图暂不可用'))
       const repeated = await app.inject({ method: 'POST', url: `${url}/wrong-return`, headers, payload })
       expect(repeated.statusCode, repeated.body).toBe(200)
@@ -556,15 +559,16 @@ describe('admin orders contract', () => {
       expect(await app.prisma.order.findUnique({ where: { id: order.id } })).toMatchObject({ status: 'in_use', returnStoreId: order.returnStoreId })
       expect(await app.prisma.vehicle.findUnique({ where: { id: order.vehicleId } })).toMatchObject({ storeId: order.returnStoreId, status: 'maintenance' })
       const finalize = () => app.prisma.$transaction(tx => finalizeSpecialOfferReturn(tx, order.id, new Date()))
-      const chargeId = await finalize()
+      const [chargeId, concurrentId] = await Promise.all([finalize(), finalize()])
+      expect(concurrentId).toBe(chargeId)
       expect(chargeId).toEqual(expect.any(String))
       expect(await finalize()).toBe(chargeId)
       expect(await app.prisma.rentalAdditionalCharge.findMany({ where: { orderId: order.id } })).toMatchObject([
-        { id: chargeId, amount: 180000, reason: '特惠订单错还重算补款' }
+        { id: chargeId, amount: 180000 + discount, reason: '特惠订单错还重算补款' }
       ])
       expect(await app.prisma.order.findUnique({ where: { id: order.id } })).toMatchObject({ pricingSnapshot: {
         specialOfferReturnSettlement: { reason: 'wrong_store', actualReturnedAt: payload.actualReturnedAt,
-          rentalCents: 180000, rentalCreditCents: 120000, scheduledRouteCents: 30000, wrongRouteCents: 40000, transportCents: 50000, amountDueCents: 180000 }
+          rentalCents: 180000, rentalCreditCents: paid, scheduledRouteCents: 30000, wrongRouteCents: 40000, transportCents: 50000, amountDueCents: 180000 + discount }
       } })
     } finally {
       fetcher.mockRestore()

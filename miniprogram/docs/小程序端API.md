@@ -152,6 +152,9 @@
 
 ### 特惠套餐优惠券抵扣
 
+- `GET /api/v1/special-offers` 按 `cityId` 筛选取车城市，综合排序依次按运营排序、创建时间、编号。列表和详情的 `packagePrice` 是特惠套餐售价，`originalPrice` 是可取车日期区间内的普通租赁日均价乘以固定租期，均以元计。两者差额为正时展示优惠金额。选择取还车方案后的报价另返回该方案的 `ordinaryReferencePrice`。整包租金只计一次。
+- `GET /api/v1/special-offers/:id/availability` 接收 `pickupDate`、`pickupTime`、`returnStoreId`。`remainingQuota` 为活动余量，`returnOptions` 为候选门店的排期结果。`sold_out`、`pickup_closed`、`return_closed` 分别代表满额、取车店或还车店不营业。单日冲突可换时间。
+
 - 特惠详情返回 `returnStores` 候选门店列表。`POST /api/v1/special-offers/calculate-price` 与 `POST /api/v1/special-offers/orders` 均提交选中的 `returnStoreId`。建单提交已展示的 `quoteVersion`，以响应 `orderId`、`orderNo` 和 `amount.totalAmount` 进入收银台。支付截止以订单 `paymentDeadline` 为准。提交的 `remarks` 按普通备注保存。
 - 报价和建单支持 `couponCode`，订单请求可选传入 `channelCode`，用于冻结分销渠道归因。
 - 创建特惠订单前读取 `GET /api/v1/rules/rental?productType=special-offer`，用户同意后传入当前 `rentalNoticeVersion` 和 `rentalNoticeAccepted: true`。须知不可用或版本变化时，下单返回 `409`；成功时订单记录同意版本、时间及用户。

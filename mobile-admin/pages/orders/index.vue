@@ -163,9 +163,9 @@ function search() {
   return load(1)
 }
 
-function reset() {
+function reset(source = '') {
   keyword.value = ''
-  sourceIndex.value = 0
+  sourceIndex.value = Math.max(0, sourceOptions.findIndex(item => item.code === source))
   roleIndex.value = 0
   statusIndex.value = 0
   pickupDate.value = ''
@@ -175,6 +175,12 @@ function reset() {
 
 onShow(() => {
   const account = getSessionAccountId()
+  const exceptionAccount = uni.getStorageSync?.('specialOfferExceptionsAccount')
+  if (exceptionAccount) uni.removeStorageSync('specialOfferExceptionsAccount')
+  if (exceptionAccount && exceptionAccount === account) {
+    displayedAccount = account
+    return reset('special-offer-return-exception')
+  }
   if (displayedAccount !== account) {
     displayedAccount = account
     return reset()

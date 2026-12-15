@@ -1,9 +1,16 @@
 <template>
   <div class="page">
+    <el-tabs v-model="tab" @tab-change="changeTab">
+      <el-tab-pane label="套餐管理" name="products"/>
+      <el-tab-pane label="车辆排期" name="schedule"/>
+      <el-tab-pane label="通用设置" name="settings"/>
+    </el-tabs>
+    <OfferTemplatePanel v-if="tab==='settings'" @published="loadSpecialOffers()" />
+    <template v-else>
     <section class="toolbar">
       <div>
         <p class="eyebrow">特惠租车中心</p>
-        <h2>特惠套餐配置</h2>
+        <h2>{{ tab==='schedule' ? '车辆排期' : '特惠套餐配置' }}</h2>
       </div>
       <div class="toolbar__actions">
         <el-input v-model="keyword" clearable placeholder="线路 / 车辆 / 门店 / 编号" @keyup.enter="loadSpecialOffers(1)" @clear="loadSpecialOffers(1)" />
@@ -12,12 +19,20 @@
           <el-option label="启用" value="active" />
           <el-option label="停用" value="inactive" />
         </el-select>
-        <el-button type="primary" @click="openCreateEditor">新增套餐</el-button>
+        <el-button v-if="tab==='products'" type="primary" @click="openEditor(null)">新增套餐</el-button>
         <el-button type="primary" plain @click="loadSpecialOffers()">刷新</el-button>
       </div>
     </section>
 
     <el-alert v-if="errorMessage" type="error" :closable="false" :title="errorMessage" />
+    <template v-if="tab==='schedule'">
+      <el-select v-if="specialOffers.length" v-model="scheduleId" filterable aria-label="选择套餐查看排期" @change="remember">
+        <el-option v-for="offer in specialOffers" :key="offer.id" :label="offer.vehicle.name+' · '+offer.route.from+' → '+offer.route.to+' · '+offer.id" :value="offer.id"/>
+      </el-select>
+      <OfferSchedule v-if="selected" :offer="selected" v-model="scope" @order="openOrder"/>
+      <p v-else-if="!loading">当前筛选范围暂无套餐，请调整搜索条件。</p>
+    </template>
+    <template v-else>
     <el-alert class="offer-policy" type="info" :closable="false" title="套餐价已含按时归还至指定门店的异地还车费。保险与增选服务沿用普通租赁规则。">
       <template #default>
         <el-button link type="primary" @click="router.push('/value-fees')">进入增值费用中心</el-button>
@@ -29,7 +44,7 @@
         <el-table-column label="套餐 / 线路" min-width="240">
           <template #default="{ row }">
             <strong>{{ row.route.from }} → {{ row.route.to }}</strong>
-            <small class="muted">{{ row.routeKey }} · {{ row.id }}</small>
+            <small class="muted">编号 {{ row.id }}</small>
           </template>
         </el-table-column>
         <el-table-column label="车辆 / 门店" min-width="260">
@@ -41,12 +56,12 @@
         <el-table-column label="价格" align="right" min-width="140">
           <template #default="{ row }">
             ￥{{ row.packagePrice }}
-            <small class="muted">原价 ￥{{ row.originalPrice }}</small>
+            <small class="muted">{{ row.rentalDays }} 天套餐</small>
           </template>
         </el-table-column>
         <el-table-column label="活动名额" min-width="140">
           <template #default="{ row }">
-            {{ row.remainingQuota }} / {{ row.totalQuota }}
+            剩余 {{ row.remainingQuota }} / 共 {{ row.totalQuota }}
             <small class="muted">已占用 {{ row.bookedCount }}</small>
           </template>
         </el-table-column>
@@ -55,17 +70,20 @@
             {{ row.availableTimeRange.start }} - {{ row.availableTimeRange.end }}
           </template>
         </el-table-column>
-        <el-table-column label="状态" min-width="100">
+        <el-table-column label="启停 / 可售条件" min-width="160">
           <template #default="{ row }">
             <span class="tag-list">
               <el-tag :type="row.active ? 'success' : 'info'">{{ row.active ? '启用' : '停用' }}</el-tag>
             </span>
+            <small class="muted">{{ row.saleReason || (row.active ? '按所选时段确认' : '未上架') }}</small>
           </template>
         </el-table-column>
-        <el-table-column label="操作" min-width="220">
+        <el-table-column label="操作" min-width="250" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" @click="showDetail(row)">详情</el-button>
             <el-button link type="primary" @click="openEditor(row)">编辑</el-button>
+            <el-button link type="primary" @click="openSchedule(row,'all')">排期</el-button>
+            <el-button link type="primary" @click="openSchedule(row,'offer')">订单</el-button>
             <el-button
               link
               :loading="activeOfferId === row.id"
@@ -77,6 +95,7 @@
         </el-table-column>
       </el-table>
     </div>
+    </template>
     <el-pagination
       v-if="pagination.total > pagination.pageSize"
       :current-page="pagination.current"
@@ -87,6 +106,7 @@
       @current-change="loadSpecialOffers"
     />
 
+    </template>
     <el-drawer class="direction-b-drawer" v-model="detailVisible" size="560px" title="特惠套餐详情">
       <el-descriptions v-if="selectedOfferDetail" :column="1" border>
         <el-descriptions-item label="线路">{{ selectedOfferDetail.route.from }} → {{ selectedOfferDetail.route.to }}</el-descriptions-item>
@@ -109,351 +129,114 @@
       </el-descriptions>
     </el-drawer>
 
-    <el-drawer class="direction-b-drawer" v-model="editorVisible" size="880px" :title="editingOfferId ? '编辑特惠套餐' : '新增特惠套餐'">
-      <el-form label-width="110px" class="editor-form">
-        <div class="editor-grid">
-          <el-form-item label="线路编码">
-            <el-input v-model="draft.routeKey" />
-          </el-form-item>
-          <el-form-item label="出发城市">
-            <el-input v-model="draft.routeFrom" />
-          </el-form-item>
-          <el-form-item label="目的地文案">
-            <el-input v-model="draft.routeTo" />
-          </el-form-item>
-          <el-form-item label="关联车辆">
-            <VehicleLibrarySelect v-model="draft.vehicleId" @change="vehicle => { if (vehicle) draft.pickupStoreId = vehicle.storeId }" />
-          </el-form-item>
-          <el-form-item label="取车门店">
-            <el-select v-model="draft.pickupStoreId" filterable placeholder="选择门店">
-              <el-option v-for="store in storeOptions" :key="store.id" :label="store.label" :value="store.id" />
-            </el-select>
-          </el-form-item>
-          <el-form-item label="候选还车门店">
-            <el-select v-model="draft.returnStoreIds" multiple :multiple-limit="50" filterable placeholder="选择一个或多个门店">
-              <el-option v-for="store in storeOptions" :key="store.id" :label="store.label" :value="store.id" />
-            </el-select>
-          </el-form-item>
-          <el-form-item label="套餐价">
-            <el-input-number v-model="draft.packagePrice" :min="1" :precision="0" controls-position="right" />
-          </el-form-item>
-          <el-form-item label="原价">
-            <el-input-number v-model="draft.originalPrice" :min="0" :precision="0" controls-position="right" />
-          </el-form-item>
-          <el-form-item label="租期天数">
-            <el-input-number v-model="draft.rentalDays" :min="1" :max="30" :precision="0" controls-position="right" />
-          </el-form-item>
-          <el-form-item label="活动总名额">
-            <el-input-number v-model="draft.totalQuota" :min="0" :precision="0" controls-position="right" />
-          </el-form-item>
-          <el-form-item label="取车日期起">
-            <el-date-picker v-model="draft.availableStartDate" value-format="YYYY-MM-DD" format="YYYY-MM-DD" type="date" />
-          </el-form-item>
-          <el-form-item label="取车日期止">
-            <el-date-picker v-model="draft.availableEndDate" value-format="YYYY-MM-DD" format="YYYY-MM-DD" type="date" />
-          </el-form-item>
-          <el-form-item label="状态">
-            <el-switch v-model="draft.active" />
-          </el-form-item>
-          <el-form-item label="排序">
-            <el-input-number v-model="draft.sort" :min="0" :precision="0" controls-position="right" />
-          </el-form-item>
-          <el-form-item class="full-span" label="套餐公告">
-            <el-input v-model="draft.announcement" :rows="3" type="textarea" />
-          </el-form-item>
-          <el-form-item class="full-span" label="套餐包含">
-            <el-input
-              v-model="draft.packageIncludesText"
-              :rows="4"
-              placeholder="每行一条，格式：名称 | 说明"
-              type="textarea"
-            />
-          </el-form-item>
-          <el-form-item class="full-span" label="预订须知">
-            <el-input
-              v-model="draft.bookingNoticesText"
-              :rows="4"
-              placeholder="每行一条说明"
-              type="textarea"
-            />
-          </el-form-item>
-          <el-form-item class="full-span" label="取消与还车">
-            <div class="muted">未付款取消或超时会释放车辆档期。付款后用户主动取消扣留套餐费，已付增选收费原路退回。平台原因取消时，已付款项全额原路退回。逾期或错还按普通租赁重算。特惠套餐不支持续租。</div>
-          </el-form-item>
-          <el-form-item v-if="editingOfferId" class="full-span" label="套餐媒体">
-            <input ref="mediaFileInput" class="hidden-file-input" type="file" accept="image/jpeg,image/png,image/webp" @change="handleSpecialOfferFile" />
-            <LibraryMediaPicker label="从素材库选择封面" :folder-name="draft.routeKey" folder-domain="special-offers" :owner-id="editingOfferId" :disabled="mediaUploading" :accept="['image/jpeg','image/png','image/webp']" @select="assets => selectOfferMedia(assets[0].id, 'cover')" />
-            <LibraryMediaPicker label="从素材库选择相册图片" :folder-name="draft.routeKey" folder-domain="special-offers" :owner-id="editingOfferId" :disabled="mediaUploading" :accept="['image/jpeg','image/png','image/webp']" @select="assets => selectOfferMedia(assets[0].id, 'gallery')" />
-            <el-button :loading="mediaUploading" @click="chooseOfferImage('cover')">上传封面</el-button>
-            <el-button :loading="mediaUploading" @click="chooseOfferImage('gallery')">上传相册图片</el-button>
-          </el-form-item>
-        </div>
-
-        <div class="drawer-actions">
-          <el-button :disabled="savingOffer || mediaUploading" @click="editorVisible = false">取消</el-button>
-          <el-button type="primary" :loading="savingOffer" @click="saveSpecialOffer">
-            保存配置
-          </el-button>
-        </div>
-      </el-form>
-    </el-drawer>
+    <OfferEditor v-if="editorVisible" :source="editing" @close="editorVisible=false" @saved="loadSpecialOffers()" />
   </div>
 </template>
 
 <script setup lang="ts">
-import LibraryMediaPicker from '@/shared/components/LibraryMediaPicker.vue'
-import VehicleLibrarySelect from '@/modules/vehicles/components/VehicleLibrarySelect.vue'
 import { computed, onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import {
-  ElAlert,
-  ElButton,
-  ElDatePicker,
-  ElDescriptions,
-  ElDescriptionsItem,
-  ElDrawer,
-  ElForm,
-  ElFormItem,
-  ElInput,
-  ElInputNumber,
-  ElMessage,
-  ElOption,
-  ElPagination,
-  ElSelect,
-  ElSwitch,
-  ElTable,
-  ElTableColumn,
-  ElTag
+  ElAlert, ElButton, ElDescriptions, ElDescriptionsItem, ElDrawer, ElInput, ElMessage, ElOption,
+  ElPagination, ElSelect, ElTable, ElTableColumn, ElTag, ElTabs, ElTabPane
 } from 'element-plus'
-import { loadSpecialOfferLookups } from '../special-offer-lookups'
-import { createAdminSpecialOffer, fetchAdminSpecialOfferDetail, fetchAdminSpecialOffers, updateAdminSpecialOffer, uploadAdminSpecialOfferAsset } from '@/api/special-offers'
+import OfferEditor from './OfferEditor.vue'
+import OfferSchedule from './OfferSchedule.vue'
+import OfferTemplatePanel from './OfferTemplatePanel.vue'
+import { fetchAdminSpecialOfferDetail, fetchAdminSpecialOffers, updateAdminSpecialOffer } from '@/api/special-offers'
 import type { AdminSpecialOfferRecord } from '@/api/types/special-offers'
-import type { StoreItem } from '@/api/types/stores'
-import type { EditableAdminSpecialOfferDraft } from '../special-offer-page-logic'
-import {
-  buildAdminSpecialOfferUpdatePlan,
-  createEditableAdminSpecialOfferDraft,
-  evaluateAdminSpecialOfferLoad,
-  normalizeAdminSpecialOfferListPayload,
-  normalizeAdminSpecialOfferPayload,
-  normalizeAdminSpecialOfferStatusFilter
-} from '../special-offer-page-logic'
+import { normalizeAdminSpecialOfferListPayload, normalizeAdminSpecialOfferPayload, normalizeAdminSpecialOfferStatusFilter } from '../special-offer-page-logic'
 
-const specialOffers = ref<AdminSpecialOfferRecord[]>([])
-const stores = ref<StoreItem[]>([])
-const keyword = ref('')
-const statusFilter = ref('all')
-const loading = ref(false)
+const route = useRoute()
 const router = useRouter()
+const tab = ref(route.query.tab==='schedule' ? 'schedule' : route.query.tab==='settings' ? 'settings' : 'products')
+const scope = ref<'all'|'offer'>(route.query.scope==='offer'?'offer':'all')
+const scheduleId = ref(String(route.query.schedule || ''))
+const specialOffers = ref<AdminSpecialOfferRecord[]>([])
+const selected = computed(()=>specialOffers.value.find(o=>o.id===scheduleId.value))
+const keyword = ref(String(route.query.keyword || ''))
+const statusFilter = ref(['active','inactive'].includes(String(route.query.status))?String(route.query.status):'all')
+const loading = ref(false)
 const errorMessage = ref('')
 const activeOfferId = ref('')
-const savingOffer = ref(false)
-const editingOfferId = ref('')
+const editing = ref<AdminSpecialOfferRecord|null>(null)
 const editorVisible = ref(false)
 const detailVisible = ref(false)
 const selectedOfferDetail = ref<AdminSpecialOfferRecord | null>(null)
-const pagination = ref({ current: 1, pageSize: 20, total: 0, pages: 0 })
-const mediaFileInput = ref<HTMLInputElement | null>(null)
-const mediaUploading = ref(false)
-const mediaPurpose = ref<'cover' | 'gallery'>('cover')
+const initialPage=Number(route.query.page)
+const pagination = ref({ current: Number.isInteger(initialPage)&&initialPage>0 ? initialPage:1, pageSize:20, total:0, pages:0 })
+let version=0
+const applied = ref({keyword:keyword.value, status:statusFilter.value})
 
-const draft = ref<EditableAdminSpecialOfferDraft>(createEmptyDraft())
-
-function createEmptyDraft(): EditableAdminSpecialOfferDraft {
-  return {
-    routeKey: '',
-    routeFrom: '',
-    routeTo: '',
-    vehicleId: '',
-    pickupStoreId: '',
-    returnStoreIds: [],
-    packagePrice: 1,
-    originalPrice: 1,
-    rentalDays: 1,
-    totalQuota: 0,
-    availableStartDate: '',
-    availableEndDate: '',
-    announcement: '',
-    packageIncludesText: '',
-    bookingNoticesText: '',
-    active: false,
-    sort: 0
-  }
+function remember() {
+  return router.replace({name:'special-offers',query:{
+    tab:tab.value==='products'?undefined:tab.value, keyword:applied.value.keyword || undefined,
+    status:normalizeAdminSpecialOfferStatusFilter(applied.value.status),
+    page:pagination.value.current>1 ? String(pagination.value.current) : undefined,
+    schedule:tab.value==='schedule'?scheduleId.value:undefined,
+    scope:tab.value==='schedule'?scope.value:undefined
+  }})
 }
-
-const storeOptions = computed(() =>
-  stores.value.map((store) => ({
-    id: store.id,
-    label: `${store.cityName ? `${store.cityName} · ` : ''}${store.name}`
-  }))
-)
-
-async function loadLookups() {
-  try {
-    const lookups = await loadSpecialOfferLookups()
-    stores.value = lookups.stores
-  } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : '车辆或门店选项加载失败'
-  }
+async function openOrder(id:string) {
+  await remember()
+  await router.push({name:'order-detail',params:{orderIdOrOrderNo:id},query:{...route.query,fromSpecialOffers:'1'}})
 }
-
-function formatReturnStores(offer: AdminSpecialOfferRecord) {
-  return offer.returnStores.map((store) => store.name).join('、')
+function openSchedule(offer:AdminSpecialOfferRecord,mode:'all'|'offer'){
+  scheduleId.value=offer.id
+  scope.value=mode
+  tab.value='schedule'
+  void remember()
 }
-
+function changeTab() {
+  if(tab.value==='schedule' && !selected.value) scheduleId.value=specialOffers.value[0]?.id || ''
+  void remember()
+}
+function formatReturnStores(offer:AdminSpecialOfferRecord) {
+  return offer.returnStores.map(s=>s.name).join('、')
+}
 async function loadSpecialOffers(page = pagination.value.current) {
-  if (evaluateAdminSpecialOfferLoad({ loading: loading.value }).status === 'busy') {
-    return
-  }
-
-  loading.value = true
-  errorMessage.value = ''
+  const current=++version
+  loading.value=true
+  errorMessage.value=''
+  const filters={keyword:keyword.value,status:statusFilter.value}
   try {
-    const payload = await fetchAdminSpecialOffers({
-      keyword: keyword.value,
-      status: normalizeAdminSpecialOfferStatusFilter(statusFilter.value),
-      page,
-      pageSize: pagination.value.pageSize
-    })
-
-    const normalized = normalizeAdminSpecialOfferListPayload(payload, { ...pagination.value, current: page })
-
-    specialOffers.value = normalized.offers
-    pagination.value = normalized.pagination
-  } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : '特惠套餐数据加载失败'
-  } finally {
-    loading.value = false
-  }
-}
-
-async function showDetail(offer: AdminSpecialOfferRecord) {
-  try {
-    const detail = await fetchAdminSpecialOfferDetail(offer.id)
-    selectedOfferDetail.value = normalizeAdminSpecialOfferPayload(detail)
-    detailVisible.value = true
-  } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : '特惠套餐详情加载失败'
-  }
-}
-
-function openEditor(offer: AdminSpecialOfferRecord) {
-  editingOfferId.value = offer.id
-  draft.value = createEditableAdminSpecialOfferDraft(offer)
-  editorVisible.value = true
-}
-
-function openCreateEditor() {
-  editingOfferId.value = ''
-  draft.value = createEmptyDraft()
-  editorVisible.value = true
-}
-
-async function handleActiveToggle(offer: AdminSpecialOfferRecord) {
-  if (activeOfferId.value) {
-    return
-  }
-
-  activeOfferId.value = offer.id
-  try {
-    await updateAdminSpecialOffer(offer.id, {
-      active: !offer.active
-    })
-    ElMessage.success('特惠套餐状态已更新')
-    await loadSpecialOffers()
-  } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : '特惠套餐状态更新失败'
-  } finally {
-    activeOfferId.value = ''
-  }
-}
-
-async function saveSpecialOffer() {
-  if (savingOffer.value) return
-  const plan = buildAdminSpecialOfferUpdatePlan({
-    activeOfferId: activeOfferId.value,
-    allowCreate: !editingOfferId.value,
-    offerId: editingOfferId.value,
-    routeKey: draft.value.routeKey,
-    routeFrom: draft.value.routeFrom,
-    routeTo: draft.value.routeTo,
-    vehicleId: draft.value.vehicleId,
-    pickupStoreId: draft.value.pickupStoreId,
-    returnStoreIds: draft.value.returnStoreIds,
-    packagePrice: draft.value.packagePrice,
-    originalPrice: draft.value.originalPrice,
-    rentalDays: draft.value.rentalDays,
-    totalQuota: draft.value.totalQuota,
-    availableStartDate: draft.value.availableStartDate,
-    availableEndDate: draft.value.availableEndDate,
-    announcement: draft.value.announcement,
-    packageIncludesText: draft.value.packageIncludesText,
-    bookingNoticesText: draft.value.bookingNoticesText,
-    active: draft.value.active,
-    sort: draft.value.sort
-  })
-
-  if (plan.status === 'busy') {
-    return
-  }
-  if (plan.status === 'invalid') {
-    ElMessage.warning(plan.message)
-    return
-  }
-
-  savingOffer.value = true
-  activeOfferId.value = plan.offerId
-  try {
-    if (!plan.offerId) {
-      await createAdminSpecialOffer(plan.payload)
-    } else {
-      await updateAdminSpecialOffer(plan.offerId, plan.payload)
+    const payload=await fetchAdminSpecialOffers({...filters,status:normalizeAdminSpecialOfferStatusFilter(filters.status),page,pageSize:pagination.value.pageSize})
+    if (current!==version) return
+    const normalized=normalizeAdminSpecialOfferListPayload(payload,{...pagination.value,current:page})
+    if(page>1 && !normalized.offers.length) {
+      await loadSpecialOffers(Math.max(1,Math.min(page-1,normalized.pagination.pages)))
+      return
     }
-    ElMessage.success('特惠套餐配置已保存')
-    editorVisible.value = false
-    editingOfferId.value = ''
+    specialOffers.value=normalized.offers
+    pagination.value=normalized.pagination
+    applied.value=filters
+    if(!selected.value) scheduleId.value=specialOffers.value[0]?.id || ''
+    if(router.currentRoute.value.name==='special-offers') await remember()
+  } catch(e) {
+    if(current===version) errorMessage.value=e instanceof Error?e.message:'套餐加载失败，请重试'
+  } finally { if(current===version) loading.value=false }
+}
+async function showDetail(offer:AdminSpecialOfferRecord){
+  try{
+    selectedOfferDetail.value=normalizeAdminSpecialOfferPayload(await fetchAdminSpecialOfferDetail(offer.id))
+    detailVisible.value=true
+  }catch(e){errorMessage.value=e instanceof Error?e.message:'详情加载失败，请重试'}
+}
+function openEditor(offer:AdminSpecialOfferRecord|null){
+  editing.value=offer
+  editorVisible.value=true
+}
+async function handleActiveToggle(offer:AdminSpecialOfferRecord){
+  if(activeOfferId.value) return
+  activeOfferId.value=offer.id
+  try{
+    await updateAdminSpecialOffer(offer.id,{active:!offer.active,expectedUpdatedAt:offer.updatedAt})
+    ElMessage.success('套餐状态已更新')
     await loadSpecialOffers()
-  } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : '特惠套餐配置保存失败'
-  } finally {
-    activeOfferId.value = ''
-  }
+  }catch(e){errorMessage.value=e instanceof Error?e.message:'套餐状态更新失败，请刷新后重试'}
+  finally{activeOfferId.value=''}
 }
-
-function chooseOfferImage(purpose: 'cover' | 'gallery') {
-  mediaPurpose.value = purpose
-  mediaFileInput.value?.click()
-}
-
-async function selectOfferMedia(assetId: string, purpose: 'cover' | 'gallery') {
-  if (!editingOfferId.value || mediaUploading.value) return
-  mediaUploading.value = true
-  try {
-    await uploadAdminSpecialOfferAsset(editingOfferId.value, { assetId }, purpose)
-    ElMessage.success('套餐图片已保存')
-  } catch (reason) { errorMessage.value = reason instanceof Error ? reason.message : '套餐图片保存失败' }
-  finally { mediaUploading.value = false }
-}
-
-async function handleSpecialOfferFile(event: Event) {
-  const input = event.target as HTMLInputElement
-  const file = input.files?.[0]
-  input.value = ''
-  if (!file || !editingOfferId.value || mediaUploading.value) return
-  mediaUploading.value = true
-  try {
-    await uploadAdminSpecialOfferAsset(editingOfferId.value, file, mediaPurpose.value)
-    ElMessage.success('套餐图片上传成功')
-  } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : '特惠媒体上传失败'
-  } finally {
-    mediaUploading.value = false
-  }
-}
-
-onMounted(async () => {
-  await Promise.all([loadLookups(), loadSpecialOffers()])
-})
+onMounted(()=>loadSpecialOffers())
 </script>
 
 <style scoped>
@@ -496,42 +279,13 @@ onMounted(async () => {
   gap: 6px;
 }
 
-.editor-form {
-  display: grid;
-  gap: 16px;
-}
-
-.editor-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px 16px;
-}
-
-.editor-grid :deep(.el-form-item) {
-  margin-bottom: 0;
-}
-
-.full-span {
-  grid-column: 1 / -1;
-}
-
-.drawer-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 10px;
-}
-
-.hidden-file-input {
-  display: none;
-}
 .offer-policy {
   --el-alert-bg-color: var(--dd-teal-50);
 }
 
 @media (max-width: 960px) {
   .toolbar,
-  .toolbar__actions,
-  .editor-grid {
+  .toolbar__actions {
     grid-template-columns: 1fr;
   }
 }

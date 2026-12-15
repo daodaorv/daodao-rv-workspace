@@ -1,8 +1,13 @@
 <template>
-  <view class="special-offer-detail">
+  <view v-if="!offerDetail.id" class="detail-state">
+    <text>{{ detailError || '正在加载套餐' }}</text>
+    <button v-if="detailError && offerId" size="mini" @tap="loadOfferDetail">重新加载</button>
+    <button v-if="detailError" size="mini" @tap="showAllOffers">查看其他套餐</button>
+  </view>
+  <view v-else class="special-offer-detail">
     <!-- 图片轮播 -->
     <swiper class="image-swiper" :indicator-dots="true" :autoplay="true" :interval="3000" :duration="500">
-      <swiper-item v-for="(image, index) in (offerDetail.vehicle.images.length ? offerDetail.vehicle.images : [offerDetail.vehicle.image || '/static/logo.png'])" :key="index">
+      <swiper-item v-for="(image, index) in (offerDetail.vehicle.images.length ? offerDetail.vehicle.images : [offerDetail.vehicle.image || '/static/default-vehicle.png'])" :key="index">
         <image class="swiper-image" :src="image" mode="aspectFill"></image>
       </swiper-item>
     </swiper>
@@ -29,8 +34,8 @@
           <text class="price-unit">/套餐</text>
         </view>
         <view class="price-detail">
-          <text class="original-price" v-if="offerDetail.originalPrice > 0">原价¥{{ offerDetail.originalPrice }}</text>
-          <text class="save-amount" v-if="computedSaveAmount > 0">已省¥{{ computedSaveAmount }}</text>
+          <text class="original-price" v-if="offerDetail.originalPrice > 0">套餐原价 ¥{{ offerDetail.originalPrice }}</text>
+          <text class="save-amount" v-if="computedSaveAmount > 0">优惠 ¥{{ computedSaveAmount }}</text>
         </view>
       </view>
 
@@ -38,7 +43,7 @@
       <view class="quota-tip">
         <u-icon name="info" size="16" color="var(--dd-nav)"></u-icon>
         <text class="tip-text">
-          可订情况以所选取车时间的报价为准
+          {{ blockReason || ('活动剩余 ' + offerDetail.remainingQuota + ' 个名额，车辆档期以所选时间和门店为准') }}
         </text>
       </view>
     </view>
@@ -71,7 +76,7 @@
     <view class="section-card">
       <view class="section-title">
         <text class="title-text">行程安排</text>
-        <text class="title-tip">（固定路线，不可更改）</text>
+        <text class="title-tip">（预订时选定还车门店）</text>
       </view>
       <view class="route-detail">
         <!-- 取车信息 -->
@@ -95,7 +100,7 @@
             <u-icon name="pushpin-fill" size="20" color="#FFFFFF"></u-icon>
           </view>
           <view class="route-content">
-            <text class="route-label">还车门店</text>
+            <text class="route-label">可选还车门店</text>
             <view v-for="store in offerDetail.returnStores" :key="store.id">
               <text class="route-value">{{ store.name }}</text>
               <text class="route-address">{{ store.address }}</text>
@@ -146,6 +151,11 @@
       </view>
     </view>
 
+    <view class="section-card">
+      <view class="section-title"><text class="title-text">还车规则</text></view>
+      <text class="notice-text">套餐已含约定路线异地还车费，不支持续租。逾期或错还将按普通租赁重算整个实际租期，并计收约定路线异地还车费。已付套餐费仅抵扣租金。错还还需承担实际还车店至指定店的异地还车费及适用的调拨运输等费用。</text>
+    </view>
+
     <!-- 取消政策 -->
     <view class="section-card">
       <view class="section-title">
@@ -179,8 +189,8 @@
           <u-icon name="chat" size="18" color="var(--dd-nav)"></u-icon>
           <text>咨询</text>
         </button>
-        <button class="book-btn" @tap="bookOffer">
-          立即预订
+        <button class="book-btn" :disabled="!!blockReason" @tap="bookOffer">
+          {{ blockReason ? '暂不可订' : '立即预订' }}
         </button>
       </view>
     </view>
@@ -212,7 +222,7 @@ import ShareSheet from '@/components/share/ShareSheet.vue'
 import PosterPreview from '@/components/share/PosterPreview.vue'
 import AnnouncementBar from '@/components/common/AnnouncementBar.vue'
 import { getSpecialOfferDetail } from '@/api/special-offer'
-import { createEmptySpecialOfferDetail } from '@/utils/special-offer'
+import { createEmptySpecialOfferDetail, specialOfferBlockReason, specialOfferSavings } from '@/utils/special-offer'
 
 // 获取路由参数
 const offerId = ref('')
@@ -221,6 +231,9 @@ const loading = ref(false)
 
 // 套餐详情数据
 const offerDetail = ref(createEmptySpecialOfferDetail())
+const detailError = ref('')
+const blockReason = computed(() => specialOfferBlockReason(offerDetail.value))
+const showAllOffers = () => uni.redirectTo({ url: '/pages/business/special-offer/list' })
 
 const shareTitle = computed(() => {
   const from = offerDetail.value.route.from || '精选'
@@ -229,7 +242,7 @@ const shareTitle = computed(() => {
 })
 
 const shareDesc = computed(() => `¥${offerDetail.value.packagePrice}/${offerDetail.value.rentalDays}天，套餐已含约定路线异地还车费`)
-const shareImage = computed(() => offerDetail.value.vehicle.images[0] || offerDetail.value.vehicle.image || '/static/logo.png')
+const shareImage = computed(() => offerDetail.value.vehicle.images[0] || offerDetail.value.vehicle.image || '/static/default-vehicle.png')
 
 // 分享功能
 const {
@@ -255,18 +268,15 @@ const {
 
 onLoad(async (options) => {
   const landing = await resolveShareLanding(options, '/pages/business/special-offer/detail')
-  if (!landing) return
+  if (!landing) {
+    detailError.value = '分享链接已失效'
+    return
+  }
   options = landing
   shareTicket.value = typeof landing.shareTicket === 'string' ? landing.shareTicket : ''
   offerId.value = typeof options?.id === 'string' ? options.id.trim() : ''
   if (!offerId.value) {
-    uni.showToast({
-      title: '套餐信息缺失',
-      icon: 'none'
-    })
-    setTimeout(() => {
-      uni.navigateBack()
-    }, 1200)
+    detailError.value = '套餐信息缺失'
     return
   }
 
@@ -296,6 +306,7 @@ const loadOfferDetail = async () => {
     return
   }
 
+  detailError.value = ''
   loading.value = true
   uni.showLoading({ title: '加载中...' })
 
@@ -304,17 +315,16 @@ const loadOfferDetail = async () => {
     offerDetail.value = detail
   } catch (error) {
     logger.error('加载套餐详情失败:', error)
-    uni.showToast({
-      title: '加载失败',
-      icon: 'none'
-    })
+    detailError.value = (error as { statusCode?: number }).statusCode === 404
+      ? '套餐已下架或活动已结束'
+      : '套餐加载失败，请稍后重试'
   } finally {
     loading.value = false
     uni.hideLoading()
   }
 }
 
-const computedSaveAmount = computed(() => Math.max(offerDetail.value.originalPrice - offerDetail.value.packagePrice, 0))
+const computedSaveAmount = computed(() => specialOfferSavings(offerDetail.value))
 
 // 格式化日期
 const formatDate = (dateStr: string) => {
@@ -335,9 +345,10 @@ const contactService = callService
 
 // 预订套餐
 const bookOffer = () => {
-  if (!offerDetail.value.id) {
+  const reason = specialOfferBlockReason(offerDetail.value)
+  if (reason) {
     uni.showToast({
-      title: '套餐信息异常',
+      title: reason,
       icon: 'none'
     })
     return
@@ -346,12 +357,19 @@ const bookOffer = () => {
   // 跳转到预订页面（复用订单确认页面，传入特惠套餐标识）
   const attributionQuery = shareTicket.value ? `&shareTicket=${encodeURIComponent(shareTicket.value)}` : ''
   uni.navigateTo({
-    url: `/pages/order/confirm?type=special-offer&offerId=${offerDetail.value.id}${attributionQuery}`
+    url: `/pages/order/confirm?type=special-offer&offerId=${encodeURIComponent(offerDetail.value.id)}${attributionQuery}`
   })
 }
 </script>
 
 <style scoped lang="scss">
+.detail-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 160rpx 32rpx;
+  gap: 28rpx;
+}
 .special-offer-detail {
   min-height: 100vh;
   background-color: var(--dd-bg);
@@ -848,6 +866,7 @@ const bookOffer = () => {
     }
 
     .book-btn {
+      &[disabled] { opacity: .55; }
       display: flex;
       align-items: center;
       white-space: nowrap;

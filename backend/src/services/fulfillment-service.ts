@@ -8,7 +8,7 @@ import { scheduleRentalReturnSms } from './rental-return-sms-service.js'
 import { isRentalVehicleChange, rentalPaidNetAmount } from './rental-payment-progression-service.js'
 import { createNotificationMessage } from './notification-service.js'
 import { finalizeSpecialOfferReturn, isSpecialOfferOrder } from './special-offer-settlement.js'
-import { hasUnfinishedSpecialOfferCleaning } from './special-offer-service.js'
+import { unfinishedRentalTask } from './rental-inventory.js'
 import { customAlphabet } from 'nanoid'
 import { createBusinessHttpError } from '../lib/http-error.js'
 import type { Prisma, PrismaClient } from '@prisma/client'
@@ -725,16 +725,16 @@ export async function syncFulfillmentOrderAfterTaskCompletion(
     }
     if (current.cancellationRequestStatus === 'pending') throw createServiceError(409, '取消申请待审核，暂不能交车')
     if (!current.vehicle.licensePlate?.trim()) throw createServiceError(409, '请先补录当前交付车辆车牌，再办理交车')
-    await tx.$queryRaw`SELECT id FROM Vehicle WHERE id = ${current.vehicleId} FOR UPDATE`
-    const outstandingSpecialRental = await tx.$queryRaw<Array<{ id: string }>>`
+    const [actual] = await tx.$queryRaw<Array<{ storeId: string; status: string }>>`SELECT storeId, status FROM Vehicle WHERE id = ${current.vehicleId} FOR UPDATE`
+    if (!actual || actual.storeId !== current.pickupStoreId) throw createServiceError(409, '车辆尚未到达约定取车门店，暂不能交车')
+    if (['offline', 'retired', 'maintenance', 'cleaning'].includes(actual.status)) throw createServiceError(409, '车辆尚未完成整备入库，暂不能交车')
+    const outstandingRental = await tx.$queryRaw<Array<{ id: string }>>`
       SELECT id FROM \`Order\`
       WHERE vehicleId = ${current.vehicleId} AND id <> ${current.id}
-        AND ((status = 'in_use' AND (${isSpecialOfferOrder(current)} OR specialOfferId IS NOT NULL))
-          OR (status = 'suspended' AND specialOfferId IS NOT NULL))
-      LIMIT 1 FOR UPDATE
+        AND status IN ('in_use', 'suspended') LIMIT 1 FOR UPDATE
     `
-    if (outstandingSpecialRental.length) throw createServiceError(409, '该车辆仍有未完成还车的订单，暂不能交车')
-    if (await hasUnfinishedSpecialOfferCleaning(tx, current.vehicleId)) throw createServiceError(409, '车辆尚未完成整备入库，暂不能交车')
+    if (outstandingRental.length) throw createServiceError(409, '该车辆仍有未完成还车的订单，暂不能交车')
+    if (await unfinishedRentalTask(tx, current.vehicleId)) throw createServiceError(409, '车辆尚未完成整备入库，暂不能交车')
     if (isRentalVehicleChange(current.pricingSnapshot) && await rentalPaidNetAmount(tx, order.id) < current.actualAmount) {
       throw createServiceError(409, '换车差价尚未足额到账，暂不能交车')
     }
@@ -835,7 +835,7 @@ export async function syncFulfillmentOrderAfterTaskCompletion(
       await tx.order.update({ where: { id: orderTask.order.id }, data: { status: 'suspended' } })
       await createOrderStatusLog(tx, orderTask.order.id, 'suspended',
         needsRepair ? '还车验收发现车损，订单挂起等待维修和异常费用处理' : '车辆已收回，验收差异待核实')
-      await tx.vehicle.update({ where: { id: orderTask.order.vehicleId }, data: { status: hasDamage || specialOffer ? 'maintenance' : 'available', ...(specialOffer ? { storeId: orderTask.order.returnStoreId } : {}) } })
+      await tx.vehicle.update({ where: { id: orderTask.order.vehicleId }, data: { status: hasDamage || specialOffer ? 'maintenance' : 'available', storeId: orderTask.order.returnStoreId } })
       if (needsRepair) {
         await createOrReuseOrderTask(tx, { orderId: orderTask.order.id, taskType: 'repair', dueAt: new Date(), assigneeId: onsiteStaffId, operatorId: onsiteStaffId ?? orderTask.createdById ?? null, note: '还车验收发现车损，进入维修处理' })
       }
@@ -864,7 +864,7 @@ export async function syncFulfillmentOrderAfterTaskCompletion(
       where: { id: orderTask.order.vehicleId },
       data: {
         status: 'maintenance',
-        ...(specialOffer ? { storeId: orderTask.order.returnStoreId } : {})
+        storeId: orderTask.order.returnStoreId
       }
     })
     await tx.vehicleLock.updateMany({

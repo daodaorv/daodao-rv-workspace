@@ -1,6 +1,11 @@
 <template>
 	<view class="order-confirm-page">
-		<scroll-view scroll-y class="content-scroll">
+		<view v-if="!pageReady" class="section confirmation-state">
+			<text>{{ initializationError || '正在核对预订信息' }}</text>
+			<button v-if="initializationError" size="mini" @tap="retryInitialization">重新加载</button>
+			<button v-if="initializationError && isSpecialOffer" size="mini" @tap="showAllOffers">查看其他套餐</button>
+		</view>
+		<scroll-view v-else scroll-y class="content-scroll">
 			<!-- 车辆信息 -->
 			<view class="section">
 				<view class="section-title">车辆信息</view>
@@ -29,12 +34,13 @@
 						</view>
 					</view>
 
-					<picker v-if="isSpecialOffer" :range="specialOfferData.returnStores" range-key="name" @change="onSpecialReturnStoreChange">
+					<picker v-if="isSpecialOffer" :range="returnStoreOptions" range-key="label" :value="returnStoreIndex" @change="onSpecialReturnStoreChange">
 						<view class="time-picker-row">
 							<text>还车门店</text>
 							<text>{{ orderData.returnStore || '请选择还车门店' }}</text>
 						</view>
 					</picker>
+					<text v-if="isSpecialOffer && !orderData.returnStoreId" class="tip-text">请先选择还车门店，再确认可用时段和价格</text>
 					<!-- 特惠套餐：取车时间选择 -->
 					<view v-if="isSpecialOffer" class="pickup-time-selector">
 						<view class="selector-title">
@@ -70,6 +76,9 @@
 						<picker
 							mode="time"
 							:value="orderData.pickupTime"
+							:start="pickupWindow?.start || '00:00'"
+							:end="pickupWindow?.end || '23:59'"
+							:disabled="!pickupWindow"
 							@change="onTimeChange"
 						>
 							<view class="time-picker-row">
@@ -84,6 +93,7 @@
 							</view>
 						</picker>
 
+						<text class="tip-text">{{ pickupWindow ? '可选取车时刻 ' + pickupWindow.start + ' 至 ' + pickupWindow.end : '此日暂无有效时刻，请更换日期或门店' }}</text>
 						<!-- 自动计算提示 -->
 						<view class="auto-calc-tip">
 							<u-icon name="info-circle-fill" size="16" color="var(--dd-nav)"></u-icon>
@@ -126,12 +136,12 @@
 								<view class="timeline-header">
 									<u-icon name="checkbox-mark" size="18" color="var(--dd-nav)"></u-icon>
 									<text class="timeline-title">还车</text>
-									<text v-if="isSpecialOffer" class="timeline-badge">固定门店</text>
+									<text v-if="isSpecialOffer" class="timeline-badge">{{ orderData.returnStoreId ? '已选门店' : '待选门店' }}</text>
 								</view>
 								<view class="timeline-detail">
 									<view class="detail-item">
 										<u-icon name="map-fill" size="14" color="#999"></u-icon>
-										<text class="detail-text">{{ orderData.returnLocation }}</text>
+										<text class="detail-text">{{ orderData.returnLocation || '请选择还车门店' }}</text>
 									</view>
 									<view class="detail-item">
 										<u-icon name="calendar" size="14" color="#999"></u-icon>
@@ -148,6 +158,15 @@
 						<text class="notice-text">套餐价已含约定路线的异地还车费。提交后还车门店不可更改，套餐不支持续租。逾期或错还将按普通租赁重算全部实际租期及相关费用。</text>
 					</view>
 				</view>
+			</view>
+
+			<view v-if="isSpecialOffer && serverPriceDetail" class="section">
+				<view class="section-title">套餐说明</view>
+				<view v-if="serverPriceDetail.announcement" class="notice-summary">{{ serverPriceDetail.announcement }}</view>
+				<view v-for="item in serverPriceDetail.packageIncludes" :key="item.name" class="notice-summary">
+					{{ item.name }}{{ item.description ? ' · ' + item.description : '' }}
+				</view>
+				<view v-for="(notice, index) in serverPriceDetail.bookingNotices" :key="index" class="notice-summary">{{ notice }}</view>
 			</view>
 
 			<!-- 费用中心四大收费板块 -->
@@ -200,7 +219,7 @@
 				</view>
 			</view>
 
-			<!-- 优惠券（特惠套餐不支持） -->
+			<!-- 仅展示适用于当前产品的优惠券 -->
 			<view class="section coupon-section" @tap="selectCoupon">
 				<view class="coupon-row">
 					<text class="section-title">优惠券</text>
@@ -222,9 +241,15 @@
 			<!-- 价格明细 -->
 			<view class="section">
 				<view class="section-title">价格明细</view>
-				<view class="price-detail">
+				<view v-if="isSpecialOffer && !serverPriceDetail" class="tip-text">{{ quoteLoading ? '正在核对档期和费用' : quoteError || '请选择还车门店和取车时间后试算' }}</view>
+				<view v-else class="price-detail">
+					<view v-if="isSpecialOffer && Number(serverPriceDetail?.ordinaryReferencePrice) > 0" class="detail-row">
+						<text class="detail-label">同程普通租车参考价</text>
+						<text class="detail-value">¥{{ Number(serverPriceDetail?.ordinaryReferencePrice).toFixed(2) }}</text>
+					</view>
 					<view class="detail-row">
-						<text class="detail-label">租金({{ rentalDays }}天 × ¥{{ orderData.dailyPrice }})</text>
+						<text v-if="isSpecialOffer" class="detail-label">{{ rentalDays }} 天套餐共</text>
+						<text v-else class="detail-label">租金({{ rentalDays }}天 × ¥{{ orderData.dailyPrice }})</text>
 						<text class="detail-value">¥{{ basePrice }}</text>
 					</view>
 					<view v-for="group in feeAmountGroups" :key="group.type" class="detail-row">
@@ -401,16 +426,17 @@
 		</view>
 
 		<!-- 底部操作栏 -->
-		<view v-if="!activeFee && !noticePopupVisible" class="bottom-bar">
+		<view v-if="pageReady && !activeFee && !noticePopupVisible" class="bottom-bar">
 			<view class="total-info">
 				<text class="total-label">总计</text>
 				<view class="total-price">
 					<text v-if="serverPriceDetail" class="currency">¥</text>
 					<text class="price">{{ quoteLoading ? '计算中' : serverPriceDetail ? totalPrice : '待试算' }}</text>
 				</view>
-				<text v-if="quoteError" class="quote-error" @tap="refreshServerPrice">{{ quoteError }}</text>
+				<text v-if="quoteError" class="quote-error" @tap="retryQuote">{{ quoteError }}</text>
 			</view>
-			<button class="submit-btn" :disabled="quoteLoading || isSubmitting || !!quoteError || !serverPriceDetail || !noticeAvailable" @tap="handleSubmit">提交订单</button>
+			<button v-if="unconfirmedSubmission" class="submit-btn" @tap="checkSubmittedOrder">查验订单</button>
+			<button v-else class="submit-btn" :disabled="quoteLoading || isSubmitting || !!quoteError || !serverPriceDetail || !noticeAvailable" @tap="handleSubmit">提交订单</button>
 		</view>
 	</view>
 </template>
@@ -427,7 +453,7 @@ import { logger } from '@/utils/logger';
 import { ref, computed, watch, onUnmounted } from 'vue';
 import { onLoad, onShow } from '@dcloudio/uni-app';
 import { requireLogin, isLoggedIn, buildRedirectUrl } from '@/utils/auth';
-import { calculatePrice, createOrder } from '@/api/order';
+import { calculatePrice, createOrder, getUserOrders } from '@/api/order';
 
 import type { PriceDetail } from '@/types/order';
 import { getRentalRules } from '@/api/rules';
@@ -437,13 +463,14 @@ import type { RentalRuleResponse } from '@/api/rules';
 import { uploadDriverLicenseImage } from '@/api/upload';
 import { recognizeDriverLicense, type DriverLicenseOcrResult } from '@/api/driver-license';
 import { resolveVehicleImageUrl } from '@/utils/image-url';
-import { createSpecialOfferOrder, getSpecialOfferDetail, calculateSpecialOfferQuote } from '@/api/special-offer';
+import { createSpecialOfferOrder, getSpecialOfferDetail, calculateSpecialOfferQuote, checkSpecialOfferAvailability } from '@/api/special-offer';
 import { getCustomerValueFees, type CustomerValueFeeOption } from '@/api/value-fees';
 import { buildFeeSelections } from '@/utils/value-fee-contract';
 import { getRentalQuoteAmounts, normalizeSpecialOfferQuote } from '@/utils/rental-quote';
 import {
 	buildSpecialOfferPickupDateTime,
 	createEmptySpecialOfferDetail,
+	specialPickupWindow, nextSpecialPickup, specialReturnMoment, specialOfferBlockReason, matchesSpecialBooking,
 	type SpecialOfferDetail
 } from '@/utils/special-offer';
 
@@ -451,6 +478,10 @@ import {
 const orderType = ref<'normal' | 'special-offer'>('normal');
 const isSpecialOffer = computed(() => orderType.value === 'special-offer');
 const pageReady = ref(false);
+const initializationError = ref('');
+const showAllOffers = () => uni.redirectTo({ url: '/pages/business/special-offer/list' });
+type SubmittedBooking = { offerId: string; vehicleId: string; returnStoreId: string; pickupTime: string };
+const unconfirmedSubmission = ref<SubmittedBooking | null>(null);
 const feeCatalogError = ref('');
 const customerFeeOptions = ref<CustomerValueFeeOption[]>([]);
 const customerFeeQuoteVersion = ref('');
@@ -465,11 +496,15 @@ let couponListener: ((coupon: any) => void) | null = null;
 
 // 特惠套餐数据
 const specialOfferData = ref<SpecialOfferDetail>(createEmptySpecialOfferDetail());
-const todayInChina = new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString().slice(0, 10);
-const specialOfferPickupStart = computed(() => {
-	const start = specialOfferData.value.availableTimeRange.start;
-	return start && start > todayInChina ? start : todayInChina;
-});
+const selectionTime = ref(Date.now());
+const specialOfferPickupStart = computed(() => nextSpecialPickup(
+	specialOfferData.value.availableTimeRange, [specialOfferData.value.pickupStore.businessHours], selectionTime.value
+)?.date || specialOfferData.value.availableTimeRange.start);
+const storeAvailability = ref<Awaited<ReturnType<typeof checkSpecialOfferAvailability>>['returnOptions']>([]);
+const returnStoreOptions = computed(() => specialOfferData.value.returnStores.map(store => {
+	const option = storeAvailability.value.find(item => item.storeId === store.id);
+	return { ...store, label: option && !option.available ? store.name + '（' + (option.message || '当前时段不可还') + '）' : store.name };
+}));
 
 // 订单数据
 const orderData = ref({
@@ -494,6 +529,13 @@ const orderData = ref({
 	returnTime: '18:00',
 	isDifferentLocation: false // 是否异地还车
 });
+
+const returnStoreIndex = computed(() => Math.max(0, returnStoreOptions.value.findIndex(store => store.id === orderData.value.returnStoreId)));
+const specialHours = computed(() => [
+	specialOfferData.value.pickupStore.businessHours,
+	specialOfferData.value.returnStores.find(store => store.id === orderData.value.returnStoreId)?.businessHours || ''
+]);
+const pickupWindow = computed(() => specialPickupWindow(orderData.value.pickupDate, specialHours.value, selectionTime.value));
 
 // 门店名称到ID的映射
 const STORE_NAME_TO_ID: Record<string, string> = {
@@ -643,6 +685,7 @@ const serverPriceDetail = ref<PriceDetail | null>(null);
 const quoteLoading = ref(false);
 const quoteError = ref('');
 let quoteRequestId = 0;
+let lastQuotedTemplate: number | undefined;
 const quotedAmounts = computed(() => getRentalQuoteAmounts(serverPriceDetail.value));
 
 // 计算租赁天数
@@ -673,7 +716,9 @@ const feeAmountGroups = computed(() => {
 	amounts.set('门店服务', amounts.get('门店服务')! + (quote?.storeServiceFee || 0) + (quote?.crossStoreReturnFee || 0));
 	if (!quote?.valueFees?.length && quote) {
 		amounts.set('保障服务', quote.insuranceFee || 0);
-		amounts.set('其他服务', quote.serviceFee || 0);
+		amounts.set('其他服务', isSpecialOffer.value
+			? Math.max(0, quote.serviceFee - (quote.storeServiceFee || 0))
+			: quote.serviceFee || 0);
 	}
 	return Array.from(amounts, ([type, amount]) => ({ type, amount }));
 });
@@ -714,17 +759,9 @@ const totalPrice = computed(() => {
 const calculateReturnDateTime = () => {
 	if (!isSpecialOffer.value) return;
 
-	const pickupDateTime = new Date(`${orderData.value.pickupDate} ${orderData.value.pickupTime}`);
-	const returnDateTime = new Date(pickupDateTime.getTime() + specialOfferData.value.rentalDays * 24 * 60 * 60 * 1000);
-
-	const year = returnDateTime.getFullYear();
-	const month = String(returnDateTime.getMonth() + 1).padStart(2, '0');
-	const day = String(returnDateTime.getDate()).padStart(2, '0');
-	const hours = String(returnDateTime.getHours()).padStart(2, '0');
-	const minutes = String(returnDateTime.getMinutes()).padStart(2, '0');
-
-	orderData.value.returnDate = `${year}-${month}-${day}`;
-	orderData.value.returnTime = `${hours}:${minutes}`;
+	const result = specialReturnMoment(orderData.value.pickupDate, orderData.value.pickupTime, specialOfferData.value.rentalDays);
+	orderData.value.returnDate = result.date;
+	orderData.value.returnTime = result.time;
 };
 
 // 监听取车日期和时间变化，自动计算还车时间
@@ -929,18 +966,53 @@ const loadRentalNotices = async () => {
 	}
 };
 
+const rememberSelection = () => {
+	if (!isSpecialOffer.value || !cachedRouteParams) return;
+	const { pickupDate, pickupTime, returnStoreId } = orderData.value;
+	cachedRouteParams = { ...cachedRouteParams, pickupDate, pickupTime, returnStoreId };
+	redirectUrl.value = buildRedirectUrl('/pages/order/confirm', cachedRouteParams);
+};
+
 const refreshServerPrice = async () => {
 	const requestId = ++quoteRequestId;
 	serverPriceDetail.value = null;
 	quoteLoading.value = false;
 	quoteError.value = '';
-	if (!orderData.value.vehicleId || !orderData.value.pickupStoreId || !orderData.value.returnStoreId) {
+	customerFeeQuoteVersion.value = '';
+	rememberSelection();
+	if (!orderData.value.vehicleId || !orderData.value.pickupStoreId || (!isSpecialOffer.value && !orderData.value.returnStoreId)) {
 		return;
 	}
 
 	quoteLoading.value = true;
 	try {
-		if (feeCatalogError.value) throw new Error(feeCatalogError.value);
+		if (isSpecialOffer.value) {
+			selectionTime.value = Date.now();
+			const { pickupDate, pickupTime, returnStoreId } = orderData.value;
+			const window = pickupWindow.value;
+			storeAvailability.value = [];
+			if (!window || pickupTime < window.start || pickupTime > window.end) {
+				quoteError.value = '当前时刻不可取还车，请重新选择时间或门店';
+				return;
+			}
+			const availability = await checkSpecialOfferAvailability(specialOfferData.value.id, pickupDate, pickupTime, returnStoreId);
+			if (requestId !== quoteRequestId) return;
+			storeAvailability.value = availability.returnOptions;
+			if (availability.remainingQuota === 0) {
+				quoteError.value = '活动名额已售罄';
+				return;
+			}
+			if (!availability.available || !returnStoreId) {
+				quoteError.value = !availability.available
+					? availability.message || '所选时段无车，请更换时间或门店'
+					: '请选择还车门店';
+				return;
+			}
+		}
+		if (feeCatalogError.value) {
+			quoteError.value = '费用目录加载失败，点击重试';
+			return;
+		}
 		const quote = isSpecialOffer.value ? normalizeSpecialOfferQuote(await calculateSpecialOfferQuote({
 			offerId: specialOfferData.value.id,
 			returnStoreId: orderData.value.returnStoreId,
@@ -962,14 +1034,27 @@ const refreshServerPrice = async () => {
 			couponId: selectedCoupon.value?.id || ''
 		});
 		if (requestId !== quoteRequestId) return;
+		if (isSpecialOffer.value && !quote.quoteVersion) {
+			quoteError.value = '报价已失效，点击重试';
+			return;
+		}
+		if (isSpecialOffer.value) {
+			if (lastQuotedTemplate !== undefined && lastQuotedTemplate !== quote.templateVersion) {
+				noticeAgreed.value = false;
+				uni.showToast({ title: '套餐说明已更新，请重新确认', icon: 'none' });
+			}
+			lastQuotedTemplate = quote.templateVersion;
+		}
 		serverPriceDetail.value = quote;
 		if (serverPriceDetail.value) serverPriceDetail.value.priceVersion = String((serverPriceDetail.value as any).priceVersion || '');
-		customerFeeQuoteVersion.value = String((serverPriceDetail.value as any).quoteVersion || '');
+		customerFeeQuoteVersion.value = String(quote.quoteVersion || '');
 	} catch (error) {
 		if (requestId !== quoteRequestId) return;
 		serverPriceDetail.value = null;
 		const requestError = error as { code?: number; statusCode?: number; message?: string };
 		if (requestError.code === 401 || requestError.statusCode === 401) {
+			pageReady.value = false;
+			initializationError.value = '请先登录，再确认预订信息';
 			requireLogin(redirectUrl.value);
 			return;
 		}
@@ -982,6 +1067,11 @@ const refreshServerPrice = async () => {
 	} finally {
 		if (requestId === quoteRequestId) quoteLoading.value = false;
 	}
+};
+
+const retryQuote = async () => {
+	if (feeCatalogError.value) await loadCustomerFeeOptions();
+	await refreshServerPrice();
 };
 
 watch([selectedInsurance, selectedAdditionalServices, selectedCoupon,
@@ -1030,14 +1120,24 @@ const formatDateRange = (range: { start: string; end: string }) => {
 	return `${formatDate(range.start)} - ${formatDate(range.end)}`;
 };
 
+const ensureValidPickupTime = () => {
+	selectionTime.value = Date.now();
+	const window = pickupWindow.value;
+	if (window && (orderData.value.pickupTime < window.start || orderData.value.pickupTime > window.end)) {
+		orderData.value.pickupTime = window.start;
+	}
+};
+
 // 日期选择变化
 const onDateChange = (e: any) => {
 	orderData.value.pickupDate = e.detail.value;
+	ensureValidPickupTime();
 };
 
 // 时间选择变化
 const onTimeChange = (e: any) => {
 	orderData.value.pickupTime = e.detail.value;
+	ensureValidPickupTime();
 };
 
 const onSpecialReturnStoreChange = (event: { detail: { value: string | number } }) => {
@@ -1047,6 +1147,7 @@ const onSpecialReturnStoreChange = (event: { detail: { value: string | number } 
 	orderData.value.returnStore = store.name;
 	orderData.value.returnStoreId = store.id;
 	orderData.value.isDifferentLocation = orderData.value.pickupStoreId !== store.id;
+	ensureValidPickupTime();
 };
 
 // 加载特惠套餐数据
@@ -1059,6 +1160,11 @@ const loadSpecialOfferData = async (offerId: string) => {
 	try {
 		uni.showLoading({ title: '加载中...' });
 		const detail = await getSpecialOfferDetail(normalizedOfferId);
+		const reason = specialOfferBlockReason(detail);
+		if (reason) {
+			initializationError.value = reason;
+			throw new Error(reason);
+		}
 		specialOfferData.value = detail;
 
 		orderData.value.vehicleId = detail.vehicle.id || '';
@@ -1067,24 +1173,28 @@ const loadSpecialOfferData = async (offerId: string) => {
 		setVehicleImages(detail.vehicle.images, detail.vehicle.image);
 		orderData.value.seats = detail.vehicle.seats || 0;
 		orderData.value.beds = detail.vehicle.beds || 0;
-		orderData.value.dailyPrice = detail.packagePrice;
 		orderData.value.pickupLocation = [detail.pickupStore.name, detail.pickupStore.address].filter(Boolean).join(' - ');
 		orderData.value.pickupStore = detail.pickupStore.name || '';
-		orderData.value.pickupStoreId = detail.pickupStore.id || getStoreIdByName(detail.pickupStore.name) || '';
+		orderData.value.pickupStoreId = detail.pickupStore.id;
 		orderData.value.returnLocation = '';
 		orderData.value.returnStore = '';
 		orderData.value.returnStoreId = '';
-		if (detail.returnStores.length === 1) onSpecialReturnStoreChange({ detail: { value: 0 } });
-		orderData.value.pickupDate = specialOfferPickupStart.value;
-		orderData.value.pickupTime = orderData.value.pickupTime || '09:00';
+		const saved = cachedRouteParams || {};
+		const storeIndex = detail.returnStores.findIndex(store => store.id === saved.returnStoreId);
+		if (storeIndex >= 0 || detail.returnStores.length === 1) {
+			onSpecialReturnStoreChange({ detail: { value: storeIndex >= 0 ? storeIndex : 0 } });
+		}
+		const first = nextSpecialPickup(detail.availableTimeRange, specialHours.value);
+		const validDate = first && typeof saved.pickupDate === 'string' && saved.pickupDate >= first.date && saved.pickupDate <= detail.availableTimeRange.end;
+		orderData.value.pickupDate = validDate ? saved.pickupDate : first?.date || specialOfferPickupStart.value;
+		orderData.value.pickupTime = validDate && /^([01]\d|2[0-3]):[0-5]\d$/.test(saved.pickupTime)
+			? saved.pickupTime : first?.time || '09:00';
+		ensureValidPickupTime();
 
 		calculateReturnDateTime();
 	} catch (error) {
 		logger.error('加载特惠套餐失败:', error);
-		uni.showToast({
-			title: '加载失败',
-			icon: 'none'
-		});
+		if ((error as {statusCode?: number}).statusCode === 404) initializationError.value = '套餐已下架或活动已结束';
 		throw error;
 	} finally {
 		uni.hideLoading();
@@ -1098,7 +1208,7 @@ const handleCouponSelected = (coupon: any) => {
 
 const setupOrderPage = async (options: any) => {
 	channelCode.value = typeof options?.channelCode === 'string' ? options.channelCode.trim() : '';
-	if (options.type === 'special-offer' && options.offerId) {
+	if (options.type === 'special-offer') {
 		orderType.value = 'special-offer';
 		shareTicket.value = typeof options.shareTicket === 'string' ? options.shareTicket : '';
 		await loadSpecialOfferData(options.offerId);
@@ -1166,6 +1276,7 @@ let pageDisposed = false;
 const initializeOrderPage = () => {
 	if (pageReady.value || pageDisposed || !cachedRouteParams || !isLoggedIn()) return initialization;
 	if (initialization) return initialization;
+	initializationError.value = '';
 	initialization = (async () => {
 		await setupOrderPage(cachedRouteParams);
 		if (pageDisposed) return;
@@ -1173,7 +1284,10 @@ const initializeOrderPage = () => {
 		if (pageDisposed) return;
 		await refreshServerPrice();
 		if (!pageDisposed && isLoggedIn()) pageReady.value = true;
-	})().finally(() => { initialization = null; });
+	})().catch(error => {
+		if (!pageDisposed && !initializationError.value) initializationError.value = '预订信息加载失败，请重试';
+		logger.warn('预订信息加载失败', error);
+	}).finally(() => { initialization = null; });
 	return initialization;
 };
 
@@ -1185,23 +1299,38 @@ const ensureAuth = (options: any) => {
 	return requireLogin(redirectUrl.value);
 };
 
+const retryInitialization = () => {
+	if (ensureAuth(cachedRouteParams)) void initializeOrderPage();
+};
+
 onLoad(async (options: any) => {
 	cachedRouteParams = options || {};
 	pageDisposed = false;
 	pageReady.value = false;
 	if (!ensureAuth(cachedRouteParams)) {
+		initializationError.value = '请先登录，再确认预订信息';
 		return;
 	}
 	await initializeOrderPage();
 });
 
 onShow(async () => {
+	if (pageReady.value && isSpecialOffer.value && !isSubmitting.value && !unconfirmedSubmission.value) {
+		if (!ensureAuth(cachedRouteParams)) {
+			pageReady.value = false;
+			initializationError.value = '请先登录，再确认预订信息';
+			return;
+		}
+		await refreshServerPrice();
+		return;
+	}
 	await initializeOrderPage();
 });
 
 // 页面卸载时移除监听
 onUnmounted(() => {
 	pageDisposed = true;
+	quoteRequestId++;
 	if (couponListener) {
 		uni.$off('couponSelected', couponListener);
 		couponListener = null;
@@ -1218,6 +1347,10 @@ const toggleService = (feeId: string) => {
 };
 
 const selectCoupon = () => {
+	if (isSpecialOffer.value && !serverPriceDetail.value && !selectedCoupon.value) {
+		uni.showToast({ title: '请先选择有效的门店和取车时间', icon: 'none' });
+		return;
+	}
 	const productType = isSpecialOffer.value ? 'special-offer' : 'vehicle';
 	const amount = Number(totalPrice.value) + couponDiscount.value;
 	uni.navigateTo({
@@ -1225,8 +1358,41 @@ const selectCoupon = () => {
 	});
 };
 
+const checkSubmittedOrder = async () => {
+	const query = unconfirmedSubmission.value;
+	if (!query || isSubmitting.value) return;
+	isSubmitting.value = true;
+	uni.showLoading({ title: '正在查验订单', mask: true });
+	let orderId = '';
+	try {
+		const recent = await getUserOrders({ page: 1, limit: 50, visibility: 'all' });
+		orderId = recent.orders.find(order => matchesSpecialBooking(order, query))?.id || '';
+	} catch (error) {
+		logger.warn('暂时无法核实特惠订单', error);
+	} finally {
+		uni.hideLoading();
+		isSubmitting.value = false;
+	}
+	if (pageDisposed) return;
+	if (orderId) {
+		uni.redirectTo({ url: '/pages/order/detail?id=' + encodeURIComponent(orderId) });
+		return;
+	}
+	const result = await uni.showModal({
+		title: '订单提交结果待确认',
+		content: '请到我的订单核对提交结果，避免重复预订。网络恢复后也可以再次查验。',
+		confirmText: '我的订单',
+		cancelText: '稍后查验'
+	});
+	if (result.confirm) uni.redirectTo({ url: '/pages/order/list' });
+};
+
 const handleSubmit = async () => {
+	if (unconfirmedSubmission.value || isSubmitting.value) return;
 	if (!isLoggedIn()) {
+		rememberSelection();
+		pageReady.value = false;
+		initializationError.value = '请先登录，再确认预订信息';
 		requireLogin(redirectUrl.value);
 		return;
 	}
@@ -1259,6 +1425,14 @@ const handleSubmit = async () => {
 			return;
 		}
 
+		selectionTime.value = Date.now();
+		const window = pickupWindow.value;
+		if (!window || orderData.value.pickupTime < window.start || orderData.value.pickupTime > window.end) {
+			uni.showToast({ title: '请重新选择有效取车时间', icon: 'none' });
+			await refreshServerPrice();
+			return;
+		}
+
 		if (!range.start || !range.end || Number.isNaN(pickupDate.getTime()) || !startDate || !endDate || pickupDate < startDate || pickupDate > endDate) {
 			uni.showToast({
 				title: '请选择有效的取车日期',
@@ -1268,18 +1442,15 @@ const handleSubmit = async () => {
 		}
 	}
 
-	// 防重复提交
-	if (isSubmitting.value) return;
 	isSubmitting.value = true;
+	let submittedBooking: SubmittedBooking | null = null;
 
 	// 调用真实的创建订单 API
-	uni.showLoading({ title: '提交中...' });
+	uni.showLoading({ title: '提交中...', mask: true });
 
 	try {
 		if (!isSpecialOffer.value) await refreshServerPrice();
 		if (quoteLoading.value || !serverPriceDetail.value) throw new Error(quoteError.value || '订单报价暂不可用，请稍后重试');
-		const submittedQuoteId = quoteRequestId;
-		if (submittedQuoteId !== quoteRequestId || quoteLoading.value || !serverPriceDetail.value) throw new Error('订单选项已变化，请确认最新报价后重新提交');
 		const renterInfo = { name: renterForm.value.name.trim(), phone: renterForm.value.phone.trim(), ocrToken: ocrResult.value!.ocrToken };
 
 		const pickupStoreId = orderData.value.pickupStoreId || getStoreIdByName(orderData.value.pickupStore) || '';
@@ -1326,6 +1497,14 @@ const handleSubmit = async () => {
 
 		logger.debug('提交租赁订单', { vehicleId: orderParams.vehicleId });
 
+		if (isSpecialOffer.value) {
+			submittedBooking = {
+				offerId: specialOfferData.value.id,
+				vehicleId: orderParams.vehicleId,
+				returnStoreId: orderParams.returnStoreId,
+				pickupTime
+			};
+		}
 		// 调用创建订单 API
 		const createdOrder = isSpecialOffer.value
 				? await createSpecialOfferOrder({
@@ -1351,10 +1530,7 @@ const handleSubmit = async () => {
 				})
 				: await createOrder(orderParams);
 
-		logger.debug('订单创建成功', createdOrder);
-
 		uni.hideLoading();
-		isSubmitting.value = false;
 
 		const orderResult = createdOrder as any;
 		const orderId = orderResult.orderId ?? orderResult.id;
@@ -1364,7 +1540,8 @@ const handleSubmit = async () => {
 		logger.debug('订单信息', { orderId, orderNo, payableAmount });
 
 		uni.redirectTo({
-			url: `/pages/order/pay?orderId=${orderId}&orderNo=${orderNo}&amount=${payableAmount}`
+			url: `/pages/order/pay?orderId=${orderId}&orderNo=${orderNo}&amount=${payableAmount}`,
+			fail: () => uni.redirectTo({ url: '/pages/order/detail?id=' + encodeURIComponent(orderId) })
 		});
 	} catch (error) {
 		logger.error('创建订单失败', error);
@@ -1374,15 +1551,27 @@ const handleSubmit = async () => {
 		// 401 会由 request 层清理会话。不要继续停留在确认页让用户重复点击，
 		// 而是保留当前确认页参数并回到登录页，登录成功后可继续订单流程。
 		if (!isLoggedIn()) {
+			pageReady.value = false;
+			initializationError.value = '请先登录，再确认预订信息';
 			requireLogin(redirectUrl.value);
+			return;
+		}
+
+		const status = (error as { statusCode?: number }).statusCode;
+		if (submittedBooking && (!status || status === 408 || status >= 500)) {
+			unconfirmedSubmission.value = submittedBooking;
+			await checkSubmittedOrder();
 			return;
 		}
 
 		const message = error instanceof Error && error.message.includes('未配置车辆日租价格')
 			? '所选日期的车辆日租价格未配置，请重新选择日期'
 			: (error instanceof Error ? error.message : '订单创建失败，请重试');
-		if (isSpecialOffer.value && message.includes('报价已变化')) await refreshServerPrice();
-		if (message.includes('租车须知版本已更新') || message.includes('租车须知暂不可用')) {
+		if (isSpecialOffer.value && (status === 409 || status === 404)) {
+			noticeAgreed.value = false;
+			await refreshServerPrice();
+		}
+		if (message.includes('租车须知')) {
 			noticeAgreed.value = false;
 			noticePopupVisible.value = true;
 			await loadRentalNotices();
@@ -1397,6 +1586,14 @@ const handleSubmit = async () => {
 </script>
 
 <style scoped lang="scss">
+.confirmation-state {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 24rpx;
+	padding: 120rpx 32rpx;
+}
+
 .order-confirm-page {
 	height: 100vh;
 	background-color: $uni-bg-color;

@@ -9,7 +9,7 @@
         <button :disabled="busy" :aria-pressed="vehicles" @click="applications=false;loadVehicles(1)">车辆订单</button>
         <button v-if="cooperationServiceEnabled" :disabled="busy" :aria-pressed="applications" @click="applications=true;vehicles=false">合作申请</button>
       </nav>
-      <PartnerServiceApplicationsPage v-if="applications" :embedded-token="token" />
+      <PartnerServiceApplicationsPage v-if="applications" :embedded-token="token" @expired="logout" />
       <section v-else-if="vehicles">
         <h2>本组织车辆订单</h2>
         <button :disabled="busy" @click="loadVehicles(vehiclePage)">刷新订单</button>

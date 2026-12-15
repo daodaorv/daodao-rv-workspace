@@ -31,6 +31,7 @@ export interface SpecialOfferStore {
   id: string
   name: string
   address: string
+  businessHours: string
 }
 
 export interface SpecialOfferPackageInclude {
@@ -65,7 +66,7 @@ export interface SpecialOfferDetail extends SpecialOfferListItem {
 }
 
 export interface SpecialOfferListParams {
-  route?: string
+  cityId?: string
   priceRange?: string
   sortBy?: string
   page?: number
@@ -167,7 +168,8 @@ function normalizeStore(raw: unknown): SpecialOfferStore {
   return {
     id: toTrimmedString(record?.id ?? record?.storeId),
     name: toTrimmedString(record?.name),
-    address: toTrimmedString(record?.address)
+    address: toTrimmedString(record?.address),
+    businessHours: toTrimmedString(record?.businessHours)
   }
 }
 
@@ -181,6 +183,10 @@ function normalizeRoute(raw: unknown): SpecialOfferRoute {
 
 function normalizeRentalDays(raw: Record<string, unknown> | null): number {
   return toPositiveInteger(raw?.rentalDays ?? raw?.fixedRentalDays, 1)
+}
+
+export function specialOfferSavings(offer: Pick<SpecialOfferListItem, 'originalPrice' | 'packagePrice'>): number {
+  return Math.max(0, Math.round(offer.originalPrice * 100) - Math.round(offer.packagePrice * 100)) / 100
 }
 
 export function normalizeSpecialOfferListItem(raw: unknown): SpecialOfferListItem | null {
@@ -254,14 +260,14 @@ export function normalizeSpecialOfferDetail(raw: unknown): SpecialOfferDetail | 
 }
 
 export function sanitizeSpecialOfferListParams(params: SpecialOfferListParams): SpecialOfferListParams {
-  const route = toTrimmedString(params.route)
+  const cityId = toTrimmedString(params.cityId)
   const priceRange = toTrimmedString(params.priceRange)
   const sortBy = toTrimmedString(params.sortBy)
   const page = toPositiveInteger(params.page, 1)
   const limit = toPositiveInteger(params.limit, 20)
 
   return {
-    route: route || undefined,
+    cityId: cityId || undefined,
     priceRange: priceRange || undefined,
     sortBy: sortBy || undefined,
     page,
@@ -300,7 +306,8 @@ export function createEmptySpecialOfferDetail(): SpecialOfferDetail {
     pickupStore: {
       id: '',
       name: '',
-      address: ''
+      address: '',
+      businessHours: ''
     },
     returnStores: [],
     packageIncludes: [],
@@ -318,4 +325,75 @@ export function buildSpecialOfferPickupDateTime(date: string, time: string): str
   }
 
   return `${normalizedDate}T${normalizedTime}:00+08:00`
+}
+
+const dayMs = 86400000
+const chinaOffset = 8 * 3600000
+
+function clock(minutes: number) {
+  return [Math.floor(minutes / 60), minutes % 60].map(part => String(part).padStart(2, '0')).join(':')
+}
+
+// 固定天数的取、还车时刻相同。仅对能识别的单段营业时间做本地限制，最终以服务端排期为准。
+export function specialPickupWindow(date: string, hours: string[], now = Date.now()) {
+  const current = new Date(now + chinaOffset)
+  const today = current.toISOString().slice(0, 10)
+  if (!date || date < today) return null
+  let earliest = date === today ? current.getUTCHours() * 60 + current.getUTCMinutes() + 1 : 0
+  let latest = 1439
+  for (const hoursText of hours) {
+    const match = /^(\d{1,2}):([0-5]\d)\s*[-~至—]\s*(\d{1,2}):([0-5]\d)$/.exec(hoursText.trim())
+    if (!match) continue
+    const open = Number(match[1]) * 60 + Number(match[2])
+    const close = Number(match[3]) * 60 + Number(match[4])
+    if (close <= open || close > 1440) continue
+    earliest = Math.max(earliest, open)
+    latest = Math.min(latest, close)
+  }
+  return earliest <= latest ? { start: clock(earliest), end: clock(latest) } : null
+}
+
+export function specialReturnMoment(date: string, time: string, days: number) {
+  const start = Date.parse(buildSpecialOfferPickupDateTime(date, time))
+  if (!Number.isFinite(start)) return { date: '', time: '' }
+  return { date: new Date(start + days * dayMs + chinaOffset).toISOString().slice(0, 10), time }
+}
+
+export function nextSpecialPickup(range: SpecialOfferDateRange, hours: string[], now = Date.now()) {
+  const today = new Date(now + chinaOffset).toISOString().slice(0, 10)
+  if (!range.start || !range.end) return null
+  let date = range.start > today ? range.start : today
+  let window = specialPickupWindow(date, hours, now)
+  if (!window && date === today) {
+    date = specialReturnMoment(date, '00:00', 1).date
+    window = specialPickupWindow(date, hours, now)
+  }
+  if (!window || date > range.end) return null
+  return { date, time: window.start <= '09:00' && window.end >= '09:00' ? '09:00' : window.start }
+}
+
+export function specialOfferBlockReason(offer: SpecialOfferDetail, now = Date.now()) {
+  if (!offer.id || !offer.pickupStore.id || !offer.returnStores.length) return '暂无可用取还车门店'
+  if (offer.remainingQuota < 1) return '活动名额已售罄'
+  if (!offer.returnStores.some(store => nextSpecialPickup(offer.availableTimeRange, [offer.pickupStore.businessHours, store.businessHours], now))) {
+    return '暂无有效取车时段'
+  }
+  return ''
+}
+
+export function specialOrderIdentity(order: { specialOfferId?: string | null; isSpecialOffer?: boolean }) {
+  const specialOfferId = toTrimmedString(order.specialOfferId)
+  return { specialOfferId, isSpecialOffer: order.isSpecialOffer === true || !!specialOfferId }
+}
+
+export function matchesSpecialBooking(
+  order: { status: string | { code: string }; vehicleId?: string; vehicle?: {id: string} | null; returnStoreId?: string; returnStore?: {id: string} | null; specialOfferId?: string | null; pickupTime?: string },
+  query: { offerId: string; vehicleId: string; returnStoreId: string; pickupTime: string }
+) {
+  const status = typeof order.status === 'string' ? order.status : order.status.code
+  return !['cancelled', 'refunded', 'completed'].includes(status)
+    && order.specialOfferId === query.offerId
+    && (order.vehicleId || order.vehicle?.id) === query.vehicleId
+    && (order.returnStoreId || order.returnStore?.id) === query.returnStoreId
+    && Date.parse(order.pickupTime || '') === Date.parse(query.pickupTime)
 }

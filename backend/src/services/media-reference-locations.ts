@@ -8,7 +8,7 @@ const sources: Source[] = [
   { model: 'vehicle', label: '车辆', title: 'name', fields: { image: '封面', images: '车辆相册', richContent: '正文' } },
   { model: 'helpArticle', label: '帮助文章', title: 'title', fields: { richContent: '正文' } },
   { model: 'valueFee', label: '增值费用', title: 'name', fields: { descriptionContent: '正文' } },
-  { model: 'specialOfferProduct', label: '特惠租车', title: 'routeKey', fields: {} },
+  { model: 'specialOfferProduct', label: '特惠租车', title: 'id', fields: {} },
   { model: 'store', label: '门店', title: 'name', fields: { images: '相册' } },
   { model: 'campsite', label: '营地', title: 'name', fields: { coverImage: '封面', images: '相册', richContent: '正文' } },
   { model: 'tour', label: '旅游产品', title: 'title', fields: { coverImage: '封面', images: '相册', itinerary: '行程' } },

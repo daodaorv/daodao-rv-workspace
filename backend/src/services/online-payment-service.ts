@@ -150,15 +150,17 @@ export async function settleOnlinePayment(notice: PaymentNotice) {
     }
     if (fresh.status === 'success') {
       if (metadata.transactionId !== notice.transactionId) throw paymentError('支付渠道交易号冲突', 409)
-      if (business === 'order') {
+      if (business === 'order' && metadata.closedOrderReceipt !== true) {
         return { orderId: businessId, paymentId: fresh.id }
       }
       return
     }
-    if (fresh.status !== 'pending') throw paymentError('支付单状态不可入账', 409)
+    const target = await getBusiness(tx, business, businessId)
+    // 已核验的迟到到账必须留存对账记录。只允许已取消租赁的关单记录进入此分支。
+    const lateRental = business === 'order' && target.status === 'cancelled' && fresh.status === 'failed'
+    if (fresh.status !== 'pending' && !lateRental) throw paymentError('支付单状态不可入账', 409)
     const duplicate = await tx.financialPostingLedger.findUnique({ where: { idempotencyKey: `online_payment:${notice.provider}:${notice.transactionId}` } })
     if (duplicate) throw paymentError('渠道交易已用于其他支付单', 409)
-    const target = await getBusiness(tx, business, businessId)
     await updatePayment(tx, business, fresh.id, { status: 'success', paidAt: notice.paidAt,
       paymentParams: { ...metadata, transactionId: notice.transactionId } })
     let reviewRequired: boolean
@@ -169,7 +171,7 @@ export async function settleOnlinePayment(notice: PaymentNotice) {
     } else {
       reviewRequired = target.status !== 'pending_payment' || target.actualAmount !== notice.amount
     }
-    await updatePayment(tx, business, fresh.id, { paymentParams: { ...metadata, transactionId: notice.transactionId, reviewRequired } })
+    await updatePayment(tx, business, fresh.id, { paymentParams: { ...metadata, transactionId: notice.transactionId, reviewRequired, ...(lateRental ? { closedOrderReceipt: true } : {}) } })
     await createFinancialPosting(tx, {
       postingType: 'online_payment', direction: 'inbound', status: reviewRequired ? 'pending_review' : 'posted',
       amount: notice.amount, accountId: target.accountId, orderId: rental?.orderId, orderNo: target.orderNo,
@@ -177,6 +179,7 @@ export async function settleOnlinePayment(notice: PaymentNotice) {
       idempotencyKey: `online_payment:${notice.provider}:${notice.transactionId}`,
       description: reviewRequired ? '订单状态或金额已变化，渠道已收款，需财务核查退款' : '小程序在线支付到账', postedAt: notice.paidAt
     })
+    if (lateRental) return
     if (business === 'order') return { orderId: businessId, paymentId: fresh.id }
     if (reviewRequired) return // Never revive a cancelled/closed order on a late payment.
     if (business === 'campsite') {

@@ -31,7 +31,7 @@ describe('special offers page flow', () => {
           offers: [
             {
               id: ' offer_001 ',
-              routeKey: ' admin-contract-route ',
+
               route: {
                 from: ' 杭州 ',
                 to: ' 宁波 '
@@ -102,7 +102,8 @@ describe('special offers page flow', () => {
       offers: [
         {
           id: 'offer_001',
-          routeKey: 'admin-contract-route',
+          saleReason: '',
+
           route: {
             from: '杭州',
             to: '宁波'
@@ -175,7 +176,7 @@ describe('special offers page flow', () => {
   it('creates editable drafts from normalized special-offer records', () => {
     const normalized = normalizeAdminSpecialOfferPayload({
       id: ' offer_002 ',
-      routeKey: ' admin-contract-route ',
+
       route: {
         from: ' 杭州 ',
         to: ' 宁波 '
@@ -229,152 +230,32 @@ describe('special offers page flow', () => {
     })
 
     expect(createEditableAdminSpecialOfferDraft(normalized)).toEqual({
-      routeKey: 'admin-contract-route',
-      routeFrom: '杭州',
-      routeTo: '宁波',
       vehicleId: 'vehicle_002',
       pickupStoreId: 'store_sh_001',
       returnStoreIds: ['store_hz_001', 'store_nj_001'],
       packagePrice: 1880,
-      originalPrice: 2280,
       rentalDays: 4,
       totalQuota: 8,
       availableStartDate: '2026-05-22',
       availableEndDate: '2026-07-01',
-      announcement: '更新后的特惠套餐配置',
-      packageIncludesText: '车辆租金 | 4天3晚固定套餐\n交付指引 | 门店现场交付与使用说明',
-      bookingNoticesText: '套餐名额有限，以订单创建成功并锁定库存为准。\n请至少提前30分钟前往门店完成取车核验。',
       active: true,
       sort: 7
     })
   })
 
-  it('builds guarded special-offer update plans', () => {
-    expect(
-      buildAdminSpecialOfferUpdatePlan({
-        activeOfferId: 'offer_001',
-        offerId: 'offer_001',
-        routeKey: 'admin-contract-route',
-        routeFrom: '杭州',
-        routeTo: '宁波',
-        vehicleId: 'vehicle_002',
-        pickupStoreId: 'store_sh_001',
-        returnStoreIds: ['store_hz_001', 'store_nj_001'],
-        packagePrice: 1880,
-        originalPrice: 2280,
-        rentalDays: 4,
-        totalQuota: 8,
-        availableStartDate: '2026-05-22',
-        availableEndDate: '2026-07-01',
-        announcement: '更新后的特惠套餐配置',
-        packageIncludesText: '车辆租金 | 4天3晚固定套餐',
-        bookingNoticesText: '套餐名额有限，以订单创建成功并锁定库存为准。',
-        active: false,
-        sort: 2
-      })
-    ).toEqual({ status: 'busy' })
-
-    expect(
-      buildAdminSpecialOfferUpdatePlan({
-        activeOfferId: '',
-        offerId: '',
-        routeKey: 'admin-contract-route',
-        routeFrom: '杭州',
-        routeTo: '宁波',
-        vehicleId: 'vehicle_002',
-        pickupStoreId: 'store_sh_001',
-        returnStoreIds: ['store_hz_001', 'store_nj_001'],
-        packagePrice: 1880,
-        originalPrice: 2280,
-        rentalDays: 4,
-        totalQuota: 8,
-        availableStartDate: '2026-05-22',
-        availableEndDate: '2026-07-01',
-        announcement: '更新后的特惠套餐配置',
-        packageIncludesText: '车辆租金 | 4天3晚固定套餐',
-        bookingNoticesText: '套餐名额有限，以订单创建成功并锁定库存为准。',
-        active: false,
-        sort: 2
-      })
-    ).toEqual({ status: 'invalid', message: 'missing special offer id' })
-
-    expect(
-      buildAdminSpecialOfferUpdatePlan({
-        activeOfferId: '',
-        offerId: 'offer_001',
-        routeKey: '   ',
-        routeFrom: '杭州',
-        routeTo: '宁波',
-        vehicleId: 'vehicle_002',
-        pickupStoreId: 'store_sh_001',
-        returnStoreIds: ['store_hz_001', 'store_nj_001'],
-        packagePrice: 1880,
-        originalPrice: 2280,
-        rentalDays: 4,
-        totalQuota: 8,
-        availableStartDate: '2026-05-22',
-        availableEndDate: '2026-07-01',
-        announcement: '更新后的特惠套餐配置',
-        packageIncludesText: '车辆租金 | 4天3晚固定套餐',
-        bookingNoticesText: '套餐名额有限，以订单创建成功并锁定库存为准。',
-        active: false,
-        sort: 2
-      })
-    ).toEqual({ status: 'invalid', message: '请填写线路编码' })
-
-    expect(
-      buildAdminSpecialOfferUpdatePlan({
-        activeOfferId: '',
-        offerId: 'offer_001',
-        routeKey: ' Admin-Contract-Route-Updated ',
-        routeFrom: ' 杭州 ',
-        routeTo: ' 宁波 ',
-        vehicleId: ' vehicle_002 ',
-        pickupStoreId: ' store_sh_001 ',
-        returnStoreIds: [' store_hz_001 ', ' store_nj_001 ', 'store_hz_001'],
-        packagePrice: 1880,
-        originalPrice: 2280,
-        rentalDays: 4,
-        totalQuota: 8,
-        availableStartDate: ' 2026-05-22 ',
-        availableEndDate: ' 2026-07-01 ',
-        announcement: ' 更新后的特惠套餐配置 ',
-        packageIncludesText: '车辆租金 | 4天3晚固定套餐\n交付指引 | 门店现场交付与使用说明',
-        bookingNoticesText: '套餐名额有限，以订单创建成功并锁定库存为准。\n请至少提前30分钟前往门店完成取车核验。',
-        active: false,
-        sort: 2
-      })
-    ).toEqual({
-      status: 'ready',
-      offerId: 'offer_001',
-      payload: {
-        routeKey: 'admin-contract-route-updated',
-        routeFrom: '杭州',
-        routeTo: '宁波',
-        vehicleId: 'vehicle_002',
-        pickupStoreId: 'store_sh_001',
-        returnStoreIds: ['store_hz_001', 'store_nj_001'],
-        packagePrice: 1880,
-        originalPrice: 2280,
-        rentalDays: 4,
-        totalQuota: 8,
-        availableStartDate: '2026-05-22',
-        availableEndDate: '2026-07-01',
-        announcement: '更新后的特惠套餐配置',
-        packageIncludes: [
-          {
-            name: '车辆租金',
-            description: '4天3晚固定套餐'
-          },
-          {
-            name: '交付指引',
-            description: '门店现场交付与使用说明'
-          }
-        ],
-        bookingNotices: ['套餐名额有限，以订单创建成功并锁定库存为准。', '请至少提前30分钟前往门店完成取车核验。'],
-        active: false,
-        sort: 2
-      }
-    })
+  it('只提交可维护的销售字段，名额不得低于占用量或以零名额发布', () => {
+    const draft = {
+      vehicleId: 'v', pickupStoreId: 'a', returnStoreIds: ['b', 'b', ' c '], packagePrice: 1880,
+      rentalDays: 4, totalQuota: 8, availableStartDate: '2028-01-01', availableEndDate: '2028-01-31',
+      active: true, sort: 1
+    }
+    const input = { ...draft, activeOfferId: '', offerId: 'offer', bookedCount: 3 }
+    expect(buildAdminSpecialOfferUpdatePlan(input)).toEqual({status:'ready',offerId:'offer',payload:{...draft,returnStoreIds:['b','c']}})
+    expect(buildAdminSpecialOfferUpdatePlan({...input,activeOfferId:'offer'}).status).toBe('busy')
+    expect(buildAdminSpecialOfferUpdatePlan({...input,offerId:''}).status).toBe('invalid')
+    for (const change of [{totalQuota:2},{totalQuota:0,bookedCount:0},{vehicleId:''},{returnStoreIds:[]},{rentalDays:31},{availableEndDate:'2027-01-01'}]) {
+      expect(buildAdminSpecialOfferUpdatePlan({...input,...change}).status).toBe('invalid')
+    }
+    expect(buildAdminSpecialOfferUpdatePlan({...input, offerId:'',allowCreate:true,bookedCount:0, totalQuota:0,active:false}).status).toBe('ready')
   })
 })

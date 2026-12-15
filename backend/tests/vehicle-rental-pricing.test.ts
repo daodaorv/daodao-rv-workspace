@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import { loadActiveRentalPriceRules, loadVehicleRentalQuote, quoteVehicleRental, type RentalPriceRule } from '../src/services/vehicle-rental-pricing-service.js'
+import { loadActiveRentalPriceRules, loadVehicleRentalQuote, quoteRentalPickupRange, quoteVehicleRental, type RentalPriceRule } from '../src/services/vehicle-rental-pricing-service.js'
 
 const day = new Date('2026-10-01T02:00:00Z')
 const nextDay = new Date('2026-10-02T02:00:00Z')
@@ -45,6 +45,16 @@ it('R 只作用于指定门店，同城其他门店不匹配', () => {
 
 it('缺少必要日期规则拒绝报价，节假日参考数据不自动补价', () => {
   expect(() => quoteVehicleRental({ ...input, rules: standardRules.filter(item => item.kind !== 'time_factor') })).toThrow('未配置车辆日租价格')
+})
+
+it('套餐原价包含首尾两日，并在乘固定租期后进行金额舍入', () => {
+  const replacement = rule('replacement', { storeId: 'store-1', brandModelProfileId: 'model-1', amountCents: 99901, startDate: '2026-10-02', endDate: '2026-10-02' })
+  const range = { ...input, availableStartDate: '2026-10-01', availableEndDate: '2026-10-02', rentalDays: 10 }
+  expect(quoteRentalPickupRange({ ...range, rules: [...standardRules, replacement] })).toEqual({
+    averageDailyPriceCents: 129901,
+    originalPriceCents: 1299005
+  })
+  expect(() => quoteRentalPickupRange({ ...range, availableEndDate: '2026-10-31', rules: standardRules })).toThrow('2026-10-31 未配置车辆日租价格')
 })
 
 it('续租使用原订单冻结日价，不查询新规则', async () => {

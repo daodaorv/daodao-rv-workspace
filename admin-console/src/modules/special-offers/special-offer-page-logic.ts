@@ -4,21 +4,14 @@ import type { PaginationPayload } from '@/api/types/shared'
 type UnsafeRecord = Record<string, unknown>
 
 export type EditableAdminSpecialOfferDraft = {
-  routeKey: string
-  routeFrom: string
-  routeTo: string
   vehicleId: string
   pickupStoreId: string
   returnStoreIds: string[]
   packagePrice: number
-  originalPrice: number
   rentalDays: number
   totalQuota: number
   availableStartDate: string
   availableEndDate: string
-  announcement: string
-  packageIncludesText: string
-  bookingNoticesText: string
   active: boolean
   sort: number
 }
@@ -99,60 +92,6 @@ function normalizeCancellationPolicy(value: unknown): AdminSpecialOfferCancellat
     .filter(Boolean) as AdminSpecialOfferCancellationPolicyRecord[]
 }
 
-function serializePackageIncludes(items: AdminSpecialOfferPackageIncludeRecord[]) {
-  return items.map((item) => `${item.name} | ${item.description}`).join('\n')
-}
-
-function serializeStringList(items: string[]) {
-  return items.join('\n')
-}
-
-function splitStructuredLine(line: string) {
-  const separatorIndex = line.indexOf('|')
-  const fullWidthIndex = line.indexOf('｜')
-  const index = separatorIndex >= 0 ? separatorIndex : fullWidthIndex
-
-  if (index < 0) {
-    return null
-  }
-
-  const left = line.slice(0, index).trim()
-  const right = line.slice(index + 1).trim()
-
-  if (!left || !right) {
-    return null
-  }
-
-  return { left, right }
-}
-
-function parsePackageIncludesText(value: unknown) {
-  const text = normalizeString(value)
-  if (!text) {
-    return []
-  }
-
-  return text
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean)
-    .map((line) => splitStructuredLine(line))
-    .filter(Boolean)
-    .map((item) => ({
-      name: item!.left,
-      description: item!.right
-    }))
-}
-
-function parseStringListText(value: unknown) {
-  const text = normalizeString(value)
-  if (!text) {
-    return []
-  }
-
-  return text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean)
-}
-
 export function evaluateAdminSpecialOfferLoad(state: { loading: boolean }) {
   return {
     status: state.loading ? 'busy' : 'ready'
@@ -173,7 +112,7 @@ export function normalizeAdminSpecialOfferPayload(value: unknown): AdminSpecialO
 
   return {
     id: normalizeString(source.id),
-    routeKey: normalizeString(source.routeKey),
+    saleReason: normalizeString(source.saleReason),
     route: {
       from: normalizeString(route.from),
       to: normalizeString(route.to)
@@ -265,21 +204,14 @@ export function createEditableAdminSpecialOfferDraft(offerRecord: unknown): Edit
   const normalized = normalizeAdminSpecialOfferPayload(offerRecord)
 
   return {
-    routeKey: normalized.routeKey,
-    routeFrom: normalized.route.from,
-    routeTo: normalized.route.to,
     vehicleId: normalized.vehicle.id,
     pickupStoreId: normalized.pickupStore.id,
     returnStoreIds: normalized.returnStores.map((store) => store.id),
     packagePrice: normalized.packagePrice,
-    originalPrice: normalized.originalPrice,
     rentalDays: normalized.rentalDays,
     totalQuota: normalized.totalQuota,
     availableStartDate: normalized.availableTimeRange.start,
     availableEndDate: normalized.availableTimeRange.end,
-    announcement: normalized.announcement,
-    packageIncludesText: serializePackageIncludes(normalized.packageIncludes),
-    bookingNoticesText: serializeStringList(normalized.bookingNotices),
     active: normalized.active,
     sort: normalized.sort
   }
@@ -288,22 +220,16 @@ export function createEditableAdminSpecialOfferDraft(offerRecord: unknown): Edit
 export function buildAdminSpecialOfferUpdatePlan(options: {
   activeOfferId: string
   allowCreate?: boolean
+  bookedCount?: number
   offerId: unknown
-  routeKey: unknown
-  routeFrom: unknown
-  routeTo: unknown
   vehicleId: unknown
   pickupStoreId: unknown
   returnStoreIds: unknown
   packagePrice: unknown
-  originalPrice: unknown
   rentalDays: unknown
   totalQuota: unknown
   availableStartDate: unknown
   availableEndDate: unknown
-  announcement: unknown
-  packageIncludesText: unknown
-  bookingNoticesText: unknown
   active: unknown
   sort: unknown
 }) {
@@ -313,22 +239,7 @@ export function buildAdminSpecialOfferUpdatePlan(options: {
 
   const offerId = normalizeString(options.offerId)
   if (!offerId && !options.allowCreate) {
-    return { status: 'invalid', message: 'missing special offer id' } as const
-  }
-
-  const routeKey = normalizeString(options.routeKey).toLowerCase()
-  if (!routeKey) {
-    return { status: 'invalid', message: '请填写线路编码' } as const
-  }
-
-  const routeFrom = normalizeString(options.routeFrom)
-  if (!routeFrom) {
-    return { status: 'invalid', message: '请填写出发城市' } as const
-  }
-
-  const routeTo = normalizeString(options.routeTo)
-  if (!routeTo) {
-    return { status: 'invalid', message: '请填写目的地文案' } as const
+    return { status: 'invalid', message: '缺少套餐编号' } as const
   }
 
   const vehicleId = normalizeString(options.vehicleId)
@@ -347,25 +258,24 @@ export function buildAdminSpecialOfferUpdatePlan(options: {
   }
 
   const packagePrice = normalizeNonNegativeInteger(options.packagePrice, -1)
-  const originalPrice = normalizeNonNegativeInteger(options.originalPrice, -1)
   if (packagePrice < 1) {
     return { status: 'invalid', message: '套餐价至少为 1 元' } as const
   }
-  if (originalPrice < 0) {
-    return { status: 'invalid', message: '请填写原价' } as const
-  }
-  if (originalPrice < packagePrice) {
-    return { status: 'invalid', message: '原价不能低于套餐价' } as const
-  }
-
   const rentalDays = normalizePositiveInteger(options.rentalDays, 0)
-  if (rentalDays <= 0) {
-    return { status: 'invalid', message: '请填写租期天数' } as const
+  if (rentalDays <= 0 || rentalDays > 30) {
+    return { status: 'invalid', message: '租期应为 1 至 30 天' } as const
   }
 
   const totalQuota = normalizeNonNegativeInteger(options.totalQuota, -1)
   if (totalQuota < 0) {
-    return { status: 'invalid', message: '请填写总库存' } as const
+    return { status: 'invalid', message: '请填写活动总名额' } as const
+  }
+
+  if (totalQuota < (options.bookedCount ?? 0)) {
+    return { status: 'invalid', message: '活动总名额不能低于已占名额' } as const
+  }
+  if (options.active && totalQuota === 0) {
+    return { status: 'invalid', message: '启用套餐前请设置正数名额' } as const
   }
 
   const availableStartDate = normalizeString(options.availableStartDate)
@@ -377,37 +287,15 @@ export function buildAdminSpecialOfferUpdatePlan(options: {
     return { status: 'invalid', message: '可售结束日期不能早于开始日期' } as const
   }
 
-  const announcement = normalizeString(options.announcement)
-  if (!announcement) {
-    return { status: 'invalid', message: '请填写套餐公告' } as const
-  }
-
-  const packageIncludes = parsePackageIncludesText(options.packageIncludesText)
-  if (packageIncludes.length === 0) {
-    return { status: 'invalid', message: '请填写套餐包含内容' } as const
-  }
-
-  const bookingNotices = parseStringListText(options.bookingNoticesText)
-  if (bookingNotices.length === 0) {
-    return { status: 'invalid', message: '请填写预订须知' } as const
-  }
-
   const payload: UpdateAdminSpecialOfferParams = {
-    routeKey,
-    routeFrom,
-    routeTo,
     vehicleId,
     pickupStoreId,
     returnStoreIds,
     packagePrice,
-    originalPrice,
     rentalDays,
     totalQuota,
     availableStartDate,
     availableEndDate,
-    announcement,
-    packageIncludes,
-    bookingNotices,
     active: normalizeBoolean(options.active),
     sort: normalizeNonNegativeInteger(options.sort, 0)
   }
@@ -417,4 +305,12 @@ export function buildAdminSpecialOfferUpdatePlan(options: {
     offerId,
     payload
   } as const
+}
+
+export function renderOfferText(text: string, context: {days: number; price: number; pickup: string; destination: string}) {
+  const values: Record<string,string> = {
+    '租期天数': String(context.days), '套餐价': String(context.price),
+    '取车门店': context.pickup || '待选取车门店', '还车门店': context.destination || '待选还车门店'
+  }
+  return text.replace(/\{(租期天数|取车门店|还车门店|套餐价)\}/g, (_, key: string) => values[key])
 }

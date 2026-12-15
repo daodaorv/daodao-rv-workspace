@@ -2,7 +2,7 @@ import {readFileSync} from 'node:fs'
 import { expect,it,vi } from 'vitest'
 import { createApp } from '../src/app.js'
 import { createHandoffExternalOrder } from '../src/services/handoff-external-order.js'
-import { isRentalInventoryWindowAvailable } from '../src/services/special-offer-service.js'
+import { checkRentalWindowOccupancy } from '../src/services/rental-inventory.js'
 
 it('同车并发外部委托仅一笔占用；包含整备，重放不重复锁车，纯代办车不造库存',async()=>{
   vi.stubEnv('HANDOFF_SERVICES_ENABLED','true')
@@ -26,7 +26,7 @@ it('同车并发外部委托仅一笔占用；包含整备，重放不重复锁�
     const locks=await db.vehicleLock.findMany({where:{orderNo:`HANDOFF:${order.id}`}})
     expect(locks).toHaveLength(1)
     expect(locks[0]).toMatchObject({vehicleId:vehicle.id,startDate:new Date(start.getTime()-86400000),endDate:end})
-    expect(await isRentalInventoryWindowAvailable(db,vehicle.id,start,end)).toBe(false)
+    expect(await checkRentalWindowOccupancy(db,vehicle.id,start,end)).toBe(false)
     // Overriding only the end must not disable automatic pre-pickup coverage.
     const extended=await createHandoffExternalOrder(db,account.id,{...payload,requestKey:'external-end-only',externalOrderNo:'ext-end-only',plannedPickupAt:'2095-05-10T10:00:00Z',plannedReturnAt:'2095-05-12T18:00:00Z',inventoryEndAt:'2095-05-13T18:00:00Z'})
     expect(await db.vehicleLock.findMany({where:{orderNo:`HANDOFF:${extended.id}`}})).toEqual([expect.objectContaining({vehicleId:vehicle.id,startDate:new Date('2095-05-09T10:00:00Z'),endDate:new Date('2095-05-13T18:00:00Z')})])
@@ -92,23 +92,23 @@ it('同车并发外部委托仅一笔占用；包含整备，重放不重复锁�
     for(const target of [replacement.licensePlate!,'未登记的错误车牌']){
       expect((await reschedule(2096,2,target)).statusCode).toBe(409)
       expect((await details()).json().data).toMatchObject({version:2,vehiclePlate:plate})
-      expect(await isRentalInventoryWindowAvailable(db,vehicle.id,windowStart,windowEnd)).toBe(false)
+      expect(await checkRentalWindowOccupancy(db,vehicle.id,windowStart,windowEnd)).toBe(false)
     }
     await db.vehicleLock.update({where:{id:blocked.id},data:{releasedAt:new Date()}})
     const swapped=await reschedule(2096,2,replacement.licensePlate!)
     expect(swapped.statusCode,swapped.body).toBe(200)
     expect((await details()).json().data).toMatchObject({version:3,vehiclePlate:replacement.licensePlate})
-    expect(await isRentalInventoryWindowAvailable(db,vehicle.id,windowStart,windowEnd)).toBe(true)
-    expect(await isRentalInventoryWindowAvailable(db,replacement.id,windowStart,windowEnd)).toBe(false)
+    expect(await checkRentalWindowOccupancy(db,vehicle.id,windowStart,windowEnd)).toBe(true)
+    expect(await checkRentalWindowOccupancy(db,replacement.id,windowStart,windowEnd)).toBe(false)
     const cancel=()=>app.inject({method:'POST',url:`/api/admin/v1/handoff-services/orders/${order.id}/cancel`,headers:{authorization:`Bearer ${login.json().data.token}`},payload:{reason:'客户撤销尚未执行的委托'}})
     for(let i=0;i<2;i++){const response=await cancel();expect(response.statusCode,response.body).toBe(200)}
     expect(await db.notificationMessage.findMany({where:{type:'handoff_order_cancelled',recipientAccountId:{in:[worker.id,observer.id,outsider.id]},metadata:{path:'$.orderId',equals:order.id}},select:{recipientAccountId:true,storeId:true}})).toEqual([{recipientAccountId:worker.id,storeId:store.id}])
-    expect(await isRentalInventoryWindowAvailable(db,replacement.id,windowStart,windowEnd)).toBe(true)
+    expect(await checkRentalWindowOccupancy(db,replacement.id,windowStart,windowEnd)).toBe(true)
     expect((await details()).json().data.canCancel).toBe(false)
     expect((await db.vehicleLock.findUniqueOrThrow({where:{id:locks[0].id}})).releasedAt).not.toBeNull()
     expect(await db.handoffServiceLine.count({where:{serviceOrderId:order.id,status:{not:'cancelled'}}})).toBe(0)
     expect(await db.adminAuditLog.count({where:{targetId:order.id,action:'handoff.orders.cancel'}})).toBe(1)
-    expect(await isRentalInventoryWindowAvailable(db,vehicle.id,start,end)).toBe(true)
+    expect(await checkRentalWindowOccupancy(db,vehicle.id,start,end)).toBe(true)
     const inspection=readFileSync(new URL('../../docs/handoff-service-review/rollout-inspection.sql',import.meta.url),'utf8')
     const query=inspection.match(/SELECT orderNo, COUNT\(\*\) AS liveLockCount[^;]+;/)?.[0]
     if (!query) throw new Error('缺少外部单重复占用巡检查询')

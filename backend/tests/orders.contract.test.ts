@@ -813,7 +813,7 @@ describe('orders contract', () => {
   })
 
   it('concurrent orders reserve a claimed coupon once and roll back the rejected order', async () => {
-    const submit = (ocrToken: string) => app.inject({
+    const submit = (ocrToken: string, index: number) => app.inject({
       method: 'POST',
       url: '/api/v1/orders',
       headers: {
@@ -823,8 +823,8 @@ describe('orders contract', () => {
         vehicleId: 'vehicle_001',
         pickupStoreId: 'store_hz_001',
         returnStoreId: 'store_hz_001',
-        pickupTime: '2026-04-20 10:00:00',
-        returnTime: '2026-04-22 10:00:00',
+        pickupTime: index ? '2026-04-24 10:00:00' : '2026-04-20 10:00:00',
+        returnTime: index ? '2026-04-26 10:00:00' : '2026-04-22 10:00:00',
         insuranceType: 'basic',
         rentalNoticeVersion: '2026.04.17',
         rentalNoticeAccepted: true,

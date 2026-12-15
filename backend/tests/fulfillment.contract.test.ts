@@ -1,4 +1,4 @@
-import { isRentalInventoryWindowAvailable } from '../src/services/special-offer-service.js'
+import { checkRentalWindowOccupancy } from '../src/services/rental-inventory.js'
 vi.mock('../src/services/oss-config-service.js', () => import('./fixtures/oss-config-mock.js'))
 import { afterAll, beforeAll, afterEach, describe, expect, it, vi } from 'vitest'
 import { randomUUID } from 'node:crypto'
@@ -637,7 +637,7 @@ function getTaskStatusCode(task: Record<string, unknown> | undefined) {
   return status?.code ?? ''
 }
 
-let originalVehicleStatus: string | undefined
+let originalVehicle: { status: string; storeId: string } | undefined
 let originalMobileAdminStoreId: string | null = null
 
 beforeAll(async () => {
@@ -684,7 +684,7 @@ beforeAll(async () => {
   originalPaymentConfig = await prisma.systemConfig.findUnique({ where: { category: 'payment' }, select: { value: true } })
   await prisma.systemConfig.upsert({ where: { category: 'payment' }, create: { category: 'payment', value: { enabled: true, bankAccountName: '履约测试收款户', bankAccountNo: 'FULFILLMENT-TEST', bankName: '测试银行' } }, update: { value: { enabled: true, bankAccountName: '履约测试收款户', bankAccountNo: 'FULFILLMENT-TEST', bankName: '测试银行' } } })
   const vehicle = await prisma.vehicle.findUniqueOrThrow({ where: { id: 'vehicle_001' }, include: { store: true } })
-  originalVehicleStatus = vehicle.status
+  originalVehicle = { status: vehicle.status, storeId: vehicle.storeId }
   const sharedRule = { active: true, reason: '履约契约测试价格', createdById: admin.id }
   await prisma.vehicleRentalPriceRule.create({ data: {
     id: 'fulfillment-time', name: '履约时段', kind: 'time_factor', factorBasisPoints: 10000, amountCents: null,
@@ -715,6 +715,7 @@ beforeAll(async () => {
 })
 
 afterEach(async () => {
+  if (originalVehicle) await prisma.vehicle.update({ where: { id: 'vehicle_001' }, data: originalVehicle })
   await cleanupTestOrders()
   await cleanupWalletArtifacts(customerAccountId)
   await resetWalletBalance(customerAccountId)
@@ -722,7 +723,7 @@ afterEach(async () => {
 
 afterAll(async () => {
   vi.unstubAllEnvs()
-  if (originalVehicleStatus) await prisma.vehicle.update({ where: { id: 'vehicle_001' }, data: { status: originalVehicleStatus } })
+  if (originalVehicle) await prisma.vehicle.update({ where: { id: 'vehicle_001' }, data: originalVehicle })
   if (mobileAdminId) await prisma.account.update({ where: { id: mobileAdminId }, data: { adminStoreId: originalMobileAdminStoreId } })
   await cleanupTestOrders()
   await cleanupWalletArtifacts(customerAccountId)
@@ -1101,6 +1102,27 @@ describe('fulfillment contract', () => {
       await prisma.fulfillmentTask.update({ where: { id: pickupTaskId }, data: { assigneeId: null } })
       await prisma.fulfillmentTaskLog.updateMany({ where: { operatorId: returnStaff.id }, data: { operatorId: null } })
       await prisma.account.deleteMany({ where: { id: { in: [returnStaff.id, otherStaff.id] } } })
+    }
+  })
+
+  it('订单详情按租赁筛选时保留无备注任务，排除托管记录', async () => {
+    const { orderId, orderNo, pickupTaskId } = await createConfirmedOrderWithPickupTask()
+    const query = async (domain: string) => {
+      const response = await app.inject({ method: 'GET',
+        url: `/api/admin/v1/fulfillment/tasks?orderNo=${orderNo}&domain=${domain}`,
+        headers: { authorization: `Bearer ${adminToken}` } })
+      expect(response.statusCode, response.body).toBe(200)
+      return response.json().data.tasks.map((task: { id: string }) => task.id)
+    }
+    try {
+      await prisma.order.update({ where: { id: orderId }, data: { remarks: null } })
+      expect(await query('rental')).toEqual([pickupTaskId])
+      expect(await query('hosting')).toEqual([])
+      await prisma.order.update({ where: { id: orderId }, data: { remarks: 'hosting-owner-car:fixture' } })
+      expect(await query('rental')).toEqual([])
+      expect(await query('hosting')).toEqual([pickupTaskId])
+    } finally {
+      await prisma.order.update({ where: { id: orderId }, data: { remarks: TEST_ORDER_REMARK } })
     }
   })
 
@@ -1710,7 +1732,7 @@ it.each(['普通租赁', '特惠租赁'])('%s从预订付款、交还车到分�
         expect(rejected.statusCode,rejected.body).toBe(409)
         expect(rejected.json().message).toContain('已被占用')
         expect(await prisma.order.findUniqueOrThrow({where:{id:orderId},select:{vehicleId:true,pickupTime:true,returnTime:true,status:true}})).toEqual(beforeSwap)
-        expect(await isRentalInventoryWindowAvailable(prisma,original.id,beforeSwap.pickupTime,beforeSwap.returnTime)).toBe(false)
+        expect(await checkRentalWindowOccupancy(prisma,original.id,beforeSwap.pickupTime,beforeSwap.returnTime)).toBe(false)
         expect(await prisma.vehicleLock.findMany({where:{orderNo,vehicleId:original.id,releasedAt:null}})).toEqual(originalLocks)
       } finally { await prisma.vehicleLock.delete({where:{id:occupied.id}}) }
       const swapped = await swap()

@@ -411,55 +411,40 @@ async function seedRentalRules() {
 }
 
 async function seedSpecialOffers() {
+  // 仅为隔离库连续租赁用例设置整备时长。实际门店由运营配置。
+  const testDefaults = /^\/daodao_test_run_[a-z0-9_]+$/.test(new URL(process.env.DATABASE_URL!).pathname)
+    ? { turnaroundMinutes: 60 } : {}
+  await prisma.specialOfferTemplate.upsert({
+    where: { version: 1 }, update: testDefaults,
+    create: {
+      ...testDefaults, version: 1, announcement: '请按约定时间在{取车门店}取车，并在订单指定门店还车。',
+      packageIncludes: [{ name: '车辆租金', description: '{租期天数}天固定租期，包含约定路线异地还车费' }],
+      bookingNotices: ['套餐按固定租期执行，不支持拆分使用。']
+    }
+  })
   const definitions = [
     {
       id: 'offer_hz_qdh_3d',
-      routeKey: 'hangzhou',
-      routeFrom: '杭州',
-      routeTo: '千岛湖',
       vehicleId: 'vehicle_001',
       pickupStoreId: 'store_hz_001',
       returnStoreIds: ['store_hz_002', 'store_hz_001'],
       packagePriceCents: 128_000,
-      originalPriceCents: 168_000,
       rentalDays: 3,
       totalQuota: 10,
       availableStartDate: '2028-05-10',
       availableEndDate: '2028-06-30',
-      announcement: '固定路线特惠套餐，适合周末轻松出游。',
-      packageIncludes: [
-        { name: '车辆租金', description: '3天2晚固定套餐' },
-        { name: '基础清洁', description: '含交接前基础清洁与检查' }
-      ],
-      bookingNotices: [
-        '套餐按固定租期执行，不支持拆分使用。',
-        '请至少提前30分钟前往门店完成取车核验。'
-      ],
       sort: 1
     },
     {
       id: 'offer_sh_hz_4d',
-      routeKey: 'shanghai',
-      routeFrom: '上海',
-      routeTo: '杭州',
       vehicleId: 'vehicle_002',
       pickupStoreId: 'store_sh_001',
       returnStoreIds: ['store_hz_001'],
       packagePriceCents: 188_000,
-      originalPriceCents: 236_000,
       rentalDays: 4,
       totalQuota: 8,
       availableStartDate: '2028-05-15',
       availableEndDate: '2028-07-15',
-      announcement: '跨城热门线路特惠，覆盖沪杭往返核心场景。',
-      packageIncludes: [
-        { name: '车辆租金', description: '4天3晚固定套餐' },
-        { name: '交付指引', description: '门店现场交付与使用说明' }
-      ],
-      bookingNotices: [
-        '套餐名额有限，以订单创建成功并锁定库存为准。',
-        '取还车门店为固定门店，不支持改为其他门店。'
-      ],
       sort: 2
     }
   ]
@@ -467,8 +452,6 @@ async function seedSpecialOffers() {
   for (const { id, returnStoreIds, ...definition } of definitions) {
     const data = {
       ...definition,
-      packageIncludes: asJson(definition.packageIncludes),
-      bookingNotices: asJson(definition.bookingNotices),
       active: true
     }
     const returnStores = returnStoreIds.map(storeId => ({ store: { connect: { id: storeId } } }))

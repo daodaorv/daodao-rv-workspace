@@ -15,7 +15,7 @@ import { readOssAssetContent } from '../services/media-asset-service.js'
 import { createOssClient, isOssConfigUsable, resolveOssConfig } from '../services/oss-config-service.js'
 import { validateFixedServicePackage } from '../services/service-package.js'
 
-import { isRentalInventoryWindowAvailable } from '../services/special-offer-service.js'
+import { checkRentalWindowOccupancy } from '../services/rental-inventory.js'
 
 const createSchema = z.object({
   serviceType: z.enum(['cleaning', 'repair', 'maintenance', 'inspection']), vehicleId: z.string().trim().optional(), storeId: z.string().trim().optional(), sourceId: z.string().trim().optional(), sourceNo: z.string().trim().min(1).max(120).optional(),
@@ -144,7 +144,7 @@ export async function registerAdminServiceWorkOrderRoutes(app: FastifyInstance) 
         const startDate = inventoryStartAt ? new Date(inventoryStartAt) : new Date()
         const endDate = inventoryEndAt ? new Date(inventoryEndAt) : new Date('9999-12-31T00:00:00Z')
         if (endDate <= startDate) throw createHttpError(400, '占用结束时间须晚于开始时间')
-        if (!await isRentalInventoryWindowAvailable(tx, body.vehicleId, startDate, endDate)) throw createHttpError(409, '车辆在工单占用时段内不可用')
+        if (!await checkRentalWindowOccupancy(tx, body.vehicleId, startDate, endDate)) throw createHttpError(409, '车辆在工单占用时段内不可用')
         await tx.vehicleLock.create({data:{vehicleId:body.vehicleId, accountId:request.user.sub, orderNo:workOrderNo, lockType:'maintenance', startDate, endDate, expiresAt:endDate}})
       }
       const resolved = await resolveActiveCommissionPlan(tx, 'service', feeSnapshot, 'service', id)

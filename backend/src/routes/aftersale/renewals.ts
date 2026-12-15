@@ -1,3 +1,4 @@
+import { assertRenewalWindowAvailable } from '../../services/rental-inventory.js'
 import type { FastifyInstance } from "fastify";
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
@@ -128,23 +129,16 @@ export function registerAftersalePostV1OrdersRenewalsByIdReviewRoute(app: Fastif
       if (!['pending', 'submitted'].includes(currentRenewal.status)) {
         throw createHttpError(409, '续租申请已审核，请刷新后查看')
       }
-      const currentOrder = await tx.order.findUnique({ where: { id: renewal.orderId }, select: { id: true, status: true, vehicleId: true, returnTime: true, orderNo: true, pricingSnapshot: true, commissionFeeSnapshot: true, pickupStoreId: true } })
+      const currentOrder = await tx.order.findUnique({ where: { id: renewal.orderId }, select: { id: true, status: true, vehicleId: true, returnTime: true, orderNo: true, pricingSnapshot: true, commissionFeeSnapshot: true, specialOfferId: true, pickupStoreId: true, returnStoreId: true } })
       if (pickupStoreId && currentOrder?.pickupStoreId !== pickupStoreId) throw createHttpError(404, '未找到续租申请')
       if (!currentOrder || !['ready', 'in_use'].includes(currentOrder.status) || currentOrder.returnTime.getTime() !== renewal.originalReturnTime.getTime()) {
         throw createHttpError(409, '订单状态或还车时间已变化，请重新核对续租申请')
       }
       if (body.action === 'approve' && isSpecialOfferOrder(currentOrder)) throw createHttpError(409, '特惠租车订单不支持续租')
-      const overlapping = await tx.order.findFirst({
-        where: {
-          vehicleId: currentOrder.vehicleId,
-          id: { not: renewal.orderId },
-          status: { notIn: ['cancelled', 'refunded', 'completed'] },
-          pickupTime: { lt: renewal.newReturnTime },
-          returnTime: { gt: renewal.originalReturnTime }
-        },
-        select: { id: true }
-      })
-      if (body.action === 'approve' && overlapping) throw createHttpError(409, '续租区间与后续订单冲突，无法确认')
+      if (body.action === 'approve') {
+        await tx.$queryRaw`SELECT id FROM Vehicle WHERE id = ${currentOrder.vehicleId} FOR UPDATE`
+        await assertRenewalWindowAvailable(tx, currentOrder, renewal.newReturnTime)
+      }
       const quote = body.action === 'approve' ? await loadVehicleRentalQuote(tx, {
         vehicleId: currentOrder.vehicleId,
         pickupTime: renewal.originalReturnTime,
@@ -175,7 +169,7 @@ export function registerAftersalePostV1OrdersRenewalsByIdReviewRoute(app: Fastif
       })
 
       return updatedRenewal
-    })
+    }, { isolationLevel: 'ReadCommitted' })
 
     await createAdminAuditLog(app, {
       module: 'orders',

@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
+import { settleOnlinePayment } from '../src/services/online-payment-service.js'
 import { cancelExpiredRentalOrders } from '../src/services/order-timeout-worker.js'
 
 let app: Awaited<ReturnType<typeof createApp>>
@@ -8,9 +9,9 @@ let accessToken = ''
 let customerAccountId = ''
 let adminToken = ''
 const priceRuleIds = ['special-offer-contract-replacement', 'special-offer-contract-vehicle']
-async function createOcrToken(name = '张三') {
-  const ids = await Promise.all(['front', 'back'].map(async side => (await prisma.fileAsset.create({ data: { kind: 'image', url: `https://example.com/${side}.jpg`, path: `${side}.jpg`, filename: `${side}.jpg`, mimeType: 'image/jpeg', size: 100, uploadedBy: customerAccountId, storageProvider: 'oss', objectKey: `private/users/${customerAccountId}/driver-license/${side}.jpg` } })).id))
-  const session = await prisma.driverLicenseOcrSession.create({ data: { accountId: customerAccountId, frontAssetId: ids[0]!, backAssetId: ids[1]!, licenseNo: '330102199001011234', name, carClass: 'C1', validTo: new Date('2030-12-31T00:00:00.000Z'), expiresAt: new Date(Date.now() + 600000) } })
+async function createOcrToken(name = '张三', accountId = customerAccountId) {
+  const ids = await Promise.all(['front', 'back'].map(async side => (await prisma.fileAsset.create({ data: { kind: 'image', url: `https://example.com/${side}.jpg`, path: `${side}.jpg`, filename: `${side}.jpg`, mimeType: 'image/jpeg', size: 100, uploadedBy: accountId, storageProvider: 'oss', objectKey: `private/users/${accountId}/driver-license/${side}.jpg` } })).id))
+  const session = await prisma.driverLicenseOcrSession.create({ data: { accountId, frontAssetId: ids[0]!, backAssetId: ids[1]!, licenseNo: '330102199001011234', name, carClass: 'C1', validTo: new Date('2030-12-31T00:00:00.000Z'), expiresAt: new Date(Date.now() + 600000) } })
   return session.id
 }
 
@@ -198,7 +199,7 @@ beforeAll(async () => {
   customerAccountId = account.id
   const vehicle = await prisma.vehicle.findUniqueOrThrow({ where: { id: 'vehicle_001' } })
   if (!vehicle.brandModelProfileId) throw new Error('special offer fixture requires a brand model')
-  const priceRule = { active: true, reason: '特惠订单契约测试', createdById: 'test', startDate: '2028-05-20', endDate: '2028-05-23' }
+  const priceRule = { active: true, reason: '特惠订单契约测试', createdById: 'test', startDate: '2028-05-20', endDate: '2028-05-31' }
   await prisma.vehicleRentalPriceRule.create({ data: {
     ...priceRule, id: priceRuleIds[0], name: '特惠测试门店替换价', kind: 'replacement', amountCents: 50000,
     targets: { create: { targetKey: priceRuleIds[0], storeId: vehicle.storeId, brandModelProfileId: vehicle.brandModelProfileId } }
@@ -255,7 +256,7 @@ describe('special offers contract', () => {
   it('lists special offers with miniprogram-compatible payload', async () => {
     const response = await app.inject({
       method: 'GET',
-      url: '/api/v1/special-offers?route=hangzhou&page=1&limit=20'
+      url: '/api/v1/special-offers?cityId=330100&page=1&limit=20'
     })
 
     expect(response.statusCode).toBe(200)
@@ -263,15 +264,16 @@ describe('special offers contract', () => {
       code: 0,
       message: 'success',
       data: {
+        cities: expect.arrayContaining([{ id: '330100', name: '杭州' }]),
         list: expect.arrayContaining([
           expect.objectContaining({
             id: 'offer_hz_qdh_3d',
             route: {
               from: '杭州',
-              to: '千岛湖'
+              to: '杭州'
             },
             packagePrice: 1280,
-            originalPrice: 1680,
+            originalPrice: null,
             rentalDays: 3,
             totalQuota: 10
           })
@@ -284,6 +286,70 @@ describe('special offers contract', () => {
         }
       }
     })
+  })
+
+  it('returns the persisted display price in yuan and keeps the sale price distinct', async () => {
+    const where = { id: 'offer_hz_qdh_3d' }
+    const offer = await prisma.specialOfferProduct.findUniqueOrThrow({ where })
+    try {
+      await prisma.specialOfferProduct.update({ where, data: { originalPriceCents: 165012 } })
+      const response = await app.inject({ method: 'GET', url: `/api/v1/special-offers/${offer.id}` })
+      expect(response.statusCode, response.body).toBe(200)
+      expect(response.json().data).toMatchObject({ packagePrice: 1280, originalPrice: 1650.12 })
+    } finally {
+      await prisma.specialOfferProduct.update({ where, data: { originalPriceCents: offer.originalPriceCents } })
+    }
+  })
+
+  it('新增出发城市自动进入筛选，同城多店去重，同排序同时间跨页按编号稳定展示', async () => {
+    const cityId = 'offer-test-ningbo'
+    const storeIds = ['offer-nb-east', 'offer-nb-west']
+    const vehicleId = 'offer-nb-car'
+    const ids = ['offer-nb-b', 'offer-nb-a']
+    await prisma.city.create({ data: { id: cityId, name: '宁波' } })
+    try {
+      await prisma.store.createMany({ data: storeIds.map(id => ({ id, cityId, name: id, address: '宁波测试店', phone: '000',
+        latitude: 29.87, longitude: 121.55, businessHours: '09:00-18:00', images: [], facilities: [], services: [], supportsCrossStoreReturn: true })) })
+      await prisma.vehicle.create({ data: { id: vehicleId, storeId: storeIds[0]!, name: '城市筛选测试车', brand: '测试', model: '测试',
+        vehicleType: 'motorhome_c', status: 'available', seats: 4, beds: 2, transmission: 'automatic', fuelType: 'diesel',
+        image: '', images: [], features: [], tags: [], businessForms: ['rental'] } })
+      for (const id of ids) await prisma.specialOfferProduct.create({ data: {
+        id, vehicleId, pickupStoreId: storeIds[0]!, packagePriceCents: 188000, rentalDays: 4, totalQuota: 1,
+        availableStartDate: '2028-05-01', availableEndDate: '2028-06-30', sort: 1, createdAt: new Date('2026-12-01T00:00:00Z'),
+        returnStores: { create: [...storeIds, 'store_hz_001'].map(storeId => ({ storeId })) }
+      } })
+      for (const page of [1, 2, 1]) {
+        const response = await app.inject({ method: 'GET', url: `/api/v1/special-offers?cityId=${cityId}&page=${page}&limit=1` })
+        expect(response.statusCode, response.body).toBe(200)
+        const data = response.json().data
+        expect(data.cities.filter((city: { id: string }) => city.id === cityId)).toEqual([{ id: cityId, name: '宁波' }])
+        expect(data.cities).toContainEqual({ id: '330100', name: '杭州' })
+        expect(data.pagination.total).toBe(2)
+        expect(data.list).toMatchObject([{ id: ids[2 - page], route: { from: '宁波', to: '宁波、杭州' } }])
+      }
+    } finally {
+      await prisma.specialOfferProduct.deleteMany({ where: { id: { in: ids } } })
+      await prisma.vehicle.deleteMany({ where: { id: vehicleId } })
+      await prisma.store.deleteMany({ where: { id: { in: storeIds } } })
+      await prisma.city.delete({ where: { id: cityId } })
+    }
+  })
+
+  it('拒绝非营业时间，保留活动余量并按候选还车店分别校验', async () => {
+    const url = '/api/v1/special-offers/offer_hz_qdh_3d/availability?pickupDate=2028-05-20&pickupTime='
+    const closed = await app.inject({ method: 'GET', url: url + '06:00' })
+    expect(closed.json().data).toMatchObject({ available: false, reason: 'pickup_closed', remainingQuota: 10 })
+    const where = { id: 'store_hz_002' }
+    const { businessHours } = await prisma.store.findUniqueOrThrow({ where })
+    try {
+      await prisma.store.update({ where, data: { businessHours: '10:00-18:00' } })
+      const response = await app.inject({ method: 'GET', url: url + '09:00&returnStoreId=store_hz_002' })
+      expect(response.json().data).toMatchObject({ available: false, reason: 'return_closed', returnOptions: expect.arrayContaining([
+        expect.objectContaining({ storeId: 'store_hz_001', available: true })
+      ]) })
+    } finally {
+      await prisma.store.update({ where, data: { businessHours } })
+    }
   })
 
   it('returns offer detail and per-date availability', async () => {
@@ -300,7 +366,7 @@ describe('special offers contract', () => {
         id: 'offer_hz_qdh_3d',
         route: {
           from: '杭州',
-          to: '千岛湖'
+          to: '杭州'
         },
         vehicle: {
           id: 'vehicle_001',
@@ -361,6 +427,35 @@ describe('special offers contract', () => {
       expect(await prisma.order.count({ where: { specialOfferId: offerId } })).toBe(0)
     } finally {
       await prisma.vehicle.update({ where: { id: offer.vehicleId }, data: { status: offer.vehicle.status } })
+    }
+  })
+
+  it('模板发布后旧报价失效，重新确认后锁定条款，后续模板不改原单', async () => {
+    const headers = { authorization: `Bearer ${accessToken}` }
+    const selection = { offerId: 'offer_hz_qdh_3d', returnStoreId: 'store_hz_002', pickupDate: '2028-05-20', pickupTime: '09:00' }
+    const calculate = () => app.inject({ method: 'POST', url: '/api/v1/special-offers/calculate-price', headers, payload: selection })
+    const template = await prisma.specialOfferTemplate.findFirstOrThrow({ orderBy: { version: 'desc' } })
+    const publish = (offset: number) => prisma.specialOfferTemplate.create({ data: {
+      version: template.version + offset, announcement: `公告第${offset}版`, turnaroundMinutes: template.turnaroundMinutes,
+      packageIncludes: [{ name: '租金', description: '{租期天数}天' }], bookingNotices: ['请按时还车']
+    } })
+    const contactInfo = { name: '张三', phone: '13800000000', ocrToken: await createOcrToken() }
+    const create = (quoteVersion: string) => app.inject({ method: 'POST', url: '/api/v1/special-offers/orders', headers, payload: {
+      ...selection, quoteVersion, contactInfo, rentalNoticeVersion: '2026.04.17', rentalNoticeAccepted: true
+    } })
+    try {
+      const old = await calculate()
+      expect(old.statusCode).toBe(200)
+      await publish(1)
+      expect((await create(old.json().data.quoteVersion)).statusCode).toBe(409)
+      const fresh = await calculate()
+      const created = await create(fresh.json().data.quoteVersion)
+      expect(created.statusCode, created.body).toBe(200)
+      await publish(2)
+      const order = await prisma.order.findUniqueOrThrow({ where: { id: created.json().data.orderId } })
+      expect(order.pricingSnapshot).toMatchObject({ specialOffer: { templateVersion: template.version + 1, announcement: '公告第1版' } })
+    } finally {
+      await prisma.specialOfferTemplate.deleteMany({ where: { version: { in: [template.version + 1, template.version + 2] } } })
     }
   })
 
@@ -550,6 +645,112 @@ describe('special offers contract', () => {
     }
   })
 
+
+  it('最后可取日跨月还车，套餐区间原价与选定租期参考价各自按日期计算', async () => {
+    const offerId = 'offer-month-end'
+    const vehicleId = 'vehicle_001'
+    const pickupStoreId = 'store_hz_001'
+    const returnStoreId = pickupStoreId
+    const vehicle = await prisma.vehicle.findUniqueOrThrow({ where: { id: vehicleId } })
+    const rule = { active: true, reason: '跨月价格对照', createdById: 'test', startDate: '2028-06-01', endDate: '2028-06-04' }
+    const post = (url: string, payload: Record<string, unknown>, token = accessToken) =>
+      app.inject({ method: 'POST', url, payload, headers: { authorization: 'Bearer ' + token } })
+    const selection = { pickupDate: '2028-05-31', pickupTime: '10:00', returnStoreId }
+    try {
+      await prisma.specialOfferProduct.create({ data: { id: offerId, vehicleId, pickupStoreId,
+        returnStores: { create: [{ storeId: returnStoreId }] }, packagePriceCents: 188000, rentalDays: 4,
+        availableStartDate: '2028-05-01', availableEndDate: selection.pickupDate, totalQuota: 1 } })
+      const quote = () => post('/api/v1/special-offers/calculate-price', { offerId, ...selection })
+      const missing = await quote()
+      expect(missing.statusCode).toBe(409)
+      expect(missing.json().message).toContain('2028-06-01')
+      await prisma.vehicleRentalPriceRule.create({ data: { ...rule, id: 'month-store', name: '六月门店价', kind: 'replacement', amountCents: 60000,
+        targets: { create: { targetKey: 'month-store', storeId: pickupStoreId, brandModelProfileId: vehicle.brandModelProfileId } } } })
+      await prisma.vehicleRentalPriceRule.create({ data: { ...rule, id: 'month-car', name: '六月车辆差额', kind: 'vehicle_add', amountCents: 10000,
+        targets: { create: { targetKey: 'month-car', vehicleId } } } })
+      const ordinary = await post('/api/v1/orders/calculate-price', { vehicleId, pickupStoreId, returnStoreId,
+        pickupTime: '2028-05-31T10:00:00+08:00', returnTime: '2028-06-04T10:00:00+08:00', insuranceType: 'basic' })
+      const estimate = await post('/api/admin/v1/special-offers/estimate', { vehicleId, pickupStoreId,
+        availableStartDate: selection.pickupDate, availableEndDate: selection.pickupDate, rentalDays: 4 }, adminToken)
+      const special = await quote()
+      for (const result of [ordinary, estimate, special]) expect(result.statusCode, result.body).toBe(200)
+      expect(ordinary.json().data.rentalFee).toBe(500 + 3 * (600 + 100))
+      expect(estimate.json().data).toMatchObject({ averageDailyPrice: 500, originalPrice: 2000 })
+      expect(special.json().data).toMatchObject({ packageFee: 1880, ordinaryReferencePrice: 2600,
+        rentalDays: 4, returnTime: '2028-06-04T02:00:00.000Z' })
+      const expired = await post('/api/v1/special-offers/calculate-price', { ...selection, offerId, pickupDate: '2028-06-01' })
+      expect(expired.statusCode).toBe(400)
+    } finally {
+      await prisma.specialOfferProduct.deleteMany({ where: { id: offerId } })
+      await prisma.vehicleRentalPriceRule.deleteMany({ where: { id: { in: ['month-store', 'month-car'] } } })
+    }
+  })
+
+  it.each([false, true])('超时关单后原档期重新成交，重复迟到到账仅生成一笔待核查流水，跨账号 %s', async crossAccount => {
+    const secondPhone = '13800007891'
+    const selection = { offerId: 'offer_hz_qdh_3d', returnStoreId: 'store_hz_001', pickupDate: '2028-05-20', pickupTime: '09:00' }
+    async function book(token = accessToken, accountId = customerAccountId, phone = '13800000000') {
+      const headers = { authorization: `Bearer ${token}` }
+      const quote = await app.inject({ method: 'POST', url: '/api/v1/special-offers/calculate-price', headers, payload: selection })
+      expect(quote.statusCode, quote.body).toBe(200)
+      const created = await app.inject({ method: 'POST', url: '/api/v1/special-offers/orders', headers, payload: {
+        ...selection, quoteVersion: quote.json().data.quoteVersion, rentalNoticeVersion: '2026.04.17', rentalNoticeAccepted: true,
+        contactInfo: { name: '张三', phone, ocrToken: await createOcrToken('张三', accountId) }
+      } })
+      expect(created.statusCode, created.body).toBe(200)
+      return prisma.order.findUniqueOrThrow({ where: { id: created.json().data.orderId } })
+    }
+    const first = await book()
+    const identity = { appId: 'fixture-app', merchantId: 'fixture-merchant', payerId: 'fixture-user' }
+    const payment = await prisma.payment.create({ data: {
+      orderId: first.id, orderNo: first.orderNo, paymentNo: 'late-' + first.orderNo, paymentMethod: 'wechat',
+      amount: first.actualAmount, status: 'failed', paymentParams: { mode: 'online', ...identity }
+    } })
+    try {
+      await cancelExpiredRentalOrders(prisma, first.paymentDeadline!)
+      const buyer = crossAccount ? await registerTestCustomer(secondPhone) : { token: accessToken, accountId: customerAccountId }
+      const replacement = await book(buyer.token, buyer.accountId, crossAccount ? secondPhone : '13800000000')
+      expect(replacement.accountId === first.accountId).toBe(!crossAccount)
+      const notice = { ...identity, provider: 'wechat' as const, paymentNo: payment.paymentNo, transactionId: 'tx-' + first.id,
+        amount: first.actualAmount, paidAt: new Date(first.paymentDeadline!.getTime() - 1000) }
+      await Promise.all([settleOnlinePayment(notice), settleOnlinePayment(notice)])
+      expect(await prisma.financialPostingLedger.findMany({ where: { relatedId: payment.id } })).toMatchObject([
+        { status: 'pending_review', amount: first.actualAmount, orderId: first.id, accountId: first.accountId }
+      ])
+      expect(await prisma.order.findUniqueOrThrow({ where: { id: first.id } })).toMatchObject({ status: 'cancelled' })
+      expect(await prisma.order.findUniqueOrThrow({ where: { id: replacement.id } })).toMatchObject({ status: 'pending' })
+      expect(await prisma.vehicleLock.findMany({ where: { orderNo: { in: [first.orderNo, replacement.orderNo] }, releasedAt: null } })).toMatchObject([{ orderNo: replacement.orderNo, accountId: buyer.accountId }])
+    } finally {
+      await prisma.financialPostingLedger.deleteMany({ where: { relatedId: payment.id } })
+      await prisma.payment.delete({ where: { id: payment.id } })
+      if (crossAccount) await cleanupTestAccountByPhone(secondPhone)
+    }
+  })
+
+  it('不同日期并发争最后名额，失败方收到售罄原因且不占车', async () => {
+    const headers = { authorization: `Bearer ${accessToken}` }
+    const where = { id: 'offer_hz_qdh_3d' }
+    const { totalQuota } = await prisma.specialOfferProduct.findUniqueOrThrow({ where })
+    await prisma.specialOfferProduct.update({ where, data: { totalQuota: 1 } })
+    try {
+      const payloads = await Promise.all(['2028-05-20', '2028-05-28'].map(async pickupDate => {
+        const selection = { offerId: where.id, pickupDate, pickupTime: '09:00', returnStoreId: 'store_hz_001' }
+        const quote = await app.inject({ method: 'POST', url: '/api/v1/special-offers/calculate-price', headers, payload: selection })
+        expect(quote.statusCode, quote.body).toBe(200)
+        return { ...selection, quoteVersion: quote.json().data.quoteVersion, rentalNoticeVersion: '2026.04.17', rentalNoticeAccepted: true,
+          contactInfo: { name: '张三', phone: '13800000000', ocrToken: await createOcrToken() } }
+      }))
+      const results = await Promise.all(payloads.map(payload => app.inject({ method: 'POST', url: '/api/v1/special-offers/orders', headers, payload })))
+      expect(results.map(r => r.statusCode).sort()).toEqual([200, 409])
+      expect(results.find(r => r.statusCode === 409)?.json().message).toContain('名额已满')
+      const orders = await prisma.order.findMany({ where: { specialOfferId: where.id, accountId: customerAccountId } })
+      expect(orders).toHaveLength(1)
+      expect(await prisma.vehicleLock.count({ where: { orderNo: orders[0]!.orderNo, releasedAt: null } })).toBe(1)
+      expect(await prisma.driverLicenseOcrSession.count({ where: { id: { in: payloads.map(p => p.contactInfo.ocrToken) } } })).toBe(1)
+    } finally {
+      await prisma.specialOfferProduct.update({ where, data: { totalQuota } })
+    }
+  })
 
   it('allows only one overlapping booking when ordinary and special rental submit concurrently', async () => {
     const headers = { authorization: `Bearer ${accessToken}` }

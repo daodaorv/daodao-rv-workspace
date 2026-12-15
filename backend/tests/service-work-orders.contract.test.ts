@@ -55,16 +55,16 @@ it('同车同档期并发维修只发布一单，取消后释放该单占用', a
   expect((await prisma.vehicleLock.findUniqueOrThrow({where:{id:lock.id}})).releasedAt).not.toBeNull()
 })
 it('未填写完工日期的维修持续阻止未来预订，直到取消',async()=>{
-  const {isRentalInventoryWindowAvailable}=await import('../src/services/special-offer-service.js')
+  const {checkRentalWindowOccupancy}=await import('../src/services/rental-inventory.js')
   const headers={authorization:'Bearer '+admin},url='/api/admin/v1/service-work-orders',vehicleId='vehicle_001'
   const start=new Date('2099-03-10T10:00:00Z'),end=new Date('2099-03-12T10:00:00Z')
-  expect(await isRentalInventoryWindowAvailable(prisma,vehicleId,start,end)).toBe(true)
+  expect(await checkRentalWindowOccupancy(prisma,vehicleId,start,end)).toBe(true)
   const opened=await app.inject({method:'POST',url,headers,payload:{serviceType:'repair',vehicleId,publishedAmountCents:0,executorAmountCents:0,inventoryStartAt:'2098-08-10T10:00:00Z'}})
   expect(opened.statusCode,opened.body).toBe(200)
-  expect(await isRentalInventoryWindowAvailable(prisma,vehicleId,start,end)).toBe(false)
+  expect(await checkRentalWindowOccupancy(prisma,vehicleId,start,end)).toBe(false)
   const cancelled=await app.inject({method:'POST',url:url+'/'+opened.json().data.id+'/cancel',headers,payload:{note:'取消长期维修'}})
   expect(cancelled.statusCode,cancelled.body).toBe(200)
-  expect(await isRentalInventoryWindowAvailable(prisma,vehicleId,start,end)).toBe(true)
+  expect(await checkRentalWindowOccupancy(prisma,vehicleId,start,end)).toBe(true)
 })
 afterAll(async () => {
   if (workOrderId) {

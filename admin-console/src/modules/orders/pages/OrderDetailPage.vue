@@ -127,6 +127,15 @@
               <el-descriptions-item label="应补款">{{ formatAmount(detail.specialOfferReturnSettlement.amountDueCents / 100) }}</el-descriptions-item>
             </template>
           </el-descriptions>
+          <details v-if="detail.specialOfferReturnSettlement?.rentalQuote?.days.length">
+            <summary>逐日历史租金</summary>
+            <el-table :data="detail.specialOfferReturnSettlement.rentalQuote.days" row-key="date" max-height="320" border>
+              <el-table-column prop="date" label="计费日期" />
+              <el-table-column label="历史日租金" align="right">
+                <template #default="{ row }">{{ formatAmount(row.finalDailyPriceCents / 100) }}</template>
+              </el-table-column>
+            </el-table>
+          </details>
         </section>
         <section v-if="detail.driverLicenseSnapshot" class="detail-section">
           <div class="section-header">
@@ -1695,6 +1704,11 @@ async function loadDetail(options: { force?: boolean } = {}) {
 }
 
 function goBack() {
+  if (route.query.fromSpecialOffers === '1') {
+    const { tab, keyword, status, page, schedule, scope } = route.query
+    router.push({ name: 'special-offers', query: { tab, keyword, status, page, schedule, scope } })
+    return
+  }
   router.push({ name: 'orders' })
 }
 

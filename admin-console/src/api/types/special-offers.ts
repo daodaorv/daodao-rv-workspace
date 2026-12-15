@@ -40,7 +40,7 @@ export interface AdminSpecialOfferCancellationPolicyRecord {
 
 export interface AdminSpecialOfferRecord {
   id: string
-  routeKey: string
+  saleReason: string
   route: {
     from: string
     to: string
@@ -80,36 +80,91 @@ export interface AdminSpecialOfferListPayload {
 export type AdminSpecialOfferDetailPayload = AdminSpecialOfferRecord
 
 export interface UpdateAdminSpecialOfferParams {
-  routeKey?: string
-  routeFrom?: string
-  routeTo?: string
+  expectedUpdatedAt?: string
   vehicleId?: string
   pickupStoreId?: string
   returnStoreIds?: string[]
   packagePrice?: number
-  originalPrice?: number
   rentalDays?: number
   totalQuota?: number
   availableStartDate?: string
   availableEndDate?: string
-  announcement?: string
-  packageIncludes?: AdminSpecialOfferPackageIncludeRecord[]
-  bookingNotices?: string[]
   active?: boolean
   sort?: number
 }
 
 export type CreateAdminSpecialOfferParams = UpdateAdminSpecialOfferParams & {
-  routeKey: string
-  routeFrom: string
-  routeTo: string
   vehicleId: string
   pickupStoreId: string
   returnStoreIds: string[]
   packagePrice: number
-  originalPrice: number
   rentalDays: number
   totalQuota: number
   availableStartDate: string
   availableEndDate: string
+}
+
+export interface OfferTemplate {
+  version: number
+  announcement: string
+  packageIncludes: AdminSpecialOfferPackageIncludeRecord[]
+  bookingNotices: string[]
+  turnaroundMinutes: number | null
+}
+export type OfferTemplateWithHistory = OfferTemplate & { history: OfferTemplate[] }
+export interface OfferSchedule {
+  vehicleId: string
+  storeName: string
+  status: string
+  items: Array<{
+    kind: string
+    status: string
+    start: string
+    end: string | null
+    from: string
+    to: string
+    orderId: string | null
+    orderNo: string | null
+    offerId: string | null
+  }>
+}
+export interface OfferEstimateParams {
+  vehicleId: string
+  pickupStoreId: string
+  availableStartDate: string
+  availableEndDate: string
+  rentalDays: number
+}
+export interface OfferEstimate {
+  originalPrice: number
+  averageDailyPrice: number
+}
+export interface OfferStoreOption {
+  id: string
+  name: string
+  cityId?: string
+  cityName?: string
+  supportsCrossStoreReturn?: boolean
+}
+export interface OfferVehicleOption {
+  id: string
+  name: string
+  licensePlate?: string | null
+  storeId: string
+  image?: string | null
+}
+export interface OfferOptionByKind {
+  stores: OfferStoreOption
+  vehicles: OfferVehicleOption
+}
+export type OfferOptionsFilter = { kind: 'stores' } | { kind: 'vehicles'; pickupStoreId: string }
+export interface OfferOptionsPage<T> {
+  items: T[]
+  pagination: PaginationPayload
+}
+export interface OfferAsset {
+  assetId: string
+  purpose: 'cover' | 'gallery' | 'detail' | 'video'
+  url: string
+  filename: string
 }

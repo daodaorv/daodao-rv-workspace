@@ -1,8 +1,8 @@
 import { freezeRentalShareReward } from '../../services/rental-share-reward.js'
 import { resolveRentalCommissionAtBooking } from '../../services/rental-commission.js'
-import { loadActiveRentalPriceRules, quoteVehicleRental } from '../../services/vehicle-rental-pricing-service.js'
+import { currentTemplate, renderTerms, ordinaryRental, routeTerms } from '../../services/special-offer-terms.js'
 import { createHash } from 'node:crypto'
-import { resolveRentalBaseFees } from '../../services/rental-base-fees.js'
+import { requireListedHostingForRental } from '../../services/hosting-rental-admission.js'
 import { snapshotVehicleCosts } from '../../services/vehicle-cost-service.js'
 import { customAlphabet } from 'nanoid'
 import type { Coupon, Prisma } from '@prisma/client'
@@ -14,7 +14,6 @@ import { requireDriverLicenseOcr } from '../../services/driver-license-ocr.js'
 import { getCouponAvailability } from '../../services/coupon-service.js'
 import {
   addDays,
-  assertRentalInventoryWindow,
   buildSpecialOfferBreakdown,
   calculateSpecialOfferPrice,
   findPublicSpecialOfferById,
@@ -39,7 +38,7 @@ import { buildRentalGuaranteeSnapshot, resolveRentalGuaranteeConfig } from '../.
 const orderNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 6)
 
 const listSpecialOffersQuerySchema = z.object({
-  route: z.string().trim().optional(),
+  cityId: z.string().trim().optional(),
   priceRange: z.string().trim().optional(),
   sortBy: z.string().trim().optional(),
   page: z.coerce.number().int().min(1).default(1),
@@ -47,6 +46,7 @@ const listSpecialOffersQuerySchema = z.object({
 })
 
 const availabilityQuerySchema = z.object({
+  returnStoreId: z.string().trim().min(1).optional(),
   pickupDate: z.string().trim().min(1),
   pickupTime: z.string().trim().optional()
 })
@@ -148,7 +148,7 @@ type ActiveOffer = NonNullable<Awaited<ReturnType<typeof findPublicSpecialOfferB
 function selectReturnStore(offer: ActiveOffer, returnStoreId: string) {
   const selectedStore = offer.returnStores.find(entry => entry.storeId === returnStoreId)?.store
   if (!selectedStore || selectedStore.status !== 'active') throw createBusinessHttpError(400, '请选择套餐指定的可用还车门店')
-  if (offer.pickupStore.status !== 'active' || offer.vehicle.storeId !== offer.pickupStoreId || offer.vehicle.status === 'retired') {
+  if (offer.pickupStore.status !== 'active' || offer.vehicle.status === 'retired') {
     throw createBusinessHttpError(409, '套餐车辆暂无法在指定门店交付')
   }
   return selectedStore
@@ -167,8 +167,8 @@ async function resolveOfferFees(db: Prisma.TransactionClient, offer: ActiveOffer
   return { dynamic, insurance, insuranceType, services, rentalServices, storeFee, additionalServicesFee, serviceFee: additionalServicesFee + storeFee }
 }
 
-function versionForOffer(offer: ActiveOffer, params: { returnStoreId: string; pickupTime: Date; fees: Awaited<ReturnType<typeof resolveOfferFees>>; price: ReturnType<typeof calculateSpecialOfferPrice>; guarantees: Awaited<ReturnType<typeof resolveRentalGuaranteeConfig>> }) {
-  return createHash('sha256').update(JSON.stringify([offer.id, offer.updatedAt, offer.vehicleId, offer.pickupStoreId, params.returnStoreId, params.pickupTime, params.fees, params.price, params.guarantees])).digest('hex')
+function versionForOffer(offer: ActiveOffer, params: { terms: unknown; returnStoreId: string; pickupTime: Date; fees: Awaited<ReturnType<typeof resolveOfferFees>>; price: ReturnType<typeof calculateSpecialOfferPrice>; guarantees: Awaited<ReturnType<typeof resolveRentalGuaranteeConfig>> }) {
+  return createHash('sha256').update(JSON.stringify([offer.id, offer.updatedAt, offer.vehicleId, params.terms, offer.pickupStoreId, params.returnStoreId, params.pickupTime, params.fees, params.price, params.guarantees])).digest('hex')
 }
 
 function assertPositiveOfferPrice(price: ReturnType<typeof calculateSpecialOfferPrice>) {
@@ -231,7 +231,7 @@ export async function registerSpecialOfferRoutes(app: FastifyInstance) {
   app.get('/v1/special-offers/:id/availability', async (request, reply) => {
     const params = request.params as { id: string }
     const query = availabilityQuerySchema.parse(request.query)
-    const payload = await getPublicSpecialOfferAvailability(prisma, params.id, query.pickupDate, query.pickupTime)
+    const payload = await getPublicSpecialOfferAvailability(prisma, params.id, query.pickupDate, query.pickupTime, query.returnStoreId)
 
     if (!payload) {
       return reply.status(404).send({ code: 404, message: '特惠套餐不存在', data: null })
@@ -259,7 +259,7 @@ export async function registerSpecialOfferRoutes(app: FastifyInstance) {
       return reply.status(400).send({ code: 400, message: '取车日期不在套餐范围内', data: null })
     }
 
-    const availability = await getPublicSpecialOfferAvailability(prisma, offer.id, body.pickupDate, body.pickupTime)
+    const availability = await getPublicSpecialOfferAvailability(prisma, offer.id, body.pickupDate, body.pickupTime, returnStore.id)
     if (!availability?.available) {
       return reply.status(409).send({ code: 409, message: availability?.message ?? '该日期已无可用名额', data: null })
     }
@@ -273,8 +273,16 @@ export async function registerSpecialOfferRoutes(app: FastifyInstance) {
     const price = calculateSpecialOfferPrice(offer, fees.insuranceType, couponResolution?.discountCents ?? 0, fees.insurance?.priceCents, fees.insurance?.amountCents, fees.serviceFee)
     assertPositiveOfferPrice(price)
 
+    const [template, reference, routeFees, notice] = await Promise.all([
+      currentTemplate(prisma), ordinaryRental(prisma, offer.vehicleId, offer.pickupStoreId, pickupTime, addDays(pickupTime, offer.rentalDays)),
+      routeTerms(prisma, offer.pickupStore, returnStore),
+      prisma.rentalRuleDocument.findUnique({ where: { productType: 'special-offer' }, select: { version: true, sections: true } })
+    ])
+    const terms = { template: template.version, reference, routeFees, notice }
     return success({
       ...toAmountPayload(price),
+      ordinaryReferencePrice: centsToYuan(reference.ordinaryQuote.rentalFeeCents + routeFees.crossStoreReturnFeeCents),
+      ...renderTerms(template, offer, returnStore.name),
       breakdown: buildSpecialOfferBreakdown(offer, price.insuranceFeeCents, price.serviceFeeCents, price.discountCents),
       rentalDays: offer.rentalDays,
       returnTime: addDays(pickupTime, offer.rentalDays).toISOString(),
@@ -282,7 +290,7 @@ export async function registerSpecialOfferRoutes(app: FastifyInstance) {
       returnStoreId: returnStore.id,
       storeServiceFee: centsToYuan(fees.storeFee),
       valueFees: fees.dynamic?.items ?? [],
-      quoteVersion: versionForOffer(offer, { returnStoreId: returnStore.id, pickupTime, fees, price, guarantees: guaranteeConfig }),
+      quoteVersion: versionForOffer(offer, { terms, returnStoreId: returnStore.id, pickupTime, fees, price, guarantees: guaranteeConfig }),
       vehicleDepositAmount: centsToYuan(guaranteeConfig.vehicleDepositCents),
       violationDepositAmount: centsToYuan(guaranteeConfig.violationDepositCents)
     })
@@ -314,7 +322,7 @@ export async function registerSpecialOfferRoutes(app: FastifyInstance) {
       return reply.status(400).send({ code: 400, message: '取车日期不在套餐范围内', data: null })
     }
 
-    const availability = await getPublicSpecialOfferAvailability(prisma, offer.id, body.pickupDate, body.pickupTime)
+    const availability = await getPublicSpecialOfferAvailability(prisma, offer.id, body.pickupDate, body.pickupTime, returnStore.id)
     if (!availability?.available) {
       return reply.status(409).send({ code: 409, message: availability?.message ?? '该日期已无可用名额', data: null })
     }
@@ -332,28 +340,32 @@ export async function registerSpecialOfferRoutes(app: FastifyInstance) {
     const price = calculateSpecialOfferPrice(offer, fees.insuranceType, couponResolution?.discountCents ?? 0, fees.insurance?.priceCents, fees.insurance?.amountCents, fees.serviceFee)
     assertPositiveOfferPrice(price)
     const guaranteeConfig = await resolveRentalGuaranteeConfig(prisma)
-    const quoteVersion = versionForOffer(offer, { returnStoreId: returnStore.id, pickupTime, fees, price, guarantees: guaranteeConfig })
+    const [template, reference, routeFees] = await Promise.all([
+      currentTemplate(prisma), ordinaryRental(prisma, offer.vehicleId, offer.pickupStoreId, pickupTime, returnTime),
+      routeTerms(prisma, offer.pickupStore, returnStore)
+    ])
+    const terms = { template: template.version, reference, routeFees, notice }
+    const quoteVersion = versionForOffer(offer, { terms, returnStoreId: returnStore.id, pickupTime, fees, price, guarantees: guaranteeConfig })
     if (body.quoteVersion !== quoteVersion) throw createBusinessHttpError(409, '套餐报价已变化，请重新确认')
-    const routeFees = await resolveRentalBaseFees(prisma, { pickupStore: offer.pickupStore, returnStore, isDifferentLocation: offer.pickupStoreId !== returnStore.id })
 
     const createdOrder = await prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM \`SpecialOfferProduct\` WHERE id = ${offer.id} FOR UPDATE`
-      await assertRentalInventoryWindow(tx, offer.vehicleId, pickupTime, returnTime)
+      await tx.$queryRaw`SELECT id FROM Vehicle WHERE id = ${offer.vehicleId} FOR UPDATE`
+      await requireListedHostingForRental(tx, offer.vehicleId)
       const frozenOffer = await findPublicSpecialOfferById(tx, offer.id)
       if (!frozenOffer || frozenOffer.updatedAt.getTime() !== offer.updatedAt.getTime() || frozenOffer.vehicleId !== offer.vehicleId || !isSpecialOfferWithinRange(frozenOffer, pickupTime)) throw createBusinessHttpError(409, '套餐已更新，请重新确认')
       selectReturnStore(frozenOffer, returnStore.id)
       const currentNotice = await tx.rentalRuleDocument.findUnique({ where: { productType: 'special-offer' }, select: { version: true, sections: true } })
       if (currentNotice?.version !== notice.version || JSON.stringify(currentNotice.sections) !== JSON.stringify(notice.sections)) throw createBusinessHttpError(409, '租车须知已变化，请重新确认')
-      const currentAvailability = await getPublicSpecialOfferAvailability(tx, offer.id, body.pickupDate, body.pickupTime)
-      if (!currentAvailability?.available) throw createBusinessHttpError(409, '所选时段车辆不可预订')
+      const currentAvailability = await getPublicSpecialOfferAvailability(tx, offer.id, body.pickupDate, body.pickupTime, returnStore.id)
+      if (!currentAvailability?.available) throw createBusinessHttpError(409, currentAvailability?.message ?? '套餐已下架，请重新选择')
       const frozenFees = await resolveOfferFees(tx, frozenOffer, body)
       const frozenGuaranteeConfig = await resolveRentalGuaranteeConfig(tx)
-      if (versionForOffer(frozenOffer, { returnStoreId: returnStore.id, pickupTime, fees: frozenFees, price, guarantees: frozenGuaranteeConfig }) !== quoteVersion) throw createBusinessHttpError(409, '套餐报价已变化，请重新确认')
-      const vehicle = await tx.vehicle.findUniqueOrThrow({ where: { id: offer.vehicleId }, include: { brandModelProfile: true } })
-      if (!vehicle.brandModelProfile || vehicle.brandModelProfile.status !== 'active' || !Array.isArray(vehicle.businessForms) || !vehicle.businessForms.includes('rental')) throw createBusinessHttpError(409, '请先维护车辆租赁运营和品牌型号价格')
-      const rules = (await loadActiveRentalPriceRules(tx)).filter(rule => rule.kind === 'time_factor' || rule.vehicleId === vehicle.id || rule.cityId === frozenOffer.vehicle.store.cityId || rule.storeId === frozenOffer.pickupStoreId)
-      const ordinaryPricingBasis = { vehicleId: vehicle.id, brandModelProfileId: vehicle.brandModelProfile.id, cityId: frozenOffer.vehicle.store.cityId, storeId: frozenOffer.pickupStoreId, cityName: frozenOffer.vehicle.store.city.name, basePriceCents: vehicle.brandModelProfile.rentalBasePriceCents, rules }
-      const ordinaryQuote = quoteVehicleRental({ ...ordinaryPricingBasis, pickupTime, returnTime })
+      const frozenTemplate = await currentTemplate(tx)
+      const frozenReference = await ordinaryRental(tx, offer.vehicleId, offer.pickupStoreId, pickupTime, returnTime)
+      const frozenTerms = { template: frozenTemplate.version, reference: frozenReference, routeFees, notice: currentNotice }
+      if (versionForOffer(frozenOffer, { terms: frozenTerms, returnStoreId: returnStore.id, pickupTime, fees: frozenFees, price, guarantees: frozenGuaranteeConfig }) !== quoteVersion) throw createBusinessHttpError(409, '套餐报价已变化，请重新确认')
+      const { ordinaryPricingBasis, ordinaryQuote } = frozenReference
       const pricingSnapshot = {
         ...ordinaryQuote,
         rentalFeeCents: price.packageFeeCents,
@@ -365,9 +377,10 @@ export async function registerSpecialOfferRoutes(app: FastifyInstance) {
         specialOffer: {
           offerId: offer.id, offerVersion: offer.updatedAt.toISOString(), packageFeeCents: price.packageFeeCents,
           packagePaidCents: Math.max(price.packageFeeCents - price.discountCents, 0), pickupStoreId: offer.pickupStoreId,
-          returnStoreId: returnStore.id, routeFrom: offer.routeFrom, selectedReturnStoreName: returnStore.name,
+          returnStoreId: returnStore.id, routeFrom: offer.pickupStore.city.name, selectedReturnStoreName: returnStore.name,
           originalRouteFeeCents: routeFees.crossStoreReturnFeeCents, originalRouteFee: routeFees.crossStoreReturnCharge,
-          ordinaryPricingBasis, packageIncludes: offer.packageIncludes, bookingNotices: offer.bookingNotices,
+          originalPriceCents: frozenOffer.originalPriceCents,
+          ordinaryPricingBasis, ...renderTerms(frozenTemplate, frozenOffer, returnStore.name),
           returnPolicyNotice: SPECIAL_OFFER_RETURN_POLICY_NOTICE,
           cancellationPolicy: SPECIAL_OFFER_CANCELLATION_POLICY, noticeVersion: notice.version, noticeSections: notice.sections,
           feeItems: { insuranceCents: price.insuranceFeeCents, additionalServicesCents: frozenFees.additionalServicesFee, storeServiceFeeCents: frozenFees.storeFee, discountCents: price.discountCents }
@@ -440,7 +453,7 @@ export async function registerSpecialOfferRoutes(app: FastifyInstance) {
         data: {
           orderId: order.id,
           status: 'pending',
-          message: `特惠套餐订单已创建：${offer.routeFrom}→${returnStore.name}`
+          message: `特惠套餐订单已创建：${offer.pickupStore.city.name}→${returnStore.name}`
         }
       })
 

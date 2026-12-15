@@ -1,5 +1,8 @@
 <template>
-  <view class="renewal-page">
+  <view v-if="isSpecialOffer" class="renewal-page">
+    <view class="card">特惠套餐不支持续租，请按约定时间和门店还车。</view>
+  </view>
+  <view v-else class="renewal-page">
     <view class="card order-info">
       <view class="info-row">
         <text class="label">订单编号</text>
@@ -72,6 +75,7 @@ const orderInfo = ref<RenewalInfo>({
   pickupTime: '',
   dailyPrice: 0
 })
+const isSpecialOffer = ref(false)
 const days = ref(1)
 const submitting = ref(false)
 
@@ -125,7 +129,7 @@ const contactStore = () => {
 }
 
 const goToPayment = async () => {
-  if (submitting.value) return
+  if (isSpecialOffer.value || submitting.value) return
   if (!orderInfo.value.orderId && !orderInfo.value.orderNo) {
     uni.showToast({ title: '缺少订单信息', icon: 'none' })
     return
@@ -170,6 +174,10 @@ const loadOrderInfo = async (orderId?: string) => {
     const response: any = await orderApi.getOrderDetail(orderId)
     const payload = response?.data || response
     if (payload) {
+      if (payload.isSpecialOffer || payload.specialOfferId) {
+        isSpecialOffer.value = true
+        return
+      }
       orderInfo.value = {
         orderId: payload.id || orderId,
         orderNo: payload.orderNo,

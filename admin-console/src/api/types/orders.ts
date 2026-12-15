@@ -117,6 +117,7 @@ export interface SpecialOfferReturnSettlementRecord {
   actualReturnedAt: string
   reason: 'overdue' | 'wrong_store'
   rentalCents: number
+  rentalQuote?: { days: Array<{ date: string; finalDailyPriceCents: number }> }
   paidPackageCents: number
   rentalCreditCents: number
   scheduledRouteCents: number

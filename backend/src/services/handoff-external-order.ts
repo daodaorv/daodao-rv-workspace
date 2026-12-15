@@ -6,7 +6,7 @@ import { createBusinessHttpError as createHttpError } from '../lib/http-error.js
 import { findActivePartnerBinding } from './cooperation-partner-identity-service.js'
 import { acquireTransactionLock } from '../lib/transaction-lock.js'
 import { handoffIntakePaused } from './handoff-cutover.js'
-import { isRentalInventoryWindowAvailable } from './special-offer-service.js'
+import { checkRentalWindowOccupancy } from './rental-inventory.js'
 
 const id = z.string().trim().min(1).max(191)
 export const handoffOrderPayload = z.object({
@@ -103,7 +103,7 @@ export async function resolveHandoffOccupancy(tx:Prisma.TransactionClient,body:{
         throw createHttpError(400,'占用时段必须覆盖所选服务和租期')
       }
       const startDate = new Date(Math.min(start.getTime(),...dates.map(date=>date.getTime())))
-      if (!await isRentalInventoryWindowAvailable(tx,matched.id,startDate,end)) throw createHttpError(409,'车辆在所选时段已被占用')
+      if (!await checkRentalWindowOccupancy(tx,matched.id,startDate,end)) throw createHttpError(409,'车辆在所选时段已被占用')
       occupancy = {vehicleId:matched.id,startDate,endDate:end}
     }
   return occupancy
