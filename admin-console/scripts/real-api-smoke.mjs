@@ -253,6 +253,7 @@ async function fetchCustomerOrders(baseUrl, headers) {
   return Array.isArray(ordersPayload?.data?.orders) ? ordersPayload.data.orders : []
 }
 
+// Cancel open orders to release inventory. The isolated database owner reclaims the records with the run database.
 async function cleanupCustomerOrders(baseUrl, headers) {
   const orders = await fetchCustomerOrders(baseUrl, headers)
 
@@ -266,11 +267,6 @@ async function cleanupCustomerOrders(baseUrl, headers) {
         body: JSON.stringify({ reason: 'admin-console smoke cleanup' })
       })
     }
-
-    await requestJson(`${baseUrl}/v1/orders/${order.id}`, {
-      method: 'DELETE',
-      headers
-    }).catch(() => null)
   }
 }
 
@@ -1873,21 +1869,13 @@ if (!statuses.some((item) => item.code === 'ready')) {
   throw new Error('order statuses response missing canonical ready status')
 }
 
-const cancelPayload = await requestJson(`${normalizedBaseUrl}/v1/orders/${orderId}/cancel`, {
+const cancelPayload = await requestJson(`${normalizedBaseUrl}/admin/v1/orders/${orderId}/cancel`, {
   method: 'POST',
   headers: adminHeaders,
   body: JSON.stringify({ reason: 'admin-console smoke cancel' })
 })
 if (cancelPayload?.data?.status !== 'cancelled') {
   throw new Error('admin cancel response invalid')
-}
-
-const deletePayload = await requestJson(`${normalizedBaseUrl}/v1/orders/${orderId}`, {
-  method: 'DELETE',
-  headers: adminHeaders
-})
-if (deletePayload?.data?.success !== true) {
-  throw new Error('admin delete response invalid')
 }
 
 await cleanupCustomerOrders(normalizedBaseUrl, customerHeaders)

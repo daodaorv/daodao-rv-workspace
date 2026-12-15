@@ -1,1 +1,11 @@
 *.sh text eol=lf
+
+# The generated contract checks compare the source and outputs byte for byte.
+/miniprogram/types/vehicle-types.ts text eol=lf
+/backend/src/lib/vehicle-types.ts text eol=lf
+/admin-console/src/shared/vehicle-types.ts text eol=lf
+/mobile-admin/utils/vehicle-types.mjs text eol=lf
+/miniprogram/types/rental-contract.ts text eol=lf
+/backend/src/lib/rental-contract.ts text eol=lf
+/admin-console/src/shared/rental-contract.ts text eol=lf
+/mobile-admin/utils/rental-contract.mjs text eol=lf
