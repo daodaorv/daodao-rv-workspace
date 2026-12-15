@@ -60,7 +60,7 @@
 | 众筹/特惠 | 众筹项目页、特惠服务及其图片字段 | 众筹管理端保存 `thumbnailAssetId/imageAssetIds` 并通过活动资产入口上传；特惠按活动 ID 上传并创建引用 | 历史图片数组不迁移；真实桶仍需环境验收 |
 | 商城/卖车/寄售 | `v1/mall.ts` 卖车图片、`admin-mall.ts` 授权/结算凭证、`admin-sales-orders.ts` 过户凭证、`ops-mall.ts` 交付凭证 | 新上传按申请、委托或订单 ID 写入私有 OSS；业务保存使用 `assetId` 并创建引用 | 旧 URL 数组只作为历史读模型，不接受新写入；统一私有读取持续回归 |
 | 用户资料 | `v1/upload.ts` avatar、driver-license、identity-document、business-license | 头像改为 `avatarAssetId` 关联公共资产；证件为私有并返回 `assetId`，读取核对联系人/账号归属；自动化覆盖越权拒绝 | 真实桶私有 ACL、浏览器和真机验收仍待执行 |
-| 支付/财务 | `v1/payments.ts` 转账凭证、`admin-commission.ts`、`admin-supplier-settlements.ts`、`admin-supplier-recoveries.ts`、合作财务 | 转账、分润、供应商和合作账单凭证写入私有 OSS，按财务实体创建引用并走鉴权读取；事务补偿测试已覆盖 | 历史本地凭证不迁移；真实私有目录和财务页面回归待执行 |
+| 支付/财务 | `v1/payments.ts` 转账凭证、`admin-commission.ts`、合作财务 | 转账、分润和合作账单凭证按财务实体创建私有引用并鉴权读取。旧供应商应付及追回路由中的 OSS 接入与测试为历史记录 | 历史本地凭证不迁移；真实私有目录和财务页面回归待执行 |
 | 履约/服务工单 | `fulfillment.ts`、`ops-service-work-orders.ts`、移动管理端任务/工单页 | 按任务/工单 ID 绑定私有资产，完成接口只接受 `assetIds`，客户端预览走带登录态读取 | 历史附件不迁移；真实移动端和私有桶回归待执行 |
 | 车辆验收 | `vehicle-acceptance.ts`、移动管理端验收组件、PC 验收组件 | 已按验收任务 descriptor 写私有 OSS，业务 JSON 保存资产 ID 并建立引用，读取走鉴权 | 真实移动端操作和私有桶 ACL 待执行 |
 | 静态停放 | `static-parking-custody.ts`、移动管理端静态停放页 | 已使用托管记录 ID 的私有 descriptor、引用和鉴权读取；页面流程自动化已覆盖 | 真实移动端、私有桶和删除保护现场回归待执行 |

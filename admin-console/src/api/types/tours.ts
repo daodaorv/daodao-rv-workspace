@@ -69,26 +69,11 @@ export interface AdminTourDetailPayload extends AdminTourRecord {
   bookingNotices: string[]
   cancellationPolicy: AdminTourCancellationPolicy[]
   batches: AdminTourBatchRecord[]
-  fees?: AdminTourFeeItem[]
 }
 
 export interface AdminTourListQuery {
   status?: string
   keyword?: string
-}
-
-export interface AdminTourFeeItem {
-  id: string
-  tourId: string
-  code: string
-  feeType: 'insurance_fee' | 'services_fee' | 'adult_fee' | 'child_fee' | string
-  name: string
-  description?: string | null
-  pricingUnit: 'per_person' | 'per_child' | 'per_order' | 'fixed' | string
-  priceCents: number
-  status: string
-  effectiveFrom?: string | null
-  effectiveTo?: string | null
 }
 
 export interface CreateAdminTourParams {

@@ -1,7 +1,7 @@
 import { saveBusinessMedia, uploadBusinessDraft } from '../services/business-draft-media.js'
 import { resolveGalleryAssets } from '../services/gallery-media-references.js'
 import { customAlphabet } from 'nanoid'
-import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
+import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { Prisma } from '@prisma/client'
 import type { PrismaClient } from '@prisma/client'
 import { z } from 'zod'
@@ -755,12 +755,6 @@ export function registerOpsTourRoutes(app: FastifyInstance) {
 
 export async function registerAdminTourRoutes(app: FastifyInstance) {
   registerTourOperations(app, (request, action) => ensureAdminActionPermission(app, request, action))
-
-  const migratedTourFees = async (_request: FastifyRequest, reply: FastifyReply) => {
-    return reply.status(410).send({ code: 410, message: '旅游费用已迁移到增值费用中心', data: null })
-  }
-  app.all('/v1/tours/:id/fees', { preHandler: [app.authenticate] }, migratedTourFees)
-  app.all('/v1/tours/:id/fees/:feeId', { preHandler: [app.authenticate] }, migratedTourFees)
 
   app.post('/v1/tours/:id/images', { preHandler: [app.authenticate] }, async (request, reply) => {
     await ensureAdminActionPermission(app, request, 'tour.resources.manage')

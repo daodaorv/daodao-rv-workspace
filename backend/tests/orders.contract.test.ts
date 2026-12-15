@@ -1670,14 +1670,6 @@ describe('orders contract', () => {
       new Error('physical deletion must not open a transaction')
     )
 
-    const expectedResponse = {
-      code: 410,
-      message: 'order deletion is disabled; use visibility or archive actions',
-      data: {
-        reasonCode: 'ORDER_DELETE_DISABLED'
-      }
-    }
-
     try {
       const attempts = [
         { token: accessToken, orderId: createdOrder.id },
@@ -1694,8 +1686,7 @@ describe('orders contract', () => {
           }
         })
 
-        expect(deleteResponse.statusCode).toBe(410)
-        expect(deleteResponse.json()).toEqual(expectedResponse)
+        expect(deleteResponse.statusCode).toBe(404)
         await expect(snapshotOrderTransactionRecords(createdOrder.id)).resolves.toEqual(beforeSnapshot)
       }
 

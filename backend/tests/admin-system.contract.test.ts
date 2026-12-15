@@ -277,7 +277,7 @@ describe('admin system rbac audit contract', () => {
       expect(get.json().data.config).toMatchObject({ publicKeyId: 'PUB_KEY_ID_TEST', appSecret: '[REDACTED]', apiV3Key: '[REDACTED]' })
       expect(get.body).not.toContain(merchantKey)
       expect((await app.inject({ method: 'PUT', url: '/api/admin/v1/system/settings/wechat',
-        headers: { authorization: 'Bearer ' + adminToken }, payload: { config: {}, reason: '旧入口' } })).statusCode).toBe(410)
+        headers: { authorization: 'Bearer ' + adminToken }, payload: { config: {}, reason: '旧入口' } })).statusCode).toBe(404)
     } finally {
       for (const id of ids) await deleteWechatPem(id).catch(() => undefined)
     }

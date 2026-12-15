@@ -843,7 +843,7 @@ describe('admin help article agreement and feedback contracts', () => {
   it('rejects retired text agreement writes while retaining historical reads', async () => {
     for(const method of ['POST','PATCH'] as const){
       const response=await app.inject({method,url:method==='POST'?'/api/admin/v1/help/agreements':'/api/admin/v1/help/agreements/legacy',headers:{authorization:`Bearer ${adminToken}`},payload:{}})
-      expect(response.statusCode).toBe(410)
+      expect(response.statusCode).toBe(404)
     }
     const response=await app.inject({url:'/api/admin/v1/help/agreements',headers:{authorization:`Bearer ${adminToken}`}})
     expect(response.statusCode).toBe(200)

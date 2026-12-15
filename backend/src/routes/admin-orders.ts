@@ -1174,16 +1174,6 @@ export async function registerAdminOrderRoutes(app: FastifyInstance) {
     return success({ status: updated.status, cancellationRequestStatus: updated.cancellationRequestStatus })
   })
 
-  app.delete('/v1/orders/:id', { preHandler: [app.authenticate] }, async (_request, reply) => {
-    return reply.status(410).send({
-      code: 410,
-      message: 'order deletion is disabled; use visibility or archive actions',
-      data: {
-        reasonCode: 'ORDER_DELETE_DISABLED'
-      }
-    })
-  })
-
   app.post('/v1/orders/:id/special-offer/wrong-return', { preHandler: [app.authenticate] }, async request => {
     ensurePcAdminUser(request)
     await ensureAdminActionPermission(app, request, 'orders.amount.adjust')
