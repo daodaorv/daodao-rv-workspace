@@ -9,8 +9,9 @@
         <video v-if="url && video" :src="url" controls /><img v-else-if="url" :src="url" alt="代办原始凭证" />
         <template v-if="item.canReview">
           <el-input v-model="note" type="textarea" maxlength="1000" aria-label="复核意见" placeholder="填写复核意见" />
-          <el-button :disabled="busy || !note.trim()" @click="review('rejected')">驳回</el-button>
-          <el-button type="primary" :disabled="busy || !note.trim()" @click="review('approved')">通过</el-button>
+          <el-button v-if="item.revokeOnly" :disabled="busy || !note.trim()" @click="review('revoke')">原申请人已失去签署权限，作废申请</el-button>
+          <el-button v-else :disabled="busy || !note.trim()" @click="review('rejected')">驳回</el-button>
+          <el-button v-if="!item.revokeOnly" type="primary" :disabled="busy || !note.trim()" @click="review('approved')">通过</el-button>
         </template>
         <p v-else>请由另一名授权总部员工复核。</p>
       </template>
@@ -23,7 +24,7 @@
 import { onBeforeUnmount, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { request, requestBlob } from '../../api/http'
-interface Application { id: string; applicantName: string; onsitePerson: string; reason: string; assetIds: string[]; canReview: boolean }
+interface Application { revokeOnly?: boolean; id: string; applicantName: string; onsitePerson: string; reason: string; assetIds: string[]; canReview: boolean }
 const props = defineProps<{ taskId: string }>()
 const path = () => `/admin/v1/handoff-delegations/${encodeURIComponent(props.taskId)}`
 const item = ref<Application | null>(null)
@@ -47,10 +48,10 @@ async function preview(id: string) {
     if (open.value) { video.value = blob.type.startsWith('video/'); url.value = URL.createObjectURL(blob) }
   })
 }
-async function review(decision: 'approved' | 'rejected') {
+async function review(decision: 'approved' | 'rejected' | 'revoke') {
   await run(async () => {
     await request(`${path()}/${encodeURIComponent(item.value!.id)}/review`, { method: 'POST', body: JSON.stringify({ decision, note: note.value.trim() }) })
-    open.value = false; ElMessage.success(decision === 'approved' ? '已通过代办申请' : '已驳回代办申请')
+    open.value = false; ElMessage.success(decision === 'revoke' ? '已作废，请由接手人重新申请代办' : decision === 'approved' ? '已通过代办申请' : '已驳回代办申请')
   })
 }
 </script>

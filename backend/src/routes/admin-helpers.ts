@@ -144,14 +144,20 @@ export async function getAdminAuthorizationContext(
   }
 }
 
+// A temporary switch to a store session does not revoke headquarters eligibility.
+export async function hasPlatformStaffPermission(db: Prisma.TransactionClient, accountId: string, action: string, session?: { sessionId?: string }) {
+  const account = await db.account.findFirst({
+    where: { id: accountId, userType: 'staff', staffScope: 'headquarters', status: 'active' }, select: { roles: true, usesScopedRoleGrants: true }
+  })
+  if (!account) return false
+  if (session && account.usesScopedRoleGrants && await scopedSessionStore(db, accountId, session.sessionId)) throw createHttpError(403, '请先切换到总部工作台')
+  const roles = await staffScopeRoles(db, accountId, account, 'headquarters', null)
+  return (await resolveRolePermissions(db, roles)).includes(action)
+}
+
 export async function ensurePlatformStaffPermission(app: FastifyInstance, request: { user: { sub: string; userType?: string; sessionId?: string } }, action: string) {
   if (request.user.userType !== 'staff') throw createHttpError(403, '请使用员工账号')
-  const account = await app.prisma.account.findFirst({
-    where: { id: request.user.sub, userType: 'staff', staffScope: 'headquarters', status: 'active' }, select: { roles: true, usesScopedRoleGrants: true }
-  })
-  if (account?.usesScopedRoleGrants && await scopedSessionStore(app.prisma, request.user.sub, request.user.sessionId)) throw createHttpError(403, '请先切换到总部工作台')
-  const roles = account ? await staffScopeRoles(app.prisma, request.user.sub, account, 'headquarters', null) : []
-  if (!account || !(await resolveRolePermissions(app.prisma, roles)).includes(action)) {
+  if (!await hasPlatformStaffPermission(app.prisma, request.user.sub, action, request.user)) {
     throw createHttpError(403, '当前账号没有平台操作权限')
   }
 }

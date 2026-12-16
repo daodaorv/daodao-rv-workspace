@@ -51,14 +51,31 @@ it('合作方独立登录并按项目委托，只能看到自己的单和对外�
         { vehicleId: attributedVehicle.id, sourceType: 'partner', partyId: own.partner.id, role: 'vehicle_source', startedAt: new Date().toISOString() }
       ] } : {}) } }})
   }
+  // Each order matches exactly one predicate. Both partners use the same current vehicle.
+  for (const source of [own, other]) {
+    const segment = { vehicleId: attributedVehicle.id, sourceType: 'partner', partyId: source.partner.id }
+    const outside = { vehicleId: vehicle.id, sourceType: 'platform', role: 'vehicle_source' }
+    const snapshots = {
+      source: { rentalSource: { sourceType: 'partner', sourceOwnerId: source.partner.id } },
+      middle: { rentalFulfillmentSegments: [outside, { ...segment, role: 'vehicle_source' }, outside] },
+      floor: { rentalFulfillmentSegments: [{ ...segment, role: 'vehicle_source_floor' }] }
+    }
+    for (const [kind, attributionSnapshot] of Object.entries(snapshots)) {
+      await app.prisma.order.create({ data: { orderNo: 'PERIOD-' + (source === own ? 'A-' : 'B-') + kind,
+        vehicleId: attributedVehicle.id, accountId: other.account.id, pickupStoreId: store.id, returnStoreId: otherStore.id,
+        pickupTime: new Date(), returnTime: new Date(Date.now() + 86400000), status: 'ready', totalAmount: 1000,
+        actualAmount: 1000, contactName: '测试', contactPhone: '不可见', attributionSnapshot } })
+    }
+  }
   const rentals = (headers:typeof own.headers) => app.inject({url:base+'/vehicle-orders',headers})
   const result = await rentals(own.headers)
-  expect(result.json().data.items.map((item: { orderNo: string }) => item.orderNo).sort()).toEqual(['PARTNER-PORTAL-RENTAL-0', 'PARTNER-PORTAL-RENTAL-2'])
+  expect(result.json().data.items.map((item: { orderNo: string }) => item.orderNo).sort()).toEqual(['PARTNER-PORTAL-RENTAL-0', 'PARTNER-PORTAL-RENTAL-2', 'PERIOD-A-floor', 'PERIOD-A-middle', 'PERIOD-A-source'])
   expect(result.json().data.items.find((item: { orderNo: string }) => item.orderNo === 'PARTNER-PORTAL-RENTAL-0').vehicle)
     .toEqual({ name: attributedVehicle.name, licensePlate: attributedVehicle.licensePlate })
   expect(result.body).not.toContain(vehicle.licensePlate)
   expect(result.body).not.toContain('contactPhone')
-  expect((await rentals(other.headers)).json().data.items).toEqual([expect.objectContaining({ orderNo: 'PARTNER-PORTAL-RENTAL-1' })])
+  expect((await rentals(other.headers)).json().data.items.map((item: { orderNo: string }) => item.orderNo).sort())
+    .toEqual(['PARTNER-PORTAL-RENTAL-1', 'PERIOD-B-floor', 'PERIOD-B-middle', 'PERIOD-B-source'])
   const staff = await app.inject({method:'POST',url:'/api/v1/auth/login',payload:{phone:'13900000000',password:'Passw0rd!'}})
   const configureDiscount = (expectedVersion:number,discountBps:number) => app.inject({
     method:'PUT',url:'/api/admin/v1/handoff-services/payer-discounts/'+own.partner.id,
