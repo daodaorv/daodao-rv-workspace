@@ -1,4 +1,5 @@
 import type { Prisma } from '@prisma/client'
+import { rentalWindowLock } from './rental-inventory.js'
 import { createBusinessHttpError } from '../lib/http-error.js'
 import { createOrReusePickupTaskForOrder } from './order-fulfillment-service.js'
 import { createPlatformHandoffPlan } from './handoff-platform-plan.js'
@@ -70,10 +71,9 @@ export async function progressRentalPayment(tx: Prisma.TransactionClient, orderI
   if (!decision.eligible) return blocked(decision.reason!)
   if (decision.nextStatus === 'ready') {
     await tx.$queryRaw`SELECT \`id\` FROM \`Vehicle\` WHERE \`id\` = ${order.vehicleId} FOR UPDATE`
-    const conflict = await tx.vehicleLock.findFirst({ where: {
-      vehicleId: order.vehicleId, releasedAt: null, expiresAt: { gt: new Date() },
-      startDate: { lte: order.returnTime }, endDate: { gte: order.pickupTime },
-      OR: [{ orderNo: null }, { orderNo: { not: order.orderNo } }, { accountId: { not: order.accountId } }]
+    const conflict = await tx.vehicleLock.findFirst({ where: { vehicleId: order.vehicleId,
+      AND: [rentalWindowLock(new Date(), order.pickupTime, order.returnTime),
+        { OR: [{ orderNo: null }, { orderNo: { not: order.orderNo } }, { accountId: { not: order.accountId } }] }]
     } })
     if (conflict) return blocked('车辆库存已被其他订单锁定')
   }

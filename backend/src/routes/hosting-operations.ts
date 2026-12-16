@@ -98,6 +98,7 @@ type HostingIncomeOrderRecord = Prisma.OrderGetPayload<{
     returnTime: true
     status: true
     remarks: true
+    attributionSnapshot: true
     createdAt: true
     account: {
       select: {
@@ -600,6 +601,7 @@ async function listIncomeOrders(
       returnTime: true,
       status: true,
       remarks: true,
+      attributionSnapshot: true,
       createdAt: true,
       account: {
         select: {
@@ -919,30 +921,39 @@ async function registerHostingLedgerReads(app: FastifyInstance, mobile: boolean)
       const endDate = parseDateBoundary(query.endDate, 'end')
       // Owner filters are not renter filters. Use historical posting first, then completion evidence.
       const vehicleFilter = query.vehicleId ? { vehicleId: query.vehicleId } : {}
-      const [bindings, postedRows] = await Promise.all([
+      const [bindings, postedRows, ownerRows] = await Promise.all([
         app.prisma.hostingVehicleBinding.findMany({ where: vehicleFilter, select: { id: true, status: true, vehicleId: true, accountId: true } }),
-        app.prisma.walletTransaction.findMany({ where: { relatedType: 'hosting_order_income' }, select: { relatedId: true, accountId: true } })
+        app.prisma.walletTransaction.findMany({ where: { relatedType: 'hosting_order_income' }, select: { relatedId: true, accountId: true } }),
+        app.prisma.commissionAllocation.findMany({ where: { partyRole: 'hosting_owner' }, select: { partyId: true, orderId: true } })
       ])
       const postedOwners = new Map(postedRows.flatMap(row => row.relatedId ? [[row.relatedId, row.accountId] as const] : []))
       const postedIds = [...postedOwners.keys()]
       const active = bindings.filter(b => b.status === 'active')
       const currentOwner = new Map<string,string | null>()
       for (const b of active) currentOwner.set(b.vehicleId, currentOwner.has(b.vehicleId) ? null : b.accountId)
-      const orders = await listIncomeOrders(app, { vehicleIds: [], startDate, endDate, scope: { ...(query.vehicleId ? { AND: [{ OR: [{ vehicleId: query.vehicleId }, { attributionSnapshot: { path: '$.rentalFulfillmentSegments[*].vehicleId', array_contains: query.vehicleId } }] }] } : {}), OR: [
-        { id: { in: postedIds } }, { hostingCompletionSnapshot: { is: { bindingId: { not: null } } } },
+      const orders = await listIncomeOrders(app, { vehicleIds: [], startDate, endDate, scope: { ...(query.vehicleId ? { AND: [{ OR: [{ vehicleId: query.vehicleId }, { attributionSnapshot: { path: '$.rentalFulfillmentSegments', array_contains: { vehicleId: query.vehicleId } } }] }] } : {}), OR: [
+        { id: { in: [...new Set([...postedIds, ...ownerRows.map(row => row.orderId)])] } },
+        { hostingCompletionSnapshot: { is: { bindingId: { not: null } } } },
+        { attributionSnapshot: { path: '$.rentalFulfillmentSegments', array_contains: { role: 'hosting_owner', ...(query.vehicleId ? { vehicleId: query.vehicleId } : {}) } } },
         { vehicleId: { in: [...new Set(bindings.map(b => b.vehicleId))] } }
       ] } })
       const snapshots = await app.prisma.hostingOrderCompletionSnapshot.findMany({ where: { orderId: { in: orders.map(o => o.id) } }, select: { orderId: true, ownerAccountId: true } })
       const captured = new Map(snapshots.map(row => [row.orderId, row.ownerAccountId]))
       const ownerFor = (row: typeof orders[number]) => postedOwners.get(row.id) ?? (captured.has(row.id) ? captured.get(row.id) : ['completed','settled'].includes(row.status) ? null : currentOwner.get(row.vehicleId)) ?? null
-      const ownerRows = await app.prisma.commissionAllocation.findMany({ where: { orderId: { in: orders.map(order => order.id) }, partyRole: 'hosting_owner' }, select: { partyId: true, orderId: true } })
       const beneficiaries = new Map<string, string[]>()
       for (const row of ownerRows) {
         const ids = beneficiaries.get(row.orderId) ?? []
         ids.push(row.partyId)
         beneficiaries.set(row.orderId, ids)
       }
-      const ownersFor = (order: typeof orders[number]) => beneficiaries.get(order.id) ?? [ownerFor(order)].filter((id): id is string => id !== null)
+      const ownersFor = (order: typeof orders[number]) => {
+        const snapshot = order.attributionSnapshot as Prisma.JsonObject | null
+        const segments = Array.isArray(snapshot?.rentalFulfillmentSegments) ? snapshot.rentalFulfillmentSegments : []
+        const segmentOwners = segments.flatMap(segment => segment && typeof segment === 'object' && !Array.isArray(segment) &&
+          segment.role === 'hosting_owner' && typeof segment.partyId === 'string' && (!query.vehicleId || segment.vehicleId === query.vehicleId)
+          ? [segment.partyId] : [])
+        return beneficiaries.get(order.id) ?? (segments.length ? [...new Set(segmentOwners)] : [ownerFor(order)].filter((id): id is string => id !== null))
+      }
       const filtered = query.accountId ? orders.filter(row => ownersFor(row).includes(query.accountId!)) : orders
       const metrics = buildIncomeMetrics(filtered)
       const skip = (query.page - 1) * query.pageSize

@@ -3,6 +3,49 @@ import { expect, it } from 'vitest'
 import { prisma } from '../src/lib/prisma.js'
 import { checkRentalInventory, hasSpecialOfferRentalWindow, rentalPickupVehicleFilter } from '../src/services/rental-inventory.js'
 import { reconcileRentalScheduleRisk } from '../src/services/rental-inventory-risk.js'
+import { releaseFinishedHandoffLock } from '../src/services/handoff-inventory-release.js'
+
+it('普通与特惠库存保持外部逾期占用，直到收车、服务和停车全部结束', async () => {
+  const stamp = randomUUID()
+  const day = 86_400_000
+  const now = new Date()
+  const from = new Date(now.getTime() - 2 * day)
+  const to = new Date(now.getTime() - day)
+  const pickupTime = new Date(now.getTime() + day)
+  const returnTime = new Date(now.getTime() + 2 * day)
+  const accountId = (await prisma.account.findUniqueOrThrow({ where: { phone: '13800000000' } })).id
+  const { id: vehicleId, storeId } = await prisma.vehicle.findFirstOrThrow({ where: { status: 'available', businessForms: { array_contains: 'rental' }, orders: { none: {} } } })
+  const order = await prisma.handoffServiceOrder.create({ data: { source: 'external', vehiclePlate: stamp, creatorId: accountId, requestKey: stamp, requestHash: stamp, plannedPickupAt: from, plannedReturnAt: to } })
+  const orderNo = `HANDOFF:${order.id}`
+  const projectCode = `return-${stamp}`
+  try {
+    await prisma.handoffProject.create({ data: { code: projectCode, currentVersion: 1, revisions: { create: { version: 1, name: '收车验收', acceptance: '', unit: 'occurrence', trigger: 'return', externalCents: 0, storeCents: 0, actorId: accountId } } } })
+    const line = await prisma.handoffServiceLine.create({ data: { serviceOrderId: order.id, projectCode, projectVersion: 1, storeId, status: 'in_progress' } })
+    const parking = await prisma.handoffParkingInterval.create({ data: { serviceOrderId: order.id, storeId, enteredBy: accountId, enteredAt: from, entryKey: stamp, openPlate: stamp } })
+    const lock = await prisma.vehicleLock.create({ data: { vehicleId, accountId, orderNo, lockType: 'handoff_external', startDate: from, endDate: to, expiresAt: to } })
+    const ordinary = () => checkRentalInventory(prisma, { vehicleId, pickupTime, returnTime, pickupStoreId: storeId, returnStoreId: storeId, now })
+    const storeWindow = { id: storeId, open: 0, close: 1440 }
+    const special = () => hasSpecialOfferRentalWindow(prisma, { vehicleId, pickupMidnight: pickupTime, lastPickupMidnight: pickupTime, rentalDays: 1, pickup: storeWindow, destinations: [storeWindow], turnaroundMinutes: null })
+    await prisma.$transaction(tx => releaseFinishedHandoffLock(tx, order.id))
+    expect(await ordinary()).toMatchObject({ reason: 'locked' })
+    expect(await special()).toBe(false)
+    await prisma.handoffServiceLine.update({ where: { id: line.id }, data: { status: 'completed' } })
+    await prisma.$transaction(tx => releaseFinishedHandoffLock(tx, order.id))
+    expect(await ordinary()).toMatchObject({ reason: 'locked' })
+    await prisma.handoffParkingInterval.update({ where: { id: parking.id }, data: { exitedAt: now, openPlate: null } })
+    await Promise.all([1, 2].map(() => prisma.$transaction(tx => releaseFinishedHandoffLock(tx, order.id))))
+    expect((await prisma.vehicleLock.findUniqueOrThrow({ where: { id: lock.id } })).releasedAt).not.toBeNull()
+    expect(await ordinary()).toMatchObject({ available: true })
+    expect(await special()).toBe(true)
+  } finally {
+    await prisma.vehicleLock.deleteMany({ where: { orderNo } })
+    await prisma.handoffParkingInterval.deleteMany({ where: { serviceOrderId: order.id } })
+    await prisma.handoffServiceLine.deleteMany({ where: { serviceOrderId: order.id } })
+    await prisma.handoffServiceOrder.delete({ where: { id: order.id } })
+    await prisma.handoffProjectRevision.deleteMany({ where: { projectCode } })
+    await prisma.handoffProject.deleteMany({ where: { code: projectCode } })
+  }
+})
 
 it('前单取消后识别后单缺车，按门店发送一次待办，车辆到店后解除，原订单保持不变', async () => {
   const vehicleId = randomUUID()

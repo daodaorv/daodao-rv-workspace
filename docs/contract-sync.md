@@ -733,6 +733,7 @@ PC与现场 `POST {prefix}/v1/cooperation/parking-services/:id/movements` 严格
 - 员工GET同路径`/print?format=a4|thermal80&version=N`返回冻结快照的HTML；PC提供隔离预览及浏览器打印。A4嵌入照片和已有笔迹，80mm明确为不含完整照片的交接摘要。禁止草稿、错版本或缺图输出；A4照片总量暂限30MB，超限明确失败。尚不是持久化PDF归档或实体打印验收通过。
 - 客户POST `/api/v1/vehicle-acceptances/:taskId/refuse`提交`expectedVersion/contentHash/reason`，暂停为`disputed`且不推进订单；管理端POST同节点`/reopen`提交`expectedVersion/reason`，仅PC管理员可建立新草稿版本，原签字保留但不计入新版本。已完成节点不能通过该接口回退。
 - 验收签署仅接受员工与客户对同一冻结版本分别在线签字。A4 和 80mm 打印用于查阅。PDF 分页及不可变归档待验证。
+- 总部代办由他人复核。申请人在 PC 订单详情通过 `GET /admin/v1/handoff-delegations/:taskId/mine` 查询本人申请。获批后通过 `GET /admin/v1/fulfillment/tasks/:taskId/acceptance/delegations/:delegationId` 核对冻结版本、正文及照片，再向同一路径下的 `/sign` 提交版本、内容哈希及本人签字。订单、车辆或门店变更后须重新申请。
 - 合作计价及分润仅实现纯计算基础和测试，尚未接入正式账单。金额整数分；整组37500分；短停不超过8小时免费、超过8小时不足24小时1000分。长停按北京时间自然日，中间整日各1天，首尾各自超过8小时计1天；实际离场前不生成最终金额。分润使用万分比及稳定尾差分配。
 
 ## 2026-11-29 V1.0 协议填实稿与 V1.2 原件入库

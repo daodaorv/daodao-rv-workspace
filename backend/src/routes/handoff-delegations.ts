@@ -18,17 +18,29 @@ async function handoffContext(tx: Prisma.TransactionClient, id: string) {
   return { orderId: task.order.id, vehicleId: task.order.vehicleId, storeId: task.taskType === 'pickup' ? task.order.pickupStoreId : task.order.returnStoreId, taskType: task.taskType }
 }
 
-export async function consumeHandoffDelegation(tx: Prisma.TransactionClient, taskId: string, id: string, operatorId: string) {
+export async function checkApprovedHandoffDelegation(tx: Prisma.TransactionClient, taskId: string, id: string, operatorId: string) {
   const record = await tx.fulfillmentTaskLog.findFirst({ where: { id, taskId, operatorId, action: 'delegation_requested', status: 'approved' } })
   if (!record) throw createHttpError(403, '请使用本人已获复核通过的代办申请')
   const context = await handoffContext(tx, taskId)
   const snapshot = record.metadata as Prisma.JsonObject
   if (Object.entries(context).some(([key, value]) => snapshot[key] !== value)) throw createHttpError(409, '订单、车辆或门店已变更，请重新申请代办')
+}
+
+export async function consumeHandoffDelegation(tx: Prisma.TransactionClient, taskId: string, id: string, operatorId: string) {
+  await checkApprovedHandoffDelegation(tx, taskId, id, operatorId)
   await tx.fulfillmentTaskLog.update({ where: { id }, data: { status: 'executed' } })
 }
 
 export function registerHandoffDelegations(app: FastifyInstance) {
   const base = '/v1/handoff-delegations/:taskId'
+  app.get(base + '/mine', { preHandler: [app.authenticate] }, async request => {
+    await ensurePlatformStaffPermission(app, request, requestPermission)
+    const { taskId } = request.params as { taskId: string }
+    const where = { taskId, operatorId: request.user.sub, action: 'delegation_requested' }
+    const select = { id: true, status: true } as const
+    const approved = await app.prisma.fulfillmentTaskLog.findFirst({ where: { ...where, status: 'approved' }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], select })
+    return success(approved ?? await app.prisma.fulfillmentTaskLog.findFirst({ where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], select }))
+  })
   app.get('/v1/handoff-delegations', { preHandler: [app.authenticate] }, async request => {
     await ensurePlatformStaffPermission(app, request, reviewPermission)
     const rows = await app.prisma.fulfillmentTaskLog.findMany({ where: { action: 'delegation_requested', status: 'pending_review' }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select: { id: true, taskId: true, task: { select: { taskType: true, order: { select: { orderNo: true } } } } } })
@@ -64,8 +76,8 @@ export function registerHandoffDelegations(app: FastifyInstance) {
     return success(await app.prisma.$transaction(async tx => {
       await tx.$queryRaw`SELECT id FROM FulfillmentTask WHERE id = ${taskId} FOR UPDATE`
       const context = await handoffContext(tx, taskId)
-      const pending = await tx.fulfillmentTaskLog.findFirst({ where: { taskId, action: 'delegation_requested', status: 'pending_review' } })
-      if (pending) throw createHttpError(409, '该任务已有待复核代办申请')
+      const active = await tx.fulfillmentTaskLog.findFirst({ where: { taskId, action: 'delegation_requested', status: { in: ['pending_review', 'approved'] } } })
+      if (active) throw createHttpError(409, active.status === 'approved' ? '该任务已有待签署代办申请' : '该任务已有待复核代办申请')
       const record = await tx.fulfillmentTaskLog.create({ data: { taskId, action: 'delegation_requested', status: 'pending_review', operatorId: request.user.sub, sensitiveOverride: true, note: body.reason, metadata: { ...body, ...context } }, select: { id: true, status: true } })
       await bindFulfillmentPrivateAssets(tx, taskId, request.user.sub, body.assetIds, 'delegation-' + record.id)
       return record

@@ -37,19 +37,28 @@ it('合作方独立登录并按项目委托，只能看到自己的单和对外�
   expect(session.statusCode,session.body).toBe(200)
   own.headers.authorization='Bearer '+session.json().data.accessToken
   const vehicle = await app.prisma.vehicle.findFirstOrThrow()
-  const binding = await app.prisma.cooperationResourceBinding.create({data:{
-    partnerId:own.partner.id,resourceType:'vehicle',resourceId:vehicle.id,relationRole:'vehicle_source'
-  }})
-  await app.prisma.order.create({data:{orderNo:'PARTNER-PORTAL-RENTAL',vehicleId:vehicle.id,accountId:other.account.id,
-    pickupStoreId:store.id,returnStoreId:otherStore.id,pickupTime:new Date(),returnTime:new Date(Date.now()+86400000),
-    status:'ready',totalAmount:1000,actualAmount:1000,contactName:'测试',contactPhone:'不可见'}})
+  const attributedVehicle = await app.prisma.vehicle.create({ data: { id: 'partner-attributed-vehicle', storeId: vehicle.storeId,
+    vehicleType: vehicle.vehicleType, businessForms: ['rental'], brandModelProfileId: vehicle.brandModelProfileId,
+    licensePlate: '归A10001', name: '归属期间车辆甲', brand: vehicle.brand, model: vehicle.model, status: 'available',
+    seats: vehicle.seats, beds: vehicle.beds, transmission: vehicle.transmission, fuelType: vehicle.fuelType,
+    image: vehicle.image, images: vehicle.images as object, features: vehicle.features as object, tags: vehicle.tags as object,
+    sourceType: 'partner', sourceOwnerId: own.partner.id } })
+  for (const [index, source] of [own, other, own].entries()) {
+    await app.prisma.order.create({data:{orderNo:`PARTNER-PORTAL-RENTAL-${index}`,vehicleId:vehicle.id,accountId:other.account.id,
+      pickupStoreId:store.id,returnStoreId:otherStore.id,pickupTime:new Date(),returnTime:new Date(Date.now()+86400000),
+      status:'ready',totalAmount:1000,actualAmount:1000,contactName:'测试',contactPhone:'不可见',
+      attributionSnapshot: { partners: [{ partnerId: source.partner.id, relationRole: 'vehicle_source' }], ...(source === own ? { rentalFulfillmentSegments: [
+        { vehicleId: attributedVehicle.id, sourceType: 'partner', partyId: own.partner.id, role: 'vehicle_source', startedAt: new Date().toISOString() }
+      ] } : {}) } }})
+  }
   const rentals = (headers:typeof own.headers) => app.inject({url:base+'/vehicle-orders',headers})
   const result = await rentals(own.headers)
-  expect(result.json().data.items).toContainEqual(expect.objectContaining({orderNo:'PARTNER-PORTAL-RENTAL'}))
+  expect(result.json().data.items.map((item: { orderNo: string }) => item.orderNo).sort()).toEqual(['PARTNER-PORTAL-RENTAL-0', 'PARTNER-PORTAL-RENTAL-2'])
+  expect(result.json().data.items.find((item: { orderNo: string }) => item.orderNo === 'PARTNER-PORTAL-RENTAL-0').vehicle)
+    .toEqual({ name: attributedVehicle.name, licensePlate: attributedVehicle.licensePlate })
+  expect(result.body).not.toContain(vehicle.licensePlate)
   expect(result.body).not.toContain('contactPhone')
-  expect((await rentals(other.headers)).json().data.items).toEqual([])
-  await app.prisma.cooperationResourceBinding.update({where:{id:binding.id},data:{status:'inactive'}})
-  expect((await rentals(own.headers)).json().data.items).toEqual([])
+  expect((await rentals(other.headers)).json().data.items).toEqual([expect.objectContaining({ orderNo: 'PARTNER-PORTAL-RENTAL-1' })])
   const staff = await app.inject({method:'POST',url:'/api/v1/auth/login',payload:{phone:'13900000000',password:'Passw0rd!'}})
   const configureDiscount = (expectedVersion:number,discountBps:number) => app.inject({
     method:'PUT',url:'/api/admin/v1/handoff-services/payer-discounts/'+own.partner.id,

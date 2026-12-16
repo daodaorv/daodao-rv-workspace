@@ -170,6 +170,20 @@ describe('租赁付款统一推进', () => {
     expect(await prisma.vehicleLock.findUniqueOrThrow({ where: { id: lockId } })).toEqual(original)
     expect(await activeOverlaps(target)).toBe(1)
   })
+  it('外部交接锁逾期但未真实释放时仍阻止付款推进', async () => {
+    const target = await paidOrder()
+    const lock = await prisma.vehicleLock.create({ data: { vehicleId: target.vehicleId, accountId, orderNo: 'HANDOFF:payment-overdue',
+      startDate: new Date(target.pickupTime.getTime() - 86400000), endDate: new Date(Date.now() - 60000),
+      expiresAt: new Date(Date.now() - 60000), lockType: 'handoff_external' } })
+    try {
+      const result = await prisma.$transaction(tx => progressRentalPayment(tx, target.id))
+      expect(result).toMatchObject({ eligible: false, reason: '车辆库存已被其他订单锁定' })
+      expect(await prisma.vehicleLock.findUniqueOrThrow({ where: { id: lock.id } })).toMatchObject({ releasedAt: null })
+      expect(await artifacts(target.id, target.orderNo)).toEqual({ status: 'pending', locks: 0, tasks: 0 })
+    } finally {
+      await prisma.vehicleLock.deleteMany({ where: { id: lock.id } })
+    }
+  })
   it.each([['public', 'public'], ['manual', 'manual'], ['public', 'manual']] as const)('并发 %s / %s 重叠锁仅一个成功', async (first, second) => {
     const target = await order()
     const responses = await contend(target.vehicleId, () => inventoryRequest(target, first), () => inventoryRequest(target, second))

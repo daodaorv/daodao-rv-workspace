@@ -29,6 +29,7 @@ const adminActionRules: AdminActionRule[] = [
   { methods: ['GET'], pattern: /^\/v1\/handoff-delegations$/, actionCode: 'rental.handoff.delegation.review' },
   { methods: ['GET'], pattern: /^\/v1\/handoff-delegations\/[^/]+\/[^/]+\/evidence\/[^/]+$/, actionCode: 'rental.handoff.delegation.review' },
   { methods: ['GET'], pattern: /^\/v1\/handoff-delegations\/[^/]+\/pending$/, actionCode: 'rental.handoff.delegation.review' },
+  { methods: ['GET'], pattern: /^\/v1\/handoff-delegations\/[^/]+\/mine$/, actionCode: 'rental.handoff.delegation.request' },
   { methods: ['POST'], pattern: /^\/v1\/handoff-delegations\/[^/]+\/[^/]+\/review$/, actionCode: 'rental.handoff.delegation.review' },
   { methods: ['POST'], pattern: /^\/v1\/handoff-delegations\/[^/]+(?:\/evidence)?$/, actionCode: 'rental.handoff.delegation.request' },
   { pattern: /^\/v1\/commission(?:\/.*)?$/, actionCode: 'commission.manage' },
@@ -220,7 +221,7 @@ export function registerAdminActionPermissionHook(app: FastifyInstance) {
     const acceptance = /^\/v1\/fulfillment\/tasks\/[^/]+\/acceptance(?:\/|$)/.test(normalizeAdminPath(request.url))
     if (acceptance && actionCode === 'fulfillment.dispatch') {
       const path = normalizeAdminPath(request.url)
-      if (/\/acceptance\/delegations\/[^/]+\/sign$/.test(path)) {
+      if (/\/acceptance\/delegations\/[^/]+(?:\/sign)?$/.test(path)) {
         actionCode = 'rental.handoff.delegation.request'
       } else {
         const { id } = request.params as { id: string }

@@ -1,6 +1,7 @@
+import { staffScopeRoles } from '../services/staff-scope-roles.js'
 import { intakeStoreScope } from './vehicle-intakes.js'
 import { assertVehicleIntakeOpen, completeVehicleIntake } from '../services/vehicle-intake.js'
-import { canEditAcceptanceTask } from '../services/rental-handoff-scope.js'
+import { canEditAcceptanceTask, rentalStaffStore } from '../services/rental-handoff-scope.js'
 import { resolveRolePermissions } from '../services/system-role-service.js'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { Prisma } from '@prisma/client'
@@ -14,7 +15,7 @@ import { acceptanceSignatureSchema } from '../services/acceptance-signature.js'
 import { readPickupGuaranteeReadiness, syncFulfillmentOrderAfterTaskCompletion, writeFulfillmentTaskCompletionResult } from '../services/fulfillment-service.js'
 import { isRentalVehicleChange, rentalPaidNetAmount } from '../services/rental-payment-progression-service.js'
 import { createHttpError, ensurePlatformStaffPermission, getAdminDataScope } from './admin-helpers.js'
-import { consumeHandoffDelegation } from './handoff-delegations.js'
+import { checkApprovedHandoffDelegation, consumeHandoffDelegation } from './handoff-delegations.js'
 import { acceptanceDefinitions, acceptanceAssetIds, acceptanceContentHash, acceptanceContentSchema, acceptanceReadiness, convertLegacyDraft, describeLegacyReview, emptyAcceptanceContent } from '../services/vehicle-acceptance-content.js'
 import { completeCooperationParkingAcceptance, isCooperationParkingTask } from '../services/cooperation-parking.js'
 import { cancelRentalOrderInTransaction } from '../services/rental-order-cancellation-service.js'
@@ -112,8 +113,11 @@ export async function registerVehicleAcceptanceDraftRoutes(app: FastifyInstance,
       await lockAcceptanceParent(tx, target)
       await tx.$queryRaw`SELECT \`id\` FROM \`FulfillmentTask\` WHERE \`id\` = ${id} FOR UPDATE`
       const task = await tx.fulfillmentTask.findUniqueOrThrow({ where: { id }, include: signingTaskInclude })
-      const actor = await tx.account.findFirst({ where: { id: request.user.sub, userType: 'staff', status: 'active' }, select: { roles: true } })
-      if (!actor || !(await resolveRolePermissions(tx, actor.roles)).includes('fulfillment.acceptance.reopen') || !await canEditAcceptanceTask(tx, request.user.sub, task, request.user.sessionId)) throw createHttpError(403, '当前员工无权更正此验收版本')
+      const actor = await tx.account.findFirst({ where: { id: request.user.sub, userType: 'staff', status: 'active' }, select: { roles: true, staffScope: true, usesScopedRoleGrants: true } })
+      const storeId = await rentalStaffStore(tx, request.user.sub, request.user.sessionId)
+      const scope = storeId ? 'store' : actor?.staffScope
+      const roles = actor ? await staffScopeRoles(tx, request.user.sub, actor, scope ?? null, storeId) : []
+      if ((!storeId && scope !== 'headquarters') || !(await resolveRolePermissions(tx, roles, scope)).includes('fulfillment.acceptance.reopen') || !await canEditAcceptanceTask(tx, request.user.sub, task, request.user.sessionId)) throw createHttpError(403, '当前员工无权更正此验收版本')
       if (!openStatuses.includes(task.status) || !signable(task)) throw createHttpError(409, '订单节点已结束或改变，不能更正本次交接')
       await assertSigningOrderOpen(tx, task)
       const record = await tx.vehicleAcceptance.findUnique({ where: { taskId: id } })
@@ -347,6 +351,31 @@ export async function registerVehicleAcceptanceDraftRoutes(app: FastifyInstance,
     const task = await accessibleTask(app, request, id)
     return success(await signAcceptance(app, request, task, 'staff'))
   })
+  app.get(`${prefix}/:id/acceptance/delegations/:delegationId`, { preHandler: [app.authenticate] }, async (request, reply) => {
+    ensureAcceptanceEnabled()
+    await ensurePlatformStaffPermission(app, request, 'rental.handoff.delegation.request')
+    const { id, delegationId } = request.params as { id: string; delegationId: string }
+    const review = await app.prisma.$transaction(async tx => {
+      await checkApprovedHandoffDelegation(tx, id, delegationId, request.user.sub)
+      const record = await tx.vehicleAcceptance.findUnique({ where: { taskId: id }, include: { task: { include: { order: true } } } })
+      if (!record?.contentHash || record.status !== 'awaiting_signatures') throw createHttpError(409, '门店尚未提交待签署验收版本')
+      const existing = await tx.vehicleAcceptanceSignature.findUnique({ where: { acceptanceId_version_role: { acceptanceId: record.id, version: record.version, role: 'staff' } } })
+      if (existing) throw createHttpError(409, '本版本的员工签名已完成')
+      const content = acceptanceContentSchema.parse(record.content)
+      const ids = acceptanceAssetIds(content)
+      const assets = await tx.fileAsset.findMany({ where: { id: { in: ids }, kind: acceptanceMediaKind(id) } })
+      if (assets.length !== ids.length) throw createHttpError(409, '本版本的验收照片缺失，请联系门店核对')
+      return { record, content, assets, snapshot: await readAcceptanceSnapshot(tx, id, record.version) }
+    })
+    const { record, content, assets, snapshot } = review
+    const photos = Object.fromEntries(await Promise.all(assets.map(async asset => [asset.id, await acceptancePhotoDataUrl(app, asset)])))
+    const context = snapshot?.context && typeof snapshot.context === 'object' && !Array.isArray(snapshot.context) ? snapshot.context : null
+    const html = renderAcceptancePrint({ format: 'a4', taskNo: record.task.taskNo, orderNo: record.task.order?.orderNo ?? '',
+      action: record.task.taskType, licensePlate: String(context?.licensePlate ?? ''), version: record.version, contentHash: record.contentHash!,
+      details: context ? { vehicleName: String(context.vehicleName ?? ''), vin: String(context.vin ?? ''), storeName: String(context.storeName ?? ''), contractNo: '' } : undefined,
+      content, photos, signatures: [] })
+    return reply.header('Cache-Control', 'private, no-store').send(success({ version: record.version, contentHash: record.contentHash, html }))
+  })
   app.post(`${prefix}/:id/acceptance/delegations/:delegationId/sign`, { preHandler: [app.authenticate] }, async request => {
     ensureAcceptanceEnabled()
     await ensurePlatformStaffPermission(app, request, 'rental.handoff.delegation.request')
@@ -373,6 +402,10 @@ async function signAcceptance(app: FastifyInstance, request: FastifyRequest, tar
     if (!record || !['awaiting_signatures', 'completed'].includes(record.status) || record.version !== body.expectedVersion || record.contentHash !== body.contentHash) throw createHttpError(409, '签署版本不一致，请重新阅读确认')
     const existing = await tx.vehicleAcceptanceSignature.findUnique({ where: { acceptanceId_version_role: { acceptanceId: record.id, version: record.version, role } } })
     if (existing) {
+      if (delegationId && !await tx.fulfillmentTaskLog.findFirst({ where: { taskId, operatorId: request.user.sub, action: 'acceptance_signed', AND: [
+        { metadata: { path: '$.delegationId', equals: delegationId } }, { metadata: { path: '$.version', equals: record.version } },
+        { metadata: { path: '$.contentHash', equals: body.contentHash } }
+      ] }, select: { id: true } })) throw createHttpError(403, '请使用本人签署时使用的代办申请')
       const stored = acceptanceSignatureSchema.safeParse({ ...body, strokes: existing.strokes })
       const sameStrokes = stored.success && stored.data.strokes.length === body.strokes.length && stored.data.strokes.every((stroke, i) => stroke.length === body.strokes[i].length && stroke.every((point, j) => {
         const submitted = body.strokes[i][j]

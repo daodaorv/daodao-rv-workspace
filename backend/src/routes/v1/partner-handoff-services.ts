@@ -46,21 +46,47 @@ export async function registerPartnerHandoffRoutes(app: FastifyInstance) {
   app.get(base + '/vehicle-orders', async request => {
     const partner = await authenticateBoundPartnerPortal(app, request)
     const { page } = z.object({ page: z.coerce.number().int().min(1).max(100000).default(1) }).strict().parse(request.query)
-    const now = new Date()
-    const bindings = await app.prisma.cooperationResourceBinding.findMany({
-      where: { partnerId: partner.id, resourceType: 'vehicle', relationRole: 'vehicle_source', status: 'active',
-        AND: [{ OR: [{ effectiveFrom: null }, { effectiveFrom: { lte: now } }] },
-          { OR: [{ effectiveTo: null }, { effectiveTo: { gt: now } }] }] },
-      select: { resourceId: true, effectiveFrom: true, createdAt: true }
-    })
-    const rows = bindings.length ? await app.prisma.order.findMany({
-      where: { OR: bindings.map(b => ({ vehicleId: b.resourceId, createdAt: { gte: b.effectiveFrom ?? b.createdAt } })) },
-      select: { orderNo: true, status: true, pickupTime: true, returnTime: true,
+    const rows = await app.prisma.order.findMany({
+      where: { OR: [
+        { attributionSnapshot: { path: '$.partners', array_contains: { partnerId: partner.id, relationRole: 'vehicle_source' } } },
+        { AND: [
+          { attributionSnapshot: { path: '$.rentalSource.sourceType', equals: 'partner' } },
+          { attributionSnapshot: { path: '$.rentalSource.sourceOwnerId', equals: partner.id } }
+        ] },
+        ...['vehicle_source', 'vehicle_source_floor'].map(role => ({
+          attributionSnapshot: { path: '$.rentalFulfillmentSegments', array_contains: { sourceType: 'partner', partyId: partner.id, role } }
+        }))
+      ] },
+      select: { orderNo: true, status: true, pickupTime: true, returnTime: true, attributionSnapshot: true,
         vehicle: { select: { name: true, licensePlate: true } },
         pickupStore: { select: { name: true } }, returnStore: { select: { name: true } } },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip: (page - 1) * 30, take: 31
-    }) : []
-    return success({ items: rows.slice(0, 30), page, hasMore: rows.length > 30 })
+    })
+    const pageRows = rows.slice(0, 30)
+    const attributedVehicleId = (snapshot: unknown) => {
+      if (!snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot)) return null
+      const data = snapshot as Record<string, unknown>
+      const segments: unknown[] = Array.isArray(data.rentalFulfillmentSegments) ? data.rentalFulfillmentSegments : []
+      const matching = segments.find((segment: unknown) => {
+        if (!segment || typeof segment !== 'object' || Array.isArray(segment)) return false
+        const data = segment as Record<string, unknown>
+        return data.sourceType === 'partner' && data.partyId === partner.id && ['vehicle_source', 'vehicle_source_floor'].includes(String(data.role))
+      })
+      if (!matching || typeof matching !== 'object' || Array.isArray(matching)) return null
+      const matchData = matching as Record<string, unknown>
+      return typeof matchData.vehicleId === 'string' ? matchData.vehicleId : null
+    }
+    const vehicleIds = [...new Set(pageRows.map(row => attributedVehicleId(row.attributionSnapshot)).filter((id): id is string => Boolean(id)))]
+    const attributedVehicles = new Map((await app.prisma.vehicle.findMany({ where: { id: { in: vehicleIds } }, select: { id: true, name: true, licensePlate: true } }))
+      .map(({ id, ...vehicle }) => [id, vehicle]))
+    return success({ items: pageRows.map(({ attributionSnapshot, ...row }) => {
+      const vehicleId = attributedVehicleId(attributionSnapshot)
+      const snapshot = attributionSnapshot && typeof attributionSnapshot === 'object' && !Array.isArray(attributionSnapshot)
+        ? attributionSnapshot as Record<string, unknown> : null
+      const hasSegments = Boolean(snapshot && Array.isArray(snapshot.rentalFulfillmentSegments) && snapshot.rentalFulfillmentSegments.length)
+      return { ...row, vehicle: vehicleId ? attributedVehicles.get(vehicleId) ?? { name: '归属期间车辆', licensePlate: null }
+        : hasSegments ? { name: '归属期间车辆', licensePlate: null } : row.vehicle }
+    }), page, hasMore: rows.length > 30 })
   })
   async function read(request: FastifyRequest, id?: string) {
     const partner = await authenticateBoundPartnerPortal(app, request)

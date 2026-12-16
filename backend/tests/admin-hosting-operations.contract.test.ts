@@ -151,6 +151,34 @@ async function createIncomeOrder(input: {
   return order
 }
 
+it('托管收益列表按中间履约段纳入起终均为自营的未入账订单', async () => {
+  const order = await createIncomeOrder({ orderNo: 'HOSTING-SEGMENT-MIDDLE', vehicleId: 'vehicle_001', status: 'completed',
+    actualAmount: 10000, pickupTime: new Date('2031-11-01T08:00:00Z'), returnTime: new Date('2031-11-04T08:00:00Z') })
+  const owner = await ensureAlternateCustomer()
+  try {
+    const segment = (vehicleId: string, sourceType: string, day: number, role: string | null, partyId: string | null) => ({
+      vehicleId, sourceType, role, partyId, startedAt: `2031-11-0${day}T08:00:00.000Z`, endedAt: `2031-11-0${day + 1}T08:00:00.000Z`
+    })
+    await prisma.order.update({ where: { id: order.id }, data: { attributionSnapshot: { rentalFulfillmentSegments: [
+      segment('vehicle_001', 'self_operated', 1, null, null),
+      { ...segment('vehicle_002', 'hosting', 2, 'hosting_owner', owner), basisPoints: 7000 },
+      segment('vehicle_001', 'self_operated', 3, null, null)
+    ] } } })
+    const list = async (query: string) => {
+      const response = await app.inject({ url: `/api/admin/v1/hosting/income-ledger?startDate=2031-11-01&endDate=2031-11-04&${query}`, headers: { authorization: `Bearer ${adminToken}` } })
+      expect(response.statusCode, response.body).toBe(200)
+      return response.json().data.incomeRecords
+    }
+    expect(await list(`accountId=${owner}`)).toContainEqual(expect.objectContaining({ id: order.id, accountId: owner }))
+    expect(await list(`accountId=${owner}&vehicleId=vehicle_002`)).toContainEqual(expect.objectContaining({ id: order.id }))
+    expect(await list(`accountId=${owner}&vehicleId=vehicle_001`)).not.toContainEqual(expect.objectContaining({ id: order.id }))
+    expect(await prisma.walletTransaction.count({ where: { relatedType: 'hosting_order_income', relatedId: order.id } })).toBe(0)
+  } finally {
+    await prisma.orderStatusLog.deleteMany({ where: { orderId: order.id } })
+    await prisma.order.delete({ where: { id: order.id } })
+  }
+})
+
 async function createAdminBinding(vehicleId = 'vehicle_002') {
   const response = await app.inject({
     method: 'POST',

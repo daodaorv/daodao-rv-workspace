@@ -80,8 +80,10 @@ async function inspectWindow(db: Db, input: Window, adjacent: boolean) {
   const now = input.now ?? new Date()
   const [lock, task, reservations] = await Promise.all([
     db.vehicleLock.findFirst({ where: {
-      vehicleId, releasedAt: null, expiresAt: { gt: now }, startDate: { lt: returnTime }, endDate: { gt: pickupTime },
-      ...(excludeOrderNo ? { OR: [{ orderNo: null }, { orderNo: { not: excludeOrderNo } }, { lockType: { not: 'customer_order' } }] } : {})
+      vehicleId, AND: [
+        rentalWindowLock(now, pickupTime, returnTime),
+        ...(excludeOrderNo ? [{ OR: [{ orderNo: null }, { orderNo: { not: excludeOrderNo } }, { lockType: { not: 'customer_order' } }] }] : [])
+      ]
     }, select: { id: true } }),
     unfinishedRentalTask(db, vehicleId),
     db.order.findMany({
@@ -97,6 +99,17 @@ async function inspectWindow(db: Db, input: Window, adjacent: boolean) {
     })
   ])
   return { lock, task, reservations }
+}
+
+export function rentalWindowLock(now: Date, pickupTime: Date, returnTime: Date): Prisma.VehicleLockWhereInput {
+  return {
+    releasedAt: null,
+    startDate: { lt: returnTime },
+    OR: [
+      { expiresAt: { gt: now }, endDate: { gt: pickupTime } },
+      { lockType: 'handoff_external', OR: [{ expiresAt: { lte: now } }, { endDate: { lte: now } }] }
+    ]
+  }
 }
 
 // Non-rental workshop and external service reservations have no rental pickup/return leg.
@@ -148,7 +161,7 @@ export async function hasSpecialOfferRentalWindow(db: Db, config: {
   const [vehicle, { task, reservations }, locks] = await Promise.all([
     db.vehicle.findFirst({ where: { id: vehicleId, ...rentalPickupVehicleFilter(pickup.id, now) }, select: { storeId: true, status: true } }),
     inspectWindow(db, { vehicleId, pickupTime: pickupMidnight, returnTime: horizon, now }, true),
-    db.vehicleLock.findMany({ where: { vehicleId, releasedAt: null, expiresAt: { gt: now }, startDate: { lt: horizon }, endDate: { gt: pickupMidnight } }, select: { startDate: true, endDate: true } })
+    db.vehicleLock.findMany({ where: { vehicleId, ...rentalWindowLock(now, pickupMidnight, horizon) }, select: { startDate: true, endDate: true, expiresAt: true, lockType: true } })
   ])
   if (!vehicle || task || (vehicle.status !== 'available' && !reservations.some(order => order.status === 'in_use'))) return false
 
@@ -163,7 +176,9 @@ export async function hasSpecialOfferRentalWindow(db: Db, config: {
     const canStart = (time: number) => {
       if (time < start || time >= end || time <= now.getTime()) return false
       const minute = (time - start) % dayMs
-      if (minute < open || minute > close || locks.some(lock => lock.startDate.getTime() < time + duration && lock.endDate.getTime() > time)) return false
+      if (minute < open || minute > close || locks.some(lock => lock.startDate.getTime() < time + duration && (
+        lock.endDate.getTime() > time || lock.lockType === 'handoff_external' && (lock.expiresAt <= now || lock.endDate <= now)
+      ))) return false
       return evaluateRentalSchedule({ vehicleId, pickupStoreId: pickup.id, returnStoreId: destination.id, pickupTime: new Date(time), returnTime: new Date(time + duration), now }, vehicle.storeId, reservations, turnaroundMinutes).available
     }
     if (gapStarts.some(time => canStart(Math.ceil(time / minuteMs) * minuteMs))) return true

@@ -189,7 +189,20 @@ it('双端门店独立，解绑收回工作范围，退出和停用使旧员工�
   expect(await app.prisma.fulfillmentTask.findUniqueOrThrow({ where: { id: task.id } })).toMatchObject({ status: 'in_progress', completedAt: null })
   vi.stubEnv('UNIFIED_ACCEPTANCE_ENABLED', 'true')
   try {
-    const sign = () => app.inject({ method: 'POST', url: `/api/ops/v1/tasks/${task.id}/acceptance/delegations/${pending.id}/sign`, headers, payload: {
+    const minePath = `/api/admin/v1/handoff-delegations/${task.id}/mine`
+    const delegationPath = `/api/admin/v1/fulfillment/tasks/${task.id}/acceptance/delegations/${pending.id}`
+    const mine = await app.inject({ url: minePath, headers })
+    expect(mine.statusCode, mine.body).toBe(200)
+    expect(mine.json().data).toEqual({ id: pending.id, status: 'approved' })
+    const duplicate = await app.inject({ method: 'POST', url: minePath.replace(/\/mine$/, ''), headers,
+      payload: requiredProof })
+    expect(duplicate.statusCode, duplicate.body).toBe(409)
+    expect(duplicate.body).toContain('已有待签署代办申请')
+    expect((await app.inject({ url: delegationPath, headers: reviewerHeaders })).statusCode).toBe(403)
+    const read = await app.inject({ url: delegationPath, headers })
+    expect(read.statusCode, read.body).toBe(200)
+    expect(read.json().data).toMatchObject({ version: unsigned.version, contentHash: unsigned.contentHash, html: expect.stringContaining('验收') })
+    const sign = () => app.inject({ method: 'POST', url: `${delegationPath}/sign`, headers, payload: {
       expectedVersion: unsigned.version, contentHash: unsigned.contentHash, confirmed: true,
       strokes: [Array.from({ length: 12 }, (_, i) => ({ x: i / 12, y: (i % 4) / 4 }))]
     } })

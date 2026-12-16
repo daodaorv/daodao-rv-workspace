@@ -440,9 +440,19 @@ describe('订单驱动统一验收草稿', () => {
     expect((await app.inject({ method: 'POST', url: url + '/reopen', headers: headers(), payload: reopenPayload })).statusCode).toBe(403)
     const reviewer = await createStoreStaff('store_hz_001')
     const role = { id: 9409, code: 'acceptance_test_reviewer', type: 'admin', name: '验收更正人员' }
+    const operator = { id: 9410, code: 'acceptance_test_operator', type: 'admin', name: '本店验收人员' }
     await prisma.adminRolePermission.create({ data: { roleCode: role.code, roleName: role.name, roleType: role.type, permissions: ['rental.handoff.operate', 'fulfillment.acceptance.reopen'] } })
-    onTestFinished(async () => { await prisma.adminRolePermission.deleteMany({ where: { roleCode: role.code } }) })
-    await prisma.account.update({ where: { id: reviewer.id }, data: { roles: [role] } })
+    await prisma.adminRolePermission.create({ data: { roleCode: operator.code, roleName: operator.name, roleType: operator.type, permissions: ['rental.handoff.operate'] } })
+    onTestFinished(async () => { await prisma.adminRolePermission.deleteMany({ where: { roleCode: { in: [role.code, operator.code] } } }) })
+    await prisma.staffStoreBinding.create({ data: { accountId: reviewer.id, storeId: 'store_hz_002' } })
+    await prisma.staffStoreRoleGrant.createMany({ data: [
+      { accountId: reviewer.id, storeId: 'store_hz_001', roleCode: operator.code },
+      { accountId: reviewer.id, storeId: 'store_hz_002', roleCode: role.code }
+    ] })
+    await prisma.account.update({ where: { id: reviewer.id }, data: { roles: [role, operator], usesScopedRoleGrants: true } })
+    const denied = await app.inject({ method: 'POST', url: url + '/reopen', headers: { authorization: `Bearer ${reviewer.token}` }, payload: reopenPayload })
+    expect(denied.statusCode, denied.body).toBe(403)
+    await prisma.staffStoreRoleGrant.create({ data: { accountId: reviewer.id, storeId: 'store_hz_001', roleCode: role.code } })
     const reopened = await app.inject({ method: 'POST', url: url + '/reopen', headers: { authorization: `Bearer ${reviewer.token}` }, payload: reopenPayload })
     expect(reopened.statusCode, reopened.body).toBe(200)
     expect(reopened.json().data).toMatchObject({ version: 2, status: 'draft' })
