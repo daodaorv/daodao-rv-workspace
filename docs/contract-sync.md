@@ -733,7 +733,9 @@ PC与现场 `POST {prefix}/v1/cooperation/parking-services/:id/movements` 严格
 - 员工GET同路径`/print?format=a4|thermal80&version=N`返回冻结快照的HTML；PC提供隔离预览及浏览器打印。A4嵌入照片和已有笔迹，80mm明确为不含完整照片的交接摘要。禁止草稿、错版本或缺图输出；A4照片总量暂限30MB，超限明确失败。尚不是持久化PDF归档或实体打印验收通过。
 - 客户POST `/api/v1/vehicle-acceptances/:taskId/refuse`提交`expectedVersion/contentHash/reason`，暂停为`disputed`且不推进订单；管理端POST同节点`/reopen`提交`expectedVersion/reason`，仅PC管理员可建立新草稿版本，原签字保留但不计入新版本。已完成节点不能通过该接口回退。
 - 验收签署仅接受员工与客户对同一冻结版本分别在线签字。A4 和 80mm 打印用于查阅。PDF 分页及不可变归档待验证。
-- 总部代办由他人复核。申请人在 PC 订单详情通过 `GET /admin/v1/handoff-delegations/:taskId/mine` 查询本人申请。获批后通过 `GET /admin/v1/fulfillment/tasks/:taskId/acceptance/delegations/:delegationId` 核对冻结版本、正文及照片，费用、交车对照、检查及物品定义和合同号与同版本普通打印一致，再向同一路径下的 `/sign` 提交版本、内容哈希及本人签字。订单、车辆或门店变更后须重新申请。原申请人停用、失去总部范围或总部代办申请权限时，获批记录重新进入复核队列，`/pending` 返回 `revokeOnly: true`。另一名总部复核员通过 `POST /admin/v1/handoff-delegations/:taskId/:id/review` 提交 `decision: revoke` 和必填意见 `note`，作废后由接手人重新上传凭证、申请并经他人复核。同一复核员重复作废返回原审计记录。临时切换门店不会使总部授权失效。
+- 合作方车辆订单没有履约段时，仅在归属快照的车辆资源编号与现车一致、现车仍属于该合作方时展示车辆名称与车牌。缺少车辆标识或同一合作方内换车时，显示“归属期间车辆”且车牌为空。
+- 外部委托仅有交车时间且没有收车项目时，全部服务结束且停车退出后释放普通和特惠库存。存在计划还车时间或收车项目时仍须实际完成收车。
+- 总部代办由他人复核。申请人在 PC 订单详情通过 `GET /admin/v1/handoff-delegations/:taskId/mine` 查询本人申请。获批后通过 `GET /admin/v1/fulfillment/tasks/:taskId/acceptance/delegations/:delegationId` 核对冻结版本、正文及照片，费用、交车对照、检查及物品定义和合同号与同版本普通打印一致，再向同一路径下的 `/sign` 提交版本、内容哈希及本人签字。订单、车辆或门店变更后须重新申请。原申请人停用、失去总部范围或总部代办申请权限时，获批记录重新进入复核队列，`/pending` 返回 `revokeOnly: true`。另一名总部复核员通过 `POST /admin/v1/handoff-delegations/:taskId/:id/review` 提交 `decision: revoke` 和必填意见 `note`，作废后由接手人重新上传凭证、申请并经他人复核。同一复核员重复作废返回原审计记录。移动端对可作废的失权申请仅提供“作废申请”，响应丢失后可保留意见重试。临时切换门店不会使总部授权失效。
 - 合作计价及分润仅实现纯计算基础和测试，尚未接入正式账单。金额整数分；整组37500分；短停不超过8小时免费、超过8小时不足24小时1000分。长停按北京时间自然日，中间整日各1天，首尾各自超过8小时计1天；实际离场前不生成最终金额。分润使用万分比及稳定尾差分配。
 
 ## 2026-11-29 V1.0 协议填实稿与 V1.2 原件入库

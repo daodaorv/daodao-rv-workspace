@@ -57,7 +57,7 @@ it('合作方独立登录并按项目委托，只能看到自己的单和对外�
     const segment = { vehicleId: source === own ? attributedVehicle.id : vehicle.id, sourceType: 'partner', partyId: source.partner.id }
     const outside = { vehicleId: vehicle.id, sourceType: 'platform', role: 'vehicle_source' }
     const snapshots = {
-      source: { rentalSource: { sourceType: 'partner', sourceOwnerId: source.partner.id } },
+      source: { resourceType: 'vehicle', resourceId: attributedVehicle.id, rentalSource: { sourceType: 'partner', sourceOwnerId: source.partner.id } },
       middle: { rentalFulfillmentSegments: [outside, { ...segment, role: 'vehicle_source' }, outside] },
       floor: { rentalFulfillmentSegments: [{ ...segment, role: 'vehicle_source_floor' }] }
     }
@@ -77,6 +77,12 @@ it('合作方独立登录并按项目委托，只能看到自己的单和对外�
     } })
     expect(after.attributionSnapshot).toEqual(before.attributionSnapshot)
   })
+  const replacement = await app.prisma.vehicle.create({ data: { id: 'partner-replacement-vehicle', storeId: vehicle.storeId,
+    vehicleType: vehicle.vehicleType, businessForms: ['rental'], brandModelProfileId: vehicle.brandModelProfileId,
+    licensePlate: '归A10002', name: '同方改派车辆乙', brand: vehicle.brand, model: vehicle.model, status: 'available',
+    seats: vehicle.seats, beds: vehicle.beds, transmission: vehicle.transmission, fuelType: vehicle.fuelType,
+    image: vehicle.image, images: vehicle.images as object, features: vehicle.features as object, tags: vehicle.tags as object,
+    sourceType: 'partner', sourceOwnerId: own.partner.id } })
   const rentals = (headers:typeof own.headers) => app.inject({url:base+'/vehicle-orders',headers})
   const result = await rentals(own.headers)
   expect(result.json().data.items.map((item: { orderNo: string }) => item.orderNo).sort()).toEqual(['PARTNER-PORTAL-RENTAL-0', 'PARTNER-PORTAL-RENTAL-2', 'PERIOD-A-floor', 'PERIOD-A-middle', 'PERIOD-A-source'])
@@ -86,6 +92,14 @@ it('合作方独立登录并按项目委托，只能看到自己的单和对外�
     .toEqual({ name: attributedVehicle.name, licensePlate: attributedVehicle.licensePlate })
   expect(result.body).not.toContain(vehicle.licensePlate)
   expect(result.body).not.toContain('contactPhone')
+  const sameOwner = await app.prisma.order.findUniqueOrThrow({ where: { orderNo: 'PERIOD-A-source' } })
+  await app.prisma.order.update({ where: { id: sameOwner.id }, data: { vehicleId: replacement.id,
+    ...await rebindChangedRentalCommission(app.prisma, sameOwner, replacement.id, 1000) } })
+  const swapped = await rentals(own.headers)
+  expect(swapped.json().data.items.find((item: { orderNo: string }) => item.orderNo === sameOwner.orderNo).vehicle)
+    .toEqual({ name: '归属期间车辆', licensePlate: null })
+  expect(swapped.body).not.toContain(replacement.licensePlate)
+  expect(swapped.body).not.toContain(replacement.name)
   const previousOwner = await rentals(other.headers)
   expect(previousOwner.body).not.toContain(attributedVehicle.licensePlate)
   expect(previousOwner.body).not.toContain(attributedVehicle.name)

@@ -1442,3 +1442,42 @@ for (const [source, type] of [['platform', 'handoff_return_rescheduled'], ['exte
     assert.equal(urls.length, 5)
   })
 }
+
+test('移动复核仅允许作废失权申请，响应丢失后可原样重试', async () => {
+  const row = { taskId: 'task-1', id: 'request-1' }
+  const posts = [], messages = []
+  const ctx = createContext({ ref: value => ({ value }), onShow() {}, uni: { showToast: ({ title }) => messages.push(title) },
+    request: async (path, options) => {
+      if (!options) return path.endsWith('/pending') ? { ...row, canReview: true, revokeOnly: true } : posts.length ? [] : [row]
+      posts.push(JSON.parse(JSON.stringify({ path, ...options })))
+      if (posts.length === 1) throw new Error('响应丢失')
+      return { status: 'expired' }
+    } })
+  const run = code => runInContext(code, ctx)
+  run(pageScript('workbench/delegations'))
+  await run('load()')
+  await run('select(rows.value[0])')
+  const review = decision => run("review(rows.value[0], '" + decision + "')")
+  await review('revoke')
+  run("note.value = '  已核实离岗  '")
+  await review('approved')
+  await review('rejected')
+  assert.equal(posts.length, 0)
+  run('selected.value.canReview = false')
+  await review('revoke')
+  run('selected.value.canReview = true; selected.value.revokeOnly = false')
+  await review('revoke')
+  run('selected.value.revokeOnly = true')
+  assert.equal(posts.length, 0)
+  await review('revoke')
+  assert.equal(run('error.value'), '响应丢失')
+  assert.equal(run('busy.value'), false)
+  assert.equal(run('selected.value.id'), row.id)
+  assert.equal(run('note.value.trim()'), '已核实离岗')
+  await review('revoke')
+  const expected = { path: '/ops/v1/handoff-delegations/task-1/request-1/review', method: 'POST', data: { decision: 'revoke', note: '已核实离岗' } }
+  assert.deepEqual(posts, [expected, expected])
+  assert.deepEqual(messages, ['申请已作废'])
+  assert.equal(run('selected.value'), null)
+  assert.equal(run('rows.value.length'), 0)
+})

@@ -8,8 +8,7 @@ import { revokeSession } from '../src/services/session-service.js'
 import { canOperateMobileTask } from '../src/services/rental-handoff-scope.js'
 import { createOrReusePickupTaskForOrder } from '../src/services/order-fulfillment-service.js'
 import { notifyRentalTaskCreated } from '../src/services/rental-task-notifications.js'
-import { createHash } from 'node:crypto'
-import { buildAcceptanceSnapshot } from '../src/services/acceptance-context.js'
+import { readAcceptanceSnapshot } from '../src/services/acceptance-context.js'
 import { emptyAcceptanceContent } from '../src/services/vehicle-acceptance-content.js'
 
 let app: Awaited<ReturnType<typeof createApp>>
@@ -180,30 +179,59 @@ it('双端门店独立，解绑收回工作范围，退出和停用使旧员工�
   expect(incomplete.body).toContain('统一验收')
   expect(await app.prisma.fulfillmentTaskLog.findUniqueOrThrow({ where: { id: pending.id } })).toMatchObject({ status: 'approved' })
   expect(await app.prisma.fulfillmentTask.findUniqueOrThrow({ where: { id: task.id } })).toMatchObject({ status: 'in_progress', completedAt: null })
+  const acceptance = '/api/ops/v1/tasks/' + task.id + '/acceptance'
   const content = emptyAcceptanceContent()
-  const initialFreeze = async () => {
-    const version = 1
-    const currentTask = await app.prisma.fulfillmentTask.findUniqueOrThrow({ where: { id: task.id }, include: { order: true, cooperationService: true } })
-    const live = await buildAcceptanceSnapshot(app.prisma, currentTask)
-    const snapshot = { ...live, contract: { id: 'FROZEN-123', version: 1 },
-      baseline: { taskId: 'pickup', version: 1, content: { ...content, mileage: 12345 } },
-      fees: [{ reason: '冻结补油费', amount: 2599 }],
-      definitions: { ...live.definitions, checks: live.definitions.checks.map(item => ({ ...item, label: '冻结检查项' + item.label })) } }
-    const contentHash = createHash('sha256').update(JSON.stringify({ content, snapshot })).digest('hex')
-    const data = { status: 'awaiting_signatures', content, contentHash, updatedById: account.id }
-    const record = await app.prisma.vehicleAcceptance.create({ data: { ...data, taskId: task.id, createdById: account.id } })
-    await app.prisma.fulfillmentTaskLog.create({ data: { taskId: task.id, action: 'acceptance_frozen', operatorId: account.id,
-      metadata: { acceptanceId: record.id, version, contentHash, snapshot } } })
+  const saveAndFreeze = async (storeHeaders: typeof headers, expectedVersion: number, storeId: string) => {
+    const current = await app.inject({ url: acceptance, headers: storeHeaders })
+    expect(current.statusCode, current.body).toBe(200)
+    expect(current.json().data.context.storeId).toBe(storeId)
+    const saved = await app.inject({ method: 'PUT', url: acceptance, headers: storeHeaders, payload: {
+      expectedVersion, expectedContextToken: current.json().data.contextToken, content
+    } })
+    expect(saved.statusCode, saved.body).toBe(200)
+    const frozen = await app.inject({ method: 'POST', url: acceptance + '/freeze', headers: storeHeaders, payload: { expectedVersion: saved.json().data.version } })
+    expect(frozen.statusCode, frozen.body).toBe(200)
+    const record = await app.prisma.vehicleAcceptance.findUniqueOrThrow({ where: { taskId: task.id } })
+    expect(frozen.json().data.contentHash).toBe(record.contentHash)
     return record
   }
+  // Historical pickup and billing data are read by the real return freeze.
+  const pickup = await app.prisma.fulfillmentTask.findFirstOrThrow({ where: { orderId: order.id, taskType: 'pickup' } })
+  await app.prisma.fulfillmentTask.update({ where: { id: pickup.id }, data: { status: 'completed', completedAt: new Date() } })
+  await app.prisma.fulfillmentTaskCompletionResult.create({ data: { taskId: pickup.id, taskType: 'pickup', metrics: { vehicleId: vehicle.id }, checklist: [], attachments: [], issueReports: [] } })
+  await app.prisma.vehicleAcceptance.create({ data: { taskId: pickup.id, status: 'completed', content: { ...emptyAcceptanceContent(), mileage: 12345 }, createdById: account.id, updatedById: account.id } })
+  await app.prisma.rentalAdditionalCharge.create({ data: { orderId: order.id, reason: '冻结补油费', amount: 2599, status: 'paid', createdById: account.id, feeSnapshot: { stage: 'return', taskId: task.id } } })
+  const contract = await app.prisma.electronicContract.create({ data: { businessType: 'rental', businessId: order.id, accountId: customer.id, storeId: a.id, templateId: 'rental-pdf-v1', version: 1, title: '代办还车测试合同', html: '{}', contentHash: order.orderNo, signers: [], createdBy: account.id } })
+  vi.stubEnv('UNIFIED_ACCEPTANCE_ENABLED', 'true')
+  const originalHeaders = { authorization: 'Bearer ' + mobile.token }
+  await app.prisma.staffStoreBinding.create({ data: { accountId: account.id, storeId: b.id } })
+  expect((await workspace(mobile.token, b.id)).statusCode).toBe(200)
+  const initialFreeze = async () => {
+    content.mileage = 12500
+    content.fuelPercent = 80
+    content.urea = 'full'
+    content.handoverAt = new Date().toISOString()
+    content.conclusion = 'normal'
+    content.acknowledgements.inspection = content.acknowledgements.terms = true
+    content.checks.forEach(item => { item.result = 'normal' })
+    content.inventory.forEach(item => { item.quantity = 1; item.state = '完好' })
+    for (const position of ['front', 'rear', 'left', 'right', 'interior', 'dashboard'] as const) {
+      const photo = await uploadProof(originalHeaders, acceptance + '/photos?source=album&label=' + position + '&requestKey=' + position)
+      expect(photo.statusCode, photo.body).toBe(200)
+      content.photos.push({ assetId: photo.json().data.id, position, remark: '' })
+    }
+    return saveAndFreeze(originalHeaders, 0, b.id)
+  }
   let unsigned = await initialFreeze()
+  await app.prisma.staffStoreBinding.delete({ where: { accountId_storeId: { accountId: account.id, storeId: b.id } } })
+  expect(await app.prisma.vehicleAcceptanceRevision.count({ where: { acceptanceId: unsigned.id, version: 1 } })).toBe(1)
+  expect(await app.prisma.fulfillmentTaskLog.count({ where: { taskId: task.id, action: 'acceptance_draft_saved' } })).toBe(1)
   const missingSignature = await app.inject({ method: 'PUT', url: `/api/admin/v1/fulfillment/tasks/${task.id}/status`, headers, payload: { status: 'completed', delegationId: pending.id } })
   expect(missingSignature.statusCode, missingSignature.body).toBe(409)
   expect(missingSignature.body).toContain('尚未完成必要角色确认')
   expect(await app.prisma.vehicleAcceptanceSignature.count({ where: { acceptanceId: unsigned.id } })).toBe(0)
   expect(await app.prisma.fulfillmentTaskLog.findUniqueOrThrow({ where: { id: pending.id } })).toMatchObject({ status: 'approved' })
   expect(await app.prisma.fulfillmentTask.findUniqueOrThrow({ where: { id: task.id } })).toMatchObject({ status: 'in_progress', completedAt: null })
-  vi.stubEnv('UNIFIED_ACCEPTANCE_ENABLED', 'true')
   try {
     const minePath = `/api/admin/v1/handoff-delegations/${task.id}/mine`
     const delegationPath = `/api/admin/v1/fulfillment/tasks/${task.id}/acceptance/delegations/${pending.id}`
@@ -270,44 +298,25 @@ it('双端门店独立，解绑收回工作范围，退出和停用使旧员工�
     const original = unsigned
     const storeHeaders = { authorization: 'Bearer ' + pc.token }
     await app.prisma.account.update({ where: { id: account.id }, data: { roles: [{ id: 14, code: 'store_manager', name: '门店经理', type: 'admin' }] } })
-    const acceptance = '/api/ops/v1/tasks/' + task.id + '/acceptance'
     const printed = await app.inject({ url: acceptance + '/print?format=a4&version=1', headers: storeHeaders })
     const delegated = await app.inject({ url: freshPath, headers: reviewerHeaders })
     expect(printed.statusCode, printed.body).toBe(200)
     expect(delegated.statusCode, delegated.body).toBe(200)
     const html = delegated.json().data.html
     expect(html).toEqual(printed.json().data.html)
-    for (const value of ['冻结补油费', '25.99', '交车里程 12345', '冻结检查项', 'FROZEN-123', b.name]) expect(html).toContain(value)
+    for (const value of ['冻结补油费', '25.99', '交车里程 12345', '发动机舱', contract.id, b.name]) expect(html).toContain(value)
     const reopened = await app.inject({ method: 'POST', url: acceptance + '/reopen', headers: storeHeaders,
       payload: { expectedVersion: original.version, reason: '还车门店已变更，重新核对' } })
     expect(reopened.statusCode, reopened.body).toBe(200)
     expect(reopened.json().data).toEqual({ version: 2, status: 'draft' })
-    const current = await app.inject({ url: acceptance, headers: storeHeaders })
-    expect(current.statusCode, current.body).toBe(200)
-    expect(current.json().data.context.storeId).toBe(a.id)
-    content.mileage = 12500
-    content.fuelPercent = 80
-    content.urea = 'full'
-    content.handoverAt = new Date().toISOString()
-    content.conclusion = 'normal'
-    content.acknowledgements.inspection = content.acknowledgements.terms = true
-    content.checks.forEach(item => { item.result = 'normal' })
-    content.inventory.forEach(item => { item.quantity = 1; item.state = '完好' })
-    for (const position of ['front', 'rear', 'left', 'right', 'interior', 'dashboard'] as const) {
-      const photo = await uploadProof(storeHeaders, acceptance + '/photos?source=album&label=' + position + '&requestKey=' + position)
-      expect(photo.statusCode, photo.body).toBe(200)
-      content.photos.push({ assetId: photo.json().data.id, position, remark: '' })
-    }
-    const saved = await app.inject({ method: 'PUT', url: acceptance, headers: storeHeaders, payload: {
-      expectedVersion: 2, expectedContextToken: current.json().data.contextToken, content
-    } })
-    expect(saved.statusCode, saved.body).toBe(200)
-    const frozen = await app.inject({ method: 'POST', url: acceptance + '/freeze', headers: storeHeaders, payload: { expectedVersion: saved.json().data.version } })
-    expect(frozen.statusCode, frozen.body).toBe(200)
-    unsigned = await app.prisma.vehicleAcceptance.findUniqueOrThrow({ where: { taskId: task.id } })
+    unsigned = await saveAndFreeze(storeHeaders, 2, a.id)
     expect(unsigned.version).toBe(3)
+    expect(unsigned.content).toEqual(original.content)
     expect(unsigned.contentHash).not.toBe(original.contentHash)
-    expect(frozen.json().data.contentHash).toBe(unsigned.contentHash)
+    const previous = await readAcceptanceSnapshot(app.prisma, task.id, original.version)
+    const latest = await readAcceptanceSnapshot(app.prisma, task.id, unsigned.version)
+    expect(previous?.context).toMatchObject({ storeId: b.id, storeName: b.name })
+    expect(latest).toEqual({ ...previous, context: { ...(previous?.context as object), storeId: a.id, storeName: a.name } })
     const refreshed = await app.inject({ url: freshPath, headers: reviewerHeaders })
     expect(refreshed.statusCode, refreshed.body).toBe(200)
     expect(refreshed.json().data.html).toContain(a.name)
@@ -326,7 +335,7 @@ it('双端门店独立，解绑收回工作范围，退出和停用使旧员工�
     expect(missingContract.statusCode).toBe(409)
     expect(missingContract.body).toContain('主合同尚未完成签署')
     expect(await app.prisma.vehicleAcceptanceSignature.count({ where: { acceptanceId: unsigned.id, role: 'customer' } })).toBe(0)
-    await app.prisma.electronicContract.create({ data: { businessType: 'rental', businessId: order.id, accountId: customer.id, storeId: a.id, templateId: 'rental-pdf-v1', version: 1, title: '代办还车测试合同', html: '{}', contentHash: order.orderNo, signers: [], status: 'signed', createdBy: account.id } })
+    await app.prisma.electronicContract.update({ where: { id: contract.id }, data: { status: 'signed' } })
     for (const response of await Promise.all([confirmReturn(), confirmReturn()])) {
       expect(response.statusCode, response.body).toBe(200)
       expect(response.json().data.status).toBe('completed')

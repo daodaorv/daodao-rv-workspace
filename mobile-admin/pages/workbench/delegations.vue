@@ -10,8 +10,14 @@
         <button v-for="(asset, i) in selected.assetIds" :key="asset" class="action" :disabled="busy" @tap="preview(row, asset)">查看原始凭证 {{ i + 1 }}</button>
         <template v-if="selected.canReview">
           <textarea v-model="note" placeholder="填写复核意见" maxlength="1000" />
-          <button class="action" :disabled="busy || !note.trim()" @tap="review(row, 'approved')">通过</button>
-          <button class="action" :disabled="busy || !note.trim()" @tap="review(row, 'rejected')">驳回</button>
+          <template v-if="selected.revokeOnly">
+            <view>原申请人已失去签署权限，作废后请由接手人重新申请。</view>
+            <button class="action" :disabled="busy || !note.trim()" @tap="review(row, 'revoke')">作废申请</button>
+          </template>
+          <template v-else>
+            <button class="action" :disabled="busy || !note.trim()" @tap="review(row, 'approved')">通过</button>
+            <button class="action" :disabled="busy || !note.trim()" @tap="review(row, 'rejected')">驳回</button>
+          </template>
         </template>
         <view v-else>请由另一名授权总部员工复核。</view>
       </view>
@@ -46,7 +52,10 @@ function preview(row, asset) { return run(async () => {
   else wx.previewMedia({ sources: [{ url, type: 'video' }] })
 }) }
 function review(row, decision) { return run(async () => {
+  const item = selected.value
+  if (!item?.canReview || item.id !== row.id || !note.value.trim()) return
+  if (item.revokeOnly ? decision !== 'revoke' : !['approved', 'rejected'].includes(decision)) return
   await request(`${path(row)}/${encodeURIComponent(row.id)}/review`, { method: 'POST', data: { decision, note: note.value.trim() } })
-  uni.showToast({ title: '复核已提交' }); await refresh()
+  uni.showToast({ title: decision === 'revoke' ? '申请已作废' : '复核已提交' }); await refresh()
 }) }
 </script>
