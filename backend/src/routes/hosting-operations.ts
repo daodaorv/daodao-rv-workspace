@@ -946,15 +946,25 @@ async function registerHostingLedgerReads(app: FastifyInstance, mobile: boolean)
         ids.push(row.partyId)
         beneficiaries.set(row.orderId, ids)
       }
-      const ownersFor = (order: typeof orders[number]) => {
+      const segmentsFor = (order: typeof orders[number]) => {
         const snapshot = order.attributionSnapshot as Prisma.JsonObject | null
-        const segments = Array.isArray(snapshot?.rentalFulfillmentSegments) ? snapshot.rentalFulfillmentSegments : []
+        return Array.isArray(snapshot?.rentalFulfillmentSegments) ? snapshot.rentalFulfillmentSegments : []
+      }
+      const ownersFor = (order: typeof orders[number]) => {
+        const segments = segmentsFor(order)
         const segmentOwners = segments.flatMap(segment => segment && typeof segment === 'object' && !Array.isArray(segment) &&
           segment.role === 'hosting_owner' && typeof segment.partyId === 'string' && (!query.vehicleId || segment.vehicleId === query.vehicleId)
           ? [segment.partyId] : [])
+        if (query.vehicleId && segments.length) return [...new Set(segmentOwners)]
         return beneficiaries.get(order.id) ?? (segments.length ? [...new Set(segmentOwners)] : [ownerFor(order)].filter((id): id is string => id !== null))
       }
-      const filtered = query.accountId ? orders.filter(row => ownersFor(row).includes(query.accountId!)) : orders
+      const filtered = orders.filter(row => {
+        const ids = ownersFor(row)
+        return query.accountId ? ids.includes(query.accountId) : !query.vehicleId || !segmentsFor(row).length || ids.length > 0
+      })
+      const selectedVehicle = query.vehicleId && filtered.length
+        ? await app.prisma.vehicle.findUniqueOrThrow({ where: { id: query.vehicleId }, select: { id: true, name: true, licensePlate: true } })
+        : null
       const metrics = buildIncomeMetrics(filtered)
       const skip = (query.page - 1) * query.pageSize
       const pagedOrders = filtered.slice(skip, skip + query.pageSize)
@@ -970,9 +980,9 @@ async function registerHostingLedgerReads(app: FastifyInstance, mobile: boolean)
           accountId: ownersFor(order).length === 1 ? ownersFor(order)[0] : null,
           account: ownersFor(order).length === 1 ? owners.get(ownersFor(order)[0]) ?? null : null,
           ownerNames: ownersFor(order).map(id => owners.get(id)?.nickname || id),
-          vehicleId: order.vehicleId,
-          vehicleName: order.vehicle.name,
-          plateNumber: order.vehicle.licensePlate,
+          vehicleId: selectedVehicle?.id ?? order.vehicleId,
+          vehicleName: selectedVehicle ? selectedVehicle.name : order.vehicle.name,
+          plateNumber: selectedVehicle ? selectedVehicle.licensePlate : order.vehicle.licensePlate,
           orderAmount: centsToYuan(order.totalAmount),
           amount: centsToYuan(order.actualAmount),
           period: formatDateRange(order.pickupTime, order.returnTime),

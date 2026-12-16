@@ -18,12 +18,16 @@ async function handoffContext(tx: Prisma.TransactionClient, id: string) {
   return { orderId: task.order.id, vehicleId: task.order.vehicleId, storeId: task.taskType === 'pickup' ? task.order.pickupStoreId : task.order.returnStoreId, taskType: task.taskType }
 }
 
+function matchesContext(metadata: Prisma.JsonValue, context: Awaited<ReturnType<typeof handoffContext>>) {
+  return metadata && typeof metadata === 'object' && !Array.isArray(metadata) &&
+    Object.entries(context).every(([key, value]) => metadata[key] === value)
+}
+
 export async function checkApprovedHandoffDelegation(tx: Prisma.TransactionClient, taskId: string, id: string, operatorId: string) {
   const record = await tx.fulfillmentTaskLog.findFirst({ where: { id, taskId, operatorId, action: 'delegation_requested', status: 'approved' } })
   if (!record) throw createHttpError(403, '请使用本人已获复核通过的代办申请')
   const context = await handoffContext(tx, taskId)
-  const snapshot = record.metadata as Prisma.JsonObject
-  if (Object.entries(context).some(([key, value]) => snapshot[key] !== value)) throw createHttpError(409, '订单、车辆或门店已变更，请重新申请代办')
+  if (!matchesContext(record.metadata, context)) throw createHttpError(409, '订单、车辆或门店已变更，请重新申请代办')
 }
 
 export async function consumeHandoffDelegation(tx: Prisma.TransactionClient, taskId: string, id: string, operatorId: string) {
@@ -77,7 +81,8 @@ export function registerHandoffDelegations(app: FastifyInstance) {
       await tx.$queryRaw`SELECT id FROM FulfillmentTask WHERE id = ${taskId} FOR UPDATE`
       const context = await handoffContext(tx, taskId)
       const active = await tx.fulfillmentTaskLog.findFirst({ where: { taskId, action: 'delegation_requested', status: { in: ['pending_review', 'approved'] } } })
-      if (active) throw createHttpError(409, active.status === 'approved' ? '该任务已有待签署代办申请' : '该任务已有待复核代办申请')
+      if (active && matchesContext(active.metadata, context)) throw createHttpError(409, active.status === 'approved' ? '该任务已有待签署代办申请' : '该任务已有待复核代办申请')
+      if (active) await tx.fulfillmentTaskLog.update({ where: { id: active.id }, data: { status: 'expired' } })
       const record = await tx.fulfillmentTaskLog.create({ data: { taskId, action: 'delegation_requested', status: 'pending_review', operatorId: request.user.sub, sensitiveOverride: true, note: body.reason, metadata: { ...body, ...context } }, select: { id: true, status: true } })
       await bindFulfillmentPrivateAssets(tx, taskId, request.user.sub, body.assetIds, 'delegation-' + record.id)
       return record
@@ -95,8 +100,7 @@ export function registerHandoffDelegations(app: FastifyInstance) {
       if (record.status !== 'pending_review') throw createHttpError(409, '代办申请已经复核')
       if (decision === 'approved') {
         const context = await handoffContext(tx, taskId)
-        const snapshot = record.metadata as Prisma.JsonObject
-        if (Object.entries(context).some(([key, value]) => snapshot[key] !== value)) throw createHttpError(409, '车辆、门店或订单节点已变化，请退回申请后重新登记')
+        if (!matchesContext(record.metadata, context)) throw createHttpError(409, '车辆、门店或订单节点已变化，请退回申请后重新登记')
       }
       await tx.fulfillmentTaskLog.update({ where: { id }, data: { status: decision } })
       return tx.fulfillmentTaskLog.create({ data: { taskId, action: 'delegation_reviewed', status: decision, operatorId: request.user.sub, sensitiveOverride: true, note, metadata: { requestId: id } }, select: { id: true, status: true } })

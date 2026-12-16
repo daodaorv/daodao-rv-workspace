@@ -167,13 +167,42 @@ it('托管收益列表按中间履约段纳入起终均为自营的未入账订�
     const list = async (query: string) => {
       const response = await app.inject({ url: `/api/admin/v1/hosting/income-ledger?startDate=2031-11-01&endDate=2031-11-04&${query}`, headers: { authorization: `Bearer ${adminToken}` } })
       expect(response.statusCode, response.body).toBe(200)
-      return response.json().data.incomeRecords
+      return response.json().data
     }
-    expect(await list(`accountId=${owner}`)).toContainEqual(expect.objectContaining({ id: order.id, accountId: owner }))
-    expect(await list(`accountId=${owner}&vehicleId=vehicle_002`)).toContainEqual(expect.objectContaining({ id: order.id }))
-    expect(await list(`accountId=${owner}&vehicleId=vehicle_001`)).not.toContainEqual(expect.objectContaining({ id: order.id }))
+    expect((await list(`accountId=${owner}`)).incomeRecords).toContainEqual(expect.objectContaining({ id: order.id, accountId: owner }))
+    expect((await list(`accountId=${owner}&vehicleId=vehicle_002`)).incomeRecords).toContainEqual(expect.objectContaining({ id: order.id }))
+    expect((await list(`accountId=${owner}&vehicleId=vehicle_001`)).incomeRecords).not.toContainEqual(expect.objectContaining({ id: order.id }))
+    const allocate = (partyId: string) => prisma.commissionAllocation.create({ data: {
+      orderId: order.id, partyRole: 'hosting_owner', partyId, planId: 'segment-test', planVersion: 1,
+      basisCents: 5000, basisPoints: 7000, amountCents: 3500, feeSnapshot: {}, planSnapshot: {}
+    } })
+    const check = async (accountId: string, vehicleId: string, matches: boolean) => {
+      const data = await list(`accountId=${accountId}&vehicleId=${vehicleId}`)
+      expect(data.summary.totalIncome).toBe(matches ? 100 : 0)
+      expect(data.pagination.total).toBe(matches ? 1 : 0)
+      const vehicle = await prisma.vehicle.findUniqueOrThrow({ where: { id: vehicleId } })
+      expect(data.incomeRecords).toEqual(matches ? [expect.objectContaining({
+        id: order.id, accountId, vehicleId, vehicleName: vehicle.name, plateNumber: vehicle.licensePlate
+      })] : [])
+    }
+    await allocate(owner)
+    await check(owner, 'vehicle_002', true)
+    await check(owner, 'vehicle_001', false)
+    expect((await list('vehicleId=vehicle_001')).summary.totalIncome).toBe(0)
+    await prisma.order.update({ where: { id: order.id }, data: { attributionSnapshot: { rentalFulfillmentSegments: [
+      { ...segment('vehicle_001', 'hosting', 1, 'hosting_owner', customerId), basisPoints: 7000 },
+      { ...segment('vehicle_002', 'hosting', 2, 'hosting_owner', owner), basisPoints: 7000 },
+      segment('vehicle_001', 'self_operated', 3, null, null)
+    ] } } })
+    await allocate(customerId)
+    await check(customerId, 'vehicle_001', true)
+    await check(customerId, 'vehicle_002', false)
+    await check(owner, 'vehicle_002', true)
+    await check(owner, 'vehicle_001', false)
+    expect((await list('')).summary.totalIncome).toBe(100)
     expect(await prisma.walletTransaction.count({ where: { relatedType: 'hosting_order_income', relatedId: order.id } })).toBe(0)
   } finally {
+    await prisma.commissionAllocation.deleteMany({ where: { orderId: order.id } })
     await prisma.orderStatusLog.deleteMany({ where: { orderId: order.id } })
     await prisma.order.delete({ where: { id: order.id } })
   }

@@ -36,11 +36,11 @@ const file = ref<File>()
 const assetId = ref('')
 const checking = ref(false)
 const signOpen = ref(false)
-type Delegation = { id: string; status: 'pending_review' | 'approved' | 'rejected' | 'executed' }
+type Delegation = { id: string; status: 'pending_review' | 'approved' | 'rejected' | 'executed' | 'expired' }
 type Review = { version: number; contentHash: string; html: string }
 const mine = ref<Delegation | null>(null)
 const review = ref<(Review & { path: string }) | null>(null)
-const delegationStatus = { pending_review: '待复核', approved: '复核通过，待代办签署', rejected: '复核未通过', executed: '已完成代办签署' }
+const delegationStatus = { pending_review: '待复核', approved: '复核通过，待代办签署', rejected: '复核未通过', executed: '已完成代办签署', expired: '申请已失效' }
 const delegationPath = () => `/admin/v1/handoff-delegations/${encodeURIComponent(props.taskId)}`
 
 async function loadMine(showResult = false) {

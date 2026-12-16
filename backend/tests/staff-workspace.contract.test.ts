@@ -115,7 +115,8 @@ it('双端门店独立，解绑收回工作范围，退出和停用使旧员工�
   const headers = { authorization: 'Bearer ' + hqLogin.json().data.token }
   const delegationPath = `/api/admin/v1/handoff-delegations/${task.id}`
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==', 'base64')
-  const evidence = await app.inject({ method: 'POST', url: delegationPath + '/evidence', headers: { ...headers, 'content-type': 'multipart/form-data; boundary=proof' }, payload: Buffer.concat([Buffer.from('--proof\r\nContent-Disposition: form-data; name="file"; filename="handoff.png"\r\nContent-Type: image/png\r\n\r\n'), png, Buffer.from('\r\n--proof--\r\n')]) })
+  const uploadProof = () => app.inject({ method: 'POST', url: delegationPath + '/evidence', headers: { ...headers, 'content-type': 'multipart/form-data; boundary=proof' }, payload: Buffer.concat([Buffer.from('--proof\r\nContent-Disposition: form-data; name="file"; filename="handoff.png"\r\nContent-Type: image/png\r\n\r\n'), png, Buffer.from('\r\n--proof--\r\n')]) })
+  const evidence = await uploadProof()
   expect(evidence.statusCode, evidence.body).toBe(200)
   const requiredProof = { onsitePerson: '现场测试人员', reason: '现场工作机故障', assetIds: [evidence.json().data.id] }
   for (const invalid of [{ onsitePerson: ' ' }, { reason: ' ' }, { assetIds: [] }]) {
@@ -202,7 +203,7 @@ it('双端门店独立，解绑收回工作范围，退出和停用使旧员工�
     const read = await app.inject({ url: delegationPath, headers })
     expect(read.statusCode, read.body).toBe(200)
     expect(read.json().data).toMatchObject({ version: unsigned.version, contentHash: unsigned.contentHash, html: expect.stringContaining('验收') })
-    const sign = () => app.inject({ method: 'POST', url: `${delegationPath}/sign`, headers, payload: {
+    const sign = (path = delegationPath) => app.inject({ method: 'POST', url: `${path}/sign`, headers, payload: {
       expectedVersion: unsigned.version, contentHash: unsigned.contentHash, confirmed: true,
       strokes: [Array.from({ length: 12 }, (_, i) => ({ x: i / 12, y: (i % 4) / 4 }))]
     } })
@@ -210,11 +211,21 @@ it('双端门店独立，解绑收回工作范围，退出和停用使旧员工�
     const changed = await sign()
     expect(changed.statusCode, changed.body).toBe(409)
     expect(changed.body).toContain('重新申请代办')
-    await app.prisma.order.update({ where: { id: order.id }, data: { returnStoreId: b.id } })
-    const signed = await sign()
+    const proof = await uploadProof()
+    expect(proof.statusCode, proof.body).toBe(200)
+    const replacement = await app.inject({ method: 'POST', url: pendingPath.replace('/pending', ''), headers,
+      payload: { ...requiredProof, assetIds: [proof.json().data.id] } })
+    expect(replacement.statusCode, replacement.body).toBe(200)
+    const newId = replacement.json().data.id
+    expect(await app.prisma.fulfillmentTaskLog.findUniqueOrThrow({ where: { id: pending.id } })).toMatchObject({ status: 'expired' })
+    expect((await sign()).statusCode).toBe(403)
+    const approved = await app.inject({ method: 'POST', url: '/api/ops' + reviewPath.replace(pending.id, newId), headers: reviewerHeaders, payload: reviewBody })
+    expect(approved.statusCode, approved.body).toBe(200)
+    const newPath = delegationPath.replace(pending.id, newId)
+    const signed = await sign(newPath)
     expect(signed.statusCode, signed.body).toBe(200)
     expect(signed.json().data.status).toBe('awaiting_signatures')
-    expect((await sign()).statusCode).toBe(200)
+    expect((await sign(newPath)).statusCode).toBe(200)
     expect(await app.prisma.vehicleAcceptanceSignature.findMany({ where: { acceptanceId: unsigned.id }, select: { role: true, actorId: true } })).toEqual([{ role: 'staff', actorId: coordinator.id }])
     const customerLogin = await app.inject({ method: 'POST', url: '/api/v1/auth/login', payload: { phone: customer.phone, password: 'Passw0rd!' } })
     expect(customerLogin.statusCode).toBe(200)

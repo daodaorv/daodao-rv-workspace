@@ -1789,11 +1789,16 @@ it.each(['普通租赁', '特惠租赁'])('%s从预订付款、交还车到分�
     expect(allocations.filter(row => row.partyRole === 'hosting_owner').map(row => row.partyId).sort()).toEqual((special ? owners.slice(0, 1) : owners).map(row => row.id).sort())
     expect(allocations.reduce((total, row) => total + row.amountCents, 0)).toEqual(allocations[0].basisCents)
     if (!special) {
+      const wholeLedger = await app.inject({ url: '/api/admin/v1/hosting/income-ledger?accountId=' + owners[0].id, headers })
+      expect(wholeLedger.statusCode, wholeLedger.body).toBe(200)
+      expect(wholeLedger.json().data.incomeRecords).toContainEqual(expect.objectContaining({
+        id: orderId, ownerNames: expect.arrayContaining(owners.map(row => row.nickname))
+      }))
       for (const [index, owner] of owners.entries()) {
         const vehicleId = index === 0 ? original.id : replacement.id
         const ledger = await app.inject({ url: '/api/admin/v1/hosting/income-ledger?accountId=' + owner.id + '&vehicleId=' + vehicleId, headers })
         expect(ledger.statusCode, ledger.body).toBe(200)
-        expect(ledger.json().data.incomeRecords).toContainEqual(expect.objectContaining({ id: orderId, ownerNames: expect.arrayContaining(owners.map(row => row.nickname)) }))
+        expect(ledger.json().data.incomeRecords).toContainEqual(expect.objectContaining({ id: orderId, vehicleId, accountId: owner.id, ownerNames: [owner.nickname] }))
       }
     }
     if (special) {
