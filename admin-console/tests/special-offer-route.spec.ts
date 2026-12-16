@@ -1,39 +1,57 @@
 import { createApp, h, reactive, nextTick } from 'vue'
+import { createMemoryHistory, createRouter } from 'vue-router'
 import { afterEach, expect, it, vi } from 'vitest'
 import OfferSchedule from '@/modules/special-offers/pages/OfferSchedule.vue'
 import Offers from '@/modules/special-offers/pages/AdminSpecialOffersPage.vue'
 
-const api = vi.hoisted(() => ({ list: vi.fn(), schedule: vi.fn(), replace: vi.fn() }))
-const route = reactive({ name: 'special-offers', query: {} as Record<string, string> })
-vi.mock('vue-router', () => ({
-  useRoute: () => route, useRouter: () => ({ currentRoute: { value: route }, replace: api.replace })
-}))
+const api = vi.hoisted(() => ({ list: vi.fn(), schedule: vi.fn() }))
 vi.mock('@/api/special-offers', () => ({ fetchAdminSpecialOffers: api.list, fetchSpecialOfferSchedule: api.schedule }))
 vi.mock('@/modules/special-offers/pages/OfferTemplatePanel.vue', () => ({ default: { render: () => null } }))
 vi.mock('@/modules/special-offers/pages/OfferEditor.vue', () => ({ default: { render: () => null } }))
 
 let app: ReturnType<typeof createApp>
-afterEach(() => { app.unmount(); vi.clearAllMocks() })
+afterEach(() => { app.unmount(); vi.resetAllMocks() })
 
-it('同实例后退时重新按路由筛选分页，迟到列表不会覆盖已恢复页', async () => {
+it('同实例前进后退时按路由恢复筛选、分页和排期，迟到响应无法覆盖当前页', async () => {
+  const router = createRouter({ history: createMemoryHistory(), routes: [{ name: 'special-offers', path: '/offers', component: Offers }] })
+  const original = { tab: 'schedule', schedule: 'selected', scope: 'offer', keyword: '杭州', status: 'inactive', page: '2' }
+  const other = { ...original, keyword: '上海', page: '3' }
+  await router.push({ name: 'special-offers', query: original })
   let finish!: (data: unknown) => void
-  api.list.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
-    .mockResolvedValue({ offers: [{ id: 'selected', vehicle: { id: 'car' } }], pagination: { current: 2, pages: 3, total: 50, pageSize: 20 } })
-  api.schedule.mockResolvedValue({ items: [] })
-  app = createApp(Offers)
+  const list = (current: number) => ({
+    offers: [{ id: 'first', vehicle: { id: 'other' } }, { id: 'selected', vehicle: { id: 'car', name: `第${current}页车辆` } }],
+    pagination: { current, pages: 3, total: 50, pageSize: 20 }
+  })
+  api.list.mockResolvedValueOnce(list(2)).mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    .mockResolvedValueOnce(list(2)).mockResolvedValueOnce(list(3))
+  api.schedule.mockResolvedValue({ items: [], storeName: '当前排期' })
+  const host = document.createElement('div')
+  app = createApp(Offers).use(router)
   app.directive('loading', {})
-  app.mount(document.createElement('div'))
-  route.query = { tab: 'schedule', schedule: 'selected', scope: 'offer', keyword: '杭州', status: 'inactive', page: '2' }
+  app.mount(host)
+  await vi.waitFor(() => expect(host.textContent).toContain('第2页车辆'))
+  expect(api.schedule).toHaveBeenCalledWith('selected')
+  await router.push({ name: 'special-offers', query: other })
+  await vi.waitFor(() => expect(api.list).toHaveBeenLastCalledWith({ keyword: '上海', status: 'inactive', page: 3, pageSize: 20 }))
+  expect(host.textContent).not.toContain('第2页车辆')
+  router.back()
+  await vi.waitFor(() => expect(api.list).toHaveBeenCalledTimes(3))
   await vi.waitFor(() => expect(api.list).toHaveBeenLastCalledWith({ keyword: '杭州', status: 'inactive', page: 2, pageSize: 20 }))
-  await vi.waitFor(() => expect(api.replace).toHaveBeenCalledWith({ name: 'special-offers', query: route.query }))
-  finish({ offers: [] })
+  finish(list(3))
   await nextTick()
-  expect(api.replace).toHaveBeenCalledOnce()
+  expect(host.textContent).toContain('第2页车辆')
+  expect(router.currentRoute.value.query).toEqual(original)
+  router.forward()
+  await vi.waitFor(() => expect(host.textContent).toContain('第3页车辆'))
+  expect(router.currentRoute.value.query).toEqual(other)
+  expect(api.list).toHaveBeenCalledTimes(4)
 })
 
-it('套餐编号相同但车辆变化时重读排期，丢弃旧车辆响应', async () => {
-  let finish!: (data: unknown) => void
-  api.schedule.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+it.each(['成功', '失败'])('套餐编号相同但车辆变化时重读排期，忽略旧车辆迟到的%s响应', async result => {
+  let finish!: () => void
+  api.schedule.mockImplementationOnce(() => new Promise((resolve, reject) => {
+    finish = () => result === '成功' ? resolve({ items: [], storeName: '旧车门店' }) : reject(new Error('旧车辆错误'))
+  }))
     .mockResolvedValue({ items: [], storeName: '新车门店' })
   const offer = reactive({ id: 'one', vehicle: { id: 'old', name: '房车' }, route: { from: '杭州', to: '宁波' } })
   const host = document.createElement('div')
@@ -42,8 +60,9 @@ it('套餐编号相同但车辆变化时重读排期，丢弃旧车辆响应', a
   app.mount(host)
   offer.vehicle.id = 'new'
   await vi.waitFor(() => expect(host.textContent).toContain('新车门店'))
-  finish({ items: [], storeName: '旧车门店' })
+  finish()
   await new Promise(resolve => setTimeout(resolve, 0))
   expect(host.textContent).toContain('新车门店')
+  expect(host.textContent).not.toContain('旧车辆错误')
   expect(api.schedule).toHaveBeenCalledTimes(2)
 })

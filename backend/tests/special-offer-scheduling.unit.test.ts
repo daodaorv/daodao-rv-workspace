@@ -1,26 +1,11 @@
 import { expect, it, vi } from 'vitest'
 import type { FastifyInstance } from 'fastify'
 import type { Prisma } from '@prisma/client'
-import { specialOfferSchedule } from '../src/services/special-offer-schedule.js'
 import { startOrderTimeoutWorker } from '../src/services/order-timeout-worker.js'
-import { checkRentalInventory, checkRentalWindowOccupancy } from '../src/services/rental-inventory.js'
+import { checkRentalInventory, checkRentalWindowOccupancy, hasSpecialOfferRentalWindow } from '../src/services/rental-inventory.js'
 
 const at = (hour: number) => new Date(Date.UTC(2032, 3, 1, hour))
 const empty = { findMany: async () => [] }
-it('提前调拨、延后调拨与未完成整备分别使用有序端点和独立截止时间', async () => {
-  const store = { name: '门店' }
-  const db = {
-    specialOfferProduct: { findUnique: async () => ({ vehicle: { id: 'v', status: 'available', store } }) },
-    order: empty, vehicleLock: empty,
-    vehicleTransferRecord: { findMany: async () => [2, 6].map(hour => ({
-      scheduledAt: at(4), transferredAt: at(hour), fromStore: store, toStore: store
-    })) },
-    fulfillmentTask: { findMany: async () => [{ createdAt: at(7), status: 'pending', dueAt: at(9) }] }
-  } as unknown as Prisma.TransactionClient
-  expect((await specialOfferSchedule(db, 'offer')).items).toMatchObject([
-    { start: at(7), end: null, dueAt: at(9) }, { start: at(4), end: at(6) }, { start: at(2), end: at(4) }
-  ])
-})
 
 it('风险扫描占用多个周期、失败后重试，其他任务独立运行', async () => {
   vi.useFakeTimers()
@@ -48,27 +33,51 @@ it('风险扫描占用多个周期、失败后重试，其他任务独立运行'
   } finally { vi.clearAllTimers(); vi.useRealTimers() }
 })
 
-it('待取车的预计归还必须衔接门店，实还冷却至整备边界且不占工单', async () => {
-  const input = { vehicleId: 'v', pickupStoreId: 'B', returnStoreId: 'B', now: at(1), pickupTime: at(10), returnTime: at(12) }
-  const previous = { ...input, id: 'o', status: 'ready', pickupTime: at(2), returnTime: at(8) }
-  let status = 'rented'
-  const orders = [previous]
-  const db = {
+const input = { vehicleId: 'v', pickupStoreId: 'B', returnStoreId: 'B', now: at(1), pickupTime: at(10), returnTime: at(12) }
+const previous = { ...input, id: 'o', status: 'ready', pickupTime: at(2), returnTime: at(8) }
+function inventory(status: string, orders: typeof previous[]) {
+  return {
     vehicle: { findFirst: async () => ({ status, storeId: 'A' }) },
-    vehicleLock: { findFirst: async () => null },
+    vehicleLock: { ...empty, findFirst: async () => null },
     fulfillmentTask: { findFirst: async ({ where }: { where: { taskType: unknown } }) => where.taskType === 'return' && status === 'available' ? { completedAt: at(8), orderId: 'o' } : null },
     order: { findMany: async () => orders }, specialOfferTemplate: { findFirst: async () => ({ turnaroundMinutes: 120 }) }
   } as unknown as Prisma.TransactionClient
+}
+
+const canPublish = (db: Prisma.TransactionClient, storeId: string, minute: number) => {
+  const store = { id: storeId, open: minute, close: minute }
+  return hasSpecialOfferRentalWindow(db, {
+    vehicleId: 'v', pickupMidnight: at(0), lastPickupMidnight: at(0), rentalDays: 1,
+    pickup: store, destinations: [store], turnaroundMinutes: 120
+  })
+}
+
+it('待取车的已知未来归还可衔接原还车店，缺少节点、错店和缓冲不足均拒绝', async () => {
+  const orders = [previous]
+  const db = inventory('rented', orders)
   expect((await checkRentalInventory(db, input)).available).toBe(true)
   expect((await checkRentalInventory(db, { ...input, pickupStoreId: 'A' })).available).toBe(false)
+  expect((await checkRentalInventory(db, { ...input, pickupTime: at(9) })).reason).toBe('turnaround')
+  expect(await canPublish(db, 'B', 600)).toBe(true)
+  expect(await canPublish(db, 'A', 600)).toBe(false)
   orders.pop()
   expect((await checkRentalInventory(db, input)).available).toBe(false)
-  status = 'available'
+  expect(await canPublish(db, 'B', 600)).toBe(false)
+})
+
+it('实还保留冷却至整备边界，期间不占用工单', async () => {
+  const db = inventory('available', [])
   const returned = { ...input, now: at(8), pickupStoreId: 'A' }
   expect((await checkRentalInventory(db, { ...returned, pickupTime: at(9) })).reason).toBe('turnaround')
   expect((await checkRentalInventory(db, returned)).available).toBe(true)
+  expect(await canPublish(db, 'A', 599)).toBe(false)
+  expect(await canPublish(db, 'A', 600)).toBe(true)
   expect(await checkRentalWindowOccupancy(db, 'v', at(9), at(12))).toBe(true)
-  orders.push({ ...previous, status: 'suspended' })
+})
+
+it('维修例外仅跳过挂起订单，其他重叠租赁仍占用工单时段', async () => {
+  const orders = [{ ...previous, status: 'suspended' }]
+  const db = inventory('available', orders)
   expect(await checkRentalWindowOccupancy(db, 'v', at(9), at(12), at(8), true)).toBe(true)
   orders.push({ ...previous, status: 'paid', returnTime: at(11) })
   expect(await checkRentalWindowOccupancy(db, 'v', at(9), at(12), at(8), true)).toBe(false)

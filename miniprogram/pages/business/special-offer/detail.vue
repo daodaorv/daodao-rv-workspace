@@ -222,7 +222,7 @@ import ShareSheet from '@/components/share/ShareSheet.vue'
 import PosterPreview from '@/components/share/PosterPreview.vue'
 import AnnouncementBar from '@/components/common/AnnouncementBar.vue'
 import { getSpecialOfferDetail } from '@/api/special-offer'
-import { createEmptySpecialOfferDetail, specialOfferBlockReason, specialOfferSavings } from '@/utils/special-offer'
+import { createEmptySpecialOfferDetail, createSpecialBookingId, specialOfferBlockReason, specialOfferSavings } from '@/utils/special-offer'
 
 // 获取路由参数
 const offerId = ref('')
@@ -357,7 +357,7 @@ const bookOffer = () => {
   // 跳转到预订页面（复用订单确认页面，传入特惠套餐标识）
   const attributionQuery = shareTicket.value ? `&shareTicket=${encodeURIComponent(shareTicket.value)}` : ''
   uni.navigateTo({
-    url: `/pages/order/confirm?type=special-offer&offerId=${encodeURIComponent(offerDetail.value.id)}${attributionQuery}`
+    url: `/pages/order/confirm?type=special-offer&offerId=${encodeURIComponent(offerDetail.value.id)}&bookingSession=${createSpecialBookingId()}${attributionQuery}`
   })
 }
 </script>

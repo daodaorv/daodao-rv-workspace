@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto'
 import { requireListedHostingForRental } from '../../services/hosting-rental-admission.js'
 import { snapshotVehicleCosts } from '../../services/vehicle-cost-service.js'
 import { customAlphabet } from 'nanoid'
-import type { Coupon, Prisma } from '@prisma/client'
+import { Prisma, type Coupon } from '@prisma/client'
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { prisma } from '../../lib/prisma.js'
@@ -512,6 +512,10 @@ export async function registerSpecialOfferRoutes(app: FastifyInstance) {
       })
 
       return order
+    }).catch(async (error: unknown) => {
+      // 两个不同套餐不共用车辆锁，唯一约束可能先于事务内查重发现并发提交。
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') await ensureUnused(prisma)
+      throw error
     })
 
     return success(

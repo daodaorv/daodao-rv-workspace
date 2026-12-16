@@ -218,10 +218,18 @@ export async function registerAdminSpecialOfferRoutes(app: FastifyInstance, mobi
       await tx.$queryRaw`SELECT id FROM SpecialOfferProduct WHERE id = ${id} FOR UPDATE`
       const offer = await tx.specialOfferProduct.findUnique({ where: { id } })
       if (!offer) throw createHttpError(404, '套餐不存在')
-      if (offer.active || offer.updatedAt.toISOString() !== expectedUpdatedAt) throw createHttpError(409, '套餐已被修改，请重新读取后核对')
-      const removed = await tx.fileAssetReference.deleteMany({
-        where: { id: { in: referenceIds }, ownerType: 'special_offer', ownerId: id, field: 'media' }
-      })
+      const where = { id: { in: referenceIds }, ownerType: 'special_offer', ownerId: id, field: 'media' }
+      if (offer.active) throw createHttpError(409, '套餐已启用，请重新读取后核对')
+      if (offer.updatedAt.toISOString() !== expectedUpdatedAt) {
+        // 已解绑的关联无法再次删除。重复请求只返回零，不触碰新版本。
+        if (referenceIds.length && !await tx.fileAssetReference.findFirst({ where, select: { id: true } })) return success({ removed: 0 })
+        throw createHttpError(409, '套餐已被修改，请重新读取后核对')
+      }
+      const removed = await tx.fileAssetReference.deleteMany({ where })
+      if (removed.count > 0) {
+        const updatedAt = new Date(Math.max(Date.now(), offer.updatedAt.getTime() + 1))
+        await tx.specialOfferProduct.update({ where: { id }, data: { updatedAt } })
+      }
       return success({ removed: removed.count })
     })
   })

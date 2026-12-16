@@ -35,16 +35,20 @@ const offer = offerUtils.normalizeSpecialOfferDetail({
   pickupStore: { id: 'a', name: '取车店', businessHours: '09:00-18:00' },
   returnStores: [{ id: 'b', name: '乙店' }, { id: 'c', name: '丙店' }]
 })
-const route = { type: 'special-offer', offerId: 'off1', shareTicket: 'ticket', pickupDate: '2090-06-08', pickupTime: '11:30', returnStoreId: 'c' }
+const route = { type: 'special-offer', offerId: 'off1', bookingSession: 'booking-one', shareTicket: 'ticket', pickupDate: '2090-06-08', pickupTime: '11:30', returnStoreId: 'c' }
 const quote = { packageFee: 1880, insuranceFee: 0, serviceFee: 30, storeServiceFee: 30, totalAmount: 1910, discount: 0, templateVersion: 1, quoteVersion: 'q1' }
 
-function confirmation() {
-  const state = { loggedIn: false, redirects: [], actions: [], submissions: [] }
+function confirmation(storage = {}, accountId = 'customer') {
+  const state = { loggedIn: false, redirects: [], actions: [], submissions: [], lookups: [] }
   const api = {
+    getCustomerValueFees: async () => ({ data: [] }),
     getSpecialOfferDetail: async () => offer,
     checkSpecialOfferAvailability: async () => ({ available: true, remainingQuota: 3, returnOptions: [] }),
     calculateSpecialOfferQuote: async () => quote,
-    findSpecialOfferAttempt: async id => id === state.submissions[0]?.attemptId ? 'order1' : null,
+    findSpecialOfferAttempt: async id => {
+      state.lookups.push(id)
+      return id && id === state.submissions[0]?.attemptId ? 'order1' : null
+    },
     createSpecialOfferOrder: async data => {
       state.submissions.push(data)
       throw Object.assign(new Error('提交超时'), { isNetworkUnavailable: true })
@@ -54,7 +58,7 @@ function confirmation() {
     vue: { ...vue, onUnmounted() {} },
     '@dcloudio/uni-app': { onLoad(fn) { state.load = fn }, onShow(fn) { state.show = fn } },
     '@/utils/auth': {
-      getCurrentUser: () => ({ id: 'customer' }),
+      getCurrentUser: () => ({ id: accountId }),
       isLoggedIn: () => state.loggedIn,
       requireLogin: url => { state.redirects.push(url); return false },
       buildRedirectUrl: (path, params) => path + '?' + new URLSearchParams(params)
@@ -68,24 +72,34 @@ function confirmation() {
     '@/api/rules': { getRentalRules: async () => ({ productType: 'special-offer', version: 'r1', sections: [{}] }) },
     './rental-notice': noticeUtils,
     './rental-fee-display': feeUtils,
-    '@/api/value-fees': { getCustomerValueFees: async () => ({ data: [] }) },
+    '@/api/value-fees': api,
     '@/api/special-offer': api,
     '@/api/upload': {}, '@/api/driver-license': {},
-    '@/api/order': {}
+    '@/api/order': { getUserOrders: async () => ({ orders: [
+      { id: 'other-session', specialOfferId: 'off1', vehicleId: 'v1', returnStoreId: 'c', status: 'pending', pickupTime: '2090-06-08T03:30:00Z' }
+    ] }) }
   }
-  const ui = runScript('confirm.vue', '\nexport { orderData, pageReady, quoteError, serverPriceDetail, refreshServerPrice, onSpecialReturnStoreChange, handleSubmit, renterForm, ocrResult, noticeAgreed, feeAmountGroups }', dependencies, {
-    getStorageSync: key => state[key], setStorageSync(key, value) { state[key] = value }, removeStorageSync(key) { delete state[key] },
+  const ui = runScript('confirm.vue', '\nexport { orderData, pageReady, quoteError, serverPriceDetail, refreshServerPrice, onSpecialReturnStoreChange, handleSubmit, renterForm, ocrResult, noticeAgreed, feeAmountGroups, selectedInsurance, additionalServices, insurancePlans }', dependencies, {
+    getStorageSync: key => storage[key], setStorageSync(key, value) { storage[key] = value }, removeStorageSync(key) { delete storage[key] },
+    showModal: async () => ({ confirm: false }),
     showLoading() {}, hideLoading() {}, showToast() {}, $on() {},
     redirectTo({ url }) { state.actions.push(url) }
   })
   return { state, api, ui }
 }
 
-test('登录返回恢复套餐、选店和日期，提交超时先查单，不重复创建', async () => {
+function confirmRenter(ui) {
+  ui.noticeAgreed.value = true
+  ui.renterForm.value = { name: '测试', phone: '13900000000', driverLicenseFront: 'a', driverLicenseBack: 'b' }
+  ui.ocrResult.value = { name: '测试', ocrToken: 'ocr' }
+}
+
+test('登录返回恢复套餐、选店和日期，提交超时按尝试编号查验，忽略其他会话的同程订单', async () => {
   const { state, ui } = confirmation()
   await state.load(route)
   assert.equal(ui.pageReady.value, false)
   assert.match(state.redirects[0], /shareTicket=ticket/)
+  assert.match(state.redirects[0], /bookingSession=booking-one/)
   state.loggedIn = true
   await state.show()
   assert.equal(ui.pageReady.value, true)
@@ -93,14 +107,91 @@ test('登录返回恢复套餐、选店和日期，提交超时先查单，不�
   assert.equal(ui.orderData.value.returnDate, '2090-06-12')
   assert.equal(ui.orderData.value.returnTime, '11:30')
   assert.equal(ui.feeAmountGroups.value.reduce((sum, item) => sum + item.amount, 0), 30)
-  ui.noticeAgreed.value = true
-  ui.renterForm.value = { name: '测试', phone: '13900000000', driverLicenseFront: 'a', driverLicenseBack: 'b' }
-  ui.ocrResult.value = { name: '测试', ocrToken: 'ocr' }
+  confirmRenter(ui)
   await Promise.all([ui.handleSubmit(), ui.handleSubmit()])
   assert.equal(state.submissions.length, 1)
   assert.equal(state.submissions[0].shareTicket, 'ticket')
   assert.equal(state.submissions[0].quoteVersion, 'q1')
   assert.equal(state.actions[0], '/pages/order/detail?id=order1')
+  assert.match(state.submissions[0].attemptId, /^[a-z0-9-]{16,64}$/)
+  assert.deepEqual(state.lookups, [state.submissions[0].attemptId])
+})
+
+test('查验网络失败后跨页面恢复，仅原账户可恢复已保存的尝试编号', async () => {
+  const storage = {}
+  const original = confirmation(storage)
+  original.state.loggedIn = true
+  await original.state.load(route)
+  confirmRenter(original.ui)
+  original.api.findSpecialOfferAttempt = async () => { throw new Error('断网') }
+  await original.ui.handleSubmit()
+  const id = original.state.submissions[0].attemptId
+  assert.deepEqual(Object.values(storage), [id])
+  const other = confirmation(storage, 'another')
+  other.state.loggedIn = true
+  await other.state.load(route)
+  assert.deepEqual(other.state.lookups, [])
+  const resumed = confirmation(storage)
+  resumed.state.loggedIn = true
+  resumed.api.findSpecialOfferAttempt = async attemptId => attemptId === id ? 'recovered' : null
+  await resumed.state.load(route)
+  assert.deepEqual(resumed.state.actions, ['/pages/order/detail?id=recovered'])
+  assert.deepEqual(resumed.state.submissions, [])
+  assert.deepEqual(storage, {})
+})
+
+test('提交尚未返回时从同一套餐另开确认页，两页各自恢复本次提交', async () => {
+  const storage = {}
+  const first = confirmation(storage)
+  const second = confirmation(storage)
+  first.state.loggedIn = second.state.loggedIn = true
+  const secondRoute = { ...route, bookingSession: 'booking-two' }
+  await first.state.load(route)
+  confirmRenter(first.ui)
+  const entered = Promise.withResolvers()
+  const pending = Promise.withResolvers()
+  first.api.createSpecialOfferOrder = async data => {
+    entered.resolve(data.attemptId)
+    return pending.promise
+  }
+  first.api.findSpecialOfferAttempt = second.api.findSpecialOfferAttempt = async () => null
+  const submitting = first.ui.handleSubmit()
+  const firstId = await entered.promise
+  try {
+    await second.state.load(secondRoute)
+    assert.deepEqual(second.state.lookups, [])
+    confirmRenter(second.ui)
+    await second.ui.handleSubmit()
+  } finally {
+    pending.reject(new Error('网络超时'))
+    await submitting
+  }
+  const secondId = second.state.submissions[0].attemptId
+  assert.notEqual(firstId, secondId)
+  for (const [options, id] of [[route, firstId], [secondRoute, secondId]]) {
+    const resumed = confirmation(storage)
+    resumed.state.loggedIn = true
+    await resumed.state.load(options)
+    assert.deepEqual(resumed.state.lookups, [id])
+  }
+})
+
+test('同账户已打开的两次独立确认不会取用对方在途的尝试编号，查无结果重试沿用自己的编号', async () => {
+  const storage = {}
+  const first = confirmation(storage)
+  const second = confirmation(storage)
+  for (const page of [first, second]) {
+    page.state.loggedIn = true
+    await page.state.load(route)
+    confirmRenter(page.ui)
+    page.api.findSpecialOfferAttempt = async () => null
+  }
+  await first.ui.handleSubmit()
+  await second.ui.handleSubmit()
+  await first.ui.handleSubmit()
+  const firstId = first.state.submissions[0].attemptId
+  assert.notEqual(second.state.submissions[0].attemptId, firstId)
+  assert.equal(first.state.submissions[1].attemptId, firstId)
 })
 
 test('恢复确认页重读套餐天数、还车时间及条款', async () => {
@@ -113,6 +204,43 @@ test('恢复确认页重读套餐天数、还车时间及条款', async () => {
   await state.show()
   assert.equal(ui.orderData.value.returnDate, '2090-06-14')
   assert.equal(ui.orderData.value.returnStoreId, 'c')
+  assert.equal(ui.noticeAgreed.value, false)
+})
+
+test('详情和报价之间租期变化时按报价同步天数与还车日，并要求重新确认', async () => {
+  const { state, ui, api } = confirmation()
+  state.loggedIn = true
+  await state.load(route)
+  ui.noticeAgreed.value = true
+  api.calculateSpecialOfferQuote = async () => ({ ...quote, rentalDays: 7, returnTime: '2090-06-15T03:30:00.000Z', quoteVersion: 'q2' })
+  await state.show()
+  assert.equal(ui.orderData.value.returnDate, '2090-06-15')
+  assert.equal(ui.orderData.value.returnTime, '11:30')
+  assert.equal(ui.serverPriceDetail.value.rentalDays, 7)
+  assert.equal(ui.noticeAgreed.value, false)
+})
+
+test('恢复确认页时保留仍有效的自选保险及服务，名额变化不重置已确认条款', async () => {
+  const { state, ui, api } = confirmation()
+  state.loggedIn = true
+  const fees = [
+    { feeId: 'basic', feeType: '保障服务', defaultSelected: true },
+    { feeId: 'premium', feeType: '保障服务' },
+    { feeId: 'optional', feeType: '附加服务', required: false, defaultSelected: false }
+  ]
+  api.getCustomerValueFees = async () => ({ data: fees })
+  await state.load(route)
+  ui.selectedInsurance.value = 1
+  ui.additionalServices.value[0].selected = true
+  ui.noticeAgreed.value = true
+  api.getSpecialOfferDetail = async () => ({ ...offer, remainingQuota: 2 })
+  api.getCustomerValueFees = async () => ({ data: [fees[1], fees[0], fees[2]] })
+  await state.show()
+  assert.equal(ui.insurancePlans.value[ui.selectedInsurance.value].code, 'premium')
+  assert.equal(ui.additionalServices.value[0].selected, true)
+  assert.equal(ui.noticeAgreed.value, true)
+  api.getSpecialOfferDetail = async () => ({ ...offer, announcement: '还车前请补满油箱' })
+  await state.show()
   assert.equal(ui.noticeAgreed.value, false)
 })
 

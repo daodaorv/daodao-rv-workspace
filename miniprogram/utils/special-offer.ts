@@ -385,3 +385,7 @@ export function specialOrderIdentity(order: { specialOfferId?: string | null; is
   const specialOfferId = toTrimmedString(order.specialOfferId)
   return { specialOfferId, isSpecialOffer: order.isSpecialOffer === true || !!specialOfferId }
 }
+
+export function createSpecialBookingId() {
+  return [Date.now(), Math.random(), Math.random()].map(value => value.toString(36).replace('.', '')).join('-')
+}

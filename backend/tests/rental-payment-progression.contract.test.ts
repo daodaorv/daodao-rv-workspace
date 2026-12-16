@@ -292,11 +292,12 @@ describe('租赁付款统一推进', () => {
     expect(await artifacts(target.id, target.orderNo)).toEqual({ status: 'ready', locks: 1, tasks: 1 })
     expect(await prisma.orderStatusLog.count({ where: { orderId: target.id, message: '转账凭证审核通过，资金已确认' } })).toBe(1)
   })
-  it('取消后迟到的在线成功通知只记录到账，绝不恢复订单', async () => {
+  it('取消后迟到的在线成功通知记录到账并生成待审核退款，保持订单取消', async () => {
     const target = await order('confirmed', 'cancelled')
     const payment = await prisma.payment.create({ data: { orderId: target.id, orderNo: target.orderNo, paymentNo: randomUUID(), paymentMethod: 'wechat', amount: 100, status: 'pending', paymentParams: { mode: 'online', appId: 'test-app', merchantId: 'test-merchant', payerId: 'test-payer' } } })
     await settleOnlinePayment({ provider: 'wechat', paymentNo: payment.paymentNo, transactionId: randomUUID(), amount: 100, appId: 'test-app', merchantId: 'test-merchant', payerId: 'test-payer', paidAt: new Date() })
     expect(await artifacts(target.id, target.orderNo)).toEqual({ status: 'cancelled', locks: 0, tasks: 0 })
+    expect(await prisma.paymentRefund.findMany({ where: { paymentId: payment.id } })).toMatchObject([{ status: 'pending', amount: 100 }])
     expect((await prisma.payment.findUniqueOrThrow({ where: { id: payment.id } })).status).toBe('success')
     expect((await prisma.financialPostingLedger.findFirstOrThrow({ where: { orderNo: target.orderNo } })).status).toBe('pending_review')
   })

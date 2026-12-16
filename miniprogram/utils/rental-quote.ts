@@ -1,5 +1,6 @@
 type RentalQuote = { rentalFee?: number; insuranceFee?: number; serviceFee?: number; couponDiscount?: number; totalAmount?: number; actualAmount?: number }
 export type SpecialOfferQuote = {
+  rentalDays?: number
   templateVersion?: number
   announcement?: string
   packageIncludes?: Array<{ name: string; description: string }>
@@ -20,6 +21,7 @@ export function getRentalQuoteAmounts(quote: RentalQuote | null) {
 
 export function normalizeSpecialOfferQuote(quote: SpecialOfferQuote) {
   return {
+    rentalDays: quote.rentalDays,
     templateVersion: quote.templateVersion,
     announcement: quote.announcement,
     packageIncludes: quote.packageIncludes,

@@ -13,6 +13,7 @@
         <view class="section-title">{{ item.kind }} · {{ item.status }}</view>
         <view>{{ item.from }} → {{ item.to }}</view>
         <view>{{ item.range }}</view>
+        <view v-if="item.deadline">截止时间：{{ item.deadline }}</view>
         <view v-if="item.offerId === scheduleId">当前套餐</view>
         <button v-if="item.orderId" class="action" @tap="openOrder(item.orderId)">查看订单 {{ item.orderNo }}</button>
       </view>
@@ -356,7 +357,10 @@ function openSchedule(offerId) {
   return run(async () => {
     const data = await request(base + '/' + encodeURIComponent(offerId) + '/schedule')
     scheduleId.value = offerId
-    schedule.value = { ...data, items: data.items.map((item, key) => ({ ...item, key, range: localTime(item.start) + ' 至 ' + localTime(item.end) })) }
+    schedule.value = { ...data, items: data.items.map((item, key) => ({
+      ...item, key, range: localTime(item.start) + ' 至 ' + localTime(item.end),
+      deadline: item.dueAt ? localTime(item.dueAt) : ''
+    })) }
   })
 }
 function openOrder(orderId) {

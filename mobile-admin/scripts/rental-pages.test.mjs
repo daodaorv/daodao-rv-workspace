@@ -1394,7 +1394,7 @@ test('移动特惠套餐排期跳转原订单，异常入口按当前账号筛�
       navigateTo: ({ url }) => { target = url }, switchTab: ({ url }) => { target = url }
     },
     request: async (path, options) => {
-      if (path.endsWith('/schedule')) return { items: [{ start:'2030-01-01T03:00:00Z', end:null, orderId:'order/1' }] }
+      if (path.endsWith('/schedule')) return { items: [{ start:'2030-01-01T03:00:00Z', end:null, dueAt:'2030-01-01T06:00:00Z', orderId:'order/1' }] }
       filter = options.data.rentalSource
       return { orders: [], pagination: { total: 0 } }
     }
@@ -1402,6 +1402,7 @@ test('移动特惠套餐排期跳转原订单，异常入口按当前账号筛�
   const run = offerPage(dependencies)
   await run("openSchedule('o')")
   assert.equal(run('schedule.value.items[0].range'), '2030-01-01 11:00 至 待确认')
+  assert.equal(run('schedule.value.items[0].deadline'), '2030-01-01 14:00')
   run('openOrder(schedule.value.items[0].orderId)')
   assert.equal(target, '/pages/orders/detail?id=order%2F1')
   run('openExceptions()')

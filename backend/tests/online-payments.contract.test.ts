@@ -5,6 +5,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
 import * as gateway from '../src/services/online-payment-gateway.js'
+import * as postings from '../src/services/financial-posting-service.js'
+import { cancelRentalOrder, cancelRentalOrderInTransaction } from '../src/services/rental-order-cancellation-service.js'
 import { settleOnlinePayment, settleOnlineRefund } from '../src/services/online-payment-service.js'
 
 const keys = generateKeyPairSync('rsa', { modulusLength: 2048, publicKeyEncoding: { type: 'spki', format: 'pem' }, privateKeyEncoding: { type: 'pkcs8', format: 'pem' } })
@@ -313,6 +315,66 @@ describe('正式小程序支付协议与持久化', () => {
     expect((await app.inject({ ...request, payload: { ...request.payload, paymentMethod: 'balance' } })).statusCode).not.toBe(200)
     expect(await prisma.payment.count({ where: { orderId: target.id } })).toBe(1)
   })
+  it.each(['取消', '支付'])('%s先取得订单锁，另一方并发提交和重放后只有一张退款单', async first => {
+    const { target, payment } = await createPayment()
+    const received = notice(payment.paymentNo)
+    const input = { orderId: target.id, actorId: accountId, reason: '库存拒绝', source: 'inventory_refusal' as const }
+    if (first === '取消') {
+      let receipt: Promise<void> | undefined
+      await prisma.$transaction(async tx => {
+        await cancelRentalOrderInTransaction(tx, input)
+        receipt = settleOnlinePayment(received)
+      })
+      await receipt
+    } else {
+      let cancellation: ReturnType<typeof cancelRentalOrder> | undefined
+      const write = postings.createFinancialPosting
+      const posting = vi.spyOn(postings, 'createFinancialPosting').mockImplementationOnce(async (tx, data) => {
+        const result = await write(tx, data)
+        cancellation = cancelRentalOrder(prisma, input)
+        return result
+      })
+      try {
+        await settleOnlinePayment(received)
+        await cancellation
+      } finally { posting.mockRestore() }
+    }
+    await settleOnlinePayment(received)
+    const where = { orderId: target.id }
+    expect(await prisma.paymentRefund.findMany({ where })).toMatchObject([{
+      amount: 1234, status: 'pending', settlementId: first === '取消' ? null : expect.any(String)
+    }])
+    expect(await prisma.financialPostingLedger.count({ where: { ...where, postingType: 'online_payment' } })).toBe(1)
+    expect(await prisma.order.findUniqueOrThrow({ where: { id: target.id } })).toMatchObject({ status: 'cancelled' })
+    expect(await prisma.fulfillmentTask.count({ where })).toBe(0)
+    expect(await prisma.vehicleLock.count({ where: { orderNo: target.orderNo, releasedAt: null } })).toBe(0)
+  })
+  it.each(['财务流水', '退款单'])('迟到收款在%s写入失败时整体回滚，重放后支付、流水和退款同时落库', async step => {
+    const { payment, target } = await createPayment()
+    const where = { orderId: target.id }
+    await prisma.order.update({ where: { id: target.id }, data: { status: 'cancelled' } })
+    await prisma.payment.updateMany({ where, data: { status: 'failed' } })
+    const received = notice(payment.paymentNo)
+    const write = postings.createFinancialPosting
+    const failure = vi.spyOn(postings, 'createFinancialPosting').mockImplementationOnce(async (tx, input) => {
+      const result = await write(tx, input)
+      if (step === '财务流水') throw new Error('模拟财务流水写入失败')
+      vi.spyOn(tx.paymentRefund, 'upsert').mockRejectedValueOnce(new Error('模拟退款单写入失败'))
+      return result
+    })
+    try {
+      await expect(settleOnlinePayment(received)).rejects.toThrow(`模拟${step}写入失败`)
+      expect(await prisma.payment.findFirstOrThrow({ where })).toMatchObject({ status: 'failed', paidAt: null })
+      expect(await prisma.financialPostingLedger.count({ where })).toBe(0)
+      expect(await prisma.paymentRefund.count({ where })).toBe(0)
+    } finally { failure.mockRestore() }
+    await settleOnlinePayment(received)
+    expect(await prisma.payment.findFirstOrThrow({ where })).toMatchObject({ status: 'success', paymentParams: { closedOrderReceipt: true } })
+    expect(await prisma.financialPostingLedger.count({ where })).toBe(1)
+    expect(await prisma.paymentRefund.findMany({ where })).toMatchObject([{ amount: 1234, status: 'pending' }])
+    expect(await prisma.order.findUniqueOrThrow({ where: { id: target.id } })).toMatchObject({ status: 'cancelled' })
+    expect(await prisma.fulfillmentTask.count({ where })).toBe(0)
+  })
   it('取消后迟到到账只生成一笔可审核原路退款，退款完成后保持取消', async () => {
     const { payment, target } = await createPayment()
     await prisma.order.update({ where: { id: target.id }, data: { status: 'cancelled' } })
@@ -323,10 +385,11 @@ describe('正式小程序支付协议与持久化', () => {
     const login = await app.inject({ method: 'POST', url: '/api/v1/auth/login', payload: { phone: '13900000000', password: 'Passw0rd!' } })
     const submit = vi.spyOn(gateway, 'submitOnlineRefund').mockResolvedValueOnce({ provider: 'wechat', channelRefundNo: randomUUID(), status: 'SUCCESS' })
     try {
-      const review = await app.inject({ method: 'PATCH', url: '/api/admin/v1/finance/refunds/' + refunds[0]!.id + '/review',
+      const review = () => app.inject({ method: 'PATCH', url: '/api/admin/v1/finance/refunds/' + refunds[0]!.id + '/review',
         headers: { authorization: 'Bearer ' + login.json().data.token },
         payload: { action: 'approve', secondConfirmText: '确认通过退款审核' } })
-      expect(review.statusCode, review.body).toBe(200)
+      const results = await Promise.all([review(), review()])
+      expect(results.map(result => result.statusCode).sort()).toEqual([200, 409])
       expect(submit).toHaveBeenCalledOnce()
       await settleOnlinePayment(received)
       expect(await prisma.paymentRefund.findMany({ where: { orderId: target.id } })).toMatchObject([{ status: 'succeeded' }])

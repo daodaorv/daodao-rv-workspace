@@ -1,7 +1,7 @@
 ## 2026-12-16 · 特惠预订与排期
 
-- 特惠订单新增必填 `attemptId`，由客户端在首次提交前保存。订单按账户和尝试编号唯一，重复提交返回 409。客户使用 `GET /api/v1/special-offers/orders/attempts/:attemptId` 查询本人订单，响应为 `{ orderId: string | null }`。
-- 管理端特惠素材上传返回新建关联的 `referenceId`，复用已有引用时返回 null。PC 和移动管理端在各自 API 前缀下调用 `POST /v1/special-offers/:id/discard`，提交 `expectedUpdatedAt` 和本次新建的 `referenceIds`。仅停用且版本一致时原子解绑该套餐媒体，返回移除数量 `removed`。
+- 特惠订单新增必填 `attemptId`，小程序按账户、套餐和本次预订会话保存。订单按账户和尝试编号唯一，即使两个套餐并发抢用同一编号也只会创建一张订单，冲突返回 409。客户使用 `GET /api/v1/special-offers/orders/attempts/:attemptId` 查询本人订单，响应为 `{ orderId: string | null }`。
+- 管理端特惠素材上传返回新建关联的 `referenceId`，复用已有引用时返回 null。移动管理端调用 `POST /api/ops/v1/special-offers/:id/discard`，PC 对应前缀为 `/api/admin`。请求携带 `expectedUpdatedAt` 和本次新建的 `referenceIds`，仅在停用且版本一致时原子解绑该套餐媒体并推进版本，返回移除数量 `removed`。停用草稿重复解绑已移除的关联返回零，已启用或仍有关联但版本过期时返回 409。
 - 排期调拨起止时间取计划和实际时间的较早、较晚值。未完工清洁的 `end` 为 null，`dueAt` 单独表示截止时间。PC 订单异常结算保留逐日租金分值。
 
 ## 2026-12-15 · 现行业务与退役入口
