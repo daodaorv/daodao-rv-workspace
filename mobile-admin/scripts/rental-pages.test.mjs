@@ -1364,11 +1364,11 @@ test('移动特惠套餐自动计算区间原价，忽略迟到的旧报价，�
 test('移动特惠套餐保存停用草稿，放弃仅解绑本次选择的素材', async () => {
   const deletions = []
   const run = offerPage({
-    saveMediaSource: async () => ({ assetId: 'new' }),
+    saveMediaSource: async () => ({ assetId: 'new', referenceId: 'new-ref' }),
     request: async (path, options = {}) => {
       if (path.endsWith('/template')) return offerTemplate
       if (path.endsWith('/assets')) return [{ assetId: 'other', purpose: 'gallery' }, { assetId: 'new', purpose: 'gallery' }]
-      if (options.method === 'DELETE') return deletions.push(path)
+      if (path.endsWith('/discard')) return deletions.push(JSON.parse(JSON.stringify([path, options])))
       if (options.method === 'POST') assert.equal(options.data.active, false)
       if (path.endsWith('/draft') || options.method === 'POST') return { id: 'draft', updatedAt: 'v1', active: false }
       return { offers: [], pagination: { pages: 0 } }
@@ -1380,7 +1380,7 @@ test('移动特惠套餐保存停用草稿，放弃仅解绑本次选择的素�
   assert.equal(run('draft.value.active'), false)
   await run("mediaPicker.value={choose:async()=>({asset:{id:'new'}})};upload('gallery')")
   await run('discard()')
-  assert.deepEqual(deletions, ['/ops/v1/special-offers/draft/assets/new?purpose=gallery'])
+  assert.deepEqual(deletions, [['/ops/v1/special-offers/draft/discard', { method: 'POST', data: { expectedUpdatedAt: 'v1', referenceIds: ['new-ref'] } }]])
 })
 
 test('移动特惠套餐排期跳转原订单，异常入口按当前账号筛选且只消费一次', async () => {

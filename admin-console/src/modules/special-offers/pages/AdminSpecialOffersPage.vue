@@ -134,7 +134,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   ElAlert, ElButton, ElDescriptions, ElDescriptionsItem, ElDrawer, ElInput, ElMessage, ElOption,
@@ -178,8 +178,10 @@ function remember() {
   }})
 }
 async function openOrder(id:string) {
+  if (loading.value) return
   await remember()
-  await router.push({name:'order-detail',params:{orderIdOrOrderNo:id},query:{...route.query,fromSpecialOffers:'1'}})
+  const { tab: specialOffersTab, ...query } = route.query
+  await router.push({name:'order-detail',params:{orderIdOrOrderNo:id},query:{...query,specialOffersTab,fromSpecialOffers:'1'}})
 }
 function openSchedule(offer:AdminSpecialOfferRecord,mode:'all'|'offer'){
   scheduleId.value=offer.id
@@ -236,7 +238,27 @@ async function handleActiveToggle(offer:AdminSpecialOfferRecord){
   }catch(e){errorMessage.value=e instanceof Error?e.message:'套餐状态更新失败，请刷新后重试'}
   finally{activeOfferId.value=''}
 }
-onMounted(()=>loadSpecialOffers())
+watch(() => route.query, (query, previous) => {
+  if (route.name !== 'special-offers') return
+  const nextTab = query.tab === 'schedule' || query.tab === 'settings' ? query.tab : 'products'
+  const nextScope = query.scope === 'offer' ? 'offer' : 'all'
+  const nextSchedule = typeof query.schedule === 'string' ? query.schedule : ''
+  const nextKeyword = typeof query.keyword === 'string' ? query.keyword : ''
+  const nextStatus = typeof query.status === 'string' ? normalizeAdminSpecialOfferStatusFilter(query.status) ?? 'all' : 'all'
+  const parsedPage = typeof query.page === 'string' ? Number(query.page) : 1
+  const nextPage = Number.isSafeInteger(parsedPage) && parsedPage > 0 ? parsedPage : 1
+  if (previous && nextTab === tab.value && nextScope === scope.value &&
+      (nextTab !== 'schedule' || nextSchedule === scheduleId.value) && nextPage === pagination.value.current &&
+      nextKeyword === applied.value.keyword && nextStatus === applied.value.status &&
+      nextKeyword === keyword.value && nextStatus === statusFilter.value) return
+  tab.value = nextTab
+  scope.value = nextScope
+  scheduleId.value = nextSchedule
+  keyword.value = nextKeyword
+  statusFilter.value = nextStatus
+  pagination.value.current = nextPage
+  void loadSpecialOffers(nextPage)
+}, { immediate: true })
 </script>
 
 <style scoped>

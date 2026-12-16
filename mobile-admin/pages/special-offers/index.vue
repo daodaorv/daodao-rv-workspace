@@ -341,9 +341,9 @@ function closeForm() {
 function discard() {
   if (!newDraft.value) return
   return run(async () => {
-    const current = await request(base + '/' + encodeURIComponent(id.value))
-    if (current.active || current.updatedAt !== version.value) throw new Error('套餐已被修改，请重新读取后核对')
-    for (const item of draftReferences.values()) await removeReference(item)
+    await request(base + '/' + encodeURIComponent(id.value) + '/discard', {
+      method: 'POST', data: { expectedUpdatedAt: version.value, referenceIds: [...draftReferences.values()] }
+    })
     draftReferences.clear()
     draft.value = null
     await list(1)
@@ -387,7 +387,7 @@ function upload(purpose) {
     const source = await mediaPicker.value.choose('image', id.value)
     if (!source) return
     const asset = await saveMediaSource(mediaPath() + '/upload?purpose=' + purpose, source)
-    if (newDraft.value) draftReferences.set(purpose + ':' + asset.assetId, { assetId: asset.assetId, purpose })
+    if (newDraft.value && asset.referenceId) draftReferences.set(purpose + ':' + asset.assetId, asset.referenceId)
     await loadMedia()
     uni.showToast({ title: '图片已添加' })
   })

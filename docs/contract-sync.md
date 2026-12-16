@@ -1,3 +1,9 @@
+## 2026-12-16 · 特惠预订与排期
+
+- 特惠订单新增必填 `attemptId`，由客户端在首次提交前保存。订单按账户和尝试编号唯一，重复提交返回 409。客户使用 `GET /api/v1/special-offers/orders/attempts/:attemptId` 查询本人订单，响应为 `{ orderId: string | null }`。
+- 管理端特惠素材上传返回新建关联的 `referenceId`，复用已有引用时返回 null。PC 和移动管理端在各自 API 前缀下调用 `POST /v1/special-offers/:id/discard`，提交 `expectedUpdatedAt` 和本次新建的 `referenceIds`。仅停用且版本一致时原子解绑该套餐媒体，返回移除数量 `removed`。
+- 排期调拨起止时间取计划和实际时间的较早、较晚值。未完工清洁的 `end` 为 null，`dueAt` 单独表示截止时间。PC 订单异常结算保留逐日租金分值。
+
 ## 2026-12-15 · 现行业务与退役入口
 
 - 合作方、租赁分润、供应商应付和取还车继续维护。工单验收、销售完成与退款冲减分润沿用现行写入路径。众筹已于 2026-12-04 下线。

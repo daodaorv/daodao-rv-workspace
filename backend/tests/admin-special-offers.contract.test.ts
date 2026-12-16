@@ -194,16 +194,28 @@ describe('admin special offers contract', () => {
     const select = async (assetId: string, purpose: string) => {
       const response = await app.inject({ method: 'POST', url: base + '/upload?purpose=' + purpose, headers, payload: { assetId } })
       expect(response.statusCode, response.body).toBe(200)
+      return response.json().data.referenceId
     }
     await prisma.fileAsset.createMany({ data: assetIds.map(id => ({ id, kind: 'image', filename: id + '.jpg', objectKey: prefix + id + '.jpg', url: '/fixture/' + id, path: id, mimeType: 'image/jpeg', size: 12 })) })
     try {
       await select(assetIds[0], 'cover')
       await select(assetIds[0], 'gallery')
-      await select(assetIds[0], 'gallery')
+      expect(await select(assetIds[0], 'gallery')).toBeNull()
       await select(assetIds[1], 'cover')
       const listed = await app.inject({ url: base, headers })
       expect(listed.json().data).toHaveLength(2)
       expect(listed.json().data).toEqual(expect.arrayContaining([expect.objectContaining({ assetId: assetIds[0], purpose: 'gallery' }), expect.objectContaining({ assetId: assetIds[1], purpose: 'cover' })]))
+      const referenceId = await select(assetIds[1], 'detail')
+      const discard = (expectedUpdatedAt: string) => app.inject({ method: 'POST', headers,
+        url: '/api/admin/v1/special-offers/' + TEST_OFFER_ID + '/discard', payload: { expectedUpdatedAt, referenceIds: [referenceId] } })
+      const where = { id: TEST_OFFER_ID }
+      const active = await prisma.specialOfferProduct.update({ where, data: { active: true } })
+      expect((await discard(active.updatedAt.toISOString())).statusCode).toBe(409)
+      const draft = await prisma.specialOfferProduct.update({ where, data: { active: false } })
+      expect((await discard(new Date(0).toISOString())).statusCode).toBe(409)
+      const results = await Promise.all([discard(draft.updatedAt.toISOString()), discard(draft.updatedAt.toISOString())])
+      expect(results.map(r => r.json().data.removed).sort()).toEqual([0, 1])
+      expect((await app.inject({ url: base, headers })).json().data).toHaveLength(2)
       const unlink = await app.inject({ method: 'DELETE', url: base + '/' + assetIds[0] + '?purpose=gallery', headers })
       expect(unlink.statusCode).toBe(200)
       expect(await prisma.fileAssetReference.count({ where: { assetId: assetIds[0], ownerId: TEST_OFFER_ID } })).toBe(0)

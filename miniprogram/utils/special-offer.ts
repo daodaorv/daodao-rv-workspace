@@ -385,15 +385,3 @@ export function specialOrderIdentity(order: { specialOfferId?: string | null; is
   const specialOfferId = toTrimmedString(order.specialOfferId)
   return { specialOfferId, isSpecialOffer: order.isSpecialOffer === true || !!specialOfferId }
 }
-
-export function matchesSpecialBooking(
-  order: { status: string | { code: string }; vehicleId?: string; vehicle?: {id: string} | null; returnStoreId?: string; returnStore?: {id: string} | null; specialOfferId?: string | null; pickupTime?: string },
-  query: { offerId: string; vehicleId: string; returnStoreId: string; pickupTime: string }
-) {
-  const status = typeof order.status === 'string' ? order.status : order.status.code
-  return !['cancelled', 'refunded', 'completed'].includes(status)
-    && order.specialOfferId === query.offerId
-    && (order.vehicleId || order.vehicle?.id) === query.vehicleId
-    && (order.returnStoreId || order.returnStore?.id) === query.returnStoreId
-    && Date.parse(order.pickupTime || '') === Date.parse(query.pickupTime)
-}

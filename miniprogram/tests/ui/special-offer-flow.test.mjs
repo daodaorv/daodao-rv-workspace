@@ -44,6 +44,7 @@ function confirmation() {
     getSpecialOfferDetail: async () => offer,
     checkSpecialOfferAvailability: async () => ({ available: true, remainingQuota: 3, returnOptions: [] }),
     calculateSpecialOfferQuote: async () => quote,
+    findSpecialOfferAttempt: async id => id === state.submissions[0]?.attemptId ? 'order1' : null,
     createSpecialOfferOrder: async data => {
       state.submissions.push(data)
       throw Object.assign(new Error('提交超时'), { isNetworkUnavailable: true })
@@ -53,6 +54,7 @@ function confirmation() {
     vue: { ...vue, onUnmounted() {} },
     '@dcloudio/uni-app': { onLoad(fn) { state.load = fn }, onShow(fn) { state.show = fn } },
     '@/utils/auth': {
+      getCurrentUser: () => ({ id: 'customer' }),
       isLoggedIn: () => state.loggedIn,
       requireLogin: url => { state.redirects.push(url); return false },
       buildRedirectUrl: (path, params) => path + '?' + new URLSearchParams(params)
@@ -69,9 +71,10 @@ function confirmation() {
     '@/api/value-fees': { getCustomerValueFees: async () => ({ data: [] }) },
     '@/api/special-offer': api,
     '@/api/upload': {}, '@/api/driver-license': {},
-    '@/api/order': { getUserOrders: async () => ({ orders: [{ id: 'order1', specialOfferId: 'off1', vehicleId: 'v1', returnStoreId: 'c', status: 'pending', pickupTime: '2090-06-08T03:30:00Z' }] }) }
+    '@/api/order': {}
   }
   const ui = runScript('confirm.vue', '\nexport { orderData, pageReady, quoteError, serverPriceDetail, refreshServerPrice, onSpecialReturnStoreChange, handleSubmit, renterForm, ocrResult, noticeAgreed, feeAmountGroups }', dependencies, {
+    getStorageSync: key => state[key], setStorageSync(key, value) { state[key] = value }, removeStorageSync(key) { delete state[key] },
     showLoading() {}, hideLoading() {}, showToast() {}, $on() {},
     redirectTo({ url }) { state.actions.push(url) }
   })
@@ -98,6 +101,19 @@ test('登录返回恢复套餐、选店和日期，提交超时先查单，不�
   assert.equal(state.submissions[0].shareTicket, 'ticket')
   assert.equal(state.submissions[0].quoteVersion, 'q1')
   assert.equal(state.actions[0], '/pages/order/detail?id=order1')
+})
+
+test('恢复确认页重读套餐天数、还车时间及条款', async () => {
+  const { state, ui, api } = confirmation()
+  state.loggedIn = true
+  await state.load(route)
+  ui.noticeAgreed.value = true
+  api.getSpecialOfferDetail = async () => ({ ...offer, rentalDays: 6 })
+  api.calculateSpecialOfferQuote = async () => ({ ...quote, templateVersion: 2 })
+  await state.show()
+  assert.equal(ui.orderData.value.returnDate, '2090-06-14')
+  assert.equal(ui.orderData.value.returnStoreId, 'c')
+  assert.equal(ui.noticeAgreed.value, false)
 })
 
 test('切换还车店后丢弃旧报价，模板变化需重新确认，时段冲突时清空报价', async () => {

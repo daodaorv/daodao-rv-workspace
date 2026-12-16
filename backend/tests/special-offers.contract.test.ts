@@ -1,4 +1,5 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import * as terms from '../src/services/special-offer-terms.js'
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
 import { settleOnlinePayment } from '../src/services/online-payment-service.js'
@@ -230,25 +231,52 @@ afterAll(async () => {
 describe('special offers contract', () => {
   it('caps configured daily insurance in special-offer quotes and order snapshots', async () => {
     const fee = await prisma.valueFee.findUniqueOrThrow({ where: { code: 'rental-insurance-standard' } })
+    const vehicle = await prisma.vehicle.findUniqueOrThrow({ where: { id: 'vehicle_001' }, include: { brandModelProfile: true } })
+    const profile = vehicle.brandModelProfile!
     try {
+      await prisma.brandModelProfile.update({ where: { id: profile.id }, data: { rentalBasePriceCents: 0 } })
+      const estimate = await app.inject({ method: 'POST', url: '/api/admin/v1/special-offers/estimate',
+        headers: { authorization: 'Bearer ' + adminToken }, payload: { vehicleId: vehicle.id, pickupStoreId: vehicle.storeId,
+          availableStartDate: '2028-05-20', availableEndDate: '2028-05-20', rentalDays: 3 } })
+      expect(estimate.json().data).toMatchObject({ originalPrice: 1500 })
       await prisma.valueFee.update({ where: { id: fee.id }, data: { priceCents: 5000, maxDays: 1 } })
       const input = { offerId: 'offer_hz_qdh_3d', returnStoreId: 'store_hz_002', pickupDate: '2028-05-20', pickupTime: '09:00', insuranceType: 'standard' }
       const quote = await app.inject({ method: 'POST', url: '/api/v1/special-offers/calculate-price', headers: { authorization: `Bearer ${accessToken}` }, payload: input })
       expect(quote.statusCode).toBe(200)
       expect(quote.json().data.insuranceFee).toBe(50)
-      const orderPayload = { ...input, quoteVersion: quote.json().data.quoteVersion as string, rentalNoticeVersion: '2026.04.17', rentalNoticeAccepted: true, contactInfo: { name: '封顶测试', phone: '13800000000', ocrToken: await createOcrToken('封顶测试') } }
+      const orderPayload = { ...input, attemptId: crypto.randomUUID(), quoteVersion: quote.json().data.quoteVersion as string, rentalNoticeVersion: '2026.04.17', rentalNoticeAccepted: true, contactInfo: { name: '封顶测试', phone: '13800000000', ocrToken: await createOcrToken('封顶测试') } }
       const submit = (payload: typeof orderPayload) => app.inject({ method: 'POST', url: '/api/v1/special-offers/orders', headers: { authorization: `Bearer ${accessToken}` }, payload })
       expect((await submit({ ...orderPayload, rentalNoticeAccepted: false })).statusCode).toBe(400)
       const stale = await submit({ ...orderPayload, rentalNoticeVersion: 'stale' })
       expect(stale.statusCode).toBe(409)
       expect(stale.json().message).toContain('须知版本已更新')
+      const where = { id: input.returnStoreId }
+      const original = await prisma.store.findUniqueOrThrow({ where })
+      const resolve = terms.routeTerms
+      const change = vi.spyOn(terms, 'routeTerms').mockImplementationOnce(async (...args) => {
+        const result = await resolve(...args)
+        await prisma.store.update({ where, data: { latitude: original.latitude + 0.001 } })
+        return result
+      })
+      try {
+        expect((await submit(orderPayload)).statusCode).toBe(409)
+        expect(await prisma.order.count({ where: { specialOfferAttemptId: orderPayload.attemptId } })).toBe(0)
+      } finally {
+        change.mockRestore()
+        await prisma.store.update({ where, data: { latitude: original.latitude } })
+      }
       const created = await submit(orderPayload)
       expect(created.statusCode, created.body).toBe(200)
       expect(created.json().data.amount.insuranceFee).toBe(50)
+      const lookup = (id: string) => app.inject({ method: 'GET', url: '/api/v1/special-offers/orders/attempts/' + id, headers: { authorization: 'Bearer ' + accessToken } })
+      expect((await lookup(orderPayload.attemptId)).json().data.orderId).toBe(created.json().data.orderId)
+      expect((await lookup(crypto.randomUUID())).json().data.orderId).toBeNull()
+      expect((await submit(orderPayload)).statusCode).toBe(409)
       const stored = await prisma.order.findUniqueOrThrow({ where: { id: created.json().data.orderId } })
       expect(stored).toMatchObject({ rentalNoticeVersion: '2026.04.17', rentalNoticeAcceptedById: stored.accountId, rentalNoticeAcceptedAt: expect.any(Date) })
       expect(stored.pricingSnapshot).toMatchObject({ valueFees: { insurance: { maxDays: 1, rentalDays: 3, billableDays: 1, amountCents: 5000 } } })
     } finally {
+      await prisma.brandModelProfile.update({ where: { id: profile.id }, data: { rentalBasePriceCents: profile.rentalBasePriceCents } })
       await prisma.valueFee.update({ where: { id: fee.id }, data: { priceCents: fee.priceCents, maxDays: fee.maxDays } })
     }
   })
@@ -416,7 +444,7 @@ describe('special offers contract', () => {
       const result = await app.inject({
         method: 'POST', url: '/api/v1/special-offers/orders', headers,
         payload: {
-          ...selection, quoteVersion: quote.json().data.quoteVersion,
+          ...selection, attemptId: crypto.randomUUID(), quoteVersion: quote.json().data.quoteVersion,
           rentalNoticeVersion: '2026.04.17', rentalNoticeAccepted: true,
           contactInfo: { name: '张三', phone: '13800000000', ocrToken: await createOcrToken() }
         }
@@ -441,7 +469,7 @@ describe('special offers contract', () => {
     } })
     const contactInfo = { name: '张三', phone: '13800000000', ocrToken: await createOcrToken() }
     const create = (quoteVersion: string) => app.inject({ method: 'POST', url: '/api/v1/special-offers/orders', headers, payload: {
-      ...selection, quoteVersion, contactInfo, rentalNoticeVersion: '2026.04.17', rentalNoticeAccepted: true
+      ...selection, attemptId: crypto.randomUUID(), quoteVersion, contactInfo, rentalNoticeVersion: '2026.04.17', rentalNoticeAccepted: true
     } })
     try {
       const old = await calculate()
@@ -467,7 +495,7 @@ describe('special offers contract', () => {
     const quote = await app.inject({ method: 'POST', url: '/api/v1/special-offers/calculate-price', headers, payload })
     expect(quote.statusCode).toBe(200)
     const order = await app.inject({ method: 'POST', url: '/api/v1/special-offers/orders', headers, payload: {
-      ...payload, returnStoreId: 'store_hz_001', quoteVersion: quote.json().data.quoteVersion,
+      ...payload, returnStoreId: 'store_hz_001', attemptId: crypto.randomUUID(), quoteVersion: quote.json().data.quoteVersion,
       rentalNoticeVersion: '2026.04.17', rentalNoticeAccepted: true,
       contactInfo: { name: '张三', phone: '13800000000', ocrToken: await createOcrToken() }
     } })
@@ -515,7 +543,7 @@ describe('special offers contract', () => {
       },
       payload: {
         rentalNoticeVersion: '2026.04.17', rentalNoticeAccepted: true,
-        quoteVersion: priceResponse.json().data.quoteVersion,
+        attemptId: crypto.randomUUID(), quoteVersion: priceResponse.json().data.quoteVersion,
 
         offerId: 'offer_hz_qdh_3d',
         returnStoreId: 'store_hz_002',
@@ -694,7 +722,7 @@ describe('special offers contract', () => {
       const quote = await app.inject({ method: 'POST', url: '/api/v1/special-offers/calculate-price', headers, payload: selection })
       expect(quote.statusCode, quote.body).toBe(200)
       const created = await app.inject({ method: 'POST', url: '/api/v1/special-offers/orders', headers, payload: {
-        ...selection, quoteVersion: quote.json().data.quoteVersion, rentalNoticeVersion: '2026.04.17', rentalNoticeAccepted: true,
+        ...selection, attemptId: crypto.randomUUID(), quoteVersion: quote.json().data.quoteVersion, rentalNoticeVersion: '2026.04.17', rentalNoticeAccepted: true,
         contactInfo: { name: '张三', phone, ocrToken: await createOcrToken('张三', accountId) }
       } })
       expect(created.statusCode, created.body).toBe(200)
@@ -717,6 +745,9 @@ describe('special offers contract', () => {
       expect(await prisma.financialPostingLedger.findMany({ where: { relatedId: payment.id } })).toMatchObject([
         { status: 'pending_review', amount: first.actualAmount, orderId: first.id, accountId: first.accountId }
       ])
+      expect(await prisma.paymentRefund.findMany({ where: { paymentId: payment.id } })).toMatchObject([
+        { orderId: first.id, amount: first.actualAmount, status: 'pending', commissionableAmount: 0 }
+      ])
       expect(await prisma.order.findUniqueOrThrow({ where: { id: first.id } })).toMatchObject({ status: 'cancelled' })
       expect(await prisma.order.findUniqueOrThrow({ where: { id: replacement.id } })).toMatchObject({ status: 'pending' })
       expect(await prisma.vehicleLock.findMany({ where: { orderNo: { in: [first.orderNo, replacement.orderNo] }, releasedAt: null } })).toMatchObject([{ orderNo: replacement.orderNo, accountId: buyer.accountId }])
@@ -737,7 +768,7 @@ describe('special offers contract', () => {
         const selection = { offerId: where.id, pickupDate, pickupTime: '09:00', returnStoreId: 'store_hz_001' }
         const quote = await app.inject({ method: 'POST', url: '/api/v1/special-offers/calculate-price', headers, payload: selection })
         expect(quote.statusCode, quote.body).toBe(200)
-        return { ...selection, quoteVersion: quote.json().data.quoteVersion, rentalNoticeVersion: '2026.04.17', rentalNoticeAccepted: true,
+        return { ...selection, attemptId: crypto.randomUUID(), quoteVersion: quote.json().data.quoteVersion, rentalNoticeVersion: '2026.04.17', rentalNoticeAccepted: true,
           contactInfo: { name: '张三', phone: '13800000000', ocrToken: await createOcrToken() } }
       }))
       const results = await Promise.all(payloads.map(payload => app.inject({ method: 'POST', url: '/api/v1/special-offers/orders', headers, payload })))
@@ -764,7 +795,7 @@ describe('special offers contract', () => {
     try {
       const responses = await Promise.all([
         app.inject({ method: 'POST', url: '/api/v1/special-offers/orders', headers, payload: {
-          ...notice, ...specialSelection, quoteVersion: quote.json().data.quoteVersion,
+          ...notice, ...specialSelection, attemptId: crypto.randomUUID(), quoteVersion: quote.json().data.quoteVersion,
           contactInfo: { ...contact, ocrToken: specialOcr }
         } }),
         app.inject({ method: 'POST', url: '/api/v1/orders', headers, payload: {
@@ -839,7 +870,7 @@ describe('special offers contract', () => {
       },
       payload: {
         rentalNoticeVersion: '2026.04.17', rentalNoticeAccepted: true,
-        quoteVersion: priceResponse.json().data.quoteVersion,
+        attemptId: crypto.randomUUID(), quoteVersion: priceResponse.json().data.quoteVersion,
 
         offerId: 'offer_hz_qdh_3d',
         returnStoreId: 'store_hz_002',

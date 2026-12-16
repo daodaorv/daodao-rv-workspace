@@ -1,6 +1,6 @@
 import { freezeRentalShareReward } from '../../services/rental-share-reward.js'
 import { resolveRentalCommissionAtBooking } from '../../services/rental-commission.js'
-import { currentTemplate, renderTerms, ordinaryRental, routeTerms } from '../../services/special-offer-terms.js'
+import { currentTemplate, renderTerms, ordinaryRental, routeTerms, specialOfferRouteBasis } from '../../services/special-offer-terms.js'
 import { createHash } from 'node:crypto'
 import { requireListedHostingForRental } from '../../services/hosting-rental-admission.js'
 import { snapshotVehicleCosts } from '../../services/vehicle-cost-service.js'
@@ -70,7 +70,9 @@ const calculatePriceSchema = z.object({
     .optional()
 })
 
+const attemptIdSchema = z.string().regex(/^[a-z0-9-]{16,64}$/)
 const createSpecialOfferOrderSchema = z.object({
+  attemptId: attemptIdSchema,
   rentalNoticeVersion: z.string().trim().min(1).max(40),
   rentalNoticeAccepted: z.literal(true),
   offerId: z.string().trim().min(1),
@@ -296,8 +298,24 @@ export async function registerSpecialOfferRoutes(app: FastifyInstance) {
     })
   })
 
+  app.get('/v1/special-offers/orders/attempts/:attemptId', { preHandler: [app.authenticate] }, async request => {
+    const { attemptId } = z.object({ attemptId: attemptIdSchema }).parse(request.params)
+    const order = await prisma.order.findUnique({
+      where: { accountId_specialOfferAttemptId: { accountId: request.user.sub, specialOfferAttemptId: attemptId } },
+      select: { id: true }
+    })
+    return success({ orderId: order?.id ?? null })
+  })
+
   app.post('/v1/special-offers/orders', { preHandler: [app.authenticate] }, async (request, reply) => {
     const body = createSpecialOfferOrderSchema.parse(request.body)
+    const attempt = { accountId: request.user.sub, specialOfferAttemptId: body.attemptId }
+    const ensureUnused = async (db: Prisma.TransactionClient) => {
+      if (await db.order.findUnique({ where: { accountId_specialOfferAttemptId: attempt }, select: { id: true } })) {
+        throw createBusinessHttpError(409, '本次提交已生成订单，请查验订单')
+      }
+    }
+    await ensureUnused(prisma)
     const notice = await prisma.rentalRuleDocument.findUnique({ where: { productType: 'special-offer' }, select: { version: true, sections: true } })
     if (!notice?.version.trim() || !Array.isArray(notice.sections) || notice.sections.length === 0) {
       return reply.status(409).send({ code: 409, message: '租车须知暂不可用，请稍后重试', data: null })
@@ -351,10 +369,14 @@ export async function registerSpecialOfferRoutes(app: FastifyInstance) {
     const createdOrder = await prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM \`SpecialOfferProduct\` WHERE id = ${offer.id} FOR UPDATE`
       await tx.$queryRaw`SELECT id FROM Vehicle WHERE id = ${offer.vehicleId} FOR UPDATE`
+      await tx.$queryRaw`SELECT id FROM Store WHERE id IN (${offer.pickupStoreId}, ${returnStore.id}) ORDER BY id FOR SHARE`
+      await tx.$queryRaw`SELECT category FROM SystemConfig WHERE category = 'store_fee' FOR SHARE`
+      await ensureUnused(tx)
       await requireListedHostingForRental(tx, offer.vehicleId)
       const frozenOffer = await findPublicSpecialOfferById(tx, offer.id)
       if (!frozenOffer || frozenOffer.updatedAt.getTime() !== offer.updatedAt.getTime() || frozenOffer.vehicleId !== offer.vehicleId || !isSpecialOfferWithinRange(frozenOffer, pickupTime)) throw createBusinessHttpError(409, '套餐已更新，请重新确认')
-      selectReturnStore(frozenOffer, returnStore.id)
+      const frozenReturnStore = selectReturnStore(frozenOffer, returnStore.id)
+      const basis = await specialOfferRouteBasis(tx, frozenOffer.pickupStore, frozenReturnStore)
       const currentNotice = await tx.rentalRuleDocument.findUnique({ where: { productType: 'special-offer' }, select: { version: true, sections: true } })
       if (currentNotice?.version !== notice.version || JSON.stringify(currentNotice.sections) !== JSON.stringify(notice.sections)) throw createBusinessHttpError(409, '租车须知已变化，请重新确认')
       const currentAvailability = await getPublicSpecialOfferAvailability(tx, offer.id, body.pickupDate, body.pickupTime, returnStore.id)
@@ -363,7 +385,7 @@ export async function registerSpecialOfferRoutes(app: FastifyInstance) {
       const frozenGuaranteeConfig = await resolveRentalGuaranteeConfig(tx)
       const frozenTemplate = await currentTemplate(tx)
       const frozenReference = await ordinaryRental(tx, offer.vehicleId, offer.pickupStoreId, pickupTime, returnTime)
-      const frozenTerms = { template: frozenTemplate.version, reference: frozenReference, routeFees, notice: currentNotice }
+      const frozenTerms = { template: frozenTemplate.version, reference: frozenReference, routeFees: { ...routeFees, basis }, notice: currentNotice }
       if (versionForOffer(frozenOffer, { terms: frozenTerms, returnStoreId: returnStore.id, pickupTime, fees: frozenFees, price, guarantees: frozenGuaranteeConfig }) !== quoteVersion) throw createBusinessHttpError(409, '套餐报价已变化，请重新确认')
       const { ordinaryPricingBasis, ordinaryQuote } = frozenReference
       const pricingSnapshot = {
@@ -422,6 +444,7 @@ export async function registerSpecialOfferRoutes(app: FastifyInstance) {
           returnTime,
           status: 'pending',
           specialOfferId: offer.id,
+          specialOfferAttemptId: body.attemptId,
           paymentDeadline,
           totalAmount: price.originalAmountCents,
           pricingSnapshot,

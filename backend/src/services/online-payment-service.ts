@@ -1,7 +1,7 @@
 import { assertRentalPrimaryPaymentAllowed, assertRentalVehicleChangePaymentAllowed, progressRentalPayment } from './rental-payment-progression-service.js'
 import { BusinessHttpError } from '../lib/http-error.js'
 import { acquireTransactionLock } from '../lib/transaction-lock.js'
-import { randomBytes } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import type { Prisma } from '@prisma/client'
 import { prisma } from '../lib/prisma.js'
 import { createFinancialPosting } from './financial-posting-service.js'
@@ -128,6 +128,10 @@ export async function createOnlinePayment(input: {
   return { ...latest, paymentParams: client }
 }
 
+export function lateReceiptRefundNo(paymentId: string) {
+  return 'RF' + createHash('sha256').update('late:' + paymentId).digest('hex').slice(0, 30)
+}
+
 export async function settleOnlinePayment(notice: PaymentNotice) {
   const receipt = await prisma.$transaction(async (tx) => {
     // Serialize reuse of a channel transaction across every business table.
@@ -148,17 +152,31 @@ export async function settleOnlinePayment(notice: PaymentNotice) {
         metadata.appId !== notice.appId || metadata.merchantId !== notice.merchantId || metadata.payerId !== notice.payerId) {
       throw paymentError('支付通知与原支付单不匹配')
     }
+    const target = await getBusiness(tx, business, businessId)
+    const lateRental = business === 'order' && target.status === 'cancelled'
+    async function queueRefund() {
+      const refundNo = lateReceiptRefundNo(fresh.id)
+      await tx.paymentRefund.upsert({
+        where: { refundNo }, update: {},
+        create: {
+          refundNo, paymentId: fresh.id, paymentNo: fresh.paymentNo, orderId: businessId,
+          orderNo: target.orderNo, accountId: target.accountId, amount: fresh.amount, provider: notice.provider,
+          reason: '订单已取消后渠道到账，系统申请原路退款', commissionableAmount: 0
+        }
+      })
+    }
     if (fresh.status === 'success') {
       if (metadata.transactionId !== notice.transactionId) throw paymentError('支付渠道交易号冲突', 409)
+      if (lateRental && metadata.closedOrderReceipt === true) {
+        await queueRefund()
+        return
+      }
       if (business === 'order' && metadata.closedOrderReceipt !== true) {
         return { orderId: businessId }
       }
       return
     }
-    const target = await getBusiness(tx, business, businessId)
-    // 已核验的迟到到账必须留存对账记录。只允许已取消租赁的关单记录进入此分支。
-    const lateRental = business === 'order' && target.status === 'cancelled' && fresh.status === 'failed'
-    if (fresh.status !== 'pending' && !lateRental) throw paymentError('支付单状态不可入账', 409)
+    if (fresh.status !== 'pending' && !(lateRental && fresh.status === 'failed')) throw paymentError('支付单状态不可入账', 409)
     const duplicate = await tx.financialPostingLedger.findUnique({ where: { idempotencyKey: `online_payment:${notice.provider}:${notice.transactionId}` } })
     if (duplicate) throw paymentError('渠道交易已用于其他支付单', 409)
     await updatePayment(tx, business, fresh.id, { status: 'success', paidAt: notice.paidAt,
@@ -179,7 +197,7 @@ export async function settleOnlinePayment(notice: PaymentNotice) {
       idempotencyKey: `online_payment:${notice.provider}:${notice.transactionId}`,
       description: reviewRequired ? '订单状态或金额已变化，渠道已收款，需财务核查退款' : '小程序在线支付到账', postedAt: notice.paidAt
     })
-    if (lateRental) return
+    if (lateRental) return queueRefund()
     if (business === 'order') return { orderId: businessId }
     if (reviewRequired) return // Never revive a cancelled/closed order on a late payment.
     if (business === 'campsite') {
@@ -189,7 +207,7 @@ export async function settleOnlinePayment(notice: PaymentNotice) {
       await tx.tourBooking.update({ where: { id: businessId }, data: { status: 'paid' } })
       await settleFirstOrderInviteReward(tx, { invitedAccountId: target.accountId, orderId: businessId, orderNo: target.orderNo, orderAmountCents: notice.amount, settledAt: notice.paidAt })
     }
-  }, { timeout: 4500, maxWait: 1000 })
+  }, { isolationLevel: 'ReadCommitted', timeout: 4500, maxWait: 1000 })
   if (receipt) await reconcileRentalReceipt(receipt.orderId)
 }
 
@@ -234,7 +252,8 @@ export async function settleOnlineRefund(notice: RefundNotice, source: 'notice' 
       where: { module: 'finance', action: 'finance.refund.submit_channel', targetType: 'payment_refund', targetId: refund.id },
       orderBy: { createdAt: 'desc' }
     }) : null
-    if (refund.reviewedById) {
+    const lateReceipt = refund.refundNo === lateReceiptRefundNo(refund.paymentId)
+    if (refund.reviewedById && !lateReceipt) {
       const allocations = await tx.commissionAllocation.count({ where: { orderId: refund.orderId } })
       if (allocations > 0 && (!Array.isArray(refund.refundFeeSnapshot) || refund.refundFeeSnapshot.length === 0)) {
         throw paymentError('退款缺少收费项明细，需财务补录后才能冲减分润', 409)
@@ -251,7 +270,7 @@ export async function settleOnlineRefund(notice: RefundNotice, source: 'notice' 
       await tx.orderStatusLog.create({ data: { orderId: refund.orderId, status: refund.order.status, message: `退款 ${refund.refundNo} 已审核完成，订单履约状态不变` } })
       await tx.paymentRefund.update({ where: { id: refund.id }, data: { commissionReviewStatus: 'applied' } })
     }
-    await recoverInviteRewardForRefund(tx, { orderType: 'rental', orderId: refund.orderId, orderNo: refund.orderNo, refundReference: refund.refundNo, refundAmountCents: refund.amount, paidAmountCents: refund.payment.amount, actorId: refund.reviewedById || refund.accountId })
+    if (!lateReceipt) await recoverInviteRewardForRefund(tx, { orderType: 'rental', orderId: refund.orderId, orderNo: refund.orderNo, refundReference: refund.refundNo, refundAmountCents: refund.amount, paidAmountCents: refund.payment.amount, actorId: refund.reviewedById || refund.accountId })
     const approvalMetadata = approval?.metadata && typeof approval.metadata === 'object' && !Array.isArray(approval.metadata) ? approval.metadata : null
     const postingMetadata = { refundNo: refund.refundNo, paymentNo: refund.paymentNo, channelRefundNo: notice.channelRefundNo ?? null,
       ...(approvalMetadata?.highRiskSecondConfirm === true && typeof approvalMetadata.secondConfirmText === 'string'

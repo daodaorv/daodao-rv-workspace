@@ -121,6 +121,7 @@ export interface OfferSchedule {
     status: string
     start: string
     end: string | null
+    dueAt?: string | null
     from: string
     to: string
     orderId: string | null

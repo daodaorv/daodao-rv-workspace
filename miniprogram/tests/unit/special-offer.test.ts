@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 
 import {
   buildSpecialOfferPickupDateTime,
-  specialPickupWindow, nextSpecialPickup, specialReturnMoment, specialOrderIdentity, matchesSpecialBooking, specialOfferBlockReason,
+  specialPickupWindow, nextSpecialPickup, specialReturnMoment, specialOrderIdentity, specialOfferBlockReason,
   createEmptySpecialOfferDetail,
   normalizeSpecialOfferDetail,
   normalizeSpecialOfferListItem,
@@ -164,14 +164,8 @@ test('售罄、过期、无候选店禁止预订或复购', () => {
   assert.match(specialOfferBlockReason(offer, now + 2 * 86400000), /有效|结束/)
 })
 
-test('保留特惠身份，提交超时只匹配同套餐、车辆、还车店及取车时间的有效订单', () => {
+test('保留特惠身份', () => {
   assert.deepEqual(specialOrderIdentity({ specialOfferId: 'off1' }), { specialOfferId: 'off1', isSpecialOffer: true })
   assert.equal(specialOrderIdentity({ isSpecialOffer: true }).isSpecialOffer, true)
   assert.equal(specialOrderIdentity({}).isSpecialOffer, false)
-  const query = { offerId: 'off1', vehicleId: 'v1', returnStoreId: 'b', pickupTime: '2028-05-20T09:30:00+08:00' }
-  const order = { specialOfferId: 'off1', status: 'pending', vehicle: { id: 'v1' }, returnStore: { id: 'b' }, pickupTime: '2028-05-20T01:30:00Z' }
-  assert.equal(matchesSpecialBooking(order, query), true)
-  for (const changed of [{status:'cancelled'}, {specialOfferId:'off2'}, {vehicle:{id:'v2'}}, {returnStore:{id:'c'}}, {pickupTime:'2028-05-20T02:30:00Z'}]) {
-    assert.equal(matchesSpecialBooking({ ...order, ...changed }, query), false)
-  }
 })

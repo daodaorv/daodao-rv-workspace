@@ -5,8 +5,8 @@ import { hostingAllowsNewRental } from './hosting-rental-admission.js'
 type Db = Prisma.TransactionClient
 type Leg = { pickupTime: Date; returnTime: Date; pickupStoreId: string; returnStoreId: string }
 type Reservation = Leg & { id: string; status: string }
-type Window = { vehicleId: string; pickupTime: Date; returnTime: Date; now?: Date; excludeOrderId?: string; excludeOrderNo?: string }
-export type RentalInventoryInput = Window & Leg
+type Window = { vehicleId: string; pickupTime: Date; returnTime: Date; now?: Date; excludeOrderId?: string; excludeOrderNo?: string; repair?: boolean }
+export type RentalInventoryInput = Window & Leg & { extension?: boolean }
 const unavailable = (reason: string, message: string, conflictOrderId: string | null = null, availableAt: Date | null = null) =>
   ({ available: false, reason, message, availableAt, conflictOrderId })
 const available = { available: true, reason: 'available', message: '可预订', availableAt: null, conflictOrderId: null }
@@ -26,7 +26,7 @@ export function evaluateRentalSchedule(input: RentalInventoryInput, currentStore
     if (order.returnTime <= input.pickupTime && (!previous || previous.returnTime < order.returnTime)) previous = order
     if (order.pickupTime >= input.returnTime && (!next || next.pickupTime > order.pickupTime)) next = order
   }
-  if ((previous?.returnStoreId ?? currentStoreId) !== input.pickupStoreId) {
+  if (!input.extension && (previous?.returnStoreId ?? currentStoreId) !== input.pickupStoreId) {
     return unavailable('pickup_location', '车辆无法按时到达取车门店，请选择其他车辆或日期', previous?.id)
   }
   if (next && input.returnStoreId !== next.pickupStoreId) {
@@ -68,9 +68,9 @@ export function rentalPickupVehicleFilter(pickupStoreId: string, now: Date): Pri
   }
 }
 
-export async function unfinishedRentalTask(db: Db, vehicleId: string) {
+export async function unfinishedRentalTask(db: Db, vehicleId: string, repair = false) {
   return db.fulfillmentTask.findFirst({
-    where: { taskType: { in: ['cleaning', 'repair'] }, status: { in: ['pending', 'accepted', 'in_progress'] }, order: { vehicleId } },
+    where: { ...(repair ? { NOT: { taskType: 'repair', status: 'pending', serviceWorkOrderId: null } } : {}), taskType: { in: ['cleaning', 'repair'] }, status: { in: ['pending', 'accepted', 'in_progress'] }, order: { vehicleId } },
     select: { orderId: true, taskType: true }
   })
 }
@@ -78,14 +78,19 @@ export async function unfinishedRentalTask(db: Db, vehicleId: string) {
 async function inspectWindow(db: Db, input: Window, adjacent: boolean) {
   const { vehicleId, pickupTime, returnTime, excludeOrderId, excludeOrderNo } = input
   const now = input.now ?? new Date()
-  const [lock, task, reservations] = await Promise.all([
+  const suspended = input.repair ? await db.order.findMany({
+    where: { vehicleId, status: 'suspended' }, select: { orderNo: true }
+  }) : []
+  const ignored = suspended.map(order => order.orderNo)
+  if (excludeOrderNo) ignored.push(excludeOrderNo)
+  const [lock, task, reservations, returned] = await Promise.all([
     db.vehicleLock.findFirst({ where: {
       vehicleId, AND: [
         rentalWindowLock(now, pickupTime, returnTime),
-        ...(excludeOrderNo ? [{ OR: [{ orderNo: null }, { orderNo: { not: excludeOrderNo } }, { lockType: { not: 'customer_order' } }] }] : [])
+        ...(ignored.length ? [{ OR: [{ orderNo: null }, { orderNo: { notIn: ignored } }, { lockType: { not: 'customer_order' } }] }] : [])
       ]
     }, select: { id: true } }),
-    unfinishedRentalTask(db, vehicleId),
+    unfinishedRentalTask(db, vehicleId, input.repair),
     db.order.findMany({
       where: {
         ...activeOrder, vehicleId, ...(excludeOrderId ? { id: { not: excludeOrderId } } : {}),
@@ -96,9 +101,18 @@ async function inspectWindow(db: Db, input: Window, adjacent: boolean) {
         ]
       },
       select: selectLeg
-    })
+    }),
+    adjacent ? db.fulfillmentTask.findFirst({
+      where: { taskType: 'return', status: 'completed', completedAt: { gt: new Date(now.getTime() - 7 * 86400000) },
+        order: { vehicleId, status: { in: ['completed', 'settled_pending_payment'] } } },
+      orderBy: { completedAt: 'desc' }, select: { completedAt: true, orderId: true }
+    }) : null
   ])
-  return { lock, task, reservations }
+  return { lock, task, reservations, returned }
+}
+
+function knownArrival(reservations: Reservation[], now: Date, pickup: Date) {
+  return reservations.some(order => ['ready', 'in_use'].includes(order.status) && order.returnTime > now && order.returnTime <= pickup)
 }
 
 export function rentalWindowLock(now: Date, pickupTime: Date, returnTime: Date): Prisma.VehicleLockWhereInput {
@@ -113,9 +127,9 @@ export function rentalWindowLock(now: Date, pickupTime: Date, returnTime: Date):
 }
 
 // Non-rental workshop and external service reservations have no rental pickup/return leg.
-export async function checkRentalWindowOccupancy(db: Db, vehicleId: string, pickupTime: Date, returnTime: Date, now = new Date()) {
-  const { lock, task, reservations } = await inspectWindow(db, { vehicleId, pickupTime, returnTime, now }, false)
-  return !lock && !task && !reservations.some(order => order.status === 'suspended' ||
+export async function checkRentalWindowOccupancy(db: Db, vehicleId: string, pickupTime: Date, returnTime: Date, now = new Date(), repair = false) {
+  const { lock, task, reservations } = await inspectWindow(db, { vehicleId, pickupTime, returnTime, now, repair }, false)
+  return !lock && !task && !reservations.some(order => order.status === 'suspended' ? !repair :
     (order.status === 'in_use' && order.returnTime <= now) ||
     (order.pickupTime < returnTime && order.returnTime > pickupTime))
 }
@@ -135,12 +149,16 @@ export async function checkRentalInventory(db: Db, input: RentalInventoryInput) 
   if (!vehicle || !['available', 'rented', 'in_use'].includes(vehicle.status)) {
     return unavailable('unavailable', '车辆当前不可预订')
   }
-  if (vehicle.status !== 'available' && !input.excludeOrderId && !window.reservations.some(order => order.status === 'in_use')) {
+  if (vehicle.status !== 'available' && !input.excludeOrderId && !knownArrival(window.reservations, input.now ?? new Date(), input.pickupTime)) {
     return unavailable('unconfirmed_return', '车辆尚未确认还车时间')
   }
-  const template = window.reservations.length ? await db.specialOfferTemplate.findFirst({
+  const template = window.reservations.length || window.returned ? await db.specialOfferTemplate.findFirst({
     orderBy: { version: 'desc' }, select: { turnaroundMinutes: true }
   }) : null
+  if (window.returned?.completedAt && template?.turnaroundMinutes) {
+    const readyAt = new Date(window.returned.completedAt.getTime() + template.turnaroundMinutes * 60000)
+    if (input.pickupTime < readyAt) return unavailable('turnaround', '还车后整备时间不足', window.returned.orderId, readyAt)
+  }
   return evaluateRentalSchedule(input, vehicle.storeId, window.reservations, template?.turnaroundMinutes ?? null)
 }
 
@@ -158,22 +176,24 @@ export async function hasSpecialOfferRentalWindow(db: Db, config: {
   const end = lastPickupMidnight.getTime() + dayMs
   const duration = rentalDays * dayMs
   const horizon = new Date(end + duration)
-  const [vehicle, { task, reservations }, locks] = await Promise.all([
+  const [vehicle, { task, reservations, returned }, locks] = await Promise.all([
     db.vehicle.findFirst({ where: { id: vehicleId, ...rentalPickupVehicleFilter(pickup.id, now) }, select: { storeId: true, status: true } }),
     inspectWindow(db, { vehicleId, pickupTime: pickupMidnight, returnTime: horizon, now }, true),
     db.vehicleLock.findMany({ where: { vehicleId, ...rentalWindowLock(now, pickupMidnight, horizon) }, select: { startDate: true, endDate: true, expiresAt: true, lockType: true } })
   ])
-  if (!vehicle || task || (vehicle.status !== 'available' && !reservations.some(order => order.status === 'in_use'))) return false
+  if (!vehicle || task) return false
 
   // New gaps begin at opening time or when an existing reservation or lock ends.
   const buffer = (turnaroundMinutes ?? 0) * minuteMs
-  const gapStarts = [now.getTime() + 1, ...reservations.map(order => order.returnTime.getTime() + buffer), ...locks.map(lock => lock.endDate.getTime())]
+  const readyAt = returned?.completedAt ? returned.completedAt.getTime() + buffer : 0
+  const gapStarts = [now.getTime() + 1, readyAt, ...reservations.map(order => order.returnTime.getTime() + buffer), ...locks.map(lock => lock.endDate.getTime())]
   const firstDay = start + Math.max(0, Math.floor((now.getTime() - start) / dayMs)) * dayMs
   return destinations.some(destination => {
     const open = Math.max(pickup.open, destination.open) * minuteMs
     const close = Math.min(pickup.close, destination.close) * minuteMs
     if (close < open) return false
     const canStart = (time: number) => {
+      if (time < readyAt || (vehicle.status !== 'available' && !knownArrival(reservations, now, new Date(time)))) return false
       if (time < start || time >= end || time <= now.getTime()) return false
       const minute = (time - start) % dayMs
       if (minute < open || minute > close || locks.some(lock => lock.startDate.getTime() < time + duration && (
@@ -195,7 +215,7 @@ export async function assertRenewalWindowAvailable(db: Db, order: {
   const result = await checkRentalInventory(db, {
     vehicleId: order.vehicleId, pickupTime: order.returnTime, returnTime: newReturnTime,
     pickupStoreId: order.pickupStoreId, returnStoreId: order.returnStoreId,
-    excludeOrderId: order.id, excludeOrderNo: order.orderNo
+    excludeOrderId: order.id, excludeOrderNo: order.orderNo, extension: true
   })
   if (!result.available) {
     throw createBusinessHttpError(409, result.reason === 'locked' ? '续租档期已被占用'

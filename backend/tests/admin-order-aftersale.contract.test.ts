@@ -641,12 +641,15 @@ describe('admin order aftersale contract', () => {
     try {
     const headers = { authorization: `Bearer ${customerToken}` }
     const before = await prisma.order.findUniqueOrThrow({ where: { id: orderId } })
+    await prisma.vehicle.update({ where: { id: vehicle.id }, data: { storeId: 'store_hz_002' } })
+    const preview = await app.inject({ method: 'POST', url: '/api/v1/orders/' + orderId + '/renewal/calculate', headers, payload: { days: 2 } })
+    expect(preview.json().data).toMatchObject({ totalAmount: 1960 })
     const requested = await app.inject({
       method: 'POST', url: `/api/v1/orders/${orderId}/renewal`, headers, payload: { days: 2 }
     })
     expect(requested.statusCode, requested.body).toBe(200)
     const { extensionId } = requested.json().data
-    expect(await prisma.orderExtensionRequest.findUniqueOrThrow({ where: { id: extensionId } })).toMatchObject({ status: 'pending' })
+    expect(await prisma.orderExtensionRequest.findUniqueOrThrow({ where: { id: extensionId } })).toMatchObject({ status: 'pending', totalAmount: 196000 })
     const customerDetail = () => app.inject({ method: 'GET', url: `/api/v1/orders/${orderId}`, headers })
     const beforeApproval = await customerDetail()
     expect(beforeApproval.statusCode, beforeApproval.body).toBe(200)
@@ -758,6 +761,7 @@ describe('admin order aftersale contract', () => {
       status: 'pending_payment'
     })
     } finally {
+      await prisma.vehicle.update({ where: { id: vehicle.id }, data: { storeId: vehicle.storeId } })
       await prisma.vehicleRentalPriceRuleTarget.deleteMany({ where: { targetKey: { in: [replacementId, vehicleRuleId] } } })
       await prisma.vehicleRentalPriceRule.deleteMany({ where: { id: { in: [replacementId, vehicleRuleId] } } })
     }

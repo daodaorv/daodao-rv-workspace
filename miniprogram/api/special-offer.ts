@@ -11,6 +11,7 @@ import {
 } from '@/utils/special-offer'
 
 interface SpecialOfferOrderPayload {
+  attemptId: string
   rentalNoticeVersion: string
   rentalNoticeAccepted: true
   offerId: string
@@ -160,6 +161,14 @@ export async function checkSpecialOfferAvailability(offerId: string, pickupDate:
     method: 'GET',
     data: { pickupDate: normalizedPickupDate, pickupTime, returnStoreId: returnStoreId || undefined }
   }).then((result) => result.data)
+}
+
+export async function findSpecialOfferAttempt(attemptId: string) {
+  const response = await request<{ orderId: string | null }>({
+    url: '/v1/special-offers/orders/attempts/' + encodeURIComponent(attemptId),
+    method: 'GET'
+  })
+  return response.data.orderId
 }
 
 export async function createSpecialOfferOrder(payload: SpecialOfferOrderPayload): Promise<SpecialOfferOrderResult> {

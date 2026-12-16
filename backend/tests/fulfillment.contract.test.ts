@@ -129,7 +129,7 @@ async function createPaidOrder(specialTicket?: string) {
       authorization: `Bearer ${customerToken}`
     },
     payload: {
-      ...(specialTicket ? { ...offer, quoteVersion, shareTicket: specialTicket } : { vehicleId: 'vehicle_001',
+      ...(specialTicket ? { ...offer, attemptId: crypto.randomUUID(), quoteVersion, shareTicket: specialTicket } : { vehicleId: 'vehicle_001',
       pickupStoreId: 'store_hz_001',
       returnStoreId: 'store_hz_001',
       pickupTime: formatDate(1, '10'),

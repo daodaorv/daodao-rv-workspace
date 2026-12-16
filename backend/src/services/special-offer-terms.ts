@@ -2,6 +2,7 @@ import type { Prisma, PrismaClient, Store } from '@prisma/client'
 import { z } from 'zod'
 import { createBusinessHttpError } from '../lib/http-error.js'
 import { resolveRentalBaseFees } from './rental-base-fees.js'
+import { getSystemSettingPayload } from './system-settings-service.js'
 import { loadActiveRentalPriceRules, quoteRentalPickupRange, quoteVehicleRental } from './vehicle-rental-pricing-service.js'
 
 const line = (max: number) => z.string().trim().min(1).max(max).refine(value =>
@@ -40,7 +41,7 @@ async function loadOrdinaryRentalPricingBasis(db: Prisma.TransactionClient, vehi
   if (!vehicle) throw createBusinessHttpError(404, '车辆不存在')
   if (!store) throw createBusinessHttpError(404, '取车门店不存在')
   const profile = vehicle.brandModelProfile
-  if (!profile || profile.status !== 'active' || profile.rentalBasePriceCents <= 0 || !Array.isArray(vehicle.businessForms) || !vehicle.businessForms.includes('rental')) {
+  if (!profile || profile.status !== 'active' || !Array.isArray(vehicle.businessForms) || !vehicle.businessForms.includes('rental')) {
     throw createBusinessHttpError(409, '请先维护车辆租赁运营和品牌型号价格')
   }
   const rules = (await loadActiveRentalPriceRules(db)).filter(rule => rule.kind === 'time_factor' || rule.vehicleId === vehicleId || rule.cityId === store.cityId || rule.storeId === store.id)
@@ -59,11 +60,27 @@ export async function estimateSpecialOfferOriginalPrice(db: Prisma.TransactionCl
   return quoteRentalPickupRange({ ...input, ...pricingBasis })
 }
 
+export async function specialOfferRouteBasis(db: Prisma.TransactionClient, pickupStore: Store, returnStore: Store) {
+  const crossCity = pickupStore.cityId !== returnStore.cityId
+  const setting = crossCity ? await getSystemSettingPayload(db, 'store_fee') : null
+  const config = setting?.config as { perKmFeeCents?: number } | undefined
+  return {
+    pickup: [pickupStore.id, pickupStore.cityId, pickupStore.latitude, pickupStore.longitude, pickupStore.rentalServiceFeeCents],
+    return: [returnStore.id, returnStore.cityId, returnStore.latitude, returnStore.longitude, returnStore.supportsCrossStoreReturn],
+    perKmFeeCents: crossCity ? Math.max(0, Number(config?.perKmFeeCents || 0)) : 0
+  }
+}
+
 export async function routeTerms(db: PrismaClient, pickupStore: Store, returnStore: Store) {
   try {
-    return await resolveRentalBaseFees(db, { pickupStore, returnStore, isDifferentLocation: pickupStore.id !== returnStore.id })
+    const basis = await specialOfferRouteBasis(db, pickupStore, returnStore)
+    const fees = await resolveRentalBaseFees(db, { pickupStore, returnStore, isDifferentLocation: pickupStore.id !== returnStore.id })
+    if (fees.crossStoreReturnCharge && fees.crossStoreReturnCharge.perKmFeeCents !== basis.perKmFeeCents) {
+      throw createBusinessHttpError(409, '异地还车计费配置已变化，请重新计算报价')
+    }
+    return { ...fees, basis }
   } catch (error) {
-    const message = error instanceof Error && /^(目标门店|门店定位|系统未配置)/.test(error.message) ? error.message : '无法取得路线距离，请检查门店定位和地图配置'
+    const message = error instanceof Error && /^(目标门店|门店定位|系统未配置|异地还车计费)/.test(error.message) ? error.message : '无法取得路线距离，请检查门店定位和地图配置'
     throw createBusinessHttpError(409, returnStore.name + '：' + message)
   }
 }

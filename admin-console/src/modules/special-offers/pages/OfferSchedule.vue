@@ -21,7 +21,10 @@
         <template #default="{row}">{{ stamp(row.start) }}</template>
       </el-table-column>
       <el-table-column label="结束（北京时间）" min-width="160">
-        <template #default="{row}">{{ stamp(row.end) }}</template>
+        <template #default="{row}">
+          {{ stamp(row.end) }}
+          <div v-if="row.dueAt">截止 {{ stamp(row.dueAt) }}</div>
+        </template>
       </el-table-column>
       <el-table-column label="起始门店 → 预计到达门店" min-width="240">
         <template #default="{row}">{{ row.from || '待确认' }} → {{ row.to || '待确认' }}</template>
@@ -64,7 +67,7 @@ async function load() {
     if (sequence===requestId) error.value=e instanceof Error ? e.message : '排期读取失败，请重试'
   } finally { if(sequence===requestId) loading.value=false }
 }
-watch(()=>props.offer.id,load,{immediate:true})
+watch([()=>props.offer.id,()=>props.offer.vehicle.id],load,{immediate:true})
 </script>
 <style scoped>
 .schedule{padding:18px;border:1px solid var(--dd-line);background:var(--dd-surface);border-radius:var(--dd-radius-lg)}

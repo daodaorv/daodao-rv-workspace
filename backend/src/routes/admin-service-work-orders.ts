@@ -144,7 +144,7 @@ export async function registerAdminServiceWorkOrderRoutes(app: FastifyInstance) 
         const startDate = inventoryStartAt ? new Date(inventoryStartAt) : new Date()
         const endDate = inventoryEndAt ? new Date(inventoryEndAt) : new Date('9999-12-31T00:00:00Z')
         if (endDate <= startDate) throw createHttpError(400, '占用结束时间须晚于开始时间')
-        if (!await checkRentalWindowOccupancy(tx, body.vehicleId, startDate, endDate)) throw createHttpError(409, '车辆在工单占用时段内不可用')
+        if (!await checkRentalWindowOccupancy(tx, body.vehicleId, startDate, endDate, new Date(), body.serviceType === 'repair')) throw createHttpError(409, '车辆在工单占用时段内不可用')
         await tx.vehicleLock.create({data:{vehicleId:body.vehicleId, accountId:request.user.sub, orderNo:workOrderNo, lockType:'maintenance', startDate, endDate, expiresAt:endDate}})
       }
       const resolved = await resolveActiveCommissionPlan(tx, 'service', feeSnapshot, 'service', id)

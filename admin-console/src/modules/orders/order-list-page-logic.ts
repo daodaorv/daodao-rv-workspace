@@ -851,7 +851,15 @@ export function normalizeOrderRecord(value: unknown): OrderRecord | null {
       scheduledRouteCents: normalizeNumber(value.specialOfferReturnSettlement.scheduledRouteCents),
       wrongRouteCents: normalizeNumber(value.specialOfferReturnSettlement.wrongRouteCents),
       transportCents: normalizeNumber(value.specialOfferReturnSettlement.transportCents),
-      amountDueCents: normalizeNumber(value.specialOfferReturnSettlement.amountDueCents)
+      amountDueCents: normalizeNumber(value.specialOfferReturnSettlement.amountDueCents),
+      ...(isPlainRecord(value.specialOfferReturnSettlement.rentalQuote) && Array.isArray(value.specialOfferReturnSettlement.rentalQuote.days)
+        ? { rentalQuote: { days: value.specialOfferReturnSettlement.rentalQuote.days.flatMap((day: unknown) => {
+          if (!isPlainRecord(day) || typeof day.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(day.date) ||
+            typeof day.finalDailyPriceCents !== 'number' || !Number.isSafeInteger(day.finalDailyPriceCents) || day.finalDailyPriceCents < 0) return []
+          const timestamp = Date.parse(day.date)
+          if (!Number.isFinite(timestamp) || new Date(timestamp).toISOString().slice(0, 10) !== day.date) return []
+          return [{ date: day.date, finalDailyPriceCents: day.finalDailyPriceCents }]
+        }) } } : {})
     } } : {}),
     status: normalizeStatus(value.status),
     statusText: normalizeString(value.statusText),

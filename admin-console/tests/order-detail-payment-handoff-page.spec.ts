@@ -2,7 +2,7 @@ import { createApp } from 'vue'
 import { createPinia } from 'pinia'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-const api = vi.hoisted(() => ({ detail: vi.fn(), tasks: vi.fn() }))
+const api = vi.hoisted(() => ({ detail: vi.fn(), tasks: vi.fn(), review: vi.fn(), push: vi.fn(), query: {} as Record<string, string> }))
 
 vi.mock('@/api/order', () => ({
   fetchOrderDetail: api.detail,
@@ -10,7 +10,7 @@ vi.mock('@/api/order', () => ({
   adjustAdminOrderAmount: vi.fn(),
   changeOrderFulfillmentVehicle: vi.fn(),
   cancelOrder: vi.fn(),
-  reviewAdminOrderDecision: vi.fn(),
+  reviewAdminOrderDecision: api.review,
   unarchiveOrder: vi.fn()
 }))
 vi.mock('@/api/fulfillment', () => ({
@@ -23,8 +23,8 @@ vi.mock('@/api/fulfillment', () => ({
 }))
 vi.mock('@/api/vehicles', () => ({ fetchAdminVehicles: async () => ({ vehicles: [] }) }))
 vi.mock('vue-router', () => ({
-  useRoute: () => ({ params: { orderIdOrOrderNo: 'DD-1' }, query: {} }),
-  useRouter: () => ({ push: vi.fn() })
+  useRoute: () => ({ params: { orderIdOrOrderNo: 'DD-1' }, query: api.query }),
+  useRouter: () => ({ push: api.push })
 }))
 vi.mock('element-plus', async () => {
   const { h } = await import('vue')
@@ -36,7 +36,7 @@ vi.mock('element-plus', async () => {
       'ElSelect', 'ElTimeline', 'ElTimelineItem', 'ElTag', 'ElTooltip'].map(name => [name, pass]),
     ['ElButton', button],
     ['ElMessage', { success: vi.fn(), warning: vi.fn(), error: vi.fn() }],
-    ['ElMessageBox', {}]
+    ['ElMessageBox', { confirm: async () => true }]
   ])
 })
 vi.mock('@/modules/orders/components/OrderSummaryPanel.vue', () => ({ default: { render: () => null } }))
@@ -47,6 +47,7 @@ let cleanup: (() => void) | undefined
 afterEach(() => {
   cleanup?.()
   cleanup = undefined
+  api.query = {}
   vi.clearAllMocks()
 })
 
@@ -78,6 +79,21 @@ async function renderOrder(status: 'pending' | 'paid') {
 }
 
 describe('PC 订单详情库存与付款交接提示', () => {
+  it('排期订单审批后进入履约并返回原套餐筛选页', async () => {
+    const filters = { keyword: '杭州', status: 'active', page: '3', schedule: 'offer', scope: 'offer' }
+    api.query = { ...filters, fromSpecialOffers: '1', specialOffersTab: 'schedule' }
+    api.review.mockResolvedValue({ action: 'approve', fulfillmentTaskId: 'pickup', orderNo: 'DD-1' })
+    const host = mountOrder('paid', true)
+    const button = (label: string) => [...host.querySelectorAll('button')].find(b => b.textContent?.trim() === label)
+    await vi.waitFor(() => expect(button('确认订单')).toBeDefined())
+    button('确认订单')!.click()
+    await vi.waitFor(() => expect(api.push).toHaveBeenCalledWith(expect.objectContaining({
+      query: expect.objectContaining({ ...api.query, tab: 'fulfillment', taskId: 'pickup' })
+    })))
+    Object.assign(api.query, api.push.mock.calls[0]![0].query)
+    button('返回列表')!.click()
+    expect(api.push).toHaveBeenLastCalledWith({ name: 'special-offers', query: { ...filters, tab: 'schedule' } })
+  })
   it.each(['confirmed', 'ready'] as const)('状态 %s 不显示人员指派入口', async (status) => {
     const host = mountOrder(status)
     await vi.waitFor(() => expect(api.tasks).toHaveBeenCalled())

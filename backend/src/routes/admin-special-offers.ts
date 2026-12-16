@@ -207,6 +207,25 @@ export async function registerAdminSpecialOfferRoutes(app: FastifyInstance, mobi
     ])
     return paginated(vehicles, total)
   })
+  app.post('/v1/special-offers/:id/discard', { preHandler: [app.authenticate] }, async request => {
+    await authorize(request)
+    const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
+    const { expectedUpdatedAt, referenceIds } = z.object({
+      expectedUpdatedAt: z.string().datetime(),
+      referenceIds: z.array(z.string().min(1)).max(500)
+    }).strict().parse(request.body)
+    return app.prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT id FROM SpecialOfferProduct WHERE id = ${id} FOR UPDATE`
+      const offer = await tx.specialOfferProduct.findUnique({ where: { id } })
+      if (!offer) throw createHttpError(404, '套餐不存在')
+      if (offer.active || offer.updatedAt.toISOString() !== expectedUpdatedAt) throw createHttpError(409, '套餐已被修改，请重新读取后核对')
+      const removed = await tx.fileAssetReference.deleteMany({
+        where: { id: { in: referenceIds }, ownerType: 'special_offer', ownerId: id, field: 'media' }
+      })
+      return success({ removed: removed.count })
+    })
+  })
+
   app.get('/v1/special-offers/:id/assets', { preHandler: [app.authenticate] }, async request => {
     await authorize(request)
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
@@ -235,19 +254,22 @@ export async function registerAdminSpecialOfferRoutes(app: FastifyInstance, mobi
       maxBytes: 50 * 1024 * 1024,
       mediaDescriptor: { domain: 'special-offers', entityId: id, purpose, visibility: 'public' }
     })
+    let referenceId: string | null
     try {
       if (purpose === 'video' && !uploaded.mimeType.startsWith('video/')) throw createHttpError(400, '该位置只支持视频')
-      await app.prisma.$transaction(async tx => {
+      referenceId = await app.prisma.$transaction(async tx => {
         await tx.$queryRaw`SELECT id FROM SpecialOfferProduct WHERE id = ${id} FOR UPDATE`
         const binding = { assetId: uploaded.id, ownerType: 'special_offer', ownerId: id, field: 'media', purpose }
         if (purpose === 'cover') await tx.fileAssetReference.deleteMany({ where: { ownerType: binding.ownerType, ownerId: id, field: binding.field, purpose, assetId: { not: binding.assetId } } })
-        await tx.fileAssetReference.upsert({ where: { assetId_ownerType_ownerId_field_purpose: binding }, create: { ...binding, sort: 0, visibility: 'public' }, update: {} })
+        if (await tx.fileAssetReference.findUnique({ where: { assetId_ownerType_ownerId_field_purpose: binding } })) return null
+        const created = await tx.fileAssetReference.create({ data: { ...binding, sort: 0, visibility: 'public' } })
+        return created.id
       })
     } catch (error) {
       try { await uploaded.cleanup?.() } catch (cleanupError) { throw new AggregateError([error, cleanupError], '特惠媒体绑定失败且 OSS 补偿清理失败') }
       throw error
     }
-    return success({ assetId: uploaded.id, url: uploaded.url, purpose })
+    return success({ assetId: uploaded.id, url: uploaded.url, purpose, referenceId })
   })
 
   app.get('/v1/special-offers', { preHandler: [app.authenticate] }, async (request) => {

@@ -313,12 +313,27 @@ describe('正式小程序支付协议与持久化', () => {
     expect((await app.inject({ ...request, payload: { ...request.payload, paymentMethod: 'balance' } })).statusCode).not.toBe(200)
     expect(await prisma.payment.count({ where: { orderId: target.id } })).toBe(1)
   })
-  it('取消订单迟到付款只记录资金，不复活订单', async () => {
+  it('取消后迟到到账只生成一笔可审核原路退款，退款完成后保持取消', async () => {
     const { payment, target } = await createPayment()
     await prisma.order.update({ where: { id: target.id }, data: { status: 'cancelled' } })
-    await settleOnlinePayment(notice(payment.paymentNo))
+    const received = notice(payment.paymentNo)
+    await Promise.all([settleOnlinePayment(received), settleOnlinePayment(received)])
+    const refunds = await prisma.paymentRefund.findMany({ where: { orderId: target.id } })
+    expect(refunds).toMatchObject([{ status: 'pending', amount: 1234 }])
+    const login = await app.inject({ method: 'POST', url: '/api/v1/auth/login', payload: { phone: '13900000000', password: 'Passw0rd!' } })
+    const submit = vi.spyOn(gateway, 'submitOnlineRefund').mockResolvedValueOnce({ provider: 'wechat', channelRefundNo: randomUUID(), status: 'SUCCESS' })
+    try {
+      const review = await app.inject({ method: 'PATCH', url: '/api/admin/v1/finance/refunds/' + refunds[0]!.id + '/review',
+        headers: { authorization: 'Bearer ' + login.json().data.token },
+        payload: { action: 'approve', secondConfirmText: '确认通过退款审核' } })
+      expect(review.statusCode, review.body).toBe(200)
+      expect(submit).toHaveBeenCalledOnce()
+      await settleOnlinePayment(received)
+      expect(await prisma.paymentRefund.findMany({ where: { orderId: target.id } })).toMatchObject([{ status: 'succeeded' }])
+      expect(await prisma.fulfillmentTask.count({ where: { orderId: target.id } })).toBe(0)
+    } finally { submit.mockRestore() }
     expect((await prisma.order.findUniqueOrThrow({ where: { id: target.id } })).status).toBe('cancelled')
-    expect((await prisma.financialPostingLedger.findFirstOrThrow({ where: { orderNo: target.orderNo } })).status).toBe('pending_review')
+    expect((await prisma.financialPostingLedger.findFirstOrThrow({ where: { orderNo: target.orderNo, postingType: 'online_payment' } })).status).toBe('pending_review')
   })
   it('同一渠道交易号不能给第二笔订单入账', async () => {
     const first = await createPayment(); const second = await createPayment()

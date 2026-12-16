@@ -9,7 +9,7 @@ import { recoverInviteRewardForRefund } from "../../services/invite-reward-recov
 import { releaseDailyRentalCoupon } from "../../services/coupon-service.js";
 import { applyWalletPaymentRefund, yuanToCents } from "../../services/wallet-service.js";
 import { queryOnlineRefund, submitOnlineRefund } from '../../services/online-payment-gateway.js'
-import { lockPaymentBusiness, settleOnlineRefund } from '../../services/online-payment-service.js'
+import { lateReceiptRefundNo, lockPaymentBusiness, settleOnlineRefund } from '../../services/online-payment-service.js'
 import { syncCancellationRefundStatus } from '../../services/rental-cancellation-refund-status.js'
 import { acquireTransactionLock } from '../../lib/transaction-lock.js'
 import { buildPagination, centsToYuan, createHttpError, getAdminAuthorizationContext, toIsoString } from '../admin-helpers.js'
@@ -188,6 +188,8 @@ async function getRefundFeeBalances(tx: Prisma.TransactionClient, orderId: strin
 
 async function assertRentalRefundAllowed(tx: Prisma.TransactionClient, refund: {
   id?: string
+  paymentId?: string
+  refundNo?: string
   orderId: string
   order: { status: string }
   amount: number
@@ -197,6 +199,11 @@ async function assertRentalRefundAllowed(tx: Prisma.TransactionClient, refund: {
   if (refund.settlementId) {
     if (!['cancelled', 'refunded'].includes(status)) throw createHttpError(409, '取消退款仅可在订单取消后执行')
     return
+  }
+  if (status === 'cancelled' && refund.paymentId && refund.refundNo === lateReceiptRefundNo(refund.paymentId)) {
+    const receipt = await tx.payment.findUniqueOrThrow({ where: { id: refund.paymentId } })
+    if (receipt.orderId === refund.orderId && receipt.status === 'success' && receipt.amount === refund.amount &&
+        (receipt.paymentParams as Prisma.JsonObject | null)?.closedOrderReceipt === true) return
   }
   if (['cancelled', 'refunded'].includes(status)) throw createHttpError(409, '已取消订单请处理关联的取消退款单')
   if (status === 'completed') return
@@ -400,7 +407,7 @@ async function reviewFinanceRefund(
     if (locked.status !== 'pending') throw createHttpError(409, '退款单已不在待审核状态，请刷新后核对')
     await assertRentalRefundAllowed(tx, locked)
     const allocations = await tx.commissionAllocation.count({ where: { orderId: locked.orderId } })
-    if (allocations > 0 && (!Array.isArray(locked.refundFeeSnapshot) || locked.refundFeeSnapshot.length === 0)) {
+    if (locked.refundNo !== lateReceiptRefundNo(locked.paymentId) && allocations > 0 && (!Array.isArray(locked.refundFeeSnapshot) || locked.refundFeeSnapshot.length === 0)) {
       throw createHttpError(409, '退款缺少收费项明细，需财务补录后才能冲减分润')
     }
     const claimed = await tx.paymentRefund.update({ where: { id }, data: {

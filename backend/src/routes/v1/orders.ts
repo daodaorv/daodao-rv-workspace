@@ -2500,7 +2500,7 @@ export async function registerOrderRoutes(app: FastifyInstance) {
     const originalReturnTime = result.order.returnTime
     const newReturnTime = new Date(originalReturnTime.getTime() + body.days * 24 * 60 * 60 * 1000)
     await assertRenewalWindowAvailable(prisma, result.order, newReturnTime)
-    const rentalQuote = await loadVehicleRentalQuote(prisma, { vehicleId: result.order.vehicleId, pickupTime: originalReturnTime, returnTime: newReturnTime })
+    const rentalQuote = await loadVehicleRentalQuote(prisma, { vehicleId: result.order.vehicleId, pickupStoreId: result.order.pickupStoreId, pickupTime: originalReturnTime, returnTime: newReturnTime })
     const dailyPrice = Math.round(rentalQuote.rentalFeeCents / body.days)
     const totalAmount = rentalQuote.rentalFeeCents
 
@@ -2534,21 +2534,21 @@ export async function registerOrderRoutes(app: FastifyInstance) {
 
     const originalReturnTime = result.order.returnTime
     const newReturnTime = new Date(originalReturnTime.getTime() + body.days * 24 * 60 * 60 * 1000)
-    const rentalQuote = await loadVehicleRentalQuote(prisma, { vehicleId: result.order.vehicleId, pickupTime: originalReturnTime, returnTime: newReturnTime })
+    const rentalQuote = await loadVehicleRentalQuote(prisma, { vehicleId: result.order.vehicleId, pickupStoreId: result.order.pickupStoreId, pickupTime: originalReturnTime, returnTime: newReturnTime })
     const dailyPrice = Math.round(rentalQuote.rentalFeeCents / body.days)
     const totalAmount = rentalQuote.rentalFeeCents
 
     const renewal = await prisma.$transaction(async (tx) => {
-      const [lockedOrder] = await tx.$queryRaw<Array<Pick<OrderWithRelations, 'status' | 'returnTime' | 'vehicleId' | 'specialOfferId' | 'pricingSnapshot' | 'commissionFeeSnapshot'>>>`
-        SELECT status, returnTime, vehicleId, specialOfferId, pricingSnapshot, commissionFeeSnapshot FROM \`Order\` WHERE id = ${result.order.id} AND accountId = ${result.order.accountId} FOR UPDATE`
+      const [lockedOrder] = await tx.$queryRaw<Array<Pick<OrderWithRelations, 'status' | 'returnTime' | 'vehicleId' | 'pickupStoreId' | 'returnStoreId' | 'specialOfferId' | 'pricingSnapshot' | 'commissionFeeSnapshot'>>>`
+        SELECT status, returnTime, vehicleId, pickupStoreId, returnStoreId, specialOfferId, pricingSnapshot, commissionFeeSnapshot FROM \`Order\` WHERE id = ${result.order.id} AND accountId = ${result.order.accountId} FOR UPDATE`
       if (!lockedOrder) throw createBusinessHttpError(404, '订单不存在')
       if (!canRequestRenewal(lockedOrder)) throw createBusinessHttpError(409, '当前订单状态不可续租')
       if (lockedOrder.returnTime.getTime() !== originalReturnTime.getTime() || lockedOrder.vehicleId !== result.order.vehicleId) {
         throw createBusinessHttpError(409, '续租车辆或原还车时间已变化，请重新确认')
       }
       await tx.$queryRaw`SELECT id FROM Vehicle WHERE id = ${lockedOrder.vehicleId} FOR UPDATE`
-      await assertRenewalWindowAvailable(tx, result.order, newReturnTime)
-      const frozenQuote = await loadVehicleRentalQuote(tx, { vehicleId: result.order.vehicleId, pickupTime: originalReturnTime, returnTime: newReturnTime })
+      await assertRenewalWindowAvailable(tx, { ...lockedOrder, id: result.order.id, orderNo: result.order.orderNo }, newReturnTime)
+      const frozenQuote = await loadVehicleRentalQuote(tx, { vehicleId: lockedOrder.vehicleId, pickupStoreId: lockedOrder.pickupStoreId, pickupTime: originalReturnTime, returnTime: newReturnTime })
       if (JSON.stringify(frozenQuote) !== JSON.stringify(rentalQuote)) throw createBusinessHttpError(409, '续租价格已变化，请重新确认')
       const vehicleCostSnapshot = await snapshotVehicleCosts(tx, result.order.vehicleId, new Date())
       const created = await tx.orderExtensionRequest.create({
