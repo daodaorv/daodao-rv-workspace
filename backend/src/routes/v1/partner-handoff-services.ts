@@ -58,7 +58,7 @@ export async function registerPartnerHandoffRoutes(app: FastifyInstance) {
         }))
       ] },
       select: { orderNo: true, status: true, pickupTime: true, returnTime: true, attributionSnapshot: true,
-        vehicle: { select: { name: true, licensePlate: true } },
+        vehicle: { select: { name: true, licensePlate: true, sourceType: true, sourceOwnerId: true } },
         pickupStore: { select: { name: true } }, returnStore: { select: { name: true } } },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip: (page - 1) * 30, take: 31
     })
@@ -85,7 +85,8 @@ export async function registerPartnerHandoffRoutes(app: FastifyInstance) {
         ? attributionSnapshot as Record<string, unknown> : null
       const hasSegments = Boolean(snapshot && Array.isArray(snapshot.rentalFulfillmentSegments) && snapshot.rentalFulfillmentSegments.length)
       return { ...row, vehicle: vehicleId ? attributedVehicles.get(vehicleId) ?? { name: '归属期间车辆', licensePlate: null }
-        : hasSegments ? { name: '归属期间车辆', licensePlate: null } : row.vehicle }
+        : !hasSegments && row.vehicle?.sourceType === 'partner' && row.vehicle.sourceOwnerId === partner.id
+          ? { name: row.vehicle.name, licensePlate: row.vehicle.licensePlate } : { name: '归属期间车辆', licensePlate: null } }
     }), page, hasMore: rows.length > 30 })
   })
   async function read(request: FastifyRequest, id?: string) {

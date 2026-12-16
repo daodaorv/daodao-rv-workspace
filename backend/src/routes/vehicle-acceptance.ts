@@ -21,6 +21,25 @@ import { completeCooperationParkingAcceptance, isCooperationParkingTask } from '
 import { cancelRentalOrderInTransaction } from '../services/rental-order-cancellation-service.js'
 
 const saveSchema = z.object({ expectedVersion: z.number().int().min(0), expectedContextToken: z.string().regex(/^[a-f0-9]{64}$/).optional(), content: acceptanceContentSchema }).strict()
+function frozenPrintFields(snapshot: Awaited<ReturnType<typeof readAcceptanceSnapshot>>) {
+  const frozenContext = snapshot?.context && typeof snapshot.context === 'object' && !Array.isArray(snapshot.context) ? snapshot.context : null
+  const prior = snapshot?.baseline && typeof snapshot.baseline==='object' && !Array.isArray(snapshot.baseline) ? acceptanceContentSchema.safeParse(snapshot.baseline.content) : null
+  const contract = snapshot?.contract && typeof snapshot.contract==='object' && !Array.isArray(snapshot.contract) ? snapshot.contract : null
+  const details = frozenContext ? {vehicleName:String(frozenContext.vehicleName??''),vin:String(frozenContext.vin??''),storeName:String(frozenContext.storeName??''),contractNo:String(contract?.id??'')} : undefined
+  const frozenLabels = z.array(z.object({code:z.string(), label:z.string()}))
+  const definitions = z.object({checks:frozenLabels, inventory:frozenLabels}).safeParse(snapshot?.definitions)
+  const intakeDetails = z.array(z.object({label:z.string(), value:z.string()})).safeParse(frozenContext?.intakeDetails)
+  return {
+    intakeDetails: intakeDetails.success ? intakeDetails.data : undefined,
+    definitions: definitions.success ? definitions.data : undefined,
+    baseline: prior?.success ? prior.data : null, details,
+    fees: Array.isArray(snapshot?.fees) ? snapshot.fees.flatMap(f => f && typeof f === 'object' && !Array.isArray(f) && typeof f.reason === 'string' && typeof f.amount === 'number' ? [{ reason: f.reason, amount: f.amount }] : []) : [],
+    orderNo: frozenContext?.businessNo ?? frozenContext?.sourceId,
+    action: frozenContext?.intakeScene,
+    licensePlate: typeof frozenContext?.licensePlate === 'string' ? frozenContext.licensePlate : undefined
+  }
+}
+
 function acceptanceContextToken(taskId: string, snapshot: Awaited<ReturnType<typeof buildAcceptanceSnapshot>>) {
   return createHash('sha256').update(JSON.stringify([taskId, snapshot.context, snapshot.baseline, snapshot.fees])).digest('hex')
 }
@@ -153,14 +172,10 @@ export async function registerVehicleAcceptanceDraftRoutes(app: FastifyInstance,
     }
     const vehicle = task.order ? await app.prisma.vehicle.findUnique({ where: { id: task.order.vehicleId }, select: { licensePlate: true } }) : null
     const snapshot = await readAcceptanceSnapshot(app.prisma,task.id,record.version)
-    const frozenContext = snapshot?.context && typeof snapshot.context === 'object' && !Array.isArray(snapshot.context) ? snapshot.context : null
-    const prior = snapshot?.baseline && typeof snapshot.baseline==='object' && !Array.isArray(snapshot.baseline) ? acceptanceContentSchema.safeParse(snapshot.baseline.content) : null
-    const contract = snapshot?.contract && typeof snapshot.contract==='object' && !Array.isArray(snapshot.contract) ? snapshot.contract : null
-    const details = frozenContext ? {vehicleName:String(frozenContext.vehicleName??''),vin:String(frozenContext.vin??''),storeName:String(frozenContext.storeName??''),contractNo:String(contract?.id??'')} : undefined
-    const frozenLabels = z.array(z.object({code:z.string(), label:z.string()}))
-    const definitions = z.object({checks:frozenLabels, inventory:frozenLabels}).safeParse(snapshot?.definitions)
-    const intakeDetails = z.array(z.object({label:z.string(), value:z.string()})).safeParse(frozenContext?.intakeDetails)
-    const html = renderAcceptancePrint({ intakeDetails: intakeDetails.success ? intakeDetails.data : undefined, definitions: definitions.success ? definitions.data : undefined, superseded: requestedVersion < current.version, disputed: record.status === 'disputed', format: query.data.format, baseline:prior?.success ? prior.data : null, details, taskNo: task.taskNo, orderNo: String(frozenContext?.businessNo ?? frozenContext?.sourceId ?? task.cooperationService?.serviceNo ?? task.order?.orderNo ?? ''), action: String(frozenContext?.intakeScene ?? task.taskType), fees: Array.isArray(snapshot?.fees) ? snapshot.fees.flatMap(f => f && typeof f === 'object' && !Array.isArray(f) && typeof f.reason==='string' && typeof f.amount==='number' ? [{reason:f.reason,amount:f.amount}]:[]) : [], licensePlate: typeof frozenContext?.licensePlate === 'string' ? frozenContext.licensePlate : task.cooperationService?.licensePlate ?? vehicle?.licensePlate ?? '', version: record.version, contentHash: record.contentHash, content, photos,
+    const frozen = frozenPrintFields(snapshot)
+    const html = renderAcceptancePrint({ ...frozen, superseded: requestedVersion < current.version, disputed: record.status === 'disputed', format: query.data.format,
+      taskNo: task.taskNo, orderNo: String(frozen.orderNo ?? task.cooperationService?.serviceNo ?? task.order?.orderNo ?? ''), action: String(frozen.action ?? task.taskType),
+      licensePlate: frozen.licensePlate ?? task.cooperationService?.licensePlate ?? vehicle?.licensePlate ?? '', version: record.version, contentHash: record.contentHash, content, photos,
       signatures: record.signatures.filter(s => s.version === record.version && s.contentHash === record.contentHash).map(s => ({ role: s.role, signedAt: s.createdAt.toISOString(), strokes: s.strokes as Array<Array<{x:number;y:number}>> })) })
     return reply.header('Cache-Control', 'private, no-store').send(success({ html, version: record.version, format: query.data.format }))
   })
@@ -369,10 +384,9 @@ export async function registerVehicleAcceptanceDraftRoutes(app: FastifyInstance,
     })
     const { record, content, assets, snapshot } = review
     const photos = Object.fromEntries(await Promise.all(assets.map(async asset => [asset.id, await acceptancePhotoDataUrl(app, asset)])))
-    const context = snapshot?.context && typeof snapshot.context === 'object' && !Array.isArray(snapshot.context) ? snapshot.context : null
-    const html = renderAcceptancePrint({ format: 'a4', taskNo: record.task.taskNo, orderNo: record.task.order?.orderNo ?? '',
-      action: record.task.taskType, licensePlate: String(context?.licensePlate ?? ''), version: record.version, contentHash: record.contentHash!,
-      details: context ? { vehicleName: String(context.vehicleName ?? ''), vin: String(context.vin ?? ''), storeName: String(context.storeName ?? ''), contractNo: '' } : undefined,
+    const frozen = frozenPrintFields(snapshot)
+    const html = renderAcceptancePrint({ ...frozen, format: 'a4', taskNo: record.task.taskNo, orderNo: String(frozen.orderNo ?? record.task.order?.orderNo ?? ''),
+      action: String(frozen.action ?? record.task.taskType), licensePlate: frozen.licensePlate ?? '', version: record.version, contentHash: record.contentHash!,
       content, photos, signatures: [] })
     return reply.header('Cache-Control', 'private, no-store').send(success({ version: record.version, contentHash: record.contentHash, html }))
   })

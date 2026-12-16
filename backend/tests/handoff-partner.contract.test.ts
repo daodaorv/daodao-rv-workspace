@@ -1,3 +1,4 @@
+import { rebindChangedRentalCommission } from '../src/services/rental-vehicle-change-commission.js'
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 import { createApp } from '../src/app.js'
 import { hashPassword } from '../src/lib/auth.js'
@@ -53,7 +54,7 @@ it('合作方独立登录并按项目委托，只能看到自己的单和对外�
   }
   // Each order matches exactly one predicate. Both partners use the same current vehicle.
   for (const source of [own, other]) {
-    const segment = { vehicleId: attributedVehicle.id, sourceType: 'partner', partyId: source.partner.id }
+    const segment = { vehicleId: source === own ? attributedVehicle.id : vehicle.id, sourceType: 'partner', partyId: source.partner.id }
     const outside = { vehicleId: vehicle.id, sourceType: 'platform', role: 'vehicle_source' }
     const snapshots = {
       source: { rentalSource: { sourceType: 'partner', sourceOwnerId: source.partner.id } },
@@ -67,14 +68,28 @@ it('合作方独立登录并按项目委托，只能看到自己的单和对外�
         actualAmount: 1000, contactName: '测试', contactPhone: '不可见', attributionSnapshot } })
     }
   }
+  // Without commission rebinding a pre-pickup swap retains the original partners snapshot.
+  vi.stubEnv('COMMISSION_MANAGEMENT_ENABLED', 'false')
+  await app.prisma.$transaction(async tx => {
+    const before = await tx.order.findUniqueOrThrow({ where: { orderNo: 'PARTNER-PORTAL-RENTAL-1' } })
+    const after = await tx.order.update({ where: { id: before.id }, data: {
+      vehicleId: attributedVehicle.id, ...await rebindChangedRentalCommission(tx, before, attributedVehicle.id, 1000)
+    } })
+    expect(after.attributionSnapshot).toEqual(before.attributionSnapshot)
+  })
   const rentals = (headers:typeof own.headers) => app.inject({url:base+'/vehicle-orders',headers})
   const result = await rentals(own.headers)
   expect(result.json().data.items.map((item: { orderNo: string }) => item.orderNo).sort()).toEqual(['PARTNER-PORTAL-RENTAL-0', 'PARTNER-PORTAL-RENTAL-2', 'PERIOD-A-floor', 'PERIOD-A-middle', 'PERIOD-A-source'])
   expect(result.json().data.items.find((item: { orderNo: string }) => item.orderNo === 'PARTNER-PORTAL-RENTAL-0').vehicle)
     .toEqual({ name: attributedVehicle.name, licensePlate: attributedVehicle.licensePlate })
+  expect(result.json().data.items.find((item: { orderNo: string }) => item.orderNo === 'PERIOD-A-source').vehicle)
+    .toEqual({ name: attributedVehicle.name, licensePlate: attributedVehicle.licensePlate })
   expect(result.body).not.toContain(vehicle.licensePlate)
   expect(result.body).not.toContain('contactPhone')
-  expect((await rentals(other.headers)).json().data.items.map((item: { orderNo: string }) => item.orderNo).sort())
+  const previousOwner = await rentals(other.headers)
+  expect(previousOwner.body).not.toContain(attributedVehicle.licensePlate)
+  expect(previousOwner.body).not.toContain(attributedVehicle.name)
+  expect(previousOwner.json().data.items.map((item: { orderNo: string }) => item.orderNo).sort())
     .toEqual(['PARTNER-PORTAL-RENTAL-1', 'PERIOD-B-floor', 'PERIOD-B-middle', 'PERIOD-B-source'])
   const staff = await app.inject({method:'POST',url:'/api/v1/auth/login',payload:{phone:'13900000000',password:'Passw0rd!'}})
   const configureDiscount = (expectedVersion:number,discountBps:number) => app.inject({

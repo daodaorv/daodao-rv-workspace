@@ -1236,7 +1236,7 @@ async function handoffNotificationQuery(tx: Prisma.TransactionClient, storeId: s
   }
   return {
     where: { ...where, status: 'sent' },
-    select: { id: true, title: true, content: true, sentAt: true, metadata: true, staffReads: { where: { accountId }, select: { readAt: true } } },
+    select: { id: true, type: true, title: true, content: true, sentAt: true, metadata: true, staffReads: { where: { accountId }, select: { readAt: true } } },
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }]
   } satisfies Prisma.NotificationMessageFindManyArgs
 }

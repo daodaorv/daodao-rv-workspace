@@ -1163,7 +1163,7 @@ test('业务页选库提交原资产编号，本地文件仍走原业务上传�
 test('移动员工直达取还车服务单：停用不发请求，只有代录权限不查列表', async () => {
   for(const [enabled,permissions,expected] of [['false',['handoff.orders.view'],[]],['true',['handoff.orders.create'],['身份']],['true',['handoff.orders.view'],['身份','/ops/v1/handoff-services/orders']]]){
     const calls=[];let show
-    const ctx=createContext({ref:value=>({value}),onShow:cb=>{show=cb},requireSession:()=>true,
+    const ctx=createContext({ref:value=>({value}),onLoad(){},onShow:cb=>{show=cb},requireSession:()=>true,
       useStaffIdentity:()=>({identity:{value:{permissions}},loadIdentity:async()=>{calls.push('身份')}}),
       request:async path=>{calls.push(path);return {items:[],hasMore:false}}})
     runInContext(pageScript('value-fees/handoff-orders',{VITE_HANDOFF_SERVICES_ENABLED:enabled}),ctx)
@@ -1226,7 +1226,7 @@ for (const [page,staff] of [['value-fees/StaffExternalOrderForm',true],['coopera
 
 test('门店完工响应丢失可原样重试；满20张不再打开选择器',async()=>{
   const writes=[],toasts=[];let picks=0
-  const ctx=createContext({ref:value=>({value}),onShow(){},useStaffIdentity:()=>({identity:{value:null}}),uni:{showToast:r=>toasts.push(r.title),chooseImage(){picks++}},request:async(path,opts)=>{writes.push(JSON.parse(JSON.stringify(opts.data)));if(writes.length===1)throw new Error('响应丢失');return {}}})
+  const ctx=createContext({ref:value=>({value}),onLoad(){},onShow(){},useStaffIdentity:()=>({identity:{value:null}}),uni:{showToast:r=>toasts.push(r.title),chooseImage(){picks++}},request:async(path,opts)=>{writes.push(JSON.parse(JSON.stringify(opts.data)));if(writes.length===1)throw new Error('响应丢失');return {}}})
   const run=code=>runInContext(code,ctx)
   run(pageScript('value-fees/handoff-orders',{VITE_HANDOFF_SERVICES_ENABLED:'true'}))
   run("const testLine={id:'line',version:3,revision:{trigger:'return'}};notes.value.line='已签收';photos.value.line=Array.from({length:20},(_,i)=>'asset-'+i)")
@@ -1411,3 +1411,34 @@ test('移动特惠套餐排期跳转原订单，异常入口按当前账号筛�
   assert.equal(filter, 'special-offer-return-exception')
   assert.equal(storage.size, 0)
 })
+
+for (const [source, type] of [['platform', 'handoff_return_rescheduled'], ['external', 'handoff_schedule_changed']]) {
+  test(source + ' 服务通知点击后按服务单编号读取，不请求租赁详情', async () => {
+    const flags = { VITE_HANDOFF_SERVICES_ENABLED: 'true' }
+    const identity = { value: { permissions: ['handoff.orders.view'] } }
+    const useStaffIdentity = () => ({ identity, loadIdentity: async () => {} })
+    const urls = []
+    const ctx = createContext({ ref: value => ({ value }), useStaffIdentity, onShow() {}, uni: { navigateTo: ({ url }) => urls.push(url) } })
+    runInContext(pageScript('workbench/notifications', flags), ctx)
+    for (const kind of [type, 'handoff_service_due', 'handoff_return_store_changed', 'handoff_order_cancelled']) {
+      runInContext("openOrder({ type: '" + kind + "', metadata: { orderId: 'service-1' } })", ctx)
+      assert.equal(urls.at(-1), '/pages/value-fees/handoff-orders?id=service-1')
+    }
+    let load, show
+    const requests = []
+    const detail = createContext({ ref: value => ({ value }), useStaffIdentity, requireSession: () => true,
+      onLoad: cb => { load = cb }, onShow: cb => { show = cb },
+      request: async path => { requests.push(path); return { id: 'service-1', source } } })
+    runInContext(pageScript('value-fees/handoff-orders', flags), detail)
+    load({ id: urls[0].split('=')[1] })
+    await show()
+    await new Promise(resolve => setImmediate(resolve))
+    assert.deepEqual(requests, ['/ops/v1/handoff-services/orders/service-1'])
+    assert.equal(runInContext('items.value[0].source', detail), source)
+    runInContext("openOrder({ type: 'rental_task_created', metadata: { orderId: 'r1' } })", ctx)
+    assert.equal(urls.at(-1), '/pages/orders/detail?id=r1')
+    identity.value.permissions = []
+    runInContext("openOrder({ type: 'handoff_service_due', metadata: { orderId: 'service-1' } })", ctx)
+    assert.equal(urls.length, 5)
+  })
+}

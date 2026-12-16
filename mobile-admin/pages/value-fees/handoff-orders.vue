@@ -3,7 +3,7 @@
     <view v-if="!enabled" class="support">取还车服务暂未启用</view>
     <StaffExternalOrderForm v-if="enabled && identity?.permissions.includes('handoff.orders.create')" @created="search" />
     <template v-if="enabled && identity?.permissions.includes('handoff.orders.view')">
-    <form class="card" @submit="search">
+    <form class="card" @submit="searchAll">
       <input v-model.trim="plate" placeholder="车牌" confirm-type="search" @confirm="search" />
       <picker :range="statuses" range-key="label" :value="index" @change="index=Number($event.detail.value)">
         <view>执行状态：{{ statuses[index].label }}</view>
@@ -61,7 +61,7 @@ import StaffExternalOrderForm from './StaffExternalOrderForm.vue'
 import StaffScheduleForm from './StaffScheduleForm.vue'
 import StaffParkingPanel from './StaffParkingPanel.vue'
 import StaffDiscountPanel from './StaffDiscountPanel.vue'
-import {onShow} from '@dcloudio/uni-app'
+import {onLoad,onShow} from '@dcloudio/uni-app'
 import {request,requireSession,uploadPhoto} from '../../utils/api.js'
 import {useStaffIdentity} from '../../utils/staff-identity.js'
 const enabled=import.meta.env.VITE_HANDOFF_SERVICES_ENABLED==='true'
@@ -111,7 +111,9 @@ function finish(line){return act(async()=>{
 const labels={scheduled:'已计划',pending:'待办理',in_progress:'办理中',completed:'已完成',cancelled:'已取消'}
 const statuses=[{value:'',label:'全部'},...Object.entries(labels).map(([value,label])=>({value,label}))]
 const items=ref([]),plate=ref(''),index=ref(0),error=ref(''),loading=ref(false),more=ref(false),page=ref(0)
-let filters={},sequence=0
+let filters={},sequence=0,noticeOrderId=''
+onLoad(options=>{noticeOrderId=options?.id || ''})
+function searchAll() { noticeOrderId='';search() }
 function search() {
   if (!identity.value?.permissions.includes('handoff.orders.view')) return
   filters={...(plate.value ? {vehiclePlate:plate.value}:{}),...(index.value ? {status:statuses[index.value].value}:{})}
@@ -124,6 +126,11 @@ async function load(target) {
   loading.value=true
   error.value=''
   try {
+    if (noticeOrderId) {
+      const order=await request('/ops/v1/handoff-services/orders/'+encodeURIComponent(noticeOrderId))
+      if (id===sequence) { items.value=[order];page.value=1;more.value=false }
+      return
+    }
     const result=await request('/ops/v1/handoff-services/orders',{data:{...filters,page:target}})
     if(id!==sequence)return
     items.value=target===1?result.items:[...items.value,...result.items]

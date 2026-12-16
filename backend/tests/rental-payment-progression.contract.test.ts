@@ -171,15 +171,25 @@ describe('租赁付款统一推进', () => {
     expect(await activeOverlaps(target)).toBe(1)
   })
   it('外部交接锁逾期但未真实释放时仍阻止付款推进', async () => {
-    const target = await paidOrder()
+    const target = await order()
+    const payment = await prisma.payment.create({ data: { orderId: target.id, orderNo: target.orderNo, paymentNo: randomUUID(), paymentMethod: 'wechat', amount: 100, status: 'pending', paymentParams: { mode: 'online', appId: 'test-app', merchantId: 'test-merchant', payerId: 'test-payer' } } })
+    const notice = { provider: 'wechat' as const, paymentNo: payment.paymentNo, transactionId: randomUUID(), amount: 100, appId: 'test-app', merchantId: 'test-merchant', payerId: 'test-payer', paidAt: new Date() }
     const lock = await prisma.vehicleLock.create({ data: { vehicleId: target.vehicleId, accountId, orderNo: 'HANDOFF:payment-overdue',
       startDate: new Date(target.pickupTime.getTime() - 86400000), endDate: new Date(Date.now() - 60000),
       expiresAt: new Date(Date.now() - 60000), lockType: 'handoff_external' } })
     try {
-      const result = await prisma.$transaction(tx => progressRentalPayment(tx, target.id))
-      expect(result).toMatchObject({ eligible: false, reason: '车辆库存已被其他订单锁定' })
+      await settleOnlinePayment(notice)
+      const receipt = () => prisma.payment.findUniqueOrThrow({ where: { id: payment.id } })
+      const ledger = () => prisma.financialPostingLedger.findMany({ where: { orderId: target.id } })
+      expect((await receipt()).paymentParams).toMatchObject({ reviewRequired: true })
+      expect(await ledger()).toEqual([expect.objectContaining({ status: 'pending_review' })])
       expect(await prisma.vehicleLock.findUniqueOrThrow({ where: { id: lock.id } })).toMatchObject({ releasedAt: null })
       expect(await artifacts(target.id, target.orderNo)).toEqual({ status: 'pending', locks: 0, tasks: 0 })
+      await prisma.vehicleLock.update({ where: { id: lock.id }, data: { releasedAt: new Date() } })
+      await cancelExpiredRentalOrders(prisma)
+      expect(await artifacts(target.id, target.orderNo)).toEqual({ status: 'ready', locks: 1, tasks: 1 })
+      expect((await receipt()).paymentParams).toMatchObject({ reviewRequired: false, transactionId: notice.transactionId })
+      expect(await ledger()).toEqual([expect.objectContaining({ status: 'posted', relatedId: payment.id })])
     } finally {
       await prisma.vehicleLock.deleteMany({ where: { id: lock.id } })
     }
