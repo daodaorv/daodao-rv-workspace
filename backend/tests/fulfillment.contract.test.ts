@@ -974,6 +974,55 @@ describe('fulfillment contract', () => {
     }
   })
 
+  it('仅在 A 店有租赁办理权限的员工切到 B 店后不能查看或标记 B 店排期风险通知', async () => {
+    const storeA = 'store_hz_001'
+    const storeB = 'store_hz_002'
+    const roleCode = 'rental_notice_test'
+    const account = await prisma.account.findUniqueOrThrow({ where: { id: mobileAdminId } })
+    const binding = { accountId: mobileAdminId, storeId: storeB }
+    const grant = { accountId: mobileAdminId, storeId: storeA, roleCode }
+    const headers = { authorization: `Bearer ${mobileAdminToken}` }
+    const url = '/api/ops/v1/handoff-notifications'
+    const notices = [storeA, storeB].map(storeId => ({
+      id: randomUUID(), storeId, type: 'rental_schedule_risk', title: '租赁排期风险', content: '请处理', createdAt: new Date('2099-01-01')
+    }))
+    const messageIds = notices.map(row => row.id)
+    const list = async () => {
+      const response = await app.inject({ url, headers })
+      expect(response.statusCode, response.body).toBe(200)
+      return response.json().data.items as { id: string }[]
+    }
+    const added = await prisma.staffStoreBinding.createMany({ data: [binding], skipDuplicates: true })
+    try {
+      await prisma.adminRolePermission.create({ data: { roleCode, roleName: '租赁通知测试', permissions: ['rental.handoff.operate'] } })
+      await prisma.account.update({ where: { id: mobileAdminId }, data: {
+        roles: [{ id: 907, code: roleCode, name: '租赁通知测试', type: 'admin' }], usesScopedRoleGrants: true
+      } })
+      await prisma.staffStoreRoleGrant.create({ data: grant })
+      await prisma.notificationMessage.createMany({ data: notices })
+      await selectWorkspace(mobileAdminToken, storeA)
+      expect(await list()).toContainEqual(expect.objectContaining({ id: notices[0].id }))
+
+      await selectWorkspace(mobileAdminToken, storeB)
+      const { sessionId } = app.jwt.decode<{ sessionId: string }>(mobileAdminToken)!
+      expect((await prisma.session.findUniqueOrThrow({ where: { id: sessionId } })).currentStoreId).toBe(storeB)
+      const id = notices[1].id
+      expect(await list()).not.toContainEqual(expect.objectContaining({ id }))
+      const response = await app.inject({ method: 'PUT', url: `${url}/${id}/read`, headers })
+      expect(response.statusCode, response.body).toBe(404)
+      expect(await prisma.staffNoticeRead.count({ where: { accountId: mobileAdminId, messageId: id } })).toBe(0)
+      expect(await prisma.notificationMessage.findUniqueOrThrow({ where: { id } })).toMatchObject({ status: 'sent', readAt: null })
+    } finally {
+      await prisma.staffNoticeRead.deleteMany({ where: { messageId: { in: messageIds } } })
+      await prisma.notificationMessage.deleteMany({ where: { id: { in: messageIds } } })
+      await prisma.staffStoreRoleGrant.deleteMany({ where: grant })
+      await prisma.account.update({ where: { id: mobileAdminId }, data: { roles: account.roles as Prisma.InputJsonValue, usesScopedRoleGrants: account.usesScopedRoleGrants } })
+      await prisma.adminRolePermission.deleteMany({ where: { roleCode } })
+      await selectWorkspace(mobileAdminToken, storeA)
+      if (added.count) await prisma.staffStoreBinding.delete({ where: { accountId_storeId: binding } })
+    }
+  })
+
   it('取还车生产通知只允许当前有办理岗位的门店员工查看和标记已读', async () => {
     const prefix = randomUUID()
     const roleCode = 'handoff_notice_test'
