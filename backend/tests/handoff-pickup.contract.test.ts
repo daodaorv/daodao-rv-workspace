@@ -3,13 +3,14 @@ import { createApp } from '../src/app.js'
 import { resolveOssConfig } from '../src/services/oss-config-service.js'
 import { checkRentalInventory, hasSpecialOfferRentalWindow } from '../src/services/rental-inventory.js'
 
-it.each(['建单','改期','历史纠正'])('纯发车委托%s不因计划还车永久锁定普通和特惠库存', async scenario => {
+const scenarios = ['建单','改期','历史纠正','免费停车','计费停车']
+it.each(scenarios)('纯发车委托%s在完工后恢复普通和特惠库存且不可重新入场', async scenario => {
   vi.stubEnv('HANDOFF_SERVICES_ENABLED','true')
   const app = await createApp()
   const db = app.prisma
   try {
     const admin = await db.account.findUniqueOrThrow({where:{phone:'13900000000'}})
-    const phone = '1398123300' + ['建单','改期','历史纠正'].indexOf(scenario)
+    const phone = '1398123300' + scenarios.indexOf(scenario)
     const {id:storeId} = await db.store.findFirstOrThrow({where:{status:'active'}})
     const vehicle = await db.vehicle.create({data:{id:phone,storeId,licensePlate:'沪A'+phone.slice(-5),name:'发车测试',brand:'测试',model:'测试',status:'available',businessForms:['rental'],seats:2,beds:1,transmission:'automatic',fuelType:'diesel',image:'',images:[],features:[],tags:[]}})
     const vehicleId = vehicle.id
@@ -58,6 +59,17 @@ it.each(['建单','改期','历史纠正'])('纯发车委托%s不因计划还车
     const actor = await login(phone)
     await app.inject({method:'PUT',url:'/api/v1/auth/workspace',headers:actor,payload:{storeId}})
     const line = await db.handoffServiceLine.findFirstOrThrow({where:{serviceOrderId:id}})
+    const billable = scenario==='计费停车' || scenario==='改期'
+    const project = await db.handoffProject.findUniqueOrThrow({where:{code:'system_handoff_parking_entry'}})
+    const enter = (key:string) => app.inject({method:'POST',url:url+'/'+id+'/parking-entry',headers:actor,
+      payload:{requestKey:key+'-'+phone,billable,...(billable?{project:{code:project.code,version:project.currentVersion}}:{})}})
+    let intervalId:string|undefined
+    if (scenario.endsWith('停车')) {
+      const entry = await enter('first-entry')
+      expect(entry.statusCode,entry.body).toBe(200)
+      intervalId = entry.json().data.id
+      await inventory(false)
+    }
     const base = '/api/ops/v1/handoff-services/lines/'+line.id
     const started = await app.inject({method:'POST',url:base+'/start',headers:actor,payload:{version:line.version}})
     expect(started.statusCode,started.body).toBe(200)
@@ -78,6 +90,23 @@ it.each(['建单','改期','历史纠正'])('纯发车委托%s不因计划还车
       expect(await db.handoffServiceOrder.findUniqueOrThrow({where:{id}})).toMatchObject({version:2,plannedReturnAt:null})
       expect(await db.adminAuditLog.findMany({where:{targetId:id,action:'handoff.orders.correct_return'}})).toMatchObject([{actorId:admin.id,before:{lockId:lock.id,plannedReturnAt:inventoryEndAt},after:{plannedReturnAt:null,version:2}}])
     }
+    await inventory(true)
+    if (intervalId) {
+      const replay = await enter('first-entry')
+      expect(replay.statusCode,replay.body).toBe(200)
+      expect(replay.json().data).toMatchObject({id:intervalId,billable,exitReason:'pickup',exitedAt:expect.any(String)})
+    }
+    const intervals = () => db.handoffParkingInterval.findMany({where:{serviceOrderId:id},orderBy:{id:'asc'}})
+    const closed = await intervals()
+    expect(closed.every(row=>row.exitedAt && !row.openPlate)).toBe(true)
+    const lines = await db.handoffServiceLine.findMany({where:{serviceOrderId:id},orderBy:{id:'asc'}})
+    const released = await db.vehicleLock.findUniqueOrThrow({where:{id:lock.id}})
+    expect(released.releasedAt).not.toBeNull()
+    const denied = await enter('after-release')
+    expect(denied.statusCode,denied.body).toBe(409)
+    expect(await intervals()).toEqual(closed)
+    expect(await db.handoffServiceLine.findMany({where:{serviceOrderId:id},orderBy:{id:'asc'}})).toEqual(lines)
+    expect(await db.vehicleLock.findUniqueOrThrow({where:{id:lock.id}})).toEqual(released)
     await inventory(true)
   } finally { await app.close(); vi.unstubAllEnvs() }
 })

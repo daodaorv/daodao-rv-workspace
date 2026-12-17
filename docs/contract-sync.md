@@ -2222,6 +2222,7 @@ PC 通过 `POST /deletions/preview` 提交 `assetIds` 或 `folderId`，返回各
 - 总部「今日待办」按需读取 `GET /api/admin/v1/handoff-services/discount-requests/pending?page=1`。需总部工作范围及 `handoff.discount.review`，排除本人申请，只返回待审记录；按申请时间从早到晚排列，每页最多 20 项，`hasMore` 指示后页。批准或驳回仍走现有决议接口，不因查询待办改变折扣。
 
 - 移动门店员工在服务单内登记停车，不另开工作台。读取 `orders/:id/parking` 核对实际出入时间及本店金额；收费入场从 `orders/:id/parking-projects` 选择项目版本，免费入场不传项目。出场原因 `pickup` 为实际发车、`departure` 为自行离场。门店端不展示对外价；时间展示为北京时间。
+- 外部委托曾占用租赁库存且本单库存锁已全部释放时，`POST orders/:id/parking-entry` 对免费、计费新入场均返回 409，不追加停车段或计费行，也不重建库存锁。相同操作人重放原入场请求仍返回原区间。改期后仍有未释放锁、从未占用库存的委托和平台单沿用原入场规则。
 - 外部委托的单次减免按服务明细申请。门店从 `lines/:id/discount-requests` 查询或提交，`discountBps: 0` 表示申请全免而非已经免单；申请人可从 `discount-requests/:id/decision` 提交 `withdraw` 并填写原因。两组路径均相对于 `/api/ops/v1/handoff-services`。审批仍与申请分离。
 
 - 移动员工代录：从「工作台 → 取还车服务单 → 新建外部服务单」进入。`handoff.orders.create` 可调用 `GET /api/ops/v1/handoff-services/order-options` 与 `POST /api/ops/v1/handoff-services/orders`，不隐含列表查看权。选项仅返回可用项目版本、执行门店和付款合作方，不含报价。每行提交 `code`、`version`、`storeId`；只选收车时提交 `plannedReturnAt`，不要求 `plannedPickupAt`。临时付款方提交名称和联系方式，无需账号。同一表单因网络失败重试时沿用 `requestKey`，避免重复建单。合作方自助仍走独立门户，不使用此员工接口。
