@@ -672,6 +672,65 @@ describe('正式小程序支付协议与持久化', () => {
     } finally { submit.mockRestore(); lookup.mockRestore() }
   })
 
+  it.each(['ABNORMAL', 'PROCESSING', 'SUCCESS', 'NOTICE_FIRST', 'WORKER_ABNORMAL_FIRST'] as const)('未知结果首次恢复 %s 并发只审计一次且可继续结算', async scenario => {
+    const { payment, target } = await createPayment()
+    await prisma.order.update({ where: { id: target.id }, data: { status: 'cancelled' } })
+    await settleOnlinePayment(notice(payment.paymentNo))
+    const refund = await prisma.paymentRefund.findFirstOrThrow({ where: { orderId: target.id } })
+    const actor = await prisma.account.findUniqueOrThrow({ where: { phone: '13900000000' } })
+    const status = scenario === 'NOTICE_FIRST' ? 'SUCCESS' : scenario === 'WORKER_ABNORMAL_FIRST' ? 'ABNORMAL' : scenario
+    const channel = { provider: 'wechat', refundNo: refund.refundNo, paymentNo: payment.paymentNo,
+      amount: refund.amount, channelRefundNo: randomUUID(), status } as const
+    const review = (action: 'approve' | 'recover') => app.inject({ method: 'PATCH', url: `/api/admin/v1/finance/refunds/${refund.id}/review`,
+      headers: { authorization: 'Bearer ' + financeToken }, payload: { action, secondConfirmText: action === 'approve' ? '确认通过退款审核' : '确认核查并恢复迟到退款' } })
+    const submit = vi.spyOn(gateway, 'submitOnlineRefund').mockRejectedValueOnce(new Error('提交结果未知'))
+    let enter!: () => void
+    let release!: () => void
+    const entered = new Promise<void>(resolve => { enter = resolve })
+    const proceed = new Promise<void>(resolve => { release = resolve })
+    let calls = 0
+    const lookup = vi.spyOn(gateway, 'queryOnlineRefundForRecovery').mockImplementation(async () => {
+      if (++calls === 2) enter()
+      await proceed
+      return channel
+    })
+    let requests: ReturnType<typeof review>[] = []
+    try {
+      expect((await review('approve')).statusCode).toBe(502)
+      requests = [review('recover'), review('recover')]
+      await entered
+      if (scenario === 'NOTICE_FIRST') await settleOnlineRefund(channel)
+      if (scenario === 'WORKER_ABNORMAL_FIRST') {
+        const poll = vi.spyOn(gateway, 'queryOnlineRefund').mockImplementation(async (_provider, refundNo) =>
+          refundNo === refund.refundNo ? channel : null)
+        try { await reconcileOnlineRefunds(prisma) } finally { poll.mockRestore() }
+        expect(await prisma.paymentRefund.findUnique({ where: { id: refund.id } })).toMatchObject({ status: 'failed', channelStatus: 'ABNORMAL' })
+      }
+      release()
+      const results = await Promise.all(requests)
+      const expected = status === 'SUCCESS' ? 'succeeded' : 'processing'
+      for (const result of results) {
+        expect(result.statusCode, result.body).toBe(200)
+        expect(result.json().data).toMatchObject({ status: expected, channelStatus: status })
+      }
+      const audit = await prisma.adminAuditLog.findMany({ where: { action: 'finance.refund.recover', targetId: refund.id } })
+      expect(audit).toHaveLength(1)
+      expect(audit[0]).toMatchObject({ actorId: actor.id, actorPhone: actor.phone, after: { status: expected, channelStatus: status },
+        metadata: { refundNo: refund.refundNo, highRiskSecondConfirm: true, secondConfirmText: '确认核查并恢复迟到退款' } })
+      if (status !== 'SUCCESS') {
+        const poll = vi.spyOn(gateway, 'queryOnlineRefund').mockImplementation(async (_provider, refundNo) =>
+          refundNo === refund.refundNo ? { ...channel, status: 'SUCCESS' } : null)
+        try { await reconcileOnlineRefunds(prisma, new Date(Date.now() + 10 * 60_000)) }
+        finally { poll.mockRestore() }
+        expect(await prisma.paymentRefund.findUnique({ where: { id: refund.id } })).toMatchObject({ status: 'succeeded' })
+      }
+      expect((await review('recover')).statusCode).toBe(409)
+      expect(await prisma.adminAuditLog.count({ where: { action: 'finance.refund.recover', targetId: refund.id } })).toBe(1)
+      expect(await prisma.financialPostingLedger.count({ where: { orderNo: target.orderNo, postingType: 'refund_channel' } })).toBe(1)
+      expect(submit).toHaveBeenCalledOnce()
+    } finally { release(); await Promise.all(requests); lookup.mockRestore(); submit.mockRestore() }
+  })
+
   it('同一渠道交易号不能给第二笔订单入账', async () => {
     const first = await createPayment(); const second = await createPayment()
     const value = notice(first.payment.paymentNo)

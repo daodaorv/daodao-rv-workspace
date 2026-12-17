@@ -235,8 +235,13 @@ async function reconcileRentalReceipt(orderId: string) {
   }
 }
 
-export async function settleOnlineRefund(notice: RefundNotice, source: 'notice' | 'submission' = 'notice',
-  onSettled?: (tx: Tx) => Promise<void>) {
+type RefundOutcome = { status: string; channelStatus: string | null }
+type RefundSettlementHooks = {
+  auditResult: (tx: Tx, outcome: RefundOutcome) => Promise<void>
+  unknownSubmission?: { submittedAt: Date | null; channelStatus: string | null }
+}
+
+export async function settleOnlineRefund(notice: RefundNotice, source: 'notice' | 'submission' = 'notice', hooks?: RefundSettlementHooks) {
   return prisma.$transaction(async tx => {
     await acquireTransactionLock(tx, `refund:${notice.provider}:${notice.refundNo}`)
     const reference = await tx.paymentRefund.findUnique({ where: { refundNo: notice.refundNo }, select: { orderId: true, paymentId: true } })
@@ -250,12 +255,24 @@ export async function settleOnlineRefund(notice: RefundNotice, source: 'notice' 
         throw paymentError('退款渠道流水号冲突', 409)
       }
       await syncCancellationRefundStatus(tx, refund.settlementId)
-      if (notice.status === 'SUCCESS') await onSettled?.(tx)
+      await hooks?.auditResult(tx, refund)
       return refund
     }
     if (refund.status === 'rejected') throw paymentError('已驳回的退款单不能入账', 409)
-    if (refund.status === 'failed' && notice.status === 'PROCESSING') return refund
     const lateReceipt = isLateReceiptRefund(refund)
+    const recovery = hooks?.unknownSubmission
+    if (recovery && notice.status !== 'SUCCESS') {
+      if (!lateReceipt || refund.submittedAt?.getTime() !== recovery.submittedAt?.getTime() ||
+          (refund.channelStatus !== recovery.channelStatus && refund.channelStatus !== notice.status)) {
+        throw paymentError('退款单状态已变化，请刷新后核对', 409)
+      }
+      if (notice.status === 'ABNORMAL') {
+        await hooks.auditResult(tx, { status: 'processing', channelStatus: 'ABNORMAL' })
+        return tx.paymentRefund.update({ where: { id: refund.id }, data: { status: 'processing', channelStatus: 'ABNORMAL',
+          channelRefundNo: notice.channelRefundNo || refund.channelRefundNo, notifyReceivedAt: new Date() }, include: { payment: true, order: true } })
+      }
+    }
+    if (refund.status === 'failed' && notice.status === 'PROCESSING') return refund
     if (lateReceipt && notice.status === 'ABNORMAL') {
       if (refund.channelStatus === 'CLOSED') return refund
       if (refund.status === 'processing') {
@@ -272,6 +289,7 @@ export async function settleOnlineRefund(notice: RefundNotice, source: 'notice' 
     if (notice.status !== 'SUCCESS') {
       const updated = await tx.paymentRefund.update({ where: { id: refund.id }, data: { status: notice.status === 'PROCESSING' ? 'processing' : 'failed', provider: notice.provider, channelRefundNo: notice.channelRefundNo ?? null, channelStatus: notice.status, notifyReceivedAt: new Date() } })
       await syncCancellationRefundStatus(tx, updated.settlementId)
+      await hooks?.auditResult(tx, updated)
       return updated
     }
     const approval = refund.reviewedById ? await tx.adminAuditLog.findFirst({
@@ -309,7 +327,7 @@ export async function settleOnlineRefund(notice: RefundNotice, source: 'notice' 
         metadata: { ...postingMetadata, orderNo: refund.orderNo, provider: notice.provider } } })
     }
     await syncCancellationRefundStatus(tx, updated.settlementId)
-    await onSettled?.(tx)
+    await hooks?.auditResult(tx, updated)
     return updated
   }, { timeout: 4500, maxWait: 1000, isolationLevel: 'ReadCommitted' })
 }

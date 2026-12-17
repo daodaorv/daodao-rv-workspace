@@ -8,7 +8,7 @@ import { applyCommissionRefundAdjustment } from "../../services/commission-settl
 import { recoverInviteRewardForRefund } from "../../services/invite-reward-recovery-service.js";
 import { releaseDailyRentalCoupon } from "../../services/coupon-service.js";
 import { applyWalletPaymentRefund, yuanToCents } from "../../services/wallet-service.js";
-import { alipayConfig, queryOnlineRefund, queryOnlineRefundForRecovery, submitOnlineRefund, wechatConfig, type PaymentProvider } from '../../services/online-payment-gateway.js'
+import { alipayConfig, queryOnlineRefund, queryOnlineRefundForRecovery, submitOnlineRefund, wechatConfig, type PaymentProvider, type RefundNotice } from '../../services/online-payment-gateway.js'
 import { isLateReceiptRefund, lateReceiptRecoveryPrefix, lockPaymentBusiness, settleOnlineRefund } from '../../services/online-payment-service.js'
 import { syncCancellationRefundStatus } from '../../services/rental-cancellation-refund-status.js'
 import { acquireTransactionLock } from '../../lib/transaction-lock.js'
@@ -383,6 +383,20 @@ type FinanceRefundActor = { id: string; phone?: string | null }
 type FinanceRefund = Prisma.PaymentRefundGetPayload<{ include: typeof refundInclude }>
 const REFUND_SUBMISSION_GRACE_MS = 60_000
 
+function auditLateReceiptRecovery(refund: FinanceRefund, actor: FinanceRefundActor, notice: RefundNotice, deduplicate = false) {
+  return async (tx: Prisma.TransactionClient, after: { status: string; channelStatus: string | null }, replacementRefundNo?: string) => {
+    if ((deduplicate || after.status === 'succeeded') && await tx.adminAuditLog.findFirst({ where: { module: 'finance', action: 'finance.refund.recover',
+      targetType: 'payment_refund', targetId: refund.id, actorId: actor.id,
+      AND: [{ after: { path: '$.status', equals: after.status } }, { after: { path: '$.channelStatus', equals: after.channelStatus ?? Prisma.JsonNull } }]
+    }, select: { id: true } })) return
+    await writeFinanceAuditLog(tx, { action: 'finance.refund.recover', actorId: actor.id, actorPhone: actor.phone,
+      targetType: 'payment_refund', targetId: refund.id, before: { status: refund.status, channelStatus: refund.channelStatus },
+      after: { status: after.status, channelStatus: after.channelStatus },
+      metadata: { refundNo: refund.refundNo, provider: notice.provider, channelStatus: notice.status, ...(replacementRefundNo ? { replacementRefundNo } : {}),
+        highRiskSecondConfirm: true, secondConfirmText: FINANCE_REFUND_RECOVER_SECOND_CONFIRM_TEXT } })
+  }
+}
+
 async function submitClaimedOnlineRefund(app: FastifyInstance, claim: FinanceRefund, provider: PaymentProvider, expectedMerchantId?: string) {
   const { id, paymentNo, refundNo, amount, reason, submittedAt } = claim
   const claimWhere = { id, status: 'processing', channelStatus: 'SUBMITTING', submittedAt }
@@ -431,7 +445,10 @@ async function recoverUnknownLateReceiptRefund(app: FastifyInstance, refund: Fin
   }
   if (result !== 'absent') {
     // 支付宝未返回最终状态时，只有能核对原退款身份的结果才可入库。
-    await settleOnlineRefund(result)
+    await settleOnlineRefund(result, 'submission', {
+      unknownSubmission: { submittedAt: refund.submittedAt, channelStatus: refund.channelStatus },
+      auditResult: auditLateReceiptRecovery(refund, actor, result, true)
+    })
     return app.prisma.paymentRefund.findUniqueOrThrow({ where: { id: refund.id }, include: refundInclude })
   }
   const claim = await app.prisma.$transaction(async tx => {
@@ -471,17 +488,9 @@ async function recoverLateReceiptRefund(app: FastifyInstance, refund: FinanceRef
   if (notice.provider !== provider || notice.refundNo !== refund.refundNo || notice.paymentNo !== refund.paymentNo || notice.amount !== refund.amount) {
     throw createHttpError(409, '渠道查询结果与原退款单不匹配')
   }
-  const audit = async (tx: Prisma.TransactionClient, after: { status: string; channelStatus: string | null }, replacementRefundNo?: string) => {
-    if (after.status === 'succeeded' && await tx.adminAuditLog.findFirst({ where: { module: 'finance', action: 'finance.refund.recover',
-      targetType: 'payment_refund', targetId: refund.id, actorId: actor.id, after: { path: '$.status', equals: 'succeeded' } }, select: { id: true } })) return
-    await writeFinanceAuditLog(tx, { action: 'finance.refund.recover', actorId: actor.id, actorPhone: actor.phone,
-      targetType: 'payment_refund', targetId: refund.id, before: { status: refund.status, channelStatus: refund.channelStatus },
-      after: { status: after.status, channelStatus: after.channelStatus },
-      metadata: { refundNo: refund.refundNo, provider, channelStatus: notice.status, ...(replacementRefundNo ? { replacementRefundNo } : {}),
-        highRiskSecondConfirm: true, secondConfirmText: FINANCE_REFUND_RECOVER_SECOND_CONFIRM_TEXT } })
-  }
+  const audit = auditLateReceiptRecovery(refund, actor, notice)
   if (notice.status === 'SUCCESS') {
-    await settleOnlineRefund(notice, 'submission', tx => audit(tx, { status: 'succeeded', channelStatus: 'SUCCESS' }))
+    await settleOnlineRefund(notice, 'submission', { auditResult: audit })
     return app.prisma.paymentRefund.findUniqueOrThrow({ where: { id: refund.id }, include: refundInclude })
   }
   return app.prisma.$transaction(async tx => {
