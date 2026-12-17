@@ -23,8 +23,12 @@ export async function specialOfferSchedule(db: Prisma.TransactionClient, id: str
   const items = [
     ...orders.map(o => ({ kind: o.specialOfferId ? '特惠租赁' : '普通租赁', status: labels[o.status] ?? '请查看订单', start: o.pickupTime, end: o.returnTime, from: o.pickupStore.name, to: o.returnStore.name, orderId: o.id, orderNo: o.orderNo, offerId: o.specialOfferId })),
     ...locks.filter(l => !l.orderNo || !orders.some(o => o.orderNo === l.orderNo)).map(l => ({ ...empty, kind: '档期锁定', status: '占用中', start: l.startDate, end: l.endDate, from: storeName, to: storeName })),
-    ...transfers.map(t => ({ ...empty, kind: '车辆调拨', status: '已调拨', start: t.scheduledAt ?? t.transferredAt, end: t.transferredAt, from: t.fromStore.name, to: t.toStore.name })),
-    ...cleaning.map(t => ({ kind: '清洁整备', status: labels[t.status], start: t.startedAt ?? t.createdAt, end: t.dueAt, from: storeName, to: storeName, orderId: t.orderId, orderNo: t.order?.orderNo, offerId: t.order?.specialOfferId }))
+    ...transfers.map(t => {
+      const scheduledAt = t.scheduledAt ?? t.transferredAt
+      const performedEarly = t.transferredAt < scheduledAt
+      return { ...empty, kind: '车辆调拨', status: '已调拨', start: performedEarly ? t.transferredAt : scheduledAt, end: performedEarly ? scheduledAt : t.transferredAt, from: t.fromStore.name, to: t.toStore.name }
+    }),
+    ...cleaning.map(t => ({ kind: '清洁整备', status: labels[t.status], start: t.startedAt ?? t.createdAt, end: null, dueAt: t.dueAt, from: storeName, to: storeName, orderId: t.orderId, orderNo: t.order?.orderNo, offerId: t.order?.specialOfferId }))
   ].sort((a,b) => b.start.getTime() - a.start.getTime())
   return { vehicleId, storeName, status: labels[offer.vehicle.status] ?? '请核对车辆状态', items }
 }

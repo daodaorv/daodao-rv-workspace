@@ -1621,6 +1621,7 @@ model Order {
   handoffServiceOrder HandoffServiceOrder?
   hostingCompletionSnapshot HostingOrderCompletionSnapshot?
   specialOfferId            String?
+  specialOfferAttemptId     String? @db.VarChar(64)
   specialOffer              SpecialOfferProduct? @relation(fields: [specialOfferId], references: [id], onDelete: SetNull)
   pricingSnapshot           Json?
   vehicleCostSnapshot       Json?
@@ -1696,6 +1697,7 @@ model Order {
   conversations             Conversation[]
   benefitRefunds             RentalBenefitRefund[]
 
+  @@unique([accountId, specialOfferAttemptId])
   @@index([specialOfferId])
   @@index([accountId, customerHiddenAt, createdAt])
   @@index([archivedAt, createdAt])

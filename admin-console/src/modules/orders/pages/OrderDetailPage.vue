@@ -1633,6 +1633,7 @@ function buildOrderDecisionFollowUp(result: ReviewAdminOrderDecisionResult) {
         orderIdOrOrderNo: result.orderNo
       },
       query: {
+        ...route.query,
         taskId: result.fulfillmentTaskId,
         taskNo: result.fulfillmentTaskNo || undefined,
         taskType: 'pickup',
@@ -1705,8 +1706,8 @@ async function loadDetail(options: { force?: boolean } = {}) {
 
 function goBack() {
   if (route.query.fromSpecialOffers === '1') {
-    const { tab, keyword, status, page, schedule, scope } = route.query
-    router.push({ name: 'special-offers', query: { tab, keyword, status, page, schedule, scope } })
+    const { specialOffersTab, tab, keyword, status, page, schedule, scope } = route.query
+    router.push({ name: 'special-offers', query: { tab: specialOffersTab ?? (tab === 'fulfillment' ? 'schedule' : tab), keyword, status, page, schedule, scope } })
     return
   }
   router.push({ name: 'orders' })

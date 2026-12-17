@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { expect, it } from 'vitest'
 import { prisma } from '../src/lib/prisma.js'
-import { checkRentalInventory, hasSpecialOfferRentalWindow, rentalPickupVehicleFilter } from '../src/services/rental-inventory.js'
+import { checkRentalInventory, checkRentalWindowOccupancy, hasSpecialOfferRentalWindow, rentalPickupVehicleFilter } from '../src/services/rental-inventory.js'
 import { reconcileRentalScheduleRisk } from '../src/services/rental-inventory-risk.js'
 import { releaseFinishedHandoffLock } from '../src/services/handoff-inventory-release.js'
 
@@ -46,6 +46,49 @@ it.each(['return', 'pickup', 'before_pickup_48h'])('外部 %s 完工且停车退
     await prisma.handoffServiceOrder.delete({ where: { id: order.id } })
     await prisma.handoffProjectRevision.deleteMany({ where: { projectCode } })
     await prisma.handoffProject.deleteMany({ where: { code: projectCode } })
+  }
+})
+
+it('待取车订单还车到异店后可衔接预订，提前实还按完成时间保留整备缓冲', async () => {
+  const vehicleId = randomUUID()
+  const accountId = (await prisma.account.findUniqueOrThrow({ where: { phone: '13800000000' } })).id
+  const model = await prisma.vehicle.findUniqueOrThrow({ where: { id: 'vehicle_001' }, select: {
+    vehicleType: true, brandModelProfileId: true, brand: true, model: true, seats: true, beds: true, transmission: true, fuelType: true, image: true
+  } })
+  const { turnaroundMinutes } = await prisma.specialOfferTemplate.findFirstOrThrow({ orderBy: { version: 'desc' } })
+  expect(turnaroundMinutes).toBeGreaterThan(0)
+  const now = new Date('2031-09-01T00:00:00+08:00')
+  const planned = new Date(now.getTime() + 86400000)
+  const readyAt = new Date(planned.getTime() + turnaroundMinutes! * 60000)
+  const pickupStoreId = 'store_hz_001'
+  const returnStoreId = 'store_hz_002'
+  const next = { vehicleId, pickupStoreId: returnStoreId, returnStoreId, pickupTime: readyAt, returnTime: new Date(readyAt.getTime() + 86400000), now }
+  const taskNo = randomUUID()
+  try {
+    await prisma.vehicle.create({ data: { ...model, storeId: pickupStoreId, id: vehicleId, name: '提前实还测试', status: 'rented', businessForms: ['rental'], images: [], features: [], tags: [] } })
+    expect((await checkRentalInventory(prisma, next)).available).toBe(false)
+    const order = await prisma.order.create({ data: {
+      accountId, vehicleId, orderNo: randomUUID(), status: 'ready', pickupStoreId, returnStoreId,
+      pickupTime: now, returnTime: planned, actualAmount: 100, totalAmount: 100, contactName: '提前实还测试', contactPhone: '13800000000'
+    } })
+    expect((await checkRentalInventory(prisma, next)).available).toBe(true)
+    expect((await checkRentalInventory(prisma, { ...next, pickupStoreId })).reason).toBe('pickup_location')
+    const completedAt = new Date(planned.getTime() - 3600000)
+    await prisma.order.update({ where: { id: order.id }, data: { status: 'settled_pending_payment' } })
+    await prisma.fulfillmentTask.create({ data: { taskNo, taskType: 'return', orderId: order.id, status: 'completed', completedAt } })
+    await prisma.vehicle.update({ where: { id: vehicleId }, data: { status: 'available', storeId: returnStoreId } })
+    const availableAt = new Date(readyAt.getTime() - 3600000)
+    const before = new Date(availableAt.getTime() - 1)
+    for (const status of ['settled_pending_payment', 'completed']) {
+      await prisma.order.update({ where: { id: order.id }, data: { status } })
+      expect(await checkRentalInventory(prisma, { ...next, now: completedAt, pickupTime: before })).toMatchObject({ reason: 'turnaround', availableAt })
+      expect((await checkRentalInventory(prisma, { ...next, now: completedAt, pickupTime: availableAt })).available).toBe(true)
+      expect(await checkRentalWindowOccupancy(prisma, vehicleId, completedAt, availableAt, completedAt)).toBe(true)
+    }
+  } finally {
+    await prisma.fulfillmentTask.deleteMany({ where: { taskNo } })
+    await prisma.order.deleteMany({ where: { vehicleId } })
+    await prisma.vehicle.deleteMany({ where: { id: vehicleId } })
   }
 })
 

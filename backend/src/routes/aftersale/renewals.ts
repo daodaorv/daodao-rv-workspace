@@ -141,6 +141,7 @@ export function registerAftersalePostV1OrdersRenewalsByIdReviewRoute(app: Fastif
       }
       const quote = body.action === 'approve' ? await loadVehicleRentalQuote(tx, {
         vehicleId: currentOrder.vehicleId,
+        pickupStoreId: currentOrder.pickupStoreId,
         pickupTime: renewal.originalReturnTime,
         returnTime: renewal.newReturnTime
       }) : null

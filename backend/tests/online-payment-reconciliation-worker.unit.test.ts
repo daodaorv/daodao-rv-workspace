@@ -5,7 +5,7 @@ vi.mock('../src/services/online-payment-gateway.js', () => ({
   queryOnlinePayment: vi.fn(), queryOnlineRefund: vi.fn()
 }))
 vi.mock('../src/services/online-payment-service.js', () => ({
-  settleOnlinePayment: vi.fn(), settleOnlineRefund: vi.fn()
+  settleOnlinePayment: vi.fn(), settleOnlineRefund: vi.fn(), isLateReceiptRefund: vi.fn(() => false)
 }))
 
 import * as gateway from '../src/services/online-payment-gateway.js'
@@ -53,5 +53,17 @@ describe('在线支付和退款补偿', () => {
     await reconcileOnlineRefunds(prisma, now, warn)
     expect(service.settleOnlineRefund).toHaveBeenCalledTimes(1)
     expect(updateMany).toHaveBeenCalledTimes(2)
+  })
+
+  it('已进入核查的迟到退款查到 CLOSED 时保存渠道终态', async () => {
+    const refund = { id: 'r1', paymentId: 'p1', refundNo: 'RF-late', paymentNo: 'ON-test', submittedAt: now,
+      channelStatus: 'ABNORMAL', lastQueriedAt: null, payment: { paymentMethod: 'wechat' } }
+    const prisma = { paymentRefund: { findMany: vi.fn().mockResolvedValue([refund]),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }) } } as unknown as PrismaClient
+    const notice = { provider: 'wechat', refundNo: refund.refundNo, paymentNo: refund.paymentNo, amount: 100, status: 'CLOSED' } as const
+    vi.mocked(service.isLateReceiptRefund).mockReturnValueOnce(true)
+    vi.mocked(gateway.queryOnlineRefund).mockResolvedValueOnce(notice)
+    await reconcileOnlineRefunds(prisma, now)
+    expect(service.settleOnlineRefund).toHaveBeenCalledExactlyOnceWith(notice)
   })
 })

@@ -188,13 +188,24 @@ export async function expireDeliveryAdditionalCharges(prisma: PrismaClient, now 
 }
 
 export function startOrderTimeoutWorker(app: FastifyInstance) {
-  let busy = false
-  const timer = setInterval(async () => {
-    if (busy) return
-    busy = true
-    try { await cancelExpiredRentalOrders(app.prisma); await cancelExpiredRenewalRequests(app.prisma); await releaseExpiredViolationGuarantees(app.prisma); await autoSettleExpiredIncidentResolutions(app.prisma); await expireIncidentTopUps(app.prisma); await expireDeliveryAdditionalCharges(app.prisma); await reviewRentalSchedule(app.prisma) }
-    catch { app.log.warn('租赁订单超时取消检查失败，将在下一周期重试') }
-    finally { busy = false }
+  const jobs = [
+    ['订单取消', cancelExpiredRentalOrders],
+    ['续租过期', cancelExpiredRenewalRequests],
+    ['违章保证金释放', releaseExpiredViolationGuarantees],
+    ['异常协议逾期', autoSettleExpiredIncidentResolutions],
+    ['异常补款过期', expireIncidentTopUps],
+    ['配送附加费用过期', expireDeliveryAdditionalCharges],
+    ['租赁排期风险', reviewRentalSchedule],
+  ] as const
+  const running = new Set<string>()
+  const timer = setInterval(() => {
+    for (const [name, run] of jobs) {
+      if (running.has(name)) continue
+      running.add(name)
+      void run(app.prisma)
+        .catch(err => app.log.warn({ err, job: name }, '租赁定时任务执行失败，将在下一周期重试'))
+        .finally(() => running.delete(name))
+    }
   }, 60000)
   timer.unref()
   app.addHook('onClose', async () => { clearInterval(timer) })

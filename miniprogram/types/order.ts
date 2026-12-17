@@ -332,6 +332,8 @@ export interface CalculatePriceParams extends Record<string, unknown> {
 }
 
 export interface PriceDetail {
+  rentalDays?: number
+  vehicleId?: string
   templateVersion?: number
   announcement?: string
   packageIncludes?: Array<{ name: string; description: string }>

@@ -620,7 +620,7 @@ describe('admin order aftersale contract', () => {
     }
   )
 
-  it('lists renewal requests and approves one into the order timeline', async () => {
+  it('车辆调店后续租试算、创建与并发审批均按原订单取车门店价格', async () => {
     const renewalFixture = await prisma.orderExtensionRequest.findUniqueOrThrow({ where: { id: renewalId }, include: { order: { include: { vehicle: true } } } })
     const vehicle = renewalFixture.order.vehicle
     const start = new Date('2036-05-12T10:00:00Z')
@@ -629,10 +629,15 @@ describe('admin order aftersale contract', () => {
     await prisma.orderExtensionRequest.update({ where: { id: renewalId }, data: { originalReturnTime: start, newReturnTime: end } })
     const shared = { active: true, reason: '续租审核报价测试', createdById: 'test', startDate: '2036-05-12', endDate: '2036-05-13' }
     const replacementId = 'renewal-confirmation-replacement'
+    const otherStoreRuleId = 'renewal-current-store-replacement'
     const vehicleRuleId = 'renewal-confirmation-vehicle'
     await prisma.vehicleRentalPriceRule.create({ data: {
       ...shared, id: replacementId, name: '续租门店价', kind: 'replacement', amountCents: 88000,
       targets: { create: { targetKey: replacementId, storeId: vehicle.storeId, brandModelProfileId: vehicle.brandModelProfileId! } }
+    } })
+    await prisma.vehicleRentalPriceRule.create({ data: {
+      ...shared, id: otherStoreRuleId, name: '调入门店价', kind: 'replacement', amountCents: 58000,
+      targets: { create: { targetKey: otherStoreRuleId, storeId: 'store_hz_002', brandModelProfileId: vehicle.brandModelProfileId! } }
     } })
     await prisma.vehicleRentalPriceRule.create({ data: {
       ...shared, id: vehicleRuleId, name: '续租车辆差额', kind: 'vehicle_add', amountCents: 10000,
@@ -641,12 +646,16 @@ describe('admin order aftersale contract', () => {
     try {
     const headers = { authorization: `Bearer ${customerToken}` }
     const before = await prisma.order.findUniqueOrThrow({ where: { id: orderId } })
+    await prisma.vehicle.update({ where: { id: vehicle.id }, data: { storeId: 'store_hz_002' } })
+    const preview = await app.inject({ method: 'POST', url: '/api/v1/orders/' + orderId + '/renewal/calculate', headers, payload: { days: 2 } })
+    expect(preview.statusCode, preview.body).toBe(200)
+    expect(preview.json().data).toMatchObject({ totalAmount: 1960 })
     const requested = await app.inject({
       method: 'POST', url: `/api/v1/orders/${orderId}/renewal`, headers, payload: { days: 2 }
     })
     expect(requested.statusCode, requested.body).toBe(200)
     const { extensionId } = requested.json().data
-    expect(await prisma.orderExtensionRequest.findUniqueOrThrow({ where: { id: extensionId } })).toMatchObject({ status: 'pending' })
+    expect(await prisma.orderExtensionRequest.findUniqueOrThrow({ where: { id: extensionId } })).toMatchObject({ status: 'pending', totalAmount: 196000 })
     const customerDetail = () => app.inject({ method: 'GET', url: `/api/v1/orders/${orderId}`, headers })
     const beforeApproval = await customerDetail()
     expect(beforeApproval.statusCode, beforeApproval.body).toBe(200)
@@ -758,8 +767,10 @@ describe('admin order aftersale contract', () => {
       status: 'pending_payment'
     })
     } finally {
-      await prisma.vehicleRentalPriceRuleTarget.deleteMany({ where: { targetKey: { in: [replacementId, vehicleRuleId] } } })
-      await prisma.vehicleRentalPriceRule.deleteMany({ where: { id: { in: [replacementId, vehicleRuleId] } } })
+      await prisma.vehicle.update({ where: { id: vehicle.id }, data: { storeId: vehicle.storeId } })
+      const ruleIds = [replacementId, otherStoreRuleId, vehicleRuleId]
+      await prisma.vehicleRentalPriceRuleTarget.deleteMany({ where: { targetKey: { in: ruleIds } } })
+      await prisma.vehicleRentalPriceRule.deleteMany({ where: { id: { in: ruleIds } } })
     }
   })
 

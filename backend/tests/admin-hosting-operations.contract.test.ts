@@ -548,7 +548,7 @@ describe('admin hosting operations contract', () => {
       } })
       expect(ordinary.statusCode, ordinary.body).toBe(404)
       const special = await app.inject({ method: 'POST', url: '/api/v1/special-offers/orders', headers, payload: {
-        offerId: offer.id, returnStoreId: 'store_hz_001', pickupDate: '2028-05-20', quoteVersion: '0'.repeat(64),
+        offerId: offer.id, returnStoreId: 'store_hz_001', pickupDate: '2028-05-20', attemptId: crypto.randomUUID(), quoteVersion: '0'.repeat(64),
         rentalNoticeVersion: specialNotice.version, rentalNoticeAccepted: true, contactInfo
       } })
       expect(special.statusCode, special.body).toBe(404)

@@ -46,7 +46,25 @@ it('同车同档期并发维修只发布一单，取消后释放该单占用', a
   const vehicleId = 'vehicle_001'
   const payload = { serviceType: 'repair', vehicleId, publishedAmountCents: 0, executorAmountCents: 0,
     inventoryStartAt: '2098-03-10T10:00:00Z', inventoryEndAt: '2098-03-10T12:00:00Z' }
-  const responses = await Promise.all([1,2].map(() => app.inject({ method:'POST', url, headers, payload })))
+  const source = await prisma.order.create({ data: {
+    orderNo: randomUUID(), accountId: dispatcherId, vehicleId, pickupStoreId: 'store_hz_001', returnStoreId: 'store_hz_001',
+    pickupTime: new Date(payload.inventoryStartAt), returnTime: new Date(payload.inventoryEndAt), status: 'paid',
+    actualAmount: 100, totalAmount: 100, contactName: '维修测试', contactPhone: '13800000000'
+  } })
+  const responses = await (async () => {
+    try {
+      expect((await app.inject({ method: 'POST', url, headers, payload })).statusCode).toBe(409)
+      await prisma.order.update({ where: { id: source.id }, data: { status: 'suspended' } })
+      await prisma.fulfillmentTask.create({ data: { orderId: source.id, taskNo: randomUUID(), taskType: 'repair', status: 'pending' } })
+      await prisma.vehicleLock.create({ data: { vehicleId, orderNo: source.orderNo, accountId: dispatcherId,
+        startDate: source.pickupTime, endDate: source.returnTime, expiresAt: source.returnTime, lockType: 'customer_order' } })
+      return await Promise.all([1, 2].map(() => app.inject({ method: 'POST', url, headers, payload })))
+    } finally {
+      await prisma.vehicleLock.deleteMany({ where: { orderNo: source.orderNo } })
+      await prisma.fulfillmentTask.deleteMany({ where: { orderId: source.id } })
+      await prisma.order.delete({ where: { id: source.id } })
+    }
+  })()
   expect(responses.map(r=>r.statusCode).sort(), responses.map(r=>r.body).join(' / ')).toEqual([200,409])
   const winner = responses.find(r=>r.statusCode===200)!.json().data
   const lock = await prisma.vehicleLock.findFirstOrThrow({where:{vehicleId,orderNo:winner.workOrderNo,releasedAt:null}})

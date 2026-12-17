@@ -178,6 +178,7 @@ function normalizeFinanceRefundPayload(value: unknown): AdminFinanceRefundRecord
   const source = isRecord(value) ? value : {}
 
   return {
+    canRecoverLateReceipt: source.canRecoverLateReceipt === true,
     id: normalizeString(source.id),
     refundNo: normalizeString(source.refundNo),
     paymentId: normalizeString(source.paymentId),

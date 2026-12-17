@@ -1,7 +1,7 @@
 import { assertRentalPrimaryPaymentAllowed, assertRentalVehicleChangePaymentAllowed, progressRentalPayment } from './rental-payment-progression-service.js'
 import { BusinessHttpError } from '../lib/http-error.js'
 import { acquireTransactionLock } from '../lib/transaction-lock.js'
-import { randomBytes } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import type { Prisma } from '@prisma/client'
 import { prisma } from '../lib/prisma.js'
 import { createFinancialPosting } from './financial-posting-service.js'
@@ -128,6 +128,20 @@ export async function createOnlinePayment(input: {
   return { ...latest, paymentParams: client }
 }
 
+export function lateReceiptRefundNo(paymentId: string) {
+  return 'RF' + createHash('sha256').update('late:' + paymentId).digest('hex').slice(0, 30)
+}
+
+export function lateReceiptRecoveryPrefix(paymentId: string) {
+  return 'RR' + lateReceiptRefundNo(paymentId).slice(2, 26)
+}
+
+export function isLateReceiptRefund(refund: { paymentId: string; refundNo: string }) {
+  const prefix = lateReceiptRecoveryPrefix(refund.paymentId)
+  return refund.refundNo === lateReceiptRefundNo(refund.paymentId) ||
+    (refund.refundNo.startsWith(prefix) && /^[0-9a-f]{6}$/.test(refund.refundNo.slice(prefix.length)))
+}
+
 export async function settleOnlinePayment(notice: PaymentNotice) {
   const receipt = await prisma.$transaction(async (tx) => {
     // Serialize reuse of a channel transaction across every business table.
@@ -148,17 +162,31 @@ export async function settleOnlinePayment(notice: PaymentNotice) {
         metadata.appId !== notice.appId || metadata.merchantId !== notice.merchantId || metadata.payerId !== notice.payerId) {
       throw paymentError('支付通知与原支付单不匹配')
     }
+    const target = await getBusiness(tx, business, businessId)
+    const lateRental = business === 'order' && target.status === 'cancelled'
+    async function queueRefund() {
+      const refundNo = lateReceiptRefundNo(fresh.id)
+      await tx.paymentRefund.upsert({
+        where: { refundNo }, update: {},
+        create: {
+          refundNo, paymentId: fresh.id, paymentNo: fresh.paymentNo, orderId: businessId,
+          orderNo: target.orderNo, accountId: target.accountId, amount: fresh.amount, provider: notice.provider,
+          reason: '订单已取消后渠道到账，系统申请原路退款', commissionableAmount: 0
+        }
+      })
+    }
     if (fresh.status === 'success') {
       if (metadata.transactionId !== notice.transactionId) throw paymentError('支付渠道交易号冲突', 409)
+      if (lateRental && metadata.closedOrderReceipt === true) {
+        await queueRefund()
+        return
+      }
       if (business === 'order' && metadata.closedOrderReceipt !== true) {
         return { orderId: businessId }
       }
       return
     }
-    const target = await getBusiness(tx, business, businessId)
-    // 已核验的迟到到账必须留存对账记录。只允许已取消租赁的关单记录进入此分支。
-    const lateRental = business === 'order' && target.status === 'cancelled' && fresh.status === 'failed'
-    if (fresh.status !== 'pending' && !lateRental) throw paymentError('支付单状态不可入账', 409)
+    if (fresh.status !== 'pending' && !(lateRental && fresh.status === 'failed')) throw paymentError('支付单状态不可入账', 409)
     const duplicate = await tx.financialPostingLedger.findUnique({ where: { idempotencyKey: `online_payment:${notice.provider}:${notice.transactionId}` } })
     if (duplicate) throw paymentError('渠道交易已用于其他支付单', 409)
     await updatePayment(tx, business, fresh.id, { status: 'success', paidAt: notice.paidAt,
@@ -179,7 +207,7 @@ export async function settleOnlinePayment(notice: PaymentNotice) {
       idempotencyKey: `online_payment:${notice.provider}:${notice.transactionId}`,
       description: reviewRequired ? '订单状态或金额已变化，渠道已收款，需财务核查退款' : '小程序在线支付到账', postedAt: notice.paidAt
     })
-    if (lateRental) return
+    if (lateRental) return queueRefund()
     if (business === 'order') return { orderId: businessId }
     if (reviewRequired) return // Never revive a cancelled/closed order on a late payment.
     if (business === 'campsite') {
@@ -189,7 +217,7 @@ export async function settleOnlinePayment(notice: PaymentNotice) {
       await tx.tourBooking.update({ where: { id: businessId }, data: { status: 'paid' } })
       await settleFirstOrderInviteReward(tx, { invitedAccountId: target.accountId, orderId: businessId, orderNo: target.orderNo, orderAmountCents: notice.amount, settledAt: notice.paidAt })
     }
-  }, { timeout: 4500, maxWait: 1000 })
+  }, { isolationLevel: 'ReadCommitted', timeout: 4500, maxWait: 1000 })
   if (receipt) await reconcileRentalReceipt(receipt.orderId)
 }
 
@@ -207,7 +235,13 @@ async function reconcileRentalReceipt(orderId: string) {
   }
 }
 
-export async function settleOnlineRefund(notice: RefundNotice, source: 'notice' | 'submission' = 'notice') {
+type RefundOutcome = { status: string; channelStatus: string | null }
+type RefundSettlementHooks = {
+  auditResult: (tx: Tx, outcome: RefundOutcome) => Promise<void>
+  unknownSubmission?: { submittedAt: Date | null; channelStatus: string | null }
+}
+
+export async function settleOnlineRefund(notice: RefundNotice, source: 'notice' | 'submission' = 'notice', hooks?: RefundSettlementHooks) {
   return prisma.$transaction(async tx => {
     await acquireTransactionLock(tx, `refund:${notice.provider}:${notice.refundNo}`)
     const reference = await tx.paymentRefund.findUnique({ where: { refundNo: notice.refundNo }, select: { orderId: true, paymentId: true } })
@@ -221,20 +255,48 @@ export async function settleOnlineRefund(notice: RefundNotice, source: 'notice' 
         throw paymentError('退款渠道流水号冲突', 409)
       }
       await syncCancellationRefundStatus(tx, refund.settlementId)
+      await hooks?.auditResult(tx, refund)
       return refund
     }
     if (refund.status === 'rejected') throw paymentError('已驳回的退款单不能入账', 409)
+    const lateReceipt = isLateReceiptRefund(refund)
+    const recovery = hooks?.unknownSubmission
+    if (recovery && notice.status !== 'SUCCESS') {
+      if (!lateReceipt || refund.submittedAt?.getTime() !== recovery.submittedAt?.getTime() ||
+          (refund.channelStatus !== recovery.channelStatus && refund.channelStatus !== notice.status)) {
+        throw paymentError('退款单状态已变化，请刷新后核对', 409)
+      }
+      if (notice.status === 'ABNORMAL') {
+        await hooks.auditResult(tx, { status: 'processing', channelStatus: 'ABNORMAL' })
+        return tx.paymentRefund.update({ where: { id: refund.id }, data: { status: 'processing', channelStatus: 'ABNORMAL',
+          channelRefundNo: notice.channelRefundNo || refund.channelRefundNo, notifyReceivedAt: new Date() }, include: { payment: true, order: true } })
+      }
+    }
     if (refund.status === 'failed' && notice.status === 'PROCESSING') return refund
+    if (lateReceipt && notice.status === 'ABNORMAL') {
+      if (refund.channelStatus === 'CLOSED') return refund
+      if (refund.status === 'processing') {
+        if (refund.channelStatus === 'ABNORMAL') return refund
+        // 渠道查单可能更改 channelStatus，已提交的恢复记录仍保留轮询资格。
+        const resumed = await tx.adminAuditLog.findFirst({ where: { module: 'finance', action: 'finance.refund.recover',
+          targetType: 'payment_refund', targetId: refund.id, after: { path: '$.status', equals: 'processing' } }, select: { id: true } })
+        if (resumed) {
+          return tx.paymentRefund.update({ where: { id: refund.id }, data: { channelStatus: 'ABNORMAL',
+            channelRefundNo: notice.channelRefundNo || refund.channelRefundNo, notifyReceivedAt: new Date() }, include: { payment: true, order: true } })
+        }
+      }
+    }
     if (notice.status !== 'SUCCESS') {
       const updated = await tx.paymentRefund.update({ where: { id: refund.id }, data: { status: notice.status === 'PROCESSING' ? 'processing' : 'failed', provider: notice.provider, channelRefundNo: notice.channelRefundNo ?? null, channelStatus: notice.status, notifyReceivedAt: new Date() } })
       await syncCancellationRefundStatus(tx, updated.settlementId)
+      await hooks?.auditResult(tx, updated)
       return updated
     }
     const approval = refund.reviewedById ? await tx.adminAuditLog.findFirst({
       where: { module: 'finance', action: 'finance.refund.submit_channel', targetType: 'payment_refund', targetId: refund.id },
       orderBy: { createdAt: 'desc' }
     }) : null
-    if (refund.reviewedById) {
+    if (refund.reviewedById && !lateReceipt) {
       const allocations = await tx.commissionAllocation.count({ where: { orderId: refund.orderId } })
       if (allocations > 0 && (!Array.isArray(refund.refundFeeSnapshot) || refund.refundFeeSnapshot.length === 0)) {
         throw paymentError('退款缺少收费项明细，需财务补录后才能冲减分润', 409)
@@ -251,7 +313,7 @@ export async function settleOnlineRefund(notice: RefundNotice, source: 'notice' 
       await tx.orderStatusLog.create({ data: { orderId: refund.orderId, status: refund.order.status, message: `退款 ${refund.refundNo} 已审核完成，订单履约状态不变` } })
       await tx.paymentRefund.update({ where: { id: refund.id }, data: { commissionReviewStatus: 'applied' } })
     }
-    await recoverInviteRewardForRefund(tx, { orderType: 'rental', orderId: refund.orderId, orderNo: refund.orderNo, refundReference: refund.refundNo, refundAmountCents: refund.amount, paidAmountCents: refund.payment.amount, actorId: refund.reviewedById || refund.accountId })
+    if (!lateReceipt) await recoverInviteRewardForRefund(tx, { orderType: 'rental', orderId: refund.orderId, orderNo: refund.orderNo, refundReference: refund.refundNo, refundAmountCents: refund.amount, paidAmountCents: refund.payment.amount, actorId: refund.reviewedById || refund.accountId })
     const approvalMetadata = approval?.metadata && typeof approval.metadata === 'object' && !Array.isArray(approval.metadata) ? approval.metadata : null
     const postingMetadata = { refundNo: refund.refundNo, paymentNo: refund.paymentNo, channelRefundNo: notice.channelRefundNo ?? null,
       ...(approvalMetadata?.highRiskSecondConfirm === true && typeof approvalMetadata.secondConfirmText === 'string'
@@ -265,6 +327,7 @@ export async function settleOnlineRefund(notice: RefundNotice, source: 'notice' 
         metadata: { ...postingMetadata, orderNo: refund.orderNo, provider: notice.provider } } })
     }
     await syncCancellationRefundStatus(tx, updated.settlementId)
+    await hooks?.auditResult(tx, updated)
     return updated
   }, { timeout: 4500, maxWait: 1000, isolationLevel: 'ReadCommitted' })
 }

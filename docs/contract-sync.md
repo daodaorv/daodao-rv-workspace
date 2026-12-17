@@ -1,3 +1,16 @@
+## 2026-12-17 · 特惠重试、车辆报价与迟到退款恢复
+
+- 迟到退款提交结果未知或提交认领超过一分钟时，平台财务可用同一恢复动作核查。微信查原商户、原退款号并验签确认 `404 RESOURCE_NOT_EXISTS` 后，以原参数和原商户退款号重提并记录 `finance.refund.resubmit_channel`。支付宝未返回成功退款、查询不可用或未能验证结果时继续核查。恢复后渠道新报 `ABNORMAL` 会更新渠道状态，内部继续轮询。
+- 同账户、同套餐的特惠重试在库存等校验失败前复查 `attemptId`。查到原单返回 `orderId` 和 `recovered: true`。查空和普通 409 均不能确认原单未创建，待确认客户端保留同一编号并继续查本人原单。
+- 特惠可用性和成功报价返回 `vehicleId`。报价可提交 `expectedVehicleId`，车辆不一致返回 409 和 `data.reason=vehicle_changed`。客户端刷新车辆与费用目录并重新确认条款。建单继续按绑定车辆的 `quoteVersion` 校验。
+- 平台财务账号持 `finance.refunds.review`，可从 PC 财务中心对迟到退款提交 `PATCH /api/admin/v1/finance/refunds/:id/review`，传 `action=recover` 和 `secondConfirmText=确认核查并恢复迟到退款`。渠道成功则补记流水，仍异常或处理中则核对原退款号，确认关闭才生成待重新审核的替代单。恢复审计记录操作人、原退款号、渠道状态和替代单号。
+
+## 2026-12-16 · 特惠预订与排期
+
+- 特惠订单新增必填 `attemptId`，小程序按账户、套餐和本次预订会话保存。订单按账户和尝试编号唯一，即使两个套餐并发抢用同一编号也只会创建一张订单，冲突返回 409。客户使用 `GET /api/v1/special-offers/orders/attempts/:attemptId` 查询本人订单，响应为 `{ orderId: string | null }`。
+- 管理端特惠素材上传返回新建关联的 `referenceId`，复用已有引用时返回 null。移动管理端调用 `POST /api/ops/v1/special-offers/:id/discard`，PC 对应前缀为 `/api/admin`。请求携带 `expectedUpdatedAt` 和本次新建的 `referenceIds`，仅在停用且版本一致时原子解绑该套餐媒体并推进版本，返回移除数量 `removed`。停用草稿重复解绑已移除的关联返回零，已启用或仍有关联但版本过期时返回 409。
+- 排期调拨起止时间取计划和实际时间的较早、较晚值。未完工清洁的 `end` 为 null，`dueAt` 单独表示截止时间。PC 订单异常结算保留逐日租金分值。
+
 ## 2026-12-15 · 现行业务与退役入口
 
 - 合作方、租赁分润、供应商应付和取还车继续维护。工单验收、销售完成与退款冲减分润沿用现行写入路径。众筹已于 2026-12-04 下线。

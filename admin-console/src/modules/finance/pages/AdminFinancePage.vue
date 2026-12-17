@@ -70,7 +70,14 @@
           <el-table-column label="操作" fixed="right" min-width="170">
             <template #default="{ row }">
               <el-button
-                v-if="canQueryFinanceRefund(row) && canRunFinanceAction('finance.refunds.review')"
+                v-if="row.canRecoverLateReceipt && canRunFinanceAction('finance.refunds.review')"
+                size="small"
+                :disabled="Boolean(queryingRefundId)"
+                :loading="queryingRefundId === row.id"
+                @click="recoverLateReceiptRefund(row)"
+              >核查并恢复迟到退款</el-button>
+              <el-button
+                v-else-if="canQueryFinanceRefund(row) && canRunFinanceAction('finance.refunds.review')"
                 size="small"
                 :disabled="Boolean(queryingRefundId)"
                 :loading="queryingRefundId === row.id"
@@ -720,7 +727,7 @@
 <script setup lang="ts">
 import { getRefundReasonText } from '../../orders/rental-refund-display'
 import { getAftersaleLabel } from '../../aftersale/aftersale-labels'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import {
   ElAlert,
   ElButton,
@@ -761,6 +768,7 @@ import {
   reviewAdminFinanceGuaranteeRefund,
   reviewAdminFinanceRefund,
   queryAdminFinanceRefund,
+  recoverAdminLateReceiptRefund,
   settleAdminFinanceInviteReward
 } from '@/api/finance'
 import type { AdminFinanceGuaranteeRecord, AdminFinanceGuaranteeRefundRecord, AdminFinanceChannelReconciliationDiffPayload, AdminFinanceChannelReconciliationDifference, AdminFinanceOperatingReportPayload, AdminFinancePaymentDetailPayload, AdminFinancePaymentRecord, AdminFinanceReconciliationExportPayload, AdminFinanceReconciliationRow, AdminFinanceRefundRecord, AdminWalletTransactionRecord } from '@/api/types/finance'
@@ -1045,7 +1053,22 @@ async function loadAll() {
   }
 }
 
+let queuedRecoveryReload: Promise<void> | undefined
+function reloadAfterRefundRecovery() {
+  if (!loading.value) return loadAll()
+  queuedRecoveryReload ??= new Promise<void>(resolve => {
+    const stop = watch(loading, busy => {
+      if (busy) return
+      stop()
+      queuedRecoveryReload = undefined
+      resolve(loadAll())
+    })
+  })
+  return queuedRecoveryReload
+}
+
 async function refreshOperatingReport() {
+  if (loading.value) return
   const plan = buildFinanceOperatingReportQueryPlan(operatingReportFilters.value)
   if (plan.status !== 'ready') {
     ElMessage.warning('请选择经营报表账期')
@@ -1226,6 +1249,26 @@ async function reviewRefund(row: AdminFinanceRefundRecord, action: 'approve' | '
     await loadAll()
   } finally {
     refundSubmitting.value = false
+  }
+}
+
+async function recoverLateReceiptRefund(row: AdminFinanceRefundRecord) {
+  if (queryingRefundId.value || !row.canRecoverLateReceipt || !canRunFinanceAction('finance.refunds.review')) return
+  queryingRefundId.value = row.id
+  const confirmText = '确认核查并恢复迟到退款'
+  try {
+    try {
+      await ElMessageBox.confirm(`将核查退款单 ${row.refundNo}。渠道确认未收到时按原退款单号重提，确认关闭时生成新的待审核退款单。`, '核查迟到退款', {
+        confirmButtonText: confirmText, cancelButtonText: '取消', type: 'warning'
+      })
+    } catch { return }
+    await recoverAdminLateReceiptRefund(row.id, confirmText)
+    await reloadAfterRefundRecovery()
+    ElMessage.success('已核查迟到退款')
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '迟到退款核查失败')
+  } finally {
+    queryingRefundId.value = null
   }
 }
 

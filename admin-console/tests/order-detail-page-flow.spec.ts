@@ -336,6 +336,15 @@ describe('order detail page flow guards', () => {
     })
   })
 
+  it('保留有效逐日结算金额，丢弃无效日期与非整数金额', () => {
+    const valid = { date: '2028-02-29', finalDailyPriceCents: 0 }
+    const days = [valid, { ...valid, date: '2027-02-29' }, null, { ...valid, finalDailyPriceCents: -1 }, { ...valid, finalDailyPriceCents: '100' }]
+    const detail = normalizeOrderDetailPayload({ ...createOrder(), specialOfferReturnSettlement: {
+      reason: 'overdue', amountDueCents: 500, rentalQuote: { days }
+    } })
+    expect(detail?.specialOfferReturnSettlement).toMatchObject({ amountDueCents: 500, rentalQuote: { days: [valid] } })
+  })
+
   it('accepts detail payloads that include an order id or order number', () => {
     const order = createOrder()
 
