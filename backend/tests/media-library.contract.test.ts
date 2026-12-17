@@ -5,6 +5,7 @@ import { hashPassword } from '../src/lib/auth.js'
 import { buildMediaObjectKey } from '../src/lib/media-key.js'
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
+import { testOssConfig } from './fixtures/oss-config-mock.js'
 
 let app: Awaited<ReturnType<typeof createApp>>
 let adminToken = ''
@@ -134,6 +135,46 @@ describe('media library API contract', () => {
       }
     } finally {
       const folderIds = folders.map(folder => folder.id)
+      await prisma.fileAsset.deleteMany({ where: { folderId: { in: folderIds } } })
+      await prisma.mediaAssetFolder.deleteMany({ where: { id: { in: folderIds } } })
+    }
+  })
+
+  it.each([
+    ['picker_scope%literal', ['pickerXscope%literal', 'picker_scope-extra-literal']],
+    ['picker\\scope', ['pickerscope']]
+  ] as const)('matches the picker path prefix %s literally', async (pathPrefix, similarPrefixes) => {
+    const headers = { authorization: `Bearer ${adminToken}` }
+    const originalPrefix = testOssConfig.pathPrefix
+    const folderIds: string[] = []
+    testOssConfig.pathPrefix = pathPrefix
+    try {
+      const keys = [
+        `${pathPrefix}/public/media-library/literal.jpg`,
+        ...similarPrefixes.map(prefix => `${prefix}/public/media-library/similar.jpg`),
+        `${pathPrefix}/private/media-library/private.jpg`
+      ]
+      for (const [index, objectKey] of keys.entries()) {
+        const folder = await prisma.mediaAssetFolder.create({ data: { name: `选库前缀契约-${index}` } })
+        folderIds.push(folder.id)
+        await prisma.fileAsset.create({ data: { folderId: folder.id, filename: `picker-prefix-contract-${index}.jpg`, objectKey, path: objectKey, url: `https://media.test/${objectKey}`, mimeType: 'image/jpeg', kind: 'media-library', size: 10, storageProvider: 'oss' } })
+      }
+      for (const mount of ['admin', 'ops']) {
+        const base = `/api/${mount}/v1/media-library`
+        const publicAssets = await app.inject({ url: `${base}/assets?selectable=true&visibility=public&keyword=picker-prefix-contract`, headers })
+        expect(publicAssets.statusCode, publicAssets.body).toBe(200)
+        expect(publicAssets.json().data.items.map((asset: { folderId: string }) => asset.folderId)).toEqual([folderIds[0]])
+
+        const folders = await app.inject({ url: `${base}/folders?selectable=true`, headers })
+        expect(folders.statusCode, folders.body).toBe(200)
+        expect(folders.json().data.map((folder: { id: string }) => folder.id)).toEqual([folderIds[0]])
+
+        const assets = await app.inject({ url: `${base}/assets?selectable=true&keyword=picker-prefix-contract`, headers })
+        expect(assets.statusCode, assets.body).toBe(200)
+        expect(assets.json().data.items.map((asset: { folderId: string }) => asset.folderId)).toEqual([folderIds[0]])
+      }
+    } finally {
+      testOssConfig.pathPrefix = originalPrefix
       await prisma.fileAsset.deleteMany({ where: { folderId: { in: folderIds } } })
       await prisma.mediaAssetFolder.deleteMany({ where: { id: { in: folderIds } } })
     }

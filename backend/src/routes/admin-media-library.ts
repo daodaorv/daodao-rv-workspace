@@ -20,7 +20,7 @@ const pickerPermissions = new Set([mediaLibraryAction, 'vehicles.manage', 'vehic
 function selectableAssetWhere(pathPrefix: string): Prisma.FileAssetWhereInput {
   return {
     AND: [
-      { OR: publicLibraryPrefixes(pathPrefix).map(prefix => ({ objectKey: { startsWith: prefix } })) },
+      { OR: publicLibraryPrefixes(pathPrefix).map(prefix => ({ objectKey: { startsWith: escapeObjectKeyPattern(prefix) } })) },
       { OR: [{ mimeType: { startsWith: 'image/' } }, { mimeType: { startsWith: 'video/' } }] },
       { url: { not: '' } }
     ]
@@ -134,7 +134,7 @@ export async function registerAdminMediaLibraryRoutes(app: FastifyInstance, mobi
       }) })
     } else if (objectPrefixes.length) {
       andFilters.push({ OR: objectPrefixes.map(prefix => ({ objectKey: { startsWith: prefix } })) })
-    } else {
+    } else if (!picker) {
       andFilters.push(buildMediaLibraryAssetVisibilityScope({ canViewPrivate, pathPrefix: ossConfig.pathPrefix }))
     }
     if (!query.purpose && hasReferenceOwner) {
