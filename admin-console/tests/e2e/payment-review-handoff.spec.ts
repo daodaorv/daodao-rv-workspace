@@ -1,5 +1,6 @@
 import { expect, test, type Page, type Response } from '@playwright/test'
-import { prepareRentalFixture } from './rental-fixture'
+import { acceptanceContentHash, emptyAcceptanceContent } from '../../../backend/src/services/vehicle-acceptance-content'
+import { prepareRentalFixture, withIsolatedDatabase } from './rental-fixture'
 import { resolveAdminE2ETarget } from '../../../scripts/admin-e2e-target.mjs'
 
 const e2eTarget = resolveAdminE2ETarget(process.env)
@@ -42,10 +43,17 @@ async function requestJson<T>(
     headers['content-type'] = 'application/json'
   }
 
-  const response = await fetch(url, {
-    ...options,
-    headers
-  })
+  const send = () => fetch(url, { ...options, headers })
+  let response = await send()
+  // Multiple handoff journeys share the isolated server's login rate limit.
+  if (url === `${API_BASE_URL}/v1/auth/login` && response.status === 429) {
+    const seconds = Number(response.headers.get('retry-after') ?? 60)
+    if (Number.isFinite(seconds) && seconds >= 0 && seconds <= 60) {
+      await response.body?.cancel()
+      await new Promise(resolve => setTimeout(resolve, (seconds + 1) * 1000))
+      response = await send()
+    }
+  }
   const payload = await response.json().catch(() => null)
 
   if (!response.ok || payload?.code !== 0) {
@@ -774,6 +782,72 @@ test('order detail handover photo and print support keyboard at four viewport wi
     }
     expect(acceptanceWrites).toEqual([])
   } finally {
+    await cleanupOrder(customer.token, order.id)
+  }
+})
+
+test('总部代办由另一人通过后，申请人在订单详情签署冻结验收', async ({ page, browser }) => {
+  test.setTimeout(120_000)
+  const admin = await login(ADMIN_PHONE)
+  const customer = await login(CUSTOMER_PHONE)
+  const order = await createTransferProofOrder(customer.token, 60)
+  const reviewerContext = await browser.newContext()
+  try {
+    await seedAdminSession(page, admin)
+    await approvePaymentReview(page, order.orderNo)
+    const { taskId } = await confirmOrderFromDetail(page, order.orderNo)
+    const reviewer = await withIsolatedDatabase(async tx => {
+      const actor = await tx.account.findUniqueOrThrow({ where: { id: admin.user.id } })
+      const content = emptyAcceptanceContent()
+      await tx.vehicleAcceptance.create({ data: { taskId, status: 'awaiting_signatures', content,
+        contentHash: acceptanceContentHash(content), createdById: actor.id, updatedById: actor.id } })
+      return tx.account.create({ data: { phone: `136${Date.now().toString().slice(-8)}`, nickname: '总部代办复核员',
+        passwordHash: actor.passwordHash, userType: 'staff', staffScope: 'headquarters', roles: actor.roles ?? [] } })
+    })
+    await page.getByRole('button', { name: '申请总部代办' }).click()
+    const application = page.getByRole('dialog', { name: '申请总部代办' })
+    await application.locator('input[maxlength="120"]').fill('现场交车员')
+    await application.locator('textarea').fill('总部核对现场交车材料')
+    await application.locator('input[type=file]').setInputFiles({ name: '现场凭证.png', mimeType: 'image/png', buffer: TEST_PNG })
+    await application.getByRole('button', { name: '提交复核' }).click()
+    await expect(page.getByRole('status').filter({ hasText: '待复核' })).toBeVisible()
+    const reviewerPage = await reviewerContext.newPage()
+    await seedAdminSession(reviewerPage, await login(reviewer.phone))
+    await reviewerPage.goto(new URL(`/orders/${order.orderNo}`, page.url()).href)
+    await reviewerPage.getByRole('button', { name: '复核总部代办' }).click()
+    const review = reviewerPage.getByRole('dialog', { name: '复核总部代办' })
+    await review.getByRole('textbox', { name: '复核意见' }).fill('现场凭证已核对')
+    await review.getByRole('button', { name: '通过', exact: true }).click()
+    await expect(review).toBeHidden()
+    await page.reload()
+    await page.getByRole('button', { name: '核对并签署' }).click()
+    const signing = page.getByRole('dialog', { name: '核对并签署代办验收' })
+    await expect(signing.frameLocator('iframe').getByText(order.orderNo, { exact: false }).first()).toBeVisible()
+    await signing.getByText('我已核对本版本的验收内容、照片和损坏说明').click()
+    await expect(signing.getByRole('checkbox')).toBeChecked()
+    const canvas = signing.locator('canvas')
+    await canvas.scrollIntoViewIfNeeded()
+    const box = await canvas.boundingBox()
+    if (!box) throw new Error('签字区域不可见')
+    await page.mouse.move(box.x + 20, box.y + 20)
+    await page.mouse.down()
+    for (let i = 1; i < 13; i++) await page.mouse.move(box.x + 20 + i * 8, box.y + 20 + i % 4 * 16)
+    await page.mouse.up()
+    await expect(signing.getByRole('button', { name: '本人签字确认' })).toBeEnabled()
+    const signed = page.waitForResponse(response => /\/acceptance\/delegations\/[^/]+\/sign$/.test(response.url()))
+    await signing.getByRole('button', { name: '本人签字确认' }).click()
+    const response = await signed
+    expect(response.ok(), await response.text()).toBe(true)
+    await expect(page.getByRole('status').filter({ hasText: '已完成代办签署' })).toBeVisible()
+    await withIsolatedDatabase(async tx => {
+      const record = await tx.vehicleAcceptance.findUniqueOrThrow({ where: { taskId } })
+      const signature = await tx.vehicleAcceptanceSignature.findUniqueOrThrow({ where: {
+        acceptanceId_version_role: { acceptanceId: record.id, version: record.version, role: 'staff' }
+      } })
+      expect(signature.actorId).toBe(admin.user.id)
+    })
+  } finally {
+    await reviewerContext.close()
     await cleanupOrder(customer.token, order.id)
   }
 })

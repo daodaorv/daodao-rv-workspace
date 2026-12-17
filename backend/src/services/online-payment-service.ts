@@ -151,7 +151,7 @@ export async function settleOnlinePayment(notice: PaymentNotice) {
     if (fresh.status === 'success') {
       if (metadata.transactionId !== notice.transactionId) throw paymentError('支付渠道交易号冲突', 409)
       if (business === 'order' && metadata.closedOrderReceipt !== true) {
-        return { orderId: businessId, paymentId: fresh.id }
+        return { orderId: businessId }
       }
       return
     }
@@ -180,7 +180,7 @@ export async function settleOnlinePayment(notice: PaymentNotice) {
       description: reviewRequired ? '订单状态或金额已变化，渠道已收款，需财务核查退款' : '小程序在线支付到账', postedAt: notice.paidAt
     })
     if (lateRental) return
-    if (business === 'order') return { orderId: businessId, paymentId: fresh.id }
+    if (business === 'order') return { orderId: businessId }
     if (reviewRequired) return // Never revive a cancelled/closed order on a late payment.
     if (business === 'campsite') {
       await tx.campsiteBooking.update({ where: { id: businessId }, data: { status: 'paid' } })
@@ -190,20 +190,16 @@ export async function settleOnlinePayment(notice: PaymentNotice) {
       await settleFirstOrderInviteReward(tx, { invitedAccountId: target.accountId, orderId: businessId, orderNo: target.orderNo, orderAmountCents: notice.amount, settledAt: notice.paidAt })
     }
   }, { timeout: 4500, maxWait: 1000 })
-  if (receipt) await reconcileRentalReceipt(receipt.orderId, receipt.paymentId, notice)
+  if (receipt) await reconcileRentalReceipt(receipt.orderId)
 }
 
-async function reconcileRentalReceipt(orderId: string, paymentId: string, notice: PaymentNotice) {
+async function reconcileRentalReceipt(orderId: string) {
   // A failure rolls back all status/lock/task/benefit changes. The preceding
   // receipt transaction stays durable with reviewRequired and pending_review.
   try {
     return await prisma.$transaction(async tx => {
       const result = await progressRentalPayment(tx, orderId)
-      if (!result.eligible) return false
-      const payment = await tx.payment.findUniqueOrThrow({ where: { id: paymentId } })
-      await tx.payment.update({ where: { id: paymentId }, data: { paymentParams: { ...(payment.paymentParams as Prisma.JsonObject), reviewRequired: false } } })
-      await tx.financialPostingLedger.updateMany({ where: { idempotencyKey: `online_payment:${notice.provider}:${notice.transactionId}` }, data: { status: 'posted', description: '小程序在线支付到账' } })
-      return true
+      return result.eligible
     }, { timeout: 4500, maxWait: 1000 })
   } catch (error) {
     if (!(error instanceof BusinessHttpError)) throw error

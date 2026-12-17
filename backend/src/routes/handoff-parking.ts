@@ -80,7 +80,7 @@ export async function registerHandoffParkingRoutes(app: FastifyInstance) {
       const row = await app.prisma.$transaction(async tx => {
         // Serialize line allocation and replays for this service order.
         await tx.$queryRaw`SELECT id FROM HandoffServiceOrder WHERE id = ${serviceOrderId} FOR UPDATE`
-        const order = await tx.handoffServiceOrder.findFirst({where:{id:serviceOrderId,lines:{some:{storeId}}},select:{vehiclePlate:true,lines:{where:{storeId,status:{not:'cancelled'}},select:{id:true},take:1}}})
+        const order = await tx.handoffServiceOrder.findFirst({where:{id:serviceOrderId,lines:{some:{storeId}}},select:{source:true,vehiclePlate:true,lines:{where:{storeId,status:{not:'cancelled'}},select:{id:true},take:1}}})
         if (!order) throw createHttpError(404, '服务单不存在或不在当前门店范围')
         const previous = await tx.handoffParkingInterval.findUnique({where:{enteredBy_entryKey:{enteredBy,entryKey:body.requestKey}},include:details})
         if (previous) {
@@ -92,6 +92,17 @@ export async function registerHandoffParkingRoutes(app: FastifyInstance) {
         if (!order.lines.length) throw createHttpError(409, '本店服务已取消，无法登记入场')
         const plate = order.vehiclePlate.trim().toUpperCase()
         await guardParkingEntry(tx, plate, 'handoff')
+        if (order.source === 'external') {
+          // 改期会留下已释放的旧锁。订单行锁阻止换锁，按主键当前读复核并发出场或完工。
+          const locks = await tx.vehicleLock.findMany({
+            where:{orderNo:'HANDOFF:'+serviceOrderId,lockType:'handoff_external'},
+            select:{id:true,releasedAt:true}
+          })
+          const active = locks.find(lock => lock.releasedAt === null)
+          if (locks.length && (!active || !(await tx.$queryRaw<{id:string}[]>`
+            SELECT id FROM VehicleLock WHERE id = ${active.id} AND releasedAt IS NULL FOR UPDATE
+          `).length)) throw createHttpError(409, '该委托已释放车辆库存，不能再次登记入场')
+        }
         let parkingLineId: string | null = null
         const now = new Date()
         if (body.billable) {

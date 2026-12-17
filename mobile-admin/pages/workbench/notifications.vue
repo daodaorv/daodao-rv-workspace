@@ -8,7 +8,7 @@
       <text v-if="notice.readAt" class="support">已读</text>
       <button v-else class="action" size="mini" @tap="markRead(notice)">标为已读</button>
       <button class="action action-primary notice-card-action" v-if="notice.metadata?.applicationId && canAccessParkingCustody(identity)" size="mini" @tap="openParking">查看静态停放任务</button>
-      <button class="action action-primary notice-card-action" v-else-if="notice.metadata?.orderId" size="mini" @tap="openOrder(notice.metadata.orderId)">查看订单</button>
+      <button class="action action-primary notice-card-action" v-else-if="orderTarget(notice)" size="mini" @tap="openOrder(notice)">{{ orderTarget(notice).label }}</button>
     </view>
     <view v-if="error" class="error notice-error">{{ error }}</view>
     <button class="action action-primary" v-if="error" size="mini" :disabled="loading" @tap="load(failedPage)">重试</button>
@@ -77,8 +77,20 @@ async function markRead(notice) {
 function openParking() {
   uni.navigateTo({ url: '/pages/hosting/static-parking' })
 }
-function openOrder(orderId) {
-  uni.navigateTo({ url: '/pages/orders/detail?id=' + encodeURIComponent(orderId) })
+const serviceTypes = ['handoff_service_due', 'handoff_schedule_changed', 'handoff_return_rescheduled', 'handoff_return_store_changed', 'handoff_order_cancelled']
+function orderTarget(notice) {
+  const id = notice.metadata?.orderId
+  if (!id) return null
+  if (serviceTypes.includes(notice.type)) {
+    if (import.meta.env.VITE_HANDOFF_SERVICES_ENABLED !== 'true' || !identity.value?.permissions.includes('handoff.orders.view')) return null
+    return { label: '查看取还车服务单', url: '/pages/value-fees/handoff-orders?id=' + encodeURIComponent(id) }
+  }
+  if (!['rental_task_created', 'rental_cross_store_pickup_completed', 'rental_schedule_risk', 'rental_task_needs_staff'].includes(notice.type)) return null
+  return { label: '查看订单', url: '/pages/orders/detail?id=' + encodeURIComponent(id) }
+}
+function openOrder(notice) {
+  const target = orderTarget(notice)
+  if (target) uni.navigateTo({ url: target.url })
 }
 function formatTime(value) {
   return new Date(Date.parse(value) + 8 * 3600000).toISOString().slice(0, 16).replace('T', ' ')

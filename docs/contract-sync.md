@@ -177,7 +177,7 @@ PC 和微信平台财务分别使用 `/api/admin` 与 `/api/ops` 下的 `/v1/hos
 ## 2026-11-26 员工交接通知
 
 - 工作台取最近 5 条。员工通过 `GET /api/ops/v1/handoff-notifications` 查询历史，按创建时间、通知 ID 倒序排列。两处均按员工当前绑定门店筛选已发送的异地交车通知。未绑定门店返回空列表。
-- `page` 从 1 开始，`pageSize` 默认 20、最大 50。返回 `items` 和 `pagination`（`current`、`pageSize`、`total`、`pages`）。页面通过通知的 `metadata.orderId` 打开订单，详情接口另行校验当前门店的访问范围。
+- `page` 从 1 开始，`pageSize` 默认 20、最大 50。返回 `items` 和 `pagination`（`current`、`pageSize`、`total`、`pages`）。通知返回 `type`。租赁通知的 `metadata.orderId` 指向租赁订单。取还车服务通知（`handoff_service_due`、`handoff_schedule_changed`、`handoff_return_rescheduled`、`handoff_return_store_changed`、`handoff_order_cancelled`）的同一字段指向服务单，平台单和外部单均通过 `GET /api/ops/v1/handoff-services/orders/:id` 打开。服务未启用或缺少查看权限时隐藏入口，详情接口另行校验当前门店的访问范围。
 
 ## 2026-11-24 特惠租车
 
@@ -733,6 +733,10 @@ PC与现场 `POST {prefix}/v1/cooperation/parking-services/:id/movements` 严格
 - 员工GET同路径`/print?format=a4|thermal80&version=N`返回冻结快照的HTML；PC提供隔离预览及浏览器打印。A4嵌入照片和已有笔迹，80mm明确为不含完整照片的交接摘要。禁止草稿、错版本或缺图输出；A4照片总量暂限30MB，超限明确失败。尚不是持久化PDF归档或实体打印验收通过。
 - 客户POST `/api/v1/vehicle-acceptances/:taskId/refuse`提交`expectedVersion/contentHash/reason`，暂停为`disputed`且不推进订单；管理端POST同节点`/reopen`提交`expectedVersion/reason`，仅PC管理员可建立新草稿版本，原签字保留但不计入新版本。已完成节点不能通过该接口回退。
 - 验收签署仅接受员工与客户对同一冻结版本分别在线签字。A4 和 80mm 打印用于查阅。PDF 分页及不可变归档待验证。
+- 合作方车辆订单没有履约段时，仅在归属快照的车辆资源编号与现车一致、现车仍属于该合作方时展示车辆名称与车牌。缺少车辆标识或同一合作方内换车时，显示“归属期间车辆”且车牌为空。
+- 外部委托按所选项目版本判断收车义务。没有收车项目时，建单省略 `plannedReturnAt`，改期传 `null`，填写时间返回 400。库存车用 `inventoryEndAt` 指定占用结束。全部服务结束且停车退出后释放普通和特惠库存。有收车项目仍须实际完成收车。
+- 历史误填的未开工单可正常改期清空计划还车。已完工单由原创建人核实车辆可租后，持 `handoff.orders.create` 在原授权范围内逐单调用 `POST /api/admin/v1/handoff-services/orders/:id/correct-return`，传当前 `version` 和 1 至 300 字的 `reason`。仅限外部单、全部项目已完成或取消、至少一项发车或整备查验已完成、没有任何收车行和未退出停车、计划还车与唯一同车本人委托锁均已到期。事务清空计划还车、递增版本并释放该锁，`handoff.orders.correct_return` 记录人员、原因、原时间、车辆、锁和版本。相同版本与原因重试返回首次结果。条件不符返回 409，越权或非本人单不可操作。没有批量修复或自动到期解锁。
+- 总部代办由他人复核。申请人在 PC 订单详情通过 `GET /admin/v1/handoff-delegations/:taskId/mine` 查询本人申请。获批后通过 `GET /admin/v1/fulfillment/tasks/:taskId/acceptance/delegations/:delegationId` 核对冻结版本、正文及照片，费用、交车对照、检查及物品定义和合同号与同版本普通打印一致，再向同一路径下的 `/sign` 提交版本、内容哈希及本人签字。订单、车辆或门店变更后须重新申请。原申请人停用、失去总部范围或总部代办申请权限时，获批记录重新进入复核队列，`/pending` 返回 `revokeOnly: true`。另一名总部复核员通过 `POST /admin/v1/handoff-delegations/:taskId/:id/review` 提交 `decision: revoke` 和必填意见 `note`，作废后由接手人重新上传凭证、申请并经他人复核。同一复核员重复作废返回原审计记录。移动端对可作废的失权申请仅提供“作废申请”，响应丢失后可保留意见重试。临时切换门店不会使总部授权失效。
 - 合作计价及分润仅实现纯计算基础和测试，尚未接入正式账单。金额整数分；整组37500分；短停不超过8小时免费、超过8小时不足24小时1000分。长停按北京时间自然日，中间整日各1天，首尾各自超过8小时计1天；实际离场前不生成最终金额。分润使用万分比及稳定尾差分配。
 
 ## 2026-11-29 V1.0 协议填实稿与 V1.2 原件入库
@@ -2218,6 +2222,7 @@ PC 通过 `POST /deletions/preview` 提交 `assetIds` 或 `folderId`，返回各
 - 总部「今日待办」按需读取 `GET /api/admin/v1/handoff-services/discount-requests/pending?page=1`。需总部工作范围及 `handoff.discount.review`，排除本人申请，只返回待审记录；按申请时间从早到晚排列，每页最多 20 项，`hasMore` 指示后页。批准或驳回仍走现有决议接口，不因查询待办改变折扣。
 
 - 移动门店员工在服务单内登记停车，不另开工作台。读取 `orders/:id/parking` 核对实际出入时间及本店金额；收费入场从 `orders/:id/parking-projects` 选择项目版本，免费入场不传项目。出场原因 `pickup` 为实际发车、`departure` 为自行离场。门店端不展示对外价；时间展示为北京时间。
+- 外部委托曾占用租赁库存且本单库存锁已全部释放时，`POST orders/:id/parking-entry` 对免费、计费新入场均返回 409，不追加停车段或计费行，也不重建库存锁。相同操作人重放原入场请求仍返回原区间。改期后仍有未释放锁、从未占用库存的委托和平台单沿用原入场规则。
 - 外部委托的单次减免按服务明细申请。门店从 `lines/:id/discount-requests` 查询或提交，`discountBps: 0` 表示申请全免而非已经免单；申请人可从 `discount-requests/:id/decision` 提交 `withdraw` 并填写原因。两组路径均相对于 `/api/ops/v1/handoff-services`。审批仍与申请分离。
 
 - 移动员工代录：从「工作台 → 取还车服务单 → 新建外部服务单」进入。`handoff.orders.create` 可调用 `GET /api/ops/v1/handoff-services/order-options` 与 `POST /api/ops/v1/handoff-services/orders`，不隐含列表查看权。选项仅返回可用项目版本、执行门店和付款合作方，不含报价。每行提交 `code`、`version`、`storeId`；只选收车时提交 `plannedReturnAt`，不要求 `plannedPickupAt`。临时付款方提交名称和联系方式，无需账号。同一表单因网络失败重试时沿用 `requestKey`，避免重复建单。合作方自助仍走独立门户，不使用此员工接口。

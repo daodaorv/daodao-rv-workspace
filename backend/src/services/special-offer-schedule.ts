@@ -1,5 +1,6 @@
 import type { Prisma } from '@prisma/client'
 import { createBusinessHttpError } from '../lib/http-error.js'
+import { rentalWindowLock } from './rental-inventory.js'
 
 const labels: Record<string, string> = {
   available: '可租', rented: '出租中', maintenance: '维修或待整备', offline: '已下线', retired: '已退役',
@@ -14,7 +15,7 @@ export async function specialOfferSchedule(db: Prisma.TransactionClient, id: str
   const storeName = offer.vehicle.store.name
   const [orders, locks, transfers, cleaning] = await Promise.all([
     db.order.findMany({ where: { vehicleId }, select: { id: true, orderNo: true, specialOfferId: true, status: true, pickupTime: true, returnTime: true, pickupStore: { select: { name: true } }, returnStore: { select: { name: true } } } }),
-    db.vehicleLock.findMany({ where: { vehicleId, releasedAt: null, expiresAt: { gt: new Date() } } }),
+    db.vehicleLock.findMany({ where: { vehicleId, ...rentalWindowLock(new Date(), new Date(0), new Date('9999-12-31T23:59:59.999Z')) } }),
     db.vehicleTransferRecord.findMany({ where: { vehicleId }, include: { fromStore: true, toStore: true } }),
     db.fulfillmentTask.findMany({ where: { order: { vehicleId }, taskType: 'cleaning', status: { in: ['pending', 'accepted', 'in_progress'] } }, include: { order: { select: { orderNo: true, specialOfferId: true } } } })
   ])

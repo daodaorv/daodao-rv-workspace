@@ -1,3 +1,4 @@
+import { staffScopeRoles } from '../services/staff-scope-roles.js'
 import { isRentalVehicleChange, rentalPaidNetAmount } from '../services/rental-payment-progression-service.js'
 import { rentalSourceSchema, rentalSourceWhere } from '../services/rental-order-source.js'
 import { isSpecialOfferOrder, specialOfferOrderSnapshot } from '../services/special-offer-settlement.js'
@@ -1220,21 +1221,22 @@ export async function registerAdminFulfillmentRoutes(app: FastifyInstance) {
 async function handoffNotificationQuery(tx: Prisma.TransactionClient, storeId: string | null, accountId: string) {
   let where: Prisma.NotificationMessageWhereInput
   if (storeId) {
-    const employee = await tx.account.findFirst({ where: { id: accountId, userType: 'staff', status: 'active', staffScope: 'store', staffStores: { some: { storeId } } }, select: { roles: true } })
-    const permissions = employee ? await resolveRolePermissions(tx, employee.roles) : []
+    const employee = await tx.account.findFirst({ where: { id: accountId, userType: 'staff', status: 'active', staffStores: { some: { storeId } } }, select: { roles: true, usesScopedRoleGrants: true } })
+    const permissions = employee ? await resolveRolePermissions(tx, await staffScopeRoles(tx, accountId, employee, 'store', storeId), 'store') : []
     const types = [
       ...(permissions.includes('rental.handoff.operate') ? ['rental_task_created', 'rental_cross_store_pickup_completed', 'rental_schedule_risk'] : []),
-      ...(permissions.includes('hosting.parking.intake') ? ['static_parking_paid'] : [])
+      ...(permissions.includes('hosting.parking.intake') ? ['static_parking_paid'] : []),
+      ...(permissions.includes('handoff.orders.execute') ? ['handoff_service_due', 'handoff_schedule_changed', 'handoff_return_rescheduled', 'handoff_return_store_changed', 'handoff_order_cancelled'] : [])
     ]
     where = { storeId, OR: [{ recipientAccountId: null }, { recipientAccountId: accountId }], type: { in: types } }
   } else {
-    const coordinator = await tx.account.findFirst({ where: { id: accountId, userType: 'staff', status: 'active', staffScope: 'headquarters' }, select: { roles: true } })
-    const canCoordinate = coordinator && (await resolveRolePermissions(tx, coordinator.roles)).includes('fulfillment.dispatch')
+    const coordinator = await tx.account.findFirst({ where: { id: accountId, userType: 'staff', status: 'active', staffScope: 'headquarters' }, select: { roles: true, usesScopedRoleGrants: true } })
+    const canCoordinate = coordinator && (await resolveRolePermissions(tx, await staffScopeRoles(tx, accountId, coordinator, 'headquarters', null))).includes('fulfillment.dispatch')
     where = canCoordinate ? { storeId: null, recipientAccountId: accountId, type: { in: ['rental_task_needs_staff', 'static_parking_needs_staff'] } } : { id: { in: [] } }
   }
   return {
     where: { ...where, status: 'sent' },
-    select: { id: true, title: true, content: true, sentAt: true, metadata: true, staffReads: { where: { accountId }, select: { readAt: true } } },
+    select: { id: true, type: true, title: true, content: true, sentAt: true, metadata: true, staffReads: { where: { accountId }, select: { readAt: true } } },
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }]
   } satisfies Prisma.NotificationMessageFindManyArgs
 }
@@ -1357,9 +1359,9 @@ export async function registerOpsFulfillmentRoutes(app: FastifyInstance) {
     if (!order) throw createHttpError(404, '未找到本店订单')
     const { accountId, contactName, actualAmount, serviceFee, contactPhone, fulfillmentTasks, pickupStoreId, returnStoreId, cancellationRequestStatus, incidentReports, vehicle, archivedAt, pricingSnapshot, ...detail } = order
     const settlementChargeId = specialOfferOrderSnapshot(pricingSnapshot).specialOfferReturnSettlement?.additionalChargeId
-    const employee = await prisma.account.findFirst({ where: { id: request.user.sub, userType: 'staff', status: 'active', staffScope: 'store', staffStores: { some: { storeId } } }, select: { roles: true } })
+    const employee = await prisma.account.findFirst({ where: { id: request.user.sub, userType: 'staff', status: 'active', staffStores: { some: { storeId } } }, select: { roles: true, usesScopedRoleGrants: true } })
     if (!employee) throw createHttpError(403, '当前门店授权已变更，请刷新工作台')
-    const permissions = await resolveRolePermissions(prisma, employee.roles)
+    const permissions = await resolveRolePermissions(prisma, await staffScopeRoles(prisma, request.user.sub, employee, 'store', storeId), 'store')
     const canManageInventory = pickupStoreId === storeId && permissions.includes('orders.decision.review')
     const canAdjustAmount = pickupStoreId === storeId && permissions.includes('orders.amount.adjust')
     const canManageIncidentResolutions = pickupStoreId === storeId && permissions.includes('orders.aftersale.resolutions.manage')
@@ -1493,9 +1495,9 @@ export async function registerOpsFulfillmentRoutes(app: FastifyInstance) {
     if (!storeId) throw createHttpError(403, '请选择已获授权的工作门店')
     const actor = await prisma.account.findFirst({
       where: { id: request.user.sub, userType: 'staff', status: 'active', staffStores: { some: { storeId } } },
-      select: { roles: true }
+      select: { roles: true, usesScopedRoleGrants: true }
     })
-    if (!actor || !(await resolveRolePermissions(prisma, actor.roles)).includes('orders.contact.call')) {
+    if (!actor || !(await resolveRolePermissions(prisma, await staffScopeRoles(prisma, request.user.sub, actor, 'store', storeId), 'store')).includes('orders.contact.call')) {
       throw createHttpError(403, '当前账号没有联系客户权限')
     }
     const { id } = z.object({ id: z.string().trim().min(1).max(120) }).parse(request.params)

@@ -22,6 +22,18 @@ test('partner handoff portal places a return-only order and shows the external r
   await page.getByRole('button',{name:'进入工作台'}).click()
   await expect(page).toHaveURL(/cooperation-services\/orders$/)
   await expect(page.getByRole('heading',{name:'服务单',exact:true})).toBeVisible()
+  await page.route('**/api/v1/handoff-services/partner/vehicle-orders*', async route => {
+    const items = ['suspended', 'settled_pending_payment', 'unmapped_state'].map((status, index) => ({
+      orderNo: `状态验收-${index}`, status, pickupTime: '2027-01-01T08:00:00Z', returnTime: '2027-01-03T08:00:00Z',
+      vehicle: { name: '验收车辆', licensePlate: '测A12345' }, pickupStore: { name: '验收门店' }, returnStore: { name: '验收门店' }
+    }))
+    await route.fulfill({ json: { code: 0, data: { items, page: 1, hasMore: false } } })
+  })
+  await page.getByRole('button', { name: '车辆订单' }).click()
+  await expect(page.getByText('状态验收-0 · 还车异常处理中')).toBeVisible()
+  await expect(page.getByText('状态验收-1 · 异常费用待补款')).toBeVisible()
+  await expect(page.getByText('状态验收-2 · 状态待核对')).toBeVisible()
+  await page.getByRole('button', { name: '我的服务单' }).click()
   await page.getByRole('button',{name:'新增服务单'}).click()
   await expect(page.getByLabel('付款方类型')).toHaveCount(0)
   await expect(page.getByRole('button',{name:'新增服务项目'})).toHaveCount(0)

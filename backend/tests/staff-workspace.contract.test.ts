@@ -1,3 +1,4 @@
+import sharp from 'sharp'
 import { notifyParkingStorePaid } from '../src/services/static-parking-lifecycle.js'
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 vi.mock('../src/services/oss-config-service.js', () => import('./fixtures/oss-config-mock.js'))
@@ -7,7 +8,8 @@ import { revokeSession } from '../src/services/session-service.js'
 import { canOperateMobileTask } from '../src/services/rental-handoff-scope.js'
 import { createOrReusePickupTaskForOrder } from '../src/services/order-fulfillment-service.js'
 import { notifyRentalTaskCreated } from '../src/services/rental-task-notifications.js'
-import { acceptanceContentHash, emptyAcceptanceContent } from '../src/services/vehicle-acceptance-content.js'
+import { readAcceptanceSnapshot } from '../src/services/acceptance-context.js'
+import { emptyAcceptanceContent } from '../src/services/vehicle-acceptance-content.js'
 
 let app: Awaited<ReturnType<typeof createApp>>
 beforeAll(async () => {
@@ -60,7 +62,7 @@ it('双端门店独立，解绑收回工作范围，退出和停用使旧员工�
     return response.json().data.items.find((item: { id: string }) => item.id === notice.id)
   }
   expect((await workspace(pc.token, b.id)).statusCode).toBe(200)
-  expect((await listedNotice(mobile.token)).readAt).toBeNull()
+  expect(await listedNotice(mobile.token)).toMatchObject({ type: notice.type, readAt: null })
   const firstRead = await markRead(pc.token)
   expect(firstRead.statusCode).toBe(200)
   expect(firstRead.json().data.readAt).toEqual(expect.any(String))
@@ -114,8 +116,9 @@ it('双端门店独立，解绑收回工作范围，退出和停用使旧员工�
   expect(hqLogin.statusCode).toBe(200)
   const headers = { authorization: 'Bearer ' + hqLogin.json().data.token }
   const delegationPath = `/api/admin/v1/handoff-delegations/${task.id}`
-  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==', 'base64')
-  const evidence = await app.inject({ method: 'POST', url: delegationPath + '/evidence', headers: { ...headers, 'content-type': 'multipart/form-data; boundary=proof' }, payload: Buffer.concat([Buffer.from('--proof\r\nContent-Disposition: form-data; name="file"; filename="handoff.png"\r\nContent-Type: image/png\r\n\r\n'), png, Buffer.from('\r\n--proof--\r\n')]) })
+  const png = await sharp({ create: { width: 640, height: 480, channels: 3, background: '#eeeeee' } }).png().toBuffer()
+  const uploadProof = (actor = headers, url = delegationPath + '/evidence') => app.inject({ method: 'POST', url, headers: { ...actor, 'content-type': 'multipart/form-data; boundary=proof' }, payload: Buffer.concat([Buffer.from('--proof\r\nContent-Disposition: form-data; name="file"; filename="handoff.png"\r\nContent-Type: image/png\r\n\r\n'), png, Buffer.from('\r\n--proof--\r\n')]) })
+  const evidence = await uploadProof()
   expect(evidence.statusCode, evidence.body).toBe(200)
   const requiredProof = { onsitePerson: '现场测试人员', reason: '现场工作机故障', assetIds: [evidence.json().data.id] }
   for (const invalid of [{ onsitePerson: ' ' }, { reason: ' ' }, { assetIds: [] }]) {
@@ -176,20 +179,74 @@ it('双端门店独立，解绑收回工作范围，退出和停用使旧员工�
   expect(incomplete.body).toContain('统一验收')
   expect(await app.prisma.fulfillmentTaskLog.findUniqueOrThrow({ where: { id: pending.id } })).toMatchObject({ status: 'approved' })
   expect(await app.prisma.fulfillmentTask.findUniqueOrThrow({ where: { id: task.id } })).toMatchObject({ status: 'in_progress', completedAt: null })
+  const acceptance = '/api/ops/v1/tasks/' + task.id + '/acceptance'
   const content = emptyAcceptanceContent()
-  const unsigned = await app.prisma.vehicleAcceptance.create({ data: {
-    taskId: task.id, status: 'awaiting_signatures', content, contentHash: acceptanceContentHash(content),
-    createdById: account.id, updatedById: account.id
-  } })
+  const saveAndFreeze = async (storeHeaders: typeof headers, expectedVersion: number, storeId: string) => {
+    const current = await app.inject({ url: acceptance, headers: storeHeaders })
+    expect(current.statusCode, current.body).toBe(200)
+    expect(current.json().data.context.storeId).toBe(storeId)
+    const saved = await app.inject({ method: 'PUT', url: acceptance, headers: storeHeaders, payload: {
+      expectedVersion, expectedContextToken: current.json().data.contextToken, content
+    } })
+    expect(saved.statusCode, saved.body).toBe(200)
+    const frozen = await app.inject({ method: 'POST', url: acceptance + '/freeze', headers: storeHeaders, payload: { expectedVersion: saved.json().data.version } })
+    expect(frozen.statusCode, frozen.body).toBe(200)
+    const record = await app.prisma.vehicleAcceptance.findUniqueOrThrow({ where: { taskId: task.id } })
+    expect(frozen.json().data.contentHash).toBe(record.contentHash)
+    return record
+  }
+  // Historical pickup and billing data are read by the real return freeze.
+  const pickup = await app.prisma.fulfillmentTask.findFirstOrThrow({ where: { orderId: order.id, taskType: 'pickup' } })
+  await app.prisma.fulfillmentTask.update({ where: { id: pickup.id }, data: { status: 'completed', completedAt: new Date() } })
+  await app.prisma.fulfillmentTaskCompletionResult.create({ data: { taskId: pickup.id, taskType: 'pickup', metrics: { vehicleId: vehicle.id }, checklist: [], attachments: [], issueReports: [] } })
+  await app.prisma.vehicleAcceptance.create({ data: { taskId: pickup.id, status: 'completed', content: { ...emptyAcceptanceContent(), mileage: 12345 }, createdById: account.id, updatedById: account.id } })
+  await app.prisma.rentalAdditionalCharge.create({ data: { orderId: order.id, reason: '冻结补油费', amount: 2599, status: 'paid', createdById: account.id, feeSnapshot: { stage: 'return', taskId: task.id } } })
+  const contract = await app.prisma.electronicContract.create({ data: { businessType: 'rental', businessId: order.id, accountId: customer.id, storeId: a.id, templateId: 'rental-pdf-v1', version: 1, title: '代办还车测试合同', html: '{}', contentHash: order.orderNo, signers: [], createdBy: account.id } })
+  vi.stubEnv('UNIFIED_ACCEPTANCE_ENABLED', 'true')
+  const originalHeaders = { authorization: 'Bearer ' + mobile.token }
+  await app.prisma.staffStoreBinding.create({ data: { accountId: account.id, storeId: b.id } })
+  expect((await workspace(mobile.token, b.id)).statusCode).toBe(200)
+  const initialFreeze = async () => {
+    content.mileage = 12500
+    content.fuelPercent = 80
+    content.urea = 'full'
+    content.handoverAt = new Date().toISOString()
+    content.conclusion = 'normal'
+    content.acknowledgements.inspection = content.acknowledgements.terms = true
+    content.checks.forEach(item => { item.result = 'normal' })
+    content.inventory.forEach(item => { item.quantity = 1; item.state = '完好' })
+    for (const position of ['front', 'rear', 'left', 'right', 'interior', 'dashboard'] as const) {
+      const photo = await uploadProof(originalHeaders, acceptance + '/photos?source=album&label=' + position + '&requestKey=' + position)
+      expect(photo.statusCode, photo.body).toBe(200)
+      content.photos.push({ assetId: photo.json().data.id, position, remark: '' })
+    }
+    return saveAndFreeze(originalHeaders, 0, b.id)
+  }
+  let unsigned = await initialFreeze()
+  await app.prisma.staffStoreBinding.delete({ where: { accountId_storeId: { accountId: account.id, storeId: b.id } } })
+  expect(await app.prisma.vehicleAcceptanceRevision.count({ where: { acceptanceId: unsigned.id, version: 1 } })).toBe(1)
+  expect(await app.prisma.fulfillmentTaskLog.count({ where: { taskId: task.id, action: 'acceptance_draft_saved' } })).toBe(1)
   const missingSignature = await app.inject({ method: 'PUT', url: `/api/admin/v1/fulfillment/tasks/${task.id}/status`, headers, payload: { status: 'completed', delegationId: pending.id } })
   expect(missingSignature.statusCode, missingSignature.body).toBe(409)
   expect(missingSignature.body).toContain('尚未完成必要角色确认')
   expect(await app.prisma.vehicleAcceptanceSignature.count({ where: { acceptanceId: unsigned.id } })).toBe(0)
   expect(await app.prisma.fulfillmentTaskLog.findUniqueOrThrow({ where: { id: pending.id } })).toMatchObject({ status: 'approved' })
   expect(await app.prisma.fulfillmentTask.findUniqueOrThrow({ where: { id: task.id } })).toMatchObject({ status: 'in_progress', completedAt: null })
-  vi.stubEnv('UNIFIED_ACCEPTANCE_ENABLED', 'true')
   try {
-    const sign = () => app.inject({ method: 'POST', url: `/api/ops/v1/tasks/${task.id}/acceptance/delegations/${pending.id}/sign`, headers, payload: {
+    const minePath = `/api/admin/v1/handoff-delegations/${task.id}/mine`
+    const delegationPath = `/api/admin/v1/fulfillment/tasks/${task.id}/acceptance/delegations/${pending.id}`
+    const mine = await app.inject({ url: minePath, headers })
+    expect(mine.statusCode, mine.body).toBe(200)
+    expect(mine.json().data).toEqual({ id: pending.id, status: 'approved' })
+    const duplicate = await app.inject({ method: 'POST', url: minePath.replace(/\/mine$/, ''), headers,
+      payload: requiredProof })
+    expect(duplicate.statusCode, duplicate.body).toBe(409)
+    expect(duplicate.body).toContain('已有待签署代办申请')
+    expect((await app.inject({ url: delegationPath, headers: reviewerHeaders })).statusCode).toBe(403)
+    const read = await app.inject({ url: delegationPath, headers })
+    expect(read.statusCode, read.body).toBe(200)
+    expect(read.json().data).toMatchObject({ version: unsigned.version, contentHash: unsigned.contentHash, html: expect.stringContaining('验收') })
+    const sign = (path = delegationPath, actor = headers) => app.inject({ method: 'POST', url: `${path}/sign`, headers: actor, payload: {
       expectedVersion: unsigned.version, contentHash: unsigned.contentHash, confirmed: true,
       strokes: [Array.from({ length: 12 }, (_, i) => ({ x: i / 12, y: (i % 4) / 4 }))]
     } })
@@ -197,12 +254,77 @@ it('双端门店独立，解绑收回工作范围，退出和停用使旧员工�
     const changed = await sign()
     expect(changed.statusCode, changed.body).toBe(409)
     expect(changed.body).toContain('重新申请代办')
-    await app.prisma.order.update({ where: { id: order.id }, data: { returnStoreId: b.id } })
-    const signed = await sign()
+    const proof = await uploadProof()
+    expect(proof.statusCode, proof.body).toBe(200)
+    const replacement = await app.inject({ method: 'POST', url: pendingPath.replace('/pending', ''), headers,
+      payload: { ...requiredProof, assetIds: [proof.json().data.id] } })
+    expect(replacement.statusCode, replacement.body).toBe(200)
+    const newId = replacement.json().data.id
+    expect(await app.prisma.fulfillmentTaskLog.findUniqueOrThrow({ where: { id: pending.id } })).toMatchObject({ status: 'expired' })
+    expect((await sign()).statusCode).toBe(403)
+    const approved = await app.inject({ method: 'POST', url: '/api/ops' + reviewPath.replace(pending.id, newId), headers: reviewerHeaders, payload: reviewBody })
+    expect(approved.statusCode, approved.body).toBe(200)
+    const newPath = delegationPath.replace(pending.id, newId)
+    const revoke = () => app.inject({ method: 'POST', url: '/api/ops' + reviewPath.replace(pending.id, newId), headers: reviewerHeaders,
+      payload: { decision: 'revoke', note: '原申请人已失去总部代办资格' } })
+    expect((await sign(newPath, reviewerHeaders)).statusCode).toBe(403)
+    expect((await revoke()).statusCode).toBe(409)
+    for (const change of [{ status: 'disabled' }, { staffScope: 'store' }, { roles: [] }]) {
+      await app.prisma.account.update({ where: { id: coordinator.id }, data: { status: 'active', staffScope: 'headquarters', ...change } })
+      expect((await app.inject({ url: pendingPath, headers: reviewerHeaders })).json().data).toMatchObject({ id: newId, revokeOnly: true })
+    }
+    expect((await sign(newPath)).statusCode).toBe(403)
+    expect((await app.inject({ url: queuePath, headers: reviewerHeaders })).json().data).toContainEqual({ ...listed, id: newId })
+    const revoked = await Promise.all([revoke(), revoke()])
+    expect(revoked.map(r => r.statusCode)).toEqual([200, 200])
+    expect(revoked[0].json().data).toEqual(revoked[1].json().data)
+    expect(await app.prisma.fulfillmentTaskLog.findMany({ where: { taskId: task.id, action: 'delegation_revoked' } })).toEqual([
+      expect.objectContaining({ operatorId: reviewer.id, metadata: { requestId: newId, applicantId: coordinator.id } })
+    ])
+    await app.prisma.account.update({ where: { id: coordinator.id }, data: { roles: reviewer.roles as object } })
+    expect((await sign(newPath)).statusCode).toBe(403)
+    const freshProof = await uploadProof(reviewerHeaders)
+    const fresh = await app.inject({ method: 'POST', url: pendingPath.replace('/pending', ''), headers: reviewerHeaders,
+      payload: { ...requiredProof, assetIds: [freshProof.json().data.id] } })
+    expect(fresh.statusCode, fresh.body).toBe(200)
+    const freshId = fresh.json().data.id
+    const freshPath = delegationPath.replace(pending.id, freshId)
+    expect((await sign(freshPath, reviewerHeaders)).statusCode).toBe(403)
+    const reapproved = await app.inject({ method: 'POST', url: '/api/ops' + reviewPath.replace(pending.id, freshId), headers, payload: reviewBody })
+    expect(reapproved.statusCode, reapproved.body).toBe(200)
+    const stale = await sign(freshPath, reviewerHeaders)
+    expect(stale.statusCode, stale.body).toBe(409)
+    expect(stale.body).toContain('更正验收版本')
+    const original = unsigned
+    const storeHeaders = { authorization: 'Bearer ' + pc.token }
+    await app.prisma.account.update({ where: { id: account.id }, data: { roles: [{ id: 14, code: 'store_manager', name: '门店经理', type: 'admin' }] } })
+    const printed = await app.inject({ url: acceptance + '/print?format=a4&version=1', headers: storeHeaders })
+    const delegated = await app.inject({ url: freshPath, headers: reviewerHeaders })
+    expect(printed.statusCode, printed.body).toBe(200)
+    expect(delegated.statusCode, delegated.body).toBe(200)
+    const html = delegated.json().data.html
+    expect(html).toEqual(printed.json().data.html)
+    for (const value of ['冻结补油费', '25.99', '交车里程 12345', '发动机舱', contract.id, b.name]) expect(html).toContain(value)
+    const reopened = await app.inject({ method: 'POST', url: acceptance + '/reopen', headers: storeHeaders,
+      payload: { expectedVersion: original.version, reason: '还车门店已变更，重新核对' } })
+    expect(reopened.statusCode, reopened.body).toBe(200)
+    expect(reopened.json().data).toEqual({ version: 2, status: 'draft' })
+    unsigned = await saveAndFreeze(storeHeaders, 2, a.id)
+    expect(unsigned.version).toBe(3)
+    expect(unsigned.content).toEqual(original.content)
+    expect(unsigned.contentHash).not.toBe(original.contentHash)
+    const previous = await readAcceptanceSnapshot(app.prisma, task.id, original.version)
+    const latest = await readAcceptanceSnapshot(app.prisma, task.id, unsigned.version)
+    expect(previous?.context).toMatchObject({ storeId: b.id, storeName: b.name })
+    expect(latest).toEqual({ ...previous, context: { ...(previous?.context as object), storeId: a.id, storeName: a.name } })
+    const refreshed = await app.inject({ url: freshPath, headers: reviewerHeaders })
+    expect(refreshed.statusCode, refreshed.body).toBe(200)
+    expect(refreshed.json().data.html).toContain(a.name)
+    const signed = await sign(freshPath, reviewerHeaders)
     expect(signed.statusCode, signed.body).toBe(200)
     expect(signed.json().data.status).toBe('awaiting_signatures')
-    expect((await sign()).statusCode).toBe(200)
-    expect(await app.prisma.vehicleAcceptanceSignature.findMany({ where: { acceptanceId: unsigned.id }, select: { role: true, actorId: true } })).toEqual([{ role: 'staff', actorId: coordinator.id }])
+    expect((await sign(freshPath, reviewerHeaders)).statusCode).toBe(200)
+    expect(await app.prisma.vehicleAcceptanceSignature.findMany({ where: { acceptanceId: unsigned.id }, select: { role: true, actorId: true } })).toEqual([{ role: 'staff', actorId: reviewer.id }])
     const customerLogin = await app.inject({ method: 'POST', url: '/api/v1/auth/login', payload: { phone: customer.phone, password: 'Passw0rd!' } })
     expect(customerLogin.statusCode).toBe(200)
     const confirmReturn = () => app.inject({ method: 'POST', url: `/api/v1/vehicle-acceptances/${task.id}/sign`, headers: { authorization: 'Bearer ' + customerLogin.json().data.token }, payload: {
@@ -213,7 +335,7 @@ it('双端门店独立，解绑收回工作范围，退出和停用使旧员工�
     expect(missingContract.statusCode).toBe(409)
     expect(missingContract.body).toContain('主合同尚未完成签署')
     expect(await app.prisma.vehicleAcceptanceSignature.count({ where: { acceptanceId: unsigned.id, role: 'customer' } })).toBe(0)
-    await app.prisma.electronicContract.create({ data: { businessType: 'rental', businessId: order.id, accountId: customer.id, storeId: a.id, templateId: 'rental-pdf-v1', version: 1, title: '代办还车测试合同', html: '{}', contentHash: order.orderNo, signers: [], status: 'signed', createdBy: account.id } })
+    await app.prisma.electronicContract.update({ where: { id: contract.id }, data: { status: 'signed' } })
     for (const response of await Promise.all([confirmReturn(), confirmReturn()])) {
       expect(response.statusCode, response.body).toBe(200)
       expect(response.json().data.status).toBe('completed')

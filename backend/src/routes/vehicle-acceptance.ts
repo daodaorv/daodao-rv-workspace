@@ -1,6 +1,7 @@
+import { staffScopeRoles } from '../services/staff-scope-roles.js'
 import { intakeStoreScope } from './vehicle-intakes.js'
 import { assertVehicleIntakeOpen, completeVehicleIntake } from '../services/vehicle-intake.js'
-import { canEditAcceptanceTask } from '../services/rental-handoff-scope.js'
+import { canEditAcceptanceTask, rentalStaffStore } from '../services/rental-handoff-scope.js'
 import { resolveRolePermissions } from '../services/system-role-service.js'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { Prisma } from '@prisma/client'
@@ -14,12 +15,31 @@ import { acceptanceSignatureSchema } from '../services/acceptance-signature.js'
 import { readPickupGuaranteeReadiness, syncFulfillmentOrderAfterTaskCompletion, writeFulfillmentTaskCompletionResult } from '../services/fulfillment-service.js'
 import { isRentalVehicleChange, rentalPaidNetAmount } from '../services/rental-payment-progression-service.js'
 import { createHttpError, ensurePlatformStaffPermission, getAdminDataScope } from './admin-helpers.js'
-import { consumeHandoffDelegation } from './handoff-delegations.js'
+import { checkApprovedHandoffDelegation, consumeHandoffDelegation } from './handoff-delegations.js'
 import { acceptanceDefinitions, acceptanceAssetIds, acceptanceContentHash, acceptanceContentSchema, acceptanceReadiness, convertLegacyDraft, describeLegacyReview, emptyAcceptanceContent } from '../services/vehicle-acceptance-content.js'
 import { completeCooperationParkingAcceptance, isCooperationParkingTask } from '../services/cooperation-parking.js'
 import { cancelRentalOrderInTransaction } from '../services/rental-order-cancellation-service.js'
 
 const saveSchema = z.object({ expectedVersion: z.number().int().min(0), expectedContextToken: z.string().regex(/^[a-f0-9]{64}$/).optional(), content: acceptanceContentSchema }).strict()
+function frozenPrintFields(snapshot: Awaited<ReturnType<typeof readAcceptanceSnapshot>>) {
+  const frozenContext = snapshot?.context && typeof snapshot.context === 'object' && !Array.isArray(snapshot.context) ? snapshot.context : null
+  const prior = snapshot?.baseline && typeof snapshot.baseline==='object' && !Array.isArray(snapshot.baseline) ? acceptanceContentSchema.safeParse(snapshot.baseline.content) : null
+  const contract = snapshot?.contract && typeof snapshot.contract==='object' && !Array.isArray(snapshot.contract) ? snapshot.contract : null
+  const details = frozenContext ? {vehicleName:String(frozenContext.vehicleName??''),vin:String(frozenContext.vin??''),storeName:String(frozenContext.storeName??''),contractNo:String(contract?.id??'')} : undefined
+  const frozenLabels = z.array(z.object({code:z.string(), label:z.string()}))
+  const definitions = z.object({checks:frozenLabels, inventory:frozenLabels}).safeParse(snapshot?.definitions)
+  const intakeDetails = z.array(z.object({label:z.string(), value:z.string()})).safeParse(frozenContext?.intakeDetails)
+  return {
+    intakeDetails: intakeDetails.success ? intakeDetails.data : undefined,
+    definitions: definitions.success ? definitions.data : undefined,
+    baseline: prior?.success ? prior.data : null, details,
+    fees: Array.isArray(snapshot?.fees) ? snapshot.fees.flatMap(f => f && typeof f === 'object' && !Array.isArray(f) && typeof f.reason === 'string' && typeof f.amount === 'number' ? [{ reason: f.reason, amount: f.amount }] : []) : [],
+    orderNo: frozenContext?.businessNo ?? frozenContext?.sourceId,
+    action: frozenContext?.intakeScene,
+    licensePlate: typeof frozenContext?.licensePlate === 'string' ? frozenContext.licensePlate : undefined
+  }
+}
+
 function acceptanceContextToken(taskId: string, snapshot: Awaited<ReturnType<typeof buildAcceptanceSnapshot>>) {
   return createHash('sha256').update(JSON.stringify([taskId, snapshot.context, snapshot.baseline, snapshot.fees])).digest('hex')
 }
@@ -112,8 +132,11 @@ export async function registerVehicleAcceptanceDraftRoutes(app: FastifyInstance,
       await lockAcceptanceParent(tx, target)
       await tx.$queryRaw`SELECT \`id\` FROM \`FulfillmentTask\` WHERE \`id\` = ${id} FOR UPDATE`
       const task = await tx.fulfillmentTask.findUniqueOrThrow({ where: { id }, include: signingTaskInclude })
-      const actor = await tx.account.findFirst({ where: { id: request.user.sub, userType: 'staff', status: 'active' }, select: { roles: true } })
-      if (!actor || !(await resolveRolePermissions(tx, actor.roles)).includes('fulfillment.acceptance.reopen') || !await canEditAcceptanceTask(tx, request.user.sub, task, request.user.sessionId)) throw createHttpError(403, '当前员工无权更正此验收版本')
+      const actor = await tx.account.findFirst({ where: { id: request.user.sub, userType: 'staff', status: 'active' }, select: { roles: true, staffScope: true, usesScopedRoleGrants: true } })
+      const storeId = await rentalStaffStore(tx, request.user.sub, request.user.sessionId)
+      const scope = storeId ? 'store' : actor?.staffScope
+      const roles = actor ? await staffScopeRoles(tx, request.user.sub, actor, scope ?? null, storeId) : []
+      if ((!storeId && scope !== 'headquarters') || !(await resolveRolePermissions(tx, roles, scope)).includes('fulfillment.acceptance.reopen') || !await canEditAcceptanceTask(tx, request.user.sub, task, request.user.sessionId)) throw createHttpError(403, '当前员工无权更正此验收版本')
       if (!openStatuses.includes(task.status) || !signable(task)) throw createHttpError(409, '订单节点已结束或改变，不能更正本次交接')
       await assertSigningOrderOpen(tx, task)
       const record = await tx.vehicleAcceptance.findUnique({ where: { taskId: id } })
@@ -149,14 +172,10 @@ export async function registerVehicleAcceptanceDraftRoutes(app: FastifyInstance,
     }
     const vehicle = task.order ? await app.prisma.vehicle.findUnique({ where: { id: task.order.vehicleId }, select: { licensePlate: true } }) : null
     const snapshot = await readAcceptanceSnapshot(app.prisma,task.id,record.version)
-    const frozenContext = snapshot?.context && typeof snapshot.context === 'object' && !Array.isArray(snapshot.context) ? snapshot.context : null
-    const prior = snapshot?.baseline && typeof snapshot.baseline==='object' && !Array.isArray(snapshot.baseline) ? acceptanceContentSchema.safeParse(snapshot.baseline.content) : null
-    const contract = snapshot?.contract && typeof snapshot.contract==='object' && !Array.isArray(snapshot.contract) ? snapshot.contract : null
-    const details = frozenContext ? {vehicleName:String(frozenContext.vehicleName??''),vin:String(frozenContext.vin??''),storeName:String(frozenContext.storeName??''),contractNo:String(contract?.id??'')} : undefined
-    const frozenLabels = z.array(z.object({code:z.string(), label:z.string()}))
-    const definitions = z.object({checks:frozenLabels, inventory:frozenLabels}).safeParse(snapshot?.definitions)
-    const intakeDetails = z.array(z.object({label:z.string(), value:z.string()})).safeParse(frozenContext?.intakeDetails)
-    const html = renderAcceptancePrint({ intakeDetails: intakeDetails.success ? intakeDetails.data : undefined, definitions: definitions.success ? definitions.data : undefined, superseded: requestedVersion < current.version, disputed: record.status === 'disputed', format: query.data.format, baseline:prior?.success ? prior.data : null, details, taskNo: task.taskNo, orderNo: String(frozenContext?.businessNo ?? frozenContext?.sourceId ?? task.cooperationService?.serviceNo ?? task.order?.orderNo ?? ''), action: String(frozenContext?.intakeScene ?? task.taskType), fees: Array.isArray(snapshot?.fees) ? snapshot.fees.flatMap(f => f && typeof f === 'object' && !Array.isArray(f) && typeof f.reason==='string' && typeof f.amount==='number' ? [{reason:f.reason,amount:f.amount}]:[]) : [], licensePlate: typeof frozenContext?.licensePlate === 'string' ? frozenContext.licensePlate : task.cooperationService?.licensePlate ?? vehicle?.licensePlate ?? '', version: record.version, contentHash: record.contentHash, content, photos,
+    const frozen = frozenPrintFields(snapshot)
+    const html = renderAcceptancePrint({ ...frozen, superseded: requestedVersion < current.version, disputed: record.status === 'disputed', format: query.data.format,
+      taskNo: task.taskNo, orderNo: String(frozen.orderNo ?? task.cooperationService?.serviceNo ?? task.order?.orderNo ?? ''), action: String(frozen.action ?? task.taskType),
+      licensePlate: frozen.licensePlate ?? task.cooperationService?.licensePlate ?? vehicle?.licensePlate ?? '', version: record.version, contentHash: record.contentHash, content, photos,
       signatures: record.signatures.filter(s => s.version === record.version && s.contentHash === record.contentHash).map(s => ({ role: s.role, signedAt: s.createdAt.toISOString(), strokes: s.strokes as Array<Array<{x:number;y:number}>> })) })
     return reply.header('Cache-Control', 'private, no-store').send(success({ html, version: record.version, format: query.data.format }))
   })
@@ -347,6 +366,30 @@ export async function registerVehicleAcceptanceDraftRoutes(app: FastifyInstance,
     const task = await accessibleTask(app, request, id)
     return success(await signAcceptance(app, request, task, 'staff'))
   })
+  app.get(`${prefix}/:id/acceptance/delegations/:delegationId`, { preHandler: [app.authenticate] }, async (request, reply) => {
+    ensureAcceptanceEnabled()
+    await ensurePlatformStaffPermission(app, request, 'rental.handoff.delegation.request')
+    const { id, delegationId } = request.params as { id: string; delegationId: string }
+    const review = await app.prisma.$transaction(async tx => {
+      await checkApprovedHandoffDelegation(tx, id, delegationId, request.user.sub)
+      const record = await tx.vehicleAcceptance.findUnique({ where: { taskId: id }, include: { task: { include: { order: true } } } })
+      if (!record?.contentHash || record.status !== 'awaiting_signatures') throw createHttpError(409, '门店尚未提交待签署验收版本')
+      const existing = await tx.vehicleAcceptanceSignature.findUnique({ where: { acceptanceId_version_role: { acceptanceId: record.id, version: record.version, role: 'staff' } } })
+      if (existing) throw createHttpError(409, '本版本的员工签名已完成')
+      const content = acceptanceContentSchema.parse(record.content)
+      const ids = acceptanceAssetIds(content)
+      const assets = await tx.fileAsset.findMany({ where: { id: { in: ids }, kind: acceptanceMediaKind(id) } })
+      if (assets.length !== ids.length) throw createHttpError(409, '本版本的验收照片缺失，请联系门店核对')
+      return { record, content, assets, snapshot: await readAcceptanceSnapshot(tx, id, record.version) }
+    })
+    const { record, content, assets, snapshot } = review
+    const photos = Object.fromEntries(await Promise.all(assets.map(async asset => [asset.id, await acceptancePhotoDataUrl(app, asset)])))
+    const frozen = frozenPrintFields(snapshot)
+    const html = renderAcceptancePrint({ ...frozen, format: 'a4', taskNo: record.task.taskNo, orderNo: String(frozen.orderNo ?? record.task.order?.orderNo ?? ''),
+      action: String(frozen.action ?? record.task.taskType), licensePlate: frozen.licensePlate ?? '', version: record.version, contentHash: record.contentHash!,
+      content, photos, signatures: [] })
+    return reply.header('Cache-Control', 'private, no-store').send(success({ version: record.version, contentHash: record.contentHash, html }))
+  })
   app.post(`${prefix}/:id/acceptance/delegations/:delegationId/sign`, { preHandler: [app.authenticate] }, async request => {
     ensureAcceptanceEnabled()
     await ensurePlatformStaffPermission(app, request, 'rental.handoff.delegation.request')
@@ -373,6 +416,10 @@ async function signAcceptance(app: FastifyInstance, request: FastifyRequest, tar
     if (!record || !['awaiting_signatures', 'completed'].includes(record.status) || record.version !== body.expectedVersion || record.contentHash !== body.contentHash) throw createHttpError(409, '签署版本不一致，请重新阅读确认')
     const existing = await tx.vehicleAcceptanceSignature.findUnique({ where: { acceptanceId_version_role: { acceptanceId: record.id, version: record.version, role } } })
     if (existing) {
+      if (delegationId && !await tx.fulfillmentTaskLog.findFirst({ where: { taskId, operatorId: request.user.sub, action: 'acceptance_signed', AND: [
+        { metadata: { path: '$.delegationId', equals: delegationId } }, { metadata: { path: '$.version', equals: record.version } },
+        { metadata: { path: '$.contentHash', equals: body.contentHash } }
+      ] }, select: { id: true } })) throw createHttpError(403, '请使用本人签署时使用的代办申请')
       const stored = acceptanceSignatureSchema.safeParse({ ...body, strokes: existing.strokes })
       const sameStrokes = stored.success && stored.data.strokes.length === body.strokes.length && stored.data.strokes.every((stroke, i) => stroke.length === body.strokes[i].length && stroke.every((point, j) => {
         const submitted = body.strokes[i][j]

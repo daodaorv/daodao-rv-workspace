@@ -1,4 +1,5 @@
 import type { Prisma } from '@prisma/client'
+import { rentalWindowLock } from './rental-inventory.js'
 import { createBusinessHttpError } from '../lib/http-error.js'
 import { createOrReusePickupTaskForOrder } from './order-fulfillment-service.js'
 import { createPlatformHandoffPlan } from './handoff-platform-plan.js'
@@ -70,12 +71,26 @@ export async function progressRentalPayment(tx: Prisma.TransactionClient, orderI
   if (!decision.eligible) return blocked(decision.reason!)
   if (decision.nextStatus === 'ready') {
     await tx.$queryRaw`SELECT \`id\` FROM \`Vehicle\` WHERE \`id\` = ${order.vehicleId} FOR UPDATE`
-    const conflict = await tx.vehicleLock.findFirst({ where: {
-      vehicleId: order.vehicleId, releasedAt: null, expiresAt: { gt: new Date() },
-      startDate: { lte: order.returnTime }, endDate: { gte: order.pickupTime },
-      OR: [{ orderNo: null }, { orderNo: { not: order.orderNo } }, { accountId: { not: order.accountId } }]
+    const conflict = await tx.vehicleLock.findFirst({ where: { vehicleId: order.vehicleId,
+      AND: [rentalWindowLock(new Date(), order.pickupTime, order.returnTime),
+        { OR: [{ orderNo: null }, { orderNo: { not: order.orderNo } }, { accountId: { not: order.accountId } }] }]
     } })
     if (conflict) return blocked('车辆库存已被其他订单锁定')
+  }
+  // The channel callback and timeout worker must commit the receipt and fulfillment together.
+  for (const payment of payments) {
+    const params = payment.paymentParams
+    if (!params || typeof params !== 'object' || Array.isArray(params) || params.mode !== 'online' || params.reviewRequired !== true) continue
+    if (params.closedOrderReceipt === true || typeof params.transactionId !== 'string' || !['wechat', 'alipay'].includes(payment.paymentMethod)) {
+      throw createBusinessHttpError(409, '在线收款信息不完整，请核查后再推进')
+    }
+    const posted = await tx.financialPostingLedger.updateMany({
+      where: { idempotencyKey: 'online_payment:' + payment.paymentMethod + ':' + params.transactionId, orderId, relatedType: 'order_payment',
+        relatedId: payment.id, amount: payment.amount, postingType: 'online_payment', status: 'pending_review' },
+      data: { status: 'posted', description: '小程序在线支付到账' }
+    })
+    if (posted.count !== 1) throw createBusinessHttpError(409, '在线收款流水不匹配，请核查后再推进')
+    await tx.payment.update({ where: { id: payment.id }, data: { paymentParams: { ...params, reviewRequired: false } } })
   }
   await transitionRentalMembershipBenefits(tx, orderId, 'consume')
   const saved = order.status === decision.nextStatus ? order : await tx.order.update({ where: { id: orderId }, data: { status: decision.nextStatus } })

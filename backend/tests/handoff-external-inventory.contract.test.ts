@@ -16,7 +16,7 @@ it('同车并发外部委托仅一笔占用；包含整备，重放不重复锁�
     await db.vehicle.update({where:{id:vehicle.id},data:{licensePlate:plate}})
     await db.handoffProject.create({data:{code,currentVersion:1,revisions:{create:{version:1,name:'整备',acceptance:'验收',unit:'occurrence',trigger:'before_pickup_24h',externalCents:200,storeCents:100,actorId:account.id}}}})
     const start=new Date('2090-05-10T10:00:00Z'), end=new Date('2090-05-12T18:00:00Z')
-    const payload={requestKey:'external-inventory-test-1',externalOrderNo:'ext-1',vehiclePlate:plate,payer:{type:'temporary' as const,name:'临时',contact:'测试'},plannedPickupAt:start.toISOString(),plannedReturnAt:end.toISOString(),lines:[{code,version:1,storeId:store.id}]}
+    const payload={requestKey:'external-inventory-test-1',externalOrderNo:'ext-1',vehiclePlate:plate,payer:{type:'temporary' as const,name:'临时',contact:'测试'},plannedPickupAt:start.toISOString(),inventoryEndAt:end.toISOString(),lines:[{code,version:1,storeId:store.id}]}
     const submit=(body:typeof payload)=>createHandoffExternalOrder(db,account.id,body)
     const bodies=[payload,{...payload,requestKey:'external-inventory-test-2',externalOrderNo:'ext-2'}]
     const results=await Promise.allSettled(bodies.map(submit))
@@ -28,7 +28,7 @@ it('同车并发外部委托仅一笔占用；包含整备，重放不重复锁�
     expect(locks[0]).toMatchObject({vehicleId:vehicle.id,startDate:new Date(start.getTime()-86400000),endDate:end})
     expect(await checkRentalWindowOccupancy(db,vehicle.id,start,end)).toBe(false)
     // Overriding only the end must not disable automatic pre-pickup coverage.
-    const extended=await createHandoffExternalOrder(db,account.id,{...payload,requestKey:'external-end-only',externalOrderNo:'ext-end-only',plannedPickupAt:'2095-05-10T10:00:00Z',plannedReturnAt:'2095-05-12T18:00:00Z',inventoryEndAt:'2095-05-13T18:00:00Z'})
+    const extended=await createHandoffExternalOrder(db,account.id,{...payload,requestKey:'external-end-only',externalOrderNo:'ext-end-only',plannedPickupAt:'2095-05-10T10:00:00Z',inventoryEndAt:'2095-05-13T18:00:00Z'})
     expect(await db.vehicleLock.findMany({where:{orderNo:`HANDOFF:${extended.id}`}})).toEqual([expect.objectContaining({vehicleId:vehicle.id,startDate:new Date('2095-05-09T10:00:00Z'),endDate:new Date('2095-05-13T18:00:00Z')})])
     const temp=await submit({...payload,vehiclePlate:'纯代办车',requestKey:'external-inventory-test-3'})
     expect(await db.vehicleLock.count({where:{orderNo:`HANDOFF:${temp.id}`}})).toBe(0)
@@ -38,21 +38,21 @@ it('同车并发外部委托仅一笔占用；包含整备，重放不重复锁�
     const repair=(from:string,to:string)=>app.inject({method:'POST',url:'/api/admin/v1/service-work-orders',headers:{authorization:`Bearer ${login.json().data.token}`},payload:{serviceType:'repair',vehicleId:vehicle.id,publishedAmountCents:0,executorAmountCents:0,inventoryStartAt:from,inventoryEndAt:to}})
     // External order first: even its pre-pickup prep time is unavailable for repair.
     expect((await repair('2090-05-09T12:00:00Z','2090-05-09T14:00:00Z')).statusCode).toBe(409)
-    const other={...payload,requestKey:'external-inventory-cross-4',plannedPickupAt:'2091-06-10T10:00:00Z',plannedReturnAt:'2091-06-12T18:00:00Z'}
-    const created=await repair(other.plannedPickupAt,other.plannedReturnAt)
+    const other={...payload,requestKey:'external-inventory-cross-4',plannedPickupAt:'2091-06-10T10:00:00Z',inventoryEndAt:'2091-06-12T18:00:00Z'}
+    const created=await repair(other.plannedPickupAt,other.inventoryEndAt)
     expect(created.statusCode,created.body).toBe(200)
     await expect(submit(other)).rejects.toMatchObject({statusCode:409})
-    const race={...other,requestKey:'external-inventory-cross-5',plannedPickupAt:'2092-06-10T10:00:00Z',plannedReturnAt:'2092-06-12T18:00:00Z'}
-    const [external,status]=await Promise.all([submit(race).then(()=>200,(err:{statusCode:number})=>err.statusCode),repair(race.plannedPickupAt,race.plannedReturnAt).then(r=>r.statusCode)])
+    const race={...other,requestKey:'external-inventory-cross-5',plannedPickupAt:'2092-06-10T10:00:00Z',inventoryEndAt:'2092-06-12T18:00:00Z'}
+    const [external,status]=await Promise.all([submit(race).then(()=>200,(err:{statusCode:number})=>err.statusCode),repair(race.plannedPickupAt,race.inventoryEndAt).then(r=>r.statusCode)])
     expect([external,status].sort()).toEqual([200,409])
     const customerLock=(from:string,to:string)=>app.inject({method:'POST',url:'/api/v1/vehicles/lock',headers:{authorization:`Bearer ${login.json().data.token}`},payload:{vehicleId:vehicle.id,startDate:from,endDate:to}})
-    const clientRace={...race,requestKey:'external-inventory-platform-6',plannedPickupAt:'2093-06-10T10:00:00Z',plannedReturnAt:'2093-06-12T18:00:00Z'}
-    const publicFirst=await customerLock(clientRace.plannedPickupAt,clientRace.plannedReturnAt)
+    const clientRace={...race,requestKey:'external-inventory-platform-6',plannedPickupAt:'2093-06-10T10:00:00Z',inventoryEndAt:'2093-06-12T18:00:00Z'}
+    const publicFirst=await customerLock(clientRace.plannedPickupAt,clientRace.inventoryEndAt)
     expect(publicFirst.statusCode,publicFirst.body).toBe(200)
     await expect(submit(clientRace)).rejects.toMatchObject({statusCode:409})
     expect((await customerLock(start.toISOString(),end.toISOString())).statusCode).toBe(409)
-    const cross={...clientRace,requestKey:'external-inventory-platform-7',plannedPickupAt:'2094-06-10T10:00:00Z',plannedReturnAt:'2094-06-12T18:00:00Z'}
-    const outcomes=await Promise.all([submit(cross).then(()=>200,(err:{statusCode:number})=>err.statusCode),customerLock(cross.plannedPickupAt,cross.plannedReturnAt).then(r=>r.statusCode)])
+    const cross={...clientRace,requestKey:'external-inventory-platform-7',plannedPickupAt:'2094-06-10T10:00:00Z',inventoryEndAt:'2094-06-12T18:00:00Z'}
+    const outcomes=await Promise.all([submit(cross).then(()=>200,(err:{statusCode:number})=>err.statusCode),customerLock(cross.plannedPickupAt,cross.inventoryEndAt).then(r=>r.statusCode)])
     expect(outcomes.sort()).toEqual([200,409])
     const repairWindow=['2097-06-10T10:00:00Z','2097-06-12T18:00:00Z'] as const
     const repairVsBooking=await Promise.all([repair(...repairWindow),customerLock(...repairWindow)])
@@ -66,10 +66,10 @@ it('同车并发外部委托仅一笔占用；包含整备，重放不重复锁�
       expect(conflict.statusCode,conflict.body).toBe(409)
       expect(await db.vehicleLock.count({where:{vehicleId:vehicle.id,releasedAt:null,startDate:{lt:new Date(to)},endDate:{gt:new Date(from)}}})).toBe(1)
     }
-    expect(await db.vehicleLock.count({where:{vehicleId:vehicle.id,releasedAt:null,startDate:{lt:new Date(race.plannedReturnAt)},endDate:{gt:new Date(race.plannedPickupAt)}}})).toBe(1)
+    expect(await db.vehicleLock.count({where:{vehicleId:vehicle.id,releasedAt:null,startDate:{lt:new Date(race.inventoryEndAt)},endDate:{gt:new Date(race.plannedPickupAt)}}})).toBe(1)
     const details=()=>app.inject({url:'/api/admin/v1/handoff-services/orders/'+order.id,headers:{authorization:'Bearer '+login.json().data.token}})
     expect((await details()).json().data.canCancel).toBe(true)
-    const reschedule=(year:number,version:number,targetPlate=plate)=>app.inject({method:'PATCH',url:`/api/admin/v1/handoff-services/orders/${order.id}/schedule`,headers:{authorization:`Bearer ${login.json().data.token}`},payload:{version,vehiclePlate:targetPlate,plannedPickupAt:`${year}-06-10T10:00:00Z`,plannedReturnAt:`${year}-06-12T18:00:00Z`,reason:'调整交车档期'}})
+    const reschedule=(year:number,version:number,targetPlate=plate)=>app.inject({method:'PATCH',url:`/api/admin/v1/handoff-services/orders/${order.id}/schedule`,headers:{authorization:`Bearer ${login.json().data.token}`},payload:{version,vehiclePlate:targetPlate,plannedPickupAt:`${year}-06-10T10:00:00Z`,plannedReturnAt:null,inventoryEndAt:`${year}-06-12T18:00:00Z`,reason:'调整交车档期'}})
     const otherStore=await db.store.findFirstOrThrow({where:{id:{not:store.id}}})
     const staff=(phone:string,storeId:string,execute:boolean)=>db.account.create({data:{phone,nickname:'改期通知测试',passwordHash:'disabled-test-login',userType:'staff',staffScope:'store',roles:execute?[{id:5,code:'store_operator',name:'门店运营',type:'admin'}]:[],staffStores:{create:{storeId}}}})
     const worker=await staff('13981111911',store.id,true)

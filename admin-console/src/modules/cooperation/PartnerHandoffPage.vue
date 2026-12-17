@@ -16,7 +16,7 @@
         <p v-if="!rentals.length && !busy && !error">暂无车辆订单</p>
         <article v-for="r in rentals" :key="r.orderNo">
           <strong>{{ r.vehicle.licensePlate }} · {{ r.vehicle.name }}</strong>
-          <p>{{ r.orderNo }} · {{ rentalStates[r.status] || r.status }}</p>
+          <p>{{ r.orderNo }} · {{ Object.prototype.hasOwnProperty.call(rentalStates, r.status) ? rentalStates[r.status] : '状态待核对' }}</p>
           <p>取车 {{ date(r.pickupTime) }} · {{ r.pickupStore.name }}</p>
           <p>还车 {{ date(r.returnTime) }} · {{ r.returnStore.name }}</p>
         </article>
@@ -59,7 +59,7 @@ const token=ref(''),partnerName=ref(''),error=ref(''),busy=ref(false)
 const orders=ref<Order[]>([]),page=ref(1),hasMore=ref(false)
 interface Rental {orderNo:string;status:string;pickupTime:string;returnTime:string;vehicle:{name:string;licensePlate:string|null};pickupStore:{name:string};returnStore:{name:string}}
 const rentals=ref<Rental[]>([]),vehicles=ref(false),vehiclePage=ref(1),vehicleMore=ref(false)
-const rentalStates:Record<string,string>={pending:'待付款',pending_payment:'待付款',paid:'已付款',ready:'待取车',in_use:'用车中',returned:'已还车',completed:'已完成',cancelled:'已取消',refunded:'已退款'}
+const rentalStates:Record<string,string>={pending:'待付款',pending_payment:'待付款',paid:'已付款',confirmed:'已确认',ready:'待取车',in_use:'用车中',suspended:'还车异常处理中',settled_pending_payment:'异常费用待补款',returned:'已还车',completed:'已完成',cancelled:'已取消',refunded:'已退款'}
 const date=(value:string)=>new Date(value).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false})
 function loadVehicles(target:number){return perform(async()=>{
   vehicles.value=true

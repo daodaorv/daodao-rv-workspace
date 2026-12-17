@@ -801,10 +801,19 @@ describe('fulfillment contract', () => {
       expect(result.statusCode, result.body).toBe(200)
       expect(result.headers['cache-control']).toBe('no-store')
       expect(result.json().data).toEqual({ phone: order.contactPhone })
+      const returnStoreId = 'store_sh_001'
+      await prisma.order.update({ where: { id: orderId }, data: { returnStoreId } })
+      await prisma.staffStoreRoleGrant.create({ data: { accountId: mobileAdminId, storeId: order.pickupStoreId, roleCode } })
+      await prisma.account.update({ where: { id: mobileAdminId }, data: { usesScopedRoleGrants: true } })
+      expect((await dial()).statusCode).toBe(200)
+      await selectWorkspace(mobileAdminToken, returnStoreId)
+      expect((await dial()).statusCode).toBe(403)
+      await selectWorkspace(mobileAdminToken, order.pickupStoreId)
       await prisma.order.update({ where: { id: orderId }, data: { status: 'completed' } })
       expect((await dial()).statusCode).toBe(409)
     } finally {
-      await prisma.account.update({ where: { id: mobileAdminId }, data: { roles: account.roles as Prisma.InputJsonValue } })
+      await prisma.account.update({ where: { id: mobileAdminId }, data: { roles: account.roles as Prisma.InputJsonValue, usesScopedRoleGrants: account.usesScopedRoleGrants } })
+      await prisma.staffStoreRoleGrant.deleteMany({ where: { accountId: mobileAdminId, roleCode } })
       await selectWorkspace(mobileAdminToken, order.pickupStoreId)
       await prisma.adminRolePermission.delete({ where: { roleCode } })
     }
@@ -962,6 +971,39 @@ describe('fulfillment contract', () => {
       await prisma.staffStoreBinding.upsert({ where: { accountId_storeId: binding }, create: binding, update: {} })
       await selectWorkspace(mobileAdminToken, base.storeId)
       await prisma.notificationMessage.deleteMany({ where: { id: { startsWith: prefix } } })
+    }
+  })
+
+  it('取还车生产通知只允许当前有办理岗位的门店员工查看和标记已读', async () => {
+    const prefix = randomUUID()
+    const roleCode = 'handoff_notice_test'
+    const storeId = 'store_hz_001'
+    const account = await prisma.account.findUniqueOrThrow({ where: { id: mobileAdminId } })
+    const grant = { accountId: mobileAdminId, storeId, roleCode }
+    const headers = { authorization: `Bearer ${mobileAdminToken}` }
+    const url = '/api/ops/v1/handoff-notifications'
+    const types = ['handoff_service_due', 'handoff_schedule_changed', 'handoff_return_store_changed', 'handoff_order_cancelled']
+    const rows = types.map((type, index) => ({ id: `${prefix}-${index}`, type, storeId, status: 'sent', title: '取还车提醒', content: '请处理', createdAt: new Date('2099-01-01') }))
+    const list = async () => (await app.inject({ url, headers })).json().data.items as { id: string; readAt: string | null }[]
+    const mark = (id: string) => app.inject({ method: 'PUT', url: `${url}/${id}/read`, headers })
+    try {
+      await prisma.adminRolePermission.create({ data: { roleCode, roleName: '取还车通知测试', permissions: ['handoff.orders.execute'] } })
+      await prisma.account.update({ where: { id: mobileAdminId }, data: { roles: [{ id: 905, code: roleCode, name: '取还车通知测试', type: 'admin' }], usesScopedRoleGrants: true } })
+      await prisma.notificationMessage.createMany({ data: [...rows, { ...rows[0], id: `${prefix}-other`, storeId: 'store_hz_002' }] })
+      expect((await list()).filter(item => item.id.startsWith(prefix))).toEqual([])
+      expect((await mark(rows[0].id)).statusCode).toBe(404)
+      await prisma.staffStoreRoleGrant.create({ data: grant })
+      expect((await list()).filter(item => item.id.startsWith(prefix)).map(item => item.id).sort()).toEqual(rows.map(row => row.id))
+      expect((await mark(`${prefix}-other`)).statusCode).toBe(404)
+      const read = await mark(rows[0].id)
+      expect(read.statusCode, read.body).toBe(200)
+      expect((await list()).find(item => item.id === rows[0].id)?.readAt).toBe(read.json().data.readAt)
+    } finally {
+      await prisma.staffNoticeRead.deleteMany({ where: { messageId: { startsWith: prefix } } })
+      await prisma.notificationMessage.deleteMany({ where: { id: { startsWith: prefix } } })
+      await prisma.staffStoreRoleGrant.deleteMany({ where: grant })
+      await prisma.account.update({ where: { id: mobileAdminId }, data: { roles: account.roles as Prisma.InputJsonValue, usesScopedRoleGrants: account.usesScopedRoleGrants } })
+      await prisma.adminRolePermission.deleteMany({ where: { roleCode } })
     }
   })
 
@@ -1747,11 +1789,16 @@ it.each(['普通租赁', '特惠租赁'])('%s从预订付款、交还车到分�
     expect(allocations.filter(row => row.partyRole === 'hosting_owner').map(row => row.partyId).sort()).toEqual((special ? owners.slice(0, 1) : owners).map(row => row.id).sort())
     expect(allocations.reduce((total, row) => total + row.amountCents, 0)).toEqual(allocations[0].basisCents)
     if (!special) {
+      const wholeLedger = await app.inject({ url: '/api/admin/v1/hosting/income-ledger?accountId=' + owners[0].id, headers })
+      expect(wholeLedger.statusCode, wholeLedger.body).toBe(200)
+      expect(wholeLedger.json().data.incomeRecords).toContainEqual(expect.objectContaining({
+        id: orderId, ownerNames: expect.arrayContaining(owners.map(row => row.nickname))
+      }))
       for (const [index, owner] of owners.entries()) {
         const vehicleId = index === 0 ? original.id : replacement.id
         const ledger = await app.inject({ url: '/api/admin/v1/hosting/income-ledger?accountId=' + owner.id + '&vehicleId=' + vehicleId, headers })
         expect(ledger.statusCode, ledger.body).toBe(200)
-        expect(ledger.json().data.incomeRecords).toContainEqual(expect.objectContaining({ id: orderId, ownerNames: expect.arrayContaining(owners.map(row => row.nickname)) }))
+        expect(ledger.json().data.incomeRecords).toContainEqual(expect.objectContaining({ id: orderId, vehicleId, accountId: owner.id, ownerNames: [owner.nickname] }))
       }
     }
     if (special) {
