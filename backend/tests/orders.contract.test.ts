@@ -574,7 +574,7 @@ describe('orders contract', () => {
       const contactInfo={name:'张三',phone:'13800000000',ocrToken:await createOcrToken()}
       const [rental,external]=await Promise.all([
         pilot.inject({method:'POST',url:'/api/v1/orders',headers:{authorization:`Bearer ${accessToken}`},payload:{vehicleId:vehicle.id,pickupStoreId:storeId,returnStoreId:storeId,pickupTime:'2027-05-20 10:00:00',returnTime:'2027-05-22 10:00:00',rentalNoticeVersion:notice.version,rentalNoticeAccepted:true,insuranceType:'basic',contactInfo}}),
-        pilot.inject({method:'POST',url:'/api/admin/v1/handoff-services/orders',headers:{authorization:`Bearer ${adminToken}`},payload:{requestKey:'formal-order-race-external',externalOrderNo:'race-external',vehiclePlate:vehicle.licensePlate,payer:{type:'temporary',name:'委托人',contact:'测试'},plannedPickupAt:'2027-05-20T10:00:00+08:00',plannedReturnAt:'2027-05-22T10:00:00+08:00',lines:[{code,version:1,storeId}]}})
+        pilot.inject({method:'POST',url:'/api/admin/v1/handoff-services/orders',headers:{authorization:`Bearer ${adminToken}`},payload:{requestKey:'formal-order-race-external',externalOrderNo:'race-external',vehiclePlate:vehicle.licensePlate,payer:{type:'temporary',name:'委托人',contact:'测试'},plannedPickupAt:'2027-05-20T10:00:00+08:00',inventoryEndAt:'2027-05-22T10:00:00+08:00',lines:[{code,version:1,storeId}]}})
       ])
       expect([rental.statusCode,external.statusCode].sort(),[rental.body,external.body].join(' / ')).toEqual([200,409])
     } finally { await pilot.close(); vi.unstubAllEnvs() }

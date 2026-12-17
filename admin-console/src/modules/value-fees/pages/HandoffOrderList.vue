@@ -32,7 +32,7 @@
       <form v-if="selected" @submit.prevent="saveSchedule">
         <p>订单 {{selected.externalOrderNo}} · 原车牌 {{selected.vehiclePlate}}。如新档期冲突，将保留原安排。</p>
         <label>执行车牌<input required v-model.trim="draft.vehiclePlate" maxlength="191"></label>
-        <label v-for="field in dateFields" :key="field.key">{{field.label}}（本地时间）<input v-model="draft[field.key]" type="datetime-local" step="any"></label>
+        <label v-for="field in scheduleFields" :key="field.key">{{field.label}}（本地时间）<input v-model="draft[field.key]" type="datetime-local" step="any"></label>
         <template v-if="!draft.plannedPickupAt"><label v-for="line in inspections" :key="line.id">{{line.revision.name}}约定查验时间<input v-model="inspectionDates[line.id]" type="datetime-local" step="any" required></label></template>
         <label>变更原因<input required v-model.trim="draft.reason" maxlength="300"></label>
         <p v-if="scheduleError" role="alert">{{scheduleError}}</p>
@@ -54,17 +54,25 @@ import {computed,onMounted,ref} from 'vue'
 import {request} from '@/api/http'
 import { ElMessageBox } from 'element-plus'
 interface Line {id:string;status:string;dueAt:string|null;postedStoreCents?:number|null;store:{name:string};revision:{trigger:string;name:string;acceptance:string;externalCents?:number;storeCents?:number}}
-interface Order {id:string;version:number;source:string;externalOrderNo:string|null;platformOrderId:string|null;vehiclePlate:string;lines:Line[];plannedPickupAt:string|null;plannedReturnAt:string|null;inventoryStartAt?:string;inventoryEndAt?:string}
+interface Order {id:string;canCancel:boolean;version:number;source:string;externalOrderNo:string|null;platformOrderId:string|null;vehiclePlate:string;lines:Line[];plannedPickupAt:string|null;plannedReturnAt:string|null;inventoryStartAt?:string;inventoryEndAt?:string}
 const selected=ref<Order|null>(null),editing=ref(false),saving=ref(false),scheduleError=ref('')
 const dateFields=[{key:'plannedPickupAt',label:'计划交车'},{key:'plannedReturnAt',label:'计划还车'},{key:'inventoryStartAt',label:'库存占用开始'},{key:'inventoryEndAt',label:'库存占用结束'}] as const
 const draft=ref({vehiclePlate:'',reason:'',plannedPickupAt:'',plannedReturnAt:'',inventoryStartAt:'',inventoryEndAt:''})
 const inspectionDates=ref<Record<string,string>>({})
 const inspections=computed(()=>selected.value?.lines.filter(l=>l.revision.trigger==='before_pickup_48h') ?? [])
-function editSchedule(row:Order){
+const scheduleFields=computed(()=>dateFields.filter(field=>field.key!=='plannedReturnAt' || selected.value?.lines.some(line=>line.revision.trigger==='return')))
+async function editSchedule(item:Order){
+  // 列表按状态或门店筛选后可能只含部分项目，改期必须使用整单。
+  let row:Order
+  try {
+    row=await request<Order>('/admin/v1/handoff-services/orders/'+encodeURIComponent(item.id))
+    if(!row.canCancel)throw new Error('委托已变化或已开始办理，请刷新')
+  }catch(e){error.value=e instanceof Error?e.message:'读取委托失败';return}
   inspectionDates.value={}
   for(const line of row.lines){if(line.dueAt && !row.plannedPickupAt){const d=new Date(line.dueAt);inspectionDates.value[line.id]=new Date(+d-d.getTimezoneOffset()*60000).toISOString().slice(0,-1)}}
   selected.value=row;draft.value.vehiclePlate=row.vehiclePlate;draft.value.reason='';scheduleError.value=''
-  for(const {key} of dateFields){const d=row[key]?new Date(row[key]!):null;draft.value[key]=d?new Date(+d-d.getTimezoneOffset()*60000).toISOString().slice(0,-1):''}
+  draft.value.plannedReturnAt=''
+  for(const {key} of scheduleFields.value){const d=row[key]?new Date(row[key]!):null;draft.value[key]=d?new Date(+d-d.getTimezoneOffset()*60000).toISOString().slice(0,-1):''}
   editing.value=true
 }
 async function saveSchedule(){

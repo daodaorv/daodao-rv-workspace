@@ -63,11 +63,13 @@ export async function createHandoffExternalOrder(db: PrismaClient, accountId: st
         orderBy:{version:'desc'},select:{version:true,discountBps:true}})
     }
     if(await tx.store.count({where:{id:{in:stores},status:'active'}})!==stores.length)throw createHttpError(400,'执行门店未启用')
+    let hasReturn=false
     const lines=[]
     for(const l of body.lines){
       const project=await tx.handoffProject.findUnique({where:{code:l.code},include:{revisions:{where:{version:l.version}}}})
       if(!project?.active || project.currentVersion!==l.version || !project.revisions.length)throw createHttpError(409,'项目已停用或报价已变更，请刷新')
       const trigger=project.revisions[0].trigger
+      if(trigger==='return')hasReturn=true
       const agreed=l.agreedAt ? new Date(l.agreedAt) : null
       if(agreed && (trigger!=='before_pickup_48h' || pickup))throw createHttpError(400,'约定查验时间仅用于没有交车时间的独立查验')
       if(['pickup','before_pickup_48h','before_pickup_24h'].includes(trigger)&&!pickup&&!agreed)throw createHttpError(400,'所选项目需要交车时间或独立查验约定时间')
@@ -76,6 +78,7 @@ export async function createHandoffExternalOrder(db: PrismaClient, accountId: st
       lines.push({storeId:l.storeId,projectCode:l.code,projectVersion:l.version,dueAt,
         status:dueAt && dueAt.getTime()>Date.now()?'scheduled':'pending'})
     }
+    validateReturnPlan(drop,hasReturn)
     const occupancy=await resolveHandoffOccupancy(tx,body,pickup,drop,lines,selfPartnerId)
     const order=await tx.handoffServiceOrder.create({data:{...key,source:'external',requestHash:hash,externalOrderNo:body.externalOrderNo,vehiclePlate:body.vehiclePlate,
       ...(body.payer.type==='partner'?{payerPartnerId:body.payer.partnerId}:{temporaryPayer:body.payer.name,payerContact:body.payer.contact}),
@@ -85,6 +88,10 @@ export async function createHandoffExternalOrder(db: PrismaClient, accountId: st
     if (lines.some(line => line.status === 'pending')) await notifyNewPendingLines(tx, order.id)
     return order
   }, {isolationLevel:'ReadCommitted'})
+}
+
+export function validateReturnPlan(drop:Date|null, hasReturn:boolean) {
+  if (drop && !hasReturn) throw createHttpError(400,'未选择收车项目，不能填写计划还车时间，请使用库存占用结束时间')
 }
 
 export async function resolveHandoffOccupancy(tx:Prisma.TransactionClient,body:{vehiclePlate:string;inventoryStartAt?:string;inventoryEndAt?:string},pickup:Date|null,drop:Date|null,lines:{dueAt:Date|null}[],selfPartnerId?:string){

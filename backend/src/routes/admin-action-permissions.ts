@@ -23,7 +23,7 @@ const adminActionRules: AdminActionRule[] = [
   { methods: ['GET'], pattern: /^\/v1\/handoff-services\/order-options$/, actionCode: 'handoff.orders.create' },
   { methods: ['GET'], pattern: /^\/v1\/handoff-services\/orders(?:\/[^/]+)?$/, actionCode: 'handoff.orders.view' },
   { methods: ['POST'], pattern: /^\/v1\/handoff-services\/orders$/, actionCode: 'handoff.orders.create' },
-  { methods: ['POST'], pattern: /^\/v1\/handoff-services\/orders\/[^/]+\/cancel$/, actionCode: 'handoff.orders.create' },
+  { methods: ['POST'], pattern: /^\/v1\/handoff-services\/orders\/[^/]+\/(?:cancel|correct-return)$/, actionCode: 'handoff.orders.create' },
   { methods: ['PATCH'], pattern: /^\/v1\/handoff-services\/orders\/[^/]+\/schedule$/, actionCode: 'handoff.orders.create' },
   { pattern: /^\/v1\/handoff-services\/projects(?:\/[^/]+)?$/, actionCode: 'handoff.catalog.manage' },
   { methods: ['GET'], pattern: /^\/v1\/handoff-delegations$/, actionCode: 'rental.handoff.delegation.review' },

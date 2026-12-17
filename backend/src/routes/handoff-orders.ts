@@ -1,4 +1,5 @@
-import { createHandoffExternalOrder, handoffOrderPayload, resolveHandoffOccupancy } from '../services/handoff-external-order.js'
+import { releaseFinishedHandoffLock } from '../services/handoff-inventory-release.js'
+import { createHandoffExternalOrder, validateReturnPlan, handoffOrderPayload, resolveHandoffOccupancy } from '../services/handoff-external-order.js'
 import { notifyHandoffStore } from '../services/handoff-store-notification.js'
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
@@ -80,6 +81,7 @@ export async function registerHandoffOrderRoutes(app: FastifyInstance) {
       const order=await tx.handoffServiceOrder.findUnique({where:{id:orderId},include:{lines:{include:{revision:{select:{trigger:true}}}},_count:{select:{parkingIntervals:true}}}})
       if(!order || order.source!=='external' || order.creatorId!==req.user.sub || !['store','platform'].includes(ctx.dataScope.type) || (ctx.dataScope.type==='store' && order.lines.some(l=>l.storeId!==ctx.dataScope.storeId)))throw createHttpError(404,'未找到可调整的本人外部委托')
       if(order.version!==body.version || order._count.parkingIntervals || !order.lines.length || order.lines.some(l=>!['scheduled','pending'].includes(l.status)))throw createHttpError(409,'委托已变化或已开始办理，请刷新')
+      validateReturnPlan(drop,order.lines.some(line=>line.revision.trigger==='return'))
       if(Object.keys(body.inspectionTimes ?? {}).some(id=>pickup || !order.lines.some(l=>l.id===id && l.revision.trigger==='before_pickup_48h')))throw createHttpError(400,'约定查验时间仅适用于本单独立查验行')
       const changes=order.lines.map(line=>{
         const trigger=line.revision.trigger
@@ -98,7 +100,7 @@ export async function registerHandoffOrderRoutes(app: FastifyInstance) {
         if(!updated.count)throw createHttpError(409,'服务状态已变化，请刷新')
       }
       const result=await tx.handoffServiceOrder.update({where:{id:orderId},data:{vehiclePlate:body.vehiclePlate,plannedPickupAt:pickup,plannedReturnAt:drop,version:{increment:1}},select:{id:true,version:true}})
-      await tx.adminAuditLog.create({data:{module:'handoff',action:'handoff.orders.schedule',targetType:'handoff_service_order',targetId:orderId,actorId:req.user.sub,reason:body.reason,before:{plate:order.vehiclePlate,version:order.version},after:{plate:body.vehiclePlate,version:result.version}}})
+      await tx.adminAuditLog.create({data:{module:'handoff',action:'handoff.orders.schedule',targetType:'handoff_service_order',targetId:orderId,actorId:req.user.sub,reason:body.reason,before:{plate:order.vehiclePlate,version:order.version,plannedReturnAt:order.plannedReturnAt?.toISOString() ?? null},after:{plate:body.vehiclePlate,version:result.version,plannedReturnAt:body.plannedReturnAt}}})
       for (const storeId of new Set(order.lines.map(line => line.storeId))) {
         await notifyHandoffStore(tx, storeId, {
           type: 'handoff_schedule_changed', title: '外部委托安排已调整',
@@ -138,5 +140,50 @@ export async function registerHandoffOrderRoutes(app: FastifyInstance) {
     const body=handoffOrderPayload.parse(req.body)
     if(ctx.dataScope.type==='store' && body.lines.some(l=>l.storeId!==ctx.dataScope.storeId)) throw createHttpError(403,'只能为当前门店代录')
     return success(await createHandoffExternalOrder(app.prisma, req.user.sub, body))
+  })
+}
+
+export async function registerHandoffReturnCorrection(app: FastifyInstance) {
+  app.post('/v1/handoff-services/orders/:id/correct-return', {preHandler:[app.authenticate]}, async req => {
+    const { dataScope } = await getAdminAuthorizationContext(app, req, 'handoff.orders.create')
+    const { id: orderId } = z.object({id}).parse(req.params)
+    const { version, reason } = z.object({version:z.number().int().positive(),reason:z.string().trim().min(1).max(300)}).strict().parse(req.body)
+    const actorId = req.user.sub
+    return success(await app.prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT id FROM HandoffServiceOrder WHERE id = ${orderId} FOR UPDATE`
+      const order = await tx.handoffServiceOrder.findUnique({
+        where:{id:orderId},
+        include:{lines:{select:{storeId:true,status:true,completedAt:true,revision:{select:{trigger:true}}}},
+          parkingIntervals:{where:{exitedAt:null},select:{id:true}}}
+      })
+      if (!order || order.source!=='external' || order.creatorId!==actorId ||
+          !(dataScope.type==='platform' || (dataScope.type==='store' && dataScope.storeId && order.lines.every(l=>l.storeId===dataScope.storeId)))) {
+        throw createHttpError(404,'未找到可纠正的本人外部委托')
+      }
+      const audit = {module:'handoff',action:'handoff.orders.correct_return',targetType:'handoff_service_order',targetId:orderId,actorId,reason}
+      const result = {id:orderId,version:version+1}
+      if (!order.plannedReturnAt && order.version===result.version &&
+          await tx.adminAuditLog.findFirst({where:{...audit,before:{path:'$.version',equals:version}},select:{id:true}})) return result
+      if (order.version!==version || !order.plannedReturnAt || order.plannedReturnAt>new Date() || order.parkingIntervals.length ||
+          order.lines.some(l=>l.revision.trigger==='return' || !['completed','cancelled'].includes(l.status)) ||
+          !order.lines.some(l=>l.status==='completed' && l.completedAt && ['pickup','before_pickup_24h','before_pickup_48h'].includes(l.revision.trigger))) {
+        throw createHttpError(409,'仅可纠正计划还车时间已过、无收车项目且已完工并退出停车的发车委托')
+      }
+      const locks = await tx.vehicleLock.findMany({
+        where:{orderNo:'HANDOFF:'+orderId,lockType:'handoff_external',releasedAt:null},
+        select:{id:true,vehicleId:true,accountId:true,endDate:true,vehicle:{select:{licensePlate:true}}}
+      })
+      const lock = locks[0]
+      if (locks.length!==1 || lock.accountId!==actorId || lock.endDate>new Date() ||
+          lock.vehicle.licensePlate?.trim().toUpperCase()!==order.vehiclePlate.trim().toUpperCase()) {
+        throw createHttpError(409,'请核对原车及已到期的委托库存占用')
+      }
+      await tx.handoffServiceOrder.update({where:{id:orderId},data:{plannedReturnAt:null,version:{increment:1}}})
+      if (await releaseFinishedHandoffLock(tx,orderId,lock.id)!==1) throw createHttpError(409,'库存占用已变化，请刷新')
+      await tx.adminAuditLog.create({data:{...audit,
+        before:{version,plannedReturnAt:order.plannedReturnAt.toISOString(),lockId:lock.id,vehicleId:lock.vehicleId},
+        after:{version:result.version,plannedReturnAt:null,released:true}}})
+      return result
+    },{isolationLevel:'ReadCommitted'}))
   })
 }

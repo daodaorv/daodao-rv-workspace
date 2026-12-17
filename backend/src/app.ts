@@ -64,7 +64,7 @@ import { registerAdminVehicleCostRoutes } from './routes/admin-vehicle-costs.js'
 import { registerAdminRentalPricingRoutes } from './routes/admin-rental-pricing.js'
 import { registerHandoffExtras } from './routes/handoff-extras.js'
 import { registerHandoffExecution } from './routes/handoff-execution.js'
-import { registerHandoffOrderRoutes } from './routes/handoff-orders.js'
+import { registerHandoffReturnCorrection, registerHandoffOrderRoutes } from './routes/handoff-orders.js'
 import { registerPartnerHandoffRoutes } from './routes/v1/partner-handoff-services.js'
 import { registerHandoffFinanceRoutes } from './routes/handoff-finance.js'
 import { registerHandoffParkingRoutes } from './routes/handoff-parking.js'
@@ -268,6 +268,7 @@ export async function buildApp(config: AppConfig) {
       await registerHandoffExtras(instance)
       await registerHandoffExecution(instance)
       await registerHandoffOrderRoutes(instance)
+      await registerHandoffReturnCorrection(instance)
       await registerHandoffParkingRoutes(instance)
       await registerHandoffFinanceRoutes(instance)
     }
