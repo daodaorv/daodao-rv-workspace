@@ -731,6 +731,60 @@ describe('正式小程序支付协议与持久化', () => {
     } finally { release(); await Promise.all(requests); lookup.mockRestore(); submit.mockRestore() }
   })
 
+  it.each(['ABNORMAL', 'SUCCESS'] as const)('两个财务账号恢复同一退款 %s 时只审计后发先完成的账号', async status => {
+    const { payment, target } = await createPayment()
+    await prisma.order.update({ where: { id: target.id }, data: { status: 'cancelled' } })
+    await settleOnlinePayment(notice(payment.paymentNo))
+    const refund = await prisma.paymentRefund.findFirstOrThrow({ where: { orderId: target.id } })
+    const originalActor = await prisma.account.findUniqueOrThrow({ where: { phone: '13900000000' } })
+    const phone = status === 'ABNORMAL' ? '13900009561' : '13900009562'
+    const winner = await prisma.account.create({ data: { phone, nickname: '并发财务审核员', userType: 'staff', staffScope: 'headquarters',
+      passwordHash: originalActor.passwordHash, roles: [{ id: 6, code: 'finance_admin', type: 'admin', name: '财务管理员' }] } })
+    const login = await app.inject({ method: 'POST', url: '/api/v1/auth/login', payload: { phone, password: 'Passw0rd!' } })
+    expect(login.statusCode, login.body).toBe(200)
+    const channel = { provider: 'wechat', refundNo: refund.refundNo, paymentNo: payment.paymentNo,
+      amount: refund.amount, channelRefundNo: randomUUID(), status } as const
+    const review = (action: 'approve' | 'recover', auth = financeToken) => app.inject({ method: 'PATCH', url: `/api/admin/v1/finance/refunds/${refund.id}/review`,
+      headers: { authorization: 'Bearer ' + auth }, payload: { action, secondConfirmText: action === 'approve' ? '确认通过退款审核' : '确认核查并恢复迟到退款' } })
+    const submit = vi.spyOn(gateway, 'submitOnlineRefund').mockRejectedValueOnce(new Error('提交结果未知'))
+    let enter!: () => void
+    let release!: () => void
+    const entered = new Promise<void>(resolve => { enter = resolve })
+    const proceed = new Promise<void>(resolve => { release = resolve })
+    const lookup = vi.spyOn(gateway, 'queryOnlineRefundForRecovery').mockResolvedValue(channel).mockImplementationOnce(async () => {
+      enter()
+      await proceed
+      return channel
+    })
+    let first: ReturnType<typeof review> | undefined
+    try {
+      expect((await review('approve')).statusCode).toBe(502)
+      first = review('recover')
+      await entered
+      const second = await review('recover', login.json().data.token)
+      expect(second.statusCode, second.body).toBe(200)
+      release()
+      expect((await first).statusCode).toBe(200)
+      const audits = () => prisma.adminAuditLog.findMany({ where: { action: 'finance.refund.recover', targetId: refund.id } })
+      expect(await audits()).toMatchObject([{ actorId: winner.id, actorPhone: phone,
+        after: { status: status === 'SUCCESS' ? 'succeeded' : 'processing', channelStatus: status },
+        metadata: { secondConfirmText: '确认核查并恢复迟到退款' } }])
+      if (status === 'ABNORMAL') {
+        const laterQuery = vi.spyOn(gateway, 'queryOnlineRefund').mockResolvedValue({ ...channel, status: 'CLOSED' })
+        try {
+          const later = await review('recover')
+          expect(later.statusCode, later.body).toBe(200)
+          expect(later.json().data).toMatchObject({ status: 'pending' })
+        } finally { laterQuery.mockRestore() }
+        expect(await audits()).toEqual(expect.arrayContaining([
+          expect.objectContaining({ actorId: winner.id, after: { status: 'processing', channelStatus: 'ABNORMAL' } }),
+          expect.objectContaining({ actorId: originalActor.id, after: { status: 'failed', channelStatus: 'CLOSED' } })
+        ]))
+        expect(await audits()).toHaveLength(2)
+      }
+    } finally { release(); await first; lookup.mockRestore(); submit.mockRestore() }
+  })
+
   it('同一渠道交易号不能给第二笔订单入账', async () => {
     const first = await createPayment(); const second = await createPayment()
     const value = notice(first.payment.paymentNo)

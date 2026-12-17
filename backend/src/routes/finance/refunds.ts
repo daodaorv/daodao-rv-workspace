@@ -383,16 +383,19 @@ type FinanceRefundActor = { id: string; phone?: string | null }
 type FinanceRefund = Prisma.PaymentRefundGetPayload<{ include: typeof refundInclude }>
 const REFUND_SUBMISSION_GRACE_MS = 60_000
 
-function auditLateReceiptRecovery(refund: FinanceRefund, actor: FinanceRefundActor, notice: RefundNotice, deduplicate = false) {
+function auditLateReceiptRecovery(refund: FinanceRefund, actor: FinanceRefundActor, notice: RefundNotice, unknownSubmission = false) {
   return async (tx: Prisma.TransactionClient, after: { status: string; channelStatus: string | null }, replacementRefundNo?: string) => {
-    if ((deduplicate || after.status === 'succeeded') && await tx.adminAuditLog.findFirst({ where: { module: 'finance', action: 'finance.refund.recover',
-      targetType: 'payment_refund', targetId: refund.id, actorId: actor.id,
-      AND: [{ after: { path: '$.status', equals: after.status } }, { after: { path: '$.channelStatus', equals: after.channelStatus ?? Prisma.JsonNull } }]
+    const submissionVersion = unknownSubmission && after.status !== 'succeeded' ? refund.submittedAt?.toISOString() ?? null : undefined
+    if ((unknownSubmission || after.status === 'succeeded') && await tx.adminAuditLog.findFirst({ where: { module: 'finance', action: 'finance.refund.recover',
+      targetType: 'payment_refund', targetId: refund.id,
+      AND: [{ after: { path: '$.status', equals: after.status } }, { after: { path: '$.channelStatus', equals: after.channelStatus ?? Prisma.JsonNull } }],
+      ...(submissionVersion !== undefined ? { metadata: { path: '$.submissionVersion', equals: submissionVersion ?? Prisma.JsonNull } } : {})
     }, select: { id: true } })) return
     await writeFinanceAuditLog(tx, { action: 'finance.refund.recover', actorId: actor.id, actorPhone: actor.phone,
       targetType: 'payment_refund', targetId: refund.id, before: { status: refund.status, channelStatus: refund.channelStatus },
       after: { status: after.status, channelStatus: after.channelStatus },
       metadata: { refundNo: refund.refundNo, provider: notice.provider, channelStatus: notice.status, ...(replacementRefundNo ? { replacementRefundNo } : {}),
+        ...(submissionVersion !== undefined ? { submissionVersion } : {}),
         highRiskSecondConfirm: true, secondConfirmText: FINANCE_REFUND_RECOVER_SECOND_CONFIRM_TEXT } })
   }
 }
