@@ -727,7 +727,7 @@
 <script setup lang="ts">
 import { getRefundReasonText } from '../../orders/rental-refund-display'
 import { getAftersaleLabel } from '../../aftersale/aftersale-labels'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import {
   ElAlert,
   ElButton,
@@ -1053,7 +1053,22 @@ async function loadAll() {
   }
 }
 
+let queuedRecoveryReload: Promise<void> | undefined
+function reloadAfterRefundRecovery() {
+  if (!loading.value) return loadAll()
+  queuedRecoveryReload ??= new Promise<void>(resolve => {
+    const stop = watch(loading, busy => {
+      if (busy) return
+      stop()
+      queuedRecoveryReload = undefined
+      resolve(loadAll())
+    })
+  })
+  return queuedRecoveryReload
+}
+
 async function refreshOperatingReport() {
+  if (loading.value) return
   const plan = buildFinanceOperatingReportQueryPlan(operatingReportFilters.value)
   if (plan.status !== 'ready') {
     ElMessage.warning('请选择经营报表账期')
@@ -1248,7 +1263,7 @@ async function recoverLateReceiptRefund(row: AdminFinanceRefundRecord) {
       })
     } catch { return }
     await recoverAdminLateReceiptRefund(row.id, confirmText)
-    await loadAll()
+    await reloadAfterRefundRecovery()
     ElMessage.success('已核查迟到退款')
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : '迟到退款核查失败')

@@ -123,7 +123,7 @@ export async function reconcileOnlineRefunds(
       const notice = await queryOnlineRefund(refund.payment.paymentMethod as PaymentProvider, refund.refundNo, refund.paymentNo)
       if (notice?.status === 'SUCCESS') await settleOnlineRefund(notice)
       else if (notice?.status === 'CLOSED' || notice?.status === 'ABNORMAL') {
-        if (isLateReceiptRefund(refund) && (notice.status === 'CLOSED' || refund.channelStatus !== 'ABNORMAL')) await settleOnlineRefund(notice)
+        if (isLateReceiptRefund(refund)) await settleOnlineRefund(notice)
         onError(`在线退款单 ${refund.refundNo} 渠道状态 ${notice.status}，需要财务核查`)
       }
     } catch {

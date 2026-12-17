@@ -42,6 +42,7 @@ function confirmation(storage = {}, accountId = 'customer') {
   const state = { loggedIn: false, redirects: [], actions: [], submissions: [], lookups: [] }
   const api = {
     getCustomerValueFees: async () => ({ data: [] }),
+    getRentalRules: async () => ({ productType: 'special-offer', version: 'r1', sections: [{}] }),
     getSpecialOfferDetail: async () => offer,
     checkSpecialOfferAvailability: async () => ({ available: true, remainingQuota: 3, returnOptions: [] }),
     calculateSpecialOfferQuote: async () => quote,
@@ -69,7 +70,7 @@ function confirmation(storage = {}, accountId = 'customer') {
     '@/utils/rental-quote': quoteUtils,
     '@/utils/image-url': imageUtils,
     '@/utils/value-fee-contract': { buildFeeSelections: () => [] },
-    '@/api/rules': { getRentalRules: async () => ({ productType: 'special-offer', version: 'r1', sections: [{}] }) },
+    '@/api/rules': api,
     './rental-notice': noticeUtils,
     './rental-fee-display': feeUtils,
     '@/api/value-fees': api,
@@ -79,13 +80,78 @@ function confirmation(storage = {}, accountId = 'customer') {
       { id: 'other-session', specialOfferId: 'off1', vehicleId: 'v1', returnStoreId: 'c', status: 'pending', pickupTime: '2090-06-08T03:30:00Z' }
     ] }) }
   }
-  const ui = runScript('confirm.vue', '\nexport { orderData, pageReady, quoteError, serverPriceDetail, refreshServerPrice, onSpecialReturnStoreChange, handleSubmit, renterForm, ocrResult, noticeAgreed, feeAmountGroups, selectedInsurance, additionalServices, insurancePlans }', dependencies, {
+  const ui = runScript('confirm.vue', '\nexport { orderData, pageReady, quoteError, serverPriceDetail, refreshServerPrice, onSpecialReturnStoreChange, handleSubmit, renterForm, ocrResult, noticeAgreed, feeAmountGroups, selectedInsurance, additionalServices, insurancePlans, noticePopupVisible, rentalNotice, feeCatalogError }', dependencies, {
     getStorageSync: key => storage[key], setStorageSync(key, value) { storage[key] = value }, removeStorageSync(key) { delete storage[key] },
     showModal: async () => ({ confirm: false }),
     showLoading() {}, hideLoading() {}, showToast() {}, $on() {},
     redirectTo({ url }) { state.actions.push(url) }
   })
   return { state, api, ui }
+}
+
+test('超时查空后收到须知版本冲突，刷新须知并保留编号直到恢复', async () => {
+  const storage = {}
+  const { state, api, ui } = confirmation(storage)
+  state.loggedIn = true
+  await state.load(route)
+  confirmRenter(ui)
+  api.findSpecialOfferAttempt = async () => null
+  await ui.handleSubmit()
+  const id = state.submissions[0].attemptId
+  api.getRentalRules = async () => ({ productType: 'special-offer', version: 'r2', sections: [{}] })
+  api.createSpecialOfferOrder = async data => {
+    assert.equal(data.attemptId, id)
+    throw Object.assign(new Error('租车须知版本已更新，请重新阅读并确认'), { statusCode: 409 })
+  }
+  await ui.handleSubmit()
+  assert.equal(ui.rentalNotice.value.version, 'r2')
+  assert.equal(ui.noticeAgreed.value, false)
+  assert.equal(ui.noticePopupVisible.value, true)
+  assert.deepEqual(Object.values(storage), [id])
+  confirmRenter(ui)
+  api.createSpecialOfferOrder = async data => {
+    assert.equal(data.attemptId, id)
+    assert.equal(data.rentalNoticeVersion, 'r2')
+    return { orderId: 'original', recovered: true }
+  }
+  await ui.handleSubmit()
+  assert.deepEqual(state.actions, ['/pages/order/detail?id=original'])
+  assert.deepEqual(storage, {})
+})
+
+for (const entry of ['报价车辆刷新', '页面恢复']) {
+  for (const outcome of ['成功', '失败']) {
+    test(`${entry}忽略旧车辆费用目录迟到${outcome}`, async () => {
+      const { state, api, ui } = confirmation()
+      state.loggedIn = true
+      await state.load(route)
+      let vehicle = 'v2'
+      api.getSpecialOfferDetail = async () => ({ ...offer, vehicle: { ...offer.vehicle, id: vehicle } })
+      api.checkSpecialOfferAvailability = async () => ({ vehicleId: vehicle, available: true, remainingQuota: 3, returnOptions: [] })
+      api.calculateSpecialOfferQuote = async () => ({ ...quote, vehicleId: vehicle })
+      let finishOld
+      let startedOld
+      const started = new Promise(resolve => { startedOld = resolve })
+      api.getCustomerValueFees = async (_line, _scene, scope) => {
+        if (scope.resourceId === 'v2') {
+          startedOld()
+          return new Promise((resolve, reject) => {
+            finishOld = () => outcome === '成功' ? resolve({ data: [{ feeId: 'v2-fee', feeType: '保障服务' }] }) : reject(new Error('旧车目录失败'))
+          })
+        }
+        return { data: [{ feeId: 'v3-fee', feeType: '保障服务' }] }
+      }
+      const old = entry === '报价车辆刷新' ? ui.refreshServerPrice() : state.show()
+      await started
+      vehicle = 'v3'
+      await (entry === '报价车辆刷新' ? state.show() : ui.refreshServerPrice())
+      finishOld()
+      await old
+      assert.equal(ui.orderData.value.vehicleId, 'v3')
+      assert.deepEqual(Array.from(ui.insurancePlans.value, item => item.code), ['v3-fee'])
+      assert.equal(ui.feeCatalogError.value, '')
+    })
+  }
 }
 
 function confirmRenter(ui) {

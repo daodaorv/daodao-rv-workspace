@@ -254,6 +254,9 @@ export async function settleOnlineRefund(notice: RefundNotice, source: 'notice' 
     }
     if (refund.status === 'rejected') throw paymentError('已驳回的退款单不能入账', 409)
     if (refund.status === 'failed' && notice.status === 'PROCESSING') return refund
+    const lateReceipt = isLateReceiptRefund(refund)
+    if (lateReceipt && notice.status === 'ABNORMAL' &&
+        (refund.channelStatus === 'CLOSED' || (refund.status === 'processing' && refund.channelStatus === 'ABNORMAL'))) return refund
     if (notice.status !== 'SUCCESS') {
       const updated = await tx.paymentRefund.update({ where: { id: refund.id }, data: { status: notice.status === 'PROCESSING' ? 'processing' : 'failed', provider: notice.provider, channelRefundNo: notice.channelRefundNo ?? null, channelStatus: notice.status, notifyReceivedAt: new Date() } })
       await syncCancellationRefundStatus(tx, updated.settlementId)
@@ -263,7 +266,6 @@ export async function settleOnlineRefund(notice: RefundNotice, source: 'notice' 
       where: { module: 'finance', action: 'finance.refund.submit_channel', targetType: 'payment_refund', targetId: refund.id },
       orderBy: { createdAt: 'desc' }
     }) : null
-    const lateReceipt = isLateReceiptRefund(refund)
     if (refund.reviewedById && !lateReceipt) {
       const allocations = await tx.commissionAllocation.count({ where: { orderId: refund.orderId } })
       if (allocations > 0 && (!Array.isArray(refund.refundFeeSnapshot) || refund.refundFeeSnapshot.length === 0)) {
