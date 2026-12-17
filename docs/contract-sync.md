@@ -1,5 +1,6 @@
 ## 2026-12-17 · 特惠重试、车辆报价与迟到退款恢复
 
+- 迟到退款提交结果未知或提交认领超过一分钟时，平台财务可用同一恢复动作核查。微信查原商户、原退款号并验签确认 `404 RESOURCE_NOT_EXISTS` 后，以原参数和原商户退款号重提并记录 `finance.refund.resubmit_channel`。支付宝未返回成功退款、查询不可用或未能验证结果时继续核查。恢复后渠道新报 `ABNORMAL` 会更新渠道状态，内部继续轮询。
 - 同账户、同套餐的特惠重试在库存等校验失败前复查 `attemptId`。查到原单返回 `orderId` 和 `recovered: true`。查空和普通 409 均不能确认原单未创建，待确认客户端保留同一编号并继续查本人原单。
 - 特惠可用性和成功报价返回 `vehicleId`。报价可提交 `expectedVehicleId`，车辆不一致返回 409 和 `data.reason=vehicle_changed`。客户端刷新车辆与费用目录并重新确认条款。建单继续按绑定车辆的 `quoteVersion` 校验。
 - 平台财务账号持 `finance.refunds.review`，可从 PC 财务中心对迟到退款提交 `PATCH /api/admin/v1/finance/refunds/:id/review`，传 `action=recover` 和 `secondConfirmText=确认核查并恢复迟到退款`。渠道成功则补记流水，仍异常或处理中则核对原退款号，确认关闭才生成待重新审核的替代单。恢复审计记录操作人、原退款号、渠道状态和替代单号。

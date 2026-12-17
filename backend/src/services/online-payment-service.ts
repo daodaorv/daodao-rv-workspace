@@ -263,7 +263,10 @@ export async function settleOnlineRefund(notice: RefundNotice, source: 'notice' 
         // 渠道查单可能更改 channelStatus，已提交的恢复记录仍保留轮询资格。
         const resumed = await tx.adminAuditLog.findFirst({ where: { module: 'finance', action: 'finance.refund.recover',
           targetType: 'payment_refund', targetId: refund.id, after: { path: '$.status', equals: 'processing' } }, select: { id: true } })
-        if (resumed) return refund
+        if (resumed) {
+          return tx.paymentRefund.update({ where: { id: refund.id }, data: { channelStatus: 'ABNORMAL',
+            channelRefundNo: notice.channelRefundNo || refund.channelRefundNo, notifyReceivedAt: new Date() }, include: { payment: true, order: true } })
+        }
       }
     }
     if (notice.status !== 'SUCCESS') {

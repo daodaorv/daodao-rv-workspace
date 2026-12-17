@@ -1258,7 +1258,7 @@ async function recoverLateReceiptRefund(row: AdminFinanceRefundRecord) {
   const confirmText = '确认核查并恢复迟到退款'
   try {
     try {
-      await ElMessageBox.confirm(`将核查退款单 ${row.refundNo}。渠道确认关闭后，生成新的待审核退款单。`, '核查迟到退款', {
+      await ElMessageBox.confirm(`将核查退款单 ${row.refundNo}。渠道确认未收到时按原退款单号重提，确认关闭时生成新的待审核退款单。`, '核查迟到退款', {
         confirmButtonText: confirmText, cancelButtonText: '取消', type: 'warning'
       })
     } catch { return }

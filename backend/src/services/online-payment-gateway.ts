@@ -108,7 +108,9 @@ export async function checkAlipayConnection() {
 }
 
 type WechatConfig = WechatRuntimeConfig
-export async function wechatRequest(config: WechatConfig, path: string, body?: Record<string, unknown>) {
+class WechatRefundNotFound extends Error {}
+
+export async function wechatRequest(config: WechatConfig, path: string, body?: Record<string, unknown>, checkRefundAbsence = false) {
   const method = body ? 'POST' : 'GET'
   const raw = body ? JSON.stringify(body) : ''
   const nonce = randomBytes(16).toString('hex')
@@ -122,6 +124,10 @@ export async function wechatRequest(config: WechatConfig, path: string, body?: R
     }
   })
   const result = await response.text()
+  if (checkRefundAbsence && response.status === 404) {
+    verifyWechatMessage(config, Object.fromEntries(response.headers), result)
+    if (JSON.parse(result)?.code === 'RESOURCE_NOT_EXISTS') throw new WechatRefundNotFound()
+  }
   if (!response.ok) throw paymentError('微信支付渠道请求失败，请稍后重试或联系管理员', 502)
   // WeChat's close-order endpoint acknowledges a successful close with 204 and no body.
   if (response.status === 204) return {}
@@ -194,9 +200,10 @@ export async function prepareOnlinePayment(provider: PaymentProvider, authCode?:
 
 export async function submitOnlineRefund(input: {
   provider: PaymentProvider; paymentNo: string; refundNo: string; amount: number; totalAmount: number; reason?: string
-}) {
+}, expectedMerchantId?: string) {
   if (input.provider === 'wechat') {
     const config = await wechatConfig()
+    if (expectedMerchantId !== undefined && config.mchId !== expectedMerchantId) throw paymentError('退款商户与原支付商户不一致', 502)
     const refundNotifyUrl = httpsCallback(new URL('/api/v1/refunds/notify/wechat', config.callbackOrigin).toString(), 'wechat', 'refund')
     const result = await wechatRequest(config, '/v3/refund/domestic/refunds', {
       out_trade_no: input.paymentNo, out_refund_no: input.refundNo,
@@ -216,16 +223,38 @@ export async function submitOnlineRefund(input: {
 export async function queryOnlineRefund(provider: PaymentProvider, refundNo: string, paymentNo?: string): Promise<RefundNotice | null> {
   if (provider === 'wechat') {
     const config = await wechatConfig()
-    const result = await wechatRequest(config, `/v3/refund/domestic/refunds/${encodeURIComponent(refundNo)}`)
-    const status = String(result.status || '') as RefundStatus
-    if (!['PROCESSING', 'SUCCESS', 'CLOSED', 'ABNORMAL'].includes(status)) return null
-    return { provider, refundNo: String(result.out_refund_no || refundNo), paymentNo: String(result.out_trade_no || paymentNo || ''), channelRefundNo: String(result.refund_id || ''), amount: Number((result.amount as Record<string, unknown> | undefined)?.refund || 0), totalAmount: Number((result.amount as Record<string, unknown> | undefined)?.total || 0), status, succeededAt: result.success_time ? new Date(String(result.success_time)) : undefined }
+    return queryWechatRefund(config, refundNo, paymentNo)
   }
   const config = await alipayConfig()
+  return queryAlipayRefund(config, refundNo, paymentNo)
+}
+
+async function queryAlipayRefund(config: AlipayRuntimeConfig, refundNo: string, paymentNo?: string): Promise<RefundNotice | null> {
   const result = await config.sdk.exec('alipay.trade.fastpay.refund.query', { bizContent: { outRequestNo: refundNo, outTradeNo: paymentNo } }, { validateSign: true })
   if (result.code !== '10000') return null
   const amount = result.refundAmount ? alipayAmountToCents(String(result.refundAmount)) : 0
-  return { provider, refundNo: String(result.outRequestNo || ''), paymentNo: String(result.outTradeNo || ''), channelRefundNo: result.tradeNo ? String(result.tradeNo) : undefined, amount, totalAmount: result.totalAmount ? alipayAmountToCents(String(result.totalAmount)) : undefined, status: result.refundStatus === 'REFUND_SUCCESS' && amount > 0 ? 'SUCCESS' : 'PROCESSING' }
+  return { provider: 'alipay', refundNo: String(result.outRequestNo || ''), paymentNo: String(result.outTradeNo || ''), channelRefundNo: result.tradeNo ? String(result.tradeNo) : undefined, amount, totalAmount: result.totalAmount ? alipayAmountToCents(String(result.totalAmount)) : undefined, status: result.refundStatus === 'REFUND_SUCCESS' && amount > 0 ? 'SUCCESS' : 'PROCESSING' }
+}
+
+async function queryWechatRefund(config: WechatConfig, refundNo: string, paymentNo?: string, checkAbsence = false): Promise<RefundNotice | null> {
+  const result = await wechatRequest(config, `/v3/refund/domestic/refunds/${encodeURIComponent(refundNo)}`, undefined, checkAbsence)
+  const status = String(result.status || '') as RefundStatus
+  if (!['PROCESSING', 'SUCCESS', 'CLOSED', 'ABNORMAL'].includes(status)) return null
+  return { provider: 'wechat', refundNo: String(result.out_refund_no || refundNo), paymentNo: String(result.out_trade_no || paymentNo || ''), channelRefundNo: String(result.refund_id || ''), amount: Number((result.amount as Record<string, unknown> | undefined)?.refund || 0), totalAmount: Number((result.amount as Record<string, unknown> | undefined)?.total || 0), status, succeededAt: result.success_time ? new Date(String(result.success_time)) : undefined }
+}
+
+export async function queryOnlineRefundForRecovery(channel: { provider: 'wechat'; config: WechatRuntimeConfig } | { provider: 'alipay'; config: AlipayRuntimeConfig },
+  refundNo: string, paymentNo: string, merchantId?: string): Promise<RefundNotice | 'absent' | null> {
+  // 支付宝缺少退款状态可能只是处理中，原交易不存在也不能证明指定退款号不存在。
+  const currentMerchantId = channel.provider === 'wechat' ? channel.config.mchId : channel.config.merchantId
+  if (!merchantId || currentMerchantId !== merchantId) throw paymentError('退款商户与原支付商户不一致', 502)
+  if (channel.provider === 'alipay') return queryAlipayRefund(channel.config, refundNo, paymentNo)
+  try {
+    return await queryWechatRefund(channel.config, refundNo, paymentNo, true)
+  } catch (error) {
+    if (error instanceof WechatRefundNotFound) return 'absent'
+    throw error
+  }
 }
 
 export async function createWechatMerchantTransfer(input: { transferNo: string; openId: string; amount: number; remark: string }) {

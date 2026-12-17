@@ -112,8 +112,9 @@ export function buildPaymentsWhere(query: z.infer<typeof listPaymentsQuerySchema
 
 export function toRefundPayload(refund: PaymentRefundWithRelations) {
   return {
-    canRecoverLateReceipt: isLateReceiptRefund(refund) && ['failed', 'processing'].includes(refund.status) &&
-      ['CLOSED', 'ABNORMAL'].includes(refund.channelStatus ?? ''),
+    canRecoverLateReceipt: isLateReceiptRefund(refund) && (
+      (['failed', 'processing'].includes(refund.status) && ['CLOSED', 'ABNORMAL'].includes(refund.channelStatus ?? '')) ||
+      (refund.status === 'processing' && ['SUBMITTING', 'SUBMISSION_UNKNOWN'].includes(refund.channelStatus ?? ''))),
     id: refund.id,
     refundNo: refund.refundNo,
     paymentId: refund.paymentId,
