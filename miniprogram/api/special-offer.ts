@@ -34,7 +34,7 @@ interface SpecialOfferOrderPayload {
   }
 }
 
-interface SpecialOfferOrderResult {
+type SpecialOfferOrderResult = { orderId: string; recovered: true } | {
   orderId: string
   orderNo: string
   status: string
@@ -52,7 +52,7 @@ interface SpecialOfferOrderResult {
   expireTime: string
 }
 
-export async function calculateSpecialOfferQuote(payload: Pick<SpecialOfferOrderPayload, 'offerId' | 'returnStoreId' | 'pickupDate' | 'pickupTime' | 'insuranceType' | 'feeSelections' | 'couponCode'>) {
+export async function calculateSpecialOfferQuote(payload: Pick<SpecialOfferOrderPayload, 'offerId' | 'returnStoreId' | 'pickupDate' | 'pickupTime' | 'insuranceType' | 'feeSelections' | 'couponCode'> & { expectedVehicleId?: string }) {
   const response = await request<SpecialOfferQuote>({
     url: '/v1/special-offers/calculate-price', method: 'POST', data: payload
   })
@@ -151,6 +151,7 @@ export async function checkSpecialOfferAvailability(offerId: string, pickupDate:
   }
 
   return request<{
+    vehicleId: string
     available: boolean
     remainingQuota: number
     reason: string

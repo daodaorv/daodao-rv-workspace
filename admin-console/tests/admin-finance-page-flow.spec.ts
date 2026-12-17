@@ -35,7 +35,7 @@ describe('admin finance page flow', () => {
   it('queries only processing or failed channel refunds and preserves the channel on list normalization', () => {
     const refunds = [
       { id: 'processing', provider: ' wechat ', status: 'processing' },
-      { id: 'failed', provider: 'alipay', status: 'failed' },
+      { id: 'failed', provider: 'alipay', status: 'failed', canRecoverLateReceipt: true },
       { id: 'pending', provider: 'wechat', status: 'pending' },
       { id: 'done', provider: 'alipay', status: 'succeeded' },
       { id: 'wallet', provider: 'balance', status: 'failed' },
@@ -43,6 +43,7 @@ describe('admin finance page flow', () => {
     ]
     const records = normalizeFinanceRefundListPayload({ refunds }, { current: 1, pageSize: 20, total: 0, pages: 0 }).refunds
     expect(records.filter(canQueryFinanceRefund).map(row => row.id)).toEqual(['processing', 'failed'])
+    expect(records.filter(row => row.canRecoverLateReceipt).map(row => row.id)).toEqual(['failed'])
   })
   it('localizes reconciliation preview identifiers without exposing unknown codes', () => {
     expect(getReconciliationCategoryText('payment')).toBe('支付单')

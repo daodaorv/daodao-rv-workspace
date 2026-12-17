@@ -132,6 +132,16 @@ export function lateReceiptRefundNo(paymentId: string) {
   return 'RF' + createHash('sha256').update('late:' + paymentId).digest('hex').slice(0, 30)
 }
 
+export function lateReceiptRecoveryPrefix(paymentId: string) {
+  return 'RR' + lateReceiptRefundNo(paymentId).slice(2, 26)
+}
+
+export function isLateReceiptRefund(refund: { paymentId: string; refundNo: string }) {
+  const prefix = lateReceiptRecoveryPrefix(refund.paymentId)
+  return refund.refundNo === lateReceiptRefundNo(refund.paymentId) ||
+    (refund.refundNo.startsWith(prefix) && /^[0-9a-f]{6}$/.test(refund.refundNo.slice(prefix.length)))
+}
+
 export async function settleOnlinePayment(notice: PaymentNotice) {
   const receipt = await prisma.$transaction(async (tx) => {
     // Serialize reuse of a channel transaction across every business table.
@@ -225,7 +235,8 @@ async function reconcileRentalReceipt(orderId: string) {
   }
 }
 
-export async function settleOnlineRefund(notice: RefundNotice, source: 'notice' | 'submission' = 'notice') {
+export async function settleOnlineRefund(notice: RefundNotice, source: 'notice' | 'submission' = 'notice',
+  onSettled?: (tx: Tx) => Promise<void>) {
   return prisma.$transaction(async tx => {
     await acquireTransactionLock(tx, `refund:${notice.provider}:${notice.refundNo}`)
     const reference = await tx.paymentRefund.findUnique({ where: { refundNo: notice.refundNo }, select: { orderId: true, paymentId: true } })
@@ -252,7 +263,7 @@ export async function settleOnlineRefund(notice: RefundNotice, source: 'notice' 
       where: { module: 'finance', action: 'finance.refund.submit_channel', targetType: 'payment_refund', targetId: refund.id },
       orderBy: { createdAt: 'desc' }
     }) : null
-    const lateReceipt = refund.refundNo === lateReceiptRefundNo(refund.paymentId)
+    const lateReceipt = isLateReceiptRefund(refund)
     if (refund.reviewedById && !lateReceipt) {
       const allocations = await tx.commissionAllocation.count({ where: { orderId: refund.orderId } })
       if (allocations > 0 && (!Array.isArray(refund.refundFeeSnapshot) || refund.refundFeeSnapshot.length === 0)) {
@@ -284,6 +295,7 @@ export async function settleOnlineRefund(notice: RefundNotice, source: 'notice' 
         metadata: { ...postingMetadata, orderNo: refund.orderNo, provider: notice.provider } } })
     }
     await syncCancellationRefundStatus(tx, updated.settlementId)
+    await onSettled?.(tx)
     return updated
   }, { timeout: 4500, maxWait: 1000, isolationLevel: 'ReadCommitted' })
 }

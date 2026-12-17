@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import * as offers from '../src/services/special-offer-service.js'
 import * as terms from '../src/services/special-offer-terms.js'
 import * as driving from '../src/services/driving-route-distance.js'
 import { createApp } from '../src/app.js'
@@ -250,6 +251,50 @@ async function prepareSubmission(returnStoreId = 'store_hz_002', offerId = 'offe
 }
 
 describe('special offers contract', () => {
+  it('重试首查为空，原单随后占用库存，按本人尝试编号恢复且不重复落单', async () => {
+    const { payload, submit } = await prepareSubmission()
+    const availability = offers.getPublicSpecialOfferAvailability
+    let originalId = ''
+    const paused = vi.spyOn(offers, 'getPublicSpecialOfferAvailability').mockImplementationOnce(async (...args) => {
+      const original = await submit()
+      expect(original.statusCode, original.body).toBe(200)
+      originalId = original.json().data.orderId
+      const sold = await availability(...args)
+      expect(sold?.available).toBe(false)
+      return sold
+    })
+    try {
+      const retry = await submit()
+      expect(retry.statusCode, retry.body).toBe(200)
+      expect(retry.json().data).toEqual({ orderId: originalId, recovered: true })
+      expect(await prisma.order.count({ where: { accountId: customerAccountId, specialOfferAttemptId: payload.attemptId } })).toBe(1)
+      const original = await prisma.order.findUniqueOrThrow({ where: { id: originalId } })
+      expect(await prisma.vehicleLock.count({ where: { orderNo: original.orderNo } })).toBe(1)
+    } finally { paused.mockRestore() }
+  })
+
+  it('报价携带实际计价车辆，换绑后旧版本不能创建另一辆车的订单', async () => {
+    const { payload, submit } = await prepareSubmission()
+    const where = { id: payload.offerId }
+    const original = await prisma.specialOfferProduct.findUniqueOrThrow({ where })
+    const quote = await app.inject({ method: 'POST', url: '/api/v1/special-offers/calculate-price',
+      headers: { authorization: 'Bearer ' + accessToken }, payload })
+    expect(quote.json().data.vehicleId).toBe(original.vehicleId)
+    const other = await prisma.specialOfferProduct.findFirstOrThrow({ where: { vehicleId: { not: original.vehicleId } } })
+    try {
+      await prisma.specialOfferProduct.update({ where, data: { vehicleId: other.vehicleId } })
+      const changedQuote = await app.inject({ method: 'POST', url: '/api/v1/special-offers/calculate-price',
+        headers: { authorization: 'Bearer ' + accessToken }, payload: { ...payload, expectedVehicleId: original.vehicleId } })
+      expect(changedQuote.statusCode, changedQuote.body).toBe(409)
+      expect(changedQuote.json().data.reason).toBe('vehicle_changed')
+      const availability = await app.inject({ url: `/api/v1/special-offers/${payload.offerId}/availability?pickupDate=${payload.pickupDate}` })
+      expect(availability.json().data.vehicleId).toBe(other.vehicleId)
+      const result = await submit()
+      expect(result.statusCode, result.body).toBe(409)
+      expect(await prisma.order.count({ where: { accountId: customerAccountId, specialOfferAttemptId: payload.attemptId } })).toBe(0)
+    } finally { await prisma.specialOfferProduct.update({ where, data: { vehicleId: original.vehicleId, updatedAt: original.updatedAt } }) }
+  })
+
   it('同一账户并发用同一尝试编号提交不同车辆，仅成功方消耗识别结果', async () => {
     const binding = { offerId: 'offer_sh_hz_4d', storeId: 'store_sh_001' }
     await prisma.specialOfferReturnStore.create({ data: binding })
@@ -276,13 +321,14 @@ describe('special offers contract', () => {
       return result.json().data.orderId
     }
     const responses = await Promise.all([submit(), submit()])
-    expect(responses.map(result => result.statusCode).sort()).toEqual([200, 409])
+    expect(responses.map(result => result.statusCode)).toEqual([200, 200])
+    expect(responses.filter(result => result.json().data.recovered)).toHaveLength(1)
     const orderId = responses.find(result => result.statusCode === 200)!.json().data.orderId
     expect(await lookup(payload.attemptId)).toBe(orderId)
     expect(await lookup(crypto.randomUUID())).toBeNull()
     expect(await lookup(payload.attemptId, adminToken)).toBeNull()
     expect(await prisma.order.count({ where: { accountId: customerAccountId, specialOfferAttemptId: payload.attemptId } })).toBe(1)
-    expect((await submit()).json().message).toContain('本次提交已生成订单')
+    expect((await submit()).json().data).toEqual({ orderId, recovered: true })
   })
 
   it('同城还车店坐标在试算后变更使原报价失效', async () => {

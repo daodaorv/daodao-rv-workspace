@@ -226,6 +226,13 @@ export function queryAdminFinanceRefund(id: string) {
   })
 }
 
+export function recoverAdminLateReceiptRefund(id: string, secondConfirmText: string) {
+  return request<AdminFinanceRefundRecord>(`/admin/v1/finance/refunds/${encodeRequiredPathParam(id, 'id')}/review`, {
+    method: 'PATCH',
+    body: JSON.stringify({ action: 'recover', secondConfirmText })
+  })
+}
+
 export async function actionAdminFinanceGuarantee(data: ActionAdminFinanceGuaranteeParams) {
   const input = data as Partial<ActionAdminFinanceGuaranteeParams> | null | undefined
   const remark = typeof input?.remark === 'string' ? input.remark.trim() : ''

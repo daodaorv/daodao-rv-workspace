@@ -212,6 +212,8 @@
 - `POST /api/v1/orders`
 - `POST /api/v1/special-offers/orders` 必传 `attemptId`，16 至 64 位小写字母、数字或连字符。每次从套餐详情进入确认页生成独立的 `bookingSession`，登录跳转保留该参数。首次提交前按账户、套餐与会话保存尝试编号，结果未知时沿用该编号。再次打开同一套餐独立预订时使用新编号。
 - `GET /api/v1/special-offers/orders/attempts/:attemptId` 只查本人提交，返回 `orderId` 或 null。
+- 同套餐重试命中本人原单时返回 `orderId` 和 `recovered: true`。结果未决时，查空或普通 409 均保留原尝试编号并重新查验。
+- 特惠可用性与报价成功响应包含 `vehicleId`。报价可携带 `expectedVehicleId`，车辆变化时返回 409 和 `data.reason=vehicle_changed`，确认页须重取车辆和费用并重新确认条款。
 - `POST /api/v1/campsites/bookings`
 - `POST /api/v1/tours/bookings`
 

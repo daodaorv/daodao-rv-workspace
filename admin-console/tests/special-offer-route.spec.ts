@@ -47,6 +47,36 @@ it('同实例前进后退时按路由恢复筛选、分页和排期，迟到响�
   expect(api.list).toHaveBeenCalledTimes(4)
 })
 
+it('上海搜索未返回时切换排期，保留已提交的搜索和另外输入的草稿', async () => {
+  const router = createRouter({ history: createMemoryHistory(), routes: [{ name: 'special-offers', path: '/offers', component: Offers }] })
+  await router.push({ name: 'special-offers', query: { keyword: '杭州' } })
+  let finish!: (data: unknown) => void
+  const list = (city: string) => ({ offers: [{ id: city, vehicle: { id: city, name: city + '车辆' } }], pagination: { current: 1, pages: 1, total: 1, pageSize: 20 } })
+  api.list.mockResolvedValueOnce(list('杭州')).mockImplementationOnce(() => new Promise(resolve => { finish = resolve })).mockResolvedValue(list('杭州'))
+  api.schedule.mockResolvedValue({ items: [], storeName: '当前排期' })
+  const host = document.createElement('div')
+  app = createApp(Offers).use(router)
+  app.directive('loading', {})
+  app.mount(host)
+  await vi.waitFor(() => expect(host.querySelector('input')?.value).toBe('杭州'))
+  await new Promise(resolve => setTimeout(resolve, 0))
+  const input = host.querySelector('input')!
+  input.value = '上海'
+  input.dispatchEvent(new Event('input'))
+  input.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter' }))
+  expect(api.list).toHaveBeenLastCalledWith(expect.objectContaining({ keyword: '上海' }))
+  input.value = '苏州'
+  input.dispatchEvent(new Event('input'))
+  host.querySelector<HTMLElement>('#tab-schedule')!.click()
+  await vi.waitFor(() => expect(router.currentRoute.value.query.tab).toBe('schedule'))
+  expect(api.list).toHaveBeenCalledTimes(2)
+  finish(list('上海'))
+  await vi.waitFor(() => expect(host.textContent).toContain('上海车辆'))
+  expect(router.currentRoute.value.query.keyword).toBe('上海')
+  expect(host.querySelector('input')?.value).toBe('苏州')
+  expect(api.list).toHaveBeenCalledTimes(2)
+})
+
 it.each(['成功', '失败'])('套餐编号相同但车辆变化时重读排期，忽略旧车辆迟到的%s响应', async result => {
   let finish!: () => void
   api.schedule.mockImplementationOnce(() => new Promise((resolve, reject) => {

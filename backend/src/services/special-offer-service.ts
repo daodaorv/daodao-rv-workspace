@@ -481,7 +481,7 @@ export async function getPublicSpecialOfferAvailability(
   if (!offer) return null
   const start = parsePickupDateTime(pickupDate, pickupTime)
   const remainingQuota = Math.max(0, offer.totalQuota - await countSpecialOfferOrders(prisma, offer.id))
-  const failed = (reason: string, message: string) => ({ available: false, remainingQuota, reason, message, returnOptions: [] })
+  const failed = (reason: string, message: string) => ({ vehicleId: offer.vehicleId, available: false, remainingQuota, reason, message, returnOptions: [] })
   if (!remainingQuota) return failed('sold_out', '套餐名额已满')
   if (!start || start.getTime() <= Date.now() || !isSpecialOfferWithinRange(offer, start)) return failed('invalid_time', '所选日期不在套餐可预订范围内')
   if (outsideStoreHours(offer.pickupStore.businessHours, start)) return failed('pickup_closed', '所选时间不在取车门店营业时间内')
@@ -492,7 +492,7 @@ export async function getPublicSpecialOfferAvailability(
     return { storeId: store.id, available: result.available, reason: result.reason, message: result.available ? '该时段可预订' : result.message }
   }))
   const selected = returnStoreId ? returnOptions.find(o => o.storeId === returnStoreId) : returnOptions.find(o => o.available) ?? returnOptions[0]
-  return selected ? { ...selected, remainingQuota, returnOptions } : failed('invalid_store', '请选择可用还车门店')
+  return selected ? { ...selected, vehicleId: offer.vehicleId, remainingQuota, returnOptions } : failed('invalid_store', '请选择可用还车门店')
 }
 
 export function isSpecialOfferWithinRange(offer: SpecialOfferProductRecord, pickupTime: Date) {

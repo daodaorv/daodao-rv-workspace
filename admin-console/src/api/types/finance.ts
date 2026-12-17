@@ -111,6 +111,7 @@ export interface AdminFinancePaymentListQuery {
 }
 
 export interface AdminFinanceRefundRecord {
+  canRecoverLateReceipt?: boolean
   id: string
   refundNo: string
   paymentId?: string

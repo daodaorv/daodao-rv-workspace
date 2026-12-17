@@ -3,7 +3,7 @@ import type { PrismaClient } from '@prisma/client'
 import { queryOnlinePayment, queryOnlineRefund, type PaymentProvider } from './online-payment-gateway.js'
 import { parkingCancellationSource } from './static-parking-lifecycle.js'
 import { refreshTourRefund } from './tour-refund-service.js'
-import { settleOnlinePayment, settleOnlineRefund } from './online-payment-service.js'
+import { isLateReceiptRefund, settleOnlinePayment, settleOnlineRefund } from './online-payment-service.js'
 
 const PAYMENT_SCAN_LIMIT = 500
 const PAYMENT_QUERY_LIMIT = 20
@@ -122,7 +122,10 @@ export async function reconcileOnlineRefunds(
     try {
       const notice = await queryOnlineRefund(refund.payment.paymentMethod as PaymentProvider, refund.refundNo, refund.paymentNo)
       if (notice?.status === 'SUCCESS') await settleOnlineRefund(notice)
-      else if (notice?.status === 'CLOSED' || notice?.status === 'ABNORMAL') onError(`在线退款单 ${refund.refundNo} 渠道状态 ${notice.status}，需要财务核查`)
+      else if (notice?.status === 'CLOSED' || notice?.status === 'ABNORMAL') {
+        if (isLateReceiptRefund(refund) && (notice.status === 'CLOSED' || refund.channelStatus !== 'ABNORMAL')) await settleOnlineRefund(notice)
+        onError(`在线退款单 ${refund.refundNo} 渠道状态 ${notice.status}，需要财务核查`)
+      }
     } catch {
       onError(`在线退款单 ${refund.refundNo} 查单暂不可用，将按间隔重试`)
     }

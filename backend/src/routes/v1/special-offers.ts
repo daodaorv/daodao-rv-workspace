@@ -28,7 +28,7 @@ import {
 } from '../../services/special-offer-service.js'
 import { findActiveValueFeeByCode } from '../../services/value-fee-service.js'
 import { buildRentalValueFeeCharge } from '../../services/rental-value-fee-pricing.js'
-import { createBusinessHttpError } from '../../lib/http-error.js'
+import { BusinessHttpError, createBusinessHttpError } from '../../lib/http-error.js'
 import { centsToYuan } from '../../services/wallet-service.js'
 import { resolveResourceAttribution } from '../../services/cooperation-attribution-service.js'
 import { resolveDistributionChannel } from '../../services/distribution-channel-service.js'
@@ -53,6 +53,7 @@ const availabilityQuerySchema = z.object({
 
 const calculatePriceSchema = z.object({
   offerId: z.string().trim().min(1),
+  expectedVehicleId: z.string().trim().min(1).optional(),
   returnStoreId: z.string().trim().min(1),
   pickupDate: z.string().trim().min(1),
   pickupTime: z.string().trim().optional(),
@@ -251,6 +252,9 @@ export async function registerSpecialOfferRoutes(app: FastifyInstance) {
       return reply.status(404).send({ code: 404, message: '特惠套餐不存在', data: null })
     }
 
+    const vehicleChanged = () => reply.status(409).send({ code: 409, message: '套餐车辆已变化，请重新确认', data: { reason: 'vehicle_changed' } })
+    if (body.expectedVehicleId && body.expectedVehicleId !== offer.vehicleId) return vehicleChanged()
+
     const returnStore = selectReturnStore(offer, body.returnStoreId)
     const pickupTime = parsePickupDateTime(body.pickupDate, body.pickupTime)
     if (!pickupTime) {
@@ -262,6 +266,7 @@ export async function registerSpecialOfferRoutes(app: FastifyInstance) {
     }
 
     const availability = await getPublicSpecialOfferAvailability(prisma, offer.id, body.pickupDate, body.pickupTime, returnStore.id)
+    if (availability && availability.vehicleId !== offer.vehicleId) return vehicleChanged()
     if (!availability?.available) {
       return reply.status(409).send({ code: 409, message: availability?.message ?? '该日期已无可用名额', data: null })
     }
@@ -292,6 +297,7 @@ export async function registerSpecialOfferRoutes(app: FastifyInstance) {
       returnStoreId: returnStore.id,
       storeServiceFee: centsToYuan(fees.storeFee),
       valueFees: fees.dynamic?.items ?? [],
+      vehicleId: offer.vehicleId,
       quoteVersion: versionForOffer(offer, { terms, returnStoreId: returnStore.id, pickupTime, fees, price, guarantees: guaranteeConfig }),
       vehicleDepositAmount: centsToYuan(guaranteeConfig.vehicleDepositCents),
       violationDepositAmount: centsToYuan(guaranteeConfig.violationDepositCents)
@@ -307,53 +313,68 @@ export async function registerSpecialOfferRoutes(app: FastifyInstance) {
     return success({ orderId: order?.id ?? null })
   })
 
-  app.post('/v1/special-offers/orders', { preHandler: [app.authenticate] }, async (request, reply) => {
+  type Attempt = { accountId: string; specialOfferAttemptId: string }
+  function findAttempt(db: Prisma.TransactionClient, attempt: Attempt) {
+    return db.order.findUnique({ where: { accountId_specialOfferAttemptId: attempt }, select: { id: true, specialOfferId: true } })
+  }
+
+  app.post('/v1/special-offers/orders', { preHandler: [app.authenticate] }, async request => {
     const body = createSpecialOfferOrderSchema.parse(request.body)
     const attempt = { accountId: request.user.sub, specialOfferAttemptId: body.attemptId }
-    const ensureUnused = async (db: Prisma.TransactionClient) => {
-      if (await db.order.findUnique({ where: { accountId_specialOfferAttemptId: attempt }, select: { id: true } })) {
-        throw createBusinessHttpError(409, '本次提交已生成订单，请查验订单')
+    let original = await findAttempt(prisma, attempt)
+    if (!original) {
+      try {
+        return await submitOrder(body, attempt)
+      } catch (error) {
+        // 原请求可能在首次查空后才提交，库存、须知、识别凭证等前置校验也可能先于事务拒绝重试。
+        if (!(error instanceof BusinessHttpError || (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002'))) throw error
+        original = await findAttempt(prisma, attempt)
+        if (!original) throw error
       }
     }
-    await ensureUnused(prisma)
+    if (original.specialOfferId !== body.offerId) throw createBusinessHttpError(409, '本次提交已生成订单，请查验订单')
+    return success({ orderId: original.id, recovered: true })
+  })
+
+  async function submitOrder(body: z.infer<typeof createSpecialOfferOrderSchema>, attempt: Attempt) {
     const notice = await prisma.rentalRuleDocument.findUnique({ where: { productType: 'special-offer' }, select: { version: true, sections: true } })
     if (!notice?.version.trim() || !Array.isArray(notice.sections) || notice.sections.length === 0) {
-      return reply.status(409).send({ code: 409, message: '租车须知暂不可用，请稍后重试', data: null })
+      throw createBusinessHttpError(409, '租车须知暂不可用，请稍后重试')
     }
     if (body.rentalNoticeVersion !== notice.version) {
-      return reply.status(409).send({ code: 409, message: '租车须知版本已更新，请重新阅读并确认', data: null })
+      throw createBusinessHttpError(409, '租车须知版本已更新，请重新阅读并确认')
     }
 
     const offer = await findPublicSpecialOfferById(prisma, body.offerId)
 
     if (!offer) {
-      return reply.status(404).send({ code: 404, message: '特惠套餐不存在', data: null })
+      throw createBusinessHttpError(404, '特惠套餐不存在')
     }
 
     const returnStore = selectReturnStore(offer, body.returnStoreId)
     const pickupTime = parsePickupDateTime(body.pickupDate, body.pickupTime)
     if (!pickupTime) {
-      return reply.status(400).send({ code: 400, message: '取车时间无效', data: null })
+      throw createBusinessHttpError(400, '取车时间无效')
     }
 
     if (!isSpecialOfferWithinRange(offer, pickupTime)) {
-      return reply.status(400).send({ code: 400, message: '取车日期不在套餐范围内', data: null })
+      throw createBusinessHttpError(400, '取车日期不在套餐范围内')
     }
 
     const availability = await getPublicSpecialOfferAvailability(prisma, offer.id, body.pickupDate, body.pickupTime, returnStore.id)
     if (!availability?.available) {
-      return reply.status(409).send({ code: 409, message: availability?.message ?? '该日期已无可用名额', data: null })
+      throw createBusinessHttpError(409, availability?.message ?? '该日期已无可用名额')
     }
 
     const returnTime = addDays(pickupTime, offer.rentalDays)
     const vehicleForLicense = await prisma.vehicle.findUnique({ where: { id: offer.vehicleId }, include: { brandModelProfile: true } })
-    if (!vehicleForLicense) return reply.status(404).send({ code: 404, message: '车辆不存在', data: null })
-    const license = await requireDriverLicenseOcr(prisma, { accountId: request.user.sub, ocrToken: body.contactInfo.ocrToken, renterName: body.contactInfo.name, returnTime, parameters: vehicleForLicense.parameters ?? vehicleForLicense.brandModelProfile?.parameters })
+    if (!vehicleForLicense) throw createBusinessHttpError(404, '车辆不存在')
+    const license = await requireDriverLicenseOcr(prisma, { accountId: attempt.accountId, ocrToken: body.contactInfo.ocrToken, renterName: body.contactInfo.name, returnTime, parameters: vehicleForLicense.parameters ?? vehicleForLicense.brandModelProfile?.parameters })
     const fees = await resolveOfferFees(prisma, offer, body)
     const basePrice = calculateSpecialOfferPrice(offer, fees.insuranceType, 0, fees.insurance?.priceCents, fees.insurance?.amountCents, fees.serviceFee)
-    const couponResolution = await resolveSpecialOfferCoupon(request.user.sub, body.couponCode, basePrice.originalAmountCents)
+    const couponResolution = await resolveSpecialOfferCoupon(attempt.accountId, body.couponCode, basePrice.originalAmountCents)
     if (couponResolution && 'error' in couponResolution) {
-      return reply.status(400).send({ code: 400, message: couponResolution.error, data: null })
+      throw createBusinessHttpError(400, couponResolution.error)
     }
     const price = calculateSpecialOfferPrice(offer, fees.insuranceType, couponResolution?.discountCents ?? 0, fees.insurance?.priceCents, fees.insurance?.amountCents, fees.serviceFee)
     assertPositiveOfferPrice(price)
@@ -371,7 +392,7 @@ export async function registerSpecialOfferRoutes(app: FastifyInstance) {
       await tx.$queryRaw`SELECT id FROM Vehicle WHERE id = ${offer.vehicleId} FOR UPDATE`
       await tx.$queryRaw`SELECT id FROM Store WHERE id IN (${offer.pickupStoreId}, ${returnStore.id}) ORDER BY id FOR SHARE`
       await tx.$queryRaw`SELECT category FROM SystemConfig WHERE category = 'store_fee' FOR SHARE`
-      await ensureUnused(tx)
+      if (await findAttempt(tx, attempt)) throw createBusinessHttpError(409, '本次提交已生成订单，请查验订单')
       await requireListedHostingForRental(tx, offer.vehicleId)
       const frozenOffer = await findPublicSpecialOfferById(tx, offer.id)
       if (!frozenOffer || frozenOffer.updatedAt.getTime() !== offer.updatedAt.getTime() || frozenOffer.vehicleId !== offer.vehicleId || !isSpecialOfferWithinRange(frozenOffer, pickupTime)) throw createBusinessHttpError(409, '套餐已更新，请重新确认')
@@ -421,7 +442,7 @@ export async function registerSpecialOfferRoutes(app: FastifyInstance) {
       ]
       const attributionSnapshot = await resolveResourceAttribution(tx, 'vehicle', offer.vehicleId)
       const share = body.shareTicket ? await tx.shareRecord.findFirst({
-        where: { id: body.shareTicket, scene: 'special_offer', businessId: offer.id, accountId: { not: request.user.sub },
+        where: { id: body.shareTicket, scene: 'special_offer', businessId: offer.id, accountId: { not: attempt.accountId },
           shareTime: { gt: new Date(Date.now() - 30 * 86400_000) } },
         select: { id: true, accountId: true }
       }) : null
@@ -433,10 +454,10 @@ export async function registerSpecialOfferRoutes(app: FastifyInstance) {
         data: {
           orderNo,
           ...rentalCommission,
-          accountId: request.user.sub,
+          accountId: attempt.accountId,
           rentalNoticeVersion: notice.version,
           rentalNoticeAcceptedAt: new Date(),
-          rentalNoticeAcceptedById: request.user.sub,
+          rentalNoticeAcceptedById: attempt.accountId,
           vehicleId: offer.vehicleId,
           pickupStoreId: offer.pickupStoreId,
           returnStoreId: returnStore.id,
@@ -465,7 +486,7 @@ export async function registerSpecialOfferRoutes(app: FastifyInstance) {
           attributionSnapshot: { ...attributionSnapshot, ...(rentalSource ? { rentalSource } : {}),  ...(share ? { shareTicket: share.id, sharerAccountId: share.accountId, ...(rentalSource ? { rentalShareReward: await freezeRentalShareReward(tx, share.accountId) } : {}) } : {}) } as unknown as Prisma.InputJsonValue
         }
       })
-      const consumed = await tx.driverLicenseOcrSession.deleteMany({ where: { id: license.id, accountId: request.user.sub } })
+      const consumed = await tx.driverLicenseOcrSession.deleteMany({ where: { id: license.id, accountId: attempt.accountId } })
       if (consumed.count !== 1) throw createBusinessHttpError(409, '驾驶证识别结果已用于其他订单，请重新识别')
       await tx.fileAssetReference.createMany({ data: [
         { assetId: license.frontAssetId, ownerType: 'order', ownerId: order.id, field: 'driverLicenseFront', purpose: 'driver-license', visibility: 'private' },
@@ -483,7 +504,7 @@ export async function registerSpecialOfferRoutes(app: FastifyInstance) {
       if (couponResolution) {
         const updatedCoupon = await tx.userCoupon.updateMany({
           where: {
-            accountId: request.user.sub,
+            accountId: attempt.accountId,
             couponId: couponResolution.coupon.id,
             status: 'available'
           },
@@ -503,7 +524,7 @@ export async function registerSpecialOfferRoutes(app: FastifyInstance) {
       await tx.vehicleLock.create({
         data: {
           vehicleId: offer.vehicleId,
-          accountId: request.user.sub,
+          accountId: attempt.accountId,
           orderNo,
           startDate: pickupTime,
           endDate: returnTime,
@@ -512,10 +533,6 @@ export async function registerSpecialOfferRoutes(app: FastifyInstance) {
       })
 
       return order
-    }).catch(async (error: unknown) => {
-      // 两个不同套餐不共用车辆锁，唯一约束可能先于事务内查重发现并发提交。
-      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') await ensureUnused(prisma)
-      throw error
     })
 
     return success(
@@ -534,5 +551,5 @@ export async function registerSpecialOfferRoutes(app: FastifyInstance) {
       },
       '订单创建成功'
     )
-  })
+  }
 }

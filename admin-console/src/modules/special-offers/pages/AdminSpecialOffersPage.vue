@@ -134,7 +134,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onScopeDispose, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   ElAlert, ElButton, ElDescriptions, ElDescriptionsItem, ElDrawer, ElInput, ElMessage, ElOption,
@@ -168,14 +168,20 @@ const pagination = ref({ current: Number.isInteger(initialPage)&&initialPage>0 ?
 let version=0
 const applied = ref({keyword:keyword.value, status:statusFilter.value})
 
-function remember() {
-  return router.replace({name:'special-offers',query:{
+let ownNavigation: { fullPath: string } | undefined
+onScopeDispose(router.options.history.listen(() => { ownNavigation = undefined }))
+async function remember() {
+  const target = {name:'special-offers',query:{
     tab:tab.value==='products'?undefined:tab.value, keyword:applied.value.keyword || undefined,
     status:normalizeAdminSpecialOfferStatusFilter(applied.value.status),
     page:pagination.value.current>1 ? String(pagination.value.current) : undefined,
     schedule:tab.value==='schedule'?scheduleId.value:undefined,
     scope:tab.value==='schedule'?scope.value:undefined
-  }})
+  }}
+  const navigation = { fullPath: router.resolve(target).fullPath }
+  ownNavigation = navigation
+  try { await router.replace(target) }
+  finally { if (ownNavigation === navigation) ownNavigation = undefined }
 }
 async function openOrder(id:string) {
   if (loading.value) return
@@ -242,7 +248,8 @@ async function handleActiveToggle(offer:AdminSpecialOfferRecord){
   finally{activeOfferId.value=''}
 }
 watch(() => route.query, (query, previous) => {
-  if (route.name !== 'special-offers') return
+  if (route.name !== 'special-offers') { version++; return }
+  if (ownNavigation?.fullPath === route.fullPath) return
   const nextTab = query.tab === 'schedule' || query.tab === 'settings' ? query.tab : 'products'
   const nextScope = query.scope === 'offer' ? 'offer' : 'all'
   const nextSchedule = typeof query.schedule === 'string' ? query.schedule : ''

@@ -2,6 +2,7 @@ import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { centsToYuan, toIsoString } from ".././admin-helpers.js";
 import { readRefundFeeItems } from './refund-fee-items.js'
+import { isLateReceiptRefund } from '../../services/online-payment-service.js'
 
 export const listPaymentsQuerySchema = z.object({
   status: z.string().trim().optional(),
@@ -111,6 +112,8 @@ export function buildPaymentsWhere(query: z.infer<typeof listPaymentsQuerySchema
 
 export function toRefundPayload(refund: PaymentRefundWithRelations) {
   return {
+    canRecoverLateReceipt: isLateReceiptRefund(refund) && ['failed', 'processing'].includes(refund.status) &&
+      ['CLOSED', 'ABNORMAL'].includes(refund.channelStatus ?? ''),
     id: refund.id,
     refundNo: refund.refundNo,
     paymentId: refund.paymentId,

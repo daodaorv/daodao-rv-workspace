@@ -1,3 +1,9 @@
+## 2026-12-17 · 特惠重试、车辆报价与迟到退款恢复
+
+- 同账户、同套餐的特惠重试在库存等校验失败前复查 `attemptId`。查到原单返回 `orderId` 和 `recovered: true`。查空和普通 409 均不能确认原单未创建，待确认客户端保留同一编号并继续查本人原单。
+- 特惠可用性和成功报价返回 `vehicleId`。报价可提交 `expectedVehicleId`，车辆不一致返回 409 和 `data.reason=vehicle_changed`。客户端刷新车辆与费用目录并重新确认条款。建单继续按绑定车辆的 `quoteVersion` 校验。
+- 平台财务账号持 `finance.refunds.review`，可从 PC 财务中心对迟到退款提交 `PATCH /api/admin/v1/finance/refunds/:id/review`，传 `action=recover` 和 `secondConfirmText=确认核查并恢复迟到退款`。渠道成功则补记流水，仍异常或处理中则核对原退款号，确认关闭才生成待重新审核的替代单。恢复审计记录操作人、原退款号、渠道状态和替代单号。
+
 ## 2026-12-16 · 特惠预订与排期
 
 - 特惠订单新增必填 `attemptId`，小程序按账户、套餐和本次预订会话保存。订单按账户和尝试编号唯一，即使两个套餐并发抢用同一编号也只会创建一张订单，冲突返回 409。客户使用 `GET /api/v1/special-offers/orders/attempts/:attemptId` 查询本人订单，响应为 `{ orderId: string | null }`。

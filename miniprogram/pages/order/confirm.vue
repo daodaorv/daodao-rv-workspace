@@ -987,8 +987,29 @@ const rememberSelection = () => {
 	redirectUrl.value = buildRedirectUrl('/pages/order/confirm', cachedRouteParams);
 };
 
-const refreshServerPrice = async () => {
+let refreshingVehicle = false;
+const refreshServerPrice = async (afterVehicleRefresh = false): Promise<void> => {
 	const requestId = ++quoteRequestId;
+	const refreshChangedVehicle = async () => {
+		noticeAgreed.value = false;
+		if (afterVehicleRefresh) {
+			quoteError.value = '套餐车辆已变化，请重新获取报价';
+			return;
+		}
+		refreshingVehicle = true;
+		try {
+			rememberSelection();
+			await loadSpecialOfferData(specialOfferData.value.id, requestId);
+			if (requestId !== quoteRequestId || pageDisposed) return;
+			await Promise.all([loadCustomerFeeOptions(true), loadRentalNotices()]);
+		} finally {
+			noticeAgreed.value = false;
+			refreshingVehicle = false;
+		}
+		if (requestId !== quoteRequestId || pageDisposed) return;
+		uni.showToast({ title: '套餐车辆已更新，请重新确认', icon: 'none' });
+		await refreshServerPrice(true);
+	};
 	serverPriceDetail.value = null;
 	quoteLoading.value = false;
 	quoteError.value = '';
@@ -1011,6 +1032,10 @@ const refreshServerPrice = async () => {
 			}
 			const availability = await checkSpecialOfferAvailability(specialOfferData.value.id, pickupDate, pickupTime, returnStoreId);
 			if (requestId !== quoteRequestId) return;
+			if (availability.vehicleId && availability.vehicleId !== orderData.value.vehicleId) {
+				await refreshChangedVehicle();
+				return;
+			}
 			storeAvailability.value = availability.returnOptions;
 			if (availability.remainingQuota === 0) {
 				quoteError.value = '活动名额已售罄';
@@ -1029,6 +1054,7 @@ const refreshServerPrice = async () => {
 		}
 		const quote = isSpecialOffer.value ? normalizeSpecialOfferQuote(await calculateSpecialOfferQuote({
 			offerId: specialOfferData.value.id,
+			expectedVehicleId: orderData.value.vehicleId,
 			returnStoreId: orderData.value.returnStoreId,
 			pickupDate: orderData.value.pickupDate,
 			pickupTime: orderData.value.pickupTime,
@@ -1053,6 +1079,15 @@ const refreshServerPrice = async () => {
 			return;
 		}
 		if (isSpecialOffer.value) {
+			if (!quote.vehicleId || quote.vehicleId !== orderData.value.vehicleId) {
+				noticeAgreed.value = false;
+				if (!quote.vehicleId) {
+					quoteError.value = '套餐车辆已变化，请重新获取报价';
+					return;
+				}
+				await refreshChangedVehicle();
+				return;
+			}
 			const days = quote.rentalDays;
 			if (days !== undefined && (!Number.isSafeInteger(days) || days < 1 || days > 30)) {
 				quoteError.value = '套餐租期无效，请重新获取报价';
@@ -1075,7 +1110,15 @@ const refreshServerPrice = async () => {
 	} catch (error) {
 		if (requestId !== quoteRequestId) return;
 		serverPriceDetail.value = null;
-		const requestError = error as { code?: number; statusCode?: number; message?: string };
+		const requestError = error as { code?: number; statusCode?: number; message?: string; raw?: { data?: { reason?: string } } };
+		if (isSpecialOffer.value && requestError.statusCode === 409 && requestError.raw?.data?.reason === 'vehicle_changed') {
+			try {
+				await refreshChangedVehicle();
+			} catch {
+				if (requestId === quoteRequestId) quoteError.value = '套餐车辆刷新失败，点击重试';
+			}
+			return;
+		}
 		if (requestError.code === 401 || requestError.statusCode === 401) {
 			pageReady.value = false;
 			initializationError.value = '请先登录，再确认预订信息';
@@ -1102,7 +1145,7 @@ watch([selectedInsurance, selectedAdditionalServices, selectedCoupon,
 	() => orderData.value.pickupDate, () => orderData.value.pickupTime,
 	() => orderData.value.returnDate, () => orderData.value.returnTime,
 	() => orderData.value.returnStoreId], () => {
-	if (pageReady.value) void refreshServerPrice();
+	if (pageReady.value && !refreshingVehicle) void refreshServerPrice();
 }, { deep: true });
 
 const openNoticePopup = async () => {
@@ -1175,7 +1218,7 @@ const onSpecialReturnStoreChange = (event: { detail: { value: string | number } 
 };
 
 // 加载特惠套餐数据
-const loadSpecialOfferData = async (offerId: string) => {
+const loadSpecialOfferData = async (offerId: string, requestId?: number) => {
 	const normalizedOfferId = typeof offerId === 'string' ? offerId.trim() : '';
 	if (!normalizedOfferId) {
 		throw new Error('特惠套餐信息缺失');
@@ -1184,6 +1227,7 @@ const loadSpecialOfferData = async (offerId: string) => {
 	try {
 		uni.showLoading({ title: '加载中...' });
 		const detail = await getSpecialOfferDetail(normalizedOfferId);
+		if (pageDisposed || (requestId !== undefined && requestId !== quoteRequestId)) return;
 		const reason = specialOfferBlockReason(detail);
 		if (reason) {
 			initializationError.value = reason;
@@ -1511,6 +1555,7 @@ const handleSubmit = async () => {
 
 	isSubmitting.value = true;
 	let submittedBooking: SubmittedBooking | null = null;
+	let retryingUnresolved = false;
 
 	// 调用真实的创建订单 API
 	uni.showLoading({ title: '提交中...', mask: true });
@@ -1566,6 +1611,7 @@ const handleSubmit = async () => {
 
 		if (isSpecialOffer.value) {
 			const key = attemptKey(specialOfferData.value.id);
+			retryingUnresolved = pageAttempt?.key === key;
 			if (pageAttempt?.key !== key) {
 				pageAttempt = { key, attemptId: createSpecialBookingId() };
 			}
@@ -1603,6 +1649,10 @@ const handleSubmit = async () => {
 		if (submittedBooking) clearAttempt(submittedBooking);
 		const orderResult = createdOrder as any;
 		const orderId = orderResult.orderId ?? orderResult.id;
+		if (isSpecialOffer.value && orderResult.recovered) {
+			uni.redirectTo({ url: '/pages/order/detail?id=' + encodeURIComponent(orderId) });
+			return;
+		}
 		const orderNo = orderResult.orderNo;
 		const payableAmount = Number(orderResult.amount?.totalAmount ?? orderResult.actualAmount ?? orderResult.actualPrice ?? orderResult.totalAmount ?? orderResult.totalPrice ?? totalPrice.value);
 
@@ -1627,7 +1677,7 @@ const handleSubmit = async () => {
 		}
 
 		const status = (error as { statusCode?: number }).statusCode;
-		if (submittedBooking && (!status || status === 408 || status >= 500 || (status === 409 && error instanceof Error && error.message.includes('本次提交已生成订单')))) {
+		if (submittedBooking && (retryingUnresolved || !status || status === 408 || status >= 500 || (status === 409 && error instanceof Error && error.message.includes('本次提交已生成订单')))) {
 			unconfirmedSubmission.value = submittedBooking;
 			await checkSubmittedOrder();
 			return;

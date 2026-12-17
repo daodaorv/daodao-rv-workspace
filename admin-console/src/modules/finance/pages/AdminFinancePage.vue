@@ -70,7 +70,14 @@
           <el-table-column label="操作" fixed="right" min-width="170">
             <template #default="{ row }">
               <el-button
-                v-if="canQueryFinanceRefund(row) && canRunFinanceAction('finance.refunds.review')"
+                v-if="row.canRecoverLateReceipt && canRunFinanceAction('finance.refunds.review')"
+                size="small"
+                :disabled="Boolean(queryingRefundId)"
+                :loading="queryingRefundId === row.id"
+                @click="recoverLateReceiptRefund(row)"
+              >核查并恢复迟到退款</el-button>
+              <el-button
+                v-else-if="canQueryFinanceRefund(row) && canRunFinanceAction('finance.refunds.review')"
                 size="small"
                 :disabled="Boolean(queryingRefundId)"
                 :loading="queryingRefundId === row.id"
@@ -761,6 +768,7 @@ import {
   reviewAdminFinanceGuaranteeRefund,
   reviewAdminFinanceRefund,
   queryAdminFinanceRefund,
+  recoverAdminLateReceiptRefund,
   settleAdminFinanceInviteReward
 } from '@/api/finance'
 import type { AdminFinanceGuaranteeRecord, AdminFinanceGuaranteeRefundRecord, AdminFinanceChannelReconciliationDiffPayload, AdminFinanceChannelReconciliationDifference, AdminFinanceOperatingReportPayload, AdminFinancePaymentDetailPayload, AdminFinancePaymentRecord, AdminFinanceReconciliationExportPayload, AdminFinanceReconciliationRow, AdminFinanceRefundRecord, AdminWalletTransactionRecord } from '@/api/types/finance'
@@ -1226,6 +1234,26 @@ async function reviewRefund(row: AdminFinanceRefundRecord, action: 'approve' | '
     await loadAll()
   } finally {
     refundSubmitting.value = false
+  }
+}
+
+async function recoverLateReceiptRefund(row: AdminFinanceRefundRecord) {
+  if (queryingRefundId.value || !row.canRecoverLateReceipt || !canRunFinanceAction('finance.refunds.review')) return
+  queryingRefundId.value = row.id
+  const confirmText = '确认核查并恢复迟到退款'
+  try {
+    try {
+      await ElMessageBox.confirm(`将核查退款单 ${row.refundNo}。渠道确认关闭后，生成新的待审核退款单。`, '核查迟到退款', {
+        confirmButtonText: confirmText, cancelButtonText: '取消', type: 'warning'
+      })
+    } catch { return }
+    await recoverAdminLateReceiptRefund(row.id, confirmText)
+    await loadAll()
+    ElMessage.success('已核查迟到退款')
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '迟到退款核查失败')
+  } finally {
+    queryingRefundId.value = null
   }
 }
 

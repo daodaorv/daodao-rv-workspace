@@ -36,7 +36,7 @@ const offer = offerUtils.normalizeSpecialOfferDetail({
   returnStores: [{ id: 'b', name: '乙店' }, { id: 'c', name: '丙店' }]
 })
 const route = { type: 'special-offer', offerId: 'off1', bookingSession: 'booking-one', shareTicket: 'ticket', pickupDate: '2090-06-08', pickupTime: '11:30', returnStoreId: 'c' }
-const quote = { packageFee: 1880, insuranceFee: 0, serviceFee: 30, storeServiceFee: 30, totalAmount: 1910, discount: 0, templateVersion: 1, quoteVersion: 'q1' }
+const quote = { vehicleId: 'v1', packageFee: 1880, insuranceFee: 0, serviceFee: 30, storeServiceFee: 30, totalAmount: 1910, discount: 0, templateVersion: 1, quoteVersion: 'q1' }
 
 function confirmation(storage = {}, accountId = 'customer') {
   const state = { loggedIn: false, redirects: [], actions: [], submissions: [], lookups: [] }
@@ -115,6 +115,79 @@ test('登录返回恢复套餐、选店和日期，提交超时按尝试编号�
   assert.equal(state.actions[0], '/pages/order/detail?id=order1')
   assert.match(state.submissions[0].attemptId, /^[a-z0-9-]{16,64}$/)
   assert.deepEqual(state.lookups, [state.submissions[0].attemptId])
+})
+
+test('首次超时查空，普通冲突后再次查空仍保留编号，同会话重开后恢复原单', async () => {
+  const storage = {}
+  const { state, api, ui } = confirmation(storage)
+  state.loggedIn = true
+  await state.load(route)
+  confirmRenter(ui)
+  api.findSpecialOfferAttempt = async id => { state.lookups.push(id); return null }
+  await ui.handleSubmit()
+  const id = state.submissions[0].attemptId
+  api.createSpecialOfferOrder = async data => {
+    assert.equal(data.attemptId, id)
+    throw Object.assign(new Error('该时段已占用'), { statusCode: 409 })
+  }
+  await ui.handleSubmit()
+  assert.deepEqual(state.lookups, [id, id])
+  assert.deepEqual(Object.values(storage), [id])
+  const resumed = confirmation(storage)
+  resumed.state.loggedIn = true
+  resumed.api.findSpecialOfferAttempt = async attempt => attempt === id ? 'original' : null
+  await resumed.state.load(route)
+  assert.deepEqual(resumed.state.actions, ['/pages/order/detail?id=original'])
+  assert.deepEqual(storage, {})
+})
+
+test('报价前换绑时重读车辆和条款，重新勾选后仅提交新车报价', async () => {
+  const { state, api, ui } = confirmation()
+  state.loggedIn = true
+  await state.load(route)
+  confirmRenter(ui)
+  api.getSpecialOfferDetail = async () => ({ ...offer, vehicle: { ...offer.vehicle, id: 'v2', name: '新车', seats: 5 }, announcement: '新车说明' })
+  let count = 0
+  api.calculateSpecialOfferQuote = async () => ({ ...quote, vehicleId: 'v2', quoteVersion: ++count === 1 ? 'stale' : 'v2-quote' })
+  await ui.refreshServerPrice()
+  assert.equal(ui.orderData.value.vehicleId, 'v2')
+  assert.equal(ui.orderData.value.vehicleName, '新车')
+  assert.equal(ui.orderData.value.seats, 5)
+  assert.equal(ui.serverPriceDetail.value.quoteVersion, 'v2-quote')
+  assert.equal(ui.noticeAgreed.value, false)
+  await ui.handleSubmit()
+  assert.equal(state.submissions.length, 0)
+  confirmRenter(ui)
+  await ui.handleSubmit()
+  assert.equal(state.submissions[0].quoteVersion, 'v2-quote')
+})
+
+test('详情与重报价持续换绑时阻断下单，避免无限刷新', async () => {
+  const { state, api, ui } = confirmation()
+  state.loggedIn = true
+  await state.load(route)
+  confirmRenter(ui)
+  let count = 0
+  api.calculateSpecialOfferQuote = async () => ({ ...quote, vehicleId: 'v' + (++count + 1) })
+  await ui.refreshServerPrice()
+  assert.equal(ui.serverPriceDetail.value, null)
+  assert.equal(ui.noticeAgreed.value, false)
+  assert.ok(count <= 2)
+  assert.match(ui.quoteError.value, /车辆/)
+})
+
+test('库存不可用仍同步换绑车辆并清除旧条款确认', async () => {
+  const { state, api, ui } = confirmation()
+  state.loggedIn = true
+  await state.load(route)
+  confirmRenter(ui)
+  api.getSpecialOfferDetail = async () => ({ ...offer, vehicle: { ...offer.vehicle, id: 'v2', name: '新车' } })
+  api.checkSpecialOfferAvailability = async () => ({ vehicleId: 'v2', available: false, remainingQuota: 3, message: '新车已占用', returnOptions: [] })
+  await ui.refreshServerPrice()
+  assert.equal(ui.orderData.value.vehicleId, 'v2')
+  assert.equal(ui.noticeAgreed.value, false)
+  assert.equal(ui.serverPriceDetail.value, null)
+  assert.equal(ui.quoteError.value, '新车已占用')
 })
 
 test('查验网络失败后跨页面恢复，仅原账户可恢复已保存的尝试编号', async () => {
