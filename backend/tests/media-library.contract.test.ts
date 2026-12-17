@@ -77,14 +77,65 @@ describe('media library API contract', () => {
         expect((await app.inject({ url: `${base}/assets?selectable=true&visibility=private`, headers })).statusCode).toBe(403)
       }
       await prisma.account.update({ where: { id: staff.id }, data: { roles: [] } })
+      await prisma.adminAuditLog.deleteMany({ where: { actorId: staff.id } })
       for (const base of paths) {
         for (const resource of ['folders', 'assets']) {
           expect((await app.inject({ url: `${base}/${resource}?selectable=true`, headers })).statusCode).toBe(403)
+          const logs = await prisma.adminAuditLog.findMany({ where: { actorId: staff.id, action: 'system.permission.denied' } })
+          expect(logs).toEqual([expect.objectContaining({
+            module: 'system', actorId: staff.id, actorPhone: staff.phone, actorName: staff.phone,
+            targetType: 'admin_action', targetId: 'content.page_decoration.manage', reason: 'admin action permission required',
+            metadata: expect.objectContaining({ actionCode: 'content.page_decoration.manage', permissions: [], roles: [], dataScopeType: 'platform', allowedStoreId: null, allowedOrganizationId: null })
+          })])
+          await prisma.adminAuditLog.deleteMany({ where: { id: { in: logs.map(log => log.id) } } })
         }
       }
     } finally {
-      if (accountId) await prisma.account.delete({ where: { id: accountId } })
+      if (accountId) {
+        await prisma.adminAuditLog.deleteMany({ where: { actorId: accountId } })
+        await prisma.account.delete({ where: { id: accountId } })
+      }
       await prisma.adminRolePermission.delete({ where: { roleCode: role.code } })
+    }
+  })
+
+  it('lists only folders with selectable public assets on both picker mounts', async () => {
+    const headers = { authorization: `Bearer ${adminToken}` }
+    const fixture = [
+      { folder: '公开', keys: ['public/media-library/fixture/public.jpg'] },
+      { folder: '私有', keys: ['private/media-library/fixture/private.jpg'] },
+      { folder: '其他业务', keys: ['public/community/fixture/community.jpg'] },
+      { folder: '混合不可选', keys: ['private/media-library/fixture/mixed-private.jpg', 'public/community/fixture/mixed-community.jpg'] },
+      { folder: '混合可选', keys: ['public/special-offers/fixture/mixed-public.jpg', 'private/media-library/fixture/mixed-hidden.jpg'] },
+      { folder: '空目录', keys: [] },
+      { folder: '非图片视频', keys: ['public/media-library/fixture/file.pdf'] },
+      { folder: '无访问地址', keys: ['public/media-library/fixture/no-url.jpg'] }
+    ]
+    const folders: Array<{ id: string; name: string }> = []
+    try {
+      for (const { folder, keys } of fixture) {
+        const row = await prisma.mediaAssetFolder.create({ data: { name: `选库契约-${folder}` } })
+        folders.push(row)
+        for (const objectKey of keys) {
+          const filename = `picker-folder-contract-${objectKey.split('/').at(-1)}`
+          await prisma.fileAsset.create({ data: { folderId: row.id, filename, objectKey, path: objectKey, url: folder === '无访问地址' ? '' : `https://media.test/${objectKey}`, mimeType: folder === '非图片视频' ? 'application/pdf' : 'image/jpeg', kind: 'media-library', size: 10, storageProvider: 'oss' } })
+        }
+      }
+      const expected = [folders[0], folders[4]].map(({ id, name }) => ({ id, name })).sort((a, b) => a.id.localeCompare(b.id))
+      for (const mount of ['admin', 'ops']) {
+        const base = `/api/${mount}/v1/media-library`
+        const assets = await app.inject({ url: `${base}/assets?selectable=true&keyword=picker-folder-contract`, headers })
+        expect(assets.statusCode, assets.body).toBe(200)
+        expect(assets.json().data.items.map((asset: { folderId: string }) => asset.folderId).sort()).toEqual(expected.map(folder => folder.id).sort())
+        const response = await app.inject({ url: `${base}/folders?selectable=true`, headers })
+        expect(response.statusCode, response.body).toBe(200)
+        expect(response.json().data.filter((folder: { id: string }) => folders.some(row => row.id === folder.id))
+          .map(({ id, name }: { id: string; name: string }) => ({ id, name })).sort((a: { id: string }, b: { id: string }) => a.id.localeCompare(b.id))).toEqual(expected)
+      }
+    } finally {
+      const folderIds = folders.map(folder => folder.id)
+      await prisma.fileAsset.deleteMany({ where: { folderId: { in: folderIds } } })
+      await prisma.mediaAssetFolder.deleteMany({ where: { id: { in: folderIds } } })
     }
   })
 

@@ -3,7 +3,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify'
 import type { Prisma } from '@prisma/client'
 import { z } from 'zod'
 import { success } from '../lib/response.js'
-import { createHttpError, getAdminAuthorizationContext } from './admin-helpers.js'
+import { createHttpError, createPermissionDeniedAuditLog, getAdminAuthorizationContext } from './admin-helpers.js'
 import { persistMultipartUpload } from '../lib/upload-asset.js'
 import { buildMediaLibraryAssetVisibilityScope, isMediaLibraryPublicDomain, isPublicMediaObjectKey, listOssObjects, syncAssetToOss } from '../services/media-library-service.js'
 import { createOssClient, isOssConfigUsable, resolveOssConfig } from '../services/oss-config-service.js'
@@ -14,6 +14,18 @@ import { nanoid } from 'nanoid'
 import { retryMediaPromotionJob } from '../services/media-promotion-service.js'
 
 const promotionSelect = { id: true, ownerType: true, ownerId: true, status: true, attempts: true, nextAttemptAt: true, leaseUntil: true, createdAt: true, updatedAt: true } as const
+const mediaLibraryAction = 'content.page_decoration.manage'
+const pickerPermissions = new Set([mediaLibraryAction, 'vehicles.manage', 'vehicles.profile.update', 'value-fees.create', 'value-fees.update', 'content.help_articles.manage', 'content.rental_rules', 'tour.resources.manage', 'campsite.resources.manage', 'stores.view', 'mall.listings.edit', 'hosting.operations.manage', 'special-offer.products.manage'])
+
+function selectableAssetWhere(pathPrefix: string): Prisma.FileAssetWhereInput {
+  return {
+    AND: [
+      { OR: publicLibraryPrefixes(pathPrefix).map(prefix => ({ objectKey: { startsWith: prefix } })) },
+      { OR: [{ mimeType: { startsWith: 'image/' } }, { mimeType: { startsWith: 'video/' } }] },
+      { url: { not: '' } }
+    ]
+  }
+}
 
 function escapeObjectKeyPattern(segment: string) {
   return segment.replace(/[\\%_]/g, '\\$&')
@@ -21,14 +33,27 @@ function escapeObjectKeyPattern(segment: string) {
 
 export async function registerAdminMediaLibraryRoutes(app: FastifyInstance, mobile = false) {
   async function authorize(request: FastifyRequest) {
-    const permission = 'content.page_decoration.manage'
-    const auth = await getAdminAuthorizationContext(app, request, permission)
+    const auth = await getAdminAuthorizationContext(app, request, mediaLibraryAction)
     return auth.dataScope.type === 'platform' && auth.roles.some(role => role.code === 'pc_admin')
   }
   async function authorizePicker(request: FastifyRequest) {
-    const editable = new Set(['content.page_decoration.manage', 'vehicles.manage', 'vehicles.profile.update', 'value-fees.create', 'value-fees.update', 'content.help_articles.manage', 'content.rental_rules', 'tour.resources.manage', 'campsite.resources.manage', 'stores.view', 'mall.listings.edit', 'hosting.operations.manage', 'special-offer.products.manage'])
-    const { permissions } = await getAdminAuthorizationContext(app, request)
-    if (!permissions.some(permission => editable.has(permission))) throw createHttpError(403, '没有业务素材选择权限')
+    const { permissions, roles, dataScope } = await getAdminAuthorizationContext(app, request)
+    if (permissions.some(permission => pickerPermissions.has(permission))) return
+
+    await createPermissionDeniedAuditLog(app, request, {
+      reason: 'admin action permission required',
+      targetType: 'admin_action',
+      targetId: mediaLibraryAction,
+      metadata: {
+        actionCode: mediaLibraryAction,
+        permissions,
+        roles: roles.map(role => role.code),
+        dataScopeType: dataScope.type,
+        allowedStoreId: dataScope.storeId,
+        allowedOrganizationId: dataScope.organizationId
+      }
+    })
+    throw createHttpError(403, '没有业务素材选择权限')
   }
   app.get('/v1/media-library/promotions', { preHandler: [app.authenticate] }, async (request, reply) => {
     const isPlatform = await authorize(request)
@@ -53,9 +78,15 @@ export async function registerAdminMediaLibraryRoutes(app: FastifyInstance, mobi
 
   app.get('/v1/media-library/folders', { preHandler: [app.authenticate] }, async request => {
     const { selectable } = z.object({ selectable: z.enum(['true', 'false']).optional() }).parse(request.query)
-    if (selectable === 'true') await authorizePicker(request)
-    else await authorize(request)
-    return success(await app.prisma.mediaAssetFolder.findMany({ orderBy: [{ name: 'asc' }, { id: 'asc' }] }))
+    let where: Prisma.MediaAssetFolderWhereInput | undefined
+    if (selectable === 'true') {
+      await authorizePicker(request)
+      const { pathPrefix } = await resolveOssConfig(app.prisma)
+      where = { assets: { some: selectableAssetWhere(pathPrefix) } }
+    } else {
+      await authorize(request)
+    }
+    return success(await app.prisma.mediaAssetFolder.findMany({ where, orderBy: [{ name: 'asc' }, { id: 'asc' }] }))
   })
 
   app.post('/v1/media-library/folders', { preHandler: [app.authenticate] }, async (request, reply) => {
@@ -81,11 +112,7 @@ export async function registerAdminMediaLibraryRoutes(app: FastifyInstance, mobi
       ? visibilityValues.map(visibility => [ossConfig.pathPrefix, visibility, query.domain, query.entityId].filter((segment): segment is string => Boolean(segment)).map(escapeObjectKeyPattern).join('/') + '/')
       : []
     const andFilters: Prisma.FileAssetWhereInput[] = []
-    if (picker) {
-
-      andFilters.push({ OR: publicLibraryPrefixes(ossConfig.pathPrefix).map(prefix => ({ objectKey: { startsWith: prefix } })) },
-        { OR: [{ mimeType: { startsWith: 'image/' } }, { mimeType: { startsWith: 'video/' } }] }, { url: { not: '' } })
-    }
+    if (picker) andFilters.push(selectableAssetWhere(ossConfig.pathPrefix))
     const referenceOwner = { ownerType: query.ownerType, ownerId: query.ownerId }
     const hasReferenceOwner = Boolean(query.ownerType || query.ownerId)
     if (query.purpose) {
