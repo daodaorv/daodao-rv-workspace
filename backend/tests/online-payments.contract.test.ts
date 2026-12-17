@@ -64,12 +64,16 @@ function signedAlipay(paymentNo: string, overrides: Record<string, string> = {})
   const canonical = Object.keys(fields).sort().map(key => `${key}=${fields[key]}`).join('&')
   return new URLSearchParams({ ...fields, sign_type: 'RSA2', sign: sign('RSA-SHA256', Buffer.from(canonical), keys.privateKey).toString('base64') }).toString()
 }
+let financeToken: string
 beforeAll(async () => {
   app = await createApp(); await app.ready()
   const login = await app.inject({ method: 'POST', url: '/api/v1/auth/login', payload: { phone: '13800000000', password: 'Passw0rd!' } })
   expect(login.statusCode).toBe(200)
   token = login.json().data.token
   accountId = (await prisma.account.findUniqueOrThrow({ where: { phone: '13800000000' } })).id
+  const financeLogin = await app.inject({ method: 'POST', url: '/api/v1/auth/login', payload: { phone: '13900000000', password: 'Passw0rd!' } })
+  expect(financeLogin.statusCode).toBe(200)
+  financeToken = financeLogin.json().data.token
 })
 beforeEach(() => {
   vi.restoreAllMocks()
@@ -502,6 +506,87 @@ describe('正式小程序支付协议与持久化', () => {
       await settleOnlineRefund(channel)
       expect(await current()).toMatchObject({ status: 'failed', channelStatus: 'CLOSED' })
     } finally { release(); await worker; query.mockRestore() }
+  })
+
+  it.each(['ABNORMAL', 'PROCESSING'] as const)('财务恢复查到 %s 后，迟到人工查单和轮询异常不会中断自动退款补偿', async recoveryStatus => {
+    const { payment, target } = await createPayment()
+    await prisma.order.update({ where: { id: target.id }, data: { status: 'cancelled' } })
+    await settleOnlinePayment(notice(payment.paymentNo))
+    const refund = await prisma.paymentRefund.findFirstOrThrow({ where: { orderId: target.id } })
+    const headers = { authorization: 'Bearer ' + financeToken }
+    const url = `/api/admin/v1/finance/refunds/${refund.id}`
+    const channel = { provider: 'wechat', refundNo: refund.refundNo, paymentNo: payment.paymentNo, amount: refund.amount,
+      channelRefundNo: randomUUID(), status: 'ABNORMAL' } as const
+    await settleOnlineRefund(channel)
+    let enterManual!: () => void
+    let releaseManual!: () => void
+    const entered = new Promise<void>(resolve => { enterManual = resolve })
+    const staleResult = new Promise<gateway.RefundNotice>(resolve => {
+      releaseManual = () => resolve({ ...channel, status: 'PROCESSING' })
+    })
+    let calls = 0
+    const query = vi.spyOn(gateway, 'queryOnlineRefund').mockImplementation(async (_provider, refundNo) => {
+      if (refundNo !== refund.refundNo) return null
+      calls++
+      if (calls === 1) { enterManual(); return staleResult }
+      if (calls === 2) return { ...channel, status: recoveryStatus }
+      return { ...channel, status: calls === 3 ? 'ABNORMAL' : 'SUCCESS' }
+    })
+    const manual = app.inject({ method: 'POST', url: url + '/query', headers })
+    try {
+      await entered
+      const recovered = await app.inject({ method: 'PATCH', url: url + '/review', headers,
+        payload: { action: 'recover', secondConfirmText: '确认核查并恢复迟到退款' } })
+      expect(recovered.json().data.status).toBe('processing')
+      releaseManual()
+      expect((await manual).statusCode).toBe(200)
+      const pollAt = Date.now() + 10 * 60_000
+      await reconcileOnlineRefunds(prisma, new Date(pollAt))
+      const current = () => prisma.paymentRefund.findUniqueOrThrow({ where: { id: refund.id } })
+      expect(await current()).toMatchObject({ status: 'processing' })
+      await reconcileOnlineRefunds(prisma, new Date(pollAt + 10 * 60_000))
+      expect(await current()).toMatchObject({ status: 'succeeded', channelStatus: 'SUCCESS' })
+      expect(calls).toBe(4)
+      expect(await prisma.adminAuditLog.count({ where: { action: 'finance.refund.recover', targetId: refund.id } })).toBe(1)
+    } finally { releaseManual(); await manual; query.mockRestore() }
+  })
+
+  it.each(['SUCCESS', 'ABNORMAL'] as const)('恢复查单等待通知先到账，渠道返回 %s 仍为同一操作人审计一次', async status => {
+    const { payment, target } = await createPayment()
+    await prisma.order.update({ where: { id: target.id }, data: { status: 'cancelled' } })
+    await settleOnlinePayment(notice(payment.paymentNo))
+    const refund = await prisma.paymentRefund.findFirstOrThrow({ where: { orderId: target.id } })
+    const phone = '13900000000'
+    const actor = await prisma.account.findUniqueOrThrow({ where: { phone } })
+    const channel = { provider: 'wechat', refundNo: refund.refundNo, paymentNo: payment.paymentNo, amount: refund.amount,
+      channelRefundNo: randomUUID(), status: 'ABNORMAL' } as const
+    await settleOnlineRefund(channel)
+    let enter!: () => void
+    let release!: () => void
+    const entered = new Promise<void>(resolve => { enter = resolve })
+    const pendingResult = new Promise<void>(resolve => { release = resolve })
+    let calls = 0
+    const query = vi.spyOn(gateway, 'queryOnlineRefund').mockImplementation(async () => {
+      if (++calls === 2) enter()
+      await pendingResult
+      return { ...channel, status }
+    })
+    const recover = () => app.inject({ method: 'PATCH', url: `/api/admin/v1/finance/refunds/${refund.id}/review`,
+      headers: { authorization: 'Bearer ' + financeToken },
+      payload: { action: 'recover', secondConfirmText: '确认核查并恢复迟到退款' } })
+    const requests = [recover(), recover()]
+    try {
+      await entered
+      await settleOnlineRefund({ ...channel, status: 'SUCCESS' })
+      release()
+      for (const result of await Promise.all(requests)) expect(result.json().data.status).toBe('succeeded')
+      expect((await recover()).statusCode).toBe(409)
+      const audit = await prisma.adminAuditLog.findMany({ where: { action: 'finance.refund.recover', targetId: refund.id } })
+      expect(audit).toHaveLength(1)
+      expect(audit[0]).toMatchObject({ actorId: actor.id, actorPhone: phone, after: { status: 'succeeded', channelStatus: 'SUCCESS' },
+        metadata: { refundNo: refund.refundNo, highRiskSecondConfirm: true, secondConfirmText: '确认核查并恢复迟到退款' } })
+      expect(await prisma.financialPostingLedger.count({ where: { orderNo: target.orderNo, postingType: 'refund_channel' } })).toBe(1)
+    } finally { release(); await Promise.all(requests); query.mockRestore() }
   })
 
   it('同一渠道交易号不能给第二笔订单入账', async () => {

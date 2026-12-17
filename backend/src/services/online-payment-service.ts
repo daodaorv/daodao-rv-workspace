@@ -250,13 +250,22 @@ export async function settleOnlineRefund(notice: RefundNotice, source: 'notice' 
         throw paymentError('退款渠道流水号冲突', 409)
       }
       await syncCancellationRefundStatus(tx, refund.settlementId)
+      if (notice.status === 'SUCCESS') await onSettled?.(tx)
       return refund
     }
     if (refund.status === 'rejected') throw paymentError('已驳回的退款单不能入账', 409)
     if (refund.status === 'failed' && notice.status === 'PROCESSING') return refund
     const lateReceipt = isLateReceiptRefund(refund)
-    if (lateReceipt && notice.status === 'ABNORMAL' &&
-        (refund.channelStatus === 'CLOSED' || (refund.status === 'processing' && refund.channelStatus === 'ABNORMAL'))) return refund
+    if (lateReceipt && notice.status === 'ABNORMAL') {
+      if (refund.channelStatus === 'CLOSED') return refund
+      if (refund.status === 'processing') {
+        if (refund.channelStatus === 'ABNORMAL') return refund
+        // 渠道查单可能更改 channelStatus，已提交的恢复记录仍保留轮询资格。
+        const resumed = await tx.adminAuditLog.findFirst({ where: { module: 'finance', action: 'finance.refund.recover',
+          targetType: 'payment_refund', targetId: refund.id, after: { path: '$.status', equals: 'processing' } }, select: { id: true } })
+        if (resumed) return refund
+      }
+    }
     if (notice.status !== 'SUCCESS') {
       const updated = await tx.paymentRefund.update({ where: { id: refund.id }, data: { status: notice.status === 'PROCESSING' ? 'processing' : 'failed', provider: notice.provider, channelRefundNo: notice.channelRefundNo ?? null, channelStatus: notice.status, notifyReceivedAt: new Date() } })
       await syncCancellationRefundStatus(tx, updated.settlementId)

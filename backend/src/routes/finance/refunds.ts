@@ -392,20 +392,26 @@ async function recoverLateReceiptRefund(app: FastifyInstance, refund: Prisma.Pay
   if (notice.provider !== provider || notice.refundNo !== refund.refundNo || notice.paymentNo !== refund.paymentNo || notice.amount !== refund.amount) {
     throw createHttpError(409, '渠道查询结果与原退款单不匹配')
   }
-  const audit = async (tx: Prisma.TransactionClient, replacementRefundNo?: string) => {
+  const audit = async (tx: Prisma.TransactionClient, after: { status: string; channelStatus: string | null }, replacementRefundNo?: string) => {
+    if (after.status === 'succeeded' && await tx.adminAuditLog.findFirst({ where: { module: 'finance', action: 'finance.refund.recover',
+      targetType: 'payment_refund', targetId: refund.id, actorId: actor.id, after: { path: '$.status', equals: 'succeeded' } }, select: { id: true } })) return
     await writeFinanceAuditLog(tx, { action: 'finance.refund.recover', actorId: actor.id, actorPhone: actor.phone,
       targetType: 'payment_refund', targetId: refund.id, before: { status: refund.status, channelStatus: refund.channelStatus },
+      after: { status: after.status, channelStatus: after.channelStatus },
       metadata: { refundNo: refund.refundNo, provider, channelStatus: notice.status, ...(replacementRefundNo ? { replacementRefundNo } : {}),
         highRiskSecondConfirm: true, secondConfirmText: FINANCE_REFUND_RECOVER_SECOND_CONFIRM_TEXT } })
   }
   if (notice.status === 'SUCCESS') {
-    await settleOnlineRefund(notice, 'submission', tx => audit(tx))
+    await settleOnlineRefund(notice, 'submission', tx => audit(tx, { status: 'succeeded', channelStatus: 'SUCCESS' }))
     return app.prisma.paymentRefund.findUniqueOrThrow({ where: { id: refund.id }, include: refundInclude })
   }
   return app.prisma.$transaction(async tx => {
     await lockPaymentBusiness(tx, 'order', refund.orderId)
     const current = await tx.paymentRefund.findUniqueOrThrow({ where: { id: refund.id }, include: refundInclude })
-    if (current.status === 'succeeded') return current
+    if (current.status === 'succeeded') {
+      await audit(tx, current)
+      return current
+    }
     if (current.status !== refund.status || current.channelStatus !== refund.channelStatus) {
       throw createHttpError(409, '退款单状态已变化，请刷新后核对')
     }
@@ -424,7 +430,7 @@ async function recoverLateReceiptRefund(app: FastifyInstance, refund: Prisma.Pay
       if (current.status === 'processing' && current.channelStatus === notice.status) return current
       const updated = await tx.paymentRefund.update({ where: { id: current.id },
         data: { status: 'processing', channelStatus: notice.status, lastQueriedAt: new Date() }, include: refundInclude })
-      await audit(tx)
+      await audit(tx, updated)
       return updated
     }
     const sequence = siblings.filter(isLateReceiptRefund).length + 1
@@ -433,7 +439,7 @@ async function recoverLateReceiptRefund(app: FastifyInstance, refund: Prisma.Pay
     const replacement = await tx.paymentRefund.create({ data: { refundNo, paymentId: current.paymentId, paymentNo: current.paymentNo,
       orderId: current.orderId, orderNo: current.orderNo, accountId: current.accountId, amount: current.amount, provider,
       reason: '迟到退款渠道已关闭，财务重新申请原路退款', commissionableAmount: 0 }, include: refundInclude })
-    await audit(tx, refundNo)
+    await audit(tx, { status: 'failed', channelStatus: 'CLOSED' }, refundNo)
     return replacement
   }, { isolationLevel: 'ReadCommitted' })
 }
