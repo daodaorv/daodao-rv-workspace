@@ -1,5 +1,11 @@
 # 众筹模块变更记录
 
+## 2026-12-18 · v2026.12.18-crowdfunding-drift
+
+- 本次更新 `docs/modules/crowdfunding/CHANGELOG.md`。保留下方六表删除迁移，移除 MySQL 漂移门禁对六表和出站外键的临时豁免。回归测试覆盖单独删表、单独删外键和两者同时出现的差异。四端入口、API 与 Prisma 模型不变。
+- MySQL 8.4 隔离库从零部署 87 条迁移，二次部署台账不变，`node scripts/verify-w0-migrations.mjs` 通过。另一隔离库从主线 86 条迁移升级，仅减少下列六表，其余 217 张表的 `SHOW CREATE TABLE` 结果逐一相同。两个库均已确认清理。
+- 本次未连接开发库或生产库。删表会丢失表内数据，持久库执行前须另行授权并备份。已执行时须从对应备份恢复结构和数据并核对迁移台账，回退代码无法恢复数据。
+
 ## 2026-12-15 · v2026.12.15-crowdfunding-table-retirement
 
 - 数据库迁移 `20261215220000_drop_retired_crowdfunding_tables` 按依赖顺序删除 `CrowdfundingIncomeWithdrawal`、`CrowdfundingIncomeRecord`、`CrowdfundingShareListing`、`CrowdfundingSubscription`、`CrowdfundingProject`、`CrowdfundingModel`。`DROP TABLE IF EXISTS` 允许目标表已缺失。历史 MySQL 基线及回退 SQL 保留原文。

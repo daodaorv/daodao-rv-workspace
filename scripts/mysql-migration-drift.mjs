@@ -16,17 +16,6 @@ const reflectedForeignKeys = [
   ['StaticParkingVehicle', ['applicationId'], 'StaticParkingApplication', ['id'], 'RESTRICT', true]
 ]
 
-// Legacy tables are absent from the datamodel. Their removal is a separate
-// migration. Only these named table drops and their known outbound FKs qualify.
-const retiredCrowdfunding = {
-  CrowdfundingIncomeRecord: ['accountId', 'listingId', 'projectId'],
-  CrowdfundingIncomeWithdrawal: ['accountId'],
-  CrowdfundingModel: [],
-  CrowdfundingProject: ['initiatorId', 'modelId', 'reviewedById'],
-  CrowdfundingShareListing: ['buyerId', 'projectId', 'sellerId', 'subscriptionId'],
-  CrowdfundingSubscription: ['accountId', 'projectId']
-}
-
 const quote = name => `\`${name}\``
 const quotedList = names => names.map(quote).join(', ')
 function normalizer(lowerCaseTableNames) {
@@ -93,12 +82,6 @@ export async function assertNoUnexpectedMysqlDrift({ status, sql, readDdl, lower
     pending.delete(add)
   }
 
-  for (const [table, fields] of Object.entries(retiredCrowdfunding)) {
-    if (!pending.delete(normalize(`DROP TABLE ${quote(table)}`))) continue
-    for (const field of fields) {
-      pending.delete(normalize(`ALTER TABLE ${quote(table)} DROP FOREIGN KEY ${quote(`${table}_${field}_fkey`)}`))
-    }
-  }
   if (pending.size > 0) throw new Error(`unexpected MySQL schema drift:\n${[...pending.values()].join(';\n')}\n`)
 }
 
@@ -172,5 +155,5 @@ export async function verifyMysqlMigrationDrift(deploy, client) {
   const target = renderDiff(['--from-empty'], [])
   if (target.status !== 0) throw new Error(`Prisma target DDL failed with exit code ${target.status}`)
   await assertMatchingMysqlIndexes({ target: target.stdout, readDdl, lowerCaseTableNames, supplemental: nativeIndexes })
-  console.log('[w0-migrations] schema drift gate passed (native MySQL reflection and listed legacy tables accounted for)')
+  console.log('[w0-migrations] schema drift gate passed (native MySQL reflection verified)')
 }
