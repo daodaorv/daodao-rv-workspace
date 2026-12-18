@@ -41,6 +41,31 @@ test('preserves Prisma errors and rejects column changes, unknown tables and ind
   }
 })
 
+test('rejects standalone drops even when the live database still has the exact definitions', async () => {
+  for (const [sql, native] of [
+    [
+      'DROP INDEX `BusinessOnlinePayment_businessType_businessId_createdAt_idx` ON `businessonlinepayment`;',
+      'key `businessonlinepayment_businesstype_businessid_createdat_idx`(`businesstype`,`businessid`,`createdat`)'
+    ],
+    [
+      reflectedForeignKey.split('\n')[0],
+      'constraint `handoffdiscountrequest_ibfk_1` foreign key(`lineid`)references `handoffserviceline`(`id`)on delete restrict on update cascade'
+    ]
+  ]) {
+    await assert.rejects(assertNoUnexpectedMysqlDrift({
+      status: 2, sql, readDdl: async () => new Set([native])
+    }), /unexpected MySQL schema drift/)
+  }
+})
+
+test('accepts a target-only CREATE INDEX when the exact index already exists natively', async () => {
+  await assertNoUnexpectedMysqlDrift({
+    status: 2,
+    sql: reflectedIndex.split('\n')[1],
+    readDdl: async () => new Set(['unique key `businessonlinepayment_paymentno_key`(`paymentno`)'])
+  })
+})
+
 test('permits only the listed retirement DDL and does not permit its drift without the table drop', async () => {
   const fk = 'ALTER TABLE `CrowdfundingIncomeRecord` DROP FOREIGN KEY `CrowdfundingIncomeRecord_accountId_fkey`;'
   const drop = 'DROP TABLE `crowdfundingincomerecord`;'

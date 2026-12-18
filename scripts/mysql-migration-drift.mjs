@@ -51,7 +51,9 @@ export async function assertNoUnexpectedMysqlDrift({ status, sql, readDdl }) {
     const options = unique ? 'UNIQUE ' : ''
     const drop = normalize(`DROP INDEX ${quote(name)} ON ${quote(table)}`)
     const create = normalize(`CREATE ${options}INDEX ${quote(name)} ON ${quote(table)}(${columns})`)
-    if (!pending.has(drop) && !pending.has(create)) continue
+    // Prisma emits CREATE from the target model. Native DDL alone cannot
+    // distinguish reflection from an index intentionally removed in the target.
+    if (!pending.has(create)) continue
     const native = await readDdl(table)
     if (!native.has(normalize(`${options}KEY ${quote(name)} (${columns})`))) continue
     pending.delete(drop)
@@ -64,7 +66,7 @@ export async function assertNoUnexpectedMysqlDrift({ status, sql, readDdl }) {
     const reference = `FOREIGN KEY (${quotedList(fields)}) REFERENCES ${quote(target)} (${quotedList(targetFields)}) ON DELETE ${onDelete} ON UPDATE CASCADE`
     const drop = normalize(`ALTER TABLE ${quote(table)} DROP FOREIGN KEY ${quote(nativeName)}`)
     const add = normalize(`ALTER TABLE ${quote(table)} ADD CONSTRAINT ${quote(expectedName)} ${reference}`)
-    if (!pending.has(drop) && !pending.has(add)) continue
+    if (!pending.has(add)) continue
     const native = await readDdl(table)
     if (!native.has(normalize(`CONSTRAINT ${quote(nativeName)} ${reference}`))) continue
     pending.delete(drop)
@@ -83,16 +85,45 @@ export async function assertNoUnexpectedMysqlDrift({ status, sql, readDdl }) {
 export async function verifyMysqlMigrationDrift(deploy, client) {
   const [prisma] = deploy.args
   const schema = 'prisma/schema.prisma'
-  const diff = spawnSync(deploy.command, [
-    prisma, 'migrate', 'diff',
-    '--from-schema-datasource', schema, '--to-schema-datamodel', schema, '--script', '--exit-code'
-  ], { cwd: deploy.cwd, env: deploy.env, encoding: 'utf8', windowsHide: true })
-  if (diff.error) throw diff.error
-  if (diff.stderr) process.stderr.write(diff.stderr)
+  const renderDiff = (from, options) => {
+    const result = spawnSync(deploy.command, [
+      prisma, 'migrate', 'diff', ...from, '--to-schema-datamodel', schema, '--script', ...options
+    ], { cwd: deploy.cwd, env: deploy.env, encoding: 'utf8', windowsHide: true })
+    if (result.error) throw result.error
+    if (result.stderr) process.stderr.write(result.stderr)
+    return result
+  }
+  const diff = renderDiff(['--from-schema-datasource', schema], ['--exit-code'])
+  const native = new Map()
+  const readDdl = async table => {
+    if (!native.has(table)) native.set(table, await readNativeDdl(client, table))
+    return native.get(table)
+  }
   await assertNoUnexpectedMysqlDrift({
     status: diff.status,
     sql: diff.stdout,
-    readDdl: table => readNativeDdl(client, table)
+    readDdl
   })
+
+  // Prisma can omit both directions for these indexes on Windows. In that
+  // case, compare the live definitions to DDL rendered from the target alone.
+  const unreflectedIndexes = reflectedIndexes.filter(([, name]) => !diff.stdout.includes(quote(name)))
+  if (unreflectedIndexes.length > 0) {
+    const target = renderDiff(['--from-empty'], [])
+    if (target.status !== 0) throw new Error(`Prisma target DDL failed with exit code ${target.status}`)
+    for (const [table, name, fields, unique] of unreflectedIndexes) {
+      const columns = quotedList(fields)
+      const options = unique ? 'UNIQUE ' : ''
+      const nativeIndex = normalize(`${options}KEY ${quote(name)} (${columns})`)
+      if (!(await readDdl(table)).has(nativeIndex)) continue
+      const targetTable = target.stdout.split(';').find(statement =>
+        normalize(statement.replace(/^\s*--[^\n]*$/gm, '')).startsWith(normalize(`CREATE TABLE ${quote(table)}(`))
+      )
+      const targetIndex = normalize(`${options}INDEX ${quote(name)} (${columns})`)
+      if (!targetTable?.split('\n').some(line => normalize(line.trim().replace(/,$/, '')) === targetIndex)) {
+        throw new Error(`unexpected MySQL schema drift: target does not retain index ${name} on ${table}`)
+      }
+    }
+  }
   console.log('[w0-migrations] schema drift gate passed (native MySQL reflection and listed legacy tables accounted for)')
 }

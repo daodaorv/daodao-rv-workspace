@@ -1,4 +1,5 @@
 import { createRequire } from 'node:module'
+import assert from 'node:assert/strict'
 import path from 'node:path'
 import { existsSync } from 'node:fs'
 
@@ -38,7 +39,8 @@ export async function verifyPartnerH5(api: string, dist: string, phone: string, 
     }
     await page.getByText('提交委托',{exact:true}).click()
     await page.getByText('H5-RETURN-ONLY · 测H5',{exact:true}).waitFor()
-    for (const orderNo of ['H5-FLEET','H5-CONFLICT']) {
+    let firstHold: { vehiclePlate: string; inventoryStartAt: string; inventoryEndAt: string; requestKey: string } | undefined
+    for (const [orderNo, expectedStatus] of [['H5-FLEET', 200], ['H5-CONFLICT', 409]] as const) {
       await page.getByText('新建服务委托',{exact:true}).click()
       await page.getByText(/选择 · 仅收车/).click()
       await page.locator('input').nth(0).fill(orderNo)
@@ -57,7 +59,17 @@ export async function verifyPartnerH5(api: string, dist: string, phone: string, 
       const submission=page.waitForResponse(r=>r.request().method()==='POST' && new URL(r.url()).pathname.endsWith('/partner/orders'))
       await page.getByText('提交委托',{exact:true}).click()
       const response=await submission
-      if(response.status()!==(orderNo==='H5-FLEET'?200:409)) throw new Error(`${orderNo}: ${response.status()} ${await response.text()} / ${JSON.stringify(response.request().postDataJSON())}`)
+      const { vehiclePlate, inventoryStartAt, inventoryEndAt, requestKey } = response.request().postDataJSON()
+      assert.equal(response.status(), expectedStatus, `${orderNo}: ${await response.text()}`)
+      assert.ok(inventoryStartAt && inventoryEndAt && requestKey)
+      if (firstHold) {
+        assert.equal(vehiclePlate, firstHold.vehiclePlate)
+        assert.equal(inventoryStartAt, firstHold.inventoryStartAt)
+        assert.equal(inventoryEndAt, firstHold.inventoryEndAt)
+        assert.notEqual(requestKey, firstHold.requestKey)
+      } else {
+        firstHold = { vehiclePlate, inventoryStartAt, inventoryEndAt, requestKey }
+      }
       await page.getByText(orderNo==='H5-FLEET'?'H5-FLEET · 粤H5TEST':'车辆在所选时段已被占用',{exact:true}).waitFor({timeout:5000})
     }
   } finally { await browser.close() }

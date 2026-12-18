@@ -119,12 +119,15 @@ it('合作方独立登录并按项目委托，只能看到自己的单和对外�
     } })
     expect(after.attributionSnapshot).toEqual(before.attributionSnapshot)
   })
-  const replacement = await app.prisma.vehicle.create({ data: { id: 'partner-replacement-vehicle', storeId: vehicle.storeId,
+  const partnerVehicleData = { storeId: vehicle.storeId,
     vehicleType: vehicle.vehicleType, businessForms: ['rental'], brandModelProfileId: vehicle.brandModelProfileId,
-    licensePlate: '归A10002', name: '同方改派车辆乙', brand: vehicle.brand, model: vehicle.model, status: 'available',
+    brand: vehicle.brand, model: vehicle.model, status: 'available',
     seats: vehicle.seats, beds: vehicle.beds, transmission: vehicle.transmission, fuelType: vehicle.fuelType,
     image: vehicle.image, images: vehicle.images as object, features: vehicle.features as object, tags: vehicle.tags as object,
-    sourceType: 'partner', sourceOwnerId: own.partner.id } })
+    sourceType: 'partner', sourceOwnerId: own.partner.id }
+  const replacement = await app.prisma.vehicle.create({ data: {
+    ...partnerVehicleData, id: 'partner-replacement-vehicle', licensePlate: '归A10002', name: '同方改派车辆乙'
+  } })
   vehicleIds.push(replacement.id)
   const rentals = (headers:typeof own.headers) => app.inject({url:base+'/vehicle-orders',headers})
   const result = await rentals(own.headers)
@@ -193,10 +196,15 @@ it('合作方独立登录并按项目委托，只能看到自己的单和对外�
   expect(persisted).toEqual([expect.objectContaining({projectCode:returnCode,storeId:store.id,dueAt:new Date(plannedReturnAt)})])
   if (process.env.HANDOFF_H5_DIST) {
     const { verifyPartnerH5 } = await import('./helpers/handoff-h5.js')
-    await app.prisma.vehicle.update({where:{id:replacement.id},data:{licensePlate:'粤H5TEST'}})
+    const h5Vehicle = await app.prisma.vehicle.create({ data: {
+      ...partnerVehicleData, id: 'partner-h5-vehicle', licensePlate: '粤H5TEST', name: '合作方库存占用测试车辆'
+    } })
+    vehicleIds.push(h5Vehicle.id)
+    expect(await app.prisma.order.count({ where: { vehicleId: h5Vehicle.id } })).toBe(0)
+    expect(await app.prisma.vehicleLock.count({ where: { vehicleId: h5Vehicle.id } })).toBe(0)
     await verifyPartnerH5(await app.listen({host:'127.0.0.1',port:0}), process.env.HANDOFF_H5_DIST, '13900015001', password)
     const booked=await app.prisma.handoffServiceOrder.findFirstOrThrow({where:{externalOrderNo:'H5-FLEET'}})
-    expect(await app.prisma.vehicleLock.count({where:{vehicleId:replacement.id,orderNo:`HANDOFF:${booked.id}`}})).toBe(1)
+    expect(await app.prisma.vehicleLock.count({where:{vehicleId:h5Vehicle.id,orderNo:`HANDOFF:${booked.id}`}})).toBe(1)
     expect(await app.prisma.handoffServiceOrder.count({where:{externalOrderNo:'H5-CONFLICT'}})).toBe(0)
   }
   const inspectedOrder = process.env.HANDOFF_H5_DIST
@@ -294,4 +302,4 @@ it('合作方独立登录并按项目委托，只能看到自己的单和对外�
   await app.prisma.cooperationPartnerAccountBinding.update({where:{accountId:own.account.id},data:{status:'inactive'}})
   expect((await app.inject({url:base+'/orders',headers:own.headers})).statusCode).toBe(403)
   expect((await submit(body)).statusCode).toBe(403)
-})
+}, process.env.HANDOFF_H5_DIST ? 90_000 : undefined)
