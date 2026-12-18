@@ -68,6 +68,8 @@ jobs:
           npm run typecheck
       - name: Runtime guard tests
         run: npm run test:runtime
+      - name: MySQL migrations and schema drift
+        run: node scripts/verify-w0-migrations.mjs
       - name: Dependency audit baseline
         shell: bash
         run: |

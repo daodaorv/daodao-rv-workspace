@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url'
 import path from 'node:path'
 
 import { withTemporaryDatabase } from './isolated-http-test.lib.mjs'
+import { verifyMysqlMigrationDrift } from './mysql-migration-drift.mjs'
 import {
   buildBackendTestCommandPlan,
   buildTemporaryBackendTestEnvironment,
@@ -43,7 +44,10 @@ const columns = new Map([
 ])
 
 async function verifySchema(client, databaseName) {
-  const [identity] = await client.$queryRaw`SELECT DATABASE() AS databaseName, VERSION() AS mysqlVersion`
+  const [identity] = await client.$queryRaw`
+    SELECT DATABASE() AS databaseName, VERSION() AS mysqlVersion,
+           @@lower_case_table_names AS lowerCaseTableNames
+  `
   if (identity?.databaseName !== databaseName || !/^8\.4\./.test(identity.mysqlVersion)) {
     throw new Error('W0 migration verification requires the registered MySQL 8.4 database')
   }
@@ -52,10 +56,11 @@ async function verifySchema(client, databaseName) {
     FROM information_schema.COLUMNS
     WHERE TABLE_SCHEMA = DATABASE()
   `
-  const actual = new Set(rows.map(row => `${row.tableName}.${row.columnName}`))
+  const tableName = name => Number(identity.lowerCaseTableNames) === 0 ? name : name.toLowerCase()
+  const actual = new Set(rows.map(row => `${tableName(row.tableName)}.${row.columnName}`))
   for (const [table, expected] of columns) {
     for (const column of expected) {
-      if (!actual.has(`${table}.${column}`)) throw new Error(`missing schema marker ${table}.${column}`)
+      if (!actual.has(`${tableName(table)}.${column}`)) throw new Error(`missing schema marker ${table}.${column}`)
     }
   }
   const [definition] = await client.$queryRaw`SHOW CREATE TABLE RentalAdditionalCharge`
@@ -103,6 +108,7 @@ async function main() {
       }
       await verifySchema(client, databaseName)
       console.log('[w0-migrations] repeat deploy left the migration ledger and schema markers unchanged')
+      await verifyMysqlMigrationDrift(deploy, client)
     } finally {
       await client.$disconnect()
     }
