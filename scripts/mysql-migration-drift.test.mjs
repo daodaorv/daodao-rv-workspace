@@ -77,6 +77,17 @@ test('preserves referenced-table case on case-sensitive MySQL', async () => {
   }), /unexpected MySQL schema drift/)
 })
 
+test('ignores index and column casing on case-sensitive MySQL', async () => {
+  const readDdl = async () => ['UNIQUE KEY `businessonlinepayment_paymentno_key` (`paymentno`)']
+  const create = reflectedIndex.split('\n')[1]
+  await assertNoUnexpectedMysqlDrift({ status: 2, sql: create, readDdl, lowerCaseTableNames: 0 })
+  await assertMatchingMysqlIndexes({
+    target: 'CREATE TABLE `BusinessOnlinePayment` (\n UNIQUE INDEX `BusinessOnlinePayment_paymentNo_key` (`paymentNo`)\n);',
+    readDdl,
+    lowerCaseTableNames: 0
+  })
+})
+
 test('compares silent index changes in both directions and permits an aligned retirement', async () => {
   const table = 'BusinessOnlinePayment'
   const index = 'BusinessOnlinePayment_businessType_businessId_createdAt_idx'

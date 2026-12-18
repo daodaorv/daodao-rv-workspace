@@ -30,7 +30,12 @@ const quote = name => `\`${name}\``
 const quotedList = names => names.map(quote).join(', ')
 function normalizer(lowerCaseTableNames) {
   return sql => sql.trim().replace(/\s+/g, ' ').replace(/\s*([(),])\s*/g, '$1')
-    .split(/(`[^`]*`)/).map(part => part.startsWith('`') && lowerCaseTableNames === 0 ? part : part.toLowerCase()).join('')
+    .split(/(`[^`]*`)/).map((part, index, parts) => {
+      // These positions identify tables in the Prisma and SHOW CREATE forms
+      // matched below. Index, constraint and column names are case-insensitive.
+      const isTable = index % 2 === 1 && /\b(?:(?:alter|create|drop) table|on|references) $/i.test(parts[index - 1])
+      return isTable && lowerCaseTableNames === 0 ? part : part.toLowerCase()
+    }).join('')
 }
 
 async function readNativeDdl(client, table, lowerCaseTableNames) {
