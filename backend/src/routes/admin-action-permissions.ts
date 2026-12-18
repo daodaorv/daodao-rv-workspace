@@ -217,6 +217,11 @@ export function registerAdminActionPermissionHook(app: FastifyInstance) {
   app.addHook('preHandler', async (request) => {
     await app.authenticate(request)
 
+    if (request.method === 'GET' && /^\/v1\/media-library\/(folders|assets)$/.test(normalizeAdminPath(request.url)) && (request.query as { selectable?: unknown })?.selectable === 'true') {
+      // The picker routes check their own allowlist of business permissions.
+      return
+    }
+
     let actionCode = resolveAdminActionCode(request.method, request.url, request.body)
     const acceptance = /^\/v1\/fulfillment\/tasks\/[^/]+\/acceptance(?:\/|$)/.test(normalizeAdminPath(request.url))
     if (acceptance && actionCode === 'fulfillment.dispatch') {

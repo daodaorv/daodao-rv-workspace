@@ -2,8 +2,10 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { vi } from 'vitest'
 vi.mock('../src/services/oss-config-service.js', () => import('./fixtures/oss-config-mock.js'))
 import { hashPassword } from '../src/lib/auth.js'
+import { buildMediaObjectKey } from '../src/lib/media-key.js'
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
+import { testOssConfig } from './fixtures/oss-config-mock.js'
 
 let app: Awaited<ReturnType<typeof createApp>>
 let adminToken = ''
@@ -24,6 +26,160 @@ beforeAll(async () => {
 afterAll(async () => { await prisma.adminRolePermission.update({ where: { roleCode: 'pc_admin' }, data: { permissions: originalPermissions as any } }).catch(() => undefined); await app.close() })
 
 describe('media library API contract', () => {
+  it('filters archived assets by their referenced purpose and still finds legacy keys', async () => {
+    const headers = { authorization: `Bearer ${adminToken}` }
+    const entityId = 'media_contract_model'
+    const assetIds: string[] = []
+    async function createAsset(purpose: 'gallery' | 'video', archived: boolean) {
+      const filename = `purpose-contract-${archived ? 'archive' : 'legacy'}-${purpose}.${purpose === 'video' ? 'mp4' : 'jpg'}`
+      const objectKey = buildMediaObjectKey({ domain: 'vehicle-models', entityId, purpose, visibility: 'public', archiveFolderName: archived ? 'gallery' : undefined }, filename)
+      const asset = await prisma.fileAsset.create({ data: { filename, objectKey, path: objectKey, url: `https://media.test/${objectKey}`, mimeType: purpose === 'video' ? 'video/mp4' : 'image/jpeg', kind: 'media-library', size: 10, storageProvider: 'oss' } })
+      assetIds.push(asset.id)
+      if (archived) {
+        await prisma.fileAssetReference.create({ data: { assetId: asset.id, ownerType: 'vehicle', ownerId: 'media-contract-vehicle', field: purpose, purpose, visibility: 'public' } })
+      }
+      return asset.id
+    }
+    try {
+      const gallery = await createAsset('gallery', true)
+      const video = await createAsset('video', true)
+      const legacyGallery = await createAsset('gallery', false)
+      const legacyVideo = await createAsset('video', false)
+      for (const entity of ['', `&entityId=${entityId}`]) {
+        for (const [purpose, expected] of [['gallery', [gallery, legacyGallery]], ['video', [video, legacyVideo]]] as const) {
+          const response = await app.inject({ url: `/api/admin/v1/media-library/assets?domain=vehicle-models${entity}&visibility=public&keyword=purpose-contract&purpose=${purpose}`, headers })
+          expect(response.statusCode, response.body).toBe(200)
+          expect(response.json().data.items.map((asset: { id: string }) => asset.id).sort()).toEqual([...expected].sort())
+          expect(response.json().data.pagination.total).toBe(expected.length)
+        }
+      }
+    } finally {
+      await prisma.fileAsset.deleteMany({ where: { id: { in: assetIds } } })
+    }
+  })
+
+  it('authorizes only selectable media reads for staff with special-offer product permission', async () => {
+    const role = { id: 7490, code: 'media_contract_special_offer', name: '特惠商品测试', type: 'admin' }
+    await prisma.adminRolePermission.create({ data: { roleCode: role.code, roleName: role.name, roleType: role.type, permissions: ['special-offer.products.manage'] } })
+    let accountId: string | undefined
+    try {
+      const staff = await prisma.account.create({ data: { phone: '13900174890', passwordHash: await hashPassword('Passw0rd!'), nickname: role.name, userType: 'staff', staffScope: 'headquarters', roles: [role] } })
+      accountId = staff.id
+      const login = await app.inject({ method: 'POST', url: '/api/v1/auth/login', payload: { phone: staff.phone, password: 'Passw0rd!' } })
+      expect(login.statusCode, login.body).toBe(200)
+      const headers = { authorization: `Bearer ${login.json().data.token}` }
+      const paths = ['/api/admin/v1/media-library', '/api/ops/v1/media-library']
+      for (const base of paths) {
+        for (const resource of ['folders', 'assets']) {
+          const response = await app.inject({ url: `${base}/${resource}?selectable=true`, headers })
+          expect(response.statusCode, response.body).toBe(200)
+          expect((await app.inject({ url: `${base}/${resource}`, headers })).statusCode).toBe(403)
+        }
+        expect((await app.inject({ url: `${base}/assets?selectable=true&visibility=private`, headers })).statusCode).toBe(403)
+      }
+      await prisma.account.update({ where: { id: staff.id }, data: { roles: [] } })
+      await prisma.adminAuditLog.deleteMany({ where: { actorId: staff.id } })
+      for (const base of paths) {
+        for (const resource of ['folders', 'assets']) {
+          expect((await app.inject({ url: `${base}/${resource}?selectable=true`, headers })).statusCode).toBe(403)
+          const logs = await prisma.adminAuditLog.findMany({ where: { actorId: staff.id, action: 'system.permission.denied' } })
+          expect(logs).toEqual([expect.objectContaining({
+            module: 'system', actorId: staff.id, actorPhone: staff.phone, actorName: staff.phone,
+            targetType: 'admin_action', targetId: 'content.page_decoration.manage', reason: 'admin action permission required',
+            metadata: expect.objectContaining({ actionCode: 'content.page_decoration.manage', permissions: [], roles: [], dataScopeType: 'platform', allowedStoreId: null, allowedOrganizationId: null })
+          })])
+          await prisma.adminAuditLog.deleteMany({ where: { id: { in: logs.map(log => log.id) } } })
+        }
+      }
+    } finally {
+      if (accountId) {
+        await prisma.adminAuditLog.deleteMany({ where: { actorId: accountId } })
+        await prisma.account.delete({ where: { id: accountId } })
+      }
+      await prisma.adminRolePermission.delete({ where: { roleCode: role.code } })
+    }
+  })
+
+  it('lists only folders with selectable public assets on both picker mounts', async () => {
+    const headers = { authorization: `Bearer ${adminToken}` }
+    const fixture = [
+      { folder: '公开', keys: ['public/media-library/fixture/public.jpg'] },
+      { folder: '私有', keys: ['private/media-library/fixture/private.jpg'] },
+      { folder: '其他业务', keys: ['public/community/fixture/community.jpg'] },
+      { folder: '混合不可选', keys: ['private/media-library/fixture/mixed-private.jpg', 'public/community/fixture/mixed-community.jpg'] },
+      { folder: '混合可选', keys: ['public/special-offers/fixture/mixed-public.jpg', 'private/media-library/fixture/mixed-hidden.jpg'] },
+      { folder: '空目录', keys: [] },
+      { folder: '非图片视频', keys: ['public/media-library/fixture/file.pdf'] },
+      { folder: '无访问地址', keys: ['public/media-library/fixture/no-url.jpg'] }
+    ]
+    const folders: Array<{ id: string; name: string }> = []
+    try {
+      for (const { folder, keys } of fixture) {
+        const row = await prisma.mediaAssetFolder.create({ data: { name: `选库契约-${folder}` } })
+        folders.push(row)
+        for (const objectKey of keys) {
+          const filename = `picker-folder-contract-${objectKey.split('/').at(-1)}`
+          await prisma.fileAsset.create({ data: { folderId: row.id, filename, objectKey, path: objectKey, url: folder === '无访问地址' ? '' : `https://media.test/${objectKey}`, mimeType: folder === '非图片视频' ? 'application/pdf' : 'image/jpeg', kind: 'media-library', size: 10, storageProvider: 'oss' } })
+        }
+      }
+      const expected = [folders[0], folders[4]].map(({ id, name }) => ({ id, name })).sort((a, b) => a.id.localeCompare(b.id))
+      for (const mount of ['admin', 'ops']) {
+        const base = `/api/${mount}/v1/media-library`
+        const assets = await app.inject({ url: `${base}/assets?selectable=true&keyword=picker-folder-contract`, headers })
+        expect(assets.statusCode, assets.body).toBe(200)
+        expect(assets.json().data.items.map((asset: { folderId: string }) => asset.folderId).sort()).toEqual(expected.map(folder => folder.id).sort())
+        const response = await app.inject({ url: `${base}/folders?selectable=true`, headers })
+        expect(response.statusCode, response.body).toBe(200)
+        expect(response.json().data.filter((folder: { id: string }) => folders.some(row => row.id === folder.id))
+          .map(({ id, name }: { id: string; name: string }) => ({ id, name })).sort((a: { id: string }, b: { id: string }) => a.id.localeCompare(b.id))).toEqual(expected)
+      }
+    } finally {
+      const folderIds = folders.map(folder => folder.id)
+      await prisma.fileAsset.deleteMany({ where: { folderId: { in: folderIds } } })
+      await prisma.mediaAssetFolder.deleteMany({ where: { id: { in: folderIds } } })
+    }
+  })
+
+  it.each([
+    ['picker_scope%literal', ['pickerXscope%literal', 'picker_scope-extra-literal']],
+    ['picker\\scope', ['pickerscope']]
+  ] as const)('matches the picker path prefix %s literally', async (pathPrefix, similarPrefixes) => {
+    const headers = { authorization: `Bearer ${adminToken}` }
+    const originalPrefix = testOssConfig.pathPrefix
+    const folderIds: string[] = []
+    testOssConfig.pathPrefix = pathPrefix
+    try {
+      const keys = [
+        `${pathPrefix}/public/media-library/literal.jpg`,
+        ...similarPrefixes.map(prefix => `${prefix}/public/media-library/similar.jpg`),
+        `${pathPrefix}/private/media-library/private.jpg`
+      ]
+      for (const [index, objectKey] of keys.entries()) {
+        const folder = await prisma.mediaAssetFolder.create({ data: { name: `选库前缀契约-${index}` } })
+        folderIds.push(folder.id)
+        await prisma.fileAsset.create({ data: { folderId: folder.id, filename: `picker-prefix-contract-${index}.jpg`, objectKey, path: objectKey, url: `https://media.test/${objectKey}`, mimeType: 'image/jpeg', kind: 'media-library', size: 10, storageProvider: 'oss' } })
+      }
+      for (const mount of ['admin', 'ops']) {
+        const base = `/api/${mount}/v1/media-library`
+        const publicAssets = await app.inject({ url: `${base}/assets?selectable=true&visibility=public&keyword=picker-prefix-contract`, headers })
+        expect(publicAssets.statusCode, publicAssets.body).toBe(200)
+        expect(publicAssets.json().data.items.map((asset: { folderId: string }) => asset.folderId)).toEqual([folderIds[0]])
+
+        const folders = await app.inject({ url: `${base}/folders?selectable=true`, headers })
+        expect(folders.statusCode, folders.body).toBe(200)
+        expect(folders.json().data.map((folder: { id: string }) => folder.id)).toEqual([folderIds[0]])
+
+        const assets = await app.inject({ url: `${base}/assets?selectable=true&keyword=picker-prefix-contract`, headers })
+        expect(assets.statusCode, assets.body).toBe(200)
+        expect(assets.json().data.items.map((asset: { folderId: string }) => asset.folderId)).toEqual([folderIds[0]])
+      }
+    } finally {
+      testOssConfig.pathPrefix = originalPrefix
+      await prisma.fileAsset.deleteMany({ where: { folderId: { in: folderIds } } })
+      await prisma.mediaAssetFolder.deleteMany({ where: { id: { in: folderIds } } })
+    }
+  })
+
   it('微信批量上传单项保留相对目录、PC 回读文件夹与索引，撤权后旧会话不能删除或清理', async () => {
     const role = { id: 2, code: 'pc_admin', name: '平台管理员', type: 'admin' }
     const staff = await prisma.account.create({ data: { phone: '13900174869', passwordHash: await hashPassword('Passw0rd!'), nickname: '媒体员工', userType: 'staff', staffScope: 'headquarters', roles: [role] } })
