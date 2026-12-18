@@ -89,6 +89,16 @@ describe('账号状态与会话吊销', () => {
         expectUnauthorized(await refresh(token.refreshToken), inactive)
       }
       for (const token of portalTokens) expectUnauthorized(await readPortal(token), inactive)
+      const loginUrls = ['/api/v1/auth/login']
+      if (partner) {
+        loginUrls.push(portal + '/login', '/api/v1/cooperation/partner-portal/login')
+        expectUnauthorized(await app.inject({ method: 'POST', url: portal + '/session', headers: headers(first.token) }), inactive)
+      }
+      for (const url of loginUrls) {
+        const denied = await app.inject({ method: 'POST', url, payload: { phone, password } })
+        expect(denied.statusCode, denied.body).toBe(403)
+      }
+      expect(await app.prisma.session.count({ where: { accountId: account.id, revokedAt: null } })).toBe(0)
       expect(await app.prisma.adminAuditLog.findFirst({ where: { action, targetId: account.id } })).toMatchObject({
         before: { status: 'active' }, after: { status }, reason: '会话吊销验收'
       })
