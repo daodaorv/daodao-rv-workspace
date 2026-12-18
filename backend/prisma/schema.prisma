@@ -518,7 +518,7 @@ model MembershipEntitlement {
   @@index([accountId, status, expiresAt])
   @@index([benefitId, status])
   @@index([packageId, issuedAt])
-  @@index([sourceType, sourceId(length: 191)])
+  @@index([sourceType, sourceId])
 }
 
 model MembershipEntitlementEvent {
@@ -615,7 +615,7 @@ model MembershipGrowthLedger {
 
   @@index([accountId, createdAt])
   @@index([eventType, createdAt])
-  @@index([sourceType, sourceId(length: 191)])
+  @@index([sourceType, sourceId])
   @@index([operatorId, createdAt])
 }
 
@@ -1308,6 +1308,7 @@ model VehicleCostRecord {
 
   @@index([vehicleId, costType, effectiveFrom])
   @@index([costType, effectiveFrom, effectiveTo])
+  @@index([vehicleId, priority])
 }
 
 // Immutable source evidence for one-time vehicle architecture migration; never used for business reads.
@@ -1726,7 +1727,7 @@ model OrderCancellationSettlement {
   orderId                    String   @unique
   cancelledAt                DateTime
   actorId                    String
-  reason                     String   @db.LongText
+  reason                     String   @db.Text
   depositAmount              Int      @default(0)
   rateRefundableFeeAmount    Int      @default(0)
   discountAmount             Int      @default(0)
@@ -1762,7 +1763,7 @@ model RentalBenefitRefund {
   quantity        Int      @default(0)
   status          String   @default("pending")
   idempotencyKey  String   @unique
-  errorMessage    String?  @db.LongText
+  errorMessage    String?  @db.Text
   completedAt     DateTime?
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
@@ -2184,7 +2185,7 @@ model OrderIncidentTopUp {
   topUpNo        String                       @unique
   orderId        String
   resolutionId   String
-  orderNo        String
+  orderNo        String @db.LongText
   accountId      String
   amount         Int
   reason         String                       @db.LongText
@@ -3194,6 +3195,7 @@ model ValueFee {
   updatedAt       DateTime @updatedAt
 
   @@index([businessLine, feeType, status])
+  @@index([businessLine, status], map: "ValueFee_businessLine_group_status_idx")
   @@index([scopeType, status])
   @@index([sourceType, sourceId])
 }
@@ -4855,9 +4857,9 @@ model HandoffParkingInterval {
   serviceOrderId    String
   serviceOrder      HandoffServiceOrder @relation(fields: [serviceOrderId], references: [id], onDelete: Restrict)
   storeId           String
-  parkingLineId     String? @unique
+  parkingLineId     String? @unique(map: "parkingLineId")
   parkingLine       HandoffServiceLine? @relation(fields: [parkingLineId], references: [id], onDelete: Restrict)
-  openPlate         String? @unique
+  openPlate         String? @unique(map: "openPlate")
   enteredAt         DateTime
   exitedAt          DateTime?
   enteredBy         String

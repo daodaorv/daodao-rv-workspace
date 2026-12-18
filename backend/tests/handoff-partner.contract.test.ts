@@ -6,12 +6,50 @@ import { accrueHandoffOrder } from '../src/services/handoff-finance.js'
 
 let app: Awaited<ReturnType<typeof createApp>>
 const base = '/api/v1/handoff-services/partner'
+const accountIds: string[] = []
+const partnerIds: string[] = []
+const projectCodes: string[] = []
+const vehicleIds: string[] = []
 beforeAll(async () => {
   vi.stubEnv('COOPERATION_MANAGEMENT_ENABLED', 'false')
   vi.stubEnv('HANDOFF_SERVICES_ENABLED', 'true')
   app = await createApp()
 })
-afterAll(async () => { await app?.close(); vi.unstubAllEnvs() })
+afterAll(async () => {
+  try {
+    if (!app) return
+    await app.prisma.$transaction(async (tx) => {
+      const createdByFixture = { in: accountIds }
+      const serviceOrders = await tx.handoffServiceOrder.findMany({
+        where: { creatorId: createdByFixture },
+        select: { id: true }
+      })
+      const serviceOrderId = { in: serviceOrders.map(order => order.id) }
+      const line = { serviceOrderId }
+      await tx.handoffFinanceEntry.deleteMany({ where: { line } })
+      await tx.handoffDiscountRequest.deleteMany({ where: { line } })
+      await tx.handoffParkingInterval.deleteMany({ where: { serviceOrderId } })
+      await tx.vehicleLock.deleteMany({ where: { orderNo: { in: serviceOrders.map(order => `HANDOFF:${order.id}`) } } })
+      await tx.handoffServiceLine.deleteMany({ where: line })
+      await tx.handoffServiceOrder.deleteMany({ where: { id: serviceOrderId } })
+      await tx.handoffProjectRevision.deleteMany({ where: { projectCode: { in: projectCodes } } })
+      await tx.handoffProject.deleteMany({ where: { code: { in: projectCodes } } })
+      await tx.order.deleteMany({ where: { accountId: createdByFixture } })
+      await tx.vehicle.deleteMany({ where: { id: { in: vehicleIds } } })
+      await tx.fileAsset.deleteMany({ where: { uploadedBy: createdByFixture } })
+      await tx.handoffPayerDiscount.deleteMany({ where: { partnerId: { in: partnerIds } } })
+      await tx.cooperationPartnerStore.deleteMany({ where: { partnerId: { in: partnerIds } } })
+      await tx.cooperationPartner.deleteMany({ where: { id: { in: partnerIds } } })
+      await tx.account.deleteMany({ where: { id: createdByFixture } })
+    })
+  } finally {
+    try {
+      await app?.close()
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  }
+})
 
 it('合作方独立登录并按项目委托，只能看到自己的单和对外价，解除绑定后立即失效', async () => {
   const password = 'TestHandoff1!'
@@ -19,16 +57,19 @@ it('合作方独立登录并按项目委托，只能看到自己的单和对外�
   const [store, otherStore] = await app.prisma.store.findMany({ where: { status: 'active' }, take: 2 })
   async function fixture(phone: string) {
     const account = await app.prisma.account.create({data:{phone,passwordHash,nickname:'委托人',userType:'customer',roles:[]}})
+    accountIds.push(account.id)
     const partner = await app.prisma.cooperationPartner.create({data:{
       name:'委托方',partnerNo:phone,entityType:'company',entityName:'测试公司',contactName:'代办',contactPhone:phone,
       createdById:account.id,updatedById:account.id,status:'active',stores:{create:{storeId:store.id}},
       accountBindings:{create:{accountId:account.id,createdById:account.id,updatedById:account.id}}
     }})
+    partnerIds.push(partner.id)
     const login = await app.inject({method:'POST',url:base+'/login',payload:{phone,password}})
     expect(login.statusCode,login.body).toBe(200)
     return {account,partner,headers:{authorization:'Bearer '+login.json().data.accessToken}}
   }
-  const [own, other] = await Promise.all([fixture('13900015001'),fixture('13900015002')])
+  const own = await fixture('13900015001')
+  const other = await fixture('13900015002')
   const login = await app.inject({method:'POST',url:'/api/v1/auth/login',payload:{phone:own.account.phone,password}})
   expect(login.json().data.user.permissions).toContain('handoff.orders.self')
   const deniedEdit = await app.inject({method:'PATCH',url:'/api/admin/v1/handoff-services/projects/test',
@@ -44,6 +85,7 @@ it('合作方独立登录并按项目委托，只能看到自己的单和对外�
     seats: vehicle.seats, beds: vehicle.beds, transmission: vehicle.transmission, fuelType: vehicle.fuelType,
     image: vehicle.image, images: vehicle.images as object, features: vehicle.features as object, tags: vehicle.tags as object,
     sourceType: 'partner', sourceOwnerId: own.partner.id } })
+  vehicleIds.push(attributedVehicle.id)
   for (const [index, source] of [own, other, own].entries()) {
     await app.prisma.order.create({data:{orderNo:`PARTNER-PORTAL-RENTAL-${index}`,vehicleId:vehicle.id,accountId:other.account.id,
       pickupStoreId:store.id,returnStoreId:otherStore.id,pickupTime:new Date(),returnTime:new Date(Date.now()+86400000),
@@ -77,12 +119,16 @@ it('合作方独立登录并按项目委托，只能看到自己的单和对外�
     } })
     expect(after.attributionSnapshot).toEqual(before.attributionSnapshot)
   })
-  const replacement = await app.prisma.vehicle.create({ data: { id: 'partner-replacement-vehicle', storeId: vehicle.storeId,
+  const partnerVehicleData = { storeId: vehicle.storeId,
     vehicleType: vehicle.vehicleType, businessForms: ['rental'], brandModelProfileId: vehicle.brandModelProfileId,
-    licensePlate: '归A10002', name: '同方改派车辆乙', brand: vehicle.brand, model: vehicle.model, status: 'available',
+    brand: vehicle.brand, model: vehicle.model, status: 'available',
     seats: vehicle.seats, beds: vehicle.beds, transmission: vehicle.transmission, fuelType: vehicle.fuelType,
     image: vehicle.image, images: vehicle.images as object, features: vehicle.features as object, tags: vehicle.tags as object,
-    sourceType: 'partner', sourceOwnerId: own.partner.id } })
+    sourceType: 'partner', sourceOwnerId: own.partner.id }
+  const replacement = await app.prisma.vehicle.create({ data: {
+    ...partnerVehicleData, id: 'partner-replacement-vehicle', licensePlate: '归A10002', name: '同方改派车辆乙'
+  } })
+  vehicleIds.push(replacement.id)
   const rentals = (headers:typeof own.headers) => app.inject({url:base+'/vehicle-orders',headers})
   const result = await rentals(own.headers)
   expect(result.json().data.items.map((item: { orderNo: string }) => item.orderNo).sort()).toEqual(['PARTNER-PORTAL-RENTAL-0', 'PARTNER-PORTAL-RENTAL-2', 'PERIOD-A-floor', 'PERIOD-A-middle', 'PERIOD-A-source'])
@@ -116,6 +162,7 @@ it('合作方独立登录并按项目委托，只能看到自己的单和对外�
   const code = 'partner_pickup'
   await app.prisma.handoffProject.create({data:{code,currentVersion:1,revisions:{create:{name:'发车',acceptance:'签收',version:1,
     unit:'occurrence',trigger:'pickup',externalCents:10000,storeCents:5000,actorId:own.account.id}}}})
+  projectCodes.push(code)
   const options = await app.inject({url:base+'/order-options',headers:own.headers})
   expect(options.statusCode,options.body).toBe(200)
   expect(options.json().data.stores).toEqual([{id:store.id,name:store.name}])
@@ -139,6 +186,7 @@ it('合作方独立登录并按项目委托，只能看到自己的单和对外�
   const returnCode = 'partner_return_only'
   await app.prisma.handoffProject.create({data:{code:returnCode,currentVersion:1,revisions:{create:{name:'仅收车',acceptance:'签收',version:1,
     unit:'occurrence',trigger:'return',externalCents:7500,storeCents:3000,actorId:own.account.id}}}})
+  projectCodes.push(returnCode)
   const plannedReturnAt = '2027-01-02T08:00:00Z'
   const returned = await submit({requestKey:'partner-return-only-test',externalOrderNo:'RETURN-ONLY',vehiclePlate:'测试牌',plannedReturnAt,
     lines:[{code:returnCode,version:1,storeId:store.id}]})
@@ -148,11 +196,15 @@ it('合作方独立登录并按项目委托，只能看到自己的单和对外�
   expect(persisted).toEqual([expect.objectContaining({projectCode:returnCode,storeId:store.id,dueAt:new Date(plannedReturnAt)})])
   if (process.env.HANDOFF_H5_DIST) {
     const { verifyPartnerH5 } = await import('./helpers/handoff-h5.js')
-    const fleet=await app.prisma.vehicle.findFirstOrThrow({where:{status:'available',businessForms:{array_contains:'rental'},hostingBindings:{none:{}}}})
-    await app.prisma.vehicle.update({where:{id:fleet.id},data:{licensePlate:'粤H5TEST',sourceType:'partner',sourceOwnerId:own.partner.id}})
+    const h5Vehicle = await app.prisma.vehicle.create({ data: {
+      ...partnerVehicleData, id: 'partner-h5-vehicle', licensePlate: '粤H5TEST', name: '合作方库存占用测试车辆'
+    } })
+    vehicleIds.push(h5Vehicle.id)
+    expect(await app.prisma.order.count({ where: { vehicleId: h5Vehicle.id } })).toBe(0)
+    expect(await app.prisma.vehicleLock.count({ where: { vehicleId: h5Vehicle.id } })).toBe(0)
     await verifyPartnerH5(await app.listen({host:'127.0.0.1',port:0}), process.env.HANDOFF_H5_DIST, '13900015001', password)
     const booked=await app.prisma.handoffServiceOrder.findFirstOrThrow({where:{externalOrderNo:'H5-FLEET'}})
-    expect(await app.prisma.vehicleLock.count({where:{vehicleId:fleet.id,orderNo:`HANDOFF:${booked.id}`}})).toBe(1)
+    expect(await app.prisma.vehicleLock.count({where:{vehicleId:h5Vehicle.id,orderNo:`HANDOFF:${booked.id}`}})).toBe(1)
     expect(await app.prisma.handoffServiceOrder.count({where:{externalOrderNo:'H5-CONFLICT'}})).toBe(0)
   }
   const inspectedOrder = process.env.HANDOFF_H5_DIST
@@ -164,6 +216,7 @@ it('合作方独立登录并按项目委托，只能看到自己的单和对外�
   }
   const operator = await app.prisma.account.create({data:{phone:'13900015103',passwordHash,nickname:'收车员',userType:'staff',staffScope:'store',
     roles:[{id:5,code:'store_operator',name:'门店运营',type:'admin'}],staffStores:{create:{storeId:store.id}}}})
+  accountIds.push(operator.id)
   const employeeLogin = await app.inject({method:'POST',url:'/api/v1/auth/login',payload:{phone:operator.phone,password}})
   expect(employeeLogin.statusCode).toBe(200)
   const operatorHeaders = {authorization:'Bearer '+employeeLogin.json().data.token}
@@ -229,6 +282,7 @@ it('合作方独立登录并按项目委托，只能看到自己的单和对外�
   expect(waived).not.toHaveProperty('financeEntries')
   const parkingCode = 'partner_parking_daily'
   await app.prisma.handoffProject.create({data:{code:parkingCode,currentVersion:1,revisions:{create:{name:'停车',acceptance:'实际出场',version:1,unit:'day',trigger:'parking_entry',externalCents:24000,storeCents:12000,actorId:own.account.id}}}})
+  projectCodes.push(parkingCode)
   const parkingLine = await app.prisma.handoffServiceLine.create({data:{serviceOrderId:id,storeId:store.id,projectCode:parkingCode,projectVersion:1,status:'in_progress'}})
   const enteredAt = new Date('2027-01-01T00:00:00Z')
   const interval = await app.prisma.handoffParkingInterval.create({data:{serviceOrderId:id,storeId:store.id,parkingLineId:parkingLine.id,enteredAt,enteredBy:own.account.id,entryKey:'partner-parking-bill',openPlate:'测试牌'}})
@@ -248,4 +302,4 @@ it('合作方独立登录并按项目委托，只能看到自己的单和对外�
   await app.prisma.cooperationPartnerAccountBinding.update({where:{accountId:own.account.id},data:{status:'inactive'}})
   expect((await app.inject({url:base+'/orders',headers:own.headers})).statusCode).toBe(403)
   expect((await submit(body)).statusCode).toBe(403)
-})
+}, process.env.HANDOFF_H5_DIST ? 90_000 : undefined)

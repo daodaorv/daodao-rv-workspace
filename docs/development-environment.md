@@ -62,7 +62,7 @@ npm.cmd test
 
 Docker Compose 已切换为 MySQL 8.4 拓扑（服务名 `mysql`、容器 `daodao-mysql`、数据卷 `daodao-mysql-data`、宿主端口默认 13307），`docker-compose.yml` 与服务器发布入口不再引用 PostgreSQL。当前开发验收仍以本机 Node/Vite 为主，不依赖 `docker:up`；三个工作流统一使用 MySQL 8.4，`deploy-production.yml` 的验证与服务器备份链路均为 MySQL。生产切换仍须单独完成整库备份恢复演练、真实生产账号验收后才会启用。小程序及移动管理端产物仍由 HBuilderX 生成，真机与第三方验收独立记录。
 
-W0 迁移复查可在配置好本机隔离测试源后执行 `node scripts/verify-w0-migrations.mjs`。该脚本在新建临时库上核对 MySQL 8.4、指定 12 条迁移的校验和与结构标记，第二次部署后比较迁移台账，再精确删除临时库并确认已清理。
+迁移基线复查可在配置好本机隔离测试源后执行 `node scripts/verify-w0-migrations.mjs`，PR 质量门禁也运行此命令。脚本在新建临时库上完成全量迁移，核对 MySQL 8.4、指定 12 条迁移的校验和与结构标记，并确认二次部署没有改变迁移台账。随后用 Prisma 从部署后的数据库比较到当前模型，只读取差异 SQL。指定索引和外键出现反射差异时，必须以 MySQL 原生 DDL 核对实际定义。已退役众筹的六张表及其列明的出站外键由单独迁移清理。其他差异或 Prisma 错误均阻断门禁。脚本退出时精确删除本次临时库并确认已清理。
 
 ### 2026-10-21 交付验收结果
 
