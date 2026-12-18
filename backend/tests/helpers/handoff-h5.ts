@@ -8,7 +8,11 @@ export async function verifyPartnerH5(api: string, dist: string, phone: string, 
   const { chromium } = createRequire(new URL('../../../admin-console/package.json', import.meta.url))('playwright') as typeof import('../../../admin-console/node_modules/playwright/index.js')
   const browser = await chromium.launch({ channel: process.env.HANDOFF_BROWSER_CHANNEL || 'msedge' })
   try {
-    const page = await browser.newPage({ viewport: { width: 390, height: 844 } })
+    const timeZone = 'Asia/Shanghai'
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, timezoneId: timeZone })
+    const date = new Intl.DateTimeFormat('sv-SE', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
+    // UniApp pickers default to the browser clock when opening a new form.
+    await page.clock.setFixedTime(new Date(`${date}T12:00:00+08:00`))
     await page.route('**/*', async route => {
       const url = new URL(route.request().url())
       const partnerPath = '/v1/handoff-services/partner/'

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { assertNoUnexpectedMysqlDrift } from './mysql-migration-drift.mjs'
+import { assertNoUnexpectedMysqlDrift, assertMatchingMysqlIndexes } from './mysql-migration-drift.mjs'
 
 const reflectedIndex = [
   'DROP INDEX `BusinessOnlinePayment_paymentNo_key` ON `businessonlinepayment`;',
@@ -64,6 +64,38 @@ test('accepts a target-only CREATE INDEX when the exact index already exists nat
     sql: reflectedIndex.split('\n')[1],
     readDdl: async () => new Set(['unique key `businessonlinepayment_paymentno_key`(`paymentno`)'])
   })
+})
+
+test('preserves referenced-table case on case-sensitive MySQL', async () => {
+  const sql = reflectedForeignKey
+    .replace('handoffdiscountrequest` DROP', 'HandoffDiscountRequest` DROP')
+    .replace('handoffdiscountrequest_ibfk_1', 'HandoffDiscountRequest_ibfk_1')
+    .replace('REFERENCES `HandoffServiceLine`', 'REFERENCES `handoffserviceline`')
+  await assert.rejects(assertNoUnexpectedMysqlDrift({
+    status: 2, sql, lowerCaseTableNames: 0,
+    readDdl: async () => ['CONSTRAINT `HandoffDiscountRequest_ibfk_1` FOREIGN KEY (`lineId`) REFERENCES `HandoffServiceLine` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE']
+  }), /unexpected MySQL schema drift/)
+})
+
+test('compares silent index changes in both directions and permits an aligned retirement', async () => {
+  const table = 'BusinessOnlinePayment'
+  const index = 'BusinessOnlinePayment_businessType_businessId_createdAt_idx'
+  const definition = `\`${index}\` (\`businessType\`, \`businessId\`, \`createdAt\`)`
+  const ddl = columns => `CREATE TABLE \`${table}\` (\n  ${columns}\n);`
+  const native = [`KEY ${definition}`]
+  const target = ddl(`INDEX ${definition}`)
+  await assertMatchingMysqlIndexes({ target, readDdl: async () => native })
+  await assertMatchingMysqlIndexes({ target: '', readDdl: async () => [] })
+  for (const [targetDdl, nativeDdl] of [
+    [target, []],
+    ['', native],
+    [target, [`KEY ${definition.replace('createdAt', 'paymentNo')}`]],
+    [target, [`UNIQUE KEY ${definition}`]]
+  ]) {
+    await assert.rejects(assertMatchingMysqlIndexes({
+      target: targetDdl, readDdl: async () => nativeDdl
+    }), /unexpected MySQL schema drift/)
+  }
 })
 
 test('permits only the listed retirement DDL and does not permit its drift without the table drop', async () => {
