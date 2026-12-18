@@ -1,0 +1,200 @@
+{
+  "Account": [
+    "index `account_memberpackageid_fkey`(`memberpackageid`)"
+  ],
+  "Conversation": [
+    "index `conversation_channelaccountid_fkey`(`channelaccountid`)"
+  ],
+  "MembershipRefund": [
+    "index `membershiprefund_reviewedbyid_fkey`(`reviewedbyid`)"
+  ],
+  "Session": [
+    "index `session_accountid_fkey`(`accountid`)",
+    "index `session_currentstoreid_fkey`(`currentstoreid`)"
+  ],
+  "CampsiteBooking": [
+    "index `campsitebooking_sitetypeid_fkey`(`sitetypeid`)"
+  ],
+  "CampsiteBookingRefund": [
+    "index `campsitebookingrefund_paymentid_fkey`(`paymentid`)",
+    "index `campsitebookingrefund_reviewedbyid_fkey`(`reviewedbyid`)"
+  ],
+  "TourBooking": [
+    "index `tourbooking_batchid_fkey`(`batchid`)"
+  ],
+  "TourBookingRefund": [
+    "index `tourbookingrefund_paymentid_fkey`(`paymentid`)",
+    "index `tourbookingrefund_reviewedbyid_fkey`(`reviewedbyid`)"
+  ],
+  "Store": [
+    "index `store_ownerpartnerid_fkey`(`ownerpartnerid`)"
+  ],
+  "EnterpriseBookingRequest": [
+    "index `enterprisebookingrequest_reviewedbyid_fkey`(`reviewedbyid`)"
+  ],
+  "VehicleTransferRecord": [
+    "index `vehicletransferrecord_batchid_fkey`(`batchid`)"
+  ],
+  "HostingPurchaseApplication": [
+    "index `hostingpurchaseapplication_reviewedbyid_fkey`(`reviewedbyid`)"
+  ],
+  "HostingOwnerCarApplication": [
+    "index `hostingownercarapplication_reviewedbyid_fkey`(`reviewedbyid`)"
+  ],
+  "HostingCostCharge": [
+    "index `hostingcostcharge_authorizationid_fkey`(`authorizationid`)",
+    "index `hostingcostcharge_orderid_fkey`(`orderid`)"
+  ],
+  "VehicleFavorite": [
+    "index `vehiclefavorite_vehicleid_fkey`(`vehicleid`)"
+  ],
+  "VehicleLock": [
+    "index `vehiclelock_accountid_fkey`(`accountid`)"
+  ],
+  "Order": [
+    "index `order_pickupstoreid_fkey`(`pickupstoreid`)",
+    "index `order_returnstoreid_fkey`(`returnstoreid`)",
+    "index `order_vehicleid_fkey`(`vehicleid`)"
+  ],
+  "MallDeliveryTask": [
+    "index `malldeliverytask_orderid_fkey`(`orderid`)"
+  ],
+  "VehicleSalesReservation": [
+    "index `vehiclesalesreservation_listingid_fkey`(`listingid`)",
+    "index `vehiclesalesreservation_vehicleid_fkey`(`vehicleid`)",
+    "unique index `vehiclesalesreservation_active_vehicle_key`(((case when(`status` in(_utf8mb4'active',_utf8mb4'sold'))then(cast(`vehicleid` as char(191)charset utf8mb4)collate utf8mb4_bin)else null end)))"
+  ],
+  "SalesListing": [
+    "unique index `saleslisting_effective_vehicle_key`(((case when((`vehicleid` is not null)and(`status` in(_utf8mb4'pending_review',_utf8mb4'approved',_utf8mb4'published',_utf8mb4'reserved')))then(cast(`vehicleid` as char(191)charset utf8mb4)collate utf8mb4_bin)else null end)))"
+  ],
+  "SalesListingRevision": [
+    "index `saleslistingrevision_quoteid_fkey`(`quoteid`)"
+  ],
+  "SalesLead": [
+    "index `saleslead_assigneeid_fkey`(`assigneeid`)",
+    "index `saleslead_customeridentityid_fkey`(`customeridentityid`)"
+  ],
+  "OrderStatusLog": [
+    "index `orderstatuslog_orderid_fkey`(`orderid`)"
+  ],
+  "OrderIncidentResolutionLedger": [
+    "index `orderincidentresolutionledger_agreementsignedbyid_idx`(`agreementsignedbyid`)",
+    "index `orderincidentresolutionledger_operatedbyid_fkey`(`operatedbyid`)"
+  ],
+  "Payment": [
+    "index `payment_orderid_fkey`(`orderid`)"
+  ],
+  "OrderIncidentExpenseReview": [
+    "index `orderincidentexpensereview_reviewedbyid_fkey`(`reviewedbyid`)"
+  ],
+  "OrderIncidentVendorSettlementLedger": [
+    "index `orderincidentvendorsettlementledger_operatedbyid_fkey`(`operatedbyid`)"
+  ],
+  "WalletRechargeCampaignClaim": [
+    "index `walletrechargecampaignclaim_campaignid_fkey`(`campaignid`)"
+  ],
+  "WalletFundingLot": [
+    "index `walletfundinglot_campaignclaimid_fkey`(`campaignclaimid`)"
+  ],
+  "PaymentRefund": [
+    "index `paymentrefund_reviewedbyid_fkey`(`reviewedbyid`)",
+    "index `paymentrefund_settlementid_idx`(`settlementid`)"
+  ],
+  "BusinessOnlinePayment": [
+    "unique index `businessonlinepayment_live_business_key`(((case when(`status` in(_utf8mb4'pending',_utf8mb4'success'))then(cast(`businesstype` as char(191)charset utf8mb4)collate utf8mb4_bin)else null end)),((case when(`status` in(_utf8mb4'pending',_utf8mb4'success'))then(cast(`businessid` as char(191)charset utf8mb4)collate utf8mb4_bin)else null end)))",
+    "unique index `businessonlinepayment_provider_channeltransactionid_key`(((case when(`channeltransactionid` is not null)then(cast(`provider` as char(191)charset utf8mb4)collate utf8mb4_bin)else null end)),((case when(`channeltransactionid` is not null)then(cast(`channeltransactionid` as char(191)charset utf8mb4)collate utf8mb4_bin)else null end)))"
+  ],
+  "BusinessOnlineRefund": [
+    "index `businessonlinerefund_accountid_fkey`(`accountid`)"
+  ],
+  "OrderGuaranteeLedger": [
+    "index `orderguaranteeledger_operatedbyid_fkey`(`operatedbyid`)"
+  ],
+  "WalletWithdrawal": [
+    "index `walletwithdrawal_reviewedbyid_fkey`(`reviewedbyid`)"
+  ],
+  "TransferProof": [
+    "index `transferproof_paymentid_fkey`(`paymentid`)"
+  ],
+  "CooperationPartnerServiceQuote": [
+    "index `cooperationpartnerservicequote_reviewedbyid_fkey`(`reviewedbyid`)"
+  ],
+  "VehicleOperatingAssignment": [
+    "unique index `vehicleoperatingassignment_one_active_vehicle_idx`(((case when(`endedat` is null)then(cast(`vehicleid` as char(191)charset utf8mb4)collate utf8mb4_bin)else null end)))"
+  ],
+  "CooperationServiceOrder": [
+    "index `cooperationserviceorder_assigneeid_fkey`(`assigneeid`)",
+    "index `cooperationserviceorder_orderid_fkey`(`orderid`)",
+    "index `cooperationserviceorder_quoteid_fkey`(`quoteid`)",
+    "index `cooperationserviceorder_ruleid_fkey`(`ruleid`)",
+    "index `cooperationserviceorder_signeraccountid_fkey`(`signeraccountid`)",
+    "index `cooperationserviceorder_vehicleid_fkey`(`vehicleid`)",
+    "index `cooperationserviceorder_workorderid_fkey`(`workorderid`)"
+  ],
+  "CooperationParkingInterval": [
+    "unique index `cooperationparkinginterval_active_plate`(((case when(`exitedat` is null)then(cast(`licenseplate` as char(191)charset utf8mb4)collate utf8mb4_bin)else null end)))"
+  ],
+  "CooperationBillRequest": [
+    "unique index `cooperationbillrequest_active_receipt_ref_key`(((case when((`kind` = _utf8mb4'receipt')and(`status` in(_utf8mb4'pending',_utf8mb4'approved')))then(cast(`receiptreference` as char(191)charset utf8mb4)collate utf8mb4_bin)else null end)))",
+    "unique index `cooperationbillrequest_active_refund_ref_key`(((case when((`kind` = _utf8mb4'refund')and(`status` in(_utf8mb4'pending',_utf8mb4'approved')))then(cast(`receiptreference` as char(191)charset utf8mb4)collate utf8mb4_bin)else null end)))"
+  ],
+  "AccountAddress": [
+    "unique index `accountaddress_one_default_per_account_idx`(((case when(`isdefault` = true)then(cast(`accountid` as char(191)charset utf8mb4)collate utf8mb4_bin)else null end)))"
+  ],
+  "CommunityPost": [
+    "index `communitypost_authorid_fkey`(`authorid`)"
+  ],
+  "CommunityComment": [
+    "index `communitycomment_parentid_fkey`(`parentid`)",
+    "index `communitycomment_reviewedbyid_fkey`(`reviewedbyid`)"
+  ],
+  "CommunityReport": [
+    "index `communityreport_handledbyid_fkey`(`handledbyid`)"
+  ],
+  "CommunityPostLike": [
+    "index `communitypostlike_postid_fkey`(`postid`)"
+  ],
+  "CommunityPostFavorite": [
+    "index `communitypostfavorite_postid_fkey`(`postid`)"
+  ],
+  "CommissionSettlementBatch": [
+    "index `commissionsettlementbatch_settlementaccountid_fkey`(`settlementaccountid`)"
+  ],
+  "SupplierSettlement": [
+    "index `suppliersettlement_batchid_fkey`(`batchid`)"
+  ],
+  "SettlementBatch": [
+    "index `settlementbatch_settlementaccountid_fkey`(`settlementaccountid`)"
+  ],
+  "CommunityFollow": [
+    "index `communityfollow_followingid_fkey`(`followingid`)"
+  ],
+  "StaticParkingApplication": [
+    "index `staticparkingapplication_planid_fkey`(`planid`)",
+    "index `staticparkingapplication_storeid_fkey`(`storeid`)"
+  ],
+  "StaticParkingPayment": [
+    "index `staticparkingpayment_applicationid_fkey`(`applicationid`)"
+  ],
+  "StaticParkingReview": [
+    "index `staticparkingreview_applicationid_fkey`(`applicationid`)"
+  ],
+  "StaticParkingRenewal": [
+    "index `staticparkingrenewal_applicationid_fkey`(`applicationid`)"
+  ],
+  "StaticParkingRefund": [
+    "index `staticparkingrefund_applicationid_fkey`(`applicationid`)"
+  ],
+  "StaticParkingVehicle": [
+    "unique index `staticparkingvehicle_parked_plate`(((case when(`status` = _utf8mb4'parked')then(cast(`licenseplate` as char(191)charset utf8mb4)collate utf8mb4_bin)else null end)))"
+  ],
+  "ElectronicContract": [
+    "index `electroniccontract_storeid_fkey`(`storeid`)"
+  ],
+  "ElectronicContractEvent": [
+    "index `electroniccontractevent_contractid_fkey`(`contractid`)"
+  ],
+  "HandoffServiceLine": [
+    "index `handoffserviceline_projectcode_projectversion_fkey`(`projectcode`,`projectversion`)"
+  ]
+}

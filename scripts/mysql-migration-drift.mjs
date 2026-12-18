@@ -1,3 +1,4 @@
+import nativeIndexes from './mysql-native-indexes.json' with { type: 'json' }
 import { spawnSync } from 'node:child_process'
 
 const reflectedIndexes = [
@@ -47,7 +48,7 @@ async function readNativeDdl(client, table, lowerCaseTableNames) {
     lowerCaseTableNames === 0 ? name === table : name.toLowerCase() === table.toLowerCase()
   )
   if (!actual) return []
-  // Only called with the fixed table names above. SHOW CREATE TABLE returns
+  // SHOW CREATE TABLE returns
   // full index columns (including prefixes) and FK targets and actions.
   const [row] = await client.$queryRawUnsafe(`SHOW CREATE TABLE ${quote(table)}`)
   const definition = row?.['Create Table'] ?? row?.f1
@@ -73,8 +74,8 @@ export async function assertNoUnexpectedMysqlDrift({ status, sql, readDdl, lower
     // Prisma emits CREATE from the target model. Native DDL alone cannot
     // distinguish reflection from an index intentionally removed in the target.
     if (!pending.has(create)) continue
-    const native = ddlLines([...await readDdl(table)], normalize)
-    if (!native.includes(normalize(`${options}KEY ${quote(name)} (${columns})`))) continue
+    const native = indexDefinitions(await readDdl(table), normalize)
+    if (!native.includes(normalize(`${options}INDEX ${quote(name)} (${columns})`))) continue
     pending.delete(drop)
     pending.delete(create)
   }
@@ -101,23 +102,41 @@ export async function assertNoUnexpectedMysqlDrift({ status, sql, readDdl, lower
   if (pending.size > 0) throw new Error(`unexpected MySQL schema drift:\n${[...pending.values()].join(';\n')}\n`)
 }
 
-export async function assertMatchingMysqlIndexes({ target, readDdl, lowerCaseTableNames = 1 }) {
+function indexDefinitions(lines, normalize) {
+  // Keep string literals in functional indexes case- and whitespace-sensitive.
+  const normalizeIndex = line => line.split(/('(?:''|\\.|[^'\\])*')/).map((part, i) =>
+    i % 2 ? part : normalize(part)
+  ).join('')
+  return ddlLines([...lines], normalizeIndex)
+    .filter(line => /^(?:(?:unique|fulltext|spatial) )?(?:key|index) |^primary key(?:\(| )/.test(line))
+    .map(line => line.replace(/^(unique |fulltext |spatial )?key /, '$1index '))
+    .map(line => /^(?:unique )?index |^primary key/.test(line)
+      ? line.replace(/\)using btree$/, ')').replace(/ using btree\(/, '(')
+      : line)
+}
+
+export async function assertMatchingMysqlIndexes({ target, readDdl, lowerCaseTableNames = 1, supplemental = {} }) {
   const normalize = normalizer(lowerCaseTableNames)
-  const statements = target.replace(/^\s*--[^\n]*$/gm, '').split(';')
-  for (const [table, name] of reflectedIndexes) {
-    const tablePrefix = normalize(`CREATE TABLE ${quote(table)}(`)
-    const targetTable = statements.find(statement => normalize(statement).startsWith(tablePrefix))
-    const indexName = normalize(quote(name))
-    const readIndex = lines => ddlLines(lines, normalize)
-      .map(line => line.replace(/^(unique |fulltext |spatial )?key /, '$1index '))
-      .find(line => /^(unique |fulltext |spatial )?index /.test(line) &&
-        line.slice(line.indexOf('index ') + 6).startsWith(indexName + '('))
-    const liveIndex = readIndex(await readDdl(table))
-    const targetIndex = readIndex(targetTable?.split('\n') ?? [])
-    if (liveIndex !== targetIndex) {
-      throw new Error(`unexpected MySQL schema drift: index ${name} on ${table} differs between MySQL and the target`)
+  const tables = new Map()
+  for (const statement of target.replace(/^\s*--[^\n]*$/gm, '').split(';')) {
+    const ddl = statement.trim()
+    const match = ddl.match(/^CREATE TABLE \x60([^\x60]+)\x60\s*\(/i)
+    if (match) tables.set(match[1], ddl.slice(match[0].length, ddl.lastIndexOf(')')).split('\n'))
+  }
+  // Keep checking reflected tables even when removed from the datamodel.
+  for (const table of new Set(reflectedIndexes.map(([name]) => name))) {
+    if (![...tables.keys()].some(name => lowerCaseTableNames === 0 ? name === table : name.toLowerCase() === table.toLowerCase())) {
+      tables.set(table, [])
     }
   }
+  const errors = []
+  for (const [table, lines] of tables) {
+    const live = indexDefinitions(await readDdl(table), normalize)
+    const expected = indexDefinitions([...lines, ...(supplemental[table] ?? [])], normalize)
+    for (const line of live) if (!expected.includes(line)) errors.push(table + ' EXTRA ' + line)
+    for (const line of expected) if (!live.includes(line)) errors.push(table + ' MISSING ' + line)
+  }
+  if (errors.length) throw new Error('unexpected MySQL schema drift:\n' + errors.join('\n'))
 }
 
 export async function verifyMysqlMigrationDrift(deploy, client) {
@@ -147,9 +166,11 @@ export async function verifyMysqlMigrationDrift(deploy, client) {
     lowerCaseTableNames
   })
 
-  // Prisma can omit both directions for these indexes on Windows.
+  // Prisma can omit both directions on Windows. Pin the exact MySQL-only
+  // definitions from the baseline (FK support, two migration-defined indexes
+  // and conditional unique indexes), never just their names or suffixes.
   const target = renderDiff(['--from-empty'], [])
   if (target.status !== 0) throw new Error(`Prisma target DDL failed with exit code ${target.status}`)
-  await assertMatchingMysqlIndexes({ target: target.stdout, readDdl, lowerCaseTableNames })
+  await assertMatchingMysqlIndexes({ target: target.stdout, readDdl, lowerCaseTableNames, supplemental: nativeIndexes })
   console.log('[w0-migrations] schema drift gate passed (native MySQL reflection and listed legacy tables accounted for)')
 }

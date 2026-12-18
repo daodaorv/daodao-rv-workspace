@@ -115,3 +115,51 @@ test('permits only the listed retirement DDL and does not permit its drift witho
   await assertNoUnexpectedMysqlDrift({ status: 2, sql: `${fk}\n${drop}` })
   await assert.rejects(assertNoUnexpectedMysqlDrift({ status: 2, sql: fk }), /unexpected MySQL schema drift/)
 })
+
+const sample = 'CREATE TABLE `Sample` (\n  INDEX `pair` (`a`, `b`)\n);'
+for (const extra of ['KEY `extra` (`b`)', 'KEY `expr` ((lower(`b`)))']) {
+  test(`rejects extra native ${extra}`, async () => {
+    await assert.rejects(assertMatchingMysqlIndexes({
+      target: sample, readDdl: async table => table === 'Sample' ? ['KEY `pair` (`a`, `b`)', extra] : []
+    }), /unexpected MySQL schema drift/)
+  })
+}
+
+test('checks every target index and preserves order, prefix, type and uniqueness', async () => {
+  for (const native of [[], ['KEY `pair` (`b`, `a`)'], ['KEY `pair` (`a`(8), `b`)'],
+    ['FULLTEXT KEY `pair` (`a`, `b`)'], ['UNIQUE KEY `pair` (`a`, `b`)'], ['KEY `pair` (`a`, `b`) USING HASH']]) {
+    await assert.rejects(assertMatchingMysqlIndexes({
+      target: sample, readDdl: async table => table === 'Sample' ? native : []
+    }), /unexpected MySQL schema drift/)
+  }
+})
+
+test('accepts explicit default BTREE in both native comparison paths', async () => {
+  const target = 'CREATE TABLE `BusinessOnlinePayment` (\n UNIQUE INDEX `BusinessOnlinePayment_paymentNo_key` (`paymentNo`)\n);'
+  for (const columns of ['(`paymentNo`) USING BTREE', 'USING BTREE (`paymentNo`)']) {
+    const readDdl = async () => [`UNIQUE KEY \`BusinessOnlinePayment_paymentNo_key\` ${columns}`]
+    await assertMatchingMysqlIndexes({ target, readDdl })
+    await assertNoUnexpectedMysqlDrift({ status: 2, sql: reflectedIndex, readDdl })
+  }
+})
+
+test('requires exact MySQL-only definitions alongside target indexes', async () => {
+  const extra = "UNIQUE KEY `active` ((if(`a` = 'Open', `b`, null)))"
+  const supplemental = { Sample: [extra] }
+  const check = indexes => assertMatchingMysqlIndexes({
+    target: sample, supplemental,
+    readDdl: async table => table === 'Sample' ? [...indexes, 'KEY `pair` (`a`, `b`) USING BTREE'] : []
+  })
+  await check([extra])
+  await assert.rejects(check([]), /unexpected MySQL schema drift/)
+  await assert.rejects(check([extra.replace('Open', 'open')]), /unexpected MySQL schema drift/)
+})
+
+test('compares primary keys with explicit BTREE before the columns', async () => {
+  const target = 'CREATE TABLE `BusinessOnlinePayment` (\n PRIMARY KEY (`id`)\n);'
+  const check = column => assertMatchingMysqlIndexes({
+    target, readDdl: async () => [`PRIMARY KEY USING BTREE (\`${column}\`)`]
+  })
+  await check('id')
+  await assert.rejects(check('paymentNo'), /unexpected MySQL schema drift/)
+})
