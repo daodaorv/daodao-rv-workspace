@@ -109,11 +109,12 @@ test('compares silent index changes in both directions and permits an aligned re
   }
 })
 
-test('permits only the listed retirement DDL and does not permit its drift without the table drop', async () => {
+test('rejects retired crowdfunding tables with or without outbound foreign keys', async () => {
   const fk = 'ALTER TABLE `CrowdfundingIncomeRecord` DROP FOREIGN KEY `CrowdfundingIncomeRecord_accountId_fkey`;'
   const drop = 'DROP TABLE `crowdfundingincomerecord`;'
-  await assertNoUnexpectedMysqlDrift({ status: 2, sql: `${fk}\n${drop}` })
-  await assert.rejects(assertNoUnexpectedMysqlDrift({ status: 2, sql: fk }), /unexpected MySQL schema drift/)
+  for (const sql of [fk, drop, `${fk}\n${drop}`]) {
+    await assert.rejects(assertNoUnexpectedMysqlDrift({ status: 2, sql }), /unexpected MySQL schema drift/)
+  }
 })
 
 const sample = 'CREATE TABLE `Sample` (\n  INDEX `pair` (`a`, `b`)\n);'
