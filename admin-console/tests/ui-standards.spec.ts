@@ -39,4 +39,23 @@ describe('ui design standards', () => {
     expect(standardSource).toContain('实际内容容器宽度响应')
     expect(standardSource).toContain('移动管理端')
   })
+
+  it('mounts 1C favicons and sidebar dark-background brand lockup without altering sidebar width', () => {
+    const indexHtml = fs.readFileSync(path.join(rootDir, 'admin-console/index.html'), 'utf8')
+    const appShellSource = fs.readFileSync(path.join(rootDir, 'admin-console/src/layouts/AppShell.vue'), 'utf8')
+
+    expect(indexHtml).toContain('<link rel="icon" type="image/svg+xml" href="/ddrv-1c-favicon.svg" />')
+    expect(indexHtml).toContain('<link rel="icon" type="image/png" sizes="32x32" href="/ddrv-1c-favicon-32.png" />')
+    expect(indexHtml).toContain('<title>叨叨房车 PC 管理端</title>')
+    expect(fs.existsSync(path.join(rootDir, 'admin-console/public/ddrv-1c-favicon.svg'))).toBe(true)
+    expect(fs.existsSync(path.join(rootDir, 'admin-console/public/ddrv-1c-favicon-32.png'))).toBe(true)
+
+    expect(appShellSource).toContain("@/assets/ddrv-1c-horizontal-darkbg.svg")
+    expect(appShellSource).toContain("@/assets/wordmark-official-transparent.png")
+    expect(appShellSource).toContain('filter: brightness(0) invert(1)')
+    expect(fs.existsSync(path.join(rootDir, 'admin-console/src/assets/ddrv-1c-horizontal-darkbg.svg'))).toBe(true)
+    expect(fs.existsSync(path.join(rootDir, 'admin-console/src/assets/wordmark-official-transparent.png'))).toBe(true)
+    expect(fs.existsSync(path.join(rootDir, 'admin-console/src/assets/ddrv-1c-square-darkbg.svg'))).toBe(false)
+    expect(stylesSource).toContain('--dd-sidebar-width: 280px')
+  })
 })

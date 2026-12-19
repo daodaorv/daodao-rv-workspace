@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { createContext, runInContext } from 'node:vm'
+import { inflateSync } from 'node:zlib'
 import { parse } from '@vue/compiler-sfc'
 import { newOperationRequestId } from '../utils/operation-request-id.mjs'
 
@@ -1486,4 +1487,139 @@ test('移动复核仅允许作废失权申请，响应丢失后可原样重试',
   assert.deepEqual(messages, ['申请已作废'])
   assert.equal(run('selected.value'), null)
   assert.equal(run('rows.value.length'), 0)
+})
+
+function paethPredictor(a, b, c) {
+  const p = a + b - c
+  const pa = Math.abs(p - a)
+  const pb = Math.abs(p - b)
+  const pc = Math.abs(p - c)
+  return pa <= pb && pa <= pc ? a : pb <= pc ? b : c
+}
+
+function inspectRgbaPng(fileUrl) {
+  const buf = readFileSync(fileUrl)
+  assert.equal(buf.subarray(0, 8).toString('hex'), '89504e470d0a1a0a', 'PNG 文件头无效')
+  let pos = 8
+  let width = 0
+  let height = 0
+  let colorType = 0
+  const idats = []
+  while (pos < buf.length) {
+    const len = buf.readUInt32BE(pos)
+    const type = buf.subarray(pos + 4, pos + 8).toString('ascii')
+    const data = buf.subarray(pos + 8, pos + 8 + len)
+    if (type === 'IHDR') {
+      width = data.readUInt32BE(0)
+      height = data.readUInt32BE(4)
+      colorType = data[9]
+    } else if (type === 'IDAT') {
+      idats.push(data)
+    } else if (type === 'IEND') {
+      break
+    }
+    pos += 12 + len
+  }
+  assert.equal(colorType, 6, 'PNG 必须为 RGBA（colorType=6）')
+  const raw = inflateSync(Buffer.concat(idats))
+  const bpp = 4
+  const stride = width * bpp
+  const pixels = Buffer.alloc(height * stride)
+  for (let y = 0; y < height; y++) {
+    const filter = raw[y * (stride + 1)]
+    for (let x = 0; x < stride; x++) {
+      const byte = raw[y * (stride + 1) + 1 + x]
+      const a = x >= bpp ? pixels[y * stride + x - bpp] : 0
+      const b = y > 0 ? pixels[(y - 1) * stride + x] : 0
+      const c = x >= bpp && y > 0 ? pixels[(y - 1) * stride + x - bpp] : 0
+      let value = byte
+      if (filter === 1) value = (byte + a) & 0xff
+      else if (filter === 2) value = (byte + b) & 0xff
+      else if (filter === 3) value = (byte + ((a + b) >> 1)) & 0xff
+      else if (filter === 4) value = (byte + paethPredictor(a, b, c)) & 0xff
+      pixels[y * stride + x] = value
+    }
+  }
+  let transparent = 0
+  let orange = 0
+  let teal = 0
+  for (let i = 0; i < pixels.length; i += 4) {
+    const r = pixels[i]
+    const g = pixels[i + 1]
+    const b = pixels[i + 2]
+    const a = pixels[i + 3]
+    if (a === 0) {
+      transparent++
+      continue
+    }
+    if (a < 32) continue
+    if (Math.abs(r - 0xff) <= 24 && Math.abs(g - 0x8a) <= 24 && Math.abs(b - 0x1f) <= 24) orange++
+    if (Math.abs(r - 0x05) <= 24 && Math.abs(g - 0x5e) <= 24 && Math.abs(b - 0x6b) <= 24) teal++
+  }
+  return { width, height, colorType, transparent, orange, teal }
+}
+
+test('移动管理端品牌 1C 标志、顶栏与底部导航图标资产回归校验', () => {
+  const indexHtml = readFileSync(new URL('../index.html', import.meta.url), 'utf8')
+  assert.ok(indexHtml.includes('href="/static/brand/ddrv-1c-favicon.svg"'))
+  assert.ok(indexHtml.includes('href="/static/brand/ddrv-1c-favicon-32.png"'))
+  assert.equal(existsSync(new URL('../static/brand/ddrv-1c-favicon.svg', import.meta.url)), true)
+  assert.equal(existsSync(new URL('../static/brand/ddrv-1c-favicon-32.png', import.meta.url)), true)
+
+  const pagesConfig = JSON.parse(readFileSync(new URL('../pages.json', import.meta.url), 'utf8'))
+  for (const [routePath, expectedTitle] of [
+    ['pages/vehicles/acceptance', '车辆入场验收'],
+    ['pages/value-fees/handoff-orders', '取还车服务单'],
+    ['pages/workbench/delegations', '总部代办复核'],
+  ]) {
+    const page = pagesConfig.pages.find(item => item.path === routePath)
+    assert.ok(page, `缺少页面配置：${routePath}`)
+    assert.equal(page.style.navigationBarTitleText, expectedTitle)
+    assert.equal(page.style.navigationBarBackgroundColor, '#055E6B')
+    assert.equal(page.style.navigationBarTextStyle, 'white')
+  }
+
+  assert.equal(pagesConfig.tabBar.color, '#6E6A66')
+  assert.equal(pagesConfig.tabBar.selectedColor, '#FF8A1F')
+  const expectedTabs = [
+    { pagePath: 'pages/workbench/index', text: '工作台', iconPath: 'static/tabbar/workbench.png', selectedIconPath: 'static/tabbar/workbench-active.png' },
+    { pagePath: 'pages/orders/index', text: '订单', iconPath: 'static/tabbar/orders.png', selectedIconPath: 'static/tabbar/orders-active.png' },
+    { pagePath: 'pages/mine/index', text: '我的', iconPath: 'static/tabbar/mine.png', selectedIconPath: 'static/tabbar/mine-active.png' },
+  ]
+  assert.deepEqual(pagesConfig.tabBar.list, expectedTabs)
+
+  for (const tab of expectedTabs) {
+    const inactiveUrl = new URL('../' + tab.iconPath, import.meta.url)
+    const activeUrl = new URL('../' + tab.selectedIconPath, import.meta.url)
+    assert.equal(existsSync(inactiveUrl), true, `缺少未选图标：${tab.iconPath}`)
+    assert.equal(existsSync(activeUrl), true, `缺少选中图标：${tab.selectedIconPath}`)
+
+    const inactive = inspectRgbaPng(inactiveUrl)
+    assert.equal(inactive.width, 81)
+    assert.equal(inactive.height, 81)
+    assert.equal(inactive.colorType, 6)
+    assert.ok(inactive.transparent > 0, `${tab.iconPath} 必须包含透明背景`)
+    assert.equal(inactive.orange, 0, `${tab.iconPath} 不应包含活力橙 #FF8A1F 像素`)
+
+    const active = inspectRgbaPng(activeUrl)
+    assert.equal(active.width, 81)
+    assert.equal(active.height, 81)
+    assert.equal(active.colorType, 6)
+    assert.ok(active.transparent > 0, `${tab.selectedIconPath} 必须包含透明背景`)
+    assert.ok(active.orange > 0 && active.orange > active.teal * 1.5, `${tab.selectedIconPath} 应以 #FF8A1F 活力橙为主色（orange=${active.orange}, teal=${active.teal}）`)
+  }
+
+  assert.equal(existsSync(new URL('../static/brand/ddrv-1c-horizontal-darkbg.png', import.meta.url)), true)
+  assert.equal(existsSync(new URL('../static/brand/wordmark-official-transparent.png', import.meta.url)), true)
+  assert.equal(existsSync(new URL('../static/brand/ddrv-1c-horizontal-color.png', import.meta.url)), false)
+
+  for (const pageFile of ['../pages/login/index.vue', '../pages/workbench/index.vue']) {
+    const source = readFileSync(new URL(pageFile, import.meta.url), 'utf8')
+    assert.ok(source.includes('var(--dd-teal-800, #044A54)'), `${pageFile} 缺少深旅途蓝头部品牌容器`)
+    assert.ok(source.includes('/static/brand/ddrv-1c-horizontal-darkbg.png'), `${pageFile} 未引用横版深底 PNG 品牌标`)
+    assert.ok(source.includes('/static/brand/wordmark-official-transparent.png'), `${pageFile} 未引用官方注册字标`)
+    assert.ok(source.includes('filter: brightness(0) invert(1)'), `${pageFile} 官方字标缺少反白滤镜`)
+    assert.equal(source.includes('ddrv-1c-horizontal-color.png'), false, `${pageFile} 不应引用已清理的浅底横标`)
+    assert.equal(source.includes('.svg'), false, `${pageFile} 页面不应直接引用本地 SVG`)
+  }
 })
