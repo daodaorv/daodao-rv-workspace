@@ -1,13 +1,13 @@
 <template>
 	<view class="service-grid">
 		<view 
-			v-for="(service, index) in services" 
-			:key="index"
+			v-for="service in services" 
+			:key="service.id"
 			class="service-item"
 			@tap="handleServiceClick(service)"
 		>
-			<view class="service-icon">
-				<u-icon :name="service.icon" size="32" color="var(--dd-nav)"></u-icon>
+			<view class="service-icon" :class="`service-icon--${service.tone}`">
+				<image class="service-icon-img" :src="service.icon" mode="aspectFit" />
 			</view>
 			<text class="service-name">{{ service.name }}</text>
 		</view>
@@ -22,15 +22,17 @@ interface Service {
 	name: string;
 	icon: string;
 	path: string;
+	tone: 'orange' | 'teal';
 	isTabBar?: boolean;
 }
 
 const services = ref<Service[]>([
-	{ id: '1', name: '特惠租车', icon: 'gift-fill', path: '/pages/business/special-offer/list' },
-	{ id: '3', name: '托管中心', icon: 'home-fill', path: '/pages/hosting/index' },
-	{ id: '4', name: '营地预订', icon: 'map-fill', path: '/pages/business/campsite/list' },
-	{ id: '5', name: '房车旅游', icon: 'car-fill', path: '/pages/business/tour/list' },
-	{ id: '6', name: '企业团建', icon: 'order', path: '/pages/business/enterprise/booking' }
+	{ id: '1', name: '特惠租车', icon: '/static/icons/home/service-special-offer.png', path: '/pages/business/special-offer/list', tone: 'orange' },
+	{ id: '2', name: '托管中心', icon: '/static/icons/home/service-hosting.png', path: '/pages/hosting/index', tone: 'teal' },
+	{ id: '3', name: '营地预订', icon: '/static/icons/home/service-campsite.png', path: '/pages/business/campsite/list', tone: 'teal' },
+	{ id: '4', name: '房车旅游', icon: '/static/icons/home/service-tour.png', path: '/pages/business/tour/list', tone: 'teal' },
+	{ id: '5', name: '企业团建', icon: '/static/icons/home/service-enterprise.png', path: '/pages/business/enterprise/booking', tone: 'teal' },
+	{ id: '6', name: '房车商城', icon: '/static/icons/home/service-mall.png', path: '/pages/mall/index', isTabBar: true, tone: 'orange' }
 ]);
 
 const handleServiceClick = (service: Service) => {
@@ -68,13 +70,26 @@ const handleServiceClick = (service: Service) => {
 }
 
 .service-icon {
-	width: 64rpx;
-	height: 64rpx;
+	width: 72rpx;
+	height: 72rpx;
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	background: var(--dd-teal-100);
-	border-radius: $uni-radius-lg;
+	border-radius: 20rpx;
+
+	&--orange {
+		background-color: var(--dd-orange-100, #FFF3E6);
+	}
+
+	&--teal {
+		background-color: var(--dd-teal-50, #F2F9FA);
+	}
+}
+
+.service-icon-img {
+	width: 48rpx;
+	height: 48rpx;
+	display: block;
 }
 
 .service-name {

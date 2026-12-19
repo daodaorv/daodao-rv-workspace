@@ -14,7 +14,7 @@
 						mode="aspectFill"
 					></image>
 					<view v-if="isLogin" class="vip-tag">
-						<u-icon name="star-fill" size="10" color="#FFFFFF"></u-icon>
+						<u-icon name="star-fill" size="10" color="var(--dd-orange-600)"></u-icon>
 						<text class="vip-text">{{ userInfo.levelName }}</text>
 					</view>
 				</view>
@@ -22,7 +22,7 @@
 				<view class="info-box">
 					<view class="name-row">
 						<text class="nickname">{{ isLogin ? userInfo.nickname : '点击登录/注册' }}</text>
-						<u-icon v-if="!isLogin" name="arrow-right" size="14" color="#1D2129"></u-icon>
+						<u-icon v-if="!isLogin" name="arrow-right" size="14" color="var(--dd-ink)"></u-icon>
 					</view>
 					<text class="subtitle">{{ isLogin ? `ID: ${userInfo.id || '未知'}` : '登录后享受更多权益' }}</text>
 				</view>
@@ -32,12 +32,12 @@
 			<view class="vip-banner" v-if="isLogin" @tap.stop="navigateTo('/pages/business/membership/index')">
 				<view class="vip-content">
 					<view class="vip-left">
-						<u-icon name="star-fill" size="18" color="#FFD700"></u-icon>
+						<u-icon name="star-fill" size="18" color="var(--dd-orange-600)"></u-icon>
 						<text class="vip-label">PLUS会员</text>
 					</view>
 					<view class="vip-right">
 						<text class="vip-tip">查看专属权益</text>
-						<u-icon name="arrow-right" size="10" color="#FFD700"></u-icon>
+						<u-icon name="arrow-right" size="10" color="var(--dd-orange-100)"></u-icon>
 					</view>
 				</view>
 			</view>
@@ -53,6 +53,12 @@
 			>
 				<view class="asset-value" :class="{ 'is-amount': item.amount }">
 					<template v-if="item.amount">{{ item.amount }}</template>
+					<image
+						v-else-if="item.iconImage"
+						class="asset-icon"
+						:src="item.iconImage"
+						mode="aspectFit"
+					></image>
 					<template v-else>
 						<u-icon :name="item.icon" size="28" :color="item.iconColor"></u-icon>
 					</template>
@@ -65,7 +71,7 @@
 		<!-- 未登录提示卡片 -->
 		<view v-else class="card-container login-prompt-card">
 			<view class="login-prompt">
-				<u-icon name="lock" size="48" color="#CCCCCC"></u-icon>
+				<u-icon name="lock" size="48" color="var(--dd-text-muted)"></u-icon>
 				<text class="prompt-text">登录后查看您的资产信息</text>
 				<button class="login-btn" @tap="handleLogin">立即登录</button>
 			</view>
@@ -81,34 +87,34 @@
 				<text class="card-title">我的订单</text>
 				<view class="card-more">
 					<text>全部订单</text>
-					<u-icon name="arrow-right" size="12" color="#999"></u-icon>
+					<u-icon name="arrow-right" size="12" color="var(--dd-nav)"></u-icon>
 				</view>
 			</view>
 			<view class="status-grid">
 				<view class="status-item" @tap="navigateToOrders('pending')">
 					<view class="icon-box">
-						<u-icon name="rmb" size="28" color="#1D2129"></u-icon>
+						<image class="order-status-icon" src="/static/icons/order-pending.png" mode="aspectFit" />
 						<view v-if="orderCounts.pending > 0" class="dot-badge"></view>
 					</view>
 					<text class="status-text">待支付</text>
 				</view>
 				<view class="status-item" @tap="navigateToOrders('paid')">
 					<view class="icon-box">
-						<u-icon name="bag" size="28" color="#1D2129"></u-icon>
+						<image class="order-status-icon" src="/static/icons/order-paid.png" mode="aspectFit" />
 						<view v-if="orderCounts.paid > 0" class="dot-badge"></view>
 					</view>
 					<text class="status-text">已支付</text>
 				</view>
 				<view class="status-item" @tap="navigateToOrders('ready')">
 					<view class="icon-box">
-						<u-icon name="calendar" size="28" color="#1D2129"></u-icon>
+						<image class="order-status-icon" src="/static/icons/order-ready.png" mode="aspectFit" />
 						<view v-if="orderCounts.confirmed > 0" class="dot-badge"></view>
 					</view>
 					<text class="status-text">待取车</text>
 				</view>
 				<view class="status-item" @tap="navigateToOrders('in_use')">
 					<view class="icon-box">
-						<u-icon name="car" size="28" color="#1D2129"></u-icon>
+						<image class="order-status-icon" src="/static/icons/order-in-use.png" mode="aspectFit" />
 						<view v-if="orderCounts.in_use > 0" class="dot-badge"></view>
 					</view>
 					<text class="status-text">使用中</text>
@@ -126,7 +132,13 @@
 					@tap="handleMenuClick(item)"
 				>
 					<view class="grid-icon-box">
-						<u-icon :name="item.icon" size="28" color="#1D2129"></u-icon>
+						<image
+							v-if="item.iconImage"
+							class="grid-icon-img"
+							:src="item.iconImage"
+							mode="aspectFit"
+						></image>
+						<u-icon v-else :name="item.icon" size="28" color="var(--dd-ink)"></u-icon>
 					</view>
 					<text class="grid-name">{{ item.name }}</text>
 				</view>
@@ -180,24 +192,41 @@ const orderCounts = ref({
 	[BackendOrderStatus.PICKED_UP]: 0     // 租赁中
 });
 
+interface GridMenuItem {
+	name: string;
+	icon: string;
+	iconImage?: string;
+	iconColor?: string;
+	path: string;
+	badge?: string;
+	amount?: string;
+}
+
+interface ListMenuItem {
+	name: string;
+	icon: string;
+	iconImage?: string;
+	path: string;
+}
+
 // 菜单配置
-const gridMenu = ref([
-	{ name: '优惠券', icon: 'coupon-fill', iconColor: '#FF4D4F', path: '/pages/profile-sub/coupons', badge: '3' },
-	{ name: '钱包', icon: 'wallet-fill', iconColor: '#2196F3', path: '/pages/profile-sub/wallet', amount: '' },
-	{ name: '收藏', icon: 'star-fill', iconColor: '#FFC107', path: '/pages/profile-sub/favorites' }
+const gridMenu = ref<GridMenuItem[]>([
+	{ name: '优惠券', icon: 'coupon-fill', iconImage: '/static/icons/coupon.png', iconColor: 'var(--dd-orange-600)', path: '/pages/profile-sub/coupons', badge: '3' },
+	{ name: '钱包', icon: 'wallet-fill', iconImage: '/static/icons/wallet.png', iconColor: 'var(--dd-nav)', path: '/pages/profile-sub/wallet', amount: '' },
+	{ name: '收藏', icon: 'star-fill', iconColor: 'var(--dd-orange-600)', path: '/pages/profile-sub/favorites' }
 ]);
 
-const listMenu = ref([
+const listMenu = ref<ListMenuItem[]>([
   { name: '托管中心', icon: 'home-fill', path: '/pages/hosting/index' },
   { name: '我的托管车辆', icon: 'car-fill', path: '/pages/hosting-sub/vehicle-list/index' },
   { name: '托管收益', icon: 'rmb-circle-fill', path: '/pages/hosting-sub/income/index' },
-  { name: '电子合同', icon: 'file-text', path: '/pages/contracts/index' },
-	{ name: '推广中心', icon: 'share-fill', path: '/pages/profile-sub/promotion-center' },
+  { name: '电子合同', icon: 'file-text', iconImage: '/static/icons/contract.png', path: '/pages/contracts/index' },
+	{ name: '推广中心', icon: 'share-fill', iconImage: '/static/icons/share.png', path: '/pages/profile-sub/promotion-center' },
 	{ name: '常用联系人', icon: 'account-fill', path: '/pages/profile-sub/contacts' },
 	{ name: '地址管理', icon: 'map-fill', path: '/pages/profile-sub/address' },
-	{ name: '站内通知', icon: 'bell', path: '/pages/profile-sub/notifications' },
+	{ name: '站内通知', icon: 'bell', iconImage: '/static/icons/bell.png', path: '/pages/profile-sub/notifications' },
 	{ name: '我的咨询', icon: 'chat', path: '/pages/business/help/consultations' },
-	{ name: '联系客服', icon: 'server-man', path: '/pages/business/help/index' },
+	{ name: '联系客服', icon: 'server-man', iconImage: '/static/icons/customer-service.png', path: '/pages/business/help/index' },
 	{ name: '设置', icon: 'setting-fill', path: '/pages/profile-sub/settings' }
 ]);
 
@@ -378,7 +407,7 @@ const navigateTo = (url: string) => {
 		width: 120rpx;
 		height: 120rpx;
 		border-radius: 50%;
-		border: 4rpx solid #FFFFFF;
+		border: 4rpx solid $dd-surface;
 		box-shadow: $uni-shadow-sm;
 	}
 	
@@ -387,8 +416,8 @@ const navigateTo = (url: string) => {
 		bottom: -6rpx;
 		left: 50%;
 		transform: translateX(-50%);
-		background-color: #333;
-		color: #FFD700;
+		background-color: $dd-teal-800;
+		color: $dd-orange-100;
 		font-size: 20rpx;
 		padding: 2rpx 12rpx;
 		border-radius: 16rpx;
@@ -396,7 +425,7 @@ const navigateTo = (url: string) => {
 		align-items: center;
 		gap: 4rpx;
 		white-space: nowrap;
-		border: 2rpx solid #FFFFFF;
+		border: 2rpx solid $dd-surface;
 	}
 	
 	.vip-text {
@@ -428,7 +457,7 @@ const navigateTo = (url: string) => {
 }
 
 .vip-banner {
-	background: linear-gradient(90deg, #1A1A1A 0%, #333333 100%);
+	background: linear-gradient(90deg, $dd-teal-800 0%, $dd-teal-700 100%);
 	border-radius: 20rpx;
 	padding: $uni-spacing-md $uni-spacing-lg;
 	box-shadow: $uni-shadow-card;
@@ -445,7 +474,7 @@ const navigateTo = (url: string) => {
 		gap: 12rpx;
 		
 		.vip-label {
-			color: #FFD700;
+			color: $dd-orange-600;
 			font-size: 28rpx;
 			font-weight: 600;
 		}
@@ -457,7 +486,7 @@ const navigateTo = (url: string) => {
 		gap: 4rpx;
 		
 		.vip-tip {
-			color: rgba(255, 215, 0, 0.8);
+			color: $dd-orange-100;
 			font-size: 22rpx;
 		}
 	}
@@ -504,6 +533,12 @@ const navigateTo = (url: string) => {
 	}
 }
 
+.asset-icon {
+	width: 48rpx;
+	height: 48rpx;
+	display: block;
+}
+
 .asset-label {
 	font-size: 24rpx;
 	color: $uni-text-color-secondary;
@@ -513,12 +548,12 @@ const navigateTo = (url: string) => {
 	position: absolute;
 	top: -10rpx;
 	right: 10rpx;
-	background-color: #FF4D4F;
-	color: #FFFFFF;
+	background-color: $dd-danger;
+	color: $dd-surface;
 	font-size: 20rpx;
 	padding: 2rpx 10rpx;
 	border-radius: 20rpx;
-	border: 2rpx solid #FFFFFF;
+	border: 2rpx solid $dd-surface;
 }
 
 /* Login Prompt Card */
@@ -544,7 +579,7 @@ const navigateTo = (url: string) => {
 	height: 88rpx;
 	line-height: 88rpx;
 	background: $uni-color-primary;
-	color: #FFFFFF;
+	color: $dd-surface;
 	font-size: 28rpx;
 	font-weight: 600;
 	border-radius: $uni-radius-btn;
@@ -620,10 +655,16 @@ const navigateTo = (url: string) => {
 		right: -2rpx;
 		width: 12rpx;
 		height: 12rpx;
-		background-color: #FF4D4F;
+		background-color: $dd-danger;
 		border-radius: 50%;
-		border: 2rpx solid #FFFFFF;
+		border: 2rpx solid $dd-surface;
 	}
+}
+
+.order-status-icon {
+	width: 52rpx;
+	height: 52rpx;
+	display: block;
 }
 
 .status-text {
@@ -662,6 +703,12 @@ const navigateTo = (url: string) => {
 	display: flex;
 	align-items: center;
 	justify-content: center;
+}
+
+.grid-icon-img {
+	width: 48rpx;
+	height: 48rpx;
+	display: block;
 }
 
 .grid-name {
