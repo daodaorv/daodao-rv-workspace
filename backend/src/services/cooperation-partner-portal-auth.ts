@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
+import { cooperationPhoneRequired, hasMainlandMobile } from '../lib/business-phone.js'
 import { z } from 'zod'
 import { verifyPassword } from '../lib/auth.js'
 import { createBusinessHttpError } from '../lib/http-error.js'
@@ -24,7 +25,7 @@ export async function authenticateCooperationPartnerPortal(app: FastifyInstance,
 export async function authenticateBoundPartnerPortal(app: FastifyInstance, request: FastifyRequest) {
   const session = await request.cooperationPortalJwtVerify()
   await authenticateSession(app.prisma, session.sub, session.sessionId)
-  const partner = await findActivePartnerBinding(app.prisma, session.sub)
+  const partner = await findActivePartnerBinding(app.prisma, session.sub, true)
   if (!partner || partner.id !== session.partnerId) throw createBusinessHttpError(403, '合作方绑定已变更，请重新登录')
   return { ...partner, accountId: session.sub }
 }
@@ -36,7 +37,7 @@ export async function issueBoundPartnerSession(
     const account = await lockSessionAccount(tx, accountId)
     requireActiveAccount(account?.status, source ? 401 : 403)
     if (source) await authenticateSession(tx, accountId, source.sessionId)
-    const partner = await findActivePartnerBinding(tx, accountId)
+    const partner = await findActivePartnerBinding(tx, accountId, true)
     if (!partner || (source && account?.userType === 'staff')) {
       throw createBusinessHttpError(403, source ? '当前账号未绑定有效服务商' : '当前账号未绑定有效合作方')
     }
@@ -59,7 +60,8 @@ export function registerBoundPartnerLogin(app: FastifyInstance, path: string, re
   app.post(path, { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (request, reply) => {
     requireEnabled?.()
     const parsed = credentials.safeParse(request.body)
-    if (!parsed.success) throw createBusinessHttpError(400, '请填写账号和密码')
+    if (!parsed.success) throw createBusinessHttpError(400, '请输入有效手机号和密码')
+    if (!hasMainlandMobile(parsed.data.phone)) throw createBusinessHttpError(400, cooperationPhoneRequired)
     const account = await app.prisma.account.findUnique({
       where: { phone: parsed.data.phone },
       select: { id: true, passwordHash: true }

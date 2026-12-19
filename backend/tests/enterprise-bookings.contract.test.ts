@@ -76,6 +76,27 @@ afterAll(async () => {
 })
 
 describe('enterprise booking request contract', () => {
+  it('拒绝以占位手机号账号自助提交或管理代建', async () => {
+    const phone = '13800000000'
+    const payload = { companyName: ENTERPRISE_COMPANY, contactName: '需求负责人', contactPhone: phone,
+      businessScenario: 'enterprise_rental', vehicleCount: 2, attendeeCount: 8, contractRequired: false,
+      startTime: '2026-12-20T09:00:00+08:00', endTime: '2026-12-21T18:00:00+08:00' }
+    await prisma.account.update({ where: { id: customerId }, data: { phone: 'wechat_enterprise_placeholder' } })
+    try {
+      const self = await app.inject({ method: 'POST', url: '/api/v1/enterprise-bookings',
+        headers: { authorization: 'Bearer ' + customerToken }, payload })
+      const managed = await app.inject({ method: 'POST', url: '/api/admin/v1/enterprise-bookings',
+        headers: { authorization: 'Bearer ' + adminToken }, payload: { ...payload, accountId: customerId } })
+      for (const response of [self, managed]) {
+        expect(response.statusCode, response.body).toBe(400)
+        expect(response.json().message).toBe('请先绑定手机号后再申请企业用车')
+      }
+      expect(await prisma.enterpriseBookingRequest.count({ where: { companyName: ENTERPRISE_COMPANY } })).toBe(0)
+    } finally {
+      await prisma.account.update({ where: { id: customerId }, data: { phone } })
+    }
+  })
+
   it('lets live platform staff record and review demands and converts once across both clients', async () => {
     const roles = [{ id: 2, code: 'pc_admin', type: 'admin', name: '平台管理员' }]
     const { passwordHash } = await prisma.account.findUniqueOrThrow({ where: { phone: '13900000000' }, select: { passwordHash: true } })

@@ -88,6 +88,7 @@ async function load(target){
 }
 function turn(target){return perform(()=>load(target))}
 function login(){return perform(async()=>{
+  if (!/^1[3-9]\d{9}$/.test(phone.value) || !password.value) throw new Error('请输入有效手机号和密码')
   const result=await requestPartnerHandoff('/login','',{method:'POST',data:{phone:phone.value,password:password.value}})
   token.value=result.accessToken;password.value='';partnerName.value=result.partnerName;await load(1)
 })}

@@ -1,3 +1,4 @@
+import { enterprisePhoneRequired, hasMainlandMobile, mainlandMobilePattern } from '../lib/business-phone.js'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { insensitiveWhere } from '../lib/mysql-search.js'
 import { z } from 'zod'
@@ -30,7 +31,7 @@ const createAdminEnterpriseBookingSchema = z.object({
   accountId: z.string().trim().optional(),
   companyName: z.string().trim().min(2).max(120),
   contactName: z.string().trim().min(1).max(60),
-  contactPhone: z.string().trim().regex(/^1[3-9]\d{9}$/),
+  contactPhone: z.string().trim().regex(mainlandMobilePattern, '请输入正确的联系人手机号'),
   contactEmail: z.string().trim().email().max(120).optional(),
   businessScenario: z.enum(['enterprise_rental', 'team_building', 'event_support', 'long_term_contract']),
   vehicleCount: z.coerce.number().int().min(1).max(200),
@@ -85,9 +86,10 @@ async function ensureStoreExists(app: FastifyInstance, storeId?: string) {
 async function resolveRequestAccountId(app: FastifyInstance, contactPhone: string, accountId?: string) {
   const account = await app.prisma.account.findFirst({
     where: { userType: 'customer', status: 'active', ...(accountId ? { id: accountId } : { phone: contactPhone }) },
-    select: { id: true }
+    select: { id: true, phone: true }
   })
   if (!account) throw createHttpError(404, '未找到可关联的客户账号，请核对客户账号或联系电话')
+  if (!hasMainlandMobile(account.phone)) throw createHttpError(400, enterprisePhoneRequired)
   return account.id
 }
 

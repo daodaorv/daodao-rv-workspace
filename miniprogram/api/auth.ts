@@ -196,9 +196,9 @@ export function supportOneClickLogin(): boolean {
 /**
  * 绑定手机号
  */
-export function bindPhone(params: BindPhoneParams): Promise<{ success: boolean }> {
+export function bindPhone(params: BindPhoneParams): Promise<{ success: boolean; phone: string }> {
 	logger.debug('绑定手机号', params)
-	return post<{ success: boolean }>('/v1/auth/bind-phone', params).then((response) => response.data)
+	return post<{ success: boolean; phone: string }>('/v1/auth/bind-phone', params).then((response) => response.data)
 }
 
 /**

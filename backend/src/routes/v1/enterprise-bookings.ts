@@ -1,3 +1,4 @@
+import { enterprisePhoneRequired, hasMainlandMobile, mainlandMobilePattern } from '../../lib/business-phone.js'
 import { createBusinessHttpError } from '../../lib/http-error.js'
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
@@ -14,7 +15,7 @@ import { verifyPaymentPassword } from '../../services/payment-password-service.j
 const createEnterpriseBookingSchema = z.object({
   companyName: z.string().trim().min(2).max(120),
   contactName: z.string().trim().min(1).max(60),
-  contactPhone: z.string().trim().regex(/^1[3-9]\d{9}$/),
+  contactPhone: z.string().trim().regex(mainlandMobilePattern, '请输入正确的联系人手机号'),
   contactEmail: z.string().trim().email().max(120).optional(),
   businessScenario: z.enum(['enterprise_rental', 'team_building', 'event_support', 'long_term_contract']),
   vehicleCount: z.coerce.number().int().min(1).max(200),
@@ -93,6 +94,10 @@ export async function registerEnterpriseBookingRoutes(app: FastifyInstance) {
   })
 
   app.post('/v1/enterprise-bookings', { preHandler: [app.authenticate] }, async (request, reply) => {
+    const account = await app.prisma.account.findUnique({ where: { id: request.user.sub }, select: { phone: true } })
+    if (!hasMainlandMobile(account?.phone)) {
+      return reply.status(400).send({ code: 400, message: enterprisePhoneRequired, data: null })
+    }
     const body = createEnterpriseBookingSchema.parse(request.body)
 
     const startTime = parseDateTime(body.startTime)

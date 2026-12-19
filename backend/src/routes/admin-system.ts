@@ -1,3 +1,4 @@
+import { mainlandMobilePattern } from '../lib/business-phone.js'
 import { registerContractTemplateRoutes } from './contract-template-management.js'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import type { Prisma } from '@prisma/client'
@@ -113,7 +114,7 @@ const assignmentsSchema = z.object({
   stores: z.array(z.object({storeId: z.string().trim().min(1), roleCodes: z.array(codeSchema).min(1).max(64)}).strict()).max(500)
 }).strict().refine(v => v.headquartersRoleCodes.length || v.stores.length, '至少配置一个工作范围').refine(v => new Set(v.stores.map(s => s.storeId)).size === v.stores.length, '不能重复配置同一门店')
 const invitationIdentity = z.object({
-  phone: z.string().trim().min(6).max(20),
+  phone: z.string().trim().regex(mainlandMobilePattern, '请输入11位有效手机号'),
   nickname: z.string().trim().min(1).max(64),
   password: accountPasswordSchema,
   reason: z.string().trim().min(1).max(200)
@@ -868,13 +869,10 @@ function registerSystemIdentityRoutes(app: FastifyInstance, authorize: (request:
   })
   app.post('/v1/system/account-invitations', { preHandler: [app.authenticate] }, async (request) => {
     await authorize(request, 'system.accounts.manage')
+    const phone = (request.body as { phone?: unknown } | null)?.phone
+    if (!invitationIdentity.shape.phone.safeParse(phone).success) throw createHttpError(400, '请输入11位有效手机号')
     const body = createAccountInvitationSchema.parse(request.body)
     const assignment = await resolveAssignments('assignments' in body ? body.assignments : await legacyAssignments(body.staffScope, body.storeIds, [body.roleCode]))
-
-    const existing = await app.prisma.account.findUnique({ where: { phone: body.phone } })
-    if (existing) {
-      throw createHttpError(409, 'account already exists')
-    }
 
     const account = await app.prisma.account.create({
       data: {
@@ -890,6 +888,11 @@ function registerSystemIdentityRoutes(app: FastifyInstance, authorize: (request:
         staffStores: { create: assignment.bindings }
       },
       include: accountRelations
+    }).catch((error: unknown) => {
+      if (error && typeof error === 'object' && 'code' in error && error.code === 'P2002') {
+        throw createHttpError(409, '该手机号已注册账号')
+      }
+      throw error
     })
 
     await createAdminAuditLog(app, {

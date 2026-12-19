@@ -4,7 +4,7 @@
 		<view class="header">
 			<image class="icon" src="/static/icons/phone-bind.png" mode="aspectFit" />
 			<text class="title">绑定手机号</text>
-			<text class="subtitle">为了您的账号安全，请绑定手机号</text>
+			<text class="subtitle">{{ subtitle }}</text>
 		</view>
 
 		<!-- 绑定表单 -->
@@ -19,6 +19,7 @@
 					<u-icon name="phone" size="20" color="#999999" />
 					<input
 						v-model="formData.phone"
+						:disabled="loading"
 						name="number"
 						maxlength="11"
 						placeholder="请输入手机号"
@@ -37,6 +38,7 @@
 					<u-icon name="chat" size="20" color="#999999" />
 					<input
 						v-model="formData.code"
+						:disabled="loading"
 						name="number"
 						maxlength="6"
 						placeholder="请输入验证码"
@@ -44,7 +46,7 @@
 					/>
 					<button
 						class="code-btn"
-						:disabled="codeSending || countdown > 0"
+						:disabled="loading || codeSending || countdown > 0"
 						@click="handleSendCode"
 					>
 						{{ codeButtonText }}
@@ -70,7 +72,7 @@
 			</button>
 
 			<!-- 跳过按钮 -->
-			<button class="skip-btn" @click="handleSkip">暂不绑定</button>
+			<button class="skip-btn" :disabled="loading" @click="handleSkip">{{ source ? '暂不绑定，返回上一页' : '暂不绑定' }}</button>
 		</view>
 
 		<!-- 安全说明 -->
@@ -99,9 +101,35 @@
 
 <script setup lang="ts">
 import { ref, computed, onUnmounted } from 'vue'
+import { onLoad } from '@dcloudio/uni-app'
+import { useUserStore } from '@/stores/user'
+import { backToTab, hasMainlandMobile } from '@/utils/business-phone'
 import { bindPhone, sendCode } from '@/api/auth'
-import { validatePhone } from '@/utils/validation'
 import { VALIDATION_MESSAGES } from '@/constants/messages'
+
+const user = useUserStore()
+const source = ref<'enterprise' | 'cooperation'>()
+const subtitle = computed(() => {
+  if (source.value === 'enterprise') return '请绑定真实手机号，完成后将返回企业用车申请页'
+  if (source.value === 'cooperation') return '请绑定真实手机号，完成后将返回合作方服务页'
+  return '为了您的账号安全，请绑定手机号'
+})
+const allowedRedirects = new Set([
+  '/pages/business/enterprise/booking',
+  '/pages/profile-sub/cooperation-services',
+  '/pages/order/cooperation'
+])
+let redirect = ''
+onLoad(query => {
+  if (query?.from === 'enterprise' || query?.from === 'cooperation') source.value = query.from
+  if (typeof query?.redirect !== 'string') return
+  try {
+    const path = decodeURIComponent(query.redirect)
+    if (allowedRedirects.has(path)) redirect = path
+  } catch {
+    redirect = ''
+  }
+})
 
 // 表单数据
 const formData = ref({
@@ -126,17 +154,15 @@ const codeButtonText = computed(() => {
 
 // 是否可以提交
 const canSubmit = computed(() => {
-	const phoneValidation = validatePhone(formData.value.phone)
-	return phoneValidation.valid && formData.value.code.length === 6
+	return !loading.value && hasMainlandMobile(formData.value.phone) && formData.value.code.length === 6
 })
 
 // 发送验证码
 const handleSendCode = async () => {
-	// 使用统一验证工具验证手机号
-	const phoneValidation = validatePhone(formData.value.phone)
-	if (!phoneValidation.valid) {
+	if (loading.value) return
+	if (!hasMainlandMobile(formData.value.phone)) {
 		uni.showToast({
-			title: phoneValidation.message || VALIDATION_MESSAGES.INVALID_PHONE,
+			title: VALIDATION_MESSAGES.INVALID_PHONE,
 			icon: 'none'
 		})
 		return
@@ -172,54 +198,43 @@ const handleSendCode = async () => {
 }
 
 // 绑定手机号
+let unmounted = false
+let redirectTimer: ReturnType<typeof setTimeout> | undefined
 const handleBind = async () => {
+	if (!canSubmit.value) return
+	const { phone, code } = formData.value
+	loading.value = true
 	try {
-		loading.value = true
-
-		// 调用绑定接口
-		await bindPhone({
-			phone: formData.value.phone,
-			code: formData.value.code
-		})
-
-		// 更新本地存储的用户信息
-		const userInfo = uni.getStorageSync('userInfo')
-		if (userInfo) {
-			userInfo.phone = formData.value.phone
-			uni.setStorageSync('userInfo', userInfo)
+		const result = await bindPhone({ phone, code })
+		if (unmounted) return
+		if (!result.success || !hasMainlandMobile(result.phone) || result.phone !== phone) {
+			throw new Error('绑定结果异常，请重试')
 		}
+		user.syncUserInfoFromStorage()
+		user.updateUserInfo({ phone: result.phone })
+		uni.showToast({ title: '绑定成功', icon: 'success' })
 
-		uni.showToast({
-			title: '绑定成功',
-			icon: 'success'
-		})
-
-		// 延迟跳转
-		setTimeout(() => {
-			// 获取来源页面
-			const pages = getCurrentPages()
-			if (pages.length > 1) {
-				// 返回上一页
-				uni.navigateBack()
+		redirectTimer = setTimeout(() => {
+			if (getCurrentPages().length > 1 || !redirect) {
+				backToTab('/pages/index/index')
 			} else {
-				// 跳转到首页
-				uni.switchTab({
-					url: '/pages/index/index'
-				})
+				uni.redirectTo({ url: redirect, fail: () => backToTab('/pages/index/index') })
 			}
 		}, 1500)
 	} catch (error: any) {
-		uni.showToast({
-			title: error.message || '绑定失败',
-			icon: 'none'
-		})
-	} finally {
+		if (unmounted) return
 		loading.value = false
+		uni.showToast({ title: error.message || '绑定失败', icon: 'none' })
 	}
 }
 
 // 跳过绑定
 const handleSkip = () => {
+	if (loading.value) return
+	if (source.value) {
+		backToTab('/pages/index/index')
+		return
+	}
 	uni.showModal({
 		title: '提示',
 		content: '暂不绑定手机号将无法进行预订等业务操作，确定要跳过吗？',
@@ -238,6 +253,8 @@ const handleSkip = () => {
 
 // 页面卸载时清理定时器
 onUnmounted(() => {
+	unmounted = true
+	if (redirectTimer !== undefined) clearTimeout(redirectTimer)
 	if (countdownTimer) {
 		clearInterval(countdownTimer)
 		countdownTimer = null

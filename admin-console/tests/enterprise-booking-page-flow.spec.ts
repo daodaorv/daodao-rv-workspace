@@ -103,6 +103,7 @@ describe('enterprise booking page logic', () => {
       settlementMethod: 'monthly_settlement'
     })
 
+    expect(() => buildCreateEnterpriseBookingPayload({ ...draft, contactPhone: '12900000000' })).toThrow('请输入正确的联系人手机号')
     expect(buildCreateEnterpriseBookingPayload(draft)).toMatchObject({
       companyName: '叨叨企业',
       contactName: '王经理',

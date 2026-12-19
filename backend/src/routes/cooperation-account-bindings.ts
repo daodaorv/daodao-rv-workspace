@@ -1,3 +1,4 @@
+import { cooperationPhoneRequired, hasMainlandMobile } from '../lib/business-phone.js'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { insensitiveWhere } from '../lib/mysql-search.js'
 import { Prisma } from '@prisma/client'
@@ -47,7 +48,9 @@ export async function registerCooperationAccountBindingRoutes(app: FastifyInstan
       return success(await app.prisma.$transaction(async tx => {
         // Stable account row locks serialize competing partners, including new bindings.
         await tx.$queryRaw(Prisma.sql`SELECT \`id\` FROM \`Account\` WHERE \`id\` IN (${Prisma.join(ids)}) ORDER BY \`id\` FOR UPDATE`)
-        if (await tx.account.count({ where: { id: { in: ids } } }) !== ids.length) throw createHttpError(400, '所选账号不存在')
+        const accounts = await tx.account.findMany({ where: { id: { in: ids } }, select: { phone: true } })
+        if (accounts.length !== ids.length) throw createHttpError(400, '所选账号不存在')
+        if (accounts.some(account => !hasMainlandMobile(account.phone))) throw createHttpError(400, cooperationPhoneRequired)
         const existing = await tx.cooperationPartnerAccountBinding.findMany({ where: { accountId: { in: ids } } })
         if (existing.some(row => row.partnerId !== id)) throw createHttpError(409, '所选账号已绑定其他合作方')
         const newIds = ids.filter(value => !existing.some(row => row.accountId === value))
@@ -72,8 +75,9 @@ export async function registerCooperationAccountBindingRoutes(app: FastifyInstan
         if (!rows.length) throw createHttpError(404, '登录账号绑定不存在')
         const before = await tx.cooperationPartnerAccountBinding.findUniqueOrThrow({ where: { id: bindingId! } })
         if (body?.status === 'active') {
-          const account = await tx.account.findUnique({ where: { id: before.accountId }, select: { status: true } })
+          const account = await tx.account.findUnique({ where: { id: before.accountId }, select: { status: true, phone: true } })
           if (account?.status !== 'active') throw createHttpError(400, '账号已停用，不能恢复登录授权')
+          if (!hasMainlandMobile(account.phone)) throw createHttpError(400, cooperationPhoneRequired)
         }
         const result = body ? await tx.cooperationPartnerAccountBinding.update({ where: { id: bindingId! }, data: { status: body.status, updatedById: request.user.sub }, select: bindingSelect }) : (await tx.cooperationPartnerAccountBinding.delete({ where: { id: bindingId! } }), { deleted: true })
         await tx.adminAuditLog.create({ data: { module: 'cooperation', action: body ? 'cooperation.account_binding.status' : 'cooperation.account_binding.delete', actorId: request.user.sub, targetType: 'cooperation_partner', targetId: id, before: { bindingId: before.id, accountId: before.accountId, status: before.status }, after: body ? { status: body.status } : { deleted: true } } })

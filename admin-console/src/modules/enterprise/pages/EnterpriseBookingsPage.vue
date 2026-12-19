@@ -121,6 +121,7 @@
     </div>
 
     <el-drawer class="direction-b-drawer" v-model="createVisible" title="新增企业团建需求" size="min(100%, 520px)">
+      <el-alert v-if="createError" type="error" :closable="false" :title="createError" />
       <el-form label-position="top">
         <el-form-item label="企业名称">
           <el-input v-model="createDraft.companyName" placeholder="请输入企业或组织名称" />
@@ -129,7 +130,7 @@
           <el-input v-model="createDraft.contactName" />
         </el-form-item>
         <el-form-item label="联系电话">
-          <el-input v-model="createDraft.contactPhone" />
+          <el-input v-model="createDraft.contactPhone" maxlength="11" placeholder="请输入已绑定手机号的客户账号手机号" />
         </el-form-item>
         <el-form-item label="业务场景">
           <el-select v-model="createDraft.businessScenario">
@@ -290,6 +291,7 @@ const readinessOptions = ENTERPRISE_READINESS_OPTIONS
 const settlementOptions = ENTERPRISE_SETTLEMENT_OPTIONS
 
 const createVisible = ref(false)
+const createError = ref('')
 const reviewVisible = ref(false)
 const createDraft = reactive(createDefaultEnterpriseBookingDraft())
 const reviewDraft = reactive(createEnterpriseBookingReviewDraft({
@@ -367,6 +369,7 @@ function handlePageChange(page: number) {
 }
 
 function openCreateDrawer() {
+  createError.value = ''
   Object.assign(createDraft, createDefaultEnterpriseBookingDraft())
   createVisible.value = true
 }
@@ -379,7 +382,8 @@ async function submitCreate() {
     createVisible.value = false
     await loadPage()
   } catch (error) {
-    ElMessage.error(error instanceof Error ? error.message : '企业团建需求保存失败')
+    createError.value = error instanceof Error ? error.message : '企业团建需求保存失败'
+    ElMessage.error(createError.value)
   } finally {
     submitting.value = false
   }
