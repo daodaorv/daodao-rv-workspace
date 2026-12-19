@@ -19,6 +19,7 @@
 					<u-icon name="phone" size="20" color="#999999" />
 					<input
 						v-model="formData.phone"
+						:disabled="loading"
 						name="number"
 						maxlength="11"
 						placeholder="请输入手机号"
@@ -37,6 +38,7 @@
 					<u-icon name="chat" size="20" color="#999999" />
 					<input
 						v-model="formData.code"
+						:disabled="loading"
 						name="number"
 						maxlength="6"
 						placeholder="请输入验证码"
@@ -44,7 +46,7 @@
 					/>
 					<button
 						class="code-btn"
-						:disabled="codeSending || countdown > 0"
+						:disabled="loading || codeSending || countdown > 0"
 						@click="handleSendCode"
 					>
 						{{ codeButtonText }}
@@ -70,7 +72,7 @@
 			</button>
 
 			<!-- 跳过按钮 -->
-			<button class="skip-btn" @click="handleSkip">{{ source ? '暂不绑定，返回上一页' : '暂不绑定' }}</button>
+			<button class="skip-btn" :disabled="loading" @click="handleSkip">{{ source ? '暂不绑定，返回上一页' : '暂不绑定' }}</button>
 		</view>
 
 		<!-- 安全说明 -->
@@ -152,12 +154,12 @@ const codeButtonText = computed(() => {
 
 // 是否可以提交
 const canSubmit = computed(() => {
-	return hasMainlandMobile(formData.value.phone) && formData.value.code.length === 6
+	return !loading.value && hasMainlandMobile(formData.value.phone) && formData.value.code.length === 6
 })
 
 // 发送验证码
 const handleSendCode = async () => {
-	// 使用统一验证工具验证手机号
+	if (loading.value) return
 	if (!hasMainlandMobile(formData.value.phone)) {
 		uni.showToast({
 			title: VALIDATION_MESSAGES.INVALID_PHONE,
@@ -196,43 +198,39 @@ const handleSendCode = async () => {
 }
 
 // 绑定手机号
+let unmounted = false
+let redirectTimer: ReturnType<typeof setTimeout> | undefined
 const handleBind = async () => {
+	if (!canSubmit.value) return
+	const { phone, code } = formData.value
+	loading.value = true
 	try {
-		loading.value = true
-
-		// 调用绑定接口
-		await bindPhone({
-			phone: formData.value.phone,
-			code: formData.value.code
-		})
-
+		const result = await bindPhone({ phone, code })
+		if (unmounted) return
+		if (!result.success || !hasMainlandMobile(result.phone) || result.phone !== phone) {
+			throw new Error('绑定结果异常，请重试')
+		}
 		user.syncUserInfoFromStorage()
-		user.updateUserInfo({ phone: formData.value.phone })
+		user.updateUserInfo({ phone: result.phone })
+		uni.showToast({ title: '绑定成功', icon: 'success' })
 
-		uni.showToast({
-			title: '绑定成功',
-			icon: 'success'
-		})
-
-    setTimeout(() => {
-      if (getCurrentPages().length > 1 || !redirect) {
-        backToTab('/pages/index/index')
-      } else {
-        uni.redirectTo({ url: redirect, fail: () => backToTab('/pages/index/index') })
-      }
-    }, 1500)
+		redirectTimer = setTimeout(() => {
+			if (getCurrentPages().length > 1 || !redirect) {
+				backToTab('/pages/index/index')
+			} else {
+				uni.redirectTo({ url: redirect, fail: () => backToTab('/pages/index/index') })
+			}
+		}, 1500)
 	} catch (error: any) {
-		uni.showToast({
-			title: error.message || '绑定失败',
-			icon: 'none'
-		})
-	} finally {
+		if (unmounted) return
 		loading.value = false
+		uni.showToast({ title: error.message || '绑定失败', icon: 'none' })
 	}
 }
 
 // 跳过绑定
 const handleSkip = () => {
+	if (loading.value) return
 	if (source.value) {
 		backToTab('/pages/index/index')
 		return
@@ -255,6 +253,8 @@ const handleSkip = () => {
 
 // 页面卸载时清理定时器
 onUnmounted(() => {
+	unmounted = true
+	if (redirectTimer !== undefined) clearTimeout(redirectTimer)
 	if (countdownTimer) {
 		clearInterval(countdownTimer)
 		countdownTimer = null

@@ -44,6 +44,38 @@ describe('platform login identity contract', () => {
     }
   })
 
+  it('rejects a WeChat 129 phone for staff without changing stored phones', async () => {
+    const restoreWechat = await setWechatLoginConfig()
+    const app = await buildTestApp()
+    try {
+      const phone = '13900000000'
+      const login = await app.inject({ method: 'POST', url: '/api/v1/auth/login', payload: { phone, password: 'Passw0rd!' } })
+      expect(login.statusCode, login.body).toBe(200)
+      const account = await prisma.account.findUniqueOrThrow({ where: { phone } })
+      expect(account.userType).toBe('staff')
+      const identities = () => prisma.customerIdentity.findMany({
+        where: { accountId: account.id }, select: { id: true, phone: true }, orderBy: { id: 'asc' }
+      })
+      const before = await identities()
+      const upstream = vi.fn()
+        .mockResolvedValueOnce(Response.json({ access_token: 'contract-token' }))
+        .mockResolvedValueOnce(Response.json({ errcode: 0, phone_info: { phoneNumber: '12900000000' } }))
+      vi.stubGlobal('fetch', upstream)
+      const response = await app.inject({
+        method: 'POST', url: '/api/v1/auth/wechat-phone',
+        headers: { authorization: 'Bearer ' + login.json().data.token }, payload: { code: 'contract-phone-code' }
+      })
+      expect(upstream).toHaveBeenCalledTimes(2)
+      expect(response.statusCode, response.body).toBe(400)
+      expect(response.json().message).toBe('请输入11位有效手机号')
+      expect((await prisma.account.findUniqueOrThrow({ where: { id: account.id } })).phone).toBe(phone)
+      expect(await identities()).toEqual(before)
+    } finally {
+      await restoreWechat()
+      await app.close()
+    }
+  })
+
   it('requires authentication to bind a phone instead of returning fake success', async () => {
     const app = await buildTestApp()
     try {
