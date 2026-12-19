@@ -2,7 +2,10 @@
   <div class="app-shell">
     <aside class="sidebar">
       <div class="brand-card">
-        <img class="brand-wordmark" :src="wordmark" alt="叨叨房车" width="3960" height="1020" />
+        <div class="brand-lockup">
+          <img class="brand-logo" :src="brandLogo" alt="" aria-hidden="true" width="412" height="140" />
+          <img class="brand-wordmark" :src="wordmark" alt="叨叨房车" width="3960" height="1020" />
+        </div>
         <strong>运营控制台</strong>
       </div>
 
@@ -86,6 +89,7 @@ import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { buildAuthorizedMenuGroups } from './app-shell-navigation'
 import { APP_VERSION } from '@/config/app-version'
+import brandLogo from '@/assets/ddrv-1c-horizontal-darkbg.svg'
 import wordmark from '@/assets/wordmark-official-transparent.png'
 
 const route = useRoute()
@@ -309,9 +313,26 @@ function handleLogout() {
   padding: 12px 10px;
 }
 
+.brand-lockup {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  max-width: 100%;
+}
+
+.brand-logo {
+  display: block;
+  width: auto;
+  height: 36px;
+  flex: 0 0 auto;
+}
+
 .brand-wordmark {
-  width: min(180px, 100%);
-  height: auto;
+  display: block;
+  width: auto;
+  height: 26px;
+  max-width: 100%;
+  flex: 0 0 auto;
   filter: brightness(0) invert(1);
 }
 

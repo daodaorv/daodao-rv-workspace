@@ -1,7 +1,10 @@
 <template>
   <view class="screen direction-b-screen workbench-screen">
     <view class="workbench-heading">
-      <image class="workbench-wordmark" src="/static/brand/wordmark-official-transparent.png" mode="aspectFit" aria-label="叨叨房车" />
+      <view class="workbench-brand">
+        <image class="workbench-logo" src="/static/brand/ddrv-1c-horizontal-darkbg.png" mode="aspectFit" aria-hidden="true" />
+        <image class="workbench-wordmark" src="/static/brand/wordmark-official-transparent.png" mode="aspectFit" aria-label="叨叨房车" />
+      </view>
       <picker v-if="workspace?.scope === 'store' || workspace?.stores?.length" :range="workspaceOptions" :value="selectedWorkspaceIndex" range-key="name" :disabled="switching" @change="changeStore">
         <view class="store-name">{{ selectedStoreName }} ▾</view>
       </picker>
@@ -387,11 +390,29 @@ onShow(refresh)
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12rpx;
+  gap: 16rpx;
   margin-bottom: 24rpx;
+  padding: 20rpx 24rpx;
+  border-radius: var(--dd-radius-lg);
+  background: var(--dd-teal-800, #044A54);
+  color: var(--dd-surface, #FFFFFF);
 }
-.workbench-wordmark { width: 264rpx; height: 68rpx; }
-.store-name { color: var(--dd-nav); font-weight: 600; }
+.workbench-brand {
+  display: flex;
+  align-items: flex-end;
+  gap: 18rpx;
+  min-width: 0;
+}
+.workbench-logo { width: 182rpx; height: 62rpx; flex-shrink: 0; }
+.workbench-wordmark { width: 172rpx; height: 44rpx; flex-shrink: 0; filter: brightness(0) invert(1); }
+.store-name {
+  padding: 8rpx 18rpx;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  border-radius: var(--dd-radius);
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--dd-surface, #FFFFFF);
+  font-weight: 600;
+}
 .metrics, .node-filter, .quick-grid {
   display: grid;
   gap: 12rpx;
