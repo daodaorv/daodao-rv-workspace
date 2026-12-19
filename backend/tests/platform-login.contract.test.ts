@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { buildTestApp } from './helpers/test-app.js'
 import { prisma } from '../src/lib/prisma.js'
@@ -47,30 +48,42 @@ describe('platform login identity contract', () => {
   it('rejects a WeChat 129 phone for staff without changing stored phones', async () => {
     const restoreWechat = await setWechatLoginConfig()
     const app = await buildTestApp()
+    let identityId: string | undefined
+    let sessionId: string | undefined
     try {
       const phone = '13900000000'
       const login = await app.inject({ method: 'POST', url: '/api/v1/auth/login', payload: { phone, password: 'Passw0rd!' } })
       expect(login.statusCode, login.body).toBe(200)
+      const token = login.json().data.token
+      sessionId = app.jwt.verify<{ sessionId: string }>(token).sessionId
       const account = await prisma.account.findUniqueOrThrow({ where: { phone } })
       expect(account.userType).toBe('staff')
+      const identity = await prisma.customerIdentity.create({
+        data: { channel: 'wechat', externalId: 'contract-staff-' + randomUUID(), accountId: account.id, phone }
+      })
+      identityId = identity.id
       const identities = () => prisma.customerIdentity.findMany({
-        where: { accountId: account.id }, select: { id: true, phone: true }, orderBy: { id: 'asc' }
+        where: { id: identity.id, accountId: account.id }, select: { id: true, phone: true }
       })
       const before = await identities()
+      expect(before).toHaveLength(1)
+      expect(before[0]).toEqual({ id: identity.id, phone })
       const upstream = vi.fn()
         .mockResolvedValueOnce(Response.json({ access_token: 'contract-token' }))
         .mockResolvedValueOnce(Response.json({ errcode: 0, phone_info: { phoneNumber: '12900000000' } }))
       vi.stubGlobal('fetch', upstream)
       const response = await app.inject({
         method: 'POST', url: '/api/v1/auth/wechat-phone',
-        headers: { authorization: 'Bearer ' + login.json().data.token }, payload: { code: 'contract-phone-code' }
+        headers: { authorization: 'Bearer ' + token }, payload: { code: 'contract-phone-code' }
       })
       expect(upstream).toHaveBeenCalledTimes(2)
       expect(response.statusCode, response.body).toBe(400)
       expect(response.json().message).toBe('请输入11位有效手机号')
       expect((await prisma.account.findUniqueOrThrow({ where: { id: account.id } })).phone).toBe(phone)
-      expect(await identities()).toEqual(before)
+      expect(await identities()).toEqual([{ id: identity.id, phone }])
     } finally {
+      if (identityId) await prisma.customerIdentity.delete({ where: { id: identityId } })
+      if (sessionId) await prisma.session.delete({ where: { id: sessionId } })
       await restoreWechat()
       await app.close()
     }
