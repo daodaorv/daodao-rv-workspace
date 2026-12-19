@@ -5,6 +5,7 @@ import { success } from '../lib/response.js'
 import { buildPagination, centsToYuan, createHttpError, ensureAdminActionPermission, ensurePcAdminUser, ensurePlatformStaffPermission, getAdminDataScope, toIsoString } from './admin-helpers.js'
 import { getAdminUserMembershipSummary } from '../services/membership-service.js'
 import { createAdminAuditLog } from './admin-system.js'
+import { lockSessionAccount, updateAccountStatus } from '../services/session-service.js'
 import {
   createWalletTransaction,
   generateWalletFreezeNo,
@@ -754,10 +755,9 @@ export function registerUserDirectory(app: FastifyInstance, mobile = false) {
     const { id } = request.params as { id: string }
     const body = updateAccountStatusSchema.parse(request.body)
     const updated = await app.prisma.$transaction(async tx => {
-      await tx.$queryRaw`SELECT id FROM Account WHERE id = ${id} FOR UPDATE`
-      const user = await tx.account.findUnique({ where: { id, ...(mobile ? { userType: 'customer' } : {}) } })
-      if (!user) throw createHttpError(404, '用户不存在')
-      const account = await tx.account.update({ where: { id }, data: { status: body.status } })
+      const user = await lockSessionAccount(tx, id)
+      if (!user || (mobile && user.userType !== 'customer')) throw createHttpError(404, '用户不存在')
+      const account = await updateAccountStatus(tx, id, user.status, body.status)
       await createAdminAuditLog({ prisma: tx }, {
         module: 'users', action: 'users.account.status.update', actorId: request.user.sub,
         targetType: 'account', targetId: id, reason: body.reason,

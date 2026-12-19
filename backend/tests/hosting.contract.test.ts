@@ -463,7 +463,8 @@ describe('hosting contract', () => {
       for (const path of ['/new-car/apply', '/models/booking']) {
         const disabled = await app.inject({ method: 'POST', url: `/api/v1/hosting${path}`,
           headers: { authorization: `Bearer ${accessToken}` }, payload: { modelId, name: '停用客户申请', phone: '13800000000' } })
-        expect(disabled.statusCode).toBe(403)
+        expect(disabled.statusCode).toBe(401)
+        expect(disabled.json().message).toBe('账号已停用，请联系管理员')
       }
     } finally {
       await prisma.account.update({ where: { id: customerAccountId }, data: { status: 'active' } })

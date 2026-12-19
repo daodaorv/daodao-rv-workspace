@@ -1,3 +1,4 @@
+import { issueTestCustomerToken } from './helpers/customer-session.js'
 import { randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, expect, it } from 'vitest'
 import { createApp } from '../src/app.js'
@@ -15,7 +16,7 @@ let token = ''
 beforeAll(async () => {
   app = await createApp()
   await prisma.account.create({ data: { id: accountId, phone: accountId, passwordHash: 'unused', paymentPasswordHash: await hashPassword('123456'), nickname: '续费生命周期测试', userType: 'customer', roles: ['customer'], balance: 1000000 } })
-  token = app.jwt.sign({ sub: accountId, phone: accountId, userType: 'customer', roles: [] })
+  token = await issueTestCustomerToken(app, accountId)
   await prisma.staticParkingPlan.create({ data: { id: planId, code: planId, name: '续费月套餐', parkingType: 'indoor', vehicleType: `test-${key}`, months: 1, packageFee: 99800, benefits: [], active: true } })
 })
 

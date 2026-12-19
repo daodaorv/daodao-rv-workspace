@@ -1,3 +1,4 @@
+import { issueTestCustomerToken } from './helpers/customer-session.js'
 import { scheduleRentalReturnSms, scheduledReturnSmsPrefix } from '../src/services/rental-return-sms-service.js'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp } from '../src/app.js'
@@ -1296,7 +1297,7 @@ describe('admin order aftersale contract', () => {
     expect(beforePayment.statusCode, beforePayment.body).toBe(200)
     expect(beforePayment.json().data).toContainEqual(expect.objectContaining({ id: chargeId, amount: 100, status: 'pending_confirmation' }))
     const url = `/api/v1/orders/additional-charges/${chargeId}`
-    const other = app.jwt.sign({ sub: 'unrelated-charge-customer', userType: 'customer', phone: '13800009999', roles: [] })
+    const other = await issueTestCustomerToken(app, (await prisma.account.findUniqueOrThrow({ where: { phone: '13600000000' } })).id)
     const foreignConfirmation = await app.inject({
       method: 'POST', url: url + '/confirm', headers: { authorization: `Bearer ${other}` }
     })

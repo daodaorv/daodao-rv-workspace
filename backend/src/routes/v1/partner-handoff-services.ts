@@ -1,10 +1,9 @@
-import { findActivePartnerBinding } from '../../services/cooperation-partner-identity-service.js'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { z } from 'zod'
 import { priceExternalHandoffLines } from '../../services/handoff-line-settlement.js'
 import { success } from '../../lib/response.js'
 import { createBusinessHttpError } from '../../lib/http-error.js'
-import { authenticateBoundPartnerPortal, registerBoundPartnerLogin } from '../../services/cooperation-partner-portal-auth.js'
+import { authenticateBoundPartnerPortal, issueBoundPartnerSession, registerBoundPartnerLogin } from '../../services/cooperation-partner-portal-auth.js'
 import { createHandoffExternalOrder, handoffOrderPayload } from '../../services/handoff-external-order.js'
 
 const base = '/v1/handoff-services/partner'
@@ -14,10 +13,7 @@ const publicRevision = { name: true, acceptance: true, trigger: true, version: t
 export async function registerPartnerHandoffRoutes(app: FastifyInstance) {
   registerBoundPartnerLogin(app, base + '/login')
   app.post(base + '/session', { preHandler: [app.authenticate] }, async (request, reply) => {
-    const partner = request.user.userType !== 'staff' && await findActivePartnerBinding(app.prisma, request.user.sub)
-    if (!partner) throw createBusinessHttpError(403, '当前账号未绑定有效服务商')
-    const accessToken = await reply.cooperationPortalJwtSign({ sub: request.user.sub, partnerId: partner.id })
-    return success({ accessToken, partnerName: partner.name })
+    return issueBoundPartnerSession(app, reply, request.user.sub, request.user)
   })
   app.get(base + '/order-options', async request => {
     const partner = await authenticateBoundPartnerPortal(app, request)

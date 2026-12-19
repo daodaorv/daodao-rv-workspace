@@ -127,7 +127,7 @@ describe('vehicles contract', () => {
       expect(response.statusCode).toBe(200)
       expect(response.json().data).toEqual({ vehicleId: 'vehicle_001', favorited: true })
     }
-    const otherToken = app.jwt.sign({ sub: 'other-favorite-reader', userType: 'customer', phone: '13800009999', roles: [] })
+    const otherToken = await login('13600000000')
     const otherHeaders = { authorization: `Bearer ${otherToken}` }
     expect((await app.inject({ method: 'GET', url, headers: otherHeaders })).json().data.favorited).toBe(false)
     expect((await app.inject({ method: 'PUT', url, headers: otherHeaders, payload: { favorited: false } })).statusCode).toBe(200)
@@ -176,7 +176,7 @@ describe('vehicles contract', () => {
       }
     })
 
-    const other = app.jwt.sign({ sub: 'other-lock-owner', userType: 'customer', phone: '13800009999', roles: [] })
+    const other = await login('13600000000')
     const release = (token: string) => app.inject({
       method: 'POST', url: '/api/v1/vehicles/unlock', headers: { authorization: `Bearer ${token}` },
       payload: { lockId: lockPayload.data.lockId }

@@ -1,3 +1,4 @@
+import { issueTestCustomerToken } from './helpers/customer-session.js'
 import { hashPassword } from '../src/lib/auth.js'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { resetPaymentPassword } from '../src/services/payment-password-service.js'
@@ -335,7 +336,7 @@ describe('admin hosting operations contract', () => {
   it('shares the prior vehicle mandate across charges and settles each charge once', async () => {
     const owner = await prisma.account.update({ where: { id: alternateCustomerId }, data: { balance: 5200 } })
     await resetPaymentPassword(prisma, owner.id, '123456')
-    const ownerHeaders = { authorization: 'Bearer ' + app.jwt.sign({ sub: owner.id, userType: 'customer', phone: owner.phone, roles: [] }) }
+    const ownerHeaders = { authorization: 'Bearer ' + await issueTestCustomerToken(app, owner.id) }
     const roles = [{ id: 6, code: 'finance_admin', type: 'admin', name: '财务管理员' }]
     const staff = await prisma.account.create({ data: { phone: '13800008892', userType: 'staff', staffScope: 'headquarters', nickname: '平台财务', passwordHash: await hashPassword('Passw0rd!'), roles } })
     const staffHeaders = { authorization: 'Bearer ' + await login(staff.phone) }
@@ -695,9 +696,9 @@ describe('admin hosting operations contract', () => {
       const listByOwner = async (ownerId: string) => (await app.inject({url: '/api/ops/v1/hosting/income-ledger?vehicleId=vehicle_002&accountId=' + ownerId, headers:mobileHeaders})).json().data.incomeRecords
       expect(await listByOwner(binding.accountId)).toEqual(expect.arrayContaining([expect.objectContaining({id:order.id, accountId:binding.accountId})]))
       expect(await listByOwner(alternate)).not.toEqual(expect.arrayContaining([expect.objectContaining({id:order.id})]))
-      const ownerIncome = (accountId: string) => app.inject({
+      const ownerIncome = async (accountId: string) => app.inject({
         url: `/api/v1/hosting/income/detail?vehicleId=${binding.vehicleId}`,
-        headers: { authorization: 'Bearer ' + app.jwt.sign({ sub: accountId, phone: '13800000000', userType: 'customer', roles: [] }) }
+        headers: { authorization: 'Bearer ' + await issueTestCustomerToken(app, accountId) }
       })
       const priorOwnerIncome = await ownerIncome(binding.accountId)
       expect(priorOwnerIncome.statusCode, priorOwnerIncome.body).toBe(200)
@@ -1038,7 +1039,8 @@ describe('owner-confirmed hosting costs', () => {
     const staff = await staffAt('13800019793', vehicle.storeId)
     const wrongStoreStaff = await staffAt('13800019794', otherStore.id)
     const pcStoreStaff = await staffAt('13800019795', vehicle.storeId)
-    const token = (account: typeof owner) => ({ authorization: 'Bearer ' + (account.id === owner.id ? app.jwt.sign({ sub: owner.id, userType: owner.userType, phone: owner.phone, roles: [] }) : sessions.get(account.id)) })
+    const ownerToken = await issueTestCustomerToken(app, owner.id)
+    const token = (account: typeof owner) => ({ authorization: 'Bearer ' + (account.id === owner.id ? ownerToken : sessions.get(account.id)) })
     const body = { costType: '维修', amount: 12.34, reason: '更换车辆配件', requestId: 'hosting-owner-bill-001' }
     const ops = '/api/ops/v1/hosting'
     const issue = (headers: ReturnType<typeof token>, payload = body, base = ops) => app.inject({

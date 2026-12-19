@@ -107,7 +107,7 @@ async function getOptionalViewer(request: FastifyRequest): Promise<Viewer | null
   }
 
   try {
-    await request.jwtVerify()
+    await request.server.authenticate(request)
     return request.user
   } catch {
     return null
