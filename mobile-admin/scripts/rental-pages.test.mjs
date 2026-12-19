@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { createContext, runInContext } from 'node:vm'
-import { inflateSync } from 'node:zlib'
+import { deflateSync, inflateSync } from 'node:zlib'
 import { parse } from '@vue/compiler-sfc'
 import { newOperationRequestId } from '../utils/operation-request-id.mjs'
 
@@ -1497,66 +1497,164 @@ function paethPredictor(a, b, c) {
   return pa <= pb && pa <= pc ? a : pb <= pc ? b : c
 }
 
-function inspectRgbaPng(fileUrl) {
-  const buf = readFileSync(fileUrl)
+function parseRgbaPng(buf) {
+  assert.ok(buf.length >= 8, 'PNG 数据过短')
   assert.equal(buf.subarray(0, 8).toString('hex'), '89504e470d0a1a0a', 'PNG 文件头无效')
   let pos = 8
   let width = 0
   let height = 0
+  let bitDepth = 0
   let colorType = 0
+  let hasIhdr = false
+  let hasIend = false
   const idats = []
-  while (pos < buf.length) {
+  while (pos + 12 <= buf.length) {
     const len = buf.readUInt32BE(pos)
+    assert.ok(pos + 12 + len <= buf.length, 'PNG chunk 长度越界')
     const type = buf.subarray(pos + 4, pos + 8).toString('ascii')
     const data = buf.subarray(pos + 8, pos + 8 + len)
     if (type === 'IHDR') {
+      assert.equal(len, 13, 'IHDR 长度必须为 13 字节')
       width = data.readUInt32BE(0)
       height = data.readUInt32BE(4)
+      bitDepth = data[8]
       colorType = data[9]
+      hasIhdr = true
     } else if (type === 'IDAT') {
       idats.push(data)
     } else if (type === 'IEND') {
+      hasIend = true
       break
     }
     pos += 12 + len
   }
+  assert.ok(hasIhdr && hasIend && idats.length > 0, 'PNG 缺少必要 chunk（IHDR/IDAT/IEND）')
+  assert.ok(width > 0 && height > 0, 'PNG 尺寸必须为正整数')
+  assert.equal(bitDepth, 8, 'PNG 位深必须为 8')
   assert.equal(colorType, 6, 'PNG 必须为 RGBA（colorType=6）')
+
   const raw = inflateSync(Buffer.concat(idats))
   const bpp = 4
   const stride = width * bpp
+  const expectedRawLength = height * (1 + stride)
+  assert.equal(raw.length, expectedRawLength, `PNG 解压扫描行长度异常（实际=${raw.length}, 期望=${expectedRawLength}）`)
+
   const pixels = Buffer.alloc(height * stride)
   for (let y = 0; y < height; y++) {
-    const filter = raw[y * (stride + 1)]
+    const rowStart = y * (stride + 1)
+    const filterType = raw[rowStart]
+    assert.ok(filterType >= 0 && filterType <= 4, `PNG 第 ${y} 行包含非法 filterType=${filterType}`)
     for (let x = 0; x < stride; x++) {
-      const byte = raw[y * (stride + 1) + 1 + x]
+      const byte = raw[rowStart + 1 + x]
       const a = x >= bpp ? pixels[y * stride + x - bpp] : 0
       const b = y > 0 ? pixels[(y - 1) * stride + x] : 0
       const c = x >= bpp && y > 0 ? pixels[(y - 1) * stride + x - bpp] : 0
       let value = byte
-      if (filter === 1) value = (byte + a) & 0xff
-      else if (filter === 2) value = (byte + b) & 0xff
-      else if (filter === 3) value = (byte + ((a + b) >> 1)) & 0xff
-      else if (filter === 4) value = (byte + paethPredictor(a, b, c)) & 0xff
+      if (filterType === 1) value = (byte + a) & 0xff
+      else if (filterType === 2) value = (byte + b) & 0xff
+      else if (filterType === 3) value = (byte + ((a + b) >> 1)) & 0xff
+      else if (filterType === 4) value = (byte + paethPredictor(a, b, c)) & 0xff
       pixels[y * stride + x] = value
     }
   }
-  let transparent = 0
-  let orange = 0
-  let teal = 0
+
+  let transparentCount = 0
+  let opaqueCount = 0
+  let grayCount = 0
+  let orangeCount = 0
+  let tealCount = 0
+  let whiteCount = 0
   for (let i = 0; i < pixels.length; i += 4) {
     const r = pixels[i]
     const g = pixels[i + 1]
     const b = pixels[i + 2]
     const a = pixels[i + 3]
     if (a === 0) {
-      transparent++
+      transparentCount++
       continue
     }
-    if (a < 32) continue
-    if (Math.abs(r - 0xff) <= 24 && Math.abs(g - 0x8a) <= 24 && Math.abs(b - 0x1f) <= 24) orange++
-    if (Math.abs(r - 0x05) <= 24 && Math.abs(g - 0x5e) <= 24 && Math.abs(b - 0x6b) <= 24) teal++
+    if (a < 128) continue
+    opaqueCount++
+    if (Math.abs(r - 0x6e) <= 24 && Math.abs(g - 0x6a) <= 24 && Math.abs(b - 0x66) <= 24) grayCount++
+    if (Math.abs(r - 0xff) <= 24 && Math.abs(g - 0x8a) <= 24 && Math.abs(b - 0x1f) <= 24) orangeCount++
+    if (Math.abs(r - 0x05) <= 24 && Math.abs(g - 0x5e) <= 24 && Math.abs(b - 0x6b) <= 24) tealCount++
+    if (r >= 235 && g >= 235 && b >= 235) whiteCount++
   }
-  return { width, height, colorType, transparent, orange, teal }
+  return { width, height, bitDepth, colorType, transparentCount, opaqueCount, grayCount, orangeCount, tealCount, whiteCount }
+}
+
+function assertTabBarIconPalette(png, mode, label = 'tabbar-icon') {
+  assert.equal(png.bitDepth, 8, `${label} 位深必须为 8`)
+  assert.equal(png.colorType, 6, `${label} 必须为 RGBA`)
+  assert.ok(png.transparentCount > 0, `${label} 必须包含透明背景`)
+  assert.ok(png.opaqueCount > 0, `${label} 必须包含有效前景像素`)
+
+  if (mode === 'inactive') {
+    assert.ok(
+      png.grayCount / png.opaqueCount > 0.5,
+      `${label} 未选图标必须以 #6E6A66 暖灰为主体（gray=${png.grayCount}, opaque=${png.opaqueCount}）`
+    )
+    assert.equal(png.orangeCount, 0, `${label} 未选图标不应包含活力橙 #FF8A1F 像素`)
+    assert.equal(png.tealCount, 0, `${label} 未选图标不应包含旅途蓝 #055E6B 像素`)
+    return
+  }
+
+  if (mode === 'active') {
+    assert.ok(
+      png.orangeCount / png.opaqueCount > 0.5,
+      `${label} 激活图标必须以 #FF8A1F 活力橙占全部不透明像素严格多数（orange=${png.orangeCount}, opaque=${png.opaqueCount}）`
+    )
+    assert.ok(
+      png.tealCount > 0 && png.tealCount / png.opaqueCount >= 0.05,
+      `${label} 激活图标必须包含 #055E6B 旅途蓝点缀（teal=${png.tealCount}, opaque=${png.opaqueCount}）`
+    )
+    assert.ok(
+      (png.orangeCount + png.tealCount + png.whiteCount) / png.opaqueCount > 0.8,
+      `${label} 激活图标主体配色必须由活力橙、旅途蓝与白色线条构成（orange=${png.orangeCount}, teal=${png.tealCount}, white=${png.whiteCount}, opaque=${png.opaqueCount}）`
+    )
+    return
+  }
+
+  assert.fail(`未知图标校验模式：${mode}`)
+}
+
+function buildSyntheticRgbaPng({ width, height, filterType = 0, rawBytes, pixelAt }) {
+  const makeChunk = (type, data) => {
+    const header = Buffer.alloc(8)
+    header.writeUInt32BE(data.length, 0)
+    header.write(type, 4, 4, 'ascii')
+    return Buffer.concat([header, data, Buffer.alloc(4)])
+  }
+  const ihdr = Buffer.alloc(13)
+  ihdr.writeUInt32BE(width, 0)
+  ihdr.writeUInt32BE(height, 4)
+  ihdr[8] = 8
+  ihdr[9] = 6
+
+  let raw = rawBytes
+  if (!raw) {
+    const stride = width * 4
+    raw = Buffer.alloc(height * (1 + stride))
+    for (let y = 0; y < height; y++) {
+      const rowStart = y * (1 + stride)
+      raw[rowStart] = filterType
+      for (let x = 0; x < width; x++) {
+        const [r, g, b, a] = pixelAt(x, y)
+        const offset = rowStart + 1 + x * 4
+        raw[offset] = r
+        raw[offset + 1] = g
+        raw[offset + 2] = b
+        raw[offset + 3] = a
+      }
+    }
+  }
+
+  return Buffer.concat([
+    Buffer.from('89504e470d0a1a0a', 'hex'),
+    makeChunk('IHDR', ihdr),
+    makeChunk('IDAT', deflateSync(raw)),
+    makeChunk('IEND', Buffer.alloc(0)),
+  ])
 }
 
 test('移动管理端品牌 1C 标志、顶栏与底部导航图标资产回归校验', () => {
@@ -1594,19 +1692,15 @@ test('移动管理端品牌 1C 标志、顶栏与底部导航图标资产回归�
     assert.equal(existsSync(inactiveUrl), true, `缺少未选图标：${tab.iconPath}`)
     assert.equal(existsSync(activeUrl), true, `缺少选中图标：${tab.selectedIconPath}`)
 
-    const inactive = inspectRgbaPng(inactiveUrl)
+    const inactive = parseRgbaPng(readFileSync(inactiveUrl))
     assert.equal(inactive.width, 81)
     assert.equal(inactive.height, 81)
-    assert.equal(inactive.colorType, 6)
-    assert.ok(inactive.transparent > 0, `${tab.iconPath} 必须包含透明背景`)
-    assert.equal(inactive.orange, 0, `${tab.iconPath} 不应包含活力橙 #FF8A1F 像素`)
+    assertTabBarIconPalette(inactive, 'inactive', tab.iconPath)
 
-    const active = inspectRgbaPng(activeUrl)
+    const active = parseRgbaPng(readFileSync(activeUrl))
     assert.equal(active.width, 81)
     assert.equal(active.height, 81)
-    assert.equal(active.colorType, 6)
-    assert.ok(active.transparent > 0, `${tab.selectedIconPath} 必须包含透明背景`)
-    assert.ok(active.orange > 0 && active.orange > active.teal * 1.5, `${tab.selectedIconPath} 应以 #FF8A1F 活力橙为主色（orange=${active.orange}, teal=${active.teal}）`)
+    assertTabBarIconPalette(active, 'active', tab.selectedIconPath)
   }
 
   assert.equal(existsSync(new URL('../static/brand/ddrv-1c-horizontal-darkbg.png', import.meta.url)), true)
@@ -1622,4 +1716,55 @@ test('移动管理端品牌 1C 标志、顶栏与底部导航图标资产回归�
     assert.equal(source.includes('ddrv-1c-horizontal-color.png'), false, `${pageFile} 不应引用已清理的浅底横标`)
     assert.equal(source.includes('.svg'), false, `${pageFile} 页面不应直接引用本地 SVG`)
   }
+})
+
+test('TabBar PNG 解析与配色校验严格拒绝非法 filter、截断扫描行及配色异常反例', () => {
+  const invalidFilterPng = buildSyntheticRgbaPng({
+    width: 4,
+    height: 4,
+    filterType: 5,
+    pixelAt: () => [0x6e, 0x6a, 0x66, 255],
+  })
+  assert.throws(() => parseRgbaPng(invalidFilterPng), /非法 filterType=5/)
+
+  const truncatedRawPng = buildSyntheticRgbaPng({
+    width: 4,
+    height: 4,
+    rawBytes: Buffer.alloc(4 * (1 + 4 * 4) - 3),
+  })
+  assert.throws(() => parseRgbaPng(truncatedRawPng), /扫描行长度异常/)
+
+  const blueInactivePng = buildSyntheticRgbaPng({
+    width: 10,
+    height: 10,
+    pixelAt: (_x, y) => (y < 2 ? [0, 0, 0, 0] : [0x05, 0x5e, 0x6b, 255]),
+  })
+  assert.throws(
+    () => assertTabBarIconPalette(parseRgbaPng(blueInactivePng), 'inactive', 'blue-inactive.png'),
+    /#6E6A66 暖灰/
+  )
+
+  const blueWithSevenOrangeDotsPng = buildSyntheticRgbaPng({
+    width: 10,
+    height: 10,
+    pixelAt: (x, y) => {
+      if (y < 2) return [0, 0, 0, 0]
+      if (y === 2 && x < 7) return [0xff, 0x8a, 0x1f, 255]
+      return [0x05, 0x5e, 0x6b, 255]
+    },
+  })
+  assert.throws(
+    () => assertTabBarIconPalette(parseRgbaPng(blueWithSevenOrangeDotsPng), 'active', 'blue-7-orange.png'),
+    /#FF8A1F 活力橙占全部不透明像素严格多数/
+  )
+
+  const pureOrangeActivePng = buildSyntheticRgbaPng({
+    width: 10,
+    height: 10,
+    pixelAt: (_x, y) => (y < 2 ? [0, 0, 0, 0] : [0xff, 0x8a, 0x1f, 255]),
+  })
+  assert.throws(
+    () => assertTabBarIconPalette(parseRgbaPng(pureOrangeActivePng), 'active', 'pure-orange-active.png'),
+    /#055E6B 旅途蓝点缀/
+  )
 })
