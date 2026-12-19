@@ -188,6 +188,9 @@ it('creates one frozen combined external service, scopes the list and requires a
   const task = await prisma.fulfillmentTask.findFirstOrThrow({ where: { cooperationServiceId: data.id, taskType: 'cooperation_pickup' } })
   await prisma.account.update({ where: { id: partnerUser.id }, data: { phone: 'wechat_cooperation_placeholder' } })
   try {
+    const portal = await app.inject({ url: partnerApi, headers: portalHeaders })
+    expect(portal.statusCode, portal.body).toBe(403)
+    expect(portal.json().message).toBe('该账号未绑定手机号，请先让对方绑定手机号')
     const direct = await app.inject({ url: '/api/v1/vehicle-acceptances/' + task.id, headers: scopes.partner })
     expect(direct.statusCode, direct.body).toBe(403)
     expect(direct.json().message).toBe('该账号未绑定手机号，请先让对方绑定手机号')

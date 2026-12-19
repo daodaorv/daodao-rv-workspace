@@ -159,6 +159,8 @@ export function buildCreateEnterpriseBookingPayload(draft: EnterpriseBookingCrea
     throw new Error('请补齐企业名称、联系人、手机号和用车时间')
   }
 
+  if (!/^1[3-9]\d{9}$/.test(contactPhone)) throw new Error('请输入正确的联系人手机号')
+
   return {
     companyName,
     contactName,

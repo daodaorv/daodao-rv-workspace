@@ -101,9 +101,8 @@
 import { ref, computed, onUnmounted } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import { useUserStore } from '@/stores/user'
-import { backToTab } from '@/utils/business-phone'
+import { backToTab, hasMainlandMobile } from '@/utils/business-phone'
 import { bindPhone, sendCode } from '@/api/auth'
-import { validatePhone } from '@/utils/validation'
 import { VALIDATION_MESSAGES } from '@/constants/messages'
 
 const user = useUserStore()
@@ -153,17 +152,15 @@ const codeButtonText = computed(() => {
 
 // 是否可以提交
 const canSubmit = computed(() => {
-	const phoneValidation = validatePhone(formData.value.phone)
-	return phoneValidation.valid && formData.value.code.length === 6
+	return hasMainlandMobile(formData.value.phone) && formData.value.code.length === 6
 })
 
 // 发送验证码
 const handleSendCode = async () => {
 	// 使用统一验证工具验证手机号
-	const phoneValidation = validatePhone(formData.value.phone)
-	if (!phoneValidation.valid) {
+	if (!hasMainlandMobile(formData.value.phone)) {
 		uni.showToast({
-			title: phoneValidation.message || VALIDATION_MESSAGES.INVALID_PHONE,
+			title: VALIDATION_MESSAGES.INVALID_PHONE,
 			icon: 'none'
 		})
 		return

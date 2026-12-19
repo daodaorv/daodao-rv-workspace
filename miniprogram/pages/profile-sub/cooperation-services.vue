@@ -42,6 +42,7 @@
         </view>
       </template>
     </view>
+    </template>
   </view>
 </template>
 

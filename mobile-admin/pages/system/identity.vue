@@ -118,6 +118,7 @@ async function inspect(item) {
 async function save() {
   if (busy.value) return
   const kind = editor.value, note = reason.value, row = target.value, current = version
+  if (kind === 'invite' && !/^1[3-9]\d{9}$/.test(phone.value)) { error.value = '请输入11位有效手机号'; return }
   if (!note) { error.value = '请填写操作原因'; return }
   if (['password','invite'].includes(kind) && password.value.trim().length < 8) { error.value = '密码至少需要八位'; return }
   const data = { reason: note }; let path, method = 'PATCH'

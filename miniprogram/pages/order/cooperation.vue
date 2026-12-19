@@ -20,6 +20,7 @@
       </view>
     </view>
     <button class="action" v-if="items.length<total" :disabled="busy || !enabled" @tap="more">加载更多</button>
+    </template>
   </view>
 </template>
 <script setup>
