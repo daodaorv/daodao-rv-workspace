@@ -23,6 +23,7 @@ import { VEHICLE_TYPE_GROUPS, getVehicleTypeLabel, normalizeVehicleType, isVehic
 import { request } from '@/api/http'
 type Plan = { id?: string; name: string; parkingType: string; vehicleType: string; months: number; packageFee: number; active: boolean; benefits: string[] }
 type Application = { id: string; applicationNo: string; totalFee: number; status: string; paymentStatus: string; plan: Plan }
+const emit = defineEmits<{ (event: 'plans-updated', plans: Plan[]): void }>()
 const base='/admin/v1/hosting/static-parking'
 const empty=():Plan=>({ name:'', parkingType:'outdoor', vehicleType:'', months:1, packageFee:0, active:true, benefits:['24h监控','月度清洁','电瓶养护','水电补给','会员权益'] })
 const emptyPrices=()=>({1:0,3:0,12:0})
@@ -36,7 +37,7 @@ function edit(plan:Plan){
   for(const item of matching) if(item.months===1||item.months===3||item.months===12) prices.value[item.months]=item.packageFee/100
   error.value=''
 }
-async function load(){try{plans.value=await request<Plan[]>(`${base}/plans`);applications.value=await request<Application[]>(`${base}/applications`)}catch(e){error.value=e instanceof Error?e.message:'加载失败'}}
+async function load(){try{plans.value=await request<Plan[]>(`${base}/plans`);applications.value=await request<Application[]>(`${base}/applications`);emit('plans-updated',[...plans.value])}catch(e){error.value=e instanceof Error?e.message:'加载失败'}}
 async function save(){
   if(!isVehicleType(draft.value.vehicleType)){error.value='请选择有效的房车类型';return}
   if(([1,3,12] as const).some(months=>!Number.isFinite(prices.value[months])||Math.round(prices.value[months]*100)<=0)){error.value='请填写三个周期的有效套餐价格';return}
@@ -54,8 +55,9 @@ async function save(){
       plans.value=existing ? plans.value.map(item=>item.id===existing.id?saved:item) : [...plans.value,saved]
       savedMonths.push(months)
     }
+    emit('plans-updated',[...plans.value])
     reset();await load()
-  }catch(e){error.value=`${e instanceof Error?e.message:'保存失败'}${savedMonths.length?`；已确认保存 ${savedMonths.join('、')} 个月套餐，请核对后重试`:''}`}finally{saving.value=false}
+  }catch(e){if(savedMonths.length){emit('plans-updated',[...plans.value])};error.value=`${e instanceof Error?e.message:'保存失败'}${savedMonths.length?`；已确认保存 ${savedMonths.join('、')} 个月套餐，请核对后重试`:''}`}finally{saving.value=false}
 }
 async function review(id:string,decision:string){saving.value=true;try{await request(`${base}/${id}/review`,{method:'POST',body:JSON.stringify({decision})});await load()}catch(e){error.value=e instanceof Error?e.message:'审核失败'}finally{saving.value=false}}
 onMounted(load)

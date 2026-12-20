@@ -9,8 +9,8 @@
 			:iconSize="iconSize"
 			:iconColor="iconColor"
 		>
-			<!-- 自定义底部按钮 -->
-			<template #bottom v-if="buttonText">
+			<!-- 自定义底部按钮：仓库 u-empty 仅渲染默认插槽 -->
+			<view v-if="buttonText" class="empty-state__action">
 				<u-button
 					:text="buttonText"
 					type="primary"
@@ -23,7 +23,7 @@
 					}"
 					@click="handleButtonClick"
 				></u-button>
-			</template>
+			</view>
 		</u-empty>
 	</view>
 </template>
@@ -68,5 +68,11 @@ const handleButtonClick = () => {
 	justify-content: center;
 	padding: 120rpx 64rpx;
 	min-height: 400rpx;
+}
+
+.empty-state__action {
+	display: flex;
+	justify-content: center;
+	width: 100%;
 }
 </style>

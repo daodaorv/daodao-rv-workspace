@@ -1,4 +1,8 @@
 export const STATIC_PARKING_PRICE_FALLBACK = '套餐价格以下方实时上架配置为准'
+export const STATIC_PARKING_SELLABLE_MONTHS = [1, 3, 12]
+// 公开可售套餐金额统一为正整数分，排除 0、负数、非有限数及 1 分等亚元异常测试记录
+export const MIN_SELLABLE_PACKAGE_FEE_CENTS = 100
+export const MAX_SELLABLE_PACKAGE_FEE_CENTS = 100_000_000
 
 export function formatYuanFromCents(cents) {
   const rounded = Math.round(cents)
@@ -25,14 +29,22 @@ function normalizeSellablePlan(plan) {
     return null
   }
   const months = typeof plan.months === 'number' ? plan.months : Number.NaN
-  if (!Number.isInteger(months) || months <= 0) {
+  if (months !== 1 && months !== 3 && months !== 12) {
     return null
   }
   const packageFee = typeof plan.packageFee === 'number' ? plan.packageFee : Number.NaN
-  if (!Number.isFinite(packageFee) || packageFee <= 0) {
+  if (
+    !Number.isSafeInteger(packageFee) ||
+    packageFee < MIN_SELLABLE_PACKAGE_FEE_CENTS ||
+    packageFee > MAX_SELLABLE_PACKAGE_FEE_CENTS
+  ) {
     return null
   }
   return { parkingType, months, packageFee }
+}
+
+export function isSellableStaticParkingPlan(plan) {
+  return normalizeSellablePlan(plan) !== null
 }
 
 function pickBestPlan(candidates) {

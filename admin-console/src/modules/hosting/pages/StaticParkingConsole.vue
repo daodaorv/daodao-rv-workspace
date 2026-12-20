@@ -10,7 +10,7 @@
       <el-tab-pane label="申请与验车" name="applications" />
       <el-tab-pane v-if="canManage" label="套餐设置" name="plans" />
     </el-tabs>
-    <StaticParkingPackages v-if="tab==='plans'" />
+    <StaticParkingPackages v-if="tab==='plans'" @plans-updated="handlePlansUpdated" />
     <template v-else-if="tab==='stores'">
       <el-table :data="stores" v-loading="loading">
         <el-table-column prop="name" label="门店" /><el-table-column prop="address" label="地址" />
@@ -95,7 +95,13 @@ import { formatStaticParkingStartingPrice, type StaticParkingPlanLike } from '..
 
 const tab=ref(canManage.value ? 'vehicles' : 'applications'), loading=ref(false), busy=ref(false), uploading=ref(false), error=ref(''), dialogError=ref('')
 const rows=ref<ParkingApplication[]>([]), stores=ref<ParkingStore[]>([]), plans=ref<StaticParkingPlanLike[]>([])
+let plansRequestGeneration = 0
 const pricingSummary = computed(() => formatStaticParkingStartingPrice(plans.value))
+
+function handlePlansUpdated(nextPlans: StaticParkingPlanLike[]) {
+  plansRequestGeneration += 1
+  plans.value = Array.isArray(nextPlans) ? nextPlans : []
+}
 const keyword=ref(''), storeFilter=ref(''), statusFilter=ref(''), selected=ref<ParkingApplication|null>(null), dialog=ref(false), mode=ref('intake')
 const records=ref<ParkingRecord[]>([]), media=ref<ParkingMedia[]>([]), activeRecord=ref('')
 const statusNames:Record<string,string>={PENDING_REVIEW:'待审核',APPROVED:'待验车入场',REJECTED:'已驳回',ACTIVE:'托管中',CANCELLED:'已取消',REFUNDED:'已退款'}
@@ -110,14 +116,21 @@ const dialogTitle=computed(()=>({intake:'门店验车入场',records:'维护记�
 const visibleRows=computed(()=>rows.value.filter(r=>(tab.value!=='vehicles'||r.vehicle)&&(!storeFilter.value||r.storeId===storeFilter.value)&&(!statusFilter.value||r.status===statusFilter.value)&&`${r.licensePlate} ${r.ownerName} ${r.applicationNo}`.includes(keyword.value.trim())))
 const eligibleStores=computed(()=>stores.value.filter(s=>s.status==='active'&&((selected.value?.parkingType||selected.value?.plan.parkingType)==='indoor'?s.staticParkingIndoor:s.staticParkingOutdoor)))
 async function loadPlans() {
+  const requestId = ++plansRequestGeneration
   if (!canManage.value) {
     plans.value = []
     return
   }
   try {
     const result = await parkingRead<StaticParkingPlanLike[]>('/plans')
+    if (requestId !== plansRequestGeneration) {
+      return
+    }
     plans.value = Array.isArray(result) ? result : []
   } catch {
+    if (requestId !== plansRequestGeneration) {
+      return
+    }
     plans.value = []
   }
 }
@@ -134,6 +147,7 @@ async function load() {
     } else {
       rows.value = await parkingRead<ParkingApplication[]>('/workbench')
       stores.value = [...new Map(rows.value.flatMap(row => row.store ? [[row.store.id, row.store] as const] : [])).values()]
+      plansRequestGeneration += 1
       plans.value = []
     }
   } catch (cause) {

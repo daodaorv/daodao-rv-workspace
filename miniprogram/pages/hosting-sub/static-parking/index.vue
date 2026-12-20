@@ -96,6 +96,8 @@ const coordinates=ref<{latitude:number;longitude:number}|null>(null)
 const cityOptions=computed(()=>[{id:'',name:'全部城市'},...cities.value])
 const delivery=ref({ownerName:'',contactPhone:'',licensePlate:'',vehicleName:''})
 let storeRequest=0
+let loadGeneration=0
+let plansGeneration=0
 const base='/v1/hosting/static-parking'
 const plans=ref<Plan[]>([]), applications=ref<Application[]>([]), site=ref('outdoor'), vehicleType=ref(''), months=ref(1), planId=ref(''), busy=ref(false), loading=ref(false), error=ref('')
 const applicationPage=ref(0), applicationPages=ref(0), loadingMore=ref(false)
@@ -139,16 +141,55 @@ async function loadStores(){const requestId=++storeRequest;storeLoading.value=tr
 function locate(){locating.value=true;uni.getLocation({type:'gcj02',success:result=>{coordinates.value={latitude:result.latitude,longitude:result.longitude};locationMessage.value='已按直线距离从近到远排序';void loadStores()},fail:()=>{locationMessage.value='未获取到定位，可继续按城市选择门店'},complete:()=>{locating.value=false}})}
 function viewRecords(id:string){uni.navigateTo({url:`/pages/hosting-sub/static-parking/records?vehicleId=${encodeURIComponent(id)}`})}
 function askPaymentPassword(){return new Promise<string>(resolve=>uni.showModal({title:'输入支付密码',editable:true,placeholderText:'请输入6位数字支付密码',success:r=>resolve(r.confirm?String(r.content||'').trim():'')}))}
-async function load(){loading.value=true;error.value='';try{plans.value=await getStaticParkingPlans();addons.value=await getStaticParkingAddons();if(!vehicleTypes.value.includes(vehicleType.value))vehicleType.value=vehicleTypes.value[0]||'';const cityResult=await get<{id:string;name:string}[]>('/v1/stores/cities');cities.value=Array.isArray(cityResult.data)?cityResult.data:[];await loadStores();const result=await getStaticParkingApplications(1);applications.value=result.applications;applicationPage.value=result.pagination.current;applicationPages.value=result.pagination.pages}catch(e){error.value=e instanceof Error?e.message:'加载失败'}finally{loading.value=false}}
+async function load(){
+  const requestId=++loadGeneration
+  const plansReqId=++plansGeneration
+  loading.value=true
+  error.value=''
+  try{
+    const nextPlans=await getStaticParkingPlans()
+    if(requestId!==loadGeneration)return
+    if(plansReqId===plansGeneration){
+      plans.value=Array.isArray(nextPlans)?nextPlans:[]
+    }
+    const nextAddons=await getStaticParkingAddons()
+    if(requestId!==loadGeneration)return
+    addons.value=nextAddons
+    if(!vehicleTypes.value.includes(vehicleType.value))vehicleType.value=vehicleTypes.value[0]||''
+    const cityResult=await get<{id:string;name:string}[]>('/v1/stores/cities')
+    if(requestId!==loadGeneration)return
+    cities.value=Array.isArray(cityResult.data)?cityResult.data:[]
+    await loadStores()
+    if(requestId!==loadGeneration)return
+    const result=await getStaticParkingApplications(1)
+    if(requestId!==loadGeneration)return
+    applications.value=result.applications
+    applicationPage.value=result.pagination.current
+    applicationPages.value=result.pagination.pages
+  }catch(e){
+    if(requestId!==loadGeneration)return
+    if(plansReqId===plansGeneration){
+      plans.value=[]
+    }
+    error.value=e instanceof Error?e.message:'加载失败'
+  }finally{
+    if(requestId===loadGeneration){
+      loading.value=false
+    }
+  }
+}
 async function loadMore(){if(loading.value||loadingMore.value||applicationPage.value>=applicationPages.value)return;loadingMore.value=true;error.value='';try{const result=await getStaticParkingApplications(applicationPage.value+1);applications.value.push(...result.applications);applicationPage.value=result.pagination.current;applicationPages.value=result.pagination.pages}catch(e){error.value=e instanceof Error?e.message:'加载申请失败'}finally{loadingMore.value=false}}
 async function submit(){if(!selected.value||!storeId.value||busy.value)return;if(!delivery.value.ownerName.trim()||!/^1[3-9]\d{9}$/.test(delivery.value.contactPhone)||delivery.value.licensePlate.trim().length<5||!delivery.value.vehicleName.trim()){uni.showToast({title:'请填写完整有效的交车信息',icon:'none'});return}busy.value=true;try{await post(`${base}/apply`,{planId:selected.value.id,storeId:storeId.value,...delivery.value,feeSelections:feeSelections(selectedAddons(addonIds.value)),confirmedAmount:selected.value.packageFee+addonTotal.value});addonIds.value=[];await load();uni.showToast({title:'申请已提交',icon:'success'})}catch(e){error.value=e instanceof Error?e.message:'提交失败'}finally{busy.value=false}}
 function pay(item:Application){uni.showModal({title:'确认余额支付',content:`支付 ${money(item.totalFee)} 元购买 ${item.months} 个月停放套餐？`,success:async result=>{if(!result.confirm||busy.value)return;const password=await askPaymentPassword();if(!/^\d{6}$/.test(password)){if(password)error.value='请输入6位数字支付密码';return}busy.value=true;try{await post(`${base}/${item.id}/pay`,{method:'balance',paymentPassword:password});await load();uni.showToast({title:'支付成功',icon:'success'})}catch(e){error.value=e instanceof Error?e.message:'支付失败'}finally{busy.value=false}}})}
 async function beginRenew(item: Application) {
   if (busy.value) return
+  const plansReqId = ++plansGeneration
   busy.value = true
   error.value = ''
   try {
-    plans.value = await getStaticParkingPlans()
+    const nextPlans = await getStaticParkingPlans()
+    if (plansReqId !== plansGeneration) return
+    plans.value = Array.isArray(nextPlans) ? nextPlans : []
     const options = getStaticParkingRenewalOptions(item, plans.value)
     renewingId.value = item.id
     renewalMonths.value = (options[0]?.months ?? 1) as StaticParkingMonths
@@ -157,7 +198,10 @@ async function beginRenew(item: Application) {
     renewalKey.value = ''
     if (!options.length) error.value = '当前没有可续费的上架套餐'
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '续费套餐加载失败'
+    if (plansReqId === plansGeneration) {
+      plans.value = []
+      error.value = e instanceof Error ? e.message : '续费套餐加载失败'
+    }
   } finally {
     busy.value = false
   }
@@ -187,7 +231,11 @@ async function confirmRenewal(item: Application) {
   const selectedFees = feeSelections(selectedAddons(renewalAddonIds.value))
   const amount = choice.packageFee + renewalAddonTotal.value
   try {
-    plans.value = await getStaticParkingPlans()
+    const plansReqId = ++plansGeneration
+    const nextPlans = await getStaticParkingPlans()
+    if (plansReqId === plansGeneration) {
+      plans.value = Array.isArray(nextPlans) ? nextPlans : []
+    }
     const fresh = getStaticParkingRenewalOptions(item, plans.value).find(option => option.months === choice.months)
     if (!fresh) {
       error.value = '该周期套餐已下架，请重新选择'

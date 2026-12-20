@@ -93,14 +93,15 @@ const vehicleOptions = [...VEHICLE_TYPE_OPTIONS]
 const statusNames = { PENDING_REVIEW: '待审核', APPROVED: '待入场', ACTIVE: '托管中', REJECTED: '已驳回', COMPLETED: '已完成', CANCELLED: '已取消', REFUNDED: '已退款' }
 const refundStatuses = { PENDING_REVIEW: '待审核', APPROVED: '已通过', REJECTED: '已驳回', PROCESSING: '退款处理中', SUCCEEDED: '退款成功', FAILED: '退款失败', ABNORMAL: '退款异常', CLOSED: '已关闭' }
 const filters = [{ key: '', label: '全部申请' }, ...Object.entries(statusNames).map(([key, label]) => ({ key, label }))]
-const tab = ref('applications'), filter = ref(''), rows = ref([]), draft = ref(null)
+const tab = ref('applications'), filter = ref(''), rows = ref([]), planRows = ref([]), draft = ref(null)
 const stores = ref([]), remarks = ref({}), confirmationTexts = ref({})
 const busy = ref(false), loaded = ref(false), error = ref('')
+let loadGeneration = 0
 const { identity } = useStaffIdentity()
 const visibleTabs = computed(() => tabs.filter(item => item.key !== 'refunds' || identity.value?.permissions.includes('finance.refunds.review')))
 const tabLabel = computed(() => tabs.find(item => item.key === tab.value)?.label)
 const visibleRows = computed(() => tab.value === 'applications' && filter.value ? rows.value.filter(row => row.status === filter.value) : rows.value)
-const pricingSummary = computed(() => tab.value === 'plans' ? formatStaticParkingStartingPrice(rows.value) : STATIC_PARKING_PRICE_FALLBACK)
+const pricingSummary = computed(() => tab.value === 'plans' ? formatStaticParkingStartingPrice(planRows.value) : STATIC_PARKING_PRICE_FALLBACK)
 const eligibleStores = computed(() => stores.value.filter(store => store.status === 'active' && (draft.value?.parkingType === 'indoor' ? store.staticParkingIndoor : store.staticParkingOutdoor)))
 const parkingName = type => type === 'indoor' ? '室内' : '露天'
 const money = cents => (Number(cents) / 100).toFixed(2) + ' 元'
@@ -115,10 +116,33 @@ async function run(action) {
   finally { busy.value = false }
 }
 async function load() {
+  const requestId = ++loadGeneration
+  const targetTab = tab.value
   loaded.value = false
-  rows.value = []
-  rows.value = await request(`${base}/${tab.value}`)
-  loaded.value = true
+  if (targetTab !== 'plans') {
+    rows.value = []
+  }
+  try {
+    const result = await request(`${base}/${targetTab}`)
+    if (requestId !== loadGeneration || tab.value !== targetTab) {
+      return
+    }
+    const list = Array.isArray(result) ? result : []
+    rows.value = list
+    if (targetTab === 'plans') {
+      planRows.value = list
+    }
+    loaded.value = true
+  } catch (cause) {
+    if (requestId !== loadGeneration) {
+      return
+    }
+    rows.value = []
+    if (targetTab === 'plans') {
+      planRows.value = []
+    }
+    throw cause
+  }
 }
 async function refreshAfterSave(message) {
   draft.value = null
@@ -130,7 +154,14 @@ async function refreshAfterSave(message) {
   }
 }
 function refresh() { return run(async () => { draft.value = null; await load() }) }
-function switchTab(next) { tab.value = next; return refresh() }
+function switchTab(next) {
+  if (tab.value !== next) {
+    rows.value = []
+    loaded.value = false
+  }
+  tab.value = next
+  return refresh()
+}
 function confirm(content) {
   return new Promise(resolve => uni.showModal({ title: '请确认', content, success: result => resolve(result.confirm), fail: () => resolve(false) }))
 }

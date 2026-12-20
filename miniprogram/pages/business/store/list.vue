@@ -142,9 +142,12 @@ const cities = ref<any[]>([]);
 const stores = ref<any[]>([]);
 const selectedCityId = ref('');
 const requestedCityId = ref('');
+const hasConsumedRouteCity = ref(false);
 const searchKeyword = ref('');
 const loading = ref(false);
 const hasMore = ref(true);
+let citiesRequestGeneration = 0;
+let storesRequestGeneration = 0;
 
 function normalizeRouteCityId(value: unknown): string {
 	if (typeof value !== 'string') return '';
@@ -167,6 +170,8 @@ const cityOptions = computed(() => [
 	...cities.value
 ]);
 
+const hasSearchKeyword = computed(() => searchKeyword.value.trim().length > 0);
+
 const filteredStores = computed(() => {
 	const keyword = searchKeyword.value.trim().toLowerCase();
 	if (!keyword) {
@@ -179,7 +184,7 @@ const filteredStores = computed(() => {
 });
 
 const isSearchEmpty = computed(() =>
-	!loading.value && stores.value.length > 0 && filteredStores.value.length === 0
+	!loading.value && hasSearchKeyword.value && filteredStores.value.length === 0
 );
 
 const emptyStateText = computed(() =>
@@ -196,6 +201,7 @@ const emptyStateButtonText = computed(() => {
 // ==================== 生命周期 ====================
 onLoad((options) => {
 	requestedCityId.value = normalizeRouteCityId(options?.cityId);
+	hasConsumedRouteCity.value = false;
 	void loadCities();
 });
 
@@ -205,24 +211,49 @@ onLoad((options) => {
  * 加载城市列表
  */
 async function loadCities() {
+	const requestId = ++citiesRequestGeneration;
+	const storeBaselineGeneration = storesRequestGeneration;
 	try {
 		loading.value = true;
 		const res = await getCities();
+		if (requestId !== citiesRequestGeneration) {
+			return;
+		}
 		cities.value = Array.isArray(res) ? res : [];
 
-		const matchedCity = requestedCityId.value
-			? cities.value.find(city => city.id === requestedCityId.value)
-			: null;
-		selectedCityId.value = matchedCity ? matchedCity.id : '';
-		await loadStores();
+		if (!hasConsumedRouteCity.value) {
+			hasConsumedRouteCity.value = true;
+			const initialCityId = requestedCityId.value;
+			requestedCityId.value = '';
+			const matchedCity = initialCityId
+				? cities.value.find(city => city.id === initialCityId)
+				: null;
+			selectedCityId.value = matchedCity ? matchedCity.id : '';
+		} else if (
+			selectedCityId.value &&
+			!cities.value.some(city => city.id === selectedCityId.value)
+		) {
+			selectedCityId.value = '';
+		}
+
+		if (storesRequestGeneration === storeBaselineGeneration) {
+			await loadStores();
+		}
 	} catch (error) {
+		if (requestId !== citiesRequestGeneration) {
+			return;
+		}
+		stores.value = [];
+		hasMore.value = false;
 		logger.error('加载城市列表失败:', error);
 		uni.showToast({
 			title: '加载失败',
 			icon: 'none'
 		});
 	} finally {
-		loading.value = false;
+		if (requestId === citiesRequestGeneration && storesRequestGeneration === storeBaselineGeneration) {
+			loading.value = false;
+		}
 	}
 }
 
@@ -230,19 +261,30 @@ async function loadCities() {
  * 加载门店列表
  */
 async function loadStores() {
+	const requestId = ++storesRequestGeneration;
 	try {
 		loading.value = true;
 		const res = await getStores(selectedCityId.value);
+		if (requestId !== storesRequestGeneration) {
+			return;
+		}
 		stores.value = Array.isArray(res) ? res : [];
 		hasMore.value = false;
 	} catch (error) {
+		if (requestId !== storesRequestGeneration) {
+			return;
+		}
+		stores.value = [];
+		hasMore.value = false;
 		logger.error('加载门店列表失败:', error);
 		uni.showToast({
 			title: '加载失败',
 			icon: 'none'
 		});
 	} finally {
-		loading.value = false;
+		if (requestId === storesRequestGeneration) {
+			loading.value = false;
+		}
 	}
 }
 
@@ -250,6 +292,11 @@ async function loadStores() {
  * 选择城市
  */
 function selectCity(cityId: string) {
+	hasConsumedRouteCity.value = true;
+	requestedCityId.value = '';
+	if (selectedCityId.value !== cityId) {
+		stores.value = [];
+	}
 	selectedCityId.value = cityId;
 	void loadStores();
 }
