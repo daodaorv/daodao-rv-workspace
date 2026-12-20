@@ -22,12 +22,12 @@ function compile(path, exposed = '') {
 }
 
 const homeScript = compile('pages/index/index.vue', '\nexport { unreadCount, openNotifications }')
-const loginScript = compile('pages/auth/login.vue', '\nexport { agreed, loginType, usernameForm, handleLogin, handleWechatOneClickLogin, finishWechatLogin }')
+const loginScript = compile('pages/auth/login.vue', '\nexport { agreed, loginType, usernameForm, handleLogin, handleWechatOneClickLogin, finishWechatLogin, handleOneClickLogin }')
 const completeInfoScript = compile('pages/profile-sub/complete-info.vue', '\nexport { userInfo, handleSave, handleSkip }')
 const authScript = compile('utils/auth.ts')
 const authSessionScript = compile('utils/auth-session.ts')
 
-function setup(destination = home) {
+function setup(destination = home, { platform = 'h5', isNewUser = true } = {}) {
   const stack = []
   const storage = new Map()
   const listeners = new Map()
@@ -35,7 +35,7 @@ function setup(destination = home) {
   const timers = []
   const savedProfiles = []
   const logger = { debug() {}, info() {}, error() {} }
-  let show, load, unload
+  let show, load, unload, mount
 
   function open(url) {
     const [path, query] = url.split('?')
@@ -64,7 +64,10 @@ function setup(destination = home) {
   }
   const account = { token: 'token-A', refreshToken: 'refresh-A', userInfo: { id: 'A', phone: 'wechat_A' } }
   const deps = {
-    vue: { ref: value => ({ value }), computed: fn => ({ get value() { return fn() } }), onMounted() {}, onUnmounted() {} },
+    vue: {
+      ref: value => ({ value }), computed: fn => ({ get value() { return fn() } }),
+      onMounted: callback => { mount = callback }, onUnmounted() {}
+    },
     '@dcloudio/uni-app': {
       onShow: callback => { show = callback },
       onLoad: callback => { load = callback },
@@ -75,6 +78,10 @@ function setup(destination = home) {
     '@/api/auth': {
       loginWithUsername: async () => account,
       wechatLogin: async () => ({ ...account, isNewUser: true }),
+      alipayLogin: async () => ({ ...account, isNewUser }),
+      douyinLogin: async () => ({ ...account, isNewUser }),
+      getPlatform: () => platform,
+      supportOneClickLogin: () => true,
       updateUserProfile: async profile => {
         savedProfiles.push(profile)
         return { avatar: '/avatar.png', avatarAssetId: profile.avatarAssetId }
@@ -104,6 +111,7 @@ function setup(destination = home) {
   const signIn = ({ token = account.token, id = account.userInfo.id } = {}) => auth.saveLoginInfo(token, account.refreshToken, { id })
   const loginPage = () => {
     const page = run(loginScript)
+    mount()
     page.agreed.value = true
     return page
   }
@@ -114,7 +122,11 @@ function setup(destination = home) {
   }
   return {
     page, pending, stack, current, open, uni, auth, authSession, signIn, loginPage, profilePage, savedProfiles,
-    show, unload, listeners, finishDelay: () => timers.find(({ delay }) => delay === 1500).callback()
+    show, unload, listeners, finishDelay: () => {
+      const index = timers.findIndex(({ delay }) => delay === 1500)
+      assert.notEqual(index, -1)
+      timers.splice(index, 1)[0].callback()
+    }
   }
 }
 
@@ -158,6 +170,49 @@ for (const [action, handler] of [['保存', 'handleSave'], ['跳过', 'handleSki
     assert.equal(fixture.current(), notifications)
     fixture.uni.navigateBack()
     assert.equal(fixture.current(), home)
+  })
+}
+
+for (const [platform, name] of [['alipay', '支付宝'], ['douyin', '抖音']]) {
+  for (const [action, handler] of [['保存', 'handleSave'], ['跳过', 'handleSkip']]) {
+    test(`新${name}账号${action}资料后进入通知页`, async () => {
+      const fixture = setup(home, { platform })
+      fixture.page.openNotifications()
+      fixture.loginPage().handleOneClickLogin()
+      await setImmediate()
+      fixture.finishDelay()
+      assert.equal(fixture.current(), completeInfo)
+      const profile = fixture.profilePage()
+      profile.userInfo.value = { nickname: '测试车友', avatarAssetId: 'asset-A', gender: 0 }
+      await profile[handler]()
+      assert.equal(fixture.savedProfiles.length, 1)
+      fixture.finishDelay()
+      assert.equal(fixture.current(), notifications)
+      fixture.uni.navigateBack()
+      assert.equal(fixture.current(), home)
+    })
+  }
+
+  test(`${name}一般登录保留已有账号返回上一页和新账号完善资料后回首页`, async () => {
+    const route = '/pages/profile-sub/favorites'
+    const existing = setup(route, { platform, isNewUser: false })
+    existing.auth.requireLogin(route)
+    existing.loginPage().handleOneClickLogin()
+    await setImmediate()
+    existing.finishDelay()
+    assert.equal(existing.current(), route)
+    assert.equal(existing.stack.length, 1)
+
+    const fresh = setup(route, { platform })
+    fresh.auth.requireLogin(route)
+    fresh.loginPage().handleOneClickLogin()
+    await setImmediate()
+    fresh.finishDelay()
+    assert.equal(fresh.current(), completeInfo)
+    assert.equal(fresh.stack.at(-1).options.redirect, undefined)
+    await fresh.profilePage().handleSkip()
+    fresh.finishDelay()
+    assert.equal(fresh.current(), home)
   })
 }
 

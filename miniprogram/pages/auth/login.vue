@@ -479,16 +479,20 @@ const handleWechatOneClickLogin = async () => {
 	}
 }
 
+const openCompleteInfoAfterLogin = () => {
+	uni.redirectTo({
+		url: buildRedirectUrl('/pages/profile-sub/complete-info', {
+			from: 'login',
+			redirect: getRedirectUrl() === NOTIFICATIONS_URL ? NOTIFICATIONS_URL : undefined
+		})
+	})
+}
+
 const finishWechatLogin = (isNewUser = pendingWechatLogin.value?.isNewUser ?? false) => {
 	showWechatPhonePrompt.value = false
 	pendingWechatLogin.value = null
 	if (isNewUser) {
-		uni.redirectTo({
-			url: buildRedirectUrl('/pages/profile-sub/complete-info', {
-				from: 'login',
-				redirect: getRedirectUrl() === NOTIFICATIONS_URL ? NOTIFICATIONS_URL : undefined
-			})
-		})
+		openCompleteInfoAfterLogin()
 	} else {
 		handleLoginSuccess()
 	}
@@ -570,11 +574,7 @@ const handleOneClickLogin = () => {
 							duration: 1500
 						})
 
-						setTimeout(() => {
-							uni.redirectTo({
-								url: '/pages/profile-sub/complete-info?from=login'
-							})
-						}, 1500)
+						setTimeout(openCompleteInfoAfterLogin, 1500)
 					} else {
 						logger.debug('[支付宝登录] 老用户，直接跳转首页')
 						uni.showToast({
@@ -645,11 +645,7 @@ const handleOneClickLogin = () => {
 							duration: 1500
 						})
 
-						setTimeout(() => {
-							uni.redirectTo({
-								url: '/pages/profile-sub/complete-info?from=login'
-							})
-						}, 1500)
+						setTimeout(openCompleteInfoAfterLogin, 1500)
 					} else {
 						logger.debug('[抖音登录] 老用户，直接跳转首页')
 						uni.showToast({
