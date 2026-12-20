@@ -25,7 +25,8 @@ const migrations = [
   '20261126001100_campsite_refund_receipts',
   '20261126092000_hosting_charge_authorization',
   '20261127000100_hosting_order_completion_snapshot',
-  '20261128000100_hosting_termination_time'
+  '20261128000100_hosting_termination_time',
+  '20261220000100_drop_account_address'
 ]
 const columns = new Map([
   ['Order', ['cancellationRequestStatus', 'specialOfferId']],
@@ -58,6 +59,9 @@ async function verifySchema(client, databaseName) {
   `
   const tableName = name => Number(identity.lowerCaseTableNames) === 0 ? name : name.toLowerCase()
   const actual = new Set(rows.map(row => `${tableName(row.tableName)}.${row.columnName}`))
+  if (rows.some(row => row.tableName.toLowerCase() === 'accountaddress')) {
+    throw new Error('retired AccountAddress table still exists')
+  }
   for (const [table, expected] of columns) {
     for (const column of expected) {
       if (!actual.has(`${tableName(table)}.${column}`)) throw new Error(`missing schema marker ${table}.${column}`)

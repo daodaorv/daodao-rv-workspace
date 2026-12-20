@@ -53,7 +53,7 @@ describe('静态停放管理台动态起步价派生', () => {
     ).toBe('户外 ¥1500/3个月起')
   })
 
-  it('必杀变异 3 + 严格镜像后端口径：严格 active===true、允许 50 分季套餐、排除 50000 分/1 分异常单月与非法金额', () => {
+  it('仅展示启用的合法周期套餐，接受自定义单月正整数分价格', () => {
     for (const invalidActive of [false, undefined, null, '', 'false', 'true', 1] as unknown[]) {
       expect(
         isSellableStaticParkingPlan({ parkingType: 'outdoor', months: 1, packageFee: 59800, active: invalidActive as boolean })
@@ -61,8 +61,8 @@ describe('静态停放管理台动态起步价派生', () => {
     }
 
     expect(isSellableStaticParkingPlan({ parkingType: 'outdoor', months: 3, packageFee: 50, active: true })).toBe(true)
-    expect(isSellableStaticParkingPlan({ parkingType: 'outdoor', months: 1, packageFee: 50000, active: true })).toBe(false)
-    expect(isSellableStaticParkingPlan({ parkingType: 'outdoor', months: 1, packageFee: 1, active: true })).toBe(false)
+    expect(isSellableStaticParkingPlan({ parkingType: 'outdoor', months: 1, packageFee: 50000, active: true })).toBe(true)
+    expect(isSellableStaticParkingPlan({ parkingType: 'outdoor', months: 1, packageFee: 1, active: true })).toBe(true)
     expect(isSellableStaticParkingPlan({ parkingType: 'outdoor', months: 2, packageFee: 59800, active: true })).toBe(false)
 
     const summary = formatStaticParkingStartingPrice([
@@ -70,15 +70,14 @@ describe('静态停放管理台动态起步价派生', () => {
       { parkingType: 'outdoor', months: 1, packageFee: -100, active: true },
       { parkingType: 'outdoor', months: 1, packageFee: Number.NaN, active: true },
       { parkingType: 'outdoor', months: 1, packageFee: Number.POSITIVE_INFINITY, active: true },
-      { parkingType: 'outdoor', months: 1, packageFee: 1, active: true },
+      { parkingType: 'outdoor', months: 1, packageFee: 0.5, active: true },
       { parkingType: 'outdoor', months: 1, packageFee: 50000, active: true },
       { parkingType: 'outdoor', months: 3, packageFee: 50, active: true },
       { parkingType: 'indoor', months: 1, packageFee: 1, active: true },
       { parkingType: 'indoor', months: 1, packageFee: 99800, active: undefined },
       { parkingType: 'indoor', months: 3, packageFee: 279900, active: true }
     ])
-    expect(summary).toBe('户外 ¥0.5/3个月起 · 室内 ¥2799/3个月起')
-    expect(summary).not.toContain('0.01')
+    expect(summary).toBe('户外 ¥500/月起 · 室内 ¥0.01/月起')
   })
 
   it('同时存在户外与室内公开可售单月套餐时按月起展示，缺失单月时按实标周期', () => {

@@ -131,6 +131,7 @@ import dayjs from 'dayjs';
 import { onLoad, onReady, onShow } from '@dcloudio/uni-app';
 import { specialOrderIdentity } from '@/utils/special-offer';
 import { rebookRental } from './rebook-rental';
+import { getOrderRatingAction } from './rating-navigation';
 import { takeOrderListFilterReset } from '@/utils/order-list-navigation';
 import { getUserOrders, cancelOrder, hideOrder, unhideOrder } from '@/api/order';
 import { requireLogin, isLoggedIn, buildRedirectUrl } from '@/utils/auth';
@@ -211,6 +212,8 @@ const loadOrders = async (append = false) => {
 				pickupStoreName: order.pickupStore?.name || '未知门店',
 				totalAmount: order.actualAmount ?? order.totalAmount ?? 0,
 				vehicleId: order.vehicleId || order.vehicle?.id || '',
+				hasRated: order.hasRated,
+				ratingId: order.ratingId ?? null,
 				storePhone: order.pickupStore?.phone || '',
 				paymentSummary: order.paymentSummary ?? null,
 				transferProofSubmitted: Boolean(order.transferProofSubmitted),
@@ -276,6 +279,8 @@ const getOrderActions = (order: any) => {
 	if (hideableOrderStatuses.has(normalizedStatus)) {
 		const actions = [{ text: '隐藏记录', primary: false, code: 'hide' }];
 		if (normalizedStatus === 'completed') {
+			const ratingAction = getOrderRatingAction(order);
+			if (ratingAction) actions.push({ text: ratingAction.text, primary: false, code: 'rating' });
 			actions.push({ text: '再次预订', primary: true, code: 'rebook' });
 		}
 		return actions;
@@ -340,6 +345,11 @@ const handleAction = (action: any, order: any) => {
 		case 'rebook':
 			handleRebook(order);
 			break;
+		case 'rating': {
+			const ratingAction = getOrderRatingAction(order);
+			if (ratingAction) uni.navigateTo({ url: ratingAction.url });
+			break;
+		}
 	}
 };
 

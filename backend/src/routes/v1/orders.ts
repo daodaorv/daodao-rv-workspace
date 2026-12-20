@@ -1,3 +1,4 @@
+import { pendingRentalSplit } from '../../lib/pending-rental-split.js'
 import { freezeRentalShareReward } from '../../services/rental-share-reward.js'
 import { resolveRentalCommissionAtBooking } from '../../services/rental-commission.js'
 import { scheduleRentalReturnSms } from '../../services/rental-return-sms-service.js'
@@ -6,7 +7,7 @@ import { hostingAllowsNewRental, requireListedHostingForRental } from '../../ser
 import { queryOnlinePayment } from '../../services/online-payment-gateway.js'
 import { toCustomerRentalPayment, toCustomerRentalRefund } from '../../services/customer-rental-transactions.js'
 import { advanceRentalAfterIncidentTopUp } from '../../services/rental-incident-top-up.js'
-import { isRentalVehicleChange } from '../../services/rental-payment-progression-service.js'
+import { isRentalVehicleChange, rentalTransferBlock } from '../../services/rental-payment-progression-service.js'
 import { listRentalMembershipBenefits, rentalBenefitSelectionSchema, reserveRentalMembershipBenefits } from '../../services/rental-membership-benefit-service.js'
 import { createBusinessHttpError } from '../../lib/http-error.js'
 import { loadVehicleRentalQuote } from '../../services/vehicle-rental-pricing-service.js'
@@ -799,6 +800,7 @@ async function enrichOrderPayloads(
     includeAftersale?: boolean
     includeAftersaleTimeline?: boolean
     includeTransactions?: boolean
+    splitAccountId?: string
   } = {}
 ) {
   if (orders.length === 0) {
@@ -808,7 +810,7 @@ async function enrichOrderPayloads(
   const orderIds = orders.map((order) => order.id)
   const orderNos = orders.map((order) => order.orderNo)
 
-  const [payments, refunds, settlements, proofs, aftersaleSummaries, aftersaleTimelines] = await Promise.all([
+  const [payments, refunds, settlements, proofs, aftersaleSummaries, aftersaleTimelines, ratings] = await Promise.all([
     prisma.payment.findMany({
       where: {
         orderId: {
@@ -836,7 +838,12 @@ async function enrichOrderPayloads(
       }
     }),
     options.includeAftersale ? buildAftersaleSummaryByOrderId(orderIds) : Promise.resolve(new Map<string, ReturnType<typeof createEmptyAftersaleSummary>>()),
-    options.includeAftersaleTimeline ? buildAftersaleTimelineByOrderId(orderIds) : Promise.resolve(new Map<string, PublicAftersaleTimelineItem[]>())
+    options.includeAftersaleTimeline ? buildAftersaleTimelineByOrderId(orderIds) : Promise.resolve(new Map<string, PublicAftersaleTimelineItem[]>()),
+    prisma.ratingReview.findMany({
+      where: { orderId: { in: orderIds }, type: 'VEHICLE' },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      select: { id: true, orderId: true, accountId: true }
+    })
   ])
 
   const latestPaymentByOrderId = new Map<string, (typeof payments)[number]>()
@@ -866,6 +873,7 @@ async function enrichOrderPayloads(
     proofsByOrderNo.set(proof.orderNo, current)
   }
   const settlementByOrderId = new Map(settlements.map(settlement => [settlement.orderId, settlement]))
+  const ratingsByOrderId = groupByOrderId(ratings)
 
   return orders.map((order) => {
     const basePayload = toOrderPayload(order)
@@ -878,9 +886,16 @@ async function enrichOrderPayloads(
     const netPaid = successfulPayments.reduce((sum, payment) => sum + payment.amount, 0) -
       orderRefunds.filter(refund => refund.status === 'succeeded').reduce((sum, refund) => sum + refund.amount, 0)
     const hasVehicleChange = isRentalVehicleChange(order.pricingSnapshot)
+    const ratingId = ratingsByOrderId.get(order.id)?.find(rating => rating.accountId === order.accountId)?.id ?? null
 
     return {
       ...basePayload,
+      ...(options.splitAccountId === order.accountId ? {
+        pendingSplitPayment: pendingRentalSplit(order, payments),
+        bankTransferAllowed: !rentalTransferBlock(order, payments.filter(payment => payment.orderId === order.id), orderRefunds)
+      } : {}),
+      hasRated: ratingId !== null,
+      ratingId,
       ...(hasVehicleChange ? { paymentReconciliation: {
         netPaidAmount: centsToYuan(netPaid),
         topUpAmount: centsToYuan(Math.max(0, order.actualAmount - netPaid)),
@@ -2371,7 +2386,8 @@ export async function registerOrderRoutes(app: FastifyInstance) {
       includeProofs: true,
       includeAftersale: true,
       includeAftersaleTimeline: true,
-      includeTransactions: true
+      includeTransactions: true,
+      splitAccountId: request.user.sub
     })
     return success(payload)
   })

@@ -66,7 +66,6 @@ model Account {
   vehicleLocks                            VehicleLock[]
   orders                                  Order[]
   contacts                                Contact[]
-  addresses                               AccountAddress[]
   assignedFulfillmentTasks                FulfillmentTask[]                     @relation("FulfillmentTaskAssignee")
   assignedMallDeliveryTasks               MallDeliveryTask[]                    @relation("MallDeliveryAssignee")
   communityPosts                          CommunityPost[]                       @relation("CommunityPostAuthor")
@@ -3554,25 +3553,6 @@ model Contact {
   account            Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
 
   @@index([accountId, updatedAt])
-}
-
-model AccountAddress {
-  id         String   @id @default(cuid())
-  accountId  String
-  name       String @db.LongText
-  phone      String @db.LongText
-  province   String @db.LongText
-  city       String @db.LongText
-  district   String @db.LongText
-  detail     String @db.LongText
-  tag        String? @db.LongText
-  isDefault  Boolean  @default(false)
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
-  account    Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
-
-  @@index([accountId, updatedAt])
-  @@index([accountId, createdAt])
 }
 
 model Coupon {

@@ -1,7 +1,6 @@
 import { reviewSegmentedHostingPayout } from '../services/hosting-segment-payout.js'
 import { reviewHostingPickupEvidence } from '../services/hosting-pickup-review.js'
 import { postRentalCommissionAtCompletion } from '../services/rental-commission.js'
-import { staticParkingMonthlyFee } from '../lib/static-parking-pricing.js'
 import { createBusinessHttpError } from '../lib/http-error.js'
 import { vehicleTypeSchema } from '../lib/vehicle-type-schema.js'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
@@ -801,9 +800,6 @@ async function registerStaticParkingManagement(app: FastifyInstance, mobile: boo
       benefits: z.array(z.string().trim().min(1).max(100)).max(20)
     }).strict().parse(request.body)
     const { id, ...data } = body
-    if (data.active && data.months === 1 && data.packageFee !== staticParkingMonthlyFee[data.parkingType]) {
-      throw createBusinessHttpError(400, '单月套餐须按户外 598 元、室内 998 元上架')
-    }
     try {
       if (id) {
         const original = await app.prisma.staticParkingPlan.findUnique({ where: { id } })

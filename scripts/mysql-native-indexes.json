@@ -138,9 +138,6 @@
     "unique index `cooperationbillrequest_active_receipt_ref_key`(((case when((`kind` = _utf8mb4'receipt')and(`status` in(_utf8mb4'pending',_utf8mb4'approved')))then(cast(`receiptreference` as char(191)charset utf8mb4)collate utf8mb4_bin)else null end)))",
     "unique index `cooperationbillrequest_active_refund_ref_key`(((case when((`kind` = _utf8mb4'refund')and(`status` in(_utf8mb4'pending',_utf8mb4'approved')))then(cast(`receiptreference` as char(191)charset utf8mb4)collate utf8mb4_bin)else null end)))"
   ],
-  "AccountAddress": [
-    "unique index `accountaddress_one_default_per_account_idx`(((case when(`isdefault` = true)then(cast(`accountid` as char(191)charset utf8mb4)collate utf8mb4_bin)else null end)))"
-  ],
   "CommunityPost": [
     "index `communitypost_authorid_fkey`(`authorid`)"
   ],

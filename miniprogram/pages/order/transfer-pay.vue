@@ -1,5 +1,10 @@
 <template>
   <view class="transfer-page">
+    <view v-if="!transferReady" class="section-card">
+      <text>{{ checking ? '正在核实转账资格…' : '暂时无法确认本订单可转账，请勿转账。' }}</text>
+      <button v-if="!checking" @tap="loadOrderSummary">重新加载订单</button>
+    </view>
+    <template v-else>
     <view class="section-card">
       <view class="section-title">订单信息</view>
       <view class="info-row">
@@ -138,12 +143,13 @@
         {{ submitButtonText }}
       </button>
     </view>
+    </template>
   </view>
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { onLoad } from '@dcloudio/uni-app'
+import { computed, onUnmounted, ref } from 'vue'
+import { onLoad, onShow } from '@dcloudio/uni-app'
 import { getOrderDetail } from '@/api/order'
 import { getTransferRecipient, uploadTransferProof, type TransferRecipient } from '@/api/payment'
 import { uploadAssetResult } from '@/api/upload'
@@ -158,6 +164,31 @@ const submitting = ref(false)
 const reviewSummary = ref<TransferProofReviewSummary | null>(null)
 const recipient = ref<TransferRecipient | null>(null)
 
+const checking = ref(false)
+let loadVersion = 0
+let verifiedId = ''
+let deadline = Infinity
+let expiryTimer: ReturnType<typeof setTimeout> | undefined
+const closeTransfer = () => {
+  clearTimeout(expiryTimer)
+  recipient.value = null
+  orderAmount.value = 0
+}
+const withinDeadline = () => {
+  if (Date.now() < deadline) return true
+  closeTransfer()
+  return false
+}
+const scheduleExpiry = () => {
+  if (Number.isFinite(deadline) && withinDeadline()) {
+    expiryTimer = setTimeout(scheduleExpiry, Math.min(2147483647, Math.max(0, deadline - Date.now())))
+  }
+}
+onUnmounted(() => {
+  loadVersion++
+  closeTransfer()
+})
+const transferReady = computed(() => !checking.value && !!recipient.value?.enabled && orderAmount.value > 0)
 const maxUploadCount = 3
 const uploadList = ref<Array<{ url: string; assetId: string; uploading: boolean }>>([
   { url: '', assetId: '', uploading: false }
@@ -168,7 +199,7 @@ const orderTypeText = '车辆租赁'
 const uploadedCount = computed(() => uploadList.value.filter((item) => item.assetId).length)
 
 const hasApprovedReview = computed(() => reviewSummary.value?.kind === 'approved')
-const canSubmit = computed(() => Boolean(recipient.value?.enabled) && uploadedCount.value > 0 && !uploadList.value.some((item) => item.uploading) && !submitting.value && !hasApprovedReview.value)
+const canSubmit = computed(() => transferReady.value && uploadedCount.value > 0 && !uploadList.value.some((item) => item.uploading) && !submitting.value && !hasApprovedReview.value)
 const submitButtonText = computed(() => {
   if (hasApprovedReview.value) {
     return '已审核通过'
@@ -190,7 +221,7 @@ const reviewStatusText = computed(() => {
 })
 
 const copyText = (text: string) => {
-  if (!text) {
+  if (!withinDeadline() || !transferReady.value || !text) {
     return
   }
 
@@ -205,20 +236,39 @@ const copyText = (text: string) => {
   })
 }
 
-const loadOrderSummary = async (currentOrderNo: string) => {
+const loadOrderSummary = async () => {
+  const version = ++loadVersion
+  checking.value = true
+  closeTransfer()
+  reviewSummary.value = null
   try {
-    const order = await getOrderDetail(currentOrderNo)
+    if (!orderNo.value) return
+    const order = await getOrderDetail(orderNo.value)
+    if (version !== loadVersion) return
+    const status = typeof order.status === 'string' ? order.status : order.status?.code
+    const amount = Number(order.actualAmount)
+    deadline = order.paymentDeadline == null ? Infinity : Date.parse(order.paymentDeadline)
+    if (order.cancellationRequestStatus === 'pending' || !withinDeadline()) return
+    if (!order.id?.trim() || (verifiedId && order.id !== verifiedId) || order.orderNo !== orderNo.value ||
+        status !== 'pending' || order.bankTransferAllowed !== true || order.pendingSplitPayment !== null ||
+        !Number.isFinite(amount) || amount <= 0) return
+    verifiedId = order.id
+    const account = await getTransferRecipient()
+    if (version !== loadVersion || !withinDeadline() || !account.enabled) return
     reviewSummary.value = getTransferProofReviewSummary(order)
-    if (!orderAmount.value) {
-      orderAmount.value = Number(order.actualAmount ?? order.totalAmount ?? 0)
-    }
+    if (hasApprovedReview.value) return
+    orderAmount.value = amount
+    recipient.value = account
+    scheduleExpiry()
   } catch (error) {
     logger.error('加载转账订单摘要失败', error)
+  } finally {
+    if (version === loadVersion) checking.value = false
   }
 }
 
 const chooseImage = (index: number) => {
-  if (uploadList.value[index]?.uploading) {
+  if (!withinDeadline() || !transferReady.value || uploadList.value[index]?.uploading) {
     return
   }
 
@@ -228,7 +278,7 @@ const chooseImage = (index: number) => {
     sourceType: ['camera', 'album'],
     success: async (result) => {
       const tempPath = result.tempFilePaths[0]
-      if (tempPath) {
+      if (tempPath && withinDeadline() && transferReady.value) {
         uploadList.value[index].url = tempPath
         await uploadImage(index, tempPath)
       }
@@ -316,7 +366,7 @@ const handleSaveOrder = async () => {
 }
 
 const handleSubmit = async () => {
-  if (!canSubmit.value) {
+  if (!withinDeadline() || !canSubmit.value) {
     if (hasApprovedReview.value) {
       uni.showToast({
         title: '当前凭证已审核通过，无需重复提交',
@@ -371,14 +421,10 @@ const handleSubmit = async () => {
 }
 
 onLoad((options = {}) => {
-  void getTransferRecipient().then(value => { recipient.value = value }).catch(error => { logger.error('加载转账收款账户失败', error) })
   orderNo.value = options.orderNo || ''
-  orderAmount.value = Number(options.amount || 0)
-
-  if (orderNo.value) {
-    void loadOrderSummary(orderNo.value)
-  }
+  verifiedId = options.orderId || ''
 })
+onShow(() => { void loadOrderSummary() })
 </script>
 
 <style scoped lang="scss">

@@ -2,6 +2,41 @@ import type { FastifyInstance } from 'fastify'
 import { prisma } from '../../lib/prisma.js'
 import { success } from '../../lib/response.js'
 
+async function summarizeStoreVehicles(storeIds: string[]) {
+  const summaries = new Map(storeIds.map(id => [id, { vehicleCount: 0, reviewCount: 0, scoreTotal: 0 }]))
+  if (!storeIds.length) return summaries
+
+  const vehicles = await prisma.vehicle.findMany({
+    where: { storeId: { in: storeIds }, status: { not: 'retired' } },
+    select: { id: true, storeId: true }
+  })
+  if (!vehicles.length) return summaries
+
+  const ratings = await prisma.ratingReview.groupBy({
+    by: ['targetId'],
+    where: { type: 'VEHICLE', status: 'PUBLISHED', targetId: { in: vehicles.map(vehicle => vehicle.id) } },
+    _sum: { rating: true },
+    _count: { _all: true }
+  })
+  const ratingsByVehicle = new Map(ratings.map(rating => [rating.targetId, rating]))
+  for (const vehicle of vehicles) {
+    const summary = summaries.get(vehicle.storeId)!
+    const rating = ratingsByVehicle.get(vehicle.id)
+    summary.vehicleCount += 1
+    summary.reviewCount += rating?._count._all ?? 0
+    summary.scoreTotal += rating?._sum.rating ?? 0
+  }
+  return summaries
+}
+
+function publicStoreMetrics(summary?: { vehicleCount: number; reviewCount: number; scoreTotal: number }) {
+  return {
+    vehicleCount: summary?.vehicleCount ?? 0,
+    reviewCount: summary?.reviewCount ?? 0,
+    rating: summary?.reviewCount ? Math.round(summary.scoreTotal / summary.reviewCount * 10) / 10 : 0
+  }
+}
+
 export async function registerStoreRoutes(app: FastifyInstance) {
   app.get('/v1/stores/cities', async () => {
     const cities = await prisma.city.findMany({
@@ -37,6 +72,7 @@ export async function registerStoreRoutes(app: FastifyInstance) {
       include: { city: true },
       orderBy: [{ cityId: 'asc' }, { name: 'asc' }]
     })
+    const summaries = await summarizeStoreVehicles(stores.map(store => store.id))
 
     return success(
       stores.map((store) => ({
@@ -52,8 +88,7 @@ export async function registerStoreRoutes(app: FastifyInstance) {
         images: store.images,
         facilities: store.facilities,
         services: store.services,
-        vehicleCount: store.vehicleCount,
-        rating: store.rating,
+        ...publicStoreMetrics(summaries.get(store.id)),
         supportsCrossStoreReturn: store.supportsCrossStoreReturn
       }))
     )
@@ -72,6 +107,7 @@ export async function registerStoreRoutes(app: FastifyInstance) {
     if (!store) {
       return reply.status(404).send({ code: 404, message: '门店不存在', data: null })
     }
+    const summaries = await summarizeStoreVehicles([store.id])
 
     return success({
       id: store.id,
@@ -88,9 +124,7 @@ export async function registerStoreRoutes(app: FastifyInstance) {
       images: store.images,
       facilities: store.facilities,
       services: store.services,
-      vehicleCount: store.vehicleCount,
-      rating: store.rating,
-      reviewCount: store.reviewCount,
+      ...publicStoreMetrics(summaries.get(store.id)),
       supportsCrossStoreReturn: store.supportsCrossStoreReturn
     })
   })

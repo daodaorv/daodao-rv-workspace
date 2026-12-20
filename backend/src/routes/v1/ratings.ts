@@ -6,7 +6,7 @@ import { persistMultipartUpload } from '../../lib/upload-asset.js'
 import { createBusinessHttpError } from '../../lib/http-error.js'
 
 const ratingTypeSchema = z.enum(['VEHICLE', 'CAMPSITE', 'TOUR'])
-const ratingStatusSchema = z.enum(['PENDING', 'PUBLISHED', 'REJECTED'])
+const ratingStatusSchema = z.enum(['PENDING', 'PUBLISHED', 'REJECTED', 'HIDDEN'])
 
 const createRatingSchema = z.object({
   orderId: z.string().trim().min(1),
@@ -21,6 +21,7 @@ const createRatingSchema = z.object({
 })
 
 const updateRatingSchema = z.object({
+  expectedUpdatedAt: z.string().datetime(),
   rating: z.coerce.number().int().min(1).max(5).optional(),
   content: z.string().trim().min(10).max(500).optional(),
   images: z.array(z.string()).max(9).optional(),
@@ -183,14 +184,19 @@ export async function registerRatingRoutes(app: FastifyInstance) {
 
   app.get('/v1/ratings/:id', { preHandler: [app.authenticate] }, async (request, reply) => {
     const params = request.params as { id: string }
-    const rating = await prisma.ratingReview.findFirst({
-      where: { id: params.id, accountId: request.user.sub },
-      include: { account: { select: { nickname: true, avatarAsset: { select: { url: true } } } } }
-    })
-    if (!rating) {
-      return reply.status(404).send({ code: 404, message: 'rating not found', data: null })
-    }
-    return success(toRatingPayload(rating))
+    const [rating, images] = await prisma.$transaction([
+      prisma.ratingReview.findFirst({
+        where: { id: params.id, accountId: request.user.sub },
+        include: { account: { select: { nickname: true, avatarAsset: { select: { url: true } } } } }
+      }),
+      prisma.fileAssetReference.findMany({
+        where: { ownerType: 'rating', ownerId: params.id, field: 'images' },
+        orderBy: { sort: 'asc' },
+        select: { assetId: true }
+      })
+    ], { isolationLevel: 'RepeatableRead' })
+    if (!rating) return reply.status(404).send({ code: 404, message: '评价不存在', data: null })
+    return success({ ...toRatingPayload(rating), imageAssetIds: images.map(image => image.assetId) })
   })
 
   app.put('/v1/ratings/:id', { preHandler: [app.authenticate] }, async (request, reply) => {
@@ -219,14 +225,20 @@ export async function registerRatingRoutes(app: FastifyInstance) {
         }
       }
 
-      const updatedRating = await tx.ratingReview.update({
-        where: { id: params.id },
+      const expected = new Date(body.expectedUpdatedAt)
+      const changed = await tx.ratingReview.updateMany({
+        where: { id: params.id, accountId: request.user.sub, updatedAt: expected },
         data: {
+          updatedAt: new Date(Math.max(Date.now(), expected.getTime() + 1)),
           ...(typeof body.rating === 'number' ? { rating: body.rating } : {}),
           ...(typeof body.content === 'string' ? { content: body.content } : {}),
           ...(body.images ? { images: body.images } : {}),
           ...(body.tags ? { tags: body.tags } : {})
-        },
+        }
+      })
+      if (changed.count !== 1) throw createBusinessHttpError(409, '评价已更新，请重新打开后再修改')
+      const updatedRating = await tx.ratingReview.findUniqueOrThrow({
+        where: { id: params.id },
         include: { account: { select: { nickname: true, avatarAsset: { select: { url: true } } } } }
       })
 

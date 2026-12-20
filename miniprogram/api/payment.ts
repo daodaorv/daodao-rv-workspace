@@ -12,6 +12,7 @@ export interface CreatePaymentParams {
   orderNo?: string
   paymentMethod: string
   amount: number
+  retryPaymentNo?: string
   splitPayment?: Array<{ method: string; amount: number }>
   paymentPassword?: string
 }
@@ -62,7 +63,7 @@ export interface TransferProofResult {
 }
 
 export function createPayment(data: CreatePaymentParams) {
-  return post<CreatePaymentResult>('/v1/payments', { ...data }).then((response) => response.data)
+  return post<CreatePaymentResult | { balanceAmount: number; channelPayment: CreatePaymentResult }>('/v1/payments', { ...data }).then((response) => response.data)
 }
 
 export function getPaymentStatus(paymentNo: string) {

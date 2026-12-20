@@ -288,18 +288,6 @@
 					}
 				},
 				{
-					"path": "address",
-					"style": {
-						"navigationBarTitleText": "地址管理"
-					}
-				},
-				{
-					"path": "address-edit",
-					"style": {
-						"navigationBarTitleText": "编辑地址"
-					}
-				},
-				{
 					"path": "password-login",
 					"style": {
 						"navigationBarTitleText": "修改登录密码"

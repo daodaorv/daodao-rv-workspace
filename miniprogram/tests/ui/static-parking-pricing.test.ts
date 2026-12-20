@@ -111,20 +111,15 @@ test('strictly requires boolean active === true and mirrors backend sellableStat
     assert.equal(isMobileSellablePlan(candidate), false, `mobile 不应接受 active=${String(invalidActive)}`)
   }
 
-  // 与 backend/src/lib/static-parking-pricing.ts 100% 一致的边界数据集：
-  // - 允许 50 分 3 个月套餐（months in [3,12] && packageFee > 0）
-  // - 排除 50000 分户外单月、1 分单月（months===1 必须匹配户外 59800 / 室内 99800）
-  // - 排除 0 / -100 / NaN / Infinity 与非法周期 months: 2
   const backendMirrorCases = [
-    // 场景 A：50 分季度套餐合法，50000 分与 1 分户外单月均被排除 -> 展示 户外 ¥0.5/3个月起
     {
-      name: '50分季度套餐合法且非定额单月被排除',
+      name: '自定义单月优先于季度，允许一分钱套餐',
       dataset: [
         { parkingType: 'outdoor', months: 1, packageFee: 0, active: true },
         { parkingType: 'outdoor', months: 1, packageFee: -100, active: true },
         { parkingType: 'outdoor', months: 1, packageFee: Number.NaN, active: true },
         { parkingType: 'outdoor', months: 1, packageFee: Number.POSITIVE_INFINITY, active: true },
-        { parkingType: 'outdoor', months: 1, packageFee: 1, active: true },
+        { parkingType: 'outdoor', months: 1, packageFee: 0.5, active: true },
         { parkingType: 'outdoor', months: 1, packageFee: 50000, active: true },
         { parkingType: 'outdoor', months: 2, packageFee: 20000, active: true },
         { parkingType: 'outdoor', months: 3, packageFee: 50, active: true },
@@ -132,27 +127,24 @@ test('strictly requires boolean active === true and mirrors backend sellableStat
         { parkingType: 'indoor', months: 1, packageFee: 99800, active: undefined },
         { parkingType: 'indoor', months: 3, packageFee: 279900, active: true }
       ],
-      expected: '户外 ¥0.5/3个月起 · 室内 ¥2799/3个月起'
+      expected: '户外 ¥500/月起 · 室内 ¥0.01/月起'
     },
-    // 场景 B：标准户外 59800 / 室内 99800 单月与异常单月并存 -> 三端一致输出 户外 ¥598/月起 · 室内 ¥998/月起
     {
-      name: '标准单月与异常单月并存',
+      name: '同类在售单月展示最低价',
       dataset: [
-        { parkingType: 'outdoor', months: 1, packageFee: 1, active: true },
         { parkingType: 'outdoor', months: 1, packageFee: 50000, active: true },
         { parkingType: 'outdoor', months: 1, packageFee: 59800, active: true },
-        { parkingType: 'indoor', months: 1, packageFee: 1, active: true },
         { parkingType: 'indoor', months: 1, packageFee: 88800, active: true },
         { parkingType: 'indoor', months: 1, packageFee: 99800, active: true }
       ],
-      expected: '户外 ¥598/月起 · 室内 ¥998/月起'
+      expected: '户外 ¥500/月起 · 室内 ¥888/月起'
     },
     // 场景 C：仅有非法单月/未激活套餐 -> 三端一致兜底
     {
       name: '无公开可售套餐兜底',
       dataset: [
-        { parkingType: 'outdoor', months: 1, packageFee: 1, active: true },
-        { parkingType: 'outdoor', months: 1, packageFee: 50000, active: true },
+        { parkingType: 'outdoor', months: 1, packageFee: 0.5, active: true },
+        { parkingType: 'outdoor', months: 1, packageFee: 0, active: true },
         { parkingType: 'outdoor', months: 1, packageFee: 59800, active: false },
         { parkingType: 'indoor', months: 1, packageFee: 99800, active: null }
       ],
@@ -167,7 +159,6 @@ test('strictly requires boolean active === true and mirrors backend sellableStat
     assert.equal(miniResult, item.expected, `[miniprogram] ${item.name}`)
     assert.equal(adminResult, item.expected, `[admin] ${item.name}`)
     assert.equal(mobileResult, item.expected, `[mobile] ${item.name}`)
-    assert.doesNotMatch(miniResult, /0\.01/)
   }
 })
 

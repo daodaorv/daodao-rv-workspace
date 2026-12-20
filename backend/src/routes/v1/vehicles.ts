@@ -32,6 +32,44 @@ function isPublicRentalVehicle(vehicle: { businessForms: Prisma.JsonValue; statu
     vehicle.status === 'available' && vehicle.brandModelProfile?.status === 'active'
 }
 
+async function loadPublicVehicleRatings(vehicleId: string, page: number, pageSize: number) {
+  const where = { type: 'VEHICLE', targetId: vehicleId, status: 'PUBLISHED' }
+  const [aggregate, reviews] = await prisma.$transaction([
+    prisma.ratingReview.aggregate({ where, _count: { _all: true }, _avg: { rating: true } }),
+    prisma.ratingReview.findMany({
+      where,
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      skip: (page - 1) * pageSize,
+      take: pageSize,
+      select: {
+        id: true,
+        rating: true,
+        content: true,
+        createdAt: true,
+        images: true,
+        account: { select: { nickname: true, avatarAsset: { select: { url: true } } } }
+      }
+    })
+  ])
+  const total = aggregate._count._all
+  return {
+    list: reviews.map(review => ({
+      id: review.id,
+      userName: review.account.nickname || '用户',
+      userAvatar: review.account.avatarAsset?.url ?? '',
+      rating: review.rating,
+      content: review.content,
+      date: review.createdAt.toISOString().slice(0, 10),
+      images: Array.isArray(review.images) ? review.images : []
+    })),
+    total,
+    averageRating: aggregate._avg.rating ?? 0,
+    page,
+    pageSize,
+    hasMore: page * pageSize < total
+  }
+}
+
 const lockBodySchema = z.object({
   vehicleId: z.string().min(1),
   orderNo: z.string().min(1).optional(),
@@ -297,6 +335,19 @@ export async function registerVehicleRoutes(app: FastifyInstance) {
     return success({ vehicleId: id, days })
   })
 
+  app.get('/v1/vehicles/:id/ratings', async (request, reply) => {
+    const { id } = request.params as { id: string }
+    const { page, pageSize } = listQuerySchema.pick({ page: true, pageSize: true }).parse(request.query)
+    const vehicle = await prisma.vehicle.findFirst({
+      where: { id, ...hostingAllowsNewRental },
+      select: { businessForms: true, status: true, brandModelProfile: { select: { status: true } } }
+    })
+    if (!vehicle || !isPublicRentalVehicle(vehicle)) {
+      return reply.status(404).send({ code: 404, message: '车辆不存在', data: null })
+    }
+    return success(await loadPublicVehicleRatings(id, page, pageSize))
+  })
+
   app.get('/v1/vehicles/:id', async (request, reply) => {
     const params = request.params as { id: string }
     const date = priceDate((request.query as { startDate?: string }).startDate)
@@ -316,18 +367,11 @@ export async function registerVehicleRoutes(app: FastifyInstance) {
       return reply.status(404).send({ code: 404, message: '车辆不存在', data: null })
     }
 
-    const priceRules = await loadActiveRentalPriceRules(prisma)
-    const summary = toVehicleListItem(vehicle, date, priceRules as RentalPriceRule[])
-    const reviewWhere = { type: 'VEHICLE', targetId: vehicle.id, status: 'PUBLISHED' }
-    const [vehicleReviewAggregate, vehicleReviews] = await Promise.all([
-      prisma.ratingReview.aggregate({ where: reviewWhere, _count: { _all: true }, _avg: { rating: true } }),
-      prisma.ratingReview.findMany({
-        where: reviewWhere,
-        orderBy: { createdAt: 'desc' },
-        take: 10,
-        include: { account: { select: { nickname: true, avatarAsset: { select: { url: true } } } } }
-      })
+    const [priceRules, vehicleRatings] = await Promise.all([
+      loadActiveRentalPriceRules(prisma),
+      loadPublicVehicleRatings(vehicle.id, 1, 10)
     ])
+    const summary = toVehicleListItem(vehicle, date, priceRules as RentalPriceRule[])
 
     return success({
       ...summary,
@@ -355,20 +399,12 @@ export async function registerVehicleRoutes(app: FastifyInstance) {
         { id: 'pickup', name: '门店交付', price: 0, description: '按预约时间到店取车' },
         { id: 'support', name: '客服支持', price: 0, description: '订单周期内在线支持' }
       ],
-      rating: vehicleReviewAggregate._avg.rating ?? vehicle.rating,
+      rating: vehicleRatings.averageRating,
       ratingInfo: {
-        average: vehicleReviewAggregate._avg.rating ?? vehicle.rating,
-        count: vehicleReviewAggregate._count._all
+        average: vehicleRatings.averageRating,
+        count: vehicleRatings.total
       },
-      reviews: vehicleReviews.map((review) => ({
-        id: review.id,
-        userName: review.account.nickname || '用户',
-        userAvatar: review.account.avatarAsset?.url ?? '',
-        rating: review.rating,
-        content: review.content,
-        date: review.createdAt.toISOString().slice(0, 10),
-        images: Array.isArray(review.images) ? review.images : []
-      })),
+      reviews: vehicleRatings.list,
       announcement: '库存锁定 15 分钟，支持订单创建前价格确认。'
     })
   })

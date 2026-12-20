@@ -1,10 +1,5 @@
 export const STATIC_PARKING_PRICE_FALLBACK = '套餐价格以下方实时上架配置为准'
 export const STATIC_PARKING_SELLABLE_MONTHS = [1, 3, 12]
-// 严格镜像 backend/src/lib/static-parking-pricing.ts 的公开可售单月定额（单位：分）
-export const STATIC_PARKING_MONTHLY_FEE_CENTS = {
-  outdoor: 59_800,
-  indoor: 99_800
-}
 export const MAX_SELLABLE_PACKAGE_FEE_CENTS = 100_000_000
 
 export function formatYuanFromCents(cents) {
@@ -38,11 +33,6 @@ function normalizeSellablePlan(plan) {
   }
   const packageFee = typeof plan.packageFee === 'number' ? plan.packageFee : Number.NaN
   if (!Number.isSafeInteger(packageFee) || packageFee <= 0 || packageFee > MAX_SELLABLE_PACKAGE_FEE_CENTS) {
-    return null
-  }
-  // 严格镜像 backend/src/lib/static-parking-pricing.ts:
-  // 3/12 个月套餐允许任意正整数分；1 个月套餐仅公开户外 59800 分 / 室内 99800 分
-  if (months === 1 && packageFee !== STATIC_PARKING_MONTHLY_FEE_CENTS[parkingType]) {
     return null
   }
   return { parkingType, months, packageFee }

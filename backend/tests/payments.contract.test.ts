@@ -297,6 +297,50 @@ describe('租赁保证金在线支付', () => {
     vi.mocked(queryOnlinePayment).mockReset()
   })
 
+  it.each(['wechat', 'alipay'] as const)('组合支付 %s 重取原渠道单且只扣一次余额', async provider => {
+    const created = await createPendingOrder()
+    await prisma.order.update({ where: { id: created.id }, data: { actualAmount: 19995 } })
+    const create = vi.fn(async (_no: string, _amount: number): Promise<Record<string, string>> =>
+      provider === 'wechat' ? { package: 'prepay_id=fixture' } : { tradeNO: 'fixture' })
+    vi.mocked(prepareOnlinePayment).mockResolvedValue({ provider, ...identity, create })
+    const payload = { orderId: created.id, orderNo: created.orderNo, paymentMethod: provider, amount: 199.95,
+      splitPayment: [{ method: 'balance', amount: 120.03 }, { method: provider, amount: 79.92 }], paymentPassword: '123456', authCode: 'fixture' }
+    const pay = (changes: object = {}, token = accessToken) => app.inject({ method: 'POST', url: '/api/v1/payments',
+      headers: { authorization: 'Bearer ' + token }, payload: { ...payload, ...changes } })
+    await cleanupWalletArtifacts(customerAccountId)
+    await resetWalletBalance(customerAccountId, 12003)
+    const before = await walletSnapshot()
+    const detail = (token: string) => app.inject({ url: '/api/v1/orders/' + created.orderNo, headers: { authorization: 'Bearer ' + token } })
+    expect((await detail(accessToken)).json().data.bankTransferAllowed).toBe(true)
+    expect((await pay({ retryPaymentNo: 'missing' })).statusCode).toBe(400)
+    expect(await walletSnapshot()).toEqual(before)
+    const first = await pay()
+    expect(first.statusCode, first.body).toBe(200)
+    const original = first.json().data.channelPayment
+    expect(original).toMatchObject({ paymentNo: expect.any(String), orderNo: created.orderNo, amount: 79.92, paymentMethod: provider,
+      paymentParams: provider === 'wechat' ? { package: 'prepay_id=fixture' } : { tradeNO: 'fixture' } })
+    const after = await walletSnapshot()
+    expect(after.account.balance).toBe(before.account.balance - 12003)
+    expect(after.account.balance).toBe(0)
+    const summary = (await detail(accessToken)).json().data
+    expect(summary.bankTransferAllowed).toBe(false)
+    const split = summary.pendingSplitPayment
+    expect(split).toEqual({ paymentNo: original.paymentNo, paymentMethod: provider, balanceCents: 12003, channelCents: 7992 })
+    expect((await detail(adminToken)).json().data?.pendingSplitPayment).toBeUndefined()
+    expect((await pay({ retryPaymentNo: 'other-order' })).statusCode).toBe(400)
+    const retry = await pay({ authCode: 'fresh', retryPaymentNo: split.paymentNo })
+    expect(retry.statusCode, retry.body).toBe(200)
+    expect(retry.json().data).toMatchObject({ balanceAmount: 120.03, channelPayment: original })
+    expect((await pay({ orderNo: 'other' })).statusCode).toBe(400)
+    expect((await pay({}, adminToken)).statusCode).toBe(404)
+    expect((await pay({ splitPayment: [{ method: 'balance', amount: 120 }, { method: provider, amount: 79.95 }] })).statusCode).toBe(400)
+    vi.mocked(prepareOnlinePayment).mockResolvedValueOnce({ provider, ...identity, payerId: 'other-payer', create })
+    expect((await pay()).statusCode).not.toBe(200)
+    expect(create.mock.calls).toEqual([[original.paymentNo, 7992], [original.paymentNo, 7992]])
+    expect(await walletSnapshot()).toEqual(after)
+    expect(await prisma.payment.count({ where: { orderId: created.id } })).toBe(2)
+  })
+
   it('非库存已确认阶段不能生成保证金台账或调用渠道', async () => {
     const created = await createPendingOrder()
     for (const status of ['pending', 'paid', 'in_use', 'suspended', 'settled_pending_payment', 'cancelled', 'completed', 'unknown_fixture']) {
@@ -803,6 +847,22 @@ describe('payments contract', () => {
       payload: { orderId: order.id, paymentMethod: 'wechat', amount: order.actualAmount } })
     expect(response.statusCode).toBe(503)
     expect(await prisma.payment.count({ where: { orderId: order.id } })).toBe(0)
+  })
+
+  it.each(['expired', 'cancelling'])('拒绝不符合资格的转账并保持详情一致 %s', async state => {
+    const order = await createPendingOrder()
+    const headers = { authorization: 'Bearer ' + accessToken }
+    const detail = () => app.inject({ url: '/api/v1/orders/' + order.orderNo, headers })
+    expect((await detail()).json().data.bankTransferAllowed).toBe(true)
+    const asset = await createTransferProofAsset(order.id)
+    await prisma.order.update({ where: { id: order.id }, data: state === 'expired'
+      ? { paymentDeadline: new Date(Date.now() - 1000) } : { cancellationRequestStatus: 'pending' } })
+    expect((await detail()).json().data.bankTransferAllowed).toBe(false)
+    const result = await app.inject({ method: 'POST', url: '/api/v1/payments/transfer-proof', headers,
+      payload: { orderNo: order.orderNo, assetIds: [asset] } })
+    expect(result.statusCode, result.body).toBe(409)
+    expect(await prisma.payment.count({ where: { orderId: order.id } })).toBe(0)
+    expect(await prisma.transferProof.count({ where: { orderNo: order.orderNo } })).toBe(0)
   })
 
   it('submits transfer proof and exposes a pending bank transfer payment summary', async () => {

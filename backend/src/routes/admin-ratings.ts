@@ -13,6 +13,7 @@ const querySchema = z.object({
   pageSize: z.coerce.number().int().min(1).max(100).default(20)
 })
 const reviewSchema = z.object({ action: z.enum(['publish', 'hide', 'reject']) })
+const replySchema = z.object({ replyContent: z.string().trim().min(1).max(500) })
 
 export function registerAdminRatingRoutes(app: FastifyInstance) {
   registerRatingRoutes(app, request => authorizeOpsContent(app, request, 'content.ratings.review'))
@@ -59,6 +60,30 @@ function registerRatingRoutes(app: FastifyInstance, authorize: (request: Fastify
         targetType: 'rating_review', targetId: params.id, before: { status: existing.status }, after: { status }
       } })
       return success({ id: params.id, status })
+    })
+  })
+
+  app.patch('/v1/ratings/:id/reply', { preHandler: [app.authenticate] }, async (request) => {
+    await authorize(request)
+    const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
+    const { replyContent } = replySchema.parse(request.body)
+    return app.prisma.$transaction(async transaction => {
+      const [existing] = await transaction.$queryRaw<Array<{ replyContent: string | null; replyCreatedAt: Date | null }>>`
+        SELECT replyContent, replyCreatedAt FROM \`RatingReview\` WHERE id = ${id} FOR UPDATE
+      `
+      if (!existing) throw createHttpError(404, '评价不存在')
+      const updated = await transaction.ratingReview.update({
+        where: { id },
+        data: { replyContent, replyCreatedAt: new Date() },
+        select: { id: true, replyContent: true, replyCreatedAt: true }
+      })
+      await transaction.adminAuditLog.create({ data: {
+        module: 'content', action: 'content.ratings.reply', actorId: request.user.sub, actorPhone: request.user.phone,
+        targetType: 'rating_review', targetId: id,
+        before: { replyContent: existing.replyContent, replyCreatedAt: existing.replyCreatedAt?.toISOString() ?? null },
+        after: { replyContent, replyCreatedAt: updated.replyCreatedAt?.toISOString() ?? null }
+      } })
+      return success(updated)
     })
   })
 }

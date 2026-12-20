@@ -196,6 +196,7 @@ it('切换标签时保留进行中的保存，旧的父页套餐查询失败不�
   await vi.waitFor(() => expect(button('编辑')).toBeTruthy())
   button('编辑').click()
   await flush()
+  await setPrice('1个月套餐价（元）', '501.00')
   await setPrice('3个月套餐价（元）', '500.00')
   button('保存套餐').click()
   await vi.waitFor(() => expect(posts()).toHaveLength(1))
@@ -204,12 +205,12 @@ it('切换标签时保留进行中的保存，旧的父页套餐查询失败不�
   const stillSaving = button('刷新申请').disabled
   firstWrite.resolve()
   await vi.waitFor(() => expect(posts()).toHaveLength(3))
-  await vi.waitFor(() => expect(host.querySelector('.parking-pricing')?.textContent).toContain('500'))
+  await vi.waitFor(() => expect(host.querySelector('.parking-pricing')?.textContent).toContain('¥501/月起'))
   oldSummary.reject(new Error('旧起步价查询失败'))
   await flush()
 
   expect(stillSaving).toBe(true)
-  expect(host.querySelector('.parking-pricing')?.textContent).toContain('500')
+  expect(host.querySelector('.parking-pricing')?.textContent).toContain('¥501/月起')
 })
 
 it.each([false, true])('离开后保存只更新已写套餐，保留父页刷新的室内季价（部分失败：%s）', async (partial) => {
@@ -297,15 +298,16 @@ it.each([true, false])('切回套餐设置后旧目录不能覆盖父页新价�
   await mountPage(StaticParkingConsole)
   await chooseTab('套餐设置')
   expect(button('保存套餐').disabled).toBe(true)
+  plans[0] = { ...plans[0], packageFee: 50100 }
   plans[1] = { ...plans[1], id: 'current-3', packageFee: 50000 }
   await chooseTab('托管车辆')
   const summary = () => host.querySelector('.parking-pricing')?.textContent
-  await vi.waitFor(() => expect(summary()).toContain('¥500/3个月起'))
+  await vi.waitFor(() => expect(summary()).toContain('¥501/月起'))
   await chooseTab('套餐设置')
   if (oldFirst) {
     firstDirectory.resolve(stale)
     await flush()
-    expect(summary()).toContain('¥500/3个月起')
+    expect(summary()).toContain('¥501/月起')
     expect(button('保存套餐').disabled).toBe(true)
     expect(posts()).toHaveLength(0)
   }
@@ -316,7 +318,7 @@ it.each([true, false])('切回套餐设置后旧目录不能覆盖父页新价�
     await flush()
   }
   expect(reads).toBe(4)
-  expect(summary()).toContain('¥500/3个月起')
+  expect(summary()).toContain('¥501/月起')
   button('编辑').click()
   await flush()
   expect(input('3个月套餐价（元）').value).toBe('500.00')
@@ -349,14 +351,15 @@ it.each([false, true])('审核持锁期间切回立即废弃旧目录，审核�
   button('通过').click()
   await flush()
   expect(posts()).toEqual([{ decision: 'APPROVED' }])
+  plans[0] = { ...plans[0], packageFee: 50100 }
   plans[1] = { ...plans[1], id: 'current-3', packageFee: 50000 }
   await chooseTab('托管车辆')
   const summary = () => host.querySelector('.parking-pricing')?.textContent
-  await vi.waitFor(() => expect(summary()).toContain('¥500/3个月起'))
+  await vi.waitFor(() => expect(summary()).toContain('¥501/月起'))
   await chooseTab('套餐设置')
   oldDirectory.resolve(stale)
   await flush()
-  expect(summary()).toContain('¥500/3个月起')
+  expect(summary()).toContain('¥501/月起')
   expect(reads).toBe(3)
   review.reject(new Error('审核未完成'))
   await vi.waitFor(() => expect(reads).toBe(4))
@@ -375,7 +378,7 @@ it.each([false, true])('审核持锁期间切回立即废弃旧目录，审核�
   }
   await vi.waitFor(() => expect(button('保存套餐').disabled).toBe(false))
   if (!retry) expect(host.textContent).toContain('审核未完成')
-  expect(summary()).toContain('¥500/3个月起')
+  expect(summary()).toContain('¥501/月起')
   button('编辑').click()
   await flush()
   expect(input('3个月套餐价（元）').value).toBe('500.00')
