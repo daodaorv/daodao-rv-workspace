@@ -25,12 +25,16 @@ import { computed, ref, onActivated, onMounted } from 'vue'
 import { VEHICLE_TYPE_GROUPS, getVehicleTypeLabel, normalizeVehicleType, isVehicleType } from '@/shared/vehicle-types'
 import { request } from '@/api/http'
 type Plan = { id?: string; name: string; parkingType: string; vehicleType: string; months: number; packageFee: number; active: boolean; benefits: string[] }
+type SavedPlan = Plan & { id: string }
 type Application = { id: string; applicationNo: string; totalFee: number; status: string; paymentStatus: string; plan: Plan }
-const emit = defineEmits<{ (event: 'plans-updated', plans: Plan[], confirmed?: boolean): void }>()
+const emit = defineEmits<{
+  (event: 'plans-updated', plans: SavedPlan[]): void
+  (event: 'plans-saved', plans: SavedPlan[]): void
+}>()
 const base='/admin/v1/hosting/static-parking'
 const empty=():Plan=>({ name:'', parkingType:'outdoor', vehicleType:'', months:1, packageFee:0, active:true, benefits:['24h监控','月度清洁','电瓶养护','水电补给','会员权益'] })
 const emptyPrices=()=>({1:0,3:0,12:0})
-const draft=ref<Plan>(empty()), prices=ref<Record<1|3|12,number>>(emptyPrices()), plans=ref<Plan[]>([]), applications=ref<Application[]>([]), saving=ref(false)
+const draft=ref<Plan>(empty()), prices=ref<Record<1|3|12,number>>(emptyPrices()), plans=ref<SavedPlan[]>([]), applications=ref<Application[]>([]), saving=ref(false)
 const labels:Record<string,string>={PENDING_REVIEW:'待审核',APPROVED:'已通过',REJECTED:'已驳回',ACTIVE:'托管中'}
 function reset(){draft.value=empty();prices.value=emptyPrices();saveError.value=''}
 function edit(plan:Plan){
@@ -57,7 +61,7 @@ async function loadPlans() {
   plansLoading.value = true
   plansError.value = ''
   try {
-    const nextPlans = await request<Plan[]>(`${base}/plans`)
+    const nextPlans = await request<SavedPlan[]>(`${base}/plans`)
     if (requestId !== plansGeneration) return
     if (!Array.isArray(nextPlans)) throw new Error('套餐目录加载失败，请刷新后重试')
     plans.value = nextPlans
@@ -111,11 +115,11 @@ async function save() {
   saving.value = true
   saveError.value = ''
   applicationsGeneration += 1
-  const savedMonths: number[] = []
+  const savedPlans: SavedPlan[] = []
   try {
     for (const months of [1, 3, 12] as const) {
       const existing = plans.value.find(item => item.parkingType === parkingType && normalizeVehicleType(item.vehicleType) === vehicleType && item.months === months)
-      const saved = await request<Plan>(`${base}/plans`, {
+      const saved = await request<SavedPlan>(`${base}/plans`, {
         method: 'POST',
         body: JSON.stringify({
           ...(existing?.id ? { id: existing.id } : {}),
@@ -125,16 +129,16 @@ async function save() {
         })
       })
       plans.value = existing ? plans.value.map(item => item.id === existing.id ? saved : item) : [...plans.value, saved]
-      savedMonths.push(months)
+      savedPlans.push(saved)
     }
-    emit('plans-updated', [...plans.value], true)
+    emit('plans-saved', savedPlans)
     reset()
     await load()
   } catch (e) {
-    if (savedMonths.length) {
-      emit('plans-updated', [...plans.value], true)
+    if (savedPlans.length) {
+      emit('plans-saved', savedPlans)
     }
-    saveError.value = `${e instanceof Error ? e.message : '保存失败'}${savedMonths.length ? `；已确认保存 ${savedMonths.join('、')} 个月套餐，请核对后重试` : ''}`
+    saveError.value = `${e instanceof Error ? e.message : '保存失败'}${savedPlans.length ? `；已确认保存 ${savedPlans.map(plan => plan.months).join('、')} 个月套餐，请核对后重试` : ''}`
     // 创建可能已落库但响应丢失。回读失败时 plansReady 会阻止无 ID 重试。
     await loadPlans()
   } finally {

@@ -212,6 +212,54 @@ it('切换标签时保留进行中的保存，旧的父页套餐查询失败不�
   expect(host.querySelector('.parking-pricing')?.textContent).toContain('500')
 })
 
+it.each([false, true])('离开后保存只更新已写套餐，保留父页刷新的室内季价（部分失败：%s）', async (partial) => {
+  plans = [1, 3, 12].map(months => ({ id: `out-${months}`, name: `户外套餐${months}`, parkingType: 'outdoor', vehicleType: 'motorhome_c', months, packageFee: 100000, active: true, benefits: [] }))
+  plans.push({ ...plans[1], id: 'in-3', parkingType: 'indoor', name: '室内季套餐', packageFee: 279900 })
+  const firstWrite = Promise.withResolvers<void>()
+  const readback = Promise.withResolvers<Plan[]>()
+  const persist = api.request.getMockImplementation()!
+  let readingBack = false
+  api.request.mockImplementation(async (path, init) => {
+    if (path === `${base}/plans` && init?.method === 'POST' && posts().length === 1) await firstWrite.promise
+    if (path === `${base}/plans` && !init && posts().length === 3 && !readingBack) {
+      readingBack = true
+      return readback.promise
+    }
+    return persist(path, init)
+  })
+  await mountPage(StaticParkingConsole)
+  await chooseTab('套餐设置')
+  await vi.waitFor(() => expect(button('编辑')).toBeTruthy())
+  button('编辑').click()
+  await setPrice('1个月套餐价（元）', '598.00')
+  await setPrice('12个月套餐价（元）', '9000.00')
+  if (partial) failMonths = 12
+  button('保存套餐').click()
+  await vi.waitFor(() => expect(posts()).toHaveLength(1))
+  plans[3].packageFee = 150000
+  await chooseTab('托管车辆')
+  const summary = () => host.querySelector('.parking-pricing')?.textContent
+  await vi.waitFor(() => expect(summary()).toContain('室内 ¥1500/3个月起'))
+  firstWrite.resolve()
+  await vi.waitFor(() => expect(readingBack).toBe(true))
+  expect(summary()).toContain('户外 ¥598/月起')
+  expect(summary()).toContain('室内 ¥1500/3个月起')
+  readback.resolve(structuredClone(plans))
+  await flush()
+  expect(summary()).toContain('室内 ¥1500/3个月起')
+  await chooseTab('套餐设置')
+  await vi.waitFor(() => expect(button('保存套餐').disabled).toBe(false))
+  if (partial) {
+    expect(host.textContent).toContain('保存失败，请重试；已确认保存 1、3 个月套餐')
+    expect(input('12个月套餐价（元）').value).toBe('9000.00')
+  }
+  const indoor = Array.from(host.querySelectorAll('tr')).find(row => row.textContent?.includes('室内季套餐'))!
+  indoor.querySelector<HTMLButtonElement>('button')!.click()
+  await flush()
+  expect(input('3个月套餐价（元）').value).toBe('1500.00')
+  expect(summary()).toContain('室内 ¥1500/3个月起')
+})
+
 it('离开套餐设置后旧的子页读取不能覆盖父页刷新结果', async () => {
   const oldPlan = { id: 'plan-3', name: '季套餐', parkingType: 'outdoor', vehicleType: 'motorhome_c', months: 3, packageFee: 100000, active: true, benefits: [] }
   const oldChild = Promise.withResolvers<Plan[]>()

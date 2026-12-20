@@ -11,7 +11,7 @@
       <el-tab-pane v-if="canManage" label="套餐设置" name="plans" />
     </el-tabs>
     <KeepAlive v-if="canManage">
-      <StaticParkingPackages v-if="tab==='plans'" @plans-updated="handlePlansUpdated" />
+      <StaticParkingPackages v-if="tab==='plans'" @plans-updated="handlePlansUpdated" @plans-saved="handlePlansSaved" />
     </KeepAlive>
     <template v-if="tab==='stores'">
       <el-table :data="stores" v-loading="loading">
@@ -96,13 +96,20 @@ import { downloadParkingMedia, parkingRead, parkingWrite, uploadParkingMedia, ty
 import { formatStaticParkingStartingPrice, type StaticParkingPlanLike } from '../static-parking-pricing'
 
 const tab=ref(canManage.value ? 'vehicles' : 'applications'), loading=ref(false), busy=ref(false), uploading=ref(false), error=ref(''), dialogError=ref('')
-const rows=ref<ParkingApplication[]>([]), stores=ref<ParkingStore[]>([]), plans=ref<StaticParkingPlanLike[]>([])
+type CatalogPlan = StaticParkingPlanLike & { id: string }
+const rows=ref<ParkingApplication[]>([]), stores=ref<ParkingStore[]>([]), plans=ref<CatalogPlan[]>([])
 let plansRequestGeneration = 0
 let loadGeneration = 0
 const pricingSummary = computed(() => formatStaticParkingStartingPrice(plans.value))
 
-function handlePlansUpdated(nextPlans: StaticParkingPlanLike[], confirmed = false) {
-  if (!confirmed && tab.value !== 'plans') return
+function handlePlansSaved(savedPlans: CatalogPlan[]) {
+  // 写入只确认返回的套餐，其他场地和周期沿用父页最新目录。
+  plansRequestGeneration += 1
+  const savedIds = new Set(savedPlans.map(plan => plan.id))
+  plans.value = [...plans.value.filter(plan => !savedIds.has(plan.id)), ...savedPlans]
+}
+function handlePlansUpdated(nextPlans: CatalogPlan[]) {
+  if (tab.value !== 'plans') return
   plansRequestGeneration += 1
   plans.value = Array.isArray(nextPlans) ? nextPlans : []
 }
@@ -126,7 +133,7 @@ async function loadPlans() {
     return
   }
   try {
-    const result = await parkingRead<StaticParkingPlanLike[]>('/plans')
+    const result = await parkingRead<CatalogPlan[]>('/plans')
     if (requestId !== plansRequestGeneration) {
       return
     }
