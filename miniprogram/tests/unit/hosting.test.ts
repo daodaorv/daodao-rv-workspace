@@ -1,7 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import './static-parking-renewal.test.mjs'
 
 import {
   buildHostingWithdrawPayload,

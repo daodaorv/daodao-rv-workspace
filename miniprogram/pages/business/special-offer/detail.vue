@@ -86,8 +86,18 @@
           </view>
           <view class="route-content">
             <text class="route-label">取车门店</text>
-            <text class="route-value">{{ offerDetail.pickupStore.name }}</text>
-            <text class="route-address">{{ offerDetail.pickupStore.address }}</text>
+            <view
+              class="store-link-card"
+              :class="{ 'store-link-card--clickable': Boolean(offerDetail.pickupStore.id) }"
+              :hover-class="offerDetail.pickupStore.id ? 'store-link-card--hover' : 'none'"
+              @tap="openStoreDetail(offerDetail.pickupStore.id)"
+            >
+              <view class="store-link-main">
+                <text class="route-value">{{ offerDetail.pickupStore.name }}</text>
+                <text v-if="offerDetail.pickupStore.address" class="route-address">{{ offerDetail.pickupStore.address }}</text>
+              </view>
+              <u-icon v-if="offerDetail.pickupStore.id" name="arrow-right" size="16" color="var(--dd-nav)"></u-icon>
+            </view>
           </view>
         </view>
 
@@ -101,9 +111,19 @@
           </view>
           <view class="route-content">
             <text class="route-label">可选还车门店</text>
-            <view v-for="store in offerDetail.returnStores" :key="store.id">
-              <text class="route-value">{{ store.name }}</text>
-              <text class="route-address">{{ store.address }}</text>
+            <view
+              v-for="(store, index) in offerDetail.returnStores"
+              :key="store.id || `return-store-${index}`"
+              class="store-link-card"
+              :class="{ 'store-link-card--clickable': Boolean(store.id) }"
+              :hover-class="store.id ? 'store-link-card--hover' : 'none'"
+              @tap="openStoreDetail(store.id)"
+            >
+              <view class="store-link-main">
+                <text class="route-value">{{ store.name }}</text>
+                <text v-if="store.address" class="route-address">{{ store.address }}</text>
+              </view>
+              <u-icon v-if="store.id" name="arrow-right" size="16" color="var(--dd-nav)"></u-icon>
             </view>
           </view>
         </view>
@@ -342,6 +362,18 @@ const formatDate = (dateStr: string) => {
 
 // 联系客服
 const contactService = callService
+
+// 跳转门店详情（仅在存在门店 ID 时生效）
+const openStoreDetail = (storeId?: string) => {
+  const id = typeof storeId === 'string' ? storeId.trim() : ''
+  if (!id) {
+    return
+  }
+
+  uni.navigateTo({
+    url: `/pages/business/store/detail?id=${encodeURIComponent(id)}`
+  })
+}
 
 // 预订套餐
 const bookOffer = () => {
@@ -655,6 +687,33 @@ const bookOffer = () => {
       .route-address {
         font-size: $uni-font-size-sm;
         color: var(--dd-text-secondary);
+      }
+
+      .store-link-card {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: $uni-spacing-lg;
+        padding: 12rpx 16rpx;
+        margin: 0 -16rpx;
+        border-radius: $uni-radius-sm;
+        transition: background-color 0.2s ease;
+      }
+
+      .store-link-card--clickable {
+        cursor: pointer;
+      }
+
+      .store-link-card--hover {
+        background-color: var(--dd-teal-50);
+      }
+
+      .store-link-main {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        gap: $uni-spacing-xs;
       }
     }
   }

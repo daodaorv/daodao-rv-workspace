@@ -53,6 +53,31 @@ it('extends an active parked application exactly once when balance renewal succe
   expect(await prisma.staticParkingRenewal.count({ where: { applicationId: a.id } })).toBe(1)
 })
 
+it('debits once when a lost balance renewal response is retried after repricing', async () => {
+  const a = await application('ACTIVE', '2028-01-31T12:00:00.000Z')
+  const before = (await prisma.account.findUniqueOrThrow({ where: { id: accountId } })).balance
+  const quarterly = await prisma.staticParkingPlan.create({ data: {
+    id: `quarter-${key}`, code: `quarter-${key}`, name: '续费季套餐', parkingType: 'indoor', vehicleType: `test-${key}`, months: 3, packageFee: 99800, benefits: [], active: true
+  } })
+  const headers = auth(token)
+  const request = () => app.inject({ method: 'POST', url: `/api/v1/hosting/static-parking/${a.id}/renew`, headers, payload: { months: 3, confirmedAmount: 99800, method: 'balance', paymentPassword: '123456' } })
+  const first = await request()
+  expect(first.statusCode, first.body).toBe(200)
+  expect((await prisma.staticParkingApplication.findUniqueOrThrow({ where: { id: a.id } })).endAt?.toISOString()).toBe('2028-04-30T12:00:00.000Z')
+  await prisma.staticParkingPlan.update({ where: { id: quarterly.id }, data: { packageFee: 109800 } })
+  try {
+    const retry = await request()
+    expect(retry.statusCode, retry.body).toBe(200)
+    expect(retry.json().data.id).toBe(first.json().data.id)
+    expect(await prisma.staticParkingPayment.count({ where: { applicationId: a.id } })).toBe(1)
+    expect((await prisma.staticParkingApplication.findUniqueOrThrow({ where: { id: a.id } })).endAt?.toISOString()).toBe('2028-04-30T12:00:00.000Z')
+  } finally {
+    await prisma.staticParkingPlan.delete({ where: { id: quarterly.id } })
+  }
+  expect((await prisma.account.findUniqueOrThrow({ where: { id: accountId } })).balance).toBe(before - 99800)
+  expect(await prisma.staticParkingRenewal.count({ where: { applicationId: a.id } })).toBe(1)
+})
+
 it('does not lose a month when two distinct balance renewals are submitted together', async () => {
   const a = await application('ACTIVE', '2028-01-31T12:00:00.000Z')
   const results = await Promise.all([auth(token), auth(token)].map(headers => app.inject({ method: 'POST', url: `/api/v1/hosting/static-parking/${a.id}/renew`, headers, payload: { months: 1, confirmedAmount: 99800, method: 'balance', paymentPassword: '123456' } })))

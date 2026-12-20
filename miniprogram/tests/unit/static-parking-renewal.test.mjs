@@ -77,7 +77,7 @@ test('renewal API surfaces missing package conflict without a client price fallb
   await assert.rejects(hosting.renewStaticParking('application-1', 12, 'balance', 120000, 'renew-once-2'), /当前续费周期暂无上架套餐/)
 })
 
-async function setupPage() {
+async function setupPage(mockWechat = false) {
   const pageSource = readFileSync(`${root}/pages/hosting-sub/static-parking/index.vue`, 'utf8')
   const script = compileScript(parse(pageSource).descriptor, { id: 'static-parking-test' })
   const result = await build({
@@ -93,6 +93,12 @@ async function setupPage() {
     plugins: [{
       name: 'uni-lifecycle-stub',
       setup(plugin) {
+        if (mockWechat) {
+          plugin.onLoad({ filter: /native-payment\.ts$/ }, () => ({
+            contents: "export const getNativePaymentProvider = () => 'wechat'; export const getPaymentAuthCode = async () => 'mock-code'",
+            loader: 'js'
+          }))
+        }
         plugin.onResolve({ filter: /\.vue$/ }, () => ({ path: 'component', namespace: 'test' }))
         plugin.onLoad({ filter: /^component$/, namespace: 'test' }, () => ({ contents: 'export default {}', loader: 'js' }))
         plugin.onResolve({ filter: /^@dcloudio\/uni-app$/ }, () => ({ path: 'lifecycle', namespace: 'test' }))
@@ -232,3 +238,201 @@ test('existing renewal presents payable total and sends selected catalog version
   await page.confirmRenewal(application)
   assert.equal(posts, 1)
 })
+
+const application = { id: 'application-1', plan: plans[0], status: 'APPROVED', paymentStatus: 'PAID' }
+const pageOfApplications = { applications: [application], pagination: { current: 1, pages: 1 } }
+
+function respondForPage(options) {
+  if (options.url.endsWith('/static-parking/plans')) return respond(options, { plans })
+  if (options.url.endsWith('/static-parking/addons')) return respond(options, { items: [] })
+  if (options.url.endsWith('/v1/stores/cities') || options.url.endsWith('/static-parking/stores')) return respond(options, [])
+  if (options.url.endsWith('/static-parking/applications')) return respond(options, pageOfApplications)
+  assert.fail(`Unexpected request: ${options.url}`)
+}
+
+function fail(options, message) {
+  options.success({ statusCode: 400, header: {}, data: { code: 400, message } })
+}
+
+test('首次加载增值项失败时仍显示已加载套餐和申请，可刷新恢复', async () => {
+  const page = await setupPage()
+  let failAddons = true
+  installRequests(options => {
+    if (failAddons && options.url.endsWith('/static-parking/addons')) return fail(options, '增值项暂时不可用')
+    respondForPage(options)
+  })
+  await page.load()
+  assert.equal(page.selected.value?.id, plans[0].id)
+  assert.equal(page.applications.value[0]?.id, application.id)
+  assert.match(page.error.value, /增值项暂时不可用/)
+  failAddons = false
+  await page.load()
+  assert.equal(page.error.value, '')
+})
+
+test('旧加载的门店错误不能覆盖新一轮加载', async () => {
+  const page = await setupPage()
+  const pending = Promise.withResolvers()
+  let hold = true
+  installRequests(options => {
+    if (hold && options.url.endsWith('/static-parking/stores')) {
+      hold = false
+      pending.resolve(options)
+      return
+    }
+    respondForPage(options)
+  })
+  const old = page.load()
+  const stores = await pending.promise
+  // The next refresh supersedes the old stores query as soon as it starts.
+  const refreshed = page.load()
+  fail(stores, '旧门店错误')
+  await Promise.all([old, refreshed])
+  assert.equal(page.error.value, '')
+})
+
+test('旧续费套餐查询失败时保留较新刷新结果和提示', async () => {
+  const page = await setupPage()
+  page.applications.value = [application]
+  const pending = Promise.withResolvers()
+  let reads = 0
+  installRequests(options => {
+    if (options.url.endsWith('/static-parking/plans') && ++reads === 2) return pending.resolve(options)
+    respondForPage(options)
+  })
+  await page.beginRenew(application)
+  const confirming = page.confirmRenewal(application)
+  const query = await pending.promise
+  await page.load()
+  fail(query, '旧续费套餐错误')
+  await confirming
+  assert.equal(page.error.value, '')
+  assert.equal(reads, 3)
+})
+
+for (const priceChanged of [true, false]) {
+  test(priceChanged ? '支付密码等待期间刷新了套餐价格时不提交旧金额' : '刷新使确认失效且报价不变时仍需重新确认', async () => {
+    const page = await setupPage()
+    page.applications.value = [application]
+    const passwordModal = Promise.withResolvers()
+    let refreshed = false
+    let posts = 0
+    installRequests(options => {
+      if (options.url.endsWith('/static-parking/plans') && refreshed && priceChanged) {
+        return respond(options, { plans: [{ ...plans[0], packageFee: 95001 }] })
+      }
+      if (options.url.endsWith('/application-1/renew')) {
+        posts += 1
+        return respond(options, { id: 'renewed', status: 'PAID' })
+      }
+      respondForPage(options)
+    })
+    globalThis.uni.showModal = options => {
+      if (options.editable) passwordModal.resolve(options)
+      else options.success({ confirm: true })
+    }
+    globalThis.uni.showToast = () => {}
+    await page.beginRenew(application)
+    const confirming = page.confirmRenewal(application)
+    const modal = await passwordModal.promise
+    refreshed = true
+    await page.load()
+    modal.success({ confirm: true, content: '123456' })
+    await confirming
+    assert.equal(posts, 0)
+    assert.match(page.error.value, /重新确认金额/)
+    assert.equal(page.pendingRenewals.value.size, 0)
+  })
+}
+
+test('续费响应丢失后密码等待期间改价，拦截过期确认并按原键、原周期和增值版本重试', async () => {
+  const page = await setupPage()
+  page.applications.value = [application]
+  page.addons.value = [{ id: 'care', version: 7, priceCents: 1000 }]
+  const posts = []
+  const password = Promise.withResolvers()
+  let changed = false
+  installRequests(options => {
+    if (changed && options.url.endsWith('/static-parking/plans')) return respond(options, { plans: [{ ...plans[0], packageFee: 95001 }, plans[1]] })
+    if (!options.url.endsWith('/application-1/renew')) return respondForPage(options)
+    posts.push({ key: options.header['idempotency-key'], data: options.data })
+    if (posts.length === 1) return options.fail({ errMsg: '响应丢失' })
+    respond(options, { id: 'original', status: 'PAID' })
+  })
+  globalThis.uni.showToast = () => {}
+  let wait = false
+  globalThis.uni.showModal = options => {
+    if (wait && options.editable) return password.resolve(options)
+    options.success({ confirm: true, content: '123456' })
+  }
+  await page.beginRenew(application)
+  page.renewalAddonIds.value = ['care']
+  await page.confirmRenewal(application)
+  assert.equal(posts.length, 1)
+  wait = true
+  const confirming = page.confirmRenewal(application)
+  const modal = await password.promise
+  changed = true
+  await page.load()
+  modal.success({ confirm: true, content: '123456' })
+  await confirming
+  assert.equal(posts.length, 1)
+  assert.match(page.error.value, /重新确认金额/)
+  wait = false
+  await page.beginRenew(application)
+  page.changeRenewalMonths({ detail: { value: '3' } })
+  await page.confirmRenewal(application)
+  assert.ok(posts[0].key)
+  assert.equal(posts[0].data.confirmedAmount, 91001)
+  assert.deepEqual(posts[0].data.feeSelections, [{ feeId: 'care', version: 7 }])
+  assert.deepEqual(posts[1], posts[0])
+  assert.equal(page.pendingRenewals.value.size, 0)
+})
+
+for (const unresolved of [false, true]) {
+  test(unresolved ? '丢响应后重试验密失败仍按原键和原参数核对余额续费' : '首次余额续费验密被明确拒绝后可改用微信支付', async () => {
+    const page = await setupPage(true)
+    page.applications.value = [application]
+    page.addons.value = [{ id: 'care', version: 7, priceCents: 1000 }]
+    const posts = []
+    let passwords = 0
+    installRequests(options => {
+      if (!options.url.endsWith('/application-1/renew')) return respondForPage(options)
+      posts.push({ key: options.header['idempotency-key'], data: options.data })
+      if (unresolved && posts.length === 1) return options.fail({ errMsg: '响应丢失' })
+      if (posts.length === (unresolved ? 2 : 1)) {
+        return options.success({ statusCode: 409, header: {}, data: { code: 409, message: '支付密码不正确', data: null } })
+      }
+      respond(options, { id: 'confirmed', status: 'PAID' })
+    })
+    globalThis.uni.showToast = () => {}
+    globalThis.uni.showModal = options => {
+      if (options.editable) passwords += 1
+      options.success({ confirm: true, content: passwords === (unresolved ? 2 : 1) ? '000000' : '123456' })
+    }
+    await page.beginRenew(application)
+    page.renewalAddonIds.value = ['care']
+    await page.confirmRenewal(application)
+    if (unresolved) await page.confirmRenewal(application)
+    assert.equal(page.error.value, '支付密码不正确')
+    await page.beginRenew(application)
+    page.changeRenewalMonths({ detail: { value: '3' } })
+    page.changeRenewalMethod({ detail: { value: 'wechat' } })
+    await page.confirmRenewal(application)
+    assert.ok(posts[0].key)
+    if (unresolved) {
+      assert.equal(passwords, 3)
+      assert.equal(posts[1].key, posts[0].key)
+      assert.deepEqual(posts[1].data, { ...posts[0].data, paymentPassword: '000000' })
+      assert.deepEqual(posts[2], posts[0])
+      assert.deepEqual(posts[2].data.feeSelections, [{ feeId: 'care', version: 7 }])
+      assert.equal(posts[2].data.confirmedAmount, 91001)
+    } else {
+      assert.equal(passwords, 1)
+      assert.ok(posts[1].key)
+      assert.notEqual(posts[1].key, posts[0].key)
+      assert.deepEqual(posts[1].data, { months: 3, method: 'wechat', confirmedAmount: 250000, authCode: 'mock-code' })
+    }
+    assert.equal(page.pendingRenewals.value.size, 0)
+  })
+}
