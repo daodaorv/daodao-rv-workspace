@@ -46,7 +46,7 @@
             :checked="useBalance"
             color="#FF8A1F"
             style="transform: scale(0.84)"
-            :disabled="!canUseBalance"
+            :disabled="submitting || !canUseBalance"
             @change="toggleBalance"
           />
         </view>
@@ -229,11 +229,13 @@ const selectedPayment = ref<SelectedPaymentMethod>(defaultPayment)
 const isCampsiteOrder = computed(() => orderType.value === 'campsite')
 const isTourOrder = computed(() => orderType.value === 'tour')
 const transferEnabled = ref(false)
-const allowsBankTransfer = computed(() => transferEnabled.value && !vehicleChangePayment.value && !isCampsiteOrder.value && !isTourOrder.value)
+const requiresSinglePayment = computed(() => vehicleChangePayment.value || isCampsiteOrder.value || isTourOrder.value)
+const allowsBankTransfer = computed(() => transferEnabled.value && !requiresSinglePayment.value)
 
-const canUseBalance = computed(() => orderAmount.value > 0 && (vehicleChangePayment.value
-  ? userBalance.value >= orderAmount.value
-  : userBalance.value > 0))
+const canSplitPayment = computed(() => !requiresSinglePayment.value
+  && (selectedPayment.value === 'wechat' || selectedPayment.value === 'alipay'))
+const canUseBalance = computed(() => selectedPayment.value !== 'bank_transfer' && orderAmount.value > 0
+  && (canSplitPayment.value ? userBalance.value > 0 : userBalance.value >= orderAmount.value))
 
 const deductionAmount = computed(() => {
   if (!useBalance.value || !canUseBalance.value) {
@@ -306,6 +308,7 @@ const onTimeUp = () => {
 }
 
 const toggleBalance = (event: any) => {
+  if (submitting.value) return
   const nextValue = Boolean(event.detail.value)
 
   if (nextValue && !canUseBalance.value) {
@@ -326,11 +329,13 @@ const toggleBalance = (event: any) => {
 }
 
 const selectPayment = (paymentMethod: ExternalPaymentMethod) => {
+  if (submitting.value) return
   if (paymentMethod === 'bank_transfer' && !allowsBankTransfer.value) return
   if (isBalanceCovered.value) {
     return
   }
   selectedPayment.value = paymentMethod
+  if (!canUseBalance.value) useBalance.value = false
 }
 
 const buildRequestPaymentPayload = (paymentMethod: string, paymentParams: Record<string, unknown>) => {
@@ -525,7 +530,7 @@ const loadPageData = async () => {
     transferEnabled.value = recipient.enabled
   }).catch(error => { transferEnabled.value = false; logger.error('加载转账配置失败', error) })])
   if (!allowsBankTransfer.value && selectedPayment.value === 'bank_transfer') selectedPayment.value = defaultPayment
-  if (vehicleChangePayment.value && !canUseBalance.value) useBalance.value = false
+  if (!canUseBalance.value) useBalance.value = false
 }
 
 const handlePay = async () => {
@@ -600,7 +605,7 @@ const handlePay = async () => {
       paymentMethod: isBalanceCovered.value ? 'balance' : (selectedPayment.value as ExternalPaymentMethod),
       amount: orderAmount.value,
       paymentPassword: useBalance.value ? paymentPassword : undefined,
-      splitPayment: useBalance.value && !isBalanceCovered.value
+      splitPayment: canSplitPayment.value && useBalance.value && !isBalanceCovered.value
         ? [
             { method: 'balance', amount: deductionAmount.value },
             { method: selectedPayment.value as ExternalPaymentMethod, amount: externalAmount.value }

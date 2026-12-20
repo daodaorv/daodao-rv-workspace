@@ -1,8 +1,102 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { normalizeTransferRecipient } from '../../utils/transfer-recipient.ts'
+import { runInNewContext } from 'node:vm'
+import { computed, ref } from 'vue'
+import ts from '../../../backend/node_modules/typescript/lib/typescript.js'
+import { buildTransferPayUrl } from '../../utils/paymentReview.ts'
 import { remainingCashAmount } from '../../pages/order/payment-amount.ts'
+
+const source = readFileSync(new URL('../../pages/order/pay.vue', import.meta.url), 'utf8')
+const script = source.split('<script setup lang="ts">')[1].split('</script>')[0]
+const { outputText } = ts.transpileModule(script + `\nexport { orderNo, orderId, orderAmount, orderType, userBalance,
+  vehicleChangePayment, transferEnabled, canUseBalance, useBalance, cashAmount, toggleBalance, selectPayment,
+  paymentPasswordPrompt, handlePay }`, {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
+})
+
+function setupPayment(type: string, provider: string) {
+  const requests: { amount: number; paymentMethod: string; splitPayment?: { amount: number }[]; paymentPassword?: string }[] = []
+  const transfers: string[] = []
+  function capture(data) {
+    requests.push(data)
+    throw new Error('测试在支付请求发出前结束')
+  }
+  const dependencies = {
+    vue: { computed, ref, onUnmounted() {} },
+    '@dcloudio/uni-app': { onLoad() {}, onShow() {}, onBackPress() {} },
+    '@/utils/native-payment': { getNativePaymentProvider: () => provider, getPaymentAuthCode: () => 'code' },
+    '@/utils/auth': { isLoggedIn: () => true },
+    '@/utils/paymentReview': { buildTransferPayUrl },
+    './payment-amount': { remainingCashAmount },
+    '@/api/payment': { createPayment: capture },
+    '@/api/campsite': { createCampsitePayment: (_, data) => capture(data) },
+    '@/api/tour': { createTourPayment: (_, data) => capture(data) }
+  }
+  const page = runInNewContext(outputText + '\nexports', {
+    exports: {}, require: id => dependencies[id],
+    uni: { getSystemInfoSync: () => ({}), showLoading() {}, hideLoading() {}, showToast() {}, navigateTo: ({ url }) => transfers.push(url) }
+  })
+  page.orderType.value = type
+  page.orderId.value = '1'
+  page.orderNo.value = 'ORD-1'
+  page.orderAmount.value = 199.95
+  page.userBalance.value = 120.03
+  page.transferEnabled.value = true
+  page.paymentPasswordPrompt.value = { ask: () => '123456' }
+  return { page, requests, transfers, enable: () => page.toggleBalance({ detail: { value: true } }) }
+}
+
+for (const provider of ['wechat', 'alipay']) {
+  test(`${provider} 切转账清除抵扣，切回后重新确认拆分金额`, async () => {
+    const { page, requests, transfers, enable } = setupPayment('vehicle', provider)
+    enable()
+    assert.equal(page.cashAmount.value, '79.92')
+    page.selectPayment('bank_transfer')
+    assert.equal(page.useBalance.value, false)
+    assert.equal(page.canUseBalance.value, false)
+    enable()
+    assert.equal(page.cashAmount.value, '199.95')
+    await page.handlePay()
+    assert.equal(new URL(transfers[0], 'https://example.test').searchParams.get('amount'), page.cashAmount.value)
+    assert.equal(requests.length, 0)
+    page.selectPayment(provider)
+    assert.equal(page.canUseBalance.value, true)
+    assert.equal(page.useBalance.value, false)
+    assert.equal(page.cashAmount.value, '199.95')
+    enable()
+    await page.handlePay()
+    assert.equal(requests[0].paymentMethod, provider)
+    assert.equal(requests[0].amount, 199.95)
+    assert.equal(requests[0].splitPayment?.[0].amount, 120.03)
+    assert.equal(requests[0].splitPayment?.[1].amount.toFixed(2), page.cashAmount.value)
+  })
+}
+
+for (const type of ['campsite', 'tour', 'vehicle']) {
+  test(`${type} 不支持拆分时只允许在线全额或余额全额支付`, async () => {
+    const { page, requests, enable } = setupPayment(type, 'wechat')
+    page.vehicleChangePayment.value = type === 'vehicle'
+    enable()
+    assert.equal(page.canUseBalance.value, false)
+    assert.equal(page.useBalance.value, false)
+    assert.equal(page.cashAmount.value, '199.95')
+    await page.handlePay()
+    assert.equal(requests[0].amount.toFixed(2), page.cashAmount.value)
+    assert.equal(requests[0].paymentMethod, 'wechat')
+    assert.equal(requests[0].paymentPassword, undefined)
+    assert.equal(requests[0].splitPayment, undefined)
+    page.userBalance.value = 200
+    enable()
+    assert.equal(page.cashAmount.value, '0.00')
+    await page.handlePay()
+    assert.equal(requests[1].paymentMethod, 'balance')
+    assert.equal(requests[1].amount, 199.95)
+    assert.equal(requests[1].splitPayment, undefined)
+  })
+}
+
+import { normalizeTransferRecipient } from '../../utils/transfer-recipient.ts'
 
 test('cash payable deducts only the applied balance in cents', () => {
   assert.equal(remainingCashAmount(199.95, 0).toFixed(2), '199.95')
