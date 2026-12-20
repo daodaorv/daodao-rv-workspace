@@ -98,6 +98,7 @@ import { ref, computed } from 'vue'
 import { updateUserProfile } from '@/api/auth'
 import { uploadAvatarImage } from '@/api/upload'
 import { onLoad } from '@dcloudio/uni-app'
+import { redirectToNotificationsAfterLogin } from '@/utils/auth'
 
 // 用户信息
 const userInfo = ref({
@@ -256,6 +257,7 @@ const handleSave = async () => {
 		// 延迟跳转
 		setTimeout(() => {
 			if (fromPage.value === 'login') {
+				if (redirectToNotificationsAfterLogin()) return
 				// 从登录页来的，跳转到首页
 				uni.switchTab({
 					url: '/pages/index/index'
@@ -308,7 +310,7 @@ const handleSkip = async () => {
 		}
 		uni.setStorageSync('userInfo', updatedUserInfo)
 
-		logger.debug('[跳过完善信息] 保存成功，跳转首页')
+		logger.debug('[跳过完善信息] 保存成功')
 
 		uni.showToast({
 			title: '已使用默认信息',
@@ -316,8 +318,8 @@ const handleSkip = async () => {
 			duration: 1500
 		})
 
-		// 跳转到首页
 		setTimeout(() => {
+			if (fromPage.value === 'login' && redirectToNotificationsAfterLogin()) return
 			uni.switchTab({
 				url: '/pages/index/index'
 			})
