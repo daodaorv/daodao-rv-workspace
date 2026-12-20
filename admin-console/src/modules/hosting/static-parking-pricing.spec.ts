@@ -157,7 +157,7 @@ describe('StaticParkingConsole 与 StaticParkingPackages 实时同步、代际�
     return host
   }
 
-  it('子组件挂起旧 /plans 期间保存下架成功后，旧 /plans 迟到被丢弃且不恢复父级顶栏旧价', async () => {
+  it('子组件套餐目录刷新期间禁止保存，目录就绪后下架并同步父级顶栏', async () => {
     const activePlans = [
       { id: 'p1', name: 'C型月', parkingType: 'outdoor', vehicleType: 'motorhome_c', months: 1, packageFee: 59800, active: true, benefits: [] },
       { id: 'p3', name: 'C型季', parkingType: 'outdoor', vehicleType: 'motorhome_c', months: 3, packageFee: 168000, active: true, benefits: [] },
@@ -207,20 +207,21 @@ describe('StaticParkingConsole 与 StaticParkingPackages 实时同步、代际�
     refreshAppsBtn.click()
     await vi.waitFor(() => expect(pendingStaleChildPlans).not.toBeNull())
 
-    // 切换下架并保存套餐 -> 顶栏即时更新为兜底提示
+    // 目录仍在读取时，允许编辑草稿，暂停提交。
     container.querySelector<HTMLElement>('.package-editor .el-switch')!.click()
     await flush()
     const saveBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('.package-editor button')).find((b) => b.textContent?.includes('保存套餐'))!
+    expect(saveBtn.disabled).toBe(true)
+    saveBtn.click()
+    expect(httpApi.request.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(0)
+    pendingStaleChildPlans!(structuredClone(activePlans))
+    await vi.waitFor(() => expect(saveBtn.disabled).toBe(false))
     saveBtn.click()
     await vi.waitFor(() => expect(plansGetCount).toBe(4))
     await vi.waitFor(() =>
       expect(container.querySelector('.parking-pricing')?.textContent).toContain(STATIC_PARKING_PRICE_FALLBACK)
     )
 
-    // 此时被挂起的旧子组件 /plans（第 3 次）迟到返回旧上架 598 数据 -> 必须被 plansLoadGeneration 丢弃，父级顶栏绝不恢复 598
-    pendingStaleChildPlans!(structuredClone(activePlans))
-    await flush()
-    expect(container.querySelector('.parking-pricing')?.textContent).toContain(STATIC_PARKING_PRICE_FALLBACK)
   })
 
   it('子组件 /plans 成功但 /applications 失败时仍立即 emit plans-updated 更新父级顶栏', async () => {

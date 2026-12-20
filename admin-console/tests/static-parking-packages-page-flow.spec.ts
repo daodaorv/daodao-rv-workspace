@@ -56,7 +56,7 @@ beforeEach(() => {
       return { ...body, id: body.id || `created-${body.months}` }
     }
     if (path === `${base}/plans`) return structuredClone(plans)
-    if (path === `${base}/applications`) return []
+    if (path === `${base}/applications` || path === `${base}/stores`) return []
     throw new Error(`未声明请求 ${path}`)
   })
 })
@@ -144,12 +144,13 @@ it('保存期间锁定刷新与编辑，旧读取错误不能覆盖保存后的�
   const firstWrite = Promise.withResolvers<Plan>()
   const read = api.request.getMockImplementation()!
   api.request
-    .mockRejectedValueOnce(new Error('旧套餐读取失败'))
+    .mockResolvedValueOnce(plans)
     .mockReturnValueOnce(oldApplications.promise)
     .mockImplementation((path, init) => init?.method === 'POST' && posts().length === 1 ? firstWrite.promise : read(path, init))
 
   button('刷新申请').click()
   await vi.waitFor(() => expect(api.request).toHaveBeenCalledTimes(4))
+  await vi.waitFor(() => expect(button('保存套餐').disabled).toBe(false))
   button('保存套餐').click()
   await vi.waitFor(() => expect(posts()).toHaveLength(1))
   const locked = [button('刷新申请'), button('编辑'), button('新增套餐'), input('1个月套餐价（元）'), input('3个月套餐价（元）'), input('12个月套餐价（元）')].every(field => field.disabled)
@@ -158,12 +159,12 @@ it('保存期间锁定刷新与编辑，旧读取错误不能覆盖保存后的�
   firstWrite.resolve(plans[0])
   await vi.waitFor(() => expect(posts()).toHaveLength(3))
   await vi.waitFor(() => expect(button('保存套餐').disabled).toBe(false))
-  oldApplications.resolve([])
+  oldApplications.reject(new Error('旧申请读取失败'))
   await flush()
 
   expect(locked).toBe(true)
   expect(posts().map(({ id, packageFee }) => [id, packageFee])).toEqual(plans.map(plan => [plan.id, plan.packageFee]))
-  expect(host.textContent).not.toContain('旧套餐读取失败')
+  expect(host.textContent).not.toContain('旧申请读取失败')
   expect(api.request.mock.calls.filter(([path, init]) => path === `${base}/plans` && !init).length).toBe(3)
 })
 
@@ -221,4 +222,65 @@ it('离开套餐设置后旧的子页读取不能覆盖父页刷新结果', asyn
   oldChild.resolve([oldPlan])
   await flush()
   expect(host.querySelector('.parking-pricing')?.textContent).toContain('500')
+})
+
+it('首次目录读取挂起及切回时保留该请求，目录可用后复用已有周期 ID', async () => {
+  plans = [1, 3, 12].map(months => ({ id: `plan-${months}`, name: `套餐${months}`, parkingType: 'outdoor', vehicleType: 'motorhome_c', months, packageFee: 100000, active: true, benefits: [] }))
+  const firstDirectory = Promise.withResolvers<Plan[]>()
+  const read = api.request.getMockImplementation()!
+  let reads = 0
+  api.request.mockImplementation((path, init) => {
+    if (path === `${base}/plans` && !init && ++reads === 2) return firstDirectory.promise
+    return read(path, init)
+  })
+  await mountPage(StaticParkingConsole)
+  await chooseTab('套餐设置')
+  expect(button('保存套餐').disabled).toBe(true)
+  await chooseTab('托管车辆')
+  await chooseTab('套餐设置')
+  button('刷新申请').click()
+  expect(reads).toBe(3)
+  expect(button('保存套餐').disabled).toBe(true)
+  expect(posts()).toHaveLength(0)
+  firstDirectory.resolve(plans)
+  await vi.waitFor(() => expect(button('保存套餐').disabled).toBe(false))
+  button('编辑').click()
+  button('保存套餐').click()
+  await vi.waitFor(() => expect(posts().map(({ id }) => id)).toEqual(['plan-1', 'plan-3', 'plan-12']))
+})
+
+it.each([true, false])('目录读取失败后必须重试成功才可保存并复用 ID（首次读取失败：%s）', async (failsInitially) => {
+  plans = [1, 3, 12].map(months => ({ id: `plan-${months}`, name: `套餐${months}`, parkingType: 'outdoor', vehicleType: 'motorhome_c', months, packageFee: 100000, active: true, benefits: [] }))
+  if (failsInitially) api.request.mockRejectedValueOnce(new Error('套餐目录读取失败'))
+  await mountPage()
+  if (!failsInitially) {
+    api.request.mockRejectedValueOnce(new Error('套餐目录读取失败'))
+    button('刷新申请').click()
+  }
+  await vi.waitFor(() => expect(host.textContent).toContain('套餐目录读取失败'))
+  expect(button('保存套餐').disabled).toBe(true)
+  expect(button('刷新申请').disabled).toBe(false)
+  button('刷新申请').click()
+  await vi.waitFor(() => expect(button('保存套餐').disabled).toBe(false))
+  button('编辑').click()
+  button('保存套餐').click()
+  await vi.waitFor(() => expect(posts().map(({ id }) => id)).toEqual(['plan-1', 'plan-3', 'plan-12']))
+})
+
+it.each([3, 12])('第 %i 个月套餐保存失败后切回，目录刷新保留部分成功提示和草稿', async (months) => {
+  plans = [1, 3, 12].map(period => ({ id: `plan-${period}`, name: `套餐${period}`, parkingType: 'outdoor', vehicleType: 'motorhome_c', months: period, packageFee: 100000, active: true, benefits: [] }))
+  await mountPage(StaticParkingConsole)
+  await chooseTab('套餐设置')
+  await vi.waitFor(() => expect(button('编辑')).toBeTruthy())
+  button('编辑').click()
+  await setPrice('12个月套餐价（元）', '9000.01')
+  failMonths = months
+  button('保存套餐').click()
+  const message = `已确认保存 ${months === 3 ? '1' : '1、3'} 个月套餐`
+  await vi.waitFor(() => expect(host.textContent).toContain(message))
+  await chooseTab('托管车辆')
+  await chooseTab('套餐设置')
+  await vi.waitFor(() => expect(button('保存套餐').disabled).toBe(false))
+  expect(host.textContent).toContain(message)
+  expect(input('12个月套餐价（元）').value).toBe('9000.01')
 })
