@@ -13,7 +13,7 @@
       <el-form-item label="上架"><el-switch v-model="draft.active" /></el-form-item>
       <el-form-item><el-button type="primary" :loading="saving" :disabled="!canSave" @click="save">保存套餐</el-button><el-button type="primary" plain :disabled="saving" @click="reset">新增套餐</el-button></el-form-item>
     </el-form>
-    <el-table :data="plans"><el-table-column prop="name" label="套餐" /><el-table-column label="房车类型"><template #default="{row}">{{getVehicleTypeLabel(row.vehicleType)}}</template></el-table-column><el-table-column label="场地"><template #default="{row}">{{row.parkingType==='indoor'?'室内':'露天'}}</template></el-table-column><el-table-column prop="months" label="月数" /><el-table-column label="总价"><template #default="{row}">{{(row.packageFee/100).toFixed(2)}} 元</template></el-table-column><el-table-column label="状态"><template #default="{row}">{{row.active?'已上架':'已下架'}}</template></el-table-column><el-table-column label="操作"><template #default="{row}"><el-button type="primary" link :disabled="saving" @click="edit(row)">编辑</el-button></template></el-table-column></el-table>
+    <el-table :data="plans"><el-table-column prop="name" label="套餐" /><el-table-column label="房车类型"><template #default="{row}">{{getVehicleTypeLabel(row.vehicleType)}}</template></el-table-column><el-table-column label="场地"><template #default="{row}">{{row.parkingType==='indoor'?'室内':'露天'}}</template></el-table-column><el-table-column prop="months" label="月数" /><el-table-column label="总价"><template #default="{row}">{{(row.packageFee/100).toFixed(2)}} 元</template></el-table-column><el-table-column label="状态"><template #default="{row}">{{row.active?'已上架':'已下架'}}</template></el-table-column><el-table-column label="操作"><template #default="{row}"><el-button type="primary" link :disabled="!canSave" @click="edit(row)">编辑</el-button></template></el-table-column></el-table>
     <h3>停放申请审核</h3>
     <el-alert v-if="applicationsError" :title="applicationsError" type="error" :closable="false" />
     <el-button type="primary" plain :disabled="saving" @click="refresh">刷新申请</el-button>
@@ -47,10 +47,12 @@ const applicationsError = ref('')
 const saveError = ref('')
 const canSave = computed(() => plansReady.value && !plansLoading.value && !saving.value)
 let plansGeneration = 0
+let needsCatalogRefresh = false
 let applicationsGeneration = 0
 
-async function loadPlans(reactivated = false) {
-  if (plansLoading.value && !reactivated) return
+async function loadPlans() {
+  if (plansLoading.value) return
+  needsCatalogRefresh = false
   const requestId = ++plansGeneration
   plansLoading.value = true
   plansError.value = ''
@@ -85,12 +87,18 @@ async function loadApplications() {
   }
 }
 
-function load(reactivated = false) {
-  return Promise.all([loadPlans(reactivated), loadApplications()])
+function load() {
+  return Promise.all([loadPlans(), loadApplications()])
 }
 
 function refresh() {
   if (!saving.value) return load()
+}
+
+function finishWrite() {
+  saving.value = false
+  // 成功写入后的正常回读也可满足切页刷新，审核失败则只补读目录，保留审核错误。
+  if (needsCatalogRefresh) void loadPlans()
 }
 
 async function save() {
@@ -130,7 +138,7 @@ async function save() {
     // 创建可能已落库但响应丢失。回读失败时 plansReady 会阻止无 ID 重试。
     await loadPlans()
   } finally {
-    saving.value = false
+    finishWrite()
   }
 }
 async function review(id: string, decision: string) {
@@ -144,14 +152,22 @@ async function review(id: string, decision: string) {
   } catch (cause) {
     applicationsError.value = cause instanceof Error ? cause.message : '审核失败'
   } finally {
-    saving.value = false
+    finishWrite()
   }
 }
 onMounted(refresh)
 let activated = false
 onActivated(() => {
-  if (activated && !saving.value) void load(true)
-  activated = true
+  if (!activated) {
+    activated = true
+    return
+  }
+  // 写入锁只能延迟新读取，不能让上一次激活的目录响应继续生效。
+  plansGeneration += 1
+  plansLoading.value = false
+  plansReady.value = false
+  needsCatalogRefresh = true
+  refresh()
 })
 </script>
 

@@ -277,6 +277,65 @@ it.each([true, false])('切回套餐设置后旧目录不能覆盖父页新价�
   expect(posts()[1].packageFee).toBe(50000)
 })
 
+it.each([false, true])('审核持锁期间切回立即废弃旧目录，审核失败后补读成功才可用新价保存（补读失败重试：%s）', async (retry) => {
+  plans = [1, 3, 12].map(months => ({ id: `plan-${months}`, name: `套餐${months}`, parkingType: 'outdoor', vehicleType: 'motorhome_c', months, packageFee: 100000, active: true, benefits: [] }))
+  const stale = structuredClone(plans)
+  const oldDirectory = Promise.withResolvers<Plan[]>()
+  const review = Promise.withResolvers<void>()
+  const latestDirectory = Promise.withResolvers<Plan[]>()
+  const read = api.request.getMockImplementation()!
+  let reads = 0
+  api.request.mockImplementation((path, init) => {
+    if (path === `${base}/applications`) return [{ id: 'pending', applicationNo: '待审核申请', plan: stale[0], totalFee: 100000, status: 'PENDING_REVIEW', paymentStatus: 'UNPAID' }]
+    if (path === `${base}/pending/review` && init?.method === 'POST') return review.promise
+    if (path === `${base}/plans` && !init) {
+      reads += 1
+      if (reads === 2) return oldDirectory.promise
+      if (reads === 4) return latestDirectory.promise
+    }
+    return read(path, init)
+  })
+  await mountPage(StaticParkingConsole)
+  await chooseTab('套餐设置')
+  await vi.waitFor(() => expect(button('通过')).toBeTruthy())
+  button('通过').click()
+  await flush()
+  expect(posts()).toEqual([{ decision: 'APPROVED' }])
+  plans[1] = { ...plans[1], id: 'current-3', packageFee: 50000 }
+  await chooseTab('托管车辆')
+  const summary = () => host.querySelector('.parking-pricing')?.textContent
+  await vi.waitFor(() => expect(summary()).toContain('¥500/3个月起'))
+  await chooseTab('套餐设置')
+  oldDirectory.resolve(stale)
+  await flush()
+  expect(summary()).toContain('¥500/3个月起')
+  expect(reads).toBe(3)
+  review.reject(new Error('审核未完成'))
+  await vi.waitFor(() => expect(reads).toBe(4))
+  expect(host.textContent).toContain('审核未完成')
+  expect(button('保存套餐').disabled).toBe(true)
+  button('保存套餐').click()
+  expect(posts()).toHaveLength(1)
+  if (retry) {
+    latestDirectory.reject(new Error('补读目录失败'))
+    await vi.waitFor(() => expect(host.textContent).toContain('补读目录失败'))
+    expect(host.textContent).toContain('审核未完成')
+    expect(button('保存套餐').disabled).toBe(true)
+    button('刷新申请').click()
+  } else {
+    latestDirectory.resolve(structuredClone(plans))
+  }
+  await vi.waitFor(() => expect(button('保存套餐').disabled).toBe(false))
+  if (!retry) expect(host.textContent).toContain('审核未完成')
+  expect(summary()).toContain('¥500/3个月起')
+  button('编辑').click()
+  await flush()
+  expect(input('3个月套餐价（元）').value).toBe('500.00')
+  button('保存套餐').click()
+  await vi.waitFor(() => expect(posts()).toHaveLength(4))
+  expect(posts()[2]).toMatchObject({ months: 3, id: 'current-3', packageFee: 50000 })
+})
+
 it.each([true, false])('目录读取失败后必须重试成功才可保存并复用 ID（首次读取失败：%s）', async (failsInitially) => {
   plans = [1, 3, 12].map(months => ({ id: `plan-${months}`, name: `套餐${months}`, parkingType: 'outdoor', vehicleType: 'motorhome_c', months, packageFee: 100000, active: true, benefits: [] }))
   if (failsInitially) api.request.mockRejectedValueOnce(new Error('套餐目录读取失败'))
