@@ -7,7 +7,7 @@
           <image class="navbar-wordmark" src="/static/brand/wordmark-official-transparent.png" mode="aspectFit" aria-label="叨叨房车" />
         </view>
         <view class="navbar-actions" :style="{ marginRight: `${menuSpace}px` }">
-          <view class="navbar-bell-btn" aria-label="站内通知">
+          <view class="navbar-bell-btn" aria-label="站内通知" @tap="openNotifications">
             <image class="navbar-bell-icon" src="/static/icons/bell.png" mode="aspectFit" />
             <view v-if="unreadCount > 0" class="navbar-bell-dot"></view>
           </view>
@@ -129,6 +129,8 @@ import ServiceGrid from '@/components/business/ServiceGrid.vue'
 import RentDatePicker from '@/components/business/RentDatePicker.vue'
 import { getBanners, getNotices, type BannerItem, type NoticeItem } from '@/api/content'
 import { getPosts } from '@/api/community'
+import { getUnreadNotifications } from '@/api/notification'
+import { isLoggedIn, requireLogin } from '@/utils/auth'
 import { logger } from '@/utils/logger'
 import { richContentPlainText } from '@/utils/rich-content'
 
@@ -178,6 +180,7 @@ const fallbackNotices: NoticeItem[] = [
 const statusBarHeight = ref(0)
 const menuSpace = ref(0)
 const unreadCount = ref(0)
+let unreadRequestId = 0
 
 const banners = ref<BannerItem[]>(fallbackBanners)
 const notices = ref<NoticeItem[]>(fallbackNotices)
@@ -317,6 +320,22 @@ function navigateTo(url: string) {
   uni.navigateTo({ url })
 }
 
+function openNotifications() {
+  const url = '/pages/profile-sub/notifications'
+  if (requireLogin(url)) navigateTo(url)
+}
+
+async function refreshUnreadCount() {
+  const requestId = ++unreadRequestId
+  if (!isLoggedIn()) {
+    unreadCount.value = 0
+    return
+  }
+
+  const count = await getUnreadNotifications().catch(() => 0)
+  if (requestId === unreadRequestId) unreadCount.value = count
+}
+
 onMounted(() => {
   const systemInfo = uni.getSystemInfoSync()
   statusBarHeight.value = systemInfo.statusBarHeight || 0
@@ -329,6 +348,7 @@ onMounted(() => {
 })
 
 onShow(() => {
+  void refreshUnreadCount()
   loadHomeContent()
 })
 </script>
