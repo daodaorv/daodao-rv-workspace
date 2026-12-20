@@ -6,8 +6,8 @@
     <view v-if="error" class="error">{{ error }}</view>
     <button class="action" size="mini" :disabled="busy" @tap="refresh">刷新{{ tabLabel }}</button>
     <view v-if="tab === 'plans'" class="card">
-      <view class="section-title">单月价目</view>
-      <view>户外 598 元，室内 998 元</view>
+      <view class="section-title">停放起步价</view>
+      <view>{{ pricingSummary }}</view>
       <view class="support">可叠加增值服务</view>
     </view>
     <template v-if="draft">
@@ -84,6 +84,7 @@ import { onShow } from '@dcloudio/uni-app'
 import { request, requireSession } from '../../utils/api.js'
 import { useStaffIdentity } from '../../utils/staff-identity.js'
 import { VEHICLE_TYPE_OPTIONS, getVehicleTypeLabel } from '../../utils/vehicle-types.mjs'
+import { STATIC_PARKING_PRICE_FALLBACK, formatStaticParkingStartingPrice } from '../../utils/static-parking-pricing.mjs'
 
 const base = '/ops/v1/hosting/static-parking'
 const tabs = [{ key: 'applications', label: '申请' }, { key: 'plans', label: '套餐' }, { key: 'stores', label: '门店' }, { key: 'refunds', label: '退款' }]
@@ -99,6 +100,7 @@ const { identity } = useStaffIdentity()
 const visibleTabs = computed(() => tabs.filter(item => item.key !== 'refunds' || identity.value?.permissions.includes('finance.refunds.review')))
 const tabLabel = computed(() => tabs.find(item => item.key === tab.value)?.label)
 const visibleRows = computed(() => tab.value === 'applications' && filter.value ? rows.value.filter(row => row.status === filter.value) : rows.value)
+const pricingSummary = computed(() => tab.value === 'plans' ? formatStaticParkingStartingPrice(rows.value) : STATIC_PARKING_PRICE_FALLBACK)
 const eligibleStores = computed(() => stores.value.filter(store => store.status === 'active' && (draft.value?.parkingType === 'indoor' ? store.staticParkingIndoor : store.staticParkingOutdoor)))
 const parkingName = type => type === 'indoor' ? '室内' : '露天'
 const money = cents => (Number(cents) / 100).toFixed(2) + ' 元'

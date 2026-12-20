@@ -70,13 +70,29 @@
                 <text class="item-name">{{ store.name }}</text>
                 <text v-if="store.address" class="item-desc">{{ store.address }}</text>
               </view>
-              <u-icon v-if="selectedId === store.id" name="checkbox-mark" size="20" color="#FF9F29"></u-icon>
+              <view class="store-item-actions">
+                <view
+                  class="store-detail-btn"
+                  hover-class="store-detail-btn--hover"
+                  @tap.stop="goToStoreDetail(store)"
+                >
+                  <text class="store-detail-btn__text">详情</text>
+                </view>
+                <u-icon v-if="selectedId === store.id" name="checkbox-mark" size="20" color="var(--dd-orange-600)"></u-icon>
+              </view>
             </view>
 
             <view v-if="safeData.length === 0" class="empty-tip">当前城市暂无可选门店</view>
           </view>
         </view>
       </scroll-view>
+
+      <view class="popup-footer">
+        <view class="all-stores-entry" hover-class="all-stores-entry--hover" @tap.stop="goToAllStores">
+          <text class="all-stores-entry__text">查看全部门店</text>
+          <u-icon name="arrow-right" size="14" color="var(--dd-nav)" />
+        </view>
+      </view>
     </view>
   </u-popup>
 </template>
@@ -93,6 +109,7 @@ interface Item {
   id: string
   name: string
   address?: string
+  cityId?: string
   [key: string]: unknown
 }
 
@@ -101,6 +118,7 @@ const props = defineProps<{
   title: string
   data?: Item[] | null
   selectedId?: string
+  cityId?: string
   userLocation?: LocationPoint | null
 }>()
 
@@ -143,6 +161,38 @@ const filteredCities = computed(() => {
 function selectItem(item: Item) {
   emit('confirm', item)
   close()
+}
+
+function resolveActiveCityId() {
+  const propCityId = typeof props.cityId === 'string' ? props.cityId.trim() : ''
+  if (propCityId) {
+    return propCityId
+  }
+  if (props.type === 'city') {
+    return typeof props.selectedId === 'string' ? props.selectedId.trim() : ''
+  }
+  const firstStoreCityId = safeData.value[0]?.cityId
+  return typeof firstStoreCityId === 'string' ? firstStoreCityId.trim() : ''
+}
+
+function goToStoreDetail(store: Item) {
+  const id = store.id.trim()
+  if (!id) {
+    return
+  }
+  close()
+  uni.navigateTo({
+    url: `/pages/business/store/detail?id=${encodeURIComponent(id)}`
+  })
+}
+
+function goToAllStores() {
+  const activeCityId = resolveActiveCityId()
+  close()
+  const url = activeCityId
+    ? `/pages/business/store/list?cityId=${encodeURIComponent(activeCityId)}`
+    : '/pages/business/store/list'
+  uni.navigateTo({ url })
 }
 
 function open() {
@@ -280,8 +330,63 @@ defineExpose({
 .store-info {
   display: flex;
   flex: 1;
+  min-width: 0;
   flex-direction: column;
   gap: 8rpx;
+}
+
+.store-item-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 16rpx;
+  flex-shrink: 0;
+}
+
+.store-detail-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8rpx 20rpx;
+  border: 1rpx solid var(--dd-teal-100);
+  border-radius: 999rpx;
+  background: var(--dd-teal-50);
+}
+
+.store-detail-btn--hover {
+  background: var(--dd-teal-100);
+}
+
+.store-detail-btn__text {
+  font-size: 24rpx;
+  font-weight: 500;
+  color: var(--dd-nav);
+}
+
+.popup-footer {
+  padding: 20rpx 32rpx;
+  border-top: 1rpx solid var(--dd-line-soft);
+  background: var(--dd-surface);
+}
+
+.all-stores-entry {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8rpx;
+  height: 76rpx;
+  border: 1rpx solid var(--dd-teal-100);
+  border-radius: var(--dd-radius);
+  background: var(--dd-teal-50);
+}
+
+.all-stores-entry--hover {
+  background: var(--dd-teal-100);
+}
+
+.all-stores-entry__text {
+  font-size: 28rpx;
+  font-weight: 500;
+  color: var(--dd-nav);
 }
 
 .item-name {

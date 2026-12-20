@@ -2,7 +2,7 @@
   <section class="parking-console">
     <el-alert v-if="error" :title="error" type="error" :closable="false" />
     <p class="parking-pricing">
-      <strong>单月户外 598 元 / 室内 998 元</strong>
+      <strong>{{ pricingSummary }}</strong>
       <span>可叠加增值服务</span>
     </p>
     <el-tabs v-model="tab">
@@ -91,9 +91,11 @@ function chooseIntakeVehicle(id: string) {
 }
 import StaticParkingPackages from './StaticParkingPackages.vue'
 import { downloadParkingMedia, parkingRead, parkingWrite, uploadParkingMedia, type ParkingApplication, type ParkingMedia, type ParkingRecord, type ParkingStoredMedia, type ParkingStoredRecord, type ParkingStore } from '@/api/static-parking'
+import { formatStaticParkingStartingPrice, type StaticParkingPlanLike } from '../static-parking-pricing'
 
 const tab=ref(canManage.value ? 'vehicles' : 'applications'), loading=ref(false), busy=ref(false), uploading=ref(false), error=ref(''), dialogError=ref('')
-const rows=ref<ParkingApplication[]>([]), stores=ref<ParkingStore[]>([])
+const rows=ref<ParkingApplication[]>([]), stores=ref<ParkingStore[]>([]), plans=ref<StaticParkingPlanLike[]>([])
+const pricingSummary = computed(() => formatStaticParkingStartingPrice(plans.value))
 const keyword=ref(''), storeFilter=ref(''), statusFilter=ref(''), selected=ref<ParkingApplication|null>(null), dialog=ref(false), mode=ref('intake')
 const records=ref<ParkingRecord[]>([]), media=ref<ParkingMedia[]>([]), activeRecord=ref('')
 const statusNames:Record<string,string>={PENDING_REVIEW:'待审核',APPROVED:'待验车入场',REJECTED:'已驳回',ACTIVE:'托管中',CANCELLED:'已取消',REFUNDED:'已退款'}
@@ -107,6 +109,19 @@ const resolution=ref({status:'processing',description:''})
 const dialogTitle=computed(()=>({intake:'门店验车入场',records:'维护记录与特殊事件',resolve:'事件处理',delivery:'交付资料'}[mode.value]))
 const visibleRows=computed(()=>rows.value.filter(r=>(tab.value!=='vehicles'||r.vehicle)&&(!storeFilter.value||r.storeId===storeFilter.value)&&(!statusFilter.value||r.status===statusFilter.value)&&`${r.licensePlate} ${r.ownerName} ${r.applicationNo}`.includes(keyword.value.trim())))
 const eligibleStores=computed(()=>stores.value.filter(s=>s.status==='active'&&((selected.value?.parkingType||selected.value?.plan.parkingType)==='indoor'?s.staticParkingIndoor:s.staticParkingOutdoor)))
+async function loadPlans() {
+  if (!canManage.value) {
+    plans.value = []
+    return
+  }
+  try {
+    const result = await parkingRead<StaticParkingPlanLike[]>('/plans')
+    plans.value = Array.isArray(result) ? result : []
+  } catch {
+    plans.value = []
+  }
+}
+
 async function load() {
   loading.value = true
   error.value = ''
@@ -115,9 +130,11 @@ async function load() {
       [rows.value, stores.value] = await Promise.all([
         parkingRead<ParkingApplication[]>('/applications'), parkingRead<ParkingStore[]>('/stores')
       ])
+      void loadPlans()
     } else {
       rows.value = await parkingRead<ParkingApplication[]>('/workbench')
       stores.value = [...new Map(rows.value.flatMap(row => row.store ? [[row.store.id, row.store] as const] : [])).values()]
+      plans.value = []
     }
   } catch (cause) {
     error.value = cause instanceof Error ? cause.message : '加载失败'
@@ -150,6 +167,11 @@ function clearRecordPreviews() {
   recordUrls.clear()
 }
 watch(dialog, open => { if (!open) clearRecordPreviews() })
+watch(tab, (nextTab, prevTab) => {
+  if (canManage.value && prevTab === 'plans' && nextTab !== 'plans') {
+    void loadPlans()
+  }
+})
 onUnmounted(clearRecordPreviews)
 
 async function loadRecordMedia(applicationId: string, items: ParkingStoredMedia[], loadId: number) {

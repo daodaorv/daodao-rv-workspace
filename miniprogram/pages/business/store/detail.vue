@@ -45,14 +45,14 @@
 					<text class="info-text">营业时间：{{ store.businessHours }}</text>
 				</view>
 
-				<view class="info-row">
+				<view v-if="hasOpeningDate" class="info-row">
 					<u-icon name="calendar-fill" size="16" color="var(--dd-link)"></u-icon>
 					<text class="info-text">开业时间：{{ store.openingDate }}</text>
 				</view>
 			</view>
 
 			<!-- 门店介绍 -->
-			<view class="section">
+			<view v-if="hasDescription" class="section">
 				<view class="section-title">门店介绍</view>
 				<view class="section-content">
 					<text class="description">{{ store.description }}</text>
@@ -60,10 +60,10 @@
 			</view>
 
 			<!-- 门店设施 -->
-			<view class="section">
+			<view v-if="visibleFacilities.length > 0" class="section">
 				<view class="section-title">门店设施</view>
 				<view class="facilities-grid">
-					<view v-for="(facility, index) in store.facilities" :key="index" class="facility-item">
+					<view v-for="(facility, index) in visibleFacilities" :key="index" class="facility-item">
 						<u-icon name="checkmark-circle-fill" size="18" color="var(--dd-success)"></u-icon>
 						<text>{{ facility }}</text>
 					</view>
@@ -71,10 +71,10 @@
 			</view>
 
 			<!-- 服务项目 -->
-			<view class="section">
+			<view v-if="visibleServices.length > 0" class="section">
 				<view class="section-title">服务项目</view>
 				<view class="services-list">
-					<view v-for="(service, index) in store.services" :key="index" class="service-item">
+					<view v-for="(service, index) in visibleServices" :key="index" class="service-item">
 						<u-icon name="checkmark-circle" size="16" color="var(--dd-link)"></u-icon>
 						<text>{{ service }}</text>
 					</view>
@@ -113,7 +113,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue';
+import { computed, ref, onMounted } from 'vue';
 import { getStoreDetail } from '@/api/store';
 import { logger } from '@/utils/logger';
 
@@ -121,6 +121,27 @@ import { logger } from '@/utils/logger';
 const store = ref<any>(null);
 const loading = ref(false);
 const storeId = ref('');
+
+const hasOpeningDate = computed(() =>
+	typeof store.value?.openingDate === 'string' && store.value.openingDate.trim().length > 0
+);
+const hasDescription = computed(() =>
+	typeof store.value?.description === 'string' && store.value.description.trim().length > 0
+);
+const visibleFacilities = computed<string[]>(() =>
+	Array.isArray(store.value?.facilities)
+		? store.value.facilities
+				.map((item: unknown) => (typeof item === 'string' ? item.trim() : ''))
+				.filter(Boolean)
+		: []
+);
+const visibleServices = computed<string[]>(() =>
+	Array.isArray(store.value?.services)
+		? store.value.services
+				.map((item: unknown) => (typeof item === 'string' ? item.trim() : ''))
+				.filter(Boolean)
+		: []
+);
 
 // ==================== 生命周期 ====================
 onMounted(() => {

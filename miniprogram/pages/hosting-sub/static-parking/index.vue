@@ -3,8 +3,8 @@
     <text class="title">房车静态停放托管</text>
     <text class="note">只停放维护，不参与运营出租</text>
     <view class="price-guide">
-      <text class="price-guide-title">单月停放价目</text>
-      <text class="price">户外 598 元 · 室内 998 元</text>
+      <text class="price-guide-title">停放起步价</text>
+      <text class="price">{{ pricingSummary }}</text>
       <text class="detail-text">可叠加增值服务</text>
     </view>
     <text v-if="error" class="error">{{ error }}</text>
@@ -87,6 +87,7 @@ import { onShow } from '@dcloudio/uni-app'
 import { get, post } from '@/utils/request'
 
 import { getStaticParkingAddons, getStaticParkingApplications, getStaticParkingPlans, getStaticParkingRenewalOptions, renewStaticParking } from '@/api/hosting'
+import { formatStaticParkingStartingPrice } from '@/utils/static-parking-pricing'
 
 import type { StaticParkingAddon, StaticParkingApplication as Application, StaticParkingMonths, StaticParkingPaymentMethod, StaticParkingPlan as Plan } from '@/api/hosting'
 type StoreOption={id:string;name:string;cityName:string;address:string;phone:string;businessHours:string;distanceKm:number|null}
@@ -126,6 +127,7 @@ const vehicleTypes=computed(()=>VEHICLE_TYPE_OPTIONS.filter(option=>plans.value.
 const vehicleTypeLabels=computed(()=>vehicleTypes.value.map(getVehicleTypeLabel))
 const matches=computed(()=>plans.value.filter(p=>p.parkingType===site.value&&normalizeVehicleType(p.vehicleType)===vehicleType.value&&p.months===months.value))
 const selected=computed(()=>matches.value.find(p=>p.id===planId.value)||matches.value[0])
+const pricingSummary=computed(()=>formatStaticParkingStartingPrice(plans.value))
 const money=(cents:number)=>(cents/100).toFixed(2)
 function changeSite(e:{detail:{value:string}}){site.value=e.detail.value;vehicleType.value=vehicleTypes.value[0]||'';planId.value='';storeId.value='';void loadStores()}
 function changeVehicle(e:{detail:{value:string}}){vehicleType.value=vehicleTypes.value[Number(e.detail.value)]||'';planId.value=''}
