@@ -66,7 +66,7 @@
         </view>
         <text v-if="renewalSelection" class="price">本次续费 {{ renewalSelection.months }} 个月 · 合计 {{ money(renewalSelection.packageFee + renewalAddonTotal) }} 元</text>
         <radio-group class="options" @change="changeRenewalMethod"><label><radio value="balance" :checked="renewalMethod==='balance'" />余额支付</label><label v-if="nativePayment"><radio :value="nativePayment" :checked="renewalMethod===nativePayment" />{{nativePayment==='wechat'?'微信支付':'支付宝支付'}}</label></radio-group>
-        <button :disabled="busy || loading || !renewalSelection" @tap="confirmRenewal(item)">确认续费金额并支付</button>
+        <button :disabled="busy || loading || (!renewalSelection && !pendingRenewals.has(item.id))" @tap="confirmRenewal(item)">{{ pendingRenewals.has(item.id) ? '核对并重试上次续费' : '确认续费金额并支付' }}</button>
       </view>
       <button v-if="item.vehicle" @tap="viewRecords(item.vehicle.id)">查看维护与事件记录</button>
     </view>
@@ -101,7 +101,7 @@ let plansGeneration=0
 const base='/v1/hosting/static-parking'
 const plans=ref<Plan[]>([]), applications=ref<Application[]>([]), site=ref('outdoor'), vehicleType=ref(''), months=ref(1), planId=ref(''), busy=ref(false), loading=ref(false), error=ref('')
 const applicationPage=ref(0), applicationPages=ref(0), loadingMore=ref(false)
-const renewingId=ref(''), renewalMonths=ref<StaticParkingMonths>(1), renewalMethod=ref<StaticParkingPaymentMethod>('balance'), renewalKey=ref('')
+const renewingId=ref(''), renewalMonths=ref<StaticParkingMonths>(1), renewalMethod=ref<StaticParkingPaymentMethod>('balance')
 const activeFee = ref<FeeDescription | null>(null)
 
 const addons = ref<StaticParkingAddon[]>([])
@@ -111,12 +111,16 @@ const selectedAddons = (ids: string[]) => addons.value.filter(addon => ids.inclu
 const addonTotal = computed(() => selectedAddons(addonIds.value).reduce((sum, addon) => sum + addon.priceCents, 0))
 const renewalAddonTotal = computed(() => selectedAddons(renewalAddonIds.value).reduce((sum, addon) => sum + addon.priceCents, 0))
 const feeSelections = (items: StaticParkingAddon[]) => items.map(({ id, version }) => ({ feeId: id, version }))
+// 只保存原交易业务参数，支付凭据每次重新获取。
+const pendingRenewals = ref(new Map<string, {
+  key: string; months: StaticParkingMonths; method: StaticParkingPaymentMethod
+  amount: number; fees: ReturnType<typeof feeSelections>
+}>())
 function changeAddons(event: { detail: { value: string[] } }) {
   addonIds.value = event.detail.value
 }
 function changeRenewalAddons(event: { detail: { value: string[] } }) {
   renewalAddonIds.value = event.detail.value
-  renewalKey.value = ''
 }
 const nativePayment = getNativePaymentProvider()
 const renewalApplication=computed(()=>applications.value.find(item=>item.id===renewingId.value))
@@ -209,7 +213,6 @@ async function beginRenew(item: Application) {
     renewalMonths.value = (options[0]?.months ?? 1) as StaticParkingMonths
     renewalMethod.value = 'balance'
     renewalAddonIds.value = []
-    renewalKey.value = ''
     if (!options.length) error.value = '当前没有可续费的上架套餐'
   } catch (e) {
     if (plansReqId === plansGeneration) {
@@ -222,11 +225,9 @@ async function beginRenew(item: Application) {
 }
 function changeRenewalMonths(e: { detail: { value: string } }) {
   renewalMonths.value = Number(e.detail.value) as StaticParkingMonths
-  renewalKey.value = ''
 }
 function changeRenewalMethod(e: { detail: { value: string } }) {
   renewalMethod.value = e.detail.value as StaticParkingPaymentMethod
-  renewalKey.value = ''
 }
 function invokeNativePayment(method: 'wechat' | 'alipay', params: Record<string, unknown>) {
   return new Promise<void>((resolve, reject) => uni.requestPayment({
@@ -237,23 +238,26 @@ function invokeNativePayment(method: 'wechat' | 'alipay', params: Record<string,
   } as any))
 }
 async function confirmRenewal(item: Application) {
-  if (busy.value || loading.value || renewingId.value !== item.id || !renewalSelection.value) return
+  const pending = pendingRenewals.value.get(item.id)
+  const choice = renewalSelection.value
+  if (busy.value || loading.value || renewingId.value !== item.id || (!choice && !pending)) return
   busy.value = true
   error.value = ''
-  const choice = renewalSelection.value
-  const method = renewalMethod.value
+  const selectedMethod = renewalMethod.value
+  const method = pending?.method ?? selectedMethod
   const selectedFees = feeSelections(selectedAddons(renewalAddonIds.value))
-  const amount = choice.packageFee + renewalAddonTotal.value
+  const quotedAmount = (choice?.packageFee ?? 0) + renewalAddonTotal.value
+  const amount = pending?.amount ?? quotedAmount
+  const months = pending?.months ?? renewalMonths.value
   const plansReqId = ++plansGeneration
   let submitted = false
   const requireCurrentConfirmation = () => {
     const current = renewalSelection.value
-    const sameQuote = renewingId.value === item.id && renewalMethod.value === method &&
-      current?.months === choice.months && current.packageFee === choice.packageFee &&
-      current.packageFee + renewalAddonTotal.value === amount &&
+    const sameQuote = renewingId.value === item.id && renewalMethod.value === selectedMethod &&
+      current?.months === choice?.months && current?.packageFee === choice?.packageFee &&
+      (current?.packageFee ?? 0) + renewalAddonTotal.value === quotedAmount &&
       JSON.stringify(feeSelections(selectedAddons(renewalAddonIds.value))) === JSON.stringify(selectedFees)
     if (plansReqId === plansGeneration && sameQuote) return true
-    if (!sameQuote) renewalKey.value = ''
     if (!error.value) error.value = '续费信息已更新，请重新确认金额'
     return false
   }
@@ -264,21 +268,21 @@ async function confirmRenewal(item: Application) {
     }
     const latestPlans = Array.isArray(nextPlans) ? nextPlans : []
     plans.value = latestPlans
-    const fresh = getStaticParkingRenewalOptions(item, latestPlans).find(option => option.months === choice.months)
-    if (!fresh) {
+    const fresh = getStaticParkingRenewalOptions(item, latestPlans).find(option => option.months === months)
+    if (!pending && !fresh) {
       error.value = '该周期套餐已下架，请重新选择'
-      renewalKey.value = ''
       return
     }
-    if (fresh.packageFee !== choice.packageFee) {
+    if (!pending && fresh?.packageFee !== choice?.packageFee) {
       error.value = '套餐价格已更新，请重新确认金额'
-      renewalKey.value = ''
       return
     }
     if (!requireCurrentConfirmation()) return
     const confirmed = await new Promise<boolean>(resolve => uni.showModal({
-      title: '确认续费金额',
-      content: `续费 ${choice.months} 个月，含所选保管增值，合计支付 ${money(amount)} 元？`,
+      title: pending ? '核对上次续费' : '确认续费金额',
+      content: pending
+        ? `上次续费 ${months} 个月，含原选增值共 ${money(amount)} 元。已支付不会重复扣款，未支付将按原单继续${method === 'balance' ? '余额' : '在线'}支付，是否继续？`
+        : `续费 ${months} 个月，含所选保管增值，合计支付 ${money(amount)} 元？`,
       success: result => resolve(Boolean(result.confirm)),
       fail: () => resolve(false)
     }))
@@ -293,15 +297,16 @@ async function confirmRenewal(item: Application) {
       error.value = '请输入6位数字支付密码'
       return
     }
-    const key = renewalKey.value || `static-parking-${Date.now()}-${Math.random().toString(36).slice(2)}`
-    renewalKey.value = key
+    const key = pending?.key ?? `static-parking-${Date.now()}-${Math.random().toString(36).slice(2)}`
+    const fees = pending?.fees ?? selectedFees
+    pendingRenewals.value.set(item.id, { key, months, method, amount, fees })
     submitted = true
-    const result = await renewStaticParking(item.id, choice.months as StaticParkingMonths, method, amount, key, authCode, paymentPassword, selectedFees)
+    const result = await renewStaticParking(item.id, months, method, amount, key, authCode, paymentPassword, fees)
     if ('renewal' in result) {
       if (result.renewal.status === 'PAID') {
         await load()
         renewingId.value = ''
-        renewalKey.value = ''
+        pendingRenewals.value.delete(item.id)
         uni.showToast({ title: '续费成功', icon: 'success' })
         return
       }
@@ -314,7 +319,7 @@ async function confirmRenewal(item: Application) {
     if (result.status === 'PAID') {
       await load()
       renewingId.value = ''
-      renewalKey.value = ''
+      pendingRenewals.value.delete(item.id)
       uni.showToast({ title: '续费成功', icon: 'success' })
       return
     }
@@ -323,6 +328,11 @@ async function confirmRenewal(item: Application) {
   } catch (e) {
     const message = e instanceof Error ? e.message : '续费失败'
     if (submitted) {
+      // 仅明确的业务拒绝可结束原单，超时、密码错误和第三方支付异常仍须保留。
+      if ((e as { statusCode?: number })?.statusCode === 409 &&
+        ['套餐或保管增值价格已更新，请重新确认金额', '当前续费周期暂无上架套餐', '费用配置已变化，请重新确认', '余额不足，请先充值'].includes(message)) {
+        pendingRenewals.value.delete(item.id)
+      }
       const reload = load()
       const requestId = loadGeneration
       await reload

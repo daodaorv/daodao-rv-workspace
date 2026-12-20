@@ -123,6 +123,8 @@ async function save() {
       emit('plans-updated', [...plans.value], true)
     }
     saveError.value = `${e instanceof Error ? e.message : '保存失败'}${savedMonths.length ? `；已确认保存 ${savedMonths.join('、')} 个月套餐，请核对后重试` : ''}`
+    // 创建可能已落库但响应丢失。回读失败时 plansReady 会阻止无 ID 重试。
+    await loadPlans()
   } finally {
     saving.value = false
   }

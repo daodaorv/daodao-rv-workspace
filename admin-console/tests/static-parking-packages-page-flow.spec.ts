@@ -15,6 +15,7 @@ let app: App | undefined
 let host: HTMLDivElement
 let failure = ''
 let failMonths = 0
+let lostResponse = 0
 
 const flush = async () => { await nextTick(); await Promise.resolve(); await nextTick() }
 const input = (label: string) => {
@@ -49,11 +50,17 @@ beforeEach(() => {
   plans = []
   failure = ''
   failMonths = 0
+  lostResponse = 0
   api.request.mockReset().mockImplementation(async (path: string, init?: RequestInit) => {
     if (path === `${base}/plans` && init?.method === 'POST') {
       const body = JSON.parse(String(init.body)) as Plan
       if (failure || body.months === failMonths) throw new Error(failure || '保存失败，请重试')
-      return { ...body, id: body.id || `created-${body.months}` }
+      const existing = plans.find(plan => plan.months === body.months && plan.parkingType === body.parkingType && plan.vehicleType === body.vehicleType)
+      if (existing && existing.id !== body.id) throw new Error('该场地、车型和周期套餐已存在')
+      const saved = { ...body, id: body.id || `created-${body.months}` }
+      plans = [...plans.filter(plan => plan.id !== saved.id), saved]
+      if (body.months === lostResponse) throw new Error('保存响应丢失')
+      return saved
     }
     if (path === `${base}/plans`) return structuredClone(plans)
     if (path === `${base}/applications` || path === `${base}/stores`) return []
@@ -274,6 +281,8 @@ it.each([3, 12])('第 %i 个月套餐保存失败后切回，目录刷新保留�
   await vi.waitFor(() => expect(button('编辑')).toBeTruthy())
   button('编辑').click()
   await setPrice('12个月套餐价（元）', '9000.01')
+  await setPrice('1个月套餐价（元）', '598.00')
+  await setPrice('3个月套餐价（元）', '731.00')
   failMonths = months
   button('保存套餐').click()
   const message = `已确认保存 ${months === 3 ? '1' : '1、3'} 个月套餐`
@@ -282,5 +291,47 @@ it.each([3, 12])('第 %i 个月套餐保存失败后切回，目录刷新保留�
   await chooseTab('套餐设置')
   await vi.waitFor(() => expect(button('保存套餐').disabled).toBe(false))
   expect(host.textContent).toContain(message)
+  expect(host.textContent).toContain('保存失败，请重试')
+  expect(host.querySelector('.parking-pricing')?.textContent).toContain('598')
+  expect(host.querySelector('.parking-pricing')?.textContent).not.toContain('1000')
+  expect(plans.find(plan => plan.months === months)?.packageFee).toBe(100000)
+  expect(input('3个月套餐价（元）').value).toBe('731.00')
   expect(input('12个月套餐价（元）').value).toBe('9000.01')
+})
+
+it('首次创建落库但响应丢失后回读目录，保留草稿并按已有周期编号重试', async () => {
+  const response = Promise.withResolvers<void>()
+  const persist = api.request.getMockImplementation()!
+  api.request.mockImplementation(async (path, init) => {
+    try {
+      return await persist(path, init)
+    } catch (cause) {
+      await response.promise
+      throw cause
+    }
+  })
+  await mountPage(StaticParkingConsole)
+  await chooseTab('套餐设置')
+  host.querySelector('.el-select__wrapper')!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+  await flush()
+  Array.from(document.body.querySelectorAll<HTMLElement>('.el-select-dropdown__item')).find(node => node.textContent?.includes('C 型车'))!.click()
+  await flush()
+  await setPrice('1个月套餐价（元）', '598.00')
+  await setPrice('3个月套餐价（元）', '1800.00')
+  await setPrice('12个月套餐价（元）', '9000.00')
+  lostResponse = 1
+  button('保存套餐').click()
+  await vi.waitFor(() => expect(plans).toHaveLength(1))
+  await chooseTab('托管车辆')
+  await chooseTab('套餐设置')
+  expect(button('保存套餐').disabled).toBe(true)
+  response.resolve()
+  await vi.waitFor(() => expect(host.textContent).toContain('保存响应丢失'))
+  await vi.waitFor(() => expect(button('保存套餐').disabled).toBe(false))
+  expect(plans).toHaveLength(1)
+  expect(input('1个月套餐价（元）').value).toBe('598.00')
+  lostResponse = 0
+  button('保存套餐').click()
+  await vi.waitFor(() => expect(posts().map(body => body.id)).toEqual([undefined, 'created-1', undefined, undefined]))
+  expect(plans).toHaveLength(3)
 })

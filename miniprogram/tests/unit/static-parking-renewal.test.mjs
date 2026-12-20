@@ -305,7 +305,7 @@ test('旧续费套餐查询失败时保留较新刷新结果和提示', async ()
 })
 
 for (const priceChanged of [true, false]) {
-  test(priceChanged ? '支付密码等待期间刷新了套餐价格时不提交旧金额' : '刷新使确认失效但报价不变时保留续费请求键', async () => {
+  test(priceChanged ? '支付密码等待期间刷新了套餐价格时不提交旧金额' : '刷新使确认失效且报价不变时仍需重新确认', async () => {
     const page = await setupPage()
     page.applications.value = [application]
     const passwordModal = Promise.withResolvers()
@@ -327,7 +327,6 @@ for (const priceChanged of [true, false]) {
     }
     globalThis.uni.showToast = () => {}
     await page.beginRenew(application)
-    page.renewalKey.value = 'existing-renewal-key'
     const confirming = page.confirmRenewal(application)
     const modal = await passwordModal.promise
     refreshed = true
@@ -336,6 +335,50 @@ for (const priceChanged of [true, false]) {
     await confirming
     assert.equal(posts, 0)
     assert.match(page.error.value, /重新确认金额/)
-    assert.equal(page.renewalKey.value, priceChanged ? '' : 'existing-renewal-key')
+    assert.equal(page.pendingRenewals.value.size, 0)
   })
 }
+
+test('续费响应丢失后密码等待期间改价，拦截过期确认并按原键、原周期和增值版本重试', async () => {
+  const page = await setupPage()
+  page.applications.value = [application]
+  page.addons.value = [{ id: 'care', version: 7, priceCents: 1000 }]
+  const posts = []
+  const password = Promise.withResolvers()
+  let changed = false
+  installRequests(options => {
+    if (changed && options.url.endsWith('/static-parking/plans')) return respond(options, { plans: [{ ...plans[0], packageFee: 95001 }, plans[1]] })
+    if (!options.url.endsWith('/application-1/renew')) return respondForPage(options)
+    posts.push({ key: options.header['idempotency-key'], data: options.data })
+    if (posts.length === 1) return options.fail({ errMsg: '响应丢失' })
+    respond(options, { id: 'original', status: 'PAID' })
+  })
+  globalThis.uni.showToast = () => {}
+  let wait = false
+  globalThis.uni.showModal = options => {
+    if (wait && options.editable) return password.resolve(options)
+    options.success({ confirm: true, content: '123456' })
+  }
+  await page.beginRenew(application)
+  page.renewalAddonIds.value = ['care']
+  await page.confirmRenewal(application)
+  assert.equal(posts.length, 1)
+  wait = true
+  const confirming = page.confirmRenewal(application)
+  const modal = await password.promise
+  changed = true
+  await page.load()
+  modal.success({ confirm: true, content: '123456' })
+  await confirming
+  assert.equal(posts.length, 1)
+  assert.match(page.error.value, /重新确认金额/)
+  wait = false
+  await page.beginRenew(application)
+  page.changeRenewalMonths({ detail: { value: '3' } })
+  await page.confirmRenewal(application)
+  assert.ok(posts[0].key)
+  assert.equal(posts[0].data.confirmedAmount, 91001)
+  assert.deepEqual(posts[0].data.feeSelections, [{ feeId: 'care', version: 7 }])
+  assert.deepEqual(posts[1], posts[0])
+  assert.equal(page.pendingRenewals.value.size, 0)
+})
