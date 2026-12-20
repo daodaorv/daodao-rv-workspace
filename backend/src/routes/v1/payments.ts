@@ -6,7 +6,7 @@ import { z } from 'zod'
 import { prisma } from '../../lib/prisma.js'
 import { createBusinessHttpError } from '../../lib/http-error.js'
 import { success } from '../../lib/response.js'
-import { assertRentalPrimaryPaymentAllowed, assertRentalVehicleChangePaymentAllowed, isRentalVehicleChange, progressRentalPayment } from '../../services/rental-payment-progression-service.js'
+import { rentalTransferBlock, lockRentalOrder, assertRentalPrimaryPaymentAllowed, assertRentalVehicleChangePaymentAllowed, isRentalVehicleChange, progressRentalPayment } from '../../services/rental-payment-progression-service.js'
 import { normalizeSystemSettingConfig } from '../../services/system-settings-service.js'
 import { applyWalletOrderPayment, centsToYuan, refundWalletOrderPayment, yuanToCents } from '../../services/wallet-service.js'
 import { matchesMediaObjectKey } from '../../lib/media-key.js'
@@ -397,45 +397,14 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
       })
     }
 
-    if (orderResult.order.status !== 'pending') {
-      return reply.status(409).send({ code: 409, message: '当前订单状态不可提交转账凭证', data: null })
-    }
-
-    if (!(await transferRecipient()).enabled) return reply.status(409).send({ code: 409, message: '平台暂未配置转账收款账户，请选择其他支付方式', data: null })
-
-    const [activeOnlinePayment, latestTransferPayment] = await Promise.all([
-      prisma.payment.findFirst({
-        where: {
-          orderId: orderResult.order.id,
-          paymentMethod: {
-            not: 'bank_transfer'
-          },
-          status: {
-            in: ['pending', 'success']
-          }
-        },
-        orderBy: {
-          createdAt: 'desc'
-        }
-      }),
-      prisma.payment.findFirst({
-        where: {
-          orderId: orderResult.order.id,
-          paymentMethod: 'bank_transfer'
-        },
-        orderBy: {
-          createdAt: 'desc'
-        }
-      })
+    const orderId = orderResult.order.id
+    const [payments, refunds] = await Promise.all([
+      prisma.payment.findMany({ where: { orderId }, select: { paymentMethod: true, status: true } }),
+      prisma.paymentRefund.findMany({ where: { orderId }, select: { status: true } })
     ])
-
-    if (activeOnlinePayment) {
-      return reply.status(409).send({ code: 409, message: '当前订单已存在在线支付记录', data: null })
-    }
-
-    if (latestTransferPayment?.status === 'success') {
-      return reply.status(409).send({ code: 409, message: '当前订单的转账凭证已审核通过', data: null })
-    }
+    const block = rentalTransferBlock(orderResult.order, payments, refunds)
+    if (block) return reply.status(409).send({ code: 409, message: block, data: null })
+    if (!(await transferRecipient()).enabled) return reply.status(409).send({ code: 409, message: '平台暂未配置转账收款账户，请选择其他支付方式', data: null })
 
     const assetIds = body.assetIds
     const assets = await prisma.fileAsset.findMany({ where: { id: { in: assetIds }, uploadedBy: request.user.sub, storageProvider: 'oss', objectKey: { not: null }, mimeType: { startsWith: 'image/' } }, select: { id: true, objectKey: true } })
@@ -443,13 +412,15 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
     if (assets.length !== new Set(assetIds).size || assets.some(asset => !matchesMediaObjectKey(asset.objectKey, { domain: 'payments', entityId: orderResult.order.id, purpose: 'transfer-proof', visibility: 'private' }, ossConfig.pathPrefix))) return reply.status(400).send({ code: 400, message: '转账凭证资产无效或不属于当前订单', data: null })
 
     const proof = await prisma.$transaction(async (tx) => {
-      const currentOrder = await assertRentalPrimaryPaymentAllowed(tx, orderResult.order.id)
+      const currentOrder = await lockRentalOrder(tx, orderId)
       const config = await tx.systemConfig.findUnique({ where: { category: 'payment' } })
       const recipient = normalizeSystemSettingConfig('payment', config?.value)
       if (!config || !recipient.enabled || !recipient.bankAccountName || !recipient.bankAccountNo || !recipient.bankName) throw new Error('平台暂未配置转账收款账户')
-      if (await tx.payment.count({ where: { orderId: currentOrder.id, paymentMethod: { not: 'bank_transfer' }, status: { in: ['pending', 'success'] } } })) throw new Error('当前订单已存在其他支付记录')
-      const latestTransferPayment = await tx.payment.findFirst({ where: { orderId: currentOrder.id, paymentMethod: 'bank_transfer' }, orderBy: { createdAt: 'desc' } })
-      if (latestTransferPayment?.status === 'success') throw new Error('当前订单转账已审核通过')
+      const currentPayments = await tx.payment.findMany({ where: { orderId }, orderBy: { createdAt: 'desc' } })
+      const currentRefunds = await tx.paymentRefund.findMany({ where: { orderId }, select: { status: true } })
+      const reason = rentalTransferBlock(currentOrder, currentPayments, currentRefunds)
+      if (reason) throw createBusinessHttpError(409, reason)
+      const latestTransferPayment = currentPayments.find(payment => payment.paymentMethod === 'bank_transfer')
       const payment =
         latestTransferPayment?.status === 'pending'
           ? latestTransferPayment

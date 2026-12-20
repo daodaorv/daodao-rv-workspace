@@ -1,4 +1,4 @@
-import type { Prisma } from '@prisma/client'
+import type { Order, Payment, Prisma } from '@prisma/client'
 import { rentalWindowLock } from './rental-inventory.js'
 import { createBusinessHttpError } from '../lib/http-error.js'
 import { createOrReusePickupTaskForOrder } from './order-fulfillment-service.js'
@@ -27,11 +27,29 @@ export async function lockRentalOrder(tx: Prisma.TransactionClient, orderId: str
   return tx.order.findUniqueOrThrow({ where: { id: orderId } })
 }
 
+const blockingRefundStatuses = ['pending', 'approved', 'submitting', 'processing']
+
+function primaryPaymentBlock(order: Pick<Order, 'status' | 'cancellationRequestStatus' | 'inventoryDecisionStatus' | 'paymentDeadline'>) {
+  if (order.status !== 'pending' || order.cancellationRequestStatus === 'pending' || !['pending', 'confirmed'].includes(order.inventoryDecisionStatus)) return '当前订单状态不可支付'
+  if (order.paymentDeadline && order.paymentDeadline.getTime() <= Date.now()) return '订单支付期限已过，请联系平台'
+  return null
+}
+
+export function rentalTransferBlock(order: Order, payments: Pick<Payment, 'paymentMethod' | 'status'>[], refunds: { status: string }[]) {
+  const reason = primaryPaymentBlock(order)
+  if (reason) return reason
+  if (order.actualAmount <= 0) return '当前订单无需转账'
+  if (refunds.some(refund => blockingRefundStatuses.includes(refund.status))) return '订单退款处理中，暂不可支付'
+  if (payments.some(payment => payment.paymentMethod !== 'bank_transfer' && ['success', 'pending'].includes(payment.status))) return '当前订单已存在在线支付记录'
+  if (payments.some(payment => payment.status === 'success')) return '当前订单的转账凭证已审核通过'
+  return null
+}
+
 export async function assertRentalPrimaryPaymentAllowed(tx: Prisma.TransactionClient, orderId: string) {
   const order = await lockRentalOrder(tx, orderId)
-  if (order.status !== 'pending' || order.cancellationRequestStatus === 'pending' || !['pending', 'confirmed'].includes(order.inventoryDecisionStatus)) throw createBusinessHttpError(409, '当前订单状态不可支付')
-  if (order.paymentDeadline && order.paymentDeadline.getTime() <= Date.now()) throw createBusinessHttpError(409, '订单支付期限已过，请联系平台')
-  if (await tx.paymentRefund.count({ where: { orderId, status: { in: ['pending', 'approved', 'submitting', 'processing'] } } })) throw createBusinessHttpError(409, '订单退款处理中，暂不可支付')
+  const reason = primaryPaymentBlock(order)
+  if (reason) throw createBusinessHttpError(409, reason)
+  if (await tx.paymentRefund.count({ where: { orderId, status: { in: blockingRefundStatuses } } })) throw createBusinessHttpError(409, '订单退款处理中，暂不可支付')
   return order
 }
 

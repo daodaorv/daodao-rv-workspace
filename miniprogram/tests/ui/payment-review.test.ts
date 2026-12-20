@@ -15,14 +15,15 @@ const { outputText } = ts.transpileModule(script + `\nexport { orderNo, orderId,
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
 })
 
-function setupPayment(type: string, provider: string, respond = false, server: { split?: object; offline?: boolean; overrides?: object } = {}) {
+function setupPayment(type: string, provider: string, respond = false, server: { split?: object; offline?: boolean; overrides?: object; wait?: Promise<void> } = {}) {
   let show: () => void
   const requests: { amount: number; retryPaymentNo?: string; paymentMethod: string; splitPayment?: { amount: number }[]; paymentPassword?: string }[] = []
   const transfers: string[] = []
   const nativeCalls: Record<string, unknown>[] = []
   const queries: string[] = []
-  function capture(data) {
+  async function capture(data) {
     requests.push(data)
+    await server.wait
     if (respond) return { balanceAmount: 120.03, channelPayment: {
       paymentNo: 'ON-1', orderNo: 'ORD-1', amount: 79.92, paymentMethod: provider, status: 'pending',
       paymentParams: provider === 'wechat' ? { package: 'prepay_id=' + requests.length } : { tradeNO: 'trade-' + requests.length }
@@ -78,6 +79,33 @@ test('H5 足额余额可从转账切回余额支付', async () => {
 })
 
 for (const provider of ['wechat', 'alipay']) {
+  test(provider + ' 创建支付挂起期间刷新失败，迟到响应不唤起原生支付，恢复后仅重试原单', async () => {
+    let release!: () => void
+    const server = { offline: false, split: undefined as object | undefined, wait: new Promise<void>(resolve => { release = resolve }) }
+    const vm = setupPayment('vehicle', provider, true, server)
+    vm.enable()
+    const pending = vm.page.handlePay()
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(vm.requests.length, 1)
+    server.offline = true
+    await vm.refresh()
+    release()
+    await pending
+    assert.equal(vm.nativeCalls.length, 0)
+    assert.equal(vm.queries.length, 0)
+    server.offline = false
+    server.split = { paymentNo: 'ON-1', paymentMethod: provider, balanceCents: 12003, channelCents: 7992 }
+    await vm.page.loadPageData()
+    await vm.page.handlePay()
+    await vm.page.handlePay()
+    assert.equal(vm.nativeCalls.length, 2)
+    assert.deepEqual(vm.queries, ['ON-1'])
+    for (const retry of vm.requests.slice(1)) {
+      assert.equal(retry.retryPaymentNo, 'ON-1')
+      assert.equal(retry.splitPayment?.[0].amount, 120.03)
+      assert.equal(retry.splitPayment?.[1].amount, 79.92)
+    }
+  })
   test(provider + ' 原生失败后前台刷新与重进均从订单恢复拆分和原渠道单', async () => {
     const server: { split?: object; offline?: boolean; overrides?: object } = {}
     const first = setupPayment('vehicle', provider, true, server)
@@ -316,23 +344,25 @@ test('直达转账页核实订单前隐藏收款和凭证，仅允许按服务�
   const file = readFileSync(new URL('../../pages/order/transfer-pay.vue', import.meta.url), 'utf8')
   assert.match(file, /v-if="!transferReady"[\s\S]*<template v-else>[\s\S]*orderAmount.toFixed[\s\S]*bankAccountNo[\s\S]*handleSubmit/)
   const code = file.split('<script setup lang="ts">')[1].split('</script>')[0]
-  const compiled = ts.transpileModule(code + '\nexport { transferReady, recipient, orderAmount, uploadList, handleSubmit, loadOrderSummary }', {
+  const compiled = ts.transpileModule(code + '\nexport { transferReady, recipient, orderAmount, uploadList, handleSubmit, chooseImage, loadOrderSummary }', {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
   })
   let load, show, detail: object | null = null
-  let recipients = 0, proofs = 0
+  let recipients = 0, proofs = 0, picks = 0
+  let now = Date.now(), expire: () => void
   const deps = {
-    vue: { computed, ref }, '@dcloudio/uni-app': { onLoad(fn) { load = fn }, onShow(fn) { show = fn } },
+    vue: { computed, ref, onUnmounted() {} }, '@dcloudio/uni-app': { onLoad(fn) { load = fn }, onShow(fn) { show = fn } },
     '@/utils/logger': { logger: { error() {} } }, './payment-review': { getTransferProofReviewSummary },
     '@/api/order': { getOrderDetail: async () => { if (!detail) throw new Error('网络异常'); return detail } },
     '@/api/payment': { getTransferRecipient: async () => { recipients++; return { enabled: true } }, uploadTransferProof: async () => { proofs++ } }
   }
-  const page = runInNewContext(compiled.outputText + '\nexports', { exports: {}, require: id => deps[id], setTimeout() {},
-    uni: { showLoading() {}, hideLoading() {}, showToast() {} } })
+  const page = runInNewContext(compiled.outputText + '\nexports', { exports: {}, require: id => deps[id],
+    Date: { now: () => now, parse: Date.parse }, clearTimeout() {}, setTimeout(fn, ms) { if (ms === 1000) expire = fn },
+    uni: { chooseImage() { picks++ }, showLoading() {}, hideLoading() {}, showToast() {} } })
   load({ orderNo: 'ORD-1', amount: '9999' })
   const valid = { id: '1', orderNo: 'ORD-1', actualAmount: 199.95, status: 'pending', bankTransferAllowed: true, pendingSplitPayment: null }
   page.uploadList.value = [{ assetId: '1', uploading: false }]
-  for (const invalid of [null, { status: 'paid' }, { id: '' }, { orderNo: 'other' }, { bankTransferAllowed: false },
+  for (const invalid of [null, { paymentDeadline: new Date(now).toISOString() }, { cancellationRequestStatus: 'pending' }, { status: 'paid' }, { id: '' }, { orderNo: 'other' }, { bankTransferAllowed: false },
     ...['wechat', 'alipay'].map(paymentMethod => ({ pendingSplitPayment: { paymentNo: 'ON-1', paymentMethod, balanceCents: 12003, channelCents: 7992 } }))]) {
     detail = invalid && { ...valid, ...invalid }
     show()
@@ -343,6 +373,17 @@ test('直达转账页核实订单前隐藏收款和凭证，仅允许按服务�
     assert.equal(page.orderAmount.value, 0)
     assert.equal(recipients + proofs, 0)
   }
+  detail = { ...valid, paymentDeadline: new Date(now + 1000).toISOString() }
+  await page.loadOrderSummary()
+  assert.equal(page.transferReady.value, true)
+  now += 1000
+  expire!()
+  assert.equal(page.transferReady.value, false)
+  assert.equal(page.recipient.value, null)
+  assert.equal(page.orderAmount.value, 0)
+  page.chooseImage(0)
+  await page.handleSubmit()
+  assert.equal(picks + proofs, 0)
   detail = valid
   await page.loadOrderSummary()
   assert.equal(page.orderAmount.value, 199.95)

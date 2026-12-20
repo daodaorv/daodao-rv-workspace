@@ -392,11 +392,15 @@ const queryPaymentStatus = async (paymentNo: string) => {
 }
 
 const doPayment = async (paymentData: CreatePaymentParams): Promise<PayResult> => {
+  const version = loadVersion
+  const ensureCurrentPayment = () => {
+    if (pageDisposed || version !== loadVersion || !paymentReady.value || paymentData.orderId !== orderId.value ||
+        paymentData.orderNo !== orderNo.value) throw new Error('订单信息已刷新，请重新确认支付')
+  }
   if (paymentData.paymentMethod === 'wechat' || paymentData.paymentMethod === 'alipay') {
     if (paymentData.paymentMethod !== nativePayment) throw new Error('请在对应小程序内使用在线支付')
-    const version = loadVersion
     paymentData.authCode = await getPaymentAuthCode(paymentData.paymentMethod)
-    if (pageDisposed || !paymentReady.value || version !== loadVersion) throw new Error('订单信息已刷新，请重新确认支付')
+    ensureCurrentPayment()
   }
   const result = isCampsiteOrder.value
     ? await createCampsitePayment(paymentData.orderNo || orderNo.value, {
@@ -441,7 +445,8 @@ const doPayment = async (paymentData: CreatePaymentParams): Promise<PayResult> =
     throw new Error('支付单已创建，但支付参数缺失，请稍后重试')
   }
 
-  if (pageDisposed) throw new NativePaymentCancelled()
+  ensureCurrentPayment()
+  if (resolvedOrderNo !== orderNo.value || resolvedPaymentMethod !== paymentData.paymentMethod) throw new Error('支付凭证与当前订单不一致')
 
   const paymentResult = await new Promise((resolve, reject) => {
     uni.requestPayment({

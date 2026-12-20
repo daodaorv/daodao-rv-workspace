@@ -849,6 +849,22 @@ describe('payments contract', () => {
     expect(await prisma.payment.count({ where: { orderId: order.id } })).toBe(0)
   })
 
+  it.each(['expired', 'cancelling'])('拒绝不符合资格的转账并保持详情一致 %s', async state => {
+    const order = await createPendingOrder()
+    const headers = { authorization: 'Bearer ' + accessToken }
+    const detail = () => app.inject({ url: '/api/v1/orders/' + order.orderNo, headers })
+    expect((await detail()).json().data.bankTransferAllowed).toBe(true)
+    const asset = await createTransferProofAsset(order.id)
+    await prisma.order.update({ where: { id: order.id }, data: state === 'expired'
+      ? { paymentDeadline: new Date(Date.now() - 1000) } : { cancellationRequestStatus: 'pending' } })
+    expect((await detail()).json().data.bankTransferAllowed).toBe(false)
+    const result = await app.inject({ method: 'POST', url: '/api/v1/payments/transfer-proof', headers,
+      payload: { orderNo: order.orderNo, assetIds: [asset] } })
+    expect(result.statusCode, result.body).toBe(409)
+    expect(await prisma.payment.count({ where: { orderId: order.id } })).toBe(0)
+    expect(await prisma.transferProof.count({ where: { orderNo: order.orderNo } })).toBe(0)
+  })
+
   it('submits transfer proof and exposes a pending bank transfer payment summary', async () => {
     const createdOrder = await createPendingOrder()
 

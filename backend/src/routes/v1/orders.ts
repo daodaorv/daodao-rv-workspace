@@ -7,7 +7,7 @@ import { hostingAllowsNewRental, requireListedHostingForRental } from '../../ser
 import { queryOnlinePayment } from '../../services/online-payment-gateway.js'
 import { toCustomerRentalPayment, toCustomerRentalRefund } from '../../services/customer-rental-transactions.js'
 import { advanceRentalAfterIncidentTopUp } from '../../services/rental-incident-top-up.js'
-import { isRentalVehicleChange } from '../../services/rental-payment-progression-service.js'
+import { isRentalVehicleChange, rentalTransferBlock } from '../../services/rental-payment-progression-service.js'
 import { listRentalMembershipBenefits, rentalBenefitSelectionSchema, reserveRentalMembershipBenefits } from '../../services/rental-membership-benefit-service.js'
 import { createBusinessHttpError } from '../../lib/http-error.js'
 import { loadVehicleRentalQuote } from '../../services/vehicle-rental-pricing-service.js'
@@ -892,9 +892,7 @@ async function enrichOrderPayloads(
       ...basePayload,
       ...(options.splitAccountId === order.accountId ? {
         pendingSplitPayment: pendingRentalSplit(order, payments),
-        bankTransferAllowed: order.status === 'pending' && order.actualAmount > 0 &&
-          !payments.some(payment => payment.orderId === order.id && (payment.status === 'success' ||
-            (payment.status === 'pending' && payment.paymentMethod !== 'bank_transfer')))
+        bankTransferAllowed: !rentalTransferBlock(order, payments.filter(payment => payment.orderId === order.id), orderRefunds)
       } : {}),
       hasRated: ratingId !== null,
       ratingId,

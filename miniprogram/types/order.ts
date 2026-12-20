@@ -223,6 +223,7 @@ export interface PendingSplitPayment {
 }
 
 export interface OrderRecord {
+  cancellationRequestStatus?: string | null
   bankTransferAllowed?: boolean
   pendingSplitPayment?: PendingSplitPayment | null
   hasRated?: boolean
