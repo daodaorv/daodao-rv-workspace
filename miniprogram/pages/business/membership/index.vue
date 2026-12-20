@@ -49,7 +49,18 @@
 					:class="isPlusMember ? 'active' : 'inactive'"
 				>
 					<view class="benefit-icon">
-						<u-icon :name="getBenefitIcon(benefit.icon)" size="32" :color="getBenefitIconColor(benefit.icon)"></u-icon>
+						<image
+							v-if="getBenefitImageIcon(benefit.icon)"
+							:src="getBenefitImageIcon(benefit.icon)"
+							class="benefit-icon-img"
+							mode="aspectFit"
+						></image>
+						<u-icon
+							v-else
+							:name="getBenefitIcon(benefit.icon)"
+							size="32"
+							:color="getBenefitIconColor(benefit.icon)"
+						></u-icon>
 					</view>
 					<view class="benefit-info">
 						<text class="benefit-name">{{ benefit.name }}</text>
@@ -230,14 +241,21 @@ const formatDate = (dateStr: string) => {
 	return `${date.getFullYear()}.${String(date.getMonth() + 1).padStart(2, '0')}.${String(date.getDate()).padStart(2, '0')}`
 }
 
+// 获取自定义 PNG 权益图标（优先取车等定制图标）
+const getBenefitImageIcon = (icon: string) => {
+	const imageIconMap: Record<string, string> = {
+		priority: '/static/icons/medal-fill.png' // 优先取车
+	}
+	return imageIconMap[icon] || ''
+}
+
 // 获取权益图标（使用 uView UI 字体图标）
 const getBenefitIcon = (icon: string) => {
 	const iconMap: Record<string, string> = {
 		discount: 'tags-fill',        // 租车95折
 		cancel: 'close-circle-fill',  // 免费取消
 		service: 'server-man',        // 专属客服
-		gift: 'gift-fill',            // 生日优惠
-		priority: 'medal-fill'        // 优先取车
+		gift: 'gift-fill'             // 生日优惠
 	}
 	return iconMap[icon] || 'star-fill'
 }
@@ -564,6 +582,12 @@ onShow(() => {
 			justify-content: center;
 			background: var(--dd-orange-100);
 			border-radius: $uni-radius-circle;
+
+			.benefit-icon-img {
+				width: 40rpx;
+				height: 40rpx;
+				display: block;
+			}
 		}
 
 		.benefit-info {

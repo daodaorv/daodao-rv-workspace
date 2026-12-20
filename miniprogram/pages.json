@@ -519,7 +519,7 @@
 		}
 	},
 	"tabBar": {
-		"color": "rgba(0, 0, 0, 0.6)",
+		"color": "#6E6A66",
 		"selectedColor": "#FF8A1F",
 		"backgroundColor": "#FFFFFF",
 		"borderStyle": "black",
@@ -539,8 +539,8 @@
 			{
 				"pagePath": "pages/mall/index",
 				"text": "房车商城",
-				"iconPath": "/static/tabbar/hosting.png",
-				"selectedIconPath": "/static/tabbar/hosting-active.png"
+				"iconPath": "/static/tabbar/mall.png",
+				"selectedIconPath": "/static/tabbar/mall-active.png"
 			},
 			{
 				"pagePath": "pages/profile/index",

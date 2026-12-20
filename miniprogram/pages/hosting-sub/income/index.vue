@@ -88,7 +88,7 @@
 
     <view v-else class="panel">
       <view v-if="withdrawRecords.length === 0" class="state-card">
-        <u-icon name="wallet" size="64" color="var(--dd-text-muted)"></u-icon>
+        <image class="empty-state-icon" src="/static/icons/wallet.png" mode="aspectFit" />
         <text class="state-text">{{ copy.emptyWithdraw }}</text>
       </view>
 
@@ -544,6 +544,12 @@ onPullDownRefresh(() => {
   justify-content: center;
   min-height: 320rpx;
   gap: 16rpx;
+}
+
+.empty-state-icon {
+  width: 96rpx;
+  height: 96rpx;
+  display: block;
 }
 
 .state-text,

@@ -2,9 +2,15 @@
   <view class="index-page">
     <view class="navbar" :style="{ paddingTop: `${statusBarHeight}px` }">
       <view class="navbar-content">
-        <image class="navbar-wordmark" src="/static/brand/wordmark-official-transparent.png" mode="aspectFit" aria-label="叨叨房车" />
+        <view class="navbar-brand">
+          <image class="navbar-logo" src="/static/brand/ddrv-1c-horizontal-color.png" mode="aspectFit" aria-label="叨叨房车标识" />
+          <image class="navbar-wordmark" src="/static/brand/wordmark-official-transparent.png" mode="aspectFit" aria-label="叨叨房车" />
+        </view>
         <view class="navbar-actions" :style="{ marginRight: `${menuSpace}px` }">
-          <u-icon name="bell" size="24" color="var(--dd-nav)"></u-icon>
+          <view class="navbar-bell-btn" aria-label="站内通知">
+            <image class="navbar-bell-icon" src="/static/icons/bell.png" mode="aspectFit" />
+            <view v-if="unreadCount > 0" class="navbar-bell-dot"></view>
+          </view>
         </view>
       </view>
     </view>
@@ -35,7 +41,10 @@
           @open-date-picker="handleOpenDatePicker"
         />
         <view class="rental-rules-entry" @tap="navigateTo('/pages/business/rental-rules/index')">
-          <text>租车须知</text>
+          <view class="rental-rules-label">
+            <image class="rental-rules-icon" src="/static/icons/help.png" mode="aspectFit" />
+            <text>租车须知</text>
+          </view>
           <u-icon name="arrow-right" size="14" color="var(--dd-link)" />
         </view>
       </view>
@@ -168,6 +177,7 @@ const fallbackNotices: NoticeItem[] = [
 
 const statusBarHeight = ref(0)
 const menuSpace = ref(0)
+const unreadCount = ref(0)
 
 const banners = ref<BannerItem[]>(fallbackBanners)
 const notices = ref<NoticeItem[]>(fallbackNotices)
@@ -333,6 +343,18 @@ onShow(() => {
   color: var(--dd-link);
   font-size: var(--dd-mini-body);
 }
+
+.rental-rules-label {
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+}
+
+.rental-rules-icon {
+  width: 32rpx;
+  height: 32rpx;
+  flex-shrink: 0;
+}
 .index-page {
   min-height: 100vh;
   background-color: $uni-bg-color;
@@ -356,9 +378,62 @@ onShow(() => {
   padding: 0 32rpx;
 }
 
+.navbar-brand {
+  display: flex;
+  align-items: flex-end;
+  gap: 16rpx;
+  flex-shrink: 0;
+}
+
+.navbar-logo {
+  width: 165rpx;
+  height: 56rpx;
+  display: block;
+  flex-shrink: 0;
+}
+
 .navbar-wordmark {
-  width: 230rpx;
-  height: 60rpx;
+  width: 156rpx;
+  height: 40rpx;
+  display: block;
+  flex-shrink: 0;
+}
+
+.navbar-actions {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.navbar-bell-btn {
+  position: relative;
+  width: 68rpx;
+  height: 68rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+
+  &:active {
+    background-color: var(--dd-teal-50);
+  }
+}
+
+.navbar-bell-icon {
+  width: 44rpx;
+  height: 44rpx;
+  display: block;
+}
+
+.navbar-bell-dot {
+  position: absolute;
+  top: 10rpx;
+  right: 10rpx;
+  width: 14rpx;
+  height: 14rpx;
+  border-radius: 50%;
+  background-color: var(--dd-danger, #C93535);
+  border: 2rpx solid var(--dd-bg);
 }
 
 .hero-section {
