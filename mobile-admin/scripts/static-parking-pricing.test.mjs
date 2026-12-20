@@ -11,19 +11,28 @@ import {
   isSellableStaticParkingPlan
 } from '../utils/static-parking-pricing.mjs'
 
-test('移动端静态停放动态起步价派生覆盖单月优先、同价选短周期、无效与 1 分过滤及空态兜底', () => {
+test('移动端静态停放动态起步价派生严格镜像后端公开可售口径与必杀变异边界', () => {
   assert.equal(formatYuanFromCents(59800), '598')
   assert.equal(formatYuanFromCents(100000), '1000')
   assert.equal(formatYuanFromCents(59850), '598.5')
   assert.equal(formatYuanFromCents(59805), '598.05')
+  assert.equal(formatYuanFromCents(50), '0.5')
+
+  // 严格 active === true 布尔边界
+  for (const invalidActive of [false, undefined, null, '', 'false', 'true', 1]) {
+    assert.equal(
+      isSellableStaticParkingPlan({ parkingType: 'outdoor', months: 1, packageFee: 59800, active: invalidActive }),
+      false
+    )
+  }
 
   // 必杀变异 1：单月优先于总价更低的多月套餐
   assert.equal(
     formatStaticParkingStartingPrice([
-      { parkingType: 'outdoor', months: 1, packageFee: 69800, active: true },
+      { parkingType: 'outdoor', months: 1, packageFee: 59800, active: true },
       { parkingType: 'outdoor', months: 3, packageFee: 50000, active: true }
     ]),
-    '户外 ¥698/月起'
+    '户外 ¥598/月起'
   )
 
   // 必杀变异 2：无单月套餐且同价时必须选中更短周期
@@ -35,7 +44,9 @@ test('移动端静态停放动态起步价派生覆盖单月优先、同价选�
     '户外 ¥1500/3个月起'
   )
 
-  // 必杀变异 3：无效金额与异常 1 分过滤，绝不展示 ¥0.01/月起
+  // 必杀变异 3 + 后端公开口径镜像：允许 50 分季度套餐，排除 0/-100/NaN/Infinity、1 分单月与 50000 分非定额单月
+  assert.equal(isSellableStaticParkingPlan({ parkingType: 'outdoor', months: 3, packageFee: 50, active: true }), true)
+  assert.equal(isSellableStaticParkingPlan({ parkingType: 'outdoor', months: 1, packageFee: 50000, active: true }), false)
   assert.equal(isSellableStaticParkingPlan({ parkingType: 'outdoor', months: 1, packageFee: 1, active: true }), false)
   assert.equal(
     formatStaticParkingStartingPrice([
@@ -44,12 +55,14 @@ test('移动端静态停放动态起步价派生覆盖单月优先、同价选�
       { parkingType: 'outdoor', months: 1, packageFee: Number.NaN, active: true },
       { parkingType: 'outdoor', months: 1, packageFee: Number.POSITIVE_INFINITY, active: true },
       { parkingType: 'outdoor', months: 1, packageFee: 1, active: true },
+      { parkingType: 'outdoor', months: 1, packageFee: 50000, active: true },
       { parkingType: 'outdoor', months: 2, packageFee: 20000, active: true },
-      { parkingType: 'outdoor', months: 1, packageFee: 59800, active: true },
+      { parkingType: 'outdoor', months: 3, packageFee: 50, active: true },
       { parkingType: 'indoor', months: 1, packageFee: 1, active: true },
+      { parkingType: 'indoor', months: 1, packageFee: 99800, active: undefined },
       { parkingType: 'indoor', months: 3, packageFee: 279900, active: true }
     ]),
-    '户外 ¥598/月起 · 室内 ¥2799/3个月起'
+    '户外 ¥0.5/3个月起 · 室内 ¥2799/3个月起'
   )
 
   const multiPeriod = deriveStaticParkingStartingPrices([
@@ -63,8 +76,8 @@ test('移动端静态停放动态起步价派生覆盖单月优先、同价选�
   )
 
   assert.equal(
-    formatStaticParkingStartingPrice([{ parkingType: 'outdoor', months: 1, packageFee: 52000, active: true }]),
-    '户外 ¥520/月起'
+    formatStaticParkingStartingPrice([{ parkingType: 'outdoor', months: 1, packageFee: 59800, active: true }]),
+    '户外 ¥598/月起'
   )
   assert.equal(formatStaticParkingStartingPrice([]), STATIC_PARKING_PRICE_FALLBACK)
 })
@@ -94,26 +107,27 @@ test('static-parking-management 顶栏刷新时不闪回兜底、乱序保护且
 
   runInContext(script, ctx)
 
-  // 1. 首次切到套餐页签，加载前显示兜底，加载后展示真实起步价（自动忽略异常 1 分与已下架记录）
+  // 1. 首次切到套餐页签，加载前显示兜底，加载后展示真实起步价（忽略 1 分异常单月、50000 非定额单月与已下架记录）
   const firstLoad = runInContext("switchTab('plans')", ctx)
   assert.equal(runInContext('pricingSummary.value', ctx), STATIC_PARKING_PRICE_FALLBACK)
   pending.shift().resolve([
-    { id: 'bad', parkingType: 'outdoor', months: 1, packageFee: 1, active: true },
-    { id: 'p1', parkingType: 'outdoor', months: 1, packageFee: 62000, active: true },
+    { id: 'bad-1', parkingType: 'outdoor', months: 1, packageFee: 1, active: true },
+    { id: 'bad-2', parkingType: 'outdoor', months: 1, packageFee: 50000, active: true },
+    { id: 'p1', parkingType: 'outdoor', months: 1, packageFee: 59800, active: true },
     { id: 'p2', parkingType: 'indoor', months: 3, packageFee: 279900, active: true },
-    { id: 'p3', parkingType: 'indoor', months: 1, packageFee: 88800, active: false }
+    { id: 'p3', parkingType: 'indoor', months: 1, packageFee: 99800, active: false }
   ])
   await firstLoad
-  assert.equal(runInContext('pricingSummary.value', ctx), '户外 ¥620/月起 · 室内 ¥2799/3个月起')
+  assert.equal(runInContext('pricingSummary.value', ctx), '户外 ¥598/月起 · 室内 ¥2799/3个月起')
 
   // 2. 刷新进行中不得先闪退成兜底提示
   const secondLoad = runInContext('refresh()', ctx)
-  assert.equal(runInContext('pricingSummary.value', ctx), '户外 ¥620/月起 · 室内 ¥2799/3个月起')
+  assert.equal(runInContext('pricingSummary.value', ctx), '户外 ¥598/月起 · 室内 ¥2799/3个月起')
   pending.shift().resolve([
-    { id: 'p1', parkingType: 'outdoor', months: 1, packageFee: 68000, active: true }
+    { id: 'p1', parkingType: 'outdoor', months: 3, packageFee: 168000, active: true }
   ])
   await secondLoad
-  assert.equal(runInContext('pricingSummary.value', ctx), '户外 ¥680/月起')
+  assert.equal(runInContext('pricingSummary.value', ctx), '户外 ¥1680/3个月起')
 
   // 3. 乱序慢请求保护：更早的 load() 晚归（成功或失败）不得覆盖更新的 load()
   const slowLoad = runInContext('load()', ctx)

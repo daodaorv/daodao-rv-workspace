@@ -147,7 +147,15 @@ async function load(){
   loading.value=true
   error.value=''
   try{
-    const nextPlans=await getStaticParkingPlans()
+    let nextPlans:Plan[]
+    try{
+      nextPlans=await getStaticParkingPlans()
+    }catch(plansError){
+      if(requestId===loadGeneration&&plansReqId===plansGeneration){
+        plans.value=[]
+      }
+      throw plansError
+    }
     if(requestId!==loadGeneration)return
     if(plansReqId===plansGeneration){
       plans.value=Array.isArray(nextPlans)?nextPlans:[]
@@ -168,9 +176,6 @@ async function load(){
     applicationPages.value=result.pagination.pages
   }catch(e){
     if(requestId!==loadGeneration)return
-    if(plansReqId===plansGeneration){
-      plans.value=[]
-    }
     error.value=e instanceof Error?e.message:'加载失败'
   }finally{
     if(requestId===loadGeneration){
@@ -233,10 +238,12 @@ async function confirmRenewal(item: Application) {
   try {
     const plansReqId = ++plansGeneration
     const nextPlans = await getStaticParkingPlans()
-    if (plansReqId === plansGeneration) {
-      plans.value = Array.isArray(nextPlans) ? nextPlans : []
+    if (plansReqId !== plansGeneration) {
+      return
     }
-    const fresh = getStaticParkingRenewalOptions(item, plans.value).find(option => option.months === choice.months)
+    const latestPlans = Array.isArray(nextPlans) ? nextPlans : []
+    plans.value = latestPlans
+    const fresh = getStaticParkingRenewalOptions(item, latestPlans).find(option => option.months === choice.months)
     if (!fresh) {
       error.value = '该周期套餐已下架，请重新选择'
       renewalKey.value = ''

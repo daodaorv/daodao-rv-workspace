@@ -617,6 +617,88 @@ test('门店列表页支持 generation 乱序保护、切城失败清空旧门�
   await vanishedRefresh
 })
 
+test('门店列表页跨代际保护：旧城市刷新失败不清空新北京门店；失效上海重置全城后拒绝飞行中上海门店覆盖', async () => {
+  const toasts = []
+  const pendingCityCalls = []
+  const pendingStoreCalls = []
+
+  const ui = runVueSetup(
+    'pages/business/store/list.vue',
+    'export { cities, stores, selectedCityId, loading, selectCity, loadCities }',
+    {
+      vue,
+      '@dcloudio/uni-app': { onLoad() {} },
+      '@/api/store': {
+        getCities: () => new Promise((resolve, reject) => {
+          pendingCityCalls.push({ resolve, reject })
+        }),
+        getStores: (cityId) => new Promise((resolve, reject) => {
+          pendingStoreCalls.push({ cityId, resolve, reject })
+        })
+      },
+      '@/components/base/EmptyState.vue': {},
+      '@/utils/logger': { logger: { error() {}, debug() {} } }
+    },
+    {
+      uni: {
+        showToast(options) {
+          toasts.push(options)
+        },
+        navigateTo() {},
+        makePhoneCall() {},
+        openLocation() {}
+      }
+    }
+  )
+
+  // 场景 1：旧城市刷新挂起期间用户切到北京并成功加载 -> 旧城市刷新失败严禁清空北京结果或弹失败 toast
+  const staleCityRefresh = ui.loadCities()
+  assert.equal(pendingCityCalls.length, 1)
+
+  ui.selectCity('city-bj')
+  assert.equal(pendingStoreCalls.length, 1)
+  pendingStoreCalls[0].resolve([{ id: 'bj-1', name: '北京朝阳店', address: '朝阳区' }])
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.deepEqual(ui.stores.value.map((s) => s.id), ['bj-1'])
+  assert.equal(ui.loading.value, false)
+
+  pendingCityCalls[0].reject(new Error('旧城市请求超时'))
+  await staleCityRefresh
+  assert.deepEqual(ui.stores.value.map((s) => s.id), ['bj-1'])
+  assert.equal(ui.selectedCityId.value, 'city-bj')
+  assert.equal(toasts.length, 0)
+
+  // 场景 2：城市刷新挂起期间用户切到上海（上海门店请求在途）-> 迟到城市响应发现上海已失效，
+  // 必须重置为全部城市并立即触发新的全城门店请求，拒绝之前飞行中的上海门店响应覆盖界面
+  const cityRefresh2 = ui.loadCities()
+  assert.equal(pendingCityCalls.length, 2)
+
+  ui.selectCity('city-sh')
+  assert.equal(pendingStoreCalls.length, 2)
+  const inFlightShanghai = pendingStoreCalls[1]
+  assert.equal(inFlightShanghai.cityId, 'city-sh')
+
+  // 城市响应只含北京（不含上海）-> 必须重置 selectedCityId='' 并立即发起第 3 次全城 getStores('')
+  pendingCityCalls[1].resolve([{ id: 'city-bj', name: '北京', storeCount: 1 }])
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(ui.selectedCityId.value, '')
+  assert.equal(pendingStoreCalls.length, 3)
+  const allCitiesReq = pendingStoreCalls[2]
+  assert.equal(allCitiesReq.cityId, '')
+
+  // 飞行中的旧上海门店响应先到达 -> 必须被新代际丢弃
+  inFlightShanghai.resolve([{ id: 'sh-stale', name: '已下线上海店', address: '浦东' }])
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.deepEqual([...ui.stores.value], [])
+  assert.equal(ui.loading.value, true)
+
+  // 全城门店响应到达 -> 正确展示全部城市门店
+  allCitiesReq.resolve([{ id: 'bj-2', name: '北京通州店', address: '通州区' }])
+  await cityRefresh2
+  assert.deepEqual(ui.stores.value.map((s) => s.id), ['bj-2'])
+  assert.equal(ui.loading.value, false)
+})
+
 test('门店详情页对 openingDate/description/facilities/services 进行空值防护', () => {
   const source = readMiniFile('pages/business/store/detail.vue')
   assert.match(source, /v-if="hasOpeningDate"/)

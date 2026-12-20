@@ -32,15 +32,16 @@ describe('静态停放管理台动态起步价派生', () => {
     expect(formatYuanFromCents(100000)).toBe('1000')
     expect(formatYuanFromCents(59850)).toBe('598.5')
     expect(formatYuanFromCents(59805)).toBe('598.05')
+    expect(formatYuanFromCents(50)).toBe('0.5')
   })
 
   it('必杀变异 1：单月套餐优先于总价更低的多月套餐', () => {
     expect(
       formatStaticParkingStartingPrice([
-        { parkingType: 'outdoor', months: 1, packageFee: 69800, active: true },
+        { parkingType: 'outdoor', months: 1, packageFee: 59800, active: true },
         { parkingType: 'outdoor', months: 3, packageFee: 50000, active: true }
       ])
-    ).toBe('户外 ¥698/月起')
+    ).toBe('户外 ¥598/月起')
   })
 
   it('必杀变异 2：无单月套餐且多周期同价时必须优先选中更短周期', () => {
@@ -52,7 +53,15 @@ describe('静态停放管理台动态起步价派生', () => {
     ).toBe('户外 ¥1500/3个月起')
   })
 
-  it('必杀变异 3：过滤 0/负数/NaN/Infinity/异常 1 分与非法周期，绝不展示 ¥0.01/月起', () => {
+  it('必杀变异 3 + 严格镜像后端口径：严格 active===true、允许 50 分季套餐、排除 50000 分/1 分异常单月与非法金额', () => {
+    for (const invalidActive of [false, undefined, null, '', 'false', 'true', 1] as unknown[]) {
+      expect(
+        isSellableStaticParkingPlan({ parkingType: 'outdoor', months: 1, packageFee: 59800, active: invalidActive as boolean })
+      ).toBe(false)
+    }
+
+    expect(isSellableStaticParkingPlan({ parkingType: 'outdoor', months: 3, packageFee: 50, active: true })).toBe(true)
+    expect(isSellableStaticParkingPlan({ parkingType: 'outdoor', months: 1, packageFee: 50000, active: true })).toBe(false)
     expect(isSellableStaticParkingPlan({ parkingType: 'outdoor', months: 1, packageFee: 1, active: true })).toBe(false)
     expect(isSellableStaticParkingPlan({ parkingType: 'outdoor', months: 2, packageFee: 59800, active: true })).toBe(false)
 
@@ -62,23 +71,23 @@ describe('静态停放管理台动态起步价派生', () => {
       { parkingType: 'outdoor', months: 1, packageFee: Number.NaN, active: true },
       { parkingType: 'outdoor', months: 1, packageFee: Number.POSITIVE_INFINITY, active: true },
       { parkingType: 'outdoor', months: 1, packageFee: 1, active: true },
-      { parkingType: 'outdoor', months: 1, packageFee: 59800, active: true },
+      { parkingType: 'outdoor', months: 1, packageFee: 50000, active: true },
+      { parkingType: 'outdoor', months: 3, packageFee: 50, active: true },
       { parkingType: 'indoor', months: 1, packageFee: 1, active: true },
+      { parkingType: 'indoor', months: 1, packageFee: 99800, active: undefined },
       { parkingType: 'indoor', months: 3, packageFee: 279900, active: true }
     ])
-    expect(summary).toBe('户外 ¥598/月起 · 室内 ¥2799/3个月起')
+    expect(summary).toBe('户外 ¥0.5/3个月起 · 室内 ¥2799/3个月起')
     expect(summary).not.toContain('0.01')
   })
 
-  it('同时存在户外与室内在售单月套餐时取各类型最低单月价，缺失单月时按实标周期', () => {
+  it('同时存在户外与室内公开可售单月套餐时按月起展示，缺失单月时按实标周期', () => {
     expect(
       formatStaticParkingStartingPrice([
-        { parkingType: 'outdoor', months: 1, packageFee: 69800, active: true },
         { parkingType: 'outdoor', months: 1, packageFee: 59800, active: true },
-        { parkingType: 'indoor', months: 1, packageFee: 99800, active: true },
-        { parkingType: 'indoor', months: 1, packageFee: 89800, active: true }
+        { parkingType: 'indoor', months: 1, packageFee: 99800, active: true }
       ])
-    ).toBe('户外 ¥598/月起 · 室内 ¥898/月起')
+    ).toBe('户外 ¥598/月起 · 室内 ¥998/月起')
 
     const items = deriveStaticParkingStartingPrices([
       { parkingType: 'outdoor', months: 1, packageFee: 59800, active: false },
@@ -107,7 +116,7 @@ describe('静态停放管理台动态起步价派生', () => {
   })
 })
 
-describe('StaticParkingConsole 实时同步与请求乱序/失败保护', () => {
+describe('StaticParkingConsole 与 StaticParkingPackages 实时同步、代际保护与失败解耦', () => {
   let app: App | undefined
   let host: HTMLDivElement | undefined
 
@@ -148,14 +157,15 @@ describe('StaticParkingConsole 实时同步与请求乱序/失败保护', () => 
     return host
   }
 
-  it('在套餐设置保存成功后立即同步顶栏起步价，且晚归旧 loadPlans 响应不能覆盖或清空最新结果', async () => {
-    const pendingPlansGets: Array<{ resolve: (v: unknown) => void; reject: (e: Error) => void }> = []
-    let savedActive = true
-    let planStore = [
+  it('子组件挂起旧 /plans 期间保存下架成功后，旧 /plans 迟到被丢弃且不恢复父级顶栏旧价', async () => {
+    const activePlans = [
       { id: 'p1', name: 'C型月', parkingType: 'outdoor', vehicleType: 'motorhome_c', months: 1, packageFee: 59800, active: true, benefits: [] },
       { id: 'p3', name: 'C型季', parkingType: 'outdoor', vehicleType: 'motorhome_c', months: 3, packageFee: 168000, active: true, benefits: [] },
       { id: 'p12', name: 'C型年', parkingType: 'outdoor', vehicleType: 'motorhome_c', months: 12, packageFee: 598000, active: true, benefits: [] }
     ]
+    let planStore = structuredClone(activePlans)
+    let plansGetCount = 0
+    let pendingStaleChildPlans: ((v: unknown) => void) | null = null
 
     httpApi.request.mockImplementation((path: string, init?: RequestInit) => {
       if (path === `${base}/applications`) return Promise.resolve([])
@@ -163,14 +173,17 @@ describe('StaticParkingConsole 实时同步与请求乱序/失败保护', () => 
       if (path === `${base}/plans` && init?.method === 'POST') {
         const body = JSON.parse(String(init.body))
         planStore = planStore.map((item) => (item.id === body.id ? { ...item, ...body } : item))
-        savedActive = body.active
         return Promise.resolve(planStore.find((item) => item.id === body.id) ?? body)
       }
       if (path === `${base}/plans`) {
-        if (pendingPlansGets.length === 0) {
-          // 故意滞后首次父组件 loadPlans 请求，测试慢响应乱序
-          return new Promise((resolve, reject) => {
-            pendingPlansGets.push({ resolve, reject })
+        plansGetCount += 1
+        // 第 1 次：父组件初始 loadPlans
+        // 第 2 次：子组件挂载 load()
+        // 第 3 次：点击「刷新申请」触发的旧子组件 load()（故意挂起，稍后迟到返回旧上架数据）
+        // 第 4 次：save() 完成后的回读 load()（返回已下架数据）
+        if (plansGetCount === 3) {
+          return new Promise((resolve) => {
+            pendingStaleChildPlans = resolve
           })
         }
         return Promise.resolve(structuredClone(planStore))
@@ -179,35 +192,69 @@ describe('StaticParkingConsole 实时同步与请求乱序/失败保护', () => 
     })
 
     const container = mountConsole()
-    await vi.waitFor(() => expect(pendingPlansGets).toHaveLength(1))
-
-    // 切到「套餐设置」Tab，子组件加载套餐后立即同步顶栏
-    const plansTab = Array.from(container.querySelectorAll<HTMLElement>('.el-tabs__item')).find((el) => el.textContent?.includes('套餐设置'))!
-    plansTab.click()
     await vi.waitFor(() => expect(container.querySelector('.parking-pricing')?.textContent).toContain('户外 ¥598/月起'))
 
-    // 留在「套餐设置」编辑并下架该套餐保存 -> 顶栏即时更新为兜底提示，无需切走 Tab
+    const plansTab = Array.from(container.querySelectorAll<HTMLElement>('.el-tabs__item')).find((el) => el.textContent?.includes('套餐设置'))!
+    plansTab.click()
+    await vi.waitFor(() => expect(container.querySelectorAll('.el-table__body button').length).toBeGreaterThanOrEqual(3))
+
+    // 点击编辑选中该套餐，同时点击「刷新申请」挂起一个旧子组件 /plans 请求（第 3 次）
     const editBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('.el-table__body button')).find((b) => b.textContent?.includes('编辑'))!
     editBtn.click()
     await flush()
 
-    const switchEl = container.querySelector<HTMLElement>('.package-editor .el-switch')!
-    switchEl.click()
-    await flush()
+    const refreshAppsBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('.parking-packages button')).find((b) => b.textContent?.includes('刷新申请'))!
+    refreshAppsBtn.click()
+    await vi.waitFor(() => expect(pendingStaleChildPlans).not.toBeNull())
 
+    // 切换下架并保存套餐 -> 顶栏即时更新为兜底提示
+    container.querySelector<HTMLElement>('.package-editor .el-switch')!.click()
+    await flush()
     const saveBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('.package-editor button')).find((b) => b.textContent?.includes('保存套餐'))!
     saveBtn.click()
-    await vi.waitFor(() => expect(savedActive).toBe(false))
+    await vi.waitFor(() => expect(plansGetCount).toBe(4))
     await vi.waitFor(() =>
       expect(container.querySelector('.parking-pricing')?.textContent).toContain(STATIC_PARKING_PRICE_FALLBACK)
     )
 
-    // 此时首次较慢的父组件 loadPlans 才返回旧上架数据 -> 必须被 generation 丢弃，不能覆写回 598
-    pendingPlansGets[0].resolve([
-      { id: 'stale', name: '旧套餐', parkingType: 'outdoor', vehicleType: 'motorhome_c', months: 1, packageFee: 59800, active: true, benefits: [] }
-    ])
+    // 此时被挂起的旧子组件 /plans（第 3 次）迟到返回旧上架 598 数据 -> 必须被 plansLoadGeneration 丢弃，父级顶栏绝不恢复 598
+    pendingStaleChildPlans!(structuredClone(activePlans))
     await flush()
     expect(container.querySelector('.parking-pricing')?.textContent).toContain(STATIC_PARKING_PRICE_FALLBACK)
+  })
+
+  it('子组件 /plans 成功但 /applications 失败时仍立即 emit plans-updated 更新父级顶栏', async () => {
+    let parentLoaded = false
+    httpApi.request.mockImplementation((path: string) => {
+      if (path === `${base}/stores`) return Promise.resolve([])
+      if (path === `${base}/applications`) {
+        if (!parentLoaded) {
+          parentLoaded = true
+          return Promise.resolve([])
+        }
+        return Promise.reject(new Error('申请记录服务暂时不可用'))
+      }
+      if (path === `${base}/plans`) {
+        // 父组件初始返回空，进入套餐设置后子组件拉到室内 998，同时 /applications 失败
+        return Promise.resolve(
+          parentLoaded
+            ? [{ id: 'in-1', name: '室内月', parkingType: 'indoor', vehicleType: 'motorhome_c', months: 1, packageFee: 99800, active: true, benefits: [] }]
+            : []
+        )
+      }
+      throw new Error(`未预期请求: ${path}`)
+    })
+
+    const container = mountConsole()
+    await vi.waitFor(() =>
+      expect(container.querySelector('.parking-pricing')?.textContent).toContain(STATIC_PARKING_PRICE_FALLBACK)
+    )
+
+    const plansTab = Array.from(container.querySelectorAll<HTMLElement>('.el-tabs__item')).find((el) => el.textContent?.includes('套餐设置'))!
+    plansTab.click()
+
+    await vi.waitFor(() => expect(container.querySelector('.parking-pricing')?.textContent).toContain('室内 ¥998/月起'))
+    await vi.waitFor(() => expect(container.textContent).toContain('申请记录服务暂时不可用'))
   })
 
   it('慢请求拒绝不清空新结果，最新刷新失败时清空过期价格', async () => {
@@ -225,23 +272,19 @@ describe('StaticParkingConsole 实时同步与请求乱序/失败保护', () => 
     const container = mountConsole()
     await vi.waitFor(() => expect(pendingPlans).toHaveLength(1))
 
-    // 点击刷新发起第 2 个 loadPlans
     const refreshBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('.parking-toolbar button')).find((b) => b.textContent?.includes('刷新'))!
     refreshBtn.click()
     await vi.waitFor(() => expect(pendingPlans).toHaveLength(2))
 
-    // 第 2 个请求先成功
     pendingPlans[1].resolve([
       { id: 'fresh', parkingType: 'indoor', months: 1, packageFee: 99800, active: true }
     ])
     await vi.waitFor(() => expect(container.querySelector('.parking-pricing')?.textContent).toContain('室内 ¥998/月起'))
 
-    // 第 1 个旧请求晚归拒绝 -> 不得清空已展示的 998
     pendingPlans[0].reject(new Error('旧请求超时'))
     await flush()
     expect(container.querySelector('.parking-pricing')?.textContent).toContain('室内 ¥998/月起')
 
-    // 再次刷新且最新请求失败 -> 必须清空过期价格并回退兜底提示
     refreshBtn.click()
     await vi.waitFor(() => expect(pendingPlans).toHaveLength(3))
     pendingPlans[2].reject(new Error('网络中断'))

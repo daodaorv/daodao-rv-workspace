@@ -221,26 +221,36 @@ async function loadCities() {
 		}
 		cities.value = Array.isArray(res) ? res : [];
 
-		if (!hasConsumedRouteCity.value) {
-			hasConsumedRouteCity.value = true;
-			const initialCityId = requestedCityId.value;
-			requestedCityId.value = '';
-			const matchedCity = initialCityId
-				? cities.value.find(city => city.id === initialCityId)
-				: null;
-			selectedCityId.value = matchedCity ? matchedCity.id : '';
+		let didResetSelectedCity = false;
+		if (storesRequestGeneration === storeBaselineGeneration) {
+			if (!hasConsumedRouteCity.value) {
+				hasConsumedRouteCity.value = true;
+				const initialCityId = requestedCityId.value;
+				requestedCityId.value = '';
+				const matchedCity = initialCityId
+					? cities.value.find(city => city.id === initialCityId)
+					: null;
+				selectedCityId.value = matchedCity ? matchedCity.id : '';
+			} else if (
+				selectedCityId.value &&
+				!cities.value.some(city => city.id === selectedCityId.value)
+			) {
+				selectedCityId.value = '';
+				didResetSelectedCity = true;
+			}
 		} else if (
 			selectedCityId.value &&
 			!cities.value.some(city => city.id === selectedCityId.value)
 		) {
 			selectedCityId.value = '';
+			didResetSelectedCity = true;
 		}
 
-		if (storesRequestGeneration === storeBaselineGeneration) {
+		if (storesRequestGeneration === storeBaselineGeneration || didResetSelectedCity) {
 			await loadStores();
 		}
 	} catch (error) {
-		if (requestId !== citiesRequestGeneration) {
+		if (requestId !== citiesRequestGeneration || storesRequestGeneration !== storeBaselineGeneration) {
 			return;
 		}
 		stores.value = [];

@@ -37,27 +37,76 @@ function edit(plan:Plan){
   for(const item of matching) if(item.months===1||item.months===3||item.months===12) prices.value[item.months]=item.packageFee/100
   error.value=''
 }
-async function load(){try{plans.value=await request<Plan[]>(`${base}/plans`);applications.value=await request<Application[]>(`${base}/applications`);emit('plans-updated',[...plans.value])}catch(e){error.value=e instanceof Error?e.message:'加载失败'}}
-async function save(){
-  if(!isVehicleType(draft.value.vehicleType)){error.value='请选择有效的房车类型';return}
-  if(([1,3,12] as const).some(months=>!Number.isFinite(prices.value[months])||Math.round(prices.value[months]*100)<=0)){error.value='请填写三个周期的有效套餐价格';return}
-  saving.value=true;error.value=''
-  const savedMonths:number[]=[]
-  try{
-    for(const months of [1,3,12] as const){
-      const existing=plans.value.find(item=>item.parkingType===draft.value.parkingType && normalizeVehicleType(item.vehicleType)===draft.value.vehicleType && item.months===months)
-      const saved=await request<Plan>(`${base}/plans`,{method:'POST',body:JSON.stringify({
-        ...(existing?.id?{id:existing.id}:{}),
-        name:`${getVehicleTypeLabel(draft.value.vehicleType)}·${months===1?'月':months===3?'季':'年'}套餐`,
-        parkingType:draft.value.parkingType,vehicleType:draft.value.vehicleType,months,
-        packageFee:Math.round(prices.value[months]*100),active:draft.value.active,benefits:draft.value.benefits
-      })})
-      plans.value=existing ? plans.value.map(item=>item.id===existing.id?saved:item) : [...plans.value,saved]
+let plansLoadGeneration = 0
+let applicationsLoadGeneration = 0
+
+async function load() {
+  const plansReqId = ++plansLoadGeneration
+  const appsReqId = ++applicationsLoadGeneration
+  const errors: string[] = []
+
+  try {
+    const nextPlans = await request<Plan[]>(`${base}/plans`)
+    if (plansReqId === plansLoadGeneration) {
+      plans.value = Array.isArray(nextPlans) ? nextPlans : []
+      emit('plans-updated', [...plans.value])
+    }
+  } catch (e) {
+    if (plansReqId === plansLoadGeneration) {
+      errors.push(e instanceof Error ? e.message : '加载失败')
+    }
+  }
+
+  try {
+    const nextApplications = await request<Application[]>(`${base}/applications`)
+    if (appsReqId === applicationsLoadGeneration) {
+      applications.value = Array.isArray(nextApplications) ? nextApplications : []
+    }
+  } catch (e) {
+    if (appsReqId === applicationsLoadGeneration) {
+      errors.push(e instanceof Error ? e.message : '加载失败')
+    }
+  }
+
+  if (errors.length) {
+    error.value = errors[0]
+  }
+}
+
+async function save() {
+  if (!isVehicleType(draft.value.vehicleType)) { error.value = '请选择有效的房车类型'; return }
+  if (([1, 3, 12] as const).some(months => !Number.isFinite(prices.value[months]) || Math.round(prices.value[months] * 100) <= 0)) { error.value = '请填写三个周期的有效套餐价格'; return }
+  saving.value = true; error.value = ''
+  plansLoadGeneration += 1
+  const savedMonths: number[] = []
+  try {
+    for (const months of [1, 3, 12] as const) {
+      const existing = plans.value.find(item => item.parkingType === draft.value.parkingType && normalizeVehicleType(item.vehicleType) === draft.value.vehicleType && item.months === months)
+      const saved = await request<Plan>(`${base}/plans`, {
+        method: 'POST',
+        body: JSON.stringify({
+          ...(existing?.id ? { id: existing.id } : {}),
+          name: `${getVehicleTypeLabel(draft.value.vehicleType)}·${months === 1 ? '月' : months === 3 ? '季' : '年'}套餐`,
+          parkingType: draft.value.parkingType, vehicleType: draft.value.vehicleType, months,
+          packageFee: Math.round(prices.value[months] * 100), active: draft.value.active, benefits: draft.value.benefits
+        })
+      })
+      plans.value = existing ? plans.value.map(item => item.id === existing.id ? saved : item) : [...plans.value, saved]
       savedMonths.push(months)
     }
-    emit('plans-updated',[...plans.value])
-    reset();await load()
-  }catch(e){if(savedMonths.length){emit('plans-updated',[...plans.value])};error.value=`${e instanceof Error?e.message:'保存失败'}${savedMonths.length?`；已确认保存 ${savedMonths.join('、')} 个月套餐，请核对后重试`:''}`}finally{saving.value=false}
+    plansLoadGeneration += 1
+    emit('plans-updated', [...plans.value])
+    reset()
+    await load()
+  } catch (e) {
+    if (savedMonths.length) {
+      plansLoadGeneration += 1
+      emit('plans-updated', [...plans.value])
+    }
+    error.value = `${e instanceof Error ? e.message : '保存失败'}${savedMonths.length ? `；已确认保存 ${savedMonths.join('、')} 个月套餐，请核对后重试` : ''}`
+  } finally {
+    saving.value = false
+  }
 }
 async function review(id:string,decision:string){saving.value=true;try{await request(`${base}/${id}/review`,{method:'POST',body:JSON.stringify({decision})});await load()}catch(e){error.value=e instanceof Error?e.message:'审核失败'}finally{saving.value=false}}
 onMounted(load)
