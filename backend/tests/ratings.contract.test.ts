@@ -240,7 +240,7 @@ describe('ratings contract', () => {
     const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64')
     const multipartHead = Buffer.from('--boundary\r\nContent-Disposition: form-data; name="file"; filename="rating-contract.png"\r\nContent-Type: image/png\r\n\r\n')
     const multipartTail = Buffer.from('\r\n--boundary--\r\n')
-    const uploadResponse = await app.inject({
+    const upload = () => app.inject({
       method: 'POST',
       url: '/api/v1/ratings/upload-image',
       headers: {
@@ -250,6 +250,7 @@ describe('ratings contract', () => {
       payload: Buffer.concat([multipartHead, png, multipartTail])
     })
 
+    const uploadResponse = await upload()
     expect(uploadResponse.statusCode).toBe(200)
     const { assetId, url, thumbnail } = uploadResponse.json().data
     expect(assetId).toEqual(expect.any(String))
@@ -262,7 +263,18 @@ describe('ratings contract', () => {
     const headers = { authorization: `Bearer ${customerToken}` }
     const updated = await app.inject({ method: 'PUT', url: ratingUrl, headers, payload: { images: [url], imageAssetIds: [assetId] } })
     expect(updated.statusCode).toBe(200)
-    expect((await app.inject({ url: ratingUrl, headers })).json().data).toMatchObject({ images: [url], imageAssetIds: [assetId] })
+    const second = (await upload()).json().data
+    expect(second.assetId).not.toBe(assetId)
+    const pairs = [{ images: [url], imageAssetIds: [assetId] }, { images: [second.url], imageAssetIds: [second.assetId] }]
+    const read = async () => {
+      const { images, imageAssetIds } = (await app.inject({ url: ratingUrl, headers })).json().data
+      expect(pairs).toContainEqual({ images, imageAssetIds })
+    }
+    for (const payload of [pairs[1]!, pairs[0]!]) {
+      const [write] = await Promise.all([app.inject({ method: 'PUT', url: ratingUrl, headers, payload }), read(), read()])
+      expect(write.statusCode).toBe(200)
+      expect((await app.inject({ url: ratingUrl, headers })).json().data).toMatchObject(payload)
+    }
   })
 
   it('creates, lists, updates, reads and deletes ratings through real backend endpoints', async () => {

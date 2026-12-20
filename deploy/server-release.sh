@@ -82,12 +82,25 @@ print('\n'.join(volumes))
 PY
 STOPPED=0
 SWITCHED=0
+MIGRATION_STARTED=0
+address_table_exists() {
+ docker exec -i daodaorv-prod-mysql sh -c 'mysql -u root -p"$MYSQL_ROOT_PASSWORD" -N -B "$MYSQL_DATABASE"' <<'SQL'
+SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND LOWER(table_name)='accountaddress';
+SQL
+}
 rollback() {
  code=$?
  trap - ERR
  set +e
  # Capture the failing container before restoring the previous image.
  docker logs --tail 200 daodaorv-prod-backend > "$BACKUP/backend-failure.log" 2>&1
+ if [ "$MIGRATION_STARTED" = 1 ] && [ "$ADDRESS_BEFORE" = 1 ]; then
+  if ! address_after="$(address_table_exists)" || [ "$address_after" != 1 ]; then
+   docker compose stop backend || echo '紧急告警：无法停止后端，请立即隔离写入！' >&2
+   printf '发布失败（退出码 %s），AccountAddress 已删除或状态未知，已阻止旧镜像自动启动。请保持停写，核对备份 %s/production.sql 和 _prisma_migrations，在隔离库恢复并验证表结构、数据和迁移账本，经授权后恢复兼容版本或前向修复。\n' "$code" "$BACKUP" >&2
+   exit "$code"
+  fi
+ fi
  if [ "$SWITCHED" = 1 ]; then
   ln -s "$PREVIOUS_FRONTEND" "$SITE/.rollback-$ID"
   mv -Tf "$SITE/.rollback-$ID" "$SITE/current"
@@ -114,7 +127,10 @@ while IFS= read -r volume; do
  docker run --rm --network none -v "$volume:/source:ro" -v "$BACKUP:/backup" "$BASE" tar -czf "/backup/$volume.tgz" -C /source .
  tar -tzf "$BACKUP/$volume.tgz" >/dev/null
 done < "$BACKUP/volumes.txt"
+ADDRESS_BEFORE="$(address_table_exists)" || false
+[[ "$ADDRESS_BEFORE" =~ ^[01]$ ]]
 docker tag "$NEW_IMAGE" "$IMAGE"
+MIGRATION_STARTED=1
 docker compose run --rm --no-deps backend npx prisma migrate deploy --schema /app/prisma/schema.prisma
 docker compose up -d --no-deps --force-recreate backend
 ready() {

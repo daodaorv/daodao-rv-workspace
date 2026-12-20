@@ -153,6 +153,7 @@ const loading = ref(false)
 const hasMore = ref(true)
 const page = ref(1)
 const pageSize = ref(10)
+let requestVersion = 0
 
 // 获取类型名称
 const getTypeName = (type: RatingType) => {
@@ -225,27 +226,32 @@ const previewImage = (images: string[], index: number) => {
 // 切换标签
 const switchTab = (index: number) => {
 	currentTab.value = index
-	page.value = 1
-	ratingList.value = []
-	loadRatings()
+	void loadRatings()
 }
 
 // 加载评价列表
-const loadRatings = async () => {
-	if (loading.value) return
+const loadRatings = async (requestedPage = 1) => {
+	const version = ++requestVersion
+	if (requestedPage === 1) {
+		page.value = 1
+		ratingList.value = []
+		hasMore.value = false
+	}
 
 	try {
 		loading.value = true
 
 		if (viewedRatingId.value) {
-			ratingList.value = [await getMyRating(viewedRatingId.value)]
+			const rating = await getMyRating(viewedRatingId.value)
+			if (version !== requestVersion) return
+			ratingList.value = [rating]
 			hasMore.value = false
 			return
 		}
 
 		const tab = filterTabs.value[currentTab.value]
 		const params: any = {
-			page: page.value,
+			page: requestedPage,
 			pageSize: pageSize.value
 		}
 
@@ -258,6 +264,8 @@ const loadRatings = async () => {
 
 		// 调用后端API获取评价列表
 		const result = await getMyRatings(params)
+		if (version !== requestVersion) return
+		page.value = requestedPage
 
 		const nextList = Array.isArray(result?.list) ? result.list : []
 		if (page.value === 1) {
@@ -268,21 +276,21 @@ const loadRatings = async () => {
 
 		hasMore.value = result.hasMore
 	} catch (error) {
+		if (version !== requestVersion) return
 		logger.error('加载评价列表失败:', error)
 		uni.showToast({
 			title: '加载失败',
 			icon: 'none'
 		})
 	} finally {
-		loading.value = false
+		if (version === requestVersion) loading.value = false
 	}
 }
 
 // 加载更多
 const loadMore = () => {
 	if (!hasMore.value || loading.value) return
-	page.value++
-	loadRatings()
+	void loadRatings(page.value + 1)
 }
 
 // 编辑评价
@@ -332,7 +340,6 @@ onLoad((options) => {
 	viewedRatingId.value = options?.ratingId || ''
 })
 onShow(() => {
-	page.value = 1
 	void loadRatings()
 })
 </script>

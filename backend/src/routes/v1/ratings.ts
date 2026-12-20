@@ -183,18 +183,18 @@ export async function registerRatingRoutes(app: FastifyInstance) {
 
   app.get('/v1/ratings/:id', { preHandler: [app.authenticate] }, async (request, reply) => {
     const params = request.params as { id: string }
-    const rating = await prisma.ratingReview.findFirst({
-      where: { id: params.id, accountId: request.user.sub },
-      include: { account: { select: { nickname: true, avatarAsset: { select: { url: true } } } } }
-    })
-    if (!rating) {
-      return reply.status(404).send({ code: 404, message: 'rating not found', data: null })
-    }
-    const images = await prisma.fileAssetReference.findMany({
-      where: { ownerType: 'rating', ownerId: params.id, field: 'images' },
-      orderBy: { sort: 'asc' },
-      select: { assetId: true }
-    })
+    const [rating, images] = await prisma.$transaction([
+      prisma.ratingReview.findFirst({
+        where: { id: params.id, accountId: request.user.sub },
+        include: { account: { select: { nickname: true, avatarAsset: { select: { url: true } } } } }
+      }),
+      prisma.fileAssetReference.findMany({
+        where: { ownerType: 'rating', ownerId: params.id, field: 'images' },
+        orderBy: { sort: 'asc' },
+        select: { assetId: true }
+      })
+    ], { isolationLevel: 'RepeatableRead' })
+    if (!rating) return reply.status(404).send({ code: 404, message: '评价不存在', data: null })
     return success({ ...toRatingPayload(rating), imageAssetIds: images.map(image => image.assetId) })
   })
 

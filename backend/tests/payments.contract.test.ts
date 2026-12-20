@@ -297,6 +297,37 @@ describe('租赁保证金在线支付', () => {
     vi.mocked(queryOnlinePayment).mockReset()
   })
 
+  it.each(['wechat', 'alipay'] as const)('组合支付 %s 重取原渠道单且只扣一次余额', async provider => {
+    const created = await createPendingOrder()
+    await prisma.order.update({ where: { id: created.id }, data: { actualAmount: 19995 } })
+    const create = vi.fn(async (_no: string, _amount: number): Promise<Record<string, string>> =>
+      provider === 'wechat' ? { package: 'prepay_id=fixture' } : { tradeNO: 'fixture' })
+    vi.mocked(prepareOnlinePayment).mockResolvedValue({ provider, ...identity, create })
+    const payload = { orderId: created.id, orderNo: created.orderNo, paymentMethod: provider, amount: 199.95,
+      splitPayment: [{ method: 'balance', amount: 120.03 }, { method: provider, amount: 79.92 }], paymentPassword: '123456', authCode: 'fixture' }
+    const pay = (changes: object = {}, token = accessToken) => app.inject({ method: 'POST', url: '/api/v1/payments',
+      headers: { authorization: 'Bearer ' + token }, payload: { ...payload, ...changes } })
+    const before = await walletSnapshot()
+    const first = await pay()
+    expect(first.statusCode, first.body).toBe(200)
+    const original = first.json().data.channelPayment
+    expect(original).toMatchObject({ paymentNo: expect.any(String), orderNo: created.orderNo, amount: 79.92, paymentMethod: provider,
+      paymentParams: provider === 'wechat' ? { package: 'prepay_id=fixture' } : { tradeNO: 'fixture' } })
+    const after = await walletSnapshot()
+    expect(after.account.balance).toBe(before.account.balance - 12003)
+    const retry = await pay({ authCode: 'fresh' })
+    expect(retry.statusCode, retry.body).toBe(200)
+    expect(retry.json().data).toMatchObject({ balanceAmount: 120.03, channelPayment: original })
+    expect((await pay({ orderNo: 'other' })).statusCode).toBe(400)
+    expect((await pay({}, adminToken)).statusCode).toBe(404)
+    expect((await pay({ splitPayment: [{ method: 'balance', amount: 120 }, { method: provider, amount: 79.95 }] })).statusCode).toBe(400)
+    vi.mocked(prepareOnlinePayment).mockResolvedValueOnce({ provider, ...identity, payerId: 'other-payer', create })
+    expect((await pay()).statusCode).not.toBe(200)
+    expect(create.mock.calls).toEqual([[original.paymentNo, 7992], [original.paymentNo, 7992]])
+    expect(await walletSnapshot()).toEqual(after)
+    expect(await prisma.payment.count({ where: { orderId: created.id } })).toBe(2)
+  })
+
   it('非库存已确认阶段不能生成保证金台账或调用渠道', async () => {
     const created = await createPendingOrder()
     for (const status of ['pending', 'paid', 'in_use', 'suspended', 'settled_pending_payment', 'cancelled', 'completed', 'unknown_fixture']) {

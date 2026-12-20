@@ -47,6 +47,10 @@
 
 合作方登录成员仅由 PC 管理端授权，不新增小程序成员管理入口。合作方身份接口在每次请求时校验有效成员、有效合作方及有效账号；停用/解绑后旧 token 不再访问该合作方资料。合作方分润向合作方银行账户线下转账，不转入登录成员的个人钱包；普通个人用户既有钱包、订单与个人分润契约不因此改变。成员改造与验证边界见合作模块 CHANGELOG。
 
+## 租赁订单组合支付（2026-12-21）
+
+订单本人调用 POST /api/v1/payments，amount 为总额（元），paymentMethod 为微信或支付宝渠道，splitPayment 包含余额及该渠道余款。组合支付从 data.balanceAmount 和 data.channelPayment 读取余额与渠道单，使用渠道单的 paymentParams 调起原生支付，按其 paymentNo 查单。同一待支付订单重试时须重新验密及获取渠道授权，保持原金额拆分、渠道和付款人，复用原渠道单号。例：199.95 元订单扣余额 120.03 元，渠道支付 79.92 元，重试不重复扣余额。单独支付仍读取原顶层支付单。
+
 ## 租赁订单转账凭证（当前契约）
 
 `POST /api/v1/payments/transfer-proof/upload?orderNo=...` 上传订单归属的私有图片，响应 `data.assetId`；`POST /api/v1/payments/transfer-proof` 仅提交 `{ orderNo, assetIds, remark? }`。`orderType`、`projectId` 是转账页显示与返回导航的本地路由状态，不属于凭证提交参数；后端按订单号判断归属。旧 `imageUrls` 和额外导航参数由严格请求校验拒绝。此处不扩展营地或旅游线下转账业务。

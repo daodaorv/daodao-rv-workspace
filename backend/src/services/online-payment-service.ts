@@ -52,7 +52,7 @@ export async function refreshOnlinePayment(payment: { paymentNo: string; status:
   }
 }
 export async function createOnlinePayment(input: {
-  business: PaymentBusiness; businessId: string; accountId: string; provider: PaymentProvider; authCode?: string; amountCents?: number; vehicleChange?: boolean
+  business: PaymentBusiness; businessId: string; accountId: string; provider: PaymentProvider; authCode?: string; amountCents?: number; vehicleChange?: boolean; retryPaymentNo?: string
 }) {
   let gateway: Awaited<ReturnType<typeof prepareOnlinePayment>>
   try { gateway = await prepareOnlinePayment(input.provider, input.authCode) }
@@ -86,6 +86,7 @@ export async function createOnlinePayment(input: {
       : input.business === 'campsite'
         ? await tx.campsiteBookingPayment.findFirst({ where: { ...where, bookingId: business.id }, orderBy: { createdAt: 'desc' } })
         : await tx.tourBookingPayment.findFirst({ where: { ...where, bookingId: business.id }, orderBy: { createdAt: 'desc' } })
+    if (input.retryPaymentNo && existing?.paymentNo !== input.retryPaymentNo) throw paymentError('原支付单已变化，请先确认支付结果', 409)
     if (existing) {
       const metadata = existing.paymentParams as Record<string, unknown> | null
       if (existing.paymentMethod !== input.provider || metadata?.mode !== 'online' || metadata?.payerId !== gateway.payerId ||

@@ -1,3 +1,4 @@
+import { sellableStaticParkingPlan } from '../src/lib/static-parking-pricing.js'
 import { issueTestCustomerToken } from './helpers/customer-session.js'
 import { randomUUID } from 'node:crypto'
 import { beforeAll, afterAll, expect, it } from 'vitest'
@@ -73,6 +74,11 @@ it('sells configured monthly prices and rejects invalid prices, periods and dupl
   try {
     const plans = () => app.inject({ url: '/api/v1/hosting/static-parking/plans' })
     expect((await plans()).json().data.plans).toContainEqual(expect.objectContaining({ id: indoorId, packageFee: 87250 }))
+    expect(sellableStaticParkingPlan.parkingType).toEqual({ in: ['outdoor', 'indoor'] })
+    expect((await save({ ...body, parkingType: 'unknown' })).statusCode).toBe(400)
+    await prisma.staticParkingPlan.update({ where: { id: indoorId }, data: { packageFee: 100000001 } })
+    expect((await plans()).json().data.plans).not.toContainEqual(expect.objectContaining({ id: indoorId }))
+    await prisma.staticParkingPlan.update({ where: { id: indoorId }, data: { packageFee: 87250 } })
     const applied = await app.inject({ method: 'POST', url: '/api/v1/hosting/static-parking/apply', headers: headers(customerToken), payload: {
       planId: indoorId, storeId, ownerName: '测试车主', contactPhone: '13800000000', licensePlate: '测A12345', vehicleName: '测试房车'
     } })

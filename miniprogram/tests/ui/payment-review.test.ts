@@ -15,12 +15,18 @@ const { outputText } = ts.transpileModule(script + `\nexport { orderNo, orderId,
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
 })
 
-function setupPayment(type: string, provider: string) {
+function setupPayment(type: string, provider: string, respond = false) {
   const requests: { amount: number; paymentMethod: string; splitPayment?: { amount: number }[]; paymentPassword?: string }[] = []
   const transfers: string[] = []
+  const nativeCalls: Record<string, unknown>[] = []
+  const queries: string[] = []
   function capture(data) {
     requests.push(data)
-    throw new Error('测试在支付请求发出前结束')
+    if (respond) return { balanceAmount: 120.03, channelPayment: {
+      paymentNo: 'ON-1', orderNo: 'ORD-1', amount: 79.92, paymentMethod: provider, status: 'pending',
+      paymentParams: provider === 'wechat' ? { package: 'prepay_id=' + requests.length } : { tradeNO: 'trade-' + requests.length }
+    } }
+    throw new Error('模拟请求失败')
   }
   const dependencies = {
     vue: { computed, ref, onUnmounted() {} },
@@ -29,13 +35,18 @@ function setupPayment(type: string, provider: string) {
     '@/utils/auth': { isLoggedIn: () => true },
     '@/utils/paymentReview': { buildTransferPayUrl },
     './payment-amount': { remainingCashAmount },
-    '@/api/payment': { createPayment: capture },
+    '@/api/payment': { createPayment: capture, getPaymentStatus: (no: string) => { queries.push(no); return { status: 'pending', paymentNo: no, orderNo: 'ORD-1' } } },
     '@/api/campsite': { createCampsitePayment: (_, data) => capture(data) },
     '@/api/tour': { createTourPayment: (_, data) => capture(data) }
   }
   const page = runInNewContext(outputText + '\nexports', {
     exports: {}, require: id => dependencies[id],
-    uni: { getSystemInfoSync: () => ({}), showLoading() {}, hideLoading() {}, showToast() {}, navigateTo: ({ url }) => transfers.push(url) }
+    setTimeout() {},
+    uni: { requestPayment(options) {
+      nativeCalls.push(options)
+      if (nativeCalls.length === 1) options.fail({ errMsg: 'requestPayment:fail' })
+      else options.success({ errMsg: 'requestPayment:ok' })
+    }, getSystemInfoSync: () => ({}), showLoading() {}, hideLoading() {}, showToast() {}, navigateTo: ({ url }) => transfers.push(url) }
   })
   page.orderType.value = type
   page.orderId.value = '1'
@@ -44,10 +55,33 @@ function setupPayment(type: string, provider: string) {
   page.userBalance.value = 120.03
   page.transferEnabled.value = true
   page.paymentPasswordPrompt.value = { ask: () => '123456' }
-  return { page, requests, transfers, enable: () => page.toggleBalance({ detail: { value: true } }) }
+  return { page, requests, transfers, nativeCalls, queries, enable: () => page.toggleBalance({ detail: { value: true } }) }
 }
 
+test('H5 足额余额可从转账切回余额支付', async () => {
+  const { page, requests, enable } = setupPayment('vehicle', '')
+  page.userBalance.value = 200
+  page.selectPayment('bank_transfer')
+  assert.equal(page.canUseBalance.value, true)
+  enable()
+  await page.handlePay()
+  assert.equal(requests[0].paymentMethod, 'balance')
+  assert.equal(requests[0].amount, 199.95)
+})
+
 for (const provider of ['wechat', 'alipay']) {
+  test(provider + ' 组合支付读取嵌套凭证，原生失败重试后查询原渠道单', async () => {
+    const { page, requests, nativeCalls, queries, enable } = setupPayment('vehicle', provider, true)
+    enable()
+    await page.handlePay()
+    await page.handlePay()
+    assert.equal(nativeCalls.length, 2)
+    assert.equal(nativeCalls[1].provider, provider === 'wechat' ? 'wxpay' : 'alipay')
+    assert.equal(provider === 'wechat' ? nativeCalls[1].package : nativeCalls[1].tradeNO, provider === 'wechat' ? 'prepay_id=2' : 'trade-2')
+    assert.deepEqual(queries, ['ON-1'])
+    assert.deepEqual(requests[0], requests[1])
+    assert.equal(requests[1].splitPayment?.[1].amount, 79.92)
+  })
   test(`${provider} 切转账清除抵扣，切回后重新确认拆分金额`, async () => {
     const { page, requests, transfers, enable } = setupPayment('vehicle', provider)
     enable()

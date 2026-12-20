@@ -1,3 +1,6 @@
+import { runInNewContext } from 'node:vm'
+import { ref } from 'vue'
+import ts from '../../../backend/node_modules/typescript/lib/typescript.js'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
@@ -83,3 +86,37 @@ test('新订单支付退出时打开订单列表，重定向失败时重新打�
   assert.equal(relaunched, redirected)
   assert.equal(takeOrderListFilterReset(), false)
 })
+
+for (const staleFirst of [true, false]) {
+  test('评价第 2 页挂起时重新进入，旧响应不得覆盖首页或解锁刷新 ' + staleFirst, async () => {
+    const source = readFileSync(new URL('../../pages/business/rating/list.vue', import.meta.url), 'utf8')
+    const script = source.split('<script setup lang="ts">')[1].split('</script>')[0]
+    const pending: Array<(value: unknown) => void> = []
+    const pages: number[] = []
+    let show!: () => void
+    const dependencies = {
+      vue: { ref }, '@dcloudio/uni-app': { onLoad() {}, onShow(fn) { show = fn } },
+      '@/api/rating': { getMyRatings({ page }) { pages.push(page); return new Promise(resolve => pending.push(resolve)) } }
+    }
+    const { outputText } = ts.transpileModule(script + '\nexport { ratingList, loading, loadMore }', {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
+    })
+    const page = runInNewContext(outputText + '\nexports', { exports: {}, require: id => dependencies[id] })
+    const finish = async (index: number) => {
+      pending[index]({ list: [{ id: index }], hasMore: true })
+      await new Promise(resolve => setImmediate(resolve))
+    }
+    show()
+    await finish(0)
+    page.loadMore()
+    show()
+    assert.deepEqual(pages, [1, 2, 1])
+    await finish(staleFirst ? 1 : 2)
+    assert.equal(page.loading.value, staleFirst)
+    await finish(staleFirst ? 2 : 1)
+    assert.deepEqual(page.ratingList.value, [{ id: 2 }])
+    page.loadMore()
+    assert.equal(pages[3], 2)
+    await finish(3)
+  })
+}

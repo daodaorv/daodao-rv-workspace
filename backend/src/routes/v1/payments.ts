@@ -259,23 +259,39 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
       return reply.status(400).send({ code: 400, message: '支付金额必须与订单应付金额一致', data: null })
     }
 
+    if ('split' in resolvedPayment && resolvedPayment.split && orderResult.order.accountId !== request.user.sub) {
+      return reply.status(403).send({ code: 403, message: '仅订单本人可以组合支付', data: null })
+    }
     const usesWallet = resolvedPayment.paymentMethod === 'balance' || ('split' in resolvedPayment && resolvedPayment.split?.some(item => item.method === 'balance'))
     if (usesWallet) await verifyPaymentPassword(prisma, request.user.sub, body.paymentPassword ?? '')
 
     if ('split' in resolvedPayment && resolvedPayment.split) {
       const walletPart = resolvedPayment.split.find(item => item.method === 'balance')!
       const channelPart = resolvedPayment.split.find(item => item.method !== 'balance')!
+      if (body.paymentMethod !== channelPart.method ||
+          body.amount === undefined || yuanToCents(body.amount) !== resolvedPayment.amountCents || walletPart.amountCents <= 0 || channelPart.amountCents <= 0) {
+        return reply.status(400).send({ code: 400, message: '组合支付渠道或金额不匹配', data: null })
+      }
       let balancePaymentId: string | undefined
       try {
-        balancePaymentId = await prisma.$transaction(async tx => {
+        const attempt = await prisma.$transaction(async tx => {
           const currentOrder = await assertRentalPrimaryPaymentAllowed(tx, orderResult.order.id)
           if (currentOrder.actualAmount !== resolvedPayment.amountCents) throw new Error('订单金额已变化，请刷新后付款')
-          if (await tx.payment.findFirst({ where: { orderId: orderResult.order.id, status: { in: ['pending', 'success'] } } })) throw new Error('已有支付单处理中，请先确认原支付结果')
+          if (currentOrder.accountId !== request.user.sub) throw new Error('仅订单本人可以支付')
+          const active = await tx.payment.findMany({ where: { orderId: currentOrder.id, status: { in: ['pending', 'success'] } } })
+          if (active.length) {
+            const wallet = active.find(item => item.paymentMethod === 'balance' && item.status === 'success')
+            const channel = active.find(item => item.paymentMethod === channelPart.method && item.status === 'pending')
+            if (active.length !== 2 || wallet?.amount !== walletPart.amountCents || channel?.amount !== channelPart.amountCents ||
+                active.some(item => item.orderNo !== currentOrder.orderNo)) throw new Error('已有支付单处理中，请先确认原支付结果')
+            return { retryPaymentNo: channel.paymentNo }
+          }
           const balancePayment = await tx.payment.create({ data: { paymentNo: generatePaymentNo(), orderId: orderResult.order.id, orderNo: orderResult.order.orderNo, paymentMethod: 'balance', amount: walletPart.amountCents, status: 'success', paidAt: new Date() } })
           await applyWalletOrderPayment(tx, { accountId: orderResult.order.accountId, orderId: orderResult.order.id, orderNo: orderResult.order.orderNo, amount: walletPart.amountCents, paymentId: balancePayment.id })
-          return balancePayment.id
+          return { balancePaymentId: balancePayment.id }
         })
-        const onlinePayment = await createOnlinePayment({ business: 'order', businessId: orderResult.order.id, accountId: request.user.sub, provider: channelPart.method as 'wechat' | 'alipay', authCode: body.authCode, amountCents: channelPart.amountCents })
+        balancePaymentId = attempt.balancePaymentId
+        const onlinePayment = await createOnlinePayment({ retryPaymentNo: attempt.retryPaymentNo, business: 'order', businessId: orderResult.order.id, accountId: request.user.sub, provider: channelPart.method as 'wechat' | 'alipay', authCode: body.authCode, amountCents: channelPart.amountCents })
         return success({ balanceAmount: centsToYuan(walletPart.amountCents), channelPayment: toPaymentPayload(onlinePayment) })
       } catch (error) {
         if (balancePaymentId) await prisma.$transaction(async tx => {

@@ -234,7 +234,7 @@ const allowsBankTransfer = computed(() => transferEnabled.value && !requiresSing
 
 const canSplitPayment = computed(() => !requiresSinglePayment.value
   && (selectedPayment.value === 'wechat' || selectedPayment.value === 'alipay'))
-const canUseBalance = computed(() => selectedPayment.value !== 'bank_transfer' && orderAmount.value > 0
+const canUseBalance = computed(() => (selectedPayment.value !== 'bank_transfer' || !nativePayment) && orderAmount.value > 0
   && (canSplitPayment.value ? userBalance.value > 0 : userBalance.value >= orderAmount.value))
 
 const deductionAmount = computed(() => {
@@ -380,7 +380,7 @@ const doPayment = async (paymentData: CreatePaymentParams): Promise<PayResult> =
     if (paymentData.paymentMethod !== nativePayment) throw new Error('请在对应小程序内使用在线支付')
     paymentData.authCode = await getPaymentAuthCode(paymentData.paymentMethod)
   }
-  const response = isCampsiteOrder.value
+  const result = isCampsiteOrder.value
     ? await createCampsitePayment(paymentData.orderNo || orderNo.value, {
         paymentMethod: paymentData.paymentMethod,
         amount: paymentData.amount,
@@ -395,6 +395,14 @@ const doPayment = async (paymentData: CreatePaymentParams): Promise<PayResult> =
           paymentPassword: paymentData.paymentPassword
         })).data
       : await createPayment(paymentData)
+  const response = 'channelPayment' in result ? result.channelPayment : result
+  if (paymentData.splitPayment) {
+    const wallet = paymentData.splitPayment.find(item => item.method === 'balance')
+    const channel = paymentData.splitPayment.find(item => item.method === paymentData.paymentMethod)
+    if (!('channelPayment' in result) || !wallet || !channel || result.balanceAmount !== wallet.amount ||
+        response.amount !== channel.amount || response.orderNo !== paymentData.orderNo || !response.paymentNo ||
+        response.paymentMethod !== channel.method) throw new Error('组合支付凭证与订单不一致，请核对后重试')
+  }
   const resolvedOrderNo = response.orderNo || paymentData.orderNo || orderNo.value
   const resolvedPaymentMethod = response.paymentMethod || ('method' in response ? response.method : undefined) || paymentData.paymentMethod
   const resolvedAmount = Number(response.amount ?? paymentData.amount)

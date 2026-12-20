@@ -30,8 +30,14 @@ elif a[:1]==['tag']:
  elif a[-1].endswith(':release'): (root/'new').touch()
 elif a[:2]==['compose','stop']: (root/'stopped').touch()
 elif a[:2]==['compose','up']: (root/'stopped').unlink(missing_ok=True)
-elif a[:2]==['compose','run'] and os.environ['SCENARIO']=='migration': sys.exit(41)
-elif a[:1]==['exec']: print('dump-or-manifest')
+elif a[:2]==['compose','run']:
+ (root/'migrated').touch()
+ if os.environ['SCENARIO'] in ('migration','partial-drop'): sys.exit(41)
+elif a[:2]==['exec','-i']:
+ assert 'information_schema.tables' in sys.stdin.read()
+ if (root/'migrated').exists() and os.environ['SCENARIO']=='unknown': sys.exit(42)
+ print(0 if (root/'migrated').exists() and os.environ['SCENARIO'] in ('drop-health','partial-drop') else 1)
+elif a[:1]==['exec']: print('CREATE TABLE AccountAddress (id int);')
 elif a[:1]==['run']:
  mounts=[a[i+1] for i,x in enumerate(a) if x=='-v']
  backup=next(x[:-8] for x in mounts if x.endswith(':/backup'))
@@ -41,7 +47,7 @@ elif a[:1]==['run']:
 CURL = r'''#!/usr/bin/env python3
 import os,sys
 if any('/ready' in a for a in sys.argv):
- print('{"data":{"status":"ready"}}' if os.environ['SCENARIO']!='health' else '{}')
+ print('{"data":{"status":"ready"}}' if os.environ['SCENARIO'] not in ('health','drop-health','unknown') else '{}')
 else: print('wrong-public-version')
 '''
 
@@ -73,6 +79,14 @@ class ReleaseFailureTests(unittest.TestCase):
    result=subprocess.run(['bash',str(script),SHA,RUN],env=env,capture_output=True,text=True,timeout=30)
    self.assertNotEqual(result.returncode,0,result.stdout+result.stderr)
    self.assertEqual((site/'current').resolve(),previous)
+   if scenario in ('drop-health','partial-drop','unknown'):
+    self.assertTrue((root/'stopped').exists(),result.stderr)
+    self.assertIn('AccountAddress',result.stderr)
+    self.assertIn('_prisma_migrations',result.stderr)
+    calls=(root/'calls').read_text()
+    self.assertNotIn('tag sha256:old daodaorv-prod-backend:release',calls)
+    self.assertEqual(calls.count('compose up '),0 if scenario=='partial-drop' else 1)
+    return
    self.assertFalse((root/'stopped').exists(),result.stderr)
    self.assertFalse((root/'new').exists(),result.stderr)
    calls=(root/'calls').read_text()
@@ -83,8 +97,11 @@ class ReleaseFailureTests(unittest.TestCase):
     self.assertIn('compose stop backend',calls)
     self.assertIn('tag sha256:old daodaorv-prod-backend:release',calls)
     self.assertIn('compose up -d --no-deps --force-recreate backend',calls)
-    self.assertTrue((root/'backups'/ID/'production.dump').is_file())
+    self.assertTrue((root/'backups'/ID/'production.sql').is_file())
     self.assertEqual(len(list((root/'backups'/ID).glob('media*.tgz'))),4)
+ def test_drop_blocks_health_rollback(self): self.run_case('drop-health')
+ def test_partial_drop_blocks_rollback(self): self.run_case('partial-drop')
+ def test_unknown_schema_blocks_rollback(self): self.run_case('unknown')
  def test_corrupt_package_never_stops_backend(self): self.run_case('checksum')
  def test_migration_failure_restores_application(self): self.run_case('migration')
  def test_health_failure_restores_application(self): self.run_case('health')

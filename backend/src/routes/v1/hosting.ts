@@ -290,7 +290,7 @@ export async function registerHostingRoutes(app: FastifyInstance) {
         return existing
       }
       if (!['APPROVED', 'ACTIVE'].includes(application.status) || application.paymentStatus !== 'PAID') throw createBusinessHttpError(409, '申请当前状态不可续费')
-      const currentPlan = await tx.staticParkingPlan.findFirst({ where: { ...sellableStaticParkingPlan, parkingType: application.plan.parkingType, vehicleType: application.plan.vehicleType, months: body.months } })
+      const currentPlan = await tx.staticParkingPlan.findFirst({ where: { AND: [sellableStaticParkingPlan], parkingType: application.plan.parkingType, vehicleType: application.plan.vehicleType, months: body.months } })
       if (!currentPlan) throw createBusinessHttpError(409, '当前续费周期暂无上架套餐')
       const price = await priceStaticParking(tx, currentPlan.packageFee, body.feeSelections, body.confirmedAmount)
       const { amount } = price
