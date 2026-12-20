@@ -4,6 +4,7 @@
 
 import { get, post, put } from '@/utils/request'
 import { logger } from '@/utils/logger'
+import { clearStoredAuthSession } from '@/utils/auth-session'
 import type { LoginResponse, UserInfo } from '@/types/user'
 
 // 类型定义
@@ -273,9 +274,7 @@ export function logout(): Promise<{ success: boolean }> {
 	logger.debug('退出登录')
 	return post<{ success: boolean }>('/v1/auth/logout').then((response) => {
 		// 清除本地存储的token
-		uni.removeStorageSync('token')
-		uni.removeStorageSync('refreshToken')
-		uni.removeStorageSync('userInfo')
+		clearStoredAuthSession()
 		return response.data
 	})
 }
@@ -304,10 +303,7 @@ export function checkLoginStatus(): Promise<{ isLoggedIn: boolean; user?: UserIn
 		})
 		.catch((error) => {
 			logger.warn('登录态校验失败，清理本地凭证', error)
-			uni.removeStorageSync('token')
-			uni.removeStorageSync('refreshToken')
-			uni.removeStorageSync('userInfo')
-			uni.removeStorageSync('userRoles')
+			clearStoredAuthSession()
 			return {
 				isLoggedIn: false
 			}

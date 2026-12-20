@@ -6,6 +6,7 @@ import { defineStore } from 'pinia';
 import { ref, computed } from 'vue';
 import { login, getUserProfile, wechatLogin, type LoginParams } from '@/api/auth';
 import { logger } from '@/utils/logger';
+import { clearStoredAuthSession } from '@/utils/auth-session';
 import type { UserInfo, UserRole } from '@/types/user';
 
 export const useUserStore = defineStore('user', () => {
@@ -126,10 +127,7 @@ export const useUserStore = defineStore('user', () => {
         userInfo.value = null;
         userRoles.value = [];
 
-        uni.removeStorageSync('token');
-        uni.removeStorageSync('refreshToken');
-        uni.removeStorageSync('userInfo');
-        uni.removeStorageSync('userRoles');
+        clearStoredAuthSession();
     };
 
     // 更新用户信息

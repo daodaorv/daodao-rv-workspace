@@ -30,11 +30,12 @@ const authSessionScript = compile('utils/auth-session.ts')
 function setup(destination = home) {
   const stack = []
   const storage = new Map()
+  const listeners = new Map()
   const pending = []
   const timers = []
   const savedProfiles = []
   const logger = { debug() {}, info() {}, error() {} }
-  let show, load
+  let show, load, unload
 
   function open(url) {
     const [path, query] = url.split('?')
@@ -50,13 +51,25 @@ function setup(destination = home) {
     getStorageSync: key => storage.get(key),
     setStorageSync: (key, value) => storage.set(key, value),
     removeStorageSync: key => storage.delete(key),
+    $on: (event, listener) => {
+      if (!listeners.has(event)) listeners.set(event, new Set())
+      listeners.get(event).add(listener)
+    },
+    $off: (event, listener) => listeners.get(event)?.delete(listener),
+    $emit: (event, payload) => {
+      for (const listener of listeners.get(event) ?? []) listener(payload)
+    },
     login: ({ success }) => success({ code: 'test-code' }),
     showToast() {}
   }
   const account = { token: 'token-A', refreshToken: 'refresh-A', userInfo: { id: 'A', phone: 'wechat_A' } }
   const deps = {
     vue: { ref: value => ({ value }), computed: fn => ({ get value() { return fn() } }), onMounted() {}, onUnmounted() {} },
-    '@dcloudio/uni-app': { onShow: callback => { show = callback }, onLoad: callback => { load = callback } },
+    '@dcloudio/uni-app': {
+      onShow: callback => { show = callback },
+      onLoad: callback => { load = callback },
+      onUnload: callback => { unload = callback }
+    },
     './logger': { logger },
     '@/utils/logger': { logger },
     '@/api/auth': {
@@ -84,7 +97,8 @@ function setup(destination = home) {
   }
 
   open(destination)
-  deps['./auth-session'] = run(authSessionScript)
+  const authSession = run(authSessionScript)
+  deps['./auth-session'] = deps['@/utils/auth-session'] = authSession
   const auth = deps['@/utils/auth'] = run(authScript)
   const page = run(homeScript)
   const signIn = ({ token = account.token, id = account.userInfo.id } = {}) => auth.saveLoginInfo(token, account.refreshToken, { id })
@@ -99,8 +113,8 @@ function setup(destination = home) {
     return page
   }
   return {
-    page, pending, stack, current, open, uni, auth, signIn, loginPage, profilePage, savedProfiles,
-    show, finishDelay: () => timers.find(({ delay }) => delay === 1500).callback()
+    page, pending, stack, current, open, uni, auth, authSession, signIn, loginPage, profilePage, savedProfiles,
+    show, unload, listeners, finishDelay: () => timers.find(({ delay }) => delay === 1500).callback()
   }
 }
 
@@ -248,4 +262,36 @@ test('同一次首页展示中清除会话、换令牌或换账号后，旧响�
     await setImmediate()
     assert.equal(fixture.page.unreadCount.value, 0)
   }
+})
+
+test('会话清除时，首页已显示的红点在没有在途请求时也立即消失', async () => {
+  for (const clearSession of [
+    ({ auth }) => auth.clearLoginInfo(),
+    ({ authSession }) => authSession.emitAuthExpired('unauthorized')
+  ]) {
+    const fixture = setup()
+    fixture.signIn()
+    fixture.show()
+    fixture.pending[0].resolve(5)
+    await setImmediate()
+    assert.equal(fixture.page.unreadCount.value, 5)
+
+    clearSession(fixture)
+    assert.equal(fixture.page.unreadCount.value, 0)
+    assert.equal(fixture.pending.length, 1)
+
+    fixture.unload()
+    assert.equal(fixture.listeners.get(fixture.authSession.AUTH_SESSION_CLEARED_EVENT).size, 0)
+  }
+})
+
+test('清除会话会作废在途请求，即使相同会话凭据已重新写入', async () => {
+  const fixture = setup()
+  fixture.signIn()
+  fixture.show()
+  fixture.auth.clearLoginInfo()
+  fixture.signIn()
+  fixture.pending[0].resolve(5)
+  await setImmediate()
+  assert.equal(fixture.page.unreadCount.value, 0)
 })

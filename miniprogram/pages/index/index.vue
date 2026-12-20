@@ -122,7 +122,7 @@
 
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
-import { onShow } from '@dcloudio/uni-app'
+import { onShow, onUnload } from '@dcloudio/uni-app'
 import NoticeBanner from '@/components/base/NoticeBanner.vue'
 import BookingForm from '@/components/business/BookingForm.vue'
 import ServiceGrid from '@/components/business/ServiceGrid.vue'
@@ -131,6 +131,7 @@ import { getBanners, getNotices, type BannerItem, type NoticeItem } from '@/api/
 import { getPosts } from '@/api/community'
 import { getUnreadNotifications } from '@/api/notification'
 import { getCurrentUser, getToken, NOTIFICATIONS_URL, requireLogin } from '@/utils/auth'
+import { AUTH_SESSION_CLEARED_EVENT } from '@/utils/auth-session'
 import { logger } from '@/utils/logger'
 import { richContentPlainText } from '@/utils/rich-content'
 
@@ -326,6 +327,13 @@ function openNotifications() {
   if (requireLogin(NOTIFICATIONS_URL)) navigateTo(NOTIFICATIONS_URL)
 }
 
+function clearUnreadCount() {
+  unreadRequestId++
+  unreadToken = null
+  unreadUserId = undefined
+  unreadCount.value = 0
+}
+
 async function refreshUnreadCount() {
   const requestId = ++unreadRequestId
   const token = getToken()
@@ -351,6 +359,12 @@ onMounted(() => {
     menuSpace.value = menu.width + Math.max(0, systemInfo.windowWidth - menu.right)
   }
   // #endif
+})
+
+uni.$on(AUTH_SESSION_CLEARED_EVENT, clearUnreadCount)
+onUnload(() => {
+  uni.$off(AUTH_SESSION_CLEARED_EVENT, clearUnreadCount)
+  clearUnreadCount()
 })
 
 onShow(() => {
