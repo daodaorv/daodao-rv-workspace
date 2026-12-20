@@ -254,7 +254,7 @@ import {
 	supportOneClickLogin,
 	type PlatformType
 } from '@/api/auth'
-import { saveLoginInfo, handleLoginSuccess } from '@/utils/auth'
+import { saveLoginInfo, handleLoginSuccess, buildRedirectUrl, getRedirectUrl, NOTIFICATIONS_URL } from '@/utils/auth'
 import { validatePhone } from '@/utils/validation'
 import { VALIDATION_MESSAGES } from '@/constants/messages'
 
@@ -483,7 +483,12 @@ const finishWechatLogin = (isNewUser = pendingWechatLogin.value?.isNewUser ?? fa
 	showWechatPhonePrompt.value = false
 	pendingWechatLogin.value = null
 	if (isNewUser) {
-		uni.redirectTo({ url: '/pages/profile-sub/complete-info?from=login' })
+		uni.redirectTo({
+			url: buildRedirectUrl('/pages/profile-sub/complete-info', {
+				from: 'login',
+				redirect: getRedirectUrl() === NOTIFICATIONS_URL ? NOTIFICATIONS_URL : undefined
+			})
+		})
 	} else {
 		handleLoginSuccess()
 	}

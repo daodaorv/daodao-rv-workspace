@@ -7,85 +7,199 @@ import { runInNewContext } from 'node:vm'
 
 const require = createRequire(import.meta.url)
 const ts = require('../../../backend/node_modules/typescript')
-const source = readFileSync(new URL('../../pages/index/index.vue', import.meta.url), 'utf8')
-const script = source.match(/<script setup lang="ts">([\s\S]+?)<\/script>/)[1]
-const compiled = ts.transpileModule(`${script}\nexport { unreadCount, openNotifications }`, {
-  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
-}).outputText
+const home = '/pages/index/index'
+const login = '/pages/auth/login'
+const completeInfo = '/pages/profile-sub/complete-info'
+const notifications = '/pages/profile-sub/notifications'
+const source = readFileSync(new URL(`../..${home}.vue`, import.meta.url), 'utf8')
 
-function setup() {
-  const page = {}
-  const calls = []
+function compile(path, exposed = '') {
+  const file = readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8')
+  const script = path.endsWith('.vue') ? file.match(/<script setup lang="ts">([\s\S]+?)<\/script>/)[1] : file
+  return ts.transpileModule(script + exposed, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
+  }).outputText
+}
+
+const homeScript = compile('pages/index/index.vue', '\nexport { unreadCount, openNotifications }')
+const loginScript = compile('pages/auth/login.vue', '\nexport { agreed, loginType, usernameForm, handleLogin, handleWechatOneClickLogin, finishWechatLogin }')
+const completeInfoScript = compile('pages/profile-sub/complete-info.vue', '\nexport { userInfo, handleSave, handleSkip }')
+const authScript = compile('utils/auth.ts')
+const authSessionScript = compile('utils/auth-session.ts')
+
+function setup(destination = home) {
+  const stack = []
+  const storage = new Map()
   const pending = []
-  const state = { loggedIn: false }
-  let show
+  const timers = []
+  const savedProfiles = []
+  const logger = { debug() {}, info() {}, error() {} }
+  let show, load
+
+  function open(url) {
+    const [path, query] = url.split('?')
+    stack.push({ route: path.slice(1), options: Object.fromEntries(new URLSearchParams(query)) })
+  }
+
+  const current = () => '/' + stack.at(-1).route
+  const uni = {
+    navigateTo: ({ url }) => open(url),
+    redirectTo: ({ url }) => { stack.pop(); open(url) },
+    navigateBack: () => { stack.pop() },
+    switchTab: ({ url }) => { stack.length = 0; open(url) },
+    getStorageSync: key => storage.get(key),
+    setStorageSync: (key, value) => storage.set(key, value),
+    removeStorageSync: key => storage.delete(key),
+    login: ({ success }) => success({ code: 'test-code' }),
+    showToast() {}
+  }
+  const account = { token: 'token-A', refreshToken: 'refresh-A', userInfo: { id: 'A', phone: 'wechat_A' } }
   const deps = {
-    vue: { ref: value => ({ value }), onMounted() {} },
-    '@dcloudio/uni-app': { onShow: callback => { show = callback } },
-    '@/utils/auth': {
-      isLoggedIn: () => {
-        calls.push(['登录状态'])
-        return state.loggedIn
-      },
-      requireLogin: url => {
-        calls.push(['登录校验', url])
-        return state.loggedIn
+    vue: { ref: value => ({ value }), computed: fn => ({ get value() { return fn() } }), onMounted() {}, onUnmounted() {} },
+    '@dcloudio/uni-app': { onShow: callback => { show = callback }, onLoad: callback => { load = callback } },
+    './logger': { logger },
+    '@/utils/logger': { logger },
+    '@/api/auth': {
+      loginWithUsername: async () => account,
+      wechatLogin: async () => ({ ...account, isNewUser: true }),
+      updateUserProfile: async profile => {
+        savedProfiles.push(profile)
+        return { avatar: '/avatar.png', avatarAssetId: profile.avatarAssetId }
       }
     },
     '@/api/notification': {
-      getUnreadNotifications: () => {
-        calls.push(['查询未读'])
-        return new Promise((resolve, reject) => { pending.push({ resolve, reject }) })
-      }
+      getUnreadNotifications: () => new Promise((resolve, reject) => { pending.push({ resolve, reject }) })
     },
     '@/api/content': { getBanners: async () => [], getNotices: async () => [] },
     '@/api/community': { getPosts: async () => ({ list: [] }) }
   }
-  const uni = {
-    navigateTo: ({ url }) => calls.push(['跳转', url]),
-    showToast: ({ title }) => calls.push(['提示', title])
+
+  function run(script) {
+    const exports = {}
+    runInNewContext(script, {
+      exports, require: name => deps[name], uni, getCurrentPages: () => stack,
+      setTimeout: (callback, delay) => timers.push({ callback, delay })
+    })
+    return exports
   }
-  runInNewContext(compiled, { exports: page, require: name => deps[name], uni })
-  return { page, calls, pending, state, show }
+
+  open(destination)
+  deps['./auth-session'] = run(authSessionScript)
+  const auth = deps['@/utils/auth'] = run(authScript)
+  const page = run(homeScript)
+  const signIn = ({ token = account.token, id = account.userInfo.id } = {}) => auth.saveLoginInfo(token, account.refreshToken, { id })
+  const loginPage = () => {
+    const page = run(loginScript)
+    page.agreed.value = true
+    return page
+  }
+  const profilePage = () => {
+    const page = run(completeInfoScript)
+    load(stack.at(-1).options)
+    return page
+  }
+  return {
+    page, pending, stack, current, open, uni, auth, signIn, loginPage, profilePage, savedProfiles,
+    show, finishDelay: () => timers.find(({ delay }) => delay === 1500).callback()
+  }
 }
 
-test('访客打开首页仅检查登录状态，点击铃铛交给登录入口处理', () => {
+async function finishAccountLogin(fixture) {
+  const page = fixture.loginPage()
+  page.loginType.value = 'username'
+  page.usernameForm.value = { username: 'test-user', password: 'test-password' }
+  await page.handleLogin()
+  fixture.finishDelay()
+}
+
+test('访客点击首页铃铛，已有账号登录后进入通知页并可返回首页', async () => {
   assert.match(source, /<view class="navbar-bell-btn"[^>]*@tap="openNotifications"/)
   assert.match(source, /<view v-if="unreadCount > 0" class="navbar-bell-dot"/)
-  const { page, calls, state, show } = setup()
-  show()
-  assert.equal(page.unreadCount.value, 0)
-  page.openNotifications()
-  assert.deepEqual(calls, [['登录状态'], ['登录校验', '/pages/profile-sub/notifications']])
+  const fixture = setup()
+  fixture.show()
+  assert.equal(fixture.page.unreadCount.value, 0)
+  assert.equal(fixture.pending.length, 0)
+  fixture.page.openNotifications()
+  assert.equal(fixture.current(), login)
+  await finishAccountLogin(fixture)
+  assert.equal(fixture.current(), notifications)
+  fixture.uni.navigateBack()
+  assert.equal(fixture.current(), home)
+})
 
-  state.loggedIn = true
-  page.openNotifications()
-  assert.deepEqual(calls.slice(2), [
-    ['登录校验', '/pages/profile-sub/notifications'],
-    ['跳转', '/pages/profile-sub/notifications']
-  ])
+for (const [action, handler] of [['保存', 'handleSave'], ['跳过', 'handleSkip']]) {
+  test(`新微信账号${action}资料后进入通知页`, async () => {
+    const fixture = setup()
+    fixture.page.openNotifications()
+    const loginPage = fixture.loginPage()
+    await loginPage.handleWechatOneClickLogin()
+    assert.equal(fixture.current(), login)
+    loginPage.finishWechatLogin()
+    assert.equal(fixture.current(), completeInfo)
+    const profile = fixture.profilePage()
+    profile.userInfo.value = { nickname: '测试车友', avatarAssetId: 'asset-A', gender: 0 }
+    await profile[handler]()
+    assert.equal(fixture.savedProfiles.length, 1)
+    fixture.finishDelay()
+    assert.equal(fixture.current(), notifications)
+    fixture.uni.navigateBack()
+    assert.equal(fixture.current(), home)
+  })
+}
+
+test('一般登录仍返回上一页，安全站内目标仍可用于单页登录回跳', async () => {
+  const route = '/pages/profile-sub/favorites'
+  const regular = setup(route)
+  regular.auth.requireLogin(route)
+  await finishAccountLogin(regular)
+  assert.equal(regular.current(), route)
+  assert.equal(regular.stack.length, 1)
+
+  const direct = setup(`${login}?redirect=${encodeURIComponent(route + '?tab=1')}`)
+  await finishAccountLogin(direct)
+  assert.equal(direct.current(), route)
+  assert.equal(direct.stack.at(-1).options.tab, '1')
+})
+
+test('登录和完善资料不跳转到伪装、外部或损坏的通知目标', async () => {
+  for (const target of ['https://example.com', '//example.com', '/pages/../profile-sub/notifications', '%', `${notifications}/other`]) {
+    const fixture = setup(`${login}?redirect=${encodeURIComponent(target)}`)
+    const loginPage = fixture.loginPage()
+    await loginPage.handleWechatOneClickLogin()
+    loginPage.finishWechatLogin()
+    assert.equal(fixture.current(), completeInfo)
+    assert.equal(fixture.stack.at(-1).options.redirect, undefined)
+  }
+  const invalid = setup(`${login}?redirect=%25`)
+  await finishAccountLogin(invalid)
+  assert.equal(invalid.current(), home)
+  const complete = setup(`${completeInfo}?from=login&redirect=${encodeURIComponent('//example.com')}`)
+  complete.signIn()
+  await complete.profilePage().handleSkip()
+  complete.finishDelay()
+  assert.equal(complete.current(), home)
 })
 
 test('登录后按未读数显示红点，读完通知返回首页时重新查询并清除红点', async () => {
-  const { page, calls, pending, state, show } = setup()
-  state.loggedIn = true
+  const { page, pending, show, signIn, current, uni } = setup()
+  signIn()
   show()
-  assert.deepEqual(calls, [['登录状态'], ['查询未读']])
   pending[0].resolve(2)
   await setImmediate()
   assert.equal(page.unreadCount.value, 2)
 
   page.openNotifications()
+  assert.equal(current(), notifications)
+  uni.navigateBack()
   show()
-  assert.deepEqual(calls.slice(-2), [['登录状态'], ['查询未读']])
   pending[1].resolve(0)
   await setImmediate()
   assert.equal(page.unreadCount.value, 0)
 })
 
 test('未读接口失败时静默清零', async () => {
-  const { page, calls, pending, state, show } = setup()
-  state.loggedIn = true
+  const { page, pending, show, signIn } = setup()
+  signIn()
   show()
   pending[0].resolve(1)
   await setImmediate()
@@ -95,26 +209,43 @@ test('未读接口失败时静默清零', async () => {
   pending[1].reject(new Error('请求失败'))
   await setImmediate()
   assert.equal(page.unreadCount.value, 0)
-  assert.deepEqual(calls, [['登录状态'], ['查询未读'], ['登录状态'], ['查询未读']])
 })
 
 test('旧请求的成功或失败回包不会覆盖较新的首页状态', async () => {
-  const { page, calls, pending, state, show } = setup()
-  state.loggedIn = true
+  const { page, pending, show, auth, signIn } = setup()
+  signIn()
   show()
   show()
-  pending[1].resolve(3)
+  show()
+  pending[2].resolve(3)
   await setImmediate()
+  pending[1].resolve(9)
   pending[0].reject(new Error('旧请求失败'))
   await setImmediate()
   assert.equal(page.unreadCount.value, 3)
 
   show()
-  state.loggedIn = false
+  auth.clearLoginInfo()
   show()
   assert.equal(page.unreadCount.value, 0)
-  assert.deepEqual(calls.slice(-3), [['登录状态'], ['查询未读'], ['登录状态']])
-  pending[2].resolve(5)
+  assert.equal(pending.length, 4)
+  pending[3].resolve(5)
   await setImmediate()
   assert.equal(page.unreadCount.value, 0)
+})
+
+test('同一次首页展示中清除会话、换令牌或换账号后，旧响应不能恢复红点', async () => {
+  for (const changeSession of [
+    ({ auth }) => auth.clearLoginInfo(),
+    ({ signIn }) => signIn({ token: 'token-B' }),
+    ({ signIn }) => signIn({ id: 'B' })
+  ]) {
+    const fixture = setup()
+    fixture.signIn()
+    fixture.show()
+    changeSession(fixture)
+    fixture.pending[0].resolve(5)
+    await setImmediate()
+    assert.equal(fixture.page.unreadCount.value, 0)
+  }
 })

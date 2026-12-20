@@ -130,7 +130,7 @@ import RentDatePicker from '@/components/business/RentDatePicker.vue'
 import { getBanners, getNotices, type BannerItem, type NoticeItem } from '@/api/content'
 import { getPosts } from '@/api/community'
 import { getUnreadNotifications } from '@/api/notification'
-import { isLoggedIn, requireLogin } from '@/utils/auth'
+import { getCurrentUser, getToken, NOTIFICATIONS_URL, requireLogin } from '@/utils/auth'
 import { logger } from '@/utils/logger'
 import { richContentPlainText } from '@/utils/rich-content'
 
@@ -181,6 +181,8 @@ const statusBarHeight = ref(0)
 const menuSpace = ref(0)
 const unreadCount = ref(0)
 let unreadRequestId = 0
+let unreadToken: string | null = null
+let unreadUserId: string | undefined
 
 const banners = ref<BannerItem[]>(fallbackBanners)
 const notices = ref<NoticeItem[]>(fallbackNotices)
@@ -321,19 +323,23 @@ function navigateTo(url: string) {
 }
 
 function openNotifications() {
-  const url = '/pages/profile-sub/notifications'
-  if (requireLogin(url)) navigateTo(url)
+  if (requireLogin(NOTIFICATIONS_URL)) navigateTo(NOTIFICATIONS_URL)
 }
 
 async function refreshUnreadCount() {
   const requestId = ++unreadRequestId
-  if (!isLoggedIn()) {
+  const token = getToken()
+  const userId = getCurrentUser()?.id
+  if (!token || !userId || token !== unreadToken || userId !== unreadUserId) {
     unreadCount.value = 0
-    return
   }
+  unreadToken = token
+  unreadUserId = userId
+  if (!token || !userId) return
 
   const count = await getUnreadNotifications().catch(() => 0)
-  if (requestId === unreadRequestId) unreadCount.value = count
+  if (requestId !== unreadRequestId) return
+  unreadCount.value = token === getToken() && userId === getCurrentUser()?.id ? count : 0
 }
 
 onMounted(() => {
