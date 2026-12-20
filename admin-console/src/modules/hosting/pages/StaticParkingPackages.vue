@@ -46,23 +46,27 @@ const plansError = ref('')
 const applicationsError = ref('')
 const saveError = ref('')
 const canSave = computed(() => plansReady.value && !plansLoading.value && !saving.value)
+let plansGeneration = 0
 let applicationsGeneration = 0
 
-async function loadPlans() {
-  if (plansLoading.value) return
+async function loadPlans(reactivated = false) {
+  if (plansLoading.value && !reactivated) return
+  const requestId = ++plansGeneration
   plansLoading.value = true
   plansError.value = ''
   try {
     const nextPlans = await request<Plan[]>(`${base}/plans`)
+    if (requestId !== plansGeneration) return
     if (!Array.isArray(nextPlans)) throw new Error('套餐目录加载失败，请刷新后重试')
     plans.value = nextPlans
     plansReady.value = true
     emit('plans-updated', [...plans.value])
   } catch (cause) {
+    if (requestId !== plansGeneration) return
     plansReady.value = false
     plansError.value = cause instanceof Error ? cause.message : '套餐目录加载失败，请刷新后重试'
   } finally {
-    plansLoading.value = false
+    if (requestId === plansGeneration) plansLoading.value = false
   }
 }
 
@@ -81,8 +85,8 @@ async function loadApplications() {
   }
 }
 
-function load() {
-  return Promise.all([loadPlans(), loadApplications()])
+function load(reactivated = false) {
+  return Promise.all([loadPlans(reactivated), loadApplications()])
 }
 
 function refresh() {
@@ -146,7 +150,7 @@ async function review(id: string, decision: string) {
 onMounted(refresh)
 let activated = false
 onActivated(() => {
-  if (activated) void refresh()
+  if (activated && !saving.value) void load(true)
   activated = true
 })
 </script>

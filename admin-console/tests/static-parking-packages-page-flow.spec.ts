@@ -231,29 +231,50 @@ it('离开套餐设置后旧的子页读取不能覆盖父页刷新结果', asyn
   expect(host.querySelector('.parking-pricing')?.textContent).toContain('500')
 })
 
-it('首次目录读取挂起及切回时保留该请求，目录可用后复用已有周期 ID', async () => {
+it.each([true, false])('切回套餐设置后旧目录不能覆盖父页新价或解锁保存（旧响应先返回：%s）', async (oldFirst) => {
   plans = [1, 3, 12].map(months => ({ id: `plan-${months}`, name: `套餐${months}`, parkingType: 'outdoor', vehicleType: 'motorhome_c', months, packageFee: 100000, active: true, benefits: [] }))
+  const stale = structuredClone(plans)
   const firstDirectory = Promise.withResolvers<Plan[]>()
+  const currentDirectory = Promise.withResolvers<Plan[]>()
   const read = api.request.getMockImplementation()!
   let reads = 0
   api.request.mockImplementation((path, init) => {
-    if (path === `${base}/plans` && !init && ++reads === 2) return firstDirectory.promise
+    if (path === `${base}/plans` && !init) {
+      reads += 1
+      if (reads === 2) return firstDirectory.promise
+      if (reads === 4) return currentDirectory.promise
+    }
     return read(path, init)
   })
   await mountPage(StaticParkingConsole)
   await chooseTab('套餐设置')
   expect(button('保存套餐').disabled).toBe(true)
+  plans[1] = { ...plans[1], id: 'current-3', packageFee: 50000 }
   await chooseTab('托管车辆')
+  const summary = () => host.querySelector('.parking-pricing')?.textContent
+  await vi.waitFor(() => expect(summary()).toContain('¥500/3个月起'))
   await chooseTab('套餐设置')
-  button('刷新申请').click()
-  expect(reads).toBe(3)
-  expect(button('保存套餐').disabled).toBe(true)
-  expect(posts()).toHaveLength(0)
-  firstDirectory.resolve(plans)
+  if (oldFirst) {
+    firstDirectory.resolve(stale)
+    await flush()
+    expect(summary()).toContain('¥500/3个月起')
+    expect(button('保存套餐').disabled).toBe(true)
+    expect(posts()).toHaveLength(0)
+  }
+  currentDirectory.resolve(structuredClone(plans))
   await vi.waitFor(() => expect(button('保存套餐').disabled).toBe(false))
+  if (!oldFirst) {
+    firstDirectory.resolve(stale)
+    await flush()
+  }
+  expect(reads).toBe(4)
+  expect(summary()).toContain('¥500/3个月起')
   button('编辑').click()
+  await flush()
+  expect(input('3个月套餐价（元）').value).toBe('500.00')
   button('保存套餐').click()
-  await vi.waitFor(() => expect(posts().map(({ id }) => id)).toEqual(['plan-1', 'plan-3', 'plan-12']))
+  await vi.waitFor(() => expect(posts().map(({ id }) => id)).toEqual(['plan-1', 'current-3', 'plan-12']))
+  expect(posts()[1].packageFee).toBe(50000)
 })
 
 it.each([true, false])('目录读取失败后必须重试成功才可保存并复用 ID（首次读取失败：%s）', async (failsInitially) => {
