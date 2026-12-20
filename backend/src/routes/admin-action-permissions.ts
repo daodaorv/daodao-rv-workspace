@@ -168,7 +168,7 @@ const adminActionRules: AdminActionRule[] = [
   { pattern: /^\/v1\/marketing(?:\/.*)?$/, actionCode: 'marketing.share_invite.manage' },
   { pattern: /^\/v1\/notifications(?:\/.*)?$/, actionCode: 'notifications.manage' },
   { methods: ['GET'], pattern: /^\/v1\/ratings$/, actionCode: 'content.ratings.review' },
-  { methods: ['PATCH'], pattern: /^\/v1\/ratings\/[^/]+\/review$/, actionCode: 'content.ratings.review' },
+  { methods: ['PATCH'], pattern: /^\/v1\/ratings\/[^/]+\/(?:review|reply)$/, actionCode: 'content.ratings.review' },
   { pattern: /^\/v1\/community\/posts(?:\/.*)?$/, actionCode: 'community.posts.review' },
 
   { pattern: /^\/v1\/community\/(?:topics|recommendations)(?:\/.*)?$/, actionCode: 'community.operations.manage' },

@@ -59,29 +59,30 @@ it('requires one explicit integer package price and rejects legacy price inputs'
   } })
   expect(mixedPrice.statusCode).toBe(400)
 })
-it('rejects a duplicate parking, vehicle and period combination', async () => {
+it('sells configured monthly prices and rejects invalid prices, periods and duplicate combinations', async () => {
   const name = `duplicate-contract-${id}`
   const body = { name, parkingType: 'outdoor', vehicleType: 'motorhome_c', months: 1, packageFee: 59800, active: true, benefits: [] }
   const save = (payload: object) => app.inject({ method: 'POST', url: '/api/admin/v1/hosting/static-parking/plans', headers: headers(adminToken), payload })
-  expect((await save({ ...body, packageFee: 59799 })).statusCode).toBe(400)
-  expect((await save({ ...body, parkingType: 'indoor' })).statusCode).toBe(400)
-  const indoor = await save({ ...body, name: `${name}-indoor`, parkingType: 'indoor', packageFee: 99800 })
+  for (const packageFee of [0, -1, 2.5]) {
+    expect((await save({ ...body, packageFee })).statusCode).toBe(400)
+  }
+  expect((await save({ ...body, months: 2 })).statusCode).toBe(400)
+  const indoor = await save({ ...body, name: `${name}-indoor`, parkingType: 'indoor', packageFee: 87250 })
   expect(indoor.statusCode, indoor.body).toBe(200)
   const indoorId = indoor.json().data.id
   try {
     const plans = () => app.inject({ url: '/api/v1/hosting/static-parking/plans' })
-    expect((await plans()).json().data.plans).toContainEqual(expect.objectContaining({ id: indoorId, packageFee: 99800 }))
-    await prisma.staticParkingPlan.update({ where: { id: indoorId }, data: { packageFee: 1 } })
-    expect((await plans()).json().data.plans).not.toContainEqual(expect.objectContaining({ id: indoorId }))
-    const stale = await app.inject({ method: 'POST', url: '/api/v1/hosting/static-parking/apply', headers: headers(customerToken), payload: {
+    expect((await plans()).json().data.plans).toContainEqual(expect.objectContaining({ id: indoorId, packageFee: 87250 }))
+    const applied = await app.inject({ method: 'POST', url: '/api/v1/hosting/static-parking/apply', headers: headers(customerToken), payload: {
       planId: indoorId, storeId, ownerName: '测试车主', contactPhone: '13800000000', licensePlate: '测A12345', vehicleName: '测试房车'
     } })
-    expect(stale.statusCode).toBe(404)
-    expect(await prisma.staticParkingApplication.count({ where: { planId: indoorId } })).toBe(0)
+    expect(applied.statusCode, applied.body).toBe(200)
+    expect(applied.json().data).toMatchObject({ months: 1, totalFee: 87250 })
   } finally {
+    await prisma.staticParkingApplication.deleteMany({ where: { planId: indoorId, accountId: id } })
     await prisma.staticParkingPlan.delete({ where: { id: indoorId } })
   }
-  expect((await app.inject({ method: 'POST', url: '/api/admin/v1/hosting/static-parking/plans', headers: headers(adminToken), payload: body })).statusCode).toBe(200)
+  expect((await save({ ...body, packageFee: 59799 })).statusCode).toBe(200)
   const duplicate = await app.inject({ method: 'POST', url: '/api/admin/v1/hosting/static-parking/plans', headers: headers(adminToken), payload: { ...body, name: `${name}-again` } })
   expect(duplicate.statusCode).toBe(409)
   const created = await prisma.staticParkingPlan.findFirstOrThrow({ where: { name } })

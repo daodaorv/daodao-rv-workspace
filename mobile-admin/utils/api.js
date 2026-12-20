@@ -14,6 +14,13 @@ export function getSessionAccountId() {
   return uni.getStorageSync(sessionKey)?.accountId || ''
 }
 
+export function replyRating(id, replyContent) {
+  return request(`/ops/v1/ratings/${encodeURIComponent(id)}/reply`, {
+    method: 'PATCH',
+    data: { replyContent }
+  })
+}
+
 export function clearSession() {
   loginReturn = null
   sessionVersion++

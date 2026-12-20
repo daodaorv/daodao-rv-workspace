@@ -346,7 +346,7 @@
 
 		<!-- 底部操作栏 (Fixed) -->
 		<view class="bottom-bar">
-			<CustomerServiceEntry class="service-btn" :order-id="order.orderType === 'rental' ? order.id : undefined">
+			<CustomerServiceEntry class="service-btn" :order-id="['rental', 'vehicle'].includes(order.orderType) ? order.id : undefined">
 				<u-icon name="server-man" size="20" color="#4E5969"></u-icon>
 				<text>联系客服</text>
 			</CustomerServiceEntry>
@@ -358,6 +358,7 @@
 				<!-- 其他状态的按钮 -->
 				<button v-if="canCancel" class="btn ghost" @tap="cancelOrder">{{ cancellationActionLabel }}</button>
 				<button v-if="canPay" class="btn primary" @tap="goToPayment">{{ paymentActionText }}</button>
+				<button v-if="ratingAction" class="btn ghost" @tap="openRating">{{ ratingAction.text }}</button>
 				<button v-if="order.status === 'completed'" class="btn ghost" @tap="rebook">再次预订</button>
 			</view>
 		</view>
@@ -394,6 +395,7 @@ import { getTourOrderCacheKey } from '@/utils/tour';
 import { resolveVehicleImageUrl } from '@/utils/image-url';
 import { specialOrderIdentity } from '@/utils/special-offer';
 import { rebookRental } from './rebook-rental';
+import { getOrderRatingAction } from './rating-navigation';
 import { returnToOrderList } from '@/utils/order-list-navigation';
 import type { OrderTransaction } from '@/api/wallet';
 import { getOrderTransactionMethod, getOrderTransactionStatus } from '@/utils/order-transaction-display';
@@ -567,6 +569,8 @@ const applyOrderPayload = (orderData: any) => {
 		contactName: orderData.contactName || '未知',
 		contactPhone: orderData.contactPhone || '未知',
 		vehicleId: orderData.vehicleId || orderData.vehicle?.id || '',
+		hasRated: orderData.hasRated,
+		ratingId: orderData.ratingId ?? null,
 		paymentSummary: orderData.paymentSummary ?? null,
 		paymentItems: Array.isArray(orderData.paymentItems) ? orderData.paymentItems : [],
 		refundItems: Array.isArray(orderData.refundItems) ? orderData.refundItems : [],
@@ -1011,7 +1015,19 @@ const goToTransferProofRetry = () => {
 	});
 };
 
+const ratingAction = computed(() => order.value.status === 'completed' ? getOrderRatingAction(order.value) : null);
+
+const openRating = () => {
+	if (ratingAction.value) uni.navigateTo({ url: ratingAction.value.url });
+};
+
 const rebook = () => {
+	if (order.value.orderType === 'tour') {
+		uni.navigateTo({
+			url: `/pages/business/tour/detail?id=${encodeURIComponent(order.value.vehicleId)}`
+		});
+		return;
+	}
 	if (order.value.orderType === 'campsite') {
 		uni.navigateTo({
 			url: `/pages/business/campsite/detail?id=${order.value.vehicleId}`

@@ -223,7 +223,7 @@ const listMenu = ref<ListMenuItem[]>([
   { name: '电子合同', icon: 'file-text', iconImage: '/static/icons/contract.png', path: '/pages/contracts/index' },
 	{ name: '推广中心', icon: 'share-fill', iconImage: '/static/icons/share.png', path: '/pages/profile-sub/promotion-center' },
 	{ name: '常用联系人', icon: 'account-fill', path: '/pages/profile-sub/contacts' },
-	{ name: '地址管理', icon: 'map-fill', path: '/pages/profile-sub/address' },
+	{ name: '我的评价', icon: 'star-fill', path: '/pages/business/rating/list' },
 	{ name: '站内通知', icon: 'bell', iconImage: '/static/icons/bell.png', path: '/pages/profile-sub/notifications' },
 	{ name: '我的咨询', icon: 'chat', path: '/pages/business/help/consultations' },
 	{ name: '联系客服', icon: 'server-man', iconImage: '/static/icons/customer-service.png', path: '/pages/business/help/index' },
@@ -353,6 +353,7 @@ const navigateToOrders = (status: string) => {
 const handleMenuClick = (item: any) => {
 	if (item.path) {
 		if (item.path === '/pages/profile-sub/notifications' && !requireLogin(item.path)) return;
+		if (item.path === '/pages/business/rating/list' && !requireLogin(item.path)) return;
 		uni.navigateTo({ url: item.path });
 	}
 };

@@ -216,6 +216,8 @@ export interface OrderAftersaleTimelineItem {
 }
 
 export interface OrderRecord {
+  hasRated?: boolean
+  ratingId?: string | null
   specialOfferId?: string | null
   isSpecialOffer?: boolean
   id: string

@@ -1,6 +1,22 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { normalizeTransferRecipient } from '../../utils/transfer-recipient.ts'
+import { remainingCashAmount } from '../../pages/order/payment-amount.ts'
+
+test('cash payable deducts only the applied balance in cents', () => {
+  assert.equal(remainingCashAmount(199.95, 0).toFixed(2), '199.95')
+  assert.equal(remainingCashAmount(199.95, 120.03).toFixed(2), '79.92')
+  assert.equal(remainingCashAmount(199.95, 199.95).toFixed(2), '0.00')
+  assert.equal(remainingCashAmount(0.3, 0.2).toFixed(2), '0.10')
+})
+
+test('the payment confirmation and split request share the calculated cash amount', () => {
+  const page = readFileSync(new URL('../../pages/order/pay.vue', import.meta.url), 'utf8')
+  assert.match(page, /remainingCashAmount\(orderAmount\.value, deductionAmount\.value\)/)
+  assert.match(page, /cashAmount = computed\(\(\) => externalAmount\.value\.toFixed\(2\)\)/)
+  assert.match(page, /method: selectedPayment\.value as ExternalPaymentMethod, amount: externalAmount\.value/)
+})
 
 import {
   buildTransferProofRetryUrl,

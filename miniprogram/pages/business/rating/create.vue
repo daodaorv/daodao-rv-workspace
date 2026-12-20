@@ -77,7 +77,7 @@
 		<view class="images-section">
 			<view class="section-title">
 				<text>上传图片</text>
-				<text class="tip">（最多9张，晒图额外奖励优惠券）</text>
+				<text class="tip">（最多9张）</text>
 			</view>
 			<view class="images-grid">
 				<view
@@ -86,12 +86,12 @@
 					class="image-item"
 				>
 					<image :src="image" mode="aspectFill" class="photo"></image>
-					<view class="image-delete" @click="deleteImage(index)">
+					<view v-if="canEditImages" class="image-delete" @click="deleteImage(index)">
 						<u-icon name="close" color="#FFFFFF" size="16" />
 					</view>
 				</view>
 				<view
-					v-if="images.length < 9"
+					v-if="canEditImages && images.length < 9"
 					class="image-upload"
 					@click="chooseImage"
 				>
@@ -102,14 +102,14 @@
 		</view>
 
 		<!-- 评价激励 -->
-		<view class="reward-section">
+		<view v-if="!ratingId" class="reward-section">
 			<view class="reward-card">
 				<view class="reward-icon">
 					<u-icon name="gift-fill" color="#FF8A1F" size="32" />
 				</view>
 				<view class="reward-content">
 					<text class="reward-title">评价奖励</text>
-					<text class="reward-desc">优质评价可获得优惠券奖励</text>
+					<text class="reward-desc">晒图评价可获得积分奖励</text>
 				</view>
 			</view>
 		</view>
@@ -125,14 +125,18 @@
 
 <script setup lang="ts">
 import { logger } from '@/utils/logger';
-import { ref, computed, onMounted } from 'vue'
-import { createRating, uploadRatingImage, type RatingType } from '@/api/rating'
+import { ref, computed } from 'vue'
+import { onLoad } from '@dcloudio/uni-app'
+import { createRating, getMyRating, updateRating, uploadRatingImage, type RatingType } from '@/api/rating'
 
 // 页面参数
 const orderId = ref('')
+const ratingId = ref('')
 const ratingType = ref<RatingType>('VEHICLE')
 const targetId = ref('')
 const targetName = ref('')
+const ready = ref(false)
+const submitting = ref(false)
 
 // 评分
 const rating = ref(5)
@@ -146,6 +150,7 @@ const content = ref('')
 // 上传的图片
 const images = ref<string[]>([])
 const imageAssetIds = ref<string[]>([])
+const canEditImages = ref(true)
 
 // 可用标签（根据类型动态变化）
 const availableTags = computed(() => {
@@ -159,7 +164,8 @@ const availableTags = computed(() => {
 
 // 是否可以提交
 const canSubmit = computed(() => {
-	return rating.value > 0 && content.value.length >= 10 && content.value.length <= 500
+	const length = content.value.trim().length
+	return ready.value && !submitting.value && rating.value > 0 && length >= 10 && length <= 500
 })
 
 // 获取类型名称
@@ -195,6 +201,7 @@ const toggleTag = (tag: string) => {
 
 // 选择图片
 const chooseImage = () => {
+	if (!ready.value || !canEditImages.value) return
 	const remainCount = 9 - images.value.length
 	uni.chooseImage({
 		count: remainCount,
@@ -219,6 +226,7 @@ const chooseImage = () => {
 
 // 删除图片
 const deleteImage = (index: number) => {
+	if (!canEditImages.value) return
 	uni.showModal({
 		title: '提示',
 		content: '确定删除这张图片吗？',
@@ -234,6 +242,7 @@ const deleteImage = (index: number) => {
 
 // 提交评价
 const handleSubmit = async () => {
+	if (submitting.value) return
 	if (!canSubmit.value) {
 		uni.showToast({
 			title: '请完善评价内容',
@@ -243,25 +252,34 @@ const handleSubmit = async () => {
 	}
 
 	try {
+		submitting.value = true
 		uni.showLoading({ title: '提交中...' })
 
-		await createRating({
-			orderId: orderId.value,
-			type: ratingType.value,
-			targetId: targetId.value,
-			targetName: targetName.value,
+		const details = {
 			rating: rating.value,
-			content: content.value,
-		images: images.value,
-		imageAssetIds: imageAssetIds.value,
+			content: content.value.trim(),
 			tags: selectedTags.value
-		})
+		}
+		const media = { images: images.value, imageAssetIds: imageAssetIds.value }
+		const result = ratingId.value
+			? await updateRating(ratingId.value, { ...details, ...(canEditImages.value ? media : {}) })
+			: await createRating({
+				orderId: orderId.value,
+				type: ratingType.value,
+				targetId: targetId.value,
+				targetName: targetName.value || undefined,
+				...details,
+				...media
+			})
 
 		uni.hideLoading()
+		ready.value = false
 
 		uni.showModal({
-			title: '评价成功',
-			content: '感谢您的评价！已获得优惠券奖励',
+			title: ratingId.value ? '修改成功' : '评价成功',
+			content: !ratingId.value && result.rewardPoints > 0
+				? `感谢您的评价！已获得${result.rewardPoints}积分`
+				: '感谢您的评价！',
 			showCancel: false,
 			success: () => {
 				uni.navigateBack()
@@ -274,19 +292,49 @@ const handleSubmit = async () => {
 			title: '提交失败',
 			icon: 'none'
 		})
+	} finally {
+		submitting.value = false
 	}
 }
 
-onMounted(() => {
-	// 获取页面参数
-	const pages = getCurrentPages()
-	const currentPage = pages[pages.length - 1] as any
-	const options = currentPage.options || {}
+onLoad(async (options) => {
+	ratingId.value = options?.id || ''
+	if (ratingId.value) {
+		try {
+			const existing = await getMyRating(ratingId.value)
+			orderId.value = existing.orderId
+			ratingType.value = existing.type
+			targetId.value = existing.targetId
+			targetName.value = existing.targetName
+			rating.value = existing.rating
+			content.value = existing.content
+			selectedTags.value = existing.tags
+			images.value = existing.images
+			imageAssetIds.value = existing.imageAssetIds ?? []
+			canEditImages.value = images.value.length === imageAssetIds.value.length
+			ready.value = true
+		} catch (error) {
+			logger.error('加载评价失败:', error)
+			uni.showToast({ title: '评价加载失败', icon: 'none' })
+		}
+		return
+	}
 
-	orderId.value = options.orderId || 'order_001'
-	ratingType.value = (options.type as RatingType) || 'VEHICLE'
-	targetId.value = options.targetId || 'target_001'
-	targetName.value = options.targetName || '依维柯欧胜C型房车'
+	const type = options?.type
+	if (!options?.orderId || !options.targetId || (type !== 'VEHICLE' && type !== 'CAMPSITE' && type !== 'TOUR')) {
+		uni.showToast({ title: '评价信息不完整', icon: 'none' })
+		return
+	}
+	orderId.value = options.orderId
+	ratingType.value = type
+	targetId.value = options.targetId
+	const name = options.targetName || ''
+	try {
+		targetName.value = decodeURIComponent(name)
+	} catch {
+		targetName.value = name
+	}
+	ready.value = true
 })
 </script>
 

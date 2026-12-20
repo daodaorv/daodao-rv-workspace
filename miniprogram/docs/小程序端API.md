@@ -121,7 +121,7 @@
 
 - `GET /api/v1/hosting/income` 和 `GET /api/v1/hosting/income/detail` 按本人订单交车合同快照与钱包流水查询。统一基数方案在整单记账后返回可分配金额 distributableAmount、车主原始分润 grossOwnerAmount、退款累计冲减 refundAdjustment、净应得金额 amount 及合同编号 contractNo（金额单位为元）。成功流水决定入账状态及日期；历史已入账原始记录可追溯。
 - `GET /api/v1/hosting/models/:id` 中 `hostingInfo` 仅提供 `insurance`。购车托管申请与车型预约只接受当前有效客户，成功响应表示待审核。
-- 静态停放公开套餐和新申请仅接受户外 59800 分、室内 99800 分的在售单月套餐。其他周期沿用已配置独立整价，新申请的金额从服务端套餐冻结。
+- 静态停放公开报价、新申请和续费使用在售的 1、3、12 个月套餐配置，价格为正整数分。新申请和续费冻结服务端确认的价格明细。
 - 本人保管记录及进度的 `media[]` 项为 `{assetId,type}`。使用登录态调用 `GET /api/v1/media-assets/:id/content` 读取本人记录附件，响应不提供永久公开地址。
 
 ## 静态停放套餐（2026-09-14）
@@ -144,6 +144,9 @@
 本节为当前评价上传、特惠套餐优惠券和地图逆地理编码代理的事实源；若文档与当前实现冲突，以本节和当前代码为准。
 
 ### 评价图片上传
+
+- `GET /api/v1/vehicles/:id/ratings` 支持 `page` 和 `pageSize`，返回 `list`、`total`、`averageRating` 和分页字段，只统计对应车辆的已发布评价，条目与车辆详情使用相同公开字段。
+- 租赁订单列表和详情返回 `hasRated` 与可空 `ratingId`。个人评价列表支持 `HIDDEN` 筛选，评价详情返回 `imageAssetIds` 供编辑保留图片。
 
 - `POST /api/v1/ratings/upload-image`
 - 请求方式：`multipart/form-data`，字段名 `file`，必须携带 `Authorization: Bearer <token>`。
@@ -389,16 +392,10 @@
 - `POST /api/v1/contacts`
 - `PUT /api/v1/contacts/{id}`
 - `DELETE /api/v1/contacts/{id}`
-- `GET /api/v1/addresses`
-- `GET /api/v1/addresses/{id}`
-- `POST /api/v1/addresses`
-- `PUT /api/v1/addresses/{id}`
-- `DELETE /api/v1/addresses/{id}`
 - `GET /api/v1/stores/{id}` 现行返回已包含 `openingDate`
+- 公开门店列表和详情实时返回 `vehicleCount`、`reviewCount` 和 `rating`。车辆库存排除退役资产，评价统计只计这些车辆的已发布车辆评价。均分保留一位小数，无评价时为 `0`。
 - 订单确认页租车须知已改为真实接口读取。
 - 常用联系人页与编辑页已改为真实接口读写。
-- 个人中心收货地址页使用账号隔离的真实地址簿接口；地址字段为 `name`、`phone`、`province`、`city`、`district`、`detail`、可选 `tag` 和 `isDefault`，首条地址自动成为默认地址。
-- 地址详情、更新和删除只允许当前登录账号访问；设置默认地址由后端事务保持单一默认，删除默认地址会自动提升剩余地址。
 - 通用联系人供营地等预订使用，不保存驾驶证资料；租赁订单不再使用常用联系人。
 - PC 管理端现已提供 `/content/rental-rules` 作为最小规则配置入口。
 
@@ -414,7 +411,7 @@
 - 首页轮播、公告、社区精选，以及页面装修相关资源位：已接真实 backend
 - 社区详情、评论、点赞、收藏、发布、用户主页、关注：已接真实 backend
 - P1 合同测试：`miniprogram/tests/contract/p1-community-contract.test.mjs` 已覆盖并通过
-- 租车须知、联系人、收货地址、门店详情：已接真实 backend
+- 租车须知、联系人、门店详情：已接真实 backend
 - P1 support 合同测试：`miniprogram/tests/contract/p1-support-contract.test.mjs` 已覆盖并通过
 
 ---

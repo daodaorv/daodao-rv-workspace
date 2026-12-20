@@ -17,6 +17,9 @@ test('rating page keeps asset ids separately from preview urls', () => {
   assert.match(source, /imageAssetIds/)
   assert.match(source, /uploaded\.map\(\(item\) => item\.assetId\)/)
   assert.match(source, /images:\s*images\.value/)
+  assert.match(source, /const media = \{ images: images\.value, imageAssetIds: imageAssetIds\.value \}/)
+  assert.match(source, /updateRating\(ratingId\.value,[^\n]+media/)
+  assert.match(source, /createRating\(\{[\s\S]*?\.\.\.media/)
 })
 
 test('upload API exposes a structured asset result', () => {

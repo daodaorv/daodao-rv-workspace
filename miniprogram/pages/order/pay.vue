@@ -167,6 +167,7 @@ import { buildTransferPayUrl } from '@/utils/paymentReview'
 import { getCampsiteOrderCacheKey } from '@/utils/campsite'
 import { getTourOrderCacheKey } from '@/utils/tour'
 import { returnToOrderList } from '@/utils/order-list-navigation'
+import { remainingCashAmount } from './payment-amount'
 
 type ExternalPaymentMethod = 'wechat' | 'alipay' | 'bank_transfer'
 type SelectedPaymentMethod = ExternalPaymentMethod | ''
@@ -243,10 +244,8 @@ const deductionAmount = computed(() => {
 
 const isBalanceCovered = computed(() => deductionAmount.value >= orderAmount.value && orderAmount.value > 0)
 
-const cashAmount = computed(() => {
-  const amount = isBalanceCovered.value ? 0 : orderAmount.value
-  return amount.toFixed(2)
-})
+const externalAmount = computed(() => remainingCashAmount(orderAmount.value, deductionAmount.value))
+const cashAmount = computed(() => externalAmount.value.toFixed(2))
 
 const payButtonText = computed(() => {
   if (!isBalanceCovered.value && selectedPayment.value === 'bank_transfer') {
@@ -604,7 +603,7 @@ const handlePay = async () => {
       splitPayment: useBalance.value && !isBalanceCovered.value
         ? [
             { method: 'balance', amount: deductionAmount.value },
-            { method: selectedPayment.value as ExternalPaymentMethod, amount: Number((orderAmount.value - deductionAmount.value).toFixed(2)) }
+            { method: selectedPayment.value as ExternalPaymentMethod, amount: externalAmount.value }
           ]
         : undefined
     }

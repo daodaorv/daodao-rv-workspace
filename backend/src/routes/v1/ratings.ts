@@ -6,7 +6,7 @@ import { persistMultipartUpload } from '../../lib/upload-asset.js'
 import { createBusinessHttpError } from '../../lib/http-error.js'
 
 const ratingTypeSchema = z.enum(['VEHICLE', 'CAMPSITE', 'TOUR'])
-const ratingStatusSchema = z.enum(['PENDING', 'PUBLISHED', 'REJECTED'])
+const ratingStatusSchema = z.enum(['PENDING', 'PUBLISHED', 'REJECTED', 'HIDDEN'])
 
 const createRatingSchema = z.object({
   orderId: z.string().trim().min(1),
@@ -190,7 +190,12 @@ export async function registerRatingRoutes(app: FastifyInstance) {
     if (!rating) {
       return reply.status(404).send({ code: 404, message: 'rating not found', data: null })
     }
-    return success(toRatingPayload(rating))
+    const images = await prisma.fileAssetReference.findMany({
+      where: { ownerType: 'rating', ownerId: params.id, field: 'images' },
+      orderBy: { sort: 'asc' },
+      select: { assetId: true }
+    })
+    return success({ ...toRatingPayload(rating), imageAssetIds: images.map(image => image.assetId) })
   })
 
   app.put('/v1/ratings/:id', { preHandler: [app.authenticate] }, async (request, reply) => {

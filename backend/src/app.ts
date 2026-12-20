@@ -98,7 +98,6 @@ import { registerAuthRoutes } from './routes/v1/auth.js'
 import { registerCampsiteRoutes } from './routes/v1/campsites.js'
 import { registerContactRoutes } from './routes/v1/contacts.js'
 import { registerDriverLicenseOcrRoutes } from './routes/v1/driver-license-ocr.js'
-import { registerAddressRoutes } from './routes/v1/addresses.js'
 import { registerCommunityRoutes } from './routes/v1/community.js'
 import { registerContentRoutes } from './routes/v1/content.js'
 import { registerCouponRoutes } from './routes/v1/coupons.js'
@@ -209,7 +208,6 @@ export async function buildApp(config: AppConfig) {
     await registerRuleRoutes(instance)
     await registerContactRoutes(instance)
     await registerDriverLicenseOcrRoutes(instance)
-    await registerAddressRoutes(instance)
     await registerVehicleRoutes(instance)
     await registerCustomerReception(instance)
     await registerCouponRoutes(instance)

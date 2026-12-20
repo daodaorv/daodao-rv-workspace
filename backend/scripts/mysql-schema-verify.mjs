@@ -19,6 +19,10 @@ try {
   const [triggers] = await prisma.$queryRaw`SELECT COUNT(*) AS total FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA = DATABASE()`;
   assert.equal(Number(constraints.total), 36);
   assert.equal(Number(triggers.total), 8);
+  const [addressTables] = await prisma.$queryRaw`
+    SELECT COUNT(*) AS total FROM information_schema.TABLES
+    WHERE TABLE_SCHEMA = DATABASE() AND LOWER(TABLE_NAME) = 'accountaddress'`;
+  assert.equal(Number(addressTables.total), 0, '账号地址表已删除');
   try {
     await prisma.$transaction(async (tx) => {
       const nickname = '中文长文本'.repeat(1000);
@@ -32,10 +36,6 @@ try {
       await tx.account.create({ data: {
         phone: 'schemacasecheck', passwordHash: 'test-only', nickname: '校验', userType: 'customer', roles: [],
       }});
-      const address = { accountId: account.id, name: '测试', phone: '10000000000', province: '广东', city: '深圳', district: '南山', detail: '测试地址', isDefault: true };
-      await tx.accountAddress.create({ data: address });
-      await assert.rejects(tx.accountAddress.create({ data: address }));
-      await tx.accountAddress.create({ data: { ...address, isDefault: false } });
       await assert.rejects(tx.$executeRaw`
         INSERT INTO CooperationBillRequest
           (id, billId, kind, status, amountCents, reason, assetIds, submittedById, createdAt)

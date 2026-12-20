@@ -1,7 +1,7 @@
 <template>
 	<view class="rating-list-page">
 		<!-- 分段筛选 -->
-		<view class="filter-tabs">
+		<view v-if="!viewedRatingId" class="filter-tabs">
 			<view
 				v-for="(tab, index) in filterTabs"
 				:key="index"
@@ -122,7 +122,7 @@
 			</view>
 
 			<!-- 没有更多 -->
-			<view v-if="!hasMore && ratingList.length > 0" class="no-more">
+			<view v-if="!viewedRatingId && !hasMore && ratingList.length > 0" class="no-more">
 				<text>没有更多了</text>
 			</view>
 		</view>
@@ -131,8 +131,10 @@
 
 <script setup lang="ts">
 import { logger } from '@/utils/logger';
-import { ref, onMounted } from 'vue'
-import { deleteRating, getMyRatings, type Rating, type RatingType, type RatingStatus } from '@/api/rating'
+import { ref } from 'vue'
+import { onLoad, onShow } from '@dcloudio/uni-app'
+import { deleteRating, getMyRating, getMyRatings, type Rating, type RatingType, type RatingStatus } from '@/api/rating'
+import { buildRedirectUrl } from '@/utils/auth'
 
 // 分段筛选
 const filterTabs = ref([
@@ -143,6 +145,7 @@ const filterTabs = ref([
 ])
 
 const currentTab = ref(0)
+const viewedRatingId = ref('')
 
 // 评价列表
 const ratingList = ref<Rating[]>([])
@@ -166,7 +169,8 @@ const getStatusName = (status: RatingStatus) => {
 	const names: Record<RatingStatus, string> = {
 		PENDING: '待审核',
 		PUBLISHED: '已发布',
-		REJECTED: '已拒绝'
+		REJECTED: '已拒绝',
+		HIDDEN: '已隐藏'
 	}
 	return names[status]
 }
@@ -233,6 +237,12 @@ const loadRatings = async () => {
 	try {
 		loading.value = true
 
+		if (viewedRatingId.value) {
+			ratingList.value = [await getMyRating(viewedRatingId.value)]
+			hasMore.value = false
+			return
+		}
+
 		const tab = filterTabs.value[currentTab.value]
 		const params: any = {
 			page: page.value,
@@ -257,14 +267,14 @@ const loadRatings = async () => {
 		}
 
 		hasMore.value = result.hasMore
-		loading.value = false
 	} catch (error) {
 		logger.error('加载评价列表失败:', error)
-		loading.value = false
 		uni.showToast({
 			title: '加载失败',
 			icon: 'none'
 		})
+	} finally {
+		loading.value = false
 	}
 }
 
@@ -278,7 +288,13 @@ const loadMore = () => {
 // 编辑评价
 const handleEdit = (rating: Rating) => {
 	uni.navigateTo({
-		url: `/pages/business/rating/create?id=${rating.id}&orderId=${rating.orderId}&type=${rating.type}&targetId=${rating.targetId}&targetName=${rating.targetName}`
+		url: buildRedirectUrl('/pages/business/rating/create', {
+			id: rating.id,
+			orderId: rating.orderId,
+			type: rating.type,
+			targetId: rating.targetId,
+			targetName: rating.targetName
+		})
 	})
 }
 
@@ -312,8 +328,12 @@ const handleDelete = (rating: Rating) => {
 	})
 }
 
-onMounted(() => {
-	loadRatings()
+onLoad((options) => {
+	viewedRatingId.value = options?.ratingId || ''
+})
+onShow(() => {
+	page.value = 1
+	void loadRatings()
 })
 </script>
 

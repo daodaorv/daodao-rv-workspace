@@ -2,6 +2,39 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { returnToOrderList, takeOrderListFilterReset } from '../../utils/order-list-navigation.ts'
+import { getOrderRatingAction } from '../../pages/order/rating-navigation.ts'
+
+test('已完成租赁订单使用真实评价目标，保留含特殊字符的车型名称', () => {
+  const action = getOrderRatingAction({ id: 'order/1', vehicleId: 'vehicle?1', vehicleName: '房车 A&B 50%', hasRated: false })
+  assert.equal(action?.text, '去评价')
+  const url = new URL(action?.url ?? '', 'https://example.test')
+  assert.equal(url.pathname, '/pages/business/rating/create')
+  assert.equal(url.searchParams.get('orderId'), 'order/1')
+  assert.equal(url.searchParams.get('type'), 'VEHICLE')
+  assert.equal(url.searchParams.get('targetId'), 'vehicle?1')
+  assert.equal(url.searchParams.get('targetName'), '房车 A&B 50%')
+})
+
+test('已评价订单打开对应评价，缺少评价状态或真实车辆的订单不提供入口', () => {
+  assert.deepEqual(getOrderRatingAction({ id: 'order', hasRated: true, ratingId: 'rating/1' }), {
+    text: '查看评价',
+    url: '/pages/business/rating/list?ratingId=rating%2F1'
+  })
+  assert.equal(getOrderRatingAction({ id: 'order', vehicleId: 'vehicle' }), null)
+  assert.equal(getOrderRatingAction({ id: 'order', hasRated: false }), null)
+})
+
+test('订单详情保留车辆客服关联并将旅游复订导向项目详情', () => {
+  const detail = readFileSync(new URL('../../pages/order/detail.vue', import.meta.url), 'utf8')
+  assert.match(detail, /:order-id="\['rental', 'vehicle'\]\.includes\(order\.orderType\) \? order\.id : undefined"/)
+  assert.match(detail, /const rebook = \(\) => \{\s*if \(order\.value\.orderType === 'tour'\) \{[\s\S]*?\/pages\/business\/tour\/detail\?id=\$\{encodeURIComponent\(order\.value\.vehicleId\)\}[\s\S]*?return;/)
+})
+
+test('车辆详情归一化门店编号并随车辆写入确认订单缓存', () => {
+  const detail = readFileSync(new URL('../../pages/vehicle/detail.vue', import.meta.url), 'utf8')
+  assert.match(detail, /const applyVehiclePayload[\s\S]*?storeId: trimString\(payload\.storeId\) \|\| trimString\(store\.id\)/)
+  assert.match(detail, /setStorageSync\('order_booking_data', \{\s*vehicle: \{ \.\.\.vehicle\.value/)
+})
 
 test('个人中心订单入口使用列表可识别的筛选值', () => {
   const profile = readFileSync(new URL('../../pages/profile/index.vue', import.meta.url), 'utf8')
