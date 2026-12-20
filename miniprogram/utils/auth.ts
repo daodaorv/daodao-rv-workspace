@@ -10,6 +10,7 @@ import { clearStoredAuthSession } from './auth-session'
 
 let loginNavigationPending = false
 let loginSuccessHandled = false
+export const NOTIFICATIONS_URL = '/pages/profile-sub/notifications'
 
 /**
  * 检查是否已登录
@@ -219,11 +220,25 @@ export function getRedirectUrl(): string {
 	const options = (currentPage as any).options || {}
 	const redirect = options.redirect
 
-	if (redirect) {
-		return decodeURIComponent(redirect)
+	if (typeof redirect === 'string') {
+		try {
+			const url = decodeURIComponent(redirect)
+			if (/^\/pages\/(?:[\w-]+\/)*[\w-]+(?:\?[^\r\n]*)?$/.test(url)) return url
+		} catch {
+			// 无效的跳转参数回退到首页。
+		}
 	}
 
 	return '/pages/index/index'
+}
+
+export function redirectToNotificationsAfterLogin(redirectUrl = getRedirectUrl()): boolean {
+	if (redirectUrl !== NOTIFICATIONS_URL) return false
+	uni.redirectTo({
+		url: NOTIFICATIONS_URL,
+		fail: () => uni.switchTab({ url: '/pages/index/index' })
+	})
+	return true
 }
 
 /**
@@ -235,6 +250,10 @@ export function handleLoginSuccess(): void {
 	loginNavigationPending = false
 	const redirectUrl = getRedirectUrl()
 	const finish = () => { setTimeout(() => { loginSuccessHandled = false }, 1200) }
+	if (redirectToNotificationsAfterLogin(redirectUrl)) {
+		finish()
+		return
+	}
 
 	// 如果重定向URL是登录页或注册页，跳转到首页
 	if (redirectUrl.includes('/pages/auth/')) {
