@@ -232,3 +232,110 @@ test('existing renewal presents payable total and sends selected catalog version
   await page.confirmRenewal(application)
   assert.equal(posts, 1)
 })
+
+const application = { id: 'application-1', plan: plans[0], status: 'APPROVED', paymentStatus: 'PAID' }
+const pageOfApplications = { applications: [application], pagination: { current: 1, pages: 1 } }
+
+function respondForPage(options) {
+  if (options.url.endsWith('/static-parking/plans')) return respond(options, { plans })
+  if (options.url.endsWith('/static-parking/addons')) return respond(options, { items: [] })
+  if (options.url.endsWith('/v1/stores/cities') || options.url.endsWith('/static-parking/stores')) return respond(options, [])
+  if (options.url.endsWith('/static-parking/applications')) return respond(options, pageOfApplications)
+  assert.fail(`Unexpected request: ${options.url}`)
+}
+
+function fail(options, message) {
+  options.success({ statusCode: 400, header: {}, data: { code: 400, message } })
+}
+
+test('首次加载增值项失败时仍显示已加载套餐和申请，可刷新恢复', async () => {
+  const page = await setupPage()
+  let failAddons = true
+  installRequests(options => {
+    if (failAddons && options.url.endsWith('/static-parking/addons')) return fail(options, '增值项暂时不可用')
+    respondForPage(options)
+  })
+  await page.load()
+  assert.equal(page.selected.value?.id, plans[0].id)
+  assert.equal(page.applications.value[0]?.id, application.id)
+  assert.match(page.error.value, /增值项暂时不可用/)
+  failAddons = false
+  await page.load()
+  assert.equal(page.error.value, '')
+})
+
+test('旧加载的门店错误不能覆盖新一轮加载', async () => {
+  const page = await setupPage()
+  const pending = Promise.withResolvers()
+  let hold = true
+  installRequests(options => {
+    if (hold && options.url.endsWith('/static-parking/stores')) {
+      hold = false
+      pending.resolve(options)
+      return
+    }
+    respondForPage(options)
+  })
+  const old = page.load()
+  const stores = await pending.promise
+  // The next refresh supersedes the old stores query as soon as it starts.
+  const refreshed = page.load()
+  fail(stores, '旧门店错误')
+  await Promise.all([old, refreshed])
+  assert.equal(page.error.value, '')
+})
+
+test('旧续费套餐查询失败时保留较新刷新结果和提示', async () => {
+  const page = await setupPage()
+  page.applications.value = [application]
+  const pending = Promise.withResolvers()
+  let reads = 0
+  installRequests(options => {
+    if (options.url.endsWith('/static-parking/plans') && ++reads === 2) return pending.resolve(options)
+    respondForPage(options)
+  })
+  await page.beginRenew(application)
+  const confirming = page.confirmRenewal(application)
+  const query = await pending.promise
+  await page.load()
+  fail(query, '旧续费套餐错误')
+  await confirming
+  assert.equal(page.error.value, '')
+  assert.equal(reads, 3)
+})
+
+for (const priceChanged of [true, false]) {
+  test(priceChanged ? '支付密码等待期间刷新了套餐价格时不提交旧金额' : '刷新使确认失效但报价不变时保留续费请求键', async () => {
+    const page = await setupPage()
+    page.applications.value = [application]
+    const passwordModal = Promise.withResolvers()
+    let refreshed = false
+    let posts = 0
+    installRequests(options => {
+      if (options.url.endsWith('/static-parking/plans') && refreshed && priceChanged) {
+        return respond(options, { plans: [{ ...plans[0], packageFee: 95001 }] })
+      }
+      if (options.url.endsWith('/application-1/renew')) {
+        posts += 1
+        return respond(options, { id: 'renewed', status: 'PAID' })
+      }
+      respondForPage(options)
+    })
+    globalThis.uni.showModal = options => {
+      if (options.editable) passwordModal.resolve(options)
+      else options.success({ confirm: true })
+    }
+    globalThis.uni.showToast = () => {}
+    await page.beginRenew(application)
+    page.renewalKey.value = 'existing-renewal-key'
+    const confirming = page.confirmRenewal(application)
+    const modal = await passwordModal.promise
+    refreshed = true
+    await page.load()
+    modal.success({ confirm: true, content: '123456' })
+    await confirming
+    assert.equal(posts, 0)
+    assert.match(page.error.value, /重新确认金额/)
+    assert.equal(page.renewalKey.value, priceChanged ? '' : 'existing-renewal-key')
+  })
+}

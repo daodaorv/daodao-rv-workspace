@@ -1,10 +1,12 @@
-import { createApp, nextTick, type App } from 'vue'
+import { createApp, nextTick, type App, type Component } from 'vue'
 import ElementPlus from 'element-plus'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import StaticParkingPackages from '@/modules/hosting/pages/StaticParkingPackages.vue'
+import StaticParkingConsole from '@/modules/hosting/pages/StaticParkingConsole.vue'
 
 const api = vi.hoisted(() => ({ request: vi.fn() }))
 vi.mock('@/api/http', () => ({ request: api.request }))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ hasPermission: () => true }) }))
 
 type Plan = { id: string; name: string; parkingType: string; vehicleType: string; months: number; packageFee: number; active: boolean; benefits: string[] }
 const base = '/admin/v1/hosting/static-parking'
@@ -28,12 +30,16 @@ const setPrice = async (label: string, value: string) => {
   await flush()
 }
 const button = (label: string) => Array.from(host.querySelectorAll<HTMLButtonElement>('button')).find(node => node.textContent?.trim() === label)!
+const chooseTab = async (label: string) => {
+  Array.from(host.querySelectorAll<HTMLElement>('[role="tab"]')).find(node => node.textContent?.trim() === label)!.click()
+  await flush()
+}
 const posts = () => api.request.mock.calls.filter(([, init]) => init?.method === 'POST').map(([, init]) => JSON.parse(String(init.body))) as Array<Record<string, unknown>>
 
-async function mountPage() {
+async function mountPage(component: Component = StaticParkingPackages) {
   host = document.createElement('div')
   document.body.append(host)
-  app = createApp(StaticParkingPackages)
+  app = createApp(component)
   app.use(ElementPlus).mount(host)
   await vi.waitFor(() => expect(api.request).toHaveBeenCalledWith(`${base}/plans`))
   await flush()
@@ -127,4 +133,92 @@ it('第三周期保存失败后重试复用前面已创建套餐的 id', async (
   button('保存套餐').click()
   await vi.waitFor(() => expect(posts()).toHaveLength(6))
   expect(posts().slice(3).map(({ id }) => id)).toEqual(['existing-1', 'created-3', undefined])
+})
+
+it('保存期间锁定刷新与编辑，旧读取错误不能覆盖保存后的结果', async () => {
+  plans = [1, 3, 12].map(months => ({ id: `plan-${months}`, name: `套餐${months}`, parkingType: 'outdoor', vehicleType: 'motorhome_c', months, packageFee: 100000, active: true, benefits: [] }))
+  await mountPage()
+  button('编辑').click()
+  await flush()
+  const oldApplications = Promise.withResolvers<Plan[]>()
+  const firstWrite = Promise.withResolvers<Plan>()
+  const read = api.request.getMockImplementation()!
+  api.request
+    .mockRejectedValueOnce(new Error('旧套餐读取失败'))
+    .mockReturnValueOnce(oldApplications.promise)
+    .mockImplementation((path, init) => init?.method === 'POST' && posts().length === 1 ? firstWrite.promise : read(path, init))
+
+  button('刷新申请').click()
+  await vi.waitFor(() => expect(api.request).toHaveBeenCalledTimes(4))
+  button('保存套餐').click()
+  await vi.waitFor(() => expect(posts()).toHaveLength(1))
+  const locked = [button('刷新申请'), button('编辑'), button('新增套餐'), input('1个月套餐价（元）'), input('3个月套餐价（元）'), input('12个月套餐价（元）')].every(field => field.disabled)
+  button('刷新申请').click()
+  button('新增套餐').click()
+  firstWrite.resolve(plans[0])
+  await vi.waitFor(() => expect(posts()).toHaveLength(3))
+  await vi.waitFor(() => expect(button('保存套餐').disabled).toBe(false))
+  oldApplications.resolve([])
+  await flush()
+
+  expect(locked).toBe(true)
+  expect(posts().map(({ id, packageFee }) => [id, packageFee])).toEqual(plans.map(plan => [plan.id, plan.packageFee]))
+  expect(host.textContent).not.toContain('旧套餐读取失败')
+  expect(api.request.mock.calls.filter(([path, init]) => path === `${base}/plans` && !init).length).toBe(3)
+})
+
+it('切换标签时保留进行中的保存，旧的父页套餐查询失败不能清除新起步价', async () => {
+  plans = [1, 3, 12].map(months => ({ id: `plan-${months}`, name: `套餐${months}`, parkingType: 'outdoor', vehicleType: 'motorhome_c', months, packageFee: 100000, active: true, benefits: [] }))
+  const oldSummary = Promise.withResolvers<Plan[]>()
+  const firstWrite = Promise.withResolvers<void>()
+  let planReads = 0
+  api.request.mockImplementation(async (path, init) => {
+    if (path !== `${base}/plans`) return []
+    if (init?.method !== 'POST') {
+      if (++planReads === 3) return oldSummary.promise
+      return structuredClone(plans)
+    }
+    if (posts().length === 1) await firstWrite.promise
+    const saved = JSON.parse(String(init.body)) as Plan
+    plans = plans.map(plan => plan.id === saved.id ? saved : plan)
+    return saved
+  })
+  await mountPage(StaticParkingConsole)
+  await chooseTab('套餐设置')
+  await vi.waitFor(() => expect(button('编辑')).toBeTruthy())
+  button('编辑').click()
+  await flush()
+  await setPrice('3个月套餐价（元）', '500.00')
+  button('保存套餐').click()
+  await vi.waitFor(() => expect(posts()).toHaveLength(1))
+  await chooseTab('托管车辆')
+  await chooseTab('套餐设置')
+  const stillSaving = button('刷新申请').disabled
+  firstWrite.resolve()
+  await vi.waitFor(() => expect(posts()).toHaveLength(3))
+  await vi.waitFor(() => expect(host.querySelector('.parking-pricing')?.textContent).toContain('500'))
+  oldSummary.reject(new Error('旧起步价查询失败'))
+  await flush()
+
+  expect(stillSaving).toBe(true)
+  expect(host.querySelector('.parking-pricing')?.textContent).toContain('500')
+})
+
+it('离开套餐设置后旧的子页读取不能覆盖父页刷新结果', async () => {
+  const oldPlan = { id: 'plan-3', name: '季套餐', parkingType: 'outdoor', vehicleType: 'motorhome_c', months: 3, packageFee: 100000, active: true, benefits: [] }
+  const oldChild = Promise.withResolvers<Plan[]>()
+  let planReads = 0
+  api.request.mockImplementation(async path => {
+    if (path !== `${base}/plans`) return []
+    planReads += 1
+    if (planReads === 2) return oldChild.promise
+    return [planReads === 1 ? oldPlan : { ...oldPlan, packageFee: 50000 }]
+  })
+  await mountPage(StaticParkingConsole)
+  await chooseTab('套餐设置')
+  await chooseTab('托管车辆')
+  await vi.waitFor(() => expect(host.querySelector('.parking-pricing')?.textContent).toContain('500'))
+  oldChild.resolve([oldPlan])
+  await flush()
+  expect(host.querySelector('.parking-pricing')?.textContent).toContain('500')
 })

@@ -10,8 +10,10 @@
       <el-tab-pane label="申请与验车" name="applications" />
       <el-tab-pane v-if="canManage" label="套餐设置" name="plans" />
     </el-tabs>
-    <StaticParkingPackages v-if="tab==='plans'" @plans-updated="handlePlansUpdated" />
-    <template v-else-if="tab==='stores'">
+    <KeepAlive v-if="canManage">
+      <StaticParkingPackages v-if="tab==='plans'" @plans-updated="handlePlansUpdated" />
+    </KeepAlive>
+    <template v-if="tab==='stores'">
       <el-table :data="stores" v-loading="loading">
         <el-table-column prop="name" label="门店" /><el-table-column prop="address" label="地址" />
         <el-table-column label="露天静态托管"><template #default="{row}"><el-switch v-model="row.staticParkingOutdoor" :disabled="busy" /></template></el-table-column>
@@ -19,7 +21,7 @@
         <el-table-column label="操作"><template #default="{row}"><el-button :loading="busy" @click="saveStore(row)">保存</el-button></template></el-table-column>
       </el-table>
     </template>
-    <template v-else>
+    <template v-else-if="tab!=='plans'">
       <div class="parking-toolbar">
         <el-input v-model="keyword" placeholder="车牌 / 车主 / 申请号" clearable />
         <el-select v-model="storeFilter" placeholder="交付门店" clearable><el-option v-for="s in stores" :key="s.id" :value="s.id" :label="s.name" /></el-select>
@@ -96,9 +98,11 @@ import { formatStaticParkingStartingPrice, type StaticParkingPlanLike } from '..
 const tab=ref(canManage.value ? 'vehicles' : 'applications'), loading=ref(false), busy=ref(false), uploading=ref(false), error=ref(''), dialogError=ref('')
 const rows=ref<ParkingApplication[]>([]), stores=ref<ParkingStore[]>([]), plans=ref<StaticParkingPlanLike[]>([])
 let plansRequestGeneration = 0
+let loadGeneration = 0
 const pricingSummary = computed(() => formatStaticParkingStartingPrice(plans.value))
 
-function handlePlansUpdated(nextPlans: StaticParkingPlanLike[]) {
+function handlePlansUpdated(nextPlans: StaticParkingPlanLike[], confirmed = false) {
+  if (!confirmed && tab.value !== 'plans') return
   plansRequestGeneration += 1
   plans.value = Array.isArray(nextPlans) ? nextPlans : []
 }
@@ -136,24 +140,31 @@ async function loadPlans() {
 }
 
 async function load() {
+  const requestId = ++loadGeneration
+  const plansGenerationAtStart = plansRequestGeneration
   loading.value = true
   error.value = ''
   try {
     if (canManage.value) {
-      [rows.value, stores.value] = await Promise.all([
+      const [applications, storeList] = await Promise.all([
         parkingRead<ParkingApplication[]>('/applications'), parkingRead<ParkingStore[]>('/stores')
       ])
-      void loadPlans()
+      if (requestId !== loadGeneration) return
+      rows.value = applications
+      stores.value = storeList
     } else {
-      rows.value = await parkingRead<ParkingApplication[]>('/workbench')
-      stores.value = [...new Map(rows.value.flatMap(row => row.store ? [[row.store.id, row.store] as const] : [])).values()]
-      plansRequestGeneration += 1
-      plans.value = []
+      const applications = await parkingRead<ParkingApplication[]>('/workbench')
+      if (requestId !== loadGeneration) return
+      rows.value = applications
+      stores.value = [...new Map(applications.flatMap(row => row.store ? [[row.store.id, row.store] as const] : [])).values()]
     }
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : '加载失败'
+    if (requestId === loadGeneration) error.value = cause instanceof Error ? cause.message : '加载失败'
   } finally {
-    loading.value = false
+    if (requestId === loadGeneration) {
+      loading.value = false
+      if (tab.value !== 'plans' && plansGenerationAtStart === plansRequestGeneration) void loadPlans()
+    }
   }
 }
 async function run(action:()=>Promise<unknown>,close=true){if(busy.value)return;busy.value=true;dialogError.value='';error.value='';try{await action();if(close)dialog.value=false;await load()}catch(e){const message=e instanceof Error?e.message:'操作失败';if(dialog.value)dialogError.value=message;else error.value=message}finally{busy.value=false}}
