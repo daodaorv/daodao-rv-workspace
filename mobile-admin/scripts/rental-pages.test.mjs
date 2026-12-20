@@ -1538,7 +1538,15 @@ function parseRgbaPng(buf) {
     const len = buf.readUInt32BE(pos)
     assert.ok(len <= 0x7fffffff && pos + 12 + len <= buf.length, 'PNG chunk 长度越界')
     const typeAndData = buf.subarray(pos + 4, pos + 8 + len)
-    const type = buf.subarray(pos + 4, pos + 8).toString('ascii')
+    const typeBytes = buf.subarray(pos + 4, pos + 8)
+    for (let i = 0; i < 4; i++) {
+      const b = typeBytes[i]
+      assert.ok(
+        (b >= 0x41 && b <= 0x5a) || (b >= 0x61 && b <= 0x7a),
+        `PNG chunk 类型字节非法（index=${i}, byte=0x${b.toString(16).padStart(2, '0')}）`
+      )
+    }
+    const type = typeBytes.toString('latin1')
     const data = buf.subarray(pos + 8, pos + 8 + len)
     const storedCrc = buf.readUInt32BE(pos + 8 + len)
     const computedCrc = crc32(typeAndData)
@@ -1674,7 +1682,7 @@ function assertTabBarIconPalette(png, mode, label = 'tabbar-icon') {
 }
 
 function makePngChunk(type, data) {
-  const typeBuf = Buffer.from(type, 'ascii')
+  const typeBuf = Buffer.isBuffer(type) ? type : Buffer.from(type, 'latin1')
   assert.equal(typeBuf.length, 4, 'PNG chunk 类型必须为 4 字节')
   const lenBuf = Buffer.alloc(4)
   lenBuf.writeUInt32BE(data.length, 0)
@@ -1923,4 +1931,29 @@ test('TabBar PNG 解析与配色校验接受合法合成正例，并严格拒绝
     baseIend,
   ])
   assert.throws(() => parseRgbaPng(nonContiguousIdatPng), /IDAT chunk 必须连续/)
+
+  // 7. 3 项高位类型字节伪装反例（0xC9 伪装 IHDR / IDAT / IEND，均按篡改后的 type+data 重算合法 CRC-32）
+  const highBitIhdrPng = Buffer.concat([
+    pngSig,
+    makePngChunk(Buffer.from([0xc9, 0x48, 0x44, 0x52]), makeIhdrData({ width: 4, height: 4 })),
+    baseIdat,
+    baseIend,
+  ])
+  assert.throws(() => parseRgbaPng(highBitIhdrPng), /chunk 类型字节非法/)
+
+  const highBitIdatPng = Buffer.concat([
+    pngSig,
+    baseIhdr,
+    makePngChunk(Buffer.from([0xc9, 0x44, 0x41, 0x54]), baseCompressed),
+    baseIend,
+  ])
+  assert.throws(() => parseRgbaPng(highBitIdatPng), /chunk 类型字节非法/)
+
+  const highBitIendPng = Buffer.concat([
+    pngSig,
+    baseIhdr,
+    baseIdat,
+    makePngChunk(Buffer.from([0xc9, 0x45, 0x4e, 0x44]), Buffer.alloc(0)),
+  ])
+  assert.throws(() => parseRgbaPng(highBitIendPng), /chunk 类型字节非法/)
 })
