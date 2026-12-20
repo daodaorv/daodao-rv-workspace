@@ -237,6 +237,11 @@ function invokeNativePayment(method: 'wechat' | 'alipay', params: Record<string,
     fail: reject
   } as any))
 }
+// 对应服务端 verifyPaymentPassword 在查询幂等键之前返回的业务拒绝。
+const passwordRejections = new Set([
+  '支付密码必须为6位数字', '请先设置支付密码', '支付密码已锁定，请稍后重试或通过短信重置',
+  '支付密码连续错误3次，已锁定30分钟', '支付密码不正确', '支付密码验证冲突，请重试'
+])
 async function confirmRenewal(item: Application) {
   const pending = pendingRenewals.value.get(item.id)
   const choice = renewalSelection.value
@@ -328,9 +333,11 @@ async function confirmRenewal(item: Application) {
   } catch (e) {
     const message = e instanceof Error ? e.message : '续费失败'
     if (submitted) {
-      // 仅明确的业务拒绝可结束原单，超时、密码错误和第三方支付异常仍须保留。
-      if ((e as { statusCode?: number })?.statusCode === 409 &&
-        ['套餐或保管增值价格已更新，请重新确认金额', '当前续费周期暂无上架套餐', '费用配置已变化，请重新确认', '余额不足，请先充值'].includes(message)) {
+      // 重试验密失败无法证明之前的交易未执行，只有首次余额请求可据此释放原键。
+      const failure = e as { statusCode?: number; code?: number }
+      const firstPasswordRejection = !pending && method === 'balance' && failure?.code === 409 && passwordRejections.has(message)
+      if (failure?.statusCode === 409 && (firstPasswordRejection ||
+        ['套餐或保管增值价格已更新，请重新确认金额', '当前续费周期暂无上架套餐', '费用配置已变化，请重新确认', '余额不足，请先充值'].includes(message))) {
         pendingRenewals.value.delete(item.id)
       }
       const reload = load()

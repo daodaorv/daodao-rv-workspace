@@ -77,7 +77,7 @@ test('renewal API surfaces missing package conflict without a client price fallb
   await assert.rejects(hosting.renewStaticParking('application-1', 12, 'balance', 120000, 'renew-once-2'), /当前续费周期暂无上架套餐/)
 })
 
-async function setupPage() {
+async function setupPage(mockWechat = false) {
   const pageSource = readFileSync(`${root}/pages/hosting-sub/static-parking/index.vue`, 'utf8')
   const script = compileScript(parse(pageSource).descriptor, { id: 'static-parking-test' })
   const result = await build({
@@ -93,6 +93,12 @@ async function setupPage() {
     plugins: [{
       name: 'uni-lifecycle-stub',
       setup(plugin) {
+        if (mockWechat) {
+          plugin.onLoad({ filter: /native-payment\.ts$/ }, () => ({
+            contents: "export const getNativePaymentProvider = () => 'wechat'; export const getPaymentAuthCode = async () => 'mock-code'",
+            loader: 'js'
+          }))
+        }
         plugin.onResolve({ filter: /\.vue$/ }, () => ({ path: 'component', namespace: 'test' }))
         plugin.onLoad({ filter: /^component$/, namespace: 'test' }, () => ({ contents: 'export default {}', loader: 'js' }))
         plugin.onResolve({ filter: /^@dcloudio\/uni-app$/ }, () => ({ path: 'lifecycle', namespace: 'test' }))
@@ -382,3 +388,51 @@ test('续费响应丢失后密码等待期间改价，拦截过期确认并按�
   assert.deepEqual(posts[1], posts[0])
   assert.equal(page.pendingRenewals.value.size, 0)
 })
+
+for (const unresolved of [false, true]) {
+  test(unresolved ? '丢响应后重试验密失败仍按原键和原参数核对余额续费' : '首次余额续费验密被明确拒绝后可改用微信支付', async () => {
+    const page = await setupPage(true)
+    page.applications.value = [application]
+    page.addons.value = [{ id: 'care', version: 7, priceCents: 1000 }]
+    const posts = []
+    let passwords = 0
+    installRequests(options => {
+      if (!options.url.endsWith('/application-1/renew')) return respondForPage(options)
+      posts.push({ key: options.header['idempotency-key'], data: options.data })
+      if (unresolved && posts.length === 1) return options.fail({ errMsg: '响应丢失' })
+      if (posts.length === (unresolved ? 2 : 1)) {
+        return options.success({ statusCode: 409, header: {}, data: { code: 409, message: '支付密码不正确', data: null } })
+      }
+      respond(options, { id: 'confirmed', status: 'PAID' })
+    })
+    globalThis.uni.showToast = () => {}
+    globalThis.uni.showModal = options => {
+      if (options.editable) passwords += 1
+      options.success({ confirm: true, content: passwords === (unresolved ? 2 : 1) ? '000000' : '123456' })
+    }
+    await page.beginRenew(application)
+    page.renewalAddonIds.value = ['care']
+    await page.confirmRenewal(application)
+    if (unresolved) await page.confirmRenewal(application)
+    assert.equal(page.error.value, '支付密码不正确')
+    await page.beginRenew(application)
+    page.changeRenewalMonths({ detail: { value: '3' } })
+    page.changeRenewalMethod({ detail: { value: 'wechat' } })
+    await page.confirmRenewal(application)
+    assert.ok(posts[0].key)
+    if (unresolved) {
+      assert.equal(passwords, 3)
+      assert.equal(posts[1].key, posts[0].key)
+      assert.deepEqual(posts[1].data, { ...posts[0].data, paymentPassword: '000000' })
+      assert.deepEqual(posts[2], posts[0])
+      assert.deepEqual(posts[2].data.feeSelections, [{ feeId: 'care', version: 7 }])
+      assert.equal(posts[2].data.confirmedAmount, 91001)
+    } else {
+      assert.equal(passwords, 1)
+      assert.ok(posts[1].key)
+      assert.notEqual(posts[1].key, posts[0].key)
+      assert.deepEqual(posts[1].data, { months: 3, method: 'wechat', confirmedAmount: 250000, authCode: 'mock-code' })
+    }
+    assert.equal(page.pendingRenewals.value.size, 0)
+  })
+}
