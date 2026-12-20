@@ -307,7 +307,11 @@ describe('租赁保证金在线支付', () => {
       splitPayment: [{ method: 'balance', amount: 120.03 }, { method: provider, amount: 79.92 }], paymentPassword: '123456', authCode: 'fixture' }
     const pay = (changes: object = {}, token = accessToken) => app.inject({ method: 'POST', url: '/api/v1/payments',
       headers: { authorization: 'Bearer ' + token }, payload: { ...payload, ...changes } })
+    await cleanupWalletArtifacts(customerAccountId)
+    await resetWalletBalance(customerAccountId, 12003)
     const before = await walletSnapshot()
+    expect((await pay({ retryPaymentNo: 'missing' })).statusCode).toBe(400)
+    expect(await walletSnapshot()).toEqual(before)
     const first = await pay()
     expect(first.statusCode, first.body).toBe(200)
     const original = first.json().data.channelPayment
@@ -315,7 +319,13 @@ describe('租赁保证金在线支付', () => {
       paymentParams: provider === 'wechat' ? { package: 'prepay_id=fixture' } : { tradeNO: 'fixture' } })
     const after = await walletSnapshot()
     expect(after.account.balance).toBe(before.account.balance - 12003)
-    const retry = await pay({ authCode: 'fresh' })
+    expect(after.account.balance).toBe(0)
+    const detail = (token: string) => app.inject({ url: '/api/v1/orders/' + created.orderNo, headers: { authorization: 'Bearer ' + token } })
+    const split = (await detail(accessToken)).json().data.pendingSplitPayment
+    expect(split).toEqual({ paymentNo: original.paymentNo, paymentMethod: provider, balanceCents: 12003, channelCents: 7992 })
+    expect((await detail(adminToken)).json().data?.pendingSplitPayment).toBeUndefined()
+    expect((await pay({ retryPaymentNo: 'other-order' })).statusCode).toBe(400)
+    const retry = await pay({ authCode: 'fresh', retryPaymentNo: split.paymentNo })
     expect(retry.statusCode, retry.body).toBe(200)
     expect(retry.json().data).toMatchObject({ balanceAmount: 120.03, channelPayment: original })
     expect((await pay({ orderNo: 'other' })).statusCode).toBe(400)

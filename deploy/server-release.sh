@@ -82,7 +82,17 @@ print('\n'.join(volumes))
 PY
 STOPPED=0
 SWITCHED=0
-MIGRATION_STARTED=0
+ADDRESS_GUARD="$ROOT/.account-address-rollback-blocked"
+GUARD_CREATED=0
+arm_address_guard() {
+ local before
+ before="$(address_table_exists)" || return 1
+ [[ "$before" =~ ^[01]$ ]] || return 1
+ if [ "$before" = 1 ] && [ ! -e "$ADDRESS_GUARD" ]; then
+  printf '%s\n' "$BACKUP" > "$ADDRESS_GUARD"
+  GUARD_CREATED=1
+ fi
+}
 address_table_exists() {
  docker exec -i daodaorv-prod-mysql sh -c 'mysql -u root -p"$MYSQL_ROOT_PASSWORD" -N -B "$MYSQL_DATABASE"' <<'SQL'
 SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND LOWER(table_name)='accountaddress';
@@ -94,12 +104,15 @@ rollback() {
  set +e
  # Capture the failing container before restoring the previous image.
  docker logs --tail 200 daodaorv-prod-backend > "$BACKUP/backend-failure.log" 2>&1
- if [ "$MIGRATION_STARTED" = 1 ] && [ "$ADDRESS_BEFORE" = 1 ]; then
-  if ! address_after="$(address_table_exists)" || [ "$address_after" != 1 ]; then
-   docker compose stop backend || echo '紧急告警：无法停止后端，请立即隔离写入！' >&2
-   printf '发布失败（退出码 %s），AccountAddress 已删除或状态未知，已阻止旧镜像自动启动。请保持停写，核对备份 %s/production.sql 和 _prisma_migrations，在隔离库恢复并验证表结构、数据和迁移账本，经授权后恢复兼容版本或前向修复。\n' "$code" "$BACKUP" >&2
-   exit "$code"
-  fi
+ # Only the attempt which armed the guard may prove it did not drop the table.
+ if [ "$GUARD_CREATED" = 1 ] && address_after="$(address_table_exists)" && [ "$address_after" = 1 ]; then
+  rm -f -- "$ADDRESS_GUARD"
+ fi
+ if [ -e "$ADDRESS_GUARD" ]; then
+  docker compose stop backend || echo '紧急告警：无法停止后端，请立即隔离写入！' >&2
+  original_backup="$(cat "$ADDRESS_GUARD")"
+  printf '发布失败（退出码 %s），AccountAddress 删除风险尚未解除，已阻止旧镜像自动启动。请保持停写，核对首次备份 %s/production.sql 和 _prisma_migrations，在隔离库恢复并验证表结构、数据和迁移账本，经授权后恢复兼容版本或前向修复。\n' "$code" "$original_backup" >&2
+  exit "$code"
  fi
  if [ "$SWITCHED" = 1 ]; then
   ln -s "$PREVIOUS_FRONTEND" "$SITE/.rollback-$ID"
@@ -127,10 +140,8 @@ while IFS= read -r volume; do
  docker run --rm --network none -v "$volume:/source:ro" -v "$BACKUP:/backup" "$BASE" tar -czf "/backup/$volume.tgz" -C /source .
  tar -tzf "$BACKUP/$volume.tgz" >/dev/null
 done < "$BACKUP/volumes.txt"
-ADDRESS_BEFORE="$(address_table_exists)" || false
-[[ "$ADDRESS_BEFORE" =~ ^[01]$ ]]
+arm_address_guard
 docker tag "$NEW_IMAGE" "$IMAGE"
-MIGRATION_STARTED=1
 docker compose run --rm --no-deps backend npx prisma migrate deploy --schema /app/prisma/schema.prisma
 docker compose up -d --no-deps --force-recreate backend
 ready() {
@@ -160,6 +171,7 @@ for asset in assets:
 PY
 printf '%s\n' "$SHA" > "$ROOT/deployed-sha"
 printf '%s\n' "$ID" > "$ROOT/deployed-release"
+rm -f -- "$ADDRESS_GUARD"
 trap - ERR
 # Keep three newest releases plus the current and previous rollback targets.
 python3 - "$ROOT/releases" "$SITE/releases" "$RELEASE" "$FRONTEND" "$PREVIOUS_FRONTEND" <<'PY'

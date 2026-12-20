@@ -69,6 +69,7 @@ export interface CreateRatingParams extends Record<string, unknown> {
  * 更新评价请求参数
  */
 export interface UpdateRatingParams extends Record<string, unknown> {
+  expectedUpdatedAt: string
   rating?: number
   content?: string
   images?: string[]

@@ -46,7 +46,7 @@
             :checked="useBalance"
             color="#FF8A1F"
             style="transform: scale(0.84)"
-            :disabled="submitting || !canUseBalance"
+            :disabled="submitting || refreshing || !!pendingSplit || !canUseBalance"
             @change="toggleBalance"
           />
         </view>
@@ -122,7 +122,8 @@
       </view>
 
       <view class="hint-box">
-        <text>余额可与微信或支付宝组合支付，系统将优先扣除余额。</text>
+        <text v-if="pendingSplit">余额已扣除，请使用原{{ pendingSplit.paymentMethod === 'wechat' ? '微信' : '支付宝' }}渠道继续支付余款。</text>
+        <text v-else>余额可与微信或支付宝组合支付，系统将优先扣除余额。</text>
         <text>线下转账需上传凭证，审核通过后更新订单状态。</text>
       </view>
     </view>
@@ -135,7 +136,7 @@
           <text class="value">{{ cashAmount }}</text>
         </view>
       </view>
-      <button class="pay-btn" :loading="submitting" @tap="handlePay">
+      <button class="pay-btn" :loading="submitting" :disabled="refreshing" @tap="handlePay">
         {{ payButtonText }}
       </button>
     </view>
@@ -159,6 +160,7 @@ import {
   getTourBookingDetail,
   getTourPaymentStatus
 } from '@/api/tour'
+import type { PendingSplitPayment } from '@/types/order'
 import { getOrderDetail } from '@/api/order'
 import { createPayment, getPaymentStatus, getTransferRecipient, getWalletBalance, type CreatePaymentParams } from '@/api/payment'
 import { requireLogin, isLoggedIn, buildRedirectUrl } from '@/utils/auth'
@@ -223,6 +225,9 @@ const COUNTDOWN_STORAGE_KEY = 'payment_countdown_'
 
 let cachedRouteParams: Record<string, any> | null = null
 const useBalance = ref(false)
+const pendingSplit = ref<PendingSplitPayment | null>(null)
+let loadVersion = 0
+const refreshing = ref(false)
 const nativePayment = getNativePaymentProvider()
 const defaultPayment: SelectedPaymentMethod = nativePayment
 const selectedPayment = ref<SelectedPaymentMethod>(defaultPayment)
@@ -230,14 +235,15 @@ const isCampsiteOrder = computed(() => orderType.value === 'campsite')
 const isTourOrder = computed(() => orderType.value === 'tour')
 const transferEnabled = ref(false)
 const requiresSinglePayment = computed(() => vehicleChangePayment.value || isCampsiteOrder.value || isTourOrder.value)
-const allowsBankTransfer = computed(() => transferEnabled.value && !requiresSinglePayment.value)
+const allowsBankTransfer = computed(() => !pendingSplit.value && transferEnabled.value && !requiresSinglePayment.value)
 
 const canSplitPayment = computed(() => !requiresSinglePayment.value
   && (selectedPayment.value === 'wechat' || selectedPayment.value === 'alipay'))
-const canUseBalance = computed(() => (selectedPayment.value !== 'bank_transfer' || !nativePayment) && orderAmount.value > 0
+const canUseBalance = computed(() => !!pendingSplit.value || (selectedPayment.value !== 'bank_transfer' || !nativePayment) && orderAmount.value > 0
   && (canSplitPayment.value ? userBalance.value > 0 : userBalance.value >= orderAmount.value))
 
 const deductionAmount = computed(() => {
+  if (pendingSplit.value) return pendingSplit.value.balanceCents / 100
   if (!useBalance.value || !canUseBalance.value) {
     return 0
   }
@@ -308,7 +314,7 @@ const onTimeUp = () => {
 }
 
 const toggleBalance = (event: any) => {
-  if (submitting.value) return
+  if (submitting.value || refreshing.value || pendingSplit.value) return
   const nextValue = Boolean(event.detail.value)
 
   if (nextValue && !canUseBalance.value) {
@@ -329,7 +335,7 @@ const toggleBalance = (event: any) => {
 }
 
 const selectPayment = (paymentMethod: ExternalPaymentMethod) => {
-  if (submitting.value) return
+  if (submitting.value || refreshing.value || pendingSplit.value) return
   if (paymentMethod === 'bank_transfer' && !allowsBankTransfer.value) return
   if (isBalanceCovered.value) {
     return
@@ -400,6 +406,7 @@ const doPayment = async (paymentData: CreatePaymentParams): Promise<PayResult> =
     const wallet = paymentData.splitPayment.find(item => item.method === 'balance')
     const channel = paymentData.splitPayment.find(item => item.method === paymentData.paymentMethod)
     if (!('channelPayment' in result) || !wallet || !channel || result.balanceAmount !== wallet.amount ||
+        (paymentData.retryPaymentNo && response.paymentNo !== paymentData.retryPaymentNo) ||
         response.amount !== channel.amount || response.orderNo !== paymentData.orderNo || !response.paymentNo ||
         response.paymentMethod !== channel.method) throw new Error('组合支付凭证与订单不一致，请核对后重试')
   }
@@ -490,15 +497,17 @@ const handlePaymentPending = async (result: PayResult) => {
   }, 1800)
 }
 
-const loadOrderSummary = async (currentOrderNo: string) => {
+const loadOrderSummary = async (currentOrderNo: string, version: number) => {
   try {
     const order = isCampsiteOrder.value
       ? await getCampsiteBookingDetail(currentOrderNo)
       : isTourOrder.value
         ? (await getTourBookingDetail(currentOrderNo)).data
         : await getOrderDetail(currentOrderNo)
+    if (version !== loadVersion || currentOrderNo !== orderNo.value || pageDisposed) return
     orderId.value = order.id || ''
     const amountSource = order as {
+      pendingSplitPayment?: PendingSplitPayment | null
       paymentDeadline?: string | null
       status?: string | { code: string }
       paymentReconciliation?: { topUpAmount: number }
@@ -515,14 +524,27 @@ const loadOrderSummary = async (currentOrderNo: string) => {
     orderAmount.value = vehicleChangePayment.value ? Number(amountSource.paymentReconciliation?.topUpAmount ?? 0) : Number(
       amountSource.actualAmount ?? amountSource.actualPrice ?? amountSource.totalAmount ?? amountSource.totalPrice ?? 0
     )
+    const split = orderType.value === 'vehicle' && status === 'pending' ? amountSource.pendingSplitPayment : null
+    if (split && (order.orderNo !== currentOrderNo || !split.paymentNo || !['wechat', 'alipay'].includes(split.paymentMethod) ||
+        ![split.balanceCents, split.channelCents].every(value => Number.isSafeInteger(value) && value > 0) ||
+        split.balanceCents + split.channelCents !== Math.round(orderAmount.value * 100))) throw new Error('未决组合支付金额或订单不一致')
+    if (pendingSplit.value || split) {
+      selectedPayment.value = split?.paymentMethod ?? defaultPayment
+      useBalance.value = !!split
+    }
+    pendingSplit.value = split ?? null
   } catch (error) {
+    if (version !== loadVersion) return
+    orderId.value = ''
+    pendingSplit.value = null
     logger.error('加载支付订单摘要失败', error)
   }
 }
 
-const loadWalletBalance = async () => {
+const loadWalletBalance = async (version: number) => {
   try {
     const wallet = await getWalletBalance()
+    if (version !== loadVersion) return
     userBalance.value = Number(wallet.balance ?? 0)
   } catch (error) {
     logger.error('加载钱包余额失败', error)
@@ -534,9 +556,13 @@ const loadPageData = async () => {
     return
   }
 
-  await Promise.all([loadOrderSummary(orderNo.value), loadWalletBalance(), getTransferRecipient().then(recipient => {
-    transferEnabled.value = recipient.enabled
-  }).catch(error => { transferEnabled.value = false; logger.error('加载转账配置失败', error) })])
+  const version = ++loadVersion
+  refreshing.value = true
+  await Promise.all([loadOrderSummary(orderNo.value, version), loadWalletBalance(version), getTransferRecipient().then(recipient => {
+    if (version === loadVersion) transferEnabled.value = recipient.enabled
+  }).catch(error => { if (version === loadVersion) transferEnabled.value = false; logger.error('加载转账配置失败', error) })])
+  if (version !== loadVersion) return
+  refreshing.value = false
   if (!allowsBankTransfer.value && selectedPayment.value === 'bank_transfer') selectedPayment.value = defaultPayment
   if (!canUseBalance.value) useBalance.value = false
 }
@@ -547,7 +573,9 @@ const handlePay = async () => {
     return
   }
 
-  if (submitting.value) {
+  if (submitting.value || refreshing.value) return
+  if (pendingSplit.value && nativePayment !== pendingSplit.value.paymentMethod) {
+    uni.showToast({ title: '请返回原支付渠道继续付款', icon: 'none' })
     return
   }
 
@@ -612,6 +640,7 @@ const handlePay = async () => {
       orderNo: orderNo.value,
       paymentMethod: isBalanceCovered.value ? 'balance' : (selectedPayment.value as ExternalPaymentMethod),
       amount: orderAmount.value,
+      retryPaymentNo: pendingSplit.value?.paymentNo,
       paymentPassword: useBalance.value ? paymentPassword : undefined,
       splitPayment: canSplitPayment.value && useBalance.value && !isBalanceCovered.value
         ? [

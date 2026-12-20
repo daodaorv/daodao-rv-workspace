@@ -151,6 +151,8 @@ const content = ref('')
 const images = ref<string[]>([])
 const imageAssetIds = ref<string[]>([])
 const canEditImages = ref(true)
+let expectedUpdatedAt = ''
+let originalMedia = ''
 
 // 可用标签（根据类型动态变化）
 const availableTags = computed(() => {
@@ -261,8 +263,9 @@ const handleSubmit = async () => {
 			tags: selectedTags.value
 		}
 		const media = { images: images.value, imageAssetIds: imageAssetIds.value }
+		const changedMedia = canEditImages.value && JSON.stringify(media) !== originalMedia
 		const result = ratingId.value
-			? await updateRating(ratingId.value, { ...details, ...(canEditImages.value ? media : {}) })
+			? await updateRating(ratingId.value, { expectedUpdatedAt, ...details, ...(changedMedia ? media : {}) })
 			: await createRating({
 				orderId: orderId.value,
 				type: ratingType.value,
@@ -289,7 +292,7 @@ const handleSubmit = async () => {
 		logger.error('提交评价失败:', error)
 		uni.hideLoading()
 		uni.showToast({
-			title: '提交失败',
+			title: error instanceof Error && error.message.includes('评价已更新') ? '评价已更新，请重新打开后再修改' : '提交失败',
 			icon: 'none'
 		})
 	} finally {
@@ -302,6 +305,8 @@ onLoad(async (options) => {
 	if (ratingId.value) {
 		try {
 			const existing = await getMyRating(ratingId.value)
+			if (!existing.updatedAt) throw new Error('评价版本缺失')
+			expectedUpdatedAt = existing.updatedAt
 			orderId.value = existing.orderId
 			ratingType.value = existing.type
 			targetId.value = existing.targetId
@@ -311,6 +316,7 @@ onLoad(async (options) => {
 			selectedTags.value = existing.tags
 			images.value = existing.images
 			imageAssetIds.value = existing.imageAssetIds ?? []
+			originalMedia = JSON.stringify({ images: images.value, imageAssetIds: imageAssetIds.value })
 			canEditImages.value = images.value.length === imageAssetIds.value.length
 			ready.value = true
 		} catch (error) {

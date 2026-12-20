@@ -51,6 +51,8 @@
 
 订单本人调用 POST /api/v1/payments，amount 为总额（元），paymentMethod 为微信或支付宝渠道，splitPayment 包含余额及该渠道余款。组合支付从 data.balanceAmount 和 data.channelPayment 读取余额与渠道单，使用渠道单的 paymentParams 调起原生支付，按其 paymentNo 查单。同一待支付订单重试时须重新验密及获取渠道授权，保持原金额拆分、渠道和付款人，复用原渠道单号。例：199.95 元订单扣余额 120.03 元，渠道支付 79.92 元，重试不重复扣余额。单独支付仍读取原顶层支付单。
 
+租赁订单详情仅向本人提供可空的 pendingSplitPayment，包含 paymentNo、paymentMethod、balanceCents、channelCents。重进页面或回到前台后按该记录恢复原渠道和金额，钱包可用余额已为零也可续付。恢复请求携带 retryPaymentNo，原单已失效、订单归属或拆分不符时拒绝重建。
+
 ## 租赁订单转账凭证（当前契约）
 
 `POST /api/v1/payments/transfer-proof/upload?orderNo=...` 上传订单归属的私有图片，响应 `data.assetId`；`POST /api/v1/payments/transfer-proof` 仅提交 `{ orderNo, assetIds, remark? }`。`orderType`、`projectId` 是转账页显示与返回导航的本地路由状态，不属于凭证提交参数；后端按订单号判断归属。旧 `imageUrls` 和额外导航参数由严格请求校验拒绝。此处不扩展营地或旅游线下转账业务。
@@ -148,6 +150,8 @@
 本节为当前评价上传、特惠套餐优惠券和地图逆地理编码代理的事实源；若文档与当前实现冲突，以本节和当前代码为准。
 
 ### 评价图片上传
+
+修改评价时 PUT /api/v1/ratings/:id 必须把详情的 updatedAt 原样作为 expectedUpdatedAt 传入。未换图时省略 images 和 imageAssetIds，换图时同步提交两者。版本冲突返回 409，请重新打开评价后再修改。
 
 - `GET /api/v1/vehicles/:id/ratings` 支持 `page` 和 `pageSize`，返回 `list`、`total`、`averageRating` 和分页字段，只统计对应车辆的已发布评价，条目与车辆详情使用相同公开字段。
 - 租赁订单列表和详情返回 `hasRated` 与可空 `ratingId`。个人评价列表支持 `HIDDEN` 筛选，评价详情返回 `imageAssetIds` 供编辑保留图片。

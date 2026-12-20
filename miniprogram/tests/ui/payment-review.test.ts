@@ -15,8 +15,9 @@ const { outputText } = ts.transpileModule(script + `\nexport { orderNo, orderId,
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
 })
 
-function setupPayment(type: string, provider: string, respond = false) {
-  const requests: { amount: number; paymentMethod: string; splitPayment?: { amount: number }[]; paymentPassword?: string }[] = []
+function setupPayment(type: string, provider: string, respond = false, server: { split?: object } = {}) {
+  let show: () => void
+  const requests: { amount: number; retryPaymentNo?: string; paymentMethod: string; splitPayment?: { amount: number }[]; paymentPassword?: string }[] = []
   const transfers: string[] = []
   const nativeCalls: Record<string, unknown>[] = []
   const queries: string[] = []
@@ -30,12 +31,13 @@ function setupPayment(type: string, provider: string, respond = false) {
   }
   const dependencies = {
     vue: { computed, ref, onUnmounted() {} },
-    '@dcloudio/uni-app': { onLoad() {}, onShow() {}, onBackPress() {} },
+    '@dcloudio/uni-app': { onLoad() {}, onShow(fn) { show = fn }, onBackPress() {} },
     '@/utils/native-payment': { getNativePaymentProvider: () => provider, getPaymentAuthCode: () => 'code' },
     '@/utils/auth': { isLoggedIn: () => true },
     '@/utils/paymentReview': { buildTransferPayUrl },
     './payment-amount': { remainingCashAmount },
-    '@/api/payment': { createPayment: capture, getPaymentStatus: (no: string) => { queries.push(no); return { status: 'pending', paymentNo: no, orderNo: 'ORD-1' } } },
+    '@/api/order': { getOrderDetail: async () => ({ id: '1', orderNo: 'ORD-1', status: { code: 'pending' }, actualAmount: 199.95, pendingSplitPayment: server.split }) },
+    '@/api/payment': { getWalletBalance: async () => ({ balance: 0 }), getTransferRecipient: async () => ({ enabled: true }), createPayment: capture, getPaymentStatus: (no: string) => { queries.push(no); return { status: 'pending', paymentNo: no, orderNo: 'ORD-1' } } },
     '@/api/campsite': { createCampsitePayment: (_, data) => capture(data) },
     '@/api/tour': { createTourPayment: (_, data) => capture(data) }
   }
@@ -55,7 +57,7 @@ function setupPayment(type: string, provider: string, respond = false) {
   page.userBalance.value = 120.03
   page.transferEnabled.value = true
   page.paymentPasswordPrompt.value = { ask: () => '123456' }
-  return { page, requests, transfers, nativeCalls, queries, enable: () => page.toggleBalance({ detail: { value: true } }) }
+  return { refresh: async () => { show(); await new Promise(resolve => setImmediate(resolve)) }, page, requests, transfers, nativeCalls, queries, enable: () => page.toggleBalance({ detail: { value: true } }) }
 }
 
 test('H5 足额余额可从转账切回余额支付', async () => {
@@ -70,6 +72,35 @@ test('H5 足额余额可从转账切回余额支付', async () => {
 })
 
 for (const provider of ['wechat', 'alipay']) {
+  test(provider + ' 原生失败后前台刷新与重进均从订单恢复拆分和原渠道单', async () => {
+    const server: { split?: object } = {}
+    const first = setupPayment('vehicle', provider, true, server)
+    first.enable()
+    await first.page.handlePay()
+    assert.equal(first.nativeCalls.length, 1)
+    server.split = { paymentNo: 'ON-1', paymentMethod: provider, balanceCents: 12003, channelCents: 7992 }
+    for (const vm of [first, setupPayment('vehicle', provider, true, server)]) {
+      for (let attempt = vm.requests.length; attempt < 2; attempt++) {
+        await vm.refresh()
+        vm.page.toggleBalance({ detail: { value: false } })
+        vm.page.selectPayment('bank_transfer')
+        assert.equal(vm.page.userBalance.value, 0)
+        assert.equal(vm.page.cashAmount.value, '79.92')
+        await vm.page.handlePay()
+        const request = vm.requests[attempt]
+        assert.equal(request.retryPaymentNo, 'ON-1')
+        assert.equal(request.paymentMethod, provider)
+        assert.equal(request.splitPayment?.[0].amount, 120.03)
+        assert.equal(request.splitPayment?.[1].amount, 79.92)
+      }
+      assert.equal(vm.nativeCalls.length, 2)
+      assert.deepEqual(vm.queries, ['ON-1'])
+    }
+    const other = setupPayment('vehicle', provider === 'wechat' ? 'alipay' : 'wechat', true, server)
+    await other.refresh()
+    await other.page.handlePay()
+    assert.equal(other.requests.length, 0)
+  })
   test(provider + ' 组合支付读取嵌套凭证，原生失败重试后查询原渠道单', async () => {
     const { page, requests, nativeCalls, queries, enable } = setupPayment('vehicle', provider, true)
     enable()

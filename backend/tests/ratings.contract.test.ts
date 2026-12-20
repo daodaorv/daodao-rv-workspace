@@ -261,7 +261,7 @@ describe('ratings contract', () => {
     expect(created.statusCode).toBe(200)
     const ratingUrl = `/api/v1/ratings/${created.json().data.id}`
     const headers = { authorization: `Bearer ${customerToken}` }
-    const updated = await app.inject({ method: 'PUT', url: ratingUrl, headers, payload: { images: [url], imageAssetIds: [assetId] } })
+    const updated = await app.inject({ method: 'PUT', url: ratingUrl, headers, payload: { expectedUpdatedAt: created.json().data.updatedAt, images: [url], imageAssetIds: [assetId] } })
     expect(updated.statusCode).toBe(200)
     const second = (await upload()).json().data
     expect(second.assetId).not.toBe(assetId)
@@ -271,8 +271,19 @@ describe('ratings contract', () => {
       expect(pairs).toContainEqual({ images, imageAssetIds })
     }
     for (const payload of [pairs[1]!, pairs[0]!]) {
-      const [write] = await Promise.all([app.inject({ method: 'PUT', url: ratingUrl, headers, payload }), read(), read()])
+      const snapshot = (await app.inject({ url: ratingUrl, headers })).json().data
+      const [write] = await Promise.all([app.inject({ method: 'PUT', url: ratingUrl, headers, payload: { ...payload, expectedUpdatedAt: snapshot.updatedAt } }), read(), read()])
       expect(write.statusCode).toBe(200)
+      const stale = await app.inject({ method: 'PUT', url: ratingUrl, headers, payload: {
+        expectedUpdatedAt: snapshot.updatedAt, content: '另一用户窗口修改了旧版本的文字。'
+      } })
+      expect(stale.statusCode).toBe(409)
+      const current = (await app.inject({ url: ratingUrl, headers })).json().data
+      expect(current).toMatchObject({ ...payload, content: snapshot.content })
+      const textOnly = await app.inject({ method: 'PUT', url: ratingUrl, headers, payload: {
+        expectedUpdatedAt: current.updatedAt, content: '重新读取最新版本后仅修改评价文字。'
+      } })
+      expect(textOnly.statusCode).toBe(200)
       expect((await app.inject({ url: ratingUrl, headers })).json().data).toMatchObject(payload)
     }
   })
@@ -333,6 +344,7 @@ describe('ratings contract', () => {
       url: `/api/v1/ratings/${ratingId}`,
       headers: { authorization: `Bearer ${customerToken}` },
       payload: {
+        expectedUpdatedAt: createdPayload.data.updatedAt,
         images: ['https://example.com/rating/updated.jpg'],
         imageAssetIds: []
       }
@@ -381,6 +393,7 @@ describe('ratings contract', () => {
       url: `/api/v1/ratings/${ratingId}`,
       headers: { authorization: `Bearer ${customerToken}` },
       payload: {
+        expectedUpdatedAt: detailResponse.json().data.updatedAt,
         rating: 4,
         content: '更新后的评价内容仍然满足最小长度要求。',
         tags: ['服务好']

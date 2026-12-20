@@ -21,6 +21,7 @@ const createRatingSchema = z.object({
 })
 
 const updateRatingSchema = z.object({
+  expectedUpdatedAt: z.string().datetime(),
   rating: z.coerce.number().int().min(1).max(5).optional(),
   content: z.string().trim().min(10).max(500).optional(),
   images: z.array(z.string()).max(9).optional(),
@@ -224,14 +225,20 @@ export async function registerRatingRoutes(app: FastifyInstance) {
         }
       }
 
-      const updatedRating = await tx.ratingReview.update({
-        where: { id: params.id },
+      const expected = new Date(body.expectedUpdatedAt)
+      const changed = await tx.ratingReview.updateMany({
+        where: { id: params.id, accountId: request.user.sub, updatedAt: expected },
         data: {
+          updatedAt: new Date(Math.max(Date.now(), expected.getTime() + 1)),
           ...(typeof body.rating === 'number' ? { rating: body.rating } : {}),
           ...(typeof body.content === 'string' ? { content: body.content } : {}),
           ...(body.images ? { images: body.images } : {}),
           ...(body.tags ? { tags: body.tags } : {})
-        },
+        }
+      })
+      if (changed.count !== 1) throw createBusinessHttpError(409, '评价已更新，请重新打开后再修改')
+      const updatedRating = await tx.ratingReview.findUniqueOrThrow({
+        where: { id: params.id },
         include: { account: { select: { nickname: true, avatarAsset: { select: { url: true } } } } }
       })
 

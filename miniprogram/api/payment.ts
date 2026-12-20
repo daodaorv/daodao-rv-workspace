@@ -12,6 +12,7 @@ export interface CreatePaymentParams {
   orderNo?: string
   paymentMethod: string
   amount: number
+  retryPaymentNo?: string
   splitPayment?: Array<{ method: string; amount: number }>
   paymentPassword?: string
 }

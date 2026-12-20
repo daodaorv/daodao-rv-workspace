@@ -22,7 +22,7 @@ async function loadApi(name) {
 
 const tourBooking = { tourId: 'tour-1', batchId: 'batch-1', adults: 2, children: 0, serviceDate: '2026-12-01', amountSnapshot: 50000, idempotencyKey: 'tour-request' }
 const campsiteBooking = { campsiteId: 'campsite-1', siteTypeId: 'site-1', checkInDate: '2026-12-01', checkOutDate: '2026-12-02', guests: 2, amountSnapshot: 10000, idempotencyKey: 'campsite-request' }
-const ratingUpdate = { images: ['https://example.test/rating.jpg'], imageAssetIds: ['asset-1'] }
+const ratingUpdate = { expectedUpdatedAt: '2026-12-21T00:00:00.000Z', images: ['https://example.test/rating.jpg'], imageAssetIds: ['asset-1'] }
 
 for (const [name, operation, path, expectedData, method] of [
   ['store', api => api.getCities(), '/v1/stores/cities'],

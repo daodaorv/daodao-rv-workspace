@@ -1,5 +1,5 @@
 import { runInNewContext } from 'node:vm'
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import ts from '../../../backend/node_modules/typescript/lib/typescript.js'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -120,3 +120,36 @@ for (const staleFirst of [true, false]) {
     await finish(3)
   })
 }
+
+test('评价文字编辑带原版本且不回写旧图，换图同时发送地址和资产编号', async () => {
+  const script = readFileSync(new URL('../../pages/business/rating/create.vue', import.meta.url), 'utf8').split('<script setup lang="ts">')[1].split('</script>')[0]
+  const { outputText } = ts.transpileModule(script + '\nexport { content, images, imageAssetIds, handleSubmit }', {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
+  })
+  const updatedAt = '2026-12-21T01:02:03.000Z'
+  for (const change of [false, true]) {
+    let load, payload
+    const deps = {
+      vue: { ref, computed }, '@dcloudio/uni-app': { onLoad(fn) { load = fn } },
+      '@/api/rating': {
+        getMyRating: async () => ({ updatedAt, rating: 5, tags: [], images: ['old'], imageAssetIds: ['1'] }),
+        updateRating: async (_, data) => { payload = data }
+      }
+    }
+    const page = runInNewContext(outputText + '\nexports', { exports: {}, require: id => deps[id], uni: { showLoading() {}, hideLoading() {}, showModal() {} } })
+    await load({ id: '1' })
+    page.content.value = '修改评价文字并保留服务端最新图片'
+    if (change) {
+      page.images.value = ['new']
+      page.imageAssetIds.value = ['2']
+    }
+    await page.handleSubmit()
+    assert.equal(payload.expectedUpdatedAt, updatedAt)
+    assert.equal('images' in payload, change)
+    assert.equal('imageAssetIds' in payload, change)
+    if (change) {
+      assert.equal(payload.images[0], 'new')
+      assert.equal(payload.imageAssetIds[0], '2')
+    }
+  }
+})

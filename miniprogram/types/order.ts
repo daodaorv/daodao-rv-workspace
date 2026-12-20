@@ -215,7 +215,15 @@ export interface OrderAftersaleTimelineItem {
   meta?: Record<string, unknown>
 }
 
+export interface PendingSplitPayment {
+  paymentNo: string
+  paymentMethod: 'wechat' | 'alipay'
+  balanceCents: number
+  channelCents: number
+}
+
 export interface OrderRecord {
+  pendingSplitPayment?: PendingSplitPayment | null
   hasRated?: boolean
   ratingId?: string | null
   specialOfferId?: string | null

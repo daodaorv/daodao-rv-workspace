@@ -1,3 +1,4 @@
+import { pendingRentalSplit } from '../../lib/pending-rental-split.js'
 import { freezeRentalShareReward } from '../../services/rental-share-reward.js'
 import { resolveRentalCommissionAtBooking } from '../../services/rental-commission.js'
 import { scheduleRentalReturnSms } from '../../services/rental-return-sms-service.js'
@@ -799,6 +800,7 @@ async function enrichOrderPayloads(
     includeAftersale?: boolean
     includeAftersaleTimeline?: boolean
     includeTransactions?: boolean
+    splitAccountId?: string
   } = {}
 ) {
   if (orders.length === 0) {
@@ -888,6 +890,7 @@ async function enrichOrderPayloads(
 
     return {
       ...basePayload,
+      ...(options.splitAccountId === order.accountId ? { pendingSplitPayment: pendingRentalSplit(order, payments) } : {}),
       hasRated: ratingId !== null,
       ratingId,
       ...(hasVehicleChange ? { paymentReconciliation: {
@@ -2380,7 +2383,8 @@ export async function registerOrderRoutes(app: FastifyInstance) {
       includeProofs: true,
       includeAftersale: true,
       includeAftersaleTimeline: true,
-      includeTransactions: true
+      includeTransactions: true,
+      splitAccountId: request.user.sub
     })
     return success(payload)
   })
