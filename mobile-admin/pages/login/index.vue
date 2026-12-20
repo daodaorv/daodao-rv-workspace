@@ -1,6 +1,13 @@
 <template>
   <view class="screen direction-b-screen">
-    <view class="title">员工登录</view>
+    <view class="login-brand-hero">
+      <view class="login-brand-lockup">
+        <image class="login-brand-logo" src="/static/brand/ddrv-1c-horizontal-darkbg.png" mode="aspectFit" aria-hidden="true" />
+        <image class="login-brand-wordmark" src="/static/brand/wordmark-official-transparent.png" mode="aspectFit" aria-label="叨叨房车" />
+      </view>
+      <view class="title login-brand-title">员工登录</view>
+      <view class="login-brand-subtitle">叨叨房车移动管理端</view>
+    </view>
     <view class="card">
       <input id="staff-login-phone" v-model="phone" type="number" maxlength="11" placeholder="请输入手机号" />
       <input id="staff-login-password" v-model="password" password placeholder="请输入密码" confirm-type="done" @confirm="submit" />
@@ -64,6 +71,45 @@ async function submit() {
 </script>
 
 <style scoped>
+.login-brand-hero {
+  margin-bottom: 28rpx;
+  padding: 40rpx 32rpx 36rpx;
+  border-radius: var(--dd-radius-lg);
+  background: var(--dd-teal-800, #044A54);
+  color: var(--dd-surface, #FFFFFF);
+}
+
+.login-brand-lockup {
+  display: flex;
+  align-items: flex-end;
+  gap: 22rpx;
+  margin-bottom: 24rpx;
+}
+
+.login-brand-logo {
+  width: 230rpx;
+  height: 78rpx;
+  flex-shrink: 0;
+}
+
+.login-brand-wordmark {
+  width: 218rpx;
+  height: 56rpx;
+  flex-shrink: 0;
+  filter: brightness(0) invert(1);
+}
+
+.login-brand-title {
+  margin-bottom: 8rpx;
+  color: var(--dd-surface, #FFFFFF);
+}
+
+.login-brand-subtitle {
+  color: var(--dd-teal-100, #E6F4F6);
+  font-size: var(--dd-mobile-support);
+  line-height: var(--dd-leading-support);
+}
+
 input {
   padding: 24rpx 0;
   border-bottom: 1px solid var(--dd-line);

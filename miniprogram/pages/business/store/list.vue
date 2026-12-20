@@ -17,8 +17,8 @@
 			<scroll-view scroll-x class="city-scroll">
 				<view class="city-list">
 					<view
-						v-for="city in cities"
-						:key="city.id"
+						v-for="city in cityOptions"
+						:key="city.id || 'all-cities'"
 						class="city-item"
 						:class="{ active: selectedCityId === city.id }"
 						@click="selectCity(city.id)"
@@ -44,11 +44,11 @@
 
 			<!-- 空状态 -->
 			<EmptyState
-				v-else-if="!loading && stores.length === 0"
+				v-else-if="!loading && filteredStores.length === 0"
 				mode="search"
-				text="暂无门店信息"
-				buttonText="切换城市"
-				@button-click="showCityPicker"
+				:text="emptyStateText"
+				:buttonText="emptyStateButtonText"
+				@button-click="handleEmptyAction"
 			/>
 
 			<!-- 门店列表 -->
@@ -62,9 +62,6 @@
 					<!-- 门店图片 -->
 					<view class="store-image">
 						<image :src="store.images[0]" mode="aspectFill"></image>
-						<view v-if="store.isRecommended" class="recommend-tag">
-							<text>推荐</text>
-						</view>
 					</view>
 
 					<!-- 门店信息 -->
@@ -94,7 +91,7 @@
 						</view>
 
 						<!-- 设施标签 -->
-						<view class="facilities">
+						<view v-if="store.facilities && store.facilities.length > 0" class="facilities">
 							<view
 								v-for="(facility, index) in store.facilities"
 								:key="index"
@@ -126,7 +123,7 @@
 			</view>
 
 			<!-- 没有更多 -->
-			<view v-if="!hasMore && stores.length > 0" class="no-more">
+			<view v-if="!hasMore && filteredStores.length > 0" class="no-more">
 				<text>没有更多门店了</text>
 			</view>
 		</scroll-view>
@@ -134,7 +131,8 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue';
+import { ref, computed } from 'vue';
+import { onLoad } from '@dcloudio/uni-app';
 import { getCities, getStores } from '@/api/store';
 import EmptyState from '@/components/base/EmptyState.vue';
 import { logger } from '@/utils/logger';
@@ -143,25 +141,68 @@ import { logger } from '@/utils/logger';
 const cities = ref<any[]>([]);
 const stores = ref<any[]>([]);
 const selectedCityId = ref('');
+const requestedCityId = ref('');
+const hasConsumedRouteCity = ref(false);
 const searchKeyword = ref('');
 const loading = ref(false);
 const hasMore = ref(true);
+let citiesRequestGeneration = 0;
+let storesRequestGeneration = 0;
+
+function normalizeRouteCityId(value: unknown): string {
+	if (typeof value !== 'string') return '';
+	const trimmed = value.trim();
+	if (!trimmed) return '';
+	try {
+		return decodeURIComponent(trimmed).trim();
+	} catch {
+		return trimmed;
+	}
+}
 
 // ==================== 计算属性 ====================
+const totalStoreCount = computed(() =>
+	cities.value.reduce((sum, city) => sum + (Number(city?.storeCount) || 0), 0)
+);
+
+const cityOptions = computed(() => [
+	{ id: '', name: '全部城市', storeCount: totalStoreCount.value },
+	...cities.value
+]);
+
+const hasSearchKeyword = computed(() => searchKeyword.value.trim().length > 0);
+
 const filteredStores = computed(() => {
-	if (!searchKeyword.value) {
+	const keyword = searchKeyword.value.trim().toLowerCase();
+	if (!keyword) {
 		return stores.value;
 	}
-	const keyword = searchKeyword.value.toLowerCase();
 	return stores.value.filter(store =>
-		store.name.toLowerCase().includes(keyword) ||
-		store.address.toLowerCase().includes(keyword)
+		String(store?.name || '').toLowerCase().includes(keyword) ||
+		String(store?.address || '').toLowerCase().includes(keyword)
 	);
 });
 
+const isSearchEmpty = computed(() =>
+	!loading.value && hasSearchKeyword.value && filteredStores.value.length === 0
+);
+
+const emptyStateText = computed(() =>
+	isSearchEmpty.value ? '未找到匹配的门店' : '暂无门店信息'
+);
+
+const emptyStateButtonText = computed(() => {
+	if (isSearchEmpty.value) {
+		return '清除搜索';
+	}
+	return selectedCityId.value ? '查看全部城市' : '刷新门店';
+});
+
 // ==================== 生命周期 ====================
-onMounted(() => {
-	loadCities();
+onLoad((options) => {
+	requestedCityId.value = normalizeRouteCityId(options?.cityId);
+	hasConsumedRouteCity.value = false;
+	void loadCities();
 });
 
 // ==================== 方法定义 ====================
@@ -170,24 +211,59 @@ onMounted(() => {
  * 加载城市列表
  */
 async function loadCities() {
+	const requestId = ++citiesRequestGeneration;
+	const storeBaselineGeneration = storesRequestGeneration;
 	try {
 		loading.value = true;
 		const res = await getCities();
-		cities.value = res;
+		if (requestId !== citiesRequestGeneration) {
+			return;
+		}
+		cities.value = Array.isArray(res) ? res : [];
 
-		// 默认选择第一个城市
-		if (cities.value.length > 0) {
-			selectedCityId.value = cities.value[0].id;
-			loadStores();
+		let didResetSelectedCity = false;
+		if (storesRequestGeneration === storeBaselineGeneration) {
+			if (!hasConsumedRouteCity.value) {
+				hasConsumedRouteCity.value = true;
+				const initialCityId = requestedCityId.value;
+				requestedCityId.value = '';
+				const matchedCity = initialCityId
+					? cities.value.find(city => city.id === initialCityId)
+					: null;
+				selectedCityId.value = matchedCity ? matchedCity.id : '';
+			} else if (
+				selectedCityId.value &&
+				!cities.value.some(city => city.id === selectedCityId.value)
+			) {
+				selectedCityId.value = '';
+				didResetSelectedCity = true;
+			}
+		} else if (
+			selectedCityId.value &&
+			!cities.value.some(city => city.id === selectedCityId.value)
+		) {
+			selectedCityId.value = '';
+			didResetSelectedCity = true;
+		}
+
+		if (storesRequestGeneration === storeBaselineGeneration || didResetSelectedCity) {
+			await loadStores();
 		}
 	} catch (error) {
+		if (requestId !== citiesRequestGeneration || storesRequestGeneration !== storeBaselineGeneration) {
+			return;
+		}
+		stores.value = [];
+		hasMore.value = false;
 		logger.error('加载城市列表失败:', error);
 		uni.showToast({
 			title: '加载失败',
 			icon: 'none'
 		});
 	} finally {
-		loading.value = false;
+		if (requestId === citiesRequestGeneration && storesRequestGeneration === storeBaselineGeneration) {
+			loading.value = false;
+		}
 	}
 }
 
@@ -195,21 +271,30 @@ async function loadCities() {
  * 加载门店列表
  */
 async function loadStores() {
-	if (!selectedCityId.value) return;
-
+	const requestId = ++storesRequestGeneration;
 	try {
 		loading.value = true;
 		const res = await getStores(selectedCityId.value);
-		stores.value = res;
-		hasMore.value = false; // Mock数据暂时没有分页
+		if (requestId !== storesRequestGeneration) {
+			return;
+		}
+		stores.value = Array.isArray(res) ? res : [];
+		hasMore.value = false;
 	} catch (error) {
+		if (requestId !== storesRequestGeneration) {
+			return;
+		}
+		stores.value = [];
+		hasMore.value = false;
 		logger.error('加载门店列表失败:', error);
 		uni.showToast({
 			title: '加载失败',
 			icon: 'none'
 		});
 	} finally {
-		loading.value = false;
+		if (requestId === storesRequestGeneration) {
+			loading.value = false;
+		}
 	}
 }
 
@@ -217,8 +302,13 @@ async function loadStores() {
  * 选择城市
  */
 function selectCity(cityId: string) {
+	hasConsumedRouteCity.value = true;
+	requestedCityId.value = '';
+	if (selectedCityId.value !== cityId) {
+		stores.value = [];
+	}
 	selectedCityId.value = cityId;
-	loadStores();
+	void loadStores();
 }
 
 /**
@@ -236,13 +326,19 @@ function handleClear() {
 }
 
 /**
- * 显示城市选择器
+ * 空态操作：搜索无结果时清除搜索；单城无门店时切换全部城市；全城无门店时刷新
  */
-function showCityPicker() {
-	uni.showToast({
-		title: '请选择其他城市',
-		icon: 'none'
-	});
+function handleEmptyAction() {
+	if (isSearchEmpty.value) {
+		handleClear();
+		return;
+	}
+	if (selectedCityId.value) {
+		searchKeyword.value = '';
+		selectCity('');
+		return;
+	}
+	void loadCities();
 }
 
 /**
@@ -373,17 +469,6 @@ function navigateToStore(store: any) {
 	image {
 		width: 100%;
 		height: 100%;
-	}
-
-	.recommend-tag {
-		position: absolute;
-		top: 20rpx;
-		right: 20rpx;
-		padding: 8rpx 16rpx;
-		background: var(--dd-orange-100);
-		border-radius: 20rpx;
-		font-size: 22rpx;
-		color: var(--dd-ink);
 	}
 }
 

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { createContext, runInContext } from 'node:vm'
+import { deflateSync, inflateSync } from 'node:zlib'
 import { parse } from '@vue/compiler-sfc'
 import { newOperationRequestId } from '../utils/operation-request-id.mjs'
 
@@ -1486,4 +1487,473 @@ test('移动复核仅允许作废失权申请，响应丢失后可原样重试',
   assert.deepEqual(messages, ['申请已作废'])
   assert.equal(run('selected.value'), null)
   assert.equal(run('rows.value.length'), 0)
+})
+
+const CRC32_TABLE = (() => {
+  const table = new Uint32Array(256)
+  for (let n = 0; n < 256; n++) {
+    let c = n
+    for (let k = 0; k < 8; k++) {
+      c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1)
+    }
+    table[n] = c >>> 0
+  }
+  return table
+})()
+
+function crc32(buf) {
+  let c = 0xffffffff
+  for (let i = 0; i < buf.length; i++) {
+    c = CRC32_TABLE[(c ^ buf[i]) & 0xff] ^ (c >>> 8)
+  }
+  return (c ^ 0xffffffff) >>> 0
+}
+
+function paethPredictor(a, b, c) {
+  const p = a + b - c
+  const pa = Math.abs(p - a)
+  const pb = Math.abs(p - b)
+  const pc = Math.abs(p - c)
+  return pa <= pb && pa <= pc ? a : pb <= pc ? b : c
+}
+
+function parseRgbaPng(buf) {
+  assert.ok(buf.length >= 8, 'PNG 数据过短')
+  assert.equal(buf.subarray(0, 8).toString('hex'), '89504e470d0a1a0a', 'PNG 文件头无效')
+  let pos = 8
+  let chunkIndex = 0
+  let width = 0
+  let height = 0
+  let bitDepth = 0
+  let colorType = 0
+  let compressionMethod = -1
+  let filterMethod = -1
+  let interlaceMethod = -1
+  let hasIhdr = false
+  let hasIend = false
+  let idatState = 'before'
+  const idats = []
+  while (pos < buf.length) {
+    assert.ok(pos + 12 <= buf.length, 'PNG chunk 头部截断')
+    const len = buf.readUInt32BE(pos)
+    assert.ok(len <= 0x7fffffff && pos + 12 + len <= buf.length, 'PNG chunk 长度越界')
+    const typeAndData = buf.subarray(pos + 4, pos + 8 + len)
+    const typeBytes = buf.subarray(pos + 4, pos + 8)
+    for (let i = 0; i < 4; i++) {
+      const b = typeBytes[i]
+      assert.ok(
+        (b >= 0x41 && b <= 0x5a) || (b >= 0x61 && b <= 0x7a),
+        `PNG chunk 类型字节非法（index=${i}, byte=0x${b.toString(16).padStart(2, '0')}）`
+      )
+    }
+    const type = typeBytes.toString('latin1')
+    const data = buf.subarray(pos + 8, pos + 8 + len)
+    const storedCrc = buf.readUInt32BE(pos + 8 + len)
+    const computedCrc = crc32(typeAndData)
+    assert.equal(computedCrc, storedCrc, `PNG chunk ${type} CRC-32 校验失败（计算=${computedCrc}, 存储=${storedCrc}）`)
+
+    if (chunkIndex === 0) {
+      assert.equal(type, 'IHDR', `PNG 第 1 个 chunk 必须为 IHDR，实际为 ${type}`)
+    }
+
+    if (type === 'IHDR') {
+      assert.equal(hasIhdr, false, 'PNG 不允许包含重复的 IHDR chunk')
+      assert.equal(len, 13, 'IHDR 长度必须为 13 字节')
+      width = data.readUInt32BE(0)
+      height = data.readUInt32BE(4)
+      bitDepth = data[8]
+      colorType = data[9]
+      compressionMethod = data[10]
+      filterMethod = data[11]
+      interlaceMethod = data[12]
+      hasIhdr = true
+    } else if (type === 'IDAT') {
+      assert.ok(hasIhdr, 'IDAT 必须出现在 IHDR 之后')
+      assert.notEqual(idatState, 'ended', 'IDAT chunk 必须连续，不得被其他 chunk 隔断')
+      idatState = 'reading'
+      idats.push(data)
+    } else {
+      if (idatState === 'reading') idatState = 'ended'
+      if (type === 'IEND') {
+        assert.equal(hasIend, false, 'PNG 不允许包含重复的 IEND chunk')
+        assert.equal(len, 0, `IEND 长度必须为 0 字节，实际为 ${len}`)
+        hasIend = true
+        pos += 12 + len
+        assert.equal(pos, buf.length, 'IEND 必须为最后一个 chunk 且尾部不得有多余字节')
+        break
+      }
+    }
+    pos += 12 + len
+    chunkIndex++
+  }
+  assert.ok(hasIhdr && hasIend && idats.length > 0, 'PNG 缺少必要 chunk（IHDR/IDAT/IEND）')
+  assert.equal(pos, buf.length, 'PNG 尾部存在多余字节')
+  assert.ok(width > 0 && height > 0, 'PNG 尺寸必须为正整数')
+  assert.equal(bitDepth, 8, 'PNG 位深必须为 8')
+  assert.equal(colorType, 6, 'PNG 必须为 RGBA（colorType=6）')
+  assert.equal(compressionMethod, 0, `PNG compressionMethod 必须为 0，实际为 ${compressionMethod}`)
+  assert.equal(filterMethod, 0, `PNG filterMethod 必须为 0，实际为 ${filterMethod}`)
+  assert.equal(interlaceMethod, 0, `PNG interlaceMethod 必须为 0（非交错），实际为 ${interlaceMethod}`)
+
+  const raw = inflateSync(Buffer.concat(idats))
+  const bpp = 4
+  const stride = width * bpp
+  const expectedRawLength = height * (1 + stride)
+  assert.equal(raw.length, expectedRawLength, `PNG 解压扫描行长度异常（实际=${raw.length}, 期望=${expectedRawLength}）`)
+
+  const pixels = Buffer.alloc(height * stride)
+  for (let y = 0; y < height; y++) {
+    const rowStart = y * (stride + 1)
+    const filterType = raw[rowStart]
+    assert.ok(filterType >= 0 && filterType <= 4, `PNG 第 ${y} 行包含非法 filterType=${filterType}`)
+    for (let x = 0; x < stride; x++) {
+      const byte = raw[rowStart + 1 + x]
+      const a = x >= bpp ? pixels[y * stride + x - bpp] : 0
+      const b = y > 0 ? pixels[(y - 1) * stride + x] : 0
+      const c = x >= bpp && y > 0 ? pixels[(y - 1) * stride + x - bpp] : 0
+      let value = byte
+      if (filterType === 1) value = (byte + a) & 0xff
+      else if (filterType === 2) value = (byte + b) & 0xff
+      else if (filterType === 3) value = (byte + ((a + b) >> 1)) & 0xff
+      else if (filterType === 4) value = (byte + paethPredictor(a, b, c)) & 0xff
+      pixels[y * stride + x] = value
+    }
+  }
+
+  let transparentCount = 0
+  let opaqueCount = 0
+  let grayCount = 0
+  let orangeCount = 0
+  let tealCount = 0
+  let whiteCount = 0
+  for (let i = 0; i < pixels.length; i += 4) {
+    const r = pixels[i]
+    const g = pixels[i + 1]
+    const b = pixels[i + 2]
+    const a = pixels[i + 3]
+    if (a === 0) {
+      transparentCount++
+      continue
+    }
+    if (a < 128) continue
+    opaqueCount++
+    if (Math.abs(r - 0x6e) <= 24 && Math.abs(g - 0x6a) <= 24 && Math.abs(b - 0x66) <= 24) grayCount++
+    if (Math.abs(r - 0xff) <= 24 && Math.abs(g - 0x8a) <= 24 && Math.abs(b - 0x1f) <= 24) orangeCount++
+    if (Math.abs(r - 0x05) <= 24 && Math.abs(g - 0x5e) <= 24 && Math.abs(b - 0x6b) <= 24) tealCount++
+    if (r >= 235 && g >= 235 && b >= 235) whiteCount++
+  }
+  return { width, height, bitDepth, colorType, interlaceMethod, transparentCount, opaqueCount, grayCount, orangeCount, tealCount, whiteCount }
+}
+
+function assertTabBarIconPalette(png, mode, label = 'tabbar-icon') {
+  assert.equal(png.bitDepth, 8, `${label} 位深必须为 8`)
+  assert.equal(png.colorType, 6, `${label} 必须为 RGBA`)
+  assert.equal(png.interlaceMethod, 0, `${label} 必须为非交错 PNG`)
+  assert.ok(png.transparentCount > 0, `${label} 必须包含透明背景`)
+  assert.ok(png.opaqueCount > 0, `${label} 必须包含有效前景像素`)
+
+  if (mode === 'inactive') {
+    assert.ok(
+      png.grayCount / png.opaqueCount > 0.5,
+      `${label} 未选图标必须以 #6E6A66 暖灰为主体（gray=${png.grayCount}, opaque=${png.opaqueCount}）`
+    )
+    assert.equal(png.orangeCount, 0, `${label} 未选图标不应包含活力橙 #FF8A1F 像素`)
+    assert.equal(png.tealCount, 0, `${label} 未选图标不应包含旅途蓝 #055E6B 像素`)
+    return
+  }
+
+  if (mode === 'active') {
+    assert.ok(
+      png.orangeCount / png.opaqueCount > 0.5,
+      `${label} 激活图标必须以 #FF8A1F 活力橙占全部不透明像素严格多数（orange=${png.orangeCount}, opaque=${png.opaqueCount}）`
+    )
+    assert.ok(
+      png.tealCount > 0 && png.tealCount / png.opaqueCount >= 0.05,
+      `${label} 激活图标必须包含 #055E6B 旅途蓝点缀（teal=${png.tealCount}, opaque=${png.opaqueCount}）`
+    )
+    assert.ok(
+      (png.orangeCount + png.tealCount + png.whiteCount) / png.opaqueCount > 0.8,
+      `${label} 激活图标主体配色必须由活力橙、旅途蓝与白色线条构成（orange=${png.orangeCount}, teal=${png.tealCount}, white=${png.whiteCount}, opaque=${png.opaqueCount}）`
+    )
+    return
+  }
+
+  assert.fail(`未知图标校验模式：${mode}`)
+}
+
+function makePngChunk(type, data) {
+  const typeBuf = Buffer.isBuffer(type) ? type : Buffer.from(type, 'latin1')
+  assert.equal(typeBuf.length, 4, 'PNG chunk 类型必须为 4 字节')
+  const lenBuf = Buffer.alloc(4)
+  lenBuf.writeUInt32BE(data.length, 0)
+  const crcBuf = Buffer.alloc(4)
+  crcBuf.writeUInt32BE(crc32(Buffer.concat([typeBuf, data])), 0)
+  return Buffer.concat([lenBuf, typeBuf, data, crcBuf])
+}
+
+function makeIhdrData({ width, height, bitDepth = 8, colorType = 6, compressionMethod = 0, filterMethod = 0, interlaceMethod = 0 }) {
+  const ihdr = Buffer.alloc(13)
+  ihdr.writeUInt32BE(width, 0)
+  ihdr.writeUInt32BE(height, 4)
+  ihdr[8] = bitDepth
+  ihdr[9] = colorType
+  ihdr[10] = compressionMethod
+  ihdr[11] = filterMethod
+  ihdr[12] = interlaceMethod
+  return ihdr
+}
+
+function buildSyntheticRawScanlines({ width, height, filterType = 0, pixelAt }) {
+  const stride = width * 4
+  const raw = Buffer.alloc(height * (1 + stride))
+  for (let y = 0; y < height; y++) {
+    const rowStart = y * (1 + stride)
+    raw[rowStart] = filterType
+    for (let x = 0; x < width; x++) {
+      const [r, g, b, a] = pixelAt(x, y)
+      const offset = rowStart + 1 + x * 4
+      raw[offset] = r
+      raw[offset + 1] = g
+      raw[offset + 2] = b
+      raw[offset + 3] = a
+    }
+  }
+  return raw
+}
+
+function buildSyntheticRgbaPng({ width, height, filterType = 0, interlaceMethod = 0, rawBytes, pixelAt, idatSplits = 1 }) {
+  const ihdr = makeIhdrData({ width, height, interlaceMethod })
+  const raw = rawBytes ?? buildSyntheticRawScanlines({ width, height, filterType, pixelAt })
+  const compressed = deflateSync(raw)
+  const idatChunks = []
+  const chunkSize = Math.max(1, Math.ceil(compressed.length / idatSplits))
+  for (let offset = 0; offset < compressed.length; offset += chunkSize) {
+    idatChunks.push(makePngChunk('IDAT', compressed.subarray(offset, offset + chunkSize)))
+  }
+  return Buffer.concat([
+    Buffer.from('89504e470d0a1a0a', 'hex'),
+    makePngChunk('IHDR', ihdr),
+    ...idatChunks,
+    makePngChunk('IEND', Buffer.alloc(0)),
+  ])
+}
+
+test('移动管理端品牌 1C 标志、顶栏与底部导航图标资产回归校验', () => {
+  const indexHtml = readFileSync(new URL('../index.html', import.meta.url), 'utf8')
+  assert.ok(indexHtml.includes('href="/static/brand/ddrv-1c-favicon.svg"'))
+  assert.ok(indexHtml.includes('href="/static/brand/ddrv-1c-favicon-32.png"'))
+  assert.equal(existsSync(new URL('../static/brand/ddrv-1c-favicon.svg', import.meta.url)), true)
+  assert.equal(existsSync(new URL('../static/brand/ddrv-1c-favicon-32.png', import.meta.url)), true)
+
+  const pagesConfig = JSON.parse(readFileSync(new URL('../pages.json', import.meta.url), 'utf8'))
+  for (const [routePath, expectedTitle] of [
+    ['pages/vehicles/acceptance', '车辆入场验收'],
+    ['pages/value-fees/handoff-orders', '取还车服务单'],
+    ['pages/workbench/delegations', '总部代办复核'],
+  ]) {
+    const page = pagesConfig.pages.find(item => item.path === routePath)
+    assert.ok(page, `缺少页面配置：${routePath}`)
+    assert.equal(page.style.navigationBarTitleText, expectedTitle)
+    assert.equal(page.style.navigationBarBackgroundColor, '#055E6B')
+    assert.equal(page.style.navigationBarTextStyle, 'white')
+  }
+
+  assert.equal(pagesConfig.tabBar.color, '#6E6A66')
+  assert.equal(pagesConfig.tabBar.selectedColor, '#FF8A1F')
+  const expectedTabs = [
+    { pagePath: 'pages/workbench/index', text: '工作台', iconPath: 'static/tabbar/workbench.png', selectedIconPath: 'static/tabbar/workbench-active.png' },
+    { pagePath: 'pages/orders/index', text: '订单', iconPath: 'static/tabbar/orders.png', selectedIconPath: 'static/tabbar/orders-active.png' },
+    { pagePath: 'pages/mine/index', text: '我的', iconPath: 'static/tabbar/mine.png', selectedIconPath: 'static/tabbar/mine-active.png' },
+  ]
+  assert.deepEqual(pagesConfig.tabBar.list, expectedTabs)
+
+  for (const tab of expectedTabs) {
+    const inactiveUrl = new URL('../' + tab.iconPath, import.meta.url)
+    const activeUrl = new URL('../' + tab.selectedIconPath, import.meta.url)
+    assert.equal(existsSync(inactiveUrl), true, `缺少未选图标：${tab.iconPath}`)
+    assert.equal(existsSync(activeUrl), true, `缺少选中图标：${tab.selectedIconPath}`)
+
+    const inactive = parseRgbaPng(readFileSync(inactiveUrl))
+    assert.equal(inactive.width, 81)
+    assert.equal(inactive.height, 81)
+    assertTabBarIconPalette(inactive, 'inactive', tab.iconPath)
+
+    const active = parseRgbaPng(readFileSync(activeUrl))
+    assert.equal(active.width, 81)
+    assert.equal(active.height, 81)
+    assertTabBarIconPalette(active, 'active', tab.selectedIconPath)
+  }
+
+  assert.equal(existsSync(new URL('../static/brand/ddrv-1c-horizontal-darkbg.png', import.meta.url)), true)
+  assert.equal(existsSync(new URL('../static/brand/wordmark-official-transparent.png', import.meta.url)), true)
+  assert.equal(existsSync(new URL('../static/brand/ddrv-1c-horizontal-color.png', import.meta.url)), false)
+
+  for (const pageFile of ['../pages/login/index.vue', '../pages/workbench/index.vue']) {
+    const source = readFileSync(new URL(pageFile, import.meta.url), 'utf8')
+    assert.ok(source.includes('var(--dd-teal-800, #044A54)'), `${pageFile} 缺少深旅途蓝头部品牌容器`)
+    assert.ok(source.includes('/static/brand/ddrv-1c-horizontal-darkbg.png'), `${pageFile} 未引用横版深底 PNG 品牌标`)
+    assert.ok(source.includes('/static/brand/wordmark-official-transparent.png'), `${pageFile} 未引用官方注册字标`)
+    assert.ok(source.includes('filter: brightness(0) invert(1)'), `${pageFile} 官方字标缺少反白滤镜`)
+    assert.equal(source.includes('ddrv-1c-horizontal-color.png'), false, `${pageFile} 不应引用已清理的浅底横标`)
+    assert.equal(source.includes('.svg'), false, `${pageFile} 页面不应直接引用本地 SVG`)
+  }
+})
+
+test('TabBar PNG 解析与配色校验接受合法合成正例，并严格拒绝结构畸形与配色异常反例', () => {
+  // 合成合法正例：有效 CRC-32 + 非交错 + 合规 inactive/active 配色 + 多连续 IDAT
+  const validInactivePng = buildSyntheticRgbaPng({
+    width: 10,
+    height: 10,
+    pixelAt: (_x, y) => (y < 2 ? [0, 0, 0, 0] : [0x6e, 0x6a, 0x66, 255]),
+  })
+  assertTabBarIconPalette(parseRgbaPng(validInactivePng), 'inactive', 'valid-inactive.png')
+
+  const validActivePng = buildSyntheticRgbaPng({
+    width: 10,
+    height: 10,
+    pixelAt: (_x, y) => {
+      if (y < 2) return [0, 0, 0, 0]
+      if (y < 8) return [0xff, 0x8a, 0x1f, 255]
+      return [0x05, 0x5e, 0x6b, 255]
+    },
+  })
+  assertTabBarIconPalette(parseRgbaPng(validActivePng), 'active', 'valid-active.png')
+
+  const validMultiIdatPng = buildSyntheticRgbaPng({
+    width: 10,
+    height: 10,
+    idatSplits: 2,
+    pixelAt: (_x, y) => {
+      if (y < 2) return [0, 0, 0, 0]
+      if (y < 8) return [0xff, 0x8a, 0x1f, 255]
+      return [0x05, 0x5e, 0x6b, 255]
+    },
+  })
+  assertTabBarIconPalette(parseRgbaPng(validMultiIdatPng), 'active', 'valid-multi-idat.png')
+
+  // 既有 5 类语义反例（均基于真实 CRC-32 合法容器构造）
+  const invalidFilterPng = buildSyntheticRgbaPng({
+    width: 4,
+    height: 4,
+    filterType: 5,
+    pixelAt: () => [0x6e, 0x6a, 0x66, 255],
+  })
+  assert.throws(() => parseRgbaPng(invalidFilterPng), /非法 filterType=5/)
+
+  const truncatedRawPng = buildSyntheticRgbaPng({
+    width: 4,
+    height: 4,
+    rawBytes: Buffer.alloc(4 * (1 + 4 * 4) - 3),
+  })
+  assert.throws(() => parseRgbaPng(truncatedRawPng), /扫描行长度异常/)
+
+  const blueInactivePng = buildSyntheticRgbaPng({
+    width: 10,
+    height: 10,
+    pixelAt: (_x, y) => (y < 2 ? [0, 0, 0, 0] : [0x05, 0x5e, 0x6b, 255]),
+  })
+  assert.throws(
+    () => assertTabBarIconPalette(parseRgbaPng(blueInactivePng), 'inactive', 'blue-inactive.png'),
+    /#6E6A66 暖灰/
+  )
+
+  const blueWithSevenOrangeDotsPng = buildSyntheticRgbaPng({
+    width: 10,
+    height: 10,
+    pixelAt: (x, y) => {
+      if (y < 2) return [0, 0, 0, 0]
+      if (y === 2 && x < 7) return [0xff, 0x8a, 0x1f, 255]
+      return [0x05, 0x5e, 0x6b, 255]
+    },
+  })
+  assert.throws(
+    () => assertTabBarIconPalette(parseRgbaPng(blueWithSevenOrangeDotsPng), 'active', 'blue-7-orange.png'),
+    /#FF8A1F 活力橙占全部不透明像素严格多数/
+  )
+
+  const pureOrangeActivePng = buildSyntheticRgbaPng({
+    width: 10,
+    height: 10,
+    pixelAt: (_x, y) => (y < 2 ? [0, 0, 0, 0] : [0xff, 0x8a, 0x1f, 255]),
+  })
+  assert.throws(
+    () => assertTabBarIconPalette(parseRgbaPng(pureOrangeActivePng), 'active', 'pure-orange-active.png'),
+    /#055E6B 旅途蓝点缀/
+  )
+
+  // 6 类 RFC 2083 结构反例
+  const pngSig = Buffer.from('89504e470d0a1a0a', 'hex')
+  const baseIhdr = makePngChunk('IHDR', makeIhdrData({ width: 4, height: 4 }))
+  const baseCompressed = deflateSync(buildSyntheticRawScanlines({ width: 4, height: 4, pixelAt: () => [0x6e, 0x6a, 0x66, 255] }))
+  const baseIdat = makePngChunk('IDAT', baseCompressed)
+  const baseIend = makePngChunk('IEND', Buffer.alloc(0))
+
+  // 1. interlaceMethod === 1（CRC 合法仍拒绝）
+  const interlacedPng = buildSyntheticRgbaPng({
+    width: 4,
+    height: 4,
+    interlaceMethod: 1,
+    pixelAt: () => [0x6e, 0x6a, 0x66, 255],
+  })
+  assert.throws(() => parseRgbaPng(interlacedPng), /interlaceMethod 必须为 0/)
+
+  // 2. 错误 chunk CRC（篡改 IHDR CRC 任意 1 bit）
+  const badCrcPng = Buffer.from(validInactivePng)
+  badCrcPng[8 + 8 + 13] ^= 0x01
+  assert.throws(() => parseRgbaPng(badCrcPng), /CRC-32 校验失败/)
+
+  // 3. IDAT 出现在 IHDR 之前（每个 chunk CRC 合法）
+  const idatBeforeIhdrPng = Buffer.concat([pngSig, baseIdat, baseIhdr, baseIend])
+  assert.throws(() => parseRgbaPng(idatBeforeIhdrPng), /第 1 个 chunk 必须为 IHDR/)
+
+  // 4. 重复 IHDR chunk（每个 chunk CRC 合法）
+  const duplicateIhdrPng = Buffer.concat([pngSig, baseIhdr, baseIhdr, baseIdat, baseIend])
+  assert.throws(() => parseRgbaPng(duplicateIhdrPng), /重复的 IHDR/)
+
+  // 5. 非零长度 IEND 以及 IEND 后存在多余字节/追加 chunk
+  const nonZeroIendPng = Buffer.concat([pngSig, baseIhdr, baseIdat, makePngChunk('IEND', Buffer.from([0x00]))])
+  assert.throws(() => parseRgbaPng(nonZeroIendPng), /IEND 长度必须为 0/)
+
+  const trailingBytesAfterIendPng = Buffer.concat([validInactivePng, Buffer.from([0x00])])
+  assert.throws(() => parseRgbaPng(trailingBytesAfterIendPng), /尾部不得有多余字节/)
+
+  const extraChunkAfterIendPng = Buffer.concat([validInactivePng, makePngChunk('tEXt', Buffer.from('note\0extra'))])
+  assert.throws(() => parseRgbaPng(extraChunkAfterIendPng), /尾部不得有多余字节/)
+
+  // 6. 非连续 IDAT（IDAT -> tEXt -> IDAT，所有 chunk CRC 均合法）
+  const mid = Math.max(1, Math.floor(baseCompressed.length / 2))
+  const nonContiguousIdatPng = Buffer.concat([
+    pngSig,
+    baseIhdr,
+    makePngChunk('IDAT', baseCompressed.subarray(0, mid)),
+    makePngChunk('tEXt', Buffer.from('sep\0gap')),
+    makePngChunk('IDAT', baseCompressed.subarray(mid)),
+    baseIend,
+  ])
+  assert.throws(() => parseRgbaPng(nonContiguousIdatPng), /IDAT chunk 必须连续/)
+
+  // 7. 3 项高位类型字节伪装反例（0xC9 伪装 IHDR / IDAT / IEND，均按篡改后的 type+data 重算合法 CRC-32）
+  const highBitIhdrPng = Buffer.concat([
+    pngSig,
+    makePngChunk(Buffer.from([0xc9, 0x48, 0x44, 0x52]), makeIhdrData({ width: 4, height: 4 })),
+    baseIdat,
+    baseIend,
+  ])
+  assert.throws(() => parseRgbaPng(highBitIhdrPng), /chunk 类型字节非法/)
+
+  const highBitIdatPng = Buffer.concat([
+    pngSig,
+    baseIhdr,
+    makePngChunk(Buffer.from([0xc9, 0x44, 0x41, 0x54]), baseCompressed),
+    baseIend,
+  ])
+  assert.throws(() => parseRgbaPng(highBitIdatPng), /chunk 类型字节非法/)
+
+  const highBitIendPng = Buffer.concat([
+    pngSig,
+    baseIhdr,
+    baseIdat,
+    makePngChunk(Buffer.from([0xc9, 0x45, 0x4e, 0x44]), Buffer.alloc(0)),
+  ])
+  assert.throws(() => parseRgbaPng(highBitIendPng), /chunk 类型字节非法/)
 })

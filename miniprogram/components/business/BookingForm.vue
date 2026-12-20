@@ -2,6 +2,10 @@
   <view class="booking-form-card">
     <view class="form-header">
       <view class="tab-item active">国内租车</view>
+      <view class="all-stores-link" hover-class="all-stores-link--hover" @tap.stop="goToAllStores">
+        <text class="all-stores-link__text">全部门店</text>
+        <u-icon name="arrow-right" size="12" color="var(--dd-nav)" />
+      </view>
     </view>
 
     <view class="location-section">
@@ -90,6 +94,7 @@
       :title="pickerTitle"
       :data="pickerData"
       :selected-id="currentSelectedId"
+      :city-id="currentPickerCityId"
       :user-location="userLocation"
       @confirm="onPickerConfirm"
     />
@@ -204,6 +209,9 @@ const pickerTitle = ref('')
 const pickerData = ref<Array<CityOption | StoreOption>>([])
 const currentPickerTarget = ref<PickerTarget>('pickup')
 const currentSelectedId = ref('')
+const currentPickerCityId = computed(() =>
+  currentPickerTarget.value === 'pickup' ? pickupCityId.value : returnCityId.value
+)
 
 const duration = computed(() => {
   if (!pickupDate.value || !returnDate.value) {
@@ -397,6 +405,14 @@ function formatDisplayDate(date: string) {
 
 function formatWeekday(date: string) {
   return date ? dayjs(date).format('ddd') : ''
+}
+
+function goToAllStores() {
+  const cityId = pickupCityId.value.trim()
+  const url = cityId
+    ? `/pages/business/store/list?cityId=${encodeURIComponent(cityId)}`
+    : '/pages/business/store/list'
+  uni.navigateTo({ url })
 }
 
 function openCityPicker(target: PickerTarget) {
@@ -632,7 +648,27 @@ defineExpose({
 .form-header {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   margin-bottom: 16rpx;
+}
+
+.all-stores-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4rpx;
+  padding: 8rpx 12rpx;
+  border-radius: 999rpx;
+  color: var(--dd-nav);
+}
+
+.all-stores-link--hover {
+  background: var(--dd-teal-50);
+}
+
+.all-stores-link__text {
+  font-size: 26rpx;
+  font-weight: 500;
+  color: var(--dd-nav);
 }
 
 .tab-item {

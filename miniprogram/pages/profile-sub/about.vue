@@ -19,6 +19,13 @@
         <text class="label">微信公众号</text>
         <text class="value">叨叨房车</text>
       </view>
+      <view class="info-item info-item--clickable" hover-class="info-item--hover" @tap="openStoreList">
+        <text class="label">全国门店</text>
+        <view class="value-action">
+          <text class="value value--link">查看全部</text>
+          <u-icon name="arrow-right" size="14" color="var(--dd-nav)"></u-icon>
+        </view>
+      </view>
     </view>
     
     <view class="copyright">
@@ -33,6 +40,12 @@ import { receptionEntry } from '@/api/reception'
 const hotline = ref('')
 onMounted(() => { void receptionEntry().then(entry => { hotline.value = entry.hotline || '' }).catch(() => {}) })
 import { APP_VERSION } from '@/utils/app-version'
+
+const openStoreList = () => {
+  uni.navigateTo({
+    url: '/pages/business/store/list'
+  })
+}
 </script>
 
 <style scoped lang="scss">
@@ -98,6 +111,24 @@ import { APP_VERSION } from '@/utils/app-version'
     .value {
       font-size: $uni-font-size-base;
       color: var(--dd-text-secondary);
+    }
+
+    &.info-item--clickable {
+      align-items: center;
+    }
+
+    &.info-item--hover {
+      opacity: 0.72;
+    }
+
+    .value-action {
+      display: inline-flex;
+      align-items: center;
+      gap: 8rpx;
+    }
+
+    .value--link {
+      color: var(--dd-nav);
     }
   }
 }

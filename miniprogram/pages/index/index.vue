@@ -7,7 +7,7 @@
           <image class="navbar-wordmark" src="/static/brand/wordmark-official-transparent.png" mode="aspectFit" aria-label="叨叨房车" />
         </view>
         <view class="navbar-actions" :style="{ marginRight: `${menuSpace}px` }">
-          <view class="navbar-bell-btn" aria-label="站内通知">
+          <view class="navbar-bell-btn" aria-label="站内通知" @tap="openNotifications">
             <image class="navbar-bell-icon" src="/static/icons/bell.png" mode="aspectFit" />
             <view v-if="unreadCount > 0" class="navbar-bell-dot"></view>
           </view>
@@ -122,13 +122,16 @@
 
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
-import { onShow } from '@dcloudio/uni-app'
+import { onShow, onUnload } from '@dcloudio/uni-app'
 import NoticeBanner from '@/components/base/NoticeBanner.vue'
 import BookingForm from '@/components/business/BookingForm.vue'
 import ServiceGrid from '@/components/business/ServiceGrid.vue'
 import RentDatePicker from '@/components/business/RentDatePicker.vue'
 import { getBanners, getNotices, type BannerItem, type NoticeItem } from '@/api/content'
 import { getPosts } from '@/api/community'
+import { getUnreadNotifications } from '@/api/notification'
+import { getCurrentUser, getToken, NOTIFICATIONS_URL, requireLogin } from '@/utils/auth'
+import { AUTH_SESSION_CLEARED_EVENT } from '@/utils/auth-session'
 import { logger } from '@/utils/logger'
 import { richContentPlainText } from '@/utils/rich-content'
 
@@ -178,6 +181,9 @@ const fallbackNotices: NoticeItem[] = [
 const statusBarHeight = ref(0)
 const menuSpace = ref(0)
 const unreadCount = ref(0)
+let unreadRequestId = 0
+let unreadToken: string | null = null
+let unreadUserId: string | undefined
 
 const banners = ref<BannerItem[]>(fallbackBanners)
 const notices = ref<NoticeItem[]>(fallbackNotices)
@@ -317,6 +323,33 @@ function navigateTo(url: string) {
   uni.navigateTo({ url })
 }
 
+function openNotifications() {
+  if (requireLogin(NOTIFICATIONS_URL)) navigateTo(NOTIFICATIONS_URL)
+}
+
+function clearUnreadCount() {
+  unreadRequestId++
+  unreadToken = null
+  unreadUserId = undefined
+  unreadCount.value = 0
+}
+
+async function refreshUnreadCount() {
+  const requestId = ++unreadRequestId
+  const token = getToken()
+  const userId = getCurrentUser()?.id
+  if (!token || !userId || token !== unreadToken || userId !== unreadUserId) {
+    unreadCount.value = 0
+  }
+  unreadToken = token
+  unreadUserId = userId
+  if (!token || !userId) return
+
+  const count = await getUnreadNotifications().catch(() => 0)
+  if (requestId !== unreadRequestId) return
+  unreadCount.value = token === getToken() && userId === getCurrentUser()?.id ? count : 0
+}
+
 onMounted(() => {
   const systemInfo = uni.getSystemInfoSync()
   statusBarHeight.value = systemInfo.statusBarHeight || 0
@@ -328,7 +361,14 @@ onMounted(() => {
   // #endif
 })
 
+uni.$on(AUTH_SESSION_CLEARED_EVENT, clearUnreadCount)
+onUnload(() => {
+  uni.$off(AUTH_SESSION_CLEARED_EVENT, clearUnreadCount)
+  clearUnreadCount()
+})
+
 onShow(() => {
+  void refreshUnreadCount()
   loadHomeContent()
 })
 </script>
