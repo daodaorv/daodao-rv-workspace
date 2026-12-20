@@ -51,6 +51,8 @@
 
 订单本人调用 POST /api/v1/payments，amount 为总额（元），paymentMethod 为微信或支付宝渠道，splitPayment 包含余额及该渠道余款。组合支付从 data.balanceAmount 和 data.channelPayment 读取余额与渠道单，使用渠道单的 paymentParams 调起原生支付，按其 paymentNo 查单。同一待支付订单重试时须重新验密及获取渠道授权，保持原金额拆分、渠道和付款人，复用原渠道单号。例：199.95 元订单扣余额 120.03 元，渠道支付 79.92 元，重试不重复扣余额。单独支付仍读取原顶层支付单。
 
+租赁订单详情仅向本人返回 bankTransferAllowed。订单须待支付、实付金额为正、没有成功支付或其他渠道待支付记录，才允许转账。支付页在订单未核实或刷新失败时关闭付款入口，支持原地重载。转账页独立核实订单标识、状态、bankTransferAllowed 为 true 且 pendingSplitPayment 为 null 后再读取收款配置，按服务端 actualAmount 展示金额，忽略路由金额。
+
 租赁订单详情仅向本人提供可空的 pendingSplitPayment，包含 paymentNo、paymentMethod、balanceCents、channelCents。重进页面或回到前台后按该记录恢复原渠道和金额，钱包可用余额已为零也可续付。恢复请求携带 retryPaymentNo，原单已失效、订单归属或拆分不符时拒绝重建。
 
 ## 租赁订单转账凭证（当前契约）

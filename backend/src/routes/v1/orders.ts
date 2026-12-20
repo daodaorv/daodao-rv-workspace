@@ -890,7 +890,12 @@ async function enrichOrderPayloads(
 
     return {
       ...basePayload,
-      ...(options.splitAccountId === order.accountId ? { pendingSplitPayment: pendingRentalSplit(order, payments) } : {}),
+      ...(options.splitAccountId === order.accountId ? {
+        pendingSplitPayment: pendingRentalSplit(order, payments),
+        bankTransferAllowed: order.status === 'pending' && order.actualAmount > 0 &&
+          !payments.some(payment => payment.orderId === order.id && (payment.status === 'success' ||
+            (payment.status === 'pending' && payment.paymentMethod !== 'bank_transfer')))
+      } : {}),
       hasRated: ratingId !== null,
       ratingId,
       ...(hasVehicleChange ? { paymentReconciliation: {

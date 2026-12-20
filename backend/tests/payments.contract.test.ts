@@ -310,6 +310,8 @@ describe('租赁保证金在线支付', () => {
     await cleanupWalletArtifacts(customerAccountId)
     await resetWalletBalance(customerAccountId, 12003)
     const before = await walletSnapshot()
+    const detail = (token: string) => app.inject({ url: '/api/v1/orders/' + created.orderNo, headers: { authorization: 'Bearer ' + token } })
+    expect((await detail(accessToken)).json().data.bankTransferAllowed).toBe(true)
     expect((await pay({ retryPaymentNo: 'missing' })).statusCode).toBe(400)
     expect(await walletSnapshot()).toEqual(before)
     const first = await pay()
@@ -320,8 +322,9 @@ describe('租赁保证金在线支付', () => {
     const after = await walletSnapshot()
     expect(after.account.balance).toBe(before.account.balance - 12003)
     expect(after.account.balance).toBe(0)
-    const detail = (token: string) => app.inject({ url: '/api/v1/orders/' + created.orderNo, headers: { authorization: 'Bearer ' + token } })
-    const split = (await detail(accessToken)).json().data.pendingSplitPayment
+    const summary = (await detail(accessToken)).json().data
+    expect(summary.bankTransferAllowed).toBe(false)
+    const split = summary.pendingSplitPayment
     expect(split).toEqual({ paymentNo: original.paymentNo, paymentMethod: provider, balanceCents: 12003, channelCents: 7992 })
     expect((await detail(adminToken)).json().data?.pendingSplitPayment).toBeUndefined()
     expect((await pay({ retryPaymentNo: 'other-order' })).statusCode).toBe(400)

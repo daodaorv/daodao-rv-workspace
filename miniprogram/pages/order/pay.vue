@@ -18,14 +18,20 @@
         splitor-color="var(--dd-ink)"
         @timeup="onTimeUp"
       />
-      <view class="hero-amount">
+      <view v-if="paymentReady" class="hero-amount">
         <text class="currency">¥</text>
         <text class="amount">{{ orderAmount.toFixed(2) }}</text>
       </view>
       <text class="hero-order">订单号：{{ orderNo || '--' }}</text>
     </view>
 
-    <view class="section-card">
+    <view v-if="!paymentReady" class="section-card">
+      <text v-if="refreshing">正在核实订单…</text>
+      <text v-else-if="pendingSplit">请返回原{{ pendingSplit.paymentMethod === 'wechat' ? '微信' : '支付宝' }}小程序继续支付余款。</text>
+      <text v-else>暂时无法确认订单可支付，请重新核实订单。</text>
+      <button v-if="!refreshing" @tap="loadPageData">重新加载订单</button>
+    </view>
+    <view v-else class="section-card">
       <view class="section-title">支付方式</view>
 
       <view class="payment-row">
@@ -128,7 +134,7 @@
       </view>
     </view>
 
-    <view class="bottom-bar">
+    <view v-if="paymentReady" class="bottom-bar">
       <view class="total-copy">
         <text class="label">本次应付</text>
         <view class="price">
@@ -228,6 +234,10 @@ const useBalance = ref(false)
 const pendingSplit = ref<PendingSplitPayment | null>(null)
 let loadVersion = 0
 const refreshing = ref(false)
+let verifiedId = ''
+const transferAllowed = ref(false)
+const paymentReady = computed(() => !!orderId.value && !refreshing.value &&
+  (!pendingSplit.value || pendingSplit.value.paymentMethod === nativePayment))
 const nativePayment = getNativePaymentProvider()
 const defaultPayment: SelectedPaymentMethod = nativePayment
 const selectedPayment = ref<SelectedPaymentMethod>(defaultPayment)
@@ -235,7 +245,7 @@ const isCampsiteOrder = computed(() => orderType.value === 'campsite')
 const isTourOrder = computed(() => orderType.value === 'tour')
 const transferEnabled = ref(false)
 const requiresSinglePayment = computed(() => vehicleChangePayment.value || isCampsiteOrder.value || isTourOrder.value)
-const allowsBankTransfer = computed(() => !pendingSplit.value && transferEnabled.value && !requiresSinglePayment.value)
+const allowsBankTransfer = computed(() => paymentReady.value && transferAllowed.value && !pendingSplit.value && transferEnabled.value && !requiresSinglePayment.value)
 
 const canSplitPayment = computed(() => !requiresSinglePayment.value
   && (selectedPayment.value === 'wechat' || selectedPayment.value === 'alipay'))
@@ -314,7 +324,7 @@ const onTimeUp = () => {
 }
 
 const toggleBalance = (event: any) => {
-  if (submitting.value || refreshing.value || pendingSplit.value) return
+  if (submitting.value || !paymentReady.value || pendingSplit.value) return
   const nextValue = Boolean(event.detail.value)
 
   if (nextValue && !canUseBalance.value) {
@@ -335,7 +345,7 @@ const toggleBalance = (event: any) => {
 }
 
 const selectPayment = (paymentMethod: ExternalPaymentMethod) => {
-  if (submitting.value || refreshing.value || pendingSplit.value) return
+  if (submitting.value || !paymentReady.value || pendingSplit.value) return
   if (paymentMethod === 'bank_transfer' && !allowsBankTransfer.value) return
   if (isBalanceCovered.value) {
     return
@@ -384,7 +394,9 @@ const queryPaymentStatus = async (paymentNo: string) => {
 const doPayment = async (paymentData: CreatePaymentParams): Promise<PayResult> => {
   if (paymentData.paymentMethod === 'wechat' || paymentData.paymentMethod === 'alipay') {
     if (paymentData.paymentMethod !== nativePayment) throw new Error('请在对应小程序内使用在线支付')
+    const version = loadVersion
     paymentData.authCode = await getPaymentAuthCode(paymentData.paymentMethod)
+    if (pageDisposed || !paymentReady.value || version !== loadVersion) throw new Error('订单信息已刷新，请重新确认支付')
   }
   const result = isCampsiteOrder.value
     ? await createCampsitePayment(paymentData.orderNo || orderNo.value, {
@@ -505,8 +517,9 @@ const loadOrderSummary = async (currentOrderNo: string, version: number) => {
         ? (await getTourBookingDetail(currentOrderNo)).data
         : await getOrderDetail(currentOrderNo)
     if (version !== loadVersion || currentOrderNo !== orderNo.value || pageDisposed) return
-    orderId.value = order.id || ''
+    if (!order.id?.trim() || order.orderNo !== currentOrderNo || (verifiedId && order.id !== verifiedId)) throw new Error('订单信息不一致')
     const amountSource = order as {
+      bankTransferAllowed?: boolean
       pendingSplitPayment?: PendingSplitPayment | null
       paymentDeadline?: string | null
       status?: string | { code: string }
@@ -524,8 +537,12 @@ const loadOrderSummary = async (currentOrderNo: string, version: number) => {
     orderAmount.value = vehicleChangePayment.value ? Number(amountSource.paymentReconciliation?.topUpAmount ?? 0) : Number(
       amountSource.actualAmount ?? amountSource.actualPrice ?? amountSource.totalAmount ?? amountSource.totalPrice ?? 0
     )
+    const rental = orderType.value === 'vehicle'
+    if ((!vehicleChangePayment.value && status !== (rental ? 'pending' : 'pending_payment')) ||
+        !Number.isFinite(orderAmount.value) || orderAmount.value <= 0 ||
+        (rental && amountSource.pendingSplitPayment === undefined)) throw new Error('订单暂不可支付')
     const split = orderType.value === 'vehicle' && status === 'pending' ? amountSource.pendingSplitPayment : null
-    if (split && (order.orderNo !== currentOrderNo || !split.paymentNo || !['wechat', 'alipay'].includes(split.paymentMethod) ||
+    if (split && (typeof split.paymentNo !== 'string' || !split.paymentNo.trim() || !['wechat', 'alipay'].includes(split.paymentMethod) ||
         ![split.balanceCents, split.channelCents].every(value => Number.isSafeInteger(value) && value > 0) ||
         split.balanceCents + split.channelCents !== Math.round(orderAmount.value * 100))) throw new Error('未决组合支付金额或订单不一致')
     if (pendingSplit.value || split) {
@@ -533,6 +550,9 @@ const loadOrderSummary = async (currentOrderNo: string, version: number) => {
       useBalance.value = !!split
     }
     pendingSplit.value = split ?? null
+    transferAllowed.value = rental && amountSource.bankTransferAllowed === true && !split
+    verifiedId = order.id
+    orderId.value = order.id
   } catch (error) {
     if (version !== loadVersion) return
     orderId.value = ''
@@ -558,6 +578,8 @@ const loadPageData = async () => {
 
   const version = ++loadVersion
   refreshing.value = true
+  orderId.value = ''
+  transferAllowed.value = false
   await Promise.all([loadOrderSummary(orderNo.value, version), loadWalletBalance(version), getTransferRecipient().then(recipient => {
     if (version === loadVersion) transferEnabled.value = recipient.enabled
   }).catch(error => { if (version === loadVersion) transferEnabled.value = false; logger.error('加载转账配置失败', error) })])
@@ -573,11 +595,7 @@ const handlePay = async () => {
     return
   }
 
-  if (submitting.value || refreshing.value) return
-  if (pendingSplit.value && nativePayment !== pendingSplit.value.paymentMethod) {
-    uni.showToast({ title: '请返回原支付渠道继续付款', icon: 'none' })
-    return
-  }
+  if (submitting.value || !paymentReady.value) return
 
   if (!isBalanceCovered.value && selectedPayment.value === 'bank_transfer') {
     if (!allowsBankTransfer.value) {
@@ -626,6 +644,7 @@ const handlePay = async () => {
     return
   }
 
+  const confirmedVersion = loadVersion
   submitting.value = true
 
   try {
@@ -634,7 +653,7 @@ const handlePay = async () => {
       paymentPassword = (await paymentPasswordPrompt.value?.ask()) ?? ''
       if (!/^\d{6}$/.test(paymentPassword)) { if (paymentPassword) uni.showToast({ title: '请输入6位数字支付密码', icon: 'none' }); return }
     }
-    if (pageDisposed) return
+    if (pageDisposed || !paymentReady.value || confirmedVersion !== loadVersion) return
     const paymentData: CreatePaymentParams = {
       orderId: orderId.value,
       orderNo: orderNo.value,
@@ -698,7 +717,7 @@ const getCachedOrder = (currentOrderNo: string) => {
 
 const setupPayPage = (options: Record<string, any>) => {
   orderNo.value = options.orderNo || ''
-  orderAmount.value = Number(options.amount || 0)
+  verifiedId = options.orderId || ''
   const cachedOrder = getCachedOrder(orderNo.value)
   orderType.value = options.orderType || cachedOrder?.orderType || 'vehicle'
   if (!allowsBankTransfer.value && selectedPayment.value === 'bank_transfer') {
@@ -731,6 +750,10 @@ onShow(() => {
 
   if (isLoggedIn()) {
     void loadPageData()
+  } else {
+    loadVersion++
+    orderId.value = ''
+    refreshing.value = false
   }
 })
 
