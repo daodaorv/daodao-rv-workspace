@@ -64,7 +64,7 @@
         <textarea v-model="draft.reviewRemark" maxlength="1000" placeholder="审核备注（必填）" />
       </template>
       <textarea v-model="draft.riskNotes" maxlength="1000" placeholder="风险备注（选填）" />
-      <button class="action action-primary" :loading="busy" :disabled="busy || refreshRequired" @tap="save">{{ draft.mode === 'create' ? '保存企业需求' : '保存审核结果' }}</button>
+      <button class="action action-primary" :loading="busy" :disabled="busy || (draft.mode === 'review' && refreshRequired)" @tap="save">{{ draft.mode === 'create' ? '保存企业需求' : '保存审核结果' }}</button>
     </view>
   </view>
 </template>
@@ -172,7 +172,7 @@ function createPayload(form) {
 function save() {
   return run(async active => {
     const form = draft.value
-    if (!form || refreshRequired.value) return
+    if (!form || (form.mode === 'review' && refreshRequired.value)) return
     if (form.mode === 'create') {
       await request(base, { method: 'POST', data: createPayload(form) })
     } else {

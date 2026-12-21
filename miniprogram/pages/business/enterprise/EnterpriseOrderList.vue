@@ -56,6 +56,7 @@ const page = ref(1)
 const pageSize = ref(20)
 const total = ref(0)
 const attemptedPage = ref(1)
+let requestVersion = 0
 const yuan = (cents: number) => Number.isSafeInteger(cents) ? `¥${(cents / 100).toFixed(2)}` : '待核查'
 function dateLabel(value: string) {
   const date = new Date(value)
@@ -63,20 +64,22 @@ function dateLabel(value: string) {
 }
 
 async function load(next: number) {
-  if (!props.loadPage || loading.value) return
+  if (!props.loadPage) return
+  const version = ++requestVersion
   attemptedPage.value = next
   loading.value = true
   error.value = ''
   try {
     const result = await props.loadPage({ page: next, pageSize: pageSize.value })
+    if (version !== requestVersion) return
     items.value = result.items
     total.value = result.total
     page.value = result.page
     pageSize.value = result.pageSize
   } catch {
-    error.value = '企业订单加载失败，请重试'
+    if (version === requestVersion) error.value = '企业订单加载失败，请重试'
   } finally {
-    loading.value = false
+    if (version === requestVersion) loading.value = false
   }
 }
 
@@ -84,6 +87,7 @@ function openDetail(id: string) {
   uni.navigateTo({ url: `/pages/business/enterprise/detail?id=${encodeURIComponent(id)}` })
 }
 
+defineExpose({ refresh: () => load(page.value) })
 onMounted(() => { void load(1) })
 </script>
 

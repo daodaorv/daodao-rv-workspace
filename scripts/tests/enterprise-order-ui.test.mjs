@@ -13,7 +13,7 @@ function setup(file, globals) {
   assert.deepEqual(errors, [])
   assert.deepEqual(compileTemplate({ source: descriptor.template.content, filename: file, id: 'test' }).errors, [])
   const script = descriptor.scriptSetup.content.replace(/^import\b[\s\S]*?\bfrom ['"][^'"]+['"];?$/gm, '')
-  const context = createContext({ defineEmits: () => () => {}, ref, computed: fn => ({ get value() { return fn() } }), ...globals })
+  const context = createContext({ defineEmits: () => () => {}, defineExpose() {}, ref, computed: fn => ({ get value() { return fn() } }), ...globals })
   const run = js => runInContext(js, context)
   run(ts.transpileModule(script, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None } }).outputText)
   return run
@@ -21,7 +21,7 @@ function setup(file, globals) {
 const mini = 'miniprogram/pages/business/enterprise/'
 assert.match(source('miniprogram/pages/profile/index.vue'), /enterprise\/booking\?view=orders/)
 assert.match(source(mini + 'booking.vue'), /query\?\.view === 'orders'/)
-assert.match(source(mini + 'booking.vue'), /<EnterpriseOrderList v-if="showOrders" :load-page="loadOrders" \/>/)
+assert.match(source(mini + 'booking.vue'), /<EnterpriseOrderList v-if="showOrders" ref="orderList" :load-page="loadOrders" \/>/)
 const requests = [], navigation = []
 let mount, failList = true, empty = false
 const list = setup(mini + 'EnterpriseOrderList.vue', {
@@ -348,11 +348,10 @@ assert.equal(buildQuote('123.45', false, true).enterpriseConfirmed, true)
 assert.equal(buildQuote('', true, true).amount, 0)
 assert.equal(buildQuote('', true, true).isFree, true)
 assert.equal(buildQuote('', true, false), null)
-let locked = true, quoteWrites = 0, quoteRefresh = 0
+let locked = true, quoteWrites = 0
 const mobileQuote = setup('mobile-admin/pages/enterprise-orders/EnterpriseSubOrderQuote.vue', {
   enterpriseQuotePayload: buildQuote, proofReviewError: sharedGlobals.proofReviewError,
   onBeforeUnmount() {}, getSessionAccountId: () => 'staff',
-  defineEmits: () => () => { quoteRefresh++ },
   defineProps: () => ({ subOrderId: 'sub', get locked() { return locked }, requote: async (id, amount, enterpriseConfirmed, isFree) => {
     assert.equal(id, 'sub')
     assert.equal(amount, 123.45)
@@ -371,7 +370,6 @@ assert.equal(quoteWrites, 0)
 mobileQuote('confirmed.value = true')
 await mobileQuote('save()')
 assert.equal(quoteWrites, 1)
-assert.equal(quoteRefresh, 1)
 console.log('子单报价模拟：未确认、锁定、零价非免费和超两位小数均不提交，明确免费与正数元报价分别编码')
 
 test('门店履约在确认后按最新 canFulfill 决定是否提交', async () => {
@@ -402,4 +400,115 @@ test('门店履约在确认后按最新 canFulfill 决定是否提交', async ()
   await allowed
   assert.equal(writes, 1)
   assert.equal(reads, 3)
+})
+
+test('PC 凭证翻页失败也释放旧预览', async () => {
+  let revoked = 0
+  const run = setup('admin-console/src/modules/enterprise/pages/EnterpriseProofReview.vue', {
+    onMounted() {}, onBeforeUnmount() {}, proofReviewError: cause => cause.message,
+    URL: { revokeObjectURL: () => { revoked++ } },
+    defineProps: () => ({ actions: { list: async () => { throw Error('读取失败') } } })
+  })
+  run("imageUrl.value = 'blob:old'")
+  await run('load(2)')
+  assert.equal(run('imageUrl.value'), '')
+  assert.equal(revoked, 1)
+  assert.equal(run('error.value'), '读取失败')
+})
+
+test('PC 报价失败后重试同步当前列表与详情金额', async () => {
+  let fail = true
+  const run = setup('admin-console/src/modules/enterprise/pages/EnterpriseMasterOrdersPage.vue', {
+    onMounted() {}, inject: () => null, routeLocationKey: {},
+    enterpriseQuotePayload: () => ({ amount: 100, enterpriseConfirmed: true }),
+    proofReviewError: cause => cause.message,
+    requoteEnterpriseSubOrder: async () => { if (fail) throw Error('报价失败') },
+    fetchEnterpriseMasterOrderDetail: async () => ({ id: 'master', actualAmount: 10000, subOrders: [{ id: 'sub' }] })
+  })
+  run("selected.value = { id: 'master', actualAmount: 0, subOrders: [{ id: 'sub' }] }; items.value = [{ id: 'master', actualAmount: 0 }]; quoteId.value = 'sub'")
+  await run('saveQuote()')
+  assert.equal(run('error.value'), '报价失败')
+  fail = false
+  await run('saveQuote()')
+  assert.equal(run('selected.value.actualAmount'), 10000)
+  assert.equal(run('items.value[0].actualAmount'), 10000)
+  assert.equal(run('error.value'), '')
+})
+
+test('小程序返回和下拉刷新当前订单页', async () => {
+  let show, pull, refreshed = 0, stopped = 0
+  const refreshedRun = setup(mini + 'booking.vue', {
+    reactive: value => value, onLoad() {}, onShow: fn => { show = fn }, onPullDownRefresh: fn => { pull = fn },
+    useUserStore: () => ({ syncUserInfoFromStorage() {} }), isLoggedIn: () => true, hasMainlandMobile: () => true,
+    refreshFixture: async () => { refreshed++ }, uni: { stopPullDownRefresh: () => { stopped++ } }
+  })
+  refreshedRun('showOrders.value = true')
+  refreshedRun('orderList.value = { refresh: refreshFixture }')
+  await show()
+  await pull()
+  assert.equal(refreshed, 2)
+  assert.equal(stopped, 1)
+})
+
+test('移动遗留的审核冲突不阻止新建', async () => {
+  let show, posted = false
+  const run = setup('mobile-admin/pages/enterprise-orders/bookings.vue', {
+    onShow: fn => { show = fn }, onUnload() {}, getSessionAccountId: () => 'staff', requireSession: () => true,
+    request: async (path, options) => {
+      if (options?.method === 'POST') posted = true
+      return { requests: [], pagination: { current: 1, pages: 1 } }
+    }, uni: { showToast() {} }
+  })
+  await show()
+  run("refreshRequired.value = true; draft.value = { mode: 'create', companyName: '企业', contactName: '员工', contactPhone: '13800000000', startDate: '2027-01-01', startTime: '09:00', endDate: '2027-01-02', endTime: '09:00' }")
+  await run('save()')
+  assert.equal(posted, true)
+})
+
+test('移动报价写入期间详情刷新延后，失败后仍能刷新', async () => {
+  let resolveSave, rejectSave, reads = 0
+  const run = setup('mobile-admin/pages/enterprise-orders/platform.vue', {
+    onLoad() {}, onShow() {}, onUnload() {}, getSessionAccountId: () => 'staff', requireSession: () => true,
+    requoteEnterpriseSubOrder: () => new Promise((resolve, reject) => { resolveSave = resolve; rejectSave = reject }),
+    request: async () => { reads++; return { id: 'master', actualAmount: reads * 100 } }
+  })
+  run("detailId.value = 'master'; detail.value = { id: 'master', actualAmount: 0 }")
+  const saving = run("saveDetailQuote('sub', 1, true, false)")
+  await run('load()')
+  assert.equal(reads, 0)
+  assert.equal(run('detail.value.actualAmount'), 0)
+  resolveSave()
+  await saving
+  assert.equal(run('detail.value.actualAmount'), 100)
+  const failing = run("saveDetailQuote('sub', 2, true, false)")
+  await run('load()')
+  rejectSave(Error('保存失败'))
+  await assert.rejects(failing, /保存失败/)
+  assert.equal(run('detail.value.actualAmount'), 200)
+})
+
+test('小程序订单摘要忽略较旧刷新结果并可在失败后重试', async () => {
+  const pending = []
+  const run = setup(mini + 'EnterpriseOrderList.vue', {
+    onMounted() {}, defineProps: () => ({ loadPage: query => new Promise((resolve, reject) => pending.push({ query, resolve, reject })) })
+  })
+  run('page.value = 2')
+  const old = run('load(page.value)')
+  const latest = run('load(page.value)')
+  for (const { query } of pending) assert.equal(query.page, 2)
+  const result = (paymentStatus, paidAmount) => ({ items: [{ paymentStatus, paidAmount }], page: 2, total: 21, pageSize: 20 })
+  pending[1].resolve(result('paid', 12345))
+  await latest
+  pending[0].resolve(result('unpaid', 0))
+  await old
+  assert.equal(run('items.value[0].paymentStatus'), 'paid')
+  assert.equal(run('items.value[0].paidAmount'), 12345)
+  const failed = run('load(page.value)')
+  pending[2].reject(Error('网络失败'))
+  await failed
+  assert.match(run('error.value'), /重试/)
+  const retry = run('load(attemptedPage.value)')
+  pending[3].resolve(result('paid', 12345))
+  await retry
+  assert.equal(run('error.value'), '')
 })

@@ -4,7 +4,7 @@
       <button :class="{ active: !showOrders }" @tap="showBooking">申请用车</button>
       <button :class="{ active: showOrders }" @tap="showOrders = true">企业订单</button>
     </view>
-    <EnterpriseOrderList v-if="showOrders" :load-page="loadOrders" />
+    <EnterpriseOrderList v-if="showOrders" ref="orderList" :load-page="loadOrders" />
     <view v-show="!showOrders">
     <view class="hero">
       <text class="hero-title">企业团建需求</text>
@@ -141,6 +141,7 @@ type FlagField = 'contractRequired' | 'invoiceRequired' | 'creditRequired'
 
 const redirectUrl = '/pages/business/enterprise/booking'
 const showOrders = ref(false)
+const orderList = ref<InstanceType<typeof EnterpriseOrderList> | null>(null)
 const loadOrders = async (query: { page: number; pageSize: number }) => (await getMyEnterpriseMasterOrders(query)).data
 const user = useUserStore()
 const needsPhone = ref(false)
@@ -309,12 +310,14 @@ onShow(() => {
     return
   }
   if (needsPhone.value) latestRequest.value = null
-  if (!showOrders.value) void loadLatestRequest()
+  if (showOrders.value) return orderList.value?.refresh()
+  return loadLatestRequest()
 })
 
-onPullDownRefresh(() => {
-  if (showOrders.value) uni.stopPullDownRefresh()
-  else void loadLatestRequest()
+onPullDownRefresh(async () => {
+  if (!showOrders.value) return loadLatestRequest()
+  try { await orderList.value?.refresh() }
+  finally { uni.stopPullDownRefresh() }
 })
 </script>
 

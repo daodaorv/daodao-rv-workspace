@@ -67,6 +67,8 @@ async function run(operation: () => Promise<void>) {
 }
 
 async function read(nextPage: number) {
+  closeImage()
+  rows.value = []
   const result = await props.actions?.list({ reviewStatus: reviewStatus.value, page: nextPage, pageSize: pageSize.value })
   if (!active || !result) return
   rows.value = result.items

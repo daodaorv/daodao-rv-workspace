@@ -3,8 +3,8 @@
     <view v-if="error" class="error">{{ error }}</view>
     <template v-if="detailId">
       <view class="toolbar">
-        <button class="action" :disabled="busy" @tap="showList">返回主订单列表</button>
-        <button class="action" :disabled="busy" @tap="load()">刷新详情</button>
+        <button class="action" :disabled="busy || pendingQuote" @tap="showList">返回主订单列表</button>
+        <button class="action" :disabled="busy || pendingQuote" @tap="load()">刷新详情</button>
       </view>
       <template v-if="detail">
         <view class="card">
@@ -29,7 +29,7 @@
             <view>{{ sub.subOrderNo }} · {{ status('subOrder', sub.status) }}</view>
             <view>{{ sub.vehicle?.name || '待分配车辆' }} {{ sub.vehicle?.licensePlate || '' }} · {{ status('inventory', sub.inventoryStatus) }}</view>
             <view>报价 {{ sub.isFree === true ? '免费' : sub.quoteAmount > 0 ? money(sub.quoteAmount) : '待报价' }} · 应收 {{ money(sub.actualAmount) }}</view>
-            <EnterpriseSubOrderQuote :sub-order-id="sub.id" :requote="requoteEnterpriseSubOrder" :locked="['proof_pending', 'paid'].includes(detail.paymentStatus)" @refresh="load()" />
+            <EnterpriseSubOrderQuote :sub-order-id="sub.id" :requote="saveDetailQuote" :disabled="busy || pendingQuote" :locked="['proof_pending', 'paid'].includes(detail.paymentStatus)" />
           </view>
         </view>
         <view class="card">
@@ -107,6 +107,8 @@ function resetSearch() {
 const total = ref(0)
 const page = ref(1)
 const busy = ref(false)
+const pendingQuote = ref(false)
+let reloadAfterQuote = false
 const error = ref('')
 const money = cents => Number.isSafeInteger(cents) ? `¥${(cents / 100).toFixed(2)}` : '待核查'
 
@@ -120,7 +122,28 @@ function clearResults() {
   detail.value = null
 }
 
+async function saveDetailQuote(id, amount, confirmed, isFree) {
+  if (busy.value || pendingQuote.value || !detailId.value || !requireSession()) return
+  const account = getSessionAccountId()
+  const version = revision
+  pendingQuote.value = true
+  try {
+    await requoteEnterpriseSubOrder(id, amount, confirmed, isFree)
+    reloadAfterQuote = true
+  } finally {
+    pendingQuote.value = false
+    const refresh = reloadAfterQuote
+    reloadAfterQuote = false
+    if (version === revision && (refresh || account !== getSessionAccountId())) await load()
+  }
+}
+
 async function load(nextPage = 1) {
+  if (pendingQuote.value) {
+    reloadAfterQuote = true
+    if (displayedAccount !== undefined && displayedAccount !== getSessionAccountId()) clearResults()
+    return
+  }
   const version = ++revision
   const account = getSessionAccountId()
   if (displayedAccount !== undefined && displayedAccount !== account) {
@@ -130,7 +153,7 @@ async function load(nextPage = 1) {
     clearResults()
   }
   displayedAccount = account
-  if (nextPage === 1) clearResults()
+  if (nextPage === 1 && !detailId.value) clearResults()
   if (!requireSession()) {
     clearResults()
     busy.value = false
@@ -166,6 +189,7 @@ function openDetail(id) {
 }
 
 function showList() {
+  if (pendingQuote.value) return
   detailId.value = ''
   detail.value = null
   return load()

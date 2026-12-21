@@ -5,7 +5,7 @@
         <h1>企业主订单</h1>
         <p>统一收款、共享保证金与子订单履约</p>
       </div>
-      <button class="btn" :disabled="loading" @click="load(page)">刷新</button>
+      <button class="btn" :disabled="loading || quoteBusy" @click="load(page)">刷新</button>
     </header>
     <form class="filters" @submit.prevent="search">
       <label>
@@ -18,8 +18,8 @@
           <option v-for="item in enterpriseMasterStatusOptions" :key="item.value" :value="item.value">{{ item.label }}</option>
         </select>
       </label>
-      <button type="submit" class="btn btn-primary" :disabled="loading">查询</button>
-      <button type="button" class="btn" :disabled="loading" @click="keyword = ''; statusFilter = ''; search()">清除条件</button>
+      <button type="submit" class="btn btn-primary" :disabled="loading || quoteBusy">查询</button>
+      <button type="button" class="btn" :disabled="loading || quoteBusy" @click="keyword = ''; statusFilter = ''; search()">清除条件</button>
     </form>
     <div v-if="error" class="error">{{ error }}</div>
     <div class="table" role="region" aria-label="企业主订单列表" tabindex="0">
@@ -40,7 +40,7 @@
           <span>{{ balance(item.paidAmount) }}</span>
           <span>{{ item.subOrders?.length || 0 }}</span>
           <span>{{ balance(item.guaranteeAmount) }}</span>
-          <button class="link" @click="toggle(item.id)">{{ selected?.id === item.id ? '收起' : '详情' }}</button>
+          <button class="link" :disabled="quoteBusy" @click="toggle(item.id)">{{ selected?.id === item.id ? '收起' : '详情' }}</button>
         </div>
         <div v-if="selected?.id === item.id" class="detail">
           <div class="detail-head">
@@ -98,9 +98,9 @@
       <div v-if="!items.length && !loading" class="empty">暂无企业主订单</div>
     </div>
     <nav v-if="total > pageSize || page > 1" aria-label="企业主订单分页" class="pager">
-      <button class="btn" :disabled="loading || page === 1" @click="load(page - 1)">上一页</button>
+      <button class="btn" :disabled="loading || quoteBusy || page === 1" @click="load(page - 1)">上一页</button>
       <span>第 {{ page }} 页 · 共 {{ total }} 单</span>
-      <button class="btn" :disabled="loading || page * pageSize >= total" @click="load(page + 1)">下一页</button>
+      <button class="btn" :disabled="loading || quoteBusy || page * pageSize >= total" @click="load(page + 1)">下一页</button>
     </nav>
   </section>
 </template>
@@ -131,6 +131,7 @@ async function saveQuote() {
   const order = selected.value
   const payload = quotePayload.value
   if (!order || quoteLocked.value || quoteBusy.value || !payload || !order.subOrders.some(sub => sub.id === quoteId.value)) return
+  error.value = ''
   quoteBusy.value = true
   try {
     await requoteEnterpriseSubOrder(quoteId.value, payload.amount, payload.enterpriseConfirmed, payload.isFree)
@@ -145,7 +146,9 @@ async function saveQuote() {
 async function refreshQuoteDetail(id: string) {
   const version = detailVersion
   const detail = await fetchEnterpriseMasterOrderDetail(id)
-  if (version === detailVersion && selected.value?.id === id) selected.value = detail
+  if (version !== detailVersion || selected.value?.id !== id) return
+  selected.value = detail
+  items.value = items.value.map(item => item.id === id ? { ...item, actualAmount: detail.actualAmount } : item)
 }
 const money = (value:number) => (value / 100).toFixed(2)
 const balance = (value: number) => Number.isFinite(value) ? `¥${money(value)}` : '待核查'
@@ -157,12 +160,12 @@ const page = ref(1), pageSize = 50, total = ref(0)
 let detailVersion = 0
 const keyword = ref(''), appliedKeyword = ref(''), statusFilter = ref(''), appliedStatus = ref('')
 function search() {
-  if (loading.value) return
+  if (loading.value || quoteBusy.value) return
   appliedKeyword.value = keyword.value.trim(); appliedStatus.value = statusFilter.value; items.value = []; total.value = 0; page.value = 1
   return load(1)
 }
 async function load(target: number) {
-  if (loading.value || target < 1) return
+  if (loading.value || quoteBusy.value || target < 1) return
   loading.value = true; error.value = ''; detailVersion++; selected.value = null
   try {
     const result = await fetchEnterpriseMasterOrders({ page: target, pageSize, ...(appliedStatus.value ? { status: appliedStatus.value } : {}), ...(appliedKeyword.value ? { keyword: appliedKeyword.value } : {}) })
@@ -171,7 +174,7 @@ async function load(target: number) {
   finally { loading.value = false }
 }
 async function toggle(id: string) {
-  if (loading.value) return
+  if (loading.value || quoteBusy.value) return
   const version = ++detailVersion, closing = selected.value?.id === id
   selected.value = null; error.value = ''
   if (closing) return
