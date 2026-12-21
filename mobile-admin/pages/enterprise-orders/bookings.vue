@@ -24,7 +24,7 @@
         <view v-if="row.reviewRemark">审核备注：{{ row.reviewRemark }}</view>
         <view v-if="conversionBlocker(row)" class="blocker">{{ conversionBlocker(row) }}</view>
         <view class="toolbar">
-          <button class="action" v-if="!['converted','rejected','cancelled'].includes(row.status)" :disabled="busy" @tap="editDraft(row)">审核与准备状态</button>
+          <button class="action" v-if="canReview(row)" :disabled="busy" @tap="editDraft(row)">审核与准备状态</button>
           <button v-if="row.status === 'approved'" class="action action-primary" :disabled="busy || !!conversionBlocker(row)" @tap="convert(row)">生成企业订单</button>
           <button v-if="row.status === 'converted'" class="action" :disabled="busy" @tap="openMasterOrders">查看企业主订单</button>
         </view>
@@ -60,7 +60,7 @@
       <template v-else>
         <view>{{ draft.row.companyName }} · {{ draft.row.requestNo }}</view>
         <picker v-if="['pending','reviewing'].includes(draft.row.status)" :range="reviewOptions" range-key="label" @change="draft.status = reviewOptions[Number($event.detail.value)].code"><view>审核状态：{{ label(reviewOptions, draft.status) }}</view></picker>
-        <picker v-for="field in readinessFields.filter(field => field.code === 'contract' ? draft.row.contractRequired : field.code === 'credit' ? draft.row.creditRequired : true)" :key="field.key" :range="readinessChoices(field.code)" range-key="label" @change="draft[field.key] = readinessChoices(field.code)[Number($event.detail.value)].code"><view>{{ field.label }}：{{ label(readinessChoices(field.code), draft[field.key], draft.row.readinessSummary?.items?.find(item => item.code === field.code)?.statusText) }}</view></picker>
+        <picker v-for="field in readinessFields.filter(field => field.code === 'contract' ? draft.row.contractRequired : field.code === 'credit' ? draft.row.creditRequired : true)" :key="field.key" :range="readinessChoices(field.code, draft.row)" range-key="label" @change="draft[field.key] = readinessChoices(field.code, draft.row)[Number($event.detail.value)].code"><view>{{ field.label }}：{{ label(readinessChoices(field.code, draft.row), draft[field.key], draft.row.readinessSummary?.items?.find(item => item.code === field.code)?.statusText) }}</view></picker>
         <textarea v-model="draft.reviewRemark" maxlength="1000" placeholder="审核备注（必填）" />
       </template>
       <textarea v-model="draft.riskNotes" maxlength="1000" placeholder="风险备注（选填）" />
@@ -87,7 +87,17 @@ const statusOptions = options({ all: '全部', pending: '待处理', reviewing: 
 const scenarios = options({ enterprise_rental: '企业租赁', team_building: '团队建设', event_support: '活动保障', long_term_contract: '长期合作' })
 const reviewOptions = options({ none: '保持原状态', reviewing: '审核中', approved: '通过', rejected: '驳回', cancelled: '取消需求' })
 const readiness = options({ not_required: '不需要', pending: '待准备', ready: '已准备', blocked: '待处理问题' })
-const readinessChoices = code => code === 'contract' ? options({ signed: '已签署' }) : code === 'credit' ? options({ approved: '已通过' }) : readiness
+function canReview(row) {
+  return ['pending', 'reviewing', 'approved'].includes(row.status)
+}
+function readinessChoices(code, row) {
+  if (code !== 'contract' && code !== 'credit') return readiness
+  const choices = code === 'contract' ? options({ signed: '已签署' }) : options({ approved: '已通过' })
+  if (row.status === 'approved' && row[code + 'Required'] && row[code + 'Status'] === choices[0].code) {
+    choices.push({ code: 'blocked', label: '更正为受阻' })
+  }
+  return choices
+}
 const settlementMethods = options({ offline_bank_transfer: '对公转账', platform_balance: '平台余额', monthly_settlement: '月结' })
 const readinessLabels = { contract: '合同', invoice: '发票', credit: '授信', settlement: '结算' }
 const readinessFields = Object.keys(readinessLabels).map(code => ({ code, key: code + 'Status', label: readinessLabels[code] }))
@@ -155,7 +165,7 @@ function createDraft() {
   })
 }
 function editDraft(row) {
-  if (refreshRequired.value || owner !== getSessionAccountId() || !rows.value.includes(row)) return
+  if (refreshRequired.value || owner !== getSessionAccountId() || !rows.value.includes(row) || !canReview(row)) return
   error.value = ''
   draft.value = { mode: 'review', row, status: 'none', reviewRemark: row.reviewRemark, riskNotes: row.riskNotes, ...Object.fromEntries(readinessFields.map(({ key }) => [key, row[key]])) }
 }
@@ -176,13 +186,26 @@ function save() {
     if (form.mode === 'create') {
       await request(base, { method: 'POST', data: createPayload(form) })
     } else {
+      if (!canReview(form.row)) return
       const reviewRemark = String(form.reviewRemark ?? '').trim()
       if (!reviewRemark) throw new Error('请填写审核备注')
       if (!form.row.updatedAt) throw new Error('请刷新企业需求后再提交')
       const data = { expectedUpdatedAt: form.row.updatedAt, reviewRemark, riskNotes: form.riskNotes }
-      if (form.status !== 'none') data.status = form.status
-      for (const { key } of readinessFields) if (form[key] !== form.row[key]) data[key] = form[key]
-      await request(`${base}/${encodeURIComponent(form.row.id)}`, { method: 'PATCH', data })
+      for (const { key, code } of readinessFields) {
+        if (form[key] !== form.row[key] && readinessChoices(code, form.row).some(item => item.code === form[key])) data[key] = form[key]
+      }
+      const correcting = data.contractStatus === 'blocked' || data.creditStatus === 'blocked'
+      if (!correcting && form.status !== 'none') data.status = form.status
+      try {
+        await request(`${base}/${encodeURIComponent(form.row.id)}`, { method: 'PATCH', data })
+      } catch (cause) {
+        if (!correcting || cause.statusCode !== 409) throw cause
+        if (!active()) return
+        draft.value = null
+        await load(page.value, active)
+        if (active()) error.value = '企业需求状态已变化，请重新核对'
+        return
+      }
     }
     if (!active()) return
     draft.value = null

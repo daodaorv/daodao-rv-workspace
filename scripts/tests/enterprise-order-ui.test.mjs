@@ -577,6 +577,86 @@ test('小程序切订单下拉后，预约先返回不结束订单手势', async
   assert.equal(stops(), 1)
 })
 
+function readinessCorrectionFixture(pc, conflict = false) {
+  const record = {
+    id: 'approved-1', requestNo: 'EB-1', status: 'approved', updatedAt: '2026-12-21T10:00:00Z',
+    contractRequired: true, creditRequired: true, contractStatus: 'signed', creditStatus: 'approved',
+    readinessSummary: { items: [] }
+  }
+  const writes = []
+  let reads = 0, show
+  const list = () => {
+    reads++
+    return { requests: [{ ...record }], summary: {}, pagination: { current: 1, pages: 1 } }
+  }
+  const write = async data => {
+    writes.push(data)
+    if (conflict) {
+      record.status = 'converted'
+      throw pc ? new Error('企业需求已变化，请刷新后重试') : Object.assign(new Error('状态已变化'), { statusCode: 409 })
+    }
+  }
+  const run = pc ? setup('admin-console/src/modules/enterprise/pages/EnterpriseBookingsPage.vue', {
+    Error, reactive: value => value, useRouter: () => ({}), onMounted() {},
+    createEmptyEnterpriseBookingSummary: () => ({}), createDefaultEnterpriseBookingDraft: () => ({}),
+    createEnterpriseBookingReviewDraft: value => ({ ...value }),
+    buildEnterpriseBookingReviewPayload: (row, draft) => ({ id: row.requestNo, status: draft.status, reviewRemark: draft.reviewRemark.trim() }),
+    ENTERPRISE_BOOKING_STATUS_OPTIONS: [], ENTERPRISE_BOOKING_SCENARIO_OPTIONS: [], ENTERPRISE_READINESS_OPTIONS: [], ENTERPRISE_SETTLEMENT_OPTIONS: [],
+    fetchEnterpriseBookingRequests: list, normalizeEnterpriseBookingPayload: value => value,
+    updateEnterpriseBookingRequest: write, ElMessage: { success() {} }
+  }) : setup('mobile-admin/pages/enterprise-orders/bookings.vue', {
+    onShow: fn => { show = fn }, onUnload() {}, getSessionAccountId: () => 'staff', requireSession: () => true,
+    request: async (_path, options) => options?.method === 'PATCH' ? write(options.data) : list(),
+    uni: { showToast() {} }
+  })
+  return { run, writes, reads: () => reads, load: () => pc ? run('loadPage()') : show() }
+}
+
+for (const pc of [true, false]) {
+  const end = pc ? 'PC' : '移动'
+  const open = pc ? 'openReviewDrawer(requests.value[0])' : 'editDraft(rows.value[0])'
+  const save = pc ? 'submitReview()' : 'save()'
+  function choose(run, field) {
+    const key = `${field}Status`
+    if (pc) {
+      assert.equal(run(`canCorrectReadiness(selectedRequest.value, '${field}')`), true)
+      run(`reviewDraft.${key} = 'blocked'; reviewDraft.reviewRemark = '  已核对受阻  '; reviewDraft.status = 'cancelled'`)
+    } else {
+      assert.equal(run(`readinessChoices('${field}', draft.value.row).some(item => item.code === 'blocked')`), true)
+      run(`draft.value.${key} = 'blocked'; draft.value.reviewRemark = '  已核对受阻  '; draft.value.status = 'cancelled'`)
+    }
+  }
+  for (const field of ['contract', 'credit']) {
+    test(`${end}企业需求更正${field === 'contract' ? '合同' : '授信'}为受阻`, async () => {
+      const { run, writes, load, reads } = readinessCorrectionFixture(pc)
+      await load()
+      run(open)
+      choose(run, field)
+      await run(save)
+      assert.equal(writes.length, 1)
+      assert.equal(writes[0][`${field}Status`], 'blocked')
+      assert.equal(writes[0][field === 'credit' ? 'contractStatus' : 'creditStatus'], undefined)
+      assert.equal(writes[0].expectedUpdatedAt, '2026-12-21T10:00:00Z')
+      assert.equal(writes[0].reviewRemark, '已核对受阻')
+      assert.equal('status' in writes[0], false)
+      assert.equal(reads(), 2)
+    })
+  }
+  test(`${end}企业需求更正冲突后刷新，已转单不可继续更正`, async () => {
+    const { run, writes, load, reads } = readinessCorrectionFixture(pc, true)
+    await load()
+    run(open)
+    choose(run, 'contract')
+    await run(save)
+    assert.equal(reads(), 2)
+    assert.match(run(pc ? 'errorMessage.value' : 'error.value'), /重新核对/)
+    run(open)
+    assert.equal(run(pc ? 'reviewVisible.value' : 'draft.value'), pc ? false : null)
+    await run(save)
+    assert.equal(writes.length, 1)
+  })
+}
+
 test('移动遗留的审核冲突不阻止新建', async () => {
   let show, posted = false
   const run = setup('mobile-admin/pages/enterprise-orders/bookings.vue', {
