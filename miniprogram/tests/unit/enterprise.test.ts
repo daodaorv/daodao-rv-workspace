@@ -1,4 +1,5 @@
 import test from 'node:test'
+import { convertKeysToCamel } from '../../utils/case-converter.ts'
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -14,6 +15,11 @@ import {
 const miniprogramRoot = existsSync(join(process.cwd(), 'pages.json'))
   ? process.cwd()
   : join(process.cwd(), 'miniprogram')
+
+test('企业主单列表经过真实字段转换后保留子单数量', () => {
+  const result = convertKeysToCamel({ items: [0, 2].map(subOrderCount => ({ subOrderCount, _count: { subOrders: subOrderCount } })) })
+  assert.deepEqual(result.items, [{ subOrderCount: 0, Count: { subOrders: 0 } }, { subOrderCount: 2, Count: { subOrders: 2 } }])
+})
 
 test('customer enterprise detail maps known and unknown order, guarantee and invoice codes', () => {
   const detail = readFileSync(join(miniprogramRoot, 'pages/business/enterprise/detail.vue'), 'utf8')

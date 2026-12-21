@@ -162,7 +162,7 @@ export async function registerEnterpriseBookingRoutes(app: FastifyInstance) {
       }),
       app.prisma.enterpriseMasterOrder.count({ where })
     ])
-    return success({ items, total, page, pageSize })
+    return success({ items: items.map(item => ({ ...item, subOrderCount: item._count.subOrders })), total, page, pageSize })
   })
 
   app.post('/v1/enterprise-master-orders/:id/transfer-proof/upload', {

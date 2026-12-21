@@ -1,5 +1,7 @@
 ## 2026-12-21 · 企业主单查询、审核与报价
 
+- 企业主单列表新增 subOrderCount，保留 _count.subOrders。小程序字段转换后使用 subOrderCount。凭证送审先锁主单，再按主键顺序锁定全部图片并核对上传人、同步状态及主单私有路径。媒体删除先锁素材再检查引用，已删除的图片送审返回 404，已送审的图片禁止删除。
+- 仅正式送审进入 proof_pending 后，门店主单列表和详情仍可查询，子单 canFulfill=false，不向门店新增资金字段。还车门店员工 POST /api/ops/v1/enterprise-sub-orders/:id/fulfill 在主单锁内拒绝状态变更（409），PC 管理员仍受原权限限制（403），不写子单、主单或履约审计。单纯上传不暂停履约。财务仍可审核，审核完成按原库存、门店和子单状态规则恢复履约。履约先完成则主单不再是 quoted，后到的送审返回 409。
 - 客户 GET /api/v1/enterprise-master-orders 按登录账号返回全部状态，按创建时间、主键倒序分页。详情及支付均按主单 id 校验本人归属。
 - 总部持有 enterprise.bookings.manage 的员工通过 /api/admin/v1 或 /api/ops/v1 操作。PATCH /enterprise-bookings/:id 可将适用合同确认为 signed、适用授信确认为 approved，必须填写 reviewRemark，移动端同时提交 expectedUpdatedAt。审核人、时间和变更前后值进入审计。ready 仅表示资料就绪。
 - 已批准且适用条件满足后 POST /enterprise-bookings/:id/convert 返回 masterOrderId、masterOrderNo、status。重复转单返回原主单。POST /enterprise-sub-orders/:id/requote 提交 amount（元，最多两位小数）和 enterpriseConfirmed=true。isFree 默认 false，明确免费时金额必须为零，其他情况必须大于零，返回子单 id、subOrderNo、quoteAmount、actualAmount（元）及确认标志。报价、余额支付在事务内锁定主单。主单查询金额为分。

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import path from 'node:path'
 import { unlink } from 'node:fs/promises'
-import type { PrismaClient } from '@prisma/client'
+import { Prisma, type PrismaClient } from '@prisma/client'
 import { z } from 'zod'
 import { env } from '../config/env.js'
 import { createBusinessHttpError } from '../lib/http-error.js'
@@ -17,6 +17,11 @@ export const deletionSelection = z.union([
 type Selection = z.infer<typeof deletionSelection>
 type ResultItem = { id: string; filename: string; mimeType: string; references: MediaLocation[]; status: 'ready' | 'blocked' | 'deleted' | 'failed'; error?: string }
 
+export async function lockMediaAssets(tx: Prisma.TransactionClient, ids: string[]) {
+  if (!ids.length) return
+  await tx.$queryRaw`SELECT id FROM FileAsset FORCE INDEX (PRIMARY) WHERE id IN (${Prisma.join(ids)}) ORDER BY id FOR UPDATE`
+}
+
 export async function deleteMediaSelection(db: PrismaClient, selection: Selection, execute: boolean, platform: boolean) {
   const folderId = 'folderId' in selection ? selection.folderId : undefined
   const requested = 'assetIds' in selection ? [...new Set(selection.assetIds)].sort() : undefined
@@ -25,6 +30,10 @@ export async function deleteMediaSelection(db: PrismaClient, selection: Selectio
     if (folderId) {
       const folder = await tx.$queryRaw<{id:string}[]>`SELECT id FROM MediaAssetFolder WHERE id=${folderId} FOR UPDATE`
       if (!folder.length) throw createBusinessHttpError(404, '目录不存在')
+    }
+    if (execute) {
+      if (requested) await lockMediaAssets(tx, requested)
+      else await tx.$queryRaw`SELECT id FROM FileAsset WHERE folderId=${folderId} ORDER BY id FOR UPDATE`
     }
     const where = requested ? { id: { in: requested } } : { folderId }
     const assets = await tx.fileAsset.findMany({ where, orderBy: { id: 'asc' } })

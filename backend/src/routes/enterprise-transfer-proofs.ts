@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { createBusinessHttpError as error } from '../lib/http-error.js'
 import { matchesMediaObjectKey } from '../lib/media-key.js'
 import { success } from '../lib/response.js'
+import { lockMediaAssets } from '../services/media-deletion-service.js'
 import { readOssAssetContent } from '../services/media-asset-service.js'
 import { createOssClient, isOssConfigUsable, resolveOssConfig } from '../services/oss-config-service.js'
 import { getAdminAuthorizationContext } from './admin-helpers.js'
@@ -60,10 +61,10 @@ export async function enterpriseDetail<T extends Master>(app: FastifyInstance, m
     transferProofs: proofs.map(proofSummary) }
 }
 
-async function proofAssets(app: FastifyInstance, master: { id: string; accountId: string }, ids: string[]) {
-  const config = await resolveOssConfig(app.prisma)
-  const assets = await app.prisma.fileAsset.findMany({ where: { id: { in: ids }, kind: 'enterprise-transfer-proof',
-    uploadedBy: master.accountId, storageProvider: 'oss' } })
+async function proofAssets(db: Pick<Prisma.TransactionClient, 'fileAsset' | 'systemConfig'>, master: { id: string; accountId: string }, ids: string[]) {
+  const config = await resolveOssConfig(db)
+  const assets = await db.fileAsset.findMany({ where: { id: { in: ids }, kind: 'enterprise-transfer-proof',
+    uploadedBy: master.accountId, storageProvider: 'oss', mirrorStatus: 'synced' } })
   if (!ids.length || assets.length !== ids.length || assets.some(asset => !asset.objectKey || !matchesMediaObjectKey(asset.objectKey,
     { domain: 'payments', entityId: 'enterprise-' + master.id, purpose: 'transfer-proof', visibility: 'private' }, config.pathPrefix))) {
     throw error(404, '凭证图片不存在或不属于当前主单')
@@ -76,13 +77,12 @@ export function registerEnterpriseProofSubmission(app: FastifyInstance) {
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
     const { assetIds, remark } = z.object({ assetIds: z.array(z.string().trim().min(1)).min(1).max(9),
       remark: z.string().trim().max(500).optional() }).strict().parse(request.body)
-    const owner = await app.prisma.enterpriseMasterOrder.findFirst({ where: { id, accountId: request.user.sub } })
-    if (!owner) throw error(404, '企业主订单不存在')
-    await proofAssets(app, owner, assetIds)
     return success(await app.prisma.$transaction(async tx => {
       await tx.$queryRaw`SELECT id FROM EnterpriseMasterOrder WHERE id = ${id} FOR UPDATE`
       const master = await tx.enterpriseMasterOrder.findUnique({ where: { id }, include: paymentRelations })
       if (!master || master.accountId !== request.user.sub) throw error(404, '企业主订单不存在')
+      await lockMediaAssets(tx, assetIds)
+      await proofAssets(tx, master, assetIds)
       if (!paymentEligibility(master).canSubmitProof) throw error(409, '主单当前不可送审，请检查报价、支付方式和支付状态')
       const proof = await tx.transferProof.create({ data: { orderNo: proofKey(master.id), assetIds, remark } })
       const snapshot = asObject(master.contractSnapshot)
@@ -91,7 +91,7 @@ export function registerEnterpriseProofSubmission(app: FastifyInstance) {
       await createAdminAuditLog({ prisma: tx }, { module: 'enterprise', action: 'enterprise.transfer.submit', actorId: request.user.sub,
         targetType: 'enterprise_transfer_proof', targetId: proof.id, after: { masterOrderId: id, amount: master.actualAmount, reviewStatus: 'pending' } })
       return proofSummary(proof)
-    }))
+    }, { isolationLevel: 'ReadCommitted' }))
   })
 }
 
@@ -135,7 +135,7 @@ export function registerEnterpriseProofReview(app: FastifyInstance) {
     const { proof, masterOrderId } = await lookup(id)
     const master = await app.prisma.enterpriseMasterOrder.findUnique({ where: { id: masterOrderId } })
     if (!master || !Array.isArray(proof.assetIds) || !proof.assetIds.includes(assetId)) throw error(404, '凭证图片不存在')
-    const { config, assets: [asset] } = await proofAssets(app, master, [assetId])
+    const { config, assets: [asset] } = await proofAssets(app.prisma, master, [assetId])
     const client = createOssClient(config)
     if (!client || !isOssConfigUsable(config)) throw error(503, '凭证存储当前不可用')
     const content = await readOssAssetContent({ objectKey: asset.objectKey!, storage: { get: async key => client.get(key) } })

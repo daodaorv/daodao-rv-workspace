@@ -17,7 +17,7 @@ function relatedSubOrders(storeId: string): Prisma.EnterpriseRentalSubOrderWhere
 
 function masterSelect(storeId: string) {
   return {
-    id: true, masterOrderNo: true, status: true, createdAt: true,
+    id: true, masterOrderNo: true, status: true, paymentStatus: true, createdAt: true,
     enterpriseRequest: { select: endpointStores },
     subOrders: {
       where: relatedSubOrders(storeId),
@@ -30,12 +30,12 @@ function masterSelect(storeId: string) {
 function onsiteMaster(
   master: Prisma.EnterpriseMasterOrderGetPayload<{ select: ReturnType<typeof masterSelect> }>, storeId: string, allowFulfill: boolean
 ) {
-  const { enterpriseRequest, subOrders, ...basic } = master
+  const { enterpriseRequest, subOrders, paymentStatus, ...basic } = master
   return { ...basic, subOrders: subOrders.map(({ order, ...sub }) => {
     const stores = order ?? enterpriseRequest
     return {
       ...sub, pickupStoreName: stores?.pickupStore?.name ?? '', returnStoreName: stores?.returnStore?.name ?? '',
-      canFulfill: allowFulfill && stores?.returnStore?.id === storeId && sub.inventoryStatus === 'confirmed'
+      canFulfill: allowFulfill && paymentStatus !== 'proof_pending' && stores?.returnStore?.id === storeId && sub.inventoryStatus === 'confirmed'
         && !['fulfilled', 'cancelled', 'refunded'].includes(sub.status)
     }
   }) }
@@ -70,12 +70,13 @@ export async function fulfillEnterpriseSubOrder(prisma: PrismaClient, id: string
     const sub = await tx.enterpriseRentalSubOrder.findUnique({
       where: { id }, select: { id: true, masterOrderId: true, status: true, inventoryStatus: true,
         order: { select: { returnStoreId: true } },
-        masterOrder: { select: { enterpriseRequest: { select: { returnStoreId: true } } } } }
+        masterOrder: { select: { paymentStatus: true, enterpriseRequest: { select: { returnStoreId: true } } } } }
     })
     if (!sub || (storeId !== undefined && (sub.order ?? sub.masterOrder.enterpriseRequest)?.returnStoreId !== storeId)) {
       throw createHttpError(404, '当前门店无可办理的企业子单')
     }
     if (sub.status === 'fulfilled') return { id, status: sub.status }
+    if (sub.masterOrder.paymentStatus === 'proof_pending') throw createHttpError(409, '转账凭证审核中，暂不能办理履约')
     if (sub.inventoryStatus !== 'confirmed') throw createHttpError(409, '子订单尚未确认车辆库存')
     if (['cancelled', 'refunded'].includes(sub.status)) throw createHttpError(409, '子订单已取消或退款')
     const updated = await tx.enterpriseRentalSubOrder.update({ where: { id }, data: { status: 'fulfilled' }, select: { id: true, status: true } })

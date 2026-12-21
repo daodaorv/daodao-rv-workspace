@@ -167,7 +167,9 @@ export const payEnterpriseMasterOrderByWallet = (id: string, paymentPassword: st
 export type EnterpriseMasterOrderSummary = Pick<EnterpriseMasterOrderRecord,
   'id' | 'masterOrderNo' | 'status' | 'paymentStatus' | 'actualAmount' | 'paidAmount' | 'createdAt'> & {
   enterpriseRequest: { companyName: string; requestNo: string } | null
-  _count: { subOrders: number }
+  subOrderCount: number
+  Count?: { subOrders: number }
+  _count?: { subOrders: number }
 }
 
 export const getMyEnterpriseMasterOrders = (params: { page?: number; pageSize?: number } = {}):
