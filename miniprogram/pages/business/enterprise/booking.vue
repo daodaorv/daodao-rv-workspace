@@ -149,6 +149,7 @@ const submitting = ref(false)
 const loadingList = ref(false)
 const latestRequest = ref<EnterpriseBookingRequestRecord | null>(null)
 let bookingRead: Promise<void> | undefined
+let bookingVersion = 0
 let refreshingByGesture = false
 
 const scenarioOptions: Array<{ value: EnterpriseBookingScenario; label: string }> = [
@@ -203,11 +204,15 @@ function loadLatestRequest() {
 }
 
 async function fetchLatestRequest() {
+  const version = ++bookingVersion
   try {
     const response = await getMyEnterpriseBookings({ page: 1, pageSize: 1 })
-    if (!needsPhone.value) latestRequest.value = response.data.requests[0] ?? null
+    if (version === bookingVersion && !needsPhone.value) {
+      latestRequest.value = response.data.requests[0] ?? null
+    }
   } catch (error) {
     logger.error('加载企业团建需求进度失败', error)
+    if (version !== bookingVersion || needsPhone.value) return
     uni.showToast({
       title: error instanceof Error ? error.message : '进度加载失败',
       icon: 'none'
@@ -276,6 +281,7 @@ async function submitRequest() {
   submitting.value = true
   try {
     const response = await createEnterpriseBooking(payload)
+    ++bookingVersion
     latestRequest.value = response.data
     uni.showToast({
       title: '需求已提交',
@@ -325,8 +331,9 @@ onPullDownRefresh(async () => {
     if (showOrders.value) {
       await orderList.value?.refresh()
     } else {
+      const version = bookingVersion
       if (bookingRead) await bookingRead
-      await loadLatestRequest()
+      if (version === bookingVersion) await loadLatestRequest()
     }
   } finally {
     refreshingByGesture = false

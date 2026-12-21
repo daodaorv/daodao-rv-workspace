@@ -453,19 +453,90 @@ test('小程序返回和下拉刷新当前订单页', async () => {
 function bookingRefreshFixture() {
   let show, pull, stopped = 0
   const reads = []
+  const toasts = []
   const orderRead = Promise.withResolvers()
+  const submission = Promise.withResolvers()
   const run = setup(mini + 'booking.vue', {
     reactive: value => value, onLoad() {}, onShow: fn => { show = fn }, onPullDownRefresh: fn => { pull = fn },
     useUserStore: () => ({ syncUserInfoFromStorage() {} }), isLoggedIn: () => true, hasMainlandMobile: () => true,
+    requireLogin: () => true, buildRedirectUrl: path => path,
+    buildEnterpriseBookingPayload: () => ({ contactPhone: '13800138000' }),
+    createEnterpriseBooking: () => submission.promise,
     getMyEnterpriseBookings: () => {
       const read = Promise.withResolvers()
       reads.push(read)
       return read.promise
     },
     refreshOrders: () => orderRead.promise,
-    uni: { stopPullDownRefresh: () => { stopped++ } }
+    logger: { error() {} },
+    uni: { showToast: ({ title }) => toasts.push(title), stopPullDownRefresh: () => { stopped++ } }
   })
-  return { run, show, pull, reads, orderRead, stops: () => stopped }
+  return { run, show, pull, reads, orderRead, submission, toasts, stops: () => stopped }
+}
+
+for (const [label, requests] of [['旧单', [{ id: 'OLD' }]], ['空列表', []]]) {
+  test(`小程序提交成功后迟到的预约${label}不覆盖新单`, async () => {
+    const { run, show, reads, submission } = bookingRefreshFixture()
+    const initial = show()
+    const submit = run('submitRequest()')
+    assert.equal(run('loadingList.value && submitting.value'), true)
+    submission.resolve({ data: { id: 'NEW' } })
+    await submit
+    reads[0].resolve({ data: { requests } })
+    await initial
+    assert.equal(run('latestRequest.value?.id'), 'NEW')
+  })
+}
+
+test('小程序预约先读后提交仍显示新单', async () => {
+  const { run, show, reads, submission } = bookingRefreshFixture()
+  const initial = show()
+  const submit = run('submitRequest()')
+  reads[0].resolve({ data: { requests: [{ id: 'OLD' }] } })
+  await initial
+  assert.equal(run('latestRequest.value.id'), 'OLD')
+  submission.resolve({ data: { id: 'NEW' } })
+  await submit
+  assert.equal(run('latestRequest.value.id'), 'NEW')
+})
+
+test('小程序旧预约读取失败不盖过提交成功提示，后续读取失败正常提示', async () => {
+  const { run, show, reads, submission, toasts } = bookingRefreshFixture()
+  const initial = show()
+  const submit = run('submitRequest()')
+  submission.resolve({ data: { id: 'NEW' } })
+  await submit
+  reads[0].reject(new Error('旧读取失败'))
+  await initial
+  assert.deepEqual(toasts, ['需求已提交'])
+  const retry = run('loadLatestRequest()')
+  reads[1].reject(new Error('本次读取失败'))
+  await retry
+  assert.deepEqual(toasts, ['需求已提交', '进度加载失败'])
+  assert.equal(run('latestRequest.value.id'), 'NEW')
+})
+
+for (const refillStarted of [false, true]) {
+  test(`小程序提交成功时${refillStarted ? '在途' : '排队中'}的下拉补读不覆盖新单`, async () => {
+    const { run, show, pull, reads, submission, stops } = bookingRefreshFixture()
+    const initial = show()
+    const refresh = pull()
+    const submit = run('submitRequest()')
+    if (refillStarted) {
+      reads[0].resolve({ data: { requests: [{ id: 'OLD' }] } })
+      await initial
+      assert.equal(reads.length, 2)
+    }
+    submission.resolve({ data: { id: 'NEW' } })
+    await submit
+    assert.equal(stops(), 0)
+    reads[refillStarted ? 1 : 0].resolve({ data: { requests: [] } })
+    await initial
+    assert.equal(reads.length, refillStarted ? 2 : 1)
+    await refresh
+    assert.equal(run('latestRequest.value.id'), 'NEW')
+    assert.equal(stops(), 1)
+  })
 }
 
 for (const firstReadBeforePull of [true, false]) {
