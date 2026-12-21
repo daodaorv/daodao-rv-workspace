@@ -22,6 +22,8 @@ export const ENTERPRISE_BOOKING_READINESS_TEXT: Record<string, string> = {
   not_required: '无需处理',
   pending: '待补齐',
   ready: '已就绪',
+  signed: '线下已签约',
+  approved: '授信已通过',
   blocked: '受阻'
 }
 
@@ -75,7 +77,7 @@ function getReadinessSummary(request: EnterpriseBookingRequest) {
   }))
 
   const requiredItems = items.filter((item) => item.required)
-  const readyItems = requiredItems.filter((item) => item.status === 'ready')
+  const readyItems = requiredItems.filter((item) => ['ready', 'signed', 'approved'].includes(item.status))
   const blockedItems = requiredItems.filter((item) => item.status === 'blocked')
 
   return {

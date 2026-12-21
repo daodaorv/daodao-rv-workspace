@@ -23,7 +23,7 @@ export async function registerAdminPaymentReviewRoutes(app: FastifyInstance, mob
       status: z.enum(['pending', 'approved', 'rejected']).optional(),
       orderNo: z.string().trim().max(120).optional()
     }).parse(request.query)
-    const where = { reviewStatus: status, orderNo: orderNo ? { contains: orderNo } : undefined,
+    const where = { NOT: { orderNo: { startsWith: 'enterprise:' } }, reviewStatus: status, orderNo: orderNo ? { contains: orderNo } : undefined,
       ...(dataScope.type === 'platform' ? {} : { payment: { order: { pickupStoreId: dataScope.storeId!, pickupStore: { cityId: dataScope.organizationId ?? undefined } } } }) }
     const [total, proofs] = await Promise.all([
       app.prisma.transferProof.count({ where }),

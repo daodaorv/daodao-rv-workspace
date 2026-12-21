@@ -1,8 +1,13 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { authorizePrivateMediaAssetRead } from '../src/routes/v1/media-assets.js'
+import { resolveOssConfig } from '../src/services/oss-config-service.js'
+import bcrypt from 'bcryptjs'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { toEnterpriseBookingRequestPayload } from '../src/services/enterprise-booking-service.js'
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
 import { payEnterpriseGuaranteeWithWallet } from '../src/services/enterprise-guarantee-wallet.js'
+
+vi.mock('../src/services/oss-config-service.js', () => import('./fixtures/oss-config-mock.js'))
 
 let app: Awaited<ReturnType<typeof createApp>>
 let customerToken = ''
@@ -97,6 +102,172 @@ describe('enterprise booking request contract', () => {
     }
   })
 
+  it('核实签约和授信后转单，隔离本人主单并在并发支付时只扣一次', async () => {
+    const account = await prisma.account.create({ data: {
+      phone: '13800008994', nickname: '企业钱包测试', userType: 'customer', roles: [], balance: 10000,
+      passwordHash: await bcrypt.hash('Passw0rd!', 4), paymentPasswordHash: await bcrypt.hash('123456', 4)
+    } })
+    const headers = { authorization: 'Bearer ' + adminToken }
+    const owner = { authorization: 'Bearer ' + await login(account.phone) }
+    const other = { authorization: 'Bearer ' + customerToken }
+    const base = '/api/v1/enterprise-master-orders'
+    try {
+      const created = await app.inject({ method: 'POST', url: '/api/v1/enterprise-bookings', headers: owner, payload: {
+        companyName: ENTERPRISE_COMPANY, contactName: '经办人', contactPhone: account.phone, businessScenario: 'enterprise_rental',
+        vehicleCount: 1, attendeeCount: 2, contractRequired: true, creditRequired: true,
+        startTime: '2027-01-01T09:00:00+08:00', endTime: '2027-01-02T09:00:00+08:00'
+      } })
+      expect(created.statusCode, created.body).toBe(200)
+      const booking = created.json().data
+      const url = '/api/admin/v1/enterprise-bookings/' + booking.id
+      const review = (payload: object) => app.inject({ method: 'PATCH', url, headers, payload })
+      const convert = () => app.inject({ method: 'POST', url: url + '/convert', headers })
+      expect((await review({ status: 'approved', contractStatus: 'ready', creditStatus: 'ready' })).statusCode).toBe(200)
+      expect((await convert()).statusCode).toBe(409)
+      expect((await review({ contractStatus: 'signed' })).statusCode).toBe(400)
+      expect((await review({ contractStatus: 'signed', reviewRemark: '核实纸质合同' })).statusCode).toBe(200)
+      expect((await convert()).statusCode).toBe(409)
+      expect((await review({ creditStatus: 'approved', reviewRemark: '授信已核实' })).statusCode).toBe(200)
+      expect(await prisma.adminAuditLog.count({ where: { targetId: booking.id, action: 'enterprise.booking.review' } })).toBe(3)
+      const result = await convert()
+      expect(result.statusCode, result.body).toBe(200)
+      const id = result.json().data.masterOrderId
+      const path = base + '/' + id
+      const pay = () => app.inject({ method: 'POST', url: path + '/pay-wallet', headers: owner, payload: { paymentPassword: '123456' } })
+      expect((await pay()).statusCode).toBe(409)
+      expect((await app.inject({ url: path, headers: other })).statusCode).toBe(404)
+      expect((await app.inject({ method: 'POST', url: path + '/transfer-proof/upload', headers: other })).statusCode).toBe(404)
+      expect((await app.inject({ url: base, headers: other })).json().data.items.some((row: { id: string }) => row.id === id)).toBe(false)
+      expect((await app.inject({ url: base, headers: owner })).json().data).toMatchObject({ total: 1, items: [{ id }] })
+      const sub = await prisma.enterpriseRentalSubOrder.findFirstOrThrow({ where: { masterOrderId: id } })
+      const quote = (amount: number) => app.inject({ method: 'POST', url: '/api/admin/v1/enterprise-sub-orders/' + sub.id + '/requote',
+        headers, payload: { amount, enterpriseConfirmed: true } })
+      expect((await quote(0)).statusCode).toBe(400)
+      const quoted = await quote(12.34)
+      expect(quoted.statusCode, quoted.body).toBe(200)
+      const config = await resolveOssConfig(prisma)
+      const asset = { kind: 'enterprise-transfer-proof', uploadedBy: account.id, storageProvider: 'oss',
+        objectKey: [config.pathPrefix, 'private', 'payments', 'enterprise-' + id, 'transfer-proof', 'proof.png'].filter(Boolean).join('/') }
+      const read = (sub: string, data = asset) => authorizePrivateMediaAssetRead(app, { user: { sub } }, data)
+      expect(await read(account.id)).toBe(true)
+      expect(await read(customerId)).toBe(false)
+      expect(await read(customerId, { ...asset, uploadedBy: customerId })).toBe(false)
+      expect(await read(account.id, { ...asset, objectKey: asset.objectKey.replace('/proof.png', '/other/proof.png') })).toBe(false)
+      const createMaster = async () => prisma.enterpriseMasterOrder.create({ data: {
+        masterOrderNo: 'EM' + crypto.randomUUID(), accountId: account.id, enterpriseRequestId: booking.id, status: 'quoted',
+        subOrders: { create: [1, 2].map(n => ({ subOrderNo: crypto.randomUUID() + n })) }
+      }, include: { subOrders: true } })
+      const bank = await createMaster()
+      const bankPath = base + '/' + bank.id
+      const detail = async () => (await app.inject({ url: bankPath, headers: owner })).json().data
+      const price = (index: number, amount: number, isFree = false) => app.inject({ method: 'POST', headers,
+        url: '/api/' + (index ? 'ops' : 'admin') + '/v1/enterprise-sub-orders/' + bank.subOrders[index].id + '/requote',
+        payload: { amount, isFree, enterpriseConfirmed: true } })
+      const bankPay = () => app.inject({ method: 'POST', url: bankPath + '/pay-wallet', headers: owner, payload: { paymentPassword: '123456' } })
+      expect((await price(0, 0, true)).statusCode).toBe(200)
+      expect((await price(1, 0, true)).statusCode).toBe(200)
+      expect(await detail()).toMatchObject({ canPay: false, canSubmitProof: false, paymentStatus: 'unpaid' })
+      expect((await bankPay()).statusCode).toBe(409)
+      expect((await price(0, 10)).statusCode).toBe(200)
+      expect(await detail()).toMatchObject({ canPay: true, canSubmitProof: true, actualAmount: 1000 })
+      expect((await detail()).subOrders.find((row: { id: string }) => row.id === bank.subOrders[1].id).isFree).toBe(true)
+      const makeImage = async (masterId: string) => {
+        const boundary = 'enterprise-proof-test'
+        const payload = Buffer.concat([
+          Buffer.from('--enterprise-proof-test\r\nContent-Disposition: form-data; name="file"; filename="proof.png"\r\nContent-Type: image/png\r\n\r\n'),
+          Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64'),
+          Buffer.from('\r\n--enterprise-proof-test--\r\n')
+        ])
+        const uploaded = await app.inject({ method: 'POST', url: base + '/' + masterId + '/transfer-proof/upload',
+          headers: { ...owner, 'content-type': 'multipart/form-data; boundary=' + boundary }, payload })
+        expect(uploaded.statusCode, uploaded.body).toBe(200)
+        expect(uploaded.json().data).not.toHaveProperty('url')
+        const saved = await prisma.fileAsset.findUniqueOrThrow({ where: { id: uploaded.json().data.assetId } })
+        expect(saved.url).toBe('')
+        expect(saved.objectKey).toContain('private/payments/enterprise-' + masterId + '/transfer-proof/')
+        const contentUrl = '/api/v1/media-assets/' + saved.id + '/content'
+        expect((await app.inject({ url: contentUrl, headers: owner })).statusCode).toBe(200)
+        expect((await app.inject({ url: contentUrl, headers: other })).statusCode).toBe(403)
+        return saved
+      }
+      const image = await makeImage(bank.id)
+      const submit = (target = bankPath, assetId = image.id) => app.inject({ method: 'POST', url: target + '/transfer-proofs', headers: owner,
+        payload: { assetIds: [assetId], remark: '对公转账' } })
+      expect((await submit(path)).statusCode).toBe(404)
+      await prisma.enterpriseBookingRequest.update({ where: { id: booking.id }, data: { settlementMethod: 'platform_balance' } })
+      expect((await submit()).statusCode).toBe(409)
+      expect((await app.inject({ method: 'POST', url: bankPath + '/transfer-proof/upload', headers: owner })).statusCode).toBe(409)
+      await prisma.enterpriseBookingRequest.update({ where: { id: booking.id }, data: { settlementMethod: 'offline_bank_transfer' } })
+      const sent = await submit()
+      expect(sent.statusCode, sent.body).toBe(200)
+      const proofId = sent.json().data.id
+      expect((await submit()).statusCode).toBe(409)
+      expect((await bankPay()).statusCode).toBe(409)
+      expect((await price(0, 11)).statusCode).toBe(409)
+      const reviewBase = (mobile: boolean) => '/api/' + (mobile ? 'ops' : 'admin') + '/v1/enterprise-transfer-proofs'
+      const reviewProof = (key: string, mobile: boolean, receivedAmount?: number) => app.inject({ method: 'POST', headers,
+        url: reviewBase(mobile) + '/' + key + '/review', payload: receivedAmount
+          ? { action: 'approve', receivedAmount, remark: '已核对银行流水' } : { action: 'reject', remark: '凭证信息不清晰' } })
+      for (const mobile of [true, false]) {
+        const list = await app.inject({ url: reviewBase(mobile) + '?reviewStatus=pending', headers })
+        expect(list.statusCode, list.body).toBe(200)
+        expect(list.json().data.items).toContainEqual(expect.objectContaining({ id: proofId, amount: 1000, assetIds: [image.id] }))
+        expect((await app.inject({ url: reviewBase(mobile), headers: owner })).statusCode).toBe(403)
+        expect((await app.inject({ url: reviewBase(mobile) + '/' + proofId + '/assets/wrong/content', headers })).statusCode).toBe(404)
+        const imageUrl = reviewBase(mobile) + '/' + proofId + '/assets/' + image.id + '/content'
+        const downloaded = await app.inject({ url: imageUrl, headers })
+        expect(downloaded.statusCode).toBe(200)
+        expect(downloaded.headers['cache-control']).toBe('private, no-store')
+        expect((await app.inject({ url: imageUrl, headers: other })).statusCode).toBe(403)
+      }
+      expect((await reviewProof(proofId, false, 999)).statusCode).toBe(409)
+      expect((await reviewProof(proofId, true, 1001)).statusCode).toBe(409)
+      expect((await reviewProof(proofId, true)).statusCode).toBe(200)
+      expect(await detail()).toMatchObject({ paidAmount: 0, paymentStatus: 'unpaid', canPay: true })
+      expect((await price(0, 11)).statusCode).toBe(200)
+      const again = (await submit()).json().data.id
+      expect((await reviewProof(proofId, false, 1100)).statusCode).toBe(409)
+      const approvals = await Promise.all([reviewProof(again, false, 1100), reviewProof(again, true, 1100), bankPay()])
+      expect(approvals.map(row => row.statusCode).sort()).toEqual([200, 409, 409])
+      expect(await detail()).toMatchObject({ paymentStatus: 'paid', paidAmount: 1100, canPay: false })
+      expect(await prisma.walletTransaction.count({ where: { relatedId: bank.id } })).toBe(0)
+      expect(await prisma.adminAuditLog.count({ where: { targetId: again, action: 'enterprise.transfer.approve' } })).toBe(1)
+      expect(await prisma.adminAuditLog.count({ where: { targetId: proofId, action: 'enterprise.transfer.reject' } })).toBe(1)
+      const results = await Promise.all([pay(), pay()])
+      expect(results.map(row => row.statusCode).sort(), results.map(row => row.body).join()).toEqual([200, 409])
+      expect((await pay()).statusCode).toBe(409)
+      expect((await quote(15)).statusCode).toBe(409)
+      expect(await prisma.walletTransaction.count({ where: { relatedId: id } })).toBe(1)
+      expect(await prisma.account.findUniqueOrThrow({ where: { id: account.id } })).toMatchObject({ balance: 8766 })
+      expect(await prisma.enterpriseMasterOrder.findUniqueOrThrow({ where: { id } })).toMatchObject({ paidAmount: 1234, paymentStatus: 'paid' })
+      const race = await createMaster()
+      const racePath = base + '/' + race.id
+      const raceQuote = (index: number) => app.inject({ method: 'POST', headers,
+        url: '/api/admin/v1/enterprise-sub-orders/' + race.subOrders[index].id + '/requote', payload: { amount: 1, enterpriseConfirmed: true } })
+      expect((await raceQuote(0)).statusCode).toBe(200)
+      expect((await app.inject({ method: 'POST', url: racePath + '/transfer-proof/upload', headers: owner })).statusCode).toBe(409)
+      const racePay = () => app.inject({ method: 'POST', url: racePath + '/pay-wallet', headers: owner, payload: { paymentPassword: '123456' } })
+      expect((await racePay()).statusCode).toBe(409)
+      expect((await raceQuote(1)).statusCode).toBe(200)
+      const raceImage = await makeImage(race.id)
+      const [wallet, proof] = await Promise.all([racePay(), submit(racePath, raceImage.id)])
+      expect([wallet.statusCode, proof.statusCode].sort()).toEqual([200, 409])
+      expect(await prisma.walletTransaction.count({ where: { relatedId: race.id } })).toBe(wallet.statusCode === 200 ? 1 : 0)
+      expect(await prisma.transferProof.count({ where: { orderNo: 'enterprise:' + race.id } })).toBe(proof.statusCode === 200 ? 1 : 0)
+    } finally {
+      const orders = await prisma.enterpriseMasterOrder.findMany({ where: { accountId: account.id } })
+      await prisma.transferProof.deleteMany({ where: { orderNo: { in: orders.map(row => 'enterprise:' + row.id) } } })
+      await prisma.fileAsset.deleteMany({ where: { uploadedBy: account.id } })
+      await prisma.walletTransaction.deleteMany({ where: { accountId: account.id } })
+      await prisma.walletFundingMovement.deleteMany({ where: { accountId: account.id } })
+      await prisma.walletFundingLot.deleteMany({ where: { accountId: account.id } })
+      await prisma.enterpriseRentalSubOrder.deleteMany({ where: { masterOrder: { accountId: account.id } } })
+      await prisma.enterpriseMasterOrder.deleteMany({ where: { accountId: account.id } })
+      await prisma.enterpriseBookingRequest.deleteMany({ where: { accountId: account.id } })
+      await prisma.account.delete({ where: { id: account.id } })
+    }
+  })
+
   it('lets live platform staff record and review demands and converts once across both clients', async () => {
     const roles = [{ id: 2, code: 'pc_admin', type: 'admin', name: '平台管理员' }]
     const { passwordHash } = await prisma.account.findUniqueOrThrow({ where: { phone: '13900000000' }, select: { passwordHash: true } })
@@ -145,6 +316,24 @@ describe('enterprise booking request contract', () => {
       expect(pcDetail.statusCode, pcDetail.body).toBe(200)
       expect(pcDetail.json().data).toMatchObject({ guaranteeAmount: 10345, paidAmount: 6789 })
       expect((await app.inject({ url: platformDetail, headers: { authorization: `Bearer ${customerToken}` } })).statusCode).toBe(403)
+      const roleCode = 'enterprise_manager_' + staff.id
+      await prisma.adminRolePermission.create({ data: { roleCode, roleName: '企业需求管理', permissions: ['enterprise.bookings.manage'] } })
+      try {
+        await prisma.account.update({ where: { id: staff.id }, data: { roles: [{ ...roles[0], code: roleCode }] } })
+        expect((await app.inject({ url: mobileBase, headers })).statusCode).toBe(200)
+        for (const client of ['admin', 'ops']) {
+          const proofBase = '/api/' + client + '/v1/enterprise-transfer-proofs'
+          expect((await app.inject({ url: proofBase, headers })).statusCode).toBe(403)
+          expect((await app.inject({ method: 'POST', url: proofBase + '/unknown/review', headers, payload: { action: 'reject', remark: '无权操作' } })).statusCode).toBe(403)
+        }
+        await prisma.account.update({ where: { id: staff.id }, data: { staffScope: 'store', adminStoreId: 'store_hz_001',
+          roles: [{ id: 13, code: 'store_finance', type: 'admin', name: '门店财务' }] } })
+        for (const client of ['admin', 'ops']) {
+          expect((await app.inject({ url: '/api/' + client + '/v1/enterprise-transfer-proofs', headers })).statusCode).toBe(403)
+        }
+      } finally {
+        await prisma.adminRolePermission.delete({ where: { roleCode } })
+      }
       await prisma.account.update({ where: { id: staff.id }, data: { roles: [] } })
       expect((await app.inject({ url: mobileBase, headers })).statusCode).toBe(403)
       expect((await convert(true)).statusCode).toBe(403)

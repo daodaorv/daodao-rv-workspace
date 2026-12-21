@@ -1,3 +1,13 @@
+## 2026-12-21 · 企业主单查询、审核与报价
+
+- 客户 GET /api/v1/enterprise-master-orders 按登录账号返回全部状态，按创建时间、主键倒序分页。详情及支付均按主单 id 校验本人归属。
+- 总部持有 enterprise.bookings.manage 的员工通过 /api/admin/v1 或 /api/ops/v1 操作。PATCH /enterprise-bookings/:id 可将适用合同确认为 signed、适用授信确认为 approved，必须填写 reviewRemark，移动端同时提交 expectedUpdatedAt。审核人、时间和变更前后值进入审计。ready 仅表示资料就绪。
+- 已批准且适用条件满足后 POST /enterprise-bookings/:id/convert 返回 masterOrderId、masterOrderNo、status。重复转单返回原主单。POST /enterprise-sub-orders/:id/requote 提交 amount（元，最多两位小数）和 enterpriseConfirmed=true。isFree 默认 false，明确免费时金额必须为零，其他情况必须大于零，返回子单 id、subOrderNo、quoteAmount、actualAmount（元）及确认标志。报价、余额支付在事务内锁定主单。主单查询金额为分。
+- 三端主单详情增加 canPay、canSubmitProof、settlementMethod、transferProofs 和子单 isFree。排除已取消和已退款子单后，所有子单必须已报价或明确免费，且合计大于零并等于主单应付。quoted、unpaid、无已收款时可余额付款。只有 offline_bank_transfer 支持私有上传及送审。
+- 客户 POST /api/v1/enterprise-master-orders/:id/transfer-proofs 传 assetIds（1 至 9 个本人该单私有图片编号）及可选 remark。上传不锁价，正式送审将 paymentStatus 设为 proof_pending，暂停报价和余额支付。主单合同快照保存 freeSubOrderIds 与按凭证编号索引的 transferAmounts（分）。TransferProof 使用 enterprise: 加主单 id 区分普通租赁凭证。
+- PC 和移动平台的全域 payment.review 可 GET /enterprise-transfer-proofs，按 reviewStatus、page、pageSize 查询 items、total、page、pageSize。每项含 id、masterOrderId、masterOrderNo、amount（锁定分）、assetIds、reviewStatus、remark、reviewRemark、createdAt、reviewedAt。GET /enterprise-transfer-proofs/:id/assets/:assetId/content 受控读取。
+- POST /enterprise-transfer-proofs/:id/review 传 action、remark，通过时 action=approve 并提供 receivedAmount（实收分，须等于锁定应付及当前报价），驳回时 action=reject。凭证 pending 转 approved 或 rejected，主单分别变 paid 或恢复 unpaid。驳回不入账，可改价、重提或余额支付。重复、差额或状态冲突返回 409，权限不足 403。后台在线收款、保证金和开票权限保持原有限制。
+
 ## 2026-12-15 · 企业用车、合作方与员工手机号
 
 - 账号手机号符合大陆手机号规则 `^1[3-9]\d{9}$` 才能新增或恢复合作方登录绑定、访问合作方自助服务或办理授权的车辆交接。新增或恢复绑定遇到占位号码时返回 400，自助与交接入口返回 403，提示「该账号未绑定手机号，请先让对方绑定手机号」。服务原有归属与授权检查继续生效。
