@@ -36,13 +36,17 @@
         <div class="tr">
           <span>{{ item.masterOrderNo }}</span>
           <span>{{ enterpriseRentalStatusLabel('master', item.status) }}</span>
-          <span>{{ balance(item.actualAmount) }}</span>
+          <span>{{ quoteRefreshPending.has(item.id) ? '待刷新' : balance(item.actualAmount) }}</span>
           <span>{{ balance(item.paidAmount) }}</span>
           <span>{{ item.subOrders?.length || 0 }}</span>
           <span>{{ balance(item.guaranteeAmount) }}</span>
           <button class="link" :disabled="quoteBusy" @click="toggle(item.id)">{{ selected?.id === item.id ? '收起' : '详情' }}</button>
         </div>
-        <div v-if="selected?.id === item.id" class="detail">
+        <div v-if="quoteRefreshPending.has(item.id) && !quoteBusy" class="error" role="alert">
+          报价已保存，详情未刷新。请重试读取订单。
+          <button class="link" :disabled="loading" @click="retryQuoteDetail(item.id)">重试读取详情</button>
+        </div>
+        <div v-if="selected?.id === item.id && !quoteRefreshPending.has(item.id)" class="detail">
           <div class="detail-head">
             <b>订单详情</b>
             <span>合同：{{ enterpriseRentalStatusLabel('contract', selected.contractStatus) }} · 授信：{{ enterpriseRentalStatusLabel('credit', selected.creditStatus) }} · 支付：{{ enterpriseRentalStatusLabel('payment', selected.paymentStatus) }} · 发票：{{ enterpriseRentalStatusLabel('invoice', selected.invoiceStatus) }}</span>
@@ -119,6 +123,7 @@ type MasterOrderDetailView = Awaited<ReturnType<typeof fetchEnterpriseMasterOrde
 const selected = ref<MasterOrderDetailView | null>(null)
 const quoteId = ref(''), quoteAmount = ref('')
 const quoteFree = ref(false), quoteConfirmed = ref(false), quoteBusy = ref(false)
+const quoteRefreshPending = ref(new Set<string>())
 const quoteLocked = computed(() => ['proof_pending', 'paid'].includes(selected.value?.paymentStatus || ''))
 const quotePayload = computed(() => enterpriseQuotePayload(quoteAmount.value, quoteFree.value, quoteConfirmed.value))
 function beginQuote(id: string) {
@@ -130,25 +135,41 @@ function beginQuote(id: string) {
 async function saveQuote() {
   const order = selected.value
   const payload = quotePayload.value
-  if (!order || quoteLocked.value || quoteBusy.value || !payload || !order.subOrders.some(sub => sub.id === quoteId.value)) return
+  if (!order || quoteRefreshPending.value.has(order.id) || quoteLocked.value || quoteBusy.value || !payload || !order.subOrders.some(sub => sub.id === quoteId.value)) return
   error.value = ''
   quoteBusy.value = true
   try {
     await requoteEnterpriseSubOrder(quoteId.value, payload.amount, payload.enterpriseConfirmed, payload.isFree)
     quoteId.value = ''
-    if (selected.value?.id === order.id) await refreshQuoteDetail(order.id)
+    quoteRefreshPending.value.add(order.id)
+    await readDetail(order.id)
   } catch (cause) {
     error.value = proofReviewError(cause)
   } finally {
     quoteBusy.value = false
   }
 }
-async function refreshQuoteDetail(id: string) {
-  const version = detailVersion
-  const detail = await fetchEnterpriseMasterOrderDetail(id)
-  if (version !== detailVersion || selected.value?.id !== id) return
-  selected.value = detail
-  items.value = items.value.map(item => item.id === id ? { ...item, actualAmount: detail.actualAmount } : item)
+async function readDetail(id: string) {
+  const version = ++detailVersion
+  try {
+    const detail = await fetchEnterpriseMasterOrderDetail(id)
+    if (version !== detailVersion) return
+    selected.value = detail
+    items.value = items.value.map(item => item.id === id ? { ...item, actualAmount: detail.actualAmount } : item)
+    quoteRefreshPending.value.delete(id)
+  } catch (cause) {
+    if (version === detailVersion && !quoteRefreshPending.value.has(id)) {
+      error.value = cause instanceof Error ? cause.message : '详情加载失败'
+    }
+  }
+}
+
+async function retryQuoteDetail(id: string) {
+  if (loading.value || quoteBusy.value || !quoteRefreshPending.value.has(id)) return
+  quoteBusy.value = true
+  error.value = ''
+  try { await readDetail(id) }
+  finally { quoteBusy.value = false }
 }
 const money = (value:number) => (value / 100).toFixed(2)
 const balance = (value: number) => Number.isFinite(value) ? `¥${money(value)}` : '待核查'
@@ -175,13 +196,12 @@ async function load(target: number) {
 }
 async function toggle(id: string) {
   if (loading.value || quoteBusy.value) return
-  const version = ++detailVersion, closing = selected.value?.id === id
-  selected.value = null; error.value = ''
-  if (closing) return
-  try {
-    const detail = await fetchEnterpriseMasterOrderDetail(id)
-    if (version === detailVersion) selected.value = detail
-  } catch (e) { if (version === detailVersion) error.value = e instanceof Error ? e.message : '详情加载失败' }
+  const closing = selected.value?.id === id
+  selected.value = null
+  error.value = ''
+  quoteId.value = ''
+  if (closing) { detailVersion++; return }
+  await readDetail(id)
 }
 const route = inject(routeLocationKey, null)
 onMounted(async () => {

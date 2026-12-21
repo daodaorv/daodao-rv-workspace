@@ -6,6 +6,9 @@
         <button class="action" :disabled="busy || pendingQuote" @tap="showList">返回主订单列表</button>
         <button class="action" :disabled="busy || pendingQuote" @tap="load()">刷新详情</button>
       </view>
+      <view v-if="quoteRefreshPending && !busy" class="error" role="alert">
+        报价已保存，当前详情尚未刷新。请点击「刷新详情」重试。
+      </view>
       <template v-if="detail">
         <view class="card">
           <view class="section-title">{{ detail.masterOrderNo }}</view>
@@ -29,7 +32,7 @@
             <view>{{ sub.subOrderNo }} · {{ status('subOrder', sub.status) }}</view>
             <view>{{ sub.vehicle?.name || '待分配车辆' }} {{ sub.vehicle?.licensePlate || '' }} · {{ status('inventory', sub.inventoryStatus) }}</view>
             <view>报价 {{ sub.isFree === true ? '免费' : sub.quoteAmount > 0 ? money(sub.quoteAmount) : '待报价' }} · 应收 {{ money(sub.actualAmount) }}</view>
-            <EnterpriseSubOrderQuote :sub-order-id="sub.id" :requote="saveDetailQuote" :disabled="busy || pendingQuote" :locked="['proof_pending', 'paid'].includes(detail.paymentStatus)" />
+            <EnterpriseSubOrderQuote :sub-order-id="sub.id" :requote="saveDetailQuote" :disabled="busy || pendingQuote || quoteRefreshPending" :locked="['proof_pending', 'paid'].includes(detail.paymentStatus)" />
           </view>
         </view>
         <view class="card">
@@ -108,6 +111,7 @@ const total = ref(0)
 const page = ref(1)
 const busy = ref(false)
 const pendingQuote = ref(false)
+const quoteRefreshPending = ref(false)
 let reloadAfterQuote = false
 const error = ref('')
 const money = cents => Number.isSafeInteger(cents) ? `¥${(cents / 100).toFixed(2)}` : '待核查'
@@ -120,15 +124,17 @@ function clearResults() {
   total.value = 0
   page.value = 1
   detail.value = null
+  quoteRefreshPending.value = false
 }
 
 async function saveDetailQuote(id, amount, confirmed, isFree) {
-  if (busy.value || pendingQuote.value || !detailId.value || !requireSession()) return
+  if (busy.value || pendingQuote.value || quoteRefreshPending.value || !detailId.value || !requireSession()) return
   const account = getSessionAccountId()
   const version = revision
   pendingQuote.value = true
   try {
     await requoteEnterpriseSubOrder(id, amount, confirmed, isFree)
+    if (version === revision && account === getSessionAccountId()) quoteRefreshPending.value = true
     reloadAfterQuote = true
   } finally {
     pendingQuote.value = false
@@ -167,8 +173,10 @@ async function load(nextPage = 1) {
     const result = id ? await request(`${base}/${encodeURIComponent(id)}`)
       : await request(base, { data: { keyword: query, ...(statusIndex.value ? { status: enterpriseMasterStatusOptions[statusIndex.value].value } : {}), page: nextPage, pageSize: 20 } })
     if (version !== revision || account !== getSessionAccountId()) return
-    if (id) detail.value = result
-    else {
+    if (id) {
+      detail.value = result
+      quoteRefreshPending.value = false
+    } else {
       items.value = nextPage === 1 ? result.items : [...items.value, ...result.items]
       total.value = result.total
       page.value = result.page
@@ -177,7 +185,7 @@ async function load(nextPage = 1) {
   } catch (cause) {
     if (version !== revision || account !== getSessionAccountId()) return
     if ([401, 403].includes(cause.statusCode)) clearResults()
-    error.value = cause.message || '查询失败，请重试'
+    if (!quoteRefreshPending.value) error.value = cause.message || '查询失败，请重试'
   } finally {
     if (version === revision) busy.value = false
   }

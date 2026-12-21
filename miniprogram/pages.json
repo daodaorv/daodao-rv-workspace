@@ -370,7 +370,8 @@
 				{
 					"path": "enterprise/booking",
 					"style": {
-						"navigationBarTitleText": "企业用车"
+						"navigationBarTitleText": "企业用车",
+						"enablePullDownRefresh": true
 					}
 				},
 				{

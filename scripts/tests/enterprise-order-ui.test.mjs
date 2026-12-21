@@ -308,7 +308,7 @@ for (const path of [
   await review('load(1)')
   await review(path.startsWith('admin') ? "openImage('proof', 'private-image')" : "preview('proof', 'private-image')")
   assert.equal(requestedImage, 1)
-  review("received.value.proof = '123.44'")
+  review("received.value.proof = '123.44'; remarks.value.proof = '已核对'")
   await review("review(rows.value[0], 'approve')")
   assert.equal(calls.length, 0)
   review("received.value.proof = '123.45'; remarks.value.proof = '  已核对  '")
@@ -511,4 +511,58 @@ test('小程序订单摘要忽略较旧刷新结果并可在失败后重试', as
   pending[3].resolve(result('paid', 12345))
   await retry
   assert.equal(run('error.value'), '')
+})
+
+test('企业用车路由启用原生下拉刷新', () => {
+  const pages = JSON.parse(source('miniprogram/pages.json'))
+  const booking = pages.subPackages.flatMap(pkg => pkg.pages.map(page => ({ ...page, path: `${pkg.root}/${page.path}` })))
+    .find(page => page.path === 'pages/business/enterprise/booking')
+  assert.equal(booking?.style.enablePullDownRefresh, true)
+})
+
+test('PC 保存后读取失败，只读重试及重新展开都同步列表金额', async () => {
+  let writes = 0, reads = 0
+  const run = setup('admin-console/src/modules/enterprise/pages/EnterpriseMasterOrdersPage.vue', {
+    onMounted() {}, inject: () => null, routeLocationKey: {},
+    enterpriseQuotePayload: () => ({ amount: 100, enterpriseConfirmed: true }), proofReviewError: cause => cause.message,
+    requoteEnterpriseSubOrder: async () => { writes++ },
+    fetchEnterpriseMasterOrderDetail: async () => {
+      if (++reads === 1) throw Error('读取失败')
+      return { id: 'master', actualAmount: reads * 10000, subOrders: [{ id: 'sub' }] }
+    }
+  })
+  run("selected.value = { id: 'master', actualAmount: 0, subOrders: [{ id: 'sub' }] }; items.value = [{ id: 'master', actualAmount: 0 }]; quoteId.value = 'sub'")
+  await run('saveQuote()')
+  assert.equal(writes, 1)
+  assert.equal(run('quoteId.value'), '')
+  assert.equal(run("quoteRefreshPending.value.has('master')"), true)
+  await run("retryQuoteDetail('master')")
+  assert.equal(run('items.value[0].actualAmount'), 20000)
+  await run("toggle('master')")
+  await run("toggle('master')")
+  assert.equal(run('selected.value.actualAmount'), 30000)
+  assert.equal(run('items.value[0].actualAmount'), 30000)
+  assert.equal(writes, 1)
+})
+
+test('移动报价保存成功但详情读取失败，刷新只读且更新旧详情', async () => {
+  let writes = 0, reads = 0
+  const run = setup('mobile-admin/pages/enterprise-orders/platform.vue', {
+    onLoad() {}, onShow() {}, onUnload() {}, getSessionAccountId: () => 'staff', requireSession: () => true,
+    requoteEnterpriseSubOrder: async () => { writes++ },
+    request: async () => {
+      if (++reads === 1) throw Error('读取失败')
+      return { id: 'master', actualAmount: 10000 }
+    }
+  })
+  run("detailId.value = 'master'; detail.value = { id: 'master', actualAmount: 0 }")
+  await run("saveDetailQuote('sub', 100, true, false)")
+  assert.equal(run('detail.value.actualAmount'), 0)
+  assert.equal(run('quoteRefreshPending.value'), true)
+  await run("saveDetailQuote('sub', 200, true, false)")
+  assert.equal(writes, 1)
+  await run('load()')
+  assert.equal(run('detail.value.actualAmount'), 10000)
+  assert.equal(run('quoteRefreshPending.value'), false)
+  assert.equal(writes, 1)
 })
