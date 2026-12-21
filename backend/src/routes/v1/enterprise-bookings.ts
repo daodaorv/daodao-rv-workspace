@@ -1,3 +1,5 @@
+import { enterpriseDetail, paymentEligibility, paymentRelations, registerEnterpriseProofSubmission } from '../enterprise-transfer-proofs.js'
+import { persistMultipartUpload } from '../../lib/upload-asset.js'
 import { enterprisePhoneRequired, hasMainlandMobile, mainlandMobilePattern } from '../../lib/business-phone.js'
 import { createBusinessHttpError } from '../../lib/http-error.js'
 import type { FastifyInstance } from 'fastify'
@@ -60,6 +62,7 @@ async function ensureStoreExists(app: FastifyInstance, storeId?: string) {
 }
 
 export async function registerEnterpriseBookingRoutes(app: FastifyInstance) {
+  registerEnterpriseProofSubmission(app)
   app.get('/v1/enterprise-bookings', { preHandler: [app.authenticate] }, async (request) => {
     const query = listMyEnterpriseBookingSchema.parse(request.query)
     const skip = (query.page - 1) * query.pageSize
@@ -145,14 +148,48 @@ export async function registerEnterpriseBookingRoutes(app: FastifyInstance) {
     return success(toEnterpriseBookingRequestPayload(requestRecord))
   })
 
+  app.get('/v1/enterprise-master-orders', { preHandler: [app.authenticate] }, async request => {
+    const { page, pageSize } = z.object({
+      page: z.coerce.number().int().min(1).default(1),
+      pageSize: z.coerce.number().int().min(1).max(50).default(20)
+    }).strict().parse(request.query)
+    const where = { accountId: request.user.sub }
+    const [items, total] = await app.prisma.$transaction([
+      app.prisma.enterpriseMasterOrder.findMany({
+        where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip: (page - 1) * pageSize, take: pageSize,
+        select: { id: true, masterOrderNo: true, status: true, paymentStatus: true, actualAmount: true, paidAmount: true,
+          createdAt: true, enterpriseRequest: { select: { companyName: true, requestNo: true } }, _count: { select: { subOrders: true } } }
+      }),
+      app.prisma.enterpriseMasterOrder.count({ where })
+    ])
+    return success({ items: items.map(item => ({ ...item, subOrderCount: item._count.subOrders })), total, page, pageSize })
+  })
+
+  app.post('/v1/enterprise-master-orders/:id/transfer-proof/upload', {
+    preHandler: [app.authenticate], config: { rateLimit: { max: 20, timeWindow: '1 minute' } }
+  }, async request => {
+    const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
+    const master = await app.prisma.enterpriseMasterOrder.findFirst({ where: { id, accountId: request.user.sub }, include: paymentRelations })
+    if (!master) throw createBusinessHttpError(404, '企业主订单不存在')
+    if (!paymentEligibility(master).canSubmitProof) {
+      throw createBusinessHttpError(409, '企业主订单当前不可提交凭证')
+    }
+    const asset = await persistMultipartUpload(app, request, 'enterprise-transfer-proof', {
+      imageOnly: true, mediaOnly: true, maxBytes: 10 * 1024 * 1024,
+      mediaDescriptor: { domain: 'payments', entityId: `enterprise-${master.id}`, purpose: 'transfer-proof', visibility: 'private' }
+    })
+    return success({ assetId: asset.id })
+  })
+
   app.post('/v1/enterprise-master-orders/:id/pay-wallet', { preHandler: [app.authenticate] }, async (request) => {
     const { id } = z.object({ id: z.string().trim().min(1) }).parse(request.params)
     const body = z.object({ paymentPassword: z.string() }).strict().parse(request.body)
     await verifyPaymentPassword(app.prisma, request.user.sub, body.paymentPassword)
     const result = await app.prisma.$transaction(async tx => {
-      const master = await tx.enterpriseMasterOrder.findUnique({ where: { id } })
+      await tx.$queryRaw`SELECT id FROM EnterpriseMasterOrder WHERE id = ${id} AND accountId = ${request.user.sub} FOR UPDATE`
+      const master = await tx.enterpriseMasterOrder.findUnique({ where: { id }, include: paymentRelations })
       if (!master || master.accountId !== request.user.sub) throw createBusinessHttpError(404, '企业主订单不存在')
-      if (!['quoted', 'pending_payment'].includes(master.status) || master.actualAmount <= 0) throw createBusinessHttpError(409, '企业主订单当前不可支付')
+      if (!paymentEligibility(master).canPay) throw createBusinessHttpError(409, '企业主订单当前不可支付')
       const availability = await getWalletAvailability(tx, master.accountId)
       if (!availability || availability.availableBalance < master.actualAmount) throw createBusinessHttpError(409, '余额不足')
       const updated = await tx.enterpriseMasterOrder.update({ where: { id }, data: { status: 'paid', paymentStatus: 'paid', paidAmount: master.actualAmount } })
@@ -165,8 +202,8 @@ export async function registerEnterpriseBookingRoutes(app: FastifyInstance) {
 
   app.get('/v1/enterprise-master-orders/:id', { preHandler: [app.authenticate] }, async (request) => {
     const { id } = z.object({ id: z.string().trim().min(1) }).parse(request.params)
-    const master = await app.prisma.enterpriseMasterOrder.findUnique({ where: { id }, include: { subOrders: { orderBy: { subOrderNo: 'asc' } }, invoices: { orderBy: { createdAt: 'desc' }, take: 1 }, guaranteeLedgers: { orderBy: { createdAt: 'asc' } } } })
+    const master = await app.prisma.enterpriseMasterOrder.findUnique({ where: { id }, include: { ...paymentRelations, subOrders: { orderBy: { subOrderNo: 'asc' } }, invoices: { orderBy: { createdAt: 'desc' }, take: 1 }, guaranteeLedgers: { orderBy: { createdAt: 'asc' } } } })
     if (!master || master.accountId !== request.user.sub) throw createBusinessHttpError(404, '企业主订单不存在')
-    return success(master)
+    return success({ ...master, ...await enterpriseDetail(app, master) })
   })
 }

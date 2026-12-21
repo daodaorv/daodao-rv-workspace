@@ -4,7 +4,7 @@ export type EnterpriseBookingStatus = 'pending' | 'reviewing' | 'approved' | 're
 
 export type EnterpriseBookingScenario = 'enterprise_rental' | 'team_building' | 'event_support' | 'long_term_contract'
 
-export type EnterpriseBookingReadinessStatus = 'not_required' | 'pending' | 'ready' | 'blocked'
+export type EnterpriseBookingReadinessStatus = 'not_required' | 'pending' | 'ready' | 'blocked' | 'signed' | 'approved'
 
 export type EnterpriseBookingSettlementMethod = 'offline_bank_transfer' | 'platform_balance' | 'monthly_settlement'
 
@@ -115,6 +115,7 @@ export interface CreateEnterpriseBookingParams {
 }
 
 export interface UpdateEnterpriseBookingParams {
+  expectedUpdatedAt?: string
   id: string
   status?: EnterpriseBookingStatus
   contractStatus?: EnterpriseBookingReadinessStatus

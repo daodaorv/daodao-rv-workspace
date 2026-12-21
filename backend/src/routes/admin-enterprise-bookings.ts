@@ -1,3 +1,4 @@
+import { enterpriseDetail, quotedSnapshot, registerEnterpriseProofReview } from './enterprise-transfer-proofs.js'
 import { enterprisePhoneRequired, hasMainlandMobile, mainlandMobilePattern } from '../lib/business-phone.js'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { insensitiveWhere } from '../lib/mysql-search.js'
@@ -54,9 +55,9 @@ const readinessStatusSchema = z.enum(['not_required', 'pending', 'ready', 'block
 
 const updateEnterpriseBookingSchema = z.object({
   status: z.enum(['reviewing', 'approved', 'rejected', 'cancelled']).optional(),
-  contractStatus: readinessStatusSchema.optional(),
+  contractStatus: readinessStatusSchema.or(z.literal('signed')).optional(),
   invoiceStatus: readinessStatusSchema.optional(),
-  creditStatus: readinessStatusSchema.optional(),
+  creditStatus: readinessStatusSchema.or(z.literal('approved')).optional(),
   settlementStatus: readinessStatusSchema.optional(),
   riskNotes: z.string().trim().max(1000).nullable().optional(),
   reviewRemark: z.string().trim().max(1000).nullable().optional(),
@@ -105,9 +106,13 @@ async function buildEnterpriseBookingWhere(app: FastifyInstance, query: z.infer<
 }
 
 function registerEnterpriseBookingManagement(app: FastifyInstance, mobile: boolean) {
+  registerEnterpriseProofReview(app)
   const authorize = async (request: FastifyRequest) => {
     if (mobile) await ensurePlatformStaffPermission(app, request, 'enterprise.bookings.manage')
-    else ensurePcAdminUser(request)
+    else {
+      ensurePcAdminUser(request)
+      if (request.method !== 'GET') await ensurePlatformStaffPermission(app, request, 'enterprise.bookings.manage')
+    }
   }
   const preHandler = [app.authenticate, authorize]
   if (mobile) app.get('/v1/enterprise-bookings/stores', { preHandler }, async () => success(
@@ -259,6 +264,13 @@ function registerEnterpriseBookingManagement(app: FastifyInstance, mobile: boole
         throw createHttpError(404, '企业团建需求不存在')
       }
 
+      if (!['pending', 'reviewing', 'approved'].includes(existing.status)) throw createHttpError(409, '当前状态不能继续审核')
+      if (body.contractStatus === 'signed' || body.creditStatus === 'approved') {
+        if (!body.reviewRemark) throw createHttpError(400, '请填写线下签约或授信核实说明')
+        if ((body.contractStatus === 'signed' && !existing.contractRequired) || (body.creditStatus === 'approved' && !existing.creditRequired)) {
+          throw createHttpError(409, '当前需求无需该项确认')
+        }
+      }
       const nextStatus = body.status
       if (body.expectedUpdatedAt && existing.updatedAt.getTime() !== Date.parse(body.expectedUpdatedAt)) throw createHttpError(409, '企业需求已变化，请刷新后重试')
       if (nextStatus && !['pending', 'reviewing'].includes(existing.status)) {
@@ -319,6 +331,30 @@ function registerEnterpriseBookingManagement(app: FastifyInstance, mobile: boole
     return success(toEnterpriseBookingRequestPayload(updated))
   })
 
+  app.post('/v1/enterprise-sub-orders/:id/requote', { preHandler }, async (request) => {
+    const { id } = request.params as { id: string }
+    const body = z.object({ amount: z.number().nonnegative().max(21474836.47).multipleOf(0.01), isFree: z.boolean().default(false), enterpriseConfirmed: z.boolean() }).strict().parse(request.body)
+    if (body.isFree !== (body.amount === 0)) throw createHttpError(400, '免费子单请明确标记免费并填写零元，其他子单报价须大于零')
+    if (!body.enterpriseConfirmed) throw createHttpError(409, '企业尚未确认本次差额报价')
+    const result = await app.prisma.$transaction(async tx => {
+      const [link] = await tx.$queryRaw<Array<{ masterOrderId: string }>>`SELECT masterOrderId FROM EnterpriseRentalSubOrder WHERE id = ${id} FOR UPDATE`
+      if (!link) throw createHttpError(404, '企业租赁子订单不存在')
+      await tx.$queryRaw`SELECT id FROM EnterpriseMasterOrder WHERE id = ${link.masterOrderId} FOR UPDATE`
+      const sub = await tx.enterpriseRentalSubOrder.findUnique({ where: { id }, include: { masterOrder: true } })
+      if (!sub) throw createHttpError(404, '企业租赁子订单不存在')
+      if (['cancelled', 'refunded'].includes(sub.status) || sub.masterOrder.status !== 'quoted' || sub.masterOrder.paymentStatus !== 'unpaid' || sub.masterOrder.paidAmount !== 0) throw createHttpError(409, '主订单当前不可报价')
+      const amount = Math.round(body.amount * 100)
+      const updated = await tx.enterpriseRentalSubOrder.update({ where: { id }, data: { quoteAmount: amount, actualAmount: amount } })
+      const total = await tx.enterpriseRentalSubOrder.aggregate({ where: { masterOrderId: sub.masterOrderId, status: { notIn: ['cancelled', 'refunded'] } }, _sum: { quoteAmount: true, actualAmount: true } })
+      if ((total._sum.actualAmount ?? 0) > 2147483647) throw createHttpError(400, '主订单报价超出范围')
+      await createAdminAuditLog({ prisma: tx }, { module: 'enterprise', action: 'enterprise.sub.requote', actorId: request.user.sub,
+        targetType: 'enterprise_rental_sub_order', targetId: id, before: { amount: sub.actualAmount }, after: { amount, isFree: body.isFree, enterpriseConfirmed: true } })
+      await tx.enterpriseMasterOrder.update({ where: { id: sub.masterOrderId }, data: { contractSnapshot: quotedSnapshot(sub.masterOrder.contractSnapshot, id, body.isFree), totalAmount: total._sum.quoteAmount ?? 0, actualAmount: total._sum.actualAmount ?? 0, status: 'quoted' } })
+      return updated
+    })
+    return success({ id: result.id, subOrderNo: result.subOrderNo, quoteAmount: centsToYuan(result.quoteAmount), actualAmount: centsToYuan(result.actualAmount), isFree: body.isFree, enterpriseConfirmed: true })
+  })
+
   app.post('/v1/enterprise-bookings/:id/convert', { preHandler }, async (request) => {
     const { id } = request.params as { id: string }
     const result = await app.prisma.$transaction(async tx => {
@@ -360,13 +396,14 @@ function registerPlatformEnterpriseOrders(app: FastifyInstance, preHandler: (typ
   app.get('/v1/enterprise-bookings/master-orders/:id', { preHandler }, async request => {
     const { id } = request.params as { id: string }
     const order = await app.prisma.enterpriseMasterOrder.findUnique({ where: { id }, select: {
-      ...summary,
-      subOrders: { orderBy: { subOrderNo: 'asc' }, select: { id: true, subOrderNo: true, status: true, inventoryStatus: true, actualAmount: true, vehicle: { select: { name: true, licensePlate: true } } } },
+      ...summary, contractSnapshot: true, enterpriseRequest: { select: { companyName: true, requestNo: true, settlementMethod: true } },
+      subOrders: { orderBy: { subOrderNo: 'asc' }, select: { id: true, subOrderNo: true, status: true, inventoryStatus: true, quoteAmount: true, actualAmount: true, vehicle: { select: { name: true, licensePlate: true } } } },
       guaranteeLedgers: { orderBy: { createdAt: 'asc' }, select: { id: true, guaranteeNo: true, guaranteeType: true, status: true, amount: true, frozenAmount: true, deductedAmount: true, releasedAmount: true } },
       invoices: { orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 10, select: { id: true, invoiceNo: true, status: true, amount: true, issuedAt: true } }
     } })
     if (!order) throw createHttpError(404, '企业主订单不存在')
-    return success(order)
+    const { contractSnapshot: _snapshot, ...visible } = order
+    return success({ ...visible, ...await enterpriseDetail(app, order) })
   })
 }
 
@@ -391,13 +428,14 @@ export async function registerAdminEnterpriseBookingRoutes(app: FastifyInstance)
     const master = await app.prisma.enterpriseMasterOrder.findUnique({
       where: { id },
       include: {
+        enterpriseRequest: { select: { settlementMethod: true } },
         subOrders: { orderBy: { subOrderNo: 'asc' } },
         guaranteeLedgers: { orderBy: { createdAt: 'asc' } },
         invoices: { orderBy: { createdAt: 'desc' }, take: 10 }
       }
     })
     if (!master) throw createHttpError(404, '企业主订单不存在')
-    return success(master)
+    return success({ ...master, ...await enterpriseDetail(app, master) })
   })
 
   app.post('/v1/enterprise-master-orders/:id/pay-online', { preHandler: [app.authenticate] }, async (request) => {
@@ -490,24 +528,6 @@ export async function registerAdminEnterpriseBookingRoutes(app: FastifyInstance)
       return tx.enterpriseRentalSubOrder.update({ where: { id }, data: { vehicleId: vehicle.id, inventoryStatus: 'confirmed', status: 'ready', vehicleSnapshot: vehicle } })
     })
     return success({ id: result.id, subOrderNo: result.subOrderNo, vehicleId: result.vehicleId, inventoryStatus: result.inventoryStatus, status: result.status })
-  })
-
-  app.post('/v1/enterprise-sub-orders/:id/requote', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
-    const { id } = request.params as { id: string }
-    const body = z.object({ amount: z.number().nonnegative(), enterpriseConfirmed: z.boolean() }).strict().parse(request.body)
-    if (!body.enterpriseConfirmed) throw createHttpError(409, '企业尚未确认本次差额报价')
-    const result = await app.prisma.$transaction(async tx => {
-      const sub = await tx.enterpriseRentalSubOrder.findUnique({ where: { id }, include: { masterOrder: true } })
-      if (!sub) throw createHttpError(404, '企业租赁子订单不存在')
-      if (sub.masterOrder.paymentStatus === 'paid') throw createHttpError(409, '主订单已支付，差额报价需走补款流程')
-      const amount = Math.round(body.amount * 100)
-      const updated = await tx.enterpriseRentalSubOrder.update({ where: { id }, data: { quoteAmount: amount, actualAmount: amount } })
-      const total = await tx.enterpriseRentalSubOrder.aggregate({ where: { masterOrderId: sub.masterOrderId }, _sum: { quoteAmount: true, actualAmount: true } })
-      await tx.enterpriseMasterOrder.update({ where: { id: sub.masterOrderId }, data: { totalAmount: total._sum.quoteAmount ?? 0, actualAmount: total._sum.actualAmount ?? 0, status: 'quoted' } })
-      return updated
-    })
-    return success({ id: result.id, subOrderNo: result.subOrderNo, quoteAmount: centsToYuan(result.quoteAmount), actualAmount: centsToYuan(result.actualAmount), enterpriseConfirmed: true })
   })
 
   app.post('/v1/enterprise-sub-orders/:id/fulfill', { preHandler: [app.authenticate] }, async (request) => {

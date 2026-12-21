@@ -1,3 +1,5 @@
+import { API_BASE_URL } from '@/config/api'
+import { uploadPrivateAsset } from './upload'
 import { request, type ResponseData } from '@/utils/request'
 
 export type EnterpriseBookingScenario = 'enterprise_rental' | 'team_building' | 'event_support' | 'long_term_contract'
@@ -77,6 +79,7 @@ export interface EnterpriseBookingListResponse {
 }
 
 export interface EnterpriseRentalSubOrderRecord {
+  isFree: boolean
   id: string
   subOrderNo: string
   status: string
@@ -104,7 +107,20 @@ export interface EnterpriseGuaranteeLedgerRecord {
   updatedAt: string
 }
 
+export interface EnterpriseProofSummary {
+  id: string
+  reviewStatus: 'pending' | 'approved' | 'rejected'
+  remark: string | null
+  reviewRemark: string | null
+  createdAt: string
+  reviewedAt: string | null
+}
+
 export interface EnterpriseMasterOrderRecord {
+  canPay: boolean
+  canSubmitProof: boolean
+  settlementMethod: string | null
+  transferProofs: EnterpriseProofSummary[]
   id: string
   masterOrderNo: string
   accountId: string
@@ -147,3 +163,21 @@ export const getEnterpriseMasterOrderDetail = (id: string): Promise<ResponseData
 
 export const payEnterpriseMasterOrderByWallet = (id: string, paymentPassword: string): Promise<ResponseData<{ masterOrderNo: string; status: string; amount: number }>> =>
   request({ url: `/v1/enterprise-master-orders/${encodeURIComponent(id)}/pay-wallet`, method: 'POST', data: { paymentPassword } })
+
+export type EnterpriseMasterOrderSummary = Pick<EnterpriseMasterOrderRecord,
+  'id' | 'masterOrderNo' | 'status' | 'paymentStatus' | 'actualAmount' | 'paidAmount' | 'createdAt'> & {
+  enterpriseRequest: { companyName: string; requestNo: string } | null
+  subOrderCount: number
+  Count?: { subOrders: number }
+  _count?: { subOrders: number }
+}
+
+export const getMyEnterpriseMasterOrders = (params: { page?: number; pageSize?: number } = {}):
+  Promise<ResponseData<{ items: EnterpriseMasterOrderSummary[]; page: number; pageSize: number; total: number }>> =>
+  request({ url: '/v1/enterprise-master-orders', method: 'GET', data: params })
+
+export const uploadEnterpriseTransferProof = (id: string, filePath: string) =>
+  uploadPrivateAsset(filePath, `${API_BASE_URL}/v1/enterprise-master-orders/${encodeURIComponent(id)}/transfer-proof/upload`)
+
+export const submitEnterpriseTransferProof = (id: string, assetIds: string[], remark?: string): Promise<ResponseData<EnterpriseProofSummary>> =>
+  request({ url: `/v1/enterprise-master-orders/${encodeURIComponent(id)}/transfer-proofs`, method: 'POST', data: { assetIds, remark } })

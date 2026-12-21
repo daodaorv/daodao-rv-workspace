@@ -1,4 +1,4 @@
-import { request } from './http'
+import { request, requestBlob } from './http'
 import {
   appendOptionalPositiveIntegerParam,
   appendOptionalStringParam,
@@ -68,7 +68,8 @@ export function fetchEnterpriseMasterOrderDetail(id: string) {
   return request<{
     id: string; masterOrderNo: string; status: string; paymentStatus: string; contractStatus: string; creditStatus: string; invoiceStatus: string
     totalAmount: number; actualAmount: number; paidAmount: number; guaranteeAmount: number
-    subOrders: Array<{ id: string; subOrderNo: string; status: string; inventoryStatus: string; actualAmount: number; quoteAmount: number }>
+    canPay: boolean; canSubmitProof: boolean; settlementMethod: string | null; transferProofs: EnterpriseProofSummary[]
+    subOrders: Array<{ isFree: boolean; id: string; subOrderNo: string; status: string; inventoryStatus: string; actualAmount: number; quoteAmount: number }>
     guaranteeLedgers: Array<{ id: string; guaranteeNo: string; guaranteeType: string; status: string; amount: number; frozenAmount: number; deductedAmount: number; releasedAmount: number }>
     invoices: Array<{ id: string; invoiceNo: string; amount: number; status: string }>
   }>(`/admin/v1/enterprise-master-orders/${encodeRequiredPathParam(id, 'id')}`)
@@ -110,6 +111,7 @@ export function updateEnterpriseBookingRequest(data: UpdateEnterpriseBookingPara
   const input = data as Partial<UpdateEnterpriseBookingParams>
   const body: Record<string, unknown> = {}
 
+  appendOptionalStringBody(body, 'expectedUpdatedAt', input.expectedUpdatedAt)
   appendOptionalStringBody(body, 'status', input.status)
   appendOptionalStringBody(body, 'contractStatus', input.contractStatus)
   appendOptionalStringBody(body, 'invoiceStatus', input.invoiceStatus)
@@ -129,4 +131,41 @@ export function updateEnterpriseBookingRequest(data: UpdateEnterpriseBookingPara
       body: JSON.stringify(body)
     }
   )
+}
+
+export function convertEnterpriseBooking(id: string) {
+  return request<{ masterOrderId: string; masterOrderNo: string; status: string }>(
+    `/admin/v1/enterprise-bookings/${encodeRequiredPathParam(id, 'id')}/convert`, { method: 'POST' })
+}
+
+export function requoteEnterpriseSubOrder(id: string, amount: number, enterpriseConfirmed: boolean, isFree = false) {
+  return request<{ id: string; subOrderNo: string; quoteAmount: number; actualAmount: number; isFree: boolean; enterpriseConfirmed: true }>(
+    `/admin/v1/enterprise-sub-orders/${encodeRequiredPathParam(id, 'id')}/requote`,
+    { method: 'POST', body: JSON.stringify({ amount, enterpriseConfirmed, isFree }) })
+}
+
+export interface EnterpriseProofSummary {
+  id: string
+  reviewStatus: 'pending' | 'approved' | 'rejected'
+  remark: string | null
+  reviewRemark: string | null
+  createdAt: string
+  reviewedAt: string | null
+}
+
+export function fetchEnterpriseTransferProofs(params: { reviewStatus?: EnterpriseProofSummary['reviewStatus']; page?: number; pageSize?: number } = {}) {
+  const query = new URLSearchParams()
+  appendOptionalStringParam(query, 'reviewStatus', params.reviewStatus)
+  appendOptionalPositiveIntegerParam(query, 'page', params.page)
+  appendOptionalPositiveIntegerParam(query, 'pageSize', params.pageSize)
+  return request<{ items: Array<EnterpriseProofSummary & { masterOrderId: string; masterOrderNo: string; amount: number; assetIds: string[] }>; total: number; page: number; pageSize: number }>(
+    '/admin/v1/enterprise-transfer-proofs' + buildQueryString(query))
+}
+
+export function reviewEnterpriseTransferProof(id: string, body: { action: 'reject'; remark: string } | { action: 'approve'; remark: string; receivedAmount: number }) {
+  return request<EnterpriseProofSummary>(`/admin/v1/enterprise-transfer-proofs/${encodeRequiredPathParam(id, 'id')}/review`, { method: 'POST', body: JSON.stringify(body) })
+}
+
+export function readEnterpriseTransferProof(id: string, assetId: string) {
+  return requestBlob(`/admin/v1/enterprise-transfer-proofs/${encodeRequiredPathParam(id, 'id')}/assets/${encodeRequiredPathParam(assetId, 'assetId')}/content`)
 }

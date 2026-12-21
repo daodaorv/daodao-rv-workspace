@@ -51,6 +51,13 @@ async function authorizeUnboundPrivateObjectKey(app: FastifyInstance, request: M
   }
 
   if (domain === 'payments' && purpose === 'transfer-proof') {
+    if (entityId.startsWith('enterprise-')) {
+      if (asset.kind !== 'enterprise-transfer-proof' || asset.uploadedBy !== request.user.sub ||
+          !matchesMediaObjectKey(asset.objectKey, { domain: 'payments', entityId, purpose: 'transfer-proof', visibility: 'private' }, config.pathPrefix)) return false
+      return Boolean(await app.prisma.enterpriseMasterOrder.findFirst({
+        where: { id: entityId.slice('enterprise-'.length), accountId: request.user.sub }, select: { id: true }
+      }))
+    }
     const order = await app.prisma.order.findUnique({ where: { id: entityId }, select: { id: true, accountId: true, pickupStoreId: true, pickupStore: { select: { cityId: true } } } })
     if (!order || !matchesMediaObjectKey(asset.objectKey, { domain: 'payments', entityId, purpose: 'transfer-proof', visibility: 'private' }, config.pathPrefix)) return false
     if (order.accountId === request.user.sub) return true
