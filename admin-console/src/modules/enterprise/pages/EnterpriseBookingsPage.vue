@@ -105,6 +105,10 @@
       <el-table-column label="操作" fixed="right" min-width="130">
         <template #default="{ row }">
           <el-button size="small" type="primary" plain @click="openReviewDrawer(row)">评估</el-button>
+          <template v-if="row.status === 'approved'">
+            <el-button size="small" :disabled="submitting || !!conversionBlocker(row)" @click="convert(row)">生成企业订单</el-button>
+            <div v-if="conversionBlocker(row)">{{ conversionBlocker(row) }}</div>
+          </template>
         </template>
       </el-table-column>
     </el-table>
@@ -180,6 +184,7 @@
     </el-drawer>
 
     <el-drawer class="direction-b-drawer" v-model="reviewVisible" title="需求评估与准备度" size="min(100%, 520px)">
+      <el-alert v-if="reviewError" type="error" :closable="false" :title="reviewError" />
       <el-form v-if="selectedRequest" label-position="top">
         <el-form-item label="需求单号">
           <el-input :model-value="selectedRequest.requestNo" disabled />
@@ -187,27 +192,25 @@
         <el-form-item label="审核状态">
           <el-select v-model="reviewDraft.status">
             <el-option
-              v-for="option in statusOptions.filter((item) => item.value)"
+              v-for="option in statusOptions.filter((item) => item.value === selectedRequest?.status || ['reviewing', 'approved', 'rejected', 'cancelled'].includes(item.value))"
               :key="option.value"
               :label="option.label"
               :value="option.value"
             />
           </el-select>
         </el-form-item>
-        <el-form-item label="合同准备度">
-          <el-select v-model="reviewDraft.contractStatus">
-            <el-option v-for="option in readinessOptions" :key="option.value" :label="option.label" :value="option.value" />
-          </el-select>
+        <el-form-item label="线下合同">
+          <span>{{ reviewStatusText('contract') }}</span>
+          <el-checkbox v-if="selectedRequest.contractRequired && selectedRequest.contractStatus !== 'signed'" v-model="signed">登记线下合同已签署</el-checkbox>
         </el-form-item>
         <el-form-item label="发票准备度">
           <el-select v-model="reviewDraft.invoiceStatus">
             <el-option v-for="option in readinessOptions" :key="option.value" :label="option.label" :value="option.value" />
           </el-select>
         </el-form-item>
-        <el-form-item label="授信准备度">
-          <el-select v-model="reviewDraft.creditStatus">
-            <el-option v-for="option in readinessOptions" :key="option.value" :label="option.label" :value="option.value" />
-          </el-select>
+        <el-form-item label="授信">
+          <span>{{ reviewStatusText('credit') }}</span>
+          <el-checkbox v-if="selectedRequest.creditRequired && selectedRequest.creditStatus !== 'approved'" v-model="creditApproved">登记授信通过</el-checkbox>
         </el-form-item>
         <el-form-item label="对公结算准备度">
           <el-select v-model="reviewDraft.settlementStatus">
@@ -217,8 +220,8 @@
         <el-form-item label="风险备注">
           <el-input v-model="reviewDraft.riskNotes" type="textarea" :rows="3" />
         </el-form-item>
-        <el-form-item label="评估备注">
-          <el-input v-model="reviewDraft.reviewRemark" type="textarea" :rows="3" />
+        <el-form-item label="审核备注" required>
+          <el-input v-model="reviewDraft.reviewRemark" type="textarea" :rows="3" maxlength="1000" />
         </el-form-item>
       </el-form>
       <template #footer>
@@ -251,8 +254,10 @@ import { onMounted, reactive, ref } from 'vue'
 import {
   createEnterpriseBookingRequest,
   fetchEnterpriseBookingRequests,
+  convertEnterpriseBooking,
   updateEnterpriseBookingRequest
 } from '@/api/enterprise'
+import { useRouter } from 'vue-router'
 import type { EnterpriseBookingRecord, EnterpriseBookingListSummary } from '@/api/types/enterprise'
 import type { PaginationPayload } from '@/api/types/shared'
 import { formatAmount, formatDateTime } from '@/modules/orders/order-utils'
@@ -272,6 +277,7 @@ import {
   normalizeEnterpriseBookingPayload
 } from '../enterprise-booking-page-logic'
 
+const router = useRouter()
 const loading = ref(false)
 const submitting = ref(false)
 const errorMessage = ref('')
@@ -293,6 +299,8 @@ const settlementOptions = ENTERPRISE_SETTLEMENT_OPTIONS
 const createVisible = ref(false)
 const createError = ref('')
 const reviewVisible = ref(false)
+const reviewError = ref('')
+const signed = ref(false), creditApproved = ref(false)
 const createDraft = reactive(createDefaultEnterpriseBookingDraft())
 const reviewDraft = reactive(createEnterpriseBookingReviewDraft({
   id: '',
@@ -390,23 +398,62 @@ async function submitCreate() {
 }
 
 function openReviewDrawer(row: EnterpriseBookingRecord) {
+  reviewError.value = ''
+  signed.value = false
+  creditApproved.value = false
   selectedRequest.value = row
   Object.assign(reviewDraft, createEnterpriseBookingReviewDraft(row))
   reviewVisible.value = true
 }
 
+function reviewStatusText(code: 'contract' | 'credit') {
+  return selectedRequest.value?.readinessSummary.items.find(item => item.code === code)?.statusText || '待核查'
+}
+
 async function submitReview() {
-  if (!selectedRequest.value) {
+  const row = selectedRequest.value
+  if (!row || submitting.value) return
+  reviewError.value = ''
+  if (!reviewDraft.reviewRemark.trim()) {
+    reviewError.value = '请填写审核备注'
     return
   }
   submitting.value = true
   try {
-    await updateEnterpriseBookingRequest(buildEnterpriseBookingReviewPayload(selectedRequest.value, reviewDraft))
+    const payload = buildEnterpriseBookingReviewPayload(row, reviewDraft)
+    if (payload.status === row.status) delete payload.status
+    if (signed.value && row.contractRequired) payload.contractStatus = 'signed'
+    else delete payload.contractStatus
+    if (creditApproved.value && row.creditRequired) payload.creditStatus = 'approved'
+    else delete payload.creditStatus
+    await updateEnterpriseBookingRequest(payload)
     ElMessage.success('企业团建需求评估已保存')
     reviewVisible.value = false
     await loadPage()
   } catch (error) {
-    ElMessage.error(error instanceof Error ? error.message : '企业团建需求评估保存失败')
+    reviewError.value = error instanceof Error && /[\u3400-\u9fff]/.test(error.message)
+      ? error.message
+      : '审核保存失败，请刷新后核对需求状态'
+  } finally {
+    submitting.value = false
+  }
+}
+
+function conversionBlocker(row: EnterpriseBookingRecord) {
+  if (row.contractRequired && row.contractStatus !== 'signed') return '转单前须完成合同签署'
+  if (row.creditRequired && row.creditStatus !== 'approved') return '转单前须通过授信'
+  return ''
+}
+
+async function convert(row: EnterpriseBookingRecord) {
+  if (submitting.value || row.status !== 'approved' || conversionBlocker(row)) return
+  submitting.value = true
+  try {
+    const result = await convertEnterpriseBooking(row.id)
+    ElMessage.success(`已生成企业订单 ${result.masterOrderNo}`)
+    await router.push({ name: 'enterprise-master-orders', query: { id: result.masterOrderId, keyword: result.masterOrderNo } })
+  } catch (error) {
+    errorMessage.value = error instanceof Error && /[\u3400-\u9fff]/.test(error.message) ? error.message : '转单失败，请刷新后核对'
   } finally {
     submitting.value = false
   }

@@ -113,6 +113,7 @@ if (!requireRealApi) {
 }
 const ready = await isBackendReady(url.origin)
 const contractFiles = [
+  'tests/contract/enterprise-ui-http.test.mjs',
   'tests/contract/p0-api-contract.test.mjs',
   'tests/contract/p1-community-contract.test.mjs',
   'tests/contract/p1-support-contract.test.mjs',

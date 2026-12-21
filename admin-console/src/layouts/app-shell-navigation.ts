@@ -37,6 +37,7 @@ export const menuGroups: AppShellMenuGroup[] = [
   ] },
   { key: 'enterprise', label: '企业服务', helper: '企业租车、团建与长期用车需求', items: [
     { to: '/enterprise/bookings', label: '企业租车与团建', helper: '合同、发票、授信与对公结算准备度', actionCode: 'enterprise.bookings.manage' },
+    { to: '/enterprise/master-orders', label: '企业主订单', helper: '查询主订单与租赁子订单', actionCode: 'enterprise.bookings.manage' },
   ] },
   { key: 'mall', label: '房车商城', helper: '新车、二手、寄售与配件交易', items: [
     { to: '/mall', label: '商城管理', helper: '销售分类、车源审核与交易订单', actionCode: 'finance.view', anyActionCodes: ['finance.view', 'mall.listings.view', 'mall.leads.manage', 'mall.appointments.manage', 'mall.consignments.view'] },

@@ -1,10 +1,22 @@
 <template>
   <scroll-view scroll-y class="page">
+    <view v-if="loading && !order" class="panel">正在加载订单详情</view>
+    <view v-if="loadError" class="panel" role="alert">
+      <text>{{ loadError }}</text>
+      <button v-if="orderId" class="retry-btn" :disabled="loading || paying" @tap="load">重试</button>
+    </view>
     <view v-if="order" class="panel">
       <view class="title-row"><text class="title">{{ order.masterOrderNo }}</text><text class="status">{{ enterpriseRentalStatusLabel('master', order.status) }}</text></view>
       <view class="amount">{{ yuan(order.actualAmount) }}</view>
       <text class="muted">创建于 {{ formatDate(order.createdAt) }}</text>
-      <button v-if="canPay" class="primary-btn" :loading="paying" @tap="payByWallet">余额支付</button>
+      <view class="muted">支付状态：{{ enterpriseRentalStatusLabel('payment', order.paymentStatus) }}</view>
+      <button v-if="canPay" class="primary-btn" :loading="paying" :disabled="paying || loading || !!loadError" @tap="payByWallet">余额支付</button>
+      <view v-else-if="order.paymentStatus === 'proof_pending'" class="muted">对公凭证待审核，余额支付已暂停</view>
+      <view v-else-if="order.canPay === undefined && order.paymentStatus !== 'paid'" class="muted">暂无法核实余额支付资格</view>
+    </view>
+    <view v-if="paymentReceipt" class="panel" role="status">{{ paymentReceipt }}</view>
+    <view v-if="order?.settlementMethod === 'offline_bank_transfer'" class="panel">
+      <EnterpriseTransferProofFlow :key="order.id" :order-id="order.id" :can-submit="order.canSubmitProof === true" :proofs="order.transferProofs || []" :upload-proof="uploadEnterpriseTransferProof" :submit-proof="submitEnterpriseTransferProof" @refresh="load" />
     </view>
     <view v-if="order" class="panel">
       <view class="section-title">订单金额</view>
@@ -17,7 +29,7 @@
       <view class="section-title">租赁子订单</view>
       <view v-for="item in order.subOrders" :key="item.id" class="sub-order">
         <view class="row"><text>{{ item.subOrderNo }}</text><text>{{ enterpriseRentalStatusLabel('subOrder', item.status) }}</text></view>
-        <view class="row muted"><text>库存：{{ enterpriseRentalStatusLabel('inventory', item.inventoryStatus) }}</text><text>{{ yuan(item.actualAmount || item.quoteAmount) }}</text></view>
+        <view class="row muted"><text>库存：{{ enterpriseRentalStatusLabel('inventory', item.inventoryStatus) }}</text><text>{{ item.isFree === true ? '免费' : item.quoteAmount > 0 ? yuan(item.quoteAmount) : '待报价' }}</text></view>
       </view>
       <view v-if="!order.subOrders.length" class="muted">暂无子订单</view>
     </view>
@@ -38,29 +50,88 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
-import { getEnterpriseMasterOrderDetail, payEnterpriseMasterOrderByWallet, type EnterpriseMasterOrderRecord } from '@/api/enterprise'
+import { getEnterpriseMasterOrderDetail, payEnterpriseMasterOrderByWallet, uploadEnterpriseTransferProof, submitEnterpriseTransferProof, type EnterpriseMasterOrderRecord } from '@/api/enterprise'
 import { enterpriseGuaranteeTypeLabel, enterpriseRentalStatusLabel } from '../../../../mobile-admin/utils/enterprise-rental-labels.mjs'
-import { isLoggedIn, requireLogin, buildRedirectUrl } from '@/utils/auth'
+import { isLoggedIn, requireLogin, buildRedirectUrl, getCurrentUser } from '@/utils/auth'
+import EnterpriseTransferProofFlow from './EnterpriseTransferProofFlow.vue'
 
-const order = ref<EnterpriseMasterOrderRecord | null>(null)
+type OrderDetailView = Omit<EnterpriseMasterOrderRecord, 'subOrders'> & {
+  canPay?: boolean
+  canSubmitProof?: boolean
+  settlementMethod?: string | null
+  subOrders: (EnterpriseMasterOrderRecord['subOrders'][number] & { isFree?: boolean })[]
+  transferProofs?: { id: string; reviewStatus: string; remark?: string | null; reviewRemark?: string | null }[]
+}
+const order = ref<OrderDetailView | null>(null)
 const paying = ref(false)
+const loading = ref(false)
+const loadError = ref('')
+const paymentReceipt = ref('')
 const orderId = ref('')
-const canPay = computed(() => !!order.value && ['quoted', 'pending_payment'].includes(order.value.status) && order.value.actualAmount > order.value.paidAmount)
+const canPay = computed(() => order.value?.canPay === true && !['proof_pending', 'paid'].includes(order.value.paymentStatus))
 const yuan = (cents: number) => Number.isFinite(cents) ? `¥${(cents / 100).toFixed(2)}` : '待核查'
 const formatDate = (value: string) => new Date(value).toLocaleString()
 
 async function load() {
-  if (!isLoggedIn() || !orderId.value) return
-  try { order.value = (await getEnterpriseMasterOrderDetail(orderId.value)).data } catch (error) { uni.showToast({ title: error instanceof Error ? error.message : '订单加载失败', icon: 'none' }) }
+  if (!orderId.value) {
+    loadError.value = '缺少企业订单编号'
+    return
+  }
+  if (!isLoggedIn() || loading.value) return
+  loading.value = true
+  loadError.value = ''
+  try {
+    order.value = (await getEnterpriseMasterOrderDetail(orderId.value)).data
+  } catch (error) {
+    order.value = null
+    loadError.value = errorMessage(error, '订单加载失败，请重试')
+  } finally {
+    loading.value = false
+  }
+}
+
+function errorMessage(error: unknown, fallback: string) {
+  const statusCode = (error as { statusCode?: number } | null)?.statusCode
+  if (statusCode === 403) return '您无权操作该企业订单'
+  if (statusCode === 404) return '企业订单不存在或已不可用'
+  if (statusCode === 409) return '订单状态已变化，请查看最新详情'
+  return error instanceof Error && /[\u3400-\u9fff]/.test(error.message) ? error.message : fallback
 }
 async function payByWallet() {
-  if (!order.value || paying.value) return
-  const password = await new Promise<string>((resolve) => uni.showModal({ title: '输入支付密码', editable: true, placeholderText: '请输入6位数字支付密码', success: result => resolve(result.confirm ? String(result.content || '').trim() : '') }))
-  if (!/^\d{6}$/.test(password)) { if (password) uni.showToast({ title: '请输入6位数字支付密码', icon: 'none' }); return }
+  if (!order.value || !canPay.value || paying.value || loading.value || loadError.value) return
+  const id = order.value.id
+  const accountId = getCurrentUser()?.id
   paying.value = true
-  try { await payEnterpriseMasterOrderByWallet(order.value.id, password); uni.showToast({ title: '支付成功', icon: 'success' }); await load() } catch (error) { uni.showToast({ title: error instanceof Error ? error.message : '支付失败', icon: 'none' }) } finally { paying.value = false }
+  try {
+    const password = await new Promise<string | null>((resolve) => uni.showModal({
+      title: '输入支付密码',
+      editable: true,
+      placeholderText: '请输入6位数字支付密码',
+      success: result => resolve(result.confirm ? String(result.content || '').trim() : null),
+      fail: () => resolve(null)
+    }))
+    if (password === null || !isLoggedIn() || accountId !== getCurrentUser()?.id) return
+    if (!canPay.value || order.value?.id !== id || loading.value || loadError.value) return
+    if (!/^\d{6}$/.test(password)) {
+      uni.showToast({ title: '请输入6位数字支付密码', icon: 'none' })
+      return
+    }
+    const { data } = await payEnterpriseMasterOrderByWallet(id, password)
+    if (accountId !== getCurrentUser()?.id) return
+    paymentReceipt.value = Number.isFinite(data.amount) ? `余额支付成功，已支付 ¥${data.amount.toFixed(2)}` : '余额支付成功'
+    await load()
+  } catch (error) {
+    uni.showToast({ title: errorMessage(error, '余额支付失败，请重试'), icon: 'none' })
+    if ([403, 404, 409].includes((error as { statusCode?: number } | null)?.statusCode ?? 0)) await load()
+  } finally {
+    paying.value = false
+  }
 }
-onLoad((query) => { orderId.value = String(query?.id || ''); if (!requireLogin(buildRedirectUrl(`/pages/business/enterprise/detail?id=${orderId.value}`))) return; load() })
+onLoad((query) => {
+  orderId.value = String(query?.id || '')
+  if (!requireLogin(buildRedirectUrl('/pages/business/enterprise/detail', { id: orderId.value }))) return
+  void load()
+})
 </script>
 
 <style scoped>
@@ -122,4 +193,5 @@ onLoad((query) => { orderId.value = String(query?.id || ''); if (!requireLogin(b
   color: var(--dd-surface);
 }
 .primary-btn::after { border: 0; }
+.retry-btn { margin-top: 16rpx; background: var(--dd-surface); color: var(--dd-nav); }
 </style>

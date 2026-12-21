@@ -10,6 +10,7 @@
       </p>
     </section>
 
+    <EnterpriseProofReview v-if="headquarters && authStore.permissionSet.has('payment.review')" :actions="enterpriseProofActions" />
     <el-alert v-if="errorMessage" type="error" :closable="false" :title="errorMessage" />
 
     <el-table :scrollbar-tabindex="0" v-loading="loading" :data="reviewOrders" border empty-text="暂无待跟进支付订单">
@@ -108,6 +109,10 @@ import { ElAlert, ElButton, ElDialog, ElEmpty, ElMessage, ElMessageBox, ElTable,
 import { fetchOrderDetail, fetchOrders, reviewTransferProof } from '@/api/order'
 import type { OrderRecord } from '@/api/types/orders'
 import PrivateProofImage from '../components/PrivateProofImage.vue'
+import EnterpriseProofReview from '../../enterprise/pages/EnterpriseProofReview.vue'
+import { fetchEnterpriseTransferProofs, readEnterpriseTransferProof, reviewEnterpriseTransferProof } from '@/api/enterprise'
+import { fetchWorkspace } from '@/api/auth'
+import { useAuthStore } from '@/stores/auth'
 import { buildReviewFollowUp } from '../review-follow-up'
 import {
   buildOrderReviewActionPlan,
@@ -381,7 +386,14 @@ async function handleReview(order: OrderRecord, action: 'approve' | 'reject') {
   }
 }
 
+const authStore = useAuthStore()
+const headquarters = ref(false)
+const enterpriseProofActions = { list: fetchEnterpriseTransferProofs, image: readEnterpriseTransferProof, review: reviewEnterpriseTransferProof }
+
 onMounted(() => {
+  if (authStore.permissionSet.has('payment.review')) {
+    void fetchWorkspace().then(workspace => { headquarters.value = workspace.scope === 'headquarters' }).catch(() => { headquarters.value = false })
+  }
   void loadOrders()
 })
 </script>

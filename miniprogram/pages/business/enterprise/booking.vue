@@ -1,5 +1,11 @@
 <template>
   <scroll-view scroll-y class="page">
+    <view class="view-tabs">
+      <button :class="{ active: !showOrders }" @tap="showBooking">申请用车</button>
+      <button :class="{ active: showOrders }" @tap="showOrders = true">企业订单</button>
+    </view>
+    <EnterpriseOrderList v-if="showOrders" :load-page="loadOrders" />
+    <view v-show="!showOrders">
     <view class="hero">
       <text class="hero-title">企业团建需求</text>
       <text class="hero-desc">提交企业租车、团建活动、长期用车或活动保障需求后，运营会在后台评估合同、发票、授信和对公结算准备度。</text>
@@ -108,15 +114,18 @@
       <button class="submit-btn" :loading="submitting" @tap="submitRequest">提交需求</button>
       <button class="secondary-btn" :loading="loadingList" @tap="loadLatestRequest">刷新进度</button>
     </view>
+    </view>
   </scroll-view>
 </template>
 
 <script setup lang="ts">
 import { reactive, ref } from 'vue'
-import { onShow, onPullDownRefresh } from '@dcloudio/uni-app'
+import { onLoad, onShow, onPullDownRefresh } from '@dcloudio/uni-app'
+import EnterpriseOrderList from './EnterpriseOrderList.vue'
 import {
   createEnterpriseBooking,
   getMyEnterpriseBookings,
+  getMyEnterpriseMasterOrders,
   type EnterpriseBookingRequestRecord,
   type EnterpriseBookingScenario,
   type EnterpriseBookingSettlementMethod
@@ -131,6 +140,8 @@ type CountField = 'vehicleCount' | 'attendeeCount'
 type FlagField = 'contractRequired' | 'invoiceRequired' | 'creditRequired'
 
 const redirectUrl = '/pages/business/enterprise/booking'
+const showOrders = ref(false)
+const loadOrders = async (query: { page: number; pageSize: number }) => (await getMyEnterpriseMasterOrders(query)).data
 const user = useUserStore()
 const needsPhone = ref(false)
 const submitting = ref(false)
@@ -282,19 +293,28 @@ async function submitRequest() {
   }
 }
 
+onLoad((query) => { showOrders.value = query?.view === 'orders' })
+
+function showBooking() {
+  if (!showOrders.value) return
+  showOrders.value = false
+  void loadLatestRequest()
+}
+
 onShow(() => {
   user.syncUserInfoFromStorage()
   needsPhone.value = isLoggedIn() && !hasMainlandMobile(user.userInfo?.phone)
   if (!isLoggedIn()) {
-    requireLogin(buildRedirectUrl(redirectUrl))
+    requireLogin(buildRedirectUrl(redirectUrl, showOrders.value ? { view: 'orders' } : undefined))
     return
   }
   if (needsPhone.value) latestRequest.value = null
-  void loadLatestRequest()
+  if (!showOrders.value) void loadLatestRequest()
 })
 
 onPullDownRefresh(() => {
-  loadLatestRequest()
+  if (showOrders.value) uni.stopPullDownRefresh()
+  else void loadLatestRequest()
 })
 </script>
 
@@ -302,6 +322,24 @@ onPullDownRefresh(() => {
 .page {
   min-height: 100vh;
   background: var(--dd-bg);
+}
+
+.view-tabs {
+  display: flex;
+  gap: 16rpx;
+  padding: 24rpx;
+}
+
+.view-tabs button {
+  flex: 1;
+  background: var(--dd-surface);
+  color: var(--dd-nav);
+  font-size: var(--dd-mini-body);
+}
+
+.view-tabs .active {
+  background: var(--dd-teal-100);
+  font-weight: 700;
 }
 
 .phone-warning {

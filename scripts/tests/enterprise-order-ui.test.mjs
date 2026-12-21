@@ -1,0 +1,405 @@
+import { createRequire } from 'node:module'
+import { readFileSync } from 'node:fs'
+import { createContext, runInContext } from 'node:vm'
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+const require = createRequire(new URL('../../package.json', import.meta.url))
+const { parse, compileTemplate } = require('./mobile-admin/node_modules/@vue/compiler-sfc')
+const ts = require('./backend/node_modules/typescript')
+const source = file => readFileSync(new URL('../../' + file, import.meta.url), 'utf8')
+const ref = value => ({ value })
+function setup(file, globals) {
+  const { descriptor, errors } = parse(source(file), { filename: file })
+  assert.deepEqual(errors, [])
+  assert.deepEqual(compileTemplate({ source: descriptor.template.content, filename: file, id: 'test' }).errors, [])
+  const script = descriptor.scriptSetup.content.replace(/^import\b[\s\S]*?\bfrom ['"][^'"]+['"];?$/gm, '')
+  const context = createContext({ defineEmits: () => () => {}, ref, computed: fn => ({ get value() { return fn() } }), ...globals })
+  const run = js => runInContext(js, context)
+  run(ts.transpileModule(script, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None } }).outputText)
+  return run
+}
+const mini = 'miniprogram/pages/business/enterprise/'
+assert.match(source('miniprogram/pages/profile/index.vue'), /enterprise\/booking\?view=orders/)
+assert.match(source(mini + 'booking.vue'), /query\?\.view === 'orders'/)
+assert.match(source(mini + 'booking.vue'), /<EnterpriseOrderList v-if="showOrders" :load-page="loadOrders" \/>/)
+const requests = [], navigation = []
+let mount, failList = true, empty = false
+const list = setup(mini + 'EnterpriseOrderList.vue', {
+  onMounted: fn => { mount = fn },
+  uni: { navigateTo: ({ url }) => navigation.push(url) },
+  defineProps: () => ({ loadPage: async query => {
+    requests.push([query.page, query.pageSize])
+    if (query.page === 2 && failList) throw Error('offline')
+    return { items: empty ? [] : [{ id: 'order / ' + query.page, subOrderCount: query.page === 1 ? 0 : 3 }], total: empty ? 0 : 21, page: query.page, pageSize: 20 }
+  } })
+})
+await list('load(1)')
+const listTemplate = parse(source(mini + 'EnterpriseOrderList.vue')).descriptor.template.content
+const countExpression = listTemplate.match(/子订单\s*{{\s*([^}]+?)\s*}}\s*个/)?.[1]
+assert.equal(countExpression, 'item.subOrderCount')
+assert.equal(list(`((item) => ${countExpression})(items.value[0])`), 0)
+assert.equal(typeof mount, 'function')
+assert.equal(list('yuan(12345)'), '¥123.45')
+assert.equal(list('yuan(0)'), '¥0.00')
+await list('load(2)')
+assert.match(list('error.value'), /重试/)
+failList = false
+await list('load(attemptedPage.value)')
+assert.equal(list('page.value'), 2)
+assert.equal(list(`((item) => ${countExpression})(items.value[0])`), 3)
+assert.deepEqual(requests, [[1, 20], [2, 20], [2, 20]])
+list('openDetail(items.value[0].id)')
+assert.equal(navigation.pop(), '/pages/business/enterprise/detail?id=order%20%2F%202')
+empty = true
+await list('load(1)')
+assert.equal(list('items.value.length'), 0)
+console.log('小程序个人中心入口、列表状态、分转元、失败后重试同页、空态、分页及详情跳转符合预期')
+
+let loadDetail, reads = 0, detailCode = 404, pays = 0
+const detail = setup(mini + 'detail.vue', {
+  onLoad: fn => { loadDetail = fn }, isLoggedIn: () => true, requireLogin: () => true, buildRedirectUrl: path => path, getCurrentUser: () => ({ id: 'customer' }),
+  uni: { showModal: opts => opts.success({ confirm: true, content: '123456' }), showToast() {} },
+  getEnterpriseMasterOrderDetail: async id => {
+    reads++
+    if (detailCode) throw Object.assign(Error('请求失败'), { statusCode: detailCode })
+    return { data: { id, status: 'quoted', paymentStatus: 'unpaid', canPay: true, actualAmount: 12345, paidAmount: 0 } }
+  },
+  payEnterpriseMasterOrderByWallet: async (id, password) => {
+    pays++
+    assert.equal(id, 'master')
+    assert.equal(password, '123456')
+    return { data: { amount: 123.45 } }
+  }
+})
+loadDetail({ id: 'master' })
+await new Promise(resolve => setImmediate(resolve))
+assert.match(detail('loadError.value'), /不存在/)
+detailCode = 0
+await detail('load()')
+await detail('payByWallet()')
+assert.equal(reads, 3)
+assert.equal(pays, 1)
+assert.equal(detail('paymentReceipt.value'), '余额支付成功，已支付 ¥123.45')
+console.log('小程序详情 404 后重试、既有密码入参、支付回包元金额原值回显及刷新详情符合预期')
+
+function walletFixture() {
+  let confirm
+  let paymentCalls = 0
+  const run = setup(mini + 'detail.vue', {
+    onLoad() {}, isLoggedIn: () => true, getCurrentUser: () => ({ id: 'customer' }),
+    uni: { showModal: options => { confirm = options.success }, showToast() {} },
+    payEnterpriseMasterOrderByWallet: async () => { paymentCalls++; return { data: { amount: 123.45 } } }
+  })
+  const order = (paymentStatus, canPay) => run(`order.value = {
+    id: 'master', status: 'quoted', actualAmount: 12345, paidAmount: 0,
+    paymentStatus: ${JSON.stringify(paymentStatus)}, canPay: ${JSON.stringify(canPay)}
+  }`)
+  return { run, order, modalOpened: () => !!confirm, confirm: () => confirm({ confirm: true, content: '123456' }), payments: () => paymentCalls }
+}
+
+test('凭证待审隐藏余额按钮，直接调用支付入口和已经打开的密码弹窗均无法付款', async () => {
+  const wallet = walletFixture()
+  const template = parse(source(mini + 'detail.vue')).descriptor.template.content
+  assert.match(template, /<button v-if="canPay"[^>]*@tap="payByWallet">余额支付/)
+  wallet.order('proof_pending', false)
+  assert.equal(wallet.run('canPay.value'), false)
+  await wallet.run('payByWallet()')
+  assert.equal(wallet.modalOpened(), false)
+  wallet.order('unpaid', true)
+  const attempt = wallet.run('payByWallet()')
+  wallet.order('proof_pending', false)
+  wallet.confirm()
+  await attempt
+  assert.equal(wallet.payments(), 0)
+})
+
+test('凭证驳回后仅在后端明确恢复 canPay 时显示余额按钮并允许支付', async () => {
+  const wallet = walletFixture()
+  for (const eligibility of [undefined, false, 'true']) {
+    wallet.order('unpaid', eligibility)
+    assert.equal(wallet.run('canPay.value'), false)
+    await wallet.run('payByWallet()')
+  }
+  assert.equal(wallet.modalOpened(), false)
+  wallet.order('unpaid', true)
+  assert.equal(wallet.run('canPay.value'), true)
+  const attempt = wallet.run('payByWallet()')
+  wallet.confirm()
+  await attempt
+  assert.equal(wallet.payments(), 1)
+})
+
+let choose, proofCode = 0, uploadedCalls = 0
+const proof = setup(mini + 'EnterpriseTransferProofPicker.vue', {
+  uni: { chooseImage: opts => { choose = opts } },
+  defineProps: () => ({
+    orderId: 'master',
+    uploadEnterpriseTransferProof: async (id, filePath) => {
+      uploadedCalls++
+      assert.equal(id, 'master')
+      assert.equal(filePath, 'local/check.webp')
+      if (proofCode) throw Object.assign(Error('failed'), { statusCode: proofCode })
+      return 'private-image'
+    }
+  })
+})
+function select(path, size) {
+  proof('choose()')
+  assert.equal(choose.count, 1)
+  choose.success({ tempFiles: [{ path, size }] })
+  choose.complete()
+}
+select('local/bad.gif', 5)
+assert.match(proof('error.value'), /格式不支持/)
+select('local/big.png', 10 * 1024 * 1024 + 1)
+assert.match(proof('error.value'), /超过 10 MiB/)
+select('local/ok.JPG', 100)
+assert.equal(proof('selection.value.path'), 'local/ok.JPG')
+select('local/ok.png', 100)
+assert.equal(proof('selection.value.path'), 'local/ok.png')
+select('local/check.webp', 10 * 1024 * 1024)
+assert.equal(proof('sizeLabel.value'), '10.00 MiB')
+for (const [code, label] of [[404, /入口不可用/], [409, /状态已变化/], [403, /无权/], [503, /稍后重试/]]) {
+  proofCode = code
+  await proof('upload()')
+  assert.match(proof('error.value'), label)
+  assert.equal(proof('uploaded.value'), false)
+}
+proofCode = 0
+await proof('upload()')
+await proof('upload()')
+assert.equal(proof('uploaded.value'), true)
+assert.equal(uploadedCalls, 5)
+assert.match(source(mini + 'EnterpriseTransferProofPicker.vue'), /图片已上传，尚未提交审核/)
+console.log('凭证预备界面：单张 JPG、PNG、WebP，10 MiB 边界，404/409/403/503、重试、成功文案和重复上传阻止均通过模拟')
+
+let onShow, code = 0
+const writes = []
+const row = { id: 'needs/one', companyName: '模拟企业', vehicleCount: 1, status: 'approved', updatedAt: '2026-12-21T10:00:00Z', contractRequired: true, creditRequired: true, contractStatus: 'ready', creditStatus: 'ready', reviewRemark: '', riskNotes: '' }
+const mobile = setup('mobile-admin/pages/enterprise-orders/bookings.vue', {
+  onShow: fn => { onShow = fn }, onUnload() {},
+  convertEnterpriseBooking: id => mobileRequest('/ops/v1/enterprise-bookings/' + encodeURIComponent(id) + '/convert', { method: 'POST' }), getSessionAccountId: () => 'staff', requireSession: () => true,
+  request: (path, options) => mobileRequest(path, options),
+  uni: { showModal: opts => opts.success({ confirm: true }), showToast() {}, navigateTo: ({ url }) => navigation.push(url) }
+})
+async function mobileRequest(path, options) {
+    if (options?.method) {
+      writes.push({ path, ...options })
+      if (code) throw Object.assign(Error('提交数据有误'), { statusCode: code })
+      return { masterOrderId: 'master/one', masterOrderNo: 'EM-1', status: 'quoted' }
+    }
+    return { requests: [{ ...row }], pagination: { current: 1, pages: 1 } }
+}
+await onShow()
+await mobile('convert(rows.value[0])')
+assert.equal(writes.length, 0)
+mobile('editDraft(rows.value[0])')
+await mobile('save()')
+assert.match(mobile('error.value'), /审核备注/)
+assert.equal(writes.length, 0)
+mobile("draft.value.reviewRemark = '  已核对  '")
+code = 400
+await mobile('save()')
+assert.match(mobile('error.value'), /提交数据有误/)
+assert.equal(writes[0].data.reviewRemark, '已核对')
+assert.equal(writes[0].data.expectedUpdatedAt, row.updatedAt)
+assert.equal('contractStatus' in writes[0].data, false)
+assert.equal('creditStatus' in writes[0].data, false)
+code = 409
+await mobile('save()')
+assert.match(mobile('error.value'), /状态已变化/)
+assert.equal(mobile('refreshRequired.value'), true)
+await mobile('save()')
+assert.equal(writes.length, 2)
+code = 0
+Object.assign(row, { contractStatus: 'signed', creditStatus: 'approved' })
+await mobile('reloadCurrent()')
+await mobile('convert(rows.value[0])')
+assert.equal(writes[2].path, '/ops/v1/enterprise-bookings/needs%2Fone/convert')
+assert.equal(navigation.pop(), '/pages/enterprise-orders/platform?id=master%2Fone')
+for (const statusCode of [404, 403]) {
+  code = statusCode
+  await mobile('reloadCurrent()')
+  await mobile('convert(rows.value[0])')
+  assert.match(mobile('error.value'), statusCode === 404 ? /已不存在/ : /无权/)
+}
+assert.equal(mobile('rows.value.length'), 0)
+console.log('移动企业需求：审核备注必填、版本字段、400/403/404/409、ready 不转单、signed/approved 转单跳详情符合预期')
+
+
+
+let submitCode = 0, submits = 0, refreshes = 0, submitted = null, maySubmit = true
+const flow = setup(mini + 'EnterpriseTransferProofFlow.vue', {
+  defineEmits: () => event => { assert.equal(event, 'refresh'); refreshes++ },
+  defineProps: () => ({
+    get canSubmit() { return maySubmit },
+    orderId: 'master',
+    uploadProof: async () => { throw Error('upload is a separate action') },
+    submitProof: async (id, assetIds, remark) => {
+      assert.equal(id, 'master')
+      submits++
+      submitted = { assetIds, remark }
+      if (submitCode) throw Object.assign(Error('冲突'), { statusCode: submitCode })
+    }
+  })
+})
+await flow('submit()')
+assert.equal(submits, 0)
+flow("addAsset('private-image'); remark.value = '  模拟备注  '")
+assert.equal(refreshes, 0)
+maySubmit = false
+await flow('submit()')
+assert.equal(submits, 0)
+maySubmit = true
+submitCode = 409
+await flow('submit()')
+assert.match(flow('error.value'), /状态已变化/)
+assert.equal(refreshes, 1)
+submitCode = 0
+await flow('submit()')
+assert.equal(submitted.assetIds[0], 'private-image')
+assert.equal(submitted.remark, '模拟备注')
+assert.equal(refreshes, 2)
+assert.equal(flow('assetIds.value.length'), 0)
+await flow('submit()')
+assert.equal(submits, 2)
+console.log('小程序选图与上传独立，只有明确送审且后端允许才传 assetIds，成功与冲突刷新详情，禁止重复提交')
+
+const shared = source('shared/ui/enterprise-proof-review.ts').replace(/^export /gm, '')
+const sharedContext = createContext({})
+const evaluate = js => runInContext(js, sharedContext)
+evaluate(ts.transpileModule(shared, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None } }).outputText)
+const sharedGlobals = {
+  reviewOptions: evaluate('enterpriseProofReviewOptions'),
+  canApprove: evaluate('canApproveEnterpriseProof'),
+  proofReviewError: evaluate('proofReviewError'),
+  receivedAmountCents: evaluate('receivedAmountCents')
+}
+assert.equal(sharedGlobals.receivedAmountCents('123.45'), 12345)
+for (const value of ['0', '-1.00', '1.001', '1e2']) assert.equal(sharedGlobals.receivedAmountCents(value), null)
+for (const path of [
+  'admin-console/src/modules/enterprise/pages/EnterpriseProofReview.vue',
+  'mobile-admin/pages/finance/EnterpriseProofReview.vue'
+]) {
+  const calls = []
+  let mode = 'pending', statusCode = 0, reviewLists = 0, requestedImage = 0
+  const simulatedRow = { id: 'proof', masterOrderNo: 'EM-SYNTH', reviewStatus: mode, amount: 12345, assetIds: ['private-image'] }
+  const review = setup(path, {
+    ...sharedGlobals,
+    onMounted() {}, onBeforeUnmount() {}, onUnload() {},
+    getSessionAccountId: () => 'staff', URL: { createObjectURL: () => 'blob:synthetic', revokeObjectURL() {} },
+    ElMessageBox: { confirm: async () => {} },
+    uni: { showModal: opts => opts.success({ confirm: true }), previewImage() {} },
+    defineProps: () => ({ actions: {
+      list: async query => {
+        assert.equal(query.pageSize, 20)
+        reviewLists++
+        return { items: [{ ...simulatedRow, reviewStatus: mode }], total: 1, page: query.page, pageSize: 20 }
+      },
+      image: async (id, assetId) => { assert.equal(id, 'proof'); assert.equal(assetId, 'private-image'); requestedImage++; return 'synthetic' },
+      review: async (id, data) => {
+        assert.equal(id, 'proof')
+        calls.push(data)
+        if (statusCode) throw Object.assign(Error('审核失败'), { statusCode })
+        mode = data.action === 'approve' ? 'approved' : 'rejected'
+      }
+    } })
+  })
+  await review('load(1)')
+  await review(path.startsWith('admin') ? "openImage('proof', 'private-image')" : "preview('proof', 'private-image')")
+  assert.equal(requestedImage, 1)
+  review("received.value.proof = '123.44'")
+  await review("review(rows.value[0], 'approve')")
+  assert.equal(calls.length, 0)
+  review("received.value.proof = '123.45'; remarks.value.proof = '  已核对  '")
+  for (const [status, message] of [[400, /资料有误/], [403, /无全域/], [404, /不存在/], [409, /已变化/]]) {
+    statusCode = status
+    await review("review(rows.value[0], 'approve')")
+    assert.match(review('error.value'), message)
+  }
+  statusCode = 0
+  await review("review(rows.value[0], 'approve')")
+  assert.equal(calls.at(-1).receivedAmount, 12345)
+  assert.equal(calls.at(-1).remark, '已核对')
+  assert.equal(review('rows.value[0].reviewStatus'), 'approved')
+  assert.equal(reviewLists, 2)
+  await review("review(rows.value[0], 'approve')")
+  assert.equal(calls.length, 5)
+  mode = 'pending'
+  await review('load(1)')
+  review("remarks.value.proof = '虚拟银行记录未到账'")
+  await review("review(rows.value[0], 'reject')")
+  assert.equal(calls.at(-1).action, 'reject')
+  assert.equal('receivedAmount' in calls.at(-1), false)
+  assert.equal(review('rows.value[0].reviewStatus'), 'rejected')
+  console.log(path.split('/')[0] + ' 企业凭证审核：私有预览、精确分金额、差额禁止、400/403/404/409、驳回和复验状态均符合预期')
+}
+assert.match(source('mobile-admin/pages/finance/operations.vue'), /isPlatformStaff && identity\.value\.permissions\.includes\('payment\.review'\)/)
+assert.match(source('admin-console/src/modules/orders/pages/OrderReviewPage.vue'), /headquarters && authStore\.permissionSet\.has\('payment\.review'\)/)
+
+
+evaluate(ts.transpileModule(source('shared/ui/enterprise-quote.ts').replace(/^import .*\r?\n/m, '').replace(/^export /gm, ''), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None } }).outputText)
+const buildQuote = evaluate('enterpriseQuotePayload')
+assert.equal(buildQuote('123.45', false, false), null)
+assert.equal(buildQuote('0', false, true), null)
+assert.equal(buildQuote('1.001', false, true), null)
+assert.equal(buildQuote('123.45', false, true).amount, 123.45)
+assert.equal(buildQuote('123.45', false, true).enterpriseConfirmed, true)
+assert.equal(buildQuote('', true, true).amount, 0)
+assert.equal(buildQuote('', true, true).isFree, true)
+assert.equal(buildQuote('', true, false), null)
+let locked = true, quoteWrites = 0, quoteRefresh = 0
+const mobileQuote = setup('mobile-admin/pages/enterprise-orders/EnterpriseSubOrderQuote.vue', {
+  enterpriseQuotePayload: buildQuote, proofReviewError: sharedGlobals.proofReviewError,
+  onBeforeUnmount() {}, getSessionAccountId: () => 'staff',
+  defineEmits: () => () => { quoteRefresh++ },
+  defineProps: () => ({ subOrderId: 'sub', get locked() { return locked }, requote: async (id, amount, enterpriseConfirmed, isFree) => {
+    assert.equal(id, 'sub')
+    assert.equal(amount, 123.45)
+    assert.equal(isFree, false)
+    assert.equal(enterpriseConfirmed, true)
+    quoteWrites++
+  } })
+})
+mobileQuote("amount.value = '123.45'; confirmed.value = true")
+await mobileQuote('save()')
+assert.equal(quoteWrites, 0)
+locked = false
+mobileQuote('confirmed.value = false')
+await mobileQuote('save()')
+assert.equal(quoteWrites, 0)
+mobileQuote('confirmed.value = true')
+await mobileQuote('save()')
+assert.equal(quoteWrites, 1)
+assert.equal(quoteRefresh, 1)
+console.log('子单报价模拟：未确认、锁定、零价非免费和超两位小数均不提交，明确免费与正数元报价分别编码')
+
+test('门店履约在确认后按最新 canFulfill 决定是否提交', async () => {
+  let confirm
+  let writes = 0
+  let reads = 0
+  let eligible = false
+  const run = setup('mobile-admin/pages/enterprise-orders/index.vue', {
+    onShow() {}, requireSession: () => true,
+    request: async (path, options) => {
+      if (options?.method === 'POST') { writes++; return }
+      assert.match(path, /enterprise-master-orders\/master$/)
+      reads++
+      return { id: 'master', subOrders: [{ id: 'sub', canFulfill: eligible }] }
+    },
+    uni: { showModal: options => { confirm = options.success }, showToast() {} }
+  })
+  await run("fulfill({ id: 'master' }, { id: 'sub', canFulfill: 'true' })")
+  assert.equal(confirm, undefined)
+  const locked = run("fulfill({ id: 'master' }, { id: 'sub', canFulfill: true })")
+  confirm({ confirm: true })
+  await locked
+  assert.equal(writes, 0)
+  assert.equal(run('selected.value.subOrders[0].canFulfill'), false)
+  eligible = true
+  const allowed = run("fulfill({ id: 'master' }, { id: 'sub', canFulfill: true })")
+  confirm({ confirm: true })
+  await allowed
+  assert.equal(writes, 1)
+  assert.equal(reads, 3)
+})

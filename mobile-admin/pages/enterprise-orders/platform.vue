@@ -14,13 +14,22 @@
           <view>应收 {{ money(detail.actualAmount) }} · 已收 {{ money(detail.paidAmount) }}</view>
           <view>合同：{{ status('contract', detail.contractStatus) }} · 授信：{{ status('credit', detail.creditStatus) }}</view>
         </view>
+        <view v-if="detail.transferProofs?.length" class="card">
+          <view class="section-title">对公转账凭证</view>
+          <view v-for="proof in detail.transferProofs" :key="proof.id" class="row">
+            <view>{{ proofReviewStatusLabel(proof.reviewStatus) }}</view>
+            <view v-if="proof.remark">提交备注：{{ proof.remark }}</view>
+            <view v-if="proof.reviewRemark">审核意见：{{ proof.reviewRemark }}</view>
+          </view>
+        </view>
         <view class="card">
           <view class="section-title">子订单</view>
           <view v-if="!detail.subOrders.length">暂无子订单</view>
           <view v-for="sub in detail.subOrders" :key="sub.id" class="row">
             <view>{{ sub.subOrderNo }} · {{ status('subOrder', sub.status) }}</view>
             <view>{{ sub.vehicle?.name || '待分配车辆' }} {{ sub.vehicle?.licensePlate || '' }} · {{ status('inventory', sub.inventoryStatus) }}</view>
-            <view>金额 {{ money(sub.actualAmount) }}</view>
+            <view>报价 {{ sub.isFree === true ? '免费' : sub.quoteAmount > 0 ? money(sub.quoteAmount) : '待报价' }} · 应收 {{ money(sub.actualAmount) }}</view>
+            <EnterpriseSubOrderQuote :sub-order-id="sub.id" :requote="requoteEnterpriseSubOrder" :locked="['proof_pending', 'paid'].includes(detail.paymentStatus)" @refresh="load()" />
           </view>
         </view>
         <view class="card">
@@ -71,6 +80,9 @@ import { computed, ref } from 'vue'
 import { onLoad, onShow, onUnload } from '@dcloudio/uni-app'
 import { getSessionAccountId, request, requireSession } from '../../utils/api.js'
 import { enterpriseGuaranteeTypeLabel as guaranteeType, enterpriseRentalStatusLabel as status, enterpriseMasterStatusOptions } from '../../utils/enterprise-rental-labels.mjs'
+import { requoteEnterpriseSubOrder } from '../../utils/enterprise-orders.js'
+import EnterpriseSubOrderQuote from './EnterpriseSubOrderQuote.vue'
+import { proofReviewStatusLabel } from '../../../shared/ui/enterprise-proof-review.ts'
 
 const base = '/ops/v1/enterprise-bookings/master-orders'
 const items = ref([])

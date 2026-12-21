@@ -1,6 +1,9 @@
 <template>
   <view class="screen direction-b-screen">
-    <view v-if="error" class="error">{{ error }}</view>
+    <view v-if="error" class="error" role="alert">
+      {{ error }}
+      <button v-if="refreshRequired" class="action" :disabled="busy" @tap="reloadCurrent">刷新需求</button>
+    </view>
     <template v-if="!draft">
       <view class="card">
         <input v-model="keyword" maxlength="80" placeholder="需求编号、企业或联系人" @confirm="refresh(1)" />
@@ -22,7 +25,8 @@
         <view v-if="conversionBlocker(row)" class="blocker">{{ conversionBlocker(row) }}</view>
         <view class="toolbar">
           <button class="action" v-if="!['converted','rejected','cancelled'].includes(row.status)" :disabled="busy" @tap="editDraft(row)">审核与准备状态</button>
-          <button class="action" :class="{ 'action-primary': row.status === 'approved' }" v-if="row.status === 'approved' || row.status === 'converted'" :disabled="busy || !!conversionBlocker(row)" @tap="convert(row)">{{ row.status === 'converted' ? '查看转单结果' : '生成企业订单' }}</button>
+          <button v-if="row.status === 'approved'" class="action action-primary" :disabled="busy || !!conversionBlocker(row)" @tap="convert(row)">生成企业订单</button>
+          <button v-if="row.status === 'converted'" class="action" :disabled="busy" @tap="openMasterOrders">查看企业主订单</button>
         </view>
       </view>
       <view v-if="pages > 1" class="toolbar">
@@ -56,11 +60,11 @@
       <template v-else>
         <view>{{ draft.row.companyName }} · {{ draft.row.requestNo }}</view>
         <picker v-if="['pending','reviewing'].includes(draft.row.status)" :range="reviewOptions" range-key="label" @change="draft.status = reviewOptions[Number($event.detail.value)].code"><view>审核状态：{{ label(reviewOptions, draft.status) }}</view></picker>
-        <picker v-for="field in readinessFields" :key="field.key" :range="readiness" range-key="label" @change="draft[field.key] = readiness[Number($event.detail.value)].code"><view>{{ field.label }}：{{ label(readiness, draft[field.key], draft.row.readinessSummary?.items?.find(item => item.code === field.code)?.statusText) }}</view></picker>
-        <textarea v-model="draft.reviewRemark" maxlength="1000" placeholder="审核备注（选填）" />
+        <picker v-for="field in readinessFields.filter(field => field.code === 'contract' ? draft.row.contractRequired : field.code === 'credit' ? draft.row.creditRequired : true)" :key="field.key" :range="readinessChoices(field.code)" range-key="label" @change="draft[field.key] = readinessChoices(field.code)[Number($event.detail.value)].code"><view>{{ field.label }}：{{ label(readinessChoices(field.code), draft[field.key], draft.row.readinessSummary?.items?.find(item => item.code === field.code)?.statusText) }}</view></picker>
+        <textarea v-model="draft.reviewRemark" maxlength="1000" placeholder="审核备注（必填）" />
       </template>
       <textarea v-model="draft.riskNotes" maxlength="1000" placeholder="风险备注（选填）" />
-      <button class="action action-primary" :loading="busy" :disabled="busy" @tap="save">{{ draft.mode === 'create' ? '保存企业需求' : '保存审核结果' }}</button>
+      <button class="action action-primary" :loading="busy" :disabled="busy || refreshRequired" @tap="save">{{ draft.mode === 'create' ? '保存企业需求' : '保存审核结果' }}</button>
     </view>
   </view>
 </template>
@@ -69,6 +73,7 @@
 import { computed, ref } from 'vue'
 import { onShow, onUnload } from '@dcloudio/uni-app'
 import { getSessionAccountId, request, requireSession } from '../../utils/api.js'
+import { convertEnterpriseBooking } from '../../utils/enterprise-orders.js'
 const base = '/ops/v1/enterprise-bookings'
 function conversionBlocker(row) {
   if (row.status !== 'approved') return ''
@@ -82,9 +87,10 @@ const statusOptions = options({ all: '全部', pending: '待处理', reviewing: 
 const scenarios = options({ enterprise_rental: '企业租赁', team_building: '团队建设', event_support: '活动保障', long_term_contract: '长期合作' })
 const reviewOptions = options({ none: '保持原状态', reviewing: '审核中', approved: '通过', rejected: '驳回', cancelled: '取消需求' })
 const readiness = options({ not_required: '不需要', pending: '待准备', ready: '已准备', blocked: '待处理问题' })
+const readinessChoices = code => code === 'contract' ? options({ signed: '已签署' }) : code === 'credit' ? options({ approved: '已通过' }) : readiness
 const settlementMethods = options({ offline_bank_transfer: '对公转账', platform_balance: '平台余额', monthly_settlement: '月结' })
 const readinessLabels = { contract: '合同', invoice: '发票', credit: '授信', settlement: '结算' }
-const readinessFields = Object.entries(readinessLabels).map(([code, label]) => ({ code, key: code + 'Status', label }))
+const readinessFields = Object.keys(readinessLabels).map(code => ({ code, key: code + 'Status', label: readinessLabels[code] }))
 const schedule = [{ key: 'start', label: '开始' }, { key: 'end', label: '结束' }]
 const storeFields = [{ key: 'pickupStoreId', label: '取车门店' }, { key: 'returnStoreId', label: '还车门店' }]
 const requirements = [{ key: 'contractRequired', label: '需要合同' }, { key: 'invoiceRequired', label: '需要发票' }, { key: 'creditRequired', label: '需要授信' }]
@@ -93,11 +99,13 @@ const time = value => new Date(Date.parse(value) + 8 * 3600000).toISOString().sl
 const rows = ref([]), stores = ref([]), draft = ref(null)
 const keyword = ref(''), filter = ref('all'), page = ref(1), pages = ref(0)
 const busy = ref(false), loaded = ref(false), error = ref('')
+const refreshRequired = ref(false)
 const storeChoices = computed(() => [{ id: '', name: '待安排' }, ...stores.value])
 let owner = '', revision = 0
 function clearPrivateData() {
   rows.value = []; stores.value = []; draft.value = null
   keyword.value = ''; filter.value = 'all'; page.value = 1; pages.value = 0; loaded.value = false
+  refreshRequired.value = false
 }
 
 async function run(operation) {
@@ -110,7 +118,14 @@ async function run(operation) {
   catch (cause) {
     if (!active()) return
     if ([401, 403].includes(cause.statusCode)) clearPrivateData()
-    error.value = cause.message || '操作失败，请重试'
+    const messages = {
+      400: '提交资料有误，请核对后重试',
+      403: '您无权管理企业用车需求',
+      404: '企业用车需求已不存在，请刷新列表',
+      409: '企业需求或订单状态已变化，请刷新后重新核对'
+    }
+    refreshRequired.value = [404, 409].includes(cause.statusCode)
+    error.value = [403, 404, 409].includes(cause.statusCode) ? messages[cause.statusCode] : (cause.message || messages[cause.statusCode] || '操作失败，请重试')
   }
   finally { if (active()) busy.value = false }
 }
@@ -123,8 +138,14 @@ async function load(next, active) {
   page.value = result.pagination.current
   pages.value = result.pagination.pages
   loaded.value = true
+  if (!draft.value) refreshRequired.value = false
 }
 const refresh = next => run(active => load(next, active))
+function reloadCurrent() {
+  draft.value = null
+  refreshRequired.value = false
+  return refresh(page.value)
+}
 function createDraft() {
   return run(async active => {
     const result = await request(base + '/stores')
@@ -134,7 +155,7 @@ function createDraft() {
   })
 }
 function editDraft(row) {
-  if (owner !== getSessionAccountId() || !rows.value.includes(row)) return
+  if (refreshRequired.value || owner !== getSessionAccountId() || !rows.value.includes(row)) return
   error.value = ''
   draft.value = { mode: 'review', row, status: 'none', reviewRemark: row.reviewRemark, riskNotes: row.riskNotes, ...Object.fromEntries(readinessFields.map(({ key }) => [key, row[key]])) }
 }
@@ -151,11 +172,14 @@ function createPayload(form) {
 function save() {
   return run(async active => {
     const form = draft.value
-    if (!form) return
+    if (!form || refreshRequired.value) return
     if (form.mode === 'create') {
       await request(base, { method: 'POST', data: createPayload(form) })
     } else {
-      const data = { expectedUpdatedAt: form.row.updatedAt, reviewRemark: form.reviewRemark, riskNotes: form.riskNotes }
+      const reviewRemark = String(form.reviewRemark ?? '').trim()
+      if (!reviewRemark) throw new Error('请填写审核备注')
+      if (!form.row.updatedAt) throw new Error('请刷新企业需求后再提交')
+      const data = { expectedUpdatedAt: form.row.updatedAt, reviewRemark, riskNotes: form.riskNotes }
       if (form.status !== 'none') data.status = form.status
       for (const { key } of readinessFields) if (form[key] !== form.row[key]) data[key] = form[key]
       await request(`${base}/${encodeURIComponent(form.row.id)}`, { method: 'PATCH', data })
@@ -168,14 +192,17 @@ function save() {
 }
 function convert(row) {
   return run(async active => {
-    if (!rows.value.includes(row)) return
-    if (row.status !== 'converted') {
-      const confirmed = await new Promise(resolve => uni.showModal({ title: '确认生成企业订单', content: `${row.companyName} · ${row.vehicleCount} 辆`, success: result => resolve(result.confirm), fail: () => resolve(false) }))
-      if (!confirmed || !active()) return
-    }
-    const result = await request(`${base}/${encodeURIComponent(row.id)}/convert`, { method: 'POST' })
-    if (active()) uni.navigateTo({ url: `/pages/enterprise-orders/platform?id=${encodeURIComponent(result.masterOrderId)}` })
+    if (refreshRequired.value || !rows.value.includes(row) || row.status !== 'approved' || conversionBlocker(row)) return
+    const confirmed = await new Promise(resolve => uni.showModal({ title: '确认生成企业订单', content: `${row.companyName} · ${row.vehicleCount} 辆`, success: result => resolve(result.confirm), fail: () => resolve(false) }))
+    if (!confirmed || !active()) return
+    const result = await convertEnterpriseBooking(row.id)
+    if (!active()) return
+    if (!result?.masterOrderId) throw new Error('转单结果缺少订单编号，请刷新后核对')
+    uni.navigateTo({ url: `/pages/enterprise-orders/platform?id=${encodeURIComponent(result.masterOrderId)}` })
   })
+}
+function openMasterOrders() {
+  if (owner === getSessionAccountId()) uni.navigateTo({ url: '/pages/enterprise-orders/platform' })
 }
 onShow(() => {
   const account = getSessionAccountId()

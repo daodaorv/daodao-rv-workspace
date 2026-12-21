@@ -14,7 +14,7 @@
           <view>取车门店：{{ sub.pickupStoreName || '待确认' }}</view>
           <view>还车门店：{{ sub.returnStoreName || '待确认' }}</view>
           <view>库存状态：{{ enterpriseRentalStatusLabel('inventory', sub.inventoryStatus) }}</view>
-          <button class="action action-primary" v-if="sub.canFulfill" :disabled="busy" @tap="fulfill(item, sub)">完成履约</button>
+          <button class="action action-primary" v-if="sub.canFulfill === true" :disabled="busy" @tap="fulfill(item, sub)">完成履约</button>
         </view>
       </template>
     </view>
@@ -85,7 +85,7 @@ function toggle(item) {
 
 function fulfill(item, sub) {
   return run(async () => {
-    if (!sub.canFulfill) return
+    if (sub.canFulfill !== true) return
     const confirmed = await new Promise(resolve => uni.showModal({
       title: '确认完成履约',
       content: '确认子订单 ' + sub.subOrderNo + ' 已在还车门店完成履约？',
@@ -93,6 +93,13 @@ function fulfill(item, sub) {
       fail: () => resolve(false),
     }))
     if (!confirmed) return
+    const latest = await request(base + '/' + encodeURIComponent(item.id))
+    if (!latest.subOrders.some(row => row.id === sub.id && row.canFulfill === true)) {
+      items.value = items.value.map(row => row.id === item.id ? latest : row)
+      selected.value = latest
+      uni.showToast({ title: '当前子订单暂不可履约', icon: 'none' })
+      return
+    }
     selected.value = null
     await request('/ops/v1/enterprise-sub-orders/' + encodeURIComponent(sub.id) + '/fulfill', { method: 'POST', data: {} })
     uni.showToast({ title: '已完成履约', icon: 'success' })

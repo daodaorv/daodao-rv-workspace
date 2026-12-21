@@ -47,12 +47,29 @@
             <b>订单详情</b>
             <span>合同：{{ enterpriseRentalStatusLabel('contract', selected.contractStatus) }} · 授信：{{ enterpriseRentalStatusLabel('credit', selected.creditStatus) }} · 支付：{{ enterpriseRentalStatusLabel('payment', selected.paymentStatus) }} · 发票：{{ enterpriseRentalStatusLabel('invoice', selected.invoiceStatus) }}</span>
           </div>
+          <section v-if="selected.transferProofs?.length" class="detail-section">
+            <b>对公转账凭证</b>
+            <div v-for="proof in selected.transferProofs" :key="proof.id" class="detail-row">
+              <span>{{ proofReviewStatusLabel(proof.reviewStatus) }}</span>
+              <span v-if="proof.remark">提交备注：{{ proof.remark }}</span>
+              <span v-if="proof.reviewRemark">审核意见：{{ proof.reviewRemark }}</span>
+            </div>
+          </section>
           <section v-if="selected.subOrders.length" class="detail-section">
             <b>子订单</b>
+            <p v-if="quoteLocked" class="payment-note">主订单当前报价已锁定</p>
             <div v-for="sub in selected.subOrders" :key="sub.id" class="detail-row">
               <span>{{ sub.subOrderNo }}</span>
               <span>{{ enterpriseRentalStatusLabel('subOrder', sub.status) }} / {{ enterpriseRentalStatusLabel('inventory', sub.inventoryStatus) }}</span>
-              <span>{{ balance(sub.actualAmount) }}</span>
+              <span>报价 {{ quoteLabel(sub) }} · 应收 {{ balance(sub.actualAmount) }}</span>
+              <button v-if="!quoteLocked" class="link" :disabled="quoteBusy" @click="beginQuote(sub.id)">调整报价</button>
+              <form v-if="!quoteLocked && quoteId === sub.id" class="filters" @submit.prevent="saveQuote">
+                <label><input v-model="quoteFree" :disabled="quoteBusy" type="checkbox" @change="quoteConfirmed = false" /> 免费</label>
+                <label v-if="!quoteFree">报价（元）<input v-model="quoteAmount" :disabled="quoteBusy" inputmode="decimal" @input="quoteConfirmed = false" /></label>
+                <label><input v-model="quoteConfirmed" :disabled="quoteBusy" type="checkbox" /> 客户已确认本次报价</label>
+                <button type="submit" class="btn btn-primary" :disabled="quoteBusy || !quotePayload">保存报价</button>
+                <button type="button" class="btn" :disabled="quoteBusy" @click="quoteId = ''">取消</button>
+              </form>
             </div>
           </section>
           <section v-if="selected.guaranteeLedgers.length" class="detail-section">
@@ -88,14 +105,54 @@
   </section>
 </template>
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, inject, onMounted, ref } from 'vue'
+import { routeLocationKey } from 'vue-router'
+import { enterpriseQuotePayload } from '../../../../../shared/ui/enterprise-quote'
+import { proofReviewError, proofReviewStatusLabel } from '../../../../../shared/ui/enterprise-proof-review'
 import { enterpriseMasterStatusOptions, enterpriseGuaranteeTypeLabel, enterpriseRentalStatusLabel } from '../../../../../mobile-admin/utils/enterprise-rental-labels.mjs'
-import { fetchEnterpriseMasterOrderDetail, fetchEnterpriseMasterOrders } from '@/api/enterprise'
+import { fetchEnterpriseMasterOrderDetail, fetchEnterpriseMasterOrders, requoteEnterpriseSubOrder } from '@/api/enterprise'
 const items = ref<Array<{ id:string; masterOrderNo:string; status:string; actualAmount:number; paidAmount:number; guaranteeAmount:number; subOrders:Array<unknown> }>>([])
 const loading = ref(false); const error = ref('')
-const selected = ref<Awaited<ReturnType<typeof fetchEnterpriseMasterOrderDetail>> | null>(null)
+type MasterOrderDetailView = Awaited<ReturnType<typeof fetchEnterpriseMasterOrderDetail>> & {
+  transferProofs?: Array<{ id: string; reviewStatus: string; remark?: string | null; reviewRemark?: string | null }>
+}
+const selected = ref<MasterOrderDetailView | null>(null)
+const quoteId = ref(''), quoteAmount = ref('')
+const quoteFree = ref(false), quoteConfirmed = ref(false), quoteBusy = ref(false)
+const quoteLocked = computed(() => ['proof_pending', 'paid'].includes(selected.value?.paymentStatus || ''))
+const quotePayload = computed(() => enterpriseQuotePayload(quoteAmount.value, quoteFree.value, quoteConfirmed.value))
+function beginQuote(id: string) {
+  quoteId.value = id
+  quoteAmount.value = ''
+  quoteFree.value = false
+  quoteConfirmed.value = false
+}
+async function saveQuote() {
+  const order = selected.value
+  const payload = quotePayload.value
+  if (!order || quoteLocked.value || quoteBusy.value || !payload || !order.subOrders.some(sub => sub.id === quoteId.value)) return
+  quoteBusy.value = true
+  try {
+    await requoteEnterpriseSubOrder(quoteId.value, payload.amount, payload.enterpriseConfirmed, payload.isFree)
+    quoteId.value = ''
+    if (selected.value?.id === order.id) await refreshQuoteDetail(order.id)
+  } catch (cause) {
+    error.value = proofReviewError(cause)
+  } finally {
+    quoteBusy.value = false
+  }
+}
+async function refreshQuoteDetail(id: string) {
+  const version = detailVersion
+  const detail = await fetchEnterpriseMasterOrderDetail(id)
+  if (version === detailVersion && selected.value?.id === id) selected.value = detail
+}
 const money = (value:number) => (value / 100).toFixed(2)
 const balance = (value: number) => Number.isFinite(value) ? `¥${money(value)}` : '待核查'
+function quoteLabel(sub: { quoteAmount: number; isFree?: boolean }) {
+  if (sub.isFree === true) return '免费'
+  return sub.quoteAmount > 0 ? balance(sub.quoteAmount) : '待报价'
+}
 const page = ref(1), pageSize = 50, total = ref(0)
 let detailVersion = 0
 const keyword = ref(''), appliedKeyword = ref(''), statusFilter = ref(''), appliedStatus = ref('')
@@ -123,7 +180,17 @@ async function toggle(id: string) {
     if (version === detailVersion) selected.value = detail
   } catch (e) { if (version === detailVersion) error.value = e instanceof Error ? e.message : '详情加载失败' }
 }
-onMounted(() => load(1))
+const route = inject(routeLocationKey, null)
+onMounted(async () => {
+  const searchKeyword = route?.query.keyword
+  const id = route?.query.id
+  if (typeof searchKeyword === 'string') {
+    keyword.value = searchKeyword
+    appliedKeyword.value = searchKeyword
+  }
+  await load(1)
+  if (typeof id === 'string' && items.value.some(item => item.id === id)) await toggle(id)
+})
 </script>
 <style scoped>
 .page {
