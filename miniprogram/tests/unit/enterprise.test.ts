@@ -124,7 +124,7 @@ for (const status of ['quoted', 'pending_payment']) {
     let confirm!: () => void
     const page = runInNewContext(stripTypeScriptTypes(source) + '\n;({ order, orderId, payByWallet })', {
       ref: (value: unknown) => ({ value }), computed: (get: () => unknown) => ({ get value() { return get() } }),
-      onLoad: () => {}, isLoggedIn: () => false,
+      onLoad: () => {}, onUnload: () => {}, isLoggedIn: () => false,
       payEnterpriseMasterOrderByWallet: (...args: unknown[]) => calls.push(args),
       uni: { showToast: () => {}, showModal: ({ title, success }: { title: string; success: (result: object) => void }) => {
         assert.ok(title.includes('¥12.34'))
@@ -146,3 +146,95 @@ for (const status of ['quoted', 'pending_payment']) {
     assert.equal(calls.length, 1)
   })
 }
+
+const quoteChanged = { raw: { errorCode: 'ENTERPRISE_QUOTE_CHANGED' } }
+const detailFor = (id: string, actualAmount: number) => ({ data: { id, actualAmount, status: 'quoted', canPay: true, paidAmount: 0 } })
+function walletPage(fetchDetail: (id: string) => Promise<ReturnType<typeof detailFor>>, pay: () => Promise<void>) {
+  const vue = readFileSync(join(miniprogramRoot, 'pages/business/enterprise/detail.vue'), 'utf8')
+  assert.match(vue, /@tap="retryQuote"/)
+  const source = vue.split('<script setup lang="ts">')[1].split('</script>')[0].replace(/^import .*$/gm, '')
+  const payments: Array<[string, number]> = []
+  const prompts: string[] = []
+  const toasts: string[] = []
+  let open!: (query: { id: string }) => void
+  const page = runInNewContext(stripTypeScriptTypes(source) + '\n;({ order, orderId, canPay, quoteExpired, refreshing, payByWallet, retryQuote })', {
+    Error, ref: (value: unknown) => ({ value }), computed: (get: () => unknown) => ({ get value() { return get() } }),
+    onLoad: (handler: typeof open) => { open = handler }, onUnload: () => {},
+    isLoggedIn: () => true, requireLogin: () => true, buildRedirectUrl: (path: string) => path,
+    getEnterpriseMasterOrderDetail: fetchDetail,
+    payEnterpriseMasterOrderByWallet: (id: string, _password: string, amount: number) => {
+      payments.push([id, amount])
+      return pay()
+    },
+    uni: {
+      showToast: ({ title }: { title: string }) => toasts.push(title),
+      showModal: ({ title, success }: { title: string; success: (result: object) => void }) => {
+        prompts.push(title)
+        success({ confirm: true, content: '123456' })
+      }
+    }
+  })
+  page.orderId.value = 'a'
+  page.order.value = detailFor('a', 1234).data
+  return { page, payments, prompts, toasts, open }
+}
+
+test('钱包旧价冲突刷新同单，只有再次主动确认才提交新价', async () => {
+  let attempts = 0
+  const { page, payments, prompts } = walletPage(async id => {
+    assert.equal(id, 'a')
+    return detailFor(id, 1500)
+  }, async () => { if (++attempts === 1) throw quoteChanged })
+  await page.payByWallet()
+  assert.equal(page.order.value.actualAmount, 1500)
+  assert.deepEqual(payments, [['a', 1234]])
+  assert.deepEqual(prompts, ['确认支付¥12.34'])
+  await page.payByWallet()
+  assert.deepEqual(prompts, ['确认支付¥12.34', '确认支付¥15.00'])
+  assert.deepEqual(payments, [['a', 1234], ['a', 1500]])
+})
+
+test('钱包刷新失败或返回其他主单时禁止旧价支付，重试只刷新', async () => {
+  let reads = 0
+  const { page, payments, prompts } = walletPage(async id => {
+    if (++reads === 1) throw new Error('网络异常')
+    return detailFor(reads === 2 ? 'b' : id, 1700)
+  }, async () => { throw quoteChanged })
+  await page.payByWallet()
+  for (let i = 0; i < 2; i++) {
+    assert.equal(page.quoteExpired.value, true)
+    assert.equal(page.refreshing.value, false)
+    assert.equal(page.canPay.value, false)
+    await page.payByWallet()
+    await page.retryQuote()
+  }
+  assert.equal(page.order.value.actualAmount, 1700)
+  assert.equal(page.canPay.value, true)
+  assert.deepEqual(payments, [['a', 1234]])
+  assert.equal(prompts.length, 1)
+})
+
+test('钱包冲突刷新期间换单，迟到的旧详情不能覆盖新单或再次支付', async () => {
+  let finish!: (value: ReturnType<typeof detailFor>) => void
+  const old = new Promise<ReturnType<typeof detailFor>>(resolve => { finish = resolve })
+  const { page, payments, open, toasts } = walletPage(async id => id === 'a' ? old : detailFor(id, 2200), async () => { throw quoteChanged })
+  const paying = page.payByWallet()
+  await new Promise(resolve => setTimeout(resolve, 0))
+  assert.equal(page.refreshing.value, true)
+  await page.payByWallet()
+  open({ id: 'b' })
+  finish(detailFor('a', 1600))
+  await paying
+  assert.equal(page.order.value.id, 'b')
+  assert.deepEqual(payments, [['a', 1234]])
+  assert.deepEqual(toasts, [])
+})
+
+test('普通钱包错误保留原提示，不触发报价刷新', async () => {
+  let reads = 0
+  const { page, toasts } = walletPage(async id => { reads++; return detailFor(id, 1500) }, async () => { throw new Error('余额不足') })
+  await page.payByWallet()
+  assert.deepEqual(toasts, ['余额不足'])
+  assert.equal(reads, 0)
+  assert.equal(page.order.value.actualAmount, 1234)
+})
