@@ -68,6 +68,12 @@
 				"navigationBarTitleText": "房车详情",
 				"navigationStyle": "custom"
 			}
+		},
+		{
+			"path": "pages/vehicle/ratings",
+			"style": {
+				"navigationBarTitleText": "车辆评价"
+			}
 		}
 
 	],

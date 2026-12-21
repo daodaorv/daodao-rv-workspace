@@ -85,7 +85,7 @@
 					:key="index"
 					class="image-item"
 				>
-					<image :src="image" mode="aspectFill" class="photo"></image>
+					<image :src="image" mode="aspectFill" class="image"></image>
 					<view v-if="canEditImages" class="image-delete" @click="deleteImage(index)">
 						<u-icon name="close" color="#FFFFFF" size="16" />
 					</view>
