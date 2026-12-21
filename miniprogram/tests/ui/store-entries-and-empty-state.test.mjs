@@ -742,3 +742,164 @@ test('门店详情页对 openingDate/description/facilities/services 进行空�
   assert.deepEqual(ui.visibleFacilities.value, ['免费停车', '充电桩'])
   assert.deepEqual(ui.visibleServices.value, ['异地还车'])
 })
+
+test('车辆详情有门店和评价时生成编码入口，无数据时隐藏链接和箭头', () => {
+  const source = readMiniFile('pages/vehicle/detail.vue')
+  const routeSetup = source.slice(source.indexOf('const storeDetailUrl'), source.indexOf('const createDefaultVehicle'))
+  const vehicle = vue.ref({ id: '车/1&', storeId: '', reviewCount: 0 })
+  const { storeDetailUrl, ratingsUrl } = runInNewContext(`${routeSetup}\n({ storeDetailUrl, ratingsUrl })`, {
+    vehicle, computed: vue.computed
+  })
+  const linkedStore = source.match(/<navigator v-if="storeDetailUrl"[\s\S]*?<\/navigator>/)[0]
+  const staticStore = source.match(/<view v-else class="store-tag">[\s\S]*?<\/view>/)[0]
+  assert.match(linkedStore, /:url="storeDetailUrl"[\s\S]*arrow-right/)
+  assert.doesNotMatch(staticStore, /arrow-right|@tap|@click/)
+  assert.match(source, /<navigator v-if="ratingsUrl"[^>]*:url="ratingsUrl"/)
+  assert.match(readMiniFile('pages.json'), /"path": "pages\/vehicle\/ratings"/)
+  assert.equal(storeDetailUrl.value, '')
+  assert.equal(ratingsUrl.value, '')
+  vehicle.value.storeId = '店/1&'
+  vehicle.value.reviewCount = 2
+  assert.equal(storeDetailUrl.value, '/pages/business/store/detail?id=%E5%BA%97%2F1%26')
+  assert.equal(ratingsUrl.value, '/pages/vehicle/ratings?id=%E8%BD%A6%2F1%26')
+})
+
+function mountRatings(getVehicleRatings) {
+  let onLoad
+  const previews = []
+  const component = compileSfcComponent('pages/vehicle/ratings.vue', {
+    '@dcloudio/uni-app': { onLoad(callback) { onLoad = callback } },
+    '@/api/rating': { getVehicleRatings }
+  }, { uni: { previewImage: (options) => previews.push(options) } })
+  const { createApp, createRoot } = createVirtualDomRenderer()
+  const root = createRoot()
+  createApp(component).mount(root)
+  return { root, onLoad, previews }
+}
+
+const waitForRatingRender = async () => {
+  await new Promise((resolve) => setImmediate(resolve))
+  await vue.nextTick()
+}
+
+test('车辆评价展示真实汇总和晒图，首屏失败后重试，翻页失败后保留首屏并重试同页', async () => {
+  const calls = []
+  const { root, onLoad, previews } = mountRatings(async (id, { page, pageSize }) => {
+    calls.push([id, page, pageSize])
+    if (calls.length % 2 === 1) throw new Error('网络错误')
+    return {
+      list: [{ id: `review-${page}`, userName: '房车用户', content: page === 1 ? '第一条评价' : '第二条评价',
+        images: page === 1 ? ['pic-a', 'pic-b'] : [], date: '2026-12-20', rating: 5 }],
+      averageRating: 4.37, total: 12, hasMore: page === 1, page
+    }
+  })
+  const button = (label) => collectNodes(root, (node) => node.tag === 'button' && textContentOf(node) === label)[0]
+  onLoad({ id: '车/1' })
+  await waitForRatingRender()
+  assert.match(textContentOf(root), /评价加载失败/)
+  assert.doesNotMatch(textContentOf(root), /暂无评价/)
+  const retry = button('重试').props.onTap
+  retry()
+  retry()
+  await waitForRatingRender()
+  assert.match(textContentOf(root), /平均评分 4\.4 \/ 5.*共 12 条评价.*第一条评价/)
+  const photo = collectNodes(root, (node) => node.props['aria-label'] === '查看第 2 张评价图片')[0]
+  photo.props.onTap()
+  assert.equal(previews[0].current, 'pic-b')
+  assert.deepEqual(previews[0].urls, ['pic-a', 'pic-b'])
+  button('加载更多评价').props.onTap()
+  await waitForRatingRender()
+  assert.match(textContentOf(root), /第一条评价.*评价加载失败/)
+  button('重试').props.onTap()
+  await waitForRatingRender()
+  assert.match(textContentOf(root), /第一条评价.*第二条评价/)
+  assert.equal(button('加载更多评价'), undefined)
+  assert.deepEqual(calls, [['车/1', 1, 10], ['车/1', 1, 10], ['车/1', 2, 10], ['车/1', 2, 10]])
+})
+
+test('车辆评价空态和缺车辆信息提示有各自的展示', async () => {
+  const empty = mountRatings(async () => ({ list: [], total: 0, averageRating: 0, page: 1, hasMore: false }))
+  empty.onLoad({ id: 'vehicle' })
+  await waitForRatingRender()
+  assert.match(textContentOf(empty.root), /暂无评价/)
+  assert.doesNotMatch(textContentOf(empty.root), /平均评分|重试/)
+  const missing = mountRatings(() => assert.fail('缺少车辆 ID 时不得请求'))
+  missing.onLoad({})
+  await waitForRatingRender()
+  assert.match(textContentOf(missing.root), /缺少车辆信息/)
+  assert.equal(collectNodes(missing.root, (node) => node.tag === 'button').length, 0)
+})
+
+test('我的评价保留隐藏状态、晒图样式、分页和编辑入口', async () => {
+  const calls = []
+  const navigation = []
+  const rating = { id: 'review', orderId: 'order', type: 'VEHICLE', targetId: 'vehicle', targetName: '房车', status: 'HIDDEN' }
+  const { getStatusName, loadRatings, loadMore, ratingList, handleEdit } = runVueSetup(
+    'pages/business/rating/list.vue', 'export { getStatusName, handleEdit, loadRatings, loadMore, ratingList }', {
+      vue, '@dcloudio/uni-app': { onLoad() {}, onShow() {} },
+      '@/utils/logger': { logger: { error: assert.fail } },
+      '@/utils/auth': { buildRedirectUrl: (path, { id }) => `${path}?id=${id}` },
+      '@/api/rating': { getMyRatings: async ({ page }) => {
+        calls.push(page)
+        return { list: [page === 1 ? rating : { ...rating, id: 'second' }], hasMore: page === 1 }
+      } }
+    }, { uni: { navigateTo: ({ url }) => navigation.push(url) } }
+  )
+  assert.equal(getStatusName('HIDDEN'), '已隐藏')
+  await loadRatings()
+  loadMore()
+  await waitForRatingRender()
+  assert.deepEqual(calls, [1, 2])
+  assert.deepEqual(Array.from(ratingList.value, ({ id }) => id), ['review', 'second'])
+  handleEdit(rating)
+  assert.deepEqual(navigation, ['/pages/business/rating/create?id=review'])
+  for (const name of ['list', 'create']) {
+    const source = readMiniFile(`pages/business/rating/${name}.vue`)
+    assert.match(source, /<image[\s\S]*?class="image"/)
+    assert.match(source, /\.image \{/)
+  }
+  assert.match(readMiniFile('pages/business/rating/list.vue'), /\.status-hidden/)
+})
+
+test('个人评价创建提交图文，编辑提交版本且保留未修改的图片', async () => {
+  const writes = []
+  const modals = []
+  let onLoad
+  const body = '  房车设施齐全，下次还会预约。  '
+  const existing = {
+    orderId: 'order', type: 'VEHICLE', targetId: 'vehicle', targetName: '房车', rating: 4,
+    content: body, tags: ['设施齐全'], images: ['existing-photo'], imageAssetIds: ['existing-asset'],
+    updatedAt: '2026-12-21T04:00:00.000Z'
+  }
+  const setup = () => runVueSetup('pages/business/rating/create.vue',
+    'export { handleSubmit, content, images, imageAssetIds }', {
+      vue, '@dcloudio/uni-app': { onLoad: (callback) => { onLoad = callback } },
+      '@/utils/logger': { logger: { error: assert.fail } },
+      '@/api/rating': {
+        createRating: async (payload) => { writes.push({ payload }); return { rewardPoints: 0 } },
+        getMyRating: async () => existing,
+        updateRating: async (id, payload) => { writes.push({ id, payload }); return {} }
+      }
+    }, { uni: {
+      showLoading() {}, hideLoading() {}, showToast: assert.fail, showModal: ({ title }) => modals.push(title)
+    } }
+  )
+  const created = setup()
+  await onLoad({ orderId: 'order', type: 'VEHICLE', targetId: 'vehicle', targetName: '房车' })
+  created.content.value = body
+  created.images.value = ['new-photo']
+  created.imageAssetIds.value = ['new-asset']
+  await created.handleSubmit()
+  assert.deepEqual(JSON.parse(JSON.stringify(writes[0])), {
+    payload: { orderId: 'order', type: 'VEHICLE', targetId: 'vehicle', targetName: '房车', rating: 5,
+      content: body.trim(), tags: [], images: ['new-photo'], imageAssetIds: ['new-asset'] }
+  })
+  const edited = setup()
+  await onLoad({ id: 'rating' })
+  assert.deepEqual(edited.images.value, ['existing-photo'])
+  await edited.handleSubmit()
+  assert.deepEqual(JSON.parse(JSON.stringify(writes[1])), {
+    id: 'rating', payload: { expectedUpdatedAt: existing.updatedAt, rating: 4, content: body.trim(), tags: ['设施齐全'] }
+  })
+  assert.deepEqual(modals, ['评价成功', '修改成功'])
+})

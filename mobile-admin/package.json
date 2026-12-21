@@ -5,7 +5,7 @@
   "scripts": {
     "lint": "node scripts/validate-project.mjs",
     "typecheck": "node scripts/validate-project.mjs",
-    "test": "node scripts/validate-project.mjs && node --test scripts/login-return.test.mjs scripts/rental-pages.test.mjs scripts/static-parking-pricing.test.mjs",
+    "test": "node scripts/validate-project.mjs && node --test scripts/login-return.test.mjs scripts/rental-pages.test.mjs scripts/static-parking-pricing.test.mjs scripts/rating-moderation.test.mjs",
     "build:h5": "node ../scripts/build-h5.mjs mobile-admin"
   },
   "devDependencies": {

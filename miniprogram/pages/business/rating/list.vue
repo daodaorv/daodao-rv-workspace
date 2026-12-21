@@ -63,7 +63,7 @@
 						:key="index"
 						:src="image"
 						mode="aspectFill"
-						class="photo"
+						class="image"
 						@click="previewImage(rating.images, index)"
 					/>
 				</view>
@@ -452,6 +452,11 @@ onShow(() => {
 		&.status-rejected {
 			background: rgba($uni-color-error, 0.1);
 			color: $uni-color-error;
+		}
+
+		&.status-hidden {
+			background: var(--dd-line-soft);
+			color: var(--dd-text-secondary);
 		}
 	}
 }

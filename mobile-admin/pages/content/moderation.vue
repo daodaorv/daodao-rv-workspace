@@ -46,6 +46,32 @@
         </view>
       </view>
       <image v-for="url in row.images || []" :key="url" :src="url" mode="widthFix" />
+      <view v-if="selected.key === 'items'" class="rating-reply">
+        <view v-if="row.replyContent" class="reply-content">官方回复：{{ row.replyContent }}</view>
+        <view v-else class="support">暂无回复</view>
+        <view v-if="row.replyContent && row.replyCreatedAt" class="support">
+          回复时间：{{ formatReplyTime(row.replyCreatedAt) }}
+        </view>
+        <form v-if="replyRowId === row.id" @submit="saveReply(row)">
+          <label :for="'rating-reply-' + row.id">回复内容（1 至 500 字）</label>
+          <textarea
+            :id="'rating-reply-' + row.id"
+            v-model="replyDraft"
+            :maxlength="-1"
+            :disabled="busy"
+            aria-label="回复内容"
+            placeholder="请输入回复内容"
+          />
+          <view v-if="replyError" class="error" role="alert">{{ replyError }}</view>
+          <view class="operation-actions">
+            <button class="action" :disabled="busy" @tap="closeReply">取消</button>
+            <button class="action action-primary" form-type="submit" :disabled="busy">保存回复</button>
+          </view>
+        </form>
+        <button v-else class="action" :disabled="busy" @tap="openReply(row)">
+          {{ row.replyContent ? '编辑回复' : '回复' }}
+        </button>
+      </view>
       <view class="operation-actions">
         <button
           v-for="code in actions(row)"
@@ -62,7 +88,7 @@
 </template>
 <script setup>
 import { computed, ref, watch } from 'vue'
-import { request, getSessionAccountId } from '../../utils/api.js'
+import { request, getSessionAccountId, replyRating } from '../../utils/api.js'
 import { useStaffIdentity } from '../../utils/staff-identity.js'
 const { identity, identityError } = useStaffIdentity()
 const definitions = [
@@ -100,7 +126,7 @@ const definitions = [
   }
 ]
 const labels = {
-  PENDING: '待审',
+  PENDING: '待审核',
   PUBLISHED: '已发布',
   REJECTED: '已驳回',
   HIDDEN: '已隐藏',
@@ -147,6 +173,9 @@ const busy = ref(false),
   rows = ref([]),
   page = ref(0),
   pages = ref(0)
+const replyRowId = ref('')
+const replyDraft = ref('')
+const replyError = ref('')
 let revision = 0,
   applied = {}
 function asset(row, id) {
@@ -171,6 +200,7 @@ async function load(next) {
   busy.value = true
   error.value = ''
   if (next === 1) {
+    closeReply()
     rows.value = []
     page.value = 0
     pages.value = 0
@@ -188,6 +218,48 @@ async function load(next) {
     pages.value = result.pagination?.pages ?? Math.ceil(result.total / 20)
   } catch (cause) {
     if (v === revision) error.value = cause.message
+  } finally {
+    if (v === revision) busy.value = false
+  }
+}
+function formatReplyTime(value) {
+  return new Date(value).toLocaleString('zh-CN', { hour12: false })
+}
+function openReply(row) {
+  if (busy.value || selected.value?.key !== 'items') return
+  replyRowId.value = row.id
+  replyDraft.value = row.replyContent || ''
+  replyError.value = ''
+}
+function closeReply() {
+  replyRowId.value = ''
+  replyDraft.value = ''
+  replyError.value = ''
+}
+async function saveReply(row) {
+  if (busy.value || selected.value?.key !== 'items' || replyRowId.value !== row.id) return
+  const content = replyDraft.value.trim()
+  if (!content || content.length > 500) {
+    replyError.value = '请输入 1 至 500 字的回复'
+    return
+  }
+  const actor = getSessionAccountId()
+  const v = revision
+  busy.value = true
+  replyError.value = ''
+  try {
+    const result = await replyRating(row.id, content)
+    if (v !== revision || actor !== getSessionAccountId()) return
+    if (result?.replyContent && result.replyCreatedAt) {
+      row.replyContent = result.replyContent
+      row.replyCreatedAt = result.replyCreatedAt
+      closeReply()
+    } else {
+      await load(1)
+    }
+    uni.showToast({ title: '回复已保存', icon: 'success' })
+  } catch {
+    if (v === revision && actor === getSessionAccountId()) replyError.value = '回复保存失败，请重试'
   } finally {
     if (v === revision) busy.value = false
   }
@@ -276,5 +348,25 @@ async function review(row, code) {
 .card image,
 .card video {
   max-width: 100%;
+}
+.rating-reply {
+  margin-top: 16rpx;
+  padding: 16rpx;
+  border-radius: var(--dd-radius);
+  background: var(--dd-teal-50);
+}
+.reply-content {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.rating-reply textarea {
+  box-sizing: border-box;
+  width: 100%;
+  height: 180rpx;
+  margin: 8rpx 0;
+  padding: 12rpx;
+  border: 1px solid var(--dd-line);
+  border-radius: var(--dd-radius);
+  background: var(--dd-surface);
 }
 </style>

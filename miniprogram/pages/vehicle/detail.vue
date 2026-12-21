@@ -26,7 +26,12 @@
 				<view class="info-card">
 					<view class="title-wrap">
 						<text class="vehicle-name">{{ vehicle.name }}</text>
-						<view class="store-tag">
+						<navigator v-if="storeDetailUrl" class="store-tag store-link" :url="storeDetailUrl" :aria-label="`查看${vehicle.storeName}详情`">
+							<u-icon name="map-fill" size="12" color="var(--dd-teal-700)"></u-icon>
+							<text>{{ vehicle.storeName }}</text>
+							<u-icon name="arrow-right" size="12" color="var(--dd-teal-700)"></u-icon>
+						</navigator>
+						<view v-else class="store-tag">
 							<u-icon name="map-fill" size="12" color="var(--dd-teal-700)"></u-icon>
 							<text>{{ vehicle.storeName }}</text>
 						</view>
@@ -139,10 +144,10 @@
 						<text>暂无评价</text>
 					</view>
 					
-					<view v-if="vehicle.reviewCount > 0" class="view-all-btn">
+					<navigator v-if="ratingsUrl" class="view-all-btn" :url="ratingsUrl">
 						<text>查看全部评价</text>
 						<u-icon name="arrow-right" size="12" color="#666"></u-icon>
-					</view>
+					</navigator>
 				</view>
 
 				<!-- 底部安全区占位 -->
@@ -207,6 +212,12 @@ import AnnouncementBar from '@/components/common/AnnouncementBar.vue';
 
 const statusBarHeight = ref(0);
 const pageLoadError = ref('');
+const storeDetailUrl = computed(() => vehicle.value.storeId
+	? `/pages/business/store/detail?id=${encodeURIComponent(vehicle.value.storeId)}`
+	: '');
+const ratingsUrl = computed(() => vehicle.value.id && vehicle.value.reviewCount > 0
+	? `/pages/vehicle/ratings?id=${encodeURIComponent(vehicle.value.id)}`
+	: '');
 
 const createDefaultVehicle = () => ({
 	id: '',
@@ -663,6 +674,10 @@ const handleBook = () => {
 		color: $uni-color-secondary;
 		font-weight: 500;
 	}
+}
+
+.store-link {
+	min-height: 76rpx;
 }
 
 .share-btn {
