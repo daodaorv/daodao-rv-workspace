@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { createBusinessHttpError as error } from '../lib/http-error.js'
 import { matchesMediaObjectKey } from '../lib/media-key.js'
 import { success } from '../lib/response.js'
-import { lockMediaAssets } from '../services/media-deletion-service.js'
+import { lockMediaAssets, runMediaTransaction } from '../services/media-deletion-service.js'
 import { readOssAssetContent } from '../services/media-asset-service.js'
 import { createOssClient, isOssConfigUsable, resolveOssConfig } from '../services/oss-config-service.js'
 import { getAdminAuthorizationContext } from './admin-helpers.js'
@@ -77,7 +77,7 @@ export function registerEnterpriseProofSubmission(app: FastifyInstance) {
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
     const { assetIds, remark } = z.object({ assetIds: z.array(z.string().trim().min(1)).min(1).max(9),
       remark: z.string().trim().max(500).optional() }).strict().parse(request.body)
-    return success(await app.prisma.$transaction(async tx => {
+    return success(await runMediaTransaction(app.prisma, async tx => {
       await tx.$queryRaw`SELECT id FROM EnterpriseMasterOrder WHERE id = ${id} FOR UPDATE`
       const master = await tx.enterpriseMasterOrder.findUnique({ where: { id }, include: paymentRelations })
       if (!master || master.accountId !== request.user.sub) throw error(404, '企业主订单不存在')

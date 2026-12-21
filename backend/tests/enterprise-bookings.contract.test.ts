@@ -347,6 +347,65 @@ describe('enterprise booking request contract', () => {
         scanSpy.mockRestore()
         lockSpy.mockRestore()
       }
+      // 等待另一连接实际发出素材锁查询，避免仅凭请求发起顺序推断事务交错。
+      const waitForAssetLock = async () => {
+        for (let i = 0; i < 150; i++) {
+          const rows = await prisma.$queryRaw<Array<{ pid: number }>>
+            `SELECT ID AS pid FROM information_schema.PROCESSLIST WHERE DB = DATABASE() AND ID <> CONNECTION_ID()
+             AND INFO LIKE '%FROM FileAsset FORCE INDEX%FOR UPDATE%'`
+          if (rows.length) return
+          await new Promise(resolve => setTimeout(resolve, 10))
+        }
+        throw new Error('未观察到并发素材锁查询')
+      }
+      for (const deleteFirst of [true, false]) {
+        const pair = await prepared()
+        const [b, a] = [pair.asset.id, (await makeImage(pair.master.id)).id].sort()
+        const sendPair = async () => app.inject({ method: 'POST', url: pair.target + '/transfer-proofs', headers: owner,
+          payload: { assetIds: [b, a] } })
+        const state = () => Promise.all([
+          prisma.enterpriseMasterOrder.findUniqueOrThrow({ where: { id: pair.master.id }, include: { subOrders: { orderBy: { id: 'asc' } } } }),
+          prisma.adminAuditLog.count({ where: { actorId: account.id, action: 'enterprise.transfer.submit' } }),
+          prisma.transferProof.findMany({ where: { orderNo: 'enterprise:' + pair.master.id }, select: { assetIds: true, reviewStatus: true } })
+        ])
+        const before = await state()
+        if (deleteFirst) {
+          let sending: ReturnType<typeof sendPair> | undefined
+          const scan = vi.spyOn(mediaReferences, 'findSharedMediaFiles').mockImplementationOnce(async (tx, assets) => {
+            sending = sendPair()
+            await waitForAssetLock()
+            return sharedFiles(tx, assets)
+          })
+          try {
+            const removed = await remove(a)
+            const response = await sending
+            expect(removed.statusCode, removed.body).toBe(200)
+            expect(removed.json().data.items).toMatchObject([{ id: a, status: 'deleted' }])
+            expect(response?.statusCode, response?.body).toBe(404)
+            expect(await state()).toEqual(before)
+            expect(await prisma.fileAsset.findMany({ where: { id: { in: [b, a] } }, select: { id: true } })).toEqual([{ id: b }])
+          } finally { scan.mockRestore() }
+        } else {
+          let removing: ReturnType<typeof remove> | undefined
+          const hold = vi.spyOn(mediaDeletion, 'lockMediaAssets').mockImplementationOnce(async (tx, ids) => {
+            await lock(tx, ids)
+            removing = remove(a)
+            await waitForAssetLock()
+          })
+          try {
+            const response = await sendPair()
+            const removed = await removing
+            expect(response.statusCode, response.body).toBe(200)
+            expect(removed?.statusCode, removed?.body).toBe(200)
+            expect(removed?.json().data).toMatchObject({ blocked: true, items: [{ id: a, status: 'blocked' }] })
+            const [master, audits, proofs] = await state()
+            expect(master.paymentStatus).toBe('proof_pending')
+            expect(audits).toBe(before[1] + 1)
+            expect(proofs).toEqual([{ assetIds: [b, a], reviewStatus: 'pending' }])
+            expect(await prisma.fileAsset.count({ where: { id: { in: [b, a] } } })).toBe(2)
+          } finally { hold.mockRestore() }
+        }
+      }
       const rejected = await prepared()
       const rejectedProof = await submit(rejected.target, rejected.asset.id)
       expect((await reviewProof(rejectedProof.json().data.id, false)).statusCode).toBe(200)

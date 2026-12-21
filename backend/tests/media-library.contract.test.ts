@@ -1,5 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { vi } from 'vitest'
+import { Prisma } from '@prisma/client'
+import { runMediaTransaction } from '../src/services/media-deletion-service.js'
 vi.mock('../src/services/oss-config-service.js', () => import('./fixtures/oss-config-mock.js'))
 import { hashPassword } from '../src/lib/auth.js'
 import { buildMediaObjectKey } from '../src/lib/media-key.js'
@@ -26,6 +28,20 @@ beforeAll(async () => {
 afterAll(async () => { await prisma.adminRolePermission.update({ where: { roleCode: 'pc_admin' }, data: { permissions: originalPermissions as any } }).catch(() => undefined); await app.close() })
 
 describe('media library API contract', () => {
+  it('仅对已回滚的事务冲突或原始 SQL 死锁最多尝试三次', async () => {
+    const options = { isolationLevel: 'Serializable' } as const
+    const conflict = new Prisma.PrismaClientKnownRequestError('冲突', { code: 'P2034', clientVersion: Prisma.prismaVersion.client })
+    const work = vi.fn().mockRejectedValue(conflict)
+    await expect(runMediaTransaction(prisma, work, options)).rejects.toMatchObject({ statusCode: 409 })
+    expect(work).toHaveBeenCalledTimes(3)
+    const other = new Prisma.PrismaClientKnownRequestError('其他错误', {
+      code: 'P2010', meta: { code: '1064' }, clientVersion: Prisma.prismaVersion.client
+    })
+    work.mockReset().mockRejectedValue(other)
+    await expect(runMediaTransaction(prisma, work, options)).rejects.toBe(other)
+    expect(work).toHaveBeenCalledTimes(1)
+  })
+
   it('filters archived assets by their referenced purpose and still finds legacy keys', async () => {
     const headers = { authorization: `Bearer ${adminToken}` }
     const entityId = 'media_contract_model'
