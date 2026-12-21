@@ -1,3 +1,4 @@
+import type { Prisma } from '@prisma/client'
 import * as adminSystem from '../src/routes/admin-system.js'
 import * as mediaReferences from '../src/services/media-reference-locations.js'
 import * as mediaDeletion from '../src/services/media-deletion-service.js'
@@ -119,6 +120,7 @@ describe('enterprise booking request contract', () => {
       phone: '13900352659', passwordHash: await bcrypt.hash('Passw0rd!', 4), nickname: '还车门店员工',
       roles: [], userType: 'staff', staffScope: 'store', staffStores: { create: { storeId } }
     } })
+    const failures: unknown[] = []
     try {
       const storeHeaders = { authorization: 'Bearer ' + await login(staff.phone) }
       expect((await app.inject({ method: 'PUT', url: '/api/v1/auth/workspace', headers: storeHeaders, payload: { storeId } })).statusCode).toBe(200)
@@ -288,25 +290,37 @@ describe('enterprise booking request contract', () => {
       }
       // 改价事务持有主单锁，两个旧报价请求均排队后再允许改价提交。
       const audit = adminSystem.createAdminAuditLog
-      const staleRequests = () => Promise.all([bankPay(), submit()])
+      const staleRequests = () => Promise.allSettled([bankPay(), submit()])
       let pendingStaleRequests: ReturnType<typeof staleRequests> | undefined
+      let observationError: Error | undefined
       const holdQuote = vi.spyOn(adminSystem, 'createAdminAuditLog').mockImplementationOnce(async (...args) => {
+        // 三个事务已占满小连接池，观察锁等待必须复用持锁的改价连接。
+        const tx = args[0].prisma as Prisma.TransactionClient
         pendingStaleRequests = staleRequests()
         for (let i = 0; i < 200; i++) {
-          const waiting = await prisma.$queryRaw<Array<{ pid: number }>>
+          const waiting = await tx.$queryRaw<Array<{ pid: number }>>
             `SELECT ID AS pid FROM information_schema.PROCESSLIST WHERE DB = DATABASE() AND ID <> CONNECTION_ID()
              AND INFO LIKE '%FROM EnterpriseMasterOrder WHERE id%FOR UPDATE%'`
           if (waiting.length >= 2) return audit(...args)
           await new Promise(resolve => setTimeout(resolve, 10))
         }
-        throw new Error('未观察到钱包和凭证送审同时等待主单锁')
+        observationError = new Error('未观察到钱包和凭证送审同时等待主单锁')
+        throw observationError
       })
+      let quoteResponse
+      let staleResponses
       try {
-        expect((await price(0, 11)).statusCode).toBe(200)
-      } finally { holdQuote.mockRestore() }
-      if (!pendingStaleRequests) throw new Error('改价未触发并发请求')
-      const staleResponses = await pendingStaleRequests
-      for (const response of staleResponses) {
+        quoteResponse = await price(0, 11)
+      } finally {
+        holdQuote.mockRestore()
+        staleResponses = await pendingStaleRequests
+      }
+      if (observationError) throw observationError
+      expect(quoteResponse.statusCode, quoteResponse.body).toBe(200)
+      if (!staleResponses) throw new Error('改价未触发并发请求')
+      for (const result of staleResponses) {
+        if (result.status === 'rejected') throw result.reason
+        const response = result.value
         expect(response.statusCode).toBe(409)
         expect(response.json()).toMatchObject({ code: 409, errorCode: 'ENTERPRISE_QUOTE_CHANGED', data: null })
       }
@@ -478,7 +492,10 @@ describe('enterprise booking request contract', () => {
       expect([wallet.statusCode, proof.statusCode].sort()).toEqual([200, 409])
       expect(await prisma.walletTransaction.count({ where: { relatedId: race.id } })).toBe(wallet.statusCode === 200 ? 1 : 0)
       expect(await prisma.transferProof.count({ where: { orderNo: 'enterprise:' + race.id } })).toBe(proof.statusCode === 200 ? 1 : 0)
-    } finally {
+    } catch (error) {
+      failures.push(error)
+    }
+    try {
       await prisma.account.delete({ where: { id: staff.id } })
       const orders = await prisma.enterpriseMasterOrder.findMany({ where: { accountId: account.id } })
       await prisma.transferProof.deleteMany({ where: { orderNo: { in: orders.map(row => 'enterprise:' + row.id) } } })
@@ -490,7 +507,11 @@ describe('enterprise booking request contract', () => {
       await prisma.enterpriseMasterOrder.deleteMany({ where: { accountId: account.id } })
       await prisma.enterpriseBookingRequest.deleteMany({ where: { accountId: account.id } })
       await prisma.account.delete({ where: { id: account.id } })
+    } catch (error) {
+      failures.push(error)
     }
+    if (failures.length > 1) throw new AggregateError(failures, '企业订单并发验证和清理均失败')
+    if (failures.length) throw failures[0]
   })
 
   it('lets live platform staff record and review demands and converts once across both clients', async () => {

@@ -2,7 +2,7 @@
 
 - POST /api/v1/enterprise-master-orders/:id/pay-wallet 提交 paymentPassword（字符串）和 confirmedAmount（正安全整数，分）。POST 同一路径下的 /transfer-proofs 提交 assetIds（1 至 9 个字符串）、confirmedAmount 及可选 remark（字符串）。缺少金额、字符串金额、非正数或小数返回 400。单纯上传图片无需金额。
 - 页面应保存顾客确认时的主单 id 和 actualAmount，提交原值。服务端锁定本人主单后比对当前 actualAmount，金额变化返回 HTTP 409，响应为 `{"code":409,"errorCode":"ENTERPRISE_QUOTE_CHANGED","message":"企业主订单报价已变更，请刷新后重新确认金额","data":null}`。不扣款、不建凭证、不改变支付状态。小程序通过请求错误的 raw.errorCode 识别，刷新详情并重新确认，禁止自动使用新价重试。仅绑定总额，同总额调整不触发该错误。
-- 两个入口与小程序页面需协同上线。旧钱包页面缺少金额时封装直接拒绝，旧版直连接口返回 400。支付成功响应的 amount 仍为元。
+- 钱包封装第三参 confirmedAmount 必填。主单详情在密码弹窗打开前固定主单编号和金额，切换订单则取消本次支付。旧版缺少金额的请求返回 400。支付成功响应的 amount 仍为元。
 
 ## 2026-12-21 · 企业主单查询、审核与报价
 

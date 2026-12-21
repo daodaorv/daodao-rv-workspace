@@ -161,8 +161,7 @@ export const getMyEnterpriseBookings = (params: { status?: string; page?: number
 export const getEnterpriseMasterOrderDetail = (id: string): Promise<ResponseData<EnterpriseMasterOrderRecord>> =>
   request({ url: `/v1/enterprise-master-orders/${encodeURIComponent(id)}`, method: 'GET' })
 
-export const payEnterpriseMasterOrderByWallet = (id: string, paymentPassword: string, confirmedAmount?: number): Promise<ResponseData<{ masterOrderNo: string; status: string; amount: number }>> =>
-  confirmedAmount === undefined ? Promise.reject(new Error('请更新小程序后重新确认报价')) :
+export const payEnterpriseMasterOrderByWallet = (id: string, paymentPassword: string, confirmedAmount: number): Promise<ResponseData<{ masterOrderNo: string; status: string; amount: number }>> =>
   request({ url: `/v1/enterprise-master-orders/${encodeURIComponent(id)}/pay-wallet`, method: 'POST', data: { paymentPassword, confirmedAmount } })
 
 export type EnterpriseMasterOrderSummary = Pick<EnterpriseMasterOrderRecord,

@@ -1,9 +1,10 @@
 ## 2026-12-21 企业主单
 
 - GET /api/v1/enterprise-master-orders?page=1&pageSize=20 返回本人全部状态的 items、total、page、pageSize，每页最多 50 条。列表项含 id、masterOrderNo、status、paymentStatus、actualAmount、paidAmount、createdAt、enterpriseRequest（可空，含 companyName 和 requestNo）、subOrderCount（子单数）。保留原始 _count.subOrders，客户端转换后为 Count.subOrders，页面使用 subOrderCount。
-- GET /api/v1/enterprise-master-orders/:id 返回本人主单及子单、保证金记录和最近发票，查询金额均为分。POST 同一路径下的 /pay-wallet 提交 paymentPassword，返回 masterOrderNo、status、amount（元）。非本人详情返回 404，零金额或重复支付返回 409。
+- GET /api/v1/enterprise-master-orders/:id 返回本人主单及子单、保证金记录和最近发票，查询金额均为分。POST 同一路径下的 /pay-wallet 提交 paymentPassword 和 confirmedAmount（顾客确认时主单 actualAmount，正安全整数分），返回 masterOrderNo、status、amount（元）。非本人详情返回 404，零金额或重复支付返回 409。
+- 钱包支付和正式送审缺少确认金额或金额格式错误返回 400。锁内主单总额改变返回 409 和 errorCode=ENTERPRISE_QUOTE_CHANGED，不扣款、不建凭证。必须重新确认，禁止自动按新金额重试。钱包弹窗打开前固定本人主单编号和金额，切换主单后不得继续支付。
 - POST 同一路径下的 /transfer-proof/upload 使用 multipart 的 file 字段上传不超过 10 MiB 的私有图片，仅返回 assetId。上传人经 GET /api/v1/media-assets/:id/content 鉴权读取。仅 offline_bank_transfer 可上传和送审。上传不代表款项到账。
-- 主单详情返回 canPay、canSubmitProof、settlementMethod、transferProofs，子单 isFree 为 true 才视为明确免费。有效子单全部报价且合计正数方可支付。POST /api/v1/enterprise-master-orders/:id/transfer-proofs 提交 assetIds（1 至 9 张）及可选 remark。送审后 paymentStatus=proof_pending，禁止余额支付。凭证 reviewStatus 为 pending、approved 或 rejected，驳回后可重提，通过后主单已付。
+- 主单详情返回 canPay、canSubmitProof、settlementMethod、transferProofs，子单 isFree 为 true 才视为明确免费。有效子单全部报价且合计正数方可支付。POST /api/v1/enterprise-master-orders/:id/transfer-proofs 提交 confirmedAmount（正安全整数分）、assetIds（1 至 9 张）及可选 remark。送审后 paymentStatus=proof_pending，禁止余额支付。凭证 reviewStatus 为 pending、approved 或 rejected，驳回后可重提，通过后主单已付。
 
 # 小程序端 API
 

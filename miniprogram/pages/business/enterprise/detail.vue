@@ -54,11 +54,32 @@ async function load() {
   try { order.value = (await getEnterpriseMasterOrderDetail(orderId.value)).data } catch (error) { uni.showToast({ title: error instanceof Error ? error.message : '订单加载失败', icon: 'none' }) }
 }
 async function payByWallet() {
-  if (!order.value || paying.value) return
-  const password = await new Promise<string>((resolve) => uni.showModal({ title: '输入支付密码', editable: true, placeholderText: '请输入6位数字支付密码', success: result => resolve(result.confirm ? String(result.content || '').trim() : '') }))
-  if (!/^\d{6}$/.test(password)) { if (password) uni.showToast({ title: '请输入6位数字支付密码', icon: 'none' }); return }
+  if (!order.value || !canPay.value || paying.value) return
+  const { id, actualAmount: confirmedAmount } = order.value
+  if (!id || id !== orderId.value || !Number.isSafeInteger(confirmedAmount) || confirmedAmount <= 0) {
+    uni.showToast({ title: '订单信息异常，请刷新后重试', icon: 'none' })
+    return
+  }
   paying.value = true
-  try { await payEnterpriseMasterOrderByWallet(order.value.id, password); uni.showToast({ title: '支付成功', icon: 'success' }); await load() } catch (error) { uni.showToast({ title: error instanceof Error ? error.message : '支付失败', icon: 'none' }) } finally { paying.value = false }
+  try {
+    const password = await new Promise<string>((resolve) => uni.showModal({
+      title: '确认支付' + yuan(confirmedAmount), editable: true, placeholderText: '请输入6位数字支付密码',
+      success: result => resolve(result.confirm ? String(result.content || '').trim() : ''), fail: () => resolve('')
+    }))
+    if (!/^\d{6}$/.test(password)) {
+      if (password) uni.showToast({ title: '请输入6位数字支付密码', icon: 'none' })
+      return
+    }
+    if (orderId.value !== id || order.value?.id !== id) {
+      uni.showToast({ title: '订单已切换，请重新确认', icon: 'none' })
+      return
+    }
+    await payEnterpriseMasterOrderByWallet(id, password, confirmedAmount)
+    uni.showToast({ title: '支付成功', icon: 'success' })
+    await load()
+  } catch (error) {
+    uni.showToast({ title: error instanceof Error ? error.message : '支付失败', icon: 'none' })
+  } finally { paying.value = false }
 }
 onLoad((query) => { orderId.value = String(query?.id || ''); if (!requireLogin(buildRedirectUrl(`/pages/business/enterprise/detail?id=${orderId.value}`))) return; load() })
 </script>

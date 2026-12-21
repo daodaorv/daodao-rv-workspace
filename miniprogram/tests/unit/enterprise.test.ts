@@ -1,4 +1,6 @@
 import test from 'node:test'
+import { stripTypeScriptTypes } from 'node:module'
+import { runInNewContext } from 'node:vm'
 import { convertKeysToCamel } from '../../utils/case-converter.ts'
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
@@ -113,3 +115,34 @@ test('enterprise booking page is registered and reachable from homepage services
   assert.match(serviceGridSource, /企业团建/)
   assert.match(serviceGridSource, /\/pages\/business\/enterprise\/booking/)
 })
+
+for (const status of ['quoted', 'pending_payment']) {
+  test('企业钱包确认时绑定主单和整数分，切换订单取消支付 ' + status, async () => {
+    const source = readFileSync(join(miniprogramRoot, 'pages/business/enterprise/detail.vue'), 'utf8')
+      .split('<script setup lang="ts">')[1].split('</script>')[0].replace(/^import .*$/gm, '')
+    const calls: unknown[][] = []
+    let confirm!: () => void
+    const page = runInNewContext(stripTypeScriptTypes(source) + '\n;({ order, orderId, payByWallet })', {
+      ref: (value: unknown) => ({ value }), computed: (get: () => unknown) => ({ get value() { return get() } }),
+      onLoad: () => {}, isLoggedIn: () => false,
+      payEnterpriseMasterOrderByWallet: (...args: unknown[]) => calls.push(args),
+      uni: { showToast: () => {}, showModal: ({ title, success }: { title: string; success: (result: object) => void }) => {
+        assert.ok(title.includes('¥12.34'))
+        confirm = () => success({ confirm: true, content: '123456' })
+      } }
+    })
+    page.orderId.value = 'a'
+    page.order.value = { id: 'a', status, actualAmount: 1234, paidAmount: 0 }
+    const paying = page.payByWallet()
+    page.order.value.actualAmount = 1500
+    confirm()
+    await paying
+    assert.deepEqual(calls, [['a', '123456', 1234]])
+    page.order.value.actualAmount = 1234
+    const switching = page.payByWallet()
+    page.order.value.id = 'b'
+    confirm()
+    await switching
+    assert.equal(calls.length, 1)
+  })
+}

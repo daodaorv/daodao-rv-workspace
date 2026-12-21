@@ -1,5 +1,10 @@
 # 企业服务版本记录
 
+## 2026-12-21 · 钱包确认金额接入 v1.2.1
+
+- 更新 docs/contract-sync.md、miniprogram/docs/小程序端API.md。详情钱包弹窗固定本人主单编号和金额，切换主单停止支付。钱包封装第三参必填，后端契约和表结构不变。
+- 小程序 enterprise.test.ts 覆盖 quoted、pending_payment 两个页面入口的金额快照和换单保护。后端并发夹具复用改价事务观察等待，三连接池下验证旧价拒绝。旧客户端缺参返回 400，回滚页面须同步回滚封装并暂停旧入口。
+
 ## 2026-12-21 · 支付和送审绑定确认金额 v1.2.0
 
 - 更新 docs/contract-sync.md 和跨端共享业务定义.md。钱包与正式送审接口必填 confirmedAmount（分），锁内金额变化返回 409 和 ENTERPRISE_QUOTE_CHANGED。小程序封装透传金额，无表结构变更。
