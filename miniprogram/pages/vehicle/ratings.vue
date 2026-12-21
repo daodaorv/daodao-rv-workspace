@@ -52,7 +52,12 @@ async function loadRatings() {
 	error.value = ''
 	try {
 		const result = await getVehicleRatings(vehicleId.value, { page: nextPage, pageSize: 10 })
-		reviews.value.push(...result.list)
+		const seenIds = new Set(reviews.value.map((review) => review.id))
+		for (const review of result.list) {
+			if (seenIds.has(review.id)) continue
+			seenIds.add(review.id)
+			reviews.value.push(review)
+		}
 		averageRating.value = result.averageRating
 		total.value = result.total
 		hasMore.value = result.hasMore

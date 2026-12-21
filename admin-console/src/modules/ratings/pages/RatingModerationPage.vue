@@ -101,7 +101,7 @@ const replyError = ref('')
 const savingReply = ref(false)
 let loadRevision = 0
 
-async function load(next = page.value) {
+async function load(next = page.value, failureMessage = '评价加载失败，请重试') {
   const revision = ++loadRevision
   loading.value = true
   try {
@@ -115,7 +115,7 @@ async function load(next = page.value) {
     total.value = data.total
     page.value = next
   } catch {
-    if (revision === loadRevision) ElMessage.error('评价加载失败，请重试')
+    if (revision === loadRevision) ElMessage.error(failureMessage)
   } finally {
     if (revision === loadRevision) loading.value = false
   }
@@ -153,9 +153,8 @@ async function saveReply() {
   replyError.value = ''
   try {
     const result = await replyRating(id, content)
-    if (loading.value || !result?.replyContent || !result.replyCreatedAt) {
-      await load()
-    } else {
+    const confirmed = result?.replyContent && result.replyCreatedAt
+    if (confirmed) {
       const row = items.value.find((item) => item.id === id)
       if (row) {
         row.replyContent = result.replyContent
@@ -164,6 +163,9 @@ async function saveReply() {
     }
     replyOpen.value = false
     ElMessage.success('回复已保存')
+    if (loading.value || !confirmed) {
+      await load(page.value, '回复已保存，评价列表刷新失败，请重新查询')
+    }
   } catch {
     replyError.value = '回复保存失败，请重试'
   } finally {

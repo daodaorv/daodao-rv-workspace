@@ -119,3 +119,27 @@ it('回复响应缺少时间时复用列表读取', async () => {
   expect(host.querySelector('tbody')?.textContent).toContain('补全结果')
   expect(host.querySelector('time')?.getAttribute('datetime')).toBe(date)
 })
+
+it('回复已保存但刷新失败时保留服务器确认的正文和时间，重开使用新值', async () => {
+  await mount([row('车辆一', 'PUBLISHED', '旧回复')])
+  let finishQuery!: (value: unknown) => void
+  api.mockImplementationOnce(() => new Promise((resolve) => { finishQuery = resolve }))
+  buttons('查询', host).click()
+  buttons('编辑回复', host).click()
+  await flush()
+  enter('新回复')
+  await flush()
+  const newDate = '2026-12-21T05:00:00.000Z'
+  api.mockResolvedValueOnce({ replyContent: '新回复', replyCreatedAt: newDate })
+  api.mockRejectedValueOnce(new Error('刷新失败'))
+  submit()
+  await flush()
+  finishQuery({ items: [row('车辆一', 'PUBLISHED', '旧回复')], total: 1 })
+  await flush()
+  expect(host.querySelector('tbody')?.textContent).toContain('新回复')
+  expect(host.querySelector('time')?.getAttribute('datetime')).toBe(newDate)
+  expect(document.body.textContent).toContain('回复已保存，评价列表刷新失败')
+  buttons('编辑回复', host).click()
+  await flush()
+  expect(textArea().value).toBe('新回复')
+})

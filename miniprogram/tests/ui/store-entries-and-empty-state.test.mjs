@@ -784,12 +784,15 @@ const waitForRatingRender = async () => {
 
 test('车辆评价展示真实汇总和晒图，首屏失败后重试，翻页失败后保留首屏并重试同页', async () => {
   const calls = []
+  const firstReview = { id: 'review-1', userName: '房车用户', content: '第一条评价',
+    images: ['pic-a', 'pic-b'], date: '2026-12-20', rating: 5 }
   const { root, onLoad, previews } = mountRatings(async (id, { page, pageSize }) => {
     calls.push([id, page, pageSize])
     if (calls.length % 2 === 1) throw new Error('网络错误')
     return {
-      list: [{ id: `review-${page}`, userName: '房车用户', content: page === 1 ? '第一条评价' : '第二条评价',
-        images: page === 1 ? ['pic-a', 'pic-b'] : [], date: '2026-12-20', rating: 5 }],
+      list: page === 1 ? [firstReview] : [firstReview, {
+        ...firstReview, id: 'review-2', content: '第二条评价', images: []
+      }],
       averageRating: 4.37, total: 12, hasMore: page === 1, page
     }
   })
@@ -813,6 +816,7 @@ test('车辆评价展示真实汇总和晒图，首屏失败后重试，翻页�
   button('重试').props.onTap()
   await waitForRatingRender()
   assert.match(textContentOf(root), /第一条评价.*第二条评价/)
+  assert.equal(textContentOf(root).match(/第一条评价/g).length, 1)
   assert.equal(button('加载更多评价'), undefined)
   assert.deepEqual(calls, [['车/1', 1, 10], ['车/1', 1, 10], ['车/1', 2, 10], ['车/1', 2, 10]])
 })
