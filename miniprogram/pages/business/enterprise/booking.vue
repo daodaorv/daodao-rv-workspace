@@ -148,6 +148,8 @@ const needsPhone = ref(false)
 const submitting = ref(false)
 const loadingList = ref(false)
 const latestRequest = ref<EnterpriseBookingRequestRecord | null>(null)
+let bookingRead: Promise<void> | undefined
+let refreshingByGesture = false
 
 const scenarioOptions: Array<{ value: EnterpriseBookingScenario; label: string }> = [
   { value: 'team_building', label: '团建活动' },
@@ -189,13 +191,18 @@ function toggleFlag(field: FlagField) {
   form[field] = !form[field]
 }
 
-async function loadLatestRequest() {
-  if (!isLoggedIn() || needsPhone.value || loadingList.value) {
-    uni.stopPullDownRefresh()
-    return
-  }
+function loadLatestRequest() {
+  if (!isLoggedIn() || needsPhone.value || loadingList.value) return
 
   loadingList.value = true
+  bookingRead = fetchLatestRequest().finally(() => {
+    loadingList.value = false
+    bookingRead = undefined
+  })
+  return bookingRead
+}
+
+async function fetchLatestRequest() {
   try {
     const response = await getMyEnterpriseBookings({ page: 1, pageSize: 1 })
     if (!needsPhone.value) latestRequest.value = response.data.requests[0] ?? null
@@ -205,9 +212,6 @@ async function loadLatestRequest() {
       title: error instanceof Error ? error.message : '进度加载失败',
       icon: 'none'
     })
-  } finally {
-    loadingList.value = false
-    uni.stopPullDownRefresh()
   }
 }
 
@@ -315,9 +319,19 @@ onShow(() => {
 })
 
 onPullDownRefresh(async () => {
-  if (!showOrders.value) return loadLatestRequest()
-  try { await orderList.value?.refresh() }
-  finally { uni.stopPullDownRefresh() }
+  if (refreshingByGesture) return
+  refreshingByGesture = true
+  try {
+    if (showOrders.value) {
+      await orderList.value?.refresh()
+    } else {
+      if (bookingRead) await bookingRead
+      await loadLatestRequest()
+    }
+  } finally {
+    refreshingByGesture = false
+    uni.stopPullDownRefresh()
+  }
 })
 </script>
 

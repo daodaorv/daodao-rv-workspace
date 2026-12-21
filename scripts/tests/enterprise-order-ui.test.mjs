@@ -450,6 +450,62 @@ test('小程序返回和下拉刷新当前订单页', async () => {
   assert.equal(stopped, 1)
 })
 
+function bookingRefreshFixture() {
+  let show, pull, stopped = 0
+  const reads = []
+  const orderRead = Promise.withResolvers()
+  const run = setup(mini + 'booking.vue', {
+    reactive: value => value, onLoad() {}, onShow: fn => { show = fn }, onPullDownRefresh: fn => { pull = fn },
+    useUserStore: () => ({ syncUserInfoFromStorage() {} }), isLoggedIn: () => true, hasMainlandMobile: () => true,
+    getMyEnterpriseBookings: () => {
+      const read = Promise.withResolvers()
+      reads.push(read)
+      return read.promise
+    },
+    refreshOrders: () => orderRead.promise,
+    uni: { stopPullDownRefresh: () => { stopped++ } }
+  })
+  return { run, show, pull, reads, orderRead, stops: () => stopped }
+}
+
+for (const firstReadBeforePull of [true, false]) {
+  test(`小程序预约${firstReadBeforePull ? '手势前' : '手势后'}首次取数均补读一次`, async () => {
+    const { run, show, pull, reads, stops } = bookingRefreshFixture()
+    const initial = show()
+    let status = 'submitted'
+    const snapshot = () => ({ data: { requests: [{ status }] } })
+    const firstSnapshot = firstReadBeforePull ? snapshot() : null
+    const refresh = pull()
+    const repeatedPull = pull()
+    assert.equal(reads.length, 1)
+    assert.equal(stops(), 0)
+    status = 'approved'
+    reads[0].resolve(firstSnapshot ?? snapshot())
+    await initial
+    assert.equal(reads.length, 2)
+    assert.equal(stops(), 0)
+    assert.equal(run('latestRequest.value.status'), firstReadBeforePull ? 'submitted' : 'approved')
+    reads[1].resolve(snapshot())
+    await Promise.all([refresh, repeatedPull])
+    assert.equal(run('latestRequest.value.status'), 'approved')
+    assert.equal(reads.length, 2)
+    assert.equal(stops(), 1)
+  })
+}
+
+test('小程序切订单下拉后，预约先返回不结束订单手势', async () => {
+  const { run, show, pull, reads, orderRead, stops } = bookingRefreshFixture()
+  const initial = show()
+  run('showOrders.value = true; orderList.value = { refresh: refreshOrders }')
+  const refresh = pull()
+  reads[0].resolve({ data: { requests: [] } })
+  await initial
+  assert.equal(stops(), 0)
+  orderRead.resolve()
+  await refresh
+  assert.equal(stops(), 1)
+})
+
 test('移动遗留的审核冲突不阻止新建', async () => {
   let show, posted = false
   const run = setup('mobile-admin/pages/enterprise-orders/bookings.vue', {
