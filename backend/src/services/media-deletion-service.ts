@@ -5,7 +5,7 @@ import { Prisma, type PrismaClient } from '@prisma/client'
 import { z } from 'zod'
 import { env } from '../config/env.js'
 import { createBusinessHttpError } from '../lib/http-error.js'
-import { findMediaLocations, type MediaLocation } from './media-reference-locations.js'
+import { findMediaLocations, findSharedMediaFiles, type MediaLocation } from './media-reference-locations.js'
 import { createOssClient, resolveOssConfig } from './oss-config-service.js'
 import { isPublicMediaObjectKey } from './media-library-service.js'
 
@@ -40,12 +40,10 @@ export async function deleteMediaSelection(db: PrismaClient, selection: Selectio
     const receipts = await tx.mediaDeletionObject.findMany({ where: requested ? where : { ...where, status: { not: 'deleted' } } })
     if (requested && assets.length + receipts.length !== requested.length) throw createBusinessHttpError(404, '选择的素材已变更，请刷新后重试')
     if (!platform && [...assets, ...receipts].some(asset => !isPublicMediaObjectKey(asset.objectKey, config.pathPrefix))) throw createBusinessHttpError(403, '无权删除私有媒体')
+    // Serializable 下共用文件查询也会锁住其他素材。与送审统一先读 FileAsset，再读 TransferProof。
+    const others = await findSharedMediaFiles(tx, assets)
     const locations = await findMediaLocations(tx, assets)
-    const selectedIds = assets.map(asset => asset.id)
-    const keys = assets.flatMap(asset => asset.objectKey ? [asset.objectKey] : [])
-    const paths = assets.filter(asset => !asset.objectKey && asset.storageProvider === 'local').map(asset => asset.path)
-    if (keys.length || paths.length) {
-      const others = await tx.fileAsset.findMany({ where: { id: { notIn: selectedIds }, OR: [{ objectKey: { in: keys } }, { objectKey: null, path: { in: paths } }] }, select: { id: true, objectKey: true, path: true, filename: true } })
+    if (others.length) {
       for (const asset of assets) for (const other of others) {
         if (asset.objectKey ? asset.objectKey === other.objectKey : !other.objectKey && asset.path === other.path) locations.get(asset.id)!.push({ ownerType: 'fileAsset', ownerId: other.id, field: 'objectKey', location: `媒体资源中心 → ${other.filename} → 共用同一存储文件` })
       }

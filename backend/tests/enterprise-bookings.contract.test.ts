@@ -1,3 +1,4 @@
+import * as mediaReferences from '../src/services/media-reference-locations.js'
 import * as mediaDeletion from '../src/services/media-deletion-service.js'
 import { authorizePrivateMediaAssetRead } from '../src/routes/v1/media-assets.js'
 import { resolveOssConfig } from '../src/services/oss-config-service.js'
@@ -315,6 +316,36 @@ describe('enterprise booking request contract', () => {
             payload: { amount: 1, enterpriseConfirmed: true } })).statusCode).toBe(200)
         }
         return { master, target: base + '/' + master.id, asset: await makeImage(master.id) }
+      }
+      // A 已锁定，开始扫描共用文件前让 B 取得行锁。两个事务均走真实接口和 SQL。
+      const targetB = await prepared()
+      const assetA = await makeImage(targetB.master.id)
+      const sharedFiles = mediaReferences.findSharedMediaFiles
+      let signalLocked!: () => void
+      const lockedB = new Promise<void>(resolve => { signalLocked = resolve })
+      const lockSpy = vi.spyOn(mediaDeletion, 'lockMediaAssets').mockImplementationOnce(async (tx, ids) => {
+        await lock(tx, ids)
+        signalLocked()
+      })
+      let submitting: Promise<Awaited<ReturnType<typeof submit>>> | undefined
+      const scanSpy = vi.spyOn(mediaReferences, 'findSharedMediaFiles').mockImplementationOnce(async (tx, assets) => {
+        submitting = Promise.resolve(submit(targetB.target, targetB.asset.id))
+        await Promise.race([lockedB, submitting.then(() => { throw new Error('送审未取得图片锁') })])
+        return sharedFiles(tx, assets)
+      })
+      try {
+        const deleted = await remove(assetA.id)
+        const submittedB = await submitting
+        expect(deleted.statusCode, deleted.body).toBe(200)
+        expect(deleted.json().data.items).toMatchObject([{ id: assetA.id, status: 'deleted' }])
+        expect(submittedB?.statusCode, submittedB?.body).toBe(200)
+        expect(await prisma.fileAsset.findMany({ where: { id: { in: [assetA.id, targetB.asset.id] } }, select: { id: true } }))
+          .toEqual([{ id: targetB.asset.id }])
+        expect(await prisma.transferProof.findMany({ where: { orderNo: 'enterprise:' + targetB.master.id }, select: { assetIds: true, reviewStatus: true } }))
+          .toEqual([{ assetIds: [targetB.asset.id], reviewStatus: 'pending' }])
+      } finally {
+        scanSpy.mockRestore()
+        lockSpy.mockRestore()
       }
       const rejected = await prepared()
       const rejectedProof = await submit(rejected.target, rejected.asset.id)

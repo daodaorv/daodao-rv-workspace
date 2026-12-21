@@ -1,4 +1,4 @@
-import type { Prisma } from '@prisma/client'
+import type { FileAsset, Prisma } from '@prisma/client'
 
 export type ReferenceAsset = { id: string; url: string; objectKey: string | null }
 export type MediaLocation = { ownerType: string; ownerId: string; field: string; location: string; referenceId?: string; purpose?: string; visibility?: string; sort?: number }
@@ -161,4 +161,14 @@ export async function findMediaLocations(db: Prisma.TransactionClient, assets: R
     add(ref.assetId, { ownerType: ref.ownerType, ownerId: ref.ownerId, field: ref.field, referenceId: ref.id, purpose: ref.purpose, visibility: ref.visibility, sort: ref.sort, location: `${owner} → ${field}（第 ${ref.sort + 1} 项）` })
   }
   return result
+}
+
+export async function findSharedMediaFiles(tx: Prisma.TransactionClient, assets: Array<Pick<FileAsset, 'id' | 'objectKey' | 'storageProvider' | 'path'>>) {
+  const selectedIds = assets.map(asset => asset.id)
+  const keys = assets.flatMap(asset => asset.objectKey ? [asset.objectKey] : [])
+  const paths = assets.filter(asset => !asset.objectKey && asset.storageProvider === 'local').map(asset => asset.path)
+  if (keys.length || paths.length) {
+    return tx.fileAsset.findMany({ where: { id: { notIn: selectedIds }, OR: [{ objectKey: { in: keys } }, { objectKey: null, path: { in: paths } }] }, select: { id: true, objectKey: true, path: true, filename: true } })
+  }
+  return []
 }
