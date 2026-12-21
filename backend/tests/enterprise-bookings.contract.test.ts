@@ -1,3 +1,4 @@
+import * as adminSystem from '../src/routes/admin-system.js'
 import * as mediaReferences from '../src/services/media-reference-locations.js'
 import * as mediaDeletion from '../src/services/media-deletion-service.js'
 import { authorizePrivateMediaAssetRead } from '../src/routes/v1/media-assets.js'
@@ -144,7 +145,7 @@ describe('enterprise booking request contract', () => {
       expect(result.statusCode, result.body).toBe(200)
       const id = result.json().data.masterOrderId
       const path = base + '/' + id
-      const pay = () => app.inject({ method: 'POST', url: path + '/pay-wallet', headers: owner, payload: { paymentPassword: '123456' } })
+      const pay = () => app.inject({ method: 'POST', url: path + '/pay-wallet', headers: owner, payload: { paymentPassword: '123456', confirmedAmount: 1234 } })
       expect((await pay()).statusCode).toBe(409)
       expect((await app.inject({ url: path, headers: other })).statusCode).toBe(404)
       expect((await app.inject({ method: 'POST', url: path + '/transfer-proof/upload', headers: other })).statusCode).toBe(404)
@@ -174,7 +175,8 @@ describe('enterprise booking request contract', () => {
       const price = (index: number, amount: number, isFree = false) => app.inject({ method: 'POST', headers,
         url: '/api/' + (index ? 'ops' : 'admin') + '/v1/enterprise-sub-orders/' + bank.subOrders[index].id + '/requote',
         payload: { amount, isFree, enterpriseConfirmed: true } })
-      const bankPay = () => app.inject({ method: 'POST', url: bankPath + '/pay-wallet', headers: owner, payload: { paymentPassword: '123456' } })
+      let bankAmount = 1000
+      const bankPay = () => app.inject({ method: 'POST', url: bankPath + '/pay-wallet', headers: owner, payload: { paymentPassword: '123456', confirmedAmount: bankAmount } })
       expect((await price(0, 0, true)).statusCode).toBe(200)
       expect((await price(1, 0, true)).statusCode).toBe(200)
       expect(await detail()).toMatchObject({ canPay: false, canSubmitProof: false, paymentStatus: 'unpaid' })
@@ -212,8 +214,8 @@ describe('enterprise booking request contract', () => {
       }
       const image = await makeImage(bank.id)
       await checkStore(true)
-      const submit = (target = bankPath, assetId = image.id) => app.inject({ method: 'POST', url: target + '/transfer-proofs', headers: owner,
-        payload: { assetIds: [assetId], remark: '对公转账' } })
+      const submit = (target = bankPath, assetId = image.id, confirmedAmount = target === bankPath ? bankAmount : target === path ? 1234 : 200) => app.inject({ method: 'POST', url: target + '/transfer-proofs', headers: owner,
+        payload: { confirmedAmount, assetIds: [assetId], remark: '对公转账' } })
       expect((await submit(path)).statusCode).toBe(404)
       await prisma.enterpriseBookingRequest.update({ where: { id: booking.id }, data: { settlementMethod: 'platform_balance' } })
       expect((await submit()).statusCode).toBe(409)
@@ -231,7 +233,7 @@ describe('enterprise booking request contract', () => {
         await lock(tx, ids)
       })
       const lost = await app.inject({ method: 'POST', url: bankPath + '/transfer-proofs', headers: owner,
-        payload: { assetIds: [image.id, stale.id] } })
+        payload: { confirmedAmount: bankAmount, assetIds: [image.id, stale.id] } })
       expect(lost.statusCode, lost.body).toBe(404)
       expect(await prisma.enterpriseMasterOrder.findUniqueOrThrow({ where: { id: bank.id } })).toEqual(beforeDelete)
       expect(await prisma.transferProof.count({ where: { orderNo: 'enterprise:' + bank.id } })).toBe(0)
@@ -278,7 +280,41 @@ describe('enterprise booking request contract', () => {
       expect((await reviewProof(proofId, true)).statusCode).toBe(200)
       expect(await detail()).toMatchObject({ paidAmount: 0, paymentStatus: 'unpaid', canPay: true })
       await checkStore(true)
-      expect((await price(0, 11)).statusCode).toBe(200)
+      for (const confirmedAmount of [undefined, '1000', 10.5, 0, -1]) {
+        for (const [endpoint, payload] of [['pay-wallet', { paymentPassword: '123456' }], ['transfer-proofs', { assetIds: [image.id] }]] as const) {
+          expect((await app.inject({ method: 'POST', url: bankPath + '/' + endpoint, headers: owner,
+            payload: { ...payload, confirmedAmount } })).statusCode).toBe(400)
+        }
+      }
+      // 改价事务持有主单锁，两个旧报价请求均排队后再允许改价提交。
+      const audit = adminSystem.createAdminAuditLog
+      const staleRequests = () => Promise.all([bankPay(), submit()])
+      let pendingStaleRequests: ReturnType<typeof staleRequests> | undefined
+      const holdQuote = vi.spyOn(adminSystem, 'createAdminAuditLog').mockImplementationOnce(async (...args) => {
+        pendingStaleRequests = staleRequests()
+        for (let i = 0; i < 200; i++) {
+          const waiting = await prisma.$queryRaw<Array<{ pid: number }>>
+            `SELECT ID AS pid FROM information_schema.PROCESSLIST WHERE DB = DATABASE() AND ID <> CONNECTION_ID()
+             AND INFO LIKE '%FROM EnterpriseMasterOrder WHERE id%FOR UPDATE%'`
+          if (waiting.length >= 2) return audit(...args)
+          await new Promise(resolve => setTimeout(resolve, 10))
+        }
+        throw new Error('未观察到钱包和凭证送审同时等待主单锁')
+      })
+      try {
+        expect((await price(0, 11)).statusCode).toBe(200)
+      } finally { holdQuote.mockRestore() }
+      if (!pendingStaleRequests) throw new Error('改价未触发并发请求')
+      const staleResponses = await pendingStaleRequests
+      for (const response of staleResponses) {
+        expect(response.statusCode).toBe(409)
+        expect(response.json()).toMatchObject({ code: 409, errorCode: 'ENTERPRISE_QUOTE_CHANGED', data: null })
+      }
+      expect(await detail()).toMatchObject({ paymentStatus: 'unpaid', paidAmount: 0, actualAmount: 1100 })
+      expect(await prisma.walletTransaction.count({ where: { relatedId: bank.id } })).toBe(0)
+      expect(await prisma.transferProof.count({ where: { orderNo: 'enterprise:' + bank.id } })).toBe(1)
+      expect(await prisma.account.findUniqueOrThrow({ where: { id: account.id } })).toMatchObject({ balance: 10000 })
+      bankAmount = 1100
       const again = (await submit()).json().data.id
       expect((await reviewProof(proofId, false, 1100)).statusCode).toBe(409)
       const approvals = await Promise.all([reviewProof(again, false, 1100), reviewProof(again, true, 1100), bankPay()])
@@ -362,7 +398,7 @@ describe('enterprise booking request contract', () => {
         const pair = await prepared()
         const [b, a] = [pair.asset.id, (await makeImage(pair.master.id)).id].sort()
         const sendPair = async () => app.inject({ method: 'POST', url: pair.target + '/transfer-proofs', headers: owner,
-          payload: { assetIds: [b, a] } })
+          payload: { confirmedAmount: 200, assetIds: [b, a] } })
         const state = () => Promise.all([
           prisma.enterpriseMasterOrder.findUniqueOrThrow({ where: { id: pair.master.id }, include: { subOrders: { orderBy: { id: 'asc' } } } }),
           prisma.adminAuditLog.count({ where: { actorId: account.id, action: 'enterprise.transfer.submit' } }),
@@ -434,7 +470,7 @@ describe('enterprise booking request contract', () => {
         url: '/api/admin/v1/enterprise-sub-orders/' + race.subOrders[index].id + '/requote', payload: { amount: 1, enterpriseConfirmed: true } })
       expect((await raceQuote(0)).statusCode).toBe(200)
       expect((await app.inject({ method: 'POST', url: racePath + '/transfer-proof/upload', headers: owner })).statusCode).toBe(409)
-      const racePay = () => app.inject({ method: 'POST', url: racePath + '/pay-wallet', headers: owner, payload: { paymentPassword: '123456' } })
+      const racePay = () => app.inject({ method: 'POST', url: racePath + '/pay-wallet', headers: owner, payload: { paymentPassword: '123456', confirmedAmount: 200 } })
       expect((await racePay()).statusCode).toBe(409)
       expect((await raceQuote(1)).statusCode).toBe(200)
       const raceImage = await makeImage(race.id)

@@ -1,4 +1,4 @@
-import { enterpriseDetail, paymentEligibility, paymentRelations, registerEnterpriseProofSubmission } from '../enterprise-transfer-proofs.js'
+import { assertConfirmedAmount, confirmedAmountSchema, enterpriseDetail, paymentEligibility, paymentRelations, registerEnterpriseProofSubmission } from '../enterprise-transfer-proofs.js'
 import { persistMultipartUpload } from '../../lib/upload-asset.js'
 import { enterprisePhoneRequired, hasMainlandMobile, mainlandMobilePattern } from '../../lib/business-phone.js'
 import { createBusinessHttpError } from '../../lib/http-error.js'
@@ -183,12 +183,13 @@ export async function registerEnterpriseBookingRoutes(app: FastifyInstance) {
 
   app.post('/v1/enterprise-master-orders/:id/pay-wallet', { preHandler: [app.authenticate] }, async (request) => {
     const { id } = z.object({ id: z.string().trim().min(1) }).parse(request.params)
-    const body = z.object({ paymentPassword: z.string() }).strict().parse(request.body)
+    const body = z.object({ paymentPassword: z.string(), confirmedAmount: confirmedAmountSchema }).strict().parse(request.body)
     await verifyPaymentPassword(app.prisma, request.user.sub, body.paymentPassword)
     const result = await app.prisma.$transaction(async tx => {
       await tx.$queryRaw`SELECT id FROM EnterpriseMasterOrder WHERE id = ${id} AND accountId = ${request.user.sub} FOR UPDATE`
       const master = await tx.enterpriseMasterOrder.findUnique({ where: { id }, include: paymentRelations })
       if (!master || master.accountId !== request.user.sub) throw createBusinessHttpError(404, '企业主订单不存在')
+      assertConfirmedAmount(master.actualAmount, body.confirmedAmount)
       if (!paymentEligibility(master).canPay) throw createBusinessHttpError(409, '企业主订单当前不可支付')
       const availability = await getWalletAvailability(tx, master.accountId)
       if (!availability || availability.availableBalance < master.actualAmount) throw createBusinessHttpError(409, '余额不足')
