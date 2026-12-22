@@ -45,6 +45,7 @@ export const menuGroups: AppShellMenuGroup[] = [
   { key: 'hosting', label: '托管中心', helper: '托管申请、审核与资产运营', items: [
     { to: '/hosting/purchase-applications', label: '托管购车', helper: '申请审核', actionCode: 'hosting.purchase.review' },
     { to: '/hosting/owner-car-applications', label: '自有车托管', helper: '申请审核', actionCode: 'hosting.owner_car.review' },
+    { to: '/hosting/cost-charges', label: '托管成本收款', helper: '授权收款与车主待付查询', actionCode: 'finance.hosting_cost.collect' },
     { to: '/hosting/operations', label: '托管运营', helper: '车辆合同、收益与成本服务', actionCode: 'hosting.operations.manage', anyActionCodes: ['hosting.operations.manage', 'hosting.cost.manage'] },
     { to: '/hosting/static-parking', label: '静态停放托管', helper: '申请、验车与停放记录', actionCode: 'hosting.operations.manage', anyActionCodes: ['hosting.operations.manage', 'hosting.parking.intake'] },
   ] },

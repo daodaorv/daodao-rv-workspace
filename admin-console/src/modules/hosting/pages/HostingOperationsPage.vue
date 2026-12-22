@@ -314,8 +314,12 @@
         <el-form-item label="签名资产 URL">
           <el-input v-model="form.signatureAssetUrl" />
         </el-form-item>
-        <el-form-item label="车主分成比例（60% 或 70%）">
-          <el-input-number v-model="form.revenueSharePercent" :min="0" :max="100" />
+        <el-form-item label="车主分成比例" :required="!form.id">
+          <span v-if="form.id">{{ form.revenueSharePercent == null ? '原合同未记录比例' : `原合同分成 ${form.revenueSharePercent}%` }}</span>
+          <el-select v-else v-model="form.revenueSharePercent" placeholder="请选择托管方案">
+            <el-option :value="30" label="A 方案 · 车主分成 30% · 叨叨房车承担维保" />
+            <el-option :value="40" label="B 方案 · 车主分成 40% · 车主承担维保" />
+          </el-select>
         </el-form-item>
         <el-form-item label="原因">
           <el-input v-model="form.reason" type="textarea" :rows="3" />
@@ -346,7 +350,6 @@ import {
   ElForm,
   ElFormItem,
   ElInput,
-  ElInputNumber,
   ElMessage,
   ElMessageBox,
   ElOption,
@@ -473,7 +476,6 @@ const incomeFilters = ref({
 })
 const drawerVisible = ref(false)
 const editingBindingId = ref('')
-const originalSharePercent = ref<number | null | undefined>()
 const activeBindingId = ref('')
 const form = ref<SubmitHostingVehicleBindingParams>({
   status: 'active',
@@ -615,7 +617,6 @@ function handleIncomePageChange(page: number) {
 
 function openCreateDrawer() {
   editingBindingId.value = ''
-  originalSharePercent.value = undefined
   form.value = {
     status: 'active',
     sourceType: 'owner_car',
@@ -626,7 +627,6 @@ function openCreateDrawer() {
 
 function openEditDrawer(binding: HostingVehicleBindingRecord) {
   editingBindingId.value = binding.id
-  originalSharePercent.value = binding.revenueSharePercent
   form.value = {
     id: binding.id,
     accountId: binding.accountId,
@@ -760,13 +760,6 @@ async function submitBinding() {
 
   if (submitPlan.status === 'invalid') {
     errorMessage.value = submitPlan.message
-    return 'invalid'
-  }
-
-  const percent = submitPlan.payload.revenueSharePercent
-  if (percent === originalSharePercent.value) delete submitPlan.payload.revenueSharePercent
-  else if (percent !== undefined && percent !== 60 && percent !== 70) {
-    errorMessage.value = '车主收益分成比例仅支持 60% 或 70%'
     return 'invalid'
   }
 

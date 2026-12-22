@@ -77,7 +77,7 @@ export interface HostingOwnerCarApplicationRecord {
   id: string
   applicationNo: string
   ownerName: string
-  revenueSharePercent?: 60 | 70
+  revenueSharePercent?: number | null
   phone: string
   cityId: string
   cityName: string

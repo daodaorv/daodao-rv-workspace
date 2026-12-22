@@ -128,7 +128,7 @@
 
 ## 托管客户契约（2026-11-29，W3 后续）
 
-- 自有车托管申请提交 `revenueSharePercent:70|60`。已终止的同一车主、同一辆车须在现有验车、签约流程生成新绑定，已入账订单仍按原始分录与流水追溯。
+- 自有车托管协议 V1.2 以甲方车主的分成百分比计。`GET /api/v1/hosting/old-car/plans` 返回 `data` 数组，A 方案为乙方维保（`maintenanceBy=platform`，`revenueSharePercent=30`），B 方案为车主维保（`maintenanceBy=owner`，`revenueSharePercent=40`），方案标识为 `code`。`POST /api/v1/hosting/old-car/apply` 必填所选方案的数字 `revenueSharePercent`，缺失、空值或其他比例返回 HTTP 400。未签旧申请比例为空、60 或 70 时，退回后由车主重新选方案并提交新申请，重新审核、核验，原单和原任务不得继续签约。登录后 `GET /api/v1/hosting/applications/progress` 仅返回本人的购车 `data.purchase` 和自有车 `data.ownerCar` 进度，`rejectionReason` 仅在 `rejected` 时提供适用原因，自有车另含 `assetStatus`、`fulfillmentTaskStatus` 和原 `revenueSharePercent`。已终止的同一车主、同一辆车须在现有验车、签约流程生成新绑定，已入账订单仍按原始分录与流水追溯。
 - `GET /api/v1/hosting/cost-charges` 查询本人的车主确认成本单。`POST /api/v1/hosting/cost-charges/:id/pay` 按后端存储金额支付，余额提交支付密码，微信及支付宝提交对应登录授权码。付款验证完成后门店才可安排服务。
 - `PUT /api/v1/hosting/static-parking/:id/delivery` 提交交车资料和 `expectedUpdatedAt`，首期付款前可修改。`POST /api/v1/hosting/static-parking/:id/cancel` 提交空对象，入场前取消并按实际付款原路全额退款，渠道结果以系统退款状态为准。
 - `GET /api/v1/hosting/static-parking/addons` 返回 `{items:[{id,version,name,priceCents}]}`。申请及现有续费支持 `feeSelections:[{feeId,version}]` 与正整数分 `confirmedAmount`，后端复核上架状态、版本和总额后冻结 `feeSnapshot`。无可选项目时页面隐藏可选区。

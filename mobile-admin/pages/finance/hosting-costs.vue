@@ -1,6 +1,8 @@
 <template>
   <view class="screen direction-b-screen operation-screen">
-    <button class="action" size="mini" :disabled="busy" @tap="load">刷新托管成本单</button>
+    <OwnerPendingCostList ref="pendingList" />
+    <view class="section-title">原授权收款单</view>
+    <button class="action" size="mini" :disabled="busy" @tap="load">刷新授权收款单</button>
     <view v-if="error" class="error">{{ error }}</view>
     <view v-if="!busy && !error && !rows.length">暂无收款单</view>
     <view v-for="row in rows" :key="row.id" class="card">
@@ -25,9 +27,11 @@
   </view>
 </template>
 <script setup>
-import { ref } from 'vue'
-import { onShow } from '@dcloudio/uni-app'
+import OwnerPendingCostList from '../../components/OwnerPendingCostList.vue'
+import { nextTick, ref } from 'vue'
+import { onHide, onShow } from '@dcloudio/uni-app'
 import { request, requireSession, getSessionAccountId } from '../../utils/api.js'
+const pendingList = ref(null)
 const path = '/ops/v1/hosting/cost-charges',
   rows = ref([]),
   error = ref(''),
@@ -42,7 +46,7 @@ async function load() {
   error.value = ''
   try {
     const result = await request(path)
-    if (version === revision && actor === getSessionAccountId()) rows.value = result.items
+    if (version === revision && actor === getSessionAccountId()) rows.value = result.items.filter(item => !item.ownerConfirmationRequired)
   } catch (e) {
     if (version === revision) error.value = e.message
   } finally {
@@ -50,7 +54,7 @@ async function load() {
   }
 }
 async function collect(row) {
-  if (busy.value) return
+  if (busy.value || !row.authorized || row.ownerConfirmationRequired || row.status !== 'pending') return
   const actor = getSessionAccountId(),
     version = revision
   busy.value = true
@@ -65,13 +69,32 @@ async function collect(row) {
     )
     if (!answer.confirm || actor !== getSessionAccountId() || version !== revision) return
     await request(`${path}/${encodeURIComponent(row.id)}/pay-wallet`, { method: 'POST', data: {} })
+    if (version !== revision || actor !== getSessionAccountId()) return
     await load()
   } catch (e) {
-    if (version === revision) error.value = e.message
+    if (version !== revision) return
+    if (e?.statusCode === 401 || e?.statusCode === 403) {
+      rows.value = []
+      error.value = e.statusCode === 401
+        ? '登录状态已失效，请重新登录后重新加载收款单'
+        : '需要平台财务收款权限，请确认权限后重新加载收款单'
+    } else {
+      error.value = e.message
+    }
   } finally {
     if (version === revision) busy.value = false
   }
 }
-onShow(load)
+onShow(async () => {
+  await nextTick()
+  pendingList.value?.load()
+  await load()
+})
+onHide(() => {
+  revision += 1
+  rows.value = []
+  busy.value = false
+  pendingList.value?.invalidate()
+})
 </script>
 <style scoped src="../../styles/operations-direction-b.css"></style>

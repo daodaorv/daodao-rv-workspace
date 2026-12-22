@@ -91,26 +91,27 @@
 
     <view class="income-section">
       <view class="section-title">收益说明</view>
-      <radio-group class="income-card" @change="changeRevenueShare">
-        <label class="income-item">
-          <radio value="70" :checked="revenueSharePercent === 70" />
-          <text>73 方案 · 车主 7、平台 3，车主承担日常维修保养</text>
-        </label>
-        <label class="income-item">
-          <radio value="60" :checked="revenueSharePercent === 60" />
-          <text>64 方案 · 车主 6、平台 4，平台承担维修保养</text>
+      <view v-if="plansLoading">正在加载托管方案</view>
+      <view v-else-if="plansError">
+        <text>托管方案加载失败，请重试</text>
+        <button @tap="loadPlans">重试</button>
+      </view>
+      <radio-group v-else class="income-card" @change="changeRevenueShare">
+        <label v-for="plan in plans" :key="plan.code" class="income-item">
+          <radio :value="plan.code" :checked="selectedPlanCode === plan.code" />
+          <text>{{ formatOwnerPlan(plan) }}</text>
         </label>
       </radio-group>
     </view>
 
     <view class="submit-section">
-      <button class="submit-btn" :disabled="submitting" @click="handleSubmit">
+      <button class="submit-btn" :disabled="submitting || !selectedPlan" @click="handleSubmit">
         {{ submitting ? '提交中...' : '提交申请' }}
       </button>
       <view class="agreement">
         <checkbox-group @change="onAgreementChange">
           <label>
-            <checkbox :checked="agreed" />
+            <checkbox value="hosting-agreement" :checked="agreed" :disabled="!selectedPlan" />
             <text>我已阅读并同意</text>
             <text class="link" @click.stop="viewAgreement">《托管协议》</text>
           </label>
@@ -121,6 +122,7 @@
 </template>
 
 <script>
+import { formatOwnerPlan, loadOwnerPlans } from '../hosting-view'
 import { getCities } from '@/api/store'
 
 import {
@@ -141,7 +143,11 @@ export default {
   data() {
     return {
       steps: ['提交车辆和交付资料', '平台审核', '门店验车', '签署托管协议', '上架出租'],
-      revenueSharePercent: null,
+      selectedPlanCode: null,
+      plans: [],
+      plansLoading: true,
+      plansError: false,
+      freshApplication: false,
       formData: {
         licenseAssetId: '',
         licensePreview: '',
@@ -163,6 +169,9 @@ export default {
   },
 
   computed: {
+    selectedPlan() {
+      return this.plans.find((plan) => plan.code === this.selectedPlanCode)
+    },
     selectedCityName() {
       return this.cities.find((city) => city.id === this.formData.cityId)?.name || ''
     },
@@ -171,12 +180,29 @@ export default {
     }
   },
 
-  onLoad() {
-    this.restoreDraftMedia()
+  onLoad(options) {
+    this.freshApplication = options?.fresh === '1'
+    if (!this.freshApplication) this.restoreDraftMedia()
+    this.loadPlans()
     this.loadCities()
   },
 
   methods: {
+    formatOwnerPlan,
+    async loadPlans() {
+      this.plansLoading = true
+      this.plansError = false
+      this.plans = []
+      this.selectedPlanCode = null
+      this.agreed = false
+      try {
+        this.plans = await loadOwnerPlans()
+      } catch {
+        this.plansError = true
+      } finally {
+        this.plansLoading = false
+      }
+    },
     async restoreDraftMedia() {
       const draft = uni.getStorageSync('hosting_old_car_media_draft')
       if (!draft || typeof draft !== 'object') return
@@ -204,6 +230,7 @@ export default {
     },
 
     persistDraftMedia() {
+      if (this.freshApplication) return
       uni.setStorageSync('hosting_old_car_media_draft', {
         licenseAssetId: this.formData.licenseAssetId,
         licenseUploadSessionId: this.formData.licenseUploadSessionId,
@@ -366,16 +393,18 @@ export default {
 
     viewAgreement() {
       uni.navigateTo({
-        url: '/pages/hosting-sub/agreement/index'
+        url: `/pages/hosting-sub/agreement/index${this.selectedPlan ? `?plan=${this.selectedPlan.code}` : ''}`
       })
     },
 
     changeRevenueShare(event) {
-      this.revenueSharePercent = Number(event.detail.value)
+      this.selectedPlanCode = event.detail.value
+      this.agreed = false
     },
 
     async handleSubmit() {
-      if (![70, 60].includes(this.revenueSharePercent)) {
+      const plan = this.selectedPlan
+      if (this.plansLoading || this.plansError || !plan) {
         uni.showToast({ title: '请选择分成方案', icon: 'none' })
         return
       }
@@ -403,8 +432,8 @@ export default {
       uni.showLoading({ title: '提交中...' })
 
       try {
-        const result = await submitOldCarApplication({ ...payload, revenueSharePercent: this.revenueSharePercent })
-        uni.removeStorageSync('hosting_old_car_media_draft')
+        const result = await submitOldCarApplication({ ...payload, revenueSharePercent: plan.revenueSharePercent })
+        if (!this.freshApplication) uni.removeStorageSync('hosting_old_car_media_draft')
         uni.hideLoading()
         uni.showModal({
           title: '提交成功',

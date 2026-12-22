@@ -20,10 +20,8 @@ import {
 
 test('托管协议摘要只展示已确认分成和维保责任', () => {
   const source = readFileSync(new URL('../../pages/hosting-sub/agreement/index.vue', import.meta.url), 'utf8')
-  const memory = readFileSync(new URL('../../../MEMORY.md', import.meta.url), 'utf8')
-  const brand = memory.match(/品牌\/简称为"([^"]+)"/)?.[1]
-  assert.ok(brand)
-  assert.ok(source.includes(`七三方案由车主承担维保，六四方案由${brand}承担维保`))
+  assert.match(source, /displayedPlans/)
+  assert.doesNotMatch(source, /七三|六四|七成|六成/)
   assert.doesNotMatch(source, /3500|3,500|T\s*\+\s*1|保底/)
 })
 

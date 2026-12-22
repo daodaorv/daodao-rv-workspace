@@ -1,3 +1,5 @@
+import { BusinessHttpError } from '../lib/http-error.js'
+import { unresolvedOwnerPlan } from '../services/hosting-owner-plans.js'
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { success } from '../lib/response.js'
@@ -141,6 +143,7 @@ export async function registerAdminHostingOwnerCarApplicationRoutes(app: Fastify
         action: body.action
       })
     } catch (error) {
+      if (error instanceof BusinessHttpError) return sendError(reply, error.statusCode, error.message)
       const message = error instanceof Error ? error.message : 'failed to review owner-car application'
       const statusCode =
         message === 'pc admin permission required'
@@ -149,12 +152,13 @@ export async function registerAdminHostingOwnerCarApplicationRoutes(app: Fastify
             ? 404
             : message === 'owner-car application already reviewed'
               ? 409
-              : message === '托管申请媒体尚未完成，暂不能审核通过'
+              : [unresolvedOwnerPlan, '托管申请媒体尚未完成，暂不能审核通过'].includes(message)
                 ? 409
                 : 400
 
-      const mobileMessage = message === '托管申请媒体尚未完成，暂不能审核通过' ? message :
+      const mobileMessage = [unresolvedOwnerPlan, '托管申请媒体尚未完成，暂不能审核通过'].includes(message) ? message :
         statusCode === 404 ? '未找到自有车托管申请' : statusCode === 409 ? '申请已审核，请刷新后查看' : '请核对审核结果与备注'
+      if (message === 'owner-car application already reviewed') return sendError(reply, 409, '申请已处理或已签约，请刷新后查看')
       return sendError(reply, statusCode, mobile ? mobileMessage : message)
     }
   })

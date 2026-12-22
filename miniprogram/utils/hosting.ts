@@ -126,7 +126,7 @@ export function buildOldCarApplicationPayload(input: {
   phone?: unknown
   cityId?: unknown
   storeId?: unknown
-} & LooseRecord): OldCarApplicationData {
+} & LooseRecord) {
   return {
     licenseAssetId: trimString(input.licenseAssetId),
     photoAssetIds: pickStringArray(input.photoAssetIds).slice(0, 9),

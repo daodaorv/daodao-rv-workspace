@@ -1,3 +1,4 @@
+import { ownerShareSchema, unresolvedOwnerPlan, type OwnerShare } from './hosting-owner-plans.js'
 import { createBusinessHttpError } from '../lib/http-error.js'
 import { acquireTransactionLock } from '../lib/transaction-lock.js'
 import { customAlphabet } from 'nanoid'
@@ -403,7 +404,7 @@ export async function createHostingOwnerCarApplication(
   input: {
     accountId: string
     ownerName: string
-    revenueSharePercent?: 60 | 70
+    revenueSharePercent: OwnerShare
     phone: string
     cityId: string
     storeId: string
@@ -414,6 +415,7 @@ export async function createHostingOwnerCarApplication(
     mediaOperationKey: string
   }
 ) {
+  ownerShareSchema.parse(input.revenueSharePercent)
   const [account, city, store] = await Promise.all([
     tx.account.findUnique({
       where: { id: input.accountId },
@@ -608,16 +610,32 @@ export async function reviewHostingOwnerCarApplication(
     throw new Error('owner-car application not found')
   }
 
-  if (
-    !HOSTING_OWNER_CAR_PENDING_STATUSES.includes(
-      application.status as (typeof HOSTING_OWNER_CAR_PENDING_STATUSES)[number]
-    )
-  ) {
+  const unsigned = application.assetStatus === 'pending' && !application.bindingId && !application.contractNo &&
+    !application.onboardedAt && !application.assetSnapshot
+  const legacyReturn = input.action === 'reject' && [null, 60, 70].includes(application.revenueSharePercent) &&
+    ['pending', 'verify_pending', 'verified'].includes(application.status)
+  if (!unsigned || (application.status !== 'pending' && !legacyReturn)) {
     throw new Error('owner-car application already reviewed')
+  }
+  if (legacyReturn && !input.reviewRemark?.trim()) throw createBusinessHttpError(400, '请填写车主可见的退回原因')
+  if (legacyReturn) {
+    const openTasks = await tx.fulfillmentTask.findMany({ where: {
+      hostingOwnerCarApplicationId: application.id, taskType: 'hosting_verify', status: { in: [...OPEN_TASK_STATUSES] }
+    }, select: { id: true } })
+    for (const task of openTasks) {
+      const changed = await tx.fulfillmentTask.updateMany({ where: { id: task.id, status: { in: [...OPEN_TASK_STATUSES] } }, data: { status: 'cancelled' } })
+      if (changed.count) await tx.fulfillmentTaskLog.create({ data: {
+        taskId: task.id, action: 'cancelled', status: 'cancelled', operatorId: input.reviewerId, note: '旧托管申请已退回，核验任务已取消'
+      } })
+    }
   }
 
   if (input.action === 'approve' && application.mediaStatus !== 'ready') {
     throw new Error('托管申请媒体尚未完成，暂不能审核通过')
+  }
+
+  if (input.action === 'approve' && !ownerShareSchema.safeParse(application.revenueSharePercent).success) {
+    throw new Error(unresolvedOwnerPlan)
   }
 
   const nextStatus = input.action === 'approve' ? 'verify_pending' : 'rejected'

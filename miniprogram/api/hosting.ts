@@ -12,6 +12,8 @@ import {
   normalizeHostingVehicleSummary
 } from '@/utils/hosting'
 import type {
+  HostingOwnerPlan,
+  HostingApplicationProgress,
   IncomeDetailParams,
   ModelBookingPayload,
   OldCarApplicationData,
@@ -41,6 +43,12 @@ export const getHostingVehicles = () => {
     Array.isArray(response.data) ? response.data.map((item) => normalizeHostingVehicleSummary(item ?? {})) : []
   )
 }
+
+export const getHostingOwnerPlans = () =>
+  get<HostingOwnerPlan[]>('/v1/hosting/old-car/plans').then(response => response.data)
+
+export const getHostingApplicationProgress = () =>
+  get<HostingApplicationProgress>('/v1/hosting/applications/progress').then(response => response.data)
 
 export const submitOldCarApplication = (data: OldCarApplicationData) => {
   return post<HostingOwnerCarApplication>('/v1/hosting/old-car/apply', data).then((response) => response.data)

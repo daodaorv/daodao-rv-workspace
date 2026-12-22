@@ -120,7 +120,7 @@ function normalizeOptionalPercent(value: unknown) {
   }
 
   const parsed = Number(normalized)
-  return parsed === 60 || parsed === 70 ? parsed : NaN
+  return parsed === 30 || parsed === 40 ? parsed : NaN
 }
 
 function normalizePositiveInteger(value: unknown, fallback: number) {
@@ -151,7 +151,7 @@ export function normalizeHostingOwnerCarApplicationPayload(
     id: normalizeString(application.id),
     applicationNo: normalizeString(application.applicationNo),
     ownerName: normalizeString(application.ownerName),
-    ...(application.revenueSharePercent === 60 || application.revenueSharePercent === 70
+    ...(typeof application.revenueSharePercent === 'number'
       ? { revenueSharePercent: application.revenueSharePercent }
       : {}),
     phone: normalizeString(application.phone),
@@ -211,6 +211,12 @@ export function normalizeHostingOwnerCarListPayload(
   }
 }
 
+export function canReturnLegacyHostingOwnerCarApplication(application: HostingOwnerCarApplicationRecord) {
+  return ['pending', 'verify_pending', 'verified'].includes(application.status) &&
+    [null, 60, 70].includes(application.revenueSharePercent ?? null) && application.assetStatus === 'pending' &&
+    !application.bindingId && !application.contractNo && !application.onboardedAt
+}
+
 export function canReviewHostingOwnerCarApplication(application: HostingOwnerCarApplicationRecord) {
   return application.status === 'pending'
 }
@@ -237,7 +243,9 @@ export function buildHostingOwnerCarReviewPlan(options: {
     } as const
   }
 
-  if (!canReviewHostingOwnerCarApplication(options.application)) {
+  const legacyReturn = options.action === 'reject' && canReturnLegacyHostingOwnerCarApplication(options.application)
+  if (!legacyReturn && (!canReviewHostingOwnerCarApplication(options.application) ||
+      (options.action === 'approve' && ![30, 40].includes(options.application.revenueSharePercent ?? 0)))) {
     return {
       status: 'not_reviewable',
       message: '当前自有车托管申请不支持审核'
@@ -399,15 +407,15 @@ export function buildHostingOwnerCarVerificationCompletionPlan(options: {
   }
 
   const revenueSharePercent = normalizeOptionalPercent(options.draft.revenueSharePercent)
-  if (Number.isNaN(revenueSharePercent)) {
+  if (revenueSharePercent === undefined || Number.isNaN(revenueSharePercent)) {
     return {
       status: 'invalid',
       reason: 'invalid_revenue_share',
-      message: '车主分成比例仅支持 60% 或 70%'
+      message: '车主分成比例仅支持 30% 或 40%'
     }
   }
 
-  if (options.application.revenueSharePercent != null && revenueSharePercent !== options.application.revenueSharePercent) {
+  if (revenueSharePercent !== options.application.revenueSharePercent) {
     return { status: 'invalid', reason: 'invalid_revenue_share', message: '合同分成比例与车主申请选择的方案不一致' }
   }
 

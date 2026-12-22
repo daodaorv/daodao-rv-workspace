@@ -31,7 +31,7 @@ export interface DocumentInfo {
 }
 
 export interface OldCarApplicationData extends Record<string, unknown> {
-  revenueSharePercent?: 70 | 60
+  revenueSharePercent: 30 | 40
   licenseAssetId: string
   photoAssetIds: string[]
   licenseUploadSessionId: string
@@ -315,4 +315,24 @@ export interface ModelBookingPayload {
   phone: string
   city?: string
   remark?: string
+}
+
+export type HostingOwnerPlan =
+  | { code: 'A'; revenueSharePercent: 30; maintenanceBy: 'platform' }
+  | { code: 'B'; revenueSharePercent: 40; maintenanceBy: 'owner' }
+
+interface HostingProgress {
+  id: string
+  applicationNo: string
+  createdAt: string
+  rejectionReason: string | null
+}
+export interface HostingApplicationProgress {
+  purchase: (HostingProgress & { status: 'pending' | 'approved' | 'rejected' })[]
+  ownerCar: (HostingProgress & {
+    status: 'pending' | 'verify_pending' | 'verified' | 'rejected'
+    assetStatus: string
+    fulfillmentTaskStatus: string | null
+    revenueSharePercent: number | null
+  })[]
 }

@@ -252,7 +252,7 @@ describe('hosting owner-car page flow guards', () => {
         activeApplicationId: '',
         activeAction: '',
         application: createApplication({
-          status: 'verify_pending'
+          status: 'verify_pending', revenueSharePercent: 30
         }),
         action: 'reject'
       })
@@ -268,7 +268,7 @@ describe('hosting owner-car page flow guards', () => {
         activeApplicationId: '',
         activeAction: '',
         application: createApplication({
-          id: ' owner-car-1 ',
+          id: ' owner-car-1 ', revenueSharePercent: 30,
           applicationNo: ' HOC202605010001 '
         }),
         action: 'approve'
@@ -341,7 +341,7 @@ describe('hosting owner-car page flow guards', () => {
       buildHostingOwnerCarVerificationCompletionPlan({
         acting: false,
         application: createApplication({
-          status: 'verified', fulfillmentTaskStatus: 'completed',
+          status: 'verified', fulfillmentTaskStatus: 'completed', revenueSharePercent: 30,
           fulfillmentTaskId: ' task-hosting-1 ',
           photoAssetIds: ['asset-car-1']
         }),
@@ -357,7 +357,7 @@ describe('hosting owner-car page flow guards', () => {
           contractSignedAt: '2026-05-24 10:00:00',
           contractStartDate: '2026-05-25',
           contractEndDate: '2027-05-24',
-          revenueSharePercent: '70',
+          revenueSharePercent: '30',
           operationCertificateNo: 'OP-001',
           insuranceStatus: '已投保',
           insuranceExpireAt: '2027-05-24',
@@ -404,7 +404,7 @@ describe('hosting owner-car page flow guards', () => {
           contractSignedAt: '2026-05-24 10:00:00',
           contractStartDate: '2026-05-25',
           contractEndDate: '2027-05-24',
-          revenueSharePercent: 70,
+          revenueSharePercent: 30,
           operationCertificateNo: 'OP-001',
           insuranceStatus: '已投保',
           insuranceExpireAt: '2027-05-24',

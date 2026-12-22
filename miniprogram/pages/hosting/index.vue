@@ -135,6 +135,7 @@
           <text class="feature-title">{{ copy.shareTitle }}</text>
           <text class="feature-subtitle">{{ copy.shareSubtitle }}</text>
         </view>
+        <view class="feature-card aux-card" @tap="goToApplicationProgress">我的托管申请进度</view>
         <view class="feature-card aux-card" @tap="goToAgreement">
           <text class="feature-title">{{ copy.guideTitle }}</text>
           <text class="feature-subtitle">{{ copy.guideSubtitle }}</text>
@@ -399,6 +400,11 @@ function goToVehicleDetail(vehicleId: string) {
   uni.navigateTo({
     url: `/pages/hosting-sub/vehicle-detail/index?id=${vehicleId}`
   })
+}
+
+function goToApplicationProgress() {
+  const path = '/pages/hosting-sub/application-progress/index'
+  uni.navigateTo({ url: ensureLogin() ? path : `/pages/auth/login?redirect=${path}` })
 }
 
 function goToAgreement() {

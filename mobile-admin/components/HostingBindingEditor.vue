@@ -18,7 +18,10 @@
     <input v-model="form.contractNo" maxlength="80" placeholder="合同编号" />
     <picker :range="contracts" range-key="label" @change="form.contractStatus = contracts[Number($event.detail.value)].key"><view>合同状态：{{ label(contracts, form.contractStatus) }}</view></picker>
     <picker v-for="field in dates" :key="field.key" mode="date" :value="form[field.key]" @change="setDate(field.key, $event.detail.value)"><view>{{ field.label }}：{{ form[field.key] || '未填写' }}</view></picker>
-    <input v-model="form.revenueSharePercent" type="number" maxlength="3" placeholder="车主收益分成百分比（60 或 70）" />
+    <view v-if="binding">{{ binding.revenueSharePercent == null ? '原合同未记录比例' : `原合同分成 ${binding.revenueSharePercent}%` }}</view>
+    <picker v-else :range="plans" range-key="label" @change="form.revenueSharePercent = plans[Number($event.detail.value)]?.key">
+      <view>{{ plans.find(plan => plan.key === form.revenueSharePercent)?.label || '请选择托管方案' }}</view>
+    </picker>
     <textarea v-model="form.reason" maxlength="200" placeholder="填写办理原因" />
     <view v-if="error" class="error">{{ error }}</view>
     <button class="action action-primary" :loading="busy" :disabled="busy" @tap="save">保存绑定</button>
@@ -33,6 +36,10 @@ import { request } from '../utils/api.js'
 const { binding } = defineProps({ binding: { type: Object, default: null } })
 const emit = defineEmits(['saved', 'close'])
 const base = '/ops/v1/hosting/vehicle-bindings'
+const plans = [
+  { key: 30, label: 'A 方案 · 车主分成 30% · 叨叨房车承担维保' },
+  { key: 40, label: 'B 方案 · 车主分成 40% · 车主承担维保' }
+]
 const statuses = [{ key: 'pending', label: '待完善' }, { key: 'active', label: '运营中' }, { key: 'paused', label: '暂停' }]
 if (binding?.status === 'terminated') statuses.push({ key: 'terminated', label: '已终止' })
 const contracts = [{ key: 'draft', label: '草稿' }, { key: 'active', label: '有效' }, { key: 'paused', label: '暂停' }, { key: 'terminated', label: '终止' }, { key: 'expired', label: '到期' }]
@@ -84,15 +91,14 @@ function save() {
     if (!owner.value?.id || !vehicle.value?.id || !form.plateNumber.trim() || !form.reason.trim()) throw new Error('请选择车主和车辆，并填写车牌和原因')
     if (form.contractStartDate && form.contractEndDate && form.contractEndDate <= form.contractStartDate) throw new Error('合同结束日期应晚于开始日期')
     const { revenueSharePercent, ...data } = form
-    const shareChanged = revenueSharePercent !== (binding?.revenueSharePercent == null ? '' : String(binding.revenueSharePercent))
-    if (shareChanged && !['60', '70'].includes(revenueSharePercent)) throw new Error('车主收益分成比例仅支持 60% 或 70%')
+    if (!binding && !plans.some(plan => plan.key === revenueSharePercent)) throw new Error('请选择托管方案，车主分成仅支持 30% 或 40%')
     for (const field of dates) {
       if (editedDates.has(field.key) && data[field.key]) data[field.key] += 'T00:00:00+08:00'
       else delete data[field.key]
     }
     await request(binding ? `${base}/${encodeURIComponent(binding.id)}` : base, { method: binding ? 'PATCH' : 'POST', data: {
       ...data, accountId: owner.value.id, vehicleId: vehicle.value.id,
-      ...(shareChanged ? { revenueSharePercent: Number(revenueSharePercent) } : {}),
+      ...(!binding ? { revenueSharePercent } : {}),
       ...(binding ? { expectedUpdatedAt: binding.updatedAt } : {})
     } })
     emit('saved')

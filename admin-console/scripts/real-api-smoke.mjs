@@ -367,6 +367,7 @@ async function createHostingOwnerCarApplication(baseUrl, customerHeaders) {
       photoAssetIds,
       licenseUploadSessionId: licenseSession.data.sessionId,
       photoUploadSessionId: gallerySession.data.sessionId,
+      revenueSharePercent: 30,
       ownerName: `admin-console owner car ${Date.now().toString().slice(-6)}`,
       phone: '13800000000',
       cityId: '330100',
@@ -1072,7 +1073,7 @@ const completedOwnerCarVerificationPayload = await requestJson(
         contractSignedAt: '2026-05-25T10:00:00.000Z',
         contractStartDate: '2026-05-25',
         contractEndDate: '2029-05-24',
-        revenueSharePercent: 65,
+        revenueSharePercent: 30,
         insuranceStatus: 'valid',
         operationCertificateNo: `AC-OP-${ownerCarApplicationPayload.data.applicationNo}`
       },

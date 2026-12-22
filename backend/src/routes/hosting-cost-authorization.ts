@@ -296,6 +296,19 @@ export function registerOwnerHostingCosts(app: FastifyInstance) {
   )
 }
 export function registerFinanceHostingCosts(app: FastifyInstance) {
+  app.get(path + '/owner-pending', { preHandler: [app.authenticate] }, async request => {
+    await requireFinance(app.prisma, request)
+    const items = await app.prisma.hostingCostCharge.findMany({
+      where: { ownerConfirmationRequired: true, status: 'pending' },
+      select: { id: true, chargeNo: true, ownerId: true, vehicleId: true, costType: true, reason: true,
+        amount: true, status: true, ownerConfirmationRequired: true, createdAt: true, binding: { select: { plateNumber: true } } },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }]
+    })
+    return success({ items: items.map(({ binding, amount, ...item }) => ({
+      ...item, plateNumber: binding.plateNumber, amount: amount / 100, amountCents: amount, authorized: false
+    })) })
+  })
+
   app.get(path, { preHandler: [app.authenticate] }, async (request) => {
     await requireFinance(app.prisma, request)
     const query = z
