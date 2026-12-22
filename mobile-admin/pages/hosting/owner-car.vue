@@ -14,10 +14,13 @@
       <view><text class="status-pill">{{ statusNames[row.status] || '待核查' }}</text></view>
       <view>{{ row.ownerName }} · {{ row.phone }}</view>
       <view>{{ row.cityName || '城市待确认' }} · {{ row.storeName || '门店待确认' }}</view>
-      <button class="action" size="mini" @tap="openIntake(row)">办理实车入场</button><view v-if="row.fulfillmentTaskNo">核验单 {{ row.fulfillmentTaskNo }} · {{ taskNames[row.fulfillmentTaskStatus] || '待核查' }}</view>
+      <button v-if="row.status === 'verify_pending' && hasNewPlan(row)" class="action" size="mini" @tap="openIntake(row)">办理实车入场</button><view v-if="row.fulfillmentTaskNo">核验单 {{ row.fulfillmentTaskNo }} · {{ taskNames[row.fulfillmentTaskStatus] || '待核查' }}</view>
       <view v-if="row.fulfillmentAssigneeName">核验人员 {{ row.fulfillmentAssigneeName }}</view>
       <view v-if="row.vehicleId">入库车辆 {{ row.vehicleId }}</view>
       <view v-if="row.contractNo">合同编号 {{ row.contractNo }}</view>
+      <view v-if="row.revenueSharePercent != null">{{ row.assetStatus === 'onboarded' ? '合同分成' : '申请分成' }} {{ row.revenueSharePercent }}%</view>
+      <view v-if="canReturnLegacy(row)">旧方案待退回，车主需重新申请</view>
+      <view v-else-if="row.assetStatus === 'pending' && row.status !== 'rejected' && !hasNewPlan(row)">托管方案待确认</view>
       <view v-if="row.reviewRemark">审核备注：{{ row.reviewRemark }}</view>
       <view v-if="row.mediaStatus !== 'ready'">{{ row.mediaStatus === 'failed' ? '附件处理失败' : '附件处理中' }}</view>
       <view class="operation-actions">
@@ -26,10 +29,11 @@
         <button class="action" v-if="row.contractFileAssetId" size="mini" :disabled="busy" @tap="preview(row.contractFileAssetId, true)">查看合同</button>
         <button class="action" v-if="row.signatureAssetId" size="mini" :disabled="busy" @tap="preview(row.signatureAssetId)">查看签名</button>
       </view>
-      <view v-if="row.status === 'pending'" class="operation-actions">
+      <view v-if="canReview && row.status === 'pending' && hasNewPlan(row)" class="operation-actions">
         <button class="action" :class="{ 'action-primary': !dispatch && rows.find(item => item.status === 'pending' && item.mediaStatus === 'ready')?.id === row.id }" size="mini" :disabled="busy || row.mediaStatus !== 'ready'" @tap="review(row, 'approve')">通过并生成核验任务</button>
         <button class="action" size="mini" :disabled="busy" @tap="review(row, 'reject')">驳回申请</button>
       </view>
+      <button v-if="canReturnLegacy(row)" class="action" size="mini" :disabled="busy" @tap="review(row, 'reject')">退回后重新申请</button>
       <view v-if="canDispatch(row)">
         <button class="action" size="mini" :disabled="busy" @tap="openDispatch(row)">{{ row.fulfillmentAssigneeId ? '改派核验' : '指派核验' }}</button>
         <view v-if="dispatch?.rowId === row.id" class="dispatch">
@@ -55,7 +59,7 @@
 
 <script setup>
 function openIntake(row){uni.navigateTo({url:'/pages/vehicles/acceptance?scene=hosting_owner&sourceId='+encodeURIComponent(row.id)+'&storeId='+encodeURIComponent(row.storeId || '')+'&vehicleId='+encodeURIComponent(row.vehicleId || '')})}
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { onHide, onShow } from '@dcloudio/uni-app'
 import { downloadPhoto, getSessionAccountId, request, requireSession } from '../../utils/api.js'
 import { useStaffIdentity } from '../../utils/staff-identity.js'
@@ -67,7 +71,18 @@ const statuses = Object.entries(statusNames).map(([code, label]) => ({ code, lab
 const statusIndex = ref(0), rows = ref([]), page = ref(0), pages = ref(0), busy = ref(false), error = ref('')
 const dispatch = ref(null)
 const { identity } = useStaffIdentity()
+const canReview = computed(() => identity.value?.permissions.includes('hosting.owner_car.review') === true)
 let revision = 0
+
+function hasNewPlan(row) {
+  return [30, 40].includes(row.revenueSharePercent)
+}
+
+function canReturnLegacy(row) {
+  return canReview.value && ['pending', 'verify_pending', 'verified'].includes(row.status) &&
+    [null, 60, 70].includes(row.revenueSharePercent ?? null) && row.assetStatus === 'pending' &&
+    !row.bindingId && !row.contractNo && !row.onboardedAt
+}
 
 function selectStatus(event) {
   statusIndex.value = Number(event.detail.value)
@@ -110,14 +125,16 @@ function load(next) {
 }
 
 function review(row, action) {
-  if (busy.value) return
+  const canReviewNew = canReview.value && row.status === 'pending' && hasNewPlan(row)
+  if (busy.value || (!canReviewNew && !(action === 'reject' && canReturnLegacy(row)))) return
   return run(async (active) => {
     const result = await new Promise((resolve, reject) => uni.showModal({
       title: (action === 'approve' ? '通过 ' : '驳回 ') + row.applicationNo,
-      editable: true, placeholderText: '审核备注（选填）', success: resolve, fail: reject
+      editable: true, placeholderText: action === 'reject' ? '请输入公开退回原因' : '审核备注（选填）', success: resolve, fail: reject
     }))
     if (!result.confirm || !active()) return
     const remark = result.content?.trim() || ''
+    if (action === 'reject' && !remark) throw new Error('请填写退回原因')
     if (remark.length > 200) throw new Error('审核备注最多 200 字')
     try {
       await request(base + '/' + encodeURIComponent(row.id) + '/review', { method: 'POST', data: { action, remark } })
@@ -135,7 +152,7 @@ function review(row, action) {
 }
 
 function canDispatch(row) {
-  return identity.value?.permissions.includes('fulfillment.dispatch') && row.fulfillmentTaskId && ['pending', 'accepted', 'in_progress'].includes(row.fulfillmentTaskStatus)
+  return row.status === 'verify_pending' && hasNewPlan(row) && identity.value?.permissions.includes('fulfillment.dispatch') && row.fulfillmentTaskId && ['pending', 'accepted', 'in_progress'].includes(row.fulfillmentTaskStatus)
 }
 
 function openDispatch(row) {

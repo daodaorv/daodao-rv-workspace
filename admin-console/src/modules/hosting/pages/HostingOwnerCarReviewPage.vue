@@ -106,13 +106,16 @@
       </el-table-column>
       <el-table-column label="审核备注" min-width="220">
         <template #default="{ row }">
+          <div v-if="row.revenueSharePercent != null">{{ row.assetStatus === 'onboarded' ? '合同分成' : '申请分成' }} {{ row.revenueSharePercent }}%</div>
+          <div v-if="canReturnLegacy(row)">旧方案待退回，车主需重新申请</div>
+          <div v-else-if="row.assetStatus === 'pending' && row.status !== 'rejected' && !hasNewPlan(row)">托管方案待确认</div>
           {{ row.reviewRemark || '--' }}
         </template>
       </el-table-column>
       <el-table-column label="操作" min-width="210" fixed="right">
         <template #default="{ row }">
           <el-button
-            v-if="row.status === 'pending'"
+            v-if="row.status === 'pending' && hasNewPlan(row)"
             link
             type="primary"
             :loading="activeApplicationId === row.id && activeAction === 'approve'"
@@ -120,8 +123,8 @@
           >
             通过并生成核验任务
           </el-button>
-          <VehicleIntakePanel v-if="row.status === 'verify_pending'" scene="hosting_owner" :source-id="row.id" :store-id="row.storeId" :vehicle-id="row.vehicleId" button-label="托管接收入库"/><el-button
-            v-if="row.fulfillmentTaskId && row.status === 'verify_pending'"
+          <VehicleIntakePanel v-if="row.status === 'verify_pending' && hasNewPlan(row)" scene="hosting_owner" :source-id="row.id" :store-id="row.storeId" :vehicle-id="row.vehicleId" button-label="托管接收入库"/><el-button
+            v-if="row.fulfillmentTaskId && row.status === 'verify_pending' && hasNewPlan(row)"
             link
             type="primary"
             :loading="activeApplicationId === row.id && activeAction === 'assign'"
@@ -130,7 +133,7 @@
             {{ row.fulfillmentAssigneeId ? '改派核验人' : '指派核验人' }}
           </el-button>
           <el-button
-            v-if="row.fulfillmentTaskId && row.status === 'verified' && row.fulfillmentTaskStatus === 'completed' && row.assetStatus !== 'onboarded'"
+            v-if="row.fulfillmentTaskId && hasNewPlan(row) && row.status === 'verified' && row.fulfillmentTaskStatus === 'completed' && row.assetStatus !== 'onboarded'"
             link
             type="primary"
             data-testid="owner-car-pc-verification-button"
@@ -140,13 +143,13 @@
             录入托管签约
           </el-button>
           <el-button
-            v-if="row.status === 'pending'"
+            v-if="canReject(row)"
             link
             type="danger"
             :loading="activeApplicationId === row.id && activeAction === 'reject'"
             @click="handleReview(row, 'reject')"
           >
-            驳回
+            {{ canReturnLegacy(row) ? '退回后重新申请' : '驳回' }}
           </el-button>
           <span v-else class="action-placeholder">已处理</span>
         </template>
@@ -235,7 +238,7 @@
             </el-select>
           </el-form-item>
           <el-form-item label="车主分成（%）">
-            <el-input data-testid="owner-car-verification-revenue-share" v-model="verificationDraft.revenueSharePercent" :readonly="Boolean(activeVerificationApplication?.revenueSharePercent)" placeholder="选填，60 或 70" />
+            <el-input data-testid="owner-car-verification-revenue-share" :model-value="verificationDraft.revenueSharePercent" readonly />
           </el-form-item>
           <el-form-item label="签名凭证资产编号">
             <el-input data-testid="owner-car-verification-signature-asset-id" v-model="verificationDraft.signatureAssetId" placeholder="上传签名凭证后填写" />
@@ -355,6 +358,8 @@ import {
   ElTableColumn,
   ElTag
 } from 'element-plus'
+import { useAuthStore } from '@/stores/auth'
+import * as ownerReviewLogic from '../hosting-owner-car-review-page-logic'
 import { fetchHostingOwnerCarApplications, reviewHostingOwnerCarApplication } from '@/api/hosting'
 import type { FulfillmentAssignee } from '@/api/types/fulfillment'
 import type { HostingOwnerCarApplicationRecord, HostingOwnerCarApplicationStatus } from '@/api/types/hosting'
@@ -378,6 +383,25 @@ const applications = ref<HostingOwnerCarApplicationRecord[]>([])
 const assignees = ref<FulfillmentAssignee[]>([])
 const loading = ref(false)
 const errorMessage = ref('')
+const auth = useAuthStore()
+const ownerReviewViews = ownerReviewLogic as typeof ownerReviewLogic & {
+  canReturnLegacyHostingOwnerCarApplication?: (row: HostingOwnerCarApplicationRecord) => boolean
+}
+
+function hasNewPlan(row: HostingOwnerCarApplicationRecord) {
+  return [30, 40].includes(row.revenueSharePercent ?? 0)
+}
+
+function canReturnLegacy(row: HostingOwnerCarApplicationRecord) {
+  return auth.permissionSet.has('hosting.owner_car.review') &&
+    ownerReviewViews.canReturnLegacyHostingOwnerCarApplication?.(row) === true
+}
+
+function canReject(row: HostingOwnerCarApplicationRecord) {
+  return canReturnLegacy(row) || (row.status === 'pending' && hasNewPlan(row) &&
+    auth.permissionSet.has('hosting.owner_car.review'))
+}
+
 const statusFilter = ref<HostingOwnerCarApplicationStatus | ''>('pending')
 const activeApplicationId = ref('')
 const activeAction = ref<'approve' | 'reject' | 'assign' | ''>('')
@@ -518,6 +542,10 @@ function closeAssignDialog() {
 }
 
 function startAssignTask(application: HostingOwnerCarApplicationRecord) {
+  if (!hasNewPlan(application)) {
+    errorMessage.value = '托管方案加载失败，请重试'
+    return
+  }
   if (!application.fulfillmentTaskId) {
     errorMessage.value = '当前申请尚未生成核验任务'
     return
@@ -544,6 +572,10 @@ function selectVerificationVehicle(vehicle: AdminVehicleRecord | undefined) {
 }
 
 function startCompleteVerification(application: HostingOwnerCarApplicationRecord) {
+  if (!hasNewPlan(application)) {
+    errorMessage.value = '托管方案加载失败，请重试'
+    return
+  }
   if (!application.fulfillmentTaskId) {
     errorMessage.value = '当前申请尚未生成核验任务'
     return
@@ -578,8 +610,8 @@ async function uploadVerificationAsset(field: 'signatureAssetId' | 'contractFile
 async function submitCompleteVerification() {
   const application = activeVerificationApplication.value
 
-  if (!application) {
-    errorMessage.value = '缺少待核验申请'
+  if (!application || !hasNewPlan(application)) {
+    errorMessage.value = '托管方案加载失败，请重试'
     return 'invalid'
   }
 
@@ -675,6 +707,7 @@ function handlePageChange(page: number) {
 }
 
 async function handleReview(application: HostingOwnerCarApplicationRecord, action: 'approve' | 'reject') {
+  if (action === 'reject' && !canReject(application)) return 'not_reviewable'
   const actionPlan = buildHostingOwnerCarReviewPlan({
     activeApplicationId: activeApplicationId.value,
     activeAction: activeAction.value === 'assign' ? '' : activeAction.value,
@@ -711,7 +744,7 @@ async function handleReview(application: HostingOwnerCarApplicationRecord, actio
       '驳回申请',
       {
         inputPlaceholder: '例如：证件照片不清晰',
-        inputPattern: /\S+/,
+        inputValidator: value => { const length = value?.trim().length ?? 0; return (length >= 1 && length <= 200) || '请填写 1 至 200 字的原因' },
         inputErrorMessage: '请填写驳回原因'
       }
     ).catch(() => null)

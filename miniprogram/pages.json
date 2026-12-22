@@ -157,6 +157,12 @@
 					}
 				},
 				{
+					"path": "application-progress/index",
+					"style": {
+						"navigationBarTitleText": "托管申请进度"
+					}
+				},
+				{
 					"path": "agreement/index",
 					"style": {
 						"navigationBarTitleText": "托管协议与帮助"

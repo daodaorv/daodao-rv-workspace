@@ -334,10 +334,23 @@ describe('hosting operations page flow guards', () => {
         sourceType: 'owner_car',
         plateNumber: '沪A-HOST2',
         contractNo: 'HC-2026-OPS-001',
-        signatureAssetUrl: 'https://example.com/signature.png',
-        revenueSharePercent: 70
+        signatureAssetUrl: 'https://example.com/signature.png'
       }
     })
+    const form = { accountId: 'owner', vehicleId: 'vehicle', plateNumber: '沪A12345', sourceType: 'owner_car' }
+    for (const revenueSharePercent of [30, 40]) {
+      expect(buildHostingBindingSubmitPlan({ activeBindingId: '', form: { ...form, revenueSharePercent } }))
+        .toMatchObject({ status: 'ready', payload: { revenueSharePercent } })
+    }
+    for (const revenueSharePercent of [undefined, 60, 70]) {
+      expect(buildHostingBindingSubmitPlan({ activeBindingId: '', form: { ...form, revenueSharePercent } }))
+        .toMatchObject({ status: 'invalid', message: expect.stringContaining('30% 或 40%') })
+    }
+    for (const revenueSharePercent of [60, 70]) {
+      const edit = buildHostingBindingSubmitPlan({ activeBindingId: '', form: { ...form, id: 'legacy', revenueSharePercent } })
+      expect(edit).toMatchObject({ status: 'ready' })
+      if (edit.status === 'ready') expect(edit.payload).not.toHaveProperty('revenueSharePercent')
+    }
   })
 
   it('guards hosting operation status changes with permissions and audit reason', () => {

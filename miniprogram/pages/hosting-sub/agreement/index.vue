@@ -7,6 +7,18 @@
       </text>
     </view>
 
+    <view class="section-card">
+      <text class="section-title">自有车新签托管方案</text>
+      <view v-if="loadingPlans">正在加载托管方案</view>
+      <view v-else-if="plansError">
+        <text>托管方案加载失败，请重试</text>
+        <button @tap="refreshPlans">重试</button>
+      </view>
+      <view v-for="plan in displayedPlans" :key="plan.code" class="section-item">{{ formatOwnerPlan(plan) }}</view>
+      <view v-if="!loadingPlans && !plansError && !displayedPlans.length">所选方案暂不可用，请返回申请页重新选择</view>
+      <text class="desc">已签约车辆以原合同约定为准。</text>
+    </view>
+
     <view class="section-card" v-for="section in sections" :key="section.id">
       <view class="section-header">
         <text class="section-title">{{ section.title }}</text>
@@ -50,21 +62,49 @@
 
 <script>
 import CustomerServiceEntry from '@/components/CustomerServiceEntry.vue'
+import { formatOwnerPlan, loadOwnerPlans } from '../hosting-view'
 import { receptionEntry } from '@/api/reception'
 export default {
   components: { CustomerServiceEntry },
+  onLoad(options) {
+    this.planCode = options?.plan || ''
+    this.refreshPlans()
+  },
+  computed: {
+    displayedPlans() {
+      return this.planCode ? this.plans.filter(plan => plan.code === this.planCode) : this.plans
+    }
+  },
+  methods: {
+    formatOwnerPlan,
+    async refreshPlans() {
+      this.loadingPlans = true
+      this.plansError = false
+      this.plans = []
+      try {
+        this.plans = await loadOwnerPlans()
+      } catch {
+        this.plansError = true
+      } finally {
+        this.loadingPlans = false
+      }
+    }
+  },
   async onShow() {
     try { const entry = await receptionEntry(); this.contact = {phone: entry.hotline || '暂无客服电话', time:entry.serviceHours || '暂未公布'} } catch { this.contact = {phone:'暂时无法获取', time:'暂时无法获取'} }
   },
   data() {
     return {
+      planCode: '',
+      plans: [],
+      plansError: false,
+      loadingPlans: true,
       sections: [
         {
           id: 'rights',
           title: '车主权益',
           tag: '收益与保障',
           items: [
-            { label: '收益分成', value: '73 方案由车主获得七成、叨叨房车获得三成；64 方案由车主获得六成、叨叨房车获得四成' },
             { label: '收益依据', value: '按实际订单和签约分成方案核算' },
             { label: '保险责任', value: '车辆全程由平台投保商业险、三者险' }
           ]
@@ -75,7 +115,6 @@ export default {
           tag: '车辆交付与维护',
           items: [
             { label: '车辆交接', value: '交车前完成拍照存证、油量/公里数核对' },
-            { label: '日常维护', value: '七三方案由车主承担维保，六四方案由叨叨房车承担维保' },
             { label: '意外处理', value: '发生事故 30 分钟内通知车主并提供完整报告' }
           ]
         }
