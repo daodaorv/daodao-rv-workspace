@@ -7,7 +7,16 @@ import { fetchEnterpriseMasterOrders } from '@/api/enterprise'
 
 vi.mock('@/api/enterprise', () => ({
   fetchEnterpriseMasterOrders: vi.fn(async ({ page }: { page: number }) => ({ total: 51, items: [{ id: 'master', masterOrderNo: page === 2 ? 'EM051' : 'EM001', status: 'partially_fulfilled', actualAmount: 10000, paidAmount: 10000, guaranteeAmount: 2000 }] })),
-  fetchEnterpriseMasterOrderDetail: vi.fn(async () => ({ id: 'master', contractStatus: 'signed', creditStatus: 'ready', paymentStatus: 'paid', invoiceStatus: 'future_invoice_code', invoices: [{ id: 'invoice', invoiceNo: 'FP001', status: 'issued', amount: 12345 }], subOrders: [{ id: 'sub', subOrderNo: 'EM001-1', status: 'ready', inventoryStatus: 'confirmed', actualAmount: 0, quoteAmount: 10000 }], guaranteeLedgers: [{ id: 'deposit', guaranteeNo: 'EG012', frozenAmount: 1700, deductedAmount: 300, releasedAmount: 0, guaranteeType: 'vehicle', status: 'partially_deducted', amount: 2000 }, { id: 'pending', guaranteeType: 'traffic', status: 'pending', amount: 1000 }] })),
+  fetchEnterpriseMasterOrderDetail: vi.fn(async () => ({
+    id: 'master', contractStatus: 'signed', creditStatus: 'ready', paymentStatus: 'paid', invoiceStatus: 'future_invoice_code',
+    invoices: [{ id: 'invoice', invoiceNo: 'FP001', status: 'issued', amount: 12345 }],
+    subOrders: [
+      { id: 'sub', subOrderNo: 'EM001-1', status: 'ready', inventoryStatus: 'confirmed', actualAmount: 0, quoteAmount: 10000 },
+      { id: 'free', subOrderNo: 'EM001-2', status: 'ready', inventoryStatus: 'confirmed', actualAmount: 0, quoteAmount: 0, isFree: true },
+      { id: 'unquoted', subOrderNo: 'EM001-3', status: 'pending', inventoryStatus: 'pending', actualAmount: 0, quoteAmount: 0, isFree: false }
+    ],
+    guaranteeLedgers: [{ id: 'deposit', guaranteeNo: 'EG012', frozenAmount: 1700, deductedAmount: 300, releasedAmount: 0, guaranteeType: 'vehicle', status: 'partially_deducted', amount: 2000 }, { id: 'pending', guaranteeType: 'traffic', status: 'pending', amount: 1000 }]
+  })),
 }))
 
 it('renders enterprise rental states in Chinese with a safe unknown-state fallback', async () => {
@@ -22,7 +31,9 @@ it('renders enterprise rental states in Chinese with a safe unknown-state fallba
     const detail = host.querySelector('.detail')?.textContent
     for (const text of ['授信：资料已就绪', '合同：已签署', '支付：已支付', '发票：状态待核查', '待履约 / 库存已确认', '部分扣减']) expect(detail).toContain(text)
     expect(detail?.match(/EM001-1/g)).toHaveLength(1)
-    expect(detail).toContain('EM001-1待履约 / 库存已确认¥0.00')
+    expect(detail).toContain('EM001-1待履约 / 库存已确认报价 ¥100.00 · 应收 ¥0.00')
+    expect(detail).toContain('报价 免费 · 应收 ¥0.00')
+    expect(detail).toContain('报价 待报价 · 应收 ¥0.00')
     expect(detail).toContain('EG012')
     expect(detail).toContain('冻结 ¥17.00 · 扣减 ¥3.00 · 释放 ¥0.00')
     expect(detail).toContain('后台余额支付未开放')

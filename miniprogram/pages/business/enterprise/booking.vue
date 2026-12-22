@@ -1,5 +1,11 @@
 <template>
   <scroll-view scroll-y class="page">
+    <view class="view-tabs">
+      <button :class="{ active: !showOrders }" @tap="showBooking">申请用车</button>
+      <button :class="{ active: showOrders }" @tap="showOrders = true">企业订单</button>
+    </view>
+    <EnterpriseOrderList v-if="showOrders" ref="orderList" :load-page="loadOrders" />
+    <view v-show="!showOrders">
     <view class="hero">
       <text class="hero-title">企业团建需求</text>
       <text class="hero-desc">提交企业租车、团建活动、长期用车或活动保障需求后，运营会在后台评估合同、发票、授信和对公结算准备度。</text>
@@ -108,15 +114,18 @@
       <button class="submit-btn" :loading="submitting" @tap="submitRequest">提交需求</button>
       <button class="secondary-btn" :loading="loadingList" @tap="loadLatestRequest">刷新进度</button>
     </view>
+    </view>
   </scroll-view>
 </template>
 
 <script setup lang="ts">
 import { reactive, ref } from 'vue'
-import { onShow, onPullDownRefresh } from '@dcloudio/uni-app'
+import { onLoad, onShow, onPullDownRefresh } from '@dcloudio/uni-app'
+import EnterpriseOrderList from './EnterpriseOrderList.vue'
 import {
   createEnterpriseBooking,
   getMyEnterpriseBookings,
+  getMyEnterpriseMasterOrders,
   type EnterpriseBookingRequestRecord,
   type EnterpriseBookingScenario,
   type EnterpriseBookingSettlementMethod
@@ -131,11 +140,17 @@ type CountField = 'vehicleCount' | 'attendeeCount'
 type FlagField = 'contractRequired' | 'invoiceRequired' | 'creditRequired'
 
 const redirectUrl = '/pages/business/enterprise/booking'
+const showOrders = ref(false)
+const orderList = ref<InstanceType<typeof EnterpriseOrderList> | null>(null)
+const loadOrders = async (query: { page: number; pageSize: number }) => (await getMyEnterpriseMasterOrders(query)).data
 const user = useUserStore()
 const needsPhone = ref(false)
 const submitting = ref(false)
 const loadingList = ref(false)
 const latestRequest = ref<EnterpriseBookingRequestRecord | null>(null)
+let bookingRead: Promise<void> | undefined
+let bookingVersion = 0
+let refreshingByGesture = false
 
 const scenarioOptions: Array<{ value: EnterpriseBookingScenario; label: string }> = [
   { value: 'team_building', label: '团建活动' },
@@ -177,25 +192,31 @@ function toggleFlag(field: FlagField) {
   form[field] = !form[field]
 }
 
-async function loadLatestRequest() {
-  if (!isLoggedIn() || needsPhone.value || loadingList.value) {
-    uni.stopPullDownRefresh()
-    return
-  }
+function loadLatestRequest() {
+  if (!isLoggedIn() || needsPhone.value || loadingList.value) return
 
   loadingList.value = true
+  bookingRead = fetchLatestRequest().finally(() => {
+    loadingList.value = false
+    bookingRead = undefined
+  })
+  return bookingRead
+}
+
+async function fetchLatestRequest() {
+  const version = ++bookingVersion
   try {
     const response = await getMyEnterpriseBookings({ page: 1, pageSize: 1 })
-    if (!needsPhone.value) latestRequest.value = response.data.requests[0] ?? null
+    if (version === bookingVersion && !needsPhone.value) {
+      latestRequest.value = response.data.requests[0] ?? null
+    }
   } catch (error) {
     logger.error('加载企业团建需求进度失败', error)
+    if (version !== bookingVersion || needsPhone.value) return
     uni.showToast({
       title: error instanceof Error ? error.message : '进度加载失败',
       icon: 'none'
     })
-  } finally {
-    loadingList.value = false
-    uni.stopPullDownRefresh()
   }
 }
 
@@ -260,6 +281,7 @@ async function submitRequest() {
   submitting.value = true
   try {
     const response = await createEnterpriseBooking(payload)
+    ++bookingVersion
     latestRequest.value = response.data
     uni.showToast({
       title: '需求已提交',
@@ -282,19 +304,41 @@ async function submitRequest() {
   }
 }
 
+onLoad((query) => { showOrders.value = query?.view === 'orders' })
+
+function showBooking() {
+  if (!showOrders.value) return
+  showOrders.value = false
+  void loadLatestRequest()
+}
+
 onShow(() => {
   user.syncUserInfoFromStorage()
   needsPhone.value = isLoggedIn() && !hasMainlandMobile(user.userInfo?.phone)
   if (!isLoggedIn()) {
-    requireLogin(buildRedirectUrl(redirectUrl))
+    requireLogin(buildRedirectUrl(redirectUrl, showOrders.value ? { view: 'orders' } : undefined))
     return
   }
   if (needsPhone.value) latestRequest.value = null
-  void loadLatestRequest()
+  if (showOrders.value) return orderList.value?.refresh()
+  return loadLatestRequest()
 })
 
-onPullDownRefresh(() => {
-  loadLatestRequest()
+onPullDownRefresh(async () => {
+  if (refreshingByGesture) return
+  refreshingByGesture = true
+  try {
+    if (showOrders.value) {
+      await orderList.value?.refresh()
+    } else {
+      const version = bookingVersion
+      if (bookingRead) await bookingRead
+      if (version === bookingVersion) await loadLatestRequest()
+    }
+  } finally {
+    refreshingByGesture = false
+    uni.stopPullDownRefresh()
+  }
 })
 </script>
 
@@ -302,6 +346,24 @@ onPullDownRefresh(() => {
 .page {
   min-height: 100vh;
   background: var(--dd-bg);
+}
+
+.view-tabs {
+  display: flex;
+  gap: 16rpx;
+  padding: 24rpx;
+}
+
+.view-tabs button {
+  flex: 1;
+  background: var(--dd-surface);
+  color: var(--dd-nav);
+  font-size: var(--dd-mini-body);
+}
+
+.view-tabs .active {
+  background: var(--dd-teal-100);
+  font-weight: 700;
 }
 
 .phone-warning {

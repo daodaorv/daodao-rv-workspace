@@ -1,16 +1,28 @@
 <template>
   <scroll-view scroll-y class="page">
-    <view v-if="quoteExpired" class="panel">
-      <text class="muted">{{ refreshing ? '报价已变更，正在刷新订单' : '报价已变更，刷新失败，请重试' }}</text>
-      <button v-if="!refreshing" class="primary-btn" @tap="retryQuote">重试刷新报价</button>
+    <view v-if="loading && !order" class="panel">正在加载订单详情</view>
+    <view v-if="quoteExpired" class="panel" role="alert">
+      <text>报价已变更，请刷新后重新确认金额</text>
+      <button v-if="!refreshing" class="retry-btn" @tap="retryQuote">重试刷新报价</button>
+    </view>
+    <view v-if="loadError && !quoteExpired" class="panel" role="alert">
+      <text>{{ loadError }}</text>
+      <button v-if="orderId" class="retry-btn" :disabled="loading || paying" @tap="load()">重试</button>
     </view>
     <view v-if="order" class="panel">
       <view class="title-row"><text class="title">{{ order.masterOrderNo }}</text><text class="status">{{ enterpriseRentalStatusLabel('master', order.status) }}</text></view>
-      <view class="amount">{{ yuan(order.actualAmount) }}</view>
+      <view v-if="!quoteExpired" class="amount">{{ yuan(order.actualAmount) }}</view>
       <text class="muted">创建于 {{ formatDate(order.createdAt) }}</text>
-      <button v-if="canPay" class="primary-btn" :loading="paying" @tap="payByWallet">余额支付</button>
+      <view class="muted">支付状态：{{ enterpriseRentalStatusLabel('payment', order.paymentStatus) }}</view>
+      <button v-if="canPay" class="primary-btn" :loading="paying" :disabled="paying || loading || !!loadError" @tap="payByWallet">余额支付</button>
+      <view v-else-if="order.paymentStatus === 'proof_pending'" class="muted">对公凭证待审核，余额支付已暂停</view>
+      <view v-else-if="order.canPay === undefined && order.paymentStatus !== 'paid'" class="muted">暂无法核实余额支付资格</view>
     </view>
-    <view v-if="order" class="panel">
+    <view v-if="paymentReceipt" class="panel" role="status">{{ paymentReceipt }}</view>
+    <view v-if="order?.settlementMethod === 'offline_bank_transfer'" class="panel">
+      <EnterpriseTransferProofFlow :key="order.id" :order-id="order.id" :actual-amount="order.actualAmount" :can-submit="order.canSubmitProof === true && !loading && !loadError && !quoteExpired && !paying" :proofs="order.transferProofs || []" :upload-proof="uploadEnterpriseTransferProof" :submit-proof="submitEnterpriseTransferProof" @refresh="refreshProofOrder" />
+    </view>
+    <view v-if="order && !quoteExpired" class="panel">
       <view class="section-title">订单金额</view>
       <view class="row"><text>报价金额</text><text>{{ yuan(order.totalAmount) }}</text></view>
       <view class="row"><text>最终应收</text><text>{{ yuan(order.actualAmount) }}</text></view>
@@ -21,7 +33,7 @@
       <view class="section-title">租赁子订单</view>
       <view v-for="item in order.subOrders" :key="item.id" class="sub-order">
         <view class="row"><text>{{ item.subOrderNo }}</text><text>{{ enterpriseRentalStatusLabel('subOrder', item.status) }}</text></view>
-        <view class="row muted"><text>库存：{{ enterpriseRentalStatusLabel('inventory', item.inventoryStatus) }}</text><text>{{ yuan(item.actualAmount || item.quoteAmount) }}</text></view>
+        <view class="row muted"><text>库存：{{ enterpriseRentalStatusLabel('inventory', item.inventoryStatus) }}</text><text v-if="!quoteExpired">{{ item.isFree === true ? '免费' : item.quoteAmount > 0 ? yuan(item.quoteAmount) : '待报价' }}</text></view>
       </view>
       <view v-if="!order.subOrders.length" class="muted">暂无子订单</view>
     </view>
@@ -42,95 +54,136 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { onLoad, onUnload } from '@dcloudio/uni-app'
-import { getEnterpriseMasterOrderDetail, payEnterpriseMasterOrderByWallet, type EnterpriseMasterOrderRecord } from '@/api/enterprise'
+import { getEnterpriseMasterOrderDetail, payEnterpriseMasterOrderByWallet, uploadEnterpriseTransferProof, submitEnterpriseTransferProof, type EnterpriseMasterOrderRecord } from '@/api/enterprise'
 import { enterpriseGuaranteeTypeLabel, enterpriseRentalStatusLabel } from '../../../../mobile-admin/utils/enterprise-rental-labels.mjs'
-import { isLoggedIn, requireLogin, buildRedirectUrl } from '@/utils/auth'
+import { isLoggedIn, requireLogin, buildRedirectUrl, getCurrentUser } from '@/utils/auth'
+import EnterpriseTransferProofFlow from './EnterpriseTransferProofFlow.vue'
 
-const order = ref<EnterpriseMasterOrderRecord | null>(null)
+type OrderDetailView = Omit<EnterpriseMasterOrderRecord, 'subOrders'> & {
+  canPay?: boolean
+  canSubmitProof?: boolean
+  settlementMethod?: string | null
+  subOrders: (EnterpriseMasterOrderRecord['subOrders'][number] & { isFree?: boolean })[]
+  transferProofs?: { id: string; reviewStatus: string; remark?: string | null; reviewRemark?: string | null }[]
+}
+const order = ref<OrderDetailView | null>(null)
 const paying = ref(false)
-let pageVersion = 0
+const loading = ref(false)
+const loadError = ref('')
+const paymentReceipt = ref('')
 const orderId = ref('')
 const quoteExpired = ref(false)
-const refreshing = ref(false)
-let revision = 0
-const canPay = computed(() => !quoteExpired.value && !!order.value && order.value.canPay !== false && ['quoted', 'pending_payment'].includes(order.value.status) && order.value.actualAmount > order.value.paidAmount)
+const refreshing = computed(() => loading.value)
+let pageVersion = 0
+let detailRevision = 0
+const canPay = computed(() => !quoteExpired.value && order.value?.canPay === true && !['proof_pending', 'paid'].includes(order.value.paymentStatus))
 const yuan = (cents: number) => Number.isFinite(cents) ? `¥${(cents / 100).toFixed(2)}` : '待核查'
 const formatDate = (value: string) => new Date(value).toLocaleString()
 
-async function load() {
+async function load(force = false) {
+  if (!orderId.value) {
+    loadError.value = '缺少企业订单编号'
+    return
+  }
+  if (!isLoggedIn() || (loading.value && !force)) return
   const id = orderId.value
-  if (!isLoggedIn() || !id) return
-  const request = ++revision
-  const current = () => request === revision && orderId.value === id
-  refreshing.value = true
+  const page = pageVersion
+  const revision = ++detailRevision
+  const current = () => page === pageVersion && revision === detailRevision
+  loading.value = true
+  loadError.value = ''
   try {
     const { data } = await getEnterpriseMasterOrderDetail(id)
     if (!current()) return
     if (data?.id !== id || !Number.isSafeInteger(data.actualAmount)) throw new Error('订单信息异常，请刷新重试')
     order.value = data
-    if (quoteExpired.value) {
-      quoteExpired.value = false
-      uni.showToast({ title: '报价已更新，请重新确认', icon: 'none' })
-    }
+    quoteExpired.value = false
   } catch (error) {
-    if (current()) uni.showToast({ title: error instanceof Error ? error.message : '订单加载失败', icon: 'none' })
+    if (!current()) return
+    if (!quoteExpired.value) order.value = null
+    loadError.value = errorMessage(error, '订单加载失败，请重试')
   } finally {
-    if (current()) refreshing.value = false
+    if (current()) loading.value = false
   }
 }
+
 async function retryQuote() {
-  if (quoteExpired.value && !refreshing.value) await load()
+  if (quoteExpired.value) await load()
+}
+
+async function refreshProofOrder(id: string, quoteChanged: boolean) {
+  if (id !== orderId.value || id !== order.value?.id) return
+  if (quoteChanged) quoteExpired.value = true
+  await load(true)
+}
+
+function errorMessage(error: unknown, fallback: string) {
+  const statusCode = (error as { statusCode?: number } | null)?.statusCode
+  if (statusCode === 403) return '您无权操作该企业订单'
+  if (statusCode === 404) return '企业订单不存在或已不可用'
+  if (statusCode === 409) return '订单状态已变化，请查看最新详情'
+  return error instanceof Error && /[\u3400-\u9fff]/.test(error.message) ? error.message : fallback
 }
 async function payByWallet() {
-  if (!order.value || !canPay.value || paying.value) return
+  if (!order.value || !canPay.value || paying.value || loading.value || loadError.value) return
   const { id, actualAmount: confirmedAmount } = order.value
-  const snapshot = revision
-  const current = () => snapshot === revision && orderId.value === id && order.value?.id === id
   if (!id || id !== orderId.value || !Number.isSafeInteger(confirmedAmount) || confirmedAmount <= 0) {
-    uni.showToast({ title: '订单信息异常，请刷新后重试', icon: 'none' })
+    uni.showToast({ title: '订单金额异常，请刷新后重新确认金额', icon: 'none' })
     return
   }
   const page = pageVersion
+  const accountId = getCurrentUser()?.id
+  const current = () => page === pageVersion && id === orderId.value && accountId === getCurrentUser()?.id
   paying.value = true
   try {
-    const password = await new Promise<string>((resolve) => uni.showModal({
-      title: '确认支付' + yuan(confirmedAmount), editable: true, placeholderText: '请输入6位数字支付密码',
-      success: result => resolve(result.confirm ? String(result.content || '').trim() : ''), fail: () => resolve('')
+    const password = await new Promise<string | null>((resolve) => uni.showModal({
+      title: '确认支付' + yuan(confirmedAmount),
+      editable: true,
+      placeholderText: '请输入6位数字支付密码',
+      success: result => resolve(result.confirm ? String(result.content || '').trim() : null),
+      fail: () => resolve(null)
     }))
-    if (!current()) return
+    if (password === null || !isLoggedIn() || !current()) return
+    if (!canPay.value || order.value?.id !== id || loading.value || loadError.value) return
     if (!/^\d{6}$/.test(password)) {
-      if (password) uni.showToast({ title: '请输入6位数字支付密码', icon: 'none' })
+      uni.showToast({ title: '请输入6位数字支付密码', icon: 'none' })
       return
     }
-    await payEnterpriseMasterOrderByWallet(id, password, confirmedAmount)
+    const { data } = await payEnterpriseMasterOrderByWallet(id, password, confirmedAmount)
     if (!current()) return
-    uni.showToast({ title: '支付成功', icon: 'success' })
+    paymentReceipt.value = Number.isFinite(data.amount) ? `余额支付成功，已支付 ¥${data.amount.toFixed(2)}` : '余额支付成功'
     await load()
   } catch (error) {
     if (!current()) return
-    if ((error as { raw?: { errorCode?: string } } | null)?.raw?.errorCode === 'ENTERPRISE_QUOTE_CHANGED') {
+    const failure = error as { statusCode?: number; raw?: { errorCode?: string } } | null
+    if (failure?.statusCode === 409 && failure.raw?.errorCode === 'ENTERPRISE_QUOTE_CHANGED') {
       quoteExpired.value = true
-      order.value = null
-      await load()
+      paying.value = false
+      await load(true)
+      if (current() && !quoteExpired.value) {
+        uni.showToast({ title: '报价已变更，请刷新后重新确认金额', icon: 'none' })
+      }
       return
     }
-    uni.showToast({ title: error instanceof Error ? error.message : '支付失败', icon: 'none' })
+    uni.showToast({ title: errorMessage(error, '余额支付失败，请重试'), icon: 'none' })
+    if ([403, 404, 409].includes(failure?.statusCode ?? 0)) await load()
   } finally {
     if (page === pageVersion) paying.value = false
   }
 }
 onLoad((query) => {
-  revision++
+  pageVersion++
   orderId.value = String(query?.id || '')
   order.value = null
   quoteExpired.value = false
-  refreshing.value = false
-  pageVersion++
+  loading.value = false
   paying.value = false
-  if (!requireLogin(buildRedirectUrl(`/pages/business/enterprise/detail?id=${orderId.value}`))) return
-  load()
+  loadError.value = ''
+  paymentReceipt.value = ''
+  if (!requireLogin(buildRedirectUrl('/pages/business/enterprise/detail', { id: orderId.value }))) return
+  void load()
 })
-onUnload(() => { revision++ })
+onUnload(() => { pageVersion++ })
 </script>
 
 <style scoped>
@@ -192,4 +245,5 @@ onUnload(() => { revision++ })
   color: var(--dd-surface);
 }
 .primary-btn::after { border: 0; }
+.retry-btn { margin-top: 16rpx; background: var(--dd-surface); color: var(--dd-nav); }
 </style>

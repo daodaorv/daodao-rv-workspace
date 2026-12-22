@@ -124,15 +124,19 @@ for (const status of ['quoted', 'pending_payment']) {
     let confirm!: () => void
     const page = runInNewContext(stripTypeScriptTypes(source) + '\n;({ order, orderId, payByWallet })', {
       ref: (value: unknown) => ({ value }), computed: (get: () => unknown) => ({ get value() { return get() } }),
-      onLoad: () => {}, onUnload: () => {}, isLoggedIn: () => false,
-      payEnterpriseMasterOrderByWallet: (...args: unknown[]) => calls.push(args),
+      onLoad: () => {}, onUnload: () => {}, isLoggedIn: () => true, getCurrentUser: () => ({ id: 'owner' }),
+      getEnterpriseMasterOrderDetail: async (id: string) => detailFor(id, 1500),
+      payEnterpriseMasterOrderByWallet: async (...args: unknown[]) => {
+        calls.push(args)
+        return { data: { amount: Number(args[2]) / 100 } }
+      },
       uni: { showToast: () => {}, showModal: ({ title, success }: { title: string; success: (result: object) => void }) => {
         assert.ok(title.includes('¥12.34'))
         confirm = () => success({ confirm: true, content: '123456' })
       } }
     })
     page.orderId.value = 'a'
-    page.order.value = { id: 'a', status, actualAmount: 1234, paidAmount: 0 }
+    page.order.value = { id: 'a', status, actualAmount: 1234, paidAmount: 0, canPay: true, paymentStatus: 'unpaid' }
     const paying = page.payByWallet()
     page.order.value.actualAmount = 1500
     confirm()
@@ -147,7 +151,7 @@ for (const status of ['quoted', 'pending_payment']) {
   })
 }
 
-const quoteChanged = { raw: { errorCode: 'ENTERPRISE_QUOTE_CHANGED' } }
+const quoteChanged = { statusCode: 409, raw: { code: 409, errorCode: 'ENTERPRISE_QUOTE_CHANGED' } }
 const detailFor = (id: string, actualAmount: number) => ({ data: { id, actualAmount, status: 'quoted', canPay: true, paidAmount: 0 } })
 function walletPage(fetchDetail: (id: string) => Promise<ReturnType<typeof detailFor>>, pay: () => Promise<void>) {
   const vue = readFileSync(join(miniprogramRoot, 'pages/business/enterprise/detail.vue'), 'utf8')
@@ -160,11 +164,12 @@ function walletPage(fetchDetail: (id: string) => Promise<ReturnType<typeof detai
   const page = runInNewContext(stripTypeScriptTypes(source) + '\n;({ order, orderId, canPay, quoteExpired, refreshing, payByWallet, retryQuote })', {
     Error, ref: (value: unknown) => ({ value }), computed: (get: () => unknown) => ({ get value() { return get() } }),
     onLoad: (handler: typeof open) => { open = handler }, onUnload: () => {},
-    isLoggedIn: () => true, requireLogin: () => true, buildRedirectUrl: (path: string) => path,
+    isLoggedIn: () => true, requireLogin: () => true, buildRedirectUrl: (path: string) => path, getCurrentUser: () => ({ id: 'owner' }),
     getEnterpriseMasterOrderDetail: fetchDetail,
-    payEnterpriseMasterOrderByWallet: (id: string, _password: string, amount: number) => {
+    payEnterpriseMasterOrderByWallet: async (id: string, _password: string, amount: number) => {
       payments.push([id, amount])
-      return pay()
+      await pay()
+      return { data: { amount: amount / 100 } }
     },
     uni: {
       showToast: ({ title }: { title: string }) => toasts.push(title),

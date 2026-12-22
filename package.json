@@ -27,7 +27,7 @@
     "format:check": "prettier --check",
     "typecheck": "npm --prefix backend run typecheck && npm --prefix admin-console run typecheck && npm --prefix miniprogram run typecheck && npm --prefix mobile-admin run typecheck",
     "test": "npm run test:runtime && npm --prefix backend test && npm --prefix admin-console test && npm --prefix mobile-admin test && npm --prefix miniprogram test && npm run test:isolated-http",
-    "test:runtime": "node --test scripts/toolchain-smoke.lib.test.mjs scripts/tests/dev-runtime-config.test.mjs scripts/isolated-http-test.lib.test.mjs scripts/run-backend-tests.test.mjs scripts/run-isolated-http-tests.test.mjs scripts/admin-e2e-target.test.mjs scripts/test-data-mutation-guard.test.mjs scripts/test-data-verification-guard.test.mjs scripts/tests/sync-rental-contract.test.mjs scripts/tests/cooperation-pagination.test.mjs scripts/mysql-migration-drift.test.mjs",
+    "test:runtime": "node --test scripts/toolchain-smoke.lib.test.mjs scripts/tests/dev-runtime-config.test.mjs scripts/isolated-http-test.lib.test.mjs scripts/run-backend-tests.test.mjs scripts/run-isolated-http-tests.test.mjs scripts/admin-e2e-target.test.mjs scripts/test-data-mutation-guard.test.mjs scripts/test-data-verification-guard.test.mjs scripts/tests/sync-rental-contract.test.mjs scripts/tests/cooperation-pagination.test.mjs scripts/mysql-migration-drift.test.mjs scripts/tests/enterprise-order-ui.test.mjs",
     "test:isolated-http": "node scripts/run-isolated-http-tests.mjs",
     "dev:backend": "npm --prefix backend run dev",
     "dev:admin": "npm --prefix admin-console run dev -- --host 0.0.0.0",

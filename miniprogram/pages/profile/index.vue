@@ -120,6 +120,7 @@
 					<text class="status-text">使用中</text>
 				</view>
 			</view>
+			<button v-if="isLogin" class="cooperation-btn" @tap="navigateTo('/pages/business/enterprise/booking?view=orders')">企业订单</button>
 		</view>
 
 		<!-- 功能宫格 -->

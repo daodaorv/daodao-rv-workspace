@@ -1,8 +1,12 @@
 <template>
   <view class="screen direction-b-screen operation-screen finance-screen">
-    <view class="operation-actions"><button class="action" :class="{ 'tab-active': tab === item.key }" v-for="item in available" :key="item.key" size="mini" :disabled="busy || tab === item.key" @tap="selectTab(item.key)">{{ item.name }}</button></view>
+    <view class="operation-actions">
+      <button class="action" :class="{ 'tab-active': !showEnterprise && tab === item.key }" v-for="item in available" :key="item.key" size="mini" :disabled="busy || (!showEnterprise && tab === item.key)" @tap="showEnterprise = false; selectTab(item.key)">{{ item.name }}</button>
+      <button v-if="canReviewEnterprise" class="action" :class="{ 'tab-active': showEnterprise }" size="mini" :disabled="busy || showEnterprise" @tap="showEnterprise = true">企业对公凭证审核</button>
+    </view>
     <view v-if="identityError || error" class="error">{{ identityError || error }}</view>
-    <template v-if="current">
+    <EnterpriseProofReview v-if="showEnterprise && canReviewEnterprise" :actions="enterpriseProofActions" />
+    <template v-else-if="current">
       <view class="card">
         <view v-if="current.options"><picker :range="current.options" range-key="name" @change="filter = current.options[$event.detail.value].value"><view>筛选：{{ current.options.find(item => item.value === filter)?.name || '全部' }}</view></picker></view>
         <input v-if="current.search" v-model.trim="keyword" :placeholder="current.search" />
@@ -34,6 +38,8 @@
 import { ref, computed, watch } from 'vue'
 import { useStaffIdentity } from '../../utils/staff-identity.js'
 import { request, downloadPhoto, getSessionAccountId } from '../../utils/api.js'
+import { fetchEnterpriseTransferProofs, reviewEnterpriseTransferProof, enterpriseTransferProofContentPath } from '../../utils/enterprise-orders.js'
+import EnterpriseProofReview from './EnterpriseProofReview.vue'
 const { identity, identityError } = useStaffIdentity()
 const labels = { draft: '草稿', published: '已发布', paused: '已暂停', ended: '已结束', pending: '待审核', approved: '已通过', rejected: '已驳回', PENDING_REVIEW: '待审核', APPROVED: '已批准', REJECTED: '已驳回', PROCESSING: '处理中', SUBMITTING: '提交中', SUCCEEDED: '已成功', SUCCESS:'已成功', FAILED: '失败', CLOSED: '已关闭', WAIT_USER_CONFIRM: '待收款确认', wechat: '微信', alipay: '支付宝', bank: '银行卡', recharge_principal: '充值本金', recharge_bonus: '充值奖励', commission: '分润' }
 const label = value => labels[value] || '待核对'
@@ -48,6 +54,9 @@ const defs = [
 const available = computed(() => defs.filter(item => identity.value?.permissions.includes(item.permission) &&
   (identity.value.isPlatformStaff || (identity.value.hasStore && item.key === 'proofs'))))
 const canReviewWithdrawal = computed(() => identity.value?.permissions.includes('wallet.withdrawals.review'))
+const canReviewEnterprise = computed(() => identity.value?.isPlatformStaff && identity.value.permissions.includes('payment.review'))
+const showEnterprise = ref(false)
+const enterpriseProofActions = { list: fetchEnterpriseTransferProofs, review: reviewEnterpriseTransferProof, image: (id, assetId) => downloadPhoto(enterpriseTransferProofContentPath(id, assetId)) }
 const tab = ref(''), current = computed(() => available.value.find(item => item.key === tab.value))
 const rows = ref([]), page = ref(1), total = ref(0), filter = ref(''), keyword = ref(''), applied = ref({}), busy = ref(false), error = ref(''), remarks = ref({})
 const editing = ref(false), name = ref(''), threshold = ref(''), reward = ref(''), percent = ref(false)

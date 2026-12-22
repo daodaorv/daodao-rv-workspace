@@ -3,8 +3,11 @@
     <view v-if="error" class="error">{{ error }}</view>
     <template v-if="detailId">
       <view class="toolbar">
-        <button class="action" :disabled="busy" @tap="showList">返回主订单列表</button>
-        <button class="action" :disabled="busy" @tap="load()">刷新详情</button>
+        <button class="action" :disabled="busy || pendingQuote" @tap="showList">返回主订单列表</button>
+        <button class="action" :disabled="busy || pendingQuote" @tap="load()">刷新详情</button>
+      </view>
+      <view v-if="quoteRefreshPending && !busy" class="error" role="alert">
+        报价已保存，当前详情尚未刷新。请点击「刷新详情」重试。
       </view>
       <template v-if="detail">
         <view class="card">
@@ -14,13 +17,22 @@
           <view>应收 {{ money(detail.actualAmount) }} · 已收 {{ money(detail.paidAmount) }}</view>
           <view>合同：{{ status('contract', detail.contractStatus) }} · 授信：{{ status('credit', detail.creditStatus) }}</view>
         </view>
+        <view v-if="detail.transferProofs?.length" class="card">
+          <view class="section-title">对公转账凭证</view>
+          <view v-for="proof in detail.transferProofs" :key="proof.id" class="row">
+            <view>{{ proofReviewStatusLabel(proof.reviewStatus) }}</view>
+            <view v-if="proof.remark">提交备注：{{ proof.remark }}</view>
+            <view v-if="proof.reviewRemark">审核意见：{{ proof.reviewRemark }}</view>
+          </view>
+        </view>
         <view class="card">
           <view class="section-title">子订单</view>
           <view v-if="!detail.subOrders.length">暂无子订单</view>
           <view v-for="sub in detail.subOrders" :key="sub.id" class="row">
             <view>{{ sub.subOrderNo }} · {{ status('subOrder', sub.status) }}</view>
             <view>{{ sub.vehicle?.name || '待分配车辆' }} {{ sub.vehicle?.licensePlate || '' }} · {{ status('inventory', sub.inventoryStatus) }}</view>
-            <view>金额 {{ money(sub.actualAmount) }}</view>
+            <view>报价 {{ sub.isFree === true ? '免费' : sub.quoteAmount > 0 ? money(sub.quoteAmount) : '待报价' }} · 应收 {{ money(sub.actualAmount) }}</view>
+            <EnterpriseSubOrderQuote :sub-order-id="sub.id" :requote="saveDetailQuote" :disabled="busy || pendingQuote || quoteRefreshPending" :locked="['proof_pending', 'paid'].includes(detail.paymentStatus)" />
           </view>
         </view>
         <view class="card">
@@ -71,6 +83,9 @@ import { computed, ref } from 'vue'
 import { onLoad, onShow, onUnload } from '@dcloudio/uni-app'
 import { getSessionAccountId, request, requireSession } from '../../utils/api.js'
 import { enterpriseGuaranteeTypeLabel as guaranteeType, enterpriseRentalStatusLabel as status, enterpriseMasterStatusOptions } from '../../utils/enterprise-rental-labels.mjs'
+import { requoteEnterpriseSubOrder } from '../../utils/enterprise-orders.js'
+import EnterpriseSubOrderQuote from './EnterpriseSubOrderQuote.vue'
+import { proofReviewStatusLabel } from '../../../shared/ui/enterprise-proof-review.ts'
 
 const base = '/ops/v1/enterprise-bookings/master-orders'
 const items = ref([])
@@ -95,6 +110,9 @@ function resetSearch() {
 const total = ref(0)
 const page = ref(1)
 const busy = ref(false)
+const pendingQuote = ref(false)
+const quoteRefreshPending = ref(false)
+let reloadAfterQuote = false
 const error = ref('')
 const money = cents => Number.isSafeInteger(cents) ? `¥${(cents / 100).toFixed(2)}` : '待核查'
 
@@ -106,9 +124,32 @@ function clearResults() {
   total.value = 0
   page.value = 1
   detail.value = null
+  quoteRefreshPending.value = false
+}
+
+async function saveDetailQuote(id, amount, confirmed, isFree) {
+  if (busy.value || pendingQuote.value || quoteRefreshPending.value || !detailId.value || !requireSession()) return
+  const account = getSessionAccountId()
+  const version = revision
+  pendingQuote.value = true
+  try {
+    await requoteEnterpriseSubOrder(id, amount, confirmed, isFree)
+    if (version === revision && account === getSessionAccountId()) quoteRefreshPending.value = true
+    reloadAfterQuote = true
+  } finally {
+    pendingQuote.value = false
+    const refresh = reloadAfterQuote
+    reloadAfterQuote = false
+    if (version === revision && (refresh || account !== getSessionAccountId())) await load()
+  }
 }
 
 async function load(nextPage = 1) {
+  if (pendingQuote.value) {
+    reloadAfterQuote = true
+    if (displayedAccount !== undefined && displayedAccount !== getSessionAccountId()) clearResults()
+    return
+  }
   const version = ++revision
   const account = getSessionAccountId()
   if (displayedAccount !== undefined && displayedAccount !== account) {
@@ -118,7 +159,7 @@ async function load(nextPage = 1) {
     clearResults()
   }
   displayedAccount = account
-  if (nextPage === 1) clearResults()
+  if (nextPage === 1 && !detailId.value) clearResults()
   if (!requireSession()) {
     clearResults()
     busy.value = false
@@ -132,8 +173,10 @@ async function load(nextPage = 1) {
     const result = id ? await request(`${base}/${encodeURIComponent(id)}`)
       : await request(base, { data: { keyword: query, ...(statusIndex.value ? { status: enterpriseMasterStatusOptions[statusIndex.value].value } : {}), page: nextPage, pageSize: 20 } })
     if (version !== revision || account !== getSessionAccountId()) return
-    if (id) detail.value = result
-    else {
+    if (id) {
+      detail.value = result
+      quoteRefreshPending.value = false
+    } else {
       items.value = nextPage === 1 ? result.items : [...items.value, ...result.items]
       total.value = result.total
       page.value = result.page
@@ -142,7 +185,7 @@ async function load(nextPage = 1) {
   } catch (cause) {
     if (version !== revision || account !== getSessionAccountId()) return
     if ([401, 403].includes(cause.statusCode)) clearResults()
-    error.value = cause.message || '查询失败，请重试'
+    if (!quoteRefreshPending.value) error.value = cause.message || '查询失败，请重试'
   } finally {
     if (version === revision) busy.value = false
   }
@@ -154,6 +197,7 @@ function openDetail(id) {
 }
 
 function showList() {
+  if (pendingQuote.value) return
   detailId.value = ''
   detail.value = null
   return load()
