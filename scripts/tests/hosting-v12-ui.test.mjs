@@ -85,6 +85,25 @@ test('小程序方案接口失败和空数组均清空方案、阻断提交并�
   assert.equal(form.selectedPlan, undefined)
 })
 
+test('小程序拒载异常或重复方案，并禁止提交', async () => {
+  const page = read(mini + 'old-car/index.vue')
+  assert.match(page, /托管方案加载失败，请重试/)
+  for (const response of [
+    [{ code: 'A', revenueSharePercent: 70, maintenanceBy: 'owner' }],
+    [plans[0], { ...plans[1], maintenanceBy: 'platform' }],
+    [plans[0], plans[0]], [null], [{ ...plans[0], code: 'C' }]
+  ]) {
+    const { form, submitted } = ownerForm(async () => response)
+    await form.loadPlans()
+    form.changeRevenueShare({ detail: { value: 'A' } })
+    form.agreed = true
+    await form.handleSubmit()
+    assert.equal(form.plansError, true)
+    assert.equal(form.plans.length, 0)
+    assert.equal(submitted.length, 0)
+  }
+})
+
 test('重新申请以新表单打开，重传资料，旧记录和核验不进入提交', async () => {
   const { config, form, submitted } = ownerForm(async () => plans)
   let restored = 0
@@ -165,6 +184,48 @@ test('PC 侧栏可见性沿用收款权限，页面入口限总部工作范围',
   assert.match(read('admin-console/src/router/routes.ts'), /actionCode: 'finance\.hosting_cost\.collect', dataScopeType: 'platform'/)
 })
 
+function progressWithAccount() {
+  let account = 'A'
+  const requests = []
+  const state = runView(mini + 'application-progress/index.vue', 'refresh, loading, error, sections', {
+    '../hosting-view': { loadHostingProgress: () => new Promise((resolve, reject) => requests.push({ resolve, reject })) },
+    '@/utils/auth': { getCurrentUser: () => ({ id: account }) },
+    '@dcloudio/uni-app': { onLoad() {}, onShow() {}, onHide() {}, onUnload() {} }
+  })
+  return { state, requests, switchAccount: () => { account = 'B' } }
+}
+
+test('小程序切号刷新立即清除旧数据，旧请求不能覆盖新账号进度', async () => {
+  const { state, requests, switchAccount } = progressWithAccount()
+  const initial = state.refresh()
+  requests[0].resolve({ purchase: [{ id: 'A' }], ownerCar: [{ id: 'A-car' }] })
+  await initial
+  const old = state.refresh()
+  switchAccount()
+  const next = state.refresh()
+  assert.deepEqual(Array.from(state.sections.value, section => section.items.length), [0, 0])
+  requests[2].resolve({ purchase: [{ id: 'B' }], ownerCar: [] })
+  await next
+  requests[1].reject({ statusCode: 401 })
+  await old
+  assert.equal(state.error.value, '')
+  assert.equal(state.sections.value[0].items[0].id, 'B')
+})
+
+test('小程序忽略账号已变化但新请求尚未启动时返回的旧错误', async () => {
+  const { state, requests, switchAccount } = progressWithAccount()
+  const initial = state.refresh()
+  requests[0].resolve({ purchase: [{ id: 'A' }], ownerCar: [] })
+  await initial
+  const old = state.refresh()
+  switchAccount()
+  requests[1].reject({ statusCode: 401 })
+  await old
+  assert.equal(state.error.value, '')
+  assert.equal(state.loading.value, false)
+  assert.equal(state.sections.value[0].items.length, 0)
+})
+
 test('移动审核仅对符合服务端字段的旧申请展示退回入口，保留历史比例', () => {
   const identity = { value: { permissions: ['hosting.owner_car.review'] } }
   const path = mobile + 'pages/hosting/owner-car.vue'
@@ -189,6 +250,81 @@ test('移动审核仅对符合服务端字段的旧申请展示退回入口，�
 })
 
 const pendingItem = { chargeNo: 'C1', amount: 12.34, amountCents: 1234, status: 'pending', ownerConfirmationRequired: true, authorized: false }
+const authorizedItem = { id: 'authorized', chargeNo: 'C2', authorized: true, amount: 2, status: 'pending' }
+
+test('移动收款遇到 403 或 401 时清表、解除忙态并要求重新加载', async () => {
+  for (const statusCode of [403, 401]) {
+    const page = runView(mobile + 'pages/finance/hosting-costs.vue', 'load, rows, collect, busy, error', {
+      '@dcloudio/uni-app': { onShow() {}, onHide() {} },
+      '../../utils/api.js': {
+        requireSession: () => true,
+        getSessionAccountId: () => 'staff',
+        request: async (_path, options) => {
+          if (options?.method === 'POST') throw Object.assign(new Error('failure'), { statusCode })
+          return { items: [authorizedItem] }
+        }
+      }
+    }, { uni: { showModal: options => options.success({ confirm: true }) } })
+    await page.load()
+    assert.equal(page.rows.value.length, 1)
+    await page.collect(page.rows.value[0])
+    assert.equal(page.rows.value.length, 0)
+    assert.equal(page.busy.value, false)
+    assert.match(page.error.value, statusCode === 403 ? /权限.*重新加载/ : /登录.*重新加载/)
+  }
+})
+
+test('PC 页头刷新同步更新双表，并在撤权后清表和展示权限提示', async () => {
+  let paid = false
+  let denied = false
+  const calls = []
+  const api = {
+    fetchHostingCostCharges: async () => {
+      calls.push('authorized')
+      if (denied) throw new Error('admin action permission required')
+      return { items: [{ ...authorizedItem, status: paid ? 'paid' : 'pending' }] }
+    },
+    fetchOwnerPendingHostingCosts: async () => {
+      calls.push('pending')
+      if (denied) throw new Error('admin action permission required')
+      return { items: paid ? [] : [pendingItem] }
+    }
+  }
+  const exposed = {}
+  const pending = runView(admin + 'components/OwnerPendingCostList.vue', 'load, items, error', {
+    '@/api/hosting': api,
+    '@/stores/auth': { useAuthStore: () => ({ permissionSet: new Set(['finance.hosting_cost.collect']) }) }
+  }, { defineExpose: value => Object.assign(exposed, value) })
+  const path = admin + 'pages/HostingCostChargesPage.vue'
+  const handler = read(path).match(/@click="(\w+)"[^>]*>刷新/)[1]
+  const childRef = read(path).match(/<OwnerPendingCostList ref="(\w+)"/)?.[1]
+  const page = runView(path, ['items', 'error', handler, childRef].filter(Boolean).join(', '), { '@/api/hosting': api })
+  if (childRef) page[childRef].value = exposed
+  await pending.load()
+  await page[handler]()
+  assert.equal(pending.items.value.length, 1)
+  calls.length = 0
+  paid = true
+  await page[handler]()
+  assert.equal(page.items.value[0].status, 'paid')
+  assert.equal(pending.items.value.length, 0)
+  assert.deepEqual(calls.sort(), ['authorized', 'pending'])
+  paid = false
+  await page[handler]()
+  assert.equal(pending.items.value.length, 1)
+  denied = true
+  await page[handler]()
+  for (const list of [page, pending]) {
+    assert.equal(list.items.value.length, 0)
+    assert.equal(list.error.value, '需要平台财务收款权限')
+  }
+})
+
+test('默认 runtime 与 PR quality gate 执行托管 UI 专项', () => {
+  const scripts = JSON.parse(read('package.json')).scripts
+  assert.match(scripts['test:runtime'], /(?:^|\s)scripts\/tests\/hosting-v12-ui\.test\.mjs(?:\s|$)/)
+  assert.match(read('.github/workflows/quality-gate.yml'), /run: npm run test:runtime/)
+})
 
 for (const platform of ['PC', '移动']) {
   test(`${platform} 待付单权限、失败重试、空态、金额换算和只读操作区`, async () => {

@@ -49,6 +49,7 @@ const selectedId = ref('')
 const loading = ref(true)
 const error = ref('')
 let revision = 0
+let lastAccount: string | undefined
 const sections = computed(() => [
   { title: '托管购车', items: progress.value.purchase.filter(matchesSelected), ownerCar: false },
   { title: '自有车托管', items: progress.value.ownerCar.filter(matchesSelected), ownerCar: true }
@@ -65,18 +66,24 @@ function openDetails(id: string) {
 async function refresh() {
   const account = getCurrentUser()?.id
   const version = ++revision
+  if (account !== lastAccount) progress.value = { purchase: [], ownerCar: [] }
+  lastAccount = account
+  const isCurrent = () => version === revision && account === getCurrentUser()?.id
   loading.value = true
   error.value = ''
   try {
     const result = await loadHostingProgress()
-    if (version === revision && account === getCurrentUser()?.id) progress.value = result
+    if (isCurrent()) progress.value = result
   } catch (cause) {
-    if (version !== revision) return
+    if (!isCurrent()) return
     error.value = typeof cause === 'object' && cause !== null && 'statusCode' in cause && cause.statusCode === 401
       ? '登录状态已失效，请重新登录'
       : '申请进度加载失败，请重试'
   } finally {
-    if (version === revision) loading.value = false
+    if (version === revision) {
+      if (!isCurrent()) progress.value = { purchase: [], ownerCar: [] }
+      loading.value = false
+    }
   }
 }
 

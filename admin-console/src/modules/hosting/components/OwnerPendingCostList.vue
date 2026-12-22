@@ -27,7 +27,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { ref } from 'vue'
 import * as hosting from '@/api/hosting'
 import { useAuthStore } from '@/stores/auth'
 
@@ -43,37 +43,42 @@ const auth = useAuthStore()
 const items = ref<OwnerPendingCost[]>([])
 const loading = ref(false)
 const error = ref('')
+let loadRevision = 0
 
 function formatAmount(item: OwnerPendingCost) {
   return (item.amountCents / 100).toFixed(2)
 }
 
 async function load() {
+  const revision = ++loadRevision
   error.value = ''
   items.value = []
   if (!auth.permissionSet.has('finance.hosting_cost.collect')) {
+    loading.value = false
     error.value = '需要平台财务收款权限'
     return
   }
   loading.value = true
   try {
     const result = await hostingViews.fetchOwnerPendingHostingCosts?.()
+    if (revision !== loadRevision) return
     if (!result) throw new Error('车主待付单加载失败，请重试')
     items.value = result.items
   } catch (cause) {
+    if (revision !== loadRevision) return
     const message = cause instanceof Error ? cause.message : ''
-    if (message === 'admin action permission required') {
+    if (['admin action permission required', 'request failed: 403'].includes(message)) {
       error.value = '需要平台财务收款权限'
     } else {
       error.value = /登录状态已失效|平台财务收款权限|总部工作范围/.test(message)
         ? message : '车主待付单加载失败，请重试'
     }
   } finally {
-    loading.value = false
+    if (revision === loadRevision) loading.value = false
   }
 }
 
-onMounted(load)
+defineExpose({ load })
 </script>
 
 <style scoped>

@@ -71,7 +71,15 @@ async function collect(row) {
     await request(`${path}/${encodeURIComponent(row.id)}/pay-wallet`, { method: 'POST', data: {} })
     await load()
   } catch (e) {
-    if (version === revision) error.value = e.message
+    if (version !== revision) return
+    if (e?.statusCode === 401 || e?.statusCode === 403) {
+      rows.value = []
+      error.value = e.statusCode === 401
+        ? '登录状态已失效，请重新登录后重新加载收款单'
+        : '需要平台财务收款权限，请确认权限后重新加载收款单'
+    } else {
+      error.value = e.message
+    }
   } finally {
     if (version === revision) busy.value = false
   }
@@ -83,6 +91,8 @@ onShow(async () => {
 })
 onHide(() => {
   revision += 1
+  rows.value = []
+  busy.value = false
   pendingList.value?.invalidate()
 })
 </script>

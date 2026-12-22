@@ -28,6 +28,13 @@ const hostingViews = hosting as typeof hosting & {
 export async function loadOwnerPlans(): Promise<OwnerPlan[]> {
   const plans = await hostingViews.getHostingOwnerPlans?.()
   if (!Array.isArray(plans) || !plans.length) throw new Error('托管方案加载失败，请重试')
+  const codes = new Set<OwnerPlan['code']>()
+  for (const plan of plans) {
+    const valid = (plan?.code === 'A' && plan.revenueSharePercent === 30 && plan.maintenanceBy === 'platform')
+      || (plan?.code === 'B' && plan.revenueSharePercent === 40 && plan.maintenanceBy === 'owner')
+    if (!valid || codes.has(plan.code)) throw new Error('托管方案加载失败，请重试')
+    codes.add(plan.code)
+  }
   return plans
 }
 

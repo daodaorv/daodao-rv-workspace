@@ -1,9 +1,9 @@
 <template>
-  <section class="page"><header class="header"><div><h1>托管成本收款</h1><p>车主维修、运营等成本独立收款，不进入收益分润。</p></div><button class="btn" @click="load">刷新</button></header>
+  <section class="page"><header class="header"><div><h1>托管成本收款</h1><p>车主维修、运营等成本独立收款，不进入收益分润。</p></div><button class="btn" @click="refresh">刷新</button></header>
     <h2>原授权收款单</h2>
     <div class="filters"><button v-for="item in statuses" :key="item.value" class="btn" :aria-pressed="status === item.value" @click="status = item.value; load()">{{ item.label }}</button></div>
     <div v-if="error" class="error" role="alert">{{ error }}</div><div v-else class="table"><div class="tr head"><span>收款单号</span><span>成本类型</span><span>金额</span><span>状态</span><span>原因</span><span>操作</span></div><div v-for="item in items" :key="item.id" class="tr"><span>{{ item.chargeNo }}</span><span>{{ item.costType }}</span><span>¥{{ Number(item.amount).toFixed(2) }}</span><span>{{ label(item.status) }}</span><span>{{ item.reason }}<small v-if="item.authorizationId" class="grant">授权凭证 {{ item.authorizationId }}<br>累计额度 ¥{{ item.authorizationLimit }}，当前剩余 ¥{{ item.authorizationRemaining }}<br>有效至 {{ item.expiresAt ? new Date(item.expiresAt).toLocaleString() : '' }}</small></span><button v-if="item.status === 'pending'" class="btn btn--row" :disabled="!!paying || !item.authorized" @click="pay(item)">{{ item.authorized ? '按车主授权收款' : '待有效授权' }}</button><span v-else>—</span></div><div v-if="!items.length" class="empty">暂无成本收款单</div></div>
-    <OwnerPendingCostList />
+    <OwnerPendingCostList ref="pendingList" />
   </section>
 </template>
 <script setup lang="ts">
@@ -12,6 +12,8 @@ import { onMounted, ref } from 'vue'
 import { fetchHostingCostCharges, payHostingCostChargeByWallet, type HostingCostCharge } from '@/api/hosting'
 const statuses = [{value:'',label:'全部'},{value:'pending',label:'待收款'},{value:'paid',label:'已收款'}]
 const status = ref(''); const items = ref<HostingCostCharge[]>([]); const error = ref(''); const paying = ref('')
+const pendingList = ref<InstanceType<typeof OwnerPendingCostList> | null>(null)
+let loadRevision = 0
 const label = (value: string) => value === 'pending' ? '待收款' : value === 'paid' ? '已收款' : value
 function isOwnerPending(item: HostingCostCharge) {
   return Reflect.get(item, 'ownerConfirmationRequired') === true
@@ -19,18 +21,24 @@ function isOwnerPending(item: HostingCostCharge) {
 
 function financeErrorMessage(cause: unknown, fallback: string) {
   const message = cause instanceof Error ? cause.message : fallback
-  return message === 'admin action permission required' ? '需要平台财务收款权限' : message
+  return ['admin action permission required', 'request failed: 403'].includes(message) ? '需要平台财务收款权限' : message
 }
 
 async function load() {
+  const revision = ++loadRevision
   error.value = ''
   try {
     const result = await fetchHostingCostCharges(status.value ? { status: status.value } : {})
-    items.value = result.items.filter(item => !isOwnerPending(item))
+    if (revision === loadRevision) items.value = result.items.filter(item => !isOwnerPending(item))
   } catch (cause) {
+    if (revision !== loadRevision) return
     items.value = []
     error.value = financeErrorMessage(cause, '加载失败')
   }
+}
+
+async function refresh() {
+  await Promise.all([load(), pendingList.value?.load()])
 }
 
 async function pay(item: HostingCostCharge) {
@@ -47,7 +55,7 @@ async function pay(item: HostingCostCharge) {
   }
 }
 
-onMounted(load)
+onMounted(refresh)
 </script>
 <style scoped>
 .page {
