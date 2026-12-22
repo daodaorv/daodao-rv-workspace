@@ -27,7 +27,7 @@ const hostingViews = hosting as typeof hosting & {
 
 export async function loadOwnerPlans(): Promise<OwnerPlan[]> {
   const plans = await hostingViews.getHostingOwnerPlans?.()
-  if (!Array.isArray(plans) || !plans.length) throw new Error('托管方案加载失败，请重试')
+  if (!Array.isArray(plans) || plans.length !== 2) throw new Error('托管方案加载失败，请重试')
   const codes = new Set<OwnerPlan['code']>()
   for (const plan of plans) {
     const valid = (plan?.code === 'A' && plan.revenueSharePercent === 30 && plan.maintenanceBy === 'platform')

@@ -3,7 +3,8 @@
     <view v-if="loading" role="status">正在加载申请进度</view>
     <view v-else-if="error" role="alert">
       <text>{{ error }}</text>
-      <button size="mini" @tap="refresh">重试</button>
+      <button v-if="loginExpired" size="mini" @tap="retryLogin">重新登录</button>
+      <button v-else size="mini" @tap="refresh">重试</button>
     </view>
     <template v-else>
       <view v-if="selectedId && !sections.length">暂无该申请记录</view>
@@ -38,7 +39,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app'
-import { getCurrentUser } from '@/utils/auth'
+import { getCurrentUser, requireLogin } from '@/utils/auth'
 import {
   applicationStatus, canReapplyOwnerCar, isUnsignedLegacyApplication, loadHostingProgress, taskStatus,
   type ApplicationProgress, type HostingProgress
@@ -48,6 +49,7 @@ const progress = ref<HostingProgress>({ purchase: [], ownerCar: [] })
 const selectedId = ref('')
 const loading = ref(true)
 const error = ref('')
+const loginExpired = ref(false)
 let revision = 0
 let lastAccount: string | undefined
 const sections = computed(() => [
@@ -59,8 +61,17 @@ function matchesSelected(item: { id: string }) {
   return !selectedId.value || item.id === selectedId.value
 }
 
+function progressUrl(id: string) {
+  const path = '/pages/hosting-sub/application-progress/index'
+  return id ? `${path}?id=${encodeURIComponent(id)}` : path
+}
+
 function openDetails(id: string) {
-  uni.navigateTo({ url: `/pages/hosting-sub/application-progress/index?id=${encodeURIComponent(id)}` })
+  uni.navigateTo({ url: progressUrl(id) })
+}
+
+async function retryLogin() {
+  if (requireLogin(progressUrl(selectedId.value))) await refresh()
 }
 
 async function refresh() {
@@ -71,14 +82,23 @@ async function refresh() {
   const isCurrent = () => version === revision && account === getCurrentUser()?.id
   loading.value = true
   error.value = ''
+  loginExpired.value = false
   try {
     const result = await loadHostingProgress()
     if (isCurrent()) progress.value = result
   } catch (cause) {
-    if (!isCurrent()) return
-    error.value = typeof cause === 'object' && cause !== null && 'statusCode' in cause && cause.statusCode === 401
-      ? '登录状态已失效，请重新登录'
-      : '申请进度加载失败，请重试'
+    if (version !== revision) return
+    const currentAccount = getCurrentUser()?.id
+    const unauthorized = typeof cause === 'object' && cause !== null && (
+      ('statusCode' in cause && cause.statusCode === 401) || ('code' in cause && cause.code === 401)
+    )
+    if (unauthorized && (!currentAccount || currentAccount === account)) {
+      progress.value = { purchase: [], ownerCar: [] }
+      loginExpired.value = true
+      error.value = '登录状态已失效，请重新登录'
+    } else if (currentAccount === account) {
+      error.value = '申请进度加载失败，请重试'
+    }
   } finally {
     if (version === revision) {
       if (!isCurrent()) progress.value = { purchase: [], ownerCar: [] }

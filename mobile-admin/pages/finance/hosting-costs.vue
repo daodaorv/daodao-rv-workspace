@@ -69,6 +69,7 @@ async function collect(row) {
     )
     if (!answer.confirm || actor !== getSessionAccountId() || version !== revision) return
     await request(`${path}/${encodeURIComponent(row.id)}/pay-wallet`, { method: 'POST', data: {} })
+    if (version !== revision || actor !== getSessionAccountId()) return
     await load()
   } catch (e) {
     if (version !== revision) return

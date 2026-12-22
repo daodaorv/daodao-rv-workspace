@@ -104,6 +104,19 @@ test('小程序拒载异常或重复方案，并禁止提交', async () => {
   }
 })
 
+test('小程序缺少任一托管方案时拒载并禁止提交', async () => {
+  for (const plan of plans) {
+    const { form, submitted } = ownerForm(async () => [plan])
+    await form.loadPlans()
+    form.changeRevenueShare({ detail: { value: plan.code } })
+    form.agreed = true
+    await form.handleSubmit()
+    assert.equal(form.plansError, true)
+    assert.equal(form.plans.length, 0)
+    assert.equal(submitted.length, 0)
+  }
+})
+
 test('重新申请以新表单打开，重传资料，旧记录和核验不进入提交', async () => {
   const { config, form, submitted } = ownerForm(async () => plans)
   let restored = 0
@@ -184,16 +197,46 @@ test('PC 侧栏可见性沿用收款权限，页面入口限总部工作范围',
   assert.match(read('admin-console/src/router/routes.ts'), /actionCode: 'finance\.hosting_cost\.collect', dataScopeType: 'platform'/)
 })
 
-function progressWithAccount() {
+function progressWithAccount(requireLogin = () => false) {
   let account = 'A'
   const requests = []
-  const state = runView(mini + 'application-progress/index.vue', 'refresh, loading, error, sections', {
+  const page = mini + 'application-progress/index.vue'
+  const recovery = read(page).match(/@tap="(\w+)"[^\n]*>重新登录/)?.[1]
+  const state = runView(page, ['refresh, loading, error, sections', recovery].filter(Boolean).join(', '), {
     '../hosting-view': { loadHostingProgress: () => new Promise((resolve, reject) => requests.push({ resolve, reject })) },
-    '@/utils/auth': { getCurrentUser: () => ({ id: account }) },
+    '@/utils/auth': { getCurrentUser: () => account ? { id: account } : null, requireLogin },
     '@dcloudio/uni-app': { onLoad() {}, onShow() {}, onHide() {}, onUnload() {} }
   })
-  return { state, requests, switchAccount: () => { account = 'B' } }
+  return { state, requests, recovery, switchAccount: () => { account = 'B' }, clearAccount: () => { account = undefined } }
 }
+
+test('小程序当前 HTTP 或业务 401 清会话后仍提示重新登录并可恢复', async () => {
+  for (const cause of [{ statusCode: 401 }, { statusCode: 200, code: 401 }]) {
+    const logins = []
+    const { state, requests, recovery, clearAccount, switchAccount } = progressWithAccount(url => {
+      logins.push(url)
+      return false
+    })
+    const initial = state.refresh()
+    requests[0].resolve({ purchase: [{ id: 'A' }], ownerCar: [{ id: 'A-car' }] })
+    await initial
+    const current = state.refresh()
+    clearAccount()
+    requests[1].reject(cause)
+    await current
+    assert.equal(state.error.value, '登录状态已失效，请重新登录')
+    assert.equal(state.loading.value, false)
+    assert.deepEqual(Array.from(state.sections.value, section => section.items.length), [0, 0])
+    await state[recovery]()
+    assert.deepEqual(logins, ['/pages/hosting-sub/application-progress/index'])
+    switchAccount()
+    const restored = state.refresh()
+    requests[2].resolve({ purchase: [{ id: 'B' }], ownerCar: [] })
+    await restored
+    assert.equal(state.error.value, '')
+    assert.equal(state.sections.value[0].items[0].id, 'B')
+  }
+})
 
 test('小程序切号刷新立即清除旧数据，旧请求不能覆盖新账号进度', async () => {
   const { state, requests, switchAccount } = progressWithAccount()
@@ -251,6 +294,39 @@ test('移动审核仅对符合服务端字段的旧申请展示退回入口，�
 
 const pendingItem = { chargeNo: 'C1', amount: 12.34, amountCents: 1234, status: 'pending', ownerConfirmationRequired: true, authorized: false }
 const authorizedItem = { id: 'authorized', chargeNo: 'C2', authorized: true, amount: 2, status: 'pending' }
+
+test('移动收款迟到成功不会在隐藏、重载或切号后再次加载旧页', async () => {
+  for (const transition of ['hide', 'reload', 'switch']) {
+    let hide, settle, started
+    let account = 'staff'
+    let loads = 0
+    const posting = new Promise(resolve => { started = resolve })
+    const page = runView(mobile + 'pages/finance/hosting-costs.vue', 'load, rows, collect, busy', {
+      '@dcloudio/uni-app': { onShow() {}, onHide: handler => { hide = handler } },
+      '../../utils/api.js': {
+        requireSession: () => true,
+        getSessionAccountId: () => account,
+        request: async (_path, options) => {
+          if (options?.method === 'POST') return new Promise(resolve => { settle = resolve; started() })
+          loads += 1
+          return { items: [authorizedItem] }
+        }
+      }
+    }, { uni: { showModal: options => options.success({ confirm: true }) } })
+    await page.load()
+    const collection = page.collect(page.rows.value[0])
+    await posting
+    if (transition === 'hide') hide()
+    if (transition === 'reload') await page.load()
+    if (transition === 'switch') account = 'other'
+    const loadsBeforeResponse = loads
+    settle()
+    await collection
+    assert.equal(loads, loadsBeforeResponse)
+    if (transition === 'hide') assert.equal(page.rows.value.length, 0)
+    assert.equal(page.busy.value, false)
+  }
+})
 
 test('移动收款遇到 403 或 401 时清表、解除忙态并要求重新加载', async () => {
   for (const statusCode of [403, 401]) {
