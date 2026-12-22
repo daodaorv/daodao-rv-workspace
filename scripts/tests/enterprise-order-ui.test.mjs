@@ -4,7 +4,7 @@ import { createContext, runInContext } from 'node:vm'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 const require = createRequire(new URL('../../package.json', import.meta.url))
-const { parse, compileTemplate } = require('./mobile-admin/node_modules/@vue/compiler-sfc')
+const { parse, compileScript, compileTemplate } = require('./mobile-admin/node_modules/@vue/compiler-sfc')
 const ts = require('./backend/node_modules/typescript')
 const source = file => readFileSync(new URL('../../' + file, import.meta.url), 'utf8')
 const ref = value => ({ value })
@@ -109,6 +109,128 @@ function walletFixture({ reviewPayment, fetchOrder } = {}) {
 }
 
 const quoteConflict = () => ({ statusCode: 409, raw: { errorCode: 'ENTERPRISE_QUOTE_CHANGED' } })
+
+function compileEnterprisePage(file, imports, uni) {
+  const { descriptor, errors } = parse(source(mini + file), { filename: file })
+  assert.deepEqual(errors, [])
+  const { content } = compileScript(descriptor, {
+    id: file,
+    inlineTemplate: true,
+    templateOptions: { compilerOptions: { isCustomElement: tag => ['view', 'text', 'scroll-view'].includes(tag) } }
+  })
+  const exports = {}
+  const context = createContext({ exports, uni, require(id) {
+    assert.ok(Object.hasOwn(imports, id), `${file} 缺少测试依赖 ${id}`)
+    return imports[id]
+  } })
+  runInContext(ts.transpileModule(content, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText, context)
+  return exports.default
+}
+
+for (const [route, action] of [['余额支付', '余额支付'], ['对公送审', '提交审核']]) {
+  test(`${route}改价时隐藏旧子单价格，刷新后恢复新报价和凭证草稿`, async () => {
+    const { JSDOM } = require('./admin-console/node_modules/jsdom')
+    const { window } = new JSDOM('<main></main>')
+    const globals = { window, document: window.document, SVGElement: window.SVGElement, Element: window.Element }
+    const saved = Object.keys(globals).map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)])
+    Object.assign(globalThis, globals)
+    let app
+    try {
+      const vue = require('./mobile-admin/node_modules/vue')
+      const root = window.document.querySelector('main')
+      const flush = async () => { await new Promise(resolve => setImmediate(resolve)); await vue.nextTick() }
+      const press = label => {
+        const button = [...root.querySelectorAll('button')].find(node => node.textContent.trim() === label)
+        assert.ok(button, `未渲染按钮 ${label}`)
+        assert.equal(button.disabled, false)
+        button.dispatchEvent(new window.Event('tap'))
+      }
+      const makeOrder = (amount, children) => ({
+        id: 'master', actualAmount: amount, totalAmount: amount, paidAmount: 0, guaranteeAmount: 0,
+        status: 'quoted', paymentStatus: 'unpaid', canPay: true, canSubmitProof: true,
+        settlementMethod: 'offline_bank_transfer', guaranteeLedgers: [], transferProofs: [],
+        subOrders: children.map(([subOrderNo, quoteAmount, isFree]) => ({ id: subOrderNo, subOrderNo, quoteAmount, isFree }))
+      })
+      const oldOrder = makeOrder(12345, [['旧付费子单', 12345, false], ['旧免费子单', 0, true]])
+      const newOrder = makeOrder(18000, [['新付费子单', 18000, false], ['新免费子单', 0, true]])
+      const reads = [], mutations = []
+      let failRefresh, open
+      const uni = { showModal: options => options.success({ confirm: true, content: '123456' }), showToast() {} }
+      const proof = compileEnterprisePage('EnterpriseTransferProofFlow.vue', {
+        vue,
+        './EnterpriseTransferProofPicker.vue': { default: { setup: (_, { emit }) => () => vue.h('button', { onTap: () => emit('asset', 'private-image') }, '选择测试凭证') } },
+        '../../../../shared/ui/enterprise-proof-review': { proofReviewStatusLabel: value => value }
+      }, uni)
+      const page = compileEnterprisePage('detail.vue', {
+        vue,
+        '@dcloudio/uni-app': { onLoad: fn => { open = fn }, onUnload: vue.onUnmounted },
+        '@/utils/auth': { isLoggedIn: () => true, requireLogin: () => true, getCurrentUser: () => ({ id: 'customer' }), buildRedirectUrl: path => path },
+        '@/api/enterprise': {
+          getEnterpriseMasterOrderDetail: async id => {
+            reads.push(id)
+            if (reads.length === 1) return { data: oldOrder }
+            if (reads.length === 2) return new Promise((_, reject) => { failRefresh = reject })
+            return { data: newOrder }
+          },
+          uploadEnterpriseTransferProof: async () => 'private-image',
+          payEnterpriseMasterOrderByWallet: async () => { mutations.push('余额支付'); throw quoteConflict() },
+          submitEnterpriseTransferProof: async () => { mutations.push('提交审核'); throw quoteConflict() }
+        },
+        '../../../../mobile-admin/utils/enterprise-rental-labels.mjs': { enterpriseGuaranteeTypeLabel: value => value, enterpriseRentalStatusLabel: () => '正常' },
+        './EnterpriseTransferProofFlow.vue': { default: proof }
+      }, uni)
+      app = vue.createApp(page)
+      app.component('scroll-view', { setup: (_, { slots }) => () => vue.h('scroll-view', slots.default?.()) })
+      app.mount(root)
+      open({ id: 'master' })
+      await flush()
+      const subOrders = () => [...root.querySelectorAll('.sub-order')].map(node => node.lastElementChild.textContent)
+      assert.match(subOrders()[0], /¥123\.45/)
+      assert.match(subOrders()[1], /免费/)
+      press('选择测试凭证')
+      await flush()
+      const draft = root.querySelector('textarea')
+      draft.value = '保留转账备注'
+      draft.dispatchEvent(new window.Event('input'))
+      const proofRoot = root.querySelector('.proof-flow')
+      assert.match(proofRoot.textContent, /已上传 1 张/)
+      const expiredQuotes = []
+      const inspectExpired = stage => {
+        assert.match(root.textContent, /报价已变更/)
+        assert.equal(root.querySelector('.amount'), null)
+        assert.equal(root.querySelector('.proof-flow'), proofRoot)
+        expiredQuotes.push({ stage, labels: subOrders().join(' ').match(/¥[\d.]+|免费/g) ?? [] })
+      }
+      press(action)
+      await flush()
+      assert.deepEqual(reads, ['master', 'master'])
+      assert.equal(typeof failRefresh, 'function')
+      assert.doesNotMatch(root.textContent, /重试刷新报价/)
+      inspectExpired('刷新在途')
+      failRefresh({ statusCode: 503 })
+      await flush()
+      inspectExpired('刷新失败 503')
+      press('重试刷新报价')
+      await flush()
+      assert.deepEqual(reads, ['master', 'master', 'master'])
+      assert.deepEqual(mutations, [action])
+      assert.equal(root.querySelector('.amount').textContent, '¥180.00')
+      assert.match(subOrders()[0], /¥180\.00/)
+      assert.match(subOrders()[1], /免费/)
+      assert.equal(root.querySelector('.proof-flow'), proofRoot)
+      assert.match(proofRoot.textContent, /已上传 1 张/)
+      assert.equal(root.querySelector('textarea').value, '保留转账备注')
+      assert.deepEqual(expiredQuotes, [{ stage: '刷新在途', labels: [] }, { stage: '刷新失败 503', labels: [] }])
+    } finally {
+      app?.unmount()
+      window.close()
+      for (const [key, descriptor] of saved) {
+        if (descriptor) Object.defineProperty(globalThis, key, descriptor)
+        else delete globalThis[key]
+      }
+    }
+  })
+}
 
 test('钱包拦截非法确认金额，不打开密码框', async () => {
   const wallet = walletFixture()

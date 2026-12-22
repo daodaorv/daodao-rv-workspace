@@ -33,7 +33,7 @@
       <view class="section-title">租赁子订单</view>
       <view v-for="item in order.subOrders" :key="item.id" class="sub-order">
         <view class="row"><text>{{ item.subOrderNo }}</text><text>{{ enterpriseRentalStatusLabel('subOrder', item.status) }}</text></view>
-        <view class="row muted"><text>库存：{{ enterpriseRentalStatusLabel('inventory', item.inventoryStatus) }}</text><text>{{ item.isFree === true ? '免费' : item.quoteAmount > 0 ? yuan(item.quoteAmount) : '待报价' }}</text></view>
+        <view class="row muted"><text>库存：{{ enterpriseRentalStatusLabel('inventory', item.inventoryStatus) }}</text><text v-if="!quoteExpired">{{ item.isFree === true ? '免费' : item.quoteAmount > 0 ? yuan(item.quoteAmount) : '待报价' }}</text></view>
       </view>
       <view v-if="!order.subOrders.length" class="muted">暂无子订单</view>
     </view>
