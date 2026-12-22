@@ -13,7 +13,7 @@ function setup(file, globals) {
   assert.deepEqual(errors, [])
   assert.deepEqual(compileTemplate({ source: descriptor.template.content, filename: file, id: 'test' }).errors, [])
   const script = descriptor.scriptSetup.content.replace(/^import\b[\s\S]*?\bfrom ['"][^'"]+['"];?$/gm, '')
-  const context = createContext({ defineEmits: () => () => {}, defineExpose() {}, ref, computed: fn => ({ get value() { return fn() } }), ...globals })
+  const context = createContext({ defineEmits: () => () => {}, defineExpose() {}, onUnmounted() {}, ref, computed: fn => ({ get value() { return fn() } }), ...globals })
   const run = js => runInContext(js, context)
   run(ts.transpileModule(script, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None } }).outputText)
   return run
@@ -57,17 +57,18 @@ console.log('小程序个人中心入口、列表状态、分转元、失败后�
 
 let loadDetail, reads = 0, detailCode = 404, pays = 0
 const detail = setup(mini + 'detail.vue', {
-  onLoad: fn => { loadDetail = fn }, isLoggedIn: () => true, requireLogin: () => true, buildRedirectUrl: path => path, getCurrentUser: () => ({ id: 'customer' }),
+  onLoad: fn => { loadDetail = fn }, onUnload() {}, isLoggedIn: () => true, requireLogin: () => true, buildRedirectUrl: path => path, getCurrentUser: () => ({ id: 'customer' }),
   uni: { showModal: opts => opts.success({ confirm: true, content: '123456' }), showToast() {} },
   getEnterpriseMasterOrderDetail: async id => {
     reads++
     if (detailCode) throw Object.assign(Error('请求失败'), { statusCode: detailCode })
     return { data: { id, status: 'quoted', paymentStatus: 'unpaid', canPay: true, actualAmount: 12345, paidAmount: 0 } }
   },
-  payEnterpriseMasterOrderByWallet: async (id, password) => {
+  payEnterpriseMasterOrderByWallet: async (id, password, amount) => {
     pays++
     assert.equal(id, 'master')
     assert.equal(password, '123456')
+    assert.equal(amount, 12345)
     return { data: { amount: 123.45 } }
   }
 })
@@ -82,20 +83,68 @@ assert.equal(pays, 1)
 assert.equal(detail('paymentReceipt.value'), '余额支付成功，已支付 ¥123.45')
 console.log('小程序详情 404 后重试、既有密码入参、支付回包元金额原值回显及刷新详情符合预期')
 
-function walletFixture() {
+function walletFixture({ reviewPayment, fetchOrder } = {}) {
   let confirm
-  let paymentCalls = 0
+  let prompt
+  const calls = [], toasts = [], reads = []
   const run = setup(mini + 'detail.vue', {
-    onLoad() {}, isLoggedIn: () => true, getCurrentUser: () => ({ id: 'customer' }),
-    uni: { showModal: options => { confirm = options.success }, showToast() {} },
-    payEnterpriseMasterOrderByWallet: async () => { paymentCalls++; return { data: { amount: 123.45 } } }
+    onLoad() {}, onUnload() {}, isLoggedIn: () => true, getCurrentUser: () => ({ id: 'customer' }),
+    uni: { showModal: options => { prompt = options.title; confirm = options.success }, showToast: ({ title }) => toasts.push(title) },
+    getEnterpriseMasterOrderDetail: async id => {
+      reads.push(id)
+      return { data: fetchOrder ? await fetchOrder(id) : run('order.value') }
+    },
+    payEnterpriseMasterOrderByWallet: async (...args) => {
+      calls.push(args)
+      await reviewPayment?.()
+      return { data: { amount: args[2] / 100 } }
+    }
   })
+  run("orderId.value = 'master'")
   const order = (paymentStatus, canPay) => run(`order.value = {
     id: 'master', status: 'quoted', actualAmount: 12345, paidAmount: 0,
     paymentStatus: ${JSON.stringify(paymentStatus)}, canPay: ${JSON.stringify(canPay)}
   }`)
-  return { run, order, modalOpened: () => !!confirm, confirm: () => confirm({ confirm: true, content: '123456' }), payments: () => paymentCalls }
+  return { run, order, calls, reads, toasts, prompt: () => prompt, modalOpened: () => !!confirm, confirm: () => confirm({ confirm: true, content: '123456' }), payments: () => calls.length }
 }
+
+const quoteConflict = () => ({ statusCode: 409, raw: { errorCode: 'ENTERPRISE_QUOTE_CHANGED' } })
+
+test('钱包拦截非法确认金额，不打开密码框', async () => {
+  const wallet = walletFixture()
+  wallet.order('unpaid', true)
+  for (const amount of ['0', '-1', '1.5', 'NaN', 'Infinity', 'Number.MAX_SAFE_INTEGER + 1', '"12345"']) {
+    wallet.run('order.value.actualAmount = ' + amount)
+    await wallet.run('payByWallet()')
+    assert.match(wallet.toasts.at(-1), /金额异常/)
+  }
+  assert.equal(wallet.modalOpened(), false)
+  assert.deepEqual(wallet.calls, [])
+})
+
+test('钱包弹窗绑定旧价，409 刷新同单且只在主动重开弹窗后提交新价', async () => {
+  let rejected = false
+  const wallet = walletFixture({
+    fetchOrder: id => ({ id, actualAmount: rejected ? 18000 : 15000, canPay: true, paymentStatus: 'unpaid' }),
+    reviewPayment: () => { if (!rejected) { rejected = true; throw quoteConflict() } }
+  })
+  wallet.order('unpaid', true)
+  const original = wallet.run('payByWallet()')
+  assert.equal(wallet.prompt(), '确认支付¥123.45')
+  await wallet.run('load()')
+  wallet.confirm()
+  await original
+  assert.deepEqual(wallet.calls, [['master', '123456', 12345]])
+  assert.deepEqual(wallet.reads, ['master', 'master'])
+  assert.match(wallet.toasts.at(-1), /报价已变更.*重新确认金额/)
+  assert.equal(wallet.run('order.value.actualAmount'), 18000)
+  assert.equal(wallet.run('paying.value'), false)
+  const retry = wallet.run('payByWallet()')
+  assert.equal(wallet.prompt(), '确认支付¥180.00')
+  wallet.confirm()
+  await retry
+  assert.deepEqual(wallet.calls.at(-1), ['master', '123456', 18000])
+})
 
 test('凭证待审隐藏余额按钮，直接调用支付入口和已经打开的密码弹窗均无法付款', async () => {
   const wallet = walletFixture()
@@ -230,13 +279,16 @@ console.log('移动企业需求：审核备注必填、版本字段、400/403/40
 
 let submitCode = 0, submits = 0, refreshes = 0, submitted = null, maySubmit = true
 const flow = setup(mini + 'EnterpriseTransferProofFlow.vue', {
-  defineEmits: () => event => { assert.equal(event, 'refresh'); refreshes++ },
+  defineEmits: () => (event, id, quoteChanged) => { assert.equal(event, 'refresh'); assert.equal(id, 'master'); assert.equal(quoteChanged, false); refreshes++ },
+  uni: { showModal: opts => opts.success({ confirm: true }) },
   defineProps: () => ({
     get canSubmit() { return maySubmit },
     orderId: 'master',
+    actualAmount: 12345,
     uploadProof: async () => { throw Error('upload is a separate action') },
-    submitProof: async (id, assetIds, remark) => {
+    submitProof: async (id, assetIds, amount, remark) => {
       assert.equal(id, 'master')
+      assert.equal(amount, 12345)
       submits++
       submitted = { assetIds, remark }
       if (submitCode) throw Object.assign(Error('冲突'), { statusCode: submitCode })
@@ -264,6 +316,64 @@ assert.equal(flow('assetIds.value.length'), 0)
 await flow('submit()')
 assert.equal(submits, 2)
 console.log('小程序选图与上传独立，只有明确送审且后端允许才传 assetIds，成功与冲突刷新详情，禁止重复提交')
+
+test('凭证确认绑定金额，拦截非法金额和自动重试，409 经详情刷新后要求重新确认', async () => {
+  const requests = [], reads = [], refreshes = []
+  let prompt, refresh, serverAmount = 18000
+  const parent = setup(mini + 'detail.vue', {
+    onLoad() {}, onUnload() {}, isLoggedIn: () => true,
+    getEnterpriseMasterOrderDetail: async id => {
+      reads.push(id)
+      return { data: { id, actualAmount: serverAmount, canSubmitProof: true } }
+    }
+  })
+  parent("orderId.value = 'master'; order.value = { id: 'master', actualAmount: 12345 }")
+  const child = setup(mini + 'EnterpriseTransferProofFlow.vue', {
+    defineEmits: () => (event, id, quoteChanged) => {
+      refreshes.push([event, id, quoteChanged])
+      refresh = parent(`refreshProofOrder(${JSON.stringify(id)}, ${quoteChanged})`)
+    },
+    uni: { showModal: options => { prompt = options } },
+    defineProps: () => ({
+      orderId: 'master', get actualAmount() { return parent('order.value.actualAmount') },
+      get canSubmit() { return parent('!quoteExpired.value && !loading.value') },
+      uploadProof() {},
+      submitProof: async (id, ids, amount, note) => {
+        requests.push([id, Array.from(ids), amount, note])
+        if (requests.length === 1) throw quoteConflict()
+      }
+    })
+  })
+  child("addAsset('proof'); remark.value = '  转账  '")
+  for (const amount of ['0', '-1', '1.5', 'NaN', 'Infinity', 'Number.MAX_SAFE_INTEGER + 1', '"12345"']) {
+    parent('order.value.actualAmount = ' + amount)
+    await child('submit()')
+    assert.match(child('error.value'), /金额异常/)
+  }
+  assert.equal(prompt, undefined)
+  assert.deepEqual(requests, [])
+  parent('order.value.actualAmount = 12345')
+  const initial = child('submit()')
+  assert.match(prompt.content, /¥123\.45/)
+  parent('order.value.actualAmount = 15000')
+  prompt.success({ confirm: true })
+  await initial
+  await refresh
+  assert.deepEqual(requests, [['master', ['proof'], 12345, '转账']])
+  assert.deepEqual(refreshes, [['refresh', 'master', true]])
+  assert.deepEqual(reads, ['master'])
+  assert.equal(parent('order.value.actualAmount'), 18000)
+  assert.match(child('error.value'), /报价已变更.*重新确认金额/)
+  assert.equal(child('assetIds.value.length'), 1)
+  const retry = child('submit()')
+  assert.match(prompt.content, /¥180\.00/)
+  assert.equal(requests.length, 1)
+  prompt.success({ confirm: true })
+  await retry
+  await refresh
+  assert.deepEqual(requests.at(-1), ['master', ['proof'], 18000, '转账'])
+  assert.equal(child('assetIds.value.length'), 0)
+})
 
 const shared = source('shared/ui/enterprise-proof-review.ts').replace(/^export /gm, '')
 const sharedContext = createContext({})

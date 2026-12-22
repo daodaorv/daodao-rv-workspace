@@ -23,23 +23,26 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
+import { onUnmounted, ref } from 'vue'
 import EnterpriseTransferProofPicker from './EnterpriseTransferProofPicker.vue'
 import { proofReviewStatusLabel } from '../../../../shared/ui/enterprise-proof-review'
 
 const props = defineProps<{
   orderId: string
+  actualAmount: number
   canSubmit: boolean
   proofs: { id: string; reviewStatus: string; remark?: string | null; reviewRemark?: string | null }[]
   uploadProof?: (id: string, filePath: string) => Promise<string>
-  submitProof?: (id: string, assetIds: string[], remark?: string) => Promise<unknown>
+  submitProof?: (id: string, assetIds: string[], confirmedAmount: number, remark?: string) => Promise<unknown>
 }>()
-const emit = defineEmits<{ refresh: [] }>()
+const emit = defineEmits<{ refresh: [id: string, quoteChanged: boolean] }>()
 const assetIds = ref<string[]>([])
 const remark = ref('')
 const error = ref('')
 const submitting = ref(false)
 const pickerVersion = ref(0)
+let active = true
+onUnmounted(() => { active = false })
 
 function addAsset(id: string | null) {
   if (!id || submitting.value || assetIds.value.length >= 9 || assetIds.value.includes(id)) return
@@ -49,17 +52,37 @@ function addAsset(id: string | null) {
 
 async function submit() {
   if (!props.canSubmit || !props.uploadProof || !props.submitProof || !assetIds.value.length || submitting.value) return
-  submitting.value = true
   error.value = ''
+  const { orderId, actualAmount: confirmedAmount, submitProof } = props
+  if (!Number.isSafeInteger(confirmedAmount) || confirmedAmount <= 0) {
+    error.value = '订单金额异常，请刷新后重新确认金额'
+    return
+  }
+  submitting.value = true
   try {
+    const confirmed = await new Promise<boolean>(resolve => uni.showModal({
+      title: '确认提交审核',
+      content: `请核对本单应付金额 ¥${(confirmedAmount / 100).toFixed(2)}`,
+      success: result => resolve(result.confirm),
+      fail: () => resolve(false)
+    }))
+    if (!confirmed || !active || !props.canSubmit || props.orderId !== orderId) return
     const note = remark.value.trim()
-    await props.submitProof(props.orderId, [...assetIds.value], note || undefined)
+    await submitProof(orderId, [...assetIds.value], confirmedAmount, note || undefined)
+    if (!active) return
     pickerVersion.value++
     assetIds.value = []
     remark.value = ''
-    emit('refresh')
+    emit('refresh', orderId, false)
   } catch (cause) {
-    const code = (cause as { statusCode?: number } | null)?.statusCode
+    if (!active) return
+    const failure = cause as { statusCode?: number; raw?: { errorCode?: string } } | null
+    const code = failure?.statusCode
+    if (code === 409 && failure?.raw?.errorCode === 'ENTERPRISE_QUOTE_CHANGED') {
+      error.value = '报价已变更，请刷新后重新确认金额'
+      emit('refresh', orderId, true)
+      return
+    }
     const messages: Partial<Record<number, string>> = {
       400: '凭证资料有误，请核对后重试',
       403: '您无权提交该企业订单的凭证',
@@ -68,7 +91,7 @@ async function submit() {
       503: '凭证送审服务暂不可用，请稍后重试'
     }
     error.value = (code && messages[code]) || '提交审核失败，请重试'
-    if (code === 409) emit('refresh')
+    if (code === 409) emit('refresh', orderId, false)
   } finally {
     submitting.value = false
   }

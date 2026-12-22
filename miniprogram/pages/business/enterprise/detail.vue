@@ -1,13 +1,17 @@
 <template>
   <scroll-view scroll-y class="page">
     <view v-if="loading && !order" class="panel">正在加载订单详情</view>
-    <view v-if="loadError" class="panel" role="alert">
+    <view v-if="quoteExpired" class="panel" role="alert">
+      <text>报价已变更，请刷新后重新确认金额</text>
+      <button v-if="!refreshing" class="retry-btn" @tap="retryQuote">重试刷新报价</button>
+    </view>
+    <view v-if="loadError && !quoteExpired" class="panel" role="alert">
       <text>{{ loadError }}</text>
-      <button v-if="orderId" class="retry-btn" :disabled="loading || paying" @tap="load">重试</button>
+      <button v-if="orderId" class="retry-btn" :disabled="loading || paying" @tap="load()">重试</button>
     </view>
     <view v-if="order" class="panel">
       <view class="title-row"><text class="title">{{ order.masterOrderNo }}</text><text class="status">{{ enterpriseRentalStatusLabel('master', order.status) }}</text></view>
-      <view class="amount">{{ yuan(order.actualAmount) }}</view>
+      <view v-if="!quoteExpired" class="amount">{{ yuan(order.actualAmount) }}</view>
       <text class="muted">创建于 {{ formatDate(order.createdAt) }}</text>
       <view class="muted">支付状态：{{ enterpriseRentalStatusLabel('payment', order.paymentStatus) }}</view>
       <button v-if="canPay" class="primary-btn" :loading="paying" :disabled="paying || loading || !!loadError" @tap="payByWallet">余额支付</button>
@@ -16,9 +20,9 @@
     </view>
     <view v-if="paymentReceipt" class="panel" role="status">{{ paymentReceipt }}</view>
     <view v-if="order?.settlementMethod === 'offline_bank_transfer'" class="panel">
-      <EnterpriseTransferProofFlow :key="order.id" :order-id="order.id" :can-submit="order.canSubmitProof === true" :proofs="order.transferProofs || []" :upload-proof="uploadEnterpriseTransferProof" :submit-proof="submitEnterpriseTransferProof" @refresh="load" />
+      <EnterpriseTransferProofFlow :key="order.id" :order-id="order.id" :actual-amount="order.actualAmount" :can-submit="order.canSubmitProof === true && !loading && !loadError && !quoteExpired && !paying" :proofs="order.transferProofs || []" :upload-proof="uploadEnterpriseTransferProof" :submit-proof="submitEnterpriseTransferProof" @refresh="refreshProofOrder" />
     </view>
-    <view v-if="order" class="panel">
+    <view v-if="order && !quoteExpired" class="panel">
       <view class="section-title">订单金额</view>
       <view class="row"><text>报价金额</text><text>{{ yuan(order.totalAmount) }}</text></view>
       <view class="row"><text>最终应收</text><text>{{ yuan(order.actualAmount) }}</text></view>
@@ -49,7 +53,7 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { onLoad } from '@dcloudio/uni-app'
+import { onLoad, onUnload } from '@dcloudio/uni-app'
 import { getEnterpriseMasterOrderDetail, payEnterpriseMasterOrderByWallet, uploadEnterpriseTransferProof, submitEnterpriseTransferProof, type EnterpriseMasterOrderRecord } from '@/api/enterprise'
 import { enterpriseGuaranteeTypeLabel, enterpriseRentalStatusLabel } from '../../../../mobile-admin/utils/enterprise-rental-labels.mjs'
 import { isLoggedIn, requireLogin, buildRedirectUrl, getCurrentUser } from '@/utils/auth'
@@ -68,26 +72,49 @@ const loading = ref(false)
 const loadError = ref('')
 const paymentReceipt = ref('')
 const orderId = ref('')
-const canPay = computed(() => order.value?.canPay === true && !['proof_pending', 'paid'].includes(order.value.paymentStatus))
+const quoteExpired = ref(false)
+const refreshing = computed(() => loading.value)
+let pageVersion = 0
+let detailRevision = 0
+const canPay = computed(() => !quoteExpired.value && order.value?.canPay === true && !['proof_pending', 'paid'].includes(order.value.paymentStatus))
 const yuan = (cents: number) => Number.isFinite(cents) ? `¥${(cents / 100).toFixed(2)}` : '待核查'
 const formatDate = (value: string) => new Date(value).toLocaleString()
 
-async function load() {
+async function load(force = false) {
   if (!orderId.value) {
     loadError.value = '缺少企业订单编号'
     return
   }
-  if (!isLoggedIn() || loading.value) return
+  if (!isLoggedIn() || (loading.value && !force)) return
+  const id = orderId.value
+  const page = pageVersion
+  const revision = ++detailRevision
+  const current = () => page === pageVersion && revision === detailRevision
   loading.value = true
   loadError.value = ''
   try {
-    order.value = (await getEnterpriseMasterOrderDetail(orderId.value)).data
+    const { data } = await getEnterpriseMasterOrderDetail(id)
+    if (!current()) return
+    if (data?.id !== id || !Number.isSafeInteger(data.actualAmount)) throw new Error('订单信息异常，请刷新重试')
+    order.value = data
+    quoteExpired.value = false
   } catch (error) {
-    order.value = null
+    if (!current()) return
+    if (!quoteExpired.value) order.value = null
     loadError.value = errorMessage(error, '订单加载失败，请重试')
   } finally {
-    loading.value = false
+    if (current()) loading.value = false
   }
+}
+
+async function retryQuote() {
+  if (quoteExpired.value) await load()
+}
+
+async function refreshProofOrder(id: string, quoteChanged: boolean) {
+  if (id !== orderId.value || id !== order.value?.id) return
+  if (quoteChanged) quoteExpired.value = true
+  await load(true)
 }
 
 function errorMessage(error: unknown, fallback: string) {
@@ -99,39 +126,64 @@ function errorMessage(error: unknown, fallback: string) {
 }
 async function payByWallet() {
   if (!order.value || !canPay.value || paying.value || loading.value || loadError.value) return
-  const id = order.value.id
+  const { id, actualAmount: confirmedAmount } = order.value
+  if (!id || id !== orderId.value || !Number.isSafeInteger(confirmedAmount) || confirmedAmount <= 0) {
+    uni.showToast({ title: '订单金额异常，请刷新后重新确认金额', icon: 'none' })
+    return
+  }
+  const page = pageVersion
   const accountId = getCurrentUser()?.id
+  const current = () => page === pageVersion && id === orderId.value && accountId === getCurrentUser()?.id
   paying.value = true
   try {
     const password = await new Promise<string | null>((resolve) => uni.showModal({
-      title: '输入支付密码',
+      title: '确认支付' + yuan(confirmedAmount),
       editable: true,
       placeholderText: '请输入6位数字支付密码',
       success: result => resolve(result.confirm ? String(result.content || '').trim() : null),
       fail: () => resolve(null)
     }))
-    if (password === null || !isLoggedIn() || accountId !== getCurrentUser()?.id) return
+    if (password === null || !isLoggedIn() || !current()) return
     if (!canPay.value || order.value?.id !== id || loading.value || loadError.value) return
     if (!/^\d{6}$/.test(password)) {
       uni.showToast({ title: '请输入6位数字支付密码', icon: 'none' })
       return
     }
-    const { data } = await payEnterpriseMasterOrderByWallet(id, password)
-    if (accountId !== getCurrentUser()?.id) return
+    const { data } = await payEnterpriseMasterOrderByWallet(id, password, confirmedAmount)
+    if (!current()) return
     paymentReceipt.value = Number.isFinite(data.amount) ? `余额支付成功，已支付 ¥${data.amount.toFixed(2)}` : '余额支付成功'
     await load()
   } catch (error) {
+    if (!current()) return
+    const failure = error as { statusCode?: number; raw?: { errorCode?: string } } | null
+    if (failure?.statusCode === 409 && failure.raw?.errorCode === 'ENTERPRISE_QUOTE_CHANGED') {
+      quoteExpired.value = true
+      paying.value = false
+      await load(true)
+      if (current() && !quoteExpired.value) {
+        uni.showToast({ title: '报价已变更，请刷新后重新确认金额', icon: 'none' })
+      }
+      return
+    }
     uni.showToast({ title: errorMessage(error, '余额支付失败，请重试'), icon: 'none' })
-    if ([403, 404, 409].includes((error as { statusCode?: number } | null)?.statusCode ?? 0)) await load()
+    if ([403, 404, 409].includes(failure?.statusCode ?? 0)) await load()
   } finally {
-    paying.value = false
+    if (page === pageVersion) paying.value = false
   }
 }
 onLoad((query) => {
+  pageVersion++
   orderId.value = String(query?.id || '')
+  order.value = null
+  quoteExpired.value = false
+  loading.value = false
+  paying.value = false
+  loadError.value = ''
+  paymentReceipt.value = ''
   if (!requireLogin(buildRedirectUrl('/pages/business/enterprise/detail', { id: orderId.value }))) return
   void load()
 })
+onUnload(() => { pageVersion++ })
 </script>
 
 <style scoped>

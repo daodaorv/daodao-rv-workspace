@@ -1,6 +1,6 @@
 /** 仅由业务代码构造；message不得传入外部服务响应或原始异常。 */
 export class BusinessHttpError extends Error {
-  constructor(public readonly statusCode: number, message: string) {
+  constructor(public readonly statusCode: number, message: string, public readonly errorCode?: string) {
     super(message)
     this.name = 'BusinessHttpError'
   }
