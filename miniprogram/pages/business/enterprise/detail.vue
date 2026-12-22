@@ -1,5 +1,9 @@
 <template>
   <scroll-view scroll-y class="page">
+    <view v-if="quoteExpired" class="panel">
+      <text class="muted">{{ refreshing ? '报价已变更，正在刷新订单' : '报价已变更，刷新失败，请重试' }}</text>
+      <button v-if="!refreshing" class="primary-btn" @tap="retryQuote">重试刷新报价</button>
+    </view>
     <view v-if="order" class="panel">
       <view class="title-row"><text class="title">{{ order.masterOrderNo }}</text><text class="status">{{ enterpriseRentalStatusLabel('master', order.status) }}</text></view>
       <view class="amount">{{ yuan(order.actualAmount) }}</view>
@@ -37,30 +41,96 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { onLoad } from '@dcloudio/uni-app'
+import { onLoad, onUnload } from '@dcloudio/uni-app'
 import { getEnterpriseMasterOrderDetail, payEnterpriseMasterOrderByWallet, type EnterpriseMasterOrderRecord } from '@/api/enterprise'
 import { enterpriseGuaranteeTypeLabel, enterpriseRentalStatusLabel } from '../../../../mobile-admin/utils/enterprise-rental-labels.mjs'
 import { isLoggedIn, requireLogin, buildRedirectUrl } from '@/utils/auth'
 
 const order = ref<EnterpriseMasterOrderRecord | null>(null)
 const paying = ref(false)
+let pageVersion = 0
 const orderId = ref('')
-const canPay = computed(() => !!order.value && ['quoted', 'pending_payment'].includes(order.value.status) && order.value.actualAmount > order.value.paidAmount)
+const quoteExpired = ref(false)
+const refreshing = ref(false)
+let revision = 0
+const canPay = computed(() => !quoteExpired.value && !!order.value && order.value.canPay !== false && ['quoted', 'pending_payment'].includes(order.value.status) && order.value.actualAmount > order.value.paidAmount)
 const yuan = (cents: number) => Number.isFinite(cents) ? `¥${(cents / 100).toFixed(2)}` : '待核查'
 const formatDate = (value: string) => new Date(value).toLocaleString()
 
 async function load() {
-  if (!isLoggedIn() || !orderId.value) return
-  try { order.value = (await getEnterpriseMasterOrderDetail(orderId.value)).data } catch (error) { uni.showToast({ title: error instanceof Error ? error.message : '订单加载失败', icon: 'none' }) }
+  const id = orderId.value
+  if (!isLoggedIn() || !id) return
+  const request = ++revision
+  const current = () => request === revision && orderId.value === id
+  refreshing.value = true
+  try {
+    const { data } = await getEnterpriseMasterOrderDetail(id)
+    if (!current()) return
+    if (data?.id !== id || !Number.isSafeInteger(data.actualAmount)) throw new Error('订单信息异常，请刷新重试')
+    order.value = data
+    if (quoteExpired.value) {
+      quoteExpired.value = false
+      uni.showToast({ title: '报价已更新，请重新确认', icon: 'none' })
+    }
+  } catch (error) {
+    if (current()) uni.showToast({ title: error instanceof Error ? error.message : '订单加载失败', icon: 'none' })
+  } finally {
+    if (current()) refreshing.value = false
+  }
+}
+async function retryQuote() {
+  if (quoteExpired.value && !refreshing.value) await load()
 }
 async function payByWallet() {
-  if (!order.value || paying.value) return
-  const password = await new Promise<string>((resolve) => uni.showModal({ title: '输入支付密码', editable: true, placeholderText: '请输入6位数字支付密码', success: result => resolve(result.confirm ? String(result.content || '').trim() : '') }))
-  if (!/^\d{6}$/.test(password)) { if (password) uni.showToast({ title: '请输入6位数字支付密码', icon: 'none' }); return }
+  if (!order.value || !canPay.value || paying.value) return
+  const { id, actualAmount: confirmedAmount } = order.value
+  const snapshot = revision
+  const current = () => snapshot === revision && orderId.value === id && order.value?.id === id
+  if (!id || id !== orderId.value || !Number.isSafeInteger(confirmedAmount) || confirmedAmount <= 0) {
+    uni.showToast({ title: '订单信息异常，请刷新后重试', icon: 'none' })
+    return
+  }
+  const page = pageVersion
   paying.value = true
-  try { await payEnterpriseMasterOrderByWallet(order.value.id, password); uni.showToast({ title: '支付成功', icon: 'success' }); await load() } catch (error) { uni.showToast({ title: error instanceof Error ? error.message : '支付失败', icon: 'none' }) } finally { paying.value = false }
+  try {
+    const password = await new Promise<string>((resolve) => uni.showModal({
+      title: '确认支付' + yuan(confirmedAmount), editable: true, placeholderText: '请输入6位数字支付密码',
+      success: result => resolve(result.confirm ? String(result.content || '').trim() : ''), fail: () => resolve('')
+    }))
+    if (!current()) return
+    if (!/^\d{6}$/.test(password)) {
+      if (password) uni.showToast({ title: '请输入6位数字支付密码', icon: 'none' })
+      return
+    }
+    await payEnterpriseMasterOrderByWallet(id, password, confirmedAmount)
+    if (!current()) return
+    uni.showToast({ title: '支付成功', icon: 'success' })
+    await load()
+  } catch (error) {
+    if (!current()) return
+    if ((error as { raw?: { errorCode?: string } } | null)?.raw?.errorCode === 'ENTERPRISE_QUOTE_CHANGED') {
+      quoteExpired.value = true
+      order.value = null
+      await load()
+      return
+    }
+    uni.showToast({ title: error instanceof Error ? error.message : '支付失败', icon: 'none' })
+  } finally {
+    if (page === pageVersion) paying.value = false
+  }
 }
-onLoad((query) => { orderId.value = String(query?.id || ''); if (!requireLogin(buildRedirectUrl(`/pages/business/enterprise/detail?id=${orderId.value}`))) return; load() })
+onLoad((query) => {
+  revision++
+  orderId.value = String(query?.id || '')
+  order.value = null
+  quoteExpired.value = false
+  refreshing.value = false
+  pageVersion++
+  paying.value = false
+  if (!requireLogin(buildRedirectUrl(`/pages/business/enterprise/detail?id=${orderId.value}`))) return
+  load()
+})
+onUnload(() => { revision++ })
 </script>
 
 <style scoped>

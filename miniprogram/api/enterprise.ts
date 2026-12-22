@@ -161,8 +161,8 @@ export const getMyEnterpriseBookings = (params: { status?: string; page?: number
 export const getEnterpriseMasterOrderDetail = (id: string): Promise<ResponseData<EnterpriseMasterOrderRecord>> =>
   request({ url: `/v1/enterprise-master-orders/${encodeURIComponent(id)}`, method: 'GET' })
 
-export const payEnterpriseMasterOrderByWallet = (id: string, paymentPassword: string): Promise<ResponseData<{ masterOrderNo: string; status: string; amount: number }>> =>
-  request({ url: `/v1/enterprise-master-orders/${encodeURIComponent(id)}/pay-wallet`, method: 'POST', data: { paymentPassword } })
+export const payEnterpriseMasterOrderByWallet = (id: string, paymentPassword: string, confirmedAmount: number): Promise<ResponseData<{ masterOrderNo: string; status: string; amount: number }>> =>
+  request({ url: `/v1/enterprise-master-orders/${encodeURIComponent(id)}/pay-wallet`, method: 'POST', data: { paymentPassword, confirmedAmount } })
 
 export type EnterpriseMasterOrderSummary = Pick<EnterpriseMasterOrderRecord,
   'id' | 'masterOrderNo' | 'status' | 'paymentStatus' | 'actualAmount' | 'paidAmount' | 'createdAt'> & {
@@ -179,5 +179,5 @@ export const getMyEnterpriseMasterOrders = (params: { page?: number; pageSize?: 
 export const uploadEnterpriseTransferProof = (id: string, filePath: string) =>
   uploadPrivateAsset(filePath, `${API_BASE_URL}/v1/enterprise-master-orders/${encodeURIComponent(id)}/transfer-proof/upload`)
 
-export const submitEnterpriseTransferProof = (id: string, assetIds: string[], remark?: string): Promise<ResponseData<EnterpriseProofSummary>> =>
-  request({ url: `/v1/enterprise-master-orders/${encodeURIComponent(id)}/transfer-proofs`, method: 'POST', data: { assetIds, remark } })
+export const submitEnterpriseTransferProof = (id: string, assetIds: string[], confirmedAmount: number, remark?: string): Promise<ResponseData<EnterpriseProofSummary>> =>
+  request({ url: `/v1/enterprise-master-orders/${encodeURIComponent(id)}/transfer-proofs`, method: 'POST', data: { assetIds, confirmedAmount, remark } })

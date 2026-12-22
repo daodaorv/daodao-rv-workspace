@@ -1,3 +1,9 @@
+## 2026-12-21 · 企业主单确认金额
+
+- POST /api/v1/enterprise-master-orders/:id/pay-wallet 提交 paymentPassword（字符串）和 confirmedAmount（正安全整数，分）。POST 同一路径下的 /transfer-proofs 提交 assetIds（1 至 9 个字符串）、confirmedAmount 及可选 remark（字符串）。缺少金额、字符串金额、非正数或小数返回 400。单纯上传图片无需金额。
+- 页面应保存顾客确认时的主单 id 和 actualAmount，提交原值。服务端锁定本人主单后比对当前 actualAmount，金额变化返回 HTTP 409，响应为 `{"code":409,"errorCode":"ENTERPRISE_QUOTE_CHANGED","message":"企业主订单报价已变更，请刷新后重新确认金额","data":null}`。不扣款、不建凭证、不改变支付状态。小程序通过请求错误的 raw.errorCode 识别，刷新详情并重新确认，禁止自动使用新价重试。仅绑定总额，同总额调整不触发该错误。
+- 钱包封装第三参 confirmedAmount 必填。主单详情在密码弹窗打开前固定主单编号和金额，切换订单则取消本次支付。旧版缺少金额的请求返回 400。支付成功响应的 amount 仍为元。
+
 ## 2026-12-21 · 企业主单查询、审核与报价
 
 - 批量凭证送审与媒体删除并发时，任一图片先被删除则整批送审返回 404，不新增凭证或送审审计。送审先提交则删除结果为 blocked。数据库死锁或事务冲突最多尝试三次，仍冲突返回 409，外部文件删除仅在数据库提交后执行。
@@ -8,7 +14,7 @@
 - 总部持有 enterprise.bookings.manage 的员工通过 /api/admin/v1 或 /api/ops/v1 操作。PATCH /enterprise-bookings/:id 可将适用合同确认为 signed、适用授信确认为 approved，必须填写 reviewRemark，移动端同时提交 expectedUpdatedAt。审核人、时间和变更前后值进入审计。ready 仅表示资料就绪。
 - 已批准且适用条件满足后 POST /enterprise-bookings/:id/convert 返回 masterOrderId、masterOrderNo、status。重复转单返回原主单。POST /enterprise-sub-orders/:id/requote 提交 amount（元，最多两位小数）和 enterpriseConfirmed=true。isFree 默认 false，明确免费时金额必须为零，其他情况必须大于零，返回子单 id、subOrderNo、quoteAmount、actualAmount（元）及确认标志。报价、余额支付在事务内锁定主单。主单查询金额为分。
 - 三端主单详情增加 canPay、canSubmitProof、settlementMethod、transferProofs 和子单 isFree。排除已取消和已退款子单后，所有子单必须已报价或明确免费，且合计大于零并等于主单应付。quoted、unpaid、无已收款时可余额付款。只有 offline_bank_transfer 支持私有上传及送审。
-- 客户 POST /api/v1/enterprise-master-orders/:id/transfer-proofs 传 assetIds（1 至 9 个本人该单私有图片编号）及可选 remark。上传不锁价，正式送审将 paymentStatus 设为 proof_pending，暂停报价和余额支付。主单合同快照保存 freeSubOrderIds 与按凭证编号索引的 transferAmounts（分）。TransferProof 使用 enterprise: 加主单 id 区分普通租赁凭证。
+- 客户 POST /api/v1/enterprise-master-orders/:id/transfer-proofs 传 confirmedAmount（分）、assetIds（1 至 9 个本人该单私有图片编号）及可选 remark。上传不锁价，正式送审将 paymentStatus 设为 proof_pending，暂停报价和余额支付。主单合同快照保存 freeSubOrderIds 与按凭证编号索引的 transferAmounts（分）。TransferProof 使用 enterprise: 加主单 id 区分普通租赁凭证。
 - PC 和移动平台的全域 payment.review 可 GET /enterprise-transfer-proofs，按 reviewStatus、page、pageSize 查询 items、total、page、pageSize。每项含 id、masterOrderId、masterOrderNo、amount（锁定分）、assetIds、reviewStatus、remark、reviewRemark、createdAt、reviewedAt。GET /enterprise-transfer-proofs/:id/assets/:assetId/content 受控读取。
 - POST /enterprise-transfer-proofs/:id/review 传 action、remark，通过时 action=approve 并提供 receivedAmount（实收分，须等于锁定应付及当前报价），驳回时 action=reject。凭证 pending 转 approved 或 rejected，主单分别变 paid 或恢复 unpaid。驳回不入账，可改价、重提或余额支付。重复、差额或状态冲突返回 409，权限不足 403。后台在线收款、保证金和开票权限保持原有限制。
 

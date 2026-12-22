@@ -40,6 +40,7 @@ export default fp(async (app) => {
     if (statusCode === 429) reply.header('Retry-After', '60')
     reply.status(statusCode).send({
       code: statusCode,
+      ...(error instanceof BusinessHttpError && statusCode < 500 && error.errorCode ? { errorCode: error.errorCode } : {}),
       message,
       data: null
     })
