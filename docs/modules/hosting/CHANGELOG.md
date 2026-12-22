@@ -1,5 +1,13 @@
 # 托管模块变更记录
 
+## v2026.12.22-hosting-v1.2 · 2026-12-22
+
+- 同步 `docs/contract-sync.md`、`miniprogram/docs/小程序端API.md` 与本记录。自有车新签以甲方车主的收益百分比为准。小程序从 `GET /api/v1/hosting/old-car/plans` 读取 A（乙方维保，车主 30%）和 B（车主维保，车主 40%），在 `POST /api/v1/hosting/old-car/apply` 提交数字 `revenueSharePercent`。PC 和移动管理端新增绑定分别调用 `POST /api/admin/v1/hosting/vehicle-bindings`、`POST /api/ops/v1/hosting/vehicle-bindings`，同样必选 30 或 40。审核、核验、签约按申请比例校验，交车后按冻结依据结算。无数据库结构变更。
+- `GET /api/v1/hosting/applications/progress` 仅返回本人购车、自有车申请的可见进度及适用的驳回原因。总部持有 `finance.hosting_cost.collect` 权限的人员可通过 `GET /api/admin/v1/hosting/cost-charges/owner-pending` 和 `GET /api/ops/v1/hosting/cost-charges/owner-pending` 只读查询车主待付单。需车主确认的单据仍由本人支付，禁止代扣，授权收款的权限、额度和余额校验不变。
+- 未签且比例为空、60 或 70 的旧申请可退回重申，保留原单、原比例和本人可见原因，原任务不得继续签约。车主重新选方案并重新审核、核验。历史合同分成只读，不回填或覆盖已签合同、交车快照及已结算金额。
+- 在 `cd226fc59f24a862c4f327ddfda087c9dd2756e6` 依次执行 `npm run lint`、`npm run typecheck`、`npm run build --prefix admin-console`、`npm test`，退出码均为 0。后端 1441 项通过、4 项跳过，PC 单测 877 项通过，Chromium 41 项通过、8 项跳过。`node --test scripts/tests/hosting-v12-ui.test.mjs` 通过 21 项。隔离 HTTP 实测小程序两种申请均进入待审，两管理端各成功新增 30%、40% 绑定，漏传、空值、60 和 70 均被拒绝。三次临时库清理均已核实。小程序及移动管理端需在 HBuilderX 中人工编译验证，未做真机或真实收付验证。
+- 回滚时暂停新签和新增绑定，协调回退后端、三端页面、客户端封装和契约文档，再核对待办与在途申请。保留已生成的申请、退回原因、合同、快照和资金流水，不自动转换比例或重算历史收益。
+
 ## v2026.12.09-hosting-order-basis · 2026-12-09
 
 - 普通租赁及特惠租赁在交车事务锁定实际车辆、合同、车主、比例和取还门店依据。交车前改派重新匹配车辆适用方案，重复完单及异常补收只使用已有依据。
