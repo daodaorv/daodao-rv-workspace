@@ -1,3 +1,4 @@
+import { ownerShareSchema, invalidOwnerPlan } from '../services/hosting-owner-plans.js'
 import { reviewSegmentedHostingPayout } from '../services/hosting-segment-payout.js'
 import { reviewHostingPickupEvidence } from '../services/hosting-pickup-review.js'
 import { postRentalCommissionAtCompletion } from '../services/rental-commission.js'
@@ -58,7 +59,7 @@ const bindingBodySchema = z.object({
   contractEndDate: z.string().trim().min(1).optional(),
   contractFileUrl: z.string().trim().url().optional(),
   signatureAssetUrl: z.string().trim().url().optional(),
-  revenueSharePercent: z.coerce.number().refine(percent => percent === 60 || percent === 70, '车主收益分成比例仅支持 60% 或 70%').optional(),
+  revenueSharePercent: z.number().int().min(0).max(100).optional(),
   reason: z.string().trim().max(200).optional(),
   expectedUpdatedAt: z.string().datetime().optional()
 })
@@ -1095,6 +1096,7 @@ function registerHostingBindingWrites(app: FastifyInstance, mobile: boolean) {
   app.post('/v1/hosting/vehicle-bindings', { preHandler: [app.authenticate, authorize] }, async (request, reply) => {
     try {
       const body = createBody.parse(request.body)
+      if (!ownerShareSchema.safeParse(body.revenueSharePercent).success) return sendError(reply, 400, invalidOwnerPlan)
 
       if (body.status === 'terminated' || body.contractStatus === 'terminated') throw createBusinessHttpError(409, '请通过终止托管操作办理')
       if (mobile && !body.reason) throw createBusinessHttpError(400, '请填写新建原因')
@@ -1156,6 +1158,10 @@ function registerHostingBindingWrites(app: FastifyInstance, mobile: boolean) {
         await tx.$queryRaw`SELECT id FROM Vehicle WHERE id IN (${before.vehicleId}, ${body.vehicleId ?? before.vehicleId}) ORDER BY id FOR UPDATE`
         await tx.$queryRaw`SELECT id FROM HostingVehicleBinding WHERE id = ${id} FOR UPDATE`
         const current = await tx.hostingVehicleBinding.findUniqueOrThrow({ where: { id } })
+        if (body.revenueSharePercent !== undefined && body.revenueSharePercent !== current.revenueSharePercent) {
+          if (!ownerShareSchema.safeParse(body.revenueSharePercent).success) throw createBusinessHttpError(400, invalidOwnerPlan)
+          throw createBusinessHttpError(409, '不能修改原托管合同分成，请重新签约')
+        }
         if (current.vehicleId !== before.vehicleId || (body.expectedUpdatedAt && current.updatedAt.getTime() !== Date.parse(body.expectedUpdatedAt))) {
           throw createBusinessHttpError(409, '托管绑定已变化，请刷新后重试')
         }

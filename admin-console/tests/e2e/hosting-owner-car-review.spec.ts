@@ -287,6 +287,7 @@ async function createOwnerCarApplication(customerToken: string) {
       photoAssetIds: [photo1.assetId, photo2.assetId],
       licenseUploadSessionId: licenseUploadSession.sessionId,
       photoUploadSessionId: photoUploadSession.sessionId,
+      revenueSharePercent: 30,
       ownerName: `Playwright Owner ${suffix}`,
       phone: CUSTOMER_PHONE,
       cityId: '330100',
@@ -664,6 +665,7 @@ test('owner-car review approval creates a verification task and keeps verified t
       metrics: { contentHash, version: expectedVersion }
     })
     expect(completePayload.completionResult.assetIntake).toMatchObject({
+      revenueSharePercent: 30,
       vehicleId: vehicle.id,
       licensePlate: vehicle.licensePlate,
       signatureAssetId: evidenceIds[2],

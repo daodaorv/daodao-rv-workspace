@@ -28,6 +28,27 @@ describe('hosting api', () => {
     )
   })
 
+  it('总部财务的车主待付、授权收款和钱包收款均使用管理端完整路径', async () => {
+    const { fetchOwnerPendingHostingCosts, fetchHostingCostCharges, payHostingCostChargeByWallet } = await import('@/api/hosting')
+    fetchMock.mockResolvedValueOnce(createSuccessPayload({ items: [] }))
+      .mockResolvedValueOnce(createSuccessPayload({ items: [] }))
+      .mockResolvedValueOnce(createSuccessPayload({ chargeNo: 'C1', status: 'paid', amount: 12.34 }))
+
+    await fetchOwnerPendingHostingCosts()
+    await fetchHostingCostCharges({ status: 'pending', ownerId: 'owner/a' })
+    await payHostingCostChargeByWallet('charge/a')
+
+    const base = 'http://127.0.0.1:3201/api/admin/v1/hosting/cost-charges'
+    expect(fetchMock.mock.calls.map(([url, init]) => [url, init?.method ?? 'GET', init?.body])).toEqual([
+      [`${base}/owner-pending`, 'GET', undefined],
+      [`${base}?status=pending&ownerId=owner%2Fa`, 'GET', undefined],
+      [`${base}/charge%2Fa/pay-wallet`, 'POST', '{}']
+    ])
+    for (const [, init] of fetchMock.mock.calls) {
+      expect(new Headers(init?.headers).get('authorization')).toBe('Bearer token-hosting')
+    }
+  })
+
   it('托管收益核对只读，按订单入账不从前端传车主、金额或比例', async () => {
     const { fetchHostingSettlementReview, postHostingOrderIncome } = await import('@/api/hosting')
     fetchMock.mockResolvedValueOnce(createSuccessPayload({ ownerShareAmount: 35, canSettle: true })).mockResolvedValueOnce(createSuccessPayload({ id: 'order/a', amount: 35 }))

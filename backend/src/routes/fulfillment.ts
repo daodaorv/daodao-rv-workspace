@@ -1,3 +1,4 @@
+import { invalidOwnerPlan, ownerShareSchema } from '../services/hosting-owner-plans.js'
 import { staffScopeRoles } from '../services/staff-scope-roles.js'
 import { isRentalVehicleChange, rentalPaidNetAmount } from '../services/rental-payment-progression-service.js'
 import { rentalSourceSchema, rentalSourceWhere } from '../services/rental-order-source.js'
@@ -192,7 +193,7 @@ const assetIntakeSchema = z.object({
   contractSignedAt: z.string().trim().min(1).optional(),
   contractStartDate: z.string().trim().min(1).optional(),
   contractEndDate: z.string().trim().min(1).optional(),
-  revenueSharePercent: z.coerce.number().refine(percent => percent === 60 || percent === 70, '车主收益分成比例仅支持 60% 或 70%').optional(),
+  revenueSharePercent: ownerShareSchema,
   operationCertificateNo: z.string().trim().max(80).optional(),
   insuranceStatus: z.string().trim().max(120).optional(),
   insuranceExpireAt: z.string().trim().min(1).optional(),
@@ -833,7 +834,7 @@ async function updateTaskStatusForActor(
   taskId: string
 ) {
   const parsed = updateTaskStatusSchema.safeParse(request.body)
-  if (!parsed.success) throw createHttpError(400, '核验提交格式不正确，请检查必填资料；车辆配置和价格请在车辆库维护')
+  if (!parsed.success) throw createHttpError(400, parsed.error.issues.some(issue => issue.path.includes('revenueSharePercent')) ? invalidOwnerPlan : '核验提交格式不正确，请检查必填资料；车辆配置和价格请在车辆库维护')
   const body = parsed.data
   assertVinFreeJson(body)
   const task = await findTaskOrThrow(taskId)
@@ -851,6 +852,7 @@ async function updateTaskStatusForActor(
     await assertPcHandoffStore(app, request, task)
   }
 
+  if (task.hostingOwnerCarApplication?.status === 'rejected') throw createHttpError(409, '原申请已退回，不能继续核验或签约')
   if (task.taskType === 'hosting_verify' && task.status === 'completed' && body.status === 'completed' && body.assetIntake) {
     const contract = body.assetIntake
     const updatedTask = await prisma.$transaction(async tx => {
@@ -859,6 +861,7 @@ async function updateTaskStatusForActor(
       const intake = await tx.vehicleIntake.findUnique({ where: { taskId: task.id } })
       if (current.status !== 'completed' || !current.hostingOwnerCarApplication || intake?.status !== 'accepted' || intake.vehicleId !== contract.vehicleId) throw createHttpError(409, '签约车辆必须通过本次托管入场验收')
       if (current.hostingOwnerCarApplication.assetStatus === 'onboarded') {
+        if (current.hostingOwnerCarApplication.revenueSharePercent !== contract.revenueSharePercent) throw createHttpError(409, '合同分成比例与车主申请选择的方案不一致')
         if (current.hostingOwnerCarApplication.contractNo !== contract.contractNo) throw createHttpError(409, '该申请已完成其他合同的托管签约')
         return current
       }

@@ -234,6 +234,7 @@ test('miniprogram P2 hosting contracts stay aligned with backend', async () => {
       photoAssetIds: [firstPhoto.assetId, secondPhoto.assetId],
       licenseUploadSessionId: licenseUploadSession.sessionId,
       photoUploadSessionId: photoUploadSession.sessionId,
+      revenueSharePercent: 30,
       ownerName: 'Alice Owner',
       phone: '13800000000',
       cityId: '330100',
@@ -241,6 +242,7 @@ test('miniprogram P2 hosting contracts stay aligned with backend', async () => {
     })
   })
 
+  assert.equal(ownerCarPayload.data.revenueSharePercent, 30)
   assert.equal(ownerCarPayload.data.ownerName, 'Alice Owner')
   assert.equal(ownerCarPayload.data.phone, '13800000000')
   assert.equal(ownerCarPayload.data.cityId, '330100')

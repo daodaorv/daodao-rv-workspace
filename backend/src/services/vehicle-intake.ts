@@ -451,11 +451,13 @@ export async function completeVehicleIntake(
       actorId: receiver,
       vehicle
     })
-  if (i.scene === 'hosting_owner')
-    await tx.hostingOwnerCarApplication.update({
-      where: { id: i.sourceId },
+  if (i.scene === 'hosting_owner') {
+    const changed = await tx.hostingOwnerCarApplication.updateMany({
+      where: { id: i.sourceId, status: 'verify_pending', assetStatus: 'pending' },
       data: { vehicleId: vehicle.id, status: result === 'accepted' ? 'verified' : 'verify_pending' }
     })
+    if (!changed.count) throw error(409, '托管申请已处理，不能继续核验')
+  }
   if (i.scene === 'consignment')
     await tx.consignmentMandate.update({ where: { id: i.sourceId }, data: { vehicleId: vehicle.id } })
   await tx.vehicleIntake.update({

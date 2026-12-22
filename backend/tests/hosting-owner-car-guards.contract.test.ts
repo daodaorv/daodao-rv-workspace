@@ -111,7 +111,7 @@ async function createOwnerCarApplication() {
     },
     payload: {
       ...hostingMedia,
-      ownerName: 'owner car guard applicant',
+      ownerName: 'owner car guard applicant', revenueSharePercent: 30,
       phone: TEST_OWNER_CAR_PHONE,
       cityId: '330100',
       storeId: 'store_hz_001'
@@ -274,7 +274,7 @@ describe('owner-car hosting guard regressions', () => {
     const hostingMedia = await createHostingMediaFixture()
     const payload = {
       ...hostingMedia,
-      ownerName: 'concurrent owner car applicant',
+      ownerName: 'concurrent owner car applicant', revenueSharePercent: 30,
       phone: TEST_OWNER_CAR_PHONE,
       cityId: '330100',
       storeId: 'store_hz_001'
@@ -347,6 +347,56 @@ describe('owner-car hosting guard regressions', () => {
     expect(await prisma.hostingOwnerCarApplication.findUniqueOrThrow({ where: { id: application.id } })).toMatchObject({ status: 'pending', reviewedById: null })
   })
 
+  it.each([null, 60, 70])('does not approve or rewrite unresolved owner share %s', async revenueSharePercent => {
+    const { id } = await createOwnerCarApplication()
+    await prisma.hostingOwnerCarApplication.update({ where: { id }, data: { revenueSharePercent } })
+    const review = await app.inject({ method: 'POST', url: '/api/admin/v1/hosting/owner-car-applications/' + id + '/review',
+      headers: { authorization: 'Bearer ' + adminToken }, payload: { action: 'approve' } })
+    expect(review.statusCode, review.body).toBe(409)
+    expect(await prisma.hostingOwnerCarApplication.findUniqueOrThrow({ where: { id } })).toMatchObject({ status: 'pending', revenueSharePercent })
+    expect(await prisma.fulfillmentTask.count({ where: { hostingOwnerCarApplicationId: id } })).toBe(0)
+  })
+
+  it.each([['pending', null], ['verify_pending', 60], ['verified', 70]] as const)('returns only unsigned legacy %s and requires a fresh review', async (status, revenueSharePercent) => {
+    const { id } = await createOwnerCarApplication()
+    const oldTask = status === 'pending' ? null : await approveOwnerCarApplication(id)
+    if (oldTask) await prisma.fulfillmentTask.update({ where: { id: oldTask.fulfillmentTaskId }, data: {
+      status: status === 'verified' ? 'completed' : 'in_progress', assigneeId: primaryMobileAdminId
+    } })
+    await prisma.hostingOwnerCarApplication.update({ where: { id }, data: { status, revenueSharePercent } })
+    const reject = (remark: string) => app.inject({ method: 'POST', url: '/api/admin/v1/hosting/owner-car-applications/' + id + '/review',
+      headers: { authorization: 'Bearer ' + adminToken }, payload: { action: 'reject', remark } })
+    expect((await reject(' ')).statusCode).toBe(400)
+    expect((await reject('请按新版协议重新选方案')).statusCode).toBe(200)
+    expect((await reject('覆盖原因')).statusCode).toBe(409)
+    expect(await prisma.hostingOwnerCarApplication.findUniqueOrThrow({ where: { id } })).toMatchObject({ status: 'rejected', revenueSharePercent, reviewRemark: '请按新版协议重新选方案' })
+    if (oldTask) expect(await prisma.fulfillmentTask.findUniqueOrThrow({ where: { id: oldTask.fulfillmentTaskId } })).toMatchObject({ status: status === 'verified' ? 'completed' : 'cancelled' })
+    if (oldTask) {
+      const sign = await app.inject({ method: 'PUT', url: '/api/ops/v1/tasks/' + oldTask.fulfillmentTaskId + '/status',
+        headers: { authorization: 'Bearer ' + mobileAdminToken }, payload: { status: 'completed', assetIntake: {
+          vehicleId: 'vehicle_001', licensePlate: '浙A12345', signatureAssetId: 'expired-signature', contractFileAssetId: 'expired-contract', contractNo: 'OLD-UNSIGNED', revenueSharePercent: 30
+        } } })
+      expect(sign.statusCode, sign.body).toBe(409)
+      expect(sign.json().message).toContain('原申请已退回')
+    }
+    const fresh = await createOwnerCarApplication()
+    expect(fresh.id).not.toBe(id)
+    expect(await prisma.hostingOwnerCarApplication.findUniqueOrThrow({ where: { id: fresh.id } })).toMatchObject({ status: 'pending', revenueSharePercent: 30, reviewedAt: null, reviewRemark: null })
+    expect((await approveOwnerCarApplication(fresh.id)).fulfillmentTaskId).not.toBe(oldTask?.fulfillmentTaskId)
+  })
+
+  it('preserves a signed legacy application even when its share is missing', async () => {
+    const { id } = await createOwnerCarApplication()
+    const before = await prisma.hostingOwnerCarApplication.update({ where: { id }, data: {
+      status: 'verified', assetStatus: 'onboarded', contractNo: 'SIGNED-LEGACY', revenueSharePercent: null,
+      assetSnapshot: { contractNo: 'SIGNED-LEGACY', revenueSharePercent: 70 }, onboardedAt: new Date()
+    } })
+    const response = await app.inject({ method: 'POST', url: '/api/admin/v1/hosting/owner-car-applications/' + id + '/review',
+      headers: { authorization: 'Bearer ' + adminToken }, payload: { action: 'reject', remark: '不应改写' } })
+    expect(response.statusCode).toBe(409)
+    expect(await prisma.hostingOwnerCarApplication.findUniqueOrThrow({ where: { id } })).toEqual(before)
+  })
+
   it('does not create a verification task for an owner-car rejection', async () => {
     const application = await createOwnerCarApplication()
     const review = (action: string) => app.inject({
@@ -356,6 +406,9 @@ describe('owner-car hosting guard regressions', () => {
       payload: { action, remark: '核验资料不足' }
     })
     expect((await review('reject')).statusCode).toBe(200)
+    const progress = await app.inject({ url: '/api/v1/hosting/applications/progress', headers: { authorization: 'Bearer ' + customerToken } })
+    expect(progress.json().data.ownerCar).toContainEqual({ id: application.id, applicationNo: application.applicationNo,
+      status: 'rejected', createdAt: expect.any(String), rejectionReason: '核验资料不足', fulfillmentTaskStatus: null, assetStatus: 'pending', revenueSharePercent: 30 })
     expect((await review('approve')).statusCode).toBe(409)
     expect(await prisma.hostingOwnerCarApplication.findUnique({ where: { id: application.id } }))
       .toMatchObject({ status: 'rejected' })
@@ -381,7 +434,7 @@ describe('owner-car hosting guard regressions', () => {
     expect(duplicateResponse.statusCode).toBe(409)
     expect(duplicateResponse.json()).toMatchObject({
       code: 409,
-      message: 'owner-car application already reviewed',
+      message: '申请已处理或已签约，请刷新后查看',
       data: null
     })
 
@@ -520,7 +573,7 @@ describe('owner-car hosting guard regressions', () => {
     const hostingMedia = await createHostingMediaFixture()
     const payload = {
       ...hostingMedia,
-      ownerName: 'owner car guard applicant',
+      ownerName: 'owner car guard applicant', revenueSharePercent: 30,
       phone: TEST_OWNER_CAR_PHONE,
       cityId: '330100',
       storeId: 'store_hz_001'
@@ -556,7 +609,7 @@ describe('owner-car hosting guard regressions', () => {
     const hostingMedia = await createHostingMediaFixture()
     const payload = {
       ...hostingMedia,
-      ownerName: 'owner car guard applicant',
+      ownerName: 'owner car guard applicant', revenueSharePercent: 30,
       phone: TEST_OWNER_CAR_PHONE,
       cityId: '330100',
       storeId: 'store_hz_001'

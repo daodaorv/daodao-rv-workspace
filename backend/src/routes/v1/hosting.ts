@@ -1,3 +1,4 @@
+import { ownerPlans, ownerShareSchema, invalidOwnerPlan } from '../../services/hosting-owner-plans.js'
 import { cancelParkingBeforeIntake, lockParkingApplication, notifyParkingStorePaid, parkingCancellationSource, parkingDeliverySchema, updateParkingDelivery } from '../../services/static-parking-lifecycle.js'
 import { listStaticParkingAddons, priceStaticParking, staticParkingAddonSelections } from '../../services/static-parking-addons.js'
 import { sellableStaticParkingPlan } from '../../lib/static-parking-pricing.js'
@@ -66,7 +67,7 @@ const ownerCarApplySchema = z.object({
   phone: phoneSchema,
   cityId: z.string().trim().min(1),
   storeId: z.string().trim().min(1),
-  revenueSharePercent: z.union([z.literal(70), z.literal(60)]).optional()
+  revenueSharePercent: ownerShareSchema
 })
 
 const hostingStoreQuerySchema = z.object({
@@ -169,6 +170,27 @@ async function buildPurchaseApplicationResponse(
 }
 
 export async function registerHostingRoutes(app: FastifyInstance) {
+  app.get('/v1/hosting/old-car/plans', async () => success(ownerPlans))
+  app.get('/v1/hosting/applications/progress', { preHandler: [app.authenticate] }, async request => {
+    const where = { accountId: request.user.sub }
+    const select = { id: true, applicationNo: true, status: true, createdAt: true, reviewRemark: true } as const
+    const orderBy = [{ createdAt: 'desc' }, { id: 'desc' }] as const
+    const [purchase, ownerCar] = await Promise.all([
+      app.prisma.hostingPurchaseApplication.findMany({ where, select, orderBy: [...orderBy] }),
+      app.prisma.hostingOwnerCarApplication.findMany({ where, orderBy: [...orderBy], select: {
+        ...select, assetStatus: true, revenueSharePercent: true,
+        fulfillmentTasks: { where: { taskType: 'hosting_verify' }, select: { status: true }, orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }], take: 1 }
+      } })
+    ])
+    const progress = ({ id, applicationNo, status, createdAt, reviewRemark }: typeof purchase[number]) => ({
+      id, applicationNo, status, createdAt, rejectionReason: status === 'rejected' ? reviewRemark?.trim() || null : null
+    })
+    return success({ purchase: purchase.map(progress), ownerCar: ownerCar.map(row => ({
+      ...progress(row), assetStatus: row.assetStatus, revenueSharePercent: row.revenueSharePercent,
+      fulfillmentTaskStatus: row.fulfillmentTasks[0]?.status ?? null
+    })) })
+  })
+
   app.get('/v1/hosting/static-parking/plans', async () => success({
     serviceType: 'static_parking',
     title: '房车静态停放托管',
@@ -570,7 +592,9 @@ export async function registerHostingRoutes(app: FastifyInstance) {
 
   app.post('/v1/hosting/old-car/apply', { preHandler: [app.authenticate] }, async (request, reply) => {
     try {
-      const body = ownerCarApplySchema.parse(request.body)
+      const parsed = ownerCarApplySchema.safeParse(request.body)
+      if (!parsed.success) return sendError(reply, 400, parsed.error.issues.some(issue => issue.path[0] === 'revenueSharePercent') ? invalidOwnerPlan : '请核对自有车托管申请资料')
+      const body = parsed.data
       const mediaOperationKey = `hosting-owner-car:${request.user.sub}:${body.licenseUploadSessionId}:${body.photoUploadSessionId}`
       const application = await app.prisma.$transaction((tx) =>
         createHostingOwnerCarApplication(tx, {

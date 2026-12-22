@@ -1,3 +1,4 @@
+import { ownerShareSchema, unresolvedOwnerPlan } from './hosting-owner-plans.js'
 import { closeParkingAtPickup } from './handoff-parking-exit.js'
 import { completePlatformHandoff } from './handoff-platform-plan.js'
 import { notifyRentalTaskCreated } from './rental-task-notifications.js'
@@ -536,6 +537,14 @@ export async function syncHostingAssetIntake(
   }
 
   const application = task.hostingOwnerCarApplication
+  const [current] = await tx.$queryRaw<Array<{ status: string; assetStatus: string; revenueSharePercent: number | null }>>`SELECT status, assetStatus, revenueSharePercent FROM HostingOwnerCarApplication WHERE id = ${application.id} FOR UPDATE`
+  if (!current || !['verify_pending', 'verified'].includes(current.status) || current.assetStatus !== 'pending') {
+    throw createServiceError(409, '原申请已退回或已处理，不能继续签约')
+  }
+  if (!ownerShareSchema.safeParse(current.revenueSharePercent).success) throw createServiceError(409, unresolvedOwnerPlan)
+  if (current.revenueSharePercent !== application.revenueSharePercent || current.revenueSharePercent !== assetIntake.revenueSharePercent) {
+    throw createServiceError(409, '合同分成比例与车主申请选择的方案不一致')
+  }
   const contractSignedAt = parseAssetDate(assetIntake.contractSignedAt, 'contractSignedAt') ?? new Date()
   const contractStartDate = parseAssetDate(assetIntake.contractStartDate, 'contractStartDate')
   const contractEndDate = parseAssetDate(assetIntake.contractEndDate, 'contractEndDate')
@@ -576,18 +585,23 @@ export async function syncHostingAssetIntake(
   if (endedBindings.some(binding => binding.contractNo === assetIntake.contractNo)) {
     throw createServiceError(409, '重新签约须使用新的托管合同编号')
   }
-  if ((endedBindings.length && previousBinding) || previousBinding?.status === 'paused') {
-    throw createServiceError(409, '该车辆已有未终止的托管绑定，请在托管运营中核对')
-  }
   if (endedBindings.length && (!inspectionSummary || !assetIntake.photoAssetIds?.some(id =>
     id !== assetIntake.signatureAssetId && id !== assetIntake.contractFileAssetId))) {
     throw createServiceError(409, '重新签约须填写现场核验结论并上传本次验车照片')
   }
-  if (endedBindings.length && application.revenueSharePercent == null) {
-    throw createServiceError(409, '重新签约须在自有车申请中选择七三或六四分成')
-  }
-  if (application.revenueSharePercent != null && application.revenueSharePercent !== assetIntake.revenueSharePercent) {
-    throw createServiceError(409, '合同分成比例与车主申请选择的方案不一致')
+  // 车辆库登记来源时会为车主创建空绑定。只有未经签约、交车的同一来源可首次录入合同。
+  if (previousBinding) {
+    const bindingId = previousBinding.id
+    const blank = await tx.hostingVehicleBinding.findFirst({ where: {
+      id: bindingId, sourceType: 'owner_car', status: 'active', contractStatus: 'active',
+      contractNo: null, contractSignedAt: null, contractStartDate: null, contractEndDate: null,
+      contractFileUrl: null, signatureAssetUrl: null, revenueSharePercent: null
+    }, select: { id: true } })
+    if (endedBindings.length || !blank ||
+        await tx.hostingOwnerCarApplication.findFirst({ where: { bindingId }, select: { id: true } }) ||
+        await tx.hostingOrderCompletionSnapshot.findFirst({ where: { bindingId }, select: { orderId: true } })) {
+      throw createServiceError(409, '该车辆已有未终止的托管绑定，不能覆盖原合同')
+    }
   }
   const vehicle = await tx.vehicle.update({
     where: { id: currentVehicle.id },
@@ -616,7 +630,7 @@ export async function syncHostingAssetIntake(
     contractEndDate,
     contractFileUrl: null,
     signatureAssetUrl: null,
-    revenueSharePercent: assetIntake.revenueSharePercent ?? null
+    revenueSharePercent: application.revenueSharePercent
   }
   const binding = previousBinding
     ? await tx.hostingVehicleBinding.update({ where: { id: previousBinding.id }, data: contractData })
@@ -635,7 +649,7 @@ export async function syncHostingAssetIntake(
     contractSignedAt: contractSignedAt.toISOString(),
     contractStartDate: contractStartDate?.toISOString() ?? null,
     contractEndDate: contractEndDate?.toISOString() ?? null,
-    revenueSharePercent: assetIntake.revenueSharePercent ?? null,
+    revenueSharePercent: application.revenueSharePercent,
     onboardedAt: new Date().toISOString()
   }
 

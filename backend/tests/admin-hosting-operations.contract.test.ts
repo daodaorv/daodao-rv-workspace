@@ -231,7 +231,7 @@ async function createAdminBinding(vehicleId = 'vehicle_002') {
       contractStartDate: '2026-05-01T00:00:00.000Z',
       contractEndDate: '2027-05-01T00:00:00.000Z',
       contractFileUrl: 'https://example.com/contracts/HC-2026-OPS-001.pdf',
-      revenueSharePercent: 70,
+      revenueSharePercent: 30,
       reason: 'admin hosting operation binding contract test'
     }
   })
@@ -353,9 +353,12 @@ describe('admin hosting operations contract', () => {
       expect((await grant()).statusCode).toBe(200)
       expect(await prisma.hostingChargeAuthorization.count({where:{bindingId:binding.id}})).toBe(1)
       const c=await charge('HOST-AUTH-FIRST',1200), d=await charge('HOST-AUTH-SECOND',800), e=await charge('HOST-AUTH-THIRD',800), wrong=await charge('HOST-AUTH-WRONG',100,'保险')
+      const pending = () => app.inject({ url: '/api/ops/v1/hosting/cost-charges/owner-pending', headers: staffHeaders })
+      expect((await pending()).json().data.items).not.toContainEqual(expect.objectContaining({ id: c.id }))
       expect((await collect(wrong.id)).statusCode).toBe(409)
       await prisma.account.update({where:{id:staff.id},data:{roles:[]}})
       expect((await collect(c.id,true)).statusCode).toBe(403)
+      expect((await pending()).statusCode).toBe(403)
       const custom = { id: 9794, code: 'contract_hq_collector', name: '总部托管收款员', type: 'admin' }
       await prisma.adminRolePermission.create({data:{roleCode:custom.code,roleName:custom.name,roleType:custom.type,permissions:['finance.hosting_cost.collect']}})
       await prisma.account.update({where:{id:staff.id},data:{roles:[custom],usesScopedRoleGrants:true,headquartersRoleGrants:{create:{roleCode:custom.code}}}})
@@ -423,7 +426,7 @@ describe('admin hosting operations contract', () => {
     const opsHeaders = { authorization: 'Bearer ' + await login(staff.phone) }
     const pcHeaders = { authorization: `Bearer ${adminToken}` }
     const base = '/v1/hosting/vehicle-bindings'
-    const data = { vehicleId: 'vehicle_002', sourceType: BINDING_SOURCE, plateNumber: '沪A-HOST2', reason: '核对托管资料' }
+    const data = { revenueSharePercent: 30, vehicleId: 'vehicle_002', sourceType: BINDING_SOURCE, plateNumber: '沪A-HOST2', reason: '核对托管资料' }
     try {
       const owner = await prisma.account.findUniqueOrThrow({ where: { id: customerId } })
       const lookup = await app.inject({ method: 'POST', url: `/api/ops${base}/owner-lookup`, headers: opsHeaders, payload: { phone: owner.phone } })
@@ -445,10 +448,11 @@ describe('admin hosting operations contract', () => {
       const edit = (payload: object) => app.inject({ method: 'PATCH', url: `/api/ops${base}/${binding.id}`, headers: opsHeaders, payload: { reason: data.reason, expectedUpdatedAt: binding.updatedAt, ...payload } })
       expect((await edit({ contractFileUrl: 'https://example.com/not-accepted.pdf' })).statusCode).toBe(400)
       expect((await edit({ revenueSharePercent: 65 })).statusCode).toBe(400)
-      const updated = await edit({ contractNo: '手机维护', insuranceStatus: '有效', revenueSharePercent: 60 })
+      expect((await edit({ revenueSharePercent: 40 })).statusCode).toBe(409)
+      const updated = await edit({ contractNo: '手机维护', insuranceStatus: '有效', revenueSharePercent: 30 })
       expect(updated.statusCode, updated.body).toBe(200)
       const latest = updated.json().data
-      expect(latest).toMatchObject({ contractNo: '手机维护', insuranceStatus: '有效', revenueSharePercent: 60 })
+      expect(latest).toMatchObject({ contractNo: '手机维护', insuranceStatus: '有效', revenueSharePercent: 30 })
       expect(latest.account).not.toHaveProperty('phone')
       expect((await edit({ contractNo: '过期版本' })).statusCode).toBe(409)
       const charge = await prisma.hostingCostCharge.create({ data: { chargeNo: `${ORDER_NO_PREFIX}OWNERGUARD`, bindingId: binding.id, ownerId: binding.accountId, vehicleId: binding.vehicleId, amount: 100, costType: '维护', reason: '验收测试' } })
@@ -763,7 +767,7 @@ describe('admin hosting operations contract', () => {
             plateNumber: '沪A-HOST2',
             contractNo: 'HC-2026-OPS-001',
             contractStatus: 'active',
-            revenueSharePercent: 70,
+            revenueSharePercent: 30,
             incomeSummary: {
               totalIncome: 0,
               todayPending: 0,
@@ -804,7 +808,7 @@ describe('admin hosting operations contract', () => {
         status: 'paused',
         contractStatus: 'paused',
         contractEndDate: '2026-12-31T00:00:00.000Z',
-        revenueSharePercent: 60,
+        revenueSharePercent: 30,
         reason: 'temporary pause during maintenance'
       }
     })
@@ -816,7 +820,7 @@ describe('admin hosting operations contract', () => {
         id: binding.id,
         status: 'paused',
         contractStatus: 'paused',
-        revenueSharePercent: 60
+        revenueSharePercent: 30
       }
     })
 
@@ -1088,6 +1092,18 @@ describe('owner-confirmed hosting costs', () => {
         payload: { status, note: '门店已核实配件', expectedUpdatedAt: updatedAt }
       })
       expect((await progress(staff, charge.updatedAt)).statusCode).toBe(409)
+      const pendingUrl = '/v1/hosting/cost-charges/owner-pending'
+      const finance = { authorization: 'Bearer ' + adminToken }
+      const listPending = (prefix: string, headers = finance) => app.inject({ url: prefix + pendingUrl, headers })
+      expect((await listPending('/api/ops', token(staff))).statusCode).toBe(403)
+      for (const prefix of ['/api/admin', '/api/ops']) {
+        const pending = await listPending(prefix)
+        expect(pending.statusCode, pending.body).toBe(200)
+        expect(pending.json().data.items).toContainEqual(expect.objectContaining({ id: charge.id, amount: 12.34, amountCents: 1234, status: 'pending', ownerConfirmationRequired: true, authorized: false }))
+        const authorized = await app.inject({ url: prefix + '/v1/hosting/cost-charges', headers: finance })
+        expect(authorized.json().data.items).not.toContainEqual(expect.objectContaining({ id: charge.id }))
+        expect((await app.inject({ method: 'POST', url: prefix + '/v1/hosting/cost-charges/' + charge.id + '/pay-wallet', headers: finance, payload: {} })).statusCode).toBe(409)
+      }
       const legacy = await app.inject({
         method: 'POST', url: `/api/admin/v1/hosting/cost-charges/${charge.id}/pay-wallet`,
         headers: { authorization: 'Bearer ' + adminToken }, payload: {}
@@ -1103,6 +1119,7 @@ describe('owner-confirmed hosting costs', () => {
       expect(await prisma.walletTransaction.count({ where: { relatedType: 'hosting_cost_charge', relatedId: charge.id, amount: 1234 } })).toBe(1)
       expect(await prisma.account.findUniqueOrThrow({ where: { id: owner.id }, select: { balance: true } })).toEqual({ balance: 3966 })
 
+      expect((await listPending('/api/admin')).json().data.items).not.toContainEqual(expect.objectContaining({ id: charge.id }))
       const paidServices = (await services(staff)).json().data.items
       expect(paidServices).toEqual([expect.objectContaining({ id: charge.id, serviceStatus: 'pending', paymentMethod: 'balance' })])
       expect((await services(wrongStoreStaff)).json().data.items).toEqual([])
