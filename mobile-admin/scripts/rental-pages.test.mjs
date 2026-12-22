@@ -1957,3 +1957,41 @@ test('TabBar PNG 解析与配色校验接受合法合成正例，并严格拒绝
   ])
   assert.throws(() => parseRgbaPng(highBitIendPng), /chunk 类型字节非法/)
 })
+
+test('移动新建托管绑定须选新方案，编辑保留历史合同原比例', async () => {
+  const filename = new URL('../components/HostingBindingEditor.vue', import.meta.url)
+  const { descriptor } = parse(readFileSync(filename, 'utf8'))
+  const script = descriptor.scriptSetup.content.replace(/^import .*$/gm, '')
+  const requests = []
+  const createEditor = (binding) => {
+    const context = createContext({
+      defineProps: () => ({ binding }), defineEmits: () => () => {},
+      ref: value => ({ value }), reactive: value => value, computed: getter => ({ get value() { return getter() } }),
+      request: async (url, options) => requests.push({ url, ...options })
+    })
+    return runInContext(`${script}\n;({ form, owner, vehicle, error, save })`, context)
+  }
+  const editor = createEditor(null)
+  assert.ok(!editor.form.revenueSharePercent)
+  editor.owner.value = { id: 'owner' }
+  editor.vehicle.value = { id: 'vehicle' }
+  Object.assign(editor.form, { plateNumber: '沪A12345', reason: '测试新增' })
+  for (const revenueSharePercent of [undefined, 60, 70]) {
+    editor.form.revenueSharePercent = revenueSharePercent
+    await editor.save()
+    assert.match(editor.error.value, /30% 或 40%/)
+  }
+  assert.equal(requests.length, 0)
+  for (const revenueSharePercent of [30, 40]) {
+    editor.form.revenueSharePercent = revenueSharePercent
+    await editor.save()
+    assert.equal(requests.at(-1).data.revenueSharePercent, revenueSharePercent)
+  }
+  for (const revenueSharePercent of [60, 70]) {
+    const historical = createEditor({ id: 'legacy', revenueSharePercent, plateNumber: '沪A12345', account: { id: 'owner' }, vehicle: { id: 'vehicle' } })
+    historical.form.reason = '测试编辑'
+    await historical.save()
+    assert.equal(requests.at(-1).method, 'PATCH')
+    assert.equal('revenueSharePercent' in requests.at(-1).data, false)
+  }
+})

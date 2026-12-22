@@ -74,6 +74,7 @@
           <p>{{ childError }}</p>
           <button type="button" class="ghost-button" @click="reloadCurrentPage">重新加载</button>
         </div>
+        <p v-else-if="route.name === 'hosting-cost-charges' && workspace?.scope === 'store'" role="alert">请在总部工作范围办理收款</p>
         <el-config-provider v-else-if="!switching && (isPartner || workspace?.scope === 'headquarters' || workspace?.currentStoreId)" :locale="zhCn"><RouterView :key="workspace?.currentStoreId || 'headquarters'" /></el-config-provider>
       </section>
       <footer class="app-version">版本 {{ APP_VERSION }}</footer>
@@ -204,7 +205,12 @@ const currentItemHelper = computed(() => {
   return group?.items.find(item => item.to === activeMenuPath.value)?.helper ?? group?.helper ?? '集中处理当前业务工作'
 })
 
-const menuGroups = computed(() => buildAuthorizedMenuGroups(authStore.permissionSet))
+const menuGroups = computed(() => buildAuthorizedMenuGroups(authStore.permissionSet)
+  .map(group => ({
+    ...group,
+    items: group.items.filter(item => item.to !== '/hosting/cost-charges' || workspace.value?.scope === 'headquarters')
+  }))
+  .filter(group => group.items.length))
 
 const activeMenuPath = computed(() => {
   if (route.name === 'order-detail') {

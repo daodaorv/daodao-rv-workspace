@@ -8,13 +8,14 @@
       <view><text class="status-pill">{{ task.status.name }}</text></view>
       <view>{{ task.storeName }} · {{ task.contactName }}</view>
       <view>任务号：{{ task.taskNo }}</view>
-      <view v-if="task.revenueSharePercent">车主选择 {{ task.revenueSharePercent === 70 ? '七三分成，车主承担维保' : '六四分成，平台承担维保' }}</view>
+      <view v-if="task.revenueSharePercent != null">{{ task.status.code === 'completed' ? '原记录分成' : '车主选择分成' }} {{ task.revenueSharePercent }}% · {{ maintenanceLabel(task.revenueSharePercent) }}</view>
+      <view v-if="!hasNewPlan(task) && ['pending', 'accepted', 'in_progress'].includes(task.status.code)">托管方案待确认，请刷新或联系托管审核人员。</view>
       <view v-if="task.note">办理备注：{{ task.note }}</view>
       <view v-if="task.completionResult?.summary">{{ task.completionResult.summary }}</view>
-      <button class="action" v-if="task.status.code === 'pending'" size="mini" :disabled="busy" @tap="transition(task, 'accepted')">接单</button>
-      <button class="action" :class="{ 'action-primary': !selected && tasks.find(item => item.status.code === 'accepted')?.id === task.id }" v-if="task.status.code === 'accepted'" size="mini" :disabled="busy" @tap="transition(task, 'in_progress')">开始现场核验</button>
-      <button class="action" v-if="task.status.code === 'in_progress' && selected !== task.id" size="mini" :disabled="busy" @tap="open(task)">填写核验资料</button>
-      <view v-if="task.status.code === 'in_progress' && selected === task.id && draft">
+      <button class="action" v-if="hasNewPlan(task) && task.status.code === 'pending'" size="mini" :disabled="busy" @tap="transition(task, 'accepted')">接单</button>
+      <button class="action" :class="{ 'action-primary': !selected && tasks.find(item => item.status.code === 'accepted')?.id === task.id }" v-if="hasNewPlan(task) && task.status.code === 'accepted'" size="mini" :disabled="busy" @tap="transition(task, 'in_progress')">开始现场核验</button>
+      <button class="action" v-if="hasNewPlan(task) && task.status.code === 'in_progress' && selected !== task.id" size="mini" :disabled="busy" @tap="open(task)">填写核验资料</button>
+      <view v-if="hasNewPlan(task) && task.status.code === 'in_progress' && selected === task.id && draft">
         <picker :disabled="busy || !vehicles.length" :range="vehicles" range-key="label" @change="chooseVehicle">
           <view>核验车辆：{{ vehicle?.label || '请选择车辆' }}</view>
         </picker>
@@ -124,8 +125,19 @@ function saveSignature(task, path) {
     drafts[task.id].signature = asset.id
   })
 }
+function hasNewPlan(task) {
+  return [30, 40].includes(task.revenueSharePercent)
+}
+
+function maintenanceLabel(percent) {
+  if (percent === 30 || percent === 60) return '叨叨房车承担维保'
+  if (percent === 40 || percent === 70) return '车主承担维保'
+  return '维保责任待核查'
+}
+
 function finish(task) {
   return run(async () => {
+    if (!hasNewPlan(task)) throw new Error('托管方案加载失败，请重试')
     const form = drafts[task.id]
     const car = vehicle.value
     if (!car) throw new Error('请选择对应门店的核验车辆')
@@ -143,7 +155,7 @@ function finish(task) {
       status: 'completed', note: form.note.trim() || undefined,
       assetIntake: { vehicleId: car.id, licensePlate: car.licensePlate, contractNo: form.contractNo.trim(),
         signatureAssetId: form.signature, contractFileAssetId: form.contract, photoAssetIds: form.photos,
-        revenueSharePercent: task.revenueSharePercent ?? undefined },
+        revenueSharePercent: task.revenueSharePercent },
       completionResult: { resultType: 'normal', summary: car.licensePlate + ' 已入库，合同归档号 ' + form.contractNo.trim(),
         metrics: { signerName: form.signer.trim(), inventoryLocation: form.location.trim() },
         checklist: task.checklist.map(item => ({ code: item.code, label: item.label, passed: form.checked.includes(item.code) })),

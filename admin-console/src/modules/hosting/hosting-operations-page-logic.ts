@@ -363,8 +363,11 @@ export function buildHostingBindingSubmitPlan(options: {
     }
   }
 
-  const revenueSharePercent = normalizeNumber(options.form.revenueSharePercent, Number.NaN)
-  if (Number.isFinite(revenueSharePercent)) {
+  if (!id) {
+    const revenueSharePercent = options.form.revenueSharePercent
+    if (revenueSharePercent !== 30 && revenueSharePercent !== 40) {
+      return { status: 'invalid', message: '请选择托管方案，车主分成仅支持 30% 或 40%' } as const
+    }
     payload.revenueSharePercent = revenueSharePercent
   }
 

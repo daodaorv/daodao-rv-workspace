@@ -77,7 +77,7 @@
           <button v-if="identity?.permissions.includes('content.rental_rules')" class="action" @tap="openRentalRules">租车须知</button>
           <button v-if="identity?.isPlatform && identity.permissions.includes('content.page_decoration.manage')" class="action" @tap="openDecoration">页面装修</button>
           <button v-if="identity?.isPlatform && identity.permissions.includes('content.help_articles.manage')" class="action" @tap="openHelp">帮助中心管理</button>
-          <button v-if="identity?.permissions.includes('finance.hosting_cost.collect')" class="action" @tap="openHostingCosts">托管成本收款</button>
+          <button v-if="identity?.isPlatform && identity.permissions.includes('finance.hosting_cost.collect')" class="action" @tap="openHostingCosts">托管成本收款</button>
           <button v-if="identity?.isPlatformStaff && identity.permissions.includes('finance.view')" class="action" @tap="openFinanceCenter">财务中心</button>
           <button v-if="identity?.isPlatformStaff && ['finance.view','payment.review','wallet.withdrawals.view'].some(code => identity.permissions.includes(code))" class="action" @tap="openFinanceOperations">充值运营与资金审核</button>
           <button v-if="identity?.hasStore && identity.permissions.includes('payment.review')" class="action" @tap="openFinanceOperations">本店转账凭证审核</button>
