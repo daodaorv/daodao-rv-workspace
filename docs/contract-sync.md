@@ -1,3 +1,10 @@
+## 2026-12-23 · 租赁合作方银行分润待追偿
+
+- 普通、特惠租赁退款成功时，已结分录须匹配原已付批次的主体和身份，并有付款时间、流水、凭证及银行转账付款审计。按分录与退款 ID 去重，取本次正数净冲减额，与退款同事务登记。零额、未付、钱包、计提回放均不登记。无追溯、扣款、核销或已追回入账。
+- 平台数据范围、`commission.manage`、分润开关不变。`GET /api/admin/v1/commission/settlement-batches` 沿用 `partyId`、`partyRole`、`status`、`from`、`to`（批次创建日，UTC，含首尾），`page` 默认 1、`pageSize` 默认 50 且最多 100。`total` 为筛选批次数，`pendingRecoveryTotalCents` 为筛选后分页前的待追偿总分数，`items[].pendingRecoveryCents` 为本批待追偿金额。翻至空页仍保留筛选合计。
+- 同路径 `GET /:id` 返回 `pendingRecoveryCents` 和按创建时间、ID 倒序的 `pendingRecoveries`。每项含调整 `id`、`allocationId`、`orderId`、`orderNo`（空时展示订单 ID）、`partyId`、`partyRole`、`refundId`、业务退款号 `refundNo`、原付款批次 `settlementBatchId`、登记时间 `createdAt` 和 `amountCents`。金额均为整数分，无记录时金额为 0、明细为 `[]`。原付款金额与状态保留，合计不抵扣原付款额。
+- 参数错误 400、未登录 401、无平台权限 403、详情不存在 404、分润关闭 503。个人及合作方查询不新增上述字段。无新增写接口。
+
 ## 2026-12-23 · 纯租赁对账与合作摘要
 
 - 分润开关开启时，持 `commission.manage` 且数据范围为平台的人员可访问 `/finance/rental-settlements/reconciliation`。合作关闭时不注册方案、订单分账和默认面板。分润关闭时不注册对账路由，已授权人员直调总表、导出和专用批次详情返回 503。独立取还车服务不依赖此入口。

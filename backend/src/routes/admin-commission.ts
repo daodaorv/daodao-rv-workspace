@@ -459,19 +459,41 @@ export async function registerAdminCommissionRoutes(app: FastifyInstance) {
     await platformOnly(app, request)
     const query = z.object({ partyId: z.string().trim().optional(), partyRole: z.string().trim().optional(), status: z.string().trim().optional(), from: z.string().date().optional(), to: z.string().date().optional(), page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(100).default(50) }).parse(request.query)
     const where = { ...(query.partyId ? { partyId: query.partyId } : {}), ...(query.partyRole ? { partyRole: query.partyRole } : {}), ...(query.status ? { status: query.status } : {}), ...((query.from || query.to) ? { createdAt: { ...(query.from ? { gte: new Date(`${query.from}T00:00:00.000Z`) } : {}), ...(query.to ? { lt: dateEndExclusive(query.to) } : {}) } } : {}) }
-    const [items, total] = await Promise.all([
-        app.prisma.commissionSettlementBatch.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip: (query.page - 1) * query.pageSize, take: query.pageSize, include: { _count: { select: { allocations: true } }, settlementAccount: { select: { id: true, accountType: true, accountName: true, accountNumber: true, bankName: true, status: true } } } }),
-      app.prisma.commissionSettlementBatch.count({ where })
-    ])
-    return success({ items, total, page: query.page, pageSize: query.pageSize })
+    // 同一快照内计算筛选合计与当前页各批金额，避免退款恰好落在两次查询之间。
+    return app.prisma.$transaction(async tx => {
+      const total = await tx.commissionSettlementBatch.count({ where })
+      const summary = await tx.commissionAdjustment.aggregate({
+        where: { recoveryBatchId: { not: null }, recoveryBatch: { is: where } }, _sum: { pendingRecoveryCents: true }
+      })
+      const batches = await tx.commissionSettlementBatch.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        skip: (query.page - 1) * query.pageSize, take: query.pageSize,
+        include: { _count: { select: { allocations: true } }, settlementAccount: { select: { id: true, accountType: true, accountName: true, accountNumber: true, bankName: true, status: true } } } })
+      const sums = await tx.commissionAdjustment.groupBy({ by: ['recoveryBatchId'],
+        where: { recoveryBatchId: { in: batches.map(row => row.id) } }, _sum: { pendingRecoveryCents: true } })
+      const amounts = new Map(sums.map(row => [row.recoveryBatchId, row._sum.pendingRecoveryCents]))
+      const items = batches.map(row => ({ ...row, pendingRecoveryCents: amounts.get(row.id) ?? 0 }))
+      return success({ items, total, page: query.page, pageSize: query.pageSize, pendingRecoveryTotalCents: summary._sum.pendingRecoveryCents ?? 0 })
+    }, { isolationLevel: 'RepeatableRead' })
   })
 
   app.get('/v1/commission/settlement-batches/:id', { preHandler: [app.authenticate] }, async request => {
     await platformOnly(app, request)
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
-    const batch = await app.prisma.commissionSettlementBatch.findUnique({ where: { id }, include: { settlementAccount: { select: { id: true, accountType: true, accountName: true, accountNumber: true, bankName: true, status: true } }, allocations: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] } } })
+    const batch = await app.prisma.$transaction(tx => tx.commissionSettlementBatch.findUnique({ where: { id }, include: {
+      settlementAccount: { select: { id: true, accountType: true, accountName: true, accountNumber: true, bankName: true, status: true } },
+      allocations: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] },
+      pendingRecoveries: { orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], select: {
+        id: true, allocationId: true, orderId: true, sourceReference: true, recoveryRefundNo: true, pendingRecoveryCents: true, createdAt: true
+      } }
+    } }), { isolationLevel: 'RepeatableRead' })
     if (!batch) throw createHttpError(404, '分润结算单不存在')
-    return success(batch)
+    const orderNos = new Map(batch.allocations.map(row => [row.id, row.orderNo]))
+    const pendingRecoveries = batch.pendingRecoveries.map(row => ({
+      id: row.id, allocationId: row.allocationId, orderId: row.orderId, orderNo: orderNos.get(row.allocationId) ?? null,
+      partyId: batch.partyId, partyRole: batch.partyRole, settlementBatchId: batch.id, createdAt: row.createdAt,
+      refundId: row.sourceReference, refundNo: row.recoveryRefundNo, amountCents: row.pendingRecoveryCents!
+    }))
+    return success({ ...batch, pendingRecoveries, pendingRecoveryCents: pendingRecoveries.reduce((sum, row) => sum + row.amountCents, 0) })
   })
 
   app.post('/v1/commission/settlement-batches', { preHandler: [app.authenticate] }, async request => {
