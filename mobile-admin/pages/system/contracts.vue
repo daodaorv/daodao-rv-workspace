@@ -20,7 +20,11 @@
           <button class="action action-secondary" size="mini" @tap="openPdf(templateBase + '/file?' + query(item))">查看模板文件</button>
           <button class="action action-secondary" v-if="item.status !== 'published'" size="mini" @tap="selectPublish(item)">发布此版</button>
         </view>
-        <view v-if="publishing === item">
+        <view v-if="reading(item) && item.status === 'published'">{{ item.requiresReconfirmation ? '重大更新，需本人重新确认' : '普通更新' }}</view>
+        <view v-if="publishing === item && item.status !== 'published'">
+          <label v-if="reading(item)" class="field">
+            <switch :checked="requiresReconfirmation" :disabled="busy" color="#FF8A1F" @change="requiresReconfirmation = $event.detail.value" />重大更新，发布后需本人重新确认
+          </label>
           <input class="field" v-if="!reading(item)" v-model.trim="provider" placeholder="君子签模板编号" />
           <input class="field" v-if="legal(item)" v-model.trim="review" placeholder="法务审定记录编号" />
           <button class="action action-primary" :disabled="busy" @tap="publish(item)">已核对文件与签署位置，确认发布</button>
@@ -71,6 +75,7 @@ const templateBase = '/ops/v1/system/contract-templates', recordBase = '/ops/v1/
 const ready = ref(false), busy = ref(false), message = ref(''), templates = ref([]), definitions = ref([]), records = ref([]), usable = ref([]), readiness = ref({})
 const definitionIndex = ref(0), selectedIndex = ref(0), newVersion = ref('1'), version = ref('1'), businessId = ref(''), detailId = ref(''), detail = ref('')
 const publishing = ref(null), provider = ref(''), review = ref(''), customer = ref({}), enterprise = ref({})
+const requiresReconfirmation = ref(false)
 const showPublishForm = computed(() => templates.value.includes(publishing.value))
 const status = { draft:'待发起',sending:'发起中',uncertain:'发起待核实',pending:'待签署',signed:'已签待保全',preserved:'已保全',refused:'已拒签',voided:'已作废',superseded:'换车前合同' }
 const reading = row => ['user_agreement','privacy_policy'].includes(row.businessType)
@@ -94,7 +99,13 @@ async function load() {
   usable.value = available.map(row=>({...row,label:row.title+' · 第'+row.version+'版'})); readiness.value = state; ready.value = true
 }
 function refresh() { if (actor !== getSessionAccountId()) { reset(); actor = getSessionAccountId() } return run(load) }
-function selectPublish(item) { publishing.value = item; provider.value = ''; review.value = '' }
+function selectPublish(item) {
+  if (busy.value || item.status === 'published') return
+  publishing.value = item
+  provider.value = ''
+  review.value = ''
+  requiresReconfirmation.value = false
+}
 function upload() { return run(async()=>{
   const definition = definitions.value[definitionIndex.value]
   if (!definition || !/^[1-9]\d*$/.test(newVersion.value)) throw new Error('请选择模板并填写正确的版本号')
@@ -104,10 +115,27 @@ function upload() { return run(async()=>{
   await uploadPhoto(templateBase+'/upload?'+query({id:definition.id,version:newVersion.value}),file.path,'模板上传失败')
   await load()
 }) }
-function publish(row) { return run(async()=>{
-  if (!await confirm('此版本发布后不可修改，阅读协议将开放给客户。确认已核对文件、模板编号及签署位置？')) return
-  await request(templateBase+'/publish',{method:'POST',data:{id:row.id,version:row.version,providerTemplateNo:provider.value,confirmed:true,...(legal(row)?{legalReviewReference:review.value}:{})}})
-  publishing.value = null; await load()
+function publish(row) { return run(async () => {
+  if (row.status === 'published' || publishing.value !== row) return
+  const prompt = reading(row)
+    ? '此版本发布后可公开阅读，重大更新标记不可修改。确认已核对文件？'
+    : '此版本发布后不可修改。确认已核对文件、模板编号和签署位置？'
+  if (!await confirm(prompt)) return
+  try {
+    await request(templateBase + '/publish', { method: 'POST', data: {
+      id: row.id, version: row.version, providerTemplateNo: provider.value, confirmed: true,
+      ...(reading(row) ? { requiresReconfirmation: requiresReconfirmation.value } : {}),
+      ...(legal(row) ? { legalReviewReference: review.value } : {}),
+    } })
+  } catch (error) {
+    if (error.statusCode !== 409) throw error
+    publishing.value = null
+    await load()
+    message.value = `${error.message}。请核对刷新后的模板版本与发布状态。`
+    return
+  }
+  publishing.value = null
+  await load()
 }) }
 function create() { return run(async()=>{
   const row = usable.value[selectedIndex.value]

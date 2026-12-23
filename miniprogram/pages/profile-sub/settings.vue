@@ -21,6 +21,7 @@
       </view>
     </view>
 
+    <ConsentPanel v-if="pageReady && consentId" :key="consentId" ref="consentPanel" personal :account="consentAccount" />
     <view class="logout-btn-box">
       <button class="logout-btn" @tap="handleLogout">退出登录</button>
     </view>
@@ -31,7 +32,8 @@
 import { ref, computed, onMounted } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import { useUserStore } from '@/stores/user'
-import { requireLogin, isLoggedIn, buildRedirectUrl } from '@/utils/auth'
+import { requireLogin, isLoggedIn, buildRedirectUrl, getCurrentUser } from '@/utils/auth'
+import ConsentPanel from '@/components/ConsentPanel.vue'
 import { APP_VERSION } from '@/utils/app-version'
 
 const userStore = useUserStore()
@@ -39,6 +41,9 @@ const cacheSize = ref('0KB')
 
 // 登录状态管理
 const pageReady = ref(false)
+const consentId = ref('')
+const consentPanel = ref<InstanceType<typeof ConsentPanel> | null>(null)
+const consentAccount = () => isLoggedIn() ? String(getCurrentUser()?.id || '') : ''
 const redirectUrl = ref('/pages/profile-sub/settings')
 let cachedRouteParams: Record<string, any> | null = null
 
@@ -156,6 +161,7 @@ const handleLogout = () => {
     content: '确定要退出登录吗？',
     success: (res) => {
       if (res.confirm) {
+        consentPanel.value?.reset()
         userStore.logout()
         uni.reLaunch({
           url: '/pages/index/index'
@@ -200,6 +206,8 @@ onLoad((options: any) => {
  * 页面显示时检查登录状态（从登录页返回时）
  */
 onShow(() => {
+  consentId.value = consentAccount()
+  if (consentId.value) void consentPanel.value?.refresh()
   if (!pageReady.value && cachedRouteParams && isLoggedIn()) {
     setupSettingsPage(cachedRouteParams)
   }

@@ -114,19 +114,7 @@
 			</view>
 
 			<!-- 用户协议 -->
-			<view class="agreement">
-				<checkbox-group @change="handleAgreementChange">
-					<label class="agreement-label">
-						<checkbox :checked="agreed" color="#FF9F29" />
-						<text class="agreement-text">
-							我已阅读并同意
-							<text class="link-text" @click.stop="viewAgreement('user')">《用户协议》</text>
-							和
-							<text class="link-text" @click.stop="viewAgreement('privacy')">《隐私政策》</text>
-						</text>
-					</label>
-				</checkbox-group>
-			</view>
+			<ConsentPanel ref="consentPanel" :account="consentAccount" :locked="loading" />
 
 			<!-- 注册按钮 -->
 			<button class="register-btn" :disabled="!canSubmit" @click="handleRegister">
@@ -143,13 +131,16 @@
 </template>
 
 <script setup lang="ts">
+import ConsentPanel from '@/components/ConsentPanel.vue'
+import { getCurrentUser } from '@/utils/auth'
 import { onLoad } from '@dcloudio/uni-app'
 import { resolveShareLanding } from '@/utils/share'
-import { ref, computed, onUnmounted } from 'vue'
+import { ref, computed, onUnmounted, watch } from 'vue'
 import { register, sendCode, type RegisterParams } from '@/api/auth'
 import { saveLoginInfo, handleLoginSuccess } from '@/utils/auth'
 import { validatePhone } from '@/utils/validation'
 import { VALIDATION_MESSAGES } from '@/constants/messages'
+import { createLoginConsentIntent } from '../../../shared/ui/consent-panel'
 
 // 表单数据
 const formData = ref({
@@ -170,7 +161,15 @@ const loading = ref(false)
 const codeSending = ref(false)
 const countdown = ref(0)
 const showPassword = ref(false)
-const agreed = ref(false)
+const consentPanel = ref<InstanceType<typeof ConsentPanel> | null>(null)
+const consentAccount = () => String(getCurrentUser()?.id || '')
+const intent = createLoginConsentIntent(() => consentPanel.value)
+watch(() => formData.value.phone, intent.clear, { flush: 'sync' })
+async function confirmSelectedAgreements(attempt: ReturnType<typeof intent.capture>, accountId: string) {
+	if (!attempt.current()) return
+	const message = await consentPanel.value?.confirmAfterLogin(attempt.selected, accountId, attempt.current)
+	if (message && attempt.current() && consentAccount() === accountId) await new Promise<void>(resolve => uni.showModal({ title: '协议确认提示', content: message, showCancel: false, complete: () => resolve() }))
+}
 
 // 定时器引用（用于页面卸载时清理）
 let countdownTimer: ReturnType<typeof setInterval> | null = null
@@ -184,7 +183,6 @@ const codeButtonText = computed(() => {
 
 // 是否可以提交
 const canSubmit = computed(() => {
-	if (!agreed.value) return false
 	// 使用统一验证工具验证手机号
 	const phoneValidation = validatePhone(formData.value.phone)
 	if (!phoneValidation.valid) return false
@@ -237,13 +235,8 @@ const handleSendCode = async () => {
 
 // 注册
 const handleRegister = async () => {
-	if (!agreed.value) {
-		uni.showToast({
-			title: '请先同意用户协议和隐私政策',
-			icon: 'none'
-		})
-		return
-	}
+	if (loading.value) return
+	const attempt = intent.capture()
 
 	// 验证密码长度（如果填写了密码）
 	if (formData.value.password && formData.value.password.length < 6) {
@@ -279,6 +272,7 @@ const handleRegister = async () => {
 
 		// 保存登录信息
 		saveLoginInfo(result.token, result.refreshToken, result.userInfo)
+		await confirmSelectedAgreements(attempt, String(result.userInfo.id))
 
 		uni.showToast({
 			title: '注册成功',
@@ -301,24 +295,15 @@ const handleRegister = async () => {
 
 // 去登录
 const goToLogin = () => {
+	intent.clear()
 	uni.navigateBack()
 }
 
-// 协议变更
-const handleAgreementChange = (e: any) => {
-	agreed.value = e.detail.value.length > 0
-}
 
-// 查看协议
-const viewAgreement = (type: 'user' | 'privacy') => {
-	const articleId = type === 'user' ? 'help_user_agreement' : 'help_privacy_policy'
-	uni.navigateTo({
-		url: `/pages/business/help/article?id=${articleId}`
-	})
-}
 
 // 页面卸载时清理定时器
 onUnmounted(() => {
+	intent.clear()
 	if (countdownTimer) {
 		clearInterval(countdownTimer)
 		countdownTimer = null
@@ -443,22 +428,6 @@ onUnmounted(() => {
 		}
 	}
 
-	.agreement {
-		margin: $uni-spacing-xl 0 $uni-spacing-lg;
-
-		.agreement-label {
-			display: flex;
-			align-items: flex-start;
-			gap: $uni-spacing-xs;
-
-			.agreement-text {
-				flex: 1;
-				font-size: $uni-font-size-xs;
-				color: $uni-text-color-placeholder;
-				line-height: 1.6;
-			}
-		}
-	}
 
 	.register-btn {
 		width: 100%;
