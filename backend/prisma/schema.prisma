@@ -4168,6 +4168,7 @@ model CommissionSettlementBatch {
   createdAt            DateTime                      @default(now())
   updatedAt            DateTime                      @updatedAt
   allocations          CommissionAllocation[]
+  pendingRecoveries    CommissionAdjustment[]
   settlementAccount    CooperationSettlementAccount? @relation("CommissionSettlementAccount", fields: [settlementAccountId], references: [id], onDelete: SetNull)
 
   @@index([partyId, partyRole, status, createdAt])
@@ -4180,6 +4181,10 @@ model CommissionAdjustment {
   kind            String @db.LongText
   amountCents     Int
   refundBasisCents Int?
+  pendingRecoveryCents Int?
+  recoveryBatchId String?
+  recoveryRefundNo String?
+  recoveryBatch CommissionSettlementBatch? @relation(fields: [recoveryBatchId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   reason          String @db.LongText
   sourceReference String?
   status          String    @default("pending")
@@ -4190,6 +4195,7 @@ model CommissionAdjustment {
   updatedAt       DateTime  @updatedAt
 
   @@unique([allocationId, sourceReference])
+  @@index([recoveryBatchId])
   @@index([allocationId, status])
   @@index([orderId, createdAt])
 }

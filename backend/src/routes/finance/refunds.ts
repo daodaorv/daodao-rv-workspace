@@ -674,7 +674,7 @@ async function reviewFinanceRefund(
       throw createHttpError(409, '退款缺少收费项明细，需财务补录后才能冲减分润')
     }
     const commissionableRefundCents = lockedRefund.commissionableAmount ?? lockedRefund.amount
-    await applyCommissionRefundAdjustment(tx, lockedRefund.orderId, lockedRefund.id, lockedRefund.amount, actor.id, commissionableRefundCents)
+    await applyCommissionRefundAdjustment(tx, lockedRefund.orderId, lockedRefund.id, lockedRefund.amount, actor.id, commissionableRefundCents, { rentalRefundNo: lockedRefund.refundNo })
     await recoverInviteRewardForRefund(tx, { orderType: 'rental', orderId: lockedRefund.orderId, orderNo: lockedRefund.orderNo, refundReference: lockedRefund.refundNo, refundAmountCents: lockedRefund.amount, paidAmountCents: lockedRefund.payment.amount, actorId: actor.id })
     await tx.paymentRefund.update({ where: { id: lockedRefund.id }, data: { commissionReviewStatus: 'applied' } })
 

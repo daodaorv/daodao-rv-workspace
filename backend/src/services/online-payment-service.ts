@@ -310,7 +310,7 @@ export async function settleOnlineRefund(notice: RefundNotice, source: 'notice' 
           await releaseDailyRentalCoupon(tx, { orderId: refund.orderId, days })
         }
       }
-      await applyCommissionRefundAdjustment(tx, refund.orderId, refund.id, refund.amount, refund.reviewedById, refund.commissionableAmount ?? refund.amount)
+      await applyCommissionRefundAdjustment(tx, refund.orderId, refund.id, refund.amount, refund.reviewedById, refund.commissionableAmount ?? refund.amount, { rentalRefundNo: refund.refundNo })
       await tx.orderStatusLog.create({ data: { orderId: refund.orderId, status: refund.order.status, message: `退款 ${refund.refundNo} 已审核完成，订单履约状态不变` } })
       await tx.paymentRefund.update({ where: { id: refund.id }, data: { commissionReviewStatus: 'applied' } })
     }
