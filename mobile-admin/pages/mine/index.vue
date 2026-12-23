@@ -10,6 +10,7 @@
     <view v-if="identityError" class="error">{{ identityError }}</view>
     <button v-if="identityError" class="action" @tap="loadIdentity">重新读取员工资料</button>
     <button v-if="canOpenRefunds" class="action refund-action" @tap="openRefunds">退款办理</button>
+    <ConsentPanel v-if="consentId" :key="consentId" ref="consentPanel" personal :account="getSessionAccountId" />
     <button class="action logout-action" @tap="logout">退出登录</button>
   </view>
 </template>
@@ -17,14 +18,19 @@
 <script setup>
 import { ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
-import { clearSession, request, requireSession } from '../../utils/api.js'
+import { clearSession, getSessionAccountId, request, requireSession } from '../../utils/api.js'
+import ConsentPanel from '../../components/ConsentPanel.vue'
 
 import { useStaffIdentity } from '../../utils/staff-identity.js'
 
 const { identity, identityError, loadIdentity } = useStaffIdentity()
 const error = ref('')
 const canOpenRefunds = ref(false)
+const consentId = ref('')
+const consentPanel = ref(null)
 async function load() {
+  consentId.value = getSessionAccountId()
+  if (consentId.value) void consentPanel.value?.refresh()
   if (!requireSession()) return
   error.value = ''
   canOpenRefunds.value = false
@@ -41,6 +47,8 @@ function openRefunds() {
 }
 
 function logout() {
+  consentPanel.value?.reset()
+  consentId.value = ''
   clearSession()
   canOpenRefunds.value = false
   requireSession()

@@ -22,18 +22,20 @@ function compile(path, exposed = '') {
 }
 
 const homeScript = compile('pages/index/index.vue', '\nexport { unreadCount, openNotifications }')
-const loginScript = compile('pages/auth/login.vue', '\nexport { agreed, loginType, usernameForm, handleLogin, handleWechatOneClickLogin, finishWechatLogin, handleOneClickLogin }')
+const loginScript = compile('pages/auth/login.vue', '\nexport { consentPanel, loginType, usernameForm, handleLogin, handleWechatOneClickLogin, finishWechatLogin, handleOneClickLogin }')
 const completeInfoScript = compile('pages/profile-sub/complete-info.vue', '\nexport { userInfo, handleSave, handleSkip }')
 const authScript = compile('utils/auth.ts')
 const authSessionScript = compile('utils/auth-session.ts')
+const consentScript = compile('../shared/ui/consent-panel.ts')
 
-function setup(destination = home, { platform = 'h5', isNewUser = true } = {}) {
+function setup(destination = home, { platform = 'h5', isNewUser = true, selections = {} } = {}) {
   const stack = []
   const storage = new Map()
   const listeners = new Map()
   const pending = []
   const timers = []
   const savedProfiles = []
+  const consentCalls = []
   const logger = { debug() {}, info() {}, error() {} }
   let show, load, unload, mount
 
@@ -66,7 +68,7 @@ function setup(destination = home, { platform = 'h5', isNewUser = true } = {}) {
   const deps = {
     vue: {
       ref: value => ({ value }), computed: fn => ({ get value() { return fn() } }),
-      onMounted: callback => { mount = callback }, onUnmounted() {}
+      onMounted: callback => { mount = callback }, onUnmounted() {}, watch() {}
     },
     '@dcloudio/uni-app': {
       onShow: callback => { show = callback },
@@ -107,12 +109,21 @@ function setup(destination = home, { platform = 'h5', isNewUser = true } = {}) {
   const authSession = run(authSessionScript)
   deps['./auth-session'] = deps['@/utils/auth-session'] = authSession
   const auth = deps['@/utils/auth'] = run(authScript)
+  deps['../../../shared/ui/consent-panel'] = run(consentScript)
   const page = run(homeScript)
   const signIn = ({ token = account.token, id = account.userInfo.id } = {}) => auth.saveLoginInfo(token, account.refreshToken, { id })
   const loginPage = () => {
     const page = run(loginScript)
     mount()
-    page.agreed.value = true
+    page.consentPanel.value = {
+      selections: () => selections,
+      clearSelections() {},
+      confirmAfterLogin: async (selected, id) => {
+        assert.equal(auth.getCurrentUser()?.id, id)
+        consentCalls.push({ selected, id })
+        return ''
+      }
+    }
     return page
   }
   const profilePage = () => {
@@ -121,7 +132,7 @@ function setup(destination = home, { platform = 'h5', isNewUser = true } = {}) {
     return page
   }
   return {
-    page, pending, stack, current, open, uni, auth, authSession, signIn, loginPage, profilePage, savedProfiles,
+    page, pending, stack, current, open, uni, auth, authSession, signIn, loginPage, profilePage, savedProfiles, consentCalls,
     show, unload, listeners, finishDelay: () => {
       const index = timers.findIndex(({ delay }) => delay === 1500)
       assert.notEqual(index, -1)
@@ -151,6 +162,14 @@ test('访客点击首页铃铛，已有账号登录后进入通知页并可返�
   assert.equal(fixture.current(), notifications)
   fixture.uni.navigateBack()
   assert.equal(fixture.current(), home)
+})
+
+test('登录保存本人账号后携带刚才主动勾选的隐私政策实际版本', async () => {
+  const selections = { privacy_policy: 3 }
+  const fixture = setup(home, { selections })
+  fixture.page.openNotifications()
+  await finishAccountLogin(fixture)
+  assert.deepEqual(fixture.consentCalls, [{ selected: selections, id: 'A' }])
 })
 
 for (const [action, handler] of [['保存', 'handleSave'], ['跳过', 'handleSkip']]) {

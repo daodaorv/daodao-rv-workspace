@@ -91,14 +91,14 @@
 					<view
 						class="sub-tab"
 						:class="{ active: phoneLoginMethod === 'code' }"
-						@click="phoneLoginMethod = 'code'"
+						@click="selectPhoneMethod('code')"
 					>
 						验证码
 					</view>
 					<view
 						class="sub-tab"
 						:class="{ active: phoneLoginMethod === 'password' }"
-						@click="phoneLoginMethod = 'password'"
+						@click="selectPhoneMethod('password')"
 					>
 						密码
 					</view>
@@ -222,25 +222,15 @@
 		</view>
 
 		<!-- 用户协议 -->
-		<view class="agreement">
-			<checkbox-group @change="handleAgreementChange">
-				<label class="agreement-label">
-					<checkbox :checked="agreed" color="#FF9F29" />
-					<text class="agreement-text">
-						我已阅读并同意
-						<text class="link-text" @click.stop="viewAgreement('user')">《用户协议》</text>
-						和
-						<text class="link-text" @click.stop="viewAgreement('privacy')">《隐私政策》</text>
-					</text>
-				</label>
-			</checkbox-group>
-		</view>
+		<ConsentPanel ref="consentPanel" :account="consentAccount" :locked="loading" />
 	</view>
 </template>
 
 <script setup lang="ts">
+import ConsentPanel from '@/components/ConsentPanel.vue'
+import { getCurrentUser } from '@/utils/auth'
 import { logger } from '@/utils/logger';
-import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import {
 	login,
 	loginWithCode,
@@ -257,6 +247,7 @@ import {
 import { saveLoginInfo, handleLoginSuccess, buildRedirectUrl, getRedirectUrl, NOTIFICATIONS_URL } from '@/utils/auth'
 import { validatePhone } from '@/utils/validation'
 import { VALIDATION_MESSAGES } from '@/constants/messages'
+import { createLoginConsentIntent } from '../../../shared/ui/consent-panel'
 
 // 平台信息
 const platform = ref<PlatformType>('h5')
@@ -288,7 +279,25 @@ const loading = ref(false)
 const codeSending = ref(false)
 const countdown = ref(0)
 const showPassword = ref(false)
-const agreed = ref(false)
+const consentPanel = ref<InstanceType<typeof ConsentPanel> | null>(null)
+const consentAccount = () => String(getCurrentUser()?.id || '')
+const intent = createLoginConsentIntent(() => consentPanel.value)
+let consentMethod = 'form'
+function useConsentMethod(method: string) {
+	if (consentMethod === method) return
+	consentMethod = method
+	intent.clear()
+}
+watch([loginType, phoneLoginMethod, () => phoneForm.value.phone, () => usernameForm.value.username], () => {
+	consentMethod = 'form'
+	intent.clear()
+}, { flush: 'sync' })
+
+async function confirmSelectedAgreements(attempt: ReturnType<typeof intent.capture>, accountId: string) {
+	if (!attempt.current()) return
+	const message = await consentPanel.value?.confirmAfterLogin(attempt.selected, accountId, attempt.current)
+	if (message && attempt.current() && consentAccount() === accountId) await new Promise<void>(resolve => uni.showModal({ title: '协议确认提示', content: message, showCancel: false, complete: () => resolve() }))
+}
 
 // 定时器引用（用于页面卸载时清理）
 let countdownTimer: ReturnType<typeof setInterval> | null = null
@@ -312,7 +321,6 @@ const codeButtonText = computed(() => {
 
 // 是否可以提交
 const canSubmit = computed(() => {
-	if (!agreed.value) return false
 
 	if (loginType.value === 'phone') {
 		// 手机号登录 - 使用统一验证工具
@@ -334,11 +342,18 @@ const canSubmit = computed(() => {
 onMounted(() => {
 	platform.value = getPlatform()
 	showOneClickLogin.value = supportOneClickLogin()
+	if (showOneClickLogin.value) consentMethod = platform.value
 	logger.debug('[登录页面] 当前平台', { platform: platform.value, supportOneClick: showOneClickLogin.value })
 })
 
 // 切换登录方式
+function selectPhoneMethod(method: 'code' | 'password') {
+	useConsentMethod('form')
+	phoneLoginMethod.value = method
+}
+
 const switchLoginType = (type: 'phone' | 'username') => {
+	useConsentMethod('form')
 	loginType.value = type
 	// 清空表单
 	phoneForm.value = { phone: '', code: '', password: '' }
@@ -389,13 +404,9 @@ const handleSendCode = async () => {
 
 // 登录
 const handleLogin = async () => {
-	if (!agreed.value) {
-		uni.showToast({
-			title: '请先同意用户协议和隐私政策',
-			icon: 'none'
-		})
-		return
-	}
+	if (loading.value) return
+	useConsentMethod('form')
+	const attempt = intent.capture()
 
 	try {
 		loading.value = true
@@ -423,6 +434,7 @@ const handleLogin = async () => {
 
 		// 保存登录信息
 		saveLoginInfo(result.token, result.refreshToken, result.userInfo)
+		await confirmSelectedAgreements(attempt, String(result.userInfo.id))
 
 		uni.showToast({
 			title: '登录成功',
@@ -445,14 +457,9 @@ const handleLogin = async () => {
 
 // 微信小程序官方一键登录：仅使用 wx.login code 换取服务端登录态
 const handleWechatOneClickLogin = async () => {
-
-	if (!agreed.value) {
-		uni.showToast({
-			title: '请先同意用户协议和隐私政策',
-			icon: 'none'
-		})
-		return
-	}
+	if (loading.value) return
+	useConsentMethod('weixin')
+	const attempt = intent.capture()
 
 	loading.value = true
 	try {
@@ -464,6 +471,7 @@ const handleWechatOneClickLogin = async () => {
 			if (!result.code) throw new Error('获取微信登录凭证失败')
 			const loginResult = await wechatLogin({ code: result.code })
 			saveLoginInfo(loginResult.token, loginResult.refreshToken, loginResult.userInfo)
+			await confirmSelectedAgreements(attempt, String(loginResult.userInfo.id))
 			uni.showToast({ title: '登录成功', icon: 'success' })
 			if (loginResult.userInfo.phone?.startsWith('wechat_')) {
 				pendingWechatLogin.value = { isNewUser: Boolean(loginResult.isNewUser) }
@@ -523,13 +531,9 @@ const handleWechatPhoneNumber = async (event: { detail: { errMsg?: string; code?
 
 // 一键登录（支付宝和抖音）
 const handleOneClickLogin = () => {
-	if (!agreed.value) {
-		uni.showToast({
-			title: '请先同意用户协议和隐私政策',
-			icon: 'none'
-		})
-		return
-	}
+	if (loading.value) return
+	useConsentMethod(platform.value)
+	const attempt = intent.capture()
 
 	loading.value = true
 
@@ -564,6 +568,7 @@ const handleOneClickLogin = () => {
 
 					// 保存登录信息
 					saveLoginInfo(result.token, result.refreshToken, result.userInfo)
+					await confirmSelectedAgreements(attempt, String(result.userInfo.id))
 
 					// 检查是否为新用户，新用户需要完善信息
 					if (result.isNewUser) {
@@ -635,6 +640,7 @@ const handleOneClickLogin = () => {
 
 					// 保存登录信息
 					saveLoginInfo(result.token, result.refreshToken, result.userInfo)
+					await confirmSelectedAgreements(attempt, String(result.userInfo.id))
 
 					// 检查是否为新用户，新用户需要完善信息
 					if (result.isNewUser) {
@@ -687,13 +693,7 @@ const handleOneClickLogin = () => {
 
 // H5第三方登录
 const handleThirdPartyLogin = (type: 'wechat' | 'alipay') => {
-	if (!agreed.value) {
-		uni.showToast({
-			title: '请先同意用户协议和隐私政策',
-			icon: 'none'
-		})
-		return
-	}
+	intent.clear()
 
 	loginType.value = 'phone'
 	phoneLoginMethod.value = 'code'
@@ -706,6 +706,7 @@ const handleThirdPartyLogin = (type: 'wechat' | 'alipay') => {
 
 // 忘记密码
 const handleForgetPassword = () => {
+	intent.clear()
 	uni.navigateTo({
 		url: '/pages/auth/reset-password'
 	})
@@ -713,26 +714,17 @@ const handleForgetPassword = () => {
 
 // 去注册
 const goToRegister = () => {
+	intent.clear()
 	uni.navigateTo({
 		url: '/pages/auth/register'
 	})
 }
 
-// 协议变更
-const handleAgreementChange = (e: any) => {
-	agreed.value = e.detail.value.length > 0
-}
 
-// 查看协议
-const viewAgreement = (type: 'user' | 'privacy') => {
-	const articleId = type === 'user' ? 'help_user_agreement' : 'help_privacy_policy'
-	uni.navigateTo({
-		url: `/pages/business/help/article?id=${articleId}`
-	})
-}
 
 // 页面卸载时清理定时器
 onUnmounted(() => {
+	intent.clear()
 	if (countdownTimer) {
 		clearInterval(countdownTimer)
 		countdownTimer = null
@@ -1073,23 +1065,7 @@ onUnmounted(() => {
 }
 
 // 用户协议
-.agreement {
-	margin-top: auto;
-	padding: $uni-spacing-xl 0;
 
-	.agreement-label {
-		display: flex;
-		align-items: flex-start;
-		gap: $uni-spacing-xs;
-
-		.agreement-text {
-			flex: 1;
-			font-size: $uni-font-size-xs;
-			color: $uni-text-color-placeholder;
-			line-height: 1.6;
-		}
-	}
-}
 
 // 链接文本
 .link-text {
