@@ -10,7 +10,7 @@
 
     <section class="panel">
       <h2>登录管理端</h2>
-      <router-link v-if="cooperationServiceEnabled && !handoffServicesEnabled" :to="{ name: 'partner-service-applications' }">合作商服务申请</router-link>
+      <router-link v-if="cooperationServiceEnabled && !handoffServicesEnabled" :to="{ name: 'partner-service-applications' }" @click="intent.clear">合作商服务申请</router-link>
       <el-alert v-if="errorMessage" type="error" :closable="false" :title="errorMessage" />
       <el-alert v-if="successMessage" type="success" :closable="false" :title="successMessage" />
       <el-form @submit.prevent="handleSubmit">
@@ -24,16 +24,19 @@
           进入工作台
         </el-button>
       </el-form>
+      <ConsentPanel ref="consentPanel" :account="consentAccount" :locked="loading" />
     </section>
   </div>
 </template>
 
 <script setup lang="ts">
-import { reactive, ref } from 'vue'
+import { reactive, ref, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import { ElAlert, ElButton, ElForm, ElFormItem, ElInput } from 'element-plus'
+import { ElAlert, ElButton, ElForm, ElFormItem, ElInput, ElMessageBox } from 'element-plus'
+import ConsentPanel from '@/shared/components/ConsentPanel.vue'
 import { useAuthStore } from '@/stores/auth'
 import { cooperationServiceEnabled, handoffServicesEnabled } from '@/config/business-features'
+import { createLoginConsentIntent } from '../../../../../shared/ui/consent-panel'
 
 const router = useRouter()
 const route = useRoute()
@@ -41,13 +44,19 @@ const authStore = useAuthStore()
 const loading = ref(false)
 const errorMessage = ref('')
 const successMessage = ref('')
+const consentPanel = ref<InstanceType<typeof ConsentPanel> | null>(null)
+const consentAccount = () => authStore.profile?.id ?? ''
 
 const form = reactive({
   phone: '13900000000',
   password: 'Passw0rd!',
 })
+const intent = createLoginConsentIntent(() => consentPanel.value)
+watch(() => form.phone, intent.clear, { flush: 'sync' })
 
 async function handleSubmit() {
+  if (loading.value) return
+  const attempt = intent.capture()
   loading.value = true
   errorMessage.value = ''
   successMessage.value = ''
@@ -58,6 +67,12 @@ async function handleSubmit() {
       password: form.password
     })
 
+    const account = consentAccount()
+    const notice = attempt.current() && await consentPanel.value?.confirmAfterLogin(attempt.selected, account, attempt.current)
+    if (notice && attempt.current() && account === consentAccount()) {
+      await ElMessageBox.alert(notice, '协议确认提示', { confirmButtonText: '知道了', showClose: false })
+        .catch(() => undefined)
+    }
     const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : '/'
     router.push(authStore.permissionSet.has('handoff.orders.self') ? '/cooperation-services/orders' : redirect)
   } catch (error) {

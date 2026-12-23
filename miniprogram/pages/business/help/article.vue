@@ -1,9 +1,10 @@
 <template>
 	<view v-if="agreementType" class="article-page">
 		<view class="agreement-card">
-			<text class="article-title">{{ agreementType === 'user_agreement' ? '用户协议' : '隐私政策' }}</text>
+			<text class="article-title">{{ agreementType === 'user_agreement' ? '服务协议' : '隐私政策' }}</text>
 			<text class="agreement-message">{{ pdfMessage }}</text>
 			<button class="primary-action" @click="openAgreementPdf">打开PDF协议</button>
+			<text class="agreement-message">{{ privacyHelp }}</text>
 		</view>
 	</view>
 	<view v-else class="article-page">
@@ -91,6 +92,7 @@
 <script setup lang="ts">
 import { callService } from '@/api/reception'
 import { API_BASE_URL } from '@/config/api'
+import { privacyHelp } from '../../../../shared/ui/consent-panel'
 import { logger } from '@/utils/logger';
 import { ref, computed } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'

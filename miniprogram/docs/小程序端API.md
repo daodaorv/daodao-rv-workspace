@@ -931,3 +931,9 @@ PC 管理端客户增值费用统一由 `ValueFee` 目录维护，包含租车�
 ## 2026-12-09 托管租赁推广收益
 
 本人分享的托管租赁订单采用统一可分配金额方案时，收益明细返回 `distributableBasisCents`（分）和 `shareBasisPoints`（万分比），与原分润金额、累计退款冲减、净应付一并展示。历史方案可以缺少这两个字段。订单分享奖励取创建订单时的营销规则快照，首单邀请奖励沿用独立事件。
+
+## 本人协议确认（2026-12-22）
+
+通过 api/consents.ts 的 getPublishedAgreements() 匿名读取 GET /api/v1/agreements/published，返回 consentRecordingEnabled（布尔值）和 documents，仅前者为 true 时调用本人接口。documents 每项含 businessType、title、version、pdfPath。路径相对 /api，未发布版本和路径为空。阅读 PDF 不产生确认。
+
+登录后 getMyConsents() 查询 GET /api/v1/agreements/me，confirmMyConsent({businessType, version, confirmed: true}) 向同路径 POST。user_agreement 和 privacy_policy 分别主动选择、分别提交。同版幂等，失败重查，版本变化重新选择，换号清空。两者返回 documents 和 records。状态 unpublished、required、confirmed、updated、reconfirm 分别表示未发布、首次待确认、当前版已确认、普通更新提示、重大更新待重确认。本人接口仅在已核验并加载草案的一次性隔离测试库显式启用。普通开发默认关闭，生产强制关闭，关闭时已登录请求返回 503，公共浏览保留。完整字段及错误见《跨端契约同步》本人协议确认章节。

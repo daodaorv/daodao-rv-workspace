@@ -1,3 +1,30 @@
+## v2026.12.23-consent-capability · 2026-12-23
+
+- 同步 docs/contract-sync.md、跨端共享业务定义.md、miniprogram/docs/小程序端API.md 和本记录。匿名目录新增布尔字段 data.consentRecordingEnabled，复用三端本人路由的装配判定，三端封装同步。权限、数据库和生产关闭边界不变。
+- agreement-consents.contract.test.ts 对照关闭及隔离启用场景校验目录字段和本人路由。回滚时同步撤销目录字段及三端读取逻辑，无需迁移。
+
+## v2026.12.22-consent-draft-isolation · 2026-12-22
+
+- 同步 `docs/contract-sync.md`、`跨端共享业务定义.md`、`miniprogram/docs/小程序端API.md` 和本记录。常规 Prisma schema 恢复基线，模型移到 `drafts/20261222000100_agreement_consent/model.prisma` 与 SQL 草案并存。正式 88 项迁移、部署流程和漂移门禁保持原样。
+- 本人接口使用参数化 SQL，仅隔离契约在加载草案后通过 `buildApp` 显式指定一次性库。核对测试环境、写入许可、隔离标识、本机连接、实际库名和表存在性。普通环境默认关闭，生产强制关闭，匿名目录与 PDF 仍可读。未增加生产开关。
+- 首轮类型检查发现测试账号 ID 引用缺失，恢复后依次通过 `npm run lint`、`npm run typecheck`、`npm run build --prefix admin-console`、上版所列 PC 测试（22 项）和后端契约测试（13 项）。三端无表开发、无表显式启用、有表未启用、错误库名、开发与生产强制关闭共 36 次本人请求返回 503，匿名目录均可读，显式启用的隔离契约通过。`daodao_test_run_25dd8ad7b0f6429cbf223628` 已核名并精确清理。
+- `node scripts/verify-w0-migrations.mjs` 退出 0，重复部署账本不变，原 MySQL 漂移门禁通过，`daodao_test_run_1251c923492242f68e7d3dfc` 已精确清理。小程序请求会话测试 7 项、移动端临时模拟换号探针 2 项通过。未跑全仓、持久环境或真机，移动管理端和小程序需在 HBuilderX 中人工编译验证。
+- 回滚时移除隔离测试装配和草案访问逻辑，保持常规 schema 与正式迁移一致，本人接口继续关闭。无持久数据变更。
+
+## v2026.12.22-consent-review · 2026-12-22
+
+- 本记录和 `docs/contract-sync.md` 补充会话切换、迁移草案位置与隔离验证方式。PC 共享 HTTP 层按发起会话合并刷新，换号后拒绝旧 401 重发、旧刷新回写和旧 JSON 返回。未更改业务接口字段或数据库模型。
+- 将建表草案移至 `docs/modules/contracts/drafts/20261222000100_agreement_consent/migration.sql`。常规 Prisma 部署仅扫描原 88 个迁移。隔离契约测试核对本地数据库身份后单独执行草案，未修改部署脚本或迁移持久库。
+- 依次通过 `npm run lint`、`npm run typecheck`、`npm run build --prefix admin-console`、`npm test --prefix admin-console -- tests/http.spec.ts tests/consents-session.spec.ts tests/auth.store.spec.ts tests/auth.api.spec.ts`（22 项）及下节相同后端契约命令（8 项）。新增迟到 401、刷新中切号、并发重试、低版本补发、并发发布与确认、三端生产配置装配断言。`daodao_test_run_e2ab93d0e1f14845b0ff1d59` 已核对身份并精确清理。小程序 `request-auth-session.test.ts` 7 项通过，临时移动端模拟确认探针 2 项通过。未跑全仓或真机，移动管理端和小程序需在 HBuilderX 中人工编译验证。
+- 回滚时同步停用本人确认并还原 HTTP 层、测试和文档。草案须留在自动部署目录之外，未授权生产建表或数据处理。
+
+## v2026.12.22-consent-records · 2026-12-22
+
+- 更新 `docs/contract-sync.md`、`跨端共享业务定义.md`、`miniprogram/docs/小程序端API.md` 和本记录。新增三端协议目录、本人查询与单文种确认封装，后端按会话限制本人，按发布版本计算普通更新和跨重大版本重确认。原发布接口仅对两种阅读协议增加不可变的 `requiresReconfirmation` 标记。
+- Prisma 新增 `AgreementConsent` 和迁移草案 `20261222000100_agreement_consent`，以账号、文种、版本为联合主键，不回填。生产本人读写关闭，公开阅读保留。未决定留存期限、注销删除时点及备份清理规则。页面接入另行验收。
+- 依次通过 `npm run lint`、`npm run typecheck`、`npm run build --prefix admin-console`、`npm test --prefix backend -- tests/agreement-consents.contract.test.ts tests/contract-template-management.contract.test.ts tests/contract-template-registry.test.ts`。3 文件 8 项通过，使用内存 OSS 和合成账号，MySQL `daodao_test_run_9ded7d7f818c40bea62f8d8f` 已核对身份并精确清理。未跑全仓测试，移动管理端和小程序需在 HBuilderX 中人工编译验证。
+- 回滚时同步还原路由、发布校验、三端封装及文档。未部署的迁移草案和模型一并还原。已写入数据不得直接删表，需先核准留存与备份方案。
+
 ## v2026.12.15-retired-entry-cleanup · 2026-12-15
 
 - 移除 PC 旧文本协议 POST/PATCH 路由，保留旧文本协议查询、法律合同、PDF 协议与电子合同路径。更新《跨端契约同步》，回归断言覆盖旧写入 404 和历史查询 200。综合验证及 Git 回滚范围见[系统模块记录](../system/CHANGELOG.md)。

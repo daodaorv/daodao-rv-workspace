@@ -49,7 +49,7 @@
       </nav>
     </aside>
 
-    <main id="admin-workspace" class="content">
+    <main id="admin-workspace" class="content" :class="{ 'content--consents': showConsents && !isPartner }">
       <header class="content__top">
         <label v-if="workspace?.scope === 'store'">工作门店
           <select :value="workspace.currentStoreId || ''" :disabled="switching" @change="changeStore">
@@ -65,9 +65,11 @@
             <strong>{{ authStore.displayName }}</strong>
             <span>{{ authStore.profile?.phone || (isPartner ? '服务商' : '平台管理员') }}</span>
           </div>
+          <button v-if="!isPartner" class="account-logout" type="button" :aria-expanded="showConsents" @click="showConsents = !showConsents">本人同意记录</button>
           <button class="account-logout" type="button" @click="handleLogout">退出</button>
         </div>
       </header>
+      <ConsentPanel v-if="showConsents && !isPartner" class="content__consents" personal :account="consentAccount" />
       <section class="content__body" :data-page-title="currentTitle" :data-page-section="currentSection" :aria-label="currentItemHelper">
         <div v-if="childError" class="shell-error" role="alert">
           <strong>页面加载失败</strong>
@@ -88,6 +90,7 @@ import { fetchWorkspace, switchWorkspace } from '@/api/auth'
 import zhCn from 'element-plus/es/locale/lang/zh-cn'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
+import ConsentPanel from '@/shared/components/ConsentPanel.vue'
 import { buildAuthorizedMenuGroups } from './app-shell-navigation'
 import { APP_VERSION } from '@/config/app-version'
 import brandLogo from '@/assets/ddrv-1c-horizontal-darkbg.svg'
@@ -135,6 +138,9 @@ async function changeStore(event: Event) {
   }
 }
 const isPartner = computed(() => authStore.permissionSet.has('handoff.orders.self'))
+const showConsents = ref(false)
+const consentAccount = () => authStore.profile?.id ?? ''
+watch(consentAccount, () => { showConsents.value = false })
 onMounted(() => { if (!isPartner.value) void loadWorkspace() })
 
 const expandedGroupKeys = ref(new Set<string>())
@@ -528,6 +534,15 @@ function handleLogout() {
   min-height: 0;
   padding: 18px 22px 12px;
   overflow: hidden;
+}
+
+.content--consents {
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+}
+
+.content__consents {
+  max-height: min(50vh, 420px);
+  overflow: auto;
 }
 
 .app-version {

@@ -531,7 +531,16 @@ PC唯一入口为“系统管理 → 合同与协议中心” `/system/contract-
 
 合同创建必须传templateVersion，引用已发布且绑定供应商的模板；冻结本地资产ID、PDF摘要、模板版本、供应商编号与必要业务参数。普通租赁仅从订单及车辆生成orderNo、tenantName、tenantIdentity、vehicleId、vehicleName、vehiclePlateNumber六个字段，不采信客户端覆盖值，不加入油量、里程及金额。发起前再次检查冻结PDF文件摘要；未绑定资产的旧草稿不能继续发送，需准备新版本；已签历史合同查询与归档不变。
 
-小程序登录、注册和设置中的用户协议/隐私政策旧阅读地址现打开统一发布PDF，公共读取只允许user_agreement和privacy_policy。未发布时明确提示，不回退旧帮助文本。当前不新增协议阅读同意的版本留痕机制，不把PDF打开等同用户同意或电子签完成。
+小程序登录、注册和设置中的用户协议/隐私政策旧阅读地址现打开统一发布PDF，公共读取只允许user_agreement和privacy_policy。未发布时明确提示，不回退旧帮助文本。打开 PDF 不产生同意或电子签记录。本人主动确认按以下契约独立留痕。
+
+#### 2026-12-22 本人协议确认（仅限隔离契约测试）
+
+- 匿名 `GET /api/v1/agreements/published` 返回 `data.consentRecordingEnabled: boolean` 和 `data.documents[]`。布尔值与三端本人路由共用同一启用判定，不暴露账号、环境或判定细节。仅为 true 时调用本人接口，关闭时保留公开阅读。文档每项为 `{businessType,title,version,pdfPath}`。文种限服务协议 `user_agreement` 和隐私政策 `privacy_policy`。未发布时版本和路径均为 null，已发布取该文种最高发布版本。路径相对 /api，PDF 响应头 X-Agreement-Version 标明实际版本。生产仍可公开阅读。
+- 小程序客户、PC 员工、移动员工分别在 `/api`、`/api/admin`、`/api/ops` 下使用 `GET /v1/agreements/me` 查询、`POST /v1/agreements/me` 确认。仅使用当前会话本人，员工跨管理端共享本人记录，无组织代签或他人查询。普通开发和常规测试默认关闭本人读写，生产强制关闭。有效会话访问关闭的本人接口返回 503，匿名目录和已发布 PDF 仍可读。
+- 登录后先查。每次仅提交 `{businessType,version,confirmed:true}`，版本为当前已发布整数。相同账号、文种和版本重试保留首次动作、来源与时间。400 表示输入无效，401/403 表示会话或身份无效，409 表示未发布或版本已变。部分成功不回滚，失败后重查，版本变化清空选择并重新展示，禁止自动替换版本提交。切换账号清空选择和记录并丢弃前一账号在途响应。PC 请求仅允许同一发起会话共享刷新和重试。若切换账号，旧请求的 401 不得触发新账号续期或重发，旧刷新结果不得改写或清除新会话。
+- 两个本人接口均返回 `data.documents[]`（businessType、version、status）和 `data.records[]`（businessType、version、action 固定 confirm、confirmedAt 为服务端 ISO 时间、source 为 miniprogram/admin/ops）。未发布为 unpublished 且 version 为 null，首次为 required，当前版已确认才为 confirmed。若上次确认后存在任一重大版本，为 reconfirm，即使其后还有普通版也须主动确认当前版。其余新版本为 updated，仅提示，保留真实历史版本。
+- 管理端沿用 `POST /v1/system/contract-templates/publish` 的原权限。仅上述两文种可逐版本传布尔 requiresReconfirmation，缺省为 false。已发布版本标记不可更改，禁止补发低版本，冲突返回 409。三端封装为 getPublishedAgreements、getMyConsents、confirmMyConsent。
+- 不补历史，不新增站内撤回接口。留存期限、注销后的删除时点和备份清理策略待确定。`docs/modules/contracts/drafts/20261222000100_agreement_consent/` 下的 `model.prisma` 和 `migration.sql` 仅供隔离验证，常规 schema 和 88 项正式迁移不含该模型或表。`npm test --prefix backend -- tests/agreement-consents.contract.test.ts` 先核对本机一次性库名与测试连接，单独加载 SQL 草案，再将已核对的库名作为 `buildApp` 的 `consentDraftDatabase` 选项显式传入。仅测试环境、允许测试写入、隔离标识有效、连接与实际库名匹配且草案表存在时启用。普通启动不传该选项。`node scripts/verify-w0-migrations.mjs` 使用另一个一次性库验证正式迁移与常规 schema。
 
 供应商凭证与开关仍由后端环境配置，界面只展示准备情况并提供已有沙箱检查。PDF不会自动上传到君子签，供应商模板内容、表单域和签署位置需人工核对；生产签署、企业认证、公网回调与小程序真机PDF打开尚需独立验收。本条优先于此前“上传模板已全面用于签约”的过度表述。
 

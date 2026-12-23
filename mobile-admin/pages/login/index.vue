@@ -11,6 +11,7 @@
     <view class="card">
       <input id="staff-login-phone" v-model="phone" type="number" maxlength="11" placeholder="请输入手机号" />
       <input id="staff-login-password" v-model="password" password placeholder="请输入密码" confirm-type="done" @confirm="submit" />
+      <ConsentPanel ref="consentPanel" :account="getSessionAccountId" :locked="busy" />
       <view v-if="error" class="error">{{ error }}</view>
       <button class="action action-primary" :loading="busy" :disabled="busy" @tap="submit">登录</button>
     </view>
@@ -19,14 +20,17 @@
 </template>
 
 <script setup>
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
-import { clearSession, getAccessToken, login, request } from '../../utils/api.js'
+import { clearSession, getAccessToken, getSessionAccountId, login, request } from '../../utils/api.js'
 import { openAfterLogin } from '../../utils/login-return.mjs'
+import ConsentPanel from '../../components/ConsentPanel.vue'
+import { createLoginConsentIntent } from '../../../shared/ui/consent-panel.ts'
 
 const handoffEnabled = import.meta.env.VITE_HANDOFF_SERVICES_ENABLED === 'true'
 const partnerServicesEnabled = handoffEnabled || (import.meta.env.VITE_COOPERATION_MANAGEMENT_ENABLED === 'true' && import.meta.env.VITE_UNIFIED_ACCEPTANCE_ENABLED === 'true')
 function openPartnerServices() {
+  intent.clear()
   uni.navigateTo({ url: handoffEnabled ? '/pages/cooperation/handoff' : '/pages/cooperation/applications' })
 }
 
@@ -34,6 +38,9 @@ const phone = ref('')
 const password = ref('')
 const busy = ref(false)
 const error = ref('')
+const consentPanel = ref(null)
+const intent = createLoginConsentIntent(() => consentPanel.value)
+watch(phone, intent.clear, { flush: 'sync' })
 
 onLoad(async () => {
   if (!getAccessToken()) return
@@ -60,13 +67,26 @@ async function submit() {
   }
   busy.value = true
   error.value = ''
+  const panel = consentPanel.value
+  const attempt = intent.capture()
+  const submittedPhone = phone.value.trim()
+  const confirm = panel?.prepareLoginConfirmation(attempt.selected, attempt.current)
   try {
-    await login(phone.value.trim(), password.value)
+    await login(submittedPhone, password.value)
   } catch (cause) {
     error.value = cause.message
+    return
   } finally {
     busy.value = false
   }
+
+  // The existing login helper navigates and does not return the authenticated profile.
+  const account = getSessionAccountId()
+  if (!account || !confirm || !attempt.current()) return
+  const profile = await request('/v1/users/profile').catch(() => null)
+  if (!attempt.current() || account !== getSessionAccountId() || profile?.id !== account || profile.phone !== submittedPhone) return
+  const notice = await confirm(account)
+  if (notice && attempt.current() && account === getSessionAccountId()) uni.showModal({ title: '协议确认提示', content: notice, showCancel: false })
 }
 </script>
 

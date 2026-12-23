@@ -218,6 +218,8 @@ export function resolveAdminActionCode(method: string, rawUrl: string, body?: un
 
 export function registerAdminActionPermissionHook(app: FastifyInstance) {
   app.addHook('preHandler', async (request) => {
+    // This exact route authenticates and checks staff identity itself, with no administrative action.
+    if (request.routeOptions.url === '/api/admin/v1/agreements/me') return
     await app.authenticate(request)
 
     if (request.method === 'GET' && /^\/v1\/media-library\/(folders|assets)$/.test(normalizeAdminPath(request.url)) && (request.query as { selectable?: unknown })?.selectable === 'true') {

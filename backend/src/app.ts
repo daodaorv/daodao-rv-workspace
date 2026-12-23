@@ -6,6 +6,7 @@ import { registerAftersaleGetV1OrdersIncidentsRoute, registerAftersalePostV1Orde
 import { registerAftersaleGetV1OrdersRenewalsRoute, registerAftersalePostV1OrdersRenewalsByIdReviewRoute } from './routes/aftersale/renewals.js'
 import { registerAftersalePatchV1OrdersIncidentsResolutionsByIdStatusRoute, registerAftersalePostV1OrdersIncidentsByIdResolutionRoute } from './routes/aftersale/resolutions.js'
 import { registerFinanceGetV1FinanceRefundsRoute, registerFinancePatchV1FinanceRefundsByIdReviewRoute, registerFinancePostV1FinanceRefundsByIdQueryRoute, registerFinancePostV1FinanceRefundsRoute, registerMobileFinanceRefundCapabilitiesRoute } from './routes/finance/refunds.js'
+import { consentDraftEnabled, registerAgreementConsents } from './routes/agreement-consents.js'
 import { registerPublishedAgreementRoutes } from './routes/published-agreements.js'
 import { registerPaymentNotifications } from './routes/payment-notifications.js'
 import { isPublicUploadPath } from './lib/public-upload-policy.js'
@@ -130,7 +131,7 @@ import type { AppConfig } from './config.js'
 import { validateSecurityConfig } from './config/security.js'
 import { safeLoggerOptions } from './lib/safe-logger.js'
 
-export async function buildApp(config: AppConfig) {
+export async function buildApp(config: AppConfig, options: { consentDraftDatabase?: string } = {}) {
   const allowedOrigins = validateSecurityConfig(config.nodeEnv, config.jwtSecret, config.corsAllowedOrigins.join(','))
   const app = Fastify({
     logger: {
@@ -185,6 +186,7 @@ export async function buildApp(config: AppConfig) {
     decorateReply: false
   })
   await app.register(prismaPlugin)
+  const enableConsents = await consentDraftEnabled(app, config, options.consentDraftDatabase)
   await app.register(responsePlugin)
   await app.register(authPlugin, { jwtSecret: config.jwtSecret })
   await registerPaymentNotifications(app)
@@ -200,7 +202,8 @@ export async function buildApp(config: AppConfig) {
     if (process.env.HANDOFF_SERVICES_ENABLED === 'true') await registerPartnerHandoffRoutes(instance)
     await registerCooperationPartnerServiceRoutes(instance)
     await registerAuthRoutes(instance, { refreshTokenTtlDays: config.refreshTokenTtlDays })
-    await registerPublishedAgreementRoutes(instance)
+    await registerPublishedAgreementRoutes(instance, enableConsents)
+    registerAgreementConsents(instance, 'miniprogram', enableConsents)
     await registerElectronicContractUserRoutes(instance)
     await registerUserRoutes(instance)
     await registerStoreRoutes(instance)
@@ -245,6 +248,7 @@ export async function buildApp(config: AppConfig) {
 
   const registerAdminRoutesPlugin: FastifyPluginAsync = async (instance) => {
     registerAdminActionPermissionHook(instance)
+    registerAgreementConsents(instance, 'admin', enableConsents)
     await registerCooperationManagementRoutes(instance)
     await registerCooperationAccountBindingRoutes(instance)
     await registerCooperationFinanceRoutes(instance)
@@ -317,6 +321,7 @@ export async function buildApp(config: AppConfig) {
       await registerHandoffDiscountRequests(instance)
     }
     await registerElectronicContractOpsRoutes(instance)
+    registerAgreementConsents(instance, 'ops', enableConsents)
     await registerContractTemplateRoutes(instance, true)
     await registerElectronicContractAdminRoutes(instance, true)
     await registerJunziqianReadinessRoutes(instance, true)
