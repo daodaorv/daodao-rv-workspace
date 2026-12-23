@@ -1,4 +1,5 @@
 import type { RouteLocationRaw, RouteRecordRaw } from 'vue-router'
+import { rentalCommissionEnabled } from '@/config/business-features'
 import { routes } from './routes'
 
 export function getRouteActionCode(route?: Pick<RouteRecordRaw, 'meta'> | null) {
@@ -25,5 +26,8 @@ export function getFirstAccessibleRouteLocation(permissionSet: Set<string>): Rou
   const protectedChildren = routes.flatMap((route) => route.children ?? [])
   const accessible = protectedChildren.find((route) => route.name && !route.redirect && canAccessRoute(route, permissionSet))
 
+  if (accessible?.name === 'rental-settlements' && !rentalCommissionEnabled) {
+    return { name: accessible.name, params: { panel: 'reconciliation' } }
+  }
   return accessible?.name ? { name: accessible.name } : { name: 'dashboard' }
 }

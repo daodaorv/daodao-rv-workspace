@@ -72,7 +72,7 @@ export async function registerCooperationPartnerServiceRoutes(app: FastifyInstan
       }) : []
     ])
     const posted = new Set((rental.length ? await app.prisma.order.findMany({
-      where: { id: { in: rental.map(row => row.orderId) }, status: 'completed',
+      where: { id: { in: rental.map(row => row.orderId) }, status: { in: ['completed', 'settled'] },
         attributionSnapshot: { path: '$.rentalCommissionPostedAt', not: Prisma.AnyNull } },
       select: { id: true }
     }) : []).map(order => order.id))

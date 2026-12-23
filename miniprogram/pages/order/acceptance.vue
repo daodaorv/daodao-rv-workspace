@@ -1,7 +1,7 @@
 <template>
   <view class="acceptance-page">
     <text v-if="message" class="acceptance-line">{{ message }}</text>
-    <button class="acceptance-button" :disabled="busy" @tap="loadList">刷新验收单</button>
+    <button v-if="enabled" class="acceptance-button" :disabled="busy" @tap="loadList">刷新验收单</button>
     <view v-for="record in records" :key="record.taskId" class="acceptance-section">
       <text class="acceptance-title">{{ actionLabels[record.action] || '车辆交接' }} · {{ record.taskNo }}</text>
       <button class="acceptance-button" :class="{ primary: !detail && record.taskId === firstUnsignedTaskId }" :disabled="busy" @tap="open(record.taskId)">{{ record.signed ? '查看已签资料' : '查看并签字' }}</button>
@@ -48,6 +48,7 @@ import { onLoad } from '@dcloudio/uni-app'
 import { get,post } from '../../utils/request'
 import { API_BASE_URL } from '../../config/api'
 import AcceptanceSignaturePad from '../../components/business/AcceptanceSignaturePad.vue'
+const enabled = import.meta.env.VITE_UNIFIED_ACCEPTANCE_ENABLED === 'true'
 const orderId=ref(''),taskId=ref(''),records=ref([]),detail=ref(null),images=ref({}),allPhotosLoaded=ref(false),busy=ref(false),message=ref('')
 const refusalReason=ref('')
 const decisions={accepted:'接收',conditional:'附问题接收',reinspect:'整改复验',rejected:'拒收'},ureaNames={full:'已加满',refill:'需补充',not_applicable:'不适用'}
@@ -86,6 +87,10 @@ const comparisons={new:'新增损伤',worsened:'旧伤加重',unverified:'待核
 const path=()=>'/v1/vehicle-acceptances/'+encodeURIComponent(taskId.value)
 const directTaskId = ref('')
 onLoad(options => {
+  if (!enabled) {
+    message.value = '车辆交接验收暂未开放'
+    return
+  }
   orderId.value = options.orderId || ''
   directTaskId.value = options.taskId || ''
   if (!uni.getStorageSync('token')) {
@@ -99,6 +104,7 @@ onLoad(options => {
   loadList()
 })
 async function loadList() {
+  if (!enabled) return
   const selected = taskId.value || directTaskId.value
   busy.value = true
   message.value = ''

@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+import { randomInt, randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { createApp } from '../src/app.js'
 import { postRentalCommissionAtCompletion, resolveRentalCommissionAtBooking } from '../src/services/rental-commission.js'
@@ -28,12 +28,16 @@ describe('租赁结算总表', () => {
 
   it('分润开关关闭时拒绝读取总表', async () => {
     vi.stubEnv('COMMISSION_MANAGEMENT_ENABLED', 'false')
-    const response = await app.inject({ url, headers: { authorization } })
-    expect(response.statusCode).toBe(503)
+    for (const suffix of ['', '/export', '/batches/unknown']) {
+      const response = await app.inject({ url: url + suffix, headers: { authorization } })
+      expect(response.statusCode).toBe(503)
+    }
   })
 
   it('导出单个带固定科目列的总表，科目筛选不影响导出', async () => {
     vi.stubEnv('COMMISSION_MANAGEMENT_ENABLED', 'true')
+    vi.stubEnv('COOPERATION_MANAGEMENT_ENABLED', 'true')
+    vi.stubEnv('UNIFIED_ACCEPTANCE_ENABLED', 'true')
     const request = (suffix: string) => app.inject({ url: url + suffix, headers: { authorization } })
     const list = await request('?subject=__nonexistent__')
     expect(list.statusCode).toBe(200)
@@ -45,6 +49,112 @@ describe('租赁结算总表', () => {
     expect(exportWithFilter.payload).toBe(exportWithoutFilter.payload)
     expect(exportWithFilter.payload.split('\r\n')[0]).toContain('"托管应付","合作商分润应付","底价应付"')
     expect(exportWithFilter.payload.split('\r\n')[0]).toContain('"门店服务费","异地还车费","保险费"')
+    expect(exportWithFilter.payload.split('\r\n')[0]).toContain('"取还服务费","停车费"')
+  })
+
+  it('纯租赁只允许平台授权人员访问，门店、无权限总部和匿名请求均不可读取', async () => {
+    vi.stubEnv('COMMISSION_MANAGEMENT_ENABLED', 'true')
+    vi.stubEnv('COOPERATION_MANAGEMENT_ENABLED', 'false')
+    const admin = await app.prisma.account.findUniqueOrThrow({ where: { phone: '13900000000' } })
+    const store = await app.prisma.store.findFirstOrThrow({ where: { status: 'active' } })
+    for (const staffScope of ['store', 'headquarters']) {
+      const phone = '139' + randomInt(10000000, 99999999)
+      await app.prisma.account.create({ data: {
+        phone, passwordHash: admin.passwordHash, nickname: '对账范围测试', userType: 'staff', staffScope,
+        roles: staffScope === 'store' ? [{ id: 1, code: 'store_operator', name: '门店运营', type: 'admin' }] : [],
+        ...(staffScope === 'store' ? { staffStores: { create: { storeId: store.id } } } : {})
+      } })
+      const login = await app.inject({ method: 'POST', url: '/api/v1/auth/login', payload: { phone, password: 'Passw0rd!' } })
+      expect(login.statusCode, login.body).toBe(200)
+      const headers = { authorization: 'Bearer ' + login.json().data.token }
+      if (staffScope === 'store') {
+        expect((await app.inject({ method: 'PUT', url: '/api/v1/auth/workspace', headers, payload: { storeId: store.id } })).statusCode).toBe(200)
+      }
+      for (const suffix of ['', '/export', '/batches/unknown']) {
+        expect((await app.inject({ url: url + suffix })).statusCode).toBe(401)
+        expect((await app.inject({ url: url + suffix, headers })).statusCode).toBe(403)
+      }
+    }
+  })
+
+  it('纯租赁按同一范围裁剪明细、统计、批次检索和导出，整批校验收款人和入账来源', async () => {
+    vi.stubEnv('COMMISSION_MANAGEMENT_ENABLED', 'true')
+    vi.stubEnv('COOPERATION_MANAGEMENT_ENABLED', 'false')
+    vi.stubEnv('UNIFIED_ACCEPTANCE_ENABLED', 'true')
+    const db = app.prisma
+    const account = await db.account.findFirstOrThrow({ where: { userType: 'customer' } })
+    const vehicle = await db.vehicle.findFirstOrThrow()
+    const plan = await db.commissionPlan.create({ data: {
+      planNo: randomUUID(), version: 1, businessType: 'vehicle_rental', basisType: 'fee_items', participants: [],
+      settlementTrigger: 'order_completed_refund_window', settlementCycle: 'monthly', refundAdjustmentRule: 'proportional',
+      snapshot: {}, createdById: account.id
+    } })
+    const makeOrder = (posted = true) => db.order.create({ data: {
+      orderNo: randomUUID(), accountId: account.id, vehicleId: vehicle.id, pickupStoreId: vehicle.storeId, returnStoreId: vehicle.storeId,
+      pickupTime: new Date(), returnTime: new Date(), status: 'settled', actualAmount: 50000, totalAmount: 50000,
+      contactName: '测试租客', contactPhone: '', commissionPlanId: plan.id,
+      attributionSnapshot: posted ? { rentalCommissionPostedAt: new Date().toISOString() } : {}
+    } })
+    const order = await makeOrder()
+    const batch = await db.commissionSettlementBatch.create({ data: {
+      statementNo: randomUUID(), partyId: account.id, partyRole: 'user', totalCents: 12345, createdById: account.id
+    } })
+    const allocation = { orderId: order.id, orderNo: order.orderNo, planId: plan.id, planVersion: 1, basisCents: 50000,
+      basisPoints: 1000, amountCents: 5000, adjustmentCents: 123, status: 'approved', planSnapshot: {},
+      feeSnapshot: { stores: [{ id: 'direct', name: '直营测试门店', storeType: 'direct' }] } }
+    await db.commissionAllocation.createMany({ data: [
+      { ...allocation, partyRole: 'user', partyId: account.id, settlementBatchId: batch.id },
+      { ...allocation, partyRole: 'platform', partyId: 'platform' },
+      { ...allocation, partyRole: 'store', partyId: 'direct' },
+      ...['vehicle_source', 'vehicle_source_floor', 'operator', 'distributor', 'store'].map(partyRole =>
+        ({ ...allocation, partyRole, partyId: 'hidden-' + partyRole }))
+    ] })
+    const read = (suffix: string) => app.inject({ url: url + suffix, headers: { authorization } })
+    const list = async (keyword: string, extra = '') => (await read('?keyword=' + keyword + extra)).json().data
+    const detail = () => read('/batches/' + batch.id)
+    const result = await list(order.orderNo, '&scope=all')
+    expect(result.total).toBe(3)
+    expect(result.items).toEqual(expect.arrayContaining([
+      expect.objectContaining({ subject: 'store_commission', internal: true }), expect.objectContaining({ subject: 'platform' }),
+      expect.objectContaining({ subject: 'promotion', amountCents: 4877, settlementBatchId: batch.id, referenceNo: batch.statementNo })
+    ]))
+    expect((await list(batch.statementNo, '&pageSize=1')).total).toBe(3)
+    for (const subject of ['partner_points', 'partner_floor', 'operator', 'channel', 'handover', 'parking']) {
+      expect(await list(order.orderNo, '&subject=' + subject)).toEqual({ items: [], total: 0 })
+    }
+    const csv = (await read('/export?keyword=' + order.orderNo + '&subject=partner_points')).payload
+    expect(csv).toContain(batch.statementNo)
+    expect(csv).not.toMatch(/hidden-|合作商分润应付|底价应付|经营方剩余分润|渠道剩余分润|取还服务费|停车费/)
+    const visible = (await detail()).json().data
+    expect(visible).toMatchObject({ totalCents: 12345, partyId: account.id, allocations: [{ amountCents: 5000, adjustmentCents: 123 }] })
+    expect(visible).not.toHaveProperty('settlementAccount')
+    const bank = await db.cooperationSettlementAccount.create({ data: {
+      accountType: 'bank', accountName: '隔离测试', accountNumber: randomUUID(),
+      partner: { create: { partnerNo: randomUUID(), name: '测试合作方', entityType: 'company', entityName: '测试主体',
+        contactName: '测试联系人', contactPhone: '', createdById: account.id, updatedById: account.id } }
+    } })
+    await db.commissionSettlementBatch.update({ where: { id: batch.id }, data: { settlementAccountId: bank.id } })
+    expect((await detail()).statusCode).toBe(404)
+    expect((await list(batch.statementNo)).total).toBe(0)
+    await db.commissionSettlementBatch.update({ where: { id: batch.id }, data: { settlementAccountId: null } })
+    const second = await makeOrder(false)
+    const mixed = await db.commissionAllocation.create({ data: {
+      ...allocation, orderId: second.id, orderNo: second.orderNo, partyRole: 'user', partyId: account.id, settlementBatchId: batch.id
+    } })
+    expect((await detail()).statusCode).toBe(404)
+    expect(await list(batch.statementNo)).toEqual({ items: [], total: 0 })
+    expect((await list(order.orderNo, '&subject=promotion')).items).toMatchObject([{ referenceNo: order.orderNo, settlementBatchId: null, amountCents: 4877 }])
+    expect((await read('/export?keyword=' + order.orderNo)).payload).not.toContain(batch.statementNo)
+    await db.order.update({ where: { id: second.id }, data: { attributionSnapshot: { rentalCommissionPostedAt: new Date().toISOString() } } })
+    expect((await detail()).json().data.allocations).toHaveLength(2)
+    for (const fields of [{ partyId: 'another-user' }, { partyId: account.id, partyRole: 'distributor' }, { partyRole: 'user', planId: 'unknown' }]) {
+      await db.commissionAllocation.update({ where: { id: mixed.id }, data: fields })
+      expect((await detail()).statusCode).toBe(404)
+    }
+    vi.stubEnv('COOPERATION_MANAGEMENT_ENABLED', 'true')
+    vi.stubEnv('UNIFIED_ACCEPTANCE_ENABLED', 'false')
+    expect((await list(order.orderNo)).total).toBe(8)
+    expect((await read('/export?keyword=' + order.orderNo)).payload).not.toMatch(/取还服务费|停车费/)
   })
 
   it('托管新方案保留合同来源并拒绝方案级固定车主比例或经营方', async () => {

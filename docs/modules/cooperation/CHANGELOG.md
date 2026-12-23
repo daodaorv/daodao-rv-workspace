@@ -1,3 +1,10 @@
+## 2026-12-23 · 纯租赁对账与合作摘要 v1.1
+
+- 更新 `docs/contract-sync.md`、`miniprogram/docs/小程序端API.md` 和本记录。PC 在分润开、合作关时只注册租赁对账面板，继续要求平台范围和 `commission.manage`。列表、统计、批次检索及 CSV 按服务端范围过滤，直营门店以同一门店的冻结标识为准。新增只读 `GET /api/admin/v1/commission/rental-reconciliation/batches/:id` 和 PC 封装，仅返回完整可证实的个人租赁批次。混批不拆分、不重算。
+- 合作摘要按原入账标记识别已完成及已结算订单，移动管理端示例补齐默认关闭的分润开关。保留普通收益、历史冲减、通用批次、独立取还车、授权历史列表和报价查询。没有数据库结构、资金算法或权限变更。
+- 非界面验证采用 `npm --prefix backend test -- tests/rental-reconciliation.contract.test.ts tests/cooperation-handover-snapshot.test.ts`，隔离 MySQL 通过 18 项并核清理。`npm --prefix admin-console test -- tests/rental-reconciliation-route.spec.ts` 通过 4 项。整合版完整门禁、HBuilderX 和真机验证另记，不以此前版本的测试代替。
+- 回滚时一并撤回本版后端过滤、专用详情、管理端路由和调用方、示例配置、回归及契约文档。无需回滚数据或重算历史账务。
+
 ## 2026-12-19 · 合作方账号手机号校验 v1.0
 
 - 《跨端契约同步》记录新增与恢复绑定、合作方自助和授权交接的手机号门槛。PC 候选标明未绑定手机号，小程序引导并在绑定返回后恢复查询，移动管理端在合作方登录前检查号码。

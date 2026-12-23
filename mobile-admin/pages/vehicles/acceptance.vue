@@ -1,7 +1,8 @@
 <template>
   <view class="screen direction-b-screen"
     ><view v-if="error" class="error">{{ error }}</view
-    ><view class="card"
+    ><view v-if="!enabled" class="card">车辆入场验收暂未开放</view
+    ><template v-else><view class="card"
       ><picker
         :disabled="!!origin.scene"
         :range="scenes"
@@ -52,8 +53,8 @@
       <VehicleAcceptanceDraft :key="openedTask" :taskId="openedTask" :autoOpen="true" :directionBHandoff="true" />
     </view><view class="card"
       ><view>入场记录</view><button size="mini" @tap="load(1)">刷新</button
-      ><view v-if="!rows.length">暂无记录</view
-      ><view v-for="row in rows" :key="row.id" class="row"
+      ><view v-if="!visibleRows.length">暂无记录</view
+      ><view v-for="row in visibleRows" :key="row.id" class="row"
         ><view>{{ nameOf(row.scene) }} · {{ row.licensePlate || row.vin || '待核对车辆' }}</view
         ><view>{{ states[row.status] || '办理中' }} {{ row.task?.taskNo }}</view
         ><button v-if="openedTask !== row.taskId" size="mini" @tap="openedTask = row.taskId">打开验收资料</button><button
@@ -66,19 +67,21 @@
         </button></view
       ><button v-if="page > 1" size="mini" @tap="load(page - 1)">上一页</button
       ><button v-if="rows.length === 30" size="mini" @tap="load(page + 1)">下一页</button></view
-    ></view
+    ></template></view
   >
 </template>
 <script setup>
-import { reactive, ref } from 'vue'
+import { computed, reactive, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import { request, requireSession } from '../../utils/api.js'
 import VehicleAcceptanceDraft from '../../components/VehicleAcceptanceDraft.vue'
+const acceptanceEnabled = import.meta.env.VITE_UNIFIED_ACCEPTANCE_ENABLED === 'true'
+const cooperationEnabled = import.meta.env.VITE_COOPERATION_MANAGEMENT_ENABLED === 'true'
 const entries = (keys, names) => keys.split(' ').map((key, i) => ({ key, name: names.split(' ')[i] })),
   scenes = entries(
     'partner_supply cooperation_service hosting_owner showroom consignment',
     '合作方直接供车 合作服务入库 托管车入场 新车样车接收 二手寄售接收'
-  ),
+  ).filter(scene => cooperationEnabled || scene.key !== 'cooperation_service'),
   details = entries(
     'handoverName location documents configuration disclosure deliveryList',
     '移交人 接收位置／库位 随车证件与权属材料 实际配置与选装件 车况披露与缺件 交货清单'
@@ -113,11 +116,14 @@ const path = '/ops/v1/vehicle-intakes',
   rows = ref([]),
   error = ref(''),
   busy = ref(false)
+const visibleRows = computed(() => cooperationEnabled ? rows.value : rows.value.filter(row => row.scene !== 'cooperation_service'))
+const enabled = computed(() => acceptanceEnabled && (cooperationEnabled || origin.scene !== 'cooperation_service'))
 onLoad((q) => {
   for (const k of ['scene', 'sourceId', 'storeId', 'vehicleId', 'licensePlate'])
     if (q?.[k]) origin[k] = form[k] = q[k]
 })
 async function load(n) {
+  if (!enabled.value) return
   try {
     const data = await request(path, {
       data: {
@@ -133,6 +139,7 @@ async function load(n) {
   }
 }
 async function search() {
+  if (!enabled.value) return
   try {
     const res = await request('/ops/v1/brand-models', {
       data: { keyword: keyword.value, page: 1, pageSize: 50 }
@@ -145,7 +152,7 @@ async function search() {
   }
 }
 onShow(async () => {
-  if (!requireSession()) return
+  if (!enabled.value || !requireSession()) return
   try {
     stores.value = (await request('/ops/v1/vehicles/intake-stores')).stores
     if (!form.storeId && stores.value.length === 1) form.storeId = stores.value[0].id
@@ -156,6 +163,7 @@ onShow(async () => {
   await load(1)
 })
 async function create(previous) {
+  if (!enabled.value || (!cooperationEnabled && (previous || form).scene === 'cooperation_service')) return
   error.value = ''
   busy.value = true
   try {

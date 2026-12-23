@@ -948,7 +948,7 @@ test('服务单车辆入库从授权详情锁定门店和车牌，使用车辆�
     }
   })
   const run = code => runInContext(code, ctx)
-  run(pageScript('vehicles/intake'))
+  run(pageScript('vehicles/intake', cooperationTestFlags))
   load({ application: 'application1', storeId: 'other-store', licensePlate: '粤A错误' })
   await show()
   assert.equal(calls[1].path, '/ops/v1/vehicles/cooperation-intakes/application1')
@@ -962,6 +962,44 @@ test('服务单车辆入库从授权详情锁定门店和车牌，使用车辆�
   assert.equal(save.options.data.storeId, 'store1')
   assert.equal(save.options.data.licensePlate, '粤A22345')
   assert.deepEqual(redirects, ['/pages/vehicles/detail?id=vehicle1'])
+})
+
+test('移动端关闭验收或合作后，车辆入场直达不请求关闭功能', async () => {
+  for (const [flags, query, expected] of [
+    [{}, {}, []],
+    [{ VITE_UNIFIED_ACCEPTANCE_ENABLED: 'true' }, { scene: 'cooperation_service' }, []],
+    [{ VITE_UNIFIED_ACCEPTANCE_ENABLED: 'true' }, { scene: 'consignment' }, ['/ops/v1/vehicles/intake-stores', '/ops/v1/brand-models', '/ops/v1/vehicle-intakes']],
+  ]) {
+    let load, show
+    const paths = []
+    const ctx = createContext({
+      ref: value => ({ value }), reactive: value => value, computed: get => ({ get value() { return get() } }),
+      onLoad: fn => { load = fn }, onShow: fn => { show = fn }, requireSession: () => true,
+      request: async path => { paths.push(path); return { stores: [], items: [] } },
+    })
+    runInContext(pageScript('vehicles/acceptance', flags), ctx)
+    load(query)
+    await show()
+    assert.deepEqual(paths, expected)
+  }
+})
+
+test('移动端关合作时，合作入库旧直达被拦截，普通车辆入库继续加载', async () => {
+  for (const application of ['合作单', '']) {
+    let load, show
+    const paths = []
+    const ctx = createContext({
+      ref: value => ({ value }), reactive: value => value,
+      onLoad: fn => { load = fn }, onShow: fn => { show = fn },
+      vehicleStatuses: { offline: '离线' }, createVehicleDescriptionUploads: () => ({ used: [] }),
+      requireSession: () => true, getSessionAccountId: () => 'staff1',
+      request: async path => { paths.push(path); return { stores: [], items: [], pagination: { pages: 1 } } },
+    })
+    runInContext(pageScript('vehicles/intake'), ctx)
+    load({ application })
+    await show()
+    assert.deepEqual(paths, application ? [] : ['/ops/v1/vehicles/intake-stores', '/ops/v1/brand-models'])
+  }
 })
 
 test('验收表单保存断网后按员工、任务和原版本恢复，再次同步清除暂存', async () => {

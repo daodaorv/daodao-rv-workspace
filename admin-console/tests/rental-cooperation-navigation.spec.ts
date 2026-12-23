@@ -3,6 +3,7 @@ import { createMemoryHistory, createRouter, type RouteRecordRaw } from 'vue-rout
 
 const permissions = new Set(['vehicles.manage', 'commission.manage', 'cooperation.partners.manage'])
 const planPath = '/finance/rental-settlements/plans'
+const reconciliationPath = '/finance/rental-settlements/reconciliation'
 const partnersPath = '/cooperation-services/partners'
 const ordersPath = '/cooperation-services/orders'
 const applyPath = '/cooperation-services/apply'
@@ -23,7 +24,7 @@ async function loadRoutes(cooperation: string, commission: string, acceptance: s
     return { path: route.path, ...(route.alias ? { alias: route.alias } : {}), name: route.name, meta: route.meta, component: {}, children: route.children?.map(withoutComponents) }
   }
   const router = createRouter({ routes: routes.map(withoutComponents), history: createMemoryHistory() })
-  const menu = buildAuthorizedMenuItems(permissions).map(item => item.to)
+  const menu = buildAuthorizedMenuItems(permissions, true).map(item => item.to)
   return { router, menu }
 }
 
@@ -44,14 +45,22 @@ describe('分润和合作服务导航', () => {
     expect(buildAuthorizedMenuItems(new Set(['handoff.orders.self','vehicles.manage'])).map(item=>item.to)).toEqual([ordersPath])
   })
 
-  it('缺少合作开关时不注册菜单或业务路由', async () => {
+  it('仅分润开启时提供总部租赁对账，关闭其他合作菜单和路由', async () => {
     const { router, menu } = await loadRoutes('', 'true', 'true')
     expect(menu).toContain('/vehicles')
     expect(paths.every(path => !menu.includes(path))).toBe(true)
-    expect(router.hasRoute('rental-settlements')).toBe(false)
+    expect(menu).toContain(reconciliationPath)
+    const reconciliation = router.resolve(reconciliationPath)
+    expect(reconciliation.name).toBe('rental-settlements')
+    expect(reconciliation.params.panel).toBe('reconciliation')
+    expect(reconciliation.meta).toMatchObject({ requiresAuth: true, actionCode: 'commission.manage', dataScopeType: 'platform' })
+    expect(router.resolve(planPath).name).not.toBe('rental-settlements')
     expect(router.hasRoute('cooperation-profiles')).toBe(false)
     expect(router.hasRoute('cooperation-service-orders')).toBe(false)
     expect(router.hasRoute('partner-service-applications')).toBe(false)
+    const { buildAuthorizedMenuItems } = await import('../src/layouts/app-shell-navigation')
+    expect(buildAuthorizedMenuItems(permissions, false).map(item => item.to)).not.toContain(reconciliationPath)
+    expect(buildAuthorizedMenuItems(new Set(['finance.view']), true).map(item => item.to)).not.toContain(reconciliationPath)
   })
 
   it('仅启用合作档案与规则时保留分润和服务执行隔离', async () => {

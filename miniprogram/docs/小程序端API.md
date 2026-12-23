@@ -10,7 +10,7 @@
 
 ## 2026-12-03 合作商服务结算摘要和租赁分润明细
 
-- 合作与统一验收开关同时启用时，已绑定合作档案的账号可以调用 `GET /api/v1/cooperation/my-handover`。服务单按已绑定档案及当前门店范围过滤，平台租赁收益摘要按档案隔离。
+- 合作与统一验收开关同时启用时，已绑定合作档案的账号可以调用 `GET /api/v1/cooperation/my-handover`。服务单按已绑定档案及当前门店范围过滤，平台租赁收益摘要按档案隔离。分润关闭时 `rental` 为空。开启时 `rental[].posted` 仅在订单为 `completed` 或 `settled` 且存在原 `rentalCommissionPostedAt` 标记时为真，金额及冲减不变。
 - 小程序只提供只读摘要。请在电脑端或移动管理端发起合作商服务申请。
 - 分润开关启用时，`GET /api/v1/commission/my-earnings?rentalPromotion=true` 只查本人分享归因的租赁分润。用 `postedAt` 显示入账，用 `settledAt` 显示已结算。托管收入明细按履约合同快照返回 `revenueSharePercent`。
 - 上述页面和接口已按隔离分支确认结构接入，生产开关保持关闭。

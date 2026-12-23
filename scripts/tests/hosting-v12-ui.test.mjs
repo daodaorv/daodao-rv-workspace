@@ -13,11 +13,12 @@ const plans = [
   { code: 'B', revenueSharePercent: 40, maintenanceBy: 'owner' }
 ]
 
-function runView(path, names, stubs = {}, globals = {}) {
+function runView(path, names, stubs = {}, globals = {}, env = {}) {
   const source = read(path)
   const script = path.endsWith('.vue') ? source.match(/<script[^>]*>([\s\S]*?)<\/script>/)[1] : source
   const exports = {}
-  const code = ts.transpileModule(script.replace('import.meta.glob', 'glob') + `\nObject.assign(exports, { ${names} })`, {
+  const vmScript = script.replace('import.meta.glob', 'glob').replaceAll('import.meta.env', 'env')
+  const code = ts.transpileModule(vmScript + `\nObject.assign(exports, { ${names} })`, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
   }).outputText
   const vue = {
@@ -26,7 +27,7 @@ function runView(path, names, stubs = {}, globals = {}) {
     onMounted() {}, reactive: value => value
   }
   runInNewContext(code, {
-    exports, Error, require: id => id === 'vue' ? vue : stubs[id] ?? {},
+    exports, env, Error, require: id => id === 'vue' ? vue : stubs[id] ?? {},
     onShow() {}, defineExpose() {}, ...globals
   })
   return exports
@@ -270,24 +271,33 @@ test('小程序忽略账号已变化但新请求尚未启动时返回的旧错�
 })
 
 test('移动审核仅对符合服务端字段的旧申请展示退回入口，保留历史比例', () => {
-  const identity = { value: { permissions: ['hosting.owner_car.review'] } }
   const path = mobile + 'pages/hosting/owner-car.vue'
-  const ui = runView(path, 'canReturnLegacy, hasNewPlan, statusNames', {
-    '@dcloudio/uni-app': { onShow() {}, onHide() {} },
-    '../../utils/staff-identity.js': { useStaffIdentity: () => ({ identity }) }
-  })
-  for (const revenueSharePercent of [null, 60, 70]) {
-    const row = { revenueSharePercent, status: 'verified', assetStatus: 'pending' }
-    assert.equal(ui.canReturnLegacy(row), true)
-    assert.equal(ui.hasNewPlan(row), false)
-    assert.equal(ui.statusNames[row.status], '已核验')
-    assert.equal(ui.canReturnLegacy({ ...row, status: 'rejected' }), false)
-    assert.equal(ui.canReturnLegacy({ ...row, assetStatus: 'onboarded' }), false)
-    assert.equal(ui.canReturnLegacy({ ...row, contractNo: '已签合同' }), false)
+  const source = read(path)
+  const intakeCondition = source.match(/<button\s+v-if="([^"]+)"[^>]*@tap="openIntake\(row\)"/)?.[1]
+  assert.ok(intakeCondition, '实车入场按钮必须使用条件渲染')
+  for (const enabled of ['true', 'false']) {
+    const identity = { value: { permissions: ['hosting.owner_car.review'] } }
+    const ui = runView(path, `canReturnLegacy, hasNewPlan, statusNames, canOpenIntake: row => (${intakeCondition})`, {
+      '@dcloudio/uni-app': { onShow() {}, onHide() {} },
+      '../../utils/staff-identity.js': { useStaffIdentity: () => ({ identity }) }
+    }, {}, { VITE_UNIFIED_ACCEPTANCE_ENABLED: enabled })
+    const eligible = { status: 'verify_pending', assetStatus: 'pending', revenueSharePercent: 30 }
+    assert.equal(ui.canOpenIntake(eligible), enabled === 'true')
+    assert.equal(ui.canOpenIntake({ ...eligible, status: 'verified' }), false)
+    assert.equal(ui.canOpenIntake({ ...eligible, revenueSharePercent: 60 }), false)
+    for (const revenueSharePercent of [null, 60, 70]) {
+      const row = { revenueSharePercent, status: 'verified', assetStatus: 'pending' }
+      assert.equal(ui.canReturnLegacy(row), true)
+      assert.equal(ui.hasNewPlan(row), false)
+      assert.equal(ui.statusNames[row.status], '已核验')
+      assert.equal(ui.canReturnLegacy({ ...row, status: 'rejected' }), false)
+      assert.equal(ui.canReturnLegacy({ ...row, assetStatus: 'onboarded' }), false)
+      assert.equal(ui.canReturnLegacy({ ...row, contractNo: '已签合同' }), false)
+    }
+    identity.value.permissions = []
+    assert.equal(ui.canReturnLegacy({ status: 'pending', assetStatus: 'pending' }), false)
   }
-  identity.value.permissions = []
-  assert.equal(ui.canReturnLegacy({ status: 'pending', assetStatus: 'pending' }), false)
-  assert.match(read(path), /合同分成.*申请分成.*row.revenueSharePercent/)
+  assert.match(source, /合同分成.*申请分成.*row.revenueSharePercent/)
   assert.match(read(admin + 'pages/HostingOwnerCarReviewPage.vue'), /canReturnLegacyHostingOwnerCarApplication\?\./)
   assert.match(read(mobile + 'pages/hosting/verify.vue'), /revenueSharePercent: task.revenueSharePercent/)
 })

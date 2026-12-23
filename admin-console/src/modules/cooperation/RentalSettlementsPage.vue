@@ -1,19 +1,20 @@
 <template>
   <section class="workbench">
-    <RentalSettlementNotice />
-    <h1>分润与结算</h1>
-    <nav aria-label="分润与结算">
+    <RentalSettlementNotice v-if="rentalCommissionEnabled" />
+    <h1>{{ rentalCommissionEnabled ? '分润与结算' : '租赁对账' }}</h1>
+    <nav v-if="rentalCommissionEnabled" aria-label="分润与结算">
       <router-link v-for="panel in panels" :key="panel.path" :to="'/finance/rental-settlements/' + panel.path">{{ panel.label }}</router-link>
     </nav>
-    <RentalCommissionPlans v-if="active === 'plans'" />
-    <RentalOrderSplits v-else-if="active === 'orders'" :key="$route.fullPath" />
-    <RentalReconciliation v-else :key="$route.fullPath" />
+    <RentalCommissionPlans v-if="rentalCommissionEnabled && active === 'plans'" />
+    <RentalOrderSplits v-else-if="rentalCommissionEnabled && active === 'orders'" :key="$route.fullPath" />
+    <RentalReconciliation v-else-if="rentalReconciliationEnabled && active === 'reconciliation'" :key="$route.fullPath" />
   </section>
 </template>
 
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
+import { rentalCommissionEnabled, rentalReconciliationEnabled } from '@/config/business-features'
 import RentalSettlementNotice from './RentalSettlementNotice.vue'
 import RentalCommissionPlans from './RentalCommissionPlans.vue'
 import RentalOrderSplits from './RentalOrderSplits.vue'
@@ -29,8 +30,8 @@ const panels = [
 </script>
 
 <style scoped>
-.workbench { padding: 24px; color: #2d2d2d; background: #fff8f0; }
+.workbench { padding: 24px; color: var(--dd-ink); background: var(--dd-bg); }
 nav { display: flex; flex-wrap: wrap; gap: 10px; padding-bottom: 16px; }
-nav a { padding: 8px 12px; color: #055e6b; border-bottom: 2px solid transparent; }
-nav .router-link-active { border-color: #ff8a1f; font-weight: 600; }
+nav a { padding: 8px 12px; color: var(--dd-teal-700); border-bottom: 2px solid transparent; }
+nav .router-link-active { border-color: var(--dd-orange-600); font-weight: 600; }
 </style>

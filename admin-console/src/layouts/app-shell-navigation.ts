@@ -1,4 +1,4 @@
-import { handoffServicesEnabled, cooperationManagementEnabled, cooperationServiceEnabled, rentalCommissionEnabled } from '@/config/business-features'
+import { handoffServicesEnabled, cooperationManagementEnabled, cooperationServiceEnabled, rentalCommissionEnabled, rentalReconciliationEnabled } from '@/config/business-features'
 
 export interface AppShellMenuItem {
   to: string
@@ -6,6 +6,7 @@ export interface AppShellMenuItem {
   helper: string
   actionCode: string
   anyActionCodes?: string[]
+  platformOnly?: boolean
 }
 
 export interface AppShellMenuGroup {
@@ -56,10 +57,12 @@ export const menuGroups: AppShellMenuGroup[] = [
     { to: '/vehicles', label: '车辆库', helper: '车辆台账、资源状态与锁定', actionCode: 'vehicles.manage' },
     { to: '/vehicle-calendar', label: '车辆使用日历', helper: '订单占用、调拨、整备和利用率', actionCode: 'vehicles.manage' },
   ] },
-  ...(rentalCommissionEnabled ? [{ key: 'rental-settlements', label: '分润与结算', helper: '租赁订单和合作服务对账', items: [
-    { to: '/finance/rental-settlements/plans', label: 'B端分润方案', helper: '维护车辆结算与服务方分润', actionCode: 'commission.manage' },
-    { to: '/finance/rental-settlements/orders', label: '订单分账', helper: '核对租赁主单分账', actionCode: 'commission.manage' },
-    { to: '/finance/rental-settlements/reconciliation', label: '结算明细与导出', helper: '按科目查阅及导出总表', actionCode: 'commission.manage' },
+  ...(rentalReconciliationEnabled ? [{ key: 'rental-settlements', label: rentalCommissionEnabled ? '分润与结算' : '租赁对账', helper: rentalCommissionEnabled ? '租赁订单和合作服务对账' : '核对租赁订单结算明细', items: [
+    ...(rentalCommissionEnabled ? [
+      { to: '/finance/rental-settlements/plans', label: 'B端分润方案', helper: '维护车辆结算与服务方分润', actionCode: 'commission.manage' },
+      { to: '/finance/rental-settlements/orders', label: '订单分账', helper: '核对租赁主单分账', actionCode: 'commission.manage' },
+    ] : []),
+    { to: '/finance/rental-settlements/reconciliation', label: rentalCommissionEnabled ? '结算明细与导出' : '租赁结算明细', helper: '按科目查阅及导出总表', actionCode: 'commission.manage', platformOnly: true },
   ] }] : []),
   ...(cooperationManagementEnabled || handoffServicesEnabled ? [{ key: 'cooperation-services', label: '合作服务', helper: '合作方建档和履约', items: [
     ...(cooperationManagementEnabled ? [{ to: '/cooperation-services/partners', label: '合作方档案', helper: '组织、用途和结算账户', actionCode: 'cooperation.partners.manage' }] : []),
@@ -106,13 +109,14 @@ export const menuGroups: AppShellMenuGroup[] = [
 ].filter(group => group.items.length > 0)
 
 export const menuItems: AppShellMenuItem[] = menuGroups.flatMap(group => group.items)
-function visible(item: AppShellMenuItem, permissions: Set<string>) {
+function visible(item: AppShellMenuItem, permissions: Set<string>, isPlatform: boolean) {
+  if (item.platformOnly && !isPlatform) return false
   if (permissions.has('handoff.orders.self')) return item.to === '/cooperation-services/orders'
   return (item.anyActionCodes ?? [item.actionCode]).some(code => permissions.has(code))
 }
-export function buildAuthorizedMenuItems(permissionSet: Set<string>) {
-  return menuItems.filter(item => visible(item, permissionSet))
+export function buildAuthorizedMenuItems(permissionSet: Set<string>, isPlatform = false) {
+  return menuItems.filter(item => visible(item, permissionSet, isPlatform))
 }
-export function buildAuthorizedMenuGroups(permissionSet: Set<string>) {
-  return menuGroups.map(group => ({ ...group, items: group.items.filter(item => visible(item, permissionSet)) })).filter(group => group.items.length > 0)
+export function buildAuthorizedMenuGroups(permissionSet: Set<string>, isPlatform = false) {
+  return menuGroups.map(group => ({ ...group, items: group.items.filter(item => visible(item, permissionSet, isPlatform)) })).filter(group => group.items.length > 0)
 }

@@ -3,6 +3,16 @@ import { runInNewContext } from 'node:vm'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
+test('四端示例配置显式关闭合作交接、统一验收和分润', () => {
+  for (const project of ['backend', 'admin-console', 'mobile-admin', 'miniprogram']) {
+    const lines = readFileSync(new URL(`../../${project}/.env.example`, import.meta.url), 'utf8').split(/\r?\n/)
+    for (const flag of ['COOPERATION_MANAGEMENT_ENABLED', 'UNIFIED_ACCEPTANCE_ENABLED', 'COMMISSION_MANAGEMENT_ENABLED']) {
+      const key = project === 'backend' ? flag : `VITE_${flag}`
+      assert.deepEqual(lines.filter(line => line.startsWith(`${key}=`)), [`${key}=false`], `${project} ${key}`)
+    }
+  }
+})
+
 test('customer handover refresh and pagination keep the cursor on failure', async () => {
   const source = readFileSync(new URL('../../miniprogram/pages/order/cooperation.vue', import.meta.url), 'utf8')
   assert.match(source, /@tap="load\(\)"/)

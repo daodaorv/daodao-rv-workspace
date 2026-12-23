@@ -1,5 +1,5 @@
 import type { RouteRecordRaw } from 'vue-router'
-import { handoffServicesEnabled, cooperationManagementEnabled, cooperationServiceEnabled, rentalCommissionEnabled } from '@/config/business-features'
+import { handoffServicesEnabled, cooperationManagementEnabled, cooperationServiceEnabled, rentalCommissionEnabled, rentalReconciliationEnabled } from '@/config/business-features'
 export const routes: RouteRecordRaw[] = [
   {
     path: '/login',
@@ -20,8 +20,8 @@ export const routes: RouteRecordRaw[] = [
     path: '/',
     component: () => import('@/layouts/AppShell.vue'),
     children: [
-      ...(rentalCommissionEnabled ? [{
-        path: 'finance/rental-settlements/:panel(plans|orders|reconciliation)?',
+      ...(rentalReconciliationEnabled ? [{
+        path: rentalCommissionEnabled ? 'finance/rental-settlements/:panel(plans|orders|reconciliation)?' : 'finance/rental-settlements/:panel(reconciliation)',
         name: 'rental-settlements',
         component: () => import('@/modules/cooperation/RentalSettlementsPage.vue'),
         meta: { requiresAuth: true, moduleCode: 'commission', actionCode: 'commission.manage', dataScopeType: 'platform' }
