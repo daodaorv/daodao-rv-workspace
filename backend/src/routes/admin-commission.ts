@@ -600,10 +600,16 @@ export async function registerAdminCommissionRoutes(app: FastifyInstance) {
         let balance = account.balance
         for (const allocation of batch.allocations) {
           const amount = Math.max(0, allocation.amountCents - allocation.adjustmentCents)
+          const description = `分润结算单${batch.statementNo}`
+          const source = { relatedType: 'commission_allocation', relatedId: allocation.id }
+          await creditWalletFunding(tx, {
+            accountId, fundingType: FUNDING_TYPES.COMMISSION, amount,
+            sourceType: source.relatedType, sourceId: source.relatedId,
+            refundable: false, withdrawable: true, description, ...source
+          })
           balance += amount
-          await createWalletTransaction(tx, { accountId: account.id, type: 'INCOME', source: 'commission', status: 'success', amount, balanceAfter: balance, description: `分润结算单${batch.statementNo}`, relatedType: 'commission_allocation', relatedId: allocation.id })
+          await createWalletTransaction(tx, { accountId, type: 'INCOME', source: 'commission', status: 'success', amount, balanceAfter: balance, description, ...source })
         }
-        await tx.account.update({ where: { id: account.id }, data: { balance } })
       }
       const paidAt = new Date()
       await tx.commissionAllocation.updateMany({ where: { settlementBatchId: id }, data: { status: 'settled', settledAt: paidAt } })
